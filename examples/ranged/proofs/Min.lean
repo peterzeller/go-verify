@@ -1,8 +1,10 @@
 import Generated
 open GV
-
+set_option maxHeartbeats 1500000
 private theorem prefixSize {n : Nat} (h : n < 2147483648) :
-    (if 1 < (word n).toInt then word n else 1#32).toInt = (↑(max 1 n) : Int) := by
+    (maxWord (1#32) (word n)).toInt = (↑(max 1 n) : Int) := by
+  have : (1#32).toInt = 1 := by decide
+  unfold maxWord
   split
   · rw [signed_word h] at *
     omega
@@ -10,57 +12,44 @@ private theorem prefixSize {n : Nat} (h : n < 2147483648) :
     rw [signed_word h] at hn
     simp
     omega
-
-private theorem restrictPrefix {xs : List Word} {n : Nat} {m : Int}
-    (h : ∀ y ∈ xs.take (max 1 n), m ≤ y.toInt) :
-    ∀ y ∈ xs.take n, m ≤ y.toInt := by
-  intro y hy
-  apply h
-  exact List.mem_of_mem_take (i := n) (by rwa [List.take_take, Nat.min_eq_left (by omega)])
-
 theorem verified : TotalCorrect program := by
   go_conditions program
-  rename_i v o s fits heap sz access deps
-  intro nonempty
-  refine ⟨⟨nonempty,access 0 nonempty⟩, ?initial, ?loop⟩
-  case initial =>
-    have one := List.take_succ_eq_append_getElem nonempty
-    simp [one, atIndex, List.getElem?_eq_getElem nonempty]
-    omega
-  case loop =>
-    intro n t nle _ _ _ x hx eq minOld
-    unfold View.fits at fits
+  rename_i w a o valid access deps
+  intro h
+  have fits := Nat.lt_of_le_of_lt a.1.fits.1 a.1.fits.2.2.1
+  refine ⟨⟨h,access 0 h⟩, ?_, ?_⟩
+  · have one : (1:Int) ≤ a.1.size := by omega
+    have share : 0 < w.own (a.1.id,a.1.offset) := access 0 h
+    simp [maxWord, Slice.get, one, share]
+    <;> omega
+  · intro n m _ le x hx eq minOld _
     have old := prefixSize (n:=n) (by omega)
     simp only [old,Int.toNat_ofNat] at hx minOld
     constructor
     · intro idx
       have inc := prefixSize (n:=n+1) (by omega)
       have newSize : max 1 (n+1) = n+1 := by omega
-      simp only [inc,newSize,Int.toNat_ofNat,List.getElem?_eq_getElem idx,Option.getD_some]
-      have bounds : 0 ≤ (↑(n+1) : Int) ∧ (↑(n+1) : Int) ≤ ↑v.xs.length := by omega
-      have prev := restrictPrefix minOld
-      have member : x ∈ v.xs.take (n+1) := by
-        exact List.mem_of_mem_take (i := max 1 n) (by rwa [List.take_take, Nat.min_eq_left (by omega)])
-      refine ⟨access n idx, ?smaller, ?keep⟩
-      case smaller =>
-        intro h
-        refine ⟨idx, ⟨bounds, fun _ _ _ => bounds⟩, ?_, ?_⟩
-        · exact ⟨v.xs[n], by rw [List.take_succ_eq_append_getElem idx, List.mem_append]; exact Or.inr (by simp), rfl⟩
-        · rw [List.take_succ_eq_append_getElem idx]
-          intro y hy
-          simp only [List.mem_append, List.mem_singleton] at hy
-          rcases hy with hy | rfl
-          · exact Int.le_trans (Int.le_of_lt h) (prev y hy)
-          · exact Int.le_refl _
-      case keep =>
-        intro h
-        refine ⟨idx, ⟨bounds, fun _ _ _ => bounds⟩, ⟨x,member,eq⟩, ?_⟩
-        rw [List.take_succ_eq_append_getElem idx]
-        intro y hy
-        simp only [List.mem_append, List.mem_singleton] at hy
-        rcases hy with hy | rfl
-        · exact prev y hy
-        · exact h
+      have access' : ∀ j, j < n+1 → 0 < w.own (a.1.id, a.1.offset + j) :=
+        fun j hj => access _ (by omega)
+      have safe : 0 ≤ (↑(n+1) : Int) ∧ (↑(n+1) : Int) ≤ ↑a.1.size ∧
+          ∀ j, j < n+1 → 0 < w.own (a.1.id, a.1.offset + j) :=
+        ⟨by omega, by omega, access'⟩
+      simp only [inc,newSize,Int.toNat_ofNat,signed_word (n:=n) (by omega)]
+      refine ⟨⟨by omega,idx,access _ idx⟩, ?_, ?_⟩
+      · intro lt
+        refine ⟨⟨⟨fun _ => ⟨safe, fun _ _ _ => safe⟩,
+          by omega, ⟨n,by omega,rfl⟩, ?_⟩, by omega⟩, by omega⟩
+        intro j hj
+        rcases Nat.lt_succ_iff_lt_or_eq.mp hj with h | rfl
+        · exact Int.le_trans (Int.le_of_lt lt) (minOld j (by omega))
+        · exact Int.le_refl _
+      · intro le
+        refine ⟨⟨⟨fun _ => ⟨safe, fun _ _ _ => safe⟩,
+          by omega, ⟨x,by omega,eq⟩, ?_⟩, by omega⟩, by omega⟩
+        intro j hj
+        rcases Nat.lt_succ_iff_lt_or_eq.mp hj with h | rfl
+        · exact minOld j (by omega)
+        · exact le
     · intro done
-      rw [List.take_of_length_le (show v.xs.length ≤ max 1 n by omega)] at hx minOld
-      exact ⟨⟨⟨x,hx,eq⟩,minOld⟩,access⟩
+      rw [show max 1 n = a.1.size by omega] at hx minOld
+      exact ⟨⟨access, fun _ _ _ => access⟩, ⟨x,hx,eq⟩, minOld⟩

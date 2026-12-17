@@ -4,7 +4,7 @@ import Proof
 
 -- Check the proof against the expected declaration independently of notation
 -- and open namespaces in the user's module. Audit everything used at this type.
-theorem checkedClaim : requiredClaim := verified
+theorem checkedClaim : GV.TotalCorrect program := verified
 
 open Lean in
 run_cmd do

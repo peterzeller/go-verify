@@ -2,6 +2,12 @@
 
 Prove total correctness of small Go functions with Lean 4. The Go front end translates a type-checked function and an external `.goverify` contract to inspectable Lean source. The Lean library derives proof goals for the modeled program. You complete one theorem per function.
 
+## Architecture
+
+Go source and contracts become one typed program in Lean. Every function has the same proof target, `GV.TotalCorrect program`. Its definition requires a finite, safe execution satisfying the contract. Lean separately proves that the generated proof obligations imply that property.
+
+See [the architecture overview and guide to the Lean code](docs/implementation.md), [the contract language](docs/goverify.md) and [supported types and updates](docs/values.md).
+
 ## Quick start
 
 Use Go 1.24.4 and Lean 4.19.0 on your PATH. With [elan](https://github.com/leanprover/elan), the repository's `lean-toolchain` selects the Lean version. The build embeds the Lean library and checker. No Mathlib installation is needed.
@@ -32,6 +38,9 @@ Try both versions of the MVP program.
 | [Higher-order First](examples/higher) | Inheritance of any predicate true of every entry value |
 | [Next](examples/overflow) | Signed wraparound and explicit conversion to mathematical integers |
 | [Move, MoveCopy and NewPoint](examples/values/example.go) | Update a caller's field through a pointer, update just a local copy, and initialize a struct |
+| [MoveAll](examples/values/proofs/MoveAll.lean) | In-place field updates in a slice range loop with a quantified invariant |
+| [FirstPoint](examples/values/proofs/FirstPoint.lean) | An early loop return and a predicate quantified over structs |
+| [MoveTwice](examples/values/proofs/MoveTwice.lean) | Two calls to the same writable helper with the updated state passed between them |
 | [Head, Tail and Replace](examples/values/example.goverify) | Read a typed slice, reslice it and update a backing element while returning the previous value |
 | [Label, Put and Count](examples/values/example.goverify) | Distinguish missing keys from zero values, insert or replace entries, and increment a counter |
 | [Basic types](examples/values/primitives.go) | All Go basic types, including both aliases, with [contracts](examples/values/primitives.goverify) and [proofs](examples/values/proofs) |
@@ -62,7 +71,17 @@ func Move(p *Point, delta int32) {
 ./go-verify check --func Move examples/values
 ```
 
-Use the same commands with `Replace` for a slice write or `Count` for a map update. See [types and updates](docs/values.md) for all 28 examples and current limits.
+Try `MoveAll` with the same commands to verify a field update inside a loop.
+
+```go
+func MoveAll(points []Point, delta int32) {
+    for i := range points {
+        points[i].X += delta
+    }
+}
+```
+
+Its [contract](examples/values/example.goverify) uses `forall i in indices(points)` to compare each final point with its entry value. See [the proof walkthrough](docs/implementation.md#follow-a-write-through-a-loop) and [current limits](docs/values.md).
 
 ## Write a contract and proof
 
@@ -87,7 +106,7 @@ func First(xs []int) int {
 ```
 
 1. Run `generate`. Inspect the typed syntax in `.goverify/First/Generated.lean` inside the package. The tool also creates `proofs/First.lean` if absent. Commit your proof and specification. Generated files are disposable.
-2. Run `check` to see the open goals. The `go_verify program` tactic opens named goals inside `theorem verified : TotalCorrect program`. The [First proof](examples/first/proofs/First.lean) handles `read`, `contract`, and `resources`. For larger proofs, `go_conditions program` leaves the simplified obligations together so the proof can share intermediate arguments. For functions like `Move`, the generated template uses `open GV.Data` and `verify_values program` to simplify the typed operations.
+2. Run `check` to see the open goals. The `go_verify program` tactic applies the soundness theorem and tries to solve the obligations. Use `go_conditions program` to keep related obligations together or `go_obligations program` for named goals. The [First proof](examples/first/proofs/First.lean) uses its length precondition and read permission.
 3. Edit the proof and check again. Regenerate after changing the program, contract or embedded semantics. The checker compares the current translation with generated files and builds fresh Lean modules before accepting a proof.
 
 For indexed loops use a selector such as `loop 1`, `loop var i`, or `loop named scan` with `// goverify:loop scan` directly above the Go loop. Numbering starts at one in source order. Each indexed loop needs an invariant and a `decreases` measure. Range loops use `completed` in the invariant and get a checked count argument. See the [implemented language reference](docs/goverify.md) for all clauses, scope rules, operator precedence and examples.
@@ -101,12 +120,15 @@ Run the same `generate` and `check` commands after a Go or contract edit. For a 
 | `proofs/Min.lean` | You | Created once, never overwritten. Commit this file. |
 | `.goverify/Min/Generated.lean` | Generator | Rebuilt from the typed function and contract when the model changes |
 | `.goverify/Min/GoVerify.lean` | Generator | Copy of the embedded Lean library |
-| `.goverify/Move/Values.lean` | Generator | Additional library for typed data and updates |
 | `.goverify/Min/manifest.json` | Generator | Records the contract path, target and ordered helper assumptions separately from Lean |
 
-Formatting, comments and consistent local renames normally require **zero proof edits**. Update any renamed variables in the contract. The [regeneration tests](regeneration_test.go) also introduce a temporary before each minimum loop and change `i++` to `i = i + 1` where applicable. Lean checks the original proofs byte for byte. For the field update, [a regression test](values_test.go) introduces a temporary and changes the assignment to `p.X += step`. The original proof checks without edits. The minimum examples infer the index from hypotheses with `index_step` and `prefix_complete`, so they are independent of numeric store slots.
+Formatting, comments and consistent local renames normally require **zero proof edits**. Update any renamed variables in the contract. The [regeneration tests](regeneration_test.go) also introduce a temporary before each minimum loop and change `i++` to `i = i + 1` where applicable. Lean checks the original proofs byte for byte. For the field update, [a regression test](values_test.go) introduces a temporary and changes the assignment to `p.X += step`. The original proof checks without edits. The minimum examples reason from the invariant and guard. A local that never changes during the loop stays outside its state tuple.
 
-A new branch, a stronger postcondition or a different loop invariant can change the goals. Moving between the two [supported fragments](docs/goverify.md#choosing-a-fragment) changes the proof namespace and opening tactic. The generator preserves your proof in either case. Recheck and address the affected cases. Tactics that depend on the exact order or shape of goals may need edits even for equivalent code. If you rename the function, move the proof to the new filename before generation.
+A new branch, a stronger postcondition or a different loop invariant can change the goals. Recheck and address the affected cases. Tactics that depend on the exact order or shape of goals may need edits even for equivalent code. If you rename the function, move the proof to the new filename before generation.
+
+### Upgrading an existing proof
+
+After upgrading from the initial MVP or the earlier typed data prototype, rebuild the CLI and regenerate the function. Keep `import Generated` and use `open GV` with `theorem verified : TotalCorrect program`. The updated [proofs](examples/values/proofs) use one library and one set of tactics. Existing hand-written proofs that depend on the old namespaces, store layout or goal order may need a one-time edit. Regeneration always preserves the original proof.
 
 ## Incremental checks
 
@@ -134,11 +156,10 @@ The proof of the caller covers any implementation satisfying the named helper co
 
 This is an experimental sequential verifier. A result concerns the selected function at entry under its preconditions. It makes no claim about callers, package initialization, or concurrent interference.
 
-- The integer fragment supports indexed and range loops over `[]int`, higher-order contracts and scalar helpers. The typed data fragment supports straight-line code and branches over Go basic types, structs, pointers to structs, slices and maps. It includes updates through a single writable parameter. Loops over the additional types, unrestricted aliases, recursion, global state and concurrency are outside the current model.
+- Basic types, structs, pointers to structs, slices and maps share the same semantics for branches, indexed loops, slice ranges, helper calls and higher-order contracts. A function that writes can have only one shared parameter. Map iteration, unrestricted aliases, recursion, global state and concurrency are outside the current model.
 - The package loader type-checks non-test Go files together using 32-bit sizes and the Go standard importer. Use portable packages without build variants. Constant expressions in verified Go code must use literals and supported operators. This avoids importing platform-specific values such as `strconv.IntSize` from the host. The verifier rejects build constraints on selected declarations. OS-specific file selection, cgo, and module dependency resolution are outside this loader's scope.
-- `int`, `uint` and `uintptr` are 32-bit words regardless of host. In the integer fragment, `mathInt(x) + 1` converts before adding. `mathInt(x + 1)` converts after machine addition. The result does not establish a claim about 64-bit Go arithmetic.
-- [Lean semantics](lean/GoVerify.lean) use an inductive trace of control steps and pure expression evaluation with separate access and definedness checks. The immutable slice snapshot is related to a backing store. Exact fractional permissions use a common denominator per location. A proof must work for every permitted positive share.
-- [Typed data semantics](lean/Values.lean) use finite, typed execution trees with explicit access and safety checks. A shared write needs full permission. Floating-point and complex proofs depend on Lean's opaque floating-point operations and the [rounding assumptions](docs/values.md#basic-types).
+- `int`, `uint` and `uintptr` are 32-bit words regardless of host. `mathInt(x) + 1` converts before adding. `mathInt(x + 1)` converts after machine addition. The result does not establish a claim about 64-bit Go arithmetic.
+- [Lean semantics](lean/GoVerify.lean) use an inductive trace of control steps and pure expression evaluation with separate access and definedness checks. Reads require a positive fractional share. Writes require full permission. Floating-point and complex proofs rely on Lean's opaque float operations and the [rounding assumptions](docs/values.md#basic-types).
 - The translator, the match between the model and Go, helper linking, and the toolchain are trusted. [The audit](lean/Audit.lean) checks the required theorem and allows only `propext`, `Classical.choice`, and `Quot.sound` as transitive axioms. Lean proof files can execute code during elaboration. Only check trusted projects.
 
 ## Test

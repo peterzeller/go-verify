@@ -1,6 +1,6 @@
 import Generated
-open GV.Data
+open GV
 
 theorem verified : TotalCorrect program := by
-  verify_values program
+  go_verify program
   exact BitVec.mul_two

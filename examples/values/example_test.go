@@ -50,3 +50,15 @@ func TestGoBoundaryValues(t *testing.T) {
 		t.Fatal("float and complex values")
 	}
 }
+
+func TestMoveAll(t *testing.T) {
+	points := []Point{{1, 2}, {math.MaxInt32, 3}, {4, 5}, {6, 7}}
+	MoveAll(nil, 1)
+	MoveAll(points[1:3], 1)
+	want := []Point{{1, 2}, {math.MinInt32, 3}, {5, 5}, {6, 7}}
+	for i, p := range points {
+		if p != want[i] {
+			t.Fatalf("point %d is %v, want %v", i, p, want[i])
+		}
+	}
+}

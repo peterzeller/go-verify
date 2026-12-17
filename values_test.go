@@ -1,6 +1,7 @@
 package main
 
 import (
+	"go/token"
 	"maps"
 	"os"
 	"path/filepath"
@@ -24,8 +25,11 @@ func TestValueExamples(t *testing.T) {
 			_, proof := src.paths(name)
 			before := contents(t, proof)
 			a := src.translate(name)
-			if a.values == nil {
+			if a.program == nil {
 				t.Fatal("missing value model")
+			}
+			for _, d := range a.deps {
+				src.generate(d.name)
 			}
 			src.generate(name)
 			if contents(t, proof) != before {
@@ -45,35 +49,35 @@ func TestValueExamples(t *testing.T) {
 	}
 }
 
-func TestValueContractDispatch(t *testing.T) {
+func TestContractMultiplication(t *testing.T) {
 	path := t.TempDir()
 	write(filepath.Join(path, "example.go"), "package example; func Double(x int) int { return x + x }")
 	write(filepath.Join(path, "example.goverify"), "package example; func Double(x int) int { ensures result == x * 2 }")
-	if load(path, "").translate("Double").values == nil {
+	if load(path, "").translate("Double").program.Post.Node.(ir.Binary).Y.Node.(ir.Binary).Op != token.MUL {
 		t.Fatal("contract needs multiplication")
 	}
 }
 
-func TestValueBodyDispatch(t *testing.T) {
+func TestCarryArithmeticAcrossAssignments(t *testing.T) {
 	path := t.TempDir()
 	write(filepath.Join(path, "example.go"), "package example; func Half(x int) int { h := x / 2; h = h + 1; return h }")
 	write(filepath.Join(path, "example.goverify"), "package example; func Half(x int) int {}")
-	if load(path, "").translate("Half").values == nil {
+	if load(path, "").translate("Half").program.Body.(ir.Bind).RHS.Node.(ir.Binary).Op != token.QUO {
 		t.Fatal("later assignment lost the division in the first statement")
 	}
 }
 
 func TestWriteBinding(t *testing.T) {
 	s := load(fixture(t, "values"), "")
-	move := s.translate("Move").values
+	move := s.translate("Move").program
 	if !move.Writable || !slices.Equal(move.Borrows, []int{0}) {
 		t.Fatal("missing write borrow")
 	}
-	store := move.Body.Node.(ir.Bind).RHS.Node.(ir.StoreUpdate)
+	store := move.Body.(ir.Bind).RHS.Node.(ir.StoreUpdate)
 	if store.Index != nil || store.Root.Node != ir.Input(0) {
 		t.Fatal("wrong pointer destination")
 	}
-	if s.translate("MoveCopy").values.Writable {
+	if s.translate("MoveCopy").program.Writable {
 		t.Fatal("mutating the caller when passed by value")
 	}
 }
@@ -117,6 +121,7 @@ func TestUnsafeValues(t *testing.T) {
 		{"nil pointer", "Move", "example.goverify", "requires p != nil", ""},
 		{"nil map write", "Put", "example.goverify", "requires m != nil", ""},
 		{"past end", "Replace", "example.goverify", "i < len(xs)", "i <= len(xs)"},
+		{"wrong range field", "MoveAll", "example.go", "points[i].X += delta", "points[i].Y += delta"},
 		{"wrong field", "Move", "example.go", "p.X = p.X + delta", "p.Y = p.X + delta"},
 		{"wrong map value", "Put", "example.go", "m[key] = value", "m[key] = 0"},
 		{"division by zero", "Quotient", "primitives.goverify", "requires y != 0", ""},

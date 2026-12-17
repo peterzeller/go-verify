@@ -1,8 +1,9 @@
 import Generated
-open GV.Data
+open GV
 
 theorem verified : TotalCorrect program := by
-  verify_values program
-  intro h
-  rw [h]
-  rfl
+  go_verify program
+  rename_i w a o valid access deps
+  by_cases h : a.1 = 127#8
+  · exact Or.inr (by rw [h]; rfl)
+  · exact Or.inl h

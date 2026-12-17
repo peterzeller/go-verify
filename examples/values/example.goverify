@@ -55,3 +55,38 @@ func Count(m map[string]uint64, key string) {
     ensures m[key] == old(m[key]) + 1
     ensures !old(has(m, key)) implies m[key] == 1
 }
+
+func MoveAll(points []Point, delta int32) {
+    borrows write(points)
+    ensures forall i in indices(points) {
+        points[i].X == old(points[i].X) + delta &&
+        points[i].Y == old(points[i].Y)
+    }
+    loop var i {
+        invariant forall j in indices(points) {
+            (j < completed implies points[j].X == old(points[j].X) + delta) &&
+            (j >= completed implies points[j].X == old(points[j].X)) &&
+            points[j].Y == old(points[j].Y)
+        }
+    }
+}
+
+pred allPoints(ps []Point, P pred(Point)) {
+    return forall p in ps { P(p) }
+}
+
+func FirstPoint(points []Point) Point {
+    requires len(points) > 0
+    borrows read(points)
+    ensures forall P pred(Point) { allPoints(points, P) implies P(result) }
+    loop 1 {
+        invariant completed == 0
+    }
+}
+
+func MoveTwice(p *Point, delta int32) {
+    requires p != nil
+    borrows write(p)
+    ensures p.X == old(p.X) + delta + delta
+    ensures p.Y == old(p.Y)
+}

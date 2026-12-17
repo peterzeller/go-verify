@@ -45,7 +45,7 @@ func dataType(t types.Type) term {
 			return app("BitVec", nat(width(t)))
 		}
 	case *types.Pointer:
-		return app("GV.Data.Ref", dataType(x.Elem()))
+		return app("GV.Ref", dataType(x.Elem()))
 	case *types.Slice:
 		return app("Slice", dataType(x.Elem()))
 	case *types.Map:
@@ -127,10 +127,10 @@ func asInt(x term, t types.Type) term {
 	return app("BitVec.toInt", x)
 }
 
-func pure(x term) term       { return app("Exec.pure", x) }
+func pure(x term) term       { return app("Expr.pure", x) }
 func local(id ir.Local) term { return atom(fmt.Sprintf("v%d", id)) }
 func bindValue(e term, id term, body term) term {
-	return app("Exec.bind", e, app("fun "+id.head+" =>", body))
+	return app("Expr.bind", e, app("fun "+id.head+" =>", body))
 }
 
 var comparison = map[token.Token]string{token.LSS: "LT.lt", token.LEQ: "LE.le", token.GTR: "GT.gt", token.GEQ: "GE.ge"}
@@ -155,7 +155,7 @@ func binaryValue(op token.Token, t types.Type, a, b term) term {
 		return pure(app("decide", app(cmp, a, b)))
 	}
 	if typ.Kind() == types.String {
-		return app("GV.Data.concat", a, b)
+		return app("GV.concat", a, b)
 	}
 	if op == token.AND_NOT {
 		return pure(app("HAnd.hAnd", a, app("Complement.complement", b)))
@@ -176,7 +176,7 @@ func binaryValue(op token.Token, t types.Type, a, b term) term {
 				fn = "BitVec.srem"
 			}
 		}
-		return app("Exec.guard", app("Ne", b, atom("0")), app(fn, a, b))
+		return app("Expr.guard", app("Ne", b, atom("0")), app(fn, a, b))
 	}
 	return pure(app(fn, a, b))
 }
@@ -200,7 +200,7 @@ func builtin(t types.Type, x ir.ApplyBuiltin) term {
 	case ir.LengthOf:
 		result = pure(app("word", sizeOf(arg, a)))
 		if _, ok := arg.Underlying().(*types.Map); ok {
-			result = app("Exec.guard", app("Dict.borrow", atom("w"), a), app("word", sizeOf(arg, a)))
+			result = app("Expr.guard", app("Dict.borrow", atom("w"), a), app("word", sizeOf(arg, a)))
 		}
 	case ir.CapacityOf:
 		result = pure(app("word", app("Slice.capacity", a)))
@@ -216,9 +216,14 @@ func builtin(t types.Type, x ir.ApplyBuiltin) term {
 		if _, ok := arg.Underlying().(*types.Map); ok {
 			result = pure(app("Dict.nil", a))
 		} else if _, ok := arg.Underlying().(*types.Pointer); ok {
-			result = pure(app("GV.Data.Ref.nil", a))
+			result = pure(app("GV.Ref.nil", a))
 		} else {
 			result = pure(app("Slice.nil", a))
+		}
+	case ir.Maximum:
+		result = pure(app("maxWord", a, b))
+		if arg.Underlying().(*types.Basic).Info()&types.IsUnsigned != 0 {
+			result = pure(app("max", a, b))
 		}
 	case ir.SameBits:
 		bits := "Float.toBits"
@@ -331,24 +336,104 @@ func dataValue(e ir.Value) term {
 		return bindValue(dataValue(x.Root), a, bindValue(dataValue(*x.Index), b, bindValue(rhs, atom("z"), set)))
 	case ir.ApplyBuiltin:
 		return builtin(e.Type, x)
-	case ir.Bind:
-		return bindValue(dataValue(x.RHS), local(x.ID), dataValue(x.Next))
-	case ir.If:
-		return bindValue(dataValue(x.Test), a, app("Exec.branch", a, dataValue(x.Then), dataValue(x.Else)))
+	case ir.Bound:
+		return pure(bound(ir.Local(x)))
+	case ir.Counter:
+		return pure(app("word", local(x.ID)))
+	case ir.Mathematical:
+		return bindValue(dataValue(x.X), a, pure(asInt(a, x.X.Type)))
+	case ir.Number:
+		return pure(app("Int.ofNat", atom(x.N.ExactString())))
+	case ir.MathBinary:
+		fn := arithmetic[x.Op]
+		if x.Op == token.EQL || x.Op == token.NEQ {
+			fn = "BEq.beq"
+		}
+		out := app(fn, a, b)
+		if cmp := comparison[x.Op]; cmp != "" {
+			out = app("decide", app(cmp, a, b))
+		}
+		if x.Op == token.NEQ {
+			out = app("Bool.not", out)
+		}
+		return bindValue(dataValue(x.X), a, bindValue(dataValue(x.Y), b, pure(out)))
+	case ir.Quantifier:
+		domain := "elements"
+		args := []term{atom("w")}
+		if x.Indices {
+			domain = "indices"
+			args = nil
+		}
+		n := app("Int.ofNat", app("Slice.size", a))
+		if x.Count != nil {
+			n = asInt(b, x.Count.Type)
+		}
+		out := app(domain, append(args, atom(strconv.FormatBool(x.All)), a, n, lambda(bound(x.Binder), dataValue(x.Body)))...)
+		if x.Count != nil {
+			out = bindValue(dataValue(*x.Count), b, out)
+		}
+		return bindValue(dataValue(x.Slice), a, out)
+	case ir.ForallPred:
+		return app("allPred", dataType(x.Arg), lambda(bound(x.Binder), dataValue(x.Body)))
+	case ir.Apply:
+		return bindValue(dataValue(x.Arg), a, app("Expr.test", app(bound(x.Predicate).head, a)))
+	case ir.Frame:
+		fn := "Slice.sameView"
+		switch x.Entry.Type.Underlying().(type) {
+		case *types.Map:
+			fn = "Dict.sameView"
+		case *types.Pointer:
+			fn = "GV.Ref.sameView"
+		}
+		return bindValue(dataValue(x.Entry), a, bindValue(dataValue(x.Current), b, app("Expr.test", app(fn, a, b))))
+	case ir.Continue:
+		return app("lift1", atom("Sum.inl"), dataValue(x.State))
+	case ir.Early:
+		return app("lift1", atom("Sum.inr"), dataValue(x.Return))
 	default:
-		panic(fmt.Sprintf("unknown data node %T", e.Node))
+		panic(fmt.Sprintf("unknown expression %T", e.Node))
+	}
+}
+func lambda(id, body term) term { return app("fun "+id.head+" =>", body) }
+func bound(id ir.Local) term    { return atom(fmt.Sprintf("q%d", id)) }
+func helper(id int) term        { return atom(fmt.Sprintf("helper%d", id)) }
+
+func command(e ir.Cmd) term {
+	switch x := e.(type) {
+	case ir.Call:
+		return app("Cmd.call", nat(uint(x.ID)), helper(x.ID), dataValue(x.Args), lambda(local(x.Result), command(x.Next)))
+	case ir.Bind:
+		return app("Cmd.bind", dataValue(x.RHS), lambda(local(x.ID), command(x.Next)))
+	case ir.If:
+		return app("Cmd.branch", dataValue(x.Test), command(x.Then), command(x.Else))
+	case ir.Loop:
+		state, n := local(x.State), local(x.Counter)
+		head := func(t term) term { return lambda(n, lambda(state, t)) }
+		body := head(command(x.Body))
+		exit := lambda(state, command(x.Exit))
+		inv := head(dataValue(x.Invariant))
+		var loop term
+		if x.Range != nil {
+			loop = app("Cmd.bind", dataValue(*x.Range), lambda(atom("sliceArg"),
+				app("rangeLoop", app("Slice.size", atom("sliceArg")), atom("initial"), inv, body, exit)))
+		} else {
+			loop = app("Cmd.loop", atom("0"), atom("initial"), head(dataValue(x.Test)), inv, head(dataValue(x.Measure)), body, exit)
+		}
+		return app("Cmd.bind", dataValue(x.Init), lambda(atom("initial"), loop))
+	case ir.Return:
+		return app("Cmd.ret", dataValue(x.Result))
+	default:
+		panic(fmt.Sprintf("unknown command %T", e))
 	}
 }
 
-func ValueModule(p *ir.DataProgram) string {
-	var b strings.Builder
-	b.WriteString("-- Generated by go-verify. Edit your theorem in proofs/.\nimport Values\nopen GV GV.Data\n\ndef program : GV.Data.Program ")
+func signature(b *strings.Builder, p *ir.Contract) {
 	args := atom("Unit")
 	ps := p.Signature.Params()
 	for i := ps.Len() - 1; i >= 0; i-- {
 		args = app("Prod", dataType(ps.At(i).Type()), args)
 	}
-	args.write(&b, 30)
+	args.write(b, 30)
 	b.WriteByte(' ')
 	out := atom("Unit")
 	if p.Signature.Results().Len() > 0 {
@@ -357,8 +442,12 @@ func ValueModule(p *ir.DataProgram) string {
 	if p.Writable {
 		out = app("Prod", out, app("Prod", dataType(ps.At(p.Borrows[0]).Type()), atom("Unit")))
 	}
-	out.write(&b, 30)
-	b.WriteString(" := {\n  borrow := fun w args => ")
+	out.write(b, 30)
+}
+
+func contract(b *strings.Builder, p *ir.Contract) {
+	ps := p.Signature.Params()
+	b.WriteString("{\n  borrow := fun w args => ")
 	// Every input string's byte length is representable as a Go int.
 	borrow := atom("True")
 	for i := ps.Len() - 1; i >= 0; i-- {
@@ -373,7 +462,7 @@ func ValueModule(p *ir.DataProgram) string {
 		case *types.Map:
 			base = "Dict"
 		case *types.Pointer:
-			base = "GV.Data.Ref"
+			base = "GV.Ref"
 		}
 		fn := base + ".borrow"
 		if p.Writable {
@@ -381,13 +470,38 @@ func ValueModule(p *ir.DataProgram) string {
 		}
 		borrow = app("And", app(fn, atom("w"), selectField(atom("args"), i)), borrow)
 	}
-	borrow.write(&b, 26)
+	borrow.write(b, 26)
 	b.WriteString("\n  pre := fun w args =>\n    ")
-	dataValue(p.Pre).write(&b, 4)
-	b.WriteString("\n  body := fun w args =>\n    ")
-	dataValue(p.Body).write(&b, 4)
+	dataValue(p.Pre).write(b, 4)
 	b.WriteString("\n  post := fun w args result =>\n    ")
-	dataValue(p.Post).write(&b, 4)
-	b.WriteString("\n}\n\ndef requiredClaim : Prop := GV.Data.TotalCorrect program\n")
+	dataValue(p.Post).write(b, 4)
+	b.WriteString("\n}")
+}
+
+func Module(p *ir.Program) string {
+	var b strings.Builder
+	b.WriteString("-- Generated by go-verify. Edit your theorem in proofs/.\nimport GoVerify\nopen GV\n\n")
+	for id, c := range p.Helpers {
+		b.WriteString("def " + helper(id).head + " : Contract ")
+		signature(&b, c)
+		b.WriteString(" := ")
+		contract(&b, c)
+		b.WriteString("\n\n")
+	}
+	b.WriteString("def program : Program ")
+	signature(&b, p.Contract)
+	b.WriteString(" := {\n  spec := ")
+	contract(&b, p.Contract)
+	b.WriteString("\n  body := fun w args =>\n    ")
+	command(p.Body).write(&b, 4)
+	if len(p.Helpers) > 0 {
+		b.WriteString("\n  deps := fun w o => ")
+		deps := atom("True")
+		for i := len(p.Helpers) - 1; i >= 0; i-- {
+			deps = app("And", app("Meets", atom("w"), atom("o"), nat(uint(i)), helper(i)), deps)
+		}
+		deps.write(&b, 20)
+	}
+	b.WriteString("\n}\n")
 	return b.String()
 }

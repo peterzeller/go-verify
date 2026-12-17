@@ -2,16 +2,7 @@
 
 This reference describes the implemented verifier. For the design history see [property files](../specs/property-files.md).
 
-## Choosing a fragment
-
-Both fragments use the same commands, file discovery, signature matching and proof audit. The verifier chooses one from the function and contract. The generated proof template shows which one it selected.
-
-| Fragment | When to use it | Proof tactic |
-| --- | --- | --- |
-| [Integers and loops](#start-with-a-function) | Functions returning `int` with `int` parameters or one `[]int`, using the operations below. Includes loops, helper contracts and higher-order predicates. | `go_verify program` |
-| [Typed data and updates](values.md) | Other basic types, structs, slices, maps, void functions, writes and additional operations such as division or `cap`. Includes branches, field selection, `old`, `has` and `sameBits`. | `verify_values program` |
-
-For example, the original `First(xs []int) int` uses the integer fragment. Changing its element and result types to `uint16` selects the typed data fragment. These fragments cannot yet be combined in one function. A loop with a map write, for example, is unsupported. The rest of this page describes the integer fragment and the shared clauses.
+All supported types use one [execution model](implementation.md). A contract can combine loop invariants, predicates, helper calls and updates. See [types and updates](values.md) for the full list of basic types, struct fields, slice operations and map access.
 
 ## Start with a function
 
@@ -52,8 +43,8 @@ The membership test rules out answers smaller than every input. The lower bound 
 | Clause | Scope and obligations |
 | --- | --- |
 | `requires p` | Callers establish `p` on entry. The body can assume it. |
-| `borrows read(xs)` | Supply any positive fractional share at each visible backing location. Reads preserve the share and the contents. Return exactly those resources. The integer fragment has at most one slice. For pointer and map borrows see [typed data](values.md#permissions-and-entry-values). |
-| `borrows write(p)` | Supply full permission to one writable parameter. Only available in the typed data fragment. |
+| `borrows read(xs)` | Supply any positive fractional share at each visible backing location. Reads preserve the share and the contents. Return exactly those resources. For pointer and map borrows see [permissions](values.md#permissions-and-entry-values). |
+| `borrows write(p)` | Supply full permission to one writable parameter. A writing function can have only one shared parameter. |
 | `ensures p` | Prove `p` at each return. Parameters denote entry values except for a writable parameter, which denotes its final state. Use `result` when the function returns a value. |
 | `assumes smaller` | Permit a conditional proof under the matching contract of a directly called helper. |
 | `loop selector { … }` | Attach proof obligations to one Go loop. |
@@ -62,7 +53,7 @@ Clauses can be interleaved. Repeated preconditions, postconditions and invariant
 
 ### Helpers
 
-A helper call must assign the result of a same-package function with two `int` arguments and one `int` result. In the [helper example](../examples/helper), the caller assigns `m = smaller(m, xs[i])` and includes `assumes smaller`. The helper has its own contract.
+Call a same-package function in a single assignment, a short declaration or a standalone call statement. Helpers use the same supported types and contracts as their callers. A writing helper must receive the caller's writable parameter directly. [MoveTwice](../examples/values/example.go) passes the updated point from one call to the next. Generate `Move` before checking `MoveTwice`. In the [helper example](../examples/helper), the caller assigns `m = smaller(m, xs[i])` and includes `assumes smaller`. The helper has its own contract.
 
 ```text
 func smaller(a, b int) int {
@@ -87,7 +78,7 @@ Every block requires at least one `invariant`. Prove it at entry and on each bac
 
 An indexed loop needs one integer `decreases` expression. Its value must be nonnegative and strictly smaller after each completed iteration. The indexed example converts both operands before subtraction. The proof also establishes that the Go increment cannot wrap.
 
-For `for _, v := range xs`, use the number of completed iterations, `completed`. The per-iteration bindings are unavailable at this loop's head. The [range example](../examples/ranged) initializes `m` with the first element before the loop and visits that element again.
+Slice ranges support `for range xs`, `for i := range xs` and `for i, v := range xs`, including blank identifiers. The range source must be a slice variable. An index-only range does not read the element. A value binding reads the element at the current backing location. In the invariant use the number of completed iterations, `completed`. The per-iteration bindings are unavailable at this loop's head. The [range example](../examples/ranged) initializes `m` with the first element before the loop and visits that element again.
 
 ```text
 loop 1 {
@@ -97,18 +88,36 @@ loop 1 {
 
 Lean uses the fixed slice length and requires a terminating body. A user-supplied `decreases` clause on a range loop is an error.
 
+### Write invariants
+
+In a writing function the writable parameter denotes the current snapshot at the loop head. Use `old` in a loop invariant or postcondition to refer to function entry. Quantifier variables remain bound to the same logical value inside `old`. Loop locals and `completed` did not exist on entry.
+
+The [MoveAll contract](../examples/values/example.goverify) verifies an update to every X coordinate while preserving every Y coordinate.
+
+```text
+loop var i {
+    invariant forall j in indices(points) {
+        (j < completed implies points[j].X == old(points[j].X) + delta) &&
+        (j >= completed implies points[j].X == old(points[j].X)) &&
+        points[j].Y == old(points[j].Y)
+    }
+}
+```
+
 ## Expressions and types
 
 | Form | Meaning |
 | --- | --- |
 | `int` | Signed 32-bit Go integer, independent of host. Addition, subtraction and unary minus wrap. Comparisons are signed. |
-| `mathInt(x)` | Convert an `int` to an unbounded mathematical integer. Convert each machine operand explicitly when mixing variables. |
-| `len(xs)`, `max(a, b)` | Length of the input slice and signed maximum of two `int` values |
+| `mathInt(x)` | Convert a machine integer to an unbounded mathematical integer using its signedness. Convert each machine operand explicitly when mixing variables. |
+| `len(xs)`, `max(a, b)` | Length of a slice, string or map and maximum of two integers |
 | `xs[i]` | Element access requiring a valid index and read permission |
-| `xs[:n]` | Logical prefix for element quantification, directly or through predicates. Prove `0 <= n && n <= len(xs)`. Prefix indexing, nested prefixes and `len` of a prefix are unsupported. |
+| `xs[:n]` | Logical prefix for element quantification, directly or through predicates. Prove `0 <= n && n <= len(xs)`. Ordinary two-index slicing follows [Go slice bounds](values.md#slices). |
 | `true`, `false` | Propositions |
 | `forall x in xs { p }`, `exists x in xs { p }` | Quantify over element values. On an empty sequence these yield true and false respectively. |
-| `forall P pred(int) { p }` | Quantify over every logical predicate on a machine integer. Apply one with `P(x)`. |
+| `forall i in indices(xs) { p }` | Quantify over all valid indices. Use `exists` for at least one such index. Reading `xs[i]` in the body needs permission. |
+| `forall P pred(T) { p }` | Quantify over every logical predicate on values of the specified type. Apply one with `P(x)`. |
+| `old(e)`, `has(m, k)`, `sameBits(a, b)` | An entry expression, map membership and bitwise equality of floating-point or complex values |
 
 Integer literals use Go integer syntax. Arithmetic on two untyped constants is exact. A literal used as an `int` must fit. When `x` equals 2147483647, `mathInt(x + 1)` is −2147483648 while `mathInt(x) + 1` is 2147483648. See the [overflow example](../examples/overflow).
 
@@ -116,24 +125,33 @@ Operators from strongest to weakest follow the table below. Binary operators ass
 
 | Level | Operators |
 | --- | --- |
-| Primary | Calls, indexing, prefixes, parentheses, quantifiers |
-| Unary | `!`, `-` |
-| Arithmetic | `+`, `-` |
+| Primary | Calls, selectors, indexing, slicing, parentheses, quantifiers |
+| Unary | `!`, `-`, `^` |
+| Multiplicative | `*`, `/`, `%`, `&`, `&^` |
+| Additive | `+`, `-`, `\|`, `^` |
 | Numeric comparison | `==`, `!=`, `<`, `<=`, `>`, `>=` |
 | Conjunction | `&&` |
-| Disjunction | `||` |
+| Disjunction | `\|\|` |
 | Implication | `implies` |
 
 For definedness, conjunction and implication guard the right operand by the left. Disjunction guards it by the negation of the left. Quantifier bodies must be defined for every element, including existential quantifiers.
 
 ## Predicates and names
 
-A `pred` declaration has typed parameters and one `return` expression of proposition type. Definitions are file-local and nonrecursive. Expansion substitutes typed arguments into a fresh scope. An argument used as a predicate must be a bound `pred(int)` or a named predicate with exactly one `int` parameter.
+A `pred` declaration has typed parameters and one `return` expression of proposition type. Definitions are file-local and nonrecursive. Expansion substitutes typed arguments into a fresh scope. An argument used as a predicate must be a bound `pred(T)` or a named predicate with exactly one parameter of the same type `T`.
 
 ```text
 pred positive(x int) { return x > 0 }
 ```
 
-With `all` from the first example, `all(xs, positive)` means every entry is positive. Quantifiers bind names only inside the braces. Parameters may be grouped as in `a, b int`. The supported parameter types are `int`, `[]int` and, for predicates, `pred(int)`. Go functions take either scalar parameters or a single slice.
+With `all` from the first example, `all(xs, positive)` means every entry is positive. Quantifiers bind names only inside the braces. Parameters may be grouped as in `a, b int`. For a predicate on structs, see [FirstPoint](../examples/values/example.goverify).
+
+```text
+pred allPoints(ps []Point, P pred(Point)) {
+    return forall p in ps { P(p) }
+}
+```
+
+A function can now state `ensures forall P pred(Point) { allPoints(points, P) implies P(result) }`.
 
 The scanner accepts Go identifiers, whitespace and Go comments. Newlines can split expressions. Optional explicit semicolons separate clauses and declarations. The names `_`, `true`, `false`, `forall`, `exists` and `implies` are reserved. Keep `result` and `completed` free for their special scopes. Built-in function names `len`, `max` and `mathInt` cannot be redefined as predicates.

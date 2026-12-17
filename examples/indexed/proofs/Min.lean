@@ -1,43 +1,47 @@
 import Generated
 open GV
+set_option maxHeartbeats 1500000
 
 theorem verified : TotalCorrect program := by
   go_conditions program
-  rename_i v o s fits heap sz access deps
-  intro nonempty
-  refine ⟨⟨nonempty, access 0 nonempty⟩, ?initial, ?loop⟩
-  case initial =>
-    have one := List.take_succ_eq_append_getElem nonempty
-    simp [one, atIndex, List.getElem?_eq_getElem nonempty]
-    omega
-  case loop =>
-    intro t _ lower upper x hx eq minOld _
+  rename_i w a o valid access deps
+  intro h
+  have fits := Nat.lt_of_le_of_lt a.1.fits.1 a.1.fits.2.2.1
+  refine ⟨⟨h,access 0 h⟩, ?_, ?_⟩
+  · have one : (1:Int) ≤ a.1.size := by omega
+    have share : 0 < w.own (a.1.id,a.1.offset) := access 0 h
+    simp [Slice.get, one, share]
+    <;> omega
+  · intro m i _ lo hi x hx eq minOld _
     constructor
     · intro guard
-      obtain ⟨idx, inc, next, bounds⟩ := index_step fits lower guard
+      obtain ⟨idx, inc, next, bounds⟩ := index_step fits lo guard
       have read := access _ idx
-      rw [inc, next, List.take_succ_eq_append_getElem idx]
-      simp only [atIndex, List.getElem?_eq_getElem idx, Option.getD_some, List.mem_append, List.mem_singleton]
-      refine ⟨⟨by omega,idx,read⟩, ?smaller, ?keep⟩
-      case smaller =>
-        intro h
-        refine ⟨⟨by omega,idx,read⟩, ⟨⟨fun _ _ => ⟨bounds, fun _ _ _ => bounds⟩,
-          ⟨by omega, by omega⟩, ⟨_, Or.inr rfl, rfl⟩, ?_⟩, by omega⟩, by omega⟩
-        intro y hy
-        rcases hy with hy | rfl
-        · exact Int.le_trans (Int.le_of_lt h) (minOld y hy)
+      have access' : ∀ j, j < i.toInt.toNat+1 → 0 < w.own (a.1.id, a.1.offset + j) :=
+        fun j hj => access _ (by omega)
+      rw [inc, next]
+      have safe := And.intro bounds.1 (And.intro bounds.2 access')
+      refine ⟨⟨by omega,idx,read⟩, ?_, ?_⟩
+      · intro lt
+        refine ⟨⟨by omega,idx,read⟩, ⟨⟨fun _ _ => ⟨safe, fun _ _ _ => safe⟩,
+          ⟨by omega,bounds.2⟩, ⟨_,Nat.lt_succ_self _,rfl⟩, ?_⟩, by omega⟩, by omega⟩
+        intro j hj
+        rcases Nat.lt_succ_iff_lt_or_eq.mp hj with h | rfl
+        · exact Int.le_trans (Int.le_of_lt lt) (minOld j h)
         · exact Int.le_refl _
-      case keep =>
-        intro h
-        refine ⟨⟨⟨fun _ _ => ⟨bounds, fun _ _ _ => bounds⟩, ⟨by omega, by omega⟩,
-          ⟨x, Or.inl hx, eq⟩, ?_⟩, by omega⟩, by omega⟩
-        intro y hy
-        rcases hy with hy | rfl
-        · exact minOld y hy
-        · exact h
+      · intro le
+        refine ⟨⟨⟨fun _ _ => ⟨safe, fun _ _ _ => safe⟩,
+          ⟨by omega,bounds.2⟩, ⟨x,by omega,eq⟩, ?_⟩, by omega⟩, by omega⟩
+        intro j hj
+        rcases Nat.lt_succ_iff_lt_or_eq.mp hj with h | rfl
+        · exact minOld j h
+        · exact le
     · intro done
-      rw [List.take_of_length_le (prefix_complete done)] at hx minOld
-      refine ⟨⟨⟨⟨x,hx,eq⟩,minOld⟩, ?inherit⟩,access⟩
-      case inherit =>
-        intro P all
-        exact BitVec.eq_of_toInt_eq eq ▸ all x hx
+      have done' : i.toInt.toNat = a.1.size := by omega
+      rw [done'] at hx minOld
+      refine ⟨⟨⟨access, fun _ _ _ => access⟩, fun _ _ _ _ => access⟩,
+        ⟨⟨x,hx,eq⟩, minOld⟩, ?_⟩
+      intro P
+      by_cases hp : P m
+      · exact Or.inr hp
+      · exact Or.inl ⟨x,hx,by rwa [eq]⟩

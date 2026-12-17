@@ -76,9 +76,10 @@ const (
 
 type expr struct {
 	lexeme
-	form   exprKind
-	args   []*expr
-	binder lexeme
+	form    exprKind
+	args    []*expr
+	binder  lexeme
+	predArg *typeRef
 }
 
 // The supported Go operators keep Go's precedence. Implication binds
@@ -111,7 +112,7 @@ func (p *parser) expression(minPrec int) *expr {
 			}
 			if t.text == "forall" && p.eat("pred") {
 				p.want("(")
-				p.want("int")
+				x.predArg = p.typeRef()
 				p.want(")")
 				x.form = forallPredExpr
 			} else {
@@ -182,17 +183,6 @@ func (p *parser) expression(minPrec int) *expr {
 	}
 }
 
-type kind string
-
-const (
-	integer     kind = "int"
-	mathInt     kind = "mathematical integer"
-	untyped     kind = "integer constant"
-	slice       kind = "[]int"
-	proposition kind = "proposition"
-	predicate   kind = "pred(int)"
-)
-
 type typeRef struct {
 	pointer   bool
 	name      string
@@ -217,9 +207,9 @@ func (p *parser) typeRef() *typeRef {
 }
 
 type param struct {
-	ref  *typeRef
-	name string
-	typ  kind
+	ref       *typeRef
+	name      string
+	predicate bool
 }
 
 type loopSpec struct {
@@ -318,26 +308,16 @@ func (p *parser) params(isPred bool) []param {
 				break
 			}
 		}
-		var ref *typeRef
-		var typ kind
-		if isPred && p.eat("pred") {
+		pred := isPred && p.eat("pred")
+		if pred {
 			p.want("(")
-			p.want("int")
+		}
+		ref := p.typeRef()
+		if pred {
 			p.want(")")
-			typ = predicate
-		} else {
-			ref = p.typeRef()
-			switch {
-			case ref.name == "int":
-				typ = integer
-			case !ref.pointer && ref.key == nil && ref.elem != nil && ref.elem.name == "int":
-				typ = slice
-			case isPred:
-				fail(unsupported, p.cur().pos, "logical predicates support int, []int and pred(int)")
-			}
 		}
 		for _, name := range group {
-			params = append(params, param{name: name, typ: typ, ref: ref})
+			params = append(params, param{name: name, ref: ref, predicate: pred})
 		}
 		if p.cur().text != ")" {
 			p.want(",")

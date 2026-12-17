@@ -1,6 +1,7 @@
 package main
 
 import (
+	"go/token"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -12,16 +13,13 @@ import (
 // concrete syntax, wrapping, or the choice of fresh slot numbers.
 func TestTypedFirst(t *testing.T) {
 	got := load(fixture(t, "first"), "").translate("First").program
-	read := ir.Read{Index: ir.Lit(0)}
-	want := ir.Program{
-		Body: ir.Return{Value: read},
-		Contract: ir.Contract{
-			Pre:    ir.Lt{Left: ir.Signed{Value: ir.Lit(0)}, Right: ir.Signed{Value: ir.Length{}}},
-			Borrow: true,
-			Post:   ir.Eq{Left: ir.Signed{Value: ir.Slot(0)}, Right: ir.Signed{Value: read}},
-		},
-	}
-	if !reflect.DeepEqual(got, want) {
+	read := got.Body.(ir.Return).Result.Node.(ir.Access)
+	pre := got.Pre.Node.(ir.Binary)
+	post := got.Post.Node.(ir.Binary)
+	if read.X.Node != ir.Input(0) || read.Index.Node.(ir.Const).V.ExactString() != "0" ||
+		pre.Op != token.GTR || pre.X.Node.(ir.ApplyBuiltin).Op != ir.LengthOf || pre.Y.Node.(ir.Const).V.ExactString() != "0" ||
+		!reflect.DeepEqual(got.Borrows, []int{0}) || got.Writable ||
+		post.Op != token.EQL || post.X.Node != (ir.Result{}) || !reflect.DeepEqual(post.Y, got.Body.(ir.Return).Result) {
 		t.Fatalf("First translated to %#v", got)
 	}
 }
@@ -35,13 +33,12 @@ func TestGoShadowing(t *testing.T) {
 			x++
 		}
 		return x`)
-	body := load(path, "").translate("First").program.Body.(ir.Seq)
-	outer := body.First.(ir.Set)
-	inner := body.Next.(ir.Seq).First.(ir.Seq)
-	shadow := inner.First.(ir.Set)
-	if outer.Dst == shadow.Dst || shadow.Value.(ir.Add).Left != outer.Dst ||
-		inner.Next.(ir.Set).Dst != shadow.Dst || body.Next.(ir.Seq).Next.(ir.Return).Value != outer.Dst {
-		t.Fatalf("incorrect lexical scope: %#v", body)
+	outer := load(path, "").translate("First").program.Body.(ir.Bind)
+	shadow := outer.Next.(ir.Bind)
+	inc := shadow.Next.(ir.Bind)
+	if outer.ID == shadow.ID || shadow.RHS.Node.(ir.Binary).X.Node != outer.ID ||
+		inc.RHS.Node.(ir.Binary).X.Node != shadow.ID || inc.Next.(ir.Return).Result.Node != outer.ID {
+		t.Fatalf("incorrect lexical scope: %#v", outer)
 	}
 }
 
@@ -50,10 +47,10 @@ func TestPredicateHygiene(t *testing.T) {
 	file := filepath.Join(path, "example.goverify")
 	edit(t, file, "func First", "pred within(xs []int, v int) { return exists x in xs { v == x } }\nfunc First")
 	edit(t, file, "result == xs[0]", "forall x in xs { within(xs, x) }")
-	outer := load(path, "").translate("First").program.Contract.Post.(ir.Forall)
-	inner := outer.Body.(ir.Exists)
-	eq := inner.Body.(ir.Eq)
-	if outer.Binder == inner.Binder || eq.Left.(ir.Signed).Value != outer.Binder || eq.Right.(ir.Signed).Value != inner.Binder {
+	outer := load(path, "").translate("First").program.Post.Node.(ir.Quantifier)
+	inner := outer.Body.Node.(ir.Quantifier)
+	eq := inner.Body.Node.(ir.Binary)
+	if !outer.All || inner.All || outer.Binder == inner.Binder || eq.X.Node != ir.Bound(outer.Binder) || eq.Y.Node != ir.Bound(inner.Binder) {
 		t.Fatalf("captured predicate argument: %#v", outer)
 	}
 }
@@ -65,34 +62,71 @@ func TestArithmeticDomain(t *testing.T) {
 	func Next(x int) int {
 		ensures mathInt(x + 1) == mathInt(x) + 1
 	}`)
-	eq := load(path, "").translate("Next").program.Contract.Post.(ir.Eq)
-	left := eq.Left.(ir.Signed).Value.(ir.Add)
-	right := eq.Right.(ir.Plus)
-	if left.Left != ir.Slot(1) || left.Right != ir.Lit(1) || right.Left.(ir.Signed).Value != ir.Slot(1) || right.Right.(ir.Num).Value.Int64() != 1 {
+	eq := load(path, "").translate("Next").program.Post.Node.(ir.MathBinary)
+	left := eq.X.Node.(ir.Mathematical).X.Node.(ir.Binary)
+	right := eq.Y.Node.(ir.MathBinary)
+	if eq.Op != token.EQL || left.Op != token.ADD || right.Op != token.ADD ||
+		left.X.Node != ir.Input(0) || left.Y.Node.(ir.Const).V.ExactString() != "1" ||
+		right.X.Node.(ir.Mathematical).X.Node != ir.Input(0) || right.Y.Node.(ir.Number).N.ExactString() != "1" {
 		t.Fatalf("wrong arithmetic domain: %#v", eq)
 	}
 }
 
 func TestContractDiagnostics(t *testing.T) {
 	for _, tc := range []struct{ expr, msg string }{
-		{"result == 1.5", "expected expression"},
+		{"result == 1.5", "truncated"},
 		{"result == 1 ; + 2", "unknown clause"},
-		{"result == 2147483648", "expected int"},
+		{"result == 2147483648", "int"},
 		{"result == mathInt(1)", "expected mathematical integer"},
-		{"result == len(xs[:0])", "logical prefix"},
+		{"result == len(xs[:false])", "false"},
 		{"forall result in xs { true }", "reserved binder"},
-		{"forall P pred(int) { P(xs) }", "expected int"},
-		{"forall x in xs { x }", "expected proposition"},
-		{"result == xs[:true]", "expected int"},
+		{"forall P pred(int) { P(xs) }", "int"},
+		{"forall x in xs { x }", "expected boolean"},
+		{"result == xs[:true]", "int"},
 	} {
 		t.Run(tc.expr, func(t *testing.T) {
 			path := fixture(t, "first")
 			edit(t, filepath.Join(path, "example.goverify"), "result == xs[0]", tc.expr)
-			status := invalid
-			if tc.msg == "logical prefix" {
-				status = unsupported
-			}
-			expect(t, status, tc.msg, func() { load(path, "").translate("First") })
+			expect(t, invalid, tc.msg, func() { load(path, "").translate("First") })
 		})
 	}
+}
+
+func TestTypedIndexedLoopWithMapHelper(t *testing.T) {
+	path := t.TempDir()
+	write(filepath.Join(path, "example.go"), `package example
+ func set(m map[uint16]bool, key uint16) { m[key] = true }
+ func fill(m map[uint16]bool, n uint16) {
+    for i:=uint16(0); i<n; i++ {set(m,i)}
+ }`)
+	write(filepath.Join(path, "example.goverify"), `package example
+ func set(m map[uint16]bool, key uint16) {
+    borrows write(m) requires m != nil ensures m[key]
+ }
+ func fill(m map[uint16]bool, n uint16) {
+    borrows write(m) requires m != nil
+    loop var i { invariant i <= n decreases mathInt(n) - mathInt(i) }
+ }`)
+	p := load(path, "").translate("fill").program
+	loop := p.Body.(ir.Bind).Next.(ir.Loop)
+	call := loop.Body.(ir.Call)
+	if loop.Range != nil || call.ID != 0 || len(p.Helpers) != 1 || !p.Helpers[0].Writable {
+		t.Fatal("missing writable call in indexed loop")
+	}
+	if _, ok := loop.Measure.Node.(ir.MathBinary); !ok {
+		t.Fatal("missing progress expression")
+	}
+}
+
+func TestOldInInvariant(t *testing.T) {
+	path := fixture(t, "values")
+	file := filepath.Join(path, "example.goverify")
+	edit(t, file, "invariant forall j", "invariant old(completed) == completed invariant forall j")
+	expect(t, invalid, "unavailable at entry", func() { load(path, "").translate("MoveAll") })
+}
+
+func TestPredicateTypeMismatch(t *testing.T) {
+	path := fixture(t, "values")
+	edit(t, filepath.Join(path, "example.goverify"), "forall P pred(Point)", "forall P pred(int)")
+	expect(t, invalid, "expected pred(", func() { load(path, "").translate("FirstPoint") })
 }

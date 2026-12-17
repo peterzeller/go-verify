@@ -1,9 +1,9 @@
 import Generated
-open GV.Data
+open GV
 
 theorem verified : TotalCorrect program := by
-  verify_values program
-  rename_i w a valid access
+  go_verify program
+  rename_i w a o valid access deps
   intro lo hi
   have index : a.2.1.toInt.toNat < a.1.size := by omega
   have full := access _ index

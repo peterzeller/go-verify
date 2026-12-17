@@ -42,3 +42,21 @@ func NewPoint(x int32) Point {
 func Count(m map[string]uint64, key string) {
 	m[key]++
 }
+
+func MoveAll(points []Point, delta int32) {
+	for i := range points {
+		points[i].X += delta
+	}
+}
+
+func FirstPoint(points []Point) Point {
+	for _, p := range points {
+		return p
+	}
+	return Point{}
+}
+
+func MoveTwice(p *Point, delta int32) {
+	Move(p, delta)
+	Move(p, delta)
+}

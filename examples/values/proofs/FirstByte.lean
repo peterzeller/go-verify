@@ -1,8 +1,8 @@
 import Generated
-open GV.Data
+open GV
 
 theorem verified : TotalCorrect program := by
-  verify_values program
+  go_verify program
   intro h
   apply Nat.pos_of_ne_zero
   intro empty

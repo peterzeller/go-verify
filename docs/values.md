@@ -8,7 +8,7 @@ go build -o go-verify .
 ./go-verify check --func Replace examples/values
 ```
 
-Each example has a Go implementation, an adjacent contract, and a [proof with the function's name](../examples/values/proofs). The proof template starts with `verify_values program`. For `Replace`, the [remaining proof](../examples/values/proofs/Replace.lean) connects the slice-relative index to the backing position. Regenerating preserves this file.
+Each example has a Go implementation, an adjacent contract, and a [proof with the function's name](../examples/values/proofs). The proof template starts with `go_verify program`. For `Replace`, the [remaining proof](../examples/values/proofs/Replace.lean) connects the slice-relative index to the backing position. Regenerating preserves this file.
 
 ## Permissions and entry values
 
@@ -18,8 +18,8 @@ Use `borrows write(name)` when the function writes through a pointer, updates a 
 
 - In `requires`, all parameters denote their entry values. Place guards before any accesses that need them.
 - In `ensures`, the writable parameter denotes the final state. Other parameters still denote their entry values. A function with a return value also has `result`.
-- In a write postcondition, `old(e)` evaluates `e` on entry. It cannot be nested or refer to `result`. Use it to specify an update or a field that must stay unchanged.
-- For writes, exactly one parameter can be a pointer, map or slice. Other parameters must be copyable values. Write directly through the borrowed name. The translator rejects additional shared parameters and local aliases that could retain stale contents.
+- In a write invariant or postcondition, `old(e)` evaluates `e` on entry. It cannot be nested or refer to `result`. Use it to specify an update or a field that must stay unchanged.
+- For writes, exactly one parameter can be a pointer, map or slice. Other parameters must be copyable values. Write through the borrowed name or pass it directly to a writing helper. The translator rejects additional shared parameters and local aliases that could retain stale contents.
 
 ## Structs
 
@@ -100,8 +100,8 @@ Proofs rely on the interpretation of Lean's opaque float primitives and assume r
 
 ## Statements and contracts
 
-Use a non-generic package function with named parameters and zero or one result. Write matching types in the contract. The body may contain local declarations, single assignments, blocks, `if` with an optional initializer, `else`, direct updates and explicit returns. Void functions can fall through. Integer updates include `++`, `--`, `+=`, `-=` and `*=`. Accesses must be safe even if their result is discarded.
+Use a non-generic package function with named parameters and zero or one result. Write matching types in the contract. The body may contain local declarations, single assignments, blocks, `if` with an optional initializer, `else`, indexed loops, slice ranges, direct calls, updates and explicit returns. Void functions can fall through. Integer updates include `++`, `--`, `+=`, `-=` and `*=`. Accesses must be safe even if their result is discarded.
 
 Use Go operator precedence and parentheses. The extra operator `implies` has lower precedence than logical OR. It guards its right operand, as in the `Count` example. Repeated `requires` or `ensures` clauses are short-circuit conjunctions in source order. The proof covers defined preconditions, safe termination when they hold, and defined, true postconditions. The operations `old`, `has` and `sameBits` exist only in contracts.
 
-Loops, calls to helpers, `mathInt`, named logical predicates and quantifiers are currently available only in the [integer fragment](goverify.md). Neither fragment supports unrestricted Go programs.
+Loops, calls and logical predicates can be combined with these types. [MoveAll](../examples/values/proofs/MoveAll.lean) writes a field through a slice index in a range loop. [FirstPoint](../examples/values/proofs/FirstPoint.lean) returns early and quantifies over predicates on points. [MoveTwice](../examples/values/proofs/MoveTwice.lean) uses two calls to a writing helper. See [loop invariants](goverify.md#loops) and [helper rules](goverify.md#helpers).

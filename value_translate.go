@@ -15,63 +15,15 @@ import (
 type valueEnv map[types.Object]ir.Value
 
 type valueBuilder struct {
+	*translation
+	back       []types.Object
+	depth      int
 	writable   types.Object
 	void       bool
 	info       *types.Info
 	position   func(ast.Node) token.Position
 	intrinsics map[types.Object]string
 	next       ir.Local
-}
-
-func (s *source) translateValues(b *binding) artifact {
-	d := b.d
-	sig := s.info.Defs[b.fn.Name].Type().(*types.Signature)
-	p := &ir.DataProgram{Signature: sig}
-	names := map[string]bool{}
-	shared := 0
-	for i := 0; i < sig.Params().Len(); i++ {
-		v := sig.Params().At(i)
-		checkDataType(v.Type(), d.name.pos, true)
-		switch v.Type().Underlying().(type) {
-		case *types.Map, *types.Slice, *types.Pointer:
-			shared++
-		}
-		if slices.Contains(d.borrows, v.Name()) {
-			switch v.Type().Underlying().(type) {
-			case *types.Map, *types.Slice, *types.Pointer:
-				names[v.Name()] = true
-				p.Borrows = append(p.Borrows, i)
-			}
-		}
-	}
-	for _, n := range d.borrows {
-		if !names[n] {
-			fail(invalid, d.name.pos, "invalid container borrow %s", n)
-		}
-	}
-	if sig.Results().Len() != 0 {
-		checkDataType(sig.Results().At(0).Type(), d.name.pos, true)
-	}
-	p.Writable = d.write != ""
-	if p.Writable && shared != 1 {
-		fail(unsupported, d.name.pos, "writes require a single shared parameter to exclude aliases")
-	}
-	if len(d.loops) > 0 || len(d.assumes) > 0 {
-		fail(unsupported, d.name.pos, "loops and helper calls require the int loop fragment")
-	}
-	pre := newValueContract(sig, false, d.write)
-	p.Pre = pre.clauses(d.requires)
-	v := valueBuilder{info: &s.info, position: s.pos, void: sig.Results().Len() == 0}
-	if p.Writable {
-		v.writable = sig.Params().At(p.Borrows[0])
-	}
-	p.Body = v.block(b.fn.Body.List, pre.locals)
-	p.Post = newValueContract(sig, true, d.write).clauses(d.ensures)
-	sites := []string{fmt.Sprintf("function %s %s contract %s", b.fn.Name, s.pos(b.fn), d.name.pos)}
-	for _, x := range d.ensures {
-		sites = append(sites, "ensures "+x.pos.String())
-	}
-	return artifact{values: p, binding: b, sites: sites}
 }
 
 func boolLiteral(b bool) ir.Value {
@@ -227,7 +179,9 @@ func (v *valueBuilder) expr(e ast.Expr, env valueEnv) ir.Value {
 			node = ir.ApplyBuiltin{Op: ir.Convert, Args: args}
 		} else if _, ok := obj.(*types.Builtin); ok {
 			op, ok := map[string]ir.Builtin{"len": ir.LengthOf, "cap": ir.CapacityOf, "real": ir.RealPart, "imag": ir.ImagPart, "complex": ir.ComplexOf}[id.Name]
-			if ok {
+			if id.Name == "max" && len(args) == 2 && basicInfo(t)&types.IsInteger != 0 {
+				node = ir.ApplyBuiltin{Op: ir.Maximum, Args: args}
+			} else if ok {
 				node = ir.ApplyBuiltin{Op: op, Args: args}
 			}
 		}
@@ -240,24 +194,28 @@ func (v *valueBuilder) expr(e ast.Expr, env valueEnv) ir.Value {
 
 // Bind eagerly, even if a local is unused later. A failed access cannot
 // disappear through substitution. Each branch has its own SSA environment.
-func (v *valueBuilder) bind(env valueEnv, obj types.Object, rhs ir.Value, next func() ir.Value) ir.Value {
-	v.next++
-	id := v.next
+func (v *valueBuilder) bind(env valueEnv, obj types.Object, rhs ir.Value, next func() ir.Cmd) ir.Cmd {
+	id := v.fresh()
 	if obj != nil {
 		env[obj] = ir.Value{Type: rhs.Type, Node: id}
 	}
-	tail := next()
-	return ir.Value{Type: tail.Type, Node: ir.Bind{ID: id, RHS: rhs, Next: tail}}
+	return ir.Bind{ID: id, RHS: rhs, Next: next()}
 }
 
-func (v *valueBuilder) finish(ret ir.Value, env valueEnv) ir.Value {
-	if v.writable == nil {
-		return ret
+func (v *valueBuilder) finish(ret ir.Value, env valueEnv) ir.Cmd {
+	if v.writable != nil {
+		ret = record([]ir.Value{ret, env[v.writable]})
 	}
-	return ir.Value{Node: ir.Record{Fields: []ir.Value{ret, env[v.writable]}}}
+	for j := 0; j < v.depth; j++ {
+		ret = ir.Value{Node: ir.Early{Return: ret}}
+	}
+	return ir.Return{Result: ret}
 }
 
-func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Value {
+func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Cmd {
+	if len(stmts) == 0 && v.depth > 0 {
+		return ir.Return{Result: ir.Value{Node: ir.Continue{State: stateOf(v.back, env)}}}
+	}
 	if len(stmts) == 0 && v.void {
 		return v.finish(ir.Value{Node: ir.Record{}}, env)
 	}
@@ -265,8 +223,24 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Value {
 		fail(unsupported, token.Position{}, "expected explicit return")
 	}
 	st, rest := stmts[0], stmts[1:]
-	next := func() ir.Value { return v.block(rest, env) }
+	next := func() ir.Cmd { return v.block(rest, env) }
 	switch x := st.(type) {
+	case *ast.ForStmt:
+		if x.Init != nil {
+			loop := *x
+			loop.Init = nil
+			v.annotations[&loop] = v.annotations[x]
+			return v.block(slices.Concat([]ast.Stmt{x.Init, &loop}, rest), env)
+		}
+		return v.loop(x, x.Body, x.Post, rest, env)
+	case *ast.RangeStmt:
+		return v.loop(x, x.Body, nil, rest, env)
+	case *ast.ExprStmt:
+		if c, ok := x.X.(*ast.CallExpr); ok {
+			if out, ok := v.helper(c, nil, token.ILLEGAL, env, next); ok {
+				return out
+			}
+		}
 	case *ast.EmptyStmt:
 		return next()
 	case *ast.ReturnStmt:
@@ -291,7 +265,7 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Value {
 		if x.Else != nil {
 			right = slices.Concat([]ast.Stmt{x.Else}, rest)
 		}
-		return ir.Value{Type: left.Type, Node: ir.If{Test: cond, Then: left, Else: v.block(right, maps.Clone(env))}}
+		return ir.If{Test: cond, Then: left, Else: v.block(right, maps.Clone(env))}
 	case *ast.DeclStmt:
 		decl := x.Decl.(*ast.GenDecl)
 		if decl.Tok != token.VAR || len(decl.Specs) != 1 {
@@ -324,6 +298,11 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Value {
 		if len(x.Rhs) != 1 {
 			v.reject(x, "expected single assignment or map lookup")
 		}
+		if c, ok := ast.Unparen(x.Rhs[0]).(*ast.CallExpr); ok && len(x.Lhs) == 1 {
+			if out, ok := v.helper(c, x.Lhs[0], x.Tok, env, next); ok {
+				return out
+			}
+		}
 		rhs := v.expr(x.Rhs[0], env)
 		if x.Tok != token.DEFINE && x.Tok != token.ASSIGN {
 			op, ok := map[token.Token]token.Token{token.ADD_ASSIGN: token.ADD, token.SUB_ASSIGN: token.SUB, token.MUL_ASSIGN: token.MUL}[x.Tok]
@@ -350,19 +329,19 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Value {
 			if !id1 || !id2 {
 				v.reject(x, "expected local lookup destinations")
 			}
-			return v.bind(env, v.info.ObjectOf(val), rhs, func() ir.Value {
+			return v.bind(env, v.info.ObjectOf(val), rhs, func() ir.Cmd {
 				return v.bind(env, v.info.ObjectOf(found), ir.Value{Type: types.Typ[types.Bool], Node: a}, next)
 			})
 		}
 		return v.assign(x.Lhs[0], x.Tok, rhs, env, next)
 	}
 	v.reject(st, fmt.Sprintf("unsupported value statement %T", st))
-	return ir.Value{}
+	return nil
 }
 
 // Supported l-values and index expressions have no side effects. An update
 // binds a new value for the same object before translating the next statement.
-func (v *valueBuilder) assign(lhs ast.Expr, op token.Token, rhs ir.Value, env valueEnv, next func() ir.Value) ir.Value {
+func (v *valueBuilder) assign(lhs ast.Expr, op token.Token, rhs ir.Value, env valueEnv, next func() ir.Cmd) ir.Cmd {
 	switch dst := lhs.(type) {
 	case *ast.Ident:
 		obj := v.info.ObjectOf(dst)
@@ -386,6 +365,14 @@ func (v *valueBuilder) assign(lhs ast.Expr, op token.Token, rhs ir.Value, env va
 		store := ir.Value{Type: root.Type, Node: ir.StoreUpdate{Root: root, Index: &index, Replacement: rhs}}
 		return v.bind(env, v.writable, store, next)
 	case *ast.SelectorExpr:
+		if index, ok := ast.Unparen(dst.X).(*ast.IndexExpr); ok {
+			elem := v.expr(index, env)
+			sel := v.info.Selections[dst]
+			if sel == nil || len(sel.Index()) != 1 {
+				v.reject(dst, "expected direct field")
+			}
+			return v.assign(index, op, replaceField(elem, sel.Index()[0], rhs), env, next)
+		}
 		base, ok := dst.X.(*ast.Ident)
 		sel := v.info.Selections[dst]
 		if !ok || sel == nil || len(sel.Index()) != 1 {
@@ -400,13 +387,7 @@ func (v *valueBuilder) assign(lhs ast.Expr, op token.Token, rhs ir.Value, env va
 			}
 			orig = ir.Value{Type: ptr.Elem(), Node: ir.Deref{Root: root}}
 		}
-		st := orig.Type.Underlying().(*types.Struct)
-		fields := make([]ir.Value, st.NumFields())
-		for i := range fields {
-			fields[i] = ir.Value{Type: st.Field(i).Type(), Node: ir.Select{X: orig, Field: i}}
-		}
-		fields[sel.Index()[0]] = rhs
-		updated := ir.Value{Type: orig.Type, Node: ir.Record{Fields: fields}}
+		updated := replaceField(orig, sel.Index()[0], rhs)
 		if isPtr {
 			updated = ir.Value{Type: root.Type, Node: ir.StoreUpdate{Root: root, Replacement: updated}}
 		}
@@ -414,5 +395,15 @@ func (v *valueBuilder) assign(lhs ast.Expr, op token.Token, rhs ir.Value, env va
 	}
 
 	v.reject(lhs, "expected local or directly borrowed destination")
-	return ir.Value{}
+	return nil
+}
+
+func replaceField(orig ir.Value, field int, rhs ir.Value) ir.Value {
+	st := orig.Type.Underlying().(*types.Struct)
+	fields := make([]ir.Value, st.NumFields())
+	for i := range fields {
+		fields[i] = project(orig, i, st.Field(i).Type())
+	}
+	fields[field] = rhs
+	return ir.Value{Type: orig.Type, Node: ir.Record{Fields: fields}}
 }

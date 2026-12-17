@@ -3,4 +3,8 @@ open GV
 
 theorem verified : TotalCorrect program := by
   go_conditions program
-  repeat' first | constructor | intro h; rw [h]; rfl
+  rename_i w a o valid access deps
+  by_cases h : a.1 = 2147483647#32
+  · rw [h]
+    decide
+  · simp [h]

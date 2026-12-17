@@ -12,40 +12,32 @@ import (
 // Go resolves selectors, operator overloads and untyped constants.
 // The logical intrinsics are identified by object identity after checking.
 type valueContract struct {
-	writable   string
+	entry      map[string]string
 	pkg        *types.Package
 	locals     valueEnv
 	intrinsics map[types.Object]string
 }
 
-func sigPkg(sig *types.Signature) string {
-	if sig.Params().Len() > 0 && sig.Params().At(0).Pkg() != nil {
-		return sig.Params().At(0).Pkg().Path()
+func (l *logic) context() *valueContract {
+	c := &valueContract{pkg: types.NewPackage(l.src.pkg.Path(), "contract"), locals: valueEnv{}, intrinsics: map[types.Object]string{}}
+	add := func(name string, v ir.Value) {
+		obj := types.NewVar(0, c.pkg, name, v.Type)
+		c.pkg.Scope().Insert(obj)
+		c.locals[obj] = v
 	}
-	return "contract"
-}
-
-func newValueContract(sig *types.Signature, post bool, write string) *valueContract {
-	c := &valueContract{pkg: types.NewPackage(sigPkg(sig), "contract"), locals: valueEnv{}, intrinsics: map[types.Object]string{}}
-	for i := 0; i < sig.Params().Len(); i++ {
-		p := sig.Params().At(i)
-		c.pkg.Scope().Insert(p)
-		c.locals[p] = ir.Value{Type: p.Type(), Node: ir.Input(i)}
+	for name, value := range l.locals {
+		add(name, value)
 	}
-	if post && write != "" {
-		c.writable = write
-		obj := c.pkg.Scope().Lookup(write)
-		entry := types.NewVar(0, c.pkg, "$entry", obj.Type())
-		c.pkg.Scope().Insert(entry)
-		c.locals[entry] = c.locals[obj]
-		c.locals[obj] = ir.Value{Type: obj.Type(), Node: ir.Select{X: ir.Value{Node: ir.Result{}}, Field: 1}}
-	}
-	if post && sig.Results().Len() > 0 {
-		r := types.NewVar(token.NoPos, c.pkg, "result", sig.Results().At(0).Type())
-		c.pkg.Scope().Insert(r)
-		c.locals[r] = ir.Value{Type: r.Type(), Node: ir.Result{}}
-		if write != "" {
-			c.locals[r] = ir.Value{Type: r.Type(), Node: ir.Select{X: ir.Value{Node: ir.Result{}}, Field: 0}}
+	if l.old {
+		c.entry = map[string]string{}
+		for i, p := range l.binding.d.params {
+			if _, bound := l.locals[p.name].Node.(ir.Bound); bound {
+				continue
+			}
+			name := "$entry" + p.name
+			c.entry[p.name] = name
+			sig := l.src.info.Defs[l.binding.fn.Name].Type().(*types.Signature)
+			add(name, ir.Value{Type: sig.Params().At(i).Type(), Node: ir.Input(i)})
 		}
 	}
 	for name, n := range map[string]int{"has": 1, "sameBits": 2} {
@@ -68,11 +60,15 @@ func (c *valueContract) contractAST(x *expr, old bool) ast.Expr {
 	arg := func(i int) ast.Expr { return c.contractAST(x.args[i], old) }
 	switch x.form {
 	case nameExpr:
-		if old && x.text == c.writable {
-			return ast.NewIdent("$entry")
-		}
-		if old && x.text == "result" {
-			fail(invalid, x.pos, "result is unavailable at entry")
+		if old {
+			if entry, ok := c.entry[x.text]; ok {
+				return ast.NewIdent(entry)
+			}
+			if obj := c.pkg.Scope().Lookup(x.text); obj != nil {
+				if _, bound := c.locals[obj].Node.(ir.Bound); !bound {
+					fail(invalid, x.pos, "%s is unavailable at entry", x.text)
+				}
+			}
 		}
 		return ast.NewIdent(x.text)
 	case literalExpr:
@@ -93,8 +89,8 @@ func (c *valueContract) contractAST(x *expr, old bool) ast.Expr {
 		return &ast.SliceExpr{X: arg(0), Low: arg(1), High: arg(2)}
 	case callExpr:
 		if x.text == "old" {
-			if old || c.writable == "" || len(x.args) != 1 {
-				fail(invalid, x.pos, "old expects one expression in a write postcondition")
+			if old || c.entry == nil || len(x.args) != 1 {
+				fail(invalid, x.pos, "old expects one expression in a write invariant or postcondition")
 			}
 			return c.contractAST(x.args[0], true)
 		}
@@ -111,42 +107,33 @@ func (c *valueContract) contractAST(x *expr, old bool) ast.Expr {
 		}
 		return call
 	}
-	fail(unsupported, x.pos, "quantifiers require the int loop fragment")
+	fail(unsupported, x.pos, "logical quantifier outside a formula")
 	return nil
 }
 
-func (c *valueContract) clauses(list []*expr) ir.Value {
-	var result ir.Value
-	for _, x := range list {
-		e := c.contractAST(x, false)
-		info := typeInfo()
-		if err := c.checkClause(e, &info); err != nil {
-			fail(invalid, x.pos, "contract expression: %v", err)
-		}
-		if basicInfo(info.TypeOf(e))&types.IsBoolean == 0 {
-			fail(invalid, x.pos, "expected boolean clause")
-		}
-		v := valueBuilder{info: &info, position: func(ast.Node) token.Position { return x.pos }, intrinsics: c.intrinsics}
-		a := v.expr(e, c.locals)
-		if result.Node == nil {
-			result = a
-		} else {
-			result = ir.Value{Type: types.Typ[types.Bool], Node: ir.Binary{Op: token.LAND, X: result, Y: a}}
-		}
+func (l *logic) atom(x *expr, want types.Type) ir.Value {
+	c := l.context()
+	e := c.contractAST(x, false)
+	info := typeInfo()
+	if err := c.checkClause(e, &info, want); err != nil {
+		fail(invalid, x.pos, "contract expression: %v", err)
 	}
-	if result.Node == nil {
-		return boolLiteral(true)
-	}
-	return result
+	v := valueBuilder{info: &info, position: func(ast.Node) token.Position { return x.pos }, intrinsics: c.intrinsics}
+	return v.expr(e, c.locals)
 }
 
 // Type-check a synthetic declaration to use the same machine sizes as
 // the package loader. types.CheckExpr alone uses the default int width.
-func (c *valueContract) checkClause(e ast.Expr, info *types.Info) error {
+func (c *valueContract) checkClause(e ast.Expr, info *types.Info, want types.Type) error {
+	var target ast.Expr
+	if want != nil {
+		c.pkg.Scope().Insert(types.NewTypeName(0, c.pkg, "$arg", want))
+		target = ast.NewIdent("$arg")
+	}
 	files := token.NewFileSet()
 	file := files.AddFile("contract", -1, 2)
 	decl := &ast.GenDecl{Tok: token.VAR, TokPos: file.Pos(1), Specs: []ast.Spec{
-		&ast.ValueSpec{Names: []*ast.Ident{ast.NewIdent("_")}, Values: []ast.Expr{e}},
+		&ast.ValueSpec{Type: target, Names: []*ast.Ident{ast.NewIdent("_")}, Values: []ast.Expr{e}},
 	}}
 	f := &ast.File{Name: ast.NewIdent(c.pkg.Name()), Package: file.Pos(0), FileStart: file.Pos(0), FileEnd: file.Pos(2), Decls: []ast.Decl{decl}}
 	cfg := types.Config{Sizes: goSizes()}

@@ -7,7 +7,7 @@ description: Write or repair a .goverify contract and a Lean proof for a Go func
 
 Work from the repository root. Read `docs/goverify.md` and find an example with the same control flow and data types. Lean elaboration runs project code, so only check projects you trust.
 
-1. Inspect the Go declaration and body. Identify the inputs, result, mutable state, reads that need bounds and permission, and how each loop terminates. Check the supported fragment in the reference.
+1. Inspect the Go declaration and body. Identify the inputs, result, mutable state, reads that need bounds and permission, and how each loop terminates. Check the supported operations in the reference.
 2. Match the package and signature in the adjacent file with the same basename and `.goverify` suffix. Use the same `--spec-dir` option on both commands if contracts live elsewhere. That directory replaces adjacent discovery.
 3. State the intended property, including the input domain and preserved fields. For example, `examples/values/example.goverify` uses `borrows write(p)` and `old(p.Y)` to specify a pointer update. In the indexed minimum example, membership and a lower bound together characterize the result.
 4. Build and run the CLI. Replace `Move` and the package directory with the selected target.
@@ -18,6 +18,6 @@ go build -o go-verify .
 ./go-verify check --func Move examples/values
 ```
 
-5. Inspect `.goverify/Move/Generated.lean` when debugging translation. Edit only `proofs/Move.lean` for proof work. Keep the theorem signature and the template's tactic. For the loop model, `go_verify program` exposes named goals and `go_conditions program` keeps related obligations together. For typed data, `verify_values program` simplifies the execution tree. Solve remaining goals with checked lemmas. Rerun just `check` after a proof edit.
+5. Inspect `.goverify/Move/Generated.lean` when debugging translation. Edit only `proofs/Move.lean` for proof work. Keep the theorem signature. Start with `go_verify program` for automatic simplification, use `go_obligations program` for named goals or `go_conditions program` to work on the combined goal. See `examples/values/proofs/MoveAll.lean` for a write inside a range loop. Solve remaining goals with checked lemmas. Rerun just `check` after a proof edit.
 6. Regenerate after source or contract edits, then check the existing proof before changing it. Keep the requested postcondition intact. If it is false, report the counterexample or fix the implementation when authorized. Never silently narrow the input domain.
 7. Report the exact target, preconditions, permission assumptions and result. Exit 0 from `check` means verified under the disclosed trust assumptions. Exit 2 means conditional. Name outstanding helper contracts and verify the corresponding helpers to discharge them. Other nonzero statuses are explained in the README.

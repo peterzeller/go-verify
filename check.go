@@ -59,12 +59,6 @@ func (c *checker) prove(a artifact, proof string, user []byte) {
 		write(filepath.Join(dir, "GoVerify.lean"), library)
 		compile(dir, "GoVerify", failure)
 	}
-	if a.values != nil {
-		if _, err := os.Stat(filepath.Join(c.tmp, "Values.olean")); os.IsNotExist(err) {
-			write(filepath.Join(c.tmp, "Values.lean"), valueLibrary)
-			compile(c.tmp, "Values", failure)
-		}
-	}
 	dir, err := os.MkdirTemp(c.tmp, "proof-")
 	must(err)
 	write(filepath.Join(dir, "Generated.lean"), a.module())
