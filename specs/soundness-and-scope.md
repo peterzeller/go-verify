@@ -33,26 +33,26 @@ Confirmed — users may select individual functions in a package that also conta
 
 Proposed boundary for the MVP:
 
-- Resolve the package and type-check the relevant sources using the [32-bit integer model](#integer-model). A valid Go operation can be outside the verifier's subset. A Go type error that prevents reliably resolving the target is invalid input.
+- Resolve the package and type-check the relevant sources using the [64-bit integer model](#integer-model). A valid Go operation can be outside the verifier's subset. A Go type error that prevents reliably resolving the target is invalid input.
 - Include declarations and behavior that can influence the claim. Check relevant callees, shared state, and any initialization facts used by the proof. If independence cannot be established, report the unresolved dependency. A user may explicitly assume a matching helper contract for a conditional proof. Never presume an unsupported operation is harmless.
 - For example, a separate function that reads a map has no bearing on the local comparison in `Min`. If `Min` itself reads the map, the verifier must account for that operation or withhold the result. See the [incremental workflow](verification-workflow.md#incremental-verification).
 
 ## Integer model
 
-Confirmed — the MVP uses **32-bit Go `int` semantics without a platform requirement**. No particular operating system or processor is required for verification. Users can check the same portable source on 32-bit and 64-bit hosts without choosing a cross-compilation target. The guarantee covers the stated integer model.
+Confirmed — the MVP uses **64-bit Go `int` semantics without a platform requirement**. No particular operating system or processor is required for verification. Users can check the same portable source on different hosts without choosing a cross-compilation target. The guarantee covers the stated integer model.
 
-Go `int` ranges from −2,147,483,648 through 2,147,483,647. Slice lengths and valid nonnegative indices must fit in this range. The source still uses `int` and `[]int`. Check constant representability, comparisons, and arithmetic using this width regardless of the host.
+Go `int` ranges from −9,223,372,036,854,775,808 through 9,223,372,036,854,775,807. Slice lengths and valid nonnegative indices must fit in this range. The source still uses `int` and `[]int`. Check constant representability, comparisons, and arithmetic using this width regardless of the host.
 
-Confirmed — use Lean's `BitVec 32` to represent Go `int` values during execution and in the contract interpreter. For a word with unsigned value `u`, its signed interpretation is `u` if `u < 2^31` and `u - 2^32` otherwise. Use signed comparisons. Plain unsigned word ordering would incorrectly put −1 above zero.
+Confirmed — use Lean's `BitVec 64` to represent Go `int` values during execution and in the contract interpreter. For a word with unsigned value `u`, its signed interpretation is `u` if `u < 2^63` and `u - 2^64` otherwise. Use signed comparisons. Plain unsigned word ordering would incorrectly put −1 above zero.
 
-- Model runtime addition, subtraction and increment modulo `2^32`. For example, incrementing a variable holding 2147483647 produces −2147483648. Overflow of these operations is defined Go behavior.
-- Keep Go's rules for constant expressions. Untyped integer constants retain exact values until type conversion or assignment requires representability. Assigning the constant `2147483647 + 1` to an `int` is a type error. Never truncate this constant to make it fit.
+- Model runtime addition, subtraction and increment modulo `2^64`. For example, incrementing a variable holding 9223372036854775807 produces −9223372036854775808. Overflow of these operations is defined Go behavior.
+- Keep Go's rules for constant expressions. Untyped integer constants retain exact values until type conversion or assignment requires representability. Assigning the constant `9223372036854775807 + 1` to an `int` is a type error. Never truncate this constant to make it fit.
 - Interpret a Go index as signed. Prove nonnegativity and the strict upper bound before using a natural index. An invalid index produces a modeled bounds failure.
-- Use [explicit conversion](property-files.md#integer-expressions) for unbounded mathematical arithmetic. Prove agreement when reasoning about a word operation as ordinary integer arithmetic. In indexed `Min`, the guard gives `i < len(xs) ≤ 2147483647`, so the increment agrees with mathematical addition.
+- Use [explicit conversion](property-files.md#integer-expressions) for unbounded mathematical arithmetic. Prove agreement when reasoning about a word operation as ordinary integer arithmetic. In indexed `Min`, the guard gives `i < len(xs) ≤ 9223372036854775807`, so the increment agrees with mathematical addition.
 
 Only operations with defined translations are supported. Using words alone cannot justify how other Go operations behave. Each newly supported operation needs its own Go rules, including any panic conditions.
 
-Report the integer model with each result. A claim about 64-bit `int` semantics is outside the MVP.
+Report the integer model with each result. This model applies to Go targets where machine integers have 64 bits.
 
 Proposed handling of platform-dependent sources — if the selected function or a required dependency changes with operating-system or architecture build constraints, report the dependency as unsupported until the tool can account for the alternatives. For example, two different definitions of a required helper in `helper_linux.go` and `helper_windows.go` must not silently produce a portable claim from only the host's version. Unrelated platform-specific declarations need not block an independent proof.
 

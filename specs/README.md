@@ -14,7 +14,7 @@ This directory records the design decisions and proposed milestones. See the [MV
 - Users maintain one Lean proof file per function and prove one theorem covering all its obligations. Separate commands generate the obligations and check the proofs, with results in the terminal.
 - Users may explicitly assume an unverified helper contract in a `.goverify` file. The caller's result stays conditional until that dependency is proved. A conditional check has a distinct nonzero exit code. Only a verified check returns zero.
 - Users can verify a selected function in a larger package even if unrelated functions use unsupported Go features.
-- Go execution and `.goverify` contracts use `BitVec 32` with signed Go `int` semantics, independent of the operating system and processor. Contracts provide an explicit conversion to unbounded mathematical integers.
+- The Lean model uses `BitVec 64` for Go `int` in programs and contracts. Concrete tests run natively on 64-bit hosts. Contracts provide an explicit conversion to unbounded mathematical integers.
 - The first implementation milestone takes `First(xs []int) int` through the Go translator and Lean 4 proof checker using the Lean standard library. Mathlib may be considered later. Verify `Min(xs []int) int` with both an indexed loop and a range loop. Callers must establish `len(xs) > 0`.
 - The first version supports compact quantifiers, named predicates, passing predicates to helpers, and quantifying over predicates.
 - Select a loop by source order, an optional name in a Go comment, or its loop variable.
@@ -26,6 +26,7 @@ This directory records the design decisions and proposed milestones. See the [MV
 
 ## Documents
 
+- [Testing contracts on concrete inputs](property-testing.md) describes quick property tests and an optional Go–Lean comparison that reuses the same cases.
 - [First end-to-end milestone](implementation-architecture.md#first-end-to-end-milestone) traces `First` through translation, proof, and checking.
 - [First MVP](first-mvp.md) gives the proposed contract, both loop proofs, and acceptance checks.
 - [Implementation architecture](implementation-architecture.md) follows a slice read from Go to its proof obligations and describes how to test the translation.

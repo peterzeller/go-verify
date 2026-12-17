@@ -1,0 +1,116 @@
+// Package worker is also embedded in the temporary Go test binary.
+// Keep the private names prefixed to avoid conflicts with the package under test.
+package worker
+
+import (
+	"fmt"
+	"math"
+	"math/big"
+	"reflect"
+)
+
+type gvClause struct {
+	index int
+	pre   bool
+	check func(*gvTrace, []any, any, any) bool
+}
+type gvTrace struct {
+	detail    string
+	triggered []int
+}
+
+func gvAntecedent(t *gvTrace, index int, negated bool) bool {
+	if !negated {
+		t.triggered = append(t.triggered, index)
+	}
+	return negated
+}
+
+func gvCompare[A, B any](t *gvTrace, x A, op string, y B, compare func(A, B) bool) bool {
+	return gvComparison(t, x, op, y, compare(x, y))
+}
+
+func gvCount(n any) uint64 {
+	v := reflect.ValueOf(n)
+	if v.CanUint() {
+		return v.Uint()
+	}
+	if v.Int() < 0 {
+		panic("negative prefix length")
+	}
+	return uint64(v.Int())
+}
+
+func gvComparison(t *gvTrace, x any, op string, y any, ok bool) bool {
+	if !ok {
+		t.detail = fmt.Sprintf("%v %s %v", x, op, y)
+	}
+	return ok
+}
+
+func gvQuant[T any](t *gvTrace, pos, name string, all, indices bool, xs []T, n uint64, body func(int, T) bool) bool {
+	if n > uint64(len(xs)) {
+		panic(fmt.Sprintf("prefix length %d exceeds length %d", n, len(xs)))
+	}
+	matched := all
+	detail := ""
+	for i, v := range xs[:n] {
+		t.detail = ""
+		if body(i, v) != all && matched == all {
+			matched = !all
+			if all {
+				var val any = v
+				if indices {
+					val = i
+				}
+				detail = fmt.Sprintf("%s witness %s = %v at index %d. %s", pos, name, val, i, t.detail)
+			}
+		}
+	}
+	if !all && !matched {
+		detail = fmt.Sprintf("%s no witness for %s in %d positions", pos, name, n)
+	}
+	t.detail = detail
+	return matched
+}
+
+func gvHas[K comparable, V any](m map[K]V, k K) bool { _, ok := m[k]; return ok }
+
+func gvSameBits(x, y any) bool {
+	a, b := reflect.ValueOf(x), reflect.ValueOf(y)
+	switch a.Kind() {
+	case reflect.Float32:
+		return math.Float32bits(float32(a.Float())) == math.Float32bits(float32(b.Float()))
+	case reflect.Float64:
+		return math.Float64bits(a.Float()) == math.Float64bits(b.Float())
+	case reflect.Complex64:
+		c, d := complex64(a.Complex()), complex64(b.Complex())
+		return gvSameBits(real(c), real(d)) && gvSameBits(imag(c), imag(d))
+	default:
+		c, d := a.Complex(), b.Complex()
+		return gvSameBits(real(c), real(d)) && gvSameBits(imag(c), imag(d))
+	}
+}
+
+func gvBig(x any) *big.Int {
+	n, ok := new(big.Int).SetString(fmt.Sprint(x), 10)
+	if !ok {
+		panic("invalid mathematical integer")
+	}
+	return n
+}
+func gvMath(x *big.Int, op string, y *big.Int) *big.Int {
+	switch op {
+	case "+":
+		return new(big.Int).Add(x, y)
+	case "-":
+		return new(big.Int).Sub(x, y)
+	case "*":
+		return new(big.Int).Mul(x, y)
+	}
+	panic("bad mathematical operator")
+}
+func gvRelation(t *gvTrace, x *big.Int, op string, y *big.Int) bool {
+	c := x.Cmp(y)
+	return gvComparison(t, x, op, y, map[string]bool{"==": c == 0, "!=": c != 0, "<": c < 0, "<=": c <= 0, ">": c > 0, ">=": c >= 0}[op])
+}

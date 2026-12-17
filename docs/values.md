@@ -90,9 +90,9 @@ See the [Go functions](../examples/values/primitives.go) and [matching contracts
 | `float32`, `float64` | `Scale32`, `Sum64` | Single and double precision operations |
 | `complex64`, `complex128` | `Imaginary`, `MakeComplex` | Component extraction and construction |
 
-Go and contract expressions use the same machine arithmetic. `int`, `uint` and `uintptr` are 32 bits on every host. Other integer widths follow the declared type. Addition, subtraction, multiplication and integer conversions wrap to the destination width. Integer division truncates toward zero. Division and remainder require a nonzero divisor. The signed minimum divided by −1 wraps to the signed minimum. Bitwise AND, OR, XOR, AND NOT and complement are available. Shifts are unsupported.
+Go and contract expressions use the same machine arithmetic. `int`, `uint` and `uintptr` are 64 bits on every host. Other integer widths follow the declared type. Addition, subtraction, multiplication and integer conversions wrap to the destination width. Integer division truncates toward zero. Division and remainder require a nonzero divisor. The signed minimum divided by −1 wraps to the signed minimum. Bitwise AND, OR, XOR, AND NOT and complement are available. Shifts are unsupported.
 
-Strings are sequences of bytes, including invalid UTF-8. Indexes and two-index slices use byte offsets. `len` counts bytes. Concatenation requires the combined length to fit in a signed 32-bit integer.
+Strings are sequences of bytes, including invalid UTF-8. Indexes and two-index slices use byte offsets. `len` counts bytes. Concatenation requires the combined length to fit in a signed 64-bit integer.
 
 Floating-point values use Lean's `Float32` and `Float`. Complex numbers are pairs of the corresponding components. Supported operations include float arithmetic and comparisons, complex addition, subtraction and equality, and `complex`, `real` and `imag`. In a contract `sameBits(a, b)` compares the bit patterns of two matching floats or both components of two matching complex values. Ordinary `==` follows floating-point equality, so it is false for NaN and equates the two signed zeros.
 

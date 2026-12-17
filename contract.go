@@ -113,7 +113,7 @@ func (l *logic) formula(x *expr) ir.Value {
 		}
 	case implicationExpr:
 		a := boolNode(ir.Unary{Op: token.NOT, X: l.formula(x.args[0])})
-		return boolNode(ir.Binary{Op: token.LOR, X: a, Y: l.formula(x.args[1])})
+		return boolNode(ir.Binary{Implication: x.pos, Op: token.LOR, X: a, Y: l.formula(x.args[1])})
 	case binaryExpr:
 		if x.tok == token.LAND || x.tok == token.LOR {
 			return boolNode(ir.Binary{Op: x.tok, X: l.formula(x.args[0]), Y: l.formula(x.args[1])})
@@ -164,7 +164,7 @@ func (l *logic) quantify(x *expr) ir.Value {
 		typ = types.Typ[types.Int]
 	}
 	inner.locals[name] = ir.Value{Type: typ, Node: ir.Bound(id)}
-	q := ir.Quantifier{All: x.form == forallExpr, Indices: indices, Binder: id, Slice: a, Body: inner.formula(x.args[1])}
+	q := ir.Quantifier{Name: x.binder.text, Pos: x.pos, All: x.form == forallExpr, Indices: indices, Binder: id, Slice: a, Body: inner.formula(x.args[1])}
 	if slice, ok := a.Node.(ir.Reslice); ok && slice.High != nil {
 		if _, prefix := slice.Low.Node.(ir.Zero); prefix {
 			q.Slice = slice.X

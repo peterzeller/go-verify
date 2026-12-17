@@ -1,7 +1,9 @@
 import Lean
 
 namespace GV
-abbrev Word := BitVec 32
+abbrev Word := BitVec 64
+-- Exclusive upper bound on nonnegative Go int values.
+scoped notation "wordLimit" => 9223372036854775808
 abbrev Loc := Nat × Nat
 
 -- A common denominator per location represents any finite family of
@@ -31,12 +33,12 @@ theorem noDoubleWrite {l : Ledger} {p q r : Shares} (h : Join l p q r)
   have := h.2 a
   omega
 
-def word (n : Nat) := BitVec.ofNat 32 n
-theorem signed_word {n : Nat} (h : n < 2147483648) : (word n).toInt = (n : Int) := by
+def word (n : Nat) : Word := BitVec.ofNat 64 n
+theorem signed_word {n : Nat} (h : n < wordLimit) : (word n).toInt = (n : Int) := by
   rw [word, BitVec.toInt_ofNat, Int.bmod_eq_self_of_le] <;> omega
-theorem signed_inc {x : Word} (h : x.toInt < 2147483647) :
+theorem signed_inc {x : Word} (h : x.toInt < 9223372036854775807) :
     (x + 1).toInt = x.toInt + 1 := by
-  have lo : -2147483648 ≤ x.toInt := by
+  have lo : -wordLimit ≤ x.toInt := by
     rw [BitVec.toInt_eq_msb_cond]
     split
     · rename_i h
@@ -48,10 +50,10 @@ theorem signed_inc {x : Word} (h : x.toInt < 2147483647) :
 
 -- Recover the index from the guard and invariant. Proofs using this lemma
 -- do not need the translator's numeric store slots or word modulus.
-theorem index_step {n : Nat} {i : Int} (fits : n < 2147483648)
+theorem index_step {n : Nat} {i : Int} (fits : n < wordLimit)
     (lo : 1 ≤ i) (guard : i < ↑n) :
     i.toNat < n ∧
-    (i + 1).bmod 4294967296 = i + 1 ∧
+    (i + 1).bmod 18446744073709551616 = i + 1 ∧
     (i + 1).toNat = i.toNat + 1 ∧
     (0 ≤ i + 1 ∧ i + 1 ≤ ↑n) := by
   refine ⟨by omega, Int.bmod_eq_self_of_le (by omega) (by omega), by omega, ?_⟩
@@ -65,27 +67,32 @@ theorem index_step {n : Nat} {i : Int} (fits : n < 2147483648)
 -- allowed to use that value only after establishing safe.
 inductive Expr : Type → Type 1 where
   | pure {α : Type} (x : α) : Expr α
-  | guard {α : Type} (ok : Prop) (x : α) : Expr α
+  | guard {α : Type} (ok : Prop) [Decidable ok] (x : α) : Expr α
   | bind {α β : Type} (e : Expr α) (k : α → Expr β) : Expr β
   | branch {α : Type} (b : Bool) (yes no : Expr α) : Expr α
+  | bounded (all : Bool) (n : Nat) (body : Nat → Expr Bool) : Expr Bool
   | quant {α : Type} (all : Bool) (dom : α → Prop) (body : α → Expr Bool) : Expr Bool
   | test (p : Prop) : Expr Bool
 
 open scoped Classical in
 noncomputable def eval {α : Type} : Expr α → α
-  | .pure x | .guard _ x => x
+  | .pure x | @Expr.guard _ _ _ x => x
   | .bind e k => eval (k (eval e))
   | .branch b yes no => if b then eval yes else eval no
   | .test p => decide p
+  | .bounded all n body =>
+    if all then decide (∀ i, i < n → eval (body i) = true)
+    else decide (∃ i, i < n ∧ eval (body i) = true)
   | .quant all dom body =>
     if all then decide (∀ x, dom x → eval (body x) = true)
     else decide (∃ x, dom x ∧ eval (body x) = true)
 
 def safe {α : Type} : Expr α → Prop
   | .pure _ | .test _ => True
-  | .guard ok _ => ok
+  | @Expr.guard _ ok _ _ => ok
   | .bind e k => safe e ∧ safe (k (eval e))
   | .branch b yes no => (b = true → safe yes) ∧ (b = false → safe no)
+  | .bounded _ n body => ∀ i, i < n → safe (body i)
   | .quant _ dom body => ∀ x, dom x → safe (body x)
 
 def claim (e : Expr Bool) := safe e ∧ eval e = true
@@ -99,6 +106,8 @@ structure World where
 
 def World.full (w : World) (loc : Loc) :=
   0 < w.own loc ∧ w.own loc = w.ledger.capacity loc
+
+instance (w : World) (l : Loc) : Decidable (w.full l) := by unfold World.full; infer_instance
 
 structure Ref (α : Type) where
   id : Nat
@@ -122,7 +131,7 @@ structure Slice (α : Type) where
   capacity : Nat
   nil : Bool
   fits : size ≤ capacity ∧ offset + capacity ≤ backing.length ∧
-    capacity < 2147483648 ∧ (nil = true → capacity = 0)
+    capacity < wordLimit ∧ (nil = true → capacity = 0)
 
 def Slice.borrow (w : World) (s : Slice α) :=
   ∀ i, i < s.size → 0 < w.own (s.id, s.offset + i)
@@ -164,6 +173,10 @@ def Dict.borrow (w : World) (m : Dict κ α) := m.nil = true ∨ 0 < w.own (m.id
 
 def Dict.writable (w : World) (m : Dict κ α) := m.nil = true ∨ w.full (m.id,0)
 
+instance (w : World) (m : Dict κ α) : Decidable (Dict.borrow w m) := by
+  unfold Dict.borrow
+  infer_instance
+
 -- The first matching entry wins. Inserting a key replaces all old bindings
 -- for it and preserves every other key. We quantify over all lists, which
 -- include every finite Go map with one entry per key.
@@ -178,7 +191,7 @@ def lookup [BEq κ] (w : World) (m : Dict κ α) (key : κ) (zero : α) : Expr (
 
 abbrev Bytes := List (BitVec 8)
 def concat (a b : Bytes) : Expr Bytes :=
-  .guard (a.length + b.length < 2147483648) (a ++ b)
+  .guard (a.length + b.length < wordLimit) (a ++ b)
 
 def byteAt (s : Bytes) (i : Int) : Expr (BitVec 8) :=
   .guard (0 ≤ i ∧ i.toNat < s.length) (s.getD i.toNat 0)
@@ -204,11 +217,11 @@ def elements [Inhabited α] (w : World) (all : Bool) (s : Slice α) (n : Int)
     (body : α → Expr Bool) : Expr Bool :=
   .bind (.guard (0 ≤ n ∧ n.toNat ≤ s.size ∧
     ∀ i, i < n.toNat → 0 < w.own (s.id, s.offset + i)) ()) fun _ =>
-    .quant all (fun i => i < n.toNat) (fun i => body (s.get i))
+    .bounded all n.toNat (fun i => body (s.get i))
 
 def indices (all : Bool) (s : Slice α) (n : Int) (body : Word → Expr Bool) : Expr Bool :=
   .bind (.guard (0 ≤ n ∧ n.toNat ≤ s.size) ()) fun _ =>
-    .quant all (fun i => i < n.toNat) (fun i => body (word i))
+    .bounded all n.toNat (fun i => body (word i))
 
 def allPred (α : Type) (body : (α → Prop) → Expr Bool) : Expr Bool :=
   .quant true (fun _ => True) body
@@ -220,6 +233,10 @@ def Slice.sameView (a b : Slice α) :=
   b.size = a.size ∧ b.id = a.id ∧ b.offset = a.offset ∧ b.capacity = a.capacity ∧ b.nil = a.nil
 def Dict.sameView (a b : Dict κ α) := b.id = a.id ∧ b.nil = a.nil
 def Ref.sameView (a b : Ref α) := b.id = a.id ∧ b.nil = a.nil
+
+instance (a b : Slice α) : Decidable (a.sameView b) := by unfold Slice.sameView; infer_instance
+instance (a b : Dict κ α) : Decidable (a.sameView b) := by unfold Dict.sameView; infer_instance
+instance (a b : Ref α) : Decidable (a.sameView b) := by unfold Ref.sameView; infer_instance
 
 structure Contract (A B : Type) where
   borrow : World → A → Prop

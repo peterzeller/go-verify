@@ -110,19 +110,19 @@ Add the following clause inside either `Min` contract to exercise higher-order v
     ensures forall P pred(int) { all(xs, P) implies P(result) }
 ```
 
-Here `P` ranges over logical predicates on 32-bit Go `int` values. `all` takes a predicate as an argument. Neither operation calls Go code at runtime. The clause follows by applying `all(xs, P)` to the occurrence of `result` in `xs`. This extra clause tests the language's expressiveness. The minimum contract still needs its lower bound.
+Here `P` ranges over logical predicates on 64-bit Go `int` values. `all` takes a predicate as an argument. Neither operation calls Go code at runtime. The clause follows by applying `all(xs, P)` to the occurrence of `result` in `xs`. This extra clause tests the language's expressiveness. The minimum contract still needs its lower bound.
 
 ## Integer expressions
 
-**Confirmed.** An expression of type `int` uses [Go's signed 32-bit semantics](soundness-and-scope.md#integer-model) in both Go code and contracts. An explicit conversion allows mathematical arithmetic in contracts. The spelling `mathInt(e)` is proposed. It maps the signed value of the evaluated `int` expression to an unbounded integer.
+**Confirmed.** An expression of type `int` uses [Go's signed 64-bit semantics](soundness-and-scope.md#integer-model) in both Go code and contracts. An explicit conversion allows mathematical arithmetic in contracts. The spelling `mathInt(e)` is proposed. It maps the signed value of the evaluated `int` expression to an unbounded integer.
 
-For a variable `x int` holding 2147483647, the following distinctions are observable.
+For a variable `x int` holding 9223372036854775807, the following distinctions are observable.
 
 | Contract expression | Result | Reason |
 | --- | --- | --- |
-| `x + 1` | −2147483648 | Go addition wraps at 32 bits. |
-| `mathInt(x) + 1` | 2147483648 | Convert before adding. The literal is interpreted mathematically. |
-| `mathInt(x + 1)` | −2147483648 | Convert the result after Go addition has wrapped. |
+| `x + 1` | −9223372036854775808 | Go addition wraps at 64 bits. |
+| `mathInt(x) + 1` | 9223372036854775808 | Convert before adding. The literal is interpreted mathematically. |
+| `mathInt(x + 1)` | −9223372036854775808 | Convert the result after Go addition has wrapped. |
 | `x + 1 < 0` | true | The comparison uses the signed result. |
 
 The indexed loop's proposed measure converts both operands before subtraction. Its nonnegativity follows from the invariant. The proof of strict decrease still has to justify that the Go increment does not wrap. No implicit promotion of an `int` variable to an unbounded integer is needed.
@@ -146,17 +146,17 @@ For these examples, logical slice expressions denote the values observed under t
 
 ## Translation to Lean
 
-Go emits [typed syntax data](implementation-architecture.md#contracts-as-syntax) for the contract. Lean interprets each logical operation. The following definitions illustrate the meaning of the pure portion after interpretation. Use `BitVec 32` for each entry in the snapshot `s` and for the result `r`. The signed projection `.toInt` implements the signed comparison in the interpreted proposition. The interpreter retains the full word for equality, arithmetic, and predicate arguments.
+Go emits [typed syntax data](implementation-architecture.md#contracts-as-syntax) for the contract. Lean interprets each logical operation. The following definitions illustrate the meaning of the pure portion after interpretation. Use `BitVec 64` for each entry in the snapshot `s` and for the result `r`. The signed projection `.toInt` implements the signed comparison in the interpreted proposition. The interpreter retains the full word for equality, arithmetic, and predicate arguments.
 
 ```lean
-def IsMin (s : List (BitVec 32)) (m : BitVec 32) : Prop :=
+def IsMin (s : List (BitVec 64)) (m : BitVec 64) : Prop :=
   (∃ x ∈ s, x = m) ∧ (∀ x ∈ s, m.toInt ≤ x.toInt)
 
-def AllValues (s : List (BitVec 32)) (P : BitVec 32 → Prop) : Prop :=
+def AllValues (s : List (BitVec 64)) (P : BitVec 64 → Prop) : Prop :=
   ∀ x ∈ s, P x
 
-theorem minInherits (s : List (BitVec 32)) (r : BitVec 32) (h : IsMin s r) :
-    ∀ P : BitVec 32 → Prop, AllValues s P → P r := by
+theorem minInherits (s : List (BitVec 64)) (r : BitVec 64) (h : IsMin s r) :
+    ∀ P : BitVec 64 → Prop, AllValues s P → P r := by
   intro P hAll
   obtain ⟨x, hx, hxr⟩ := h.1
   exact hxr ▸ hAll x hx
@@ -165,9 +165,9 @@ theorem minInherits (s : List (BitVec 32)) (r : BitVec 32) (h : IsMin s r) :
 This lemma illustrates how a user could prove the extra postcondition once the minimum property is established. Verifying a Go implementation still requires linking its execution to this model, checking every access, returning permissions, and proving termination.
 
 - Translate `len(xs) > 0` to `0 < s.length`. Represent a checked prefix as `s.take i` after establishing the Go index is nonnegative and within the slice length. Lean's total list operations must never hide an invalid access.
-- Preserve the scopes and types of quantifiers. In particular, the interpreter maps the bound predicate `P` to a Lean argument of type `BitVec 32 → Prop`. The user may instantiate it with a predicate defined later in a proof.
+- Preserve the scopes and types of quantifiers. In particular, the interpreter maps the bound predicate `P` to a Lean argument of type `BitVec 64 → Prop`. The user may instantiate it with a predicate defined later in a proof.
 - Translate `borrows` separately from pure propositions. Bind the borrowed shares and underlying locations once and use those same bindings in the precondition, invariant, and postcondition.
-- Generate proof obligations for expression definedness and the arithmetic correspondence with the 32-bit integer model. To show that the remaining count decreases, prove that Go’s `i++` cannot overflow.
+- Generate proof obligations for expression definedness and the arithmetic correspondence with the 64-bit integer model. To show that the remaining count decreases, prove that Go’s `i++` cannot overflow.
 
 ## Diagnostics and acceptance
 

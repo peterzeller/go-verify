@@ -76,7 +76,7 @@ func TestContractDiagnostics(t *testing.T) {
 	for _, tc := range []struct{ expr, msg string }{
 		{"result == 1.5", "truncated"},
 		{"result == 1 ; + 2", "unknown clause"},
-		{"result == 2147483648", "int"},
+		{"result == 9223372036854775808", "int"},
 		{"result == mathInt(1)", "expected mathematical integer"},
 		{"result == len(xs[:false])", "false"},
 		{"forall result in xs { true }", "reserved binder"},

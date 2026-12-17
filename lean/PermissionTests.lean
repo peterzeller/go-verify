@@ -25,9 +25,9 @@ example : ¬ Join ledger left right left := by
   have impossible : 2 + 2 = (2 : Nat) := h.2 (7,1)
   contradiction
 
-example : (word 4294967295).toInt < (word 0).toInt := by decide
-example : (word 2147483647 + 1).toInt = -2147483648 := by decide
-example : (word 2147483647).toInt + 1 = 2147483648 := by decide
+example : (word (2 ^ 64 - 1)).toInt < (word 0).toInt := by decide
+example : (word (wordLimit - 1) + 1).toInt = -wordLimit := by decide
+example : (word (wordLimit - 1)).toInt + 1 = wordLimit := by decide
 
 -- These examples use the operational rules directly, without vc or verify.
 -- A false guard cannot return even when the postcondition is trivial.

@@ -1,0 +1,341 @@
+package property
+
+import (
+	"encoding/json"
+	"fmt"
+	"go/constant"
+	"go/token"
+	"go/types"
+	"maps"
+	"math"
+	"math/rand"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/peterzeller/go-verify/internal/ir"
+)
+
+type Case map[string]any
+
+func (c Case) String() string {
+	data, err := json.Marshal(c)
+	if err != nil {
+		panic(err)
+	}
+	return string(data)
+}
+func Replay(data string) (Case, error) {
+	var c Case
+	if !json.Valid([]byte(data)) {
+		return nil, fmt.Errorf("expected a JSON object")
+	}
+	d := json.NewDecoder(strings.NewReader(data))
+	d.UseNumber()
+	if err := d.Decode(&c); err != nil || c == nil {
+		return nil, fmt.Errorf("expected a JSON object with named arguments")
+	}
+	return c, nil
+}
+
+type Generator struct {
+	params *types.Tuple
+	rng    *rand.Rand
+	hints  []ir.Binary
+}
+
+func NewGenerator(c *ir.Contract, seed int64) *Generator {
+	g := &Generator{params: c.Signature.Params(), rng: rand.New(rand.NewSource(seed))}
+	var visit func(ir.Value)
+	visit = func(v ir.Value) {
+		if b, ok := v.Node.(ir.Binary); ok {
+			if b.Op == token.LAND {
+				visit(b.X)
+				visit(b.Y)
+			} else {
+				g.hints = append(g.hints, b)
+			}
+		}
+	}
+	visit(c.Pre)
+	return g
+}
+
+func (g *Generator) Next(n int) Case {
+	c := Case{}
+	for i := 0; i < g.params.Len(); i++ {
+		p := g.params.At(i)
+		j := n
+		if n > 1 {
+			j += i
+		}
+		c[p.Name()] = g.value(p.Type(), j)
+		// JSON strings cannot represent invalid UTF-8. Byte arrays can.
+		if b, ok := p.Type().Underlying().(*types.Basic); ok && b.Kind() == types.String && j == 8 {
+			c[p.Name()] = []any{255, 0}
+		}
+	}
+	// Bias some trials towards related arguments. The real preconditions
+	// are always evaluated by the worker, even after applying these hints.
+	if n%4 != 0 {
+		for _, b := range g.hints {
+			g.bias(c, b.X, b.Y, b.Op, n)
+			g.bias(c, b.Y, b.X, map[token.Token]token.Token{token.LEQ: token.GEQ, token.LSS: token.GTR, token.GEQ: token.LEQ, token.GTR: token.LSS, token.EQL: token.EQL}[b.Op], n)
+		}
+	}
+	return c
+}
+
+func (g *Generator) bias(c Case, x, y ir.Value, op token.Token, n int) {
+	if id, ok := x.Node.(ir.Input); ok {
+		key := g.params.At(int(id)).Name()
+		if fn, ok := y.Node.(ir.ApplyBuiltin); ok && fn.Op == ir.LengthOf && op == token.LSS {
+			if src, ok := fn.Args[0].Node.(ir.Input); ok {
+				xs, _ := c[g.params.At(int(src)).Name()].([]any)
+				if len(xs) > 0 {
+					c[key] = n % len(xs)
+				}
+			}
+		}
+		if k, ok := y.Node.(ir.Const); ok && op == token.EQL {
+			switch k.V.Kind() {
+			case constant.Int:
+				c[key] = json.Number(k.V.ExactString())
+			case constant.String:
+				c[key] = constant.StringVal(k.V)
+			case constant.Bool:
+				c[key] = constant.BoolVal(k.V)
+			}
+		}
+	}
+	fn, ok := x.Node.(ir.ApplyBuiltin)
+	k, lit := y.Node.(ir.Const)
+	if !ok || fn.Op != ir.LengthOf || !lit || k.V.Kind() != constant.Int {
+		return
+	}
+	src, ok := fn.Args[0].Node.(ir.Input)
+	if !ok {
+		return
+	}
+	p := g.params.At(int(src))
+	sl, ok := p.Type().Underlying().(*types.Slice)
+	if !ok {
+		return
+	}
+	size, ok := constant.Int64Val(k.V)
+	if !ok || size < 0 || size > 256 {
+		return
+	}
+	if op == token.GTR {
+		size++
+	} else if op != token.EQL && op != token.GEQ {
+		return
+	}
+	if op != token.EQL {
+		if xs, ok := c[p.Name()].([]any); !ok || len(xs) >= int(size) {
+			return
+		}
+	}
+	xs := make([]any, int(size))
+	for i := range xs {
+		xs[i] = g.value(sl.Elem(), n+i)
+	}
+	c[p.Name()] = xs
+}
+
+func (g *Generator) value(t types.Type, n int) any {
+	switch u := t.Underlying().(type) {
+	case *types.Pointer:
+		if n == 0 || n > 10 && g.rng.Intn(10) == 0 {
+			return nil
+		}
+		return g.value(u.Elem(), n-1)
+	case *types.Slice:
+		if n == 0 || n > 10 && g.rng.Intn(12) == 0 {
+			return nil
+		}
+		lengths := []int{0, 0, 1, 2, 2, 2, 3, 1, 1, 4, 5}
+		size := g.rng.Intn(13)
+		if n < len(lengths) {
+			size = lengths[n]
+		}
+		offset, extra := 0, 0
+		if n == 9 || n >= 11 && n%4 == 0 {
+			offset, extra = 1, 2
+		}
+		xs := make([]any, size+offset+extra)
+		for i := range xs {
+			j := n + i
+			switch n {
+			case 2, 5:
+				j = 0
+			case 3:
+				j = i
+			case 4:
+				j = 1 - i
+			case 7, 8:
+				j = n - 4
+			}
+			xs[i] = g.value(u.Elem(), j)
+		}
+		if offset != 0 {
+			return map[string]any{"backing": xs, "offset": offset, "len": size, "cap": size + extra}
+		}
+		return xs
+	case *types.Map:
+		if n == 0 || n > 10 && g.rng.Intn(12) == 0 {
+			return nil
+		}
+		m := map[string]any{}
+		if n > 1 {
+			for i := 0; i < min(n-1, 4); i++ {
+				m[fmt.Sprint(g.value(u.Key(), n+i+1))] = g.value(u.Elem(), n+i-2)
+			}
+		}
+		return m
+	case *types.Struct:
+		r := map[string]any{}
+		for i := 0; i < u.NumFields(); i++ {
+			r[u.Field(i).Name()] = g.value(u.Field(i).Type(), n+i)
+		}
+		return r
+	case *types.Basic:
+		switch {
+		case u.Info()&types.IsString != 0:
+			set := []string{"", "a", "b", "é", "\x00", "missing", "hello", "世界"}
+			if n < len(set) {
+				return set[n]
+			}
+			if n == 8 {
+				return "\u007f"
+			}
+			if n%3 == 0 {
+				return set[g.rng.Intn(len(set))]
+			}
+			return strconv.FormatInt(g.rng.Int63(), 36)
+		case u.Info()&types.IsBoolean != 0:
+			if n > 10 {
+				return g.rng.Intn(2) == 1
+			}
+			return n%2 == 1
+		case u.Info()&types.IsComplex != 0:
+			return []any{g.value(types.Typ[types.Float32], n), g.value(types.Typ[types.Float32], n+1)}
+		case u.Info()&types.IsFloat != 0:
+			f := []float64{0, 1, -1, math.Copysign(0, -1), 0.125, math.MaxFloat32, math.SmallestNonzeroFloat32}
+			if n < len(f) {
+				return f[n]
+			}
+			return g.rng.NormFloat64()
+		default:
+			bits := ir.GoSizes().Sizeof(t) * 8
+			mask := uint64(1)<<bits - 1
+			if u.Info()&types.IsUnsigned != 0 {
+				us := []uint64{0, 1, mask, mask - 1, 2, mask >> 1, 10}
+				if n < len(us) {
+					return us[n]
+				}
+				if n%2 == 0 {
+					return uint64(g.rng.Intn(32))
+				}
+				return g.rng.Uint64() & mask
+			}
+			top := int64(mask >> 1)
+			ns := []int64{0, 1, -1, top, -top - 1, 2, -2, 127, -128, 10, 3}
+			if n < len(ns) {
+				return ns[n]
+			}
+			if n%2 == 0 {
+				return int64(g.rng.Intn(33) - 16)
+			}
+			return int64(g.rng.Uint64()&mask) - top - 1
+		}
+	}
+	panic(fmt.Sprintf("cannot generate %v", t))
+}
+
+// Minimize in a deterministic order, never trading a smaller input for
+// a rejected case, a different failing clause, or a worker timeout.
+func Minimize(c Case, accept func(Case) bool) Case {
+	remaining := 128
+	for remaining > 0 {
+		changed := false
+		for _, k := range slices.Sorted(maps.Keys(c)) {
+			if smaller(c[k], func(v any) bool {
+				if remaining == 0 {
+					return false
+				}
+				next := maps.Clone(c)
+				next[k] = v
+				remaining--
+				if !accept(next) {
+					return false
+				}
+				c = next
+				return true
+			}) {
+				changed = true
+				break
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+	return c
+}
+
+func smaller(x any, try func(any) bool) bool {
+	switch v := x.(type) {
+	case []any:
+		if try(nil) {
+			return true
+		}
+		for n := len(v); n > 0; n /= 2 {
+			for i := 0; i+n <= len(v); i++ {
+				if try(append(append([]any{}, v[:i]...), v[i+n:]...)) {
+					return true
+				}
+			}
+		}
+		for i, item := range v {
+			if smaller(item, func(y any) bool { a := slices.Clone(v); a[i] = y; return try(a) }) {
+				return true
+			}
+		}
+	case map[string]any:
+		if try(nil) {
+			return true
+		}
+		for _, k := range slices.Sorted(maps.Keys(v)) {
+			a := maps.Clone(v)
+			delete(a, k)
+			if try(a) {
+				return true
+			}
+			if smaller(v[k], func(y any) bool { b := maps.Clone(v); b[k] = y; return try(b) }) {
+				return true
+			}
+		}
+	case bool:
+		return v && try(false)
+	case string:
+		return v != "" && try("")
+	case nil:
+		return false
+	default:
+		f, err := strconv.ParseFloat(fmt.Sprint(x), 64)
+		if err != nil || f == 0 {
+			return false
+		}
+		if try(0) {
+			return true
+		}
+		if math.Abs(f) > 1 && try(int(math.Copysign(1, f))) {
+			return true
+		}
+		if math.Abs(f) > 2 {
+			return try(math.Trunc(f / 2))
+		}
+	}
+	return false
+}

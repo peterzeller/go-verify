@@ -5,14 +5,19 @@ This repository verifies selected Go functions against external contracts using 
 ## Development
 
 - Use the Go version from `go.mod` and Lean from `lean-toolchain`. The library uses the Lean standard distribution. When changing Lean versions, update the Linux archive checksum in CI.
-- Run `gofmt` on changed Go files, `go vet ./...`, and `go test -short ./...` for a quick check. Run `go test -count=1 -timeout 15m ./...` for proof, audit and mutation tests. The full suite needs `lean` on PATH. List any skipped checks when reporting results.
-- Rebuild the CLI after editing an embedded Lean file or proof template. A local binary may predate those changes. The workflow for verifying an individual function is in [the repository skill](.agents/skills/verify-go-function/SKILL.md).
+- Run `gofmt` on changed Go files, `go vet ./...`, and `go test -short ./...` for a quick check. Run `go test -count=1 -timeout 15m ./...` for proof, audit and mutation tests. The full suite needs `lean` on PATH and a [64-bit Go host](docs/testing.md#quick-start). List any skipped checks when reporting results.
+- Rebuild the CLI after editing an embedded Lean file, test worker or proof template. A local binary may predate those changes. The workflow for verifying an individual function is in [the repository skill](.agents/skills/verify-go-function/SKILL.md).
 - Check `git status` before editing. Keep user-owned `proofs/*.lean` files separate from disposable `.goverify/` artifacts. Generation creates a missing proof once. Test that regeneration preserves edits, including incomplete proofs.
+
+## Testing contracts
+
+- For a trusted package, try `go-verify test --func NAME DIR` to find counterexamples before writing a proof. Replay the reported `--case` after an edit. The command executes actual Go code, including package initialization.
+- When changing a translation or operational rule, exercise `--differential` with a nearby failure case. Keep the Go worker independent of the body translation. A successful sample leaves the proof obligations unchanged. Report unsupported clauses and inconclusive runs.
 
 ## Verification invariants
 
 - Use the Go AST and `go/types` object identities. Parse the contract into syntax nodes, check types and build the typed representation under `internal/ir`. Keep Lean spelling and layout in `internal/lean`. Avoid parsing, matching or rewriting rendered terms to infer meaning.
-- Keep 32-bit Go `int`, `uint` and `uintptr` semantics on every host. Preserve signedness, explicit widths, evaluation order, short-circuiting, Go zero values, aliases and bounds. Reject constructs the model cannot faithfully express.
+- Keep 64-bit Go `int`, `uint` and `uintptr` semantics on every host. Preserve signedness, explicit widths, evaluation order, short-circuiting, Go zero values, aliases and bounds. Reject constructs the model cannot faithfully express.
 - Extend the shared `ir.Cmd` and `ir.Value` trees and the single `GV.Program` model when adding operations. Define execution first, then extend `vc` and `sound`. Keep `GV.TotalCorrect` independent of proof tactics and verification conditions. Test new features in combination, such as a write inside a loop.
 - Require total correctness, including termination, for every verified result. Put safety and permission rules in Lean. Check reads against positive shares and shared writes against full shares. Preserve the allocation identity and return the borrowed share. Model the pre-state separately when updating a caller's data.
 - Keep the theorem audit independent of the proof script. Only `propext`, `Classical.choice` and `Quot.sound` are allowed transitively. Never rely on `sorry`, new axioms or unchecked computation. Conditional assumptions must remain visible and exit nonzero. Disclose the trusted translator and model.

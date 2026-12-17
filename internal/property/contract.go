@@ -1,0 +1,225 @@
+// Package property emits a Go test adapter for an already checked contract.
+// Native Go operators in the target-width worker implement machine arithmetic.
+package property
+
+import (
+	"fmt"
+	"go/ast"
+	"go/constant"
+	"go/token"
+	"go/types"
+	"strconv"
+
+	"github.com/peterzeller/go-verify/internal/ir"
+)
+
+type Clause struct {
+	Position token.Position
+	Text     string
+	Pre      bool
+	Value    ir.Value
+}
+
+type Adapter struct {
+	Contract     *ir.Contract
+	Clauses      []Clause
+	Skipped      []int
+	Implications []string
+	higher       bool
+}
+
+var id = ast.NewIdent
+
+func lit(s string) ast.Expr                         { return &ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(s)} }
+func num(n int) ast.Expr                            { return &ast.BasicLit{Kind: token.INT, Value: strconv.Itoa(n)} }
+func call(fn ast.Expr, args ...ast.Expr) ast.Expr   { return &ast.CallExpr{Fun: fn, Args: args} }
+func invoke(name string, args ...ast.Expr) ast.Expr { return call(id(name), args...) }
+func index(a ast.Expr, i ast.Expr) ast.Expr         { return &ast.IndexExpr{X: a, Index: i} }
+func typed(name string, t types.Type) ast.Expr {
+	return &ast.TypeAssertExpr{X: id(name), Type: goType(t)}
+}
+func param(name string, t ast.Expr) *ast.Field {
+	return &ast.Field{Names: []*ast.Ident{id(name)}, Type: t}
+}
+func signature(result ast.Expr, args ...*ast.Field) *ast.FuncType {
+	ft := &ast.FuncType{Params: &ast.FieldList{List: args}}
+	if result != nil {
+		ft.Results = &ast.FieldList{List: []*ast.Field{{Type: result}}}
+	}
+	return ft
+}
+func predicate(body ast.Expr, args ...*ast.Field) ast.Expr {
+	return &ast.FuncLit{Type: signature(id("bool"), args...), Body: &ast.BlockStmt{List: []ast.Stmt{&ast.ReturnStmt{Results: []ast.Expr{body}}}}}
+}
+
+func goType(t types.Type) ast.Expr {
+	switch u := types.Unalias(t).(type) {
+	case *types.Basic:
+		return id(u.Name())
+	case *types.Named:
+		return id(u.Obj().Name())
+	case *types.Struct:
+		fields := &ast.FieldList{}
+		for i := 0; i < u.NumFields(); i++ {
+			fields.List = append(fields.List, param(u.Field(i).Name(), goType(u.Field(i).Type())))
+		}
+		return &ast.StructType{Fields: fields}
+	case *types.Pointer:
+		return &ast.StarExpr{X: goType(u.Elem())}
+	case *types.Slice:
+		return &ast.ArrayType{Elt: goType(u.Elem())}
+	case *types.Map:
+		return &ast.MapType{Key: goType(u.Key()), Value: goType(u.Elem())}
+	}
+	panic(fmt.Sprintf("unexpected contract type %v", t))
+}
+
+func literal(t types.Type, c constant.Value) ast.Expr {
+	switch c.Kind() {
+	case constant.Bool:
+		return id(c.ExactString())
+	case constant.String:
+		return lit(constant.StringVal(c))
+	case constant.Complex:
+		return invoke("complex", literal(t, constant.Real(c)), literal(t, constant.Imag(c)))
+	case constant.Float:
+		if constant.Sign(c) < 0 {
+			return &ast.UnaryExpr{Op: token.SUB, X: literal(t, constant.UnaryOp(token.SUB, c, 0))}
+		}
+		f, _ := constant.Float64Val(c)
+		if k := t.Underlying().(*types.Basic).Kind(); k == types.Float32 || k == types.Complex64 {
+			single, _ := constant.Float32Val(c)
+			f = float64(single)
+		}
+		return &ast.BasicLit{Kind: token.FLOAT, Value: strconv.FormatFloat(f, 'x', -1, 64)}
+	default:
+		if constant.Sign(c) < 0 {
+			return &ast.UnaryExpr{Op: token.SUB, X: literal(t, constant.UnaryOp(token.SUB, c, 0))}
+		}
+		return &ast.BasicLit{Kind: token.INT, Value: c.ExactString()}
+	}
+}
+
+func (a *Adapter) expression(v ir.Value) ast.Expr {
+	e := a.expression
+	g := id("gv")
+	switch x := v.Node.(type) {
+	case ir.Input:
+		return &ast.TypeAssertExpr{X: index(id("inputs"), num(int(x))), Type: goType(v.Type)}
+	case ir.Result:
+		return typed("out", v.Type)
+	case ir.Bound:
+		return id(fmt.Sprintf("q%d", x))
+	case ir.Const:
+		return call(goType(v.Type), literal(v.Type, x.V))
+	case ir.Zero:
+		return &ast.StarExpr{X: invoke("new", goType(v.Type))}
+	case ir.Unary:
+		return &ast.UnaryExpr{Op: x.Op, X: e(x.X)}
+	case ir.Binary:
+		left, right := e(x.X), e(x.Y)
+		if x.Implication.IsValid() {
+			a.Implications = append(a.Implications, x.Implication.String())
+			left = invoke("gvAntecedent", g, num(len(a.Implications)-1), left)
+		}
+		if x.Op.Precedence() == token.EQL.Precedence() {
+			// Evaluate each operand exactly once, including nested comparisons.
+			compare := predicate(&ast.BinaryExpr{X: id("a"), Op: x.Op, Y: id("b")}, param("a", goType(x.X.Type)), param("b", goType(x.Y.Type)))
+			return invoke("gvCompare", g, left, lit(x.Op.String()), right, compare)
+		}
+		return &ast.BinaryExpr{X: left, Op: x.Op, Y: right}
+	case ir.Select:
+		if _, ok := x.X.Node.(ir.Result); ok && a.Contract.Writable {
+			if x.Field == 0 {
+				return typed("out", v.Type)
+			}
+			return typed("final", v.Type)
+		}
+		field := x.X.Type.Underlying().(*types.Struct).Field(x.Field)
+		return &ast.SelectorExpr{X: e(x.X), Sel: id(field.Name())}
+	case ir.Deref:
+		return &ast.StarExpr{X: e(x.Root)}
+	case ir.Access:
+		if x.Presence {
+			return invoke("gvHas", e(x.X), e(x.Index))
+		}
+		return index(e(x.X), e(x.Index))
+	case ir.Reslice:
+		z := &ast.SliceExpr{X: e(x.X), Low: e(x.Low)}
+		if x.High != nil {
+			z.High = e(*x.High)
+		}
+		return z
+	case ir.ApplyBuiltin:
+		args := make([]ast.Expr, len(x.Args))
+		for i, op := range x.Args {
+			args[i] = e(op)
+		}
+		switch x.Op {
+		case ir.IsNil:
+			return &ast.BinaryExpr{X: args[0], Op: token.EQL, Y: id("nil")}
+		case ir.Convert:
+			return call(goType(v.Type), args...)
+		}
+		name := map[ir.Builtin]string{ir.LengthOf: "len", ir.CapacityOf: "cap", ir.Maximum: "max", ir.RealPart: "real", ir.ImagPart: "imag", ir.ComplexOf: "complex", ir.SameBits: "gvSameBits"}[x.Op]
+		return invoke(name, args...)
+	case ir.Mathematical:
+		return invoke("gvBig", e(x.X))
+	case ir.Number:
+		return invoke("gvBig", lit(x.N.ExactString()))
+	case ir.MathBinary:
+		name := "gvMath"
+		if x.Op.Precedence() == token.EQL.Precedence() {
+			return invoke("gvRelation", g, e(x.X), lit(x.Op.String()), e(x.Y))
+		}
+		return invoke(name, e(x.X), lit(x.Op.String()), e(x.Y))
+	case ir.Quantifier:
+		sl := e(x.Slice)
+		var n ast.Expr = invoke("len", sl)
+		if x.Count != nil {
+			n = e(*x.Count)
+		}
+		bound := fmt.Sprintf("q%d", x.Binder)
+		idx, elem := "_", bound
+		if x.Indices {
+			idx, elem = bound, "_"
+		}
+		body := predicate(e(x.Body), param(idx, id("int")), param(elem, goType(x.Slice.Type.Underlying().(*types.Slice).Elem())))
+		return invoke("gvQuant", g, lit(x.Pos.String()), lit(x.Name), id(strconv.FormatBool(x.All)), id(strconv.FormatBool(x.Indices)), sl, invoke("gvCount", n), body)
+	case ir.ForallPred:
+		// Never weaken a partially executable formula by substituting true.
+		// The entire enclosing clause is omitted and marked incomplete.
+		a.higher = true
+		return id("false")
+	}
+	panic(fmt.Sprintf("unexpected contract node %T", v.Node))
+}
+
+func (a *Adapter) Test(name string) *ast.FuncDecl {
+	a.Skipped = nil
+	a.Implications = nil
+	params := a.Contract.Signature.Params()
+	names := &ast.CompositeLit{Type: &ast.ArrayType{Elt: id("string")}}
+	for i := 0; i < params.Len(); i++ {
+		names.Elts = append(names.Elts, lit(params.At(i).Name()))
+	}
+	checks := &ast.CompositeLit{Type: &ast.ArrayType{Elt: id("gvClause")}}
+	for i, c := range a.Clauses {
+		a.higher = false
+		start := len(a.Implications)
+		body := a.expression(c.Value)
+		if a.higher {
+			a.Skipped = append(a.Skipped, i)
+			a.Implications = a.Implications[:start]
+			continue
+		}
+		check := predicate(body, param("gv", &ast.StarExpr{X: id("gvTrace")}), param("inputs", &ast.ArrayType{Elt: id("any")}), param("final", id("any")), param("out", id("any")))
+		checks.Elts = append(checks.Elts, &ast.CompositeLit{Elts: []ast.Expr{num(i), id(strconv.FormatBool(c.Pre)), check}})
+	}
+	write := -1
+	if a.Contract.Writable {
+		write = a.Contract.Borrows[0]
+	}
+	run := invoke("gvRun", id(name), names, num(write), checks)
+	return &ast.FuncDecl{Name: id("TestGoVerifyProperties"), Type: signature(nil, param("_", &ast.StarExpr{X: &ast.SelectorExpr{X: id("testing"), Sel: id("T")}})), Body: &ast.BlockStmt{List: []ast.Stmt{&ast.ExprStmt{X: run}}}}
+}

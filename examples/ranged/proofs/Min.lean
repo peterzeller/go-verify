@@ -1,9 +1,9 @@
 import Generated
 open GV
 set_option maxHeartbeats 1500000
-private theorem prefixSize {n : Nat} (h : n < 2147483648) :
-    (maxWord (1#32) (word n)).toInt = (↑(max 1 n) : Int) := by
-  have : (1#32).toInt = 1 := by decide
+private theorem prefixSize {n : Nat} (h : n < wordLimit) :
+    (maxWord (1#64) (word n)).toInt = (↑(max 1 n) : Int) := by
+  have : (1#64).toInt = 1 := by decide
   unfold maxWord
   split
   · rw [signed_word h] at *

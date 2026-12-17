@@ -1,0 +1,8 @@
+package example
+
+// This lower bound intentionally leaves out membership.
+func Min(xs []int) int {
+    requires len(xs) > 0
+    borrows read(xs)
+    ensures forall x in xs { result <= x }
+}

@@ -1,0 +1,102 @@
+# Test a contract before writing a proof
+
+Run `go-verify test` while editing the [contract](goverify.md). It generates arguments and calls the real Go function. You can start with just the signature, preconditions and postconditions. Leave the loop blocks out until you are ready to test the Lean model or generate a proof.
+
+**Run this only on trusted packages.** The command runs package initialization and the selected Go code with your account's permissions. A timeout limits waiting for a worker. It provides no sandbox and cannot undo side effects. Use deterministic functions that do not depend on global state.
+
+## Quick start
+
+Build with Go 1.24.4 on a 64-bit host. The worker runs natively and uses the same 64-bit `int`, `uint` and `uintptr` semantics as Lean. The default tests need no emulator, Lean installation, generated files or written proof.
+
+```sh
+go build -o go-verify .
+./go-verify test --func Min examples/ranged
+./go-verify test --func MoveAll --cases 500 --seed 42 examples/values
+```
+
+The worker uses the verifier’s own operating system and architecture with `CGO_ENABLED=0`, even if the shell sets `GOARCH` for cross-compilation. Run a 64-bit build of the verifier. Fixed-width types such as `int32` retain their declared widths.
+
+## Find a wrong comparison
+
+Try a [deliberately reversed comparison](../examples/ranged/specs/reversed/example.goverify) against the original Go code. `--spec-dir` selects only the named directory and leaves the working contract untouched.
+
+```sh
+./go-verify test --func Min --spec-dir examples/ranged/specs/reversed examples/ranged
+```
+
+```text
+COUNTEREXAMPLE postcondition failed
+examples/ranged/specs/reversed/example.goverify:7:13 ensures forall x in xs { result >= x }
+examples/ranged/specs/reversed/example.goverify:7:13 witness x = 1 at index 1. 0 >= 1
+Input: {"xs":[0,1]}
+Result: 0
+```
+
+The comparison fails for the second element. Decide whether the contract or implementation needs changing. Replay just this input against the original contract after removing the override.
+
+```sh
+./go-verify test --func Min --case '{"xs":[0,1]}' examples/ranged
+```
+
+The tester tries to simplify an automatically generated failure while preserving its kind, failing clause and comparison outcome. It limits the search to 128 trials. The example is a witness, with no guarantee of global minimality. Explicit replay runs a single case without shrinking.
+
+## Explore what the spec permits
+
+The [weak minimum contract](../examples/ranged/specs/weak/example.goverify) requires only a lower bound. Run an advisory check on a singleton.
+
+```sh
+./go-verify test --func Min --strength --case '{"xs":[0]}' \
+  --spec-dir examples/ranged/specs/weak examples/ranged
+```
+
+```text
+ADVISORY input {"xs":[0]} returned 0. The contract also permits -1.
+```
+
+Go returned `0`. The tester kept the input and final state fixed and tried other results against all postconditions. Adding `ensures exists x in xs { result == x }` rules out `-1` on this input. Multiple permitted results can be intentional.
+
+`--strength` tries a few alternative primitive values and changes one struct field at a time. It does not invent new shared references or alternative heap states. If any clause is untested, the tester omits alternative results. It also reports implication conditions that were never true on admitted inputs, including conditions the evaluator never reached. Neither observation establishes a theorem.
+
+## How inputs and properties are tested
+
+- `--cases N` sets the number of candidate inputs, including discards. The default is 100. `--seed S` selects the deterministic random sequence after the initial boundary cases. The default seed is 1. Use a new seed to broaden the search.
+- The generator uses parameter types, boundary values and simple hints from `requires`, including exact constants, slice lengths and indices. It includes nil and empty inputs, signed extremes, repeated values, maps with missing keys and slices with nonzero offsets. It evaluates the actual preconditions in source order. A false clause discards the case. An unsafe clause such as an unguarded `xs[0]` on a nil slice is a finding.
+- Only admitted cases enter the function. A panic or a changed shared argument without a write borrow is a finding. The tester checks postconditions against the return value and the final writable argument. It retains a separate entry snapshot for `old`. Tests observe final contents and cannot detect a write that was undone.
+- Finite `forall` and `exists` visit every position for definedness, even after finding a witness. Named predicates are expanded by the same typed front end used for verification. A clause with `forall P pred(T)` is reported as untested. Such a precondition blocks execution. An untestable postcondition still lets the worker check independent clauses.
+- The per-case deadline is `--timeout 2s` by default for each worker. Compilation and Lean startup are separate. A timeout cannot establish divergence. The process is reused for a batch, so avoid package state that changes across calls.
+
+## Replay data
+
+Use a JSON object with exactly the parameter names. Use JSON numbers for integers and finite floats, booleans for Go booleans, and a two-element array for a complex value. Use strings or arrays of byte values for Go strings. Structs use exported field names and omitted fields receive their zero values. Use an object for a non-nil pointer to a struct, or `null` for a nil pointer, slice or map. Maps are JSON objects whose keys use the string, decimal integer or boolean spelling of their Go keys. Each shared input has an independent allocation.
+
+```sh
+./go-verify test --func Move --case '{"p":{"X":4,"Y":9},"delta":-1}' examples/values
+./go-verify test --func Count --case '{"m":{},"key":"new"}' examples/values
+./go-verify test --func Replace --case '{"xs":{"backing":[9,1,2,8],"offset":1,"len":2,"cap":3},"i":0,"value":7}' examples/values
+```
+
+A plain array like `[1,2]` represents a slice with length and capacity two and offset zero. The explicit view form also represents backing storage outside the visible slice. Supply all four fields as in the example. For a byte slice use an array of numbers.
+
+## Compare with Lean
+
+```sh
+./go-verify test --func MoveAll --differential examples/values
+./go-verify test --func Min --differential examples/ranged
+```
+
+This mode needs Lean 4.19 and complete loop annotations. It translates current source in a temporary directory, including reachable helper bodies. It runs the Go tests and also compares precondition decisions, return values, caller-visible writes, modeled panics and postcondition outcomes. It checks loop invariants and progress on the iterations visited in Lean. An annotation failure can coexist with matching results. A model mismatch can surface even if both executions satisfy a weak contract.
+
+Lean receives the same entry data as Go, including bit patterns and slice metadata. Mismatch reports can include the serialized unsigned words. Map entries are compared in canonical order. The model uses a concrete world with full access to exercise Go operations. Only a proof checks the declared fractional shares. See [the implementation guide](implementation.md#concrete-testing) for the execution theorem and trust boundary.
+
+## Reading the result
+
+| Exit | Meaning for `test` |
+| --- | --- |
+| 0 | `TESTED` with at least one admitted case and no findings in the requested checks. Advisories do not change this status. |
+| 1 | Counterexample, observed panic, unsafe clause, failed loop annotation or semantic mismatch |
+| 3 | Unsupported construct |
+| 4 | Invalid input, contract or replay |
+| 5 | Tool or worker failure |
+| 6 | `INCONCLUSIVE` because no case qualified, coverage was incomplete, or a time or step limit was reached |
+
+If no input qualified, check the per-clause discard counts. A narrow domain might simply need a handpicked `--case`. A successful test leaves every proof obligation open. Use `generate` and `check` to prove total correctness under the [stated trust assumptions](../README.md#scope-and-trust).

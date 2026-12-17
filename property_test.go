@@ -1,0 +1,251 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/peterzeller/go-verify/internal/ir"
+	"github.com/peterzeller/go-verify/internal/property"
+)
+
+func testWorkers(t *testing.T, dir, path, fn string, compare bool) *testRun {
+	t.Helper()
+	src := load(path, "")
+	adapter := src.adapter(src.bind(fn))
+	var files []string
+	for _, f := range src.files {
+		files = append(files, filepath.Base(src.pos(f).Filename))
+	}
+	cmd, err := adapter.Build(t.TempDir(), path, src.pkg.Name(), fn, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goWorker, err := property.Start(cmd)
+	if err != nil {
+		t.Fatalf("native worker: %v", err)
+	}
+	t.Cleanup(goWorker.Close)
+	tr := &testRun{testOptions: testOptions{differential: compare, timeout: 3 * time.Second}, name: fn, src: src, adapter: adapter, goWorker: goWorker}
+	if compare {
+		tr.leanWorker = src.startRunner(src.translate(fn), dir)
+		t.Cleanup(tr.leanWorker.Close)
+	}
+	return tr
+}
+
+func TestDifferentialExamples(t *testing.T) {
+	if testing.Short() {
+		t.Skip("native Go and Lean integration")
+	}
+	dir := t.TempDir()
+	compileRunner(dir)
+	proofs, err := filepath.Glob("examples/*/proofs/*.lean")
+	if err != nil || len(proofs) < 38 {
+		t.Fatal("missing example proofs", err)
+	}
+	for _, proof := range proofs {
+		pkg := filepath.Dir(filepath.Dir(proof))
+		name := strings.TrimSuffix(filepath.Base(proof), ".lean")
+		t.Run(filepath.Base(pkg)+"/"+name, func(t *testing.T) {
+			tr := testWorkers(t, dir, pkg, name, true)
+			generator := property.NewGenerator(tr.adapter.Contract, 42)
+			admitted := 0
+			for i := range 18 {
+				c := generator.Next(i)
+				o := tr.try(c)
+				if o.Kind == "discarded" && !o.failed() {
+					continue
+				}
+				if o.failed() || o.Kind != "ok" {
+					t.Fatalf("case %s: %+v", c, o)
+				}
+				if o.incomplete != "" && len(tr.adapter.Skipped) == 0 {
+					t.Fatalf("case %s: %s", c, o.incomplete)
+				}
+				admitted++
+			}
+			if admitted == 0 {
+				t.Fatal("no admitted cases")
+			}
+		})
+	}
+	t.Run("native widths", func(t *testing.T) {
+		// The verifier controls the worker's target even when started from
+		// a shell configured to cross-compile.
+		t.Setenv("GOARCH", "arm")
+		pkg := t.TempDir()
+		write(filepath.Join(pkg, "widths.go"), `package example
+func Wide(x int, y uint, p uintptr, narrow int32) int {
+ if x == 4294967296 && y + 1 == 0 && p + 1 == 0 && narrow + 1 < 0 {
+  return x
+ }
+ return 0
+}`)
+		write(filepath.Join(pkg, "widths.goverify"), `package example
+func Wide(x int, y uint, p uintptr, narrow int32) int {
+ requires x == 4294967296 && y == 18446744073709551615 && p == 18446744073709551615 && narrow == 2147483647
+ ensures result == 4294967296
+}`)
+		tr := testWorkers(t, dir, pkg, "Wide", true)
+		c, err := property.Replay(`{"x":4294967296,"y":18446744073709551615,"p":18446744073709551615,"narrow":2147483647}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if o := tr.try(c); o.Kind != "ok" || o.Result != "4294967296" || o.modelKind != "" || o.incomplete != "" {
+			t.Fatalf("machine or explicit width mismatch: %+v", o)
+		}
+	})
+}
+
+func TestPropertySpecEdits(t *testing.T) {
+	if testing.Short() {
+		t.Skip("native worker")
+	}
+	dir := fixture(t, "ranged")
+	spec := filepath.Join(dir, "example.goverify")
+	edit(t, spec, "m <= x", "m >= x")
+	tr := testWorkers(t, "", dir, "Min", false)
+	c := property.Case{"xs": []any{3, 5, 9, 1, 1}}
+	fails := func(c property.Case) bool { return tr.try(c).Kind == "failed" }
+	if !fails(c) {
+		t.Fatal("false contract accepted")
+	}
+	c = property.Minimize(c, fails)
+	o := tr.try(c)
+	if len(c["xs"].([]any)) != 2 || !strings.Contains(o.Detail, "witness x") || !strings.Contains(o.Detail, ">=") {
+		t.Fatal(c, o)
+	}
+	replay, err := property.Replay(c.String())
+	if err != nil || tr.try(replay).Detail != o.Detail {
+		t.Fatal("replay", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".goverify")); !os.IsNotExist(err) {
+		t.Fatal("unexpected proof artifacts")
+	}
+}
+
+func TestPropertyDiagnostics(t *testing.T) {
+	if testing.Short() {
+		t.Skip("native worker")
+	}
+	tests := []struct{ name, pre, post, input, want string }{
+		{"panic", "", "true", "null", "panic"},
+		{"unsafePre", "requires xs[0] > 1", "true", "[]", "unsafe-pre"},
+		{"shortCircuit", "requires len(xs)>0 && xs[0]>1", "true", "[]", "discarded"},
+		{"unsafePost", "", "xs[1]==result", "[0]", "unsafe-post"},
+		{"existsMustBeSafe", "", "exists i in xs {xs[i] == 0}", "[0,2]", "unsafe-post"},
+		{"missingWitness", "", "exists x in xs {x < result}", "[0,2]", "failed"},
+		{"admitted", "requires len(xs)>0", "result == xs[0]", "[3,2,1]", "ok"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := fixture(t, "first")
+			write(filepath.Join(dir, "example.goverify"), "package example\nfunc First(xs []int) int { borrows read(xs) "+tc.pre+" ensures "+tc.post+" }")
+			tr := testWorkers(t, "", dir, "First", false)
+			c, err := property.Replay(`{"xs":` + tc.input + "}")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if o := tr.try(c); o.Kind != tc.want {
+				t.Fatal(o)
+			}
+		})
+	}
+	t.Run("weak", func(t *testing.T) {
+		dir := fixture(t, "ranged")
+		write(filepath.Join(dir, "example.goverify"), `package example
+func Min(xs []int) int {
+    requires len(xs)>0
+    borrows read(xs)
+    ensures forall x in xs { result <= x }
+    ensures len(xs)==42 implies result==0
+}`)
+		tr := testWorkers(t, "", dir, "Min", false)
+		tr.strength = true
+		o := tr.try(property.Case{"xs": []any{0}})
+		if o.Kind != "ok" || o.Alternative != "-1" || len(o.Triggered) != 0 || len(tr.adapter.Implications) != 1 {
+			t.Fatal(o)
+		}
+	})
+	t.Run("wrap", func(t *testing.T) {
+		dir := fixture(t, "overflow")
+		write(filepath.Join(dir, "example.goverify"), "package example\nfunc Next(x int) int { ensures result > x }")
+		tr := testWorkers(t, "", dir, "Next", false)
+		// The old 32-bit maximum is now an ordinary input.
+		if got := tr.try(property.Case{"x": 2147483647}); got.Kind != "ok" || got.Result != "2147483648" {
+			t.Fatalf("premature wrap: %+v", got)
+		}
+		o := tr.try(property.Case{"x": int64(9223372036854775807)})
+		if o.Kind != "failed" || o.Result != "-9223372036854775808" {
+			t.Fatal(o)
+		}
+	})
+	t.Run("empty domain", func(t *testing.T) {
+		dir := fixture(t, "first")
+		edit(t, filepath.Join(dir, "example.goverify"), "requires len(xs) > 0", "requires len(xs)>0 requires len(xs)==0")
+		if run([]string{"test", "--func", "First", "--cases", "8", dir}) != inconclusive {
+			t.Fatal("empty domain reported success")
+		}
+	})
+	t.Run("higher-order premise", func(t *testing.T) {
+		dir := fixture(t, "higher")
+		edit(t, filepath.Join(dir, "example.goverify"), "requires len(xs)", "requires forall P pred(int) { all(xs, P) } requires len(xs)")
+		if run([]string{"test", "--func", "First", dir}) != inconclusive {
+			t.Fatal("skipped premise reported success")
+		}
+	})
+	t.Run("nonterminating", func(t *testing.T) {
+		dir := fixture(t, "first")
+		edit(t, filepath.Join(dir, "example.go"), "return xs[0]", "for {}")
+		expect(t, inconclusive, "time limit", func() { run([]string{"test", "--func", "First", "--timeout", "500ms", "--case", `{"xs":[1]}`, dir}) })
+	})
+}
+
+func TestDiffFaults(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Lean and native Go")
+	}
+	dir := t.TempDir()
+	compileRunner(dir)
+	t.Run("omitted write", func(t *testing.T) {
+		pkg := fixture(t, "values")
+		edit(t, filepath.Join(pkg, "example.goverify"), "ensures p.X == old(p.X) + delta", "ensures true")
+		tr := testWorkers(t, dir, pkg, "Move", false)
+		a := tr.src.translate("Move")
+		// Deliberately model a translator that drops the store. Both
+		// implementations satisfy the weakened property on this input.
+		a.program.Body = ir.Return{Result: record([]ir.Value{record(nil), {Type: a.program.Signature.Params().At(0).Type(), Node: ir.Input(0)}})}
+		tr.leanWorker = tr.src.startRunner(a, dir)
+		t.Cleanup(tr.leanWorker.Close)
+		tr.differential = true
+		o := tr.try(property.Case{"p": map[string]any{"X": 10, "Y": 20}, "delta": 5})
+		if o.Kind != "ok" || !strings.Contains(o.model, "SEMANTIC MISMATCH") {
+			t.Fatalf("missed omitted write: %+v", o)
+		}
+	})
+	for _, test := range []struct{ name, from, to, issue string }{
+		{"invariant", "invariant 1 <= i && i <= len(xs)", "invariant i == 1", "invariant"},
+		{"measure", "decreases mathInt(len(xs)) - mathInt(i)", "decreases len(xs)", "decreases"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			pkg := fixture(t, "indexed")
+			edit(t, filepath.Join(pkg, "example.goverify"), test.from, test.to)
+			tr := testWorkers(t, dir, pkg, "Min", true)
+			o := tr.try(property.Case{"xs": []any{2, 1}})
+			if o.Kind != "ok" || o.modelKind != test.issue || !strings.Contains(o.model, "after 1") {
+				t.Fatalf("%+v", o)
+			}
+		})
+	}
+	t.Run("both", func(t *testing.T) {
+		pkg := fixture(t, "first")
+		edit(t, filepath.Join(pkg, "example.goverify"), "requires len(xs) > 0", "")
+		tr := testWorkers(t, dir, pkg, "First", true)
+		if o := tr.try(property.Case{"xs": nil}); o.Kind != "panic" || o.modelKind != "" {
+			t.Fatal(o)
+		}
+	})
+}
