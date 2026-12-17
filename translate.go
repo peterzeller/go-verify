@@ -251,7 +251,7 @@ func (t *translation) call(dst ir.Slot, c *ast.CallExpr) ir.Cmd {
 		t.reject(c, "expected direct package-local helper")
 	}
 	b := t.bind(id.Name)
-	if len(b.d.params) != 2 || b.d.params[0].typ != integer || b.d.params[1].typ != integer {
+	if b.data || len(b.d.params) != 2 || b.d.params[0].typ != integer || b.d.params[1].typ != integer {
 		t.reject(c, "expected helper(int,int) int")
 	}
 	dep := dependency{id.Name, uint(len(t.deps)), b.spec, false}
@@ -270,6 +270,7 @@ func (t *translation) call(dst ir.Slot, c *ast.CallExpr) ir.Cmd {
 }
 
 type artifact struct {
+	values  *ir.DataProgram
 	program ir.Program
 	binding *binding
 	deps    []dependency
@@ -280,6 +281,9 @@ func (s *source) translate(name string) artifact {
 	b := s.bind(name)
 	if b.fn.Body == nil {
 		fail(unsupported, s.pos(b.fn), "missing Go body")
+	}
+	if b.data {
+		return s.translateValues(b)
 	}
 	t := &translation{source: s, binding: b, slots: map[types.Object]ir.Slot{}, annotations: map[ast.Stmt]*loopSpec{}}
 	sig := s.info.Defs[b.fn.Name].Type().(*types.Signature)

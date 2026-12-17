@@ -162,6 +162,6 @@ func Module(p ir.Program) string {
 		}
 		app("Prod.mk", nat(uint(i)), contract(c)).write(&b, 11)
 	}
-	b.WriteString("]\n}\n")
+	b.WriteString("]\n}\n\ndef requiredClaim : Prop := GV.TotalCorrect program\n")
 	return b.String()
 }

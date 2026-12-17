@@ -1,0 +1,57 @@
+package example
+
+func MoveCopy(p Point, x int32) Point {
+    ensures result.X == x && result.Y == p.Y
+}
+
+func Label(m map[string]string, k string) string {
+    borrows read(m)
+    ensures has(m,k) implies result == m[k]
+    ensures !has(m,k) implies result == "missing"
+}
+
+func Head(xs []uint16) uint16 {
+    requires len(xs) > 0
+    borrows read(xs)
+    ensures result == xs[0]
+}
+
+func Move(p *Point, delta int32) {
+    requires p != nil
+    borrows write(p)
+    ensures p.X == old(p.X) + delta
+    ensures p.Y == old(p.Y)
+}
+
+func Put(m map[string]int, key string, value int) {
+    requires m != nil
+    borrows write(m)
+    ensures has(m, key)
+    ensures m[key] == value
+}
+
+func Replace(xs []int, i int, value int) int {
+    requires 0 <= i && i < len(xs)
+    borrows write(xs)
+    ensures result == old(xs[i])
+    ensures xs[i] == value
+    ensures len(xs) == old(len(xs))
+}
+
+func Tail(xs []byte) []byte {
+    requires len(xs) > 0
+    ensures len(result) == len(xs) - 1
+    ensures cap(result) == cap(xs) - 1
+}
+
+func NewPoint(x int32) Point {
+    ensures result.X == x
+    ensures result.Y == 0
+}
+
+func Count(m map[string]uint64, key string) {
+    requires m != nil
+    borrows write(m)
+    ensures m[key] == old(m[key]) + 1
+    ensures !old(has(m, key)) implies m[key] == 1
+}

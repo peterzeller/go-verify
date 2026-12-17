@@ -1,0 +1,393 @@
+package lean
+
+import (
+	"fmt"
+	"go/constant"
+	"go/token"
+	"go/types"
+	"math"
+	"strconv"
+	"strings"
+
+	"github.com/peterzeller/go-verify/internal/ir"
+)
+
+func width(t types.Type) uint {
+	switch t.Underlying().(*types.Basic).Kind() {
+	case types.Uint8, types.Int8:
+		return 8
+	case types.Uint16, types.Int16:
+		return 16
+	case types.Uint64, types.Int64, types.Float64, types.Complex128:
+		return 64
+	default:
+		return 32
+	}
+}
+
+func dataType(t types.Type) term {
+	switch x := t.Underlying().(type) {
+	case *types.Basic:
+		switch x.Kind() {
+		case types.Bool:
+			return atom("Bool")
+		case types.String:
+			return atom("Bytes")
+		case types.Float32:
+			return atom("Float32")
+		case types.Float64:
+			return atom("Float")
+		case types.Complex64:
+			return app("Prod", atom("Float32"), atom("Float32"))
+		case types.Complex128:
+			return app("Prod", atom("Float"), atom("Float"))
+		default:
+			return app("BitVec", nat(width(t)))
+		}
+	case *types.Pointer:
+		return app("GV.Data.Ref", dataType(x.Elem()))
+	case *types.Slice:
+		return app("Slice", dataType(x.Elem()))
+	case *types.Map:
+		return app("Dict", dataType(x.Key()), dataType(x.Elem()))
+	case *types.Struct:
+		out := atom("Unit")
+		for i := x.NumFields() - 1; i >= 0; i-- {
+			out = app("Prod", dataType(x.Field(i).Type()), out)
+		}
+		return out
+	}
+	panic("unhandled data type")
+}
+
+func selectField(t term, i int) term {
+	for ; i > 0; i-- {
+		t = app("Prod.snd", t)
+	}
+	return app("Prod.fst", t)
+}
+
+func floatLit(n uint, c constant.Value) term {
+	if n == 32 {
+		f, _ := constant.Float32Val(c)
+		return app("Float32.ofBits", app("UInt32.ofNat", nat(math.Float32bits(f))))
+	}
+	f, _ := constant.Float64Val(c)
+	return app("Float.ofBits", app("UInt64.ofNat", atom(strconv.FormatUint(math.Float64bits(f), 10))))
+}
+
+func dataConst(t types.Type, c constant.Value) term {
+	b := t.Underlying().(*types.Basic)
+	switch {
+	case b.Info()&types.IsBoolean != 0:
+		return atom(strconv.FormatBool(constant.BoolVal(c)))
+	case b.Info()&types.IsInteger != 0:
+		// Print a nonnegative bit pattern, including for negative signed constants.
+		n := constant.ToInt(c)
+		if constant.Sign(n) < 0 {
+			n = constant.BinaryOp(n, token.ADD, constant.Shift(constant.MakeInt64(1), token.SHL, width(t)))
+		}
+		return app("BitVec.ofNat", nat(width(t)), atom(n.ExactString()))
+	case b.Info()&types.IsString != 0:
+		bytes := constant.StringVal(c)
+		out := atom("([] : Bytes)")
+		for i := len(bytes) - 1; i >= 0; i-- {
+			out = app("List.cons", app("BitVec.ofNat", atom("8"), nat(uint(bytes[i]))), out)
+		}
+		return out
+	case b.Info()&types.IsFloat != 0:
+		return floatLit(width(t), c)
+	default:
+		return app("Prod.mk", floatLit(width(t), constant.Real(c)), floatLit(width(t), constant.Imag(c)))
+	}
+}
+
+func zeroValue(t types.Type) term {
+	if st, ok := t.Underlying().(*types.Struct); ok {
+		out := atom("()")
+		for i := st.NumFields() - 1; i >= 0; i-- {
+			out = app("Prod.mk", zeroValue(st.Field(i).Type()), out)
+		}
+		return out
+	}
+	switch t.Underlying().(*types.Basic).Kind() {
+	case types.Bool:
+		return atom("false")
+	case types.String:
+		return atom("([] : Bytes)")
+	default:
+		return dataConst(t, constant.MakeInt64(0))
+	}
+}
+
+func asInt(x term, t types.Type) term {
+	if t.Underlying().(*types.Basic).Info()&types.IsUnsigned != 0 {
+		return app("Int.ofNat", app("BitVec.toNat", x))
+	}
+	return app("BitVec.toInt", x)
+}
+
+func pure(x term) term       { return app("Exec.pure", x) }
+func local(id ir.Local) term { return atom(fmt.Sprintf("v%d", id)) }
+func bindValue(e term, id term, body term) term {
+	return app("Exec.bind", e, app("fun "+id.head+" =>", body))
+}
+
+var comparison = map[token.Token]string{token.LSS: "LT.lt", token.LEQ: "LE.le", token.GTR: "GT.gt", token.GEQ: "GE.ge"}
+var arithmetic = map[token.Token]string{
+	token.ADD: "HAdd.hAdd", token.SUB: "HSub.hSub", token.MUL: "HMul.hMul", token.QUO: "HDiv.hDiv", token.REM: "HMod.hMod",
+	token.AND: "HAnd.hAnd", token.OR: "HOr.hOr", token.XOR: "HXor.hXor",
+}
+
+func binaryValue(op token.Token, t types.Type, a, b term) term {
+	typ := t.Underlying().(*types.Basic)
+	if op == token.EQL || op == token.NEQ {
+		eq := app("BEq.beq", a, b)
+		if op == token.NEQ {
+			eq = app("Bool.not", eq)
+		}
+		return pure(eq)
+	}
+	if cmp := comparison[op]; cmp != "" {
+		if typ.Info()&types.IsInteger != 0 {
+			a, b = asInt(a, t), asInt(b, t)
+		}
+		return pure(app("decide", app(cmp, a, b)))
+	}
+	if typ.Kind() == types.String {
+		return app("GV.Data.concat", a, b)
+	}
+	if op == token.AND_NOT {
+		return pure(app("HAnd.hAnd", a, app("Complement.complement", b)))
+	}
+	fn := arithmetic[op]
+	if fn == "" {
+		panic("unsupported binary operator")
+	}
+	if typ.Info()&types.IsComplex != 0 {
+		component := func(sel string) term { return app(fn, app(sel, a), app(sel, b)) }
+		return pure(app("Prod.mk", component("Prod.fst"), component("Prod.snd")))
+	}
+	if typ.Info()&types.IsInteger != 0 && (op == token.QUO || op == token.REM) {
+		if typ.Info()&types.IsUnsigned == 0 {
+			if op == token.QUO {
+				fn = "BitVec.sdiv"
+			} else {
+				fn = "BitVec.srem"
+			}
+		}
+		return app("Exec.guard", app("Ne", b, atom("0")), app(fn, a, b))
+	}
+	return pure(app(fn, a, b))
+}
+
+func sizeOf(t types.Type, x term) term {
+	switch t.Underlying().(type) {
+	case *types.Slice:
+		return app("Slice.size", x)
+	case *types.Map:
+		return app("List.length", app("Dict.entries", x))
+	default:
+		return app("List.length", x)
+	}
+}
+
+func builtin(t types.Type, x ir.ApplyBuiltin) term {
+	a, b := atom("x"), atom("y")
+	arg := x.Args[0].Type
+	var result term
+	switch x.Op {
+	case ir.LengthOf:
+		result = pure(app("word", sizeOf(arg, a)))
+		if _, ok := arg.Underlying().(*types.Map); ok {
+			result = app("Exec.guard", app("Dict.borrow", atom("w"), a), app("word", sizeOf(arg, a)))
+		}
+	case ir.CapacityOf:
+		result = pure(app("word", app("Slice.capacity", a)))
+	case ir.RealPart:
+		result = pure(app("Prod.fst", a))
+	case ir.ImagPart:
+		result = pure(app("Prod.snd", a))
+	case ir.ComplexOf:
+		result = pure(app("Prod.mk", a, b))
+	case ir.Convert:
+		result = pure(app("BitVec.ofInt", nat(width(t)), asInt(a, arg)))
+	case ir.IsNil:
+		if _, ok := arg.Underlying().(*types.Map); ok {
+			result = pure(app("Dict.nil", a))
+		} else if _, ok := arg.Underlying().(*types.Pointer); ok {
+			result = pure(app("GV.Data.Ref.nil", a))
+		} else {
+			result = pure(app("Slice.nil", a))
+		}
+	case ir.SameBits:
+		bits := "Float.toBits"
+		if width(arg) == 32 {
+			bits = "Float32.toBits"
+		}
+		eq := func(u, v term) term { return app("BEq.beq", app(bits, u), app(bits, v)) }
+		if arg.Underlying().(*types.Basic).Info()&types.IsComplex != 0 {
+			result = pure(app("Bool.and", eq(app("Prod.fst", a), app("Prod.fst", b)), eq(app("Prod.snd", a), app("Prod.snd", b))))
+		} else {
+			result = pure(eq(a, b))
+		}
+	default:
+		panic("unhandled builtin")
+	}
+	if len(x.Args) == 2 {
+		result = bindValue(dataValue(x.Args[1]), b, result)
+	}
+	return bindValue(dataValue(x.Args[0]), a, result)
+}
+
+// All generated binders use disjoint names for inputs, Go locals, and
+// temporary operands. A child expression cannot refer to an operand name.
+func dataValue(e ir.Value) term {
+	a, b := atom("x"), atom("y")
+	switch x := e.Node.(type) {
+	case ir.Input:
+		return pure(selectField(atom("args"), int(x)))
+	case ir.Local:
+		return pure(local(x))
+	case ir.Result:
+		return pure(atom("result"))
+	case ir.Const:
+		return pure(dataConst(e.Type, x.V))
+	case ir.Zero:
+		return pure(zeroValue(e.Type))
+	case ir.Unary:
+		value := a
+		switch x.Op {
+		case token.SUB:
+			if e.Type.Underlying().(*types.Basic).Info()&types.IsComplex != 0 {
+				value = app("Prod.mk", app("Neg.neg", app("Prod.fst", a)), app("Neg.neg", app("Prod.snd", a)))
+			} else {
+				value = app("Neg.neg", a)
+			}
+		case token.XOR:
+			value = app("Complement.complement", a)
+		case token.NOT:
+			value = app("Bool.not", a)
+		}
+		return bindValue(dataValue(x.X), a, pure(value))
+	case ir.Binary:
+		left, right := dataValue(x.X), dataValue(x.Y)
+		if x.Op == token.LAND {
+			return app("both", left, right)
+		}
+		if x.Op == token.LOR {
+			return app("either", left, right)
+		}
+		return bindValue(left, a, bindValue(right, b, binaryValue(x.Op, x.X.Type, a, b)))
+	case ir.Record:
+		out := pure(atom("()"))
+		for i := len(x.Fields) - 1; i >= 0; i-- {
+			out = app("lift2", atom("Prod.mk"), dataValue(x.Fields[i]), out)
+		}
+		return out
+	case ir.Select:
+		return bindValue(dataValue(x.X), a, pure(selectField(a, x.Field)))
+	case ir.Access:
+		var read term
+		switch t := x.X.Type.Underlying().(type) {
+		case *types.Map:
+			project := "Prod.fst"
+			if x.Presence {
+				project = "Prod.snd"
+			}
+			read = app("lift1", atom(project), app("lookup", atom("w"), a, b, zeroValue(t.Elem())))
+		case *types.Slice:
+			read = app("read", atom("w"), a, asInt(b, x.Index.Type))
+		default:
+			read = app("byteAt", a, asInt(b, x.Index.Type))
+		}
+		return bindValue(dataValue(x.X), a, bindValue(dataValue(x.Index), b, read))
+	case ir.Reslice:
+		fn := "subslice"
+		if _, ok := x.X.Type.Underlying().(*types.Basic); ok {
+			fn = "byteSlice"
+		}
+		hi := app("Int.ofNat", sizeOf(x.X.Type, a))
+		if x.High != nil {
+			hi = asInt(atom("z"), x.High.Type)
+		}
+		r := app(fn, a, asInt(b, x.Low.Type), hi)
+		if x.High != nil {
+			r = bindValue(dataValue(*x.High), atom("z"), r)
+		}
+		return bindValue(dataValue(x.X), a, bindValue(dataValue(x.Low), b, r))
+	case ir.Deref:
+		return bindValue(dataValue(x.Root), a, app("deref", atom("w"), a))
+	case ir.StoreUpdate:
+		rhs := dataValue(x.Replacement)
+		if x.Index == nil {
+			return bindValue(dataValue(x.Root), a, bindValue(rhs, b, app("setRef", atom("w"), a, b)))
+		}
+		fn, index := "setMap", b
+		if _, ok := x.Root.Type.Underlying().(*types.Slice); ok {
+			fn, index = "setSlice", asInt(b, x.Index.Type)
+		}
+		set := app(fn, atom("w"), a, index, atom("z"))
+		return bindValue(dataValue(x.Root), a, bindValue(dataValue(*x.Index), b, bindValue(rhs, atom("z"), set)))
+	case ir.ApplyBuiltin:
+		return builtin(e.Type, x)
+	case ir.Bind:
+		return bindValue(dataValue(x.RHS), local(x.ID), dataValue(x.Next))
+	case ir.If:
+		return bindValue(dataValue(x.Test), a, app("Exec.branch", a, dataValue(x.Then), dataValue(x.Else)))
+	default:
+		panic(fmt.Sprintf("unknown data node %T", e.Node))
+	}
+}
+
+func ValueModule(p *ir.DataProgram) string {
+	var b strings.Builder
+	b.WriteString("-- Generated by go-verify. Edit your theorem in proofs/.\nimport Values\nopen GV GV.Data\n\ndef program : GV.Data.Program ")
+	args := atom("Unit")
+	ps := p.Signature.Params()
+	for i := ps.Len() - 1; i >= 0; i-- {
+		args = app("Prod", dataType(ps.At(i).Type()), args)
+	}
+	args.write(&b, 30)
+	b.WriteByte(' ')
+	out := atom("Unit")
+	if p.Signature.Results().Len() > 0 {
+		out = dataType(p.Signature.Results().At(0).Type())
+	}
+	if p.Writable {
+		out = app("Prod", out, app("Prod", dataType(ps.At(p.Borrows[0]).Type()), atom("Unit")))
+	}
+	out.write(&b, 30)
+	b.WriteString(" := {\n  borrow := fun w args => ")
+	// Every input string's byte length is representable as a Go int.
+	borrow := atom("True")
+	for i := ps.Len() - 1; i >= 0; i-- {
+		if u, ok := ps.At(i).Type().Underlying().(*types.Basic); ok && u.Kind() == types.String {
+			length := app("List.length", selectField(atom("args"), i))
+			borrow = app("And", app("LT.lt", length, atom("2147483648")), borrow)
+		}
+	}
+	for _, i := range p.Borrows {
+		base := "Slice"
+		switch ps.At(i).Type().Underlying().(type) {
+		case *types.Map:
+			base = "Dict"
+		case *types.Pointer:
+			base = "GV.Data.Ref"
+		}
+		fn := base + ".borrow"
+		if p.Writable {
+			fn = base + ".writable"
+		}
+		borrow = app("And", app(fn, atom("w"), selectField(atom("args"), i)), borrow)
+	}
+	borrow.write(&b, 26)
+	b.WriteString("\n  pre := fun w args =>\n    ")
+	dataValue(p.Pre).write(&b, 4)
+	b.WriteString("\n  body := fun w args =>\n    ")
+	dataValue(p.Body).write(&b, 4)
+	b.WriteString("\n  post := fun w args result =>\n    ")
+	dataValue(p.Post).write(&b, 4)
+	b.WriteString("\n}\n\ndef requiredClaim : Prop := GV.Data.TotalCorrect program\n")
+	return b.String()
+}

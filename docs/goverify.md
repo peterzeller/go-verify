@@ -2,6 +2,17 @@
 
 This reference describes the implemented verifier. For the design history see [property files](../specs/property-files.md).
 
+## Choosing a fragment
+
+Both fragments use the same commands, file discovery, signature matching and proof audit. The verifier chooses one from the function and contract. The generated proof template shows which one it selected.
+
+| Fragment | When to use it | Proof tactic |
+| --- | --- | --- |
+| [Integers and loops](#start-with-a-function) | Functions returning `int` with `int` parameters or one `[]int`, using the operations below. Includes loops, helper contracts and higher-order predicates. | `go_verify program` |
+| [Typed data and updates](values.md) | Other basic types, structs, slices, maps, void functions, writes and additional operations such as division or `cap`. Includes branches, field selection, `old`, `has` and `sameBits`. | `verify_values program` |
+
+For example, the original `First(xs []int) int` uses the integer fragment. Changing its element and result types to `uint16` selects the typed data fragment. These fragments cannot yet be combined in one function. A loop with a map write, for example, is unsupported. The rest of this page describes the integer fragment and the shared clauses.
+
 ## Start with a function
 
 For a function in `example.go`, write `example.goverify` beside it. The package, function, parameter names, parameter types and result type must match. One file can contain several function contracts and pure predicates. Only selected functions and their callees need contracts. With `--spec-dir DIR` the verifier looks exclusively in `DIR` for the same filename.
@@ -41,8 +52,9 @@ The membership test rules out answers smaller than every input. The lower bound 
 | Clause | Scope and obligations |
 | --- | --- |
 | `requires p` | Callers establish `p` on entry. The body can assume it. |
-| `borrows read(xs)` | Supply any positive fractional share at each visible backing location. Reads preserve the share and the contents. Return exactly those resources. At most one borrow is allowed. |
-| `ensures p` | Prove `p` at each return. Parameters denote entry values and `result` denotes the returned integer. |
+| `borrows read(xs)` | Supply any positive fractional share at each visible backing location. Reads preserve the share and the contents. Return exactly those resources. The integer fragment has at most one slice. For pointer and map borrows see [typed data](values.md#permissions-and-entry-values). |
+| `borrows write(p)` | Supply full permission to one writable parameter. Only available in the typed data fragment. |
+| `ensures p` | Prove `p` at each return. Parameters denote entry values except for a writable parameter, which denotes its final state. Use `result` when the function returns a value. |
 | `assumes smaller` | Permit a conditional proof under the matching contract of a directly called helper. |
 | `loop selector { … }` | Attach proof obligations to one Go loop. |
 

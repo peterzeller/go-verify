@@ -16,12 +16,24 @@ import (
 )
 
 type source struct {
+	pkg            *types.Package
 	fs             *token.FileSet
 	info           types.Info
 	files          []*ast.File
 	path, override string
 	functions      map[string]*ast.FuncDecl
 	contracts      map[string]*specFile
+}
+
+func goSizes() types.Sizes { return &types.StdSizes{WordSize: 4, MaxAlign: 4} }
+
+func typeInfo() types.Info {
+	return types.Info{
+		Selections: map[*ast.SelectorExpr]*types.Selection{},
+		Types:      map[ast.Expr]types.TypeAndValue{},
+		Defs:       map[*ast.Ident]types.Object{},
+		Uses:       map[*ast.Ident]types.Object{},
+	}
 }
 
 func load(path, override string) *source {
@@ -56,9 +68,10 @@ func load(path, override string) *source {
 	if len(src.files) == 0 {
 		fail(invalid, token.Position{}, "no Go sources in %s", path)
 	}
-	src.info = types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}}
-	cfg := types.Config{Importer: importer.Default(), Sizes: &types.StdSizes{WordSize: 4, MaxAlign: 4}}
-	if _, err := cfg.Check(pkg, src.fs, src.files, &src.info); err != nil {
+	src.info = typeInfo()
+	cfg := types.Config{Importer: importer.Default(), Sizes: goSizes()}
+	src.pkg, err = cfg.Check(pkg, src.fs, src.files, &src.info)
+	if err != nil {
 		fail(invalid, token.Position{}, "Go type checking: %v", err)
 	}
 	return src
@@ -69,6 +82,7 @@ func (s *source) pos(n ast.Node) token.Position { return s.fs.PositionFor(n.Pos(
 var platformFile = regexp.MustCompile(`_(aix|android|darwin|dragonfly|freebsd|hurd|illumos|ios|js|linux|netbsd|openbsd|plan9|solaris|wasip1|windows|386|amd64|arm|arm64|loong64|mips|mipsle|mips64|mips64le|ppc64|ppc64le|riscv64|s390x|wasm)\.go$`)
 
 type binding struct {
+	data  bool
 	fn    *ast.FuncDecl
 	d     *declaration
 	logic *logic
@@ -116,41 +130,42 @@ func (s *source) bind(name string) *binding {
 		fail(invalid, pos, "no matching contract for %s in %s", name, path)
 	}
 	sig := s.info.Defs[fn.Name].Type().(*types.Signature)
-	if sig.TypeParams().Len() != 0 || sig.Variadic() || sig.Results().Len() != 1 || !types.Identical(sig.Results().At(0).Type(), types.Typ[types.Int]) {
-		fail(unsupported, pos, "expected non-generic function returning int")
+	if sig.TypeParams().Len() != 0 || sig.Variadic() || sig.Results().Len() > 1 {
+		fail(unsupported, pos, "expected non-generic function returning at most one value")
 	}
 	if len(d.params) != sig.Params().Len() {
 		fail(invalid, d.name.pos, "signature mismatch for %s at %s", name, pos)
 	}
-	env := scope{}
-	isSlice := false
+	if (d.result == nil) != (sig.Results().Len() == 0) || (d.result != nil && !s.matches(d.result, sig.Results().At(0).Type())) {
+		fail(invalid, d.name.pos, "result type mismatch for %s", name)
+	}
 	for i, p := range d.params {
 		g := sig.Params().At(i)
-		if g.Name() != p.name {
-			fail(invalid, d.name.pos, "parameter %d must match %s", i+1, g.Name())
-		}
-		switch {
-		case types.Identical(g.Type(), types.NewSlice(types.Typ[types.Int])):
-			if len(d.params) != 1 {
-				fail(unsupported, pos, "expected a single []int or scalar int parameters")
-			}
-			isSlice = true
-			env[p.name] = sliceValue{}
-		case types.Identical(g.Type(), types.Typ[types.Int]):
-			env[p.name] = wordValue{ir.Slot(i + 1)}
-		default:
-			fail(unsupported, pos, "unsupported parameter type %s", g.Type())
-		}
-		if env[p.name].kind() != p.typ {
-			fail(invalid, d.name.pos, "type mismatch for %s", p.name)
+		if p.name != g.Name() || !s.matches(p.ref, g.Type()) {
+			fail(invalid, d.name.pos, "parameter %d type or name mismatch for %s", i+1, name)
 		}
 	}
-	if d.borrow != "" && (!isSlice || env[d.borrow] == nil || env[d.borrow].kind() != slice) {
-		fail(invalid, d.name.pos, "invalid slice borrow %s", d.borrow)
+	if s.needsValues(fn, sig, d) {
+		return &binding{fn: fn, d: d, file: file, data: true}
+	}
+	env := scope{}
+	// The signature was checked above. In the integer fragment each
+	// parameter is now either a word or the sole input slice.
+	for i, p := range d.params {
+		if p.typ == slice {
+			env[p.name] = sliceValue{}
+		} else {
+			env[p.name] = wordValue{ir.Slot(i + 1)}
+		}
+	}
+	for _, name := range d.borrows {
+		if env[name] == nil || env[name].kind() != slice {
+			fail(invalid, d.name.pos, "invalid slice borrow %s", name)
+		}
 	}
 	l := &logic{sf: sf, next: ir.Slot(len(d.params)), stack: map[*declaration]bool{}}
 	result := maps.Clone(env)
 	result["result"] = wordValue{ir.Slot(0)}
-	c := ir.Contract{Pre: l.clauses(d.requires, env), Borrow: d.borrow != "", Post: l.clauses(d.ensures, result)}
-	return &binding{fn, d, l, env, c, file}
+	c := ir.Contract{Pre: l.clauses(d.requires, env), Borrow: len(d.borrows) > 0, Post: l.clauses(d.ensures, result)}
+	return &binding{fn: fn, d: d, logic: l, env: env, spec: c, file: file}
 }

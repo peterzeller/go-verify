@@ -23,7 +23,18 @@ func (s *source) paths(name string) (string, string) {
 	return filepath.Join(s.path, ".goverify", name), filepath.Join(s.path, "proofs", name+".lean")
 }
 
-func (a artifact) module() string { return lean.Module(a.program) }
+//go:embed lean/Values.lean
+var valueLibrary string
+
+//go:embed lean/ValueProof.lean.tmpl
+var valueSkeleton string
+
+func (a artifact) module() string {
+	if a.values != nil {
+		return lean.ValueModule(a.values)
+	}
+	return lean.Module(a.program)
+}
 
 // Keep source identity and trust decisions outside Lean. Rebuild locations
 // from the parsed sources for diagnostics, so moving a line cannot stale a
@@ -51,11 +62,15 @@ func (a artifact) manifest() string {
 type outputFile struct{ name, data string }
 
 func (a artifact) outputs() []outputFile {
-	return []outputFile{
+	files := []outputFile{
 		{"GoVerify.lean", library},
 		{"Generated.lean", a.module()},
 		{"manifest.json", a.manifest()},
 	}
+	if a.values != nil {
+		files = append(files, outputFile{"Values.lean", valueLibrary})
+	}
+	return files
 }
 
 func (s *source) generate(name string) {
@@ -69,7 +84,11 @@ func (s *source) generate(name string) {
 		write(path, file.data)
 	}
 	action := "Preserved"
-	if createProof(proof) {
+	template := skeleton
+	if a.values != nil {
+		template = valueSkeleton
+	}
+	if createProof(proof, template) {
 		action = "Created"
 	}
 	fmt.Printf("Generated %s\n%s proof %s\n", filepath.Join(dir, "Generated.lean"), action, proof)
@@ -79,7 +98,7 @@ func (s *source) generate(name string) {
 }
 
 // A proof is user-owned from creation. Never open it for rewriting.
-func createProof(path string) bool {
+func createProof(path, template string) bool {
 	must(os.MkdirAll(filepath.Dir(path), 0755))
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
 	if errors.Is(err, os.ErrExist) {
@@ -91,7 +110,7 @@ func createProof(path string) bool {
 		return false
 	}
 	must(err)
-	_, err = f.WriteString(skeleton)
+	_, err = f.WriteString(template)
 	closeErr := f.Close()
 	must(err)
 	must(closeErr)

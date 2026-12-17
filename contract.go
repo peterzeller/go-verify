@@ -143,7 +143,10 @@ func (l *logic) eval(x *expr, e scope) value {
 			return predicateValue{decl: d}
 		}
 		fail(invalid, x.pos, "unknown or out-of-scope name %q", x.text)
-	case numberExpr:
+	case literalExpr:
+		if x.tok != token.INT {
+			fail(invalid, x.pos, "expected expression of type int")
+		}
 		n, ok := new(big.Int).SetString(x.text, 0)
 		if !ok {
 			fail(invalid, x.pos, "invalid integer %q", x.text)
@@ -164,6 +167,9 @@ func (l *logic) eval(x *expr, e scope) value {
 		}
 		return wordValue{ir.Read{Index: i}}
 	case unaryExpr:
+		if x.tok == token.XOR {
+			fail(unsupported, x.pos, "unsupported word operator")
+		}
 		a := l.eval(x.args[0], e)
 		if x.tok == token.NOT {
 			return formulaValue{ir.Not{Body: asFormula(a, x.pos)}}
@@ -179,10 +185,14 @@ func (l *logic) eval(x *expr, e scope) value {
 	case binaryExpr, implicationExpr:
 		return binary(x, l.eval(x.args[0], e), l.eval(x.args[1], e))
 	}
-	panic("unhandled contract expression")
+	fail(unsupported, x.pos, "unsupported int contract expression")
+	return nil
 }
 
 func binary(x *expr, a, b value) value {
+	if precedence[x.tok] > 5 || x.tok == token.OR || x.tok == token.XOR {
+		fail(unsupported, x.pos, "unsupported word operator")
+	}
 	left, right := x.args[0].pos, x.args[1].pos
 	if x.form == implicationExpr {
 		return formulaValue{ir.Implies{Left: asFormula(a, left), Right: asFormula(b, right)}}
