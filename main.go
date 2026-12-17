@@ -65,12 +65,16 @@ func write(path, data string) {
 
 func run(args []string) int {
 	if len(args) == 0 || args[0] != "generate" && args[0] != "prove" && args[0] != "check" && args[0] != "test" {
-		fmt.Fprintln(os.Stderr, "usage: go-verify generate|prove|check|test --func NAME [--spec-dir DIR] [PACKAGE-DIR]")
+		fmt.Fprintln(os.Stderr, "usage: go-verify generate|prove|check|test [--func NAME] [--spec-dir DIR] DIR[/...]")
 		return invalid
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	name := flags.String("func", "", "package-level Go function")
 	override := flags.String("spec-dir", "", "exclusive directory for .goverify files")
+	var safety bool
+	if args[0] != "test" {
+		flags.BoolVar(&safety, "safety", false, "use safety and termination obligations for functions without contracts")
+	}
 	var test testOptions
 	if args[0] == "test" {
 		flags.IntVar(&test.count, "cases", 100, "number of generated candidates")
@@ -80,39 +84,113 @@ func run(args []string) int {
 		flags.BoolVar(&test.strength, "strength", false, "probe alternative results and unexercised implications")
 		flags.DurationVar(&test.timeout, "timeout", 2*time.Second, "time limit per execution")
 	}
-	if flags.Parse(args[1:]) != nil || *name == "" || flags.NArg() > 1 {
+	if flags.Parse(args[1:]) != nil || flags.NArg() > 1 || (*name == "" && flags.NArg() == 0) {
 		flags.Usage()
 		return invalid
 	}
+	// An empty selector must never turn a one-function command into a
+	// project run, particularly when the command executes Go code.
+	flags.Visit(func(f *flag.Flag) {
+		if f.Value.String() == "" {
+			fail(invalid, token.Position{}, "--%s requires a value", f.Name)
+		}
+	})
 	path := "."
 	if flags.NArg() == 1 {
-		path = flags.Arg(0)
+		if flags.Arg(0) == "" {
+			fail(invalid, token.Position{}, "empty package directory")
+		}
+		path = filepath.Clean(flags.Arg(0))
 	}
-	src := load(path, *override)
-	if args[0] == "test" {
-		return src.testProperties(*name, test)
+	recursive := filepath.Base(path) == "..."
+	if recursive {
+		path = filepath.Dir(path)
 	}
-	if args[0] == "generate" {
-		src.generate(*name)
-		return verified
+	if *name != "" && recursive {
+		fail(invalid, token.Position{}, "--func selects a function in a single package")
 	}
-	c := checker{src: src, automatic: args[0] == "prove", visiting: map[string]bool{}, checked: map[string][]string{}}
-	if c.automatic {
+	if *name == "" && test.replay != "" {
+		fail(invalid, token.Position{}, "--case requires --func")
+	}
+	if *override != "" {
+		if info, err := os.Stat(*override); err != nil || !info.IsDir() {
+			fail(invalid, token.Position{}, "expected contract directory %s", *override)
+		}
+	}
+	v := invocation{command: args[0], safety: safety, test: test}
+	v.automatic = v.command == "prove"
+	defer v.close()
+	if v.automatic {
 		fmt.Println("Automatic proof with go_auto. Existing proof files are preserved and skipped.")
 	}
-	defer func() {
-		if c.tmp != "" {
-			os.RemoveAll(c.tmp)
-		}
-	}()
-	open := c.check(*name)
-	code := verified
-	if len(open) > 0 {
-		code = conditional
+	if *name == "" {
+		return v.project(path, recursive, *override)
 	}
-	binding := src.bind(*name)
-	fmt.Printf("%s %s.%s (Go int = %d bits)\n", statuses[code], binding.file.Name.Name, *name, ir.WordBits)
-	fmt.Printf("Contract %s\n", binding.d.name.pos)
+	src := load(path, *override)
+	v.selectPackage(src)
+	if safety {
+		src.validateSpecs()
+	}
+	code, open := v.execute(*name)
+	if v.command == "prove" || v.command == "check" {
+		fmt.Printf("%s %s.%s (Go int = %d bits)\n", statuses[code], src.pkg.Name(), *name, ir.WordBits)
+		showContract(src.bind(*name), open)
+		fmt.Println(trust)
+	} else if safety {
+		showContract(src.bind(*name), nil)
+	}
+	return code
+}
+
+const trust = "Lean checked total correctness of the model. Trusted: Go and .goverify translation and model fidelity."
+
+type invocation struct {
+	command string
+	safety  bool
+	test    testOptions
+	checker
+	runnerDir string
+}
+
+func (v *invocation) close() {
+	if v.tmp != "" {
+		os.RemoveAll(v.tmp)
+	}
+	if v.runnerDir != "" {
+		os.RemoveAll(v.runnerDir)
+	}
+}
+
+// A traversal can share compiled Lean code. Proof results and dependency
+// chains are keyed by function name within a single package only.
+func (v *invocation) selectPackage(s *source) {
+	s.safety = v.safety
+	v.src = s
+	v.visiting = map[string]bool{}
+	v.checked = map[string][]string{}
+}
+
+func (v *invocation) execute(name string) (int, []string) {
+	switch v.command {
+	case "test":
+		return v.testProperties(name), nil
+	case "generate":
+		v.src.generate(name)
+		return verified, nil
+	}
+	open := v.check(name)
+	if len(open) > 0 {
+		return conditional, open
+	}
+	return verified, nil
+}
+
+func showContract(binding *binding, open []string) {
+	if binding.implicit {
+		fmt.Printf("Implicit safety contract at %s\n", binding.d.name.pos)
+	} else {
+		fmt.Printf("Contract %s\n", binding.d.name.pos)
+	}
 	for _, req := range binding.d.input {
 		fmt.Println("Requires", strings.Join(strings.Fields(req), " "))
 	}
@@ -129,8 +207,6 @@ func run(args []string) int {
 	for _, a := range open {
 		fmt.Println("Assumes", a)
 	}
-	fmt.Println("Lean checked total correctness of the model. Trusted: Go and .goverify translation and model fidelity.")
-	return code
 }
 
 func main() {

@@ -1,0 +1,118 @@
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+
+	"github.com/peterzeller/go-verify/internal/ir"
+	"golang.org/x/tools/go/packages"
+)
+
+// Use one Go build context for discovery and type checking. Restrict queries
+// to the requested directory tree, since generation writes next to its sources.
+func loadPackages(dir string, recursive bool) []*packages.Package {
+	root, err := filepath.Abs(dir)
+	must(err)
+	if info, err := os.Stat(root); err != nil || !info.IsDir() {
+		fail(invalid, token.Position{}, "expected package directory %s", dir)
+	}
+	pattern := "."
+	if recursive {
+		pattern = "./..."
+	}
+	arch := runtime.GOARCH
+	if strconv.IntSize != ir.WordBits {
+		arch = "amd64"
+	}
+	env := append(os.Environ(), "GOARCH="+arch, "GOOS="+runtime.GOOS, "CGO_ENABLED=0")
+	// Standalone folders of Go files are also valid inputs.
+	if !inModule(root) {
+		env = append(env, "GO111MODULE=off")
+	}
+	cfg := &packages.Config{Dir: root, Mode: packages.LoadSyntax, Env: env, BuildFlags: []string{"-buildvcs=false"}}
+	pkgs, err := packages.Load(cfg, pattern)
+	if err != nil {
+		fail(invalid, token.Position{}, "loading %s: %v", dir, err)
+	}
+	if len(pkgs) == 0 {
+		fail(invalid, token.Position{}, "no Go packages in %s", dir)
+	}
+	slices.SortFunc(pkgs, func(a, b *packages.Package) int { return cmp.Compare(a.PkgPath, b.PkgPath) })
+	return pkgs
+}
+
+func inModule(dir string) bool {
+	for {
+		for _, name := range []string{"go.mod", "go.work"} {
+			if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+				return true
+			} else if !os.IsNotExist(err) {
+				must(err)
+			}
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return false
+		}
+		dir = parent
+	}
+}
+
+func load(path, override string) *source {
+	pkgs := loadPackages(path, false)
+	if len(pkgs) != 1 {
+		fail(invalid, token.Position{}, "expected one package in %s", path)
+	}
+	return packageSource(pkgs[0], override)
+}
+
+func packageSource(p *packages.Package, override string) *source {
+	if len(p.Errors) > 0 {
+		fail(invalid, token.Position{}, "Go type checking: %s", p.Errors[0])
+	}
+	if p.IllTyped || p.Types == nil || p.TypesInfo == nil || len(p.Syntax) == 0 {
+		fail(invalid, token.Position{}, "incomplete Go package %s", p.PkgPath)
+	}
+	if p.TypesSizes == nil || p.TypesSizes.Sizeof(types.Typ[types.Int])*8 != ir.WordBits {
+		fail(failure, token.Position{}, "expected a %d-bit Go type checker", ir.WordBits)
+	}
+	s := &source{
+		pkg: p.Types, fs: p.Fset, info: *p.TypesInfo, files: p.Syntax,
+		path: p.Dir, override: override, functions: map[string]*ast.FuncDecl{},
+		contracts: map[string]*specFile{},
+	}
+	for _, f := range s.files {
+		for _, decl := range f.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok && ordinary(fn) {
+				s.functions[fn.Name.Name] = fn
+			}
+		}
+	}
+	return s
+}
+
+func ordinary(fn *ast.FuncDecl) bool {
+	return fn.Recv == nil && fn.Name.Name != "_" && fn.Name.Name != "init"
+}
+
+func (s *source) displayName(fn *ast.FuncDecl) string {
+	name := fn.Name.Name
+	if fn.Recv != nil {
+		sig := s.info.Defs[fn.Name].Type().(*types.Signature)
+		recv := types.TypeString(sig.Recv().Type(), types.RelativeTo(s.pkg))
+		name = fmt.Sprintf("(%s).%s", recv, name)
+	}
+	if fn.Name.Name == "_" || (fn.Recv == nil && fn.Name.Name == "init") {
+		pos := s.pos(fn)
+		name = fmt.Sprintf("%s@%s:%d:%d", name, filepath.Base(pos.Filename), pos.Line, pos.Column)
+	}
+	return s.pkg.Path() + "." + name
+}

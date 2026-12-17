@@ -26,7 +26,8 @@ All supported types use this path. The same loop rule applies when an iteration 
 
 | Responsibility | Code |
 | --- | --- |
-| Load one Go package, parse files, resolve identifiers and type-check with 64-bit sizes | [source.go](../source.go), [value_types.go](../value_types.go) |
+| Load modules and packages with 64-bit sizes and enumerate declarations | [load.go](../load.go), [project.go](../project.go) |
+| Bind written contracts or construct implicit safety contracts from Go objects | [source.go](../source.go), [safety.go](../safety.go), [value_types.go](../value_types.go) |
 | Parse contract syntax, bind predicates and check Go expressions in the relevant scope | [parser.go](../parser.go), [contract.go](../contract.go), [value_contract.go](../value_contract.go) |
 | Translate statements, match loop annotations and link direct calls | [translate.go](../translate.go), [value_translate.go](../value_translate.go), [loops.go](../loops.go) |
 | Represent typed expressions separately from control flow | [values.go](../internal/ir/values.go), [command.go](../internal/ir/command.go) |
@@ -34,6 +35,10 @@ All supported types use this path. The same loop rule applies when an iteration 
 | Generate artifacts, rebuild modules and check helper dependencies | [generate.go](../generate.go), [check.go](../check.go) |
 
 Go identifiers are resolved by `go/types` object identity. Each assignment binds a fresh local. Only values that can change across iterations need to travel around a loop. The other bindings remain available through the enclosing scope. Generated names use fresh IDs, so renaming a Go local does not change a Lean identifier.
+
+For a [project run](projects.md), `go/packages` supplies typed syntax trees for the selected packages. The driver visits declarations in package and file order. It resets the helper proof cache at each package boundary and reuses the compiled Lean library across the traversal. Every theorem and audit gets a fresh compilation directory.
+
+An implicit contract enters the same translation at signature checking. Empty logical clauses become `true`. Direct updates are identified by their destination objects, so assigning to a shadowing local cannot grant permission to write through a parameter. The body translator still enforces the supported destinations and alias restrictions. Lean still checks guards, progress, borrowed resources and the frame of a write.
 
 ## How to read the Lean code
 

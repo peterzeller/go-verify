@@ -66,8 +66,10 @@ func (s *source) attachContract(b *binding, p *ir.Contract) {
 	post := newLogic(s, b, true)
 	p.Post = post.clauses(b.d.ensures)
 	if p.Writable {
-		// A caller can use the returned view under the same ledger.
-		frame := ir.Frame{Entry: post.entry, Current: post.locals[b.d.write]}
+		// The second component is the returned view. A Go parameter may
+		// itself be named "result" when no DSL signature is required.
+		current := project(ir.Value{Node: ir.Result{}}, 1, post.entry.Type)
+		frame := ir.Frame{Entry: post.entry, Current: current}
 		p.Post = conjoin(p.Post, boolNode(frame))
 	}
 }
@@ -96,7 +98,18 @@ func (s *source) translate(name string) artifact {
 			fail(invalid, pos, "unused assumption %s", n)
 		}
 	}
-	t.sites = append(t.sites, fmt.Sprintf("function %s %s contract %s", name, s.pos(b.fn), b.d.name.pos))
+	contract := "contract " + b.d.name.pos.String()
+	if b.implicit {
+		contract = "implicit safety contract"
+		for _, param := range b.d.borrows {
+			mode := "read"
+			if param == b.d.write {
+				mode = "write"
+			}
+			contract += fmt.Sprintf(" borrows %s(%s)", mode, param)
+		}
+	}
+	t.sites = append(t.sites, fmt.Sprintf("function %s %s %s", name, s.pos(b.fn), contract))
 	for i, clause := range b.d.ensures {
 		t.sites = append(t.sites, "ensures "+clause.pos.String()+" "+strings.Join(strings.Fields(b.d.output[i]), " "))
 	}
@@ -124,6 +137,9 @@ func (v *valueBuilder) helper(c *ast.CallExpr, dst ast.Expr, op token.Token, env
 		_, assumed := v.d.assumes[id.Name]
 		v.deps = append(v.deps, dependency{id.Name, assumed})
 		b := v.source.bind(id.Name)
+		if assumed && b.implicit {
+			fail(invalid, v.d.assumes[id.Name], "assumes %s requires an explicit helper contract", id.Name)
+		}
 		spec := v.signature(b)
 		v.attachContract(b, spec)
 		v.program.Helpers = append(v.program.Helpers, spec)

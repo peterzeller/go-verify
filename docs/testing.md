@@ -16,6 +16,8 @@ go build -o go-verify .
 
 The worker uses the verifier’s own operating system and architecture with `CGO_ENABLED=0`, even if the shell sets `GOARCH` for cross-compilation. Run a 64-bit build of the verifier. Fixed-width types such as `int32` retain their declared widths.
 
+Use `./go-verify test --cases 20 ./examples/...` to exercise all declared contracts in the example packages. The case budget and seed apply separately to each function. The [project report](projects.md) includes any inconclusive results, such as the higher-order example with an untestable clause. Replay a reported failure with `--func` and `--case` in the named package.
+
 ## Find a wrong comparison
 
 Try a [deliberately reversed comparison](../examples/ranged/specs/reversed/example.goverify) against the original Go code. `--spec-dir` selects only the named directory and leaves the working contract untouched.

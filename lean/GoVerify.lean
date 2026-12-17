@@ -443,6 +443,13 @@ theorem toNatMax (x y : Int) :
 
 theorem succMax (n : Nat) : max 1 (n + 1) = n + 1 := by omega
 
+-- A guard can establish nonemptiness after simplification has already
+-- reduced offset + 0 to offset. Instantiate the borrow at the view's start.
+theorem borrowStart {w : World} {id offset size : Nat}
+    (borrow : ∀ i, i < size → 0 < w.own (id, offset + i))
+    (h : 0 < size) : 0 < w.own (id, offset) :=
+  borrow 0 h
+
 -- Slice positions are nonnegative naturals until represented as Go ints.
 theorem wordEqZero {n : Nat} (fits : n < wordLimit) : (word n = 0#64) ↔ n = 0 := by
   constructor
@@ -550,6 +557,7 @@ macro "go_auto " prog:term : tactic => `(tactic| (
         (first | assumption | rfl); omega)
     | (apply GV.Automation.indexPredicate; exact ⟨0, by omega, rfl⟩)
     | (apply_assumption; omega)
+    | (apply GV.Automation.borrowStart; assumption; omega)
     | (apply Int.le_trans; apply Int.le_of_lt; assumption; apply_assumption; omega)
     | (split <;> (try split) <;> (try simp) <;> first | omega | grind (splits := 6))
     | omega

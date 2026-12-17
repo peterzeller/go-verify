@@ -2,16 +2,12 @@ package main
 
 import (
 	"go/ast"
-	"go/importer"
-	goparser "go/parser"
 	"go/token"
 	"go/types"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
-
-	"github.com/peterzeller/go-verify/internal/ir"
 )
 
 type source struct {
@@ -22,6 +18,7 @@ type source struct {
 	path, override string
 	functions      map[string]*ast.FuncDecl
 	contracts      map[string]*specFile
+	safety         bool
 }
 
 func typeInfo() types.Info {
@@ -34,56 +31,48 @@ func typeInfo() types.Info {
 	}
 }
 
-func load(path, override string) *source {
-	src := &source{fs: token.NewFileSet(), path: path, override: override, functions: map[string]*ast.FuncDecl{}, contracts: map[string]*specFile{}}
-	entries, err := os.ReadDir(path)
-	if err != nil {
-		fail(invalid, token.Position{}, "%v", err)
-	}
-	pkg := ""
-	for _, file := range entries {
-		name := file.Name()
-		if file.IsDir() || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		f, err := goparser.ParseFile(src.fs, filepath.Join(path, name), nil, goparser.ParseComments|goparser.SkipObjectResolution)
-		if err != nil {
-			fail(invalid, token.Position{}, "%v", err)
-		}
-		if pkg == "" {
-			pkg = f.Name.Name
-		}
-		if f.Name.Name != pkg {
-			fail(invalid, src.pos(f), "multiple packages")
-		}
-		src.files = append(src.files, f)
-		for _, decl := range f.Decls {
-			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil {
-				src.functions[fn.Name.Name] = fn
-			}
-		}
-	}
-	if len(src.files) == 0 {
-		fail(invalid, token.Position{}, "no Go sources in %s", path)
-	}
-	src.info = typeInfo()
-	cfg := types.Config{Importer: importer.Default(), Sizes: ir.GoSizes()}
-	src.pkg, err = cfg.Check(pkg, src.fs, src.files, &src.info)
-	if err != nil {
-		fail(invalid, token.Position{}, "Go type checking: %v", err)
-	}
-	return src
-}
-
 func (s *source) pos(n ast.Node) token.Position { return s.fs.PositionFor(n.Pos(), false) }
 
 var platformFile = regexp.MustCompile(`_(aix|android|darwin|dragonfly|freebsd|hurd|illumos|ios|js|linux|netbsd|openbsd|plan9|solaris|wasip1|windows|386|amd64|arm|arm64|loong64|mips|mipsle|mips64|mips64le|ppc64|ppc64le|riscv64|s390x|wasm)\.go$`)
 
 type binding struct {
-	fn   *ast.FuncDecl
-	d    *declaration
-	spec *specFile
-	file *ast.File
+	fn       *ast.FuncDecl
+	d        *declaration
+	spec     *specFile
+	file     *ast.File
+	implicit bool
+}
+
+func (s *source) contractPath(file *ast.File) string {
+	path := strings.TrimSuffix(s.pos(file).Filename, ".go") + ".goverify"
+	if s.override != "" {
+		return filepath.Join(s.override, filepath.Base(path))
+	}
+	return path
+}
+
+// Missing sidecars have no declarations. Never treat a broken sidecar as
+// missing, even when the caller can synthesize a safety contract.
+func (s *source) specFor(file *ast.File) *specFile {
+	path := s.contractPath(file)
+	if sf := s.contracts[path]; sf != nil {
+		return sf
+	}
+	sf := &specFile{pkg: s.pkg.Name()}
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		sf = parseSpec(path)
+		if sf.pkg != s.pkg.Name() {
+			fail(invalid, token.Position{}, "package mismatch in %s, expected %s", path, s.pkg.Name())
+		}
+	} else if s.override != "" {
+		for _, decl := range file.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok && ordinary(fn) {
+				fail(invalid, s.pos(fn), "missing contract file %s", path)
+			}
+		}
+	}
+	s.contracts[path] = sf
+	return sf
 }
 
 func (s *source) bind(name string) *binding {
@@ -111,22 +100,22 @@ func (s *source) bind(name string) *binding {
 			}
 		}
 	}
-	path := strings.TrimSuffix(pos.Filename, ".go") + ".goverify"
-	if s.override != "" {
-		path = filepath.Join(s.override, filepath.Base(path))
-	}
-	sf := s.contracts[path]
-	if sf == nil {
-		sf = parseSpec(path)
-		s.contracts[path] = sf
-	}
+	sf := s.specFor(file)
 	d := sf.decls[name]
-	if d == nil || d.body != nil || sf.pkg != file.Name.Name {
-		fail(invalid, pos, "no matching contract for %s in %s", name, path)
-	}
 	sig := s.info.Defs[fn.Name].Type().(*types.Signature)
-	if sig.TypeParams().Len() != 0 || sig.Variadic() || sig.Results().Len() > 1 {
-		fail(unsupported, pos, "expected non-generic function returning at most one value")
+	switch {
+	case sig.TypeParams().Len() != 0:
+		fail(unsupported, pos, "generic function")
+	case sig.Variadic():
+		fail(unsupported, pos, "variadic function")
+	case sig.Results().Len() > 1:
+		fail(unsupported, pos, "multiple return values")
+	}
+	if d == nil || d.body != nil {
+		if !s.safety {
+			fail(invalid, pos, "no matching contract for %s in %s", name, s.contractPath(file))
+		}
+		return &binding{fn: fn, file: file, spec: sf, d: s.safetyContract(fn, sig), implicit: true}
 	}
 	if len(d.params) != sig.Params().Len() {
 		fail(invalid, d.name.pos, "signature mismatch for %s at %s", name, pos)

@@ -10,6 +10,8 @@ See [testing contracts](testing.md) to check executable properties on generated 
 
 For a function in `example.go`, write `example.goverify` beside it. The package, function, parameter names, parameter types and result type must match. One file can contain several function contracts and pure predicates. Only selected functions and their callees need contracts. With `--spec-dir DIR` the verifier looks exclusively in `DIR` for the same filename.
 
+Use [project mode](projects.md) to discover all declared contracts under a directory. With `--safety`, missing specifications get an implicit contract for safety and termination. A written contract always takes precedence.
+
 This is the [indexed minimum example](../examples/indexed/example.goverify).
 
 ```text
