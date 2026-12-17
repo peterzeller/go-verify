@@ -4,6 +4,8 @@ This reference describes the implemented verifier. For the design history see [p
 
 All supported types use one [execution model](implementation.md). A contract can combine loop invariants, predicates, helper calls and updates. See [types and updates](values.md) for the full list of basic types, struct fields, slice operations and map access.
 
+See [testing contracts](testing.md) to check executable properties on generated inputs while writing a specification.
+
 ## Start with a function
 
 For a function in `example.go`, write `example.goverify` beside it. The package, function, parameter names, parameter types and result type must match. One file can contain several function contracts and pure predicates. Only selected functions and their callees need contracts. With `--spec-dir DIR` the verifier looks exclusively in `DIR` for the same filename.

@@ -385,7 +385,7 @@ func dataValue(e ir.Value) term {
 		case *types.Pointer:
 			fn = "GV.Ref.sameView"
 		}
-		return bindValue(dataValue(x.Entry), a, bindValue(dataValue(x.Current), b, app("Expr.test", app(fn, a, b))))
+		return bindValue(dataValue(x.Entry), a, bindValue(dataValue(x.Current), b, pure(app("decide", app(fn, a, b)))))
 	case ir.Continue:
 		return app("lift1", atom("Sum.inl"), dataValue(x.State))
 	case ir.Early:
@@ -398,9 +398,23 @@ func lambda(id, body term) term { return app("fun "+id.head+" =>", body) }
 func bound(id ir.Local) term    { return atom(fmt.Sprintf("q%d", id)) }
 func helper(id int) term        { return atom(fmt.Sprintf("helper%d", id)) }
 
-func command(e ir.Cmd) term {
+// Linked supplies concrete callee bodies in the same order as the call IDs.
+// A nil list preserves the ordinary contract-based call for verification.
+type Linked struct {
+	Program *ir.Program
+	Helpers Links
+}
+type Links []Linked
+
+func (links Links) command(e ir.Cmd) term {
+	command := links.command
 	switch x := e.(type) {
 	case ir.Call:
+		if links != nil {
+			target := links[x.ID]
+			body := lambda(atom("args"), target.Helpers.command(target.Program.Body))
+			return app("@GV.Concrete.link", inputType(target.Program.Contract), outputType(target.Program.Contract), atom("_"), dataValue(x.Args), body, lambda(local(x.Result), command(x.Next)))
+		}
 		return app("Cmd.call", nat(uint(x.ID)), helper(x.ID), dataValue(x.Args), lambda(local(x.Result), command(x.Next)))
 	case ir.Bind:
 		return app("Cmd.bind", dataValue(x.RHS), lambda(local(x.ID), command(x.Next)))
@@ -427,14 +441,16 @@ func command(e ir.Cmd) term {
 	}
 }
 
-func signature(b *strings.Builder, p *ir.Contract) {
+func inputType(p *ir.Contract) term {
 	args := atom("Unit")
 	ps := p.Signature.Params()
 	for i := ps.Len() - 1; i >= 0; i-- {
 		args = app("Prod", dataType(ps.At(i).Type()), args)
 	}
-	args.write(b, 30)
-	b.WriteByte(' ')
+	return args
+}
+func outputType(p *ir.Contract) term {
+	ps := p.Signature.Params()
 	out := atom("Unit")
 	if p.Signature.Results().Len() > 0 {
 		out = dataType(p.Signature.Results().At(0).Type())
@@ -442,7 +458,12 @@ func signature(b *strings.Builder, p *ir.Contract) {
 	if p.Writable {
 		out = app("Prod", out, app("Prod", dataType(ps.At(p.Borrows[0]).Type()), atom("Unit")))
 	}
-	out.write(b, 30)
+	return out
+}
+func signature(b *strings.Builder, p *ir.Contract) {
+	inputType(p).write(b, 30)
+	b.WriteByte(' ')
+	outputType(p).write(b, 30)
 }
 
 func contract(b *strings.Builder, p *ir.Contract) {
@@ -493,7 +514,7 @@ func Module(p *ir.Program) string {
 	b.WriteString(" := {\n  spec := ")
 	contract(&b, p.Contract)
 	b.WriteString("\n  body := fun w args =>\n    ")
-	command(p.Body).write(&b, 4)
+	Links(nil).command(p.Body).write(&b, 4)
 	if len(p.Helpers) > 0 {
 		b.WriteString("\n  deps := fun w o => ")
 		deps := atom("True")
@@ -503,5 +524,24 @@ func Module(p *ir.Program) string {
 		deps.write(&b, 20)
 	}
 	b.WriteString("\n}\n")
+	return b.String()
+}
+
+// Runnable imports the same program as the proof. Only direct calls need
+// specialization because a concrete run cannot consult an arbitrary oracle.
+func Runnable(p *ir.Program, links Links) string {
+	var b strings.Builder
+	b.WriteString("import Runner\n")
+	b.WriteString(Module(p))
+	entry := "program"
+	if len(links) > 0 {
+		b.WriteString("\ndef linked : Program ")
+		signature(&b, p.Contract)
+		b.WriteString(" := { program with body := fun w args =>\n    ")
+		links.command(p.Body).write(&b, 4)
+		b.WriteString(" }\n")
+		entry = "linked"
+	}
+	b.WriteString("\ndef main : IO Unit := GV.Concrete.serve " + entry + "\n")
 	return b.String()
 }

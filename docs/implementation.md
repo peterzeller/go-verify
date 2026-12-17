@@ -93,6 +93,17 @@ The loop invariant describes two parts of the slice. Before `completed`, X has i
 
 Regenerate after a source edit and check the existing proof first. The [regeneration tests](../regeneration_test.go) cover temporary variables and changes to loop syntax. [The field update test](../values_test.go) checks the original proof after introducing a temporary and changing the assignment to `p.X += step`.
 
+## Concrete testing
+
+The [test command](testing.md) adds two paths that share inputs and remain separate from the proof checker.
+
+1. [Contract compilation](../internal/property/contract.go) turns typed `ir.Value` expressions into Go ASTs for clause callbacks. A [Go build overlay](../internal/property/process.go) supplies the callbacks and worker to the Go compiler alongside the original source. A persistent 32-bit worker snapshots arguments, evaluates preconditions, calls the selected function, and evaluates postconditions. This path can run before the user supplies loop annotations. No Go body translation is needed.
+2. With `--differential`, [the driver](../differential.go) also translates the function to the Lean program. For calls, [the Lean printer](../internal/lean/values.go) supplies the actual translated callee bodies. `Concrete.link` binds arguments and connects normal and early exits to the caller continuation. This specialization is for testing. Proofs still quantify over the allowed helper interpretations, and testing does not discharge assumptions.
+
+[Execute.lean](../lean/Execute.lean) works over the existing typed expressions and commands. Guards carry a decision procedure. Finite quantifiers expose their bound and keep the logical semantics of quantifying over the corresponding positions. A successful `compute` returns the value with proofs of safety and agreement with `eval`. A successful `run` carries a proof that the machine can finish with the observed value. `GV.Concrete.finishes` specializes that result to the final stack frame. Invariants and measures provide diagnostics and do not control the execution. Higher-order propositions remain noncomputable.
+
+[Runner.lean](../lean/Runner.lean) exchanges typed data with the [Go worker](../internal/property/worker/data.go). It uses full permissions, so a failed body guard in the supported subset is treated as an observed runtime failure. A false or unsafe clause is a separate outcome. The evaluator has a 4096-step budget. Exhaustion and unavailable computations are inconclusive. The positive execution theorem covers the concrete, linked command. It does not certify the serializer, the equivalence of inlining to oracle calls, the classification of failed guards, the Go compiler, or the translation from source. Reusing the contract front end also means both runners could share a translation bug. The [regression tests](../property_test.go) include a missing translated write under a contract that permits either outcome.
+
 ## Scope of the guarantee
 
 The correspondence between Go, contracts and generated syntax, helper linking and the toolchain remain trusted. Typed nodes catch category errors. A reversed comparison or omitted instruction in the translator could still change the meaning. The [trust reduction plan](../specs/soundness-and-scope.md#trust-model) covers this distinction.

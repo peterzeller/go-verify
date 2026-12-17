@@ -37,8 +37,9 @@ type Unary struct {
 	X  Value
 }
 type Binary struct {
-	Op   token.Token
-	X, Y Value
+	Implication token.Position // Set only on the disjunction that lowers an implication.
+	Op          token.Token
+	X, Y        Value
 }
 type Select struct {
 	X     Value
@@ -107,6 +108,8 @@ func (Counter) valueNode()  {}
 
 // Quantification binds fresh locals in the same expression trees as Go.
 type Quantifier struct {
+	Name         string
+	Pos          token.Position
 	All, Indices bool
 	Binder       Local
 	Slice, Body  Value

@@ -1,0 +1,273 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"go/token"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/peterzeller/go-verify/internal/property"
+	"github.com/peterzeller/go-verify/internal/property/worker"
+)
+
+type testOptions struct {
+	count                  int
+	seed                   int64
+	replay                 string
+	differential, strength bool
+	timeout                time.Duration
+}
+
+type testRun struct {
+	testOptions
+	name                 string
+	src                  *source
+	adapter              *property.Adapter
+	goWorker, leanWorker *property.Process
+}
+type observation struct {
+	worker.GVReply
+	model      string
+	modelKind  string
+	loopIssue  bool
+	incomplete string
+}
+
+func (s *source) adapter(b *binding) *property.Adapter {
+	a := &property.Adapter{Contract: s.signature(b)}
+	add := func(pre bool, clauses []*expr, text []string) {
+		l := newLogic(s, b, !pre)
+		for i, x := range clauses {
+			v := l.formula(x)
+			a.Clauses = append(a.Clauses, property.Clause{Position: x.pos, Text: strings.Join(strings.Fields(text[i]), " "), Pre: pre, Value: v})
+		}
+	}
+	add(true, b.d.requires, b.d.input)
+	a.Contract.Pre = boolLiteral(true)
+	for _, c := range a.Clauses {
+		a.Contract.Pre = conjoin(a.Contract.Pre, c.Value)
+	}
+	add(false, b.d.ensures, b.d.output)
+	return a
+}
+
+func (s *source) testProperties(name string, opts testOptions) int {
+	if opts.count < 1 || opts.timeout <= 0 {
+		fail(invalid, token.Position{}, "--cases and --timeout must be positive")
+	}
+	b := s.bind(name)
+	a := s.adapter(b)
+	if b.fn.Body == nil {
+		fail(unsupported, s.pos(b.fn), "missing Go body")
+	}
+	run := &testRun{testOptions: opts, name: name, src: s, adapter: a}
+	dir, err := os.MkdirTemp("", "go-verify-test-")
+	must(err)
+	defer os.RemoveAll(dir)
+	var files []string
+	for _, f := range s.files {
+		files = append(files, "./"+filepath.Base(s.pos(f).Filename))
+	}
+	cmd, err := a.Build(dir, s.path, s.pkg.Name(), name, files)
+	must(err)
+	for _, i := range a.Skipped {
+		c := a.Clauses[i]
+		fmt.Printf("UNTESTED %s higher-order clause %s\n", c.Position, c.Text)
+		if c.Pre {
+			fmt.Println("INCONCLUSIVE cannot establish the input domain")
+			return inconclusive
+		}
+	}
+	if len(b.d.assumes) > 0 {
+		fmt.Println("Testing actual helper bodies. Proof assumptions remain unchanged.")
+	}
+	if opts.differential {
+		run.leanWorker = s.startModel(name, dir)
+		defer run.leanWorker.Close()
+	} else if len(b.d.loops) > 0 {
+		fmt.Println("Loop annotations require --differential.")
+	}
+	run.goWorker, err = property.StartGo(cmd)
+	if err != nil {
+		fail(failure, token.Position{}, "cannot start a 32-bit Go worker. Set GO_VERIFY_386_RUNNER to a compatible executable such as qemu-i386: %v", err)
+	}
+	defer run.goWorker.Close()
+	return run.search()
+}
+
+func (t *testRun) try(c property.Case) observation {
+	var o observation
+	request := struct {
+		Case                  property.Case
+		Compare, Alternatives bool
+	}{c, t.differential, t.strength && len(t.adapter.Skipped) == 0}
+	err := t.goWorker.Exchange(request, &o.GVReply, t.timeout)
+	if errors.Is(err, context.DeadlineExceeded) {
+		fail(inconclusive, token.Position{}, "Go time limit %s for %s. Divergence is unknown.", t.timeout, c)
+	}
+	must(err)
+	if o.Kind == "worker" {
+		fail(failure, token.Position{}, "worker error: %s", o.Detail)
+	}
+	if t.differential && o.Kind != "invalid" {
+		t.compare(&o)
+	}
+	return o
+}
+
+func (o observation) failed() bool {
+	return o.modelKind != "" || o.Kind != "ok" && o.Kind != "discarded" && o.Kind != "invalid"
+}
+
+func (t *testRun) search() int {
+	a := t.adapter
+	g := property.NewGenerator(a.Contract, t.seed)
+	discarded := make([]int, len(a.Clauses))
+	triggered := make([]int, len(a.Implications))
+	tested, rejected, incomplete := 0, 0, 0
+	advice := ""
+	total := t.count
+	if t.replay != "" {
+		total = 1
+	}
+	fmt.Printf("Testing %s.%s (Go int = 32 bits, seed %d)\n", t.src.pkg.Name(), t.name, t.seed)
+	for i := 0; i < total; i++ {
+		var c property.Case
+		if t.replay != "" {
+			var err error
+			c, err = property.Replay(t.replay)
+			if err != nil {
+				fail(invalid, token.Position{}, "--case: %v", err)
+			}
+		} else {
+			c = g.Next(i)
+		}
+		o := t.try(c)
+		if o.Kind == "invalid" {
+			fail(invalid, token.Position{}, "input %s: %s", c, o.Detail)
+		}
+		if o.failed() {
+			if t.replay == "" {
+				// A smaller candidate can diverge even when the original returned.
+				// Preserve the known failure if that exhausts the worker.
+				stopped := false
+				c = property.Minimize(c, func(smaller property.Case) bool {
+					if stopped {
+						return false
+					}
+					var trial observation
+					d := diagnose(func() { trial = t.try(smaller) })
+					if d.status == inconclusive {
+						stopped = true
+						return false
+					}
+					if d.status != 0 {
+						panic(d)
+					}
+					if trial.Kind != o.Kind || trial.Clause != o.Clause || trial.modelKind != o.modelKind {
+						return false
+					}
+					o = trial
+					return true
+				})
+			}
+			t.report(c, o)
+			return unproved
+		}
+		if o.incomplete != "" {
+			if incomplete == 0 {
+				fmt.Println("Incomplete comparison:", o.incomplete)
+			}
+			incomplete++
+		}
+		if o.Kind == "discarded" {
+			rejected++
+			discarded[o.Clause]++
+			continue
+		}
+		tested++
+		if advice == "" && o.Alternative != "" {
+			advice = fmt.Sprintf("ADVISORY input %s returned %s. The contract also permits %s.", c, o.Result, o.Alternative)
+		}
+		for _, j := range o.Triggered {
+			triggered[j]++
+		}
+	}
+	if advice != "" {
+		fmt.Println(advice)
+	}
+	if t.strength && tested > 0 {
+		for i, n := range triggered {
+			if n == 0 {
+				fmt.Printf("ADVISORY %s implication antecedent never held in %d admitted cases.\n", a.Implications[i], tested)
+			}
+		}
+	}
+	for i, n := range discarded {
+		if n > 0 {
+			fmt.Printf("Discarded %d at %s requires %s\n", n, a.Clauses[i].Position, a.Clauses[i].Text)
+		}
+	}
+	status, code := "TESTED", verified
+	if tested == 0 || incomplete > 0 || len(a.Skipped) > 0 {
+		status, code = "INCONCLUSIVE", inconclusive
+	}
+	if tested == 0 {
+		fmt.Println("No inputs satisfied the preconditions.")
+	}
+	if t.differential {
+		fmt.Printf("Go–Lean comparison completed for %d candidates (%d incomplete).\n", total-incomplete, incomplete)
+	}
+	fmt.Printf("%s %d cases, %d discarded, %d untested clauses. Testing does not prove correctness or permissions.\n", status, tested, rejected, len(a.Skipped))
+	return code
+}
+
+func (t *testRun) report(c property.Case, o observation) {
+	if o.Kind != "ok" && o.Kind != "discarded" {
+		fmt.Printf("COUNTEREXAMPLE %s\n", map[string]string{"failed": "postcondition failed", "unsafe-pre": "unsafe precondition", "unsafe-post": "unsafe postcondition", "mutation": "unexpected mutation", "panic": "Go panic"}[o.Kind])
+		if o.Clause >= 0 {
+			clause := t.adapter.Clauses[o.Clause]
+			keyword := "ensures"
+			if clause.Pre {
+				keyword = "requires"
+			}
+			fmt.Printf("%s %s %s\n", clause.Position, keyword, clause.Text)
+		}
+		if o.Detail != "" {
+			fmt.Println(o.Detail)
+		}
+	}
+	if o.incomplete != "" {
+		fmt.Println("Incomplete comparison:", o.incomplete)
+	}
+	if o.model != "" {
+		fmt.Println(o.model)
+		if o.loopIssue {
+			for _, loop := range t.src.bind(t.name).d.loops {
+				fmt.Printf("Loop %s at %s\n", loop.selector, loop.pos)
+			}
+		}
+	}
+	fmt.Println("Input:", c)
+	if o.Result != "" {
+		fmt.Println("Result:", o.Result)
+	}
+	if o.Changes != "" {
+		fmt.Println("Final:", o.Changes)
+	}
+	args := []string{"go-verify", "test", "--func", t.name}
+	if t.differential {
+		args = append(args, "--differential")
+	}
+	if t.src.override != "" {
+		args = append(args, "--spec-dir", shellQuote(t.src.override))
+	}
+	args = append(args, "--case", shellQuote(c.String()), shellQuote(t.src.path))
+	fmt.Println("Replay:", strings.Join(args, " "))
+}
+
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }

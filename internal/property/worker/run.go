@@ -1,0 +1,238 @@
+package worker
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"reflect"
+	"runtime"
+	"slices"
+)
+
+type GVRequest struct {
+	Case         map[string]json.RawMessage
+	Compare      bool
+	Alternatives bool
+}
+
+type GVReply struct {
+	Kind                                 string
+	Clause                               int
+	Detail, Result, Changes, Alternative string
+	Triggered                            []int
+	Input, Output                        []uint64
+}
+
+func gvRun(target any, names []string, write int, clauses []gvClause) {
+	input := json.NewDecoder(os.Stdin)
+	// Keep package output separate from the protocol.
+	output := os.Stdout
+	os.Stdout = os.Stderr
+	defer func() { os.Stdout = output }()
+	for {
+		var req GVRequest
+		if input.Decode(&req) != nil {
+			return
+		}
+		result := gvTry(req, reflect.ValueOf(target), names, write, clauses)
+		data, err := json.Marshal(result)
+		if err != nil {
+			panic(err)
+		}
+		fmt.Fprintf(output, "\nGV-REPLY %s\n", data)
+	}
+}
+
+func gvTry(req GVRequest, fn reflect.Value, names []string, write int, clauses []gvClause) (r GVReply) {
+	r.Kind = "invalid"
+	r.Clause = -1
+	defer func() {
+		if err := recover(); err != nil {
+			r.Detail = fmt.Sprint(err)
+			if r.Kind == "panic" {
+				var pcs [32]uintptr
+				frames := runtime.CallersFrames(pcs[:runtime.Callers(2, pcs[:])])
+				for {
+					f, more := frames.Next()
+					if f.Entry == fn.Pointer() {
+						r.Detail = fmt.Sprintf("%s:%d %s", f.File, f.Line, r.Detail)
+						break
+					}
+					if !more {
+						break
+					}
+				}
+			}
+		}
+	}()
+	if len(req.Case) != len(names) {
+		panic(fmt.Sprintf("expected arguments %v", names))
+	}
+	args := make([]gvArg, len(names))
+	values := make([]reflect.Value, len(names))
+	inputs := make([]any, len(names))
+	initial := make([][]uint64, len(names))
+	var final, out any
+	r.Input = []uint64{}
+	for i, name := range names {
+		t := fn.Type().In(i)
+		raw, ok := req.Case[name]
+		if !ok {
+			panic("missing argument " + name)
+		}
+		args[i] = gvArgument(t, raw)
+		values[i] = args[i].value
+		inputs[i] = gvArgument(t, raw).value.Interface()
+		switch t.Kind() {
+		case reflect.Pointer, reflect.Slice, reflect.Map:
+			initial[i] = args[i].words(nil, i+1)
+		}
+		if req.Compare {
+			if initial[i] != nil {
+				r.Input = append(r.Input, initial[i]...)
+			} else {
+				r.Input = args[i].words(r.Input, i+1)
+			}
+		}
+	}
+	trace := &gvTrace{}
+	defer func() { r.Triggered = trace.triggered }()
+	for _, c := range clauses {
+		if !c.pre {
+			continue
+		}
+		r.Kind, r.Clause = "unsafe-pre", c.index
+		trace.detail = ""
+		if !c.check(trace, inputs, nil, nil) {
+			r.Kind, r.Detail = "discarded", trace.detail
+			return
+		}
+	}
+	r.Kind, r.Clause = "panic", -1
+	result := fn.Call(values)
+	r.Kind = "worker"
+	r.Output = []uint64{}
+	if len(result) > 0 {
+		out = result[0].Interface()
+		r.Result = fmt.Sprintf("%#v", out)
+		if req.Compare {
+			r.Output = append(r.Output, gvResult(result[0], args)...)
+		}
+	}
+	for i, a := range args {
+		switch a.value.Kind() {
+		case reflect.Map, reflect.Slice, reflect.Pointer:
+			if i == write {
+				final = a.value.Interface()
+				r.Changes = fmt.Sprintf("%s = %#v", names[i], final)
+				if req.Compare {
+					r.Output = a.words(r.Output, i+1)
+				}
+			} else {
+				if !slices.Equal(initial[i], a.words(nil, i+1)) {
+					r.Kind = "mutation"
+					r.Detail = "changed " + names[i] + " without a write borrow"
+					return
+				}
+			}
+		}
+	}
+	for _, c := range clauses {
+		if c.pre {
+			continue
+		}
+		r.Kind, r.Clause = "unsafe-post", c.index
+		trace.detail = ""
+		if !c.check(trace, inputs, final, out) {
+			r.Kind, r.Detail = "failed", trace.detail
+			return
+		}
+	}
+	r.Clause = -1
+	if req.Alternatives && len(result) > 0 {
+		r.Alternative = gvAlternative(result[0], inputs, final, clauses)
+	}
+	r.Kind = "ok"
+	return
+}
+
+// Counterfactual results are advisory. A candidate is interesting only
+// when all executable postconditions are defined and true together.
+func gvAlternative(actual reflect.Value, inputs []any, final any, clauses []gvClause) string {
+	accepts := func(v reflect.Value) (valid bool) {
+		defer func() {
+			if recover() != nil {
+				valid = false
+			}
+		}()
+		for _, c := range clauses {
+			if !c.pre && !c.check(&gvTrace{}, inputs, final, v.Interface()) {
+				return false
+			}
+		}
+		return true
+	}
+	var answer string
+	gvVariants(actual, func(v reflect.Value) bool {
+		if !accepts(v) {
+			return false
+		}
+		answer = fmt.Sprintf("%#v", v.Interface())
+		return true
+	})
+	return answer
+}
+
+// Probe one field at a time. Never fabricate a reference, which might
+// require ownership of a different allocation.
+func gvVariants(actual reflect.Value, try func(reflect.Value) bool) bool {
+	if actual.Kind() == reflect.Struct {
+		for i := 0; i < actual.NumField(); i++ {
+			if !actual.Type().Field(i).IsExported() {
+				continue
+			}
+			if gvVariants(actual.Field(i), func(field reflect.Value) bool {
+				copy := reflect.New(actual.Type()).Elem()
+				copy.Set(actual)
+				copy.Field(i).Set(field)
+				return try(copy)
+			}) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, n := range []int64{0, -1, 1, 2} {
+		v := reflect.New(actual.Type()).Elem()
+		switch v.Kind() {
+		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+			if n == 0 {
+				v.SetInt(0)
+			} else {
+				v.SetInt(actual.Int() + n)
+			}
+		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+			if n == 0 {
+				v.SetUint(0)
+			} else {
+				v.SetUint(actual.Uint() + uint64(n))
+			}
+		case reflect.Bool:
+			v.SetBool(!actual.Bool())
+		case reflect.String:
+			if n != 0 {
+				v.SetString(actual.String() + "a")
+			}
+		case reflect.Float32, reflect.Float64:
+			v.SetFloat(float64(n))
+		case reflect.Complex64, reflect.Complex128:
+			v.SetComplex(complex(float64(n), 0))
+		default:
+			return false
+		}
+		if !actual.Equal(v) && try(v) {
+			return true
+		}
+	}
+	return false
+}

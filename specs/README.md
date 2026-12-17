@@ -26,6 +26,7 @@ This directory records the design decisions and proposed milestones. See the [MV
 
 ## Documents
 
+- [Testing contracts on concrete inputs](property-testing.md) describes quick property tests and an optional Go–Lean comparison that reuses the same cases.
 - [First end-to-end milestone](implementation-architecture.md#first-end-to-end-milestone) traces `First` through translation, proof, and checking.
 - [First MVP](first-mvp.md) gives the proposed contract, both loop proofs, and acceptance checks.
 - [Implementation architecture](implementation-architecture.md) follows a slice read from Go to its proof obligations and describes how to test the translation.

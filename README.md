@@ -2,6 +2,19 @@
 
 Prove total correctness of small Go functions with Lean 4. The Go front end translates a type-checked function and an external `.goverify` contract to inspectable Lean source. The Lean library derives proof goals for the modeled program. You complete one theorem per function.
 
+## Try a contract before writing a proof
+
+Run the actual Go function on generated inputs. The command reports a small counterexample and replay command if a property fails. It never writes a proof. **Use trusted packages** because package initialization and Go code run on your machine. You need Go 1.24.4 and native 32-bit execution or a [compatible runner](docs/testing.md#quick-start).
+
+```sh
+go build -o go-verify .
+./go-verify test --func Min examples/ranged
+./go-verify test --func Min --strength --case '{"xs":[0]}' --spec-dir examples/ranged/specs/weak examples/ranged
+./go-verify test --func MoveAll --differential examples/values
+```
+
+The second test shows why a lower bound alone is a weak specification of the minimum. The last test uses Lean to compare executions on the same inputs and check the loop invariant. See [testing contracts](docs/testing.md) for a failing example, replay data and exit codes. Only `check` can report `VERIFIED`.
+
 ## Architecture
 
 Go source and contracts become one typed program in Lean. Every function has the same proof target, `GV.TotalCorrect program`. Its definition requires a finite, safe execution satisfying the contract. Lean separately proves that the generated proof obligations imply that property.
@@ -172,4 +185,4 @@ go test -short ./...
 go test -count=1 -timeout 15m ./...
 ```
 
-The short suite runs the frontend tests. The full suite invokes Lean on the examples, permission lemmas, broken programs and disallowed proof dependencies. See [how the translator works](docs/implementation.md) and [the design documents](specs/README.md) for later milestones.
+The short suite runs the frontend and unit tests. The full suite needs a [32-bit Go runner](docs/testing.md#quick-start) and Lean. It compares Go and Lean on generated cases for the examples and checks proofs, permission lemmas, broken programs and disallowed proof dependencies. See [how the translator works](docs/implementation.md) and [the design documents](specs/README.md) for later milestones.
