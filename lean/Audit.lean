@@ -12,4 +12,3 @@ run_cmd do
   for ax in axioms do
     unless #[``propext, ``Classical.choice, ``Quot.sound].contains ax do
       throwError "disallowed proof dependency {ax}"
-  IO.println "GO_VERIFY_AUDIT_OK"

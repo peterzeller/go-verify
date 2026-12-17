@@ -67,6 +67,20 @@ theorem signed_inc {x : Word} (h : x.toInt < 2147483647) :
     · omega
   rw [BitVec.toInt_add, Int.bmod_eq_self_of_le] <;> simp <;> omega
 
+-- Recover the index from the guard and invariant. Proofs using this lemma
+-- do not need the translator's numeric store slots or word modulus.
+theorem index_step {n : Nat} {i : Int} (fits : n < 2147483648)
+    (lo : 1 ≤ i) (guard : i < ↑n) :
+    i.toNat < n ∧
+    (i + 1).bmod 4294967296 = i + 1 ∧
+    (i + 1).toNat = i.toNat + 1 ∧
+    (0 ≤ i + 1 ∧ i + 1 ≤ ↑n) := by
+  refine ⟨by omega, Int.bmod_eq_self_of_le (by omega) (by omega), by omega, ?_⟩
+  omega
+
+theorem prefix_complete {n : Nat} {i : Int} (done : ↑n ≤ i) : n ≤ i.toNat := by
+  omega
+
 inductive E where
   | lit (n : Nat)
   | slot (i : Nat)

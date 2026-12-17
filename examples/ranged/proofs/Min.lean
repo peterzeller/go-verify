@@ -11,6 +11,13 @@ private theorem prefixSize {n : Nat} (h : n < 2147483648) :
     simp
     omega
 
+private theorem restrictPrefix {xs : List Word} {n : Nat} {m : Int}
+    (h : ∀ y ∈ xs.take (max 1 n), m ≤ y.toInt) :
+    ∀ y ∈ xs.take n, m ≤ y.toInt := by
+  intro y hy
+  apply h
+  exact List.mem_of_mem_take (i := n) (by rwa [List.take_take, Nat.min_eq_left (by omega)])
+
 theorem verified : TotalCorrect program := by
   go_conditions program
   rename_i v o s fits heap sz access deps
@@ -31,10 +38,7 @@ theorem verified : TotalCorrect program := by
       have newSize : max 1 (n+1) = n+1 := by omega
       simp only [inc,newSize,Int.toNat_ofNat,List.getElem?_eq_getElem idx,Option.getD_some]
       have bounds : 0 ≤ (↑(n+1) : Int) ∧ (↑(n+1) : Int) ≤ ↑v.xs.length := by omega
-      have prev : ∀ y ∈ v.xs.take n, (t 2).toInt ≤ y.toInt := by
-        intro y hy
-        apply minOld
-        exact List.mem_of_mem_take (i := n) (by rwa [List.take_take, Nat.min_eq_left (by omega)])
+      have prev := restrictPrefix minOld
       have member : x ∈ v.xs.take (n+1) := by
         exact List.mem_of_mem_take (i := max 1 n) (by rwa [List.take_take, Nat.min_eq_left (by omega)])
       refine ⟨access n idx, ?smaller, ?keep⟩

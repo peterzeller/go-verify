@@ -14,15 +14,10 @@ theorem verified : TotalCorrect program := by
     intro t _ lower upper x hx eq minOld _
     constructor
     · intro guard
-      unfold View.fits at fits
-      have idx : (t 3).toInt.toNat < v.xs.length := by omega
-      have inc : ((t 3).toInt + 1).bmod 4294967296 = (t 3).toInt + 1 :=
-        Int.bmod_eq_self_of_le (by omega) (by omega)
-      have next : ((t 3).toInt + 1).toNat = (t 3).toInt.toNat + 1 := by omega
+      obtain ⟨idx, inc, next, bounds⟩ := index_step fits lower guard
       have read := access _ idx
       rw [inc, next, List.take_succ_eq_append_getElem idx]
       simp only [atIndex, List.getElem?_eq_getElem idx, Option.getD_some, List.mem_append, List.mem_singleton]
-      have bounds : 0 ≤ (t 3).toInt + 1 ∧ (t 3).toInt + 1 ≤ (v.xs.length : Int) := by omega
       refine ⟨⟨by omega,idx,read⟩, ?smaller, ?keep⟩
       case smaller =>
         intro h
@@ -41,7 +36,7 @@ theorem verified : TotalCorrect program := by
         · exact minOld y hy
         · exact h
     · intro done
-      rw [List.take_of_length_le (show v.xs.length ≤ (t 3).toInt.toNat by omega)] at hx minOld
+      rw [List.take_of_length_le (prefix_complete done)] at hx minOld
       refine ⟨⟨⟨⟨x,hx,eq⟩,minOld⟩, ?inherit⟩,access⟩
       case inherit =>
         intro P all

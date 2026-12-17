@@ -62,8 +62,8 @@ func TestTranslate(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s := load(fixture(t, test.name), "")
-			m := s.translate(test.fn).module
-			if !strings.Contains(m, test.fragment) || s.translate(test.fn).module != m {
+			m := s.translate(test.fn).module()
+			if !strings.Contains(m, test.fragment) || s.translate(test.fn).module() != m {
 				t.Fatalf("unexpected or nondeterministic translation: %s", m)
 			}
 		})
@@ -114,18 +114,19 @@ func TestSelectors(t *testing.T) {
 	gofile := filepath.Join(path, "example.go")
 	spec := filepath.Join(path, "example.goverify")
 	edit(t, gofile, "for i :=", "// goverify:loop scan\n for i :=")
-	m := load(path, "").translate("Min").module
+	m := load(path, "").translate("Min").module()
 	edit(t, spec, "loop 1", "loop named scan")
-	if load(path, "").translate("Min").module != m {
+	if load(path, "").translate("Min").module() != m {
 		t.Fatal("comment did not identify original loop")
 	}
 	edit(t, spec, "loop named scan", "loop var i")
-	if load(path, "").translate("Min").module != m {
+	if load(path, "").translate("Min").module() != m {
 		t.Fatal("variable did not identify original loop")
 	}
 	edit(t, gofile, "return m", "for i:=0;i<len(xs);i++{};return m")
 	expect(t, invalid, "matched 2 loops", func() { load(path, "").translate("Min") })
 }
+
 func TestDiscoveryAndRegeneration(t *testing.T) {
 	path := fixture(t, "first")
 	src := filepath.Join(path, "example.go")
@@ -142,7 +143,7 @@ func TestDiscoveryAndRegeneration(t *testing.T) {
 	if before != contents(t, proof) {
 		t.Fatal("overwrote user proof")
 	}
-	if contents(t, filepath.Join(dir, "Generated.lean")) != s.translate("First").module {
+	if contents(t, filepath.Join(dir, "Generated.lean")) != s.translate("First").module() {
 		t.Fatal("wrong contract")
 	}
 	expect(t, invalid, "stale", func() { run([]string{"check", "--func", "First", path}) })
@@ -234,12 +235,13 @@ func TestInvalidPrograms(t *testing.T) {
 		})
 	}
 }
+
 func TestAdditionalPredicates(t *testing.T) {
 	path := fixture(t, "higher")
 	file := filepath.Join(path, "example.goverify")
 	edit(t, file, "func First", "pred positive(v int) { return 0 < v }\nfunc First")
 	edit(t, file, "requires len(xs) > 0", "requires len(xs) > 0 && all(xs, positive)")
-	m := load(path, "").translate("First").module
+	m := load(path, "").translate("First").module()
 	if !strings.Contains(m, "(.every") || !strings.Contains(m, "(.allPred") {
 		t.Fatalf("missing higher order syntax: %s", m)
 	}

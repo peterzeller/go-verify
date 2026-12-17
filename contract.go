@@ -1,493 +1,294 @@
 package main
 
 import (
-	"fmt"
-	"go/scanner"
 	"go/token"
+	"maps"
 	"math/big"
-	"os"
-	"strconv"
-	"strings"
+
+	"github.com/peterzeller/go-verify/internal/ir"
 )
 
-// The DSL shares Go's lexical conventions. Expressions remain syntax until
-// elaboration, so predicates can be expanded with hygienic local bindings.
-type lexeme struct {
-	text string
-	pos  token.Position
-}
-type parser struct {
-	toks []lexeme
-	at   int
+// Contract values carry a typed target expression or a compile-time value.
+// Constants stay exact until their context supplies a width. Predicate
+// references retain declaration identity across higher-order applications.
+type value interface{ kind() kind }
+
+type wordValue struct{ expr ir.Word }
+
+type mathValue struct{ expr ir.Math }
+
+type constantValue struct{ n *big.Int }
+
+type formulaValue struct{ expr ir.Formula }
+
+type sliceValue struct{ prefix ir.Word } // nil denotes the full input
+type predicateValue struct {
+	decl *declaration // nil for a quantified variable
+	id   ir.PredicateID
 }
 
-func (p *parser) cur() lexeme { return p.toks[p.at] }
-func (p *parser) pop() lexeme {
-	t := p.cur()
-	if t.text == "" {
-		fail(invalid, t.pos, "unexpected end of specification")
-	}
-	p.at++
-	return t
-}
-func (p *parser) eat(s string) bool {
-	if p.cur().text != s {
-		return false
-	}
-	p.pop()
-	return true
-}
-func (p *parser) want(s string) {
-	if !p.eat(s) {
-		fail(invalid, p.cur().pos, "expected %q, got %q", s, p.cur().text)
-	}
-}
-func (p *parser) name() lexeme {
-	t := p.pop()
-	if !token.IsIdentifier(t.text) || t.text == "_" || t.text == "true" || t.text == "false" {
-		fail(invalid, t.pos, "expected name, got %q", t.text)
-	}
-	return t
-}
+func (wordValue) kind() kind { return integer }
 
-type expr struct {
-	lexeme
-	args   []*expr
-	binder lexeme
-	call   bool
-}
+func (mathValue) kind() kind { return mathInt }
 
-var prec = map[string]int{"implies": 1, "||": 2, "&&": 3, "==": 4, "!=": 4, "<": 4, ">": 4, "<=": 4, ">=": 4, "+": 5, "-": 5}
+func (constantValue) kind() kind { return untyped }
 
-func (p *parser) expression(min int) *expr {
-	t := p.pop()
-	x := &expr{lexeme: t}
-	switch t.text {
-	case "(":
-		x = p.expression(1)
-		p.want(")")
-	case "!", "-":
-		x.args = []*expr{p.expression(6)}
-	case "forall", "exists":
-		x.binder = p.name()
-		if t.text == "forall" && p.eat("pred") {
-			p.want("(")
-			p.want("int")
-			p.want(")")
-			x.text = "forallPred"
-		} else {
-			p.want("in")
-			x.args = append(x.args, p.expression(1))
-		}
-		p.want("{")
-		x.args = append(x.args, p.expression(1))
-		p.want("}")
-	default:
-		if (!token.IsIdentifier(t.text) && (t.text[0] < '0' || t.text[0] > '9')) || t.text == "forallPred" || t.text == "implies" {
-			fail(invalid, t.pos, "expected expression, got %q", t.text)
-		}
-		if p.eat("(") {
-			x.call = true
-			if !p.eat(")") {
-				for {
-					x.args = append(x.args, p.expression(1))
-					if p.eat(")") {
-						break
-					}
-					p.want(",")
-				}
-			}
-		}
-	}
-	for p.cur().text == "[" {
-		op := p.pop()
-		if p.eat(":") {
-			op.text = "[:"
-		}
-		x = &expr{lexeme: op, args: []*expr{x, p.expression(1)}}
-		p.want("]")
-	}
-	for prec[p.cur().text] >= min {
-		op := p.pop()
-		x = &expr{lexeme: op, args: []*expr{x, p.expression(prec[op.text] + 1)}}
-	}
-	return x
-}
+func (formulaValue) kind() kind { return proposition }
 
-type kind string
+func (sliceValue) kind() kind { return slice }
 
-const (
-	integer     kind = "int"
-	mathInt     kind = "mathematical integer"
-	untyped     kind = "integer constant"
-	slice       kind = "[]int"
-	proposition kind = "proposition"
-	predicate   kind = "pred(int)"
-)
+func (predicateValue) kind() kind { return predicate }
 
-type param struct {
-	name string
-	typ  kind
-}
-type loopSpec struct {
-	selector   string
-	pos        token.Position
-	invariants []*expr
-	measure    *expr
-}
-type declaration struct {
-	name              lexeme
-	params            []param
-	body              *expr
-	requires, ensures []*expr
-	input, output     []string
-	borrow            string
-	assumes           map[string]token.Position
-	loops             []*loopSpec
-}
-type specFile struct {
-	pkg   string
-	decls map[string]*declaration
-}
-
-func parseSpec(path string) *specFile {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		fail(invalid, token.Position{}, "contract %s: %v", path, err)
-	}
-	var sc scanner.Scanner
-	f := token.NewFileSet().AddFile(path, -1, len(data))
-	sc.Init(f, data, func(pos token.Position, msg string) { fail(invalid, pos, "%s", msg) }, 0)
-	var p parser
-	for {
-		pos, t, s := sc.Scan()
-		if t == token.SEMICOLON {
-			continue
-		}
-		if t != token.EOF && s == "" {
-			s = t.String()
-		}
-		p.toks = append(p.toks, lexeme{s, f.Position(pos)})
-		if t == token.EOF {
-			break
-		}
-	}
-	p.want("package")
-	sf := &specFile{p.name().text, map[string]*declaration{}}
-	for p.cur().text != "" {
-		isPred := p.eat("pred")
-		if !isPred {
-			p.want("func")
-		}
-		d := &declaration{name: p.name(), assumes: map[string]token.Position{}}
-		if sf.decls[d.name.text] != nil {
-			fail(invalid, d.name.pos, "duplicate declaration %s", d.name.text)
-		}
-		sf.decls[d.name.text] = d
-		p.want("(")
-		names := map[string]bool{}
-		for !p.eat(")") {
-			var group []string
-			for {
-				n := p.name()
-				if names[n.text] || n.text == "result" || n.text == "completed" {
-					fail(invalid, n.pos, "reserved or duplicate parameter %s", n.text)
-				}
-				names[n.text] = true
-				group = append(group, n.text)
-				if !p.eat(",") {
-					break
-				}
-			}
-			typ := integer
-			if p.eat("[") {
-				p.want("]")
-				p.want("int")
-				typ = slice
-			} else if p.eat("pred") {
-				p.want("(")
-				p.want("int")
-				p.want(")")
-				typ = predicate
-			} else {
-				p.want("int")
-			}
-			for _, name := range group {
-				d.params = append(d.params, param{name, typ})
-			}
-			if p.cur().text != ")" {
-				p.want(",")
-			}
-		}
-		if isPred {
-			p.want("{")
-			p.want("return")
-			d.body = p.expression(1)
-			p.want("}")
-			continue
-		}
-		p.want("int")
-		p.want("{")
-		for !p.eat("}") {
-			t := p.pop()
-			switch t.text {
-			case "requires", "ensures":
-				start := p.cur().pos.Offset
-				clause := p.expression(1)
-				end := p.toks[p.at-1]
-				text := string(data[start : end.pos.Offset+len(end.text)])
-				if t.text == "requires" {
-					d.requires = append(d.requires, clause)
-					d.input = append(d.input, text)
-				} else {
-					d.ensures = append(d.ensures, clause)
-					d.output = append(d.output, text)
-				}
-			case "borrows":
-				if d.borrow != "" {
-					fail(invalid, t.pos, "duplicate borrow")
-				}
-				p.want("read")
-				p.want("(")
-				d.borrow = p.name().text
-				p.want(")")
-			case "assumes":
-				a := p.name()
-				if _, ok := d.assumes[a.text]; ok {
-					fail(invalid, a.pos, "duplicate assumption")
-				}
-				d.assumes[a.text] = a.pos
-			case "loop":
-				sel := p.pop()
-				key := sel.text
-				if key == "named" || key == "var" {
-					key += " " + p.name().text
-				}
-				l := &loopSpec{selector: key, pos: t.pos}
-				p.want("{")
-				for !p.eat("}") {
-					if p.eat("invariant") {
-						l.invariants = append(l.invariants, p.expression(1))
-					} else {
-						if l.measure != nil {
-							fail(invalid, p.cur().pos, "duplicate measure")
-						}
-						p.want("decreases")
-						l.measure = p.expression(1)
-					}
-				}
-				if len(l.invariants) == 0 {
-					fail(invalid, t.pos, "missing loop invariant")
-				}
-				d.loops = append(d.loops, l)
-			default:
-				fail(invalid, t.pos, "unknown clause %s", t.text)
-			}
-		}
-	}
-	return sf
-}
-
-type value struct {
-	typ  kind
-	code string
-}
 type scope map[string]value
 
-func (e scope) copy() scope {
-	out := scope{}
-	for k, v := range e {
-		out[k] = v
+func expectType(v value, want kind, pos token.Position) value {
+	if v.kind() == want {
+		return v
 	}
-	return out
-}
-func literal(n int64) string { return fmt.Sprintf("(.lit %d)", uint32(n)) }
-func slot(i int) string      { return fmt.Sprintf("(.slot %d)", i) }
-func (x value) as(t kind, pos token.Position) string {
-	if x.typ == t {
-		return x.code
-	}
-	if x.typ == untyped {
-		n, err := strconv.ParseInt(x.code, 10, 64)
-		if err == nil && t == integer && n >= -1<<31 && n < 1<<31 {
-			return literal(n)
-		}
-		if t == mathInt {
-			return "(.num (" + x.code + "))"
+	if c, ok := v.(constantValue); ok {
+		switch want {
+		case integer:
+			if n := c.n.Int64(); c.n.IsInt64() && n >= -1<<31 && n < 1<<31 {
+				return wordValue{ir.Lit(n)}
+			}
+		case mathInt:
+			return mathValue{ir.Num{Value: c.n}}
 		}
 	}
-	fail(invalid, pos, "expected %s, got %s (%s)", t, x.typ, x.code)
-	return ""
-}
-func signed(x string) string { return "(.signed " + x + ")" }
-func (x value) numeric(pos token.Position) string {
-	if x.typ == mathInt {
-		return x.code
-	}
-	return signed(x.as(integer, pos))
-}
-func cmp(op, a, b string) string {
-	switch op {
-	case ">":
-		return cmp("<", b, a)
-	case ">=":
-		return cmp("<=", b, a)
-	case "!=":
-		return "(.neg " + cmp("==", a, b) + ")"
-	}
-	return "(." + map[string]string{"==": "eq", "<": "lt", "<=": "le"}[op] + " " + a + " " + b + ")"
+	fail(invalid, pos, "expected %s, got %s", want, v.kind())
+	return nil
 }
 
+func asWord(v value, pos token.Position) ir.Word {
+	return expectType(v, integer, pos).(wordValue).expr
+}
+
+func asMath(v value, pos token.Position) ir.Math {
+	return expectType(v, mathInt, pos).(mathValue).expr
+}
+
+func asFormula(v value, pos token.Position) ir.Formula {
+	return expectType(v, proposition, pos).(formulaValue).expr
+}
+
+func compare(op token.Token, a, b ir.Math) ir.Formula {
+	switch op {
+	case token.EQL:
+		return ir.Eq{Left: a, Right: b}
+	case token.NEQ:
+		return ir.Not{Body: ir.Eq{Left: a, Right: b}}
+	case token.LSS:
+		return ir.Lt{Left: a, Right: b}
+	case token.LEQ:
+		return ir.Le{Left: a, Right: b}
+	case token.GTR:
+		return ir.Lt{Left: b, Right: a}
+	case token.GEQ:
+		return ir.Le{Left: b, Right: a}
+	default:
+		panic("not a comparison")
+	}
+}
+
+// A function's logical binders and Go locals share one allocator. Parameters
+// occupy slots 1..arity and result occupies slot 0, including in helper calls.
 type logic struct {
 	sf    *specFile
-	next  int
-	stack map[string]bool
+	next  ir.Slot
+	stack map[*declaration]bool
 }
 
-func (l *logic) clauses(list []*expr, e scope) string {
-	result := ".yes"
+func (l *logic) fresh() ir.Slot {
+	l.next++
+	return l.next
+}
+
+func (l *logic) clauses(list []*expr, e scope) ir.Formula {
+	var result ir.Formula
 	for i := len(list) - 1; i >= 0; i-- {
-		f := l.eval(list[i], e).as(proposition, list[i].pos)
-		if result == ".yes" {
+		f := asFormula(l.eval(list[i], e), list[i].pos)
+		if result == nil {
 			result = f
 		} else {
-			result = "(.conj " + f + " " + result + ")"
+			result = ir.And{Left: f, Right: result}
 		}
+	}
+	if result == nil {
+		return ir.True{}
 	}
 	return result
 }
-func (l *logic) eval(x *expr, e scope) value {
-	pos := x.pos
-	arg := func(i int) value { return l.eval(x.args[i], e) }
-	get := func(i int, t kind) string { return arg(i).as(t, x.args[i].pos) }
-	check := func(n int) {
-		if len(x.args) != n {
-			fail(invalid, pos, "%s needs %d arguments", x.text, n)
-		}
+
+func (l *logic) measure(x *expr, e scope) ir.Math {
+	v := l.eval(x, e)
+	if z, ok := v.(mathValue); ok {
+		return z.expr
 	}
-	if x.call {
-		switch x.text {
-		case "len":
-			check(1)
-			if get(0, slice) != ".len" {
-				fail(unsupported, pos, "len of a logical prefix")
-			}
-			return value{integer, ".len"}
-		case "mathInt":
-			check(1)
-			return value{mathInt, signed(get(0, integer))}
-		case "max":
-			check(2)
-			return value{integer, "(.max " + get(0, integer) + " " + get(1, integer) + ")"}
-		}
-		if p, ok := e[x.text]; ok {
-			check(1)
-			ref := p.as(predicate, pos)
-			if strings.HasPrefix(ref, "@") {
-				// Substitute a named predicate at a higher-order call site.
-				return l.expand(l.sf.decls[ref[1:]], x, e)
-			}
-			return value{proposition, "(.app " + ref + " " + get(0, integer) + ")"}
-		}
-		d := l.sf.decls[x.text]
-		if d == nil || d.body == nil || l.stack[x.text] {
-			fail(invalid, pos, "unknown or recursive predicate %s", x.text)
-		}
-		return l.expand(d, x, e)
-	}
-	switch x.text {
-	case "forallPred", "forall", "exists":
-		l.next++
-		id := strconv.Itoa(l.next)
-		inner := e.copy()
-		typ := value{integer, "(.slot " + id + ")"}
-		name := "every"
-		n := ""
-		if x.text == "forallPred" {
-			typ = value{predicate, id}
-			name = "allPred"
-		} else {
-			if x.text == "exists" {
-				name = "someVal"
-			}
-			n = get(0, slice) + " "
-		}
-		inner[x.binder.text] = typ
-		body := l.eval(x.args[len(x.args)-1], inner).as(proposition, pos)
-		return value{proposition, "(." + name + " " + id + " " + n + body + ")"}
-	case "[:":
-		if get(0, slice) != ".len" {
-			fail(unsupported, pos, "nested prefixes")
-		}
-		return value{slice, get(1, integer)}
-	case "[":
-		if get(0, slice) != ".len" {
-			fail(unsupported, pos, "indexing a logical prefix")
-		}
-		return value{integer, "(.read " + get(1, integer) + ")"}
-	case "&&", "||", "implies":
-		return value{proposition, "(." + map[string]string{"&&": "conj", "||": "disj", "implies": "imp"}[x.text] + " " + get(0, proposition) + " " + get(1, proposition) + ")"}
-	case "!":
-		return value{proposition, "(.neg " + get(0, proposition) + ")"}
-	case "==", "!=", "<", ">", "<=", ">=", "+", "-":
-		a := arg(0)
-		if len(x.args) == 1 {
-			if a.typ == untyped {
-				n, _ := new(big.Int).SetString(a.code, 10)
-				return value{untyped, n.Neg(n).String()}
-			}
-			if a.typ == integer {
-				return value{integer, "(.sub (.lit 0) " + a.code + ")"}
-			}
-			return value{mathInt, "(.sub (.num 0) " + a.as(mathInt, pos) + ")"}
-		}
-		b := arg(1)
-		t := integer
-		if a.typ == mathInt || b.typ == mathInt {
-			t = mathInt
-		}
-		if a.typ == untyped && b.typ == untyped {
-			// Go constant expressions are exact until a typed operand supplies a width.
-			if x.text != "+" && x.text != "-" {
-				return value{proposition, cmp(x.text, a.as(mathInt, pos), b.as(mathInt, pos))}
-			}
-			aa, _ := new(big.Int).SetString(a.code, 10)
-			bb, _ := new(big.Int).SetString(b.code, 10)
-			if x.text == "-" {
-				bb.Neg(bb)
-			}
-			return value{untyped, aa.Add(aa, bb).String()}
-		}
-		u, w := a.as(t, pos), b.as(t, pos)
-		if x.text == "+" || x.text == "-" {
-			return value{t, "(." + map[string]string{"+": "add", "-": "sub"}[x.text] + " " + u + " " + w + ")"}
-		}
-		if t == integer {
-			u, w = signed(u), signed(w)
-		}
-		return value{proposition, cmp(x.text, u, w)}
-	case "true":
-		return value{proposition, ".yes"}
-	case "false":
-		return value{proposition, "(.neg .yes)"}
-	}
-	if v, ok := e[x.text]; ok {
-		return v
-	}
-	if d := l.sf.decls[x.text]; d != nil && d.body != nil && len(d.params) == 1 && d.params[0].typ == integer {
-		return value{predicate, "@" + x.text}
-	}
-	if n, ok := new(big.Int).SetString(x.text, 0); ok {
-		return value{untyped, n.String()}
-	}
-	fail(invalid, pos, "unknown or out-of-scope name %q", x.text)
-	return value{}
+	return ir.Signed{Value: asWord(v, x.pos)}
 }
 
-// Expand into the typed tree with a fresh lexical scope and distinct IDs for
-// bound variables. Only nonrecursive predicates are supported.
+func (l *logic) eval(x *expr, e scope) value {
+	switch x.form {
+	case nameExpr:
+		switch x.text {
+		case "true":
+			return formulaValue{ir.True{}}
+		case "false":
+			return formulaValue{ir.Not{Body: ir.True{}}}
+		}
+		if v, ok := e[x.text]; ok {
+			return v
+		}
+		if d := l.sf.decls[x.text]; d != nil && d.body != nil && len(d.params) == 1 && d.params[0].typ == integer {
+			return predicateValue{decl: d}
+		}
+		fail(invalid, x.pos, "unknown or out-of-scope name %q", x.text)
+	case numberExpr:
+		n, ok := new(big.Int).SetString(x.text, 0)
+		if !ok {
+			fail(invalid, x.pos, "invalid integer %q", x.text)
+		}
+		return constantValue{n}
+	case callExpr:
+		return l.call(x, e)
+	case forallExpr, existsExpr, forallPredExpr:
+		return l.quantify(x, e)
+	case prefixExpr, indexExpr:
+		s := expectType(l.eval(x.args[0], e), slice, x.pos).(sliceValue)
+		if s.prefix != nil {
+			fail(unsupported, x.pos, "cannot index or slice a logical prefix")
+		}
+		i := asWord(l.eval(x.args[1], e), x.args[1].pos)
+		if x.form == prefixExpr {
+			return sliceValue{prefix: i}
+		}
+		return wordValue{ir.Read{Index: i}}
+	case unaryExpr:
+		a := l.eval(x.args[0], e)
+		if x.tok == token.NOT {
+			return formulaValue{ir.Not{Body: asFormula(a, x.pos)}}
+		}
+		switch n := a.(type) {
+		case constantValue:
+			return constantValue{new(big.Int).Neg(n.n)}
+		case mathValue:
+			return mathValue{ir.Minus{Left: ir.Num{Value: big.NewInt(0)}, Right: n.expr}}
+		default:
+			return wordValue{ir.Sub{Left: ir.Lit(0), Right: asWord(a, x.pos)}}
+		}
+	case binaryExpr, implicationExpr:
+		return binary(x, l.eval(x.args[0], e), l.eval(x.args[1], e))
+	}
+	panic("unhandled contract expression")
+}
+
+func binary(x *expr, a, b value) value {
+	left, right := x.args[0].pos, x.args[1].pos
+	if x.form == implicationExpr {
+		return formulaValue{ir.Implies{Left: asFormula(a, left), Right: asFormula(b, right)}}
+	}
+	switch x.tok {
+	case token.LAND:
+		return formulaValue{ir.And{Left: asFormula(a, left), Right: asFormula(b, right)}}
+	case token.LOR:
+		return formulaValue{ir.Or{Left: asFormula(a, left), Right: asFormula(b, right)}}
+	}
+	if a.kind() == untyped && b.kind() == untyped {
+		u, v := a.(constantValue).n, b.(constantValue).n
+		switch x.tok {
+		case token.ADD:
+			return constantValue{new(big.Int).Add(u, v)}
+		case token.SUB:
+			return constantValue{new(big.Int).Sub(u, v)}
+		default:
+			return formulaValue{compare(x.tok, ir.Num{Value: u}, ir.Num{Value: v})}
+		}
+	}
+	if a.kind() == mathInt || b.kind() == mathInt {
+		u, v := asMath(a, left), asMath(b, right)
+		switch x.tok {
+		case token.ADD:
+			return mathValue{ir.Plus{Left: u, Right: v}}
+		case token.SUB:
+			return mathValue{ir.Minus{Left: u, Right: v}}
+		default:
+			return formulaValue{compare(x.tok, u, v)}
+		}
+	}
+	u, v := asWord(a, left), asWord(b, right)
+	switch x.tok {
+	case token.ADD:
+		return wordValue{ir.Add{Left: u, Right: v}}
+	case token.SUB:
+		return wordValue{ir.Sub{Left: u, Right: v}}
+	default:
+		return formulaValue{compare(x.tok, ir.Signed{Value: u}, ir.Signed{Value: v})}
+	}
+}
+
+func (l *logic) quantify(x *expr, e scope) value {
+	id := l.fresh()
+	inner := maps.Clone(e)
+	if x.form == forallPredExpr {
+		p := ir.PredicateID(id)
+		inner[x.binder.text] = predicateValue{id: p}
+		f := asFormula(l.eval(x.args[0], inner), x.args[0].pos)
+		return formulaValue{ir.ForallPred{Binder: p, Body: f}}
+	}
+	s := expectType(l.eval(x.args[0], e), slice, x.args[0].pos).(sliceValue)
+	count := s.prefix
+	if count == nil {
+		count = ir.Length{}
+	}
+	inner[x.binder.text] = wordValue{id}
+	f := asFormula(l.eval(x.args[1], inner), x.args[1].pos)
+	if x.form == existsExpr {
+		return formulaValue{ir.Exists{Binder: id, Count: count, Body: f}}
+	}
+	return formulaValue{ir.Forall{Binder: id, Count: count, Body: f}}
+}
+
+func (l *logic) call(x *expr, e scope) value {
+	check := func(n int) {
+		if len(x.args) != n {
+			fail(invalid, x.pos, "%s needs %d arguments", x.text, n)
+		}
+	}
+	wordArg := func(i int) ir.Word { return asWord(l.eval(x.args[i], e), x.args[i].pos) }
+	if v, ok := e[x.text]; ok {
+		check(1)
+		p := expectType(v, predicate, x.pos).(predicateValue)
+		if p.decl != nil {
+			return l.expand(p.decl, x, e)
+		}
+		return formulaValue{ir.Apply{Predicate: p.id, Arg: wordArg(0)}}
+	}
+	switch x.text {
+	case "len":
+		check(1)
+		s := expectType(l.eval(x.args[0], e), slice, x.pos).(sliceValue)
+		if s.prefix != nil {
+			fail(unsupported, x.pos, "len of a logical prefix")
+		}
+		return wordValue{ir.Length{}}
+	case "mathInt":
+		check(1)
+		return mathValue{ir.Signed{Value: wordArg(0)}}
+	case "max":
+		check(2)
+		return wordValue{ir.Max{Left: wordArg(0), Right: wordArg(1)}}
+	}
+	d := l.sf.decls[x.text]
+	if d == nil || d.body == nil {
+		fail(invalid, x.pos, "unknown predicate %s", x.text)
+	}
+	return l.expand(d, x, e)
+}
+
+// Only arguments see the call site's scope. Each expansion gives nested
+// quantifiers fresh identities, even if an argument has the same spelling.
 func (l *logic) expand(d *declaration, x *expr, e scope) value {
-	if l.stack[d.name.text] {
+	if l.stack[d] {
 		fail(invalid, x.pos, "recursive predicate %s", d.name.text)
 	}
 	if len(d.params) != len(x.args) {
@@ -496,10 +297,9 @@ func (l *logic) expand(d *declaration, x *expr, e scope) value {
 	inner := scope{}
 	for i, p := range d.params {
 		a := x.args[i]
-		inner[p.name] = value{p.typ, l.eval(a, e).as(p.typ, a.pos)}
+		inner[p.name] = expectType(l.eval(a, e), p.typ, a.pos)
 	}
-	l.stack[d.name.text] = true
-	r := l.eval(d.body, inner).as(proposition, d.body.pos)
-	delete(l.stack, d.name.text)
-	return value{proposition, r}
+	l.stack[d] = true
+	defer delete(l.stack, d)
+	return formulaValue{asFormula(l.eval(d.body, inner), d.body.pos)}
 }

@@ -1,0 +1,127 @@
+# The `.goverify` language
+
+This reference describes the implemented verifier. For the design history see [property files](../specs/property-files.md).
+
+## Start with a function
+
+For a function in `example.go`, write `example.goverify` beside it. The package, function, parameter names, parameter types and result type must match. One file can contain several function contracts and pure predicates. Only selected functions and their callees need contracts. With `--spec-dir DIR` the verifier looks exclusively in `DIR` for the same filename.
+
+This is the [indexed minimum example](../examples/indexed/example.goverify).
+
+```text
+package example
+
+pred isMin(xs []int, m int) {
+    return exists x in xs { x == m } &&
+           forall x in xs { m <= x }
+}
+
+pred all(xs []int, P pred(int)) {
+    return forall x in xs { P(x) }
+}
+
+func Min(xs []int) int {
+    requires len(xs) > 0
+    borrows read(xs)
+    ensures isMin(xs, result)
+    ensures forall P pred(int) { all(xs, P) implies P(result) }
+
+    loop 1 {
+        invariant 1 <= i && i <= len(xs)
+        invariant isMin(xs[:i], m)
+        decreases mathInt(len(xs)) - mathInt(i)
+    }
+}
+```
+
+The membership test rules out answers smaller than every input. The lower bound rules out returning a larger element. A minimum can occur more than once. The last postcondition follows from membership for any predicate on signed 32-bit words.
+
+## Function contracts
+
+| Clause | Scope and obligations |
+| --- | --- |
+| `requires p` | Callers establish `p` on entry. The body can assume it. |
+| `borrows read(xs)` | Supply any positive fractional share at each visible backing location. Reads preserve the share and the contents. Return exactly those resources. At most one borrow is allowed. |
+| `ensures p` | Prove `p` at each return. Parameters denote entry values and `result` denotes the returned integer. |
+| `assumes smaller` | Permit a conditional proof under the matching contract of a directly called helper. |
+| `loop selector { … }` | Attach proof obligations to one Go loop. |
+
+Clauses can be interleaved. Repeated preconditions, postconditions and invariants are conjoined in source order within each group. An empty group of preconditions or postconditions means `true`. Safety and termination remain mandatory. Put bounds before indexing so definedness follows from earlier clauses. A false precondition can make a theorem vacuous.
+
+### Helpers
+
+A helper call must assign the result of a same-package function with two `int` arguments and one `int` result. In the [helper example](../examples/helper), the caller assigns `m = smaller(m, xs[i])` and includes `assumes smaller`. The helper has its own contract.
+
+```text
+func smaller(a, b int) int {
+    ensures result == a || result == b
+    ensures result <= a && result <= b
+}
+```
+
+The caller still proves argument safety and all helper preconditions. An assumed helper without an accepted proof yields `CONDITIONAL` (exit 2) once the caller proof checks. Without `assumes`, the missing proof blocks verification. Generate and prove the helper, then check the caller again. A cycle cannot discharge itself.
+
+## Loops
+
+Each Go loop needs exactly one block. The selector must resolve uniquely within the function.
+
+| Selector | How it matches |
+| --- | --- |
+| `loop 1` | First loop by source position, starting at one and counting outer loops before their children |
+| `loop var i` | Variable in a loop initializer or a range binding. The blank identifier is excluded. |
+| `loop named scan` | The comment `// goverify:loop scan` immediately above the loop |
+
+Every block requires at least one `invariant`. Prove it at entry and on each back edge. Its expressions use the variables in scope at the loop head, including the initializer of an indexed loop. A variable introduced only inside the body is unavailable.
+
+An indexed loop needs one integer `decreases` expression. Its value must be nonnegative and strictly smaller after each completed iteration. The indexed example converts both operands before subtraction. The proof also establishes that the Go increment cannot wrap.
+
+For `for _, v := range xs`, use the number of completed iterations, `completed`. The per-iteration bindings are unavailable at this loop's head. The [range example](../examples/ranged) initializes `m` with the first element before the loop and visits that element again.
+
+```text
+loop 1 {
+    invariant isMin(xs[:max(1, completed)], m)
+}
+```
+
+Lean uses the fixed slice length and requires a terminating body. A user-supplied `decreases` clause on a range loop is an error.
+
+## Expressions and types
+
+| Form | Meaning |
+| --- | --- |
+| `int` | Signed 32-bit Go integer, independent of host. Addition, subtraction and unary minus wrap. Comparisons are signed. |
+| `mathInt(x)` | Convert an `int` to an unbounded mathematical integer. Convert each machine operand explicitly when mixing variables. |
+| `len(xs)`, `max(a, b)` | Length of the input slice and signed maximum of two `int` values |
+| `xs[i]` | Element access requiring a valid index and read permission |
+| `xs[:n]` | Logical prefix for element quantification, directly or through predicates. Prove `0 <= n && n <= len(xs)`. Prefix indexing, nested prefixes and `len` of a prefix are unsupported. |
+| `true`, `false` | Propositions |
+| `forall x in xs { p }`, `exists x in xs { p }` | Quantify over element values. On an empty sequence these yield true and false respectively. |
+| `forall P pred(int) { p }` | Quantify over every logical predicate on a machine integer. Apply one with `P(x)`. |
+
+Integer literals use Go integer syntax. Arithmetic on two untyped constants is exact. A literal used as an `int` must fit. When `x` equals 2147483647, `mathInt(x + 1)` is −2147483648 while `mathInt(x) + 1` is 2147483648. See the [overflow example](../examples/overflow).
+
+Operators from strongest to weakest follow the table below. Binary operators associate to the left. Parenthesize nested implications to make the intended grouping explicit.
+
+| Level | Operators |
+| --- | --- |
+| Primary | Calls, indexing, prefixes, parentheses, quantifiers |
+| Unary | `!`, `-` |
+| Arithmetic | `+`, `-` |
+| Numeric comparison | `==`, `!=`, `<`, `<=`, `>`, `>=` |
+| Conjunction | `&&` |
+| Disjunction | `||` |
+| Implication | `implies` |
+
+For definedness, conjunction and implication guard the right operand by the left. Disjunction guards it by the negation of the left. Quantifier bodies must be defined for every element, including existential quantifiers.
+
+## Predicates and names
+
+A `pred` declaration has typed parameters and one `return` expression of proposition type. Definitions are file-local and nonrecursive. Expansion substitutes typed arguments into a fresh scope. An argument used as a predicate must be a bound `pred(int)` or a named predicate with exactly one `int` parameter.
+
+```text
+pred positive(x int) { return x > 0 }
+```
+
+With `all` from the first example, `all(xs, positive)` means every entry is positive. Quantifiers bind names only inside the braces. Parameters may be grouped as in `a, b int`. The supported parameter types are `int`, `[]int` and, for predicates, `pred(int)`. Go functions take either scalar parameters or a single slice.
+
+The scanner accepts Go identifiers, whitespace and Go comments. Newlines can split expressions. Optional explicit semicolons separate clauses and declarations. The names `_`, `true`, `false`, `forall`, `exists` and `implies` are reserved. Keep `result` and `completed` free for their special scopes. Built-in function names `len`, `max` and `mathInt` cannot be redefined as predicates.

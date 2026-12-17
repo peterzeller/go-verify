@@ -2,7 +2,7 @@
 
 Go programmers write contracts in a Go-like domain-specific language with higher-order logic. The verifier translates those contracts to Lean, generates verification conditions, and checks user-written Lean proofs. Go source stays unchanged.
 
-**Confirmed for the MVP** — compact quantifiers such as `forall x in xs { result <= x }`, one `borrows read(xs)` clause, named predicates, predicates passed to helpers, and quantification over predicates. The remaining syntax below is proposed. See the [implementation guide](../README.md) for the supported subset and executable examples.
+**Confirmed for the MVP** — compact quantifiers such as `forall x in xs { result <= x }`, one `borrows read(xs)` clause, named predicates, predicates passed to helpers, and quantification over predicates. The remaining syntax below is proposed. See the [implemented language reference](../docs/goverify.md) for current syntax and the [implementation guide](../README.md) for executable examples.
 
 ## Contract discovery
 

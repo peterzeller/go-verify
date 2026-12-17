@@ -58,7 +58,22 @@ func First(xs []int) int {
 2. Run `check` to see the open goals. The `go_verify program` tactic opens named goals inside `theorem verified : TotalCorrect program`. The [First proof](examples/first/proofs/First.lean) handles `read`, `contract`, and `resources`. For larger proofs, `go_conditions program` leaves the simplified obligations together so the proof can share intermediate arguments.
 3. Edit the proof and check again. Regenerate after changing the program, contract or embedded semantics. The checker compares the current translation with generated files and builds fresh Lean modules before accepting a proof.
 
-For indexed loops use a selector such as `loop 1`, `loop var i`, or `loop named scan` with `// goverify:loop scan` directly above the Go loop. Numbering starts at one in source order. Each indexed loop needs an invariant and a `decreases` measure. Range loops use `completed` in the invariant and get a checked count argument. See the [language reference](specs/property-files.md).
+For indexed loops use a selector such as `loop 1`, `loop var i`, or `loop named scan` with `// goverify:loop scan` directly above the Go loop. Numbering starts at one in source order. Each indexed loop needs an invariant and a `decreases` measure. Range loops use `completed` in the invariant and get a checked count argument. See the [implemented language reference](docs/goverify.md) for all clauses, scope rules, operator precedence and examples.
+
+## What changes when you regenerate?
+
+Run the same `generate` and `check` commands after a Go or contract edit. For a proof-only edit, run just `check`. The proof always imports `Generated` and targets `TotalCorrect program`.
+
+| Path relative to the Go package | Owner | On regeneration |
+| --- | --- | --- |
+| `proofs/Min.lean` | You | Created once, never overwritten. Commit this file. |
+| `.goverify/Min/Generated.lean` | Generator | Rebuilt from the typed function and contract when the model changes |
+| `.goverify/Min/GoVerify.lean` | Generator | Copy of the embedded Lean library |
+| `.goverify/Min/manifest.json` | Generator | Records the contract path, target and ordered helper assumptions separately from Lean |
+
+Formatting, comments and consistent local renames normally require **zero proof edits**. Update any renamed variables in the contract. The [regeneration tests](regeneration_test.go) also introduce a temporary before each minimum loop and change `i++` to `i = i + 1` where applicable. Lean checks the original proofs byte for byte. The examples infer the index from hypotheses with `index_step` and `prefix_complete`, so they are independent of numeric store slots.
+
+A new branch, a stronger postcondition or a different loop invariant can change the goals. Recheck and address the affected cases. Tactics that depend on the exact order or shape of goals may need edits even for equivalent code. If you rename the function, move the proof to the new filename before generation.
 
 ## Incremental checks
 
@@ -102,4 +117,4 @@ go test -short ./...
 go test -count=1 ./...
 ```
 
-The short suite runs the frontend tests. The full suite invokes Lean on the examples, permission lemmas, broken programs and disallowed proof dependencies. Use [the design documents](specs/README.md) for the architecture and later milestones.
+The short suite runs the frontend tests. The full suite invokes Lean on the examples, permission lemmas, broken programs and disallowed proof dependencies. See [how the translator works](docs/implementation.md) and [the design documents](specs/README.md) for later milestones.
