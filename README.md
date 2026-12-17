@@ -94,6 +94,8 @@ This is an experimental sequential verifier. A result concerns the selected func
 
 ## Test
 
+GitHub Actions runs `go vet` and the full test suite on pull requests and pushes to `main`. The [workflow](.github/workflows/ci.yml) reads the Go and Lean versions from `go.mod` and `lean-toolchain`. When upgrading Lean, update the Linux archive checksum in the workflow too.
+
 ```sh
 go vet ./...
 go test -short ./...
