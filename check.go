@@ -21,10 +21,11 @@ var audit string
 var toolchain string
 
 type checker struct {
-	src      *source
-	tmp      string
-	visiting map[string]bool
-	checked  map[string][]string
+	src       *source
+	automatic bool
+	tmp       string
+	visiting  map[string]bool
+	checked   map[string][]string
 }
 
 func compile(dir, mod string, status int, imports ...string) {
@@ -70,7 +71,12 @@ func (c *checker) prove(a artifact, proof string, user []byte) {
 		compile(dir, "Audit", unproved, c.tmp)
 	})
 	if d.status != 0 {
-		fail(d.status, token.Position{}, "%s\n%s", strings.Join(a.sites, "\n"), strings.ReplaceAll(d.text, "Proof.lean", proof))
+		detail := strings.ReplaceAll(d.text, "Proof.lean", proof)
+		if c.automatic && d.status == unproved {
+			_, path := c.src.paths(a.binding.fn.Name.Name)
+			detail += "\nTo continue manually, edit " + path + " and run go-verify check."
+		}
+		fail(d.status, token.Position{}, "%s\n%s", strings.Join(a.sites, "\n"), detail)
 	}
 }
 
@@ -84,24 +90,14 @@ func (c *checker) check(name string) []string {
 	c.visiting[name] = true
 	defer delete(c.visiting, name)
 	a := c.src.translate(name)
-	dir, proof := c.src.paths(name)
-	files := a.outputs()
-	for _, file := range files {
-		path := filepath.Join(dir, file.name)
-		data, err := os.ReadFile(path)
-		if err != nil || !bytes.Equal(data, []byte(file.data)) {
-			status := invalid
-			if len(c.visiting) > 1 {
-				status = unproved
-			}
-			fail(status, token.Position{}, "%s missing or stale, regenerate %s", path, name)
-		}
+	if c.automatic {
+		c.src.generateFiles(a)
+		// Check the built-in proof independently, even if a handwritten
+		// proof exists or is currently being edited.
+		c.prove(a, "go_auto ("+name+")", []byte(skeleton))
+	} else {
+		c.checkFile(name, a)
 	}
-	user, err := os.ReadFile(proof)
-	if err != nil {
-		fail(unproved, token.Position{}, "%s: %v", proof, err)
-	}
-	c.prove(a, proof, user)
 	var open []string
 	for _, dep := range a.deps {
 		var rest []string
@@ -120,4 +116,25 @@ func (c *checker) check(name string) []string {
 	}
 	c.checked[name] = open
 	return open
+}
+
+func (c *checker) checkFile(name string, a artifact) {
+	dir, proof := c.src.paths(name)
+	files := a.outputs()
+	for _, file := range files {
+		path := filepath.Join(dir, file.name)
+		data, err := os.ReadFile(path)
+		if err != nil || !bytes.Equal(data, []byte(file.data)) {
+			status := invalid
+			if len(c.visiting) > 1 {
+				status = unproved
+			}
+			fail(status, token.Position{}, "%s missing or stale, regenerate %s", path, name)
+		}
+	}
+	user, err := os.ReadFile(proof)
+	if err != nil {
+		fail(unproved, token.Position{}, "%s: %v", proof, err)
+	}
+	c.prove(a, proof, user)
 }

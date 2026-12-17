@@ -51,9 +51,9 @@ This workflow can regenerate and recheck everything relevant to the selection on
 
 ## Proof automation
 
-Confirmed — the verifier should try to discharge obligations automatically. General proof search can follow the MVP. The first release must work with user-supplied Lean proofs and the mandatory checked rule for slice range termination. That rule still requires proving the body terminates.
+Implemented after the MVP. `go-verify prove --func NAME DIR` attempts a fresh Lean proof using the supplied contracts, loop invariants and measures. It reports any open goals alongside the source and contract locations. Both automatic and handwritten proofs pass through the same theorem and dependency audit.
 
-Proposed later behavior — attempt routine proofs before requesting user input, check generated proofs under the same Lean policy as user proofs, and present remaining goals with their source locations. An unsuccessful search leaves an open obligation. It provides no evidence of a program error.
+Search can fail even for a correct program. Users can extend `go_auto program` in the saved proof, then run `check`. See [the implementation guide](../docs/implementation.md#automatic-proofs) for the tactics and limits.
 
 ## Calls to unverified helpers
 

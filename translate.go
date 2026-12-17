@@ -7,6 +7,7 @@ import (
 	"go/types"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/peterzeller/go-verify/internal/ir"
 )
@@ -96,11 +97,11 @@ func (s *source) translate(name string) artifact {
 		}
 	}
 	t.sites = append(t.sites, fmt.Sprintf("function %s %s contract %s", name, s.pos(b.fn), b.d.name.pos))
-	for _, clause := range b.d.ensures {
-		t.sites = append(t.sites, "ensures "+clause.pos.String())
+	for i, clause := range b.d.ensures {
+		t.sites = append(t.sites, "ensures "+clause.pos.String()+" "+strings.Join(strings.Fields(b.d.output[i]), " "))
 	}
-	for _, clause := range b.d.requires {
-		t.sites = append(t.sites, "requires "+clause.pos.String())
+	for i, clause := range b.d.requires {
+		t.sites = append(t.sites, "requires "+clause.pos.String()+" "+strings.Join(strings.Fields(b.d.input[i]), " "))
 	}
 	sort.Strings(t.sites)
 	return artifact{p, b, t.deps, t.sites}

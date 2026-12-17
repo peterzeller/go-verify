@@ -1,6 +1,8 @@
 import Generated
 open GV
 
+set_option maxHeartbeats 1500000
+
 theorem verified : TotalCorrect program := by
-  go_verify program
-  -- Supply the remaining proof here.
+  go_auto program
+  -- Complete any remaining goals here, then run go-verify check.

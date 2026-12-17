@@ -4,11 +4,11 @@ This part of the [contract language](goverify.md) describes functions over basic
 
 ```sh
 go build -o go-verify .
-./go-verify generate --func Replace examples/values
+./go-verify prove --func Replace examples/values
 ./go-verify check --func Replace examples/values
 ```
 
-Each example has a Go implementation, an adjacent contract, and a [proof with the function's name](../examples/values/proofs). The proof template starts with `go_verify program`. For `Replace`, the [remaining proof](../examples/values/proofs/Replace.lean) connects the slice-relative index to the backing position. Regenerating preserves this file.
+Each example has a Go implementation, an adjacent contract, and a [proof with the function's name](../examples/values/proofs). The first command after the build tries `go_auto program` for the bounds, permissions and postcondition. The second checks the [handwritten proof](../examples/values/proofs/Replace.lean) that connects the slice-relative index to the backing position. Regenerating preserves this file.
 
 ## Permissions and entry values
 

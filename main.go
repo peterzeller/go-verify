@@ -64,8 +64,8 @@ func write(path, data string) {
 }
 
 func run(args []string) int {
-	if len(args) == 0 || args[0] != "generate" && args[0] != "check" && args[0] != "test" {
-		fmt.Fprintln(os.Stderr, "usage: go-verify generate|check|test --func NAME [--spec-dir DIR] [PACKAGE-DIR]")
+	if len(args) == 0 || args[0] != "generate" && args[0] != "prove" && args[0] != "check" && args[0] != "test" {
+		fmt.Fprintln(os.Stderr, "usage: go-verify generate|prove|check|test --func NAME [--spec-dir DIR] [PACKAGE-DIR]")
 		return invalid
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
@@ -96,7 +96,10 @@ func run(args []string) int {
 		src.generate(*name)
 		return verified
 	}
-	c := checker{src, "", map[string]bool{}, map[string][]string{}}
+	c := checker{src: src, automatic: args[0] == "prove", visiting: map[string]bool{}, checked: map[string][]string{}}
+	if c.automatic {
+		fmt.Println("Automatic proof with go_auto. Existing proof files are preserved and skipped.")
+	}
 	defer func() {
 		if c.tmp != "" {
 			os.RemoveAll(c.tmp)
