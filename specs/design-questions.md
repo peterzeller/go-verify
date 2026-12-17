@@ -1,81 +1,43 @@
 # Design questions
 
-Questions are open unless an answer is recorded. Partial answers leave their remaining choices open.
+Only explicit answers settle a choice. See the [first MVP](first-mvp.md) for worked examples and proposed proof obligations.
 
-## Round 1: foundation
+## Decisions so far
 
-### Q1. Initial language scope
-
-What should the first version verify?
-
-- A small sequential subset: basic values, structs, conditionals, loops, and function calls.
-- Sequential Go including pointers, slices, maps, and interfaces.
-- Broad Go support, including goroutines and channels.
-
-Answer: start with a small sequential subset. Plan from the outset for later concurrency with a permission/separation-logic approach, inspired by Gobra. Use Lean for properties and proofs, with expressiveness beyond first-order logic.
-
-Still open: exact initial types and operations, especially whether pointers and mutable heap state are included.
-
-### Q2. Runtime safety and termination
-
-Which failures must a successful verification exclude?
-
-- Panics and invalid operations, with termination proved only when requested.
-- Panics, invalid operations, and nontermination.
-- A custom error model.
-
-Follow-up: treatment of explicit panic, recovery, resource exhaustion, deadlock, data races, and environment assumptions.
-
-### Q3. Property language
-
-What should `.goverify` files contain?
-
-- Go-like contracts for preconditions, postconditions, and invariants, with proofs in Lean.
-- Lean propositions associated with Go declarations.
-- A mixture of Go-like contracts and Lean propositions.
-
-Follow-up: a concrete function and property to use as the first end-to-end example.
-
-Partial answer: Lean is intended for properties and proofs, and the property language must extend beyond first-order logic. Still open: ordinary Lean source under a `.goverify` extension versus a declaration format containing Lean expressions, and whether Go-like convenience syntax is useful.
-
-### Q4. Trust and soundness
-
-Which trust model is intended?
-
-- Prove correctness of the translation from Go into the Lean model.
-- Trust the translator while Lean checks the generated proof obligations.
-- Start with a trusted translator and plan a correctness proof later.
-
-Follow-up: accepted axioms, proof-checking policy, and whether experimental results may be reported before the intended soundness argument is complete.
-
-## Round 2: implications of the selected direction
-
-### Q5. Initial heap support
-
-Should the first version include pointers and mutable heap state so that sequential examples can exercise ownership and permissions before concurrency is added?
-
-- Include basic values, structs, pointers, and sequential heap mutation.
-- Begin with value-only functions, conditionals, loops, and calls.
-- Specify a minimal pointer example before deciding the full subset.
-
-### Q6. Lean property-file format
-
-Should `.goverify` files be Lean source with an API for attaching specifications to Go declarations, or a small declaration format containing Lean expressions? Alternatively, compare concrete examples before choosing.
-
-### Q7. Initial soundness milestone
-
-Must the translation be proved correct, or justified by checked translation certificates, before the first release? Alternatively, is a trusted translator acceptable initially, with or without a plan to remove that trust?
-
-This refines Q4; it does not select a trust model. Q2 about runtime safety and termination is still unanswered.
-
-## Later discussion
-
-- What motivating program and property should drive the first release?
-- What counts as an arbitrary function property, and what is out of scope?
-- How are `.goverify` files discovered and linked to declarations and loop sites?
-- What Go version and build configurations are supported?
-- How are mutation, aliasing, arithmetic, and external dependencies modeled?
-- What are the boundaries between verified code and assumed environment behavior?
-- How should users edit proofs and preserve them when source changes?
-- What are the command-line interface, reports, and CI expectations?
-- What concrete examples and negative cases define completion of the first release?
+| Question | Answer | Still open |
+| --- | --- | --- |
+| Q1. Initial language scope | Small sequential Go subset with later concurrency inspired by Gobra and separation logic. | Supported constructs beyond the two minimum examples. |
+| Q2. Runtime safety and termination | Require a termination proof for every supported function. Establish safety for admitted inputs, including bounds checks. | Treatment of explicit panic, recovery, resource exhaustion, and external code. |
+| Q3 and Q6. Property language and format | Use a Go-like domain-specific language with higher-order logic in external `.goverify` files. Prioritize readability for Go programmers. Translate contracts to Lean, where users write proofs. | Remaining keywords and scoping rules. |
+| Q4 and Q7. Trust and initial milestone | Trust the translator initially, disclose that dependency, and plan to reduce it. | Lean version and how to check the translation later. |
+| Q5. Initial heap support | Model slice reads with explicit read permissions in the external contract. Prove their return. | Write access, pointers, allocation, and the precise resource logic. |
+| Q8. MVP program | Verify `Min(xs []int) int` for both indexed and range loops. Callers must establish `len(xs) > 0`. | Examples beyond the two required loops and helper variation. |
+| Q9. Verification scope | [Verify individual functions](verification-workflow.md#incremental-verification) in packages with unrelated unsupported code. | Treatment of dependencies involving package state. |
+| Q10. Proof structure | Prove one theorem per function with all obligations inside it. | Generated theorem names. |
+| Q11. Sharing | Lend any positive fractional share and recover it exactly. A write requires full permission. See [slice reads](permissions-and-concurrency.md#slice-reads-in-the-first-mvp). | Uniform or variable shares across one slice. |
+| Q12. Range termination | The verifier applies a Lean-checked rule for the fixed iteration count and proves the body terminates. No user-supplied measure for this loop. | How to present the generated proof in the report. |
+| Q13. Target semantics | [32-bit Go `int` semantics](soundness-and-scope.md#integer-model) in the first MVP, including on a 64-bit host. | Go language version. |
+| Q14. File discovery | [Discover contracts](property-files.md#contract-discovery) next to their Go source by default and support an alternate directory. | Exact flag name. |
+| Q15. Command line | Use [separate generation and check commands](verification-workflow.md#command-line-example) and report results in the terminal. | Command spelling and flags. |
+| Q16. Syntax | Use compact quantifiers such as `forall x in xs { result <= x }` and a single `borrows read(xs)` clause. See [Min](property-files.md#minimum-example). | Syntax for existential quantification and implication. |
+| Q17. Higher-order features | Define named predicates, pass them to helpers, and quantify over predicates. See [higher-order properties](property-files.md#higher-order-properties). | Any later support for inline function literals or quantification over arbitrary value-returning functions. |
+| Q18. Proof automation | [Automatic proof attempts](verification-workflow.md#proof-automation) are a goal beyond the MVP. The checked slice range rule remains required. | Strategies and limits for later proof search. |
+| Q19. Unverified helpers | Allow [explicit helper assumptions](verification-workflow.md#calls-to-unverified-helpers). Report a conditional result until the matching proof is checked. | Exact syntax for referring to the helper. |
+| Q20. Assumptions | Declare assumptions in [`.goverify` files](property-files.md#assumed-helper-contracts). | The exact wording of the proposed `assumes smaller` clause. |
+| Q21. Proof files | [One Lean proof file per function](verification-workflow.md#proof-authoring-and-regeneration). | Directory name and how to encode function names on case-insensitive filesystems. |
+| Q22. Platform | The [integer model](soundness-and-scope.md#integer-model) is independent of the operating system and processor. No fixed platform is required. | Treatment of platform-specific source variants. |
+| Q23. Alternate directory | Search only the specified directory and report missing files clearly. | Relative path resolution and layout across packages. |
+| Q24. Loop identification | Support [source order, comment names, and loop variables](property-files.md#loop-selectors). | Exact syntax and numbering convention. |
+| Q25. Check status | [Reserve zero for verified results](verification-workflow.md#check-exit-status) and return a distinct nonzero code for conditional results. | Specific nonzero values. |
+| Q26. Condition generation | [Go emits typed program and contract data](implementation-architecture.md#division-of-work). Lean derives the obligations. | Exact operation types and generated module layout. |
+| Q27. Theorem interface | State total correctness. A [Lean tactic](implementation-architecture.md#proof-author-experience) opens named goals inside the proof. | Tactic and goal names. |
+| Q28. Resource rules | Use a [small Lean library of exact rational shares](implementation-architecture.md#fractional-permission-library) per backing location. Prove splitting, recombination and reading. | Representation of the resource map. |
+| Q29. Execution semantics | Use [small-step semantics](implementation-architecture.md#small-step-execution) in Lean to model individual transitions. | Exact configuration type and step granularity. |
+| Q30. Logical representation | Emit [contract syntax data](implementation-architecture.md#contracts-as-syntax) and interpret it in Lean, including higher-order binders. | Encoding of types, binders, and variable references. |
+| Q31. Proof policy | [Allow only the three standard axioms](implementation-architecture.md#proof-dependencies). Reject `sorry`, additional axioms, and unchecked computation transitively. | Lean toolchain version and dependency inspection implementation. |
+| Q32. Go front end | [Translate the type-checked Go syntax tree directly](implementation-architecture.md#go-translation). | Concrete Go packages and source map format. |
+| Q33. Execution integers | Represent Go `int` as [`BitVec 32` with Go semantics](soundness-and-scope.md#integer-model), including signed ordering and wrapping runtime arithmetic. | Arithmetic operations beyond the MVP subset. |
+| Q34. Initial milestone | [Translate and prove First end to end](implementation-architecture.md#first-end-to-end-milestone) before extending to both `Min` loops. | Exact generated module and file names. |
+| Q35. Specification integers | Use Go semantics for `int` expressions. Provide an [explicit conversion to mathematical integers](property-files.md#integer-expressions). | Exact spelling of the conversion. |
+| Q36. Go to Lean | Emit [readable Lean source](implementation-architecture.md#go-translation) that constructs typed program and contract trees. | Lean constructor names and signatures. |
+| Q37. Dependencies | Use Lean 4 and its standard library for the first proof. Consider Mathlib later if needed. | Toolchain versions. |
