@@ -136,6 +136,6 @@ func (c *valueContract) checkClause(e ast.Expr, info *types.Info, want types.Typ
 		&ast.ValueSpec{Type: target, Names: []*ast.Ident{ast.NewIdent("_")}, Values: []ast.Expr{e}},
 	}}
 	f := &ast.File{Name: ast.NewIdent(c.pkg.Name()), Package: file.Pos(0), FileStart: file.Pos(0), FileEnd: file.Pos(2), Decls: []ast.Decl{decl}}
-	cfg := types.Config{Sizes: goSizes()}
+	cfg := types.Config{Sizes: ir.GoSizes()}
 	return types.NewChecker(&cfg, files, c.pkg, info).Files([]*ast.File{f})
 }

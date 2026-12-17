@@ -38,7 +38,7 @@ func Min(xs []int) int {
 }
 ```
 
-The membership test rules out answers smaller than every input. The lower bound rules out returning a larger element. A minimum can occur more than once. The last postcondition follows from membership for any predicate on signed 32-bit words.
+The membership test rules out answers smaller than every input. The lower bound rules out returning a larger element. A minimum can occur more than once. The last postcondition follows from membership for any predicate on signed 64-bit words.
 
 ## Function contracts
 
@@ -110,7 +110,7 @@ loop var i {
 
 | Form | Meaning |
 | --- | --- |
-| `int` | Signed 32-bit Go integer, independent of host. Addition, subtraction and unary minus wrap. Comparisons are signed. |
+| `int` | Signed 64-bit Go integer, independent of host. Addition, subtraction and unary minus wrap. Comparisons are signed. |
 | `mathInt(x)` | Convert a machine integer to an unbounded mathematical integer using its signedness. Convert each machine operand explicitly when mixing variables. |
 | `len(xs)`, `max(a, b)` | Length of a slice, string or map and maximum of two integers |
 | `xs[i]` | Element access requiring a valid index and read permission |
@@ -121,7 +121,7 @@ loop var i {
 | `forall P pred(T) { p }` | Quantify over every logical predicate on values of the specified type. Apply one with `P(x)`. |
 | `old(e)`, `has(m, k)`, `sameBits(a, b)` | An entry expression, map membership and bitwise equality of floating-point or complex values |
 
-Integer literals use Go integer syntax. Arithmetic on two untyped constants is exact. A literal used as an `int` must fit. When `x` equals 2147483647, `mathInt(x + 1)` is −2147483648 while `mathInt(x) + 1` is 2147483648. See the [overflow example](../examples/overflow).
+Integer literals use Go integer syntax. Arithmetic on two untyped constants is exact. A literal used as an `int` must fit. When `x` equals 9223372036854775807, `mathInt(x + 1)` is −9223372036854775808 while `mathInt(x) + 1` is 9223372036854775808. See the [overflow example](../examples/overflow).
 
 Operators from strongest to weakest follow the table below. Binary operators associate to the left. Parenthesize nested implications to make the intended grouping explicit.
 

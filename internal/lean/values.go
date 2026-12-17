@@ -14,6 +14,8 @@ import (
 
 func width(t types.Type) uint {
 	switch t.Underlying().(*types.Basic).Kind() {
+	case types.Int, types.Uint, types.Uintptr:
+		return ir.WordBits
 	case types.Uint8, types.Int8:
 		return 8
 	case types.Uint16, types.Int16:
@@ -474,7 +476,7 @@ func contract(b *strings.Builder, p *ir.Contract) {
 	for i := ps.Len() - 1; i >= 0; i-- {
 		if u, ok := ps.At(i).Type().Underlying().(*types.Basic); ok && u.Kind() == types.String {
 			length := app("List.length", selectField(atom("args"), i))
-			borrow = app("And", app("LT.lt", length, atom("2147483648")), borrow)
+			borrow = app("And", app("LT.lt", length, atom("wordLimit")), borrow)
 		}
 	}
 	for _, i := range p.Borrows {

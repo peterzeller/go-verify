@@ -9,7 +9,7 @@
 
 ## Command-line example
 
-Generation and checking are separate commands with terminal output. Their names and flags below are proposals. The current package contains `Min`, and the verifier uses the platform-independent 32-bit integer model.
+Generation and checking are separate commands with terminal output. Their names and flags below are proposals. The current package contains `Min`, and the verifier uses the platform-independent 64-bit integer model.
 
 ```sh
 go-verify generate --func Min .
@@ -81,7 +81,7 @@ func smaller(a, b int) int {
 The caller still proves bounds and permission for `xs[i]`. The two helper clauses justify extending the prefix minimum. With the proposed `assumes smaller` clause in the caller’s `.goverify` file, the terminal could show the following result.
 
 ```text
-CONDITIONAL  example.Min  (Go int = 32 bits)
+CONDITIONAL  example.Min  (Go int = 64 bits)
   Requires len(xs) > 0 and borrows read(xs)
   Assumes example.smaller satisfies its contract and terminates safely
   Trusted translation of Go and .goverify to Lean
@@ -108,7 +108,7 @@ Proposed distinctions, with exact labels still open:
 - **Invalid input** means the source, specification, configuration, or proof input is malformed or inconsistent with the interface.
 - **Tool failure** means the verification process failed to complete reliably.
 
-Report one overall verdict per selected function. When checking fails, identify the relevant subgoal and source location where available. A proposed disclosure for a successful run is “Lean checked total correctness of the modeled program. The Go result assumes that the model and translation faithfully represent the Go source and .goverify contract.” Include the input domain, any memory assumptions, and the 32-bit integer model alongside it.
+Report one overall verdict per selected function. When checking fails, identify the relevant subgoal and source location where available. A proposed disclosure for a successful run is “Lean checked total correctness of the modeled program. The Go result assumes that the model and translation faithfully represent the Go source and .goverify contract.” Include the input domain, any memory assumptions, and the 64-bit integer model alongside it.
 
 ## Check exit status
 

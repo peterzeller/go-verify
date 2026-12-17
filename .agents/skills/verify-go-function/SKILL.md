@@ -18,7 +18,7 @@ go build -o go-verify .
 ./go-verify check --func Move examples/values
 ```
 
-For quick feedback on a trusted package, try `./go-verify test --func Move examples/values` before generation. This executes Go and package initialization. See [testing contracts](../../../docs/testing.md) for the 32-bit runner, replay, `--strength` and `--differential`. Report untested clauses. Only `check` establishes a verified result.
+For quick feedback on a trusted package, try `./go-verify test --func Move examples/values` before generation. This executes Go and package initialization. See [testing contracts](../../../docs/testing.md) for native 64-bit execution, replay, `--strength` and `--differential`. Report untested clauses. Only `check` establishes a verified result.
 
 5. Inspect `.goverify/Move/Generated.lean` when debugging translation. Edit only `proofs/Move.lean` for proof work. Keep the theorem signature. Start with `go_verify program` for automatic simplification, use `go_obligations program` for named goals or `go_conditions program` to work on the combined goal. See `examples/values/proofs/MoveAll.lean` for a write inside a range loop. Solve remaining goals with checked lemmas. Rerun just `check` after a proof edit.
 6. Regenerate after source or contract edits, then check the existing proof before changing it. Keep the requested postcondition intact. If it is false, report the counterexample or fix the implementation when authorized. Never silently narrow the input domain.

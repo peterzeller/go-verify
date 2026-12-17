@@ -58,7 +58,7 @@ func TestTranslate(t *testing.T) {
 		{"ranged", "Min", "(rangeLoop"},
 		{"helper", "Min", "(Cmd.call "},
 		{"higher", "First", "(allPred "},
-		{"overflow", "Next", "(BitVec.ofNat 32 2147483648)"},
+		{"overflow", "Next", "(BitVec.ofNat 64 9223372036854775808)"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s := load(fixture(t, test.name), "")
@@ -83,7 +83,7 @@ func TestFrontendRejections(t *testing.T) {
 		{"invalid prefix", "goverify", "result == xs[0]", "result == xs[:1]", invalid, "mismatched types"},
 		{"duplicate", "goverify", "package example", "package example\nfunc First(xs []int) int {}", invalid, "duplicate"},
 		{"global", "go", "func First", "var g int\nfunc First", verified, ""},
-		{"int width", "go", "xs[0]", "2147483648", invalid, "overflows"},
+		{"int width", "go", "xs[0]", "9223372036854775808", invalid, "overflows"},
 		{"unsupported", "go", "return xs[0]", "panic(0)", unsupported, "unsupported"},
 		{"write", "go", "return xs[0]", "xs[0]=1; return xs[0]", unsupported, "destination"},
 		{"borrow", "goverify", "read(xs)", "read(ys)", invalid, "invalid container borrow"},
@@ -265,7 +265,7 @@ func TestEditedGeneratedModule(t *testing.T) {
 	src := load(path, "")
 	src.generate("First")
 	dir, _ := src.paths("First")
-	edit(t, filepath.Join(dir, "Generated.lean"), "(BitVec.ofNat 32 0)", "(BitVec.ofNat 32 7)")
+	edit(t, filepath.Join(dir, "Generated.lean"), "(BitVec.ofNat 64 0)", "(BitVec.ofNat 64 7)")
 	expect(t, invalid, "stale", func() { run([]string{"check", "--func", "First", path}) })
 }
 

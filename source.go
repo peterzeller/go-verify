@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/peterzeller/go-verify/internal/ir"
 )
 
 type source struct {
@@ -21,8 +23,6 @@ type source struct {
 	functions      map[string]*ast.FuncDecl
 	contracts      map[string]*specFile
 }
-
-func goSizes() types.Sizes { return &types.StdSizes{WordSize: 4, MaxAlign: 4} }
 
 func typeInfo() types.Info {
 	return types.Info{
@@ -67,7 +67,7 @@ func load(path, override string) *source {
 		fail(invalid, token.Position{}, "no Go sources in %s", path)
 	}
 	src.info = typeInfo()
-	cfg := types.Config{Importer: importer.Default(), Sizes: goSizes()}
+	cfg := types.Config{Importer: importer.Default(), Sizes: ir.GoSizes()}
 	src.pkg, err = cfg.Check(pkg, src.fs, src.files, &src.info)
 	if err != nil {
 		fail(invalid, token.Position{}, "Go type checking: %v", err)

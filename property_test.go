@@ -23,9 +23,9 @@ func testWorkers(t *testing.T, dir, path, fn string, compare bool) *testRun {
 	if err != nil {
 		t.Fatal(err)
 	}
-	goWorker, err := property.StartGo(cmd)
+	goWorker, err := property.Start(cmd)
 	if err != nil {
-		t.Fatalf("32-bit worker (set GO_VERIFY_386_RUNNER when cross-running): %v", err)
+		t.Fatalf("native worker: %v", err)
 	}
 	t.Cleanup(goWorker.Close)
 	tr := &testRun{testOptions: testOptions{differential: compare, timeout: 3 * time.Second}, name: fn, src: src, adapter: adapter, goWorker: goWorker}
@@ -38,7 +38,7 @@ func testWorkers(t *testing.T, dir, path, fn string, compare bool) *testRun {
 
 func TestDifferentialExamples(t *testing.T) {
 	if testing.Short() {
-		t.Skip("32-bit Go and Lean integration")
+		t.Skip("native Go and Lean integration")
 	}
 	dir := t.TempDir()
 	compileRunner(dir)
@@ -72,11 +72,37 @@ func TestDifferentialExamples(t *testing.T) {
 			}
 		})
 	}
+	t.Run("native widths", func(t *testing.T) {
+		// The verifier controls the worker's target even when started from
+		// a shell configured to cross-compile.
+		t.Setenv("GOARCH", "arm")
+		pkg := t.TempDir()
+		write(filepath.Join(pkg, "widths.go"), `package example
+func Wide(x int, y uint, p uintptr, narrow int32) int {
+ if x == 4294967296 && y + 1 == 0 && p + 1 == 0 && narrow + 1 < 0 {
+  return x
+ }
+ return 0
+}`)
+		write(filepath.Join(pkg, "widths.goverify"), `package example
+func Wide(x int, y uint, p uintptr, narrow int32) int {
+ requires x == 4294967296 && y == 18446744073709551615 && p == 18446744073709551615 && narrow == 2147483647
+ ensures result == 4294967296
+}`)
+		tr := testWorkers(t, dir, pkg, "Wide", true)
+		c, err := property.Replay(`{"x":4294967296,"y":18446744073709551615,"p":18446744073709551615,"narrow":2147483647}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if o := tr.try(c); o.Kind != "ok" || o.Result != "4294967296" || o.modelKind != "" || o.incomplete != "" {
+			t.Fatalf("machine or explicit width mismatch: %+v", o)
+		}
+	})
 }
 
 func TestPropertySpecEdits(t *testing.T) {
 	if testing.Short() {
-		t.Skip("32-bit worker")
+		t.Skip("native worker")
 	}
 	dir := fixture(t, "ranged")
 	spec := filepath.Join(dir, "example.goverify")
@@ -103,7 +129,7 @@ func TestPropertySpecEdits(t *testing.T) {
 
 func TestPropertyDiagnostics(t *testing.T) {
 	if testing.Short() {
-		t.Skip("32-bit worker")
+		t.Skip("native worker")
 	}
 	tests := []struct{ name, pre, post, input, want string }{
 		{"panic", "", "true", "null", "panic"},
@@ -148,8 +174,12 @@ func Min(xs []int) int {
 		dir := fixture(t, "overflow")
 		write(filepath.Join(dir, "example.goverify"), "package example\nfunc Next(x int) int { ensures result > x }")
 		tr := testWorkers(t, "", dir, "Next", false)
-		o := tr.try(property.Case{"x": 2147483647})
-		if o.Kind != "failed" || o.Result != "-2147483648" {
+		// The old 32-bit maximum is now an ordinary input.
+		if got := tr.try(property.Case{"x": 2147483647}); got.Kind != "ok" || got.Result != "2147483648" {
+			t.Fatalf("premature wrap: %+v", got)
+		}
+		o := tr.try(property.Case{"x": int64(9223372036854775807)})
+		if o.Kind != "failed" || o.Result != "-9223372036854775808" {
 			t.Fatal(o)
 		}
 	})
@@ -176,7 +206,7 @@ func Min(xs []int) int {
 
 func TestDiffFaults(t *testing.T) {
 	if testing.Short() {
-		t.Skip("Lean and 32-bit Go")
+		t.Skip("Lean and native Go")
 	}
 	dir := t.TempDir()
 	compileRunner(dir)

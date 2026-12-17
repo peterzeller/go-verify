@@ -6,7 +6,6 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"go/ast"
 	"go/format"
@@ -17,9 +16,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
-	"syscall"
 	"time"
+
+	"github.com/peterzeller/go-verify/internal/ir"
 )
 
 //go:embed worker/*.go
@@ -28,6 +29,9 @@ var runtimeFiles embed.FS
 // Build compiles the original files together with a temporary test via a
 // go command overlay. No generated source is installed in the user's tree.
 func (a *Adapter) Build(tmp, dir, pkg, name string, files []string) (*exec.Cmd, error) {
+	if strconv.IntSize != ir.WordBits {
+		return nil, fmt.Errorf("concrete tests require a %d-bit host, got %s/%s", ir.WordBits, runtime.GOOS, runtime.GOARCH)
+	}
 	root, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, err
@@ -95,39 +99,15 @@ func (a *Adapter) Build(tmp, dir, pkg, name string, files []string) (*exec.Cmd, 
 	defer cancel()
 	build := exec.CommandContext(ctx, "go", append(args, files...)...)
 	build.Dir = root
-	target := "linux"
-	if runtime.GOOS == "windows" || runtime.GOOS == "freebsd" {
-		target = runtime.GOOS
-	}
-	build.Env = append(os.Environ(), "GOARCH=386", "GOOS="+target, "CGO_ENABLED=0")
+	// Use the verifier's native target even if the shell is configured
+	// for cross-compilation.
+	build.Env = append(os.Environ(), "GOARCH="+runtime.GOARCH, "GOOS="+runtime.GOOS, "CGO_ENABLED=0")
 	if out, err := build.CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("build 32-bit test: %w\n%s", err, out)
+		return nil, fmt.Errorf("build native test: %w\n%s", err, out)
 	}
-	args = []string{"-test.run=^TestGoVerifyProperties$", "-test.timeout=0"}
-	runner := os.Getenv("GO_VERIFY_386_RUNNER")
-	if runner == "" {
-		runner, _ = exec.LookPath("go_" + target + "_386_exec")
-	}
-	cmd := exec.Command(bin, args...)
-	if runner != "" {
-		cmd = exec.Command(runner, append([]string{bin}, args...)...)
-	}
+	cmd := exec.Command(bin, "-test.run=^TestGoVerifyProperties$", "-test.timeout=0")
 	cmd.Dir = root
 	return cmd, nil
-}
-
-// StartGo prefers native execution. A cross-runner can also be supplied
-// explicitly, including on hosts with no Linux binary support.
-func StartGo(cmd *exec.Cmd) (*Process, error) {
-	p, err := Start(cmd)
-	if errors.Is(err, syscall.ENOEXEC) && runtime.GOOS != "windows" && runtime.GOOS != "freebsd" && os.Getenv("GO_VERIFY_386_RUNNER") == "" {
-		if emulator, lookupErr := exec.LookPath("qemu-i386"); lookupErr == nil {
-			fallback := exec.Command(emulator, cmd.Args...)
-			fallback.Dir = cmd.Dir
-			return Start(fallback)
-		}
-	}
-	return p, err
 }
 
 // A persistent process amortizes compilation across cases and shrinking.

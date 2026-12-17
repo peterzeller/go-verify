@@ -21,14 +21,14 @@ The two parts of the minimum property matter independently. Returning a value sm
 See the [proposed Go-like contract](property-files.md#minimum-example) for what the user writes. The following Lean predicates illustrate the interpreted model. They store Go values as words, use signed comparisons, and use natural numbers for checked prefix lengths.
 
 ```lean
-def IsMin (s : List (BitVec 32)) (m : BitVec 32) : Prop :=
+def IsMin (s : List (BitVec 64)) (m : BitVec 64) : Prop :=
   (∃ x ∈ s, x = m) ∧ (∀ x ∈ s, m.toInt ≤ x.toInt)
 
-def PrefixMin (s : List (BitVec 32)) (i : Nat) (m : BitVec 32) : Prop :=
+def PrefixMin (s : List (BitVec 64)) (i : Nat) (m : BitVec 64) : Prop :=
   1 ≤ i ∧ i ≤ s.length ∧ IsMin (s.take i) m
 ```
 
-The [higher-order contract](property-files.md#higher-order-properties) translates to `∀ P : BitVec 32 → Prop, (∀ x ∈ s, P x) → P r` in this model. It follows from membership and tests quantification over predicates.
+The [higher-order contract](property-files.md#higher-order-properties) translates to `∀ P : BitVec 64 → Prop, (∀ x ∈ s, P x) → P r` in this model. It follows from membership and tests quantification over predicates.
 
 ## Indexed loop
 
@@ -51,7 +51,7 @@ At the loop head, retain the read permission and establish `PrefixMin s i m`. Us
 1. Nonemptiness and read access justify `xs[0]`. The prefix of length one has minimum `xs[0]`.
 2. The invariant and guard imply `1 ≤ i < n`. Prove bounds and read access for both occurrences of `xs[i]`. Reading retains access.
 3. On the true branch the new minimum is the new element. On the false branch the old minimum remains a member and lower bound, including on equality. In both cases the prefix grows by one.
-4. The Go increment is exact because `i < n ≤ 2147483647`, so `i ≤ 2147483646` before `i++`. Prove that the new measure is strictly smaller on every iteration. Truncating natural subtraction alone cannot justify progress.
+4. The Go increment is exact because `i < n ≤ 9223372036854775807`, so `i ≤ 9223372036854775806` before `i++`. Prove that the new measure is strictly smaller on every iteration. Truncating natural subtraction alone cannot justify progress.
 5. The invariant and failed guard give `i = n`. The prefix is the whole slice. Return its minimum and the unchanged permission.
 
 ## Range loop
@@ -85,7 +85,7 @@ Let `k` count completed iterations, starting at zero. This is a proof variable, 
 
 ## Translation requirements
 
-- Use [signed 32-bit Go integers](soundness-and-scope.md#integer-model) for both examples. Relate values to Lean integers without changing signed comparisons. Establish bounds before converting a Go index to a natural number.
+- Use [signed 64-bit Go integers](soundness-and-scope.md#integer-model) for both examples. Relate values to Lean integers without changing signed comparisons. Establish bounds before converting a Go index to a natural number.
 - Use slice length for indexing. Capacity, elements outside the slice, and a distinct slice descriptor do not grant any access.
 - Preserve the source location of implicit range reads and loop progress checks for diagnostics. Account for all paths through both branches.
 - Both implementations require a checked termination argument. The indexed proof uses the increment and the range proof uses the fixed iteration count.
@@ -98,13 +98,13 @@ Require proofs for **all** admitted inputs in both fixtures. The following examp
 | --- | --- |
 | `[7]` | Return 7. The indexed loop runs zero times and the range loop once. |
 | `[3, -2, 4, -2]`, `[-2, 3]`, `[4, 3, -2]` | Return −2 with duplicate, first, and last minima. |
-| `[2147483647, 0, -2147483648]` | Return −2147483648 using signed comparison. |
-| At the indexed loop head, assume `i = 2147483646` and `n = 2147483647` | In the arithmetic proof, the next index equals `n` and the measure drops from 1 to 0. No large allocation is needed to check this implication. |
+| `[9223372036854775807, 0, -9223372036854775808]` | Return −9223372036854775808 using signed comparison. |
+| At the indexed loop head, assume `i = 9223372036854775806` and `n = 9223372036854775807` | In the arithmetic proof, the next index equals `n` and the measure drops from 1 to 0. No large allocation is needed to check this implication. |
 | Compare `-1` and `0` in either loop | Return −1 for `[0, -1]`. Unsigned ordering would produce the wrong result. |
-| Use an `int` variable at its maximum in the [conversion examples](property-files.md#integer-expressions) | Only conversion before addition yields 2147483648. The machine addition yields −2147483648. |
-| In the selected Go function, assign the constant `2147483648` to an `int` variable | Report a Go type error even on a 64-bit host. The constant exceeds the 32-bit maximum. |
-| Check identical portable source and contracts on hosts with different operating systems or architectures | Obtain equivalent obligations and the same verdict under the 32-bit model, without a platform flag. |
-| Ask whether a successful proof covers 64-bit `int` arithmetic | The reported claim explicitly covers 32-bit `int` only. |
+| Use an `int` variable at its maximum in the [conversion examples](property-files.md#integer-expressions) | Only conversion before addition yields 9223372036854775808. The machine addition yields −9223372036854775808. |
+| In the selected Go function, assign the constant `9223372036854775808` to an `int` variable | Report a Go type error. The constant exceeds the 64-bit maximum. |
+| Check identical portable source and contracts on hosts with different operating systems or architectures | Obtain equivalent obligations and the same verdict under the 64-bit model, without a platform flag. |
+| Ask which machine width a successful proof covers | The reported claim explicitly covers 64-bit `int` only. |
 | Select `Min` alongside an unrelated, valid Go function using a map | Verify `Min` under its contract even though the other function is outside the subset. The report covers only `Min`. |
 | A view of `[-9, 4, 2, -8]` covering just `[4, 2]` | Return 2. Require access only to those two locations. |
 | Nil or empty input at a call site | The caller cannot discharge nonemptiness. Removing nonemptiness from the contract leaves `xs[0]` unsafe. |

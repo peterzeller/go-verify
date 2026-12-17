@@ -6,6 +6,14 @@ import (
 	"go/types"
 )
 
+// WordBits fixes the Go machine integer width independently of the host
+// running the translator. Fixed-width integers retain their own sizes.
+const WordBits = 64
+
+func GoSizes() types.Sizes {
+	return &types.StdSizes{WordSize: WordBits / 8, MaxAlign: WordBits / 8}
+}
+
 // Program carries the checked Go types through to the indexed Lean
 // syntax GV.Expr and GV.Cmd. Arguments use signature order. Local IDs are fresh
 // for each assignment, so the postcondition can still see the entry state.

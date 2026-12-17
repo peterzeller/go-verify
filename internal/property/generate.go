@@ -227,7 +227,7 @@ func (g *Generator) value(t types.Type, n int) any {
 			}
 			return g.rng.NormFloat64()
 		default:
-			bits := (&types.StdSizes{WordSize: 4, MaxAlign: 4}).Sizeof(t) * 8
+			bits := ir.GoSizes().Sizeof(t) * 8
 			mask := uint64(1)<<bits - 1
 			if u.Info()&types.IsUnsigned != 0 {
 				us := []uint64{0, 1, mask, mask - 1, 2, mask >> 1, 10}

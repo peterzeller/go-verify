@@ -16,7 +16,7 @@ Only explicit answers settle a choice. See the [first MVP](first-mvp.md) for wor
 | Q10. Proof structure | Prove one theorem per function with all obligations inside it. | Generated theorem names. |
 | Q11. Sharing | Lend any positive fractional share and recover it exactly. A write requires full permission. See [slice reads](permissions-and-concurrency.md#slice-reads-in-the-first-mvp). | Uniform or variable shares across one slice. |
 | Q12. Range termination | The verifier applies a Lean-checked rule for the fixed iteration count and proves the body terminates. No user-supplied measure for this loop. | How to present the generated proof in the report. |
-| Q13. Target semantics | [32-bit Go `int` semantics](soundness-and-scope.md#integer-model) in the first MVP, including on a 64-bit host. | Go language version. |
+| Q13. Target semantics | [64-bit Go `int` semantics](soundness-and-scope.md#integer-model) throughout translation, testing and verification. | Go language version. |
 | Q14. File discovery | [Discover contracts](property-files.md#contract-discovery) next to their Go source by default and support an alternate directory. | Exact flag name. |
 | Q15. Command line | Use [separate generation and check commands](verification-workflow.md#command-line-example) and report results in the terminal. | Command spelling and flags. |
 | Q16. Syntax | Use compact quantifiers such as `forall x in xs { result <= x }` and a single `borrows read(xs)` clause. See [Min](property-files.md#minimum-example). | Syntax for existential quantification and implication. |
@@ -36,7 +36,7 @@ Only explicit answers settle a choice. See the [first MVP](first-mvp.md) for wor
 | Q30. Logical representation | Emit [contract syntax data](implementation-architecture.md#contracts-as-syntax) and interpret it in Lean, including higher-order binders. | Encoding of types, binders, and variable references. |
 | Q31. Proof policy | [Allow only the three standard axioms](implementation-architecture.md#proof-dependencies). Reject `sorry`, additional axioms, and unchecked computation transitively. | Lean toolchain version and dependency inspection implementation. |
 | Q32. Go front end | [Translate the type-checked Go syntax tree directly](implementation-architecture.md#go-translation). | Concrete Go packages and source map format. |
-| Q33. Execution integers | Represent Go `int` as [`BitVec 32` with Go semantics](soundness-and-scope.md#integer-model), including signed ordering and wrapping runtime arithmetic. | Arithmetic operations beyond the MVP subset. |
+| Q33. Execution integers | Represent Go `int` as [`BitVec 64` with Go semantics](soundness-and-scope.md#integer-model), including signed ordering and wrapping runtime arithmetic. | Arithmetic operations beyond the MVP subset. |
 | Q34. Initial milestone | [Translate and prove First end to end](implementation-architecture.md#first-end-to-end-milestone) before extending to both `Min` loops. | Exact generated module and file names. |
 | Q35. Specification integers | Use Go semantics for `int` expressions. Provide an [explicit conversion to mathematical integers](property-files.md#integer-expressions). | Exact spelling of the conversion. |
 | Q36. Go to Lean | Emit [readable Lean source](implementation-architecture.md#go-translation) that constructs typed program and contract trees. | Lean constructor names and signatures. |

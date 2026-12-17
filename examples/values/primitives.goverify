@@ -5,7 +5,7 @@ func Enabled(active, disabled bool) bool {
 }
 
 func Join(a, b string) string {
-    requires len(a) <= 2147483647 - len(b)
+    requires len(a) <= 9223372036854775807 - len(b)
     ensures result == a + b
 }
 

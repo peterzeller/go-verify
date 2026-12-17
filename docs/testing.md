@@ -6,7 +6,7 @@ Run `go-verify test` while editing the [contract](goverify.md). It generates arg
 
 ## Quick start
 
-Build with Go 1.24.4. The worker uses the Go compiler's `386` target so that `int`, `uint` and `uintptr` really are 32 bits. The default tests need no Lean installation, generated files or written proof.
+Build with Go 1.24.4 on a 64-bit host. The worker runs natively and uses the same 64-bit `int`, `uint` and `uintptr` semantics as Lean. The default tests need no emulator, Lean installation, generated files or written proof.
 
 ```sh
 go build -o go-verify .
@@ -14,7 +14,7 @@ go build -o go-verify .
 ./go-verify test --func MoveAll --cases 500 --seed 42 examples/values
 ```
 
-The worker targets Linux by default, Windows on Windows, and FreeBSD on FreeBSD. It uses `CGO_ENABLED=0`. Use a host that can execute that binary or set `GO_VERIFY_386_RUNNER` to a compatible executable. For example, on a Linux host without native 32-bit support you can use `export GO_VERIFY_386_RUNNER=/path/to/qemu-i386`. The command also looks for Go's `go_<os>_386_exec` wrapper and can fall back to `qemu-i386` on PATH for a Linux executable format error. There is no fallback to 64-bit Go arithmetic. Formal verification has no such execution requirement.
+The worker uses the verifier’s own operating system and architecture with `CGO_ENABLED=0`, even if the shell sets `GOARCH` for cross-compilation. Run a 64-bit build of the verifier. Fixed-width types such as `int32` retain their declared widths.
 
 ## Find a wrong comparison
 

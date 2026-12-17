@@ -52,10 +52,10 @@ The proposed `proofs/First.lean` imports the generated definitions and proves a 
 
 **Confirmed.** Translate directly from the type-checked Go syntax tree, preserving source structure. Emit human-readable Lean source that constructs the typed syntax trees for the program and contract.
 
-1. Parse the Go source with comments and type-check the relevant package using 32-bit `int` rules. Proposed Go libraries are `go/parser`, `go/ast`, `go/token`, and `go/types`. Keep source positions and use resolved objects to distinguish shadowed variables.
+1. Parse the Go source with comments and type-check the relevant package using 64-bit `int` rules. Proposed Go libraries are `go/parser`, `go/ast`, `go/token`, and `go/types`. Keep source positions and use resolved objects to distinguish shadowed variables.
 2. Parse the external contract, match it to the declaration, and type-check its expressions. Distinguish the return expression's Go index from the postcondition's logical index. Preserve both locations for diagnostics.
 3. Translate the function body directly from the typed nodes for return, slice indexing, the parameter reference, and the constant zero. Reject unsupported nodes with their source locations. For later loop examples, resolve loop selectors on the original tree before translation.
-4. Emit Lean constructors for both trees using the resolved types. Generate valid identifiers independently of user text, escape literals, and retain the original names in the source map. The model uses [signed 32-bit words](soundness-and-scope.md#integer-model) throughout.
+4. Emit Lean constructors for both trees using the resolved types. Generate valid identifiers independently of user text, escape literals, and retain the original names in the source map. The model uses [signed 64-bit words](soundness-and-scope.md#integer-model) throughout.
 
 The following sketch shows the intended readability of the generated module. Constructor names and signatures are proposals. The sketch omits imports and source metadata.
 
@@ -76,7 +76,7 @@ Run the [generation and check commands](verification-workflow.md#command-line-ex
 | Check | Expected outcome |
 | --- | --- |
 | Prove the original contract | The Lean tactic exposes bounds, read access, result equality, resource return and normal termination within one theorem. The kernel checks the completed proof under the [axiom policy](#proof-dependencies). |
-| Use any nonempty slice including a singleton holding −2147483648 | The theorem covers the input and preserves the exact word and borrowed share. |
+| Use any nonempty slice including a singleton holding −9223372036854775808 | The theorem covers the input and preserves the exact word and borrowed share. |
 | Remove the nonempty precondition | The read and the logical index lack a bound for an empty slice. The claim cannot be verified. |
 | Remove the borrow | The caller supplies insufficient access. The numeric result alone cannot justify the read. |
 | Change the Go index to 1 without changing the contract | Detect stale generation, then expose a failing bound for a singleton after regeneration. |
@@ -128,7 +128,7 @@ Consider the condition `xs[i] < m` in the [indexed loop](first-mvp.md#indexed-lo
 | Stage | What must survive translation | Example of a mistake to catch |
 | --- | --- | --- |
 | Resolve names | The exact slice, index and minimum bindings, their types, and the Go and contract locations | Binding a same-named variable in another loop |
-| Model execution | Evaluate the indexed read, then compare signed 32-bit values | Replacing the read with a total list lookup that silently supplies zero |
+| Model execution | Evaluate the indexed read, then compare signed 64-bit values | Replacing the read with a total list lookup that silently supplies zero |
 | Establish bounds | Prove `0 ≤ i < len(xs)` from the invariant and guard | Using capacity or accepting `i = len(xs)` |
 | Establish access | Identify the backing location, show a positive share, and retain it after the read | Treating a pure fact about the snapshot as permission |
 | Relate the value | Use the resource assertion to relate the value read to the entry snapshot at `i` | Assuming an alias always identifies fresh memory |
@@ -140,7 +140,7 @@ The assignment `m = xs[i]` on the true path contains another read. Both reads ne
 
 For every admitted entry state, every execution terminates normally, returns a member of the original slice no greater than any other member, and returns the original read permissions with the original values. An assumed helper contract becomes an explicit premise. The proof must exclude both divergence and runtime failure. Proving a property of all *returned* values alone would let a nonterminating function pass.
 
-The two loop forms share the minimum and resource arguments. The indexed version must justify the 32-bit increment and strict decrease of the remaining count. The range version uses the checked fixed-count rule together with body termination. A reusable rule that creates subgoals still leaves those subgoals for the user to prove.
+The two loop forms share the minimum and resource arguments. The indexed version must justify the 64-bit increment and strict decrease of the remaining count. The range version uses the checked fixed-count rule together with body termination. A reusable rule that creates subgoals still leaves those subgoals for the user to prove.
 
 ### Proof author experience
 

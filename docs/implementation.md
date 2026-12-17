@@ -26,7 +26,7 @@ All supported types use this path. The same loop rule applies when an iteration 
 
 | Responsibility | Code |
 | --- | --- |
-| Load one Go package, parse files, resolve identifiers and type-check with 32-bit sizes | [source.go](../source.go), [value_types.go](../value_types.go) |
+| Load one Go package, parse files, resolve identifiers and type-check with 64-bit sizes | [source.go](../source.go), [value_types.go](../value_types.go) |
 | Parse contract syntax, bind predicates and check Go expressions in the relevant scope | [parser.go](../parser.go), [contract.go](../contract.go), [value_contract.go](../value_contract.go) |
 | Translate statements, match loop annotations and link direct calls | [translate.go](../translate.go), [value_translate.go](../value_translate.go), [loops.go](../loops.go) |
 | Represent typed expressions separately from control flow | [values.go](../internal/ir/values.go), [command.go](../internal/ir/command.go) |
@@ -97,7 +97,7 @@ Regenerate after a source edit and check the existing proof first. The [regenera
 
 The [test command](testing.md) adds two paths that share inputs and remain separate from the proof checker.
 
-1. [Contract compilation](../internal/property/contract.go) turns typed `ir.Value` expressions into Go ASTs for clause callbacks. A [Go build overlay](../internal/property/process.go) supplies the callbacks and worker to the Go compiler alongside the original source. A persistent 32-bit worker snapshots arguments, evaluates preconditions, calls the selected function, and evaluates postconditions. This path can run before the user supplies loop annotations. No Go body translation is needed.
+1. [Contract compilation](../internal/property/contract.go) turns typed `ir.Value` expressions into Go ASTs for clause callbacks. A [Go build overlay](../internal/property/process.go) supplies the callbacks and worker to the Go compiler alongside the original source. A persistent 64-bit worker snapshots arguments, evaluates preconditions, calls the selected function, and evaluates postconditions. This path can run before the user supplies loop annotations. No Go body translation is needed.
 2. With `--differential`, [the driver](../differential.go) also translates the function to the Lean program. For calls, [the Lean printer](../internal/lean/values.go) supplies the actual translated callee bodies. `Concrete.link` binds arguments and connects normal and early exits to the caller continuation. This specialization is for testing. Proofs still quantify over the allowed helper interpretations, and testing does not discharge assumptions.
 
 [Execute.lean](../lean/Execute.lean) works over the existing typed expressions and commands. Guards carry a decision procedure. Finite quantifiers expose their bound and keep the logical semantics of quantifying over the corresponding positions. A successful `compute` returns the value with proofs of safety and agreement with `eval`. A successful `run` carries a proof that the machine can finish with the observed value. `GV.Concrete.finishes` specializes that result to the final stack frame. Invariants and measures provide diagnostics and do not control the execution. Higher-order propositions remain noncomputable.

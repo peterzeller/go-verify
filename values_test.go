@@ -91,7 +91,7 @@ func TestValueRejections(t *testing.T) {
 		{"pointer read only", "Move", "goverify", "write(p)", "read(p)", unsupported, "requires borrows write"},
 		{"slice read only", "Replace", "goverify", "write(xs)", "read(xs)", unsupported, "requires borrows write"},
 		{"no map share", "Put", "goverify", "borrows write(m)", "", unsupported, "requires borrows write"},
-		{"int width", "Put", "goverify", "m[key] == value", "m[key] == 2147483648", invalid, "overflows"},
+		{"int width", "Put", "goverify", "m[key] == value", "m[key] == 9223372036854775808", invalid, "overflows"},
 		{"unknown field", "Move", "goverify", "old(p.Y)", "old(p.Z)", invalid, "Z"},
 		{"bad map key", "Put", "goverify", "has(m, key)", "has(m, 1)", invalid, "string"},
 		{"width mismatch", "Head", "goverify", "[]uint16", "[]uint32", invalid, "mismatch"},
@@ -125,7 +125,7 @@ func TestUnsafeValues(t *testing.T) {
 		{"wrong field", "Move", "example.go", "p.X = p.X + delta", "p.Y = p.X + delta"},
 		{"wrong map value", "Put", "example.go", "m[key] = value", "m[key] = 0"},
 		{"division by zero", "Quotient", "primitives.goverify", "requires y != 0", ""},
-		{"string overflow", "Join", "primitives.goverify", "requires len(a) <= 2147483647 - len(b)", ""},
+		{"string overflow", "Join", "primitives.goverify", "requires len(a) <= 9223372036854775807 - len(b)", ""},
 		{"wrong increment", "Count", "example.go", "m[key]++", "m[key] += 2"},
 		{"missing read", "Head", "example.goverify", "borrows read(xs)", ""},
 	} {

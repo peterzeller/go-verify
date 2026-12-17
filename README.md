@@ -4,7 +4,7 @@ Prove total correctness of small Go functions with Lean 4. The Go front end tran
 
 ## Try a contract before writing a proof
 
-Run the actual Go function on generated inputs. The command reports a small counterexample and replay command if a property fails. It never writes a proof. **Use trusted packages** because package initialization and Go code run on your machine. You need Go 1.24.4 and native 32-bit execution or a [compatible runner](docs/testing.md#quick-start).
+Run the actual Go function on generated inputs. The command reports a small counterexample and replay command if a property fails. It never writes a proof. **Use trusted packages** because package initialization and Go code run on your machine. You need Go 1.24.4 on a [64-bit host](docs/testing.md#quick-start).
 
 ```sh
 go build -o go-verify .
@@ -31,7 +31,7 @@ go build -o go-verify .
 ./go-verify check --func First examples/first
 ```
 
-The example already contains a proof. A successful check prints `VERIFIED example.First (Go int = 32 bits)`, the contract location, input assumptions, postconditions, and the trust disclosure.
+The example already contains a proof. A successful check prints `VERIFIED example.First (Go int = 64 bits)`, the contract location, input assumptions, postconditions, and the trust disclosure.
 
 Try both versions of the MVP program.
 
@@ -68,7 +68,7 @@ func Move(p *Point, delta int32) {
 }
 ```
 
-The [contract](examples/values/example.goverify) requires a non-nil pointer and full permission. The [proof](examples/values/proofs/Move.lean) checks that the update uses 32-bit arithmetic and preserves the other field. In a postcondition, `old(p.X)` reads the entry value.
+The [contract](examples/values/example.goverify) requires a non-nil pointer and full permission. The [proof](examples/values/proofs/Move.lean) checks that the update uses the declared `int32` arithmetic and preserves the other field. In a postcondition, `old(p.X)` reads the entry value.
 
 ```text
 func Move(p *Point, delta int32) {
@@ -141,6 +141,8 @@ A new branch, a stronger postcondition or a different loop invariant can change 
 
 ### Upgrading an existing proof
 
+After switching from the original 32-bit model, regenerate each function before checking. Review bounds and overflow assumptions in contracts and proofs that mention machine integer widths. The checker rejects stale artifacts.
+
 After upgrading from the initial MVP or the earlier typed data prototype, rebuild the CLI and regenerate the function. Keep `import Generated` and use `open GV` with `theorem verified : TotalCorrect program`. The updated [proofs](examples/values/proofs) use one library and one set of tactics. Existing hand-written proofs that depend on the old namespaces, store layout or goal order may need a one-time edit. Regeneration always preserves the original proof.
 
 ## Incremental checks
@@ -170,8 +172,8 @@ The proof of the caller covers any implementation satisfying the named helper co
 This is an experimental sequential verifier. A result concerns the selected function at entry under its preconditions. It makes no claim about callers, package initialization, or concurrent interference.
 
 - Basic types, structs, pointers to structs, slices and maps share the same semantics for branches, indexed loops, slice ranges, helper calls and higher-order contracts. A function that writes can have only one shared parameter. Map iteration, unrestricted aliases, recursion, global state and concurrency are outside the current model.
-- The package loader type-checks non-test Go files together using 32-bit sizes and the Go standard importer. Use portable packages without build variants. Constant expressions in verified Go code must use literals and supported operators. This avoids importing platform-specific values such as `strconv.IntSize` from the host. The verifier rejects build constraints on selected declarations. OS-specific file selection, cgo, and module dependency resolution are outside this loader's scope.
-- `int`, `uint` and `uintptr` are 32-bit words regardless of host. `mathInt(x) + 1` converts before adding. `mathInt(x + 1)` converts after machine addition. The result does not establish a claim about 64-bit Go arithmetic.
+- The package loader type-checks non-test Go files together using 64-bit machine integers and the Go standard importer. Use portable packages without build variants. Constant expressions in verified Go code must use literals and supported operators. This avoids importing platform-specific values such as `strconv.IntSize` from the host. The verifier rejects build constraints on selected declarations. OS-specific file selection, cgo, and module dependency resolution are outside this loader's scope.
+- `int`, `uint` and `uintptr` are 64-bit words regardless of host. `mathInt(x) + 1` converts before adding. `mathInt(x + 1)` converts after machine addition. Explicit sizes such as `int32` remain unchanged.
 - [Lean semantics](lean/GoVerify.lean) use an inductive trace of control steps and pure expression evaluation with separate access and definedness checks. Reads require a positive fractional share. Writes require full permission. Floating-point and complex proofs rely on Lean's opaque float operations and the [rounding assumptions](docs/values.md#basic-types).
 - The translator, the match between the model and Go, helper linking, and the toolchain are trusted. [The audit](lean/Audit.lean) checks the required theorem and allows only `propext`, `Classical.choice`, and `Quot.sound` as transitive axioms. Lean proof files can execute code during elaboration. Only check trusted projects.
 
@@ -185,4 +187,4 @@ go test -short ./...
 go test -count=1 -timeout 15m ./...
 ```
 
-The short suite runs the frontend and unit tests. The full suite needs a [32-bit Go runner](docs/testing.md#quick-start) and Lean. It compares Go and Lean on generated cases for the examples and checks proofs, permission lemmas, broken programs and disallowed proof dependencies. See [how the translator works](docs/implementation.md) and [the design documents](specs/README.md) for later milestones.
+The short suite runs the frontend and unit tests. The full suite needs a [64-bit Go host](docs/testing.md#quick-start) and Lean. It compares Go and Lean on generated cases for the examples and checks proofs, permission lemmas, broken programs and disallowed proof dependencies. See [how the translator works](docs/implementation.md) and [the design documents](specs/README.md) for later milestones.

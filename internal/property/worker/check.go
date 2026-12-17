@@ -1,4 +1,4 @@
-// Package worker is also embedded in the temporary 32-bit Go test binary.
+// Package worker is also embedded in the temporary Go test binary.
 // Keep the private names prefixed to avoid conflicts with the package under test.
 package worker
 

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/peterzeller/go-verify/internal/ir"
 	"github.com/peterzeller/go-verify/internal/property"
 	"github.com/peterzeller/go-verify/internal/property/worker"
 )
@@ -91,9 +92,9 @@ func (s *source) testProperties(name string, opts testOptions) int {
 	} else if len(b.d.loops) > 0 {
 		fmt.Println("Loop annotations require --differential.")
 	}
-	run.goWorker, err = property.StartGo(cmd)
+	run.goWorker, err = property.Start(cmd)
 	if err != nil {
-		fail(failure, token.Position{}, "cannot start a 32-bit Go worker. Set GO_VERIFY_386_RUNNER to a compatible executable such as qemu-i386: %v", err)
+		fail(failure, token.Position{}, "cannot start the native Go worker: %v", err)
 	}
 	defer run.goWorker.Close()
 	return run.search()
@@ -134,7 +135,7 @@ func (t *testRun) search() int {
 	if t.replay != "" {
 		total = 1
 	}
-	fmt.Printf("Testing %s.%s (Go int = 32 bits, seed %d)\n", t.src.pkg.Name(), t.name, t.seed)
+	fmt.Printf("Testing %s.%s (Go int = %d bits, seed %d)\n", t.src.pkg.Name(), t.name, ir.WordBits, t.seed)
 	for i := 0; i < total; i++ {
 		var c property.Case
 		if t.replay != "" {

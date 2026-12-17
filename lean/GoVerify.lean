@@ -1,7 +1,9 @@
 import Lean
 
 namespace GV
-abbrev Word := BitVec 32
+abbrev Word := BitVec 64
+-- Exclusive upper bound on nonnegative Go int values.
+scoped notation "wordLimit" => 9223372036854775808
 abbrev Loc := Nat × Nat
 
 -- A common denominator per location represents any finite family of
@@ -31,12 +33,12 @@ theorem noDoubleWrite {l : Ledger} {p q r : Shares} (h : Join l p q r)
   have := h.2 a
   omega
 
-def word (n : Nat) := BitVec.ofNat 32 n
-theorem signed_word {n : Nat} (h : n < 2147483648) : (word n).toInt = (n : Int) := by
+def word (n : Nat) : Word := BitVec.ofNat 64 n
+theorem signed_word {n : Nat} (h : n < wordLimit) : (word n).toInt = (n : Int) := by
   rw [word, BitVec.toInt_ofNat, Int.bmod_eq_self_of_le] <;> omega
-theorem signed_inc {x : Word} (h : x.toInt < 2147483647) :
+theorem signed_inc {x : Word} (h : x.toInt < 9223372036854775807) :
     (x + 1).toInt = x.toInt + 1 := by
-  have lo : -2147483648 ≤ x.toInt := by
+  have lo : -wordLimit ≤ x.toInt := by
     rw [BitVec.toInt_eq_msb_cond]
     split
     · rename_i h
@@ -48,10 +50,10 @@ theorem signed_inc {x : Word} (h : x.toInt < 2147483647) :
 
 -- Recover the index from the guard and invariant. Proofs using this lemma
 -- do not need the translator's numeric store slots or word modulus.
-theorem index_step {n : Nat} {i : Int} (fits : n < 2147483648)
+theorem index_step {n : Nat} {i : Int} (fits : n < wordLimit)
     (lo : 1 ≤ i) (guard : i < ↑n) :
     i.toNat < n ∧
-    (i + 1).bmod 4294967296 = i + 1 ∧
+    (i + 1).bmod 18446744073709551616 = i + 1 ∧
     (i + 1).toNat = i.toNat + 1 ∧
     (0 ≤ i + 1 ∧ i + 1 ≤ ↑n) := by
   refine ⟨by omega, Int.bmod_eq_self_of_le (by omega) (by omega), by omega, ?_⟩
@@ -129,7 +131,7 @@ structure Slice (α : Type) where
   capacity : Nat
   nil : Bool
   fits : size ≤ capacity ∧ offset + capacity ≤ backing.length ∧
-    capacity < 2147483648 ∧ (nil = true → capacity = 0)
+    capacity < wordLimit ∧ (nil = true → capacity = 0)
 
 def Slice.borrow (w : World) (s : Slice α) :=
   ∀ i, i < s.size → 0 < w.own (s.id, s.offset + i)
@@ -189,7 +191,7 @@ def lookup [BEq κ] (w : World) (m : Dict κ α) (key : κ) (zero : α) : Expr (
 
 abbrev Bytes := List (BitVec 8)
 def concat (a b : Bytes) : Expr Bytes :=
-  .guard (a.length + b.length < 2147483648) (a ++ b)
+  .guard (a.length + b.length < wordLimit) (a ++ b)
 
 def byteAt (s : Bytes) (i : Int) : Expr (BitVec 8) :=
   .guard (0 ≤ i ∧ i.toNat < s.length) (s.getD i.toNat 0)

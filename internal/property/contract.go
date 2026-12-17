@@ -1,5 +1,5 @@
 // Package property emits a Go test adapter for an already checked contract.
-// Native Go operators in the 32-bit worker implement machine arithmetic.
+// Native Go operators in the target-width worker implement machine arithmetic.
 package property
 
 import (

@@ -46,7 +46,7 @@ instance [Codec α] : Codec (Slice α) where
     let len ← nextWord
     let cap ← nextWord
     let xs : List α ← Codec.read
-    if h : len ≤ cap ∧ off + cap ≤ xs.length ∧ cap < 2147483648 ∧ (nil = true → cap = 0)
+    if h : len ≤ cap ∧ off + cap ≤ xs.length ∧ cap < wordLimit ∧ (nil = true → cap = 0)
     then return ⟨xs,i,off,len,cap,nil,h⟩
     else failure
   write s := s.id :: s.nil.toNat :: s.offset :: s.size :: s.capacity :: write s.backing

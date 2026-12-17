@@ -1,4 +1,4 @@
-// Command go-verify translates a small Go fragment and checks Lean proofs.
+// Command go-verify tests Go contracts and checks Lean proofs.
 package main
 
 import (
@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/peterzeller/go-verify/internal/ir"
 )
 
 const (
@@ -106,7 +108,7 @@ func run(args []string) int {
 		code = conditional
 	}
 	binding := src.bind(*name)
-	fmt.Printf("%s %s.%s (Go int = 32 bits)\n", statuses[code], binding.file.Name.Name, *name)
+	fmt.Printf("%s %s.%s (Go int = %d bits)\n", statuses[code], binding.file.Name.Name, *name, ir.WordBits)
 	fmt.Printf("Contract %s\n", binding.d.name.pos)
 	for _, req := range binding.d.input {
 		fmt.Println("Requires", strings.Join(strings.Fields(req), " "))
