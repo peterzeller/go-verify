@@ -1,1 +1,103 @@
 # go-verify
+
+Prove total correctness of small Go functions with Lean 4. The Go front end translates a type-checked function and an external `.goverify` contract to inspectable Lean source. The Lean library derives proof goals for the modeled program. You complete one theorem per function.
+
+## Quick start
+
+Use Go 1.24.4 and Lean 4.19.0 on your PATH. With [elan](https://github.com/leanprover/elan), the repository's `lean-toolchain` selects the Lean version. The build embeds the Lean library and checker. No Mathlib installation is needed.
+
+```sh
+go build -o go-verify .
+./go-verify generate --func First examples/first
+./go-verify check --func First examples/first
+```
+
+The example already contains a proof. A successful check prints `VERIFIED example.First (Go int = 32 bits)`, the contract location, input assumptions, postconditions, and the trust disclosure.
+
+Try both versions of the MVP program.
+
+```sh
+./go-verify generate --func Min examples/indexed
+./go-verify check --func Min examples/indexed
+./go-verify generate --func Min examples/ranged
+./go-verify check --func Min examples/ranged
+```
+
+| Example | What the proof covers |
+| --- | --- |
+| [First](examples/first) | Bounds, read permission, exact returned value and normal termination |
+| [Indexed Min](examples/indexed) | Membership and lower bound, a higher-order postcondition, loop invariant, safe increment and decreasing measure |
+| [Range Min](examples/ranged) | Implicit element reads, repeated first element and fixed iteration count |
+| [Min with a helper](examples/helper) | A conditional caller and a separately verified scalar helper |
+| [Higher-order First](examples/higher) | Inheritance of any predicate true of every entry value |
+| [Next](examples/overflow) | Signed wraparound and explicit conversion to mathematical integers |
+
+## Write a contract and proof
+
+Pair a Go file such as `example.go` with `example.goverify` in the same directory. To use a separate directory, pass `--spec-dir ./contracts` to both commands. This replaces adjacent discovery. A missing file is an error. Specify a single package directory as the last argument, defaulting to the current directory.
+
+```go
+package example
+
+func First(xs []int) int {
+    return xs[0]
+}
+```
+
+```text
+package example
+
+func First(xs []int) int {
+    requires len(xs) > 0
+    borrows read(xs)
+    ensures result == xs[0]
+}
+```
+
+1. Run `generate`. Inspect the typed syntax in `.goverify/First/Generated.lean` inside the package. The tool also creates `proofs/First.lean` if absent. Commit your proof and specification. Generated files are disposable.
+2. Run `check` to see the open goals. The `go_verify program` tactic opens named goals inside `theorem verified : TotalCorrect program`. The [First proof](examples/first/proofs/First.lean) handles `read`, `contract`, and `resources`. For larger proofs, `go_conditions program` leaves the simplified obligations together so the proof can share intermediate arguments.
+3. Edit the proof and check again. Regenerate after changing the program, contract or embedded semantics. The checker compares the current translation with generated files and builds fresh Lean modules before accepting a proof.
+
+For indexed loops use a selector such as `loop 1`, `loop var i`, or `loop named scan` with `// goverify:loop scan` directly above the Go loop. Numbering starts at one in source order. Each indexed loop needs an invariant and a `decreases` measure. Range loops use `completed` in the invariant and get a checked count argument. See the [language reference](specs/property-files.md).
+
+## Incremental checks
+
+The [helper example](examples/helper/example.goverify) explicitly declares `assumes smaller`. Starting in a clean checkout, the first check returns code 2 because the helper has no generated module. After generating the helper, the next caller check also checks the helper proof.
+
+```sh
+./go-verify generate --func Min examples/helper
+./go-verify check --func Min examples/helper
+./go-verify generate --func smaller examples/helper
+./go-verify check --func Min examples/helper
+```
+
+The proof of the caller covers any implementation satisfying the named helper contract. The Go driver links that premise to a separate successful check of the matching function. Without an explicit assumption, a missing helper proof blocks the caller. A separate unsupported function in a well-typed package needs no proof.
+
+| Check exit code | Meaning |
+| --- | --- |
+| 0 | Verified under the reported input contract and trust boundary |
+| 1 | Unproved or rejected proof |
+| 2 | Conditional on explicitly assumed helper contracts |
+| 3 | Unsupported construct or dependency |
+| 4 | Invalid input or stale generation |
+| 5 | Tool failure |
+
+## Scope and trust
+
+This is an experimental sequential verifier. A result concerns the selected function at entry under its preconditions. It makes no claim about callers, package initialization, or concurrent interference.
+
+- The supported fragment uses package functions returning one `int`, with scalar `int` parameters or one read-only `[]int`. It includes local short declarations, single assignments, indexing, `len`, addition, subtraction, comparisons, conditionals, indexed loops, two-variable slice range loops and explicit returns. Helper calls are direct assignments from same-package functions of type `func(int, int) int`. The MVP does not model writes to the backing store, global state, pointers, recursion, arbitrary calls, or concurrency.
+- The package loader type-checks non-test Go files together using 32-bit sizes and the Go standard importer. Use portable packages without build variants. Constant expressions in verified Go code must use literals and supported operators. This avoids importing platform-specific values such as `strconv.IntSize` from the host. The verifier rejects build constraints on selected declarations. OS-specific file selection, cgo, and module dependency resolution are outside this loader's scope.
+- `int` is a signed 32-bit word regardless of host. `mathInt(x) + 1` converts before adding. `mathInt(x + 1)` converts after machine addition. The result does not establish a claim about 64-bit Go arithmetic.
+- [Lean semantics](lean/GoVerify.lean) use an inductive trace of control steps and pure expression evaluation with separate access and definedness checks. The immutable slice snapshot is related to a backing store. Exact fractional permissions use a common denominator per location. A proof must work for every permitted positive share.
+- The translator, the match between the model and Go, helper linking, and the toolchain are trusted. [The audit](lean/Audit.lean) checks the required theorem and allows only `propext`, `Classical.choice`, and `Quot.sound` as transitive axioms. Lean proof files can execute code during elaboration. Only check trusted projects.
+
+## Test
+
+```sh
+go vet ./...
+go test -short ./...
+go test -count=1 ./...
+```
+
+The short suite runs the frontend tests. The full suite invokes Lean on the examples, permission lemmas, broken programs and disallowed proof dependencies. Use [the design documents](specs/README.md) for the architecture and later milestones.

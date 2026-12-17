@@ -1,0 +1,7 @@
+package example
+
+func First(xs []int) int {
+    requires len(xs) > 0
+    borrows read(xs)
+    ensures result == xs[0]
+}

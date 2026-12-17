@@ -1,0 +1,12 @@
+package example
+
+pred all(xs []int, P pred(int)) {
+    return forall x in xs { P(x) }
+}
+
+func First(xs []int) int {
+    requires len(xs) > 0
+    borrows read(xs)
+    ensures result == xs[0]
+    ensures forall P pred(int) { all(xs, P) implies P(result) }
+}
