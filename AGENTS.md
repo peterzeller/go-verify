@@ -1,0 +1,18 @@
+# Working on go-verify
+
+This repository verifies selected Go functions against external contracts using Lean 4. Start with [the usage guide](README.md), [the contract language](docs/goverify.md) and [the implementation guide](docs/implementation.md). The files under `specs/` include proposals. Check the implemented reference and tests before assuming a proposal has shipped.
+
+## Development
+
+- Use the Go version from `go.mod` and Lean from `lean-toolchain`. The library uses the Lean standard distribution. When changing Lean versions, update the Linux archive checksum in CI.
+- Run `gofmt` on changed Go files, `go vet ./...`, and `go test -short ./...` for a quick check. Run `go test -count=1 -timeout 15m ./...` for proof, audit and mutation tests. The full suite needs `lean` on PATH. List any skipped checks when reporting results.
+- Rebuild the CLI after editing an embedded Lean file or proof template. A local binary may predate those changes. The workflow for verifying an individual function is in [the repository skill](.agents/skills/verify-go-function/SKILL.md).
+- Check `git status` before editing. Keep user-owned `proofs/*.lean` files separate from disposable `.goverify/` artifacts. Generation creates a missing proof once. Test that regeneration preserves edits, including incomplete proofs.
+
+## Verification invariants
+
+- Use the Go AST and `go/types` object identities. Parse the contract into syntax nodes, check types and build the typed representation under `internal/ir`. Keep Lean spelling and layout in `internal/lean`. Avoid parsing, matching or rewriting rendered terms to infer meaning.
+- Keep 32-bit Go `int`, `uint` and `uintptr` semantics on every host. Preserve signedness, explicit widths, evaluation order, short-circuiting, Go zero values, aliases and bounds. Reject constructs the model cannot faithfully express.
+- Require total correctness, including termination, for every verified result. Put safety and permission rules in Lean. Check reads against positive shares and shared writes against full shares. Preserve the allocation identity and return the borrowed share. Model the pre-state separately when updating a caller's data.
+- Keep the theorem audit independent of the proof script. Only `propext`, `Classical.choice` and `Quot.sound` are allowed transitively. Never rely on `sorry`, new axioms or unchecked computation. Conditional assumptions must remain visible and exit nonzero. Disclose the trusted translator and model.
+- For a new construct, add a small Go example, a matching contract and a kernel-checked proof. Exercise a nearby invalid program or false specification too. Prefer proof arguments inferred from hypotheses over numeric slot IDs. Update the implemented reference and support limits together.
