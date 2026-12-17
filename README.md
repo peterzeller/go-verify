@@ -1,6 +1,6 @@
 # go-verify
 
-Prove total correctness of small Go functions with Lean 4. The Go front end translates a type-checked function and an external `.goverify` contract to inspectable Lean source. The Lean library derives proof goals for the modeled program. You complete one theorem per function.
+Prove total correctness of small Go functions with Lean 4. The Go front end translates a type-checked function and an external `.goverify` contract to inspectable Lean source. The Lean library derives proof goals for the modeled program. Lean can prove the theorem automatically. For harder goals, you can finish the proof in one Lean file per function.
 
 ## Try a contract before writing a proof
 
@@ -13,7 +13,7 @@ go build -o go-verify .
 ./go-verify test --func MoveAll --differential examples/values
 ```
 
-The second test shows why a lower bound alone is a weak specification of the minimum. The last test uses Lean to compare executions on the same inputs and check the loop invariant. See [testing contracts](docs/testing.md) for a failing example, replay data and exit codes. Only `check` can report `VERIFIED`.
+The second test shows why a lower bound alone is a weak specification of the minimum. The last test uses Lean to compare executions on the same inputs and check the loop invariant. See [testing contracts](docs/testing.md) for a failing example, replay data and exit codes. Use `prove` or `check` for a verified result.
 
 ## Architecture
 
@@ -27,20 +27,27 @@ Use Go 1.24.4 and Lean 4.19.0 on your PATH. With [elan](https://github.com/leanp
 
 ```sh
 go build -o go-verify .
-./go-verify generate --func First examples/first
-./go-verify check --func First examples/first
+./go-verify prove --func First examples/first
+./go-verify prove --func Min examples/indexed
+./go-verify prove --func Min examples/ranged
+./go-verify prove --func MoveAll examples/values
 ```
 
-The example already contains a proof. A successful check prints `VERIFIED example.First (Go int = 64 bits)`, the contract location, input assumptions, postconditions, and the trust disclosure.
+A successful run prints `VERIFIED example.First (Go int = 64 bits)` for the first example, the contract location, input assumptions, postconditions and trust disclosure. Both minimum implementations use their existing loop invariants. The indexed version also needs its `decreases` clause.
 
-Try both versions of the MVP program.
+### Choose a proof workflow
 
-```sh
-./go-verify generate --func Min examples/indexed
-./go-verify check --func Min examples/indexed
-./go-verify generate --func Min examples/ranged
-./go-verify check --func Min examples/ranged
-```
+| Command | What it does |
+| --- | --- |
+| `prove` | Refresh generated files and try the built-in Lean proof on the function and its dependencies. |
+| `generate` | Refresh the selected function’s generated files without invoking Lean. |
+| `check` | Check the saved proof and its dependencies against the current translation. Stale artifacts need regeneration. |
+
+`prove` and `generate` create a missing `proofs/Name.lean` once. **Existing proofs are preserved.** `prove` always tries a fresh copy of the built-in proof, even if your saved file has unfinished edits. Use `check` to validate your edits or to run CI on committed proofs. The examples keep their handwritten proofs for comparison.
+
+Lean’s built-in `grind` tactic provides SMT-style search. The verifier combines it with arithmetic, simplification and [checked lemmas for Go](docs/implementation.md#automatic-proofs). No Z3 installation is required. Search can leave open goals even when a contract is true. Both proof commands enforce the same theorem and axiom audit.
+
+### Examples
 
 | Example | What the proof covers |
 | --- | --- |
@@ -98,7 +105,7 @@ Its [contract](examples/values/example.goverify) uses `forall i in indices(point
 
 ## Write a contract and proof
 
-Pair a Go file such as `example.go` with `example.goverify` in the same directory. To use a separate directory, pass `--spec-dir ./contracts` to both commands. This replaces adjacent discovery. A missing file is an error. Specify a single package directory as the last argument, defaulting to the current directory.
+Pair a Go file such as `example.go` with `example.goverify` in the same directory. To use a separate directory, pass `--spec-dir ./contracts` to each command. This replaces adjacent discovery. A missing file is an error. Specify a single package directory as the last argument, defaulting to the current directory.
 
 ```go
 package example
@@ -118,9 +125,11 @@ func First(xs []int) int {
 }
 ```
 
-1. Run `generate`. Inspect the typed syntax in `.goverify/First/Generated.lean` inside the package. The tool also creates `proofs/First.lean` if absent. Commit your proof and specification. Generated files are disposable.
-2. Run `check` to see the open goals. The `go_verify program` tactic applies the soundness theorem and tries to solve the obligations. Use `go_conditions program` to keep related obligations together or `go_obligations program` for named goals. The [First proof](examples/first/proofs/First.lean) uses its length precondition and read permission.
-3. Edit the proof and check again. Regenerate after changing the program, contract or embedded semantics. The checker compares the current translation with generated files and builds fresh Lean modules before accepting a proof.
+1. In the package directory run `go-verify prove --func First .`. Inspect the translated program in `.goverify/First/Generated.lean` if needed.
+2. An `UNPROVED` result includes source locations, contract clauses and Lean’s diagnostic. For example, removing `borrows read(xs)` leaves a permission goal for the first element. If you suspect a bug, try `go-verify test --func First .` on a trusted package.
+3. For a valid contract with open goals, edit `proofs/First.lean`. Add proof steps after `go_auto program`, then run `go-verify check --func First .`. You can also use `go_conditions program` to work on the combined goal or `go_obligations program` for the individual rules. The [handwritten proof](examples/first/proofs/First.lean) uses the length precondition and read permission. See [finishing an open goal](docs/implementation.md#finishing-an-open-goal) for a one-line manual step after automation.
+
+Commit your proof and specification. Generated files are disposable.
 
 For indexed loops use a selector such as `loop 1`, `loop var i`, or `loop named scan` with `// goverify:loop scan` directly above the Go loop. Numbering starts at one in source order. Each indexed loop needs an invariant and a `decreases` measure. Range loops use `completed` in the invariant and get a checked count argument. See the [implemented language reference](docs/goverify.md) for all clauses, scope rules, operator precedence and examples.
 
@@ -147,6 +156,8 @@ After upgrading from the initial MVP or the earlier typed data prototype, rebuil
 
 ## Incremental checks
 
+When using `prove`, the tool attempts to prove the helper automatically after proving the caller under its contract. A failed helper proof is reported as an outstanding assumption only if the caller explicitly allows it.
+
 The [helper example](examples/helper/example.goverify) explicitly declares `assumes smaller`. Starting in a clean checkout, the first check returns code 2 because the helper has no generated module. After generating the helper, the next caller check also checks the helper proof.
 
 ```sh
@@ -158,7 +169,7 @@ The [helper example](examples/helper/example.goverify) explicitly declares `assu
 
 The proof of the caller covers any implementation satisfying the named helper contract. The Go driver links that premise to a separate successful check of the matching function. Without an explicit assumption, a missing helper proof blocks the caller. A separate unsupported function in a well-typed package needs no proof.
 
-| Check exit code | Meaning |
+| Exit code for `prove` and `check` | Meaning |
 | --- | --- |
 | 0 | Verified under the reported input contract and trust boundary |
 | 1 | Unproved or rejected proof |

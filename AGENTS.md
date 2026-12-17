@@ -14,6 +14,11 @@ This repository verifies selected Go functions against external contracts using 
 - For a trusted package, try `go-verify test --func NAME DIR` to find counterexamples before writing a proof. Replay the reported `--case` after an edit. The command executes actual Go code, including package initialization.
 - When changing a translation or operational rule, exercise `--differential` with a nearby failure case. Keep the Go worker independent of the body translation. A successful sample leaves the proof obligations unchanged. Report unsupported clauses and inconclusive runs.
 
+## Proof automation
+
+- Try `go-verify prove --func NAME DIR` with the supplied invariant and measure. It refreshes generated artifacts and tries a fresh `go_auto` proof. Use `check` to validate an existing proof, including manual steps after `go_auto`.
+- Extend reusable Lean lemmas and tactics over typed goals. Avoid special cases for source names, fixture text or store slots. Test successful search, an invalid neighbor and preservation of an unfinished proof. Keep the theorem audit common to both workflows.
+
 ## Verification invariants
 
 - Use the Go AST and `go/types` object identities. Parse the contract into syntax nodes, check types and build the typed representation under `internal/ir`. Keep Lean spelling and layout in `internal/lean`. Avoid parsing, matching or rewriting rendered terms to infer meaning.

@@ -16,7 +16,7 @@ flowchart TD
     P --> C["GV.TotalCorrect program"]
     E["Operational semantics · Finishes"] --> C
     P --> VC["Verification conditions · vc"]
-    VC --> U["User proof · proofs/Name.lean"]
+    VC --> U["Automatic or handwritten Lean proof"]
     U --> V["sound and verify"]
     V --> C
     C --> A["Audit theorem type and transitive axioms"]
@@ -85,11 +85,62 @@ In [MoveAll](../examples/values/example.go), `points[i].X += delta` selects one 
 
 The loop invariant describes two parts of the slice. Before `completed`, X has increased by the requested delta. From `completed` onward, X still has its entry value. Y is unchanged throughout. The proof splits on whether the observed index is the one written, uses the list update rules and derives the final property when the counter reaches the original length.
 
+## Automatic proofs
+
+`go-verify prove` translates the selected function and asks Lean to check the [built-in proof](../lean/Proof.lean.tmpl). No Go code from the package or saved user proof is run by this command. The driver tries the same procedure recursively for direct helpers. Use `check` to combine automatic and hand-finished files.
+
+The proof is ordinary Lean.
+
+```lean
+import Generated
+open GV
+
+set_option maxHeartbeats 1500000
+
+theorem verified : TotalCorrect program := by
+  go_auto program
+```
+
+The [tactic](../lean/GoVerify.lean) works in stages.
+
+1. Unfold the typed program and helper contracts, then use `go_conditions` to apply `GV.verify`. A helper’s behavior still requires the corresponding `Meets` premise. The driver checks the implementation separately.
+2. Use `simp` to reduce expressions, borrows and frame equalities. The tactic finds slice projections in Lean expressions and introduces `Slice.fits` facts. It can then justify backing indices, reads and writes. The signed arithmetic rules need proofs of their range premises before a machine operation can simplify to ordinary integer arithmetic.
+3. Split conjunctions and introduce bound variables. For quantified prefixes, split a universal property over the next prefix into the old prefix and the new element. For an existential, try to recover a witness from an equality or a read. Such a witness also proves that the result inherits a predicate shared by every element.
+4. Try local hypotheses, arithmetic with `omega`, case splits on updates, SMT-style search with `grind` and bit-vector identities such as multiplication by two. Unresolved goals remain in the theorem. Their names describe the simplified obligation, such as a permission, bound, witness or property. The numbers and branch paths can change after edits.
+
+The user supplies loop invariants and, for indexed loops, a decreasing measure. Automation checks initialization, preservation, progress and exit obligations. Search is incomplete. In particular, complicated quantifier instantiations and nonlinear arithmetic may need explicit proofs. To inspect the original rules, replace `go_auto program` with `go_obligations program`. The lighter `go_verify program` tactic remains available for existing proofs.
+
+### Finishing an open goal
+
+Consider a function with the contract clause `ensures result == x * (y + z)`.
+
+```go
+func Expand(x, y, z int) int {
+    return x*y + x*z
+}
+```
+
+With the current tactic, `go-verify prove --func Expand .` leaves the distributive law as a property goal. Lean already has a bit-vector lemma for this identity. In `proofs/Expand.lean`, keep the imports and add the last line below.
+
+```lean
+theorem verified : TotalCorrect program := by
+  go_auto program
+  exact BitVec.mul_add.symm
+```
+
+Run `go-verify check --func Expand .`. The final step covers all 64-bit inputs, including values where multiplication or addition wraps. Running `prove` again still tries the built-in proof alone and leaves this edit in place.
+
+### Does Lean have an SMT solver?
+
+Lean 4.19 includes [`grind`](https://github.com/leanprover/lean4/blob/v4.19.0/src/lean/Init/Grind/Tactics.lean). It uses techniques familiar from SMT solvers such as Z3, including congruence closure, case splitting, quantified fact instantiation and arithmetic reasoning. It is experimental in this release. `omega` specializes in linear arithmetic over natural numbers and integers. Both produce proofs for Lean to check.
+
+Lean also has `bv_decide` for bit vectors. Its [SAT certificate path in 4.19](https://github.com/leanprover/lean4/blob/v4.19.0/src/lean/Lean/Elab/Tactic/BVDecide/Frontend/BVDecide.lean#L286-L305) uses `Lean.ofReduceBool`. That dependency is outside the project’s axiom allowlist. The automatic tactic avoids it and uses kernel-checked rewrites and ordinary `decide` for closed cases. The search needs only the pinned Lean distribution.
+
 ## Generated files and the proof audit
 
 - `.goverify/Name/GoVerify.lean` is the embedded semantics and proof library. `Generated.lean` imports it and defines the specialized `program` and any helper contracts.
-- `proofs/Name.lean` imports `Generated` and proves `verified`. Generation creates a missing proof once. Try `go_verify program` for automatic simplification, `go_conditions program` to work on the combined goal, or `go_obligations program` to split the verification rule into named goals.
-- `check` compares the current translation and manifest with the generated files, then compiles fresh modules. [Audit.lean](../lean/Audit.lean) independently requires `verified` at `GV.TotalCorrect program` and checks its transitive axioms. Only `propext`, `Classical.choice` and `Quot.sound` are allowed.
+- `proofs/Name.lean` imports `Generated` and proves `verified`. Generation creates a missing proof once. Use `go_auto program` for automatic proof search, `go_conditions program` to work on the combined goal, or `go_obligations program` to split the verification rule into named goals.
+- `check` compares the current translation and manifest with the generated files, then compiles fresh modules. Both commands use the same audit. [Audit.lean](../lean/Audit.lean) independently requires `verified` at `GV.TotalCorrect program` and checks its transitive axioms. Only `propext`, `Classical.choice` and `Quot.sound` are allowed.
 
 Regenerate after a source edit and check the existing proof first. The [regeneration tests](../regeneration_test.go) cover temporary variables and changes to loop syntax. [The field update test](../values_test.go) checks the original proof after introducing a temporary and changing the assignment to `p.X += step`.
 

@@ -217,6 +217,7 @@ type loopSpec struct {
 	pos        token.Position
 	invariants []*expr
 	measure    *expr
+	clauses    []string // source spelling for diagnostics
 }
 
 type declaration struct {
@@ -326,6 +327,13 @@ func (p *parser) params(isPred bool) []param {
 	return params
 }
 
+func (p *parser) clause(data []byte) (*expr, string) {
+	start := p.cur().pos.Offset
+	clause := p.expression(1)
+	end := p.toks[p.at-1]
+	return clause, string(data[start : end.pos.Offset+len(end.text)])
+}
+
 func (p *parser) contract(d *declaration, data []byte) {
 	if p.cur().text != "{" {
 		d.result = p.typeRef()
@@ -338,10 +346,7 @@ func (p *parser) contract(d *declaration, data []byte) {
 		t := p.pop()
 		switch t.text {
 		case "requires", "ensures":
-			start := p.cur().pos.Offset
-			clause := p.expression(1)
-			end := p.toks[p.at-1]
-			text := string(data[start : end.pos.Offset+len(end.text)])
+			clause, text := p.clause(data)
 			if t.text == "requires" {
 				d.requires = append(d.requires, clause)
 				d.input = append(d.input, text)
@@ -374,14 +379,14 @@ func (p *parser) contract(d *declaration, data []byte) {
 			}
 			d.assumes[a.text] = a.pos
 		case "loop":
-			d.loops = append(d.loops, p.loop(t.pos))
+			d.loops = append(d.loops, p.loop(t.pos, data))
 		default:
 			fail(invalid, t.pos, "unknown clause %s", t.text)
 		}
 	}
 }
 
-func (p *parser) loop(pos token.Position) *loopSpec {
+func (p *parser) loop(pos token.Position, data []byte) *loopSpec {
 	sel := p.pop()
 	l := &loopSpec{pos: pos}
 	switch sel.text {
@@ -402,14 +407,18 @@ func (p *parser) loop(pos token.Position) *loopSpec {
 			continue
 		}
 		if p.eat("invariant") {
-			l.invariants = append(l.invariants, p.expression(1))
+			inv, text := p.clause(data)
+			l.invariants = append(l.invariants, inv)
+			l.clauses = append(l.clauses, "invariant "+inv.pos.String()+" "+text)
 			continue
 		}
 		if l.measure != nil {
 			fail(invalid, p.cur().pos, "duplicate measure")
 		}
 		p.want("decreases")
-		l.measure = p.expression(1)
+		measure, text := p.clause(data)
+		l.measure = measure
+		l.clauses = append(l.clauses, "decreases "+measure.pos.String()+" "+text)
 	}
 	if len(l.invariants) == 0 {
 		fail(invalid, pos, "missing loop invariant")

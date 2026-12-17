@@ -427,3 +427,133 @@ macro "go_obligations " prog:term : tactic => `(tactic| (
 ))
 
 end GV
+
+-- An explicit simp set lets automation unfold every translated callee contract
+-- without changing the simplification behavior of handwritten proofs.
+register_simp_attr go_helpers
+
+namespace GV.Automation
+theorem maxSigned (x y : BitVec n) :
+    (maxWord x y).toInt = max x.toInt y.toInt := by
+  unfold maxWord
+  split <;> omega
+
+theorem toNatMax (x y : Int) :
+    (max x y).toNat = max x.toNat y.toNat := by omega
+
+theorem succMax (n : Nat) : max 1 (n + 1) = n + 1 := by omega
+
+-- Slice positions are nonnegative naturals until represented as Go ints.
+theorem wordEqZero {n : Nat} (fits : n < wordLimit) : (word n = 0#64) ↔ n = 0 := by
+  constructor
+  · intro h
+    have e := signed_word fits
+    rw [h] at e
+    simp at e
+    omega
+  · rintro rfl
+    rfl
+
+theorem wordSub {m n : Nat} (h : n ≤ m) : word (m - n) = word m - word n := by
+  have e : word m = word (m - n) + word n := by
+    unfold word
+    rw [← BitVec.ofNat_add, Nat.sub_add_cancel h]
+  rw [e, BitVec.add_sub_cancel]
+
+-- Unify the value first. This selects either the existing witness in the
+-- invariant or the current index, then leaves just the bound for arithmetic.
+theorem indexMember {α : Type} {f : Nat → α} {x : α} {n i : Nat}
+    (eq : f i = x) (hi : i < n) : ∃ j, j < n ∧ f j = x :=
+  ⟨i,hi,eq⟩
+
+-- A witness also proves that the result inherits every common predicate.
+theorem indexPredicate {α : Type} {f : Nat → α} {x : α} {n : Nat} {P : α → Prop}
+    (h : ∃ j, j < n ∧ f j = x) : (∃ j, j < n ∧ ¬ P (f j)) ∨ P x := by
+  obtain ⟨j,hj,rfl⟩ := h
+  by_cases hp : P (f j)
+  · exact Or.inr hp
+  · exact Or.inl ⟨j,hj,hp⟩
+
+-- Introduce size/capacity/backing facts from the actual slice projections
+-- in scope. Nested loop states become available after introducing binders.
+open Lean Meta Elab Tactic in
+elab "go_slice_bounds" : tactic => liftMetaTactic1 fun g => g.withContext do
+  let slices ← IO.mkRef ({} : Lean.ExprSet)
+  let collect (e : Lean.Expr) := e.forEach fun t => do
+    if t.isAppOfArity ``Slice.size 2 && !t.hasLooseBVars && !t.appArg!.isAppOf ``eval then
+      slices.modify (·.insert t.appArg!)
+  collect (← g.getType)
+  for h in ← getLCtx do
+    unless h.isImplementationDetail do collect h.type
+  let mut goal := g
+  for s in ← slices.get do
+    let proof ← mkAppM ``Slice.fits #[s]
+    let fact ← inferType proof
+    unless (← getLCtx).any fun h => h.type == fact do
+      goal := (← goal.note `fits proof).2
+  return goal
+
+end GV.Automation
+
+namespace GV
+open Lean Meta Elab Tactic
+
+-- Label the simplified atoms independently of binder names and store slots.
+-- go_obligations still exposes the unsimplified verification rule.
+elab "go_atoms" : tactic => liftMetaTactic fun g => do
+  let parent ← g.getTag
+  let goals ← splitVC g .anonymous
+  for h in goals, i in [1:goals.length+1] do
+    let ty ← h.getType
+    let mentions (name : Name) := (ty.find? (·.isAppOf name)).isSome
+    let kind :=
+      if mentions ``World.own then "permission"
+      else if ty.isAppOf ``Meets then "callee"
+      else if mentions ``Exists then "witness"
+      else if ty.isAppOf ``LT.lt || ty.isAppOf ``LE.le then "bound"
+      else "property"
+    h.setTag (parent.str (kind ++ toString i))
+  return goals
+
+end GV
+
+-- Only remove the signed modulus when its range premises are proved. The
+-- second split exposes prefix extensions and reads after a backing list set.
+-- Each failed search leaves the corresponding goal for the proof author.
+macro "go_auto " prog:term : tactic => `(tactic| (
+  simp only [$prog:term, go_helpers]
+  go_conditions $prog:term
+  all_goals
+    rename_i w args o valid access deps
+    try simp only [deps, true_and, and_true]
+  all_goals try simp [GV.Slice.sameView, GV.Dict.sameView, GV.Ref.sameView,
+    GV.Slice.get, GV.Automation.maxSigned, GV.Automation.toNatMax]
+  -- Expose loop state before rewriting frame equalities and index bounds.
+  all_goals repeat' apply And.intro
+  all_goals
+    intros
+    go_slice_bounds
+    try simp +contextual (disch := first | assumption | omega) only [*, GV.signed_word,
+      Int.bmod_eq_self_of_le, Int.toNat_add, Int.toNat_ofNat, Int.toNat_one,
+      List.getElem?_set, GV.Ledger.positive, GV.Automation.wordEqZero] at *
+  all_goals try simp [GV.Automation.succMax, Nat.forall_lt_succ_right] at *
+  all_goals go_atoms
+  all_goals
+    go_slice_bounds
+    first
+    | assumption
+    | (apply Classical.or_iff_not_imp_left.mpr; intro h; rw [Classical.byContradiction h]; decide)
+    | (unfold GV.subslice; split <;> first | omega |
+        simp (disch := omega) [GV.safe, GV.eval, GV.Automation.wordSub])
+    | (apply GV.Automation.indexMember; (first | assumption | rfl); omega)
+    | (apply GV.Automation.indexPredicate; apply GV.Automation.indexMember;
+        (first | assumption | rfl); omega)
+    | (apply GV.Automation.indexPredicate; exact ⟨0, by omega, rfl⟩)
+    | (apply_assumption; omega)
+    | (apply Int.le_trans; apply Int.le_of_lt; assumption; apply_assumption; omega)
+    | (split <;> (try split) <;> (try simp) <;> first | omega | grind (splits := 6))
+    | omega
+    | grind (splits := 6)
+    | (simp only [BitVec.mul_two, BitVec.two_mul] <;> done)
+    | skip
+))

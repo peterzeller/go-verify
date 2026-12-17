@@ -60,7 +60,14 @@ func (a artifact) outputs() []outputFile {
 
 func (s *source) generate(name string) {
 	a := s.translate(name)
-	dir, proof := s.paths(name)
+	s.generateFiles(a)
+	for _, site := range a.sites {
+		fmt.Println(" ", site)
+	}
+}
+
+func (s *source) generateFiles(a artifact) {
+	dir, proof := s.paths(a.binding.fn.Name.Name)
 	for _, file := range a.outputs() {
 		path := filepath.Join(dir, file.name)
 		if current, err := os.ReadFile(path); err == nil && bytes.Equal(current, []byte(file.data)) {
@@ -73,9 +80,6 @@ func (s *source) generate(name string) {
 		action = "Created"
 	}
 	fmt.Printf("Generated %s\n%s proof %s\n", filepath.Join(dir, "Generated.lean"), action, proof)
-	for _, site := range a.sites {
-		fmt.Println(" ", site)
-	}
 }
 
 // A proof is user-owned from creation. Never open it for rewriting.

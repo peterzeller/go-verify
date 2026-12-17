@@ -20,7 +20,7 @@ This directory records the design decisions and proposed milestones. See the [MV
 - Select a loop by source order, an optional name in a Go comment, or its loop variable.
 - Write `borrows read(xs)` once. The verifier checks access at entry and through every loop, and proves return of the exact positive fractional share borrowed. Writing requires full permission. A small Lean library proves the rules for splitting, recombining, and reading with exact rational shares per backing location.
 - Every supported function requires a termination proof under its stated preconditions and environment assumptions. For slice range loops, the verifier proves body termination and applies a Lean-checked rule for the fixed iteration count.
-- The verifier should eventually attempt proofs automatically. General proof search is optional for the first MVP. The checked slice range rule is required from the start.
+- The verifier [attempts proofs automatically](verification-workflow.md#proof-automation) and lets users complete open goals in Lean. Automatic and handwritten proofs use the same audit.
 - Initially trust the translation of Go and its specifications to Lean, disclose that dependency in verification results, and plan to reduce it.
 - The design must plan for later concurrency support using a permission/separation-logic approach, with Gobra as an inspiration.
 

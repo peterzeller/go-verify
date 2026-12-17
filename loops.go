@@ -90,7 +90,10 @@ func (t *translation) matchLoops() {
 			fail(invalid, a.pos, "duplicate binding for %s", t.pos(st))
 		}
 		t.annotations[st] = a
-		t.sites = append(t.sites, "loop "+t.pos(st).String()+" contract "+a.pos.String())
+		t.sites = append(t.sites, "loop "+a.selector.String()+" at "+t.pos(st).String()+" contract "+a.pos.String())
+		for _, clause := range a.clauses {
+			t.sites = append(t.sites, strings.Join(strings.Fields(clause), " "))
+		}
 	}
 	for _, st := range loops {
 		if t.annotations[st] == nil {

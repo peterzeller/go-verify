@@ -1,0 +1,97 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Only the compiled library is shared between packages. Each traversal
+// re-translates the program and checks the theorem in a fresh directory.
+func TestAutomaticProofs(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Lean integration")
+	}
+	c := checker{automatic: true, visiting: map[string]bool{}}
+	defer func() {
+		if c.tmp != "" {
+			os.RemoveAll(c.tmp)
+		}
+	}()
+	for _, tc := range []struct{ pkg, name string }{
+		{"first", "First"}, {"values", "Move"}, {"values", "Replace"},
+		{"indexed", "Min"}, {"ranged", "Min"}, {"values", "MoveAll"},
+		{"overflow", "Next"}, {"values", "FirstPoint"}, {"values", "Tail"}, {"values", "Twice64"},
+	} {
+		t.Run(tc.pkg+"/"+tc.name, func(t *testing.T) {
+			path := fixture(t, tc.pkg)
+			c.src = load(path, "")
+			c.checked = map[string][]string{}
+			_, proof := c.src.paths(tc.name)
+			// A broken user proof cannot contribute to an automatic result.
+			const edited = "import Generated\n-- editing\ntheorem verified :"
+			write(proof, edited)
+			expect(t, verified, "", func() {
+				if open := c.check(tc.name); len(open) != 0 {
+					t.Fatal(open)
+				}
+			})
+			if contents(t, proof) != edited {
+				t.Fatal("automatic search changed a user proof")
+			}
+		})
+	}
+
+	for _, tc := range []struct{ pkg, name, ext, from, to, fragment string }{
+		{"first", "First", "goverify", "borrows read(xs)", "", "permission"},
+		{"first", "First", "goverify", "result == xs[0]", "result == 0", "property"},
+		{"indexed", "Min", "go", "i++", "", "decreases"},
+	} {
+		t.Run("reject/"+tc.fragment, func(t *testing.T) {
+			path := fixture(t, tc.pkg)
+			edit(t, filepath.Join(path, "example."+tc.ext), tc.from, tc.to)
+			c.src = load(path, "")
+			c.checked = map[string][]string{}
+			d := diagnose(func() { c.check(tc.name) })
+			if d.status != unproved || !strings.Contains(d.text, "unsolved goals") ||
+				!strings.Contains(d.text, tc.fragment) || !strings.Contains(d.text, "example.go:") ||
+				!strings.Contains(d.text, "example.goverify:") {
+				t.Fatalf("missing proof diagnostic (%d): %s", d.status, d.text)
+			}
+		})
+	}
+}
+
+func TestProveCommand(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Lean integration")
+	}
+	path := t.TempDir()
+	write(filepath.Join(path, "example.go"), `package example
+func Increment(x int) int {
+    y := next(x)
+    return y
+}
+func next(x int) int { return x }`)
+	write(filepath.Join(path, "example.goverify"), `package example
+func Increment(x int) int { assumes next ensures result == x + 1 }
+func next(x int) int { ensures result == x + 1 }`)
+	expect(t, verified, "", func() {
+		if got := run([]string{"prove", "--func", "Increment", path}); got != conditional {
+			t.Fatalf("unproved assumption: got %s", statuses[got])
+		}
+	})
+	for _, name := range []string{"Increment", "next"} {
+		if contents(t, filepath.Join(path, "proofs", name+".lean")) != skeleton {
+			t.Fatalf("missing editable automatic proof for %s", name)
+		}
+	}
+	edit(t, filepath.Join(path, "example.go"), "return x }", "return x + 1 }")
+	load(path, "").generate("next")
+	expect(t, verified, "", func() {
+		if got := run([]string{"check", "--func", "Increment", path}); got != verified {
+			t.Fatalf("rechecking generated proofs: got %s", statuses[got])
+		}
+	})
+}

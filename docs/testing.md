@@ -99,4 +99,4 @@ Lean receives the same entry data as Go, including bit patterns and slice metada
 | 5 | Tool or worker failure |
 | 6 | `INCONCLUSIVE` because no case qualified, coverage was incomplete, or a time or step limit was reached |
 
-If no input qualified, check the per-clause discard counts. A narrow domain might simply need a handpicked `--case`. A successful test leaves every proof obligation open. Use `generate` and `check` to prove total correctness under the [stated trust assumptions](../README.md#scope-and-trust).
+If no input qualified, check the per-clause discard counts. A narrow domain might simply need a handpicked `--case`. A successful test leaves every proof obligation open. Use `prove` for automatic proof search or `generate` and `check` for a saved proof of total correctness under the [stated trust assumptions](../README.md#scope-and-trust).
