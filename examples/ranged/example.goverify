@@ -1,0 +1,16 @@
+package example
+
+pred isMin(xs []int, m int) {
+    return exists x in xs { x == m } &&
+           forall x in xs { m <= x }
+}
+
+func Min(xs []int) int {
+    requires len(xs) > 0
+    borrows read(xs)
+    ensures isMin(xs, result)
+
+    loop 1 {
+        invariant isMin(xs[:max(1, completed)], m)
+    }
+}

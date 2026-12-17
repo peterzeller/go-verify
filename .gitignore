@@ -1,0 +1,4 @@
+/go-verify
+**/.goverify/
+*.olean
+*.ilean

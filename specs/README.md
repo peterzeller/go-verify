@@ -1,6 +1,6 @@
 # Go verification tool specification
 
-Status: initial working draft. This directory records requirements and design decisions as they are discussed. No implementation is requested yet.
+This directory records the design decisions and proposed milestones. See the [MVP guide](../README.md) for the implemented subset, examples, and test commands.
 
 ## Confirmed requirements
 

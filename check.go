@@ -1,0 +1,123 @@
+package main
+
+import (
+	"bytes"
+	_ "embed"
+	"errors"
+	"go/token"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+// A separate module checks the expected type independently of the proof
+// script's local notation, and audits the transitive dependency graph.
+//
+//go:embed lean/Audit.lean
+var audit string
+
+//go:embed lean-toolchain
+var toolchain string
+
+type checker struct {
+	src      *source
+	tmp      string
+	visiting map[string]bool
+	checked  map[string][]string
+}
+
+func compile(dir, mod string, status int, imports ...string) {
+	cmd := exec.Command("lean", "-o", mod+".olean", mod+".lean")
+	cmd.Dir = dir
+	paths := append([]string{dir}, imports...)
+	cmd.Env = append(os.Environ(), "LEAN_PATH="+strings.Join(paths, string(os.PathListSeparator)))
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		var ex *exec.ExitError
+		if !errors.As(err, &ex) || ex.ExitCode() != 1 {
+			status = failure
+		}
+		fail(status, token.Position{}, "lean %s: %v\n%s", mod, err, out)
+	}
+	// A successful process exit alone is insufficient. Every invocation
+	// must produce a new compiled module in its private directory.
+	info, err := os.Stat(filepath.Join(dir, mod+".olean"))
+	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+		fail(failure, token.Position{}, "lean did not produce %s.olean", mod)
+	}
+}
+
+// Compile the library once per traversal, but keep each theorem, program
+// and audit in a fresh directory. Helpers cannot inherit a caller's files.
+func (c *checker) prove(a artifact, proof string, user []byte) {
+	if c.tmp == "" {
+		dir, err := os.MkdirTemp("", "go-verify-")
+		must(err)
+		c.tmp = dir
+		write(filepath.Join(dir, "lean-toolchain"), toolchain)
+		write(filepath.Join(dir, "GoVerify.lean"), library)
+		compile(dir, "GoVerify", failure)
+	}
+	dir, err := os.MkdirTemp(c.tmp, "proof-")
+	must(err)
+	write(filepath.Join(dir, "Generated.lean"), a.module())
+	write(filepath.Join(dir, "Proof.lean"), string(user))
+	write(filepath.Join(dir, "Audit.lean"), audit)
+	compile(dir, "Generated", failure, c.tmp)
+	d := diagnose(func() {
+		compile(dir, "Proof", unproved, c.tmp)
+		compile(dir, "Audit", unproved, c.tmp)
+	})
+	if d.status != 0 {
+		fail(d.status, token.Position{}, "%s\n%s", strings.Join(a.sites, "\n"), strings.ReplaceAll(d.text, "Proof.lean", proof))
+	}
+}
+
+func (c *checker) check(name string) []string {
+	if c.visiting[name] {
+		fail(unsupported, token.Position{}, "cyclic helper dependency at %s", name)
+	}
+	if out, ok := c.checked[name]; ok {
+		return out
+	}
+	c.visiting[name] = true
+	defer delete(c.visiting, name)
+	a := c.src.translate(name)
+	dir, proof := c.src.paths(name)
+	files := a.outputs()
+	for _, file := range files {
+		path := filepath.Join(dir, file.name)
+		data, err := os.ReadFile(path)
+		if err != nil || !bytes.Equal(data, []byte(file.data)) {
+			status := invalid
+			if len(c.visiting) > 1 {
+				status = unproved
+			}
+			fail(status, token.Position{}, "%s missing or stale, regenerate %s", path, name)
+		}
+	}
+	user, err := os.ReadFile(proof)
+	if err != nil {
+		fail(unproved, token.Position{}, "%s: %v", proof, err)
+	}
+	c.prove(a, proof, user)
+	var open []string
+	for _, dep := range a.deps {
+		var rest []string
+		d := diagnose(func() { rest = c.check(dep.name) })
+		if d.status != 0 {
+			if !dep.assumed || d.status == failure {
+				fail(d.status, token.Position{}, "dependency %s: %s", dep.name, d.text)
+			}
+			open = append(open, dep.name+" (assumed, no accepted proof)")
+		} else if len(rest) > 0 {
+			if !dep.assumed {
+				fail(unproved, token.Position{}, "dependency %s is conditional: %s", dep.name, strings.Join(rest, ", "))
+			}
+			open = append(open, dep.name+" via "+strings.Join(rest, ", "))
+		}
+	}
+	c.checked[name] = open
+	return open
+}
