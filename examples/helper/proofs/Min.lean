@@ -1,37 +1,40 @@
 import Generated
 open GV
+set_option maxHeartbeats 1500000
 
 theorem verified : TotalCorrect program := by
   go_conditions program
-  rename_i v o s fits heap sz access deps
-  intro nonempty
-  refine ⟨⟨nonempty, access 0 nonempty⟩, ?initial, ?loop⟩
-  case initial =>
-    have one := List.take_succ_eq_append_getElem nonempty
-    simp [one, atIndex, List.getElem?_eq_getElem nonempty]
-    omega
-  case loop =>
-    intro t _ lower upper x hx eq minOld _
+  rename_i w a o valid access deps
+  intro h
+  have fits := Nat.lt_of_le_of_lt a.1.fits.1 a.1.fits.2.2.1
+  refine ⟨⟨h,access 0 h⟩, ?_, ?_⟩
+  · have one : (1:Int) ≤ a.1.size := by omega
+    have share : 0 < w.own (a.1.id,a.1.offset) := access 0 h
+    simp [Slice.get, one, share]
+    <;> omega
+  · intro m i _ lo hi x hx eq minOld _
     constructor
     · intro guard
-      obtain ⟨idx, inc, next, bounds⟩ := index_step fits lower guard
+      obtain ⟨idx, inc, next, bounds⟩ := index_step fits lo guard
       have read := access _ idx
-      rw [inc, next, List.take_succ_eq_append_getElem idx]
-      simp only [atIndex, List.getElem?_eq_getElem idx, Option.getD_some, List.mem_append, List.mem_singleton]
-      refine ⟨⟨by omega,idx,read⟩, deps, ?call⟩
-      intro r member leOld leNew
-      simp [args, put] at member leOld leNew
-      refine ⟨⟨⟨fun _ _ => ⟨bounds, fun _ _ _ => bounds⟩, ⟨by omega, by omega⟩,
-        ?occurs, ?minimal⟩, by omega⟩, by omega⟩
-      case occurs =>
-        rcases member with h | h
-        · exact ⟨x,Or.inl hx,eq.trans h.symm⟩
-        · exact ⟨_,Or.inr rfl,h.symm⟩
-      case minimal =>
-        intro y hy
-        rcases hy with hy | rfl
-        · exact Int.le_trans leOld (minOld y hy)
+      have access' : ∀ j, j < i.toInt.toNat+1 → 0 < w.own (a.1.id, a.1.offset + j) :=
+        fun j hj => access _ (by omega)
+      rw [inc, next]
+      have safe := And.intro bounds.1 (And.intro bounds.2 access')
+      refine ⟨⟨by omega,idx,read⟩, deps, trivial, ⟨trivial,rfl⟩, ?_⟩
+      intro r _ post
+      simp [helper0, eval, both, either] at post
+      obtain ⟨member, leOld, leNew⟩ := post
+      refine ⟨⟨⟨fun _ _ => ⟨safe, fun _ _ _ => safe⟩,
+        ⟨by omega,bounds.2⟩, ?_, ?_⟩, by omega⟩, by omega⟩
+      · rcases member with h | h
+        · exact ⟨x,by omega,eq.trans h.symm⟩
+        · exact ⟨_,Nat.lt_succ_self _,h.symm⟩
+      · intro j hj
+        rcases Nat.lt_succ_iff_lt_or_eq.mp hj with h | rfl
+        · exact Int.le_trans leOld (minOld j h)
         · exact leNew
     · intro done
-      rw [List.take_of_length_le (prefix_complete done)] at hx minOld
-      exact ⟨⟨⟨x,hx,eq⟩,minOld⟩,access⟩
+      have done' : i.toInt.toNat = a.1.size := by omega
+      rw [done'] at hx minOld
+      exact ⟨⟨access, fun _ _ _ => access⟩, ⟨x,hx,eq⟩, minOld⟩

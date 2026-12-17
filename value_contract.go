@@ -1,0 +1,141 @@
+package main
+
+import (
+	"go/ast"
+	"go/token"
+	"go/types"
+
+	"github.com/peterzeller/go-verify/internal/ir"
+)
+
+// Translate parsed contract nodes to Go ASTs in a separate lexical scope.
+// Go resolves selectors, operator overloads and untyped constants.
+// The logical intrinsics are identified by object identity after checking.
+type valueContract struct {
+	entry      map[string]string
+	pkg        *types.Package
+	locals     valueEnv
+	intrinsics map[types.Object]string
+}
+
+func (l *logic) context() *valueContract {
+	c := &valueContract{pkg: types.NewPackage(l.src.pkg.Path(), "contract"), locals: valueEnv{}, intrinsics: map[types.Object]string{}}
+	add := func(name string, v ir.Value) {
+		obj := types.NewVar(0, c.pkg, name, v.Type)
+		c.pkg.Scope().Insert(obj)
+		c.locals[obj] = v
+	}
+	for name, value := range l.locals {
+		add(name, value)
+	}
+	if l.old {
+		c.entry = map[string]string{}
+		for i, p := range l.binding.d.params {
+			if _, bound := l.locals[p.name].Node.(ir.Bound); bound {
+				continue
+			}
+			name := "$entry" + p.name
+			c.entry[p.name] = name
+			sig := l.src.info.Defs[l.binding.fn.Name].Type().(*types.Signature)
+			add(name, ir.Value{Type: sig.Params().At(i).Type(), Node: ir.Input(i)})
+		}
+	}
+	for name, n := range map[string]int{"has": 1, "sameBits": 2} {
+		args := make([]*types.Var, n)
+		for i := range args {
+			args[i] = types.NewVar(0, c.pkg, "", types.Universe.Lookup("any").Type())
+		}
+		result := types.NewVar(0, c.pkg, "", types.Typ[types.Bool])
+		f := types.NewFunc(0, c.pkg, name, types.NewSignatureType(nil, nil, nil, types.NewTuple(args...), types.NewTuple(result), false))
+		c.pkg.Scope().Insert(f)
+		c.intrinsics[f] = name
+	}
+	return c
+}
+
+func (c *valueContract) contractAST(x *expr, old bool) ast.Expr {
+	if x == nil {
+		return nil
+	}
+	arg := func(i int) ast.Expr { return c.contractAST(x.args[i], old) }
+	switch x.form {
+	case nameExpr:
+		if old {
+			if entry, ok := c.entry[x.text]; ok {
+				return ast.NewIdent(entry)
+			}
+			if obj := c.pkg.Scope().Lookup(x.text); obj != nil {
+				if _, bound := c.locals[obj].Node.(ir.Bound); !bound {
+					fail(invalid, x.pos, "%s is unavailable at entry", x.text)
+				}
+			}
+		}
+		return ast.NewIdent(x.text)
+	case literalExpr:
+		return &ast.BasicLit{Kind: x.tok, Value: x.text}
+	case unaryExpr:
+		return &ast.UnaryExpr{Op: x.tok, X: arg(0)}
+	case binaryExpr:
+		return &ast.BinaryExpr{X: arg(0), Op: x.tok, Y: arg(1)}
+	case implicationExpr:
+		return &ast.BinaryExpr{X: &ast.UnaryExpr{Op: token.NOT, X: arg(0)}, Op: token.LOR, Y: arg(1)}
+	case fieldExpr:
+		return &ast.SelectorExpr{X: arg(0), Sel: ast.NewIdent(x.text)}
+	case indexExpr:
+		return &ast.IndexExpr{X: arg(0), Index: arg(1)}
+	case prefixExpr:
+		return &ast.SliceExpr{X: arg(0), High: arg(1)}
+	case subSliceExpr:
+		return &ast.SliceExpr{X: arg(0), Low: arg(1), High: arg(2)}
+	case callExpr:
+		if x.text == "old" {
+			if old || c.entry == nil || len(x.args) != 1 {
+				fail(invalid, x.pos, "old expects one expression in a write invariant or postcondition")
+			}
+			return c.contractAST(x.args[0], true)
+		}
+		call := &ast.CallExpr{Fun: ast.NewIdent(x.text)}
+		if x.text == "has" {
+			if len(x.args) != 2 {
+				fail(invalid, x.pos, "has needs a map and key")
+			}
+			call.Args = []ast.Expr{&ast.IndexExpr{X: arg(0), Index: arg(1)}}
+		} else {
+			for _, a := range x.args {
+				call.Args = append(call.Args, c.contractAST(a, old))
+			}
+		}
+		return call
+	}
+	fail(unsupported, x.pos, "logical quantifier outside a formula")
+	return nil
+}
+
+func (l *logic) atom(x *expr, want types.Type) ir.Value {
+	c := l.context()
+	e := c.contractAST(x, false)
+	info := typeInfo()
+	if err := c.checkClause(e, &info, want); err != nil {
+		fail(invalid, x.pos, "contract expression: %v", err)
+	}
+	v := valueBuilder{info: &info, position: func(ast.Node) token.Position { return x.pos }, intrinsics: c.intrinsics}
+	return v.expr(e, c.locals)
+}
+
+// Type-check a synthetic declaration to use the same machine sizes as
+// the package loader. types.CheckExpr alone uses the default int width.
+func (c *valueContract) checkClause(e ast.Expr, info *types.Info, want types.Type) error {
+	var target ast.Expr
+	if want != nil {
+		c.pkg.Scope().Insert(types.NewTypeName(0, c.pkg, "$arg", want))
+		target = ast.NewIdent("$arg")
+	}
+	files := token.NewFileSet()
+	file := files.AddFile("contract", -1, 2)
+	decl := &ast.GenDecl{Tok: token.VAR, TokPos: file.Pos(1), Specs: []ast.Spec{
+		&ast.ValueSpec{Type: target, Names: []*ast.Ident{ast.NewIdent("_")}, Values: []ast.Expr{e}},
+	}}
+	f := &ast.File{Name: ast.NewIdent(c.pkg.Name()), Package: file.Pos(0), FileStart: file.Pos(0), FileEnd: file.Pos(2), Decls: []ast.Decl{decl}}
+	cfg := types.Config{Sizes: goSizes()}
+	return types.NewChecker(&cfg, files, c.pkg, info).Files([]*ast.File{f})
+}

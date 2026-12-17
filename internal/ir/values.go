@@ -1,0 +1,142 @@
+package ir
+
+import (
+	"go/constant"
+	"go/token"
+	"go/types"
+)
+
+// Program carries the checked Go types through to the indexed Lean
+// syntax GV.Expr and GV.Cmd. Arguments use signature order. Local IDs are fresh
+// for each assignment, so the postcondition can still see the entry state.
+type Program struct {
+	*Contract
+	Body    Cmd
+	Helpers []*Contract
+}
+type Contract struct {
+	Signature *types.Signature
+	Writable  bool
+	Borrows   []int
+	Pre, Post Value
+}
+
+type Value struct {
+	Type types.Type
+	Node ValueNode
+}
+
+type ValueNode interface{ valueNode() }
+type Input int
+type Result struct{}
+type Local uint
+type Const struct{ V constant.Value }
+type Zero struct{}
+type Unary struct {
+	Op token.Token
+	X  Value
+}
+type Binary struct {
+	Op   token.Token
+	X, Y Value
+}
+type Select struct {
+	X     Value
+	Field int
+}
+type Record struct{ Fields []Value }
+type Access struct {
+	X, Index Value
+	Presence bool
+}
+type Reslice struct {
+	X, Low Value
+	High   *Value
+}
+type Builtin uint8
+
+const (
+	LengthOf Builtin = iota
+	CapacityOf
+	RealPart
+	ImagPart
+	ComplexOf
+	Convert
+	Maximum
+	SameBits
+	IsNil
+)
+
+type ApplyBuiltin struct {
+	Op   Builtin
+	Args []Value
+}
+
+func (Input) valueNode()        {}
+func (Result) valueNode()       {}
+func (Local) valueNode()        {}
+func (Const) valueNode()        {}
+func (Zero) valueNode()         {}
+func (Unary) valueNode()        {}
+func (Binary) valueNode()       {}
+func (Select) valueNode()       {}
+func (Record) valueNode()       {}
+func (Access) valueNode()       {}
+func (Reslice) valueNode()      {}
+func (ApplyBuiltin) valueNode() {}
+
+// A StoreUpdate returns the new state of the sole writable parameter.
+// For a struct pointer the replacement is a whole value, so Index is nil.
+type StoreUpdate struct {
+	Root        Value
+	Index       *Value
+	Replacement Value
+}
+type Deref struct{ Root Value }
+
+func (StoreUpdate) valueNode() {}
+func (Deref) valueNode()       {}
+
+type Continue struct{ State Value }
+type Early struct{ Return Value }
+type Counter struct{ ID Local }
+
+func (Continue) valueNode() {}
+func (Early) valueNode()    {}
+func (Counter) valueNode()  {}
+
+// Quantification binds fresh locals in the same expression trees as Go.
+type Quantifier struct {
+	All, Indices bool
+	Binder       Local
+	Slice, Body  Value
+	Count        *Value
+}
+type ForallPred struct {
+	Binder Local
+	Arg    types.Type
+	Body   Value
+}
+type Apply struct {
+	Predicate Local
+	Arg       Value
+}
+type Mathematical struct{ X Value }
+type MathBinary struct {
+	Op   token.Token
+	X, Y Value
+}
+type Number struct{ N constant.Value }
+type Frame struct{ Entry, Current Value }
+
+func (Quantifier) valueNode()   {}
+func (ForallPred) valueNode()   {}
+func (Apply) valueNode()        {}
+func (Mathematical) valueNode() {}
+func (MathBinary) valueNode()   {}
+func (Number) valueNode()       {}
+func (Frame) valueNode()        {}
+
+type Bound Local
+
+func (Bound) valueNode() {}

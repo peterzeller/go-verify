@@ -97,8 +97,12 @@ func run(args []string) int {
 	for _, req := range binding.d.input {
 		fmt.Println("Requires", strings.Join(strings.Fields(req), " "))
 	}
-	if binding.d.borrow != "" {
-		fmt.Printf("Borrows read(%s)\n", binding.d.borrow)
+	for _, borrow := range binding.d.borrows {
+		mode := "read"
+		if borrow == binding.d.write {
+			mode = "write"
+		}
+		fmt.Printf("Borrows %s(%s)\n", mode, borrow)
 	}
 	for _, post := range binding.d.output {
 		fmt.Println("Ensures", strings.Join(strings.Fields(post), " "))

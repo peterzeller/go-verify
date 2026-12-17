@@ -1,41 +1,104 @@
-# How translation and proof checking work
+# Architecture and Lean semantics
 
-The command has two inputs for each target, a Go declaration and a contract. Both reach the same typed program representation before any Lean is printed.
+Every function has one proof target, `theorem verified : TotalCorrect program`. **The property is defined in terms of execution.** For example, the proof of [MoveAll](../examples/values/proofs/MoveAll.lean) covers a terminating traversal of a slice, permission to read and write each element, and the final values of both fields of every point.
 
-| Stage | Responsibility | Main files |
-| --- | --- | --- |
-| Go frontend | Parse the package with `go/parser`, type-check it with `go/types` and 32-bit sizes, and resolve each `go/ast` identifier using its `types.Object` | [source.go](../source.go), [translate.go](../translate.go) |
-| Contract frontend | Tokenize with `go/scanner`, parse declarations and expressions with precedence, then resolve names and types in lexical scopes | [parser.go](../parser.go), [contract.go](../contract.go) |
-| Loop matching | Match structured selectors to Go statement nodes and reject ambiguous or missing bindings | [loops.go](../loops.go) |
-| Typed program | Represent words, mathematical integers, formulas and commands with distinct Go node families | [internal/ir](../internal/ir/ast.go) |
-| Lean output | Render those nodes as constructor applications, keeping layout separate from meaning | [internal/lean](../internal/lean/print.go), [generate.go](../generate.go) |
-| Proof checking | Compile the library, program, proof and audit with Lean. Track helper premises and their verdicts | [check.go](../check.go), [GoVerify.lean](../lean/GoVerify.lean), [Audit.lean](../lean/Audit.lean) |
+The theorem refers to the **translated** Go function. Lean checks the reasoning from the translation to the property. Faithful translation and the correspondence of the modeled operations to Go remain trusted.
 
-## Follow one read
+## Overview
 
-In `return xs[0]`, Go resolves `xs` to the input slice object. The translator constructs an `ir.Return` containing an `ir.Read` whose index is `ir.Lit(0)`. A shadowing variable with the same spelling has a different object. Contract indexing constructs the same kind of read after checking the base and index types.
-
-The printer serializes the command as `(.ret (.read (.lit 0)))`. It only emits fixed constructor names, numeric literals, booleans and module scaffolding. No Go or contract identifiers are interpolated as Lean code. Source positions for diagnostics come from the current input. The manifest keeps track of contract selection and helper assumptions separately.
-
-During `check`, Lean parses the module, elaborates `program : GV.Program` and checks its types. The Go representation models the verifier's domain-specific syntax. Lean itself handles general Lean syntax, including the handwritten proof. The Lean function `vc` derives bounds and read-permission obligations. The theorem `sound` links these obligations to finite execution under `Finishes`. The user proves `TotalCorrect program`.
-
-## Keep proofs stable
-
-A proof imports `Generated`. Each target gets its own generated directory and a fresh compilation directory, so the import and theorem names can stay fixed. Only the compiled library is shared between checks of a caller and its helpers. The checker recomputes the outputs and rejects stale or edited inputs. It never uses an existing project `.olean` as proof evidence.
-
-Go locals and quantified binders get fresh slots per translation. The numbers are implementation details. Use hypotheses to infer the relevant values in a proof. For example, the indexed [Min proof](../examples/indexed/proofs/Min.lean) uses the loop invariant and guard.
-
-```lean
-obtain ⟨idx, inc, next, bounds⟩ := index_step fits lower guard
+```mermaid
+flowchart TD
+    G["Go source"] --> T["Go parser and type checker"]
+    S[".goverify contract"] --> L["Contract parser and logical bindings"]
+    T --> IR["Typed expressions and commands"]
+    L --> IR
+    IR --> P["Generated.lean · program"]
+    P --> C["GV.TotalCorrect program"]
+    E["Operational semantics · Finishes"] --> C
+    P --> VC["Verification conditions · vc"]
+    VC --> U["User proof · proofs/Name.lean"]
+    U --> V["sound and verify"]
+    V --> C
+    C --> A["Audit theorem type and transitive axioms"]
 ```
 
-This obtains the read bound and facts about the increment even when a new local shifts the index to another slot. A different guard or measure can require a different proof. The checker always rechecks the theorem.
+All supported types use this path. The same loop rule applies when an iteration changes an integer accumulator, a struct field in a backing array or an entry in a map.
+
+| Responsibility | Code |
+| --- | --- |
+| Load one Go package, parse files, resolve identifiers and type-check with 32-bit sizes | [source.go](../source.go), [value_types.go](../value_types.go) |
+| Parse contract syntax, bind predicates and check Go expressions in the relevant scope | [parser.go](../parser.go), [contract.go](../contract.go), [value_contract.go](../value_contract.go) |
+| Translate statements, match loop annotations and link direct calls | [translate.go](../translate.go), [value_translate.go](../value_translate.go), [loops.go](../loops.go) |
+| Represent typed expressions separately from control flow | [values.go](../internal/ir/values.go), [command.go](../internal/ir/command.go) |
+| Map nodes to Lean constructor applications and wrap long terms | [Lean printer](../internal/lean/values.go), [term layout](../internal/lean/print.go) |
+| Generate artifacts, rebuild modules and check helper dependencies | [generate.go](../generate.go), [check.go](../check.go) |
+
+Go identifiers are resolved by `go/types` object identity. Each assignment binds a fresh local. Only values that can change across iterations need to travel around a loop. The other bindings remain available through the enclosing scope. Generated names use fresh IDs, so renaming a Go local does not change a Lean identifier.
+
+## How to read the Lean code
+
+Start with [GoVerify.lean](../lean/GoVerify.lean) in namespace `GV`. These definitions serve different purposes.
+
+| Definitions | What they describe |
+| --- | --- |
+| `Ledger`, `Shares`, `World` | Exact fractional access to locations. A read needs a positive share. A write needs the entire capacity of that location. |
+| `Expr α`, `eval`, `safe`, `claim` | Expressions of type `α`, their values and when evaluation is allowed. A boolean claim must be safe and evaluate to true. |
+| `Ref`, `Slice`, `Dict`, `Bytes` | Typed snapshots and operations. For example, `setSlice` checks bounds and full permission, then updates the backing list at the offset plus index. |
+| `Contract A B`, `Program A B` | Input and output types, required borrows, precondition, postcondition, body and helper assumptions. A write carries the final snapshot alongside the Go result. |
+| `Cmd α`, `Stack α`, `Finishes` | Control flow and a finite derivation of the machine's steps. A stack records what to do with a result. Its last frame checks the postcondition. |
+| `TotalCorrect` | The property proved for the selected function. It uses `Finishes` and the contract. |
+| `vc`, `sound`, `verify` | Rules for deriving sufficient proof obligations and Lean theorems connecting them to execution. |
+
+### What does the theorem say?
+
+For every valid permission world, argument tuple and interpretation of the helpers satisfying the declared premises, the precondition must be safe to evaluate. If it holds, the body must finish normally and the postcondition must be safe and true. The caller retains the original permissions.
+
+Here is the definition from the library.
+
+```lean
+def TotalCorrect (p : Program A B) :=
+  ∀ w a o, Valid w.ledger w.own → p.spec.borrow w a → p.deps w o →
+    safe (p.spec.pre w a) ∧ (eval (p.spec.pre w a) = true →
+      Finishes o (p.body w a) (.halt (fun r => claim (p.spec.post w a r) ∧ p.spec.borrow w a)))
+```
+
+In this definition `w` is the immutable permission world, `a` is the input, `o` supplies the behavior of direct calls and `r` is the output. The same `w` is used throughout. The translator includes `sameView` in a write postcondition to require the same allocation identity and nil status. A slice must also retain its offset, length and capacity. The contents can change.
+
+### Why does this rule out panics and divergence?
+
+`Finishes` is inductive. Its constructors describe individual control steps, with pure expressions evaluated within each step. For example, a binding may proceed only if its right-hand side is safe. A guard for an invalid index cannot be satisfied. Even a discarded read needs this evidence. An infinite loop has no finite derivation ending at the final stack frame.
+
+Consider `return xs[0]`. The program contains a `Cmd.ret` over a typed read. `eval` supplies a mathematical value even for an invalid read. `Finishes.done` also requires `safe` for that expression. The [First proof](../examples/first/proofs/First.lean) uses the length precondition and the positive share at the first visible backing location to discharge this obligation. [PermissionTests.lean](../lean/PermissionTests.lean) exercises the execution rules directly.
+
+### Where do the proof obligations come from?
+
+`vc w o c q` computes sufficient conditions for command `c` to finish with a value satisfying `q`. The theorem `sound` proves that these conditions, together with a valid continuation, imply `Finishes`. The theorem `verify` applies that result with the function's postcondition as the continuation. This separation lets proof tactics change while the semantic target stays fixed.
+
+- A loop's invariant and measure guide the proof. The execution rules use the guard and body to choose the next step. A false invariant or a faulty measure cannot make the machine exit.
+- `sound` uses strong induction on the nonnegative measure. Every back edge must decrease it. `rangeLoop` supplies the initial slice length minus a hidden iteration counter. An indexed loop takes its measure from the contract.
+- A loop body returns either the next state or an early function result. `resume` continues the loop or propagates the result up the stack. [FirstPoint](../examples/values/proofs/FirstPoint.lean) uses an early return and a predicate quantified over structs.
+- A call uses an interpretation satisfying `Meets`. The caller establishes the helper's precondition and borrow, then handles every permitted result. The driver checks the corresponding helper separately. An explicit unresolved assumption yields `CONDITIONAL`. [MoveTwice](../examples/values/proofs/MoveTwice.lean) uses the snapshot returned by the first call as input to the second.
+
+### Follow a write through a loop
+
+In [MoveAll](../examples/values/example.go), `points[i].X += delta` selects one field by its resolved position in `Point`. The translation builds a new value with the updated X and the previous Y, then updates one backing cell. The next iteration sees that snapshot. `old(points[j].X)` in the [contract](../examples/values/example.goverify) still refers to the entry snapshot.
+
+The loop invariant describes two parts of the slice. Before `completed`, X has increased by the requested delta. From `completed` onward, X still has its entry value. Y is unchanged throughout. The proof splits on whether the observed index is the one written, uses the list update rules and derives the final property when the counter reaches the original length.
+
+## Generated files and the proof audit
+
+- `.goverify/Name/GoVerify.lean` is the embedded semantics and proof library. `Generated.lean` imports it and defines the specialized `program` and any helper contracts.
+- `proofs/Name.lean` imports `Generated` and proves `verified`. Generation creates a missing proof once. Try `go_verify program` for automatic simplification, `go_conditions program` to work on the combined goal, or `go_obligations program` to split the verification rule into named goals.
+- `check` compares the current translation and manifest with the generated files, then compiles fresh modules. [Audit.lean](../lean/Audit.lean) independently requires `verified` at `GV.TotalCorrect program` and checks its transitive axioms. Only `propext`, `Classical.choice` and `Quot.sound` are allowed.
+
+Regenerate after a source edit and check the existing proof first. The [regeneration tests](../regeneration_test.go) cover temporary variables and changes to loop syntax. [The field update test](../values_test.go) checks the original proof after introducing a temporary and changing the assignment to `p.X += step`.
+
+## Scope of the guarantee
+
+The correspondence between Go, contracts and generated syntax, helper linking and the toolchain remain trusted. Typed nodes catch category errors. A reversed comparison or omitted instruction in the translator could still change the meaning. The [trust reduction plan](../specs/soundness-and-scope.md#trust-model) covers this distinction.
+
+The model considers sequential calls at function entry. It uses snapshots and a single writable root. Independent read-only snapshots and map entry lists can describe more states than a concrete Go execution, which can make a theorem harder to prove. See [types and updates](values.md) for supported operations, alias restrictions and floating-point assumptions.
 
 ## Extending the language
 
-1. Decide the Go and contract typing rules. Cover name resolution and failure cases in [structural tests](../ast_test.go).
-2. If the operation is new to the model, add its typed node and the corresponding Lean constructor. Define its behavior, safety conditions and any required verification rule. Update the soundness proof.
-3. Add the constructor mapping in the printer. Test an executable example with Lean and a mutation that must fail. Include an [edit-and-regenerate test](../regeneration_test.go) when changing a proof interface.
-4. Update the [language reference](goverify.md) and run the [full suite](../README.md#test).
-
-The translator and its faithful correspondence to Go remain trusted. Typed nodes catch category mistakes, such as a formula used as an index. They cannot detect a dropped branch or reversed comparison. See the [trust reduction plan](../specs/soundness-and-scope.md#trust-model).
+Add typing rules and [structural tests](../ast_test.go), then the corresponding IR and Lean constructors or operations. Define execution first. For a new command, extend `vc` and the proof of `sound`. Add an example, a checked proof, a nearby failure case and a regeneration test when the proof interface changes. Update the [language reference](goverify.md) and run the [full suite](../README.md#test).

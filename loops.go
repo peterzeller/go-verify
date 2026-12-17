@@ -2,8 +2,14 @@ package main
 
 import (
 	"go/ast"
+	"go/token"
+	"go/types"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/peterzeller/go-verify/internal/ir"
 )
 
 // Exactly one field is set, so a comment name never collides with a variable.
@@ -91,4 +97,149 @@ func (t *translation) matchLoops() {
 			fail(invalid, t.pos(st), "missing loop contract")
 		}
 	}
+}
+
+// Carry only assigned objects across the back edge. Others are lexical
+// captures. Go object identity distinguishes shadowing, including in an init.
+func (v *valueBuilder) carried(st ast.Stmt, env valueEnv) []types.Object {
+	changed := map[types.Object]bool{}
+	mark := func(x ast.Expr) {
+		switch a := ast.Unparen(x).(type) {
+		case *ast.Ident:
+			changed[v.info.ObjectOf(a)] = true
+		case *ast.SelectorExpr:
+			if id, ok := a.X.(*ast.Ident); ok {
+				changed[v.info.ObjectOf(id)] = true
+			}
+		}
+	}
+	if v.writable != nil {
+		changed[v.writable] = true
+	}
+	ast.Inspect(st, func(n ast.Node) bool {
+		switch a := n.(type) {
+		case *ast.AssignStmt:
+			for _, x := range a.Lhs {
+				mark(x)
+			}
+		case *ast.IncDecStmt:
+			mark(a.X)
+		}
+		return true
+	})
+	var out []types.Object
+	for obj := range changed {
+		if _, ok := env[obj]; ok && obj != nil {
+			out = append(out, obj)
+		}
+	}
+	slices.SortFunc(out, func(a, b types.Object) int { return int(a.Pos() - b.Pos()) })
+	return out
+}
+
+func stateOf(objects []types.Object, env valueEnv) ir.Value {
+	fields := make([]ir.Value, len(objects))
+	for i, x := range objects {
+		fields[i] = env[x]
+	}
+	return record(fields)
+}
+
+func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, rest []ast.Stmt, env valueEnv) ir.Cmd {
+	spec := v.annotations[st]
+	objects := v.carried(st, env)
+	l := ir.Loop{State: v.fresh(), Counter: v.fresh(), Init: stateOf(objects, env)}
+	head := maps.Clone(env)
+	for i, obj := range objects {
+		head[obj] = project(ir.Value{Node: l.State}, i, obj.Type())
+	}
+	logic := newLogic(v.source, v.binding, false)
+	logic.locals = map[string]ir.Value{}
+	scope := v.info.Scopes[v.fn.Type].Innermost(block.Lbrace)
+	for obj, value := range head {
+		if obj == nil || obj.Name() == "_" {
+			continue
+		}
+		_, visible := scope.LookupParent(obj.Name(), block.Lbrace)
+		if visible == obj {
+			logic.locals[obj.Name()] = value
+		}
+	}
+	logic.old = v.writable != nil
+	bodyEnv := maps.Clone(head)
+	statements := block.List
+	type rangeBinding struct {
+		obj   types.Object
+		value ir.Value
+	}
+	var bindRange []rangeBinding
+	switch x := st.(type) {
+	case *ast.ForStmt:
+		if spec.measure == nil {
+			fail(invalid, spec.pos, "indexed loop needs decreases")
+		}
+		l.Test = boolLiteral(true)
+		if x.Cond != nil {
+			l.Test = v.expr(x.Cond, head)
+		}
+		if post != nil {
+			statements = slices.Concat(statements, []ast.Stmt{post})
+		}
+		l.Measure = logic.measure(spec.measure)
+	case *ast.RangeStmt:
+		if spec.measure != nil {
+			fail(invalid, spec.pos, "range has a fixed measure")
+		}
+		id, ok := ast.Unparen(x.X).(*ast.Ident)
+		if !ok || (x.Key != nil && x.Tok != token.DEFINE) {
+			v.reject(x, "expected a range declaration over a slice variable")
+		}
+		src := v.expr(id, env)
+		sl, ok := src.Type.Underlying().(*types.Slice)
+		if !ok {
+			v.reject(x, "expected a slice range")
+		}
+		l.Range = &src
+		counter := ir.Value{Type: types.Typ[types.Int], Node: ir.Counter{ID: l.Counter}}
+		logic.locals["completed"] = counter
+		for i, node := range []ast.Expr{x.Key, x.Value} {
+			if node == nil {
+				continue
+			}
+			name := node.(*ast.Ident)
+			if name.Name == "_" {
+				continue
+			}
+			value := counter
+			if i == 1 {
+				current := src
+				if v.info.ObjectOf(id) == v.writable {
+					current = head[v.writable]
+				}
+				value = ir.Value{Type: sl.Elem(), Node: ir.Access{X: current, Index: counter}}
+			}
+			bindRange = append(bindRange, rangeBinding{v.info.Defs[name], value})
+		}
+	}
+	l.Invariant = logic.clauses(spec.invariants)
+	if v.writable != nil {
+		frame := ir.Value{Type: types.Typ[types.Bool], Node: ir.Frame{Entry: env[v.writable], Current: head[v.writable]}}
+		l.Invariant = conjoin(frame, l.Invariant)
+	}
+	outer := v.back
+	v.back = objects
+	v.depth++
+	var bind func(int) ir.Cmd
+	bind = func(i int) ir.Cmd {
+		if i == len(bindRange) {
+			return v.block(statements, bodyEnv)
+		}
+		binding := bindRange[i]
+		return v.bind(bodyEnv, binding.obj, binding.value, func() ir.Cmd { return bind(i + 1) })
+	}
+	l.Body = bind(0)
+	v.depth--
+	v.back = outer
+	l.Exit = v.block(rest, head)
+	return l
 }

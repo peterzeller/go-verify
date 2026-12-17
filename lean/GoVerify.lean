@@ -31,27 +31,6 @@ theorem noDoubleWrite {l : Ledger} {p q r : Shares} (h : Join l p q r)
   have := h.2 a
   omega
 
--- Heap and shares are immutable in this read-only fragment.
-structure View where
-  xs : List Word
-  arrayId : Nat
-  offset : Nat
-  heap : Ledger
-  own : Shares
-
-def View.loc (v : View) (i : Nat) : Loc := (v.arrayId, v.offset + i)
-def View.fits (v : View) := v.xs.length < 2147483648
-def View.matches (v : View) :=
-  Valid v.heap v.own ∧ ∀ i (hi : i < v.xs.length), v.heap.value (v.loc i) = v.xs[i]
-def View.borrow (v : View) := ∀ i, i < v.xs.length → 0 < v.own (v.loc i)
-
-theorem read_preserves {v : View} (ok : v.matches) (b : v.borrow)
-    (i : Nat) (hi : i < v.xs.length) :
-    0 < v.own (v.loc i) ∧ v.heap.value (v.loc i) = v.xs[i] ∧ v.borrow :=
-  ⟨b i hi, ok.2 i hi, b⟩
-
-abbrev Store := Nat → Word
-def put (s : Store) (i : Nat) (x : Word) : Store := fun j => if j = i then x else s j
 def word (n : Nat) := BitVec.ofNat 32 n
 theorem signed_word {n : Nat} (h : n < 2147483648) : (word n).toInt = (n : Int) := by
   rw [word, BitVec.toInt_ofNat, Int.bmod_eq_self_of_le] <;> omega
@@ -78,300 +57,342 @@ theorem index_step {n : Nat} {i : Int} (fits : n < 2147483648)
   refine ⟨by omega, Int.bmod_eq_self_of_le (by omega) (by omega), by omega, ?_⟩
   omega
 
-theorem prefix_complete {n : Nat} {i : Int} (done : ↑n ≤ i) : n ≤ i.toNat := by
-  omega
-
-inductive E where
-  | lit (n : Nat)
-  | slot (i : Nat)
-  | len
-  | read (index : E)
-  | add (a b : E)
-  | sub (a b : E)
-  | max (a b : E)
-
-inductive MathE where
-  | signed (e : E)
-  | num (z : Int)
-  | add (a b : MathE)
-  | sub (a b : MathE)
-
-inductive F where
-  | yes
-  | eq (a b : MathE)
-  | lt (a b : MathE)
-  | le (a b : MathE)
-  | conj (a b : F)
-  | disj (a b : F)
-  | imp (a b : F)
-  | neg (a : F)
-  | every (i : Nat) (count : E) (body : F)
-  | someVal (i : Nat) (count : E) (body : F)
-  | allPred (i : Nat) (body : F)
-  | app (i : Nat) (arg : E)
-
-def atIndex (v : View) (x : Word) : Word := v.xs[x.toInt.toNat]?.getD 0
-
-def eval (v : View) (s : Store) : E → Word
-  | .lit n => word n
-  | .slot i => s i
-  | .len => word v.xs.length
-  | .read e => atIndex v (eval v s e)
-  | .add a b => eval v s a + eval v s b
-  | .sub a b => eval v s a - eval v s b
-  | .max a b => if (eval v s a).toInt < (eval v s b).toInt then eval v s b else eval v s a
-
-def safe (v : View) (s : Store) : E → Prop
-  | .read e => safe v s e ∧ 0 ≤ (eval v s e).toInt ∧
-      (eval v s e).toInt.toNat < v.xs.length ∧
-      0 < v.own (v.loc (eval v s e).toInt.toNat)
-  | .add a b | .sub a b | .max a b => safe v s a ∧ safe v s b
-  | _ => True
-
-def number (v : View) (s : Store) : MathE → Int
-  | .signed e => (eval v s e).toInt
-  | .num z => z
-  | .add a b => number v s a + number v s b
-  | .sub a b => number v s a - number v s b
-
-def defined (v : View) (s : Store) : MathE → Prop
-  | .signed e => safe v s e
-  | .num _ => True
-  | .add a b | .sub a b => defined v s a ∧ defined v s b
-
-abbrev Preds := Nat → Word → Prop
-def holds (v : View) (s : Store) (p : Preds) : F → Prop
-  | .yes => True
-  | .eq a b => number v s a = number v s b
-  | .lt a b => number v s a < number v s b
-  | .le a b => number v s a ≤ number v s b
-  | .conj a b => holds v s p a ∧ holds v s p b
-  | .disj a b => holds v s p a ∨ holds v s p b
-  | .imp a b => holds v s p a → holds v s p b
-  | .neg a => ¬ holds v s p a
-  | .every i n f => ∀ x ∈ v.xs.take (eval v s n).toInt.toNat, holds v (put s i x) p f
-  | .someVal i n f => ∃ x ∈ v.xs.take (eval v s n).toInt.toNat, holds v (put s i x) p f
-  | .allPred i f => ∀ P : Word → Prop, holds v s (fun j => if j = i then P else p j) f
-  | .app i x => p i (eval v s x)
-
-def well (v : View) (s : Store) (p : Preds) : F → Prop
-  | .yes => True
-  | .eq a b | .lt a b | .le a b => defined v s a ∧ defined v s b
-  | .conj a b => well v s p a ∧ (holds v s p a → well v s p b)
-  | .disj a b => well v s p a ∧ (¬ holds v s p a → well v s p b)
-  | .imp a b => well v s p a ∧ (holds v s p a → well v s p b)
-  | .neg a => well v s p a
-  | .every i n f | .someVal i n f =>
-    safe v s n ∧ 0 ≤ (eval v s n).toInt ∧ (eval v s n).toInt.toNat ≤ v.xs.length ∧
-    ∀ x ∈ v.xs.take (eval v s n).toInt.toNat, well v (put s i x) p f
-  | .allPred i f => ∀ P : Word → Prop, well v s (fun j => if j = i then P else p j) f
-  | .app _ x => safe v s x
-
-def truth (v : View) (s : Store) := holds v s (fun _ _ => False)
-def ready (v : View) (s : Store) := well v s (fun _ _ => False)
-def claim (v : View) (s : Store) (f : F) := ready v s f ∧ truth v s f
-structure Contract where
-  pre : F
-  borrow : Bool
-  post : F
-
--- A scalar call has no heap effects. None denotes failure to return normally.
-abbrev Calls := Nat → Word → Word → Option Word
-def args (a b : Word) : Store := put (put (fun _ => 0) 1 a) 2 b
-def Meets (v : View) (o : Calls) (id : Nat) (c : Contract) :=
-  ∀ a b, claim v (args a b) c.pre →
-    ∃ r, o id a b = some r ∧ claim v (put (args a b) 0 r) c.post
-
-inductive Cmd where
-  | skip
-  | set (i : Nat) (a : E)
-  | ret (a : E)
-  | seq (a b : Cmd)
-  | branch (test : F) (a b : Cmd)
-  | loop (test inv : F) (measure : MathE) (body : Cmd)
-  | each (k idx value : Nat) (inv : F) (body : Cmd)
-  | call (dst id : Nat) (spec : Contract) (a b : E)
-
-structure Program where
-  body : Cmd
-  contract : Contract
-  deps : List (Nat × Contract) := []
-
-def bindItem (v : View) (s : Store) (k i j : Nat) :=
-  put (put s i (word k)) j (v.xs[k]?.getD 0)
-
--- One constructor per machine step, indexed by the remaining control stack.
--- The inductive derivation is finite. Each instruction has mutually exclusive
--- successors. A stuck state, failed access or infinite execution has no proof.
-inductive Finishes (v : View) (o : Calls) (R : Word → Prop) : List Cmd → Store → Prop where
-  | ret : safe v s a → R (eval v s a) → Finishes v o R (.ret a :: k) s
-  | skip : Finishes v o R k s → Finishes v o R (.skip :: k) s
-  | seq : Finishes v o R (a :: b :: k) s → Finishes v o R (.seq a b :: k) s
-  | set : safe v s a → Finishes v o R k (put s i (eval v s a)) →
-      Finishes v o R (.set i a :: k) s
-  | yes : claim v s f → Finishes v o R (a :: k) s →
-      Finishes v o R (.branch f a b :: k) s
-  | no : ready v s f → ¬truth v s f → Finishes v o R (b :: k) s →
-      Finishes v o R (.branch f a b :: k) s
-  | enter : claim v s f → Finishes v o R (body :: .loop f inv m body :: k) s →
-      Finishes v o R (.loop f inv m body :: k) s
-  | leave : ready v s f → ¬truth v s f → Finishes v o R k s →
-      Finishes v o R (.loop f inv m body :: k) s
-  | item : n < v.xs.length → 0 < v.own (v.loc n) →
-      Finishes v o R (body :: .each (n+1) i j inv body :: k) (bindItem v s n i j) →
-      Finishes v o R (.each n i j inv body :: k) s
-  | stop : v.xs.length ≤ n → Finishes v o R k s →
-      Finishes v o R (.each n i j inv body :: k) s
-  | call : safe v s a → safe v s b → o callee (eval v s a) (eval v s b) = some r →
-      Finishes v o R k (put s i r) → Finishes v o R (.call i callee c a b :: k) s
-
--- s is the entry store. Slot 0 denotes the result. The read-only machine
--- threads the identical heap and permissions through every step, by type.
-def TotalCorrect (p : Program) :=
-  ∀ (v : View) (o : Calls) (s : Store), v.fits → v.matches →
-    (p.contract.borrow = true → v.borrow) →
-    (∀ d ∈ p.deps, Meets v o d.1 d.2) →
-    ready v s p.contract.pre ∧
-    (truth v s p.contract.pre →
-      Finishes v o (fun r => claim v (put s 0 r) p.contract.post ∧
-        (p.contract.borrow = true → v.borrow)) [p.body] s)
-
-def Inv (v : View) (s : Store) (f : F) (m : MathE) :=
-  claim v s f ∧ defined v s m ∧ 0 ≤ number v s m
-
-def iterInv (v : View) (s : Store) (n i : Nat) (inv : F) :=
-  n ≤ v.xs.length ∧ claim v (put s i (word n)) inv
-
--- Continuation-based verification conditions. Q handles fallthrough, R return.
-def vc (v : View) (o : Calls) (R : Word → Prop) :
-    Cmd → (Store → Prop) → Store → Prop
-  | .ret a, _, s => safe v s a ∧ R (eval v s a)
-  | .skip, Q, s => Q s
-  | .seq a b, Q, s => vc v o R a (vc v o R b Q) s
-  | .set i a, Q, s => safe v s a ∧ Q (put s i (eval v s a))
-  | .branch f a b, Q, s => ready v s f ∧
-      (truth v s f → vc v o R a Q s) ∧ (¬truth v s f → vc v o R b Q s)
-  | .loop f inv m body, Q, s =>
-      Inv v s inv m ∧ ∀ t, Inv v t inv m →
-        ready v t f ∧
-        (truth v t f → vc v o R body
-          (fun u => Inv v u inv m ∧ number v u m < number v t m) t) ∧
-        (¬truth v t f → Q t)
-  | .each start i j inv body, Q, s =>
-      iterInv v s start i inv ∧ ∀ n t, iterInv v t n i inv →
-        (n < v.xs.length → 0 < v.own (v.loc n) ∧
-          vc v o R body (fun u => iterInv v u (n+1) i inv) (bindItem v t n i j)) ∧
-        (v.xs.length ≤ n → Q t)
-  | .call i id c a b, Q, s =>
-      safe v s a ∧ safe v s b ∧ Meets v o id c ∧
-      claim v (args (eval v s a) (eval v s b)) c.pre ∧
-      ∀ r, claim v (put (args (eval v s a) (eval v s b)) 0 r) c.post → Q (put s i r)
-
-theorem sound (v : View) (o : Calls) (R : Word → Prop) (c : Cmd)
-    (Q : Store → Prop) (k : List Cmd) (s : Store)
-    (next : ∀ t, Q t → Finishes v o R k t)
-    (h : vc v o R c Q s) : Finishes v o R (c :: k) s := by
-  induction c generalizing Q k s with
-  | ret => exact .ret h.1 h.2
-  | skip => exact .skip (next s h)
-  | set => exact .set h.1 (next _ h.2)
-  | seq a b ha hb =>
-    exact .seq (ha _ _ s (fun t ht => hb Q k t next ht) h)
-  | branch f a b ha hb =>
-    by_cases g : truth v s f
-    · exact .yes ⟨h.1,g⟩ (ha _ _ s next (h.2.1 g))
-    · exact .no h.1 g (hb _ _ s next (h.2.2 g))
-  | call =>
-    obtain ⟨ha,hb,hm,pre,post⟩ := h
-    obtain ⟨r,hr,hp⟩ := hm _ _ pre
-    exact .call ha hb hr (next _ (post r hp))
-  | loop f inv m body ih =>
-    obtain ⟨init,step⟩ := h
-    suffices ∀ z t, Inv v t inv m → (number v t m).toNat = z →
-        Finishes v o R (.loop f inv m body :: k) t from this _ s init rfl
-    intro z
-    induction z using Nat.strongRecOn with
-    | ind z rec =>
-      intro t ht hz
-      obtain ⟨ok,yes,no⟩ := step t ht
-      by_cases g : truth v t f
-      · apply Finishes.enter ⟨ok,g⟩
-        refine ih _ _ _ ?_ (yes g)
-        intro u hu
-        have hn := hu.1.2.2
-        have hd := hu.2
-        exact rec _ (by omega) u hu.1 rfl
-      · exact .leave ok g (next t (no g))
-  | each start i j inv body ih =>
-    obtain ⟨init,step⟩ := h
-    suffices ∀ z n t, iterInv v t n i inv → v.xs.length - n = z →
-        Finishes v o R (.each n i j inv body :: k) t from this _ start s init rfl
-    intro z
-    induction z using Nat.strongRecOn with
-    | ind z rec =>
-      intro n t ht hz
-      obtain ⟨yes,no⟩ := step n t ht
-      by_cases g : n < v.xs.length
-      · obtain ⟨access,bodyVC⟩ := yes g
-        apply Finishes.item g access
-        refine ih _ _ _ ?_ bodyVC
-        intro u hu
-        exact rec _ (by omega) (n+1) u hu rfl
-      · exact .stop (by omega) (next t (no (by omega)))
-
-theorem verify (p : Program)
-    (proof : ∀ (v : View) (o : Calls) (s : Store), v.fits → v.matches →
-      (p.contract.borrow = true → v.borrow) →
-      (∀ d ∈ p.deps, Meets v o d.1 d.2) →
-      ready v s p.contract.pre ∧
-      (truth v s p.contract.pre →
-        vc v o (fun r => claim v (put s 0 r) p.contract.post ∧
-          (p.contract.borrow = true → v.borrow)) p.body (fun _ => False) s)) :
-    TotalCorrect p := by
-  intro v o s fits hmem access deps
-  obtain ⟨pre,body⟩ := proof v o s fits hmem access deps
-  exact ⟨pre,fun h => sound _ _ _ _ _ _ s (fun _ hf => False.elim hf) (body h)⟩
-end GV
-
-namespace GV
 @[simp] theorem word_zero : word 0 = 0 := rfl
 @[simp] theorem word_one : word 1 = 1 := rfl
 
--- The proof term still passes through verify and sound. No external solver.
+-- All functions and contracts use the same typed expression language.
+-- Even a partial operation has a mathematical value. The machine is
+-- allowed to use that value only after establishing safe.
+inductive Expr : Type → Type 1 where
+  | pure {α : Type} (x : α) : Expr α
+  | guard {α : Type} (ok : Prop) (x : α) : Expr α
+  | bind {α β : Type} (e : Expr α) (k : α → Expr β) : Expr β
+  | branch {α : Type} (b : Bool) (yes no : Expr α) : Expr α
+  | quant {α : Type} (all : Bool) (dom : α → Prop) (body : α → Expr Bool) : Expr Bool
+  | test (p : Prop) : Expr Bool
+
+open scoped Classical in
+noncomputable def eval {α : Type} : Expr α → α
+  | .pure x | .guard _ x => x
+  | .bind e k => eval (k (eval e))
+  | .branch b yes no => if b then eval yes else eval no
+  | .test p => decide p
+  | .quant all dom body =>
+    if all then decide (∀ x, dom x → eval (body x) = true)
+    else decide (∃ x, dom x ∧ eval (body x) = true)
+
+def safe {α : Type} : Expr α → Prop
+  | .pure _ | .test _ => True
+  | .guard ok _ => ok
+  | .bind e k => safe e ∧ safe (k (eval e))
+  | .branch b yes no => (b = true → safe yes) ∧ (b = false → safe no)
+  | .quant _ dom body => ∀ x, dom x → safe (body x)
+
+def claim (e : Expr Bool) := safe e ∧ eval e = true
+
+-- Permissions are immutable. Updating the unique writable root returns a
+-- new snapshot with the same allocation identity and ledger. Reads and
+-- writes use backing locations, including offsets for subslices.
+structure World where
+  ledger : Ledger
+  own : Shares
+
+def World.full (w : World) (loc : Loc) :=
+  0 < w.own loc ∧ w.own loc = w.ledger.capacity loc
+
+structure Ref (α : Type) where
+  id : Nat
+  nil : Bool
+  contents : α
+
+def Ref.borrow (w : World) (p : Ref α) := p.nil = true ∨ 0 < w.own (p.id,0)
+def Ref.writable (w : World) (p : Ref α) := p.nil = true ∨ w.full (p.id,0)
+
+def deref (w : World) (p : Ref α) : Expr α :=
+  .guard (p.nil = false ∧ 0 < w.own (p.id,0)) p.contents
+
+def setRef (w : World) (p : Ref α) (x : α) : Expr (Ref α) :=
+  .guard (p.nil = false ∧ w.full (p.id,0)) {p with contents := x}
+
+structure Slice (α : Type) where
+  backing : List α
+  id : Nat
+  offset : Nat
+  size : Nat
+  capacity : Nat
+  nil : Bool
+  fits : size ≤ capacity ∧ offset + capacity ≤ backing.length ∧
+    capacity < 2147483648 ∧ (nil = true → capacity = 0)
+
+def Slice.borrow (w : World) (s : Slice α) :=
+  ∀ i, i < s.size → 0 < w.own (s.id, s.offset + i)
+
+def Slice.writable (w : World) (s : Slice α) :=
+  ∀ i, i < s.size → w.full (s.id, s.offset + i)
+
+@[simp] theorem size_signed (s : Slice α) : (word s.size).toInt = ↑s.size :=
+  signed_word (Nat.lt_of_le_of_lt s.fits.1 s.fits.2.2.1)
+
+@[simp] theorem capacity_signed (s : Slice α) : (word s.capacity).toInt = ↑s.capacity :=
+  signed_word s.fits.2.2.1
+
+def read [Inhabited α] (w : World) (s : Slice α) (i : Int) : Expr α :=
+  .guard (0 ≤ i ∧ i.toNat < s.size ∧ 0 < w.own (s.id,s.offset + i.toNat))
+    (s.backing.getD (s.offset + i.toNat) default)
+
+def setSlice (w : World) (s : Slice α) (i : Int) (x : α) : Expr (Slice α) :=
+  .guard (0 ≤ i ∧ i.toNat < s.size ∧ w.full (s.id,s.offset + i.toNat))
+    {s with backing := s.backing.set (s.offset + i.toNat) x, fits := by simpa using s.fits}
+
+def subslice (s : Slice α) (lo hi : Int) : Expr (Slice α) :=
+  if h : 0 ≤ lo ∧ lo ≤ hi ∧ hi.toNat ≤ s.capacity then
+    .pure ⟨s.backing, s.id, s.offset + lo.toNat, hi.toNat - lo.toNat,
+      s.capacity - lo.toNat, s.nil, by
+        obtain ⟨_,cap,bound,nil⟩ := s.fits
+        exact ⟨by omega, by omega, by omega, fun e => by have := nil e; omega⟩⟩
+  else .guard False s
+
+-- A map has a single read capability. Nil maps have no entries. Keys in
+-- this fragment have reflexive equality (integer, byte string or bool).
+structure Dict (κ α : Type) where
+  entries : List (κ × α)
+  id : Nat
+  nil : Bool
+  empty : nil = true → entries = []
+
+def Dict.borrow (w : World) (m : Dict κ α) := m.nil = true ∨ 0 < w.own (m.id,0)
+
+def Dict.writable (w : World) (m : Dict κ α) := m.nil = true ∨ w.full (m.id,0)
+
+-- The first matching entry wins. Inserting a key replaces all old bindings
+-- for it and preserves every other key. We quantify over all lists, which
+-- include every finite Go map with one entry per key.
+def setMap [BEq κ] (w : World) (m : Dict κ α) (key : κ) (x : α) : Expr (Dict κ α) :=
+  .guard (m.nil = false ∧ w.full (m.id,0))
+    ⟨(key,x) :: m.entries.filter (fun p => !(p.1 == key)), m.id, false, by simp⟩
+
+def lookup [BEq κ] (w : World) (m : Dict κ α) (key : κ) (zero : α) : Expr (α × Bool) :=
+  .guard (Dict.borrow w m) (match m.entries.find? (fun p => p.1 == key) with
+    | some p => (p.2, true)
+    | none => (zero, false))
+
+abbrev Bytes := List (BitVec 8)
+def concat (a b : Bytes) : Expr Bytes :=
+  .guard (a.length + b.length < 2147483648) (a ++ b)
+
+def byteAt (s : Bytes) (i : Int) : Expr (BitVec 8) :=
+  .guard (0 ≤ i ∧ i.toNat < s.length) (s.getD i.toNat 0)
+def byteSlice (s : Bytes) (lo hi : Int) : Expr Bytes :=
+  .guard (0 ≤ lo ∧ lo ≤ hi ∧ hi.toNat ≤ s.length)
+    ((s.take hi.toNat).drop lo.toNat)
+
+def lift1 (f : α → β) (a : Expr α) : Expr β :=
+  .bind a (fun x => .pure (f x))
+def lift2 (f : α → β → γ) (a : Expr α) (b : Expr β) : Expr γ :=
+  .bind a (fun x => .bind b (fun y => .pure (f x y)))
+def both (a b : Expr Bool) : Expr Bool :=
+  .bind a (fun x => .branch x b (.pure false))
+def either (a b : Expr Bool) : Expr Bool :=
+  .bind a (fun x => .branch x (.pure true) b)
+
+def Slice.get [Inhabited α] (s : Slice α) (i : Nat) :=
+  s.backing.getD (s.offset + i) default
+
+-- Element quantification and index quantification both traverse positions.
+-- A logical prefix only observes the visible slice, never spare capacity.
+def elements [Inhabited α] (w : World) (all : Bool) (s : Slice α) (n : Int)
+    (body : α → Expr Bool) : Expr Bool :=
+  .bind (.guard (0 ≤ n ∧ n.toNat ≤ s.size ∧
+    ∀ i, i < n.toNat → 0 < w.own (s.id, s.offset + i)) ()) fun _ =>
+    .quant all (fun i => i < n.toNat) (fun i => body (s.get i))
+
+def indices (all : Bool) (s : Slice α) (n : Int) (body : Word → Expr Bool) : Expr Bool :=
+  .bind (.guard (0 ≤ n ∧ n.toNat ≤ s.size) ()) fun _ =>
+    .quant all (fun i => i < n.toNat) (fun i => body (word i))
+
+def allPred (α : Type) (body : (α → Prop) → Expr Bool) : Expr Bool :=
+  .quant true (fun _ => True) body
+
+def maxWord (x y : BitVec n) := if x.toInt < y.toInt then y else x
+
+-- Writes preserve the identity and shape of a borrowed view.
+def Slice.sameView (a b : Slice α) :=
+  b.size = a.size ∧ b.id = a.id ∧ b.offset = a.offset ∧ b.capacity = a.capacity ∧ b.nil = a.nil
+def Dict.sameView (a b : Dict κ α) := b.id = a.id ∧ b.nil = a.nil
+def Ref.sameView (a b : Ref α) := b.id = a.id ∧ b.nil = a.nil
+
+structure Contract (A B : Type) where
+  borrow : World → A → Prop
+  pre : World → A → Expr Bool
+  post : World → A → B → Expr Bool
+
+-- Each direct call has a typed interpretation. None includes divergence,
+-- panics and failed accesses. The driver checks every dependency separately.
+abbrev Calls := (A B : Type) → Nat → A → Option B
+
+def Meets (w : World) (o : Calls) (id : Nat) (c : Contract A B) :=
+  ∀ a, c.borrow w a → claim (c.pre w a) →
+    ∃ r, o A B id a = some r ∧ claim (c.post w a r)
+
+-- A loop body either continues with a new state or returns from the
+-- surrounding function. Annotations are ignored by the execution rules.
+inductive Cmd : Type → Type 1 where
+  | ret {α} (e : Expr α) : Cmd α
+  | bind {σ α} (e : Expr σ) (k : σ → Cmd α) : Cmd α
+  | branch {α} (e : Expr Bool) (yes no : Cmd α) : Cmd α
+  | call {A B α} (id : Nat) (spec : Contract A B) (args : Expr A) (k : B → Cmd α) : Cmd α
+  | loop {σ α} (n : Nat) (s : σ) (test inv : Nat → σ → Expr Bool)
+      (measure : Nat → σ → Expr Int) (body : Nat → σ → Cmd (Sum σ α)) (exit : σ → Cmd α) : Cmd α
+
+-- Capture the initial length once. The hidden counter is a natural number
+-- independent of any assignments to the Go range variables.
+def rangeLoop (size : Nat) (s : σ) (inv : Nat → σ → Expr Bool)
+    (body : Nat → σ → Cmd (Sum σ α)) (exit : σ → Cmd α) : Cmd α :=
+  .loop 0 s (fun n _ => .pure (decide (n < size)))
+    (fun n x => both (.pure (decide (n ≤ size))) (inv n x))
+    (fun n _ => .pure ((size : Int) - n)) body exit
+
+structure Program (A B : Type) where
+  spec : Contract A B
+  body : World → A → Cmd B
+  deps : World → Calls → Prop := fun _ _ => True
+
+-- Typed continuation stack. Every constructor of Finishes accounts for
+-- a single control step. The final frame checks the caller's postcondition.
+inductive Stack : Type → Type 1 where
+  | halt {α} (post : α → Prop) : Stack α
+  | push {α β} (resume : α → Cmd β) (rest : Stack β) : Stack α
+
+def resume (n : Nat) (test inv : Nat → σ → Expr Bool) (m : Nat → σ → Expr Int)
+    (body : Nat → σ → Cmd (Sum σ α)) (exit : σ → Cmd α) : Sum σ α → Cmd α
+  | .inl s => .loop (n+1) s test inv m body exit
+  | .inr a => .ret (.pure a)
+
+inductive Finishes (o : Calls) : {α : Type} → Cmd α → Stack α → Prop where
+  | done : safe e → post (eval e) → Finishes o (.ret e) (.halt post)
+  | pop : safe e → Finishes o (k (eval e)) rest → Finishes o (.ret e) (.push k rest)
+  | bind : safe e → Finishes o (k (eval e)) rest → Finishes o (.bind e k) rest
+  | yes : claim e → Finishes o y k → Finishes o (.branch e y n) k
+  | no : safe e → eval e = false → Finishes o n k → Finishes o (.branch e y n) k
+  | call : safe a → o _ _ callee (eval a) = some r → Finishes o (next r) k →
+      Finishes o (.call callee c a next) k
+  | enter : claim (t n s) →
+      Finishes o (b n s) (.push (resume n t i m b exit) k) →
+      Finishes o (.loop n s t i m b exit) k
+  | leave : safe (t n s) → eval (t n s) = false → Finishes o (exit s) k →
+      Finishes o (.loop n s t i m b exit) k
+
+-- The semantic statement mentions no verification conditions.
+def TotalCorrect (p : Program A B) :=
+  ∀ w a o, Valid w.ledger w.own → p.spec.borrow w a → p.deps w o →
+    safe (p.spec.pre w a) ∧ (eval (p.spec.pre w a) = true →
+      Finishes o (p.body w a) (.halt (fun r => claim (p.spec.post w a r) ∧ p.spec.borrow w a)))
+
+def Inv (i : Expr Bool) (m : Expr Int) := claim i ∧ safe m ∧ 0 ≤ eval m
+
+def vc (w : World) (o : Calls) {α : Type} : Cmd α → (α → Prop) → Prop
+  | .ret e, q => safe e ∧ q (eval e)
+  | .bind e k, q => safe e ∧ vc w o (k (eval e)) q
+  | .branch e y n, q => safe e ∧ (eval e = true → vc w o y q) ∧ (eval e = false → vc w o n q)
+  | .call id c a k, q => safe a ∧ Meets w o id c ∧ c.borrow w (eval a) ∧
+      claim (c.pre w (eval a)) ∧ ∀ r, claim (c.post w (eval a) r) → vc w o (k r) q
+  | .loop n s t i m b exit, q =>
+      Inv (i n s) (m n s) ∧ ∀ j x, Inv (i j x) (m j x) →
+        safe (t j x) ∧
+        (eval (t j x) = true → vc w o (b j x) (fun result => match result with
+          | .inl u => Inv (i (j+1) u) (m (j+1) u) ∧ eval (m (j+1) u) < eval (m j x)
+          | .inr r => q r)) ∧
+        (eval (t j x) = false → vc w o (exit x) q)
+
+theorem sound (w : World) (o : Calls) (c : Cmd α) (q : α → Prop) (k : Stack α)
+    (next : ∀ a, q a → Finishes o (.ret (.pure a)) k)
+    (h : vc w o c q) : Finishes o c k := by
+  induction c with
+  | ret e =>
+    obtain ⟨ok,post⟩ := h
+    cases next _ post with
+    | done _ p => exact .done ok p
+    | pop _ p => exact .pop ok p
+  | bind e f ih => exact .bind h.1 (ih _ _ _ next h.2)
+  | branch e y n hy hn =>
+    cases he : eval e with
+    | true => exact .yes ⟨h.1,he⟩ (hy _ _ next (h.2.1 he))
+    | false => exact .no h.1 he (hn _ _ next (h.2.2 he))
+  | call id c a f ih =>
+    obtain ⟨ok,meets,access,pre,post⟩ := h
+    obtain ⟨r,returned,hr⟩ := meets _ access pre
+    exact .call ok returned (ih r _ _ next (post r hr))
+  | loop n s t i m b exit ih done =>
+    obtain ⟨init,step⟩ := h
+    suffices ∀ z j x, Inv (i j x) (m j x) → (eval (m j x)).toNat = z →
+        Finishes o (.loop j x t i m b exit) k from this _ n s init rfl
+    intro z
+    induction z using Nat.strongRecOn with
+    | ind z rec =>
+      intro j x inv hz
+      obtain ⟨ok,yes,no⟩ := step j x inv
+      cases he : eval (t j x) with
+      | false => exact .leave ok he (done _ _ _ next (no he))
+      | true =>
+        apply Finishes.enter ⟨ok,he⟩
+        refine ih _ _ _ _ ?_ (yes he)
+        intro r hr
+        apply Finishes.pop (by simp [safe])
+        cases r with
+        | inr a => exact next a hr
+        | inl u =>
+          obtain ⟨hu,dec⟩ := hr
+          have := hu.2.2
+          exact rec _ (by omega) _ u hu rfl
+
+theorem verify (p : Program A B)
+    (proof : ∀ w a o, Valid w.ledger w.own → p.spec.borrow w a → p.deps w o →
+      safe (p.spec.pre w a) ∧ (eval (p.spec.pre w a) = true →
+        vc w o (p.body w a) (fun r => claim (p.spec.post w a r)))) :
+    TotalCorrect p := by
+  intro w a o valid access deps
+  obtain ⟨ok,h⟩ := proof w a o valid access deps
+  exact ⟨ok, fun pre => sound w o _ _ _ (fun r hr => .done (by simp [safe]) ⟨hr,access⟩) (h pre)⟩
+
+end GV
+
+-- The tactic only applies the proved rule and simplifies its premises.
 macro "go_conditions " prog:term : tactic => `(tactic| (
   apply GV.verify
-  intro v o s fits heap access deps
-  have sz := GV.signed_word fits
-  simp [ $prog:term, GV.vc, GV.Inv, GV.iterInv, GV.bindItem, GV.claim, GV.ready,
-    GV.well, GV.truth, GV.holds, GV.defined, GV.number, GV.eval, GV.safe,
-    GV.put, sz ] at access deps ⊢
+  intro w args o valid access deps
+  simp [$prog:term, GV.vc, GV.Inv, GV.claim, GV.safe, GV.eval, GV.rangeLoop,
+    GV.lift1, GV.lift2, GV.both, GV.either, GV.read, GV.lookup, GV.byteAt,
+    GV.byteSlice, GV.concat, GV.Slice.borrow, GV.Slice.writable,
+    GV.Dict.borrow, GV.Dict.writable, GV.Ref.borrow, GV.Ref.writable,
+    GV.deref, GV.setRef, GV.setSlice, GV.setMap, GV.World.full,
+    GV.elements, GV.indices, GV.allPred] at access deps ⊢
 ))
-end GV
+
+macro "go_verify " prog:term : tactic => `(tactic| (
+  go_conditions $prog:term
+  all_goals try simp only [GV.Slice.sameView, GV.Dict.sameView, GV.Ref.sameView, and_true, eq_self]
+  all_goals try grind
+))
+
 namespace GV
 open Lean Meta Elab Tactic
 
--- Split only the logical scaffolding of vc. Leave user formulas intact.
--- The label and traversal order affect presentation, never proof validity.
+-- Optional proof presentation. Split the rule's conjunctions before
+-- unfolding safety checks, invariants, contract formulas or helper premises.
 private partial def splitVC (g : MVarId) (path : Name) : MetaM (List MVarId) :=
   g.withContext do
     let ty := (← instantiateMVars (← g.getType)).consumeMData
     if ty.isAppOf ``And then
-      let parts ← g.applyConst ``And.intro
       let mut rest := []
-      for part in parts do
+      for part in ← g.applyConst ``And.intro do
         rest := rest ++ (← splitVC part path)
       return rest
     if let .forallE _ dom _ _ := ty then
-      let branch :=
-        if dom.isAppOf ``GV.truth then "taken"
-        else if dom.isAppOf ``Not then "otherwise"
-        else if dom.isAppOf ``GV.Inv || dom.isAppOf ``GV.iterInv then "iteration"
-        else "given"
-      return ← splitVC (← g.intro1P).2 (path.str branch)
+      let label := if dom.isAppOf ``GV.Inv then "iteration" else "given"
+      return ← splitVC (← g.intro1P).2 (path.str label)
     let label :=
-      if ty.isAppOf ``GV.safe then "read"
-      else if ty.isAppOf ``GV.ready then "defined"
-      else if ty.isAppOf ``GV.Inv || ty.isAppOf ``GV.iterInv then "invariant"
+      if ty.isAppOf ``GV.safe then "safety"
+      else if ty.isAppOf ``GV.Inv then "invariant"
       else if ty.isAppOf ``GV.Meets then "callee"
       else if ty.isAppOf ``LT.lt then "progress"
       else if ty.isAppOf ``GV.claim then "contract"
@@ -381,14 +402,11 @@ private partial def splitVC (g : MVarId) (path : Name) : MetaM (List MVarId) :=
 
 elab "split_goals" : tactic => liftMetaTactic fun g => splitVC g .anonymous
 
-macro "go_verify " prog:term : tactic => `(tactic| (
+macro "go_obligations " prog:term : tactic => `(tactic| (
   apply GV.verify
-  intro v o s fits heap access deps
-  have sz := GV.signed_word fits
-  simp only [$prog:term, GV.vc] at access deps ⊢
+  intro w args o valid access deps
+  simp only [$prog:term, GV.rangeLoop, GV.vc] at access deps ⊢
   split_goals
-  all_goals simp [GV.Inv, GV.iterInv, GV.bindItem, GV.claim, GV.ready,
-    GV.well, GV.truth, GV.holds, GV.defined, GV.number, GV.eval, GV.safe,
-    GV.put, sz] at *
 ))
+
 end GV

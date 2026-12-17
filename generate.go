@@ -69,7 +69,7 @@ func (s *source) generate(name string) {
 		write(path, file.data)
 	}
 	action := "Preserved"
-	if createProof(proof) {
+	if createProof(proof, skeleton) {
 		action = "Created"
 	}
 	fmt.Printf("Generated %s\n%s proof %s\n", filepath.Join(dir, "Generated.lean"), action, proof)
@@ -79,7 +79,7 @@ func (s *source) generate(name string) {
 }
 
 // A proof is user-owned from creation. Never open it for rewriting.
-func createProof(path string) bool {
+func createProof(path, template string) bool {
 	must(os.MkdirAll(filepath.Dir(path), 0755))
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
 	if errors.Is(err, os.ErrExist) {
@@ -91,7 +91,7 @@ func createProof(path string) bool {
 		return false
 	}
 	must(err)
-	_, err = f.WriteString(skeleton)
+	_, err = f.WriteString(template)
 	closeErr := f.Close()
 	must(err)
 	must(closeErr)

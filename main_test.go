@@ -53,12 +53,12 @@ func expect(t *testing.T, status int, fragment string, f func()) {
 
 func TestTranslate(t *testing.T) {
 	for _, test := range []struct{ name, fn, fragment string }{
-		{"first", "First", "(.ret (.read (.lit 0)))"},
-		{"indexed", "Min", "(.loop (.lt"},
-		{"ranged", "Min", "(.each 0"},
-		{"helper", "Min", "(.call "},
-		{"higher", "First", "(.allPred "},
-		{"overflow", "Next", "(.lit 2147483648)"},
+		{"first", "First", "(read w x"},
+		{"indexed", "Min", "(Cmd.loop 0"},
+		{"ranged", "Min", "(rangeLoop"},
+		{"helper", "Min", "(Cmd.call "},
+		{"higher", "First", "(allPred "},
+		{"overflow", "Next", "(BitVec.ofNat 32 2147483648)"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s := load(fixture(t, test.name), "")
@@ -77,16 +77,16 @@ func TestFrontendRejections(t *testing.T) {
 		msg                 string
 	}{
 		{"signature", "goverify", "xs []int", "xs int", invalid, "mismatch"},
-		{"result", "goverify", "len(xs) > 0", "result > 0", invalid, "out-of-scope"},
-		{"unknown predicate", "goverify", "result == xs[0]", "missing(result)", invalid, "unknown"},
+		{"result", "goverify", "len(xs) > 0", "result > 0", invalid, "undefined: result"},
+		{"unknown predicate", "goverify", "result == xs[0]", "missing(result)", invalid, "undefined: missing"},
 		{"assumption", "goverify", "requires", "assumes mystery\n requires", invalid, "unused assumption"},
-		{"invalid prefix", "goverify", "result == xs[0]", "result == xs[:1]", invalid, "expected int"},
+		{"invalid prefix", "goverify", "result == xs[0]", "result == xs[:1]", invalid, "mismatched types"},
 		{"duplicate", "goverify", "package example", "package example\nfunc First(xs []int) int {}", invalid, "duplicate"},
 		{"global", "go", "func First", "var g int\nfunc First", verified, ""},
 		{"int width", "go", "xs[0]", "2147483648", invalid, "overflows"},
 		{"unsupported", "go", "return xs[0]", "panic(0)", unsupported, "unsupported"},
 		{"write", "go", "return xs[0]", "xs[0]=1; return xs[0]", unsupported, "destination"},
-		{"borrow", "goverify", "read(xs)", "read(ys)", invalid, "invalid slice borrow"},
+		{"borrow", "goverify", "read(xs)", "read(ys)", invalid, "invalid container borrow"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := fixture(t, "first")
@@ -242,7 +242,7 @@ func TestAdditionalPredicates(t *testing.T) {
 	edit(t, file, "func First", "pred positive(v int) { return 0 < v }\nfunc First")
 	edit(t, file, "requires len(xs) > 0", "requires len(xs) > 0 && all(xs, positive)")
 	m := load(path, "").translate("First").module()
-	if !strings.Contains(m, "(.every") || !strings.Contains(m, "(.allPred") {
+	if !strings.Contains(m, "(elements") || !strings.Contains(m, "(allPred") {
 		t.Fatalf("missing higher order syntax: %s", m)
 	}
 	edit(t, file, "all(xs, positive)", "all(xs, 42)")
@@ -265,7 +265,7 @@ func TestEditedGeneratedModule(t *testing.T) {
 	src := load(path, "")
 	src.generate("First")
 	dir, _ := src.paths("First")
-	edit(t, filepath.Join(dir, "Generated.lean"), "(.lit 0)", "(.lit 7)")
+	edit(t, filepath.Join(dir, "Generated.lean"), "(BitVec.ofNat 32 0)", "(BitVec.ofNat 32 7)")
 	expect(t, invalid, "stale", func() { run([]string{"check", "--func", "First", path}) })
 }
 
@@ -277,6 +277,8 @@ func TestPermissionLemmas(t *testing.T) {
 	write(filepath.Join(dir, "lean-toolchain"), toolchain)
 	write(filepath.Join(dir, "GoVerify.lean"), library)
 	write(filepath.Join(dir, "PermissionTests.lean"), contents(t, "lean/PermissionTests.lean"))
-	compile(dir, "GoVerify", failure)
-	compile(dir, "PermissionTests", failure)
+	expect(t, verified, "", func() {
+		compile(dir, "GoVerify", failure)
+		compile(dir, "PermissionTests", failure)
+	})
 }

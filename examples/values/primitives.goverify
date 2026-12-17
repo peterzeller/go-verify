@@ -1,0 +1,84 @@
+package example
+
+func Enabled(active, disabled bool) bool {
+    ensures result == (active && !disabled)
+}
+
+func Join(a, b string) string {
+    requires len(a) <= 2147483647 - len(b)
+    ensures result == a + b
+}
+
+func FirstByte(s string) byte {
+    requires len(s) > 0
+    ensures result == s[0]
+}
+
+func IsASCII(r rune) bool {
+    ensures result == (r >= 0 && r <= 127)
+}
+
+func Quotient(x, y int) int {
+    requires y != 0
+    ensures result == x / y
+}
+
+func Next8(x int8) int8 {
+    ensures result == x + 1
+    ensures x == 127 implies result == -128
+}
+
+func Negate16(x int16) int16 {
+    ensures result == -x
+}
+
+func Less32(x, y int32) bool {
+    ensures result == (x < y)
+}
+
+func Twice64(x int64) int64 {
+    ensures result == x + x
+}
+
+func Mask(x uint) uint {
+    ensures result == x & 255
+}
+
+func NextU8(x uint8) uint8 {
+    ensures x == 255 implies result == 0
+    ensures result == x + 1
+}
+
+func Invert16(x uint16) uint16 {
+    ensures result == ^x
+}
+
+func Smaller32(x, y uint32) uint32 {
+    ensures result <= x && result <= y
+    ensures result == x || result == y
+}
+
+func Mix64(x, y uint64) uint64 {
+    ensures result == x ^ y
+}
+
+func Offset(p uintptr, n uint32) uintptr {
+    ensures result == p + uintptr(n)
+}
+
+func Scale32(x, y float32) float32 {
+    ensures sameBits(result, x * y)
+}
+
+func Sum64(x, y float64) float64 {
+    ensures sameBits(result, x + y)
+}
+
+func Imaginary(z complex64) float32 {
+    ensures sameBits(result, imag(z))
+}
+
+func MakeComplex(x, y float64) complex128 {
+    ensures sameBits(real(result), x)
+    ensures sameBits(imag(result), y)
+}

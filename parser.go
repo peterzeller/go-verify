@@ -4,6 +4,7 @@ import (
 	"go/scanner"
 	"go/token"
 	"os"
+	"slices"
 	"strconv"
 )
 
@@ -59,7 +60,9 @@ type exprKind uint8
 
 const (
 	nameExpr exprKind = iota
-	numberExpr
+	literalExpr
+	fieldExpr
+	subSliceExpr
 	unaryExpr
 	binaryExpr
 	implicationExpr
@@ -73,9 +76,10 @@ const (
 
 type expr struct {
 	lexeme
-	form   exprKind
-	args   []*expr
-	binder lexeme
+	form    exprKind
+	args    []*expr
+	binder  lexeme
+	predArg *typeRef
 }
 
 // The supported Go operators keep Go's precedence. Implication binds
@@ -83,7 +87,8 @@ type expr struct {
 var precedence = map[token.Token]int{
 	token.LOR: 2, token.LAND: 3,
 	token.EQL: 4, token.NEQ: 4, token.LSS: 4, token.GTR: 4, token.LEQ: 4, token.GEQ: 4,
-	token.ADD: 5, token.SUB: 5,
+	token.ADD: 5, token.SUB: 5, token.OR: 5, token.XOR: 5,
+	token.MUL: 6, token.QUO: 6, token.REM: 6, token.AND: 6, token.AND_NOT: 6,
 }
 
 func (p *parser) expression(minPrec int) *expr {
@@ -93,11 +98,11 @@ func (p *parser) expression(minPrec int) *expr {
 	case token.LPAREN:
 		x = p.expression(1)
 		p.want(")")
-	case token.NOT, token.SUB:
+	case token.NOT, token.SUB, token.XOR:
 		x.form = unaryExpr
-		x.args = []*expr{p.expression(6)}
-	case token.INT:
-		x.form = numberExpr
+		x.args = []*expr{p.expression(7)}
+	case token.INT, token.FLOAT, token.IMAG, token.CHAR, token.STRING:
+		x.form = literalExpr
 	case token.IDENT:
 		switch t.text {
 		case "forall", "exists":
@@ -107,7 +112,7 @@ func (p *parser) expression(minPrec int) *expr {
 			}
 			if t.text == "forall" && p.eat("pred") {
 				p.want("(")
-				p.want("int")
+				x.predArg = p.typeRef()
 				p.want(")")
 				x.form = forallPredExpr
 			} else {
@@ -140,13 +145,28 @@ func (p *parser) expression(minPrec int) *expr {
 	default:
 		fail(invalid, t.pos, "expected expression, got %q", t.text)
 	}
-	for p.cur().tok == token.LBRACK {
-		op := p.pop()
-		form := indexExpr
-		if p.eat(":") {
-			form = prefixExpr
+	for p.cur().tok == token.LBRACK || p.cur().tok == token.PERIOD {
+		if p.eat(".") {
+			x = &expr{lexeme: p.name(), form: fieldExpr, args: []*expr{x}}
+			continue
 		}
-		x = &expr{lexeme: op, form: form, args: []*expr{x, p.expression(1)}}
+		op := p.pop()
+		var lo, hi *expr
+		if p.cur().tok != token.COLON {
+			lo = p.expression(1)
+		}
+		if p.eat(":") {
+			if p.cur().tok != token.RBRACK {
+				hi = p.expression(1)
+			}
+			if lo == nil && hi != nil {
+				x = &expr{lexeme: op, form: prefixExpr, args: []*expr{x, hi}}
+			} else {
+				x = &expr{lexeme: op, form: subSliceExpr, args: []*expr{x, lo, hi}}
+			}
+		} else {
+			x = &expr{lexeme: op, form: indexExpr, args: []*expr{x, lo}}
+		}
 		p.want("]")
 	}
 	for {
@@ -163,20 +183,33 @@ func (p *parser) expression(minPrec int) *expr {
 	}
 }
 
-type kind string
+type typeRef struct {
+	pointer   bool
+	name      string
+	key, elem *typeRef
+}
 
-const (
-	integer     kind = "int"
-	mathInt     kind = "mathematical integer"
-	untyped     kind = "integer constant"
-	slice       kind = "[]int"
-	proposition kind = "proposition"
-	predicate   kind = "pred(int)"
-)
+func (p *parser) typeRef() *typeRef {
+	switch {
+	case p.eat("*"):
+		return &typeRef{pointer: true, elem: p.typeRef()}
+	case p.eat("["):
+		p.want("]")
+		return &typeRef{elem: p.typeRef()}
+	case p.eat("map"):
+		p.want("[")
+		key := p.typeRef()
+		p.want("]")
+		return &typeRef{key: key, elem: p.typeRef()}
+	default:
+		return &typeRef{name: p.name().text}
+	}
+}
 
 type param struct {
-	name string
-	typ  kind
+	ref       *typeRef
+	name      string
+	predicate bool
 }
 
 type loopSpec struct {
@@ -192,7 +225,9 @@ type declaration struct {
 	body              *expr
 	requires, ensures []*expr
 	input, output     []string
-	borrow            string
+	borrows           []string
+	write             string
+	result            *typeRef
 	assumes           map[string]token.Position
 	loops             []*loopSpec
 }
@@ -242,7 +277,7 @@ func parseSpec(path string) *specFile {
 			fail(invalid, d.name.pos, "duplicate declaration %s", d.name.text)
 		}
 		sf.decls[d.name.text] = d
-		d.params = p.params()
+		d.params = p.params(isPred)
 		if isPred {
 			p.want("{")
 			p.want("return")
@@ -256,7 +291,7 @@ func parseSpec(path string) *specFile {
 	return sf
 }
 
-func (p *parser) params() []param {
+func (p *parser) params(isPred bool) []param {
 	var params []param
 	p.want("(")
 	names := map[string]bool{}
@@ -273,21 +308,16 @@ func (p *parser) params() []param {
 				break
 			}
 		}
-		typ := integer
-		if p.eat("[") {
-			p.want("]")
-			p.want("int")
-			typ = slice
-		} else if p.eat("pred") {
+		pred := isPred && p.eat("pred")
+		if pred {
 			p.want("(")
-			p.want("int")
+		}
+		ref := p.typeRef()
+		if pred {
 			p.want(")")
-			typ = predicate
-		} else {
-			p.want("int")
 		}
 		for _, name := range group {
-			params = append(params, param{name, typ})
+			params = append(params, param{name: name, ref: ref, predicate: pred})
 		}
 		if p.cur().text != ")" {
 			p.want(",")
@@ -297,7 +327,9 @@ func (p *parser) params() []param {
 }
 
 func (p *parser) contract(d *declaration, data []byte) {
-	p.want("int")
+	if p.cur().text != "{" {
+		d.result = p.typeRef()
+	}
 	p.want("{")
 	for !p.eat("}") {
 		if p.eat(";") {
@@ -318,12 +350,22 @@ func (p *parser) contract(d *declaration, data []byte) {
 				d.output = append(d.output, text)
 			}
 		case "borrows":
-			if d.borrow != "" {
+			write := p.eat("write")
+			if !write {
+				p.want("read")
+			}
+			p.want("(")
+			name := p.name()
+			if slices.Contains(d.borrows, name.text) {
 				fail(invalid, t.pos, "duplicate borrow")
 			}
-			p.want("read")
-			p.want("(")
-			d.borrow = p.name().text
+			if write {
+				if d.write != "" {
+					fail(unsupported, t.pos, "only one writable root is supported")
+				}
+				d.write = name.text
+			}
+			d.borrows = append(d.borrows, name.text)
 			p.want(")")
 		case "assumes":
 			a := p.name()

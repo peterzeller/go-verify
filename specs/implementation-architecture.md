@@ -1,5 +1,7 @@
 # MVP implementation architecture
 
+For the current implementation, see the [architecture and Lean semantics guide](../docs/implementation.md). This document records the design of the first MVP.
+
 The [first MVP](first-mvp.md) verifies two implementations of `Min`. The [workflow](verification-workflow.md) fixes what users supply and what the tool reports. This document explores how to implement that workflow. Choices marked proposed are open for discussion.
 
 ## Division of work
