@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"go/ast"
-	"go/token"
 	"go/types"
 	"slices"
 	"sort"
@@ -28,6 +27,7 @@ type translation struct {
 	*source
 	*binding
 	annotations map[ast.Stmt]*loopSpec
+	rejected    map[string]bool
 	program     *ir.Program
 	deps        []dependency
 	sites       []string
@@ -84,7 +84,7 @@ func (s *source) translate(name string) artifact {
 		fail(unsupported, s.pos(b.fn), "missing Go body")
 	}
 	p := &ir.Program{Contract: s.signature(b)}
-	t := &translation{source: s, binding: b, program: p, annotations: map[ast.Stmt]*loopSpec{}}
+	t := &translation{source: s, binding: b, program: p, annotations: map[ast.Stmt]*loopSpec{}, rejected: map[string]bool{}}
 	t.matchLoops()
 	v := valueBuilder{translation: t, info: &s.info, position: s.pos, void: p.Signature.Results().Len() == 0}
 	if p.Writable {
@@ -97,6 +97,11 @@ func (s *source) translate(name string) artifact {
 	}
 	p.Body = v.block(b.fn.Body.List, env)
 	s.attachContract(b, p.Contract)
+	for n, pos := range b.d.unreachable {
+		if !t.rejected[n] {
+			fail(invalid, pos, "unused unreachable %s (expected a direct call statement)", n)
+		}
+	}
 	for n, pos := range b.d.assumes {
 		if !slices.ContainsFunc(t.deps, func(d dependency) bool { return d.name == n }) {
 			fail(invalid, pos, "unused assumption %s", n)
@@ -124,12 +129,54 @@ func (s *source) translate(name string) artifact {
 	return artifact{p, b, t.deps, t.sites}
 }
 
-// A call takes a typed tuple of actuals. The same contract object is used
-// in the call rule and the dependency premise. A write returns its snapshot.
-func (v *valueBuilder) helper(c *ast.CallExpr, dst ast.Expr, op token.Token, env valueEnv, next func() ir.Cmd) (ir.Cmd, bool) {
+// Calls are commands. During expression translation, collect them in Go
+// evaluation order and refer to each result by its fresh local. Only a
+// direct call can thread a writable snapshot into the next statement.
+type callSequence struct {
+	direct *ast.CallExpr
+	calls  []ir.Call
+}
+
+func (seq *callSequence) before(rest ir.Cmd) ir.Cmd {
+	for _, call := range slices.Backward(seq.calls) {
+		call.Next = rest
+		rest = call
+	}
+	return rest
+}
+
+func (v *valueBuilder) evaluate(e ast.Expr, env valueEnv, allowWrite bool, use func(ir.Value) ir.Cmd) ir.Cmd {
+	var seq callSequence
+	if allowWrite {
+		seq.direct, _ = ast.Unparen(e).(*ast.CallExpr)
+	}
+	val := v.expression(e, env, &seq)
+	return seq.before(use(val))
+}
+
+func (v *valueBuilder) callStatement(c *ast.CallExpr, env valueEnv, next func() ir.Cmd) ir.Cmd {
 	name, actuals := v.callee(c)
 	if name == "" {
-		return nil, false
+		v.reject(c, "unsupported call statement, expected a direct helper")
+	}
+	if pos, ok := v.d.unreachable[name]; ok {
+		// Reject before evaluating even the receiver and arguments. Any
+		// execution reaching this statement violates total correctness.
+		v.rejected[name] = true
+		v.sites = append(v.sites, fmt.Sprintf("unreachable %s %s at %s", name, pos, v.position(c)))
+		return ir.Reject{}
+	}
+	seq := callSequence{direct: c}
+	v.call(c, name, actuals, env, &seq)
+	return seq.before(next())
+}
+
+func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, env valueEnv, seq *callSequence) ir.Value {
+	if seq == nil {
+		v.reject(c, "helper call in a conditionally evaluated operand, loop header or assignment target")
+	}
+	if _, ok := v.d.unreachable[name]; ok {
+		v.reject(c, "unreachable requires a standalone call statement")
 	}
 	n := slices.IndexFunc(v.deps, func(d dependency) bool { return d.name == name })
 	if n < 0 {
@@ -145,12 +192,12 @@ func (v *valueBuilder) helper(c *ast.CallExpr, dst ast.Expr, op token.Token, env
 		v.program.Helpers = append(v.program.Helpers, spec)
 	}
 	spec := v.program.Helpers[n]
-	if len(actuals) != spec.Signature.Params().Len() || (dst != nil && (spec.Signature.Results().Len() == 0 || (op != token.DEFINE && op != token.ASSIGN))) {
-		v.reject(c, "expected a direct helper assignment or statement")
+	if len(actuals) != spec.Signature.Params().Len() {
+		v.reject(c, "helper argument count mismatch")
 	}
 	args := make([]ir.Value, len(actuals))
 	for i, x := range actuals {
-		args[i] = v.expr(x, env)
+		args[i] = v.expression(x, env, seq)
 		if i == 0 && spec.Method != nil {
 			want := spec.Signature.Params().At(0).Type()
 			if !types.Identical(args[i].Type, want) {
@@ -164,34 +211,25 @@ func (v *valueBuilder) helper(c *ast.CallExpr, dst ast.Expr, op token.Token, env
 		}
 	}
 	if spec.Writable {
+		if seq.direct != c {
+			v.reject(c, "write helper requires a standalone call, direct return or local assignment")
+		}
 		id, ok := ast.Unparen(actuals[spec.Borrows[0]]).(*ast.Ident)
 		if !ok || v.writable == nil || v.info.ObjectOf(id) != v.writable {
 			v.reject(c, "helper requires direct writable parameter")
 		}
-		if dst != nil {
-			if _, ok := dst.(*ast.Ident); !ok {
-				v.reject(c, "write helper result needs a local destination")
-			}
-		}
 	}
-
 	out := v.fresh()
+	seq.calls = append(seq.calls, ir.Call{ID: n, Args: record(args), Result: out})
 	r := ir.Value{Node: out}
 	if spec.Writable {
 		env[v.writable] = project(r, 1, v.writable.Type())
 		r = project(r, 0, nil)
 	}
-	var rest ir.Cmd
-	if op == token.RETURN {
+	if spec.Signature.Results().Len() == 1 {
 		r.Type = spec.Signature.Results().At(0).Type()
-		rest = v.finish(r, env)
-	} else if dst != nil {
-		r.Type = spec.Signature.Results().At(0).Type()
-		rest = v.assign(dst, op, r, env, next)
-	} else {
-		rest = next()
 	}
-	return ir.Call{ID: n, Args: record(args), Result: out, Next: rest}, true
+	return r
 }
 
 func record(fields []ir.Value) ir.Value { return ir.Value{Node: ir.Record{Fields: fields}} }

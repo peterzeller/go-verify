@@ -67,9 +67,11 @@ func TestStyleGuideReplace(t *testing.T) {
 	src.generate("Replace")
 	_, path := src.paths("Replace")
 	write(path, proof+"\n")
-	if run([]string{"check", "--func", "Replace", dir}) != verified {
-		t.Fatal("the style guide proof failed verification")
-	}
+	expect(t, verified, "", func() {
+		if run([]string{"check", "--func", "Replace", dir}) != verified {
+			t.Fatal("the style guide proof failed verification")
+		}
+	})
 }
 
 func TestContractMultiplication(t *testing.T) {

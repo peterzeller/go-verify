@@ -54,13 +54,16 @@ For a [method](methods.md), include the receiver exactly as declared, for exampl
 | `borrows write(p)` | Supply full permission to one writable parameter. A writing function can have only one shared parameter. |
 | `ensures p` | Prove `p` at each return. Parameters denote entry values except for a writable parameter, which denotes its final state. Use `result` when the function returns a value. |
 | `assumes smaller` | Permit a conditional proof under the matching contract of a directly called helper. |
+| `unreachable fail` | Prove that control never reaches a standalone call to this function. Use `T.Method` for a method. |
 | `loop selector { … }` | Attach proof obligations to one Go loop. |
 
 Clauses can be interleaved. Repeated preconditions, postconditions and invariants are conjoined in source order within each group. An empty group of preconditions or postconditions means `true`. Safety and termination remain mandatory. Put bounds before indexing so definedness follows from earlier clauses. A false precondition can make a theorem vacuous.
 
 ### Helpers
 
-Call a same-package function or method in a single assignment, a short declaration, a standalone call statement or a direct return such as `return p.cur()`. Calls inside larger expressions are unsupported. Helpers use the same supported types and contracts as their callers. A writing helper must receive the caller's writable parameter directly. [MoveTwice](../examples/values/example.go) passes the updated point from one call to the next. Generate `Move` before checking `MoveTwice`. In the [helper example](../examples/helper), the caller assigns `m = smaller(m, xs[i])` and includes `assumes smaller`. The helper has its own contract.
+Call a same-package function or method in an assignment, local declaration, standalone call statement or direct return such as `return p.cur()`. Read-only calls can also appear inside expressions, including `if p.cur().text != s` and arguments to another helper. Each occurrence must satisfy the callee's preconditions and permissions. Calls on the right of `&&` or `||`, in loop tests and range sources, or in assignment targets are unsupported. Use a separate `if` to keep a conditional call under its guard.
+
+Helpers use the same supported types and contracts as their callers. A writing helper must receive the caller's writable parameter directly. It can be a standalone statement, a direct return or the whole right side of an assignment to a local name. [MoveTwice](../examples/values/example.go) passes the updated point from one call to the next. Generate `Move` before checking `MoveTwice`. In the [helper example](../examples/helper), the caller assigns `m = smaller(m, xs[i])` and includes `assumes smaller`. The helper has its own contract.
 
 ```text
 func smaller(a, b int) int {
@@ -70,6 +73,20 @@ func smaller(a, b int) int {
 ```
 
 The caller still proves argument safety and all helper preconditions. An assumed helper without an accepted proof yields `CONDITIONAL` (exit 2) once the caller proof checks. Without `assumes`, the missing proof blocks verification. Generate and prove the helper, then check the caller again. A cycle cannot discharge itself.
+
+### Unreachable calls
+
+A contract may rule out a diagnostic path, as in [`parser.pop`](../parser.goverify).
+
+```text
+requires validCursor(p)
+requires p.toks[p.at].text != ""
+unreachable fail
+```
+
+The clause covers all standalone calls resolved to this same-package function in the selected body. Lean requires a contradiction on every path reaching a marked statement, before evaluating its receiver or arguments. This can rule out a call whose arguments or body are outside the supported subset. It adds no assumption about the callee. A reachable call prevents verification even if it would simply return. A duplicate or unused clause is an error. A call used as a value cannot be marked this way.
+
+The verifier never infers this clause. In particular, a function named `fail` has no special status. Use `test --differential` to detect a reached site during sampling. The native worker alone executes ordinary Go and has no trace of the marked statements. See [the cursor argument](methods.md#advancing-the-parser) for the proof and its scope.
 
 ## Loops
 

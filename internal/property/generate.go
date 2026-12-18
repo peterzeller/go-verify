@@ -95,28 +95,66 @@ func (g *Generator) slot(c Case, v ir.Value) (map[string]any, string) {
 	case ir.Deref:
 		return g.slot(c, x.Root)
 	case ir.Select:
-		parent, key := g.slot(c, x.X)
-		obj, _ := parent[key].(map[string]any)
+		var value any
+		if access, ok := x.X.Node.(ir.Access); ok {
+			value = g.element(c, access)
+		} else {
+			parent, key := g.slot(c, x.X)
+			value = parent[key]
+		}
+		obj, _ := value.(map[string]any)
 		return obj, x.X.Type.Underlying().(*types.Struct).Field(x.Field).Name()
 	}
 	return nil, ""
 }
 
+// Only visible elements participate in length and sentinel hints, even
+// when the generated slice starts in the middle of its backing array.
+func (g *Generator) visible(c Case, v ir.Value) []any {
+	if _, ok := v.Type.Underlying().(*types.Slice); !ok {
+		return nil
+	}
+	obj, key := g.slot(c, v)
+	switch xs := obj[key].(type) {
+	case []any:
+		return xs
+	case map[string]any:
+		backing := xs["backing"].([]any)
+		start := xs["offset"].(int)
+		return backing[start : start+xs["len"].(int)]
+	}
+	return nil
+}
+
+// Recognize fields of xs[len(xs)-k] in equality preconditions. These
+// hints shape examples only. Both workers still check the actual index.
+func (g *Generator) element(c Case, access ir.Access) any {
+	sub, ok := access.Index.Node.(ir.Binary)
+	if !ok || sub.Op != token.SUB {
+		return nil
+	}
+	length, ok := sub.X.Node.(ir.ApplyBuiltin)
+	k, literal := sub.Y.Node.(ir.Const)
+	if !ok || length.Op != ir.LengthOf || !literal || k.V.Kind() != constant.Int {
+		return nil
+	}
+	delta, ok := constant.Int64Val(k.V)
+	if !ok || delta < 0 {
+		return nil
+	}
+	index := int64(len(g.visible(c, length.Args[0]))) - delta
+	xs := g.visible(c, access.X)
+	if index < 0 || index >= int64(len(xs)) {
+		return nil
+	}
+	return xs[index]
+}
+
 func (g *Generator) bias(c Case, x, y ir.Value, op token.Token, n int) {
 	if obj, key := g.slot(c, x); obj != nil {
 		if fn, ok := y.Node.(ir.ApplyBuiltin); ok && fn.Op == ir.LengthOf && op == token.LSS {
-			if _, slice := fn.Args[0].Type.Underlying().(*types.Slice); slice {
-				container, field := g.slot(c, fn.Args[0])
-				size := 0
-				switch xs := container[field].(type) {
-				case []any:
-					size = len(xs)
-				case map[string]any:
-					size, _ = xs["len"].(int)
-				}
-				if size > 0 {
-					obj[key] = n % size
-				}
+			if size := len(g.visible(c, fn.Args[0])); size > 0 {
+				obj[key] = n % size
 			}
 		}
 		if k, ok := y.Node.(ir.Const); ok && op == token.EQL {

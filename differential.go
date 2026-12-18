@@ -92,6 +92,10 @@ func (t *testRun) compare(o *observation) {
 
 func compareObservation(o *observation, m modelReply) {
 	switch m.Kind {
+	case "unreachable":
+		o.modelKind = "unreachable"
+		o.model = "COUNTEREXAMPLE reached a call marked unreachable (Lean trace)"
+		return
 	case "unsupported":
 		o.incomplete = "Lean execution reached an unsupported operation"
 		return

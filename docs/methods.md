@@ -31,6 +31,38 @@ go build -o go-verify .
 
 In a [replay](testing.md), provide the receiver under its Go name, here `p`. Generation refreshes `.goverify/parser.cur/` and preserves edits in `proofs/parser.cur.lean`.
 
+## Advancing the parser
+
+[`pop` and `eat`](../parser.go) both change `p.at`. Their [contracts](../parser.goverify) borrow `write(p)` for the cursor and `read(p.toks)` for the elements. They share this predicate at entry and return.
+
+```text
+pred validCursor(p *parser) {
+    return p != nil && 0 <= p.at && p.at < len(p.toks) &&
+           p.toks[len(p.toks) - 1].text == ""
+}
+```
+
+The bounds imply the slice is nonempty before the final access. The last visible token has empty text, the parser's EOF sentinel. The predicate does not require the other tokens to have nonempty text.
+
+| Operation | Additional precondition | Result | Final cursor |
+| --- | --- | --- | --- |
+| [`pop()`](../proofs/parser.pop.lean) | The current text is nonempty | The complete entry token | `old(p.at) + 1` |
+| [`eat(s)`](../proofs/parser.eat.lean) on a match | `s != ""` | `true` | `old(p.at) + 1` |
+| `eat(s)` on a mismatch, including at EOF | `s != ""` | `false` | `old(p.at)` |
+
+Both contracts require every visible token to equal its entry value. The generated view checks also preserve the backing identity, offset, length, capacity and nil status.
+
+For `pop`, the postcondition of `cur` identifies the exact token. Its nonempty text rules out the [marked call to `fail`](goverify.md#unreachable-calls) and proves that the index differs from `len(p.toks)-1`. Hence the next index is strictly below the slice length and the signed 64-bit increment cannot wrap. For `eat`, the comparison `p.cur().text != s` returns early on a mismatch. On a match, `s != ""` gives the precondition of `pop`. The caller uses the receiver state returned by that call.
+
+```sh
+./go-verify generate .
+./go-verify check --func parser.eat .
+./go-verify test --func parser.eat --differential --case '{"p":{"at":0,"toks":[{"text":"x"},{}]},"s":"x"}' .
+./go-verify test --func parser.eat --differential --case '{"p":{"at":1,"toks":[{"text":"x"},{}]},"s":"x"}' .
+```
+
+`parseSpec` appends the token returned by the scanner before breaking on `token.EOF`. The EOF token retains its empty text. Verification of that construction and of the parser's intentional diagnostics remains open. Calling `pop` at EOF or asking `eat` to consume the empty string is outside the verified domain.
+
 ## Updating the receiver
 
 In [the cursor example](../examples/methods/example.go), a pointer method calls a value method and updates one field of a nested struct.
@@ -84,6 +116,6 @@ Generate both sides of the call before checking the [proofs](../examples/methods
 
 ## Limits
 
-- Use direct same-package calls in assignments, call statements and returns. Write `assumes Cursor.Current` to allow a [conditional proof](goverify.md#helpers). Method values, method expressions, promoted methods, interface dispatch, generic receivers and implicit address-taking are unsupported.
+- Use direct same-package calls. [Read-only calls](goverify.md#helpers) can also appear in larger expressions. Write `assumes Cursor.Current` to allow a [conditional proof](goverify.md#helpers). Method values, method expressions, promoted methods, interface dispatch, generic receivers and implicit address-taking are unsupported.
 - A borrow path starts at a parameter or receiver and follows explicit struct fields. Its target must be a slice, map or pointer to a struct. A value receiver needs no borrow for its own fields stored by value.
 - One shared input can be writable. Assign to its value fields, including fields of nested value structs. Changes through nested references, replacement of shared fields, recursive types and general aliases are unsupported. Slice and map elements must be free of shared references.

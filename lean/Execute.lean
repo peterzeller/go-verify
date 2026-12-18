@@ -6,6 +6,7 @@ namespace GV.Concrete
 -- interpreted by the caller in context (body, precondition or annotation).
 inductive Fault where
   | guard
+  | rejected
   | unsupported
   | fuel
   deriving Repr
@@ -54,6 +55,7 @@ def compute : (e : Expr α) → Except Fault (Value e)
 -- test instead links the selected helper bodies before running the machine.
 -- Bind the caller continuation on normal and early exits from the callee.
 private def mapReturn (f : α → β) : Cmd α → Cmd β
+  | .reject => .reject
   | .ret e => .ret (lift1 f e)
   | .bind e k => .bind e (fun x => mapReturn f (k x))
   | .branch e y n => .branch e (mapReturn f y) (mapReturn f n)
@@ -63,6 +65,7 @@ private def mapReturn (f : α → β) : Cmd α → Cmd β
       (fun s => mapReturn f (exit s))
 
 private def chain (next : α → Cmd β) : Cmd α → Cmd β
+  | .reject => .reject
   | .ret e => .bind e next
   | .bind e k => .bind e (fun x => chain next (k x))
   | .branch e y n => .branch e (chain next y) (chain next n)
@@ -106,6 +109,7 @@ def run (fuel : Nat) (prev : Option Int) (c : Cmd α) : Except Fault (Execution 
   match fuel with
   | 0 => .error .fuel
   | fuel+1 => match c with
+    | .reject => .error .rejected
     | .ret e => do
       let v ← compute e
       return ⟨v.val, none, fuel, by

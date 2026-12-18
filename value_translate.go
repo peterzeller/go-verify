@@ -33,6 +33,10 @@ func zero(t types.Type) ir.Value                      { return ir.Value{Type: t,
 func (v *valueBuilder) reject(n ast.Node, msg string) { fail(unsupported, v.position(n), "%s", msg) }
 
 func (v *valueBuilder) expr(e ast.Expr, env valueEnv) ir.Value {
+	return v.expression(e, env, nil)
+}
+
+func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) ir.Value {
 	e = ast.Unparen(e)
 	tv := v.info.Types[e]
 	if tv.Type == nil || tv.IsType() {
@@ -60,7 +64,7 @@ func (v *valueBuilder) expr(e ast.Expr, env valueEnv) ir.Value {
 		})
 		return ir.Value{Type: t, Node: ir.Const{V: tv.Value}}
 	}
-	sub := func(x ast.Expr) ir.Value { return v.expr(x, env) }
+	sub := func(x ast.Expr) ir.Value { return v.expression(x, env, seq) }
 	var node ir.ValueNode
 	switch x := e.(type) {
 	case *ast.Ident:
@@ -86,7 +90,14 @@ func (v *valueBuilder) expr(e ast.Expr, env valueEnv) ir.Value {
 			}
 			break
 		}
-		a, b := sub(x.X), sub(x.Y)
+		a := sub(x.X)
+		// Never hoist a call out of the right side of a short circuit.
+		var b ir.Value
+		if x.Op == token.LAND || x.Op == token.LOR {
+			b = v.expr(x.Y, env)
+		} else {
+			b = sub(x.Y)
+		}
 		if x.Op == token.SHL || x.Op == token.SHR {
 			v.reject(x, "shifts are not modeled")
 		}
@@ -148,6 +159,11 @@ func (v *valueBuilder) expr(e ast.Expr, env valueEnv) ir.Value {
 		}
 		node = ir.Record{Fields: fields}
 	case *ast.CallExpr:
+		if v.translation != nil {
+			if name, actuals := v.callee(x); name != "" {
+				return v.call(x, name, actuals, env, seq)
+			}
+		}
 		id, ok := ast.Unparen(x.Fun).(*ast.Ident)
 		if !ok {
 			v.reject(x, "expected a builtin or conversion")
@@ -239,10 +255,8 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Cmd {
 	case *ast.RangeStmt:
 		return v.loop(x, x.Body, nil, rest, env)
 	case *ast.ExprStmt:
-		if c, ok := x.X.(*ast.CallExpr); ok {
-			if out, ok := v.helper(c, nil, token.ILLEGAL, env, next); ok {
-				return out
-			}
+		if c, ok := ast.Unparen(x.X).(*ast.CallExpr); ok {
+			return v.callStatement(c, env, next)
 		}
 	case *ast.EmptyStmt:
 		return next()
@@ -253,12 +267,9 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Cmd {
 		if len(x.Results) != 1 {
 			v.reject(x, "expected explicit return")
 		}
-		if c, ok := ast.Unparen(x.Results[0]).(*ast.CallExpr); ok {
-			if out, ok := v.helper(c, nil, token.RETURN, env, nil); ok {
-				return out
-			}
-		}
-		return v.finish(v.expr(x.Results[0], env), env)
+		return v.evaluate(x.Results[0], env, true, func(val ir.Value) ir.Cmd {
+			return v.finish(val, env)
+		})
 	case *ast.BlockStmt:
 		return v.block(slices.Concat(x.List, rest), env)
 	case *ast.IfStmt:
@@ -267,13 +278,14 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Cmd {
 			branch.Init = nil
 			return v.block(slices.Concat([]ast.Stmt{x.Init, &branch}, rest), env)
 		}
-		cond := v.expr(x.Cond, env)
-		left := v.block(slices.Concat(x.Body.List, rest), maps.Clone(env))
-		right := rest
-		if x.Else != nil {
-			right = slices.Concat([]ast.Stmt{x.Else}, rest)
-		}
-		return ir.If{Test: cond, Then: left, Else: v.block(right, maps.Clone(env))}
+		return v.evaluate(x.Cond, env, false, func(cond ir.Value) ir.Cmd {
+			left := v.block(slices.Concat(x.Body.List, rest), maps.Clone(env))
+			right := rest
+			if x.Else != nil {
+				right = slices.Concat([]ast.Stmt{x.Else}, rest)
+			}
+			return ir.If{Test: cond, Then: left, Else: v.block(right, maps.Clone(env))}
+		})
 	case *ast.DeclStmt:
 		decl := x.Decl.(*ast.GenDecl)
 		if decl.Tok != token.VAR || len(decl.Specs) != 1 {
@@ -285,11 +297,12 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Cmd {
 		}
 		obj := v.info.Defs[spec.Names[0]]
 		checkDataType(obj.Type(), v.position(x), false)
-		rhs := zero(obj.Type())
-		if len(spec.Values) > 0 {
-			rhs = v.expr(spec.Values[0], env)
+		if len(spec.Values) == 0 {
+			return v.bind(env, obj, zero(obj.Type()), next)
 		}
-		return v.bind(env, obj, rhs, next)
+		return v.evaluate(spec.Values[0], env, true, func(val ir.Value) ir.Cmd {
+			return v.assign(spec.Names[0], token.DEFINE, val, env, next)
+		})
 	case *ast.IncDecStmt:
 		lhs := v.expr(x.X, env)
 		if basicInfo(lhs.Type)&types.IsInteger == 0 {
@@ -306,45 +319,47 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Cmd {
 		if len(x.Rhs) != 1 {
 			v.reject(x, "expected single assignment or map lookup")
 		}
-		if c, ok := ast.Unparen(x.Rhs[0]).(*ast.CallExpr); ok && len(x.Lhs) == 1 {
-			if out, ok := v.helper(c, x.Lhs[0], x.Tok, env, next); ok {
-				return out
-			}
-		}
-		rhs := v.expr(x.Rhs[0], env)
-		if x.Tok != token.DEFINE && x.Tok != token.ASSIGN {
-			op, ok := map[token.Token]token.Token{token.ADD_ASSIGN: token.ADD, token.SUB_ASSIGN: token.SUB, token.MUL_ASSIGN: token.MUL}[x.Tok]
-			lhs := v.expr(x.Lhs[0], env)
-			if !ok || basicInfo(lhs.Type)&types.IsInteger == 0 {
-				v.reject(x, "unsupported compound assignment")
-			}
-			rhs = ir.Value{Type: lhs.Type, Node: ir.Binary{Op: op, X: lhs, Y: rhs}}
-		}
-		if len(x.Lhs) == 2 {
-			if x.Tok != token.DEFINE {
-				v.reject(x, "comma-ok requires a local declaration")
-			}
-			a, ok := rhs.Node.(ir.Access)
-			if !ok {
-				v.reject(x, "expected map lookup")
-			}
-			if _, ok := a.X.Type.Underlying().(*types.Map); !ok {
-				v.reject(x, "expected map lookup")
-			}
-			a.Presence = true
-			val, id1 := x.Lhs[0].(*ast.Ident)
-			found, id2 := x.Lhs[1].(*ast.Ident)
-			if !id1 || !id2 {
-				v.reject(x, "expected local lookup destinations")
-			}
-			return v.bind(env, v.info.ObjectOf(val), rhs, func() ir.Cmd {
-				return v.bind(env, v.info.ObjectOf(found), ir.Value{Type: types.Typ[types.Bool], Node: a}, next)
-			})
-		}
-		return v.assign(x.Lhs[0], x.Tok, rhs, env, next)
+		_, local := x.Lhs[0].(*ast.Ident)
+		direct := local && len(x.Lhs) == 1 && (x.Tok == token.DEFINE || x.Tok == token.ASSIGN)
+		return v.evaluate(x.Rhs[0], env, direct, func(rhs ir.Value) ir.Cmd {
+			return v.assignment(x, rhs, env, next)
+		})
 	}
 	v.reject(st, fmt.Sprintf("unsupported value statement %T", st))
 	return nil
+}
+
+func (v *valueBuilder) assignment(x *ast.AssignStmt, rhs ir.Value, env valueEnv, next func() ir.Cmd) ir.Cmd {
+	if x.Tok != token.DEFINE && x.Tok != token.ASSIGN {
+		op, ok := map[token.Token]token.Token{token.ADD_ASSIGN: token.ADD, token.SUB_ASSIGN: token.SUB, token.MUL_ASSIGN: token.MUL}[x.Tok]
+		lhs := v.expr(x.Lhs[0], env)
+		if !ok || basicInfo(lhs.Type)&types.IsInteger == 0 {
+			v.reject(x, "unsupported compound assignment")
+		}
+		rhs = ir.Value{Type: lhs.Type, Node: ir.Binary{Op: op, X: lhs, Y: rhs}}
+	}
+	if len(x.Lhs) == 2 {
+		if x.Tok != token.DEFINE {
+			v.reject(x, "comma-ok requires a local declaration")
+		}
+		a, ok := rhs.Node.(ir.Access)
+		if !ok {
+			v.reject(x, "expected map lookup")
+		}
+		if _, ok := a.X.Type.Underlying().(*types.Map); !ok {
+			v.reject(x, "expected map lookup")
+		}
+		a.Presence = true
+		val, id1 := x.Lhs[0].(*ast.Ident)
+		found, id2 := x.Lhs[1].(*ast.Ident)
+		if !id1 || !id2 {
+			v.reject(x, "expected local lookup destinations")
+		}
+		return v.bind(env, v.info.ObjectOf(val), rhs, func() ir.Cmd {
+			return v.bind(env, v.info.ObjectOf(found), ir.Value{Type: types.Typ[types.Bool], Node: a}, next)
+		})
+	}
+	return v.assign(x.Lhs[0], x.Tok, rhs, env, next)
 }
 
 // Supported l-values and index expressions have no side effects. An update

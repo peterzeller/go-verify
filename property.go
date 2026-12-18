@@ -93,6 +93,9 @@ func (v *invocation) testProperties(name string) int {
 	} else if len(b.d.loops) > 0 {
 		fmt.Println("Loop annotations require --differential.")
 	}
+	if !opts.differential && len(b.d.unreachable) > 0 {
+		fmt.Println("Checking unreachable call sites requires --differential.")
+	}
 	run.goWorker, err = property.Start(cmd)
 	if err != nil {
 		fail(failure, token.Position{}, "cannot start the native Go worker: %v", err)
