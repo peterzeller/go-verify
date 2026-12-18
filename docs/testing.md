@@ -86,6 +86,7 @@ A plain array like `[1,2]` represents a slice with length and capacity two and o
 ./go-verify test --func MoveAll --differential examples/values
 ./go-verify test --func Min --differential examples/ranged
 ./go-verify test --differential --cases 100 examples/allocation
+./go-verify test --differential --cases 100 examples/ownership
 ```
 
 This mode needs Lean 4.19 and complete loop annotations. It translates current source in a temporary directory, including reachable helper bodies. It runs the Go tests and also compares precondition decisions, return values, caller-visible writes, modeled panics and postcondition outcomes. It checks loop invariants and progress on the iterations visited in Lean. Reaching a call marked [`unreachable`](goverify.md#unreachable-calls) produces a counterexample even when the native helper returns. Native testing alone cannot observe these call sites. An annotation failure can coexist with matching results. A model mismatch can surface even if both executions satisfy a weak contract.
@@ -107,6 +108,12 @@ For `append`, test both a full slice and a view with spare capacity. The followi
 ```
 
 Comparison includes complete backing contents, capacity, offset, nil status and reuse of input storage. Independent empty backings can share a Go address, so the stream omits identity for a backing with zero slots. A separate [host probe](implementation.md#concrete-testing) supplies concrete growth capacities. A probe requiring over 8 MiB of element data or an element larger than 64 KiB makes the comparison inconclusive. These sampling limits do not restrict proof search.
+
+To check a move across a helper call, try [Reset](../examples/ownership/ownership.go). It moves the result of `Collect`, allocates a new slice under the original name and writes to both. The result should be `(7, 11)` and the input should remain unchanged.
+
+```sh
+./go-verify test --differential --func Reset --case '{"xs":[2,4,6],"x":11}' examples/ownership
+```
 
 ## Replay a write through an alias
 

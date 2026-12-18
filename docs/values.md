@@ -12,14 +12,14 @@ Each example has a Go implementation, an adjacent contract, and a [proof with th
 
 ## Permissions and entry values
 
-Use `borrows read(name)` for a pointer, slice or map that the function reads. Supply a positive fractional share for the pointed-to struct, the whole map, or each visible backing location of a slice. Several read parameters can be borrowed. A read in a contract needs the same access as a read in Go. Testing against `nil` and reading slice length or capacity only inspect the descriptor.
+Written contracts [default to read access](goverify.md#function-contracts). To specify the footprint explicitly, use `borrows read(name)` for a pointer, slice or map that the function reads. Supply a positive fractional share for the pointed-to struct, the whole map, or each visible backing location of a slice. Several read parameters can be borrowed. A read in a contract needs the same access as a read in Go. Testing against `nil` and reading slice length or capacity only inspect the descriptor.
 
 Use `borrows write(name)` when the function writes through a pointer, updates a slice element or assigns to a map key. This grants read access too. The caller supplies full permission to the same locations. A nil pointer or nil map supplies no location. A dereference or map write must still prove that the argument is non-nil. The execution model keeps the permission ledger unchanged and carries the new contents to the postcondition.
 
 - In `requires`, all parameters denote their entry values. Place guards before any accesses that need them.
 - In `ensures`, the writable parameter denotes the final state. Other parameters still denote their entry values. Use `result` for a single unnamed result or the [contract result names](goverify.md#result-names).
 - In a write invariant or postcondition, `old(e)` evaluates `e` on entry. It cannot be nested or refer to any returned value. Use it to specify an update or a field that must stay unchanged.
-- For writes to caller data, exactly one parameter can be a pointer, map or slice. Other parameters must be copyable values. Write through the borrowed name or a [local slice alias](#slice-regions-and-aliases). A writing helper must receive the borrowed name directly.
+- For writes to caller data, exactly one parameter can be a pointer, map or slice. Other parameters must be copyable values. Write through the borrowed name or a [local slice alias](#slice-regions-and-aliases). Pass a writable input to a writing helper by its borrowed name. A privately owned buffer may also be lent to a helper.
 
 ## Structs
 
@@ -94,6 +94,37 @@ The caller can keep a descriptor for the tail. It must lend the entire share at 
 
 Local aliases of a writable input can be declared by copying the parameter or another alias, or by taking a two-index slice of either. Their descriptors stay fixed. Reassigning an alias, appending through it, aliasing a private buffer and taking two potentially aliased parameters when one is writable remain unsupported.
 
+## Ownership and moves
+
+Go copies a slice header on assignment. Both headers can still point at the same backing array. For private buffers the verifier follows a Rust-style move rule so that only one name can use that storage. The Go source still runs normally. No runtime copying, reference counting or deallocation is added.
+
+```go
+var b Buffer
+b.Items = make([]int, 1, 2)
+other := b.Items         // move
+other[0] = 7
+// _ = b.Items[0]        // rejected, use of moved buffer
+b.Items = make([]int, 1) // independent owner
+b.Items[0] = 9
+```
+
+The [examples](../examples/ownership) use the following rules.
+
+| Operation | What the verifier checks |
+| --- | --- |
+| `var buf []T` or `var b Buffer` | Nil slices start with no slots. Each slice field in the local value, including nested value fields, can acquire its own storage. |
+| `other := buf` or `b.Items = buf` | A direct transfer moves the buffer. The source cannot be read, written or passed again until reinitialized with `make`, `nil` or another owned value. Sibling fields remain available. |
+| `First(b.Items)` | The helper receives a temporary read borrow. Its result cannot retain a reference to the buffer. |
+| `SetFirst(b.Items, x)` | A helper with `borrows write(xs)` can update the elements and return the same view to its owner. |
+| `b.Items = Push(b.Items, x)` | The input owner supplies the helper's required shares. The helper must prove that a private input produces a private result, whether it reused capacity or allocated. The returned header becomes the new owner. |
+| `return b.Items` | A single slice result from a recognized local buffer carries a checked private-storage guarantee. Returning an input view alone gives no such guarantee. |
+
+The checker follows each branch separately. Restore the availability of outer buffers before a loop back edge or `break`. On `return` there is no subsequent iteration. [Collect](../examples/ownership/ownership.goverify) supplies the length and prefix invariant. The verifier adds the storage obligation at the loop head.
+
+[Reset](../examples/ownership/ownership.go) moves the result of `Collect` into a second variable and reinitializes the first. Its [proof](../examples/ownership/proofs/Reset.lean) checks that the two writes yield independent results.
+
+Transfers use a single destination and a single slice value. A function may return an owned buffer once alongside other results, as in `return buf, len(buf)`. Only a single slice result can give callers a private-storage guarantee. Copies of an entire struct containing private buffers, retained subslices of a private buffer, moving several owners in parallel and arbitrary escaping aliases are unsupported. Shared input views keep the [alias rules](#slice-regions-and-aliases) above. A write permission on a caller's slice does not turn it into a private allocation.
+
 ## Slice construction and growth
 
 A local `var buf []T` starts nil. `make([]T, n)` returns a non-nil slice of length and capacity `n`, even for zero. `make([]T, n, c)` reserves `c` slots. All slots start at the Go zero value. Lean requires `0 <= n && n <= c` and a representable capacity. The verifier currently limits an explicit capacity or a requested growth length to `floor(1 GiB / sizeof(T))` elements. This conservative limit applies to the request, before any runtime rounding. It does not guarantee available memory. Out-of-memory failures remain outside the model.
@@ -124,9 +155,9 @@ func Push(xs []int, x int) []int {
 
 The proof must work for any modeled growth policy. Avoid relying on doubling or an exact capacity after reallocation. The [worked examples](../examples/allocation/buffer.go) also show how to update a local buffer with `buf[i] = x` and `buf = append(buf, x)`. In [Collect](../examples/allocation/buffer.goverify) the invariant ties the buffer length to `completed` and each written position to the same input position. The buffer starts with no spare capacity, so preservation has to cover both reuse and repeated reallocation. The range rule proves termination.
 
-- Use `make` in a direct declaration, assignment to a local buffer or return. Use a single-element `append` on a direct variable. Assign the result back to its local owner or return it directly. For a borrowed parameter only the direct return is supported.
-- Elements can be nonzero-sized basic values or reference-free structs, including nested value records. Zero-sized elements, slice literals, variadic or multiple appended elements, helper calls inside allocation operands and direct growth of struct fields are unsupported.
-- Local buffers permit indexing, length, capacity, and range reads. Keep one owner until return. Copies of the descriptor, subslices, passing the buffer to a helper, and changing a local buffer while ranging over it are rejected. This restriction prevents aliases from retaining an outdated backing snapshot. A separate input may be ranged over while the local buffer grows.
+- Use `make` in a direct declaration, assignment to a local buffer or return. Use a single-element `append` on a direct variable or an owned field. Store the result in a local owner or return it directly. For a borrowed parameter only the direct return is supported.
+- Elements can be nonzero-sized basic values or reference-free structs, including nested value records. Zero-sized elements, slice literals, variadic or multiple appended elements, helper calls inside allocation operands and growth through a borrowed struct pointer are unsupported.
+- Local buffers permit indexing, length, capacity, and range reads. Maintain a [single owner](#ownership-and-moves) and avoid modifying a local buffer while ranging over it. This restriction prevents aliases from retaining an outdated backing snapshot. A separate input may be ranged over while the local buffer grows.
 
 ## Maps
 

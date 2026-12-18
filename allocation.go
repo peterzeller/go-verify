@@ -72,18 +72,45 @@ func rebase(view, storage ir.Value) ir.Value {
 // that later change. All snapshots of the backing flow through the root.
 func (v *valueBuilder) view(obj types.Object, env valueEnv) ir.Value {
 	if v.aliases[obj] {
-		return rebase(env[obj], env[v.writable])
+		return rebase(env.values[obj], env.values[v.writable])
 	}
-	return env[obj]
+	return env.values[obj]
 }
 
 // Only a direct declaration, assignment or return can consume a newly
 // allocated buffer. A local has a single owner. A borrowed slice can grow
 // on return, when no subsequent statement can observe a stale alias.
-func (v *valueBuilder) bufferOp(dst *ast.Ident, op token.Token, e ast.Expr, env valueEnv, next func() ir.Cmd) (ir.Cmd, bool) {
+func (v *valueBuilder) bufferOp(dst ast.Expr, op token.Token, e ast.Expr, env valueEnv, next func() ir.Cmd) (ir.Cmd, bool) {
+	if op == token.DEFINE && emptyRecord(v.info, e) {
+		obj := v.info.Defs[dst.(*ast.Ident)]
+		checkDataType(obj.Type(), v.position(e), true)
+		v.registerBuffers(obj)
+		if v.buffers[obj] != nil {
+			return v.bind(env, obj, zero(obj.Type()), next), true
+		}
+	}
+	if dst != nil && v.info.Types[e].IsNil() {
+		if p := v.place(dst); p != nil {
+			return v.moveBuffer(dst, op, nil, zero(p.value(env).Type), env, next), true
+		}
+		if id, ok := dst.(*ast.Ident); ok && op == token.DEFINE {
+			if obj := v.info.Defs[id]; obj != nil {
+				if _, slice := obj.Type().Underlying().(*types.Slice); slice {
+					return v.moveBuffer(dst, op, nil, zero(obj.Type()), env, next), true
+				}
+			}
+		}
+	}
+	if p := v.requireLive(e, env); p != nil {
+		v.allowed[ast.Unparen(e)] = true
+		if id, ok := dst.(*ast.Ident); ok && id.Name == "_" {
+			return v.bind(env, nil, p.value(env), next), true
+		}
+		return v.moveBuffer(dst, op, p, p.value(env), env, next), true
+	}
 	if op == token.DEFINE && v.writable != nil {
 		if src := sliceOrigin(v.info, e); src == v.writable || v.aliases[src] {
-			obj := v.info.Defs[dst]
+			obj := v.info.Defs[dst.(*ast.Ident)]
 			if obj != nil {
 				value := v.expr(e, env)
 				v.aliases[obj] = true
@@ -93,7 +120,7 @@ func (v *valueBuilder) bufferOp(dst *ast.Ident, op token.Token, e ast.Expr, env 
 	}
 	c, name := builtinCall(v.info, e)
 	if name != "make" && name != "append" {
-		return nil, false
+		return v.bufferCall(dst, op, e, env, next)
 	}
 	t := v.info.TypeOf(c)
 	sl, ok := t.Underlying().(*types.Slice)
@@ -102,13 +129,7 @@ func (v *valueBuilder) bufferOp(dst *ast.Ident, op token.Token, e ast.Expr, env 
 	}
 	checkDataType(t, v.position(c), true)
 	alloc := v.allocation(c, sl.Elem())
-	var target types.Object
-	if dst != nil {
-		target = v.info.ObjectOf(dst)
-		if target == nil || op != token.DEFINE && !v.buffers[target] {
-			v.reject(dst, "expected a local slice buffer")
-		}
-	}
+	var source *bufferPlace
 	var rhs ir.ValueNode
 	switch name {
 	case "make":
@@ -122,32 +143,26 @@ func (v *valueBuilder) bufferOp(dst *ast.Ident, op token.Token, e ast.Expr, env 
 		if len(c.Args) != 2 || c.Ellipsis.IsValid() {
 			v.reject(c, "expected append(slice, element)")
 		}
-		src, ok := ast.Unparen(c.Args[0]).(*ast.Ident)
-		if !ok {
-			v.reject(c, "expected a direct slice variable for append")
-		}
-		obj := v.info.ObjectOf(src)
+		src := ast.Unparen(c.Args[0])
+		source = v.requireLive(src, env)
 		root := v.expr(src, env)
 		elem := v.expr(c.Args[1], env)
-		if obj == v.writable && dst == nil {
+		if id, ok := src.(*ast.Ident); ok && v.writable != nil && v.info.ObjectOf(id) == v.writable && dst == nil {
+			obj := v.writable
 			// Evaluate the element before changing the caller's backing.
 			id := v.fresh()
 			value := ir.Value{Type: elem.Type, Node: id}
-			env[obj] = ir.Value{Type: root.Type, Node: ir.AfterAppend{Slice: root, Element: value}}
+			env.values[obj] = ir.Value{Type: root.Type, Node: ir.AfterAppend{Slice: root, Element: value}}
 			out := ir.Value{Type: t, Node: ir.AppendOne{Allocation: alloc, Slice: root, Element: value}}
 			return ir.Bind{ID: id, RHS: elem, Next: v.finish(out, env)}, true
 		}
-		if !v.buffers[obj] || dst != nil && obj != target {
-			v.reject(c, "append requires the same local buffer or return append with borrows write")
+		if source == nil {
+			v.reject(c, "append requires an owned local buffer or return append with borrows write")
 		}
 		rhs = ir.AppendOne{Allocation: alloc, Slice: root, Element: elem}
 	}
 	val := ir.Value{Type: t, Node: rhs}
-	if dst == nil {
-		return v.finish(val, env), true
-	}
-	v.buffers[target] = true
-	return v.bind(env, target, val, next), true
+	return v.moveBuffer(dst, op, source, val, env, next), true
 }
 
 // Whitelist uses of the actual Go objects, including inside composite
@@ -157,10 +172,14 @@ func (v *valueBuilder) checkBufferUses() {
 	if len(v.buffers) == 0 {
 		return
 	}
-	allowed := map[*ast.Ident]bool{}
-	allow := func(x ast.Expr) {
-		if id, ok := ast.Unparen(x).(*ast.Ident); ok {
-			allowed[id] = true
+	allow := func(x ast.Expr) { v.allowed[ast.Unparen(x)] = true }
+	check := func(e ast.Expr) {
+		if v.allowed[e] {
+			return
+		}
+		id, ok := fieldBase(e).(*ast.Ident)
+		if ok && v.buffers[v.info.Uses[id]] != nil && hasResource(v.info.TypeOf(e)) {
+			v.reject(e, "possible alias of local slice buffer")
 		}
 	}
 	ast.Inspect(v.fn.Body, func(n ast.Node) bool {
@@ -174,9 +193,10 @@ func (v *valueBuilder) checkBufferUses() {
 			}
 		case *ast.IndexExpr:
 			allow(x.X)
-		case *ast.ReturnStmt:
-			for _, result := range x.Results {
-				allow(result)
+		case *ast.SelectorExpr:
+			if sel := v.info.Selections[x]; sel != nil && sel.Kind() == types.FieldVal {
+				allow(x.X)
+				check(x)
 			}
 		case *ast.RangeStmt:
 			allow(x.X)
@@ -190,9 +210,7 @@ func (v *valueBuilder) checkBufferUses() {
 				allow(x.Args[0])
 			}
 		case *ast.Ident:
-			if v.buffers[v.info.Uses[x]] && !allowed[x] {
-				v.reject(x, "possible alias of local slice buffer")
-			}
+			check(x)
 		}
 		return true
 	})

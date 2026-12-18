@@ -22,12 +22,24 @@ type Program struct {
 	Body    Cmd
 	Helpers []*Contract
 }
+
+// ResultOwnership is a postcondition checked by Lean. Preserving an
+// owned input never grants exclusive access to an arbitrary borrowed view.
+type ResultOwnership uint8
+
+const (
+	NoOwnership ResultOwnership = iota
+	OwnedResult
+	PreserveOwnership
+)
+
 type Contract struct {
 	// Signature has the receiver as input zero for a method. Method retains
 	// the original Go object for invoking the native method expression.
 	Signature *types.Signature
 	Method    *types.Func
 	Borrows   []Borrow
+	Ownership ResultOwnership
 	Pre, Post Value
 }
 

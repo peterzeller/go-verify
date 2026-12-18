@@ -44,7 +44,7 @@ func TestAutomaticProofs(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ pkg, name, ext, from, to, fragment string }{
-		{"first", "First", "goverify", "borrows read(xs)", "", "permission"},
+		{"first", "First", "goverify", "borrows read(xs)", "borrows read(xs[:0])", "permission"},
 		{"first", "First", "goverify", "result == xs[0]", "result == 0", "property"},
 		{"indexed", "Min", "go", "i++", "", "decreases"},
 	} {

@@ -68,6 +68,7 @@ func (s *source) signature(b *binding) *ir.Contract {
 	for result := range sig.Results().Variables() {
 		checkDataType(result.Type(), d.name.pos, true)
 	}
+	p.Ownership = s.resultOwnership(b, p)
 	return p
 }
 
@@ -111,6 +112,18 @@ func (s *source) attachContract(b *binding, p *ir.Contract) {
 	b.d.eachRegion(p, func(_ borrowPath, check ir.Value) { p.Pre = conjoin(p.Pre, check) })
 	post := newLogic(s, b, true)
 	p.Post = post.clauses(b.d.ensures)
+	if p.Ownership != ir.NoOwnership {
+		result := ir.Value{Type: resultType(p.Signature), Node: ir.Result{}}
+		if p.Writable() {
+			result = project(ir.Value{Node: ir.Result{}}, 0, result.Type)
+		}
+		owned := privateBuffer(result)
+		if p.Ownership == ir.PreserveOwnership {
+			external := boolNode(ir.Unary{Op: token.NOT, X: privateBuffer(post.entry)})
+			owned = boolNode(ir.Binary{Op: token.LOR, X: external, Y: owned})
+		}
+		p.Post = conjoin(p.Post, owned)
+	}
 	if p.Writable() {
 		// The second component is the returned view. A Go parameter may
 		// itself be named "result" when no DSL signature is required.
@@ -132,17 +145,18 @@ func (s *source) translate(name string) artifact {
 	if p.Writable() {
 		v.writable = p.Signature.Params().At(p.WriteParam())
 	}
-	env := valueEnv{}
+	env := newValueEnv()
 	for i := 0; i < p.Signature.Params().Len(); i++ {
 		param := p.Signature.Params().At(i)
-		env[param] = ir.Value{Type: param.Type(), Node: ir.Input(i)}
+		env.values[param] = ir.Value{Type: param.Type(), Node: ir.Input(i)}
 	}
 	for result := range p.Signature.Results().Variables() {
 		if result.Name() != "" {
-			env[result] = zero(result.Type())
+			env.values[result] = zero(result.Type())
 		}
 	}
-	v.buffers = make(map[types.Object]bool)
+	v.buffers = make(map[types.Object][]*bufferPlace)
+	v.allowed = make(map[ast.Expr]bool)
 	v.aliases = make(map[types.Object]bool)
 	p.Body = v.block(b.fn.Body.List, env)
 	v.checkBufferUses()
@@ -179,8 +193,11 @@ func (s *source) translate(name string) artifact {
 // evaluation order and refer to each result by its fresh local. Only a
 // direct call can thread a writable snapshot into the next statement.
 type callSequence struct {
-	direct *ast.CallExpr
-	calls  []ir.Call
+	direct     *ast.CallExpr
+	calls      []ir.Call
+	bufferCall bool
+	owned      bool
+	transfer   *bufferPlace
 }
 
 func (seq *callSequence) before(rest ir.Cmd) ir.Cmd {
@@ -256,6 +273,17 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, en
 	if len(args) != spec.Signature.Params().Len() {
 		v.reject(c, "helper argument count mismatch")
 	}
+	if seq.direct == c && spec.Ownership == ir.OwnedResult {
+		seq.owned = true
+	}
+	if !spec.Writable() && !sharedResult(spec.Signature) {
+		for _, x := range actuals {
+			if v.place(x) != nil {
+				v.allowed[ast.Unparen(x)] = true
+			}
+		}
+	}
+	var local *bufferPlace
 	if spec.Writable() {
 		if seq.direct != c {
 			v.reject(c, "write helper requires a standalone call, direct return or assignment with independent targets")
@@ -263,8 +291,17 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, en
 		if spec.WriteParam() >= len(actuals) {
 			v.reject(c, "helper requires direct writable parameter")
 		}
-		id, ok := ast.Unparen(actuals[spec.WriteParam()]).(*ast.Ident)
-		if !ok || v.writable == nil || v.info.ObjectOf(id) != v.writable {
+		target := ast.Unparen(actuals[spec.WriteParam()])
+		id, ok := target.(*ast.Ident)
+		local = v.place(target)
+		if local != nil {
+			if seq.bufferCall && spec.Ownership == ir.PreserveOwnership {
+				seq.owned, seq.transfer = true, local
+			} else if sharedResult(spec.Signature) {
+				v.reject(c, "a writing helper must return the owned slice to a local owner")
+			}
+			v.allowed[target] = true
+		} else if !ok || v.writable == nil || v.info.ObjectOf(id) != v.writable {
 			v.reject(c, "helper requires direct writable parameter")
 		}
 	}
@@ -272,7 +309,14 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, en
 	seq.calls = append(seq.calls, ir.Call{ID: n, Args: record(args), Result: out})
 	r := ir.Value{Node: out}
 	if spec.Writable() {
-		env[v.writable] = project(r, 1, v.writable.Type())
+		if local == nil {
+			env.values[v.writable] = project(r, 1, v.writable.Type())
+		} else if seq.transfer == nil {
+			// A temporary exclusive borrow returns the original descriptor
+			// with its updated backing. The frame checks the view in Lean.
+			updated := project(r, 1, local.value(env).Type)
+			env.values[local.root] = replaceFields(env.values[local.root], local.fields, updated)
+		}
 		r = project(r, 0, nil)
 	}
 	r.Type = resultType(spec.Signature)

@@ -136,7 +136,7 @@ func (v *invocation) target(fn *ast.FuncDecl, label string, explicit bool) int {
 	}
 	fmt.Println(v.status(code), label)
 	if v.command != "test" {
-		showContract(s.bind(name), open)
+		s.showContract(s.bind(name), open)
 	}
 	return code
 }

@@ -733,6 +733,26 @@ theorem wordInj {m n : Nat} (hm : m < wordLimit) (hn : n < wordLimit) :
     exact Int.ofNat_inj.mp hInt
   exact ⟨forward, congrArg word⟩
 
+theorem wordOne {n : Nat} (h : n < wordLimit) : (word n = 1#64) ↔ n = 1 :=
+  wordInj h (by decide)
+
+-- A nil or empty-capacity owner needs no slots. Any actual slot must
+-- belong to private storage, including when a helper reused capacity.
+theorem ownerShare {s : Slice α} {w : World} {slot : Loc}
+    (hOwner : s.fresh = true ∨ s.capacity = 0) (hSpace : 0 < s.capacity) :
+    (w.forSlice s.fresh).own slot = w.ledger.capacity slot := by
+  have hPrivate : s.fresh = true := hOwner.resolve_right (Nat.ne_of_gt hSpace)
+  exact hPrivate ▸ World.localOwn w slot
+
+theorem extendedPrefix [Inhabited α] {xs ys : List α} {a b n i : Nat}
+    (hLast : xs[a + n]?.getD default = ys[b + n]?.getD default)
+    (hBefore : ∀ j, j < n → xs[a + j]?.getD default = ys[b + j]?.getD default)
+    (hIndex : i < n + 1) :
+    xs[a + i]?.getD default = ys[b + i]?.getD default := by
+  by_cases h : i = n
+  · exact h ▸ hLast
+  · exact hBefore i (by omega)
+
 theorem wordSub {m n : Nat} (h : n ≤ m) : word (m - n) = word m - word n := by
   have hSum : word (m - n) + word n = word m := by
     simp only [word, ← BitVec.ofNat_add, Nat.sub_add_cancel h]
@@ -808,6 +828,13 @@ elab "go_unique_facts" : tactic => liftMetaTactic1 fun g => g.withContext do
       else
         seen := seen.insert t
   return goal
+
+elab "go_has_owner" : tactic => liftMetaTactic1 fun g => g.withContext do
+  for h in ← getLCtx do
+    let t := h.type.consumeMData
+    if t.isAppOf ``Or && (t.find? (·.isAppOf ``Slice.fresh)).isSome then
+      return g
+  failure
 
 elab "go_has_store" : tactic => liftMetaTactic1 fun g => do
   let t ← instantiateMVars (← g.getType)
@@ -897,11 +924,38 @@ macro "go_auto " prog:term : tactic => `(tactic| (
       List.getElem?_set, List.getElem?_replicate_of_lt, GV.Ledger.positive,
       GV.Automation.wordEqZero, GV.Automation.wordInj] at *
   all_goals try simp [GV.Automation.succMax, Nat.forall_lt_succ_right, -Prod.forall] at *
+  -- When a freshly made slice was passed to a helper, the allocation
+  -- can occur only in hypotheses about the returned view.
+  all_goals try
+    go_has_owner
+    simp +contextual (disch := omega) only [GV.Automation.makeSliceOk, GV.safe, GV.eval] at *
+    try simp +contextual (disch := omega) only [← GV.Automation.wordSucc, GV.Automation.wordInj,
+      GV.signed_word, Int.toNat_ofNat] at *
+    try simp +contextual (disch := omega) [*, GV.signed_word, GV.Ledger.positive,
+      Nat.forall_lt_succ_right, GV.Automation.wordInj] at *
+    try simp [*, GV.word]
+    all_goals try grind only
   all_goals go_atoms
   all_goals
     go_slice_bounds
     try simp only [forall_and, imp_and] at access
     go_share_facts
+  -- A helper's length and ownership facts enter scope after go_atoms.
+  all_goals try
+    go_has_owner
+    first
+    | omega
+    | (rw [GV.Automation.ownerShare] <;> first | apply GV.Ledger.positive | assumption | omega | grind only)
+    | (simp +contextual (disch := omega) only [← GV.Automation.wordSucc,
+         GV.Automation.wordInj, GV.Automation.wordOne, GV.signed_word, Int.toNat_ofNat] at *
+       all_goals try omega
+       all_goals try simp +contextual (disch := omega) only [*, GV.Automation.wordInj,
+         GV.signed_word, Int.toNat_ofNat] at *
+       all_goals first
+         | omega
+         | (apply GV.Automation.extendedPrefix; assumption; assumption; omega)
+         | grind only)
+  all_goals
     first
     | assumption
     | apply GV.Ledger.positive

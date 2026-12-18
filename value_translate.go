@@ -12,13 +12,25 @@ import (
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
-type valueEnv map[types.Object]ir.Value
+type valueEnv struct {
+	values map[types.Object]ir.Value
+	moved  map[*bufferPlace]bool
+}
+
+func newValueEnv() valueEnv {
+	return valueEnv{values: make(map[types.Object]ir.Value), moved: make(map[*bufferPlace]bool)}
+}
+
+func (env valueEnv) clone() valueEnv {
+	return valueEnv{values: maps.Clone(env.values), moved: maps.Clone(env.moved)}
+}
 
 type valueBuilder struct {
 	*translation
 	active     *loopContext
 	writable   types.Object
-	buffers    map[types.Object]bool
+	buffers    map[types.Object][]*bufferPlace
+	allowed    map[ast.Expr]bool
 	aliases    map[types.Object]bool
 	void       bool
 	info       *types.Info
@@ -39,6 +51,9 @@ func (v *valueBuilder) expr(e ast.Expr, env valueEnv) ir.Value {
 
 func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) ir.Value {
 	e = ast.Unparen(e)
+	if v.translation != nil {
+		v.requireLive(e, env)
+	}
 	tv := v.info.Types[e]
 	if tv.Type == nil || tv.IsType() {
 		v.reject(e, "expected a typed value")
@@ -81,7 +96,7 @@ func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) i
 	switch x := e.(type) {
 	case *ast.Ident:
 		obj := v.info.ObjectOf(x)
-		if _, ok := env[obj]; ok {
+		if _, ok := env.values[obj]; ok {
 			return v.view(obj, env)
 		}
 		v.reject(x, "expected a parameter or local variable")
@@ -227,14 +242,14 @@ func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) i
 func (v *valueBuilder) bind(env valueEnv, obj types.Object, rhs ir.Value, next func() ir.Cmd) ir.Cmd {
 	id := v.fresh()
 	if obj != nil {
-		env[obj] = ir.Value{Type: rhs.Type, Node: id}
+		env.values[obj] = ir.Value{Type: rhs.Type, Node: id}
 	}
 	return ir.Bind{ID: id, RHS: rhs, Next: next()}
 }
 
 func (v *valueBuilder) finish(ret ir.Value, env valueEnv) ir.Cmd {
 	if v.writable != nil {
-		ret = record([]ir.Value{ret, env[v.writable]})
+		ret = record([]ir.Value{ret, env.values[v.writable]})
 	}
 	for loop := v.active; loop != nil; loop = loop.parent {
 		ret = ir.Value{Node: ir.Early{Return: ret}}
@@ -244,6 +259,7 @@ func (v *valueBuilder) finish(ret ir.Value, env valueEnv) ir.Cmd {
 
 func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Cmd {
 	if len(stmts) == 0 && v.active != nil {
+		v.checkLoopOwners(env)
 		return ir.Return{Result: ir.Value{Node: ir.Continue{State: stateOf(v.active.carried, env)}}}
 	}
 	if len(stmts) == 0 && v.void {
@@ -286,12 +302,12 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Cmd {
 			return v.block(slices.Concat([]ast.Stmt{x.Init, &branch}, rest), env)
 		}
 		return v.evaluate(x.Cond, env, false, func(cond ir.Value) ir.Cmd {
-			left := v.block(slices.Concat(x.Body.List, rest), maps.Clone(env))
+			left := v.block(slices.Concat(x.Body.List, rest), env.clone())
 			right := rest
 			if x.Else != nil {
 				right = slices.Concat([]ast.Stmt{x.Else}, rest)
 			}
-			return ir.If{Test: cond, Then: left, Else: v.block(right, maps.Clone(env))}
+			return ir.If{Test: cond, Then: left, Else: v.block(right, env.clone())}
 		})
 	case *ast.DeclStmt:
 		decl := x.Decl.(*ast.GenDecl)
@@ -308,20 +324,15 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Cmd {
 			return v.parallel(lhs, token.DEFINE, spec.Values, env, next)
 		}
 		obj := v.info.Defs[spec.Names[0]]
-		if _, slice := obj.Type().Underlying().(*types.Slice); slice {
-			checkDataType(obj.Type(), v.position(x), true)
-			if len(spec.Values) == 0 {
-				v.buffers[obj] = true
-				return v.bind(env, obj, zero(obj.Type()), next)
-			}
-			if cmd, ok := v.bufferOp(spec.Names[0], token.DEFINE, spec.Values[0], env, next); ok {
-				return cmd
-			}
-		} else {
-			checkDataType(obj.Type(), v.position(x), false)
-		}
 		if len(spec.Values) == 0 {
+			checkDataType(obj.Type(), v.position(x), true)
+			v.registerBuffers(obj)
 			return v.bind(env, obj, zero(obj.Type()), next)
+		}
+		_, slice := obj.Type().Underlying().(*types.Slice)
+		checkDataType(obj.Type(), v.position(x), slice || emptyRecord(v.info, spec.Values[0]))
+		if cmd, ok := v.bufferOp(spec.Names[0], token.DEFINE, spec.Values[0], env, next); ok {
+			return cmd
 		}
 		return v.evaluate(spec.Values[0], env, true, func(val ir.Value) ir.Cmd {
 			return v.assign(spec.Names[0], token.DEFINE, val, env, next)
@@ -342,14 +353,14 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Cmd {
 		if len(x.Lhs) > 1 {
 			return v.parallel(x.Lhs, x.Tok, x.Rhs, env, next)
 		}
-		dst, local := x.Lhs[0].(*ast.Ident)
-		direct := local && len(x.Lhs) == 1 && (x.Tok == token.DEFINE || x.Tok == token.ASSIGN)
-		if direct {
-			if cmd, ok := v.bufferOp(dst, x.Tok, x.Rhs[0], env, next); ok {
+		_, local := x.Lhs[0].(*ast.Ident)
+		simple := x.Tok == token.DEFINE || x.Tok == token.ASSIGN
+		if simple {
+			if cmd, ok := v.bufferOp(x.Lhs[0], x.Tok, x.Rhs[0], env, next); ok {
 				return cmd
 			}
 		}
-		return v.evaluate(x.Rhs[0], env, direct, func(rhs ir.Value) ir.Cmd {
+		return v.evaluate(x.Rhs[0], env, simple && local, func(rhs ir.Value) ir.Cmd {
 			return v.assignment(x, rhs, env, next)
 		})
 	}

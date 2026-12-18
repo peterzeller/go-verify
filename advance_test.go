@@ -9,6 +9,7 @@ import (
 
 	"github.com/peterzeller/go-verify/internal/ir"
 	"github.com/peterzeller/go-verify/internal/property"
+	"golang.org/x/tools/go/packages"
 )
 
 func TestCallsInExpressions(t *testing.T) {
@@ -96,6 +97,28 @@ func TestParserAdvanceProofs(t *testing.T) {
 		_, proof := s.paths(tc.name)
 		c.prove(a, proof, []byte(contents(t, proof)))
 	}
+	t.Run("token stream", func(t *testing.T) {
+		// Type-check the loop against the real parser and the appendToken
+		// helper proved above, without adding a test function to the CLI.
+		const dir = "testdata/tokenstream/"
+		file := filepath.Join(s.path, "assemble.go")
+		pkgs, err := packages.Load(&packages.Config{
+			Dir:     s.path,
+			Mode:    packages.LoadSyntax,
+			Overlay: map[string][]byte{file: []byte(contents(t, dir+"assemble.go"))},
+		}, ".")
+		if err != nil || len(pkgs) != 1 {
+			t.Fatalf("loading parser with test loop: %v (%d packages)", err, len(pkgs))
+		}
+		src := packageSource(pkgs[0], "")
+		src.contracts[filepath.Join(s.path, "assemble.goverify")] = parseSpec(dir + "assemble.goverify")
+		a := src.translate("assemble")
+		if !reflect.DeepEqual(a.deps, []dependency{{"appendToken", false}}) {
+			t.Fatalf("unexpected token stream dependencies: %v", a.deps)
+		}
+		const proof = dir + "proofs/assemble.lean"
+		expect(t, verified, "", func() { c.prove(a, proof, []byte(contents(t, proof))) })
+	})
 	for _, tc := range []struct{ name, method, from, to string }{
 		{"pop at EOF", "parser.pop", `requires p.toks[p.at].text != ""`, ""},
 		{"missing sentinel", "parser.pop", `p.toks[len(p.toks) - 1].text == ""`, "true"},

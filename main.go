@@ -135,10 +135,10 @@ func run(args []string) int {
 	code, open := v.execute(*name)
 	if v.command == "prove" || v.command == "check" {
 		fmt.Printf("%s %s.%s (Go int = %d bits)\n", statuses[code], src.pkg.Name(), *name, ir.WordBits)
-		showContract(src.bind(*name), open)
+		src.showContract(src.bind(*name), open)
 		fmt.Println(trust)
-	} else if safety {
-		showContract(src.bind(*name), nil)
+	} else if v.command == "generate" {
+		src.showContract(src.bind(*name), nil)
 	}
 	return code
 }
@@ -186,7 +186,7 @@ func (v *invocation) execute(name string) (int, []string) {
 	return verified, nil
 }
 
-func showContract(binding *binding, open []string) {
+func (s *source) showContract(binding *binding, open []string) {
 	if binding.implicit {
 		fmt.Printf("Implicit safety contract at %s\n", binding.d.name.pos)
 	} else {
@@ -195,8 +195,18 @@ func showContract(binding *binding, open []string) {
 	for _, req := range binding.d.input {
 		fmt.Println("Requires", strings.Join(strings.Fields(req), " "))
 	}
+	defaultNote := ""
+	if binding.defaultReads {
+		defaultNote = " (default)"
+	}
 	for _, borrow := range binding.d.borrows {
-		fmt.Printf("Borrows %s(%s)\n", borrow.mode(), borrow)
+		fmt.Printf("Borrows %s(%s)%s\n", borrow.mode(), borrow, defaultNote)
+	}
+	switch s.signature(binding).Ownership {
+	case ir.OwnedResult:
+		fmt.Println("Ownership: returns a private slice")
+	case ir.PreserveOwnership:
+		fmt.Printf("Ownership: returns a private slice when %s is private\n", binding.d.write)
 	}
 	for _, post := range binding.d.output {
 		fmt.Println("Ensures", strings.Join(strings.Fields(post), " "))

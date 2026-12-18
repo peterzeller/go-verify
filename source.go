@@ -36,13 +36,14 @@ func (s *source) pos(n ast.Node) token.Position { return s.fs.PositionFor(n.Pos(
 var platformFile = regexp.MustCompile(`_(aix|android|darwin|dragonfly|freebsd|hurd|illumos|ios|js|linux|netbsd|openbsd|plan9|solaris|wasip1|windows|386|amd64|arm|arm64|loong64|mips|mipsle|mips64|mips64le|ppc64|ppc64le|riscv64|s390x|wasm)\.go$`)
 
 type binding struct {
-	name     string
-	sig      *types.Signature
-	fn       *ast.FuncDecl
-	d        *declaration
-	spec     *specFile
-	file     *ast.File
-	implicit bool
+	name         string
+	sig          *types.Signature
+	fn           *ast.FuncDecl
+	d            *declaration
+	spec         *specFile
+	file         *ast.File
+	implicit     bool
+	defaultReads bool
 }
 
 func (s *source) contractPath(file *ast.File) string {
@@ -135,5 +136,17 @@ func (s *source) bind(name string) *binding {
 			fail(invalid, d.name.pos, "parameter %d type or name mismatch for %s", i+1, name)
 		}
 	}
-	return &binding{name: name, sig: sig, fn: fn, d: d, file: file, spec: sf}
+	// A single explicit clause makes the whole footprint manual. In
+	// particular, never widen a region or infer permission to mutate.
+	b := &binding{name: name, sig: sig, fn: fn, d: d, file: file, spec: sf}
+	if len(d.borrows) == 0 {
+		copy := *d
+		for arg := range sig.Params().Variables() {
+			checkDataType(arg.Type(), d.name.pos, true)
+			copy.readResources(s.pkg, arg.Type(), borrowPath{root: arg.Name()})
+		}
+		b.d = &copy
+		b.defaultReads = len(copy.borrows) > 0
+	}
+	return b
 }

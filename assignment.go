@@ -14,6 +14,7 @@ import (
 type destination struct {
 	name   *ast.Ident
 	index  *ir.Value
+	buffer *bufferPlace
 	fields []int
 }
 
@@ -44,6 +45,9 @@ func (v *valueBuilder) destination(lhs ast.Expr, env valueEnv) destination {
 	slices.Reverse(d.fields)
 	if x, ok := base.(*ast.IndexExpr); ok {
 		base = ast.Unparen(x.X)
+		if d.buffer = v.requireLive(base, env); d.buffer != nil {
+			base = fieldBase(base)
+		}
 		index := v.expr(x.Index, env)
 		d.index = &index
 	}
@@ -67,12 +71,12 @@ func (v *valueBuilder) store(d destination, op token.Token, rhs ir.Value, env va
 	if d.name.Name == "_" {
 		return v.bind(env, nil, rhs, next)
 	}
-	if _, local := env[obj]; !local && op != token.DEFINE {
+	if _, local := env.values[obj]; !local && op != token.DEFINE {
 		v.reject(d.name, "expected local destination")
 	}
 	if d.index == nil && len(d.fields) == 0 {
-		if v.buffers[obj] {
-			v.reject(d.name, "local slice buffer requires make or append")
+		if v.buffers[obj] != nil {
+			v.reject(d.name, "reinitialize an owned slice with make, nil or another owned slice")
 		}
 		if v.writable != nil && hasResource(rhs.Type) && !(op == token.DEFINE && v.aliases[obj] && v.info.Defs[d.name] != nil) {
 			v.reject(d.name, "possible alias of writable parameter")
@@ -82,7 +86,10 @@ func (v *valueBuilder) store(d destination, op token.Token, rhs ir.Value, env va
 	root := v.view(obj, env)
 	base := root
 	if d.index != nil {
-		if !v.buffers[obj] && !v.aliases[obj] && obj != v.writable {
+		if d.buffer != nil {
+			root = d.buffer.value(env)
+			base = root
+		} else if !v.aliases[obj] && obj != v.writable {
 			v.reject(d.name, "shared destination requires borrows write on the parameter")
 		}
 		if len(d.fields) > 0 {
@@ -95,8 +102,11 @@ func (v *valueBuilder) store(d destination, op token.Token, rhs ir.Value, env va
 		return v.bind(env, obj, replaceFields(root, d.fields, rhs), next)
 	}
 	update := ir.Value{Type: root.Type, Node: ir.StoreUpdate{Root: root, Index: d.index, Replacement: replaceFields(base, d.fields, rhs)}}
+	if d.buffer != nil {
+		update = replaceFields(env.values[obj], d.buffer.fields, update)
+	}
 	if v.aliases[obj] {
-		return v.bind(env, v.writable, rebase(env[v.writable], update), next)
+		return v.bind(env, v.writable, rebase(env.values[v.writable], update), next)
 	}
 	return v.bind(env, obj, update, next)
 }
@@ -118,7 +128,7 @@ func replaceFields(orig ir.Value, path []int, rhs ir.Value) ir.Value {
 // Go does not fix the order between a read in an index and a helper call
 // on the right. Reject a writing helper if the index might see its effects.
 func (v *valueBuilder) independentIndices(lhs []ast.Expr) bool {
-	if v.writable == nil {
+	if v.writable == nil && len(v.buffers) == 0 {
 		return true
 	}
 	for _, x := range lhs {
@@ -126,7 +136,7 @@ func (v *valueBuilder) independentIndices(lhs []ast.Expr) bool {
 			for n := range ast.Preorder(index.Index) {
 				if id, ok := n.(*ast.Ident); ok {
 					obj := v.info.Uses[id]
-					if obj == v.writable || v.aliases[obj] {
+					if obj != nil && (obj == v.writable || v.aliases[obj] || v.buffers[obj] != nil) {
 						return false
 					}
 				}
@@ -172,10 +182,8 @@ func (v *valueBuilder) parallel(lhs []ast.Expr, op token.Token, rhs []ast.Expr, 
 	case 0:
 		for _, d := range targets {
 			obj := v.info.Defs[d.name]
-			env[obj] = zero(obj.Type())
-			if _, slice := obj.Type().Underlying().(*types.Slice); slice {
-				v.buffers[obj] = true
-			}
+			env.values[obj] = zero(obj.Type())
+			v.registerBuffers(obj)
 		}
 		body = next()
 	case 1:
@@ -246,7 +254,7 @@ func (v *valueBuilder) returnValues(x *ast.ReturnStmt, env valueEnv) ir.Cmd {
 	case 0:
 		values := make([]ir.Value, results.Len())
 		for i := range values {
-			values[i] = env[results.At(i)]
+			values[i] = env.values[results.At(i)]
 		}
 		return finish(values)
 	case 1:
@@ -255,6 +263,17 @@ func (v *valueBuilder) returnValues(x *ast.ReturnStmt, env valueEnv) ir.Cmd {
 		}
 		return v.evaluate(x.Results[0], env, true, func(val ir.Value) ir.Cmd { return v.finish(val, env) })
 	default:
+		// Returning several values may transfer each owner at most once.
+		returned := make(map[*bufferPlace]bool)
+		for _, e := range x.Results {
+			if p := v.requireLive(e, env); p != nil {
+				if returned[p] {
+					v.reject(e, "duplicate return of owned buffer "+p.name())
+				}
+				returned[p] = true
+				v.allowed[ast.Unparen(e)] = true
+			}
+		}
 		return v.evaluateList(x.Results, env, finish)
 	}
 }

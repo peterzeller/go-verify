@@ -81,9 +81,9 @@ func Local(xs []int, x int) []int {
 func TestBufferRejections(t *testing.T) {
 	for _, tc := range []struct{ name, file, before, after, issue string }{
 		{"read borrow", "buffer.goverify", "write(xs[:cap(xs)])", "read(xs)", "borrows write"},
-		{"alias", "buffer.go", "buf[0] = x", "alias := buf; buf[0] = x; _ = alias[0]", "possible alias"},
+		{"move", "buffer.go", "buf[0] = x", "alias := buf; buf[0] = x; _ = alias[0]", "use of moved buffer buf"},
 		{"slice alias", "buffer.go", "buf[0] = x", "alias := buf[:1]; buf[0] = x; _ = alias[0]", "possible alias"},
-		{"different destination", "buffer.go", "buf = append(buf, y)", "other := append(buf, y); _ = other", "same local buffer"},
+		{"different destination", "buffer.go", "buf = append(buf, y)", "other := append(buf, y); _ = other", "use of moved buffer"},
 		{"multi append", "buffer.go", "append(buf, y)", "append(buf, y, x)", "append(slice, element)"},
 		{"spread", "buffer.go", "append(buf, y)", "append(buf, buf...)", "append(slice, element)"},
 		{"range alias", "buffer.go", "range xs", "range buf", "while ranging"},

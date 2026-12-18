@@ -1,0 +1,13 @@
+package main
+
+func assemble(tokens []lexeme, eof lexeme) []lexeme {
+    requires len(tokens) < 16777216
+    requires eof.text == ""
+    ensures len(result) == len(tokens) + 1
+    ensures result[len(result)-1].text == ""
+    ensures forall i in indices(tokens) { result[i] == tokens[i] }
+    loop 1 {
+        invariant len(p.toks) == completed
+        invariant forall i in indices(p.toks) { p.toks[i] == tokens[i] }
+    }
+}
