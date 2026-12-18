@@ -11,6 +11,8 @@ For a [method](../../../docs/methods.md), include the named receiver in the cont
 
 For [slice aliases](../../../docs/values.md#slice-regions-and-aliases), map each access back to a slot in the input. Request `read(xs[lo:hi])` or `write(xs[lo:hi])` and establish the bounds in `requires`. Include the spare slot for an in-place append. Replay an offset view and a full slice to exercise both growth paths where the contract permits them.
 
+For [multiple results](../../../docs/goverify.md#result-names), give each component a name in the contract and check its meaning on every return path. Use the actual Go variables in loop invariants. Test both outcomes of a success flag. For an indexed `continue`, prove progress after the post statement. For `break`, prove the code after the loop directly from the state at the branch. See [the search examples](../../../examples/flow).
+
 For a safety-only check of a function without a written contract, use `go-verify prove --safety --func NAME DIR` and keep `--safety` when checking the saved proof. Review inferred permissions and any open goals. The [project guide](../../../docs/projects.md) explains implicit contracts and coverage.
 
 1. Inspect the Go declaration and body. Identify the inputs, result, mutable state, reads that need bounds and permission, and how each loop terminates. Check the supported operations in the reference.

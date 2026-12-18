@@ -29,13 +29,17 @@ All supported types use this path. The same loop rule applies when an iteration 
 | Load modules and packages with 64-bit sizes and enumerate declarations | [load.go](../load.go), [project.go](../project.go) |
 | Bind written contracts or construct implicit safety contracts from Go objects | [source.go](../source.go), [safety.go](../safety.go), [value_types.go](../value_types.go) |
 | Parse contract syntax, bind predicates and check Go expressions in the relevant scope | [parser.go](../parser.go), [contract.go](../contract.go), [value_contract.go](../value_contract.go) |
-| Translate statements, match loop annotations and link direct calls | [translate.go](../translate.go), [value_translate.go](../value_translate.go), [loops.go](../loops.go) |
+| Translate statements, match loop annotations and link direct calls | [translate.go](../translate.go), [value_translate.go](../value_translate.go), [assignment.go](../assignment.go), [loops.go](../loops.go) |
 | Track slice views and local owners, translate allocation and growth | [allocation.go](../allocation.go) |
 | Represent typed expressions separately from control flow | [values.go](../internal/ir/values.go), [command.go](../internal/ir/command.go) |
 | Map nodes to Lean constructor applications and wrap long terms | [Lean printer](../internal/lean/values.go), [term layout](../internal/lean/print.go) |
 | Generate artifacts, rebuild modules and check helper dependencies | [generate.go](../generate.go), [check.go](../check.go) |
 
 Go identifiers are resolved by `go/types` object identity. Each assignment binds a fresh local. Only values that can change across iterations need to travel around a loop. The other bindings remain available through the enclosing scope. Generated names use fresh IDs, so renaming a Go local does not change a Lean identifier.
+
+[Multiple assignment](../assignment.go) captures left-hand indices and right-hand values with `ir.Bind` before emitting any stores. Each destination records a Go object, an optional index and a path of field positions. Applying the stores left to right rebuilds each containing record from the latest snapshot. This preserves an earlier write to a sibling field and allows a later store to overwrite the same field, including through overlapping slice views. Reading a discarded result still produces a safety obligation.
+
+A multi-result call binds one local with type `*types.Tuple`. Its consumers use typed projections in declaration order. The Lean backend uses a nested product ending in `Unit` for multiple results and keeps the existing scalar representation for one. A writable contract pairs the whole return value with the final snapshot. [Result names](goverify.md#result-names) project from the returned value only. A single theorem checks every output and the frame together.
 
 For [methods](methods.md), [receiver binding](../methods.go) puts the original receiver variable first in the typed input tuple. Direct calls resolve through Go selections and function identities. The driver uses `T.Method` within the package for artifacts and dependency lookup. Calling a value method through a pointer adds a checked dereference. The resulting program uses the same Lean call and return rules as a package function.
 
@@ -105,7 +109,7 @@ Consider `return xs[0]`. The program contains a `Cmd.ret` over a typed read. `ev
 
 - A loop's invariant and measure guide the proof. The execution rules use the guard and body to choose the next step. A false invariant or a faulty measure cannot make the machine exit.
 - `sound` uses strong induction on the nonnegative measure. Every back edge must decrease it. `rangeLoop` supplies the initial slice length minus a hidden iteration counter. An indexed loop takes its measure from the contract.
-- A loop body returns either the next state or an early function result. `resume` continues the loop or propagates the result up the stack. [FirstPoint](../examples/values/proofs/FirstPoint.lean) uses an early return and a predicate quantified over structs.
+- A body returns a `LoopResult`. For `.step s`, `resume` enters the next iteration. The translator runs the indexed post statement on both fallthrough and `continue`. For `.stop s`, `resume` runs `exit s` directly. The verification condition checks the continuation from the state at `break`. It cannot assume a false guard or a restored invariant. For `.returned r`, the body supplies the enclosing result. [Repeat](../examples/flow/flow.go) uses one `.returned` layer per enclosing loop so a return crosses both loops and a break exits only the inner one.
 - An [`unreachable` clause](goverify.md#unreachable-calls) replaces each matched statement with `ir.Reject`, emitted as `Cmd.reject`. There is no `Finishes` rule for this command. Its verification condition is `False`. The translator may omit the call and its operands because the proof must exclude even reaching the statement. Matching a call to the right source site remains part of the trusted translation.
 - A call uses an interpretation satisfying `Meets`. The caller establishes the helper's precondition and borrow, then handles every permitted result. The driver checks the corresponding helper separately. An explicit unresolved assumption yields `CONDITIONAL`. [MoveTwice](../examples/values/proofs/MoveTwice.lean) uses the snapshot returned by the first call as input to the second.
 

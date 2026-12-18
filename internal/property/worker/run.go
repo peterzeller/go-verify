@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strings"
 )
 
 type GVRequest struct {
@@ -131,10 +132,11 @@ func gvTry(req GVRequest, fn reflect.Value, names []string, borrow gvWrite, clau
 	r.Kind = "worker"
 	r.Output = []uint64{}
 	if len(result) > 0 {
-		out = result[0].Interface()
-		r.Result = fmt.Sprintf("%#v", out)
+		out, r.Result = gvResults(result)
 		if req.Compare {
-			r.Output = mem.words(r.Output, result[0])
+			for _, v := range result {
+				r.Output = mem.words(r.Output, v)
+			}
 		}
 	}
 	if write >= 0 {
@@ -175,36 +177,57 @@ func gvTry(req GVRequest, fn reflect.Value, names []string, borrow gvWrite, clau
 	}
 	r.Clause = -1
 	if req.Alternatives && len(result) > 0 {
-		r.Alternative = gvAlternative(result[0], inputs, final, clauses)
+		r.Alternative = gvAlternative(result, inputs, final, clauses)
 	}
 	r.Kind = "ok"
 	return
 }
 
+func gvResults(values []reflect.Value) (any, string) {
+	if len(values) == 1 {
+		v := values[0].Interface()
+		return v, fmt.Sprintf("%#v", v)
+	}
+	out := make([]any, len(values))
+	parts := make([]string, len(values))
+	for i, v := range values {
+		out[i] = v.Interface()
+		parts[i] = fmt.Sprintf("%#v", out[i])
+	}
+	return out, "(" + strings.Join(parts, ", ") + ")"
+}
+
 // Counterfactual results are advisory. A candidate is interesting only
 // when all executable postconditions are defined and true together.
-func gvAlternative(actual reflect.Value, inputs []any, final any, clauses []gvClause) string {
-	accepts := func(v reflect.Value) (valid bool) {
+func gvAlternative(actual []reflect.Value, inputs []any, final any, clauses []gvClause) string {
+	accepts := func(out any) (valid bool) {
 		defer func() {
 			if recover() != nil {
 				valid = false
 			}
 		}()
 		for _, c := range clauses {
-			if !c.pre && !c.check(&gvTrace{}, inputs, final, v.Interface()) {
+			if !c.pre && !c.check(&gvTrace{}, inputs, final, out) {
 				return false
 			}
 		}
 		return true
 	}
 	var answer string
-	gvVariants(actual, func(v reflect.Value) bool {
-		if !accepts(v) {
-			return false
+	for i, item := range actual {
+		if gvVariants(item, func(v reflect.Value) bool {
+			candidate := slices.Clone(actual)
+			candidate[i] = v
+			out, text := gvResults(candidate)
+			if !accepts(out) {
+				return false
+			}
+			answer = text
+			return true
+		}) {
+			break
 		}
-		answer = fmt.Sprintf("%#v", v.Interface())
-		return true
-	})
+	}
 	return answer
 }
 

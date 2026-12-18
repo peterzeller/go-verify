@@ -251,7 +251,7 @@ type declaration struct {
 	input, output     []string
 	borrows           []borrowPath
 	write             string
-	result            *typeRef
+	results           []param
 	assumes           map[string]token.Position
 	unreachable       map[string]token.Position
 	loops             []*loopSpec
@@ -302,7 +302,7 @@ func parseSpec(path string) *specFile {
 		var recv []param
 		if !isPred && p.cur().text == "(" {
 			pos := p.cur().pos
-			recv = p.params(false)
+			recv = p.params(false, nil)
 			if len(recv) != 1 {
 				fail(invalid, pos, "expected exactly one named receiver")
 			}
@@ -325,7 +325,7 @@ func parseSpec(path string) *specFile {
 			fail(invalid, d.name.pos, "duplicate declaration %s", d.name.text)
 		}
 		sf.decls[d.name.text] = d
-		d.params = p.params(isPred)
+		d.params = p.params(isPred, nil)
 		if len(recv) == 1 {
 			for _, arg := range d.params {
 				if arg.name == recv[0].name {
@@ -347,22 +347,33 @@ func parseSpec(path string) *specFile {
 	return sf
 }
 
-func (p *parser) params(isPred bool) []param {
+// Results share the parameter grammar and the input names' scope.
+func (p *parser) params(isPred bool, resultsOf *declaration) []param {
 	var params []param
 	p.want("(")
+	role := "parameter"
 	names := map[string]bool{}
+	if resultsOf != nil {
+		role = "result"
+		for _, input := range resultsOf.params {
+			names[input.name] = true
+		}
+	}
 	for !p.eat(")") {
 		var group []string
 		for {
 			n := p.name()
 			if names[n.text] || n.text == "result" || n.text == "completed" {
-				fail(invalid, n.pos, "reserved or duplicate parameter %s", n.text)
+				fail(invalid, n.pos, "reserved or duplicate %s %s", role, n.text)
 			}
 			names[n.text] = true
 			group = append(group, n.text)
 			if !p.eat(",") {
 				break
 			}
+		}
+		if p.cur().text == ")" {
+			fail(invalid, p.cur().pos, "expected a type after %s name %s", role, group[len(group)-1])
 		}
 		pred := isPred && p.eat("pred")
 		if pred {
@@ -434,8 +445,16 @@ func (p *parser) borrow(d *declaration, data []byte, pos token.Position) {
 }
 
 func (p *parser) contract(d *declaration, data []byte) {
-	if p.cur().text != "{" {
-		d.result = p.typeRef()
+	switch p.cur().text {
+	case "(":
+		d.results = p.params(false, d)
+		if len(d.results) == 0 {
+			fail(invalid, d.name.pos, "expected named results")
+		}
+	case "{":
+		// No Go result.
+	default:
+		d.results = []param{{name: "result", ref: p.typeRef()}}
 	}
 	p.want("{")
 	for !p.eat("}") {

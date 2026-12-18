@@ -88,10 +88,10 @@ Read the `loop` branch of [`GV.sound`](../lean/GoVerify.lean). Its job is to con
 
 1. `hInitial` supplies the invariant at entry. `hTerminates` states the stronger claim for an arbitrary state and a natural-number measure.
 2. When the guard is false, `hExit` gives the execution of the exit command.
-3. When the guard is true, `hBody` runs the body. An early return uses the caller’s continuation. A new loop state needs `hPreserved` and `hDecrease`. The strict decrease and nonnegative new measure give `hSmaller` after conversion to `Nat`. This is the premise needed for strong induction.
+3. When the guard is true, `hBody` runs the body. An early return uses the caller’s continuation. A `break` uses `ihExit` from the current state. Only the next iteration needs `hPreserved` and `hDecrease`. The strict decrease and nonnegative new measure give `hSmaller` after conversion to `Nat`. This is the premise needed for strong induction.
 4. The proof concludes by instantiating `hTerminates` at the initial state.
 
-The one `refine` in this branch lets Lean infer the body’s postcondition from the loop rule. Duplicating that dependent expression would obscure the two cases. The tactics implementing `go_auto` also use backward search internally. The style above applies to the argument a person writes and maintains.
+The one `refine` in this branch lets Lean infer the body’s postcondition from the loop rule. Duplicating that dependent expression would obscure the three cases. The tactics implementing `go_auto` also use backward search internally. The style above applies to the argument a person writes and maintains.
 
 ## Keep the proof stable
 

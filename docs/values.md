@@ -17,8 +17,8 @@ Use `borrows read(name)` for a pointer, slice or map that the function reads. Su
 Use `borrows write(name)` when the function writes through a pointer, updates a slice element or assigns to a map key. This grants read access too. The caller supplies full permission to the same locations. A nil pointer or nil map supplies no location. A dereference or map write must still prove that the argument is non-nil. The execution model keeps the permission ledger unchanged and carries the new contents to the postcondition.
 
 - In `requires`, all parameters denote their entry values. Place guards before any accesses that need them.
-- In `ensures`, the writable parameter denotes the final state. Other parameters still denote their entry values. A function with a return value also has `result`.
-- In a write invariant or postcondition, `old(e)` evaluates `e` on entry. It cannot be nested or refer to `result`. Use it to specify an update or a field that must stay unchanged.
+- In `ensures`, the writable parameter denotes the final state. Other parameters still denote their entry values. Use `result` for a single unnamed result or the [contract result names](goverify.md#result-names).
+- In a write invariant or postcondition, `old(e)` evaluates `e` on entry. It cannot be nested or refer to any returned value. Use it to specify an update or a field that must stay unchanged.
 - For writes to caller data, exactly one parameter can be a pointer, map or slice. Other parameters must be copyable values. Write through the borrowed name or a [local slice alias](#slice-regions-and-aliases). A writing helper must receive the borrowed name directly.
 
 ## Structs
@@ -168,9 +168,25 @@ Floating-point values use Lean's `Float32` and `Float`. Complex numbers are pair
 
 Proofs rely on the interpretation of Lean's opaque float primitives and assume rounding at each operation. They do not establish equivalence to every Go compiler's fused arithmetic or NaN payload choices. Resource exhaustion, allocation failure and concurrent interference are outside the model.
 
+## Multiple assignment
+
+Use `var a, b int`, `var a, b = f()`, `a, b := f()` or `a, b = b, a`. A single call can supply all the results. Map lookups also support `value, present = m[key]`. A blank destination discards the value after evaluation, so `x, _ := 1, xs[0]` still requires a safe read.
+
+The [assignment examples](../examples/flow/flow.go) show the two phases of a Go assignment.
+
+```go
+p.X, p.Y = p.Y, p.X
+i, xs[i], xs[0] = 0, v, -1
+```
+
+1. Save destination indices and all right-hand values before the first store. `Swap` reads both original fields. `Mark` remembers the original `i`.
+2. Store from left to right. In `Mark`, if the original `i` was zero the last write wins. Otherwise `v` stays at the original index. Each store needs permission even if a later one overwrites it.
+
+Destinations can mix locals, nested value fields, fields of a directly borrowed pointer, map entries, slice elements and value fields of slice elements. Updates through local slice aliases use the latest contents of the same backing array. The [one writable parameter rule](#permissions-and-entry-values) still applies. Helpers in assignment targets and reassignment of writable aliases are unsupported. A writing helper must supply the entire right side. Keep the destination indices independent of the writable argument and its aliases, or split the call and the assignment into separate statements to specify the order.
+
 ## Statements and contracts
 
-Use a non-generic package function or method with named parameters and zero or one result. Write matching types in the contract. The body may contain local declarations, single assignments, blocks, `if` with an optional initializer, `else`, indexed loops, slice ranges, direct calls, updates and explicit returns. Void functions can fall through. Integer updates include `++`, `--`, `+=`, `-=` and `*=`. Accesses must be safe even if their result is discarded.
+Use a non-generic package function or method with named parameters. Match each [result type](goverify.md#result-names) in order. The body may contain local declarations, assignments, blocks, `if` with an optional initializer, `else`, indexed loops, slice ranges, unlabeled `break` and `continue`, direct calls, updates and returns. A bare return uses the current named results. Void functions can fall through. Integer updates include `++`, `--`, `+=`, `-=` and `*=`. Accesses must be safe even if their result is discarded.
 
 Use Go operator precedence and parentheses. The extra operator `implies` has lower precedence than logical OR. It guards its right operand, as in the `Count` example. Repeated `requires` or `ensures` clauses are short-circuit conjunctions in source order. The proof covers defined preconditions, safe termination when they hold, and defined, true postconditions. The operations `old`, `has` and `sameBits` exist only in contracts.
 

@@ -82,9 +82,27 @@ A safety scan of this checkpoint with `./go-verify prove --safety .` and `./go-v
 | Four internal packages | 118 | 8 | 0 | 110 |
 | Total | 249 | 12 | 1 | 236 |
 
+## Multiple results and loop exits
+
+The [flow examples](../examples/flow) exercise control flow used by `parseSpec`. `Find` skips nonmatches, breaks on the first match and returns an index and a flag. `Contains` consumes the flag. `FirstPositive` proves progress through the indexed post statement on `continue`. `Repeat` exits an inner range without leaving the outer range and can return three values from inside both. `Swap` and `Mark` cover simultaneous field reads and overlapping indexed writes. Each has a [contract](../examples/flow/flow.goverify) and an [audited proof](../examples/flow/proofs).
+
+At this checkpoint, `./go-verify prove --safety .` and `./go-verify prove --safety ./internal/...` both exit 3. The four parser proofs and eight implicit internal proofs still pass. `inModule` needs a decreasing measure. The new examples are outside this count.
+
+| Scope | Declarations | Verified | Unproved | Unsupported |
+| --- | ---: | ---: | ---: | ---: |
+| Root package | 148 | 4 | 1 | 143 |
+| Four internal packages | 128 | 8 | 0 | 120 |
+| Total | 276 | 12 | 1 | 263 |
+
 ## Next proof target
 
-Prove that the loop in `parseSpec` builds a nonempty buffer ending in the empty-text sentinel with `at == 0`. Account for skipped inserted semicolons, replacement of missing text on non-EOF tokens, and the final append before exiting. This needs a scanner contract for token values and progress, support for multiple results, `break` and `continue`, and a bound on the token count. Malformed input can genuinely reach `fail`, so verifying those paths also requires a model for diagnostics and recovery.
+The current scan stops at the signature of `parseSpec`. Its result includes a map of pointers to declarations. A smaller proof target is the token-building loop, isolated from the later construction of that map. Prove that this loop builds a nonempty buffer ending in the empty-text sentinel with `at == 0`. Account for skipped inserted semicolons, replacement of missing text on non-EOF tokens and the final append before exiting.
+
+1. Track the private slice in `p.toks` through the helper call and the assignment `p.toks = appendToken(p.toks, ...)`. Account for both reuse and allocation when returning ownership.
+2. Specify the external operations used by the scanner, including `sc.Scan()`, token constants, `t.String()` and `f.PositionFor`. State the progress guarantee on each non-EOF scan, including skipped tokens.
+3. Derive a token count bound sufficient for every append. Prove the cursor invariant when `break` exits the scan.
+
+Malformed input can genuinely reach `fail`. Verifying those paths also requires a model for diagnostics and recovery.
 
 ## Acceptance criteria
 

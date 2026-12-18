@@ -8,7 +8,7 @@ See [testing contracts](testing.md) to check executable properties on generated 
 
 ## Start with a function
 
-For a function in `example.go`, write `example.goverify` beside it. The package, function, parameter names, parameter types and result type must match. One file can contain several function contracts and pure predicates. Only selected functions and their callees need contracts. With `--spec-dir DIR` the verifier looks exclusively in `DIR` for the same filename.
+For a function in `example.go`, write `example.goverify` beside it. The package, function, parameter names, parameter types and ordered result types must match. One file can contain several function contracts and pure predicates. Only selected functions and their callees need contracts. With `--spec-dir DIR` the verifier looks exclusively in `DIR` for the same filename.
 
 Use [project mode](projects.md) to discover all declared contracts under a directory. With `--safety`, missing specifications get an implicit contract for safety and termination. A written contract always takes precedence.
 
@@ -54,12 +54,34 @@ For a [method](methods.md), include the receiver exactly as declared, for exampl
 | `borrows write(p)` | Supply full permission to one writable parameter. For a slice this covers just the visible elements. A function that writes to caller data can have only one shared parameter. |
 | `borrows read(xs[lo:hi])` | Supply a positive share at each backing slot in the half-open interval `[lo, hi)` relative to `xs`. |
 | `borrows write(xs[lo:hi])` | Supply full permission on that interval. Use `write(xs[:cap(xs)])` to include all spare slots. See [slice regions and aliases](values.md#slice-regions-and-aliases). |
-| `ensures p` | Prove `p` at each return. Parameters denote entry values except for a writable parameter, which denotes its final state. Use `result` when the function returns a value. |
+| `ensures p` | Prove `p` at each return. Parameters denote entry values except for a writable parameter, which denotes its final state. Refer to the result names declared in the contract or `result` for a single unnamed result. |
 | `assumes smaller` | Permit a conditional proof under the matching contract of a directly called helper. |
 | `unreachable fail` | Prove that control never reaches a standalone call to this function. Use `T.Method` for a method. |
 | `loop selector { … }` | Attach proof obligations to one Go loop. |
 
 Clauses can be interleaved. Repeated preconditions, postconditions and invariants are conjoined in source order within each group. An empty group of preconditions or postconditions means `true`. Safety and termination remain mandatory. Put bounds before indexing so definedness follows from earlier clauses. A false precondition can make a theorem vacuous.
+
+### Result names
+
+A single type after the parameters, as in `func Min(xs []int) int`, gives the result the name `result`. To give results your own names, put them in parentheses. For example, Go declares [Find](../examples/flow/flow.go) with the unnamed results `(int, bool)`. Its [contract](../examples/flow/flow.goverify) reads
+
+```text
+func Find(xs []int, target int) (index int, found bool) {
+    borrows read(xs)
+    ensures found implies 0 <= index && index < len(xs) && xs[index] == target
+    ensures found implies forall x in xs[:index] { x != target }
+    ensures !found implies index == -1
+    ensures !found implies forall x in xs { x != target }
+    loop 1 {
+        invariant index == -1
+        invariant forall x in xs[:completed] { x != target }
+    }
+}
+```
+
+Names bind by position and are in scope only in `ensures`. Use a distinct name for each result, even if the contract ignores one. Grouping like `(first, second int, found bool)` is allowed. Avoid receiver and parameter names, `_` and the reserved names `result` and `completed`. Omit the result list for a function returning no values.
+
+Go's own named result variables start at their zero values and can appear in loop invariants under their Go names. A bare `return` returns their current values. In [FirstPositive](../examples/flow/flow.goverify), the invariant mentions `index` and `found`, while the postcondition calls the same outputs `position` and `ok`.
 
 ### Slice regions
 
@@ -69,9 +91,11 @@ Lean checks `0 <= lo && lo <= hi && hi <= cap(xs)` whenever the declared `requir
 
 ### Helpers
 
+Bind multiple results together with `index, found := Find(xs, target)` or assign existing variables with `index, found = Find(xs, target)`. In [Contains](../examples/flow/flow.go), `_, found := Find(xs, target)` discards the index. The callee still has to terminate and satisfy its entire contract. A caller can forward all the results with `return Find(xs, target)` or use a read-only call to supply the argument list of another helper.
+
 Call a same-package function or method in an assignment, local declaration, standalone call statement or direct return such as `return p.cur()`. Read-only calls can also appear inside expressions, including `if p.cur().text != s` and arguments to another helper. Each occurrence must satisfy the callee's preconditions and permissions. Calls on the right of `&&` or `||`, in loop tests and range sources, or in assignment targets are unsupported. Use a separate `if` to keep a conditional call under its guard.
 
-Helpers use the same supported types and contracts as their callers. A writing helper must receive the caller's writable parameter directly. It can be a standalone statement, a direct return or the whole right side of an assignment to a local name. [MoveTwice](../examples/values/example.go) passes the updated point from one call to the next. Generate `Move` before checking `MoveTwice`. In the [helper example](../examples/helper), the caller assigns `m = smaller(m, xs[i])` and includes `assumes smaller`. The helper has its own contract.
+Helpers use the same supported types and contracts as their callers. A writing helper must receive the caller's writable parameter directly. It can be a standalone statement, a direct return or the whole right side of a local binding or [multiple assignment](values.md#multiple-assignment) with independent destination indices. [MoveTwice](../examples/values/example.go) passes the updated point from one call to the next. Generate `Move` before checking `MoveTwice`. In the [helper example](../examples/helper), the caller assigns `m = smaller(m, xs[i])` and includes `assumes smaller`. The helper has its own contract.
 
 ```text
 func smaller(a, b int) int {
@@ -119,6 +143,16 @@ loop 1 {
 ```
 
 Lean uses the fixed slice length and requires a terminating body. A user-supplied `decreases` clause on a range loop is an error.
+
+Unlabeled `break` and `continue` target the innermost loop. Each path has its own obligations.
+
+| Path | Next step | Proof obligation |
+| --- | --- | --- |
+| End of the body or `continue` | Run the indexed post statement once, or advance the hidden range counter | Reestablish the invariant and prove progress |
+| `break` | Skip the post statement and run the code after the loop with the current state | Prove that continuation from the break site, without assuming the loop test is false |
+| `return` | Leave the function, even inside nested loops | Prove safe evaluation, the postcondition and return of borrowed permissions |
+
+In `Find`, the assignment to `index` invalidates `index == -1` immediately before `break`. This is safe because execution never returns to the loop head. [Repeat](../examples/flow/flow.go) breaks out of its inner range while the outer range continues. Its contract checks the returned witness and failure sentinels. It makes no claim that failure proves all the values are distinct.
 
 ### Write invariants
 

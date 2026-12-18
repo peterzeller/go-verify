@@ -175,8 +175,8 @@ func (v *valueBuilder) checkBufferUses() {
 		case *ast.IndexExpr:
 			allow(x.X)
 		case *ast.ReturnStmt:
-			if len(x.Results) == 1 {
-				allow(x.Results[0])
+			for _, result := range x.Results {
+				allow(result)
 			}
 		case *ast.RangeStmt:
 			allow(x.X)

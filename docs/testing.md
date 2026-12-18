@@ -57,7 +57,7 @@ ADVISORY input {"xs":[0]} returned 0. The contract also permits -1.
 
 Go returned `0`. The tester kept the input and final state fixed and tried other results against all postconditions. Adding `ensures exists x in xs { result == x }` rules out `-1` on this input. Multiple permitted results can be intentional.
 
-`--strength` tries a few alternative primitive values and changes one struct field at a time. It does not invent new shared references or alternative heap states. If any clause is untested, the tester omits alternative results. It also reports implication conditions that were never true on admitted inputs, including conditions the evaluator never reached. Neither observation establishes a theorem.
+`--strength` tries a few alternative primitive values and changes one struct field at a time. For multiple results it varies one component while keeping the others fixed. It does not invent new shared references or alternative heap states. If any clause is untested, the tester omits alternative results. It also reports implication conditions that were never true on admitted inputs, including conditions the evaluator never reached. Neither observation establishes a theorem.
 
 ## How inputs and properties are tested
 
@@ -91,6 +91,13 @@ A plain array like `[1,2]` represents a slice with length and capacity two and o
 This mode needs Lean 4.19 and complete loop annotations. It translates current source in a temporary directory, including reachable helper bodies. It runs the Go tests and also compares precondition decisions, return values, caller-visible writes, modeled panics and postcondition outcomes. It checks loop invariants and progress on the iterations visited in Lean. Reaching a call marked [`unreachable`](goverify.md#unreachable-calls) produces a counterexample even when the native helper returns. Native testing alone cannot observe these call sites. An annotation failure can coexist with matching results. A model mismatch can surface even if both executions satisfy a weak contract.
 
 Lean receives the same entry data as Go, including bit patterns and slice metadata. Mismatch reports can include the serialized unsigned words. Map entries are compared in canonical order. The model uses a concrete world with full access to exercise Go operations. Only a proof checks the declared fractional shares. See [the implementation guide](implementation.md#concrete-testing) for the execution theorem and trust boundary.
+
+For [functions with multiple results](../examples/flow), the comparison checks every component in declaration order, then any writable argument. Replay `Find` with a repeated target to exercise both `continue` and `break`. Replay `Mark` with `i` equal to zero to make the two stores overlap, then change it to one to separate them.
+
+```sh
+./go-verify test --func Find --differential --case '{"xs":[4,7,7],"target":7}' examples/flow
+./go-verify test --func Mark --differential --case '{"xs":[8,9],"i":0,"v":6}' examples/flow
+```
 
 For `append`, test both a full slice and a view with spare capacity. The following cases have the same visible input. The first must reuse the backing and overwrite `5`, while the second must allocate and leave `5` intact.
 

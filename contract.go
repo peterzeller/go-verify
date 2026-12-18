@@ -44,12 +44,14 @@ func newLogic(s *source, b *binding, post bool) *logic {
 		}
 		l.locals[p.Name()] = val
 	}
-	if post && sig.Results().Len() > 0 {
-		r := ir.Value{Type: sig.Results().At(0).Type(), Node: ir.Result{}}
+	if post && len(b.d.results) > 0 {
+		r := ir.Value{Type: resultType(sig), Node: ir.Result{}}
 		if b.d.write != "" {
-			r = project(r, 0, r.Type)
+			r = project(ir.Value{Node: ir.Result{}}, 0, r.Type)
 		}
-		l.locals["result"] = r
+		for i, result := range b.d.results {
+			l.locals[result.name] = component(r, i)
+		}
 	}
 	return l
 }

@@ -16,8 +16,7 @@ type valueEnv map[types.Object]ir.Value
 
 type valueBuilder struct {
 	*translation
-	back       []types.Object
-	depth      int
+	active     *loopContext
 	writable   types.Object
 	buffers    map[types.Object]bool
 	aliases    map[types.Object]bool
@@ -44,8 +43,19 @@ func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) i
 	if tv.Type == nil || tv.IsType() {
 		v.reject(e, "expected a typed value")
 	}
+	// A helper's complete result tuple is validated at its signature.
+	if call, ok := e.(*ast.CallExpr); ok && v.translation != nil {
+		if name, actuals := v.callee(call); name != "" {
+			return v.call(call, name, actuals, env, seq)
+		}
+	}
 	t := types.Default(tv.Type)
 	if tuple, ok := t.(*types.Tuple); ok {
+		// A comma-ok lookup also carries the presence bit. The assignment
+		// translator extracts it from the same access.
+		if _, ok := e.(*ast.IndexExpr); !ok || tuple.Len() != 2 {
+			v.reject(e, "expected multi-result call or map lookup")
+		}
 		t = tuple.At(0).Type()
 	}
 	checkDataType(t, v.position(e), true)
@@ -162,11 +172,6 @@ func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) i
 		}
 		node = ir.Record{Fields: fields}
 	case *ast.CallExpr:
-		if v.translation != nil {
-			if name, actuals := v.callee(x); name != "" {
-				return v.call(x, name, actuals, env, seq)
-			}
-		}
 		id, ok := ast.Unparen(x.Fun).(*ast.Ident)
 		if !ok {
 			v.reject(x, "expected a builtin or conversion")
@@ -188,9 +193,9 @@ func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) i
 			node = index
 			break
 		}
-		args := make([]ir.Value, len(x.Args))
-		for i, arg := range x.Args {
-			args[i] = sub(arg)
+		args := make([]ir.Value, 0, len(x.Args))
+		for _, arg := range x.Args {
+			args = appendArgument(args, sub(arg))
 		}
 		if v.intrinsics[obj] == "sameBits" {
 			if !types.Identical(args[0].Type, args[1].Type) || basicInfo(args[0].Type)&(types.IsFloat|types.IsComplex) == 0 {
@@ -231,15 +236,15 @@ func (v *valueBuilder) finish(ret ir.Value, env valueEnv) ir.Cmd {
 	if v.writable != nil {
 		ret = record([]ir.Value{ret, env[v.writable]})
 	}
-	for j := 0; j < v.depth; j++ {
+	for loop := v.active; loop != nil; loop = loop.parent {
 		ret = ir.Value{Node: ir.Early{Return: ret}}
 	}
 	return ir.Return{Result: ret}
 }
 
 func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Cmd {
-	if len(stmts) == 0 && v.depth > 0 {
-		return ir.Return{Result: ir.Value{Node: ir.Continue{State: stateOf(v.back, env)}}}
+	if len(stmts) == 0 && v.active != nil {
+		return ir.Return{Result: ir.Value{Node: ir.Continue{State: stateOf(v.active.carried, env)}}}
 	}
 	if len(stmts) == 0 && v.void {
 		return v.finish(ir.Value{Node: ir.Record{}}, env)
@@ -266,19 +271,12 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Cmd {
 		}
 	case *ast.EmptyStmt:
 		return next()
+	case *ast.BranchStmt:
+		return v.branch(x, env)
+	case *ast.LabeledStmt:
+		v.reject(x, "labeled statements and branches are unsupported")
 	case *ast.ReturnStmt:
-		if v.void {
-			return v.finish(ir.Value{Node: ir.Record{}}, env)
-		}
-		if len(x.Results) != 1 {
-			v.reject(x, "expected explicit return")
-		}
-		if cmd, ok := v.bufferOp(nil, token.RETURN, x.Results[0], env, nil); ok {
-			return cmd
-		}
-		return v.evaluate(x.Results[0], env, true, func(val ir.Value) ir.Cmd {
-			return v.finish(val, env)
-		})
+		return v.returnValues(x, env)
 	case *ast.BlockStmt:
 		return v.block(slices.Concat(x.List, rest), env)
 	case *ast.IfStmt:
@@ -301,8 +299,13 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Cmd {
 			v.reject(x, "expected one variable declaration")
 		}
 		spec := decl.Specs[0].(*ast.ValueSpec)
-		if len(spec.Names) != 1 {
-			v.reject(x, "expected one variable")
+		if len(spec.Names) > 1 {
+			lhs := make([]ast.Expr, len(spec.Names))
+			for i, name := range spec.Names {
+				checkDataType(v.info.Defs[name].Type(), v.position(name), true)
+				lhs[i] = name
+			}
+			return v.parallel(lhs, token.DEFINE, spec.Values, env, next)
 		}
 		obj := v.info.Defs[spec.Names[0]]
 		if _, slice := obj.Type().Underlying().(*types.Slice); slice {
@@ -336,8 +339,8 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Cmd {
 		rhs := ir.Value{Type: lhs.Type, Node: ir.Binary{Op: op, X: lhs, Y: one}}
 		return v.assign(x.X, token.ASSIGN, rhs, env, next)
 	case *ast.AssignStmt:
-		if len(x.Rhs) != 1 {
-			v.reject(x, "expected single assignment or map lookup")
+		if len(x.Lhs) > 1 {
+			return v.parallel(x.Lhs, x.Tok, x.Rhs, env, next)
 		}
 		dst, local := x.Lhs[0].(*ast.Ident)
 		direct := local && len(x.Lhs) == 1 && (x.Tok == token.DEFINE || x.Tok == token.ASSIGN)
@@ -363,112 +366,5 @@ func (v *valueBuilder) assignment(x *ast.AssignStmt, rhs ir.Value, env valueEnv,
 		}
 		rhs = ir.Value{Type: lhs.Type, Node: ir.Binary{Op: op, X: lhs, Y: rhs}}
 	}
-	if len(x.Lhs) == 2 {
-		if x.Tok != token.DEFINE {
-			v.reject(x, "comma-ok requires a local declaration")
-		}
-		a, ok := rhs.Node.(ir.Access)
-		if !ok {
-			v.reject(x, "expected map lookup")
-		}
-		if _, ok := a.X.Type.Underlying().(*types.Map); !ok {
-			v.reject(x, "expected map lookup")
-		}
-		a.Presence = true
-		val, id1 := x.Lhs[0].(*ast.Ident)
-		found, id2 := x.Lhs[1].(*ast.Ident)
-		if !id1 || !id2 {
-			v.reject(x, "expected local lookup destinations")
-		}
-		return v.bind(env, v.info.ObjectOf(val), rhs, func() ir.Cmd {
-			return v.bind(env, v.info.ObjectOf(found), ir.Value{Type: types.Typ[types.Bool], Node: a}, next)
-		})
-	}
 	return v.assign(x.Lhs[0], x.Tok, rhs, env, next)
-}
-
-// Supported l-values and index expressions have no side effects. An update
-// binds a new value for the same object before translating the next statement.
-func (v *valueBuilder) assign(lhs ast.Expr, op token.Token, rhs ir.Value, env valueEnv, next func() ir.Cmd) ir.Cmd {
-	switch dst := lhs.(type) {
-	case *ast.Ident:
-		obj := v.info.ObjectOf(dst)
-		if v.buffers[obj] {
-			v.reject(dst, "local slice buffer requires make or append")
-		}
-		if v.writable != nil && hasResource(rhs.Type) {
-			v.reject(dst, "possible alias of writable parameter")
-		}
-		if _, local := env[obj]; !local && op != token.DEFINE && dst.Name != "_" {
-			v.reject(dst, "expected local destination")
-		}
-		return v.bind(env, obj, rhs, next)
-	case *ast.IndexExpr:
-		base, ok := ast.Unparen(dst.X).(*ast.Ident)
-		if !ok {
-			v.reject(dst, "shared destination requires a direct slice or map")
-		}
-		obj := v.info.ObjectOf(base)
-		if !v.buffers[obj] && !v.aliases[obj] && (v.writable == nil || obj != v.writable) {
-			v.reject(dst, "shared destination requires borrows write on the parameter")
-		}
-		root := v.view(obj, env)
-		index := v.expr(dst.Index, env)
-		store := ir.Value{Type: root.Type, Node: ir.StoreUpdate{Root: root, Index: &index, Replacement: rhs}}
-		if v.aliases[obj] {
-			return v.bind(env, v.writable, rebase(env[v.writable], store), next)
-		}
-		return v.bind(env, obj, store, next)
-	case *ast.SelectorExpr:
-		if hasResource(v.info.TypeOf(dst)) {
-			v.reject(dst, "replacing a field containing shared resources")
-		}
-		return v.assignField(dst, op, rhs, env, next)
-	}
-
-	v.reject(lhs, "expected local or directly borrowed destination")
-	return nil
-}
-
-// Rebuild containing value records from the updated leaf back to the
-// local variable, slice element or borrowed pointer. Never follow a second
-// pointer for a write, since its allocation has a separate read capability.
-func (v *valueBuilder) assignField(dst *ast.SelectorExpr, op token.Token, rhs ir.Value, env valueEnv, next func() ir.Cmd) ir.Cmd {
-	sel := v.info.Selections[dst]
-	if sel == nil || sel.Kind() != types.FieldVal || len(sel.Index()) != 1 {
-		v.reject(dst, "expected direct field")
-	}
-	base := ast.Unparen(dst.X)
-	orig := v.expr(base, env)
-	if ptr, ok := orig.Type.Underlying().(*types.Pointer); ok {
-		id, direct := base.(*ast.Ident)
-		if !direct || v.writable == nil || v.info.ObjectOf(id) != v.writable {
-			v.reject(dst, "pointer field update requires borrows write on the direct parameter")
-		}
-		value := ir.Value{Type: ptr.Elem(), Node: ir.Deref{Root: orig}}
-		updated := replaceField(value, sel.Index()[0], rhs)
-		store := ir.Value{Type: orig.Type, Node: ir.StoreUpdate{Root: orig, Replacement: updated}}
-		return v.bind(env, v.writable, store, next)
-	}
-	updated := replaceField(orig, sel.Index()[0], rhs)
-	switch x := base.(type) {
-	case *ast.SelectorExpr:
-		return v.assignField(x, op, updated, env, next)
-	case *ast.IndexExpr:
-		return v.assign(x, op, updated, env, next)
-	case *ast.Ident:
-		return v.bind(env, v.info.ObjectOf(x), updated, next)
-	}
-	v.reject(dst, "expected field of a local value")
-	return nil
-}
-
-func replaceField(orig ir.Value, field int, rhs ir.Value) ir.Value {
-	st := orig.Type.Underlying().(*types.Struct)
-	fields := make([]ir.Value, st.NumFields())
-	for i := range fields {
-		fields[i] = project(orig, i, st.Field(i).Type())
-	}
-	fields[field] = rhs
-	return ir.Value{Type: orig.Type, Node: ir.Record{Fields: fields}}
 }

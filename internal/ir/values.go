@@ -168,10 +168,12 @@ func (StoreUpdate) valueNode() {}
 func (Deref) valueNode()       {}
 
 type Continue struct{ State Value }
+type Break struct{ State Value }
 type Early struct{ Return Value }
 type Counter struct{ ID Local }
 
 func (Continue) valueNode() {}
+func (Break) valueNode()    {}
 func (Early) valueNode()    {}
 func (Counter) valueNode()  {}
 
