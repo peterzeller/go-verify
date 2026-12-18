@@ -98,7 +98,7 @@ func (v *invocation) visitPackage(totals *coverage) {
 			if !ok {
 				continue
 			}
-			spec := sf.decls[fn.Name.Name]
+			spec := sf.decls[v.src.key(fn)]
 			explicit := ordinary(fn) && spec != nil && spec.body == nil
 			label := v.src.displayName(fn)
 			if !v.safety && !explicit {
@@ -117,9 +117,7 @@ func (v *invocation) target(fn *ast.FuncDecl, label string, explicit bool) int {
 	s := v.src
 	if !ordinary(fn) {
 		kind := "blank function"
-		if fn.Recv != nil {
-			kind = "method"
-		} else if fn.Name.Name == "init" {
+		if fn.Name.Name == "init" {
 			kind = "package initializer"
 		}
 		fmt.Printf("UNSUPPORTED %s %s: %s\n", label, s.pos(fn), kind)
@@ -128,7 +126,7 @@ func (v *invocation) target(fn *ast.FuncDecl, label string, explicit bool) int {
 	if !explicit {
 		label += " [implicit safety]"
 	}
-	name := fn.Name.Name
+	name := s.key(fn)
 	var code int
 	var open []string
 	d := diagnose(func() { code, open = v.execute(name) })

@@ -36,6 +36,8 @@ func (s *source) pos(n ast.Node) token.Position { return s.fs.PositionFor(n.Pos(
 var platformFile = regexp.MustCompile(`_(aix|android|darwin|dragonfly|freebsd|hurd|illumos|ios|js|linux|netbsd|openbsd|plan9|solaris|wasip1|windows|386|amd64|arm|arm64|loong64|mips|mipsle|mips64|mips64le|ppc64|ppc64le|riscv64|s390x|wasm)\.go$`)
 
 type binding struct {
+	name     string
+	sig      *types.Signature
 	fn       *ast.FuncDecl
 	d        *declaration
 	spec     *specFile
@@ -104,18 +106,19 @@ func (s *source) bind(name string) *binding {
 	d := sf.decls[name]
 	sig := s.info.Defs[fn.Name].Type().(*types.Signature)
 	switch {
-	case sig.TypeParams().Len() != 0:
+	case sig.TypeParams().Len() != 0 || sig.RecvTypeParams().Len() != 0:
 		fail(unsupported, pos, "generic function")
 	case sig.Variadic():
 		fail(unsupported, pos, "variadic function")
 	case sig.Results().Len() > 1:
 		fail(unsupported, pos, "multiple return values")
 	}
+	sig = withReceiver(sig)
 	if d == nil || d.body != nil {
 		if !s.safety {
 			fail(invalid, pos, "no matching contract for %s in %s", name, s.contractPath(file))
 		}
-		return &binding{fn: fn, file: file, spec: sf, d: s.safetyContract(fn, sig), implicit: true}
+		return &binding{name: name, sig: sig, fn: fn, file: file, spec: sf, d: s.safetyContract(fn, sig), implicit: true}
 	}
 	if len(d.params) != sig.Params().Len() {
 		fail(invalid, d.name.pos, "signature mismatch for %s at %s", name, pos)
@@ -129,5 +132,5 @@ func (s *source) bind(name string) *binding {
 			fail(invalid, d.name.pos, "parameter %d type or name mismatch for %s", i+1, name)
 		}
 	}
-	return &binding{fn: fn, d: d, file: file, spec: sf}
+	return &binding{name: name, sig: sig, fn: fn, d: d, file: file, spec: sf}
 }

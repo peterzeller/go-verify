@@ -1,0 +1,39 @@
+package methods
+
+func (c Cursor) Current() int {
+    borrows read(c.Tokens)
+    requires 0 <= c.Pos.At && c.Pos.At < len(c.Tokens)
+    ensures result == c.Tokens[c.Pos.At]
+}
+
+func (c *Cursor) Take() int {
+    borrows write(c)
+    borrows read(c.Tokens)
+    requires c != nil
+    requires 0 <= c.Pos.At && c.Pos.At < len(c.Tokens)
+    ensures result == old(c.Tokens[c.Pos.At])
+    ensures c.Pos.At == old(c.Pos.At) + 1
+}
+
+func (t *Table) Current() int {
+    borrows read(t)
+    borrows read(t.Values)
+    requires t != nil
+    ensures result == t.Values[t.Key]
+}
+
+func (b Bookmark) Current() int {
+    borrows read(b.Start)
+    ensures b.Start == nil implies result == 0
+    ensures b.Start != nil implies result == b.Start.At
+}
+
+func (c *Cursor) Count(token int) int {
+    borrows read(c)
+    borrows read(c.Tokens)
+    requires c != nil
+    ensures 0 <= result && result <= len(c.Tokens)
+    loop 1 {
+        invariant 0 <= n && n <= completed
+    }
+}

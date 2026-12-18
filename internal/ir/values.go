@@ -23,10 +23,20 @@ type Program struct {
 	Helpers []*Contract
 }
 type Contract struct {
-	Signature *types.Signature
-	Writable  bool
-	Borrows   []int
-	Pre, Post Value
+	// Signature has the receiver as input zero for a method. Method retains
+	// the original Go object for invoking the native method expression.
+	Signature   *types.Signature
+	Method      *types.Func
+	NestedReads []FieldPath
+	Writable    bool
+	Borrows     []int
+	Pre, Post   Value
+}
+
+// FieldPath is a statically resolved chain of direct record projections.
+type FieldPath struct {
+	Param  int
+	Fields []int
 }
 
 type Value struct {

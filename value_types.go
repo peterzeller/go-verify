@@ -41,38 +41,62 @@ func scalar(t types.Type) bool {
 	return basicInfo(t)&(types.IsBoolean|types.IsNumeric|types.IsString) != 0
 }
 
-// Shared containers are top-level parameters. Their elements and the fields
-// of value structs must have finite, copyable representations.
+// A struct may contain shared views. Elements of a slice or map stay
+// copyable, and a pointer can only refer to a finite record snapshot.
 func checkDataType(t types.Type, pos token.Position, container bool) {
-	switch u := t.Underlying().(type) {
+	checkType(t, pos, container, map[types.Type]bool{})
+}
+
+func checkType(t types.Type, pos token.Position, container bool, stack map[types.Type]bool) {
+	u := t.Underlying()
+	if stack[u] {
+		fail(unsupported, pos, "recursive data type %s", t)
+	}
+	switch u := u.(type) {
 	case *types.Basic:
 		if scalar(t) {
 			return
 		}
 	case *types.Struct:
-		for i := 0; i < u.NumFields(); i++ {
-			f := u.Field(i)
+		stack[u] = true
+		defer delete(stack, u)
+		for f := range u.Fields() {
 			if f.Embedded() || f.Name() == "_" {
 				fail(unsupported, pos, "embedded or blank fields in %s", t)
 			}
-			checkDataType(f.Type(), pos, false)
+			checkType(f.Type(), pos, container, stack)
 		}
 		return
 	case *types.Pointer:
 		if _, ok := u.Elem().Underlying().(*types.Struct); container && ok {
-			checkDataType(u.Elem(), pos, false)
+			checkType(u.Elem(), pos, true, stack)
 			return
 		}
 	case *types.Slice:
 		if container {
-			checkDataType(u.Elem(), pos, false)
+			checkType(u.Elem(), pos, false, stack)
 			return
 		}
 	case *types.Map:
 		if container && basicInfo(u.Key())&(types.IsBoolean|types.IsInteger|types.IsString) != 0 {
-			checkDataType(u.Elem(), pos, false)
+			checkType(u.Elem(), pos, false, stack)
 			return
 		}
 	}
 	fail(unsupported, pos, "unsupported value type %s", t)
+}
+
+// Call only after checkDataType has established a finite shape.
+func hasResource(t types.Type) bool {
+	switch u := t.Underlying().(type) {
+	case *types.Map, *types.Slice, *types.Pointer:
+		return true
+	case *types.Struct:
+		for field := range u.Fields() {
+			if hasResource(field.Type()) {
+				return true
+			}
+		}
+	}
+	return false
 }

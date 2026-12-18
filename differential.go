@@ -51,7 +51,7 @@ func (v *invocation) startModel(name string) *property.Process {
 }
 
 func (s *source) linkHelpers(a artifact, path map[string]bool) lean.Links {
-	name := a.binding.fn.Name.Name
+	name := a.binding.name
 	if path[name] {
 		fail(unsupported, s.pos(a.binding.fn), "recursive helper %s in concrete execution", name)
 	}

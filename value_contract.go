@@ -36,7 +36,7 @@ func (l *logic) context() *valueContract {
 			}
 			name := "$entry" + p.name
 			c.entry[p.name] = name
-			sig := l.src.info.Defs[l.binding.fn.Name].Type().(*types.Signature)
+			sig := l.binding.sig
 			add(name, ir.Value{Type: sig.Params().At(i).Type(), Node: ir.Input(i)})
 		}
 	}

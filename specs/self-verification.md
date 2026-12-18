@@ -10,7 +10,7 @@ The original loader could not resolve the verifier's own `internal/ir` import. A
 
 ## First checkpoint
 
-[Project commands](../docs/projects.md) now cover the first milestone. At this checkpoint the root and `internal/...` contain 212 active non-test function declarations. This number includes the new project driver. The 38 functions under `examples/` are separate from implementation coverage.
+[Project commands](../docs/projects.md) now cover the first milestone. At the merge of PR #6 the root and `internal/...` contained 212 active non-test function declarations, including the project driver. The 38 functions under `examples/` were separate from implementation coverage.
 
 | First result for the verifier's Go code | Declarations |
 | --- | ---: |
@@ -23,7 +23,7 @@ The original loader could not resolve the verifier's own `internal/ir` import. A
 | Multiple return values | 2 |
 | Other unsupported expressions or statements | 4 |
 
-These are first diagnostics. Resolving a method receiver can expose a second blocker in the signature or body. To repeat the measurement, build the CLI and run `./go-verify prove --safety .` and `./go-verify prove --safety ./internal/...`. Both commands should signal incomplete coverage until every declaration passes. The [project tests](../project_test.go) pair the real helper with a same-named unsafe function in a different package.
+These are first diagnostics. Resolving a method receiver can expose a second blocker in the signature or body. To measure the current tree, build the CLI and run `./go-verify prove --safety .` and `./go-verify prove --safety ./internal/...`. Both commands should signal incomplete coverage until every declaration passes. The [project tests](../project_test.go) pair the real helper with a same-named unsafe function in a different package.
 
 ## Milestones
 
@@ -36,15 +36,24 @@ The [missing feature inventory](../docs/missing-features.md) separates gaps in G
 5. **Libraries and control flow.** Give imported operations explicit contracts, including failure outcomes. Report any trusted summaries. Model closures, deferred calls, panic propagation, recovery, generics and reflection as needed. Distinguish the intentionally recovered `diagnostic` in `main.go` from unexpected panics. Account for native test workers and external processes, including timeouts and I/O errors.
 6. **Entry points and trust reduction.** Cover initialization, globals and reachable code from actual entry points. Discharge preconditions at each call and expose any remaining environmental assumptions. Treat the correspondence between Go, contracts and generated Lean data as a separate proof obligation. Follow the [trust reduction plan](soundness-and-scope.md#proposed-plan-for-reducing-trust).
 
+## Methods and nested state
+
+The [method guide](../docs/methods.md) walks through the [contract](../parser.goverify) and [proof](../proofs/parser.cur.lean) of the real [`(*parser).cur`](../parser.go). Under a non-nil receiver, two read borrows and `0 <= p.at && p.at < len(p.toks)`, Lean verifies termination, safe access and equality with the selected token. [Regression tests](../methods_test.go) remove each permission separately, weaken the upper bound and change the expected result. The examples also verify a [nested cursor update](../examples/methods/proofs/Cursor.Take.lean) and separate proofs for methods with the same name.
+
+Running `./go-verify prove --safety .` and `./go-verify prove --safety ./internal/...` at this checkpoint gives the following counts. Both commands exit 3 for incomplete coverage. Examples are excluded.
+
+| Scope | Declarations | Verified | Unproved | Unsupported |
+| --- | ---: | ---: | ---: | ---: |
+| Root package | 119 | 1 | 1 | 117 |
+| Four internal packages | 111 | 7 | 0 | 104 |
+| Total | 230 | 8 | 1 | 221 |
+
+The eight proofs cover `parser.cur`, `worker.gvBool` and six empty `valueNode` marker methods in `internal/ir`. The latter seven use implicit safety contracts. `inModule` still needs a loop measure. Among the 221 unsupported declarations, 101 first encountered an unsupported value type, 52 a recursive type and 34 an embedded or blank field. These counts describe the first reported obstacle per declaration, including obstacles in callees.
+
 ## Next proof target
 
-Start with [`(*parser).cur`](../parser.go). Its entire body is `return p.toks[p.at]`. This is a useful test of method binding, nested slice access and safety under caller-supplied permissions.
-
-1. Give the method a receiver-qualified identity for lookup, generated artifacts, dependency checks and the proof path. Confirm that two types with a method of the same name cannot share a proof.
-2. Model the receiver and its token backing store as distinct resources. Access to the receiver permits reading the slice header and cursor. Reading the selected token requires a share of the backing element. Prove that the call returns both shares.
-3. Require a non-nil receiver and `0 <= p.at && p.at < len(p.toks)`. Prove that the result equals the selected token. Check rejection after changing the upper bound to `<=`, removing either permission or changing the index to `p.at + 1`.
-4. For `pop`, account for the final EOF token with empty text. If the current token has nonempty text, the cursor must be strictly before that sentinel. This gives both the machine arithmetic bound and the bound on the next cursor. Updating the cursor requires full receiver permission while the token store remains read-only. Track the intentional diagnostic on EOF separately until panic and recovery are modeled.
-5. For `eat`, prove that a mismatch leaves the cursor unchanged and a match advances it once. Account for attempts to consume the empty sentinel. A local precondition only moves the obligation to callers.
+1. For `pop`, account for the final EOF token with empty text. If the current token has nonempty text, the cursor must be strictly before that sentinel. This gives both the machine arithmetic bound and the bound on the next cursor. Updating the cursor requires full receiver permission while the token store remains read-only. The call to the variadic `fail` helper needs a rule for unreachable failure paths or a model of diagnostics and recovery.
+2. For `eat`, support calls inside expressions such as `p.cur().text != s`. Prove that a mismatch leaves the cursor unchanged and a match advances it once. Account for attempts to consume the empty sentinel. A local precondition only moves the obligation to callers.
 
 ## Acceptance criteria
 

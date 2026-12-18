@@ -35,23 +35,27 @@ type translation struct {
 
 func (s *source) signature(b *binding) *ir.Contract {
 	d := b.d
-	sig := s.info.Defs[b.fn.Name].Type().(*types.Signature)
+	sig := b.sig
 	p := &ir.Contract{Signature: sig, Writable: d.write != ""}
+	if b.fn.Recv != nil {
+		p.Method = s.info.Defs[b.fn.Name].(*types.Func)
+	}
 	shared := 0
-	for i := 0; i < sig.Params().Len(); i++ {
-		v := sig.Params().At(i)
+	for v := range sig.Params().Variables() {
 		checkDataType(v.Type(), d.name.pos, true)
-		switch v.Type().Underlying().(type) {
-		case *types.Map, *types.Slice, *types.Pointer:
+		if hasResource(v.Type()) {
 			shared++
-			if slices.Contains(d.borrows, v.Name()) {
-				p.Borrows = append(p.Borrows, i)
-			}
 		}
 	}
-	if len(p.Borrows) != len(d.borrows) {
-		fail(invalid, d.name.pos, "invalid container borrow in %s", d.name.text)
+	for _, path := range d.borrows {
+		borrow := s.resolveBorrow(sig, path, d.name.pos)
+		if len(borrow.Fields) == 0 {
+			p.Borrows = append(p.Borrows, borrow.Param)
+		} else {
+			p.NestedReads = append(p.NestedReads, borrow)
+		}
 	}
+	slices.Sort(p.Borrows)
 	if p.Writable && shared != 1 {
 		fail(unsupported, d.name.pos, "writes require a single shared parameter to exclude aliases")
 	}
@@ -103,7 +107,7 @@ func (s *source) translate(name string) artifact {
 		contract = "implicit safety contract"
 		for _, param := range b.d.borrows {
 			mode := "read"
-			if param == b.d.write {
+			if len(param.fields) == 0 && param.root == b.d.write {
 				mode = "write"
 			}
 			contract += fmt.Sprintf(" borrows %s(%s)", mode, param)
@@ -123,37 +127,44 @@ func (s *source) translate(name string) artifact {
 // A call takes a typed tuple of actuals. The same contract object is used
 // in the call rule and the dependency premise. A write returns its snapshot.
 func (v *valueBuilder) helper(c *ast.CallExpr, dst ast.Expr, op token.Token, env valueEnv, next func() ir.Cmd) (ir.Cmd, bool) {
-	id, ok := ast.Unparen(c.Fun).(*ast.Ident)
-	if !ok {
+	name, actuals := v.callee(c)
+	if name == "" {
 		return nil, false
 	}
-	fn := v.functions[id.Name]
-	if fn == nil || v.info.Uses[id] != v.info.Defs[fn.Name] {
-		return nil, false
-	}
-	n := slices.IndexFunc(v.deps, func(d dependency) bool { return d.name == id.Name })
+	n := slices.IndexFunc(v.deps, func(d dependency) bool { return d.name == name })
 	if n < 0 {
 		n = len(v.deps)
-		_, assumed := v.d.assumes[id.Name]
-		v.deps = append(v.deps, dependency{id.Name, assumed})
-		b := v.source.bind(id.Name)
+		_, assumed := v.d.assumes[name]
+		v.deps = append(v.deps, dependency{name, assumed})
+		b := v.source.bind(name)
 		if assumed && b.implicit {
-			fail(invalid, v.d.assumes[id.Name], "assumes %s requires an explicit helper contract", id.Name)
+			fail(invalid, v.d.assumes[name], "assumes %s requires an explicit helper contract", name)
 		}
 		spec := v.signature(b)
 		v.attachContract(b, spec)
 		v.program.Helpers = append(v.program.Helpers, spec)
 	}
 	spec := v.program.Helpers[n]
-	if len(c.Args) != spec.Signature.Params().Len() || (dst != nil && (spec.Signature.Results().Len() == 0 || (op != token.DEFINE && op != token.ASSIGN))) {
+	if len(actuals) != spec.Signature.Params().Len() || (dst != nil && (spec.Signature.Results().Len() == 0 || (op != token.DEFINE && op != token.ASSIGN))) {
 		v.reject(c, "expected a direct helper assignment or statement")
 	}
-	args := make([]ir.Value, len(c.Args))
-	for i, x := range c.Args {
+	args := make([]ir.Value, len(actuals))
+	for i, x := range actuals {
 		args[i] = v.expr(x, env)
+		if i == 0 && spec.Method != nil {
+			want := spec.Signature.Params().At(0).Type()
+			if !types.Identical(args[i].Type, want) {
+				ptr, ok := args[i].Type.Underlying().(*types.Pointer)
+				if !ok || !types.Identical(ptr.Elem(), want) {
+					v.reject(x, "method call requires implicit address-taking")
+				}
+				// Go dereferences a pointer when calling a value method.
+				args[i] = ir.Value{Type: want, Node: ir.Deref{Root: args[i]}}
+			}
+		}
 	}
 	if spec.Writable {
-		id, ok := ast.Unparen(c.Args[spec.Borrows[0]]).(*ast.Ident)
+		id, ok := ast.Unparen(actuals[spec.Borrows[0]]).(*ast.Ident)
 		if !ok || v.writable == nil || v.info.ObjectOf(id) != v.writable {
 			v.reject(c, "helper requires direct writable parameter")
 		}
@@ -171,7 +182,10 @@ func (v *valueBuilder) helper(c *ast.CallExpr, dst ast.Expr, op token.Token, env
 		r = project(r, 0, nil)
 	}
 	var rest ir.Cmd
-	if dst != nil {
+	if op == token.RETURN {
+		r.Type = spec.Signature.Results().At(0).Type()
+		rest = v.finish(r, env)
+	} else if dst != nil {
 		r.Type = spec.Signature.Results().At(0).Type()
 		rest = v.assign(dst, op, r, env, next)
 	} else {

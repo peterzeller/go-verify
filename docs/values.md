@@ -40,7 +40,9 @@ func Move(p *Point, delta int32) {
 }
 ```
 
-Use named structs declared in the package. Go bodies support keyed and positional literals, field selection and assignment to a direct field of a local value or the borrowed pointer. Fields may be basic values or other value structs. Compare individual fields in contracts. Embedded fields, blank fields, container fields, methods and general pointer expressions are unsupported.
+Use named structs declared in the package. Go bodies support keyed and positional literals, field selection and assignment to nested value fields of a local struct, slice element or borrowed pointer. Structs without shared references support fieldwise `==` and `!=`.
+
+Finite structs can also contain slices, maps and pointers to structs. A [method or function](methods.md) can read these through separate borrow paths such as `borrows read(c.Tokens)`. Full receiver permission allows writing its own value fields. The nested reference fields and their targets stay read-only. Embedded and blank fields, recursive data and general pointer expressions are unsupported.
 
 ## Slices
 
@@ -100,7 +102,7 @@ Proofs rely on the interpretation of Lean's opaque float primitives and assume r
 
 ## Statements and contracts
 
-Use a non-generic package function with named parameters and zero or one result. Write matching types in the contract. The body may contain local declarations, single assignments, blocks, `if` with an optional initializer, `else`, indexed loops, slice ranges, direct calls, updates and explicit returns. Void functions can fall through. Integer updates include `++`, `--`, `+=`, `-=` and `*=`. Accesses must be safe even if their result is discarded.
+Use a non-generic package function or method with named parameters and zero or one result. Write matching types in the contract. The body may contain local declarations, single assignments, blocks, `if` with an optional initializer, `else`, indexed loops, slice ranges, direct calls, updates and explicit returns. Void functions can fall through. Integer updates include `++`, `--`, `+=`, `-=` and `*=`. Accesses must be safe even if their result is discarded.
 
 Use Go operator precedence and parentheses. The extra operator `implies` has lower precedence than logical OR. It guards its right operand, as in the `Count` example. Repeated `requires` or `ensures` clauses are short-circuit conjunctions in source order. The proof covers defined preconditions, safe termination when they hold, and defined, true postconditions. The operations `old`, `has` and `sameBits` exist only in contracts.
 

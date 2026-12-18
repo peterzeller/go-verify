@@ -6,6 +6,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // The DSL shares Go's lexical conventions. Expressions remain syntax until
@@ -220,13 +221,22 @@ type loopSpec struct {
 	clauses    []string // source spelling for diagnostics
 }
 
+type borrowPath struct {
+	root   string
+	fields []string
+}
+
+func (b borrowPath) String() string {
+	return strings.Join(append([]string{b.root}, b.fields...), ".")
+}
+
 type declaration struct {
 	name              lexeme
 	params            []param
 	body              *expr
 	requires, ensures []*expr
 	input, output     []string
-	borrows           []string
+	borrows           []borrowPath
 	write             string
 	result            *typeRef
 	assumes           map[string]token.Position
@@ -270,7 +280,25 @@ func parseSpec(path string) *specFile {
 		if !isPred {
 			p.want("func")
 		}
+		var recv []param
+		if !isPred && p.cur().text == "(" {
+			pos := p.cur().pos
+			recv = p.params(false)
+			if len(recv) != 1 {
+				fail(invalid, pos, "expected exactly one named receiver")
+			}
+		}
 		d := &declaration{name: p.name(), assumes: map[string]token.Position{}}
+		if len(recv) == 1 {
+			base := recv[0].ref
+			if base.pointer {
+				base = base.elem
+			}
+			if base.name == "" {
+				fail(invalid, d.name.pos, "expected receiver type T or *T")
+			}
+			d.name.text = base.name + "." + d.name.text
+		}
 		if isPred && (d.name.text == "len" || d.name.text == "mathInt" || d.name.text == "max") {
 			fail(invalid, d.name.pos, "reserved builtin %s", d.name.text)
 		}
@@ -279,6 +307,14 @@ func parseSpec(path string) *specFile {
 		}
 		sf.decls[d.name.text] = d
 		d.params = p.params(isPred)
+		if len(recv) == 1 {
+			for _, arg := range d.params {
+				if arg.name == recv[0].name {
+					fail(invalid, d.name.pos, "duplicate receiver and parameter name %s", arg.name)
+				}
+			}
+			d.params = append(recv, d.params...)
+		}
 		if isPred {
 			p.want("{")
 			p.want("return")
@@ -360,20 +396,31 @@ func (p *parser) contract(d *declaration, data []byte) {
 				p.want("read")
 			}
 			p.want("(")
-			name := p.name()
-			if slices.Contains(d.borrows, name.text) {
+			path := borrowPath{root: p.name().text}
+			for p.eat(".") {
+				path.fields = append(path.fields, p.name().text)
+			}
+			if slices.ContainsFunc(d.borrows, func(b borrowPath) bool {
+				return b.root == path.root && slices.Equal(b.fields, path.fields)
+			}) {
 				fail(invalid, t.pos, "duplicate borrow")
 			}
 			if write {
 				if d.write != "" {
 					fail(unsupported, t.pos, "only one writable root is supported")
 				}
-				d.write = name.text
+				if len(path.fields) != 0 {
+					fail(unsupported, t.pos, "nested resources are read-only")
+				}
+				d.write = path.root
 			}
-			d.borrows = append(d.borrows, name.text)
+			d.borrows = append(d.borrows, path)
 			p.want(")")
 		case "assumes":
 			a := p.name()
+			if p.eat(".") {
+				a.text += "." + p.name().text
+			}
 			if _, ok := d.assumes[a.text]; ok {
 				fail(invalid, a.pos, "duplicate assumption")
 			}

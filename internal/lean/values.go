@@ -105,6 +105,10 @@ func dataConst(t types.Type, c constant.Value) term {
 }
 
 func zeroValue(t types.Type) term {
+	switch t.Underlying().(type) {
+	case *types.Pointer, *types.Slice, *types.Map:
+		return app("default :", dataType(t))
+	}
 	if st, ok := t.Underlying().(*types.Struct); ok {
 		out := atom("()")
 		for i := st.NumFields() - 1; i >= 0; i-- {
@@ -142,7 +146,6 @@ var arithmetic = map[token.Token]string{
 }
 
 func binaryValue(op token.Token, t types.Type, a, b term) term {
-	typ := t.Underlying().(*types.Basic)
 	if op == token.EQL || op == token.NEQ {
 		eq := app("BEq.beq", a, b)
 		if op == token.NEQ {
@@ -150,6 +153,7 @@ func binaryValue(op token.Token, t types.Type, a, b term) term {
 		}
 		return pure(eq)
 	}
+	typ := t.Underlying().(*types.Basic)
 	if cmp := comparison[op]; cmp != "" {
 		if typ.Info()&types.IsInteger != 0 {
 			a, b = asInt(a, t), asInt(b, t)
@@ -380,14 +384,12 @@ func dataValue(e ir.Value) term {
 	case ir.Apply:
 		return bindValue(dataValue(x.Arg), a, app("Expr.test", app(bound(x.Predicate).head, a)))
 	case ir.Frame:
-		fn := "Slice.sameView"
-		switch x.Entry.Type.Underlying().(type) {
-		case *types.Map:
-			fn = "Dict.sameView"
-		case *types.Pointer:
-			fn = "GV.Ref.sameView"
+		checks := viewChecks(x.Entry.Type, a, b)
+		frame := checks[0]
+		for _, cond := range checks[1:] {
+			frame = app("And", frame, cond)
 		}
-		return bindValue(dataValue(x.Entry), a, bindValue(dataValue(x.Current), b, pure(app("decide", app(fn, a, b)))))
+		return bindValue(dataValue(x.Entry), a, bindValue(dataValue(x.Current), b, pure(app("decide", frame))))
 	case ir.Continue:
 		return app("lift1", atom("Sum.inl"), dataValue(x.State))
 	case ir.Early:
@@ -480,18 +482,16 @@ func contract(b *strings.Builder, p *ir.Contract) {
 		}
 	}
 	for _, i := range p.Borrows {
-		base := "Slice"
-		switch ps.At(i).Type().Underlying().(type) {
-		case *types.Map:
-			base = "Dict"
-		case *types.Pointer:
-			base = "GV.Ref"
-		}
+		base := resourceName(ps.At(i).Type())
 		fn := base + ".borrow"
 		if p.Writable {
 			fn = base + ".writable"
 		}
 		borrow = app("And", app(fn, atom("w"), selectField(atom("args"), i)), borrow)
+	}
+	for _, path := range p.NestedReads {
+		field := readPath(ps.At(path.Param).Type(), selectField(atom("args"), path.Param), path.Fields)
+		borrow = app("And", field, borrow)
 	}
 	borrow.write(b, 26)
 	b.WriteString("\n  pre := fun w args =>\n    ")

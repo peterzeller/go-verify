@@ -86,25 +86,47 @@ func (g *Generator) Next(n int) Case {
 	return c
 }
 
+// Follow the contract's typed projections into the generated JSON object.
+// A nil parent has no field to bias. Leave it for the precondition to reject.
+func (g *Generator) slot(c Case, v ir.Value) (map[string]any, string) {
+	switch x := v.Node.(type) {
+	case ir.Input:
+		return c, g.params.At(int(x)).Name()
+	case ir.Deref:
+		return g.slot(c, x.Root)
+	case ir.Select:
+		parent, key := g.slot(c, x.X)
+		obj, _ := parent[key].(map[string]any)
+		return obj, x.X.Type.Underlying().(*types.Struct).Field(x.Field).Name()
+	}
+	return nil, ""
+}
+
 func (g *Generator) bias(c Case, x, y ir.Value, op token.Token, n int) {
-	if id, ok := x.Node.(ir.Input); ok {
-		key := g.params.At(int(id)).Name()
+	if obj, key := g.slot(c, x); obj != nil {
 		if fn, ok := y.Node.(ir.ApplyBuiltin); ok && fn.Op == ir.LengthOf && op == token.LSS {
-			if src, ok := fn.Args[0].Node.(ir.Input); ok {
-				xs, _ := c[g.params.At(int(src)).Name()].([]any)
-				if len(xs) > 0 {
-					c[key] = n % len(xs)
+			if _, slice := fn.Args[0].Type.Underlying().(*types.Slice); slice {
+				container, field := g.slot(c, fn.Args[0])
+				size := 0
+				switch xs := container[field].(type) {
+				case []any:
+					size = len(xs)
+				case map[string]any:
+					size, _ = xs["len"].(int)
+				}
+				if size > 0 {
+					obj[key] = n % size
 				}
 			}
 		}
 		if k, ok := y.Node.(ir.Const); ok && op == token.EQL {
 			switch k.V.Kind() {
 			case constant.Int:
-				c[key] = json.Number(k.V.ExactString())
+				obj[key] = json.Number(k.V.ExactString())
 			case constant.String:
-				c[key] = constant.StringVal(k.V)
+				obj[key] = constant.StringVal(k.V)
 			case constant.Bool:
-				c[key] = constant.BoolVal(k.V)
+				obj[key] = constant.BoolVal(k.V)
 			}
 		}
 	}
@@ -113,12 +135,11 @@ func (g *Generator) bias(c Case, x, y ir.Value, op token.Token, n int) {
 	if !ok || fn.Op != ir.LengthOf || !lit || k.V.Kind() != constant.Int {
 		return
 	}
-	src, ok := fn.Args[0].Node.(ir.Input)
-	if !ok {
+	obj, key := g.slot(c, fn.Args[0])
+	if obj == nil {
 		return
 	}
-	p := g.params.At(int(src))
-	sl, ok := p.Type().Underlying().(*types.Slice)
+	sl, ok := fn.Args[0].Type.Underlying().(*types.Slice)
 	if !ok {
 		return
 	}
@@ -132,7 +153,7 @@ func (g *Generator) bias(c Case, x, y ir.Value, op token.Token, n int) {
 		return
 	}
 	if op != token.EQL {
-		if xs, ok := c[p.Name()].([]any); !ok || len(xs) >= int(size) {
+		if xs, ok := obj[key].([]any); !ok || len(xs) >= int(size) {
 			return
 		}
 	}
@@ -140,7 +161,7 @@ func (g *Generator) bias(c Case, x, y ir.Value, op token.Token, n int) {
 	for i := range xs {
 		xs[i] = g.value(sl.Elem(), n+i)
 	}
-	c[p.Name()] = xs
+	obj[key] = xs
 }
 
 func (g *Generator) value(t types.Type, n int) any {

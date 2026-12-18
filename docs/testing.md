@@ -69,9 +69,10 @@ Go returned `0`. The tester kept the input and final state fixed and tried other
 
 ## Replay data
 
-Use a JSON object with exactly the parameter names. Use JSON numbers for integers and finite floats, booleans for Go booleans, and a two-element array for a complex value. Use strings or arrays of byte values for Go strings. Structs use exported field names and omitted fields receive their zero values. Use an object for a non-nil pointer to a struct, or `null` for a nil pointer, slice or map. Maps are JSON objects whose keys use the string, decimal integer or boolean spelling of their Go keys. Each shared input has an independent allocation.
+Use a JSON object with exactly the parameter names. Use JSON numbers for integers and finite floats, booleans for Go booleans, and a two-element array for a complex value. Use strings or arrays of byte values for Go strings. Structs use Go field names, including unexported fields declared in the tested package. Omitted fields receive their zero values. For [methods](methods.md), include the receiver under its declared name. Use an object for a non-nil pointer to a struct, or `null` for a nil pointer, slice or map. Maps are JSON objects whose keys use the string, decimal integer or boolean spelling of their Go keys. Each shared input has an independent allocation.
 
 ```sh
+./go-verify test --func parser.cur --case '{"p":{"at":0,"toks":[{"text":"sample"}]}}' .
 ./go-verify test --func Move --case '{"p":{"X":4,"Y":9},"delta":-1}' examples/values
 ./go-verify test --func Count --case '{"m":{},"key":"new"}' examples/values
 ./go-verify test --func Replace --case '{"xs":{"backing":[9,1,2,8],"offset":1,"len":2,"cap":3},"i":0,"value":7}' examples/values

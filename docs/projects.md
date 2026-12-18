@@ -1,6 +1,6 @@
 # Verify a package or project
 
-Run a command with a directory to select one package. Append `/...` to include its subpackages. Keep `--func Name` for one ordinary function in a single package. Put flags before the directory.
+Run a command with a directory to select one package. Append `/...` to include its subpackages. Select a single function with `--func Name` or a [method](methods.md) with `--func T.Method`. The spelling in the report, such as `--func '(*parser).cur'`, works too. Put flags before the directory.
 
 ```sh
 go build -o go-verify .
@@ -16,7 +16,7 @@ go build -o go-verify .
 
 By default the command selects functions declared in matching `.goverify` files. Other declarations appear as `UNSPECIFIED`. This lets you verify one part of a larger project. A zero exit from a proof command covers the selected contracts and their dependencies. Check the counts before drawing conclusions about coverage.
 
-With `--safety`, the proof commands and generator select **every function declaration** in the loaded packages. Methods, `init` and blank functions currently produce `UNSUPPORTED`. Each written contract remains in force, including its preconditions, permissions, properties, loop annotations and explicit assumptions. A false property still blocks verification. A function without a contract gets an implicit safety contract.
+With `--safety`, the proof commands and generator select **every function declaration** in the loaded packages. This includes methods. Package initializers named `init` and blank functions currently produce `UNSUPPORTED`. Each written contract remains in force, including its preconditions, permissions, properties, loop annotations and explicit assumptions. A false property still blocks verification. A function without a contract gets an implicit safety contract.
 
 ```sh
 ./go-verify prove --safety --func gvBool ./internal/property/worker
@@ -44,7 +44,7 @@ func FirstOrZero(xs []int) int {
 
 Both functions borrow read access. The first leaves a bounds goal on empty and nil slices. Lean proves the second automatically because the guard establishes a nonempty slice before the read. If the intended input domain excludes empty slices, write an [explicit contract](../examples/first/example.goverify) and require callers to prove its precondition.
 
-- Named slice, map and supported pointer parameters borrow read access. Direct updates through a parameter request full write access. The model still limits writes to a single shared input and checks the frame. Forwarding write access through a helper can require an explicit contract.
+- Named receivers and parameters borrow read access to their slice, map and pointer resources, including accessible fields inside structs. Direct updates through a parameter request full write access. The model still limits writes to a single shared input and checks the frame. Forwarding write access through a helper can require an explicit contract.
 - An implicit slice range loop starts with the trivial invariant and uses the existing checked progress rule. Add a written loop contract if preservation needs more facts. An indexed loop needs a written `decreases` measure. There is no partial-correctness fallback.
 - Helpers must pass the same checks. Only explicit helper contracts can be assumed. Unresolved assumptions are conditional and produce a nonzero result.
 - No `.goverify` source file is written. The manifest marks implicit contracts and records the Go source path. Use the same flags for generation and checking. Adding a written contract requires regeneration.
@@ -67,6 +67,6 @@ See [missing Go and verification features](missing-features.md) to interpret uns
 
 - The loader uses `go/packages` with Go's module resolution and build selection. It selects active non-test files for one 64-bit build with cgo disabled. Directory patterns follow Go's package boundaries. They do not automatically include imported packages outside the pattern or traverse nested modules. A standalone directory without a module can still be checked.
 - The verifier rejects selected declarations with platform-specific filenames or build constraints. Resolving imports for type checking does not add verification rules for calls into other packages. Only direct same-package helper calls are modeled.
-- By default a source file such as `pkg/a.go` takes contracts from `pkg/a.goverify`. With `--spec-dir contracts ./...` the corresponding file must be `contracts/pkg/a.goverify`. The override replaces adjacent discovery. Supply a matching file for each active source file with ordinary functions in the selected packages. A package declaration alone is enough for a file with no explicit contracts.
+- By default a source file such as `pkg/a.go` takes contracts from `pkg/a.goverify`. With `--spec-dir contracts ./...` the corresponding file must be `contracts/pkg/a.goverify`. The override replaces adjacent discovery. Supply a matching file for each active source file with functions or methods in the selected packages. A package declaration alone is enough for a file with no explicit contracts.
 - The loader checks for stale or misplaced contracts in the package directories it visits. It ignores sidecars paired with test files and inactive Go files. Keep package names and function signatures synchronized.
 - The claim starts at function entry. It does not cover package initialization, other build configurations, environmental failures, callers outside the model or concurrent interference. The Go and contract translations, helper linking, model fidelity and toolchain remain trusted.

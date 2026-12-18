@@ -115,13 +115,8 @@ func (t *translation) matchLoops() {
 func (v *valueBuilder) carried(st ast.Stmt, env valueEnv) []types.Object {
 	changed := map[types.Object]bool{}
 	mark := func(x ast.Expr) {
-		switch a := ast.Unparen(x).(type) {
-		case *ast.Ident:
-			changed[v.info.ObjectOf(a)] = true
-		case *ast.SelectorExpr:
-			if id, ok := a.X.(*ast.Ident); ok {
-				changed[v.info.ObjectOf(id)] = true
-			}
+		if id, ok := fieldBase(x).(*ast.Ident); ok {
+			changed[v.info.ObjectOf(id)] = true
 		}
 	}
 	if v.writable != nil {
@@ -201,11 +196,11 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 		if spec.measure != nil {
 			fail(invalid, spec.pos, "range has a fixed measure")
 		}
-		id, ok := ast.Unparen(x.X).(*ast.Ident)
+		id, ok := fieldBase(x.X).(*ast.Ident)
 		if !ok || (x.Key != nil && x.Tok != token.DEFINE) {
-			v.reject(x, "expected a range declaration over a slice variable")
+			v.reject(x, "expected a range declaration over a slice variable or field")
 		}
-		src := v.expr(id, env)
+		src := v.expr(x.X, env)
 		sl, ok := src.Type.Underlying().(*types.Slice)
 		if !ok {
 			v.reject(x, "expected a slice range")
@@ -224,7 +219,9 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 			value := counter
 			if i == 1 {
 				current := src
-				if v.info.ObjectOf(id) == v.writable {
+				// Go snapshots the slice descriptor at entry. Only a
+				// directly borrowed slice can change its backing data.
+				if id == ast.Unparen(x.X) && v.info.ObjectOf(id) == v.writable {
 					current = head[v.writable]
 				}
 				value = ir.Value{Type: sl.Elem(), Node: ir.Access{X: current, Index: counter}}

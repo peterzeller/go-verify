@@ -39,7 +39,7 @@ type observation struct {
 }
 
 func (s *source) adapter(b *binding) *property.Adapter {
-	a := &property.Adapter{Contract: s.signature(b)}
+	a := &property.Adapter{Contract: s.signature(b), Package: s.pkg}
 	add := func(pre bool, clauses []*expr, text []string) {
 		l := newLogic(s, b, !pre)
 		for i, x := range clauses {

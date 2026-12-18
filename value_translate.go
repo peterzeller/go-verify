@@ -91,7 +91,10 @@ func (v *valueBuilder) expr(e ast.Expr, env valueEnv) ir.Value {
 			v.reject(x, "shifts are not modeled")
 		}
 		if !scalar(a.Type) {
-			v.reject(x, "compare struct fields individually")
+			_, record := a.Type.Underlying().(*types.Struct)
+			if !record || hasResource(a.Type) || (x.Op != token.EQL && x.Op != token.NEQ) {
+				v.reject(x, "expected comparable value data")
+			}
 		}
 		if basicInfo(a.Type)&types.IsComplex != 0 && x.Op != token.EQL && x.Op != token.NEQ && x.Op != token.ADD && x.Op != token.SUB {
 			v.reject(x, "unsupported complex operation")
@@ -250,6 +253,11 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Cmd {
 		if len(x.Results) != 1 {
 			v.reject(x, "expected explicit return")
 		}
+		if c, ok := ast.Unparen(x.Results[0]).(*ast.CallExpr); ok {
+			if out, ok := v.helper(c, nil, token.RETURN, env, nil); ok {
+				return out
+			}
+		}
 		return v.finish(v.expr(x.Results[0], env), env)
 	case *ast.BlockStmt:
 		return v.block(slices.Concat(x.List, rest), env)
@@ -345,11 +353,8 @@ func (v *valueBuilder) assign(lhs ast.Expr, op token.Token, rhs ir.Value, env va
 	switch dst := lhs.(type) {
 	case *ast.Ident:
 		obj := v.info.ObjectOf(dst)
-		if v.writable != nil {
-			switch rhs.Type.Underlying().(type) {
-			case *types.Map, *types.Slice, *types.Pointer:
-				v.reject(dst, "alias of writable parameter")
-			}
+		if v.writable != nil && hasResource(rhs.Type) {
+			v.reject(dst, "possible alias of writable parameter")
 		}
 		if _, local := env[obj]; !local && op != token.DEFINE && dst.Name != "_" {
 			v.reject(dst, "expected local destination")
@@ -365,36 +370,46 @@ func (v *valueBuilder) assign(lhs ast.Expr, op token.Token, rhs ir.Value, env va
 		store := ir.Value{Type: root.Type, Node: ir.StoreUpdate{Root: root, Index: &index, Replacement: rhs}}
 		return v.bind(env, v.writable, store, next)
 	case *ast.SelectorExpr:
-		if index, ok := ast.Unparen(dst.X).(*ast.IndexExpr); ok {
-			elem := v.expr(index, env)
-			sel := v.info.Selections[dst]
-			if sel == nil || len(sel.Index()) != 1 {
-				v.reject(dst, "expected direct field")
-			}
-			return v.assign(index, op, replaceField(elem, sel.Index()[0], rhs), env, next)
+		if hasResource(v.info.TypeOf(dst)) {
+			v.reject(dst, "replacing a field containing shared resources")
 		}
-		base, ok := dst.X.(*ast.Ident)
-		sel := v.info.Selections[dst]
-		if !ok || sel == nil || len(sel.Index()) != 1 {
-			v.reject(dst, "expected field of a local value")
-		}
-		orig := v.expr(base, env)
-		root := orig
-		ptr, isPtr := orig.Type.Underlying().(*types.Pointer)
-		if isPtr {
-			if v.writable == nil || v.info.ObjectOf(base) != v.writable {
-				v.reject(dst, "pointer field update requires borrows write")
-			}
-			orig = ir.Value{Type: ptr.Elem(), Node: ir.Deref{Root: root}}
-		}
-		updated := replaceField(orig, sel.Index()[0], rhs)
-		if isPtr {
-			updated = ir.Value{Type: root.Type, Node: ir.StoreUpdate{Root: root, Replacement: updated}}
-		}
-		return v.bind(env, v.info.ObjectOf(base), updated, next)
+		return v.assignField(dst, op, rhs, env, next)
 	}
 
 	v.reject(lhs, "expected local or directly borrowed destination")
+	return nil
+}
+
+// Rebuild containing value records from the updated leaf back to the
+// local variable, slice element or borrowed pointer. Never follow a second
+// pointer for a write, since its allocation has a separate read capability.
+func (v *valueBuilder) assignField(dst *ast.SelectorExpr, op token.Token, rhs ir.Value, env valueEnv, next func() ir.Cmd) ir.Cmd {
+	sel := v.info.Selections[dst]
+	if sel == nil || sel.Kind() != types.FieldVal || len(sel.Index()) != 1 {
+		v.reject(dst, "expected direct field")
+	}
+	base := ast.Unparen(dst.X)
+	orig := v.expr(base, env)
+	if ptr, ok := orig.Type.Underlying().(*types.Pointer); ok {
+		id, direct := base.(*ast.Ident)
+		if !direct || v.writable == nil || v.info.ObjectOf(id) != v.writable {
+			v.reject(dst, "pointer field update requires borrows write on the direct parameter")
+		}
+		value := ir.Value{Type: ptr.Elem(), Node: ir.Deref{Root: orig}}
+		updated := replaceField(value, sel.Index()[0], rhs)
+		store := ir.Value{Type: orig.Type, Node: ir.StoreUpdate{Root: orig, Replacement: updated}}
+		return v.bind(env, v.writable, store, next)
+	}
+	updated := replaceField(orig, sel.Index()[0], rhs)
+	switch x := base.(type) {
+	case *ast.SelectorExpr:
+		return v.assignField(x, op, updated, env, next)
+	case *ast.IndexExpr:
+		return v.assign(x, op, updated, env, next)
+	case *ast.Ident:
+		return v.bind(env, v.info.ObjectOf(x), updated, next)
+	}
+	v.reject(dst, "expected field of a local value")
 	return nil
 }
 

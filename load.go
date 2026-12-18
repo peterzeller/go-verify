@@ -92,7 +92,7 @@ func packageSource(p *packages.Package, override string) *source {
 	for _, f := range s.files {
 		for _, decl := range f.Decls {
 			if fn, ok := decl.(*ast.FuncDecl); ok && ordinary(fn) {
-				s.functions[fn.Name.Name] = fn
+				s.functions[s.key(fn)] = fn
 			}
 		}
 	}
@@ -100,7 +100,7 @@ func packageSource(p *packages.Package, override string) *source {
 }
 
 func ordinary(fn *ast.FuncDecl) bool {
-	return fn.Recv == nil && fn.Name.Name != "_" && fn.Name.Name != "init"
+	return fn.Name.Name != "_" && (fn.Recv != nil || fn.Name.Name != "init")
 }
 
 func (s *source) displayName(fn *ast.FuncDecl) string {

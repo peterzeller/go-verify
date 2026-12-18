@@ -21,6 +21,7 @@ type Clause struct {
 }
 
 type Adapter struct {
+	Package      *types.Package
 	Contract     *ir.Contract
 	Clauses      []Clause
 	Skipped      []int
@@ -220,6 +221,50 @@ func (a *Adapter) Test(name string) *ast.FuncDecl {
 	if a.Contract.Writable {
 		write = a.Contract.Borrows[0]
 	}
-	run := invoke("gvRun", id(name), names, num(write), checks)
-	return &ast.FuncDecl{Name: id("TestGoVerifyProperties"), Type: signature(nil, param("_", &ast.StarExpr{X: &ast.SelectorExpr{X: id("testing"), Sel: id("T")}})), Body: &ast.BlockStmt{List: []ast.Stmt{&ast.ExprStmt{X: run}}}}
+	var target ast.Expr = id(name)
+	if method := a.Contract.Method; method != nil {
+		target = &ast.SelectorExpr{X: &ast.ParenExpr{X: goType(params.At(0).Type())}, Sel: id(method.Name())}
+	}
+	run := invoke("gvRun", target, names, num(write), checks)
+	return &ast.FuncDecl{Name: id("TestGoVerifyProperties"), Type: signature(nil, param("_", &ast.StarExpr{X: &ast.SelectorExpr{X: id("testing"), Sel: id("T")}})), Body: &ast.BlockStmt{List: append(a.fieldAccessors(), &ast.ExprStmt{X: run})}}
+}
+
+// Generate typed address accessors only for private fields of local records.
+// The embedded worker cannot set those fields through reflection alone.
+func (a *Adapter) fieldAccessors() []ast.Stmt {
+	var stmts []ast.Stmt
+	seen := map[types.Type]bool{}
+	var visit func(types.Type)
+	visit = func(t types.Type) {
+		t = types.Unalias(t)
+		if seen[t] {
+			return
+		}
+		seen[t] = true
+		switch u := t.Underlying().(type) {
+		case *types.Pointer:
+			visit(u.Elem())
+		case *types.Slice:
+			visit(u.Elem())
+		case *types.Map:
+			visit(u.Elem())
+		case *types.Struct:
+			for f := range u.Fields() {
+				visit(f.Type())
+				if f.Exported() || f.Pkg() != a.Package {
+					continue
+				}
+				addr := &ast.UnaryExpr{Op: token.AND, X: &ast.SelectorExpr{X: id("p"), Sel: id(f.Name())}}
+				get := &ast.FuncLit{
+					Type: signature(id("any"), param("p", &ast.StarExpr{X: goType(t)})),
+					Body: &ast.BlockStmt{List: []ast.Stmt{&ast.ReturnStmt{Results: []ast.Expr{addr}}}},
+				}
+				stmts = append(stmts, &ast.ExprStmt{X: invoke("gvRegisterField", lit(f.Name()), get)})
+			}
+		}
+	}
+	for p := range a.Contract.Signature.Params().Variables() {
+		visit(p.Type())
+	}
+	return stmts
 }
