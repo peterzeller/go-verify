@@ -253,6 +253,19 @@ func builtin(t types.Type, x ir.ApplyBuiltin) term {
 
 // All generated binders use disjoint names for inputs, Go locals, and
 // temporary operands. A child expression cannot refer to an operand name.
+func sliceTerm(x ir.Reslice, fn string) term {
+	a, b := atom("x"), atom("y")
+	hi := app("Int.ofNat", sizeOf(x.X.Type, a))
+	if x.High != nil {
+		hi = asInt(atom("z"), x.High.Type)
+	}
+	r := app(fn, a, asInt(b, x.Low.Type), hi)
+	if x.High != nil {
+		r = bindValue(dataValue(*x.High), atom("z"), r)
+	}
+	return bindValue(dataValue(x.X), a, bindValue(dataValue(x.Low), b, r))
+}
+
 func dataValue(e ir.Value) term {
 	a, b := atom("x"), atom("y")
 	switch x := e.Node.(type) {
@@ -339,15 +352,11 @@ func dataValue(e ir.Value) term {
 		if _, ok := x.X.Type.Underlying().(*types.Basic); ok {
 			fn = "byteSlice"
 		}
-		hi := app("Int.ofNat", sizeOf(x.X.Type, a))
-		if x.High != nil {
-			hi = asInt(atom("z"), x.High.Type)
-		}
-		r := app(fn, a, asInt(b, x.Low.Type), hi)
-		if x.High != nil {
-			r = bindValue(dataValue(*x.High), atom("z"), r)
-		}
-		return bindValue(dataValue(x.X), a, bindValue(dataValue(x.Low), b, r))
+		return sliceTerm(x, fn)
+	case ir.RegionCheck:
+		return sliceTerm(x.View, "checkRegion")
+	case ir.Rebase:
+		return bindValue(dataValue(x.View), a, bindValue(dataValue(x.Storage), b, app("rebase", a, b)))
 	case ir.Deref:
 		return bindValue(dataValue(x.Root), a, app("deref", atom("w"), a))
 	case ir.StoreUpdate:
@@ -482,8 +491,8 @@ func outputType(p *ir.Contract) term {
 	if p.Signature.Results().Len() > 0 {
 		out = dataType(p.Signature.Results().At(0).Type())
 	}
-	if p.Writable {
-		out = app("Prod", out, app("Prod", dataType(ps.At(p.Borrows[0]).Type()), atom("Unit")))
+	if p.Writable() {
+		out = app("Prod", out, app("Prod", dataType(ps.At(p.WriteParam()).Type()), atom("Unit")))
 	}
 	return out
 }
@@ -504,20 +513,32 @@ func contract(b *strings.Builder, p *ir.Contract) {
 			borrow = app("And", app("LT.lt", length, atom("wordLimit")), borrow)
 		}
 	}
-	for _, i := range p.Borrows {
-		base := resourceName(ps.At(i).Type())
-		fn := base + ".borrow"
-		if p.Writable {
-			fn = base + ".writable"
-			if p.Grow {
-				fn = "Slice.growable"
-			}
+	for _, access := range p.Borrows {
+		typ := ps.At(access.Param).Type()
+		root := selectField(atom("args"), access.Param)
+		if len(access.Fields) > 0 {
+			borrow = app("And", readPath(typ, root, access.Fields), borrow)
+			continue
 		}
-		borrow = app("And", app(fn, atom("w"), selectField(atom("args"), i)), borrow)
-	}
-	for _, path := range p.NestedReads {
-		field := readPath(ps.At(path.Param).Type(), selectField(atom("args"), path.Param), path.Fields)
-		borrow = app("And", field, borrow)
+		base := resourceName(typ)
+		fn := base + ".borrow"
+		if access.Write {
+			fn = base + ".writable"
+		}
+		args := []term{atom("w"), root}
+		if view := access.View; view != nil {
+			fn = "Slice.readRegion"
+			if access.Write {
+				fn = "Slice.writeRegion"
+			}
+			lo := asInt(app("eval", dataValue(view.Low)), view.Low.Type)
+			hi := app("Int.ofNat", sizeOf(view.X.Type, root))
+			if view.High != nil {
+				hi = asInt(app("eval", dataValue(*view.High)), view.High.Type)
+			}
+			args = append(args, lo, hi)
+		}
+		borrow = app("And", app(fn, args...), borrow)
 	}
 	borrow.write(b, 26)
 	b.WriteString("\n  pre := fun w args =>\n    ")

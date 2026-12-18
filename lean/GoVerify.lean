@@ -198,10 +198,24 @@ def subslice (s : Slice α) (lo hi : Int) : Expr (Slice α) :=
         exact ⟨hSize, hEnd, hCapacity, hEmpty⟩⟩
   else .guard False s
 
--- The exclusive borrow for append includes spare capacity. The operation
--- itself checks the visible prefix and just the slot it is about to write.
-def Slice.growable (w : World) (s : Slice α) :=
-  ∀ i, i < s.capacity → (w.forSlice s.fresh).full (s.id, s.offset + i)
+-- Slice permissions are predicates on the same ledger, even when views
+-- overlap. Forming a view checks its bounds without reading its contents.
+def Slice.readRegion (w : World) (s : Slice α) (lo hi : Int) :=
+  ∀ i, lo.toNat ≤ i → i < hi.toNat → 0 < (w.forSlice s.fresh).own (s.id, s.offset + i)
+
+def Slice.writeRegion (w : World) (s : Slice α) (lo hi : Int) :=
+  ∀ i, lo.toNat ≤ i → i < hi.toNat → (w.forSlice s.fresh).full (s.id, s.offset + i)
+
+def checkRegion (s : Slice α) (lo hi : Int) : Expr Bool :=
+  .guard (0 ≤ lo ∧ lo ≤ hi ∧ hi.toNat ≤ s.capacity) true
+
+-- Keep the descriptor saved at declaration, using the current backing
+-- of the writable parameter. Writes through an alias use this in reverse.
+def rebase (view storage : Slice α) : Expr (Slice α) :=
+  if h : view.id = storage.id ∧ view.fresh = storage.fresh ∧
+      view.offset + view.capacity ≤ storage.backing.length then
+    .pure { view with backing := storage.backing, fits := ⟨view.fits.1, h.2.2, view.fits.2.2⟩ }
+  else .guard False view
 
 -- The translator supplies a conservative element count for a 1 GiB
 -- allocation. Resource exhaustion is outside the execution model.
@@ -570,7 +584,8 @@ macro "go_expressions " access:ident : tactic => `(tactic| (
   simp [GV.claim, GV.safe, GV.eval, -Prod.forall,
     GV.lift1, GV.lift2, GV.safe_both, GV.eval_both, GV.safe_either, GV.eval_either,
     GV.read, GV.lookup, GV.byteAt,
-    GV.byteSlice, GV.concat, GV.Slice.borrow, GV.Slice.writable, GV.Slice.growable,
+    GV.byteSlice, GV.concat, GV.Slice.borrow, GV.Slice.writable,
+    GV.Slice.readRegion, GV.Slice.writeRegion, GV.checkRegion,
     GV.appendOne,
     GV.Dict.borrow, GV.Dict.writable, GV.Ref.borrow, GV.Ref.writable,
     GV.deref, GV.setRef, GV.setSlice, GV.setMap, GV.World.full,
@@ -757,6 +772,12 @@ private partial def shareFacts (g : MVarId) (h : Lean.Expr) : MetaM MVarId := do
     return (← g.note `share h).2
   return g
 
+elab "go_has_views" : tactic => liftMetaTactic1 fun g => do
+  let t ← instantiateMVars (← g.getType)
+  unless (t.find? (fun e => e.isAppOf ``subslice || e.isAppOf ``rebase)).isSome do
+    failure
+  return g
+
 elab "go_has_buffers" : tactic => liftMetaTactic1 fun g => do
   let t ← instantiateMVars (← g.getType)
   unless (t.find? (fun e => e.isAppOf ``makeSlice || e.isAppOf ``Slice.push)).isSome do
@@ -816,6 +837,11 @@ macro "go_auto " prog:term : tactic => `(tactic| (
     intros
     go_slice_bounds
     try
+      go_has_views
+      simp (disch := first | rfl | omega | simp)
+        [GV.subslice, GV.rebase, dif_pos, GV.safe, GV.eval, GV.Automation.wordSub, Nat.add_assoc,
+          List.getElem?_set, GV.Ledger.positive, -Prod.forall] at *
+    try
       go_has_buffers
       try simp +contextual (disch := omega) only [GV.Automation.makeSliceOk, GV.safe, GV.eval,
         GV.Automation.wordInj, GV.Automation.wordToNat] at *
@@ -831,6 +857,7 @@ macro "go_auto " prog:term : tactic => `(tactic| (
   all_goals go_atoms
   all_goals
     go_slice_bounds
+    try simp only [forall_and, imp_and] at access
     go_share_facts
     first
     | assumption
@@ -852,7 +879,7 @@ macro "go_auto " prog:term : tactic => `(tactic| (
     | (apply GV.Automation.indexPredicate; apply GV.Automation.indexMember;
         (first | assumption | rfl); omega)
     | (apply GV.Automation.indexPredicate; exact ⟨0, by omega, rfl⟩)
-    | (apply_assumption; omega)
+    | (apply_assumption <;> omega)
     | (apply GV.Automation.nextIndex; omega; intro hLast; simp only [hLast] at *; contradiction)
     | (apply GV.Automation.borrowStart; assumption; omega)
     | (apply Int.le_trans; apply Int.le_of_lt; assumption; apply_assumption; omega)
@@ -862,7 +889,7 @@ macro "go_auto " prog:term : tactic => `(tactic| (
     -- Normalize the inherited indices once those equalities are in scope.
     | (simp +contextual (disch := omega) only [*, GV.signed_word, Int.bmod_eq_self_of_le,
         Int.toNat_ofNat, Int.toNat_sub, Int.toNat_sub'] at *
-       first | assumption | (apply_assumption; omega) | (simp_all; done))
+       first | assumption | (apply_assumption <;> omega) | (simp_all; done))
     | grind (splits := 6) [GV.World.localOwn, GV.Ledger.positive]
     | (simp only [BitVec.mul_two, BitVec.two_mul] <;> done)
     | skip

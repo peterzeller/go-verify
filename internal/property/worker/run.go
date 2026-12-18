@@ -23,7 +23,12 @@ type GVReply struct {
 	Input, Output                        []uint64
 }
 
-func gvRun(target any, names []string, write int, clauses []gvClause) {
+type gvWrite struct {
+	param   int
+	visible bool
+}
+
+func gvRun(target any, names []string, write gvWrite, clauses []gvClause) {
 	input := json.NewDecoder(os.Stdin)
 	// Keep package output separate from the protocol.
 	output := os.Stdout
@@ -43,7 +48,8 @@ func gvRun(target any, names []string, write int, clauses []gvClause) {
 	}
 }
 
-func gvTry(req GVRequest, fn reflect.Value, names []string, write int, clauses []gvClause) (r GVReply) {
+func gvTry(req GVRequest, fn reflect.Value, names []string, borrow gvWrite, clauses []gvClause) (r GVReply) {
+	write := borrow.param
 	r.Kind = "invalid"
 	r.Clause = -1
 	defer func() {
@@ -104,6 +110,10 @@ func gvTry(req GVRequest, fn reflect.Value, names []string, write int, clauses [
 		}
 	}
 	trace := &gvTrace{}
+	if borrow.visible && values[write].Kind() == reflect.Slice {
+		s := values[write]
+		trace.writes = append(trace.writes, gvRegionSpan{s.Cap(), s.Len()})
+	}
 	defer func() { r.Triggered = trace.triggered }()
 	for _, c := range clauses {
 		if !c.pre {
@@ -132,6 +142,17 @@ func gvTry(req GVRequest, fn reflect.Value, names []string, write int, clauses [
 		r.Changes = fmt.Sprintf("%s = %#v", names[write], final)
 		if req.Compare {
 			r.Output = mem.words(r.Output, values[write])
+		}
+		if s := values[write]; s.Kind() == reflect.Slice {
+			before := reflect.ValueOf(inputs[write]).Slice(0, s.Cap())
+			after := s.Slice(0, s.Cap())
+			for i := range s.Cap() {
+				if !trace.writable(s, i) && !slices.Equal(mem.words(nil, before.Index(i)), mem.words(nil, after.Index(i))) {
+					r.Kind = "mutation"
+					r.Detail = fmt.Sprintf("changed %s[%d] outside the write borrow", names[write], i)
+					return
+				}
+			}
 		}
 	}
 	for i, a := range mem {

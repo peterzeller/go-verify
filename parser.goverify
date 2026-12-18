@@ -38,7 +38,7 @@ func (p *parser) eat(s string) bool {
 }
 
 func appendToken(tokens []lexeme, next lexeme) []lexeme {
-    borrows grow(tokens)
+    borrows write(tokens[:cap(tokens)])
     requires len(tokens) < 16777216 || len(tokens) < cap(tokens)
     ensures len(result) == len(tokens) + 1
     ensures result[len(tokens)] == next

@@ -196,14 +196,7 @@ func showContract(binding *binding, open []string) {
 		fmt.Println("Requires", strings.Join(strings.Fields(req), " "))
 	}
 	for _, borrow := range binding.d.borrows {
-		mode := "read"
-		if len(borrow.fields) == 0 && borrow.root == binding.d.write {
-			mode = "write"
-			if binding.d.grow {
-				mode = "grow"
-			}
-		}
-		fmt.Printf("Borrows %s(%s)\n", mode, borrow)
+		fmt.Printf("Borrows %s(%s)\n", borrow.mode(), borrow)
 	}
 	for _, post := range binding.d.output {
 		fmt.Println("Ensures", strings.Join(strings.Fields(post), " "))

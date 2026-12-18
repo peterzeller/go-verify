@@ -63,7 +63,7 @@ Go returned `0`. The tester kept the input and final state fixed and tried other
 
 - `--cases N` sets the number of candidate inputs, including discards. The default is 100. `--seed S` selects the deterministic random sequence after the initial boundary cases. The default seed is 1. Use a new seed to broaden the search.
 - The generator uses parameter types, boundary values and simple hints from `requires`, including exact constants, slice lengths, indices and comparisons such as `xs[len(xs)-1].text == ""`. These hints use the visible slice, including for a view with a nonzero offset. It includes nil and empty inputs, signed extremes, repeated values, maps with missing keys and slices with nonzero offsets. It evaluates the actual preconditions in source order. A false clause discards the case. An unsafe clause such as an unguarded `xs[0]` on a nil slice is a finding.
-- Only admitted cases enter the function. A panic or a changed shared argument without a write borrow is a finding. The tester checks postconditions against the return value and the final writable argument. It retains a separate entry snapshot for `old`. Tests observe final contents and cannot detect a write that was undone.
+- After the preconditions hold, Go evaluates each declared region. Out-of-bounds regions are reported as unsafe preconditions. Only admitted cases enter the function. A panic or a changed shared location outside the write regions is a finding. For a slice, this check includes spare capacity. The tester checks postconditions against the return value and the final writable argument. It retains a separate entry snapshot for `old`. Tests observe final contents and cannot detect a write that was undone.
 - Finite `forall` and `exists` visit every position for definedness, even after finding a witness. Named predicates are expanded by the same typed front end used for verification. A clause with `forall P pred(T)` is reported as untested. Such a precondition blocks execution. An untestable postcondition still lets the worker check independent clauses.
 - The per-case deadline is `--timeout 2s` by default for each worker. Compilation and Lean startup are separate. A timeout cannot establish divergence. The process is reused for a batch, so avoid package state that changes across calls.
 
@@ -100,6 +100,27 @@ For `append`, test both a full slice and a view with spare capacity. The followi
 ```
 
 Comparison includes complete backing contents, capacity, offset, nil status and reuse of input storage. Independent empty backings can share a Go address, so the stream omits identity for a backing with zero slots. A separate [host probe](implementation.md#concrete-testing) supplies concrete growth capacities. A probe requiring over 8 MiB of element data or an element larger than 64 KiB makes the comparison inconclusive. These sampling limits do not restrict proof search.
+
+## Replay a write through an alias
+
+To try a write through an alias, replay [WriteThrough](../examples/aliases/aliases.go).
+
+```sh
+./go-verify test --differential --func WriteThrough --case '{"xs":{"backing":[90,10,20,30,40],"offset":1,"len":3,"cap":4},"v":7}' examples/aliases
+```
+
+The write changes backing slot 3, which is `xs[2]`. Replay the same call using the [deliberately misplaced write permission](../examples/aliases/specs/wrong-slot/aliases.goverify). This contract grants read access to every visible element and write access only to `xs[1]`.
+
+```sh
+./go-verify test --func WriteThrough --spec-dir examples/aliases/specs/wrong-slot --case '{"xs":{"backing":[90,10,20,30,40],"offset":1,"len":3,"cap":4},"v":7}' examples/aliases
+```
+
+```text
+COUNTEREXAMPLE unexpected mutation
+changed xs[2] outside the write borrow
+```
+
+The concrete Lean runner uses full shares. The proof checks each access against arbitrary valid shares satisfying the contract, including writes that leave the same value.
 
 ## Reading the result
 

@@ -30,7 +30,7 @@ All supported types use this path. The same loop rule applies when an iteration 
 | Bind written contracts or construct implicit safety contracts from Go objects | [source.go](../source.go), [safety.go](../safety.go), [value_types.go](../value_types.go) |
 | Parse contract syntax, bind predicates and check Go expressions in the relevant scope | [parser.go](../parser.go), [contract.go](../contract.go), [value_contract.go](../value_contract.go) |
 | Translate statements, match loop annotations and link direct calls | [translate.go](../translate.go), [value_translate.go](../value_translate.go), [loops.go](../loops.go) |
-| Track local slice owners and translate allocation and growth | [allocation.go](../allocation.go) |
+| Track slice views and local owners, translate allocation and growth | [allocation.go](../allocation.go) |
 | Represent typed expressions separately from control flow | [values.go](../internal/ir/values.go), [command.go](../internal/ir/command.go) |
 | Map nodes to Lean constructor applications and wrap long terms | [Lean printer](../internal/lean/values.go), [term layout](../internal/lean/print.go) |
 | Generate artifacts, rebuild modules and check helper dependencies | [generate.go](../generate.go), [check.go](../check.go) |
@@ -77,15 +77,21 @@ def TotalCorrect (p : Program A B) :=
 
 In this definition `w` is the immutable permission world, `a` is the input, `o` supplies the behavior of direct calls and `r` is the output. The same `w` is used throughout. The translator includes `sameView` in a write postcondition to require the same allocation identity and nil status. A slice must also retain its offset, length and capacity. The contents can change.
 
+### How do overlapping views see a write?
+
+Each `ir.Borrow` identifies a parameter, an access mode and an optional typed `ir.Reslice`. The [Lean printer](../internal/lean/values.go) emits `Slice.readRegion` or `Slice.writeRegion` over backing locations `(id, offset + i)`. Bounds depend only on entry data available without reading any slot. `ir.RegionCheck` adds a guarded expression after the explicit preconditions. If they hold, the proof must establish valid bounds even for an unused borrow.
+
+For [WriteThrough](../examples/aliases/aliases.go), the [translator](../allocation.go) records which Go objects are aliases of the writable slice. A declaration evaluates the bounds once and saves the descriptor. `ir.Rebase` uses that descriptor with the latest backing list of the root. `GV.rebase` checks allocation identity, storage class and that the view fits. `setSlice` checks the write at the translated offset. The updated backing is then paired with the original root descriptor, so a previously saved tail sees the change on its next access. Loops carry the root through the loop state. Alias descriptors stay in the enclosing scope.
+
 ### What changes when a slice grows?
 
 [Push](../examples/allocation/buffer.go) returns the result of `append(xs, x)`. The translator evaluates `x` once, then constructs two typed expressions from that value and the same input slice. `ir.AppendOne` computes the new Go result. `ir.AfterAppend` supplies the snapshot for the borrowed parameter. `Slice.sameView` applies to the latter. The two headers can have different lengths and even refer to different storage.
 
-- On reuse, `Slice.afterAppend` changes exactly the slot at `offset + size` in the backing list. `Slice.push` uses that updated list and increments the result length. `appendOne` checks a positive share on the visible prefix and full permission on the written slot. `borrows grow` is a sufficient entry contract covering all capacity.
+- On reuse, `Slice.afterAppend` changes exactly the slot at `offset + size` in the backing list. `Slice.push` uses that updated list and increments the result length. `appendOne` checks a positive share on the visible prefix and full permission on the written slot. `borrows write(xs[:cap(xs)])` covers all capacity. [AppendInPlace](../examples/aliases/aliases.goverify) demonstrates the smaller footprint.
 - On reallocation, the old backing stays intact. The model copies just the visible values, appends the new element, and fills any remaining slots with the element zero. The result has offset zero. `World.growth` supplies a candidate capacity by element layout and requested length. Lean clamps it to the interval from the new length through the largest signed Go `int`. `TotalCorrect` quantifies over every such policy. `Slice.pushIndex` proves the common read rule for both paths.
 - `makeSlice` checks length, capacity and the [allocation limit](values.md#slice-construction-and-growth). Fresh storage has a private backing list. `World.forSlice` uses full shares there and the original shares for external storage. The private tag travels with reslices and is part of the frame. A loop carrying a local buffer also checks that the buffer is private or has zero capacity at each head.
 
-The translator restricts local buffers to one owner by Go object identity. It rejects descriptor copies and aliases that would require synchronizing multiple snapshots. Private identifiers are local to these snapshots. This model does not provide a global allocator or a proof that arbitrary returned slices are disjoint. The static ownership check and the supplied element layout are part of the trusted translation. The [operational tests](../lean/PermissionTests.lean) check offset writes, insufficient slot permissions, prefix copies and access to fresh storage.
+The translator restricts private buffers created by `make` or a nil declaration to one owner by Go object identity. It rejects descriptor copies of those buffers. Private identifiers are local to these snapshots. This model does not provide a global allocator or a proof that arbitrary returned slices are disjoint. The static ownership check and the supplied element layout are part of the trusted translation. The [operational tests](../lean/PermissionTests.lean) check offset writes, insufficient slot permissions, prefix copies and access to fresh storage.
 
 ### Why does this rule out panics and divergence?
 

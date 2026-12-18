@@ -79,11 +79,23 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 | [Table.Current and Bookmark.Current](examples/methods/example.goverify) | Read a nested map and a nullable pointer under distinct method contracts |
 | [MoveTwice](examples/values/proofs/MoveTwice.lean) | Two calls to the same writable helper with the updated state passed between them |
 | [Head, Tail and Replace](examples/values/example.goverify) | Read a typed slice, reslice it and update a backing element while returning the previous value |
+| [Overlap, WriteThrough and AppendInPlace](examples/aliases/aliases.go) | [Borrow a region](examples/aliases/aliases.goverify), observe a write through an overlapping view and lend one spare slot to append |
 | [Zeros, Pair and Singleton](examples/allocation/buffer.go) | Allocate zeroed slices, write a local element, reuse reserved capacity and append to nil |
 | [Push and Collect](examples/allocation/buffer.goverify) | Preserve the input prefix across either growth path and prove a range loop builds an equal slice |
 | [appendToken](proofs/appendToken.lean) | Put the parser's EOF sentinel last when the scanner supplies an empty-text token |
 | [Label, Put and Count](examples/values/example.goverify) | Distinguish missing keys from zero values, insert or replace entries, and increment a counter |
 | [Basic types](examples/values/primitives.go) | All Go basic types, including both aliases, with [contracts](examples/values/primitives.goverify) and [proofs](examples/values/proofs) |
+
+## Verify overlapping slices
+
+In [WriteThrough](examples/aliases/aliases.go), `middle := xs[1:3]` and `tail := xs[2:]` overlap. Writing `middle[1]` changes both `xs[2]` and `tail[0]`. The [contract](examples/aliases/aliases.goverify) requests full permission for that one slot with `borrows write(xs[2:3])`. A read share on the prefix is enough to check that `xs[0]` stays unchanged.
+
+```sh
+./go-verify test --differential --func WriteThrough --case '{"xs":{"backing":[90,10,20,30,40],"offset":1,"len":3,"cap":4},"v":7}' examples/aliases
+./go-verify prove examples/aliases
+```
+
+The replay replaces `30` with `7`. See [slice regions and aliases](docs/values.md#slice-regions-and-aliases) for the permission rules and the [caller tests](examples/aliases/aliases_test.go) for reuse and reallocation.
 
 ## Verify a growing slice
 

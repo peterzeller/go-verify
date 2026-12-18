@@ -68,6 +68,45 @@ example : Slice.writable prefixOnly room := by
   subst i
   decide
 
+example : ¬ room.writeRegion prefixOnly 0 2 := by
+  intro hAccess
+  have hSlot : (prefixOnly.forSlice false).full (7, 2) := hAccess 1 (by decide) (by decide)
+  exact (by decide : ¬ (prefixOnly.forSlice false).full (7, 2)) hSlot
+
+-- A caller can retain half the prefix share while lending all of the
+-- spare slot. A second reader of that slot would exceed the ledger.
+private def loan : World :=
+  ⟨ledger, fun a => if a = (7, 2) then 4 else 2, fun _ n => n⟩
+private def retained : Shares := fun a => if a = (7, 2) then 0 else 2
+
+example : Join ledger loan.own retained full.own := by
+  have hValid : Valid ledger full.own := fun _ => Nat.le_refl 4
+  have hSum : ∀ a, loan.own a + retained a = full.own a := by
+    intro a
+    by_cases h : a = (7, 2) <;> simp [h, loan, retained, full]
+  exact ⟨hValid, hSum⟩
+
+private def tail : Slice Word := {room with offset := 2, capacity := 1, fits := by decide}
+
+example (caller total : Shares) (hJoin : Join ledger caller loan.own total) :
+    ¬ tail.borrow ⟨ledger, caller, fun _ n => n⟩ := by
+  intro hBorrow
+  have hRead : 0 < caller (7, 2) := hBorrow 0 (by decide)
+  have hLess : (4 : Nat) < 4 := noDoubleWrite hJoin (7, 2) hRead
+  exact Nat.lt_irrefl 4 hLess
+
+example : room.borrow loan ∧ room.writeRegion loan 1 2 ∧ safe (appendOne loan 16 32 0 room 8) := by
+  have hRead : room.borrow loan := by
+    simp [Slice.borrow, loan, World.forSlice, room]
+  have hWrite : room.writeRegion loan 1 2 := by
+    intro i hLo hHi
+    have hIndex : i = 1 := by omega
+    subst i
+    decide
+  have hAppend : safe (appendOne loan 16 32 0 room 8) := by
+    simp [safe, appendOne, loan, World.forSlice, World.full, ledger, room]
+  exact ⟨hRead, hWrite, hAppend⟩
+
 example : ¬ safe (appendOne prefixOnly 16 32 0 room 8) := by
   intro hSafe
   have hSlot : (prefixOnly.forSlice false).full (7, 2) := hSafe.1.2.1 (by decide)

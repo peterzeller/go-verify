@@ -20,6 +20,7 @@ type valueBuilder struct {
 	depth      int
 	writable   types.Object
 	buffers    map[types.Object]bool
+	aliases    map[types.Object]bool
 	void       bool
 	info       *types.Info
 	position   func(ast.Node) token.Position
@@ -69,8 +70,9 @@ func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) i
 	var node ir.ValueNode
 	switch x := e.(type) {
 	case *ast.Ident:
-		if val, ok := env[v.info.ObjectOf(x)]; ok {
-			return val
+		obj := v.info.ObjectOf(x)
+		if _, ok := env[obj]; ok {
+			return v.view(obj, env)
 		}
 		v.reject(x, "expected a parameter or local variable")
 	case *ast.UnaryExpr:
@@ -312,8 +314,9 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Cmd {
 			if cmd, ok := v.bufferOp(spec.Names[0], token.DEFINE, spec.Values[0], env, next); ok {
 				return cmd
 			}
+		} else {
+			checkDataType(obj.Type(), v.position(x), false)
 		}
-		checkDataType(obj.Type(), v.position(x), false)
 		if len(spec.Values) == 0 {
 			return v.bind(env, obj, zero(obj.Type()), next)
 		}
@@ -406,12 +409,15 @@ func (v *valueBuilder) assign(lhs ast.Expr, op token.Token, rhs ir.Value, env va
 			v.reject(dst, "shared destination requires a direct slice or map")
 		}
 		obj := v.info.ObjectOf(base)
-		if !v.buffers[obj] && (v.writable == nil || obj != v.writable) {
+		if !v.buffers[obj] && !v.aliases[obj] && (v.writable == nil || obj != v.writable) {
 			v.reject(dst, "shared destination requires borrows write on the parameter")
 		}
-		root := env[obj]
+		root := v.view(obj, env)
 		index := v.expr(dst.Index, env)
 		store := ir.Value{Type: root.Type, Node: ir.StoreUpdate{Root: root, Index: &index, Replacement: rhs}}
+		if v.aliases[obj] {
+			return v.bind(env, v.writable, rebase(env[v.writable], store), next)
+		}
 		return v.bind(env, obj, store, next)
 	case *ast.SelectorExpr:
 		if hasResource(v.info.TypeOf(dst)) {

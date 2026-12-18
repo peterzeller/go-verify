@@ -25,20 +25,31 @@ type Program struct {
 type Contract struct {
 	// Signature has the receiver as input zero for a method. Method retains
 	// the original Go object for invoking the native method expression.
-	Signature   *types.Signature
-	Method      *types.Func
-	NestedReads []FieldPath
-	Writable    bool
-	Grow        bool // the writable slice borrow also covers spare capacity
-	Borrows     []int
-	Pre, Post   Value
+	Signature *types.Signature
+	Method    *types.Func
+	Borrows   []Borrow
+	Pre, Post Value
 }
 
-// FieldPath is a statically resolved chain of direct record projections.
-type FieldPath struct {
+// Borrow identifies a resource by parameter and direct field positions.
+// A slice View retains typed entry bounds. Nil denotes the visible input.
+type Borrow struct {
 	Param  int
 	Fields []int
+	Write  bool
+	View   *Reslice
 }
+
+func (c *Contract) WriteParam() int {
+	for _, b := range c.Borrows {
+		if b.Write {
+			return b.Param
+		}
+	}
+	return -1
+}
+
+func (c *Contract) Writable() bool { return c.WriteParam() >= 0 }
 
 type Value struct {
 	Type types.Type
@@ -73,6 +84,16 @@ type Reslice struct {
 	X, Low Value
 	High   *Value
 }
+
+// RegionCheck checks slice bounds after the declared preconditions hold.
+type RegionCheck struct {
+	View  Reslice
+	Write bool
+}
+
+// Rebase pairs a saved slice descriptor with the current backing.
+type Rebase struct{ View, Storage Value }
+
 type Builtin uint8
 
 const (
@@ -103,6 +124,8 @@ func (Select) valueNode()       {}
 func (Record) valueNode()       {}
 func (Access) valueNode()       {}
 func (Reslice) valueNode()      {}
+func (RegionCheck) valueNode()  {}
+func (Rebase) valueNode()       {}
 func (ApplyBuiltin) valueNode() {}
 
 // Allocation carries layout information for concrete capacity selection.

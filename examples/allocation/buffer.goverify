@@ -17,7 +17,7 @@ func Singleton(x int) []int {
 }
 
 func Push(xs []int, x int) []int {
-    borrows grow(xs)
+    borrows write(xs[:cap(xs)])
     requires len(xs) < 1024
     ensures len(result) == len(xs) + 1
     ensures result[len(xs)] == x

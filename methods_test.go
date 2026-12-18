@@ -19,8 +19,7 @@ func TestMethodIdentity(t *testing.T) {
 	if sig.Params().Len() != 1 || sig.Params().At(0) != take.program.Method.Signature().Recv() {
 		t.Fatal("receiver lost its Go identity")
 	}
-	if !take.program.Writable || !reflect.DeepEqual(take.program.Borrows, []int{0}) ||
-		!reflect.DeepEqual(take.program.NestedReads, []ir.FieldPath{{Param: 0, Fields: []int{0}}}) {
+	if !take.program.Writable() || !reflect.DeepEqual(take.program.Borrows, []ir.Borrow{{Param: 0, Write: true}, {Param: 0, Fields: []int{0}}}) {
 		t.Fatal("unexpected borrow paths")
 	}
 	if !reflect.DeepEqual(take.deps, []dependency{{"Cursor.Current", false}}) {
@@ -92,8 +91,8 @@ func Use(s *State) int { borrows write(s) assumes State.Step }`)
 	s := load(dir, "")
 	s.safety = true
 	read := s.translate("State.Read").program
-	if !reflect.DeepEqual(read.NestedReads, []ir.FieldPath{{Param: 0, Fields: []int{0, 0}}}) {
-		t.Fatal(read.NestedReads)
+	if !reflect.DeepEqual(read.Borrows, []ir.Borrow{{Param: 0}, {Param: 0, Fields: []int{0, 0}}}) {
+		t.Fatal(read.Borrows)
 	}
 	if got := s.translate("Use").deps; !reflect.DeepEqual(got, []dependency{{"State.Step", true}, {"State.Read", false}}) {
 		t.Fatal(got)

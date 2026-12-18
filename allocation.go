@@ -46,10 +46,51 @@ func (v *valueBuilder) allocation(c *ast.CallExpr, elem types.Type) ir.Allocatio
 	return ir.Allocation{Layout: layout, Limit: (1 << 30) / uint(size)}
 }
 
+// Only descriptor copies and two-index reslicings retain a known origin.
+func sliceOrigin(info *types.Info, x ast.Expr) types.Object {
+	for {
+		switch e := ast.Unparen(x).(type) {
+		case *ast.SliceExpr:
+			x = e.X
+		case *ast.Ident:
+			obj := info.ObjectOf(e)
+			if _, ok := obj.Type().Underlying().(*types.Slice); ok {
+				return obj
+			}
+			return nil
+		default:
+			return nil
+		}
+	}
+}
+
+func rebase(view, storage ir.Value) ir.Value {
+	return ir.Value{Type: view.Type, Node: ir.Rebase{View: view, Storage: storage}}
+}
+
+// An alias stores its descriptor once, even when its bounds involve locals
+// that later change. All snapshots of the backing flow through the root.
+func (v *valueBuilder) view(obj types.Object, env valueEnv) ir.Value {
+	if v.aliases[obj] {
+		return rebase(env[obj], env[v.writable])
+	}
+	return env[obj]
+}
+
 // Only a direct declaration, assignment or return can consume a newly
 // allocated buffer. A local has a single owner. A borrowed slice can grow
 // on return, when no subsequent statement can observe a stale alias.
 func (v *valueBuilder) bufferOp(dst *ast.Ident, op token.Token, e ast.Expr, env valueEnv, next func() ir.Cmd) (ir.Cmd, bool) {
+	if op == token.DEFINE && v.writable != nil {
+		if src := sliceOrigin(v.info, e); src == v.writable || v.aliases[src] {
+			obj := v.info.Defs[dst]
+			if obj != nil {
+				value := v.expr(e, env)
+				v.aliases[obj] = true
+				return v.bind(env, obj, value, next), true
+			}
+		}
+	}
 	c, name := builtinCall(v.info, e)
 	if name != "make" && name != "append" {
 		return nil, false
@@ -88,7 +129,7 @@ func (v *valueBuilder) bufferOp(dst *ast.Ident, op token.Token, e ast.Expr, env 
 		obj := v.info.ObjectOf(src)
 		root := v.expr(src, env)
 		elem := v.expr(c.Args[1], env)
-		if obj == v.writable && v.program.Grow && dst == nil {
+		if obj == v.writable && dst == nil {
 			// Evaluate the element before changing the caller's backing.
 			id := v.fresh()
 			value := ir.Value{Type: elem.Type, Node: id}
@@ -97,7 +138,7 @@ func (v *valueBuilder) bufferOp(dst *ast.Ident, op token.Token, e ast.Expr, env 
 			return ir.Bind{ID: id, RHS: elem, Next: v.finish(out, env)}, true
 		}
 		if !v.buffers[obj] || dst != nil && obj != target {
-			v.reject(c, "append requires the same local buffer or return append with borrows grow")
+			v.reject(c, "append requires the same local buffer or return append with borrows write")
 		}
 		rhs = ir.AppendOne{Allocation: alloc, Slice: root, Element: elem}
 	}

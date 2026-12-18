@@ -20,13 +20,20 @@ func (s *source) safetyContract(fn *ast.FuncDecl, sig *types.Signature) *declara
 			continue
 		}
 		checkDataType(p.Type(), d.name.pos, true)
-		d.readResources(s.pkg, p.Type(), borrowPath{root: p.Name()})
+		path := borrowPath{root: p.Name()}
 		switch p.Type().Underlying().(type) {
 		case *types.Map, *types.Slice, *types.Pointer:
 			if kind := writes[p]; kind != 0 {
-				d.write, d.grow = p.Name(), kind == capacityWrite
+				d.write, path.write = p.Name(), true
+				if kind == capacityWrite {
+					name := &expr{lexeme: lexeme{token.IDENT, p.Name(), d.name.pos}, form: nameExpr}
+					capacity := &expr{lexeme: lexeme{token.IDENT, "cap", d.name.pos}, form: callExpr, args: []*expr{name}}
+					path.view = &expr{lexeme: name.lexeme, form: prefixExpr, args: []*expr{name, capacity}}
+					path.spelling = p.Name() + "[:cap(" + p.Name() + ")]"
+				}
 			}
 		}
+		d.readResources(s.pkg, p.Type(), path)
 	}
 	return d
 }
@@ -51,13 +58,13 @@ func (d *declaration) readResources(pkg *types.Package, t types.Type, path borro
 
 // Resolve each field with Go's visibility rules. The Lean backend only
 // receives typed positions and never needs to interpret selector text.
-func (s *source) resolveBorrow(sig *types.Signature, path borrowPath, pos token.Position) ir.FieldPath {
+func (s *source) resolveBorrow(sig *types.Signature, path borrowPath, pos token.Position) ir.Borrow {
 	for i := 0; i < sig.Params().Len(); i++ {
 		p := sig.Params().At(i)
 		if p.Name() != path.root {
 			continue
 		}
-		out := ir.FieldPath{Param: i}
+		out := ir.Borrow{Param: i, Write: path.write}
 		t := p.Type()
 		for _, name := range path.fields {
 			obj, idx, _ := types.LookupFieldOrMethod(t, false, s.pkg, name)
@@ -74,7 +81,7 @@ func (s *source) resolveBorrow(sig *types.Signature, path borrowPath, pos token.
 		}
 	}
 	fail(invalid, pos, "invalid container borrow %s", path)
-	return ir.FieldPath{}
+	return ir.Borrow{}
 }
 
 func fieldBase(x ast.Expr) ast.Expr {
@@ -96,11 +103,20 @@ const (
 )
 
 // Only infer writes that the existing assignment rules can check. The
-// translator independently rejects aliases and unaccounted-for updates.
+// translator independently checks each alias and update.
 func directWrites(fn *ast.FuncDecl, info *types.Info) map[types.Object]writeKind {
 	writes := map[types.Object]writeKind{}
 	if fn.Body == nil {
 		return writes
+	}
+	roots := map[types.Object]types.Object{}
+	alias := func(id *ast.Ident, rhs ast.Expr) {
+		if src := sliceOrigin(info, rhs); src != nil {
+			if root := roots[src]; root != nil {
+				src = root
+			}
+			roots[info.Defs[id]] = src
+		}
 	}
 	mark := func(dst ast.Expr) {
 		base := fieldBase(dst)
@@ -109,6 +125,9 @@ func directWrites(fn *ast.FuncDecl, info *types.Info) map[types.Object]writeKind
 		}
 		if id, ok := base.(*ast.Ident); ok && base != ast.Unparen(dst) {
 			obj := info.ObjectOf(id)
+			if root := roots[obj]; root != nil {
+				obj = root
+			}
 			writes[obj] = max(writes[obj], visibleWrite)
 		}
 	}
@@ -124,7 +143,16 @@ func directWrites(fn *ast.FuncDecl, info *types.Info) map[types.Object]writeKind
 					}
 				}
 			}
+		case *ast.ValueSpec:
+			if len(st.Names) == 1 && len(st.Values) == 1 {
+				alias(st.Names[0], st.Values[0])
+			}
 		case *ast.AssignStmt:
+			if st.Tok == token.DEFINE && len(st.Lhs) == 1 {
+				if id, ok := st.Lhs[0].(*ast.Ident); ok {
+					alias(id, st.Rhs[0])
+				}
+			}
 			for _, dst := range st.Lhs {
 				mark(dst)
 			}

@@ -158,7 +158,9 @@ func compareObservation(o *observation, m modelReply) {
 		o.model = fmt.Sprintf("COUNTEREXAMPLE %s at loop head after %d completed iterations (Lean trace)", m.Issue, m.Iteration)
 	}
 	mismatch := ""
-	if m.Kind != o.Kind && m.Kind != "partial" {
+	// Concrete Lean execution uses full shares. The native worker also
+	// compares unborrowed cells with the entry snapshot.
+	if m.Kind != o.Kind && m.Kind != "partial" && o.Kind != "mutation" {
 		mismatch = fmt.Sprintf("Go %s, Lean %s", o.Kind, m.Kind)
 	}
 	if !slices.Equal(o.Output, m.Output) {

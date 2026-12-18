@@ -222,11 +222,24 @@ type loopSpec struct {
 }
 
 type borrowPath struct {
-	root   string
-	fields []string
+	root     string
+	fields   []string
+	write    bool
+	view     *expr
+	spelling string
+}
+
+func (b borrowPath) mode() string {
+	if b.write {
+		return "write"
+	}
+	return "read"
 }
 
 func (b borrowPath) String() string {
+	if b.spelling != "" {
+		return b.spelling
+	}
 	return strings.Join(append([]string{b.root}, b.fields...), ".")
 }
 
@@ -238,7 +251,6 @@ type declaration struct {
 	input, output     []string
 	borrows           []borrowPath
 	write             string
-	grow              bool
 	result            *typeRef
 	assumes           map[string]token.Position
 	unreachable       map[string]token.Position
@@ -377,6 +389,50 @@ func (p *parser) clause(data []byte) (*expr, string) {
 	return clause, string(data[start : end.pos.Offset+len(end.text)])
 }
 
+func (p *parser) borrow(d *declaration, data []byte, pos token.Position) {
+	write := p.eat("write")
+	if !write {
+		if p.cur().text == "grow" {
+			fail(invalid, p.cur().pos, "use borrows write(xs[:cap(xs)]) instead of grow(xs)")
+		}
+		p.want("read")
+	}
+	p.want("(")
+	target, spelling := p.clause(data)
+	p.want(")")
+	path := borrowPath{write: write, spelling: spelling}
+	if target.form == prefixExpr || target.form == subSliceExpr {
+		path.view, target = target, target.args[0]
+	}
+	for target.form == fieldExpr {
+		path.fields = append(path.fields, target.text)
+		target = target.args[0]
+	}
+	slices.Reverse(path.fields)
+	if target.form != nameExpr {
+		fail(invalid, target.pos, "borrow expects a parameter, field or two-index slice")
+	}
+	path.root = target.text
+	if len(path.fields) != 0 && (write || path.view != nil) {
+		fail(unsupported, pos, "nested resources require a whole read borrow")
+	}
+	for _, b := range d.borrows {
+		if b.root != path.root || !slices.Equal(b.fields, path.fields) {
+			continue
+		}
+		if b.view == nil && path.view == nil {
+			fail(invalid, pos, "duplicate borrow")
+		}
+	}
+	if write {
+		if d.write != "" && d.write != path.root {
+			fail(unsupported, pos, "only one writable root is supported")
+		}
+		d.write = path.root
+	}
+	d.borrows = append(d.borrows, path)
+}
+
 func (p *parser) contract(d *declaration, data []byte) {
 	if p.cur().text != "{" {
 		d.result = p.typeRef()
@@ -398,32 +454,7 @@ func (p *parser) contract(d *declaration, data []byte) {
 				d.output = append(d.output, text)
 			}
 		case "borrows":
-			grow := p.eat("grow")
-			write := grow || p.eat("write")
-			if !write {
-				p.want("read")
-			}
-			p.want("(")
-			path := borrowPath{root: p.name().text}
-			for p.eat(".") {
-				path.fields = append(path.fields, p.name().text)
-			}
-			if slices.ContainsFunc(d.borrows, func(b borrowPath) bool {
-				return b.root == path.root && slices.Equal(b.fields, path.fields)
-			}) {
-				fail(invalid, t.pos, "duplicate borrow")
-			}
-			if write {
-				if d.write != "" {
-					fail(unsupported, t.pos, "only one writable root is supported")
-				}
-				if len(path.fields) != 0 {
-					fail(unsupported, t.pos, "nested resources are read-only")
-				}
-				d.write, d.grow = path.root, grow
-			}
-			d.borrows = append(d.borrows, path)
-			p.want(")")
+			p.borrow(d, data, t.pos)
 		case "assumes", "unreachable":
 			a := p.name()
 			if p.eat(".") {

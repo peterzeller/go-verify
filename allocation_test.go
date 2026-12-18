@@ -3,7 +3,6 @@ package main
 import (
 	"go/types"
 	"path/filepath"
-	"slices"
 	"testing"
 
 	"github.com/peterzeller/go-verify/internal/ir"
@@ -42,7 +41,7 @@ func TestBufferTranslation(t *testing.T) {
 		t.Fatalf("append: %+v", push)
 	}
 	p := s.translate("Push").program
-	if !p.Grow || !p.Writable || !slices.Equal(p.Borrows, []int{0}) {
+	if p.WriteParam() != 0 || len(p.Borrows) != 1 || p.Borrows[0].View == nil || p.Borrows[0].View.High.Node.(ir.ApplyBuiltin).Op != ir.CapacityOf {
 		t.Fatal("missing capacity borrow")
 	}
 	fields := p.Body.(ir.Bind).Next.(ir.Return).Result.Node.(ir.Record).Fields
@@ -71,18 +70,17 @@ func Local(xs []int, x int) []int {
 `)
 	s := load(dir, "")
 	s.safety = true
-	if p := s.translate("Add").program; !p.Grow || !p.Writable {
+	if p := s.translate("Add").program; !p.Writable() || p.Borrows[0].View == nil {
 		t.Fatal("later local append hid the borrowed write")
 	}
-	if p := s.translate("Local").program; p.Grow || p.Writable {
+	if p := s.translate("Local").program; p.Writable() {
 		t.Fatal("append to a shadowing local changed the parameter borrow")
 	}
 }
 
 func TestBufferRejections(t *testing.T) {
 	for _, tc := range []struct{ name, file, before, after, issue string }{
-		{"visible borrow", "buffer.goverify", "grow(xs)", "write(xs)", "borrows grow"},
-		{"read borrow", "buffer.goverify", "grow(xs)", "read(xs)", "borrows grow"},
+		{"read borrow", "buffer.goverify", "write(xs[:cap(xs)])", "read(xs)", "borrows write"},
 		{"alias", "buffer.go", "buf[0] = x", "alias := buf; buf[0] = x; _ = alias[0]", "possible alias"},
 		{"slice alias", "buffer.go", "buf[0] = x", "alias := buf[:1]; buf[0] = x; _ = alias[0]", "possible alias"},
 		{"different destination", "buffer.go", "buf = append(buf, y)", "other := append(buf, y); _ = other", "same local buffer"},
@@ -115,6 +113,7 @@ func TestAllocationProofs(t *testing.T) {
 	write(filepath.Join(c.tmp, "lean-toolchain"), toolchain)
 	write(filepath.Join(c.tmp, "GoVerify.lean"), library)
 	compile(c.tmp, "GoVerify", failure)
+	testAliasProofs(t, &c)
 	for _, name := range []string{"Zeros", "Pair", "Singleton", "Push", "Collect"} {
 		t.Run(name, func(t *testing.T) {
 			_, proof := c.src.paths(name)
@@ -133,6 +132,7 @@ func TestAllocationProofs(t *testing.T) {
 		{"bad capacity", "Zeros", "buffer.go", "make([]int, n)", "make([]int, n, n-1)"},
 		{"wrong element", "Pair", "buffer.go", "append(buf, y)", "append(buf, x)"},
 		{"fixed growth", "Singleton", "buffer.goverify", "result != nil && len(result) == 1", "cap(result) == 1 && len(result) == 1"},
+		{"missing spare slot", "Push", "buffer.goverify", "write(xs[:cap(xs)])", "write(xs)"},
 		{"overflow", "Push", "buffer.goverify", "requires len(xs) < 1024", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
