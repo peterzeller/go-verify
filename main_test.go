@@ -164,25 +164,12 @@ func TestEndToEnd(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := fixture(t, tc.name)
-			load(path, "").generate(tc.fn)
-			check := func(want int) {
-				t.Helper()
-				got := run([]string{"check", "--func", tc.fn, path})
-				if got != want {
-					t.Fatalf("expected %d, got %d", want, got)
-				}
-			}
+			s := load(path, "")
+			s.generate(tc.fn)
 			if tc.name == "helper" {
-				check(conditional)
-				spec := filepath.Join(path, "example.goverify")
-				edit(t, spec, "assumes smaller", "")
-				load(path, "").generate(tc.fn)
-				expect(t, unproved, "dependency smaller", func() { run([]string{"check", "--func", tc.fn, path}) })
-				edit(t, spec, "requires len(xs)", "assumes smaller requires len(xs)")
-				load(path, "").generate(tc.fn)
-				load(path, "").generate("smaller")
+				s.generate("smaller")
 			}
-			check(verified)
+			projectOutput(t, verified, "check", "--func", tc.fn, path)
 		})
 	}
 }

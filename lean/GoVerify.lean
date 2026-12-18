@@ -957,7 +957,11 @@ macro "go_auto " prog:term : tactic => `(tactic| (
          | grind only)
   all_goals
     first
-    | assumption
+    -- Match hypotheses without unfolding the model. In particular, decide
+    -- index bounds before searching for a lemma whose conclusion matches.
+    | (with_reducible assumption)
+    | omega
+    | (with_reducible apply_assumption <;> omega)
     | apply GV.Ledger.positive
     | (go_has_buffers
        first
@@ -977,7 +981,6 @@ macro "go_auto " prog:term : tactic => `(tactic| (
     | (apply GV.Automation.indexPredicate; apply GV.Automation.indexMember;
         (first | assumption | rfl); omega)
     | (apply GV.Automation.indexPredicate; exact ⟨0, by omega, rfl⟩)
-    | (apply_assumption <;> omega)
     | (apply GV.Automation.nextIndex; omega; intro hLast; simp only [hLast] at *; contradiction)
     | (apply GV.Automation.borrowStart; assumption; omega)
     | (apply GV.Automation.writeStart; assumption; omega)
@@ -990,7 +993,6 @@ macro "go_auto " prog:term : tactic => `(tactic| (
        all_goals simp only [← BitVec.toInt_inj, BitVec.toInt_zero] <;> omega)
     | (apply Int.le_trans; apply Int.le_of_lt; assumption; apply_assumption; omega)
     | (split <;> (try split) <;> (try simp) <;> first | omega | grind (splits := 6))
-    | omega
     -- A callee's frame equalities arrive after its postconditions.
     -- Normalize the inherited indices once those equalities are in scope.
     | (simp +contextual (disch := omega) only [*, GV.signed_word, Int.bmod_eq_self_of_le,
@@ -998,5 +1000,7 @@ macro "go_auto " prog:term : tactic => `(tactic| (
        first | assumption | (apply_assumption <;> omega) | (simp_all; done))
     | grind (splits := 6) [GV.World.localOwn, GV.Ledger.positive]
     | (simp only [BitVec.mul_two, BitVec.two_mul] <;> done)
+    -- Retry with ordinary unfolding for goals that depend on definitions.
+    | (apply_assumption <;> omega)
     | skip
 ))
