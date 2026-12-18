@@ -181,6 +181,20 @@ theorem verified : TotalCorrect program := by
 
 Run `go-verify check --func Expand .`. The final step covers all 64-bit inputs, including values where multiplication or addition wraps. Running `prove` again still tries the built-in proof alone and leaves this edit in place.
 
+### Profiling a proof
+
+The CI timings for `Proof.lean` include imports, tactic execution and type checking. To see the cost of each part for a single theorem, use the [scratch probe](../.agents/skills/lean-proving/scripts/probe.sh) from the repository root on trusted code.
+
+```sh
+go build -o go-verify .
+./go-verify generate --func Min examples/indexed
+.agents/skills/lean-proving/scripts/probe.sh --profile examples/indexed/.goverify/Min \
+  < examples/indexed/proofs/Min.lean
+./go-verify check --func Min examples/indexed
+```
+
+The probe builds the library and generated program in a temporary directory, then enables Lean's profiler only for the proof. Look for `simp`, `tactic execution` and `type checking` in the cumulative report. Profiling adds overhead. Compare elapsed times with profiling disabled. The final `check` also validates the current translation and audits the theorem's dependencies.
+
 ### Does Lean have an SMT solver?
 
 Lean 4.19 includes [`grind`](https://github.com/leanprover/lean4/blob/v4.19.0/src/lean/Init/Grind/Tactics.lean). It uses techniques familiar from SMT solvers such as Z3, including congruence closure, case splitting, quantified fact instantiation and arithmetic reasoning. It is experimental in this release. `omega` specializes in linear arithmetic over natural numbers and integers. Both produce proofs for Lean to check.

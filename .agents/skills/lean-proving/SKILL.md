@@ -51,6 +51,8 @@ LEAN
 
 This last probe intentionally leaves goals open and exits nonzero. Read the hypotheses and target. Use `go_obligations program` for individual rule names, or start with `go_auto program` to see what remains after search. Keep diagnostic commands out of saved proofs.
 
+To investigate a slow proof, pass `--profile` before the generated directory and feed the saved theorem to the probe. See [profiling a proof](../../../docs/implementation.md#profiling-a-proof). Compare elapsed times without the profiler and check the final result with the normal audit.
+
 ## Work through a goal
 
 | Goal | Evidence to look for |

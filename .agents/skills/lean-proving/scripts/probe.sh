@@ -2,8 +2,13 @@
 # Elaborate a Lean scratch file from stdin. This does not run the theorem audit.
 set -eu
 
+profile=
+if [ "${1-}" = --profile ]; then
+  profile=--profile
+  shift
+fi
 if [ "$#" -gt 1 ]; then
-  echo "usage: $0 [DIR/.goverify/NAME] < Probe.lean" >&2
+  echo "usage: $0 [--profile] [DIR/.goverify/NAME] < Probe.lean" >&2
   exit 2
 fi
 
@@ -27,5 +32,5 @@ cat > "$scratch/Probe.lean"
   if [ -f Generated.lean ]; then
     lean -Dlinter.unusedVariables=false -o Generated.olean Generated.lean
   fi
-  lean Probe.lean
+  lean ${profile:+"$profile"} Probe.lean
 )
