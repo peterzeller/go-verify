@@ -1,7 +1,6 @@
 package main
 
 import (
-	"go/scanner"
 	"go/token"
 	"os"
 	"slices"
@@ -278,10 +277,7 @@ func parseSpec(path string) *specFile {
 	if err != nil {
 		fail(invalid, token.Position{}, "contract %s: %v", path, err)
 	}
-	var sc scanner.Scanner
-	f := token.NewFileSet().AddFile(path, -1, len(data))
-	sc.Init(f, data, func(pos token.Position, msg string) { fail(invalid, pos, "%s", msg) }, 0)
-	p := scanTokens(&sc, f)
+	p := scanSpec(path, data)
 	p.want("package")
 	sf := &specFile{pkg: p.name().text, decls: map[string]*declaration{}}
 	for p.cur().text != "" {
@@ -418,8 +414,16 @@ func (p *parser) params(isPred bool, resultsOf *declaration) []param {
 func (p *parser) clause(data []byte) (*expr, string) {
 	start := p.cur().pos.Offset
 	clause := p.expression(1)
-	end := p.toks[p.at-1]
-	return clause, string(data[start : end.pos.Offset+len(end.text)])
+	last := p.at - 1
+	if last < 0 || last >= len(p.toks) {
+		fail(invalid, clause.pos, "expected a nonempty clause")
+	}
+	end := p.toks[last]
+	stop := end.pos.Offset + len(end.text)
+	if start < 0 || stop < start || stop > len(data) {
+		fail(invalid, clause.pos, "invalid source span for clause")
+	}
+	return clause, string(data[start:stop])
 }
 
 func (p *parser) borrow(d *declaration, data []byte, pos token.Position) {

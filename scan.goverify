@@ -4,7 +4,8 @@ import "go/scanner"
 import "go/token"
 
 // Remaining counts non-EOF Scan calls, including inserted semicolons.
-// Ready includes initialization and an error-free remaining scan.
+// Ready includes initialization with a total error handler. Bad input
+// can record an error without interrupting Scan or its progress.
 opaque scanner.Scanner {
     Ready bool
     Remaining int
