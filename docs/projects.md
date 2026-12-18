@@ -10,9 +10,34 @@ go build -o go-verify .
 ./go-verify check ./examples/...
 ```
 
-`prove` attempts a fresh automatic proof. For CI with saved proofs, use `generate` followed by `check`. The two paths apply the same Lean theorem audit. Both `generate` and `prove` refresh disposable files and create any missing proof templates under each package. They preserve existing proofs, including unfinished ones. Only run `check` and `test` on trusted projects. Lean elaboration can execute code and the property tester runs actual Go code, including initialization.
+`prove` uses the automatic proof template. For CI with saved proofs, use `generate` followed by `check`. The two paths apply the same Lean theorem audit. Both `generate` and `prove` refresh disposable files and create any missing proof templates under each package. They preserve existing proofs, including unfinished ones. Only run `check`, `prove` and `test` on trusted projects. Lean elaboration can execute code and the property tester runs actual Go code, including initialization.
 
 In this repository the recursive example run includes [PrefixLength](../examples/external), whose proof depends on `strings.HasPrefix`. Adding the root package also includes the [scanner loop](external.md#the-parsers-scanner-loop). A successful check of either proof reports `CONDITIONAL` and returns 2 unless another failure takes priority. `generate` reports generated files separately.
+
+## Incremental checks
+
+Run the same command twice. With an empty cache, the first check compiles four Lean modules. The second reports `Lean cache: 4 modules reused, 0 compiled`.
+
+```sh
+./go-verify generate --func Min examples/indexed
+./go-verify check --func Min examples/indexed
+./go-verify check --func Min examples/indexed
+./go-verify check --no-cache --func Min examples/indexed
+```
+
+| What changed | What Lean rebuilds |
+| --- | --- |
+| File times or Go formatting, with the same translation | Nothing |
+| Saved proof text | That proof and its audit during `check` |
+| Generated program or contract | Its generated module, proof and audit |
+| Audit source | The audit for each checked proof |
+| Embedded Lean library, compiler or installed Lean modules | The library and all selected modules |
+
+Every invocation still translates the current source, checks or refreshes generated artifacts and resolves helper dependencies. A helper body change can require a new helper proof while the caller continues to use the same contract. A changed helper contract also changes its callers' translations. An unchanged caller can become conditional or unproved when a helper loses its proof.
+
+The [module cache](implementation.md#incremental-lean-builds) lives under `go-verify/lean-v1` in the OS user cache. Set `GOVERIFY_CACHE` to an absolute private directory to put `lean-v1` there, or to `off` to disable reuse. You can delete `lean-v1` safely. Use only a cache you control. Checksums detect corruption, and anyone who can write the cache can replace the checksums too.
+
+Use `check --no-cache` or `prove --no-cache` for a clean build with no disk cache reads or writes. Do this for proofs whose elaboration reads extra files or environment variables, or needs to perform side effects on every run. Only Lean module inputs and the toolchain are tracked.
 
 ## Choose a scope
 

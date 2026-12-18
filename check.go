@@ -25,6 +25,7 @@ var toolchain string
 type checker struct {
 	src       *source
 	automatic bool
+	cache     leanCache
 	tmp       string
 	visiting  map[string]bool
 	checked   map[string][]string
@@ -57,9 +58,8 @@ func compile(dir, mod string, status int, imports ...string) {
 	}
 }
 
-// The embedded library imports only Lean and is fixed for the life of
-// the process. Compile it from source once, even when a test process runs
-// many independent CLI invocations. Never load a cached module from a project.
+// Uncached checks and model runners share a process-local build of the
+// embedded library. Never load a compiled module from the project.
 var compiledLibrary = sync.OnceValue(func() []byte {
 	dir, err := os.MkdirTemp("", "go-verify-library-")
 	must(err)
@@ -79,24 +79,29 @@ func installLibrary(dir string) {
 	must(os.WriteFile(filepath.Join(dir, "GoVerify.olean"), compiledLibrary(), 0600))
 }
 
-// Compile each program, theorem and audit in a fresh directory. Helpers
-// cannot inherit a caller's files.
+// Materialize each program, theorem and audit in a fresh directory. Helpers
+// cannot inherit a caller's files. The audit imports both Generated and Proof,
+// so its key includes the whole chain even if the user's imports are unusual.
 func (c *checker) prove(a artifact, proof string, user []byte) {
 	if c.tmp == "" {
 		dir, err := os.MkdirTemp("", "go-verify-")
 		must(err)
+		// A project can continue after a tool failure. Publish the directory
+		// to later checks only once the library is ready.
+		defer func() {
+			if c.tmp == "" {
+				os.RemoveAll(dir)
+			}
+		}()
+		c.cache.prepare(dir)
 		c.tmp = dir
-		installLibrary(dir)
 	}
 	dir, err := os.MkdirTemp(c.tmp, "proof-")
 	must(err)
-	write(filepath.Join(dir, "Generated.lean"), a.module())
-	write(filepath.Join(dir, "Proof.lean"), string(user))
-	write(filepath.Join(dir, "Audit.lean"), audit)
-	compile(dir, "Generated", failure, c.tmp)
+	generated := c.cache.build(dir, "Generated", a.module(), c.cache.library, failure, c.tmp)
 	d := diagnose(func() {
-		compile(dir, "Proof", unproved, c.tmp)
-		compile(dir, "Audit", unproved, c.tmp)
+		theorem := c.cache.build(dir, "Proof", string(user), generated, unproved, c.tmp)
+		c.cache.build(dir, "Audit", audit, theorem, unproved, c.tmp)
 	})
 	if d.status != 0 {
 		detail := strings.ReplaceAll(d.text, "Proof.lean", proof)

@@ -69,6 +69,11 @@ func run(args []string) int {
 		return invalid
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	proofCommand := args[0] == "check" || args[0] == "prove"
+	var noCache bool
+	if proofCommand {
+		flags.BoolVar(&noCache, "no-cache", false, "compile all Lean modules without reading or writing the disk cache")
+	}
 	name := flags.String("func", "", "Go function or Type.Method")
 	override := flags.String("spec-dir", "", "exclusive directory for .goverify files")
 	var safety bool
@@ -118,6 +123,9 @@ func run(args []string) int {
 		}
 	}
 	v := invocation{command: args[0], safety: safety, test: test}
+	if proofCommand && !noCache {
+		v.cache.root = leanCacheDir()
+	}
 	v.automatic = v.command == "prove"
 	defer v.close()
 	if v.automatic {
@@ -133,17 +141,15 @@ func run(args []string) int {
 	}
 	*name = src.canonical(*name)
 	code, open := v.execute(*name)
-	if v.command == "prove" || v.command == "check" {
+	if proofCommand {
 		fmt.Printf("%s %s.%s (Go int = %d bits)\n", statuses[code], src.pkg.Name(), *name, ir.WordBits)
 		src.showContract(src.bind(*name), open)
-		fmt.Println(trust)
+		v.reportTrust()
 	} else if v.command == "generate" {
 		src.showContract(src.bind(*name), nil)
 	}
 	return code
 }
-
-const trust = "Lean checked total correctness of the model. Trusted: Go and .goverify translation and model fidelity."
 
 type invocation struct {
 	command string
@@ -151,6 +157,17 @@ type invocation struct {
 	test    testOptions
 	checker
 	runnerDir string
+}
+
+func (v *invocation) reportTrust() {
+	trust := "Lean checked total correctness of the model. Trusted: Go and .goverify translation and model fidelity."
+	if v.cache.reused+v.cache.built > 0 {
+		fmt.Printf("Lean cache: %d modules reused, %d compiled\n", v.cache.reused, v.cache.built)
+	}
+	if v.cache.reused > 0 {
+		trust += " Reused modules rely on the private local cache."
+	}
+	fmt.Println(trust)
 }
 
 func (v *invocation) close() {

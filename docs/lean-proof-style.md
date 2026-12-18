@@ -98,7 +98,7 @@ The one `refine` in this branch lets Lean infer the body’s postcondition from 
 - Name facts after the Go operation or mathematical property. Avoid generated local numbers. Extract a reusable lemma when two proofs need the same argument. Keep a single-use helper private.
 - Use two spaces for proof blocks, four for continued theorem statements and a soft 100-character line limit. Place `by` on the claim line. Put each significant step on its own line. Reserve comments for unusual Lean details that the types and names cannot explain.
 - Preserve the theorem statement, source contract and proof dependencies. No `sorry`, extra axioms or unchecked computation. The only allowed transitive axioms are `propext`, `Classical.choice` and `Quot.sound`.
-- Edit the saved proof. Regenerate after source, contract or embedded library changes. Rebuild the CLI after changing embedded Lean code. Run `check` on the saved proof, since `prove` always tries a fresh copy of the template. See [generated files and the proof audit](implementation.md#generated-files-and-the-proof-audit).
+- Edit the saved proof. Regenerate after source, contract or embedded library changes. Rebuild the CLI after changing embedded Lean code. Run `check` on the saved proof, since `prove` always uses the template. See [generated files and the proof audit](implementation.md#generated-files-and-the-proof-audit).
 
 ## Sources and adaptations
 

@@ -161,7 +161,7 @@ func (v *invocation) status(code int) string {
 // Failure priority is independent of traversal order and numeric exit codes.
 func (v *invocation) summary(t coverage) int {
 	if (v.command == "prove" || v.command == "check") && t.counts[verified]+t.counts[conditional] > 0 {
-		fmt.Println(trust)
+		v.reportTrust()
 	}
 	fmt.Printf("Summary: packages=%d package-errors=%d declarations=%d selected=%d unspecified=%d",
 		t.packages, t.packageErrors, t.selected+t.unspecified, t.selected, t.unspecified)
