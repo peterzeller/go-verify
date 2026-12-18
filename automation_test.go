@@ -13,6 +13,7 @@ func TestAutomaticProofs(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Lean integration")
 	}
+	t.Parallel()
 	c := checker{automatic: true, visiting: map[string]bool{}}
 	defer func() {
 		if c.tmp != "" {

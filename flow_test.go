@@ -89,6 +89,7 @@ func TestFlowProofs(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Lean integration")
 	}
+	t.Parallel()
 	src := load(fixture(t, "flow"), "")
 	c := checker{src: src, visiting: map[string]bool{}, checked: map[string][]string{}, tmp: t.TempDir()}
 	installLibrary(c.tmp)

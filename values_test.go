@@ -14,6 +14,7 @@ import (
 )
 
 func TestValueExamples(t *testing.T) {
+	t.Parallel()
 	path := fixture(t, "values")
 	src := load(path, "")
 	c := checker{src: src, visiting: map[string]bool{}, checked: map[string][]string{}}
@@ -137,6 +138,7 @@ func TestUnsafeValues(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Lean integration")
 	}
+	t.Parallel()
 	c := checker{visiting: map[string]bool{}, checked: map[string][]string{}}
 	defer func() {
 		if c.tmp != "" {
