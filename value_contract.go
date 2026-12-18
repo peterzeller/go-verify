@@ -33,27 +33,28 @@ func (l *logic) context() *valueContract {
 		c.pkg.Scope().Insert(types.NewPkgName(0, c.pkg, name, pkg))
 	}
 	if l.old {
-		c.entry = map[string]string{}
+		entry := map[string]string{}
+		c.entry = entry
 		for i, p := range l.binding.d.params {
 			if _, bound := l.locals[p.name].Node.(ir.Bound); bound {
 				continue
 			}
 			name := "$entry" + p.name
-			c.entry[p.name] = name
+			entry[p.name] = name
 			sig := l.binding.sig
 			add(name, ir.Value{Type: sig.Params().At(i).Type(), Node: ir.Input(i)})
 		}
 	}
-	for name, n := range map[string]int{"has": 1, "sameBits": 2} {
-		args := make([]*types.Var, n)
-		for i := range args {
-			args[i] = types.NewVar(0, c.pkg, "", types.Universe.Lookup("any").Type())
-		}
+	anyType := guard.Expect[types.TypeName](types.Universe.Lookup("any")).Type()
+	arg := func() *types.Var { return types.NewVar(0, c.pkg, "", anyType) }
+	intrinsic := func(name string, args ...*types.Var) {
 		result := types.NewVar(0, c.pkg, "", guard.Predeclared(types.Bool))
 		f := types.NewFunc(0, c.pkg, name, types.NewSignatureType(nil, nil, nil, types.NewTuple(args...), types.NewTuple(result), false))
 		c.pkg.Scope().Insert(f)
 		c.intrinsics[f] = name
 	}
+	intrinsic("has", arg())
+	intrinsic("sameBits", arg(), arg())
 	return c
 }
 
@@ -62,7 +63,8 @@ func (c *valueContract) contractAST(x *expr, old bool) ast.Expr {
 	if x == nil {
 		return nil
 	}
-	arg := func(i int) ast.Expr { return c.contractAST(guard.At(x.args, i), old) }
+	args := x.args
+	arg := func(i int) ast.Expr { return c.contractAST(guard.At(args, i), old) }
 	switch x.form {
 	case nameExpr:
 		if old {

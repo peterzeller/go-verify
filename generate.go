@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/lean"
 )
 
@@ -40,10 +41,11 @@ func (a artifact) manifest() string {
 		OpaqueInputs                []opaqueInput `json:",omitempty"`
 		Helpers                     []helper
 	}
-	path, err := filepath.Abs(a.binding.d.name.pos.Filename)
+	b := guard.Ptr(a.binding)
+	path, err := filepath.Abs(b.d.name.pos.Filename)
 	must(err)
-	in := inputs{Package: a.binding.file.Name.Name, Function: a.binding.name, Contract: path, LeanModule: "Generated." + a.key, ImplicitSafety: a.binding.implicit}
-	in.OpaqueInputs = a.binding.opaqueInputs()
+	in := inputs{Package: guard.Ptr(guard.Ptr(b.file).Name).Name, Function: b.name, Contract: path, LeanModule: "Generated." + a.key, ImplicitSafety: b.implicit}
+	in.OpaqueInputs = b.opaqueInputs()
 	for _, d := range a.deps {
 		in.Helpers = append(in.Helpers, helper{d.name, d.assumed})
 	}
@@ -71,7 +73,7 @@ func (s *source) generate(name string) {
 }
 
 func (s *source) generateFiles(a artifact) {
-	dir, proof := s.paths(a.binding.name)
+	dir, proof := s.paths(guard.Ptr(a.binding).name)
 	for _, file := range a.outputs() {
 		writeChanged(filepath.Join(dir, file.name), file.data)
 	}
@@ -97,7 +99,7 @@ func createOnce(path, template string) bool {
 	if errors.Is(err, os.ErrExist) {
 		info, statErr := os.Stat(path)
 		must(statErr)
-		if !info.Mode().IsRegular() {
+		if info == nil || !info.Mode().IsRegular() {
 			fail(invalid, token.Position{}, "expected regular file at %s", path)
 		}
 		return false

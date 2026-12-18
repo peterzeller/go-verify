@@ -294,7 +294,8 @@ func parseSpec(path string) *specFile {
 	}
 	p := scanSpec(path, data)
 	p.want("package")
-	sf := &specFile{pkg: p.name().text, decls: map[string]*declaration{}}
+	decls := make(map[string]*declaration)
+	sf := &specFile{pkg: p.name().text, decls: decls}
 	for p.cur().text != "" {
 		if p.eat(";") {
 			continue
@@ -320,7 +321,7 @@ func parseSpec(path string) *specFile {
 				fail(invalid, pos, "expected exactly one named receiver")
 			}
 		}
-		d := &declaration{name: p.name(), assumes: map[string]token.Position{}}
+		d := &declaration{name: p.name()}
 		var qualifier string
 		if external && len(recv) == 0 {
 			qualifier = d.name.text
@@ -347,10 +348,10 @@ func parseSpec(path string) *specFile {
 			fail(invalid, d.name.pos, "reserved builtin %s", d.name.text)
 		}
 		if !external {
-			if sf.decls[d.name.text] != nil {
+			if decls[d.name.text] != nil {
 				fail(invalid, d.name.pos, "duplicate declaration %s", d.name.text)
 			}
-			sf.decls[d.name.text] = d
+			decls[d.name.text] = d
 		}
 		d.params = p.params(isPred, nil)
 		if len(recv) == 1 {
@@ -492,6 +493,9 @@ func (p *parser) borrow(d *declaration, data []byte, pos token.Position) {
 }
 
 func (p *parser) contract(d *declaration, data []byte) {
+	assumptions := make(map[string]token.Position)
+	unreachable := make(map[string]token.Position)
+	d.assumes, d.unreachable = assumptions, unreachable
 	switch p.cur().text {
 	case "(":
 		d.results = p.params(false, d)
@@ -527,19 +531,16 @@ func (p *parser) contract(d *declaration, data []byte) {
 				a.text += "." + p.name().text
 			}
 			if t.text == "unreachable" {
-				if d.unreachable == nil {
-					d.unreachable = map[string]token.Position{}
-				}
-				if _, ok := d.unreachable[a.text]; ok {
+				if _, ok := unreachable[a.text]; ok {
 					fail(invalid, a.pos, "duplicate unreachable %s", a.text)
 				}
-				d.unreachable[a.text] = a.pos
+				unreachable[a.text] = a.pos
 				continue
 			}
-			if _, ok := d.assumes[a.text]; ok {
+			if _, ok := assumptions[a.text]; ok {
 				fail(invalid, a.pos, "duplicate assumption")
 			}
-			d.assumes[a.text] = a.pos
+			assumptions[a.text] = a.pos
 		case "loop":
 			d.loops = append(d.loops, p.loop(t.pos, data))
 		default:

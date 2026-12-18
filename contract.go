@@ -142,8 +142,10 @@ func (l *logic) formula(x *expr) ir.Value {
 
 func (l *logic) quantify(x *expr) ir.Value {
 	inner := *l
-	inner.locals = maps.Clone(l.locals)
-	inner.preds = maps.Clone(l.preds)
+	inner.locals = make(map[string]ir.Value)
+	inner.preds = make(map[string]predBinding)
+	maps.Copy(inner.locals, l.locals)
+	maps.Copy(inner.preds, l.preds)
 	name := x.binder.text
 	delete(inner.locals, name)
 	delete(inner.preds, name)
@@ -166,7 +168,7 @@ func (l *logic) quantify(x *expr) ir.Value {
 		domain = domain.arg(0)
 	}
 	a := l.atom(domain, nil)
-	sl, ok := a.Type.Underlying().(*types.Slice)
+	sl, ok := guard.Underlying(a.Type).(*types.Slice)
 	if !ok {
 		fail(invalid, domain.pos, "expected slice domain")
 	}

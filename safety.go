@@ -98,7 +98,7 @@ func fieldPath(x ast.Expr) (ast.Expr, []*ast.SelectorExpr) {
 	for range guard.MaxNesting {
 		x = ast.Unparen(x)
 		sel, ok := x.(*ast.SelectorExpr)
-		if !ok {
+		if !ok || sel == nil {
 			return x, fields
 		}
 		fields = append(fields, sel)
@@ -153,7 +153,7 @@ func directWrites(fn *ast.FuncDecl, info *types.Info) map[types.Object]writeKind
 			return false
 		case *ast.ReturnStmt:
 			if len(st.Results) == 1 {
-				if c, name := builtinCall(info, st.Results[0]); name == "append" {
+				if c, name := builtinCall(info, st.Results[0]); c != nil && name == "append" && len(c.Args) > 0 {
 					if id, ok := ast.Unparen(c.Args[0]).(*ast.Ident); ok {
 						writes[info.ObjectOf(id)] = capacityWrite
 					}
@@ -162,14 +162,14 @@ func directWrites(fn *ast.FuncDecl, info *types.Info) map[types.Object]writeKind
 		case *ast.ValueSpec:
 			if len(st.Names) == len(st.Values) {
 				for i, name := range st.Names {
-					alias(name, st.Values[i])
+					alias(name, guard.At(st.Values, i))
 				}
 			}
 		case *ast.AssignStmt:
 			if st.Tok == token.DEFINE && len(st.Lhs) == len(st.Rhs) {
 				for i, lhs := range st.Lhs {
 					if id, ok := lhs.(*ast.Ident); ok {
-						alias(id, st.Rhs[i])
+						alias(id, guard.At(st.Rhs, i))
 					}
 				}
 			}

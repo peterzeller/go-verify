@@ -33,7 +33,12 @@ func typeInfo() types.Info {
 	}
 }
 
-func (s *source) pos(n ast.Node) token.Position { return s.fs.PositionFor(n.Pos(), false) }
+func (s *source) pos(n ast.Node) token.Position {
+	if s == nil || n == nil {
+		return token.Position{}
+	}
+	return s.fs.PositionFor(n.Pos(), false)
+}
 
 var platformFile = regexp.MustCompile(`_(aix|android|darwin|dragonfly|freebsd|hurd|illumos|ios|js|linux|netbsd|openbsd|plan9|solaris|wasip1|windows|386|amd64|arm|arm64|loong64|mips|mipsle|mips64|mips64le|ppc64|ppc64le|riscv64|s390x|wasm)\.go$`)
 
@@ -110,7 +115,7 @@ func (s *source) bind(name string) *binding {
 		fail(unsupported, pos, "platform-dependent declaration")
 	}
 	for _, cg := range file.Comments {
-		if cg.Pos() < file.Package {
+		if cg != nil && cg.Pos() < file.Package {
 			for _, c := range cg.List {
 				if strings.HasPrefix(c.Text, "//go:build") || strings.HasPrefix(c.Text, "// +build") {
 					fail(unsupported, pos, "build constraint")

@@ -12,7 +12,7 @@ import (
 // across both value and pointer receivers. Use this key throughout a package.
 func (s *source) key(fn *ast.FuncDecl) string {
 	if fn.Recv == nil {
-		return fn.Name.Name
+		return guard.Ptr(fn.Name).Name
 	}
 	return functionKey(guard.Expect[types.Func](s.info.Defs[fn.Name]))
 }
@@ -60,6 +60,9 @@ func (v *valueBuilder) callee(c *ast.CallExpr) (string, []ast.Expr) {
 	case *ast.Ident:
 		obj = v.info.Uses[f]
 	case *ast.SelectorExpr:
+		if f == nil {
+			return "", nil
+		}
 		sel := v.info.Selections[f]
 		if sel == nil {
 			obj = v.info.Uses[f.Sel]
@@ -72,7 +75,7 @@ func (v *valueBuilder) callee(c *ast.CallExpr) (string, []ast.Expr) {
 		args = slices.Concat([]ast.Expr{f.X}, args)
 	}
 	fn, ok := obj.(*types.Func)
-	if !ok {
+	if !ok || fn == nil {
 		return "", nil
 	}
 	if fn.Pkg() != v.pkg {

@@ -60,7 +60,7 @@ func runCompiler(cmd *exec.Cmd, mod string, status int, object string) {
 	recordLeanTime(stage+".lean", start)
 	if err != nil {
 		var ex *exec.ExitError
-		if !errors.As(err, &ex) || ex.ExitCode() != 1 {
+		if !errors.As(err, &ex) || ex == nil || ex.ExitCode() != 1 {
 			status = failure
 		}
 		fail(status, token.Position{}, "lean %s: %v\n%s", mod, err, out)
@@ -133,14 +133,18 @@ func (c *checker) verifyInput(p *proofInput) {
 		return
 	}
 	a := p.a
+	name := guard.Ptr(a.binding).name
 	staged := "Proof.lean"
 	d := diagnose(func() {
-		if c.lake != nil && !p.legacy() {
+		if lake := c.lake; lake != nil && !p.legacy() {
 			staged = filepath.ToSlash(modulePath("", "Proof."+a.key, ".lean"))
-			c.lake.verify(p)
+			lake.verify(p)
 			return
 		}
-		dir, build := c.proofWorkspace(a.binding.name)
+		dir, build := c.proofWorkspace(name)
+		if build == nil {
+			guard.Reject("missing proof compiler")
+		}
 		generated := "Generated." + a.key
 		if p.legacy() {
 			generated = "Generated"
@@ -160,12 +164,12 @@ func (c *checker) verifyInput(p *proofInput) {
 		detail := location.ReplaceAllStringFunc(d.text, func(string) string { return p.proof })
 		if c.automatic && d.status == unproved {
 			s := c.selected()
-			_, path := s.paths(a.binding.name)
+			_, path := s.paths(name)
 			command := "go-verify check"
 			if s.safety {
 				command += " --safety"
 			}
-			command += " --func " + a.binding.name
+			command += " --func " + name
 			if s.override != "" {
 				command += " --spec-dir " + shellQuote(s.override)
 			}
@@ -177,27 +181,32 @@ func (c *checker) verifyInput(p *proofInput) {
 
 func (c *checker) check(name string) []string {
 	guard.Depth()
-	if c.visiting[name] {
+	visiting, checked := c.visiting, c.checked
+	if visiting == nil || checked == nil {
+		guard.Reject("no proof session selected")
+	}
+	if visiting[name] {
 		fail(unsupported, token.Position{}, "cyclic helper dependency at %s", name)
 	}
-	if out, ok := c.checked[name]; ok {
+	if out, ok := checked[name]; ok {
 		return out
 	}
-	c.visiting[name] = true
-	defer delete(c.visiting, name)
+	visiting[name] = true
+	defer delete(visiting, name)
 	var p *proofInput
-	if c.lake != nil {
+	if lake := c.lake; lake != nil {
 		s := c.selected()
-		p = c.lake.pending[moduleKey(s.root, s.path, name)]
+		p = lake.pending[moduleKey(s.root, s.path, name)]
 	}
 	if p == nil {
 		p = c.prepare(name)
 	}
 	c.verifyInput(p)
 	a := p.a
+	helpers := guard.Ptr(a.binding).spec.imports.helpers
 	var open []string
 	for _, dep := range a.deps {
-		if a.binding.spec.imports.helpers[dep.name] != nil {
+		if helpers[dep.name] != nil {
 			open = append(open, dep.name)
 			continue
 		}
@@ -215,7 +224,7 @@ func (c *checker) check(name string) []string {
 			open = append(open, dep.name+" via "+strings.Join(rest, ", "))
 		}
 	}
-	c.checked[name] = open
+	checked[name] = open
 	return open
 }
 

@@ -55,6 +55,9 @@ func runtimePackages(paths []string) []*packages.Package {
 func checkRuntime(paths []string, list bool) int {
 	pkgs := runtimePackages(paths)
 	for _, pkg := range pkgs {
+		if pkg == nil {
+			fail(invalid, token.Position{}, "missing Go package")
+		}
 		if len(pkg.Errors) > 0 {
 			fail(invalid, token.Position{}, "Go type checking: %s", pkg.Errors[0])
 		}

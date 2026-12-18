@@ -90,14 +90,15 @@ func (s *source) resolveImports(sf *specFile) {
 	if len(x.imports)+len(x.opaques)+len(x.contracts) == 0 {
 		return
 	}
-	x.packages = make(map[string]*types.Package)
-	x.models = make(map[*types.TypeName]*types.Pointer)
-	x.names = make(map[*types.Func]string)
-	x.helpers = make(map[string]*ir.Contract)
+	packages := make(map[string]*types.Package)
+	models := make(map[*types.TypeName]*types.Pointer)
+	names := make(map[*types.Func]string)
+	helpers := make(map[string]*ir.Contract)
+	x.packages, x.models, x.names, x.helpers = packages, models, names, helpers
 	for _, imp := range x.imports {
 		imports := s.pkg.Imports()
 		i := slices.IndexFunc(imports, func(pkg *types.Package) bool { return pkg.Path() == imp.path })
-		if i < 0 || imp.path == "unsafe" {
+		if i < 0 || i >= len(imports) || imp.path == "unsafe" {
 			fail(invalid, imp.pos, "expected a direct Go import of %q", imp.path)
 		}
 		pkg := imports[i]
@@ -105,24 +106,27 @@ func (s *source) resolveImports(sf *specFile) {
 		if name == "" {
 			name = pkg.Name()
 		}
-		if x.packages[name] != nil {
+		if packages[name] != nil {
 			fail(invalid, imp.pos, "duplicate import name %s", name)
 		}
-		x.packages[name] = pkg
+		packages[name] = pkg
 	}
 	for _, d := range x.opaques {
-		s.resolveOpaque(sf, d)
+		obj, model := s.resolveOpaque(sf, d)
+		models[obj] = model
 	}
 	for _, decl := range x.contracts {
-		s.resolveExternal(sf, decl)
+		key, fn, contract := s.resolveExternal(sf, decl)
+		helpers[key], names[fn] = contract, key
 	}
 }
 
-func (s *source) resolveOpaque(sf *specFile, d opaqueDecl) {
+func (s *source) resolveOpaque(sf *specFile, d opaqueDecl) (*types.TypeName, *types.Pointer) {
+	ref := guard.Ptr(d.ref)
 	x := &sf.imports
-	obj, ok := sf.lookupType(s.pkg, d.ref).(*types.TypeName)
+	obj, ok := sf.lookupType(s.pkg, ref).(*types.TypeName)
 	if !ok || obj.IsAlias() {
-		fail(invalid, d.pos, "expected an exported named struct for opaque %s.%s", d.ref.qualifier, d.ref.name)
+		fail(invalid, d.pos, "expected an exported named struct for opaque %s.%s", ref.qualifier, ref.name)
 	}
 	named, ok := obj.Type().(*types.Named)
 	if _, st := obj.Type().Underlying().(*types.Struct); !ok || !st || named.TypeParams().Len() != 0 {
@@ -146,10 +150,10 @@ func (s *source) resolveOpaque(sf *specFile, d opaqueDecl) {
 	// Include the nominal Go type in the field identity. This keeps
 	// same-shaped models distinct even in file-local predicates.
 	fields = append(fields, types.NewField(token.NoPos, obj.Pkg(), "$"+obj.Name(), guard.Predeclared(types.String), false))
-	x.models[obj] = types.NewPointer(types.NewStruct(fields, nil))
+	return obj, types.NewPointer(types.NewStruct(fields, nil))
 }
 
-func (s *source) resolveExternal(sf *specFile, decl externalDecl) {
+func (s *source) resolveExternal(sf *specFile, decl externalDecl) (string, *types.Func, *ir.Contract) {
 	x := &sf.imports
 	d := guard.Ptr(decl.d)
 	pkg := x.packages[decl.qualifier]
@@ -179,15 +183,15 @@ func (s *source) resolveExternal(sf *specFile, decl externalDecl) {
 		obj = pkg.Scope().Lookup(d.name.text)
 	}
 	fn, ok := obj.(*types.Func)
-	if !ok || fn.Pkg() != pkg || !fn.Exported() {
+	if !ok || fn == nil || fn.Pkg() != pkg || !fn.Exported() {
 		fail(invalid, d.name.pos, "expected an exported function or direct method %s.%s", decl.qualifier, d.name.text)
 	}
 	sig := fn.Signature()
 	if sig.TypeParams().Len() != 0 || sig.RecvTypeParams().Len() != 0 || sig.Variadic() {
 		fail(unsupported, d.name.pos, "generic or variadic external function")
 	}
-	if sig.Recv() != nil {
-		if _, ok := sig.Recv().Type().Underlying().(*types.Interface); ok {
+	if recv := sig.Recv(); recv != nil {
+		if _, ok := recv.Type().Underlying().(*types.Interface); ok {
 			fail(unsupported, d.name.pos, "external interface dispatch")
 		}
 	}
@@ -203,8 +207,7 @@ func (s *source) resolveExternal(sf *specFile, decl externalDecl) {
 	s.bindContract(b, d.name.pos)
 	contract := s.signature(b)
 	s.attachContract(b, contract)
-	x.helpers[key] = contract
-	x.names[fn] = key
+	return key, fn, contract
 }
 
 func (x *externalScope) model(t types.Type) *types.Pointer {
@@ -229,8 +232,10 @@ func (sf *specFile) modelSignature(b *binding) *types.Signature {
 	if len(sf.imports.models) == 0 && b.fn != nil {
 		return sig
 	}
-	params := slices.Collect(sig.Params().Variables())
-	for i, p := range params {
+	params := make([]*types.Var, sig.Params().Len())
+	for i := range params {
+		p := sig.Params().At(i)
+		params[i] = p
 		t := p.Type()
 		if model := sf.imports.model(t); model != nil {
 			t = model
@@ -238,7 +243,7 @@ func (sf *specFile) modelSignature(b *binding) *types.Signature {
 			fail(unsupported, b.d.name.pos, "opaque types require a direct pointer input")
 		}
 		if t != p.Type() || b.fn == nil {
-			params[i] = types.NewVar(p.Pos(), p.Pkg(), b.d.params[i].name, t)
+			params[i] = types.NewVar(p.Pos(), p.Pkg(), guard.At(b.d.params, i).name, t)
 		}
 	}
 	for r := range sig.Results().Variables() {

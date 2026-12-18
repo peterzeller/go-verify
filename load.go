@@ -50,7 +50,7 @@ func loadBuild(root string, mode packages.LoadMode, patterns []string) []*packag
 	if len(pkgs) == 0 {
 		fail(invalid, token.Position{}, "no Go packages in %s", root)
 	}
-	slices.SortFunc(pkgs, func(a, b *packages.Package) int { return cmp.Compare(a.PkgPath, b.PkgPath) })
+	slices.SortFunc(pkgs, func(a, b *packages.Package) int { return cmp.Compare(guard.Ptr(a).PkgPath, guard.Ptr(b).PkgPath) })
 	return pkgs
 }
 
@@ -117,17 +117,18 @@ func packageSource(p *packages.Package, override string) *source {
 }
 
 func ordinary(fn *ast.FuncDecl) bool {
-	return fn.Name.Name != "_" && (fn.Recv != nil || fn.Name.Name != "init")
+	name := guard.Ptr(fn.Name).Name
+	return name != "_" && (fn.Recv != nil || name != "init")
 }
 
 func (s *source) displayName(fn *ast.FuncDecl) string {
-	name := fn.Name.Name
+	name := guard.Ptr(fn.Name).Name
 	if fn.Recv != nil {
 		sig := guard.Expect[types.Func](s.info.Defs[fn.Name]).Signature()
 		recv := types.TypeString(guard.Ptr(sig.Recv()).Type(), types.RelativeTo(s.pkg))
 		name = fmt.Sprintf("(%s).%s", recv, name)
 	}
-	if fn.Name.Name == "_" || (fn.Recv == nil && fn.Name.Name == "init") {
+	if !ordinary(fn) {
 		pos := s.pos(fn)
 		name = fmt.Sprintf("%s@%s:%d:%d", name, filepath.Base(pos.Filename), pos.Line, pos.Column)
 	}

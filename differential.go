@@ -102,11 +102,12 @@ func runtimeCapacity(layout, need uint64) (uint64, bool) {
 	unit := reflect.TypeFor[byte]()
 	if layout&1 != 0 {
 		unit = reflect.TypeFor[*byte]()
-		if size%uint64(unit.Size()) != 0 {
-			return 0, false
-		}
 	}
-	elem := reflect.ArrayOf(int(size)/int(unit.Size()), unit)
+	unitSize := uint64(unit.Size())
+	if unitSize == 0 || size%unitSize != 0 {
+		return 0, false
+	}
+	elem := reflect.ArrayOf(int(size/unitSize), unit)
 	n := int(need - 1)
 	full := reflect.MakeSlice(reflect.SliceOf(elem), n, n)
 	return uint64(reflect.Append(full, reflect.Zero(elem)).Cap()), true
@@ -115,15 +116,16 @@ func runtimeCapacity(layout, need uint64) (uint64, bool) {
 func (t *testRun) compare(o *observation) {
 	// Replay the pure Lean run with the requested choices. Never rerun the
 	// target Go function or use its result to fill in the model's output.
-	choices := []uint64{0}
+	var choices []uint64
 	deadline := time.Now().Add(t.timeout)
 	// Every replay starts from scratch. Bound the total work even if a
 	// malformed worker keeps requesting the same allocation.
 	const maxReplays = 4096
-	for range maxReplays {
+	for replay := range maxReplays {
 		var m modelReply
 		start := time.Now()
-		err := t.leanWorker.Exchange(append(choices, o.Input...), &m, time.Until(deadline))
+		request := slices.Concat([]uint64{uint64(replay)}, choices, o.Input)
+		err := t.leanWorker.Exchange(request, &m, time.Until(deadline))
 		recordLeanTime("Model requests", start)
 		if errors.Is(err, context.DeadlineExceeded) {
 			fail(inconclusive, token.Position{}, "Lean execution timed out")
@@ -142,7 +144,6 @@ func (t *testRun) compare(o *observation) {
 			o.incomplete = "slice growth exceeds the differential probe budget"
 			return
 		}
-		choices[0]++
 		choices = append(choices, layout, need, capacity)
 	}
 	o.incomplete = "slice growth exceeds the differential replay budget"

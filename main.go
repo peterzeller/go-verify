@@ -24,7 +24,14 @@ const (
 	inconclusive
 )
 
-var statuses = []string{"VERIFIED", "UNPROVED", "CONDITIONAL", "UNSUPPORTED", "INVALID INPUT", "TOOL FAILURE", "INCONCLUSIVE"}
+var statuses = [inconclusive + 1]string{"VERIFIED", "UNPROVED", "CONDITIONAL", "UNSUPPORTED", "INVALID INPUT", "TOOL FAILURE", "INCONCLUSIVE"}
+
+func statusName(code int) string {
+	if code < 0 || code >= len(statuses) {
+		return statuses[failure]
+	}
+	return statuses[code]
+}
 
 //goverify:diagnostic
 type diagnostic struct {
@@ -105,6 +112,9 @@ func run(args []string) int {
 	// An empty selector must never turn a one-function command into a
 	// project run, particularly when the command executes Go code.
 	flags.Visit(func(f *flag.Flag) {
+		if f == nil || f.Value == nil {
+			guard.Reject("missing command-line flag")
+		}
 		if f.Value.String() == "" {
 			fail(invalid, token.Position{}, "--%s requires a value", f.Name)
 		}
@@ -160,7 +170,7 @@ func run(args []string) int {
 	*name = src.canonical(*name)
 	code, open := v.execute(*name)
 	if v.command == "prove" || v.command == "check" {
-		fmt.Printf("%s %s.%s (Go int = %d bits)\n", statuses[code], src.pkg.Name(), *name, ir.WordBits)
+		fmt.Printf("%s %s.%s (Go int = %d bits)\n", statusName(code), src.pkg.Name(), *name, ir.WordBits)
 		src.showContract(src.bind(*name), open)
 		v.reportTrust()
 	} else if v.command == "generate" {
@@ -210,15 +220,15 @@ func (v *invocation) selectPackage(s *source) {
 	s = guard.Ptr(s)
 	s.safety = v.safety
 	v.src = s
-	if v.projects != nil {
-		l, seen := v.projects[s.root]
+	if projects := v.projects; projects != nil {
+		l, seen := projects[s.root]
 		if !seen {
 			var err error
 			l, err = openLake(s.root)
 			if err != nil {
 				fmt.Fprintln(os.Stderr, "Using clean checks, Lake cache unavailable:", err)
 			}
-			v.projects[s.root] = l
+			projects[s.root] = l
 			if l != nil {
 				l.setup()
 			}
@@ -285,9 +295,15 @@ func main() {
 		}
 	}()
 	code := 0
-	d := diagnose(func() { code = run(os.Args[1:]) })
+	d := diagnose(func() {
+		args := os.Args
+		if len(args) > 0 {
+			args = args[1:]
+		}
+		code = run(args)
+	})
 	if d.status != 0 {
-		fmt.Fprintln(os.Stderr, statuses[d.status], d.text)
+		fmt.Fprintln(os.Stderr, statusName(d.status), d.text)
 		code = d.status
 	}
 	os.Exit(code)
