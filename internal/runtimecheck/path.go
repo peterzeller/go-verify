@@ -226,7 +226,6 @@ func (f *function) phi(x *ssa.Phi) {
 		return
 	}
 	key := slot{merge, x, 0}
-	f.origin(x, key)
 	saved := f.path
 	for i, v := range x.Edges {
 		prev := guard.At(x.Block().Preds, i)

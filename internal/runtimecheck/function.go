@@ -60,6 +60,15 @@ func (p *project) localState(fn *ssa.Function) *function {
 		}
 	}
 	f.snapshots()
+	// A back edge can refer to an incoming value whose block comes
+	// later in the SSA slice. Discover joins before publishing any edge.
+	for _, block := range fn.Blocks {
+		for _, ins := range block.Instrs {
+			if phi, ok := ins.(*ssa.Phi); ok && nullable(phi.Type()) {
+				f.origin(phi, slot{merge, phi, 0})
+			}
+		}
+	}
 	return f
 }
 
@@ -253,7 +262,7 @@ func (f *function) site(s ir.Site) {
 	s.Guards = slices.Clone(f.path)
 	for _, r := range []ir.Observation{s.X, s.Y, s.Z} {
 		s.Guards = append(s.Guards, f.basis[r]...)
-		if implication, ok := f.when[r]; ok && f.path.nonzero(implication.condition) {
+		if implication, ok := f.when[r]; ok && implication.enabled(f.path) {
 			s.Guards = append(s.Guards, implication.fact)
 		}
 	}

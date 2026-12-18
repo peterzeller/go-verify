@@ -35,6 +35,12 @@ type checker struct {
 	workspace func(name string) (dir string, build func(string, int))
 }
 
+// A checker can be reused across package selections. Validate its state
+// once at the entry to an operation and keep that selection for its duration.
+func (c *checker) selected() *source {
+	return guard.Ptr(c.src)
+}
+
 // TestMain can collect elapsed times without wrapping the Lean executable
 // or changing how failures, timeouts and worker shutdown are handled.
 var recordLeanTime = func(stage string, start time.Time) {}
@@ -153,16 +159,17 @@ func (c *checker) verifyInput(p *proofInput) {
 		location := regexp.MustCompile(`(?:\.[/\\])*` + pattern)
 		detail := location.ReplaceAllStringFunc(d.text, func(string) string { return p.proof })
 		if c.automatic && d.status == unproved {
-			_, path := c.src.paths(a.binding.name)
+			s := c.selected()
+			_, path := s.paths(a.binding.name)
 			command := "go-verify check"
-			if c.src.safety {
+			if s.safety {
 				command += " --safety"
 			}
 			command += " --func " + a.binding.name
-			if c.src.override != "" {
-				command += " --spec-dir " + shellQuote(c.src.override)
+			if s.override != "" {
+				command += " --spec-dir " + shellQuote(s.override)
 			}
-			detail += "\nTo continue manually, edit " + path + " and run\n" + command + " " + shellQuote(c.src.path)
+			detail += "\nTo continue manually, edit " + path + " and run\n" + command + " " + shellQuote(s.path)
 		}
 		fail(d.status, token.Position{}, "%s\n%s", strings.Join(a.sites, "\n"), detail)
 	}
@@ -180,7 +187,8 @@ func (c *checker) check(name string) []string {
 	defer delete(c.visiting, name)
 	var p *proofInput
 	if c.lake != nil {
-		p = c.lake.pending[moduleKey(c.src.root, c.src.path, name)]
+		s := c.selected()
+		p = c.lake.pending[moduleKey(s.root, s.path, name)]
 	}
 	if p == nil {
 		p = c.prepare(name)
@@ -212,12 +220,13 @@ func (c *checker) check(name string) []string {
 }
 
 func (c *checker) prepare(name string) *proofInput {
-	a := c.src.translate(name)
+	s := c.selected()
+	a := s.translate(name)
 	if c.automatic {
-		c.src.generateFiles(a)
+		s.generateFiles(a)
 		return &proofInput{a: a, proof: "go_auto (" + name + ")", user: proofTemplate(a.key)}
 	}
-	dir, proof := c.src.paths(name)
+	dir, proof := s.paths(name)
 	files := a.outputs()
 	for _, file := range files {
 		path := filepath.Join(dir, file.name)

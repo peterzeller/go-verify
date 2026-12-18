@@ -250,9 +250,10 @@ func (f *function) outputs(ins ssa.CallInstruction, target *ssa.Function, extern
 	if !ok {
 		return
 	}
+	name := imported(&c.Call)
 	out := func(v ssa.Value, index int) {
 		if external {
-			f.libraryValue(v, imported(&c.Call), index)
+			f.libraryValue(v, name, index)
 		} else if nullable(v.Type()) {
 			f.origin(v, slot{result, target, index})
 		}
@@ -280,10 +281,22 @@ func (f *function) libraryValue(v ssa.Value, name string, index int) {
 	}
 	r := f.observe(v)
 	switch name {
+	case "os.Stat", "os.Lstat", "os.Open", "os.OpenFile", "os/exec.Cmd.StdoutPipe", "os/exec.Cmd.StdinPipe", "go/parser.ParseFile":
+		if e, ok := v.(*ssa.Extract); ok {
+			if call, ok := e.Tuple.(*ssa.Call); ok {
+				if err := projection(call, 1); err != nil {
+					f.when[r] = implication{f.observe(err), true, ir.Fact{Test: ir.Different, X: r, Y: zero}}
+				}
+			}
+		}
 	case "go/types.Struct.NumFields", "go/types.Tuple.Len", "reflect.Value.Len", "reflect.Value.Cap",
-		"reflect.Value.NumField", "go/types.Signature.TypeParams.Len", "go/types.Basic.Kind":
+		"reflect.Value.NumField", "reflect.Type.Bits", "reflect.Type.NumField", "go/types.Signature.TypeParams.Len", "go/types.Basic.Kind":
 		f.basis[r] = append(f.basis[r], ir.Fact{Test: ir.AtMost, X: zero, Y: r})
-	case "go/ast.Preorder", "maps.Keys", "slices.Backward", "slices.Chunk", "go/types.Tuple.Variables",
+	case "encoding/json.NewDecoder", "encoding/json.NewEncoder", "bytes.NewReader", "strings.NewReader", "bufio.NewReader",
+		"go/types.NewChecker", "go/types.NewPkgName", "go/ast.NewIdent", "go/types.Func.Signature",
+		"golang.org/x/tools/go/ssa.Instruction.Block", "golang.org/x/tools/go/ssa.anInstruction.Block",
+		"golang.org/x/tools/go/ssa.register.Block",
+		"go/ast.Preorder", "maps.Keys", "slices.Backward", "slices.Chunk", "go/types.Tuple.Variables",
 		"go/types.Struct.Fields", "sync.OnceValue", "go/token.NewFileSet", "go/token.FileSet.AddFile",
 		"go/types.NewPackage", "go/types.NewSignatureType", "go/types.NewVar", "go/types.NewStruct",
 		"go/types.NewPointer", "go/types.NewField", "go/types.Type.Underlying", "go/types.Object.Type",

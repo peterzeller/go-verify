@@ -48,7 +48,20 @@ func (f *function) box(x *ssa.MakeInterface) {
 
 type implication struct {
 	condition ir.Observation
+	whenZero  bool
 	fact      ir.Fact
+}
+
+func (i implication) enabled(fs facts) bool {
+	if !i.whenZero {
+		return fs.nonzero(i.condition)
+	}
+	for _, g := range fs {
+		if g.Test == ir.Equal && (g.X == i.condition && g.Y == zero || g.X == zero && g.Y == i.condition) {
+			return true
+		}
+	}
+	return false
 }
 
 func (f *function) extract(e *ssa.Extract) {
@@ -67,7 +80,7 @@ func (f *function) extract(e *ssa.Extract) {
 		if flag, ok := use.(*ssa.Extract); ok && flag.Tuple == a && flag.Index == 1 {
 			x := f.observe(e)
 			if _, iface := a.AssertedType.Underlying().(*types.Interface); iface {
-				f.when[x] = implication{f.observe(flag), ir.Fact{Test: ir.Different, X: x, Y: zero}}
+				f.when[x] = implication{f.observe(flag), false, ir.Fact{Test: ir.Different, X: x, Y: zero}}
 				return
 			}
 			name := nodeName(a.AssertedType)
@@ -79,7 +92,7 @@ func (f *function) extract(e *ssa.Extract) {
 			if origin := f.boxes[name]; origin != nil {
 				fact = f.receives(slot{payload, origin, 0}, x)
 			}
-			f.when[x] = implication{f.observe(flag), fact}
+			f.when[x] = implication{f.observe(flag), false, fact}
 			return
 		}
 	}

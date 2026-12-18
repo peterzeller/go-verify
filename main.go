@@ -207,6 +207,7 @@ func (v *invocation) close() {
 // A traversal can share compiled Lean code. Proof results and dependency
 // chains are keyed by function name within a single package only.
 func (v *invocation) selectPackage(s *source) {
+	s = guard.Ptr(s)
 	s.safety = v.safety
 	v.src = s
 	if v.projects != nil {
@@ -233,7 +234,7 @@ func (v *invocation) execute(name string) (int, []string) {
 	case "test":
 		return v.testProperties(name), nil
 	case "generate":
-		v.src.generate(name)
+		v.selected().generate(name)
 		return verified, nil
 	}
 	open := v.check(name)

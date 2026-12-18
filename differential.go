@@ -42,8 +42,9 @@ func compileRunner(dir string) {
 // Project tests are sequential. Each starts a fresh process for Main.lean
 // after closing the previous worker, sharing only the compiled evaluator.
 func (v *invocation) startModel(name string) *property.Process {
-	a := v.src.translate(name)
-	links := v.src.linkHelpers(a, map[string]bool{})
+	s := v.selected()
+	a := s.translate(name)
+	links := s.linkHelpers(a, map[string]bool{})
 	if v.runnerDir == "" {
 		dir, err := os.MkdirTemp("", "go-verify-model-")
 		must(err)

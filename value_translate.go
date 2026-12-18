@@ -28,35 +28,45 @@ func (env valueEnv) clone() valueEnv {
 
 type valueBuilder struct {
 	*translation
-	active     *loopContext
-	writable   types.Object
-	buffers    map[types.Object][]*bufferPlace
-	allowed    map[ast.Expr]bool
-	aliases    map[types.Object]bool
-	void       bool
+	*expressionBuilder
+	active   *loopContext
+	writable types.Object
+	buffers  map[types.Object][]*bufferPlace
+	allowed  map[ast.Expr]bool
+	aliases  map[types.Object]bool
+	void     bool
+	next     ir.Local
+}
+
+// Both contracts and executable code contain Go expressions. Only an
+// expression in a function body can consume local resources or call helpers.
+type expressionBuilder struct {
+	body       *valueBuilder
 	info       *types.Info
 	position   func(ast.Node) token.Position
 	intrinsics map[types.Object]string
 	imports    *externalScope
-	next       ir.Local
 }
 
 func boolLiteral(b bool) ir.Value {
 	return ir.Value{Type: types.Typ[types.Bool], Node: ir.Const{V: constant.MakeBool(b)}}
 }
-func zero(t types.Type) ir.Value                      { return ir.Value{Type: t, Node: ir.Zero{}} }
-func (v *valueBuilder) reject(n ast.Node, msg string) { fail(unsupported, v.position(n), "%s", msg) }
+func zero(t types.Type) ir.Value { return ir.Value{Type: t, Node: ir.Zero{}} }
+func (v *expressionBuilder) reject(n ast.Node, msg string) {
+	fail(unsupported, v.position(n), "%s", msg)
+}
 
-func (v *valueBuilder) expr(e ast.Expr, env valueEnv) ir.Value {
+func (v *expressionBuilder) expr(e ast.Expr, env valueEnv) ir.Value {
 	return v.expression(e, env, nil)
 }
 
-func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) ir.Value {
+func (v *expressionBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) ir.Value {
 	guard.Depth()
 	e = ast.Unparen(e)
-	if v.translation != nil {
-		v.requireLive(e, env)
-		if v.spec.imports.model(v.info.TypeOf(e)) != nil {
+	body := v.body
+	if body != nil {
+		body.requireLive(e, env)
+		if body.spec.imports.model(v.info.TypeOf(e)) != nil {
 			v.reject(e, "opaque pointers permit only nil tests and direct calls")
 		}
 	}
@@ -65,9 +75,9 @@ func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) i
 		v.reject(e, "expected a typed value")
 	}
 	// A helper's complete result tuple is validated at its signature.
-	if call, ok := e.(*ast.CallExpr); ok && v.translation != nil {
-		if name, actuals := v.callee(call); name != "" {
-			return v.call(call, name, actuals, env, seq)
+	if call, ok := e.(*ast.CallExpr); ok && body != nil {
+		if name, actuals := body.callee(call); name != "" {
+			return body.call(call, name, actuals, env, seq)
 		}
 	}
 	t := types.Default(tv.Type)
@@ -109,7 +119,10 @@ func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) i
 	case *ast.Ident:
 		obj := v.info.ObjectOf(x)
 		if _, ok := env.values[obj]; ok {
-			return v.view(obj, env)
+			if body != nil {
+				return body.view(obj, env)
+			}
+			return env.values[obj]
 		}
 		v.reject(x, "expected a parameter or local variable")
 	case *ast.UnaryExpr:
@@ -125,8 +138,8 @@ func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) i
 				a = x.Y
 			}
 			var ptr ir.Value
-			if v.translation != nil && v.spec.imports.model(v.info.TypeOf(a)) != nil {
-				ptr = v.opaqueInput(a, env)
+			if body != nil && body.spec.imports.model(v.info.TypeOf(a)) != nil {
+				ptr = body.opaqueInput(a, env)
 			} else {
 				ptr = sub(a)
 			}

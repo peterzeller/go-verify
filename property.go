@@ -63,7 +63,7 @@ func (s *source) adapter(b *binding) *property.Adapter {
 }
 
 func (v *invocation) testProperties(name string) int {
-	s, opts := v.src, v.test
+	s, opts := v.selected(), v.test
 	if opts.count < 1 || opts.timeout <= 0 {
 		fail(invalid, token.Position{}, "--cases and --timeout must be positive")
 	}

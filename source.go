@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/peterzeller/go-verify/internal/guard"
 )
 
 type source struct {
@@ -94,6 +96,9 @@ func (s *source) bind(name string) *binding {
 			break
 		}
 	}
+	if file == nil {
+		fail(invalid, pos, "no source file contains %s", name)
+	}
 	if platformFile.MatchString(pos.Filename) {
 		fail(unsupported, pos, "platform-dependent declaration")
 	}
@@ -108,7 +113,8 @@ func (s *source) bind(name string) *binding {
 	}
 	sf := s.specFor(file)
 	d := sf.decls[name]
-	sig := s.info.Defs[fn.Name].Type().(*types.Signature)
+	obj := guard.Expect[types.Func](s.info.Defs[fn.Name])
+	sig := obj.Signature()
 	switch {
 	case sig.TypeParams().Len() != 0 || sig.RecvTypeParams().Len() != 0:
 		fail(unsupported, pos, "generic function")
@@ -116,22 +122,23 @@ func (s *source) bind(name string) *binding {
 		fail(unsupported, pos, "variadic function")
 	}
 	sig = withReceiver(sig)
-	b := &binding{name: name, sig: sig, concrete: sig, fn: fn, d: d, file: file, spec: sf}
-	if fn.Recv != nil {
-		b.method = s.info.Defs[fn.Name].(*types.Func)
-	}
-	if d == nil || d.body != nil {
+	implicit := d == nil || d.body != nil
+	if implicit {
 		if !s.safety {
 			fail(invalid, pos, "no matching contract for %s in %s", name, s.contractPath(file))
 		}
-		if len(b.opaqueInputs()) != 0 {
+		if len(sf.imports.opaqueInputs(sig)) != 0 {
 			fail(unsupported, pos, "opaque inputs require a written contract for %s", name)
 		}
-		b.implicit = true
-		b.d = s.safetyContract(fn, sig)
-		return b
+		d = s.safetyContract(fn, sig)
 	}
-	s.bindContract(b, pos)
+	b := &binding{name: name, sig: sig, concrete: sig, fn: fn, d: guard.Ptr(d), file: file, spec: sf, implicit: implicit}
+	if fn.Recv != nil {
+		b.method = obj
+	}
+	if !implicit {
+		s.bindContract(b, pos)
+	}
 	return b
 }
 

@@ -71,7 +71,9 @@ func (f *function) snapshots() {
 					continue
 				}
 				addr := f.canonical(x.X)
-				if earlier := loaded[addr]; earlier != nil {
+				if init := f.store[addr]; init != nil && init.Parent() == f.fn && precedes(init, x) {
+					f.same[x] = f.canonical(init.Val)
+				} else if earlier := loaded[addr]; earlier != nil {
 					f.same[x] = earlier
 				} else {
 					loaded[addr] = x

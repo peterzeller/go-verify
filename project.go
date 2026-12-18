@@ -124,14 +124,15 @@ func (s *source) eachDeclaration(visit func(*ast.FuncDecl, bool)) {
 }
 
 func (v *invocation) stagePackage() {
-	v.src.eachDeclaration(func(fn *ast.FuncDecl, explicit bool) {
+	s := v.selected()
+	s.eachDeclaration(func(fn *ast.FuncDecl, explicit bool) {
 		if !ordinary(fn) || !v.safety && !explicit {
 			return
 		}
 		// Incomplete inputs are retried at the target, with the appropriate
 		// helper and assumption context for the diagnostic.
 		diagnose(func() {
-			input := v.prepare(v.src.key(fn))
+			input := v.prepare(s.key(fn))
 			if !input.legacy() {
 				v.lake.stage(input)
 			}
@@ -141,8 +142,9 @@ func (v *invocation) stagePackage() {
 }
 
 func (v *invocation) visitPackage(totals *coverage) {
-	v.src.eachDeclaration(func(fn *ast.FuncDecl, explicit bool) {
-		label := v.src.displayName(fn)
+	s := v.selected()
+	s.eachDeclaration(func(fn *ast.FuncDecl, explicit bool) {
+		label := s.displayName(fn)
 		if !v.safety && !explicit {
 			fmt.Println("UNSPECIFIED", label)
 			totals.unspecified++
@@ -155,7 +157,7 @@ func (v *invocation) visitPackage(totals *coverage) {
 }
 
 func (v *invocation) target(fn *ast.FuncDecl, label string, explicit bool) int {
-	s := v.src
+	s := v.selected()
 	if !ordinary(fn) {
 		kind := "blank function"
 		if fn.Name.Name == "init" {

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
@@ -54,7 +55,7 @@ func (t *translation) matchLoops() {
 		case *ast.FuncLit:
 			return false
 		case *ast.ForStmt, *ast.RangeStmt:
-			st := x.(ast.Stmt)
+			st := guard.As[ast.Stmt](x)
 			loops = append(loops, st)
 			add := func(key loopSelector) { matches[key] = append(matches[key], st) }
 			add(loopSelector{ordinal: len(loops)})
@@ -76,6 +77,7 @@ func (t *translation) matchLoops() {
 		return true
 	})
 	for _, a := range t.d.loops {
+		a = guard.Ptr(a)
 		candidates := matches[a.selector]
 		if len(candidates) != 1 {
 			var positions []string
@@ -193,7 +195,8 @@ func (v *valueBuilder) branch(x *ast.BranchStmt, env valueEnv) ir.Cmd {
 }
 
 func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, rest []ast.Stmt, env valueEnv) ir.Cmd {
-	spec := v.annotations[st]
+	spec := guard.Ptr(v.annotations[st])
+	block = guard.Ptr(block)
 	objects := v.carried(st, env)
 	l := ir.Loop{State: v.fresh(), Counter: v.fresh(), Init: stateOf(objects, env)}
 	head := env.clone()
@@ -202,7 +205,7 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 	}
 	logic := newLogic(v.source, v.binding, false)
 	logic.locals = map[string]ir.Value{}
-	scope := v.info.Scopes[v.fn.Type].Innermost(block.Lbrace)
+	scope := guard.Ptr(guard.Ptr(v.info.Scopes[v.fn.Type]).Innermost(block.Lbrace))
 	for obj := range head.values {
 		if obj == nil || obj.Name() == "_" {
 			continue
@@ -222,7 +225,8 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 	var bindRange []rangeBinding
 	switch x := st.(type) {
 	case *ast.ForStmt:
-		if spec.measure == nil {
+		measure := spec.measure
+		if measure == nil {
 			fail(invalid, spec.pos, "indexed loop needs decreases")
 		}
 		l.Test = boolLiteral(true)
@@ -232,7 +236,7 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 		if post != nil {
 			statements = slices.Concat(statements, []ast.Stmt{post})
 		}
-		l.Measure = logic.measure(spec.measure)
+		l.Measure = logic.measure(measure)
 	case *ast.RangeStmt:
 		if spec.measure != nil {
 			fail(invalid, spec.pos, "range has a fixed measure")

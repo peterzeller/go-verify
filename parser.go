@@ -89,6 +89,12 @@ type expr struct {
 	predArg *typeRef
 }
 
+// A required operand is always present. A subslice may also have
+// omitted bounds, which are handled explicitly when producing Go syntax.
+func (x *expr) arg(i int) *expr {
+	return guard.Ptr(guard.At(x.args, i))
+}
+
 // The supported Go operators keep Go's precedence. Implication binds
 // below ||. Every binary operator associates to the left.
 var precedence = map[token.Token]int{
@@ -322,9 +328,9 @@ func parseSpec(path string) *specFile {
 			d.name = p.name()
 		}
 		if len(recv) == 1 {
-			base := recv[0].ref
+			base := guard.Ptr(recv[0].ref)
 			if base.pointer {
-				base = base.elem
+				base = guard.Ptr(base.elem)
 			}
 			if base.name == "" {
 				fail(invalid, d.name.pos, "expected receiver type T or *T")
@@ -450,7 +456,7 @@ func (p *parser) borrow(d *declaration, data []byte, pos token.Position) {
 	p.want(")")
 	path := borrowPath{write: write, spelling: spelling}
 	if target.form == prefixExpr || target.form == subSliceExpr {
-		path.view, target = target, target.args[0]
+		path.view, target = target, target.arg(0)
 	}
 	// A field selection consumes at least one token.
 	for range p.toks {
@@ -458,7 +464,7 @@ func (p *parser) borrow(d *declaration, data []byte, pos token.Position) {
 			break
 		}
 		path.fields = append(path.fields, target.text)
-		target = target.args[0]
+		target = target.arg(0)
 	}
 	slices.Reverse(path.fields)
 	if target.form != nameExpr {

@@ -36,6 +36,11 @@ func Ptr[T any](p *T) *T {
 	return p
 }
 
+// Expect checks a concrete pointer assertion, including the typed-nil case.
+func Expect[T any](value any) *T {
+	return Ptr(As[*T](value))
+}
+
 func At[T any](xs []T, i int) T {
 	if i < 0 || i >= len(xs) {
 		Reject("index %d outside %T of length %d", i, xs, len(xs))

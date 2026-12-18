@@ -141,7 +141,14 @@ func (s *source) translate(name string) artifact {
 	p := &ir.Program{Contract: s.signature(b)}
 	t := &translation{source: s, binding: b, program: p, annotations: map[ast.Stmt]*loopSpec{}, rejected: map[string]bool{}}
 	t.matchLoops()
-	v := valueBuilder{translation: t, info: &s.info, imports: &b.spec.imports, position: s.pos, void: p.Signature.Results().Len() == 0}
+	expressions := &expressionBuilder{info: &s.info, imports: &b.spec.imports, position: s.pos}
+	v := &valueBuilder{
+		translation: t, expressionBuilder: expressions, void: p.Signature.Results().Len() == 0,
+		buffers: make(map[types.Object][]*bufferPlace),
+		allowed: make(map[ast.Expr]bool),
+		aliases: make(map[types.Object]bool),
+	}
+	expressions.body = v
 	if p.Writable() {
 		v.writable = b.concrete.Params().At(p.WriteParam())
 	}
@@ -155,9 +162,6 @@ func (s *source) translate(name string) artifact {
 			env.values[result] = zero(result.Type())
 		}
 	}
-	v.buffers = make(map[types.Object][]*bufferPlace)
-	v.allowed = make(map[ast.Expr]bool)
-	v.aliases = make(map[types.Object]bool)
 	p.Body = v.block(b.fn.Body.List, env)
 	v.checkBufferUses()
 	s.attachContract(b, p.Contract)

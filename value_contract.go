@@ -62,7 +62,7 @@ func (c *valueContract) contractAST(x *expr, old bool) ast.Expr {
 	if x == nil {
 		return nil
 	}
-	arg := func(i int) ast.Expr { return c.contractAST(x.args[i], old) }
+	arg := func(i int) ast.Expr { return c.contractAST(guard.At(x.args, i), old) }
 	switch x.form {
 	case nameExpr:
 		if old {
@@ -98,7 +98,7 @@ func (c *valueContract) contractAST(x *expr, old bool) ast.Expr {
 			if old || c.entry == nil || len(x.args) != 1 {
 				fail(invalid, x.pos, "old expects one expression in a write invariant or postcondition")
 			}
-			return c.contractAST(x.args[0], true)
+			return c.contractAST(x.arg(0), true)
 		}
 		call := &ast.CallExpr{Fun: ast.NewIdent(x.text)}
 		if x.text == "has" {
@@ -124,7 +124,7 @@ func (l *logic) atom(x *expr, want types.Type) ir.Value {
 	if err := c.checkClause(e, &info, want); err != nil {
 		fail(invalid, x.pos, "contract expression: %v", err)
 	}
-	v := valueBuilder{info: &info, imports: &l.binding.spec.imports, position: func(ast.Node) token.Position { return x.pos }, intrinsics: c.intrinsics}
+	v := expressionBuilder{info: &info, imports: &l.binding.spec.imports, position: func(ast.Node) token.Position { return x.pos }, intrinsics: c.intrinsics}
 	return v.expr(e, c.locals)
 }
 

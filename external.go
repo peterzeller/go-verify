@@ -72,6 +72,7 @@ func (p *parser) opaqueSpec(scope *externalScope) {
 }
 
 func (sf *specFile) lookupType(pkg *types.Package, ref *typeRef) types.Object {
+	ref = guard.Ptr(ref)
 	if ref.qualifier != "" {
 		if imported := sf.imports.packages[ref.qualifier]; imported != nil && token.IsExported(ref.name) {
 			return imported.Scope().Lookup(ref.name)
@@ -150,23 +151,24 @@ func (s *source) resolveOpaque(sf *specFile, d opaqueDecl) {
 
 func (s *source) resolveExternal(sf *specFile, decl externalDecl) {
 	x := &sf.imports
-	d := decl.d
+	d := guard.Ptr(decl.d)
 	pkg := x.packages[decl.qualifier]
 	if pkg == nil {
 		fail(invalid, d.name.pos, "unknown import %s", decl.qualifier)
 	}
 	var obj types.Object
 	if decl.method {
-		ref := d.params[0].ref
+		declared := guard.Ptr(guard.At(d.params, 0).ref)
+		ref := declared
 		if ref.pointer {
-			ref = ref.elem
+			ref = guard.Ptr(ref.elem)
 		}
 		tn, ok := sf.lookupType(s.pkg, ref).(*types.TypeName)
 		if !ok {
 			fail(invalid, d.name.pos, "unknown receiver %s.%s", ref.qualifier, ref.name)
 		}
 		var receiver types.Type = tn.Type()
-		if d.params[0].ref.pointer {
+		if declared.pointer {
 			receiver = types.NewPointer(receiver)
 		}
 		method, path, _ := types.LookupFieldOrMethod(receiver, false, s.pkg, d.name.text)
@@ -193,7 +195,8 @@ func (s *source) resolveExternal(sf *specFile, decl externalDecl) {
 	if x.helpers[key] != nil {
 		fail(invalid, d.name.pos, "duplicate %s", key)
 	}
-	b := &binding{name: key, sig: withReceiver(sig), d: d, spec: sf}
+	concrete := withReceiver(sig)
+	b := &binding{name: key, sig: concrete, concrete: concrete, d: d, spec: sf}
 	if decl.method {
 		b.method = fn
 	}
@@ -254,14 +257,18 @@ type opaqueInput struct {
 }
 
 func (b *binding) opaqueInputs() []opaqueInput {
+	return b.spec.imports.opaqueInputs(b.concrete)
+}
+
+func (x *externalScope) opaqueInputs(sig *types.Signature) []opaqueInput {
 	var inputs []opaqueInput
-	for p := range b.concrete.Params().Variables() {
-		model := b.spec.imports.model(p.Type())
+	for p := range sig.Params().Variables() {
+		model := x.model(p.Type())
 		if model == nil {
 			continue
 		}
 		input := opaqueInput{Parameter: p.Name(), Type: p.Type().String()}
-		st := model.Elem().(*types.Struct)
+		st := guard.Expect[types.Struct](model.Elem())
 		for i := 0; i < st.NumFields()-1; i++ { // omit the hidden state
 			f := st.Field(i)
 			input.Observations = append(input.Observations, f.Name()+" "+f.Type().String())
