@@ -21,6 +21,8 @@ const (
 	storage
 	payload
 	member
+	stationary
+	unmoved
 )
 
 type slot struct {
@@ -126,6 +128,8 @@ func (fs facts) supports(s ir.Site) bool {
 		return fs.atMost(zero, s.X) && fs.atMost(s.X, s.Y) && fs.atMost(s.Y, s.Z)
 	case ir.Make:
 		return fs.atMost(zero, s.X) && fs.atMost(s.X, s.Y)
+	case ir.CanIncrement:
+		return fs.less(s.X, ir.Literal(math.MaxInt64))
 	case ir.Shift:
 		return fs.atMost(zero, s.X)
 	case ir.Activate:
@@ -187,7 +191,7 @@ func (p *project) unknownSlots() map[uint]bool {
 	}
 	unknown := map[uint]bool{}
 	for k, id := range p.slots {
-		if !published[id] && k.kind != normal && k.kind != raises {
+		if !published[id] && k.kind != normal && k.kind != raises && k.kind != stationary && k.kind != unmoved {
 			unknown[id] = true
 		}
 	}

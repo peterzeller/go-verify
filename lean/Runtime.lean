@@ -63,6 +63,7 @@ inductive Op where
   | make (size capacity : Atom)
   | divide (denom : Atom)
   | shift (amount : Atom)
+  | canIncrement (cursor : Atom)
   | panic
   deriving Repr
 
@@ -73,6 +74,7 @@ def Op.defined (ρ : Env) : Op → Prop
   | .slice lo hi cap => 0 ≤ lo.read ρ ∧ lo.read ρ ≤ hi.read ρ ∧ hi.read ρ ≤ cap.read ρ
   | .make size cap => 0 ≤ size.read ρ ∧ size.read ρ ≤ cap.read ρ
   | .shift n => 0 ≤ n.read ρ
+  | .canIncrement i => i.read ρ < 9223372036854775807
   | .panic => False
 
 inductive Iteration where
@@ -320,6 +322,7 @@ def operation (gs : List Fact) : Op → Bool
   | .slice lo hi cap => le gs (.num 0) lo && le gs lo hi && le gs hi cap
   | .make size cap => le gs (.num 0) size && le gs size cap
   | .shift n => le gs (.num 0) n
+  | .canIncrement i => lt gs i (.num 9223372036854775807)
   | .panic => false
 
 def iteration (gs : List Fact) : Iteration → Bool
@@ -428,6 +431,7 @@ theorem Context.operation_sound (ctx : Context gs ρ depth h) {op : Op} (p : ope
   case slice => exact ⟨ctx.le_sound p.1.1, ctx.le_sound p.1.2, ctx.le_sound p.2⟩
   case make => exact ⟨ctx.le_sound p.1, ctx.le_sound p.2⟩
   case shift => exact ctx.le_sound p
+  case canIncrement => exact ctx.lt_sound p
   all_goals exact ctx.nonzero_sound p
 
 theorem Context.iteration_sound (ctx : Context gs ρ depth h) {it : Iteration} {r : Word}

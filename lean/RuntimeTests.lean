@@ -30,6 +30,11 @@ example : ¬ Check.site ⟨1, [], .again .unchecked⟩ := by decide
 example : ¬ Check.site ⟨7, [.le (.num 0) (.reg 2)], .observe (.slice (.num 1) (.reg 2) (.reg 2))⟩ := by decide
 example : ¬ Check.site ⟨7, [.lt (.reg 1) (.reg 2)], .again (.decrease (.reg 2) (.reg 1))⟩ := by decide
 
+example : Check.site ⟨7, [.lt (.reg 1) (.reg 2), .le (.reg 2) (.num 9223372036854775807)],
+    .observe (.canIncrement (.reg 1))⟩ := by decide
+example : ¬ Check.site ⟨7, [.le (.reg 1) (.num 9223372036854775807)],
+    .observe (.canIncrement (.reg 1))⟩ := by decide
+
 private def world : World :=
   ⟨⟨fun _ => 1, fun _ => Nat.zero_lt_succ _, fun _ => 0⟩, fun _ => 1, fun _ n => n⟩
 private def bad : Site := ⟨0, [], .observe (.index (.num 0) (.num 0))⟩

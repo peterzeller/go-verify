@@ -63,6 +63,8 @@ func effect(s ir.Site) (term, error) {
 		return app(".observe", app(".divide", x)), nil
 	case ir.Shift:
 		return app(".observe", app(".shift", x)), nil
+	case ir.CanIncrement:
+		return app(".observe", app(".canIncrement", x)), nil
 	case ir.Panic:
 		return app(".observe", atom(".panic")), nil
 	case ir.Publish:

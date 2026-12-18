@@ -126,3 +126,41 @@ func main(){defer func(){recover()}(); visit(nil,0)}
 		t.Fatal(returns.Open)
 	}
 }
+
+func TestCursorProgress(t *testing.T) {
+	const code = `
+type input struct{ pos int }
+func (p *input) step(limit int) bool {
+	if p.pos >= limit { return false }
+	p.pos++
+	return true
+}
+func (p *input) next(n int) bool {
+	if p.step(n){return true}
+	return false
+}
+func (p *input) consume(n int) {
+	for {
+		if !p.next(n) { return }
+	}
+}
+func main(){ new(input).consume(100) }
+`
+	solved(t, program(t, code))
+	for _, tc := range []struct{ name, from, to string }{
+		{"skipped advance", "p.pos++", "if limit>10 {p.pos++}"},
+		{"reset", "if !p.next(n) { return }", "if !p.next(n) {return}; *p=input{}"},
+		{"wraparound", "if p.pos >= limit", "if limit == 0"},
+		{"early continue", "if !p.next(n)", "if n==0 {continue}; if !p.next(n)"},
+		{"hoisted test", "for {\n\t\tif !p.next(n)", "ok:=p.next(n); for {if !ok"},
+		{"false success", "if p.step(n)", "if !p.step(n)"},
+		{"escape", "if !p.next(n)", "q:=&p.pos; *q=0; if !p.next(n)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := program(t, strings.Replace(code, tc.from, tc.to, 1))
+			if !strings.Contains(strings.Join(r.Open, "\n"), "no progress") {
+				t.Fatalf("missed %s: %v %v", tc.name, r.Open, r.Unsupported)
+			}
+		})
+	}
+}

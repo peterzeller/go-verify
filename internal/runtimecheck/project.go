@@ -28,6 +28,7 @@ type Report struct {
 }
 
 type project struct {
+	counters map[*types.Named]*counter
 	public   map[*ssa.Function]bool
 	borrowed map[*ssa.Parameter][]*ssa.Function
 	protocol map[*ssa.Function]bool
@@ -89,6 +90,7 @@ func Analyze(pkgs []*packages.Package) Report {
 	p.globals()
 	p.fields()
 	p.findStops()
+	p.findCounters()
 	for _, fn := range p.order {
 		p.translate(fn)
 	}

@@ -44,7 +44,7 @@ type function struct {
 	catches   bool
 }
 
-func (p *project) translate(fn *ssa.Function) {
+func (p *project) localState(fn *ssa.Function) *function {
 	f := &function{when: map[ir.Observation]implication{},
 		project: p, fn: fn, scope: fn.String(), registers: map[register]ir.Observation{},
 		basis: map[ir.Observation]facts{}, regions: map[*ssa.BasicBlock]uint{}, node: p.entries[fn],
@@ -60,6 +60,12 @@ func (p *project) translate(fn *ssa.Function) {
 		}
 	}
 	f.snapshots()
+	return f
+}
+
+func (p *project) translate(fn *ssa.Function) {
+	f := p.localState(fn)
+	f.summarizeCounter()
 	f.loops()
 	for _, b := range fn.Blocks {
 		f.node = f.region(b)
@@ -293,6 +299,7 @@ func (f *function) instruction(ins ssa.Instruction) {
 			f.err(ins, "channel receive")
 		}
 	case *ssa.Store:
+		f.checkCounter(x)
 		f.check(ir.Dereference, x.Addr, "nil store")
 		if a, ok := x.Addr.(*ssa.FieldAddr); ok {
 			if key, ok := f.members[f.fieldOf(a)]; ok {

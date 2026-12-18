@@ -45,6 +45,7 @@ const (
 	Make
 	Divide
 	Shift
+	CanIncrement
 	Panic
 	Publish
 	Foreign

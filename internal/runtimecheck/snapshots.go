@@ -23,13 +23,36 @@ func (f *function) canonical(v ssa.Value) ssa.Value {
 	return v
 }
 
+// A non-returning branch can expose an additional predecessor not
+// reflected in the SSA dominator tree. Wait for its snapshots first.
+func (f *function) snapshotOrder() []*ssa.BasicBlock {
+	var out []*ssa.BasicBlock
+	done := map[*ssa.BasicBlock]bool{}
+	for range f.fn.Blocks {
+		n := len(out)
+		for _, b := range f.fn.Blocks {
+			if done[b] {
+				continue
+			}
+			if pred := f.predecessor(b); pred == nil || done[pred] {
+				out = append(out, b)
+				done[b] = true
+			}
+		}
+		if n == len(out) {
+			break
+		}
+	}
+	return out
+}
+
 // Discard snapshots at a join or a loop header. Always refer to an earlier
 // definition from the same straight-line region, never the last iteration.
 func (f *function) snapshots() {
 	f.same = map[ssa.Value]ssa.Value{}
 	addresses := map[memberAccess]ssa.Value{}
 	reads := map[*ssa.BasicBlock]map[ssa.Value]ssa.Value{}
-	for _, b := range f.fn.DomPreorder() {
+	for _, b := range f.snapshotOrder() {
 		loaded := maps.Clone(reads[f.predecessor(b)])
 		if loaded == nil {
 			loaded = map[ssa.Value]ssa.Value{}

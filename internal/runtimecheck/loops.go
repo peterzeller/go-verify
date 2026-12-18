@@ -145,6 +145,9 @@ func (f *function) iteration(b *ssa.BasicBlock) ir.Site {
 	if name := f.iterator(b); name != "" {
 		return ir.Site{Effect: ir.ExternalStep, Key: f.external(name)}
 	}
+	if f.consumes(b) {
+		return ir.Site{Effect: ir.RangeStep}
+	}
 	return open
 }
 

@@ -23,11 +23,16 @@ type parser struct {
 	at   int
 }
 
-func (p *parser) cur() lexeme { return p.toks[p.at] }
+func (p *parser) cur() lexeme {
+	if p.at < 0 || p.at >= len(p.toks) {
+		fail(invalid, token.Position{}, "missing token at parser cursor")
+	}
+	return p.toks[p.at]
+}
 
 func (p *parser) pop() lexeme {
 	t := p.cur()
-	if t.text == "" {
+	if t.text == "" || p.at >= len(p.toks)-1 {
 		fail(invalid, t.pos, "unexpected end of specification")
 	}
 	p.at++
@@ -383,19 +388,21 @@ func (p *parser) params(isPred bool, resultsOf *declaration) []param {
 	}
 	for !p.eat(")") {
 		var group []string
+		var last string
 		for {
 			n := p.name()
 			if names[n.text] || n.text == "result" || n.text == "completed" {
 				fail(invalid, n.pos, "reserved or duplicate %s %s", role, n.text)
 			}
 			names[n.text] = true
-			group = append(group, n.text)
+			last = n.text
+			group = append(group, last)
 			if !p.eat(",") {
 				break
 			}
 		}
 		if p.cur().text == ")" {
-			fail(invalid, p.cur().pos, "expected a type after %s name %s", role, group[len(group)-1])
+			fail(invalid, p.cur().pos, "expected a type after %s name %s", role, last)
 		}
 		pred := isPred && p.eat("pred")
 		if pred {
@@ -445,7 +452,11 @@ func (p *parser) borrow(d *declaration, data []byte, pos token.Position) {
 	if target.form == prefixExpr || target.form == subSliceExpr {
 		path.view, target = target, target.args[0]
 	}
-	for target.form == fieldExpr {
+	// A field selection consumes at least one token.
+	for range p.toks {
+		if target.form != fieldExpr {
+			break
+		}
 		path.fields = append(path.fields, target.text)
 		target = target.args[0]
 	}
