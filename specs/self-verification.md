@@ -68,9 +68,9 @@ Rerunning `./go-verify prove --safety .` and `./go-verify prove --safety ./inter
 
 ## Appending a token
 
-The scanner loop in [`parseSpec`](../parser.go) now calls `appendToken` for each retained token, including EOF. The [contract](../parser.goverify) and [proof](../proofs/appendToken.lean) cover both reuse of spare capacity and growth onto fresh storage. The new length is one greater, every prefix element equals its entry value and the new final token equals the supplied token. In particular, if its text is empty, the result satisfies the final-element condition in `validCursor`.
+The scanner loop used by [`parseSpec`](../parser.go) calls `appendToken` for each retained token, including EOF. The [contract](../parser.goverify) and [proof](../proofs/appendToken.lean) cover both reuse of spare capacity and growth onto fresh storage. The new length is one greater, every prefix element equals its entry value and the new final token equals the supplied token. In particular, if its text is empty, the result satisfies the final-element condition in `validCursor`.
 
-The caller supplies full permission through the slice capacity with `borrows write(tokens[:cap(tokens)])`. If there is no spare slot, the original length must be below 16,777,216. A `lexeme` occupies 64 bytes in the verifier’s 64-bit layout, so the requested new length then fits the [1 GiB allocation bound](../docs/values.md#slice-construction-and-growth). Neither the borrow nor the scanner’s satisfaction of the length bound has been proved at the call site.
+The caller supplies full permission through the slice capacity with `borrows write(tokens[:cap(tokens)])`. If there is no spare slot, the original length must be below 16,777,216. A `lexeme` occupies 64 bytes in the verifier’s 64-bit layout, so the requested new length then fits the [1 GiB allocation bound](../docs/values.md#slice-construction-and-growth). At this checkpoint the borrow and the length bound remained open at the call site. The [scanner proof](#external-contracts-and-the-scanner-loop) below addresses both.
 
 The [alias examples](../examples/aliases) show how writes propagate to overlapping views and how to borrow just one spare slot when the caller can establish spare capacity. The [allocation examples](../examples/allocation) exercise both forms of `make`, a nil buffer, indexed writes, a caller view with spare capacity and a terminating range loop building a fresh slice from the empty prefix. [Negative tests](../allocation_test.go) cover invalid construction bounds, a wrong appended value, an unjustified growth policy and loss of the size bound.
 
@@ -102,15 +102,37 @@ The [token stream regression](../testdata/tokenstream/assemble.go) goes one step
 
 Run `go test -count=1 -run '^TestParserAdvanceProofs$/^token_stream$' .` with Lean on `PATH`. The test adds the loop to the package through a Go source overlay. It checks the helper and loop without compiling a second parser into the CLI. This proof assumes the scanner has already supplied the tokens. It does not show that the scanner terminates or produces the right sequence.
 
+## External contracts and the scanner loop
+
+[`parseSpec`](../parser.go) now calls [`scanTokens`](../scan.go) to construct its initial parser. The [contract](../scan.goverify) and [proof](../proofs/scanTokens.lean) cover the actual Go loop. Lean checks the borrow and length bound for every call to `appendToken`, termination including skipped semicolons, the zero cursor index and a nonempty token slice ending in EOF with empty text. Returning the parser transfers the whole local record with its live buffer.
+
+This is a **conditional** proof. The caller must supply a ready scanner with fewer than 16,777,216 remaining non-EOF calls, a non-nil file and the required shares. [Three external contracts](../docs/external.md#the-parsers-scanner-loop) provide total operation on the modeled domain for `go/scanner.Scanner.Scan`, `go/token.Token.String` and `go/token.File.PositionFor`. Only `Scan` has a progress obligation. The proof uses no fact about the exact rendering or source coordinates. [Negative tests](../external_test.go) weaken progress, remove a library guarantee and strengthen an external precondition.
+
+### Current implementation coverage
+
+Run the following commands in a disposable checkout. Examples are excluded. Using `check` keeps the handwritten scanner proof and checks the generated proof templates for implicit contracts. All four commands exit 3 because some declarations are unsupported.
+
+```sh
+go build -o go-verify .
+./go-verify generate --safety .
+./go-verify check --safety .
+./go-verify generate --safety ./internal/...
+./go-verify check --safety ./internal/...
+```
+
+| Scope | Declarations | Verified | Conditional | Unproved | Unsupported |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Root package | 177 | 4 | 1 | 1 | 171 |
+| Four internal packages | 129 | 8 | 0 | 0 | 121 |
+| Total | 306 | 12 | 1 | 1 | 292 |
+
+The four verified root functions are `parser.cur`, `parser.pop`, `parser.eat` and `appendToken`. The internal count includes `worker.gvBool` and seven empty marker methods. `scanTokens` is conditional. `inModule` still needs a loop measure. Each unsupported function is counted once at its first diagnostic.
+
 ## Next proof target
 
-The current scan stops at the signature of `parseSpec`. Its result includes a map of pointers to declarations. A smaller proof target is the token-building loop, isolated from the later construction of that map. Prove that this loop builds a nonempty buffer ending in the empty-text sentinel with `at == 0`. Account for skipped inserted semicolons, replacement of missing text on non-EOF tokens and the final append before exiting.
-
-1. Isolate the loop while preserving token order, source positions and the final sentinel. Use the private buffer rule for `p.toks = appendToken(p.toks, ...)`.
-2. Specify the external operations used by the scanner, including `sc.Scan()`, token constants, `t.String()` and `f.PositionFor`. State the progress guarantee on each non-EOF scan, including skipped tokens.
-3. Derive a token count bound sufficient for every append. Prove the cursor invariant when `break` exits the scan.
-
-Malformed input can genuinely reach `fail`. Verifying those paths also requires a model for diagnostics and recovery.
+1. Establish readiness and an initial bound from the source bytes and scanner initialization. Account for inserted semicolons, file updates, scanner errors and the diagnostic callback. A malformed specification can legitimately reach `fail`.
+2. Prove that normal return and deliberate diagnostic termination are the only possible outcomes of scanning. Keep unexpected runtime failures separate through recovery.
+3. Extend the proof to the rest of `parseSpec`. Its result includes nested type references and a map of pointers to declarations. Its body needs richer control flow, recursive parser helpers, and a way to discharge imported assumptions or carry them to an entry point.
 
 ## Acceptance criteria
 

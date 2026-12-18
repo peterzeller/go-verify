@@ -58,15 +58,19 @@ func newLogic(s *source, b *binding, post bool) *logic {
 
 func (l *logic) typ(ref *typeRef, pos token.Position) types.Type {
 	if ref.name != "" {
-		obj := l.src.pkg.Scope().Lookup(ref.name)
-		if obj == nil {
-			obj = types.Universe.Lookup(ref.name)
-		}
+		obj := l.binding.spec.lookupType(l.src.pkg, ref)
 		if tn, ok := obj.(*types.TypeName); ok {
 			checkDataType(tn.Type(), pos, true)
 			return tn.Type()
 		}
 		fail(invalid, pos, "unknown type %s", ref.name)
+	}
+	if ref.pointer && ref.elem.qualifier != "" {
+		if obj, ok := l.binding.spec.lookupType(l.src.pkg, ref.elem).(*types.TypeName); ok {
+			if model := l.binding.spec.imports.model(types.NewPointer(obj.Type())); model != nil {
+				return model
+			}
+		}
 	}
 	elem := l.typ(ref.elem, pos)
 	if ref.pointer {

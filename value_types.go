@@ -5,27 +5,24 @@ import (
 	"go/types"
 )
 
-func (s *source) matches(r *typeRef, t types.Type) bool {
+func (s *source) matches(sf *specFile, r *typeRef, t types.Type) bool {
 	if r == nil {
 		return false
 	}
 	if r.pointer {
 		pt, ok := types.Unalias(t).(*types.Pointer)
-		return ok && s.matches(r.elem, pt.Elem())
+		return ok && s.matches(sf, r.elem, pt.Elem())
 	}
 	if r.name != "" {
-		obj := s.pkg.Scope().Lookup(r.name)
-		if obj == nil {
-			obj = types.Universe.Lookup(r.name)
-		}
+		obj := sf.lookupType(s.pkg, r)
 		typ, ok := obj.(*types.TypeName)
 		return ok && types.Identical(typ.Type(), t)
 	}
 	switch u := types.Unalias(t).(type) {
 	case *types.Map:
-		return r.key != nil && s.matches(r.key, u.Key()) && s.matches(r.elem, u.Elem())
+		return r.key != nil && s.matches(sf, r.key, u.Key()) && s.matches(sf, r.elem, u.Elem())
 	case *types.Slice:
-		return r.key == nil && s.matches(r.elem, u.Elem())
+		return r.key == nil && s.matches(sf, r.elem, u.Elem())
 	}
 	return false
 }

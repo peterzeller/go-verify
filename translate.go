@@ -37,10 +37,7 @@ type translation struct {
 func (s *source) signature(b *binding) *ir.Contract {
 	d := b.d
 	sig := b.sig
-	p := &ir.Contract{Signature: sig}
-	if b.fn.Recv != nil {
-		p.Method = s.info.Defs[b.fn.Name].(*types.Func)
-	}
+	p := &ir.Contract{Signature: sig, Method: b.method}
 	shared := 0
 	for v := range sig.Params().Variables() {
 		checkDataType(v.Type(), d.name.pos, true)
@@ -62,7 +59,7 @@ func (s *source) signature(b *binding) *ir.Contract {
 		}
 		p.Borrows = append(p.Borrows, access)
 	}
-	if p.Writable() && shared != 1 {
+	if p.Writable() && shared != 1 && !b.distinctHandles() {
 		fail(unsupported, d.name.pos, "writes require a single shared parameter to exclude aliases")
 	}
 	for result := range sig.Results().Variables() {
@@ -141,14 +138,14 @@ func (s *source) translate(name string) artifact {
 	p := &ir.Program{Contract: s.signature(b)}
 	t := &translation{source: s, binding: b, program: p, annotations: map[ast.Stmt]*loopSpec{}, rejected: map[string]bool{}}
 	t.matchLoops()
-	v := valueBuilder{translation: t, info: &s.info, position: s.pos, void: p.Signature.Results().Len() == 0}
+	v := valueBuilder{translation: t, info: &s.info, imports: &b.spec.imports, position: s.pos, void: p.Signature.Results().Len() == 0}
 	if p.Writable() {
-		v.writable = p.Signature.Params().At(p.WriteParam())
+		v.writable = b.concrete.Params().At(p.WriteParam())
 	}
 	env := newValueEnv()
 	for i := 0; i < p.Signature.Params().Len(); i++ {
 		param := p.Signature.Params().At(i)
-		env.values[param] = ir.Value{Type: param.Type(), Node: ir.Input(i)}
+		env.values[b.concrete.Params().At(i)] = ir.Value{Type: param.Type(), Node: ir.Input(i)}
 	}
 	for result := range p.Signature.Results().Variables() {
 		if result.Name() != "" {
@@ -245,19 +242,33 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, en
 	if n < 0 {
 		n = len(v.deps)
 		_, assumed := v.d.assumes[name]
-		v.deps = append(v.deps, dependency{name, assumed})
-		b := v.source.bind(name)
-		if assumed && b.implicit {
-			fail(invalid, v.d.assumes[name], "assumes %s requires an explicit helper contract", name)
+		spec := v.spec.imports.helpers[name]
+		if spec != nil {
+			assumed = true
+			v.sites = append(v.sites, fmt.Sprintf("assumes %s at %s", name, v.position(c)))
+		} else {
+			b := v.source.bind(name)
+			if assumed && b.implicit {
+				fail(invalid, v.d.assumes[name], "assumes %s requires an explicit helper contract", name)
+			}
+			spec = v.signature(b)
+			v.attachContract(b, spec)
 		}
-		spec := v.signature(b)
-		v.attachContract(b, spec)
+		v.deps = append(v.deps, dependency{name, assumed})
 		v.program.Helpers = append(v.program.Helpers, spec)
 	}
 	spec := v.program.Helpers[n]
 	args := make([]ir.Value, 0, spec.Signature.Params().Len())
 	for i, x := range actuals {
-		arg := v.expression(x, env, seq)
+		var arg ir.Value
+		if model := v.spec.imports.model(v.info.TypeOf(x)); model != nil {
+			arg = v.opaqueInput(x, env)
+			if i >= spec.Signature.Params().Len() || !types.Identical(arg.Type, spec.Signature.Params().At(i).Type()) {
+				v.reject(x, "incompatible opaque argument model")
+			}
+		} else {
+			arg = v.expression(x, env, seq)
+		}
 		if i == 0 && spec.Method != nil {
 			want := spec.Signature.Params().At(0).Type()
 			if !types.Identical(arg.Type, want) {
@@ -272,6 +283,14 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, en
 	}
 	if len(args) != spec.Signature.Params().Len() {
 		v.reject(c, "helper argument count mismatch")
+	}
+	// In the other direction, a callee may have introduced an opaque
+	// model unknown to this file. Never pass a concrete snapshot as that model.
+	for i, arg := range args {
+		want := spec.Signature.Params().At(i).Type()
+		if _, ptr := want.Underlying().(*types.Pointer); ptr && !types.AssignableTo(arg.Type, want) {
+			v.reject(c, "incompatible pointer or opaque argument model")
+		}
 	}
 	if seq.direct == c && spec.Ownership == ir.OwnedResult {
 		seq.owned = true
@@ -310,7 +329,7 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, en
 	r := ir.Value{Node: out}
 	if spec.Writable() {
 		if local == nil {
-			env.values[v.writable] = project(r, 1, v.writable.Type())
+			env.values[v.writable] = project(r, 1, env.values[v.writable].Type)
 		} else if seq.transfer == nil {
 			// A temporary exclusive borrow returns the original descriptor
 			// with its updated backing. The frame checks the view in Lean.

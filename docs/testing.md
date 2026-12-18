@@ -18,6 +18,10 @@ The worker uses the verifier’s own operating system and architecture with `CGO
 
 Use `./go-verify test --cases 20 ./examples/...` to exercise all declared contracts in the example packages. The case budget and seed apply separately to each function. The [project report](projects.md) includes any inconclusive results, such as the higher-order example with an untestable clause. Replay a reported failure with `--func` and `--case` in the named package.
 
+## Calls into other packages
+
+`./go-verify test --func PrefixLength examples/external` executes the real `strings.HasPrefix` and checks the caller’s executable clauses. It leaves the [library contract](external.md) as a proof assumption. `--differential` requires a concrete Lean implementation for each helper and reports imported calls as unsupported, including indirect dependencies through local helpers. Both modes can handle typed constants such as `token.EOF`. Neither mode can generate or replay opaque pointer inputs such as a scanner.
+
 ## Find a wrong comparison
 
 Try a [deliberately reversed comparison](../examples/ranged/specs/reversed/example.goverify) against the original Go code. `--spec-dir` selects only the named directory and leaves the working contract untouched.

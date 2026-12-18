@@ -28,6 +28,9 @@ func (l *logic) context() *valueContract {
 	for name, value := range l.locals {
 		add(name, value)
 	}
+	for name, pkg := range l.binding.spec.imports.packages {
+		c.pkg.Scope().Insert(types.NewPkgName(0, c.pkg, name, pkg))
+	}
 	if l.old {
 		c.entry = map[string]string{}
 		for i, p := range l.binding.d.params {
@@ -65,7 +68,8 @@ func (c *valueContract) contractAST(x *expr, old bool) ast.Expr {
 				return ast.NewIdent(entry)
 			}
 			if obj := c.pkg.Scope().Lookup(x.text); obj != nil {
-				if _, bound := c.locals.values[obj].Node.(ir.Bound); !bound {
+				_, imported := obj.(*types.PkgName)
+				if _, bound := c.locals.values[obj].Node.(ir.Bound); !bound && !imported {
 					fail(invalid, x.pos, "%s is unavailable at entry", x.text)
 				}
 			}
@@ -118,7 +122,7 @@ func (l *logic) atom(x *expr, want types.Type) ir.Value {
 	if err := c.checkClause(e, &info, want); err != nil {
 		fail(invalid, x.pos, "contract expression: %v", err)
 	}
-	v := valueBuilder{info: &info, position: func(ast.Node) token.Position { return x.pos }, intrinsics: c.intrinsics}
+	v := valueBuilder{info: &info, imports: &l.binding.spec.imports, position: func(ast.Node) token.Position { return x.pos }, intrinsics: c.intrinsics}
 	return v.expr(e, c.locals)
 }
 

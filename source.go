@@ -37,7 +37,9 @@ var platformFile = regexp.MustCompile(`_(aix|android|darwin|dragonfly|freebsd|hu
 
 type binding struct {
 	name         string
-	sig          *types.Signature
+	sig          *types.Signature // contract types, including opaque models
+	concrete     *types.Signature // original Go objects, with receiver first
+	method       *types.Func
 	fn           *ast.FuncDecl
 	d            *declaration
 	spec         *specFile
@@ -67,6 +69,7 @@ func (s *source) specFor(file *ast.File) *specFile {
 		if sf.pkg != s.pkg.Name() {
 			fail(invalid, token.Position{}, "package mismatch in %s, expected %s", path, s.pkg.Name())
 		}
+		s.resolveImports(sf)
 	} else if s.override != "" {
 		for _, decl := range file.Decls {
 			if fn, ok := decl.(*ast.FuncDecl); ok && ordinary(fn) {
@@ -113,12 +116,27 @@ func (s *source) bind(name string) *binding {
 		fail(unsupported, pos, "variadic function")
 	}
 	sig = withReceiver(sig)
+	b := &binding{name: name, sig: sig, concrete: sig, fn: fn, d: d, file: file, spec: sf}
+	if fn.Recv != nil {
+		b.method = s.info.Defs[fn.Name].(*types.Func)
+	}
 	if d == nil || d.body != nil {
 		if !s.safety {
 			fail(invalid, pos, "no matching contract for %s in %s", name, s.contractPath(file))
 		}
-		return &binding{name: name, sig: sig, fn: fn, file: file, spec: sf, d: s.safetyContract(fn, sig), implicit: true}
+		if len(b.opaqueInputs()) != 0 {
+			fail(unsupported, pos, "opaque inputs require a written contract for %s", name)
+		}
+		b.implicit = true
+		b.d = s.safetyContract(fn, sig)
+		return b
 	}
+	s.bindContract(b, pos)
+	return b
+}
+
+func (s *source) bindContract(b *binding, pos token.Position) {
+	d, sig, name := b.d, b.sig, b.name
 	if len(d.params) != sig.Params().Len() {
 		fail(invalid, d.name.pos, "signature mismatch for %s at %s", name, pos)
 	}
@@ -126,27 +144,27 @@ func (s *source) bind(name string) *binding {
 		fail(invalid, d.name.pos, "result type mismatch for %s: expected %d results", name, sig.Results().Len())
 	}
 	for i, result := range d.results {
-		if !s.matches(result.ref, sig.Results().At(i).Type()) {
+		if !s.matches(b.spec, result.ref, sig.Results().At(i).Type()) {
 			fail(invalid, d.name.pos, "result type mismatch for %s at position %d", name, i+1)
 		}
 	}
 	for i, p := range d.params {
 		g := sig.Params().At(i)
-		if p.name != g.Name() || !s.matches(p.ref, g.Type()) {
+		if (b.fn != nil && p.name != g.Name()) || !s.matches(b.spec, p.ref, g.Type()) {
 			fail(invalid, d.name.pos, "parameter %d type or name mismatch for %s", i+1, name)
 		}
 	}
+	b.concrete = sig
+	b.sig = b.spec.modelSignature(b)
 	// A single explicit clause makes the whole footprint manual. In
 	// particular, never widen a region or infer permission to mutate.
-	b := &binding{name: name, sig: sig, fn: fn, d: d, file: file, spec: sf}
 	if len(d.borrows) == 0 {
 		copy := *d
-		for arg := range sig.Params().Variables() {
+		for arg := range b.sig.Params().Variables() {
 			checkDataType(arg.Type(), d.name.pos, true)
 			copy.readResources(s.pkg, arg.Type(), borrowPath{root: arg.Name()})
 		}
 		b.d = &copy
 		b.defaultReads = len(copy.borrows) > 0
 	}
-	return b
 }

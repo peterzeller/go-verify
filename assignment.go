@@ -58,6 +58,9 @@ func (v *valueBuilder) destination(lhs ast.Expr, env valueEnv) destination {
 		}
 		v.reject(base, "expected local or directly borrowed destination")
 	}
+	if v.spec.imports.model(v.info.TypeOf(id)) != nil {
+		v.reject(lhs, "opaque state can only change through a contracted call")
+	}
 	d.name = id
 	return d
 }
@@ -260,6 +263,16 @@ func (v *valueBuilder) returnValues(x *ast.ReturnStmt, env valueEnv) ir.Cmd {
 	case 1:
 		if cmd, ok := v.bufferOp(nil, token.RETURN, x.Results[0], env, nil); ok {
 			return cmd
+		}
+		// Returning the entire local record leaves no other owner in
+		// this frame. Every slice field still has to be live.
+		if id, ok := ast.Unparen(x.Results[0]).(*ast.Ident); ok {
+			for _, place := range v.buffers[v.info.ObjectOf(id)] {
+				if env.moved[place] {
+					v.reject(id, "return of moved buffer "+place.name())
+				}
+				v.allowed[id] = true
+			}
 		}
 		return v.evaluate(x.Results[0], env, true, func(val ir.Value) ir.Cmd { return v.finish(val, env) })
 	default:

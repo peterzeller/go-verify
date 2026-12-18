@@ -1,0 +1,46 @@
+package main
+
+import "go/scanner"
+import "go/token"
+
+// Remaining counts non-EOF Scan calls, including inserted semicolons.
+// Ready includes initialization and an error-free remaining scan.
+opaque scanner.Scanner {
+    Ready bool
+    Remaining int
+}
+opaque token.File {}
+
+pred ready(sc *scanner.Scanner) {
+    return sc != nil && sc.Ready && 0 <= sc.Remaining
+}
+
+extern func (sc *scanner.Scanner) Scan() (pos token.Pos, kind token.Token, text string) {
+    borrows write(sc)
+    requires ready(sc)
+    ensures ready(sc)
+    ensures kind != token.EOF implies sc.Remaining < old(sc.Remaining)
+    ensures kind == token.EOF implies text == ""
+}
+
+extern func (t token.Token) String() string {}
+extern func (f *token.File) PositionFor(pos token.Pos, adjusted bool) token.Position {
+    requires f != nil
+}
+
+func scanTokens(sc *scanner.Scanner, f *token.File) parser {
+    borrows write(sc)
+    borrows read(f)
+    requires ready(sc) && f != nil
+    requires sc.Remaining < 16777216
+    ensures result.at == 0
+    ensures len(result.toks) > 0
+    ensures result.toks[len(result.toks) - 1].text == ""
+    ensures result.toks[len(result.toks) - 1].tok == token.EOF
+    loop 1 {
+        invariant ready(sc)
+        invariant p.at == 0
+        invariant mathInt(len(p.toks)) + mathInt(sc.Remaining) < 16777216
+        decreases sc.Remaining
+    }
+}

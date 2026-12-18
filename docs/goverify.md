@@ -55,7 +55,7 @@ As soon as you specify a borrow, list all required permissions. A single `borrow
 | `requires p` | Callers establish `p` on entry. The body can assume it. |
 | `borrows read(xs)` | Supply any positive fractional share at each visible backing location. Reads preserve the share and the contents. Return exactly those resources. For pointer and map borrows see [permissions](values.md#permissions-and-entry-values). |
 | `borrows read(p.toks)` | Supply read access to a nested slice, map or pointer. Access through a pointer to reach the field requires its own borrow. |
-| `borrows write(p)` | Supply full permission to one writable parameter. For a slice this covers just the visible elements. A function that writes to caller data can have only one shared parameter. |
+| `borrows write(p)` | Supply full permission to one writable parameter. For a slice this covers just the visible elements. A write requires a single shared parameter except for [distinct opaque handles](external.md#opaque-state). |
 | `borrows read(xs[lo:hi])` | Supply a positive share at each backing slot in the half-open interval `[lo, hi)` relative to `xs`. |
 | `borrows write(xs[lo:hi])` | Supply full permission on that interval. Use `write(xs[:cap(xs)])` to include all spare slots. See [slice regions and aliases](values.md#slice-regions-and-aliases). |
 | `ensures p` | Prove `p` at each return. Parameters denote entry values except for a writable parameter, which denotes its final state. Refer to the result names declared in the contract or `result` for a single unnamed result. |
@@ -93,11 +93,27 @@ A region targets a slice parameter. Bounds are evaluated on entry with Go intege
 
 Lean checks `0 <= lo && lo <= hi && hi <= cap(xs)` whenever the declared `requires` clauses hold. An invalid region leaves a safety obligation. An empty region supplies no slots. You can combine read and write regions on one parameter. All views use the same permission ledger, so overlap never adds two shares together.
 
+### Imported functions and opaque state
+
+Declare imports and their contracts in the file that specifies the caller. For example, the [prefix example](../examples/external/prefix.goverify) uses a local alias.
+
+```text
+import str "strings"
+
+extern func str.HasPrefix(text, prefix string) bool {
+    ensures result implies len(prefix) <= len(text)
+}
+```
+
+An `extern func` declaration is an explicit assumption. It accepts `requires`, `ensures` and `borrows`. Use an imported receiver such as `extern func (sc *scanner.Scanner) Scan() (pos token.Pos, kind token.Token, text string)` for a method. Use `opaque scanner.Scanner { Remaining int }` to declare a logical observation of a borrowed pointer. A mutation requires `borrows write(sc)` and can relate the final observation to `old(sc.Remaining)`.
+
+The driver checks the Go signature and every used declaration stays visible as a conditional dependency. See [imported contracts](external.md) for type restrictions, the aliasing rules, the meaning of the assumptions and a [complete scanner proof](external.md#the-parsers-scanner-loop).
+
 ### Helpers
 
 Bind multiple results together with `index, found := Find(xs, target)` or assign existing variables with `index, found = Find(xs, target)`. In [Contains](../examples/flow/flow.go), `_, found := Find(xs, target)` discards the index. The callee still has to terminate and satisfy its entire contract. A caller can forward all the results with `return Find(xs, target)` or use a read-only call to supply the argument list of another helper.
 
-Call a same-package function or method in an assignment, local declaration, standalone call statement or direct return such as `return p.cur()`. Read-only calls can also appear inside expressions, including `if p.cur().text != s` and arguments to another helper. Each occurrence must satisfy the callee's preconditions and permissions. Calls on the right of `&&` or `||`, in loop tests and range sources, or in assignment targets are unsupported. Use a separate `if` to keep a conditional call under its guard.
+Call a local or [explicitly contracted imported](external.md) function or method in an assignment, local declaration, standalone call statement or direct return such as `return p.cur()`. Read-only calls can also appear inside expressions, including `if p.cur().text != s` and arguments to another helper. Each occurrence must satisfy the callee's preconditions and permissions. Calls on the right of `&&` or `||`, in loop tests and range sources, or in assignment targets are unsupported. Use a separate `if` to keep a conditional call under its guard.
 
 Helpers use the same supported types and contracts as their callers. A writing helper can receive the caller's writable parameter directly or an [owned local slice](values.md#ownership-and-moves). It can be a standalone statement, a direct return or the whole right side of a local binding or [multiple assignment](values.md#multiple-assignment) with independent destination indices. [MoveTwice](../examples/values/example.go) passes the updated point from one call to the next. Generate `Move` before checking `MoveTwice`. In the [helper example](../examples/helper), the caller assigns `m = smaller(m, xs[i])` and includes `assumes smaller`. The helper has its own contract.
 

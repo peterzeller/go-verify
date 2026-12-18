@@ -59,14 +59,27 @@ func (v *valueBuilder) callee(c *ast.CallExpr) (string, []ast.Expr) {
 		obj = v.info.Uses[f]
 	case *ast.SelectorExpr:
 		sel := v.info.Selections[f]
-		if sel == nil || sel.Kind() != types.MethodVal || len(sel.Index()) != 1 {
+		if sel == nil {
+			obj = v.info.Uses[f.Sel]
+			break
+		}
+		if sel.Kind() != types.MethodVal || len(sel.Index()) != 1 {
 			return "", nil
 		}
 		obj = sel.Obj()
 		args = slices.Concat([]ast.Expr{f.X}, args)
 	}
 	fn, ok := obj.(*types.Func)
-	if !ok || fn.Pkg() != v.pkg {
+	if !ok {
+		return "", nil
+	}
+	if fn.Pkg() != v.pkg {
+		if name := v.spec.imports.names[fn]; name != "" {
+			return name, args
+		}
+		if fn.Pkg() != nil {
+			v.reject(c, "missing extern func contract for "+fn.Pkg().Path()+"."+fn.Name())
+		}
 		return "", nil
 	}
 	// Interface selections have no concrete implementation to link.

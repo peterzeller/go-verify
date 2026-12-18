@@ -198,7 +198,7 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 	l := ir.Loop{State: v.fresh(), Counter: v.fresh(), Init: stateOf(objects, env)}
 	head := env.clone()
 	for i, obj := range objects {
-		head.values[obj] = project(ir.Value{Node: l.State}, i, obj.Type())
+		head.values[obj] = project(ir.Value{Node: l.State}, i, env.values[obj].Type)
 	}
 	logic := newLogic(v.source, v.binding, false)
 	logic.locals = map[string]ir.Value{}

@@ -12,6 +12,8 @@ go build -o go-verify .
 
 `prove` attempts a fresh automatic proof. For CI with saved proofs, use `generate` followed by `check`. The two paths apply the same Lean theorem audit. Both `generate` and `prove` refresh disposable files and create any missing proof templates under each package. They preserve existing proofs, including unfinished ones. Only run `check` and `test` on trusted projects. Lean elaboration can execute code and the property tester runs actual Go code, including initialization.
 
+In this repository the recursive example run includes [PrefixLength](../examples/external), whose proof depends on `strings.HasPrefix`. Adding the root package also includes the [scanner loop](external.md#the-parsers-scanner-loop). A successful check of either proof reports `CONDITIONAL` and returns 2 unless another failure takes priority. `generate` reports generated files separately.
+
 ## Choose a scope
 
 By default the command selects functions declared in matching `.goverify` files. Other declarations appear as `UNSPECIFIED`. This lets you verify one part of a larger project. A zero exit from a proof command covers the selected contracts and their dependencies. Check the counts before drawing conclusions about coverage.
@@ -67,7 +69,7 @@ The command continues after a failed target. A package that cannot be loaded or 
 See [missing Go and verification features](missing-features.md) to interpret unsupported declarations and identify the next proof obligations.
 
 - The loader uses `go/packages` with Go's module resolution and build selection. It selects active non-test files for one 64-bit build with cgo disabled. Directory patterns follow Go's package boundaries. They do not automatically include imported packages outside the pattern or traverse nested modules. A standalone directory without a module can still be checked.
-- The verifier rejects selected declarations with platform-specific filenames or build constraints. Resolving imports for type checking does not add verification rules for calls into other packages. Only direct same-package helper calls are modeled.
+- The verifier rejects selected declarations with platform-specific filenames or build constraints. A direct imported call requires a matching [external contract](external.md). It appears under `Assumes` even if both packages are selected. External declarations do not add verification targets. An opaque input needs a written contract even in safety mode.
 - By default a source file such as `pkg/a.go` takes contracts from `pkg/a.goverify`. With `--spec-dir contracts ./...` the corresponding file must be `contracts/pkg/a.goverify`. The override replaces adjacent discovery. Supply a matching file for each active source file with functions or methods in the selected packages. A package declaration alone is enough for a file with no explicit contracts.
 - The loader checks for stale or misplaced contracts in the package directories it visits. It ignores sidecars paired with test files and inactive Go files. Keep package names and function signatures synchronized.
 - The claim starts at function entry. It does not cover package initialization, other build configurations, environmental failures, callers outside the model or concurrent interference. The Go and contract translations, helper linking, model fidelity and toolchain remain trusted.

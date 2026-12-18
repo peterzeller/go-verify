@@ -107,11 +107,25 @@ func Bad() ([]int, []int) {
     buf := make([]int, 1)
     return buf, buf
 }
+func Whole() Buffer {
+    var b Buffer
+    b.Items = append(b.Items, 3)
+    return b
+}
+func Moved() Buffer {
+    var b Buffer
+    b.Items = append(b.Items, 3)
+    items := b.Items
+    _ = items
+    return b
+}
 func Stub() []int { panic("not implemented") }
 `)
 	s := load(dir, "")
 	s.safety = true
 	s.translate("Good")
+	s.translate("Whole")
+	expect(t, unsupported, "return of moved buffer b.Items", func() { s.translate("Moved") })
 	expect(t, unsupported, "duplicate return", func() { s.translate("Bad") })
 	if s.signature(s.bind("Stub")).Ownership != ir.NoOwnership {
 		t.Fatal("a stub cannot advertise a private result")

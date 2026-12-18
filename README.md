@@ -58,6 +58,8 @@ Omit `--func` and give a directory or a recursive pattern. By default all four c
 ./go-verify check ./...
 ```
 
+The example and repository checks include [imported library contracts](docs/external.md). Expect `CONDITIONAL` (exit 2) for `PrefixLength` and `scanTokens` when their proofs pass. Use `check` for the saved scanner proof.
+
 For a runtime safety audit, use `./go-verify prove --safety ./...`. This keeps all written contracts and also attempts to prove safe execution and termination for functions without a specification. It reports every unsupported declaration and returns nonzero for incomplete coverage. Try `./go-verify prove --safety --func gvBool ./internal/property/worker` for one supported function in the verifier itself. See [project commands and coverage](docs/projects.md) and [the self-verification roadmap](specs/self-verification.md).
 
 For a method, use the receiver type and method name. Try `./go-verify prove --func parser.eat .` to verify the parser’s conditional advance, including dependencies `parser.cur` and `parser.pop`. The [method guide](docs/methods.md#advancing-the-parser) explains the EOF precondition and why the receiver and token slice need separate permissions.
@@ -72,6 +74,7 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 | [Find and Contains](examples/flow/flow.goverify) | Return the first matching index and a success flag, prove absence on failure and use the flag in a caller |
 | [FirstPositive and Repeat](examples/flow/flow.go) | Use `break` and `continue` in indexed and nested range loops, return named results and check a duplicate witness |
 | [Swap and Mark](examples/flow/proofs) | Swap pointer fields and resolve overlapping writes to a slice in Go order |
+| [PrefixLength](examples/external) | Prove two bounds using a conditional contract for `strings.HasPrefix` |
 | [Min with a helper](examples/helper) | A conditional caller and a separately verified scalar helper |
 | [Higher-order First](examples/higher) | Inheritance of any predicate true of every entry value |
 | [Next](examples/overflow) | Signed wraparound and explicit conversion to mathematical integers |
@@ -88,6 +91,7 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 | [Collect and Pair](examples/ownership/ownership.go) | Grow a privately owned struct field through a helper and move it into a local |
 | [Reuse and ReadThenWrite](examples/ownership/ownership.goverify) | Preserve reserved capacity and alternate temporary read and write borrows |
 | [Reset](examples/ownership/ownership.go) | Move the result of a helper call and reuse the old name for a separate allocation |
+| [scanTokens](proofs/scanTokens.lean) | [Prove the scanner loop](docs/external.md#the-parsers-scanner-loop) under three explicit library assumptions, including progress on skipped semicolons |
 | [appendToken](proofs/appendToken.lean) | Put the parser's EOF sentinel last when the scanner supplies an empty-text token |
 | [Label, Put and Count](examples/values/example.goverify) | Distinguish missing keys from zero values, insert or replace entries, and increment a counter |
 | [Basic types](examples/values/primitives.go) | All Go basic types, including both aliases, with [contracts](examples/values/primitives.goverify) and [proofs](examples/values/proofs) |
@@ -246,11 +250,13 @@ The [helper example](examples/helper/example.goverify) explicitly declares `assu
 
 The proof of the caller covers any implementation satisfying the named helper contract. The Go driver links that premise to a separate successful check of the matching function. Without an explicit assumption, a missing helper proof blocks the caller. A separate unsupported function in a well-typed package needs no proof.
 
+For a function or method from a direct import, write an [`extern func` contract](docs/external.md) in the caller's specification. The driver checks the Go signature and reports the imported operation by package path. Its implementation remains an assumption even if the package is part of the same project run.
+
 | Exit code for `prove` and `check` | Meaning |
 | --- | --- |
 | 0 | Verified under the reported input contract and trust boundary |
 | 1 | Unproved or rejected proof |
-| 2 | Conditional on explicitly assumed helper contracts |
+| 2 | Conditional on assumed local or imported contracts |
 | 3 | Unsupported construct or dependency |
 | 4 | Invalid input or stale generation |
 | 5 | Tool failure |
@@ -259,8 +265,8 @@ The proof of the caller covers any implementation satisfying the named helper co
 
 This is an experimental sequential verifier. A result concerns the selected function at entry under its preconditions. It makes no claim about callers, package initialization, or concurrent interference.
 
-- Basic types, structs, pointers to structs, slices and maps share the same semantics for branches, indexed loops, slice ranges, helper calls and higher-order contracts. A function that writes to caller data can have only one shared parameter. Local slice buffers have a single owner. Map iteration, unrestricted aliases, recursion, global state and concurrency are outside the current model.
-- The package loader uses `go/packages` to resolve modules and type-check active non-test Go files for one 64-bit build with cgo disabled. Use portable packages. Selected functions with build constraints and platform-specific filenames are unsupported. Constant expressions must use literals and supported operators to avoid importing platform-specific values such as `strconv.IntSize`. Calls across package boundaries remain unsupported.
+- Basic types, structs, pointers to structs, slices and maps share the same semantics for branches, indexed loops, slice ranges, helper calls and higher-order contracts. A function that writes to caller data can have only one shared parameter, except for [distinct opaque handles](docs/external.md#opaque-state). Local slice buffers have a single owner. Map iteration, unrestricted aliases, recursion, global state and concurrency are outside the current model.
+- The package loader uses `go/packages` to resolve modules and type-check active non-test Go files for one 64-bit build with cgo disabled. Use portable packages. Selected functions with build constraints and platform-specific filenames are unsupported. Use literals and supported operators for constant expressions. [Imported named integer constants](docs/external.md#binding-and-scope) such as `token.EOF` use the value in the selected build. Imported calls require explicit contracts.
 - `int`, `uint` and `uintptr` are 64-bit words regardless of host. `mathInt(x) + 1` converts before adding. `mathInt(x + 1)` converts after machine addition. Explicit sizes such as `int32` remain unchanged.
 - [Lean semantics](lean/GoVerify.lean) use an inductive trace of control steps and pure expression evaluation with separate access and definedness checks. Reads require a positive fractional share. Writes require full permission. Floating-point and complex proofs rely on Lean's opaque float operations and the [rounding assumptions](docs/values.md#basic-types).
 - The translator, the match between the model and Go, helper linking, and the toolchain are trusted. [The audit](lean/Audit.lean) checks the required theorem and allows only `propext`, `Classical.choice`, and `Quot.sound` as transitive axioms. Lean proof files can execute code during elaboration. Only check trusted projects.

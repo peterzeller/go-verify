@@ -1,0 +1,12 @@
+package external
+
+import str "strings"
+
+extern func str.HasPrefix(text, prefix string) bool {
+    ensures result implies len(prefix) <= len(text)
+}
+
+func PrefixLength(text, prefix string) int {
+    ensures 0 <= result && result <= len(text)
+    ensures result == 0 || result == len(prefix)
+}

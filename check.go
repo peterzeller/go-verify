@@ -108,6 +108,10 @@ func (c *checker) check(name string) []string {
 	}
 	var open []string
 	for _, dep := range a.deps {
+		if a.binding.spec.imports.helpers[dep.name] != nil {
+			open = append(open, dep.name)
+			continue
+		}
 		var rest []string
 		d := diagnose(func() { rest = c.check(dep.name) })
 		if d.status != 0 {

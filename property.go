@@ -39,6 +39,9 @@ type observation struct {
 }
 
 func (s *source) adapter(b *binding) *property.Adapter {
+	if len(b.opaqueInputs()) != 0 {
+		fail(unsupported, b.d.name.pos, "native property testing cannot construct opaque inputs")
+	}
 	a := &property.Adapter{Contract: s.signature(b), Package: s.pkg}
 	add := func(pre bool, clauses []*expr, text []string) {
 		l := newLogic(s, b, !pre)
@@ -87,7 +90,7 @@ func (v *invocation) testProperties(name string) int {
 			return inconclusive
 		}
 	}
-	if len(b.d.assumes) > 0 {
+	if len(b.d.assumes) > 0 || len(b.spec.imports.helpers) > 0 {
 		fmt.Println("Testing actual helper bodies. Proof assumptions remain unchanged.")
 	}
 	if opts.differential {
