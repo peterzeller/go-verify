@@ -34,7 +34,7 @@ All supported types use this path. The same loop rule applies when an iteration 
 | Track slice views and local owners, translate allocation and growth | [allocation.go](../allocation.go) |
 | Represent typed expressions separately from control flow | [values.go](../internal/ir/values.go), [command.go](../internal/ir/command.go) |
 | Map nodes to Lean constructor applications and wrap long terms | [Lean printer](../internal/lean/values.go), [term layout](../internal/lean/print.go) |
-| Generate artifacts, rebuild modules and check helper dependencies | [generate.go](../generate.go), [check.go](../check.go), [lean_cache.go](../lean_cache.go) |
+| Generate artifacts, rebuild modules and check helper dependencies | [generate.go](../generate.go), [check.go](../check.go) |
 
 Go identifiers are resolved by `go/types` object identity. Each assignment binds a fresh local. Only values that can change across iterations need to travel around a loop. The other bindings remain available through the enclosing scope. Generated names use fresh IDs, so renaming a Go local does not change a Lean identifier.
 
@@ -52,7 +52,7 @@ For a read-only call in an expression, the translator emits an `ir.Call` with a 
 
 A nested borrow is an [IR field path](../internal/ir/values.go) of typed field positions. The [Lean printer](../internal/lean/permissions.go) projects its target from the entry snapshot and requests a separate share when its parent pointers are present. The expression guards still check every dereference. A nested field update rebuilds the containing value records and writes the outer snapshot. The loop and return conditions preserve the identities and view bounds of nested resources.
 
-For a [project run](projects.md), `go/packages` supplies typed syntax trees for the selected packages. The driver visits declarations in package and file order. It resets the map of checked helper names and their assumptions at each package boundary. Across runs, [incremental Lean builds](#incremental-lean-builds) reuse individual compiled modules. The driver determines the status of each function anew.
+For a [project run](projects.md), `go/packages` supplies typed syntax trees for the selected packages. The driver visits declarations in package and file order. It resets the helper proof cache at each package boundary. The first Lean check in a process compiles the embedded `GoVerify.lean` in a clean directory. The process keeps the compiled bytes in memory and writes a private copy for each traversal or differential runner. This saves repeated library builds when a test process runs many commands. It never uses a compiled library from the project or a previous process. Every generated program, proof and audit still compiles from source in a fresh directory.
 
 An implicit contract enters the same translation at signature checking. Empty logical clauses become `true`. Direct updates are identified by their destination objects, so assigning to a shadowing local cannot grant permission to write through a parameter. The body translator still enforces the supported destinations and alias restrictions. Lean still checks guards, progress, borrowed resources and the frame of a write.
 
@@ -205,23 +205,9 @@ Lean also has `bv_decide` for bit vectors. Its [SAT certificate path in 4.19](ht
 
 - `.goverify/Name/GoVerify.lean` is the embedded semantics and proof library. `Generated.lean` imports it and defines the specialized `program` and any helper contracts.
 - `proofs/Name.lean` imports `Generated` and proves `verified`. Generation creates a missing proof once. Use `go_auto program` for automatic proof search, `go_conditions program` to work on the combined goal, or `go_obligations program` to split the verification rule into named goals.
-- `check` compares the current translation and manifest with the generated files before looking up that function's Lean modules. Both commands use the same audit. [Audit.lean](../lean/Audit.lean) independently requires `verified` at `GV.TotalCorrect program` and checks its transitive axioms. Only `propext`, `Classical.choice` and `Quot.sound` are allowed.
+- `check` compares the current translation and manifest with the generated files, then compiles fresh modules. Both commands use the same audit. [Audit.lean](../lean/Audit.lean) independently requires `verified` at `GV.TotalCorrect program` and checks its transitive axioms. Only `propext`, `Classical.choice` and `Quot.sound` are allowed.
 
 Regenerate after a source edit and check the existing proof first. The [regeneration tests](../regeneration_test.go) cover temporary variables and changes to loop syntax. [The field update test](../values_test.go) checks the original proof after introducing a temporary and changing the assignment to `p.X += step`.
-
-## Incremental Lean builds
-
-Lean emits compiled `.olean` files. Its build tool Lake [tracks module imports](https://github.com/leanprover/lean4/blob/v4.19.0/src/lean/lake/Lake/Build/Module.lean) and [compares build traces](https://github.com/leanprover/lean4/blob/v4.19.0/src/lean/lake/Lake/Build/Common.lean) when deciding whether to rebuild. Here the driver invokes `lean` directly. Each function has a private directory with the same module names, so the driver tracks a fixed chain of dependencies.
-
-```text
-Lean toolchain → GoVerify → Generated → Proof → Audit
-```
-
-The [cache](../lean_cache.go) hashes the compiler, launcher, platform, pinned toolchain and installed Lean modules and shared libraries once per invocation. Hashing the entire installed Lean module tree covers transitive imports conservatively. Changing even an unused installed module can invalidate the cache. The driver controls `LEAN_PATH` and never imports compiled files from the project.
-
-Each SHA-256 input key includes the module name, exact source and preceding key bound to its compiled bytes. This includes the generated program in the audit key even if a proof changes its imports. On a hit, the driver verifies the object checksum against the input key and copies the bytes into the private directory. On a miss it publishes a complete object by atomic rename only after successful compilation. A failed audit leaves no successful audit entry. A compiled proof alone cannot establish verification.
-
-The private cache and toolchain must be trusted. See [incremental checks](projects.md#incremental-checks) for cache controls and external inputs. With the disk cache disabled, independent checks within one process can still share an in-memory build of the embedded library. Differential tests use that library and execute the model afresh.
 
 ## Concrete testing
 

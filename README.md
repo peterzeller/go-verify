@@ -43,9 +43,7 @@ A successful run prints `VERIFIED example.First (Go int = 64 bits)` for the firs
 | `generate` | Refresh the selected function’s generated files without invoking Lean. |
 | `check` | Check the saved proof and its dependencies against the current translation. Stale artifacts need regeneration. |
 
-`prove` and `generate` create a missing `proofs/Name.lean` once. **Existing proofs are preserved.** `prove` uses the built-in proof even if your saved file has unfinished edits. Use `check` to validate your edits or to run CI on committed proofs. The examples use `go_auto program` when it closes the proof. The [Lean proof style guide](docs/lean-proof-style.md) shows how to write a structured argument when goals remain. See the [Lean proving skill](.agents/skills/lean-proving/SKILL.md) for a scratch workflow.
-
-**Checks are incremental by default.** Rerun `check` after a proof edit. For a Go or contract edit, run `generate` first. Both `check` and `prove` reuse unchanged [Lean modules](docs/projects.md#incremental-checks) from a trusted local cache. Pass `--no-cache` to force a clean check.
+`prove` and `generate` create a missing `proofs/Name.lean` once. **Existing proofs are preserved.** `prove` always tries a fresh copy of the built-in proof, even if your saved file has unfinished edits. Use `check` to validate your edits or to run CI on committed proofs. The examples use `go_auto program` when it closes the proof. The [Lean proof style guide](docs/lean-proof-style.md) shows how to write a structured argument when goals remain. See the [Lean proving skill](.agents/skills/lean-proving/SKILL.md) for a scratch workflow.
 
 Lean’s built-in `grind` tactic provides SMT-style search. The verifier combines it with arithmetic, simplification and [checked lemmas for Go](docs/implementation.md#automatic-proofs). No Z3 installation is required. Search can leave open goals even when a contract is true. Both proof commands enforce the same theorem and axiom audit.
 

@@ -195,8 +195,7 @@ func Bound(s, p string) int {
 	spec := filepath.Join(dir, "prefix.goverify")
 	edit(t, spec, "ensures result implies len(prefix) <= len(text)", "")
 	expect(t, invalid, "stale", func() { run([]string{"check", "--func", "PrefixLength", dir}) })
-	c := checker{src: load(dir, ""), tmp: t.TempDir()}
-	installLibrary(c.tmp)
+	c := fixtureChecker(t, load(dir, ""))
 	expect(t, unproved, "lean Proof", func() { c.prove(c.src.translate("PrefixLength"), "PrefixLength", []byte(skeleton)) })
 	edit(t, spec, "string) bool {", "string) bool { requires len(text) > 0 ensures result implies len(prefix) <= len(text)")
 	c.src = load(dir, "")

@@ -1,0 +1,6 @@
+name = "goVerify"
+srcDir = "lean"
+defaultTargets = ["GoVerify"]
+
+[[lean_lib]]
+name = "GoVerify"

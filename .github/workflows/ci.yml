@@ -37,6 +37,21 @@ jobs:
           tar --zstd -xf "$archive" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/lean-$version-linux/bin" >> "$GITHUB_PATH"
 
+      # Keep .olean files and the traces Lake needs to validate their imports.
+      # Restore earlier builds in this suite even when a source file changes.
+      - name: Cache Lake builds
+        uses: actions/cache@v5
+        with:
+          path: |
+            .lake/build
+            .lake/checks/*/.lake/build
+          key: lake-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ matrix.suite }}-${{ github.sha }}
+          restore-keys: |
+            lake-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ matrix.suite }}-
+
+      - name: Build Lean library
+        run: lake --rehash build
+
       - name: Check Go code
         if: matrix.suite == 'remaining'
         run: go vet ./...
@@ -44,11 +59,12 @@ jobs:
       - name: Run test group
         env:
           SUITE: ${{ matrix.suite }}
+          GOVERIFY_TEST_LAKE: '1'
         run: |
           lean --version
           # Keep each top-level test and all its subtests together. The
           # complement includes new tests and packages automatically.
-          buffers='Test(AllocationProofs|OwnershipProofs|UnsafeValues|IncrementalCheck)'
+          buffers='Test(AllocationProofs|OwnershipProofs|UnsafeValues)'
           execution='Test(DifferentialExamples|ValueExamples|ProofSurvivesGoEdits)'
           control='Test(ParserAdvanceProofs|FlowProofs|EndToEnd|ExternalProofs)'
           case "$SUITE" in

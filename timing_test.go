@@ -14,11 +14,6 @@ import (
 // Only the root package runs Lean. Count failed proof attempts too, and
 // exclude the time a long-lived model worker spends waiting for Go.
 func TestMain(m *testing.M) {
-	// Exercise the real compiler regardless of the developer's cache. Tests
-	// for persistent reuse opt in with their own temporary directory.
-	if err := os.Setenv("GOVERIFY_CACHE", "off"); err != nil {
-		panic(err)
-	}
 	path := os.Getenv("GOVERIFY_TIMINGS")
 	if path == "" {
 		os.Exit(m.Run())

@@ -2,3 +2,4 @@
 **/.goverify/
 *.olean
 *.ilean
+/.lake/

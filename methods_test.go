@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -106,12 +105,7 @@ func TestParserMethodProof(t *testing.T) {
 		t.Skip("Lean integration")
 	}
 	s := load(".", "")
-	c := checker{src: s}
-	defer func() {
-		if c.tmp != "" {
-			os.RemoveAll(c.tmp)
-		}
-	}()
+	c := fixtureChecker(t, s)
 	const name = "parser.cur"
 	_, proof := s.paths(name)
 	user := []byte(contents(t, proof))

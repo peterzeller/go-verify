@@ -1,24 +1,17 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// Only the compiled library is shared between packages. Each traversal
-// re-translates the program and checks the theorem in a fresh directory.
 func TestAutomaticProofs(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Lean integration")
 	}
-	c := checker{automatic: true, visiting: map[string]bool{}}
-	defer func() {
-		if c.tmp != "" {
-			os.RemoveAll(c.tmp)
-		}
-	}()
+	c := fixtureChecker(t, nil)
+	c.automatic = true
 	for _, tc := range []struct{ pkg, name string }{
 		{"first", "First"}, {"values", "Move"}, {"values", "Replace"},
 		{"indexed", "Min"}, {"ranged", "Min"}, {"values", "MoveAll"},

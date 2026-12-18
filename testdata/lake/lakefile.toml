@@ -1,0 +1,11 @@
+name = "verification"
+defaultTargets = ["Audit"]
+
+# Each fixture lives in .lake/checks/<case> under the repository root.
+[[require]]
+name = "goVerify"
+path = "../../.."
+
+[[lean_lib]]
+name = "Audit"
+roots = ["Generated", "Proof", "Audit"]

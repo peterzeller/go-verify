@@ -90,8 +90,7 @@ func TestFlowProofs(t *testing.T) {
 		t.Skip("Lean integration")
 	}
 	src := load(fixture(t, "flow"), "")
-	c := checker{src: src, visiting: map[string]bool{}, checked: map[string][]string{}, tmp: t.TempDir()}
-	installLibrary(c.tmp)
+	c := fixtureChecker(t, src)
 	for _, fn := range []string{"Find", "Contains", "FirstPositive", "Swap", "Mark", "Repeat"} {
 		t.Run(fn, func(t *testing.T) {
 			src.generate(fn)

@@ -108,10 +108,8 @@ func TestAllocationProofs(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Lean integration")
 	}
-	c := checker{src: load(fixture(t, "allocation"), ""), tmp: t.TempDir()}
-	// All examples and their invalid neighbors share a single library build.
-	installLibrary(c.tmp)
-	testAliasProofs(t, &c)
+	c := fixtureChecker(t, load(fixture(t, "allocation"), ""))
+	testAliasProofs(t, c)
 	for _, name := range []string{"Zeros", "Pair", "Singleton", "Push", "Collect"} {
 		t.Run(name, func(t *testing.T) {
 			_, proof := c.src.paths(name)
