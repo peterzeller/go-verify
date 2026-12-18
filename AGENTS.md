@@ -14,6 +14,11 @@ This repository verifies selected Go functions against external contracts using 
 - For a trusted package, try `go-verify test --func NAME DIR` to find counterexamples before writing a proof. Replay the reported `--case` after an edit. The command executes actual Go code, including package initialization.
 - When changing a translation or operational rule, exercise `--differential` with a nearby failure case. Keep the Go worker independent of the body translation. A successful sample leaves the proof obligations unchanged. Report unsupported clauses and inconclusive runs.
 
+## Lean proof style
+
+- Use the [Lean proving skill](.agents/skills/lean-proving/SKILL.md) for Lean proof work and follow the [style guide](docs/lean-proof-style.md). For new proofs, keep `go_auto program` alone when it succeeds. Preserve existing user edits unless the task includes refactoring them.
+- State substantive intermediate claims with typed `have` blocks. Use `calc` for chains and finish with `exact` and named facts. Let automation close local claims. Use `simp only` when later steps need a particular form. Keep backward refinements short. See `GV.sound` and the [worked slice update](docs/lean-proof-style.md#a-slice-update).
+
 ## Proof automation
 
 - For [project checks](docs/projects.md), run `go-verify generate ./...` and `go-verify check ./...` to cover written contracts. Include `--safety` in both commands to attempt coverage of all declarations. Keep unsupported and conditional results visible. Track progress against the [self-verification plan](specs/self-verification.md).

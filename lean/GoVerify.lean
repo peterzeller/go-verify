@@ -19,34 +19,37 @@ def Join (l : Ledger) (p q r : Shares) :=
   Valid l r ∧ ∀ a, p a + q a = r a
 
 theorem split {l : Ledger} {p q : Shares} (v : Valid l p) (h : ∀ a, q a ≤ p a) :
-    Join l q (fun a => p a - q a) p := by
-  exact ⟨v, fun a => Nat.add_sub_of_le (h a)⟩
+    Join l q (fun a => p a - q a) p :=
+  ⟨v, fun a => Nat.add_sub_of_le (h a)⟩
 
 theorem recombine {l : Ledger} {p q r : Shares} (h : Join l p q r) :
     Valid l (fun a => p a + q a) ∧ (fun a => p a + q a) = r := by
-  have e := funext h.2
-  exact ⟨e.symm ▸ h.1, e⟩
+  obtain ⟨hValid, hSum⟩ := h
+  have hTotal : (fun a => p a + q a) = r := funext hSum
+  exact ⟨by simpa only [hTotal] using hValid, hTotal⟩
 
 theorem noDoubleWrite {l : Ledger} {p q r : Shares} (h : Join l p q r)
     (a : Loc) (readable : 0 < p a) : q a < l.capacity a := by
-  have := h.1 a
-  have := h.2 a
-  omega
+  obtain ⟨hCapacity, hSum⟩ := h
+  calc
+    q a < p a + q a    := Nat.lt_add_of_pos_left readable
+    _   = r a          := hSum a
+    _   ≤ l.capacity a := hCapacity a
 
 def word (n : Nat) : Word := BitVec.ofNat 64 n
+
 theorem signed_word {n : Nat} (h : n < wordLimit) : (word n).toInt = (n : Int) := by
-  rw [word, BitVec.toInt_ofNat, Int.bmod_eq_self_of_le] <;> omega
+  calc
+    (word n).toInt = (n : Int).bmod (2 ^ 64) := BitVec.toInt_ofNat n
+    _              = n := Int.bmod_eq_self_of_le (by omega) (by omega)
+
 theorem signed_inc {x : Word} (h : x.toInt < 9223372036854775807) :
     (x + 1).toInt = x.toInt + 1 := by
-  have lo : -wordLimit ≤ x.toInt := by
-    rw [BitVec.toInt_eq_msb_cond]
-    split
-    · rename_i h
-      rw [BitVec.msb_eq_decide] at h
-      simp at h
-      omega
-    · omega
-  rw [BitVec.toInt_add, Int.bmod_eq_self_of_le] <;> simp <;> omega
+  have hLower : -wordLimit ≤ x.toInt := BitVec.le_toInt x
+  calc
+    (x + 1).toInt = (x.toInt + (1#64).toInt).bmod (2 ^ 64) := BitVec.toInt_add x 1
+    _             = (x.toInt + 1).bmod (2 ^ 64) := by rw [BitVec.toInt_one (by decide)]
+    _             = x.toInt + 1 := Int.bmod_eq_self_of_le (by omega) (by omega)
 
 -- Recover the index from the guard and invariant. Proofs using this lemma
 -- do not need the translator's numeric store slots or word modulus.
@@ -56,8 +59,12 @@ theorem index_step {n : Nat} {i : Int} (fits : n < wordLimit)
     (i + 1).bmod 18446744073709551616 = i + 1 ∧
     (i + 1).toNat = i.toNat + 1 ∧
     (0 ≤ i + 1 ∧ i + 1 ≤ ↑n) := by
-  refine ⟨by omega, Int.bmod_eq_self_of_le (by omega) (by omega), by omega, ?_⟩
-  omega
+  have hIndex : i.toNat < n := by omega
+  have hNoWrap : (i + 1).bmod 18446744073709551616 = i + 1 :=
+    Int.bmod_eq_self_of_le (by omega) (by omega)
+  have hNext : (i + 1).toNat = i.toNat + 1 := by omega
+  have hBounds : 0 ≤ i + 1 ∧ i + 1 ≤ ↑n := by omega
+  exact ⟨hIndex, hNoWrap, hNext, hBounds⟩
 
 @[simp] theorem word_zero : word 0 = 0 := rfl
 @[simp] theorem word_one : word 1 = 1 := rfl
@@ -163,8 +170,15 @@ def subslice (s : Slice α) (lo hi : Int) : Expr (Slice α) :=
   if h : 0 ≤ lo ∧ lo ≤ hi ∧ hi.toNat ≤ s.capacity then
     .pure ⟨s.backing, s.id, s.offset + lo.toNat, hi.toNat - lo.toNat,
       s.capacity - lo.toNat, s.nil, by
-        obtain ⟨_,cap,bound,nil⟩ := s.fits
-        exact ⟨by omega, by omega, by omega, fun e => by have := nil e; omega⟩⟩
+        obtain ⟨_, hBacking, hLimit, hNil⟩ := s.fits
+        have hSize : hi.toNat - lo.toNat ≤ s.capacity - lo.toNat := by omega
+        have hEnd : s.offset + lo.toNat + (s.capacity - lo.toNat) ≤ s.backing.length := by
+          omega
+        have hCapacity : s.capacity - lo.toNat < wordLimit := by omega
+        have hEmpty : s.nil = true → s.capacity - lo.toNat = 0 := by
+          intro h
+          simp [hNil h]
+        exact ⟨hSize, hEnd, hCapacity, hEmpty⟩⟩
   else .guard False s
 
 -- A map has a single read capability. Nil maps have no entries. Keys in
@@ -334,50 +348,75 @@ theorem sound (w : World) (o : Calls) (c : Cmd α) (q : α → Prop) (k : Stack 
     (h : vc w o c q) : Finishes o c k := by
   induction c with
   | ret e =>
-    obtain ⟨ok,post⟩ := h
-    cases next _ post with
-    | done _ p => exact .done ok p
-    | pop _ p => exact .pop ok p
-  | bind e f ih => exact .bind h.1 (ih _ _ _ next h.2)
-  | branch e y n hy hn =>
-    cases he : eval e with
-    | true => exact .yes ⟨h.1,he⟩ (hy _ _ next (h.2.1 he))
-    | false => exact .no h.1 he (hn _ _ next (h.2.2 he))
-  | call id c a f ih =>
-    obtain ⟨ok,meets,access,pre,post⟩ := h
-    obtain ⟨r,returned,hr⟩ := meets _ access pre
-    exact .call ok returned (ih r _ _ next (post r hr))
-  | loop n s t i m b exit ih done =>
-    obtain ⟨init,step⟩ := h
-    suffices ∀ z j x, Inv (i j x) (m j x) → (eval (m j x)).toNat = z →
-        Finishes o (.loop j x t i m b exit) k from this _ n s init rfl
-    intro z
-    induction z using Nat.strongRecOn with
-    | ind z rec =>
-      intro j x inv hz
-      obtain ⟨ok,yes,no⟩ := step j x inv
-      cases he : eval (t j x) with
-      | false => exact .leave ok he (done _ _ _ next (no he))
-      | true =>
-        apply Finishes.enter ⟨ok,he⟩
-        refine ih _ _ _ _ ?_ (yes he)
-        intro r hr
-        apply Finishes.pop (by simp [safe])
-        cases r with
-        | inr a => exact next a hr
-        | inl u =>
-          obtain ⟨hu,dec⟩ := hr
-          have := hu.2.2
-          exact rec _ (by omega) _ u hu rfl
+    obtain ⟨hSafe, hPost⟩ := h
+    cases next _ hPost with
+    | done _ hFinal => exact .done hSafe hFinal
+    | pop _ hRest => exact .pop hSafe hRest
+  | bind e f ih =>
+    obtain ⟨hSafe, hContinue⟩ := h
+    have hRest : Finishes o (f (eval e)) k := ih _ _ _ next hContinue
+    exact .bind hSafe hRest
+  | branch e yes no ihYes ihNo =>
+    obtain ⟨hSafe, hYes, hNo⟩ := h
+    cases hGuard : eval e with
+    | true =>
+      have hThen : Finishes o yes k := ihYes _ _ next (hYes hGuard)
+      exact .yes ⟨hSafe, hGuard⟩ hThen
+    | false =>
+      have hElse : Finishes o no k := ihNo _ _ next (hNo hGuard)
+      exact .no hSafe hGuard hElse
+  | call id spec args f ih =>
+    obtain ⟨hSafe, hMeets, hBorrow, hPre, hContinue⟩ := h
+    obtain ⟨result, hReturned, hPost⟩ := hMeets _ hBorrow hPre
+    have hRest : Finishes o (f result) k := ih result _ _ next (hContinue result hPost)
+    exact .call hSafe hReturned hRest
+  | loop n s test inv measure body exit ihBody ihExit =>
+    obtain ⟨hInitial, hStep⟩ := h
+    have hTerminates : ∀ bound : Nat, ∀ j x, Inv (inv j x) (measure j x) →
+        (eval (measure j x)).toNat = bound →
+        Finishes o (.loop j x test inv measure body exit) k := by
+      intro bound
+      induction bound using Nat.strongRecOn with
+      | ind bound ihSmaller =>
+        intro j x hInv hBound
+        obtain ⟨hSafe, hEnter, hLeave⟩ := hStep j x hInv
+        cases hGuard : eval (test j x) with
+        | false =>
+          have hExit : Finishes o (exit x) k := ihExit x _ _ next (hLeave hGuard)
+          exact .leave hSafe hGuard hExit
+        | true =>
+          let resumeLoop := resume j test inv measure body exit
+          have hBody : Finishes o (body j x) (.push resumeLoop k) := by
+            -- Let the VC supply the dependent postcondition for the two return paths.
+            refine ihBody j x _ _ ?_ (hEnter hGuard)
+            intro result hResult
+            have hRest : Finishes o (resumeLoop result) k := by
+              cases result with
+              | inr a => exact next a hResult
+              | inl u =>
+                obtain ⟨hPreserved, hDecrease⟩ := hResult
+                have hNonnegative : 0 ≤ eval (measure (j + 1) u) := hPreserved.2.2
+                have hSmaller : (eval (measure (j + 1) u)).toNat < bound := by omega
+                exact ihSmaller _ hSmaller (j + 1) u hPreserved rfl
+            exact .pop (by simp [safe]) hRest
+          exact .enter ⟨hSafe, hGuard⟩ hBody
+    exact hTerminates _ n s hInitial rfl
 
 theorem verify (p : Program A B)
     (proof : ∀ w a o, Valid w.ledger w.own → p.spec.borrow w a → p.deps w o →
       safe (p.spec.pre w a) ∧ (eval (p.spec.pre w a) = true →
         vc w o (p.body w a) (fun r => claim (p.spec.post w a r)))) :
     TotalCorrect p := by
-  intro w a o valid access deps
-  obtain ⟨ok,h⟩ := proof w a o valid access deps
-  exact ⟨ok, fun pre => sound w o _ _ _ (fun r hr => .done (by simp [safe]) ⟨hr,access⟩) (h pre)⟩
+  intro w a o hValid hBorrow hDeps
+  obtain ⟨hPreSafe, hBody⟩ := proof w a o hValid hBorrow hDeps
+  let post := fun r => claim (p.spec.post w a r)
+  let final := Stack.halt (fun r => post r ∧ p.spec.borrow w a)
+  have hReturn : ∀ r, post r → Finishes o (.ret (.pure r)) final := by
+    intro r hPost
+    exact .done (by simp [safe]) ⟨hPost, hBorrow⟩
+  have hRun : eval (p.spec.pre w a) = true → Finishes o (p.body w a) final :=
+    fun hPre => sound w o _ post final hReturn (hBody hPre)
+  exact ⟨hPreSafe, hRun⟩
 
 end GV
 
@@ -443,8 +482,9 @@ register_simp_attr go_helpers
 namespace GV.Automation
 theorem maxSigned (x y : BitVec n) :
     (maxWord x y).toInt = max x.toInt y.toInt := by
-  unfold maxWord
-  split <;> omega
+  by_cases h : x.toInt < y.toInt
+  · simp [maxWord, h, Int.max_eq_right (Int.le_of_lt h)]
+  · simp [maxWord, h, Int.max_eq_left (Int.le_of_not_gt h)]
 
 theorem toNatMax (x y : Int) :
     (max x y).toNat = max x.toNat y.toNat := by omega
@@ -460,34 +500,35 @@ theorem borrowStart {w : World} {id offset size : Nat}
 
 -- Slice positions are nonnegative naturals until represented as Go ints.
 theorem wordEqZero {n : Nat} (fits : n < wordLimit) : (word n = 0#64) ↔ n = 0 := by
-  constructor
-  · intro h
-    have e := signed_word fits
-    rw [h] at e
-    simp at e
-    omega
-  · rintro rfl
-    rfl
+  have hForward : word n = 0#64 → n = 0 := by
+    intro hZero
+    have hSigned : (n : Int) = 0 := by
+      calc
+        (n : Int) = (word n).toInt := (signed_word fits).symm
+        _         = 0 := by simp [hZero]
+    exact Int.ofNat_inj.mp hSigned
+  exact ⟨hForward, fun h => by simp [h]⟩
 
 theorem wordSub {m n : Nat} (h : n ≤ m) : word (m - n) = word m - word n := by
-  have e : word m = word (m - n) + word n := by
-    unfold word
-    rw [← BitVec.ofNat_add, Nat.sub_add_cancel h]
-  rw [e, BitVec.add_sub_cancel]
+  have hSum : word (m - n) + word n = word m := by
+    simp only [word, ← BitVec.ofNat_add, Nat.sub_add_cancel h]
+  calc
+    word (m - n) = word (m - n) + word n - word n := (BitVec.add_sub_cancel _ _).symm
+    _            = word m - word n := by rw [hSum]
 
 -- Unify the value first. This selects either the existing witness in the
 -- invariant or the current index, then leaves just the bound for arithmetic.
 theorem indexMember {α : Type} {f : Nat → α} {x : α} {n i : Nat}
     (eq : f i = x) (hi : i < n) : ∃ j, j < n ∧ f j = x :=
-  ⟨i,hi,eq⟩
+  ⟨i, hi, eq⟩
 
 -- A witness also proves that the result inherits every common predicate.
 theorem indexPredicate {α : Type} {f : Nat → α} {x : α} {n : Nat} {P : α → Prop}
     (h : ∃ j, j < n ∧ f j = x) : (∃ j, j < n ∧ ¬ P (f j)) ∨ P x := by
-  obtain ⟨j,hj,rfl⟩ := h
-  by_cases hp : P (f j)
-  · exact Or.inr hp
-  · exact Or.inl ⟨j,hj,hp⟩
+  obtain ⟨j, hIndex, rfl⟩ := h
+  by_cases hPredicate : P (f j)
+  · exact Or.inr hPredicate
+  · exact Or.inl ⟨j, hIndex, hPredicate⟩
 
 -- Introduce size/capacity/backing facts from the actual slice projections
 -- in scope. Nested loop states become available after introducing binders.

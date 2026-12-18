@@ -1,10 +1,7 @@
 import Generated
 open GV
 
+set_option maxHeartbeats 1500000
+
 theorem verified : TotalCorrect program := by
-  go_verify program
-  intro h
-  apply Nat.pos_of_ne_zero
-  intro empty
-  rw [empty, GV.word_zero] at h
-  contradiction
+  go_auto program

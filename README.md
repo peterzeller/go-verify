@@ -43,7 +43,7 @@ A successful run prints `VERIFIED example.First (Go int = 64 bits)` for the firs
 | `generate` | Refresh the selected function’s generated files without invoking Lean. |
 | `check` | Check the saved proof and its dependencies against the current translation. Stale artifacts need regeneration. |
 
-`prove` and `generate` create a missing `proofs/Name.lean` once. **Existing proofs are preserved.** `prove` always tries a fresh copy of the built-in proof, even if your saved file has unfinished edits. Use `check` to validate your edits or to run CI on committed proofs. The examples keep their handwritten proofs for comparison.
+`prove` and `generate` create a missing `proofs/Name.lean` once. **Existing proofs are preserved.** `prove` always tries a fresh copy of the built-in proof, even if your saved file has unfinished edits. Use `check` to validate your edits or to run CI on committed proofs. The examples use `go_auto program` when it closes the proof. The [Lean proof style guide](docs/lean-proof-style.md) shows how to write a structured argument when goals remain. See the [Lean proving skill](.agents/skills/lean-proving/SKILL.md) for a scratch workflow.
 
 Lean’s built-in `grind` tactic provides SMT-style search. The verifier combines it with arithmetic, simplification and [checked lemmas for Go](docs/implementation.md#automatic-proofs). No Z3 installation is required. Search can leave open goals even when a contract is true. Both proof commands enforce the same theorem and axiom audit.
 
@@ -144,7 +144,7 @@ func First(xs []int) int {
 
 1. In the package directory run `go-verify prove --func First .`. Inspect the translated program in `.goverify/First/Generated.lean` if needed.
 2. An `UNPROVED` result includes source locations, contract clauses and Lean’s diagnostic. For example, removing `borrows read(xs)` leaves a permission goal for the first element. If you suspect a bug, try `go-verify test --func First .` on a trusted package.
-3. For a valid contract with open goals, edit `proofs/First.lean`. Add proof steps after `go_auto program`, then run `go-verify check --func First .`. You can also use `go_conditions program` to work on the combined goal or `go_obligations program` for the individual rules. The [handwritten proof](examples/first/proofs/First.lean) uses the length precondition and read permission. See [finishing an open goal](docs/implementation.md#finishing-an-open-goal) for a one-line manual step after automation.
+3. For a valid contract with open goals, edit `proofs/First.lean`. Add proof steps after `go_auto program`, then run `go-verify check --func First .`. You can also use `go_conditions program` to work on the combined goal or `go_obligations program` for the individual rules. The [saved proof](examples/first/proofs/First.lean) discharges both obligations automatically. See [finishing an open goal](docs/implementation.md#finishing-an-open-goal) for a one-line manual step after automation.
 
 Commit your proof and specification. Generated files are disposable.
 

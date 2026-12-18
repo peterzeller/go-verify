@@ -94,11 +94,13 @@ In [MoveAll](../examples/values/example.go), `points[i].X += delta` selects one 
 
 The loop invariant describes two parts of the slice. Before `completed`, X has increased by the requested delta. From `completed` onward, X still has its entry value. Y is unchanged throughout. The proof splits on whether the observed index is the one written, uses the list update rules and derives the final property when the counter reaches the original length.
 
+For a structured reading of the loop case of `GV.sound` and a worked proof of a slice update, see the [Lean proof style guide](lean-proof-style.md).
+
 ## Automatic proofs
 
 `go-verify prove` translates the selected function and asks Lean to check the [built-in proof](../lean/Proof.lean.tmpl). No Go code from the package or saved user proof is run by this command. The driver tries the same procedure recursively for direct helpers. Use `check` to combine automatic and hand-finished files.
 
-The proof is ordinary Lean.
+When automation closes the theorem, the saved proof needs only one tactic.
 
 ```lean
 import Generated

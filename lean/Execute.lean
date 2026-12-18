@@ -24,15 +24,14 @@ private def sweep (all : Bool) (body : Nat → Expr Bool)
   | n+1 => do
     let a ← sweep all body visit n
     let b ← visit n
-    have sa := a.ok
-    have ea := a.agrees
-    have eb := b.agrees
-    return ⟨if all then a.val && b.val else a.val || b.val, by
-      simp only [safe, Nat.forall_lt_succ_right] at sa ⊢
-      exact ⟨sa,b.ok⟩, by
-      apply Bool.eq_iff_iff.mpr
-      cases all <;> simp [eval, Nat.forall_lt_succ_right, Nat.exists_lt_succ_right,
-        ← ea, ← eb]⟩
+    let result := if all then a.val && b.val else a.val || b.val
+    have hSafe : safe (.bounded all (n + 1) body) := by
+      simpa only [safe, Nat.forall_lt_succ_right] using And.intro a.ok b.ok
+    have hAgrees : eval (.bounded all (n + 1) body) = result := by
+      rw [Bool.eq_iff_iff]
+      cases all <;> simp [eval, result, Nat.forall_lt_succ_right, Nat.exists_lt_succ_right,
+        ← a.agrees, ← b.agrees]
+    return ⟨result, hSafe, hAgrees⟩
 
 def compute : (e : Expr α) → Except Fault (Value e)
   | .pure x => .ok ⟨x, by simp [safe], by simp [eval]⟩
@@ -110,41 +109,46 @@ def run (fuel : Nat) (prev : Option Int) (c : Cmd α) : Except Fault (Execution 
     | .ret e => do
       let v ← compute e
       return ⟨v.val, none, fuel, by
-        intro o k h
-        cases h with
-        | done _ post => exact .done v.ok (by rw [v.agrees]; exact post)
-        | pop _ rest => exact .pop v.ok (by rw [v.agrees]; exact rest)⟩
+        intro o k hReturn
+        cases hReturn with
+        | done _ hPost => exact .done v.ok (by simpa only [v.agrees] using hPost)
+        | pop _ hRest => exact .pop v.ok (by simpa only [v.agrees] using hRest)⟩
     | .bind e k => do
       let v ← compute e
       let r ← run fuel none (k v.val)
-      return ⟨r.result, r.issue, r.remaining, fun o s h =>
-        .bind v.ok (by rw [v.agrees]; exact r.sound o s h)⟩
+      return ⟨r.result, r.issue, r.remaining, by
+        intro o s hReturn
+        have hRest : Finishes o (k (eval e)) s := by
+          simpa only [v.agrees] using r.sound o s hReturn
+        exact .bind v.ok hRest⟩
     | .branch e y n => do
       let v ← compute e
-      if h : v.val = true then
+      if hGuard : v.val = true then
         let r ← run fuel none y
-        return ⟨r.result, r.issue, r.remaining, fun o s p =>
-          .yes ⟨v.ok,v.agrees.trans h⟩ (r.sound o s p)⟩
+        return ⟨r.result, r.issue, r.remaining, fun o s hReturn =>
+          .yes ⟨v.ok, v.agrees.trans hGuard⟩ (r.sound o s hReturn)⟩
       else
         let r ← run fuel none n
-        return ⟨r.result, r.issue, r.remaining, fun o s p =>
-          .no v.ok (v.agrees.trans (by simpa using h)) (r.sound o s p)⟩
+        return ⟨r.result, r.issue, r.remaining, fun o s hReturn =>
+          .no v.ok (v.agrees.trans (by simpa using hGuard)) (r.sound o s hReturn)⟩
     | .call .. => .error .unsupported
     | .loop j x t inv m b exit => do
       let v ← compute (t j x)
       let (issue,last) := observe j (inv j x) (m j x) prev
-      if h : v.val = true then
+      if hGuard : v.val = true then
         let step ← run fuel none (b j x)
         let r ← run (min fuel step.remaining) last (resume j t inv m b exit step.result)
         return ⟨r.result, issue <|> step.issue <|> r.issue, r.remaining, by
-          intro o s p
-          apply Finishes.enter ⟨v.ok,v.agrees.trans h⟩
-          apply step.sound
-          exact .pop (by simp [safe]) (r.sound o s p)⟩
+          intro o s hReturn
+          let resumeLoop := resume j t inv m b exit
+          have hRest : Finishes o (resumeLoop step.result) s := r.sound o s hReturn
+          have hBody : Finishes o (b j x) (.push resumeLoop s) :=
+            step.sound o _ (.pop (by simp [safe]) hRest)
+          exact .enter ⟨v.ok, v.agrees.trans hGuard⟩ hBody⟩
       else
         let r ← run fuel none (exit x)
-        return ⟨r.result, issue <|> r.issue, r.remaining, fun o s p =>
-          .leave v.ok (v.agrees.trans (by simpa using h)) (r.sound o s p)⟩
+        return ⟨r.result, issue <|> r.issue, r.remaining, fun o s hReturn =>
+          .leave v.ok (v.agrees.trans (by simpa using hGuard)) (r.sound o s hReturn)⟩
 termination_by fuel
 decreasing_by all_goals omega
 

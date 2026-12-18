@@ -1,6 +1,7 @@
 import Generated
 open GV
 
+set_option maxHeartbeats 1500000
+
 theorem verified : TotalCorrect program := by
-  go_verify program
-  exact BitVec.mul_two
+  go_auto program
