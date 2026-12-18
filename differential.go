@@ -31,8 +31,8 @@ type modelReply struct {
 }
 
 func compileRunner(dir string) {
-	write(filepath.Join(dir, "lean-toolchain"), toolchain)
-	for _, m := range []struct{ name, src string }{{"GoVerify", library}, {"Execute", evaluator}, {"Runner", modelRunner}} {
+	installLibrary(dir)
+	for _, m := range []struct{ name, src string }{{"Execute", evaluator}, {"Runner", modelRunner}} {
 		write(filepath.Join(dir, m.name+".lean"), m.src)
 		compile(dir, m.name, failure)
 	}

@@ -273,12 +273,15 @@ func TestPermissionLemmas(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Lean integration")
 	}
+	// A damaged copy from an earlier traversal must not affect the next
+	// one. Keep the first directory alive so a shared link would be visible.
+	first := t.TempDir()
+	installLibrary(first)
+	write(filepath.Join(first, "GoVerify.olean"), "invalid module")
 	dir := t.TempDir()
-	write(filepath.Join(dir, "lean-toolchain"), toolchain)
-	write(filepath.Join(dir, "GoVerify.lean"), library)
 	write(filepath.Join(dir, "PermissionTests.lean"), contents(t, "lean/PermissionTests.lean"))
 	expect(t, verified, "", func() {
-		compile(dir, "GoVerify", failure)
+		installLibrary(dir)
 		compile(dir, "PermissionTests", failure)
 	})
 }

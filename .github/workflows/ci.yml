@@ -9,8 +9,12 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: Go and Lean tests
+  suites:
+    name: Tests (${{ matrix.suite }})
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [buffers, execution, remaining]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -34,9 +38,34 @@ jobs:
           echo "$RUNNER_TEMP/lean-$version-linux/bin" >> "$GITHUB_PATH"
 
       - name: Check Go code
+        if: matrix.suite == 'remaining'
         run: go vet ./...
 
-      - name: Run full test suite
+      - name: Run test group
+        env:
+          SUITE: ${{ matrix.suite }}
         run: |
           lean --version
-          go test -count=1 -timeout 30m -v ./...
+          # Keep each top-level test and all its subtests together. The
+          # complement includes new tests and packages automatically.
+          buffers='Test(ParserAdvanceProofs|AllocationProofs|OwnershipProofs|ValueExamples)'
+          execution='Test(DifferentialExamples|AutomaticProofs|ExternalProofs|FlowProofs|UnsafeValues)'
+          case "$SUITE" in
+            buffers)   filter=(-run "^$buffers$") ;;
+            execution) filter=(-run "^$execution$") ;;
+            remaining) filter=(-skip "^($buffers|$execution)$") ;;
+            *) exit 1 ;;
+          esac
+          go test -count=1 -timeout 30m -v "${filter[@]}" ./...
+
+  # Preserve the original check name for branch protection.
+  test:
+    name: Go and Lean tests
+    needs: suites
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every test group
+        env:
+          RESULT: ${{ needs.suites.result }}
+        run: test "$RESULT" = success

@@ -91,9 +91,7 @@ func TestFlowProofs(t *testing.T) {
 	}
 	src := load(fixture(t, "flow"), "")
 	c := checker{src: src, visiting: map[string]bool{}, checked: map[string][]string{}, tmp: t.TempDir()}
-	write(filepath.Join(c.tmp, "lean-toolchain"), toolchain)
-	write(filepath.Join(c.tmp, "GoVerify.lean"), library)
-	compile(c.tmp, "GoVerify", failure)
+	installLibrary(c.tmp)
 	for _, fn := range []string{"Find", "Contains", "FirstPositive", "Swap", "Mark", "Repeat"} {
 		t.Run(fn, func(t *testing.T) {
 			src.generate(fn)

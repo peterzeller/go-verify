@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 // A separate module checks the expected type independently of the proof
@@ -49,16 +50,36 @@ func compile(dir, mod string, status int, imports ...string) {
 	}
 }
 
-// Compile the library once per traversal, but keep each theorem, program
-// and audit in a fresh directory. Helpers cannot inherit a caller's files.
+// The embedded library imports only Lean and is fixed for the life of
+// the process. Compile it from source once, even when a test process runs
+// many independent CLI invocations. Never load a cached module from a project.
+var compiledLibrary = sync.OnceValue(func() []byte {
+	dir, err := os.MkdirTemp("", "go-verify-library-")
+	must(err)
+	defer os.RemoveAll(dir)
+	write(filepath.Join(dir, "lean-toolchain"), toolchain)
+	write(filepath.Join(dir, "GoVerify.lean"), library)
+	compile(dir, "GoVerify", failure)
+	data, err := os.ReadFile(filepath.Join(dir, "GoVerify.olean"))
+	must(err)
+	return data
+})
+
+// Each traversal gets its own copy. A proof or runner cannot change the
+// in-memory library or leave files on a subsequent traversal's import path.
+func installLibrary(dir string) {
+	write(filepath.Join(dir, "lean-toolchain"), toolchain)
+	must(os.WriteFile(filepath.Join(dir, "GoVerify.olean"), compiledLibrary(), 0600))
+}
+
+// Compile each program, theorem and audit in a fresh directory. Helpers
+// cannot inherit a caller's files.
 func (c *checker) prove(a artifact, proof string, user []byte) {
 	if c.tmp == "" {
 		dir, err := os.MkdirTemp("", "go-verify-")
 		must(err)
 		c.tmp = dir
-		write(filepath.Join(dir, "lean-toolchain"), toolchain)
-		write(filepath.Join(dir, "GoVerify.lean"), library)
-		compile(dir, "GoVerify", failure)
+		installLibrary(dir)
 	}
 	dir, err := os.MkdirTemp(c.tmp, "proof-")
 	must(err)

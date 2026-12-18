@@ -149,9 +149,7 @@ func TestOwnershipProofs(t *testing.T) {
 		t.Skip("Lean integration")
 	}
 	c := checker{src: load(fixture(t, "ownership"), ""), visiting: map[string]bool{}, checked: map[string][]string{}, tmp: t.TempDir()}
-	write(filepath.Join(c.tmp, "lean-toolchain"), toolchain)
-	write(filepath.Join(c.tmp, "GoVerify.lean"), library)
-	compile(c.tmp, "GoVerify", failure)
+	installLibrary(c.tmp)
 	for _, name := range []string{"First", "SetFirst", "Push", "Collect", "Pair", "Reuse", "ReadThenWrite", "Reset"} {
 		c.src.generate(name)
 	}

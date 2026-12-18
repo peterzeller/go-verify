@@ -196,9 +196,7 @@ func Bound(s, p string) int {
 	edit(t, spec, "ensures result implies len(prefix) <= len(text)", "")
 	expect(t, invalid, "stale", func() { run([]string{"check", "--func", "PrefixLength", dir}) })
 	c := checker{src: load(dir, ""), tmp: t.TempDir()}
-	write(filepath.Join(c.tmp, "lean-toolchain"), toolchain)
-	write(filepath.Join(c.tmp, "GoVerify.lean"), library)
-	compile(c.tmp, "GoVerify", failure)
+	installLibrary(c.tmp)
 	expect(t, unproved, "lean Proof", func() { c.prove(c.src.translate("PrefixLength"), "PrefixLength", []byte(skeleton)) })
 	edit(t, spec, "string) bool {", "string) bool { requires len(text) > 0 ensures result implies len(prefix) <= len(text)")
 	c.src = load(dir, "")

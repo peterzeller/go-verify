@@ -110,9 +110,7 @@ func TestAllocationProofs(t *testing.T) {
 	}
 	c := checker{src: load(fixture(t, "allocation"), ""), tmp: t.TempDir()}
 	// All examples and their invalid neighbors share a single library build.
-	write(filepath.Join(c.tmp, "lean-toolchain"), toolchain)
-	write(filepath.Join(c.tmp, "GoVerify.lean"), library)
-	compile(c.tmp, "GoVerify", failure)
+	installLibrary(c.tmp)
 	testAliasProofs(t, &c)
 	for _, name := range []string{"Zeros", "Pair", "Singleton", "Push", "Collect"} {
 		t.Run(name, func(t *testing.T) {

@@ -275,6 +275,8 @@ This is an experimental sequential verifier. A result concerns the selected func
 
 GitHub Actions runs `go vet` and the full test suite on pull requests and pushes to `main`. The [workflow](.github/workflows/ci.yml) reads the Go and Lean versions from `go.mod` and `lean-toolchain`. When upgrading Lean, update the Linux archive checksum in the workflow too.
 
+Three jobs run concurrently. Two select groups of expensive top-level tests. The third runs `go vet` and every test outside those groups, including new tests. The **Go and Lean tests** check requires all three to pass. To rebalance the groups, use the elapsed times in the verbose test logs and keep the two selectors disjoint. The same tests run locally with the commands below.
+
 ```sh
 go vet ./...
 go test -short ./...
