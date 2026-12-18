@@ -4,6 +4,8 @@ package ir
 // in a contract or as an operand. Calls carry an explicit continuation.
 type Cmd interface{ command() }
 
+// Reject has no successor and no successful execution.
+type Reject struct{}
 type Return struct{ Result Value }
 type Bind struct {
 	ID   Local
@@ -30,6 +32,7 @@ type Loop struct {
 	Body, Exit                     Cmd
 }
 
+func (Reject) command() {}
 func (Return) command() {}
 func (Bind) command()   {}
 func (If) command()     {}

@@ -240,6 +240,7 @@ type declaration struct {
 	write             string
 	result            *typeRef
 	assumes           map[string]token.Position
+	unreachable       map[string]token.Position
 	loops             []*loopSpec
 }
 
@@ -416,10 +417,20 @@ func (p *parser) contract(d *declaration, data []byte) {
 			}
 			d.borrows = append(d.borrows, path)
 			p.want(")")
-		case "assumes":
+		case "assumes", "unreachable":
 			a := p.name()
 			if p.eat(".") {
 				a.text += "." + p.name().text
+			}
+			if t.text == "unreachable" {
+				if d.unreachable == nil {
+					d.unreachable = map[string]token.Position{}
+				}
+				if _, ok := d.unreachable[a.text]; ok {
+					fail(invalid, a.pos, "duplicate unreachable %s", a.text)
+				}
+				d.unreachable[a.text] = a.pos
+				continue
 			}
 			if _, ok := d.assumes[a.text]; ok {
 				fail(invalid, a.pos, "duplicate assumption")

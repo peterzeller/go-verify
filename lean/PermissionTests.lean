@@ -32,6 +32,10 @@ example : (word (wordLimit - 1) + 1).toInt = -wordLimit := by decide
 example : (word (wordLimit - 1)).toInt + 1 = wordLimit := by decide
 
 -- Exercise the operational rules directly, without vc or verify.
+example (o : Calls) (k : Stack α) : ¬ Finishes o .reject k := by
+  intro hRun
+  cases hRun
+
 example (o : Calls) : ¬ Finishes o (.ret (.guard False ())) (.halt fun _ => True) := by
   intro hRun
   cases hRun with

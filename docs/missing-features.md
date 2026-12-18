@@ -1,8 +1,8 @@
 # Missing Go and verification features
 
-This inventory describes the limits of `prove` and `check` after the [parser cursor proof](../specs/self-verification.md#methods-and-nested-state). Go can parse and type-check a package even when the verifier cannot model some of its functions. The [native property tester](testing.md) can also execute a wider range of Go bodies than Lean can verify.
+This inventory describes the limits of `prove` and `check` after the [parser cursor proofs](../specs/self-verification.md#advancing-the-parser). Go can parse and type-check a package even when the verifier cannot model some of its functions. The [native property tester](testing.md) can also execute a wider range of Go bodies than Lean can verify.
 
-The verifier now proves [`(*parser).cur`](../proofs/parser.cur.lean) under its [contract](../parser.goverify). Its callers expose further gaps. For example, `pop` calls a variadic diagnostic helper and `eat` uses a method call inside a comparison.
+The verifier proves [`cur`](../proofs/parser.cur.lean), [`pop`](../proofs/parser.pop.lean) and [`eat`](../proofs/parser.eat.lean) under their [contracts](../parser.goverify). The caller must supply a valid cursor. Construction of the token buffer and handling malformed input remain open.
 
 ## Go language features
 
@@ -11,7 +11,7 @@ The verifier now proves [`(*parser).cur`](../proofs/parser.cur.lean) under its [
 | Methods | [Value and pointer receivers](methods.md), direct calls, checked pointer dereference for a value method | Implicit address-taking, promoted methods, method values and method expressions |
 | Structs and pointers | Finite nested structs, value equality for reference-free records, slice, map and pointer fields, nested value updates | Recursive data, embedded and blank fields, promoted selectors, general address-taking and dereferencing, pointer identity and equality of structs containing pointers |
 | Functions and results | Package functions with zero or one result and explicit value returns | Multiple results such as `(T, error)`, named result variables with bare returns, variadic arguments and generic functions |
-| Calls | Direct same-package helpers and methods in assignments, statements and returns | Cross-package calls, calls inside larger expressions such as `p.cur().text`, recursion, function values, closures and captured variables |
+| Calls | Direct same-package calls and read-only calls inside expressions such as `p.cur().text` | Calls on short-circuit right operands, loop tests, range sources or assignment targets, nested writes, cross-package calls, recursion, function values, closures and captured variables |
 | Interfaces and dynamic types | Statically known supported value types | Interfaces including `any` and `error`, dynamic dispatch, typed nils in interfaces, assertions, type switches and reflection |
 | Arrays and slices | Existing slices, indexing, two-index slicing, length, capacity and direct element writes | Arrays, slice literals, `make`, `new`, `append`, `copy`, `clear`, three-index slicing and conversions between slices and arrays |
 | Maps | Existing maps with boolean, integer or string keys, lookup, `v, ok := m[k]`, length and direct writes | Construction, `delete`, `clear`, iteration, other comparable key types and reference-containing values |
@@ -34,7 +34,7 @@ See the [type and operation reference](values.md), [signature checks](../source.
 | Termination and automation | Lean checks user-supplied loop measures, fixed slice range progress and automatically solved goals | Inference of nontrivial loop invariants and measures, well-founded proofs for recursive and mutually recursive calls, and reuse of those proofs across a call cycle |
 | Specification language | File-local nonrecursive predicates, predicate parameters, quantification over predicates, slice elements and indices | Shared and recursive logical definitions, quantification over map entries, and reusable specifications for linked or recursive data structures |
 | Library and dependency proofs | The driver links same-package helper and method proofs and reports explicit unresolved assumptions | Cross-package linking, contracts for standard and third-party libraries, and an inventory of trusted external operations and their possible failures |
-| Errors and recovery | Normal termination requires all modeled runtime guards to hold, including bounds, nil checks and integer division guards | Separate normal, error and panic outcomes, specifications for deferred cleanup and recovery, and a proof that expected diagnostics cannot mask unexpected panics |
+| Errors and recovery | Normal termination requires all modeled runtime guards to hold, including bounds, nil checks and integer division guards. [Marked call sites](goverify.md#unreachable-calls) must be proved unreachable | Separate normal, error and panic outcomes, specifications for deferred cleanup and recovery, and a proof that expected diagnostics cannot mask unexpected panics |
 | Whole-program safety | Project commands enumerate declarations and check individual functions under their contracts | Reachability from entry points, global invariants, safe initialization, discharge of all input assumptions at real call sites and a stated boundary for I/O, subprocesses and resource limits |
 | Concurrency proofs | Checked lemmas for splitting and recombining shares | Permission transfer between goroutines, synchronization invariants, interference checks and explicit guarantees for races, deadlocks and progress |
 | Specification testing | Generated inputs, shrinking, replay, strength probes and bounded Go–Lean comparison | General checks for inconsistent preconditions and vacuous proofs, better input generation for narrow domains, and explicit test strategies for higher-order clauses that cannot be exhaustively sampled |
@@ -44,7 +44,7 @@ The [Lean architecture](implementation.md), [contract reference](goverify.md) an
 
 ## Suggested implementation order
 
-1. **Advance and construct the token stream.** Verify `pop` and `eat` under explicit conditions for the EOF sentinel. Model allocation and `append` so [`parseSpec`](../parser.go) can establish those conditions. Track the deliberate EOF diagnostic separately.
+1. **Construct the token stream.** Model allocation and `append` so [`parseSpec`](../parser.go) can establish the [cursor invariant](methods.md#advancing-the-parser), including the EOF sentinel. Track the deliberate EOF diagnostic separately.
 2. **Traverse typed trees.** Add switches, assertions, interfaces, multiple results and recursive termination. Use [the expression translator](../value_translate.go) to exercise them together.
 3. **Reach the CLI.** Link imported contracts and account for initialization, external failures and [diagnostic recovery](../main.go). State which assumptions remain at the program boundary.
 

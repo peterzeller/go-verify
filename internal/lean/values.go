@@ -413,6 +413,8 @@ type Links []Linked
 func (links Links) command(e ir.Cmd) term {
 	command := links.command
 	switch x := e.(type) {
+	case ir.Reject:
+		return atom("Cmd.reject")
 	case ir.Call:
 		if links != nil {
 			target := links[x.ID]

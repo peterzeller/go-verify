@@ -84,6 +84,7 @@ def observeCase [Codec A] [Codec B] (p : Program A B) (words : List Nat) : Reply
   | .ok b => if !b.val then return {kind := "discarded"}
   match run 4096 none (p.body world a) with
   | .error .guard => return {kind := "panic"}
+  | .error .rejected => return {kind := "unreachable"}
   | .error .fuel => return {kind := "fuel"}
   | .error .unsupported => return {kind := "unsupported"}
   | .ok r =>

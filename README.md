@@ -60,7 +60,7 @@ Omit `--func` and give a directory or a recursive pattern. By default all four c
 
 For a runtime safety audit, use `./go-verify prove --safety ./...`. This keeps all written contracts and also attempts to prove safe execution and termination for functions without a specification. It reports every unsupported declaration and returns nonzero for incomplete coverage. Try `./go-verify prove --safety --func gvBool ./internal/property/worker` for one supported function in the verifier itself. See [project commands and coverage](docs/projects.md) and [the self-verification roadmap](specs/self-verification.md).
 
-For a method, use the receiver type and method name. Try `./go-verify prove --func parser.cur .` to verify the parser’s token lookup. The [method guide](docs/methods.md) explains why the receiver and its token slice need separate permissions.
+For a method, use the receiver type and method name. Try `./go-verify prove --func parser.eat .` to verify the parser’s conditional advance, including dependencies `parser.cur` and `parser.pop`. The [method guide](docs/methods.md#advancing-the-parser) explains the EOF precondition and why the receiver and token slice need separate permissions.
 
 ### Examples
 

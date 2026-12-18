@@ -230,6 +230,31 @@ def both (a b : Expr Bool) : Expr Bool :=
 def either (a b : Expr Bool) : Expr Bool :=
   .bind a (fun x => .branch x (.pure true) b)
 
+-- Simplify short-circuit conditions directly. Expanding nested binds and
+-- branches first duplicates their left operands throughout safety goals.
+theorem safe_both (a b : Expr Bool) :
+    safe (both a b) ↔ safe a ∧ (eval a = true → safe b) := by
+  simp [both, safe]
+
+theorem safe_either (a b : Expr Bool) :
+    safe (either a b) ↔ safe a ∧ (eval a = false → safe b) := by
+  simp [either, safe]
+
+theorem eval_both (a b : Expr Bool) : eval (both a b) = (eval a && eval b) := by
+  cases h : eval a <;> simp [both, eval, h]
+
+theorem eval_either (a b : Expr Bool) : eval (either a b) = (eval a || eval b) := by
+  cases h : eval a <;> simp [either, eval, h]
+
+theorem claim_both (a b : Expr Bool) :
+    claim (both a b) ↔ claim a ∧ claim b := by
+  simp only [claim, safe_both, eval_both, Bool.and_eq_true]
+  constructor
+  · rintro ⟨⟨ha, hb⟩, hLeft, hRight⟩
+    exact ⟨⟨ha, hLeft⟩, hb hLeft, hRight⟩
+  · rintro ⟨⟨ha, hLeft⟩, hb, hRight⟩
+    exact ⟨⟨ha, fun _ => hb⟩, hLeft, hRight⟩
+
 def Slice.get [Inhabited α] (s : Slice α) (i : Nat) :=
   s.backing.getD (s.offset + i) default
 
@@ -276,6 +301,8 @@ def Meets (w : World) (o : Calls) (id : Nat) (c : Contract A B) :=
 -- A loop body either continues with a new state or returns from the
 -- surrounding function. Annotations are ignored by the execution rules.
 inductive Cmd : Type → Type 1 where
+  -- No Finishes constructor can execute a site marked unreachable.
+  | reject {α} : Cmd α
   | ret {α} (e : Expr α) : Cmd α
   | bind {σ α} (e : Expr σ) (k : σ → Cmd α) : Cmd α
   | branch {α} (e : Expr Bool) (yes no : Cmd α) : Cmd α
@@ -330,6 +357,7 @@ def TotalCorrect (p : Program A B) :=
 def Inv (i : Expr Bool) (m : Expr Int) := claim i ∧ safe m ∧ 0 ≤ eval m
 
 def vc (w : World) (o : Calls) {α : Type} : Cmd α → (α → Prop) → Prop
+  | .reject, _ => False
   | .ret e, q => safe e ∧ q (eval e)
   | .bind e k, q => safe e ∧ vc w o (k (eval e)) q
   | .branch e y n, q => safe e ∧ (eval e = true → vc w o y q) ∧ (eval e = false → vc w o n q)
@@ -347,6 +375,7 @@ theorem sound (w : World) (o : Calls) (c : Cmd α) (q : α → Prop) (k : Stack 
     (next : ∀ a, q a → Finishes o (.ret (.pure a)) k)
     (h : vc w o c q) : Finishes o c k := by
   induction c with
+  | reject => exact False.elim h
   | ret e =>
     obtain ⟨hSafe, hPost⟩ := h
     cases next _ hPost with
@@ -420,16 +449,25 @@ theorem verify (p : Program A B)
 
 end GV
 
+-- Keep the returned tuple intact so one equality can rewrite all its fields.
+macro "go_expressions " access:ident : tactic => `(tactic| (
+  simp [GV.claim, GV.safe, GV.eval, -Prod.forall,
+    GV.lift1, GV.lift2, GV.safe_both, GV.eval_both, GV.safe_either, GV.eval_either,
+    GV.read, GV.lookup, GV.byteAt,
+    GV.byteSlice, GV.concat, GV.Slice.borrow, GV.Slice.writable,
+    GV.Dict.borrow, GV.Dict.writable, GV.Ref.borrow, GV.Ref.writable,
+    GV.deref, GV.setRef, GV.setSlice, GV.setMap, GV.World.full,
+    GV.elements, GV.indices, GV.allPred] at $access ⊢
+))
+
 -- The tactic only applies the proved rule and simplifies its premises.
 macro "go_conditions " prog:term : tactic => `(tactic| (
   apply GV.verify
   intro w args o valid access deps
-  simp [$prog:term, GV.vc, GV.Inv, GV.claim, GV.safe, GV.eval, GV.rangeLoop,
-    GV.lift1, GV.lift2, GV.both, GV.either, GV.read, GV.lookup, GV.byteAt,
-    GV.byteSlice, GV.concat, GV.Slice.borrow, GV.Slice.writable,
-    GV.Dict.borrow, GV.Dict.writable, GV.Ref.borrow, GV.Ref.writable,
-    GV.deref, GV.setRef, GV.setSlice, GV.setMap, GV.World.full,
-    GV.elements, GV.indices, GV.allPred] at access deps ⊢
+  -- Simplify deps last to preserve the binder order used by rename_i.
+  simp only [$prog:term, GV.rangeLoop, GV.vc, GV.Inv] at access ⊢
+  go_expressions access
+  all_goals simp [$prog:term] at deps
 ))
 
 macro "go_verify " prog:term : tactic => `(tactic| (
@@ -455,7 +493,8 @@ private partial def splitVC (g : MVarId) (path : Name) : MetaM (List MVarId) :=
       let label := if dom.isAppOf ``GV.Inv then "iteration" else "given"
       return ← splitVC (← g.intro1P).2 (path.str label)
     let label :=
-      if ty.isAppOf ``GV.safe then "safety"
+      if ty.isConstOf ``False then "unreachable"
+      else if ty.isAppOf ``GV.safe then "safety"
       else if ty.isAppOf ``GV.Inv then "invariant"
       else if ty.isAppOf ``GV.Meets then "callee"
       else if ty.isAppOf ``LT.lt then "progress"
@@ -521,6 +560,10 @@ theorem wordSub {m n : Nat} (h : n ≤ m) : word (m - n) = word m - word n := by
 theorem indexMember {α : Type} {f : Nat → α} {x : α} {n i : Nat}
     (eq : f i = x) (hi : i < n) : ∃ j, j < n ∧ f j = x :=
   ⟨i, hi, eq⟩
+
+-- The current and final observations can rule out the last position.
+theorem nextIndex {i : Int} {n : Nat} (hBound : i < ↑n)
+    (hBefore : i.toNat ≠ n - 1) : i + 1 < ↑n := by omega
 
 -- A witness also proves that the result inherits every common predicate.
 theorem indexPredicate {α : Type} {f : Nat → α} {x : α} {n : Nat} {P : α → Prop}
@@ -597,13 +640,17 @@ end GV
 -- second split exposes prefix extensions and reads after a backing list set.
 -- Each failed search leaves the corresponding goal for the proof author.
 macro "go_auto " prog:term : tactic => `(tactic| (
-  simp only [$prog:term, go_helpers]
-  go_conditions $prog:term
-  all_goals
-    rename_i w args o valid access deps
-    try simp only [deps, true_and, and_true]
+  apply GV.verify
+  intro w args o valid access deps
+  -- Discharge calls before unfolding their contracts. Split conjunctions
+  -- of claims before expanding the safety checks for each expression.
+  simp only [$prog:term, GV.rangeLoop, GV.vc, GV.Inv] at access deps ⊢
+  try simp only [deps, true_and, and_true]
+  clear deps
+  try simp only [go_helpers, GV.claim_both]
+  go_expressions access
   all_goals try simp [GV.Slice.sameView, GV.Dict.sameView, GV.Ref.sameView,
-    GV.Slice.get, GV.Automation.maxSigned, GV.Automation.toNatMax]
+    GV.Slice.get, GV.Automation.maxSigned, GV.Automation.toNatMax, -Prod.forall]
   -- Expose loop state before rewriting frame equalities and index bounds.
   all_goals repeat' apply And.intro
   all_goals
@@ -612,7 +659,7 @@ macro "go_auto " prog:term : tactic => `(tactic| (
     try simp +contextual (disch := first | assumption | omega) only [*, GV.signed_word,
       Int.bmod_eq_self_of_le, Int.toNat_add, Int.toNat_ofNat, Int.toNat_one,
       List.getElem?_set, GV.Ledger.positive, GV.Automation.wordEqZero] at *
-  all_goals try simp [GV.Automation.succMax, Nat.forall_lt_succ_right] at *
+  all_goals try simp [GV.Automation.succMax, Nat.forall_lt_succ_right, -Prod.forall] at *
   all_goals go_atoms
   all_goals
     go_slice_bounds
@@ -627,10 +674,16 @@ macro "go_auto " prog:term : tactic => `(tactic| (
         (first | assumption | rfl); omega)
     | (apply GV.Automation.indexPredicate; exact ⟨0, by omega, rfl⟩)
     | (apply_assumption; omega)
+    | (apply GV.Automation.nextIndex; omega; intro hLast; simp only [hLast] at *; contradiction)
     | (apply GV.Automation.borrowStart; assumption; omega)
     | (apply Int.le_trans; apply Int.le_of_lt; assumption; apply_assumption; omega)
     | (split <;> (try split) <;> (try simp) <;> first | omega | grind (splits := 6))
     | omega
+    -- A callee's frame equalities arrive after its postconditions.
+    -- Normalize the inherited indices once those equalities are in scope.
+    | (simp +contextual (disch := omega) only [*, GV.signed_word, Int.bmod_eq_self_of_le,
+        Int.toNat_ofNat, Int.toNat_sub, Int.toNat_sub'] at *
+       first | assumption | (apply_assumption; omega) | (simp_all; done))
     | grind (splits := 6)
     | (simp only [BitVec.mul_two, BitVec.two_mul] <;> done)
     | skip

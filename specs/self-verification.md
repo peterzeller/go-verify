@@ -50,10 +50,25 @@ Running `./go-verify prove --safety .` and `./go-verify prove --safety ./interna
 
 The eight proofs cover `parser.cur`, `worker.gvBool` and six empty `valueNode` marker methods in `internal/ir`. The latter seven use implicit safety contracts. `inModule` still needs a loop measure. Among the 221 unsupported declarations, 101 first encountered an unsupported value type, 52 a recursive type and 34 an embedded or blank field. These counts describe the first reported obstacle per declaration, including obstacles in callees.
 
+## Advancing the parser
+
+The [cursor contracts](../parser.goverify) and [proofs](../proofs) now cover `cur`, `pop` and `eat`. The two advancing methods use a shared `validCursor` predicate. The caller supplies full permission to update the receiver and a read share for the visible tokens. Both preserve the cursor invariant, every visible token and the borrowed views. See [the walkthrough](../docs/methods.md#advancing-the-parser).
+
+- `pop` requires nonempty current text. Because the last visible token has empty text, the current index must precede it. Lean proves the increment cannot wrap or leave the slice, and that reaching `fail` would contradict the contract.
+- `eat` requires a nonempty search string. Lean checks the call to `cur` inside the comparison. A mismatch preserves the cursor, including at EOF. A match establishes the preconditions of `pop` and advances once.
+- [Tests](../advance_test.go) remove the sentinel, permit a pop at EOF and permit an empty search. None of those variants verifies. Replay exercises both branches and a subslice with a nonzero offset. The [operational test](../lean/PermissionTests.lean) separately proves that no execution can finish from a rejected statement.
+
+Rerunning `./go-verify prove --safety .` and `./go-verify prove --safety ./internal/...` at this checkpoint gives the following counts. Both commands exit 3. The root proofs use the written contracts above. The eight internal proofs use implicit safety contracts and include the new empty `Reject.command` marker. The missing loop measure for `inModule` remains open.
+
+| Scope | Declarations | Verified | Unproved | Unsupported |
+| --- | ---: | ---: | ---: | ---: |
+| Root package | 124 | 3 | 1 | 120 |
+| Four internal packages | 114 | 8 | 0 | 106 |
+| Total | 238 | 11 | 1 | 226 |
+
 ## Next proof target
 
-1. For `pop`, account for the final EOF token with empty text. If the current token has nonempty text, the cursor must be strictly before that sentinel. This gives both the machine arithmetic bound and the bound on the next cursor. Updating the cursor requires full receiver permission while the token store remains read-only. The call to the variadic `fail` helper needs a rule for unreachable failure paths or a model of diagnostics and recovery.
-2. For `eat`, support calls inside expressions such as `p.cur().text != s`. Prove that a mismatch leaves the cursor unchanged and a match advances it once. Account for attempts to consume the empty sentinel. A local precondition only moves the obligation to callers.
+Establish the token buffer invariant during construction. In [`parseSpec`](../parser.go), the scanner loop fills in missing text for non-EOF tokens, appends the token and only then breaks on EOF. This needs rules for allocation and `append`, a scanner contract, control flow for `break` and a termination argument. The current proofs start after construction. Malformed input can genuinely reach `fail`, so verifying those paths also requires a model for diagnostics and recovery.
 
 ## Acceptance criteria
 
