@@ -156,7 +156,6 @@ func (p *project) findCounters() {
 			}
 		}
 	}
-	p.counters = map[*types.Named]*counter{}
 	for k, c := range candidates {
 		if !bad[k] && !exposed[k.record] {
 			// Choose a deterministic field if several measures are possible.

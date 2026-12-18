@@ -63,6 +63,9 @@ func (f *function) call(ins ssa.CallInstruction) {
 			}
 			f.activate(target, args)
 			f.outputs(ins, target, false)
+			if read, ok := ins.(*ssa.Call); ok && f.getters[target] && len(args) > 0 {
+				f.element(read, args[0])
+			}
 			return
 		}
 		if fn.Pkg != nil && (f.local[fn.Pkg.Pkg] || f.localPath(fn.Pkg.Pkg.Path())) {
@@ -293,7 +296,7 @@ func (f *function) libraryValue(v ssa.Value, name string, index int) {
 		"reflect.Value.NumField", "reflect.Type.Bits", "reflect.Type.NumField", "go/types.Signature.TypeParams.Len", "go/types.Basic.Kind":
 		f.basis[r] = append(f.basis[r], ir.Fact{Test: ir.AtMost, X: zero, Y: r})
 	case "encoding/json.NewDecoder", "encoding/json.NewEncoder", "bytes.NewReader", "strings.NewReader", "bufio.NewReader",
-		"go/types.NewChecker", "go/types.NewPkgName", "go/ast.NewIdent", "go/types.Func.Signature",
+		"go/types.NewTypeName", "go/types.NewChecker", "go/types.NewPkgName", "go/ast.NewIdent", "go/types.Func.Signature",
 		"golang.org/x/tools/go/ssa.Instruction.Block", "golang.org/x/tools/go/ssa.anInstruction.Block",
 		"golang.org/x/tools/go/ssa.register.Block",
 		"go/ast.Preorder", "maps.Keys", "slices.Backward", "slices.Chunk", "go/types.Tuple.Variables",
@@ -337,7 +340,7 @@ func (f *function) key(v ssa.Value) {
 	if staticComparable(v.Type()) {
 		return
 	}
-	if n, ok := v.Type().(*types.Named); ok {
+	if n, ok := v.Type().(*types.Named); ok && n.Obj().Pkg() != nil {
 		switch n.Obj().Pkg().Path() {
 		case "go/types", "go/ast", "reflect", "golang.org/x/tools/go/ssa":
 			f.site(ir.Site{Effect: ir.Foreign, Key: f.external(n.String() + " comparable dynamic value")})

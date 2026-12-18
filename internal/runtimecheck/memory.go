@@ -18,8 +18,11 @@ type cells struct {
 	taken   map[*ssa.Function]bool
 }
 
+func newCells() *cells {
+	return &cells{boxes: map[*types.TypeName]*ssa.MakeInterface{}, binding: map[*ssa.FreeVar]ssa.Value{}, store: map[ssa.Value]*ssa.Store{}, taken: map[*ssa.Function]bool{}}
+}
+
 func (p *project) collect() {
-	p.cells = cells{boxes: map[*types.TypeName]*ssa.MakeInterface{}, binding: map[*ssa.FreeVar]ssa.Value{}, store: map[ssa.Value]*ssa.Store{}, taken: map[*ssa.Function]bool{}}
 	for _, fn := range p.order {
 		for _, b := range fn.Blocks {
 			for _, ins := range b.Instrs {

@@ -28,12 +28,13 @@ type Report struct {
 }
 
 type project struct {
+	*sequences
 	counters map[*types.Named]*counter
 	public   map[*ssa.Function]bool
 	borrowed map[*ssa.Parameter][]*ssa.Function
 	protocol map[*ssa.Function]bool
 	members  map[field]slot
-	cells
+	*cells
 	stops map[*ssa.Function]bool
 	depth map[*ssa.Function]uint
 	Report
@@ -47,7 +48,6 @@ type project struct {
 	externalHooks map[*types.TypeName]bool
 	libraries     map[string]uint
 	slots         map[slot]uint
-	owners        map[uint]string
 	next          uint
 }
 
@@ -57,7 +57,9 @@ func Analyze(pkgs []*packages.Package) Report {
 		modules: map[string]bool{}, local: map[*types.Package]bool{},
 		entries: map[*ssa.Function]uint{}, decls: map[*types.Func]*ssa.Function{},
 		libraries: map[string]uint{}, diagnostics: map[*types.TypeName]bool{}, externalHooks: map[*types.TypeName]bool{},
-		slots: map[slot]uint{}, owners: map[uint]string{},
+		slots: map[slot]uint{}, stops: map[*ssa.Function]bool{}, depth: map[*ssa.Function]uint{},
+		counters: map[*types.Named]*counter{}, borrowed: map[*ssa.Parameter][]*ssa.Function{},
+		cells: newCells(), sequences: newSequences(),
 	}
 	if len(pkgs) == 0 {
 		p.Unsupported = append(p.Unsupported, "no packages")
@@ -91,6 +93,7 @@ func Analyze(pkgs []*packages.Package) Report {
 	p.fields()
 	p.findStops()
 	p.findCounters()
+	p.findSlices()
 	for _, fn := range p.order {
 		p.translate(fn)
 	}

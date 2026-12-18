@@ -4,6 +4,8 @@ import (
 	"go/ast"
 	"go/types"
 	"slices"
+
+	"github.com/peterzeller/go-verify/internal/guard"
 )
 
 // Go permits only one method of a given name per receiver base type,
@@ -12,7 +14,7 @@ func (s *source) key(fn *ast.FuncDecl) string {
 	if fn.Recv == nil {
 		return fn.Name.Name
 	}
-	return functionKey(s.info.Defs[fn.Name].(*types.Func))
+	return functionKey(guard.Expect[types.Func](s.info.Defs[fn.Name]))
 }
 
 func functionKey(fn *types.Func) string {
@@ -24,14 +26,14 @@ func functionKey(fn *types.Func) string {
 	if ptr, ok := base.(*types.Pointer); ok {
 		base = types.Unalias(ptr.Elem())
 	}
-	return base.(*types.Named).Obj().Name() + "." + fn.Name()
+	return guard.Expect[types.Named](base).Obj().Name() + "." + fn.Name()
 }
 
 // Also accept the receiver spelling printed in project reports.
 func (s *source) canonical(name string) string {
 	if s.functions[name] == nil {
 		for key, fn := range s.functions {
-			if fn.Recv != nil && s.displayName(fn) == s.pkg.Path()+"."+name {
+			if fn != nil && fn.Recv != nil && s.displayName(fn) == s.pkg.Path()+"."+name {
 				return key
 			}
 		}

@@ -164,3 +164,61 @@ func main(){ new(input).consume(100) }
 		})
 	}
 }
+
+func TestAppendOnlyField(t *testing.T) {
+	const code = `
+type bag struct { values []*int }
+func (b *bag) add(x *int){b.values=append(b.values,x)}
+func (b *bag) sum()int{
+	n:=0
+	for _,p:=range b.values{ n+=*p }
+	return n
+}
+func main(){b:=new(bag);b.add(new(int));_=b.sum()}
+`
+	solved(t, program(t, code))
+	for _, write := range []string{
+		"b.add(nil)",
+		"b.values=append(b.values,nil)",
+		"b.values[0]=nil",
+		"alias:=b.values;alias[0]=nil",
+		"view:=b.values[:1];clear(view)",
+		"b.values=make([]*int,1)",
+		"p:=&b.values[0]; *p=nil",
+		"*b=bag{[]*int{nil}}",
+	} {
+		t.Run(write, func(t *testing.T) {
+			r := program(t, strings.Replace(code, "_=b.sum()", write+";_=b.sum()", 1))
+			if !strings.Contains(strings.Join(r.Open, "\n"), "sum: nil load") {
+				t.Fatalf("missed %s: %v %v", write, r.Open, r.Unsupported)
+			}
+		})
+	}
+}
+
+func TestRecordFlow(t *testing.T) {
+	const code = `
+type state struct { current *int }
+func read(s *state) int { return *s.current }
+func main() {
+	s:=&state{current:new(int)}
+	local:=*s
+	_ = read(&local)
+}
+`
+	solved(t, program(t, code))
+	for _, write := range []string{
+		"local=state{}",
+		"alias:=&local; alias.current=nil",
+		"field:=&local.current; *field=nil",
+		"zero:=new(state); local=*zero",
+		"other:=state{};other=other;local=other",
+	} {
+		t.Run(write, func(t *testing.T) {
+			r := program(t, strings.Replace(code, "_ = read(&local)", write+"; _ = read(&local)", 1))
+			if !strings.Contains(strings.Join(r.Open, "\n"), "read: nil load") {
+				t.Fatalf("missed %s: %v %v", write, r.Open, r.Unsupported)
+			}
+		})
+	}
+}

@@ -41,7 +41,6 @@ func (p *project) literal(v ssa.Value) *ssa.Function {
 }
 
 func (p *project) callbacks() {
-	p.borrowed = map[*ssa.Parameter][]*ssa.Function{}
 	escapes := map[*ssa.Parameter]bool{}
 	for _, fn := range p.order {
 		for _, b := range fn.Blocks {

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
@@ -17,6 +18,7 @@ import (
 // replaced by an implicit one after a rename or a move between files.
 func (s *source) validateSpecs() {
 	for _, file := range s.files {
+		file = guard.Ptr(file)
 		sf := s.specFor(file)
 		for _, name := range slices.Sorted(maps.Keys(sf.decls)) {
 			d := sf.decls[name]
@@ -73,6 +75,7 @@ func (v *invocation) project(path string, recursive bool, override string) int {
 	// project needs just one build. Report outcomes in package/source order.
 	var staged []*source
 	for _, pkg := range pkgs {
+		pkg = guard.Ptr(pkg)
 		d := diagnose(func() {
 			s := packageSource(pkg, override)
 			if override != "" {
@@ -110,6 +113,7 @@ func (v *invocation) project(path string, recursive bool, override string) int {
 // Use exactly the same declarations for batching and for the final report.
 func (s *source) eachDeclaration(visit func(*ast.FuncDecl, bool)) {
 	for _, file := range s.files {
+		file = guard.Ptr(file)
 		sf := s.specFor(file)
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)

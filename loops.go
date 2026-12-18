@@ -50,7 +50,7 @@ func loopVars(n ast.Stmt) []string {
 func (t *translation) matchLoops() {
 	var loops []ast.Stmt
 	matches := map[loopSelector][]ast.Stmt{}
-	ast.Inspect(t.fn.Body, func(n ast.Node) bool {
+	ast.Inspect(t.goFunction().Body, func(n ast.Node) bool {
 		switch x := n.(type) {
 		case *ast.FuncLit:
 			return false
@@ -62,7 +62,7 @@ func (t *translation) matchLoops() {
 			for _, v := range loopVars(st) {
 				add(loopSelector{variable: v})
 			}
-			for _, cg := range t.file.Comments {
+			for _, cg := range guard.Ptr(t.file).Comments {
 				for _, c := range cg.List {
 					if t.pos(c).Line+1 == t.pos(st).Line && strings.HasPrefix(c.Text, "// goverify:loop ") {
 						key := loopSelector{label: strings.TrimSpace(strings.TrimPrefix(c.Text, "// goverify:loop "))}
@@ -205,7 +205,7 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 	}
 	logic := newLogic(v.source, v.binding, false)
 	logic.locals = map[string]ir.Value{}
-	scope := guard.Ptr(guard.Ptr(v.info.Scopes[v.fn.Type]).Innermost(block.Lbrace))
+	scope := guard.Ptr(guard.Ptr(v.info.Scopes[v.goFunction().Type]).Innermost(block.Lbrace))
 	for obj := range head.values {
 		if obj == nil || obj.Name() == "_" {
 			continue

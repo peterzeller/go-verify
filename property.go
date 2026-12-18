@@ -69,8 +69,8 @@ func (v *invocation) testProperties(name string) int {
 	}
 	b := s.bind(name)
 	a := s.adapter(b)
-	if b.fn.Body == nil {
-		fail(unsupported, s.pos(b.fn), "missing Go body")
+	if fn := b.goFunction(); fn.Body == nil {
+		fail(unsupported, s.pos(fn), "missing Go body")
 	}
 	run := &testRun{testOptions: opts, name: name, src: s, adapter: a}
 	dir, err := os.MkdirTemp("", "go-verify-test-")

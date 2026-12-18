@@ -126,10 +126,13 @@ func (v *valueBuilder) bufferOp(dst ast.Expr, op token.Token, e ast.Expr, env va
 		}
 	}
 	c, name := builtinCall(v.info, e)
-	if name != "make" && name != "append" {
+	if c == nil || name != "make" && name != "append" {
 		return v.bufferCall(dst, op, e, env, next)
 	}
 	t := v.info.TypeOf(c)
+	if t == nil {
+		v.reject(c, "expected typed allocation")
+	}
 	sl, ok := t.Underlying().(*types.Slice)
 	if !ok {
 		v.reject(c, "only slice allocation is supported")
@@ -140,6 +143,9 @@ func (v *valueBuilder) bufferOp(dst ast.Expr, op token.Token, e ast.Expr, env va
 	var rhs ir.ValueNode
 	switch name {
 	case "make":
+		if len(c.Args) < 2 || len(c.Args) > 3 {
+			v.reject(c, "expected make([]T, length[, capacity])")
+		}
 		makeSlice := ir.MakeSlice{Allocation: alloc, Site: v.fresh(), Length: v.expr(c.Args[1], env)}
 		if len(c.Args) == 3 {
 			cap := v.expr(c.Args[2], env)
@@ -189,7 +195,7 @@ func (v *valueBuilder) checkBufferUses() {
 			v.reject(e, "possible alias of local slice buffer")
 		}
 	}
-	ast.Inspect(v.fn.Body, func(n ast.Node) bool {
+	ast.Inspect(v.goFunction().Body, func(n ast.Node) bool {
 		switch x := n.(type) {
 		case *ast.BinaryExpr:
 			if v.info.Types[x.X].IsNil() {

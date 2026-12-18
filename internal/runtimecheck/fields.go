@@ -35,6 +35,14 @@ func (p *project) fieldOf(a *ssa.FieldAddr) field {
 	return field{p.record(a.X.Type()), a.Field}
 }
 
+// A whole-record copy preserves all established field invariants. Its
+// source load is an exposure, so this cannot bootstrap an uninitialized
+// object by copying it to itself.
+func recordCopy(s *ssa.Store) bool {
+	load, ok := s.Val.(*ssa.UnOp)
+	return ok && load.Op == token.MUL && types.Identical(load.X.Type(), s.Addr.Type())
+}
+
 func (p *project) fields() {
 	allocs := map[*types.Named][]*ssa.Alloc{}
 	exposed := map[*types.Named]bool{}
@@ -53,8 +61,9 @@ func (p *project) fields() {
 						escape[p.fieldOf(x)] = true
 					}
 				case *ssa.Store:
-					// Whole-record replacement invalidates every field.
-					exposed[p.record(x.Addr.Type())] = true
+					if !recordCopy(x) {
+						exposed[p.record(x.Addr.Type())] = true
+					}
 				case *ssa.IndexAddr:
 					exposed[p.record(x.Type())] = true
 				case *ssa.ChangeType:
@@ -128,6 +137,10 @@ func initializedBeforeUse(a *ssa.Alloc, index int) bool {
 	var writes []*ssa.Store
 	var exposures []ssa.Instruction
 	for _, r := range *refs {
+		if store, ok := r.(*ssa.Store); ok && store.Addr == a && recordCopy(store) {
+			writes = append(writes, store)
+			continue
+		}
 		addr, ok := r.(*ssa.FieldAddr)
 		if !ok {
 			exposures = append(exposures, r)
@@ -149,6 +162,9 @@ func initializedBeforeUse(a *ssa.Alloc, index int) bool {
 		}
 	}
 	for _, write := range writes {
+		if write == nil {
+			continue
+		}
 		early := true
 		for _, use := range exposures {
 			if !precedes(write, use) {

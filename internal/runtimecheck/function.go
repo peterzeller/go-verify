@@ -74,6 +74,7 @@ func (p *project) localState(fn *ssa.Function) *function {
 
 func (p *project) translate(fn *ssa.Function) {
 	f := p.localState(fn)
+	start := len(p.Sites)
 	f.summarizeCounter()
 	f.loops()
 	for _, b := range fn.Blocks {
@@ -95,6 +96,7 @@ func (p *project) translate(fn *ssa.Function) {
 		f.path = facts{f.receives(slot{raises, fn, 0}, zero)}
 		f.site(ir.Site{Effect: ir.Panic, Detail: "diagnostic can escape the entry point"})
 	}
+	f.refine(p.Sites[start:])
 }
 
 func nullable(t types.Type) bool {
@@ -260,13 +262,20 @@ func (f *function) site(s ir.Site) {
 	s.Pos = f.files.PositionFor(pos, false)
 	s.Node = f.node
 	s.Guards = slices.Clone(f.path)
-	for _, r := range []ir.Observation{s.X, s.Y, s.Z} {
-		s.Guards = append(s.Guards, f.basis[r]...)
-		if implication, ok := f.when[r]; ok && implication.enabled(f.path) {
-			s.Guards = append(s.Guards, implication.fact)
+	f.Sites = append(f.Sites, s)
+}
+
+// Resolve immutable register facts after visiting the whole CFG. Phi
+// inputs on back edges can be defined after the block using them.
+func (f *function) refine(sites []ir.Site) {
+	for i, s := range sites {
+		for _, r := range []ir.Observation{s.X, s.Y, s.Z} {
+			sites[i].Guards = append(sites[i].Guards, f.basis[r]...)
+			if implication, ok := f.when[r]; ok && implication.enabled(s.Guards) {
+				sites[i].Guards = append(sites[i].Guards, implication.fact)
+			}
 		}
 	}
-	f.Sites = append(f.Sites, s)
 }
 
 func (f *function) check(op ir.Effect, v ssa.Value, message string) {
@@ -295,6 +304,9 @@ func (f *function) instruction(ins ssa.Instruction) {
 	case *ssa.UnOp:
 		if x.Op == token.MUL {
 			f.check(ir.Dereference, x.X, "nil load")
+			if addr, ok := x.X.(*ssa.IndexAddr); ok {
+				f.element(x, addr.X)
+			}
 			if a, ok := x.X.(*ssa.FieldAddr); ok {
 				if key, ok := f.members[f.fieldOf(a)]; ok {
 					f.origin(x, key)
@@ -309,6 +321,9 @@ func (f *function) instruction(ins ssa.Instruction) {
 		}
 	case *ssa.Store:
 		f.checkCounter(x)
+		if k, ok := f.elements[x]; ok {
+			f.publish(k, f.observe(x.Val), "appended element")
+		}
 		f.check(ir.Dereference, x.Addr, "nil store")
 		if a, ok := x.Addr.(*ssa.FieldAddr); ok {
 			if key, ok := f.members[f.fieldOf(a)]; ok {

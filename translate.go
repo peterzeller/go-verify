@@ -135,8 +135,10 @@ func (s *source) attachContract(b *binding, p *ir.Contract) {
 
 func (s *source) translate(name string) artifact {
 	b := s.bind(name)
-	if b.fn.Body == nil {
-		fail(unsupported, s.pos(b.fn), "missing Go body")
+	fn := b.goFunction()
+	body := fn.Body
+	if body == nil {
+		fail(unsupported, s.pos(fn), "missing Go body")
 	}
 	p := &ir.Program{Contract: s.signature(b)}
 	t := &translation{source: s, binding: b, program: p, annotations: map[ast.Stmt]*loopSpec{}, rejected: map[string]bool{}}
@@ -162,7 +164,7 @@ func (s *source) translate(name string) artifact {
 			env.values[result] = zero(result.Type())
 		}
 	}
-	p.Body = v.block(b.fn.Body.List, env)
+	p.Body = v.block(body.List, env)
 	v.checkBufferUses()
 	s.attachContract(b, p.Contract)
 	for n, pos := range b.d.unreachable {
@@ -182,7 +184,7 @@ func (s *source) translate(name string) artifact {
 			contract += fmt.Sprintf(" borrows %s(%s)", param.mode(), param)
 		}
 	}
-	t.sites = append(t.sites, fmt.Sprintf("function %s %s %s", name, s.pos(b.fn), contract))
+	t.sites = append(t.sites, fmt.Sprintf("function %s %s %s", name, s.pos(fn), contract))
 	for i, clause := range b.d.ensures {
 		t.sites = append(t.sites, "ensures "+clause.pos.String()+" "+strings.Join(strings.Fields(b.d.output[i]), " "))
 	}

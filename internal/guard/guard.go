@@ -43,7 +43,7 @@ func Expect[T any](value any) *T {
 
 func At[T any](xs []T, i int) T {
 	if i < 0 || i >= len(xs) {
-		Reject("index %d outside %T of length %d", i, xs, len(xs))
+		Reject("index %d outside length %d", i, len(xs))
 	}
 	return xs[i]
 }

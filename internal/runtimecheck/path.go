@@ -55,8 +55,6 @@ func (p *project) noReturn(fn *ssa.Function) bool {
 }
 
 func (p *project) findStops() {
-	p.stops = map[*ssa.Function]bool{}
-	p.depth = map[*ssa.Function]uint{}
 	for range p.order {
 		n := len(p.stops)
 		for _, fn := range p.order {

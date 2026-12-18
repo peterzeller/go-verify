@@ -50,6 +50,12 @@ type binding struct {
 	defaultReads bool
 }
 
+// External contracts have no Go body in the package being translated.
+// Operations on a local declaration go through this checked boundary.
+func (b *binding) goFunction() *ast.FuncDecl {
+	return guard.Ptr(b.fn)
+}
+
 func (s *source) contractPath(file *ast.File) string {
 	path := strings.TrimSuffix(s.pos(file).Filename, ".go") + ".goverify"
 	if s.override != "" {
@@ -91,6 +97,7 @@ func (s *source) bind(name string) *binding {
 	pos := s.pos(fn)
 	var file *ast.File
 	for _, f := range s.files {
+		f = guard.Ptr(f)
 		if f.Pos() <= fn.Pos() && fn.End() <= f.End() {
 			file = f
 			break
