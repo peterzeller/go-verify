@@ -15,7 +15,7 @@ import (
 type valueContract struct {
 	entry      map[string]string
 	pkg        *types.Package
-	locals     valueEnv
+	locals     *valueEnv
 	intrinsics map[types.Object]string
 }
 
@@ -49,7 +49,7 @@ func (l *logic) context() *valueContract {
 		for i := range args {
 			args[i] = types.NewVar(0, c.pkg, "", types.Universe.Lookup("any").Type())
 		}
-		result := types.NewVar(0, c.pkg, "", types.Typ[types.Bool])
+		result := types.NewVar(0, c.pkg, "", guard.Predeclared(types.Bool))
 		f := types.NewFunc(0, c.pkg, name, types.NewSignatureType(nil, nil, nil, types.NewTuple(args...), types.NewTuple(result), false))
 		c.pkg.Scope().Insert(f)
 		c.intrinsics[f] = name

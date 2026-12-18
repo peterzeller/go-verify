@@ -40,7 +40,7 @@ func loopVars(n ast.Stmt) []string {
 	}
 	var names []string
 	for _, e := range exprs {
-		if id, ok := e.(*ast.Ident); ok && id.Name != "_" {
+		if id, ok := e.(*ast.Ident); ok && id != nil && id.Name != "_" {
 			names = append(names, id.Name)
 		}
 	}
@@ -63,7 +63,7 @@ func (t *translation) matchLoops() {
 				add(loopSelector{variable: v})
 			}
 			for _, cg := range guard.Ptr(t.file).Comments {
-				for _, c := range cg.List {
+				for _, c := range guard.Ptr(cg).List {
 					if t.pos(c).Line+1 == t.pos(st).Line && strings.HasPrefix(c.Text, "// goverify:loop ") {
 						key := loopSelector{label: strings.TrimSpace(strings.TrimPrefix(c.Text, "// goverify:loop "))}
 						if len(matches[key]) > 0 {
@@ -113,7 +113,7 @@ func (t *translation) matchLoops() {
 
 // Carry only assigned objects across the back edge. Others are lexical
 // captures. Go object identity distinguishes shadowing, including in an init.
-func (v *valueBuilder) carried(st ast.Stmt, env valueEnv) []types.Object {
+func (v *valueBuilder) carried(st ast.Stmt, env *valueEnv) []types.Object {
 	changed := map[types.Object]bool{}
 	mark := func(x ast.Expr) {
 		base := fieldBase(x)
@@ -154,11 +154,16 @@ func (v *valueBuilder) carried(st ast.Stmt, env valueEnv) []types.Object {
 			out = append(out, obj)
 		}
 	}
-	slices.SortFunc(out, func(a, b types.Object) int { return int(a.Pos() - b.Pos()) })
+	slices.SortFunc(out, func(a, b types.Object) int {
+		if a == nil || b == nil {
+			guard.Reject("missing loop variable")
+		}
+		return int(a.Pos() - b.Pos())
+	})
 	return out
 }
 
-func stateOf(objects []types.Object, env valueEnv) ir.Value {
+func stateOf(objects []types.Object, env *valueEnv) ir.Value {
 	fields := make([]ir.Value, len(objects))
 	for i, x := range objects {
 		fields[i] = env.values[x]
@@ -169,13 +174,13 @@ func stateOf(objects []types.Object, env valueEnv) ir.Value {
 // Only the innermost loop handles an unlabeled branch. Its post statement
 // executes on fallthrough and continue, never on break or return.
 type loopContext struct {
-	entry   valueEnv
+	entry   *valueEnv
 	depth   int
 	carried []types.Object
 	post    ast.Stmt
 }
 
-func (v *valueBuilder) branch(x *ast.BranchStmt, env valueEnv) ir.Cmd {
+func (v *valueBuilder) branch(x *ast.BranchStmt, env *valueEnv) ir.Cmd {
 	loop := v.active
 	if loop == nil || x.Label != nil {
 		v.reject(x, "expected an unlabeled branch in a loop")
@@ -194,7 +199,7 @@ func (v *valueBuilder) branch(x *ast.BranchStmt, env valueEnv) ir.Cmd {
 	return nil
 }
 
-func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, rest []ast.Stmt, env valueEnv) ir.Cmd {
+func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, rest []ast.Stmt, env *valueEnv) ir.Cmd {
 	spec := guard.Ptr(v.annotations[st])
 	block = guard.Ptr(block)
 	objects := v.carried(st, env)
@@ -204,7 +209,8 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 		head.values[obj] = project(ir.Value{Node: l.State}, i, env.values[obj].Type)
 	}
 	logic := newLogic(v.source, v.binding, false)
-	logic.locals = map[string]ir.Value{}
+	locals := map[string]ir.Value{}
+	logic.locals = locals
 	scope := guard.Ptr(guard.Ptr(v.info.Scopes[v.goFunction().Type]).Innermost(block.Lbrace))
 	for obj := range head.values {
 		if obj == nil || obj.Name() == "_" {
@@ -212,7 +218,7 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 		}
 		_, visible := scope.LookupParent(obj.Name(), block.Lbrace)
 		if visible == obj && !slices.ContainsFunc(v.buffers[obj], func(p *bufferPlace) bool { return head.moved[p] }) {
-			logic.locals[obj.Name()] = v.view(obj, head)
+			locals[obj.Name()] = v.view(obj, head)
 		}
 	}
 	logic.old = v.writable != nil
@@ -249,18 +255,18 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 			v.reject(x, "cannot modify a local buffer while ranging over it")
 		}
 		src := v.expr(x.X, env)
-		sl, ok := src.Type.Underlying().(*types.Slice)
+		sl, ok := guard.Underlying(src.Type).(*types.Slice)
 		if !ok {
 			v.reject(x, "expected a slice range")
 		}
 		l.Range = &src
-		counter := ir.Value{Type: types.Typ[types.Int], Node: ir.Counter{ID: l.Counter}}
-		logic.locals["completed"] = counter
+		counter := ir.Value{Type: guard.Predeclared(types.Int), Node: ir.Counter{ID: l.Counter}}
+		locals["completed"] = counter
 		for i, node := range []ast.Expr{x.Key, x.Value} {
 			if node == nil {
 				continue
 			}
-			name := node.(*ast.Ident)
+			name := guard.Expect[ast.Ident](node)
 			if name.Name == "_" {
 				continue
 			}
@@ -284,7 +290,7 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 		}
 	}
 	if v.writable != nil {
-		frame := ir.Value{Type: types.Typ[types.Bool], Node: ir.Frame{Entry: env.values[v.writable], Current: head.values[v.writable]}}
+		frame := ir.Value{Type: guard.Predeclared(types.Bool), Node: ir.Frame{Entry: env.values[v.writable], Current: head.values[v.writable]}}
 		l.Invariant = conjoin(frame, l.Invariant)
 	}
 	enclosing := v.active
@@ -297,7 +303,7 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 		if i == len(bindRange) {
 			return v.block(statements, bodyEnv)
 		}
-		binding := bindRange[i]
+		binding := guard.At(bindRange, i)
 		return v.bind(bodyEnv, binding.obj, binding.value, func() ir.Cmd { return bind(i + 1) })
 	}
 	l.Body = bind(0)

@@ -11,6 +11,10 @@ func Underlying(t types.Type) types.Type {
 	return t.Underlying()
 }
 
+func Predeclared(kind types.BasicKind) *types.Basic {
+	return Ptr(At(types.Typ, int(kind)))
+}
+
 func Basic(t types.Type) *types.Basic {
 	return Expect[types.Basic](Underlying(t))
 }

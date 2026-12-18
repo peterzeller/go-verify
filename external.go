@@ -145,7 +145,7 @@ func (s *source) resolveOpaque(sf *specFile, d opaqueDecl) {
 	// tokens for scanners with the same remaining count.
 	// Include the nominal Go type in the field identity. This keeps
 	// same-shaped models distinct even in file-local predicates.
-	fields = append(fields, types.NewField(token.NoPos, obj.Pkg(), "$"+obj.Name(), types.Typ[types.String], false))
+	fields = append(fields, types.NewField(token.NoPos, obj.Pkg(), "$"+obj.Name(), guard.Predeclared(types.String), false))
 	x.models[obj] = types.NewPointer(types.NewStruct(fields, nil))
 }
 
@@ -296,7 +296,7 @@ func (b *binding) distinctHandles() bool {
 	return true
 }
 
-func (v *valueBuilder) opaqueInput(e ast.Expr, env valueEnv) ir.Value {
+func (v *valueBuilder) opaqueInput(e ast.Expr, env *valueEnv) ir.Value {
 	if id, ok := ast.Unparen(e).(*ast.Ident); ok {
 		if val, ok := env.values[v.info.ObjectOf(id)]; ok && val.Type == v.spec.imports.model(v.info.TypeOf(id)) {
 			return val

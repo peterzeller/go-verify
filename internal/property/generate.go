@@ -282,7 +282,7 @@ func (g *Generator) value(t types.Type, n int) any {
 			}
 			return n%2 == 1
 		case u.Info()&types.IsComplex != 0:
-			return []any{g.value(types.Typ[types.Float32], n), g.value(types.Typ[types.Float32], n+1)}
+			return []any{g.value(guard.Predeclared(types.Float32), n), g.value(guard.Predeclared(types.Float32), n+1)}
 		case u.Info()&types.IsFloat != 0:
 			f := []float64{0, 1, -1, math.Copysign(0, -1), 0.125, math.MaxFloat32, math.SmallestNonzeroFloat32}
 			if n < len(f) {

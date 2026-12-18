@@ -49,13 +49,13 @@ func (s *source) signature(b *binding) *ir.Contract {
 	}
 	for _, path := range d.borrows {
 		access := s.resolveBorrow(sig, path, d.name.pos)
-		if path.view != nil {
-			if _, ok := sig.Params().At(access.Param).Type().Underlying().(*types.Slice); !ok {
-				fail(invalid, path.view.pos, "a borrow region requires a slice parameter")
+		if region := path.view; region != nil {
+			if _, ok := guard.Var(sig.Params(), access.Param).Type().Underlying().(*types.Slice); !ok {
+				fail(invalid, region.pos, "a borrow region requires a slice parameter")
 			}
-			view := newLogic(s, b, false).atom(path.view, nil).Node.(ir.Reslice)
+			view := guard.As[ir.Reslice](newLogic(s, b, false).atom(region, nil).Node)
 			if !regionBound(view.Low) || view.High != nil && !regionBound(*view.High) {
-				fail(unsupported, path.view.pos, "borrow bounds require pure integer expressions over inputs, len and cap")
+				fail(unsupported, region.pos, "borrow bounds require pure integer expressions over inputs, len and cap")
 			}
 			access.View = &view
 		}
@@ -84,8 +84,12 @@ func regionBound(x ir.Value) bool {
 	case ir.ApplyBuiltin:
 		switch n.Op {
 		case ir.LengthOf, ir.CapacityOf:
-			_, input := n.Args[0].Node.(ir.Input)
-			_, slice := n.Args[0].Type.Underlying().(*types.Slice)
+			if len(n.Args) != 1 {
+				return false
+			}
+			arg := n.Args[0]
+			_, input := arg.Node.(ir.Input)
+			_, slice := guard.Underlying(arg.Type).(*types.Slice)
 			return input && slice
 		case ir.Convert, ir.Maximum:
 			for _, arg := range n.Args {
@@ -101,8 +105,8 @@ func regionBound(x ir.Value) bool {
 
 func (d *declaration) eachRegion(p *ir.Contract, visit func(borrowPath, ir.Value)) {
 	for i, access := range p.Borrows {
-		if access.View != nil {
-			visit(d.borrows[i], boolNode(ir.RegionCheck{View: *access.View, Write: access.Write}))
+		if view := access.View; view != nil {
+			visit(guard.At(d.borrows, i), boolNode(ir.RegionCheck{View: *view, Write: access.Write}))
 		}
 	}
 }
@@ -186,10 +190,10 @@ func (s *source) translate(name string) artifact {
 	}
 	t.sites = append(t.sites, fmt.Sprintf("function %s %s %s", name, s.pos(fn), contract))
 	for i, clause := range b.d.ensures {
-		t.sites = append(t.sites, "ensures "+clause.pos.String()+" "+strings.Join(strings.Fields(b.d.output[i]), " "))
+		t.sites = append(t.sites, "ensures "+guard.Ptr(clause).pos.String()+" "+strings.Join(strings.Fields(guard.At(b.d.output, i)), " "))
 	}
 	for i, clause := range b.d.requires {
-		t.sites = append(t.sites, "requires "+clause.pos.String()+" "+strings.Join(strings.Fields(b.d.input[i]), " "))
+		t.sites = append(t.sites, "requires "+guard.Ptr(clause).pos.String()+" "+strings.Join(strings.Fields(guard.At(b.d.input, i)), " "))
 	}
 	sort.Strings(t.sites)
 	return artifact{moduleKey(s.root, s.path, name), p, b, t.deps, t.sites}
@@ -214,7 +218,7 @@ func (seq *callSequence) before(rest ir.Cmd) ir.Cmd {
 	return rest
 }
 
-func (v *valueBuilder) evaluate(e ast.Expr, env valueEnv, allowWrite bool, use func(ir.Value) ir.Cmd) ir.Cmd {
+func (v *valueBuilder) evaluate(e ast.Expr, env *valueEnv, allowWrite bool, use func(ir.Value) ir.Cmd) ir.Cmd {
 	guard.Depth()
 	var seq callSequence
 	if allowWrite {
@@ -224,7 +228,7 @@ func (v *valueBuilder) evaluate(e ast.Expr, env valueEnv, allowWrite bool, use f
 	return seq.before(use(val))
 }
 
-func (v *valueBuilder) callStatement(c *ast.CallExpr, env valueEnv, next func() ir.Cmd) ir.Cmd {
+func (v *valueBuilder) callStatement(c *ast.CallExpr, env *valueEnv, next func() ir.Cmd) ir.Cmd {
 	name, actuals := v.callee(c)
 	if name == "" {
 		v.reject(c, "unsupported call statement, expected a direct helper")
@@ -241,7 +245,7 @@ func (v *valueBuilder) callStatement(c *ast.CallExpr, env valueEnv, next func() 
 	return seq.before(next())
 }
 
-func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, env valueEnv, seq *callSequence) ir.Value {
+func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, env *valueEnv, seq *callSequence) ir.Value {
 	if seq == nil {
 		v.reject(c, "helper call in a conditionally evaluated operand, loop header or assignment target")
 	}
@@ -267,7 +271,7 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, en
 		v.deps = append(v.deps, dependency{name, assumed})
 		v.program.Helpers = append(v.program.Helpers, spec)
 	}
-	spec := v.program.Helpers[n]
+	spec := guard.At(v.program.Helpers, n)
 	args := make([]ir.Value, 0, spec.Signature.Params().Len())
 	for i, x := range actuals {
 		var arg ir.Value
@@ -282,7 +286,7 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, en
 		if i == 0 && spec.Method != nil {
 			want := spec.Signature.Params().At(0).Type()
 			if !types.Identical(arg.Type, want) {
-				ptr, ok := arg.Type.Underlying().(*types.Pointer)
+				ptr, ok := guard.Underlying(arg.Type).(*types.Pointer)
 				if !ok || !types.Identical(ptr.Elem(), want) {
 					v.reject(x, "method call requires implicit address-taking")
 				}
@@ -317,10 +321,11 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, en
 		if seq.direct != c {
 			v.reject(c, "write helper requires a standalone call, direct return or assignment with independent targets")
 		}
-		if spec.WriteParam() >= len(actuals) {
+		write := spec.WriteParam()
+		if write < 0 || write >= len(actuals) {
 			v.reject(c, "helper requires direct writable parameter")
 		}
-		target := ast.Unparen(actuals[spec.WriteParam()])
+		target := ast.Unparen(actuals[write])
 		id, ok := target.(*ast.Ident)
 		local = v.place(target)
 		if local != nil {

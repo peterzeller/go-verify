@@ -31,7 +31,7 @@ func (s *source) matches(sf *specFile, r *typeRef, t types.Type) bool {
 }
 
 func basicInfo(t types.Type) types.BasicInfo {
-	if b, ok := t.Underlying().(*types.Basic); ok {
+	if b, ok := guard.Underlying(t).(*types.Basic); ok {
 		return b.Info()
 	}
 	return 0
@@ -49,7 +49,7 @@ func checkDataType(t types.Type, pos token.Position, container bool) {
 
 func checkType(t types.Type, pos token.Position, container bool, stack map[types.Type]bool) {
 	guard.Depth()
-	u := t.Underlying()
+	u := guard.Underlying(t)
 	if stack[u] {
 		fail(unsupported, pos, "recursive data type %s", t)
 	}
@@ -90,7 +90,7 @@ func checkType(t types.Type, pos token.Position, container bool, stack map[types
 // Call only after checkDataType has established a finite shape.
 func hasResource(t types.Type) bool {
 	guard.Depth()
-	switch u := t.Underlying().(type) {
+	switch u := guard.Underlying(t).(type) {
 	case *types.Map, *types.Slice, *types.Pointer:
 		return true
 	case *types.Struct:

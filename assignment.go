@@ -19,20 +19,16 @@ type destination struct {
 	fields []int
 }
 
-func (v *valueBuilder) destination(lhs ast.Expr, env valueEnv) destination {
+func (v *valueBuilder) destination(lhs ast.Expr, env *valueEnv) destination {
 	var d destination
 	base, fields := fieldPath(lhs)
 	if len(fields) > 0 && hasResource(v.info.TypeOf(ast.Unparen(lhs))) {
 		v.reject(lhs, "replacing a field containing shared resources")
 	}
 	for _, field := range fields {
-		sel := v.info.Selections[field]
-		if sel == nil || sel.Kind() != types.FieldVal || len(sel.Index()) != 1 {
-			v.reject(field, "expected direct field")
-		}
-		d.fields = append(d.fields, sel.Index()[0])
-		parent := ast.Unparen(field.X)
-		if _, ptr := v.info.TypeOf(parent).Underlying().(*types.Pointer); ptr {
+		d.fields = append(d.fields, v.fieldIndex(field))
+		parent := ast.Unparen(guard.Ptr(field).X)
+		if _, ptr := guard.Underlying(v.info.TypeOf(parent)).(*types.Pointer); ptr {
 			id, direct := parent.(*ast.Ident)
 			if !direct || v.writable == nil || v.info.ObjectOf(id) != v.writable {
 				v.reject(field, "pointer field update requires borrows write on the direct parameter")
@@ -62,13 +58,14 @@ func (v *valueBuilder) destination(lhs ast.Expr, env valueEnv) destination {
 	return d
 }
 
-func (v *valueBuilder) assign(lhs ast.Expr, op token.Token, rhs ir.Value, env valueEnv, next func() ir.Cmd) ir.Cmd {
+func (v *valueBuilder) assign(lhs ast.Expr, op token.Token, rhs ir.Value, env *valueEnv, next func() ir.Cmd) ir.Cmd {
 	return v.store(v.destination(lhs, env), op, rhs, env, next)
 }
 
-func (v *valueBuilder) store(d destination, op token.Token, rhs ir.Value, env valueEnv, next func() ir.Cmd) ir.Cmd {
-	obj := v.info.ObjectOf(d.name)
-	if d.name.Name == "_" {
+func (v *valueBuilder) store(d destination, op token.Token, rhs ir.Value, env *valueEnv, next func() ir.Cmd) ir.Cmd {
+	name := guard.Ptr(d.name)
+	obj := v.info.ObjectOf(name)
+	if name.Name == "_" {
 		return v.bind(env, nil, rhs, next)
 	}
 	if _, local := env.values[obj]; !local && op != token.DEFINE {
@@ -85,7 +82,7 @@ func (v *valueBuilder) store(d destination, op token.Token, rhs ir.Value, env va
 	}
 	root := v.view(obj, env)
 	base := root
-	if d.index != nil {
+	if index := d.index; index != nil {
 		if d.buffer != nil {
 			root = d.buffer.value(env)
 			base = root
@@ -93,10 +90,10 @@ func (v *valueBuilder) store(d destination, op token.Token, rhs ir.Value, env va
 			v.reject(d.name, "shared destination requires borrows write on the parameter")
 		}
 		if len(d.fields) > 0 {
-			typ := root.Type.Underlying().(*types.Slice).Elem()
-			base = ir.Value{Type: typ, Node: ir.Access{X: root, Index: *d.index}}
+			typ := guard.Expect[types.Slice](guard.Underlying(root.Type)).Elem()
+			base = ir.Value{Type: typ, Node: ir.Access{X: root, Index: *index}}
 		}
-	} else if ptr, ok := root.Type.Underlying().(*types.Pointer); ok {
+	} else if ptr, ok := guard.Underlying(root.Type).(*types.Pointer); ok {
 		base = ir.Value{Type: ptr.Elem(), Node: ir.Deref{Root: root}}
 	} else {
 		return v.bind(env, obj, replaceFields(root, d.fields, rhs), next)
@@ -116,12 +113,15 @@ func replaceFields(orig ir.Value, path []int, rhs ir.Value) ir.Value {
 	if len(path) == 0 {
 		return rhs
 	}
-	st := orig.Type.Underlying().(*types.Struct)
+	st := guard.Expect[types.Struct](guard.Underlying(orig.Type))
 	fields := make([]ir.Value, st.NumFields())
 	for i := range fields {
 		fields[i] = project(orig, i, st.Field(i).Type())
 	}
 	field := path[0]
+	if field < 0 || field >= len(fields) {
+		guard.Reject("invalid field %d", field)
+	}
 	fields[field] = replaceFields(fields[field], path[1:], rhs)
 	return ir.Value{Type: orig.Type, Node: ir.Record{Fields: fields}}
 }
@@ -150,15 +150,15 @@ func (v *valueBuilder) independentIndices(lhs []ast.Expr) bool {
 // Parallel assignment has two phases. All operands and right-hand values
 // are evaluated into fresh bindings, including values destined for _.
 // Stores then run left to right, so the last write to a location wins.
-func (v *valueBuilder) parallel(lhs []ast.Expr, op token.Token, rhs []ast.Expr, env valueEnv, next func() ir.Cmd) ir.Cmd {
+func (v *valueBuilder) parallel(lhs []ast.Expr, op token.Token, rhs []ast.Expr, env *valueEnv, next func() ir.Cmd) ir.Cmd {
 	targets := make([]destination, len(lhs))
 	var indices []ir.Bind
 	for i, x := range lhs {
 		d := v.destination(x, env)
-		if d.index != nil {
+		if index := d.index; index != nil {
 			id := v.fresh()
-			indices = append(indices, ir.Bind{ID: id, RHS: *d.index})
-			d.index = &ir.Value{Type: d.index.Type, Node: id}
+			indices = append(indices, ir.Bind{ID: id, RHS: *index})
+			d.index = &ir.Value{Type: index.Type, Node: id}
 		}
 		targets[i] = d
 	}
@@ -169,41 +169,41 @@ func (v *valueBuilder) parallel(lhs []ast.Expr, op token.Token, rhs []ast.Expr, 
 		if i == len(targets) {
 			return next()
 		}
-		d := targets[i]
+		d := guard.At(targets, i)
 		if op == token.DEFINE && v.writable != nil && len(rhs) == len(targets) {
 			if obj := v.info.Defs[d.name]; obj != nil {
-				if src := sliceOrigin(v.info, rhs[i]); src == v.writable || v.aliases[src] {
+				if src := sliceOrigin(v.info, guard.At(rhs, i)); src == v.writable || v.aliases[src] {
 					v.aliases[obj] = true
 				}
 			}
 		}
-		return v.store(d, op, values[i], env, func() ir.Cmd { return store(i+1, values) })
+		return v.store(d, op, guard.At(values, i), env, func() ir.Cmd { return store(i+1, values) })
 	}
 	var body ir.Cmd
 	switch len(rhs) {
 	case 0:
 		for _, d := range targets {
-			obj := v.info.Defs[d.name]
+			obj := v.declared(d.name)
 			env.values[obj] = zero(obj.Type())
 			v.registerBuffers(obj)
 		}
 		body = next()
 	case 1:
-		body = v.evaluate(rhs[0], env, v.independentIndices(lhs), func(value ir.Value) ir.Cmd {
+		expr := rhs[0]
+		body = v.evaluate(expr, env, v.independentIndices(lhs), func(value ir.Value) ir.Cmd {
 			values := make([]ir.Value, len(lhs))
 			if tuple, ok := value.Type.(*types.Tuple); ok && tuple.Len() == len(lhs) {
 				for i := range values {
 					values[i] = component(value, i)
 				}
 			} else if read, ok := value.Node.(ir.Access); ok && len(lhs) == 2 {
-				if _, ok := read.X.Type.Underlying().(*types.Map); !ok {
-					v.reject(rhs[0], "expected map lookup")
+				if _, ok := guard.Underlying(read.X.Type).(*types.Map); !ok {
+					v.reject(expr, "expected map lookup")
 				}
-				values[0] = value
 				read.Presence = true
-				values[1] = boolNode(read)
+				values = []ir.Value{value, boolNode(read)}
 			} else {
-				v.reject(rhs[0], "expected a multi-result call or map lookup")
+				v.reject(expr, "expected a multi-result call or map lookup")
 			}
 			return v.capture(values, func(saved []ir.Value) ir.Cmd { return store(0, saved) })
 		})
@@ -228,23 +228,28 @@ func (v *valueBuilder) capture(values []ir.Value, use func([]ir.Value) ir.Cmd) i
 
 // Interleave calls and evaluation of the corresponding operand. A helper
 // with write effects must be the sole RHS so reads have a definite order.
-func (v *valueBuilder) evaluateList(exprs []ast.Expr, env valueEnv, use func([]ir.Value) ir.Cmd) ir.Cmd {
-	values := make([]ir.Value, len(exprs))
-	var evaluate func(int) ir.Cmd
-	evaluate = func(i int) ir.Cmd {
-		if i == len(exprs) {
-			return use(values)
-		}
-		return v.evaluate(exprs[i], env, false, func(value ir.Value) ir.Cmd {
-			id := v.fresh()
-			values[i] = ir.Value{Type: value.Type, Node: id}
-			return ir.Bind{ID: id, RHS: value, Next: evaluate(i + 1)}
-		})
+func (v *valueBuilder) evaluateList(exprs []ast.Expr, env *valueEnv, use func([]ir.Value) ir.Cmd) ir.Cmd {
+	type operand struct {
+		calls callSequence
+		bind  ir.Bind
 	}
-	return evaluate(0)
+	prefix := make([]operand, len(exprs))
+	values := make([]ir.Value, len(exprs))
+	for i, expr := range exprs {
+		value := v.expression(expr, env, &prefix[i].calls)
+		id := v.fresh()
+		values[i] = ir.Value{Type: value.Type, Node: id}
+		prefix[i].bind = ir.Bind{ID: id, RHS: value}
+	}
+	rest := use(values)
+	for _, op := range slices.Backward(prefix) {
+		op.bind.Next = rest
+		rest = op.calls.before(op.bind)
+	}
+	return rest
 }
 
-func (v *valueBuilder) returnValues(x *ast.ReturnStmt, env valueEnv) ir.Cmd {
+func (v *valueBuilder) returnValues(x *ast.ReturnStmt, env *valueEnv) ir.Cmd {
 	results := v.program.Signature.Results()
 	finish := func(values []ir.Value) ir.Cmd {
 		if len(values) == 1 {
@@ -252,7 +257,8 @@ func (v *valueBuilder) returnValues(x *ast.ReturnStmt, env valueEnv) ir.Cmd {
 		}
 		return v.finish(ir.Value{Type: results, Node: ir.Record{Fields: values}}, env)
 	}
-	switch len(x.Results) {
+	exprs := x.Results
+	switch len(exprs) {
 	case 0:
 		values := make([]ir.Value, results.Len())
 		for i := range values {
@@ -260,12 +266,12 @@ func (v *valueBuilder) returnValues(x *ast.ReturnStmt, env valueEnv) ir.Cmd {
 		}
 		return finish(values)
 	case 1:
-		if cmd, ok := v.bufferOp(nil, token.RETURN, x.Results[0], env, nil); ok {
+		if cmd, ok := v.bufferOp(nil, token.RETURN, exprs[0], env, nil); ok {
 			return cmd
 		}
 		// Returning the entire local record leaves no other owner in
 		// this frame. Every slice field still has to be live.
-		if id, ok := ast.Unparen(x.Results[0]).(*ast.Ident); ok {
+		if id, ok := ast.Unparen(exprs[0]).(*ast.Ident); ok {
 			for _, place := range v.buffers[v.info.ObjectOf(id)] {
 				if env.moved[place] {
 					v.reject(id, "return of moved buffer "+place.name())
@@ -273,11 +279,11 @@ func (v *valueBuilder) returnValues(x *ast.ReturnStmt, env valueEnv) ir.Cmd {
 				v.allowed[id] = true
 			}
 		}
-		return v.evaluate(x.Results[0], env, true, func(val ir.Value) ir.Cmd { return v.finish(val, env) })
+		return v.evaluate(exprs[0], env, true, func(val ir.Value) ir.Cmd { return v.finish(val, env) })
 	default:
 		// Returning several values may transfer each owner at most once.
 		returned := make(map[*bufferPlace]bool)
-		for _, e := range x.Results {
+		for _, e := range exprs {
 			if p := v.requireLive(e, env); p != nil {
 				if returned[p] {
 					v.reject(e, "duplicate return of owned buffer "+p.name())
@@ -286,6 +292,6 @@ func (v *valueBuilder) returnValues(x *ast.ReturnStmt, env valueEnv) ir.Cmd {
 				v.allowed[ast.Unparen(e)] = true
 			}
 		}
-		return v.evaluateList(x.Results, env, finish)
+		return v.evaluateList(exprs, env, finish)
 	}
 }

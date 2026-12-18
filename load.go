@@ -95,7 +95,7 @@ func packageSource(p *packages.Package, override string) *source {
 	if p.IllTyped || pkg == nil || info == nil || fs == nil || len(files) == 0 {
 		fail(invalid, token.Position{}, "incomplete Go package %s", p.PkgPath)
 	}
-	if p.TypesSizes == nil || p.TypesSizes.Sizeof(types.Typ[types.Int])*8 != ir.WordBits {
+	if p.TypesSizes == nil || p.TypesSizes.Sizeof(guard.Predeclared(types.Int))*8 != ir.WordBits {
 		fail(failure, token.Position{}, "expected a %d-bit Go type checker", ir.WordBits)
 	}
 	s := &source{

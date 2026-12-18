@@ -85,7 +85,7 @@ func (l *logic) typ(ref *typeRef, pos token.Position) types.Type {
 	return types.NewSlice(elem)
 }
 
-func boolNode(n ir.ValueNode) ir.Value { return ir.Value{Type: types.Typ[types.Bool], Node: n} }
+func boolNode(n ir.ValueNode) ir.Value { return ir.Value{Type: guard.Predeclared(types.Bool), Node: n} }
 func conjoin(x, y ir.Value) ir.Value   { return boolNode(ir.Binary{Op: token.LAND, X: x, Y: y}) }
 
 func (l *logic) clauses(list []*expr) ir.Value {
@@ -172,7 +172,7 @@ func (l *logic) quantify(x *expr) ir.Value {
 	}
 	typ := sl.Elem()
 	if indices {
-		typ = types.Typ[types.Int]
+		typ = guard.Predeclared(types.Int)
 	}
 	inner.locals[name] = ir.Value{Type: typ, Node: ir.Bound(id)}
 	q := ir.Quantifier{Name: x.binder.text, Pos: x.pos, All: x.form == forallExpr, Indices: indices, Binder: id, Slice: a, Body: inner.formula(x.arg(1))}
