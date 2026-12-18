@@ -44,10 +44,13 @@ The membership test rules out answers smaller than every input. The lower bound 
 
 ## Function contracts
 
+For a [method](methods.md), include the receiver exactly as declared, for example `func (p *parser) cur() lexeme { … }`. Use `parser.cur` to select this method with `--func`, refer to its proof or name it in an `assumes` clause.
+
 | Clause | Scope and obligations |
 | --- | --- |
 | `requires p` | Callers establish `p` on entry. The body can assume it. |
 | `borrows read(xs)` | Supply any positive fractional share at each visible backing location. Reads preserve the share and the contents. Return exactly those resources. For pointer and map borrows see [permissions](values.md#permissions-and-entry-values). |
+| `borrows read(p.toks)` | Supply read access to a nested slice, map or pointer. Access through a pointer to reach the field requires its own borrow. |
 | `borrows write(p)` | Supply full permission to one writable parameter. A writing function can have only one shared parameter. |
 | `ensures p` | Prove `p` at each return. Parameters denote entry values except for a writable parameter, which denotes its final state. Use `result` when the function returns a value. |
 | `assumes smaller` | Permit a conditional proof under the matching contract of a directly called helper. |
@@ -57,7 +60,7 @@ Clauses can be interleaved. Repeated preconditions, postconditions and invariant
 
 ### Helpers
 
-Call a same-package function in a single assignment, a short declaration or a standalone call statement. Helpers use the same supported types and contracts as their callers. A writing helper must receive the caller's writable parameter directly. [MoveTwice](../examples/values/example.go) passes the updated point from one call to the next. Generate `Move` before checking `MoveTwice`. In the [helper example](../examples/helper), the caller assigns `m = smaller(m, xs[i])` and includes `assumes smaller`. The helper has its own contract.
+Call a same-package function or method in a single assignment, a short declaration, a standalone call statement or a direct return such as `return p.cur()`. Calls inside larger expressions are unsupported. Helpers use the same supported types and contracts as their callers. A writing helper must receive the caller's writable parameter directly. [MoveTwice](../examples/values/example.go) passes the updated point from one call to the next. Generate `Move` before checking `MoveTwice`. In the [helper example](../examples/helper), the caller assigns `m = smaller(m, xs[i])` and includes `assumes smaller`. The helper has its own contract.
 
 ```text
 func smaller(a, b int) int {
@@ -82,7 +85,7 @@ Every block requires at least one `invariant`. Prove it at entry and on each bac
 
 An indexed loop needs one integer `decreases` expression. Its value must be nonnegative and strictly smaller after each completed iteration. The indexed example converts both operands before subtraction. The proof also establishes that the Go increment cannot wrap.
 
-Slice ranges support `for range xs`, `for i := range xs` and `for i, v := range xs`, including blank identifiers. The range source must be a slice variable. An index-only range does not read the element. A value binding reads the element at the current backing location. In the invariant use the number of completed iterations, `completed`. The per-iteration bindings are unavailable at this loop's head. The [range example](../examples/ranged) initializes `m` with the first element before the loop and visits that element again.
+Slice ranges support `for range xs`, `for i := range xs` and `for i, v := range xs`, including blank identifiers. Use a slice variable or a field such as `c.Tokens` as the range source. Reaching the field through a pointer must be safe even for an empty slice. An index-only range does not read the element. A value binding reads the element at the current backing location. In the invariant use the number of completed iterations, `completed`. The per-iteration bindings are unavailable at this loop's head. The [range example](../examples/ranged) initializes `m` with the first element before the loop and visits that element again.
 
 ```text
 loop 1 {

@@ -31,7 +31,7 @@ type predBinding struct {
 
 func newLogic(s *source, b *binding, post bool) *logic {
 	l := &logic{src: s, binding: b, locals: map[string]ir.Value{}, preds: map[string]predBinding{}, next: new(ir.Local), stack: map[*declaration]bool{}}
-	sig := s.info.Defs[b.fn.Name].Type().(*types.Signature)
+	sig := b.sig
 	for i := 0; i < sig.Params().Len(); i++ {
 		p := sig.Params().At(i)
 		val := ir.Value{Type: p.Type(), Node: ir.Input(i)}

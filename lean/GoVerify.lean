@@ -114,6 +114,10 @@ structure Ref (α : Type) where
   nil : Bool
   contents : α
 
+-- Zero-valued fields of a Go struct start with nil descriptors. Contents
+-- of a nil pointer are placeholders, inaccessible via the dereference rule.
+instance [Inhabited α] : Inhabited (Ref α) := ⟨⟨0, true, default⟩⟩
+
 def Ref.borrow (w : World) (p : Ref α) := p.nil = true ∨ 0 < w.own (p.id,0)
 def Ref.writable (w : World) (p : Ref α) := p.nil = true ∨ w.full (p.id,0)
 
@@ -132,6 +136,8 @@ structure Slice (α : Type) where
   nil : Bool
   fits : size ≤ capacity ∧ offset + capacity ≤ backing.length ∧
     capacity < wordLimit ∧ (nil = true → capacity = 0)
+
+instance : Inhabited (Slice α) := ⟨⟨[], 0, 0, 0, 0, true, by simp⟩⟩
 
 def Slice.borrow (w : World) (s : Slice α) :=
   ∀ i, i < s.size → 0 < w.own (s.id, s.offset + i)
@@ -168,6 +174,8 @@ structure Dict (κ α : Type) where
   id : Nat
   nil : Bool
   empty : nil = true → entries = []
+
+instance : Inhabited (Dict κ α) := ⟨⟨[], 0, true, by simp⟩⟩
 
 def Dict.borrow (w : World) (m : Dict κ α) := m.nil = true ∨ 0 < w.own (m.id,0)
 
@@ -505,13 +513,33 @@ end GV.Automation
 namespace GV
 open Lean Meta Elab Tactic
 
+-- Multiple borrows produce a conjunction of independent capabilities.
+-- Make every conjunct available to apply_assumption after branch guards
+-- have simplified any nil parents.
+private partial def shareFacts (g : MVarId) (h : Lean.Expr) : MetaM MVarId := do
+  let t := (← instantiateMVars (← inferType h)).consumeMData
+  if t.isAppOf ``And then
+    let g ← shareFacts g (← mkAppM ``And.left #[h])
+    return ← shareFacts g (← mkAppM ``And.right #[h])
+  if (t.find? (·.isAppOf ``World.own)).isSome then
+    return (← g.note `share h).2
+  return g
+
+elab "go_share_facts" : tactic => liftMetaTactic1 fun g => g.withContext do
+  let mut goal := g
+  if ((← instantiateMVars (← g.getType)).find? (·.isAppOf ``World.own)).isSome then
+    for h in ← getLCtx do
+      if !h.isImplementationDetail && (← instantiateMVars h.type).consumeMData.isAppOf ``And then
+        goal ← shareFacts goal h.toExpr
+  return goal
+
 -- Label the simplified atoms independently of binder names and store slots.
 -- go_obligations still exposes the unsimplified verification rule.
 elab "go_atoms" : tactic => liftMetaTactic fun g => do
   let parent ← g.getTag
   let goals ← splitVC g .anonymous
   for h in goals, i in [1:goals.length+1] do
-    let ty ← h.getType
+    let ty ← instantiateMVars (← h.getType)
     let mentions (name : Name) := (ty.find? (·.isAppOf name)).isSome
     let kind :=
       if mentions ``World.own then "permission"
@@ -547,6 +575,7 @@ macro "go_auto " prog:term : tactic => `(tactic| (
   all_goals go_atoms
   all_goals
     go_slice_bounds
+    go_share_facts
     first
     | assumption
     | (apply Classical.or_iff_not_imp_left.mpr; intro h; rw [Classical.byContradiction h]; decide)

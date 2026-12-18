@@ -60,6 +60,8 @@ Omit `--func` and give a directory or a recursive pattern. By default all four c
 
 For a runtime safety audit, use `./go-verify prove --safety ./...`. This keeps all written contracts and also attempts to prove safe execution and termination for functions without a specification. It reports every unsupported declaration and returns nonzero for incomplete coverage. Try `./go-verify prove --safety --func gvBool ./internal/property/worker` for one supported function in the verifier itself. See [project commands and coverage](docs/projects.md) and [the self-verification roadmap](specs/self-verification.md).
 
+For a method, use the receiver type and method name. Try `./go-verify prove --func parser.cur .` to verify the parser’s token lookup. The [method guide](docs/methods.md) explains why the receiver and its token slice need separate permissions.
+
 ### Examples
 
 | Example | What the proof covers |
@@ -73,6 +75,8 @@ For a runtime safety audit, use `./go-verify prove --safety ./...`. This keeps a
 | [Move, MoveCopy and NewPoint](examples/values/example.go) | Update a caller's field through a pointer, update just a local copy, and initialize a struct |
 | [MoveAll](examples/values/proofs/MoveAll.lean) | In-place field updates in a slice range loop with a quantified invariant |
 | [FirstPoint](examples/values/proofs/FirstPoint.lean) | An early loop return and a predicate quantified over structs |
+| [Cursor.Take](examples/methods/proofs/Cursor.Take.lean) | Call a value method, read a nested slice and update the caller’s position through a pointer receiver |
+| [Table.Current and Bookmark.Current](examples/methods/example.goverify) | Read a nested map and a nullable pointer under distinct method contracts |
 | [MoveTwice](examples/values/proofs/MoveTwice.lean) | Two calls to the same writable helper with the updated state passed between them |
 | [Head, Tail and Replace](examples/values/example.goverify) | Read a typed slice, reslice it and update a backing element while returning the previous value |
 | [Label, Put and Count](examples/values/example.goverify) | Distinguish missing keys from zero values, insert or replace entries, and increment a counter |

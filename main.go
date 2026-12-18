@@ -69,7 +69,7 @@ func run(args []string) int {
 		return invalid
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
-	name := flags.String("func", "", "package-level Go function")
+	name := flags.String("func", "", "Go function or Type.Method")
 	override := flags.String("spec-dir", "", "exclusive directory for .goverify files")
 	var safety bool
 	if args[0] != "test" {
@@ -131,6 +131,7 @@ func run(args []string) int {
 	if safety {
 		src.validateSpecs()
 	}
+	*name = src.canonical(*name)
 	code, open := v.execute(*name)
 	if v.command == "prove" || v.command == "check" {
 		fmt.Printf("%s %s.%s (Go int = %d bits)\n", statuses[code], src.pkg.Name(), *name, ir.WordBits)
@@ -196,7 +197,7 @@ func showContract(binding *binding, open []string) {
 	}
 	for _, borrow := range binding.d.borrows {
 		mode := "read"
-		if borrow == binding.d.write {
+		if len(borrow.fields) == 0 && borrow.root == binding.d.write {
 			mode = "write"
 		}
 		fmt.Printf("Borrows %s(%s)\n", mode, borrow)

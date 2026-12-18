@@ -42,8 +42,9 @@ func TestDifferentialExamples(t *testing.T) {
 	}
 	dir := t.TempDir()
 	compileRunner(dir)
+	testMethodWorkers(t, dir)
 	proofs, err := filepath.Glob("examples/*/proofs/*.lean")
-	if err != nil || len(proofs) < 38 {
+	if err != nil || len(proofs) < 43 {
 		t.Fatal("missing example proofs", err)
 	}
 	for _, proof := range proofs {

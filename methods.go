@@ -1,0 +1,83 @@
+package main
+
+import (
+	"go/ast"
+	"go/types"
+	"slices"
+)
+
+// Go permits only one method of a given name per receiver base type,
+// across both value and pointer receivers. Use this key throughout a package.
+func (s *source) key(fn *ast.FuncDecl) string {
+	if fn.Recv == nil {
+		return fn.Name.Name
+	}
+	return functionKey(s.info.Defs[fn.Name].(*types.Func))
+}
+
+func functionKey(fn *types.Func) string {
+	recv := fn.Signature().Recv()
+	if recv == nil {
+		return fn.Name()
+	}
+	base := types.Unalias(recv.Type())
+	if ptr, ok := base.(*types.Pointer); ok {
+		base = types.Unalias(ptr.Elem())
+	}
+	return base.(*types.Named).Obj().Name() + "." + fn.Name()
+}
+
+// Also accept the receiver spelling printed in project reports.
+func (s *source) canonical(name string) string {
+	if s.functions[name] == nil {
+		for key, fn := range s.functions {
+			if fn.Recv != nil && s.displayName(fn) == s.pkg.Path()+"."+name {
+				return key
+			}
+		}
+	}
+	return name
+}
+
+// Preserve the original Var objects, including the receiver, so that
+// shadowing and mutations still use the identities from go/types.
+func withReceiver(sig *types.Signature) *types.Signature {
+	if sig.Recv() == nil {
+		return sig
+	}
+	params := slices.AppendSeq([]*types.Var{sig.Recv()}, sig.Params().Variables())
+	return types.NewSignatureType(nil, nil, nil, types.NewTuple(params...), sig.Results(), false)
+}
+
+// Resolve calls by object identity. Method expressions, promoted methods
+// and implicit address-taking need additional alias and dispatch rules.
+func (v *valueBuilder) callee(c *ast.CallExpr) (string, []ast.Expr) {
+	var obj types.Object
+	args := c.Args
+	switch f := ast.Unparen(c.Fun).(type) {
+	case *ast.Ident:
+		obj = v.info.Uses[f]
+	case *ast.SelectorExpr:
+		sel := v.info.Selections[f]
+		if sel == nil || sel.Kind() != types.MethodVal || len(sel.Index()) != 1 {
+			return "", nil
+		}
+		obj = sel.Obj()
+		args = slices.Concat([]ast.Expr{f.X}, args)
+	}
+	fn, ok := obj.(*types.Func)
+	if !ok || fn.Pkg() != v.pkg {
+		return "", nil
+	}
+	// Interface selections have no concrete implementation to link.
+	if recv := fn.Signature().Recv(); recv != nil {
+		if _, ok := recv.Type().Underlying().(*types.Interface); ok {
+			return "", nil
+		}
+	}
+	name := functionKey(fn)
+	if decl := v.functions[name]; decl != nil && v.info.Defs[decl.Name] == fn {
+		return name, args
+	}
+	return "", nil
+}

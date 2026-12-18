@@ -68,10 +68,10 @@ func gvTry(req GVRequest, fn reflect.Value, names []string, write int, clauses [
 	if len(req.Case) != len(names) {
 		panic(fmt.Sprintf("expected arguments %v", names))
 	}
-	args := make([]gvArg, len(names))
+	var mem gvMemory
+	writable := -1
 	values := make([]reflect.Value, len(names))
 	inputs := make([]any, len(names))
-	initial := make([][]uint64, len(names))
 	var final, out any
 	r.Input = []uint64{}
 	for i, name := range names {
@@ -80,19 +80,27 @@ func gvTry(req GVRequest, fn reflect.Value, names []string, write int, clauses [
 		if !ok {
 			panic("missing argument " + name)
 		}
-		args[i] = gvArgument(t, raw)
-		values[i] = args[i].value
-		inputs[i] = gvArgument(t, raw).value.Interface()
-		switch t.Kind() {
-		case reflect.Pointer, reflect.Slice, reflect.Map:
-			initial[i] = args[i].words(nil, i+1)
+		first := len(mem)
+		values[i] = mem.decode(t, raw)
+		var entry gvMemory
+		inputs[i] = entry.decode(t, raw).Interface()
+		for j := first; j < len(mem); j++ {
+			mem[j].owner = name
 		}
-		if req.Compare {
-			if initial[i] != nil {
-				r.Input = append(r.Input, initial[i]...)
-			} else {
-				r.Input = args[i].words(r.Input, i+1)
-			}
+		if i == write && len(mem) > first {
+			// Children are registered before their enclosing allocation.
+			writable = len(mem) - 1
+		}
+	}
+	initial := make([][]uint64, len(mem))
+	for i, a := range mem {
+		if i != writable {
+			initial[i] = mem.allocation(nil, a, i+1)
+		}
+	}
+	if req.Compare {
+		for _, v := range values {
+			r.Input = mem.words(r.Input, v)
 		}
 	}
 	trace := &gvTrace{}
@@ -116,25 +124,21 @@ func gvTry(req GVRequest, fn reflect.Value, names []string, write int, clauses [
 		out = result[0].Interface()
 		r.Result = fmt.Sprintf("%#v", out)
 		if req.Compare {
-			r.Output = append(r.Output, gvResult(result[0], args)...)
+			r.Output = mem.words(r.Output, result[0])
 		}
 	}
-	for i, a := range args {
-		switch a.value.Kind() {
-		case reflect.Map, reflect.Slice, reflect.Pointer:
-			if i == write {
-				final = a.value.Interface()
-				r.Changes = fmt.Sprintf("%s = %#v", names[i], final)
-				if req.Compare {
-					r.Output = a.words(r.Output, i+1)
-				}
-			} else {
-				if !slices.Equal(initial[i], a.words(nil, i+1)) {
-					r.Kind = "mutation"
-					r.Detail = "changed " + names[i] + " without a write borrow"
-					return
-				}
-			}
+	if write >= 0 {
+		final = values[write].Interface()
+		r.Changes = fmt.Sprintf("%s = %#v", names[write], final)
+		if req.Compare {
+			r.Output = mem.words(r.Output, values[write])
+		}
+	}
+	for i, a := range mem {
+		if i != writable && !slices.Equal(initial[i], mem.allocation(nil, a, i+1)) {
+			r.Kind = "mutation"
+			r.Detail = "changed " + a.owner + " without a write borrow"
+			return
 		}
 	}
 	for _, c := range clauses {

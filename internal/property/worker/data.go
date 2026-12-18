@@ -15,6 +15,7 @@ type gvArg struct {
 	value   reflect.Value
 	backing reflect.Value
 	offset  int
+	owner   string
 }
 
 func gvDecode(data []byte, target any) {
@@ -25,13 +26,29 @@ func gvDecode(data []byte, target any) {
 	}
 }
 
-func gvArgument(t reflect.Type, raw json.RawMessage) gvArg {
+// Assign a stable identity to every decoded allocation, including those
+// reached through a receiver. Keep descriptors for nested views and aliases.
+type gvMemory []gvArg
+
+// Reflection cannot assign an unexported field. The typed test adapter,
+// compiled in the defining package, supplies its address without unsafe.
+var gvAccess = map[reflect.Type]map[string]func(any) any{}
+
+func gvRegisterField[T any](name string, field func(*T) any) {
+	t := reflect.TypeFor[T]()
+	if gvAccess[t] == nil {
+		gvAccess[t] = map[string]func(any) any{}
+	}
+	gvAccess[t][name] = func(p any) any { return field(p.(*T)) }
+}
+
+func (m *gvMemory) decode(t reflect.Type, raw json.RawMessage) reflect.Value {
 	v := reflect.New(t).Elem()
 	a := gvArg{value: v}
 	if string(raw) == "null" {
 		switch t.Kind() {
 		case reflect.Pointer, reflect.Slice, reflect.Map:
-			return a
+			return v
 		}
 		panic("null requires a pointer, slice or map")
 	}
@@ -55,7 +72,7 @@ func gvArgument(t reflect.Type, raw json.RawMessage) gvArg {
 		}
 		a.backing = reflect.MakeSlice(t, len(items), len(items))
 		for i, item := range items {
-			a.backing.Index(i).Set(gvArgument(t.Elem(), item).value)
+			a.backing.Index(i).Set(m.decode(t.Elem(), item))
 		}
 		v.Set(a.backing.Slice3(a.offset, a.offset+n, a.offset+capacity))
 	case reflect.Map:
@@ -69,21 +86,24 @@ func gvArgument(t reflect.Type, raw json.RawMessage) gvArg {
 			} else {
 				gvDecode([]byte(name), key.Addr().Interface())
 			}
-			v.SetMapIndex(key, gvArgument(t.Elem(), item).value)
+			v.SetMapIndex(key, m.decode(t.Elem(), item))
 		}
 	case reflect.Struct:
 		var fields map[string]json.RawMessage
 		gvDecode(raw, &fields)
 		for key, item := range fields {
 			f := v.FieldByName(key)
+			if access := gvAccess[t][key]; access != nil {
+				f = reflect.ValueOf(access(v.Addr().Interface())).Elem()
+			}
 			if !f.IsValid() || !f.CanSet() {
 				panic("unknown or unexported field " + key)
 			}
-			f.Set(gvArgument(f.Type(), item).value)
+			f.Set(m.decode(f.Type(), item))
 		}
 	case reflect.Pointer:
 		v.Set(reflect.New(t.Elem()))
-		v.Elem().Set(gvArgument(t.Elem(), raw).value)
+		v.Elem().Set(m.decode(t.Elem(), raw))
 	case reflect.Complex64, reflect.Complex128:
 		var z []float64
 		gvDecode(raw, &z)
@@ -102,7 +122,11 @@ func gvArgument(t reflect.Type, raw json.RawMessage) gvArg {
 	default:
 		gvDecode(raw, v.Addr().Interface())
 	}
-	return a
+	switch t.Kind() {
+	case reflect.Pointer, reflect.Map, reflect.Slice:
+		*m = append(*m, a)
+	}
+	return v
 }
 
 func gvBool(b bool) uint64 {
@@ -114,7 +138,7 @@ func gvBool(b bool) uint64 {
 
 // A typed stream of unsigned words lets Lean read the exact Go bit
 // patterns without a decimal float conversion or UTF-8 normalization.
-func gvWords(buf []uint64, v reflect.Value) []uint64 {
+func (m gvMemory) words(buf []uint64, v reflect.Value) []uint64 {
 	switch v.Kind() {
 	case reflect.Bool:
 		return append(buf, gvBool(v.Bool()))
@@ -139,35 +163,34 @@ func gvWords(buf []uint64, v reflect.Value) []uint64 {
 		}
 	case reflect.Struct:
 		for i := 0; i < v.NumField(); i++ {
-			buf = gvWords(buf, v.Field(i))
+			buf = m.words(buf, v.Field(i))
 		}
+	case reflect.Slice, reflect.Pointer, reflect.Map:
+		return m.reference(buf, v)
 	default:
 		panic(fmt.Sprintf("cannot encode %s", v.Type()))
 	}
 	return buf
 }
 
-func (a gvArg) words(buf []uint64, id int) []uint64 {
+func (m gvMemory) allocation(buf []uint64, a gvArg, id int) []uint64 {
 	v := a.value
 	// Nil containers have no allocation identity.
-	switch v.Kind() {
-	case reflect.Pointer, reflect.Slice, reflect.Map:
-		if v.IsNil() {
-			id = 0
-		}
+	if v.IsNil() {
+		id = 0
 	}
 	switch v.Kind() {
 	case reflect.Pointer:
 		buf = append(buf, uint64(id), gvBool(v.IsNil()))
 		if !v.IsNil() {
-			buf = gvWords(buf, v.Elem())
+			buf = m.words(buf, v.Elem())
 		}
 	case reflect.Slice:
 		buf = append(buf, uint64(id), gvBool(v.IsNil()), uint64(a.offset), uint64(v.Len()), uint64(v.Cap()))
 		if !v.IsNil() {
 			buf = append(buf, uint64(a.backing.Len()))
 			for i := 0; i < a.backing.Len(); i++ {
-				buf = gvWords(buf, a.backing.Index(i))
+				buf = m.words(buf, a.backing.Index(i))
 			}
 		} else {
 			buf = append(buf, 0)
@@ -177,36 +200,45 @@ func (a gvArg) words(buf []uint64, id int) []uint64 {
 		var rows [][]uint64
 		it := v.MapRange()
 		for it.Next() {
-			rows = append(rows, gvWords(gvWords(nil, it.Key()), it.Value()))
+			rows = append(rows, m.words(m.words(nil, it.Key()), it.Value()))
 		}
 		slices.SortFunc(rows, slices.Compare[[]uint64])
 		for _, row := range rows {
 			buf = append(buf, row...)
 		}
-	default:
-		return gvWords(buf, v)
 	}
 	return buf
 }
 
-func gvResult(v reflect.Value, args []gvArg) []uint64 {
-	for i, a := range args {
+func (m gvMemory) reference(buf []uint64, v reflect.Value) []uint64 {
+	for i, a := range m {
 		if a.value.Type() != v.Type() {
 			continue
 		}
 		switch v.Kind() {
 		case reflect.Slice:
 			lo := a.value.Cap() - v.Cap()
-			if lo >= 0 && a.value.IsNil() == v.IsNil() && (v.Cap() == 0 || a.value.Slice(lo, a.value.Cap()).Pointer() == v.Pointer()) {
+			if lo < 0 || a.value.IsNil() != v.IsNil() {
+				continue
+			}
+			// A zero-capacity suffix can retain a pointer anywhere in
+			// the original view after repeated reslicing. Do not match
+			// an independent empty field to the first nonempty slice.
+			match := a.value.Slice(lo, a.value.Cap()).Pointer() == v.Pointer()
+			if !match && v.Cap() == 0 {
+				delta := v.Pointer() - a.value.Pointer()
+				match = delta < uintptr(a.value.Cap())*v.Type().Elem().Size()
+			}
+			if match {
 				a.offset += lo
 				a.value = v
-				return a.words(nil, i+1)
+				return m.allocation(buf, a, i+1)
 			}
 		case reflect.Pointer, reflect.Map:
 			if v.Pointer() == a.value.Pointer() {
-				return a.words(nil, i+1)
+				return m.allocation(buf, a, i+1)
 			}
 		}
 	}
-	return (gvArg{value: v, backing: v}).words(nil, 0)
+	return m.allocation(buf, gvArg{value: v, backing: v}, 0)
 }

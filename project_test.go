@@ -73,8 +73,8 @@ func TestProjectDiscovery(t *testing.T) {
 	proof := filepath.Join(root, "internal/lib/proofs/Same.lean")
 	write(proof, "unfinished")
 	log = projectOutput(t, unsupported, "generate", "--safety", pattern)
-	containsAll(t, log, "UNSUPPORTED example.org/project.(*T).Same", "GENERATED example.org/project.Other [implicit safety]",
-		"declarations=5 selected=5 unspecified=0 generated=3 unsupported=2")
+	containsAll(t, log, "GENERATED example.org/project.(*T).Same", "GENERATED example.org/project.Other [implicit safety]",
+		"declarations=5 selected=5 unspecified=0 generated=4 unsupported=1")
 	if contents(t, proof) != "unfinished" {
 		t.Fatal("overwrote a proof")
 	}

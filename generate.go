@@ -40,7 +40,7 @@ func (a artifact) manifest() string {
 	}
 	path, err := filepath.Abs(a.binding.d.name.pos.Filename)
 	must(err)
-	in := inputs{Package: a.binding.file.Name.Name, Function: a.binding.fn.Name.Name, Contract: path, ImplicitSafety: a.binding.implicit}
+	in := inputs{Package: a.binding.file.Name.Name, Function: a.binding.name, Contract: path, ImplicitSafety: a.binding.implicit}
 	for _, d := range a.deps {
 		in.Helpers = append(in.Helpers, helper{d.name, d.assumed})
 	}
@@ -68,7 +68,7 @@ func (s *source) generate(name string) {
 }
 
 func (s *source) generateFiles(a artifact) {
-	dir, proof := s.paths(a.binding.fn.Name.Name)
+	dir, proof := s.paths(a.binding.name)
 	for _, file := range a.outputs() {
 		path := filepath.Join(dir, file.name)
 		if current, err := os.ReadFile(path); err == nil && bytes.Equal(current, []byte(file.data)) {
