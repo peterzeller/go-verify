@@ -15,31 +15,33 @@ func symbol(obj *types.Func) string {
 		return ""
 	}
 	name := obj.Name()
-	if sig, ok := obj.Type().(*types.Signature); ok && sig.Recv() != nil {
-		t := sig.Recv().Type()
-		if ptr, ok := t.(*types.Pointer); ok {
-			t = ptr.Elem()
-		}
-		if n, ok := t.(*types.Named); ok {
-			name = n.Obj().Name() + "." + name
+	if sig, ok := obj.Type().(*types.Signature); ok {
+		if recv := sig.Recv(); recv != nil {
+			t := recv.Type()
+			if ptr, ok := t.(*types.Pointer); ok {
+				t = ptr.Elem()
+			}
+			if n, ok := t.(*types.Named); ok {
+				name = n.Obj().Name() + "." + name
+			}
 		}
 	}
 	return obj.Pkg().Path() + "." + name
 }
 
 func imported(c *ssa.CallCommon) string {
-	if c.IsInvoke() {
-		if c.Method != nil && c.Method.Pkg() == nil && c.Method.Name() == "Error" {
+	if method := c.Method; method != nil {
+		if method.Pkg() == nil && method.Name() == "Error" {
 			return "error.Error"
 		}
-		return symbol(c.Method)
+		return symbol(method)
 	}
 	if fn := c.StaticCallee(); fn != nil {
 		if obj, ok := fn.Object().(*types.Func); ok {
 			return symbol(obj)
 		}
-		if fn.Pkg != nil && fn.Name() == "init" {
-			return fn.Pkg.Pkg.Path() + ".init"
+		if pkg := fn.Pkg; pkg != nil && fn.Name() == "init" {
+			return pkg.Pkg.Path() + ".init"
 		}
 	}
 	return ""
@@ -79,23 +81,28 @@ func (f *function) call(ins ssa.CallInstruction) {
 		f.foreign(ins)
 		return
 	}
-	f.check(ir.Invoke, c.Value, "nil function or interface")
-	if c.IsInvoke() {
+	value := c.Value
+	if value == nil {
+		f.err(ins, "call without a callee")
+		return
+	}
+	f.check(ir.Invoke, value, "nil function or interface")
+	if method := c.Method; method != nil {
 		for _, fn := range f.order {
-			if fn.Signature.Recv() != nil && fn.Name() == c.Method.Name() && types.Identical(fn.Signature, c.Signature()) {
+			if fn.Signature.Recv() != nil && fn.Name() == method.Name() && types.Identical(fn.Signature, c.Signature()) {
 				// An interface value may contain a typed nil. Unknown
 				// receivers cannot satisfy a non-nil requirement by boxing.
 				f.activate(fn, nil)
 			}
 		}
-		if !f.local[c.Method.Pkg()] {
+		if !f.local[method.Pkg()] {
 			f.foreign(ins)
 		}
 		return
 	}
 	if param, ok := c.Value.(*ssa.Parameter); ok && len(f.borrowed[param]) > 0 {
 		for _, fn := range f.borrowed[param] {
-			f.bindCall(fn, c.Args)
+			f.bindCall(guard.Ptr(fn), c.Args)
 		}
 		return
 	}
@@ -136,14 +143,18 @@ func (f *function) call(ins ssa.CallInstruction) {
 	}
 	// A callback supplied by an external client can also have local
 	// implementations. Keep all the local edges and obligations above.
-	if t, ok := types.Unalias(c.Value.Type()).(*types.Named); ok && f.externalHooks[t.Obj()] {
+	if t, ok := types.Unalias(value.Type()).(*types.Named); ok && f.externalHooks[t.Obj()] {
 		f.site(ir.Site{Effect: ir.Foreign, Key: f.external("client callback " + t.Obj().String())})
 	} else if targets == 0 {
-		f.err(ins, "unresolved function value "+c.Value.Name())
+		f.err(ins, "unresolved function value "+value.Name())
 	}
 }
 
 func (f *function) activate(target *ssa.Function, args []ssa.Value) {
+	if target == nil || f.entries[target] == 0 {
+		f.err(f.current, "no linked target")
+		return
+	}
 	f.site(ir.Site{Effect: ir.Activate, Key: f.entries[target], Detail: "recursive call to " + target.String()})
 	f.bindCall(target, args)
 	for i, v := range target.Params {
@@ -169,26 +180,35 @@ func (f *function) bindCall(target *ssa.Function, args []ssa.Value) {
 
 func (f *function) closure(c *ssa.MakeClosure) {
 	fn, ok := c.Fn.(*ssa.Function)
-	if !ok {
+	if !ok || fn == nil {
 		f.err(c, "unknown closure")
 		return
 	}
+	bindings := c.Bindings
 	if target := f.localFn(fn); target == fn {
-		for i, v := range c.Bindings {
+		for i, v := range bindings {
+			if v == nil {
+				f.err(c, "missing capture")
+				continue
+			}
 			if nullable(v.Type()) {
 				f.publish(slot{capture, fn, i}, f.observe(v), "closure capture")
 			}
 		}
 	} else if target != nil && target.Signature.Recv() != nil {
-		if len(c.Bindings) != 1 {
+		if len(bindings) != 1 {
 			f.err(c, "unknown bound receiver")
 			return
 		}
-		f.publish(slot{argument, target, 0}, f.observe(c.Bindings[0]), "bound receiver")
+		f.publish(slot{argument, target, 0}, f.observe(bindings[0]), "bound receiver")
 	}
 }
 
 func (f *function) callback(v ssa.Value, name string) {
+	if v == nil {
+		f.err(f.current, "missing callback argument")
+		return
+	}
 	if _, ok := v.Type().Underlying().(*types.Signature); !ok {
 		return
 	}
@@ -296,7 +316,10 @@ func (f *function) libraryValue(v ssa.Value, name string, index int) {
 		"reflect.Value.NumField", "reflect.Type.Bits", "reflect.Type.NumField", "go/types.Signature.TypeParams.Len", "go/types.Basic.Kind":
 		f.basis[r] = append(f.basis[r], ir.Fact{Test: ir.AtMost, X: zero, Y: r})
 	case "encoding/json.NewDecoder", "encoding/json.NewEncoder", "bytes.NewReader", "strings.NewReader", "bufio.NewReader",
-		"go/types.NewTypeName", "go/types.NewChecker", "go/types.NewPkgName", "go/ast.NewIdent", "go/types.Func.Signature",
+		"go/types.object.Type", "go/types.NewTypeName", "go/types.NewChecker", "go/types.NewPkgName", "go/ast.NewIdent", "go/types.Func.Signature",
+		"golang.org/x/tools/go/ssa.Alloc.Type", "golang.org/x/tools/go/ssa.Const.Type",
+		"golang.org/x/tools/go/ssa.Global.Type", "golang.org/x/tools/go/ssa.Parameter.Type",
+		"golang.org/x/tools/go/ssa.FreeVar.Type", "golang.org/x/tools/go/ssa.register.Type",
 		"golang.org/x/tools/go/ssa.Instruction.Block", "golang.org/x/tools/go/ssa.anInstruction.Block",
 		"golang.org/x/tools/go/ssa.register.Block",
 		"go/ast.Preorder", "maps.Keys", "slices.Backward", "slices.Chunk", "go/types.Tuple.Variables",
@@ -318,34 +341,34 @@ func (f *function) libraryValue(v ssa.Value, name string, index int) {
 
 // An interface key or an interface-valued field can hide an incomparable
 // dynamic type. Unconditional comparability follows recursively from type.
-func staticComparable(t types.Type) bool {
+func (f *function) comparableType(t types.Type) bool {
+	if t == nil {
+		return false
+	}
 	guard.Depth()
 	switch x := t.Underlying().(type) {
 	case *types.Array:
-		return staticComparable(x.Elem())
+		return f.comparableType(x.Elem())
 	case *types.Struct:
 		for i := range x.NumFields() {
-			if !staticComparable(x.Field(i).Type()) {
+			if !f.comparableType(x.Field(i).Type()) {
 				return false
 			}
 		}
 		return true
 	case *types.Interface:
-		return false
+		return f.knownKeys(t, x)
 	}
 	return types.Comparable(t)
 }
 
 func (f *function) key(v ssa.Value) {
-	if staticComparable(v.Type()) {
+	if v == nil {
+		f.err(f.current, "missing key")
 		return
 	}
-	if n, ok := v.Type().(*types.Named); ok && n.Obj().Pkg() != nil {
-		switch n.Obj().Pkg().Path() {
-		case "go/types", "go/ast", "reflect", "golang.org/x/tools/go/ssa":
-			f.site(ir.Site{Effect: ir.Foreign, Key: f.external(n.String() + " comparable dynamic value")})
-			return
-		}
+	if f.comparableType(v.Type()) {
+		return
 	}
-	f.site(ir.Site{Effect: ir.Hashable, X: f.reg(v, comparable), Detail: fmt.Sprintf("dynamic comparability of %s (%s)", v.Name(), v.Type())})
+	f.byCases(ir.Site{Effect: ir.Hashable, X: f.reg(v, comparable), Detail: fmt.Sprintf("dynamic comparability of %s (%s)", v.Name(), v.Type())})
 }

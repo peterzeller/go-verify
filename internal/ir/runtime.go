@@ -22,6 +22,7 @@ const (
 	Different
 	Receive
 	DepthBelow
+	LastIndex
 )
 
 // Receive observes a value published through a specific flow slot. For

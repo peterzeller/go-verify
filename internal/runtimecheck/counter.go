@@ -40,14 +40,14 @@ func (p *project) confined(v ssa.Value, ins ssa.Instruction) bool {
 		return x.Op == token.MUL
 	case *ssa.Store:
 		a, ok := v.(*ssa.Alloc)
-		return ok && x.Addr == a && firstStore(a, x)
+		return ok && a != nil && x.Addr == a && firstStore(a, x)
 	case *ssa.Call:
 		fn := p.localFn(x.Call.StaticCallee())
 		if fn == nil || fn.Recover != nil {
 			return false
 		}
 		for i, arg := range x.Call.Args {
-			if v == arg && (i >= len(fn.Params) || !types.Identical(fn.Params[i].Type(), v.Type())) {
+			if v == arg && (v == nil || i >= len(fn.Params) || !types.Identical(fn.Params[i].Type(), v.Type())) {
 				return false
 			}
 		}
@@ -148,7 +148,7 @@ func (p *project) findCounters() {
 					}
 					c := candidates[k]
 					if c == nil {
-						c = &counter{k, map[*ssa.Store]*ssa.UnOp{}}
+						c = &counter{field: k, increments: map[*ssa.Store]*ssa.UnOp{}}
 						candidates[k] = c
 					}
 					c.increments[x] = read
@@ -236,10 +236,11 @@ func (f *function) consumes(header *ssa.BasicBlock) bool {
 
 func (f *function) cursorCall(call *ssa.Call, base ssa.Value) *ssa.Function {
 	target := f.localFn(call.Call.StaticCallee())
-	if target == nil || target.Recover != nil || len(target.Params) == 0 || len(call.Call.Args) == 0 || call.Call.Args[0] != base {
+	if target == nil || target.Recover != nil || len(call.Call.Args) == 0 || call.Call.Args[0] != base {
 		return nil
 	}
-	if !types.Identical(base.Type(), target.Params[0].Type()) {
+	params := target.Params
+	if len(params) == 0 || !types.Identical(base.Type(), params[0].Type()) {
 		return nil
 	}
 	return target
@@ -247,10 +248,11 @@ func (f *function) cursorCall(call *ssa.Call, base ssa.Value) *ssa.Function {
 
 func (f *function) unchangedResult(r *ssa.Return) {
 	f.publish(slot{stationary, f.fn, anyResult}, zero, "unchanged receiver")
-	if len(r.Results) != 1 {
+	results := r.Results
+	if len(results) != 1 {
 		return
 	}
-	if val, ok := r.Results[0].(*ssa.Const); ok && types.Identical(val.Type(), types.Typ[types.Bool]) {
+	if val, ok := results[0].(*ssa.Const); ok && types.Identical(val.Type(), guard.At(types.Typ, int(types.Bool))) {
 		if f.observe(val) == one {
 			f.publish(slot{stationary, f.fn, trueResult}, zero, "unchanged on success")
 		} else {

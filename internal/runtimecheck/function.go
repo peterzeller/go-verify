@@ -30,8 +30,9 @@ type register struct {
 }
 
 type function struct {
-	same map[ssa.Value]ssa.Value
-	when map[ir.Observation]implication
+	emitted []ir.Site
+	same    map[ssa.Value]ssa.Value
+	when    map[ir.Observation]implication
 	*project
 	fn        *ssa.Function
 	scope     string
@@ -45,7 +46,7 @@ type function struct {
 }
 
 func (p *project) localState(fn *ssa.Function) *function {
-	f := &function{when: map[ir.Observation]implication{},
+	f := &function{same: map[ssa.Value]ssa.Value{}, when: map[ir.Observation]implication{},
 		project: p, fn: fn, scope: fn.String(), registers: map[register]ir.Observation{},
 		basis: map[ir.Observation]facts{}, regions: map[*ssa.BasicBlock]uint{}, node: p.entries[fn],
 	}
@@ -74,7 +75,6 @@ func (p *project) localState(fn *ssa.Function) *function {
 
 func (p *project) translate(fn *ssa.Function) {
 	f := p.localState(fn)
-	start := len(p.Sites)
 	f.summarizeCounter()
 	f.loops()
 	for _, b := range fn.Blocks {
@@ -90,13 +90,16 @@ func (p *project) translate(fn *ssa.Function) {
 			}
 		}
 	}
-	if fn.Parent() == nil && (p.public[fn] || fn.Name() == "init" || fn.Name() == "main" && fn.Pkg.Pkg.Name() == "main") {
+	pkg := fn.Pkg
+	isMain := fn.Name() == "main" && pkg != nil && pkg.Pkg.Name() == "main"
+	if fn.Parent() == nil && (p.public[fn] || fn.Name() == "init" || isMain) {
 		f.current = nil
 		f.node = p.entries[fn]
 		f.path = facts{f.receives(slot{raises, fn, 0}, zero)}
 		f.site(ir.Site{Effect: ir.Panic, Detail: "diagnostic can escape the entry point"})
 	}
-	f.refine(p.Sites[start:])
+	f.refine(f.emitted)
+	p.Sites = append(p.Sites, f.emitted...)
 }
 
 func nullable(t types.Type) bool {
@@ -144,6 +147,9 @@ func (f *function) observe(v ssa.Value) ir.Observation {
 		return zero
 	}
 	v = f.canonical(v)
+	if v == nil {
+		return zero
+	}
 	switch x := v.(type) {
 	case *ssa.Const:
 		if x.IsNil() {
@@ -161,6 +167,13 @@ func (f *function) observe(v ssa.Value) ir.Observation {
 				}
 				return zero
 			}
+		}
+	case *ssa.BinOp:
+		if n, ok := x.X.(*ssa.Call); ok && lenOrCap(n) && x.Op == token.SUB && isInt(x.Y, 1) {
+			r := f.reg(v, value)
+			size := f.observe(n)
+			f.basis[r] = facts{{Test: ir.LastIndex, X: r, Y: size}, {Test: ir.AtMost, X: zero, Y: size}}
+			return r
 		}
 	case *ssa.Alloc, *ssa.Global, *ssa.Function, *ssa.MakeClosure, *ssa.MakeMap, *ssa.MakeSlice, *ssa.FieldAddr, *ssa.IndexAddr:
 		return one
@@ -201,6 +214,9 @@ func (f *function) observe(v ssa.Value) ir.Observation {
 }
 
 func arraySize(v ssa.Value) (int64, bool) {
+	if v == nil {
+		return 0, false
+	}
 	t := v.Type()
 	if p, ok := t.Underlying().(*types.Pointer); ok {
 		t = p.Elem()
@@ -255,14 +271,14 @@ func (f *function) size(v ssa.Value, what property) ir.Observation {
 
 func (f *function) site(s ir.Site) {
 	pos := f.fn.Pos()
-	if f.current != nil && f.current.Pos().IsValid() {
-		pos = f.current.Pos()
+	if ins := f.current; ins != nil && ins.Pos().IsValid() {
+		pos = ins.Pos()
 	}
 	s.Scope = f.scope
 	s.Pos = f.files.PositionFor(pos, false)
 	s.Node = f.node
 	s.Guards = slices.Clone(f.path)
-	f.Sites = append(f.Sites, s)
+	f.emitted = append(f.emitted, s)
 }
 
 // Resolve immutable register facts after visiting the whole CFG. Phi
@@ -279,11 +295,19 @@ func (f *function) refine(sites []ir.Site) {
 }
 
 func (f *function) check(op ir.Effect, v ssa.Value, message string) {
+	if v == nil {
+		f.err(f.current, "missing operand")
+		return
+	}
 	f.site(ir.Site{Effect: op, X: f.observe(v), Detail: fmt.Sprintf("%s %s (%T)", message, v.Name(), v)})
 }
 
 func (f *function) err(ins ssa.Instruction, detail string) {
-	f.unsupported(ins.Pos(), "%s: %s (%T)", f.scope, detail, ins)
+	pos := f.fn.Pos()
+	if ins != nil {
+		pos = ins.Pos()
+	}
+	f.unsupported(pos, "%s: %s (%T)", f.scope, detail, ins)
 }
 
 func (f *function) instruction(ins ssa.Instruction) {
@@ -308,6 +332,7 @@ func (f *function) instruction(ins ssa.Instruction) {
 				f.element(x, addr.X)
 			}
 			if a, ok := x.X.(*ssa.FieldAddr); ok {
+				f.libraryField(x, a)
 				if key, ok := f.members[f.fieldOf(a)]; ok {
 					f.origin(x, key)
 				}
@@ -363,6 +388,10 @@ func (f *function) instruction(ins ssa.Instruction) {
 	case *ssa.Return:
 		f.publish(slot{normal, f.fn, 0}, zero, "normal return")
 		for i, v := range x.Results {
+			if v == nil {
+				f.err(x, "missing return value")
+				continue
+			}
 			if nullable(v.Type()) {
 				f.publish(slot{result, f.fn, i}, f.observe(v), "return value")
 			}

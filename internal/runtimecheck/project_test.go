@@ -222,3 +222,67 @@ func main() {
 		})
 	}
 }
+
+func TestInterfaceKeys(t *testing.T) {
+	const checked = `
+import "reflect"
+func lookup[K comparable](m map[K]int, k K) bool {
+	if !reflect.ValueOf(k).Comparable() && any(k)!=nil {return false}
+	_,ok:=m[k]
+	return ok
+}
+func main(){_ = lookup(map[any]int{},any([]int{1}))}
+`
+	r := program(t, checked)
+	solved(t, r)
+	if len(r.Free) == 0 {
+		t.Fatal("hidden reflect dependency")
+	}
+	unsafe := program(t, strings.Replace(checked, "!reflect.ValueOf(k).Comparable()", "reflect.ValueOf(k).Comparable()", 1))
+	if !strings.Contains(strings.Join(unsafe.Open, "\n"), "dynamic comparability") {
+		t.Fatal(unsafe.Open)
+	}
+}
+
+func TestLibraryInvariants(t *testing.T) {
+	const code = `
+import ("go/ast"; "go/token")
+type bad []int
+func (bad)Pos() token.Pos{return 0}
+func (bad)End() token.Pos{return 0}
+func main() {
+	m:=map[ast.Node]int{}
+	m[bad{}]=1
+	f:=&ast.File{Comments:[]*ast.CommentGroup{nil}}
+	for _,group:=range f.Comments { _=group.List }
+}
+`
+	r := program(t, code)
+	for _, expect := range []string{"dynamic comparability", "nil struct pointer"} {
+		if !strings.Contains(strings.Join(r.Open, "\n"), expect) {
+			t.Fatalf("missed %s: %v %v", expect, r.Open, r.Unsupported)
+		}
+	}
+}
+
+func TestRecordJoin(t *testing.T) {
+	const code = `
+type holder struct{ p *int }
+func read(x *holder) int { return *x.p }
+func value(x *holder) int {
+	if x==nil {x=&holder{p:new(int)}}
+	return read(x)
+}
+func main(){_ = value(nil); _ = value(&holder{p:new(int)})}
+`
+	solved(t, program(t, code))
+	for _, unsafe := range []string{
+		strings.Replace(code, "x=&holder{p:new(int)}", "x=&holder{}", 1),
+		strings.Replace(code, "value(&holder{p:new(int)})", "value(&holder{})", 1),
+	} {
+		r := program(t, unsafe)
+		if !strings.Contains(strings.Join(r.Open, "\n"), "read: nil load") {
+			t.Fatalf("uninitialized joined record %v", r.Open)
+		}
+	}
+}

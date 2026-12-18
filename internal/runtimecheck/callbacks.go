@@ -59,15 +59,16 @@ func (p *project) callbacks() {
 				if target == nil || p.taken[target] || target.Signature.Recv() != nil {
 					continue
 				}
+				args := c.Args
 				for i, param := range target.Params {
 					if _, ok := param.Type().Underlying().(*types.Signature); !ok {
 						continue
 					}
-					if i >= len(c.Args) || !directOnly(param) {
+					if i >= len(args) || !directOnly(param) {
 						escapes[param] = true
 						continue
 					}
-					if body := p.literal(c.Args[i]); body != nil {
+					if body := p.literal(args[i]); body != nil {
 						p.borrowed[param] = append(p.borrowed[param], body)
 					} else {
 						escapes[param] = true
@@ -86,7 +87,7 @@ func (p *project) callbacks() {
 // iterator contract before treating either edge as impossible.
 func (p *project) iteratorProtocol(fn *ssa.Function, v ssa.Value, c *ssa.MakeClosure) {
 	yield, ok := c.Fn.(*ssa.Function)
-	if !ok || yield.Synthetic != "range-over-func yield" {
+	if !ok || yield == nil || yield.Synthetic != "range-over-func yield" {
 		return
 	}
 	generator, ok := v.(*ssa.Call)
@@ -121,6 +122,10 @@ func (p *project) globals() {
 							busy[fn.Pkg] = true
 						}
 						for _, arg := range c.Args {
+							if arg == nil {
+								busy[fn.Pkg] = true
+								continue
+							}
 							if _, ok := arg.Type().Underlying().(*types.Signature); ok && !isImported(c, "sync", "OnceValue") {
 								busy[fn.Pkg] = true
 							}
@@ -132,7 +137,7 @@ func (p *project) globals() {
 						continue
 					}
 					g, ok := (*operand).(*ssa.Global)
-					if !ok {
+					if !ok || g == nil {
 						continue
 					}
 					switch x := ins.(type) {
@@ -152,7 +157,7 @@ func (p *project) globals() {
 		}
 	}
 	for g, init := range assignments {
-		if !invalid[g] && !busy[g.Pkg] {
+		if g != nil && !invalid[g] && !busy[g.Pkg] {
 			p.store[g] = init
 		}
 	}

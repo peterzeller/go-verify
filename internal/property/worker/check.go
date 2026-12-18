@@ -113,7 +113,15 @@ func gvQuant[T any](t *gvTrace, pos, name string, all, indices bool, xs []T, n u
 	return matched
 }
 
-func gvHas[K comparable, V any](m map[K]V, k K) bool { _, ok := m[k]; return ok }
+func gvHas[K comparable, V any](m map[K]V, k K) bool {
+	// Interface types satisfy comparable, even if a particular dynamic
+	// value cannot be hashed. The nil interface is a legal key.
+	if !reflect.ValueOf(k).Comparable() && any(k) != nil {
+		panic(gvProblem("incomparable map key"))
+	}
+	_, ok := m[k]
+	return ok
+}
 
 func gvSameBits(x, y any) bool {
 	a, b := reflect.ValueOf(x), reflect.ValueOf(y)

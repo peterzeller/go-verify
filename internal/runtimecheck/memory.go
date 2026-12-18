@@ -109,6 +109,9 @@ func (p *project) track(a *ssa.Alloc) {
 }
 
 func precedes(a, b ssa.Instruction) bool {
+	if a == nil || b == nil {
+		return false
+	}
 	if a.Block() != b.Block() {
 		return a.Block().Dominates(b.Block())
 	}
@@ -135,7 +138,10 @@ func (p *project) readOnly(addr ssa.Value, init *ssa.Store, local bool) bool {
 		}
 		if local && !precedes(init, use) {
 			c, ok := use.(*ssa.MakeClosure)
-			if !ok || c != init.Val || c.Referrers() == nil || len(*c.Referrers()) != 1 {
+			if !ok || c != init.Val {
+				return false
+			}
+			if uses := c.Referrers(); uses == nil || len(*uses) != 1 {
 				return false
 			}
 		}
@@ -146,7 +152,7 @@ func (p *project) readOnly(addr ssa.Value, init *ssa.Store, local bool) bool {
 			}
 		case *ssa.MakeClosure:
 			child, ok := x.Fn.(*ssa.Function)
-			if !ok || p.entries[child] == 0 {
+			if !ok || child == nil || p.entries[child] == 0 {
 				return false
 			}
 			for i, v := range x.Bindings {

@@ -85,6 +85,10 @@ func (fs facts) less(x, y ir.Observation) bool {
 			if fs.directAtMost(x, f.X) && fs.directAtMost(f.Y, y) {
 				return true
 			}
+		case ir.LastIndex:
+			if f.X == x && f.Y == y {
+				return true
+			}
 		case ir.AtMost, ir.Equal:
 			if fs.through(x, y, f.X, f.Y) || f.Test == ir.Equal && fs.through(x, y, f.Y, f.X) {
 				return true
@@ -97,6 +101,13 @@ func (fs facts) less(x, y ir.Observation) bool {
 func (fs facts) atMost(x, y ir.Observation) bool {
 	if fs.directAtMost(x, y) || fs.less(x, y) {
 		return true
+	}
+	if x == zero {
+		for _, c := range fs {
+			if c.Test == ir.LastIndex && c.X == y && fs.less(zero, c.Y) {
+				return true
+			}
+		}
 	}
 	if x.Reg == 0 {
 		return x.Num > math.MinInt64 && fs.less(ir.Literal(x.Num-1), y)
@@ -166,12 +177,12 @@ func (fs facts) reduce(s ir.Site) facts {
 	// Removing premises weakens the path condition. Prefer ordinary
 	// comparisons to interprocedural refinements wherever possible.
 	for _, recv := range []bool{true, false} {
-		for i := len(fs) - 1; i >= 0; i-- {
-			if (fs[i].Test == ir.Receive) != recv {
+		for _, fact := range fs {
+			if (fact.Test == ir.Receive) != recv {
 				continue
 			}
-			shorter := append(slices.Clone(fs[:i]), fs[i+1:]...)
-			if facts(shorter).supports(s) {
+			shorter := slices.DeleteFunc(slices.Clone(fs), func(g ir.Fact) bool { return g == fact })
+			if shorter.supports(s) {
 				fs = shorter
 			}
 		}
@@ -252,10 +263,11 @@ func (p *project) number(unknown map[uint]bool) {
 			rank[i+1] = uint(len(rank)) + 1
 		}
 	}
-	for i, s := range p.Sites {
-		p.Sites[i].Node = rank[s.Node]
+	sites := p.Sites
+	for i, s := range sites {
+		sites[i].Node = rank[s.Node]
 		if s.Effect == ir.Nest || s.Effect == ir.Activate {
-			p.Sites[i].Key = rank[s.Key]
+			sites[i].Key = rank[s.Key]
 		}
 	}
 }

@@ -260,6 +260,9 @@ func stableIterator(b *ssa.BasicBlock, c *ssa.Call) bool {
 		return false
 	}
 	v := c.Call.Args[0]
+	if v == nil {
+		return false
+	}
 	if ins, ok := v.(ssa.Instruction); ok && b.Dominates(ins.Block()) {
 		return false
 	}
@@ -268,6 +271,9 @@ func stableIterator(b *ssa.BasicBlock, c *ssa.Call) bool {
 		return false
 	}
 	for _, use := range *uses {
+		if use == nil {
+			return false
+		}
 		if use != c && b.Dominates(use.Block()) {
 			if call, ok := use.(*ssa.Call); ok {
 				switch imported(&call.Call) {

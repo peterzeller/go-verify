@@ -35,6 +35,11 @@ example : Check.site ⟨7, [.lt (.reg 1) (.reg 2), .le (.reg 2) (.num 9223372036
 example : ¬ Check.site ⟨7, [.le (.reg 1) (.num 9223372036854775807)],
     .observe (.canIncrement (.reg 1))⟩ := by decide
 
+private def finalElement : Site :=
+  ⟨2, [.lastIndex (.reg 1) (.reg 2), .lt (.num 0) (.reg 2)], .observe (.index (.reg 1) (.reg 2))⟩
+example : Check.site finalElement := by decide
+example : ¬ Check.site {finalElement with guards := [.lastIndex (.reg 1) (.reg 2)]} := by decide
+
 private def world : World :=
   ⟨⟨fun _ => 1, fun _ => Nat.zero_lt_succ _, fun _ => 0⟩, fun _ => 1, fun _ n => n⟩
 private def bad : Site := ⟨0, [], .observe (.index (.num 0) (.num 0))⟩

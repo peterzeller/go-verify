@@ -40,6 +40,7 @@ inductive Fact where
   | ne (a b : Atom)
   | fromSlot (key : Nat) (value : Atom)
   | depthBelow (bound : Nat)
+  | lastIndex (i size : Atom)
   deriving DecidableEq, Repr
 
 def Fact.holds (seen : History) (depth : Nat) (ρ : Env) : Fact → Prop
@@ -49,6 +50,8 @@ def Fact.holds (seen : History) (depth : Nat) (ρ : Env) : Fact → Prop
   | .ne a b => a.read ρ ≠ b.read ρ
   | .fromSlot k a => a.read ρ ≠ 0 ∨ seen k
   | .depthBelow n => depth < n
+  | .lastIndex i n => 0 ≤ n.read ρ ∧ n.read ρ < 9223372036854775808 ∧
+      i.read ρ = Int.bmod (n.read ρ - 1) (2 ^ 64)
 
 -- Op describes the observed primitive, not a proof hint. In particular,
 -- even discarded operands and failures followed by recover have guards.
@@ -296,6 +299,7 @@ def via (gs : List Fact) (x y : Atom) : Fact → Bool
   | .lt a b => directLe gs x a && directLe gs b y
   | .le a b => through gs x y a b
   | .eq a b => through gs x y a b || through gs x y b a
+  | .lastIndex i n => decide (i = x) && decide (n = y)
   | _ => false
 
 def lt (gs : List Fact) (x y : Atom) : Bool :=
@@ -308,8 +312,12 @@ def discrete (gs : List Fact) : Atom → Atom → Bool
   | x, .num i => lt gs x (.num (i + 1))
   | _, _ => false
 
+def validLast (gs : List Fact) (x y : Atom) : Fact → Bool
+  | .lastIndex i n => decide (x = .num 0) && decide (y = i) && lt gs (.num 0) n
+  | _ => false
+
 def le (gs : List Fact) (x y : Atom) : Bool :=
-  directLe gs x y || lt gs x y || discrete gs x y
+  directLe gs x y || lt gs x y || discrete gs x y || gs.any (validLast gs x y)
 
 def bounded : Fact → Bool
   | .depthBelow n => decide (n ≤ depthLimit)
@@ -385,9 +393,14 @@ theorem Context.through_sound (ctx : Context gs ρ depth h) {a b : Atom}
   · exact Int.lt_of_le_of_lt hBound (ctx.directLt_sound hRight)
   · exact Int.lt_of_lt_of_le (ctx.directLt_sound hLeft) hBound
 
+theorem Context.lastIndex_read (ctx : Context gs ρ depth h) {i n : Atom}
+    (member : Fact.lastIndex i n ∈ gs) : i.read ρ = n.read ρ - 1 := by
+  obtain ⟨hLo, hHi, hSub⟩ := ctx.facts _ member
+  exact hSub.trans (Int.bmod_eq_self_of_le (by omega) (by omega))
+
 theorem Context.via_sound (ctx : Context gs ρ depth h) {g : Fact}
     (hg : g ∈ gs) (p : via gs x y g) : x.read ρ < y.read ρ := by
-  cases g <;> simp only [via, Bool.and_eq_true, Bool.or_eq_true, Bool.false_eq_true] at p
+  cases g <;> simp only [via, Bool.and_eq_true, Bool.or_eq_true, Bool.false_eq_true, decide_eq_true_eq] at p
   case lt a b =>
     have hMiddle : a.read ρ < b.read ρ := ctx.facts _ hg
     have hLeft := Int.lt_of_le_of_lt (ctx.directLe_sound p.1) hMiddle
@@ -400,6 +413,11 @@ theorem Context.via_sound (ctx : Context gs ρ depth h) {g : Fact}
     have hForward : a.read ρ ≤ b.read ρ := by omega
     have hReverse : b.read ρ ≤ a.read ρ := by omega
     exact p.elim (ctx.through_sound hForward) (ctx.through_sound hReverse)
+
+  case lastIndex i n =>
+    obtain ⟨rfl, rfl⟩ := p
+    have hRead := ctx.lastIndex_read hg
+    omega
 
 theorem Context.lt_sound (ctx : Context gs ρ depth h) (p : lt gs x y) :
     x.read ρ < y.read ρ := by
@@ -414,14 +432,21 @@ theorem Context.lt_sound (ctx : Context gs ρ depth h) (p : lt gs x y) :
 
 theorem Context.le_sound (ctx : Context gs ρ depth h) (p : le gs x y) :
     x.read ρ ≤ y.read ρ := by
-  simp only [le, Bool.or_eq_true] at p
-  rcases p with (hDirect | hStrict) | hDiscrete
+  simp only [le, Bool.or_eq_true, List.any_eq_true] at p
+  rcases p with ((hDirect | hStrict) | hDiscrete) | ⟨edge, hMember, hLast⟩
   · exact ctx.directLe_sound hDirect
   · exact Int.le_of_lt (ctx.lt_sound hStrict)
-  cases x <;> cases y <;> simp only [discrete, Bool.false_eq_true] at hDiscrete
-  all_goals
-    have hBound := ctx.lt_sound hDiscrete
-    simp only [Atom.read] at hBound ⊢
+  · cases x <;> cases y <;> simp only [discrete, Bool.false_eq_true] at hDiscrete
+    all_goals
+      have hBound := ctx.lt_sound hDiscrete
+      simp only [Atom.read] at hBound ⊢
+      omega
+  cases edge <;> simp only [validLast, Bool.and_eq_true, decide_eq_true_eq, Bool.false_eq_true] at hLast
+  case lastIndex i n =>
+    obtain ⟨⟨rfl, rfl⟩, hGt⟩ := hLast
+    have hNonempty : 0 < n.read ρ := ctx.lt_sound hGt
+    have hRead := ctx.lastIndex_read hMember
+    change 0 ≤ _
     omega
 
 theorem Context.operation_sound (ctx : Context gs ρ depth h) {op : Op} (p : operation gs op) :

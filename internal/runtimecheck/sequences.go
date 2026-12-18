@@ -255,7 +255,7 @@ func (p *project) findSlices() {
 		}
 	}
 	for k, addrs := range addresses {
-		if !exposed[k.record] {
+		if !exposed[k.record] && !p.fabricated[k.record] && !p.written[k] {
 			p.checkSlice(k, addrs)
 		}
 	}
@@ -265,8 +265,10 @@ func (p *project) checkSlice(k field, addrs []*ssa.FieldAddr) {
 	if k.record == nil || len(addrs) == 0 {
 		return
 	}
-	first:=addrs[0]
-	if first==nil {return}
+	first := addrs[0]
+	if first == nil {
+		return
+	}
 	name := suppliedElements(k)
 	if name == "" && !p.local[k.record.Obj().Pkg()] {
 		return
@@ -311,7 +313,7 @@ func (p *project) checkSlice(k field, addrs []*ssa.FieldAddr) {
 	if name != "" {
 		p.importedElements[k] = name
 	} else if len(additions) > 0 {
-		key := slot{member,first, k.index}
+		key := slot{member, first, k.index}
 		p.sequence[k] = key
 		for _, s := range additions {
 			p.elements[s] = key

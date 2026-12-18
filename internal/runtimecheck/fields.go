@@ -129,6 +129,22 @@ func directAccess(a *ssa.FieldAddr) bool {
 	return true
 }
 
+// A phi reads each operand on its own incoming edge. A new record
+// initialized on one branch need only dominate that incoming edge.
+func initializedOnEdge(a *ssa.Alloc, write *ssa.Store, use ssa.Instruction) bool {
+	phi, ok := use.(*ssa.Phi)
+	if !ok {
+		return precedes(write, use)
+	}
+	preds := phi.Block().Preds
+	for i, v := range phi.Edges {
+		if v == a && (i >= len(preds) || !write.Block().Dominates(preds[i])) {
+			return false
+		}
+	}
+	return true
+}
+
 func initializedBeforeUse(a *ssa.Alloc, index int) bool {
 	refs := a.Referrers()
 	if refs == nil {
@@ -167,7 +183,7 @@ func initializedBeforeUse(a *ssa.Alloc, index int) bool {
 		}
 		early := true
 		for _, use := range exposures {
-			if !precedes(write, use) {
+			if !initializedOnEdge(a, write, use) {
 				early = false
 				break
 			}

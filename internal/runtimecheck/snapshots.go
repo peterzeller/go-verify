@@ -49,10 +49,12 @@ func (f *function) snapshotOrder() []*ssa.BasicBlock {
 // Discard snapshots at a join or a loop header. Always refer to an earlier
 // definition from the same straight-line region, never the last iteration.
 func (f *function) snapshots() {
-	f.same = map[ssa.Value]ssa.Value{}
 	addresses := map[memberAccess]ssa.Value{}
 	reads := map[*ssa.BasicBlock]map[ssa.Value]ssa.Value{}
 	for _, b := range f.snapshotOrder() {
+		if b == nil {
+			continue
+		}
 		loaded := maps.Clone(reads[f.predecessor(b)])
 		if loaded == nil {
 			loaded = map[ssa.Value]ssa.Value{}

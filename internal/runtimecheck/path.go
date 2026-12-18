@@ -80,7 +80,8 @@ func (p *project) depthLimit(fn *ssa.Function) uint {
 		return 0
 	}
 	entry := fn.Blocks[0]
-	if len(entry.Succs) != 2 || len(entry.Instrs) == 0 {
+	succ := entry.Succs
+	if len(succ) != 2 || len(entry.Instrs) == 0 {
 		return 0
 	}
 	test, ok := entry.Instrs[len(entry.Instrs)-1].(*ssa.If)
@@ -88,19 +89,23 @@ func (p *project) depthLimit(fn *ssa.Function) uint {
 		return 0
 	}
 	cond, ok := test.Cond.(*ssa.BinOp)
-	if !ok || cond.Op != token.NEQ || !isInt(cond.Y, 0) || !p.terminates(entry.Succs[0]) {
+	if !ok || cond.Op != token.NEQ || !isInt(cond.Y, 0) || !p.terminates(succ[0]) {
 		return 0
 	}
 	call, ok := cond.X.(*ssa.Call)
 	if !ok || !isImported(&call.Call, "runtime", "Callers") || len(call.Call.Args) != 2 {
 		return 0
 	}
-	buf, ok := call.Call.Args[1].(*ssa.Slice)
+	args := call.Call.Args
+	if len(args) != 2 {
+		return 0
+	}
+	buf, ok := args[1].(*ssa.Slice)
 	if !ok || buf.Low != nil || buf.High != nil {
 		return 0
 	}
 	size, fixed := arraySize(buf.X)
-	skip, ok := integer(call.Call.Args[0])
+	skip, ok := integer(args[0])
 	if !ok || !fixed || size <= 0 || skip <= 0 {
 		return 0
 	}
@@ -124,6 +129,9 @@ func (f *function) after(ins ssa.Instruction) facts {
 // reveal a unique predecessor even where the type checker cannot know
 // that a call on an error path never returns.
 func (p *project) predecessor(b *ssa.BasicBlock) *ssa.BasicBlock {
+	if b == nil {
+		return nil
+	}
 	var pred *ssa.BasicBlock
 	for _, prev := range b.Preds {
 		if p.terminates(prev) {
@@ -172,6 +180,12 @@ func (f *function) branch(v ssa.Value, yes bool) facts {
 	if n, ok := v.(*ssa.UnOp); ok && n.Op == token.NOT {
 		return f.branch(n.X, !yes)
 	}
+	if call, ok := v.(*ssa.Call); ok && yes && isImported(&call.Call, "reflect", "Value.Comparable") && len(call.Call.Args) == 1 {
+		if of, ok := call.Call.Args[0].(*ssa.Call); ok && isImported(&of.Call, "reflect", "ValueOf") && len(of.Call.Args) == 1 {
+			x := f.reg(unbox(of.Call.Args[0]), comparable)
+			return facts{{Test: ir.Different, X: x, Y: zero}}
+		}
+	}
 	if b, ok := v.(*ssa.BinOp); ok {
 		// Collapsing all pointers to their presence flag is sound for
 		// comparisons against nil only.
@@ -181,7 +195,14 @@ func (f *function) branch(v ssa.Value, yes bool) facts {
 			switch b.Op {
 			case token.EQL, token.NEQ:
 				if yes == (b.Op == token.EQL) {
-					return facts{{Test: ir.Equal, X: x, Y: y}}
+					out := facts{{Test: ir.Equal, X: x, Y: y}}
+					if isNil(b.Y) {
+						if _, ok := b.X.Type().Underlying().(*types.Interface); ok {
+							key := f.reg(unbox(b.X), comparable)
+							out = append(out, ir.Fact{Test: ir.Different, X: key, Y: zero})
+						}
+					}
+					return out
 				}
 				return facts{{Test: ir.Different, X: x, Y: y}}
 			case token.GTR, token.GEQ, token.LSS, token.LEQ:
@@ -299,4 +320,49 @@ func (f *function) panic(x *ssa.Panic) {
 		}
 	}
 	f.site(ir.Site{Effect: ir.Panic, Detail: "unexpected " + x.String()})
+}
+
+func unbox(v ssa.Value) ssa.Value {
+	switch n := v.(type) {
+	case *ssa.MakeInterface:
+		return n.X
+	case *ssa.ChangeInterface:
+		return n.X
+	}
+	return v
+}
+
+// When different branches establish the same safety fact for different
+// reasons, retain a separate obligation for each incoming edge. Never carry
+// a previous iteration's SSA values across a back edge.
+func (f *function) byCases(s ir.Site) {
+	at := f.current
+	if at == nil {
+		f.site(s)
+		return
+	}
+	b := at.Block()
+	if len(b.Preds) < 2 || f.path.supports(s) {
+		f.site(s)
+		return
+	}
+	saved := f.path
+	var cases []facts
+	for _, prev := range b.Preds {
+		if b.Dominates(prev) {
+			f.site(s)
+			return
+		}
+		path := append(slices.Clone(saved), f.edge(prev, b)...)
+		if !facts(path).supports(s) {
+			f.site(s)
+			return
+		}
+		cases = append(cases, path)
+	}
+	for _, path := range cases {
+		f.path = path
+		f.site(s)
+	}
+	f.path = saved
 }

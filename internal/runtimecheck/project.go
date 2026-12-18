@@ -29,6 +29,7 @@ type Report struct {
 
 type project struct {
 	*sequences
+	*metadata
 	counters map[*types.Named]*counter
 	public   map[*ssa.Function]bool
 	borrowed map[*ssa.Parameter][]*ssa.Function
@@ -59,7 +60,7 @@ func Analyze(pkgs []*packages.Package) Report {
 		libraries: map[string]uint{}, diagnostics: map[*types.TypeName]bool{}, externalHooks: map[*types.TypeName]bool{},
 		slots: map[slot]uint{}, stops: map[*ssa.Function]bool{}, depth: map[*ssa.Function]uint{},
 		counters: map[*types.Named]*counter{}, borrowed: map[*ssa.Parameter][]*ssa.Function{},
-		cells: newCells(), sequences: newSequences(),
+		metadata: newMetadata(), cells: newCells(), sequences: newSequences(),
 	}
 	if len(pkgs) == 0 {
 		p.Unsupported = append(p.Unsupported, "no packages")
@@ -71,7 +72,7 @@ func Analyze(pkgs []*packages.Package) Report {
 			p.Unsupported = append(p.Unsupported, "missing or ill-typed package")
 			return p.Report
 		}
-		if pkg.TypesSizes == nil || pkg.TypesSizes.Sizeof(types.Typ[types.Int])*8 != ir.WordBits {
+		if pkg.TypesSizes == nil || pkg.TypesSizes.Sizeof(guard.At(types.Typ, int(types.Int)))*8 != ir.WordBits {
 			p.Unsupported = append(p.Unsupported, "expected 64-bit int")
 			return p.Report
 		}
@@ -87,6 +88,7 @@ func Analyze(pkgs []*packages.Package) Report {
 	for i, pkg := range pkgs {
 		p.addPackage(pkg, guard.At(ssapkgs, i))
 	}
+	p.inspectMetadata()
 	p.collect()
 	p.callbacks()
 	p.globals()
@@ -102,6 +104,11 @@ func Analyze(pkgs []*packages.Package) Report {
 }
 
 func (p *project) addPackage(pkg *packages.Package, compiled *ssa.Package) {
+	if pkg == nil || pkg.TypesInfo == nil {
+		p.Unsupported = append(p.Unsupported, "missing type information")
+		return
+	}
+	info := pkg.TypesInfo
 	if compiled == nil {
 		p.Unsupported = append(p.Unsupported, "missing SSA for "+pkg.PkgPath)
 		return
@@ -109,18 +116,22 @@ func (p *project) addPackage(pkg *packages.Package, compiled *ssa.Package) {
 	p.Initializers++
 	p.add(compiled.Func("init"))
 	for _, f := range pkg.Syntax {
+		if f == nil {
+			p.Unsupported = append(p.Unsupported, "missing syntax tree")
+			continue
+		}
 		p.Files++
 		for _, d := range f.Decls {
 			switch decl := d.(type) {
 			case *ast.FuncDecl:
 				p.Declarations++
-				obj, ok := pkg.TypesInfo.Defs[decl.Name].(*types.Func)
-				if !ok || decl.Body == nil {
+				obj, ok := info.Defs[decl.Name].(*types.Func)
+				if !ok || obj == nil || decl.Body == nil || decl.Name == nil {
 					p.unsupported(decl.Pos(), "missing function definition")
 					continue
 				}
 				fn := compiled.Prog.FuncValue(obj)
-				if decl.Recv == nil && decl.Name.Name == "init" {
+				if decl.Recv == nil && obj.Name() == "init" {
 					fn = ssa.EnclosingFunction(compiled, []ast.Node{decl, f})
 				}
 				if fn == nil || fn.Syntax() != decl {
@@ -136,7 +147,7 @@ func (p *project) addPackage(pkg *packages.Package, compiled *ssa.Package) {
 				if decl.Tok == token.TYPE {
 					for _, spec := range decl.Specs {
 						if d, ok := spec.(*ast.TypeSpec); ok && !d.Assign.IsValid() {
-							if obj, ok := pkg.TypesInfo.Defs[d.Name].(*types.TypeName); ok {
+							if obj, ok := info.Defs[d.Name].(*types.TypeName); ok {
 								if annotation(decl.Doc, "//goverify:diagnostic") {
 									p.diagnostics[obj] = true
 								}
@@ -213,9 +224,10 @@ func (p *project) sortExternal() {
 	for i, name := range p.Free {
 		slots[p.libraries[name]] = uint(i) + 1
 	}
-	for i, s := range p.Sites {
+	sites := p.Sites
+	for i, s := range sites {
 		if s.Effect == ir.Foreign || s.Effect == ir.ExternalStep {
-			p.Sites[i].Key = slots[s.Key]
+			sites[i].Key = slots[s.Key]
 		}
 	}
 }
