@@ -86,7 +86,7 @@ func packageSource(p *packages.Package, override string) *source {
 	}
 	s := &source{
 		pkg: p.Types, fs: p.Fset, info: *p.TypesInfo, files: p.Syntax,
-		path: p.Dir, override: override, functions: map[string]*ast.FuncDecl{},
+		path: p.Dir, root: moduleRoot(p.Dir), override: override, functions: map[string]*ast.FuncDecl{},
 		contracts: map[string]*specFile{},
 	}
 	for _, f := range s.files {

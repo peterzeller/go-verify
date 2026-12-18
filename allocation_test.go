@@ -108,12 +108,8 @@ func TestAllocationProofs(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Lean integration")
 	}
-	c := checker{src: load(fixture(t, "allocation"), ""), tmp: t.TempDir()}
-	// All examples and their invalid neighbors share a single library build.
-	write(filepath.Join(c.tmp, "lean-toolchain"), toolchain)
-	write(filepath.Join(c.tmp, "GoVerify.lean"), library)
-	compile(c.tmp, "GoVerify", failure)
-	testAliasProofs(t, &c)
+	c := fixtureChecker(t, load(fixture(t, "allocation"), ""))
+	testAliasProofs(t, c)
 	for _, name := range []string{"Zeros", "Pair", "Singleton", "Push", "Collect"} {
 		t.Run(name, func(t *testing.T) {
 			_, proof := c.src.paths(name)
@@ -140,7 +136,7 @@ func TestAllocationProofs(t *testing.T) {
 			edit(t, filepath.Join(path, tc.file), tc.before, tc.after)
 			src := load(path, "")
 			a := src.translate(tc.fn)
-			expect(t, unproved, "lean Proof", func() { c.prove(a, tc.fn, []byte(skeleton)) })
+			expect(t, unproved, "lean Proof", func() { c.proveAutomatic(a) })
 		})
 	}
 }

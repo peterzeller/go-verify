@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -76,12 +75,7 @@ func TestParserAdvanceProofs(t *testing.T) {
 		t.Skip("Lean integration")
 	}
 	s := load(".", "")
-	c := checker{src: s}
-	defer func() {
-		if c.tmp != "" {
-			os.RemoveAll(c.tmp)
-		}
-	}()
+	c := fixtureChecker(t, s)
 	for _, tc := range []struct {
 		name string
 		deps []dependency
@@ -131,7 +125,7 @@ func TestParserAdvanceProofs(t *testing.T) {
 				t.Fatal("missing clause", tc.from)
 			}
 			write(filepath.Join(s.override, "parser.goverify"), strings.Replace(spec, tc.from, tc.to, 1))
-			expect(t, unproved, "unsolved goals", func() { c.prove(s.translate(tc.method), tc.method, []byte(skeleton)) })
+			expect(t, unproved, "unsolved goals", func() { c.proveAutomatic(s.translate(tc.method)) })
 		})
 	}
 }

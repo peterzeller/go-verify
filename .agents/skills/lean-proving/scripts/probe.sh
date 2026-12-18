@@ -2,8 +2,14 @@
 # Elaborate a Lean scratch file from stdin. This does not run the theorem audit.
 set -eu
 
+module=
+profile=
+if [ "${1-}" = --profile ]; then
+  profile=--profile
+  shift
+fi
 if [ "$#" -gt 1 ]; then
-  echo "usage: $0 [DIR/.goverify/NAME] < Probe.lean" >&2
+  echo "usage: $0 [--profile] [DIR/.goverify/NAME] < Probe.lean" >&2
   exit 2
 fi
 
@@ -16,7 +22,15 @@ if [ "$#" -eq 1 ]; then
     echo "Missing or stale GoVerify.lean in $1. Rebuild the CLI and regenerate first." >&2
     exit 1
   fi
-  cp "$1/Generated.lean" "$scratch/"
+  module=$(python3 -c '
+import json, re, sys
+name = json.load(open(sys.argv[1]))["LeanModule"]
+if not re.fullmatch(r"Generated(\.[A-Za-z0-9_]+)+", name):
+    sys.exit("invalid module in manifest")
+print(name.replace(".", "/"))
+' "$1/manifest.json")
+  mkdir -p "$scratch/${module%/*}"
+  cp "$1/Generated.lean" "$scratch/$module.lean"
 fi
 cat > "$scratch/Probe.lean"
 
@@ -24,8 +38,8 @@ cat > "$scratch/Probe.lean"
   cd "$scratch"
   export LEAN_PATH="$PWD"
   lean -o GoVerify.olean GoVerify.lean
-  if [ -f Generated.lean ]; then
-    lean -Dlinter.unusedVariables=false -o Generated.olean Generated.lean
+  if [ -n "${module-}" ]; then
+    lean -Dlinter.unusedVariables=false -o "$module.olean" "$module.lean"
   fi
-  lean Probe.lean
+  lean ${profile:+"$profile"} Probe.lean
 )

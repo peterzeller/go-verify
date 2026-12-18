@@ -8,7 +8,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"sync"
+	"time"
 )
 
 // A separate module checks the expected type independently of the proof
@@ -26,14 +29,27 @@ type checker struct {
 	tmp       string
 	visiting  map[string]bool
 	checked   map[string][]string
+	lake      *lakeProject
+	workspace func(name string) (dir string, build func(string, int))
 }
 
+// TestMain can collect elapsed times without wrapping the Lean executable
+// or changing how failures, timeouts and worker shutdown are handled.
+var recordLeanTime = func(stage string, start time.Time) {}
+
 func compile(dir, mod string, status int, imports ...string) {
-	cmd := exec.Command("lean", "-o", mod+".olean", mod+".lean")
+	cmd := exec.Command("lean", "-o", modulePath("", mod, ".olean"), modulePath("", mod, ".lean"))
 	cmd.Dir = dir
 	paths := append([]string{dir}, imports...)
 	cmd.Env = append(os.Environ(), "LEAN_PATH="+strings.Join(paths, string(os.PathListSeparator)))
+	runCompiler(cmd, mod, status, modulePath(dir, mod, ".olean"))
+}
+
+func runCompiler(cmd *exec.Cmd, mod string, status int, object string) {
+	start := time.Now()
 	out, err := cmd.CombinedOutput()
+	stage, _, _ := strings.Cut(mod, ".")
+	recordLeanTime(stage+".lean", start)
 	if err != nil {
 		var ex *exec.ExitError
 		if !errors.As(err, &ex) || ex.ExitCode() != 1 {
@@ -41,37 +57,94 @@ func compile(dir, mod string, status int, imports ...string) {
 		}
 		fail(status, token.Position{}, "lean %s: %v\n%s", mod, err, out)
 	}
-	// A successful process exit alone is insufficient. Every invocation
-	// must produce a new compiled module in its private directory.
-	info, err := os.Stat(filepath.Join(dir, mod+".olean"))
+	// A successful process exit alone is insufficient.
+	info, err := os.Stat(object)
 	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
 		fail(failure, token.Position{}, "lean did not produce %s.olean", mod)
 	}
 }
 
-// Compile the library once per traversal, but keep each theorem, program
-// and audit in a fresh directory. Helpers cannot inherit a caller's files.
-func (c *checker) prove(a artifact, proof string, user []byte) {
+// The embedded library imports only Lean and is fixed for the life of
+// the process. Compile it from source once, even when a test process runs
+// many independent CLI invocations. Never load a cached module from a project.
+var compiledLibrary = sync.OnceValue(func() []byte {
+	dir, err := os.MkdirTemp("", "go-verify-library-")
+	must(err)
+	defer os.RemoveAll(dir)
+	write(filepath.Join(dir, "lean-toolchain"), toolchain)
+	write(filepath.Join(dir, "GoVerify.lean"), library)
+	compile(dir, "GoVerify", failure)
+	data, err := os.ReadFile(filepath.Join(dir, "GoVerify.olean"))
+	must(err)
+	return data
+})
+
+// Each traversal gets its own copy. A proof or runner cannot change the
+// in-memory library or leave files on a subsequent traversal's import path.
+func installLibrary(dir string) {
+	write(filepath.Join(dir, "lean-toolchain"), toolchain)
+	must(os.WriteFile(filepath.Join(dir, "GoVerify.olean"), compiledLibrary(), 0600))
+}
+
+// Clean checks use a separate directory for each theorem. Integration
+// tests can supply an isolated Lake workspace for each mutation.
+func (c *checker) proofWorkspace(name string) (string, func(string, int)) {
+	if c.workspace != nil {
+		return c.workspace(name)
+	}
 	if c.tmp == "" {
 		dir, err := os.MkdirTemp("", "go-verify-")
 		must(err)
 		c.tmp = dir
-		write(filepath.Join(dir, "lean-toolchain"), toolchain)
-		write(filepath.Join(dir, "GoVerify.lean"), library)
-		compile(dir, "GoVerify", failure)
+		installLibrary(dir)
 	}
 	dir, err := os.MkdirTemp(c.tmp, "proof-")
 	must(err)
-	write(filepath.Join(dir, "Generated.lean"), a.module())
-	write(filepath.Join(dir, "Proof.lean"), string(user))
-	write(filepath.Join(dir, "Audit.lean"), audit)
-	compile(dir, "Generated", failure, c.tmp)
+	return dir, func(mod string, status int) { compile(dir, mod, status, c.tmp) }
+}
+
+type proofInput struct {
+	a           artifact
+	proof, user string
+	ready       bool
+}
+
+// Original proof templates imported a per-directory module with this exact
+// header. Check them unchanged in isolation, including the original audit.
+func (p *proofInput) legacy() bool {
+	return strings.HasPrefix(p.user, "import Generated\n") || strings.HasPrefix(p.user, "import Generated\r\n")
+}
+
+func (c *checker) verifyInput(p *proofInput) {
+	if p.ready {
+		return
+	}
+	a := p.a
+	staged := "Proof.lean"
 	d := diagnose(func() {
-		compile(dir, "Proof", unproved, c.tmp)
-		compile(dir, "Audit", unproved, c.tmp)
+		if c.lake != nil && !p.legacy() {
+			staged = filepath.ToSlash(modulePath("", "Proof."+a.key, ".lean"))
+			c.lake.verify(p)
+			return
+		}
+		dir, build := c.proofWorkspace(a.binding.name)
+		generated := "Generated." + a.key
+		if p.legacy() {
+			generated = "Generated"
+		}
+		write(modulePath(dir, generated, ".lean"), a.module())
+		write(filepath.Join(dir, "Proof.lean"), p.user)
+		write(filepath.Join(dir, "Audit.lean"), auditSource(generated, "Proof"))
+		build(generated, failure)
+		build("Proof", unproved)
+		build("Audit", unproved)
 	})
 	if d.status != 0 {
-		detail := strings.ReplaceAll(d.text, "Proof.lean", proof)
+		// Lake prefixes relative source names with one or more "./"
+		// components. Replace the whole location for clickable editor links.
+		pattern := strings.ReplaceAll(regexp.QuoteMeta(staged), "/", `[/\\]`)
+		location := regexp.MustCompile(`(?:\.[/\\])*` + pattern)
+		detail := location.ReplaceAllStringFunc(d.text, func(string) string { return p.proof })
 		if c.automatic && d.status == unproved {
 			_, path := c.src.paths(a.binding.name)
 			command := "go-verify check"
@@ -97,15 +170,15 @@ func (c *checker) check(name string) []string {
 	}
 	c.visiting[name] = true
 	defer delete(c.visiting, name)
-	a := c.src.translate(name)
-	if c.automatic {
-		c.src.generateFiles(a)
-		// Check the built-in proof independently, even if a handwritten
-		// proof exists or is currently being edited.
-		c.prove(a, "go_auto ("+name+")", []byte(skeleton))
-	} else {
-		c.checkFile(name, a)
+	var p *proofInput
+	if c.lake != nil {
+		p = c.lake.pending[moduleKey(c.src.root, c.src.path, name)]
 	}
+	if p == nil {
+		p = c.prepare(name)
+	}
+	c.verifyInput(p)
+	a := p.a
 	var open []string
 	for _, dep := range a.deps {
 		if a.binding.spec.imports.helpers[dep.name] != nil {
@@ -130,7 +203,12 @@ func (c *checker) check(name string) []string {
 	return open
 }
 
-func (c *checker) checkFile(name string, a artifact) {
+func (c *checker) prepare(name string) *proofInput {
+	a := c.src.translate(name)
+	if c.automatic {
+		c.src.generateFiles(a)
+		return &proofInput{a: a, proof: "go_auto (" + name + ")", user: proofTemplate(a.key)}
+	}
 	dir, proof := c.src.paths(name)
 	files := a.outputs()
 	for _, file := range files {
@@ -148,5 +226,5 @@ func (c *checker) checkFile(name string, a artifact) {
 	if err != nil {
 		fail(unproved, token.Position{}, "%s: %v", proof, err)
 	}
-	c.prove(a, proof, user)
+	return &proofInput{a: a, proof: proof, user: string(user)}
 }

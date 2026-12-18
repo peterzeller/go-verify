@@ -20,7 +20,9 @@ func contents(t *testing.T, path string) string {
 func fixture(t *testing.T, name string) string {
 	t.Helper()
 	src := filepath.Join("examples", name)
-	dst := t.TempDir()
+	root := t.TempDir()
+	write(filepath.Join(root, "go.mod"), "module test.local/fixtures\n\ngo 1.24.4\n")
+	dst := filepath.Join(root, "examples", name)
 	for _, pattern := range []string{"*.go", "?*.goverify", "proofs/*.lean"} {
 		files, err := filepath.Glob(filepath.Join(src, pattern))
 		if err != nil || len(files) == 0 {
@@ -164,25 +166,12 @@ func TestEndToEnd(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := fixture(t, tc.name)
-			load(path, "").generate(tc.fn)
-			check := func(want int) {
-				t.Helper()
-				got := run([]string{"check", "--func", tc.fn, path})
-				if got != want {
-					t.Fatalf("expected %d, got %d", want, got)
-				}
-			}
+			s := load(path, "")
+			s.generate(tc.fn)
 			if tc.name == "helper" {
-				check(conditional)
-				spec := filepath.Join(path, "example.goverify")
-				edit(t, spec, "assumes smaller", "")
-				load(path, "").generate(tc.fn)
-				expect(t, unproved, "dependency smaller", func() { run([]string{"check", "--func", tc.fn, path}) })
-				edit(t, spec, "requires len(xs)", "assumes smaller requires len(xs)")
-				load(path, "").generate(tc.fn)
-				load(path, "").generate("smaller")
+				s.generate("smaller")
 			}
-			check(verified)
+			projectOutput(t, verified, "check", "--func", tc.fn, path)
 		})
 	}
 }
@@ -273,12 +262,15 @@ func TestPermissionLemmas(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Lean integration")
 	}
+	// A damaged copy from an earlier traversal must not affect the next
+	// one. Keep the first directory alive so a shared link would be visible.
+	first := t.TempDir()
+	installLibrary(first)
+	write(filepath.Join(first, "GoVerify.olean"), "invalid module")
 	dir := t.TempDir()
-	write(filepath.Join(dir, "lean-toolchain"), toolchain)
-	write(filepath.Join(dir, "GoVerify.lean"), library)
 	write(filepath.Join(dir, "PermissionTests.lean"), contents(t, "lean/PermissionTests.lean"))
 	expect(t, verified, "", func() {
-		compile(dir, "GoVerify", failure)
+		installLibrary(dir)
 		compile(dir, "PermissionTests", failure)
 	})
 }

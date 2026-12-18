@@ -186,8 +186,9 @@ func TestProjectSafetyProofs(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Lean integration")
 	}
-	root := t.TempDir()
-	write(filepath.Join(root, "go.mod"), "module example.org/safety\n\ngo 1.24.4\n")
+	module := t.TempDir()
+	root := filepath.Join(module, "internal/property/worker")
+	write(filepath.Join(module, "go.mod"), "module example.org/safety\n\ngo 1.24.4\n")
 	// Exercise the real worker without creating proofs in the source tree.
 	write(filepath.Join(root, "data.go"), contents(t, "internal/property/worker/data.go"))
 	write(filepath.Join(root, "proofs/gvBool.lean"), contents(t, "internal/property/worker/proofs/gvBool.lean"))
@@ -201,12 +202,12 @@ func First(xs []int) int { return xs[0] }`)
 func Bad(x int) int { ensures result != x }
 func First(xs []int) int { requires len(xs) > 0 borrows read(xs) ensures result == xs[0] }`)
 	log := projectOutput(t, unsupported, "prove", "--safety", filepath.Join(root, "..."))
-	containsAll(t, log, "VERIFIED example.org/safety.gvBool [implicit safety]", "UNPROVED example.org/safety/bad.gvBool [implicit safety]",
-		"UNPROVED example.org/safety/bad.Bad", "VERIFIED example.org/safety/bad.First", "Requires len(xs) > 0",
-		"VERIFIED example.org/safety/bad.FirstOrZero [implicit safety]", "Borrows read(xs)",
-		"VERIFIED example.org/safety/bad.Fill [implicit safety]", "Borrows write(xs)",
+	containsAll(t, log, "VERIFIED example.org/safety/internal/property/worker.gvBool [implicit safety]", "UNPROVED example.org/safety/internal/property/worker/bad.gvBool [implicit safety]",
+		"UNPROVED example.org/safety/internal/property/worker/bad.Bad", "VERIFIED example.org/safety/internal/property/worker/bad.First", "Requires len(xs) > 0",
+		"VERIFIED example.org/safety/internal/property/worker/bad.FirstOrZero [implicit safety]", "Borrows read(xs)",
+		"VERIFIED example.org/safety/internal/property/worker/bad.Fill [implicit safety]", "Borrows write(xs)",
 		"implicit safety contract borrows read(xs)", "go-verify check --safety --func gvBool",
 		"verified=4 unproved=2 unsupported=", "Trusted:")
 	log = projectOutput(t, unsupported, "check", "--safety", root)
-	containsAll(t, log, "VERIFIED example.org/safety.gvBool [implicit safety]", "verified=1 unsupported=")
+	containsAll(t, log, "VERIFIED example.org/safety/internal/property/worker.gvBool [implicit safety]", "verified=1 unsupported=")
 }

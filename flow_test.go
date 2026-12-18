@@ -90,10 +90,7 @@ func TestFlowProofs(t *testing.T) {
 		t.Skip("Lean integration")
 	}
 	src := load(fixture(t, "flow"), "")
-	c := checker{src: src, visiting: map[string]bool{}, checked: map[string][]string{}, tmp: t.TempDir()}
-	write(filepath.Join(c.tmp, "lean-toolchain"), toolchain)
-	write(filepath.Join(c.tmp, "GoVerify.lean"), library)
-	compile(c.tmp, "GoVerify", failure)
+	c := fixtureChecker(t, src)
 	for _, fn := range []string{"Find", "Contains", "FirstPositive", "Swap", "Mark", "Repeat"} {
 		t.Run(fn, func(t *testing.T) {
 			src.generate(fn)
@@ -112,7 +109,7 @@ func TestFlowProofs(t *testing.T) {
 			path := fixture(t, "flow")
 			edit(t, filepath.Join(path, "flow.goverify"), tc.from, tc.to)
 			a := load(path, "").translate(tc.fn)
-			expect(t, unproved, "unsolved goals", func() { c.prove(a, tc.fn, []byte(skeleton)) })
+			expect(t, unproved, "unsolved goals", func() { c.proveAutomatic(a) })
 		})
 	}
 }

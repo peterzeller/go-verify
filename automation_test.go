@@ -1,24 +1,17 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// Only the compiled library is shared between packages. Each traversal
-// re-translates the program and checks the theorem in a fresh directory.
 func TestAutomaticProofs(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Lean integration")
 	}
-	c := checker{automatic: true, visiting: map[string]bool{}}
-	defer func() {
-		if c.tmp != "" {
-			os.RemoveAll(c.tmp)
-		}
-	}()
+	c := fixtureChecker(t, nil)
+	c.automatic = true
 	for _, tc := range []struct{ pkg, name string }{
 		{"first", "First"}, {"values", "Move"}, {"values", "Replace"},
 		{"indexed", "Min"}, {"ranged", "Min"}, {"values", "MoveAll"},
@@ -63,10 +56,8 @@ func TestAutomaticProofs(t *testing.T) {
 	}
 }
 
-func TestProveCommand(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
+func incrementFixture(t *testing.T) string {
+	t.Helper()
 	path := t.TempDir()
 	write(filepath.Join(path, "example.go"), `package example
 func Increment(x int) int {
@@ -77,13 +68,37 @@ func next(x int) int { return x }`)
 	write(filepath.Join(path, "example.goverify"), `package example
 func Increment(x int) int { assumes next ensures result == x + 1 }
 func next(x int) int { ensures result == x + 1 }`)
+	return path
+}
+
+// Changing assumes affects dependency checking, not the caller's Lean theorem.
+// Exercise the two missing-helper outcomes without reproving the Min loop.
+func TestMissingHelper(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Lean integration")
+	}
+	path := incrementFixture(t)
+	load(path, "").generate("Increment")
+	log := projectOutput(t, conditional, "check", "--func", "Increment", path)
+	containsAll(t, log, "CONDITIONAL", "Assumes next (assumed, no accepted proof)")
+
+	edit(t, filepath.Join(path, "example.goverify"), "assumes next", "")
+	load(path, "").generate("Increment")
+	expect(t, unproved, "dependency next", func() { run([]string{"check", "--func", "Increment", path}) })
+}
+
+func TestProveCommand(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Lean integration")
+	}
+	path := incrementFixture(t)
 	expect(t, verified, "", func() {
 		if got := run([]string{"prove", "--func", "Increment", path}); got != conditional {
 			t.Fatalf("unproved assumption: got %s", statuses[got])
 		}
 	})
 	for _, name := range []string{"Increment", "next"} {
-		if contents(t, filepath.Join(path, "proofs", name+".lean")) != skeleton {
+		if contents(t, filepath.Join(path, "proofs", name+".lean")) != proofTemplate(name) {
 			t.Fatalf("missing editable automatic proof for %s", name)
 		}
 	}

@@ -1,4 +1,4 @@
-import Generated
+import Generated.examples.indexed.Min
 open GV
 
 set_option maxHeartbeats 1500000

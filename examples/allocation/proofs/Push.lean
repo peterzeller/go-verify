@@ -1,4 +1,4 @@
-import Generated
+import Generated.examples.allocation.Push
 open GV
 
 set_option maxHeartbeats 1500000

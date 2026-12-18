@@ -31,8 +31,8 @@ type modelReply struct {
 }
 
 func compileRunner(dir string) {
-	write(filepath.Join(dir, "lean-toolchain"), toolchain)
-	for _, m := range []struct{ name, src string }{{"GoVerify", library}, {"Execute", evaluator}, {"Runner", modelRunner}} {
+	installLibrary(dir)
+	for _, m := range []struct{ name, src string }{{"Execute", evaluator}, {"Runner", modelRunner}} {
 		write(filepath.Join(dir, m.name+".lean"), m.src)
 		compile(dir, m.name, failure)
 	}
@@ -75,6 +75,7 @@ func startRunner(a artifact, links lean.Links, dir string) *property.Process {
 	cmd := exec.Command("lean", "-Dlinter.unusedVariables=false", "--run", "Main.lean")
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "LEAN_PATH="+dir)
+	defer recordLeanTime("Model startup", time.Now())
 	p, err := property.Start(cmd)
 	must(err)
 	var reply modelReply
@@ -114,7 +115,9 @@ func (t *testRun) compare(o *observation) {
 	deadline := time.Now().Add(t.timeout)
 	for {
 		var m modelReply
+		start := time.Now()
 		err := t.leanWorker.Exchange(append(choices, o.Input...), &m, time.Until(deadline))
+		recordLeanTime("Model requests", start)
 		if errors.Is(err, context.DeadlineExceeded) {
 			fail(inconclusive, token.Position{}, "Lean execution timed out")
 		}

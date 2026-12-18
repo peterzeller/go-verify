@@ -71,6 +71,10 @@ func run(args []string) int {
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	name := flags.String("func", "", "Go function or Type.Method")
 	override := flags.String("spec-dir", "", "exclusive directory for .goverify files")
+	var noCache bool
+	if args[0] == "check" || args[0] == "prove" {
+		flags.BoolVar(&noCache, "no-cache", false, "check in fresh private directories without Lake")
+	}
 	var safety bool
 	if args[0] != "test" {
 		flags.BoolVar(&safety, "safety", false, "use safety and termination obligations for functions without contracts")
@@ -119,6 +123,9 @@ func run(args []string) int {
 	}
 	v := invocation{command: args[0], safety: safety, test: test}
 	v.automatic = v.command == "prove"
+	if (v.command == "check" || v.automatic) && !noCache && os.Getenv("GOVERIFY_CACHE") != "off" {
+		v.projects = make(map[string]*lakeProject)
+	}
 	defer v.close()
 	if v.automatic {
 		fmt.Println("Automatic proof with go_auto. Existing proof files are preserved and skipped.")
@@ -136,7 +143,7 @@ func run(args []string) int {
 	if v.command == "prove" || v.command == "check" {
 		fmt.Printf("%s %s.%s (Go int = %d bits)\n", statuses[code], src.pkg.Name(), *name, ir.WordBits)
 		src.showContract(src.bind(*name), open)
-		fmt.Println(trust)
+		v.reportTrust()
 	} else if v.command == "generate" {
 		src.showContract(src.bind(*name), nil)
 	}
@@ -150,10 +157,26 @@ type invocation struct {
 	safety  bool
 	test    testOptions
 	checker
+	projects  map[string]*lakeProject
 	runnerDir string
 }
 
+func (v *invocation) reportTrust() {
+	fmt.Println(trust)
+	for _, l := range v.projects {
+		if l != nil {
+			fmt.Println("Incremental checks also trust the private Lake build directory. Use --no-cache for a clean check.")
+			break
+		}
+	}
+}
+
 func (v *invocation) close() {
+	for _, l := range v.projects {
+		if l != nil {
+			l.lock.Unlock()
+		}
+	}
 	if v.tmp != "" {
 		os.RemoveAll(v.tmp)
 	}
@@ -167,6 +190,21 @@ func (v *invocation) close() {
 func (v *invocation) selectPackage(s *source) {
 	s.safety = v.safety
 	v.src = s
+	if v.projects != nil {
+		l, seen := v.projects[s.root]
+		if !seen {
+			var err error
+			l, err = openLake(s.root)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "Using clean checks, Lake cache unavailable:", err)
+			}
+			v.projects[s.root] = l
+			if l != nil {
+				l.setup()
+			}
+		}
+		v.lake = l
+	}
 	v.visiting = map[string]bool{}
 	v.checked = map[string][]string{}
 }

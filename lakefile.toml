@@ -1,0 +1,12 @@
+name = "goVerify"
+srcDir = "lean"
+defaultTargets = ["GoVerify"]
+
+[[lean_lib]]
+name = "GoVerify"
+
+# One editor workspace for the Go module, including all example packages.
+[[lean_lib]]
+name = "Generated"
+srcDir = "../.goverify/lean"
+globs = ["Generated.+"]

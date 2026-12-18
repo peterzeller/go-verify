@@ -3,7 +3,6 @@ package main
 import (
 	"go/token"
 	"maps"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -16,12 +15,7 @@ import (
 func TestValueExamples(t *testing.T) {
 	path := fixture(t, "values")
 	src := load(path, "")
-	c := checker{src: src, visiting: map[string]bool{}, checked: map[string][]string{}}
-	defer func() {
-		if c.tmp != "" {
-			os.RemoveAll(c.tmp)
-		}
-	}()
+	c := fixtureChecker(t, src)
 	for _, name := range slices.Sorted(maps.Keys(src.functions)) {
 		t.Run(name, func(t *testing.T) {
 			_, proof := src.paths(name)
@@ -137,12 +131,7 @@ func TestUnsafeValues(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Lean integration")
 	}
-	c := checker{visiting: map[string]bool{}, checked: map[string][]string{}}
-	defer func() {
-		if c.tmp != "" {
-			os.RemoveAll(c.tmp)
-		}
-	}()
+	c := fixtureChecker(t, nil)
 	for _, tc := range []struct{ name, fn, file, before, after string }{
 		{"nil pointer", "Move", "example.goverify", "requires p != nil", ""},
 		{"nil map write", "Put", "example.goverify", "requires m != nil", ""},

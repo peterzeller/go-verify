@@ -1,0 +1,9 @@
+# The root editor also exposes Generated.*. Test mutations must only see
+# their own Generated modules, so share just the library between fixtures.
+name = "goVerifyCore"
+srcDir = "../../../lean"
+buildDir = "../../../.lake/core/build"
+defaultTargets = ["GoVerify"]
+
+[[lean_lib]]
+name = "GoVerify"

@@ -77,7 +77,7 @@ func testAliasProofs(t *testing.T, c *checker) {
 			path := fixture(t, "aliases")
 			edit(t, filepath.Join(path, "aliases.goverify"), tc.before, tc.after)
 			a := load(path, "").translate(tc.fn)
-			expect(t, unproved, "lean Proof", func() { c.prove(a, tc.fn, []byte(skeleton)) })
+			expect(t, unproved, "lean Proof", func() { c.proveAutomatic(a) })
 		})
 	}
 }

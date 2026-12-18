@@ -1,6 +1,4 @@
 import Lean
-import Generated
-import Proof
 
 -- Check the proof against the expected declaration independently of notation
 -- and open namespaces in the user's module. Audit everything used at this type.

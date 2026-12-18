@@ -1,4 +1,4 @@
-import Generated
+import Generated.examples.aliases.WriteThrough
 open GV
 
 set_option maxHeartbeats 1500000

@@ -52,7 +52,7 @@ For a read-only call in an expression, the translator emits an `ir.Call` with a 
 
 A nested borrow is an [IR field path](../internal/ir/values.go) of typed field positions. The [Lean printer](../internal/lean/permissions.go) projects its target from the entry snapshot and requests a separate share when its parent pointers are present. The expression guards still check every dereference. A nested field update rebuilds the containing value records and writes the outer snapshot. The loop and return conditions preserve the identities and view bounds of nested resources.
 
-For a [project run](projects.md), `go/packages` supplies typed syntax trees for the selected packages. The driver visits declarations in package and file order. It resets the helper proof cache at each package boundary and reuses the compiled Lean library across the traversal. Every theorem and audit gets a fresh compilation directory.
+For a [project run](projects.md), `go/packages` supplies typed syntax trees for the selected packages. The driver visits declarations in package and file order. It resets the helper proof cache at each package boundary. For [incremental checks](projects.md#incremental-checks), the driver stages the current inputs in a private [Lake project](../lake.go). An unchanged multi-package run requests all audit targets in one Lake process. If a rebuild is needed, the driver bounds the number of concurrent proofs and retries failed groups individually to report errors for each target. Successful elaboration never replaces helper resolution. Clean checks and model runners compile the embedded library once per process and use private copies in temporary directories.
 
 An implicit contract enters the same translation at signature checking. Empty logical clauses become `true`. Direct updates are identified by their destination objects, so assigning to a shadowing local cannot grant permission to write through a parameter. The body translator still enforces the supported destinations and alias restrictions. Lean still checks guards, progress, borrowed resources and the frame of a write.
 
@@ -143,7 +143,7 @@ For a structured reading of the loop case of `GV.sound` and a worked proof of a 
 When automation closes the theorem, the saved proof needs only one tactic.
 
 ```lean
-import Generated
+import Generated.examples.first.First
 open GV
 
 set_option maxHeartbeats 1500000
@@ -157,7 +157,7 @@ The [tactic](../lean/GoVerify.lean) works in stages.
 1. Apply `GV.verify` and expand the command rules. Match each call's `Meets` premise against the program's dependencies before unfolding helper contracts. The driver checks local implementations separately and reports external assumptions. For a required conjunction, `claim_both` separates the claims before the tactic expands their safety conditions. For ordinary short-circuit expressions, the safety lemmas keep evaluation of the right operand conditional.
 2. Use `simp` to reduce expressions, borrows and frame equalities. A helper result stays together so equality with a record can rewrite all its field projections. The tactic finds slice projections in Lean expressions and introduces `Slice.fits` facts. It can then justify backing indices, reads and writes. The signed arithmetic rules need proofs of their range premises before a machine operation can simplify to ordinary integer arithmetic.
 3. Split conjunctions and introduce bound variables. For quantified prefixes, split a universal property over the next prefix into the old prefix and the new element. For an existential, try to recover a witness from an equality or a read. Such a witness also proves that the result inherits a predicate shared by every element.
-4. Try local hypotheses, arithmetic with `omega`, case splits on updates, SMT-style search with `grind` and bit-vector identities such as multiplication by two. Unresolved goals remain in the theorem. Their names describe the simplified obligation, such as a permission, bound, witness or property. The numbers and branch paths can change after edits.
+4. Match local hypotheses with limited unfolding (`with_reducible`) and try arithmetic with `omega` before searching for applicable lemmas. This avoids unfolding the model repeatedly for simple index bounds. Further attempts include case splits on updates, SMT-style search with `grind`, bit-vector identities and a final hypothesis search with ordinary unfolding. Unresolved goals remain in the theorem. Their names describe the simplified obligation, such as a permission, bound, witness or property. The numbers and branch paths can change after edits.
 
 The user supplies loop invariants and, for indexed loops, a decreasing measure. Automation checks initialization, preservation, progress and exit obligations. Search is incomplete. In particular, complicated quantifier instantiations and nonlinear arithmetic may need explicit proofs. To inspect the original rules, replace `go_auto program` with `go_obligations program`. The lighter `go_verify program` tactic remains available for existing proofs.
 
@@ -181,6 +181,33 @@ theorem verified : TotalCorrect program := by
 
 Run `go-verify check --func Expand .`. The final step covers all 64-bit inputs, including values where multiplication or addition wraps. Running `prove` again still tries the built-in proof alone and leaves this edit in place.
 
+### Incremental proof builds in CI
+
+The [workflow](../.github/workflows/ci.yml) builds [`GoVerify`](../testdata/lake/core/lakefile.toml) with Lake. The CI library excludes the editor’s `Generated` modules so that a mutation can only import its own translation. The [fixture tests](../lake_test.go) translate the current Go source and contracts on every run. Each case gets a [Lake package](../testdata/lake/lakefile.toml) under `.lake/checks/` so that different programs can use the same module names. The tests stage the current generated module, `Proof.lean` and `Audit.lean` and request each build in order. A failed build still fails that proof attempt.
+
+Actions caches the shared `.lake/core/build` and fixture `.lake/build` directories, including the `.olean` files and Lake's traces. Each job looks for the current commit first, then an earlier build for the same suite, OS, architecture and Lean toolchain. Lake decides which modules to rebuild from the sources and their imports. Editing only `Proof.lean` invalidates the proof and audit. Editing `GoVerify.lean` also invalidates the generated module. The end-to-end tests, proof-policy tests and differential runner use fresh directories. The [project tests](../lake_project_test.go) exercise the CLI cache and the editor in temporary directories.
+
+To try reuse locally, run the following from the repository root in a trusted checkout. Repeat the test command to use the previous build. The environment variable is read only by the test harness.
+
+```sh
+lake -d testdata/lake/core --rehash build
+GOVERIFY_TEST_LAKE=1 go test -count=1 -run '^TestAutomaticProofs$/^first$/^First$' .
+```
+
+### Profiling a proof
+
+The CI timings for `Proof.lean` include Lake's dependency checks and, on a rebuild, imports, tactic execution and type checking. To see the cost of each part for a single theorem, use the [scratch probe](../.agents/skills/lean-proving/scripts/probe.sh) from the repository root on trusted code.
+
+```sh
+go build -o go-verify .
+./go-verify generate --func Min examples/indexed
+.agents/skills/lean-proving/scripts/probe.sh --profile examples/indexed/.goverify/Min \
+  < examples/indexed/proofs/Min.lean
+./go-verify check --func Min examples/indexed
+```
+
+The probe builds the library and generated program in a temporary directory, then enables Lean's profiler only for the proof. Look for `simp`, `tactic execution` and `type checking` in the cumulative report. Profiling adds overhead. Compare elapsed times with profiling disabled. The final `check` also validates the current translation and audits the theorem's dependencies.
+
 ### Does Lean have an SMT solver?
 
 Lean 4.19 includes [`grind`](https://github.com/leanprover/lean4/blob/v4.19.0/src/lean/Init/Grind/Tactics.lean). It uses techniques familiar from SMT solvers such as Z3, including congruence closure, case splitting, quantified fact instantiation and arithmetic reasoning. It is experimental in this release. `omega` specializes in linear arithmetic over natural numbers and integers. Both produce proofs for Lean to check.
@@ -190,8 +217,8 @@ Lean also has `bv_decide` for bit vectors. Its [SAT certificate path in 4.19](ht
 ## Generated files and the proof audit
 
 - `.goverify/Name/GoVerify.lean` is the embedded semantics and proof library. `Generated.lean` imports it and defines the specialized `program` and any helper contracts.
-- `proofs/Name.lean` imports `Generated` and proves `verified`. Generation creates a missing proof once. Use `go_auto program` for automatic proof search, `go_conditions program` to work on the combined goal, or `go_obligations program` to split the verification rule into named goals.
-- `check` compares the current translation and manifest with the generated files, then compiles fresh modules. Both commands use the same audit. [Audit.lean](../lean/Audit.lean) independently requires `verified` at `GV.TotalCorrect program` and checks its transitive axioms. Only `propext`, `Classical.choice` and `Quot.sound` are allowed.
+- `proofs/Name.lean` imports a [project-qualified generated module](projects.md#lean-editor-setup) and proves `verified`. Generation creates a missing proof once. Use `go_auto program` for automatic proof search, `go_conditions program` to work on the combined goal, or `go_obligations program` to split the verification rule into named goals.
+- `check` compares the current translation and manifest with the generated files, then requests a build of the independent audit. Both commands use the same audit. The driver supplies its imports for the exact generated program and proof. [Audit.lean](../lean/Audit.lean) independently requires `verified` at `GV.TotalCorrect program` and checks its transitive axioms. Only `propext`, `Classical.choice` and `Quot.sound` are allowed.
 
 Regenerate after a source edit and check the existing proof first. The [regeneration tests](../regeneration_test.go) cover temporary variables and changes to loop syntax. [The field update test](../values_test.go) checks the original proof after introducing a temporary and changing the assignment to `p.X += step`.
 

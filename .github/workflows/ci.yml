@@ -9,8 +9,12 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: Go and Lean tests
+  suites:
+    name: Tests (${{ matrix.suite }})
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [buffers, execution, control, remaining]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -33,10 +37,53 @@ jobs:
           tar --zstd -xf "$archive" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/lean-$version-linux/bin" >> "$GITHUB_PATH"
 
+      # Keep .olean files and the traces Lake needs to validate their imports.
+      # Restore earlier builds in this suite even when a source file changes.
+      - name: Cache Lake builds
+        uses: actions/cache@v5
+        with:
+          path: |
+            .lake/core/build
+            .lake/checks/*/.lake/build
+          key: lake-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ matrix.suite }}-${{ github.sha }}
+          restore-keys: |
+            lake-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ matrix.suite }}-
+
+      - name: Build Lean library
+        run: lake -d testdata/lake/core --rehash build
+
       - name: Check Go code
+        if: matrix.suite == 'remaining'
         run: go vet ./...
 
-      - name: Run full test suite
+      - name: Run test group
+        env:
+          SUITE: ${{ matrix.suite }}
+          GOVERIFY_TEST_LAKE: '1'
         run: |
           lean --version
-          go test -count=1 -timeout 30m -v ./...
+          # Keep each top-level test and all its subtests together. The
+          # complement includes new tests and packages automatically.
+          buffers='Test(AllocationProofs|OwnershipProofs|UnsafeValues|ProofSurvivesGoEdits)'
+          execution='Test(DifferentialExamples|ValueExamples)'
+          control='Test(ParserAdvanceProofs|FlowProofs|EndToEnd|ExternalProofs|LakeProject)'
+          case "$SUITE" in
+            buffers)   filter=(-run "^$buffers$") ;;
+            execution) filter=(-run "^$execution$") ;;
+            control)   filter=(-run "^$control$") ;;
+            remaining) filter=(-skip "^($buffers|$execution|$control)$") ;;
+            *) exit 1 ;;
+          esac
+          GOVERIFY_TIMINGS="$GITHUB_STEP_SUMMARY" go test -count=1 -timeout 30m -v "${filter[@]}" ./...
+
+  # Preserve the original check name for branch protection.
+  test:
+    name: Go and Lean tests
+    needs: suites
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every test group
+        env:
+          RESULT: ${{ needs.suites.result }}
+        run: test "$RESULT" = success
