@@ -277,7 +277,9 @@ GitHub Actions runs `go vet` and the full test suite on pull requests and pushes
 
 Four jobs run concurrently. Three select groups of expensive top-level tests. The fourth runs `go vet` and every test outside those groups, including new tests. The **Go and Lean tests** check requires all four to pass. To rebalance the groups, use the elapsed times in the verbose test logs and keep the selectors disjoint. The same tests run locally with the commands below.
 
-Each job summary shows the root package's test time and how much of it was spent waiting for Lean. This includes failed proof attempts, model startup and model requests. Idle time between requests is excluded. To get the same Markdown report locally, run `GOVERIFY_TIMINGS=timings.md go test -count=1 -timeout 30m .`. The report replaces the specified file.
+CI uses [Lake for proof fixtures](docs/implementation.md#incremental-proof-builds-in-ci). GitHub Actions saves the compiled modules and Lake's build traces. Lake checks for changes to each module and its imports on the next run. The CLI and the local test commands below still use fresh proof directories.
+
+Each job summary shows the root package's test time and how much of it was spent waiting for Lean. This includes Lake build requests, failed proof attempts, model startup and model requests. The separate library build and cache transfer steps appear in the Actions log. Idle time between requests is excluded. To get the same Markdown report locally, run `GOVERIFY_TIMINGS=timings.md go test -count=1 -timeout 30m .`. The report replaces the specified file.
 
 ```sh
 go vet ./...
