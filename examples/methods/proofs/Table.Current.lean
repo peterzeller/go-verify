@@ -1,4 +1,4 @@
-import Generated
+import Generated.examples.methods.Table_2eCurrent
 open GV
 
 set_option maxHeartbeats 1500000

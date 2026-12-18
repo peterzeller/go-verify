@@ -99,7 +99,7 @@ func TestProofCreatedOnlyOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.generate("First")
-	if contents(t, proof) != skeleton {
+	if contents(t, proof) != proofTemplate("examples.first.First") {
 		t.Fatal("missing initial proof template")
 	}
 	// In-progress work might not parse yet. Generating new obligations

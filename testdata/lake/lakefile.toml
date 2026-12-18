@@ -3,8 +3,8 @@ defaultTargets = ["Audit"]
 
 # Each fixture lives in .lake/checks/<case> under the repository root.
 [[require]]
-name = "goVerify"
-path = "../../.."
+name = "goVerifyCore"
+path = "../../../testdata/lake/core"
 
 [[lean_lib]]
 name = "Audit"

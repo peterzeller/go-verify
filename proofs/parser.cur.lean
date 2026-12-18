@@ -1,4 +1,4 @@
-import Generated
+import Generated.parser_2ecur
 open GV
 
 set_option maxHeartbeats 1500000

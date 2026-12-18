@@ -166,12 +166,12 @@ func TestOwnershipProofs(t *testing.T) {
 		// obligation to establish private storage for a nonempty view.
 		a.program.Ownership = ir.OwnedResult
 		src.attachContract(a.binding, a.program.Contract)
-		expect(t, unproved, "lean Proof", func() { c.prove(a, "Tail", []byte(skeleton)) })
+		expect(t, unproved, "lean Proof", func() { c.proveAutomatic(a) })
 	})
 	t.Run("helper precondition", func(t *testing.T) {
 		dir := fixture(t, "ownership")
 		edit(t, filepath.Join(dir, "ownership.goverify"), "requires len(xs) <= 1024", "requires len(xs) <= 1025")
 		a := load(dir, "").translate("Collect")
-		expect(t, unproved, "lean Proof", func() { c.prove(a, "Collect", []byte(skeleton)) })
+		expect(t, unproved, "lean Proof", func() { c.proveAutomatic(a) })
 	})
 }

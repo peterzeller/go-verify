@@ -1,0 +1,5 @@
+name = "goVerifyChecks"
+
+[[lean_lib]]
+name = "Checks"
+roots = ["GoVerify", "Generated", "Proof", "Audit"]

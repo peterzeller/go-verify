@@ -10,9 +10,42 @@ go build -o go-verify .
 ./go-verify check ./examples/...
 ```
 
-`prove` attempts a fresh automatic proof. For CI with saved proofs, use `generate` followed by `check`. The two paths apply the same Lean theorem audit. Both `generate` and `prove` refresh disposable files and create any missing proof templates under each package. They preserve existing proofs, including unfinished ones. Only run `check` and `test` on trusted projects. Lean elaboration can execute code and the property tester runs actual Go code, including initialization.
+`prove` checks the built-in automatic proof independently of the saved proof. For CI with saved proofs, use `generate` followed by `check`. The two paths apply the same Lean theorem audit. Both `generate` and `prove` refresh disposable files and create any missing proof templates under each package. They preserve existing proofs, including unfinished ones. Only run `check` and `test` on trusted projects. Lean elaboration can execute code and the property tester runs actual Go code, including initialization.
 
 In this repository the recursive example run includes [PrefixLength](../examples/external), whose proof depends on `strings.HasPrefix`. Adding the root package also includes the [scanner loop](external.md#the-parsers-scanner-loop). A successful check of either proof reports `CONDITIONAL` and returns 2 unless another failure takes priority. `generate` reports generated files separately.
+
+## Lean editor setup
+
+`generate` and `prove` create a single Lake project at the nearest `go.mod`, even when invoked for just one function in a subdirectory. A standalone package without a module uses its own directory. Nested Go modules have their own projects. A `go.work` file can group multiple modules.
+
+1. Run `go-verify generate ./...` at the module root. For implicit safety contracts also generate the desired targets with `--safety`.
+2. Open that root in a Lean 4 editor. Open the **saved** `proofs/Name.lean` inside the Go package. The language server asks Lake to build its imports. You can inspect goals, jump to `program` or navigate into the library.
+3. Edit the proof and run `go-verify check` on the package. Go verification also checks freshness, the independent theorem audit and helper status. Editor feedback alone cannot establish those results.
+
+The generator creates missing `lakefile.toml` and `lean-toolchain` files once. It leaves existing configuration and proofs intact, including a project using `lakefile.lean`. You can commit the root configuration. Ignore `.goverify/` directories. They contain generated translations and, with the [default editor configuration](../lean/editor.toml), Lake build products and the manifest. No user proofs belong there.
+
+For a custom Lake project, expose the `Generated` library from `.goverify/lean` and make `GoVerify` available. With the default package source directory, these entries work in `lakefile.toml`. Omit the first if the library already exists. Library source directories are relative to the package source directory. Use the Lean version in [lean-toolchain](../lean-toolchain).
+
+```toml
+[[lean_lib]]
+name = "GoVerify"
+srcDir = ".goverify/lean"
+
+[[lean_lib]]
+name = "Generated"
+srcDir = ".goverify/lean"
+globs = ["Generated.+"]
+```
+
+Each saved proof imports its own generated module. Package directories become components of the name. For example, `examples/indexed/proofs/Min.lean` imports `Generated.examples.indexed.Min`. Special characters, including the dot in a method name, use hexadecimal escapes. Generation reports the exact import and records it as `LeanModule` in the function manifest. To migrate an old proof, replace its initial `import Generated` with that import. The CLI can still check the original template header in a fresh directory. Migration enables shared editor support and incremental checking.
+
+## Incremental checks
+
+The ordinary `check` and `prove` commands manage their own Lake builds. You do not need to run Lake yourself. Go redoes package loading, translation and helper resolution each time. It checks generated inputs against the current source for `check`. Lake tracks the program, proof, audit and their imports. A changed proof invalidates its audit. A change to the shared Lean library can invalidate every proof. A failed build never authorizes reuse of an old successful result.
+
+The verifier uses a private directory under the OS user cache, scoped to the absolute path of the Go module. It contains copies of translated programs and proofs as well as compiled artifacts. Keep it trusted. Concurrent checks of one checkout serialize access. You can set `GOVERIFY_CACHE` to an absolute private cache base or `off`. The verifier neither executes the editor's Lake configuration nor reads its compiled files.
+
+For a completely fresh check, run `go-verify check --no-cache ./...` or `go-verify prove --no-cache ./...`. These commands use Lean directly in temporary directories. Use this mode if elaboration depends on files or environment settings beyond Lake's import graph, or if you do not trust a cached build.
 
 ## Choose a scope
 

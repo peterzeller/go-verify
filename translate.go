@@ -18,6 +18,7 @@ type dependency struct {
 }
 
 type artifact struct {
+	key     string
 	program *ir.Program
 	binding *binding
 	deps    []dependency
@@ -183,7 +184,7 @@ func (s *source) translate(name string) artifact {
 		t.sites = append(t.sites, "requires "+clause.pos.String()+" "+strings.Join(strings.Fields(b.d.input[i]), " "))
 	}
 	sort.Strings(t.sites)
-	return artifact{p, b, t.deps, t.sites}
+	return artifact{moduleKey(s.root, s.path, name), p, b, t.deps, t.sites}
 }
 
 // Calls are commands. During expression translation, collect them in Go

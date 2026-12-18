@@ -14,6 +14,11 @@ import (
 // Only the root package runs Lean. Count failed proof attempts too, and
 // exclude the time a long-lived model worker spends waiting for Go.
 func TestMain(m *testing.M) {
+	// Exercise clean checks without touching the developer's persistent build.
+	// Integration tests for the CLI's Lake project opt in with a private cache.
+	if err := os.Setenv("GOVERIFY_CACHE", "off"); err != nil {
+		panic(err)
+	}
 	path := os.Getenv("GOVERIFY_TIMINGS")
 	if path == "" {
 		os.Exit(m.Run())

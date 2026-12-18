@@ -17,7 +17,7 @@ import (
 var library string
 
 //go:embed lean/Proof.lean.tmpl
-var skeleton string
+var proofBody string
 
 func (s *source) paths(name string) (string, string) {
 	return filepath.Join(s.path, ".goverify", name), filepath.Join(s.path, "proofs", name+".lean")
@@ -35,13 +35,14 @@ func (a artifact) manifest() string {
 	}
 	type inputs struct {
 		Package, Function, Contract string
+		LeanModule                  string
 		ImplicitSafety              bool          `json:",omitempty"`
 		OpaqueInputs                []opaqueInput `json:",omitempty"`
 		Helpers                     []helper
 	}
 	path, err := filepath.Abs(a.binding.d.name.pos.Filename)
 	must(err)
-	in := inputs{Package: a.binding.file.Name.Name, Function: a.binding.name, Contract: path, ImplicitSafety: a.binding.implicit}
+	in := inputs{Package: a.binding.file.Name.Name, Function: a.binding.name, Contract: path, LeanModule: "Generated." + a.key, ImplicitSafety: a.binding.implicit}
 	in.OpaqueInputs = a.binding.opaqueInputs()
 	for _, d := range a.deps {
 		in.Helpers = append(in.Helpers, helper{d.name, d.assumed})
@@ -72,28 +73,32 @@ func (s *source) generate(name string) {
 func (s *source) generateFiles(a artifact) {
 	dir, proof := s.paths(a.binding.name)
 	for _, file := range a.outputs() {
-		path := filepath.Join(dir, file.name)
-		if current, err := os.ReadFile(path); err == nil && bytes.Equal(current, []byte(file.data)) {
-			continue
-		}
-		write(path, file.data)
+		writeChanged(filepath.Join(dir, file.name), file.data)
 	}
+	s.generateEditor(a)
 	action := "Preserved"
-	if createProof(proof, skeleton) {
+	if createOnce(proof, proofTemplate(a.key)) {
 		action = "Created"
 	}
-	fmt.Printf("Generated %s\n%s proof %s\n", filepath.Join(dir, "Generated.lean"), action, proof)
+	fmt.Printf("Generated %s\n%s proof %s (import Generated.%s)\n", filepath.Join(dir, "Generated.lean"), action, proof, a.key)
 }
 
-// A proof is user-owned from creation. Never open it for rewriting.
-func createProof(path, template string) bool {
+func writeChanged(path, data string) {
+	if current, err := os.ReadFile(path); err == nil && bytes.Equal(current, []byte(data)) {
+		return
+	}
+	write(path, data)
+}
+
+// Proofs and project configuration are user-owned from creation.
+func createOnce(path, template string) bool {
 	must(os.MkdirAll(filepath.Dir(path), 0755))
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
 	if errors.Is(err, os.ErrExist) {
 		info, statErr := os.Stat(path)
 		must(statErr)
 		if !info.Mode().IsRegular() {
-			fail(invalid, token.Position{}, "expected proof file at %s", path)
+			fail(invalid, token.Position{}, "expected regular file at %s", path)
 		}
 		return false
 	}

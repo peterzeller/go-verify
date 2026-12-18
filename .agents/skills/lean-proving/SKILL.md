@@ -9,7 +9,7 @@ Work from the repository root. Read the [Lean proof style guide](../../../docs/l
 
 ## Establish the target
 
-1. Check `git status --short`, `lean-toolchain`, `lean --version` and `go.mod`. The library uses the pinned standard Lean distribution. The [Lake project](../../../lakefile.toml) builds the library for CI without Mathlib. The CLI checks proofs in fresh directories.
+1. Check `git status --short`, `lean-toolchain`, `lean --version` and `go.mod`. The library uses the pinned standard Lean distribution. The [Lake project](../../../lakefile.toml) builds the library for CI without Mathlib. Open the Go module root as [one editor workspace](../../../docs/projects.md#lean-editor-setup). The CLI uses a private incremental Lake build. Pass `--no-cache` for a clean check.
 2. Identify the declaration, its statement, the caller assumptions and the relevant model definitions. For a saved proof, read the Go declaration, its `.goverify` file and `proofs/NAME.lean`. Use `T.Method` for a method. For an implicit contract use `--safety` consistently. Carry through any `--spec-dir` option.
 3. Preserve existing proof edits. Only edit trusted Lean code. Elaborating a file can execute code. The scratch probe runs with the same privileges as Lean.
 
@@ -41,7 +41,7 @@ For a translated function, pass its generated directory. The script compiles fre
 
 ```sh
 .agents/skills/lean-proving/scripts/probe.sh examples/values/.goverify/Replace <<'LEAN'
-import Generated
+import Generated.examples.values.Replace
 open GV
 example : TotalCorrect program := by
   go_conditions program

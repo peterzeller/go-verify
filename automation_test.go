@@ -98,7 +98,7 @@ func TestProveCommand(t *testing.T) {
 		}
 	})
 	for _, name := range []string{"Increment", "next"} {
-		if contents(t, filepath.Join(path, "proofs", name+".lean")) != skeleton {
+		if contents(t, filepath.Join(path, "proofs", name+".lean")) != proofTemplate(name) {
 			t.Fatalf("missing editable automatic proof for %s", name)
 		}
 	}

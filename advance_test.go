@@ -125,7 +125,7 @@ func TestParserAdvanceProofs(t *testing.T) {
 				t.Fatal("missing clause", tc.from)
 			}
 			write(filepath.Join(s.override, "parser.goverify"), strings.Replace(spec, tc.from, tc.to, 1))
-			expect(t, unproved, "unsolved goals", func() { c.prove(s.translate(tc.method), tc.method, []byte(skeleton)) })
+			expect(t, unproved, "unsolved goals", func() { c.proveAutomatic(s.translate(tc.method)) })
 		})
 	}
 }

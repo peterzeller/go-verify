@@ -11,14 +11,14 @@ import (
 )
 
 type source struct {
-	pkg            *types.Package
-	fs             *token.FileSet
-	info           types.Info
-	files          []*ast.File
-	path, override string
-	functions      map[string]*ast.FuncDecl
-	contracts      map[string]*specFile
-	safety         bool
+	pkg                  *types.Package
+	fs                   *token.FileSet
+	info                 types.Info
+	files                []*ast.File
+	path, root, override string
+	functions            map[string]*ast.FuncDecl
+	contracts            map[string]*specFile
+	safety               bool
 }
 
 func typeInfo() types.Info {

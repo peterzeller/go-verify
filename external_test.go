@@ -196,10 +196,14 @@ func Bound(s, p string) int {
 	edit(t, spec, "ensures result implies len(prefix) <= len(text)", "")
 	expect(t, invalid, "stale", func() { run([]string{"check", "--func", "PrefixLength", dir}) })
 	c := fixtureChecker(t, load(dir, ""))
-	expect(t, unproved, "lean Proof", func() { c.prove(c.src.translate("PrefixLength"), "PrefixLength", []byte(skeleton)) })
+	expect(t, unproved, "lean Proof", func() {
+		c.proveAutomatic(c.src.translate("PrefixLength"))
+	})
 	edit(t, spec, "string) bool {", "string) bool { requires len(text) > 0 ensures result implies len(prefix) <= len(text)")
 	c.src = load(dir, "")
-	expect(t, unproved, "lean Proof", func() { c.prove(c.src.translate("PrefixLength"), "PrefixLength", []byte(skeleton)) })
+	expect(t, unproved, "lean Proof", func() {
+		c.proveAutomatic(c.src.translate("PrefixLength"))
+	})
 	t.Run("scan progress", func(t *testing.T) {
 		src := load(".", "")
 		src.override = t.TempDir()

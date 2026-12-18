@@ -1,0 +1,113 @@
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestEditorProject(t *testing.T) {
+	root := projectFixture(t)
+	sub := filepath.Join(root, "internal/lib")
+	projectOutput(t, verified, "generate", "--func", "Same", sub)
+	projectOutput(t, verified, "generate", root)
+	for _, name := range []string{"lakefile.toml", "lean-toolchain"} {
+		if _, err := os.Stat(filepath.Join(sub, name)); !os.IsNotExist(err) {
+			t.Fatalf("unexpected nested %s", name)
+		}
+	}
+	for dir, key := range map[string]string{root: "Same", sub: "internal.lib.Same"} {
+		mod := "Generated." + key
+		containsAll(t, contents(t, filepath.Join(dir, "proofs", "Same.lean")), "import "+mod+"\n")
+		model := contents(t, modulePath(filepath.Join(root, ".goverify", "lean"), mod, ".lean"))
+		if model != contents(t, filepath.Join(dir, ".goverify", "Same", "Generated.lean")) {
+			t.Fatal("editor and CLI programs differ", key)
+		}
+	}
+	for _, name := range []string{"lakefile.toml", "lean-toolchain"} {
+		write(filepath.Join(root, name), "user-owned")
+	}
+	projectOutput(t, verified, "generate", filepath.Join(root, "..."))
+	for _, name := range []string{"lakefile.toml", "lean-toolchain"} {
+		if contents(t, filepath.Join(root, name)) != "user-owned" {
+			t.Fatalf("overwrote %s", name)
+		}
+	}
+	other := projectFixture(t)
+	write(filepath.Join(other, "lakefile.lean"), "import Lake")
+	projectOutput(t, verified, "generate", other)
+	if _, err := os.Stat(filepath.Join(other, "lakefile.toml")); !os.IsNotExist(err) {
+		t.Fatal("shadowed a user Lake project")
+	}
+}
+
+func TestLeanModuleNames(t *testing.T) {
+	root := t.TempDir()
+	seen := map[string]bool{}
+	for _, tc := range [][2]string{{"a.b", "X"}, {"a/b", "X"}, {"a_2eb", "X"}, {"a", "b.X"}, {"a", "b_2eX"}, {"1-x", "X"}, {"1-x", "Δ"}} {
+		key := moduleKey(root, filepath.Join(root, tc[0]), tc[1])
+		if seen[key] || strings.ContainsAny(key, "-/Δ") {
+			t.Fatalf("ambiguous or invalid Lean module %s", key)
+		}
+		seen[key] = true
+	}
+}
+
+func TestLakeProject(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Lean integration")
+	}
+	root := projectFixture(t)
+	cache := t.TempDir()
+	t.Setenv("GOVERIFY_CACHE", cache)
+	pattern := filepath.Join(root, "...")
+	projectOutput(t, verified, "generate", pattern)
+
+	// The language server requests the imports for each open document from
+	// the same workspace. Exercise the generated Lake configuration itself.
+	for _, tc := range []struct{ file, mod string }{
+		{"proofs/Same.lean", "Generated.Same"},
+		{"internal/lib/proofs/Same.lean", "Generated.internal.lib.Same"},
+	} {
+		for _, args := range [][]string{{"setup-file", filepath.Join(root, tc.file), "Init", tc.mod}, {"lean", tc.file}} {
+			cmd := exec.Command("lake", args...)
+			cmd.Dir = root
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("lake %v: %v\n%s", args, err, out)
+			}
+		}
+	}
+
+	// Checking must be independent of the editor's configuration and objects.
+	write(filepath.Join(root, "lakefile.toml"), "invalid editor configuration")
+	write(modulePath(filepath.Join(root, ".goverify/lean/.lake/build/lib/lean"), "Generated.Same", ".olean"), "invalid")
+	containsAll(t, projectOutput(t, verified, "check", pattern), "verified=2")
+	objects, err := filepath.Glob(filepath.Join(cache, "go-verify/lake-v1/*/.lake/build/lib/lean/Audit/Same.olean"))
+	if err != nil || len(objects) != 1 {
+		t.Fatalf("missing private audit: %v %v", objects, err)
+	}
+	stamp := time.Unix(1000000000, 0)
+	if err := os.Chtimes(objects[0], stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	projectOutput(t, verified, "check", pattern)
+	if info, err := os.Stat(objects[0]); err != nil || !info.ModTime().Equal(stamp) {
+		t.Fatal("Lake rebuilt an unchanged audit")
+	}
+
+	proof := filepath.Join(root, "proofs/Same.lean")
+	original := contents(t, proof)
+	edit(t, proof, "go_auto program", "sorry")
+	log := projectOutput(t, unproved, "check", pattern)
+	containsAll(t, log, "sorryAx", "verified=1 unproved=1", "VERIFIED example.org/project/internal/lib.Same")
+	projectOutput(t, verified, "prove", "--func", "Same", root)
+	expect(t, unproved, "sorryAx", func() { run([]string{"check", "--func", "Same", root}) })
+	write(proof, original)
+	edit(t, filepath.Join(root, "main.goverify"), "result == x", "result != x")
+	expect(t, invalid, "stale", func() { run([]string{"check", "--func", "Same", root}) })
+	projectOutput(t, verified, "generate", root)
+	expect(t, unproved, "unsolved goals", func() { run([]string{"check", "--func", "Same", root}) })
+}

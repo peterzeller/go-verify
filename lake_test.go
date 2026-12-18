@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// Each fixture imports the same module names. Give each program and its
-// mutations separate Lake packages so their outputs can coexist across runs.
+// Give each program and its mutations separate Lake packages so their
+// outputs can coexist even when several cases test the same function.
 // Lake checks the actual source and import traces even if case order changes.
 func fixtureChecker(t *testing.T, src *source) *checker {
 	t.Helper()
@@ -31,10 +31,18 @@ func fixtureChecker(t *testing.T, src *source) *checker {
 		write(filepath.Join(dir, "lean-toolchain"), toolchain)
 		write(filepath.Join(dir, "lakefile.toml"), config)
 		return dir, func(mod string, status int) {
-			cmd := exec.Command("lake", "--rehash", "build", "+"+mod+":olean")
+			cmd := exec.Command("lake", "--update", "--rehash", "build", "+"+mod+":olean")
 			cmd.Dir = dir
-			runCompiler(cmd, mod, status, filepath.Join(dir, ".lake", "build", "lib", "lean", mod+".olean"))
+			runCompiler(cmd, mod, status, modulePath(filepath.Join(dir, ".lake", "build", "lib", "lean"), mod, ".olean"))
 		}
 	}
 	return &c
+}
+
+func (c *checker) prove(a artifact, proof string, user []byte) {
+	c.verifyInput(&proofInput{a: a, proof: proof, user: string(user)})
+}
+
+func (c *checker) proveAutomatic(a artifact) {
+	c.prove(a, a.binding.name, []byte(proofTemplate(a.key)))
 }

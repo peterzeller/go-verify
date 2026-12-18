@@ -109,7 +109,7 @@ func TestFlowProofs(t *testing.T) {
 			path := fixture(t, "flow")
 			edit(t, filepath.Join(path, "flow.goverify"), tc.from, tc.to)
 			a := load(path, "").translate(tc.fn)
-			expect(t, unproved, "unsolved goals", func() { c.prove(a, tc.fn, []byte(skeleton)) })
+			expect(t, unproved, "unsolved goals", func() { c.proveAutomatic(a) })
 		})
 	}
 }

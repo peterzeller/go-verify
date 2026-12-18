@@ -23,7 +23,7 @@ See [the architecture overview and guide to the Lean code](docs/implementation.m
 
 ## Quick start
 
-Use Go 1.24.4 and Lean 4.19.0 on your PATH. With [elan](https://github.com/leanprover/elan), the repository's `lean-toolchain` selects the Lean version. The build embeds the Lean library and checker. No Mathlib installation is needed.
+Use Go 1.24.4 and Lean 4.19.0 on your PATH, including the `lake` executable shipped with Lean. With [elan](https://github.com/leanprover/elan), the repository's `lean-toolchain` selects the Lean version. The build embeds the Lean library and checker. No Mathlib installation is needed.
 
 ```sh
 go build -o go-verify .
@@ -214,9 +214,21 @@ Commit your proof and specification. Generated files are disposable.
 
 For indexed loops use a selector such as `loop 1`, `loop var i`, or `loop named scan` with `// goverify:loop scan` directly above the Go loop. Numbering starts at one in source order. Each indexed loop needs an invariant and a `decreases` measure. Range loops use `completed` in the invariant and get a checked count argument. See the [implemented language reference](docs/goverify.md) for all clauses, scope rules, operator precedence and examples.
 
+## Open the proofs in a Lean editor
+
+Open the folder containing `go.mod` in an editor with Lean 4 support. In this repository, build `go-verify` and run the following command at the root.
+
+```sh
+./go-verify generate ./...
+```
+
+Open [the indexed proof](examples/indexed/proofs/Min.lean) and [the range proof](examples/ranged/proofs/Min.lean) side by side. Both belong to **one Lake project**. They import `Generated.examples.indexed.Min` and `Generated.examples.ranged.Min`. Use **Go to Definition** on `program` to see the translation for that proof. Edit the saved proof, then run `./go-verify check --func Min examples/indexed` to check the theorem, audit its dependencies and resolve helper assumptions.
+
+After a Go or contract edit, regenerate and refresh the file dependencies in your Lean editor. [Project setup and migration](docs/projects.md#lean-editor-setup) explains existing Lake projects and older proofs.
+
 ## What changes when you regenerate?
 
-Run the same `generate` and `check` commands after a Go or contract edit. For a proof-only edit, run just `check`. The proof always imports `Generated` and targets `TotalCorrect program`.
+Run the same `generate` and `check` commands after a Go or contract edit. For a proof-only edit, run just `check`. Each proof imports its own generated module and targets `TotalCorrect program`.
 
 | Path relative to the Go package | Owner | On regeneration |
 | --- | --- | --- |
@@ -227,15 +239,17 @@ Run the same `generate` and `check` commands after a Go or contract edit. For a 
 
 Formatting, comments and consistent local renames normally require **zero proof edits**. Update any renamed variables in the contract. The [regeneration tests](regeneration_test.go) also introduce a temporary before each minimum loop and change `i++` to `i = i + 1` where applicable. Lean checks the original proofs byte for byte. For the field update, [a regression test](values_test.go) introduces a temporary and changes the assignment to `p.X += step`. The original proof checks without edits. The minimum examples reason from the invariant and guard. A local that never changes during the loop stays outside its state tuple.
 
-A new branch, a stronger postcondition or a different loop invariant can change the goals. Recheck and address the affected cases. Tactics that depend on the exact order or shape of goals may need edits even for equivalent code. If you rename the function, move the proof to the new filename before generation.
+A new branch, a stronger postcondition or a different loop invariant can change the goals. Recheck and address the affected cases. Tactics that depend on the exact order or shape of goals may need edits even for equivalent code. If you rename the function or move a package, move the proof to the new filename before generation and update its import to the one printed by the generator.
 
 ### Upgrading an existing proof
 
 After switching from the original 32-bit model, regenerate each function before checking. Review bounds and overflow assumptions in contracts and proofs that mention machine integer widths. The checker rejects stale artifacts.
 
-After upgrading from the initial MVP or the earlier typed data prototype, rebuild the CLI and regenerate the function. Keep `import Generated` and use `open GV` with `theorem verified : TotalCorrect program`. The updated [proofs](examples/values/proofs) use one library and one set of tactics. Existing hand-written proofs that depend on the old namespaces, store layout or goal order may need a one-time edit. Regeneration always preserves the original proof.
+After upgrading from the initial MVP or the earlier typed data prototype, rebuild the CLI and regenerate the function. Use the import printed by the generator and `open GV` with `theorem verified : TotalCorrect program`. The updated [proofs](examples/values/proofs) use one library and one set of tactics. Existing hand-written proofs that depend on the old namespaces, store layout or goal order may need a one-time edit. Regeneration always preserves the original proof.
 
 ## Incremental checks
+
+`check` and `prove` run Lake internally. An unchanged project can reuse its compiled programs, proofs and audits across commands. Go still validates the current translations, contracts and helper dependencies. Use `--no-cache` for a [clean check](docs/projects.md#incremental-checks), especially when proof elaboration reads external files or environment variables.
 
 When using `prove`, the tool attempts to prove the helper automatically after proving the caller under its contract. A failed helper proof is reported as an outstanding assumption only if the caller explicitly allows it.
 
@@ -277,7 +291,7 @@ GitHub Actions runs `go vet` and the full test suite on pull requests and pushes
 
 Four jobs run concurrently. Three select groups of expensive top-level tests. The fourth runs `go vet` and every test outside those groups, including new tests. The **Go and Lean tests** check requires all four to pass. To rebalance the groups, use the elapsed times in the verbose test logs and keep the selectors disjoint. The same tests run locally with the commands below.
 
-CI uses [Lake for proof fixtures](docs/implementation.md#incremental-proof-builds-in-ci). GitHub Actions saves the compiled modules and Lake's build traces. Lake checks for changes to each module and its imports on the next run. The CLI and the local test commands below still use fresh proof directories.
+CI uses [Lake for proof fixtures](docs/implementation.md#incremental-proof-builds-in-ci). GitHub Actions saves the compiled modules and Lake's build traces. Lake checks for changes to each module and its imports on the next run. The local tests below use clean builds and exercise incremental checking in a separate temporary cache.
 
 Each job summary shows the root package's test time and how much of it was spent waiting for Lean. This includes Lake build requests, failed proof attempts, model startup and model requests. The separate library build and cache transfer steps appear in the Actions log. Idle time between requests is excluded. To get the same Markdown report locally, run `GOVERIFY_TIMINGS=timings.md go test -count=1 -timeout 30m .`. The report replaces the specified file.
 

@@ -57,7 +57,7 @@ example {l : Ledger} {p q r : Shares} (h : Join l p q r)
 
 <!-- check: Replace -->
 ```lean
-import Generated
+import Generated.examples.values.Replace
 open GV
 
 theorem verified : TotalCorrect program := by
