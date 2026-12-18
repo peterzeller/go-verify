@@ -130,6 +130,7 @@ func (f *function) iteration(b *ssa.BasicBlock) ir.Site {
 					}
 				case token.GEQ, token.GTR:
 					if isInt(cond.Y, 0) && steps(i, token.SUB, 1) {
+						f.countdown(i)
 						return ir.Site{Effect: ir.Decrement}
 					}
 					if cond.Op == token.GTR && isInt(cond.Y, 0) && steps(i, token.QUO, 2) {
@@ -149,6 +150,32 @@ func (f *function) iteration(b *ssa.BasicBlock) ir.Site {
 		return ir.Site{Effect: ir.RangeStep}
 	}
 	return open
+}
+
+// For i := len(xs)-1; i >= 0; i--, every entry point has the
+// same initial bound, and every back edge performed the signed step.
+// The Lean countdown relation includes the exit value, -1.
+func (f *function) countdown(i *ssa.Phi) {
+	var start *ssa.Call
+	for j, v := range i.Edges {
+		if i.Block().Dominates(guard.At(i.Block().Preds, j)) {
+			continue
+		}
+		sub, ok := v.(*ssa.BinOp)
+		if !ok || sub.Op != token.SUB || !isInt(sub.Y, 1) {
+			return
+		}
+		n, ok := sub.X.(*ssa.Call)
+		if !ok || !lenOrCap(n) || start != nil && start != n {
+			return
+		}
+		start = n
+	}
+	if start == nil {
+		return
+	}
+	x := f.observe(i)
+	f.basis[x] = append(f.basis[x], ir.Fact{Test: ir.Countdown, X: x, Y: f.observe(start)})
 }
 
 // A fresh slice or string need not be a suffix. Compare its actual length

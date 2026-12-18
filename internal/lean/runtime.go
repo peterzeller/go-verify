@@ -33,6 +33,8 @@ func condition(f ir.Fact) (term, error) {
 		return app(".ne", x, y), nil
 	case ir.Receive:
 		return app(".fromSlot", nat(f.Key), x), nil
+	case ir.Countdown:
+		return app(".countdown", x, y), nil
 	case ir.LastIndex:
 		return app(".lastIndex", x, y), nil
 	case ir.DepthBelow:

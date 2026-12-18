@@ -33,6 +33,24 @@ def Atom.read (ρ : Env) : Atom → Int
 -- A zero flag records nil, a failed refinement or an exceptional outcome.
 abbrev History := Nat → Prop
 
+-- The value at a reverse loop header, including the final failed test.
+-- Arithmetic is signed Go subtraction even at zero.
+inductive Countdown (size : Int) : Int → Prop where
+  | start : Countdown size (Int.bmod (size - 1) (2 ^ 64))
+  | next {i} : Countdown size i → 0 ≤ i → Countdown size (Int.bmod (i - 1) (2 ^ 64))
+
+theorem Countdown.lt_bound {size i : Int} (values : Countdown size i)
+    (lo : 0 ≤ size) (hi : size < 9223372036854775808) : i < size := by
+  induction values with
+  | start =>
+    have hStart : Int.bmod (size - 1) (2 ^ 64) = size - 1 :=
+      Int.bmod_eq_self_of_le (by omega) (by omega)
+    omega
+  | @next j _ hNonneg hPrevious =>
+    have hStep : Int.bmod (j - 1) (2 ^ 64) = j - 1 :=
+      Int.bmod_eq_self_of_le (by omega) (by omega)
+    omega
+
 inductive Fact where
   | le (a b : Atom)
   | lt (a b : Atom)
@@ -41,6 +59,7 @@ inductive Fact where
   | fromSlot (key : Nat) (value : Atom)
   | depthBelow (bound : Nat)
   | lastIndex (i size : Atom)
+  | countdown (i size : Atom)
   deriving DecidableEq, Repr
 
 def Fact.holds (seen : History) (depth : Nat) (ρ : Env) : Fact → Prop
@@ -52,6 +71,8 @@ def Fact.holds (seen : History) (depth : Nat) (ρ : Env) : Fact → Prop
   | .depthBelow n => depth < n
   | .lastIndex i n => 0 ≤ n.read ρ ∧ n.read ρ < 9223372036854775808 ∧
       i.read ρ = Int.bmod (n.read ρ - 1) (2 ^ 64)
+  | .countdown i n => 0 ≤ n.read ρ ∧ n.read ρ < 9223372036854775808 ∧
+      Countdown (n.read ρ) (i.read ρ)
 
 -- Op describes the observed primitive, not a proof hint. In particular,
 -- even discarded operands and failures followed by recover have guards.
@@ -299,7 +320,7 @@ def via (gs : List Fact) (x y : Atom) : Fact → Bool
   | .lt a b => directLe gs x a && directLe gs b y
   | .le a b => through gs x y a b
   | .eq a b => through gs x y a b || through gs x y b a
-  | .lastIndex i n => decide (i = x) && decide (n = y)
+  | .lastIndex i n | .countdown i n => decide (i = x) && decide (n = y)
   | _ => false
 
 def lt (gs : List Fact) (x y : Atom) : Bool :=
@@ -413,7 +434,10 @@ theorem Context.via_sound (ctx : Context gs ρ depth h) {g : Fact}
     have hForward : a.read ρ ≤ b.read ρ := by omega
     have hReverse : b.read ρ ≤ a.read ρ := by omega
     exact p.elim (ctx.through_sound hForward) (ctx.through_sound hReverse)
-
+  case countdown i n =>
+    obtain ⟨rfl, rfl⟩ := p
+    obtain ⟨hLo, hHi, hChain⟩ := ctx.facts _ hg
+    exact hChain.lt_bound hLo hHi
   case lastIndex i n =>
     obtain ⟨rfl, rfl⟩ := p
     have hRead := ctx.lastIndex_read hg

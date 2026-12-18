@@ -286,3 +286,38 @@ func main(){_ = value(nil); _ = value(&holder{p:new(int)})}
 		}
 	}
 }
+
+func TestReverseLoop(t *testing.T) {
+	const code = `
+func last(xs []int) {
+	for i := len(xs)-1; i >= 0; i-- { _=xs[i] }
+}
+func main(){last(nil)}
+`
+	solved(t, program(t, code))
+	for _, unsafe := range []string{
+		strings.Replace(code, "len(xs)-1", "len(xs)", 1),
+		strings.Replace(code, "i >= 0", "i >= -1", 1),
+		strings.Replace(code, "_=xs[i]", "xs=nil;_=xs[i]", 1),
+		strings.Replace(code, "i--", "i++", 1),
+	} {
+		r := program(t, unsafe)
+		if !strings.Contains(strings.Join(r.Open, "\n"), "index") {
+			t.Fatalf("missed invalid reverse loop %s, %v", unsafe, r.Open)
+		}
+	}
+}
+
+func TestMutableMapLength(t *testing.T) {
+	r := program(t, `
+func ratio(m map[int]int) int {
+ if len(m)==0 {return 0}
+ clear(m)
+ return 1/len(m)
+}
+func main(){ratio(map[int]int{1:1})}
+`)
+	if !strings.Contains(strings.Join(r.Open, "\n"), "zero divisor") {
+		t.Fatal(r.Open)
+	}
+}

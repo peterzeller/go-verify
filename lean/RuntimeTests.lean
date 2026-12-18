@@ -38,6 +38,10 @@ example : ¬ Check.site ⟨7, [.le (.reg 1) (.num 9223372036854775807)],
 private def finalElement : Site :=
   ⟨2, [.lastIndex (.reg 1) (.reg 2), .lt (.num 0) (.reg 2)], .observe (.index (.reg 1) (.reg 2))⟩
 example : Check.site finalElement := by decide
+example : Check.site {finalElement with guards :=
+    [.countdown (.reg 1) (.reg 2), .le (.num 0) (.reg 1)]} := by decide
+example : ¬ Check.site {finalElement with guards :=
+    [.countdown (.reg 1) (.reg 2), .lt (.num 0) (.reg 2)]} := by decide
 example : ¬ Check.site {finalElement with guards := [.lastIndex (.reg 1) (.reg 2)]} := by decide
 
 private def world : World :=

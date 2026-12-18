@@ -85,7 +85,7 @@ func (fs facts) less(x, y ir.Observation) bool {
 			if fs.directAtMost(x, f.X) && fs.directAtMost(f.Y, y) {
 				return true
 			}
-		case ir.LastIndex:
+		case ir.LastIndex, ir.Countdown:
 			if f.X == x && f.Y == y {
 				return true
 			}

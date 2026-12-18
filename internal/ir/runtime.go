@@ -23,6 +23,7 @@ const (
 	Receive
 	DepthBelow
 	LastIndex
+	Countdown
 )
 
 // Receive observes a value published through a specific flow slot. For

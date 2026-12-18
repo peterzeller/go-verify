@@ -192,7 +192,18 @@ func (f *function) observe(v ssa.Value) ir.Observation {
 		if b, ok := x.Call.Value.(*ssa.Builtin); ok {
 			switch b.Name() {
 			case "len":
-				return f.size(guard.At(x.Call.Args, 0), length)
+				arg := guard.At(x.Call.Args, 0)
+				if arg == nil {
+					break
+				}
+				switch arg.Type().Underlying().(type) {
+				case *types.Map, *types.Chan:
+					// A map's size is mutable even when the map reference is not.
+					r := f.reg(v, value)
+					f.basis[r] = facts{{Test: ir.AtMost, X: zero, Y: r}}
+					return r
+				}
+				return f.size(arg, length)
 			case "cap":
 				return f.size(guard.At(x.Call.Args, 0), capacity)
 			case "append":
