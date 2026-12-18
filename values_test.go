@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/peterzeller/go-verify/internal/ir"
@@ -46,6 +47,28 @@ func TestValueExamples(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Check the worked example against the current translation, without changing
+// the saved automatic proof. Only the Markdown delimiters are interpreted here.
+func TestStyleGuideReplace(t *testing.T) {
+	guide := contents(t, "docs/lean-proof-style.md")
+	_, block, found := strings.Cut(guide, "<!-- check: Replace -->\n```lean\n")
+	proof, _, closed := strings.Cut(block, "\n```")
+	if !found || !closed || proof == "" {
+		t.Fatal("missing Replace proof in the Lean style guide")
+	}
+	if testing.Short() {
+		return
+	}
+	dir := fixture(t, "values")
+	src := load(dir, "")
+	src.generate("Replace")
+	_, path := src.paths("Replace")
+	write(path, proof+"\n")
+	if run([]string{"check", "--func", "Replace", dir}) != verified {
+		t.Fatal("the style guide proof failed verification")
 	}
 }
 

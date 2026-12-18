@@ -1,9 +1,7 @@
 import Generated
 open GV
 
+set_option maxHeartbeats 1500000
+
 theorem verified : TotalCorrect program := by
-  go_verify program
-  rename_i w a o valid access deps
-  by_cases h : a.1 = 255#8
-  · exact Or.inr (by rw [h]; rfl)
-  · exact Or.inl h
+  go_auto program

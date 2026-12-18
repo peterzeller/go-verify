@@ -8,7 +8,7 @@ go build -o go-verify .
 ./go-verify check --func Replace examples/values
 ```
 
-Each example has a Go implementation, an adjacent contract, and a [proof with the function's name](../examples/values/proofs). The first command after the build tries `go_auto program` for the bounds, permissions and postcondition. The second checks the [handwritten proof](../examples/values/proofs/Replace.lean) that connects the slice-relative index to the backing position. Regenerating preserves this file.
+Each example has a Go implementation, an adjacent contract, and a [proof with the function's name](../examples/values/proofs). The first command after the build tries `go_auto program` for the bounds, permissions and postcondition. The second checks the [saved automatic proof](../examples/values/proofs/Replace.lean). Regenerating preserves this file. The [worked proof](lean-proof-style.md#a-slice-update) shows how a bound on the slice-relative index gives a bound on the backing position.
 
 ## Permissions and entry values
 
