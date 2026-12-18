@@ -35,12 +35,14 @@ func (a artifact) manifest() string {
 	}
 	type inputs struct {
 		Package, Function, Contract string
-		ImplicitSafety              bool `json:",omitempty"`
+		ImplicitSafety              bool          `json:",omitempty"`
+		OpaqueInputs                []opaqueInput `json:",omitempty"`
 		Helpers                     []helper
 	}
 	path, err := filepath.Abs(a.binding.d.name.pos.Filename)
 	must(err)
 	in := inputs{Package: a.binding.file.Name.Name, Function: a.binding.name, Contract: path, ImplicitSafety: a.binding.implicit}
+	in.OpaqueInputs = a.binding.opaqueInputs()
 	for _, d := range a.deps {
 		in.Helpers = append(in.Helpers, helper{d.name, d.assumed})
 	}

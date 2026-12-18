@@ -187,6 +187,7 @@ func (p *parser) expression(minPrec int) *expr {
 type typeRef struct {
 	pointer   bool
 	name      string
+	qualifier string
 	key, elem *typeRef
 }
 
@@ -203,7 +204,11 @@ func (p *parser) typeRef() *typeRef {
 		p.want("]")
 		return &typeRef{key: key, elem: p.typeRef()}
 	default:
-		return &typeRef{name: p.name().text}
+		ref := &typeRef{name: p.name().text}
+		if p.eat(".") {
+			ref.qualifier, ref.name = ref.name, p.name().text
+		}
+		return ref
 	}
 }
 
@@ -258,8 +263,9 @@ type declaration struct {
 }
 
 type specFile struct {
-	pkg   string
-	decls map[string]*declaration
+	imports externalScope
+	pkg     string
+	decls   map[string]*declaration
 }
 
 // appendToken preserves the scanned prefix, including when appending the EOF sentinel.
@@ -275,27 +281,23 @@ func parseSpec(path string) *specFile {
 	var sc scanner.Scanner
 	f := token.NewFileSet().AddFile(path, -1, len(data))
 	sc.Init(f, data, func(pos token.Position, msg string) { fail(invalid, pos, "%s", msg) }, 0)
-	var p parser
-	for {
-		pos, t, s := sc.Scan()
-		if t == token.SEMICOLON && s == "\n" {
-			continue
-		}
-		if t != token.EOF && s == "" {
-			s = t.String()
-		}
-		p.toks = appendToken(p.toks, lexeme{t, s, f.PositionFor(pos, false)})
-		if t == token.EOF {
-			break
-		}
-	}
+	p := scanTokens(&sc, f)
 	p.want("package")
-	sf := &specFile{p.name().text, map[string]*declaration{}}
+	sf := &specFile{pkg: p.name().text, decls: map[string]*declaration{}}
 	for p.cur().text != "" {
 		if p.eat(";") {
 			continue
 		}
-		isPred := p.eat("pred")
+		if p.eat("import") {
+			p.importSpec(&sf.imports)
+			continue
+		}
+		if p.eat("opaque") {
+			p.opaqueSpec(&sf.imports)
+			continue
+		}
+		external := p.eat("extern")
+		isPred := !external && p.eat("pred")
 		if !isPred {
 			p.want("func")
 		}
@@ -308,6 +310,12 @@ func parseSpec(path string) *specFile {
 			}
 		}
 		d := &declaration{name: p.name(), assumes: map[string]token.Position{}}
+		var qualifier string
+		if external && len(recv) == 0 {
+			qualifier = d.name.text
+			p.want(".")
+			d.name = p.name()
+		}
 		if len(recv) == 1 {
 			base := recv[0].ref
 			if base.pointer {
@@ -316,15 +324,23 @@ func parseSpec(path string) *specFile {
 			if base.name == "" {
 				fail(invalid, d.name.pos, "expected receiver type T or *T")
 			}
-			d.name.text = base.name + "." + d.name.text
+			qualifier = base.qualifier
+			if external != (qualifier != "") {
+				fail(invalid, d.name.pos, "use extern func with a qualified imported receiver")
+			}
+			if !external {
+				d.name.text = base.name + "." + d.name.text
+			}
 		}
 		if isPred && (d.name.text == "len" || d.name.text == "mathInt" || d.name.text == "max") {
 			fail(invalid, d.name.pos, "reserved builtin %s", d.name.text)
 		}
-		if sf.decls[d.name.text] != nil {
-			fail(invalid, d.name.pos, "duplicate declaration %s", d.name.text)
+		if !external {
+			if sf.decls[d.name.text] != nil {
+				fail(invalid, d.name.pos, "duplicate declaration %s", d.name.text)
+			}
+			sf.decls[d.name.text] = d
 		}
-		sf.decls[d.name.text] = d
 		d.params = p.params(isPred, nil)
 		if len(recv) == 1 {
 			for _, arg := range d.params {
@@ -343,6 +359,12 @@ func parseSpec(path string) *specFile {
 			continue
 		}
 		p.contract(d, data)
+		if external {
+			if len(d.assumes)+len(d.unreachable)+len(d.loops) != 0 {
+				fail(invalid, d.name.pos, "external contracts allow only requires, ensures and borrows")
+			}
+			sf.imports.contracts = append(sf.imports.contracts, externalDecl{qualifier, len(recv) == 1, d})
+		}
 	}
 	return sf
 }

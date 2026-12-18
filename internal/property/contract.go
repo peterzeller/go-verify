@@ -27,6 +27,7 @@ type Adapter struct {
 	Skipped      []int
 	Implications []string
 	higher       bool
+	imports      []*types.PkgName
 }
 
 var id = ast.NewIdent
@@ -36,8 +37,8 @@ func num(n int) ast.Expr                            { return &ast.BasicLit{Kind:
 func call(fn ast.Expr, args ...ast.Expr) ast.Expr   { return &ast.CallExpr{Fun: fn, Args: args} }
 func invoke(name string, args ...ast.Expr) ast.Expr { return call(id(name), args...) }
 func index(a ast.Expr, i ast.Expr) ast.Expr         { return &ast.IndexExpr{X: a, Index: i} }
-func typed(name string, t types.Type) ast.Expr {
-	return &ast.TypeAssertExpr{X: id(name), Type: goType(t)}
+func (a *Adapter) typed(name string, t types.Type) ast.Expr {
+	return &ast.TypeAssertExpr{X: id(name), Type: a.goType(t)}
 }
 func param(name string, t ast.Expr) *ast.Field {
 	return &ast.Field{Names: []*ast.Ident{id(name)}, Type: t}
@@ -53,26 +54,50 @@ func predicate(body ast.Expr, args ...*ast.Field) ast.Expr {
 	return &ast.FuncLit{Type: signature(id("bool"), args...), Body: &ast.BlockStmt{List: []ast.Stmt{&ast.ReturnStmt{Results: []ast.Expr{body}}}}}
 }
 
-func goType(t types.Type) ast.Expr {
+func (a *Adapter) goType(t types.Type) ast.Expr {
 	switch u := types.Unalias(t).(type) {
 	case *types.Basic:
 		return id(u.Name())
 	case *types.Named:
-		return id(u.Obj().Name())
+		obj := u.Obj()
+		pkg := obj.Pkg()
+		if pkg == nil || pkg == a.Package {
+			return id(obj.Name())
+		}
+		return &ast.SelectorExpr{X: id(a.qualifier(pkg)), Sel: id(obj.Name())}
 	case *types.Struct:
 		fields := &ast.FieldList{}
 		for i := 0; i < u.NumFields(); i++ {
-			fields.List = append(fields.List, param(u.Field(i).Name(), goType(u.Field(i).Type())))
+			fields.List = append(fields.List, param(u.Field(i).Name(), a.goType(u.Field(i).Type())))
 		}
 		return &ast.StructType{Fields: fields}
 	case *types.Pointer:
-		return &ast.StarExpr{X: goType(u.Elem())}
+		return &ast.StarExpr{X: a.goType(u.Elem())}
 	case *types.Slice:
-		return &ast.ArrayType{Elt: goType(u.Elem())}
+		return &ast.ArrayType{Elt: a.goType(u.Elem())}
 	case *types.Map:
-		return &ast.MapType{Key: goType(u.Key()), Value: goType(u.Elem())}
+		return &ast.MapType{Key: a.goType(u.Key()), Value: a.goType(u.Elem())}
 	}
 	panic(fmt.Sprintf("unexpected contract type %v", t))
+}
+
+// Imports are file-scoped. The generated test has its own aliases,
+// independent of both the Go source and the contract file.
+func (a *Adapter) qualifier(pkg *types.Package) string {
+	if pkg.Path() == "testing" {
+		return "testing"
+	}
+	for _, imp := range a.imports {
+		if imp.Imported() == pkg {
+			return imp.Name()
+		}
+	}
+	name := fmt.Sprintf("gvImported%d", len(a.imports))
+	for a.Package.Scope().Lookup(name) != nil {
+		name += "_"
+	}
+	a.imports = append(a.imports, types.NewPkgName(token.NoPos, a.Package, name, pkg))
+	return name
 }
 
 func literal(t types.Type, c constant.Value) ast.Expr {
@@ -106,15 +131,15 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 	g := id("gv")
 	switch x := v.Node.(type) {
 	case ir.Input:
-		return &ast.TypeAssertExpr{X: index(id("inputs"), num(int(x))), Type: goType(v.Type)}
+		return &ast.TypeAssertExpr{X: index(id("inputs"), num(int(x))), Type: a.goType(v.Type)}
 	case ir.Result:
-		return typed("out", v.Type)
+		return a.typed("out", v.Type)
 	case ir.Bound:
 		return id(fmt.Sprintf("q%d", x))
 	case ir.Const:
-		return call(goType(v.Type), literal(v.Type, x.V))
+		return call(a.goType(v.Type), literal(v.Type, x.V))
 	case ir.Zero:
-		return &ast.StarExpr{X: invoke("new", goType(v.Type))}
+		return &ast.StarExpr{X: invoke("new", a.goType(v.Type))}
 	case ir.Unary:
 		return &ast.UnaryExpr{Op: x.Op, X: e(x.X)}
 	case ir.Binary:
@@ -125,20 +150,20 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 		}
 		if x.Op.Precedence() == token.EQL.Precedence() {
 			// Evaluate each operand exactly once, including nested comparisons.
-			compare := predicate(&ast.BinaryExpr{X: id("a"), Op: x.Op, Y: id("b")}, param("a", goType(x.X.Type)), param("b", goType(x.Y.Type)))
+			compare := predicate(&ast.BinaryExpr{X: id("a"), Op: x.Op, Y: id("b")}, param("a", a.goType(x.X.Type)), param("b", a.goType(x.Y.Type)))
 			return invoke("gvCompare", g, left, lit(x.Op.String()), right, compare)
 		}
 		return &ast.BinaryExpr{X: left, Op: x.Op, Y: right}
 	case ir.Select:
 		if _, tuple := x.X.Type.(*types.Tuple); tuple {
 			values := &ast.TypeAssertExpr{X: id("out"), Type: &ast.ArrayType{Elt: id("any")}}
-			return &ast.TypeAssertExpr{X: index(values, num(x.Field)), Type: goType(v.Type)}
+			return &ast.TypeAssertExpr{X: index(values, num(x.Field)), Type: a.goType(v.Type)}
 		}
 		if _, ok := x.X.Node.(ir.Result); ok && a.Contract.Writable() {
 			if x.Field == 0 {
-				return typed("out", v.Type)
+				return a.typed("out", v.Type)
 			}
-			return typed("final", v.Type)
+			return a.typed("final", v.Type)
 		}
 		field := x.X.Type.Underlying().(*types.Struct).Field(x.Field)
 		return &ast.SelectorExpr{X: e(x.X), Sel: id(field.Name())}
@@ -167,7 +192,7 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 		case ir.IsNil:
 			return &ast.BinaryExpr{X: args[0], Op: token.EQL, Y: id("nil")}
 		case ir.Convert:
-			return call(goType(v.Type), args...)
+			return call(a.goType(v.Type), args...)
 		}
 		name := map[ir.Builtin]string{ir.LengthOf: "len", ir.CapacityOf: "cap", ir.Maximum: "max", ir.RealPart: "real", ir.ImagPart: "imag", ir.ComplexOf: "complex", ir.SameBits: "gvSameBits"}[x.Op]
 		return invoke(name, args...)
@@ -192,7 +217,7 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 		if x.Indices {
 			idx, elem = bound, "_"
 		}
-		body := predicate(e(x.Body), param(idx, id("int")), param(elem, goType(x.Slice.Type.Underlying().(*types.Slice).Elem())))
+		body := predicate(e(x.Body), param(idx, id("int")), param(elem, a.goType(x.Slice.Type.Underlying().(*types.Slice).Elem())))
 		return invoke("gvQuant", g, lit(x.Pos.String()), lit(x.Name), id(strconv.FormatBool(x.All)), id(strconv.FormatBool(x.Indices)), sl, invoke("gvCount", n), body)
 	case ir.ForallPred:
 		// Never weaken a partially executable formula by substituting true.
@@ -206,6 +231,7 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 func (a *Adapter) Test(name string) *ast.FuncDecl {
 	a.Skipped = nil
 	a.Implications = nil
+	a.imports = nil
 	params := a.Contract.Signature.Params()
 	names := &ast.CompositeLit{Type: &ast.ArrayType{Elt: id("string")}}
 	for i := 0; i < params.Len(); i++ {
@@ -214,11 +240,12 @@ func (a *Adapter) Test(name string) *ast.FuncDecl {
 	checks := &ast.CompositeLit{Type: &ast.ArrayType{Elt: id("gvClause")}}
 	for i, c := range a.Clauses {
 		a.higher = false
-		start := len(a.Implications)
+		start, imports := len(a.Implications), len(a.imports)
 		body := a.expression(c.Value)
 		if a.higher {
 			a.Skipped = append(a.Skipped, i)
 			a.Implications = a.Implications[:start]
+			a.imports = a.imports[:imports]
 			continue
 		}
 		check := predicate(body, param("gv", &ast.StarExpr{X: id("gvTrace")}), param("inputs", &ast.ArrayType{Elt: id("any")}), param("final", id("any")), param("out", id("any")))
@@ -233,7 +260,7 @@ func (a *Adapter) Test(name string) *ast.FuncDecl {
 	write := &ast.CompositeLit{Type: id("gvWrite"), Elts: []ast.Expr{num(a.Contract.WriteParam()), id(strconv.FormatBool(visible))}}
 	var target ast.Expr = id(name)
 	if method := a.Contract.Method; method != nil {
-		target = &ast.SelectorExpr{X: &ast.ParenExpr{X: goType(params.At(0).Type())}, Sel: id(method.Name())}
+		target = &ast.SelectorExpr{X: &ast.ParenExpr{X: a.goType(params.At(0).Type())}, Sel: id(method.Name())}
 	}
 	run := invoke("gvRun", target, names, write, checks)
 	return &ast.FuncDecl{Name: id("TestGoVerifyProperties"), Type: signature(nil, param("_", &ast.StarExpr{X: &ast.SelectorExpr{X: id("testing"), Sel: id("T")}})), Body: &ast.BlockStmt{List: append(a.fieldAccessors(), &ast.ExprStmt{X: run})}}
@@ -266,7 +293,7 @@ func (a *Adapter) fieldAccessors() []ast.Stmt {
 				}
 				addr := &ast.UnaryExpr{Op: token.AND, X: &ast.SelectorExpr{X: id("p"), Sel: id(f.Name())}}
 				get := &ast.FuncLit{
-					Type: signature(id("any"), param("p", &ast.StarExpr{X: goType(t)})),
+					Type: signature(id("any"), param("p", &ast.StarExpr{X: a.goType(t)})),
 					Body: &ast.BlockStmt{List: []ast.Stmt{&ast.ReturnStmt{Results: []ast.Expr{addr}}}},
 				}
 				stmts = append(stmts, &ast.ExprStmt{X: invoke("gvRegisterField", lit(f.Name()), get)})

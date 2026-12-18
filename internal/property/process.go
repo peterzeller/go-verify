@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/peterzeller/go-verify/internal/ir"
+	"golang.org/x/tools/go/ast/astutil"
 )
 
 //go:embed worker/*.go
@@ -82,6 +83,9 @@ func (a *Adapter) Build(tmp, dir, pkg, name string, files []string) (*exec.Cmd, 
 		return nil, err
 	}
 	test.Decls = append(test.Decls, a.Test(name))
+	for _, imp := range a.imports {
+		astutil.AddNamedImport(fs, test, imp.Name(), imp.Imported().Path())
+	}
 	if err = add("goverify_test.go", test, fs); err != nil {
 		return nil, err
 	}

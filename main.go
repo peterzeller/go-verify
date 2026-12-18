@@ -192,6 +192,9 @@ func (s *source) showContract(binding *binding, open []string) {
 	} else {
 		fmt.Printf("Contract %s\n", binding.d.name.pos)
 	}
+	for _, input := range binding.opaqueInputs() {
+		fmt.Printf("Opaque %s %s {%s}\n", input.Parameter, input.Type, strings.Join(input.Observations, ", "))
+	}
 	for _, req := range binding.d.input {
 		fmt.Println("Requires", strings.Join(strings.Fields(req), " "))
 	}

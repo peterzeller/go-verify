@@ -19,7 +19,7 @@ Use `borrows write(name)` when the function writes through a pointer, updates a 
 - In `requires`, all parameters denote their entry values. Place guards before any accesses that need them.
 - In `ensures`, the writable parameter denotes the final state. Other parameters still denote their entry values. Use `result` for a single unnamed result or the [contract result names](goverify.md#result-names).
 - In a write invariant or postcondition, `old(e)` evaluates `e` on entry. It cannot be nested or refer to any returned value. Use it to specify an update or a field that must stay unchanged.
-- For writes to caller data, exactly one parameter can be a pointer, map or slice. Other parameters must be copyable values. Write through the borrowed name or a [local slice alias](#slice-regions-and-aliases). Pass a writable input to a writing helper by its borrowed name. A privately owned buffer may also be lent to a helper.
+- For writes to caller data, exactly one parameter can be a pointer, map or slice. Other parameters must be copyable values. The one exception allows [distinct opaque handles](external.md#opaque-state). Write through the borrowed name or a [local slice alias](#slice-regions-and-aliases). Pass a writable input to a writing helper by its borrowed name. A privately owned buffer may also be lent to a helper.
 
 ## Structs
 
@@ -40,7 +40,7 @@ func Move(p *Point, delta int32) {
 }
 ```
 
-Use named structs declared in the package. Go bodies support keyed and positional literals, field selection and assignment to nested value fields of a local struct, slice element or borrowed pointer. Structs without shared references support fieldwise `==` and `!=`.
+Use named structs declared in the package or [explicitly imported types](external.md#binding-and-scope). Go bodies support keyed and positional literals, field selection and assignment to nested value fields of a local struct, slice element or borrowed pointer. Structs without shared references support fieldwise `==` and `!=`.
 
 Finite structs can also contain slices, maps and pointers to structs. A [method or function](methods.md) can read these through separate borrow paths such as `borrows read(c.Tokens)`. Full receiver permission allows writing its own value fields. The nested reference fields and their targets stay read-only. Embedded and blank fields, recursive data and general pointer expressions are unsupported.
 
@@ -123,7 +123,7 @@ The checker follows each branch separately. Restore the availability of outer bu
 
 [Reset](../examples/ownership/ownership.go) moves the result of `Collect` into a second variable and reinitializes the first. Its [proof](../examples/ownership/proofs/Reset.lean) checks that the two writes yield independent results.
 
-Transfers use a single destination and a single slice value. A function may return an owned buffer once alongside other results, as in `return buf, len(buf)`. Only a single slice result can give callers a private-storage guarantee. Copies of an entire struct containing private buffers, retained subslices of a private buffer, moving several owners in parallel and arbitrary escaping aliases are unsupported. Shared input views keep the [alias rules](#slice-regions-and-aliases) above. A write permission on a caller's slice does not turn it into a private allocation.
+Transfers use a single destination and a single slice value. A function may return an owned buffer once alongside other results, as in `return buf, len(buf)`. Only a single slice result can give callers a private-storage guarantee. A sole `return b` may return a local value struct if all its buffer fields are still live, as in [scanTokens](../scan.go). Local copies of an entire struct containing private buffers, retained subslices of a private buffer, moving several owners in parallel and arbitrary escaping aliases are unsupported. Shared input views keep the [alias rules](#slice-regions-and-aliases) above. A write permission on a caller's slice does not turn it into a private allocation.
 
 ## Slice construction and growth
 

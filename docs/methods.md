@@ -116,6 +116,6 @@ Generate both sides of the call before checking the [proofs](../examples/methods
 
 ## Limits
 
-- Use direct same-package calls. [Read-only calls](goverify.md#helpers) can also appear in larger expressions. Write `assumes Cursor.Current` to allow a [conditional proof](goverify.md#helpers). Method values, method expressions, promoted methods, interface dispatch, generic receivers and implicit address-taking are unsupported.
+- Use direct local calls or [imported methods with an explicit contract](external.md). [Read-only calls](goverify.md#helpers) can also appear in larger expressions. Write `assumes Cursor.Current` to allow a [conditional proof](goverify.md#helpers). Method values, method expressions, promoted methods, interface dispatch, generic receivers and implicit address-taking are unsupported.
 - A borrow path starts at a parameter or receiver and follows explicit struct fields. Its target must be a slice, map or pointer to a struct. A value receiver needs no borrow for its own fields stored by value.
 - One shared input can be writable. Assign to its value fields, including fields of nested value structs. Changes through nested references, replacement of shared fields, recursive types and general aliases are unsupported. Slice and map elements must be free of shared references.

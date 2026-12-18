@@ -42,13 +42,14 @@ func compileRunner(dir string) {
 // after closing the previous worker, sharing only the compiled evaluator.
 func (v *invocation) startModel(name string) *property.Process {
 	a := v.src.translate(name)
+	links := v.src.linkHelpers(a, map[string]bool{})
 	if v.runnerDir == "" {
 		dir, err := os.MkdirTemp("", "go-verify-model-")
 		must(err)
 		v.runnerDir = dir
 		compileRunner(dir)
 	}
-	return v.src.startRunner(a, v.runnerDir)
+	return startRunner(a, links, v.runnerDir)
 }
 
 func (s *source) linkHelpers(a artifact, path map[string]bool) lean.Links {
@@ -60,14 +61,17 @@ func (s *source) linkHelpers(a artifact, path map[string]bool) lean.Links {
 	defer delete(path, name)
 	var links lean.Links
 	for _, d := range a.deps {
+		if a.binding.spec.imports.helpers[d.name] != nil {
+			fail(unsupported, s.pos(a.binding.fn), "no concrete Lean implementation for %s", d.name)
+		}
 		helper := s.translate(d.name)
 		links = append(links, lean.Linked{Program: helper.program, Helpers: s.linkHelpers(helper, path)})
 	}
 	return links
 }
 
-func (s *source) startRunner(a artifact, dir string) *property.Process {
-	write(filepath.Join(dir, "Main.lean"), lean.Runnable(a.program, s.linkHelpers(a, map[string]bool{})))
+func startRunner(a artifact, links lean.Links, dir string) *property.Process {
+	write(filepath.Join(dir, "Main.lean"), lean.Runnable(a.program, links))
 	cmd := exec.Command("lean", "-Dlinter.unusedVariables=false", "--run", "Main.lean")
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "LEAN_PATH="+dir)

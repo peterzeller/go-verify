@@ -36,6 +36,7 @@ type valueBuilder struct {
 	info       *types.Info
 	position   func(ast.Node) token.Position
 	intrinsics map[types.Object]string
+	imports    *externalScope
 	next       ir.Local
 }
 
@@ -53,6 +54,9 @@ func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) i
 	e = ast.Unparen(e)
 	if v.translation != nil {
 		v.requireLive(e, env)
+		if v.spec.imports.model(v.info.TypeOf(e)) != nil {
+			v.reject(e, "opaque pointers permit only nil tests and direct calls")
+		}
 	}
 	tv := v.info.Types[e]
 	if tv.Type == nil || tv.IsType() {
@@ -75,8 +79,14 @@ func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) i
 	}
 	checkDataType(t, v.position(e), true)
 	if tv.Value != nil {
-		// Reject imported and named constants, including folded subexpressions
-		// whose value depends on the platform used to compile a package.
+		// Allow a directly selected typed enumeration constant from an
+		// explicit spec import. Continue to reject arbitrary folded terms.
+		if sel, ok := e.(*ast.SelectorExpr); ok && v.imports != nil {
+			obj, ok := v.info.Uses[sel.Sel].(*types.Const)
+			if ok && v.imports.enumConstant(obj) {
+				return ir.Value{Type: t, Node: ir.Const{V: tv.Value}}
+			}
+		}
 		ast.Inspect(e, func(n ast.Node) bool {
 			switch x := n.(type) {
 			case *ast.Ident:
@@ -112,7 +122,13 @@ func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) i
 			if nilX {
 				a = x.Y
 			}
-			node = ir.ApplyBuiltin{Op: ir.IsNil, Args: []ir.Value{sub(a)}}
+			var ptr ir.Value
+			if v.translation != nil && v.spec.imports.model(v.info.TypeOf(a)) != nil {
+				ptr = v.opaqueInput(a, env)
+			} else {
+				ptr = sub(a)
+			}
+			node = ir.ApplyBuiltin{Op: ir.IsNil, Args: []ir.Value{ptr}}
 			if x.Op == token.NEQ {
 				node = ir.Unary{Op: token.NOT, X: ir.Value{Type: t, Node: node}}
 			}

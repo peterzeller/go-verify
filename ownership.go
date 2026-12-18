@@ -151,7 +151,7 @@ func emptyRecord(info *types.Info, x ast.Expr) bool {
 // Propose a guarantee for the callee to prove, even if a caller is
 // generated first. A local of unknown origin may be a borrowed view.
 func (s *source) resultOwnership(b *binding, p *ir.Contract) ir.ResultOwnership {
-	if b.fn.Body == nil || b.sig.Results().Len() != 1 {
+	if b.fn == nil || b.fn.Body == nil || b.sig.Results().Len() != 1 {
 		return ir.NoOwnership
 	}
 	result := resultType(b.sig)

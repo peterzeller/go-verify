@@ -1,6 +1,7 @@
 package main
 
 import (
+	"go/token"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,7 +31,8 @@ func testWorkers(t *testing.T, dir, path, fn string, compare bool) *testRun {
 	t.Cleanup(goWorker.Close)
 	tr := &testRun{testOptions: testOptions{differential: compare, timeout: 3 * time.Second}, name: fn, src: src, adapter: adapter, goWorker: goWorker}
 	if compare {
-		tr.leanWorker = src.startRunner(src.translate(fn), dir)
+		a := src.translate(fn)
+		tr.leanWorker = startRunner(a, src.linkHelpers(a, map[string]bool{}), dir)
 		t.Cleanup(tr.leanWorker.Close)
 	}
 	return tr
@@ -42,6 +44,28 @@ func TestDifferentialExamples(t *testing.T) {
 	}
 	dir := t.TempDir()
 	compileRunner(dir)
+	t.Run("imported enum", func(t *testing.T) {
+		pkg := t.TempDir()
+		write(filepath.Join(pkg, "token.go"), `package example
+import tok "go/token"
+type gvImported0 int
+func End(t tok.Token) bool { return t == tok.EOF }`)
+		spec := filepath.Join(pkg, "token.goverify")
+		write(spec, `package example
+import "go/token"
+func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
+		tr := testWorkers(t, dir, pkg, "End", true)
+		for _, kind := range []int{int(token.EOF), int(token.SEMICOLON)} {
+			if o := tr.try(property.Case{"t": kind}); o.Kind != "ok" || o.failed() || o.incomplete != "" {
+				t.Fatalf("token %d: %+v", kind, o)
+			}
+		}
+		edit(t, spec, "token.EOF", "token.SEMICOLON")
+		bad := testWorkers(t, dir, pkg, "End", true)
+		if o := bad.try(property.Case{"t": int(token.EOF)}); o.Kind != "failed" || o.modelKind != "" || o.incomplete != "" {
+			t.Fatalf("expected the same failing property in Go and Lean: %+v", o)
+		}
+	})
 	testMethodWorkers(t, dir)
 	testAdvanceWorkers(t, dir)
 	testAllocationWorkers(t, dir)
@@ -56,7 +80,17 @@ func TestDifferentialExamples(t *testing.T) {
 		pkg := filepath.Dir(filepath.Dir(proof))
 		name := strings.TrimSuffix(filepath.Base(proof), ".lean")
 		t.Run(filepath.Base(pkg)+"/"+name, func(t *testing.T) {
-			tr := testWorkers(t, dir, pkg, name, true)
+			compare := true
+			if pkg == filepath.Join("examples", "external") {
+				// Exercise the real Go implementation and require a clear
+				// refusal to substitute a contract for an executable body.
+				src := load(pkg, "")
+				expect(t, unsupported, "no concrete Lean implementation", func() {
+					src.linkHelpers(src.translate(name), map[string]bool{})
+				})
+				compare = false
+			}
+			tr := testWorkers(t, dir, pkg, name, compare)
 			generator := property.NewGenerator(tr.adapter.Contract, 42)
 			admitted := 0
 			for i := range 18 {
@@ -224,7 +258,7 @@ func TestDiffFaults(t *testing.T) {
 		// Deliberately model a translator that drops the store. Both
 		// implementations satisfy the weakened property on this input.
 		a.program.Body = ir.Return{Result: record([]ir.Value{record(nil), {Type: a.program.Signature.Params().At(0).Type(), Node: ir.Input(0)}})}
-		tr.leanWorker = tr.src.startRunner(a, dir)
+		tr.leanWorker = startRunner(a, tr.src.linkHelpers(a, map[string]bool{}), dir)
 		t.Cleanup(tr.leanWorker.Close)
 		tr.differential = true
 		o := tr.try(property.Case{"p": map[string]any{"X": 10, "Y": 20}, "delta": 5})
