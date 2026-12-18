@@ -29,6 +29,7 @@ type Contract struct {
 	Method      *types.Func
 	NestedReads []FieldPath
 	Writable    bool
+	Grow        bool // the writable slice borrow also covers spare capacity
 	Borrows     []int
 	Pre, Post   Value
 }
@@ -104,7 +105,34 @@ func (Access) valueNode()       {}
 func (Reslice) valueNode()      {}
 func (ApplyBuiltin) valueNode() {}
 
-// A StoreUpdate returns the new state of the sole writable parameter.
+// Allocation carries layout information for concrete capacity selection.
+// Limit is the maximum element count in the supported allocation budget.
+type Allocation struct {
+	Layout, Limit uint
+}
+type MakeSlice struct {
+	Allocation
+	Site     Local
+	Length   Value
+	Capacity *Value
+}
+type AppendOne struct {
+	Allocation
+	Slice, Element Value
+}
+
+// AfterAppend is the original caller view, including a possible backing write.
+type AfterAppend struct{ Slice, Element Value }
+
+// PrivateBuffer keeps local ownership across a loop back edge.
+type PrivateBuffer struct{ Slice Value }
+
+func (PrivateBuffer) valueNode() {}
+func (MakeSlice) valueNode()     {}
+func (AppendOne) valueNode()     {}
+func (AfterAppend) valueNode()   {}
+
+// A StoreUpdate returns the new state of the writable parameter or a local buffer.
 // For a struct pointer the replacement is a whole value, so Index is nil.
 type StoreUpdate struct {
 	Root        Value

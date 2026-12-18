@@ -199,6 +199,9 @@ func showContract(binding *binding, open []string) {
 		mode := "read"
 		if len(borrow.fields) == 0 && borrow.root == binding.d.write {
 			mode = "write"
+			if binding.d.grow {
+				mode = "grow"
+			}
 		}
 		fmt.Printf("Borrows %s(%s)\n", mode, borrow)
 	}

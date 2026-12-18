@@ -15,7 +15,7 @@ func TestNestedSliceAllocation(t *testing.T) {
 		view       reflect.Value
 		id, offset uint64
 	}{
-		{"independent empty field", empty, 2, 0},
+		{"empty backing has no addressable slots", empty, 0, 0},
 		{"subview", values.Slice(1, 2), 1, 1},
 		{"empty suffix", values.Slice(1, 3).Slice(2, 2), 1, 3},
 		{"nil field", reflect.Zero(typ), 0, 0},

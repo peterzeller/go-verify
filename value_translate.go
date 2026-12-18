@@ -19,6 +19,7 @@ type valueBuilder struct {
 	back       []types.Object
 	depth      int
 	writable   types.Object
+	buffers    map[types.Object]bool
 	void       bool
 	info       *types.Info
 	position   func(ast.Node) token.Position
@@ -169,6 +170,9 @@ func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) i
 			v.reject(x, "expected a builtin or conversion")
 		}
 		obj := v.info.ObjectOf(id)
+		if b, ok := obj.(*types.Builtin); ok && (b.Name() == "make" || b.Name() == "append") {
+			v.reject(x, "slice allocation requires a direct assignment or return in Go")
+		}
 		if v.intrinsics[obj] == "has" {
 			a := sub(x.Args[0])
 			index, ok := a.Node.(ir.Access)
@@ -267,6 +271,9 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Cmd {
 		if len(x.Results) != 1 {
 			v.reject(x, "expected explicit return")
 		}
+		if cmd, ok := v.bufferOp(nil, token.RETURN, x.Results[0], env, nil); ok {
+			return cmd
+		}
 		return v.evaluate(x.Results[0], env, true, func(val ir.Value) ir.Cmd {
 			return v.finish(val, env)
 		})
@@ -296,6 +303,16 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Cmd {
 			v.reject(x, "expected one variable")
 		}
 		obj := v.info.Defs[spec.Names[0]]
+		if _, slice := obj.Type().Underlying().(*types.Slice); slice {
+			checkDataType(obj.Type(), v.position(x), true)
+			if len(spec.Values) == 0 {
+				v.buffers[obj] = true
+				return v.bind(env, obj, zero(obj.Type()), next)
+			}
+			if cmd, ok := v.bufferOp(spec.Names[0], token.DEFINE, spec.Values[0], env, next); ok {
+				return cmd
+			}
+		}
 		checkDataType(obj.Type(), v.position(x), false)
 		if len(spec.Values) == 0 {
 			return v.bind(env, obj, zero(obj.Type()), next)
@@ -319,8 +336,13 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Cmd {
 		if len(x.Rhs) != 1 {
 			v.reject(x, "expected single assignment or map lookup")
 		}
-		_, local := x.Lhs[0].(*ast.Ident)
+		dst, local := x.Lhs[0].(*ast.Ident)
 		direct := local && len(x.Lhs) == 1 && (x.Tok == token.DEFINE || x.Tok == token.ASSIGN)
+		if direct {
+			if cmd, ok := v.bufferOp(dst, x.Tok, x.Rhs[0], env, next); ok {
+				return cmd
+			}
+		}
 		return v.evaluate(x.Rhs[0], env, direct, func(rhs ir.Value) ir.Cmd {
 			return v.assignment(x, rhs, env, next)
 		})
@@ -368,6 +390,9 @@ func (v *valueBuilder) assign(lhs ast.Expr, op token.Token, rhs ir.Value, env va
 	switch dst := lhs.(type) {
 	case *ast.Ident:
 		obj := v.info.ObjectOf(dst)
+		if v.buffers[obj] {
+			v.reject(dst, "local slice buffer requires make or append")
+		}
 		if v.writable != nil && hasResource(rhs.Type) {
 			v.reject(dst, "possible alias of writable parameter")
 		}
@@ -376,14 +401,18 @@ func (v *valueBuilder) assign(lhs ast.Expr, op token.Token, rhs ir.Value, env va
 		}
 		return v.bind(env, obj, rhs, next)
 	case *ast.IndexExpr:
-		base, ok := dst.X.(*ast.Ident)
-		if !ok || v.writable == nil || v.info.ObjectOf(base) != v.writable {
+		base, ok := ast.Unparen(dst.X).(*ast.Ident)
+		if !ok {
+			v.reject(dst, "shared destination requires a direct slice or map")
+		}
+		obj := v.info.ObjectOf(base)
+		if !v.buffers[obj] && (v.writable == nil || obj != v.writable) {
 			v.reject(dst, "shared destination requires borrows write on the parameter")
 		}
-		root := env[v.writable]
+		root := env[obj]
 		index := v.expr(dst.Index, env)
 		store := ir.Value{Type: root.Type, Node: ir.StoreUpdate{Root: root, Index: &index, Replacement: rhs}}
-		return v.bind(env, v.writable, store, next)
+		return v.bind(env, obj, store, next)
 	case *ast.SelectorExpr:
 		if hasResource(v.info.TypeOf(dst)) {
 			v.reject(dst, "replacing a field containing shared resources")

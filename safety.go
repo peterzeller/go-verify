@@ -23,8 +23,8 @@ func (s *source) safetyContract(fn *ast.FuncDecl, sig *types.Signature) *declara
 		d.readResources(s.pkg, p.Type(), borrowPath{root: p.Name()})
 		switch p.Type().Underlying().(type) {
 		case *types.Map, *types.Slice, *types.Pointer:
-			if writes[p] {
-				d.write = p.Name()
+			if kind := writes[p]; kind != 0 {
+				d.write, d.grow = p.Name(), kind == capacityWrite
 			}
 		}
 	}
@@ -88,10 +88,17 @@ func fieldBase(x ast.Expr) ast.Expr {
 	}
 }
 
+type writeKind uint8
+
+const (
+	visibleWrite writeKind = iota + 1
+	capacityWrite
+)
+
 // Only infer writes that the existing assignment rules can check. The
 // translator independently rejects aliases and unaccounted-for updates.
-func directWrites(fn *ast.FuncDecl, info *types.Info) map[types.Object]bool {
-	writes := map[types.Object]bool{}
+func directWrites(fn *ast.FuncDecl, info *types.Info) map[types.Object]writeKind {
+	writes := map[types.Object]writeKind{}
 	if fn.Body == nil {
 		return writes
 	}
@@ -101,13 +108,22 @@ func directWrites(fn *ast.FuncDecl, info *types.Info) map[types.Object]bool {
 			base = ast.Unparen(index.X)
 		}
 		if id, ok := base.(*ast.Ident); ok && base != ast.Unparen(dst) {
-			writes[info.ObjectOf(id)] = true
+			obj := info.ObjectOf(id)
+			writes[obj] = max(writes[obj], visibleWrite)
 		}
 	}
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		switch st := n.(type) {
 		case *ast.FuncLit:
 			return false
+		case *ast.ReturnStmt:
+			if len(st.Results) == 1 {
+				if c, name := builtinCall(info, st.Results[0]); name == "append" {
+					if id, ok := ast.Unparen(c.Args[0]).(*ast.Ident); ok {
+						writes[info.ObjectOf(id)] = capacityWrite
+					}
+				}
+			}
 		case *ast.AssignStmt:
 			for _, dst := range st.Lhs {
 				mark(dst)

@@ -36,7 +36,7 @@ type translation struct {
 func (s *source) signature(b *binding) *ir.Contract {
 	d := b.d
 	sig := b.sig
-	p := &ir.Contract{Signature: sig, Writable: d.write != ""}
+	p := &ir.Contract{Signature: sig, Writable: d.write != "", Grow: d.grow}
 	if b.fn.Recv != nil {
 		p.Method = s.info.Defs[b.fn.Name].(*types.Func)
 	}
@@ -58,6 +58,11 @@ func (s *source) signature(b *binding) *ir.Contract {
 	slices.Sort(p.Borrows)
 	if p.Writable && shared != 1 {
 		fail(unsupported, d.name.pos, "writes require a single shared parameter to exclude aliases")
+	}
+	if p.Grow {
+		if _, ok := sig.Params().At(p.Borrows[0]).Type().Underlying().(*types.Slice); !ok {
+			fail(invalid, d.name.pos, "borrows grow requires a slice parameter")
+		}
 	}
 	if sig.Results().Len() > 0 {
 		checkDataType(sig.Results().At(0).Type(), d.name.pos, true)
@@ -95,7 +100,9 @@ func (s *source) translate(name string) artifact {
 		param := p.Signature.Params().At(i)
 		env[param] = ir.Value{Type: param.Type(), Node: ir.Input(i)}
 	}
+	v.buffers = make(map[types.Object]bool)
 	p.Body = v.block(b.fn.Body.List, env)
+	v.checkBufferUses()
 	s.attachContract(b, p.Contract)
 	for n, pos := range b.d.unreachable {
 		if !t.rejected[n] {
@@ -114,6 +121,9 @@ func (s *source) translate(name string) artifact {
 			mode := "read"
 			if len(param.fields) == 0 && param.root == b.d.write {
 				mode = "write"
+				if b.d.grow {
+					mode = "grow"
+				}
 			}
 			contract += fmt.Sprintf(" borrows %s(%s)", mode, param)
 		}

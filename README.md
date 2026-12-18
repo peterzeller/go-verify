@@ -79,8 +79,21 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 | [Table.Current and Bookmark.Current](examples/methods/example.goverify) | Read a nested map and a nullable pointer under distinct method contracts |
 | [MoveTwice](examples/values/proofs/MoveTwice.lean) | Two calls to the same writable helper with the updated state passed between them |
 | [Head, Tail and Replace](examples/values/example.goverify) | Read a typed slice, reslice it and update a backing element while returning the previous value |
+| [Zeros, Pair and Singleton](examples/allocation/buffer.go) | Allocate zeroed slices, write a local element, reuse reserved capacity and append to nil |
+| [Push and Collect](examples/allocation/buffer.goverify) | Preserve the input prefix across either growth path and prove a range loop builds an equal slice |
+| [appendToken](proofs/appendToken.lean) | Put the parser's EOF sentinel last when the scanner supplies an empty-text token |
 | [Label, Put and Count](examples/values/example.goverify) | Distinguish missing keys from zero values, insert or replace entries, and increment a counter |
 | [Basic types](examples/values/primitives.go) | All Go basic types, including both aliases, with [contracts](examples/values/primitives.goverify) and [proofs](examples/values/proofs) |
+
+## Verify a growing slice
+
+```sh
+./go-verify test --differential --func Push --case '{"xs":{"backing":[9,3,5],"offset":1,"len":1,"cap":2},"x":8}' examples/allocation
+./go-verify prove examples/allocation
+./go-verify check --func appendToken .
+```
+
+The replay appends `8` into the last slot of the backing array. Change `"cap":2` to `"cap":1` to force a new allocation. Both calls return `[3,8]`. Only the first overwrites `5`. See [slice construction and growth](docs/values.md#slice-construction-and-growth) for the permission and allocation bounds. The [parser contract](parser.goverify) verifies a single append. The scanner loop remains a [separate proof target](specs/self-verification.md#next-proof-target).
 
 ## Verify a field update
 
@@ -199,7 +212,7 @@ The proof of the caller covers any implementation satisfying the named helper co
 
 This is an experimental sequential verifier. A result concerns the selected function at entry under its preconditions. It makes no claim about callers, package initialization, or concurrent interference.
 
-- Basic types, structs, pointers to structs, slices and maps share the same semantics for branches, indexed loops, slice ranges, helper calls and higher-order contracts. A function that writes can have only one shared parameter. Map iteration, unrestricted aliases, recursion, global state and concurrency are outside the current model.
+- Basic types, structs, pointers to structs, slices and maps share the same semantics for branches, indexed loops, slice ranges, helper calls and higher-order contracts. A function that writes to caller data can have only one shared parameter. Local slice buffers have a single owner. Map iteration, unrestricted aliases, recursion, global state and concurrency are outside the current model.
 - The package loader uses `go/packages` to resolve modules and type-check active non-test Go files for one 64-bit build with cgo disabled. Use portable packages. Selected functions with build constraints and platform-specific filenames are unsupported. Constant expressions must use literals and supported operators to avoid importing platform-specific values such as `strconv.IntSize`. Calls across package boundaries remain unsupported.
 - `int`, `uint` and `uintptr` are 64-bit words regardless of host. `mathInt(x) + 1` converts before adding. `mathInt(x + 1)` converts after machine addition. Explicit sizes such as `int32` remain unchanged.
 - [Lean semantics](lean/GoVerify.lean) use an inductive trace of control steps and pure expression evaluation with separate access and definedness checks. Reads require a positive fractional share. Writes require full permission. Floating-point and complex proofs rely on Lean's opaque float operations and the [rounding assumptions](docs/values.md#basic-types).

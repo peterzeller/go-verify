@@ -313,6 +313,27 @@ func dataValue(e ir.Value) term {
 			read = app("byteAt", a, asInt(b, x.Index.Type))
 		}
 		return bindValue(dataValue(x.X), a, bindValue(dataValue(x.Index), b, read))
+	case ir.MakeSlice:
+		elem := e.Type.Underlying().(*types.Slice).Elem()
+		length := asInt(a, x.Length.Type)
+		capacity := length
+		if x.Capacity != nil {
+			capacity = asInt(b, x.Capacity.Type)
+		}
+		makeSlice := app("makeSlice", nat(x.Site), nat(x.Limit), zeroValue(elem), length, capacity)
+		if x.Capacity != nil {
+			makeSlice = bindValue(dataValue(*x.Capacity), b, makeSlice)
+		}
+		return bindValue(dataValue(x.Length), a, makeSlice)
+	case ir.AppendOne:
+		push := app("appendOne", atom("w"), nat(x.Layout), nat(x.Limit), zeroValue(x.Element.Type), a, b)
+		return bindValue(dataValue(x.Slice), a, bindValue(dataValue(x.Element), b, push))
+	case ir.PrivateBuffer:
+		local := app("Or", app("Eq", app("Slice.fresh", a), atom("true")), app("Eq", app("Slice.capacity", a), atom("0")))
+		return bindValue(dataValue(x.Slice), a, pure(app("decide", local)))
+	case ir.AfterAppend:
+		view := pure(app("Slice.afterAppend", a, b))
+		return bindValue(dataValue(x.Slice), a, bindValue(dataValue(x.Element), b, view))
 	case ir.Reslice:
 		fn := "subslice"
 		if _, ok := x.X.Type.Underlying().(*types.Basic); ok {
@@ -488,6 +509,9 @@ func contract(b *strings.Builder, p *ir.Contract) {
 		fn := base + ".borrow"
 		if p.Writable {
 			fn = base + ".writable"
+			if p.Grow {
+				fn = "Slice.growable"
+			}
 		}
 		borrow = app("And", app(fn, atom("w"), selectField(atom("args"), i)), borrow)
 	}

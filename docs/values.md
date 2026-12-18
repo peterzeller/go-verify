@@ -14,12 +14,14 @@ Each example has a Go implementation, an adjacent contract, and a [proof with th
 
 Use `borrows read(name)` for a pointer, slice or map that the function reads. Supply a positive fractional share for the pointed-to struct, the whole map, or each visible backing location of a slice. Several read parameters can be borrowed. A read in a contract needs the same access as a read in Go. Testing against `nil` and reading slice length or capacity only inspect the descriptor.
 
+Use `borrows grow(name)` for a slice parameter in `return append(name, value)`. It grants full permission from the start of the view through its capacity, including the first spare slot. It carries the same restrictions as a write borrow.
+
 Use `borrows write(name)` when the function writes through a pointer, updates a slice element or assigns to a map key. This grants read access too. The caller supplies full permission to the same locations. A nil pointer or nil map supplies no location. A dereference or map write must still prove that the argument is non-nil. The execution model keeps the permission ledger unchanged and carries the new contents to the postcondition.
 
 - In `requires`, all parameters denote their entry values. Place guards before any accesses that need them.
 - In `ensures`, the writable parameter denotes the final state. Other parameters still denote their entry values. A function with a return value also has `result`.
 - In a write invariant or postcondition, `old(e)` evaluates `e` on entry. It cannot be nested or refer to `result`. Use it to specify an update or a field that must stay unchanged.
-- For writes, exactly one parameter can be a pointer, map or slice. Other parameters must be copyable values. Write through the borrowed name or pass it directly to a writing helper. The translator rejects additional shared parameters and local aliases that could retain stale contents.
+- For writes to caller data, exactly one parameter can be a pointer, map or slice. Other parameters must be copyable values. Write through the borrowed name or pass it directly to a writing helper. The translator rejects additional shared parameters and local aliases that could retain stale contents.
 
 ## Structs
 
@@ -58,7 +60,41 @@ func Replace(xs []int, i int, value int) int {
 }
 ```
 
-The model tracks backing identity, offset, length, capacity and nil status. Indexing uses the length. A two-index slice `xs[lo:hi]` requires `0 <= lo && lo <= hi && hi <= cap(xs)`. The defaults are zero and the current length. A borrow covers the original visible range, so extending a slice does not grant access to new elements. Elements may be basic values or value structs. Three-index slicing, `append` and `copy` are unsupported.
+The model tracks backing identity, offset, length, capacity and nil status. Indexing uses the length. A two-index slice `xs[lo:hi]` requires `0 <= lo && lo <= hi && hi <= cap(xs)`. The defaults are zero and the current length. A `read` or `write` borrow covers the original visible range, so extending a slice does not grant access to new elements. Elements may be basic values or value structs. Three-index slicing and `copy` are unsupported.
+
+## Slice construction and growth
+
+A local `var buf []T` starts nil. `make([]T, n)` returns a non-nil slice of length and capacity `n`, even for zero. `make([]T, n, c)` reserves `c` slots. All slots start at the Go zero value. Lean requires `0 <= n && n <= c` and a representable capacity. The verifier currently limits an explicit capacity or a requested growth length to `floor(1 GiB / sizeof(T))` elements. This conservative limit applies to the request, before any runtime rounding. It does not guarantee available memory. Out-of-memory failures remain outside the model.
+
+```go
+func Push(xs []int, x int) []int {
+    return append(xs, x)
+}
+```
+
+```text
+func Push(xs []int, x int) []int {
+    borrows grow(xs)
+    requires len(xs) < 1024
+    ensures len(result) == len(xs) + 1
+    ensures result[len(xs)] == x
+    ensures forall i in indices(xs) { result[i] == old(xs[i]) }
+    ensures len(xs) < cap(xs) implies cap(result) == cap(xs)
+}
+```
+
+The caller keeps its original slice header and receives the same shares back. The Go return value has a new header.
+
+| Entry condition | Backing visible to the caller | Result |
+| --- | --- | --- |
+| `len(xs) < cap(xs)` | Write the slot at `offset + len(xs)` and preserve the other slots | Same backing, offset and capacity |
+| `len(xs) == cap(xs)`, including nil | Leave every slot unchanged | Fresh storage with the visible prefix followed by `x`, offset zero and capacity at least the new length |
+
+The proof must work for any modeled growth policy. Avoid relying on doubling or an exact capacity after reallocation. The [worked examples](../examples/allocation/buffer.go) also show how to update a local buffer with `buf[i] = x` and `buf = append(buf, x)`. In [Collect](../examples/allocation/buffer.goverify) the invariant ties the buffer length to `completed` and each written position to the same input position. The buffer starts with no spare capacity, so preservation has to cover both reuse and repeated reallocation. The range rule proves termination.
+
+- Use `make` in a direct declaration, assignment to a local buffer or return. Use a single-element `append` on a direct variable. Assign the result back to its local owner or return it directly. For a borrowed parameter only the direct return is supported.
+- Elements can be nonzero-sized basic values or reference-free structs, including nested value records. Zero-sized elements, slice literals, variadic or multiple appended elements, helper calls inside allocation operands and direct growth of struct fields are unsupported.
+- Local buffers permit indexing, length, capacity, and range reads. Keep one owner until return. Copies of the descriptor, subslices, passing the buffer to a helper, and changing a local buffer while ranging over it are rejected. This restriction prevents aliases from retaining an outdated backing snapshot. A separate input may be ranged over while the local buffer grows.
 
 ## Maps
 
@@ -75,7 +111,7 @@ func Count(m map[string]uint64, key string) {
 }
 ```
 
-The [contracts](../examples/values/example.goverify) describe each example's guarantees. If preserving another key or index matters to a caller, include that property explicitly. The current model handles existing containers. It does not support `make`, map or slice literals, `delete` or map iteration.
+The [contracts](../examples/values/example.goverify) describe each example's guarantees. If preserving another key or index matters to a caller, include that property explicitly. Map construction with `make`, map literals, `delete` and map iteration are unsupported.
 
 ## Basic types
 

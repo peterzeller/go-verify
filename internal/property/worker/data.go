@@ -176,7 +176,8 @@ func (m gvMemory) words(buf []uint64, v reflect.Value) []uint64 {
 func (m gvMemory) allocation(buf []uint64, a gvArg, id int) []uint64 {
 	v := a.value
 	// Nil containers have no allocation identity.
-	if v.IsNil() {
+	// Independent empty allocations can share Go's zero-size address.
+	if v.IsNil() || (v.Kind() == reflect.Slice && a.backing.Len() == 0) {
 		id = 0
 	}
 	switch v.Kind() {
@@ -240,5 +241,9 @@ func (m gvMemory) reference(buf []uint64, v reflect.Value) []uint64 {
 			}
 		}
 	}
-	return m.allocation(buf, gvArg{value: v, backing: v}, 0)
+	backing := v
+	if v.Kind() == reflect.Slice && !v.IsNil() {
+		backing = v.Slice(0, v.Cap())
+	}
+	return m.allocation(buf, gvArg{value: v, backing: backing}, 0)
 }

@@ -16,6 +16,7 @@ class Codec (α : Type) where
 
 open Codec
 
+instance : Codec Nat := ⟨nextWord, fun n => [n]⟩
 instance : Codec Unit := ⟨pure (), fun _ => []⟩
 instance : Codec Bool := ⟨do return (← nextWord) != 0, fun b => [b.toNat]⟩
 instance : Codec (BitVec n) := ⟨do return BitVec.ofNat n (← nextWord), fun b => [b.toNat]⟩
@@ -47,9 +48,9 @@ instance [Codec α] : Codec (Slice α) where
     let cap ← nextWord
     let xs : List α ← Codec.read
     if h : len ≤ cap ∧ off + cap ≤ xs.length ∧ cap < wordLimit ∧ (nil = true → cap = 0)
-    then return ⟨xs,i,off,len,cap,nil,h⟩
+    then return ⟨xs,i,off,len,cap,nil,false,h⟩
     else failure
-  write s := s.id :: s.nil.toNat :: s.offset :: s.size :: s.capacity :: write s.backing
+  write s := (if s.fresh then 0 else s.id) :: s.nil.toNat :: s.offset :: s.size :: s.capacity :: write s.backing
 
 instance [Codec κ] [Codec α] : Codec (Dict κ α) where
   read := do
@@ -73,16 +74,23 @@ structure Reply where
 
 -- Exercise ordinary Go behavior with all concrete locations accessible.
 -- Fractional ownership and its preservation are checked by the proof.
-def world : World :=
-  ⟨⟨fun _ => 1, fun _ => Nat.zero_lt_succ 0, fun _ => 0⟩, fun _ => 1⟩
+def withGrowth (choices : List (Nat × Nat × Nat)) : World :=
+  ⟨⟨fun _ => 1, fun _ => Nat.zero_lt_succ 0, fun _ => 0⟩, fun _ => 1, fun layout n =>
+    match choices.find? (fun p => p.1 == layout && p.2.1 == n) with
+    | some p => p.2.2
+    | none => 0⟩
 
 def observeCase [Codec A] [Codec B] (p : Program A B) (words : List Nat) : Reply := Id.run do
+  let some (choices,words) := (Codec.read (α := List (Nat × Nat × Nat))).run words
+    | return {kind := "decode"}
+  let world := withGrowth choices
   let some (a,[]) := (Codec.read (α := A)).run words | return {kind := "decode"}
   match compute (p.spec.pre world a) with
   | .error .unsupported => return {kind := "unsupported"}
   | .error _ => return {kind := "unsafe-pre"}
   | .ok b => if !b.val then return {kind := "discarded"}
   match run 4096 none (p.body world a) with
+  | .error (.growth layout need) => return {kind := "growth", output := [layout, need]}
   | .error .guard => return {kind := "panic"}
   | .error .rejected => return {kind := "unreachable"}
   | .error .fuel => return {kind := "fuel"}

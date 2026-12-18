@@ -238,6 +238,7 @@ type declaration struct {
 	input, output     []string
 	borrows           []borrowPath
 	write             string
+	grow              bool
 	result            *typeRef
 	assumes           map[string]token.Position
 	unreachable       map[string]token.Position
@@ -247,6 +248,11 @@ type declaration struct {
 type specFile struct {
 	pkg   string
 	decls map[string]*declaration
+}
+
+// appendToken preserves the scanned prefix, including when appending the EOF sentinel.
+func appendToken(tokens []lexeme, next lexeme) []lexeme {
+	return append(tokens, next)
 }
 
 func parseSpec(path string) *specFile {
@@ -266,7 +272,7 @@ func parseSpec(path string) *specFile {
 		if t != token.EOF && s == "" {
 			s = t.String()
 		}
-		p.toks = append(p.toks, lexeme{t, s, f.PositionFor(pos, false)})
+		p.toks = appendToken(p.toks, lexeme{t, s, f.PositionFor(pos, false)})
 		if t == token.EOF {
 			break
 		}
@@ -392,7 +398,8 @@ func (p *parser) contract(d *declaration, data []byte) {
 				d.output = append(d.output, text)
 			}
 		case "borrows":
-			write := p.eat("write")
+			grow := p.eat("grow")
+			write := grow || p.eat("write")
 			if !write {
 				p.want("read")
 			}
@@ -413,7 +420,7 @@ func (p *parser) contract(d *declaration, data []byte) {
 				if len(path.fields) != 0 {
 					fail(unsupported, t.pos, "nested resources are read-only")
 				}
-				d.write = path.root
+				d.write, d.grow = path.root, grow
 			}
 			d.borrows = append(d.borrows, path)
 			p.want(")")

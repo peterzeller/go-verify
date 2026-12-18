@@ -9,6 +9,7 @@ inductive Fault where
   | rejected
   | unsupported
   | fuel
+  | growth (layout need : Nat)
   deriving Repr
 
 structure Value (e : Expr α) where
@@ -35,6 +36,9 @@ private def sweep (all : Bool) (body : Nat → Expr Bool)
     return ⟨result, hSafe, hAgrees⟩
 
 def compute : (e : Expr α) → Except Fault (Value e)
+  | .growth layout need choice =>
+    if choice < need then .error (.growth layout need)
+    else .ok ⟨(), by simp [safe], by simp [eval]⟩
   | .pure x => .ok ⟨x, by simp [safe], by simp [eval]⟩
   | @Expr.guard _ p d x =>
     if h : p then .ok ⟨x, by simpa [safe] using h, by simp [eval]⟩ else .error .guard

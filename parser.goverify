@@ -36,3 +36,12 @@ func (p *parser) eat(s string) bool {
     ensures validCursor(p)
     ensures forall i in indices(p.toks) { p.toks[i] == old(p.toks[i]) }
 }
+
+func appendToken(tokens []lexeme, next lexeme) []lexeme {
+    borrows grow(tokens)
+    requires len(tokens) < 16777216 || len(tokens) < cap(tokens)
+    ensures len(result) == len(tokens) + 1
+    ensures result[len(tokens)] == next
+    ensures next.text == "" implies result[len(result) - 1].text == ""
+    ensures forall i in indices(tokens) { result[i] == old(tokens[i]) }
+}

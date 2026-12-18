@@ -85,11 +85,21 @@ A plain array like `[1,2]` represents a slice with length and capacity two and o
 ```sh
 ./go-verify test --func MoveAll --differential examples/values
 ./go-verify test --func Min --differential examples/ranged
+./go-verify test --differential --cases 100 examples/allocation
 ```
 
 This mode needs Lean 4.19 and complete loop annotations. It translates current source in a temporary directory, including reachable helper bodies. It runs the Go tests and also compares precondition decisions, return values, caller-visible writes, modeled panics and postcondition outcomes. It checks loop invariants and progress on the iterations visited in Lean. Reaching a call marked [`unreachable`](goverify.md#unreachable-calls) produces a counterexample even when the native helper returns. Native testing alone cannot observe these call sites. An annotation failure can coexist with matching results. A model mismatch can surface even if both executions satisfy a weak contract.
 
 Lean receives the same entry data as Go, including bit patterns and slice metadata. Mismatch reports can include the serialized unsigned words. Map entries are compared in canonical order. The model uses a concrete world with full access to exercise Go operations. Only a proof checks the declared fractional shares. See [the implementation guide](implementation.md#concrete-testing) for the execution theorem and trust boundary.
+
+For `append`, test both a full slice and a view with spare capacity. The following cases have the same visible input. The first must reuse the backing and overwrite `5`, while the second must allocate and leave `5` intact.
+
+```sh
+./go-verify test --differential --func Push --case '{"xs":{"backing":[9,3,5],"offset":1,"len":1,"cap":2},"x":8}' examples/allocation
+./go-verify test --differential --func Push --case '{"xs":{"backing":[9,3,5],"offset":1,"len":1,"cap":1},"x":8}' examples/allocation
+```
+
+Comparison includes complete backing contents, capacity, offset, nil status and reuse of input storage. Independent empty backings can share a Go address, so the stream omits identity for a backing with zero slots. A separate [host probe](implementation.md#concrete-testing) supplies concrete growth capacities. A probe requiring over 8 MiB of element data or an element larger than 64 KiB makes the comparison inconclusive. These sampling limits do not restrict proof search.
 
 ## Reading the result
 

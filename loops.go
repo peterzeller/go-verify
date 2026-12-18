@@ -115,7 +115,11 @@ func (t *translation) matchLoops() {
 func (v *valueBuilder) carried(st ast.Stmt, env valueEnv) []types.Object {
 	changed := map[types.Object]bool{}
 	mark := func(x ast.Expr) {
-		if id, ok := fieldBase(x).(*ast.Ident); ok {
+		base := fieldBase(x)
+		if index, ok := base.(*ast.IndexExpr); ok {
+			base = ast.Unparen(index.X)
+		}
+		if id, ok := base.(*ast.Ident); ok {
 			changed[v.info.ObjectOf(id)] = true
 		}
 	}
@@ -200,6 +204,9 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 		if !ok || (x.Key != nil && x.Tok != token.DEFINE) {
 			v.reject(x, "expected a range declaration over a slice variable or field")
 		}
+		if obj := v.info.ObjectOf(id); v.buffers[obj] && slices.Contains(objects, obj) {
+			v.reject(x, "cannot modify a local buffer while ranging over it")
+		}
 		src := v.expr(x.X, env)
 		sl, ok := src.Type.Underlying().(*types.Slice)
 		if !ok {
@@ -230,6 +237,11 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 		}
 	}
 	l.Invariant = logic.clauses(spec.invariants)
+	for _, obj := range objects {
+		if v.buffers[obj] {
+			l.Invariant = conjoin(boolNode(ir.PrivateBuffer{Slice: head[obj]}), l.Invariant)
+		}
+	}
 	if v.writable != nil {
 		frame := ir.Value{Type: types.Typ[types.Bool], Node: ir.Frame{Entry: env[v.writable], Current: head[v.writable]}}
 		l.Invariant = conjoin(frame, l.Invariant)
