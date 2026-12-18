@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [buffers, execution, remaining]
+        suite: [buffers, execution, control, remaining]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -48,12 +48,14 @@ jobs:
           lean --version
           # Keep each top-level test and all its subtests together. The
           # complement includes new tests and packages automatically.
-          buffers='Test(ParserAdvanceProofs|AllocationProofs|OwnershipProofs|ValueExamples)'
-          execution='Test(DifferentialExamples|AutomaticProofs|ExternalProofs|FlowProofs|UnsafeValues)'
+          buffers='Test(AllocationProofs|OwnershipProofs|AutomaticProofs)'
+          execution='Test(DifferentialExamples|ValueExamples|ExternalProofs)'
+          control='Test(ParserAdvanceProofs|FlowProofs|EndToEnd)'
           case "$SUITE" in
             buffers)   filter=(-run "^$buffers$") ;;
             execution) filter=(-run "^$execution$") ;;
-            remaining) filter=(-skip "^($buffers|$execution)$") ;;
+            control)   filter=(-run "^$control$") ;;
+            remaining) filter=(-skip "^($buffers|$execution|$control)$") ;;
             *) exit 1 ;;
           esac
           GOVERIFY_TIMINGS="$GITHUB_STEP_SUMMARY" go test -count=1 -timeout 30m -v "${filter[@]}" ./...
