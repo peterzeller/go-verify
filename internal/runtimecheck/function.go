@@ -1,0 +1,363 @@
+package runtimecheck
+
+import (
+	"fmt"
+	"go/constant"
+	"go/token"
+	"go/types"
+	"slices"
+
+	"github.com/peterzeller/go-verify/internal/guard"
+	"github.com/peterzeller/go-verify/internal/ir"
+	"golang.org/x/tools/go/ssa"
+)
+
+// The SSA identity, together with the property being observed, identifies
+// a register. In particular a slice and the length of the slice are distinct.
+type property uint8
+
+const (
+	value property = iota
+	length
+	capacity
+	comparable
+	asserted
+)
+
+type register struct {
+	v    ssa.Value
+	what property
+}
+
+type function struct {
+	*project
+	fn        *ssa.Function
+	scope     string
+	registers map[register]ir.Observation
+	basis     map[ir.Observation]facts
+	path      facts
+	current   ssa.Instruction
+	regions   map[*ssa.BasicBlock]uint
+	node      uint
+	catches   bool
+}
+
+func (p *project) translate(fn *ssa.Function) {
+	f := &function{
+		project: p, fn: fn, scope: fn.String(), registers: map[register]ir.Observation{},
+		basis: map[ir.Observation]facts{}, regions: map[*ssa.BasicBlock]uint{}, node: p.entries[fn],
+	}
+	for i, v := range fn.Params {
+		if nullable(v.Type()) {
+			f.origin(v, slot{argument, fn, i})
+		}
+	}
+	for i, v := range fn.FreeVars {
+		if nullable(v.Type()) {
+			f.origin(v, slot{capture, fn, i})
+		}
+	}
+	f.loops()
+	for _, b := range fn.Blocks {
+		f.node = f.region(b)
+		f.path = f.conditions(b)
+		f.catches = f.protected(b)
+		for _, ins := range b.Instrs {
+			f.current = ins
+			f.instruction(ins)
+			f.path = append(f.path, f.after(ins)...)
+			if d, ok := ins.(*ssa.Defer); ok && handles(d) {
+				f.catches = true
+			}
+		}
+	}
+	if fn.Parent() == nil && (fn.Name() == "init" || fn.Name() == "main" && fn.Pkg.Pkg.Name() == "main") {
+		f.current = nil
+		f.node = p.entries[fn]
+		f.path = facts{f.receives(slot{raises, fn, 0}, zero)}
+		f.site(ir.Site{Effect: ir.Panic, Detail: "diagnostic can escape the entry point"})
+	}
+}
+
+func nullable(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	switch t.Underlying().(type) {
+	case *types.Pointer, *types.Map, *types.Interface, *types.Signature, *types.Slice, *types.Chan:
+		return true
+	}
+	return false
+}
+
+func (f *function) receives(k slot, x ir.Observation) ir.Fact {
+	return ir.Fact{Test: ir.Receive, Key: f.slot(k), X: x}
+}
+
+func (f *function) origin(v ssa.Value, k slot) {
+	x := f.reg(v, value)
+	f.basis[x] = append(f.basis[x], f.receives(k, x))
+}
+
+func (f *function) publish(k slot, x ir.Observation, detail string) {
+	f.site(ir.Site{Effect: ir.Publish, Key: f.slot(k), X: x, Detail: detail})
+}
+
+func (f *function) reg(v ssa.Value, what property) ir.Observation {
+	k := register{v, what}
+	if r, ok := f.registers[k]; ok {
+		return r
+	}
+	r := ir.Observation{Reg: uint(len(f.registers)) + 1}
+	f.registers[k] = r
+	return r
+}
+
+func (f *function) observe(v ssa.Value) ir.Observation {
+	guard.Depth()
+	if v == nil {
+		return zero
+	}
+	switch x := v.(type) {
+	case *ssa.Const:
+		if x.IsNil() {
+			return zero
+		}
+		if x.Value != nil {
+			switch x.Value.Kind() {
+			case constant.Int:
+				if n, ok := constant.Int64Val(x.Value); ok {
+					return ir.Literal(n)
+				}
+			case constant.Bool:
+				if constant.BoolVal(x.Value) {
+					return one
+				}
+				return zero
+			}
+		}
+	case *ssa.Alloc, *ssa.Global, *ssa.Function, *ssa.MakeClosure, *ssa.MakeMap, *ssa.MakeSlice, *ssa.FieldAddr, *ssa.IndexAddr:
+		return one
+	case *ssa.MakeInterface:
+		// Boxing a concrete typed nil produces a non-nil interface.
+		if _, ok := x.X.Type().(*types.TypeParam); !ok {
+			return one
+		}
+	case *ssa.ChangeInterface:
+		return f.observe(x.X)
+	case *ssa.ChangeType:
+		if nullable(x.Type()) {
+			return f.observe(x.X)
+		}
+	case *ssa.Call:
+		if b, ok := x.Call.Value.(*ssa.Builtin); ok {
+			switch b.Name() {
+			case "len":
+				return f.size(guard.At(x.Call.Args, 0), length)
+			case "cap":
+				return f.size(guard.At(x.Call.Args, 0), capacity)
+			case "append":
+				if len(x.Call.Args) == 2 {
+					if s, ok := x.Call.Args[1].(*ssa.Slice); ok && s.Low == nil && s.High == nil {
+						if n, ok := arraySize(s.X); ok && n > 0 {
+							return one
+						}
+					}
+				}
+			}
+		}
+	}
+	r := f.reg(v, value)
+	if b, ok := v.Type().Underlying().(*types.Basic); ok && b.Info()&types.IsUnsigned != 0 {
+		f.basis[r] = facts{{Test: ir.AtMost, X: zero, Y: r}}
+	}
+	return r
+}
+
+func arraySize(v ssa.Value) (int64, bool) {
+	t := v.Type()
+	if p, ok := t.Underlying().(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	if a, ok := t.Underlying().(*types.Array); ok {
+		return a.Len(), true
+	}
+	return 0, false
+}
+
+func (f *function) size(v ssa.Value, what property) ir.Observation {
+	guard.Depth()
+	if n, ok := arraySize(v); ok {
+		return ir.Literal(n)
+	}
+	switch x := v.(type) {
+	case *ssa.Const:
+		if x.IsNil() {
+			return zero
+		}
+		if x.Value != nil && x.Value.Kind() == constant.String {
+			return ir.Literal(int64(len(constant.StringVal(x.Value))))
+		}
+	case *ssa.MakeSlice:
+		if what == capacity {
+			return f.observe(x.Cap)
+		}
+		return f.observe(x.Len)
+	case *ssa.ChangeType:
+		return f.size(x.X, what)
+	case *ssa.Slice:
+		if x.Low == nil {
+			if what == capacity && x.Max == nil {
+				return f.size(x.X, capacity)
+			}
+			if what == length && x.High == nil {
+				return f.size(x.X, length)
+			}
+			if what == length {
+				return f.observe(x.High)
+			}
+		}
+	}
+	r := f.reg(v, what)
+	f.basis[r] = facts{{Test: ir.AtMost, X: zero, Y: r}}
+	if what == capacity {
+		f.basis[r] = append(f.basis[r], ir.Fact{Test: ir.AtMost, X: f.size(v, length), Y: r})
+	}
+	return r
+}
+
+func (f *function) site(s ir.Site) {
+	pos := f.fn.Pos()
+	if f.current != nil && f.current.Pos().IsValid() {
+		pos = f.current.Pos()
+	}
+	s.Scope = f.scope
+	s.Pos = f.files.PositionFor(pos, false)
+	s.Node = f.node
+	s.Guards = slices.Clone(f.path)
+	for _, r := range []ir.Observation{s.X, s.Y, s.Z} {
+		s.Guards = append(s.Guards, f.basis[r]...)
+	}
+	f.Sites = append(f.Sites, s)
+}
+
+func (f *function) check(op ir.Effect, v ssa.Value, message string) {
+	f.site(ir.Site{Effect: op, X: f.observe(v), Detail: fmt.Sprintf("%s %s (%T)", message, v.Name(), v)})
+}
+
+func (f *function) err(ins ssa.Instruction, detail string) {
+	f.unsupported(ins.Pos(), "%s: %s (%T)", f.scope, detail, ins)
+}
+
+func (f *function) instruction(ins ssa.Instruction) {
+	switch x := ins.(type) {
+	case *ssa.Alloc, *ssa.DebugRef, *ssa.Extract, *ssa.Field, *ssa.If, *ssa.Jump, *ssa.MakeInterface,
+		*ssa.ChangeInterface, *ssa.ChangeType, *ssa.Next, *ssa.Range, *ssa.RunDefers, *ssa.MakeMap:
+		// No partial primitive. Inputs are distinct SSA instructions.
+	case *ssa.Convert:
+		if unsafeType(x.X.Type()) || unsafeType(x.Type()) {
+			f.err(ins, "unsafe conversion")
+		}
+	case *ssa.FieldAddr:
+		f.check(ir.Dereference, x.X, "nil struct pointer for "+x.String())
+	case *ssa.UnOp:
+		if x.Op == token.MUL {
+			f.check(ir.Dereference, x.X, "nil load")
+		} else if x.Op == token.ARROW {
+			f.err(ins, "channel receive")
+		}
+	case *ssa.Store:
+		f.check(ir.Dereference, x.Addr, "nil store")
+	case *ssa.IndexAddr:
+		f.index(x.X, x.Index)
+	case *ssa.Index:
+		f.index(x.X, x.Index)
+	case *ssa.Slice:
+		f.slice(x)
+	case *ssa.MakeSlice:
+		f.site(ir.Site{Effect: ir.Make, X: f.observe(x.Len), Y: f.observe(x.Cap), Detail: "invalid slice size in " + x.String()})
+	case *ssa.MapUpdate:
+		f.check(ir.MapStore, x.Map, "nil map store")
+		f.key(x.Key)
+	case *ssa.Lookup:
+		f.key(x.Index)
+	case *ssa.TypeAssert:
+		if !x.CommaOk {
+			f.site(ir.Site{Effect: ir.Assert, X: f.reg(x, asserted), Detail: "unchecked " + x.String()})
+		}
+	case *ssa.BinOp:
+		f.binary(x)
+	case *ssa.Phi:
+		f.phi(x)
+	case *ssa.MakeClosure:
+		f.closure(x)
+	case *ssa.Go:
+		f.err(ins, "concurrent call")
+	case ssa.CallInstruction:
+		f.call(x)
+	case *ssa.Return:
+		f.publish(slot{normal, f.fn, 0}, zero, "normal return")
+		for i, v := range x.Results {
+			if nullable(v.Type()) {
+				f.publish(slot{result, f.fn, i}, f.observe(v), "return value")
+			}
+		}
+	case *ssa.Panic:
+		f.panic(x)
+	default:
+		f.err(ins, "unmodeled instruction")
+	}
+}
+
+func unsafeType(t types.Type) bool {
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Kind() == types.UnsafePointer
+}
+
+func (f *function) index(v, i ssa.Value) {
+	if _, isPtr := v.Type().Underlying().(*types.Pointer); isPtr {
+		f.check(ir.Dereference, v, "nil array pointer")
+	}
+	f.site(ir.Site{Effect: ir.Index, X: f.observe(i), Y: f.size(v, length), Detail: fmt.Sprintf("index %s[%s] (%s)", v.Name(), i.Name(), i)})
+}
+
+func (f *function) slice(s *ssa.Slice) {
+	if _, isPtr := s.X.Type().Underlying().(*types.Pointer); isPtr {
+		f.check(ir.Dereference, s.X, "nil array pointer")
+	}
+	lo := f.observe(s.Low)
+	hi := f.size(s.X, length)
+	if s.High != nil {
+		hi = f.observe(s.High)
+	}
+	limit := f.size(s.X, capacity)
+	if _, ok := s.X.Type().Underlying().(*types.Basic); ok {
+		limit = f.size(s.X, length)
+	}
+	if s.Max != nil {
+		end := f.observe(s.Max)
+		f.site(ir.Site{Effect: ir.SliceView, X: hi, Y: end, Z: limit, Detail: "maximum slice index in " + s.String()})
+		limit = end
+	}
+	f.site(ir.Site{Effect: ir.SliceView, X: lo, Y: hi, Z: limit, Detail: "invalid bounds in " + s.String()})
+}
+
+func (f *function) binary(b *ssa.BinOp) {
+	switch b.Op {
+	case token.SHL, token.SHR:
+		f.check(ir.Shift, b.Y, "negative shift count")
+	case token.QUO, token.REM:
+		if t, ok := b.X.Type().Underlying().(*types.Basic); !ok || t.Info()&types.IsInteger != 0 {
+			f.check(ir.Divide, b.Y, "zero divisor")
+		}
+	case token.EQL, token.NEQ:
+		if !isNil(b.X) && !isNil(b.Y) {
+			f.key(b.X)
+		}
+	}
+}
+
+func isNil(v ssa.Value) bool {
+	c, ok := v.(*ssa.Const)
+	return ok && c.IsNil()
+}

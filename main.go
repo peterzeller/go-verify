@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
@@ -25,6 +26,7 @@ const (
 
 var statuses = []string{"VERIFIED", "UNPROVED", "CONDITIONAL", "UNSUPPORTED", "INVALID INPUT", "TOOL FAILURE", "INCONCLUSIVE"}
 
+//goverify:diagnostic
 type diagnostic struct {
 	status int
 	text   string
@@ -41,9 +43,12 @@ func fail(status int, pos token.Position, format string, args ...any) {
 func diagnose(fn func()) (d diagnostic) {
 	defer func() {
 		if r := recover(); r != nil {
-			var ok bool
-			d, ok = r.(diagnostic)
-			if !ok {
+			switch issue := r.(type) {
+			case diagnostic:
+				d = issue
+			case guard.Problem:
+				d = diagnostic{failure, issue.Message}
+			default:
 				panic(r)
 			}
 		}
@@ -71,7 +76,11 @@ func run(args []string) int {
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	name := flags.String("func", "", "Go function or Type.Method")
 	override := flags.String("spec-dir", "", "exclusive directory for .goverify files")
-	var noCache bool
+	var noCache, runtimeCheck, listRuntime bool
+	if args[0] == "check" {
+		flags.BoolVar(&runtimeCheck, "runtime", false, "prove runtime safety and termination across linked packages")
+		flags.BoolVar(&listRuntime, "list", false, "list all selected bodies with --runtime")
+	}
 	if args[0] == "check" || args[0] == "prove" {
 		flags.BoolVar(&noCache, "no-cache", false, "check in fresh private directories without Lake")
 	}
@@ -88,7 +97,7 @@ func run(args []string) int {
 		flags.BoolVar(&test.strength, "strength", false, "probe alternative results and unexercised implications")
 		flags.DurationVar(&test.timeout, "timeout", 2*time.Second, "time limit per execution")
 	}
-	if flags.Parse(args[1:]) != nil || flags.NArg() > 1 || (*name == "" && flags.NArg() == 0) {
+	if flags.Parse(args[1:]) != nil || !runtimeCheck && flags.NArg() > 1 || (*name == "" && flags.NArg() == 0) {
 		flags.Usage()
 		return invalid
 	}
@@ -99,6 +108,15 @@ func run(args []string) int {
 			fail(invalid, token.Position{}, "--%s requires a value", f.Name)
 		}
 	})
+	if runtimeCheck {
+		if *name != "" || *override != "" || safety {
+			fail(invalid, token.Position{}, "--runtime checks linked packages without --func, --spec-dir or --safety")
+		}
+		return checkRuntime(flags.Args(), listRuntime)
+	}
+	if listRuntime {
+		fail(invalid, token.Position{}, "--list requires --runtime")
+	}
 	path := "."
 	if flags.NArg() == 1 {
 		if flags.Arg(0) == "" {

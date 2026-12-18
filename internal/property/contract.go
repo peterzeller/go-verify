@@ -30,7 +30,7 @@ type Adapter struct {
 	imports      []*types.PkgName
 }
 
-var id = ast.NewIdent
+func id(name string) *ast.Ident { return ast.NewIdent(name) }
 
 func lit(s string) ast.Expr                         { return &ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(s)} }
 func num(n int) ast.Expr                            { return &ast.BasicLit{Kind: token.INT, Value: strconv.Itoa(n)} }

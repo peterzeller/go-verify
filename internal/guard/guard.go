@@ -1,0 +1,50 @@
+// Package guard validates intermediate data at boundaries between the Go
+// front end, the IR and the back ends. The command reports a rejected value
+// as a diagnostic, with the original error kept separate from runtime panics.
+package guard
+
+import (
+	"fmt"
+	"runtime"
+)
+
+//goverify:diagnostic
+type Problem struct{ Message string }
+
+func (p Problem) Error() string { return p.Message }
+
+func Reject(format string, args ...any) {
+	panic(Problem{fmt.Sprintf(format, args...)})
+}
+
+// Depth prevents maliciously deep input from exhausting the Go stack.
+// Count frames rather than bytes so the limit applies to a whole chain
+// of mutually recursive visitors, including callbacks.
+func Depth() {
+	var frame [1]uintptr
+	if runtime.Callers(8192, frame[:]) != 0 {
+		Reject("nesting limit exceeded")
+	}
+}
+
+func Ptr[T any](p *T) *T {
+	if p == nil {
+		Reject("missing %T", p)
+	}
+	return p
+}
+
+func At[T any](xs []T, i int) T {
+	if i < 0 || i >= len(xs) {
+		Reject("index %d outside %T of length %d", i, xs, len(xs))
+	}
+	return xs[i]
+}
+
+func As[T any](x any) T {
+	v, ok := x.(T)
+	if !ok {
+		Reject("unexpected %T, expected %T", x, v)
+	}
+	return v
+}

@@ -28,6 +28,10 @@ func loadPackages(dir string, recursive bool) []*packages.Package {
 	if recursive {
 		pattern = "./..."
 	}
+	return loadBuild(root, packages.LoadSyntax, []string{pattern})
+}
+
+func loadBuild(root string, mode packages.LoadMode, patterns []string) []*packages.Package {
 	arch := runtime.GOARCH
 	if strconv.IntSize != ir.WordBits {
 		arch = "amd64"
@@ -37,13 +41,13 @@ func loadPackages(dir string, recursive bool) []*packages.Package {
 	if !inModule(root) {
 		env = append(env, "GO111MODULE=off")
 	}
-	cfg := &packages.Config{Dir: root, Mode: packages.LoadSyntax, Env: env, BuildFlags: []string{"-buildvcs=false"}}
-	pkgs, err := packages.Load(cfg, pattern)
+	cfg := &packages.Config{Dir: root, Mode: mode, Env: env, BuildFlags: []string{"-buildvcs=false"}}
+	pkgs, err := packages.Load(cfg, patterns...)
 	if err != nil {
-		fail(invalid, token.Position{}, "loading %s: %v", dir, err)
+		fail(invalid, token.Position{}, "loading %s: %v", root, err)
 	}
 	if len(pkgs) == 0 {
-		fail(invalid, token.Position{}, "no Go packages in %s", dir)
+		fail(invalid, token.Position{}, "no Go packages in %s", root)
 	}
 	slices.SortFunc(pkgs, func(a, b *packages.Package) int { return cmp.Compare(a.PkgPath, b.PkgPath) })
 	return pkgs

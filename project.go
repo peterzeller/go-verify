@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
-	"iter"
 	"maps"
 	"os"
 	"path/filepath"
@@ -109,29 +108,25 @@ func (v *invocation) project(path string, recursive bool, override string) int {
 }
 
 // Use exactly the same declarations for batching and for the final report.
-func (s *source) declarations() iter.Seq2[*ast.FuncDecl, bool] {
-	return func(yield func(*ast.FuncDecl, bool) bool) {
-		for _, file := range s.files {
-			sf := s.specFor(file)
-			for _, decl := range file.Decls {
-				fn, ok := decl.(*ast.FuncDecl)
-				if !ok {
-					continue
-				}
-				spec := sf.decls[s.key(fn)]
-				explicit := ordinary(fn) && spec != nil && spec.body == nil
-				if !yield(fn, explicit) {
-					return
-				}
+func (s *source) eachDeclaration(visit func(*ast.FuncDecl, bool)) {
+	for _, file := range s.files {
+		sf := s.specFor(file)
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok {
+				continue
 			}
+			spec := sf.decls[s.key(fn)]
+			explicit := ordinary(fn) && spec != nil && spec.body == nil
+			visit(fn, explicit)
 		}
 	}
 }
 
 func (v *invocation) stagePackage() {
-	for fn, explicit := range v.src.declarations() {
+	v.src.eachDeclaration(func(fn *ast.FuncDecl, explicit bool) {
 		if !ordinary(fn) || !v.safety && !explicit {
-			continue
+			return
 		}
 		// Incomplete inputs are retried at the target, with the appropriate
 		// helper and assumption context for the diagnostic.
@@ -142,21 +137,21 @@ func (v *invocation) stagePackage() {
 			}
 			v.lake.pending[input.a.key] = input
 		})
-	}
+	})
 }
 
 func (v *invocation) visitPackage(totals *coverage) {
-	for fn, explicit := range v.src.declarations() {
+	v.src.eachDeclaration(func(fn *ast.FuncDecl, explicit bool) {
 		label := v.src.displayName(fn)
 		if !v.safety && !explicit {
 			fmt.Println("UNSPECIFIED", label)
 			totals.unspecified++
-			continue
+			return
 		}
 		totals.selected++
 		code := v.target(fn, label, explicit)
 		totals.counts[code]++
-	}
+	})
 }
 
 func (v *invocation) target(fn *ast.FuncDecl, label string, explicit bool) int {

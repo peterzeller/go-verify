@@ -1,0 +1,198 @@
+// Package runtimecheck projects typed SSA into safety observations. The
+// kernel-checked rules live in lean/Runtime.lean. The analysis proposes
+// refinements, cuts and a call order and can be more conservative than Go.
+package runtimecheck
+
+import (
+	"cmp"
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+	"slices"
+	"strings"
+
+	"github.com/peterzeller/go-verify/internal/guard"
+	"github.com/peterzeller/go-verify/internal/ir"
+	"golang.org/x/tools/go/packages"
+	"golang.org/x/tools/go/ssa"
+	"golang.org/x/tools/go/ssa/ssautil"
+)
+
+type Report struct {
+	Packages, Files, Declarations, Closures, Initializers, Loops int
+	Selected                                                     []string
+	Sites                                                        []ir.Site
+	Free                                                         []string
+	Unsupported, Open                                            []string
+}
+
+type project struct {
+	stops map[*ssa.Function]bool
+	depth map[*ssa.Function]uint
+	Report
+	modules     map[string]bool
+	local       map[*types.Package]bool
+	files       *token.FileSet
+	order       []*ssa.Function
+	entries     map[*ssa.Function]uint
+	decls       map[*types.Func]*ssa.Function
+	diagnostics map[*types.TypeName]bool
+	libraries   map[string]uint
+	slots       map[slot]uint
+	owners      map[uint]string
+	next        uint
+}
+
+// Analyze needs one load so all dependencies refer to the same objects.
+func Analyze(pkgs []*packages.Package) Report {
+	p := &project{
+		modules: map[string]bool{}, local: map[*types.Package]bool{},
+		entries: map[*ssa.Function]uint{}, decls: map[*types.Func]*ssa.Function{},
+		libraries: map[string]uint{}, diagnostics: map[*types.TypeName]bool{},
+		slots: map[slot]uint{}, owners: map[uint]string{},
+	}
+	if len(pkgs) == 0 {
+		p.Unsupported = append(p.Unsupported, "no packages")
+		return p.Report
+	}
+	for _, pkg := range pkgs {
+		if pkg == nil || pkg.IllTyped || pkg.Types == nil || pkg.TypesInfo == nil ||
+			len(pkg.Syntax) == 0 || len(pkg.Errors) > 0 || pkg.Fset == nil {
+			p.Unsupported = append(p.Unsupported, "missing or ill-typed package")
+			return p.Report
+		}
+		if pkg.TypesSizes == nil || pkg.TypesSizes.Sizeof(types.Typ[types.Int])*8 != ir.WordBits {
+			p.Unsupported = append(p.Unsupported, "expected 64-bit int")
+			return p.Report
+		}
+		if pkg.Module != nil {
+			p.modules[pkg.Module.Path] = true
+		}
+		p.files = pkg.Fset
+		p.local[pkg.Types] = true
+		p.Packages++
+	}
+	prog, ssapkgs := ssautil.Packages(pkgs, ssa.BuildSerially)
+	prog.Build()
+	for i, pkg := range pkgs {
+		p.addPackage(pkg, guard.At(ssapkgs, i))
+	}
+	p.findStops()
+	for _, fn := range p.order {
+		p.translate(fn)
+	}
+	p.solve()
+	return p.Report
+}
+
+func (p *project) addPackage(pkg *packages.Package, compiled *ssa.Package) {
+	if compiled == nil {
+		p.Unsupported = append(p.Unsupported, "missing SSA for "+pkg.PkgPath)
+		return
+	}
+	p.Initializers++
+	p.add(compiled.Func("init"))
+	for _, f := range pkg.Syntax {
+		p.Files++
+		for _, d := range f.Decls {
+			switch decl := d.(type) {
+			case *ast.FuncDecl:
+				p.Declarations++
+				obj, ok := pkg.TypesInfo.Defs[decl.Name].(*types.Func)
+				if !ok || decl.Body == nil {
+					p.unsupported(decl.Pos(), "missing function definition")
+					continue
+				}
+				fn := compiled.Prog.FuncValue(obj)
+				if decl.Recv == nil && decl.Name.Name == "init" {
+					fn = ssa.EnclosingFunction(compiled, []ast.Node{decl, f})
+				}
+				if fn == nil || fn.Syntax() != decl {
+					p.unsupported(decl.Pos(), "no matching SSA body for %s", decl.Name)
+					continue
+				}
+				p.decls[obj] = fn
+				p.add(fn)
+			case *ast.GenDecl:
+				if decl.Tok == token.TYPE && annotation(decl.Doc, "//goverify:diagnostic") {
+					for _, spec := range decl.Specs {
+						if d, ok := spec.(*ast.TypeSpec); ok && !d.Assign.IsValid() {
+							if obj, ok := pkg.TypesInfo.Defs[d.Name].(*types.TypeName); ok {
+								p.diagnostics[obj] = true
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+func annotation(doc *ast.CommentGroup, text string) bool {
+	if doc != nil {
+		for _, c := range doc.List {
+			if c.Text == text {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (p *project) add(fn *ssa.Function) {
+	guard.Depth()
+	if fn == nil || len(fn.Blocks) == 0 {
+		p.Unsupported = append(p.Unsupported, "missing SSA function body")
+		return
+	}
+	if p.entries[fn] != 0 {
+		return
+	}
+	p.next++
+	p.entries[fn] = p.next
+	p.order = append(p.order, fn)
+	p.Selected = append(p.Selected, fn.String())
+	for _, child := range fn.AnonFuncs {
+		p.Closures++
+		p.add(child)
+	}
+}
+
+func (p *project) unsupported(pos token.Pos, format string, args ...any) {
+	text := fmt.Sprintf("%s: %s", p.files.PositionFor(pos, false), fmt.Sprintf(format, args...))
+	p.Unsupported = append(p.Unsupported, text)
+}
+
+func (p *project) localPath(path string) bool {
+	for m := range p.modules {
+		if path == m || strings.HasPrefix(path, m+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *project) external(name string) uint {
+	if id := p.libraries[name]; id != 0 {
+		return id
+	}
+	p.Free = append(p.Free, name)
+	k := uint(len(p.Free))
+	p.libraries[name] = k
+	return k
+}
+
+// Reassign action IDs after sorting for reproducible audit output.
+func (p *project) sortExternal() {
+	slices.SortFunc(p.Free, cmp.Compare[string])
+	slots := map[uint]uint{}
+	for i, name := range p.Free {
+		slots[p.libraries[name]] = uint(i) + 1
+	}
+	for i, s := range p.Sites {
+		if s.Effect == ir.Foreign || s.Effect == ir.ExternalStep {
+			p.Sites[i].Key = slots[s.Key]
+		}
+	}
+}
