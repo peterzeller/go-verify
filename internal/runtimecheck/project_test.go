@@ -321,3 +321,17 @@ func main(){ratio(map[int]int{1:1})}
 		t.Fatal(r.Open)
 	}
 }
+
+func TestGenericAssertion(t *testing.T) {
+	r := program(t, `
+func get[T any](v any) T {
+	x,ok:=v.(T)
+	if !ok {panic("wrong type")}
+	return x
+}
+func main(){p:=get[*int]((*int)(nil));_=*p}
+`)
+	if !strings.Contains(strings.Join(r.Open, "\n"), "nil load") {
+		t.Fatal(r.Open)
+	}
+}

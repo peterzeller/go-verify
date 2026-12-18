@@ -14,7 +14,7 @@ import (
 )
 
 func width(t types.Type) uint {
-	switch t.Underlying().(*types.Basic).Kind() {
+	switch guard.Basic(t).Kind() {
 	case types.Int, types.Uint, types.Uintptr:
 		return ir.WordBits
 	case types.Uint8, types.Int8:
@@ -30,7 +30,7 @@ func width(t types.Type) uint {
 
 func dataType(t types.Type) term {
 	guard.Depth()
-	switch x := t.Underlying().(type) {
+	switch x := guard.Underlying(t).(type) {
 	case *types.Basic:
 		switch x.Kind() {
 		case types.Bool:
@@ -80,8 +80,18 @@ func floatLit(n uint, c constant.Value) term {
 	return app("Float.ofBits", app("UInt64.ofNat", atom(strconv.FormatUint(math.Float64bits(f), 10))))
 }
 
+func integerLiteral(n constant.Value) term {
+	if n == nil || n.Kind() != constant.Int {
+		guard.Reject("expected an integer literal")
+	}
+	return atom(n.ExactString())
+}
+
 func dataConst(t types.Type, c constant.Value) term {
-	b := t.Underlying().(*types.Basic)
+	if c == nil {
+		guard.Reject("missing constant")
+	}
+	b := guard.Basic(t)
 	switch {
 	case b.Info()&types.IsBoolean != 0:
 		return atom(strconv.FormatBool(constant.BoolVal(c)))
@@ -91,7 +101,7 @@ func dataConst(t types.Type, c constant.Value) term {
 		if constant.Sign(n) < 0 {
 			n = constant.BinaryOp(n, token.ADD, constant.Shift(constant.MakeInt64(1), token.SHL, width(t)))
 		}
-		return app("BitVec.ofNat", nat(width(t)), atom(n.ExactString()))
+		return app("BitVec.ofNat", nat(width(t)), integerLiteral(n))
 	case b.Info()&types.IsString != 0:
 		bytes := constant.StringVal(c)
 		out := atom("([] : Bytes)")
@@ -108,18 +118,18 @@ func dataConst(t types.Type, c constant.Value) term {
 
 func zeroValue(t types.Type) term {
 	guard.Depth()
-	switch t.Underlying().(type) {
+	switch guard.Underlying(t).(type) {
 	case *types.Pointer, *types.Slice, *types.Map:
 		return app("default :", dataType(t))
 	}
-	if st, ok := t.Underlying().(*types.Struct); ok {
+	if st, ok := guard.Underlying(t).(*types.Struct); ok {
 		out := atom("()")
 		for i := st.NumFields() - 1; i >= 0; i-- {
 			out = app("Prod.mk", zeroValue(st.Field(i).Type()), out)
 		}
 		return out
 	}
-	switch t.Underlying().(*types.Basic).Kind() {
+	switch guard.Basic(t).Kind() {
 	case types.Bool:
 		return atom("false")
 	case types.String:
@@ -130,7 +140,7 @@ func zeroValue(t types.Type) term {
 }
 
 func asInt(x term, t types.Type) term {
-	if t.Underlying().(*types.Basic).Info()&types.IsUnsigned != 0 {
+	if guard.Basic(t).Info()&types.IsUnsigned != 0 {
 		return app("Int.ofNat", app("BitVec.toNat", x))
 	}
 	return app("BitVec.toInt", x)
@@ -156,7 +166,7 @@ func binaryValue(op token.Token, t types.Type, a, b term) term {
 		}
 		return pure(eq)
 	}
-	typ := t.Underlying().(*types.Basic)
+	typ := guard.Basic(t)
 	if cmp := comparison[op]; cmp != "" {
 		if typ.Info()&types.IsInteger != 0 {
 			a, b = asInt(a, t), asInt(b, t)
@@ -191,7 +201,7 @@ func binaryValue(op token.Token, t types.Type, a, b term) term {
 }
 
 func sizeOf(t types.Type, x term) term {
-	switch t.Underlying().(type) {
+	switch guard.Underlying(t).(type) {
 	case *types.Slice:
 		return app("Slice.size", x)
 	case *types.Map:
@@ -203,12 +213,17 @@ func sizeOf(t types.Type, x term) term {
 
 func builtin(t types.Type, x ir.ApplyBuiltin) term {
 	a, b := atom("x"), atom("y")
-	arg := x.Args[0].Type
+	args := x.Args
+	binary := x.Op == ir.ComplexOf || x.Op == ir.Maximum || x.Op == ir.SameBits
+	if len(args) == 0 || len(args) > 2 || (len(args) == 2) != binary {
+		guard.Reject("invalid argument count %d for builtin %d", len(args), x.Op)
+	}
+	arg := args[0].Type
 	var result term
 	switch x.Op {
 	case ir.LengthOf:
 		result = pure(app("word", sizeOf(arg, a)))
-		if _, ok := arg.Underlying().(*types.Map); ok {
+		if _, ok := guard.Underlying(arg).(*types.Map); ok {
 			result = app("Expr.guard", app("Dict.borrow", atom("w"), a), app("word", sizeOf(arg, a)))
 		}
 	case ir.CapacityOf:
@@ -222,16 +237,16 @@ func builtin(t types.Type, x ir.ApplyBuiltin) term {
 	case ir.Convert:
 		result = pure(app("BitVec.ofInt", nat(width(t)), asInt(a, arg)))
 	case ir.IsNil:
-		if _, ok := arg.Underlying().(*types.Map); ok {
+		if _, ok := guard.Underlying(arg).(*types.Map); ok {
 			result = pure(app("Dict.nil", a))
-		} else if _, ok := arg.Underlying().(*types.Pointer); ok {
+		} else if _, ok := guard.Underlying(arg).(*types.Pointer); ok {
 			result = pure(app("GV.Ref.nil", a))
 		} else {
 			result = pure(app("Slice.nil", a))
 		}
 	case ir.Maximum:
 		result = pure(app("maxWord", a, b))
-		if arg.Underlying().(*types.Basic).Info()&types.IsUnsigned != 0 {
+		if guard.Basic(arg).Info()&types.IsUnsigned != 0 {
 			result = pure(app("max", a, b))
 		}
 	case ir.SameBits:
@@ -240,7 +255,7 @@ func builtin(t types.Type, x ir.ApplyBuiltin) term {
 			bits = "Float32.toBits"
 		}
 		eq := func(u, v term) term { return app("BEq.beq", app(bits, u), app(bits, v)) }
-		if arg.Underlying().(*types.Basic).Info()&types.IsComplex != 0 {
+		if guard.Basic(arg).Info()&types.IsComplex != 0 {
 			result = pure(app("Bool.and", eq(app("Prod.fst", a), app("Prod.fst", b)), eq(app("Prod.snd", a), app("Prod.snd", b))))
 		} else {
 			result = pure(eq(a, b))
@@ -248,10 +263,10 @@ func builtin(t types.Type, x ir.ApplyBuiltin) term {
 	default:
 		panic(guard.Problem("unhandled builtin"))
 	}
-	if len(x.Args) == 2 {
-		result = bindValue(dataValue(x.Args[1]), b, result)
+	if len(args) == 2 {
+		result = bindValue(dataValue(args[1]), b, result)
 	}
-	return bindValue(dataValue(x.Args[0]), a, result)
+	return bindValue(dataValue(args[0]), a, result)
 }
 
 // All generated binders use disjoint names for inputs, Go locals, and
@@ -259,12 +274,13 @@ func builtin(t types.Type, x ir.ApplyBuiltin) term {
 func sliceTerm(x ir.Reslice, fn string) term {
 	a, b := atom("x"), atom("y")
 	hi := app("Int.ofNat", sizeOf(x.X.Type, a))
-	if x.High != nil {
-		hi = asInt(atom("z"), x.High.Type)
+	high := x.High
+	if high != nil {
+		hi = asInt(atom("z"), high.Type)
 	}
 	r := app(fn, a, asInt(b, x.Low.Type), hi)
-	if x.High != nil {
-		r = bindValue(dataValue(*x.High), atom("z"), r)
+	if high != nil {
+		r = bindValue(dataValue(*high), atom("z"), r)
 	}
 	return bindValue(dataValue(x.X), a, bindValue(dataValue(x.Low), b, r))
 }
@@ -287,7 +303,7 @@ func dataValue(e ir.Value) term {
 		value := a
 		switch x.Op {
 		case token.SUB:
-			if e.Type.Underlying().(*types.Basic).Info()&types.IsComplex != 0 {
+			if guard.Basic(e.Type).Info()&types.IsComplex != 0 {
 				value = app("Prod.mk", app("Neg.neg", app("Prod.fst", a)), app("Neg.neg", app("Prod.snd", a)))
 			} else {
 				value = app("Neg.neg", a)
@@ -309,15 +325,16 @@ func dataValue(e ir.Value) term {
 		return bindValue(left, a, bindValue(right, b, binaryValue(x.Op, x.X.Type, a, b)))
 	case ir.Record:
 		out := pure(atom("()"))
-		for i := len(x.Fields) - 1; i >= 0; i-- {
-			out = app("lift2", atom("Prod.mk"), dataValue(x.Fields[i]), out)
+		fields := x.Fields
+		for i := len(fields) - 1; i >= 0; i-- {
+			out = app("lift2", atom("Prod.mk"), dataValue(fields[i]), out)
 		}
 		return out
 	case ir.Select:
 		return bindValue(dataValue(x.X), a, pure(selectField(a, x.Field)))
 	case ir.Access:
 		var read term
-		switch t := x.X.Type.Underlying().(type) {
+		switch t := guard.Underlying(x.X.Type).(type) {
 		case *types.Map:
 			project := "Prod.fst"
 			if x.Presence {
@@ -331,7 +348,7 @@ func dataValue(e ir.Value) term {
 		}
 		return bindValue(dataValue(x.X), a, bindValue(dataValue(x.Index), b, read))
 	case ir.MakeSlice:
-		elem := e.Type.Underlying().(*types.Slice).Elem()
+		elem := guard.Expect[types.Slice](guard.Underlying(e.Type)).Elem()
 		length := asInt(a, x.Length.Type)
 		capacity := length
 		if x.Capacity != nil {
@@ -353,7 +370,7 @@ func dataValue(e ir.Value) term {
 		return bindValue(dataValue(x.Slice), a, bindValue(dataValue(x.Element), b, view))
 	case ir.Reslice:
 		fn := "subslice"
-		if _, ok := x.X.Type.Underlying().(*types.Basic); ok {
+		if _, ok := guard.Underlying(x.X.Type).(*types.Basic); ok {
 			fn = "byteSlice"
 		}
 		return sliceTerm(x, fn)
@@ -365,15 +382,16 @@ func dataValue(e ir.Value) term {
 		return bindValue(dataValue(x.Root), a, app("deref", atom("w"), a))
 	case ir.StoreUpdate:
 		rhs := dataValue(x.Replacement)
-		if x.Index == nil {
+		key := x.Index
+		if key == nil {
 			return bindValue(dataValue(x.Root), a, bindValue(rhs, b, app("setRef", atom("w"), a, b)))
 		}
 		fn, index := "setMap", b
-		if _, ok := x.Root.Type.Underlying().(*types.Slice); ok {
-			fn, index = "setSlice", asInt(b, x.Index.Type)
+		if _, ok := guard.Underlying(x.Root.Type).(*types.Slice); ok {
+			fn, index = "setSlice", asInt(b, key.Type)
 		}
 		set := app(fn, atom("w"), a, index, atom("z"))
-		return bindValue(dataValue(x.Root), a, bindValue(dataValue(*x.Index), b, bindValue(rhs, atom("z"), set)))
+		return bindValue(dataValue(x.Root), a, bindValue(dataValue(*key), b, bindValue(rhs, atom("z"), set)))
 	case ir.ApplyBuiltin:
 		return builtin(e.Type, x)
 	case ir.Bound:
@@ -383,7 +401,7 @@ func dataValue(e ir.Value) term {
 	case ir.Mathematical:
 		return bindValue(dataValue(x.X), a, pure(asInt(a, x.X.Type)))
 	case ir.Number:
-		return pure(app("Int.ofNat", atom(x.N.ExactString())))
+		return pure(app("Int.ofNat", integerLiteral(x.N)))
 	case ir.MathBinary:
 		fn := arithmetic[x.Op]
 		if x.Op == token.EQL || x.Op == token.NEQ {
@@ -419,6 +437,9 @@ func dataValue(e ir.Value) term {
 		return bindValue(dataValue(x.Arg), a, app("Expr.test", app(bound(x.Predicate).head, a)))
 	case ir.Frame:
 		checks := viewChecks(x.Entry.Type, a, b)
+		if len(checks) == 0 {
+			guard.Reject("frame has no shared resources")
+		}
 		frame := checks[0]
 		for _, cond := range checks[1:] {
 			frame = app("And", frame, cond)
@@ -454,9 +475,10 @@ func (links Links) command(e ir.Cmd) term {
 		return atom("Cmd.reject")
 	case ir.Call:
 		if links != nil {
-			target := links[x.ID]
-			body := lambda(atom("args"), target.Helpers.command(target.Program.Body))
-			return app("@GV.Concrete.link", inputType(target.Program.Contract), outputType(target.Program.Contract), atom("_"), dataValue(x.Args), body, lambda(local(x.Result), command(x.Next)))
+			target := guard.At(links, x.ID)
+			callee := guard.Ptr(target.Program)
+			body := lambda(atom("args"), target.Helpers.command(callee.Body))
+			return app("@GV.Concrete.link", inputType(callee.Contract), outputType(callee.Contract), atom("_"), dataValue(x.Args), body, lambda(local(x.Result), command(x.Next)))
 		}
 		return app("Cmd.call", nat(uint(x.ID)), helper(x.ID), dataValue(x.Args), lambda(local(x.Result), command(x.Next)))
 	case ir.Bind:
@@ -503,7 +525,7 @@ func outputType(p *ir.Contract) term {
 		out = tupleType(results)
 	}
 	if p.Writable() {
-		out = app("Prod", out, app("Prod", dataType(ps.At(p.WriteParam()).Type()), atom("Unit")))
+		out = app("Prod", out, app("Prod", dataType(guard.Var(ps, p.WriteParam()).Type()), atom("Unit")))
 	}
 	return out
 }
@@ -525,7 +547,7 @@ func contract(b *strings.Builder, p *ir.Contract) {
 		}
 	}
 	for _, access := range p.Borrows {
-		typ := ps.At(access.Param).Type()
+		typ := guard.Var(ps, access.Param).Type()
 		root := selectField(atom("args"), access.Param)
 		if len(access.Fields) > 0 {
 			borrow = app("And", readPath(typ, root, access.Fields), borrow)
@@ -544,8 +566,8 @@ func contract(b *strings.Builder, p *ir.Contract) {
 			}
 			lo := asInt(app("eval", dataValue(view.Low)), view.Low.Type)
 			hi := app("Int.ofNat", sizeOf(view.X.Type, root))
-			if view.High != nil {
-				hi = asInt(app("eval", dataValue(*view.High)), view.High.Type)
+			if high := view.High; high != nil {
+				hi = asInt(app("eval", dataValue(*high)), high.Type)
 			}
 			args = append(args, lo, hi)
 		}
@@ -560,6 +582,9 @@ func contract(b *strings.Builder, p *ir.Contract) {
 }
 
 func Module(p *ir.Program) string {
+	if p == nil {
+		guard.Reject("missing Lean program")
+	}
 	var b strings.Builder
 	b.WriteString("-- Generated by go-verify. Edit your theorem in proofs/.\nimport GoVerify\nopen GV\n\n")
 	for id, c := range p.Helpers {
@@ -590,6 +615,9 @@ func Module(p *ir.Program) string {
 // Runnable imports the same program as the proof. Only direct calls need
 // specialization because a concrete run cannot consult an arbitrary oracle.
 func Runnable(p *ir.Program, links Links) string {
+	if p == nil {
+		guard.Reject("missing executable program")
+	}
 	var b strings.Builder
 	b.WriteString("import Runner\n")
 	b.WriteString(Module(p))

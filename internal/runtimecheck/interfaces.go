@@ -79,6 +79,11 @@ func (f *function) extract(e *ssa.Extract) {
 	for _, use := range *refs {
 		if flag, ok := use.(*ssa.Extract); ok && flag.Tuple == a && flag.Index == 1 {
 			x := f.observe(e)
+			// A type parameter has an interface constraint, but the
+			// instantiated result can still be a nil pointer or a zero.
+			if _, generic := types.Unalias(a.AssertedType).(*types.TypeParam); generic {
+				return
+			}
 			if _, iface := a.AssertedType.Underlying().(*types.Interface); iface {
 				f.when[x] = implication{f.observe(flag), false, ir.Fact{Test: ir.Different, X: x, Y: zero}}
 				return
