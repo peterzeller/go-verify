@@ -277,6 +277,8 @@ GitHub Actions runs `go vet` and the full test suite on pull requests and pushes
 
 Three jobs run concurrently. Two select groups of expensive top-level tests. The third runs `go vet` and every test outside those groups, including new tests. The **Go and Lean tests** check requires all three to pass. To rebalance the groups, use the elapsed times in the verbose test logs and keep the two selectors disjoint. The same tests run locally with the commands below.
 
+Each job summary shows the root package's test time and how much of it was spent waiting for Lean. This includes failed proof attempts, model startup and model requests. Idle time between requests is excluded. To get the same Markdown report locally, run `GOVERIFY_TIMINGS=timings.md go test -count=1 -timeout 30m .`. The report replaces the specified file.
+
 ```sh
 go vet ./...
 go test -short ./...

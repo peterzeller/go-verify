@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 )
 
 // A separate module checks the expected type independently of the proof
@@ -29,12 +30,18 @@ type checker struct {
 	checked   map[string][]string
 }
 
+// TestMain can collect elapsed times without wrapping the Lean executable
+// or changing how failures, timeouts and worker shutdown are handled.
+var recordLeanTime = func(stage string, start time.Time) {}
+
 func compile(dir, mod string, status int, imports ...string) {
 	cmd := exec.Command("lean", "-o", mod+".olean", mod+".lean")
 	cmd.Dir = dir
 	paths := append([]string{dir}, imports...)
 	cmd.Env = append(os.Environ(), "LEAN_PATH="+strings.Join(paths, string(os.PathListSeparator)))
+	start := time.Now()
 	out, err := cmd.CombinedOutput()
+	recordLeanTime(mod+".lean", start)
 	if err != nil {
 		var ex *exec.ExitError
 		if !errors.As(err, &ex) || ex.ExitCode() != 1 {

@@ -56,7 +56,7 @@ jobs:
             remaining) filter=(-skip "^($buffers|$execution)$") ;;
             *) exit 1 ;;
           esac
-          go test -count=1 -timeout 30m -v "${filter[@]}" ./...
+          GOVERIFY_TIMINGS="$GITHUB_STEP_SUMMARY" go test -count=1 -timeout 30m -v "${filter[@]}" ./...
 
   # Preserve the original check name for branch protection.
   test:
