@@ -1,6 +1,10 @@
 package lean
 
-import "go/types"
+import (
+	"go/types"
+
+	"github.com/peterzeller/go-verify/internal/guard"
+)
 
 func resourceName(t types.Type) string {
 	switch t.Underlying().(type) {
@@ -11,13 +15,14 @@ func resourceName(t types.Type) string {
 	case *types.Slice:
 		return "Slice"
 	}
-	panic("expected a shared resource")
+	panic(guard.Problem("expected a shared resource"))
 }
 
 // A missing parent pointer supplies no child share. This is a predicate
 // over entry snapshots, independent of permission to dereference the parent.
 // Actual accesses still use deref and the usual bounds and permission guards.
 func readPath(t types.Type, root term, fields []int) term {
+	guard.Depth()
 	if len(fields) == 0 {
 		return app(resourceName(t)+".borrow", atom("w"), root)
 	}
@@ -32,6 +37,7 @@ func readPath(t types.Type, root term, fields []int) term {
 // Preserve resource identities and view bounds even when other fields
 // change. This is also the frame invariant on a writable loop back edge.
 func viewChecks(t types.Type, a, b term) []term {
+	guard.Depth()
 	var checks []term
 	switch u := t.Underlying().(type) {
 	case *types.Struct:

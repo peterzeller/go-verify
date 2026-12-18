@@ -3,9 +3,12 @@ package main
 import (
 	"go/token"
 	"go/types"
+
+	"github.com/peterzeller/go-verify/internal/guard"
 )
 
 func (s *source) matches(sf *specFile, r *typeRef, t types.Type) bool {
+	guard.Depth()
 	if r == nil {
 		return false
 	}
@@ -45,6 +48,7 @@ func checkDataType(t types.Type, pos token.Position, container bool) {
 }
 
 func checkType(t types.Type, pos token.Position, container bool, stack map[types.Type]bool) {
+	guard.Depth()
 	u := t.Underlying()
 	if stack[u] {
 		fail(unsupported, pos, "recursive data type %s", t)
@@ -85,6 +89,7 @@ func checkType(t types.Type, pos token.Position, container bool, stack map[types
 
 // Call only after checkDataType has established a finite shape.
 func hasResource(t types.Type) bool {
+	guard.Depth()
 	switch u := t.Underlying().(type) {
 	case *types.Map, *types.Slice, *types.Pointer:
 		return true

@@ -159,8 +159,9 @@ func (p *Process) exchange(req, response any) error {
 	if err := p.send.Encode(req); err != nil {
 		return err
 	}
+	reader := p.out
 	for {
-		line, err := p.out.ReadString('\n')
+		line, err := reader.ReadString('\n')
 		if err != nil {
 			return fmt.Errorf("worker stopped: %w", err)
 		}

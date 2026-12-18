@@ -54,17 +54,24 @@ func loadBuild(root string, mode packages.LoadMode, patterns []string) []*packag
 }
 
 func inModule(dir string) bool {
+	_, ok := ancestor(dir, "go.mod", "go.work")
+	return ok
+}
+
+// Walk a cleaned absolute path, stopping when its parent is no shorter.
+func ancestor(dir string, names ...string) (string, bool) {
+	dir = filepath.Clean(dir)
 	for {
-		for _, name := range []string{"go.mod", "go.work"} {
+		for _, name := range names {
 			if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
-				return true
+				return dir, true
 			} else if !os.IsNotExist(err) {
 				must(err)
 			}
 		}
 		parent := filepath.Dir(dir)
-		if parent == dir {
-			return false
+		if len(parent) >= len(dir) {
+			return "", false
 		}
 		dir = parent
 	}

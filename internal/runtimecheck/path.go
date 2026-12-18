@@ -25,6 +25,9 @@ func (p *project) localFn(fn *ssa.Function) *ssa.Function {
 
 func (p *project) terminates(b *ssa.BasicBlock) bool {
 	for _, ins := range b.Instrs {
+		if _, ok := ins.(*ssa.Panic); ok {
+			return true
+		}
 		if call, ok := ins.(*ssa.Call); ok && p.stops[p.localFn(call.Call.StaticCallee())] {
 			return true
 		}
@@ -119,6 +122,23 @@ func (f *function) after(ins ssa.Instruction) facts {
 	return nil
 }
 
+// A panic leaves the normal control-flow graph. Excluding such edges can
+// reveal a unique predecessor even where the type checker cannot know
+// that a call on an error path never returns.
+func (p *project) predecessor(b *ssa.BasicBlock) *ssa.BasicBlock {
+	var pred *ssa.BasicBlock
+	for _, prev := range b.Preds {
+		if p.terminates(prev) {
+			continue
+		}
+		if pred != nil || b.Dominates(prev) {
+			return nil
+		}
+		pred = prev
+	}
+	return pred
+}
+
 // Conditions mention only immutable SSA names. A comparison on a load
 // applies to that snapshot, not to an arbitrary later load at the same
 // address. A discarded edge must end in a structurally non-returning call.
@@ -134,23 +154,17 @@ func (f *function) conditions(block *ssa.BasicBlock) facts {
 				out = append(out, f.after(ins)...)
 			}
 		}
-		var pred *ssa.BasicBlock
-		for _, prev := range b.Preds {
-			if f.terminates(prev) {
-				continue
-			}
-			if pred != nil {
-				pred = nil
-				break
-			}
-			pred = prev
-		}
+		pred := f.predecessor(b)
 		if pred != nil && len(pred.Succs) == 2 && len(pred.Instrs) > 0 {
 			if test, ok := pred.Instrs[len(pred.Instrs)-1].(*ssa.If); ok {
 				out = append(out, f.branch(test.Cond, pred.Succs[0] == b)...)
 			}
 		}
-		b = b.Idom()
+		if pred != nil {
+			b = pred
+		} else {
+			b = b.Idom()
+		}
 	}
 	return out
 }
@@ -194,6 +208,19 @@ func (f *function) branch(v ssa.Value, yes bool) facts {
 	return facts{{Test: ir.Equal, X: f.observe(v), Y: zero}}
 }
 
+func (f *function) edge(from, to *ssa.BasicBlock) facts {
+	out := f.conditions(from)
+	for _, ins := range from.Instrs {
+		out = append(out, f.after(ins)...)
+	}
+	if len(from.Succs) == 2 && len(from.Instrs) > 0 {
+		if test, ok := from.Instrs[len(from.Instrs)-1].(*ssa.If); ok {
+			out = append(out, f.branch(test.Cond, from.Succs[0] == to)...)
+		}
+	}
+	return out
+}
+
 func (f *function) phi(x *ssa.Phi) {
 	if !nullable(x.Type()) {
 		return
@@ -203,15 +230,7 @@ func (f *function) phi(x *ssa.Phi) {
 	saved := f.path
 	for i, v := range x.Edges {
 		prev := guard.At(x.Block().Preds, i)
-		f.path = f.conditions(prev)
-		for _, ins := range prev.Instrs {
-			f.path = append(f.path, f.after(ins)...)
-		}
-		if len(prev.Succs) == 2 && len(prev.Instrs) > 0 {
-			if test, ok := prev.Instrs[len(prev.Instrs)-1].(*ssa.If); ok {
-				f.path = append(f.path, f.branch(test.Cond, prev.Succs[0] == x.Block())...)
-			}
-		}
+		f.path = f.edge(prev, x.Block())
 		f.publish(key, f.observe(v), "value at merge")
 	}
 	f.path = saved
@@ -263,6 +282,9 @@ func (f *function) propagate(callee *ssa.Function) {
 }
 
 func (f *function) panic(x *ssa.Panic) {
+	if !x.Pos().IsValid() && f.protocol[f.fn] && (x.Block().Comment == "yield-invalid" || x.Block().Comment == "rangefunc.resume.busy") {
+		return
+	}
 	if boxed, ok := x.X.(*ssa.MakeInterface); ok {
 		if t, ok := boxed.X.Type().(*types.Named); ok && f.diagnostics[t.Obj()] {
 			if !f.catches {

@@ -30,6 +30,8 @@ type register struct {
 }
 
 type function struct {
+	same map[ssa.Value]ssa.Value
+	when map[ir.Observation]implication
 	*project
 	fn        *ssa.Function
 	scope     string
@@ -43,7 +45,7 @@ type function struct {
 }
 
 func (p *project) translate(fn *ssa.Function) {
-	f := &function{
+	f := &function{when: map[ir.Observation]implication{},
 		project: p, fn: fn, scope: fn.String(), registers: map[register]ir.Observation{},
 		basis: map[ir.Observation]facts{}, regions: map[*ssa.BasicBlock]uint{}, node: p.entries[fn],
 	}
@@ -57,6 +59,7 @@ func (p *project) translate(fn *ssa.Function) {
 			f.origin(v, slot{capture, fn, i})
 		}
 	}
+	f.snapshots()
 	f.loops()
 	for _, b := range fn.Blocks {
 		f.node = f.region(b)
@@ -71,7 +74,7 @@ func (p *project) translate(fn *ssa.Function) {
 			}
 		}
 	}
-	if fn.Parent() == nil && (fn.Name() == "init" || fn.Name() == "main" && fn.Pkg.Pkg.Name() == "main") {
+	if fn.Parent() == nil && (p.public[fn] || fn.Name() == "init" || fn.Name() == "main" && fn.Pkg.Pkg.Name() == "main") {
 		f.current = nil
 		f.node = p.entries[fn]
 		f.path = facts{f.receives(slot{raises, fn, 0}, zero)}
@@ -95,6 +98,11 @@ func (f *function) receives(k slot, x ir.Observation) ir.Fact {
 }
 
 func (f *function) origin(v ssa.Value, k slot) {
+	// A copied register may have earlier uses before this store. Do
+	// not let a path-specific origin refine its original definition.
+	if f.canonical(v) != v {
+		return
+	}
 	x := f.reg(v, value)
 	f.basis[x] = append(f.basis[x], f.receives(k, x))
 }
@@ -104,7 +112,7 @@ func (f *function) publish(k slot, x ir.Observation, detail string) {
 }
 
 func (f *function) reg(v ssa.Value, what property) ir.Observation {
-	k := register{v, what}
+	k := register{f.canonical(v), what}
 	if r, ok := f.registers[k]; ok {
 		return r
 	}
@@ -118,6 +126,7 @@ func (f *function) observe(v ssa.Value) ir.Observation {
 	if v == nil {
 		return zero
 	}
+	v = f.canonical(v)
 	switch x := v.(type) {
 	case *ssa.Const:
 		if x.IsNil() {
@@ -190,6 +199,7 @@ func (f *function) size(v ssa.Value, what property) ir.Observation {
 	if n, ok := arraySize(v); ok {
 		return ir.Literal(n)
 	}
+	v = f.canonical(v)
 	switch x := v.(type) {
 	case *ssa.Const:
 		if x.IsNil() {
@@ -237,6 +247,9 @@ func (f *function) site(s ir.Site) {
 	s.Guards = slices.Clone(f.path)
 	for _, r := range []ir.Observation{s.X, s.Y, s.Z} {
 		s.Guards = append(s.Guards, f.basis[r]...)
+		if implication, ok := f.when[r]; ok && f.path.nonzero(implication.condition) {
+			s.Guards = append(s.Guards, implication.fact)
+		}
 	}
 	f.Sites = append(f.Sites, s)
 }
@@ -251,7 +264,11 @@ func (f *function) err(ins ssa.Instruction, detail string) {
 
 func (f *function) instruction(ins ssa.Instruction) {
 	switch x := ins.(type) {
-	case *ssa.Alloc, *ssa.DebugRef, *ssa.Extract, *ssa.Field, *ssa.If, *ssa.Jump, *ssa.MakeInterface,
+	case *ssa.Extract:
+		f.extract(x)
+	case *ssa.MakeInterface:
+		f.box(x)
+	case *ssa.Alloc, *ssa.DebugRef, *ssa.Field, *ssa.If, *ssa.Jump,
 		*ssa.ChangeInterface, *ssa.ChangeType, *ssa.Next, *ssa.Range, *ssa.RunDefers, *ssa.MakeMap:
 		// No partial primitive. Inputs are distinct SSA instructions.
 	case *ssa.Convert:
@@ -263,11 +280,28 @@ func (f *function) instruction(ins ssa.Instruction) {
 	case *ssa.UnOp:
 		if x.Op == token.MUL {
 			f.check(ir.Dereference, x.X, "nil load")
+			if a, ok := x.X.(*ssa.FieldAddr); ok {
+				if key, ok := f.members[f.fieldOf(a)]; ok {
+					f.origin(x, key)
+				}
+			}
+			addr := f.original(x.X)
+			if f.store[addr] != nil {
+				f.origin(x, slot{storage, addr, 0})
+			}
 		} else if x.Op == token.ARROW {
 			f.err(ins, "channel receive")
 		}
 	case *ssa.Store:
 		f.check(ir.Dereference, x.Addr, "nil store")
+		if a, ok := x.Addr.(*ssa.FieldAddr); ok {
+			if key, ok := f.members[f.fieldOf(a)]; ok {
+				f.publish(key, f.observe(x.Val), "field store")
+			}
+		}
+		if f.store[x.Addr] == x {
+			f.publish(slot{storage, x.Addr, 0}, f.observe(x.Val), "captured value")
+		}
 	case *ssa.IndexAddr:
 		f.index(x.X, x.Index)
 	case *ssa.Index:

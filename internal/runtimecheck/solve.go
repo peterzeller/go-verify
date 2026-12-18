@@ -19,6 +19,8 @@ const (
 	normal
 	raises
 	storage
+	payload
+	member
 )
 
 type slot struct {
@@ -41,20 +43,20 @@ type facts []ir.Fact
 var zero = ir.Literal(0)
 var one = ir.Literal(1)
 
-func (fs facts) less(x, y ir.Observation) bool {
+func (fs facts) directLess(x, y ir.Observation) bool {
 	if x.Reg == 0 && y.Reg == 0 {
 		return x.Num < y.Num
 	}
 	return slices.Contains(fs, ir.Fact{Test: ir.Less, X: x, Y: y})
 }
 
-func (fs facts) atMost(x, y ir.Observation) bool {
-	return x == y || fs.less(x, y) || slices.Contains(fs, ir.Fact{Test: ir.AtMost, X: x, Y: y}) ||
+func (fs facts) directAtMost(x, y ir.Observation) bool {
+	return x == y || fs.directLess(x, y) || slices.Contains(fs, ir.Fact{Test: ir.AtMost, X: x, Y: y}) ||
 		slices.Contains(fs, ir.Fact{Test: ir.Equal, X: x, Y: y}) || slices.Contains(fs, ir.Fact{Test: ir.Equal, X: y, Y: x})
 }
 
 func (fs facts) nonzero(x ir.Observation) bool {
-	if fs.less(zero, x) || fs.less(x, zero) ||
+	if fs.directLess(zero, x) || fs.directLess(x, zero) ||
 		slices.Contains(fs, ir.Fact{Test: ir.Different, X: x, Y: zero}) ||
 		slices.Contains(fs, ir.Fact{Test: ir.Different, X: zero, Y: x}) {
 		return true
@@ -65,6 +67,39 @@ func (fs facts) nonzero(x ir.Observation) bool {
 		}
 	}
 	return false
+}
+
+func (fs facts) through(x, y, a, b ir.Observation) bool {
+	return x == a && fs.directLess(b, y) || b == y && fs.directLess(x, a)
+}
+
+func (fs facts) less(x, y ir.Observation) bool {
+	if fs.directLess(x, y) || x == zero && fs.directAtMost(x, y) && fs.nonzero(y) {
+		return true
+	}
+	for _, f := range fs {
+		switch f.Test {
+		case ir.Less:
+			if fs.directAtMost(x, f.X) && fs.directAtMost(f.Y, y) {
+				return true
+			}
+		case ir.AtMost, ir.Equal:
+			if fs.through(x, y, f.X, f.Y) || f.Test == ir.Equal && fs.through(x, y, f.Y, f.X) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (fs facts) atMost(x, y ir.Observation) bool {
+	if fs.directAtMost(x, y) || fs.less(x, y) {
+		return true
+	}
+	if x.Reg == 0 {
+		return x.Num > math.MinInt64 && fs.less(ir.Literal(x.Num-1), y)
+	}
+	return y.Reg == 0 && y.Num < math.MaxInt64 && fs.less(x, ir.Literal(y.Num+1))
 }
 
 func (fs facts) limited() bool {
@@ -97,6 +132,8 @@ func (fs facts) supports(s ir.Site) bool {
 		return s.Key < s.Node || fs.limited()
 	case ir.Nest:
 		return s.Key < s.Node
+	case ir.Decrease:
+		return fs.atMost(zero, s.Y) && fs.less(s.Y, s.X)
 	case ir.Increment:
 		return fs.atMost(s.X, ir.Literal(math.MaxInt64))
 	case ir.Foreign, ir.ExternalStep, ir.RangeStep, ir.Decrement, ir.Halve:

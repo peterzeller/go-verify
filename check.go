@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/peterzeller/go-verify/internal/guard"
 )
 
 // A separate module checks the expected type independently of the proof
@@ -89,9 +91,14 @@ func installLibrary(dir string) {
 // Clean checks use a separate directory for each theorem. Integration
 // tests can supply an isolated Lake workspace for each mutation.
 func (c *checker) proofWorkspace(name string) (string, func(string, int)) {
-	if c.workspace != nil {
-		return c.workspace(name)
+	workspace := c.workspace
+	if workspace == nil {
+		workspace = func(string) (string, func(string, int)) { return c.cleanWorkspace() }
 	}
+	return workspace(name)
+}
+
+func (c *checker) cleanWorkspace() (string, func(string, int)) {
 	if c.tmp == "" {
 		dir, err := os.MkdirTemp("", "go-verify-")
 		must(err)
@@ -162,6 +169,7 @@ func (c *checker) verifyInput(p *proofInput) {
 }
 
 func (c *checker) check(name string) []string {
+	guard.Depth()
 	if c.visiting[name] {
 		fail(unsupported, token.Position{}, "cyclic helper dependency at %s", name)
 	}

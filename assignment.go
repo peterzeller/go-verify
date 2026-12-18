@@ -6,6 +6,7 @@ import (
 	"go/types"
 	"slices"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
@@ -20,23 +21,19 @@ type destination struct {
 
 func (v *valueBuilder) destination(lhs ast.Expr, env valueEnv) destination {
 	var d destination
-	base := ast.Unparen(lhs)
-	if _, field := base.(*ast.SelectorExpr); field && hasResource(v.info.TypeOf(base)) {
-		v.reject(base, "replacing a field containing shared resources")
+	base, fields := fieldPath(lhs)
+	if len(fields) > 0 && hasResource(v.info.TypeOf(ast.Unparen(lhs))) {
+		v.reject(lhs, "replacing a field containing shared resources")
 	}
-	for {
-		field, ok := base.(*ast.SelectorExpr)
-		if !ok {
-			break
-		}
+	for _, field := range fields {
 		sel := v.info.Selections[field]
 		if sel == nil || sel.Kind() != types.FieldVal || len(sel.Index()) != 1 {
 			v.reject(field, "expected direct field")
 		}
 		d.fields = append(d.fields, sel.Index()[0])
-		base = ast.Unparen(field.X)
-		if _, ptr := v.info.TypeOf(base).Underlying().(*types.Pointer); ptr {
-			id, direct := base.(*ast.Ident)
+		parent := ast.Unparen(field.X)
+		if _, ptr := v.info.TypeOf(parent).Underlying().(*types.Pointer); ptr {
+			id, direct := parent.(*ast.Ident)
 			if !direct || v.writable == nil || v.info.ObjectOf(id) != v.writable {
 				v.reject(field, "pointer field update requires borrows write on the direct parameter")
 			}
@@ -115,6 +112,7 @@ func (v *valueBuilder) store(d destination, op token.Token, rhs ir.Value, env va
 }
 
 func replaceFields(orig ir.Value, path []int, rhs ir.Value) ir.Value {
+	guard.Depth()
 	if len(path) == 0 {
 		return rhs
 	}
@@ -167,6 +165,7 @@ func (v *valueBuilder) parallel(lhs []ast.Expr, op token.Token, rhs []ast.Expr, 
 
 	var store func(int, []ir.Value) ir.Cmd
 	store = func(i int, values []ir.Value) ir.Cmd {
+		guard.Depth()
 		if i == len(targets) {
 			return next()
 		}

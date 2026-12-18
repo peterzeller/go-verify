@@ -13,6 +13,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/lean"
 	"github.com/peterzeller/go-verify/internal/property"
 )
@@ -53,6 +54,7 @@ func (v *invocation) startModel(name string) *property.Process {
 }
 
 func (s *source) linkHelpers(a artifact, path map[string]bool) lean.Links {
+	guard.Depth()
 	name := a.binding.name
 	if path[name] {
 		fail(unsupported, s.pos(a.binding.fn), "recursive helper %s in concrete execution", name)
@@ -113,7 +115,10 @@ func (t *testRun) compare(o *observation) {
 	// target Go function or use its result to fill in the model's output.
 	choices := []uint64{0}
 	deadline := time.Now().Add(t.timeout)
-	for {
+	// Every replay starts from scratch. Bound the total work even if a
+	// malformed worker keeps requesting the same allocation.
+	const maxReplays = 4096
+	for range maxReplays {
 		var m modelReply
 		start := time.Now()
 		err := t.leanWorker.Exchange(append(choices, o.Input...), &m, time.Until(deadline))
@@ -138,6 +143,7 @@ func (t *testRun) compare(o *observation) {
 		choices[0]++
 		choices = append(choices, layout, need, capacity)
 	}
+	o.incomplete = "slice growth exceeds the differential replay budget"
 }
 
 func compareObservation(o *observation, m modelReply) {

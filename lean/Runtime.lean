@@ -79,6 +79,7 @@ inductive Iteration where
   | finite -- a Go range with a finite source
   | external (id : Nat) -- a progress contract on a library iterator
   | increment (bound : Atom)
+  | decrease (before after : Atom)
   | decrement
   | halve
   | unchecked
@@ -147,13 +148,15 @@ def falling (n : Word) : Word := n - (9223372036854775808 : Word)
 def Iteration.active (ρ : Env) (r : Word) : Iteration → Prop
   | .finite | .external .. => r.toNat > 0
   | .increment bound => (rising r).toInt < bound.read ρ
+  | .decrease before _ => before.read ρ = r.toNat
   | .decrement => (falling r).toInt ≥ 0
   | .halve => (falling r).toInt > 0
   | .unchecked => True
 
-def Iteration.advance (r : Word) : Iteration → Word
+def Iteration.advance (ρ : Env) (r : Word) : Iteration → Word
   | .finite | .external .. => r - 1
   | .increment _ => BitVec.ofInt 64 (9223372036854775807 - (rising r + 1).toInt)
+  | .decrease _ after => BitVec.ofNat 64 (after.read ρ).toNat
   | .decrement => falling (falling r - 1)
   | .halve => falling (BitVec.ofInt 64 ((falling r).toInt / 2))
   | .unchecked => r
@@ -168,7 +171,7 @@ def proceed (s : Frame) (c : Choice) : LoopResult Frame Unit :=
   match c.site.act with
   | .call dst => .step ⟨dst, s.depth + 1, c.initial⟩
   | .nest dst => .step ⟨dst, s.depth, c.initial⟩
-  | .again it => .step {s with remaining := it.advance s.remaining}
+  | .again it => .step {s with remaining := it.advance c.values s.remaining}
   | _ => .stop s
 
 open scoped Classical in
@@ -264,13 +267,13 @@ structure Context (gs : List Fact) (ρ : Env) (depth : Nat) (h : History) : Prop
 -- The certificate checker only needs a small fragment of arithmetic.
 -- Implication rules here are about comparisons, never about recognizing
 -- names of variables, functions or positions in the source.
-def lt (gs : List Fact) (x y : Atom) : Bool :=
+def directLt (gs : List Fact) (x y : Atom) : Bool :=
   match x, y with
   | .num a, .num b => decide (a < b)
   | _, _ => decide (Fact.lt x y ∈ gs)
 
-def le (gs : List Fact) (x y : Atom) : Bool :=
-  decide (x = y) || lt gs x y || decide (Fact.le x y ∈ gs) ||
+def directLe (gs : List Fact) (x y : Atom) : Bool :=
+  decide (x = y) || directLt gs x y || decide (Fact.le x y ∈ gs) ||
     decide (Fact.eq x y ∈ gs) || decide (Fact.eq y x ∈ gs)
 
 def transfers (x : Atom) : Fact → Bool
@@ -278,9 +281,33 @@ def transfers (x : Atom) : Fact → Bool
   | _ => false
 
 def nonzero (gs : List Fact) (x : Atom) : Bool :=
-  lt gs (.num 0) x || lt gs x (.num 0) ||
+  directLt gs (.num 0) x || directLt gs x (.num 0) ||
     decide (Fact.ne x (.num 0) ∈ gs) || decide (Fact.ne (.num 0) x ∈ gs) ||
     gs.any (transfers x)
+
+-- Transferring a bound through one known comparison is enough for common
+-- guards such as len(xs) == 1, i < len(xs) ≤ cap(xs), and nonempty slices.
+def through (gs : List Fact) (x y a b : Atom) : Bool :=
+  (decide (x = a) && directLt gs b y) || (decide (b = y) && directLt gs x a)
+
+def via (gs : List Fact) (x y : Atom) : Fact → Bool
+  | .lt a b => directLe gs x a && directLe gs b y
+  | .le a b => through gs x y a b
+  | .eq a b => through gs x y a b || through gs x y b a
+  | _ => false
+
+def lt (gs : List Fact) (x y : Atom) : Bool :=
+  directLt gs x y ||
+    (decide (x = .num 0) && directLe gs x y && nonzero gs y) ||
+    gs.any (via gs x y)
+
+def discrete (gs : List Fact) : Atom → Atom → Bool
+  | .num i, y => lt gs (.num (i - 1)) y
+  | x, .num i => lt gs x (.num (i + 1))
+  | _, _ => false
+
+def le (gs : List Fact) (x y : Atom) : Bool :=
+  directLe gs x y || lt gs x y || discrete gs x y
 
 def bounded : Fact → Bool
   | .depthBelow n => decide (n ≤ depthLimit)
@@ -297,6 +324,7 @@ def operation (gs : List Fact) : Op → Bool
 
 def iteration (gs : List Fact) : Iteration → Bool
   | .increment bound => le gs bound (.num 9223372036854775807)
+  | .decrease before after => le gs (.num 0) after && lt gs after before
   | .unchecked => false
   | _ => true
 
@@ -313,18 +341,18 @@ def site (e : Site) : Bool := nonzero e.guards (.num 0) || effect e
 
 variable {gs : List Fact} {ρ : Env} {depth : Nat} {h : History} {x y : Atom}
 
-theorem Context.lt_sound (ctx : Context gs ρ depth h) (p : lt gs x y) :
+theorem Context.directLt_sound (ctx : Context gs ρ depth h) (p : directLt gs x y) :
     x.read ρ < y.read ρ := by
-  cases x <;> cases y <;> simp only [lt, decide_eq_true_eq] at p
+  cases x <;> cases y <;> simp only [directLt, decide_eq_true_eq] at p
   · exact p
   all_goals exact ctx.facts _ p
 
-theorem Context.le_sound (ctx : Context gs ρ depth h) (p : le gs x y) :
+theorem Context.directLe_sound (ctx : Context gs ρ depth h) (p : directLe gs x y) :
     x.read ρ ≤ y.read ρ := by
-  simp only [le, Bool.or_eq_true, decide_eq_true_eq] at p
+  simp only [directLe, Bool.or_eq_true, decide_eq_true_eq] at p
   rcases p with (((rfl | hLess) | hLe) | hEq) | hEq
   · exact Int.le_refl _
-  · exact Int.le_of_lt (ctx.lt_sound hLess)
+  · exact Int.le_of_lt (ctx.directLt_sound hLess)
   · exact ctx.facts _ hLe
   · have hEqual : x.read ρ = y.read ρ := ctx.facts _ hEq
     exact hEqual ▸ Int.le_refl _
@@ -335,9 +363,9 @@ theorem Context.nonzero_sound (ctx : Context gs ρ depth h) (p : nonzero gs x) :
     x.read ρ ≠ 0 := by
   simp only [nonzero, Bool.or_eq_true, decide_eq_true_eq, List.any_eq_true] at p
   rcases p with (((hPos | hNeg) | hNe) | hNe) | ⟨g, hGuard, hTransfer⟩
-  · have hPositive : 0 < x.read ρ := ctx.lt_sound hPos
+  · have hPositive : 0 < x.read ρ := ctx.directLt_sound hPos
     exact Int.ne_of_gt hPositive
-  · have hNegative : x.read ρ < 0 := ctx.lt_sound hNeg
+  · have hNegative : x.read ρ < 0 := ctx.directLt_sound hNeg
     exact Int.ne_of_lt hNegative
   · exact ctx.facts _ hNe
   · have hRev : (0 : Int) ≠ x.read ρ := ctx.facts _ hNe
@@ -346,6 +374,52 @@ theorem Context.nonzero_sound (ctx : Context gs ρ depth h) (p : nonzero gs x) :
   case fromSlot k v =>
     have hRead : v.read ρ ≠ 0 ∨ h k := ctx.facts _ hGuard
     exact hTransfer ▸ hRead.resolve_right (ctx.clean k)
+
+theorem Context.through_sound (ctx : Context gs ρ depth h) {a b : Atom}
+    (hBound : a.read ρ ≤ b.read ρ) (p : through gs x y a b) : x.read ρ < y.read ρ := by
+  simp only [through, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at p
+  rcases p with ⟨rfl, hRight⟩ | ⟨rfl, hLeft⟩
+  · exact Int.lt_of_le_of_lt hBound (ctx.directLt_sound hRight)
+  · exact Int.lt_of_lt_of_le (ctx.directLt_sound hLeft) hBound
+
+theorem Context.via_sound (ctx : Context gs ρ depth h) {g : Fact}
+    (hg : g ∈ gs) (p : via gs x y g) : x.read ρ < y.read ρ := by
+  cases g <;> simp only [via, Bool.and_eq_true, Bool.or_eq_true, Bool.false_eq_true] at p
+  case lt a b =>
+    have hMiddle : a.read ρ < b.read ρ := ctx.facts _ hg
+    have hLeft := Int.lt_of_le_of_lt (ctx.directLe_sound p.1) hMiddle
+    exact Int.lt_of_lt_of_le hLeft (ctx.directLe_sound p.2)
+  case le a b =>
+    have hMiddle : a.read ρ ≤ b.read ρ := ctx.facts _ hg
+    exact ctx.through_sound hMiddle p
+  case eq a b =>
+    have hSame : a.read ρ = b.read ρ := ctx.facts _ hg
+    have hForward : a.read ρ ≤ b.read ρ := by omega
+    have hReverse : b.read ρ ≤ a.read ρ := by omega
+    exact p.elim (ctx.through_sound hForward) (ctx.through_sound hReverse)
+
+theorem Context.lt_sound (ctx : Context gs ρ depth h) (p : lt gs x y) :
+    x.read ρ < y.read ρ := by
+  simp only [lt, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at p
+  rcases p with (hDirect | ⟨⟨rfl, hLe⟩, hNe⟩) | ⟨g, hg, hVia⟩
+  · exact ctx.directLt_sound hDirect
+  · have hNonnegative : 0 ≤ y.read ρ := ctx.directLe_sound hLe
+    have hNonzero := ctx.nonzero_sound hNe
+    change 0 < y.read ρ
+    omega
+  · exact ctx.via_sound hg hVia
+
+theorem Context.le_sound (ctx : Context gs ρ depth h) (p : le gs x y) :
+    x.read ρ ≤ y.read ρ := by
+  simp only [le, Bool.or_eq_true] at p
+  rcases p with (hDirect | hStrict) | hDiscrete
+  · exact ctx.directLe_sound hDirect
+  · exact Int.le_of_lt (ctx.lt_sound hStrict)
+  cases x <;> cases y <;> simp only [discrete, Bool.false_eq_true] at hDiscrete
+  all_goals
+    have hBound := ctx.lt_sound hDiscrete
+    simp only [Atom.read] at hBound ⊢
+    omega
 
 theorem Context.operation_sound (ctx : Context gs ρ depth h) {op : Op} (p : operation gs op) :
     op.defined ρ := by
@@ -357,13 +431,20 @@ theorem Context.operation_sound (ctx : Context gs ρ depth h) {op : Op} (p : ope
   all_goals exact ctx.nonzero_sound p
 
 theorem Context.iteration_sound (ctx : Context gs ρ depth h) {it : Iteration} {r : Word}
-    (p : iteration gs it) (active : it.active ρ r) : (it.advance r).toNat < r.toNat := by
+    (p : iteration gs it) (active : it.active ρ r) : (it.advance ρ r).toNat < r.toNat := by
   cases it with
   | finite | external => exact decrement_progress active
   | increment bound =>
     have hBound : bound.read ρ ≤ 9223372036854775807 := ctx.le_sound p
     have hTest : (rising r).toInt < bound.read ρ := active
     exact increment_progress (Int.lt_of_lt_of_le hTest hBound)
+  | decrease before after =>
+    obtain ⟨hLo, hLt⟩ := Bool.and_eq_true_iff.mp p
+    have hStart : before.read ρ = r.toNat := active
+    have hNonnegative : 0 ≤ after.read ρ := ctx.le_sound hLo
+    have hSmaller : after.read ρ < before.read ρ := ctx.lt_sound hLt
+    have hToNat : (after.read ρ).toNat < r.toNat := by omega
+    exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) hToNat
   | decrement => exact countdown_progress active
   | halve => exact halve_progress active
   | unchecked => contradiction
@@ -451,7 +532,7 @@ theorem next_progress {code : Code} (ok : Certified code) {seen : History}
     rw [en.2.1] at hLower
     exact rank_nest hLower
   case again it =>
-    have hSmaller : (it.advance s.remaining).toNat < s.remaining.toNat :=
+    have hSmaller : (it.advance c.values s.remaining).toNat < s.remaining.toNat :=
       ctx.iteration_sound hSite active
     exact Nat.add_lt_add_left hSmaller _
   all_goals exact True.intro

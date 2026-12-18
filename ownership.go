@@ -6,6 +6,7 @@ import (
 	"go/types"
 	"slices"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
@@ -42,6 +43,7 @@ func (v *valueBuilder) registerBuffers(obj types.Object) {
 	}
 	var visit func(types.Type, []int)
 	visit = func(t types.Type, path []int) {
+		guard.Depth()
 		switch u := t.Underlying().(type) {
 		case *types.Slice:
 			v.buffers[obj] = append(v.buffers[obj], &bufferPlace{obj, slices.Clone(path)})
@@ -55,7 +57,8 @@ func (v *valueBuilder) registerBuffers(obj types.Object) {
 }
 
 func (v *valueBuilder) place(e ast.Expr) *bufferPlace {
-	id, ok := fieldBase(e).(*ast.Ident)
+	base, fields := fieldPath(e)
+	id, ok := base.(*ast.Ident)
 	if !ok {
 		return nil
 	}
@@ -64,14 +67,12 @@ func (v *valueBuilder) place(e ast.Expr) *bufferPlace {
 		return nil
 	}
 	var path []int
-	for x := ast.Unparen(e); x != id; {
-		sel := x.(*ast.SelectorExpr)
+	for _, sel := range fields {
 		field := v.info.Selections[sel]
 		if field == nil || field.Kind() != types.FieldVal || len(field.Index()) != 1 {
 			return nil
 		}
 		path = append(path, field.Index()[0])
-		x = ast.Unparen(sel.X)
 	}
 	slices.Reverse(path)
 	for _, p := range places {

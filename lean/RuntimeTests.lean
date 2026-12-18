@@ -8,7 +8,11 @@ private def access : Site :=
   ⟨4, [.le (.num 0) (.reg 1), .lt (.reg 1) (.reg 2)], .observe (.index (.reg 1) (.reg 2))⟩
 private def bounded : Site := ⟨4, [.depthBelow 4000], .call 7⟩
 private def code : Code := [
-  send, receive, access, bounded, ⟨7, [], .call 6⟩, ⟨6, [], .nest 4⟩,
+  send, receive, access, bounded,
+  ⟨7, [.lt (.num 0) (.reg 2)], .observe (.slice (.num 1) (.reg 2) (.reg 2))⟩,
+  ⟨7, [.eq (.reg 2) (.num 1)], .observe (.index (.num 0) (.reg 2))⟩,
+  ⟨7, [.le (.num 0) (.reg 1), .lt (.reg 1) (.reg 2)], .again (.decrease (.reg 2) (.reg 1))⟩,
+  ⟨7, [], .call 6⟩, ⟨6, [], .nest 4⟩,
   ⟨4, [], .again (.increment (.num 9223372036854775807))⟩,
   ⟨4, [], .again .finite⟩, ⟨4, [], .again .decrement⟩,
   ⟨4, [], .again .halve⟩, ⟨4, [], .again (.external 1)⟩]
@@ -22,6 +26,9 @@ example : ¬ Check.site {access with guards := [.lt (.reg 1) (.reg 2)]} := by de
 example : ¬ Check.site {bounded with guards := []} := by decide
 example : ¬ Check.site ⟨1, [], .again (.increment (.num 9223372036854775808))⟩ := by decide
 example : ¬ Check.site ⟨1, [], .again .unchecked⟩ := by decide
+
+example : ¬ Check.site ⟨7, [.le (.num 0) (.reg 2)], .observe (.slice (.num 1) (.reg 2) (.reg 2))⟩ := by decide
+example : ¬ Check.site ⟨7, [.lt (.reg 1) (.reg 2)], .again (.decrease (.reg 2) (.reg 1))⟩ := by decide
 
 private def world : World :=
   ⟨⟨fun _ => 1, fun _ => Nat.zero_lt_succ _, fun _ => 0⟩, fun _ => 1, fun _ n => n⟩

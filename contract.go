@@ -6,6 +6,7 @@ import (
 	"go/types"
 	"maps"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
@@ -57,6 +58,7 @@ func newLogic(s *source, b *binding, post bool) *logic {
 }
 
 func (l *logic) typ(ref *typeRef, pos token.Position) types.Type {
+	guard.Depth()
 	if ref.name != "" {
 		obj := l.binding.spec.lookupType(l.src.pkg, ref)
 		if tn, ok := obj.(*types.TypeName); ok {
@@ -97,6 +99,7 @@ func (l *logic) clauses(list []*expr) ir.Value {
 }
 
 func (l *logic) formula(x *expr) ir.Value {
+	guard.Depth()
 	switch x.form {
 	case forallExpr, existsExpr, forallPredExpr:
 		return l.quantify(x)
@@ -216,6 +219,7 @@ func (l *logic) expand(d *declaration, x *expr) ir.Value {
 }
 
 func hasMath(x *expr) bool {
+	guard.Depth()
 	if x == nil {
 		return false
 	}
@@ -246,6 +250,7 @@ func (l *logic) toMath(x *expr) ir.Value {
 }
 
 func (l *logic) math(x *expr) ir.Value {
+	guard.Depth()
 	switch {
 	case x.form == callExpr && x.text == "mathInt" && len(x.args) == 1:
 		return l.toMath(x.args[0])

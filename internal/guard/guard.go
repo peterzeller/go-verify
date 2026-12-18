@@ -9,20 +9,22 @@ import (
 )
 
 //goverify:diagnostic
-type Problem struct{ Message string }
+type Problem string
 
-func (p Problem) Error() string { return p.Message }
+func (p Problem) Error() string { return string(p) }
 
 func Reject(format string, args ...any) {
-	panic(Problem{fmt.Sprintf(format, args...)})
+	panic(Problem(fmt.Sprintf(format, args...)))
 }
+
+const MaxNesting = 8192
 
 // Depth prevents maliciously deep input from exhausting the Go stack.
 // Count frames rather than bytes so the limit applies to a whole chain
 // of mutually recursive visitors, including callbacks.
 func Depth() {
 	var frame [1]uintptr
-	if runtime.Callers(8192, frame[:]) != 0 {
+	if runtime.Callers(MaxNesting, frame[:]) != 0 {
 		Reject("nesting limit exceeded")
 	}
 }

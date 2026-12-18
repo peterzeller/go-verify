@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
@@ -21,7 +22,7 @@ type Case map[string]any
 func (c Case) String() string {
 	data, err := json.Marshal(c)
 	if err != nil {
-		panic(err)
+		panic(guard.Problem(err.Error()))
 	}
 	return string(data)
 }
@@ -48,6 +49,7 @@ func NewGenerator(c *ir.Contract, seed int64) *Generator {
 	g := &Generator{params: c.Signature.Params(), rng: rand.New(rand.NewSource(seed))}
 	var visit func(ir.Value)
 	visit = func(v ir.Value) {
+		guard.Depth()
 		if b, ok := v.Node.(ir.Binary); ok {
 			if b.Op == token.LAND {
 				visit(b.X)
@@ -89,6 +91,7 @@ func (g *Generator) Next(n int) Case {
 // Follow the contract's typed projections into the generated JSON object.
 // A nil parent has no field to bias. Leave it for the precondition to reject.
 func (g *Generator) slot(c Case, v ir.Value) (map[string]any, string) {
+	guard.Depth()
 	switch x := v.Node.(type) {
 	case ir.Input:
 		return c, g.params.At(int(x)).Name()
@@ -203,6 +206,7 @@ func (g *Generator) bias(c Case, x, y ir.Value, op token.Token, n int) {
 }
 
 func (g *Generator) value(t types.Type, n int) any {
+	guard.Depth()
 	switch u := t.Underlying().(type) {
 	case *types.Pointer:
 		if n == 0 || n > 10 && g.rng.Intn(10) == 0 {
@@ -309,14 +313,18 @@ func (g *Generator) value(t types.Type, n int) any {
 			return int64(g.rng.Uint64()&mask) - top - 1
 		}
 	}
-	panic(fmt.Sprintf("cannot generate %v", t))
+	panic(guard.Problem(fmt.Sprintf("cannot generate %v", t)))
 }
 
 // Minimize in a deterministic order, never trading a smaller input for
 // a rejected case, a different failing clause, or a worker timeout.
 func Minimize(c Case, accept func(Case) bool) Case {
-	remaining := 128
-	for remaining > 0 {
+	const budget = 128
+	remaining := budget
+	for range budget {
+		if remaining == 0 {
+			break
+		}
 		changed := false
 		for _, k := range slices.Sorted(maps.Keys(c)) {
 			if smaller(c[k], func(v any) bool {
@@ -344,20 +352,26 @@ func Minimize(c Case, accept func(Case) bool) Case {
 }
 
 func smaller(x any, try func(any) bool) bool {
+	guard.Depth()
 	switch v := x.(type) {
 	case []any:
 		if try(nil) {
 			return true
 		}
 		for n := len(v); n > 0; n /= 2 {
-			for i := 0; i+n <= len(v); i++ {
+			for i := range len(v) - n + 1 {
 				if try(append(append([]any{}, v[:i]...), v[i+n:]...)) {
 					return true
 				}
 			}
 		}
 		for i, item := range v {
-			if smaller(item, func(y any) bool { a := slices.Clone(v); a[i] = y; return try(a) }) {
+			if smaller(item, func(y any) bool {
+				guard.Depth()
+				a := slices.Clone(v)
+				a[i] = y
+				return try(a)
+			}) {
 				return true
 			}
 		}
@@ -371,7 +385,12 @@ func smaller(x any, try func(any) bool) bool {
 			if try(a) {
 				return true
 			}
-			if smaller(v[k], func(y any) bool { b := maps.Clone(v); b[k] = y; return try(b) }) {
+			if smaller(v[k], func(y any) bool {
+				guard.Depth()
+				b := maps.Clone(v)
+				b[k] = y
+				return try(b)
+			}) {
 				return true
 			}
 		}

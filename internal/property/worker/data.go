@@ -22,7 +22,7 @@ func gvDecode(data []byte, target any) {
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 	if err := d.Decode(target); err != nil {
-		panic(err)
+		panic(gvProblem(err.Error()))
 	}
 }
 
@@ -34,15 +34,27 @@ type gvMemory []gvArg
 // compiled in the defining package, supplies its address without unsafe.
 var gvAccess = map[reflect.Type]map[string]func(any) any{}
 
-func gvRegisterField[T any](name string, field func(*T) any) {
+//goverify:callback
+type gvAccessor[T any] func(*T) any
+
+func gvRegisterField[T any](name string, field gvAccessor[T]) {
 	t := reflect.TypeFor[T]()
-	if gvAccess[t] == nil {
-		gvAccess[t] = map[string]func(any) any{}
+	fields := gvAccess[t]
+	if fields == nil {
+		fields = map[string]func(any) any{}
+		gvAccess[t] = fields
 	}
-	gvAccess[t][name] = func(p any) any { return field(p.(*T)) }
+	fields[name] = func(p any) any {
+		v, ok := p.(*T)
+		if !ok || v == nil || field == nil {
+			panic(gvProblem("invalid field accessor"))
+		}
+		return field(v)
+	}
 }
 
 func (m *gvMemory) decode(t reflect.Type, raw json.RawMessage) reflect.Value {
+	gvDepth()
 	v := reflect.New(t).Elem()
 	a := gvArg{value: v}
 	if string(raw) == "null" {
@@ -50,7 +62,7 @@ func (m *gvMemory) decode(t reflect.Type, raw json.RawMessage) reflect.Value {
 		case reflect.Pointer, reflect.Slice, reflect.Map:
 			return v
 		}
-		panic("null requires a pointer, slice or map")
+		panic(gvProblem("null requires a pointer, slice or map"))
 	}
 	switch t.Kind() {
 	case reflect.Slice:
@@ -64,7 +76,7 @@ func (m *gvMemory) decode(t reflect.Type, raw json.RawMessage) reflect.Value {
 			gvDecode(raw, &view)
 			items, a.offset, n, capacity = view.Backing, view.Offset, view.Len, view.Cap
 			if a.offset < 0 || n < 0 || capacity < n || capacity > len(items) || a.offset > len(items)-capacity {
-				panic("invalid slice view")
+				panic(gvProblem("invalid slice view"))
 			}
 		} else {
 			gvDecode(raw, &items)
@@ -97,7 +109,7 @@ func (m *gvMemory) decode(t reflect.Type, raw json.RawMessage) reflect.Value {
 				f = reflect.ValueOf(access(v.Addr().Interface())).Elem()
 			}
 			if !f.IsValid() || !f.CanSet() {
-				panic("unknown or unexported field " + key)
+				panic(gvProblem("unknown or unexported field " + key))
 			}
 			f.Set(m.decode(f.Type(), item))
 		}
@@ -108,7 +120,7 @@ func (m *gvMemory) decode(t reflect.Type, raw json.RawMessage) reflect.Value {
 		var z []float64
 		gvDecode(raw, &z)
 		if len(z) != 2 {
-			panic("complex values need [real,imag]")
+			panic(gvProblem("complex values need [real,imag]"))
 		}
 		v.SetComplex(complex(z[0], z[1]))
 	case reflect.String:
@@ -139,6 +151,7 @@ func gvBool(b bool) uint64 {
 // A typed stream of unsigned words lets Lean read the exact Go bit
 // patterns without a decimal float conversion or UTF-8 normalization.
 func (m gvMemory) words(buf []uint64, v reflect.Value) []uint64 {
+	gvDepth()
 	switch v.Kind() {
 	case reflect.Bool:
 		return append(buf, gvBool(v.Bool()))
@@ -168,7 +181,7 @@ func (m gvMemory) words(buf []uint64, v reflect.Value) []uint64 {
 	case reflect.Slice, reflect.Pointer, reflect.Map:
 		return m.reference(buf, v)
 	default:
-		panic(fmt.Sprintf("cannot encode %s", v.Type()))
+		panic(gvProblem(fmt.Sprintf("cannot encode %s", v.Type())))
 	}
 	return buf
 }

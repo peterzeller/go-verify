@@ -1,0 +1,128 @@
+package runtimecheck
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"golang.org/x/tools/go/packages"
+)
+
+// Use real Go front-end objects. A textual fixture cannot stand in for the
+// instructions and identities of a type-checked package.
+func program(t *testing.T, src string) Report {
+	t.Helper()
+	dir := t.TempDir()
+	for name, data := range map[string]string{
+		"go.mod":  "module example.org/project\n\ngo 1.24.4\n",
+		"main.go": "package main\n" + src,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pkgs, err := packages.Load(&packages.Config{Dir: dir, BuildFlags: []string{"-buildvcs=false"}, Mode: packages.LoadSyntax | packages.NeedModule}, ".")
+	if err != nil || packages.PrintErrors(pkgs) != 0 {
+		t.Fatal(err)
+	}
+	return Analyze(pkgs)
+}
+
+func solved(t *testing.T, r Report) {
+	t.Helper()
+	if len(r.Unsupported) != 0 || len(r.Open) != 0 {
+		t.Fatalf("unsupported %v, open %v", r.Unsupported, r.Open)
+	}
+}
+
+func TestLinked(t *testing.T) {
+	r := program(t, `
+type item struct { ptr *int }
+func (a *item) get() int {
+	if a.ptr == nil { return 0 }
+	return *a.ptr
+}
+func first(xs []int, i int) int {
+	if i<0 || i>=len(xs){return 0}
+	return xs[i]
+}
+func walk(s string) {
+	for {
+		next := s
+		if len(s)>0{next=s[1:]}
+		if len(next)>=len(s){return}
+		s=next
+	}
+}
+func apply(cb func(*item) int, a *item) int { return cb(a) }
+func init(){ walk("abc") }
+func main(){
+	v:=1
+	a:=&item{&v}
+	_ = apply(func(x *item) int {return x.get()},a)
+	for i:=0;i<5;i++ { _=first([]int{1},i) }
+}
+`)
+	solved(t, r)
+	if r.Declarations != 6 || r.Initializers != 1 || r.Closures != 1 || r.Loops != 2 || len(r.Free) > 0 {
+		t.Fatalf("wrong scope %v, external %v", r.Selected, r.Free)
+	}
+}
+
+func TestFaults(t *testing.T) {
+	r := program(t, `
+type T struct{ x *int }
+func noLower(xs []int,i int) int {if i < len(xs){return xs[i]};return -1}
+func noGuard(x *int) int{return *x}
+func short(s []int) []int{return s[:3]}
+func noEnd(i int){ for i>=0 { if i==0 {continue}; i-- } }
+func cycle(i int){ if i>0 {cycle(i)} }
+func write(m map[int]int){m[1]=0}
+func overwrite(x *T){if x.x!=nil {*x=T{}; _=*x.x} }
+func change(x *T){ x.x=nil }
+func alias(x *T){if x.x!=nil{change(x); _=*x.x}}
+func never(i int) int { if i>0 {return 1};panic("failure") }
+func denominator(i int)int{return 5/i}
+func shift(i int)int{return 1<<i}
+func assertion(x any) string{return x.(string)}
+func reset(xs []int){for len(xs)>0 {xs=xs[:]}}
+func caught(){defer func(){recover()}(); panic("fail")}
+func main(){p:=&T{new(int)}; overwrite(p);alias(p);noGuard(nil)}
+`)
+	if len(r.Unsupported) != 0 {
+		t.Fatalf("unsupported %v", r.Unsupported)
+	}
+	for fn, kind := range map[string]string{
+		"noLower": "index", "noGuard": "nil load", "short": "invalid bounds", "noEnd": "no progress",
+		"cycle": "recursive call", "write": "nil map", "overwrite": "nil load", "alias": "nil load",
+		"never": "unexpected panic", "denominator": "zero divisor", "shift": "negative shift", "assertion": "unchecked",
+		"reset": "no progress", "caught": "unexpected panic",
+	} {
+		if !strings.Contains(strings.Join(r.Open, "\n"), "."+fn+": "+kind) {
+			t.Errorf("wanted %s in %s, got %v", kind, fn, r.Open)
+		}
+	}
+}
+
+func TestDiagnostics(t *testing.T) {
+	const src = `
+//goverify:diagnostic
+type bad string
+func reject(){panic(bad("bad input"))}
+func visit(xs []int, i int)int{
+	if i<0||i>=len(xs){reject()}
+	return xs[i]
+}
+func main(){defer func(){recover()}(); visit(nil,0)}
+`
+	solved(t, program(t, src))
+	unhandled := program(t, strings.Replace(src, "defer func(){recover()}();", "", 1))
+	if !strings.Contains(strings.Join(unhandled.Open, "\n"), "diagnostic can escape") {
+		t.Fatal(unhandled.Open)
+	}
+	returns := program(t, strings.Replace(src, `panic(bad("bad input"))`, "return", 1))
+	if !strings.Contains(strings.Join(returns.Open, "\n"), "visit: index") {
+		t.Fatal(returns.Open)
+	}
+}

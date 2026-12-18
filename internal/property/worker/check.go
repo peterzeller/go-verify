@@ -9,10 +9,21 @@ import (
 	"reflect"
 )
 
+// These callbacks are provided by the test adapter in the client package.
+//
+//goverify:callback
+type gvCheck func(*gvTrace, []any, any, any) bool
+
+//goverify:callback
+type gvComparator[A, B any] func(A, B) bool
+
+//goverify:callback
+type gvPredicate[T any] func(int, T) bool
+
 type gvClause struct {
 	index int
 	pre   bool
-	check func(*gvTrace, []any, any, any) bool
+	check gvCheck
 }
 type gvRegionSpan struct{ remaining, length int }
 
@@ -48,7 +59,10 @@ func gvAntecedent(t *gvTrace, index int, negated bool) bool {
 	return negated
 }
 
-func gvCompare[A, B any](t *gvTrace, x A, op string, y B, compare func(A, B) bool) bool {
+func gvCompare[A, B any](t *gvTrace, x A, op string, y B, compare gvComparator[A, B]) bool {
+	if compare == nil {
+		panic(gvProblem("missing comparison"))
+	}
 	return gvComparison(t, x, op, y, compare(x, y))
 }
 
@@ -58,7 +72,7 @@ func gvCount(n any) uint64 {
 		return v.Uint()
 	}
 	if v.Int() < 0 {
-		panic("negative prefix length")
+		panic(gvProblem("negative prefix length"))
 	}
 	return uint64(v.Int())
 }
@@ -70,9 +84,12 @@ func gvComparison(t *gvTrace, x any, op string, y any, ok bool) bool {
 	return ok
 }
 
-func gvQuant[T any](t *gvTrace, pos, name string, all, indices bool, xs []T, n uint64, body func(int, T) bool) bool {
+func gvQuant[T any](t *gvTrace, pos, name string, all, indices bool, xs []T, n uint64, body gvPredicate[T]) bool {
+	if body == nil {
+		panic(gvProblem("missing quantified predicate"))
+	}
 	if n > uint64(len(xs)) {
-		panic(fmt.Sprintf("prefix length %d exceeds length %d", n, len(xs)))
+		panic(gvProblem(fmt.Sprintf("prefix length %d exceeds length %d", n, len(xs))))
 	}
 	matched := all
 	detail := ""
@@ -107,17 +124,17 @@ func gvSameBits(x, y any) bool {
 		return math.Float64bits(a.Float()) == math.Float64bits(b.Float())
 	case reflect.Complex64:
 		c, d := complex64(a.Complex()), complex64(b.Complex())
-		return gvSameBits(real(c), real(d)) && gvSameBits(imag(c), imag(d))
+		return math.Float32bits(real(c)) == math.Float32bits(real(d)) && math.Float32bits(imag(c)) == math.Float32bits(imag(d))
 	default:
 		c, d := a.Complex(), b.Complex()
-		return gvSameBits(real(c), real(d)) && gvSameBits(imag(c), imag(d))
+		return math.Float64bits(real(c)) == math.Float64bits(real(d)) && math.Float64bits(imag(c)) == math.Float64bits(imag(d))
 	}
 }
 
 func gvBig(x any) *big.Int {
 	n, ok := new(big.Int).SetString(fmt.Sprint(x), 10)
 	if !ok {
-		panic("invalid mathematical integer")
+		panic(gvProblem("invalid mathematical integer"))
 	}
 	return n
 }
@@ -130,7 +147,7 @@ func gvMath(x *big.Int, op string, y *big.Int) *big.Int {
 	case "*":
 		return new(big.Int).Mul(x, y)
 	}
-	panic("bad mathematical operator")
+	panic(gvProblem("bad mathematical operator"))
 }
 func gvRelation(t *gvTrace, x *big.Int, op string, y *big.Int) bool {
 	c := x.Cmp(y)

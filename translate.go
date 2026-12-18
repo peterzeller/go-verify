@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
@@ -72,6 +73,7 @@ func (s *source) signature(b *binding) *ir.Contract {
 
 // A borrow must be computable before any read permission is available.
 func regionBound(x ir.Value) bool {
+	guard.Depth()
 	switch n := x.Node.(type) {
 	case ir.Const, ir.Zero, ir.Input:
 		return true
@@ -207,6 +209,7 @@ func (seq *callSequence) before(rest ir.Cmd) ir.Cmd {
 }
 
 func (v *valueBuilder) evaluate(e ast.Expr, env valueEnv, allowWrite bool, use func(ir.Value) ir.Cmd) ir.Cmd {
+	guard.Depth()
 	var seq callSequence
 	if allowWrite {
 		seq.direct, _ = ast.Unparen(e).(*ast.CallExpr)

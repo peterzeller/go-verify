@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
@@ -320,6 +321,7 @@ func (x *externalScope) containsOpaque(t types.Type) bool {
 	seen := map[types.Type]bool{}
 	var visit func(types.Type) bool
 	visit = func(t types.Type) bool {
+		guard.Depth()
 		t = types.Unalias(t)
 		if seen[t] {
 			return false

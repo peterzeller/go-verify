@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"go/types"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
@@ -24,6 +25,7 @@ func builtinCall(info *types.Info, x ast.Expr) (*ast.CallExpr, string) {
 // Go's allocator rounds pointer-containing objects differently. Describe
 // the element layout independently of the machine running the verifier.
 func scanned(t types.Type) bool {
+	guard.Depth()
 	if record, ok := t.Underlying().(*types.Struct); ok {
 		for f := range record.Fields() {
 			if scanned(f.Type()) {
@@ -48,12 +50,15 @@ func (v *valueBuilder) allocation(c *ast.CallExpr, elem types.Type) ir.Allocatio
 
 // Only descriptor copies and two-index reslicings retain a known origin.
 func sliceOrigin(info *types.Info, x ast.Expr) types.Object {
-	for {
+	for range guard.MaxNesting {
 		switch e := ast.Unparen(x).(type) {
 		case *ast.SliceExpr:
 			x = e.X
 		case *ast.Ident:
 			obj := info.ObjectOf(e)
+			if obj == nil {
+				return nil
+			}
 			if _, ok := obj.Type().Underlying().(*types.Slice); ok {
 				return obj
 			}
@@ -62,6 +67,8 @@ func sliceOrigin(info *types.Info, x ast.Expr) types.Object {
 			return nil
 		}
 	}
+	guard.Reject("slice nesting limit exceeded")
+	return nil
 }
 
 func rebase(view, storage ir.Value) ir.Value {

@@ -47,7 +47,7 @@ func diagnose(fn func()) (d diagnostic) {
 			case diagnostic:
 				d = issue
 			case guard.Problem:
-				d = diagnostic{failure, issue.Message}
+				d = diagnostic{failure, issue.Error()}
 			default:
 				panic(r)
 			}
@@ -98,7 +98,8 @@ func run(args []string) int {
 		flags.DurationVar(&test.timeout, "timeout", 2*time.Second, "time limit per execution")
 	}
 	if flags.Parse(args[1:]) != nil || !runtimeCheck && flags.NArg() > 1 || (*name == "" && flags.NArg() == 0) {
-		flags.Usage()
+		fmt.Fprintf(flags.Output(), "Usage of %s:\n", flags.Name())
+		flags.PrintDefaults()
 		return invalid
 	}
 	// An empty selector must never turn a one-function command into a

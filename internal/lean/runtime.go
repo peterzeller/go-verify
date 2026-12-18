@@ -79,6 +79,8 @@ func effect(s ir.Site) (term, error) {
 		return app(".again", app(".external", nat(s.Key))), nil
 	case ir.Increment:
 		return app(".again", app(".increment", x)), nil
+	case ir.Decrease:
+		return app(".again", app(".decrease", x, y)), nil
 	case ir.Decrement:
 		return app(".again", atom(".decrement")), nil
 	case ir.Halve:

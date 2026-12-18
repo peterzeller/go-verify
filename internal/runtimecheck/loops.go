@@ -88,6 +88,7 @@ func (f *function) loops() {
 		f.site(ir.Site{Effect: ir.Nest, Key: node, Detail: "nested loop"})
 		f.node = node
 		f.site(f.iteration(b))
+		f.path = nil
 	}
 	f.node = f.entries[f.fn]
 }
@@ -138,10 +139,54 @@ func (f *function) iteration(b *ssa.BasicBlock) ir.Site {
 			}
 		}
 	}
+	if measure, ok := f.shortening(b); ok {
+		return measure
+	}
 	if name := f.iterator(b); name != "" {
 		return ir.Site{Effect: ir.ExternalStep, Key: f.external(name)}
 	}
 	return open
+}
+
+// A fresh slice or string need not be a suffix. Compare its actual length
+// on the back edge to the length at the loop header. The kernel checks
+// both the lower bound and strict descent.
+func (f *function) shortening(b *ssa.BasicBlock) (ir.Site, bool) {
+	latch := -1
+	for i, prev := range b.Preds {
+		if b.Dominates(prev) {
+			if latch != -1 {
+				return ir.Site{}, false
+			}
+			latch = i
+		}
+	}
+	if latch < 0 {
+		return ir.Site{}, false
+	}
+	path := f.edge(guard.At(b.Preds, latch), b)
+	for _, ins := range b.Instrs {
+		v, ok := ins.(*ssa.Phi)
+		if !ok {
+			continue
+		}
+		switch t := v.Type().Underlying().(type) {
+		case *types.Basic:
+			if t.Info()&types.IsString == 0 {
+				continue
+			}
+		case *types.Slice:
+		default:
+			continue
+		}
+		before := f.size(v, length)
+		after := f.size(guard.At(v.Edges, latch), length)
+		if path.less(after, before) {
+			f.path = path
+			return ir.Site{Effect: ir.Decrease, X: before, Y: after, Detail: "length does not decrease"}, true
+		}
+	}
+	return ir.Site{}, false
 }
 
 func signedWord(t types.Type) bool {
@@ -205,11 +250,59 @@ func (f *function) nonnegativeRange(p *ssa.Phi) {
 	}
 }
 
+// The same iterator must survive across iterations. In particular,
+// recreating it or calling Reset at the top of the loop gives no progress.
+func stableIterator(b *ssa.BasicBlock, c *ssa.Call) bool {
+	if len(c.Call.Args) == 0 {
+		return false
+	}
+	v := c.Call.Args[0]
+	if ins, ok := v.(ssa.Instruction); ok && b.Dominates(ins.Block()) {
+		return false
+	}
+	uses := v.Referrers()
+	if uses == nil {
+		return false
+	}
+	for _, use := range *uses {
+		if use != c && b.Dominates(use.Block()) {
+			if call, ok := use.(*ssa.Call); ok {
+				switch imported(&call.Call) {
+				case "reflect.MapIter.Key", "reflect.MapIter.Value":
+					continue
+				}
+			}
+			return false
+		}
+	}
+	return true
+}
+
+// ReadString and Decode may fail before the next value. The finite input
+// contract applies only when every path back to the header requires success.
+func successfulRead(b *ssa.BasicBlock, err ssa.Value) bool {
+	return eachLatch(b, func(v ssa.Value, yes bool) bool {
+		t, ok := v.(*ssa.BinOp)
+		return ok && t.X == err && isNil(t.Y) && (t.Op == token.EQL && yes || t.Op == token.NEQ && !yes)
+	})
+}
+
 func (f *function) iterator(b *ssa.BasicBlock) string {
 	for _, ins := range b.Instrs {
 		if c, ok := ins.(*ssa.Call); ok {
+			if !stableIterator(b, c) {
+				continue
+			}
 			name := imported(&c.Call)
 			switch name {
+			case "bufio.Reader.ReadString":
+				if err := projection(c, 1); err != nil && successfulRead(b, err) {
+					return name + " (finite input before timeout or EOF)"
+				}
+			case "encoding/json.Decoder.Decode":
+				if successfulRead(b, c) {
+					return name + " (finite stream of requests)"
+				}
 			case "reflect.MapIter.Next":
 				if guardedBy(b, c, true) {
 					return name + " (finite iterator)"

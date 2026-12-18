@@ -168,7 +168,7 @@ func stateOf(objects []types.Object, env valueEnv) ir.Value {
 // executes on fallthrough and continue, never on break or return.
 type loopContext struct {
 	entry   valueEnv
-	parent  *loopContext
+	depth   int
 	carried []types.Object
 	post    ast.Stmt
 }
@@ -283,7 +283,11 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 		frame := ir.Value{Type: types.Typ[types.Bool], Node: ir.Frame{Entry: env.values[v.writable], Current: head.values[v.writable]}}
 		l.Invariant = conjoin(frame, l.Invariant)
 	}
-	v.active = &loopContext{entry: env, parent: v.active, carried: objects, post: post}
+	enclosing := v.active
+	v.active = &loopContext{entry: env, depth: 1, carried: objects, post: post}
+	if enclosing != nil {
+		v.active.depth += enclosing.depth
+	}
 	var bind func(int) ir.Cmd
 	bind = func(i int) ir.Cmd {
 		if i == len(bindRange) {
@@ -293,7 +297,7 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 		return v.bind(bodyEnv, binding.obj, binding.value, func() ir.Cmd { return bind(i + 1) })
 	}
 	l.Body = bind(0)
-	v.active = v.active.parent
+	v.active = enclosing
 	l.Exit = v.block(rest, head)
 	return l
 }

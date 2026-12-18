@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/peterzeller/go-verify/internal/guard"
 )
 
 // The DSL shares Go's lexical conventions. Expressions remain syntax until
@@ -92,6 +94,7 @@ var precedence = map[token.Token]int{
 }
 
 func (p *parser) expression(minPrec int) *expr {
+	guard.Depth()
 	t := p.pop()
 	x := &expr{lexeme: t}
 	switch t.tok {
@@ -191,6 +194,7 @@ type typeRef struct {
 }
 
 func (p *parser) typeRef() *typeRef {
+	guard.Depth()
 	switch {
 	case p.eat("*"):
 		return &typeRef{pointer: true, elem: p.typeRef()}

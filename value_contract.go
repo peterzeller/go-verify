@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"go/types"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
@@ -57,6 +58,7 @@ func (l *logic) context() *valueContract {
 }
 
 func (c *valueContract) contractAST(x *expr, old bool) ast.Expr {
+	guard.Depth()
 	if x == nil {
 		return nil
 	}

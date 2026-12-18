@@ -10,6 +10,7 @@ import (
 	"go/types"
 	"strconv"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
@@ -55,6 +56,7 @@ func predicate(body ast.Expr, args ...*ast.Field) ast.Expr {
 }
 
 func (a *Adapter) goType(t types.Type) ast.Expr {
+	guard.Depth()
 	switch u := types.Unalias(t).(type) {
 	case *types.Basic:
 		return id(u.Name())
@@ -78,7 +80,7 @@ func (a *Adapter) goType(t types.Type) ast.Expr {
 	case *types.Map:
 		return &ast.MapType{Key: a.goType(u.Key()), Value: a.goType(u.Elem())}
 	}
-	panic(fmt.Sprintf("unexpected contract type %v", t))
+	panic(guard.Problem(fmt.Sprintf("unexpected contract type %v", t)))
 }
 
 // Imports are file-scoped. The generated test has its own aliases,
@@ -93,7 +95,12 @@ func (a *Adapter) qualifier(pkg *types.Package) string {
 		}
 	}
 	name := fmt.Sprintf("gvImported%d", len(a.imports))
-	for a.Package.Scope().Lookup(name) != nil {
+	// At most one clash for each name in the package scope.
+	scope := a.Package.Scope()
+	for range scope.Len() {
+		if scope.Lookup(name) == nil {
+			break
+		}
 		name += "_"
 	}
 	a.imports = append(a.imports, types.NewPkgName(token.NoPos, a.Package, name, pkg))
@@ -107,26 +114,34 @@ func literal(t types.Type, c constant.Value) ast.Expr {
 	case constant.String:
 		return lit(constant.StringVal(c))
 	case constant.Complex:
-		return invoke("complex", literal(t, constant.Real(c)), literal(t, constant.Imag(c)))
-	case constant.Float:
-		if constant.Sign(c) < 0 {
-			return &ast.UnaryExpr{Op: token.SUB, X: literal(t, constant.UnaryOp(token.SUB, c, 0))}
-		}
-		f, _ := constant.Float64Val(c)
-		if k := t.Underlying().(*types.Basic).Kind(); k == types.Float32 || k == types.Complex64 {
-			single, _ := constant.Float32Val(c)
-			f = float64(single)
-		}
-		return &ast.BasicLit{Kind: token.FLOAT, Value: strconv.FormatFloat(f, 'x', -1, 64)}
+		return invoke("complex", number(t, constant.Real(c)), number(t, constant.Imag(c)))
 	default:
-		if constant.Sign(c) < 0 {
-			return &ast.UnaryExpr{Op: token.SUB, X: literal(t, constant.UnaryOp(token.SUB, c, 0))}
-		}
-		return &ast.BasicLit{Kind: token.INT, Value: c.ExactString()}
+		return number(t, c)
 	}
 }
 
+func number(t types.Type, c constant.Value) ast.Expr {
+	negative := constant.Sign(c) < 0
+	if negative {
+		c = constant.UnaryOp(token.SUB, c, 0)
+	}
+	lit := &ast.BasicLit{Kind: token.INT, Value: c.ExactString()}
+	if c.Kind() == constant.Float {
+		f, _ := constant.Float64Val(c)
+		if k := guard.As[*types.Basic](t.Underlying()).Kind(); k == types.Float32 || k == types.Complex64 {
+			single, _ := constant.Float32Val(c)
+			f = float64(single)
+		}
+		lit = &ast.BasicLit{Kind: token.FLOAT, Value: strconv.FormatFloat(f, 'x', -1, 64)}
+	}
+	if negative {
+		return &ast.UnaryExpr{Op: token.SUB, X: lit}
+	}
+	return lit
+}
+
 func (a *Adapter) expression(v ir.Value) ast.Expr {
+	guard.Depth()
 	e := a.expression
 	g := id("gv")
 	switch x := v.Node.(type) {
@@ -225,7 +240,7 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 		a.higher = true
 		return id("false")
 	}
-	panic(fmt.Sprintf("unexpected contract node %T", v.Node))
+	panic(guard.Problem(fmt.Sprintf("unexpected contract node %T", v.Node)))
 }
 
 func (a *Adapter) Test(name string) *ast.FuncDecl {
@@ -273,6 +288,7 @@ func (a *Adapter) fieldAccessors() []ast.Stmt {
 	seen := map[types.Type]bool{}
 	var visit func(types.Type)
 	visit = func(t types.Type) {
+		guard.Depth()
 		t = types.Unalias(t)
 		if seen[t] {
 			return

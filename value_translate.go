@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
@@ -51,6 +52,7 @@ func (v *valueBuilder) expr(e ast.Expr, env valueEnv) ir.Value {
 }
 
 func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) ir.Value {
+	guard.Depth()
 	e = ast.Unparen(e)
 	if v.translation != nil {
 		v.requireLive(e, env)
@@ -256,6 +258,7 @@ func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) i
 // Bind eagerly, even if a local is unused later. A failed access cannot
 // disappear through substitution. Each branch has its own SSA environment.
 func (v *valueBuilder) bind(env valueEnv, obj types.Object, rhs ir.Value, next func() ir.Cmd) ir.Cmd {
+	guard.Depth()
 	id := v.fresh()
 	if obj != nil {
 		env.values[obj] = ir.Value{Type: rhs.Type, Node: id}
@@ -267,13 +270,16 @@ func (v *valueBuilder) finish(ret ir.Value, env valueEnv) ir.Cmd {
 	if v.writable != nil {
 		ret = record([]ir.Value{ret, env.values[v.writable]})
 	}
-	for loop := v.active; loop != nil; loop = loop.parent {
-		ret = ir.Value{Node: ir.Early{Return: ret}}
+	if loop := v.active; loop != nil {
+		for range loop.depth {
+			ret = ir.Value{Node: ir.Early{Return: ret}}
+		}
 	}
 	return ir.Return{Result: ret}
 }
 
 func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Cmd {
+	guard.Depth()
 	if len(stmts) == 0 && v.active != nil {
 		v.checkLoopOwners(env)
 		return ir.Return{Result: ir.Value{Node: ir.Continue{State: stateOf(v.active.carried, env)}}}

@@ -10,6 +10,16 @@ import (
 	"strings"
 )
 
+//goverify:diagnostic
+type gvProblem string
+
+func gvDepth() {
+	var frame [1]uintptr
+	if runtime.Callers(8192, frame[:]) != 0 {
+		panic(gvProblem("nesting limit exceeded"))
+	}
+}
+
 type GVRequest struct {
 	Case         map[string]json.RawMessage
 	Compare      bool
@@ -29,6 +39,7 @@ type gvWrite struct {
 	visible bool
 }
 
+//goverify:entry
 func gvRun(target any, names []string, write gvWrite, clauses []gvClause) {
 	input := json.NewDecoder(os.Stdin)
 	// Keep package output separate from the protocol.
@@ -43,7 +54,8 @@ func gvRun(target any, names []string, write gvWrite, clauses []gvClause) {
 		result := gvTry(req, reflect.ValueOf(target), names, write, clauses)
 		data, err := json.Marshal(result)
 		if err != nil {
-			panic(err)
+			fmt.Fprintln(os.Stderr, "cannot encode worker reply:", err)
+			return
 		}
 		fmt.Fprintf(output, "\nGV-REPLY %s\n", data)
 	}
@@ -73,7 +85,7 @@ func gvTry(req GVRequest, fn reflect.Value, names []string, borrow gvWrite, clau
 		}
 	}()
 	if len(req.Case) != len(names) {
-		panic(fmt.Sprintf("expected arguments %v", names))
+		panic(gvProblem(fmt.Sprintf("expected arguments %v", names)))
 	}
 	var mem gvMemory
 	writable := -1
@@ -85,7 +97,7 @@ func gvTry(req GVRequest, fn reflect.Value, names []string, borrow gvWrite, clau
 		t := fn.Type().In(i)
 		raw, ok := req.Case[name]
 		if !ok {
-			panic("missing argument " + name)
+			panic(gvProblem("missing argument " + name))
 		}
 		first := len(mem)
 		values[i] = mem.decode(t, raw)
@@ -122,7 +134,11 @@ func gvTry(req GVRequest, fn reflect.Value, names []string, borrow gvWrite, clau
 		}
 		r.Kind, r.Clause = "unsafe-pre", c.index
 		trace.detail = ""
-		if !c.check(trace, inputs, nil, nil) {
+		check := c.check
+		if check == nil {
+			panic(gvProblem("missing contract clause"))
+		}
+		if !check(trace, inputs, nil, nil) {
 			r.Kind, r.Detail = "discarded", trace.detail
 			return
 		}
@@ -170,7 +186,11 @@ func gvTry(req GVRequest, fn reflect.Value, names []string, borrow gvWrite, clau
 		}
 		r.Kind, r.Clause = "unsafe-post", c.index
 		trace.detail = ""
-		if !c.check(trace, inputs, final, out) {
+		check := c.check
+		if check == nil {
+			panic(gvProblem("missing contract clause"))
+		}
+		if !check(trace, inputs, final, out) {
 			r.Kind, r.Detail = "failed", trace.detail
 			return
 		}
@@ -207,7 +227,7 @@ func gvAlternative(actual []reflect.Value, inputs []any, final any, clauses []gv
 			}
 		}()
 		for _, c := range clauses {
-			if !c.pre && !c.check(&gvTrace{}, inputs, final, out) {
+			if check := c.check; !c.pre && (check == nil || !check(&gvTrace{}, inputs, final, out)) {
 				return false
 			}
 		}
@@ -234,12 +254,14 @@ func gvAlternative(actual []reflect.Value, inputs []any, final any, clauses []gv
 // Probe one field at a time. Never fabricate a reference, which might
 // require ownership of a different allocation.
 func gvVariants(actual reflect.Value, try func(reflect.Value) bool) bool {
+	gvDepth()
 	if actual.Kind() == reflect.Struct {
-		for i := 0; i < actual.NumField(); i++ {
+		for i := range actual.NumField() {
 			if !actual.Type().Field(i).IsExported() {
 				continue
 			}
 			if gvVariants(actual.Field(i), func(field reflect.Value) bool {
+				gvDepth()
 				copy := reflect.New(actual.Type()).Elem()
 				copy.Set(actual)
 				copy.Field(i).Set(field)

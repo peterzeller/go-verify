@@ -28,28 +28,34 @@ type Report struct {
 }
 
 type project struct {
+	public   map[*ssa.Function]bool
+	borrowed map[*ssa.Parameter][]*ssa.Function
+	protocol map[*ssa.Function]bool
+	members  map[field]slot
+	cells
 	stops map[*ssa.Function]bool
 	depth map[*ssa.Function]uint
 	Report
-	modules     map[string]bool
-	local       map[*types.Package]bool
-	files       *token.FileSet
-	order       []*ssa.Function
-	entries     map[*ssa.Function]uint
-	decls       map[*types.Func]*ssa.Function
-	diagnostics map[*types.TypeName]bool
-	libraries   map[string]uint
-	slots       map[slot]uint
-	owners      map[uint]string
-	next        uint
+	modules       map[string]bool
+	local         map[*types.Package]bool
+	files         *token.FileSet
+	order         []*ssa.Function
+	entries       map[*ssa.Function]uint
+	decls         map[*types.Func]*ssa.Function
+	diagnostics   map[*types.TypeName]bool
+	externalHooks map[*types.TypeName]bool
+	libraries     map[string]uint
+	slots         map[slot]uint
+	owners        map[uint]string
+	next          uint
 }
 
 // Analyze needs one load so all dependencies refer to the same objects.
 func Analyze(pkgs []*packages.Package) Report {
-	p := &project{
+	p := &project{public: map[*ssa.Function]bool{}, protocol: map[*ssa.Function]bool{}, members: map[field]slot{},
 		modules: map[string]bool{}, local: map[*types.Package]bool{},
 		entries: map[*ssa.Function]uint{}, decls: map[*types.Func]*ssa.Function{},
-		libraries: map[string]uint{}, diagnostics: map[*types.TypeName]bool{},
+		libraries: map[string]uint{}, diagnostics: map[*types.TypeName]bool{}, externalHooks: map[*types.TypeName]bool{},
 		slots: map[slot]uint{}, owners: map[uint]string{},
 	}
 	if len(pkgs) == 0 {
@@ -78,6 +84,10 @@ func Analyze(pkgs []*packages.Package) Report {
 	for i, pkg := range pkgs {
 		p.addPackage(pkg, guard.At(ssapkgs, i))
 	}
+	p.collect()
+	p.callbacks()
+	p.globals()
+	p.fields()
 	p.findStops()
 	for _, fn := range p.order {
 		p.translate(fn)
@@ -113,13 +123,21 @@ func (p *project) addPackage(pkg *packages.Package, compiled *ssa.Package) {
 					continue
 				}
 				p.decls[obj] = fn
+				if annotation(decl.Doc, "//goverify:entry") {
+					p.public[fn] = true
+				}
 				p.add(fn)
 			case *ast.GenDecl:
-				if decl.Tok == token.TYPE && annotation(decl.Doc, "//goverify:diagnostic") {
+				if decl.Tok == token.TYPE {
 					for _, spec := range decl.Specs {
 						if d, ok := spec.(*ast.TypeSpec); ok && !d.Assign.IsValid() {
 							if obj, ok := pkg.TypesInfo.Defs[d.Name].(*types.TypeName); ok {
-								p.diagnostics[obj] = true
+								if annotation(decl.Doc, "//goverify:diagnostic") {
+									p.diagnostics[obj] = true
+								}
+								if annotation(decl.Doc, "//goverify:callback") {
+									p.externalHooks[obj] = true
+								}
 							}
 						}
 					}

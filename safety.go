@@ -6,6 +6,7 @@ import (
 	"go/types"
 	"slices"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
@@ -39,6 +40,7 @@ func (s *source) safetyContract(fn *ast.FuncDecl, sig *types.Signature) *declara
 }
 
 func (d *declaration) readResources(pkg *types.Package, t types.Type, path borrowPath) {
+	guard.Depth()
 	switch u := t.Underlying().(type) {
 	case *types.Pointer:
 		d.borrows = append(d.borrows, path)
@@ -85,14 +87,25 @@ func (s *source) resolveBorrow(sig *types.Signature, path borrowPath, pos token.
 }
 
 func fieldBase(x ast.Expr) ast.Expr {
-	for {
+	base, _ := fieldPath(x)
+	return base
+}
+
+// Keep the selectors in outside-in order, as they occur in the AST.
+// Parentheses do not add a level to a selector path.
+func fieldPath(x ast.Expr) (ast.Expr, []*ast.SelectorExpr) {
+	var fields []*ast.SelectorExpr
+	for range guard.MaxNesting {
 		x = ast.Unparen(x)
 		sel, ok := x.(*ast.SelectorExpr)
 		if !ok {
-			return x
+			return x, fields
 		}
+		fields = append(fields, sel)
 		x = sel.X
 	}
+	guard.Reject("selector nesting limit exceeded")
+	return nil, nil
 }
 
 type writeKind uint8

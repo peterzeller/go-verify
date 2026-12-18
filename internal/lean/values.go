@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
@@ -28,6 +29,7 @@ func width(t types.Type) uint {
 }
 
 func dataType(t types.Type) term {
+	guard.Depth()
 	switch x := t.Underlying().(type) {
 	case *types.Basic:
 		switch x.Kind() {
@@ -59,7 +61,7 @@ func dataType(t types.Type) term {
 		}
 		return out
 	}
-	panic("unhandled data type")
+	panic(guard.Problem("unhandled data type"))
 }
 
 func selectField(t term, i int) term {
@@ -105,6 +107,7 @@ func dataConst(t types.Type, c constant.Value) term {
 }
 
 func zeroValue(t types.Type) term {
+	guard.Depth()
 	switch t.Underlying().(type) {
 	case *types.Pointer, *types.Slice, *types.Map:
 		return app("default :", dataType(t))
@@ -168,7 +171,7 @@ func binaryValue(op token.Token, t types.Type, a, b term) term {
 	}
 	fn := arithmetic[op]
 	if fn == "" {
-		panic("unsupported binary operator")
+		panic(guard.Problem("unsupported binary operator"))
 	}
 	if typ.Info()&types.IsComplex != 0 {
 		component := func(sel string) term { return app(fn, app(sel, a), app(sel, b)) }
@@ -243,7 +246,7 @@ func builtin(t types.Type, x ir.ApplyBuiltin) term {
 			result = pure(eq(a, b))
 		}
 	default:
-		panic("unhandled builtin")
+		panic(guard.Problem("unhandled builtin"))
 	}
 	if len(x.Args) == 2 {
 		result = bindValue(dataValue(x.Args[1]), b, result)
@@ -267,6 +270,7 @@ func sliceTerm(x ir.Reslice, fn string) term {
 }
 
 func dataValue(e ir.Value) term {
+	guard.Depth()
 	a, b := atom("x"), atom("y")
 	switch x := e.Node.(type) {
 	case ir.Input:
@@ -427,7 +431,7 @@ func dataValue(e ir.Value) term {
 	case ir.Early:
 		return app("lift1", atom("LoopResult.returned"), dataValue(x.Return))
 	default:
-		panic(fmt.Sprintf("unknown expression %T", e.Node))
+		panic(guard.Problem(fmt.Sprintf("unknown expression %T", e.Node)))
 	}
 }
 func lambda(id, body term) term { return app("fun "+id.head+" =>", body) }
@@ -443,6 +447,7 @@ type Linked struct {
 type Links []Linked
 
 func (links Links) command(e ir.Cmd) term {
+	guard.Depth()
 	command := links.command
 	switch x := e.(type) {
 	case ir.Reject:
@@ -475,7 +480,7 @@ func (links Links) command(e ir.Cmd) term {
 	case ir.Return:
 		return app("Cmd.ret", dataValue(x.Result))
 	default:
-		panic(fmt.Sprintf("unknown command %T", e))
+		panic(guard.Problem(fmt.Sprintf("unknown command %T", e)))
 	}
 }
 

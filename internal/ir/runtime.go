@@ -53,6 +53,7 @@ const (
 	RangeStep
 	ExternalStep
 	Increment
+	Decrease
 	Decrement
 	Halve
 	NoProgress

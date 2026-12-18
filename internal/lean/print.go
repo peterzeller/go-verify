@@ -6,6 +6,8 @@ package lean
 import (
 	"strconv"
 	"strings"
+
+	"github.com/peterzeller/go-verify/internal/guard"
 )
 
 // term is a layout tree. Compute flat widths once, then wrap at argument
@@ -28,6 +30,7 @@ func app(head string, args ...term) term {
 }
 
 func (t term) write(b *strings.Builder, indent int) {
+	guard.Depth()
 	if len(t.args) == 0 {
 		b.WriteString(t.head)
 		return

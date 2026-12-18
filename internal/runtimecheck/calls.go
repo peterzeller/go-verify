@@ -29,6 +29,9 @@ func symbol(obj *types.Func) string {
 
 func imported(c *ssa.CallCommon) string {
 	if c.IsInvoke() {
+		if c.Method != nil && c.Method.Pkg() == nil && c.Method.Name() == "Error" {
+			return "error.Error"
+		}
 		return symbol(c.Method)
 	}
 	if fn := c.StaticCallee(); fn != nil {
@@ -87,16 +90,39 @@ func (f *function) call(ins ssa.CallInstruction) {
 		}
 		return
 	}
-	if fn, ok := c.Value.(*ssa.Call); ok && f.localFn(fn.Call.StaticCallee()) == nil && imported(&fn.Call) != "" {
-		f.site(ir.Site{Effect: ir.Foreign, Key: f.external(imported(&fn.Call) + " result")})
-		for _, v := range c.Args {
-			f.callback(v)
+	if param, ok := c.Value.(*ssa.Parameter); ok && len(f.borrowed[param]) > 0 {
+		for _, fn := range f.borrowed[param] {
+			f.bindCall(fn, c.Args)
 		}
 		return
 	}
+	if e, ok := c.Value.(*ssa.Extract); ok && e.Index == 1 {
+		if call, ok := e.Tuple.(*ssa.Call); ok && isImported(&call.Call, "context", "WithTimeout") {
+			f.site(ir.Site{Effect: ir.Foreign, Key: f.external("context.WithTimeout cancel")})
+			return
+		}
+	}
+	if fn, ok := c.Value.(*ssa.Call); ok && f.localFn(fn.Call.StaticCallee()) == nil && imported(&fn.Call) != "" && !isImported(&fn.Call, "sync", "OnceValue") {
+		f.site(ir.Site{Effect: ir.Foreign, Key: f.external(imported(&fn.Call) + " result")})
+		for _, v := range c.Args {
+			f.callback(v, imported(&fn.Call))
+		}
+		return
+	}
+	if load, ok := c.Value.(*ssa.UnOp); ok {
+		if init := f.store[f.original(load.X)]; init != nil {
+			if closure, ok := init.Val.(*ssa.MakeClosure); ok {
+				if fn, ok := closure.Fn.(*ssa.Function); ok && f.entries[fn] != 0 {
+					f.activate(fn, c.Args)
+					f.outputs(ins, fn, false)
+					return
+				}
+			}
+		}
+	}
 	targets := 0
 	for _, target := range f.order {
-		if types.Identical(target.Signature, c.Signature()) {
+		if f.taken[target] && types.Identical(target.Signature, c.Signature()) {
 			if target.Signature.Recv() == nil {
 				f.activate(target, c.Args)
 			} else {
@@ -105,13 +131,27 @@ func (f *function) call(ins ssa.CallInstruction) {
 			targets++
 		}
 	}
-	if targets == 0 {
+	// A callback supplied by an external client can also have local
+	// implementations. Keep all the local edges and obligations above.
+	if t, ok := types.Unalias(c.Value.Type()).(*types.Named); ok && f.externalHooks[t.Obj()] {
+		f.site(ir.Site{Effect: ir.Foreign, Key: f.external("client callback " + t.Obj().String())})
+	} else if targets == 0 {
 		f.err(ins, "unresolved function value "+c.Value.Name())
 	}
 }
 
 func (f *function) activate(target *ssa.Function, args []ssa.Value) {
 	f.site(ir.Site{Effect: ir.Activate, Key: f.entries[target], Detail: "recursive call to " + target.String()})
+	f.bindCall(target, args)
+	for i, v := range target.Params {
+		if len(f.borrowed[v]) > 0 && i < len(args) {
+			if child := f.literal(args[i]); child != nil {
+				f.site(ir.Site{Effect: ir.Activate, Key: f.entries[child], Detail: "recursive call to " + child.String()})
+			}
+		}
+	}
+}
+func (f *function) bindCall(target *ssa.Function, args []ssa.Value) {
 	f.propagate(target)
 	for i, v := range target.Params {
 		if nullable(v.Type()) {
@@ -145,7 +185,7 @@ func (f *function) closure(c *ssa.MakeClosure) {
 	}
 }
 
-func (f *function) callback(v ssa.Value) {
+func (f *function) callback(v ssa.Value, name string) {
 	if _, ok := v.Type().Underlying().(*types.Signature); !ok {
 		return
 	}
@@ -153,7 +193,15 @@ func (f *function) callback(v ssa.Value) {
 	case *ssa.MakeClosure:
 		if fn, ok := x.Fn.(*ssa.Function); ok {
 			if target := f.localFn(fn); target != nil {
-				f.activate(target, nil)
+				if name == "go/types.Struct.Fields" || name == "go/types.Tuple.Variables" {
+					f.site(ir.Site{Effect: ir.Activate, Key: f.entries[target], Detail: "recursive call to " + target.String()})
+					f.propagate(target)
+					for i := range target.Params {
+						f.publish(slot{argument, target, i}, one, "library iterator element")
+					}
+				} else {
+					f.activate(target, nil)
+				}
 			}
 		}
 	case *ssa.Function:
@@ -163,7 +211,7 @@ func (f *function) callback(v ssa.Value) {
 	default:
 		if !isNil(v) {
 			for _, fn := range f.order {
-				if types.Identical(fn.Signature, v.Type().Underlying()) {
+				if f.taken[fn] && types.Identical(fn.Signature, v.Type().Underlying()) {
 					f.activate(fn, nil)
 				}
 			}
@@ -188,8 +236,10 @@ func (f *function) foreign(ins ssa.CallInstruction) {
 		f.err(ins, "unresolved imported call")
 		return
 	}
-	for _, v := range ins.Common().Args {
-		f.callback(v)
+	if name != "sync.OnceValue" {
+		for _, v := range ins.Common().Args {
+			f.callback(v, name)
+		}
 	}
 	f.site(ir.Site{Effect: ir.Foreign, Key: f.external(name)})
 	f.outputs(ins, nil, true)
@@ -221,6 +271,10 @@ func (f *function) outputs(ins ssa.CallInstruction, target *ssa.Function, extern
 }
 
 func (f *function) libraryValue(v ssa.Value, name string, index int) {
+	if name == "context.WithTimeout" && index == 1 {
+		x := f.observe(v)
+		f.basis[x] = append(f.basis[x], ir.Fact{Test: ir.Different, X: x, Y: zero})
+	}
 	if index != 0 {
 		return
 	}
