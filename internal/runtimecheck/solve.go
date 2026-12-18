@@ -102,11 +102,12 @@ func (fs facts) atMost(x, y ir.Observation) bool {
 	if fs.directAtMost(x, y) || fs.less(x, y) {
 		return true
 	}
-	if x == zero {
-		for _, c := range fs {
-			if c.Test == ir.LastIndex && c.X == y && fs.less(zero, c.Y) {
-				return true
-			}
+	for _, c := range fs {
+		if c.Test == ir.AtMost && fs.directAtMost(x, c.X) && fs.directAtMost(c.Y, y) {
+			return true
+		}
+		if x == zero && c.Test == ir.LastIndex && c.X == y && fs.less(zero, c.Y) {
+			return true
 		}
 	}
 	if x.Reg == 0 {

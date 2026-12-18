@@ -70,3 +70,9 @@ example : ¬ TotalCorrect (program [bad]) := by
     | pop hSafe => simp [safe, Op.defined, Atom.read] at hSafe
 
 #print axioms checked
+
+-- Slicing up to the length is legal even when the capacity is larger.
+example : Check.site ⟨1, [.le (.reg 1) (.reg 2), .le (.reg 2) (.reg 3),
+    .le (.num 0) (.reg 1)], .observe (.slice (.num 0) (.reg 1) (.reg 3))⟩ := by decide
+example : ¬ Check.site ⟨1, [.le (.reg 2) (.reg 1), .le (.reg 2) (.reg 3),
+    .le (.num 0) (.reg 1)], .observe (.slice (.num 0) (.reg 1) (.reg 3))⟩ := by decide

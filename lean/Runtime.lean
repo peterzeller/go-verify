@@ -333,12 +333,13 @@ def discrete (gs : List Fact) : Atom → Atom → Bool
   | x, .num i => lt gs x (.num (i + 1))
   | _, _ => false
 
-def validLast (gs : List Fact) (x y : Atom) : Fact → Bool
+def viaLe (gs : List Fact) (x y : Atom) : Fact → Bool
+  | .le a b => directLe gs x a && directLe gs b y
   | .lastIndex i n => decide (x = .num 0) && decide (y = i) && lt gs (.num 0) n
   | _ => false
 
 def le (gs : List Fact) (x y : Atom) : Bool :=
-  directLe gs x y || lt gs x y || discrete gs x y || gs.any (validLast gs x y)
+  directLe gs x y || lt gs x y || discrete gs x y || gs.any (viaLe gs x y)
 
 def bounded : Fact → Bool
   | .depthBelow n => decide (n ≤ depthLimit)
@@ -457,7 +458,7 @@ theorem Context.lt_sound (ctx : Context gs ρ depth h) (p : lt gs x y) :
 theorem Context.le_sound (ctx : Context gs ρ depth h) (p : le gs x y) :
     x.read ρ ≤ y.read ρ := by
   simp only [le, Bool.or_eq_true, List.any_eq_true] at p
-  rcases p with ((hDirect | hStrict) | hDiscrete) | ⟨edge, hMember, hLast⟩
+  rcases p with ((hDirect | hStrict) | hDiscrete) | ⟨edge, hMember, hVia⟩
   · exact ctx.directLe_sound hDirect
   · exact Int.le_of_lt (ctx.lt_sound hStrict)
   · cases x <;> cases y <;> simp only [discrete, Bool.false_eq_true] at hDiscrete
@@ -465,9 +466,14 @@ theorem Context.le_sound (ctx : Context gs ρ depth h) (p : le gs x y) :
       have hBound := ctx.lt_sound hDiscrete
       simp only [Atom.read] at hBound ⊢
       omega
-  cases edge <;> simp only [validLast, Bool.and_eq_true, decide_eq_true_eq, Bool.false_eq_true] at hLast
+  cases edge <;> simp only [viaLe, Bool.and_eq_true, decide_eq_true_eq, Bool.false_eq_true] at hVia
+  case le a b =>
+    calc
+      x.read ρ ≤ a.read ρ := ctx.directLe_sound hVia.1
+      _ ≤ b.read ρ := ctx.facts _ hMember
+      _ ≤ y.read ρ := ctx.directLe_sound hVia.2
   case lastIndex i n =>
-    obtain ⟨⟨rfl, rfl⟩, hGt⟩ := hLast
+    obtain ⟨⟨rfl, rfl⟩, hGt⟩ := hVia
     have hNonempty : 0 < n.read ρ := ctx.lt_sound hGt
     have hRead := ctx.lastIndex_read hMember
     change 0 ≤ _
