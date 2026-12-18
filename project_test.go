@@ -128,7 +128,7 @@ func Unnamed(int) {}`)
 		"Borrows read(xs)", "Borrows write(xs)")
 	s := load(dir, "")
 	s.safety = true
-	if !s.translate("Move").program.Writable || s.translate("Shadow").program.Writable {
+	if !s.translate("Move").program.Writable() || s.translate("Shadow").program.Writable() {
 		t.Fatal("incorrect write permission")
 	}
 	write(filepath.Join(dir, "lib.goverify"), "package example\nfunc Move(p *Point) {}")

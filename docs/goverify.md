@@ -51,13 +51,21 @@ For a [method](methods.md), include the receiver exactly as declared, for exampl
 | `requires p` | Callers establish `p` on entry. The body can assume it. |
 | `borrows read(xs)` | Supply any positive fractional share at each visible backing location. Reads preserve the share and the contents. Return exactly those resources. For pointer and map borrows see [permissions](values.md#permissions-and-entry-values). |
 | `borrows read(p.toks)` | Supply read access to a nested slice, map or pointer. Access through a pointer to reach the field requires its own borrow. |
-| `borrows write(p)` | Supply full permission to one writable parameter. A writing function can have only one shared parameter. |
+| `borrows write(p)` | Supply full permission to one writable parameter. For a slice this covers just the visible elements. A function that writes to caller data can have only one shared parameter. |
+| `borrows read(xs[lo:hi])` | Supply a positive share at each backing slot in the half-open interval `[lo, hi)` relative to `xs`. |
+| `borrows write(xs[lo:hi])` | Supply full permission on that interval. Use `write(xs[:cap(xs)])` to include all spare slots. See [slice regions and aliases](values.md#slice-regions-and-aliases). |
 | `ensures p` | Prove `p` at each return. Parameters denote entry values except for a writable parameter, which denotes its final state. Use `result` when the function returns a value. |
 | `assumes smaller` | Permit a conditional proof under the matching contract of a directly called helper. |
 | `unreachable fail` | Prove that control never reaches a standalone call to this function. Use `T.Method` for a method. |
 | `loop selector { … }` | Attach proof obligations to one Go loop. |
 
 Clauses can be interleaved. Repeated preconditions, postconditions and invariants are conjoined in source order within each group. An empty group of preconditions or postconditions means `true`. Safety and termination remain mandatory. Put bounds before indexing so definedness follows from earlier clauses. A false precondition can make a theorem vacuous.
+
+### Slice regions
+
+A region targets a slice parameter. Bounds are evaluated on entry with Go integer semantics. You can use integer literals and parameters, `len` and `cap` of slice inputs, integer conversions, `max` and supported integer operators other than division and remainder. Omitted bounds default to zero and `len(xs)`. Nested resources such as `p.toks` still require a whole read borrow.
+
+Lean checks `0 <= lo && lo <= hi && hi <= cap(xs)` whenever the declared `requires` clauses hold. An invalid region leaves a safety obligation. An empty region supplies no slots. You can combine read and write regions on one parameter. All views use the same permission ledger, so overlap never adds two shares together.
 
 ### Helpers
 
@@ -134,7 +142,7 @@ loop var i {
 | --- | --- |
 | `int` | Signed 64-bit Go integer, independent of host. Addition, subtraction and unary minus wrap. Comparisons are signed. |
 | `mathInt(x)` | Convert a machine integer to an unbounded mathematical integer using its signedness. Convert each machine operand explicitly when mixing variables. |
-| `len(xs)`, `max(a, b)` | Length of a slice, string or map and maximum of two integers |
+| `len(xs)`, `cap(xs)`, `max(a, b)` | Length of a slice, string or map, capacity of a slice and maximum of two integers |
 | `xs[i]` | Element access requiring a valid index and read permission |
 | `xs[:n]` | Logical prefix for element quantification, directly or through predicates. Prove `0 <= n && n <= len(xs)`. Ordinary two-index slicing follows [Go slice bounds](values.md#slices). |
 | `true`, `false` | Propositions |
@@ -144,6 +152,8 @@ loop var i {
 | `old(e)`, `has(m, k)`, `sameBits(a, b)` | An entry expression, map membership and bitwise equality of floating-point or complex values |
 
 Integer literals use Go integer syntax. Arithmetic on two untyped constants is exact. A literal used as an `int` must fit. When `x` equals 9223372036854775807, `mathInt(x + 1)` is −9223372036854775808 while `mathInt(x) + 1` is 9223372036854775808. See the [overflow example](../examples/overflow).
+
+`make` and `append` occur in Go bodies only. In a postcondition for `return append(xs, x)`, `xs` describes the caller’s final view, `old(xs[i])` the entry value at index `i` and `result` the returned slice. The [buffer examples](../examples/allocation/buffer.goverify) show how to state prefix preservation and zero initialization.
 
 Operators from strongest to weakest follow the table below. Binary operators associate to the left. Parenthesize nested implications to make the intended grouping explicit.
 

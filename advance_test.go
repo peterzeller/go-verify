@@ -85,6 +85,7 @@ func TestParserAdvanceProofs(t *testing.T) {
 		name string
 		deps []dependency
 	}{
+		{"appendToken", nil},
 		{"parser.pop", []dependency{{"parser.cur", false}}},
 		{"parser.eat", []dependency{{"parser.cur", false}, {"parser.pop", false}}},
 	} {

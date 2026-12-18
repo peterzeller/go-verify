@@ -80,9 +80,12 @@ inductive Expr : Type → Type 1 where
   | bounded (all : Bool) (n : Nat) (body : Nat → Expr Bool) : Expr Bool
   | quant {α : Type} (all : Bool) (dom : α → Prop) (body : α → Expr Bool) : Expr Bool
   | test (p : Prop) : Expr Bool
+  -- Concrete execution may pause to ask the host for a growth choice.
+  | growth (layout need choice : Nat) : Expr Unit
 
 open scoped Classical in
 noncomputable def eval {α : Type} : Expr α → α
+  | .growth .. => ()
   | .pure x | @Expr.guard _ _ _ x => x
   | .bind e k => eval (k (eval e))
   | .branch b yes no => if b then eval yes else eval no
@@ -95,7 +98,7 @@ noncomputable def eval {α : Type} : Expr α → α
     else decide (∃ x, dom x ∧ eval (body x) = true)
 
 def safe {α : Type} : Expr α → Prop
-  | .pure _ | .test _ => True
+  | .pure _ | .test _ | .growth .. => True
   | @Expr.guard _ ok _ _ => ok
   | .bind e k => safe e ∧ safe (k (eval e))
   | .branch b yes no => (b = true → safe yes) ∧ (b = false → safe no)
@@ -110,6 +113,8 @@ def claim (e : Expr Bool) := safe e ∧ eval e = true
 structure World where
   ledger : Ledger
   own : Shares
+  -- A runtime chooses a capacity for each element layout and requested length.
+  growth : Nat → Nat → Nat
 
 def World.full (w : World) (loc : Loc) :=
   0 < w.own loc ∧ w.own loc = w.ledger.capacity loc
@@ -141,16 +146,28 @@ structure Slice (α : Type) where
   size : Nat
   capacity : Nat
   nil : Bool
+  fresh : Bool
   fits : size ≤ capacity ∧ offset + capacity ≤ backing.length ∧
     capacity < wordLimit ∧ (nil = true → capacity = 0)
 
-instance : Inhabited (Slice α) := ⟨⟨[], 0, 0, 0, 0, true, by simp⟩⟩
+instance : Inhabited (Slice α) := ⟨⟨[], 0, 0, 0, 0, true, false, by simp⟩⟩
+
+-- Local storage has its own namespace. All of its slots are exclusively
+-- held. A reslice preserves this distinction, including an empty view.
+def World.forSlice (w : World) (fresh : Bool) : World :=
+  if fresh then { w with own := w.ledger.capacity } else w
+
+@[simp] theorem World.localOwn (w : World) (l : Loc) :
+    (w.forSlice true).own l = w.ledger.capacity l := rfl
+
+@[simp] theorem World.accessLedger (w : World) (fresh : Bool) :
+    (w.forSlice fresh).ledger = w.ledger := by cases fresh <;> rfl
 
 def Slice.borrow (w : World) (s : Slice α) :=
-  ∀ i, i < s.size → 0 < w.own (s.id, s.offset + i)
+  ∀ i, i < s.size → 0 < (w.forSlice s.fresh).own (s.id, s.offset + i)
 
 def Slice.writable (w : World) (s : Slice α) :=
-  ∀ i, i < s.size → w.full (s.id, s.offset + i)
+  ∀ i, i < s.size → (w.forSlice s.fresh).full (s.id, s.offset + i)
 
 @[simp] theorem size_signed (s : Slice α) : (word s.size).toInt = ↑s.size :=
   signed_word (Nat.lt_of_le_of_lt s.fits.1 s.fits.2.2.1)
@@ -159,17 +176,17 @@ def Slice.writable (w : World) (s : Slice α) :=
   signed_word s.fits.2.2.1
 
 def read [Inhabited α] (w : World) (s : Slice α) (i : Int) : Expr α :=
-  .guard (0 ≤ i ∧ i.toNat < s.size ∧ 0 < w.own (s.id,s.offset + i.toNat))
+  .guard (0 ≤ i ∧ i.toNat < s.size ∧ 0 < (w.forSlice s.fresh).own (s.id,s.offset + i.toNat))
     (s.backing.getD (s.offset + i.toNat) default)
 
 def setSlice (w : World) (s : Slice α) (i : Int) (x : α) : Expr (Slice α) :=
-  .guard (0 ≤ i ∧ i.toNat < s.size ∧ w.full (s.id,s.offset + i.toNat))
+  .guard (0 ≤ i ∧ i.toNat < s.size ∧ (w.forSlice s.fresh).full (s.id,s.offset + i.toNat))
     {s with backing := s.backing.set (s.offset + i.toNat) x, fits := by simpa using s.fits}
 
 def subslice (s : Slice α) (lo hi : Int) : Expr (Slice α) :=
   if h : 0 ≤ lo ∧ lo ≤ hi ∧ hi.toNat ≤ s.capacity then
     .pure ⟨s.backing, s.id, s.offset + lo.toNat, hi.toNat - lo.toNat,
-      s.capacity - lo.toNat, s.nil, by
+      s.capacity - lo.toNat, s.nil, s.fresh, by
         obtain ⟨_, hBacking, hLimit, hNil⟩ := s.fits
         have hSize : hi.toNat - lo.toNat ≤ s.capacity - lo.toNat := by omega
         have hEnd : s.offset + lo.toNat + (s.capacity - lo.toNat) ≤ s.backing.length := by
@@ -180,6 +197,119 @@ def subslice (s : Slice α) (lo hi : Int) : Expr (Slice α) :=
           simp [hNil h]
         exact ⟨hSize, hEnd, hCapacity, hEmpty⟩⟩
   else .guard False s
+
+-- Slice permissions are predicates on the same ledger, even when views
+-- overlap. Forming a view checks its bounds without reading its contents.
+def Slice.readRegion (w : World) (s : Slice α) (lo hi : Int) :=
+  ∀ i, lo.toNat ≤ i → i < hi.toNat → 0 < (w.forSlice s.fresh).own (s.id, s.offset + i)
+
+def Slice.writeRegion (w : World) (s : Slice α) (lo hi : Int) :=
+  ∀ i, lo.toNat ≤ i → i < hi.toNat → (w.forSlice s.fresh).full (s.id, s.offset + i)
+
+def checkRegion (s : Slice α) (lo hi : Int) : Expr Bool :=
+  .guard (0 ≤ lo ∧ lo ≤ hi ∧ hi.toNat ≤ s.capacity) true
+
+-- Keep the descriptor saved at declaration, using the current backing
+-- of the writable parameter. Writes through an alias use this in reverse.
+def rebase (view storage : Slice α) : Expr (Slice α) :=
+  if h : view.id = storage.id ∧ view.fresh = storage.fresh ∧
+      view.offset + view.capacity ≤ storage.backing.length then
+    .pure { view with backing := storage.backing, fits := ⟨view.fits.1, h.2.2, view.fits.2.2⟩ }
+  else .guard False view
+
+-- The translator supplies a conservative element count for a 1 GiB
+-- allocation. Resource exhaustion is outside the execution model.
+def makeSlice (site limit : Nat) (zero : α) (n c : Int) : Expr (Slice α) :=
+  if h : 0 ≤ n ∧ n ≤ c ∧ c.toNat ≤ limit ∧ c.toNat < wordLimit then
+    .pure ⟨List.replicate c.toNat zero, site, 0, n.toNat, c.toNat, false, true,
+      by simp; omega⟩
+  else .guard False default
+
+-- The old Go descriptor remains visible to the caller. Only reuse changes
+-- its backing, at precisely the slot after the visible prefix.
+def Slice.afterAppend (s : Slice α) (x : α) : Slice α :=
+  { s with
+    backing := if s.size < s.capacity then s.backing.set (s.offset + s.size) x else s.backing
+    fits := by split <;> simpa using s.fits }
+
+def Slice.push (w : World) (layout : Nat) (zero : α) (s : Slice α) (x : α) : Slice α :=
+  if h : s.size < s.capacity then
+    { s.afterAppend x with
+      size := s.size + 1, nil := false
+      fits := by
+        have hFits := (s.afterAppend x).fits
+        exact ⟨h, hFits.2.1, hFits.2.2.1, by simp⟩ }
+  else if h : s.size + 1 < wordLimit then
+    let n := s.size + 1
+    let cap := min (wordLimit - 1) (max n (w.growth layout n))
+    let values := (s.backing.drop s.offset).take s.size
+    have hLength : values.length = s.size := by
+      have hFits := s.fits
+      simp [values, Nat.min_eq_left (show s.size ≤ s.backing.length - s.offset by omega)]
+    have hCapacity : n ≤ cap ∧ cap < wordLimit := by unfold cap n; omega
+    ⟨values ++ x :: List.replicate (cap - n) zero, s.id + 1, 0, n, cap, false, true,
+      by simp [hLength]; unfold n at *; omega⟩
+  else s
+
+def appendOne (w : World) (layout limit : Nat) (zero : α) (s : Slice α) (x : α) :
+    Expr (Slice α) :=
+  .bind (.guard ((∀ i, i < s.size → 0 < (w.forSlice s.fresh).own (s.id, s.offset + i)) ∧
+    (s.size < s.capacity → (w.forSlice s.fresh).full (s.id, s.offset + s.size)) ∧
+    (s.capacity ≤ s.size → s.size + 1 ≤ limit) ∧ s.size + 1 < wordLimit)
+    ()) fun _ =>
+    let need := if s.size < s.capacity then 0 else s.size + 1
+    .bind (.growth layout need (w.growth layout need)) fun _ =>
+      .pure (s.push w layout zero x)
+
+namespace Slice
+
+variable {α : Type} {s : Slice α} {x zero : α} {w : World} {layout i : Nat}
+
+theorem pushSize (h : s.size + 1 < wordLimit) :
+    (s.push w layout zero x).size = s.size + 1 := by
+  by_cases hRoom : s.size < s.capacity <;> simp [push, hRoom, h]
+
+theorem pushNil (h : s.size + 1 < wordLimit) :
+    (s.push w layout zero x).nil = false := by
+  by_cases hRoom : s.size < s.capacity <;> simp [push, hRoom, h]
+
+theorem pushCapacity (room : s.size < s.capacity) :
+    (s.push w layout zero x).capacity = s.capacity := by
+  simp [push, room, afterAppend]
+
+theorem pushFresh (h : s.size + 1 < wordLimit) :
+    (s.push w layout zero x).fresh = (if s.size < s.capacity then s.fresh else true) := by
+  by_cases hRoom : s.size < s.capacity <;> simp [push, hRoom, h, afterAppend]
+
+theorem pushRead (h : s.size + 1 < wordLimit) :
+    let r := s.push w layout zero x
+    0 < (w.forSlice r.fresh).own (r.id, r.offset + i) ↔
+      (s.size < s.capacity → 0 < (w.forSlice s.fresh).own (s.id, s.offset + i)) := by
+  by_cases hRoom : s.size < s.capacity <;>
+    simp [push, hRoom, h, afterAppend, Ledger.positive]
+
+-- The new last element and the old prefix agree on both allocation paths.
+theorem pushIndex (h : s.size + 1 < wordLimit) (hi : i ≤ s.size) :
+    let r := s.push w layout zero x
+    r.backing[r.offset + i]? =
+      if i = s.size then some x else s.backing[s.offset + i]? := by
+  have hFits := s.fits
+  by_cases hRoom : s.size < s.capacity
+  · have hSlot : s.offset + s.size < s.backing.length := by omega
+    simp [push, hRoom, afterAppend, List.getElem?_set, hSlot, eq_comm]
+  · have hLength : ((s.backing.drop s.offset).take s.size).length = s.size := by
+      simp [Nat.min_eq_left (show s.size ≤ s.backing.length - s.offset by omega)]
+    by_cases hLast : i = s.size
+    · have hEnd : ((s.backing.drop s.offset).take s.size).length ≤ i := by omega
+      simp only [push, dif_neg hRoom, dif_pos h, Nat.zero_add, List.getElem?_append_right hEnd]
+      simp [hLength, hLast]
+    · have hIndex : i < s.size := by omega
+      have hBefore : i < ((s.backing.drop s.offset).take s.size).length := by omega
+      simp only [push, dif_neg hRoom, dif_pos h, Nat.zero_add, List.getElem?_append_left hBefore,
+        List.getElem?_take_of_lt hIndex, List.getElem?_drop, if_neg hLast]
+
+end Slice
+
 
 -- A map has a single read capability. Nil maps have no entries. Keys in
 -- this fragment have reflexive equality (integer, byte string or bool).
@@ -263,7 +393,7 @@ def Slice.get [Inhabited α] (s : Slice α) (i : Nat) :=
 def elements [Inhabited α] (w : World) (all : Bool) (s : Slice α) (n : Int)
     (body : α → Expr Bool) : Expr Bool :=
   .bind (.guard (0 ≤ n ∧ n.toNat ≤ s.size ∧
-    ∀ i, i < n.toNat → 0 < w.own (s.id, s.offset + i)) ()) fun _ =>
+    ∀ i, i < n.toNat → 0 < (w.forSlice s.fresh).own (s.id, s.offset + i)) ()) fun _ =>
     .bounded all n.toNat (fun i => body (s.get i))
 
 def indices (all : Bool) (s : Slice α) (n : Int) (body : Word → Expr Bool) : Expr Bool :=
@@ -277,7 +407,7 @@ def maxWord (x y : BitVec n) := if x.toInt < y.toInt then y else x
 
 -- Writes preserve the identity and shape of a borrowed view.
 def Slice.sameView (a b : Slice α) :=
-  b.size = a.size ∧ b.id = a.id ∧ b.offset = a.offset ∧ b.capacity = a.capacity ∧ b.nil = a.nil
+  b.size = a.size ∧ b.id = a.id ∧ b.offset = a.offset ∧ b.capacity = a.capacity ∧ b.nil = a.nil ∧ b.fresh = a.fresh
 def Dict.sameView (a b : Dict κ α) := b.id = a.id ∧ b.nil = a.nil
 def Ref.sameView (a b : Ref α) := b.id = a.id ∧ b.nil = a.nil
 
@@ -455,6 +585,8 @@ macro "go_expressions " access:ident : tactic => `(tactic| (
     GV.lift1, GV.lift2, GV.safe_both, GV.eval_both, GV.safe_either, GV.eval_either,
     GV.read, GV.lookup, GV.byteAt,
     GV.byteSlice, GV.concat, GV.Slice.borrow, GV.Slice.writable,
+    GV.Slice.readRegion, GV.Slice.writeRegion, GV.checkRegion,
+    GV.appendOne,
     GV.Dict.borrow, GV.Dict.writable, GV.Ref.borrow, GV.Ref.writable,
     GV.deref, GV.setRef, GV.setSlice, GV.setMap, GV.World.full,
     GV.elements, GV.indices, GV.allPred] at $access ⊢
@@ -548,6 +680,36 @@ theorem wordEqZero {n : Nat} (fits : n < wordLimit) : (word n = 0#64) ↔ n = 0 
     exact Int.ofNat_inj.mp hSigned
   exact ⟨hForward, fun h => by simp [h]⟩
 
+theorem makeSliceOk {site limit : Nat} {n c : Int} {zero : α}
+    (hn : 0 ≤ n) (hc : n ≤ c) (hb : c.toNat ≤ limit) (hw : c.toNat < wordLimit) :
+    makeSlice site limit zero n c =
+      .pure ⟨List.replicate c.toNat zero, site, 0, n.toNat, c.toNat, false, true,
+        by simp; omega⟩ := by
+  have h : 0 ≤ n ∧ n ≤ c ∧ c.toNat ≤ limit ∧ c.toNat < wordLimit := ⟨hn, hc, hb, hw⟩
+  simp only [makeSlice, dif_pos h]
+
+theorem defaultSlice : (default : Slice α) = ⟨[], 0, 0, 0, 0, true, false, by simp⟩ := rfl
+
+theorem wordSucc (n : Nat) : word (n + 1) = word n + 1#64 :=
+  BitVec.ofNat_add n 1
+
+theorem wordToNat {a : Word} (h : 0 ≤ a.toInt) : word a.toInt.toNat = a := by
+  have hNat : a.toInt.toNat = a.toNat := by
+    have hSign : a.msb = false := by
+      apply Bool.eq_false_iff.mpr
+      intro hSign
+      exact (Int.not_lt.mpr h) (BitVec.toInt_neg_of_msb_true hSign)
+    simp [BitVec.toInt_eq_toNat_of_msb hSign]
+  simp [word, hNat]
+
+theorem wordInj {m n : Nat} (hm : m < wordLimit) (hn : n < wordLimit) :
+    word m = word n ↔ m = n := by
+  have forward : word m = word n → m = n := by
+    intro h
+    have hInt : (m : Int) = n := by rw [← signed_word hm, h, signed_word hn]
+    exact Int.ofNat_inj.mp hInt
+  exact ⟨forward, congrArg word⟩
+
 theorem wordSub {m n : Nat} (h : n ≤ m) : word (m - n) = word m - word n := by
   have hSum : word (m - n) + word n = word m := by
     simp only [word, ← BitVec.ofNat_add, Nat.sub_add_cancel h]
@@ -579,7 +741,8 @@ open Lean Meta Elab Tactic in
 elab "go_slice_bounds" : tactic => liftMetaTactic1 fun g => g.withContext do
   let slices ← IO.mkRef ({} : Lean.ExprSet)
   let collect (e : Lean.Expr) := e.forEach fun t => do
-    if t.isAppOfArity ``Slice.size 2 && !t.hasLooseBVars && !t.appArg!.isAppOf ``eval then
+    if t.isAppOfArity ``Slice.size 2 && !t.hasLooseBVars && !t.appArg!.isAppOf ``eval &&
+        !t.appArg!.isAppOf ``Slice.push then
       slices.modify (·.insert t.appArg!)
   collect (← g.getType)
   for h in ← getLCtx do
@@ -607,6 +770,18 @@ private partial def shareFacts (g : MVarId) (h : Lean.Expr) : MetaM MVarId := do
     return ← shareFacts g (← mkAppM ``And.right #[h])
   if (t.find? (·.isAppOf ``World.own)).isSome then
     return (← g.note `share h).2
+  return g
+
+elab "go_has_views" : tactic => liftMetaTactic1 fun g => do
+  let t ← instantiateMVars (← g.getType)
+  unless (t.find? (fun e => e.isAppOf ``subslice || e.isAppOf ``rebase)).isSome do
+    failure
+  return g
+
+elab "go_has_buffers" : tactic => liftMetaTactic1 fun g => do
+  let t ← instantiateMVars (← g.getType)
+  unless (t.find? (fun e => e.isAppOf ``makeSlice || e.isAppOf ``Slice.push)).isSome do
+    failure
   return g
 
 elab "go_share_facts" : tactic => liftMetaTactic1 fun g => g.withContext do
@@ -650,22 +825,53 @@ macro "go_auto " prog:term : tactic => `(tactic| (
   try simp only [go_helpers, GV.claim_both]
   go_expressions access
   all_goals try simp [GV.Slice.sameView, GV.Dict.sameView, GV.Ref.sameView,
-    GV.Slice.get, GV.Automation.maxSigned, GV.Automation.toNatMax, -Prod.forall]
+    GV.Slice.get, GV.Slice.afterAppend, GV.Automation.defaultSlice,
+    GV.Automation.maxSigned, GV.Automation.toNatMax, -Prod.forall]
+  -- Introduce the size preconditions before separating allocation goals.
+  all_goals try
+    go_has_buffers
+    intros
   -- Expose loop state before rewriting frame equalities and index bounds.
   all_goals repeat' apply And.intro
   all_goals
     intros
     go_slice_bounds
+    try
+      go_has_views
+      simp (disch := first | rfl | omega | simp)
+        [GV.subslice, GV.rebase, dif_pos, GV.safe, GV.eval, GV.Automation.wordSub, Nat.add_assoc,
+          List.getElem?_set, GV.Ledger.positive, -Prod.forall] at *
+    try
+      go_has_buffers
+      try simp +contextual (disch := omega) only [GV.Automation.makeSliceOk, GV.safe, GV.eval,
+        GV.Automation.wordInj, GV.Automation.wordToNat] at *
+      try simp +contextual (disch := omega) only [GV.signed_word, Int.toNat_ofNat,
+        GV.Slice.pushSize, GV.Slice.pushNil, GV.Slice.pushCapacity, GV.Slice.pushRead,
+        GV.Slice.pushIndex, GV.Automation.wordSucc] at *
+      try simp (disch := omega) only [GV.Slice.pushFresh]
     try simp +contextual (disch := first | assumption | omega) only [*, GV.signed_word,
       Int.bmod_eq_self_of_le, Int.toNat_add, Int.toNat_ofNat, Int.toNat_one,
-      List.getElem?_set, GV.Ledger.positive, GV.Automation.wordEqZero] at *
+      List.getElem?_set, List.getElem?_replicate_of_lt, GV.Ledger.positive,
+      GV.Automation.wordEqZero, GV.Automation.wordInj] at *
   all_goals try simp [GV.Automation.succMax, Nat.forall_lt_succ_right, -Prod.forall] at *
   all_goals go_atoms
   all_goals
     go_slice_bounds
+    try simp only [forall_and, imp_and] at access
     go_share_facts
     first
     | assumption
+    | apply GV.Ledger.positive
+    | (go_has_buffers
+       first
+       | (apply Classical.or_iff_not_imp_left.mpr; intro
+          try apply congrArg GV.word
+          apply GV.Slice.pushCapacity
+          omega)
+       | (simp (disch := omega) [GV.Slice.pushIndex, GV.Slice.pushFresh,
+            GV.Ledger.positive, Classical.or_iff_not_imp_left] <;> done)
+       | (simp [GV.Slice.push, GV.Slice.afterAppend, GV.Ledger.positive] <;> done)
+       | rfl)
     | (apply Classical.or_iff_not_imp_left.mpr; intro h; rw [Classical.byContradiction h]; decide)
     | (unfold GV.subslice; split <;> first | omega |
         simp (disch := omega) [GV.safe, GV.eval, GV.Automation.wordSub])
@@ -673,7 +879,7 @@ macro "go_auto " prog:term : tactic => `(tactic| (
     | (apply GV.Automation.indexPredicate; apply GV.Automation.indexMember;
         (first | assumption | rfl); omega)
     | (apply GV.Automation.indexPredicate; exact ⟨0, by omega, rfl⟩)
-    | (apply_assumption; omega)
+    | (apply_assumption <;> omega)
     | (apply GV.Automation.nextIndex; omega; intro hLast; simp only [hLast] at *; contradiction)
     | (apply GV.Automation.borrowStart; assumption; omega)
     | (apply Int.le_trans; apply Int.le_of_lt; assumption; apply_assumption; omega)
@@ -683,8 +889,8 @@ macro "go_auto " prog:term : tactic => `(tactic| (
     -- Normalize the inherited indices once those equalities are in scope.
     | (simp +contextual (disch := omega) only [*, GV.signed_word, Int.bmod_eq_self_of_le,
         Int.toNat_ofNat, Int.toNat_sub, Int.toNat_sub'] at *
-       first | assumption | (apply_assumption; omega) | (simp_all; done))
-    | grind (splits := 6)
+       first | assumption | (apply_assumption <;> omega) | (simp_all; done))
+    | grind (splits := 6) [GV.World.localOwn, GV.Ledger.positive]
     | (simp only [BitVec.mul_two, BitVec.two_mul] <;> done)
     | skip
 ))

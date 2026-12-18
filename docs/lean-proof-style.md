@@ -65,9 +65,10 @@ theorem verified : TotalCorrect program := by
   rename_i w args _ _ hBorrow _
   obtain ⟨xs, i, value, _⟩ := args
   dsimp only at hBorrow ⊢
+  rw [← World.accessLedger w xs.fresh] at hBorrow ⊢
   intro hNonneg hBound
   have hIndex : i.toInt.toNat < xs.size := by omega
-  have hFull : w.full (xs.id, xs.offset + i.toInt.toNat) := hBorrow _ hIndex
+  have hFull : (w.forSlice xs.fresh).full (xs.id, xs.offset + i.toInt.toNat) := hBorrow _ hIndex
   have hRead : safe (read w xs i.toInt) := ⟨hNonneg, hIndex, hFull.1⟩
   have hWrite : safe (setSlice w xs i.toInt value) := ⟨hNonneg, hIndex, hFull⟩
   have hBacking : xs.offset + i.toInt.toNat < xs.backing.length := by
@@ -79,7 +80,7 @@ theorem verified : TotalCorrect program := by
   exact ⟨hRead, hWrite, hRead, rfl, by simp [Slice.sameView]⟩
 ```
 
-`dsimp only` reduces the projections of the argument tuple after destructuring it. This lets `omega` see the same index in the precondition and in `hIndex`. The bound on the visible index justifies the borrow. The bound on the backing index justifies the list update. The two uses of `hRead` cover reading the old value and evaluating the postcondition. The final simplification checks that the slice view is unchanged.
+`dsimp only` reduces the projections of the argument tuple after destructuring it. This lets `omega` see the same index in the precondition and in `hIndex`. The rewrite uses the fact that selecting a slice’s shares leaves the ledger unchanged. The bound on the visible index justifies the borrow. The bound on the backing index justifies the list update. The two uses of `hRead` cover reading the old value and evaluating the postcondition. The final simplification checks that the slice view is unchanged.
 
 ### A loop in the soundness proof
 

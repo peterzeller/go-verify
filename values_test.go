@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -95,14 +96,14 @@ func TestCarryArithmeticAcrossAssignments(t *testing.T) {
 func TestWriteBinding(t *testing.T) {
 	s := load(fixture(t, "values"), "")
 	move := s.translate("Move").program
-	if !move.Writable || !slices.Equal(move.Borrows, []int{0}) {
+	if !move.Writable() || !reflect.DeepEqual(move.Borrows, []ir.Borrow{{Param: 0, Write: true}}) {
 		t.Fatal("missing write borrow")
 	}
 	store := move.Body.(ir.Bind).RHS.Node.(ir.StoreUpdate)
 	if store.Index != nil || store.Root.Node != ir.Input(0) {
 		t.Fatal("wrong pointer destination")
 	}
-	if s.translate("MoveCopy").program.Writable {
+	if s.translate("MoveCopy").program.Writable() {
 		t.Fatal("mutating the caller when passed by value")
 	}
 }

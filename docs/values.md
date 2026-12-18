@@ -19,7 +19,7 @@ Use `borrows write(name)` when the function writes through a pointer, updates a 
 - In `requires`, all parameters denote their entry values. Place guards before any accesses that need them.
 - In `ensures`, the writable parameter denotes the final state. Other parameters still denote their entry values. A function with a return value also has `result`.
 - In a write invariant or postcondition, `old(e)` evaluates `e` on entry. It cannot be nested or refer to `result`. Use it to specify an update or a field that must stay unchanged.
-- For writes, exactly one parameter can be a pointer, map or slice. Other parameters must be copyable values. Write through the borrowed name or pass it directly to a writing helper. The translator rejects additional shared parameters and local aliases that could retain stale contents.
+- For writes to caller data, exactly one parameter can be a pointer, map or slice. Other parameters must be copyable values. Write through the borrowed name or a [local slice alias](#slice-regions-and-aliases). A writing helper must receive the borrowed name directly.
 
 ## Structs
 
@@ -58,7 +58,75 @@ func Replace(xs []int, i int, value int) int {
 }
 ```
 
-The model tracks backing identity, offset, length, capacity and nil status. Indexing uses the length. A two-index slice `xs[lo:hi]` requires `0 <= lo && lo <= hi && hi <= cap(xs)`. The defaults are zero and the current length. A borrow covers the original visible range, so extending a slice does not grant access to new elements. Elements may be basic values or value structs. Three-index slicing, `append` and `copy` are unsupported.
+The model tracks backing identity, offset, length, capacity and nil status. Indexing uses the length. A two-index slice `xs[lo:hi]` requires `0 <= lo && lo <= hi && hi <= cap(xs)`. The defaults are zero and the current length. A plain `read(xs)` or `write(xs)` covers the original visible range, so extending a slice does not grant access to new elements. Elements may be basic values or value structs. Three-index slicing and `copy` are unsupported.
+
+## Slice regions and aliases
+
+A permission belongs to a backing location. Copying a slice descriptor or reslicing it creates another way to reach the same locations. These operations need valid bounds and preserve the shares already available. [Region bounds](goverify.md#slice-regions) use indices relative to the parameter, including when a caller passes a subslice.
+
+The [alias examples](../examples/aliases/aliases.go) have [contracts](../examples/aliases/aliases.goverify) and [checked proofs](../examples/aliases/proofs).
+
+| Function | What the caller lends | What the function observes |
+| --- | --- | --- |
+| `Overlap` | `read(xs[2:3])` | `xs[1:3][1]` and `xs[2:][0]` both read slot 2. A single positive share suffices. |
+| `WriteThrough` | `read(xs[:2])` and `write(xs[2:3])` | Writing through a copy of the descriptor updates the original view and a previously saved tail. |
+| `AppendInPlace` | `read(xs)` and `write(xs[len(xs):len(xs)+1])` | Under `len(xs) < cap(xs)` the next slot changes. The caller can keep read shares on the prefix and all shares on later slots. |
+
+```go
+func WriteThrough(xs []int, v int) int {
+    alias := xs
+    middle := alias[1:3]
+    tail := xs[2:]
+    middle[1] = v
+    return tail[0]
+}
+```
+
+Suppose `backing` is `[90, 10, 20, 30, 40]` and the caller passes `backing[1:4]`. Each name below reaches the same slot.
+
+| Expression | Offset in `backing` | Before | After `WriteThrough(xs, 7)` |
+| --- | --- | --- | --- |
+| `xs[2]` or `alias[2]` | 1 + 2 | 30 | 7 |
+| `middle[1]` | 1 + 1 + 1 | 30 | 7 |
+| `tail[0]` | 1 + 2 + 0 | 30 | 7 |
+
+The caller can keep a descriptor for the tail. It must lend the entire share at `backing[3]` during the call. A retained read share there would prevent the write. Changing the contract to `write(xs[1:2])` leaves the store unproved, even though its index is in bounds. [Replay the counterexample](testing.md#replay-a-write-through-an-alias) to see which slot changed. The [Go tests](../examples/aliases/aliases_test.go) also show what an existing tail sees after append with and without spare capacity.
+
+Local aliases of a writable input can be declared by copying the parameter or another alias, or by taking a two-index slice of either. Their descriptors stay fixed. Reassigning an alias, appending through it, aliasing a private buffer and taking two potentially aliased parameters when one is writable remain unsupported.
+
+## Slice construction and growth
+
+A local `var buf []T` starts nil. `make([]T, n)` returns a non-nil slice of length and capacity `n`, even for zero. `make([]T, n, c)` reserves `c` slots. All slots start at the Go zero value. Lean requires `0 <= n && n <= c` and a representable capacity. The verifier currently limits an explicit capacity or a requested growth length to `floor(1 GiB / sizeof(T))` elements. This conservative limit applies to the request, before any runtime rounding. It does not guarantee available memory. Out-of-memory failures remain outside the model.
+
+```go
+func Push(xs []int, x int) []int {
+    return append(xs, x)
+}
+```
+
+```text
+func Push(xs []int, x int) []int {
+    borrows write(xs[:cap(xs)])
+    requires len(xs) < 1024
+    ensures len(result) == len(xs) + 1
+    ensures result[len(xs)] == x
+    ensures forall i in indices(xs) { result[i] == old(xs[i]) }
+    ensures len(xs) < cap(xs) implies cap(result) == cap(xs)
+}
+```
+
+`write(xs[:cap(xs)])` is sufficient on both paths. A plain `write(xs)` leaves the first spare slot uncovered when there is room. For a smaller footprint see `AppendInPlace` above. The caller keeps its original slice header and receives the same shares back. The Go return value has a new header.
+
+| Entry condition | Backing visible to the caller | Result |
+| --- | --- | --- |
+| `len(xs) < cap(xs)` | Write the slot at `offset + len(xs)` and preserve the other slots | Same backing, offset and capacity |
+| `len(xs) == cap(xs)`, including nil | Leave every slot unchanged | Fresh storage with the visible prefix followed by `x`, offset zero and capacity at least the new length |
+
+The proof must work for any modeled growth policy. Avoid relying on doubling or an exact capacity after reallocation. The [worked examples](../examples/allocation/buffer.go) also show how to update a local buffer with `buf[i] = x` and `buf = append(buf, x)`. In [Collect](../examples/allocation/buffer.goverify) the invariant ties the buffer length to `completed` and each written position to the same input position. The buffer starts with no spare capacity, so preservation has to cover both reuse and repeated reallocation. The range rule proves termination.
+
+- Use `make` in a direct declaration, assignment to a local buffer or return. Use a single-element `append` on a direct variable. Assign the result back to its local owner or return it directly. For a borrowed parameter only the direct return is supported.
+- Elements can be nonzero-sized basic values or reference-free structs, including nested value records. Zero-sized elements, slice literals, variadic or multiple appended elements, helper calls inside allocation operands and direct growth of struct fields are unsupported.
+- Local buffers permit indexing, length, capacity, and range reads. Keep one owner until return. Copies of the descriptor, subslices, passing the buffer to a helper, and changing a local buffer while ranging over it are rejected. This restriction prevents aliases from retaining an outdated backing snapshot. A separate input may be ranged over while the local buffer grows.
 
 ## Maps
 
@@ -75,7 +143,7 @@ func Count(m map[string]uint64, key string) {
 }
 ```
 
-The [contracts](../examples/values/example.goverify) describe each example's guarantees. If preserving another key or index matters to a caller, include that property explicitly. The current model handles existing containers. It does not support `make`, map or slice literals, `delete` or map iteration.
+The [contracts](../examples/values/example.goverify) describe each example's guarantees. If preserving another key or index matters to a caller, include that property explicitly. Map construction with `make`, map literals, `delete` and map iteration are unsupported.
 
 ## Basic types
 

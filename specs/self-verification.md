@@ -66,9 +66,25 @@ Rerunning `./go-verify prove --safety .` and `./go-verify prove --safety ./inter
 | Four internal packages | 114 | 8 | 0 | 106 |
 | Total | 238 | 11 | 1 | 226 |
 
+## Appending a token
+
+The scanner loop in [`parseSpec`](../parser.go) now calls `appendToken` for each retained token, including EOF. The [contract](../parser.goverify) and [proof](../proofs/appendToken.lean) cover both reuse of spare capacity and growth onto fresh storage. The new length is one greater, every prefix element equals its entry value and the new final token equals the supplied token. In particular, if its text is empty, the result satisfies the final-element condition in `validCursor`.
+
+The caller supplies full permission through the slice capacity with `borrows write(tokens[:cap(tokens)])`. If there is no spare slot, the original length must be below 16,777,216. A `lexeme` occupies 64 bytes in the verifier’s 64-bit layout, so the requested new length then fits the [1 GiB allocation bound](../docs/values.md#slice-construction-and-growth). Neither the borrow nor the scanner’s satisfaction of the length bound has been proved at the call site.
+
+The [alias examples](../examples/aliases) show how writes propagate to overlapping views and how to borrow just one spare slot when the caller can establish spare capacity. The [allocation examples](../examples/allocation) exercise both forms of `make`, a nil buffer, indexed writes, a caller view with spare capacity and a terminating range loop building a fresh slice from the empty prefix. [Negative tests](../allocation_test.go) cover invalid construction bounds, a wrong appended value, an unjustified growth policy and loss of the size bound.
+
+A safety scan of this checkpoint with `./go-verify prove --safety .` and `./go-verify prove --safety ./internal/...` gives the following counts. Both commands exit 3. The four root proofs use written contracts. The eight internal proofs use implicit contracts. `inModule` still needs a loop measure.
+
+| Scope | Declarations | Verified | Unproved | Unsupported |
+| --- | ---: | ---: | ---: | ---: |
+| Root package | 131 | 4 | 1 | 126 |
+| Four internal packages | 118 | 8 | 0 | 110 |
+| Total | 249 | 12 | 1 | 236 |
+
 ## Next proof target
 
-Establish the token buffer invariant during construction. In [`parseSpec`](../parser.go), the scanner loop fills in missing text for non-EOF tokens, appends the token and only then breaks on EOF. This needs rules for allocation and `append`, a scanner contract, control flow for `break` and a termination argument. The current proofs start after construction. Malformed input can genuinely reach `fail`, so verifying those paths also requires a model for diagnostics and recovery.
+Prove that the loop in `parseSpec` builds a nonempty buffer ending in the empty-text sentinel with `at == 0`. Account for skipped inserted semicolons, replacement of missing text on non-EOF tokens, and the final append before exiting. This needs a scanner contract for token values and progress, support for multiple results, `break` and `continue`, and a bound on the token count. Malformed input can genuinely reach `fail`, so verifying those paths also requires a model for diagnostics and recovery.
 
 ## Acceptance criteria
 

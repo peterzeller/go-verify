@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
 	"slices"
 	"sort"
@@ -36,7 +37,7 @@ type translation struct {
 func (s *source) signature(b *binding) *ir.Contract {
 	d := b.d
 	sig := b.sig
-	p := &ir.Contract{Signature: sig, Writable: d.write != ""}
+	p := &ir.Contract{Signature: sig}
 	if b.fn.Recv != nil {
 		p.Method = s.info.Defs[b.fn.Name].(*types.Func)
 	}
@@ -48,15 +49,20 @@ func (s *source) signature(b *binding) *ir.Contract {
 		}
 	}
 	for _, path := range d.borrows {
-		borrow := s.resolveBorrow(sig, path, d.name.pos)
-		if len(borrow.Fields) == 0 {
-			p.Borrows = append(p.Borrows, borrow.Param)
-		} else {
-			p.NestedReads = append(p.NestedReads, borrow)
+		access := s.resolveBorrow(sig, path, d.name.pos)
+		if path.view != nil {
+			if _, ok := sig.Params().At(access.Param).Type().Underlying().(*types.Slice); !ok {
+				fail(invalid, path.view.pos, "a borrow region requires a slice parameter")
+			}
+			view := newLogic(s, b, false).atom(path.view, nil).Node.(ir.Reslice)
+			if !regionBound(view.Low) || view.High != nil && !regionBound(*view.High) {
+				fail(unsupported, path.view.pos, "borrow bounds require pure integer expressions over inputs, len and cap")
+			}
+			access.View = &view
 		}
+		p.Borrows = append(p.Borrows, access)
 	}
-	slices.Sort(p.Borrows)
-	if p.Writable && shared != 1 {
+	if p.Writable() && shared != 1 {
 		fail(unsupported, d.name.pos, "writes require a single shared parameter to exclude aliases")
 	}
 	if sig.Results().Len() > 0 {
@@ -65,11 +71,47 @@ func (s *source) signature(b *binding) *ir.Contract {
 	return p
 }
 
+// A borrow must be computable before any read permission is available.
+func regionBound(x ir.Value) bool {
+	switch n := x.Node.(type) {
+	case ir.Const, ir.Zero, ir.Input:
+		return true
+	case ir.Unary:
+		return regionBound(n.X)
+	case ir.Binary:
+		return n.Op != token.QUO && n.Op != token.REM && regionBound(n.X) && regionBound(n.Y)
+	case ir.ApplyBuiltin:
+		switch n.Op {
+		case ir.LengthOf, ir.CapacityOf:
+			_, input := n.Args[0].Node.(ir.Input)
+			_, slice := n.Args[0].Type.Underlying().(*types.Slice)
+			return input && slice
+		case ir.Convert, ir.Maximum:
+			for _, arg := range n.Args {
+				if !regionBound(arg) {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	return false
+}
+
+func (d *declaration) eachRegion(p *ir.Contract, visit func(borrowPath, ir.Value)) {
+	for i, access := range p.Borrows {
+		if access.View != nil {
+			visit(d.borrows[i], boolNode(ir.RegionCheck{View: *access.View, Write: access.Write}))
+		}
+	}
+}
+
 func (s *source) attachContract(b *binding, p *ir.Contract) {
 	p.Pre = newLogic(s, b, false).clauses(b.d.requires)
+	b.d.eachRegion(p, func(_ borrowPath, check ir.Value) { p.Pre = conjoin(p.Pre, check) })
 	post := newLogic(s, b, true)
 	p.Post = post.clauses(b.d.ensures)
-	if p.Writable {
+	if p.Writable() {
 		// The second component is the returned view. A Go parameter may
 		// itself be named "result" when no DSL signature is required.
 		current := project(ir.Value{Node: ir.Result{}}, 1, post.entry.Type)
@@ -87,15 +129,18 @@ func (s *source) translate(name string) artifact {
 	t := &translation{source: s, binding: b, program: p, annotations: map[ast.Stmt]*loopSpec{}, rejected: map[string]bool{}}
 	t.matchLoops()
 	v := valueBuilder{translation: t, info: &s.info, position: s.pos, void: p.Signature.Results().Len() == 0}
-	if p.Writable {
-		v.writable = p.Signature.Params().At(p.Borrows[0])
+	if p.Writable() {
+		v.writable = p.Signature.Params().At(p.WriteParam())
 	}
 	env := valueEnv{}
 	for i := 0; i < p.Signature.Params().Len(); i++ {
 		param := p.Signature.Params().At(i)
 		env[param] = ir.Value{Type: param.Type(), Node: ir.Input(i)}
 	}
+	v.buffers = make(map[types.Object]bool)
+	v.aliases = make(map[types.Object]bool)
 	p.Body = v.block(b.fn.Body.List, env)
+	v.checkBufferUses()
 	s.attachContract(b, p.Contract)
 	for n, pos := range b.d.unreachable {
 		if !t.rejected[n] {
@@ -111,11 +156,7 @@ func (s *source) translate(name string) artifact {
 	if b.implicit {
 		contract = "implicit safety contract"
 		for _, param := range b.d.borrows {
-			mode := "read"
-			if len(param.fields) == 0 && param.root == b.d.write {
-				mode = "write"
-			}
-			contract += fmt.Sprintf(" borrows %s(%s)", mode, param)
+			contract += fmt.Sprintf(" borrows %s(%s)", param.mode(), param)
 		}
 	}
 	t.sites = append(t.sites, fmt.Sprintf("function %s %s %s", name, s.pos(b.fn), contract))
@@ -210,11 +251,11 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, en
 			}
 		}
 	}
-	if spec.Writable {
+	if spec.Writable() {
 		if seq.direct != c {
 			v.reject(c, "write helper requires a standalone call, direct return or local assignment")
 		}
-		id, ok := ast.Unparen(actuals[spec.Borrows[0]]).(*ast.Ident)
+		id, ok := ast.Unparen(actuals[spec.WriteParam()]).(*ast.Ident)
 		if !ok || v.writable == nil || v.info.ObjectOf(id) != v.writable {
 			v.reject(c, "helper requires direct writable parameter")
 		}
@@ -222,7 +263,7 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, en
 	out := v.fresh()
 	seq.calls = append(seq.calls, ir.Call{ID: n, Args: record(args), Result: out})
 	r := ir.Value{Node: out}
-	if spec.Writable {
+	if spec.Writable() {
 		env[v.writable] = project(r, 1, v.writable.Type())
 		r = project(r, 0, nil)
 	}

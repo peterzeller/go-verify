@@ -48,6 +48,9 @@ func (s *source) adapter(b *binding) *property.Adapter {
 		}
 	}
 	add(true, b.d.requires, b.d.input)
+	b.d.eachRegion(a.Contract, func(path borrowPath, check ir.Value) {
+		a.Clauses = append(a.Clauses, property.Clause{Position: path.view.pos, Text: "borrows " + path.mode() + "(" + path.String() + ")", Pre: true, Value: check})
+	})
 	a.Contract.Pre = boolLiteral(true)
 	for _, c := range a.Clauses {
 		a.Contract.Pre = conjoin(a.Contract.Pre, c.Value)

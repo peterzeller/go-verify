@@ -1,8 +1,8 @@
 # Missing Go and verification features
 
-This inventory describes the limits of `prove` and `check` after the [parser cursor proofs](../specs/self-verification.md#advancing-the-parser). Go can parse and type-check a package even when the verifier cannot model some of its functions. The [native property tester](testing.md) can also execute a wider range of Go bodies than Lean can verify.
+This inventory describes the limits of `prove` and `check` after [slice allocation and growth](../specs/self-verification.md#appending-a-token). Go can parse and type-check a package even when the verifier cannot model some of its functions. The [native property tester](testing.md) can also execute a wider range of Go bodies than Lean can verify.
 
-The verifier proves [`cur`](../proofs/parser.cur.lean), [`pop`](../proofs/parser.pop.lean) and [`eat`](../proofs/parser.eat.lean) under their [contracts](../parser.goverify). The caller must supply a valid cursor. Construction of the token buffer and handling malformed input remain open.
+The verifier proves [`cur`](../proofs/parser.cur.lean), [`pop`](../proofs/parser.pop.lean) and [`eat`](../proofs/parser.eat.lean) under their [contracts](../parser.goverify). The caller must supply a valid cursor. The [appendToken proof](../proofs/appendToken.lean) covers a single growth step. Proving the whole scanner loop and handling malformed input remain open.
 
 ## Go language features
 
@@ -13,7 +13,7 @@ The verifier proves [`cur`](../proofs/parser.cur.lean), [`pop`](../proofs/parser
 | Functions and results | Package functions with zero or one result and explicit value returns | Multiple results such as `(T, error)`, named result variables with bare returns, variadic arguments and generic functions |
 | Calls | Direct same-package calls and read-only calls inside expressions such as `p.cur().text` | Calls on short-circuit right operands, loop tests, range sources or assignment targets, nested writes, cross-package calls, recursion, function values, closures and captured variables |
 | Interfaces and dynamic types | Statically known supported value types | Interfaces including `any` and `error`, dynamic dispatch, typed nils in interfaces, assertions, type switches and reflection |
-| Arrays and slices | Existing slices, indexing, two-index slicing, length, capacity and direct element writes | Arrays, slice literals, `make`, `new`, `append`, `copy`, `clear`, three-index slicing and conversions between slices and arrays |
+| Arrays and slices | Indexing, two-index slicing, length, capacity, element writes, [slice `make` and single-element `append`](values.md#slice-construction-and-growth) | Arrays, slice literals, `new`, multi-element and variadic `append`, `copy`, `clear`, three-index slicing and conversions between slices and arrays |
 | Maps | Existing maps with boolean, integer or string keys, lookup, `v, ok := m[k]`, length and direct writes | Construction, `delete`, `clear`, iteration, other comparable key types and reference-containing values |
 | Control flow | Blocks, `if`, `for`, range declarations over slice variables or fields and early returns | Expression switches, `break`, `continue`, `fallthrough`, labels, `goto`, range assignment to existing variables and ranges over strings, arrays, maps, integers, channels or iterators |
 | Locals and assignments | Single-variable declarations and assignments, integer increments and selected compound assignments | Grouped declarations, general parallel assignment such as `x, y = y, x`, remaining compound assignments and general side effects during operand evaluation |
@@ -29,8 +29,8 @@ See the [type and operation reference](values.md), [signature checks](../source.
 | Area | Supported today | Still missing |
 | --- | --- | --- |
 | Contracts for richer Go signatures | One contract and one theorem per selected function or method, receiver-qualified proof paths | Tuples of results, interface contracts and specifications for callbacks |
-| Ownership and aliases | Fractional reads including nested resources, one writable shared parameter, entry snapshots with `old` and preservation of borrowed views | Writes through nested references, per-field write permission, multiple writable inputs, proofs of disjointness and coherent updates through aliases or overlapping slices |
-| Allocation and mutation | Reads and writes on existing backing stores | Fresh allocation identities, permissions for new or returned storage, rules for `append` with and without reallocation, overlapping copies and preservation of untouched data |
+| Ownership and aliases | Fractional reads including nested resources, [slice regions and overlapping local views](values.md#slice-regions-and-aliases), one writable shared parameter, entry snapshots with `old` and preservation of borrowed views | Writes through nested references, per-field write permission, multiple shared inputs when one is writable, disjointness proofs for separate parameters and reassignment of writable slice aliases |
+| Allocation and mutation | Single-owner local buffers, write regions covering spare slots, checked reuse and reallocation, prefix preservation | General heap freshness, ownership transfer across helper returns, growing a slice field in place, overlapping copies and append through a local alias |
 | Termination and automation | Lean checks user-supplied loop measures, fixed slice range progress and automatically solved goals | Inference of nontrivial loop invariants and measures, well-founded proofs for recursive and mutually recursive calls, and reuse of those proofs across a call cycle |
 | Specification language | File-local nonrecursive predicates, predicate parameters, quantification over predicates, slice elements and indices | Shared and recursive logical definitions, quantification over map entries, and reusable specifications for linked or recursive data structures |
 | Library and dependency proofs | The driver links same-package helper and method proofs and reports explicit unresolved assumptions | Cross-package linking, contracts for standard and third-party libraries, and an inventory of trusted external operations and their possible failures |
@@ -44,7 +44,7 @@ The [Lean architecture](implementation.md), [contract reference](goverify.md) an
 
 ## Suggested implementation order
 
-1. **Construct the token stream.** Model allocation and `append` so [`parseSpec`](../parser.go) can establish the [cursor invariant](methods.md#advancing-the-parser), including the EOF sentinel. Track the deliberate EOF diagnostic separately.
+1. **Construct the token stream.** Use `appendToken` in a proof of [`parseSpec`](../parser.go). Model scanner results, loop exits and progress to establish the [cursor invariant](methods.md#advancing-the-parser), including the EOF sentinel. Track the deliberate EOF diagnostic separately.
 2. **Traverse typed trees.** Add switches, assertions, interfaces, multiple results and recursive termination. Use [the expression translator](../value_translate.go) to exercise them together.
 3. **Reach the CLI.** Link imported contracts and account for initialization, external failures and [diagnostic recovery](../main.go). State which assumptions remain at the program boundary.
 

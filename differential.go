@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"time"
 
@@ -80,14 +81,56 @@ func (s *source) startRunner(a artifact, dir string) *property.Process {
 	return p
 }
 
-func (t *testRun) compare(o *observation) {
-	var m modelReply
-	err := t.leanWorker.Exchange(o.Input, &m, t.timeout)
-	if errors.Is(err, context.DeadlineExceeded) {
-		fail(inconclusive, token.Position{}, "Lean execution timed out")
+// Probe the host allocator independently of the function under test. The
+// runtime's single-element growth policy uses the old capacity (need - 1),
+// element size and whether the object contains pointers. Bound the scratch
+// allocation and avoid constructing large reflection types on a bad request.
+func runtimeCapacity(layout, need uint64) (uint64, bool) {
+	size := layout >> 1
+	if size == 0 || need == 0 || size > 1<<16 || need > (8<<20)/size {
+		return 0, false
 	}
-	must(err)
-	compareObservation(o, m)
+	unit := reflect.TypeFor[byte]()
+	if layout&1 != 0 {
+		unit = reflect.TypeFor[*byte]()
+		if size%uint64(unit.Size()) != 0 {
+			return 0, false
+		}
+	}
+	elem := reflect.ArrayOf(int(size)/int(unit.Size()), unit)
+	n := int(need - 1)
+	full := reflect.MakeSlice(reflect.SliceOf(elem), n, n)
+	return uint64(reflect.Append(full, reflect.Zero(elem)).Cap()), true
+}
+
+func (t *testRun) compare(o *observation) {
+	// Replay the pure Lean run with the requested choices. Never rerun the
+	// target Go function or use its result to fill in the model's output.
+	choices := []uint64{0}
+	deadline := time.Now().Add(t.timeout)
+	for {
+		var m modelReply
+		err := t.leanWorker.Exchange(append(choices, o.Input...), &m, time.Until(deadline))
+		if errors.Is(err, context.DeadlineExceeded) {
+			fail(inconclusive, token.Position{}, "Lean execution timed out")
+		}
+		must(err)
+		if m.Kind != "growth" {
+			compareObservation(o, m)
+			return
+		}
+		if len(m.Output) != 2 {
+			fail(failure, token.Position{}, "invalid growth request from Lean")
+		}
+		layout, need := m.Output[0], m.Output[1]
+		capacity, ok := runtimeCapacity(layout, need)
+		if !ok {
+			o.incomplete = "slice growth exceeds the differential probe budget"
+			return
+		}
+		choices[0]++
+		choices = append(choices, layout, need, capacity)
+	}
 }
 
 func compareObservation(o *observation, m modelReply) {
@@ -115,7 +158,9 @@ func compareObservation(o *observation, m modelReply) {
 		o.model = fmt.Sprintf("COUNTEREXAMPLE %s at loop head after %d completed iterations (Lean trace)", m.Issue, m.Iteration)
 	}
 	mismatch := ""
-	if m.Kind != o.Kind && m.Kind != "partial" {
+	// Concrete Lean execution uses full shares. The native worker also
+	// compares unborrowed cells with the entry snapshot.
+	if m.Kind != o.Kind && m.Kind != "partial" && o.Kind != "mutation" {
 		mismatch = fmt.Sprintf("Go %s, Lean %s", o.Kind, m.Kind)
 	}
 	if !slices.Equal(o.Output, m.Output) {

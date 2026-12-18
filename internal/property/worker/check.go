@@ -14,9 +14,31 @@ type gvClause struct {
 	pre   bool
 	check func(*gvTrace, []any, any, any) bool
 }
+type gvRegionSpan struct{ remaining, length int }
+
 type gvTrace struct {
+	writes    []gvRegionSpan
 	detail    string
 	triggered []int
+}
+
+// Evaluating the slice argument checks Go's two-index bounds. All views
+// have the same end of capacity, so their starting offsets are recoverable.
+func gvRegion[T any](t *gvTrace, view []T, write bool) bool {
+	if write {
+		t.writes = append(t.writes, gvRegionSpan{cap(view), len(view)})
+	}
+	return true
+}
+
+func (t *gvTrace) writable(s reflect.Value, i int) bool {
+	for _, v := range t.writes {
+		lo := s.Cap() - v.remaining
+		if lo <= i && i < lo+v.length {
+			return true
+		}
+	}
+	return false
 }
 
 func gvAntecedent(t *gvTrace, index int, negated bool) bool {

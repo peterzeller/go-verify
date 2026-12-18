@@ -9,6 +9,8 @@ Work from the repository root. Read `docs/goverify.md` and find an example with 
 
 For a [method](../../../docs/methods.md), include the named receiver in the contract. Select it with `--func T.Method` for both value and pointer receivers. Check each nested borrow independently, as in `parser.goverify`.
 
+For [slice aliases](../../../docs/values.md#slice-regions-and-aliases), map each access back to a slot in the input. Request `read(xs[lo:hi])` or `write(xs[lo:hi])` and establish the bounds in `requires`. Include the spare slot for an in-place append. Replay an offset view and a full slice to exercise both growth paths where the contract permits them.
+
 For a safety-only check of a function without a written contract, use `go-verify prove --safety --func NAME DIR` and keep `--safety` when checking the saved proof. Review inferred permissions and any open goals. The [project guide](../../../docs/projects.md) explains implicit contracts and coverage.
 
 1. Inspect the Go declaration and body. Identify the inputs, result, mutable state, reads that need bounds and permission, and how each loop terminates. Check the supported operations in the reference.

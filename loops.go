@@ -115,7 +115,11 @@ func (t *translation) matchLoops() {
 func (v *valueBuilder) carried(st ast.Stmt, env valueEnv) []types.Object {
 	changed := map[types.Object]bool{}
 	mark := func(x ast.Expr) {
-		if id, ok := fieldBase(x).(*ast.Ident); ok {
+		base := fieldBase(x)
+		if index, ok := base.(*ast.IndexExpr); ok {
+			base = ast.Unparen(index.X)
+		}
+		if id, ok := base.(*ast.Ident); ok {
 			changed[v.info.ObjectOf(id)] = true
 		}
 	}
@@ -135,7 +139,7 @@ func (v *valueBuilder) carried(st ast.Stmt, env valueEnv) []types.Object {
 	})
 	var out []types.Object
 	for obj := range changed {
-		if _, ok := env[obj]; ok && obj != nil {
+		if _, ok := env[obj]; ok && obj != nil && !v.aliases[obj] {
 			out = append(out, obj)
 		}
 	}
@@ -162,13 +166,13 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 	logic := newLogic(v.source, v.binding, false)
 	logic.locals = map[string]ir.Value{}
 	scope := v.info.Scopes[v.fn.Type].Innermost(block.Lbrace)
-	for obj, value := range head {
+	for obj := range head {
 		if obj == nil || obj.Name() == "_" {
 			continue
 		}
 		_, visible := scope.LookupParent(obj.Name(), block.Lbrace)
 		if visible == obj {
-			logic.locals[obj.Name()] = value
+			logic.locals[obj.Name()] = v.view(obj, head)
 		}
 	}
 	logic.old = v.writable != nil
@@ -200,6 +204,9 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 		if !ok || (x.Key != nil && x.Tok != token.DEFINE) {
 			v.reject(x, "expected a range declaration over a slice variable or field")
 		}
+		if obj := v.info.ObjectOf(id); v.buffers[obj] && slices.Contains(objects, obj) {
+			v.reject(x, "cannot modify a local buffer while ranging over it")
+		}
 		src := v.expr(x.X, env)
 		sl, ok := src.Type.Underlying().(*types.Slice)
 		if !ok {
@@ -219,10 +226,10 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 			value := counter
 			if i == 1 {
 				current := src
-				// Go snapshots the slice descriptor at entry. Only a
-				// directly borrowed slice can change its backing data.
-				if id == ast.Unparen(x.X) && v.info.ObjectOf(id) == v.writable {
-					current = head[v.writable]
+				// Go snapshots the descriptor and reads the current backing.
+				obj := v.info.ObjectOf(id)
+				if id == ast.Unparen(x.X) && (obj == v.writable || v.aliases[obj]) {
+					current = v.view(obj, head)
 				}
 				value = ir.Value{Type: sl.Elem(), Node: ir.Access{X: current, Index: counter}}
 			}
@@ -230,6 +237,11 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 		}
 	}
 	l.Invariant = logic.clauses(spec.invariants)
+	for _, obj := range objects {
+		if v.buffers[obj] {
+			l.Invariant = conjoin(boolNode(ir.PrivateBuffer{Slice: head[obj]}), l.Invariant)
+		}
+	}
 	if v.writable != nil {
 		frame := ir.Value{Type: types.Typ[types.Bool], Node: ir.Frame{Entry: env[v.writable], Current: head[v.writable]}}
 		l.Invariant = conjoin(frame, l.Invariant)

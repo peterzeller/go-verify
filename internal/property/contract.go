@@ -130,7 +130,7 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 		}
 		return &ast.BinaryExpr{X: left, Op: x.Op, Y: right}
 	case ir.Select:
-		if _, ok := x.X.Node.(ir.Result); ok && a.Contract.Writable {
+		if _, ok := x.X.Node.(ir.Result); ok && a.Contract.Writable() {
 			if x.Field == 0 {
 				return typed("out", v.Type)
 			}
@@ -145,6 +145,9 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 			return invoke("gvHas", e(x.X), e(x.Index))
 		}
 		return index(e(x.X), e(x.Index))
+	case ir.RegionCheck:
+		view := ir.Value{Type: x.View.X.Type, Node: x.View}
+		return invoke("gvRegion", g, e(view), id(strconv.FormatBool(x.Write)))
 	case ir.Reslice:
 		z := &ast.SliceExpr{X: e(x.X), Low: e(x.Low)}
 		if x.High != nil {
@@ -217,15 +220,18 @@ func (a *Adapter) Test(name string) *ast.FuncDecl {
 		check := predicate(body, param("gv", &ast.StarExpr{X: id("gvTrace")}), param("inputs", &ast.ArrayType{Elt: id("any")}), param("final", id("any")), param("out", id("any")))
 		checks.Elts = append(checks.Elts, &ast.CompositeLit{Elts: []ast.Expr{num(i), id(strconv.FormatBool(c.Pre)), check}})
 	}
-	write := -1
-	if a.Contract.Writable {
-		write = a.Contract.Borrows[0]
+	visible := false
+	for _, access := range a.Contract.Borrows {
+		if access.Write && access.View == nil {
+			visible = true
+		}
 	}
+	write := &ast.CompositeLit{Type: id("gvWrite"), Elts: []ast.Expr{num(a.Contract.WriteParam()), id(strconv.FormatBool(visible))}}
 	var target ast.Expr = id(name)
 	if method := a.Contract.Method; method != nil {
 		target = &ast.SelectorExpr{X: &ast.ParenExpr{X: goType(params.At(0).Type())}, Sel: id(method.Name())}
 	}
-	run := invoke("gvRun", target, names, num(write), checks)
+	run := invoke("gvRun", target, names, write, checks)
 	return &ast.FuncDecl{Name: id("TestGoVerifyProperties"), Type: signature(nil, param("_", &ast.StarExpr{X: &ast.SelectorExpr{X: id("testing"), Sel: id("T")}})), Body: &ast.BlockStmt{List: append(a.fieldAccessors(), &ast.ExprStmt{X: run})}}
 }
 

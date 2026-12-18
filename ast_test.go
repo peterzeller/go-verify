@@ -18,7 +18,7 @@ func TestTypedFirst(t *testing.T) {
 	post := got.Post.Node.(ir.Binary)
 	if read.X.Node != ir.Input(0) || read.Index.Node.(ir.Const).V.ExactString() != "0" ||
 		pre.Op != token.GTR || pre.X.Node.(ir.ApplyBuiltin).Op != ir.LengthOf || pre.Y.Node.(ir.Const).V.ExactString() != "0" ||
-		!reflect.DeepEqual(got.Borrows, []int{0}) || got.Writable ||
+		!reflect.DeepEqual(got.Borrows, []ir.Borrow{{Param: 0}}) || got.Writable() ||
 		post.Op != token.EQL || post.X.Node != (ir.Result{}) || !reflect.DeepEqual(post.Y, got.Body.(ir.Return).Result) {
 		t.Fatalf("First translated to %#v", got)
 	}
@@ -110,7 +110,7 @@ func TestTypedIndexedLoopWithMapHelper(t *testing.T) {
 	p := load(path, "").translate("fill").program
 	loop := p.Body.(ir.Bind).Next.(ir.Loop)
 	call := loop.Body.(ir.Call)
-	if loop.Range != nil || call.ID != 0 || len(p.Helpers) != 1 || !p.Helpers[0].Writable {
+	if loop.Range != nil || call.ID != 0 || len(p.Helpers) != 1 || !p.Helpers[0].Writable() {
 		t.Fatal("missing writable call in indexed loop")
 	}
 	if _, ok := loop.Measure.Node.(ir.MathBinary); !ok {
