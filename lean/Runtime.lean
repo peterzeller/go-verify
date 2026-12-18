@@ -1,0 +1,513 @@
+import GoVerify
+
+/-!
+Project checking forgets data irrelevant to safety. An observation can select
+any local operation or follow any child activation (a call, a nested loop, or
+a back edge). It need not predict which operation failed or which call
+diverged. Every choice is quantified in the input of the same GV.Program.
+
+Cutting at calls and loop iterations leaves finite straight-line fragments.
+Consequently a finite fault has an observation path to the fault and a
+diverging execution has an infinite path of child activations. Dropping
+control dependencies gives *more* choices to the environment.
+-/
+
+namespace GV.Runtime
+
+-- Registers are observations of values at a site. Arithmetic not needed by
+-- an observation can be forgotten entirely. In particular we never assume
+-- machine addition agrees with mathematical addition.
+inductive Atom where
+  | num (z : Int)
+  | reg (i : Nat)
+  deriving DecidableEq, Repr
+
+abbrev Env := Nat → Int
+
+def Atom.read (ρ : Env) : Atom → Int
+  | .num z => z
+  | .reg i => ρ i
+
+-- A slot joins values from different observations. For example, each caller
+-- publishes an argument, and the callee can receive *any* published value.
+-- A zero flag records nil, a failed refinement or an exceptional outcome.
+abbrev History := Nat → Prop
+
+inductive Fact where
+  | le (a b : Atom)
+  | lt (a b : Atom)
+  | eq (a b : Atom)
+  | ne (a b : Atom)
+  | fromSlot (key : Nat) (value : Atom)
+  | depthBelow (bound : Nat)
+  deriving DecidableEq, Repr
+
+def Fact.holds (seen : History) (depth : Nat) (ρ : Env) : Fact → Prop
+  | .le a b => a.read ρ ≤ b.read ρ
+  | .lt a b => a.read ρ < b.read ρ
+  | .eq a b => a.read ρ = b.read ρ
+  | .ne a b => a.read ρ ≠ b.read ρ
+  | .fromSlot k a => a.read ρ ≠ 0 ∨ seen k
+  | .depthBelow n => depth < n
+
+-- Op describes the observed primitive, not a proof hint. In particular,
+-- even discarded operands and failures followed by recover have guards.
+inductive Op where
+  | deref (ptr : Atom)
+  | invoke (fn : Atom)
+  | mapStore (dict : Atom)
+  | comparable (key : Atom)
+  | assertion (ok : Atom)
+  | index (i size : Atom)
+  | slice (lo hi capacity : Atom)
+  | make (size capacity : Atom)
+  | divide (denom : Atom)
+  | shift (amount : Atom)
+  | panic
+  deriving Repr
+
+def Op.defined (ρ : Env) : Op → Prop
+  | .deref x | .invoke x | .mapStore x | .comparable x | .assertion x
+  | .divide x => x.read ρ ≠ 0
+  | .index i size => 0 ≤ i.read ρ ∧ i.read ρ < size.read ρ
+  | .slice lo hi cap => 0 ≤ lo.read ρ ∧ lo.read ρ ≤ hi.read ρ ∧ hi.read ρ ≤ cap.read ρ
+  | .make size cap => 0 ≤ size.read ρ ∧ size.read ρ ≤ cap.read ρ
+  | .shift n => 0 ≤ n.read ρ
+  | .panic => False
+
+inductive Iteration where
+  | finite -- a Go range with a finite source
+  | external (id : Nat) -- a progress contract on a library iterator
+  | increment (bound : Atom)
+  | decrement
+  | halve
+  | unchecked
+  deriving Repr
+
+inductive Action where
+  | observe (op : Op)
+  | publish (key : Nat) (value : Atom)
+  | foreign (id : Nat)
+  | call (target : Nat)
+  | nest (target : Nat)
+  | again (kind : Iteration)
+  deriving Repr
+
+structure Site where
+  node : Nat
+  guards : List Fact
+  act : Action
+  deriving Repr
+
+abbrev Code := List Site
+
+structure Frame where
+  node : Nat
+  depth : Nat
+  remaining : Word
+
+structure Choice where
+  site : Site
+  values : Env
+  initial : Word
+
+def Enabled (code : Code) (seen : History) (s : Frame) (c : Choice) :=
+  c.site ∈ code ∧ c.site.node = s.node ∧
+  ∀ g ∈ c.site.guards, g.holds seen s.depth c.values
+
+-- Histories start empty. A bad value may be observed at a read only after
+-- a corresponding publication. We abstract away ordering between other
+-- writes and every subsequent choice of alias.
+inductive Reachable (code : Code) : History → Prop where
+  | initial : Reachable code (fun _ => False)
+  | send {h s c key value} : Reachable code h → Enabled code h s c →
+      c.site.act = .publish key value →
+      Reachable code (fun k => h k ∨ (k = key ∧ value.read c.values = 0))
+
+def Action.library : Action → Option Nat
+  | .foreign id | .again (.external id) => some id
+  | _ => none
+
+-- Each imported operation has a unit response for the safety projection.
+-- Result observations are nondeterministic subject to its free contract.
+def free : Contract Env Unit where
+  borrow := fun _ _ => True
+  pre := fun _ _ => .pure true
+  post := fun _ _ _ => .pure true
+
+def imports (code : Code) (w : World) (o : Calls) :=
+  ∀ site ∈ code, ∀ id, site.act.library = some id → Meets w o id free
+
+-- Within one loop, remaining is the number of items left for a finite
+-- iterator, or the order-preserving encoding of a signed Go loop variable.
+-- A rising counter is stored in reversed signed order.
+def rising (n : Word) : Word := BitVec.ofInt 64 (9223372036854775807 - (n.toNat : Int))
+def falling (n : Word) : Word := n - (9223372036854775808 : Word)
+
+def Iteration.active (ρ : Env) (r : Word) : Iteration → Prop
+  | .finite | .external .. => r.toNat > 0
+  | .increment bound => (rising r).toInt < bound.read ρ
+  | .decrement => (falling r).toInt ≥ 0
+  | .halve => (falling r).toInt > 0
+  | .unchecked => True
+
+def Iteration.advance (r : Word) : Iteration → Word
+  | .finite | .external .. => r - 1
+  | .increment _ => BitVec.ofInt 64 (9223372036854775807 - (rising r + 1).toInt)
+  | .decrement => falling (falling r - 1)
+  | .halve => falling (BitVec.ofInt 64 ((falling r).toInt / 2))
+  | .unchecked => r
+
+def running (code : Code) (seen : History) (s : Frame) (c : Choice) :=
+  Enabled code seen s c ∧
+    match c.site.act with
+    | .again it => it.active c.values s.remaining
+    | _ => True
+
+def proceed (s : Frame) (c : Choice) : LoopResult Frame Unit :=
+  match c.site.act with
+  | .call dst => .step ⟨dst, s.depth + 1, c.initial⟩
+  | .nest dst => .step ⟨dst, s.depth, c.initial⟩
+  | .again it => .step {s with remaining := it.advance s.remaining}
+  | _ => .stop s
+
+open scoped Classical in
+noncomputable def action (s : Frame) (c : Choice) : Cmd (LoopResult Frame Unit) :=
+  match c.site.act.library with
+  | some id => .call id free (.pure c.values) (fun _ => .ret (.pure (proceed s c)))
+  | none =>
+    match c.site.act with
+    | .observe op => .ret (.guard (op.defined c.values) (.stop s))
+    | _ => .ret (.pure (proceed s c))
+
+-- A call descending in the acyclic part needs no depth check. A checked
+-- depth limit can break recursive cycles. Neither rank affects execution.
+def depthLimit : Nat := 9223372036854775807
+def radix : Nat := 18446744073709551616
+
+def rank (s : Frame) : Nat :=
+  ((depthLimit - s.depth) * radix + s.node) * radix + s.remaining.toNat
+
+structure Input where
+  seen : History
+  start : Frame
+  choose : Nat → Choice
+
+noncomputable def program (code : Code) : Program Input Unit where
+  spec := { borrow := fun w _ => w.own = w.ledger.capacity
+            pre := fun _ input => .test (Reachable code input.seen)
+            post := fun _ _ _ => .pure true }
+  body := fun _ input =>
+    .loop 0 input.start
+      (fun i s => .test (running code input.seen s (input.choose i)))
+      (fun _ _ => .pure true)
+      (fun _ s => .pure (rank s : Int))
+      (fun i s => action s (input.choose i))
+      (fun _ => .ret (.pure ()))
+  deps := imports code
+
+end GV.Runtime
+
+namespace GV.Runtime
+
+private theorem rising_read (r : Word) :
+    (rising r).toInt = 9223372036854775807 - (r.toNat : Int) := by
+  have hFits := r.isLt
+  rw [rising, BitVec.toInt_ofInt, Int.bmod_eq_self_of_le (by omega) (by omega)]
+
+private theorem falling_read (r : Word) :
+    (falling r).toInt = (r.toNat : Int) - wordLimit := by
+  have hFits := r.isLt
+  simp [falling, BitVec.toInt_eq_toNat_cond, BitVec.toNat_sub]
+  split <;> omega
+
+private theorem decrement_progress {r : Word} (h : 0 < r.toNat) :
+    (r - 1).toNat < r.toNat := by
+  have hFits := r.isLt
+  simp [BitVec.toNat_sub]
+  omega
+
+private theorem increment_progress {r : Word} (h : (rising r).toInt < 9223372036854775807) :
+    (BitVec.ofInt 64 (9223372036854775807 - (rising r + 1).toInt)).toNat < r.toNat := by
+  have hFits := r.isLt
+  have hRead := rising_read r
+  have hStep := signed_inc h
+  rw [BitVec.toNat_ofInt, hStep, hRead]
+  omega
+
+private theorem countdown_progress {r : Word} (h : 0 ≤ (falling r).toInt) :
+    (falling (falling r - 1)).toNat < r.toNat := by
+  have hFits := r.isLt
+  have hRead := falling_read r
+  simp [falling, BitVec.toNat_sub]
+  omega
+
+private theorem halve_progress {r : Word} (h : 0 < (falling r).toInt) :
+    (falling (BitVec.ofInt 64 ((falling r).toInt / 2))).toNat < r.toNat := by
+  have hFits := r.isLt
+  have hRead := falling_read r
+  simp only [falling_read]
+  simp [falling, BitVec.toNat_sub, BitVec.toNat_ofInt]
+  omega
+
+end GV.Runtime
+
+namespace GV.Runtime
+namespace Check
+
+abbrev Clean (h : History) := ∀ k, ¬h k
+
+structure Context (gs : List Fact) (ρ : Env) (depth : Nat) (h : History) : Prop where
+  clean : Clean h
+  facts : ∀ g ∈ gs, g.holds h depth ρ
+
+-- The certificate checker only needs a small fragment of arithmetic.
+-- Implication rules here are about comparisons, never about recognizing
+-- names of variables, functions or positions in the source.
+def lt (gs : List Fact) (x y : Atom) : Bool :=
+  match x, y with
+  | .num a, .num b => decide (a < b)
+  | _, _ => decide (Fact.lt x y ∈ gs)
+
+def le (gs : List Fact) (x y : Atom) : Bool :=
+  decide (x = y) || lt gs x y || decide (Fact.le x y ∈ gs) ||
+    decide (Fact.eq x y ∈ gs) || decide (Fact.eq y x ∈ gs)
+
+def transfers (x : Atom) : Fact → Bool
+  | .fromSlot _ v => decide (v = x)
+  | _ => false
+
+def nonzero (gs : List Fact) (x : Atom) : Bool :=
+  lt gs (.num 0) x || lt gs x (.num 0) ||
+    decide (Fact.ne x (.num 0) ∈ gs) || decide (Fact.ne (.num 0) x ∈ gs) ||
+    gs.any (transfers x)
+
+def bounded : Fact → Bool
+  | .depthBelow n => decide (n ≤ depthLimit)
+  | _ => false
+
+def operation (gs : List Fact) : Op → Bool
+  | .deref x | .invoke x | .mapStore x | .comparable x | .assertion x
+  | .divide x => nonzero gs x
+  | .index i size => le gs (.num 0) i && lt gs i size
+  | .slice lo hi cap => le gs (.num 0) lo && le gs lo hi && le gs hi cap
+  | .make size cap => le gs (.num 0) size && le gs size cap
+  | .shift n => le gs (.num 0) n
+  | .panic => false
+
+def iteration (gs : List Fact) : Iteration → Bool
+  | .increment bound => le gs bound (.num 9223372036854775807)
+  | .unchecked => false
+  | _ => true
+
+def effect (e : Site) : Bool :=
+  match e.act with
+  | .observe op => operation e.guards op
+  | .publish _ x => nonzero e.guards x
+  | .foreign _ => true
+  | .call dst => decide (dst < e.node) || (decide (dst < radix) && e.guards.any bounded)
+  | .nest dst => decide (dst < e.node)
+  | .again it => iteration e.guards it
+
+def site (e : Site) : Bool := nonzero e.guards (.num 0) || effect e
+
+variable {gs : List Fact} {ρ : Env} {depth : Nat} {h : History} {x y : Atom}
+
+theorem Context.lt_sound (ctx : Context gs ρ depth h) (p : lt gs x y) :
+    x.read ρ < y.read ρ := by
+  cases x <;> cases y <;> simp only [lt, decide_eq_true_eq] at p
+  · exact p
+  all_goals exact ctx.facts _ p
+
+theorem Context.le_sound (ctx : Context gs ρ depth h) (p : le gs x y) :
+    x.read ρ ≤ y.read ρ := by
+  simp only [le, Bool.or_eq_true, decide_eq_true_eq] at p
+  rcases p with (((rfl | hLess) | hLe) | hEq) | hEq
+  · exact Int.le_refl _
+  · exact Int.le_of_lt (ctx.lt_sound hLess)
+  · exact ctx.facts _ hLe
+  · have hEqual : x.read ρ = y.read ρ := ctx.facts _ hEq
+    exact hEqual ▸ Int.le_refl _
+  · have hEqual : y.read ρ = x.read ρ := ctx.facts _ hEq
+    exact hEqual ▸ Int.le_refl _
+
+theorem Context.nonzero_sound (ctx : Context gs ρ depth h) (p : nonzero gs x) :
+    x.read ρ ≠ 0 := by
+  simp only [nonzero, Bool.or_eq_true, decide_eq_true_eq, List.any_eq_true] at p
+  rcases p with (((hPos | hNeg) | hNe) | hNe) | ⟨g, hGuard, hTransfer⟩
+  · have hPositive : 0 < x.read ρ := ctx.lt_sound hPos
+    exact Int.ne_of_gt hPositive
+  · have hNegative : x.read ρ < 0 := ctx.lt_sound hNeg
+    exact Int.ne_of_lt hNegative
+  · exact ctx.facts _ hNe
+  · have hRev : (0 : Int) ≠ x.read ρ := ctx.facts _ hNe
+    exact hRev.symm
+  cases g <;> simp only [transfers, decide_eq_true_eq, Bool.false_eq_true] at hTransfer
+  case fromSlot k v =>
+    have hRead : v.read ρ ≠ 0 ∨ h k := ctx.facts _ hGuard
+    exact hTransfer ▸ hRead.resolve_right (ctx.clean k)
+
+theorem Context.operation_sound (ctx : Context gs ρ depth h) {op : Op} (p : operation gs op) :
+    op.defined ρ := by
+  cases op <;> simp only [operation, Bool.and_eq_true, Bool.false_eq_true] at p
+  case index => exact ⟨ctx.le_sound p.1, ctx.lt_sound p.2⟩
+  case slice => exact ⟨ctx.le_sound p.1.1, ctx.le_sound p.1.2, ctx.le_sound p.2⟩
+  case make => exact ⟨ctx.le_sound p.1, ctx.le_sound p.2⟩
+  case shift => exact ctx.le_sound p
+  all_goals exact ctx.nonzero_sound p
+
+theorem Context.iteration_sound (ctx : Context gs ρ depth h) {it : Iteration} {r : Word}
+    (p : iteration gs it) (active : it.active ρ r) : (it.advance r).toNat < r.toNat := by
+  cases it with
+  | finite | external => exact decrement_progress active
+  | increment bound =>
+    have hBound : bound.read ρ ≤ 9223372036854775807 := ctx.le_sound p
+    have hTest : (rising r).toInt < bound.read ρ := active
+    exact increment_progress (Int.lt_of_lt_of_le hTest hBound)
+  | decrement => exact countdown_progress active
+  | halve => exact halve_progress active
+  | unchecked => contradiction
+
+theorem Context.bound_sound (ctx : Context gs ρ depth h) (p : gs.any bounded) :
+    depth < depthLimit := by
+  obtain ⟨g, hg, hBound⟩ := List.any_eq_true.mp p
+  cases g <;> simp only [bounded, decide_eq_true_eq, Bool.false_eq_true] at hBound
+  case depthBelow => exact Nat.lt_of_lt_of_le (ctx.facts _ hg) hBound
+
+end Check
+end GV.Runtime
+
+namespace GV.Runtime
+open Check
+
+def Certified (code : Code) := ∀ e ∈ code, Check.site e = true
+
+theorem certified {code : Code} (h : code.all Check.site = true) : Certified code :=
+  List.all_eq_true.mp h
+
+theorem append {left right : Code} (a : Certified left) (b : Certified right) :
+    Certified (left ++ right) := by
+  intro e he
+  exact (List.mem_append.mp he).elim (a e) (b e)
+
+private theorem checked {code : Code} (ok : Certified code) {seen : History}
+    (clean : Clean seen) {s : Frame} {c : Choice} (en : Enabled code seen s c) :
+    effect c.site = true := by
+  have ctx : Context c.site.guards c.values s.depth seen := ⟨clean, en.2.2⟩
+  have hSite := ok _ en.1
+  simp only [Check.site, Bool.or_eq_true] at hSite
+  have impossible : ¬ nonzero c.site.guards (.num 0) := by
+    intro hZero
+    exact ctx.nonzero_sound hZero rfl
+  exact hSite.resolve_left impossible
+
+theorem noBadPublication {code : Code} (ok : Certified code) {seen : History}
+    (reached : Reachable code seen) : Clean seen := by
+  induction reached with
+  | initial => exact fun _ h => h
+  | @send h s c key value _ enabled hAction hPrior =>
+    have ctx : Context c.site.guards c.values s.depth h := ⟨hPrior, enabled.2.2⟩
+    have hSite := checked ok hPrior enabled
+    rw [effect, hAction] at hSite
+    have hValue : value.read c.values ≠ 0 := ctx.nonzero_sound hSite
+    intro k hBad
+    exact hBad.elim (hPrior k) (fun h => hValue h.2)
+
+private theorem rank_call {s : Frame} {dst : Nat} {initial : Word}
+    (progress : dst < s.node ∨ dst < radix ∧ s.depth < depthLimit) :
+    rank ⟨dst, s.depth + 1, initial⟩ < rank s := by
+  have hFits : initial.toNat < radix := initial.isLt
+  have hOuter : (depthLimit - (s.depth + 1)) * radix + dst <
+      (depthLimit - s.depth) * radix + s.node := by
+    rcases progress with hLower | ⟨hSmall, hDepth⟩ <;> unfold radix at * <;> omega
+  simp only [rank, radix] at *
+  omega
+
+private theorem rank_nest {s : Frame} {dst : Nat} {initial : Word} (hLower : dst < s.node) :
+    rank ⟨dst, s.depth, initial⟩ < rank s := by
+  have hFits : initial.toNat < radix := initial.isLt
+  simp only [rank, radix] at *
+  omega
+
+def Progress (s : Frame) : LoopResult Frame Unit → Prop
+  | .step next => rank next < rank s
+  | .stop _ | .returned _ => True
+
+theorem next_progress {code : Code} (ok : Certified code) {seen : History}
+    (clean : Clean seen) {s : Frame} {c : Choice} (runs : running code seen s c) :
+    Progress s (proceed s c) := by
+  obtain ⟨en, active⟩ := runs
+  have ctx : Context c.site.guards c.values s.depth seen := ⟨clean, en.2.2⟩
+  have hSite := checked ok clean en
+  unfold proceed
+  unfold effect at hSite
+  cases hAct : c.site.act <;> rw [hAct] at hSite active
+  case call =>
+    simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, en.2.1] at hSite
+    have hCall := hSite.imp_right (fun h => And.intro h.1 (ctx.bound_sound h.2))
+    exact rank_call hCall
+  case nest =>
+    have hLower := of_decide_eq_true hSite
+    rw [en.2.1] at hLower
+    exact rank_nest hLower
+  case again it =>
+    have hSmaller : (it.advance s.remaining).toNat < s.remaining.toNat :=
+      ctx.iteration_sound hSite active
+    exact Nat.add_lt_add_left hSmaller _
+  all_goals exact True.intro
+
+end GV.Runtime
+
+namespace GV.Runtime
+open Check
+
+theorem action_verified {code : Code} (ok : Certified code)
+    {w : World} {o : Calls} (deps : imports code w o) {seen : History}
+    (clean : Clean seen) {s : Frame} {c : Choice} (runs : running code seen s c) :
+    vc w o (action s c) (Progress s) := by
+  have ctx : Context c.site.guards c.values s.depth seen := ⟨clean, runs.1.2.2⟩
+  have hProgress := next_progress ok clean runs
+  have hEffect := checked ok clean runs.1
+  unfold action
+  cases hLib : c.site.act.library with
+  | some id =>
+    have hMeets := deps _ runs.1.1 id hLib
+    exact ⟨True.intro, hMeets, True.intro, ⟨True.intro, rfl⟩, fun _ _ => ⟨True.intro, hProgress⟩⟩
+  | none =>
+    cases hAct : c.site.act
+    case observe op =>
+      rw [effect, hAct] at hEffect
+      have hDefined : op.defined c.values := ctx.operation_sound hEffect
+      exact ⟨hDefined, True.intro⟩
+    all_goals exact ⟨True.intro, hProgress⟩
+
+theorem sound {code : Code} (ok : Certified code) : TotalCorrect (program code) := by
+  apply GV.verify
+  intro w input o _ _ deps
+  constructor
+  · exact True.intro
+  intro hStart
+  have reached : Reachable code input.seen := by
+    simpa only [program, eval, decide_eq_true_eq] using hStart
+  have clean := noBadPublication ok reached
+  have initial (s : Frame) : Inv (.pure true) (.pure (rank s : Int)) :=
+    ⟨⟨True.intro, rfl⟩, True.intro, Int.ofNat_nonneg _⟩
+  refine ⟨initial input.start, ?_⟩
+  intro i s _
+  refine ⟨True.intro, ?_, ?_⟩
+  · intro hEnabled
+    have runs : running code input.seen s (input.choose i) := by
+      simpa only [eval, decide_eq_true_eq] using hEnabled
+    have hStep := action_verified ok deps clean runs
+    -- Progress concerns just the back edge. The loop invariant and the
+    -- success postcondition are independent of the chosen observation.
+    refine Eq.mpr ?_ hStep
+    congr 1
+    funext result
+    cases result with
+    | step t => simp only [Progress, eval, initial, true_and, Int.ofNat_lt]
+    | stop | returned => simp [Progress, program, vc, safe, claim, eval]
+  · intro _
+    exact ⟨True.intro, True.intro, rfl⟩
+
+end GV.Runtime
