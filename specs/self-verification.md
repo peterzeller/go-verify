@@ -27,6 +27,8 @@ These are first diagnostics. Resolving a method receiver can expose a second blo
 
 ## Milestones
 
+The [missing feature inventory](../docs/missing-features.md) separates gaps in Go language support from the proof rules, contracts and tooling needed to verify those programs.
+
 1. **Project commands and safety contracts.** Load Go modules and their types with `go/packages`. Support `generate`, `prove`, `check` and `test` on directories and recursive patterns. Count unspecified declarations in contract mode. In safety mode, include all declarations and derive a contract for each missing specification. Preserve declared contracts, the independent Lean audit, user edits and visible helper assumptions. Expose unsupported code and missing progress arguments. Run on both the examples and our own packages.
 2. **Methods and parser state.** Give methods stable receiver-qualified identities. Support structures containing slices, pointers and nested fields, then multiple results and common error returns. Start with `parser.cur`, `pop` and `eat`. Require a non-nil receiver, a readable token slice and `0 <= p.at && p.at < len(p.toks)`. Show how the EOF sentinel is established and why advancing the cursor preserves the invariant. Callers must establish these conditions.
 3. **Allocation and mutation.** Model `make`, `append`, sharing, capacity, backing allocation changes and aliases. Prove the token buffer construction and preservation of the EOF sentinel. Extend resource rules with checked lemmas before admitting new mutations.

@@ -63,6 +63,8 @@ The command continues after a failed target. A package that cannot be loaded or 
 
 ## Discovery and limits
 
+See [missing Go and verification features](missing-features.md) to interpret unsupported declarations and identify the next proof obligations.
+
 - The loader uses `go/packages` with Go's module resolution and build selection. It selects active non-test files for one 64-bit build with cgo disabled. Directory patterns follow Go's package boundaries. They do not automatically include imported packages outside the pattern or traverse nested modules. A standalone directory without a module can still be checked.
 - The verifier rejects selected declarations with platform-specific filenames or build constraints. Resolving imports for type checking does not add verification rules for calls into other packages. Only direct same-package helper calls are modeled.
 - By default a source file such as `pkg/a.go` takes contracts from `pkg/a.goverify`. With `--spec-dir contracts ./...` the corresponding file must be `contracts/pkg/a.goverify`. The override replaces adjacent discovery. Supply a matching file for each active source file with ordinary functions in the selected packages. A package declaration alone is enough for a file with no explicit contracts.
