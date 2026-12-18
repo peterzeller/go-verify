@@ -111,6 +111,9 @@ func directWrites(fn *ast.FuncDecl, info *types.Info) map[types.Object]writeKind
 	}
 	roots := map[types.Object]types.Object{}
 	alias := func(id *ast.Ident, rhs ast.Expr) {
+		if info.Defs[id] == nil {
+			return
+		}
 		if src := sliceOrigin(info, rhs); src != nil {
 			if root := roots[src]; root != nil {
 				src = root
@@ -144,13 +147,17 @@ func directWrites(fn *ast.FuncDecl, info *types.Info) map[types.Object]writeKind
 				}
 			}
 		case *ast.ValueSpec:
-			if len(st.Names) == 1 && len(st.Values) == 1 {
-				alias(st.Names[0], st.Values[0])
+			if len(st.Names) == len(st.Values) {
+				for i, name := range st.Names {
+					alias(name, st.Values[i])
+				}
 			}
 		case *ast.AssignStmt:
-			if st.Tok == token.DEFINE && len(st.Lhs) == 1 {
-				if id, ok := st.Lhs[0].(*ast.Ident); ok {
-					alias(id, st.Rhs[0])
+			if st.Tok == token.DEFINE && len(st.Lhs) == len(st.Rhs) {
+				for i, lhs := range st.Lhs {
+					if id, ok := lhs.(*ast.Ident); ok {
+						alias(id, st.Rhs[i])
+					}
 				}
 			}
 			for _, dst := range st.Lhs {

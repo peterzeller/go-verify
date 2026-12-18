@@ -155,6 +155,32 @@ func stateOf(objects []types.Object, env valueEnv) ir.Value {
 	return record(fields)
 }
 
+// Only the innermost loop handles an unlabeled branch. Its post statement
+// executes on fallthrough and continue, never on break or return.
+type loopContext struct {
+	parent  *loopContext
+	carried []types.Object
+	post    ast.Stmt
+}
+
+func (v *valueBuilder) branch(x *ast.BranchStmt, env valueEnv) ir.Cmd {
+	loop := v.active
+	if loop == nil || x.Label != nil {
+		v.reject(x, "expected an unlabeled branch in a loop")
+	}
+	switch x.Tok {
+	case token.BREAK:
+		return ir.Return{Result: ir.Value{Node: ir.Break{State: stateOf(loop.carried, env)}}}
+	case token.CONTINUE:
+		if loop.post != nil {
+			return v.block([]ast.Stmt{loop.post}, env)
+		}
+		return v.block(nil, env)
+	}
+	v.reject(x, "expected break or continue")
+	return nil
+}
+
 func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, rest []ast.Stmt, env valueEnv) ir.Cmd {
 	spec := v.annotations[st]
 	objects := v.carried(st, env)
@@ -246,9 +272,7 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 		frame := ir.Value{Type: types.Typ[types.Bool], Node: ir.Frame{Entry: env[v.writable], Current: head[v.writable]}}
 		l.Invariant = conjoin(frame, l.Invariant)
 	}
-	outer := v.back
-	v.back = objects
-	v.depth++
+	v.active = &loopContext{parent: v.active, carried: objects, post: post}
 	var bind func(int) ir.Cmd
 	bind = func(i int) ir.Cmd {
 		if i == len(bindRange) {
@@ -258,8 +282,7 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 		return v.bind(bodyEnv, binding.obj, binding.value, func() ir.Cmd { return bind(i + 1) })
 	}
 	l.Body = bind(0)
-	v.depth--
-	v.back = outer
+	v.active = v.active.parent
 	l.Exit = v.block(rest, head)
 	return l
 }

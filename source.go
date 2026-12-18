@@ -110,8 +110,6 @@ func (s *source) bind(name string) *binding {
 		fail(unsupported, pos, "generic function")
 	case sig.Variadic():
 		fail(unsupported, pos, "variadic function")
-	case sig.Results().Len() > 1:
-		fail(unsupported, pos, "multiple return values")
 	}
 	sig = withReceiver(sig)
 	if d == nil || d.body != nil {
@@ -123,8 +121,13 @@ func (s *source) bind(name string) *binding {
 	if len(d.params) != sig.Params().Len() {
 		fail(invalid, d.name.pos, "signature mismatch for %s at %s", name, pos)
 	}
-	if (d.result == nil) != (sig.Results().Len() == 0) || (d.result != nil && !s.matches(d.result, sig.Results().At(0).Type())) {
-		fail(invalid, d.name.pos, "result type mismatch for %s", name)
+	if len(d.results) != sig.Results().Len() {
+		fail(invalid, d.name.pos, "result type mismatch for %s: expected %d results", name, sig.Results().Len())
+	}
+	for i, result := range d.results {
+		if !s.matches(result.ref, sig.Results().At(i).Type()) {
+			fail(invalid, d.name.pos, "result type mismatch for %s at position %d", name, i+1)
+		}
 	}
 	for i, p := range d.params {
 		g := sig.Params().At(i)

@@ -69,6 +69,9 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 | [First](examples/first) | Bounds, read permission, exact returned value and normal termination |
 | [Indexed Min](examples/indexed) | Membership and lower bound, a higher-order postcondition, loop invariant, safe increment and decreasing measure |
 | [Range Min](examples/ranged) | Implicit element reads, repeated first element and fixed iteration count |
+| [Find and Contains](examples/flow/flow.goverify) | Return the first matching index and a success flag, prove absence on failure and use the flag in a caller |
+| [FirstPositive and Repeat](examples/flow/flow.go) | Use `break` and `continue` in indexed and nested range loops, return named results and check a duplicate witness |
+| [Swap and Mark](examples/flow/proofs) | Swap pointer fields and resolve overlapping writes to a slice in Go order |
 | [Min with a helper](examples/helper) | A conditional caller and a separately verified scalar helper |
 | [Higher-order First](examples/higher) | Inheritance of any predicate true of every entry value |
 | [Next](examples/overflow) | Signed wraparound and explicit conversion to mathematical integers |
@@ -85,6 +88,17 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 | [appendToken](proofs/appendToken.lean) | Put the parser's EOF sentinel last when the scanner supplies an empty-text token |
 | [Label, Put and Count](examples/values/example.goverify) | Distinguish missing keys from zero values, insert or replace entries, and increment a counter |
 | [Basic types](examples/values/primitives.go) | All Go basic types, including both aliases, with [contracts](examples/values/primitives.goverify) and [proofs](examples/values/proofs) |
+
+## Verify a search with two results
+
+[Find](examples/flow/flow.go) returns `(int, bool)`. Its [contract](examples/flow/flow.goverify) names the results `(index int, found bool)`. When `found` is true, the proof checks the bounds before reading `xs[index]` and rules out any earlier match. Otherwise, it proves `index == -1` and absence across the entire slice.
+
+```sh
+./go-verify test --func Find --differential --case '{"xs":[4,7,7],"target":7}' examples/flow
+./go-verify prove examples/flow
+```
+
+The example returns `(1, true)`. Each `continue` extends a prefix with no matches. A `break` carries the matching index directly to the return. The [loop rules](docs/goverify.md#loops) explain why no extra invariant is needed on that path.
 
 ## Verify overlapping slices
 
@@ -237,7 +251,7 @@ GitHub Actions runs `go vet` and the full test suite on pull requests and pushes
 ```sh
 go vet ./...
 go test -short ./...
-go test -count=1 -timeout 20m ./...
+go test -count=1 -timeout 30m ./...
 ```
 
 The short suite runs the frontend and unit tests. The full suite needs a [64-bit Go host](docs/testing.md#quick-start) and Lean. It compares Go and Lean on generated cases for the examples and checks proofs, permission lemmas, broken programs and disallowed proof dependencies. See [how the translator works](docs/implementation.md) and [the design documents](specs/README.md) for later milestones.

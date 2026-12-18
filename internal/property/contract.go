@@ -130,6 +130,10 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 		}
 		return &ast.BinaryExpr{X: left, Op: x.Op, Y: right}
 	case ir.Select:
+		if _, tuple := x.X.Type.(*types.Tuple); tuple {
+			values := &ast.TypeAssertExpr{X: id("out"), Type: &ast.ArrayType{Elt: id("any")}}
+			return &ast.TypeAssertExpr{X: index(values, num(x.Field)), Type: goType(v.Type)}
+		}
 		if _, ok := x.X.Node.(ir.Result); ok && a.Contract.Writable() {
 			if x.Field == 0 {
 				return typed("out", v.Type)

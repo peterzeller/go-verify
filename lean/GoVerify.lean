@@ -428,8 +428,14 @@ def Meets (w : World) (o : Calls) (id : Nat) (c : Contract A B) :=
   ∀ a, c.borrow w a → claim (c.pre w a) →
     ∃ r, o A B id a = some r ∧ claim (c.post w a r)
 
--- A loop body either continues with a new state or returns from the
--- surrounding function. Annotations are ignored by the execution rules.
+-- A break supplies the current state to the exit continuation. Only
+-- another iteration crosses the back edge and needs a smaller measure.
+inductive LoopResult (σ α : Type) where
+  | step (state : σ)
+  | stop (state : σ)
+  | returned (value : α)
+
+-- Annotations are ignored by the execution rules.
 inductive Cmd : Type → Type 1 where
   -- No Finishes constructor can execute a site marked unreachable.
   | reject {α} : Cmd α
@@ -438,12 +444,12 @@ inductive Cmd : Type → Type 1 where
   | branch {α} (e : Expr Bool) (yes no : Cmd α) : Cmd α
   | call {A B α} (id : Nat) (spec : Contract A B) (args : Expr A) (k : B → Cmd α) : Cmd α
   | loop {σ α} (n : Nat) (s : σ) (test inv : Nat → σ → Expr Bool)
-      (measure : Nat → σ → Expr Int) (body : Nat → σ → Cmd (Sum σ α)) (exit : σ → Cmd α) : Cmd α
+      (measure : Nat → σ → Expr Int) (body : Nat → σ → Cmd (LoopResult σ α)) (exit : σ → Cmd α) : Cmd α
 
 -- Capture the initial length once. The hidden counter is a natural number
 -- independent of any assignments to the Go range variables.
 def rangeLoop (size : Nat) (s : σ) (inv : Nat → σ → Expr Bool)
-    (body : Nat → σ → Cmd (Sum σ α)) (exit : σ → Cmd α) : Cmd α :=
+    (body : Nat → σ → Cmd (LoopResult σ α)) (exit : σ → Cmd α) : Cmd α :=
   .loop 0 s (fun n _ => .pure (decide (n < size)))
     (fun n x => both (.pure (decide (n ≤ size))) (inv n x))
     (fun n _ => .pure ((size : Int) - n)) body exit
@@ -460,9 +466,10 @@ inductive Stack : Type → Type 1 where
   | push {α β} (resume : α → Cmd β) (rest : Stack β) : Stack α
 
 def resume (n : Nat) (test inv : Nat → σ → Expr Bool) (m : Nat → σ → Expr Int)
-    (body : Nat → σ → Cmd (Sum σ α)) (exit : σ → Cmd α) : Sum σ α → Cmd α
-  | .inl s => .loop (n+1) s test inv m body exit
-  | .inr a => .ret (.pure a)
+    (body : Nat → σ → Cmd (LoopResult σ α)) (exit : σ → Cmd α) : LoopResult σ α → Cmd α
+  | .step s => .loop (n+1) s test inv m body exit
+  | .stop s => exit s
+  | .returned a => .ret (.pure a)
 
 inductive Finishes (o : Calls) : {α : Type} → Cmd α → Stack α → Prop where
   | done : safe e → post (eval e) → Finishes o (.ret e) (.halt post)
@@ -497,8 +504,9 @@ def vc (w : World) (o : Calls) {α : Type} : Cmd α → (α → Prop) → Prop
       Inv (i n s) (m n s) ∧ ∀ j x, Inv (i j x) (m j x) →
         safe (t j x) ∧
         (eval (t j x) = true → vc w o (b j x) (fun result => match result with
-          | .inl u => Inv (i (j+1) u) (m (j+1) u) ∧ eval (m (j+1) u) < eval (m j x)
-          | .inr r => q r)) ∧
+          | .step u => Inv (i (j+1) u) (m (j+1) u) ∧ eval (m (j+1) u) < eval (m j x)
+          | .stop u => vc w o (exit u) q
+          | .returned r => q r)) ∧
         (eval (t j x) = false → vc w o (exit x) q)
 
 theorem sound (w : World) (o : Calls) (c : Cmd α) (q : α → Prop) (k : Stack α)
@@ -546,13 +554,14 @@ theorem sound (w : World) (o : Calls) (c : Cmd α) (q : α → Prop) (k : Stack 
         | true =>
           let resumeLoop := resume j test inv measure body exit
           have hBody : Finishes o (body j x) (.push resumeLoop k) := by
-            -- Let the VC supply the dependent postcondition for the two return paths.
+            -- Let the VC supply the dependent postcondition for each control path.
             refine ihBody j x _ _ ?_ (hEnter hGuard)
             intro result hResult
             have hRest : Finishes o (resumeLoop result) k := by
               cases result with
-              | inr a => exact next a hResult
-              | inl u =>
+              | returned a => exact next a hResult
+              | stop u => exact ihExit u _ _ next hResult
+              | step u =>
                 obtain ⟨hPreserved, hDecrease⟩ := hResult
                 have hNonnegative : 0 ≤ eval (measure (j + 1) u) := hPreserved.2.2
                 have hSmaller : (eval (measure (j + 1) u)).toNat < bound := by omega
@@ -669,6 +678,20 @@ theorem borrowStart {w : World} {id offset size : Nat}
     (h : 0 < size) : 0 < w.own (id, offset) :=
   borrow 0 h
 
+theorem writeStart {own capacity : Shares} {id offset size : Nat}
+    (write : ∀ i, i < size → own (id, offset + i) = capacity (id, offset + i))
+    (h : 0 < size) : own (id, offset) = capacity (id, offset) :=
+  write 0 h
+
+-- A multi-result helper can supply an index together with a success flag.
+theorem guardedWitness {p : Prop} {n : Nat} {test : Nat → Prop} {i : Int}
+    (h : p ∨ (0 ≤ i ∧ i < ↑n) ∧ test i.toNat) :
+    p ∨ ∃ j, j < n ∧ test j := by
+  rcases h with hGuard | ⟨hBounds, hValue⟩
+  · exact Or.inl hGuard
+  · have hIndex : i.toNat < n := by omega
+    exact Or.inr ⟨i.toNat, hIndex, hValue⟩
+
 -- Slice positions are nonnegative naturals until represented as Go ints.
 theorem wordEqZero {n : Nat} (fits : n < wordLimit) : (word n = 0#64) ↔ n = 0 := by
   have hForward : word n = 0#64 → n = 0 := by
@@ -772,6 +795,25 @@ private partial def shareFacts (g : MVarId) (h : Lean.Expr) : MetaM MVarId := do
     return (← g.note `share h).2
   return g
 
+-- A prefix guard and an invariant can supply the same index bound.
+-- Keep one copy so simplifying each with the other cannot erase both.
+elab "go_unique_facts" : tactic => liftMetaTactic1 fun g => g.withContext do
+  let mut seen : Lean.ExprSet := {}
+  let mut goal := g
+  for h in ← getLCtx do
+    unless h.isImplementationDetail do
+      let t := h.type.consumeMData
+      if seen.contains t && (← isProp t) then
+        goal ← goal.tryClear h.fvarId
+      else
+        seen := seen.insert t
+  return goal
+
+elab "go_has_store" : tactic => liftMetaTactic1 fun g => do
+  let t ← instantiateMVars (← g.getType)
+  unless (t.find? (·.isAppOf ``List.set)).isSome do failure
+  return g
+
 elab "go_has_views" : tactic => liftMetaTactic1 fun g => do
   let t ← instantiateMVars (← g.getType)
   unless (t.find? (fun e => e.isAppOf ``subslice || e.isAppOf ``rebase)).isSome do
@@ -836,6 +878,7 @@ macro "go_auto " prog:term : tactic => `(tactic| (
   all_goals
     intros
     go_slice_bounds
+    go_unique_facts
     try
       go_has_views
       simp (disch := first | rfl | omega | simp)
@@ -875,6 +918,7 @@ macro "go_auto " prog:term : tactic => `(tactic| (
     | (apply Classical.or_iff_not_imp_left.mpr; intro h; rw [Classical.byContradiction h]; decide)
     | (unfold GV.subslice; split <;> first | omega |
         simp (disch := omega) [GV.safe, GV.eval, GV.Automation.wordSub])
+    | (apply GV.Automation.guardedWitness; assumption)
     | (apply GV.Automation.indexMember; (first | assumption | rfl); omega)
     | (apply GV.Automation.indexPredicate; apply GV.Automation.indexMember;
         (first | assumption | rfl); omega)
@@ -882,6 +926,14 @@ macro "go_auto " prog:term : tactic => `(tactic| (
     | (apply_assumption <;> omega)
     | (apply GV.Automation.nextIndex; omega; intro hLast; simp only [hLast] at *; contradiction)
     | (apply GV.Automation.borrowStart; assumption; omega)
+    | (apply GV.Automation.writeStart; assumption; omega)
+    | (apply BitVec.eq_of_toInt_eq
+       simp only [GV.size_signed, GV.capacity_signed]
+       omega)
+    | (go_has_store
+       simp (disch := first | omega | (simp only [List.length_set]; omega))
+         [List.getElem?_set, List.getElem_set, if_pos]
+       all_goals simp only [← BitVec.toInt_inj, BitVec.toInt_zero] <;> omega)
     | (apply Int.le_trans; apply Int.le_of_lt; assumption; apply_assumption; omega)
     | (split <;> (try split) <;> (try simp) <;> first | omega | grind (splits := 6))
     | omega

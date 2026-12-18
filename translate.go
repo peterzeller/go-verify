@@ -65,8 +65,8 @@ func (s *source) signature(b *binding) *ir.Contract {
 	if p.Writable() && shared != 1 {
 		fail(unsupported, d.name.pos, "writes require a single shared parameter to exclude aliases")
 	}
-	if sig.Results().Len() > 0 {
-		checkDataType(sig.Results().At(0).Type(), d.name.pos, true)
+	for result := range sig.Results().Variables() {
+		checkDataType(result.Type(), d.name.pos, true)
 	}
 	return p
 }
@@ -136,6 +136,11 @@ func (s *source) translate(name string) artifact {
 	for i := 0; i < p.Signature.Params().Len(); i++ {
 		param := p.Signature.Params().At(i)
 		env[param] = ir.Value{Type: param.Type(), Node: ir.Input(i)}
+	}
+	for result := range p.Signature.Results().Variables() {
+		if result.Name() != "" {
+			env[result] = zero(result.Type())
+		}
 	}
 	v.buffers = make(map[types.Object]bool)
 	v.aliases = make(map[types.Object]bool)
@@ -233,27 +238,30 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, en
 		v.program.Helpers = append(v.program.Helpers, spec)
 	}
 	spec := v.program.Helpers[n]
-	if len(actuals) != spec.Signature.Params().Len() {
-		v.reject(c, "helper argument count mismatch")
-	}
-	args := make([]ir.Value, len(actuals))
+	args := make([]ir.Value, 0, spec.Signature.Params().Len())
 	for i, x := range actuals {
-		args[i] = v.expression(x, env, seq)
+		arg := v.expression(x, env, seq)
 		if i == 0 && spec.Method != nil {
 			want := spec.Signature.Params().At(0).Type()
-			if !types.Identical(args[i].Type, want) {
-				ptr, ok := args[i].Type.Underlying().(*types.Pointer)
+			if !types.Identical(arg.Type, want) {
+				ptr, ok := arg.Type.Underlying().(*types.Pointer)
 				if !ok || !types.Identical(ptr.Elem(), want) {
 					v.reject(x, "method call requires implicit address-taking")
 				}
-				// Go dereferences a pointer when calling a value method.
-				args[i] = ir.Value{Type: want, Node: ir.Deref{Root: args[i]}}
+				arg = ir.Value{Type: want, Node: ir.Deref{Root: arg}}
 			}
 		}
+		args = appendArgument(args, arg)
+	}
+	if len(args) != spec.Signature.Params().Len() {
+		v.reject(c, "helper argument count mismatch")
 	}
 	if spec.Writable() {
 		if seq.direct != c {
-			v.reject(c, "write helper requires a standalone call, direct return or local assignment")
+			v.reject(c, "write helper requires a standalone call, direct return or assignment with independent targets")
+		}
+		if spec.WriteParam() >= len(actuals) {
+			v.reject(c, "helper requires direct writable parameter")
 		}
 		id, ok := ast.Unparen(actuals[spec.WriteParam()]).(*ast.Ident)
 		if !ok || v.writable == nil || v.info.ObjectOf(id) != v.writable {
@@ -267,8 +275,39 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, en
 		env[v.writable] = project(r, 1, v.writable.Type())
 		r = project(r, 0, nil)
 	}
-	if spec.Signature.Results().Len() == 1 {
-		r.Type = spec.Signature.Results().At(0).Type()
+	r.Type = resultType(spec.Signature)
+	return r
+}
+
+// Keep the original scalar representation for a single result. Multiple
+// results use the Go tuple in declaration order, independent of the frame.
+func resultType(sig *types.Signature) types.Type {
+	results := sig.Results()
+	switch results.Len() {
+	case 0:
+		return nil
+	case 1:
+		return results.At(0).Type()
+	default:
+		return results
+	}
+}
+
+// F(G()) may use one call to provide the whole argument list, including
+// for builtins such as complex. Every projection uses the same result local.
+func appendArgument(args []ir.Value, arg ir.Value) []ir.Value {
+	if tuple, ok := arg.Type.(*types.Tuple); ok {
+		for i := 0; i < tuple.Len(); i++ {
+			args = append(args, component(arg, i))
+		}
+		return args
+	}
+	return append(args, arg)
+}
+
+func component(r ir.Value, i int) ir.Value {
+	if tuple, ok := r.Type.(*types.Tuple); ok {
+		return project(r, i, tuple.At(i).Type())
 	}
 	return r
 }

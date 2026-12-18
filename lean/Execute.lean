@@ -58,6 +58,11 @@ def compute : (e : Expr α) → Except Fault (Value e)
 -- Verification interprets direct calls using arbitrary oracles. A concrete
 -- test instead links the selected helper bodies before running the machine.
 -- Bind the caller continuation on normal and early exits from the callee.
+private def mapLoopResult (f : α → β) : LoopResult σ α → LoopResult σ β
+  | .step s => .step s
+  | .stop s => .stop s
+  | .returned a => .returned (f a)
+
 private def mapReturn (f : α → β) : Cmd α → Cmd β
   | .reject => .reject
   | .ret e => .ret (lift1 f e)
@@ -65,7 +70,7 @@ private def mapReturn (f : α → β) : Cmd α → Cmd β
   | .branch e y n => .branch e (mapReturn f y) (mapReturn f n)
   | .call id s e k => .call id s e (fun x => mapReturn f (k x))
   | .loop j x t i m b exit => .loop j x t i m
-      (fun z s => mapReturn (Sum.map (fun v => v) f) (b z s))
+      (fun z s => mapReturn (mapLoopResult f) (b z s))
       (fun s => mapReturn f (exit s))
 
 private def chain (next : α → Cmd β) : Cmd α → Cmd β
@@ -76,8 +81,9 @@ private def chain (next : α → Cmd β) : Cmd α → Cmd β
   | .call id s e k => .call id s e (fun x => chain next (k x))
   | .loop j x t i m b exit => .loop j x t i m
       (fun z s => chain (fun r => match r with
-        | .inl u => .ret (.pure (.inl u))
-        | .inr a => mapReturn Sum.inr (next a)) (b z s))
+        | .step u => .ret (.pure (.step u))
+        | .stop u => .ret (.pure (.stop u))
+        | .returned a => mapReturn LoopResult.returned (next a)) (b z s))
       (fun s => chain next (exit s))
 
 def link (args : Expr A) (body : A → Cmd B) (next : B → Cmd α) : Cmd α :=
@@ -145,7 +151,10 @@ def run (fuel : Nat) (prev : Option Int) (c : Cmd α) : Except Fault (Execution 
       let (issue,last) := observe j (inv j x) (m j x) prev
       if hGuard : v.val = true then
         let step ← run fuel none (b j x)
-        let r ← run (min fuel step.remaining) last (resume j t inv m b exit step.result)
+        let prior := match step.result with
+          | .step _ => last
+          | _ => none
+        let r ← run (min fuel step.remaining) prior (resume j t inv m b exit step.result)
         return ⟨r.result, issue <|> step.issue <|> r.issue, r.remaining, by
           intro o s hReturn
           let resumeLoop := resume j t inv m b exit

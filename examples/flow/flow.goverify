@@ -1,0 +1,55 @@
+package flow
+
+func Find(xs []int, target int) (index int, found bool) {
+    borrows read(xs)
+    ensures found implies 0 <= index && index < len(xs) && xs[index] == target
+    ensures found implies forall x in xs[:index] { x != target }
+    ensures !found implies index == -1
+    ensures !found implies forall x in xs { x != target }
+    loop 1 {
+        invariant index == -1
+        invariant forall x in xs[:completed] { x != target }
+    }
+}
+
+func Contains(xs []int, target int) bool {
+    borrows read(xs)
+    ensures result implies exists x in xs { x == target }
+    ensures !result implies forall x in xs { x != target }
+}
+
+func FirstPositive(xs []int) (position int, ok bool) {
+    borrows read(xs)
+    ensures ok implies 0 <= position && position < len(xs) && xs[position] > 0
+    ensures !ok implies position == len(xs)
+    ensures forall x in xs[:position] { x <= 0 }
+    loop 1 {
+        invariant 0 <= index && index <= len(xs)
+        invariant !found
+        invariant forall x in xs[:index] { x <= 0 }
+        decreases mathInt(len(xs)) - mathInt(index)
+    }
+}
+
+func Swap(p *Pair) (x, y int) {
+    requires p != nil
+    borrows write(p)
+    ensures x == old(p.Y) && y == old(p.X)
+    ensures p.X == x && p.Y == y
+}
+
+func Mark(xs []int, i, v int) int {
+    requires 0 <= i && i < len(xs)
+    borrows write(xs)
+    ensures xs[0] == -1 && result == -1
+    ensures i != 0 implies xs[i] == v
+}
+
+func Repeat(xs []int) (first, second int, found bool) {
+    borrows read(xs)
+    ensures found implies 0 <= first && first < second && second < len(xs)
+    ensures found implies xs[first] == xs[second]
+    ensures !found implies first == -1 && second == -1
+    loop 1 { invariant true }
+    loop 2 { invariant true }
+}

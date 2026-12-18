@@ -421,9 +421,11 @@ func dataValue(e ir.Value) term {
 		}
 		return bindValue(dataValue(x.Entry), a, bindValue(dataValue(x.Current), b, pure(app("decide", frame))))
 	case ir.Continue:
-		return app("lift1", atom("Sum.inl"), dataValue(x.State))
+		return app("lift1", atom("LoopResult.step"), dataValue(x.State))
+	case ir.Break:
+		return app("lift1", atom("LoopResult.stop"), dataValue(x.State))
 	case ir.Early:
-		return app("lift1", atom("Sum.inr"), dataValue(x.Return))
+		return app("lift1", atom("LoopResult.returned"), dataValue(x.Return))
 	default:
 		panic(fmt.Sprintf("unknown expression %T", e.Node))
 	}
@@ -477,9 +479,10 @@ func (links Links) command(e ir.Cmd) term {
 	}
 }
 
-func inputType(p *ir.Contract) term {
+func inputType(p *ir.Contract) term { return tupleType(p.Signature.Params()) }
+
+func tupleType(ps *types.Tuple) term {
 	args := atom("Unit")
-	ps := p.Signature.Params()
 	for i := ps.Len() - 1; i >= 0; i-- {
 		args = app("Prod", dataType(ps.At(i).Type()), args)
 	}
@@ -487,9 +490,12 @@ func inputType(p *ir.Contract) term {
 }
 func outputType(p *ir.Contract) term {
 	ps := p.Signature.Params()
-	out := atom("Unit")
-	if p.Signature.Results().Len() > 0 {
-		out = dataType(p.Signature.Results().At(0).Type())
+	results := p.Signature.Results()
+	var out term
+	if results.Len() == 1 {
+		out = dataType(results.At(0).Type())
+	} else {
+		out = tupleType(results)
 	}
 	if p.Writable() {
 		out = app("Prod", out, app("Prod", dataType(ps.At(p.WriteParam()).Type()), atom("Unit")))

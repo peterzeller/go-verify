@@ -24,7 +24,7 @@ type Call struct {
 }
 
 // A loop carries exactly the mutable bindings used across iterations.
-// The body yields Continue with a new state, or an early function return.
+// The body yields Continue or Break with the current state, or an early return.
 type Loop struct {
 	State, Counter                 Local
 	Init, Test, Invariant, Measure Value

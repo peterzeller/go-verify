@@ -1,6 +1,6 @@
 # Missing Go and verification features
 
-This inventory describes the limits of `prove` and `check` after [slice allocation and growth](../specs/self-verification.md#appending-a-token). Go can parse and type-check a package even when the verifier cannot model some of its functions. The [native property tester](testing.md) can also execute a wider range of Go bodies than Lean can verify.
+This inventory describes the limits of `prove` and `check` after [multiple results and loop exits](../specs/self-verification.md#multiple-results-and-loop-exits). Go can parse and type-check a package even when the verifier cannot model some of its functions. The [native property tester](testing.md) can also execute a wider range of Go bodies than Lean can verify.
 
 The verifier proves [`cur`](../proofs/parser.cur.lean), [`pop`](../proofs/parser.pop.lean) and [`eat`](../proofs/parser.eat.lean) under their [contracts](../parser.goverify). The caller must supply a valid cursor. The [appendToken proof](../proofs/appendToken.lean) covers a single growth step. Proving the whole scanner loop and handling malformed input remain open.
 
@@ -10,13 +10,13 @@ The verifier proves [`cur`](../proofs/parser.cur.lean), [`pop`](../proofs/parser
 | --- | --- | --- |
 | Methods | [Value and pointer receivers](methods.md), direct calls, checked pointer dereference for a value method | Implicit address-taking, promoted methods, method values and method expressions |
 | Structs and pointers | Finite nested structs, value equality for reference-free records, slice, map and pointer fields, nested value updates | Recursive data, embedded and blank fields, promoted selectors, general address-taking and dereferencing, pointer identity and equality of structs containing pointers |
-| Functions and results | Package functions with zero or one result and explicit value returns | Multiple results such as `(T, error)`, named result variables with bare returns, variadic arguments and generic functions |
+| Functions and results | Multiple results of supported types, named result variables, bare returns and forwarded calls | Interface results such as `error`, variadic arguments and generic functions |
 | Calls | Direct same-package calls and read-only calls inside expressions such as `p.cur().text` | Calls on short-circuit right operands, loop tests, range sources or assignment targets, nested writes, cross-package calls, recursion, function values, closures and captured variables |
 | Interfaces and dynamic types | Statically known supported value types | Interfaces including `any` and `error`, dynamic dispatch, typed nils in interfaces, assertions, type switches and reflection |
 | Arrays and slices | Indexing, two-index slicing, length, capacity, element writes, [slice `make` and single-element `append`](values.md#slice-construction-and-growth) | Arrays, slice literals, `new`, multi-element and variadic `append`, `copy`, `clear`, three-index slicing and conversions between slices and arrays |
 | Maps | Existing maps with boolean, integer or string keys, lookup, `v, ok := m[k]`, length and direct writes | Construction, `delete`, `clear`, iteration, other comparable key types and reference-containing values |
-| Control flow | Blocks, `if`, `for`, range declarations over slice variables or fields and early returns | Expression switches, `break`, `continue`, `fallthrough`, labels, `goto`, range assignment to existing variables and ranges over strings, arrays, maps, integers, channels or iterators |
-| Locals and assignments | Single-variable declarations and assignments, integer increments and selected compound assignments | Grouped declarations, general parallel assignment such as `x, y = y, x`, remaining compound assignments and general side effects during operand evaluation |
+| Control flow | Blocks, `if`, `for`, range declarations over slice variables or fields, early returns, unlabeled `break` and `continue` in nested loops | Expression switches, `fallthrough`, labeled branches, labels, `goto`, range assignment to existing variables and ranges over strings, arrays, maps, integers, channels or iterators |
+| Locals and assignments | Multi-name declarations, [parallel assignment](values.md#multiple-assignment) to locals, fields and indexed destinations including overlap, integer increments and selected compound assignments | Blocks of declarations, remaining compound assignments and general side effects during operand evaluation |
 | Operators and conversions | All Go basic types, integer conversions, byte strings and selected floating-point and complex operations | Shifts with variable operands, general non-integer conversions, complex multiplication and division, string and byte or rune slice conversions, and general use of named constants |
 | Package state and exits | Sequential execution starting at a function's entry | Global state, package initialization, `init`, deferred calls, explicit `panic`, unwinding and `recover` |
 | Concurrency | Sequential control steps | Goroutines, channels, `select`, synchronization primitives, atomics and the Go memory model |
@@ -28,7 +28,7 @@ See the [type and operation reference](values.md), [signature checks](../source.
 
 | Area | Supported today | Still missing |
 | --- | --- | --- |
-| Contracts for richer Go signatures | One contract and one theorem per selected function or method, receiver-qualified proof paths | Tuples of results, interface contracts and specifications for callbacks |
+| Contracts for richer Go signatures | One contract and one theorem per selected function or method, [named results](goverify.md#result-names) and receiver-qualified proof paths | Interface contracts and specifications for callbacks |
 | Ownership and aliases | Fractional reads including nested resources, [slice regions and overlapping local views](values.md#slice-regions-and-aliases), one writable shared parameter, entry snapshots with `old` and preservation of borrowed views | Writes through nested references, per-field write permission, multiple shared inputs when one is writable, disjointness proofs for separate parameters and reassignment of writable slice aliases |
 | Allocation and mutation | Single-owner local buffers, write regions covering spare slots, checked reuse and reallocation, prefix preservation | General heap freshness, ownership transfer across helper returns, growing a slice field in place, overlapping copies and append through a local alias |
 | Termination and automation | Lean checks user-supplied loop measures, fixed slice range progress and automatically solved goals | Inference of nontrivial loop invariants and measures, well-founded proofs for recursive and mutually recursive calls, and reuse of those proofs across a call cycle |
@@ -44,8 +44,8 @@ The [Lean architecture](implementation.md), [contract reference](goverify.md) an
 
 ## Suggested implementation order
 
-1. **Construct the token stream.** Use `appendToken` in a proof of [`parseSpec`](../parser.go). Model scanner results, loop exits and progress to establish the [cursor invariant](methods.md#advancing-the-parser), including the EOF sentinel. Track the deliberate EOF diagnostic separately.
-2. **Traverse typed trees.** Add switches, assertions, interfaces, multiple results and recursive termination. Use [the expression translator](../value_translate.go) to exercise them together.
+1. **Construct the token stream.** Use `appendToken` in a proof of [`parseSpec`](../parser.go). Track private ownership through helpers and struct fields. Model scanner values and progress to establish the [cursor invariant](methods.md#advancing-the-parser), including the EOF sentinel. Track the deliberate EOF diagnostic separately.
+2. **Traverse typed trees.** Add switches, assertions, interfaces and recursive termination. Use [the expression translator](../value_translate.go) to exercise them together.
 3. **Reach the CLI.** Link imported contracts and account for initialization, external failures and [diagnostic recovery](../main.go). State which assumptions remain at the program boundary.
 
 The [roadmap](../specs/self-verification.md#milestones) tracks these milestones. Concurrency, foreign code and other build configurations need their own scope decisions before extending the sequential safety claim.
