@@ -11,7 +11,6 @@ func TestProofSurvivesGoEdits(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Lean integration")
 	}
-	t.Parallel()
 	for _, name := range []string{"indexed", "ranged", "helper"} {
 		t.Run(name, func(t *testing.T) {
 			path := fixture(t, name)

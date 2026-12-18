@@ -48,9 +48,9 @@ jobs:
           lean --version
           # Keep each top-level test and all its subtests together. The
           # complement includes new tests and packages automatically.
-          buffers='Test(AllocationProofs|OwnershipProofs|AutomaticProofs)'
-          execution='Test(DifferentialExamples|ExternalProofs)'
-          control='Test(ParserAdvanceProofs|FlowProofs|EndToEnd|ValueExamples)'
+          buffers='Test(AllocationProofs|OwnershipProofs|UnsafeValues)'
+          execution='Test(DifferentialExamples|ValueExamples|ProofSurvivesGoEdits)'
+          control='Test(ParserAdvanceProofs|FlowProofs|EndToEnd|ExternalProofs)'
           case "$SUITE" in
             buffers)   filter=(-run "^$buffers$") ;;
             execution) filter=(-run "^$execution$") ;;
@@ -58,9 +58,7 @@ jobs:
             remaining) filter=(-skip "^($buffers|$execution|$control)$") ;;
             *) exit 1 ;;
           esac
-          # Limit simultaneous Lean processes on a runner. Each parallel
-          # test owns its checker and temporary directory.
-          GOVERIFY_TIMINGS="$GITHUB_STEP_SUMMARY" go test -parallel 2 -count=1 -timeout 30m -v "${filter[@]}" ./...
+          GOVERIFY_TIMINGS="$GITHUB_STEP_SUMMARY" go test -count=1 -timeout 30m -v "${filter[@]}" ./...
 
   # Preserve the original check name for branch protection.
   test:

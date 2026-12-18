@@ -148,7 +148,6 @@ func TestOwnershipProofs(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Lean integration")
 	}
-	t.Parallel()
 	c := checker{src: load(fixture(t, "ownership"), ""), visiting: map[string]bool{}, checked: map[string][]string{}, tmp: t.TempDir()}
 	installLibrary(c.tmp)
 	for _, name := range []string{"First", "SetFirst", "Push", "Collect", "Pair", "Reuse", "ReadThenWrite", "Reset"} {

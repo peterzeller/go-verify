@@ -75,7 +75,6 @@ func TestParserAdvanceProofs(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Lean integration")
 	}
-	t.Parallel()
 	s := load(".", "")
 	c := checker{src: s}
 	defer func() {

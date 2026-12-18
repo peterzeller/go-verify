@@ -159,7 +159,6 @@ func TestEndToEnd(t *testing.T) {
 	if _, err := exec.LookPath("lean"); err != nil {
 		t.Fatal("Lean 4.19 is required (or use -short)")
 	}
-	t.Parallel()
 	for _, tc := range []struct{ name, fn string }{
 		{"first", "First"}, {"indexed", "Min"}, {"ranged", "Min"}, {"higher", "First"}, {"helper", "Min"}, {"overflow", "Next"},
 	} {
@@ -170,9 +169,7 @@ func TestEndToEnd(t *testing.T) {
 			if tc.name == "helper" {
 				s.generate("smaller")
 			}
-			if got := run([]string{"check", "--func", tc.fn, path}); got != verified {
-				t.Fatalf("expected verified, got %s", statuses[got])
-			}
+			projectOutput(t, verified, "check", "--func", tc.fn, path)
 		})
 	}
 }
@@ -209,7 +206,6 @@ func TestInvalidPrograms(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Lean integration")
 	}
-	t.Parallel()
 	for _, tc := range []struct{ name, fixture, ext, old, new, fn string }{
 		{"bounds", "first", "goverify", "requires len(xs) > 0", "", "First"},
 		{"access", "first", "goverify", "borrows read(xs)", "borrows read(xs[:0])", "First"},

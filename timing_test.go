@@ -11,41 +11,6 @@ import (
 	"time"
 )
 
-type leanInterval struct{ start, end time.Time }
-
-// Calls from independent checkers can overlap and finish out of order.
-// Count each instant spent waiting for at least one Lean process once.
-func leanElapsed(calls []leanInterval) time.Duration {
-	slices.SortFunc(calls, func(a, b leanInterval) int { return a.start.Compare(b.start) })
-	var elapsed time.Duration
-	var end time.Time
-	for _, call := range calls {
-		if !call.end.After(end) {
-			continue
-		}
-		if call.start.After(end) {
-			end = call.start
-		}
-		elapsed += call.end.Sub(end)
-		end = call.end
-	}
-	return elapsed
-}
-
-func TestLeanElapsed(t *testing.T) {
-	if got := leanElapsed(nil); got != 0 {
-		t.Fatalf("no calls took %v", got)
-	}
-	span := func(start, end int64) leanInterval {
-		return leanInterval{time.Unix(start, 0), time.Unix(end, 0)}
-	}
-	// The first three overlap from 1 to 7, then no call runs until 10.
-	calls := []leanInterval{span(2, 3), span(1, 5), span(4, 7), span(10, 12)}
-	if got := leanElapsed(calls); got != 8*time.Second {
-		t.Fatalf("elapsed %v, want 8s", got)
-	}
-}
-
 // Only the root package runs Lean. Count failed proof attempts too, and
 // exclude the time a long-lived model worker spends waiting for Go.
 func TestMain(m *testing.M) {
@@ -58,16 +23,14 @@ func TestMain(m *testing.M) {
 		total time.Duration
 	}
 	var mu sync.Mutex
-	var calls []leanInterval
 	stats := make(map[string]stat)
 	recordLeanTime = func(stage string, start time.Time) {
-		end := time.Now()
+		elapsed := time.Since(start)
 		mu.Lock()
 		defer mu.Unlock()
-		calls = append(calls, leanInterval{start, end})
 		s := stats[stage]
 		s.count++
-		s.total += end.Sub(start)
+		s.total += elapsed
 		stats[stage] = s
 	}
 	start := time.Now()
@@ -76,13 +39,14 @@ func TestMain(m *testing.M) {
 
 	var report strings.Builder
 	fmt.Fprintln(&report, "### Root package test times")
-	fmt.Fprintln(&report, "\n| Lean operation | Calls | Cumulative seconds |\n| --- | ---: | ---: |")
+	fmt.Fprintln(&report, "\n| Lean operation | Calls | Seconds |\n| --- | ---: | ---: |")
+	var total time.Duration
 	for _, stage := range slices.Sorted(maps.Keys(stats)) {
 		s := stats[stage]
+		total += s.total
 		fmt.Fprintf(&report, "| %s | %d | %.3f |\n", stage, s.count, s.total.Seconds())
 	}
-	fmt.Fprintf(&report, "\nTests took %.3fs, including %.3fs waiting for Lean. Overlapping calls count once here.\n",
-		elapsed.Seconds(), leanElapsed(calls).Seconds())
+	fmt.Fprintf(&report, "\nTests took %.3fs, including %.3fs waiting for Lean.\n", elapsed.Seconds(), total.Seconds())
 	fmt.Print(report.String())
 	if err := os.WriteFile(path, []byte(report.String()), 0600); err != nil {
 		fmt.Fprintln(os.Stderr, "Writing test timings:", err)

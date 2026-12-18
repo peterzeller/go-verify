@@ -108,7 +108,6 @@ func TestAllocationProofs(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Lean integration")
 	}
-	t.Parallel()
 	c := checker{src: load(fixture(t, "allocation"), ""), tmp: t.TempDir()}
 	// All examples and their invalid neighbors share a single library build.
 	installLibrary(c.tmp)
