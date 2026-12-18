@@ -4,7 +4,6 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -117,7 +116,7 @@ func (v *valueBuilder) carried(st ast.Stmt, env valueEnv) []types.Object {
 	mark := func(x ast.Expr) {
 		base := fieldBase(x)
 		if index, ok := base.(*ast.IndexExpr); ok {
-			base = ast.Unparen(index.X)
+			base = fieldBase(index.X)
 		}
 		if id, ok := base.(*ast.Ident); ok {
 			changed[v.info.ObjectOf(id)] = true
@@ -134,12 +133,22 @@ func (v *valueBuilder) carried(st ast.Stmt, env valueEnv) []types.Object {
 			}
 		case *ast.IncDecStmt:
 			mark(a.X)
+		case *ast.CallExpr:
+			// A helper may write through an owned argument without a
+			// syntactic assignment to the caller's root.
+			if name, args := v.callee(a); name != "" {
+				for _, arg := range args {
+					if p := v.place(arg); p != nil {
+						changed[p.root] = true
+					}
+				}
+			}
 		}
 		return true
 	})
 	var out []types.Object
 	for obj := range changed {
-		if _, ok := env[obj]; ok && obj != nil && !v.aliases[obj] {
+		if _, ok := env.values[obj]; ok && obj != nil && !v.aliases[obj] {
 			out = append(out, obj)
 		}
 	}
@@ -150,7 +159,7 @@ func (v *valueBuilder) carried(st ast.Stmt, env valueEnv) []types.Object {
 func stateOf(objects []types.Object, env valueEnv) ir.Value {
 	fields := make([]ir.Value, len(objects))
 	for i, x := range objects {
-		fields[i] = env[x]
+		fields[i] = env.values[x]
 	}
 	return record(fields)
 }
@@ -158,6 +167,7 @@ func stateOf(objects []types.Object, env valueEnv) ir.Value {
 // Only the innermost loop handles an unlabeled branch. Its post statement
 // executes on fallthrough and continue, never on break or return.
 type loopContext struct {
+	entry   valueEnv
 	parent  *loopContext
 	carried []types.Object
 	post    ast.Stmt
@@ -170,6 +180,7 @@ func (v *valueBuilder) branch(x *ast.BranchStmt, env valueEnv) ir.Cmd {
 	}
 	switch x.Tok {
 	case token.BREAK:
+		v.checkLoopOwners(env)
 		return ir.Return{Result: ir.Value{Node: ir.Break{State: stateOf(loop.carried, env)}}}
 	case token.CONTINUE:
 		if loop.post != nil {
@@ -185,24 +196,24 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 	spec := v.annotations[st]
 	objects := v.carried(st, env)
 	l := ir.Loop{State: v.fresh(), Counter: v.fresh(), Init: stateOf(objects, env)}
-	head := maps.Clone(env)
+	head := env.clone()
 	for i, obj := range objects {
-		head[obj] = project(ir.Value{Node: l.State}, i, obj.Type())
+		head.values[obj] = project(ir.Value{Node: l.State}, i, obj.Type())
 	}
 	logic := newLogic(v.source, v.binding, false)
 	logic.locals = map[string]ir.Value{}
 	scope := v.info.Scopes[v.fn.Type].Innermost(block.Lbrace)
-	for obj := range head {
+	for obj := range head.values {
 		if obj == nil || obj.Name() == "_" {
 			continue
 		}
 		_, visible := scope.LookupParent(obj.Name(), block.Lbrace)
-		if visible == obj {
+		if visible == obj && !slices.ContainsFunc(v.buffers[obj], func(p *bufferPlace) bool { return head.moved[p] }) {
 			logic.locals[obj.Name()] = v.view(obj, head)
 		}
 	}
 	logic.old = v.writable != nil
-	bodyEnv := maps.Clone(head)
+	bodyEnv := head.clone()
 	statements := block.List
 	type rangeBinding struct {
 		obj   types.Object
@@ -230,7 +241,7 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 		if !ok || (x.Key != nil && x.Tok != token.DEFINE) {
 			v.reject(x, "expected a range declaration over a slice variable or field")
 		}
-		if obj := v.info.ObjectOf(id); v.buffers[obj] && slices.Contains(objects, obj) {
+		if obj := v.info.ObjectOf(id); v.buffers[obj] != nil && slices.Contains(objects, obj) {
 			v.reject(x, "cannot modify a local buffer while ranging over it")
 		}
 		src := v.expr(x.X, env)
@@ -264,15 +275,15 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 	}
 	l.Invariant = logic.clauses(spec.invariants)
 	for _, obj := range objects {
-		if v.buffers[obj] {
-			l.Invariant = conjoin(boolNode(ir.PrivateBuffer{Slice: head[obj]}), l.Invariant)
+		for _, place := range v.buffers[obj] {
+			l.Invariant = conjoin(privateBuffer(place.value(head)), l.Invariant)
 		}
 	}
 	if v.writable != nil {
-		frame := ir.Value{Type: types.Typ[types.Bool], Node: ir.Frame{Entry: env[v.writable], Current: head[v.writable]}}
+		frame := ir.Value{Type: types.Typ[types.Bool], Node: ir.Frame{Entry: env.values[v.writable], Current: head.values[v.writable]}}
 		l.Invariant = conjoin(frame, l.Invariant)
 	}
-	v.active = &loopContext{parent: v.active, carried: objects, post: post}
+	v.active = &loopContext{entry: env, parent: v.active, carried: objects, post: post}
 	var bind func(int) ir.Cmd
 	bind = func(i int) ir.Cmd {
 		if i == len(bindRange) {

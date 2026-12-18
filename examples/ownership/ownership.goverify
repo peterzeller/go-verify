@@ -1,0 +1,50 @@
+package ownership
+
+func Push(xs []int, x int) []int {
+    borrows write(xs[:cap(xs)])
+    requires len(xs) < 1024
+    ensures len(result) == len(xs) + 1
+    ensures result[len(xs)] == x
+    ensures len(xs) < cap(xs) implies cap(result) == cap(xs)
+    ensures forall i in indices(xs) { result[i] == old(xs[i]) }
+}
+
+func Collect(xs []int) []int {
+    requires len(xs) <= 1024
+    ensures len(result) == len(xs)
+    ensures forall i in indices(xs) { result[i] == xs[i] }
+    loop 1 {
+        invariant len(b.Items) == completed
+        invariant forall i in indices(b.Items) { b.Items[i] == xs[i] }
+    }
+}
+
+func Pair(x, y int) []int {
+    ensures len(result) == 2
+    ensures result[0] == x && result[1] == y
+}
+
+func Reuse(x, y int) []int {
+    ensures len(result) == 2 && cap(result) == 2
+    ensures result[0] == x && result[1] == y
+}
+
+func SetFirst(xs []int, x int) {
+    borrows write(xs)
+    requires len(xs) > 0
+    ensures xs[0] == x
+}
+
+func First(xs []int) int {
+    requires len(xs) > 0
+    ensures result == xs[0]
+}
+
+func ReadThenWrite(x, y int) (before, after int) {
+    ensures before == x && after == y
+}
+
+func Reset(xs []int, x int) (first, second int) {
+    requires 0 < len(xs) && len(xs) <= 1024
+    ensures first == 7 && second == x
+}

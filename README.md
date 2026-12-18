@@ -85,6 +85,9 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 | [Overlap, WriteThrough and AppendInPlace](examples/aliases/aliases.go) | [Borrow a region](examples/aliases/aliases.goverify), observe a write through an overlapping view and lend one spare slot to append |
 | [Zeros, Pair and Singleton](examples/allocation/buffer.go) | Allocate zeroed slices, write a local element, reuse reserved capacity and append to nil |
 | [Push and Collect](examples/allocation/buffer.goverify) | Preserve the input prefix across either growth path and prove a range loop builds an equal slice |
+| [Collect and Pair](examples/ownership/ownership.go) | Grow a privately owned struct field through a helper and move it into a local |
+| [Reuse and ReadThenWrite](examples/ownership/ownership.goverify) | Preserve reserved capacity and alternate temporary read and write borrows |
+| [Reset](examples/ownership/ownership.go) | Move the result of a helper call and reuse the old name for a separate allocation |
 | [appendToken](proofs/appendToken.lean) | Put the parser's EOF sentinel last when the scanner supplies an empty-text token |
 | [Label, Put and Count](examples/values/example.goverify) | Distinguish missing keys from zero values, insert or replace entries, and increment a counter |
 | [Basic types](examples/values/primitives.go) | All Go basic types, including both aliases, with [contracts](examples/values/primitives.goverify) and [proofs](examples/values/proofs) |
@@ -99,6 +102,24 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 ```
 
 The example returns `(1, true)`. Each `continue` extends a prefix with no matches. A `break` carries the matching index directly to the return. The [loop rules](docs/goverify.md#loops) explain why no extra invariant is needed on that path.
+
+## Own a local buffer
+
+In a written contract, omitting all `borrows` clauses gives the function **read-only access** to its inputs. To change caller data, declare `borrows write`. Supplying any borrow makes the entire permission list explicit.
+
+A fresh local slice or a slice field in a zero-initialized local struct starts with one owner. In [Collect](examples/ownership/ownership.go), the caller lends `xs` for reading. Each call to `Push` consumes the field and hands the updated slice back to the same field.
+
+```go
+func Collect(xs []int) []int {
+    var b Buffer
+    for _, x := range xs {
+        b.Items = Push(b.Items, x)
+    }
+    return b.Items
+}
+```
+
+Run `./go-verify prove examples/ownership` to check the [contracts](examples/ownership/ownership.goverify). The proof covers both reusing spare capacity and allocating a new backing array. See [ownership and moves](docs/values.md#ownership-and-moves) for what happens if you write `other := b.Items`.
 
 ## Verify overlapping slices
 

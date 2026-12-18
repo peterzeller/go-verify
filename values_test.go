@@ -153,7 +153,7 @@ func TestUnsafeValues(t *testing.T) {
 		{"division by zero", "Quotient", "primitives.goverify", "requires y != 0", ""},
 		{"string overflow", "Join", "primitives.goverify", "requires len(a) <= 9223372036854775807 - len(b)", ""},
 		{"wrong increment", "Count", "example.go", "m[key]++", "m[key] += 2"},
-		{"missing read", "Head", "example.goverify", "borrows read(xs)", ""},
+		{"missing read", "Head", "example.goverify", "borrows read(xs)", "borrows read(xs[:0])"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := fixture(t, "values")

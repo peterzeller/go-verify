@@ -221,7 +221,7 @@ func TestInvalidPrograms(t *testing.T) {
 	}
 	for _, tc := range []struct{ name, fixture, ext, old, new, fn string }{
 		{"bounds", "first", "goverify", "requires len(xs) > 0", "", "First"},
-		{"access", "first", "goverify", "borrows read(xs)", "", "First"},
+		{"access", "first", "goverify", "borrows read(xs)", "borrows read(xs[:0])", "First"},
 		{"false post", "first", "goverify", "result == xs[0]", "result == 0", "First"},
 		{"guard", "indexed", "go", "i < len", "i <= len", "Min"},
 		{"termination", "indexed", "go", "i++", "", "Min"},

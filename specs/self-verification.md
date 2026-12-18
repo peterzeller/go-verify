@@ -94,11 +94,19 @@ At this checkpoint, `./go-verify prove --safety .` and `./go-verify prove --safe
 | Four internal packages | 128 | 8 | 0 | 120 |
 | Total | 276 | 12 | 1 | 263 |
 
+## Private buffer transfers
+
+[Collect](../examples/ownership/ownership.go) now verifies the same field assignment pattern as the scanner loop. Its [contract](../examples/ownership/ownership.goverify) relies on the default read borrow of `xs`. `Push` explicitly requests write permission through capacity. Lean checks the returned ownership guarantee, the preserved prefix, and progress on every iteration. `Reuse` covers reserved storage and `Pair` moves a field into another local. The [ownership rules](../docs/values.md#ownership-and-moves) explain the restrictions on retaining aliases.
+
+The [token stream regression](../testdata/tokenstream/assemble.go) goes one step further. It uses the actual parser, lexeme type and `appendToken` helper with a supplied sequence of tokens and a final token whose text is empty. The [contract](../testdata/tokenstream/assemble.goverify) limits the input to fewer than 16,777,216 tokens so there is room for the sentinel under the model's allocation limit. The [structured proof](../testdata/tokenstream/proofs/assemble.lean) checks that the original tokens, including positions, form the result prefix and that the final token has empty text.
+
+Run `go test -count=1 -run '^TestParserAdvanceProofs$/^token_stream$' .` with Lean on `PATH`. The test adds the loop to the package through a Go source overlay. It checks the helper and loop without compiling a second parser into the CLI. This proof assumes the scanner has already supplied the tokens. It does not show that the scanner terminates or produces the right sequence.
+
 ## Next proof target
 
 The current scan stops at the signature of `parseSpec`. Its result includes a map of pointers to declarations. A smaller proof target is the token-building loop, isolated from the later construction of that map. Prove that this loop builds a nonempty buffer ending in the empty-text sentinel with `at == 0`. Account for skipped inserted semicolons, replacement of missing text on non-EOF tokens and the final append before exiting.
 
-1. Track the private slice in `p.toks` through the helper call and the assignment `p.toks = appendToken(p.toks, ...)`. Account for both reuse and allocation when returning ownership.
+1. Isolate the loop while preserving token order, source positions and the final sentinel. Use the private buffer rule for `p.toks = appendToken(p.toks, ...)`.
 2. Specify the external operations used by the scanner, including `sc.Scan()`, token constants, `t.String()` and `f.PositionFor`. State the progress guarantee on each non-EOF scan, including skipped tokens.
 3. Derive a token count bound sufficient for every append. Prove the cursor invariant when `break` exits the scan.
 

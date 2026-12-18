@@ -46,6 +46,10 @@ The membership test rules out answers smaller than every input. The lower bound 
 
 For a [method](methods.md), include the receiver exactly as declared, for example `func (p *parser) cur() lexeme { … }`. Use `parser.cur` to select this method with `--func`, refer to its proof or name it in an `assumes` clause.
 
+**Read-only by default.** With no `borrows` clauses, a written contract requests read shares for slice, map and pointer inputs, including the receiver and accessible nested resources. For a slice the default covers the visible elements. The CLI marks each inferred read with `(default)`. Mutating a shared input always requires an explicit `borrows write` in a written contract.
+
+As soon as you specify a borrow, list all required permissions. A single `borrows read(xs[:1])` requests just that region, even if the body reads a second element. `borrows read(xs[:0])` requests no element access. The [safety mode](projects.md) can still infer writes for functions **without** a written contract. See [local ownership](values.md#ownership-and-moves) for moves and temporary loans.
+
 | Clause | Scope and obligations |
 | --- | --- |
 | `requires p` | Callers establish `p` on entry. The body can assume it. |
@@ -95,7 +99,7 @@ Bind multiple results together with `index, found := Find(xs, target)` or assign
 
 Call a same-package function or method in an assignment, local declaration, standalone call statement or direct return such as `return p.cur()`. Read-only calls can also appear inside expressions, including `if p.cur().text != s` and arguments to another helper. Each occurrence must satisfy the callee's preconditions and permissions. Calls on the right of `&&` or `||`, in loop tests and range sources, or in assignment targets are unsupported. Use a separate `if` to keep a conditional call under its guard.
 
-Helpers use the same supported types and contracts as their callers. A writing helper must receive the caller's writable parameter directly. It can be a standalone statement, a direct return or the whole right side of a local binding or [multiple assignment](values.md#multiple-assignment) with independent destination indices. [MoveTwice](../examples/values/example.go) passes the updated point from one call to the next. Generate `Move` before checking `MoveTwice`. In the [helper example](../examples/helper), the caller assigns `m = smaller(m, xs[i])` and includes `assumes smaller`. The helper has its own contract.
+Helpers use the same supported types and contracts as their callers. A writing helper can receive the caller's writable parameter directly or an [owned local slice](values.md#ownership-and-moves). It can be a standalone statement, a direct return or the whole right side of a local binding or [multiple assignment](values.md#multiple-assignment) with independent destination indices. [MoveTwice](../examples/values/example.go) passes the updated point from one call to the next. Generate `Move` before checking `MoveTwice`. In the [helper example](../examples/helper), the caller assigns `m = smaller(m, xs[i])` and includes `assumes smaller`. The helper has its own contract.
 
 ```text
 func smaller(a, b int) int {

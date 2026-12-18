@@ -1,6 +1,6 @@
 # Missing Go and verification features
 
-This inventory describes the limits of `prove` and `check` after [multiple results and loop exits](../specs/self-verification.md#multiple-results-and-loop-exits). Go can parse and type-check a package even when the verifier cannot model some of its functions. The [native property tester](testing.md) can also execute a wider range of Go bodies than Lean can verify.
+This inventory describes the limits of `prove` and `check` after [private buffer transfers](values.md#ownership-and-moves). Go can parse and type-check a package even when the verifier cannot model some of its functions. The [native property tester](testing.md) can also execute a wider range of Go bodies than Lean can verify.
 
 The verifier proves [`cur`](../proofs/parser.cur.lean), [`pop`](../proofs/parser.pop.lean) and [`eat`](../proofs/parser.eat.lean) under their [contracts](../parser.goverify). The caller must supply a valid cursor. The [appendToken proof](../proofs/appendToken.lean) covers a single growth step. Proving the whole scanner loop and handling malformed input remain open.
 
@@ -30,7 +30,7 @@ See the [type and operation reference](values.md), [signature checks](../source.
 | --- | --- | --- |
 | Contracts for richer Go signatures | One contract and one theorem per selected function or method, [named results](goverify.md#result-names) and receiver-qualified proof paths | Interface contracts and specifications for callbacks |
 | Ownership and aliases | Fractional reads including nested resources, [slice regions and overlapping local views](values.md#slice-regions-and-aliases), one writable shared parameter, entry snapshots with `old` and preservation of borrowed views | Writes through nested references, per-field write permission, multiple shared inputs when one is writable, disjointness proofs for separate parameters and reassignment of writable slice aliases |
-| Allocation and mutation | Single-owner local buffers, write regions covering spare slots, checked reuse and reallocation, prefix preservation | General heap freshness, ownership transfer across helper returns, growing a slice field in place, overlapping copies and append through a local alias |
+| Allocation and mutation | [Moves of private buffers](values.md#ownership-and-moves), growth of local slice fields through helpers, write regions covering spare slots, checked reuse and reallocation | Global heap freshness, moving whole structs and multiple owners in parallel, retained views of a private buffer, growth through a borrowed pointer, overlapping copies and append through a local alias |
 | Termination and automation | Lean checks user-supplied loop measures, fixed slice range progress and automatically solved goals | Inference of nontrivial loop invariants and measures, well-founded proofs for recursive and mutually recursive calls, and reuse of those proofs across a call cycle |
 | Specification language | File-local nonrecursive predicates, predicate parameters, quantification over predicates, slice elements and indices | Shared and recursive logical definitions, quantification over map entries, and reusable specifications for linked or recursive data structures |
 | Library and dependency proofs | The driver links same-package helper and method proofs and reports explicit unresolved assumptions | Cross-package linking, contracts for standard and third-party libraries, and an inventory of trusted external operations and their possible failures |
@@ -44,7 +44,7 @@ The [Lean architecture](implementation.md), [contract reference](goverify.md) an
 
 ## Suggested implementation order
 
-1. **Construct the token stream.** Use `appendToken` in a proof of [`parseSpec`](../parser.go). Track private ownership through helpers and struct fields. Model scanner values and progress to establish the [cursor invariant](methods.md#advancing-the-parser), including the EOF sentinel. Track the deliberate EOF diagnostic separately.
+1. **Construct the token stream.** Use `appendToken` in a proof of [`parseSpec`](../parser.go). Isolate the scanner loop from the declaration map. Model scanner values and progress to establish the [cursor invariant](methods.md#advancing-the-parser), including the EOF sentinel. Track the deliberate EOF diagnostic separately.
 2. **Traverse typed trees.** Add switches, assertions, interfaces and recursive termination. Use [the expression translator](../value_translate.go) to exercise them together.
 3. **Reach the CLI.** Link imported contracts and account for initialization, external failures and [diagnostic recovery](../main.go). State which assumptions remain at the program boundary.
 

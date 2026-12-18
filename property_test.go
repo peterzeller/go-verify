@@ -45,6 +45,7 @@ func TestDifferentialExamples(t *testing.T) {
 	testMethodWorkers(t, dir)
 	testAdvanceWorkers(t, dir)
 	testAllocationWorkers(t, dir)
+	testOwnershipWorkers(t, dir)
 	testAliasWorkers(t, dir)
 	testFlowWorkers(t, dir)
 	proofs, err := filepath.Glob("examples/*/proofs/*.lean")

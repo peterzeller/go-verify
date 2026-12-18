@@ -19,11 +19,11 @@ type valueContract struct {
 }
 
 func (l *logic) context() *valueContract {
-	c := &valueContract{pkg: types.NewPackage(l.src.pkg.Path(), "contract"), locals: valueEnv{}, intrinsics: map[types.Object]string{}}
+	c := &valueContract{pkg: types.NewPackage(l.src.pkg.Path(), "contract"), locals: newValueEnv(), intrinsics: map[types.Object]string{}}
 	add := func(name string, v ir.Value) {
 		obj := types.NewVar(0, c.pkg, name, v.Type)
 		c.pkg.Scope().Insert(obj)
-		c.locals[obj] = v
+		c.locals.values[obj] = v
 	}
 	for name, value := range l.locals {
 		add(name, value)
@@ -65,7 +65,7 @@ func (c *valueContract) contractAST(x *expr, old bool) ast.Expr {
 				return ast.NewIdent(entry)
 			}
 			if obj := c.pkg.Scope().Lookup(x.text); obj != nil {
-				if _, bound := c.locals[obj].Node.(ir.Bound); !bound {
+				if _, bound := c.locals.values[obj].Node.(ir.Bound); !bound {
 					fail(invalid, x.pos, "%s is unavailable at entry", x.text)
 				}
 			}
