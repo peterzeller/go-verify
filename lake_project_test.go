@@ -102,7 +102,10 @@ func TestLakeProject(t *testing.T) {
 	original := contents(t, proof)
 	edit(t, proof, "go_auto program", "sorry")
 	log := projectOutput(t, unproved, "check", pattern)
-	containsAll(t, log, "sorryAx", "verified=1 unproved=1", "VERIFIED example.org/project/internal/lib.Same")
+	containsAll(t, log, "sorryAx", proof+":", "verified=1 unproved=1", "VERIFIED example.org/project/internal/lib.Same")
+	if strings.Contains(log, "./"+proof) {
+		t.Fatal("broken absolute proof path in Lake diagnostic")
+	}
 	projectOutput(t, verified, "prove", "--func", "Same", root)
 	expect(t, unproved, "sorryAx", func() { run([]string{"check", "--func", "Same", root}) })
 	write(proof, original)

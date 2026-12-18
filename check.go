@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -118,9 +119,11 @@ func (c *checker) verifyInput(p *proofInput) {
 	if p.ready {
 		return
 	}
-	a, proof := p.a, p.proof
+	a := p.a
+	staged := "Proof.lean"
 	d := diagnose(func() {
 		if c.lake != nil && !p.legacy() {
+			staged = filepath.ToSlash(modulePath("", "Proof."+a.key, ".lean"))
 			c.lake.verify(p)
 			return
 		}
@@ -137,7 +140,11 @@ func (c *checker) verifyInput(p *proofInput) {
 		build("Audit", unproved)
 	})
 	if d.status != 0 {
-		detail := strings.ReplaceAll(d.text, "Proof.lean", proof)
+		// Lake prefixes relative source names with one or more "./"
+		// components. Replace the whole location for clickable editor links.
+		pattern := strings.ReplaceAll(regexp.QuoteMeta(staged), "/", `[/\\]`)
+		location := regexp.MustCompile(`(?:\.[/\\])*` + pattern)
+		detail := location.ReplaceAllStringFunc(d.text, func(string) string { return p.proof })
 		if c.automatic && d.status == unproved {
 			_, path := c.src.paths(a.binding.name)
 			command := "go-verify check"

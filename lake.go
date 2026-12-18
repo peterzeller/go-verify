@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/gofrs/flock"
@@ -157,6 +156,5 @@ func (l *lakeProject) verify(input *proofInput) {
 	if log, genErr := l.build("Generated", keys, false); genErr != nil {
 		fail(failure, token.Position{}, "lake build Generated: %v\n%s", genErr, log)
 	}
-	path := filepath.ToSlash(modulePath("", "Proof."+key, ".lean"))
-	fail(unproved, token.Position{}, "lean Proof or Audit: %v\n%s", err, strings.ReplaceAll(out, path, input.proof))
+	fail(unproved, token.Position{}, "lean Proof or Audit: %v\n%s", err, out)
 }
