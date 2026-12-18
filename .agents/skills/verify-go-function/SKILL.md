@@ -7,6 +7,8 @@ description: Write or repair a .goverify contract and a Lean proof for a Go func
 
 Work from the repository root. Read `docs/goverify.md` and find an example with the same control flow and data types. Lean elaboration runs project code, so only check projects you trust.
 
+For a safety-only check of a function without a written contract, use `go-verify prove --safety --func NAME DIR` and keep `--safety` when checking the saved proof. Review inferred permissions and any open goals. The [project guide](../../../docs/projects.md) explains implicit contracts and coverage.
+
 1. Inspect the Go declaration and body. Identify the inputs, result, mutable state, reads that need bounds and permission, and how each loop terminates. Check the supported operations in the reference.
 2. Match the package and signature in the adjacent file with the same basename and `.goverify` suffix. Use the same `--spec-dir` option on each command if contracts live elsewhere. That directory replaces adjacent discovery.
 3. State the intended property, including the input domain and preserved fields. For example, `examples/values/example.goverify` uses `borrows write(p)` and `old(p.Y)` to specify a pointer update. In the indexed minimum example, membership and a lower bound together characterize the result.

@@ -37,10 +37,17 @@ func compileRunner(dir string) {
 	}
 }
 
-func (s *source) startModel(name, dir string) *property.Process {
-	a := s.translate(name)
-	compileRunner(dir)
-	return s.startRunner(a, dir)
+// Project tests are sequential. Each starts a fresh process for Main.lean
+// after closing the previous worker, sharing only the compiled evaluator.
+func (v *invocation) startModel(name string) *property.Process {
+	a := v.src.translate(name)
+	if v.runnerDir == "" {
+		dir, err := os.MkdirTemp("", "go-verify-model-")
+		must(err)
+		v.runnerDir = dir
+		compileRunner(dir)
+	}
+	return v.src.startRunner(a, v.runnerDir)
 }
 
 func (s *source) linkHelpers(a artifact, path map[string]bool) lean.Links {

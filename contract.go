@@ -35,7 +35,7 @@ func newLogic(s *source, b *binding, post bool) *logic {
 	for i := 0; i < sig.Params().Len(); i++ {
 		p := sig.Params().At(i)
 		val := ir.Value{Type: p.Type(), Node: ir.Input(i)}
-		if p.Name() == b.d.write {
+		if b.d.write != "" && p.Name() == b.d.write {
 			l.entry = val
 			if post {
 				l.old = true

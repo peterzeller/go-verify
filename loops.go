@@ -96,9 +96,17 @@ func (t *translation) matchLoops() {
 		}
 	}
 	for _, st := range loops {
-		if t.annotations[st] == nil {
+		if t.annotations[st] != nil {
+			continue
+		}
+		if !t.implicit {
 			fail(invalid, t.pos(st), "missing loop contract")
 		}
+		if _, ok := st.(*ast.RangeStmt); !ok {
+			fail(unproved, t.pos(st), "supply a loop contract with decreases to prove termination")
+		}
+		// The range rule proves progress independently of the invariant.
+		t.annotations[st] = &loopSpec{pos: t.pos(st)}
 	}
 }
 

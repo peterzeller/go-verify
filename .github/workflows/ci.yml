@@ -12,7 +12,7 @@ jobs:
   test:
     name: Go and Lean tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
         with:
@@ -39,4 +39,4 @@ jobs:
       - name: Run full test suite
         run: |
           lean --version
-          go test -count=1 -timeout 15m -v ./...
+          go test -count=1 -timeout 20m -v ./...

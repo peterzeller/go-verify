@@ -74,7 +74,15 @@ func (c *checker) prove(a artifact, proof string, user []byte) {
 		detail := strings.ReplaceAll(d.text, "Proof.lean", proof)
 		if c.automatic && d.status == unproved {
 			_, path := c.src.paths(a.binding.fn.Name.Name)
-			detail += "\nTo continue manually, edit " + path + " and run go-verify check."
+			command := "go-verify check"
+			if c.src.safety {
+				command += " --safety"
+			}
+			command += " --func " + a.binding.fn.Name.Name
+			if c.src.override != "" {
+				command += " --spec-dir " + shellQuote(c.src.override)
+			}
+			detail += "\nTo continue manually, edit " + path + " and run\n" + command + " " + shellQuote(c.src.path)
 		}
 		fail(d.status, token.Position{}, "%s\n%s", strings.Join(a.sites, "\n"), detail)
 	}

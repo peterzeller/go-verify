@@ -5,7 +5,7 @@ This repository verifies selected Go functions against external contracts using 
 ## Development
 
 - Use the Go version from `go.mod` and Lean from `lean-toolchain`. The library uses the Lean standard distribution. When changing Lean versions, update the Linux archive checksum in CI.
-- Run `gofmt` on changed Go files, `go vet ./...`, and `go test -short ./...` for a quick check. Run `go test -count=1 -timeout 15m ./...` for proof, audit and mutation tests. The full suite needs `lean` on PATH and a [64-bit Go host](docs/testing.md#quick-start). List any skipped checks when reporting results.
+- Run `gofmt` on changed Go files, `go vet ./...`, and `go test -short ./...` for a quick check. Run `go test -count=1 -timeout 20m ./...` for proof, audit and mutation tests. The full suite needs `lean` on PATH and a [64-bit Go host](docs/testing.md#quick-start). List any skipped checks when reporting results.
 - Rebuild the CLI after editing an embedded Lean file, test worker or proof template. A local binary may predate those changes. The workflow for verifying an individual function is in [the repository skill](.agents/skills/verify-go-function/SKILL.md).
 - Check `git status` before editing. Keep user-owned `proofs/*.lean` files separate from disposable `.goverify/` artifacts. Generation creates a missing proof once. Test that regeneration preserves edits, including incomplete proofs.
 
@@ -16,6 +16,7 @@ This repository verifies selected Go functions against external contracts using 
 
 ## Proof automation
 
+- For [project checks](docs/projects.md), run `go-verify generate ./...` and `go-verify check ./...` to cover written contracts. Include `--safety` in both commands to attempt coverage of all declarations. Keep unsupported and conditional results visible. Track progress against the [self-verification plan](specs/self-verification.md).
 - Try `go-verify prove --func NAME DIR` with the supplied invariant and measure. It refreshes generated artifacts and tries a fresh `go_auto` proof. Use `check` to validate an existing proof, including manual steps after `go_auto`.
 - Extend reusable Lean lemmas and tactics over typed goals. Avoid special cases for source names, fixture text or store slots. Test successful search, an invalid neighbor and preservation of an unfinished proof. Keep the theorem audit common to both workflows.
 

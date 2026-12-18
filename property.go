@@ -56,7 +56,8 @@ func (s *source) adapter(b *binding) *property.Adapter {
 	return a
 }
 
-func (s *source) testProperties(name string, opts testOptions) int {
+func (v *invocation) testProperties(name string) int {
+	s, opts := v.src, v.test
 	if opts.count < 1 || opts.timeout <= 0 {
 		fail(invalid, token.Position{}, "--cases and --timeout must be positive")
 	}
@@ -87,7 +88,7 @@ func (s *source) testProperties(name string, opts testOptions) int {
 		fmt.Println("Testing actual helper bodies. Proof assumptions remain unchanged.")
 	}
 	if opts.differential {
-		run.leanWorker = s.startModel(name, dir)
+		run.leanWorker = v.startModel(name)
 		defer run.leanWorker.Close()
 	} else if len(b.d.loops) > 0 {
 		fmt.Println("Loop annotations require --differential.")

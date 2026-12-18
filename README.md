@@ -19,7 +19,7 @@ The second test shows why a lower bound alone is a weak specification of the min
 
 Go source and contracts become one typed program in Lean. Every function has the same proof target, `GV.TotalCorrect program`. Its definition requires a finite, safe execution satisfying the contract. Lean separately proves that the generated proof obligations imply that property.
 
-See [the architecture overview and guide to the Lean code](docs/implementation.md), [the contract language](docs/goverify.md) and [supported types and updates](docs/values.md).
+See [the architecture overview and guide to the Lean code](docs/implementation.md), [the contract language](docs/goverify.md), [supported types and updates](docs/values.md) and [missing Go and verification features](docs/missing-features.md).
 
 ## Quick start
 
@@ -46,6 +46,19 @@ A successful run prints `VERIFIED example.First (Go int = 64 bits)` for the firs
 `prove` and `generate` create a missing `proofs/Name.lean` once. **Existing proofs are preserved.** `prove` always tries a fresh copy of the built-in proof, even if your saved file has unfinished edits. Use `check` to validate your edits or to run CI on committed proofs. The examples keep their handwritten proofs for comparison.
 
 Lean’s built-in `grind` tactic provides SMT-style search. The verifier combines it with arithmetic, simplification and [checked lemmas for Go](docs/implementation.md#automatic-proofs). No Z3 installation is required. Search can leave open goals even when a contract is true. Both proof commands enforce the same theorem and axiom audit.
+
+### Check a whole project
+
+Omit `--func` and give a directory or a recursive pattern. By default all four commands select declared contracts and count other functions as `UNSPECIFIED`.
+
+```sh
+./go-verify test --cases 20 ./examples/ranged
+./go-verify prove ./examples/...
+./go-verify generate ./...
+./go-verify check ./...
+```
+
+For a runtime safety audit, use `./go-verify prove --safety ./...`. This keeps all written contracts and also attempts to prove safe execution and termination for functions without a specification. It reports every unsupported declaration and returns nonzero for incomplete coverage. Try `./go-verify prove --safety --func gvBool ./internal/property/worker` for one supported function in the verifier itself. See [project commands and coverage](docs/projects.md) and [the self-verification roadmap](specs/self-verification.md).
 
 ### Examples
 
@@ -105,7 +118,7 @@ Its [contract](examples/values/example.goverify) uses `forall i in indices(point
 
 ## Write a contract and proof
 
-Pair a Go file such as `example.go` with `example.goverify` in the same directory. To use a separate directory, pass `--spec-dir ./contracts` to each command. This replaces adjacent discovery. A missing file is an error. Specify a single package directory as the last argument, defaulting to the current directory.
+Pair a Go file such as `example.go` with `example.goverify` in the same directory. To use a separate directory, pass `--spec-dir ./contracts` to each command. This replaces adjacent discovery. A missing file is an error. With `--func`, the package directory defaults to the current directory.
 
 ```go
 package example
@@ -183,7 +196,7 @@ The proof of the caller covers any implementation satisfying the named helper co
 This is an experimental sequential verifier. A result concerns the selected function at entry under its preconditions. It makes no claim about callers, package initialization, or concurrent interference.
 
 - Basic types, structs, pointers to structs, slices and maps share the same semantics for branches, indexed loops, slice ranges, helper calls and higher-order contracts. A function that writes can have only one shared parameter. Map iteration, unrestricted aliases, recursion, global state and concurrency are outside the current model.
-- The package loader type-checks non-test Go files together using 64-bit machine integers and the Go standard importer. Use portable packages without build variants. Constant expressions in verified Go code must use literals and supported operators. This avoids importing platform-specific values such as `strconv.IntSize` from the host. The verifier rejects build constraints on selected declarations. OS-specific file selection, cgo, and module dependency resolution are outside this loader's scope.
+- The package loader uses `go/packages` to resolve modules and type-check active non-test Go files for one 64-bit build with cgo disabled. Use portable packages. Selected functions with build constraints and platform-specific filenames are unsupported. Constant expressions must use literals and supported operators to avoid importing platform-specific values such as `strconv.IntSize`. Calls across package boundaries remain unsupported.
 - `int`, `uint` and `uintptr` are 64-bit words regardless of host. `mathInt(x) + 1` converts before adding. `mathInt(x + 1)` converts after machine addition. Explicit sizes such as `int32` remain unchanged.
 - [Lean semantics](lean/GoVerify.lean) use an inductive trace of control steps and pure expression evaluation with separate access and definedness checks. Reads require a positive fractional share. Writes require full permission. Floating-point and complex proofs rely on Lean's opaque float operations and the [rounding assumptions](docs/values.md#basic-types).
 - The translator, the match between the model and Go, helper linking, and the toolchain are trusted. [The audit](lean/Audit.lean) checks the required theorem and allows only `propext`, `Classical.choice`, and `Quot.sound` as transitive axioms. Lean proof files can execute code during elaboration. Only check trusted projects.
@@ -195,7 +208,7 @@ GitHub Actions runs `go vet` and the full test suite on pull requests and pushes
 ```sh
 go vet ./...
 go test -short ./...
-go test -count=1 -timeout 15m ./...
+go test -count=1 -timeout 20m ./...
 ```
 
 The short suite runs the frontend and unit tests. The full suite needs a [64-bit Go host](docs/testing.md#quick-start) and Lean. It compares Go and Lean on generated cases for the examples and checks proofs, permission lemmas, broken programs and disallowed proof dependencies. See [how the translator works](docs/implementation.md) and [the design documents](specs/README.md) for later milestones.
