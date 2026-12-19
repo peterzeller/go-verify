@@ -46,6 +46,7 @@ type project struct {
 	modules       map[string]bool
 	local         map[*types.Package]bool
 	files         *token.FileSet
+	sizes         types.Sizes
 	order         []*ssa.Function
 	entries       map[*ssa.Function]uint
 	decls         map[*types.Func]*ssa.Function
@@ -84,6 +85,7 @@ func Analyze(pkgs []*packages.Package) Report {
 			p.modules[pkg.Module.Path] = true
 		}
 		p.files = pkg.Fset
+		p.sizes = pkg.TypesSizes
 		p.local[pkg.Types] = true
 		p.Packages++
 	}

@@ -252,7 +252,9 @@ func (f *function) callback(v ssa.Value, name string) {
 func (f *function) builtin(ins ssa.CallInstruction, name string) {
 	c := ins.Common()
 	switch name {
-	case "len", "cap", "min", "max", "real", "imag", "complex", "recover", "clear", "copy", "append", "print", "println":
+	case "len", "cap", "min", "max", "real", "imag", "complex", "recover", "clear", "copy", "print", "println":
+	case "append":
+		f.appendSlice(ins)
 	case "ssa:wrapnilchk":
 		f.check(ir.Dereference, guard.At(c.Args, 0), "nil implicit value receiver")
 	case "delete":

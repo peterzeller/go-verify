@@ -74,6 +74,33 @@ def Fact.holds (seen : History) (depth : Nat) (ρ : Env) : Fact → Prop
   | .countdown i n => 0 ≤ n.read ρ ∧ n.read ρ < 9223372036854775808 ∧
       Countdown (n.read ρ) (i.read ρ)
 
+-- The 64-bit Go allocator rejects a request beyond 2^48 bytes. During
+-- growth reserve space for doubling and allocator rounding. An element
+-- with no storage can still overflow the signed Go length.
+def maxLen : Int := 9223372036854775807
+def maxBytes : Int := 281474976710656
+def growthBytes : Int := 140737488338944
+
+def capacityLimit (budget : Int) (stride : Nat) : Int :=
+  if stride = 0 then maxLen else budget / stride
+
+theorem allocation_bound {budget count : Int} {stride : Nat}
+    (hBudget : 0 ≤ budget) (hSmall : budget ≤ maxLen)
+    (hCount : count ≤ capacityLimit budget stride) :
+    count ≤ maxLen ∧ count * stride ≤ budget := by
+  by_cases hZero : stride = 0
+  · have hLen : count ≤ maxLen := by simpa [capacityLimit, hZero] using hCount
+    have hBytes : count * stride ≤ budget := by simpa [hZero] using hBudget
+    exact ⟨hLen, hBytes⟩
+  have hStride : 0 < (stride : Int) := by omega
+  have hFit : count ≤ budget / stride := by simpa [capacityLimit, hZero] using hCount
+  have hBytes : count * stride ≤ budget := (Int.le_ediv_iff_mul_le hStride).mp hFit
+  have hLen : count ≤ maxLen := calc
+    count ≤ budget / stride := hFit
+    _ ≤ budget := Int.ediv_le_self _ hBudget
+    _ ≤ maxLen := hSmall
+  exact ⟨hLen, hBytes⟩
+
 -- Op describes the observed primitive, not a proof hint. In particular,
 -- even discarded operands and failures followed by recover have guards.
 inductive Op where
@@ -84,7 +111,8 @@ inductive Op where
   | assertion (ok : Atom)
   | index (i size : Atom)
   | slice (lo hi capacity : Atom)
-  | make (size capacity : Atom)
+  | make (size capacity : Atom) (stride : Nat)
+  | extend (base extra : Atom) (stride : Nat)
   | divide (denom : Atom)
   | shift (amount : Atom)
   | canIncrement (cursor : Atom)
@@ -96,7 +124,11 @@ def Op.defined (ρ : Env) : Op → Prop
   | .divide x => x.read ρ ≠ 0
   | .index i size => 0 ≤ i.read ρ ∧ i.read ρ < size.read ρ
   | .slice lo hi cap => 0 ≤ lo.read ρ ∧ lo.read ρ ≤ hi.read ρ ∧ hi.read ρ ≤ cap.read ρ
-  | .make size cap => 0 ≤ size.read ρ ∧ size.read ρ ≤ cap.read ρ
+  | .make size cap stride => 0 ≤ size.read ρ ∧ size.read ρ ≤ cap.read ρ ∧
+      cap.read ρ ≤ maxLen ∧ cap.read ρ * stride ≤ maxBytes
+  | .extend x y stride => 0 ≤ x.read ρ ∧ 0 ≤ y.read ρ ∧
+      x.read ρ + y.read ρ ≤ maxLen ∧
+      2 * ((x.read ρ + y.read ρ) * stride) + 32768 ≤ maxBytes
   | .shift n => 0 ≤ n.read ρ
   | .canIncrement i => i.read ρ < 9223372036854775807
   | .panic => False
@@ -345,12 +377,25 @@ def bounded : Fact → Bool
   | .depthBelow n => decide (n ≤ depthLimit)
   | _ => false
 
+-- A constant operand can use its exact size. For two variable lengths
+-- try an even split. Any split justifies the same addition rule.
+def allowance (limit : Int) : Atom → Atom → Int
+  | .num x, _ => x
+  | _, .num y => limit - y
+  | _, _ => limit / 2
+
 def operation (gs : List Fact) : Op → Bool
   | .deref x | .invoke x | .mapStore x | .comparable x | .assertion x
   | .divide x => nonzero gs x
   | .index i size => le gs (.num 0) i && lt gs i size
   | .slice lo hi cap => le gs (.num 0) lo && le gs lo hi && le gs hi cap
-  | .make size cap => le gs (.num 0) size && le gs size cap
+  | .make size cap stride =>
+      le gs (.num 0) size && le gs size cap && le gs cap (.num (capacityLimit maxBytes stride))
+  | .extend x y stride =>
+      let limit := capacityLimit growthBytes stride
+      let left := allowance limit x y
+      le gs (.num 0) x && le gs (.num 0) y &&
+        le gs x (.num left) && le gs y (.num (limit - left))
   | .shift n => le gs (.num 0) n
   | .canIncrement i => lt gs i (.num 9223372036854775807)
   | .panic => false
@@ -484,7 +529,23 @@ theorem Context.operation_sound (ctx : Context gs ρ depth h) {op : Op} (p : ope
   cases op <;> simp only [operation, Bool.and_eq_true, Bool.false_eq_true] at p
   case index => exact ⟨ctx.le_sound p.1, ctx.lt_sound p.2⟩
   case slice => exact ⟨ctx.le_sound p.1.1, ctx.le_sound p.1.2, ctx.le_sound p.2⟩
-  case make => exact ⟨ctx.le_sound p.1, ctx.le_sound p.2⟩
+  case make n cap stride =>
+    have hFit : cap.read ρ ≤ capacityLimit maxBytes stride := ctx.le_sound p.2
+    have hBound := allocation_bound (by decide) (by decide) hFit
+    exact ⟨ctx.le_sound p.1.1, ctx.le_sound p.1.2, hBound⟩
+  case extend x y stride =>
+    let limit := capacityLimit growthBytes stride
+    let left := allowance limit x y
+    have hLeft : x.read ρ ≤ left := ctx.le_sound p.1.2
+    have hRight : y.read ρ ≤ limit - left := ctx.le_sound p.2
+    have hFit : x.read ρ + y.read ρ ≤ limit := by omega
+    obtain ⟨hLen, hBytes⟩ := allocation_bound (budget := growthBytes) (stride := stride)
+      (by decide) (by decide) hFit
+    have hRounded : 2 * ((x.read ρ + y.read ρ) * stride) + 32768 ≤ maxBytes := by
+      unfold growthBytes at hBytes
+      unfold maxBytes
+      omega
+    exact ⟨ctx.le_sound p.1.1.1, ctx.le_sound p.1.1.2, hLen, hRounded⟩
   case shift => exact ctx.le_sound p
   case canIncrement => exact ctx.lt_sound p
   all_goals exact ctx.nonzero_sound p

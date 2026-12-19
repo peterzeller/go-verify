@@ -62,7 +62,9 @@ func effect(s ir.Site) (term, error) {
 	case ir.SliceView:
 		return app(".observe", app(".slice", x, y, z)), nil
 	case ir.Make:
-		return app(".observe", app(".make", x, y)), nil
+		return app(".observe", app(".make", x, y, nat(s.Key))), nil
+	case ir.Extend:
+		return app(".observe", app(".extend", x, y, nat(s.Key))), nil
 	case ir.Divide:
 		return app(".observe", app(".divide", x)), nil
 	case ir.Shift:

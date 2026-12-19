@@ -60,10 +60,11 @@ const (
 	Decrement
 	Halve
 	NoProgress
+	Extend
 )
 
 // Each site carries just the relevant SSA observations. Key identifies a
-// callee, a flow slot, a loop region or a free external operation. Position
+// callee, a flow slot, a loop region, element stride or a free external operation. Position
 // and scope belong to the diagnostic, never to the proof.
 type Site struct {
 	Node    uint

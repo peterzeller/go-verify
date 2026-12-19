@@ -344,7 +344,9 @@ func (f *function) instruction(ins ssa.Instruction) {
 		f.extract(x)
 	case *ssa.MakeInterface:
 		f.box(x)
-	case *ssa.Alloc, *ssa.DebugRef, *ssa.Field, *ssa.If, *ssa.Jump,
+	case *ssa.Alloc:
+		f.arrayAllocation(x)
+	case *ssa.DebugRef, *ssa.Field, *ssa.If, *ssa.Jump,
 		*ssa.ChangeInterface, *ssa.ChangeType, *ssa.Next, *ssa.Range, *ssa.RunDefers, *ssa.MakeMap:
 		// No partial primitive. Inputs are distinct SSA instructions.
 	case *ssa.Convert:
@@ -393,7 +395,7 @@ func (f *function) instruction(ins ssa.Instruction) {
 	case *ssa.Slice:
 		f.slice(x)
 	case *ssa.MakeSlice:
-		f.site(ir.Site{Effect: ir.Make, X: f.observe(x.Len), Y: f.observe(x.Cap), Detail: "invalid slice size in " + x.String()})
+		f.sliceAllocation(x)
 	case *ssa.MapUpdate:
 		f.check(ir.MapStore, x.Map, "nil map store")
 		f.key(x.Key)
@@ -472,6 +474,10 @@ func (f *function) slice(s *ssa.Slice) {
 
 func (f *function) binary(b *ssa.BinOp) {
 	switch b.Op {
+	case token.ADD:
+		if t, ok := b.Type().Underlying().(*types.Basic); ok && t.Info()&types.IsString != 0 {
+			f.extend(b.X, b.Y, 1, "string concatenation")
+		}
 	case token.SHL, token.SHR:
 		f.check(ir.Shift, b.Y, "negative shift count")
 	case token.QUO, token.REM:

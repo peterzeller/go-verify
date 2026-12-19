@@ -139,7 +139,9 @@ func (fs facts) supports(s ir.Site) bool {
 	case ir.SliceView:
 		return fs.atMost(zero, s.X) && fs.atMost(s.X, s.Y) && fs.atMost(s.Y, s.Z)
 	case ir.Make:
-		return fs.atMost(zero, s.X) && fs.atMost(s.X, s.Y)
+		return fs.atMost(zero, s.X) && fs.atMost(s.X, s.Y) && fs.atMost(s.Y, ir.Literal(allocationLimit(maxBytes, s.Key)))
+	case ir.Extend:
+		return fs.extends(s.X, s.Y, allocationLimit(growthBytes, s.Key))
 	case ir.CanIncrement:
 		return fs.less(s.X, ir.Literal(math.MaxInt64))
 	case ir.Shift:

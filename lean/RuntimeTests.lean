@@ -44,6 +44,14 @@ example : ¬ Check.site {finalElement with guards :=
     [.countdown (.reg 1) (.reg 2), .lt (.num 0) (.reg 2)]} := by decide
 example : ¬ Check.site {finalElement with guards := [.lastIndex (.reg 1) (.reg 2)]} := by decide
 
+example : Check.site ⟨1, [], .observe (.make (.num 4) (.num 8) 12)⟩ := by decide
+example : ¬ Check.site ⟨1, [], .observe (.make (.num (-1)) (.num 8) 12)⟩ := by decide
+example : ¬ Check.site ⟨1, [], .observe (.make (.num 0) (.num 35184372088833) 8)⟩ := by decide
+example : Check.site ⟨1, [], .observe (.make (.num maxLen) (.num maxLen) 0)⟩ := by decide
+example : ¬ Check.site ⟨1, [], .observe (.extend (.num maxLen) (.num 1) 0)⟩ := by decide
+example : Check.site ⟨1, [], .observe (.extend (.num (maxLen - 1)) (.num 1) 0)⟩ := by decide
+example : ¬ Check.site ⟨1, [], .observe (.extend (.num 0) (.num 9223372036854775808) 0)⟩ := by decide
+
 private def world : World :=
   ⟨⟨fun _ => 1, fun _ => Nat.zero_lt_succ _, fun _ => 0⟩, fun _ => 1, fun _ n => n⟩
 private def bad : Site := ⟨0, [], .observe (.index (.num 0) (.num 0))⟩
