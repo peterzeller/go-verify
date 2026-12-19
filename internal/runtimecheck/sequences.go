@@ -110,39 +110,66 @@ func elementGetter(fn *ssa.Function) bool {
 	return getter
 }
 
-// A compiler-built varargs array with one element, initialized before
-// taking the slice, and consumed immediately by append.
+// A compiler-built variadic argument array cannot be observed or
+// modified through another alias. Collect every initializing store
+// before its only slice view, independent of the order of the stores.
+func arguments(v ssa.Value) ([]*ssa.Store, bool) {
+	items, ok := v.(*ssa.Slice)
+	if !ok || items.Low != nil || items.High != nil || items.Max != nil {
+		return nil, false
+	}
+	a, ok := items.X.(*ssa.Alloc)
+	if !ok {
+		return nil, false
+	}
+	refs, view := a.Referrers(), items.Referrers()
+	if refs == nil || view == nil || len(*view) != 1 {
+		return nil, false
+	}
+	var out []*ssa.Store
+	for _, ref := range *refs {
+		if ref == items {
+			continue
+		}
+		addr, ok := ref.(*ssa.IndexAddr)
+		if !ok || addr.X != a {
+			return nil, false
+		}
+		uses := addr.Referrers()
+		if uses == nil || len(*uses) != 1 {
+			return nil, false
+		}
+		store, ok := (*uses)[0].(*ssa.Store)
+		if !ok || store.Addr != addr || !precedes(store, items) {
+			return nil, false
+		}
+		out = append(out, store)
+	}
+	return out, true
+}
+
 func singleItem(call *ssa.Call) *ssa.Store {
 	if len(call.Call.Args) != 2 {
 		return nil
 	}
 	items, ok := call.Call.Args[1].(*ssa.Slice)
-	if !ok || items.Low != nil || items.High != nil || items.Max != nil {
-		return nil
-	}
-	a, ok := items.X.(*ssa.Alloc)
 	if !ok {
 		return nil
 	}
-	size, ok := arraySize(a)
+	size, ok := arraySize(items.X)
 	if !ok || size != 1 {
 		return nil
 	}
-	refs := a.Referrers()
-	view := items.Referrers()
-	if refs == nil || len(*refs) != 2 || view == nil || len(*view) != 1 {
+	stores, ok := arguments(items)
+	if !ok || len(stores) != 1 {
 		return nil
 	}
-	for _, r := range *refs {
-		if addr, ok := r.(*ssa.IndexAddr); ok && isInt(addr.Index, 0) {
-			uses := addr.Referrers()
-			if uses == nil || len(*uses) != 1 {
-				return nil
-			}
-			if store, ok := (*uses)[0].(*ssa.Store); ok && store.Addr == addr && precedes(store, items) {
-				return store
-			}
-		}
+	store := stores[0]
+	if store == nil {
+		return nil
+	}
+	if addr, ok := store.Addr.(*ssa.IndexAddr); ok && isInt(addr.Index, 0) {
+		return store
 	}
 	return nil
 }

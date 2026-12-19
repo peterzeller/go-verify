@@ -96,11 +96,10 @@ func (p *project) iteratorProtocol(fn *ssa.Function, v ssa.Value, c *ssa.MakeClo
 		return
 	}
 	name := imported(&generator.Call)
-	switch name {
-	case "go/types.Struct.Fields", "go/types.Tuple.Variables", "go/ast.Preorder", "maps.Keys", "slices.Backward", "slices.Chunk":
+	if iterator(name) {
 		p.protocol[fn] = true
 		p.protocol[yield] = true
-	default:
+	} else {
 		p.unsupported(fn.Pos(), "range over uncontracted iterator %s", name)
 	}
 }

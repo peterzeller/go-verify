@@ -103,7 +103,7 @@ func (f *function) call(ins ssa.CallInstruction) {
 			return
 		}
 	}
-	if fn, ok := c.Value.(*ssa.Call); ok && f.localFn(fn.Call.StaticCallee()) == nil && imported(&fn.Call) != "" && !isImported(&fn.Call, "sync", "OnceValue") {
+	if fn, ok := c.Value.(*ssa.Call); ok && iterator(imported(&fn.Call)) {
 		f.site(ir.Site{Effect: ir.Foreign, Key: f.external(imported(&fn.Call) + " result")})
 		for _, v := range c.Args {
 			f.callback(v, imported(&fn.Call))
@@ -203,6 +203,22 @@ func (f *function) callback(v ssa.Value, name string) {
 	if _, ok := v.Type().Underlying().(*types.Signature); !ok {
 		return
 	}
+	switch name {
+	case "time.AfterFunc":
+		if !f.timer(v) {
+			f.err(f.current, "unsupported asynchronous callback")
+		}
+	case "context.AfterFunc", "runtime.SetFinalizer", "runtime.AddCleanup":
+		f.err(f.current, "unsupported asynchronous callback")
+	}
+	switch name {
+	case "go/types.TypeString", "go/scanner.Scanner.Init":
+	default:
+		f.check(ir.Invoke, v, "nil callback to "+name)
+	}
+	if name == "sync.OnceValue" {
+		return
+	}
 	switch x := v.(type) {
 	case *ssa.MakeClosure:
 		if fn, ok := x.Fn.(*ssa.Function); ok {
@@ -252,10 +268,9 @@ func (f *function) foreign(ins ssa.CallInstruction) {
 		f.err(ins, "unresolved imported call")
 		return
 	}
-	if name != "sync.OnceValue" {
-		for _, v := range ins.Common().Args {
-			f.callback(v, name)
-		}
+	f.hooks(ins, name)
+	for _, v := range ins.Common().Args {
+		f.callback(v, name)
 	}
 	f.site(ir.Site{Effect: ir.Foreign, Key: f.external(name)})
 	if f.libraryResults(ins.Common()) {

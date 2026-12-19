@@ -86,10 +86,6 @@ func (p *project) original(v ssa.Value) ssa.Value {
 // A recursive binding can be captured before the store if the closure
 // itself has exactly one use, as the right-hand side of that store.
 func (p *project) track(a *ssa.Alloc) {
-	ptr, ok := a.Type().Underlying().(*types.Pointer)
-	if !ok || !nullable(ptr.Elem()) {
-		return
-	}
 	refs := a.Referrers()
 	if refs == nil {
 		return
