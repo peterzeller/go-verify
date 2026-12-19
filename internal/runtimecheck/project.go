@@ -14,6 +14,7 @@ import (
 
 	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
+	"github.com/peterzeller/go-verify/internal/libspec"
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/ssa/ssautil"
@@ -29,6 +30,7 @@ type Report struct {
 }
 
 type project struct {
+	*libraryEffects
 	*dispatch
 	*sequences
 	*metadata
@@ -58,7 +60,10 @@ type project struct {
 }
 
 // Analyze needs one load so all dependencies refer to the same objects.
-func Analyze(pkgs []*packages.Package) Report {
+// imports maps each package path of the build to its direct imports. It
+// limits which library calls can use arguments retained by a package.
+// Without it any later library call may use them.
+func Analyze(pkgs []*packages.Package, imports map[string][]string) Report {
 	p := &project{linked: map[*types.Package]bool{}, incoming: map[types.Type]bool{}, public: map[*ssa.Function]bool{}, protocol: map[*ssa.Function]bool{}, members: map[field]slot{},
 		modules: map[string]bool{}, local: map[*types.Package]bool{},
 		entries: map[*ssa.Function]uint{}, decls: map[*types.Func]*ssa.Function{},
@@ -66,6 +71,10 @@ func Analyze(pkgs []*packages.Package) Report {
 		slots: map[slot]uint{}, stops: map[*ssa.Function]bool{}, depth: map[*ssa.Function]uint{},
 		counters: map[*types.Named]*counter{}, borrowed: map[*ssa.Parameter][]*ssa.Function{},
 		dispatch: newDispatch(), metadata: newMetadata(), cells: newCells(), sequences: newSequences(),
+		libraryEffects: newLibraryEffects(),
+	}
+	if imports != nil {
+		p.deps = closure(imports)
 	}
 	if len(pkgs) == 0 {
 		p.Unsupported = append(p.Unsupported, "no packages")
@@ -96,9 +105,11 @@ func Analyze(pkgs []*packages.Package) Report {
 		p.addPackage(pkg, guard.At(ssapkgs, i))
 	}
 	p.linkMethods()
+	p.loadLibrary(pkgs)
 	p.inspectMetadata()
 	p.collect()
 	p.callbacks()
+	p.libraryState()
 	p.globals()
 	p.fields()
 	p.findStops()
@@ -246,5 +257,54 @@ func (p *project) sortExternal() {
 		if s.Effect == ir.Foreign || s.Effect == ir.ExternalStep {
 			sites[i].Key = slots[s.Key]
 		}
+	}
+}
+
+// closure computes the transitive imports of every package.
+func closure(imports map[string][]string) map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	for path := range imports {
+		seen := map[string]bool{}
+		work := slices.Clone(imports[path])
+		for i := 0; i < len(work); i++ {
+			if dep := work[i]; !seen[dep] {
+				seen[dep] = true
+				work = append(work, imports[dep]...)
+			}
+		}
+		out[path] = seen
+	}
+	return out
+}
+
+// Collect every package whose objects the program can reference, then
+// load the unchecked specifications for them.
+func (p *project) loadLibrary(pkgs []*packages.Package) {
+	all := map[string]*types.Package{}
+	var work []*types.Package
+	for _, pkg := range pkgs {
+		work = append(work, guard.Ptr(pkg).Types)
+	}
+	for _, fn := range p.order {
+		for _, b := range fn.Blocks {
+			for _, ins := range b.Instrs {
+				if call, ok := ins.(ssa.CallInstruction); ok {
+					if obj := callObject(call.Common()); obj != nil && obj.Pkg() != nil {
+						work = append(work, obj.Pkg())
+					}
+				}
+			}
+		}
+	}
+	for i := 0; i < len(work); i++ {
+		if pkg := work[i]; pkg != nil && all[pkg.Path()] == nil {
+			all[pkg.Path()] = pkg
+			work = append(work, pkg.Imports()...)
+		}
+	}
+	lib, errs := libspec.Load(all)
+	p.lib = lib
+	for _, e := range errs {
+		p.Unsupported = append(p.Unsupported, "library specification: "+e)
 	}
 }

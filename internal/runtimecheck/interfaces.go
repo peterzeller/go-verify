@@ -7,35 +7,45 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// These external APIs return trees and type objects. Their non-nil
-// interfaces contain populated concrete nodes. A local conversion can
+// An unchecked specification can state that a library interface never
+// holds a nil pointer, as for trees and type objects. A local conversion can
 // still put a typed nil in the very same interface, so check every local
 // boxing operation for the concrete type before exploiting the guarantee.
-func nodeFamily(t types.Type) bool {
-	n, ok := types.Unalias(t).(*types.Named)
-	if !ok || n.Obj().Pkg() == nil {
-		return false
-	}
-	switch n.Obj().Pkg().Path() {
-	case "go/ast", "go/types", "golang.org/x/tools/go/ssa":
-		return true
-	}
-	return false
-}
-
-func nodeName(t types.Type) *types.TypeName {
-	ptr, ok := types.Unalias(t).(*types.Pointer)
-	if !ok || !nodeFamily(ptr.Elem()) {
-		return nil
-	}
-	if n, ok := types.Unalias(ptr.Elem()).(*types.Named); ok {
-		return n.Obj()
+func (p *project) populated(t types.Type) *ir.LibraryType {
+	if spec := p.typeSpec(t); spec != nil && spec.Populated {
+		return spec
 	}
 	return nil
 }
 
+// nodeName names a pointer to a named type of a package with a populated
+// interface specification.
+func (p *project) nodeName(t types.Type) *types.TypeName {
+	ptr, ok := types.Unalias(t).(*types.Pointer)
+	if !ok {
+		return nil
+	}
+	n, ok := types.Unalias(ptr.Elem()).(*types.Named)
+	if !ok || n.Obj().Pkg() == nil || !p.populatedPackage(n.Obj().Pkg()) {
+		return nil
+	}
+	return n.Obj()
+}
+
+func (p *project) populatedPackage(pkg *types.Package) bool {
+	if p.lib == nil {
+		return false
+	}
+	for obj, spec := range p.lib.Types {
+		if spec != nil && obj != nil && spec.Populated && obj.Pkg() == pkg {
+			return true
+		}
+	}
+	return false
+}
+
 func (p *project) inspectBox(x *ssa.MakeInterface) {
-	if name := nodeName(x.X.Type()); name != nil {
+	if name := p.nodeName(x.X.Type()); name != nil {
 		p.boxes[name] = x
 	}
 }
@@ -44,7 +54,7 @@ func (f *function) box(x *ssa.MakeInterface) {
 	for _, method := range f.receivers[x] {
 		f.publish(slot{argument, method, 0}, f.observe(x.X), "interface receiver")
 	}
-	if origin := f.boxes[nodeName(x.X.Type())]; origin != nil {
+	if origin := f.boxes[f.nodeName(x.X.Type())]; origin != nil {
 		f.publish(slot{payload, origin, 0}, f.observe(x.X), "interface payload")
 	}
 }
@@ -91,11 +101,12 @@ func (f *function) extract(e *ssa.Extract) {
 				f.when[x] = implication{f.observe(flag), false, ir.Fact{Test: ir.Different, X: x, Y: zero}}
 				return
 			}
-			name := nodeName(a.AssertedType)
-			if name == nil || !nodeFamily(a.X.Type()) || f.incoming[types.Unalias(a.X.Type())] {
+			name := f.nodeName(a.AssertedType)
+			spec := f.populated(a.X.Type())
+			if name == nil || spec == nil || f.incoming[types.Unalias(a.X.Type())] {
 				return
 			}
-			f.site(ir.Site{Effect: ir.Foreign, Key: f.external(name.Pkg().Path() + "." + name.Name() + " populated dynamic node")})
+			f.site(ir.Site{Effect: ir.Foreign, Key: f.external(spec.Name + " populated [unchecked spec]")})
 			fact := ir.Fact{Test: ir.Different, X: x, Y: zero}
 			if origin := f.boxes[name]; origin != nil {
 				fact = f.receives(slot{payload, origin, 0}, x)

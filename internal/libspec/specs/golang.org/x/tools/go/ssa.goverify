@@ -1,0 +1,208 @@
+// Unchecked specifications of golang.org/x/tools/go/ssa. They are assumed, not proved.
+// See docs/runtime.md#library-specifications.
+package ssa
+
+import "go/types"
+
+// Compiler output.
+unchecked func (v *Alloc) Type() types.Type {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (c *Const) Type() types.Type {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (v *Global) Type() types.Type {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (v *Parameter) Type() types.Type {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (v *FreeVar) Type() types.Type {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (v *register) Type() types.Type {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (v *Function) Type() types.Type {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (x Value) Type() types.Type {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (x Instruction) Block() *BasicBlock {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (v *anInstruction) Block() *BasicBlock {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (x CallInstruction) Common() *CallCommon {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (b *BasicBlock) Parent() *Function {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked type Store struct {
+    invariant Addr != nil && Val != nil
+}
+
+unchecked type FieldAddr struct {
+    invariant X != nil
+}
+
+unchecked type Field struct {
+    invariant X != nil
+}
+
+unchecked type IndexAddr struct {
+    invariant X != nil && Index != nil
+}
+
+unchecked type Index struct {
+    invariant X != nil && Index != nil
+}
+
+unchecked type Slice struct {
+    invariant X != nil
+}
+
+unchecked type UnOp struct {
+    invariant X != nil
+}
+
+unchecked type BinOp struct {
+    invariant X != nil && Y != nil
+}
+
+unchecked type Convert struct {
+    invariant X != nil
+}
+
+unchecked type ChangeType struct {
+    invariant X != nil
+}
+
+unchecked type ChangeInterface struct {
+    invariant X != nil
+}
+
+unchecked type TypeAssert struct {
+    invariant X != nil && AssertedType != nil
+}
+
+unchecked type MakeInterface struct {
+    invariant X != nil
+}
+
+unchecked type MakeClosure struct {
+    invariant Fn != nil && forall b in Bindings { b != nil }
+}
+
+unchecked type MapUpdate struct {
+    invariant Map != nil && Key != nil
+}
+
+unchecked type Lookup struct {
+    invariant Index != nil
+}
+
+unchecked type CallCommon struct {
+    invariant Value != nil && forall a in Args { a != nil }
+}
+
+unchecked type MakeSlice struct {
+    invariant Len != nil && Cap != nil
+}
+
+unchecked type Function struct {
+    invariant Signature != nil && forall b in Blocks { b != nil } && forall p in Params { p != nil } && forall v in FreeVars { v != nil } && forall a in AnonFuncs { a != nil }
+}
+
+unchecked type Package struct {
+    invariant Pkg != nil && Prog != nil
+}
+
+unchecked type Panic struct {
+    invariant X != nil
+}
+
+unchecked type Next struct {
+    invariant Iter != nil
+}
+
+unchecked type If struct {
+    invariant Cond != nil
+}
+
+unchecked type BasicBlock struct {
+    invariant forall s in Succs { s != nil } && forall p in Preds { p != nil } && forall i in Instrs { i != nil }
+}
+
+unchecked type Phi struct {
+    invariant forall e in Edges { e != nil }
+}
+
+unchecked type Value interface {
+    invariant comparable
+    invariant populated
+}
+
+unchecked type Instruction interface {
+    invariant comparable
+    invariant populated
+}
+
+unchecked type Member interface {
+    invariant populated
+}
+
+unchecked type CallInstruction interface {
+    invariant populated
+}

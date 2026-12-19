@@ -1,0 +1,25 @@
+// Unchecked specifications of go/token. They are assumed, not proved.
+// See docs/runtime.md#library-specifications.
+package token
+
+// Positions and the scanner.
+unchecked func NewFileSet() *FileSet {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (s *FileSet) AddFile(filename string, base int, size int) *File {
+    ensures result != nil && result.size == size
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (f *File) PositionFor(p Pos, adjusted bool) (pos Position) {
+    requires f != nil
+    retains none
+    writes none
+    calls none
+}

@@ -1,0 +1,50 @@
+// Unchecked specifications of encoding/json. They are assumed, not proved.
+// See docs/runtime.md#library-specifications.
+package json
+
+import "io"
+
+// Encodings and readers.
+unchecked func NewDecoder(r io.Reader) *Decoder {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func NewEncoder(w io.Writer) *Encoder {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+// Decode consumes at least one value of a finite stream until it fails.
+unchecked func (dec *Decoder) Decode(v any) error {
+    progress result == nil
+    retains none
+    calls UnmarshalJSON, UnmarshalText, Read
+}
+
+unchecked func Unmarshal(data []byte, v any) error {
+    retains none
+    calls UnmarshalJSON, UnmarshalText
+}
+
+unchecked func Marshal(v any) (r0 []byte, err error) {
+    retains none
+    writes none
+    calls MarshalJSON, MarshalText
+}
+
+unchecked func MarshalIndent(v any, prefix string, indent string) (r0 []byte, err error) {
+    retains none
+    writes none
+    calls MarshalJSON, MarshalText
+}
+
+unchecked func (enc *Encoder) Encode(v any) error {
+    retains none
+    writes none
+    calls MarshalJSON, MarshalText, Write
+}

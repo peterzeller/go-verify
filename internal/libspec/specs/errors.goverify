@@ -1,0 +1,14 @@
+// Unchecked specifications of errors. They are assumed, not proved.
+// See docs/runtime.md#library-specifications.
+package errors
+
+unchecked func Is(err error, target error) bool {
+    retains none
+    writes none
+    calls Is, Unwrap
+}
+
+unchecked func As(err error, target any) bool {
+    retains none
+    calls As, Unwrap
+}

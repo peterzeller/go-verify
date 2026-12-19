@@ -61,6 +61,9 @@ const (
 	Halve
 	NoProgress
 	Extend
+	// Require checks a caller obligation of an unchecked library
+	// specification. Key holds the Relation between X and Y.
+	Require
 )
 
 // Each site carries just the relevant SSA observations. Key identifies a

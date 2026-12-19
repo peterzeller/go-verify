@@ -1,0 +1,10 @@
+// Unchecked specifications of github.com/gofrs/flock. They are assumed, not proved.
+// See docs/runtime.md#library-specifications.
+package flock
+
+unchecked func New(path string, opts ...Option) *Flock {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}

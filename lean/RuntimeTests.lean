@@ -87,3 +87,14 @@ example : Check.site ⟨1, [.le (.reg 1) (.reg 2), .le (.reg 2) (.reg 3),
     .le (.num 0) (.reg 1)], .observe (.slice (.num 0) (.reg 1) (.reg 3))⟩ := by decide
 example : ¬ Check.site ⟨1, [.le (.reg 2) (.reg 1), .le (.reg 2) (.reg 3),
     .le (.num 0) (.reg 1)], .observe (.slice (.num 0) (.reg 1) (.reg 3))⟩ := by decide
+
+-- Unchecked library preconditions are obligations of the caller.
+example : Check.site ⟨1, [.lt (.reg 1) (.reg 2), .le (.num 0) (.reg 1)],
+    .observe (.require (.lt (.reg 1) (.reg 2)))⟩ := by decide
+example : ¬ Check.site ⟨1, [.le (.reg 1) (.reg 2)],
+    .observe (.require (.lt (.reg 1) (.reg 2)))⟩ := by decide
+example : Check.site ⟨1, [.eq (.reg 3) (.reg 4)], .observe (.require (.eq (.reg 4) (.reg 3)))⟩ := by decide
+example : ¬ Check.site ⟨1, [.le (.reg 3) (.reg 4)], .observe (.require (.eq (.reg 4) (.reg 3)))⟩ := by decide
+example : Check.site ⟨1, [.lt (.num 0) (.reg 1)], .observe (.require (.ne (.reg 1) (.num 0)))⟩ := by decide
+example : ¬ Check.site ⟨1, [.le (.num 0) (.reg 1)], .observe (.require (.ne (.reg 1) (.num 0)))⟩ := by decide
+example : Check.site ⟨1, [], .observe (.require (.le (.num 2) (.num 3)))⟩ := by decide

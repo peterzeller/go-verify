@@ -1,0 +1,8 @@
+// Unchecked specifications of sort. They are assumed, not proved.
+// See docs/runtime.md#library-specifications.
+package sort
+
+unchecked func Strings(x []string) {
+    retains none
+    calls none
+}

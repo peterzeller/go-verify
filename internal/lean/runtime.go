@@ -73,6 +73,21 @@ func effect(s ir.Site) (term, error) {
 		return app(".observe", app(".canIncrement", x)), nil
 	case ir.Panic:
 		return app(".observe", atom(".panic")), nil
+	case ir.Require:
+		var rel string
+		switch ir.Relation(s.Key) {
+		case ir.AtMost:
+			rel = ".le"
+		case ir.Less:
+			rel = ".lt"
+		case ir.Equal:
+			rel = ".eq"
+		case ir.Different:
+			rel = ".ne"
+		default:
+			return term{}, fmt.Errorf("unknown library requirement %d", s.Key)
+		}
+		return app(".observe", app(".require", app(rel, x, y))), nil
 	case ir.Publish:
 		return app(".publish", nat(s.Key), x), nil
 	case ir.Foreign:

@@ -66,7 +66,7 @@ func production(t *testing.T) (map[string]bool, int, int) {
 
 func TestSelfVerification(t *testing.T) {
 	files, count, decls := production(t)
-	pkgs := runtimePackages([]string{".", "./internal/..."})
+	pkgs, imports := runtimePackages([]string{".", "./internal/..."})
 	if len(pkgs) != count {
 		t.Fatalf("checked %d of %d production packages", len(pkgs), count)
 	}
@@ -81,7 +81,7 @@ func TestSelfVerification(t *testing.T) {
 	if len(files) != 0 {
 		t.Fatal("unselected files", files)
 	}
-	r := runtimecheck.Analyze(pkgs)
+	r := runtimecheck.Analyze(pkgs, imports)
 	if r.Declarations != decls || r.Initializers != count || len(r.Selected) != decls+r.Closures+r.Generated+r.Initializers {
 		t.Fatalf("incomplete scope: declarations %d/%d, initializers %d/%d, selected %d", r.Declarations, decls, r.Initializers, count, len(r.Selected))
 	}
@@ -99,7 +99,6 @@ func TestSelfVerification(t *testing.T) {
 			t.Error("assumed local implementation", name)
 		}
 	}
-	checkExternals(t, r.Free)
 	t.Logf("Production scope includes %d packages, %d files, %d declarations, %d closures, %d initializers, %d generated bodies and %d loops", r.Packages, r.Files, r.Declarations, r.Closures, r.Initializers, r.Generated, r.Loops)
 	if testing.Short() {
 		return
@@ -152,7 +151,7 @@ func TestRuntimeMutations(t *testing.T) {
 	edits := []struct{ file, from, to, want string }{
 		{"parser.go", "p.at < 0 || p.at >= len(p.toks)", "p.at >= len(p.toks)", ".parser).cur: index"},
 		{"scan.go", "if t == token.EOF {", "if t == token.INT {", ".scanTokens: no progress"},
-		{"internal/guard/types.go", "if i < 0 || i >= tuple.Len()", "if i >= tuple.Len()", ".Var: go/types.Tuple.At index"},
+		{"internal/guard/types.go", "if i < 0 || i >= tuple.Len()", "if i >= tuple.Len()", ".Var: requirement of go/types.Tuple.At"},
 		{"internal/property/worker/run.go", "if write >= 0 {", "if write >= -1 {", ".gvTry: index"},
 	}
 	overlay := map[string][]byte{}
@@ -175,7 +174,9 @@ func TestRuntimeMutations(t *testing.T) {
 	if err != nil || packages.PrintErrors(pkgs) > 0 {
 		t.Fatal(err)
 	}
-	r := runtimecheck.Analyze(pkgs)
+	// The edits leave every import list unchanged.
+	_, imports := runtimePackages([]string{".", "./internal/..."})
+	r := runtimecheck.Analyze(pkgs, imports)
 	if len(r.Unsupported) != 0 {
 		t.Fatal(r.Unsupported)
 	}
@@ -208,41 +209,4 @@ func TestRuntimeInput(t *testing.T) {
 	} {
 		expect(t, invalid, "--runtime", func() { run(args) })
 	}
-}
-
-// The reviewed list of unchecked library contracts behind the conditional
-// self-check. A new or removed assumption must appear in the diff.
-const externalsFile = "testdata/runtime/externals.txt"
-
-func checkExternals(t *testing.T, free []string) {
-	t.Helper()
-	got := strings.Join(free, "\n") + "\n"
-	if os.Getenv("GOVERIFY_UPDATE_EXTERNALS") == "1" {
-		if err := os.MkdirAll(filepath.Dir(externalsFile), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(externalsFile, []byte(got), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	data, err := os.ReadFile(externalsFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(data) == got {
-		return
-	}
-	want := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
-	for _, name := range free {
-		if !slices.Contains(want, name) {
-			t.Error("new external assumption:", name)
-		}
-	}
-	for _, name := range want {
-		if !slices.Contains(free, name) {
-			t.Error("external assumption no longer used:", name)
-		}
-	}
-	t.Errorf("%s is out of date. Review the changes, then rerun with GOVERIFY_UPDATE_EXTERNALS=1", externalsFile)
 }

@@ -22,7 +22,7 @@ This selects the verifier and every internal package, including the native prope
 | 4 | `INVALID INPUT` | Check the package selection, build errors and options. |
 | 5 | `TOOL FAILURE` | The verification toolchain failed. |
 
-**Expect exit 2 on this repository.** Read the `Assumes external` lines. For go-verify itself, the reviewed list is in [`testdata/runtime/externals.txt`](../testdata/runtime/externals.txt), and the [self-check test](../runtime_test.go) fails when the assumptions change. CI checks the conditional status, complete selection, absence of open obligations and successful Lean audit together. Do not ignore a nonzero exit in a script. `check --runtime` creates a fresh private workspace on every invocation. It does not read `.goverify` files or saved proofs, or update your editor workspace.
+**Expect exit 2 on this repository.** Read the `Assumes external` lines. A plain name is a library operation used under the [signature-only default](#library-specifications). A name marked `[unchecked spec]` relies on a written library specification. CI checks the conditional status, complete selection, absence of open obligations and successful Lean audit together. Do not ignore a nonzero exit in a script. `check --runtime` creates a fresh private workspace on every invocation. It does not read `.goverify` files or saved proofs, or update your editor workspace.
 
 Use [ordinary `check`](projects.md) to prove functional postconditions and permissions on individual functions. `--safety` adds implicit contracts to that workflow. It still uses the functional language subset. The linked runtime theorem addresses safety and termination across a wider range of Go code. It gives no guarantee that the verifier implements its intended functionality, that a specification is correct or that all borrows in a written contract hold.
 
@@ -69,10 +69,60 @@ Three Go comments describe boundaries. They never remove a selected body from th
 
 For instance, [the scanner](../scan.go) validates the source length, constructs a matching token file, initializes a fresh scanner and records the first scanner error. The linked checker traces the scanner to its initialization, rules out competing writes and checks that every back edge requires a non-EOF token. Its progress depends on the library. The [separate scanner contract](../scan.goverify) proves the stronger EOF and cursor properties under its own entry assumptions.
 
+## Library specifications
+
+The checker does not analyze library code. A call into a package outside the selection relies on what the signature alone allows. **Without a specification** the call is assumed to return normally and to terminate. It may also:
+
+- return arbitrary values of the result types, including nil pointers, negative lengths and typed nils;
+- write any memory that its arguments reach through exported fields, slice and map elements, pointers and interfaces, including whole values of local types;
+- call any function argument and any exported method of a value it can reach, any number of times and with arbitrary arguments, during the call or later on the same goroutine. A value kept by a package can be used during later calls into that package and into packages that import it, directly or indirectly. Such a callback must be safe for arbitrary inputs, and a cycle back into the caller needs a recursion guard.
+- require that every function argument is non-nil.
+
+The default assumes that libraries obey Go visibility and do not use `unsafe`. Unexported fields and methods of local types remain untouched. A loop that waits for a library to make progress, such as reading until EOF, has no measure under the default.
+
+**When this is not enough,** write an unchecked specification. The specifications in [`internal/libspec/specs`](../internal/libspec/specs) are embedded in the CLI. Each import path has one file, such as `specs/go/types.goverify` for `go/types`. A declaration repeats the exact Go signature of the library function or method. The loader resolves it with `go/types` and rejects a mismatch, an unknown name or an unsupported clause.
+
+```text
+// specs/go/scanner.goverify
+package scanner
+
+import "go/token"
+
+unchecked func (s *Scanner) Init(file *token.File, src []byte, err ErrorHandler, mode Mode) {
+    requires s != nil && file != nil && file.size == len(src)
+    ensures initialized(s)
+    nilable err
+    retains none
+    calls err
+}
+
+unchecked func (s *Scanner) Scan() (pos token.Pos, tok token.Token, lit string) {
+    requires initialized(s)
+    progress tok != token.EOF
+    retains none
+}
+```
+
+| Clause | Meaning |
+| --- | --- |
+| `requires c` | Lean checks the condition at every call. Conditions compare arguments, lengths and fields, or state `initialized(x)`. |
+| `ensures c` | The translator adds the fact after the call. `ensures a implies b` adds `b` when `a` holds. Predicates include `initialized`, `comparable`, `iterator`, `reflects(result, x)` and `invokes(result, f)`. |
+| `calls none`, `calls f, Method` | The call invokes only the named function parameters, exported methods or reflected handles. |
+| `recovers Method` | Panics of the named callbacks are recovered by the library. |
+| `retains none` | The call keeps none of its arguments. |
+| `writes none` | The call writes nothing that its arguments reach. |
+| `nilable f` | A nil function argument is allowed. |
+| `async f`, `concurrent` | The call may run `f` later on another goroutine, or the call itself is safe to make concurrently. |
+| `progress c` | A loop whose exit depends on this call terminates while `c` holds at each iteration. The library must eventually make `c` false. |
+
+A type declaration such as `unchecked type File struct { invariant forall d in Decls { d != nil } }` states a field invariant of library-built values. An interface can be declared `comparable` or `populated` when every dynamic value has a comparable or non-nil concrete type.
+
+These specifications are trusted, not proved. Every fact drawn from one is reported with the `[unchecked spec]` suffix, and the review of a change to these files is the review of the extra trust. Keep each specification as weak as the program allows. A file for a package that the program cannot reach is ignored. A file whose declarations do not match the loaded package makes the check unsupported.
+
 ## Trust and current limits
 
 - **Translation.** The Go frontend, type checker, SSA builder, translation of guards, calls, state and progress, and correspondence of the operational model to Go are trusted. Lean checks the generated model. There is no machine-checked Go-to-model simulation. An incorrect omission or an overly strong guard in that translation can invalidate a source-level conclusion.
-- **External contracts.** Each named operation must finish safely at the observed calls and respect its modeled effects, callbacks, return facts and progress. In the Lean projection external calls have a unit response. Result constraints such as populated compiler metadata are encoded in observation guards by the translator. These are unchecked summaries. Selected caller conditions, including tuple and field bounds, positive chunk sizes and scanner initialization, are checked explicitly. The names alone do not describe all preconditions of the original APIs.
+- **External contracts.** Each named operation must return normally and terminate at the observed calls. Its effects must stay within the [signature-only default](#library-specifications) or within its unchecked specification. In the Lean projection external calls have a unit response. The translator encodes `ensures` facts and type invariants as observation guards. Lean checks `requires` conditions at each call. The specifications do not describe all preconditions of the original APIs.
 - **Environment.** The check assumes finite input streams or effective timeouts, responsive tools and an external runtime with the stated iterator, stack and allocation behavior. The user program and test adapter passed to the worker are external. The proof does not establish safety of arbitrary code supplied for testing. A failing test case can still be reported as a panic by the worker.
 - **Resources.** The 64-bit allocator model uses a maximum request of 2⁴⁸ bytes. Growth reserves space for doubling and 32 KiB of rounding. Where listed, the runtime assumption bounds each already-live backing allocation and string by 1 TiB. Zero-sized elements still require a signed length bound. Memory exhaustion, stack exhaustion, operating-system limits and process termination by outside agents are outside the theorem.
 - **Concurrency.** The model uses a full ledger for sequential execution. It rejects general goroutines and channels. The property worker’s timeout callback is restricted to immutable captures and a concurrency-safe process operation. The proof assumes external libraries do not reenter local code or mutate tracked state beyond the modeled effects. It is not a data-race proof.

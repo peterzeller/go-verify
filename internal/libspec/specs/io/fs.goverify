@@ -1,0 +1,16 @@
+// Unchecked specifications of io/fs. They are assumed, not proved.
+// See docs/runtime.md#library-specifications.
+package fs
+
+// WalkDir calls fn for each entry and keeps nothing.
+unchecked func WalkDir(fsys FS, root string, fn WalkDirFunc) error {
+    retains none
+    writes none
+    calls fn
+}
+
+unchecked func ReadFile(fsys FS, name string) (r0 []byte, err error) {
+    retains none
+    writes none
+    calls ReadFile, Open, Read, Stat, Close
+}

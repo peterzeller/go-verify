@@ -31,7 +31,17 @@ func loadSource(t *testing.T, pkg, src string) Report {
 	if err != nil || packages.PrintErrors(pkgs) != 0 {
 		t.Fatal(err)
 	}
-	return Analyze(pkgs)
+	graph, err := packages.Load(&packages.Config{Dir: dir, BuildFlags: []string{"-buildvcs=false"}, Mode: packages.NeedName | packages.NeedImports | packages.NeedDeps}, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	imports := map[string][]string{}
+	packages.Visit(graph, nil, func(pkg *packages.Package) {
+		for _, dep := range pkg.Imports {
+			imports[pkg.PkgPath] = append(imports[pkg.PkgPath], dep.PkgPath)
+		}
+	})
+	return Analyze(pkgs, imports)
 }
 
 func solved(t *testing.T, r Report) {

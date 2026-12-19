@@ -1,0 +1,59 @@
+// Unchecked specifications of math/rand. They are assumed, not proved.
+// See docs/runtime.md#library-specifications.
+package rand
+
+unchecked func New(src Source) *Rand {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func NewSource(seed int64) Source {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (r *Rand) Intn(n int) int {
+    requires 0 < n
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (r *Rand) Int31n(n int32) int32 {
+    requires 0 < n
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (r *Rand) Int63n(n int64) int64 {
+    requires 0 < n
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func Intn(n int) int {
+    requires 0 < n
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func Int31n(n int32) int32 {
+    requires 0 < n
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func Int63n(n int64) int64 {
+    requires 0 < n
+    retains none
+    writes none
+    calls none
+}

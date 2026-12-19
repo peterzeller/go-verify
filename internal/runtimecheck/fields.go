@@ -94,7 +94,7 @@ func (p *project) fields() {
 		}
 		for i := range st.NumFields() {
 			key := field{n, i}
-			if !nullable(st.Field(i).Type()) || escape[key] {
+			if !nullable(st.Field(i).Type()) || escape[key] || p.writable[key] {
 				continue
 			}
 			initialized := true

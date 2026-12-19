@@ -101,6 +101,20 @@ theorem allocation_bound {budget count : Int} {stride : Nat}
     _ ≤ maxLen := hSmall
   exact ⟨hLen, hBytes⟩
 
+-- A comparison an unchecked library specification requires of its caller.
+inductive Bound where
+  | le (a b : Atom)
+  | lt (a b : Atom)
+  | eq (a b : Atom)
+  | ne (a b : Atom)
+  deriving Repr
+
+def Bound.holds (ρ : Env) : Bound → Prop
+  | .le a b => a.read ρ ≤ b.read ρ
+  | .lt a b => a.read ρ < b.read ρ
+  | .eq a b => a.read ρ = b.read ρ
+  | .ne a b => a.read ρ ≠ b.read ρ
+
 -- Op describes the observed primitive, not a proof hint. In particular,
 -- even discarded operands and failures followed by recover have guards.
 inductive Op where
@@ -116,6 +130,7 @@ inductive Op where
   | divide (denom : Atom)
   | shift (amount : Atom)
   | canIncrement (cursor : Atom)
+  | require (bound : Bound)
   | panic
   deriving Repr
 
@@ -131,6 +146,7 @@ def Op.defined (ρ : Env) : Op → Prop
       2 * ((x.read ρ + y.read ρ) * stride) + 32768 ≤ maxBytes
   | .shift n => 0 ≤ n.read ρ
   | .canIncrement i => i.read ρ < 9223372036854775807
+  | .require b => b.holds ρ
   | .panic => False
 
 inductive Iteration where
@@ -390,6 +406,16 @@ def allowance (limit : Int) : Atom → Atom → Int
   | _, .num y => limit - y
   | _, _ => limit / 2
 
+def differs (gs : List Fact) (x y : Atom) : Bool :=
+  (decide (y = .num 0) && nonzero gs x) || (decide (x = .num 0) && nonzero gs y) ||
+    lt gs x y || lt gs y x || decide (Fact.ne x y ∈ gs) || decide (Fact.ne y x ∈ gs)
+
+def bound (gs : List Fact) : Bound → Bool
+  | .le a b => le gs a b
+  | .lt a b => lt gs a b
+  | .eq a b => le gs a b && le gs b a
+  | .ne a b => differs gs a b
+
 def operation (gs : List Fact) : Op → Bool
   | .deref x | .invoke x | .mapStore x | .comparable x | .assertion x
   | .divide x => nonzero gs x
@@ -404,6 +430,7 @@ def operation (gs : List Fact) : Op → Bool
         le gs x (.num left) && le gs y (.num (limit - left))
   | .shift n => le gs (.num 0) n
   | .canIncrement i => lt gs i (.num 9223372036854775807)
+  | .require b => bound gs b
   | .panic => false
 
 def iteration (gs : List Fact) : Iteration → Bool
@@ -530,6 +557,19 @@ theorem Context.le_sound (ctx : Context gs ρ depth h) (p : le gs x y) :
     change 0 ≤ _
     omega
 
+theorem Context.differs_sound (ctx : Context gs ρ depth h) (p : differs gs x y) :
+    x.read ρ ≠ y.read ρ := by
+  simp only [differs, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at p
+  rcases p with ((((⟨rfl, hx⟩ | ⟨rfl, hy⟩) | hLt) | hGt) | hNe) | hNe
+  · exact ctx.nonzero_sound hx
+  · have hNonzero : y.read ρ ≠ 0 := ctx.nonzero_sound hy
+    exact fun hSame => hNonzero hSame.symm
+  · exact Int.ne_of_lt (ctx.lt_sound hLt)
+  · exact Int.ne_of_gt (ctx.lt_sound hGt)
+  · exact ctx.facts _ hNe
+  · have hReverse : y.read ρ ≠ x.read ρ := ctx.facts _ hNe
+    exact fun hSame => hReverse hSame.symm
+
 theorem Context.operation_sound (ctx : Context gs ρ depth h) {op : Op} (p : operation gs op) :
     op.defined ρ := by
   cases op <;> simp only [operation, Bool.and_eq_true, Bool.false_eq_true] at p
@@ -554,6 +594,12 @@ theorem Context.operation_sound (ctx : Context gs ρ depth h) {op : Op} (p : ope
     exact ⟨ctx.le_sound p.1.1.1, ctx.le_sound p.1.1.2, hLen, hRounded⟩
   case shift => exact ctx.le_sound p
   case canIncrement => exact ctx.lt_sound p
+  case require b =>
+    cases b <;> simp only [bound, Bool.and_eq_true] at p
+    case le => exact ctx.le_sound p
+    case lt => exact ctx.lt_sound p
+    case eq => exact Int.le_antisymm (ctx.le_sound p.1) (ctx.le_sound p.2)
+    case ne => exact ctx.differs_sound p
   all_goals exact ctx.nonzero_sound p
 
 theorem Context.iteration_sound (ctx : Context gs ρ depth h) {it : Iteration} {r : Word}

@@ -177,7 +177,7 @@ func (f *function) countdown(i *ssa.Phi) {
 			return
 		}
 		n, ok := sub.X.(*ssa.Call)
-		if !ok || !(lenOrCap(n) || isImported(&n.Call, "go/types", "Tuple.Len") || isImported(&n.Call, "go/types", "Struct.NumFields")) || start != nil && start != n {
+		if !ok || !(lenOrCap(n) || f.libraryLength(n)) || start != nil && start != n {
 			return
 		}
 		start = n
@@ -298,7 +298,7 @@ func (f *function) nonnegativeRange(p *ssa.Phi) {
 
 // The same iterator must survive across iterations. In particular,
 // recreating it or calling Reset at the top of the loop gives no progress.
-func stableIterator(b *ssa.BasicBlock, c *ssa.Call) bool {
+func (p *project) stableIterator(b *ssa.BasicBlock, c *ssa.Call) bool {
 	if len(c.Call.Args) == 0 {
 		return false
 	}
@@ -318,9 +318,8 @@ func stableIterator(b *ssa.BasicBlock, c *ssa.Call) bool {
 			return false
 		}
 		if use != c && b.Dominates(use.Block()) {
-			if call, ok := use.(*ssa.Call); ok {
-				switch imported(&call.Call) {
-				case "reflect.MapIter.Key", "reflect.MapIter.Value":
+			if call, ok := use.(*ssa.Call); ok && p.foreignPackage(&call.Call) != nil {
+				if spec := p.spec(&call.Call); spec != nil && !spec.Writes {
 					continue
 				}
 			}
@@ -339,38 +338,47 @@ func successfulRead(b *ssa.BasicBlock, err ssa.Value) bool {
 	})
 }
 
+// A loop that repeats a library call terminates if the call's unchecked
+// specification states progress under a condition on its result, and every
+// path back to the header requires that condition.
 func (f *function) iterator(b *ssa.BasicBlock) string {
 	for _, ins := range b.Instrs {
-		if c, ok := ins.(*ssa.Call); ok {
-			if !stableIterator(b, c) {
-				continue
-			}
-			name := imported(&c.Call)
-			switch name {
-			case "bufio.Reader.ReadString":
-				if err := projection(c, 1); err != nil && successfulRead(b, err) {
-					return name + " (finite input before timeout or EOF)"
-				}
-			case "encoding/json.Decoder.Decode":
-				if successfulRead(b, c) {
-					return name + " (finite stream of requests)"
-				}
-			case "reflect.MapIter.Next":
-				if guardedBy(b, c, true) {
-					return name + " (finite iterator)"
-				}
-			case "runtime.Frames.Next":
-				if flag := projection(c, 1); flag != nil && guardedBy(b, flag, true) {
-					return name + " (finite stack)"
-				}
-			case "go/scanner.Scanner.Scan":
-				if kind := projection(c, 1); kind != nil && f.excludesEOF(b, kind) {
-					return name + " (remaining non-EOF tokens)"
-				}
-			}
+		c, ok := ins.(*ssa.Call)
+		if !ok || f.foreignPackage(&c.Call) == nil || !f.stableIterator(b, c) {
+			continue
+		}
+		spec := f.spec(&c.Call)
+		if spec == nil || spec.Progress == nil {
+			continue
+		}
+		cond := spec.Progress
+		x, y := cond.X, cond.Y
+		if x.Kind != ir.OperandTerm || !x.Of.Result || len(x.Fields) > 0 || x.Length || y.Kind != ir.ConstTerm {
+			continue
+		}
+		v := resultValue(c, x.Of.Index)
+		if v == nil {
+			continue
+		}
+		progress := false
+		switch {
+		case cond.Test == ir.Equal && y.Num == 0 && nullable(v.Type()):
+			progress = successfulRead(b, v)
+		case cond.Test == ir.Different && y.Num == 0 && boolean(v.Type()):
+			progress = guardedBy(b, v, true)
+		case cond.Test == ir.Different:
+			progress = excludes(b, v, y.Num)
+		}
+		if progress {
+			return spec.Name + " progress [unchecked spec]"
 		}
 	}
 	return ""
+}
+
+func boolean(t types.Type) bool {
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Info()&types.IsBoolean != 0
 }
 
 func projection(c *ssa.Call, index int) ssa.Value {
@@ -418,14 +426,15 @@ func guardedBy(b *ssa.BasicBlock, flag ssa.Value, want bool) bool {
 	return eachLatch(b, func(v ssa.Value, yes bool) bool { return v == flag && yes == want })
 }
 
-func (f *function) excludesEOF(b *ssa.BasicBlock, kind ssa.Value) bool {
+// excludes reports whether every latch requires that kind differs from n.
+func excludes(b *ssa.BasicBlock, kind ssa.Value, n int64) bool {
 	return eachLatch(b, func(v ssa.Value, yes bool) bool {
 		c, ok := v.(*ssa.BinOp)
 		if !ok || c.X != kind || (c.Op != token.EQL && c.Op != token.NEQ) {
 			return false
 		}
-		n, constant := integer(c.Y)
-		return constant && (yes == (c.Op == token.EQL)) == (n != int64(token.EOF))
+		m, constant := integer(c.Y)
+		return constant && (yes == (c.Op == token.EQL)) == (m != n)
 	})
 }
 
