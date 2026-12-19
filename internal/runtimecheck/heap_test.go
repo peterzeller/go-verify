@@ -49,6 +49,13 @@ func TestHeapCalls(t *testing.T) {
 func (s S) String() string { s.x.P = nil; return "" }
 func main(){ x:=&Item{new(int)}; _=fmt.Sprint(x, S{x}); _=*x.P }`), "nil load")
 	solved(t, program(t, item+`func main(){ x:=&Item{new(int)}; _=fmt.Sprint(x); _=*x.P; _=fmt.Sprint(x) }`))
+	// A package that retained an argument elsewhere may write it in a
+	// later call whose specification writes nothing.
+	rejected(t, program(t, `import ("encoding/json"; "io")
+type R struct{ P *int }
+func (r *R) Read(b []byte) (int, error) { r.P = nil; return 0, io.EOF }
+func keep(r *R) *json.Decoder { return json.NewDecoder(r) }
+func main(){ r:=&R{}; _=keep(r); r.P=new(int); _=json.Valid(nil); _=*r.P }`), "nil load")
 }
 
 // checkHeap replays the Lean checker on the emitted program: every block

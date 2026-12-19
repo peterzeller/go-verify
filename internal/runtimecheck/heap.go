@@ -61,8 +61,8 @@ type heapFun struct {
 	// Blocks of moves for edges into phis, numbered after the SSA blocks.
 	extra  []heapBlock
 	wanted map[ssa.Instruction][]ssa.Value
-	// A call that may keep an argument lets later library calls into its
-	// package write it, so no library call counts as read-only.
+	// A call in this function that may keep an argument. Retention
+	// elsewhere is checked per package in readOnly.
 	retains bool
 	pre     map[*ssa.Function]map[int]bool
 }
@@ -407,6 +407,18 @@ func (h *heapFun) readOnly(c *ssa.CallCommon) bool {
 	if pkg == nil || spec == nil || len(spec.Writes) > 0 || len(spec.Async) > 0 ||
 		spec.Calls.Any || len(spec.Calls.Params) > 0 {
 		return false
+	}
+	// A call into a package may write what it or a package it imports
+	// retained anywhere in the program, as for the observation model.
+	for _, dep := range h.retainers {
+		if !h.reaches(pkg, dep) {
+			continue
+		}
+		for _, v := range h.retained[dep] {
+			if !isFunc(v) {
+				return false
+			}
+		}
 	}
 	if len(spec.Calls.Methods) == 0 {
 		return true
