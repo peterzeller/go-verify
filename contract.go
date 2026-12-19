@@ -6,6 +6,7 @@ import (
 	"go/types"
 	"maps"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
@@ -32,8 +33,9 @@ type predBinding struct {
 func newLogic(s *source, b *binding, post bool) *logic {
 	l := &logic{src: s, binding: b, locals: map[string]ir.Value{}, preds: map[string]predBinding{}, next: new(ir.Local), stack: map[*declaration]bool{}}
 	sig := b.sig
-	for i := 0; i < sig.Params().Len(); i++ {
-		p := sig.Params().At(i)
+	params := sig.Params()
+	for i := 0; i < params.Len(); i++ {
+		p := params.At(i)
 		val := ir.Value{Type: p.Type(), Node: ir.Input(i)}
 		if b.d.write != "" && p.Name() == b.d.write {
 			l.entry = val
@@ -57,6 +59,8 @@ func newLogic(s *source, b *binding, post bool) *logic {
 }
 
 func (l *logic) typ(ref *typeRef, pos token.Position) types.Type {
+	guard.Depth()
+	ref = guard.Ptr(ref)
 	if ref.name != "" {
 		obj := l.binding.spec.lookupType(l.src.pkg, ref)
 		if tn, ok := obj.(*types.TypeName); ok {
@@ -65,7 +69,7 @@ func (l *logic) typ(ref *typeRef, pos token.Position) types.Type {
 		}
 		fail(invalid, pos, "unknown type %s", ref.name)
 	}
-	if ref.pointer && ref.elem.qualifier != "" {
+	if ref.pointer && guard.Ptr(ref.elem).qualifier != "" {
 		if obj, ok := l.binding.spec.lookupType(l.src.pkg, ref.elem).(*types.TypeName); ok {
 			if model := l.binding.spec.imports.model(types.NewPointer(obj.Type())); model != nil {
 				return model
@@ -82,7 +86,7 @@ func (l *logic) typ(ref *typeRef, pos token.Position) types.Type {
 	return types.NewSlice(elem)
 }
 
-func boolNode(n ir.ValueNode) ir.Value { return ir.Value{Type: types.Typ[types.Bool], Node: n} }
+func boolNode(n ir.ValueNode) ir.Value { return ir.Value{Type: guard.Predeclared(types.Bool), Node: n} }
 func conjoin(x, y ir.Value) ir.Value   { return boolNode(ir.Binary{Op: token.LAND, X: x, Y: y}) }
 
 func (l *logic) clauses(list []*expr) ir.Value {
@@ -97,6 +101,8 @@ func (l *logic) clauses(list []*expr) ir.Value {
 }
 
 func (l *logic) formula(x *expr) ir.Value {
+	guard.Depth()
+	x = guard.Ptr(x)
 	switch x.form {
 	case forallExpr, existsExpr, forallPredExpr:
 		return l.quantify(x)
@@ -108,24 +114,24 @@ func (l *logic) formula(x *expr) ir.Value {
 			if len(x.args) != 1 {
 				fail(invalid, x.pos, "expected one predicate argument")
 			}
-			return boolNode(ir.Apply{Predicate: p.id, Arg: l.atom(x.args[0], p.arg)})
+			return boolNode(ir.Apply{Predicate: p.id, Arg: l.atom(x.arg(0), p.arg)})
 		}
 		if d := l.binding.spec.decls[x.text]; d != nil && d.body != nil {
 			return l.expand(d, x)
 		}
 	case unaryExpr:
 		if x.tok == token.NOT {
-			return boolNode(ir.Unary{Op: token.NOT, X: l.formula(x.args[0])})
+			return boolNode(ir.Unary{Op: token.NOT, X: l.formula(x.arg(0))})
 		}
 	case implicationExpr:
-		a := boolNode(ir.Unary{Op: token.NOT, X: l.formula(x.args[0])})
-		return boolNode(ir.Binary{Implication: x.pos, Op: token.LOR, X: a, Y: l.formula(x.args[1])})
+		a := boolNode(ir.Unary{Op: token.NOT, X: l.formula(x.arg(0))})
+		return boolNode(ir.Binary{Implication: x.pos, Op: token.LOR, X: a, Y: l.formula(x.arg(1))})
 	case binaryExpr:
 		if x.tok == token.LAND || x.tok == token.LOR {
-			return boolNode(ir.Binary{Op: x.tok, X: l.formula(x.args[0]), Y: l.formula(x.args[1])})
+			return boolNode(ir.Binary{Op: x.tok, X: l.formula(x.arg(0)), Y: l.formula(x.arg(1))})
 		}
 		if hasMath(x) && precedence[x.tok] == 4 {
-			return boolNode(ir.MathBinary{Op: x.tok, X: l.math(x.args[0]), Y: l.math(x.args[1])})
+			return boolNode(ir.MathBinary{Op: x.tok, X: l.math(x.arg(0)), Y: l.math(x.arg(1))})
 		}
 	}
 	a := l.atom(x, nil)
@@ -137,8 +143,10 @@ func (l *logic) formula(x *expr) ir.Value {
 
 func (l *logic) quantify(x *expr) ir.Value {
 	inner := *l
-	inner.locals = maps.Clone(l.locals)
-	inner.preds = maps.Clone(l.preds)
+	inner.locals = make(map[string]ir.Value)
+	inner.preds = make(map[string]predBinding)
+	maps.Copy(inner.locals, l.locals)
+	maps.Copy(inner.preds, l.preds)
 	name := x.binder.text
 	delete(inner.locals, name)
 	delete(inner.preds, name)
@@ -150,27 +158,27 @@ func (l *logic) quantify(x *expr) ir.Value {
 	if x.form == forallPredExpr {
 		arg := l.typ(x.predArg, x.pos)
 		inner.preds[name] = predBinding{id: id, arg: arg}
-		return boolNode(ir.ForallPred{Binder: id, Arg: arg, Body: inner.formula(x.args[0])})
+		return boolNode(ir.ForallPred{Binder: id, Arg: arg, Body: inner.formula(x.arg(0))})
 	}
-	domain := x.args[0]
+	domain := x.arg(0)
 	indices := domain.form == callExpr && domain.text == "indices"
 	if indices {
 		if len(domain.args) != 1 {
 			fail(invalid, domain.pos, "indices expects one slice")
 		}
-		domain = domain.args[0]
+		domain = domain.arg(0)
 	}
 	a := l.atom(domain, nil)
-	sl, ok := a.Type.Underlying().(*types.Slice)
+	sl, ok := guard.Underlying(a.Type).(*types.Slice)
 	if !ok {
 		fail(invalid, domain.pos, "expected slice domain")
 	}
 	typ := sl.Elem()
 	if indices {
-		typ = types.Typ[types.Int]
+		typ = guard.Predeclared(types.Int)
 	}
 	inner.locals[name] = ir.Value{Type: typ, Node: ir.Bound(id)}
-	q := ir.Quantifier{Name: x.binder.text, Pos: x.pos, All: x.form == forallExpr, Indices: indices, Binder: id, Slice: a, Body: inner.formula(x.args[1])}
+	q := ir.Quantifier{Name: x.binder.text, Pos: x.pos, All: x.form == forallExpr, Indices: indices, Binder: id, Slice: a, Body: inner.formula(x.arg(1))}
 	if slice, ok := a.Node.(ir.Reslice); ok && slice.High != nil {
 		if _, prefix := slice.Low.Node.(ir.Zero); prefix {
 			q.Slice = slice.X
@@ -181,6 +189,7 @@ func (l *logic) quantify(x *expr) ir.Value {
 }
 
 func (l *logic) expand(d *declaration, x *expr) ir.Value {
+	d = guard.Ptr(d)
 	if l.stack[d] {
 		fail(invalid, x.pos, "recursive predicate %s", d.name.text)
 	}
@@ -192,7 +201,7 @@ func (l *logic) expand(d *declaration, x *expr) ir.Value {
 	inner.preds = map[string]predBinding{}
 	inner.old = false
 	for i, p := range d.params {
-		arg := x.args[i]
+		arg := x.arg(i)
 		typ := l.typ(p.ref, d.name.pos)
 		if !p.predicate {
 			inner.locals[p.name] = l.atom(arg, typ)
@@ -216,6 +225,7 @@ func (l *logic) expand(d *declaration, x *expr) ir.Value {
 }
 
 func hasMath(x *expr) bool {
+	guard.Depth()
 	if x == nil {
 		return false
 	}
@@ -246,15 +256,16 @@ func (l *logic) toMath(x *expr) ir.Value {
 }
 
 func (l *logic) math(x *expr) ir.Value {
+	guard.Depth()
 	switch {
 	case x.form == callExpr && x.text == "mathInt" && len(x.args) == 1:
-		return l.toMath(x.args[0])
+		return l.toMath(x.arg(0))
 	case x.form == literalExpr && x.tok == token.INT:
 		return ir.Value{Node: ir.Number{N: constant.MakeFromLiteral(x.text, x.tok, 0)}}
 	case x.form == unaryExpr && x.tok == token.SUB:
-		return ir.Value{Node: ir.MathBinary{Op: token.SUB, X: ir.Value{Node: ir.Number{N: constant.MakeInt64(0)}}, Y: l.math(x.args[0])}}
+		return ir.Value{Node: ir.MathBinary{Op: token.SUB, X: ir.Value{Node: ir.Number{N: constant.MakeInt64(0)}}, Y: l.math(x.arg(0))}}
 	case x.form == binaryExpr && (x.tok == token.ADD || x.tok == token.SUB || x.tok == token.MUL):
-		return ir.Value{Node: ir.MathBinary{Op: x.tok, X: l.math(x.args[0]), Y: l.math(x.args[1])}}
+		return ir.Value{Node: ir.MathBinary{Op: x.tok, X: l.math(x.arg(0)), Y: l.math(x.arg(1))}}
 	}
 	fail(invalid, x.pos, "expected mathematical integer, convert with mathInt")
 	return ir.Value{}

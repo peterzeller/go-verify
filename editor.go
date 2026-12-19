@@ -14,18 +14,10 @@ var editorConfig string
 // Project identity follows the module even for --func and subdirectory runs.
 // A standalone directory of Go files is its own project.
 func moduleRoot(dir string) string {
-	for root := dir; ; root = filepath.Dir(root) {
-		_, err := os.Stat(filepath.Join(root, "go.mod"))
-		if err == nil {
-			return root
-		}
-		if !os.IsNotExist(err) {
-			must(err)
-		}
-		if filepath.Dir(root) == root {
-			return dir
-		}
+	if root, ok := ancestor(dir, "go.mod"); ok {
+		return root
 	}
+	return dir
 }
 
 // Use ASCII-only components in Lean imports and Lake targets. Escaping '_'

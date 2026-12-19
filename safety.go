@@ -6,6 +6,7 @@ import (
 	"go/types"
 	"slices"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
@@ -39,6 +40,7 @@ func (s *source) safetyContract(fn *ast.FuncDecl, sig *types.Signature) *declara
 }
 
 func (d *declaration) readResources(pkg *types.Package, t types.Type, path borrowPath) {
+	guard.Depth()
 	switch u := t.Underlying().(type) {
 	case *types.Pointer:
 		d.borrows = append(d.borrows, path)
@@ -59,8 +61,9 @@ func (d *declaration) readResources(pkg *types.Package, t types.Type, path borro
 // Resolve each field with Go's visibility rules. The Lean backend only
 // receives typed positions and never needs to interpret selector text.
 func (s *source) resolveBorrow(sig *types.Signature, path borrowPath, pos token.Position) ir.Borrow {
-	for i := 0; i < sig.Params().Len(); i++ {
-		p := sig.Params().At(i)
+	params := sig.Params()
+	for i := 0; i < params.Len(); i++ {
+		p := params.At(i)
 		if p.Name() != path.root {
 			continue
 		}
@@ -85,14 +88,25 @@ func (s *source) resolveBorrow(sig *types.Signature, path borrowPath, pos token.
 }
 
 func fieldBase(x ast.Expr) ast.Expr {
-	for {
+	base, _ := fieldPath(x)
+	return base
+}
+
+// Keep the selectors in outside-in order, as they occur in the AST.
+// Parentheses do not add a level to a selector path.
+func fieldPath(x ast.Expr) (ast.Expr, []*ast.SelectorExpr) {
+	var fields []*ast.SelectorExpr
+	for range guard.MaxNesting {
 		x = ast.Unparen(x)
 		sel, ok := x.(*ast.SelectorExpr)
-		if !ok {
-			return x
+		if !ok || sel == nil {
+			return x, fields
 		}
+		fields = append(fields, sel)
 		x = sel.X
 	}
+	guard.Reject("selector nesting limit exceeded")
+	return nil, nil
 }
 
 type writeKind uint8
@@ -140,7 +154,7 @@ func directWrites(fn *ast.FuncDecl, info *types.Info) map[types.Object]writeKind
 			return false
 		case *ast.ReturnStmt:
 			if len(st.Results) == 1 {
-				if c, name := builtinCall(info, st.Results[0]); name == "append" {
+				if c, name := builtinCall(info, st.Results[0]); c != nil && name == "append" && len(c.Args) > 0 {
 					if id, ok := ast.Unparen(c.Args[0]).(*ast.Ident); ok {
 						writes[info.ObjectOf(id)] = capacityWrite
 					}
@@ -149,14 +163,14 @@ func directWrites(fn *ast.FuncDecl, info *types.Info) map[types.Object]writeKind
 		case *ast.ValueSpec:
 			if len(st.Names) == len(st.Values) {
 				for i, name := range st.Names {
-					alias(name, st.Values[i])
+					alias(name, guard.At(st.Values, i))
 				}
 			}
 		case *ast.AssignStmt:
 			if st.Tok == token.DEFINE && len(st.Lhs) == len(st.Rhs) {
 				for i, lhs := range st.Lhs {
 					if id, ok := lhs.(*ast.Ident); ok {
-						alias(id, st.Rhs[i])
+						alias(id, guard.At(st.Rhs, i))
 					}
 				}
 			}

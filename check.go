@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/peterzeller/go-verify/internal/guard"
 )
 
 // A separate module checks the expected type independently of the proof
@@ -33,6 +35,12 @@ type checker struct {
 	workspace func(name string) (dir string, build func(string, int))
 }
 
+// A checker can be reused across package selections. Validate its state
+// once at the entry to an operation and keep that selection for its duration.
+func (c *checker) selected() *source {
+	return guard.Ptr(c.src)
+}
+
 // TestMain can collect elapsed times without wrapping the Lean executable
 // or changing how failures, timeouts and worker shutdown are handled.
 var recordLeanTime = func(stage string, start time.Time) {}
@@ -52,7 +60,7 @@ func runCompiler(cmd *exec.Cmd, mod string, status int, object string) {
 	recordLeanTime(stage+".lean", start)
 	if err != nil {
 		var ex *exec.ExitError
-		if !errors.As(err, &ex) || ex.ExitCode() != 1 {
+		if !errors.As(err, &ex) || ex == nil || ex.ExitCode() != 1 {
 			status = failure
 		}
 		fail(status, token.Position{}, "lean %s: %v\n%s", mod, err, out)
@@ -89,9 +97,14 @@ func installLibrary(dir string) {
 // Clean checks use a separate directory for each theorem. Integration
 // tests can supply an isolated Lake workspace for each mutation.
 func (c *checker) proofWorkspace(name string) (string, func(string, int)) {
-	if c.workspace != nil {
-		return c.workspace(name)
+	workspace := c.workspace
+	if workspace == nil {
+		workspace = func(string) (string, func(string, int)) { return c.cleanWorkspace() }
 	}
+	return workspace(name)
+}
+
+func (c *checker) cleanWorkspace() (string, func(string, int)) {
 	if c.tmp == "" {
 		dir, err := os.MkdirTemp("", "go-verify-")
 		must(err)
@@ -120,14 +133,18 @@ func (c *checker) verifyInput(p *proofInput) {
 		return
 	}
 	a := p.a
+	name := guard.Ptr(a.binding).name
 	staged := "Proof.lean"
 	d := diagnose(func() {
-		if c.lake != nil && !p.legacy() {
+		if lake := c.lake; lake != nil && !p.legacy() {
 			staged = filepath.ToSlash(modulePath("", "Proof."+a.key, ".lean"))
-			c.lake.verify(p)
+			lake.verify(p)
 			return
 		}
-		dir, build := c.proofWorkspace(a.binding.name)
+		dir, build := c.proofWorkspace(name)
+		if build == nil {
+			guard.Reject("missing proof compiler")
+		}
 		generated := "Generated." + a.key
 		if p.legacy() {
 			generated = "Generated"
@@ -146,42 +163,50 @@ func (c *checker) verifyInput(p *proofInput) {
 		location := regexp.MustCompile(`(?:\.[/\\])*` + pattern)
 		detail := location.ReplaceAllStringFunc(d.text, func(string) string { return p.proof })
 		if c.automatic && d.status == unproved {
-			_, path := c.src.paths(a.binding.name)
+			s := c.selected()
+			_, path := s.paths(name)
 			command := "go-verify check"
-			if c.src.safety {
+			if s.safety {
 				command += " --safety"
 			}
-			command += " --func " + a.binding.name
-			if c.src.override != "" {
-				command += " --spec-dir " + shellQuote(c.src.override)
+			command += " --func " + name
+			if s.override != "" {
+				command += " --spec-dir " + shellQuote(s.override)
 			}
-			detail += "\nTo continue manually, edit " + path + " and run\n" + command + " " + shellQuote(c.src.path)
+			detail += "\nTo continue manually, edit " + path + " and run\n" + command + " " + shellQuote(s.path)
 		}
 		fail(d.status, token.Position{}, "%s\n%s", strings.Join(a.sites, "\n"), detail)
 	}
 }
 
 func (c *checker) check(name string) []string {
-	if c.visiting[name] {
+	guard.Depth()
+	visiting, checked := c.visiting, c.checked
+	if visiting == nil || checked == nil {
+		guard.Reject("no proof session selected")
+	}
+	if visiting[name] {
 		fail(unsupported, token.Position{}, "cyclic helper dependency at %s", name)
 	}
-	if out, ok := c.checked[name]; ok {
+	if out, ok := checked[name]; ok {
 		return out
 	}
-	c.visiting[name] = true
-	defer delete(c.visiting, name)
+	visiting[name] = true
+	defer delete(visiting, name)
 	var p *proofInput
-	if c.lake != nil {
-		p = c.lake.pending[moduleKey(c.src.root, c.src.path, name)]
+	if lake := c.lake; lake != nil {
+		s := c.selected()
+		p = lake.pending[moduleKey(s.root, s.path, name)]
 	}
 	if p == nil {
 		p = c.prepare(name)
 	}
 	c.verifyInput(p)
 	a := p.a
+	helpers := guard.Ptr(a.binding).spec.imports.helpers
 	var open []string
 	for _, dep := range a.deps {
-		if a.binding.spec.imports.helpers[dep.name] != nil {
+		if helpers[dep.name] != nil {
 			open = append(open, dep.name)
 			continue
 		}
@@ -199,17 +224,18 @@ func (c *checker) check(name string) []string {
 			open = append(open, dep.name+" via "+strings.Join(rest, ", "))
 		}
 	}
-	c.checked[name] = open
+	checked[name] = open
 	return open
 }
 
 func (c *checker) prepare(name string) *proofInput {
-	a := c.src.translate(name)
+	s := c.selected()
+	a := s.translate(name)
 	if c.automatic {
-		c.src.generateFiles(a)
+		s.generateFiles(a)
 		return &proofInput{a: a, proof: "go_auto (" + name + ")", user: proofTemplate(a.key)}
 	}
-	dir, proof := c.src.paths(name)
+	dir, proof := s.paths(name)
 	files := a.outputs()
 	for _, file := range files {
 		path := filepath.Join(dir, file.name)

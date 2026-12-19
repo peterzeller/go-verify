@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
@@ -23,8 +24,16 @@ const (
 	inconclusive
 )
 
-var statuses = []string{"VERIFIED", "UNPROVED", "CONDITIONAL", "UNSUPPORTED", "INVALID INPUT", "TOOL FAILURE", "INCONCLUSIVE"}
+var statuses = [inconclusive + 1]string{"VERIFIED", "UNPROVED", "CONDITIONAL", "UNSUPPORTED", "INVALID INPUT", "TOOL FAILURE", "INCONCLUSIVE"}
 
+func statusName(code int) string {
+	if code < 0 || code >= len(statuses) {
+		return statuses[failure]
+	}
+	return statuses[code]
+}
+
+//goverify:diagnostic
 type diagnostic struct {
 	status int
 	text   string
@@ -41,9 +50,12 @@ func fail(status int, pos token.Position, format string, args ...any) {
 func diagnose(fn func()) (d diagnostic) {
 	defer func() {
 		if r := recover(); r != nil {
-			var ok bool
-			d, ok = r.(diagnostic)
-			if !ok {
+			switch issue := r.(type) {
+			case diagnostic:
+				d = issue
+			case guard.Problem:
+				d = diagnostic{failure, issue.Error()}
+			default:
 				panic(r)
 			}
 		}
@@ -71,7 +83,11 @@ func run(args []string) int {
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	name := flags.String("func", "", "Go function or Type.Method")
 	override := flags.String("spec-dir", "", "exclusive directory for .goverify files")
-	var noCache bool
+	var noCache, runtimeCheck, listRuntime bool
+	if args[0] == "check" {
+		flags.BoolVar(&runtimeCheck, "runtime", false, "prove runtime safety and termination across linked packages")
+		flags.BoolVar(&listRuntime, "list", false, "list all selected bodies with --runtime")
+	}
 	if args[0] == "check" || args[0] == "prove" {
 		flags.BoolVar(&noCache, "no-cache", false, "check in fresh private directories without Lake")
 	}
@@ -88,17 +104,30 @@ func run(args []string) int {
 		flags.BoolVar(&test.strength, "strength", false, "probe alternative results and unexercised implications")
 		flags.DurationVar(&test.timeout, "timeout", 2*time.Second, "time limit per execution")
 	}
-	if flags.Parse(args[1:]) != nil || flags.NArg() > 1 || (*name == "" && flags.NArg() == 0) {
-		flags.Usage()
+	if flags.Parse(args[1:]) != nil || !runtimeCheck && flags.NArg() > 1 || (*name == "" && flags.NArg() == 0) {
+		fmt.Fprintf(flags.Output(), "Usage of %s:\n", flags.Name())
+		flags.PrintDefaults()
 		return invalid
 	}
 	// An empty selector must never turn a one-function command into a
 	// project run, particularly when the command executes Go code.
 	flags.Visit(func(f *flag.Flag) {
+		if f == nil || f.Value == nil {
+			guard.Reject("missing command-line flag")
+		}
 		if f.Value.String() == "" {
 			fail(invalid, token.Position{}, "--%s requires a value", f.Name)
 		}
 	})
+	if runtimeCheck {
+		if *name != "" || *override != "" || safety {
+			fail(invalid, token.Position{}, "--runtime checks linked packages without --func, --spec-dir or --safety")
+		}
+		return checkRuntime(flags.Args(), listRuntime)
+	}
+	if listRuntime {
+		fail(invalid, token.Position{}, "--list requires --runtime")
+	}
 	path := "."
 	if flags.NArg() == 1 {
 		if flags.Arg(0) == "" {
@@ -141,7 +170,7 @@ func run(args []string) int {
 	*name = src.canonical(*name)
 	code, open := v.execute(*name)
 	if v.command == "prove" || v.command == "check" {
-		fmt.Printf("%s %s.%s (Go int = %d bits)\n", statuses[code], src.pkg.Name(), *name, ir.WordBits)
+		fmt.Printf("%s %s.%s (Go int = %d bits)\n", statusName(code), src.pkg.Name(), *name, ir.WordBits)
 		src.showContract(src.bind(*name), open)
 		v.reportTrust()
 	} else if v.command == "generate" {
@@ -188,17 +217,18 @@ func (v *invocation) close() {
 // A traversal can share compiled Lean code. Proof results and dependency
 // chains are keyed by function name within a single package only.
 func (v *invocation) selectPackage(s *source) {
+	s = guard.Ptr(s)
 	s.safety = v.safety
 	v.src = s
-	if v.projects != nil {
-		l, seen := v.projects[s.root]
+	if projects := v.projects; projects != nil {
+		l, seen := projects[s.root]
 		if !seen {
 			var err error
 			l, err = openLake(s.root)
 			if err != nil {
 				fmt.Fprintln(os.Stderr, "Using clean checks, Lake cache unavailable:", err)
 			}
-			v.projects[s.root] = l
+			projects[s.root] = l
 			if l != nil {
 				l.setup()
 			}
@@ -214,7 +244,7 @@ func (v *invocation) execute(name string) (int, []string) {
 	case "test":
 		return v.testProperties(name), nil
 	case "generate":
-		v.src.generate(name)
+		v.selected().generate(name)
 		return verified, nil
 	}
 	open := v.check(name)
@@ -265,9 +295,15 @@ func main() {
 		}
 	}()
 	code := 0
-	d := diagnose(func() { code = run(os.Args[1:]) })
+	d := diagnose(func() {
+		args := os.Args
+		if len(args) > 0 {
+			args = args[1:]
+		}
+		code = run(args)
+	})
 	if d.status != 0 {
-		fmt.Fprintln(os.Stderr, statuses[d.status], d.text)
+		fmt.Fprintln(os.Stderr, statusName(d.status), d.text)
 		code = d.status
 	}
 	os.Exit(code)

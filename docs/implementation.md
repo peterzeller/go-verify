@@ -1,8 +1,14 @@
 # Architecture and Lean semantics
 
-Every function has one proof target, `theorem verified : TotalCorrect program`. **The property is defined in terms of execution.** For example, the proof of [MoveAll](../examples/values/proofs/MoveAll.lean) covers a terminating traversal of a slice, permission to read and write each element, and the final values of both fields of every point.
+In functional verification, every function has one proof target, `theorem verified : TotalCorrect program`. **The property is defined in terms of execution.** For example, the proof of [MoveAll](../examples/values/proofs/MoveAll.lean) covers a terminating traversal of a slice, permission to read and write each element, and the final values of both fields of every point.
 
 The theorem refers to the **translated** Go function. Lean checks the reasoning from the translation to the property. Faithful translation and the correspondence of the modeled operations to Go remain trusted.
+
+## Linked safety and termination
+
+The [runtime check](runtime.md#what-lean-checks) starts from the same package loader. It builds SSA with generic instantiation and selects the linked bodies in [internal/runtimecheck](../internal/runtimecheck). This translation retains safety-relevant operations, path conditions, calls, state transfers and loop progress. It forgets most functional results. The [runtime IR](../internal/ir/runtime.go) is emitted as [Lean data](../internal/lean/runtime.go).
+
+[Runtime.lean](../lean/Runtime.lean) defines the nondeterministic observation semantics as a `GV.Program`, proves a safety invariant for every reachable publication history, and proves strict descent for each child activation. It then derives the same `GV.TotalCorrect` theorem for the project model using the shared semantics. A fresh audit checks the theorem independently. The [trust boundary](runtime.md#trust-and-current-limits) includes the projection from Go executions to observation paths.
 
 ## Overview
 

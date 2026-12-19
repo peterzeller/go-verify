@@ -1,12 +1,13 @@
 package main
 
 import (
-	"go/scanner"
 	"go/token"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/peterzeller/go-verify/internal/guard"
 )
 
 // The DSL shares Go's lexical conventions. Expressions remain syntax until
@@ -22,11 +23,16 @@ type parser struct {
 	at   int
 }
 
-func (p *parser) cur() lexeme { return p.toks[p.at] }
+func (p *parser) cur() lexeme {
+	if p.at < 0 || p.at >= len(p.toks) {
+		fail(invalid, token.Position{}, "missing token at parser cursor")
+	}
+	return p.toks[p.at]
+}
 
 func (p *parser) pop() lexeme {
 	t := p.cur()
-	if t.text == "" {
+	if t.text == "" || p.at >= len(p.toks)-1 {
 		fail(invalid, t.pos, "unexpected end of specification")
 	}
 	p.at++
@@ -83,6 +89,12 @@ type expr struct {
 	predArg *typeRef
 }
 
+// A required operand is always present. A subslice may also have
+// omitted bounds, which are handled explicitly when producing Go syntax.
+func (x *expr) arg(i int) *expr {
+	return guard.Ptr(guard.At(x.args, i))
+}
+
 // The supported Go operators keep Go's precedence. Implication binds
 // below ||. Every binary operator associates to the left.
 var precedence = map[token.Token]int{
@@ -93,6 +105,7 @@ var precedence = map[token.Token]int{
 }
 
 func (p *parser) expression(minPrec int) *expr {
+	guard.Depth()
 	t := p.pop()
 	x := &expr{lexeme: t}
 	switch t.tok {
@@ -192,6 +205,7 @@ type typeRef struct {
 }
 
 func (p *parser) typeRef() *typeRef {
+	guard.Depth()
 	switch {
 	case p.eat("*"):
 		return &typeRef{pointer: true, elem: p.typeRef()}
@@ -278,12 +292,10 @@ func parseSpec(path string) *specFile {
 	if err != nil {
 		fail(invalid, token.Position{}, "contract %s: %v", path, err)
 	}
-	var sc scanner.Scanner
-	f := token.NewFileSet().AddFile(path, -1, len(data))
-	sc.Init(f, data, func(pos token.Position, msg string) { fail(invalid, pos, "%s", msg) }, 0)
-	p := scanTokens(&sc, f)
+	p := scanSpec(path, data)
 	p.want("package")
-	sf := &specFile{pkg: p.name().text, decls: map[string]*declaration{}}
+	decls := make(map[string]*declaration)
+	sf := &specFile{pkg: p.name().text, decls: decls}
 	for p.cur().text != "" {
 		if p.eat(";") {
 			continue
@@ -309,7 +321,7 @@ func parseSpec(path string) *specFile {
 				fail(invalid, pos, "expected exactly one named receiver")
 			}
 		}
-		d := &declaration{name: p.name(), assumes: map[string]token.Position{}}
+		d := &declaration{name: p.name()}
 		var qualifier string
 		if external && len(recv) == 0 {
 			qualifier = d.name.text
@@ -317,9 +329,9 @@ func parseSpec(path string) *specFile {
 			d.name = p.name()
 		}
 		if len(recv) == 1 {
-			base := recv[0].ref
+			base := guard.Ptr(recv[0].ref)
 			if base.pointer {
-				base = base.elem
+				base = guard.Ptr(base.elem)
 			}
 			if base.name == "" {
 				fail(invalid, d.name.pos, "expected receiver type T or *T")
@@ -336,10 +348,10 @@ func parseSpec(path string) *specFile {
 			fail(invalid, d.name.pos, "reserved builtin %s", d.name.text)
 		}
 		if !external {
-			if sf.decls[d.name.text] != nil {
+			if decls[d.name.text] != nil {
 				fail(invalid, d.name.pos, "duplicate declaration %s", d.name.text)
 			}
-			sf.decls[d.name.text] = d
+			decls[d.name.text] = d
 		}
 		d.params = p.params(isPred, nil)
 		if len(recv) == 1 {
@@ -383,19 +395,21 @@ func (p *parser) params(isPred bool, resultsOf *declaration) []param {
 	}
 	for !p.eat(")") {
 		var group []string
+		var last string
 		for {
 			n := p.name()
 			if names[n.text] || n.text == "result" || n.text == "completed" {
 				fail(invalid, n.pos, "reserved or duplicate %s %s", role, n.text)
 			}
 			names[n.text] = true
-			group = append(group, n.text)
+			last = n.text
+			group = append(group, last)
 			if !p.eat(",") {
 				break
 			}
 		}
 		if p.cur().text == ")" {
-			fail(invalid, p.cur().pos, "expected a type after %s name %s", role, group[len(group)-1])
+			fail(invalid, p.cur().pos, "expected a type after %s name %s", role, last)
 		}
 		pred := isPred && p.eat("pred")
 		if pred {
@@ -418,8 +432,16 @@ func (p *parser) params(isPred bool, resultsOf *declaration) []param {
 func (p *parser) clause(data []byte) (*expr, string) {
 	start := p.cur().pos.Offset
 	clause := p.expression(1)
-	end := p.toks[p.at-1]
-	return clause, string(data[start : end.pos.Offset+len(end.text)])
+	last := p.at - 1
+	if last < 0 || last >= len(p.toks) {
+		fail(invalid, clause.pos, "expected a nonempty clause")
+	}
+	end := p.toks[last]
+	stop := end.pos.Offset + len(end.text)
+	if start < 0 || stop < start || stop > len(data) {
+		fail(invalid, clause.pos, "invalid source span for clause")
+	}
+	return clause, string(data[start:stop])
 }
 
 func (p *parser) borrow(d *declaration, data []byte, pos token.Position) {
@@ -435,11 +457,15 @@ func (p *parser) borrow(d *declaration, data []byte, pos token.Position) {
 	p.want(")")
 	path := borrowPath{write: write, spelling: spelling}
 	if target.form == prefixExpr || target.form == subSliceExpr {
-		path.view, target = target, target.args[0]
+		path.view, target = target, target.arg(0)
 	}
-	for target.form == fieldExpr {
+	// A field selection consumes at least one token.
+	for range p.toks {
+		if target.form != fieldExpr {
+			break
+		}
 		path.fields = append(path.fields, target.text)
-		target = target.args[0]
+		target = target.arg(0)
 	}
 	slices.Reverse(path.fields)
 	if target.form != nameExpr {
@@ -467,6 +493,9 @@ func (p *parser) borrow(d *declaration, data []byte, pos token.Position) {
 }
 
 func (p *parser) contract(d *declaration, data []byte) {
+	assumptions := make(map[string]token.Position)
+	unreachable := make(map[string]token.Position)
+	d.assumes, d.unreachable = assumptions, unreachable
 	switch p.cur().text {
 	case "(":
 		d.results = p.params(false, d)
@@ -502,19 +531,16 @@ func (p *parser) contract(d *declaration, data []byte) {
 				a.text += "." + p.name().text
 			}
 			if t.text == "unreachable" {
-				if d.unreachable == nil {
-					d.unreachable = map[string]token.Position{}
-				}
-				if _, ok := d.unreachable[a.text]; ok {
+				if _, ok := unreachable[a.text]; ok {
 					fail(invalid, a.pos, "duplicate unreachable %s", a.text)
 				}
-				d.unreachable[a.text] = a.pos
+				unreachable[a.text] = a.pos
 				continue
 			}
-			if _, ok := d.assumes[a.text]; ok {
+			if _, ok := assumptions[a.text]; ok {
 				fail(invalid, a.pos, "duplicate assumption")
 			}
-			d.assumes[a.text] = a.pos
+			assumptions[a.text] = a.pos
 		case "loop":
 			d.loops = append(d.loops, p.loop(t.pos, data))
 		default:

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 	"golang.org/x/tools/go/packages"
 )
@@ -28,6 +29,10 @@ func loadPackages(dir string, recursive bool) []*packages.Package {
 	if recursive {
 		pattern = "./..."
 	}
+	return loadBuild(root, packages.LoadSyntax, []string{pattern})
+}
+
+func loadBuild(root string, mode packages.LoadMode, patterns []string) []*packages.Package {
 	arch := runtime.GOARCH
 	if strconv.IntSize != ir.WordBits {
 		arch = "amd64"
@@ -37,30 +42,37 @@ func loadPackages(dir string, recursive bool) []*packages.Package {
 	if !inModule(root) {
 		env = append(env, "GO111MODULE=off")
 	}
-	cfg := &packages.Config{Dir: root, Mode: packages.LoadSyntax, Env: env, BuildFlags: []string{"-buildvcs=false"}}
-	pkgs, err := packages.Load(cfg, pattern)
+	cfg := &packages.Config{Dir: root, Mode: mode, Env: env, BuildFlags: []string{"-buildvcs=false"}}
+	pkgs, err := packages.Load(cfg, patterns...)
 	if err != nil {
-		fail(invalid, token.Position{}, "loading %s: %v", dir, err)
+		fail(invalid, token.Position{}, "loading %s: %v", root, err)
 	}
 	if len(pkgs) == 0 {
-		fail(invalid, token.Position{}, "no Go packages in %s", dir)
+		fail(invalid, token.Position{}, "no Go packages in %s", root)
 	}
-	slices.SortFunc(pkgs, func(a, b *packages.Package) int { return cmp.Compare(a.PkgPath, b.PkgPath) })
+	slices.SortFunc(pkgs, func(a, b *packages.Package) int { return cmp.Compare(guard.Ptr(a).PkgPath, guard.Ptr(b).PkgPath) })
 	return pkgs
 }
 
 func inModule(dir string) bool {
+	_, ok := ancestor(dir, "go.mod", "go.work")
+	return ok
+}
+
+// Walk a cleaned absolute path, stopping when its parent is no shorter.
+func ancestor(dir string, names ...string) (string, bool) {
+	dir = filepath.Clean(dir)
 	for {
-		for _, name := range []string{"go.mod", "go.work"} {
+		for _, name := range names {
 			if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
-				return true
+				return dir, true
 			} else if !os.IsNotExist(err) {
 				must(err)
 			}
 		}
 		parent := filepath.Dir(dir)
-		if parent == dir {
-			return false
+		if len(parent) >= len(dir) {
+			return "", false
 		}
 		dir = parent
 	}
@@ -75,21 +87,26 @@ func load(path, override string) *source {
 }
 
 func packageSource(p *packages.Package, override string) *source {
+	p = guard.Ptr(p)
 	if len(p.Errors) > 0 {
 		fail(invalid, token.Position{}, "Go type checking: %s", p.Errors[0])
 	}
-	if p.IllTyped || p.Types == nil || p.TypesInfo == nil || len(p.Syntax) == 0 {
+	pkg, info, files, fs := p.Types, p.TypesInfo, p.Syntax, p.Fset
+	if p.IllTyped || pkg == nil || info == nil || fs == nil || len(files) == 0 {
 		fail(invalid, token.Position{}, "incomplete Go package %s", p.PkgPath)
 	}
-	if p.TypesSizes == nil || p.TypesSizes.Sizeof(types.Typ[types.Int])*8 != ir.WordBits {
+	if p.TypesSizes == nil || p.TypesSizes.Sizeof(guard.Predeclared(types.Int))*8 != ir.WordBits {
 		fail(failure, token.Position{}, "expected a %d-bit Go type checker", ir.WordBits)
 	}
 	s := &source{
-		pkg: p.Types, fs: p.Fset, info: *p.TypesInfo, files: p.Syntax,
+		pkg: pkg, fs: fs, info: *info, files: files,
 		path: p.Dir, root: moduleRoot(p.Dir), override: override, functions: map[string]*ast.FuncDecl{},
 		contracts: map[string]*specFile{},
 	}
 	for _, f := range s.files {
+		if f == nil {
+			fail(invalid, token.Position{}, "missing syntax tree in %s", p.PkgPath)
+		}
 		for _, decl := range f.Decls {
 			if fn, ok := decl.(*ast.FuncDecl); ok && ordinary(fn) {
 				s.functions[s.key(fn)] = fn
@@ -100,17 +117,18 @@ func packageSource(p *packages.Package, override string) *source {
 }
 
 func ordinary(fn *ast.FuncDecl) bool {
-	return fn.Name.Name != "_" && (fn.Recv != nil || fn.Name.Name != "init")
+	name := guard.Ptr(fn.Name).Name
+	return name != "_" && (fn.Recv != nil || name != "init")
 }
 
 func (s *source) displayName(fn *ast.FuncDecl) string {
-	name := fn.Name.Name
+	name := guard.Ptr(fn.Name).Name
 	if fn.Recv != nil {
-		sig := s.info.Defs[fn.Name].Type().(*types.Signature)
-		recv := types.TypeString(sig.Recv().Type(), types.RelativeTo(s.pkg))
+		sig := guard.Expect[types.Func](s.info.Defs[fn.Name]).Signature()
+		recv := types.TypeString(guard.Ptr(sig.Recv()).Type(), types.RelativeTo(s.pkg))
 		name = fmt.Sprintf("(%s).%s", recv, name)
 	}
-	if fn.Name.Name == "_" || (fn.Recv == nil && fn.Name.Name == "init") {
+	if !ordinary(fn) {
 		pos := s.pos(fn)
 		name = fmt.Sprintf("%s@%s:%d:%d", name, filepath.Base(pos.Filename), pos.Line, pos.Column)
 	}

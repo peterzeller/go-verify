@@ -64,3 +64,38 @@ func TestMinimizeKeepsEmptyDistinctFromNil(t *testing.T) {
 		t.Fatal("mutated original input")
 	}
 }
+
+func TestVisibleRange(t *testing.T) {
+	typ := types.NewSlice(types.Typ[types.Int])
+	params := types.NewTuple(types.NewVar(0, nil, "xs", typ))
+	g := &Generator{params: params}
+	xs := ir.Value{Node: ir.Input(0), Type: typ}
+	view := map[string]any{"backing": []any{3, 5, 7}, "offset": 1, "len": 2}
+	in := Case{"xs": view}
+	if got := g.visible(in, xs); len(got) != 2 || got[0] != 5 || got[1] != 7 {
+		t.Fatal(got)
+	}
+	for _, bad := range []map[string]any{
+		{"backing": []any{3}, "offset": 0, "len": -1},
+		{"backing": []any{3}, "offset": 1, "len": 1},
+		{"backing": []any{3}, "offset": 1, "len": int(^uint(0) >> 1)},
+		{"backing": []any{3}, "offset": -1, "len": 1},
+		{"backing": []any{3}, "offset": "0", "len": 1},
+		{"backing": true, "offset": 0, "len": 1},
+	} {
+		if got := g.visible(Case{"xs": bad}, xs); got != nil {
+			t.Errorf("%v returned %v", bad, got)
+		}
+	}
+}
+
+func TestMissingWorker(t *testing.T) {
+	if p, err := Start(nil); p != nil || err == nil {
+		t.Fatal("missing worker command accepted")
+	}
+	var p *Process
+	if err := p.Exchange(nil, nil, 0); err == nil {
+		t.Fatal("missing worker accepted")
+	}
+	p.Close()
+}

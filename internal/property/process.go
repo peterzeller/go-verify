@@ -61,19 +61,23 @@ func (a *Adapter) Build(tmp, dir, pkg, name string, files []string) (*exec.Cmd, 
 		return nil, err
 	}
 	for _, f := range entries {
-		if strings.HasSuffix(f.Name(), "_test.go") {
+		if f == nil {
+			return nil, fmt.Errorf("missing worker source")
+		}
+		filename := f.Name()
+		if strings.HasSuffix(filename, "_test.go") {
 			continue
 		}
-		data, err := runtimeFiles.ReadFile("worker/" + f.Name())
+		data, err := runtimeFiles.ReadFile("worker/" + filename)
 		if err != nil {
 			return nil, err
 		}
 		fs := token.NewFileSet()
-		src, err := parser.ParseFile(fs, f.Name(), data, 0)
+		src, err := parser.ParseFile(fs, filename, data, 0)
 		if err != nil {
 			return nil, err
 		}
-		if err = add("goverify_"+f.Name(), src, fs); err != nil {
+		if err = add("goverify_"+filename, src, fs); err != nil {
 			return nil, err
 		}
 	}
@@ -84,6 +88,9 @@ func (a *Adapter) Build(tmp, dir, pkg, name string, files []string) (*exec.Cmd, 
 	}
 	test.Decls = append(test.Decls, a.Test(name))
 	for _, imp := range a.imports {
+		if imp == nil {
+			return nil, fmt.Errorf("missing test import")
+		}
 		astutil.AddNamedImport(fs, test, imp.Name(), imp.Imported().Path())
 	}
 	if err = add("goverify_test.go", test, fs); err != nil {
@@ -123,6 +130,9 @@ type Process struct {
 }
 
 func Start(cmd *exec.Cmd) (*Process, error) {
+	if cmd == nil {
+		return nil, fmt.Errorf("missing worker command")
+	}
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -142,13 +152,20 @@ func Start(cmd *exec.Cmd) (*Process, error) {
 }
 
 func (p *Process) Close() {
+	if p == nil {
+		return
+	}
 	p.in.Close()
 	p.cmd.Process.Kill()
 	p.cmd.Wait()
 }
 
 func (p *Process) Exchange(req, response any, timeout time.Duration) error {
-	timer := time.AfterFunc(timeout, func() { p.cmd.Process.Kill() })
+	if p == nil || p.cmd == nil || p.cmd.Process == nil {
+		return fmt.Errorf("worker not started")
+	}
+	process := p.cmd.Process
+	timer := time.AfterFunc(timeout, func() { process.Kill() })
 	err := p.exchange(req, response)
 	if !timer.Stop() {
 		return context.DeadlineExceeded
@@ -159,8 +176,9 @@ func (p *Process) exchange(req, response any) error {
 	if err := p.send.Encode(req); err != nil {
 		return err
 	}
+	reader := p.out
 	for {
-		line, err := p.out.ReadString('\n')
+		line, err := reader.ReadString('\n')
 		if err != nil {
 			return fmt.Errorf("worker stopped: %w", err)
 		}

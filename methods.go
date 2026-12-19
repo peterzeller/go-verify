@@ -4,15 +4,17 @@ import (
 	"go/ast"
 	"go/types"
 	"slices"
+
+	"github.com/peterzeller/go-verify/internal/guard"
 )
 
 // Go permits only one method of a given name per receiver base type,
 // across both value and pointer receivers. Use this key throughout a package.
 func (s *source) key(fn *ast.FuncDecl) string {
 	if fn.Recv == nil {
-		return fn.Name.Name
+		return guard.Ptr(fn.Name).Name
 	}
-	return functionKey(s.info.Defs[fn.Name].(*types.Func))
+	return functionKey(guard.Expect[types.Func](s.info.Defs[fn.Name]))
 }
 
 func functionKey(fn *types.Func) string {
@@ -24,14 +26,14 @@ func functionKey(fn *types.Func) string {
 	if ptr, ok := base.(*types.Pointer); ok {
 		base = types.Unalias(ptr.Elem())
 	}
-	return base.(*types.Named).Obj().Name() + "." + fn.Name()
+	return guard.Expect[types.Named](base).Obj().Name() + "." + fn.Name()
 }
 
 // Also accept the receiver spelling printed in project reports.
 func (s *source) canonical(name string) string {
 	if s.functions[name] == nil {
 		for key, fn := range s.functions {
-			if fn.Recv != nil && s.displayName(fn) == s.pkg.Path()+"."+name {
+			if fn != nil && fn.Recv != nil && s.displayName(fn) == s.pkg.Path()+"."+name {
 				return key
 			}
 		}
@@ -58,6 +60,9 @@ func (v *valueBuilder) callee(c *ast.CallExpr) (string, []ast.Expr) {
 	case *ast.Ident:
 		obj = v.info.Uses[f]
 	case *ast.SelectorExpr:
+		if f == nil {
+			return "", nil
+		}
 		sel := v.info.Selections[f]
 		if sel == nil {
 			obj = v.info.Uses[f.Sel]
@@ -70,7 +75,7 @@ func (v *valueBuilder) callee(c *ast.CallExpr) (string, []ast.Expr) {
 		args = slices.Concat([]ast.Expr{f.X}, args)
 	}
 	fn, ok := obj.(*types.Func)
-	if !ok {
+	if !ok || fn == nil {
 		return "", nil
 	}
 	if fn.Pkg() != v.pkg {

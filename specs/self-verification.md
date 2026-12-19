@@ -2,6 +2,14 @@
 
 The goal is to run go-verify over its own Go implementation, show which functions are covered, and eventually prove that invoking the tool on arbitrary input cannot cause an unexpected Go runtime failure. Every accepted proof must establish termination. The [Lean proof policy](implementation-architecture.md#proof-dependencies) applies throughout.
 
+## Linked production check
+
+Run `go build -o go-verify .` and then `./go-verify check --runtime --list . ./internal/...`. [The runtime guide](../docs/runtime.md) describes the theorem, scope and trust assumptions. This is a linked safety and termination proof. The earlier checkpoints below measure the separate functional contract workflow.
+
+At this checkpoint the selection includes seven packages, 60 Go files, 550 declarations, 107 closures, seven package initializers and 147 generated bodies. The analysis found 429 loop headers. The [CI test](../runtime_test.go) checks the selected production files and declaration count independently on every run. The counts can grow as the implementation changes.
+
+The result is conditional on external operations and resource assumptions. The trusted Go translation supplies path and library facts. Reducing this trust requires independently checking the projection against the typed program and replacing the free library summaries with verified contracts. Continue functional verification separately for parser properties such as the exact token budget and preservation of the EOF sentinel.
+
 ## Baseline
 
 At the merge of PR #5, a scan of the non-test Go ASTs outside `examples/` found 193 declarations across five packages. These included 103 methods, of which 30 were empty marker methods. Of the 193, 66 contained loops, 41 used a switch, 40 used a type assertion or type switch, 33 used `append` and 21 called `panic`. The categories overlap. This is a starting point for prioritization. Recompute the denominator from the selected build on each run.
@@ -128,7 +136,7 @@ go build -o go-verify .
 
 The four verified root functions are `parser.cur`, `parser.pop`, `parser.eat` and `appendToken`. The internal count includes `worker.gvBool` and seven empty marker methods. `scanTokens` is conditional. `inModule` still needs a loop measure. Each unsupported function is counted once at its first diagnostic.
 
-## Next proof target
+## Next proof target\n\nThese steps concern the stronger functional scanner contract. The linked runtime checker already follows initial scanner ownership, exclusive access, source length agreement and the error path.
 
 1. Establish readiness and an initial bound from the source bytes and scanner initialization. Account for inserted semicolons, file updates, scanner errors and the diagnostic callback. A malformed specification can legitimately reach `fail`.
 2. Prove that normal return and deliberate diagnostic termination are the only possible outcomes of scanning. Keep unexpected runtime failures separate through recovery.

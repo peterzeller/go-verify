@@ -13,6 +13,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/lean"
 	"github.com/peterzeller/go-verify/internal/property"
 )
@@ -41,8 +42,9 @@ func compileRunner(dir string) {
 // Project tests are sequential. Each starts a fresh process for Main.lean
 // after closing the previous worker, sharing only the compiled evaluator.
 func (v *invocation) startModel(name string) *property.Process {
-	a := v.src.translate(name)
-	links := v.src.linkHelpers(a, map[string]bool{})
+	s := v.selected()
+	a := s.translate(name)
+	links := s.linkHelpers(a, map[string]bool{})
 	if v.runnerDir == "" {
 		dir, err := os.MkdirTemp("", "go-verify-model-")
 		must(err)
@@ -53,16 +55,18 @@ func (v *invocation) startModel(name string) *property.Process {
 }
 
 func (s *source) linkHelpers(a artifact, path map[string]bool) lean.Links {
-	name := a.binding.name
+	guard.Depth()
+	b := guard.Ptr(a.binding)
+	name := b.name
 	if path[name] {
-		fail(unsupported, s.pos(a.binding.fn), "recursive helper %s in concrete execution", name)
+		fail(unsupported, s.pos(b.goFunction()), "recursive helper %s in concrete execution", name)
 	}
 	path[name] = true
 	defer delete(path, name)
 	var links lean.Links
 	for _, d := range a.deps {
-		if a.binding.spec.imports.helpers[d.name] != nil {
-			fail(unsupported, s.pos(a.binding.fn), "no concrete Lean implementation for %s", d.name)
+		if b.spec.imports.helpers[d.name] != nil {
+			fail(unsupported, s.pos(b.goFunction()), "no concrete Lean implementation for %s", d.name)
 		}
 		helper := s.translate(d.name)
 		links = append(links, lean.Linked{Program: helper.program, Helpers: s.linkHelpers(helper, path)})
@@ -98,11 +102,12 @@ func runtimeCapacity(layout, need uint64) (uint64, bool) {
 	unit := reflect.TypeFor[byte]()
 	if layout&1 != 0 {
 		unit = reflect.TypeFor[*byte]()
-		if size%uint64(unit.Size()) != 0 {
-			return 0, false
-		}
 	}
-	elem := reflect.ArrayOf(int(size)/int(unit.Size()), unit)
+	unitSize := uint64(unit.Size())
+	if unitSize == 0 || size%unitSize != 0 {
+		return 0, false
+	}
+	elem := reflect.ArrayOf(int(size/unitSize), unit)
 	n := int(need - 1)
 	full := reflect.MakeSlice(reflect.SliceOf(elem), n, n)
 	return uint64(reflect.Append(full, reflect.Zero(elem)).Cap()), true
@@ -111,12 +116,16 @@ func runtimeCapacity(layout, need uint64) (uint64, bool) {
 func (t *testRun) compare(o *observation) {
 	// Replay the pure Lean run with the requested choices. Never rerun the
 	// target Go function or use its result to fill in the model's output.
-	choices := []uint64{0}
+	var choices []uint64
 	deadline := time.Now().Add(t.timeout)
-	for {
+	// Every replay starts from scratch. Bound the total work even if a
+	// malformed worker keeps requesting the same allocation.
+	const maxReplays = 4096
+	for replay := range maxReplays {
 		var m modelReply
 		start := time.Now()
-		err := t.leanWorker.Exchange(append(choices, o.Input...), &m, time.Until(deadline))
+		request := slices.Concat([]uint64{uint64(replay)}, choices, o.Input)
+		err := t.leanWorker.Exchange(request, &m, time.Until(deadline))
 		recordLeanTime("Model requests", start)
 		if errors.Is(err, context.DeadlineExceeded) {
 			fail(inconclusive, token.Position{}, "Lean execution timed out")
@@ -135,9 +144,9 @@ func (t *testRun) compare(o *observation) {
 			o.incomplete = "slice growth exceeds the differential probe budget"
 			return
 		}
-		choices[0]++
 		choices = append(choices, layout, need, capacity)
 	}
+	o.incomplete = "slice growth exceeds the differential replay budget"
 }
 
 func compareObservation(o *observation, m modelReply) {

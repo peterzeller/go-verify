@@ -89,7 +89,7 @@ Reading an observation requires a positive share. A write call takes full permis
 
 Lean checks that the loop terminates, each append has permission and space, the returned cursor starts at zero and the nonempty token slice ends in `token.EOF` with empty text. These facts supply the data conditions used by [the cursor proofs](methods.md#advancing-the-parser). A subsequent call still has to establish the required receiver and slice borrows.
 
-The caller supplies an initialized scanner, a non-nil file and the two borrows. Scanning the remaining input must be error-free and take fewer than 16,777,216 non-EOF calls. The proof uses three external assumptions.
+The caller supplies an initialized scanner, a non-nil file and the two borrows. The error handler must return normally. The remaining scan must take fewer than 16,777,216 non-EOF calls. The proof uses three external assumptions.
 
 | Operation | Assumption used in the proof |
 | --- | --- |
@@ -99,4 +99,6 @@ The caller supplies an initialized scanner, a non-nil file and the two borrows. 
 
 The loop maintains `mathInt(len(p.toks)) + mathInt(sc.Remaining) < 16777216`. Skipping an inserted semicolon decreases the count without extending the buffer. Keeping a non-EOF token increases the length by one and decreases the count by at least one. EOF consumes the reserved final slot and exits. A 64-byte `lexeme` makes this bound sufficient for the [1 GiB allocation limit](values.md#slice-construction-and-growth). Changing strict progress to `<=` leaves the termination proof open.
 
-This result leaves scanner initialization, error callbacks, the initial count bound and exact token and position fidelity outside the proof. The rest of `parseSpec` still requires separate verification. Native property testing cannot synthesize opaque inputs. Differential testing needs executable Lean bodies for all calls, so it reports imported contracts as unsupported. [Regression tests](../external_test.go) also run the real Go scanner on empty input, punctuation, comments, explicit and inserted semicolons and a malformed file.
+[`scanSpec`](../scan.go) uses the source length for both the token file and scanner input. It rejects files larger than 16,777,214 bytes. This leaves space for one inserted semicolon at EOF and the EOF token itself, assuming the scanner emits at most one other token per byte. The error callback records the first error, including errors detected by `Init`. After scanning, `scanSpec` reports that error before any parser action. The `scanTokens` theorem alone does not check initialization, the callback, the initial count bound or exact token and position fidelity.
+
+Native property testing cannot synthesize opaque inputs. Differential testing needs executable Lean bodies for all calls, so it reports imported contracts as unsupported. [Regression tests](../external_test.go) also run the real Go scanner on empty input, punctuation, comments, explicit and inserted semicolons and a malformed file.

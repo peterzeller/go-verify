@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gofrs/flock"
+	"github.com/peterzeller/go-verify/internal/guard"
 )
 
 //go:embed lean/check.toml
@@ -111,7 +112,7 @@ func (l *lakeProject) build(mod string, keys []string, probe bool) (string, erro
 func (l *lakeProject) buildPending() {
 	var keys []string
 	for k, input := range l.pending {
-		if !input.legacy() {
+		if !guard.Ptr(input).legacy() {
 			keys = append(keys, k)
 		}
 	}
@@ -124,7 +125,7 @@ func (l *lakeProject) buildPending() {
 			return false
 		}
 		for _, k := range group {
-			l.pending[k].ready = true
+			guard.Ptr(l.pending[k]).ready = true
 		}
 		return true
 	}
@@ -150,7 +151,7 @@ func (l *lakeProject) verify(input *proofInput) {
 	// A broken translator, library or tool must never count as an unproved
 	// helper whose specification could be assumed.
 	var exit *exec.ExitError
-	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+	if !errors.As(err, &exit) || exit == nil || exit.ExitCode() != 1 {
 		fail(failure, token.Position{}, "lake build: %v\n%s", err, out)
 	}
 	if log, genErr := l.build("Generated", keys, false); genErr != nil {

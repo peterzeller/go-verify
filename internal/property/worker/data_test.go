@@ -28,3 +28,16 @@ func TestNestedSliceAllocation(t *testing.T) {
 		})
 	}
 }
+
+func TestInterfaceKeys(t *testing.T) {
+	m := map[any]int{nil: 1, "value": 2}
+	if !gvHas(m, nil) || !gvHas(m, any("value")) || gvHas(m, any(42)) {
+		t.Fatal("presence disagrees with a Go map lookup")
+	}
+	defer func() {
+		if issue, ok := recover().(gvProblem); !ok || issue != "incomparable map key" {
+			t.Fatalf("want an explicit diagnostic for a slice key, got %v", issue)
+		}
+	}()
+	gvHas(m, any([]int{1}))
+}

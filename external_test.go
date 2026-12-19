@@ -175,6 +175,27 @@ func TestScanTokens(t *testing.T) {
 	expect(t, invalid, "illegal character", func() { parseSpec(filepath.Join(dir, "broken.goverify")) })
 }
 
+func TestScanSpecBoundaries(t *testing.T) {
+	for _, tc := range []struct{ name, input, issue string }{
+		{"initial byte", "\xff@", "illegal UTF-8 encoding"},
+		{"first scan", "@\x00", "illegal character NUL"},
+		{"later scan", "package p\nx /*", "comment not terminated"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			expect(t, invalid, tc.issue, func() { scanSpec(tc.name, []byte(tc.input)) })
+		})
+	}
+	data := make([]byte, maxSpecBytes+1)
+	expect(t, invalid, "byte limit", func() { scanSpec("too large", data) })
+	for i := range data {
+		data[i] = ' '
+	}
+	p := scanSpec("at limit", data[:maxSpecBytes])
+	if len(p.toks) != 1 || p.cur().tok != token.EOF {
+		t.Fatal("expected only the EOF sentinel")
+	}
+}
+
 func TestExternalProofs(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Lean integration")

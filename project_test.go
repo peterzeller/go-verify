@@ -190,7 +190,9 @@ func TestProjectSafetyProofs(t *testing.T) {
 	root := filepath.Join(module, "internal/property/worker")
 	write(filepath.Join(module, "go.mod"), "module example.org/safety\n\ngo 1.24.4\n")
 	// Exercise the real worker without creating proofs in the source tree.
-	write(filepath.Join(root, "data.go"), contents(t, "internal/property/worker/data.go"))
+	for _, name := range []string{"check.go", "data.go", "run.go"} {
+		write(filepath.Join(root, name), contents(t, filepath.Join("internal/property/worker", name)))
+	}
 	write(filepath.Join(root, "proofs/gvBool.lean"), contents(t, "internal/property/worker/proofs/gvBool.lean"))
 	write(filepath.Join(root, "bad/bad.go"), `package bad
 func gvBool(xs []int) int { return xs[0] }

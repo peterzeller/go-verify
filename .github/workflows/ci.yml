@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [buffers, execution, control, remaining]
+        suite: [buffers, execution, control, runtime, remaining]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -67,11 +67,13 @@ jobs:
           buffers='Test(AllocationProofs|OwnershipProofs|UnsafeValues|ProofSurvivesGoEdits)'
           execution='Test(DifferentialExamples|ValueExamples)'
           control='Test(ParserAdvanceProofs|FlowProofs|EndToEnd|ExternalProofs|LakeProject)'
+          runtime='Test(SelfVerification|Runtime(Proofs|Mutations|MissingPackage|Input))'
           case "$SUITE" in
             buffers)   filter=(-run "^$buffers$") ;;
             execution) filter=(-run "^$execution$") ;;
             control)   filter=(-run "^$control$") ;;
-            remaining) filter=(-skip "^($buffers|$execution|$control)$") ;;
+            runtime)   filter=(-run "^$runtime$") ;;
+            remaining) filter=(-skip "^($buffers|$execution|$control|$runtime)$") ;;
             *) exit 1 ;;
           esac
           GOVERIFY_TIMINGS="$GITHUB_STEP_SUMMARY" go test -count=1 -timeout 30m -v "${filter[@]}" ./...

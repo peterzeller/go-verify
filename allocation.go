@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"go/types"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
@@ -24,6 +25,7 @@ func builtinCall(info *types.Info, x ast.Expr) (*ast.CallExpr, string) {
 // Go's allocator rounds pointer-containing objects differently. Describe
 // the element layout independently of the machine running the verifier.
 func scanned(t types.Type) bool {
+	guard.Depth()
 	if record, ok := t.Underlying().(*types.Struct); ok {
 		for f := range record.Fields() {
 			if scanned(f.Type()) {
@@ -35,7 +37,11 @@ func scanned(t types.Type) bool {
 }
 
 func (v *valueBuilder) allocation(c *ast.CallExpr, elem types.Type) ir.Allocation {
-	size := types.SizesFor("gc", "amd64").Sizeof(elem)
+	sizes := types.SizesFor("gc", "amd64")
+	if sizes == nil {
+		guard.Reject("missing 64-bit Go layout")
+	}
+	size := sizes.Sizeof(elem)
 	if size <= 0 || size > 1<<30 {
 		v.reject(c, "slice allocation requires nonzero-sized elements of at most 1 GiB")
 	}
@@ -43,17 +49,20 @@ func (v *valueBuilder) allocation(c *ast.CallExpr, elem types.Type) ir.Allocatio
 	if scanned(elem) {
 		layout++
 	}
-	return ir.Allocation{Layout: layout, Limit: (1 << 30) / uint(size)}
+	return ir.Allocation{Layout: layout, Limit: uint((1 << 30) / size)}
 }
 
 // Only descriptor copies and two-index reslicings retain a known origin.
 func sliceOrigin(info *types.Info, x ast.Expr) types.Object {
-	for {
+	for range guard.MaxNesting {
 		switch e := ast.Unparen(x).(type) {
 		case *ast.SliceExpr:
 			x = e.X
 		case *ast.Ident:
 			obj := info.ObjectOf(e)
+			if obj == nil {
+				return nil
+			}
 			if _, ok := obj.Type().Underlying().(*types.Slice); ok {
 				return obj
 			}
@@ -62,6 +71,8 @@ func sliceOrigin(info *types.Info, x ast.Expr) types.Object {
 			return nil
 		}
 	}
+	guard.Reject("slice nesting limit exceeded")
+	return nil
 }
 
 func rebase(view, storage ir.Value) ir.Value {
@@ -70,7 +81,7 @@ func rebase(view, storage ir.Value) ir.Value {
 
 // An alias stores its descriptor once, even when its bounds involve locals
 // that later change. All snapshots of the backing flow through the root.
-func (v *valueBuilder) view(obj types.Object, env valueEnv) ir.Value {
+func (v *valueBuilder) view(obj types.Object, env *valueEnv) ir.Value {
 	if v.aliases[obj] {
 		return rebase(env.values[obj], env.values[v.writable])
 	}
@@ -80,9 +91,9 @@ func (v *valueBuilder) view(obj types.Object, env valueEnv) ir.Value {
 // Only a direct declaration, assignment or return can consume a newly
 // allocated buffer. A local has a single owner. A borrowed slice can grow
 // on return, when no subsequent statement can observe a stale alias.
-func (v *valueBuilder) bufferOp(dst ast.Expr, op token.Token, e ast.Expr, env valueEnv, next func() ir.Cmd) (ir.Cmd, bool) {
+func (v *valueBuilder) bufferOp(dst ast.Expr, op token.Token, e ast.Expr, env *valueEnv, next func() ir.Cmd) (ir.Cmd, bool) {
 	if op == token.DEFINE && emptyRecord(v.info, e) {
-		obj := v.info.Defs[dst.(*ast.Ident)]
+		obj := v.declared(guard.Expect[ast.Ident](dst))
 		checkDataType(obj.Type(), v.position(e), true)
 		v.registerBuffers(obj)
 		if v.buffers[obj] != nil {
@@ -103,14 +114,14 @@ func (v *valueBuilder) bufferOp(dst ast.Expr, op token.Token, e ast.Expr, env va
 	}
 	if p := v.requireLive(e, env); p != nil {
 		v.allowed[ast.Unparen(e)] = true
-		if id, ok := dst.(*ast.Ident); ok && id.Name == "_" {
+		if id, ok := dst.(*ast.Ident); ok && id != nil && id.Name == "_" {
 			return v.bind(env, nil, p.value(env), next), true
 		}
 		return v.moveBuffer(dst, op, p, p.value(env), env, next), true
 	}
 	if op == token.DEFINE && v.writable != nil {
 		if src := sliceOrigin(v.info, e); src == v.writable || v.aliases[src] {
-			obj := v.info.Defs[dst.(*ast.Ident)]
+			obj := v.info.Defs[guard.Expect[ast.Ident](dst)]
 			if obj != nil {
 				value := v.expr(e, env)
 				v.aliases[obj] = true
@@ -119,10 +130,13 @@ func (v *valueBuilder) bufferOp(dst ast.Expr, op token.Token, e ast.Expr, env va
 		}
 	}
 	c, name := builtinCall(v.info, e)
-	if name != "make" && name != "append" {
+	if c == nil || name != "make" && name != "append" {
 		return v.bufferCall(dst, op, e, env, next)
 	}
 	t := v.info.TypeOf(c)
+	if t == nil {
+		v.reject(c, "expected typed allocation")
+	}
 	sl, ok := t.Underlying().(*types.Slice)
 	if !ok {
 		v.reject(c, "only slice allocation is supported")
@@ -131,22 +145,26 @@ func (v *valueBuilder) bufferOp(dst ast.Expr, op token.Token, e ast.Expr, env va
 	alloc := v.allocation(c, sl.Elem())
 	var source *bufferPlace
 	var rhs ir.ValueNode
+	args := c.Args
 	switch name {
 	case "make":
-		makeSlice := ir.MakeSlice{Allocation: alloc, Site: v.fresh(), Length: v.expr(c.Args[1], env)}
-		if len(c.Args) == 3 {
-			cap := v.expr(c.Args[2], env)
+		if len(args) < 2 || len(args) > 3 {
+			v.reject(c, "expected make([]T, length[, capacity])")
+		}
+		makeSlice := ir.MakeSlice{Allocation: alloc, Site: v.fresh(), Length: v.expr(args[1], env)}
+		if len(args) == 3 {
+			cap := v.expr(args[2], env)
 			makeSlice.Capacity = &cap
 		}
 		rhs = makeSlice
 	case "append":
-		if len(c.Args) != 2 || c.Ellipsis.IsValid() {
+		if len(args) != 2 || c.Ellipsis.IsValid() {
 			v.reject(c, "expected append(slice, element)")
 		}
-		src := ast.Unparen(c.Args[0])
+		src := ast.Unparen(args[0])
 		source = v.requireLive(src, env)
 		root := v.expr(src, env)
-		elem := v.expr(c.Args[1], env)
+		elem := v.expr(args[1], env)
 		if id, ok := src.(*ast.Ident); ok && v.writable != nil && v.info.ObjectOf(id) == v.writable && dst == nil {
 			obj := v.writable
 			// Evaluate the element before changing the caller's backing.
@@ -182,7 +200,7 @@ func (v *valueBuilder) checkBufferUses() {
 			v.reject(e, "possible alias of local slice buffer")
 		}
 	}
-	ast.Inspect(v.fn.Body, func(n ast.Node) bool {
+	ast.Inspect(v.goFunction().Body, func(n ast.Node) bool {
 		switch x := n.(type) {
 		case *ast.BinaryExpr:
 			if v.info.Types[x.X].IsNil() {
@@ -194,7 +212,7 @@ func (v *valueBuilder) checkBufferUses() {
 		case *ast.IndexExpr:
 			allow(x.X)
 		case *ast.SelectorExpr:
-			if sel := v.info.Selections[x]; sel != nil && sel.Kind() == types.FieldVal {
+			if sel := v.info.Selections[x]; x != nil && sel != nil && sel.Kind() == types.FieldVal {
 				allow(x.X)
 				check(x)
 			}
@@ -207,7 +225,7 @@ func (v *valueBuilder) checkBufferUses() {
 		case *ast.CallExpr:
 			switch _, name := builtinCall(v.info, x); name {
 			case "len", "cap", "append":
-				allow(x.Args[0])
+				allow(guard.At(x.Args, 0))
 			}
 		case *ast.Ident:
 			check(x)

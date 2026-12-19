@@ -10,6 +10,7 @@ import (
 	"go/types"
 	"strconv"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
@@ -30,7 +31,7 @@ type Adapter struct {
 	imports      []*types.PkgName
 }
 
-var id = ast.NewIdent
+func id(name string) *ast.Ident { return ast.NewIdent(name) }
 
 func lit(s string) ast.Expr                         { return &ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(s)} }
 func num(n int) ast.Expr                            { return &ast.BasicLit{Kind: token.INT, Value: strconv.Itoa(n)} }
@@ -55,6 +56,7 @@ func predicate(body ast.Expr, args ...*ast.Field) ast.Expr {
 }
 
 func (a *Adapter) goType(t types.Type) ast.Expr {
+	guard.Depth()
 	switch u := types.Unalias(t).(type) {
 	case *types.Basic:
 		return id(u.Name())
@@ -78,7 +80,7 @@ func (a *Adapter) goType(t types.Type) ast.Expr {
 	case *types.Map:
 		return &ast.MapType{Key: a.goType(u.Key()), Value: a.goType(u.Elem())}
 	}
-	panic(fmt.Sprintf("unexpected contract type %v", t))
+	panic(guard.Problem(fmt.Sprintf("unexpected contract type %v", t)))
 }
 
 // Imports are file-scoped. The generated test has its own aliases,
@@ -88,12 +90,17 @@ func (a *Adapter) qualifier(pkg *types.Package) string {
 		return "testing"
 	}
 	for _, imp := range a.imports {
-		if imp.Imported() == pkg {
+		if imp != nil && imp.Imported() == pkg {
 			return imp.Name()
 		}
 	}
 	name := fmt.Sprintf("gvImported%d", len(a.imports))
-	for a.Package.Scope().Lookup(name) != nil {
+	// At most one clash for each name in the package scope.
+	scope := a.Package.Scope()
+	for range scope.Len() {
+		if scope.Lookup(name) == nil {
+			break
+		}
 		name += "_"
 	}
 	a.imports = append(a.imports, types.NewPkgName(token.NoPos, a.Package, name, pkg))
@@ -101,32 +108,49 @@ func (a *Adapter) qualifier(pkg *types.Package) string {
 }
 
 func literal(t types.Type, c constant.Value) ast.Expr {
+	if c == nil {
+		guard.Reject("missing property test literal")
+	}
 	switch c.Kind() {
 	case constant.Bool:
 		return id(c.ExactString())
 	case constant.String:
 		return lit(constant.StringVal(c))
 	case constant.Complex:
-		return invoke("complex", literal(t, constant.Real(c)), literal(t, constant.Imag(c)))
-	case constant.Float:
-		if constant.Sign(c) < 0 {
-			return &ast.UnaryExpr{Op: token.SUB, X: literal(t, constant.UnaryOp(token.SUB, c, 0))}
-		}
-		f, _ := constant.Float64Val(c)
-		if k := t.Underlying().(*types.Basic).Kind(); k == types.Float32 || k == types.Complex64 {
-			single, _ := constant.Float32Val(c)
-			f = float64(single)
-		}
-		return &ast.BasicLit{Kind: token.FLOAT, Value: strconv.FormatFloat(f, 'x', -1, 64)}
+		return invoke("complex", number(t, constant.Real(c)), number(t, constant.Imag(c)))
 	default:
-		if constant.Sign(c) < 0 {
-			return &ast.UnaryExpr{Op: token.SUB, X: literal(t, constant.UnaryOp(token.SUB, c, 0))}
-		}
-		return &ast.BasicLit{Kind: token.INT, Value: c.ExactString()}
+		return number(t, c)
 	}
 }
 
+func number(t types.Type, c constant.Value) ast.Expr {
+	if c == nil {
+		guard.Reject("missing numeric literal")
+	}
+	negative := constant.Sign(c) < 0
+	if negative {
+		c = constant.UnaryOp(token.SUB, c, 0)
+	}
+	if c == nil {
+		guard.Reject("invalid numeric literal")
+	}
+	lit := &ast.BasicLit{Kind: token.INT, Value: c.ExactString()}
+	if c.Kind() == constant.Float {
+		f, _ := constant.Float64Val(c)
+		if k := guard.Basic(t).Kind(); k == types.Float32 || k == types.Complex64 {
+			single, _ := constant.Float32Val(c)
+			f = float64(single)
+		}
+		lit = &ast.BasicLit{Kind: token.FLOAT, Value: strconv.FormatFloat(f, 'x', -1, 64)}
+	}
+	if negative {
+		return &ast.UnaryExpr{Op: token.SUB, X: lit}
+	}
+	return lit
+}
+
 func (a *Adapter) expression(v ir.Value) ast.Expr {
+	guard.Depth()
 	e := a.expression
 	g := id("gv")
 	switch x := v.Node.(type) {
@@ -165,7 +189,7 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 			}
 			return a.typed("final", v.Type)
 		}
-		field := x.X.Type.Underlying().(*types.Struct).Field(x.Field)
+		field := guard.Field(x.X.Type, x.Field)
 		return &ast.SelectorExpr{X: e(x.X), Sel: id(field.Name())}
 	case ir.Deref:
 		return &ast.StarExpr{X: e(x.Root)}
@@ -190,7 +214,7 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 		}
 		switch x.Op {
 		case ir.IsNil:
-			return &ast.BinaryExpr{X: args[0], Op: token.EQL, Y: id("nil")}
+			return &ast.BinaryExpr{X: guard.At(args, 0), Op: token.EQL, Y: id("nil")}
 		case ir.Convert:
 			return call(a.goType(v.Type), args...)
 		}
@@ -199,7 +223,11 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 	case ir.Mathematical:
 		return invoke("gvBig", e(x.X))
 	case ir.Number:
-		return invoke("gvBig", lit(x.N.ExactString()))
+		n := x.N
+		if n == nil {
+			guard.Reject("missing mathematical literal")
+		}
+		return invoke("gvBig", lit(n.ExactString()))
 	case ir.MathBinary:
 		name := "gvMath"
 		if x.Op.Precedence() == token.EQL.Precedence() {
@@ -217,7 +245,7 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 		if x.Indices {
 			idx, elem = bound, "_"
 		}
-		body := predicate(e(x.Body), param(idx, id("int")), param(elem, a.goType(x.Slice.Type.Underlying().(*types.Slice).Elem())))
+		body := predicate(e(x.Body), param(idx, id("int")), param(elem, a.goType(guard.Expect[types.Slice](guard.Underlying(x.Slice.Type)).Elem())))
 		return invoke("gvQuant", g, lit(x.Pos.String()), lit(x.Name), id(strconv.FormatBool(x.All)), id(strconv.FormatBool(x.Indices)), sl, invoke("gvCount", n), body)
 	case ir.ForallPred:
 		// Never weaken a partially executable formula by substituting true.
@@ -225,7 +253,7 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 		a.higher = true
 		return id("false")
 	}
-	panic(fmt.Sprintf("unexpected contract node %T", v.Node))
+	panic(guard.Problem(fmt.Sprintf("unexpected contract node %T", v.Node)))
 }
 
 func (a *Adapter) Test(name string) *ast.FuncDecl {
@@ -240,12 +268,11 @@ func (a *Adapter) Test(name string) *ast.FuncDecl {
 	checks := &ast.CompositeLit{Type: &ast.ArrayType{Elt: id("gvClause")}}
 	for i, c := range a.Clauses {
 		a.higher = false
-		start, imports := len(a.Implications), len(a.imports)
+		implications, imports := a.Implications, a.imports
 		body := a.expression(c.Value)
 		if a.higher {
 			a.Skipped = append(a.Skipped, i)
-			a.Implications = a.Implications[:start]
-			a.imports = a.imports[:imports]
+			a.Implications, a.imports = implications, imports
 			continue
 		}
 		check := predicate(body, param("gv", &ast.StarExpr{X: id("gvTrace")}), param("inputs", &ast.ArrayType{Elt: id("any")}), param("final", id("any")), param("out", id("any")))
@@ -260,7 +287,7 @@ func (a *Adapter) Test(name string) *ast.FuncDecl {
 	write := &ast.CompositeLit{Type: id("gvWrite"), Elts: []ast.Expr{num(a.Contract.WriteParam()), id(strconv.FormatBool(visible))}}
 	var target ast.Expr = id(name)
 	if method := a.Contract.Method; method != nil {
-		target = &ast.SelectorExpr{X: &ast.ParenExpr{X: a.goType(params.At(0).Type())}, Sel: id(method.Name())}
+		target = &ast.SelectorExpr{X: &ast.ParenExpr{X: a.goType(guard.Var(params, 0).Type())}, Sel: id(method.Name())}
 	}
 	run := invoke("gvRun", target, names, write, checks)
 	return &ast.FuncDecl{Name: id("TestGoVerifyProperties"), Type: signature(nil, param("_", &ast.StarExpr{X: &ast.SelectorExpr{X: id("testing"), Sel: id("T")}})), Body: &ast.BlockStmt{List: append(a.fieldAccessors(), &ast.ExprStmt{X: run})}}
@@ -273,12 +300,13 @@ func (a *Adapter) fieldAccessors() []ast.Stmt {
 	seen := map[types.Type]bool{}
 	var visit func(types.Type)
 	visit = func(t types.Type) {
+		guard.Depth()
 		t = types.Unalias(t)
 		if seen[t] {
 			return
 		}
 		seen[t] = true
-		switch u := t.Underlying().(type) {
+		switch u := guard.Underlying(t).(type) {
 		case *types.Pointer:
 			visit(u.Elem())
 		case *types.Slice:

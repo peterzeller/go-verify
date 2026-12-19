@@ -770,6 +770,11 @@ theorem indexMember {α : Type} {f : Nat → α} {x : α} {n i : Nat}
 theorem nextIndex {i : Int} {n : Nat} (hBound : i < ↑n)
     (hBefore : i.toNat ≠ n - 1) : i + 1 < ↑n := by omega
 
+theorem beforeLast {i : Int} {n : Nat} (hBound : i < ↑n)
+    (hBefore : i.toNat ≠ n - 1) : i < ↑n - 1 := by
+  have hNext : i + 1 < ↑n := nextIndex hBound hBefore
+  omega
+
 -- A witness also proves that the result inherits every common predicate.
 theorem indexPredicate {α : Type} {f : Nat → α} {x : α} {n : Nat} {P : α → Prop}
     (h : ∃ j, j < n ∧ f j = x) : (∃ j, j < n ∧ ¬ P (f j)) ∨ P x := by
@@ -982,6 +987,7 @@ macro "go_auto " prog:term : tactic => `(tactic| (
         (first | assumption | rfl); omega)
     | (apply GV.Automation.indexPredicate; exact ⟨0, by omega, rfl⟩)
     | (apply GV.Automation.nextIndex; omega; intro hLast; simp only [hLast] at *; contradiction)
+    | (apply GV.Automation.beforeLast; omega; intro hLast; simp only [hLast] at *; contradiction)
     | (apply GV.Automation.borrowStart; assumption; omega)
     | (apply GV.Automation.writeStart; assumption; omega)
     | (apply BitVec.eq_of_toInt_eq

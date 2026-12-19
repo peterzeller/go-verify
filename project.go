@@ -4,13 +4,13 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
-	"iter"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
@@ -18,9 +18,10 @@ import (
 // replaced by an implicit one after a rename or a move between files.
 func (s *source) validateSpecs() {
 	for _, file := range s.files {
+		file = guard.Ptr(file)
 		sf := s.specFor(file)
 		for _, name := range slices.Sorted(maps.Keys(sf.decls)) {
-			d := sf.decls[name]
+			d := guard.Ptr(sf.decls[name])
 			if d.body != nil {
 				continue
 			}
@@ -40,6 +41,9 @@ func (s *source) validateSpecs() {
 	}
 	must(err)
 	for _, entry := range entries {
+		if entry == nil {
+			guard.Reject("missing directory entry")
+		}
 		base, ok := strings.CutSuffix(entry.Name(), ".goverify")
 		if !ok || base == "" || entry.IsDir() {
 			continue
@@ -53,11 +57,20 @@ func (s *source) validateSpecs() {
 	}
 }
 
+type outcomes [inconclusive + 1]int
+
+func (o *outcomes) count(code int) {
+	if code < 0 || code >= len(o) {
+		guard.Reject("unknown status %d", code)
+	}
+	o[code]++
+}
+
 type coverage struct {
 	packages, packageErrors int
 	selected, unspecified   int
-	counts                  [inconclusive + 1]int
-	errors                  [inconclusive + 1]int
+	counts                  outcomes
+	errors                  outcomes
 }
 
 func (v *invocation) project(path string, recursive bool, override string) int {
@@ -73,7 +86,9 @@ func (v *invocation) project(path string, recursive bool, override string) int {
 	// Stage all proof inputs before invoking Lake so an unchanged multi-package
 	// project needs just one build. Report outcomes in package/source order.
 	var staged []*source
-	for _, pkg := range pkgs {
+	for _, p := range pkgs {
+		pkg := guard.Ptr(p)
+		path := pkg.PkgPath
 		d := diagnose(func() {
 			s := packageSource(pkg, override)
 			if override != "" {
@@ -92,8 +107,8 @@ func (v *invocation) project(path string, recursive bool, override string) int {
 		})
 		if d.status != 0 {
 			totals.packageErrors++
-			fmt.Println(statuses[d.status], pkg.PkgPath, d.text)
-			totals.errors[d.status]++
+			fmt.Println(statusName(d.status), path, d.text)
+			totals.errors.count(d.status)
 		}
 	}
 	for _, l := range v.projects {
@@ -109,61 +124,61 @@ func (v *invocation) project(path string, recursive bool, override string) int {
 }
 
 // Use exactly the same declarations for batching and for the final report.
-func (s *source) declarations() iter.Seq2[*ast.FuncDecl, bool] {
-	return func(yield func(*ast.FuncDecl, bool) bool) {
-		for _, file := range s.files {
-			sf := s.specFor(file)
-			for _, decl := range file.Decls {
-				fn, ok := decl.(*ast.FuncDecl)
-				if !ok {
-					continue
-				}
-				spec := sf.decls[s.key(fn)]
-				explicit := ordinary(fn) && spec != nil && spec.body == nil
-				if !yield(fn, explicit) {
-					return
-				}
+func (s *source) eachDeclaration(visit func(*ast.FuncDecl, bool)) {
+	for _, file := range s.files {
+		file = guard.Ptr(file)
+		sf := s.specFor(file)
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok {
+				continue
 			}
+			spec := sf.decls[s.key(fn)]
+			explicit := ordinary(fn) && spec != nil && spec.body == nil
+			visit(fn, explicit)
 		}
 	}
 }
 
 func (v *invocation) stagePackage() {
-	for fn, explicit := range v.src.declarations() {
+	s := v.selected()
+	lake := guard.Ptr(v.lake)
+	s.eachDeclaration(func(fn *ast.FuncDecl, explicit bool) {
 		if !ordinary(fn) || !v.safety && !explicit {
-			continue
+			return
 		}
 		// Incomplete inputs are retried at the target, with the appropriate
 		// helper and assumption context for the diagnostic.
 		diagnose(func() {
-			input := v.prepare(v.src.key(fn))
+			input := v.prepare(s.key(fn))
 			if !input.legacy() {
-				v.lake.stage(input)
+				lake.stage(input)
 			}
-			v.lake.pending[input.a.key] = input
+			lake.pending[input.a.key] = input
 		})
-	}
+	})
 }
 
 func (v *invocation) visitPackage(totals *coverage) {
-	for fn, explicit := range v.src.declarations() {
-		label := v.src.displayName(fn)
+	s := v.selected()
+	s.eachDeclaration(func(fn *ast.FuncDecl, explicit bool) {
+		label := s.displayName(fn)
 		if !v.safety && !explicit {
 			fmt.Println("UNSPECIFIED", label)
 			totals.unspecified++
-			continue
+			return
 		}
 		totals.selected++
 		code := v.target(fn, label, explicit)
-		totals.counts[code]++
-	}
+		totals.counts.count(code)
+	})
 }
 
 func (v *invocation) target(fn *ast.FuncDecl, label string, explicit bool) int {
-	s := v.src
+	s := v.selected()
 	if !ordinary(fn) {
 		kind := "blank function"
-		if fn.Name.Name == "init" {
+		if guard.Ptr(fn.Name).Name == "init" {
 			kind = "package initializer"
 		}
 		fmt.Printf("UNSUPPORTED %s %s: %s\n", label, s.pos(fn), kind)
@@ -177,7 +192,7 @@ func (v *invocation) target(fn *ast.FuncDecl, label string, explicit bool) int {
 	var open []string
 	d := diagnose(func() { code, open = v.execute(name) })
 	if d.status != 0 {
-		fmt.Println(statuses[d.status], label, d.text)
+		fmt.Println(statusName(d.status), label, d.text)
 		return d.status
 	}
 	fmt.Println(v.status(code), label)
@@ -201,7 +216,7 @@ func (v *invocation) status(code int) string {
 			return "GENERATED"
 		}
 	}
-	return statuses[code]
+	return statusName(code)
 }
 
 // Failure priority is independent of traversal order and numeric exit codes.
@@ -218,7 +233,7 @@ func (v *invocation) summary(t coverage) int {
 	}
 	fmt.Println()
 	for _, code := range []int{failure, invalid, unsupported, unproved, inconclusive, conditional} {
-		if t.counts[code]+t.errors[code] != 0 {
+		if guard.At(t.counts[:], code)+guard.At(t.errors[:], code) != 0 {
 			return code
 		}
 	}

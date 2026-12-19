@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
@@ -17,44 +18,74 @@ type valueEnv struct {
 	moved  map[*bufferPlace]bool
 }
 
-func newValueEnv() valueEnv {
-	return valueEnv{values: make(map[types.Object]ir.Value), moved: make(map[*bufferPlace]bool)}
+func newValueEnv() *valueEnv {
+	return &valueEnv{values: make(map[types.Object]ir.Value), moved: make(map[*bufferPlace]bool)}
 }
 
-func (env valueEnv) clone() valueEnv {
-	return valueEnv{values: maps.Clone(env.values), moved: maps.Clone(env.moved)}
+func (env *valueEnv) clone() *valueEnv {
+	out := newValueEnv()
+	maps.Copy(out.values, env.values)
+	maps.Copy(out.moved, env.moved)
+	return out
 }
 
 type valueBuilder struct {
 	*translation
-	active     *loopContext
-	writable   types.Object
-	buffers    map[types.Object][]*bufferPlace
-	allowed    map[ast.Expr]bool
-	aliases    map[types.Object]bool
-	void       bool
+	*expressionBuilder
+	active   *loopContext
+	writable types.Object
+	buffers  map[types.Object][]*bufferPlace
+	allowed  map[ast.Expr]bool
+	aliases  map[types.Object]bool
+	void     bool
+	next     ir.Local
+}
+
+// Both contracts and executable code contain Go expressions. Only an
+// expression in a function body can consume local resources or call helpers.
+type expressionBuilder struct {
+	body       *valueBuilder
 	info       *types.Info
 	position   func(ast.Node) token.Position
 	intrinsics map[types.Object]string
 	imports    *externalScope
-	next       ir.Local
 }
 
 func boolLiteral(b bool) ir.Value {
-	return ir.Value{Type: types.Typ[types.Bool], Node: ir.Const{V: constant.MakeBool(b)}}
+	return ir.Value{Type: guard.Predeclared(types.Bool), Node: ir.Const{V: constant.MakeBool(b)}}
 }
-func zero(t types.Type) ir.Value                      { return ir.Value{Type: t, Node: ir.Zero{}} }
-func (v *valueBuilder) reject(n ast.Node, msg string) { fail(unsupported, v.position(n), "%s", msg) }
+func zero(t types.Type) ir.Value { return ir.Value{Type: t, Node: ir.Zero{}} }
+func (v *expressionBuilder) reject(n ast.Node, msg string) {
+	fail(unsupported, v.position(n), "%s", msg)
+}
 
-func (v *valueBuilder) expr(e ast.Expr, env valueEnv) ir.Value {
+func (v *valueBuilder) declared(name *ast.Ident) *types.Var {
+	return guard.Expect[types.Var](v.info.Defs[name])
+}
+
+func (v *expressionBuilder) fieldIndex(field *ast.SelectorExpr) int {
+	sel := v.info.Selections[field]
+	if sel == nil || sel.Kind() != types.FieldVal {
+		v.reject(field, "expected direct struct field")
+	}
+	path := sel.Index()
+	if len(path) != 1 {
+		v.reject(field, "expected direct struct field")
+	}
+	return path[0]
+}
+
+func (v *expressionBuilder) expr(e ast.Expr, env *valueEnv) ir.Value {
 	return v.expression(e, env, nil)
 }
 
-func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) ir.Value {
+func (v *expressionBuilder) expression(e ast.Expr, env *valueEnv, seq *callSequence) ir.Value {
+	guard.Depth()
 	e = ast.Unparen(e)
-	if v.translation != nil {
-		v.requireLive(e, env)
-		if v.spec.imports.model(v.info.TypeOf(e)) != nil {
+	body := v.body
+	if body != nil {
+		body.requireLive(e, env)
+		if body.spec.imports.model(v.info.TypeOf(e)) != nil {
 			v.reject(e, "opaque pointers permit only nil tests and direct calls")
 		}
 	}
@@ -63,9 +94,9 @@ func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) i
 		v.reject(e, "expected a typed value")
 	}
 	// A helper's complete result tuple is validated at its signature.
-	if call, ok := e.(*ast.CallExpr); ok && v.translation != nil {
-		if name, actuals := v.callee(call); name != "" {
-			return v.call(call, name, actuals, env, seq)
+	if call, ok := e.(*ast.CallExpr); ok && body != nil {
+		if name, actuals := body.callee(call); name != "" {
+			return body.call(call, name, actuals, env, seq)
 		}
 	}
 	t := types.Default(tv.Type)
@@ -81,7 +112,7 @@ func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) i
 	if tv.Value != nil {
 		// Allow a directly selected typed enumeration constant from an
 		// explicit spec import. Continue to reject arbitrary folded terms.
-		if sel, ok := e.(*ast.SelectorExpr); ok && v.imports != nil {
+		if sel, ok := e.(*ast.SelectorExpr); ok && sel != nil && v.imports != nil {
 			obj, ok := v.info.Uses[sel.Sel].(*types.Const)
 			if ok && v.imports.enumConstant(obj) {
 				return ir.Value{Type: t, Node: ir.Const{V: tv.Value}}
@@ -107,7 +138,10 @@ func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) i
 	case *ast.Ident:
 		obj := v.info.ObjectOf(x)
 		if _, ok := env.values[obj]; ok {
-			return v.view(obj, env)
+			if body != nil {
+				return body.view(obj, env)
+			}
+			return env.values[obj]
 		}
 		v.reject(x, "expected a parameter or local variable")
 	case *ast.UnaryExpr:
@@ -123,8 +157,8 @@ func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) i
 				a = x.Y
 			}
 			var ptr ir.Value
-			if v.translation != nil && v.spec.imports.model(v.info.TypeOf(a)) != nil {
-				ptr = v.opaqueInput(a, env)
+			if body != nil && body.spec.imports.model(v.info.TypeOf(a)) != nil {
+				ptr = body.opaqueInput(a, env)
 			} else {
 				ptr = sub(a)
 			}
@@ -146,7 +180,7 @@ func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) i
 			v.reject(x, "shifts are not modeled")
 		}
 		if !scalar(a.Type) {
-			_, record := a.Type.Underlying().(*types.Struct)
+			_, record := guard.Underlying(a.Type).(*types.Struct)
 			if !record || hasResource(a.Type) || (x.Op != token.EQL && x.Op != token.NEQ) {
 				v.reject(x, "expected comparable value data")
 			}
@@ -161,7 +195,7 @@ func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) i
 		if x.Slice3 {
 			v.reject(x, "three-index slicing")
 		}
-		r := ir.Reslice{X: sub(x.X), Low: zero(types.Typ[types.Int])}
+		r := ir.Reslice{X: sub(x.X), Low: zero(guard.Predeclared(types.Int))}
 		if x.Low != nil {
 			r.Low = sub(x.Low)
 		}
@@ -171,17 +205,14 @@ func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) i
 		}
 		node = r
 	case *ast.SelectorExpr:
-		sel := v.info.Selections[x]
-		if sel == nil || sel.Kind() != types.FieldVal || len(sel.Index()) != 1 {
-			v.reject(x, "expected direct struct field")
-		}
-		base := sub(x.X)
-		if ptr, ok := base.Type.Underlying().(*types.Pointer); ok {
+		field := v.fieldIndex(x)
+		base := sub(guard.Ptr(x).X)
+		if ptr, ok := guard.Underlying(base.Type).(*types.Pointer); ok {
 			base = ir.Value{Type: ptr.Elem(), Node: ir.Deref{Root: base}}
 		}
-		node = ir.Select{X: base, Field: sel.Index()[0]}
+		node = ir.Select{X: base, Field: field}
 	case *ast.CompositeLit:
-		st, ok := t.Underlying().(*types.Struct)
+		st, ok := guard.Underlying(t).(*types.Struct)
 		if !ok {
 			v.reject(x, "expected a struct literal")
 		}
@@ -191,20 +222,23 @@ func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) i
 		}
 		for i, item := range x.Elts {
 			if kv, ok := item.(*ast.KeyValueExpr); ok {
-				k := kv.Key.(*ast.Ident)
-				_, path, _ := types.LookupFieldOrMethod(t, false, st.Field(0).Pkg(), k.Name)
+				k := guard.Expect[ast.Ident](kv.Key)
+				_, path, _ := types.LookupFieldOrMethod(t, false, guard.Field(t, 0).Pkg(), k.Name)
 				if len(path) != 1 {
 					v.reject(k, "expected direct field")
 				}
 				i = path[0]
 				item = kv.Value
 			}
+			if i < 0 || i >= len(fields) {
+				v.reject(item, "invalid field in struct literal")
+			}
 			fields[i] = sub(item)
 		}
 		node = ir.Record{Fields: fields}
 	case *ast.CallExpr:
 		id, ok := ast.Unparen(x.Fun).(*ast.Ident)
-		if !ok {
+		if !ok || id == nil {
 			v.reject(x, "expected a builtin or conversion")
 		}
 		obj := v.info.ObjectOf(id)
@@ -212,12 +246,15 @@ func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) i
 			v.reject(x, "slice allocation requires a direct assignment or return in Go")
 		}
 		if v.intrinsics[obj] == "has" {
+			if len(x.Args) != 1 {
+				fail(invalid, v.position(e), "has expects one map lookup")
+			}
 			a := sub(x.Args[0])
 			index, ok := a.Node.(ir.Access)
 			if !ok {
 				fail(invalid, v.position(e), "has expects a map")
 			}
-			if _, ok := index.X.Type.Underlying().(*types.Map); !ok {
+			if _, ok := guard.Underlying(index.X.Type).(*types.Map); !ok {
 				fail(invalid, v.position(e), "has expects a map")
 			}
 			index.Presence = true
@@ -229,12 +266,12 @@ func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) i
 			args = appendArgument(args, sub(arg))
 		}
 		if v.intrinsics[obj] == "sameBits" {
-			if !types.Identical(args[0].Type, args[1].Type) || basicInfo(args[0].Type)&(types.IsFloat|types.IsComplex) == 0 {
+			if len(args) != 2 || !types.Identical(args[0].Type, args[1].Type) || basicInfo(args[0].Type)&(types.IsFloat|types.IsComplex) == 0 {
 				fail(invalid, v.position(e), "sameBits expects matching float or complex arguments")
 			}
 			node = ir.ApplyBuiltin{Op: ir.SameBits, Args: args}
 		} else if v.info.Types[x.Fun].IsType() {
-			if basicInfo(t)&types.IsInteger == 0 || basicInfo(args[0].Type)&types.IsInteger == 0 {
+			if len(args) != 1 || basicInfo(t)&types.IsInteger == 0 || basicInfo(args[0].Type)&types.IsInteger == 0 {
 				v.reject(x, "only integer conversions are supported")
 			}
 			node = ir.ApplyBuiltin{Op: ir.Convert, Args: args}
@@ -255,7 +292,11 @@ func (v *valueBuilder) expression(e ast.Expr, env valueEnv, seq *callSequence) i
 
 // Bind eagerly, even if a local is unused later. A failed access cannot
 // disappear through substitution. Each branch has its own SSA environment.
-func (v *valueBuilder) bind(env valueEnv, obj types.Object, rhs ir.Value, next func() ir.Cmd) ir.Cmd {
+func (v *valueBuilder) bind(env *valueEnv, obj types.Object, rhs ir.Value, next func() ir.Cmd) ir.Cmd {
+	guard.Depth()
+	if next == nil {
+		guard.Reject("missing statement after binding")
+	}
 	id := v.fresh()
 	if obj != nil {
 		env.values[obj] = ir.Value{Type: rhs.Type, Node: id}
@@ -263,20 +304,23 @@ func (v *valueBuilder) bind(env valueEnv, obj types.Object, rhs ir.Value, next f
 	return ir.Bind{ID: id, RHS: rhs, Next: next()}
 }
 
-func (v *valueBuilder) finish(ret ir.Value, env valueEnv) ir.Cmd {
+func (v *valueBuilder) finish(ret ir.Value, env *valueEnv) ir.Cmd {
 	if v.writable != nil {
 		ret = record([]ir.Value{ret, env.values[v.writable]})
 	}
-	for loop := v.active; loop != nil; loop = loop.parent {
-		ret = ir.Value{Node: ir.Early{Return: ret}}
+	if loop := v.active; loop != nil {
+		for range loop.depth {
+			ret = ir.Value{Node: ir.Early{Return: ret}}
+		}
 	}
 	return ir.Return{Result: ret}
 }
 
-func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Cmd {
-	if len(stmts) == 0 && v.active != nil {
+func (v *valueBuilder) block(stmts []ast.Stmt, env *valueEnv) ir.Cmd {
+	guard.Depth()
+	if loop := v.active; len(stmts) == 0 && loop != nil {
 		v.checkLoopOwners(env)
-		return ir.Return{Result: ir.Value{Node: ir.Continue{State: stateOf(v.active.carried, env)}}}
+		return ir.Return{Result: ir.Value{Node: ir.Continue{State: stateOf(loop.carried, env)}}}
 	}
 	if len(stmts) == 0 && v.void {
 		return v.finish(ir.Value{Node: ir.Record{}}, env)
@@ -310,7 +354,7 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Cmd {
 	case *ast.ReturnStmt:
 		return v.returnValues(x, env)
 	case *ast.BlockStmt:
-		return v.block(slices.Concat(x.List, rest), env)
+		return v.block(slices.Concat(guard.Ptr(x).List, rest), env)
 	case *ast.IfStmt:
 		if x.Init != nil {
 			branch := *x
@@ -318,7 +362,7 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Cmd {
 			return v.block(slices.Concat([]ast.Stmt{x.Init, &branch}, rest), env)
 		}
 		return v.evaluate(x.Cond, env, false, func(cond ir.Value) ir.Cmd {
-			left := v.block(slices.Concat(x.Body.List, rest), env.clone())
+			left := v.block(slices.Concat(guard.Ptr(x.Body).List, rest), env.clone())
 			right := rest
 			if x.Else != nil {
 				right = slices.Concat([]ast.Stmt{x.Else}, rest)
@@ -326,33 +370,7 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Cmd {
 			return ir.If{Test: cond, Then: left, Else: v.block(right, env.clone())}
 		})
 	case *ast.DeclStmt:
-		decl := x.Decl.(*ast.GenDecl)
-		if decl.Tok != token.VAR || len(decl.Specs) != 1 {
-			v.reject(x, "expected one variable declaration")
-		}
-		spec := decl.Specs[0].(*ast.ValueSpec)
-		if len(spec.Names) > 1 {
-			lhs := make([]ast.Expr, len(spec.Names))
-			for i, name := range spec.Names {
-				checkDataType(v.info.Defs[name].Type(), v.position(name), true)
-				lhs[i] = name
-			}
-			return v.parallel(lhs, token.DEFINE, spec.Values, env, next)
-		}
-		obj := v.info.Defs[spec.Names[0]]
-		if len(spec.Values) == 0 {
-			checkDataType(obj.Type(), v.position(x), true)
-			v.registerBuffers(obj)
-			return v.bind(env, obj, zero(obj.Type()), next)
-		}
-		_, slice := obj.Type().Underlying().(*types.Slice)
-		checkDataType(obj.Type(), v.position(x), slice || emptyRecord(v.info, spec.Values[0]))
-		if cmd, ok := v.bufferOp(spec.Names[0], token.DEFINE, spec.Values[0], env, next); ok {
-			return cmd
-		}
-		return v.evaluate(spec.Values[0], env, true, func(val ir.Value) ir.Cmd {
-			return v.assign(spec.Names[0], token.DEFINE, val, env, next)
-		})
+		return v.declaration(x, env, next)
 	case *ast.IncDecStmt:
 		lhs := v.expr(x.X, env)
 		if basicInfo(lhs.Type)&types.IsInteger == 0 {
@@ -366,32 +384,73 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env valueEnv) ir.Cmd {
 		rhs := ir.Value{Type: lhs.Type, Node: ir.Binary{Op: op, X: lhs, Y: one}}
 		return v.assign(x.X, token.ASSIGN, rhs, env, next)
 	case *ast.AssignStmt:
-		if len(x.Lhs) > 1 {
-			return v.parallel(x.Lhs, x.Tok, x.Rhs, env, next)
+		left, right := x.Lhs, x.Rhs
+		if len(left) > 1 {
+			return v.parallel(left, x.Tok, right, env, next)
 		}
-		_, local := x.Lhs[0].(*ast.Ident)
+		if len(left) != 1 || len(right) != 1 {
+			v.reject(x, "expected one assignment operand")
+		}
+		lhs, rhs := left[0], right[0]
+		_, local := lhs.(*ast.Ident)
 		simple := x.Tok == token.DEFINE || x.Tok == token.ASSIGN
 		if simple {
-			if cmd, ok := v.bufferOp(x.Lhs[0], x.Tok, x.Rhs[0], env, next); ok {
+			if cmd, ok := v.bufferOp(lhs, x.Tok, rhs, env, next); ok {
 				return cmd
 			}
 		}
-		return v.evaluate(x.Rhs[0], env, simple && local, func(rhs ir.Value) ir.Cmd {
-			return v.assignment(x, rhs, env, next)
+		return v.evaluate(rhs, env, simple && local, func(val ir.Value) ir.Cmd {
+			return v.assignment(lhs, x.Tok, val, env, next)
 		})
 	}
 	v.reject(st, fmt.Sprintf("unsupported value statement %T", st))
 	return nil
 }
 
-func (v *valueBuilder) assignment(x *ast.AssignStmt, rhs ir.Value, env valueEnv, next func() ir.Cmd) ir.Cmd {
-	if x.Tok != token.DEFINE && x.Tok != token.ASSIGN {
-		op, ok := map[token.Token]token.Token{token.ADD_ASSIGN: token.ADD, token.SUB_ASSIGN: token.SUB, token.MUL_ASSIGN: token.MUL}[x.Tok]
-		lhs := v.expr(x.Lhs[0], env)
+func (v *valueBuilder) assignment(target ast.Expr, tok token.Token, rhs ir.Value, env *valueEnv, next func() ir.Cmd) ir.Cmd {
+	if tok != token.DEFINE && tok != token.ASSIGN {
+		op, ok := map[token.Token]token.Token{token.ADD_ASSIGN: token.ADD, token.SUB_ASSIGN: token.SUB, token.MUL_ASSIGN: token.MUL}[tok]
+		lhs := v.expr(target, env)
 		if !ok || basicInfo(lhs.Type)&types.IsInteger == 0 {
-			v.reject(x, "unsupported compound assignment")
+			v.reject(target, "unsupported compound assignment")
 		}
 		rhs = ir.Value{Type: lhs.Type, Node: ir.Binary{Op: op, X: lhs, Y: rhs}}
 	}
-	return v.assign(x.Lhs[0], x.Tok, rhs, env, next)
+	return v.assign(target, tok, rhs, env, next)
+}
+
+func (v *valueBuilder) declaration(x *ast.DeclStmt, env *valueEnv, next func() ir.Cmd) ir.Cmd {
+	decl, ok := x.Decl.(*ast.GenDecl)
+	if !ok || decl == nil || decl.Tok != token.VAR || len(decl.Specs) != 1 {
+		v.reject(x, "expected one variable declaration")
+	}
+	spec := guard.Expect[ast.ValueSpec](decl.Specs[0])
+	names, values := spec.Names, spec.Values
+	if len(names) == 0 {
+		v.reject(x, "missing declaration name")
+	}
+	if len(names) > 1 {
+		lhs := make([]ast.Expr, len(names))
+		for i, name := range names {
+			checkDataType(v.declared(name).Type(), v.position(name), true)
+			lhs[i] = name
+		}
+		return v.parallel(lhs, token.DEFINE, values, env, next)
+	}
+	name := names[0]
+	obj := v.declared(name)
+	if len(values) == 0 {
+		checkDataType(obj.Type(), v.position(x), true)
+		v.registerBuffers(obj)
+		return v.bind(env, obj, zero(obj.Type()), next)
+	}
+	init := values[0]
+	_, slice := obj.Type().Underlying().(*types.Slice)
+	checkDataType(obj.Type(), v.position(x), slice || emptyRecord(v.info, init))
+	if cmd, ok := v.bufferOp(name, token.DEFINE, init, env, next); ok {
+		return cmd
+	}
+	return v.evaluate(init, env, true, func(val ir.Value) ir.Cmd {
+		return v.assign(name, token.DEFINE, val, env, next)
+	})
 }

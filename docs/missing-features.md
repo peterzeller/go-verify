@@ -1,8 +1,10 @@
 # Missing Go and verification features
 
+For linked production code, [`check --runtime`](runtime.md) handles a wider set of Go constructs for runtime safety and termination. It still relies on the Go frontend and projection, external contracts and resource assumptions. It rejects unresolved control flow, general concurrency, unsupported reflection and unsafe conversions. The tables below concern **functional proofs** using the contract language.
+
 This inventory describes the limits of `prove` and `check` with [external contracts and opaque inputs](external.md). Go can parse and type-check a package even when the verifier cannot model some of its functions. The [native property tester](testing.md) can also execute a wider range of Go bodies than Lean can verify.
 
-The verifier proves [`cur`](../proofs/parser.cur.lean), [`pop`](../proofs/parser.pop.lean) and [`eat`](../proofs/parser.eat.lean) under their [contracts](../parser.goverify). The caller must supply a valid cursor. The [appendToken proof](../proofs/appendToken.lean) covers a single growth step. The [scanner loop](external.md#the-parsers-scanner-loop) establishes the initial cursor and EOF sentinel under three library assumptions. Establishing scanner readiness and the size bound at initialization and handling malformed input remain open.
+The verifier proves [`cur`](../proofs/parser.cur.lean), [`pop`](../proofs/parser.pop.lean) and [`eat`](../proofs/parser.eat.lean) under their [contracts](../parser.goverify). The caller must supply a valid cursor. The [appendToken proof](../proofs/appendToken.lean) covers a single growth step. The [scanner loop](external.md#the-parsers-scanner-loop) establishes the initial cursor and EOF sentinel under three library assumptions. The runtime check follows scanner initialization and checks the diagnostic path. Linking the full functional contract, including its precise token budget, into a proof of the caller remains separate.
 
 ## Go language features
 

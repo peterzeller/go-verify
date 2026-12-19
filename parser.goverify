@@ -5,6 +5,7 @@ func (p *parser) cur() lexeme {
     borrows read(p.toks)
     requires p != nil
     requires 0 <= p.at && p.at < len(p.toks)
+    unreachable fail
     ensures result == p.toks[p.at]
 }
 
