@@ -17,7 +17,30 @@ const (
 	HeapWriteCall               // a call that may write anything held in full
 	HeapMove                    // Dst := Src
 	HeapCall                    // Dst := Target(Args...) under its contract
+	HeapConst                   // Dst := Num
+	HeapAddConst                // Dst := Ptr + Num, as a wrapping 64-bit int
+	HeapLen                     // Dst := an arbitrary length, 0 to the largest int
+	HeapCompare                 // Dst := 1 when Ptr < Src (Strict) or Ptr <= Src, else 0
+	HeapBound                   // fault unless 0 <= Ptr < Src
+	HeapDerive                  // adds Fact, which follows from what is known
 )
+
+type HeapFactKind uint8
+
+const (
+	FactLE   HeapFactKind = iota // A + C <= B
+	FactLo                       // C <= A
+	FactHi                       // A <= C
+	FactTest                     // T != 0 exactly when A < B (Strict) or A <= B
+)
+
+// HeapFact is a fact about integer registers.
+type HeapFact struct {
+	Kind    HeapFactKind
+	T, A, B uint
+	C       int64
+	Strict  bool
+}
 
 type HeapInstr struct {
 	Op                   HeapOp
@@ -25,6 +48,9 @@ type HeapInstr struct {
 	// The callee of a call, by HeapProgram.Function, and its arguments.
 	Target string
 	Args   []uint
+	Num    int64
+	Strict bool
+	Fact   HeapFact
 }
 
 type HeapTermKind uint8
@@ -57,6 +83,7 @@ type HeapLoc struct {
 type HeapKnow struct {
 	NonNil             []uint
 	Read, Full, Filled []HeapLoc
+	Ints               []HeapFact
 }
 
 // HeapProgram is one function. Parameter i is register i. Pre is its

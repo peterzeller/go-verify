@@ -24,7 +24,7 @@ example : (run clearing 0 start written).isSome = false := by decide
 example : (run clearing 0 start readOnly).isSome = true := by decide
 
 -- Writing needs the full share. A caller lent half of p.f cannot store.
-private def lent : Know := ⟨[1, 2], [(1, 0)], [], []⟩
+private def lent : Know := ⟨[1, 2], [(1, 0)], [], [], []⟩
 example : check lent [.store 1 0 2] = false := by decide
 private def half : State := ⟨fun _ => 0, fun l => if l = (5, 0) then 1 else 0, fun _ => 2,
   fun r => if r = 1 then 5 else if r = 2 then 7 else 0, 8⟩
@@ -32,11 +32,11 @@ example : (run clearing 0 half [.store 1 0 2]).isSome = false := by decide
 example : (run clearing 0 half [.load 3 1 0]).isSome = true := by decide
 
 -- Reading needs a positive share.
-example : check ⟨[1], [], [], []⟩ [.load 2 1 0] = false := by decide
+example : check ⟨[1], [], [], [], []⟩ [.load 2 1 0] = false := by decide
 
 -- Two registers can alias. A store through one invalidates what the other
 -- knows about the same field, but not about other fields.
-private def aliasing : Know := ⟨[1, 2, 3], [(1, 0), (2, 0), (2, 1)], [(1, 0)], [(2, 0), (2, 1)]⟩
+private def aliasing : Know := ⟨[1, 2, 3], [(1, 0), (2, 0), (2, 1)], [(1, 0)], [(2, 0), (2, 1)], []⟩
 example : check aliasing [.store 1 0 0, .load 4 2 0, .deref 4] = false := by decide
 example : check aliasing [.store 1 0 0, .load 4 2 1, .deref 4] = true := by decide
 private def shared : State := ⟨fun _ => 9, fun l => if l.1 = 5 then 2 else 0, fun _ => 2,
@@ -58,7 +58,7 @@ example : check none₀ [.alloc 1 1, .load 2 1 0, .deref 2] = false := by decide
 private def solo (prog : Prog) (inv : List Know) : Bool := checkAll [prog] [⟨0, none₀, none₀⟩] [inv]
 
 -- x := &Item{P: new(int)}; for cond() { fmt.Sprint(x); _ = *x.P }
-private def holding : Know := ⟨[1, 2], [(1, 0)], [(1, 0)], [(1, 0)]⟩
+private def holding : Know := ⟨[1, 2], [(1, 0)], [(1, 0)], [(1, 0)], []⟩
 private def loop (call : Instr) : Prog := [
   ⟨[.alloc 1 1, .alloc 2 0, .store 1 0 2], .goto 1⟩,
   ⟨[.havoc 3], .branch 3 2 3⟩,
@@ -72,7 +72,7 @@ example : Faultless [loop (.readCall 4)] [⟨0, none₀, none₀⟩] :=
 -- A writing call in the body breaks the invariant on the back edge.
 example : solo (loop (.writeCall 4)) loopInv = false := by decide
 -- So does an invariant that claims more than the entry establishes.
-private def overclaim : Know := ⟨[1, 2, 9], [(1, 0)], [(1, 0)], [(1, 0)]⟩
+private def overclaim : Know := ⟨[1, 2, 9], [(1, 0)], [(1, 0)], [(1, 0)], []⟩
 example : solo (loop (.readCall 4)) [none₀, overclaim, holding, none₀] = false := by decide
 
 -- The rejection is faithful: when the call clears memory, the first
@@ -81,7 +81,7 @@ private def taking : Env := ⟨fun _ => 1, fun _ _ => 0⟩
 private theorem startWF : start.WF := ⟨by decide, fun _ => Nat.le_refl 2, fun _ _ => rfl⟩
 example : ¬ Faultless [loop (.writeCall 4)] [⟨0, none₀, none₀⟩] := by
   intro hF
-  obtain ⟨_, hAll⟩ := hF 0 _ _ rfl rfl taking start 0 startWF ⟨nofun, nofun, nofun, nofun⟩
+  obtain ⟨_, hAll⟩ := hF 0 _ _ rfl rfl taking start 0 startWF ⟨nofun, nofun, nofun, nofun, nofun⟩
   have r0 := Exec.init (cs := [⟨0, none₀, none₀⟩]) (e := taking) (s0 := start) (t0 := 0)
     (g := 0) (fs := [loop (.writeCall 4)]) rfl rfl
   have r1 := Exec.step (Exec.step (Exec.step r0 rfl) rfl) rfl
@@ -94,7 +94,7 @@ example : ¬ Faultless [loop (.writeCall 4)] [⟨0, none₀, none₀⟩] := by
 
 -- if p != nil { _ = *p }
 private def guarded (yes no : List Instr) : Prog := [⟨[], .branch 1 1 2⟩, ⟨yes, .ret 0⟩, ⟨no, .ret 0⟩]
-private def guardedInv : List Know := [none₀, ⟨[1], [], [], []⟩, none₀]
+private def guardedInv : List Know := [none₀, ⟨[1], [], [], [], []⟩, none₀]
 example : solo (guarded [.deref 1] []) guardedInv = true := by decide
 example : solo (guarded [] [.deref 1]) guardedInv = false := by decide
 
@@ -104,7 +104,7 @@ private def joined (other : List Instr) : Prog := [
   ⟨[.alloc 5 1, .alloc 2 0, .store 5 0 2, .move 7 5], .goto 3⟩,
   ⟨[.alloc 6 1] ++ other ++ [.move 7 6], .goto 3⟩,
   ⟨[.load 8 7 0, .deref 8], .ret 0⟩]
-private def joinedInv : List Know := [none₀, none₀, none₀, ⟨[7], [(7, 0)], [], [(7, 0)]⟩]
+private def joinedInv : List Know := [none₀, none₀, none₀, ⟨[7], [(7, 0)], [], [(7, 0)], []⟩]
 example : solo (joined [.alloc 2 0, .store 6 0 2]) joinedInv = true := by decide
 -- One branch leaves the field nil.
 example : solo (joined []) joinedInv = false := by decide
@@ -121,20 +121,20 @@ private def mainC : Contract := ⟨0, none₀, none₀⟩
 
 -- peek(p) reads p.P. Its contract lends a read share.
 private def peek : Prog := [⟨[.load 1 0 0], .ret 0⟩]
-private def peekC : Contract := ⟨1, ⟨[0], [(0, 0)], [], []⟩, none₀⟩
+private def peekC : Contract := ⟨1, ⟨[0], [(0, 0)], [], [], []⟩, none₀⟩
 example : checkAll [main 1, peek] [mainC, peekC] [[none₀], [peekC.pre]] = true := by decide
 example : Faultless [main 1, peek] [mainC, peekC] :=
   programSound (invs := [[none₀], [peekC.pre]]) (by decide)
 
 -- clear(p) writes p.P. The caller loses its fact about the field.
 private def clear : Prog := [⟨[.store 0 0 9], .ret 0⟩]
-private def clearC : Contract := ⟨1, ⟨[0], [(0, 0)], [(0, 0)], []⟩, none₀⟩
+private def clearC : Contract := ⟨1, ⟨[0], [(0, 0)], [(0, 0)], [], []⟩, none₀⟩
 example : checkAll [main 1, clear] [mainC, clearC] [[none₀], [clearC.pre]] = false := by decide
 
 -- The rejection is faithful: clear stores nil, so main faults after it.
 example : ¬ Faultless [main 1, clear] [mainC, clearC] := by
   intro hF
-  obtain ⟨_, hAll⟩ := hF 0 _ _ rfl rfl clearing start 0 startWF ⟨nofun, nofun, nofun, nofun⟩
+  obtain ⟨_, hAll⟩ := hF 0 _ _ rfl rfl clearing start 0 startWF ⟨nofun, nofun, nofun, nofun, nofun⟩
   have r0 := Exec.init (cs := [mainC, clearC]) (e := clearing) (s0 := start) (t0 := 0)
     (g := 0) (fs := [main 1, clear]) rfl rfl
   have r1 := Exec.step (Exec.step (Exec.step r0 rfl) rfl) rfl
@@ -150,7 +150,7 @@ example : checkAll [main 1, clear] [mainC, peekC] [[none₀], [peekC.pre]] = fal
 -- A caller cannot lend what it does not hold: here p is a parameter it
 -- received without any share.
 private def relay : Prog := [⟨[.call 1 1 [0]], .ret 0⟩]
-private def bare : Know := ⟨[0], [], [], []⟩
+private def bare : Know := ⟨[0], [], [], [], []⟩
 example : checkAll [relay, peek] [⟨1, bare, none₀⟩, peekC] [[bare], [peekC.pre]] = false := by
   decide
 -- With a read share in its own contract it can pass one on.
@@ -159,7 +159,7 @@ example : checkAll [relay, peek] [peekC, peekC] [[peekC.pre], [peekC.pre]] = tru
 -- A constructor returns a fresh object with a non-nil field; the caller
 -- receives the full share.
 private def make (fill : List Instr) : Prog := [⟨[.alloc 0 1] ++ fill, .ret 0⟩]
-private def makeC : Contract := ⟨0, none₀, ⟨[0], [(0, 0)], [(0, 0)], [(0, 0)]⟩⟩
+private def makeC : Contract := ⟨0, none₀, ⟨[0], [(0, 0)], [(0, 0)], [(0, 0)], []⟩⟩
 private def user : Prog := [⟨[.call 1 1 [], .load 2 1 0, .deref 2, .store 1 0 2], .ret 0⟩]
 example : checkAll [user, make [.alloc 1 0, .store 0 0 1]] [mainC, makeC] [[none₀], [none₀]] = true := by
   decide
@@ -168,10 +168,43 @@ example : checkAll [user, make []] [mainC, makeC] [[none₀], [none₀]] = false
 
 -- p and q may alias. Writing p's field 0 loses what q knows about field
 -- 0, but not about field 1.
-private def both : Contract := ⟨2, ⟨[0, 1], [(0, 0), (1, 0), (1, 1)], [(0, 0)], [(1, 0), (1, 1)]⟩, none₀⟩
+private def both : Contract := ⟨2, ⟨[0, 1], [(0, 0), (1, 0), (1, 1)], [(0, 0)], [(1, 0), (1, 1)], []⟩, none₀⟩
 private def aliasUser (f : Nat) : Prog := [⟨[.call 2 1 [0], .load 3 1 f, .deref 3], .ret 0⟩]
 example : checkAll [aliasUser 0, clear] [both, clearC] [[both.pre], [clearC.pre]] = false := by decide
 example : checkAll [aliasUser 1, clear] [both, clearC] [[both.pre], [clearC.pre]] = true := by decide
+
+/-! Integers and bounds -/
+
+-- n := len(s); for i := 0; i < n; i++ { _ = s[i] }
+-- Block 1 is the loop head with invariant 0 ≤ i and 0 ≤ n ≤ maxInt.
+private def counted (strict : Bool) : Prog := [
+  ⟨[.len 1, .const 2 0, .move 3 2, .derive (.lo 3 0)], .goto 1⟩,
+  ⟨[.cmp 4 3 1 strict], .branch 4 2 3⟩,
+  ⟨[.bound 3 1, .derive (.hi 3 (maxInt - 1)), .addc 5 3 1, .derive (.lo 5 0), .move 3 5,
+    .derive (.lo 3 0)], .goto 1⟩,
+  ⟨[], .ret 0⟩]
+private def head : Know := ⟨[], [], [], [], [.lo 1 0, .hi 1 maxInt, .lo 3 0]⟩
+private def body : Know := ⟨[], [], [], [], [.lo 1 0, .hi 1 maxInt, .lo 3 0, .le 3 1 1]⟩
+example : solo (counted true) [none₀, head, body, none₀] = true := by decide
+-- With i <= n the index may equal the length.
+private def bodyLe : Know := ⟨[], [], [], [], [.lo 1 0, .hi 1 maxInt, .lo 3 0, .le 3 1 0]⟩
+example : solo (counted false) [none₀, head, bodyLe, none₀] = false := by decide
+example : solo (counted false) [none₀, head, body, none₀] = false := by decide
+
+-- The rejection is faithful: an empty slice faults at s[0].
+private def empty : Env := ⟨fun _ => 0, fun _ _ => 0⟩
+example : (run empty 0 start [.len 1, .const 2 0, .bound 2 1]).isSome = false := by decide
+example : check none₀ [.len 1, .const 2 0, .bound 2 1] = false := by decide
+
+-- A negative index is rejected, and a constant one within a constant
+-- length is accepted.
+example : check none₀ [.const 1 (-1), .const 2 3, .bound 1 2] = false := by decide
+example : check none₀ [.const 1 2, .const 2 3, .derive (.le 1 2 1), .bound 1 2] = true := by decide
+
+-- i + 1 wraps at the largest int, so the sum keeps no facts there.
+example : wrap (maxInt + 1) = minInt := by decide
+example : check none₀ [.const 1 maxInt, .addc 2 1 1, .derive (.lo 2 0)] = false := by decide
+example : check none₀ [.const 1 5, .addc 2 1 1, .derive (.lo 2 6)] = true := by decide
 
 open Lean in
 run_cmd do

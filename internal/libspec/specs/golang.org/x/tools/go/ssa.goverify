@@ -195,6 +195,10 @@ unchecked func (v *Builtin) Name() string {
 unchecked func (s *Call) Common() *CallCommon {
 }
 
+unchecked func (v *BinOp) Operands(rands []*Value) []*Value {
+    writes rands
+}
+
 unchecked func (s *Call) Operands(rands []*Value) []*Value {
     writes rands
 }

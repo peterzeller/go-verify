@@ -162,3 +162,55 @@ func main(){ x:=make(); _=*x }`},
 `+item+`func touch(x *Item) { _=json.Unmarshal(nil, x) }
 func main(){ x:=&Item{P: new(int)}; touch(x); _=*x.P }`), "nil load")
 }
+
+// bounds counts the index checks that heap programs carry.
+func bounds(progs []ir.HeapProgram) int {
+	n := 0
+	for _, p := range progs {
+		for _, b := range p.Blocks {
+			for _, x := range b.Code {
+				if x.Op == ir.HeapBound {
+					n++
+				}
+			}
+		}
+	}
+	return n
+}
+
+// Index checks move to the heap model where integer facts prove them, and
+// an index that may reach the length stays open.
+func TestHeapBounds(t *testing.T) {
+	for _, tc := range []struct{ name, safe, unsafe string }{
+		{"counted loop", `func sum(s []int) (n int) { for i := 0; i < len(s); i++ { n += s[i] }; return }
+func main(){ _ = sum([]int{1}) }`,
+			`func sum(s []int) (n int) { for i := 0; i <= len(s); i++ { n += s[i] }; return }
+func main(){ _ = sum([]int{1}) }`},
+		{"range loop", `func sum(s []int) (n int) { for i := range s { n += s[i] }; return }
+func main(){ _ = sum([]int{1}) }`,
+			`func sum(s []int) (n int) { for i := range s { n += s[i+1] }; return }
+func main(){ _ = sum([]int{1}) }`},
+		{"guard", `func at(s string, i int) byte { if i >= 0 && i < len(s) { return s[i] }; return 0 }
+func main(){ _ = at("ab", 1) }`,
+			`func at(s string, i int) byte { if i >= 0 || i < len(s) { return s[i] }; return 0 }
+func main(){ _ = at("ab", 1) }`},
+		{"array", `func fill() (a [4]int) { for i := 0; i < 4; i++ { a[i] = i }; return }
+func main(){ _ = fill() }`,
+			`func fill() (a [4]int) { for i := 0; i < 5; i++ { a[i] = i }; return }
+func main(){ _ = fill() }`},
+		{"length copy", `func last(s []int) int { n := len(s); if n > 0 { return s[n-1] }; return 0 }
+func main(){ _ = last(nil) }`,
+			`func last(s []int) int { n := len(s); if n >= 0 { return s[n-1] }; return 0 }
+func main(){ _ = last(nil) }`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := program(t, tc.safe)
+			solved(t, r)
+			checkHeap(t, r.Heap)
+			if bounds(r.Heap) == 0 {
+				t.Fatalf("expected an index check in a heap program: %+v", r.Heap)
+			}
+			rejected(t, program(t, tc.unsafe), "index")
+		})
+	}
+}

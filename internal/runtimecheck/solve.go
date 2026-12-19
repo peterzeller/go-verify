@@ -313,8 +313,8 @@ func (p *project) solve() {
 		if s.Effect != ir.Publish && !facts(s.Guards).supports(s) {
 			open[i] = true
 		}
-		// Nil checks move to the heap model where it proves them.
-		if o, ok := p.origins[i]; ok && s.Effect == ir.Dereference {
+		// Nil and index checks move to the heap model where it proves them.
+		if o, ok := p.origins[i]; ok && (s.Effect == ir.Dereference || s.Effect == ir.Index) {
 			wanted[o.fn] = append(wanted[o.fn], o)
 		}
 	}
@@ -327,7 +327,7 @@ func (p *project) solve() {
 			pending = append(pending, s)
 			continue
 		}
-		if o, ok := p.origins[i]; ok && s.Effect == ir.Dereference && proved[o] {
+		if o, ok := p.origins[i]; ok && (s.Effect == ir.Dereference || s.Effect == ir.Index) && proved[o] {
 			p.HeapProved++
 			continue
 		}

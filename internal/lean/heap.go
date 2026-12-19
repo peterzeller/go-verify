@@ -56,7 +56,9 @@ func Heap(progs []ir.HeapProgram, parts int) ([]string, string, error) {
 			invs = append(invs, def+"_inv")
 			var c strings.Builder
 			fmt.Fprintf(&c, "⟨%d, ", p.Params)
-			heapKnow(&c, p.Pre)
+			if err := heapKnow(&c, p.Pre); err != nil {
+				return nil, "", err
+			}
 			c.WriteString(", none₀⟩")
 			contracts = append(contracts, c.String())
 		}
@@ -173,7 +175,9 @@ func heapProgram(b *strings.Builder, def string, p ir.HeapProgram, index map[str
 			b.WriteString(",")
 		}
 		b.WriteString("\n  ")
-		heapKnow(b, k)
+		if err := heapKnow(b, k); err != nil {
+			return err
+		}
 	}
 	b.WriteString("]\n")
 	return nil
@@ -207,6 +211,21 @@ func heapInstr(b *strings.Builder, x ir.HeapInstr, index map[string]int) error {
 			args = append(args, strconv.FormatUint(uint64(a), 10))
 		}
 		fmt.Fprintf(b, ".call %d %d [%s]", x.Dst, g, strings.Join(args, ", "))
+	case ir.HeapConst:
+		fmt.Fprintf(b, ".const %d (%s)", x.Dst, heapInt(x.Num))
+	case ir.HeapAddConst:
+		fmt.Fprintf(b, ".addc %d %d (%s)", x.Dst, x.Ptr, heapInt(x.Num))
+	case ir.HeapLen:
+		fmt.Fprintf(b, ".len %d", x.Dst)
+	case ir.HeapCompare:
+		fmt.Fprintf(b, ".cmp %d %d %d %t", x.Dst, x.Ptr, x.Src, x.Strict)
+	case ir.HeapBound:
+		fmt.Fprintf(b, ".bound %d %d", x.Ptr, x.Src)
+	case ir.HeapDerive:
+		b.WriteString(".derive ")
+		if err := heapFact(b, x.Fact); err != nil {
+			return err
+		}
 	default:
 		return fmt.Errorf("unknown heap instruction %d", x.Op)
 	}
@@ -227,7 +246,7 @@ func heapTerm(b *strings.Builder, t ir.HeapTerm) error {
 	return nil
 }
 
-func heapKnow(b *strings.Builder, k ir.HeapKnow) {
+func heapKnow(b *strings.Builder, k ir.HeapKnow) error {
 	b.WriteString("⟨[")
 	for i, r := range k.NonNil {
 		if i != 0 {
@@ -246,5 +265,36 @@ func heapKnow(b *strings.Builder, k ir.HeapKnow) {
 		}
 		b.WriteString("]")
 	}
-	b.WriteString("⟩")
+	b.WriteString(", [")
+	for i, x := range k.Ints {
+		if i != 0 {
+			b.WriteString(", ")
+		}
+		if err := heapFact(b, x); err != nil {
+			return err
+		}
+	}
+	b.WriteString("]⟩")
+	return nil
+}
+
+// heapInt spells a 64-bit integer as a Lean Int literal.
+func heapInt(n int64) string {
+	return strconv.FormatInt(n, 10)
+}
+
+func heapFact(b *strings.Builder, f ir.HeapFact) error {
+	switch f.Kind {
+	case ir.FactLE:
+		fmt.Fprintf(b, "(.le %d %d (%s))", f.A, f.B, heapInt(f.C))
+	case ir.FactLo:
+		fmt.Fprintf(b, "(.lo %d (%s))", f.A, heapInt(f.C))
+	case ir.FactHi:
+		fmt.Fprintf(b, "(.hi %d (%s))", f.A, heapInt(f.C))
+	case ir.FactTest:
+		fmt.Fprintf(b, "(.test %d %d %d %t)", f.T, f.A, f.B, f.Strict)
+	default:
+		return fmt.Errorf("unknown heap fact %d", f.Kind)
+	}
+	return nil
 }

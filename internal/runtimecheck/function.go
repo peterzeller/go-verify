@@ -340,7 +340,7 @@ func (f *function) check(op ir.Effect, v ssa.Value, message string) {
 	}
 	x := f.observe(v)
 	if op == ir.Dereference && f.current != nil {
-		f.origins[len(f.emitted)] = derefSite{f.fn, f.current, v}
+		f.origins[len(f.emitted)] = derefSite{fn: f.fn, ins: f.current, v: v}
 	}
 	f.site(ir.Site{Effect: op, X: x, Detail: fmt.Sprintf("%s %s (%T)", message, v.Name(), v)})
 }
@@ -464,6 +464,9 @@ func unsafeType(t types.Type) bool {
 func (f *function) index(v, i ssa.Value) {
 	if _, isPtr := v.Type().Underlying().(*types.Pointer); isPtr {
 		f.check(ir.Dereference, v, "nil array pointer")
+	}
+	if f.current != nil {
+		f.origins[len(f.emitted)] = derefSite{f.fn, f.current, v, i}
 	}
 	f.site(ir.Site{Effect: ir.Index, X: f.observe(i), Y: f.size(v, length), Detail: fmt.Sprintf("index %s[%s] (%s)", v.Name(), i.Name(), i)})
 }

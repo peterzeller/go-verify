@@ -1,0 +1,628 @@
+package runtimecheck
+
+import (
+	"go/constant"
+	"go/token"
+	"go/types"
+	"math"
+	"slices"
+
+	"golang.org/x/tools/go/ssa"
+
+	"github.com/peterzeller/go-verify/internal/guard"
+	"github.com/peterzeller/go-verify/internal/ir"
+)
+
+// Integer facts and index checks of the heap model. They follow the
+// integer part of GV.Heap in lean/Heap.lean. The Go mirror may know fewer
+// facts than Lean, never more, so a program the mirror accepts is one Lean
+// accepts.
+
+func isGoInt(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Kind() == types.Int
+}
+
+func le(a, b uint, c int64) heapFact { return heapFact{kind: leFact, reg: a, other: b, num: c} }
+func lo(a uint, c int64) heapFact    { return heapFact{kind: loFact, reg: a, num: c} }
+func hi(a uint, c int64) heapFact    { return heapFact{kind: hiFact, reg: a, num: c} }
+
+// regs are the registers a fact mentions, as GV.Heap.IFact.regs.
+func (x heapFact) regs() []uint {
+	switch x.kind {
+	case leFact:
+		return []uint{x.reg, x.other}
+	case testFact:
+		return []uint{x.field, x.reg, x.other}
+	}
+	return []uint{x.reg}
+}
+
+func (x heapFact) mentions(d uint) bool {
+	for _, r := range x.regs() {
+		if r == d {
+			return true
+		}
+	}
+	return false
+}
+
+func (k know) add(xs ...heapFact) know {
+	out := k
+	for _, x := range xs {
+		if !slices.Contains(out, x) {
+			out = append(append(know(nil), out...), x)
+		}
+	}
+	return out
+}
+
+func (x heapFact) export() ir.HeapFact {
+	switch x.kind {
+	case leFact:
+		return ir.HeapFact{Kind: ir.FactLE, A: x.reg, B: x.other, C: x.num}
+	case loFact:
+		return ir.HeapFact{Kind: ir.FactLo, A: x.reg, C: x.num}
+	case hiFact:
+		return ir.HeapFact{Kind: ir.FactHi, A: x.reg, C: x.num}
+	}
+	return ir.HeapFact{Kind: ir.FactTest, T: x.field, A: x.reg, B: x.other, Strict: x.strict}
+}
+
+func importFact(f ir.HeapFact) heapFact {
+	switch f.Kind {
+	case ir.FactLE:
+		return le(f.A, f.B, f.C)
+	case ir.FactLo:
+		return lo(f.A, f.C)
+	case ir.FactHi:
+		return hi(f.A, f.C)
+	}
+	return heapFact{kind: testFact, field: f.T, reg: f.A, other: f.B, strict: f.Strict}
+}
+
+// sum adds two constants and reports an overflow, which the mirror treats
+// as a fact it cannot derive.
+func sum(a, b int64) (int64, bool) {
+	s := a + b
+	if (b > 0 && s < a) || (b < 0 && s > a) {
+		return 0, false
+	}
+	return s, true
+}
+
+// ents mirrors GV.Heap.ents: a weaker form of a known fact or a chain of
+// two.
+func (k know) ents(f heapFact) bool {
+	for _, x := range k {
+		switch f.kind {
+		case loFact:
+			if x.kind == loFact && x.reg == f.reg && f.num <= x.num {
+				return true
+			}
+			if x.kind == leFact && x.other == f.reg {
+				for _, y := range k {
+					if s, ok := sum(y.num, x.num); ok && y.kind == loFact && y.reg == x.reg && f.num <= s {
+						return true
+					}
+				}
+			}
+		case hiFact:
+			if x.kind == hiFact && x.reg == f.reg && x.num <= f.num {
+				return true
+			}
+			if x.kind == leFact && x.reg == f.reg {
+				for _, y := range k {
+					if d, ok := sum(y.num, -x.num); ok && x.num != math.MinInt64 && y.kind == hiFact && y.reg == x.other && d <= f.num {
+						return true
+					}
+				}
+			}
+		case leFact:
+			if x.kind == leFact && x.reg == f.reg {
+				if x.other == f.other && f.num <= x.num {
+					return true
+				}
+				for _, y := range k {
+					if s, ok := sum(x.num, y.num); ok && y.kind == leFact && y.reg == x.other && y.other == f.other && f.num <= s {
+						return true
+					}
+				}
+			}
+			if x.kind == hiFact && x.reg == f.reg {
+				for _, y := range k {
+					if s, ok := sum(x.num, f.num); ok && y.kind == loFact && y.reg == f.other && s <= y.num {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+// shifted is minInt - n or maxInt - n for the overflow check of an
+// addition. The bound is clamped to the int range, which only asks for
+// more.
+func shifted(limit, n int64) int64 {
+	if s, ok := sum(limit, -n); ok && n != math.MinInt64 {
+		return s
+	}
+	return limit
+}
+
+// nextInt follows GV.Heap.Know.next for the integer instructions.
+func (k know) nextInt(i ir.HeapInstr) know {
+	switch i.Op {
+	case ir.HeapConst:
+		return k.forget(i.Dst).add(lo(i.Dst, i.Num), hi(i.Dst, i.Num))
+	case ir.HeapAddConst:
+		ok := i.Dst != i.Ptr && i.Num != math.MinInt64 &&
+			k.ents(lo(i.Ptr, shifted(math.MinInt64, i.Num))) && k.ents(hi(i.Ptr, shifted(math.MaxInt64, i.Num)))
+		k = k.forget(i.Dst)
+		if ok {
+			k = k.add(le(i.Ptr, i.Dst, i.Num), le(i.Dst, i.Ptr, -i.Num))
+		}
+		return k
+	case ir.HeapLen:
+		return k.forget(i.Dst).add(lo(i.Dst, 0), hi(i.Dst, math.MaxInt64))
+	case ir.HeapCompare:
+		ok := i.Dst != i.Ptr && i.Dst != i.Src
+		k = k.forget(i.Dst)
+		if ok {
+			k = k.add(heapFact{kind: testFact, field: i.Dst, reg: i.Ptr, other: i.Src, strict: i.Strict})
+		}
+		return k
+	case ir.HeapDerive:
+		return k.add(importFact(i.Fact))
+	}
+	return k
+}
+
+func numericOp(op ir.HeapOp) bool {
+	switch op {
+	case ir.HeapConst, ir.HeapAddConst, ir.HeapLen, ir.HeapCompare, ir.HeapBound, ir.HeapDerive:
+		return true
+	}
+	return false
+}
+
+// along is the knowledge on edge j of a terminator, as GV.Heap.Know.taken
+// and untaken give it.
+func (k know) along(t ir.HeapTerm, j int) know {
+	if t.Kind != ir.HeapBranch {
+		return k
+	}
+	out := k
+	if j == 0 {
+		out = out.with(nonNilFact, t.C, 0)
+	}
+	for _, x := range k {
+		if x.kind != testFact || x.field != t.C {
+			continue
+		}
+		switch {
+		case j == 0 && x.strict:
+			out = out.add(le(x.reg, x.other, 1))
+		case j == 0:
+			out = out.add(le(x.reg, x.other, 0))
+		case x.strict:
+			out = out.add(le(x.other, x.reg, 0))
+		default:
+			out = out.add(le(x.other, x.reg, 1))
+		}
+	}
+	return out
+}
+
+// closure derives the normal forms of what k implies: lower bounds 0 and
+// -1, the upper bound of int, and a + 0 or a + 1 <= b for a bound b of
+// lengths. Loop invariants are built from these, so the meet of the
+// facts on every edge settles. Each derivation is one step of
+// GV.Heap.ents from the facts before it.
+func (k know) closure() []ir.HeapInstr {
+	var out []ir.HeapInstr
+	numeric := false
+	for _, x := range k {
+		numeric = numeric || x.kind >= leFact
+	}
+	if !numeric {
+		return nil
+	}
+	lengthy := func(b uint) bool { return k.ents(lo(b, 0)) && k.ents(hi(b, math.MaxInt64)) }
+	derive := func(f heapFact) {
+		if len(out) < 64 && !slices.Contains(k, f) && k.ents(f) {
+			out = append(out, ir.HeapInstr{Op: ir.HeapDerive, Fact: f.export()})
+			k = k.add(f)
+		}
+	}
+	for range 3 {
+		before := len(out)
+		var regs []uint
+		for _, x := range k {
+			for _, r := range x.regs() {
+				if x.kind >= leFact && !containsReg(regs, r) {
+					regs = append(regs, r)
+				}
+			}
+		}
+		for _, a := range regs {
+			derive(lo(a, 0))
+			derive(lo(a, -1))
+			derive(hi(a, math.MaxInt64))
+		}
+		var bounds []uint
+		for _, b := range regs {
+			if lengthy(b) {
+				bounds = append(bounds, b)
+			}
+		}
+		for _, a := range regs {
+			for _, b := range bounds {
+				if a != b {
+					derive(le(a, b, 1))
+					derive(le(a, b, 0))
+				}
+			}
+		}
+		if len(out) == before {
+			break
+		}
+	}
+	return out
+}
+
+func containsReg(rs []uint, r uint) bool {
+	for _, x := range rs {
+		if x == r {
+			return true
+		}
+	}
+	return false
+}
+
+// close adds the derivations at the end of a block.
+func (h *heapFun) close(out *heapBlock) {
+	if h.track {
+		h.add(out, heapStep{kind: closeStep})
+	}
+}
+
+// measured gives a length register to each slice or string value that an
+// index check or a call of len needs.
+func (h *heapFun) measured() map[ssa.Value]bool {
+	set := map[ssa.Value]bool{}
+	if !h.track {
+		return set
+	}
+	need := func(v ssa.Value) {
+		if v != nil && sized(v.Type()) && !set[v] {
+			set[v] = true
+			h.lens[v] = h.temp()
+		}
+	}
+	for _, sites := range h.wanted {
+		for _, s := range sites {
+			if s.index != nil {
+				need(s.v)
+			}
+		}
+	}
+	for _, b := range h.fn.Blocks {
+		for _, ins := range b.Instrs {
+			if c, ok := ins.(*ssa.Call); ok && c != nil && isLen(&c.Call) && h.ints[c] {
+				for _, a := range c.Call.Args {
+					need(a)
+				}
+			}
+		}
+	}
+	return set
+}
+
+// relevant collects the int values that can bear on an index check: the
+// indices, the values they are computed from by phis and additions of
+// constants, the lengths they come from and the values they are compared
+// with. Other ints get no register.
+func (h *heapFun) relevant() {
+	add := func(v ssa.Value) bool {
+		if _, isConst := v.(*ssa.Const); isConst || v == nil || !isGoInt(v.Type()) || h.ints[v] {
+			return false
+		}
+		h.ints[v] = true
+		return true
+	}
+	for _, sites := range h.wanted {
+		for _, s := range sites {
+			if s.index != nil {
+				add(s.index)
+			}
+		}
+	}
+	for range len(h.fn.Blocks) + 2 {
+		grew := false
+		for _, b := range h.fn.Blocks {
+			for _, ins := range b.Instrs {
+				switch x := ins.(type) {
+				case *ssa.Phi:
+					if h.ints[x] {
+						for _, e := range x.Edges {
+							grew = add(e) || grew
+						}
+					}
+				case *ssa.BinOp:
+					switch x.Op {
+					case token.ADD, token.SUB:
+						if h.ints[x] {
+							grew = add(x.X) || grew
+							grew = add(x.Y) || grew
+						}
+					case token.LSS, token.LEQ, token.GTR, token.GEQ:
+						if h.ints[x.X] || h.ints[x.Y] {
+							grew = add(x.X) || grew
+							grew = add(x.Y) || grew
+						}
+					}
+				}
+			}
+		}
+		if !grew {
+			break
+		}
+	}
+}
+
+// sized holds for slices and strings, whose values have a fixed length.
+func sized(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Slice:
+		return true
+	case *types.Basic:
+		return u.Info()&types.IsString != 0
+	}
+	return false
+}
+
+func isLen(c *ssa.CallCommon) bool {
+	b, ok := c.Value.(*ssa.Builtin)
+	return ok && b != nil && b.Name() == "len" && len(c.Args) == 1
+}
+
+// measure defines the length register of v where v is defined.
+func (h *heapFun) measure(out *heapBlock, v ssa.Value, set map[ssa.Value]bool) {
+	if r, ok := h.lens[v]; ok && set[v] {
+		h.add(out, plain(ir.HeapInstr{Op: ir.HeapLen, Dst: r}))
+	}
+}
+
+// arrayLen is the length of an array or of the array a pointer points to.
+func arrayLen(t types.Type) (int64, bool) {
+	if t == nil {
+		return 0, false
+	}
+	if p, ok := t.Underlying().(*types.Pointer); ok && p != nil {
+		t = p.Elem()
+	}
+	if a, ok := t.Underlying().(*types.Array); ok && a != nil {
+		return a.Len(), true
+	}
+	return 0, false
+}
+
+// size names the length of collection v: its length register or a
+// constant for an array.
+func (h *heapFun) size(out *heapBlock, v ssa.Value) (uint, bool) {
+	if v == nil {
+		return 0, false
+	}
+	if r, ok := h.lens[v]; ok {
+		return r, true
+	}
+	if n, ok := arrayLen(v.Type()); ok {
+		r := h.temp()
+		h.add(out, plain(ir.HeapInstr{Op: ir.HeapConst, Dst: r, Num: n}))
+		return r, true
+	}
+	return 0, false
+}
+
+// intReg names an int value, with a constant in a fresh register.
+func (h *heapFun) intReg(out *heapBlock, v ssa.Value) (uint, bool) {
+	if c, ok := v.(*ssa.Const); ok && c != nil {
+		n, ok := intConst(c)
+		if !ok || !isGoInt(c.Type()) {
+			return 0, false
+		}
+		r := h.temp()
+		h.add(out, plain(ir.HeapInstr{Op: ir.HeapConst, Dst: r, Num: n}))
+		return r, true
+	}
+	if v == nil || !isGoInt(v.Type()) {
+		return 0, false
+	}
+	return h.reg(v)
+}
+
+func intConst(c *ssa.Const) (int64, bool) {
+	if c.Value == nil || c.Value.Kind() != constant.Int {
+		return 0, false
+	}
+	return constant.Int64Val(c.Value)
+}
+
+// length translates len of a slice, string or array.
+func (h *heapFun) length(out *heapBlock, d uint, c *ssa.CallCommon) bool {
+	if !h.track || !isLen(c) {
+		return false
+	}
+	arg := guard.At(c.Args, 0)
+	if arg == nil {
+		return false
+	}
+	if r, ok := h.lens[arg]; ok {
+		h.add(out, plain(ir.HeapInstr{Op: ir.HeapMove, Dst: d, Src: r}))
+		return true
+	}
+	if n, ok := arrayLen(arg.Type()); ok {
+		h.add(out, plain(ir.HeapInstr{Op: ir.HeapConst, Dst: d, Num: n}))
+		return true
+	}
+	return false
+}
+
+// bound adds the index check of a site.
+func (h *heapFun) bound(out *heapBlock, site derefSite) {
+	i, ok := h.intReg(out, site.index)
+	if !ok {
+		return
+	}
+	n, ok := h.size(out, site.v)
+	if !ok {
+		return
+	}
+	h.add(out, heapStep{kind: boundStep, instr: ir.HeapInstr{Op: ir.HeapBound, Ptr: i, Src: n}, site: site})
+}
+
+// arith translates an int addition or subtraction of a constant.
+func (h *heapFun) arith(out *heapBlock, d uint, x *ssa.BinOp) {
+	if isGoInt(x.Type()) && (x.Op == token.ADD || x.Op == token.SUB) {
+		a, c := x.X, x.Y
+		if k, ok := a.(*ssa.Const); ok && k != nil && x.Op == token.ADD {
+			a, c = c, a
+		}
+		if k, ok := c.(*ssa.Const); ok && k != nil {
+			n, ok := intConst(k)
+			if r, isReg := h.reg(a); ok && isReg && n != math.MinInt64 && isGoInt(a.Type()) {
+				if x.Op == token.SUB {
+					n = -n
+				}
+				h.add(out, plain(ir.HeapInstr{Op: ir.HeapAddConst, Dst: d, Ptr: r, Num: n}))
+				return
+			}
+		}
+	}
+	h.add(out, plain(ir.HeapInstr{Op: ir.HeapHavoc, Dst: d}))
+}
+
+// compare translates an ordered comparison of ints into a register that
+// is nonzero exactly when it holds.
+func (h *heapFun) compare(out *heapBlock, cond ssa.Value) (uint, bool) {
+	x, ok := cond.(*ssa.BinOp)
+	if !h.track || !ok || x == nil || !isGoInt(x.X.Type()) || !isGoInt(x.Y.Type()) {
+		return 0, false
+	}
+	var a, b ssa.Value
+	strict := false
+	switch x.Op {
+	case token.LSS:
+		a, b, strict = x.X, x.Y, true
+	case token.LEQ:
+		a, b = x.X, x.Y
+	case token.GTR:
+		a, b, strict = x.Y, x.X, true
+	case token.GEQ:
+		a, b = x.Y, x.X
+	default:
+		return 0, false
+	}
+	ra, ok := h.intReg(out, a)
+	if !ok {
+		return 0, false
+	}
+	rb, ok := h.intReg(out, b)
+	if !ok {
+		return 0, false
+	}
+	c := h.temp()
+	h.add(out, plain(ir.HeapInstr{Op: ir.HeapCompare, Dst: c, Ptr: ra, Src: rb, Strict: strict}))
+	return c, true
+}
+
+// proveBound derives what an index check needs, when a short search
+// finds it. It returns nothing when the check needs nothing more or
+// cannot be shown.
+func (k know) proveBound(i ir.HeapInstr) []ir.HeapInstr {
+	var out []ir.HeapInstr
+	for _, f := range []heapFact{lo(i.Ptr, 0), le(i.Ptr, i.Src, 1)} {
+		ds, ok := k.prove(f)
+		if !ok {
+			return nil
+		}
+		for _, d := range ds {
+			out = append(out, d)
+			k = k.nextInt(d)
+		}
+	}
+	return out
+}
+
+// prove searches for derivations that end in f, each one step of
+// GV.Heap.ents from the facts before it, through at most two intermediate
+// facts.
+func (k know) prove(f heapFact) ([]ir.HeapInstr, bool) {
+	if k.ents(f) {
+		return nil, true
+	}
+	for _, x := range k {
+		mid, ok := k.middle(f, x)
+		if !ok {
+			continue
+		}
+		if ds, ok := k.chain(f, mid); ok {
+			return ds, true
+		}
+		for _, y := range k {
+			low, ok := k.middle(mid, y)
+			if !ok {
+				continue
+			}
+			if ds, ok := k.chain(f, low, mid); ok {
+				return ds, true
+			}
+		}
+	}
+	return nil, false
+}
+
+// chain derives the facts in order and reports whether each step and then
+// f follow.
+func (k know) chain(f heapFact, mids ...heapFact) ([]ir.HeapInstr, bool) {
+	var ds []ir.HeapInstr
+	for _, m := range mids {
+		if !k.ents(m) {
+			return nil, false
+		}
+		d := ir.HeapInstr{Op: ir.HeapDerive, Fact: m.export()}
+		ds = append(ds, d)
+		k = k.nextInt(d)
+	}
+	return ds, k.ents(f)
+}
+
+// middle is a fact that, with the known fact x, gives f in one step.
+func (k know) middle(f, x heapFact) (heapFact, bool) {
+	if x.kind != leFact || x.num == math.MinInt64 {
+		return heapFact{}, false
+	}
+	switch {
+	case f.kind == loFact && x.other == f.reg && x.reg != f.reg:
+		// lo m (c - c2) and m + c2 <= a give lo a c.
+		c, ok := sum(f.num, -x.num)
+		return lo(x.reg, c), ok
+	case f.kind == leFact && x.reg == f.reg && x.other != f.other:
+		// a + c1 <= m and m + (c - c1) <= b give a + c <= b.
+		c, ok := sum(f.num, -x.num)
+		return le(x.other, f.other, c), ok
+	case f.kind == hiFact && x.reg == f.reg && x.other != f.reg:
+		// a + c2 <= m and m <= c + c2 give a <= c.
+		c, ok := sum(f.num, x.num)
+		return hi(x.other, c), ok
+	}
+	return heapFact{}, false
+}
