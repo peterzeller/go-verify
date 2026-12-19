@@ -313,6 +313,7 @@ func (f *function) panic(x *ssa.Panic) {
 	}
 	if c, ok := x.X.(*ssa.Call); ok {
 		if b, ok := c.Call.Value.(*ssa.Builtin); ok && b.Name() == "recover" {
+			f.check(ir.Assert, c, "invalid rethrow of a nil recovery")
 			if !f.catches {
 				f.publish(slot{raises, f.fn, 0}, zero, "rethrow")
 			}

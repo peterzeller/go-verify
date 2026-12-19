@@ -65,6 +65,9 @@ func checkRuntime(paths []string, list bool) int {
 	r := runtimecheck.Analyze(pkgs)
 	fmt.Println("Linked runtime safety and termination (active non-test files, Go int = 64 bits, no local contract assumptions)")
 	if list {
+		for _, name := range r.Entries {
+			fmt.Println("Entry", name)
+		}
 		for _, name := range r.Selected {
 			fmt.Println("Selected", name)
 		}

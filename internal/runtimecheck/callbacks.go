@@ -56,7 +56,7 @@ func (p *project) callbacks() {
 					}
 				}
 				target := p.localFn(c.StaticCallee())
-				if target == nil || p.taken[target] || target.Signature.Recv() != nil {
+				if target == nil || p.public[target] || p.taken[target] || target.Signature.Recv() != nil {
 					continue
 				}
 				args := c.Args
@@ -157,7 +157,7 @@ func (p *project) globals() {
 		}
 	}
 	for g, init := range assignments {
-		if g != nil && !invalid[g] && !busy[g.Pkg] {
+		if g != nil && g.Pkg != nil && (p.linked[g.Pkg.Pkg] || !token.IsExported(g.Name())) && !invalid[g] && !busy[g.Pkg] {
 			p.store[g] = init
 		}
 	}

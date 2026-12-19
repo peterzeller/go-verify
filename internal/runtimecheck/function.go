@@ -90,9 +90,7 @@ func (p *project) translate(fn *ssa.Function) {
 			}
 		}
 	}
-	pkg := fn.Pkg
-	isMain := fn.Name() == "main" && pkg != nil && pkg.Pkg.Name() == "main"
-	if fn.Parent() == nil && (p.public[fn] || fn.Name() == "init" || isMain) {
+	if p.public[fn] {
 		f.current = nil
 		f.node = p.entries[fn]
 		f.path = facts{f.receives(slot{raises, fn, 0}, zero)}

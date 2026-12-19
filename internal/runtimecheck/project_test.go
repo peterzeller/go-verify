@@ -13,10 +13,15 @@ import (
 // instructions and identities of a type-checked package.
 func program(t *testing.T, src string) Report {
 	t.Helper()
+	return loadSource(t, "main", src)
+}
+
+func loadSource(t *testing.T, pkg, src string) Report {
+	t.Helper()
 	dir := t.TempDir()
 	for name, data := range map[string]string{
 		"go.mod":  "module example.org/project\n\ngo 1.24.4\n",
-		"main.go": "package main\n" + src,
+		"main.go": "package " + pkg + "\n" + src,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
 			t.Fatal(err)

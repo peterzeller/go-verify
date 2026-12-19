@@ -81,7 +81,7 @@ func (p *project) fields() {
 		}
 	}
 	for n, instances := range allocs {
-		if exposed[n] || len(instances) == 0 {
+		if p.fabricated[n] || exposed[n] || len(instances) == 0 {
 			continue
 		}
 		st, ok := n.Underlying().(*types.Struct)

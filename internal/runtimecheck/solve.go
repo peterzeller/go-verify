@@ -203,6 +203,11 @@ func (p *project) unknownSlots() map[uint]bool {
 	}
 	unknown := map[uint]bool{}
 	for k, id := range p.slots {
+		if k.kind == argument {
+			if fn, ok := k.at.(*ssa.Function); ok && p.public[fn] {
+				unknown[id] = true
+			}
+		}
 		if !published[id] && k.kind != normal && k.kind != raises && k.kind != stationary && k.kind != unmoved {
 			unknown[id] = true
 		}

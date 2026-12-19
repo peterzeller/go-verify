@@ -21,7 +21,7 @@ import (
 
 type Report struct {
 	Packages, Files, Declarations, Closures, Initializers, Loops int
-	Selected                                                     []string
+	Selected, Entries                                            []string
 	Sites                                                        []ir.Site
 	Free                                                         []string
 	Unsupported, Open                                            []string
@@ -31,6 +31,8 @@ type project struct {
 	*sequences
 	*metadata
 	counters map[*types.Named]*counter
+	linked   map[*types.Package]bool
+	incoming map[types.Type]bool
 	public   map[*ssa.Function]bool
 	borrowed map[*ssa.Parameter][]*ssa.Function
 	protocol map[*ssa.Function]bool
@@ -54,7 +56,7 @@ type project struct {
 
 // Analyze needs one load so all dependencies refer to the same objects.
 func Analyze(pkgs []*packages.Package) Report {
-	p := &project{public: map[*ssa.Function]bool{}, protocol: map[*ssa.Function]bool{}, members: map[field]slot{},
+	p := &project{linked: map[*types.Package]bool{}, incoming: map[types.Type]bool{}, public: map[*ssa.Function]bool{}, protocol: map[*ssa.Function]bool{}, members: map[field]slot{},
 		modules: map[string]bool{}, local: map[*types.Package]bool{},
 		entries: map[*ssa.Function]uint{}, decls: map[*types.Func]*ssa.Function{},
 		libraries: map[string]uint{}, diagnostics: map[*types.TypeName]bool{}, externalHooks: map[*types.TypeName]bool{},
@@ -83,6 +85,7 @@ func Analyze(pkgs []*packages.Package) Report {
 		p.local[pkg.Types] = true
 		p.Packages++
 	}
+	p.applications(pkgs)
 	prog, ssapkgs := ssautil.Packages(pkgs, ssa.BuildSerially)
 	prog.Build()
 	for i, pkg := range pkgs {
@@ -114,7 +117,15 @@ func (p *project) addPackage(pkg *packages.Package, compiled *ssa.Package) {
 		return
 	}
 	p.Initializers++
+	p.markEntry(compiled.Func("init"))
 	p.add(compiled.Func("init"))
+	if !p.linked[pkg.Types] {
+		for _, m := range compiled.Members {
+			if g, ok := m.(*ssa.Global); ok && token.IsExported(g.Name()) {
+				p.arbitrary(g.Type())
+			}
+		}
+	}
 	for _, f := range pkg.Syntax {
 		if f == nil {
 			p.Unsupported = append(p.Unsupported, "missing syntax tree")
@@ -139,8 +150,9 @@ func (p *project) addPackage(pkg *packages.Package, compiled *ssa.Package) {
 					continue
 				}
 				p.decls[obj] = fn
-				if annotation(decl.Doc, "//goverify:entry") {
-					p.public[fn] = true
+				if annotation(decl.Doc, "//goverify:entry") || !p.linked[pkg.Types] && obj.Exported() ||
+					decl.Recv == nil && obj.Name() == "main" && pkg.Name == "main" {
+					p.markEntry(fn)
 				}
 				p.add(fn)
 			case *ast.GenDecl:

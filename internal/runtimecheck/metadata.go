@@ -93,7 +93,7 @@ func strictlyComparable(t types.Type) bool {
 // implement it and carry a slice, map, function or another interface.
 func (f *function) knownKeys(t types.Type, iface *types.Interface) bool {
 	n, ok := types.Unalias(t).(*types.Named)
-	if !ok || n.Obj().Pkg() == nil {
+	if !ok || n.Obj().Pkg() == nil || f.incoming[n] {
 		return false
 	}
 	switch n.Obj().Pkg().Path() {

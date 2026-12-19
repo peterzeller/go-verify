@@ -89,7 +89,7 @@ func (f *function) extract(e *ssa.Extract) {
 				return
 			}
 			name := nodeName(a.AssertedType)
-			if name == nil || !nodeFamily(a.X.Type()) {
+			if name == nil || !nodeFamily(a.X.Type()) || f.incoming[types.Unalias(a.X.Type())] {
 				return
 			}
 			f.site(ir.Site{Effect: ir.Foreign, Key: f.external(name.Pkg().Path() + "." + name.Name() + " populated dynamic node")})
