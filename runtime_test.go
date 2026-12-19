@@ -153,6 +153,14 @@ func main(){ x:=&Item{new(int)}; for i:=0; i<3; i++ { _=fmt.Sprint(x); _=*x.P } 
 	containsAll(t, projectOutput(t, conditional, "check", "--runtime", root), "Checking 1 heap programs with Lean", "CONDITIONAL")
 	edit(t, path, "_=fmt.Sprint(x)", "_=fmt.Sprint(x); x.P=nil")
 	containsAll(t, projectOutput(t, unproved, "check", "--runtime", root), "UNPROVED", "nil load")
+	// A parameter contract: Lean checks the argument in main and the
+	// assumption in get.
+	write(path, `package main
+type Item struct{ P *int }
+func get(x *Item) int { return *x.P }
+func main(){ x:=&Item{new(int)}; _=get(x) }
+`)
+	containsAll(t, projectOutput(t, verified, "check", "--runtime", root), "Checking 2 heap programs with Lean", "VERIFIED")
 }
 
 // Exercise the actual linked implementation. Apply all edits to a single

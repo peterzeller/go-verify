@@ -68,7 +68,11 @@ func Heap(progs []ir.HeapProgram, parts int) ([]string, string, error) {
 			b.WriteString("\n  ")
 			heapKnow(b, k)
 		}
-		contract := "[⟨0, none₀, none₀⟩]"
+		var pre []string
+		for _, r := range p.Pre {
+			pre = append(pre, strconv.FormatUint(uint64(r), 10))
+		}
+		contract := fmt.Sprintf("[⟨%d, ⟨[%s], [], [], []⟩, none₀⟩]", p.Params, strings.Join(pre, ", "))
 		fmt.Fprintf(b, "]\ntheorem %s_ok : Faultless [%s] %s :=\n  programSound (invs := [%s_inv]) (by decide)\n", name, name, contract, name)
 		claims = append(claims, fmt.Sprintf("Faultless [%s] %s", name, contract))
 		proofs = append(proofs, name+"_ok")

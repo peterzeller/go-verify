@@ -43,6 +43,8 @@ type heapStep struct {
 	instr    ir.HeapInstr
 	site     derefSite
 	fallback uint
+	// A nil check of an argument that the callee assumes.
+	need *heapNeed
 }
 
 type heapBlock struct {
@@ -62,28 +64,46 @@ type heapFun struct {
 	// A call that may keep an argument lets later library calls into its
 	// package write it, so no library call counts as read-only.
 	retains bool
+	pre     map[*ssa.Function]map[int]bool
 }
 
-// heapProve returns the sites that the heap program of fn discharges.
-func (p *project) heapProve(fn *ssa.Function, sites []derefSite) map[derefSite]bool {
+// heapNeed is an assumption of a callee: parameter param of fn is non-nil.
+type heapNeed struct {
+	fn    *ssa.Function
+	param int
+}
+
+type heapResult struct {
+	prog   ir.HeapProgram
+	proved map[derefSite]bool
+	// Assumptions of callees that a call in this function does not meet.
+	failed []heapNeed
+	checks int
+}
+
+// heapProve translates fn assuming the parameters in pre[fn] are non-nil.
+// Each static call to a function with assumptions checks them.
+func (p *project) heapProve(fn *ssa.Function, sites []derefSite, pre map[*ssa.Function]map[int]bool) (heapResult, bool) {
 	if !heapSupported(fn) {
-		return nil
+		return heapResult{}, false
 	}
-	h := &heapFun{project: p, fn: fn, regs: map[ssa.Value]uint{}, wanted: map[ssa.Instruction][]ssa.Value{}}
+	h := &heapFun{project: p, fn: fn, regs: map[ssa.Value]uint{}, wanted: map[ssa.Instruction][]ssa.Value{}, pre: pre}
+	// Parameter i is register i, as GV.Heap.enter passes it.
+	for i, v := range fn.Params {
+		h.regs[v] = uint(i)
+	}
+	if n := len(fn.Params); n > 0 {
+		h.last = uint(n - 1)
+	}
 	for _, s := range sites {
 		h.wanted[s.ins] = append(h.wanted[s.ins], s.v)
 	}
 	h.build()
 	inv, ok := h.solve()
 	if !ok {
-		return nil
+		return heapResult{}, false
 	}
-	prog, proved := h.emit(inv)
-	if len(proved) == 0 {
-		return nil
-	}
-	p.Heap = append(p.Heap, trim(prog))
-	return proved
+	return h.emit(inv), true
 }
 
 // The translation covers sequential code without recovery.
@@ -191,7 +211,10 @@ func common(ins ssa.Instruction) *ssa.CallCommon {
 
 func (h *heapFun) instr(out *heapBlock, b *ssa.BasicBlock, ins ssa.Instruction) {
 	switch x := ins.(type) {
-	case *ssa.Phi, *ssa.Defer, *ssa.MapUpdate, *ssa.DebugRef:
+	case *ssa.Defer:
+		// The arguments are evaluated here; the call runs at RunDefers.
+		h.requires(out, &x.Call)
+	case *ssa.Phi, *ssa.MapUpdate, *ssa.DebugRef:
 		// Phis are moves on the incoming edges. A deferred call runs at
 		// RunDefers. Maps hold copies.
 	case *ssa.Alloc:
@@ -336,7 +359,29 @@ func aliasable(addr ssa.Value) bool {
 	return true
 }
 
+// requires checks the assumptions of a static callee on its arguments.
+func (h *heapFun) requires(out *heapBlock, c *ssa.CallCommon) {
+	g, ok := c.Value.(*ssa.Function)
+	if !ok || c.IsInvoke() {
+		return
+	}
+	for i, a := range c.Args {
+		if !h.pre[g][i] {
+			continue
+		}
+		need := heapNeed{g, i}
+		r, ok := h.reg(a)
+		if !ok {
+			// No register can show the argument non-nil.
+			r = h.temp()
+			h.add(out, plain(ir.HeapInstr{Op: ir.HeapHavoc, Dst: r}))
+		}
+		h.add(out, heapStep{kind: derefStep, instr: ir.HeapInstr{Op: ir.HeapDeref, Ptr: r}, need: &need})
+	}
+}
+
 func (h *heapFun) call(out *heapBlock, x *ssa.Call) {
+	h.requires(out, &x.Call)
 	d, ok := h.reg(x)
 	if !ok {
 		d = h.temp()
@@ -589,6 +634,9 @@ func (h *heapFun) solve() ([]know, bool) {
 	}
 	inv := make([]know, n)
 	set := make([]bool, n)
+	if len(inv) > 0 {
+		inv[0] = h.entry()
+	}
 	for b := range n {
 		if b == 0 || b < len(reached) && !reached[b] {
 			if b < len(set) {
@@ -639,10 +687,22 @@ func targets(t ir.HeapTerm) []int {
 	return nil
 }
 
+// entry is the knowledge the assumptions of fn give at its start.
+func (h *heapFun) entry() know {
+	var k know
+	for i := range h.pre[h.fn] {
+		if i >= 0 {
+			k = k.with(nonNilFact, uint(i), 0)
+		}
+	}
+	return k
+}
+
 // emit resolves every step under the computed knowledge.
-func (h *heapFun) emit(inv []know) (ir.HeapProgram, map[derefSite]bool) {
-	prog := ir.HeapProgram{Function: h.fn.String()}
+func (h *heapFun) emit(inv []know) heapResult {
 	proved := map[derefSite]bool{}
+	r := heapResult{prog: ir.HeapProgram{Function: h.fn.String(), Params: uint(len(h.fn.Params))}}
+	r.prog.Pre = h.entry().export().NonNil
 	for b, blk := range h.blocks {
 		if b >= len(inv) {
 			break
@@ -651,19 +711,26 @@ func (h *heapFun) emit(inv []know) (ir.HeapProgram, map[derefSite]bool) {
 		var code []ir.HeapInstr
 		for _, s := range blk.steps {
 			i, ok := k.resolve(s)
+			if s.need != nil && !ok {
+				r.failed = append(r.failed, *s.need)
+			}
 			if !ok {
 				continue
 			}
 			if s.kind == derefStep {
-				proved[s.site] = true
+				r.checks++
+				if s.need == nil {
+					proved[s.site] = true
+				}
 			}
 			code = append(code, i)
 			k = k.next(i)
 		}
-		prog.Blocks = append(prog.Blocks, ir.HeapBlock{Code: code, Term: blk.term})
-		prog.Inv = append(prog.Inv, inv[b].export())
+		r.prog.Blocks = append(r.prog.Blocks, ir.HeapBlock{Code: code, Term: blk.term})
+		r.prog.Inv = append(r.prog.Inv, inv[b].export())
 	}
-	return prog, proved
+	r.proved = proved
+	return r
 }
 
 func (k know) export() ir.HeapKnow {
@@ -698,20 +765,102 @@ func compareLoc(a, b ir.HeapLoc) int {
 	return 1
 }
 
-// heapDischarge translates each function with open nil checks, in the
-// order of the functions, and returns the checks its program proves.
+// heapDischarge translates the functions with nil checks and the callers
+// of functions with assumptions. An assumption that some call does not
+// meet is dropped and the round repeats, so the result is the largest set
+// of assumptions that every call meets.
 func (p *project) heapDischarge(wanted map[*ssa.Function][]derefSite) map[derefSite]bool {
-	proved := map[derefSite]bool{}
-	for _, fn := range p.order {
-		sites, ok := wanted[fn]
-		if !ok {
-			continue
+	pre, callers := p.heapAssumptions()
+	for range len(p.order) + 2 {
+		var progs []ir.HeapProgram
+		proved := map[derefSite]bool{}
+		dropped := false
+		for _, fn := range p.order {
+			sites, ok := wanted[fn]
+			if !ok && !callers[fn] {
+				continue
+			}
+			r, ok := p.heapProve(fn, sites, pre)
+			if !ok {
+				continue
+			}
+			for _, n := range r.failed {
+				if pre[n.fn][n.param] {
+					delete(pre[n.fn], n.param)
+					dropped = true
+				}
+			}
+			for s := range r.proved {
+				proved[s] = true
+			}
+			if r.checks > 0 {
+				progs = append(progs, trim(r.prog))
+			}
 		}
-		for s := range p.heapProve(fn, sites) {
-			proved[s] = true
+		if !dropped {
+			p.Heap = progs
+			return proved
 		}
 	}
-	return proved
+	return map[derefSite]bool{}
+}
+
+// heapAssumptions proposes that each pointer parameter of a function is
+// non-nil when every call is a static call from a function the heap model
+// translates. Functions whose address escapes, interface methods and public
+// entry points get no assumptions. It also returns the callers to check.
+func (p *project) heapAssumptions() (map[*ssa.Function]map[int]bool, map[*ssa.Function]bool) {
+	excluded := map[*ssa.Function]bool{}
+	called := map[*ssa.Function][]*ssa.Function{}
+	for _, fn := range p.order {
+		for _, b := range fn.Blocks {
+			for _, ins := range b.Instrs {
+				c := common(ins)
+				if c == nil || c.IsInvoke() {
+					continue
+				}
+				g, ok := c.Value.(*ssa.Function)
+				if !ok {
+					continue
+				}
+				called[g] = append(called[g], fn)
+				if _, ok := ins.(*ssa.Go); ok || !heapSupported(fn) {
+					excluded[g] = true
+				}
+			}
+		}
+	}
+	for _, fs := range p.invokes {
+		for _, g := range fs {
+			excluded[g] = true
+		}
+	}
+	for _, fs := range p.receivers {
+		for _, g := range fs {
+			excluded[g] = true
+		}
+	}
+	pre := map[*ssa.Function]map[int]bool{}
+	callers := map[*ssa.Function]bool{}
+	for _, fn := range p.order {
+		if len(called[fn]) == 0 || excluded[fn] || p.taken[fn] || p.public[fn] || len(fn.FreeVars) > 0 || !heapSupported(fn) {
+			continue
+		}
+		m := map[int]bool{}
+		for i, v := range fn.Params {
+			if isPointer(v.Type()) {
+				m[i] = true
+			}
+		}
+		if len(m) == 0 {
+			continue
+		}
+		pre[fn] = m
+		for _, c := range called[fn] {
+			callers[c] = true
+		}
+	}
+	return pre, callers
 }
 
 // trim removes instructions whose result no later instruction observes and
@@ -834,8 +983,13 @@ func liveIn(blocks []ir.HeapBlock) map[liveKey]bool {
 
 // accepts replays GV.Heap.checkFun with the empty contract.
 func accepts(p ir.HeapProgram) bool {
-	if len(p.Blocks) == 0 || len(p.Inv) != len(p.Blocks) || len(importKnow(guard.At(p.Inv, 0))) != 0 {
+	if len(p.Blocks) == 0 || len(p.Inv) != len(p.Blocks) {
 		return false
+	}
+	for _, x := range importKnow(guard.At(p.Inv, 0)) {
+		if x.kind != nonNilFact || !slices.Contains(p.Pre, x.reg) || x.reg >= p.Params {
+			return false
+		}
 	}
 	for b, blk := range p.Blocks {
 		if b >= len(p.Inv) {

@@ -56,26 +56,46 @@ func main(){ x:=&Item{new(int)}; _=fmt.Sprint(x, S{x}); _=*x.P }`), "nil load")
 func checkHeap(t *testing.T, progs []ir.HeapProgram) {
 	t.Helper()
 	for _, p := range progs {
-		if !accepts(p) || !strings.Contains(p.Function, "main") {
+		if !accepts(p) {
 			t.Fatalf("%s: rejected heap program %+v", p.Function, p)
 		}
 	}
 }
 
-// Nil checks move to the heap model where it proves them. A check that
-// needs a fact from the caller stays with the observation model.
-func TestHeapFallback(t *testing.T) {
+// A function may assume a pointer parameter is non-nil when every call
+// passes one that the caller's heap program shows non-nil.
+func TestHeapContracts(t *testing.T) {
 	r := program(t, `func get(p *int) int { return *p }
 func main(){ q:=new(int); *q=1; _=get(q) }`)
 	solved(t, r)
-	if r.HeapProved != 1 {
-		t.Fatalf("expected the store in main on the heap model, got %d", r.HeapProved)
-	}
+	found := false
 	for _, p := range r.Heap {
-		if strings.Contains(p.Function, "get") {
-			t.Fatalf("parameter check moved to the heap model: %s", p.Function)
+		if strings.HasSuffix(p.Function, ".get") {
+			found = len(p.Pre) == 1 && p.Params == 1
 		}
 	}
-	rejected(t, program(t, `func get(p *int) int { return *p }
-func main(){ _=get(nil) }`), "nil load")
+	if !found || r.HeapProved != 2 {
+		t.Fatalf("expected get to assume its parameter: %d %+v", r.HeapProved, r.Heap)
+	}
+	for _, tc := range []struct{ name, src string }{
+		{"nil argument", `func get(p *int) int { return *p }
+func main(){ _=get(nil) }`},
+		{"unknown argument", `func get(p *int) int { return *p }
+func pass(q *int) int { return get(q) }
+func main(){ _=pass(new(int)); var f func(*int) int = pass; _=f(nil) }`},
+		{"escaping function", `func get(p *int) int { return *p }
+func main(){ _=get(new(int)); f:=get; _=f(nil) }`},
+		{"deferred argument", `func get(p *int) { _=*p }
+func main(){ var q *int; defer get(q); q=new(int) }`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rejected(t, program(t, tc.src), "nil load")
+		})
+	}
+	// An assumption passes through a chain of calls.
+	r = program(t, `func get(p *int) int { return *p }
+func pass(q *int) int { return get(q) }
+func main(){ _=pass(new(int)) }`)
+	solved(t, r)
+	checkHeap(t, r.Heap)
 }

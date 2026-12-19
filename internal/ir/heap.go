@@ -54,8 +54,12 @@ type HeapKnow struct {
 	Read, Full, Filled []HeapLoc
 }
 
+// HeapProgram is one function. Parameter i is register i, and Pre lists
+// the parameters it may assume non-nil; every call checks them.
 type HeapProgram struct {
 	Function string
+	Params   uint
+	Pre      []uint
 	Blocks   []HeapBlock
 	Inv      []HeapKnow
 }
