@@ -113,6 +113,7 @@ func Analyze(pkgs []*packages.Package, imports map[string][]string) Report {
 	p.callbacks()
 	p.libraryState()
 	p.globals()
+	p.trustedGlobals()
 	p.fields()
 	p.findStops()
 	p.findCounters()

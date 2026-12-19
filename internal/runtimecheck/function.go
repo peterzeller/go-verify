@@ -382,6 +382,7 @@ func (f *function) instruction(ins ssa.Instruction) {
 			f.err(ins, "channel receive")
 		}
 	case *ssa.Store:
+		f.frozen(ins, x.Addr, "store")
 		f.checkCounter(x)
 		if k, ok := f.elements[x]; ok {
 			f.publish(k, f.observe(x.Val), "appended element")
@@ -404,6 +405,7 @@ func (f *function) instruction(ins ssa.Instruction) {
 	case *ssa.MakeSlice:
 		f.sliceAllocation(x)
 	case *ssa.MapUpdate:
+		f.frozen(ins, x.Map, "map update")
 		f.check(ir.MapStore, x.Map, "nil map store")
 		f.key(x.Key)
 	case *ssa.Lookup:

@@ -123,6 +123,12 @@ A type declaration such as `unchecked type File struct { invariant forall d in D
 
 These specifications are trusted, not proved. Every fact drawn from one is reported with the `[unchecked spec]` suffix, and the review of a change to these files is the review of the extra trust. Keep each specification as weak as the program allows. A file for a package that the program cannot reach is ignored. A file whose declarations do not match the loaded package makes the check unsupported.
 
+## Globals
+
+Package initialization owns the package's globals. Afterwards **a global and the memory reached through it are frozen**: any function may read them, and the check rejects a write with `writes global …, which is frozen after initialization`. Only the package initializer and `func init` bodies may write. A helper called from `init` and a closure created there may run later, so they count as ordinary functions. The rule covers stores to the global, to fields and elements reached from it, map updates and library calls whose specification `writes` or `retains` a shared argument derived from it. A write through an address that escaped elsewhere is not yet tracked; the permission ledger of the [next milestone](../specs/permissions-and-concurrency.md#migration-milestones) adds that. The check also does not yet carry facts about the values that initialization leaves in a global.
+
+A trusted body may keep private state in a global. The check rejects a global that a trusted body writes after initialization if checked code also uses it, because no specification can state that write.
+
 ## Trusted functions
 
 The model has no reflection. **A local function that calls into `reflect` is not verified.** The check reports `reflection is not verified` until the function gets an unchecked specification, written in the same form as a library specification under the import path of its package, for example `specs/github.com/peterzeller/go-verify/internal/property/worker.goverify`. The body of such a function, and the closures inside it, are then trusted: the check does not translate them and lists each one as `Trusts unverified body`. Callers rely on the specification, and Lean checks its `requires` at each call.

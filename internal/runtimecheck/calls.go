@@ -226,6 +226,12 @@ func (f *function) foreign(ins ssa.CallInstruction) {
 	if spec != nil {
 		f.requires(ins, spec)
 		name = spec.Name + " [unchecked spec]"
+		args := callArgs(ins.Common())
+		for _, i := range append(spec.Writes, spec.Retains...) {
+			if arg := guard.At(args, i); arg != nil && shared(arg.Type()) {
+				f.frozen(ins, arg, spec.Name)
+			}
+		}
 	}
 	if pkg := f.foreignPackage(ins.Common()); pkg != nil {
 		f.libraryCallbacks(ins, spec, pkg, name)
