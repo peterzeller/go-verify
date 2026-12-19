@@ -1,6 +1,9 @@
 package runtimecheck
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestLibraryArguments(t *testing.T) {
 	r := program(t, `
@@ -25,4 +28,26 @@ import "encoding/json"
 type Item struct{ P *int }
 func read(x *Item)int{return *x.P}
 func main(){x:=&Item{new(int)}; json.Unmarshal([]byte("{\"P\":null}"),x); _=read(x)}`), "nil load")
+}
+
+func TestScannerOrigin(t *testing.T) {
+	const base = `
+import ("go/scanner"; "go/token")
+func read(s *scanner.Scanner){
+ for {
+  _,kind,_:=s.Scan()
+  if kind==token.EOF{return}
+ }
+}
+func main(){
+ var s scanner.Scanner
+ src:=[]byte("x")
+ file:=token.NewFileSet().AddFile("",-1,len(src))
+ s.Init(file,src,nil,0)
+ read(&s)
+}`
+	solved(t, program(t, base))
+	rejected(t, program(t, strings.Replace(base, "len(src)", "0", 1)), "file size must match")
+	rejected(t, program(t, strings.Replace(base, "s.Init(file,src,nil,0)", "_=file", 1)), "scanner readiness")
+	rejected(t, program(t, strings.Replace(base, "read(&s)", "s=scanner.Scanner{};read(&s)", 1)), "scanner readiness")
 }
