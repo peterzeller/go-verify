@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/peterzeller/go-verify/internal/runtimecheck"
+	"golang.org/x/tools/go/packages"
 )
 
 // Enumerate production files independently of the checker's patterns. Adding
@@ -134,4 +135,43 @@ func main(){_ = load(nil,-1)}
 	containsAll(t, projectOutput(t, unproved, "check", "--runtime", root), "UNPROVED", "index")
 	write(path, "package main\nfunc main(){go main()}\n")
 	containsAll(t, projectOutput(t, unsupported, "check", "--runtime", root), "UNSUPPORTED", "concurrent call")
+}
+
+// Exercise the actual linked implementation. Apply all edits to a single
+// go/packages overlay and require a distinct diagnostic for each edit.
+func TestRuntimeMutations(t *testing.T) {
+	edits := []struct{ file, from, to, want string }{
+		{"parser.go", "p.at < 0 || p.at >= len(p.toks)", "p.at >= len(p.toks)", ".parser).cur: index"},
+		{"scan.go", "if t == token.EOF {", "if t == token.INT {", ".scanTokens: no progress"},
+		{"internal/guard/types.go", "if i < 0 || i >= tuple.Len()", "if i >= tuple.Len()", ".Var: go/types.Tuple.At index"},
+		{"internal/property/worker/run.go", "if write >= 0 {", "if write >= -1 {", ".gvTry: index"},
+	}
+	overlay := map[string][]byte{}
+	for _, e := range edits {
+		path, err := filepath.Abs(e.file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := contents(t, path)
+		if strings.Count(s, e.from) != 1 {
+			t.Fatalf("expected one edit site in %s for %s", path, e.from)
+		}
+		overlay[path] = []byte(strings.Replace(s, e.from, e.to, 1))
+	}
+	pkgs, err := packages.Load(&packages.Config{
+		Mode:       packages.LoadSyntax | packages.NeedModule,
+		BuildFlags: []string{"-buildvcs=false"}, Env: append(os.Environ(), "CGO_ENABLED=0"),
+		Overlay: overlay,
+	}, ".", "./internal/...")
+	if err != nil || packages.PrintErrors(pkgs) > 0 {
+		t.Fatal(err)
+	}
+	r := runtimecheck.Analyze(pkgs)
+	if len(r.Unsupported) != 0 {
+		t.Fatal(r.Unsupported)
+	}
+	log := strings.Join(r.Open, "\n")
+	for _, e := range edits {
+		containsAll(t, log, e.want)
+	}
 }
