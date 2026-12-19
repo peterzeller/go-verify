@@ -317,8 +317,11 @@ func (h *heapFun) checked(out *heapBlock, v ssa.Value) (uint, bool) {
 	if v != nil && isGoInt(v.Type()) {
 		return h.intReg(out, v)
 	}
-	if fn, ok := v.(*ssa.Function); ok && fn != nil {
-		// A function value is never nil.
+	switch v.(type) {
+	case *ssa.Function, *ssa.FieldAddr, *ssa.IndexAddr:
+		// A function value is never nil, and neither is the address of a
+		// field or element once evaluated: evaluating it checks the base
+		// and the index, at sites of their own.
 		r := h.temp()
 		h.add(out, plain(ir.HeapInstr{Op: ir.HeapAlloc, Dst: r}))
 		return r, true
