@@ -6,9 +6,9 @@ The goal is to run go-verify over its own Go implementation, show which function
 
 Run `go build -o go-verify .` and then `./go-verify check --runtime --list . ./internal/...`. [The runtime guide](../docs/runtime.md) describes the theorem, scope and trust assumptions. This is a linked safety and termination proof. The earlier checkpoints below measure the separate functional contract workflow.
 
-At this checkpoint the selection includes seven packages, 60 Go files, 550 declarations, 107 closures, seven package initializers and 147 generated bodies. The analysis found 429 loop headers. The [CI test](../runtime_test.go) checks the selected production files and declaration count independently on every run. The counts can grow as the implementation changes.
+At this checkpoint the selection includes seven packages, 60 Go files, 550 declarations, 107 closures, seven package initializers and 147 generated bodies. The analysis found 429 loop headers. The [CI test](../runtime_test.go) checks the selected production files and declaration count independently on every run. The counts can grow as the implementation changes. The check assumes 670 external operations, listed one per line in [`testdata/runtime/externals.txt`](../testdata/runtime/externals.txt).
 
-The result is conditional on external operations and resource assumptions. The trusted Go translation supplies path and library facts. Reducing this trust requires independently checking the projection against the typed program and replacing the free library summaries with verified contracts. Continue functional verification separately for parser properties such as the exact token budget and preservation of the EOF sentinel.
+The result is conditional on external operations and resource assumptions. The trusted Go translation supplies path and library facts. The short test suite fails when the set of assumed operations differs from that list, so each new or removed library dependency shows up in review. After reviewing a change, regenerate the list with `GOVERIFY_UPDATE_EXTERNALS=1 go test -short -run '^TestSelfVerification$' .`. Reducing this trust requires independently checking the projection against the typed program and replacing the free library summaries with verified contracts. Continue functional verification separately for parser properties such as the exact token budget and preservation of the EOF sentinel.
 
 ## Baseline
 
@@ -130,13 +130,15 @@ go build -o go-verify .
 
 | Scope | Declarations | Verified | Conditional | Unproved | Unsupported |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Root package | 177 | 4 | 1 | 1 | 171 |
-| Four internal packages | 129 | 8 | 0 | 0 | 121 |
-| Total | 306 | 12 | 1 | 1 | 292 |
+| Root package | 217 | 4 | 1 | 1 | 211 |
+| Six internal packages | 333 | 9 | 0 | 1 | 323 |
+| Total | 550 | 13 | 1 | 2 | 534 |
 
-The four verified root functions are `parser.cur`, `parser.pop`, `parser.eat` and `appendToken`. The internal count includes `worker.gvBool` and seven empty marker methods. `scanTokens` is conditional. `inModule` still needs a loop measure. Each unsupported function is counted once at its first diagnostic.
+The four verified root functions are `parser.cur`, `parser.pop`, `parser.eat` and `appendToken`. The nine verified internal functions are `worker.gvBool`, `ir.Literal` and seven empty marker methods, all under implicit contracts. `scanTokens` is conditional. `modulePart` needs a loop measure and the implicit write borrow of `registers.local` fails. Each unsupported function is counted once at its first diagnostic. The most frequent first diagnostics are interface-valued types such as `[]ir.Fact` and `go/types.Type`, embedded fields, recursive data types, variadic functions and generic functions.
 
-## Next proof target\n\nThese steps concern the stronger functional scanner contract. The linked runtime checker already follows initial scanner ownership, exclusive access, source length agreement and the error path.
+## Next proof target
+
+These steps concern the stronger functional scanner contract. The linked runtime checker already follows initial scanner ownership, exclusive access, source length agreement and the error path.
 
 1. Establish readiness and an initial bound from the source bytes and scanner initialization. Account for inserted semicolons, file updates, scanner errors and the diagnostic callback. A malformed specification can legitimately reach `fail`.
 2. Prove that normal return and deliberate diagnostic termination are the only possible outcomes of scanning. Keep unexpected runtime failures separate through recovery.

@@ -99,6 +99,7 @@ func TestSelfVerification(t *testing.T) {
 			t.Error("assumed local implementation", name)
 		}
 	}
+	checkExternals(t, r.Free)
 	t.Logf("Production scope includes %d packages, %d files, %d declarations, %d closures, %d initializers, %d generated bodies and %d loops", r.Packages, r.Files, r.Declarations, r.Closures, r.Initializers, r.Generated, r.Loops)
 	if testing.Short() {
 		return
@@ -207,4 +208,41 @@ func TestRuntimeInput(t *testing.T) {
 	} {
 		expect(t, invalid, "--runtime", func() { run(args) })
 	}
+}
+
+// The reviewed list of unchecked library contracts behind the conditional
+// self-check. A new or removed assumption must appear in the diff.
+const externalsFile = "testdata/runtime/externals.txt"
+
+func checkExternals(t *testing.T, free []string) {
+	t.Helper()
+	got := strings.Join(free, "\n") + "\n"
+	if os.Getenv("GOVERIFY_UPDATE_EXTERNALS") == "1" {
+		if err := os.MkdirAll(filepath.Dir(externalsFile), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(externalsFile, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	data, err := os.ReadFile(externalsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) == got {
+		return
+	}
+	want := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	for _, name := range free {
+		if !slices.Contains(want, name) {
+			t.Error("new external assumption:", name)
+		}
+	}
+	for _, name := range want {
+		if !slices.Contains(free, name) {
+			t.Error("external assumption no longer used:", name)
+		}
+	}
+	t.Errorf("%s is out of date. Review the changes, then rerun with GOVERIFY_UPDATE_EXTERNALS=1", externalsFile)
 }

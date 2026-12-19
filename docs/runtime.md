@@ -22,7 +22,7 @@ This selects the verifier and every internal package, including the native prope
 | 4 | `INVALID INPUT` | Check the package selection, build errors and options. |
 | 5 | `TOOL FAILURE` | The verification toolchain failed. |
 
-**Expect exit 2 on this repository.** Read the `Assumes external` lines. CI checks the conditional status, complete selection, absence of open obligations and successful Lean audit together. Do not ignore a nonzero exit in a script. `check --runtime` creates a fresh private workspace on every invocation. It does not read `.goverify` files or saved proofs, or update your editor workspace.
+**Expect exit 2 on this repository.** Read the `Assumes external` lines. For go-verify itself, the reviewed list is in [`testdata/runtime/externals.txt`](../testdata/runtime/externals.txt), and the [self-check test](../runtime_test.go) fails when the assumptions change. CI checks the conditional status, complete selection, absence of open obligations and successful Lean audit together. Do not ignore a nonzero exit in a script. `check --runtime` creates a fresh private workspace on every invocation. It does not read `.goverify` files or saved proofs, or update your editor workspace.
 
 Use [ordinary `check`](projects.md) to prove functional postconditions and permissions on individual functions. `--safety` adds implicit contracts to that workflow. It still uses the functional language subset. The linked runtime theorem addresses safety and termination across a wider range of Go code. It gives no guarantee that the verifier implements its intended functionality, that a specification is correct or that all borrows in a written contract hold.
 
