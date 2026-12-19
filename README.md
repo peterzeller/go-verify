@@ -2,6 +2,8 @@
 
 Prove total correctness of small Go functions with Lean 4. The Go front end translates a type-checked function and an external `.goverify` contract to inspectable Lean source. The Lean library derives proof goals for the modeled program. Lean can prove the theorem automatically. For harder goals, you can finish the proof in one Lean file per function.
 
+You can also [check linked Go packages for runtime errors and termination](docs/runtime.md) without writing specifications. The verifier checks its own production code this way.
+
 ## Try a contract before writing a proof
 
 Run the actual Go function on generated inputs. The command reports a small counterexample and replay command if a property fails. It never writes a proof. **Use trusted packages** because package initialization and Go code run on your machine. You need Go 1.24.4 on a [64-bit host](docs/testing.md#quick-start).
@@ -60,7 +62,15 @@ Omit `--func` and give a directory or a recursive pattern. By default all four c
 
 The example and repository checks include [imported library contracts](docs/external.md). Expect `CONDITIONAL` (exit 2) for `PrefixLength` and `scanTokens` when their proofs pass. Use `check` for the saved scanner proof.
 
-For a runtime safety audit, use `./go-verify prove --safety ./...`. This keeps all written contracts and also attempts to prove safe execution and termination for functions without a specification. It reports every unsupported declaration and returns nonzero for incomplete coverage. Try `./go-verify prove --safety --func gvBool ./internal/property/worker` for one supported function in the verifier itself. See [project commands and coverage](docs/projects.md) and [the self-verification roadmap](specs/self-verification.md).
+For the linked self-check, run the following command at the repository root.
+
+```sh
+./go-verify check --runtime --list . ./internal/...
+```
+
+This checks all active production packages, including the checker and the property worker. It excludes examples and tests. Expect `CONDITIONAL` (exit 2) under the listed library, client and runtime assumptions. Lean checks the safety model generated from typed Go SSA. The translation remains trusted. See [the guarantee and limitations](docs/runtime.md#trust-and-current-limits).
+
+For a per-function safety audit with written contracts, use `./go-verify prove --safety ./...`. This keeps all written contracts and also attempts to prove safe execution and termination for functions without a specification. It reports every unsupported declaration and returns nonzero for incomplete coverage. Try `./go-verify prove --safety --func gvBool ./internal/property/worker` for one supported function in the verifier itself. See [project commands and coverage](docs/projects.md) and [the self-verification roadmap](specs/self-verification.md).
 
 For a method, use the receiver type and method name. Try `./go-verify prove --func parser.eat .` to verify the parser’s conditional advance, including dependencies `parser.cur` and `parser.pop`. The [method guide](docs/methods.md#advancing-the-parser) explains the EOF precondition and why the receiver and token slice need separate permissions.
 
@@ -144,7 +154,7 @@ The replay replaces `30` with `7`. See [slice regions and aliases](docs/values.m
 ./go-verify check --func appendToken .
 ```
 
-The replay appends `8` into the last slot of the backing array. Change `"cap":2` to `"cap":1` to force a new allocation. Both calls return `[3,8]`. Only the first overwrites `5`. See [slice construction and growth](docs/values.md#slice-construction-and-growth) for the permission and allocation bounds. The [parser contract](parser.goverify) verifies a single append. The scanner loop remains a [separate proof target](specs/self-verification.md#next-proof-target).
+The replay appends `8` into the last slot of the backing array. Change `"cap":2` to `"cap":1` to force a new allocation. Both calls return `[3,8]`. Only the first overwrites `5`. See [slice construction and growth](docs/values.md#slice-construction-and-growth) for the permission and allocation bounds. The [parser contract](parser.goverify) verifies a single append. The [scanner loop](proofs/scanTokens.lean) has a separate proof under explicit library contracts.
 
 ## Verify a field update
 

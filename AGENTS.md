@@ -26,6 +26,11 @@ This repository verifies selected Go functions against external contracts using 
 - Try `go-verify prove --func NAME DIR` with the supplied invariant and measure. It refreshes generated artifacts and checks the built-in `go_auto` proof independently of the saved script. Use `check` to validate an existing proof, including manual steps after `go_auto`.
 - Extend reusable Lean lemmas and tactics over typed goals. Avoid special cases for source names, fixture text or store slots. Test successful search, an invalid neighbor and preservation of an unfinished proof. Keep the theorem audit common to both workflows.
 
+## Linked runtime checks
+
+- Rebuild and run `./go-verify check --runtime --list . ./internal/...` for the [production self-check](docs/runtime.md). Expect exit 2 with visible external assumptions after the Lean audit. Investigate any missing package, open obligation or new dependency. Keep the property worker and the verifier itself in scope.
+- Run `go test -short -run TestSelfVerification .` for the independent file and declaration count. Add safe and unsafe typed Go programs to `internal/runtimecheck` when changing the projection. Exercise the corresponding positive and negative certificate rules in `lean/RuntimeTests.lean`. Preserve the existing functional proof workflow.
+
 ## Verification invariants
 
 - Use the Go AST and `go/types` object identities. Parse the contract into syntax nodes, check types and build the typed representation under `internal/ir`. Keep Lean spelling and layout in `internal/lean`. Avoid parsing, matching or rewriting rendered terms to infer meaning.
