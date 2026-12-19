@@ -1,0 +1,20 @@
+// Unchecked specifications of go/scanner. They are assumed, not proved.
+// See docs/runtime.md#library-specifications.
+package scanner
+
+import "go/token"
+
+// Init records the file and source, so Scan needs an initialized scanner.
+unchecked func (s *Scanner) Init(file *token.File, src []byte, err ErrorHandler, mode Mode) {
+    requires s != nil && file != nil && file.size == len(src)
+    ensures initialized(s)
+    nilable err
+    retains none
+    calls err
+}
+
+unchecked func (s *Scanner) Scan() (pos token.Pos, tok token.Token, lit string) {
+    requires initialized(s)
+    progress tok != token.EOF
+    retains none
+}

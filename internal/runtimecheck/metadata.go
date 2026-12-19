@@ -99,9 +99,8 @@ func (f *function) knownKeys(t types.Type, iface *types.Interface) bool {
 	if !ok || n.Obj().Pkg() == nil || f.incoming[n] {
 		return false
 	}
-	switch n.Obj().Pkg().Path() {
-	case "go/types", "go/ast", "reflect", "golang.org/x/tools/go/ssa":
-	default:
+	spec := f.typeSpec(n)
+	if spec == nil || !spec.Comparable {
 		return false
 	}
 	for concrete := range f.boxed {
@@ -109,7 +108,7 @@ func (f *function) knownKeys(t types.Type, iface *types.Interface) bool {
 			return false
 		}
 	}
-	f.site(ir.Site{Effect: ir.Foreign, Key: f.external(n.String() + " comparable dynamic value")})
+	f.site(ir.Site{Effect: ir.Foreign, Key: f.external(spec.Name + " comparable [unchecked spec]")})
 	return true
 }
 
@@ -124,18 +123,22 @@ func (f *function) libraryField(dst *ssa.UnOp, a *ssa.FieldAddr) {
 	if !ok || index < 0 || index >= record.NumFields() {
 		return
 	}
-	q := n.Obj().Pkg().Path() + "." + n.Obj().Name() + "." + record.Field(index).Name()
-	const s = "golang.org/x/tools/go/ssa."
-	switch q {
-	case s + "Store.Addr", s + "Store.Val", s + "FieldAddr.X", s + "Field.X", s + "IndexAddr.X",
-		s + "IndexAddr.Index", s + "Index.X", s + "Index.Index", s + "Slice.X", s + "UnOp.X",
-		s + "BinOp.X", s + "BinOp.Y", s + "Convert.X", s + "ChangeType.X", s + "ChangeInterface.X",
-		s + "TypeAssert.X", s + "TypeAssert.AssertedType", s + "MakeInterface.X", s + "MakeClosure.Fn",
-		s + "MapUpdate.Map", s + "MapUpdate.Key", s + "Lookup.Index", s + "CallCommon.Value",
-		s + "MakeSlice.Len", s + "MakeSlice.Cap", s + "Function.Signature", s + "Package.Pkg",
-		s + "Package.Prog", s + "Panic.X", s + "Next.Iter", s + "If.Cond":
-		f.site(ir.Site{Effect: ir.Foreign, Key: f.external(q + " present on compiler output")})
+	if spec := f.typeSpec(n); spec != nil && fieldInvariant(spec, index, false) {
+		f.site(ir.Site{Effect: ir.Foreign, Key: f.external(spec.Name + " invariant [unchecked spec]")})
 		v := f.reg(dst, value)
 		f.basis[v] = append(f.basis[v], ir.Fact{Test: ir.Different, X: v, Y: zero})
 	}
+}
+
+// fieldInvariant reports whether a type invariant states that a direct
+// field, or each of its elements, is non-nil.
+func fieldInvariant(spec *ir.LibraryType, index int, elements bool) bool {
+	for _, c := range spec.Invariants {
+		cond := c.Condition
+		if cond != nil && c.Elements == elements && cond.Test == ir.Different && cond.Y.Kind == ir.ConstTerm && cond.Y.Num == 0 &&
+			cond.X.Kind == ir.OperandTerm && !cond.X.Length && len(cond.X.Fields) == 1 && cond.X.Fields[0] == index {
+			return true
+		}
+	}
+	return false
 }

@@ -1,0 +1,19 @@
+// Unchecked specifications of bufio. They are assumed, not proved.
+// See docs/runtime.md#library-specifications.
+package bufio
+
+import "io"
+
+unchecked func NewReader(rd io.Reader) *Reader {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+// Input is finite: reading stops with an error at EOF or on a timeout.
+unchecked func (b *Reader) ReadString(delim byte) (r0 string, err error) {
+    progress err == nil
+    retains none
+    calls Read
+}

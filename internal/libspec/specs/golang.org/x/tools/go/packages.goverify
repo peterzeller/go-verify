@@ -1,0 +1,15 @@
+// Unchecked specifications of golang.org/x/tools/go/packages. They are assumed, not proved.
+// See docs/runtime.md#library-specifications.
+package packages
+
+unchecked type Package struct {
+    invariant forall f in Syntax { f != nil }
+}
+
+unchecked func Visit(pkgs []*Package, pre func(*Package) bool, post func(*Package)) {
+    retains none
+    writes none
+    calls pre, post
+    nilable pre
+    nilable post
+}

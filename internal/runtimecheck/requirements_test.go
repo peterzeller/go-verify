@@ -11,7 +11,7 @@ import ("go/types"; "slices"; "math/rand")
 func field(r *types.Struct,i int){ if i<r.NumFields(){r.Field(i)} }
 func param(p *types.Tuple){ p.At(p.Len()) }
 func main(){_ = slices.Chunk([]int{1},0);_=rand.Intn(-1)}`)
-	rejected(t, r, "go/types.Struct.Field index", "go/types.Tuple.At index", "slices.Chunk requires", "rand.Intn requires")
+	rejected(t, r, "requirement of go/types.Struct.Field", "requirement of go/types.Tuple.At", "requirement of slices.Chunk", "requirement of math/rand.Intn")
 	solved(t, program(t, `
 import "go/types"
 func visit(r *types.Struct,p *types.Tuple){
@@ -47,7 +47,7 @@ func main(){
  read(&s)
 }`
 	solved(t, program(t, base))
-	rejected(t, program(t, strings.Replace(base, "len(src)", "0", 1)), "file size must match")
-	rejected(t, program(t, strings.Replace(base, "s.Init(file,src,nil,0)", "_=file", 1)), "scanner readiness")
-	rejected(t, program(t, strings.Replace(base, "read(&s)", "s=scanner.Scanner{};read(&s)", 1)), "scanner readiness")
+	rejected(t, program(t, strings.Replace(base, "len(src)", "0", 1)), "requirement of go/scanner.Scanner.Init")
+	rejected(t, program(t, strings.Replace(base, "s.Init(file,src,nil,0)", "_=file", 1)), "requires a fresh object initialized once")
+	rejected(t, program(t, strings.Replace(base, "read(&s)", "s=scanner.Scanner{};read(&s)", 1)), "requires a fresh object initialized once")
 }

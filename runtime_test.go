@@ -66,7 +66,7 @@ func production(t *testing.T) (map[string]bool, int, int) {
 
 func TestSelfVerification(t *testing.T) {
 	files, count, decls := production(t)
-	pkgs := runtimePackages([]string{".", "./internal/..."})
+	pkgs, imports := runtimePackages([]string{".", "./internal/..."})
 	if len(pkgs) != count {
 		t.Fatalf("checked %d of %d production packages", len(pkgs), count)
 	}
@@ -81,7 +81,7 @@ func TestSelfVerification(t *testing.T) {
 	if len(files) != 0 {
 		t.Fatal("unselected files", files)
 	}
-	r := runtimecheck.Analyze(pkgs)
+	r := runtimecheck.Analyze(pkgs, imports)
 	if r.Declarations != decls || r.Initializers != count || len(r.Selected) != decls+r.Closures+r.Generated+r.Initializers {
 		t.Fatalf("incomplete scope: declarations %d/%d, initializers %d/%d, selected %d", r.Declarations, decls, r.Initializers, count, len(r.Selected))
 	}
@@ -151,7 +151,7 @@ func TestRuntimeMutations(t *testing.T) {
 	edits := []struct{ file, from, to, want string }{
 		{"parser.go", "p.at < 0 || p.at >= len(p.toks)", "p.at >= len(p.toks)", ".parser).cur: index"},
 		{"scan.go", "if t == token.EOF {", "if t == token.INT {", ".scanTokens: no progress"},
-		{"internal/guard/types.go", "if i < 0 || i >= tuple.Len()", "if i >= tuple.Len()", ".Var: go/types.Tuple.At index"},
+		{"internal/guard/types.go", "if i < 0 || i >= tuple.Len()", "if i >= tuple.Len()", ".Var: requirement of go/types.Tuple.At"},
 		{"internal/property/worker/run.go", "if write >= 0 {", "if write >= -1 {", ".gvTry: index"},
 	}
 	overlay := map[string][]byte{}
@@ -174,7 +174,9 @@ func TestRuntimeMutations(t *testing.T) {
 	if err != nil || packages.PrintErrors(pkgs) > 0 {
 		t.Fatal(err)
 	}
-	r := runtimecheck.Analyze(pkgs)
+	// The edits leave every import list unchanged.
+	_, imports := runtimePackages([]string{".", "./internal/..."})
+	r := runtimecheck.Analyze(pkgs, imports)
 	if len(r.Unsupported) != 0 {
 		t.Fatal(r.Unsupported)
 	}

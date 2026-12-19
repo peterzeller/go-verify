@@ -22,12 +22,13 @@ const (
 	capacity
 	comparable
 	asserted
-	arity
+	projected
 )
 
 type register struct {
 	v    ssa.Value
 	what property
+	path string // the fields of a projected register
 }
 
 type function struct {
@@ -131,7 +132,7 @@ func (f *function) publish(k slot, x ir.Observation, detail string) {
 }
 
 func (f *function) reg(v ssa.Value, what property) ir.Observation {
-	k := register{f.canonical(v), what}
+	k := register{f.canonical(v), what, ""}
 	if r, ok := f.registers[k]; ok {
 		return r
 	}
@@ -188,10 +189,9 @@ func (f *function) observe(v ssa.Value) ir.Observation {
 			return f.observe(x.X)
 		}
 	case *ssa.Call:
-		if len(x.Call.Args) == 1 {
-			switch imported(&x.Call) {
-			case "go/types.Tuple.Len", "go/types.Struct.NumFields":
-				return f.reg(guard.At(x.Call.Args, 0), arity)
+		if t, ok := definition(f.spec(&x.Call)); ok && f.foreignPackage(&x.Call) != nil && f.libraryResults(&x.Call) {
+			if r, ok := f.term(x, t); ok {
+				return r
 			}
 		}
 		if b, ok := x.Call.Value.(*ssa.Builtin); ok {

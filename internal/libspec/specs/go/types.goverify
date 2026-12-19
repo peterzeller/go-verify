@@ -1,0 +1,265 @@
+// Unchecked specifications of go/types. They are assumed, not proved.
+// See docs/runtime.md#library-specifications.
+package types
+
+import "go/token"
+import "iter"
+
+// Type checker objects and their metadata.
+unchecked func (t *Tuple) Len() int {
+    ensures result == len(t.vars)
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (t *Tuple) At(i int) *Var {
+    requires 0 <= i && i < len(t.vars)
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (t *Tuple) Variables() iter.Seq[*Var] {
+    ensures result != nil && iterator(result) && forall v in result { v != nil }
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (s *Struct) NumFields() int {
+    ensures result == len(s.fields)
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (s *Struct) Field(i int) *Var {
+    requires 0 <= i && i < len(s.fields)
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (s *Struct) Fields() iter.Seq[*Var] {
+    ensures result != nil && iterator(result) && forall v in result { v != nil }
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (l *TypeParamList) Len() int {
+    ensures 0 <= result
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (b *Basic) Kind() BasicKind {
+    ensures 0 <= result
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (obj *object) Type() Type {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (obj *Func) Signature() *Signature {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (x Type) Underlying() Type {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (x Object) Type() Type {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (p *Pointer) Elem() Type {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (s *Slice) Elem() Type {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (m *Map) Key() Type {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (m *Map) Elem() Type {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (pkg *Package) Scope() *Scope {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (s *Selection) Obj() Object {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (t *Named) Obj() *TypeName {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func Unalias(t Type) Type {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func NewTypeName(pos token.Pos, pkg *Package, name string, typ Type) *TypeName {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func NewChecker(conf *Config, fset *token.FileSet, pkg *Package, info *Info) *Checker {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func NewPkgName(pos token.Pos, pkg *Package, name string, imported *Package) *PkgName {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func NewFunc(pos token.Pos, pkg *Package, name string, sig *Signature) *Func {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func NewMethodSet(T Type) *MethodSet {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func NewPackage(path string, name string) *Package {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func NewSignatureType(recv *Var, recvTypeParams []*TypeParam, typeParams []*TypeParam, params *Tuple, results *Tuple, variadic bool) *Signature {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func NewVar(pos token.Pos, pkg *Package, name string, typ Type) *Var {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func NewStruct(fields []*Var, tags []string) *Struct {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func NewPointer(elem Type) *Pointer {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func NewField(pos token.Pos, pkg *Package, name string, typ Type, embedded bool) *Var {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+// The qualifier may be nil.
+unchecked func TypeString(typ Type, qf Qualifier) string {
+    nilable qf
+    retains none
+    writes none
+    calls qf
+}
+
+unchecked type Type interface {
+    invariant comparable
+    invariant populated
+}
+
+unchecked type Object interface {
+    invariant comparable
+    invariant populated
+}
+
+unchecked func (t *TypeParam) Obj() *TypeName {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (t *Interface) Method(i int) *Func {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func (t *Named) Method(i int) *Func {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}

@@ -1,0 +1,102 @@
+// Unchecked specifications of slices. They are assumed, not proved.
+// See docs/runtime.md#library-specifications.
+package slices
+
+import "cmp"
+import "iter"
+
+unchecked func Backward[Slice ~[]E, E any](s Slice) iter.Seq2[int, E] {
+    ensures result != nil && iterator(result)
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func Chunk[Slice ~[]E, E any](s Slice, n int) iter.Seq[Slice] {
+    requires 0 < n
+    ensures result != nil && iterator(result)
+    retains none
+    writes none
+    calls none
+}
+
+// Generic sequence helpers keep nothing and call only the functions they receive.
+unchecked func AppendSeq[Slice ~[]E, E any](s Slice, seq iter.Seq[E]) Slice {
+    retains none
+    writes none
+    calls seq
+}
+
+unchecked func Clip[S ~[]E, E any](s S) S {
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func Clone[S ~[]E, E any](s S) S {
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func Concat[S ~[]E, E any](slices ...S) S {
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func Contains[S ~[]E, E comparable](s S, v E) bool {
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func ContainsFunc[S ~[]E, E any](s S, f func(E) bool) bool {
+    retains none
+    writes none
+    calls f
+}
+
+unchecked func DeleteFunc[S ~[]E, E any](s S, del func(E) bool) S {
+    retains none
+    calls del
+}
+
+unchecked func Equal[S ~[]E, E comparable](s1 S, s2 S) bool {
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func Index[S ~[]E, E comparable](s S, v E) int {
+    retains none
+    writes none
+    calls none
+}
+
+unchecked func IndexFunc[S ~[]E, E any](s S, f func(E) bool) int {
+    retains none
+    writes none
+    calls f
+}
+
+unchecked func Reverse[S ~[]E, E any](s S) {
+    retains none
+    calls none
+}
+
+unchecked func Sort[S ~[]E, E cmp.Ordered](x S) {
+    retains none
+    calls none
+}
+
+unchecked func SortFunc[S ~[]E, E any](x S, cmp func(a E, b E) int) {
+    retains none
+    calls cmp
+}
+
+unchecked func Sorted[E cmp.Ordered](seq iter.Seq[E]) []E {
+    retains none
+    writes none
+    calls seq
+}

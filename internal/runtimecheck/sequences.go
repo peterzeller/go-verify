@@ -215,26 +215,15 @@ func (p *project) readSlice(v ssa.Value, k field) bool {
 	return true
 }
 
-// A free API invariant for populated, unmodified compiler metadata.
-// Only a direct read of the specified slice field is eligible.
-func suppliedElements(k field) string {
-	if k.record == nil || k.record.Obj().Pkg() == nil {
+// An unchecked type invariant can state that the library fills a slice
+// field with non-nil elements. Only a direct read of an unmodified field of
+// a library-built record is eligible.
+func (p *project) suppliedElements(k field) string {
+	if k.record == nil || k.record.Obj().Pkg() == nil || p.local[k.record.Obj().Pkg()] {
 		return ""
 	}
-	record, ok := k.record.Underlying().(*types.Struct)
-	index := k.index
-	if !ok || index < 0 || index >= record.NumFields() {
-		return ""
-	}
-	name := k.record.Obj().Pkg().Path() + "." + k.record.Obj().Name() + "." + record.Field(index).Name()
-	const s = "golang.org/x/tools/go/ssa."
-	switch name {
-	case s + "Function.Blocks", s + "Function.Params", s + "Function.FreeVars", s + "Function.AnonFuncs",
-		s + "BasicBlock.Succs", s + "BasicBlock.Preds", s + "BasicBlock.Instrs",
-		s + "CallCommon.Args", s + "MakeClosure.Bindings", s + "Phi.Edges",
-		"go/ast.File.Comments", "go/ast.CommentGroup.List", "go/ast.File.Decls", "go/ast.GenDecl.Specs",
-		"go/ast.FieldList.List", "go/ast.BlockStmt.List", "golang.org/x/tools/go/packages.Package.Syntax":
-		return name + " contains populated nodes"
+	if spec := p.typeSpec(k.record); spec != nil && fieldInvariant(spec, k.index, true) {
+		return spec.Name + " elements [unchecked spec]"
 	}
 	return ""
 }
@@ -283,7 +272,7 @@ func (p *project) findSlices() {
 		}
 	}
 	for k, addrs := range addresses {
-		if !exposed[k.record] && !p.fabricated[k.record] && !p.written[k] {
+		if !exposed[k.record] && !p.fabricated[k.record] && !p.written[k] && !p.writable[k] && !p.elementsWritten(fieldType(k.record, []int{k.index})) {
 			p.checkSlice(k, addrs)
 		}
 	}
@@ -297,7 +286,7 @@ func (p *project) checkSlice(k field, addrs []*ssa.FieldAddr) {
 	if first == nil {
 		return
 	}
-	name := suppliedElements(k)
+	name := p.suppliedElements(k)
 	if name == "" && !p.local[k.record.Obj().Pkg()] {
 		return
 	}

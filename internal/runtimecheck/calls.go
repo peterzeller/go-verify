@@ -30,6 +30,9 @@ func symbol(obj *types.Func) string {
 }
 
 func imported(c *ssa.CallCommon) string {
+	if c == nil {
+		return ""
+	}
 	if method := c.Method; method != nil {
 		if method.Pkg() == nil && method.Name() == "Error" {
 			return "error.Error"
@@ -45,10 +48,6 @@ func imported(c *ssa.CallCommon) string {
 		}
 	}
 	return ""
-}
-
-func isImported(c *ssa.CallCommon, path, name string) bool {
-	return imported(c) == path+"."+name
 }
 
 func (f *function) call(ins ssa.CallInstruction) {
@@ -97,17 +96,8 @@ func (f *function) call(ins ssa.CallInstruction) {
 		}
 		return
 	}
-	if e, ok := c.Value.(*ssa.Extract); ok && e.Index == 1 {
-		if call, ok := e.Tuple.(*ssa.Call); ok && isImported(&call.Call, "context", "WithTimeout") {
-			f.site(ir.Site{Effect: ir.Foreign, Key: f.external("context.WithTimeout cancel")})
-			return
-		}
-	}
-	if fn, ok := c.Value.(*ssa.Call); ok && iterator(imported(&fn.Call)) {
-		f.site(ir.Site{Effect: ir.Foreign, Key: f.external(imported(&fn.Call) + " result")})
-		for _, v := range c.Args {
-			f.callback(v, imported(&fn.Call))
-		}
+	if source, spec, pkg := f.libraryFunc(value); pkg != nil {
+		f.returnedFunc(ins, source, spec, pkg)
 		return
 	}
 	if load, ok := c.Value.(*ssa.UnOp); ok {
@@ -195,60 +185,6 @@ func (f *function) closure(c *ssa.MakeClosure) {
 	}
 }
 
-func (f *function) callback(v ssa.Value, name string) {
-	if v == nil {
-		f.err(f.current, "missing callback argument")
-		return
-	}
-	if _, ok := v.Type().Underlying().(*types.Signature); !ok {
-		return
-	}
-	switch name {
-	case "time.AfterFunc":
-		if !f.timer(v) {
-			f.err(f.current, "unsupported asynchronous callback")
-		}
-	case "context.AfterFunc", "runtime.SetFinalizer", "runtime.AddCleanup":
-		f.err(f.current, "unsupported asynchronous callback")
-	}
-	switch name {
-	case "go/types.TypeString", "go/scanner.Scanner.Init":
-	default:
-		f.check(ir.Invoke, v, "nil callback to "+name)
-	}
-	if name == "sync.OnceValue" {
-		return
-	}
-	switch x := v.(type) {
-	case *ssa.MakeClosure:
-		if fn, ok := x.Fn.(*ssa.Function); ok {
-			if target := f.localFn(fn); target != nil {
-				if name == "go/types.Struct.Fields" || name == "go/types.Tuple.Variables" {
-					f.site(ir.Site{Effect: ir.Activate, Key: f.entries[target], Detail: "recursive call to " + target.String()})
-					f.propagate(target)
-					for i := range target.Params {
-						f.publish(slot{argument, target, i}, one, "library iterator element")
-					}
-				} else {
-					f.activate(target, nil)
-				}
-			}
-		}
-	case *ssa.Function:
-		if target := f.localFn(x); target != nil {
-			f.activate(target, nil)
-		}
-	default:
-		if !isNil(v) {
-			for _, fn := range f.order {
-				if f.taken[fn] && types.Identical(fn.Signature, v.Type().Underlying()) {
-					f.activate(fn, nil)
-				}
-			}
-		}
-	}
-}
-
 func (f *function) builtin(ins ssa.CallInstruction, name string) {
 	c := ins.Common()
 	switch name {
@@ -270,14 +206,17 @@ func (f *function) foreign(ins ssa.CallInstruction) {
 		f.err(ins, "unresolved imported call")
 		return
 	}
-	f.requirements(ins, name)
-	f.hooks(ins, name)
-	for _, v := range ins.Common().Args {
-		f.callback(v, name)
+	spec := f.spec(ins.Common())
+	if spec != nil {
+		f.requires(ins, spec)
+		name = spec.Name + " [unchecked spec]"
+	}
+	if pkg := f.foreignPackage(ins.Common()); pkg != nil {
+		f.libraryCallbacks(ins, spec, pkg, name)
 	}
 	f.site(ir.Site{Effect: ir.Foreign, Key: f.external(name)})
-	if f.libraryResults(ins.Common()) {
-		f.outputs(ins, nil, true)
+	if spec != nil && f.libraryResults(ins.Common()) {
+		f.ensures(ins, spec)
 	}
 }
 
@@ -286,11 +225,8 @@ func (f *function) outputs(ins ssa.CallInstruction, target *ssa.Function, extern
 	if !ok {
 		return
 	}
-	name := imported(&c.Call)
 	out := func(v ssa.Value, index int) {
-		if external {
-			f.libraryValue(v, name, index)
-		} else if nullable(v.Type()) {
+		if !external && nullable(v.Type()) {
 			f.origin(v, slot{result, target, index})
 		}
 	}
@@ -307,53 +243,6 @@ func (f *function) outputs(ins ssa.CallInstruction, target *ssa.Function, extern
 	}
 }
 
-func (f *function) libraryValue(v ssa.Value, name string, index int) {
-	if name == "context.WithTimeout" && index == 1 {
-		x := f.observe(v)
-		f.basis[x] = append(f.basis[x], ir.Fact{Test: ir.Different, X: x, Y: zero})
-	}
-	if index != 0 {
-		return
-	}
-	r := f.observe(v)
-	switch name {
-	case "os.Stat", "os.Lstat", "os.Open", "os.OpenFile", "os/exec.Cmd.StdoutPipe", "os/exec.Cmd.StdinPipe", "go/parser.ParseFile":
-		if e, ok := v.(*ssa.Extract); ok {
-			if call, ok := e.Tuple.(*ssa.Call); ok {
-				if err := projection(call, 1); err != nil {
-					f.when[r] = implication{f.observe(err), true, ir.Fact{Test: ir.Different, X: r, Y: zero}}
-				}
-			}
-		}
-	case "go/types.Struct.NumFields", "go/types.Tuple.Len", "reflect.Value.Len", "reflect.Value.Cap",
-		"reflect.Value.NumField", "reflect.Type.Bits", "reflect.Type.NumField", "go/types.Signature.TypeParams.Len", "go/types.Basic.Kind":
-		f.basis[r] = append(f.basis[r], ir.Fact{Test: ir.AtMost, X: zero, Y: r})
-	case "encoding/json.NewDecoder", "encoding/json.NewEncoder", "bytes.NewReader", "strings.NewReader", "bufio.NewReader",
-		"go/types.object.Type", "go/types.NewTypeName", "go/types.NewChecker", "go/types.NewPkgName", "go/ast.NewIdent", "go/types.Func.Signature",
-		"golang.org/x/tools/go/ssa.Alloc.Type", "golang.org/x/tools/go/ssa.Const.Type",
-		"golang.org/x/tools/go/ssa.Global.Type", "golang.org/x/tools/go/ssa.Parameter.Type",
-		"golang.org/x/tools/go/ssa.FreeVar.Type", "golang.org/x/tools/go/ssa.register.Type",
-		"golang.org/x/tools/go/ssa.Instruction.Block", "golang.org/x/tools/go/ssa.anInstruction.Block",
-		"golang.org/x/tools/go/ssa.register.Block",
-		"go/ast.Preorder", "maps.Keys", "slices.Backward", "slices.Chunk", "go/types.Tuple.Variables",
-		"go/types.Struct.Fields", "sync.OnceValue", "go/token.NewFileSet", "go/token.FileSet.AddFile",
-		"go/types.NewFunc", "go/types.NewMethodSet", "go/types.NewPackage", "go/types.NewSignatureType", "go/types.NewVar", "go/types.NewStruct",
-		"go/types.NewPointer", "go/types.NewField", "go/types.Type.Underlying", "go/types.Object.Type",
-		"go/types.Tuple.At", "go/types.Struct.Field", "go/types.Pointer.Elem", "go/types.Slice.Elem",
-		"go/types.Map.Key", "go/types.Map.Elem", "go/types.Package.Scope", "go/types.Selection.Obj",
-		"go/types.Named.Obj", "go/types.Func.Type", "go/types.Var.Type", "go/types.TypeName.Type",
-		"go/types.Unalias", "os/exec.Command", "os/exec.CommandContext", "flag.NewFlagSet",
-		"flag.FlagSet.String", "math/rand.New", "math/rand.NewSource", "github.com/gofrs/flock.New",
-		"reflect.Value.Type", "reflect.TypeFor", "reflect.Type.Elem", "reflect.Type.Key", "reflect.Type.In",
-		"golang.org/x/tools/go/ssa.Value.Type", "golang.org/x/tools/go/ssa.Function.Type",
-		"golang.org/x/tools/go/ssa.Function.Signature", "golang.org/x/tools/go/ssa.CallInstruction.Common",
-		"golang.org/x/tools/go/ssa.BasicBlock.Parent":
-		f.basis[r] = append(f.basis[r], ir.Fact{Test: ir.Different, X: r, Y: zero})
-	}
-}
-
-// An interface key or an interface-valued field can hide an incomparable
-// dynamic type. Unconditional comparability follows recursively from type.
 func (f *function) comparableType(t types.Type) bool {
 	if t == nil {
 		return false

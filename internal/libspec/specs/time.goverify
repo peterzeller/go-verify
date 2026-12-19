@@ -1,0 +1,11 @@
+// Unchecked specifications of time. They are assumed, not proved.
+// See docs/runtime.md#library-specifications.
+package time
+
+// The callback runs later on its own goroutine.
+unchecked func AfterFunc(d Duration, f func()) *Timer {
+    async f
+    retains none
+    writes none
+    calls f
+}

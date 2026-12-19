@@ -93,20 +93,11 @@ func (p *project) depthLimit(fn *ssa.Function) uint {
 		return 0
 	}
 	call, ok := cond.X.(*ssa.Call)
-	if !ok || !isImported(&call.Call, "runtime", "Callers") || len(call.Call.Args) != 2 {
+	if !ok {
 		return 0
 	}
-	args := call.Call.Args
-	if len(args) != 2 {
-		return 0
-	}
-	buf, ok := args[1].(*ssa.Slice)
-	if !ok || buf.Low != nil || buf.High != nil {
-		return 0
-	}
-	size, fixed := arraySize(buf.X)
-	skip, ok := integer(args[0])
-	if !ok || !fixed || size <= 0 || skip <= 0 {
+	skip := p.shallow(call)
+	if skip <= 0 {
 		return 0
 	}
 	return uint(skip)
@@ -180,9 +171,9 @@ func (f *function) branch(v ssa.Value, yes bool) facts {
 	if n, ok := v.(*ssa.UnOp); ok && n.Op == token.NOT {
 		return f.branch(n.X, !yes)
 	}
-	if call, ok := v.(*ssa.Call); ok && yes && isImported(&call.Call, "reflect", "Value.Comparable") && len(call.Call.Args) == 1 {
-		if of, ok := call.Call.Args[0].(*ssa.Call); ok && isImported(&of.Call, "reflect", "ValueOf") && len(of.Call.Args) == 1 {
-			x := f.reg(unbox(of.Call.Args[0]), comparable)
+	if call, ok := v.(*ssa.Call); ok && yes {
+		if source := f.comparableWhenTrue(call); source != nil {
+			x := f.reg(unbox(source), comparable)
 			return facts{{Test: ir.Different, X: x, Y: zero}}
 		}
 	}

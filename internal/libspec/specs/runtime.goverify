@@ -1,0 +1,19 @@
+// Unchecked specifications of runtime. They are assumed, not proved.
+// See docs/runtime.md#library-specifications.
+package runtime
+
+// Runtime.
+unchecked func Callers(skip int, pc []uintptr) int {
+    requires 0 < len(pc)
+    ensures result == 0 implies shallow(skip)
+    retains none
+    calls none
+}
+
+// A finite stack yields finitely many frames.
+unchecked func (ci *Frames) Next() (frame Frame, more bool) {
+    progress more
+    retains none
+    writes none
+    calls none
+}

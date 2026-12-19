@@ -1,0 +1,10 @@
+// Unchecked specifications of strings. They are assumed, not proved.
+// See docs/runtime.md#library-specifications.
+package strings
+
+unchecked func NewReader(s string) *Reader {
+    ensures result != nil
+    retains none
+    writes none
+    calls none
+}

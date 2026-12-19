@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/lean"
 	"github.com/peterzeller/go-verify/internal/runtimecheck"
 	"golang.org/x/tools/go/packages"
@@ -18,7 +19,7 @@ var runtimeModel string
 
 // Load all roots together. Object identity is meaningful across packages
 // only within a single type-checker session.
-func runtimePackages(paths []string) []*packages.Package {
+func runtimePackages(paths []string) ([]*packages.Package, map[string][]string) {
 	root, err := os.Getwd()
 	must(err)
 	var patterns []string
@@ -49,11 +50,21 @@ func runtimePackages(paths []string) []*packages.Package {
 		}
 		patterns = append(patterns, rel)
 	}
-	return loadBuild(root, packages.LoadSyntax|packages.NeedModule, patterns)
+	pkgs := loadBuild(root, packages.LoadSyntax|packages.NeedModule, patterns)
+	// Imported packages come from export data, which records no import list.
+	// Ask the build for the dependency graph with the same configuration.
+	imports := map[string][]string{}
+	packages.Visit(loadBuild(root, packages.NeedName|packages.NeedImports|packages.NeedDeps, patterns), nil, func(pkg *packages.Package) {
+		pkg = guard.Ptr(pkg)
+		for _, dep := range pkg.Imports {
+			imports[pkg.PkgPath] = append(imports[pkg.PkgPath], guard.Ptr(dep).PkgPath)
+		}
+	})
+	return pkgs, imports
 }
 
 func checkRuntime(paths []string, list bool) int {
-	pkgs := runtimePackages(paths)
+	pkgs, imports := runtimePackages(paths)
 	for _, pkg := range pkgs {
 		if pkg == nil {
 			fail(invalid, token.Position{}, "missing Go package")
@@ -62,7 +73,7 @@ func checkRuntime(paths []string, list bool) int {
 			fail(invalid, token.Position{}, "Go type checking: %s", pkg.Errors[0])
 		}
 	}
-	r := runtimecheck.Analyze(pkgs)
+	r := runtimecheck.Analyze(pkgs, imports)
 	fmt.Println("Linked runtime safety and termination (active non-test files, Go int = 64 bits, no local contract assumptions)")
 	if list {
 		for _, name := range r.Entries {

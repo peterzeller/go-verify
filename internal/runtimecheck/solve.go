@@ -146,6 +146,18 @@ func (fs facts) supports(s ir.Site) bool {
 		return fs.less(s.X, ir.Literal(math.MaxInt64))
 	case ir.Shift:
 		return fs.atMost(zero, s.X)
+	case ir.Require:
+		switch ir.Relation(s.Key) {
+		case ir.AtMost:
+			return fs.atMost(s.X, s.Y)
+		case ir.Less:
+			return fs.less(s.X, s.Y)
+		case ir.Equal:
+			return fs.atMost(s.X, s.Y) && fs.atMost(s.Y, s.X)
+		case ir.Different:
+			return s.Y == zero && fs.nonzero(s.X) || s.X == zero && fs.nonzero(s.Y) || fs.less(s.X, s.Y) || fs.less(s.Y, s.X)
+		}
+		return false
 	case ir.Activate:
 		return s.Key < s.Node || fs.limited()
 	case ir.Nest:

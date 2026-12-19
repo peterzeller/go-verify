@@ -134,10 +134,16 @@ func (f *function) makeBound(v ssa.Value, n ir.Observation, stride uint) {
 		}
 		return
 	}
-	switch imported(&c.Call) {
-	case "go/types.Struct.NumFields", "go/types.Tuple.Len":
-		// Both counts are the length of a slice of variable pointers.
-		f.existing(n, 8, need)
+	// A specification can define the result as the length of a slice
+	// field of library state, which is an existing allocation.
+	if t, ok := definition(f.spec(&c.Call)); ok && t.Kind == ir.OperandTerm && t.Length && len(t.Fields) > 0 && f.foreignPackage(&c.Call) != nil {
+		if v := operandValue(c, t.Of); v != nil {
+			if s, ok := types.Unalias(fieldType(v.Type(), t.Fields)).Underlying().(*types.Slice); ok {
+				if size, ok := f.stride(s.Elem()); ok {
+					f.existing(n, size, need)
+				}
+			}
+		}
 	}
 }
 

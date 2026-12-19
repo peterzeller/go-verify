@@ -96,7 +96,7 @@ func (p *project) iteratorProtocol(fn *ssa.Function, v ssa.Value, c *ssa.MakeClo
 		return
 	}
 	name := imported(&generator.Call)
-	if iterator(name) {
+	if p.iterates(&generator.Call) {
 		p.protocol[fn] = true
 		p.protocol[yield] = true
 	} else {
@@ -125,7 +125,7 @@ func (p *project) globals() {
 								busy[fn.Pkg] = true
 								continue
 							}
-							if _, ok := arg.Type().Underlying().(*types.Signature); ok && !isImported(c, "sync", "OnceValue") {
+							if _, ok := arg.Type().Underlying().(*types.Signature); ok && !p.defers(c, arg) {
 								busy[fn.Pkg] = true
 							}
 						}
