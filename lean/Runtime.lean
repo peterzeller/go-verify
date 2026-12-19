@@ -225,9 +225,15 @@ def running (code : Code) (seen : History) (s : Frame) (c : Choice) :=
     | .again it => it.active c.values s.remaining
     | _ => True
 
+-- Count only edges that consume a depth check. In particular a generated
+-- method wrapper can be absent from runtime.Callers. Every cycle contains
+-- an edge that cannot descend by node number alone.
+def childDepth (s : Frame) (dst : Nat) : Nat :=
+  if dst < s.node then s.depth else s.depth + 1
+
 def proceed (s : Frame) (c : Choice) : LoopResult Frame Unit :=
   match c.site.act with
-  | .call dst => .step ⟨dst, s.depth + 1, c.initial⟩
+  | .call dst => .step ⟨dst, childDepth s dst, c.initial⟩
   | .nest dst => .step ⟨dst, s.depth, c.initial⟩
   | .again it => .step {s with remaining := it.advance c.values s.remaining}
   | _ => .stop s
@@ -616,11 +622,17 @@ theorem noBadPublication {code : Code} (ok : Certified code) {seen : History}
 
 private theorem rank_call {s : Frame} {dst : Nat} {initial : Word}
     (progress : dst < s.node ∨ dst < radix ∧ s.depth < depthLimit) :
-    rank ⟨dst, s.depth + 1, initial⟩ < rank s := by
+    rank ⟨dst, childDepth s dst, initial⟩ < rank s := by
   have hFits : initial.toNat < radix := initial.isLt
-  have hOuter : (depthLimit - (s.depth + 1)) * radix + dst <
+  have hOuter : (depthLimit - childDepth s dst) * radix + dst <
       (depthLimit - s.depth) * radix + s.node := by
-    rcases progress with hLower | ⟨hSmall, hDepth⟩ <;> unfold radix at * <;> omega
+    by_cases hLower : dst < s.node
+    · simp only [childDepth, if_pos hLower]
+      omega
+    have hGuard : dst < radix ∧ s.depth < depthLimit := progress.resolve_left hLower
+    simp only [childDepth, if_neg hLower]
+    unfold radix at *
+    omega
   simp only [rank, radix] at *
   omega
 

@@ -52,6 +52,9 @@ example : ¬ Check.site ⟨1, [], .observe (.extend (.num maxLen) (.num 1) 0)⟩
 example : Check.site ⟨1, [], .observe (.extend (.num (maxLen - 1)) (.num 1) 0)⟩ := by decide
 example : ¬ Check.site ⟨1, [], .observe (.extend (.num 0) (.num 9223372036854775808) 0)⟩ := by decide
 
+example : childDepth ⟨5, 7, 0⟩ 4 = 7 := by decide
+example : childDepth ⟨5, 7, 0⟩ 5 = 8 := by decide
+
 private def world : World :=
   ⟨⟨fun _ => 1, fun _ => Nat.zero_lt_succ _, fun _ => 0⟩, fun _ => 1, fun _ n => n⟩
 private def bad : Site := ⟨0, [], .observe (.index (.num 0) (.num 0))⟩
