@@ -9,6 +9,29 @@
 
 Concurrency is a later goal. Sequential resource reasoning begins in the MVP with [Min](first-mvp.md).
 
+## Revised direction: one verifier with specifications
+
+*Agreed after the heap model's step 5 began; to be confirmed as milestones below.* The runtime check stops being a separate analysis. It becomes the ordinary verifier with the weakest specification: a function whose postcondition is `true` is proved to terminate without a runtime panic, which is exactly the no-crash result. Every function has a specification, and inference is not a goal for now.
+
+- **One model.** The heap model's object heap and permission ledger merge into `GV.Program`, so one Lean model and one `GV.TotalCorrect` theorem serve both kinds of result. The observation model `GV.Runtime` and the heap model's inferred contracts are retired once the merged model covers the code they cover.
+- **Default specification.** A function without a `.goverify` entry has `requires true`, `ensures true` and an empty footprint: it may read and write nothing reachable from its parameters or globals. If its body needs more, such as a non-nil receiver, an index in range or a field to write, the check fails and the specification must say so.
+- **Footprints are explicit.** As in Gobra, a specification names every field, element and map a function reads or writes, with the existing `borrows` syntax extended to fields. A read needs a positive share and a write the full share. Nothing is inferred from the body.
+- **Unchanged.** Library calls use their unchecked specifications. Local functions that use reflection stay a small trusted core. Type invariants are written in `.goverify` type declarations and hold when folded. Globals are frozen after initialization.
+
+### Proposed milestones
+
+1. Extend the specification language: field and element footprints in `borrows`, the default specification, and type invariants. Report a missing clause with the obligation that needs it.
+2. Merge the ledger into `GV.Program`: objects with fields, allocation, pointer loads and stores with shares, and calls that lend and return the callee's footprint. Keep `GV.TotalCorrect` independent of the checker and the tactics, and reprove `GV.sound`.
+3. Translate the constructs the heap model already covers into `GV.Program`: pointers, fields, maps, interfaces, closures, slices and their bounds, `make` sizes and divisors.
+4. Termination: loops and recursion need measures in the specification, with the safety obligations of the body.
+5. Replace `check --runtime` with the verifier over every declaration, and retire `GV.Runtime`, the flow slots and the heap model's inference.
+6. Write the specifications go-verify's own code needs, and track the self-check by declarations verified against their specifications.
+
+### Open questions
+
+- Loops: invariants and measures are written today. Most of the 729 loops in this repository need one. Should simple counted and range loops get a built-in invariant and measure, or must every loop state them?
+- How much of the heap model's Lean checker is reused as proof automation for the merged model, as opposed to proving each function with tactics?
+
 ## Agreed design: one permission model
 
 Both checkers move to a single Gobra-style permission model, checked in Lean. This section records the agreed decisions. Details marked *proposed* are open to revision while the milestones land.

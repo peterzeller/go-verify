@@ -67,18 +67,24 @@ func Heap(progs []ir.HeapProgram, parts int) ([]string, string, error) {
 		claims = append(claims, claim)
 		proofs = append(proofs, name+"_ok")
 	}
-	// One claim restates every program, so the audit walks the shared
-	// model once.
-	proof := strings.Join(proofs, ", ")
-	if len(proofs) > 1 {
-		proof = "⟨" + proof + "⟩"
+	// The audit restates every claim, in chunks: one conjunction of
+	// hundreds of claims overflows Lean's stack.
+	var chunks []string
+	for start := 0; start < len(proofs); start += heapChunk {
+		end := min(start+heapChunk, len(proofs))
+		name := "heapClaims" + strconv.Itoa(len(chunks))
+		claim := strings.Join(claims[start:end], " ∧\n  ")
+		fmt.Fprintf(&a, "theorem %s :\n  %s :=\n  %s\n", name, claim, tuple(proofs[start:end]))
+		chunks = append(chunks, "``"+name)
 	}
-	fmt.Fprintf(&a, "theorem heapClaims :\n  %s :=\n  %s\n", strings.Join(claims, " ∧\n  "), proof)
-	a.WriteString(`
+	fmt.Fprintf(&a, `
 open Lean in
 run_cmd do
-  let axioms ← collectAxioms ` + "``heapClaims" + `
-  for ax in axioms do
+  let mut axioms := #[]
+  for c in #[%s] do
+    axioms := axioms ++ (← collectAxioms c)
+  for ax in axioms do`, strings.Join(chunks, ", "))
+	a.WriteString(`
     unless #[` + "``propext, ``Classical.choice, ``Quot.sound" + `].contains ax do
       throwError "disallowed proof dependency {ax}"
 `)
@@ -87,6 +93,17 @@ run_cmd do
 		out = append(out, b.String())
 	}
 	return out, a.String(), nil
+}
+
+// heapChunk is the number of claims in one audit theorem.
+const heapChunk = 32
+
+// tuple proves a conjunction from proofs of its parts.
+func tuple(proofs []string) string {
+	if len(proofs) == 1 {
+		return guard.At(proofs, 0)
+	}
+	return "⟨" + strings.Join(proofs, ", ") + "⟩"
 }
 
 // heapComponents groups the programs that call each other, keeping the
