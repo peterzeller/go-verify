@@ -3,7 +3,5 @@
 package regexp
 
 unchecked func (re *Regexp) ReplaceAllStringFunc(src string, repl func(string) string) string {
-    retains none
-    writes none
     calls repl
 }

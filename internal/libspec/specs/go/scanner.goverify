@@ -9,12 +9,14 @@ unchecked func (s *Scanner) Init(file *token.File, src []byte, err ErrorHandler,
     requires s != nil && file != nil && file.size == len(src)
     ensures initialized(s)
     nilable err
-    retains none
     calls err
+    retains err
+    writes s
 }
 
 unchecked func (s *Scanner) Scan() (pos token.Pos, tok token.Token, lit string) {
     requires initialized(s)
     progress tok != token.EOF
-    retains none
+    writes s
+    calls any
 }

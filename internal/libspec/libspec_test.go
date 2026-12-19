@@ -2,6 +2,7 @@ package libspec
 
 import (
 	"go/types"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -54,9 +55,6 @@ unchecked func (Type) Underlying() Type {
 }
 
 unchecked func (obj *object) Pos() token.Pos {
-    writes none
-    retains none
-    calls none
 }
 
 unchecked func (s *Struct) Fields() iter.Seq[*Var] {
@@ -83,10 +81,17 @@ unchecked func Chunk[Slice ~[]E, E any](s Slice, n int) iter.Seq[Slice] {
 `,
 		"fmt.goverify": `package fmt
 
+import "io"
+
 unchecked func Sprintf(format string, a ...any) string {
     calls String, Error, Format, GoString
     recovers String, Error, Format, GoString
-    retains none
+}
+
+unchecked func Fscan(r io.Reader, a ...any) (n int, err error) {
+    writes a
+    retains r
+    calls any
 }
 `,
 		"context.goverify": `package context
@@ -120,8 +125,12 @@ unchecked func WithTimeout(parent Context, timeout time.Duration) (ctx Context, 
 	if upper == nil || upper.Test != ir.Less || upper.X.Of.Index != 1 || !upper.Y.Length || len(upper.Y.Fields) != 1 || upper.Y.Of.Index != 0 {
 		t.Fatalf("wrong bound %+v", upper)
 	}
-	if pos := names["go/types.object.Pos"]; pos == nil || pos.Writes || pos.Retains || pos.Calls == nil || len(pos.Calls.Methods)+len(pos.Calls.Params) != 0 {
+	// A specification starts from no effects.
+	if pos := names["go/types.object.Pos"]; pos == nil || pos.Writes != nil || pos.Retains != nil || pos.Calls.Any || len(pos.Calls.Methods)+len(pos.Calls.Params) != 0 {
 		t.Fatalf("wrong effects %+v", pos)
+	}
+	if scan := names["fmt.Fscan"]; scan == nil || !slices.Equal(scan.Writes, []int{1}) || !slices.Equal(scan.Retains, []int{0}) || !scan.Calls.Any {
+		t.Fatalf("wrong effects %+v", scan)
 	}
 	if fields := names["go/types.Struct.Fields"]; fields == nil || len(fields.Ensures) != 2 || !fields.Ensures[1].Fact.Elements {
 		t.Fatal("missing element fact")
@@ -161,6 +170,11 @@ func TestInvalid(t *testing.T) {
 		"forall":          {"go/types", "unchecked type Struct struct {\n    invariant forall f in fields { f == nil }\n}", "expected !="},
 		"nilable value":   {"go/types", "unchecked func (t *Tuple) At(i int) *Var {\n    nilable i\n}", "function parameter"},
 		"calls value":     {"go/types", "unchecked func (t *Tuple) At(i int) *Var {\n    calls i\n}", "calls names"},
+		"writes none":     {"go/types", "unchecked func (t *Tuple) Len() int {\n    writes none\n}", "is the default"},
+		"calls none":      {"go/types", "unchecked func (t *Tuple) Len() int {\n    calls none\n}", "is the default"},
+		"writes result":   {"go/types", "unchecked func (t *Tuple) At(i int) *Var {\n    writes result\n}", "names parameters"},
+		"retains unknown": {"go/types", "unchecked func (t *Tuple) At(i int) *Var {\n    retains x\n}", "names parameters"},
+		"twice":           {"go/types", "unchecked func (t *Tuple) At(i int) *Var {\n    writes t\n    writes i\n}", "duplicate writes"},
 		"requires result": {"go/types", "unchecked func (t *Tuple) At(i int) *Var {\n    requires result != nil\n}", "compares arguments"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -195,12 +209,12 @@ func TestSkipsUnknownPackages(t *testing.T) {
 func TestSkipsIncompletePackages(t *testing.T) {
 	all := build(t)
 	all["example.org/partial"] = types.NewPackage("example.org/partial", "partial")
-	_, errs := load(t, all, map[string]string{"example.org/partial.goverify": "package partial\n\nunchecked func Missing() {\n    calls none\n}\n"})
+	_, errs := load(t, all, map[string]string{"example.org/partial.goverify": "package partial\n\nunchecked func Missing() {\n}\n"})
 	if len(errs) != 0 {
 		t.Fatal(errs)
 	}
 	all["example.org/partial"].MarkComplete()
-	if _, errs := load(t, all, map[string]string{"example.org/partial.goverify": "package partial\n\nunchecked func Missing() {\n    calls none\n}\n"}); len(errs) != 1 || !strings.Contains(errs[0], "is not a function") {
+	if _, errs := load(t, all, map[string]string{"example.org/partial.goverify": "package partial\n\nunchecked func Missing() {\n}\n"}); len(errs) != 1 || !strings.Contains(errs[0], "is not a function") {
 		t.Fatal(errs)
 	}
 }

@@ -7,8 +7,6 @@ unchecked type Package struct {
 }
 
 unchecked func Visit(pkgs []*Package, pre func(*Package) bool, post func(*Package)) {
-    retains none
-    writes none
     calls pre, post
     nilable pre
     nilable post

@@ -3,6 +3,5 @@
 package sort
 
 unchecked func Strings(x []string) {
-    retains none
-    calls none
+    writes x
 }

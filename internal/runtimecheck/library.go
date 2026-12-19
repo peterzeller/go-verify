@@ -380,19 +380,21 @@ func (p *project) libraryState() {
 				}
 				spec := p.spec(c)
 				var roots []types.Type
-				for _, v := range callArgs(c) {
+				for i, v := range callArgs(c) {
 					if v == nil {
 						continue
 					}
-					if spec == nil || spec.Retains {
+					if spec == nil || slices.Contains(spec.Retains, i) {
 						if p.retained[pkg] == nil {
 							p.retainers = append(p.retainers, pkg)
 						}
 						p.retained[pkg] = append(p.retained[pkg], v)
 					}
-					roots = append(roots, p.argTypes(v)...)
+					if spec == nil || slices.Contains(spec.Writes, i) {
+						roots = append(roots, p.argTypes(v)...)
+					}
 				}
-				if spec == nil || spec.Writes {
+				if len(roots) != 0 {
 					writes = append(writes, roots)
 				}
 			}
@@ -782,7 +784,7 @@ func (f *function) libraryCallbacks(ins ssa.CallInstruction, spec *ir.LibraryFun
 			continue
 		}
 		if !isFunc(v) {
-			if spec != nil && spec.Calls != nil && slices.Contains(spec.Calls.Params, i) {
+			if spec != nil && slices.Contains(spec.Calls.Params, i) {
 				f.reflectedCall(ins, v, name)
 			}
 			roots = append(roots, f.argTypes(v)...)
@@ -797,11 +799,11 @@ func (f *function) libraryCallbacks(ins ssa.CallInstruction, spec *ir.LibraryFun
 			}
 			continue
 		}
-		if spec == nil || spec.Calls == nil || slices.Contains(spec.Calls.Params, i) {
+		if spec == nil || spec.Calls.Any || slices.Contains(spec.Calls.Params, i) {
 			f.funcCallback(v)
 		}
 	}
-	if spec != nil && spec.Calls != nil && len(spec.Calls.Methods) == 0 {
+	if spec != nil && !spec.Calls.Any && len(spec.Calls.Methods) == 0 {
 		roots = nil
 	}
 	for _, dep := range f.retainers {
@@ -810,7 +812,7 @@ func (f *function) libraryCallbacks(ins ssa.CallInstruction, spec *ir.LibraryFun
 		}
 		for _, v := range f.retained[dep] {
 			if isFunc(v) {
-				if spec == nil || spec.Calls == nil {
+				if anyCalls(spec) {
 					f.funcCallback(v)
 				}
 			} else {
@@ -824,7 +826,7 @@ func (f *function) libraryCallbacks(ins ssa.CallInstruction, spec *ir.LibraryFun
 			ms := types.NewMethodSet(t)
 			for i := range ms.Len() {
 				m, ok := ms.At(i).Obj().(*types.Func)
-				if !ok || !m.Exported() || spec != nil && spec.Calls != nil && !slices.Contains(spec.Calls.Methods, m.Name()) {
+				if !ok || !m.Exported() || spec != nil && !spec.Calls.Any && !slices.Contains(spec.Calls.Methods, m.Name()) {
 					continue
 				}
 				target := f.decls[m.Origin()]
@@ -842,7 +844,7 @@ func (f *function) libraryCallbacks(ins ssa.CallInstruction, spec *ir.LibraryFun
 			}
 		}
 	}
-	if spec == nil || spec.Calls == nil {
+	if anyCalls(spec) {
 		for _, sig := range r.sigs {
 			for _, fn := range f.order {
 				if f.taken[fn] && types.Identical(fn.Signature, sig) {
@@ -851,6 +853,12 @@ func (f *function) libraryCallbacks(ins ssa.CallInstruction, spec *ir.LibraryFun
 			}
 		}
 	}
+}
+
+// anyCalls reports whether a call keeps the signature-only callback
+// default, either without a specification or through calls any.
+func anyCalls(spec *ir.LibraryFunction) bool {
+	return spec == nil || spec.Calls.Any
 }
 
 func (f *function) funcCallback(v ssa.Value) {
@@ -980,12 +988,11 @@ func (p *project) defers(c *ssa.CallCommon, arg ssa.Value) bool {
 	if spec == nil {
 		return false
 	}
-	calls := spec.Calls
-	if calls == nil || p.foreignPackage(c) == nil {
+	if spec.Calls.Any || p.foreignPackage(c) == nil {
 		return false
 	}
 	for i, v := range callArgs(c) {
-		if v == arg && slices.Contains(calls.Params, i) {
+		if v == arg && slices.Contains(spec.Calls.Params, i) {
 			return false
 		}
 	}

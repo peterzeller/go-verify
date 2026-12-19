@@ -7,26 +7,18 @@ import "io"
 
 unchecked func (c *Cmd) StdoutPipe() (r0 io.ReadCloser, err error) {
     ensures err == nil implies r0 != nil
-    retains none
-    calls none
+    writes c
 }
 
 unchecked func (c *Cmd) StdinPipe() (r0 io.WriteCloser, err error) {
     ensures err == nil implies r0 != nil
-    retains none
-    calls none
+    writes c
 }
 
 unchecked func Command(name string, arg ...string) *Cmd {
     ensures result != nil
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func CommandContext(ctx context.Context, name string, arg ...string) *Cmd {
     ensures result != nil
-    retains none
-    writes none
-    calls none
 }

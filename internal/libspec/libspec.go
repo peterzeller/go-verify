@@ -364,7 +364,7 @@ func (p *parser) function(lib *ir.Library) {
 			e.bind("result", ir.Operand{Result: true}, out.At(0).Type())
 		}
 	}
-	spec := &ir.LibraryFunction{Name: canonical(obj), Object: obj, Retains: true, Writes: true}
+	spec := &ir.LibraryFunction{Name: canonical(obj), Object: obj}
 	if lib.Functions[obj] != nil {
 		p.ctx.reject(pos, "duplicate specification of %s", spec.Name)
 	}
@@ -438,12 +438,15 @@ func (p *parser) functionClause(spec *ir.LibraryFunction, e env) {
 			spec.Ensures = append(spec.Ensures, ir.Postcondition{When: when, Fact: f})
 		}
 	case "calls":
-		if spec.Calls != nil {
+		if spec.Calls.Any || len(spec.Calls.Methods)+len(spec.Calls.Params) != 0 {
 			p.ctx.reject(c.pos, "duplicate calls clause")
 		}
-		calls := &ir.Callbacks{}
+		if p.word("any") {
+			spec.Calls.Any = true
+			break
+		}
 		pos := p.cur().pos
-		for _, name := range p.nameList() {
+		for _, name := range p.nameList(c) {
 			if o, ok := e.names[name]; ok {
 				// A handle such as reflect.Value stands for the function
 				// that the call producing it reflects.
@@ -452,26 +455,37 @@ func (p *parser) functionClause(spec *ir.LibraryFunction, e env) {
 				if !fn && !handle || o.op.Result {
 					p.ctx.reject(pos, "calls names exported methods, function parameters and reflected handles")
 				}
-				calls.Params = append(calls.Params, o.op.Index)
+				spec.Calls.Params = append(spec.Calls.Params, o.op.Index)
 			} else if token.IsExported(name) {
-				calls.Methods = append(calls.Methods, name)
+				spec.Calls.Methods = append(spec.Calls.Methods, name)
 			} else {
 				p.ctx.reject(pos, "calls names exported methods, function parameters and reflected handles")
 			}
 		}
-		spec.Calls = calls
 	case "recovers":
-		spec.Recovers = append(spec.Recovers, p.nameList()...)
+		spec.Recovers = append(spec.Recovers, p.nameList(c)...)
 	case "concurrent":
 		spec.Concurrent = true
 	case "retains", "writes":
-		if !p.word("none") {
-			p.ctx.reject(p.cur().pos, "expected none")
+		pos := p.cur().pos
+		var args []int
+		for _, name := range p.nameList(c) {
+			o, ok := e.names[name]
+			if !ok || o.op.Result {
+				p.ctx.reject(pos, "%s names parameters", c.lit)
+			}
+			args = append(args, o.op.Index)
 		}
 		if c.lit == "retains" {
-			spec.Retains = false
+			if spec.Retains != nil {
+				p.ctx.reject(c.pos, "duplicate retains clause")
+			}
+			spec.Retains = args
 		} else {
-			spec.Writes = false
+			if spec.Writes != nil {
+				p.ctx.reject(c.pos, "duplicate writes clause")
+			}
+			spec.Writes = args
 		}
 	case "nilable", "async":
 		n := p.ident()
@@ -495,10 +509,11 @@ func (p *parser) functionClause(spec *ir.LibraryFunction, e env) {
 	}
 }
 
-// nameList returns nil for none.
-func (p *parser) nameList() []string {
+// nameList reads a non-empty list. Absence of the clause already means
+// none, so none is rejected.
+func (p *parser) nameList(clause lexeme) []string {
 	if p.word("none") {
-		return nil
+		p.ctx.reject(clause.pos, "%s none is the default; omit the clause", clause.lit)
 	}
 	out := []string{p.ident().lit}
 	for p.eat(token.COMMA) {

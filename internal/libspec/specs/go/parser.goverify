@@ -7,7 +7,4 @@ import "go/token"
 
 unchecked func ParseFile(fset *token.FileSet, filename string, src any, mode Mode) (f *ast.File, err error) {
     ensures err == nil implies f != nil
-    retains none
-    writes none
-    calls none
 }

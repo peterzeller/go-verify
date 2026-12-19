@@ -7,21 +7,13 @@ import "iter"
 // Syntax trees.
 unchecked func NewIdent(name string) *Ident {
     ensures result != nil
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func Preorder(root Node) iter.Seq[Node] {
     ensures result != nil && iterator(result) && forall n in result { n != nil }
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func Inspect(node Node, f func(Node) bool) {
-    retains none
-    writes none
     calls f
 }
 

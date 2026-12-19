@@ -5,86 +5,50 @@ package reflect
 // Reflection.
 unchecked func ValueOf(i any) Value {
     ensures reflects(result, i)
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v Value) Comparable() bool {
     ensures result implies comparable(v)
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v Value) Len() int {
     ensures 0 <= result
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v Value) Cap() int {
     ensures 0 <= result
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v Value) NumField() int {
     ensures 0 <= result
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (x Type) Bits() int {
     ensures 0 <= result
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (x Type) NumField() int {
     ensures 0 <= result
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v Value) Type() Type {
     ensures result != nil
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func TypeFor[T any]() Type {
     ensures result != nil
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (x Type) Elem() Type {
     ensures result != nil
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (x Type) Key() Type {
     ensures result != nil
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (x Type) In(i int) Type {
     ensures result != nil
-    retains none
-    writes none
-    calls none
 }
 
 unchecked type Type interface {
@@ -94,281 +58,158 @@ unchecked type Type interface {
 // Map iteration visits finitely many entries.
 unchecked func (iter *MapIter) Next() bool {
     progress result
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (iter *MapIter) Key() Value {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (iter *MapIter) Value() Value {
-    retains none
-    writes none
-    calls none
 }
 
 // Call runs the function the receiver reflects.
 unchecked func (v Value) Call(in []Value) []Value {
-    retains none
     calls v
+    writes v, in
 }
 
 // Reflection reads and writes only what its handles reflect.
 unchecked func (v Value) Addr() Value {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v Value) Bool() bool {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v Value) CanInt() bool {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v Value) CanSet() bool {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v Value) CanUint() bool {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v Value) Complex() complex128 {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v Value) Elem() Value {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v Value) Equal(u Value) bool {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v Value) Field(i int) Value {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v Value) FieldByName(name string) Value {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v Value) Float() float64 {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v Value) Index(i int) Value {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v Value) Int() int64 {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v Value) Interface() (i any) {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v Value) IsNil() bool {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v Value) IsValid() bool {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v Value) Kind() Kind {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v Value) MapRange() *MapIter {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v Value) Pointer() uintptr {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v Value) Slice(i int, j int) Value {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v Value) Slice3(i int, j int, k int) Value {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v Value) String() string {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v Value) Uint() uint64 {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (x Type) Size() uintptr {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (x Type) NumIn() int {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (x Type) Kind() Kind {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (x Type) IsVariadic() bool {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (x Type) Field(i int) StructField {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (f StructField) IsExported() bool {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func SliceOf(t Type) Type {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func ArrayOf(length int, elem Type) Type {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func MakeMap(typ Type) Value {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func MakeSlice(typ Type, len int, cap int) Value {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func New(typ Type) Value {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func Zero(typ Type) Value {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func Append(s Value, x ...Value) Value {
-    retains none
-    calls none
+    writes s, x
 }
 
 unchecked func (v Value) Set(x Value) {
-    retains none
-    calls none
+    writes v, x
 }
 
 unchecked func (v Value) SetBool(x bool) {
-    retains none
-    calls none
+    writes v
 }
 
 unchecked func (v Value) SetComplex(x complex128) {
-    retains none
-    calls none
+    writes v
 }
 
 unchecked func (v Value) SetFloat(x float64) {
-    retains none
-    calls none
+    writes v
 }
 
 unchecked func (v Value) SetInt(x int64) {
-    retains none
-    calls none
+    writes v
 }
 
 unchecked func (v Value) SetMapIndex(key Value, elem Value) {
-    retains none
-    calls none
+    writes v, key, elem
 }
 
 unchecked func (v Value) SetString(x string) {
-    retains none
-    calls none
+    writes v
 }
 
 unchecked func (v Value) SetUint(x uint64) {
-    retains none
-    calls none
+    writes v
 }

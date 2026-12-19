@@ -319,7 +319,7 @@ func (p *project) stableIterator(b *ssa.BasicBlock, c *ssa.Call) bool {
 		}
 		if use != c && b.Dominates(use.Block()) {
 			if call, ok := use.(*ssa.Call); ok && p.foreignPackage(&call.Call) != nil {
-				if spec := p.spec(&call.Call); spec != nil && !spec.Writes {
+				if spec := p.spec(&call.Call); spec != nil && len(spec.Writes) == 0 {
 					continue
 				}
 			}
