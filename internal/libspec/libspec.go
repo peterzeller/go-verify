@@ -37,8 +37,35 @@ func Load(pkgs map[string]*types.Package) (*ir.Library, []string) {
 	return LoadFS(embedded, "specs", pkgs)
 }
 
+// The file builtin.goverify specifies predeclared identifiers, such as the
+// Error method of the error interface. Its package scope holds the
+// predeclared types that the file can name.
+func builtin() *types.Package {
+	pkg := types.NewPackage("builtin", "builtin")
+	for _, name := range []string{"error"} {
+		if obj := types.Universe.Lookup(name); obj != nil {
+			pkg.Scope().Insert(obj)
+		}
+	}
+	pkg.MarkComplete()
+	return pkg
+}
+
+// LoadFS reads the specifications under root in fsys. Each file is named
+// after the import path of the package it describes.
 func LoadFS(fsys fs.FS, root string, pkgs map[string]*types.Package) (*ir.Library, []string) {
 	lib := &ir.Library{Functions: map[*types.Func]*ir.LibraryFunction{}, Types: map[*types.TypeName]*ir.LibraryType{}}
+	return lib, loadInto(lib, token.NewFileSet(), fsys, root, pkgs)
+}
+
+// LoadWith reads the embedded specifications and those under root in extra
+// into one library. A function or type specified twice is an error.
+func LoadWith(extra fs.FS, root string, pkgs map[string]*types.Package) (*ir.Library, []string) {
+	lib, errs := Load(pkgs)
+	return lib, append(errs, loadInto(lib, token.NewFileSet(), extra, root, pkgs)...)
+}
+
+func loadInto(lib *ir.Library, fset *token.FileSet, fsys fs.FS, root string, pkgs map[string]*types.Package) []string {
 	var errs []string
 	var names []string
 	err := fs.WalkDir(fsys, root, func(name string, d fs.DirEntry, err error) error {
@@ -51,10 +78,9 @@ func LoadFS(fsys fs.FS, root string, pkgs map[string]*types.Package) (*ir.Librar
 		return nil
 	})
 	if err != nil {
-		return lib, []string{err.Error()}
+		return []string{err.Error()}
 	}
 	slices.Sort(names)
-	fset := token.NewFileSet()
 	for _, name := range names {
 		path := strings.TrimSuffix(strings.TrimPrefix(name, root+"/"), ".goverify")
 		// A package that is known only through the export data of another
@@ -62,6 +88,9 @@ func LoadFS(fsys fs.FS, root string, pkgs map[string]*types.Package) (*ir.Librar
 		// declares, so its specifications are not needed and could name
 		// objects that are absent from it.
 		pkg := pkgs[path]
+		if path == "builtin" {
+			pkg = builtin()
+		}
 		if pkg == nil || !pkg.Complete() {
 			continue
 		}
@@ -78,7 +107,7 @@ func LoadFS(fsys fs.FS, root string, pkgs map[string]*types.Package) (*ir.Librar
 			errs = append(errs, msg)
 		}
 	}
-	return lib, errs
+	return errs
 }
 
 // loadFile adds the declarations of one file. A file with an error adds
@@ -324,7 +353,7 @@ func canonical(obj *types.Func) string {
 		}
 	}
 	if obj.Pkg() == nil {
-		return name
+		return "builtin." + name
 	}
 	return obj.Pkg().Path() + "." + name
 }

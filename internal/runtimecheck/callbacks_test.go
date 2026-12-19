@@ -14,7 +14,7 @@ func (t T) MarshalJSON() ([]byte,error) { return json.Marshal(t) }
 func main(){ _,_=json.Marshal(T(1)) }`, "recursive call"},
 		{"reflection", `import "reflect"
 func cycle(){ reflect.ValueOf(cycle).Call(nil) }
-func main(){cycle()}`, "reflective call"},
+func main(){cycle()}`, "reflection is not verified"},
 		{"nil callback", `import "slices"
 func main(){slices.SortFunc([]int{2,1}, nil)}`, "nil callback"},
 		{"nil once", `import "sync"
@@ -33,22 +33,6 @@ func f(){g:=sync.OnceFunc(f);g()}
 func main(){f()}`, "recursive call"},
 	} {
 		t.Run(tc.name, func(t *testing.T) { rejected(t, program(t, tc.src), tc.reason) })
-	}
-}
-
-func TestClientTarget(t *testing.T) {
-	const base = `
-import "reflect"
-//goverify:entry
-func Run(v any) { call(reflect.ValueOf(v)) }
-func call(v reflect.Value) {
- defer func(){ _=v.Kind(); recover() }()
- if v.Kind()==reflect.Func && !v.IsNil() && v.Type().NumIn()==0 { v.Call(nil) }
-}
-`
-	solved(t, program(t, base+"func main(){}"))
-	for _, s := range []string{"func main(){Run(main)}", "func main(){call(reflect.ValueOf(main))}"} {
-		rejected(t, program(t, base+s), "reflective call")
 	}
 }
 

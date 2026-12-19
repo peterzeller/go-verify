@@ -9,6 +9,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"io/fs"
 	"slices"
 	"strings"
 
@@ -24,6 +25,7 @@ type Report struct {
 	Packages, Files, Declarations, Closures, Initializers, Loops int
 	Generated                                                    int
 	Selected, Entries                                            []string
+	Trusted                                                      []string // selected bodies described by unchecked specifications
 	Sites                                                        []ir.Site
 	Free                                                         []string
 	Unsupported, Open                                            []string
@@ -116,6 +118,10 @@ func Analyze(pkgs []*packages.Package, imports map[string][]string) Report {
 	p.findCounters()
 	p.findSlices()
 	for _, fn := range p.order {
+		if p.isTrusted(fn) {
+			p.Trusted = append(p.Trusted, fn.String())
+			continue
+		}
 		p.translate(fn)
 	}
 	p.solve()
@@ -279,6 +285,10 @@ func closure(imports map[string][]string) map[string]map[string]bool {
 
 // Collect every package whose objects the program can reference, then
 // load the unchecked specifications for them.
+// extraSpecs adds specifications under specs/ to the embedded ones. Tests
+// use it to describe the bodies of local functions.
+var extraSpecs fs.FS
+
 func (p *project) loadLibrary(pkgs []*packages.Package) {
 	all := map[string]*types.Package{}
 	var work []*types.Package
@@ -303,7 +313,17 @@ func (p *project) loadLibrary(pkgs []*packages.Package) {
 		}
 	}
 	lib, errs := libspec.Load(all)
+	if extraSpecs != nil {
+		lib, errs = libspec.LoadWith(extraSpecs, "specs", all)
+	}
 	p.lib = lib
+	trusted := map[*types.Func]bool{}
+	for obj := range lib.Functions {
+		if obj != nil && obj.Pkg() != nil && p.local[obj.Pkg()] {
+			trusted[obj] = true
+		}
+	}
+	p.trusted = trusted
 	for _, e := range errs {
 		p.Unsupported = append(p.Unsupported, "library specification: "+e)
 	}

@@ -57,6 +57,12 @@ func (f *function) call(ins ssa.CallInstruction) {
 		return
 	}
 	if fn := c.StaticCallee(); fn != nil {
+		if f.isTrusted(fn) {
+			// A trusted local function is described by its unchecked
+			// specification, like a library function.
+			f.foreign(ins)
+			return
+		}
 		if target := f.localFn(fn); target != nil {
 			args := c.Args
 			if closure, ok := c.Value.(*ssa.MakeClosure); ok && fn != target && target.Signature.Recv() != nil {
@@ -207,9 +213,13 @@ func (f *function) foreign(ins ssa.CallInstruction) {
 		return
 	}
 	spec := f.spec(ins.Common())
-	if obj := callObject(ins.Common()); spec == nil && obj != nil && obj.Pkg() != nil {
-		// Package initializers and the Error method of the predeclared
-		// error interface on library values stay listed assumptions.
+	obj := callObject(ins.Common())
+	if obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == "reflect" {
+		f.err(ins, "reflection is not verified: give "+f.fn.String()+" an unchecked specification, which makes it trusted")
+		return
+	}
+	if spec == nil && obj != nil {
+		// Package initializers have no object and stay listed assumptions.
 		f.err(ins, "library call "+name+" needs an unchecked specification")
 		return
 	}

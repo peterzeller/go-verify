@@ -490,3 +490,7 @@ unchecked func (obj *object) Pkg() *Package {
 
 unchecked func (obj *object) Pos() token.Pos {
 }
+
+unchecked func (pkg *Package) MarkComplete() {
+    writes pkg
+}

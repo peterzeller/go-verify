@@ -95,7 +95,8 @@ func TestSelfVerification(t *testing.T) {
 		}
 	}
 	for _, name := range r.Free {
-		if strings.HasPrefix(name, module) {
+		// A local unchecked spec makes its body trusted, and r.Trusted lists it.
+		if strings.HasPrefix(name, module) && !strings.HasSuffix(name, " [unchecked spec]") {
 			t.Error("assumed local implementation", name)
 		}
 	}
@@ -152,7 +153,7 @@ func TestRuntimeMutations(t *testing.T) {
 		{"parser.go", "p.at < 0 || p.at >= len(p.toks)", "p.at >= len(p.toks)", ".parser).cur: index"},
 		{"scan.go", "if t == token.EOF {", "if t == token.INT {", ".scanTokens: no progress"},
 		{"internal/guard/types.go", "if i < 0 || i >= tuple.Len()", "if i >= tuple.Len()", ".Var: requirement of go/types.Tuple.At"},
-		{"internal/property/worker/run.go", "if write >= 0 {", "if write >= -1 {", ".gvTry: index"},
+		{"internal/property/worker/run.go", "if i < 0 || i >= len(xs) {", "if i >= len(xs) {", ".gvAt: index"},
 	}
 	overlay := map[string][]byte{}
 	for _, e := range edits {

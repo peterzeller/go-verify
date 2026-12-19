@@ -99,8 +99,19 @@ func runtimeCapacity(layout, need uint64) (uint64, bool) {
 	if size == 0 || need == 0 || size > 1<<16 || need > (8<<20)/size {
 		return 0, false
 	}
+	n := int(need - 1)
+	if n < 0 {
+		return 0, false
+	}
+	return grownCapacity(size, layout&1 != 0, n)
+}
+
+// grownCapacity appends one element to a slice of n elements of the given
+// size and returns the new capacity. It uses reflection to build the
+// element type, so it is trusted through its unchecked specification.
+func grownCapacity(size uint64, pointers bool, n int) (uint64, bool) {
 	unit := reflect.TypeFor[byte]()
-	if layout&1 != 0 {
+	if pointers {
 		unit = reflect.TypeFor[*byte]()
 	}
 	unitSize := uint64(unit.Size())
@@ -108,7 +119,6 @@ func runtimeCapacity(layout, need uint64) (uint64, bool) {
 		return 0, false
 	}
 	elem := reflect.ArrayOf(int(size/unitSize), unit)
-	n := int(need - 1)
 	full := reflect.MakeSlice(reflect.SliceOf(elem), n, n)
 	return uint64(reflect.Append(full, reflect.Zero(elem)).Cap()), true
 }

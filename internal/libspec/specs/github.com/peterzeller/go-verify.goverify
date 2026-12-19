@@ -1,0 +1,10 @@
+// Unchecked specifications of trusted functions of go-verify itself. Their
+// bodies use reflection, so they are assumed, not proved.
+// See docs/runtime.md#trusted-functions.
+package main
+
+// The element has at most 64 KiB and the slice at most 8 MiB, so the
+// reflected types and the allocation stay small.
+unchecked func grownCapacity(size uint64, pointers bool, n int) (r0 uint64, r1 bool) {
+    requires 0 <= n
+}

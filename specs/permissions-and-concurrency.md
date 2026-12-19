@@ -30,8 +30,8 @@ Both checkers move to a single Gobra-style permission model, checked in Lean. Th
 
 ### Migration milestones
 
-1. Require an unchecked specification for every library call and write the missing ones.
-2. Reduce reflection in go-verify's own code and give the remaining reflective functions unchecked specifications.
+1. *Done.* Require an unchecked specification for every library call and write the missing ones.
+2. *Done.* Reduce reflection in go-verify's own code and give the remaining reflective functions unchecked specifications. `guard` no longer uses reflection. The remaining trusted core is one allocation probe in `differential.go` and the reflective helpers of the property worker. `error.Error` has one specification in `specs/builtin.goverify` for every library implementation. Checking that each local implementation conforms to an interface specification needs inferred footprints and comes with milestone 4.
 3. Freeze globals after initialization.
 4. Add the permission ledger to the runtime model: reads need a positive share, writes need a full share and calls transfer inferred footprints. This replaces the runtime check's whole-type field facts for local memory.
 5. Add type invariants as predicates with inferred fold and unfold in the declaring package.

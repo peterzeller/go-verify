@@ -50,9 +50,12 @@ func gvRegion[T any](t *gvTrace, view []T, write bool) bool {
 	return true
 }
 
-func (t *gvTrace) writable(s reflect.Value, i int) bool {
+func (t *gvTrace) writable(capacity, i int) bool {
+	if t == nil {
+		return false
+	}
 	for _, v := range t.writes {
-		lo := s.Cap() - v.remaining
+		lo := capacity - v.remaining
 		if lo <= i && i < lo+v.length {
 			return true
 		}

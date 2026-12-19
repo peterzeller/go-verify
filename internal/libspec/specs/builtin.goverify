@@ -1,0 +1,8 @@
+// Unchecked specifications of predeclared identifiers. They are assumed,
+// not proved. See docs/runtime.md#library-specifications.
+package builtin
+
+// Every implementation of error formats its value without effects. Local
+// implementations are analyzed; library implementations rely on this.
+unchecked func (x error) Error() string {
+}

@@ -209,7 +209,7 @@ func First(xs []int) int { requires len(xs) > 0 borrows read(xs) ensures result 
 		"VERIFIED example.org/safety/internal/property/worker/bad.FirstOrZero [implicit safety]", "Borrows read(xs)",
 		"VERIFIED example.org/safety/internal/property/worker/bad.Fill [implicit safety]", "Borrows write(xs)",
 		"implicit safety contract borrows read(xs)", "go-verify check --safety --func gvBool",
-		"verified=4 unproved=2 unsupported=", "Trusted:")
+		"VERIFIED example.org/safety/internal/property/worker.(*gvTrace).writable [implicit safety]", "verified=5 unproved=2 unsupported=", "Trusted:")
 	log = projectOutput(t, unsupported, "check", "--safety", root)
-	containsAll(t, log, "VERIFIED example.org/safety/internal/property/worker.gvBool [implicit safety]", "verified=1 unsupported=")
+	containsAll(t, log, "VERIFIED example.org/safety/internal/property/worker.gvBool [implicit safety]", "VERIFIED example.org/safety/internal/property/worker.(*gvTrace).writable [implicit safety]", "verified=2 unsupported=")
 }

@@ -238,27 +238,6 @@ func main() {
 	}
 }
 
-func TestInterfaceKeys(t *testing.T) {
-	const checked = `
-import "reflect"
-func lookup[K comparable](m map[K]int, k K) bool {
-	if !reflect.ValueOf(k).Comparable() && any(k)!=nil {return false}
-	_,ok:=m[k]
-	return ok
-}
-func main(){_ = lookup(map[any]int{},any([]int{1}))}
-`
-	r := program(t, checked)
-	solved(t, r)
-	if len(r.Free) == 0 {
-		t.Fatal("hidden reflect dependency")
-	}
-	unsafe := program(t, strings.Replace(checked, "!reflect.ValueOf(k).Comparable()", "reflect.ValueOf(k).Comparable()", 1))
-	if !strings.Contains(strings.Join(unsafe.Open, "\n"), "dynamic comparability") {
-		t.Fatal(unsafe.Open)
-	}
-}
-
 func TestLibraryInvariants(t *testing.T) {
 	const code = `
 import ("go/ast"; "go/token")

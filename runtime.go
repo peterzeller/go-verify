@@ -89,21 +89,24 @@ func checkRuntime(paths []string, list bool) int {
 	for _, s := range r.Open {
 		fmt.Println("UNPROVED", s)
 	}
-	fmt.Printf("Scope: packages=%d files=%d declarations=%d closures=%d initializers=%d loops=%d generated=%d sites=%d unsupported=%d open=%d external=%d\n",
-		r.Packages, r.Files, r.Declarations, r.Closures, r.Initializers, r.Loops, r.Generated, len(r.Sites), len(r.Unsupported), len(r.Open), len(r.Free))
+	fmt.Printf("Scope: packages=%d files=%d declarations=%d closures=%d initializers=%d loops=%d generated=%d sites=%d unsupported=%d open=%d external=%d trusted=%d\n",
+		r.Packages, r.Files, r.Declarations, r.Closures, r.Initializers, r.Loops, r.Generated, len(r.Sites), len(r.Unsupported), len(r.Open), len(r.Free), len(r.Trusted))
 	if len(r.Unsupported) > 0 {
 		return unsupported
 	}
 	if len(r.Open) > 0 {
 		return unproved
 	}
+	for _, name := range r.Trusted {
+		fmt.Println("Trusts unverified body", name)
+	}
 	for _, name := range r.Free {
 		fmt.Println("Assumes external", name)
 	}
 	verifyRuntime(r)
 	fmt.Println("Lean checked the runtime model. Trusted: Go parser, types, SSA, projection, and model fidelity.")
-	if len(r.Free) > 0 {
-		fmt.Println("CONDITIONAL on the listed external contracts")
+	if len(r.Free)+len(r.Trusted) > 0 {
+		fmt.Println("CONDITIONAL on the listed external contracts and trusted bodies")
 		return conditional
 	}
 	fmt.Println("VERIFIED")

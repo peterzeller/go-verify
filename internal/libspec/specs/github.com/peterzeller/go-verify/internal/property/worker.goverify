@@ -1,0 +1,75 @@
+// Unchecked specifications of the property worker's trusted functions.
+// Their bodies use reflection, so they are assumed, not proved. Each one
+// is kept small; the logic around them is verified.
+// See docs/runtime.md#trusted-functions.
+package worker
+
+import "encoding/json"
+import "reflect"
+
+unchecked func gvCount(n any) uint64 {
+}
+
+// A map lookup with an incomparable dynamic key panics with a diagnostic.
+unchecked func gvHas[K comparable, V any](m map[K]V, k K) bool {
+}
+
+unchecked func gvSameBits(x any, y any) bool {
+}
+
+// The accessor is kept in a package table that decode consults later.
+unchecked func gvRegisterField[T any](name string, field gvAccessor[T]) {
+    retains field
+}
+
+// Decoding records every allocation in m and may call registered field
+// accessors.
+unchecked func (m *gvMemory) decode(t reflect.Type, raw json.RawMessage) reflect.Value {
+    writes m
+    calls any
+}
+
+unchecked func (m gvMemory) words(buf []uint64, v reflect.Value) []uint64 {
+    writes buf
+}
+
+unchecked func (m gvMemory) allocation(buf []uint64, a gvArg, id int) []uint64 {
+    writes buf
+}
+
+unchecked func (m gvMemory) reference(buf []uint64, v reflect.Value) []uint64 {
+    writes buf
+}
+
+unchecked func gvTarget(target any, n int) reflect.Value {
+    ensures reflects(result, target)
+}
+
+unchecked func gvPanicLocation(fn reflect.Value, detail string) string {
+}
+
+unchecked func gvArguments(fn reflect.Value, raws map[string]json.RawMessage, names []string, write int) (mem gvMemory, values []reflect.Value, inputs []any, writable int) {
+    calls any
+}
+
+unchecked func gvSpan(v reflect.Value) (r0 gvRegionSpan, r1 bool) {
+}
+
+// The target may change the memory of its arguments.
+unchecked func gvCall(fn reflect.Value, values []reflect.Value) []reflect.Value {
+    calls fn
+    writes values
+}
+
+unchecked func gvInterface(v reflect.Value) any {
+}
+
+unchecked func (m gvMemory) outsideBorrow(trace *gvTrace, input any, s reflect.Value) (r0 int, r1 bool) {
+}
+
+unchecked func gvResults(values []reflect.Value) (r0 any, r1 string) {
+}
+
+unchecked func gvVariants(actual reflect.Value, try func(reflect.Value) bool) bool {
+    calls try
+}

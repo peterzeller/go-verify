@@ -2,7 +2,6 @@ package worker
 
 import (
 	"encoding/json"
-	"reflect"
 	"strings"
 	"testing"
 )
@@ -25,7 +24,7 @@ func TestInvalidAdapter(t *testing.T) {
 		{target, gvWrite{param: -2}, "invalid writable argument"},
 		{target, gvWrite{param: -1, visible: true}, "needs a destination"},
 	} {
-		r := gvTry(req, reflect.ValueOf(tc.target), []string{"xs"}, tc.write, nil)
+		r := gvTry(req, tc.target, []string{"xs"}, tc.write, nil)
 		if r.Kind != "invalid" || !strings.Contains(r.Detail, tc.detail) || called {
 			t.Errorf("expected %q before invocation, got %+v", tc.detail, r)
 		}
@@ -37,15 +36,15 @@ func TestWorkerWriteRegion(t *testing.T) {
 	names := []string{"xs"}
 	write := gvWrite{param: 0, visible: true}
 	good := func(xs []int) { xs[0]++ }
-	if r := gvTry(req, reflect.ValueOf(good), names, write, nil); r.Kind != "ok" {
+	if r := gvTry(req, good, names, write, nil); r.Kind != "ok" {
 		t.Fatal(r)
 	}
 	bad := func(xs []int) { xs[:2][1]++ }
-	if r := gvTry(req, reflect.ValueOf(bad), names, write, nil); r.Kind != "mutation" {
+	if r := gvTry(req, bad, names, write, nil); r.Kind != "mutation" {
 		t.Fatal(r)
 	}
 	req.Case["xs"] = []byte(`{"Backing":[1],"Offset":9223372036854775807,"Len":1,"Cap":1}`)
-	if r := gvTry(req, reflect.ValueOf(bad), names, write, nil); r.Kind != "invalid" || r.Detail != "invalid slice view" {
+	if r := gvTry(req, bad, names, write, nil); r.Kind != "invalid" || r.Detail != "invalid slice view" {
 		t.Fatal(r)
 	}
 }

@@ -379,3 +379,6 @@ unchecked func (v *register) Pos() token.Pos {
 
 unchecked func (v *register) Referrers() *[]Instruction {
 }
+
+unchecked func (v *Function) Parent() *Function {
+}

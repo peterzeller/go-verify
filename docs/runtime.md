@@ -22,7 +22,7 @@ This selects the verifier and every internal package, including the native prope
 | 4 | `INVALID INPUT` | Check the package selection, build errors and options. |
 | 5 | `TOOL FAILURE` | The verification toolchain failed. |
 
-**Expect exit 2 on this repository.** Read the `Assumes external` lines. A name marked `[unchecked spec]` relies on a written [library specification](#library-specifications). The plain names are library package initializers, `error.Error` on library values, client callbacks of the property worker and resource limits. CI checks the conditional status, complete selection, absence of open obligations and successful Lean audit together. Do not ignore a nonzero exit in a script. `check --runtime` creates a fresh private workspace on every invocation. It does not read `.goverify` files or saved proofs, or update your editor workspace.
+**Expect exit 2 on this repository.** Read the `Assumes external` lines. A name marked `[unchecked spec]` relies on a written [library specification](#library-specifications). The plain names are library package initializers, client callbacks of the property worker and resource limits. `Trusts unverified body` lines name local functions that are described by an unchecked specification instead of being checked; see [trusted functions](#trusted-functions). The scope line counts them as `trusted=`. CI checks the conditional status, complete selection, absence of open obligations and successful Lean audit together. Do not ignore a nonzero exit in a script. `check --runtime` creates a fresh private workspace on every invocation. It does not read `.goverify` files or saved proofs, or update your editor workspace.
 
 Use [ordinary `check`](projects.md) to prove functional postconditions and permissions on individual functions. `--safety` adds implicit contracts to that workflow. It still uses the functional language subset. The linked runtime theorem addresses safety and termination across a wider range of Go code. It gives no guarantee that the verifier implements its intended functionality, that a specification is correct or that all borrows in a written contract hold.
 
@@ -75,7 +75,7 @@ The checker does not analyze library code. **Every call into a package outside t
 
 The specifications in [`internal/libspec/specs`](../internal/libspec/specs) are embedded in the CLI. Each import path has one file, such as `specs/go/types.goverify` for `go/types`. A declaration repeats the exact Go signature of the library function or method. The loader resolves it with `go/types` and rejects a mismatch, an unknown name or an unsupported clause. A method of a library interface describes every library implementation behind it. When a local interface call can reach a library method, that method's effects must be covered by the interface method: by none for a local interface.
 
-Three kinds of assumption have no specification. Library package initializers are listed by name. `Error` of the predeclared `error` interface cannot be named in a file, so a call on a library value gets every effect: it may write and keep what its receiver reaches and call any reachable callback. Local implementations of `Error` are analyzed. The client callbacks of the property worker are also listed.
+Predeclared identifiers are specified in `specs/builtin.goverify`. It states that `Error` of the `error` interface has no effects. Every library implementation of `error` is assumed to meet this, so a call on a library error value relies on it. Local implementations of `Error` are analyzed like any other method, so a local error type that panics or writes memory in `Error` is reported at the call. Two kinds of assumption have no specification: library package initializers and the client callbacks of the property worker. They are listed by name.
 
 A specification starts from the strongest effects: the call writes nothing, keeps nothing and calls nothing. Its clauses add the effects the library actually has, along with requirements and results.
 
@@ -122,6 +122,14 @@ unchecked func NewIdent(name string) *Ident {   // in specs/go/ast.goverify
 A type declaration such as `unchecked type File struct { invariant forall d in Decls { d != nil } }` states a field invariant of library-built values. An interface can be declared `comparable` or `populated` when every dynamic value has a comparable or non-nil concrete type.
 
 These specifications are trusted, not proved. Every fact drawn from one is reported with the `[unchecked spec]` suffix, and the review of a change to these files is the review of the extra trust. Keep each specification as weak as the program allows. A file for a package that the program cannot reach is ignored. A file whose declarations do not match the loaded package makes the check unsupported.
+
+## Trusted functions
+
+The model has no reflection. **A local function that calls into `reflect` is not verified.** The check reports `reflection is not verified` until the function gets an unchecked specification, written in the same form as a library specification under the import path of its package, for example `specs/github.com/peterzeller/go-verify/internal/property/worker.goverify`. The body of such a function, and the closures inside it, are then trusted: the check does not translate them and lists each one as `Trusts unverified body`. Callers rely on the specification, and Lean checks its `requires` at each call.
+
+A trusted body belongs to its package, so it may write and call unexported fields and methods of the types that package declares. `writes p` and `calls Method` cover those as well. Keep this core small. Give each trusted function a narrow signature, keep its body short, do the checks that need no reflection in a verified caller, and prefer rewriting without reflection. `guard` formats type names with `%T` of an empty array instead of `reflect.TypeFor`. The property worker keeps its reflective decoding and calls in about twenty small helpers, while the request handling around them is verified.
+
+The trusted specifications are embedded in the CLI together with the library specifications. A project cannot yet supply its own, so this mechanism currently serves go-verify itself.
 
 ## Trust and current limits
 

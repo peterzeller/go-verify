@@ -51,7 +51,7 @@ func gvRun(target any, names []string, write gvWrite, clauses []gvClause) {
 		if input.Decode(&req) != nil {
 			return
 		}
-		result := gvTry(req, reflect.ValueOf(target), names, write, clauses)
+		result := gvTry(req, target, names, write, clauses)
 		data, err := json.Marshal(result)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "cannot encode worker reply:", err)
@@ -61,66 +61,30 @@ func gvRun(target any, names []string, write gvWrite, clauses []gvClause) {
 	}
 }
 
-func gvTry(req GVRequest, fn reflect.Value, names []string, borrow gvWrite, clauses []gvClause) (r GVReply) {
+func gvTry(req GVRequest, target any, names []string, borrow gvWrite, clauses []gvClause) (r GVReply) {
 	write := borrow.param
 	r.Kind = "invalid"
 	r.Clause = -1
+	var located reflect.Value
 	defer func() {
 		if err := recover(); err != nil {
 			r.Detail = fmt.Sprint(err)
 			if r.Kind == "panic" {
-				var pcs [32]uintptr
-				n := runtime.Callers(2, pcs[:])
-				if n < 0 || n > len(pcs) {
-					return
-				}
-				frames := runtime.CallersFrames(pcs[:n])
-				for {
-					f, more := frames.Next()
-					if f.Entry == fn.Pointer() {
-						r.Detail = fmt.Sprintf("%s:%d %s", f.File, f.Line, r.Detail)
-						break
-					}
-					if !more {
-						break
-					}
-				}
+				r.Detail = gvPanicLocation(located, r.Detail)
 			}
 		}
 	}()
-	if fn.Kind() != reflect.Func || fn.IsNil() || fn.Type().IsVariadic() || fn.Type().NumIn() != len(names) {
-		panic(gvProblem("invalid target signature"))
-	}
+	fn := gvTarget(target, len(names))
+	located = fn
 	if write < -1 || write >= len(names) {
 		panic(gvProblem("invalid writable argument"))
 	}
 	if len(req.Case) != len(names) {
 		panic(gvProblem(fmt.Sprintf("expected arguments %v", names)))
 	}
-	var mem gvMemory
-	writable := -1
-	values := make([]reflect.Value, len(names))
-	inputs := make([]any, len(names))
+	mem, values, inputs, writable := gvArguments(fn, req.Case, names, write)
 	var final, out any
 	r.Input = []uint64{}
-	for i, name := range names {
-		t := fn.Type().In(i)
-		raw, ok := req.Case[name]
-		if !ok {
-			panic(gvProblem("missing argument " + name))
-		}
-		first := len(mem)
-		values[i] = mem.decode(t, raw)
-		var entry gvMemory
-		inputs[i] = entry.decode(t, raw).Interface()
-		for j := first; j < len(mem); j++ {
-			mem[j].owner = name
-		}
-		if i == write && len(mem) > first {
-			// Children are registered before their enclosing allocation.
-			writable = len(mem) - 1
-		}
-	}
 	allocations := mem
 	initial := make([][]uint64, len(allocations))
 	for i, a := range allocations {
@@ -138,8 +102,8 @@ func gvTry(req GVRequest, fn reflect.Value, names []string, borrow gvWrite, clau
 		if write < 0 {
 			panic(gvProblem("visible write borrow needs a destination"))
 		}
-		if s := values[write]; s.Kind() == reflect.Slice {
-			trace.writes = append(trace.writes, gvRegionSpan{s.Cap(), s.Len()})
+		if span, ok := gvSpan(gvAt(values, write)); ok {
+			trace.writes = append(trace.writes, span)
 		}
 	}
 	defer func() { r.Triggered = trace.triggered }()
@@ -159,7 +123,7 @@ func gvTry(req GVRequest, fn reflect.Value, names []string, borrow gvWrite, clau
 		}
 	}
 	r.Kind, r.Clause = "panic", -1
-	result := fn.Call(values)
+	result := gvCall(fn, values)
 	r.Kind = "worker"
 	r.Output = []uint64{}
 	if len(result) > 0 {
@@ -171,29 +135,20 @@ func gvTry(req GVRequest, fn reflect.Value, names []string, borrow gvWrite, clau
 		}
 	}
 	if write >= 0 {
-		final = values[write].Interface()
-		r.Changes = fmt.Sprintf("%s = %#v", names[write], final)
+		after := gvAt(values, write)
+		final = gvInterface(after)
+		r.Changes = fmt.Sprintf("%s = %#v", gvAt(names, write), final)
 		if req.Compare {
-			r.Output = mem.words(r.Output, values[write])
+			r.Output = mem.words(r.Output, after)
 		}
-		if s := values[write]; s.Kind() == reflect.Slice {
-			original := reflect.ValueOf(inputs[write])
-			if original.Kind() != reflect.Slice || original.Cap() != s.Cap() {
-				panic(gvProblem("mismatched writable slice"))
-			}
-			before := original.Slice(0, s.Cap())
-			after := s.Slice(0, s.Cap())
-			for i := range s.Cap() {
-				if !trace.writable(s, i) && !slices.Equal(mem.words(nil, before.Index(i)), mem.words(nil, after.Index(i))) {
-					r.Kind = "mutation"
-					r.Detail = fmt.Sprintf("changed %s[%d] outside the write borrow", names[write], i)
-					return
-				}
-			}
+		if i, changed := mem.outsideBorrow(trace, gvAt(inputs, write), after); changed {
+			r.Kind = "mutation"
+			r.Detail = fmt.Sprintf("changed %s[%d] outside the write borrow", gvAt(names, write), i)
+			return
 		}
 	}
 	for i, a := range allocations {
-		if i != writable && !slices.Equal(initial[i], mem.allocation(nil, a, i+1)) {
+		if i != writable && !slices.Equal(gvAt(initial, i), mem.allocation(nil, a, i+1)) {
 			r.Kind = "mutation"
 			r.Detail = "changed " + a.owner + " without a write borrow"
 			return
@@ -220,6 +175,111 @@ func gvTry(req GVRequest, fn reflect.Value, names []string, borrow gvWrite, clau
 	}
 	r.Kind = "ok"
 	return
+}
+
+func gvAt[T any](xs []T, i int) T {
+	if i < 0 || i >= len(xs) {
+		panic(gvProblem("index outside the arguments"))
+	}
+	return xs[i]
+}
+
+// The functions below use reflection. They are trusted through their
+// unchecked specifications and kept small.
+
+// gvTarget checks that the target is a non-variadic function of n
+// parameters.
+func gvTarget(target any, n int) reflect.Value {
+	fn := reflect.ValueOf(target)
+	if fn.Kind() != reflect.Func || fn.IsNil() || fn.Type().IsVariadic() || fn.Type().NumIn() != n {
+		panic(gvProblem("invalid target signature"))
+	}
+	return fn
+}
+
+// gvPanicLocation prefixes the detail with the target's frame on the stack.
+func gvPanicLocation(fn reflect.Value, detail string) string {
+	if !fn.IsValid() {
+		return detail
+	}
+	var pcs [32]uintptr
+	n := runtime.Callers(3, pcs[:])
+	if n < 0 || n > len(pcs) {
+		return detail
+	}
+	frames := runtime.CallersFrames(pcs[:n])
+	for {
+		f, more := frames.Next()
+		if f.Entry == fn.Pointer() {
+			return fmt.Sprintf("%s:%d %s", f.File, f.Line, detail)
+		}
+		if !more {
+			return detail
+		}
+	}
+}
+
+// gvArguments decodes every argument twice: once into the shared memory
+// passed to the target and once into a separate copy for the contract.
+func gvArguments(fn reflect.Value, raws map[string]json.RawMessage, names []string, write int) (mem gvMemory, values []reflect.Value, inputs []any, writable int) {
+	writable = -1
+	values = make([]reflect.Value, len(names))
+	inputs = make([]any, len(names))
+	for i, name := range names {
+		t := fn.Type().In(i)
+		raw, ok := raws[name]
+		if !ok {
+			panic(gvProblem("missing argument " + name))
+		}
+		first := len(mem)
+		values[i] = mem.decode(t, raw)
+		var entry gvMemory
+		inputs[i] = entry.decode(t, raw).Interface()
+		for j := first; j < len(mem); j++ {
+			mem[j].owner = name
+		}
+		if i == write && len(mem) > first {
+			// Children are registered before their enclosing allocation.
+			writable = len(mem) - 1
+		}
+	}
+	return mem, values, inputs, writable
+}
+
+// gvSpan gives the visible region of a slice argument.
+func gvSpan(v reflect.Value) (gvRegionSpan, bool) {
+	if v.Kind() != reflect.Slice {
+		return gvRegionSpan{}, false
+	}
+	return gvRegionSpan{v.Cap(), v.Len()}, true
+}
+
+func gvCall(fn reflect.Value, values []reflect.Value) []reflect.Value {
+	return fn.Call(values)
+}
+
+func gvInterface(v reflect.Value) any {
+	return v.Interface()
+}
+
+// outsideBorrow finds a slot of a writable slice that changed outside the
+// recorded write regions.
+func (m gvMemory) outsideBorrow(trace *gvTrace, input any, s reflect.Value) (int, bool) {
+	if s.Kind() != reflect.Slice {
+		return 0, false
+	}
+	original := reflect.ValueOf(input)
+	if original.Kind() != reflect.Slice || original.Cap() != s.Cap() {
+		panic(gvProblem("mismatched writable slice"))
+	}
+	before := original.Slice(0, s.Cap())
+	after := s.Slice(0, s.Cap())
+	for i := range s.Cap() {
+		if !trace.writable(s.Cap(), i) && !slices.Equal(m.words(nil, before.Index(i)), m.words(nil, after.Index(i))) {
+			return i, true
+		}
+	}
+	return 0, false
 }
 
 func gvResults(values []reflect.Value) (any, string) {

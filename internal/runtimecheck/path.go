@@ -11,7 +11,7 @@ import (
 )
 
 func (p *project) localFn(fn *ssa.Function) *ssa.Function {
-	if fn == nil {
+	if fn == nil || p.isTrusted(fn) {
 		return nil
 	}
 	if p.entries[fn] != 0 {
@@ -357,4 +357,18 @@ func (f *function) byCases(s ir.Site) {
 		f.site(s)
 	}
 	f.path = saved
+}
+
+// isTrusted reports whether fn is a local function with an unchecked
+// specification, an instance of one, or a closure inside one. Its body is
+// not verified.
+func (p *project) isTrusted(fn *ssa.Function) bool {
+	guard.Depth()
+	if fn == nil {
+		return false
+	}
+	if obj, ok := fn.Object().(*types.Func); ok && obj != nil && p.trusted[obj.Origin()] {
+		return true
+	}
+	return p.isTrusted(fn.Parent())
 }

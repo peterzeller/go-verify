@@ -19,12 +19,13 @@ import (
 // later call into the same package or a package importing it. A retained
 // value is reached through exported fields and methods only. A library
 // never runs a callback concurrently unless the specification says async.
-// The only imported call without a specification is Error of the
-// predeclared error interface on a library value. The spec == nil cases
-// below give it every effect: it may write and keep what its receiver
-// reaches and invoke any reachable callback.
+// A local function with an unchecked specification is trusted: calls
+// treat it like a library function and its body is not verified. The
+// spec == nil cases below give a call without a specification every
+// effect, as for calls inside trusted bodies.
 type libraryEffects struct {
 	lib           *ir.Library
+	trusted       map[*types.Func]bool       // local functions with unchecked specifications
 	deps          map[string]map[string]bool // transitive imports by package path, nil if unknown
 	boxedLocal    map[types.Type]bool        // local types converted to an interface
 	boxList       []types.Type
@@ -333,6 +334,9 @@ func (p *project) foreignPackage(c *ssa.CallCommon) *types.Package {
 	if _, ok := c.Value.(*ssa.Builtin); ok {
 		return nil
 	}
+	if obj := callObject(c); obj != nil && obj.Pkg() != nil && p.trusted[obj] {
+		return obj.Pkg()
+	}
 	if obj := callObject(c); obj != nil && obj.Pkg() != nil && !p.local[obj.Pkg()] && !p.localPath(obj.Pkg().Path()) {
 		if c.IsInvoke() || p.localFn(c.StaticCallee()) == nil {
 			return obj.Pkg()
@@ -369,7 +373,11 @@ func (p *project) libraryState() {
 			}
 		}
 	}
-	var writes [][]types.Type
+	type write struct {
+		roots []types.Type
+		pkg   *types.Package
+	}
+	var writes []write
 	for _, fn := range p.order {
 		for _, b := range fn.Blocks {
 			for _, ins := range b.Instrs {
@@ -399,20 +407,20 @@ func (p *project) libraryState() {
 					}
 				}
 				if len(roots) != 0 {
-					writes = append(writes, roots)
+					writes = append(writes, write{roots, pkg})
 				}
 			}
 		}
 	}
 	p.escaped()
-	for _, roots := range writes {
-		p.libraryWrites(roots)
+	for _, w := range writes {
+		p.libraryWrites(w.roots, w.pkg)
 	}
 	// A later call can write a retained argument whatever this call does.
 	for _, pkg := range p.retainers {
 		for _, v := range p.retained[pkg] {
 			if !isFunc(v) {
-				p.libraryWrites(p.argTypes(v))
+				p.libraryWrites(p.argTypes(v), pkg)
 			}
 		}
 	}
@@ -507,12 +515,15 @@ func (p *project) localType(t types.Type) bool {
 	return ok && n.Obj().Pkg() != nil && p.local[n.Obj().Pkg()]
 }
 
-func (p *project) libraryWrites(roots []types.Type) {
-	r := p.reach(roots)
+// libraryWrites marks what a call into pkg may write through roots. Code
+// of pkg itself, a trusted local body, also writes unexported fields of
+// the types pkg declares.
+func (p *project) libraryWrites(roots []types.Type, pkg *types.Package) {
+	r := p.reach(roots, pkg)
 	for _, n := range r.named {
 		if st, ok := n.Underlying().(*types.Struct); ok {
 			for i := range st.NumFields() {
-				if st.Field(i).Exported() {
+				if st.Field(i).Exported() || n.Obj().Pkg() == pkg {
 					p.writable[field{n, i}] = true
 				}
 			}
@@ -542,12 +553,14 @@ type reachItem struct {
 // somewhere. Memory of a library package can only hold local values that
 // escaped to it, or that a package it imports or that imports it retains,
 // so its interfaces and function fields stand for those values.
-func (p *project) reach(roots []types.Type) reached {
+func (p *project) reach(roots []types.Type, inside *types.Package) reached {
 	p.escaped()
-	return p.reachFrom(roots, true)
+	return p.reachFrom(roots, true, inside)
 }
 
-func (p *project) reachFrom(roots []types.Type, withEscapes bool) reached {
+// reachFrom follows the types code of package inside can access. It sees
+// the unexported fields that package declares.
+func (p *project) reachFrom(roots []types.Type, withEscapes bool, inside *types.Package) reached {
 	seen := map[reachItem]bool{}
 	var work []reachItem
 	for _, t := range roots {
@@ -600,7 +613,7 @@ func (p *project) reachFrom(roots []types.Type, withEscapes bool) reached {
 		case *types.Struct:
 			for j := range x.NumFields() {
 				fl := x.Field(j)
-				if fl.Exported() || fl.Pkg() == nil || !p.local[fl.Pkg()] {
+				if fl.Exported() || fl.Pkg() == nil || !p.local[fl.Pkg()] || fl.Pkg() == inside {
 					add(fl.Type(), it.owner)
 				}
 			}
@@ -745,13 +758,13 @@ func (p *project) escaped() {
 	escape := map[*types.Package]*reached{}
 	retained := map[*types.Package]*reached{}
 	for _, pkg := range order {
-		r := p.reachFrom(roots[pkg], false)
+		r := p.reachFrom(roots[pkg], false, pkg)
 		escape[pkg] = &r
 		var kept []types.Type
 		for _, v := range p.retained[pkg] {
 			kept = append(kept, p.argTypes(v)...)
 		}
-		k := p.reachFrom(kept, false)
+		k := p.reachFrom(kept, false, pkg)
 		retained[pkg] = &k
 	}
 	p.escape, p.kept, p.escapeOrder = escape, retained, order
@@ -824,13 +837,13 @@ func (f *function) libraryCallbacks(ins ssa.CallInstruction, spec *ir.LibraryFun
 			}
 		}
 	}
-	r := f.reach(roots)
+	r := f.reach(roots, pkg)
 	for _, n := range r.named {
 		for _, t := range []types.Type{n, types.NewPointer(n)} {
 			ms := types.NewMethodSet(t)
 			for i := range ms.Len() {
 				m, ok := ms.At(i).Obj().(*types.Func)
-				if !ok || !m.Exported() || spec != nil && !spec.Calls.Any && !slices.Contains(spec.Calls.Methods, m.Name()) {
+				if !ok || !m.Exported() && m.Pkg() != pkg || spec != nil && !spec.Calls.Any && !slices.Contains(spec.Calls.Methods, m.Name()) {
 					continue
 				}
 				target := f.decls[m.Origin()]
@@ -1016,12 +1029,6 @@ func (p *project) elementsWritten(t types.Type) bool {
 	return false
 }
 
-// comparableWhenTrue follows a specification such as
-//
-//	ensures result implies comparable(v)
-//
-// back through a reflection of the original value, as for
-// reflect.ValueOf(x).Comparable(). It returns the original value.
 // reflected finds the value behind a handle that a specified library call
 // returned with reflects(result, x).
 func (p *project) reflected(v ssa.Value) ssa.Value {
@@ -1097,26 +1104,52 @@ func (p *project) clientTarget(v ssa.Value) bool {
 }
 
 func (p *project) clientValue(v ssa.Value) bool {
-	param, ok := p.reflected(v).(*ssa.Parameter)
+	return p.clientParam(p.reflected(v), true)
+}
+
+// clientParam reports whether x is a parameter that only the external
+// client supplies: a parameter of a public function that no local code
+// calls, or, once, a parameter of a helper whose every caller passes such
+// a parameter directly.
+func (p *project) clientParam(x ssa.Value, helper bool) bool {
+	guard.Depth()
+	param, ok := x.(*ssa.Parameter)
 	if !ok || param == nil {
 		return false
 	}
 	fn := param.Parent()
-	if fn == nil || !p.public[fn] || p.taken[fn] || fn.Signature.Recv() != nil {
+	if fn == nil || p.taken[fn] || fn.Signature.Recv() != nil {
 		return false
 	}
+	if !p.public[fn] && !helper {
+		return false
+	}
+	i := slices.Index(fn.Params, param)
+	found := false
 	for _, caller := range p.order {
 		for _, b := range caller.Blocks {
 			for _, ins := range b.Instrs {
-				if c, ok := ins.(ssa.CallInstruction); ok && p.localFn(c.Common().StaticCallee()) == fn {
+				c, ok := ins.(ssa.CallInstruction)
+				if !ok || p.localFn(c.Common().StaticCallee()) != fn {
+					continue
+				}
+				args := c.Common().Args
+				if p.public[fn] || i < 0 || i >= len(args) || !p.clientParam(args[i], false) {
 					return false
 				}
+				found = true
 			}
 		}
 	}
-	return true
+	return p.public[fn] || found
 }
 
+// comparableWhenTrue follows a specification such as
+//
+//	ensures result implies comparable(v)
+//
+// back through a reflection of the original value, as for a
+// trusted helper that tests reflect.ValueOf(x).Comparable(). It returns the original value.
 func (f *function) comparableWhenTrue(call *ssa.Call) ssa.Value {
 	spec := f.spec(&call.Call)
 	if spec == nil || f.foreignPackage(&call.Call) == nil {
