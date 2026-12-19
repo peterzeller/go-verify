@@ -133,7 +133,7 @@ func verifyRuntime(r runtimecheck.Report) {
 	if len(r.Heap) > 0 {
 		fmt.Printf("Checking %d heap programs with Lean\n", len(r.Heap))
 		var parts []string
-		parts, heapAudit, err = lean.Heap(r.Heap, 3)
+		parts, heapAudit, err = lean.Heap(r.Heap, 8)
 		must(err)
 		write(filepath.Join(dir, "Heap.lean"), heapModel)
 		compile(dir, "Heap", failure)

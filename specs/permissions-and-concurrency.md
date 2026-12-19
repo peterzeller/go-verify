@@ -45,7 +45,16 @@ Both checkers move to a single Gobra-style permission model, checked in Lean. Th
 
    **Finish line, as agreed.** Step 5 ends when the observation model is gone: every runtime check (nil, bounds, slicing, sizes, map stores, arithmetic, loop progress) is proved on the heap model, the flow slots are deleted, and one theorem covers the runtime check. There is no time budget for the self-check yet. A check the heap model cannot prove is not left in the old model: the code that needs it moves into a small function with an unchecked specification, listed with the other trusted functions, and reducing that list is later work. The work lands as one pull request at the end.
 
-   Remaining: the rest of the bounds checks, slicing, sizes, map stores, arithmetic and progress; then removing the flow slots and joining the theorems.
+   **Slices, sizes, divisors and references came fifth.** `within a b` checks `0 ≤ a ≤ b` for slice expressions and for `make` sizes against the allocation limit, and `above d l` gives a capacity at least the length. A site with two checks counts only when both are proved. The nil check also accepts an integer known to be positive or negative, which covers divisors. Maps, functions, interfaces and channels are registers too; a new one is a fresh object without fields, so nil calls, nil map stores and nil interface assertions move as well. Exported methods get no caller-derived contract, since a library may call them through an interface. On this repository the heap model now proves 13,122 checks. Lean compiles at most three modules at a time, in eight parts, to stay within memory.
+
+   **Next: typed objects and field invariants.** About 12,700 nil checks remain on the observation model. Most read a field of an object reached through a receiver, a slice element or another field, where the observation model uses facts that hold for the field in every object of the type. The heap model gets them from type invariants, which pulls milestone 5 forward in a restricted form:
+   - Each object records its Go type at allocation, and registers have static types that Lean checks, so a pointer of type `*T` always refers to a `T` or is nil.
+   - A type declares invariant fields, at first "this field is not nil". The invariant holds for every object of the type except those its allocating function is still building. A building object stays in registers: it cannot be stored, passed or returned until `seal` checks its invariant fields.
+   - Every store into an invariant field of a sealed object must store a value known to be non-nil. Loads from it are then non-nil in every function, through any alias.
+   - Library calls never write unexported fields, so their writes keep the invariants of those fields. That rests on the Go visibility assumption the design already makes. Exported fields that a library may write get no invariant.
+   - The translator proposes the invariants, from the stores in the program, and Lean checks every store, seal and load against them. A wrong proposal is rejected, not trusted.
+
+   Remaining after that: append and concatenation sizes, shifts and other arithmetic, library requirements, loop progress and call termination; then removing the flow slots and joining the theorems.
 5. Add type invariants as predicates with inferred fold and unfold in the declaring package.
 6. Transfer permissions through interface boxing, type assertions and type switches.
 7. Share the ledger with the functional workflow, so written `borrows` clauses override inferred footprints.

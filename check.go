@@ -69,6 +69,9 @@ type compileJob struct {
 	err   error
 }
 
+// leanJobs bounds the Lean processes that run at once.
+const leanJobs = 3
+
 // compileAll compiles independent modules of dir at the same time. Each
 // process writes its output to a file, so no copy runs in the background.
 func compileAll(dir string, status int, mods ...string) {
@@ -81,22 +84,40 @@ func compileAll(dir string, status int, mods ...string) {
 		cmd.Env = append(os.Environ(), "LEAN_PATH="+dir)
 		cmd.Stdout = log
 		cmd.Stderr = log
-		job := compileJob{mod: mod, cmd: cmd, log: log, start: time.Now()}
-		job.err = cmd.Start()
-		jobs = append(jobs, job)
+		jobs = append(jobs, compileJob{mod: mod, cmd: cmd, log: log})
 	}
-	for i, job := range jobs {
-		if job.err == nil {
-			jobs[i].err = job.cmd.Wait()
+	// A few modules at a time: each Lean process can take gigabytes.
+	var running []*compileJob
+	for i := range jobs {
+		if len(running) >= leanJobs {
+			finishJob(guard.At(running, 0))
+			running = running[1:]
 		}
-		must(job.log.Close())
-		recordLeanTime(job.mod+".lean", job.start)
+		job := &jobs[i]
+		job.start = time.Now()
+		job.err = job.cmd.Start()
+		running = append(running, job)
+	}
+	for _, job := range running {
+		finishJob(job)
 	}
 	for _, job := range jobs {
 		out, err := os.ReadFile(filepath.Join(dir, job.mod+".log"))
 		must(err)
 		compiled(job.err, out, job.mod, status, modulePath(dir, job.mod, ".olean"))
 	}
+}
+
+// finishJob waits for a started Lean process and closes its log.
+func finishJob(job *compileJob) {
+	if job == nil {
+		return
+	}
+	if job.err == nil {
+		job.err = job.cmd.Wait()
+	}
+	must(job.log.Close())
+	recordLeanTime(job.mod+".lean", job.start)
 }
 
 func compiled(err error, out []byte, mod string, status int, object string) {
