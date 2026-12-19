@@ -175,3 +175,28 @@ func TestRuntimeMutations(t *testing.T) {
 		containsAll(t, log, e.want)
 	}
 }
+
+func TestRuntimeMissingPackage(t *testing.T) {
+	root := t.TempDir()
+	write(filepath.Join(root, "go.mod"), "module example.org/project\n\ngo 1.24.4\n")
+	write(filepath.Join(root, "main.go"), `package main
+import "example.org/project/lib"
+func main(){lib.Read(nil)}`)
+	write(filepath.Join(root, "lib", "lib.go"), `package lib
+func Read(p *int) int{return *p}`)
+	missing := projectOutput(t, unsupported, "check", "--runtime", root)
+	containsAll(t, missing, "local call without a linked body")
+	complete := projectOutput(t, unproved, "check", "--runtime", filepath.Join(root, "..."))
+	containsAll(t, complete, "packages=2", "example.org/project/lib.Read: nil load")
+}
+
+func TestRuntimeInput(t *testing.T) {
+	for _, args := range [][]string{
+		{"check", "--list", "."},
+		{"check", "--runtime", "--func", "main", "."},
+		{"check", "--runtime", "--safety", "."},
+		{"check", "--runtime", "--spec-dir", "contracts", "."},
+	} {
+		expect(t, invalid, "--runtime", func() { run(args) })
+	}
+}
