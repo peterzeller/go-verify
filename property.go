@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 	"github.com/peterzeller/go-verify/internal/property"
 	"github.com/peterzeller/go-verify/internal/property/worker"
@@ -47,12 +48,12 @@ func (s *source) adapter(b *binding) *property.Adapter {
 		l := newLogic(s, b, !pre)
 		for i, x := range clauses {
 			v := l.formula(x)
-			a.Clauses = append(a.Clauses, property.Clause{Position: x.pos, Text: strings.Join(strings.Fields(text[i]), " "), Pre: pre, Value: v})
+			a.Clauses = append(a.Clauses, property.Clause{Position: guard.Ptr(x).pos, Text: strings.Join(strings.Fields(guard.At(text, i)), " "), Pre: pre, Value: v})
 		}
 	}
 	add(true, b.d.requires, b.d.input)
 	b.d.eachRegion(a.Contract, func(path borrowPath, check ir.Value) {
-		a.Clauses = append(a.Clauses, property.Clause{Position: path.view.pos, Text: "borrows " + path.mode() + "(" + path.String() + ")", Pre: true, Value: check})
+		a.Clauses = append(a.Clauses, property.Clause{Position: guard.Ptr(path.view).pos, Text: "borrows " + path.mode() + "(" + path.String() + ")", Pre: true, Value: check})
 	})
 	a.Contract.Pre = boolLiteral(true)
 	for _, c := range a.Clauses {
@@ -83,7 +84,7 @@ func (v *invocation) testProperties(name string) int {
 	cmd, err := a.Build(dir, s.path, s.pkg.Name(), name, files)
 	must(err)
 	for _, i := range a.Skipped {
-		c := a.Clauses[i]
+		c := guard.At(a.Clauses, i)
 		fmt.Printf("UNTESTED %s higher-order clause %s\n", c.Position, c.Text)
 		if c.Pre {
 			fmt.Println("INCONCLUSIVE cannot establish the input domain")
@@ -121,13 +122,38 @@ func (t *testRun) try(c property.Case) observation {
 		fail(inconclusive, token.Position{}, "Go time limit %s for %s. Divergence is unknown.", t.timeout, c)
 	}
 	must(err)
-	if o.Kind == "worker" {
-		fail(failure, token.Position{}, "worker error: %s", o.Detail)
-	}
+	t.validate(o.GVReply)
 	if t.differential && o.Kind != "invalid" {
 		t.compare(&o)
 	}
 	return o
+}
+
+// The native worker runs in another process with the tested package.
+// Check protocol tags and indices before using a reply in a report or count.
+func (t *testRun) validate(r worker.GVReply) {
+	switch r.Kind {
+	case "worker":
+		fail(failure, token.Position{}, "worker error: %s", r.Detail)
+	case "failed", "unsafe-pre", "unsafe-post", "discarded":
+		clauses := t.adapter.Clauses
+		if r.Clause < 0 || r.Clause >= len(clauses) || clauses[r.Clause].Pre != (r.Kind == "unsafe-pre" || r.Kind == "discarded") {
+			fail(failure, token.Position{}, "invalid worker clause %d for %s", r.Clause, r.Kind)
+		}
+	case "invalid", "ok", "mutation", "panic":
+		if r.Clause != -1 {
+			fail(failure, token.Position{}, "unexpected clause for %s", r.Kind)
+		}
+	default:
+		fail(failure, token.Position{}, "unknown worker response %q", r.Kind)
+	}
+}
+
+func tally(bins []int, i int) {
+	if i < 0 || i >= len(bins) {
+		fail(failure, token.Position{}, "worker index %d out of range", i)
+	}
+	bins[i]++
 }
 
 func (o observation) failed() bool {
@@ -197,7 +223,7 @@ func (t *testRun) search() int {
 		}
 		if o.Kind == "discarded" {
 			rejected++
-			discarded[o.Clause]++
+			tally(discarded, o.Clause)
 			continue
 		}
 		tested++
@@ -205,7 +231,7 @@ func (t *testRun) search() int {
 			advice = fmt.Sprintf("ADVISORY input %s returned %s. The contract also permits %s.", c, o.Result, o.Alternative)
 		}
 		for _, j := range o.Triggered {
-			triggered[j]++
+			tally(triggered, j)
 		}
 	}
 	if advice != "" {
@@ -214,13 +240,14 @@ func (t *testRun) search() int {
 	if t.strength && tested > 0 {
 		for i, n := range triggered {
 			if n == 0 {
-				fmt.Printf("ADVISORY %s implication antecedent never held in %d admitted cases.\n", a.Implications[i], tested)
+				fmt.Printf("ADVISORY %s implication antecedent never held in %d admitted cases.\n", guard.At(a.Implications, i), tested)
 			}
 		}
 	}
 	for i, n := range discarded {
 		if n > 0 {
-			fmt.Printf("Discarded %d at %s requires %s\n", n, a.Clauses[i].Position, a.Clauses[i].Text)
+			clause := guard.At(a.Clauses, i)
+			fmt.Printf("Discarded %d at %s requires %s\n", n, clause.Position, clause.Text)
 		}
 	}
 	status, code := "TESTED", verified
@@ -241,7 +268,7 @@ func (t *testRun) report(c property.Case, o observation) {
 	if o.Kind != "ok" && o.Kind != "discarded" {
 		fmt.Printf("COUNTEREXAMPLE %s\n", map[string]string{"failed": "postcondition failed", "unsafe-pre": "unsafe precondition", "unsafe-post": "unsafe postcondition", "mutation": "unexpected mutation", "panic": "Go panic"}[o.Kind])
 		if o.Clause >= 0 {
-			clause := t.adapter.Clauses[o.Clause]
+			clause := guard.At(t.adapter.Clauses, o.Clause)
 			keyword := "ensures"
 			if clause.Pre {
 				keyword = "requires"
@@ -258,7 +285,8 @@ func (t *testRun) report(c property.Case, o observation) {
 	if o.model != "" {
 		fmt.Println(o.model)
 		if o.loopIssue {
-			for _, loop := range t.src.bind(t.name).d.loops {
+			for _, spec := range t.src.bind(t.name).d.loops {
+				loop := guard.Ptr(spec)
 				fmt.Printf("Loop %s at %s\n", loop.selector, loop.pos)
 			}
 		}

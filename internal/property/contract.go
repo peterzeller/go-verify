@@ -90,7 +90,7 @@ func (a *Adapter) qualifier(pkg *types.Package) string {
 		return "testing"
 	}
 	for _, imp := range a.imports {
-		if imp.Imported() == pkg {
+		if imp != nil && imp.Imported() == pkg {
 			return imp.Name()
 		}
 	}
@@ -108,6 +108,9 @@ func (a *Adapter) qualifier(pkg *types.Package) string {
 }
 
 func literal(t types.Type, c constant.Value) ast.Expr {
+	if c == nil {
+		guard.Reject("missing property test literal")
+	}
 	switch c.Kind() {
 	case constant.Bool:
 		return id(c.ExactString())
@@ -121,14 +124,20 @@ func literal(t types.Type, c constant.Value) ast.Expr {
 }
 
 func number(t types.Type, c constant.Value) ast.Expr {
+	if c == nil {
+		guard.Reject("missing numeric literal")
+	}
 	negative := constant.Sign(c) < 0
 	if negative {
 		c = constant.UnaryOp(token.SUB, c, 0)
 	}
+	if c == nil {
+		guard.Reject("invalid numeric literal")
+	}
 	lit := &ast.BasicLit{Kind: token.INT, Value: c.ExactString()}
 	if c.Kind() == constant.Float {
 		f, _ := constant.Float64Val(c)
-		if k := guard.As[*types.Basic](t.Underlying()).Kind(); k == types.Float32 || k == types.Complex64 {
+		if k := guard.Basic(t).Kind(); k == types.Float32 || k == types.Complex64 {
 			single, _ := constant.Float32Val(c)
 			f = float64(single)
 		}
@@ -180,7 +189,7 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 			}
 			return a.typed("final", v.Type)
 		}
-		field := x.X.Type.Underlying().(*types.Struct).Field(x.Field)
+		field := guard.Field(x.X.Type, x.Field)
 		return &ast.SelectorExpr{X: e(x.X), Sel: id(field.Name())}
 	case ir.Deref:
 		return &ast.StarExpr{X: e(x.Root)}
@@ -205,7 +214,7 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 		}
 		switch x.Op {
 		case ir.IsNil:
-			return &ast.BinaryExpr{X: args[0], Op: token.EQL, Y: id("nil")}
+			return &ast.BinaryExpr{X: guard.At(args, 0), Op: token.EQL, Y: id("nil")}
 		case ir.Convert:
 			return call(a.goType(v.Type), args...)
 		}
@@ -214,7 +223,11 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 	case ir.Mathematical:
 		return invoke("gvBig", e(x.X))
 	case ir.Number:
-		return invoke("gvBig", lit(x.N.ExactString()))
+		n := x.N
+		if n == nil {
+			guard.Reject("missing mathematical literal")
+		}
+		return invoke("gvBig", lit(n.ExactString()))
 	case ir.MathBinary:
 		name := "gvMath"
 		if x.Op.Precedence() == token.EQL.Precedence() {
@@ -232,7 +245,7 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 		if x.Indices {
 			idx, elem = bound, "_"
 		}
-		body := predicate(e(x.Body), param(idx, id("int")), param(elem, a.goType(x.Slice.Type.Underlying().(*types.Slice).Elem())))
+		body := predicate(e(x.Body), param(idx, id("int")), param(elem, a.goType(guard.Expect[types.Slice](guard.Underlying(x.Slice.Type)).Elem())))
 		return invoke("gvQuant", g, lit(x.Pos.String()), lit(x.Name), id(strconv.FormatBool(x.All)), id(strconv.FormatBool(x.Indices)), sl, invoke("gvCount", n), body)
 	case ir.ForallPred:
 		// Never weaken a partially executable formula by substituting true.
@@ -255,12 +268,11 @@ func (a *Adapter) Test(name string) *ast.FuncDecl {
 	checks := &ast.CompositeLit{Type: &ast.ArrayType{Elt: id("gvClause")}}
 	for i, c := range a.Clauses {
 		a.higher = false
-		start, imports := len(a.Implications), len(a.imports)
+		implications, imports := a.Implications, a.imports
 		body := a.expression(c.Value)
 		if a.higher {
 			a.Skipped = append(a.Skipped, i)
-			a.Implications = a.Implications[:start]
-			a.imports = a.imports[:imports]
+			a.Implications, a.imports = implications, imports
 			continue
 		}
 		check := predicate(body, param("gv", &ast.StarExpr{X: id("gvTrace")}), param("inputs", &ast.ArrayType{Elt: id("any")}), param("final", id("any")), param("out", id("any")))
@@ -294,7 +306,7 @@ func (a *Adapter) fieldAccessors() []ast.Stmt {
 			return
 		}
 		seen[t] = true
-		switch u := t.Underlying().(type) {
+		switch u := guard.Underlying(t).(type) {
 		case *types.Pointer:
 			visit(u.Elem())
 		case *types.Slice:

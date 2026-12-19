@@ -94,7 +94,7 @@ func (g *Generator) slot(c Case, v ir.Value) (map[string]any, string) {
 	guard.Depth()
 	switch x := v.Node.(type) {
 	case ir.Input:
-		return c, g.params.At(int(x)).Name()
+		return c, guard.Var(g.params, int(x)).Name()
 	case ir.Deref:
 		return g.slot(c, x.Root)
 	case ir.Select:
@@ -106,7 +106,7 @@ func (g *Generator) slot(c Case, v ir.Value) (map[string]any, string) {
 			value = parent[key]
 		}
 		obj, _ := value.(map[string]any)
-		return obj, x.X.Type.Underlying().(*types.Struct).Field(x.Field).Name()
+		return obj, guard.Field(x.X.Type, x.Field).Name()
 	}
 	return nil, ""
 }
@@ -114,6 +114,9 @@ func (g *Generator) slot(c Case, v ir.Value) (map[string]any, string) {
 // Only visible elements participate in length and sentinel hints, even
 // when the generated slice starts in the middle of its backing array.
 func (g *Generator) visible(c Case, v ir.Value) []any {
+	if v.Type == nil {
+		return nil
+	}
 	if _, ok := v.Type.Underlying().(*types.Slice); !ok {
 		return nil
 	}
@@ -122,9 +125,14 @@ func (g *Generator) visible(c Case, v ir.Value) []any {
 	case []any:
 		return xs
 	case map[string]any:
-		backing := xs["backing"].([]any)
-		start := xs["offset"].(int)
-		return backing[start : start+xs["len"].(int)]
+		backing, hasBacking := xs["backing"].([]any)
+		start, hasOffset := xs["offset"].(int)
+		size, hasLength := xs["len"].(int)
+		end := start + size
+		if !hasBacking || !hasOffset || !hasLength || start < 0 || end < start || end > len(backing) {
+			return nil
+		}
+		return backing[start:end]
 	}
 	return nil
 }
@@ -138,16 +146,17 @@ func (g *Generator) element(c Case, access ir.Access) any {
 	}
 	length, ok := sub.X.Node.(ir.ApplyBuiltin)
 	k, literal := sub.Y.Node.(ir.Const)
-	if !ok || length.Op != ir.LengthOf || !literal || k.V.Kind() != constant.Int {
+	if !ok || length.Op != ir.LengthOf || len(length.Args) != 1 || !literal || k.V == nil || k.V.Kind() != constant.Int {
 		return nil
 	}
+	arg := guard.At(length.Args, 0)
 	delta, ok := constant.Int64Val(k.V)
 	if !ok || delta < 0 {
 		return nil
 	}
-	index := int64(len(g.visible(c, length.Args[0]))) - delta
+	index := len(g.visible(c, arg)) - int(delta)
 	xs := g.visible(c, access.X)
-	if index < 0 || index >= int64(len(xs)) {
+	if index < 0 || index >= len(xs) {
 		return nil
 	}
 	return xs[index]
@@ -155,32 +164,38 @@ func (g *Generator) element(c Case, access ir.Access) any {
 
 func (g *Generator) bias(c Case, x, y ir.Value, op token.Token, n int) {
 	if obj, key := g.slot(c, x); obj != nil {
-		if fn, ok := y.Node.(ir.ApplyBuiltin); ok && fn.Op == ir.LengthOf && op == token.LSS {
+		if fn, ok := y.Node.(ir.ApplyBuiltin); ok && fn.Op == ir.LengthOf && len(fn.Args) == 1 && op == token.LSS {
 			if size := len(g.visible(c, fn.Args[0])); size > 0 {
 				obj[key] = n % size
 			}
 		}
 		if k, ok := y.Node.(ir.Const); ok && op == token.EQL {
-			switch k.V.Kind() {
+			value := k.V
+			if value == nil {
+				return
+			}
+			switch value.Kind() {
 			case constant.Int:
-				obj[key] = json.Number(k.V.ExactString())
+				obj[key] = json.Number(value.ExactString())
 			case constant.String:
-				obj[key] = constant.StringVal(k.V)
+				obj[key] = constant.StringVal(value)
 			case constant.Bool:
-				obj[key] = constant.BoolVal(k.V)
+				obj[key] = constant.BoolVal(value)
 			}
 		}
 	}
 	fn, ok := x.Node.(ir.ApplyBuiltin)
 	k, lit := y.Node.(ir.Const)
-	if !ok || fn.Op != ir.LengthOf || !lit || k.V.Kind() != constant.Int {
+	args := fn.Args
+	if !ok || fn.Op != ir.LengthOf || len(args) != 1 || !lit || k.V == nil || k.V.Kind() != constant.Int {
 		return
 	}
-	obj, key := g.slot(c, fn.Args[0])
+	arg := args[0]
+	obj, key := g.slot(c, arg)
 	if obj == nil {
 		return
 	}
-	sl, ok := fn.Args[0].Type.Underlying().(*types.Slice)
+	sl, ok := guard.Underlying(arg.Type).(*types.Slice)
 	if !ok {
 		return
 	}
@@ -198,16 +213,19 @@ func (g *Generator) bias(c Case, x, y ir.Value, op token.Token, n int) {
 			return
 		}
 	}
-	xs := make([]any, int(size))
-	for i := range xs {
-		xs[i] = g.value(sl.Elem(), n+i)
+	xs := make([]any, 0)
+	for i := range int(size) {
+		xs = append(xs, g.value(sl.Elem(), n+i))
 	}
 	obj[key] = xs
 }
 
 func (g *Generator) value(t types.Type, n int) any {
 	guard.Depth()
-	switch u := t.Underlying().(type) {
+	if n < 0 {
+		guard.Reject("negative sample index")
+	}
+	switch u := guard.Underlying(t).(type) {
 	case *types.Pointer:
 		if n == 0 || n > 10 && g.rng.Intn(10) == 0 {
 			return nil
@@ -226,8 +244,8 @@ func (g *Generator) value(t types.Type, n int) any {
 		if n == 9 || n >= 11 && n%4 == 0 {
 			offset, extra = 1, 2
 		}
-		xs := make([]any, size+offset+extra)
-		for i := range xs {
+		xs := make([]any, 0, 16)
+		for i := range size + offset + extra {
 			j := n + i
 			switch n {
 			case 2, 5:
@@ -239,7 +257,7 @@ func (g *Generator) value(t types.Type, n int) any {
 			case 7, 8:
 				j = n - 4
 			}
-			xs[i] = g.value(u.Elem(), j)
+			xs = append(xs, g.value(u.Elem(), j))
 		}
 		if offset != 0 {
 			return map[string]any{"backing": xs, "offset": offset, "len": size, "cap": size + extra}
@@ -273,7 +291,7 @@ func (g *Generator) value(t types.Type, n int) any {
 				return "\u007f"
 			}
 			if n%3 == 0 {
-				return set[g.rng.Intn(len(set))]
+				return guard.At(set, g.rng.Intn(len(set)))
 			}
 			return strconv.FormatInt(g.rng.Int63(), 36)
 		case u.Info()&types.IsBoolean != 0:
@@ -291,6 +309,9 @@ func (g *Generator) value(t types.Type, n int) any {
 			return g.rng.NormFloat64()
 		default:
 			bits := ir.GoSizes().Sizeof(t) * 8
+			if bits <= 0 || bits > 64 {
+				guard.Reject("unsupported integer width %d", bits)
+			}
 			mask := uint64(1)<<bits - 1
 			if u.Info()&types.IsUnsigned != 0 {
 				us := []uint64{0, 1, mask, mask - 1, 2, mask >> 1, 10}
@@ -331,7 +352,8 @@ func Minimize(c Case, accept func(Case) bool) Case {
 				if remaining == 0 {
 					return false
 				}
-				next := maps.Clone(c)
+				next := make(Case, len(c))
+				maps.Copy(next, c)
 				next[k] = v
 				remaining--
 				if !accept(next) {
@@ -360,7 +382,8 @@ func smaller(x any, try func(any) bool) bool {
 		}
 		for n := len(v); n > 0; n /= 2 {
 			for i := range len(v) - n + 1 {
-				if try(append(append([]any{}, v[:i]...), v[i+n:]...)) {
+				end := i + n
+				if end >= i && end <= len(v) && try(append(append([]any{}, v[:i]...), v[end:]...)) {
 					return true
 				}
 			}
@@ -369,6 +392,9 @@ func smaller(x any, try func(any) bool) bool {
 			if smaller(item, func(y any) bool {
 				guard.Depth()
 				a := slices.Clone(v)
+				if i < 0 || i >= len(a) {
+					guard.Reject("invalid candidate element")
+				}
 				a[i] = y
 				return try(a)
 			}) {
@@ -387,7 +413,8 @@ func smaller(x any, try func(any) bool) bool {
 			}
 			if smaller(v[k], func(y any) bool {
 				guard.Depth()
-				b := maps.Clone(v)
+				b := make(map[string]any, len(v))
+				maps.Copy(b, v)
 				b[k] = y
 				return try(b)
 			}) {

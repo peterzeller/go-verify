@@ -10,6 +10,7 @@ import (
 
 	"github.com/peterzeller/go-verify/internal/ir"
 	"github.com/peterzeller/go-verify/internal/property"
+	"github.com/peterzeller/go-verify/internal/property/worker"
 )
 
 func testWorkers(t *testing.T, dir, path, fn string, compare bool) *testRun {
@@ -288,4 +289,37 @@ func TestDiffFaults(t *testing.T) {
 			t.Fatal(o)
 		}
 	})
+}
+
+func TestWorkerProtocol(t *testing.T) {
+	run := testRun{adapter: &property.Adapter{Clauses: []property.Clause{{Pre: true}, {Pre: false}}}}
+	for _, reply := range []worker.GVReply{
+		{Kind: "discarded", Clause: 0},
+		{Kind: "unsafe-pre", Clause: 0},
+		{Kind: "failed", Clause: 1},
+		{Kind: "unsafe-post", Clause: 1},
+		{Kind: "mutation", Clause: -1},
+		{Kind: "panic", Clause: -1},
+		{Kind: "ok", Clause: -1},
+	} {
+		run.validate(reply)
+	}
+	for _, reply := range []worker.GVReply{
+		{Kind: "discarded", Clause: -1},
+		{Kind: "discarded", Clause: 1},
+		{Kind: "failed", Clause: 4},
+		{Kind: "failed", Clause: 0},
+		{Kind: "unsafe-post", Clause: 0},
+		{Kind: "ok", Clause: 1},
+		{Kind: "fake", Clause: -1},
+	} {
+		if d := diagnose(func() { run.validate(reply) }); d.status != failure {
+			t.Errorf("%+v produced %+v", reply, d)
+		}
+	}
+	for _, i := range []int{-1, 1, 100} {
+		if d := diagnose(func() { tally([]int{0}, i) }); d.status != failure {
+			t.Errorf("tally index %d produced %+v", i, d)
+		}
+	}
 }

@@ -296,6 +296,23 @@ func (f *function) site(s ir.Site) {
 // inputs on back edges can be defined after the block using them.
 func (f *function) refine(sites []ir.Site) {
 	for i, s := range sites {
+		// A path can compare the index with a second value, for
+		// example end >= i with i supplied by a range loop. Include
+		// its numeric bounds so Lean can check the whole chain.
+		for _, g := range s.Guards {
+			if g.Test == ir.Less || g.Test == ir.AtMost || g.Test == ir.Equal {
+				for _, v := range []ir.Observation{g.X, g.Y} {
+					if v.Reg == 0 || v == s.X || v == s.Y || v == s.Z {
+						continue
+					}
+					for _, b := range f.basis[v] {
+						if b.Test == ir.AtMost {
+							sites[i].Guards = append(sites[i].Guards, b)
+						}
+					}
+				}
+			}
+		}
 		for _, r := range []ir.Observation{s.X, s.Y, s.Z} {
 			sites[i].Guards = append(sites[i].Guards, f.basis[r]...)
 			if implication, ok := f.when[r]; ok && implication.enabled(s.Guards) {
