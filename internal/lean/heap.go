@@ -69,13 +69,16 @@ func Heap(progs []ir.HeapProgram, parts int) ([]string, string, error) {
 	}
 	// The audit restates every claim, in chunks: one conjunction of
 	// hundreds of claims overflows Lean's stack.
-	var chunks []string
-	for start := 0; start < len(proofs); start += heapChunk {
-		end := min(start+heapChunk, len(proofs))
-		name := "heapClaims" + strconv.Itoa(len(chunks))
-		claim := strings.Join(claims[start:end], " ∧\n  ")
-		fmt.Fprintf(&a, "theorem %s :\n  %s :=\n  %s\n", name, claim, tuple(proofs[start:end]))
-		chunks = append(chunks, "``"+name)
+	var chunks, part, done []string
+	for i, proof := range proofs {
+		part = append(part, guard.At(claims, i))
+		done = append(done, proof)
+		if len(done) == heapChunk || i == len(proofs)-1 {
+			name := "heapClaims" + strconv.Itoa(len(chunks))
+			fmt.Fprintf(&a, "theorem %s :\n  %s :=\n  %s\n", name, strings.Join(part, " ∧\n  "), tuple(done))
+			chunks = append(chunks, "``"+name)
+			part, done = nil, nil
+		}
 	}
 	fmt.Fprintf(&a, `
 open Lean in
