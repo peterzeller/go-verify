@@ -207,6 +207,12 @@ func (f *function) foreign(ins ssa.CallInstruction) {
 		return
 	}
 	spec := f.spec(ins.Common())
+	if obj := callObject(ins.Common()); spec == nil && obj != nil && obj.Pkg() != nil {
+		// Package initializers and the Error method of the predeclared
+		// error interface on library values stay listed assumptions.
+		f.err(ins, "library call "+name+" needs an unchecked specification")
+		return
+	}
 	if spec != nil {
 		f.requires(ins, spec)
 		name = spec.Name + " [unchecked spec]"

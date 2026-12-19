@@ -9,6 +9,36 @@
 
 Concurrency is a later goal. Sequential resource reasoning begins in the MVP with [Min](first-mvp.md).
 
+## Agreed design: one permission model
+
+Both checkers move to a single Gobra-style permission model, checked in Lean. This section records the agreed decisions. Details marked *proposed* are open to revision while the milestones land.
+
+- **One model.** The runtime check and the functional workflow share one permission ledger. The runtime check infers a contract for each unannotated local function. A written `.goverify` contract overrides the inferred one.
+- **Inference.** All local bodies are available, so the footprint of a local function is inferred: which fields, elements and maps it reads or writes, and which permissions it returns. Written contracts are needed only at entry points, at recursion the inference cannot close, or to state stronger properties.
+- **Granularity.** Each struct field, slice or array element, map and global is a separate resource. Its permission is an exact rational share on the existing ledger. A positive share permits reads and a full share permits writes, so `x.a` can be lent while `x.b` is written.
+- **Type invariants.** An invariant is written in the package's `.goverify` files, for example `type Parser struct { invariant 0 <= at && at < len(toks) }`. It forms a predicate together with full permission to the fields. Whoever holds the folded predicate may assume the invariant. Only code in the declaring package may unfold it, which grants field access and suspends the invariant until the predicate is folded again. Fold and unfold are inferred at function boundaries. Other packages see the type abstractly. *Proposed:* direct access to exported fields from another package unfolds and refolds around the access, so the invariant must not mention exported fields.
+- **Interfaces.** Boxing `*T` into an interface value moves the permission, with `T`'s invariant, into that value. A successful type assertion or type switch case returns it. A call that only reads takes a fractional share, so the caller keeps its facts. Boxing a value without pointers needs no permission. This replaces the old rule that discarded all field facts of a type once a pointer to it was boxed.
+- **Reflection.** The model has no reflection. A local function that uses `reflect` is not verified. It needs an unchecked specification, which its callers trust. These functions form a small trusted core: keep each one small, keep their number small and rewrite them without reflection where possible. A library function that uses reflection internally is described by its unchecked specification like any other library function.
+- **Libraries.** Every library call needs an unchecked specification. There is no signature-only default. A specification states the permissions the call needs and returns. *Proposed:*
+  - Without `writes`, a call needs a read share of what its arguments reach.
+  - `writes p` needs full permission and returns it.
+  - `retains p` keeps the permission until a later call into the package returns it.
+  - A pointer result names library memory that the caller may read but not write. `fresh result` would transfer full permission instead.
+
+  Library package initializers remain listed assumptions.
+- **Globals.** Package initialization holds full permission to its globals. After initialization a global and the memory it reaches are frozen: any function may read them and writes are rejected. A global written after initialization needs an explicit contract.
+
+### Migration milestones
+
+1. Require an unchecked specification for every library call and write the missing ones.
+2. Reduce reflection in go-verify's own code and give the remaining reflective functions unchecked specifications.
+3. Freeze globals after initialization.
+4. Add the permission ledger to the runtime model: reads need a positive share, writes need a full share and calls transfer inferred footprints. This replaces the runtime check's whole-type field facts for local memory.
+5. Add type invariants as predicates with inferred fold and unfold in the declaring package.
+6. Transfer permissions through interface boxing, type assertions and type switches.
+7. Share the ledger with the functional workflow, so written `borrows` clauses override inferred footprints.
+8. Concurrency, as planned below.
+
 ## Slice reads in the first MVP
 
 Write `borrows read(xs)` once in the [external contract](property-files.md#minimum-example). The caller lends a positive fractional share of the visible elements. The verifier checks these obligations in Lean for both implementations.

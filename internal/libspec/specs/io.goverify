@@ -1,0 +1,7 @@
+// Unchecked specifications of io. They are assumed, not proved.
+// See docs/runtime.md#library-specifications.
+package io
+
+unchecked func (x Closer) Close() error {
+    writes x
+}

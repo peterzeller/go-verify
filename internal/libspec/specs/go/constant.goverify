@@ -1,0 +1,59 @@
+// Unchecked specifications of go/constant. They are assumed, not proved.
+// See docs/runtime.md#library-specifications.
+package constant
+
+// Assumed: every operand has a kind the function accepts. The library
+// panics on a mismatch, which these specifications cannot express.
+
+import "go/token"
+
+unchecked func BinaryOp(x_ Value, op token.Token, y_ Value) Value {
+}
+
+unchecked func BoolVal(x Value) bool {
+}
+
+unchecked func Float32Val(x Value) (r0 float32, r1 bool) {
+}
+
+unchecked func Float64Val(x Value) (r0 float64, r1 bool) {
+}
+
+unchecked func Imag(x Value) Value {
+}
+
+unchecked func Int64Val(x Value) (r0 int64, r1 bool) {
+}
+
+unchecked func MakeBool(b bool) Value {
+}
+
+unchecked func MakeFromLiteral(lit string, tok token.Token, zero uint) Value {
+}
+
+unchecked func MakeInt64(x int64) Value {
+}
+
+unchecked func Real(x Value) Value {
+}
+
+unchecked func Shift(x Value, op token.Token, s uint) Value {
+}
+
+unchecked func Sign(x Value) int {
+}
+
+unchecked func StringVal(x Value) string {
+}
+
+unchecked func ToInt(x Value) Value {
+}
+
+unchecked func UnaryOp(op token.Token, y Value, prec uint) Value {
+}
+
+unchecked func (x Value) ExactString() string {
+}
+
+unchecked func (x Value) Kind() Kind {
+}

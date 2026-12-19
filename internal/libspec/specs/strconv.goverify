@@ -1,0 +1,33 @@
+// Unchecked specifications of strconv. They are assumed, not proved.
+// See docs/runtime.md#library-specifications.
+package strconv
+
+unchecked func Atoi(s string) (r0 int, err error) {
+}
+
+unchecked func FormatBool(b bool) string {
+}
+
+unchecked func FormatFloat(f float64, fmt byte, prec int, bitSize int) string {
+}
+
+unchecked func FormatInt(i int64, base int) string {
+}
+
+unchecked func FormatUint(i uint64, base int) string {
+}
+
+unchecked func Itoa(i int) string {
+}
+
+unchecked func ParseFloat(s string, bitSize int) (r0 float64, err error) {
+}
+
+unchecked func ParseInt(s string, base int, bitSize int) (i int64, err error) {
+}
+
+unchecked func Quote(s string) string {
+}
+
+unchecked func Unquote(s string) (r0 string, err error) {
+}

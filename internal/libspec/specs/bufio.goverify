@@ -6,6 +6,7 @@ import "io"
 
 unchecked func NewReader(rd io.Reader) *Reader {
     ensures result != nil
+    retains rd
 }
 
 // Input is finite: reading stops with an error at EOF or on a timeout.

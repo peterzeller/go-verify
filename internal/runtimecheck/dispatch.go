@@ -12,13 +12,13 @@ import (
 // or traverse embedded pointer fields to reach a promoted method. These
 // are executable instructions. Link the SSA wrappers like any other body.
 type dispatch struct {
-	foreignMethods map[*ssa.CallCommon][]string
+	foreignMethods map[*ssa.CallCommon][]*types.Func
 	invokes        map[*ssa.CallCommon][]*ssa.Function
 	receivers      map[*ssa.MakeInterface][]*ssa.Function
 }
 
 func newDispatch() *dispatch {
-	return &dispatch{foreignMethods: map[*ssa.CallCommon][]string{}, invokes: map[*ssa.CallCommon][]*ssa.Function{}, receivers: map[*ssa.MakeInterface][]*ssa.Function{}}
+	return &dispatch{foreignMethods: map[*ssa.CallCommon][]*types.Func{}, invokes: map[*ssa.CallCommon][]*ssa.Function{}, receivers: map[*ssa.MakeInterface][]*ssa.Function{}}
 }
 
 func (p *project) generated(fn *ssa.Function) {
@@ -110,9 +110,8 @@ func (p *project) resolve(prog *ssa.Program, c *ssa.CallCommon, box *ssa.MakeInt
 			p.unsupported(c.Pos(), "unlinked implementation on %s", t)
 			return
 		}
-		name := symbol(obj)
-		if !slices.Contains(p.foreignMethods[c], name) {
-			p.foreignMethods[c] = append(p.foreignMethods[c], name)
+		if !slices.Contains(p.foreignMethods[c], obj.Origin()) {
+			p.foreignMethods[c] = append(p.foreignMethods[c], obj.Origin())
 		}
 		return
 	}
@@ -134,8 +133,27 @@ func (f *function) invoke(ins ssa.CallInstruction) {
 		f.site(ir.Site{Effect: ir.Activate, Key: f.entries[fn], Detail: "recursive call to " + fn.String()})
 		f.bindCall(fn, c.Args, 1)
 	}
-	for _, name := range f.foreignMethods[c] {
-		f.site(ir.Site{Effect: ir.Foreign, Key: f.external(name)})
+	for _, obj := range f.foreignMethods[c] {
+		var spec *ir.LibraryFunction
+		if f.lib != nil {
+			spec = f.lib.Functions[obj]
+		}
+		if spec == nil {
+			f.err(ins, "library method "+symbol(obj)+" needs an unchecked specification")
+			continue
+		}
+		// The effects of the dynamic call are those of the interface
+		// method: none for a local interface, its specification for a
+		// library one. They must cover the effects of the implementation.
+		var iface *ir.LibraryFunction
+		if c.Method != nil && !f.local[c.Method.Pkg()] {
+			iface = f.spec(c)
+		}
+		if !covers(iface, spec) {
+			f.err(ins, "the interface method does not cover the effects of library method "+spec.Name)
+			continue
+		}
+		f.site(ir.Site{Effect: ir.Foreign, Key: f.external(spec.Name + " [unchecked spec]")})
 	}
 	if c.Method != nil && !f.local[c.Method.Pkg()] {
 		f.foreign(ins)
@@ -171,4 +189,31 @@ func (p *project) libraryResults(c *ssa.CallCommon) bool {
 		}
 	}
 	return true
+}
+
+// covers reports whether the specification of an interface method admits
+// every effect of an implementation's specification. Requirements of the
+// implementation are not checked at a dynamic call, so it must have none.
+func covers(iface, impl *ir.LibraryFunction) bool {
+	if impl == nil || len(impl.Requires) != 0 {
+		return false
+	}
+	if iface == nil {
+		return !impl.Calls.Any && len(impl.Calls.Methods)+len(impl.Calls.Params)+len(impl.Writes)+len(impl.Retains) == 0
+	}
+	subset := func(xs, ys []int) bool {
+		for _, x := range xs {
+			if !slices.Contains(ys, x) {
+				return false
+			}
+		}
+		return true
+	}
+	for _, m := range impl.Calls.Methods {
+		if !iface.Calls.Any && !slices.Contains(iface.Calls.Methods, m) {
+			return false
+		}
+	}
+	return (iface.Calls.Any || !impl.Calls.Any && subset(impl.Calls.Params, iface.Calls.Params)) &&
+		subset(impl.Writes, iface.Writes) && subset(impl.Retains, iface.Retains)
 }

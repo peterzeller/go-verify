@@ -4,6 +4,7 @@ package rand
 
 unchecked func New(src Source) *Rand {
     ensures result != nil
+    retains src
 }
 
 unchecked func NewSource(seed int64) Source {
@@ -32,4 +33,16 @@ unchecked func Int31n(n int32) int32 {
 
 unchecked func Int63n(n int64) int64 {
     requires 0 < n
+}
+
+unchecked func (r *Rand) Int63() int64 {
+    writes r
+}
+
+unchecked func (r *Rand) NormFloat64() float64 {
+    writes r
+}
+
+unchecked func (r *Rand) Uint64() uint64 {
+    writes r
 }

@@ -4,4 +4,13 @@ package flock
 
 unchecked func New(path string, opts ...Option) *Flock {
     ensures result != nil
+    retains opts
+}
+
+unchecked func (f *Flock) Lock() error {
+    writes f
+}
+
+unchecked func (f *Flock) Unlock() error {
+    writes f
 }

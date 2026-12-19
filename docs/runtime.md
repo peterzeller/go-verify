@@ -22,7 +22,7 @@ This selects the verifier and every internal package, including the native prope
 | 4 | `INVALID INPUT` | Check the package selection, build errors and options. |
 | 5 | `TOOL FAILURE` | The verification toolchain failed. |
 
-**Expect exit 2 on this repository.** Read the `Assumes external` lines. A plain name is a library operation used under the [signature-only default](#library-specifications). A name marked `[unchecked spec]` relies on a written library specification. CI checks the conditional status, complete selection, absence of open obligations and successful Lean audit together. Do not ignore a nonzero exit in a script. `check --runtime` creates a fresh private workspace on every invocation. It does not read `.goverify` files or saved proofs, or update your editor workspace.
+**Expect exit 2 on this repository.** Read the `Assumes external` lines. A name marked `[unchecked spec]` relies on a written [library specification](#library-specifications). The plain names are library package initializers, `error.Error` on library values, client callbacks of the property worker and resource limits. CI checks the conditional status, complete selection, absence of open obligations and successful Lean audit together. Do not ignore a nonzero exit in a script. `check --runtime` creates a fresh private workspace on every invocation. It does not read `.goverify` files or saved proofs, or update your editor workspace.
 
 Use [ordinary `check`](projects.md) to prove functional postconditions and permissions on individual functions. `--safety` adds implicit contracts to that workflow. It still uses the functional language subset. The linked runtime theorem addresses safety and termination across a wider range of Go code. It gives no guarantee that the verifier implements its intended functionality, that a specification is correct or that all borrows in a written contract hold.
 
@@ -71,16 +71,11 @@ For instance, [the scanner](../scan.go) validates the source length, constructs 
 
 ## Library specifications
 
-The checker does not analyze library code. A call into a package outside the selection relies on what the signature alone allows. **Without a specification** the call is assumed to return normally and to terminate. It may also:
+The checker does not analyze library code. **Every call into a package outside the selection needs an unchecked specification.** A call without one makes the check unsupported. A specification is a trusted description of the call. The checker assumes the call returns normally, terminates and has no effects beyond those the specification states. The checker also assumes that libraries obey Go visibility and do not use `unsafe` or reflection on memory they were not given. Unexported fields and methods of local types remain untouched.
 
-- return arbitrary values of the result types, including nil pointers, negative lengths and typed nils;
-- write any memory that its arguments reach through exported fields, slice and map elements, pointers and interfaces, including whole values of local types;
-- call any function argument and any exported method of a value it can reach, any number of times and with arbitrary arguments, during the call or later on the same goroutine. A value kept by a package can be used during later calls into that package and into packages that import it, directly or indirectly. Such a callback must be safe for arbitrary inputs, and a cycle back into the caller needs a recursion guard.
-- require that every function argument is non-nil.
+The specifications in [`internal/libspec/specs`](../internal/libspec/specs) are embedded in the CLI. Each import path has one file, such as `specs/go/types.goverify` for `go/types`. A declaration repeats the exact Go signature of the library function or method. The loader resolves it with `go/types` and rejects a mismatch, an unknown name or an unsupported clause. A method of a library interface describes every library implementation behind it. When a local interface call can reach a library method, that method's effects must be covered by the interface method: by none for a local interface.
 
-The default assumes that libraries obey Go visibility and do not use `unsafe`. Unexported fields and methods of local types remain untouched. A loop that waits for a library to make progress, such as reading until EOF, has no measure under the default.
-
-**When this is not enough,** write an unchecked specification. The specifications in [`internal/libspec/specs`](../internal/libspec/specs) are embedded in the CLI. Each import path has one file, such as `specs/go/types.goverify` for `go/types`. A declaration repeats the exact Go signature of the library function or method. The loader resolves it with `go/types` and rejects a mismatch, an unknown name or an unsupported clause.
+Three kinds of assumption have no specification. Library package initializers are listed by name. `Error` of the predeclared `error` interface cannot be named in a file, so a call on a library value gets every effect: it may write and keep what its receiver reaches and call any reachable callback. Local implementations of `Error` are analyzed. The client callbacks of the property worker are also listed.
 
 A specification starts from the strongest effects: the call writes nothing, keeps nothing and calls nothing. Its clauses add the effects the library actually has, along with requirements and results.
 
@@ -116,7 +111,7 @@ unchecked func NewIdent(name string) *Ident {   // in specs/go/ast.goverify
 | `requires c` | Lean checks the condition at every call. Conditions compare arguments, lengths and fields, or state `initialized(x)`. |
 | `ensures c` | The translator adds the fact after the call. `ensures a implies b` adds `b` when `a` holds. Predicates include `initialized`, `comparable`, `iterator`, `reflects(result, x)` and `invokes(result, f)`. |
 | `calls f, Method` | The call may invoke the named function parameters, exported methods of reachable values, or reflected handles. |
-| `calls any` | The call keeps the signature-only callback default, including callbacks that its package retained earlier. |
+| `calls any` | The call may invoke every function argument, every exported method and function reachable from its arguments, and the callbacks its package retained earlier. |
 | `recovers Method` | Panics of the named callbacks are recovered by the library. |
 | `retains p, q` | The call may keep the named arguments, so later calls into the package or its importers can use them. |
 | `writes p, q` | The call may write memory that the named arguments reach. |
@@ -131,7 +126,7 @@ These specifications are trusted, not proved. Every fact drawn from one is repor
 ## Trust and current limits
 
 - **Translation.** The Go frontend, type checker, SSA builder, translation of guards, calls, state and progress, and correspondence of the operational model to Go are trusted. Lean checks the generated model. There is no machine-checked Go-to-model simulation. An incorrect omission or an overly strong guard in that translation can invalidate a source-level conclusion.
-- **External contracts.** Each named operation must return normally and terminate at the observed calls. Its effects must stay within the [signature-only default](#library-specifications) or within its unchecked specification. In the Lean projection external calls have a unit response. The translator encodes `ensures` facts and type invariants as observation guards. Lean checks `requires` conditions at each call. The specifications do not describe all preconditions of the original APIs.
+- **External contracts.** Each named operation must return normally and terminate at the observed calls. Its effects must stay within its [unchecked specification](#library-specifications). In the Lean projection external calls have a unit response. The translator encodes `ensures` facts and type invariants as observation guards. Lean checks `requires` conditions at each call. The specifications do not describe all preconditions of the original APIs.
 - **Environment.** The check assumes finite input streams or effective timeouts, responsive tools and an external runtime with the stated iterator, stack and allocation behavior. The user program and test adapter passed to the worker are external. The proof does not establish safety of arbitrary code supplied for testing. A failing test case can still be reported as a panic by the worker.
 - **Resources.** The 64-bit allocator model uses a maximum request of 2⁴⁸ bytes. Growth reserves space for doubling and 32 KiB of rounding. Where listed, the runtime assumption bounds each already-live backing allocation and string by 1 TiB. Zero-sized elements still require a signed length bound. Memory exhaustion, stack exhaustion, operating-system limits and process termination by outside agents are outside the theorem.
 - **Concurrency.** The model uses a full ledger for sequential execution. It rejects general goroutines and channels. The property worker’s timeout callback is restricted to immutable captures and a concurrency-safe process operation. The proof assumes external libraries do not reenter local code or mutate tracked state beyond the modeled effects. It is not a data-race proof.

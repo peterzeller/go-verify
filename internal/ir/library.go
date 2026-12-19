@@ -3,11 +3,10 @@ package ir
 import "go/types"
 
 // Library holds unchecked specifications of imported Go code, keyed by the
-// go/types objects of the loaded build. Without a specification an imported
-// function is assumed to terminate without a runtime fault, return
-// arbitrary results, write any state its arguments expose and invoke any
-// callback reachable from its arguments. A specification can narrow these
-// effects and add facts. None of it is checked against the library.
+// go/types objects of the loaded build. Every imported call needs one. The
+// call is assumed to terminate without a runtime fault and to have only the
+// stated effects, and its results satisfy only the stated facts. None of it
+// is checked against the library.
 type Library struct {
 	Functions map[*types.Func]*LibraryFunction
 	Types     map[*types.TypeName]*LibraryType
@@ -106,7 +105,7 @@ type LibraryFunction struct {
 }
 
 type Callbacks struct {
-	// Any keeps the signature-only default: every func-typed argument,
+	// Any admits every func-typed argument,
 	// every exported method and function reachable from the arguments and
 	// from what the package retained.
 	Any     bool

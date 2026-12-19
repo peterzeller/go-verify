@@ -5,3 +5,13 @@ package regexp
 unchecked func (re *Regexp) ReplaceAllStringFunc(src string, repl func(string) string) string {
     calls repl
 }
+
+// Assumed: the expression is valid, as for a constant pattern.
+unchecked func MustCompile(str string) *Regexp {
+}
+
+unchecked func QuoteMeta(s string) string {
+}
+
+unchecked func (re *Regexp) MatchString(s string) bool {
+}

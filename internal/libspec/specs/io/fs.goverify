@@ -10,3 +10,24 @@ unchecked func WalkDir(fsys FS, root string, fn WalkDirFunc) error {
 unchecked func ReadFile(fsys FS, name string) (r0 []byte, err error) {
     calls ReadFile, Open, Read, Stat, Close
 }
+
+unchecked func (x DirEntry) IsDir() bool {
+}
+
+unchecked func (x DirEntry) Name() string {
+}
+
+unchecked func (x FileInfo) IsDir() bool {
+}
+
+unchecked func (x FileInfo) Mode() FileMode {
+}
+
+unchecked func (x FileInfo) Size() int64 {
+}
+
+unchecked func (m FileMode) IsRegular() bool {
+}
+
+unchecked func (m FileMode) Perm() FileMode {
+}

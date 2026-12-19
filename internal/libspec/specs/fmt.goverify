@@ -44,3 +44,8 @@ unchecked func Fprintln(w io.Writer, a ...any) (n int, err error) {
     calls String, Error, GoString, Format, Write
     recovers String, Error, GoString, Format
 }
+
+// The formatter's state buffers the output.
+unchecked func (x State) Write(b []byte) (n int, err error) {
+    writes x
+}

@@ -1,0 +1,22 @@
+// Unchecked specifications of math/big. They are assumed, not proved.
+// See docs/runtime.md#library-specifications.
+package big
+
+unchecked func (z *Int) Add(x *Int, y *Int) *Int {
+    writes z
+}
+
+unchecked func (x *Int) Cmp(y *Int) (r int) {
+}
+
+unchecked func (z *Int) Mul(x *Int, y *Int) *Int {
+    writes z
+}
+
+unchecked func (z *Int) SetString(s string, base int) (r0 *Int, r1 bool) {
+    writes z
+}
+
+unchecked func (z *Int) Sub(x *Int, y *Int) *Int {
+    writes z
+}

@@ -173,6 +173,7 @@ unchecked func MakeSlice(typ Type, len int, cap int) Value {
 }
 
 unchecked func New(typ Type) Value {
+    retains typ
 }
 
 unchecked func Zero(typ Type) Value {

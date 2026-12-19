@@ -4,4 +4,11 @@ package bytes
 
 unchecked func NewReader(b []byte) *Reader {
     ensures result != nil
+    retains b
+}
+
+unchecked func (b *Buffer) Bytes() []byte {
+}
+
+unchecked func Equal(a []byte, b []byte) bool {
 }

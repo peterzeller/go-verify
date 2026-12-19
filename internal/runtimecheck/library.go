@@ -12,13 +12,17 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// Imported code without a specification may only rely on its signature.
-// It terminates without a fault, returns arbitrary results, may write the
-// exported state its arguments expose and may call exported methods and
-// function values reachable from them. It may keep its arguments and use
-// them during a later call into the same package or a package importing
-// it. It never runs a callback concurrently. An unchecked specification in
-// internal/libspec can narrow these effects or add facts.
+// Every imported call needs an unchecked specification in internal/libspec.
+// The call terminates without a fault and has only the effects that its
+// specification states: it may write the memory that the named arguments
+// reach, invoke the named callbacks and keep the named arguments for a
+// later call into the same package or a package importing it. A retained
+// value is reached through exported fields and methods only. A library
+// never runs a callback concurrently unless the specification says async.
+// The only imported call without a specification is Error of the
+// predeclared error interface on a library value. The spec == nil cases
+// below give it every effect: it may write and keep what its receiver
+// reaches and invoke any reachable callback.
 type libraryEffects struct {
 	lib           *ir.Library
 	deps          map[string]map[string]bool // transitive imports by package path, nil if unknown
@@ -855,8 +859,8 @@ func (f *function) libraryCallbacks(ins ssa.CallInstruction, spec *ir.LibraryFun
 	}
 }
 
-// anyCalls reports whether a call keeps the signature-only callback
-// default, either without a specification or through calls any.
+// anyCalls reports whether a call may invoke every reachable callback,
+// either without a specification or through calls any.
 func anyCalls(spec *ir.LibraryFunction) bool {
 	return spec == nil || spec.Calls.Any
 }
