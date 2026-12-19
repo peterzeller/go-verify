@@ -9,13 +9,15 @@ share on the ledger of the current frame:
 * a load needs a positive share and a store needs the full share;
 * an allocation returns a fresh object and grants the full share of its
   fields;
-* a call that writes nothing preserves every location the frame can read,
-  because nobody else can hold the full share of it;
-* a call that may write memory can change every location.
+* a library call that writes nothing changes no location, and one that
+  writes changes only locations the frame holds in full;
+* a local call lends the callee a read share of what it reads and the full
+  share of what it writes, as its contract states, and gets them back.
 
-A function body is a list of blocks with jumps, branches and returns. The
-translator supplies the knowledge at each block entry, and the checker
-confirms it on every edge.
+A program is a list of functions, and a body is a list of blocks with
+jumps, branches and returns. The translator supplies each function's
+contract and the knowledge at each block entry; the checker confirms them,
+so they add no trust. `programSound` composes the per-function checks.
 
 Values are integers, and zero is nil. Facts about values come from the
 execution, not from the translator: a field stays non-nil across a read-only
@@ -46,7 +48,8 @@ instance (s : State) (l : Loc) : Decidable (s.full l) := by
 -- of them. Object zero stands for nil and is never allocated.
 structure State.WF (s : State) : Prop where
   positive : 0 < s.next
-  capacity : ∀ l, 0 < s.cap l
+  -- A capacity of at least two lets a frame lend a read share that is not full.
+  capacity : ∀ l, 2 ≤ s.cap l
   fresh : ∀ l : Loc, s.next ≤ l.1 → s.own l = 0
 
 -- The location a pointer register and a field (or element) name.
@@ -60,12 +63,15 @@ inductive Instr where
   | store (ptr field src : Nat)
   | havoc (dst : Nat)
   | deref (ptr : Nat)
-  -- A call whose specification writes nothing. Its result is arbitrary.
+  -- A library call whose specification writes nothing. Its result is
+  -- arbitrary.
   | readCall (dst : Nat)
-  -- A call that may write any memory lent to it.
+  -- A library call that may write any memory the frame holds in full.
   | writeCall (dst : Nat)
   -- A copy, as for an SSA phi on the edge into a block.
   | move (dst src : Nat)
+  -- A call of local function g. Its contract says what the arguments lend.
+  | call (dst g : Nat) (args : List Nat)
   deriving DecidableEq, Repr
 
 -- The environment chooses results and the memory written by calls.
@@ -91,13 +97,14 @@ def step (e : Env) (i : Nat) (s : State) : Instr → Option State
     else none
   | .havoc d => some { s with regs := update s.regs d (e.val i) }
   | .deref p => if s.regs p ≠ 0 then some s else none
-  | .readCall d =>
-    some { s with
-      heap := fun l => if s.readable l then s.heap l else e.heap i l
-      regs := update s.regs d (e.val i) }
+  | .readCall d => some { s with regs := update s.regs d (e.val i) }
   | .writeCall d =>
-    some { s with heap := e.heap i, regs := update s.regs d (e.val i) }
+    some { s with
+      heap := fun l => if s.full l then e.heap i l else s.heap l
+      regs := update s.regs d (e.val i) }
   | .move d r => some { s with regs := update s.regs d (s.regs r) }
+  -- Local calls run the callee; see Exec.
+  | .call .. => none
 
 def run (e : Env) (i : Nat) (s : State) : List Instr → Option State
   | [] => some s
@@ -175,6 +182,7 @@ def Know.next (k : Know) : Instr → Option Know
   | .readCall d => some (k.forget d)
   | .writeCall d => some { k.forget d with filled := [] }
   | .move d r => some (k.moved d r)
+  | .call .. => none
 
 def check (k : Know) : List Instr → Bool
   | [] => true
@@ -280,7 +288,7 @@ theorem alloc_sound {k : Know} {s : State} (e : Env) (i d n : Nat) (wf : s.WF) (
     intro a ha
     obtain ⟨hd, hf⟩ := mem_fields ha
     rw [hd, hLocD]
-    have hPos : 0 < s.cap (s.next, a.2) := wf.capacity _
+    have hPos : 0 < s.cap (s.next, a.2) := by have := wf.capacity (s.next, a.2); omega
     simp [State.full, s', hf, hPos]
   obtain ⟨bNil, bRead, bFull, bFilled⟩ := hBase
   refine ⟨s', hStep, hWF, ?_, ?_, ?_, bFilled⟩
@@ -378,21 +386,15 @@ theorem store_sound {k k' : Know} {s : State} (e : Env) (i p f v : Nat) (wf : s.
     cases hk
 
 theorem call_sound {k : Know} {s : State} (e : Env) (i d : Nat) (wf : s.WF) (h : k.holds s) :
-    ∃ s', step e i s (.readCall d) = some s' ∧ s'.WF ∧ (k.forget d).holds s' := by
-  let m : State := { s with regs := update s.regs d (e.val i) }
-  let s' : State := { s with
-    heap := fun l => if s.readable l then s.heap l else e.heap i l
-    regs := update s.regs d (e.val i) }
-  refine ⟨s', rfl, ⟨wf.positive, wf.capacity, wf.fresh⟩, ?_⟩
-  refine holds_transfer (s := m) (t := s') rfl ?_ (forget_holds h d _)
-  intro l hl
-  have hS : s.readable l := hl
-  simp [s', m, hS]
+    ∃ s', step e i s (.readCall d) = some s' ∧ s'.WF ∧ (k.forget d).holds s' :=
+  ⟨_, rfl, ⟨wf.positive, wf.capacity, wf.fresh⟩, forget_holds h d _⟩
 
 theorem write_sound {k : Know} {s : State} (e : Env) (i d : Nat) (wf : s.WF) (h : k.holds s) :
     ∃ s', step e i s (.writeCall d) = some s' ∧ s'.WF ∧
       ({ k.forget d with filled := [] } : Know).holds s' := by
-  let s' : State := { s with heap := e.heap i, regs := update s.regs d (e.val i) }
+  let s' : State := { s with
+    heap := fun l => if s.full l then e.heap i l else s.heap l
+    regs := update s.regs d (e.val i) }
   refine ⟨s', rfl, ⟨wf.positive, wf.capacity, wf.fresh⟩, ?_⟩
   obtain ⟨bNil, bRead, bFull, _⟩ := forget_holds h d (e.val i)
   exact ⟨bNil, bRead, bFull, fun a ha => by simp at ha⟩
@@ -481,6 +483,7 @@ theorem step_sound {k k' : Know} {s : State} {x : Instr} (e : Env) (i : Nat)
     simp only [Know.next, Option.some.injEq] at hk
     subst hk
     exact move_sound e i d r wf h
+  | call d g args => simp [Know.next] at hk
 
 theorem run_sound (e : Env) {code : List Instr} {k : Know} {s : State} {i : Nat}
     (wf : s.WF) (h : k.holds s) (hc : check k code = true) : (run e i s code).isSome := by
@@ -502,18 +505,27 @@ theorem sound {k : Know} {code : List Instr} (hc : check k code = true) :
     Safe k.holds code :=
   fun e _ wf h => run_sound e wf h hc
 
-/-! ## Control flow
+/-! ## Programs
 
-A function body is a list of blocks. Execution starts at block zero. A
-branch on register c goes to its first target when c is nonzero, as for a
-test `p != nil` or a boolean condition. Phi nodes become moves at the end
-of predecessor blocks. Jumping to a missing block is a fault.
+A program is a list of functions. A function body is a list of blocks, and
+execution starts at block zero. A branch on register c goes to its first
+target when c is nonzero, as for a test `p != nil` or a boolean condition.
+Phi nodes become moves at the end of predecessor blocks. A return names the
+result register.
+
+Each function has a contract over its parameters, registers 0 to n - 1.
+Its precondition states which parameters are non-nil and which fields it
+reads, writes and expects non-nil. Its postcondition states facts about the
+result, register 0 of the postcondition. A call lends the callee a read
+share of each field it reads and the full share of each field it writes.
+The callee keeps no share after it returns; the caller receives the
+objects the callee allocated.
 -/
 
 inductive Term where
   | goto (target : Nat)
   | branch (c yes no : Nat)
-  | ret
+  | ret (result : Nat)
   deriving DecidableEq, Repr
 
 structure Block where
@@ -523,11 +535,76 @@ structure Block where
 
 abbrev Prog := List Block
 
+structure Contract where
+  params : Nat
+  pre : Know
+  post : Know
+  deriving DecidableEq, Repr
+
 -- The next block, or none at a return.
 def follow (s : State) : Term → Option Nat
   | .goto b => some b
   | .branch c yes no => some (if s.regs c ≠ 0 then yes else no)
-  | .ret => none
+  | .ret _ => none
+
+def Know.test (k : Know) (s : State) : Bool :=
+  k.nonnil.all (fun r => decide (s.regs r ≠ 0)) &&
+  k.read.all (fun a => decide (s.readable (s.loc a.1 a.2))) &&
+  k.full.all (fun a => decide (s.full (s.loc a.1 a.2))) &&
+  k.filled.all (fun a => decide (s.readable (s.loc a.1 a.2) ∧ s.heap (s.loc a.1 a.2) ≠ 0))
+
+theorem test_holds {k : Know} {s : State} (h : k.test s = true) : k.holds s := by
+  simp only [Know.test, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨n, r⟩, f⟩, l⟩ := h
+  exact ⟨n, r, f, l⟩
+
+theorem holds_test {k : Know} {s : State} (h : k.holds s) : k.test s = true := by
+  obtain ⟨n, r, f, l⟩ := h
+  simp only [Know.test, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq]
+  exact ⟨⟨⟨n, r⟩, f⟩, l⟩
+
+-- The callee's registers hold the arguments.
+def argRegs (s : State) (args : List Nat) : Regs := fun i =>
+  match args[i]? with
+  | some a => s.regs a
+  | none => 0
+
+def calleeLoc (s : State) (args : List Nat) (a : Nat × Nat) : Loc :=
+  ((argRegs s args a.1).toNat, a.2)
+
+def lent (c : Contract) (s : State) (args : List Nat) (l : Loc) : Nat :=
+  if c.pre.full.any (fun a => decide (calleeLoc s args a = l)) then s.cap l
+  else if c.pre.read.any (fun a => decide (calleeLoc s args a = l)) then 1 else 0
+
+def entryState (c : Contract) (s : State) (args : List Nat) : State where
+  heap := s.heap
+  own := lent c s args
+  cap := s.cap
+  regs := argRegs s args
+  next := s.next
+
+-- The caller must hold what it lends: the full share of written fields and
+-- a positive share of read ones.
+def lendOk (c : Contract) (s : State) (args : List Nat) : Bool :=
+  c.pre.full.all (fun a => decide (s.full (calleeLoc s args a))) &&
+  c.pre.read.all (fun a => decide (s.readable (calleeLoc s args a)))
+
+-- Entering a call faults unless the caller meets the callee's contract.
+def enter (cs : List Contract) (g : Nat) (s : State) (args : List Nat) : Option State :=
+  match cs[g]? with
+  | none => none
+  | some c =>
+    if args.length = c.params ∧ lendOk c s args = true ∧ c.pre.test (entryState c s args) = true
+    then some (entryState c s args) else none
+
+-- The caller resumes with the callee's heap. It keeps its own shares of
+-- older objects and takes the callee's shares of new ones.
+def exit (s r : State) (d x : Nat) : State where
+  heap := r.heap
+  own := fun l => if l.1 < s.next then s.own l else r.own l
+  cap := s.cap
+  regs := update s.regs d (r.regs x)
+  next := r.next
 
 structure Config where
   block : Nat
@@ -535,33 +612,90 @@ structure Config where
   state : State
   time : Nat
 
-inductive Reach (prog : Prog) (e : Env) (start : State) : Config → Prop where
-  | init {blk} : prog[0]? = some blk → Reach prog e start ⟨0, blk.code, start, 0⟩
-  | step {b x xs s t s'} : Reach prog e start ⟨b, x :: xs, s, t⟩ → step e t s x = some s' →
-      Reach prog e start ⟨b, xs, s', t + 1⟩
-  | jump {b s t blk b' blk'} : Reach prog e start ⟨b, [], s, t⟩ → prog[b]? = some blk →
-      follow s blk.term = some b' → prog[b']? = some blk' →
-      Reach prog e start ⟨b', blk'.code, s, t⟩
+inductive Event where
+  | here (c : Config)
+  | done (result : State) (reg : Nat) (time : Nat)
 
--- Every reachable instruction executes, and every jump finds its block.
-def Faultless (prog : Prog) (pre : State → Prop) : Prop :=
-  ∀ e start, start.WF → pre start → (∃ blk, prog[0]? = some blk) ∧
-    ∀ c, Reach prog e start c →
-      (∀ x xs, c.rest = x :: xs → (step e c.time c.state x).isSome) ∧
-      (c.rest = [] → ∀ blk, prog[c.block]? = some blk →
-        ∀ b', follow c.state blk.term = some b' → (prog[b']?).isSome)
+/-- The events of an activation of function g that starts in state s0 at
+time t0. Each instruction draws fresh choices from the environment, so a
+call starts after the caller's time and the caller resumes after the
+callee's last step. -/
+inductive Exec (fs : List Prog) (cs : List Contract) (e : Env) :
+    Nat → State → Nat → Event → Prop where
+  | init {g s0 t0 prog blk} : fs[g]? = some prog → prog[0]? = some blk →
+      Exec fs cs e g s0 t0 (.here ⟨0, blk.code, s0, t0⟩)
+  | step {g s0 t0 b x xs s t s'} : Exec fs cs e g s0 t0 (.here ⟨b, x :: xs, s, t⟩) →
+      step e t s x = some s' → Exec fs cs e g s0 t0 (.here ⟨b, xs, s', t + 1⟩)
+  | call {g s0 t0 b d h args xs s t s1 r x t'} :
+      Exec fs cs e g s0 t0 (.here ⟨b, .call d h args :: xs, s, t⟩) →
+      enter cs h s args = some s1 → Exec fs cs e h s1 (t + 1) (.done r x t') →
+      Exec fs cs e g s0 t0 (.here ⟨b, xs, exit s r d x, t' + 1⟩)
+  | jump {g s0 t0 b s t prog blk b' blk'} : Exec fs cs e g s0 t0 (.here ⟨b, [], s, t⟩) →
+      fs[g]? = some prog → prog[b]? = some blk → follow s blk.term = some b' →
+      prog[b']? = some blk' → Exec fs cs e g s0 t0 (.here ⟨b', blk'.code, s, t⟩)
+  | ret {g s0 t0 b s t prog blk x} : Exec fs cs e g s0 t0 (.here ⟨b, [], s, t⟩) →
+      fs[g]? = some prog → prog[b]? = some blk → blk.term = .ret x →
+      Exec fs cs e g s0 t0 (.done s x t)
 
-/-! The translator supplies the knowledge at the entry of each block, such
-as a loop invariant. The checker confirms each block from its entry
-knowledge and every edge into its target. -/
+-- What may go wrong at a configuration: an instruction faults, a call
+-- breaks its contract or a jump misses its block.
+def Config.ok (cs : List Contract) (e : Env) (prog : Prog) (c : Config) : Prop :=
+  (∀ x xs, c.rest = x :: xs →
+    (∀ d h args, x = .call d h args → (enter cs h c.state args).isSome) ∧
+    ((∀ d h args, x ≠ .call d h args) → (step e c.time c.state x).isSome)) ∧
+  (c.rest = [] → ∀ blk, prog[c.block]? = some blk →
+    ∀ b', follow c.state blk.term = some b' → (prog[b']?).isSome)
+
+-- Every activation that starts within its contract runs without faults.
+def Faultless (fs : List Prog) (cs : List Contract) : Prop :=
+  ∀ g prog c, fs[g]? = some prog → cs[g]? = some c →
+    ∀ e s0 t0, s0.WF → c.pre.holds s0 → (prog[0]?).isSome ∧
+      ∀ c', Exec fs cs e g s0 t0 (.here c') → c'.ok cs e prog
+
+/-! ### The checker -/
+
+def Know.ren (k : Know) (m : Nat → Nat) : Know :=
+  ⟨k.nonnil.map m, k.read.map (fun a => (m a.1, a.2)), k.full.map (fun a => (m a.1, a.2)),
+    k.filled.map (fun a => (m a.1, a.2))⟩
+
+def Know.regs (k : Know) : List Nat :=
+  k.nonnil ++ k.read.map (·.1) ++ k.full.map (·.1) ++ k.filled.map (·.1)
+
+-- Facts about register 0 restated for register x.
+def pick (l : List (Nat × Nat)) (x : Nat) : List (Nat × Nat) :=
+  (l.filter (·.1 = 0)).map (fun a => (x, a.2))
+
+def Know.result (k : Know) (x : Nat) : Know :=
+  ⟨if 0 ∈ k.nonnil then [x] else [], pick k.read x, pick k.full x, pick k.filled x⟩
+
+def Know.join (k k' : Know) : Know :=
+  ⟨k.nonnil ++ k'.nonnil, k.read ++ k'.read, k.full ++ k'.full, k.filled ++ k'.filled⟩
 
 def Know.sub (k k' : Know) : Bool :=
   k'.nonnil.all (· ∈ k.nonnil) && k'.read.all (· ∈ k.read) &&
     k'.full.all (· ∈ k.full) && k'.filled.all (· ∈ k.filled)
 
-def Know.after (k : Know) : List Instr → Option Know
+-- A field the callee may write loses its facts in every register, since
+-- any of them may alias the written object.
+def Know.dropWritten (k : Know) (c : Contract) : Know :=
+  { k with filled := k.filled.filter (fun a => !c.pre.full.any (·.2 = a.2)) }
+
+def Contract.wf (c : Contract) : Bool :=
+  c.pre.regs.all (· < c.params) && c.pre.filled.all (· ∈ c.pre.read)
+
+def Know.step (cs : List Contract) (k : Know) : Instr → Option Know
+  | .call d g args =>
+    match cs[g]? with
+    | none => none
+    | some c =>
+      if args.length = c.params ∧ k.sub (c.pre.ren (args.getD · 0)) = true then
+        some (((k.dropWritten c).forget d).join (c.post.result d))
+      else none
+  | x => k.next x
+
+def Know.after (cs : List Contract) (k : Know) : List Instr → Option Know
   | [] => some k
-  | x :: xs => (k.next x).bind (·.after xs)
+  | x :: xs => (k.step cs x).bind (·.after cs xs)
 
 def none₀ : Know := ⟨[], [], [], []⟩
 
@@ -570,22 +704,102 @@ def edge (prog : Prog) (inv : List Know) (k : Know) (b : Nat) : Bool :=
 
 def Know.taken (k : Know) (c : Nat) : Know := { k with nonnil := c :: k.nonnil }
 
-def termOk (prog : Prog) (inv : List Know) (k : Know) : Term → Bool
+def termOk (prog : Prog) (inv : List Know) (post : Know) (k : Know) : Term → Bool
   | .goto b => edge prog inv k b
   | .branch c yes no => edge prog inv (k.taken c) yes && edge prog inv k no
-  | .ret => true
+  | .ret x => k.sub (post.result x)
 
-def tailOk (prog : Prog) (inv : List Know) (k : Know) (code : List Instr) (t : Term) : Bool :=
-  match k.after code with
-  | some k' => termOk prog inv k' t
+def tailOk (cs : List Contract) (prog : Prog) (inv : List Know) (post : Know) (k : Know)
+    (code : List Instr) (t : Term) : Bool :=
+  match k.after cs code with
+  | some k' => termOk prog inv post k' t
   | none => false
 
-def checkProg (prog : Prog) (inv : List Know) (entry : Know) : Bool :=
-  decide (0 < prog.length) && entry.sub (inv.getD 0 none₀) &&
+/-- The translator supplies the knowledge at the entry of each block, such
+as a loop invariant. The checker confirms each block from its entry
+knowledge and every edge into its target. -/
+def checkFun (cs : List Contract) (prog : Prog) (inv : List Know) (c : Contract) : Bool :=
+  decide (0 < prog.length) && c.pre.sub (inv.getD 0 none₀) &&
     (List.range prog.length).all fun b =>
       match prog[b]? with
-      | some blk => tailOk prog inv (inv.getD b none₀) blk.code blk.term
+      | some blk => tailOk cs prog inv c.post (inv.getD b none₀) blk.code blk.term
       | none => false
+
+def checkAll (fs : List Prog) (cs : List Contract) (invs : List (List Know)) : Bool :=
+  decide (fs.length = cs.length) &&
+    (List.range fs.length).all fun g =>
+      match fs[g]?, cs[g]? with
+      | some prog, some c => c.wf && checkFun cs prog (invs.getD g []) c
+      | _, _ => false
+
+/-! ### Soundness of programs -/
+
+-- A run from s to t changes no share of an older object, and no value of
+-- one that s does not hold in full.
+structure Frame (s t : State) : Prop where
+  next : s.next ≤ t.next
+  cap : t.cap = s.cap
+  own : ∀ l : Loc, l.1 < s.next → t.own l = s.own l
+  heap : ∀ l : Loc, l.1 < s.next → ¬ s.full l → t.heap l = s.heap l
+
+theorem Frame.refl (s : State) : Frame s s := ⟨Nat.le_refl _, rfl, fun _ _ => rfl, fun _ _ _ => rfl⟩
+
+theorem Frame.regs (s : State) (r : Regs) : Frame s { s with regs := r } :=
+  ⟨Nat.le_refl _, rfl, fun _ _ => rfl, fun _ _ _ => rfl⟩
+
+theorem Frame.trans {a b c : State} (h₁ : Frame a b) (h₂ : Frame b c) : Frame a c := by
+  refine ⟨Nat.le_trans h₁.next h₂.next, h₂.cap.trans h₁.cap, ?_, ?_⟩
+  · intro l hl
+    rw [h₂.own l (Nat.lt_of_lt_of_le hl h₁.next), h₁.own l hl]
+  · intro l hl hNot
+    have hb : ¬ b.full l := by
+      unfold State.full at hNot ⊢
+      rw [h₁.own l hl, h₁.cap]; exact hNot
+    rw [h₂.heap l (Nat.lt_of_lt_of_le hl h₁.next) hb, h₁.heap l hl hNot]
+
+theorem step_frame {e : Env} {t : Nat} {s s' : State} {x : Instr}
+    (h : step e t s x = some s') : Frame s s' := by
+  cases x with
+  | alloc d n =>
+    simp only [step, Option.some.injEq] at h
+    subst h
+    refine ⟨Nat.le_succ _, rfl, ?_, ?_⟩
+    · intro l hl
+      have hNe : l.1 ≠ s.next := by omega
+      simp [hNe]
+    · intro l hl _
+      have hNe : l.1 ≠ s.next := by omega
+      simp [hNe]
+  | load d p f =>
+    simp only [step] at h
+    split at h
+    · cases h; exact Frame.regs _ _
+    · cases h
+  | store p f v =>
+    simp only [step] at h
+    split at h
+    · rename_i hOk
+      cases h
+      refine ⟨Nat.le_refl _, rfl, fun _ _ => rfl, ?_⟩
+      intro l _ hNot
+      have hNe : l ≠ s.loc p f := fun hEq => hNot (hEq ▸ hOk.2)
+      simp [hNe]
+    · cases h
+  | havoc d => simp only [step, Option.some.injEq] at h; subst h; exact Frame.regs _ _
+  | deref p =>
+    simp only [step] at h
+    split at h
+    · cases h; exact Frame.refl _
+    · cases h
+  | readCall d => simp only [step, Option.some.injEq] at h; subst h; exact Frame.regs _ _
+  | writeCall d =>
+    simp only [step, Option.some.injEq] at h
+    subst h
+    refine ⟨Nat.le_refl _, rfl, fun _ _ => rfl, ?_⟩
+    intro l _ hNot
+    simp [hNot]
+  | move d r => simp only [step, Option.some.injEq] at h; subst h; exact Frame.regs _ _
+  | call => simp [step] at h
 
 theorem sub_holds {k k' : Know} {s : State} (hs : k.sub k' = true) (h : k.holds s) :
     k'.holds s := by
@@ -605,17 +819,290 @@ theorem taken_holds {k : Know} {s : State} {c : Nat} (h : k.holds s) (hc : s.reg
   · exact hc
   · exact n x hx
 
--- What holds at every reachable configuration.
-def Good (prog : Prog) (inv : List Know) (c : Config) : Prop :=
-  c.state.WF ∧ ∃ blk k, prog[c.block]? = some blk ∧ k.holds c.state ∧
-    tailOk prog inv k c.rest blk.term = true
+theorem join_holds {k k' : Know} {s : State} (h : k.holds s) (h' : k'.holds s) :
+    (k.join k').holds s := by
+  obtain ⟨n, r, f, l⟩ := h
+  obtain ⟨n', r', f', l'⟩ := h'
+  refine ⟨fun a ha => ?_, fun a ha => ?_, fun a ha => ?_, fun a ha => ?_⟩ <;>
+    simp only [Know.join, List.mem_append] at ha
+  · rcases ha with ha | ha; exact n a ha; exact n' a ha
+  · rcases ha with ha | ha; exact r a ha; exact r' a ha
+  · rcases ha with ha | ha; exact f a ha; exact f' a ha
+  · rcases ha with ha | ha; exact l a ha; exact l' a ha
 
-theorem block_ok {prog : Prog} {inv : List Know} {entry : Know} (hc : checkProg prog inv entry = true)
-    {b : Nat} {blk : Block} (hb : prog[b]? = some blk) :
-    tailOk prog inv (inv.getD b none₀) blk.code blk.term = true := by
-  simp only [checkProg, Bool.and_eq_true, List.all_eq_true, List.mem_range] at hc
-  have hLt : b < prog.length := by
-    rcases List.getElem?_eq_some_iff.mp hb with ⟨hLt, _⟩; exact hLt
+theorem step_prim {cs : List Contract} {k : Know} {x : Instr}
+    (h : ∀ d g args, x ≠ .call d g args) : k.step cs x = k.next x := by
+  cases x <;> first | rfl | exact absurd rfl (h _ _ _)
+
+/-! #### Entering and leaving a call -/
+
+theorem lent_pos {c : Contract} {s : State} {args : List Nat} {l : Loc}
+    (hl : lendOk c s args = true) (h : 0 < lent c s args l) : s.readable l := by
+  simp only [lendOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hl
+  unfold lent at h
+  split at h
+  · rename_i hAny
+    obtain ⟨a, ha, hEq⟩ := List.any_eq_true.mp hAny
+    have hEq : calleeLoc s args a = l := of_decide_eq_true hEq
+    exact hEq ▸ (hl.1 a ha).1
+  · split at h
+    · rename_i _ hAny
+      obtain ⟨a, ha, hEq⟩ := List.any_eq_true.mp hAny
+      have hEq : calleeLoc s args a = l := of_decide_eq_true hEq
+      exact hEq ▸ hl.2 a ha
+    · omega
+
+-- The callee holds a full share only of a written field.
+theorem lent_full {c : Contract} {s : State} {args : List Nat} {l : Loc} (wf : s.WF)
+    (h : lent c s args l = s.cap l) : ∃ a ∈ c.pre.full, calleeLoc s args a = l := by
+  have hCap := wf.capacity l
+  unfold lent at h
+  split at h
+  · rename_i hAny
+    obtain ⟨a, ha, hEq⟩ := List.any_eq_true.mp hAny
+    exact ⟨a, ha, of_decide_eq_true hEq⟩
+  · split at h <;> omega
+
+theorem enter_spec {cs : List Contract} {g : Nat} {s s1 : State} {args : List Nat}
+    (h : enter cs g s args = some s1) : ∃ c, cs[g]? = some c ∧ s1 = entryState c s args ∧
+      args.length = c.params ∧ lendOk c s args = true ∧ c.pre.holds s1 := by
+  unfold enter at h
+  split at h
+  · cases h
+  · rename_i c hc
+    split at h
+    · rename_i hOk
+      cases h
+      exact ⟨c, hc, rfl, hOk.1, hOk.2.1, test_holds hOk.2.2⟩
+    · cases h
+
+theorem entry_wf {c : Contract} {s : State} {args : List Nat} (wf : s.WF)
+    (hl : lendOk c s args = true) : (entryState c s args).WF := by
+  refine ⟨wf.positive, wf.capacity, ?_⟩
+  intro l hLe
+  show lent c s args l = 0
+  rcases Nat.eq_zero_or_pos (lent c s args l) with h0 | hPos
+  · exact h0
+  · have := readable_allocated wf (lent_pos hl hPos)
+    simp [entryState] at hLe
+    omega
+
+theorem entry_full {c : Contract} {s : State} {args : List Nat} {l : Loc} (wf : s.WF)
+    (hl : lendOk c s args = true) (h : (entryState c s args).full l) : s.full l := by
+  obtain ⟨a, ha, hEq⟩ := lent_full wf h.2
+  simp only [lendOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hl
+  exact hEq ▸ hl.1 a ha
+
+theorem getD_reg {args : List Nat} {i : Nat} {s : State} (h : i < args.length) :
+    argRegs s args i = s.regs (args.getD i 0) := by
+  simp [argRegs, List.getElem?_eq_getElem h, List.getD_eq_getElem?_getD]
+
+theorem mem_regs {k : Know} :
+    (∀ r ∈ k.nonnil, r ∈ k.regs) ∧ (∀ a ∈ k.read, a.1 ∈ k.regs) ∧
+    (∀ a ∈ k.full, a.1 ∈ k.regs) ∧ (∀ a ∈ k.filled, a.1 ∈ k.regs) := by
+  refine ⟨?_, ?_, ?_, ?_⟩ <;> intro a ha <;> simp only [Know.regs, List.mem_append, List.mem_map]
+  · exact Or.inl (Or.inl (Or.inl ha))
+  · exact Or.inl (Or.inl (Or.inr ⟨a, ha, rfl⟩))
+  · exact Or.inl (Or.inr ⟨a, ha, rfl⟩)
+  · exact Or.inr ⟨a, ha, rfl⟩
+
+theorem ren_read {k : Know} {m : Nat → Nat} {a : Nat × Nat} (h : a ∈ k.read) :
+    (m a.1, a.2) ∈ (k.ren m).read := List.mem_map_of_mem (f := fun a => (m a.1, a.2)) h
+theorem ren_full {k : Know} {m : Nat → Nat} {a : Nat × Nat} (h : a ∈ k.full) :
+    (m a.1, a.2) ∈ (k.ren m).full := List.mem_map_of_mem (f := fun a => (m a.1, a.2)) h
+theorem ren_filled {k : Know} {m : Nat → Nat} {a : Nat × Nat} (h : a ∈ k.filled) :
+    (m a.1, a.2) ∈ (k.ren m).filled := List.mem_map_of_mem (f := fun a => (m a.1, a.2)) h
+theorem ren_nonnil {k : Know} {m : Nat → Nat} {i : Nat} (h : i ∈ k.nonnil) :
+    m i ∈ (k.ren m).nonnil := List.mem_map_of_mem (f := m) h
+
+-- A caller that knows the renamed precondition can enter the call.
+theorem enter_some {cs : List Contract} {g : Nat} {c : Contract} {k : Know} {s : State}
+    {args : List Nat} (wf : s.WF) (hc : cs[g]? = some c) (hwf : c.wf = true)
+    (hLen : args.length = c.params) (hk : k.holds s)
+    (hSub : k.sub (c.pre.ren (args.getD · 0)) = true) :
+    (enter cs g s args).isSome := by
+  have hPre := sub_holds hSub hk
+  obtain ⟨pN, pR, pF, pL⟩ := hPre
+  simp only [Contract.wf, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hwf
+  obtain ⟨hBelow, hFilledRead⟩ := hwf
+  obtain ⟨rN, rR, rF, rL⟩ := mem_regs (k := c.pre)
+  have hReg : ∀ i ∈ c.pre.regs, argRegs s args i = s.regs (args.getD i 0) :=
+    fun i hi => getD_reg (hLen ▸ hBelow i hi)
+  have hLoc : ∀ a : Nat × Nat, a.1 ∈ c.pre.regs →
+      calleeLoc s args a = s.loc (args.getD a.1 0) a.2 := by
+    intro a ha; simp [calleeLoc, State.loc, hReg a.1 ha]
+  have hLend : lendOk c s args = true := by
+    simp only [lendOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq]
+    refine ⟨fun a ha => ?_, fun a ha => ?_⟩
+    · rw [hLoc a (rF a ha)]; exact pF _ (ren_full ha)
+    · rw [hLoc a (rR a ha)]; exact pR _ (ren_read ha)
+  have hEntryLoc : ∀ a : Nat × Nat, (entryState c s args).loc a.1 a.2 = calleeLoc s args a :=
+    fun _ => rfl
+  have hRead : ∀ a ∈ c.pre.read, (entryState c s args).readable (calleeLoc s args a) := by
+    intro a ha
+    show 0 < lent c s args _
+    unfold lent
+    split
+    · have := wf.capacity (calleeLoc s args a); omega
+    · rename_i hNo
+      have hYes : c.pre.read.any (fun b => decide (calleeLoc s args b = calleeLoc s args a)) = true :=
+        List.any_eq_true.mpr ⟨a, ha, decide_eq_true rfl⟩
+      simp [hYes]
+  have hPre1 : c.pre.holds (entryState c s args) := by
+    refine ⟨?_, ?_, ?_, ?_⟩
+    · intro i hi
+      show argRegs s args i ≠ 0
+      rw [hReg i (rN i hi)]; exact pN _ (ren_nonnil hi)
+    · intro a ha; rw [hEntryLoc]; exact hRead a ha
+    · intro a ha
+      rw [hEntryLoc]
+      have hYes : c.pre.full.any (fun b => decide (calleeLoc s args b = calleeLoc s args a)) = true :=
+        List.any_eq_true.mpr ⟨a, ha, decide_eq_true rfl⟩
+      have hLent : lent c s args (calleeLoc s args a) = s.cap (calleeLoc s args a) := by
+        simp [lent, hYes]
+      have := wf.capacity (calleeLoc s args a)
+      exact ⟨by show 0 < lent c s args _; omega, hLent⟩
+    · intro a ha
+      rw [hEntryLoc]
+      refine ⟨hRead a (hFilledRead a ha), ?_⟩
+      show s.heap (calleeLoc s args a) ≠ 0
+      rw [hLoc a (rL a ha)]
+      exact (pL _ (ren_filled ha)).2
+  simp [enter, hc, hLen, hLend, holds_test hPre1]
+
+theorem mem_pick {l : List (Nat × Nat)} {x : Nat} {a : Nat × Nat} (h : a ∈ pick l x) :
+    a.1 = x ∧ ∀ y, (y, a.2) ∈ pick l y := by
+  simp only [pick, List.mem_map, List.mem_filter, decide_eq_true_eq] at h
+  obtain ⟨b, ⟨hb, h0⟩, rfl⟩ := h
+  refine ⟨rfl, fun y => ?_⟩
+  simp only [pick, List.mem_map, List.mem_filter, decide_eq_true_eq]
+  exact ⟨b, ⟨hb, h0⟩, rfl⟩
+
+-- The caller's knowledge after a call.
+theorem exit_sound {k : Know} {c : Contract} {s s1 r : State} {args : List Nat} {d x : Nat}
+    (wf : s.WF) (hk : k.holds s) (hs1 : s1 = entryState c s args)
+    (hl : lendOk c s args = true) (hr : r.WF) (hf : Frame s1 r)
+    (hPost : (c.post.result x).holds r) :
+    (exit s r d x).WF ∧ Frame s (exit s r d x) ∧
+      (((k.dropWritten c).forget d).join (c.post.result d)).holds (exit s r d x) := by
+  subst hs1
+  have hNext : s.next ≤ r.next := hf.next
+  have hCap : r.cap = s.cap := hf.cap
+  have hFull1 : ∀ l, (entryState c s args).full l → s.full l := fun l h => entry_full wf hl h
+  -- The heap changes only where the callee held the full share.
+  have hHeap : ∀ l : Loc, l.1 < s.next → ¬ (entryState c s args).full l → r.heap l = s.heap l :=
+    fun l h1 h2 => hf.heap l h1 h2
+  refine ⟨⟨Nat.lt_of_lt_of_le wf.positive hNext, wf.capacity, ?_⟩, ⟨hNext, rfl, ?_, ?_⟩, ?_⟩
+  · intro l hl
+    have hOld : ¬ l.1 < s.next := by simp [exit] at hl; omega
+    simp [exit, hOld, hr.fresh l (by simpa [exit] using hl)]
+  · intro l hl; simp [exit, hl]
+  · intro l hl hNot
+    exact hHeap l hl (fun h => hNot (hFull1 l h))
+  · let M : State := { exit s r d x with regs := s.regs }
+    have hKeep : (k.dropWritten c).holds M := by
+      obtain ⟨n, rd, fl, fd⟩ := hk
+      refine ⟨n, ?_, ?_, ?_⟩
+      · intro a ha
+        have h1 := rd a ha
+        have hOld := readable_allocated wf h1
+        show 0 < (if _ then _ else _)
+        simp only [State.loc] at hOld ⊢
+        rw [if_pos hOld]; exact h1
+      · intro a ha
+        have h1 := fl a ha
+        have hOld := readable_allocated wf h1.1
+        simp only [State.full, State.loc] at h1 hOld ⊢
+        show 0 < (if _ then _ else _) ∧ (if _ then _ else _) = s.cap _
+        rw [if_pos hOld]; exact h1
+      · intro a ha
+        simp only [Know.dropWritten, List.mem_filter, Bool.not_eq_true',
+          List.any_eq_false, decide_eq_true_eq] at ha
+        have h1 := fd a ha.1
+        have hOld := readable_allocated wf h1.1
+        have hNotFull : ¬ (entryState c s args).full (s.loc a.1 a.2) := by
+          intro hF
+          obtain ⟨b, hb, hEq⟩ := lent_full wf hF.2
+          have hField : b.2 = a.2 := by
+            have := congrArg Prod.snd hEq; simpa [calleeLoc, State.loc] using this
+          exact ha.2 b hb hField
+        refine ⟨?_, ?_⟩
+        · show 0 < (if _ then _ else _)
+          simp only [State.loc] at hOld ⊢
+          rw [if_pos hOld]; exact h1.1
+        · show r.heap (s.loc a.1 a.2) ≠ 0
+          rw [hHeap _ hOld hNotFull]; exact h1.2
+    have hBase := forget_holds hKeep d (r.regs x)
+    refine join_holds hBase ?_
+    obtain ⟨pN, pR, pF, pL⟩ := hPost
+    have hE : ∀ f, (exit s r d x).loc d f = r.loc x f := by
+      intro f; simp [exit, State.loc, update_same]
+    -- Shares of the result's fields carry over to the caller.
+    have hReadable : ∀ L : Loc, r.readable L → (exit s r d x).readable L := by
+      intro L hL
+      show 0 < (if L.1 < s.next then s.own L else r.own L)
+      split
+      · rename_i hOld
+        have hEq : r.own L = lent c s args L := hf.own L hOld
+        have hPos : 0 < lent c s args L := by rw [← hEq]; exact hL
+        exact lent_pos hl hPos
+      · exact hL
+    have hFullE : ∀ L : Loc, r.full L → (exit s r d x).full L := by
+      intro L hL
+      refine ⟨hReadable L hL.1, ?_⟩
+      show (if L.1 < s.next then s.own L else r.own L) = s.cap L
+      split
+      · rename_i hOld
+        have hEq : r.own L = lent c s args L := hf.own L hOld
+        have h1 : (entryState c s args).full L := ⟨by show 0 < lent c s args L; rw [← hEq]; exact hL.1, by
+          show lent c s args L = s.cap L
+          rw [← hEq, hL.2, hCap]⟩
+        exact (hFull1 L h1).2
+      · rw [hL.2, hCap]
+    refine ⟨?_, ?_, ?_, ?_⟩
+    · intro i hi
+      simp only [Know.result] at hi
+      split at hi
+      · simp only [List.mem_singleton] at hi
+        subst hi
+        show update s.regs i (r.regs x) i ≠ 0
+        rw [update_same]
+        exact pN x (by simp [Know.result, *])
+      · simp at hi
+    · intro a ha
+      obtain ⟨ha1, hx⟩ := mem_pick ha
+      rw [ha1, hE]; exact hReadable _ (pR _ (hx x))
+    · intro a ha
+      obtain ⟨ha1, hx⟩ := mem_pick ha
+      rw [ha1, hE]; exact hFullE _ (pF _ (hx x))
+    · intro a ha
+      obtain ⟨ha1, hx⟩ := mem_pick ha
+      rw [ha1, hE]
+      exact ⟨hReadable _ (pL _ (hx x)).1, (pL _ (hx x)).2⟩
+
+/-! #### Composition -/
+
+theorem fun_ok {fs : List Prog} {cs : List Contract} {invs : List (List Know)} {g : Nat}
+    {prog : Prog} {c : Contract} (h : checkAll fs cs invs = true) (hp : fs[g]? = some prog)
+    (hc : cs[g]? = some c) : c.wf = true ∧ checkFun cs prog (invs.getD g []) c = true := by
+  simp only [checkAll, Bool.and_eq_true, List.all_eq_true, List.mem_range, decide_eq_true_eq] at h
+  have hLt : g < fs.length := (List.getElem?_eq_some_iff.mp hp).1
+  have := h.2 g hLt
+  rw [hp, hc] at this
+  simpa only [Bool.and_eq_true] using this
+
+theorem fun_exists {fs : List Prog} {cs : List Contract} {invs : List (List Know)} {g : Nat}
+    {c : Contract} (h : checkAll fs cs invs = true) (hc : cs[g]? = some c) :
+    ∃ prog, fs[g]? = some prog := by
+  simp only [checkAll, Bool.and_eq_true, decide_eq_true_eq] at h
+  have hLt : g < fs.length := h.1 ▸ (List.getElem?_eq_some_iff.mp hc).1
+  exact ⟨fs[g], List.getElem?_eq_getElem hLt⟩
+
+theorem block_ok {cs : List Contract} {prog : Prog} {inv : List Know} {c : Contract}
+    (hc : checkFun cs prog inv c = true) {b : Nat} {blk : Block} (hb : prog[b]? = some blk) :
+    tailOk cs prog inv c.post (inv.getD b none₀) blk.code blk.term = true := by
+  simp only [checkFun, Bool.and_eq_true, List.all_eq_true, List.mem_range] at hc
+  have hLt : b < prog.length := (List.getElem?_eq_some_iff.mp hb).1
   have := hc.2 b hLt
   rw [hb] at this
   exact this
@@ -626,8 +1113,8 @@ theorem edge_target {prog : Prog} {inv : List Know} {k : Know} {b : Nat} {s : St
   simp only [edge, Bool.and_eq_true, decide_eq_true_eq] at he
   exact ⟨prog[b], List.getElem?_eq_getElem he.1, sub_holds he.2 h⟩
 
-theorem term_target {prog : Prog} {inv : List Know} {k : Know} {s : State} {t : Term} {b : Nat}
-    (ht : termOk prog inv k t = true) (h : k.holds s) (hf : follow s t = some b) :
+theorem term_target {prog : Prog} {inv : List Know} {post k : Know} {s : State} {t : Term}
+    {b : Nat} (ht : termOk prog inv post k t = true) (h : k.holds s) (hf : follow s t = some b) :
     ∃ blk, prog[b]? = some blk ∧ (inv.getD b none₀).holds s := by
   cases t with
   | goto g =>
@@ -646,17 +1133,32 @@ theorem term_target {prog : Prog} {inv : List Know} {k : Know} {s : State} {t : 
       exact edge_target ht.2 h
   | ret => simp [follow] at hf
 
-theorem reach_good {prog : Prog} {inv : List Know} {entry : Know} {e : Env} {start : State}
-    (hc : checkProg prog inv entry = true) (wf : start.WF) (h : entry.holds start)
-    {c : Config} (hr : Reach prog e start c) : Good prog inv c := by
-  induction hr with
-  | init hb =>
-    have hEntry : entry.sub (inv.getD 0 none₀) = true := by
-      simp only [checkProg, Bool.and_eq_true] at hc; exact hc.1.2
-    exact ⟨wf, _, _, hb, sub_holds hEntry h, block_ok hc hb⟩
-  | @step b x xs s t s' _ hs ih =>
-    obtain ⟨wfs, blk, k, hb, hk, ht⟩ := ih
-    simp only [tailOk, Know.after] at ht
+-- What holds at each event of an activation that started within its contract.
+def Good (cs : List Contract) (inv : List Know) (prog : Prog) (c : Contract) (s0 : State) :
+    Event → Prop
+  | .here cf => cf.state.WF ∧ Frame s0 cf.state ∧ ∃ blk k, prog[cf.block]? = some blk ∧
+      k.holds cf.state ∧ tailOk cs prog inv c.post k cf.rest blk.term = true
+  | .done r x _ => r.WF ∧ Frame s0 r ∧ (c.post.result x).holds r
+
+theorem exec_good {fs : List Prog} {cs : List Contract} {invs : List (List Know)}
+    (hAll : checkAll fs cs invs = true) {e : Env} {g : Nat} {s0 : State} {t0 : Nat} {ev : Event}
+    (hx : Exec fs cs e g s0 t0 ev) : ∀ prog c, fs[g]? = some prog → cs[g]? = some c →
+      s0.WF → c.pre.holds s0 → Good cs (invs.getD g []) prog c s0 ev := by
+  induction hx with
+  | @init g s0 t0 prog' blk hp hb =>
+    intro prog c hp' hc wf hPre
+    rw [hp] at hp'
+    cases hp'
+    have hFun := (fun_ok hAll hp hc).2
+    have hEntry : c.pre.sub ((invs.getD g []).getD 0 none₀) = true := by
+      simp only [checkFun, Bool.and_eq_true] at hFun; exact hFun.1.2
+    exact ⟨wf, Frame.refl _, blk, _, hb, sub_holds hEntry hPre, block_ok hFun hb⟩
+  | @step g s0 t0 b x xs s t s' _ hs ih =>
+    intro prog c hp hc wf hPre
+    obtain ⟨wfs, hFrame, blk, k, hb, hk, ht⟩ := ih prog c hp hc wf hPre
+    have hPrim : ∀ d h args, x ≠ .call d h args := by
+      rintro d h args rfl; simp [step] at hs
+    simp only [tailOk, Know.after, step_prim hPrim] at ht
     cases hn : k.next x with
     | none => rw [hn] at ht; simp at ht
     | some k' =>
@@ -664,41 +1166,82 @@ theorem reach_good {prog : Prog} {inv : List Know} {entry : Know} {e : Env} {sta
       obtain ⟨s'', hStep, wf', h'⟩ := step_sound e t wfs hk hn
       rw [hs] at hStep
       cases hStep
-      exact ⟨wf', blk, k', hb, h', by simpa [tailOk] using ht⟩
-  | @jump b s t blk b' blk' _ hb hf hb' ih =>
-    obtain ⟨wfs, blk₀, k, hb₀, hk, ht⟩ := ih
+      exact ⟨wf', hFrame.trans (step_frame hs), blk, k', hb, h', by simpa [tailOk] using ht⟩
+  | @call g s0 t0 b d h args xs s t s1 r x t' _ hEnter _ ihCaller ihCallee =>
+    intro prog c hp hc wf hPre
+    obtain ⟨wfs, hFrame, blk, k, hb, hk, ht⟩ := ihCaller prog c hp hc wf hPre
+    obtain ⟨ch, hch, hs1, _, hLend, hPre1⟩ := enter_spec hEnter
+    obtain ⟨progh, hph⟩ := fun_exists hAll hch
+    have wf1 : s1.WF := hs1 ▸ entry_wf wfs hLend
+    obtain ⟨wfr, hFr, hPost⟩ := ihCallee progh ch hph hch wf1 hPre1
+    simp only [tailOk, Know.after, Know.step, hch] at ht
+    by_cases hOk : args.length = ch.params ∧ k.sub (ch.pre.ren (args.getD · 0)) = true
+    · rw [if_pos hOk] at ht
+      obtain ⟨wfE, hFE, hkE⟩ := exit_sound wfs hk hs1 hLend wfr (hs1 ▸ hFr) hPost
+      exact ⟨wfE, hFrame.trans hFE, blk, _, hb, hkE, by simpa [tailOk] using ht⟩
+    · rw [if_neg hOk] at ht; simp at ht
+  | @jump g s0 t0 b s t prog' blk b' blk' _ hp hb hf hb' ih =>
+    intro prog c hp' hc wf hPre
+    rw [hp] at hp'
+    cases hp'
+    obtain ⟨wfs, hFrame, blk₀, k, hb₀, hk, ht⟩ := ih prog' c hp hc wf hPre
     rw [hb] at hb₀
     cases hb₀
     simp only [tailOk, Know.after] at ht
     obtain ⟨_, hTarget, hInv⟩ := term_target ht hk hf
     rw [hb'] at hTarget
     cases hTarget
-    exact ⟨wfs, blk', _, hb', hInv, block_ok hc hb'⟩
+    exact ⟨wfs, hFrame, blk', _, hb', hInv, block_ok (fun_ok hAll hp hc).2 hb'⟩
+  | @ret g s0 t0 b s t prog' blk x _ hp hb hr ih =>
+    intro prog c hp' hc wf hPre
+    rw [hp] at hp'
+    cases hp'
+    obtain ⟨wfs, hFrame, blk₀, k, hb₀, hk, ht⟩ := ih prog' c hp hc wf hPre
+    rw [hb] at hb₀
+    cases hb₀
+    simp only [tailOk, Know.after, hr, termOk] at ht
+    exact ⟨wfs, hFrame, sub_holds ht hk⟩
 
--- The certificate theorem for a function body.
-theorem progSound {prog : Prog} {inv : List Know} {entry : Know}
-    (hc : checkProg prog inv entry = true) : Faultless prog entry.holds := by
-  intro e start wf h
+/-- The certificate theorem for programs: if every function checks against
+its contract, every activation that starts within its contract runs
+without faults. In particular a call that the contract lets read a field
+leaves it unchanged for the caller. -/
+theorem programSound {fs : List Prog} {cs : List Contract} {invs : List (List Know)}
+    (hAll : checkAll fs cs invs = true) : Faultless fs cs := by
+  intro g prog c hp hc e s0 t0 wf hPre
+  have hFun := fun_ok hAll hp hc
   have hLen : 0 < prog.length := by
-    simp only [checkProg, Bool.and_eq_true, decide_eq_true_eq] at hc; exact hc.1.1
-  refine ⟨⟨prog[0], List.getElem?_eq_getElem hLen⟩, ?_⟩
-  intro c hr
-  obtain ⟨wfs, blk, k, hb, hk, ht⟩ := reach_good hc wf h hr
+    simp only [checkFun, Bool.and_eq_true, decide_eq_true_eq] at hFun; exact hFun.2.1.1
+  refine ⟨by simp [List.getElem?_eq_getElem hLen], ?_⟩
+  intro cf hx
+  obtain ⟨wfs, _, blk, k, hb, hk, ht⟩ := exec_good hAll hx prog c hp hc wf hPre
   refine ⟨?_, ?_⟩
   · intro x xs hRest
     rw [hRest] at ht
-    simp only [tailOk, Know.after] at ht
-    cases hn : k.next x with
-    | none => rw [hn] at ht; simp at ht
-    | some k' =>
-      obtain ⟨s', hStep, _, _⟩ := step_sound e c.time wfs hk hn
-      rw [hStep]; rfl
+    refine ⟨?_, ?_⟩
+    · rintro d h args rfl
+      simp only [tailOk, Know.after, Know.step] at ht
+      cases hch : cs[h]? with
+      | none => rw [hch] at ht; simp at ht
+      | some ch =>
+        rw [hch] at ht
+        by_cases hOk : args.length = ch.params ∧ k.sub (ch.pre.ren (args.getD · 0)) = true
+        · obtain ⟨progh, hph⟩ := fun_exists hAll hch
+          exact enter_some wfs hch (fun_ok hAll hph hch).1 hOk.1 hk hOk.2
+        · simp only [hOk, if_false] at ht; simp at ht
+    · intro hPrim
+      simp only [tailOk, Know.after, step_prim hPrim] at ht
+      cases hn : k.next x with
+      | none => rw [hn] at ht; simp at ht
+      | some k' =>
+        obtain ⟨s', hStep, _, _⟩ := step_sound e cf.time wfs hk hn
+        rw [hStep]; rfl
   · intro hRest blk' hb' b' hf
     rw [hb] at hb'
     cases hb'
     rw [hRest] at ht
     simp only [tailOk, Know.after] at ht
-    obtain ⟨blk'', hTarget, _⟩ := term_target ht hk hf
+    obtain ⟨_, hTarget, _⟩ := term_target ht hk hf
     rw [hTarget]; rfl
 
 end GV.Heap

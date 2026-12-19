@@ -54,64 +54,129 @@ example : check none₀ [.alloc 1 1, .load 2 1 0, .deref 2] = false := by decide
 
 /-! Control flow -/
 
+-- A program of one function without parameters.
+private def solo (prog : Prog) (inv : List Know) : Bool := checkAll [prog] [⟨0, none₀, none₀⟩] [inv]
+
 -- x := &Item{P: new(int)}; for cond() { fmt.Sprint(x); _ = *x.P }
 private def holding : Know := ⟨[1, 2], [(1, 0)], [(1, 0)], [(1, 0)]⟩
 private def loop (call : Instr) : Prog := [
   ⟨[.alloc 1 1, .alloc 2 0, .store 1 0 2], .goto 1⟩,
   ⟨[.havoc 3], .branch 3 2 3⟩,
   ⟨[call, .load 5 1 0, .deref 5], .goto 1⟩,
-  ⟨[], .ret⟩]
+  ⟨[], .ret 0⟩]
 private def loopInv : List Know := [none₀, holding, holding, none₀]
 
-example : checkProg (loop (.readCall 4)) loopInv none₀ = true := by decide
-example : Faultless (loop (.readCall 4)) none₀.holds := progSound (inv := loopInv) (by decide)
+example : solo (loop (.readCall 4)) loopInv = true := by decide
+example : Faultless [loop (.readCall 4)] [⟨0, none₀, none₀⟩] :=
+  programSound (invs := [loopInv]) (by decide)
 -- A writing call in the body breaks the invariant on the back edge.
-example : checkProg (loop (.writeCall 4)) loopInv none₀ = false := by decide
+example : solo (loop (.writeCall 4)) loopInv = false := by decide
 -- So does an invariant that claims more than the entry establishes.
 private def overclaim : Know := ⟨[1, 2, 9], [(1, 0)], [(1, 0)], [(1, 0)]⟩
-example : checkProg (loop (.readCall 4)) [none₀, overclaim, holding, none₀] none₀ = false := by
-  decide
+example : solo (loop (.readCall 4)) [none₀, overclaim, holding, none₀] = false := by decide
 
 -- The rejection is faithful: when the call clears memory, the first
 -- iteration reaches a nil dereference.
 private def taking : Env := ⟨fun _ => 1, fun _ _ => 0⟩
-private theorem startWF : start.WF := ⟨by decide, fun _ => Nat.zero_lt_two, fun _ _ => rfl⟩
-example : ¬ Faultless (loop (.writeCall 4)) none₀.holds := by
+private theorem startWF : start.WF := ⟨by decide, fun _ => Nat.le_refl 2, fun _ _ => rfl⟩
+example : ¬ Faultless [loop (.writeCall 4)] [⟨0, none₀, none₀⟩] := by
   intro hF
-  obtain ⟨_, hAll⟩ := hF taking start startWF ⟨nofun, nofun, nofun, nofun⟩
-  have r0 := Reach.init (prog := loop (.writeCall 4)) (e := taking) (start := start) rfl
-  have r1 := Reach.step (Reach.step (Reach.step r0 rfl) rfl) rfl
-  have r2 := Reach.jump r1 rfl rfl rfl
-  have r3 := Reach.jump (Reach.step r2 rfl) rfl rfl rfl
-  have r4 := Reach.step (Reach.step r3 rfl) rfl
-  have hRuns := (hAll _ r4).1 _ _ rfl
+  obtain ⟨_, hAll⟩ := hF 0 _ _ rfl rfl taking start 0 startWF ⟨nofun, nofun, nofun, nofun⟩
+  have r0 := Exec.init (cs := [⟨0, none₀, none₀⟩]) (e := taking) (s0 := start) (t0 := 0)
+    (g := 0) (fs := [loop (.writeCall 4)]) rfl rfl
+  have r1 := Exec.step (Exec.step (Exec.step r0 rfl) rfl) rfl
+  have r2 := Exec.jump r1 rfl rfl rfl rfl
+  have r3 := Exec.jump (Exec.step r2 rfl) rfl rfl rfl rfl
+  have r4 := Exec.step (Exec.step r3 rfl) rfl
+  have hRuns := ((hAll _ r4).1 _ _ rfl).2 (by intro _ _ _ h; cases h)
   revert hRuns
   decide
 
 -- if p != nil { _ = *p }
-private def guarded (yes no : List Instr) : Prog := [⟨[], .branch 1 1 2⟩, ⟨yes, .ret⟩, ⟨no, .ret⟩]
+private def guarded (yes no : List Instr) : Prog := [⟨[], .branch 1 1 2⟩, ⟨yes, .ret 0⟩, ⟨no, .ret 0⟩]
 private def guardedInv : List Know := [none₀, ⟨[1], [], [], []⟩, none₀]
-example : checkProg (guarded [.deref 1] []) guardedInv none₀ = true := by decide
-example : checkProg (guarded [] [.deref 1]) guardedInv none₀ = false := by decide
+example : solo (guarded [.deref 1] []) guardedInv = true := by decide
+example : solo (guarded [] [.deref 1]) guardedInv = false := by decide
 
 -- Both branches build x with a non-nil field; the phi joins them.
 private def joined (other : List Instr) : Prog := [
   ⟨[.havoc 1], .branch 1 1 2⟩,
   ⟨[.alloc 5 1, .alloc 2 0, .store 5 0 2, .move 7 5], .goto 3⟩,
   ⟨[.alloc 6 1] ++ other ++ [.move 7 6], .goto 3⟩,
-  ⟨[.load 8 7 0, .deref 8], .ret⟩]
+  ⟨[.load 8 7 0, .deref 8], .ret 0⟩]
 private def joinedInv : List Know := [none₀, none₀, none₀, ⟨[7], [(7, 0)], [], [(7, 0)]⟩]
-example : checkProg (joined [.alloc 2 0, .store 6 0 2]) joinedInv none₀ = true := by decide
+example : solo (joined [.alloc 2 0, .store 6 0 2]) joinedInv = true := by decide
 -- One branch leaves the field nil.
-example : checkProg (joined []) joinedInv none₀ = false := by decide
+example : solo (joined []) joinedInv = false := by decide
 
 -- A jump to a missing block is rejected.
-example : checkProg [⟨[], .goto 4⟩] [none₀] none₀ = false := by decide
+example : solo [⟨[], .goto 4⟩] [none₀] = false := by decide
+
+/-! Calls between local functions -/
+
+-- main: x := &Item{P: new(int)}; peek(x); _ = *x.P
+private def main (callee : Nat) : Prog :=
+  [⟨[.alloc 1 1, .alloc 2 0, .store 1 0 2, .call 3 callee [1], .load 4 1 0, .deref 4], .ret 0⟩]
+private def mainC : Contract := ⟨0, none₀, none₀⟩
+
+-- peek(p) reads p.P. Its contract lends a read share.
+private def peek : Prog := [⟨[.load 1 0 0], .ret 0⟩]
+private def peekC : Contract := ⟨1, ⟨[0], [(0, 0)], [], []⟩, none₀⟩
+example : checkAll [main 1, peek] [mainC, peekC] [[none₀], [peekC.pre]] = true := by decide
+example : Faultless [main 1, peek] [mainC, peekC] :=
+  programSound (invs := [[none₀], [peekC.pre]]) (by decide)
+
+-- clear(p) writes p.P. The caller loses its fact about the field.
+private def clear : Prog := [⟨[.store 0 0 9], .ret 0⟩]
+private def clearC : Contract := ⟨1, ⟨[0], [(0, 0)], [(0, 0)], []⟩, none₀⟩
+example : checkAll [main 1, clear] [mainC, clearC] [[none₀], [clearC.pre]] = false := by decide
+
+-- The rejection is faithful: clear stores nil, so main faults after it.
+example : ¬ Faultless [main 1, clear] [mainC, clearC] := by
+  intro hF
+  obtain ⟨_, hAll⟩ := hF 0 _ _ rfl rfl clearing start 0 startWF ⟨nofun, nofun, nofun, nofun⟩
+  have r0 := Exec.init (cs := [mainC, clearC]) (e := clearing) (s0 := start) (t0 := 0)
+    (g := 0) (fs := [main 1, clear]) rfl rfl
+  have r1 := Exec.step (Exec.step (Exec.step r0 rfl) rfl) rfl
+  have r2 := Exec.call r1 rfl (Exec.ret (prog := clear) (blk := ⟨[.store 0 0 9], .ret 0⟩)
+    (Exec.step (Exec.init (g := 1) (prog := clear) rfl rfl) rfl) rfl rfl rfl)
+  have r3 := Exec.step r2 rfl
+  have hRuns := ((hAll _ r3).1 _ _ rfl).2 (by intro _ _ _ h; cases h)
+  revert hRuns
+  decide
+
+-- A callee whose contract only lends a read share cannot write.
+example : checkAll [main 1, clear] [mainC, peekC] [[none₀], [peekC.pre]] = false := by decide
+-- A caller cannot lend what it does not hold: here p is a parameter it
+-- received without any share.
+private def relay : Prog := [⟨[.call 1 1 [0]], .ret 0⟩]
+private def bare : Know := ⟨[0], [], [], []⟩
+example : checkAll [relay, peek] [⟨1, bare, none₀⟩, peekC] [[bare], [peekC.pre]] = false := by
+  decide
+-- With a read share in its own contract it can pass one on.
+example : checkAll [relay, peek] [peekC, peekC] [[peekC.pre], [peekC.pre]] = true := by decide
+
+-- A constructor returns a fresh object with a non-nil field; the caller
+-- receives the full share.
+private def make (fill : List Instr) : Prog := [⟨[.alloc 0 1] ++ fill, .ret 0⟩]
+private def makeC : Contract := ⟨0, none₀, ⟨[0], [(0, 0)], [(0, 0)], [(0, 0)]⟩⟩
+private def user : Prog := [⟨[.call 1 1 [], .load 2 1 0, .deref 2, .store 1 0 2], .ret 0⟩]
+example : checkAll [user, make [.alloc 1 0, .store 0 0 1]] [mainC, makeC] [[none₀], [none₀]] = true := by
+  decide
+-- A constructor that leaves the field nil breaks its postcondition.
+example : checkAll [user, make []] [mainC, makeC] [[none₀], [none₀]] = false := by decide
+
+-- p and q may alias. Writing p's field 0 loses what q knows about field
+-- 0, but not about field 1.
+private def both : Contract := ⟨2, ⟨[0, 1], [(0, 0), (1, 0), (1, 1)], [(0, 0)], [(1, 0), (1, 1)]⟩, none₀⟩
+private def aliasUser (f : Nat) : Prog := [⟨[.call 2 1 [0], .load 3 1 f, .deref 3], .ret 0⟩]
+example : checkAll [aliasUser 0, clear] [both, clearC] [[both.pre], [clearC.pre]] = false := by decide
+example : checkAll [aliasUser 1, clear] [both, clearC] [[both.pre], [clearC.pre]] = true := by decide
 
 open Lean in
 run_cmd do
   let axioms ← collectAxioms ``GV.Heap.sound
-  let axioms := axioms ++ (← collectAxioms ``GV.Heap.progSound)
+  let axioms := axioms ++ (← collectAxioms ``GV.Heap.programSound)
   for ax in axioms do
     unless #[``propext, ``Classical.choice, ``Quot.sound].contains ax do
       throwError "disallowed proof dependency {ax}"
