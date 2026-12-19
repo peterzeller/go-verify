@@ -224,31 +224,20 @@ func (k know) along(t ir.HeapTerm, j int) know {
 // facts on every edge settles. Each derivation is one step of
 // GV.Heap.ents from the facts before it.
 func (k know) closure() []ir.HeapInstr {
-	var out []ir.HeapInstr
-	numeric := false
-	for _, x := range k {
-		numeric = numeric || x.kind >= leFact
-	}
-	if !numeric {
+	ix := indexInts(k)
+	if len(ix.regs) == 0 {
 		return nil
 	}
-	lengthy := func(b uint) bool { return k.ents(lo(b, 0)) && k.ents(hi(b, math.MaxInt64)) }
+	var out []ir.HeapInstr
 	derive := func(f heapFact) {
-		if len(out) < 64 && !slices.Contains(k, f) && k.ents(f) {
+		if len(out) < 64 && !ix.has[f] && ix.ents(f) {
 			out = append(out, ir.HeapInstr{Op: ir.HeapDerive, Fact: f.export()})
-			k = k.add(f)
+			ix.add(f)
 		}
 	}
 	for range 3 {
 		before := len(out)
-		var regs []uint
-		for _, x := range k {
-			for _, r := range x.regs() {
-				if x.kind >= leFact && !containsReg(regs, r) {
-					regs = append(regs, r)
-				}
-			}
-		}
+		regs := append([]uint(nil), ix.regs...)
 		for _, a := range regs {
 			derive(lo(a, 0))
 			derive(lo(a, -1))
@@ -256,13 +245,22 @@ func (k know) closure() []ir.HeapInstr {
 		}
 		var bounds []uint
 		for _, b := range regs {
-			if lengthy(b) {
+			if ix.ents(lo(b, 0)) && ix.ents(hi(b, math.MaxInt64)) {
 				bounds = append(bounds, b)
 			}
 		}
 		for _, a := range regs {
-			for _, b := range bounds {
-				if a != b {
+			// Only pairs that a chain or a pair of bounds connects.
+			var cands []uint
+			for _, m := range ix.out[a] {
+				cands = append(cands, m)
+				cands = append(cands, ix.out[m]...)
+			}
+			if _, ok := ix.hi[a]; ok {
+				cands = append(cands, bounds...)
+			}
+			for _, b := range cands {
+				if a != b && slices.Contains(bounds, b) {
 					derive(le(a, b, 1))
 					derive(le(a, b, 0))
 				}
@@ -273,6 +271,100 @@ func (k know) closure() []ir.HeapInstr {
 		}
 	}
 	return out
+}
+
+// intIndex holds the strongest integer fact of each shape, which decides
+// GV.Heap.ents since a weaker constant follows from a stronger one.
+type intIndex struct {
+	has    map[heapFact]bool
+	lo, hi map[uint]int64
+	le     map[[2]uint]int64
+	out    map[uint][]uint
+	in     map[uint][]uint
+	regs   []uint
+}
+
+func indexInts(k know) *intIndex {
+	ix := &intIndex{has: map[heapFact]bool{}, lo: map[uint]int64{}, hi: map[uint]int64{},
+		le: map[[2]uint]int64{}, out: map[uint][]uint{}, in: map[uint][]uint{}}
+	for _, x := range k {
+		if x.kind >= leFact {
+			ix.add(x)
+		}
+	}
+	return ix
+}
+
+func (ix *intIndex) add(x heapFact) {
+	ix.has[x] = true
+	for _, r := range x.regs() {
+		if !slices.Contains(ix.regs, r) {
+			ix.regs = append(ix.regs, r)
+		}
+	}
+	switch x.kind {
+	case loFact:
+		if c, ok := ix.lo[x.reg]; !ok || x.num > c {
+			ix.lo[x.reg] = x.num
+		}
+	case hiFact:
+		if c, ok := ix.hi[x.reg]; !ok || x.num < c {
+			ix.hi[x.reg] = x.num
+		}
+	case leFact:
+		key := [2]uint{x.reg, x.other}
+		c, ok := ix.le[key]
+		if !ok {
+			ix.out[x.reg] = append(ix.out[x.reg], x.other)
+			ix.in[x.other] = append(ix.in[x.other], x.reg)
+		}
+		if !ok || x.num > c {
+			ix.le[key] = x.num
+		}
+	}
+}
+
+// ents decides GV.Heap.ents from the strongest facts.
+func (ix *intIndex) ents(f heapFact) bool {
+	switch f.kind {
+	case loFact:
+		if c, ok := ix.lo[f.reg]; ok && f.num <= c {
+			return true
+		}
+		for _, m := range ix.in[f.reg] {
+			c1, ok1 := ix.lo[m]
+			if s, ok := sum(c1, ix.le[[2]uint{m, f.reg}]); ok1 && ok && f.num <= s {
+				return true
+			}
+		}
+	case hiFact:
+		if c, ok := ix.hi[f.reg]; ok && c <= f.num {
+			return true
+		}
+		for _, m := range ix.out[f.reg] {
+			c1, ok1 := ix.hi[m]
+			c2 := ix.le[[2]uint{f.reg, m}]
+			if d, ok := sum(c1, -c2); ok1 && ok && c2 != math.MinInt64 && d <= f.num {
+				return true
+			}
+		}
+	case leFact:
+		if c, ok := ix.le[[2]uint{f.reg, f.other}]; ok && f.num <= c {
+			return true
+		}
+		for _, m := range ix.out[f.reg] {
+			c2, ok2 := ix.le[[2]uint{m, f.other}]
+			if s, ok := sum(ix.le[[2]uint{f.reg, m}], c2); ok2 && ok && f.num <= s {
+				return true
+			}
+		}
+		h, okH := ix.hi[f.reg]
+		l, okL := ix.lo[f.other]
+		if s, ok := sum(h, f.num); okH && okL && ok && s <= l {
+			return true
+		}
+	}
+	return false
 }
 
 func containsReg(rs []uint, r uint) bool {
