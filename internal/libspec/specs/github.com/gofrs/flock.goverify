@@ -4,7 +4,4 @@ package flock
 
 unchecked func New(path string, opts ...Option) *Flock {
     ensures result != nil
-    retains none
-    writes none
-    calls none
 }

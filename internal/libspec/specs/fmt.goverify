@@ -6,57 +6,41 @@ import "io"
 
 // Formatting calls the formatting methods of its operands and recovers their panics.
 unchecked func Errorf(format string, a ...any) error {
-    retains none
-    writes none
     calls String, Error, GoString, Format
     recovers String, Error, GoString, Format
 }
 
 unchecked func Sprint(a ...any) string {
-    retains none
-    writes none
     calls String, Error, GoString, Format
     recovers String, Error, GoString, Format
 }
 
 unchecked func Sprintf(format string, a ...any) string {
-    retains none
-    writes none
     calls String, Error, GoString, Format
     recovers String, Error, GoString, Format
 }
 
 unchecked func Printf(format string, a ...any) (n int, err error) {
-    retains none
-    writes none
     calls String, Error, GoString, Format
     recovers String, Error, GoString, Format
 }
 
 unchecked func Println(a ...any) (n int, err error) {
-    retains none
-    writes none
     calls String, Error, GoString, Format
     recovers String, Error, GoString, Format
 }
 
 unchecked func Fprint(w io.Writer, a ...any) (n int, err error) {
-    retains none
-    writes none
     calls String, Error, GoString, Format, Write
     recovers String, Error, GoString, Format
 }
 
 unchecked func Fprintf(w io.Writer, format string, a ...any) (n int, err error) {
-    retains none
-    writes none
     calls String, Error, GoString, Format, Write
     recovers String, Error, GoString, Format
 }
 
 unchecked func Fprintln(w io.Writer, a ...any) (n int, err error) {
-    retains none
-    writes none
     calls String, Error, GoString, Format, Write
     recovers String, Error, GoString, Format
 }

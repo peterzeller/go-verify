@@ -4,19 +4,13 @@ package flag
 
 unchecked func NewFlagSet(name string, errorHandling ErrorHandling) *FlagSet {
     ensures result != nil
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (f *FlagSet) String(name string, value string, usage string) *string {
     ensures result != nil
-    retains none
-    calls none
+    writes f
 }
 
 unchecked func (f *FlagSet) Visit(fn func(*Flag)) {
-    retains none
-    writes none
     calls fn
 }

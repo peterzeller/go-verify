@@ -82,6 +82,8 @@ The default assumes that libraries obey Go visibility and do not use `unsafe`. U
 
 **When this is not enough,** write an unchecked specification. The specifications in [`internal/libspec/specs`](../internal/libspec/specs) are embedded in the CLI. Each import path has one file, such as `specs/go/types.goverify` for `go/types`. A declaration repeats the exact Go signature of the library function or method. The loader resolves it with `go/types` and rejects a mismatch, an unknown name or an unsupported clause.
 
+A specification starts from the strongest effects: the call writes nothing, keeps nothing and calls nothing. Its clauses add the effects the library actually has, along with requirements and results.
+
 ```text
 // specs/go/scanner.goverify
 package scanner
@@ -92,14 +94,20 @@ unchecked func (s *Scanner) Init(file *token.File, src []byte, err ErrorHandler,
     requires s != nil && file != nil && file.size == len(src)
     ensures initialized(s)
     nilable err
-    retains none
     calls err
+    retains err
+    writes s
 }
 
 unchecked func (s *Scanner) Scan() (pos token.Pos, tok token.Token, lit string) {
     requires initialized(s)
     progress tok != token.EOF
-    retains none
+    writes s
+    calls any
+}
+
+unchecked func NewIdent(name string) *Ident {   // in specs/go/ast.goverify
+    ensures result != nil
 }
 ```
 
@@ -107,10 +115,11 @@ unchecked func (s *Scanner) Scan() (pos token.Pos, tok token.Token, lit string) 
 | --- | --- |
 | `requires c` | Lean checks the condition at every call. Conditions compare arguments, lengths and fields, or state `initialized(x)`. |
 | `ensures c` | The translator adds the fact after the call. `ensures a implies b` adds `b` when `a` holds. Predicates include `initialized`, `comparable`, `iterator`, `reflects(result, x)` and `invokes(result, f)`. |
-| `calls none`, `calls f, Method` | The call invokes only the named function parameters, exported methods or reflected handles. |
+| `calls f, Method` | The call may invoke the named function parameters, exported methods of reachable values, or reflected handles. |
+| `calls any` | The call keeps the signature-only callback default, including callbacks that its package retained earlier. |
 | `recovers Method` | Panics of the named callbacks are recovered by the library. |
-| `retains none` | The call keeps none of its arguments. |
-| `writes none` | The call writes nothing that its arguments reach. |
+| `retains p, q` | The call may keep the named arguments, so later calls into the package or its importers can use them. |
+| `writes p, q` | The call may write memory that the named arguments reach. |
 | `nilable f` | A nil function argument is allowed. |
 | `async f`, `concurrent` | The call may run `f` later on another goroutine, or the call itself is safe to make concurrently. |
 | `progress c` | A loop whose exit depends on this call terminates while `c` holds at each iteration. The library must eventually make `c` false. |

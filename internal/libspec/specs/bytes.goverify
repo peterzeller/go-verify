@@ -4,7 +4,4 @@ package bytes
 
 unchecked func NewReader(b []byte) *Reader {
     ensures result != nil
-    retains none
-    writes none
-    calls none
 }

@@ -5,7 +5,4 @@ package sync
 // OnceValue calls f only when the result is called.
 unchecked func OnceValue[T any](f func() T) func() T {
     ensures result != nil && invokes(result, f)
-    retains none
-    writes none
-    calls none
 }

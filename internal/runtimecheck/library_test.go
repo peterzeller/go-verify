@@ -54,3 +54,31 @@ func main(){ r:=strings.NewReader("ab"); for { if _,err:=r.ReadByte(); err!=nil 
 		})
 	}
 }
+
+// A specification starts from no writes, no retained arguments and no
+// callbacks. Its clauses add the effects the library has.
+func TestSpecificationDefaults(t *testing.T) {
+	for _, tc := range []struct{ name, safe, unsafe, reason string }{
+		{"writes",
+			`import "fmt"
+type Item struct{ P *int }
+func main(){ x:=&Item{new(int)}; _=fmt.Sprint(*x); _=*x.P }`,
+			`import "encoding/json"
+type Item struct{ P *int }
+func main(){ x:=&Item{new(int)}; _=json.Unmarshal(nil, *x); _=*x.P }`, "nil load"},
+		{"calls",
+			`import "encoding/json"
+type Item struct{}
+func (Item) Get(p *int) int { return *p }
+func main(){ _=Item{}.Get(new(int)); _,_=json.Marshal(Item{}) }`,
+			`import ("encoding/gob"; "io")
+type Item struct{}
+func (Item) Get(p *int) int { return *p }
+func main(){ _=Item{}.Get(new(int)); _=gob.NewEncoder(io.Discard).Encode(Item{}) }`, "nil load"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			solved(t, program(t, tc.safe))
+			rejected(t, program(t, tc.unsafe), tc.reason)
+		})
+	}
+}

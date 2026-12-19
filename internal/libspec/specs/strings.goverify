@@ -4,7 +4,4 @@ package strings
 
 unchecked func NewReader(s string) *Reader {
     ensures result != nil
-    retains none
-    writes none
-    calls none
 }

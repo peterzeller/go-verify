@@ -7,86 +7,50 @@ import "go/types"
 // Compiler output.
 unchecked func (v *Alloc) Type() types.Type {
     ensures result != nil
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (c *Const) Type() types.Type {
     ensures result != nil
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v *Global) Type() types.Type {
     ensures result != nil
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v *Parameter) Type() types.Type {
     ensures result != nil
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v *FreeVar) Type() types.Type {
     ensures result != nil
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v *register) Type() types.Type {
     ensures result != nil
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v *Function) Type() types.Type {
     ensures result != nil
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (x Value) Type() types.Type {
     ensures result != nil
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (x Instruction) Block() *BasicBlock {
     ensures result != nil
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (v *anInstruction) Block() *BasicBlock {
     ensures result != nil
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (x CallInstruction) Common() *CallCommon {
     ensures result != nil
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (b *BasicBlock) Parent() *Function {
     ensures result != nil
-    retains none
-    writes none
-    calls none
 }
 
 unchecked type Store struct {

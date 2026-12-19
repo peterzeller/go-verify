@@ -91,12 +91,12 @@ type LibraryFunction struct {
 	Object   *types.Func
 	Requires []Clause
 	Ensures  []Postcondition
-	// Calls narrows the callbacks invoked during the call. Nil means any
-	// func-typed argument and any exported method of a reachable value.
-	Calls    *Callbacks
+	// A specification starts from no callbacks, no retained arguments and
+	// no writes. Each clause names what the library may do beyond that.
+	Calls    Callbacks
 	Recovers []string // callback methods whose panics the library recovers
-	Retains  bool     // the library may keep its arguments after returning
-	Writes   bool     // the library may write state its arguments expose
+	Retains  []int    // arguments the library may keep after returning
+	Writes   []int    // arguments whose reachable state the library may write
 	Nilable  []int    // func-typed arguments that may be nil
 	Async    []int    // func-typed arguments called later from another goroutine
 	// Concurrent permits a call from an asynchronous callback while the
@@ -106,8 +106,12 @@ type LibraryFunction struct {
 }
 
 type Callbacks struct {
+	// Any keeps the signature-only default: every func-typed argument,
+	// every exported method and function reachable from the arguments and
+	// from what the package retained.
+	Any     bool
 	Methods []string // exported method names of values reachable from the arguments
-	Params  []int    // func-typed arguments
+	Params  []int    // func-typed arguments and reflected handles
 }
 
 // LibraryType describes values constructed by the library itself. A value

@@ -5,65 +5,35 @@ package os
 // Files and processes.
 unchecked func Stat(name string) (r0 FileInfo, err error) {
     ensures err == nil implies r0 != nil
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func Lstat(name string) (r0 FileInfo, err error) {
     ensures err == nil implies r0 != nil
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func OpenFile(name string, flag int, perm FileMode) (r0 *File, err error) {
     ensures err == nil implies r0 != nil
-    retains none
-    writes none
-    calls none
 }
 
 // Kill is safe to call from a timer while the process runs.
 unchecked func (p *Process) Kill() error {
     concurrent
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func Exit(code int) {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func WriteFile(name string, data []byte, perm FileMode) error {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func ReadFile(name string) (r0 []byte, err error) {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (f *File) WriteString(s string) (n int, err error) {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func (f *File) Close() error {
-    retains none
-    writes none
-    calls none
 }
 
 unchecked func IsNotExist(err error) bool {
-    retains none
-    writes none
-    calls none
 }
