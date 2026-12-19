@@ -58,6 +58,48 @@ func runCompiler(cmd *exec.Cmd, mod string, status int, object string) {
 	out, err := cmd.CombinedOutput()
 	stage, _, _ := strings.Cut(mod, ".")
 	recordLeanTime(stage+".lean", start)
+	compiled(err, out, mod, status, object)
+}
+
+type compileJob struct {
+	mod   string
+	cmd   *exec.Cmd
+	log   *os.File
+	start time.Time
+	err   error
+}
+
+// compileAll compiles independent modules of dir at the same time. Each
+// process writes its output to a file, so no copy runs in the background.
+func compileAll(dir string, status int, mods ...string) {
+	var jobs []compileJob
+	for _, mod := range mods {
+		log, err := os.Create(filepath.Join(dir, mod+".log"))
+		must(err)
+		cmd := exec.Command("lean", "-o", modulePath("", mod, ".olean"), modulePath("", mod, ".lean"))
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "LEAN_PATH="+dir)
+		cmd.Stdout = log
+		cmd.Stderr = log
+		job := compileJob{mod: mod, cmd: cmd, log: log, start: time.Now()}
+		job.err = cmd.Start()
+		jobs = append(jobs, job)
+	}
+	for i, job := range jobs {
+		if job.err == nil {
+			jobs[i].err = job.cmd.Wait()
+		}
+		must(job.log.Close())
+		recordLeanTime(job.mod+".lean", job.start)
+	}
+	for _, job := range jobs {
+		out, err := os.ReadFile(filepath.Join(dir, job.mod+".log"))
+		must(err)
+		compiled(job.err, out, job.mod, status, modulePath(dir, job.mod, ".olean"))
+	}
+}
+
+func compiled(err error, out []byte, mod string, status int, object string) {
 	if err != nil {
 		var ex *exec.ExitError
 		if !errors.As(err, &ex) || ex == nil || ex.ExitCode() != 1 {

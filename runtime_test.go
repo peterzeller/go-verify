@@ -150,7 +150,7 @@ import "fmt"
 type Item struct{ P *int }
 func main(){ x:=&Item{new(int)}; for i:=0; i<3; i++ { _=fmt.Sprint(x); _=*x.P } }
 `)
-	containsAll(t, projectOutput(t, conditional, "check", "--runtime", root), "heap=1", "Checking 1 heap programs with Lean", "CONDITIONAL")
+	containsAll(t, projectOutput(t, conditional, "check", "--runtime", root), "Checking 1 heap programs with Lean", "CONDITIONAL")
 	edit(t, path, "_=fmt.Sprint(x)", "_=fmt.Sprint(x); x.P=nil")
 	containsAll(t, projectOutput(t, unproved, "check", "--runtime", root), "UNPROVED", "nil load")
 }

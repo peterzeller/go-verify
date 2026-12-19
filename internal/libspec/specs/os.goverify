@@ -11,6 +11,10 @@ unchecked func Lstat(name string) (r0 FileInfo, err error) {
     ensures err == nil implies r0 != nil
 }
 
+unchecked func Create(name string) (r0 *File, err error) {
+    ensures err == nil implies r0 != nil
+}
+
 unchecked func OpenFile(name string, flag int, perm FileMode) (r0 *File, err error) {
     ensures err == nil implies r0 != nil
 }

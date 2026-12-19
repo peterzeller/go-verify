@@ -5,6 +5,7 @@ import (
 	"go/types"
 	"slices"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 	"golang.org/x/tools/go/ssa"
 )
@@ -81,7 +82,7 @@ func (p *project) heapProve(fn *ssa.Function, sites []derefSite) map[derefSite]b
 	if len(proved) == 0 {
 		return nil
 	}
-	p.Heap = append(p.Heap, prog)
+	p.Heap = append(p.Heap, trim(prog))
 	return proved
 }
 
@@ -711,4 +712,184 @@ func (p *project) heapDischarge(wanted map[*ssa.Function][]derefSite) map[derefS
 		}
 	}
 	return proved
+}
+
+// trim removes instructions whose result no later instruction observes and
+// facts about registers that are dead at a block entry. Lean checks the
+// smaller program; trim keeps the original unless the Go mirror accepts it.
+func trim(prog ir.HeapProgram) ir.HeapProgram {
+	out := prog
+	out.Blocks = nil
+	for _, b := range prog.Blocks {
+		out.Blocks = append(out.Blocks, ir.HeapBlock{Code: append([]ir.HeapInstr(nil), b.Code...), Term: b.Term})
+	}
+	for range len(out.Blocks) + 2 {
+		seen := observed(out.Blocks)
+		removed := false
+		for i, b := range out.Blocks {
+			var code []ir.HeapInstr
+			for _, x := range b.Code {
+				if x.Op != ir.HeapWriteCall && x.Op != ir.HeapStore && x.Op != ir.HeapDeref && !seen[x.Dst] {
+					removed = true
+					continue
+				}
+				code = append(code, x)
+			}
+			if i < len(out.Blocks) {
+				out.Blocks[i].Code = code
+			}
+		}
+		if !removed {
+			break
+		}
+	}
+	live := liveIn(out.Blocks)
+	out.Inv = nil
+	for b, k := range prog.Inv {
+		out.Inv = append(out.Inv, importKnow(k).filter(func(x heapFact) bool { return live[liveKey{b, x.reg}] }).export())
+	}
+	if !accepts(out) {
+		return prog
+	}
+	return out
+}
+
+// observed returns the registers that an instruction or a branch reads.
+func observed(blocks []ir.HeapBlock) map[uint]bool {
+	seen := map[uint]bool{}
+	for _, b := range blocks {
+		for _, x := range b.Code {
+			for _, r := range reads(x) {
+				seen[r] = true
+			}
+		}
+		if b.Term.Kind == ir.HeapBranch {
+			seen[b.Term.C] = true
+		}
+	}
+	return seen
+}
+
+func reads(x ir.HeapInstr) []uint {
+	switch x.Op {
+	case ir.HeapLoad, ir.HeapDeref:
+		return []uint{x.Ptr}
+	case ir.HeapStore:
+		return []uint{x.Ptr, x.Src}
+	case ir.HeapMove:
+		return []uint{x.Src}
+	}
+	return nil
+}
+
+func writes(x ir.HeapInstr) bool {
+	return x.Op != ir.HeapStore && x.Op != ir.HeapDeref
+}
+
+type liveKey struct {
+	block int
+	reg   uint
+}
+
+// liveIn returns the registers that some path from a block entry reads
+// before assigning them.
+func liveIn(blocks []ir.HeapBlock) map[liveKey]bool {
+	live := map[liveKey]bool{}
+	for range len(blocks) + 2 {
+		changed := false
+		for b, blk := range blocks {
+			now := map[uint]bool{}
+			for _, s := range targets(blk.Term) {
+				for k := range live {
+					if k.block == s {
+						now[k.reg] = true
+					}
+				}
+			}
+			if blk.Term.Kind == ir.HeapBranch {
+				now[blk.Term.C] = true
+			}
+			for j := range blk.Code {
+				x := guard.At(blk.Code, len(blk.Code)-1-j)
+				if writes(x) {
+					delete(now, x.Dst)
+				}
+				for _, r := range reads(x) {
+					now[r] = true
+				}
+			}
+			for r := range now {
+				if !live[liveKey{b, r}] {
+					live[liveKey{b, r}] = true
+					changed = true
+				}
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+	return live
+}
+
+// accepts replays GV.Heap.checkFun with the empty contract.
+func accepts(p ir.HeapProgram) bool {
+	if len(p.Blocks) == 0 || len(p.Inv) != len(p.Blocks) || len(importKnow(guard.At(p.Inv, 0))) != 0 {
+		return false
+	}
+	for b, blk := range p.Blocks {
+		if b >= len(p.Inv) {
+			return false
+		}
+		k := importKnow(p.Inv[b])
+		for _, i := range blk.Code {
+			if !k.allows(i) {
+				return false
+			}
+			k = k.next(i)
+		}
+		for j, s := range targets(blk.Term) {
+			e := k
+			if blk.Term.Kind == ir.HeapBranch && j == 0 {
+				e = e.with(nonNilFact, blk.Term.C, 0)
+			}
+			if s < 0 || s >= len(p.Inv) {
+				return false
+			}
+			want := importKnow(p.Inv[s])
+			if len(want.meet(e)) != len(want) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func importKnow(h ir.HeapKnow) know {
+	var k know
+	for _, r := range h.NonNil {
+		k = k.with(nonNilFact, r, 0)
+	}
+	for _, l := range h.Read {
+		k = k.with(readFact, l.Reg, l.Field)
+	}
+	for _, l := range h.Full {
+		k = k.with(fullFact, l.Reg, l.Field)
+	}
+	for _, l := range h.Filled {
+		k = k.with(filledFact, l.Reg, l.Field)
+	}
+	return k
+}
+
+func (k know) allows(i ir.HeapInstr) bool {
+	switch i.Op {
+	case ir.HeapLoad:
+		return k.nonnil(i.Ptr) && k.has(readFact, i.Ptr, i.Field)
+	case ir.HeapStore:
+		return k.nonnil(i.Ptr) && k.has(fullFact, i.Ptr, i.Field)
+	case ir.HeapDeref:
+		return k.nonnil(i.Ptr)
+	}
+	return true
 }

@@ -128,19 +128,27 @@ func verifyRuntime(r runtimecheck.Report) {
 	source, err := lean.Runtime(code)
 	must(err)
 	write(filepath.Join(dir, "Project.lean"), source)
-	compile(dir, "Project", unproved)
+	mods := []string{"Project"}
+	var heapAudit string
+	if len(r.Heap) > 0 {
+		fmt.Printf("Checking %d heap programs with Lean\n", len(r.Heap))
+		var parts []string
+		parts, heapAudit, err = lean.Heap(r.Heap, 3)
+		must(err)
+		write(filepath.Join(dir, "Heap.lean"), heapModel)
+		compile(dir, "Heap", failure)
+		for i, part := range parts {
+			name := lean.HeapModule(i)
+			write(filepath.Join(dir, name+".lean"), part)
+			mods = append(mods, name)
+		}
+	}
+	// The observation proof and the heap programs are independent.
+	compileAll(dir, unproved, mods...)
 	write(filepath.Join(dir, "Audit.lean"), "import Project\n"+audit)
 	compile(dir, "Audit", unproved)
-	if len(r.Heap) == 0 {
-		return
+	if len(r.Heap) > 0 {
+		write(filepath.Join(dir, "HeapAudit.lean"), heapAudit)
+		compile(dir, "HeapAudit", unproved)
 	}
-	fmt.Printf("Checking %d heap programs with Lean\n", len(r.Heap))
-	heap, heapAudit, err := lean.Heap(r.Heap)
-	must(err)
-	write(filepath.Join(dir, "Heap.lean"), heapModel)
-	compile(dir, "Heap", failure)
-	write(filepath.Join(dir, "HeapProject.lean"), heap)
-	compile(dir, "HeapProject", unproved)
-	write(filepath.Join(dir, "HeapAudit.lean"), heapAudit)
-	compile(dir, "HeapAudit", unproved)
 }

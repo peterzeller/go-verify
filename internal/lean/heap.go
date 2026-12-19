@@ -5,23 +5,42 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
-// Heap renders the heap programs as a module that proves each of them
-// faultless with GV.Heap.programSound, and a separate audit module that
-// restates every claim and checks the axioms it depends on.
-func Heap(progs []ir.HeapProgram) (string, string, error) {
-	var b, a strings.Builder
-	b.WriteString("import Heap\nopen GV.Heap\nset_option maxHeartbeats 10000000\nset_option maxRecDepth 20000\n")
-	a.WriteString("import HeapProject\nopen GV.Heap\n")
-	var claims []string
+// HeapModule names part i of the heap programs.
+func HeapModule(i int) string {
+	return "HeapProject" + strconv.Itoa(i)
+}
+
+// Heap renders the heap programs as independent modules that prove each
+// of them faultless with GV.Heap.programSound, and a separate audit module
+// that restates every claim and checks the axioms it depends on.
+func Heap(progs []ir.HeapProgram, parts int) ([]string, string, error) {
+	if parts > len(progs) {
+		parts = len(progs)
+	}
+	var bs []*strings.Builder
+	var a strings.Builder
+	for i := range parts {
+		b := &strings.Builder{}
+		b.WriteString("import Heap\nopen GV.Heap\nset_option maxHeartbeats 10000000\nset_option maxRecDepth 20000\n")
+		bs = append(bs, b)
+		fmt.Fprintf(&a, "import %s\n", HeapModule(i))
+	}
+	if len(bs) == 0 {
+		return nil, "", fmt.Errorf("no heap modules")
+	}
+	a.WriteString("open GV.Heap\nset_option maxRecDepth 100000\n")
+	var claims, proofs []string
 	for n, p := range progs {
+		b := guard.At(bs, n%len(bs))
 		if len(p.Blocks) != len(p.Inv) || len(p.Blocks) == 0 {
-			return "", "", fmt.Errorf("heap program %s: %d blocks, %d invariants", p.Function, len(p.Blocks), len(p.Inv))
+			return nil, "", fmt.Errorf("heap program %s: %d blocks, %d invariants", p.Function, len(p.Blocks), len(p.Inv))
 		}
 		name := "heap" + strconv.Itoa(n)
-		fmt.Fprintf(&b, "\n-- %s\ndef %s : Prog := [", strings.ReplaceAll(p.Function, "\n", " "), name)
+		fmt.Fprintf(b, "\n-- %s\ndef %s : Prog := [", strings.ReplaceAll(p.Function, "\n", " "), name)
 		for i, blk := range p.Blocks {
 			if i != 0 {
 				b.WriteString(",")
@@ -31,39 +50,49 @@ func Heap(progs []ir.HeapProgram) (string, string, error) {
 				if j != 0 {
 					b.WriteString(", ")
 				}
-				if err := heapInstr(&b, x); err != nil {
-					return "", "", err
+				if err := heapInstr(b, x); err != nil {
+					return nil, "", err
 				}
 			}
 			b.WriteString("], ")
-			if err := heapTerm(&b, blk.Term); err != nil {
-				return "", "", err
+			if err := heapTerm(b, blk.Term); err != nil {
+				return nil, "", err
 			}
 			b.WriteString("⟩")
 		}
-		fmt.Fprintf(&b, "]\ndef %s_inv : List Know := [", name)
+		fmt.Fprintf(b, "]\ndef %s_inv : List Know := [", name)
 		for i, k := range p.Inv {
 			if i != 0 {
 				b.WriteString(",")
 			}
 			b.WriteString("\n  ")
-			heapKnow(&b, k)
+			heapKnow(b, k)
 		}
 		contract := "[⟨0, none₀, none₀⟩]"
-		fmt.Fprintf(&b, "]\ntheorem %s_ok : Faultless [%s] %s :=\n  programSound (invs := [%s_inv]) (by decide)\n", name, name, contract, name)
-		fmt.Fprintf(&a, "theorem %s_claim : Faultless [%s] %s := %s_ok\n", name, name, contract, name)
-		claims = append(claims, "``"+name+"_claim")
+		fmt.Fprintf(b, "]\ntheorem %s_ok : Faultless [%s] %s :=\n  programSound (invs := [%s_inv]) (by decide)\n", name, name, contract, name)
+		claims = append(claims, fmt.Sprintf("Faultless [%s] %s", name, contract))
+		proofs = append(proofs, name+"_ok")
 	}
-	fmt.Fprintf(&a, `
+	// One claim restates every program, so the audit walks the shared
+	// model once.
+	proof := strings.Join(proofs, ", ")
+	if len(proofs) > 1 {
+		proof = "⟨" + proof + "⟩"
+	}
+	fmt.Fprintf(&a, "theorem heapClaims :\n  %s :=\n  %s\n", strings.Join(claims, " ∧\n  "), proof)
+	a.WriteString(`
 open Lean in
 run_cmd do
-  for claim in [%s] do
-    let axioms ← collectAxioms claim
-    for ax in axioms do
-      unless #[`+"``propext, ``Classical.choice, ``Quot.sound"+`].contains ax do
-        throwError "disallowed proof dependency {ax}"
-`, strings.Join(claims, ", "))
-	return b.String(), a.String(), nil
+  let axioms ← collectAxioms ` + "``heapClaims" + `
+  for ax in axioms do
+    unless #[` + "``propext, ``Classical.choice, ``Quot.sound" + `].contains ax do
+      throwError "disallowed proof dependency {ax}"
+`)
+	var out []string
+	for _, b := range bs {
+		out = append(out, b.String())
+	}
+	return out, a.String(), nil
 }
 
 func heapInstr(b *strings.Builder, x ir.HeapInstr) error {

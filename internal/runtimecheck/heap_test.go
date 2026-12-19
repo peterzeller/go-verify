@@ -56,62 +56,26 @@ func main(){ x:=&Item{new(int)}; _=fmt.Sprint(x, S{x}); _=*x.P }`), "nil load")
 func checkHeap(t *testing.T, progs []ir.HeapProgram) {
 	t.Helper()
 	for _, p := range progs {
-		if len(p.Inv) != len(p.Blocks) || len(p.Inv[0].NonNil)+len(p.Inv[0].Read)+len(p.Inv[0].Full)+len(p.Inv[0].Filled) != 0 {
-			t.Fatalf("%s: bad entry knowledge", p.Function)
-		}
-		for b, blk := range p.Blocks {
-			k := importKnow(p.Inv[b])
-			for _, i := range blk.Code {
-				if !k.allows(i) {
-					t.Fatalf("%s: block %d rejects %+v", p.Function, b, i)
-				}
-				k = k.next(i)
-			}
-			for j, s := range targets(blk.Term) {
-				e := k
-				if blk.Term.Kind == ir.HeapBranch && j == 0 {
-					e = e.with(nonNilFact, blk.Term.C, 0)
-				}
-				if s < 0 || s >= len(p.Inv) {
-					t.Fatalf("%s: edge %d -> %d misses its block", p.Function, b, s)
-				}
-				want := importKnow(p.Inv[s])
-				if len(want.meet(e)) != len(want) {
-					t.Fatalf("%s: edge %d -> %d misses its invariant", p.Function, b, s)
-				}
-			}
-		}
-		if !strings.Contains(p.Function, "main") {
-			t.Fatalf("unexpected function %s", p.Function)
+		if !accepts(p) || !strings.Contains(p.Function, "main") {
+			t.Fatalf("%s: rejected heap program %+v", p.Function, p)
 		}
 	}
 }
 
-func importKnow(h ir.HeapKnow) know {
-	var k know
-	for _, r := range h.NonNil {
-		k = k.with(nonNilFact, r, 0)
+// Nil checks move to the heap model where it proves them. A check that
+// needs a fact from the caller stays with the observation model.
+func TestHeapFallback(t *testing.T) {
+	r := program(t, `func get(p *int) int { return *p }
+func main(){ q:=new(int); *q=1; _=get(q) }`)
+	solved(t, r)
+	if r.HeapProved != 1 {
+		t.Fatalf("expected the store in main on the heap model, got %d", r.HeapProved)
 	}
-	for _, l := range h.Read {
-		k = k.with(readFact, l.Reg, l.Field)
+	for _, p := range r.Heap {
+		if strings.Contains(p.Function, "get") {
+			t.Fatalf("parameter check moved to the heap model: %s", p.Function)
+		}
 	}
-	for _, l := range h.Full {
-		k = k.with(fullFact, l.Reg, l.Field)
-	}
-	for _, l := range h.Filled {
-		k = k.with(filledFact, l.Reg, l.Field)
-	}
-	return k
-}
-
-func (k know) allows(i ir.HeapInstr) bool {
-	switch i.Op {
-	case ir.HeapLoad:
-		return k.nonnil(i.Ptr) && k.has(readFact, i.Ptr, i.Field)
-	case ir.HeapStore:
-		return k.nonnil(i.Ptr) && k.has(fullFact, i.Ptr, i.Field)
-	case ir.HeapDeref:
-		return k.nonnil(i.Ptr)
-	}
-	return true
+	rejected(t, program(t, `func get(p *int) int { return *p }
+func main(){ _=get(nil) }`), "nil load")
 }
