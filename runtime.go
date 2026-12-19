@@ -17,6 +17,9 @@ import (
 //go:embed lean/Runtime.lean
 var runtimeModel string
 
+//go:embed lean/Heap.lean
+var heapModel string
+
 // Load all roots together. Object identity is meaningful across packages
 // only within a single type-checker session.
 func runtimePackages(paths []string) ([]*packages.Package, map[string][]string) {
@@ -89,8 +92,8 @@ func checkRuntime(paths []string, list bool) int {
 	for _, s := range r.Open {
 		fmt.Println("UNPROVED", s)
 	}
-	fmt.Printf("Scope: packages=%d files=%d declarations=%d closures=%d initializers=%d loops=%d generated=%d sites=%d unsupported=%d open=%d external=%d trusted=%d\n",
-		r.Packages, r.Files, r.Declarations, r.Closures, r.Initializers, r.Loops, r.Generated, len(r.Sites), len(r.Unsupported), len(r.Open), len(r.Free), len(r.Trusted))
+	fmt.Printf("Scope: packages=%d files=%d declarations=%d closures=%d initializers=%d loops=%d generated=%d sites=%d unsupported=%d open=%d external=%d trusted=%d heap=%d\n",
+		r.Packages, r.Files, r.Declarations, r.Closures, r.Initializers, r.Loops, r.Generated, len(r.Sites), len(r.Unsupported), len(r.Open), len(r.Free), len(r.Trusted), r.HeapProved)
 	if len(r.Unsupported) > 0 {
 		return unsupported
 	}
@@ -128,4 +131,16 @@ func verifyRuntime(r runtimecheck.Report) {
 	compile(dir, "Project", unproved)
 	write(filepath.Join(dir, "Audit.lean"), "import Project\n"+audit)
 	compile(dir, "Audit", unproved)
+	if len(r.Heap) == 0 {
+		return
+	}
+	fmt.Printf("Checking %d heap programs with Lean\n", len(r.Heap))
+	heap, heapAudit, err := lean.Heap(r.Heap)
+	must(err)
+	write(filepath.Join(dir, "Heap.lean"), heapModel)
+	compile(dir, "Heap", failure)
+	write(filepath.Join(dir, "HeapProject.lean"), heap)
+	compile(dir, "HeapProject", unproved)
+	write(filepath.Join(dir, "HeapAudit.lean"), heapAudit)
+	compile(dir, "HeapAudit", unproved)
 }

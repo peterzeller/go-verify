@@ -299,20 +299,41 @@ func (p *project) solve() {
 	used := map[uint]bool{}
 	var pending []ir.Site
 	var proof []ir.Site
-	for _, s := range p.Sites {
+	reduced := make([]ir.Site, len(p.Sites))
+	kept := make([]bool, len(p.Sites))
+	open := map[int]bool{}
+	wanted := map[*ssa.Function][]derefSite{}
+	for i, s := range p.Sites {
 		if s.Effect == ir.Publish && unknown[s.Key] {
 			continue
 		}
-		fs := facts(s.Guards).without(unknown).reduce(s)
-		s.Guards = fs
+		s.Guards = facts(s.Guards).without(unknown).reduce(s)
+		reduced[i] = s
+		kept[i] = true
+		if s.Effect != ir.Publish && !facts(s.Guards).supports(s) {
+			open[i] = true
+			if o, ok := p.origins[i]; ok && s.Effect == ir.Dereference {
+				wanted[o.fn] = append(wanted[o.fn], o)
+			}
+		}
+	}
+	proved := p.heapDischarge(wanted)
+	for i, s := range reduced {
+		if i >= len(kept) || !kept[i] {
+			continue
+		}
 		if s.Effect == ir.Publish {
 			pending = append(pending, s)
 			continue
 		}
-		if !fs.supports(s) {
+		if open[i] {
+			if o, ok := p.origins[i]; ok && s.Effect == ir.Dereference && proved[o] {
+				p.HeapProved++
+				continue
+			}
 			p.Open = append(p.Open, fmt.Sprintf("%s %s: %s", s.Pos, s.Scope, s.Detail))
 		}
-		for _, f := range fs {
+		for _, f := range s.Guards {
 			if f.Test == ir.Receive {
 				used[f.Key] = true
 			}

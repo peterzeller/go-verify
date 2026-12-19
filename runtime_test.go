@@ -144,6 +144,15 @@ func main(){_ = load(nil,-1)}
 	containsAll(t, projectOutput(t, unproved, "check", "--runtime", root), "UNPROVED", "index")
 	write(path, "package main\nfunc main(){go main()}\n")
 	containsAll(t, projectOutput(t, unsupported, "check", "--runtime", root), "UNSUPPORTED", "concurrent call")
+	// The heap model keeps the field fact across a read-only library call.
+	write(path, `package main
+import "fmt"
+type Item struct{ P *int }
+func main(){ x:=&Item{new(int)}; for i:=0; i<3; i++ { _=fmt.Sprint(x); _=*x.P } }
+`)
+	containsAll(t, projectOutput(t, conditional, "check", "--runtime", root), "heap=1", "Checking 1 heap programs with Lean", "CONDITIONAL")
+	edit(t, path, "_=fmt.Sprint(x)", "_=fmt.Sprint(x); x.P=nil")
+	containsAll(t, projectOutput(t, unproved, "check", "--runtime", root), "UNPROVED", "nil load")
 }
 
 // Exercise the actual linked implementation. Apply all edits to a single

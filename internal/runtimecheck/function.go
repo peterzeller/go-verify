@@ -33,6 +33,7 @@ type register struct {
 
 type function struct {
 	emitted []ir.Site
+	origins map[int]derefSite
 	same    map[ssa.Value]ssa.Value
 	when    map[ir.Observation]implication
 	*project
@@ -48,7 +49,7 @@ type function struct {
 }
 
 func (p *project) localState(fn *ssa.Function) *function {
-	f := &function{same: map[ssa.Value]ssa.Value{}, when: map[ir.Observation]implication{},
+	f := &function{origins: map[int]derefSite{}, same: map[ssa.Value]ssa.Value{}, when: map[ir.Observation]implication{},
 		project: p, fn: fn, scope: fn.String(), registers: map[register]ir.Observation{},
 		basis: map[ir.Observation]facts{}, regions: map[*ssa.BasicBlock]uint{}, node: p.entries[fn],
 	}
@@ -99,6 +100,9 @@ func (p *project) translate(fn *ssa.Function) {
 		f.site(ir.Site{Effect: ir.Panic, Detail: "diagnostic can escape the entry point"})
 	}
 	f.refine(f.emitted)
+	for i, o := range f.origins {
+		p.origins[len(p.Sites)+i] = o
+	}
 	p.Sites = append(p.Sites, f.emitted...)
 }
 
@@ -334,7 +338,11 @@ func (f *function) check(op ir.Effect, v ssa.Value, message string) {
 		f.err(f.current, "missing operand")
 		return
 	}
-	f.site(ir.Site{Effect: op, X: f.observe(v), Detail: fmt.Sprintf("%s %s (%T)", message, v.Name(), v)})
+	x := f.observe(v)
+	if op == ir.Dereference && f.current != nil {
+		f.origins[len(f.emitted)] = derefSite{f.fn, f.current, v}
+	}
+	f.site(ir.Site{Effect: op, X: x, Detail: fmt.Sprintf("%s %s (%T)", message, v.Name(), v)})
 }
 
 func (f *function) err(ins ssa.Instruction, detail string) {

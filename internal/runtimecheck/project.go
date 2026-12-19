@@ -29,6 +29,10 @@ type Report struct {
 	Sites                                                        []ir.Site
 	Free                                                         []string
 	Unsupported, Open                                            []string
+	// Heap holds the heap programs that discharge nil checks the
+	// observation model leaves open. HeapProved counts those checks.
+	Heap       []ir.HeapProgram
+	HeapProved int
 }
 
 type project struct {
@@ -58,6 +62,7 @@ type project struct {
 	externalHooks map[*types.TypeName]bool
 	libraries     map[string]uint
 	slots         map[slot]uint
+	origins       map[int]derefSite
 	next          uint
 }
 
@@ -70,7 +75,7 @@ func Analyze(pkgs []*packages.Package, imports map[string][]string) Report {
 		modules: map[string]bool{}, local: map[*types.Package]bool{},
 		entries: map[*ssa.Function]uint{}, decls: map[*types.Func]*ssa.Function{},
 		libraries: map[string]uint{}, diagnostics: map[*types.TypeName]bool{}, externalHooks: map[*types.TypeName]bool{},
-		slots: map[slot]uint{}, stops: map[*ssa.Function]bool{}, depth: map[*ssa.Function]uint{},
+		slots: map[slot]uint{}, origins: map[int]derefSite{}, stops: map[*ssa.Function]bool{}, depth: map[*ssa.Function]uint{},
 		counters: map[*types.Named]*counter{}, borrowed: map[*ssa.Parameter][]*ssa.Function{},
 		dispatch: newDispatch(), metadata: newMetadata(), cells: newCells(), sequences: newSequences(),
 		libraryEffects: newLibraryEffects(),
