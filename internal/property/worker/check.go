@@ -33,10 +33,18 @@ type gvTrace struct {
 	triggered []int
 }
 
+func gvRequireTrace(t *gvTrace) *gvTrace {
+	if t == nil {
+		panic(gvProblem("missing contract trace"))
+	}
+	return t
+}
+
 // Evaluating the slice argument checks Go's two-index bounds. All views
 // have the same end of capacity, so their starting offsets are recoverable.
 func gvRegion[T any](t *gvTrace, view []T, write bool) bool {
 	if write {
+		t = gvRequireTrace(t)
 		t.writes = append(t.writes, gvRegionSpan{cap(view), len(view)})
 	}
 	return true
@@ -54,6 +62,7 @@ func (t *gvTrace) writable(s reflect.Value, i int) bool {
 
 func gvAntecedent(t *gvTrace, index int, negated bool) bool {
 	if !negated {
+		t = gvRequireTrace(t)
 		t.triggered = append(t.triggered, index)
 	}
 	return negated
@@ -71,6 +80,9 @@ func gvCount(n any) uint64 {
 	if v.CanUint() {
 		return v.Uint()
 	}
+	if !v.CanInt() {
+		panic(gvProblem("expected an integer prefix length"))
+	}
 	if v.Int() < 0 {
 		panic(gvProblem("negative prefix length"))
 	}
@@ -79,6 +91,7 @@ func gvCount(n any) uint64 {
 
 func gvComparison(t *gvTrace, x any, op string, y any, ok bool) bool {
 	if !ok {
+		t = gvRequireTrace(t)
 		t.detail = fmt.Sprintf("%v %s %v", x, op, y)
 	}
 	return ok
@@ -88,12 +101,14 @@ func gvQuant[T any](t *gvTrace, pos, name string, all, indices bool, xs []T, n u
 	if body == nil {
 		panic(gvProblem("missing quantified predicate"))
 	}
-	if n > uint64(len(xs)) {
+	t = gvRequireTrace(t)
+	limit := int(n)
+	if limit < 0 || limit > len(xs) || uint64(limit) != n {
 		panic(gvProblem(fmt.Sprintf("prefix length %d exceeds length %d", n, len(xs))))
 	}
 	matched := all
 	detail := ""
-	for i, v := range xs[:n] {
+	for i, v := range xs[:limit] {
 		t.detail = ""
 		if body(i, v) != all && matched == all {
 			matched = !all
@@ -125,6 +140,9 @@ func gvHas[K comparable, V any](m map[K]V, k K) bool {
 
 func gvSameBits(x, y any) bool {
 	a, b := reflect.ValueOf(x), reflect.ValueOf(y)
+	if a.Kind() != b.Kind() {
+		panic(gvProblem("mismatched sameBits arguments"))
+	}
 	switch a.Kind() {
 	case reflect.Float32:
 		return math.Float32bits(float32(a.Float())) == math.Float32bits(float32(b.Float()))
@@ -133,9 +151,11 @@ func gvSameBits(x, y any) bool {
 	case reflect.Complex64:
 		c, d := complex64(a.Complex()), complex64(b.Complex())
 		return math.Float32bits(real(c)) == math.Float32bits(real(d)) && math.Float32bits(imag(c)) == math.Float32bits(imag(d))
-	default:
+	case reflect.Complex128:
 		c, d := a.Complex(), b.Complex()
 		return math.Float64bits(real(c)) == math.Float64bits(real(d)) && math.Float64bits(imag(c)) == math.Float64bits(imag(d))
+	default:
+		panic(gvProblem("expected floats or complex values"))
 	}
 }
 
@@ -147,6 +167,9 @@ func gvBig(x any) *big.Int {
 	return n
 }
 func gvMath(x *big.Int, op string, y *big.Int) *big.Int {
+	if x == nil || y == nil {
+		panic(gvProblem("missing mathematical operand"))
+	}
 	switch op {
 	case "+":
 		return new(big.Int).Add(x, y)
@@ -158,6 +181,9 @@ func gvMath(x *big.Int, op string, y *big.Int) *big.Int {
 	panic(gvProblem("bad mathematical operator"))
 }
 func gvRelation(t *gvTrace, x *big.Int, op string, y *big.Int) bool {
+	if x == nil || y == nil {
+		panic(gvProblem("missing mathematical operand"))
+	}
 	c := x.Cmp(y)
 	return gvComparison(t, x, op, y, map[string]bool{"==": c == 0, "!=": c != 0, "<": c < 0, "<=": c <= 0, ">": c > 0, ">=": c >= 0}[op])
 }

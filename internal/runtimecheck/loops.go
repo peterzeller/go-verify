@@ -262,6 +262,11 @@ func (f *function) nonnegativeRange(p *ssa.Phi) {
 	}
 	for i, v := range p.Edges {
 		if !p.Block().Dominates(guard.At(p.Block().Preds, i)) {
+			// A saved length or capacity is nonnegative, even if the
+			// sequence itself has since changed.
+			if size, ok := v.(*ssa.Call); ok && lenOrCap(size) && initial == 0 {
+				continue
+			}
 			if n, ok := integer(v); !ok || n < initial {
 				return
 			}

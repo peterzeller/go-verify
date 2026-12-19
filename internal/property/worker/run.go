@@ -70,7 +70,11 @@ func gvTry(req GVRequest, fn reflect.Value, names []string, borrow gvWrite, clau
 			r.Detail = fmt.Sprint(err)
 			if r.Kind == "panic" {
 				var pcs [32]uintptr
-				frames := runtime.CallersFrames(pcs[:runtime.Callers(2, pcs[:])])
+				n := runtime.Callers(2, pcs[:])
+				if n < 0 || n > len(pcs) {
+					return
+				}
+				frames := runtime.CallersFrames(pcs[:n])
 				for {
 					f, more := frames.Next()
 					if f.Entry == fn.Pointer() {
@@ -84,6 +88,12 @@ func gvTry(req GVRequest, fn reflect.Value, names []string, borrow gvWrite, clau
 			}
 		}
 	}()
+	if fn.Kind() != reflect.Func || fn.IsNil() || fn.Type().IsVariadic() || fn.Type().NumIn() != len(names) {
+		panic(gvProblem("invalid target signature"))
+	}
+	if write < -1 || write >= len(names) {
+		panic(gvProblem("invalid writable argument"))
+	}
 	if len(req.Case) != len(names) {
 		panic(gvProblem(fmt.Sprintf("expected arguments %v", names)))
 	}
@@ -111,8 +121,9 @@ func gvTry(req GVRequest, fn reflect.Value, names []string, borrow gvWrite, clau
 			writable = len(mem) - 1
 		}
 	}
-	initial := make([][]uint64, len(mem))
-	for i, a := range mem {
+	allocations := mem
+	initial := make([][]uint64, len(allocations))
+	for i, a := range allocations {
 		if i != writable {
 			initial[i] = mem.allocation(nil, a, i+1)
 		}
@@ -123,9 +134,13 @@ func gvTry(req GVRequest, fn reflect.Value, names []string, borrow gvWrite, clau
 		}
 	}
 	trace := &gvTrace{}
-	if borrow.visible && values[write].Kind() == reflect.Slice {
-		s := values[write]
-		trace.writes = append(trace.writes, gvRegionSpan{s.Cap(), s.Len()})
+	if borrow.visible {
+		if write < 0 {
+			panic(gvProblem("visible write borrow needs a destination"))
+		}
+		if s := values[write]; s.Kind() == reflect.Slice {
+			trace.writes = append(trace.writes, gvRegionSpan{s.Cap(), s.Len()})
+		}
 	}
 	defer func() { r.Triggered = trace.triggered }()
 	for _, c := range clauses {
@@ -162,7 +177,11 @@ func gvTry(req GVRequest, fn reflect.Value, names []string, borrow gvWrite, clau
 			r.Output = mem.words(r.Output, values[write])
 		}
 		if s := values[write]; s.Kind() == reflect.Slice {
-			before := reflect.ValueOf(inputs[write]).Slice(0, s.Cap())
+			original := reflect.ValueOf(inputs[write])
+			if original.Kind() != reflect.Slice || original.Cap() != s.Cap() {
+				panic(gvProblem("mismatched writable slice"))
+			}
+			before := original.Slice(0, s.Cap())
 			after := s.Slice(0, s.Cap())
 			for i := range s.Cap() {
 				if !trace.writable(s, i) && !slices.Equal(mem.words(nil, before.Index(i)), mem.words(nil, after.Index(i))) {
@@ -173,7 +192,7 @@ func gvTry(req GVRequest, fn reflect.Value, names []string, borrow gvWrite, clau
 			}
 		}
 	}
-	for i, a := range mem {
+	for i, a := range allocations {
 		if i != writable && !slices.Equal(initial[i], mem.allocation(nil, a, i+1)) {
 			r.Kind = "mutation"
 			r.Detail = "changed " + a.owner + " without a write borrow"
@@ -236,8 +255,13 @@ func gvAlternative(actual []reflect.Value, inputs []any, final any, clauses []gv
 	var answer string
 	for i, item := range actual {
 		if gvVariants(item, func(v reflect.Value) bool {
-			candidate := slices.Clone(actual)
-			candidate[i] = v
+			candidate := make([]reflect.Value, len(actual))
+			for j, original := range actual {
+				if i == j {
+					original = v
+				}
+				candidate[j] = original
+			}
 			out, text := gvResults(candidate)
 			if !accepts(out) {
 				return false

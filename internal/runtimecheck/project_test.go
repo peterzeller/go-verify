@@ -335,3 +335,18 @@ func main(){p:=get[*int]((*int)(nil));_=*p}
 		t.Fatal(r.Open)
 	}
 }
+
+func TestSavedLength(t *testing.T) {
+	const code = `
+func visit(xs,ys []int) {
+    n:=len(xs)
+    for i:=n;i<len(ys);i++{_=ys[i]}
+}
+func main(){visit(nil,nil)}
+`
+	solved(t, program(t, code))
+	r := program(t, strings.Replace(code, "n:=len(xs)", "n:=len(xs)-1", 1))
+	if !strings.Contains(strings.Join(r.Open, "\n"), "index") {
+		t.Fatal(r.Open)
+	}
+}
