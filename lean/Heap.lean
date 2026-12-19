@@ -131,6 +131,11 @@ inductive Instr where
   | cmp (dst a b : Nat) (strict : Bool)
   -- An index check: faults unless 0 ≤ regs i < regs n.
   | bound (i n : Nat)
+  -- A slice bound check: faults unless 0 ≤ regs a ≤ regs b.
+  | within (a b : Nat)
+  -- An arbitrary int at least regs l, such as the capacity of a slice
+  -- whose length is regs l.
+  | above (dst l : Nat)
   -- Changes nothing. The checker adds a fact that follows from one step
   -- of reasoning over what it knows.
   | derive (f : IFact)
@@ -176,6 +181,10 @@ def step (e : Env) (i : Nat) (s : State) : Instr → Option State
     let c := if strict then decide (s.regs a < s.regs b) else decide (s.regs a ≤ s.regs b)
     some { s with regs := update s.regs d (if c then 1 else 0) }
   | .bound x n => if 0 ≤ s.regs x ∧ s.regs x < s.regs n then some s else none
+  | .within a b => if 0 ≤ s.regs a ∧ s.regs a ≤ s.regs b then some s else none
+  | .above d l =>
+    let v := e.val i
+    some { s with regs := update s.regs d (if s.regs l ≤ v then v else s.regs l) }
   | .derive _ => some s
 
 def run (e : Env) (i : Nat) (s : State) : List Instr → Option State
@@ -284,7 +293,8 @@ def Know.next (k : Know) : Instr → Option Know
       else some { k with filled := kept }
     else none
   | .havoc d => some (k.forget d)
-  | .deref p => if p ∈ k.nonnil then some k else none
+  | .deref p =>
+    if p ∈ k.nonnil ∨ k.entails (.lo p 1) ∨ k.entails (.hi p (-1)) then some k else none
   | .readCall d => some (k.forget d)
   | .writeCall d => some { k.forget d with filled := [] }
   | .move d r => some (k.moved d r)
@@ -299,6 +309,9 @@ def Know.next (k : Know) : Instr → Option Know
     if d ≠ a ∧ d ≠ b then some ((k.forget d).add [.test d a b strict])
     else some (k.forget d)
   | .bound x n => if k.entails (.lo x 0) ∧ k.entails (.le x n 1) then some k else none
+  | .within a b => if k.entails (.lo a 0) ∧ k.entails (.le a b 0) then some k else none
+  | .above d l =>
+    if d ≠ l then some ((k.forget d).add [.le l d 0]) else some (k.forget d)
   | .derive f => if k.entails f then some (k.add [f]) else none
 
 def check (k : Know) : List Instr → Bool
@@ -677,13 +690,20 @@ theorem step_sound {k k' : Know} {s : State} {x : Instr} (e : Env) (i : Nat)
     exact ⟨_, rfl, ⟨wf.positive, wf.capacity, wf.fresh⟩, forget_holds h d _⟩
   | deref p =>
     simp only [Know.next] at hk
-    by_cases hp : p ∈ k.nonnil
-    · rw [if_pos hp] at hk
+    split at hk
+    · rename_i hp
       cases hk
-      have hPtr : s.regs p ≠ 0 := h.1 p hp
+      have hPtr : s.regs p ≠ 0 := by
+        rcases hp with hp | hp | hp
+        · exact h.1 p hp
+        · have := ents_sound h.2.2.2.2 hp
+          simp only [IFact.holds] at this
+          omega
+        · have := ents_sound h.2.2.2.2 hp
+          simp only [IFact.holds] at this
+          omega
       exact ⟨s, by simp [step, hPtr], wf, h⟩
-    · rw [if_neg hp] at hk
-      cases hk
+    · cases hk
   | readCall d =>
     simp only [Know.next, Option.some.injEq] at hk
     subst hk
@@ -761,6 +781,32 @@ theorem step_sound {k k' : Know} {s : State} {x : Instr} (e : Env) (i : Nat)
       have hIn : 0 ≤ s.regs x ∧ s.regs x < s.regs n := ⟨hLo, by omega⟩
       exact ⟨s, by simp [step, hIn], wf, h⟩
     · cases hk
+  | within a b =>
+    simp only [Know.next] at hk
+    split at hk
+    · rename_i hOk
+      cases hk
+      have hLo := ents_sound h.2.2.2.2 hOk.1
+      have hLe := ents_sound h.2.2.2.2 hOk.2
+      simp only [IFact.holds] at hLo hLe
+      have hIn : 0 ≤ s.regs a ∧ s.regs a ≤ s.regs b := ⟨hLo, by omega⟩
+      exact ⟨s, by simp [step, hIn], wf, h⟩
+    · cases hk
+  | above d l =>
+    simp only [Know.next] at hk
+    have wf' : ({ s with regs := update s.regs d (if s.regs l ≤ e.val i then e.val i else s.regs l) } : State).WF :=
+      ⟨wf.positive, wf.capacity, wf.fresh⟩
+    split at hk
+    · rename_i hOk
+      cases hk
+      refine ⟨_, rfl, wf', add_holds (forget_holds h d _) ?_⟩
+      intro x hx
+      simp only [List.mem_cons, List.mem_nil_iff, or_false] at hx
+      subst hx
+      simp only [IFact.holds, update_same, update_other (Ne.symm hOk)]
+      split <;> omega
+    · cases hk
+      exact ⟨_, rfl, wf', forget_holds h d _⟩
   | derive f =>
     simp only [Know.next] at hk
     split at hk
@@ -1115,6 +1161,12 @@ theorem step_frame {e : Env} {t : Nat} {s s' : State} {x : Instr}
     split at h
     · cases h; exact Frame.refl _
     · cases h
+  | within =>
+    simp only [step] at h
+    split at h
+    · cases h; exact Frame.refl _
+    · cases h
+  | above => simp only [step, Option.some.injEq] at h; subst h; exact Frame.regs _ _
   | derive => simp only [step, Option.some.injEq] at h; subst h; exact Frame.refl _
 
 theorem sub_holds {k k' : Know} {s : State} (hs : k.sub k' = true) (h : k.holds s) :

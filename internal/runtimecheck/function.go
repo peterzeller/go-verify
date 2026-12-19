@@ -339,10 +339,15 @@ func (f *function) check(op ir.Effect, v ssa.Value, message string) {
 		return
 	}
 	x := f.observe(v)
-	if op == ir.Dereference && f.current != nil {
+	if (op == ir.Dereference || op == ir.Divide && isGoInt(v.Type()) || refCheck(op) && isRef(v.Type())) && f.current != nil {
 		f.origins[len(f.emitted)] = derefSite{fn: f.fn, ins: f.current, v: v}
 	}
 	f.site(ir.Site{Effect: op, X: x, Detail: fmt.Sprintf("%s %s (%T)", message, v.Name(), v)})
+}
+
+// refCheck holds for the nil checks of maps, functions and interfaces.
+func refCheck(op ir.Effect) bool {
+	return op == ir.Invoke || op == ir.MapStore || op == ir.Assert
 }
 
 func (f *function) err(ins ssa.Instruction, detail string) {
@@ -466,7 +471,7 @@ func (f *function) index(v, i ssa.Value) {
 		f.check(ir.Dereference, v, "nil array pointer")
 	}
 	if f.current != nil {
-		f.origins[len(f.emitted)] = derefSite{f.fn, f.current, v, i}
+		f.origins[len(f.emitted)] = derefSite{fn: f.fn, ins: f.current, v: v, index: i}
 	}
 	f.site(ir.Site{Effect: ir.Index, X: f.observe(i), Y: f.size(v, length), Detail: fmt.Sprintf("index %s[%s] (%s)", v.Name(), i.Name(), i)})
 }
@@ -486,10 +491,19 @@ func (f *function) slice(s *ssa.Slice) {
 	}
 	if s.Max != nil {
 		end := f.observe(s.Max)
+		f.sliceOrigin(s, sliceMax)
 		f.site(ir.Site{Effect: ir.SliceView, X: hi, Y: end, Z: limit, Detail: "maximum slice index in " + s.String()})
 		limit = end
 	}
+	f.sliceOrigin(s, sliceBounds)
 	f.site(ir.Site{Effect: ir.SliceView, X: lo, Y: hi, Z: limit, Detail: "invalid bounds in " + s.String()})
+}
+
+// sliceOrigin records that the next site is a check of slice expression s.
+func (f *function) sliceOrigin(s *ssa.Slice, part slicePart) {
+	if f.current != nil {
+		f.origins[len(f.emitted)] = derefSite{fn: f.fn, ins: s, v: s.X, part: part}
+	}
 }
 
 func (f *function) binary(b *ssa.BinOp) {

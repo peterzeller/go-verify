@@ -161,6 +161,14 @@ func get(x *Item) int { return *x.P }
 func main(){ x:=&Item{new(int)}; _=get(x) }
 `)
 	containsAll(t, projectOutput(t, verified, "check", "--runtime", root), "Checking 2 heap programs with Lean", "VERIFIED")
+	// Slice bounds: Lean checks low <= high <= capacity.
+	write(path, `package main
+func tail(s []int) []int { if len(s) > 0 { return s[1:len(s):len(s)] }; return s }
+func main(){ _ = tail([]int{1}) }
+`)
+	containsAll(t, projectOutput(t, verified, "check", "--runtime", root), "heap programs with Lean", "VERIFIED")
+	edit(t, path, "len(s) > 0", "len(s) >= 0")
+	containsAll(t, projectOutput(t, unproved, "check", "--runtime", root), "UNPROVED", "slice")
 }
 
 // Exercise the actual linked implementation. Apply all edits to a single

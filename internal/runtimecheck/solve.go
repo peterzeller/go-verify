@@ -313,8 +313,9 @@ func (p *project) solve() {
 		if s.Effect != ir.Publish && !facts(s.Guards).supports(s) {
 			open[i] = true
 		}
-		// Nil and index checks move to the heap model where it proves them.
-		if o, ok := p.origins[i]; ok && (s.Effect == ir.Dereference || s.Effect == ir.Index) {
+		// Nil, index and slice checks move to the heap model where it proves
+		// them.
+		if o, ok := p.origins[i]; ok && heapEffect(s.Effect) {
 			wanted[o.fn] = append(wanted[o.fn], o)
 		}
 	}
@@ -327,7 +328,7 @@ func (p *project) solve() {
 			pending = append(pending, s)
 			continue
 		}
-		if o, ok := p.origins[i]; ok && (s.Effect == ir.Dereference || s.Effect == ir.Index) && proved[o] {
+		if o, ok := p.origins[i]; ok && heapEffect(s.Effect) && proved[o] {
 			p.HeapProved++
 			continue
 		}
@@ -362,4 +363,13 @@ func (p *project) solve() {
 		}
 	}
 	p.Sites = proof
+}
+
+// heapEffect holds for the checks the heap model can discharge.
+func heapEffect(e ir.Effect) bool {
+	switch e {
+	case ir.Dereference, ir.Index, ir.SliceView, ir.Make, ir.Divide, ir.Invoke, ir.MapStore, ir.Assert:
+		return true
+	}
+	return false
 }

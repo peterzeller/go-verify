@@ -91,6 +91,7 @@ func (f *function) arrayAllocation(a *ssa.Alloc) {
 		return
 	}
 	n := ir.Literal(arr.Len())
+	f.sizeOrigin(a, stride)
 	f.site(ir.Site{Effect: ir.Make, X: n, Y: n, Key: stride, Detail: "array allocation too large"})
 }
 
@@ -161,8 +162,17 @@ func (f *function) sliceAllocation(x *ssa.MakeSlice) {
 	saved := f.path
 	size, capacity := f.observe(x.Len), f.observe(x.Cap)
 	f.makeBound(x.Cap, capacity, stride)
+	f.sizeOrigin(x, stride)
 	f.site(ir.Site{Effect: ir.Make, X: size, Y: capacity, Key: stride, Detail: "invalid slice size in " + x.String()})
 	f.path = saved
+}
+
+// sizeOrigin records that the next site checks the size of allocation
+// ins.
+func (f *function) sizeOrigin(ins ssa.Instruction, stride uint) {
+	if f.current != nil {
+		f.origins[len(f.emitted)] = derefSite{fn: f.fn, ins: ins, part: makeSize, limit: allocationLimit(maxBytes, stride)}
+	}
 }
 
 func (f *function) appendSlice(ins ssa.CallInstruction) {

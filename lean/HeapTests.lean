@@ -206,6 +206,22 @@ example : wrap (maxInt + 1) = minInt := by decide
 example : check none₀ [.const 1 maxInt, .addc 2 1 1, .derive (.lo 2 0)] = false := by decide
 example : check none₀ [.const 1 5, .addc 2 1 1, .derive (.lo 2 6)] = true := by decide
 
+-- s[lo:] needs 0 ≤ lo ≤ len(s); s[lo:hi] needs hi ≤ cap(s), which is at
+-- least len(s).
+example : check none₀ [.len 1, .const 2 0, .within 2 1] = true := by decide
+example : check none₀ [.len 1, .const 2 1, .within 2 1] = false := by decide
+example : (run empty 0 start [.len 1, .const 2 1, .within 2 1]).isSome = false := by decide
+example : check none₀ [.len 1, .above 2 1, .const 3 0, .within 3 1, .within 1 2] = true := by
+  decide
+-- The capacity bounds the length from above, never from below.
+example : check none₀ [.len 1, .above 2 1, .within 2 1] = false := by decide
+
+-- A divisor known to be non-zero passes the same check as a pointer.
+example : check none₀ [.const 1 2, .deref 1] = true := by decide
+example : check none₀ [.const 1 (-3), .deref 1] = true := by decide
+example : check none₀ [.const 1 0, .deref 1] = false := by decide
+example : (run empty 0 start [.const 1 0, .deref 1]).isSome = false := by decide
+
 open Lean in
 run_cmd do
   let axioms ← collectAxioms ``GV.Heap.sound

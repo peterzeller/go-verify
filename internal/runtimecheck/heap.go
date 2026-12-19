@@ -19,13 +19,16 @@ import (
 // the translation is trusted.
 
 // derefSite is the point of a check before instruction ins of function
-// fn: a nil check of value v, or with index set an index check of index
-// into collection v.
+// fn: a nil check of value v, with index set an index check of index
+// into collection v, or with part set a check of slice expression ins.
 type derefSite struct {
 	fn    *ssa.Function
 	ins   ssa.Instruction
 	v     ssa.Value
 	index ssa.Value
+	part  slicePart
+	// The allocation limit of a size check, in elements.
+	limit int64
 }
 
 type stepKind uint8
@@ -110,6 +113,8 @@ type heapFun struct {
 	// The length register of each slice or string value, and the int
 	// values that bear on an index check.
 	lens map[ssa.Value]uint
+	// Capacity registers of the slices whose capacity a slice check needs.
+	caps map[ssa.Value]uint
 	ints map[ssa.Value]bool
 	// A call in this function that may keep an argument. Retention
 	// elsewhere is checked per package in readOnly.
@@ -155,7 +160,7 @@ func (p *project) heapProve(fn *ssa.Function, sites []derefSite, contracts map[*
 	if !heapSupported(fn) {
 		return heapResult{}, false
 	}
-	h := &heapFun{project: p, fn: fn, regs: map[ssa.Value]uint{}, wanted: map[ssa.Instruction][]derefSite{}, contracts: contracts, lens: map[ssa.Value]uint{}, ints: map[ssa.Value]bool{}}
+	h := &heapFun{project: p, fn: fn, regs: map[ssa.Value]uint{}, wanted: map[ssa.Instruction][]derefSite{}, contracts: contracts, lens: map[ssa.Value]uint{}, caps: map[ssa.Value]uint{}, ints: map[ssa.Value]bool{}}
 	// Parameter i is register i, as GV.Heap.enter passes it.
 	for i, v := range fn.Params {
 		h.regs[v] = uint(i)
@@ -165,7 +170,7 @@ func (p *project) heapProve(fn *ssa.Function, sites []derefSite, contracts map[*
 	}
 	for _, s := range sites {
 		h.wanted[s.ins] = append(h.wanted[s.ins], s)
-		if s.index != nil {
+		if s.numeric() {
 			h.track = true
 		}
 	}
@@ -210,6 +215,19 @@ func isPointer(t types.Type) bool {
 	return ok
 }
 
+// isRef holds for maps, functions, interfaces and channels: values that
+// are nil or refer to something, without fields of the heap model.
+func isRef(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	switch t.Underlying().(type) {
+	case *types.Map, *types.Signature, *types.Interface, *types.Chan:
+		return true
+	}
+	return false
+}
+
 // reg names a pointer value, or an int value where integers are tracked.
 // Addresses of fields and elements are not values of the heap model; their
 // base is.
@@ -218,7 +236,7 @@ func (h *heapFun) reg(v ssa.Value) (uint, bool) {
 	case nil, *ssa.FieldAddr, *ssa.IndexAddr, *ssa.Const, *ssa.Global, *ssa.Function, *ssa.Builtin:
 		return 0, false
 	}
-	if !isPointer(v.Type()) && !h.ints[v] {
+	if !isPointer(v.Type()) && !isRef(v.Type()) && !h.ints[v] {
 		return 0, false
 	}
 	if r, ok := h.regs[v]; ok {
@@ -270,10 +288,17 @@ func (h *heapFun) build() {
 		}
 		for _, ins := range b.Instrs {
 			for _, site := range h.wanted[ins] {
-				if site.index != nil {
+				if site.part != noSlice {
+					h.sliceCheck(&out, site)
+				} else if site.index != nil {
 					h.bound(&out, site)
-				} else if r, ok := h.reg(site.v); ok {
-					h.add(&out, heapStep{kind: derefStep, instr: ir.HeapInstr{Op: ir.HeapDeref, Ptr: r}, site: site})
+				} else if r, ok := h.checked(&out, site.v); ok {
+					kind := derefStep
+					if site.v != nil && isGoInt(site.v.Type()) {
+						// A divisor, which integer facts may show non-zero.
+						kind = boundStep
+					}
+					h.add(&out, heapStep{kind: kind, instr: ir.HeapInstr{Op: ir.HeapDeref, Ptr: r}, site: site})
 				}
 			}
 			h.instr(&out, b, ins)
@@ -284,6 +309,21 @@ func (h *heapFun) build() {
 		blocks = append(blocks, out)
 	}
 	h.blocks = append(blocks, h.extra...)
+}
+
+// checked names the value of a nil check, or of a divisor, which may be
+// a constant.
+func (h *heapFun) checked(out *heapBlock, v ssa.Value) (uint, bool) {
+	if v != nil && isGoInt(v.Type()) {
+		return h.intReg(out, v)
+	}
+	if fn, ok := v.(*ssa.Function); ok && fn != nil {
+		// A function value is never nil.
+		r := h.temp()
+		h.add(out, plain(ir.HeapInstr{Op: ir.HeapAlloc, Dst: r}))
+		return r, true
+	}
+	return h.reg(v)
 }
 
 // common returns the call of a call instruction.
@@ -310,6 +350,13 @@ func (h *heapFun) instr(out *heapBlock, b *ssa.BasicBlock, ins ssa.Instruction) 
 	case *ssa.Alloc:
 		d, _ := h.reg(x)
 		h.add(out, plain(ir.HeapInstr{Op: ir.HeapAlloc, Dst: d, Field: allocFields(x)}))
+	case *ssa.MakeMap, *ssa.MakeClosure, *ssa.MakeInterface, *ssa.MakeChan:
+		// A new reference is never nil. It has no fields of the model.
+		if v, isValue := x.(ssa.Value); !isValue {
+			return
+		} else if d, ok := h.reg(v); ok {
+			h.add(out, plain(ir.HeapInstr{Op: ir.HeapAlloc, Dst: d}))
+		}
 	case *ssa.UnOp:
 		if d, ok := h.reg(x); ok && x.Op == token.MUL {
 			h.load(out, d, x.X)
@@ -615,7 +662,7 @@ func (h *heapFun) edge(b *ssa.BasicBlock, i int) uint {
 				continue
 			}
 			if r, ok := h.reg(e); ok {
-				move = ir.HeapInstr{Op: ir.HeapMove, Dst: t, Src: r}
+				move = ir.HeapInstr{Op: ir.HeapMove, Dst: t, Src: r, Int: h.ints[phi]}
 			} else if c, ok := e.(*ssa.Const); ok && c != nil && h.track && isGoInt(c.Type()) {
 				if n, ok := intConst(c); ok {
 					move = ir.HeapInstr{Op: ir.HeapConst, Dst: t, Num: n}
@@ -623,7 +670,7 @@ func (h *heapFun) edge(b *ssa.BasicBlock, i int) uint {
 			}
 		}
 		moves = append(moves, move)
-		finals = append(finals, ir.HeapInstr{Op: ir.HeapMove, Dst: d, Src: t})
+		finals = append(finals, ir.HeapInstr{Op: ir.HeapMove, Dst: d, Src: t, Int: h.ints[phi]})
 	}
 	if len(moves) == 0 {
 		return uint(s.Index)
@@ -720,7 +767,7 @@ func (k know) resolve(s heapStep) (ir.HeapInstr, bool) {
 			return ir.HeapInstr{Op: ir.HeapWriteCall, Dst: s.fallback}, true
 		}
 	case derefStep:
-		return i, k.nonnil(i.Ptr)
+		return i, k.allows(i)
 	case boundStep:
 		return i, k.allows(i)
 	case callStep:
@@ -813,16 +860,13 @@ func (k know) next(i ir.HeapInstr, cs map[string]know) know {
 			return k
 		}
 		k = k.forget(i.Dst)
-		numeric := false
 		for _, x := range k {
 			if x.kind < leFact && x.reg == i.Src {
 				k = k.with(x.kind, i.Dst, x.field)
 			}
-			numeric = numeric || x.kind >= leFact && x.mentions(i.Src)
 		}
-		// Lean relates every copy; the mirror keeps this only for
-		// registers it knows integer facts about.
-		if numeric {
+		// Lean relates every copy; the mirror keeps this only for ints.
+		if i.Int {
 			k = k.add(le(i.Src, i.Dst, 0), le(i.Dst, i.Src, 0))
 		}
 	default:
@@ -945,6 +989,16 @@ func (h *heapFun) entry() know {
 // emit resolves every step under the computed knowledge.
 func (h *heapFun) emit(inv []know) heapResult {
 	proved := map[derefSite]bool{}
+	// A site is proved when all of its checks are.
+	want := map[derefSite]int{}
+	hits := map[derefSite]int{}
+	for _, blk := range h.blocks {
+		for _, s := range blk.steps {
+			if s.kind == derefStep || s.kind == boundStep {
+				want[s.site]++
+			}
+		}
+	}
 	cs := h.pres()
 	r := heapResult{prog: ir.HeapProgram{Function: h.fn.String(), Params: uint(len(h.fn.Params)), Pre: h.entry().export()}}
 	stores := map[uint]bool{}
@@ -979,7 +1033,7 @@ func (h *heapFun) emit(inv []know) heapResult {
 			case s.kind == derefStep || s.kind == boundStep:
 				r.checks++
 				if s.need == nil {
-					proved[s.site] = true
+					hits[s.site]++
 				}
 			case s.kind == callStep && s.callee != nil:
 				r.calls = append(r.calls, heapCallSite{s.callee, k.restate(s.instr.Args)})
@@ -1004,6 +1058,11 @@ func (h *heapFun) emit(inv []know) heapResult {
 		}
 		r.prog.Blocks = append(r.prog.Blocks, ir.HeapBlock{Code: code, Term: blk.term})
 		r.prog.Inv = append(r.prog.Inv, inv[b].export())
+	}
+	for site, n := range hits {
+		if n == want[site] {
+			proved[site] = true
+		}
 	}
 	r.proved = proved
 	r.stores = stores
@@ -1239,8 +1298,8 @@ func (p *project) heapAssemble(results map[*ssa.Function]heapResult) map[derefSi
 
 // heapAssumptions proposes that each pointer parameter of a function is
 // non-nil when every call is a static call from a function the heap model
-// translates. Functions whose address escapes, interface methods and public
-// entry points get no assumptions. It also returns the callees of each
+// translates. Functions whose address escapes, interface methods, exported
+// methods and public entry points get no assumptions. It also returns the callees of each
 // caller and the functions that are ever deferred.
 func (p *project) heapAssumptions() (map[*ssa.Function]know, map[*ssa.Function][]*ssa.Function, map[*ssa.Function]bool) {
 	excluded := map[*ssa.Function]bool{}
@@ -1280,7 +1339,9 @@ func (p *project) heapAssumptions() (map[*ssa.Function]know, map[*ssa.Function][
 	pre := map[*ssa.Function]know{}
 	callees := map[*ssa.Function][]*ssa.Function{}
 	for _, fn := range p.order {
-		if len(called[fn]) == 0 || excluded[fn] || p.taken[fn] || p.public[fn] || len(fn.FreeVars) > 0 || !heapSupported(fn) {
+		// A library may call an exported method through an interface.
+		exported := fn.Signature.Recv() != nil && token.IsExported(fn.Name())
+		if len(called[fn]) == 0 || excluded[fn] || exported || p.taken[fn] || p.public[fn] || len(fn.FreeVars) > 0 || !heapSupported(fn) {
 			continue
 		}
 		var k know
@@ -1303,9 +1364,14 @@ func (p *project) heapAssumptions() (map[*ssa.Function]know, map[*ssa.Function][
 // facts about registers that are dead at a block entry. Lean checks the
 // smaller program; trim keeps the original unless the Go mirror accepts it.
 func trim(prog ir.HeapProgram, progs map[string]ir.HeapProgram) ir.HeapProgram {
-	out := prog
+	cs := map[string]know{}
+	for name, q := range progs {
+		cs[name] = importKnow(q.Pre)
+	}
+	small := pruneInts(prog, cs)
+	out := small
 	out.Blocks = nil
-	for _, b := range prog.Blocks {
+	for _, b := range small.Blocks {
 		out.Blocks = append(out.Blocks, ir.HeapBlock{Code: append([]ir.HeapInstr(nil), b.Code...), Term: b.Term})
 	}
 	for range len(out.Blocks) + 2 {
@@ -1314,7 +1380,7 @@ func trim(prog ir.HeapProgram, progs map[string]ir.HeapProgram) ir.HeapProgram {
 		for i, b := range out.Blocks {
 			var code []ir.HeapInstr
 			for _, x := range b.Code {
-				if x.Op != ir.HeapWriteCall && x.Op != ir.HeapCall && x.Op != ir.HeapStore && x.Op != ir.HeapDeref && !numericOp(x.Op) && !seen[x.Dst] {
+				if x.Op != ir.HeapWriteCall && x.Op != ir.HeapCall && x.Op != ir.HeapStore && x.Op != ir.HeapDeref && !numericOp(x.Op) && !x.Int && !seen[x.Dst] {
 					removed = true
 					continue
 				}
@@ -1329,9 +1395,14 @@ func trim(prog ir.HeapProgram, progs map[string]ir.HeapProgram) ir.HeapProgram {
 		}
 	}
 	live := liveIn(out.Blocks)
+	pruned := out.Inv
 	out.Inv = nil
-	for b, k := range prog.Inv {
+	for b, k := range pruned {
+		// Pruning already kept only the integer facts a check needs.
 		out.Inv = append(out.Inv, importKnow(k).filter(func(x heapFact) bool {
+			if x.kind >= leFact {
+				return true
+			}
 			for _, r := range x.regs() {
 				if !live[liveKey{b, r}] {
 					return false
@@ -1340,10 +1411,13 @@ func trim(prog ir.HeapProgram, progs map[string]ir.HeapProgram) ir.HeapProgram {
 			return true
 		}).export())
 	}
-	if !accepts(out, progs) {
-		return prog
+	if accepts(out, progs) {
+		return out
 	}
-	return out
+	if accepts(small, progs) {
+		return small
+	}
+	return prog
 }
 
 // observed returns the registers that an instruction or a branch reads.
@@ -1372,9 +1446,9 @@ func reads(x ir.HeapInstr) []uint {
 		return []uint{x.Src}
 	case ir.HeapCall:
 		return x.Args
-	case ir.HeapAddConst:
+	case ir.HeapAddConst, ir.HeapAbove:
 		return []uint{x.Ptr}
-	case ir.HeapCompare, ir.HeapBound:
+	case ir.HeapCompare, ir.HeapBound, ir.HeapWithin:
 		return []uint{x.Ptr, x.Src}
 	case ir.HeapDerive:
 		return importFact(x.Fact).regs()
@@ -1383,7 +1457,7 @@ func reads(x ir.HeapInstr) []uint {
 }
 
 func writes(x ir.HeapInstr) bool {
-	return x.Op != ir.HeapStore && x.Op != ir.HeapDeref && x.Op != ir.HeapBound && x.Op != ir.HeapDerive
+	return x.Op != ir.HeapStore && x.Op != ir.HeapDeref && x.Op != ir.HeapBound && x.Op != ir.HeapWithin && x.Op != ir.HeapDerive
 }
 
 type liveKey struct {
@@ -1504,9 +1578,14 @@ func (k know) allows(i ir.HeapInstr) bool {
 	case ir.HeapStore:
 		return k.nonnil(i.Ptr) && k.has(fullFact, i.Ptr, i.Field)
 	case ir.HeapDeref:
-		return k.nonnil(i.Ptr)
-	case ir.HeapBound:
-		return k.ents(lo(i.Ptr, 0)) && k.ents(le(i.Ptr, i.Src, 1))
+		return k.nonnil(i.Ptr) || k.ents(lo(i.Ptr, 1)) || k.ents(hi(i.Ptr, -1))
+	case ir.HeapBound, ir.HeapWithin:
+		for _, f := range checkNeeds(i) {
+			if !k.ents(f) {
+				return false
+			}
+		}
+		return true
 	case ir.HeapDerive:
 		return k.ents(importFact(i.Fact))
 	}

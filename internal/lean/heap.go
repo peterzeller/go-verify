@@ -221,6 +221,10 @@ func heapInstr(b *strings.Builder, x ir.HeapInstr, index map[string]int) error {
 		fmt.Fprintf(b, ".cmp %d %d %d %t", x.Dst, x.Ptr, x.Src, x.Strict)
 	case ir.HeapBound:
 		fmt.Fprintf(b, ".bound %d %d", x.Ptr, x.Src)
+	case ir.HeapWithin:
+		fmt.Fprintf(b, ".within %d %d", x.Ptr, x.Src)
+	case ir.HeapAbove:
+		fmt.Fprintf(b, ".above %d %d", x.Dst, x.Ptr)
 	case ir.HeapDerive:
 		b.WriteString(".derive ")
 		if err := heapFact(b, x.Fact); err != nil {

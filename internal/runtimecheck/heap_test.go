@@ -169,7 +169,7 @@ func bounds(progs []ir.HeapProgram) int {
 	for _, p := range progs {
 		for _, b := range p.Blocks {
 			for _, x := range b.Code {
-				if x.Op == ir.HeapBound {
+				if x.Op == ir.HeapBound || x.Op == ir.HeapWithin {
 					n++
 				}
 			}
@@ -211,6 +211,82 @@ func main(){ _ = last(nil) }`},
 				t.Fatalf("expected an index check in a heap program: %+v", r.Heap)
 			}
 			rejected(t, program(t, tc.unsafe), "index")
+		})
+	}
+}
+
+// Slice bounds move to the heap model too: 0 <= low <= high <= capacity,
+// or the length of a string.
+func TestHeapSlices(t *testing.T) {
+	for _, tc := range []struct{ name, safe, unsafe string }{
+		{"tail", `func tail(s []int) []int { if len(s) > 0 { return s[1:] }; return s }
+func main(){ _ = tail([]int{1}) }`,
+			`func tail(s []int) []int { if len(s) >= 0 { return s[1:] }; return s }
+func main(){ _ = tail(nil) }`},
+		{"prefix", `func head(s string, n int) string { if n >= 0 && n <= len(s) { return s[:n] }; return s }
+func main(){ _ = head("ab", 1) }`,
+			`func head(s string, n int) string { if n <= len(s) { return s[:n] }; return s }
+func main(){ _ = head("ab", -1) }`},
+		{"window", `func mid(s []int, i int) []int { if i >= 0 && i < len(s) { return s[i:len(s)] }; return nil }
+func main(){ _ = mid([]int{1}, 0) }`,
+			`func mid(s []int, i int) []int { if i >= 0 && i < len(s) { return s[i+1:i] }; return nil }
+func main(){ _ = mid([]int{1}, 0) }`},
+		{"make", `func buf(n int) []byte { if n >= 0 && n < 1024 { return make([]byte, n, 2*1024) }; return nil }
+func main(){ _ = buf(1) }`,
+			`func buf(n int) []byte { if n < 1024 { return make([]byte, n) }; return nil }
+func main(){ _ = buf(-1) }`},
+		{"divisor", `func avg(s []int) int { if len(s) > 0 { return 10 / len(s) }; return 7 % 3 }
+func main(){ _ = avg(nil) }`,
+			`func avg(s []int) int { if len(s) >= 0 { return 10 / len(s) }; return 0 }
+func main(){ _ = avg(nil) }`},
+		{"capacity", `func full(s []int) []int { return s[:len(s):len(s)] }
+func main(){ _ = full([]int{1}) }`,
+			`func full(s []int) []int { return s[:len(s):len(s)+1] }
+func main(){ _ = full([]int{1}) }`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := program(t, tc.safe)
+			solved(t, r)
+			checkHeap(t, r.Heap)
+			if r.HeapProved == 0 {
+				t.Fatalf("expected the heap model to prove a check: %+v", r.Heap)
+			}
+			rejected(t, program(t, tc.unsafe), map[bool]string{true: "divisor", false: "slice"}[tc.name == "divisor"])
+		})
+	}
+}
+
+// Maps, functions and interfaces are registers of the heap model too, so
+// their nil checks move to it.
+func TestHeapReferences(t *testing.T) {
+	for _, tc := range []struct{ name, safe, unsafe, reason string }{
+		{"map", `func put(m map[int]int) { if m != nil { m[1] = 2 } }
+func main(){ put(map[int]int{}); m := map[string]int{}; m["a"] = 1 }`,
+			`func put(m map[int]int) { if m == nil { m[1] = 2 } }
+func main(){ put(nil) }`, "nil map store"},
+		{"func", `func apply(f func() int) int { if f != nil { return f() }; return 0 }
+func main(){ _ = apply(func() int { return 1 }) }`,
+			`func apply(f func() int) int { return f() }
+func main(){ _ = apply(nil) }`, "nil function"},
+		{"interface", `type S interface{ M() }
+type T struct{}
+func (T) M() {}
+func call(s S) { if s != nil { s.M() } }
+func main(){ call(T{}) }`,
+			`type S interface{ M() }
+type T struct{}
+func (T) M() {}
+func call(s S) { s.M() }
+func main(){ call(nil) }`, "nil function or interface"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := program(t, tc.safe)
+			solved(t, r)
+			checkHeap(t, r.Heap)
+			if r.HeapProved == 0 {
+				t.Fatalf("expected the heap model to prove a check: %+v", r.Heap)
+			}
+			rejected(t, program(t, tc.unsafe), tc.reason)
 		})
 	}
 }

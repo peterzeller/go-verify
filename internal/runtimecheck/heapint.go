@@ -169,6 +169,13 @@ func (k know) nextInt(i ir.HeapInstr) know {
 		return k
 	case ir.HeapLen:
 		return k.forget(i.Dst).add(lo(i.Dst, 0), hi(i.Dst, math.MaxInt64))
+	case ir.HeapAbove:
+		ok := i.Dst != i.Ptr
+		k = k.forget(i.Dst)
+		if ok {
+			k = k.add(le(i.Ptr, i.Dst, 0))
+		}
+		return k
 	case ir.HeapCompare:
 		ok := i.Dst != i.Ptr && i.Dst != i.Src
 		k = k.forget(i.Dst)
@@ -184,7 +191,7 @@ func (k know) nextInt(i ir.HeapInstr) know {
 
 func numericOp(op ir.HeapOp) bool {
 	switch op {
-	case ir.HeapConst, ir.HeapAddConst, ir.HeapLen, ir.HeapCompare, ir.HeapBound, ir.HeapDerive:
+	case ir.HeapConst, ir.HeapAddConst, ir.HeapLen, ir.HeapAbove, ir.HeapCompare, ir.HeapBound, ir.HeapWithin, ir.HeapDerive:
 		return true
 	}
 	return false
@@ -401,6 +408,12 @@ func (h *heapFun) measured() map[ssa.Value]bool {
 			if s.index != nil {
 				need(s.v)
 			}
+			if sl, ok := s.ins.(*ssa.Slice); ok && sl != nil && s.part != noSlice {
+				need(sl.X)
+				if _, isSlice := sl.X.Type().Underlying().(*types.Slice); isSlice && h.caps[sl.X] == 0 {
+					h.caps[sl.X] = h.temp()
+				}
+			}
 		}
 	}
 	for _, b := range h.fn.Blocks {
@@ -432,6 +445,19 @@ func (h *heapFun) relevant() {
 			if s.index != nil {
 				add(s.index)
 			}
+			if s.part == noSlice && s.index == nil && s.v != nil && isGoInt(s.v.Type()) {
+				// A divisor.
+				add(s.v)
+			}
+			if sl, ok := s.ins.(*ssa.Slice); ok && sl != nil && s.part != noSlice {
+				add(sl.Low)
+				add(sl.High)
+				add(sl.Max)
+			}
+			if m, ok := s.ins.(*ssa.MakeSlice); ok && m != nil {
+				add(m.Len)
+				add(m.Cap)
+			}
 		}
 	}
 	for range len(h.fn.Blocks) + 2 {
@@ -453,7 +479,9 @@ func (h *heapFun) relevant() {
 							grew = add(x.Y) || grew
 						}
 					case token.LSS, token.LEQ, token.GTR, token.GEQ:
-						if h.ints[x.X] || h.ints[x.Y] {
+						// Lengths are related through their collection, so
+						// a comparison of one bears on a check of another.
+						if h.ints[x.X] || h.ints[x.Y] || lenCall(x.X) || lenCall(x.Y) {
 							grew = add(x.X) || grew
 							grew = add(x.Y) || grew
 						}
@@ -465,6 +493,11 @@ func (h *heapFun) relevant() {
 			break
 		}
 	}
+}
+
+func lenCall(v ssa.Value) bool {
+	c, ok := v.(*ssa.Call)
+	return ok && c != nil && isLen(&c.Call)
 }
 
 // sized holds for slices and strings, whose values have a fixed length.
@@ -490,6 +523,9 @@ func isLen(c *ssa.CallCommon) bool {
 func (h *heapFun) measure(out *heapBlock, v ssa.Value, set map[ssa.Value]bool) {
 	if r, ok := h.lens[v]; ok && set[v] {
 		h.add(out, plain(ir.HeapInstr{Op: ir.HeapLen, Dst: r}))
+		if c, ok := h.caps[v]; ok {
+			h.add(out, plain(ir.HeapInstr{Op: ir.HeapAbove, Dst: c, Ptr: r}))
+		}
 	}
 }
 
@@ -558,7 +594,7 @@ func (h *heapFun) length(out *heapBlock, d uint, c *ssa.CallCommon) bool {
 		return false
 	}
 	if r, ok := h.lens[arg]; ok {
-		h.add(out, plain(ir.HeapInstr{Op: ir.HeapMove, Dst: d, Src: r}))
+		h.add(out, plain(ir.HeapInstr{Op: ir.HeapMove, Dst: d, Src: r, Int: true}))
 		return true
 	}
 	if n, ok := arrayLen(arg.Type()); ok {
@@ -579,6 +615,115 @@ func (h *heapFun) bound(out *heapBlock, site derefSite) {
 		return
 	}
 	h.add(out, heapStep{kind: boundStep, instr: ir.HeapInstr{Op: ir.HeapBound, Ptr: i, Src: n}, site: site})
+}
+
+// slicePart says which check of a slice expression a site is.
+type slicePart uint8
+
+const (
+	noSlice slicePart = iota
+	// 0 <= low <= high <= max, or the capacity when there is no max.
+	sliceBounds
+	// high <= max <= the capacity, in a three-index slice.
+	sliceMax
+	// 0 <= len <= cap <= limit, of make or an array allocation.
+	makeSize
+)
+
+func (s derefSite) numeric() bool {
+	return s.index != nil || s.part != noSlice || s.v != nil && isGoInt(s.v.Type())
+}
+
+// sliceCheck adds the two ordering checks of a slice site. A missing low
+// bound is zero, a missing high bound the length and a missing maximum
+// the capacity.
+func (h *heapFun) sliceCheck(out *heapBlock, site derefSite) {
+	if site.part == makeSize {
+		h.sizeCheck(out, site)
+		return
+	}
+	sl, ok := site.ins.(*ssa.Slice)
+	if !ok || sl == nil {
+		return
+	}
+	low, high, max := sl.Low, sl.High, sl.Max
+	if site.part == sliceMax {
+		if high == nil || max == nil {
+			return
+		}
+		low, high, max = high, max, nil
+	}
+	var a, b, c uint
+	if low == nil {
+		a = h.temp()
+		h.add(out, plain(ir.HeapInstr{Op: ir.HeapConst, Dst: a}))
+	} else if a, ok = h.intReg(out, low); !ok {
+		return
+	}
+	if high == nil {
+		b, ok = h.size(out, sl.X)
+	} else {
+		b, ok = h.intReg(out, high)
+	}
+	if !ok {
+		return
+	}
+	if max != nil {
+		c, ok = h.intReg(out, max)
+	} else {
+		c, ok = h.limit(out, sl.X)
+	}
+	if !ok {
+		return
+	}
+	h.add(out, heapStep{kind: boundStep, instr: ir.HeapInstr{Op: ir.HeapWithin, Ptr: a, Src: b}, site: site})
+	h.add(out, heapStep{kind: boundStep, instr: ir.HeapInstr{Op: ir.HeapWithin, Ptr: b, Src: c}, site: site})
+}
+
+// sizeCheck adds the checks 0 <= len <= cap and cap <= limit of a make
+// or of an array allocation, whose length and capacity are constant.
+func (h *heapFun) sizeCheck(out *heapBlock, site derefSite) {
+	var a, b uint
+	ok := true
+	switch x := site.ins.(type) {
+	case *ssa.MakeSlice:
+		if x == nil {
+			return
+		}
+		if a, ok = h.intReg(out, x.Len); !ok {
+			return
+		}
+		if b, ok = h.intReg(out, x.Cap); !ok {
+			return
+		}
+	case *ssa.Alloc:
+		n, isArray := arrayLen(x.Type())
+		if !isArray {
+			return
+		}
+		a = h.temp()
+		h.add(out, plain(ir.HeapInstr{Op: ir.HeapConst, Dst: a, Num: n}))
+		b = a
+	default:
+		return
+	}
+	c := h.temp()
+	h.add(out, plain(ir.HeapInstr{Op: ir.HeapConst, Dst: c, Num: site.limit}))
+	h.add(out, heapStep{kind: boundStep, instr: ir.HeapInstr{Op: ir.HeapWithin, Ptr: a, Src: b}, site: site})
+	h.add(out, heapStep{kind: boundStep, instr: ir.HeapInstr{Op: ir.HeapWithin, Ptr: b, Src: c}, site: site})
+}
+
+// limit names the largest high bound of a slice expression on v: the
+// capacity of a slice and the length of a string or array.
+func (h *heapFun) limit(out *heapBlock, v ssa.Value) (uint, bool) {
+	if v == nil {
+		return 0, false
+	}
+	if _, isSlice := v.Type().Underlying().(*types.Slice); isSlice {
+		c, ok := h.caps[v]
+		return c, ok
+	}
+	return h.size(out, v)
 }
 
 // arith translates an int addition or subtraction of a constant.
@@ -640,8 +785,17 @@ func (h *heapFun) compare(out *heapBlock, cond ssa.Value) (uint, bool) {
 // finds it. It returns nothing when the check needs nothing more or
 // cannot be shown.
 func (k know) proveBound(i ir.HeapInstr) []ir.HeapInstr {
+	if i.Op == ir.HeapDeref {
+		// A non-zero divisor: positive or negative.
+		for _, f := range []heapFact{lo(i.Ptr, 1), hi(i.Ptr, -1)} {
+			if ds, ok := k.prove(f); ok {
+				return ds
+			}
+		}
+		return nil
+	}
 	var out []ir.HeapInstr
-	for _, f := range []heapFact{lo(i.Ptr, 0), le(i.Ptr, i.Src, 1)} {
+	for _, f := range checkNeeds(i) {
 		ds, ok := k.prove(f)
 		if !ok {
 			return nil
@@ -652,6 +806,17 @@ func (k know) proveBound(i ir.HeapInstr) []ir.HeapInstr {
 		}
 	}
 	return out
+}
+
+// checkNeeds lists the facts an index or slice check needs.
+func checkNeeds(i ir.HeapInstr) []heapFact {
+	switch i.Op {
+	case ir.HeapBound:
+		return []heapFact{lo(i.Ptr, 0), le(i.Ptr, i.Src, 1)}
+	case ir.HeapWithin:
+		return []heapFact{lo(i.Ptr, 0), le(i.Ptr, i.Src, 0)}
+	}
+	return nil
 }
 
 // prove searches for derivations that end in f, each one step of
@@ -717,4 +882,187 @@ func (k know) middle(f, x heapFact) (heapFact, bool) {
 		return hi(x.other, c), ok
 	}
 	return heapFact{}, false
+}
+
+// why returns facts of k that GV.Heap.ents uses to give f, as ents
+// finds them.
+func (k know) why(f heapFact) []heapFact {
+	for _, x := range k {
+		switch f.kind {
+		case loFact:
+			if x.kind == loFact && x.reg == f.reg && f.num <= x.num {
+				return []heapFact{x}
+			}
+			if x.kind == leFact && x.other == f.reg {
+				for _, y := range k {
+					if s, ok := sum(y.num, x.num); ok && y.kind == loFact && y.reg == x.reg && f.num <= s {
+						return []heapFact{x, y}
+					}
+				}
+			}
+		case hiFact:
+			if x.kind == hiFact && x.reg == f.reg && x.num <= f.num {
+				return []heapFact{x}
+			}
+			if x.kind == leFact && x.reg == f.reg {
+				for _, y := range k {
+					if d, ok := sum(y.num, -x.num); ok && x.num != math.MinInt64 && y.kind == hiFact && y.reg == x.other && d <= f.num {
+						return []heapFact{x, y}
+					}
+				}
+			}
+		case leFact:
+			if x.kind == leFact && x.reg == f.reg {
+				if x.other == f.other && f.num <= x.num {
+					return []heapFact{x}
+				}
+				for _, y := range k {
+					if s, ok := sum(x.num, y.num); ok && y.kind == leFact && y.reg == x.other && y.other == f.other && f.num <= s {
+						return []heapFact{x, y}
+					}
+				}
+			}
+			if x.kind == hiFact && x.reg == f.reg {
+				for _, y := range k {
+					if s, ok := sum(x.num, f.num); ok && y.kind == loFact && y.reg == f.other && s <= y.num {
+						return []heapFact{x, y}
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// edgeFact is the fact a branch on a comparison adds on edge j.
+func edgeFact(x heapFact, j int) heapFact {
+	switch {
+	case j == 0 && x.strict:
+		return le(x.reg, x.other, 1)
+	case j == 0:
+		return le(x.reg, x.other, 0)
+	case x.strict:
+		return le(x.other, x.reg, 0)
+	}
+	return le(x.other, x.reg, 1)
+}
+
+// pruneInts keeps only the integer facts that some check depends on: the
+// facts an index check uses, the premises of an addition whose result
+// facts are needed and of each needed derivation, back to the invariants
+// that carry them. Other derivations are dropped and the invariants lose
+// their other integer facts. Pointer facts are left as they are.
+func pruneInts(p ir.HeapProgram, cs map[string]know) ir.HeapProgram {
+	n := len(p.Blocks)
+	if len(p.Inv) != n {
+		return p
+	}
+	need := make([]map[heapFact]bool, n)
+	for b := range need {
+		need[b] = map[heapFact]bool{}
+	}
+	kept := map[[2]int]bool{}
+	for range 2*n + 2 {
+		changed := false
+		for b := n - 1; b >= 0; b-- {
+			blk := guard.At(p.Blocks, b)
+			ks := []know{importKnow(guard.At(p.Inv, b))}
+			for _, x := range blk.Code {
+				ks = append(ks, guard.At(ks, len(ks)-1).next(x, cs))
+			}
+			end := guard.At(ks, len(ks)-1)
+			wanted := map[heapFact]bool{}
+			for j, s := range targets(blk.Term) {
+				if s < 0 || s >= n {
+					continue
+				}
+				for f := range guard.At(need, s) {
+					if slices.Contains(end, f) {
+						wanted[f] = true
+						continue
+					}
+					for _, x := range end {
+						if blk.Term.Kind == ir.HeapBranch && x.kind == testFact && x.field == blk.Term.C && edgeFact(x, j) == f {
+							wanted[x] = true
+						}
+					}
+				}
+			}
+			for j := range blk.Code {
+				i := len(blk.Code) - 1 - j
+				x := guard.At(blk.Code, i)
+				k := guard.At(ks, i)
+				use := func(f heapFact) {
+					for _, w := range k.why(f) {
+						wanted[w] = true
+					}
+				}
+				switch x.Op {
+				case ir.HeapDerive:
+					f := importFact(x.Fact)
+					if wanted[f] && !slices.Contains(k, f) {
+						delete(wanted, f)
+						kept[[2]int{b, i}] = true
+						use(f)
+					}
+					continue
+				case ir.HeapBound, ir.HeapWithin:
+					for _, f := range checkNeeds(x) {
+						use(f)
+					}
+					continue
+				case ir.HeapDeref:
+					if !k.nonnil(x.Ptr) {
+						if f := lo(x.Ptr, 1); k.ents(f) {
+							use(f)
+						} else {
+							use(hi(x.Ptr, -1))
+						}
+					}
+					continue
+				case ir.HeapAddConst:
+					if wanted[le(x.Ptr, x.Dst, x.Num)] || wanted[le(x.Dst, x.Ptr, -x.Num)] {
+						use(lo(x.Ptr, shifted(math.MinInt64, x.Num)))
+						use(hi(x.Ptr, shifted(math.MaxInt64, x.Num)))
+					}
+				}
+				if writes(x) {
+					for f := range wanted {
+						if f.kind >= leFact && f.mentions(x.Dst) {
+							delete(wanted, f)
+						}
+					}
+				}
+			}
+			entry := guard.At(ks, 0)
+			nb := guard.At(need, b)
+			if nb == nil {
+				continue
+			}
+			for f := range wanted {
+				if f.kind >= leFact && !nb[f] && slices.Contains(entry, f) {
+					nb[f] = true
+					changed = true
+				}
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+	out := p
+	out.Blocks = nil
+	out.Inv = nil
+	for b, blk := range p.Blocks {
+		var code []ir.HeapInstr
+		for i, x := range blk.Code {
+			if x.Op != ir.HeapDerive || kept[[2]int{b, i}] {
+				code = append(code, x)
+			}
+		}
+		out.Blocks = append(out.Blocks, ir.HeapBlock{Code: code, Term: blk.Term})
+		inv := importKnow(guard.At(p.Inv, b)).filter(func(x heapFact) bool { return x.kind < leFact || guard.At(need, b)[x] })
+		out.Inv = append(out.Inv, inv.export())
+	}
+	return out
 }

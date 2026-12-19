@@ -22,6 +22,8 @@ const (
 	HeapLen                     // Dst := an arbitrary length, 0 to the largest int
 	HeapCompare                 // Dst := 1 when Ptr < Src (Strict) or Ptr <= Src, else 0
 	HeapBound                   // fault unless 0 <= Ptr < Src
+	HeapWithin                  // fault unless 0 <= Ptr <= Src
+	HeapAbove                   // Dst := an arbitrary int at least Ptr
 	HeapDerive                  // adds Fact, which follows from what is known
 )
 
@@ -51,6 +53,9 @@ type HeapInstr struct {
 	Num    int64
 	Strict bool
 	Fact   HeapFact
+	// A move of an int register. Lean relates every copy; the translator
+	// tracks the relation only for ints. Lean ignores the flag.
+	Int bool
 }
 
 type HeapTermKind uint8
