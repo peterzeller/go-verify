@@ -62,8 +62,12 @@ func main(){ r:=&R{}; _=keep(r); r.P=new(int); _=json.Valid(nil); _=*r.P }`), "n
 // runs from its knowledge and every edge establishes its target's.
 func checkHeap(t *testing.T, progs []ir.HeapProgram) {
 	t.Helper()
+	byName := map[string]ir.HeapProgram{}
 	for _, p := range progs {
-		if !accepts(p) {
+		byName[p.Function] = p
+	}
+	for _, p := range progs {
+		if !accepts(p, byName) {
 			t.Fatalf("%s: rejected heap program %+v", p.Function, p)
 		}
 	}
@@ -78,7 +82,7 @@ func main(){ q:=new(int); *q=1; _=get(q) }`)
 	found := false
 	for _, p := range r.Heap {
 		if strings.HasSuffix(p.Function, ".get") {
-			found = len(p.Pre) == 1 && p.Params == 1
+			found = len(p.Pre.NonNil) == 1 && p.Params == 1
 		}
 	}
 	if !found || r.HeapProved != 2 {
@@ -105,4 +109,56 @@ func pass(q *int) int { return get(q) }
 func main(){ _=pass(new(int)) }`)
 	solved(t, r)
 	checkHeap(t, r.Heap)
+}
+
+// A precise callee writes only fields it is lent in full, so a call keeps
+// the caller's other facts, and the callee may rely on the facts that
+// every call lends.
+func TestHeapPreciseContracts(t *testing.T) {
+	// An empty Item elsewhere keeps the type-wide field facts unknown.
+	const item = "type Item struct{ P, Q *int }\nvar empty = &Item{}\n"
+	for _, tc := range []struct{ name, safe, unsafe string }{
+		{"other field", `func touch(x *Item) { x.Q = nil }
+func main(){ x:=&Item{P: new(int)}; touch(x); _=*x.P }`,
+			`func touch(x *Item) { x.P = nil }
+func main(){ x:=&Item{P: new(int)}; touch(x); _=*x.P }`},
+		{"lent fact", `func get(x *Item) int { return *x.P }
+func main(){ x:=&Item{P: new(int)}; _=get(x); y:=&Item{P: new(int)}; _=get(y) }`,
+			`func get(x *Item) int { return *x.P }
+func main(){ x:=&Item{P: new(int)}; _=get(x); _=get(&Item{}) }`},
+		{"nested", `func touch(x *Item) { x.Q = nil }
+func outer(x *Item) { touch(x) }
+func main(){ x:=&Item{P: new(int)}; outer(x); _=*x.P }`,
+			`func touch(x *Item) { x.P = nil }
+func outer(x *Item) { touch(x) }
+func main(){ x:=&Item{P: new(int)}; outer(x); _=*x.P }`},
+		{"result", `func make() *Item { return &Item{P: new(int)} }
+func main(){ x:=make(); if x != nil { _=*x } }`,
+			`func make() *Item { return nil }
+func main(){ x:=make(); _=*x }`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := program(t, item+tc.safe)
+			solved(t, r)
+			checkHeap(t, r.Heap)
+			calls := 0
+			for _, p := range r.Heap {
+				for _, b := range p.Blocks {
+					for _, x := range b.Code {
+						if x.Op == ir.HeapCall {
+							calls++
+						}
+					}
+				}
+			}
+			if calls == 0 && tc.name != "result" {
+				t.Fatalf("expected a call under a contract: %+v", r.Heap)
+			}
+			rejected(t, program(t, item+tc.unsafe), "nil load")
+		})
+	}
+	// A callee that may write anything keeps only non-nil parameters.
+	rejected(t, program(t, `import "encoding/json"
+`+item+`func touch(x *Item) { _=json.Unmarshal(nil, x) }
+func main(){ x:=&Item{P: new(int)}; touch(x); _=*x.P }`), "nil load")
 }

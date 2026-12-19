@@ -14,12 +14,17 @@ func HeapModule(i int) string {
 	return "HeapProject" + strconv.Itoa(i)
 }
 
-// Heap renders the heap programs as independent modules that prove each
-// of them faultless with GV.Heap.programSound, and a separate audit module
-// that restates every claim and checks the axioms it depends on.
+// Heap renders the heap programs as independent modules and a separate
+// audit module that restates every claim and checks its axioms. Programs
+// that call each other under contracts form one component, which
+// GV.Heap.programSound proves faultless as a whole.
 func Heap(progs []ir.HeapProgram, parts int) ([]string, string, error) {
-	if parts > len(progs) {
-		parts = len(progs)
+	groups, err := heapComponents(progs)
+	if err != nil {
+		return nil, "", err
+	}
+	if parts > len(groups) {
+		parts = len(groups)
 	}
 	var bs []*strings.Builder
 	var a strings.Builder
@@ -34,47 +39,30 @@ func Heap(progs []ir.HeapProgram, parts int) ([]string, string, error) {
 	}
 	a.WriteString("open GV.Heap\nset_option maxRecDepth 100000\n")
 	var claims, proofs []string
-	for n, p := range progs {
+	for n, group := range groups {
 		b := guard.At(bs, n%len(bs))
-		if len(p.Blocks) != len(p.Inv) || len(p.Blocks) == 0 {
-			return nil, "", fmt.Errorf("heap program %s: %d blocks, %d invariants", p.Function, len(p.Blocks), len(p.Inv))
+		index := map[string]int{}
+		for i, p := range group {
+			index[p.Function] = i
 		}
 		name := "heap" + strconv.Itoa(n)
-		fmt.Fprintf(b, "\n-- %s\ndef %s : Prog := [", strings.ReplaceAll(p.Function, "\n", " "), name)
-		for i, blk := range p.Blocks {
-			if i != 0 {
-				b.WriteString(",")
-			}
-			b.WriteString("\n  ⟨[")
-			for j, x := range blk.Code {
-				if j != 0 {
-					b.WriteString(", ")
-				}
-				if err := heapInstr(b, x); err != nil {
-					return nil, "", err
-				}
-			}
-			b.WriteString("], ")
-			if err := heapTerm(b, blk.Term); err != nil {
+		var defs, invs, contracts []string
+		for i, p := range group {
+			def := name + "_" + strconv.Itoa(i)
+			if err := heapProgram(b, def, p, index); err != nil {
 				return nil, "", err
 			}
-			b.WriteString("⟩")
+			defs = append(defs, def)
+			invs = append(invs, def+"_inv")
+			var c strings.Builder
+			fmt.Fprintf(&c, "⟨%d, ", p.Params)
+			heapKnow(&c, p.Pre)
+			c.WriteString(", none₀⟩")
+			contracts = append(contracts, c.String())
 		}
-		fmt.Fprintf(b, "]\ndef %s_inv : List Know := [", name)
-		for i, k := range p.Inv {
-			if i != 0 {
-				b.WriteString(",")
-			}
-			b.WriteString("\n  ")
-			heapKnow(b, k)
-		}
-		var pre []string
-		for _, r := range p.Pre {
-			pre = append(pre, strconv.FormatUint(uint64(r), 10))
-		}
-		contract := fmt.Sprintf("[⟨%d, ⟨[%s], [], [], []⟩, none₀⟩]", p.Params, strings.Join(pre, ", "))
-		fmt.Fprintf(b, "]\ntheorem %s_ok : Faultless [%s] %s :=\n  programSound (invs := [%s_inv]) (by decide)\n", name, name, contract, name)
-		claims = append(claims, fmt.Sprintf("Faultless [%s] %s", name, contract))
+		claim := fmt.Sprintf("Faultless [%s] [%s]", strings.Join(defs, ", "), strings.Join(contracts, ", "))
+		fmt.Fprintf(b, "theorem %s_ok : %s :=\n  programSound (invs := [%s]) (by decide)\n", name, claim, strings.Join(invs, ", "))
+		claims = append(claims, claim)
 		proofs = append(proofs, name+"_ok")
 	}
 	// One claim restates every program, so the audit walks the shared
@@ -99,7 +87,99 @@ run_cmd do
 	return out, a.String(), nil
 }
 
-func heapInstr(b *strings.Builder, x ir.HeapInstr) error {
+// heapComponents groups the programs that call each other, keeping the
+// order of their first member.
+func heapComponents(progs []ir.HeapProgram) ([][]ir.HeapProgram, error) {
+	at := map[string]int{}
+	for i, p := range progs {
+		if _, ok := at[p.Function]; ok {
+			return nil, fmt.Errorf("heap program %s appears twice", p.Function)
+		}
+		at[p.Function] = i
+	}
+	root := make([]int, len(progs))
+	for i := range root {
+		root[i] = i
+	}
+	find := func(i int) int {
+		for range len(root) {
+			if i < 0 || i >= len(root) || root[i] == i {
+				break
+			}
+			i = root[i]
+		}
+		return i
+	}
+	for i, p := range progs {
+		for _, b := range p.Blocks {
+			for _, x := range b.Code {
+				if x.Op != ir.HeapCall {
+					continue
+				}
+				j, ok := at[x.Target]
+				if !ok {
+					return nil, fmt.Errorf("heap program %s calls missing %s", p.Function, x.Target)
+				}
+				if ri, rj := find(i), find(j); ri != rj && rj >= 0 && rj < len(root) {
+					root[rj] = ri
+				}
+			}
+		}
+	}
+	group := map[int]int{}
+	var out [][]ir.HeapProgram
+	for i, p := range progs {
+		r := find(i)
+		g, ok := group[r]
+		if !ok {
+			g = len(out)
+			group[r] = g
+			out = append(out, nil)
+		}
+		if g >= 0 && g < len(out) {
+			out[g] = append(out[g], p)
+		}
+	}
+	return out, nil
+}
+
+func heapProgram(b *strings.Builder, def string, p ir.HeapProgram, index map[string]int) error {
+	if len(p.Blocks) != len(p.Inv) || len(p.Blocks) == 0 {
+		return fmt.Errorf("heap program %s: %d blocks, %d invariants", p.Function, len(p.Blocks), len(p.Inv))
+	}
+	fmt.Fprintf(b, "\n-- %s\ndef %s : Prog := [", strings.ReplaceAll(p.Function, "\n", " "), def)
+	for i, blk := range p.Blocks {
+		if i != 0 {
+			b.WriteString(",")
+		}
+		b.WriteString("\n  ⟨[")
+		for j, x := range blk.Code {
+			if j != 0 {
+				b.WriteString(", ")
+			}
+			if err := heapInstr(b, x, index); err != nil {
+				return err
+			}
+		}
+		b.WriteString("], ")
+		if err := heapTerm(b, blk.Term); err != nil {
+			return err
+		}
+		b.WriteString("⟩")
+	}
+	fmt.Fprintf(b, "]\ndef %s_inv : List Know := [", def)
+	for i, k := range p.Inv {
+		if i != 0 {
+			b.WriteString(",")
+		}
+		b.WriteString("\n  ")
+		heapKnow(b, k)
+	}
+	b.WriteString("]\n")
+	return nil
+}
+
+func heapInstr(b *strings.Builder, x ir.HeapInstr, index map[string]int) error {
 	switch x.Op {
 	case ir.HeapAlloc:
 		fmt.Fprintf(b, ".alloc %d %d", x.Dst, x.Field)
@@ -117,6 +197,16 @@ func heapInstr(b *strings.Builder, x ir.HeapInstr) error {
 		fmt.Fprintf(b, ".writeCall %d", x.Dst)
 	case ir.HeapMove:
 		fmt.Fprintf(b, ".move %d %d", x.Dst, x.Src)
+	case ir.HeapCall:
+		g, ok := index[x.Target]
+		if !ok {
+			return fmt.Errorf("heap call of missing %s", x.Target)
+		}
+		var args []string
+		for _, a := range x.Args {
+			args = append(args, strconv.FormatUint(uint64(a), 10))
+		}
+		fmt.Fprintf(b, ".call %d %d [%s]", x.Dst, g, strings.Join(args, ", "))
 	default:
 		return fmt.Errorf("unknown heap instruction %d", x.Op)
 	}
@@ -130,7 +220,7 @@ func heapTerm(b *strings.Builder, t ir.HeapTerm) error {
 	case ir.HeapBranch:
 		fmt.Fprintf(b, ".branch %d %d %d", t.C, t.Yes, t.No)
 	case ir.HeapReturn:
-		b.WriteString(".ret 0")
+		fmt.Fprintf(b, ".ret %d", t.C)
 	default:
 		return fmt.Errorf("unknown heap terminator %d", t.Kind)
 	}

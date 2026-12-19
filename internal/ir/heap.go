@@ -16,11 +16,15 @@ const (
 	HeapReadCall                // a call that writes nothing; Dst := arbitrary
 	HeapWriteCall               // a call that may write anything held in full
 	HeapMove                    // Dst := Src
+	HeapCall                    // Dst := Target(Args...) under its contract
 )
 
 type HeapInstr struct {
 	Op                   HeapOp
 	Dst, Ptr, Field, Src uint
+	// The callee of a call, by HeapProgram.Function, and its arguments.
+	Target string
+	Args   []uint
 }
 
 type HeapTermKind uint8
@@ -32,6 +36,7 @@ const (
 )
 
 // HeapTerm ends a block. A branch goes to Yes when register C is non-nil.
+// A return passes register C to the caller.
 type HeapTerm struct {
 	Kind       HeapTermKind
 	C, Yes, No uint
@@ -54,12 +59,13 @@ type HeapKnow struct {
 	Read, Full, Filled []HeapLoc
 }
 
-// HeapProgram is one function. Parameter i is register i, and Pre lists
-// the parameters it may assume non-nil; every call checks them.
+// HeapProgram is one function. Parameter i is register i. Pre is its
+// contract: what it may assume about its parameters and the shares of
+// their fields that a call lends. Every call checks it.
 type HeapProgram struct {
 	Function string
 	Params   uint
-	Pre      []uint
+	Pre      HeapKnow
 	Blocks   []HeapBlock
 	Inv      []HeapKnow
 }
