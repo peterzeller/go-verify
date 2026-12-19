@@ -104,8 +104,16 @@ func TestSelfVerification(t *testing.T) {
 		return
 	}
 	out := projectOutput(t, conditional, "check", "--runtime", "--list", ".", "./internal/...")
+	// Keep the full set of free contracts visible in verbose CI logs.
+	t.Log(out)
 	containsAll(t, out, fmt.Sprintf("declarations=%d", decls), "unsupported=0 open=0", "Lean checked the runtime model", "CONDITIONAL")
-	if strings.Count(out, "Selected ") != len(r.Selected) || strings.Count(out, "Assumes external ") != len(r.Free) {
+	var assumptions []string
+	for _, line := range strings.Split(out, "\n") {
+		if name, ok := strings.CutPrefix(line, "Assumes external "); ok {
+			assumptions = append(assumptions, name)
+		}
+	}
+	if strings.Count(out, "Selected ") != len(r.Selected) || !slices.Equal(assumptions, r.Free) {
 		t.Fatal("incomplete CLI report")
 	}
 }

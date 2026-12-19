@@ -67,7 +67,7 @@ jobs:
           buffers='Test(AllocationProofs|OwnershipProofs|UnsafeValues|ProofSurvivesGoEdits)'
           execution='Test(DifferentialExamples|ValueExamples)'
           control='Test(ParserAdvanceProofs|FlowProofs|EndToEnd|ExternalProofs|LakeProject)'
-          runtime='Test(SelfVerification|RuntimeProofs)'
+          runtime='Test(SelfVerification|Runtime(Proofs|Mutations|MissingPackage|Input))'
           case "$SUITE" in
             buffers)   filter=(-run "^$buffers$") ;;
             execution) filter=(-run "^$execution$") ;;
