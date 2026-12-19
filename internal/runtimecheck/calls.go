@@ -87,22 +87,13 @@ func (f *function) call(ins ssa.CallInstruction) {
 		return
 	}
 	f.check(ir.Invoke, value, "nil function or interface")
-	if method := c.Method; method != nil {
-		for _, fn := range f.order {
-			if fn.Signature.Recv() != nil && fn.Name() == method.Name() && types.Identical(fn.Signature, c.Signature()) {
-				// An interface value may contain a typed nil. Unknown
-				// receivers cannot satisfy a non-nil requirement by boxing.
-				f.activate(fn, nil)
-			}
-		}
-		if !f.local[method.Pkg()] {
-			f.foreign(ins)
-		}
+	if c.IsInvoke() {
+		f.invoke(ins)
 		return
 	}
 	if param, ok := c.Value.(*ssa.Parameter); ok && len(f.borrowed[param]) > 0 {
 		for _, fn := range f.borrowed[param] {
-			f.bindCall(guard.Ptr(fn), c.Args)
+			f.bindCall(guard.Ptr(fn), c.Args, 0)
 		}
 		return
 	}
@@ -156,7 +147,7 @@ func (f *function) activate(target *ssa.Function, args []ssa.Value) {
 		return
 	}
 	f.site(ir.Site{Effect: ir.Activate, Key: f.entries[target], Detail: "recursive call to " + target.String()})
-	f.bindCall(target, args)
+	f.bindCall(target, args, 0)
 	for i, v := range target.Params {
 		if len(f.borrowed[v]) > 0 && i < len(args) {
 			if child := f.literal(args[i]); child != nil {
@@ -165,13 +156,13 @@ func (f *function) activate(target *ssa.Function, args []ssa.Value) {
 		}
 	}
 }
-func (f *function) bindCall(target *ssa.Function, args []ssa.Value) {
+func (f *function) bindCall(target *ssa.Function, args []ssa.Value, start int) {
 	f.propagate(target)
 	for i, v := range target.Params {
-		if nullable(v.Type()) {
+		if i >= start && nullable(v.Type()) {
 			actual := zero
-			if i < len(args) {
-				actual = f.observe(args[i])
+			if j := i - start; j >= 0 && j < len(args) {
+				actual = f.observe(args[j])
 			}
 			f.publish(slot{argument, target, i}, actual, "parameter of "+target.String())
 		}
@@ -246,6 +237,8 @@ func (f *function) builtin(ins ssa.CallInstruction, name string) {
 	c := ins.Common()
 	switch name {
 	case "len", "cap", "min", "max", "real", "imag", "complex", "recover", "clear", "copy", "append", "print", "println":
+	case "ssa:wrapnilchk":
+		f.check(ir.Dereference, guard.At(c.Args, 0), "nil implicit value receiver")
 	case "delete":
 		f.key(guard.At(c.Args, 1))
 	default:
@@ -265,7 +258,9 @@ func (f *function) foreign(ins ssa.CallInstruction) {
 		}
 	}
 	f.site(ir.Site{Effect: ir.Foreign, Key: f.external(name)})
-	f.outputs(ins, nil, true)
+	if f.libraryResults(ins.Common()) {
+		f.outputs(ins, nil, true)
+	}
 }
 
 func (f *function) outputs(ins ssa.CallInstruction, target *ssa.Function, external bool) {
@@ -324,7 +319,7 @@ func (f *function) libraryValue(v ssa.Value, name string, index int) {
 		"golang.org/x/tools/go/ssa.register.Block",
 		"go/ast.Preorder", "maps.Keys", "slices.Backward", "slices.Chunk", "go/types.Tuple.Variables",
 		"go/types.Struct.Fields", "sync.OnceValue", "go/token.NewFileSet", "go/token.FileSet.AddFile",
-		"go/types.NewPackage", "go/types.NewSignatureType", "go/types.NewVar", "go/types.NewStruct",
+		"go/types.NewFunc", "go/types.NewMethodSet", "go/types.NewPackage", "go/types.NewSignatureType", "go/types.NewVar", "go/types.NewStruct",
 		"go/types.NewPointer", "go/types.NewField", "go/types.Type.Underlying", "go/types.Object.Type",
 		"go/types.Tuple.At", "go/types.Struct.Field", "go/types.Pointer.Elem", "go/types.Slice.Elem",
 		"go/types.Map.Key", "go/types.Map.Elem", "go/types.Package.Scope", "go/types.Selection.Obj",

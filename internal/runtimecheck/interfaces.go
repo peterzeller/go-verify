@@ -41,6 +41,9 @@ func (p *project) inspectBox(x *ssa.MakeInterface) {
 }
 
 func (f *function) box(x *ssa.MakeInterface) {
+	for _, method := range f.receivers[x] {
+		f.publish(slot{argument, method, 0}, f.observe(x.X), "interface receiver")
+	}
 	if origin := f.boxes[nodeName(x.X.Type())]; origin != nil {
 		f.publish(slot{payload, origin, 0}, f.observe(x.X), "interface payload")
 	}

@@ -5,6 +5,7 @@ package guard
 
 import (
 	"fmt"
+	"reflect"
 	"runtime"
 )
 
@@ -31,7 +32,7 @@ func Depth() {
 
 func Ptr[T any](p *T) *T {
 	if p == nil {
-		Reject("missing %T", p)
+		Reject("missing %s", reflect.TypeFor[*T]())
 	}
 	return p
 }
@@ -51,7 +52,7 @@ func At[T any](xs []T, i int) T {
 func As[T any](x any) T {
 	v, ok := x.(T)
 	if !ok {
-		Reject("unexpected %T, expected %T", x, v)
+		Reject("unexpected %T, expected %s", x, reflect.TypeFor[T]())
 	}
 	return v
 }

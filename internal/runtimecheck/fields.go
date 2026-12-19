@@ -84,6 +84,10 @@ func (p *project) fields() {
 		if p.fabricated[n] || exposed[n] || len(instances) == 0 {
 			continue
 		}
+		seed := instances[0]
+		if seed == nil {
+			continue
+		}
 		st, ok := n.Underlying().(*types.Struct)
 		if !ok {
 			continue
@@ -95,13 +99,13 @@ func (p *project) fields() {
 			}
 			initialized := true
 			for _, a := range instances {
-				if !initializedBeforeUse(a, i) {
+				if a == nil || !initializedBeforeUse(a, i) {
 					initialized = false
 					break
 				}
 			}
 			if initialized {
-				p.members[key] = slot{member, instances[0], i}
+				p.members[key] = slot{member, seed, i}
 			}
 		}
 	}

@@ -21,6 +21,7 @@ import (
 
 type Report struct {
 	Packages, Files, Declarations, Closures, Initializers, Loops int
+	Generated                                                    int
 	Selected, Entries                                            []string
 	Sites                                                        []ir.Site
 	Free                                                         []string
@@ -28,6 +29,7 @@ type Report struct {
 }
 
 type project struct {
+	*dispatch
 	*sequences
 	*metadata
 	counters map[*types.Named]*counter
@@ -62,7 +64,7 @@ func Analyze(pkgs []*packages.Package) Report {
 		libraries: map[string]uint{}, diagnostics: map[*types.TypeName]bool{}, externalHooks: map[*types.TypeName]bool{},
 		slots: map[slot]uint{}, stops: map[*ssa.Function]bool{}, depth: map[*ssa.Function]uint{},
 		counters: map[*types.Named]*counter{}, borrowed: map[*ssa.Parameter][]*ssa.Function{},
-		metadata: newMetadata(), cells: newCells(), sequences: newSequences(),
+		dispatch: newDispatch(), metadata: newMetadata(), cells: newCells(), sequences: newSequences(),
 	}
 	if len(pkgs) == 0 {
 		p.Unsupported = append(p.Unsupported, "no packages")
@@ -86,11 +88,12 @@ func Analyze(pkgs []*packages.Package) Report {
 		p.Packages++
 	}
 	p.applications(pkgs)
-	prog, ssapkgs := ssautil.Packages(pkgs, ssa.BuildSerially)
+	prog, ssapkgs := ssautil.Packages(pkgs, ssa.BuildSerially|ssa.InstantiateGenerics)
 	prog.Build()
 	for i, pkg := range pkgs {
 		p.addPackage(pkg, guard.At(ssapkgs, i))
 	}
+	p.linkMethods()
 	p.inspectMetadata()
 	p.collect()
 	p.callbacks()

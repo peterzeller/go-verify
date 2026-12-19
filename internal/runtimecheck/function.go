@@ -189,6 +189,8 @@ func (f *function) observe(v ssa.Value) ir.Observation {
 	case *ssa.Call:
 		if b, ok := x.Call.Value.(*ssa.Builtin); ok {
 			switch b.Name() {
+			case "ssa:wrapnilchk":
+				return f.observe(guard.At(x.Call.Args, 0))
 			case "len":
 				arg := guard.At(x.Call.Args, 0)
 				if arg == nil {
@@ -399,6 +401,12 @@ func (f *function) instruction(ins ssa.Instruction) {
 		f.key(x.Index)
 	case *ssa.TypeAssert:
 		if !x.CommaOk {
+			// Capturing an interface method performs an implicit assertion to
+			// the same interface. It fails only if the interface itself is nil.
+			if types.Identical(x.X.Type(), x.AssertedType) {
+				f.check(ir.Assert, x.X, "nil interface assertion")
+				return
+			}
 			f.site(ir.Site{Effect: ir.Assert, X: f.reg(x, asserted), Detail: "unchecked " + x.String()})
 		}
 	case *ssa.BinOp:

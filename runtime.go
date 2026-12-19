@@ -78,8 +78,8 @@ func checkRuntime(paths []string, list bool) int {
 	for _, s := range r.Open {
 		fmt.Println("UNPROVED", s)
 	}
-	fmt.Printf("Scope: packages=%d files=%d declarations=%d closures=%d initializers=%d loops=%d sites=%d unsupported=%d open=%d external=%d\n",
-		r.Packages, r.Files, r.Declarations, r.Closures, r.Initializers, r.Loops, len(r.Sites), len(r.Unsupported), len(r.Open), len(r.Free))
+	fmt.Printf("Scope: packages=%d files=%d declarations=%d closures=%d initializers=%d loops=%d generated=%d sites=%d unsupported=%d open=%d external=%d\n",
+		r.Packages, r.Files, r.Declarations, r.Closures, r.Initializers, r.Loops, r.Generated, len(r.Sites), len(r.Unsupported), len(r.Open), len(r.Free))
 	if len(r.Unsupported) > 0 {
 		return unsupported
 	}
