@@ -27,10 +27,10 @@ Concurrency is a later goal. Sequential resource reasoning begins in the MVP wit
 5. Replace `check --runtime` with the verifier over every declaration, and retire `GV.Runtime`, the flow slots and the heap model's inference.
 6. Write the specifications go-verify's own code needs, and track the self-check by declarations verified against their specifications.
 
-### Open questions
+### Decided
 
-- Loops: invariants and measures are written today. Most of the 729 loops in this repository need one. Should simple counted and range loops get a built-in invariant and measure, or must every loop state them?
-- How much of the heap model's Lean checker is reused as proof automation for the merged model, as opposed to proving each function with tactics?
+- **Loops.** Every loop states its invariant and measure in the specification for now. Built-in invariants for counted and range loops are later automation.
+- **Proofs.** Manual Lean proofs are acceptable for now. The heap model's checker is kept where it is useful as proof automation for the merged model, and more automation comes later.
 
 ## Agreed design: one permission model
 
