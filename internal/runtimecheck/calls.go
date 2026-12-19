@@ -270,6 +270,7 @@ func (f *function) foreign(ins ssa.CallInstruction) {
 		f.err(ins, "unresolved imported call")
 		return
 	}
+	f.requirements(ins, name)
 	f.hooks(ins, name)
 	for _, v := range ins.Common().Args {
 		f.callback(v, name)

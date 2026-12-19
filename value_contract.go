@@ -42,7 +42,7 @@ func (l *logic) context() *valueContract {
 			name := "$entry" + p.name
 			entry[p.name] = name
 			sig := l.binding.sig
-			add(name, ir.Value{Type: sig.Params().At(i).Type(), Node: ir.Input(i)})
+			add(name, ir.Value{Type: guard.Var(sig.Params(), i).Type(), Node: ir.Input(i)})
 		}
 	}
 	anyType := guard.Expect[types.TypeName](types.Universe.Lookup("any")).Type()

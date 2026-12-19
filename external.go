@@ -234,7 +234,7 @@ func (sf *specFile) modelSignature(b *binding) *types.Signature {
 	}
 	params := make([]*types.Var, sig.Params().Len())
 	for i := range params {
-		p := sig.Params().At(i)
+		p := guard.Var(sig.Params(), i)
 		params[i] = p
 		t := p.Type()
 		if model := sf.imports.model(t); model != nil {
@@ -275,7 +275,7 @@ func (x *externalScope) opaqueInputs(sig *types.Signature) []opaqueInput {
 		input := opaqueInput{Parameter: p.Name(), Type: p.Type().String()}
 		st := guard.Expect[types.Struct](model.Elem())
 		for i := 0; i < st.NumFields()-1; i++ { // omit the hidden state
-			f := st.Field(i)
+			f := guard.Field(st, i)
 			input.Observations = append(input.Observations, f.Name()+" "+f.Type().String())
 		}
 		inputs = append(inputs, input)
@@ -287,12 +287,13 @@ func (x *externalScope) opaqueInputs(sig *types.Signature) []opaqueInput {
 // nominal type. No concrete mutable substructure is visible through it.
 func (b *binding) distinctHandles() bool {
 	seen := map[*types.Pointer]bool{}
-	for i := 0; i < b.sig.Params().Len(); i++ {
-		p := b.sig.Params().At(i)
+	params := b.sig.Params()
+	for i := 0; i < params.Len(); i++ {
+		p := params.At(i)
 		if !hasResource(p.Type()) {
 			continue
 		}
-		model := b.spec.imports.model(b.concrete.Params().At(i).Type())
+		model := b.spec.imports.model(guard.Var(b.concrete.Params(), i).Type())
 		if model == nil || seen[model] {
 			return false
 		}

@@ -163,12 +163,12 @@ func (s *source) bindContract(b *binding, pos token.Position) {
 		fail(invalid, d.name.pos, "result type mismatch for %s: expected %d results", name, sig.Results().Len())
 	}
 	for i, result := range d.results {
-		if !s.matches(b.spec, result.ref, sig.Results().At(i).Type()) {
+		if !s.matches(b.spec, result.ref, guard.Var(sig.Results(), i).Type()) {
 			fail(invalid, d.name.pos, "result type mismatch for %s at position %d", name, i+1)
 		}
 	}
 	for i, p := range d.params {
-		g := sig.Params().At(i)
+		g := guard.Var(sig.Params(), i)
 		if (b.fn != nil && p.name != g.Name()) || !s.matches(b.spec, p.ref, g.Type()) {
 			fail(invalid, d.name.pos, "parameter %d type or name mismatch for %s", i+1, name)
 		}

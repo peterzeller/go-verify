@@ -287,7 +287,7 @@ func (a *Adapter) Test(name string) *ast.FuncDecl {
 	write := &ast.CompositeLit{Type: id("gvWrite"), Elts: []ast.Expr{num(a.Contract.WriteParam()), id(strconv.FormatBool(visible))}}
 	var target ast.Expr = id(name)
 	if method := a.Contract.Method; method != nil {
-		target = &ast.SelectorExpr{X: &ast.ParenExpr{X: a.goType(params.At(0).Type())}, Sel: id(method.Name())}
+		target = &ast.SelectorExpr{X: &ast.ParenExpr{X: a.goType(guard.Var(params, 0).Type())}, Sel: id(method.Name())}
 	}
 	run := invoke("gvRun", target, names, write, checks)
 	return &ast.FuncDecl{Name: id("TestGoVerifyProperties"), Type: signature(nil, param("_", &ast.StarExpr{X: &ast.SelectorExpr{X: id("testing"), Sel: id("T")}})), Body: &ast.BlockStmt{List: append(a.fieldAccessors(), &ast.ExprStmt{X: run})}}

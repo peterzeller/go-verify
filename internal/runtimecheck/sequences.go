@@ -222,10 +222,11 @@ func suppliedElements(k field) string {
 		return ""
 	}
 	record, ok := k.record.Underlying().(*types.Struct)
-	if !ok || k.index < 0 || k.index >= record.NumFields() {
+	index := k.index
+	if !ok || index < 0 || index >= record.NumFields() {
 		return ""
 	}
-	name := k.record.Obj().Pkg().Path() + "." + k.record.Obj().Name() + "." + record.Field(k.index).Name()
+	name := k.record.Obj().Pkg().Path() + "." + k.record.Obj().Name() + "." + record.Field(index).Name()
 	const s = "golang.org/x/tools/go/ssa."
 	switch name {
 	case s + "Function.Blocks", s + "Function.Params", s + "Function.FreeVars", s + "Function.AnonFuncs",

@@ -156,12 +156,13 @@ func (s *source) translate(name string) artifact {
 	}
 	expressions.body = v
 	if p.Writable() {
-		v.writable = b.concrete.Params().At(p.WriteParam())
+		v.writable = guard.Var(b.concrete.Params(), p.WriteParam())
 	}
 	env := newValueEnv()
-	for i := 0; i < p.Signature.Params().Len(); i++ {
-		param := p.Signature.Params().At(i)
-		env.values[b.concrete.Params().At(i)] = ir.Value{Type: param.Type(), Node: ir.Input(i)}
+	params := p.Signature.Params()
+	for i := 0; i < params.Len(); i++ {
+		param := params.At(i)
+		env.values[guard.Var(b.concrete.Params(), i)] = ir.Value{Type: param.Type(), Node: ir.Input(i)}
 	}
 	for result := range p.Signature.Results().Variables() {
 		if result.Name() != "" {
@@ -277,14 +278,14 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, en
 		var arg ir.Value
 		if model := v.spec.imports.model(v.info.TypeOf(x)); model != nil {
 			arg = v.opaqueInput(x, env)
-			if i >= spec.Signature.Params().Len() || !types.Identical(arg.Type, spec.Signature.Params().At(i).Type()) {
+			if i >= spec.Signature.Params().Len() || !types.Identical(arg.Type, guard.Var(spec.Signature.Params(), i).Type()) {
 				v.reject(x, "incompatible opaque argument model")
 			}
 		} else {
 			arg = v.expression(x, env, seq)
 		}
 		if i == 0 && spec.Method != nil {
-			want := spec.Signature.Params().At(0).Type()
+			want := guard.Var(spec.Signature.Params(), 0).Type()
 			if !types.Identical(arg.Type, want) {
 				ptr, ok := guard.Underlying(arg.Type).(*types.Pointer)
 				if !ok || !types.Identical(ptr.Elem(), want) {
@@ -301,7 +302,7 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, en
 	// In the other direction, a callee may have introduced an opaque
 	// model unknown to this file. Never pass a concrete snapshot as that model.
 	for i, arg := range args {
-		want := spec.Signature.Params().At(i).Type()
+		want := guard.Var(spec.Signature.Params(), i).Type()
 		if _, ptr := want.Underlying().(*types.Pointer); ptr && !types.AssignableTo(arg.Type, want) {
 			v.reject(c, "incompatible pointer or opaque argument model")
 		}
@@ -385,7 +386,7 @@ func appendArgument(args []ir.Value, arg ir.Value) []ir.Value {
 
 func component(r ir.Value, i int) ir.Value {
 	if tuple, ok := r.Type.(*types.Tuple); ok {
-		return project(r, i, tuple.At(i).Type())
+		return project(r, i, guard.Var(tuple, i).Type())
 	}
 	return r
 }

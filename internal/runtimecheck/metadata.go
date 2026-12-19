@@ -41,6 +41,9 @@ func (p *project) inspectMetadata() {
 			for _, ins := range b.Instrs {
 				switch x := ins.(type) {
 				case *ssa.MakeInterface:
+					if n := p.record(x.X.Type()); n != nil {
+						p.fabricated[n] = true
+					}
 					if t := x.X.Type(); !strictlyComparable(t) {
 						p.boxed[t] = true
 					}
@@ -117,10 +120,11 @@ func (f *function) libraryField(dst *ssa.UnOp, a *ssa.FieldAddr) {
 		return
 	}
 	record, ok := n.Underlying().(*types.Struct)
-	if !ok || k.index < 0 || k.index >= record.NumFields() {
+	index := k.index
+	if !ok || index < 0 || index >= record.NumFields() {
 		return
 	}
-	q := n.Obj().Pkg().Path() + "." + n.Obj().Name() + "." + record.Field(k.index).Name()
+	q := n.Obj().Pkg().Path() + "." + n.Obj().Name() + "." + record.Field(index).Name()
 	const s = "golang.org/x/tools/go/ssa."
 	switch q {
 	case s + "Store.Addr", s + "Store.Val", s + "FieldAddr.X", s + "Field.X", s + "IndexAddr.X",

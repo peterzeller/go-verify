@@ -61,8 +61,9 @@ func (d *declaration) readResources(pkg *types.Package, t types.Type, path borro
 // Resolve each field with Go's visibility rules. The Lean backend only
 // receives typed positions and never needs to interpret selector text.
 func (s *source) resolveBorrow(sig *types.Signature, path borrowPath, pos token.Position) ir.Borrow {
-	for i := 0; i < sig.Params().Len(); i++ {
-		p := sig.Params().At(i)
+	params := sig.Params()
+	for i := 0; i < params.Len(); i++ {
+		p := params.At(i)
 		if p.Name() != path.root {
 			continue
 		}

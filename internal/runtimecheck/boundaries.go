@@ -72,8 +72,9 @@ func (p *project) arbitrary(t types.Type) {
 				work = append(work, x.Field(i).Type())
 			}
 		case *types.Signature:
-			for i := range x.Results().Len() {
-				work = append(work, x.Results().At(i).Type())
+			results := x.Results()
+			for i := range results.Len() {
+				work = append(work, results.At(i).Type())
 			}
 		}
 	}

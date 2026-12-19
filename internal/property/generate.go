@@ -65,8 +65,9 @@ func NewGenerator(c *ir.Contract, seed int64) *Generator {
 
 func (g *Generator) Next(n int) Case {
 	c := Case{}
-	for i := 0; i < g.params.Len(); i++ {
-		p := g.params.At(i)
+	params := g.params
+	for i := 0; i < params.Len(); i++ {
+		p := params.At(i)
 		j := n
 		if n > 1 {
 			j += i

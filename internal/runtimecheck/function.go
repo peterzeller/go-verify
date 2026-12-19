@@ -22,6 +22,7 @@ const (
 	capacity
 	comparable
 	asserted
+	arity
 )
 
 type register struct {
@@ -187,6 +188,12 @@ func (f *function) observe(v ssa.Value) ir.Observation {
 			return f.observe(x.X)
 		}
 	case *ssa.Call:
+		if len(x.Call.Args) == 1 {
+			switch imported(&x.Call) {
+			case "go/types.Tuple.Len", "go/types.Struct.NumFields":
+				return f.reg(guard.At(x.Call.Args, 0), arity)
+			}
+		}
 		if b, ok := x.Call.Value.(*ssa.Builtin); ok {
 			switch b.Name() {
 			case "ssa:wrapnilchk":

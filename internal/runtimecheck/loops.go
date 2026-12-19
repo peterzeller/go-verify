@@ -101,7 +101,18 @@ func (f *function) iteration(b *ssa.BasicBlock) ir.Site {
 	case "rangeindex.loop", "rangeint.body":
 		for _, ins := range b.Instrs {
 			if p, ok := ins.(*ssa.Phi); ok && steps(p, token.ADD, 1) {
-				f.nonnegativeRange(p)
+				if b.Comment == "rangeint.body" {
+					f.rangeBounds(p)
+				} else if len(b.Instrs) > 0 {
+					// Only refine the compiler's induction variable.
+					if test, ok := b.Instrs[len(b.Instrs)-1].(*ssa.If); ok {
+						if cmp, ok := test.Cond.(*ssa.BinOp); ok && cmp.Op == token.LSS {
+							if next, ok := cmp.X.(*ssa.BinOp); ok && next.X == p && next.Op == token.ADD && isInt(next.Y, 1) {
+								f.nonnegativeRange(p)
+							}
+						}
+					}
+				}
 				return ir.Site{Effect: ir.RangeStep}
 			}
 		}
@@ -166,7 +177,7 @@ func (f *function) countdown(i *ssa.Phi) {
 			return
 		}
 		n, ok := sub.X.(*ssa.Call)
-		if !ok || !lenOrCap(n) || start != nil && start != n {
+		if !ok || !(lenOrCap(n) || isImported(&n.Call, "go/types", "Tuple.Len") || isImported(&n.Call, "go/types", "Struct.NumFields")) || start != nil && start != n {
 			return
 		}
 		start = n
@@ -416,4 +427,32 @@ func (f *function) excludesEOF(b *ssa.BasicBlock, kind ssa.Value) bool {
 		n, constant := integer(c.Y)
 		return constant && (yes == (c.Op == token.EQL)) == (n != int64(token.EOF))
 	})
+}
+
+// An integer range enters the body only on the true edge of each
+// incoming comparison. Require the exact phi input and the same bound
+// for every such edge, including continue.
+func (f *function) rangeBounds(p *ssa.Phi) {
+	b := p.Block()
+	var limit ssa.Value
+	for i, v := range p.Edges {
+		prev := guard.At(b.Preds, i)
+		if prev == nil || len(prev.Instrs) == 0 || len(prev.Succs) != 2 || prev.Succs[0] != b {
+			return
+		}
+		test, ok := prev.Instrs[len(prev.Instrs)-1].(*ssa.If)
+		if !ok {
+			return
+		}
+		cond, ok := test.Cond.(*ssa.BinOp)
+		if !ok || cond.Op != token.LSS || cond.X != v && !(isInt(cond.X, 0) && isInt(v, 0)) || limit != nil && cond.Y != limit {
+			return
+		}
+		limit = cond.Y
+	}
+	if limit != nil {
+		x, y := f.observe(p), f.observe(limit)
+		f.basis[x] = append(f.basis[x], ir.Fact{Test: ir.Less, X: x, Y: y})
+		f.nonnegativeRange(p)
+	}
 }
