@@ -29,7 +29,7 @@ This repository verifies selected Go functions against external contracts using 
 ## Linked runtime checks
 
 - Rebuild and run `./go-verify check --runtime --list . ./internal/...` for the [production self-check](docs/runtime.md). Expect exit 2 with visible external assumptions after the Lean audit. Investigate any missing package or open obligation. Every library call needs an [unchecked specification](docs/runtime.md#library-specifications) under `internal/libspec/specs`. Keep it simple and honest: state each write, retained argument and callback, and add only the results the program needs. Never special-case the call in the translator. A local function that uses `reflect` is [trusted through its own specification](docs/runtime.md#trusted-functions): keep these few and small, and prefer code without reflection. Keep the property worker and the verifier itself in scope.
-- Run `go test -short -run TestSelfVerification .` for the independent file and declaration count. Add safe and unsafe typed Go programs to `internal/runtimecheck` when changing the projection. Exercise the corresponding positive and negative certificate rules in `lean/RuntimeTests.lean`. Preserve the existing functional proof workflow.
+- Run `GOVERIFY_SELFCHECK=1 go test -short -run TestSelfVerification .` for the independent file and declaration count. The self-check is opt-in locally because it takes minutes; CI always runs it. Run it at milestone checkpoints and before opening a pull request. Add safe and unsafe typed Go programs to `internal/runtimecheck` when changing the projection. Exercise the corresponding positive and negative certificate rules in `lean/RuntimeTests.lean`. Preserve the existing functional proof workflow.
 
 ## Verification invariants
 

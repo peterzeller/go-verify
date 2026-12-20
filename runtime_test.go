@@ -65,6 +65,11 @@ func production(t *testing.T) (map[string]bool, int, int) {
 }
 
 func TestSelfVerification(t *testing.T) {
+	// The self-check takes minutes. CI always runs it; set
+	// GOVERIFY_SELFCHECK=1 to run it locally.
+	if os.Getenv("GOVERIFY_SELFCHECK") != "1" {
+		t.Skip("set GOVERIFY_SELFCHECK=1 to run the self-check")
+	}
 	files, count, decls := production(t)
 	pkgs, imports := runtimePackages([]string{".", "./internal/..."})
 	if len(pkgs) != count {

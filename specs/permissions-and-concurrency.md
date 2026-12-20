@@ -30,6 +30,7 @@ Concurrency is a later goal. Sequential resource reasoning begins in the MVP wit
 ### Decided
 
 - **Loops.** Every loop states its invariant and measure in the specification for now. Built-in invariants for counted and range loops are later automation.
+- **Self-check is opt-in during the port.** `TestSelfVerification` takes minutes and its failures often come from the old model's whole-program inference far from the edited code. It runs locally only with `GOVERIFY_SELFCHECK=1`; CI always runs it. Make it fast enough to run by default again once the observation model is retired (milestone 5).
 - **Proofs.** Manual Lean proofs are acceptable for now. The heap model's checker is kept where it is useful as proof automation for the merged model, and more automation comes later.
 
 ### Milestone 1 status

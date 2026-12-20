@@ -60,6 +60,7 @@ jobs:
         env:
           SUITE: ${{ matrix.suite }}
           GOVERIFY_TEST_LAKE: '1'
+          GOVERIFY_SELFCHECK: '1'
         run: |
           lean --version
           # Keep each top-level test and all its subtests together. The
