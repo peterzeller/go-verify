@@ -41,6 +41,9 @@ type Contract struct {
 	Borrows   []Borrow
 	Ownership ResultOwnership
 	Pre, Post Value
+	// HeapPost is Post without the ownership conjunct of the value model.
+	// The heap model states ownership over its own worlds.
+	HeapPost Value
 }
 
 // Borrow identifies a resource by parameter and direct field positions.

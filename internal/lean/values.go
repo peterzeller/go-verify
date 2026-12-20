@@ -429,6 +429,11 @@ func (p valuePrinter) value(e ir.Value) term {
 		local := app("Or", app("Eq", app("Slice.fresh", a), atom("true")), app("Eq", app("Slice.capacity", a), atom("0")))
 		return bindValue(p.value(x.Slice), a, pure(app("decide", local)))
 	case ir.AfterAppend:
+		if p.heap {
+			// The caller's descriptor is unchanged; an in-place append
+			// writes its backing in memory.
+			return p.value(x.Slice)
+		}
 		view := pure(app("Slice.afterAppend", a, b))
 		return bindValue(p.value(x.Slice), a, bindValue(p.value(x.Element), b, view))
 	case ir.Reslice:

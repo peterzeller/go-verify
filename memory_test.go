@@ -53,8 +53,13 @@ func TestMemoryPrograms(t *testing.T) {
 		{"methods", "Cursor.Count"},
 		{"methods", "Table.Current"},
 		{"methods", "Bookmark.Current"},
-		// Allocation: make returns a fresh slice the caller holds alone.
+		// Allocation: make returns a fresh slice the caller holds alone;
+		// append writes in place or into a fresh backing.
 		{"allocation", "Zeros"},
+		{"allocation", "Pair"},
+		{"allocation", "Singleton"},
+		{"allocation", "Push"},
+		{"ownership", "Push"},
 	} {
 		t.Run(tc.name+"/"+tc.fn, func(t *testing.T) {
 			prove(t, "Mem_"+tc.name+"_"+strings.ReplaceAll(tc.fn, ".", "_"), fixture(t, tc.name), tc.fn)
@@ -227,6 +232,33 @@ func SetTwo(xs []int, v int) {
 		src := fixture(t, "allocation")
 		edit(t, filepath.Join(src, "buffer.goverify"), "ensures forall x in result { x == 0 }", "ensures forall x in result { x == 1 }")
 		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_zeros_post", src, "Zeros") })
+	})
+	// An in-place append needs the slot after the visible prefix, and a
+	// false element postcondition stays open.
+	t.Run("append_visible_borrow", func(t *testing.T) {
+		src := fixture(t, "allocation")
+		edit(t, filepath.Join(src, "buffer.goverify"), "borrows write(xs[:cap(xs)])", "borrows write(xs)")
+		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_push_visible", src, "Push") })
+	})
+	t.Run("append_false_post", func(t *testing.T) {
+		src := fixture(t, "allocation")
+		edit(t, filepath.Join(src, "buffer.goverify"), "ensures result[0] == x\n", "ensures result[0] == x + 1\n")
+		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_singleton_post", src, "Singleton") })
+	})
+	// Appending in a loop is not proved by go_mem_quick yet. The module
+	// must still type-check.
+	t.Run("append_in_loop", func(t *testing.T) {
+		module := lean.MemModule(load(fixture(t, "allocation"), "").translate("Collect").program)
+		write(filepath.Join(dir, "Mem_collect.lean"), module)
+		compile(dir, "Mem_collect", unproved)
+	})
+	// Growing a slice held in a field and appending to the result again
+	// needs case analysis on the callee's preserved-or-owned result, which
+	// go_mem_quick does not do yet. The module must still type-check.
+	t.Run("append_after_preserved", func(t *testing.T) {
+		module := lean.MemModule(load(fixture(t, "ownership"), "").translate("Pair").program)
+		write(filepath.Join(dir, "Mem_owned_pair.lean"), module)
+		compile(dir, "Mem_owned_pair", unproved)
 	})
 	// A store needs the write borrow, not only a read. The shared
 	// translator rejects this before Lean sees it.

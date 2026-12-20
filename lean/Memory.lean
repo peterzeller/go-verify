@@ -254,7 +254,7 @@ def checkRegion (s : Slice α) (lo hi : Int) : Expr Bool :=
   .guard (0 ≤ lo ∧ lo ≤ hi ∧ hi.toNat ≤ s.capacity) true
 
 -- The backing of `make`: every slot holds the zero value.
-def zeros (α : Type) [Mem α] (z : α) : Nat → Val := fun _ => Mem.enc z
+def zeros (α : Type) [Mem α] (z : α) : World → Nat → Val := fun _ _ => Mem.enc z
 
 -- The descriptor of a fresh backing object. `make` checks the sizes and
 -- the allocation budget.
@@ -267,6 +267,10 @@ def freshSlice (α : Type) (id limit : Nat) (n c : Int) : Expr (Slice α) :=
 -- slot up to the capacity it holds in full.
 def Slice.owned (w w' : World) (s : Slice α) : Prop :=
   s.nil = true ∨ (w.next ≤ s.id ∧ ∀ i, i < s.capacity → w'.full (s.at i))
+
+-- A result that keeps the backing of `s` from its offset, or is private.
+def Slice.preserved (w w' : World) (s r : Slice α) : Prop :=
+  (r.id = s.id ∧ r.offset = s.offset ∧ r.capacity = s.capacity) ∨ r.owned w w'
 
 -- Element and index quantification traverse the visible positions.
 def elements [Mem α] (w : World) (all : Bool) (s : Slice α) (n : Int)
@@ -361,7 +365,7 @@ inductive Cmd : Type → Type 1 where
   -- Write one location. The checker asks for the full share.
   | store {α} (l : World → Expr Loc) (v : World → Expr Val) (k : Cmd α) : Cmd α
   -- Allocate a fresh object and pass its identity on.
-  | alloc {α} (init : Nat → Val) (k : Nat → Cmd α) : Cmd α
+  | alloc {α} (init : World → Nat → Val) (k : Nat → Cmd α) : Cmd α
   | call {A B α} (id : Nat) (spec : Contract A B) (args : World → Expr A) (k : B → Cmd α) : Cmd α
   | loop {σ α} (n : Nat) (s : σ) (test inv : Nat → σ → World → Expr Bool)
       (measure : Nat → σ → World → Expr Int) (body : Nat → σ → Cmd (LoopResult σ α))
@@ -403,7 +407,7 @@ inductive Finishes (o : Calls) : {α : Type} → World → Cmd α → Stack α �
   | no : safe (e w) → eval (e w) = false → Finishes o w n k → Finishes o w (.branch e y n) k
   | store : safe (l w) → safe (v w) → w.full (eval (l w)) →
       Finishes o (w.write (eval (l w)) (eval (v w))) next k → Finishes o w (.store l v next) k
-  | alloc : Finishes o (w.alloc init) (next w.next) k → Finishes o w (.alloc init next) k
+  | alloc : Finishes o (w.alloc (init w)) (next w.next) k → Finishes o w (.alloc init next) k
   | call : safe (a w) → o _ _ callee w (eval (a w)) = some (r, w') → Finishes o w' (next r) k →
       Finishes o w (.call callee c a next) k
   | enter : claim (t n s w) →
@@ -439,7 +443,7 @@ def vc (o : Calls) (region : Loc → Prop) (start : World) {α : Type} :
       (eval (e w) = true → vc o region start w y q) ∧ (eval (e w) = false → vc o region start w n q)
   | w, .store l v k, q => safe (l w) ∧ safe (v w) ∧ w.full (eval (l w)) ∧
       InRegion region start (eval (l w)) ∧ vc o region start (w.write (eval (l w)) (eval (v w))) k q
-  | w, .alloc init k, q => vc o region start (w.alloc init) (k w.next) q
+  | w, .alloc init k, q => vc o region start (w.alloc (init w)) (k w.next) q
   | w, .call id c a k, q => safe (a w) ∧ Meets o id c ∧ c.borrow w (eval (a w)) ∧
       claim (c.pre w (eval (a w))) ∧ (∀ l, c.writes w (eval (a w)) l → InRegion region start l) ∧
       ∀ r w', claim (c.post w (eval (a w)) r w') → Frame (c.writes w (eval (a w))) w w' →
@@ -453,6 +457,40 @@ def vc (o : Calls) (region : Loc → Prop) (start : World) {α : Type} :
           | .stop u => vc o region start w'' (exit u) q
           | .returned r => q r w'')) ∧
         (eval (t j x w') = false → vc o region start w' (exit x) q)
+
+/-! ## Append
+
+`append(s, x)` writes in place when the backing has room after the
+visible prefix, and otherwise copies the prefix into a fresh backing whose
+capacity the runtime chooses. Like the old model, it reads every visible
+element and needs the full share of the slot it writes in place. -/
+
+def Slice.extend (s : Slice α) (h : s.size < s.capacity) : Slice α :=
+  ⟨s.id, s.offset, s.size + 1, s.capacity, false, by
+    obtain ⟨_, hLimit, _⟩ := s.fits
+    exact ⟨h, hLimit, fun h => nomatch h⟩⟩
+
+def appendCheck (w : World) (limit : Nat) (s : Slice α) : Expr Unit :=
+  .guard ((∀ i, i < s.size → 0 < w.own (s.at i)) ∧ (s.size < s.capacity → w.full (s.at s.size)) ∧
+    (s.capacity ≤ s.size → s.size + 1 ≤ limit) ∧ s.size + 1 < wordLimit) ()
+
+-- The runtime's capacity for a grown backing, at least the new length.
+def grown (w : World) (layout : Nat) (s : Slice α) : Nat :=
+  min (wordLimit - 1) (max (s.size + 1) (w.growth layout (s.size + 1)))
+
+-- The prefix, then the new element, then zero values.
+def copied [Mem α] (s : Slice α) (x zero : α) (w : World) (i : Nat) : Val :=
+  if i < s.size then w.heap (s.at i) else if i = s.size then Mem.enc x else Mem.enc zero
+
+def appendCmd [Mem α] (layout limit : Nat) (zero : α) (s : Slice α) (x : α) (k : Slice α → Cmd β) :
+    Cmd β :=
+  .bind (fun w => appendCheck w limit s) fun _ =>
+    if h : s.size < s.capacity then
+      .store (fun _ => .pure (s.at s.size)) (fun _ => .pure (Mem.enc x)) (k (s.extend h))
+    else
+      .bind (fun w => .pure (grown w layout s)) fun cap =>
+        .alloc (copied s x zero) fun id =>
+          .bind (fun _ => freshSlice α id wordLimit (s.size + 1 : Nat) (cap : Nat)) k
 
 /-! ## Soundness -/
 
@@ -533,7 +571,7 @@ theorem sound (o : Calls) (region : Loc → Prop) (start : World) {α : Type} (c
     exact .store hSafeL hSafeV hFull
       (ih _ _ _ hFrame' (valid_write _ _ hValid) next hContinue)
   | alloc init rest ih =>
-    exact .alloc (ih w.next _ _ _ (frame_alloc init hFrame) (valid_alloc init hValid) next h)
+    exact .alloc (ih w.next _ _ _ (frame_alloc (init w) hFrame) (valid_alloc (init w) hValid) next h)
   | call id spec args f ih =>
     obtain ⟨hSafe, hMeets, hBorrow, hPre, hSub, hContinue⟩ := h
     obtain ⟨result, w', hReturned, hPost, hCallee, hValid'⟩ := hMeets w _ hValid hBorrow hPre
@@ -750,6 +788,45 @@ theorem freshSlice_at (i : Nat) : (eval (freshSlice α id limit n c)).at i = (id
   rw [fresh_eq h0 h1 h2 h3]; simp [Slice.at, GV.eval]
 end
 
+-- append: the in-place and the growing case.
+@[simp] theorem vc_dite {o : Calls} {region : Loc → Prop} {start w : World} {c : Prop} [Decidable c]
+    {A : c → Cmd α} {B : ¬ c → Cmd α} {q : α → World → Prop} :
+    vc o region start w (dite c A B) q ↔
+      (∀ h : c, vc o region start w (A h) q) ∧ (∀ h : ¬ c, vc o region start w (B h) q) := by
+  by_cases hc : c <;> simp [hc]
+
+-- The nil slice: no elements and no capacity.
+@[simp] theorem Slice.default_size : (default : Slice α).size = 0 := rfl
+@[simp] theorem Slice.default_capacity : (default : Slice α).capacity = 0 := rfl
+@[simp] theorem Slice.default_nil : (default : Slice α).nil = true := rfl
+@[simp] theorem Slice.default_offset : (default : Slice α).offset = 0 := rfl
+
+@[simp] theorem Slice.extend_id (s : Slice α) (h) : (s.extend h).id = s.id := rfl
+@[simp] theorem Slice.extend_offset (s : Slice α) (h) : (s.extend h).offset = s.offset := rfl
+@[simp] theorem Slice.extend_size (s : Slice α) (h) : (s.extend h).size = s.size + 1 := rfl
+@[simp] theorem Slice.extend_capacity (s : Slice α) (h) : (s.extend h).capacity = s.capacity := rfl
+@[simp] theorem Slice.extend_nil (s : Slice α) (h) : (s.extend h).nil = false := rfl
+@[simp] theorem Slice.extend_at (s : Slice α) (h) (i : Nat) : (s.extend h).at i = s.at i := rfl
+
+@[simp] theorem safe_appendCheck {w : World} {limit : Nat} {s : Slice α} :
+    safe (appendCheck w limit s) ↔ (∀ i, i < s.size → 0 < w.own (s.at i)) ∧
+      (s.size < s.capacity → w.full (s.at s.size)) ∧ (s.capacity ≤ s.size → s.size + 1 ≤ limit) ∧
+      s.size + 1 < wordLimit := by
+  simp [appendCheck, GV.safe]
+
+theorem grown_bounds (w : World) (layout : Nat) (s : Slice α) :
+    min (wordLimit - 1) (s.size + 1) ≤ grown w layout s ∧ grown w layout s < wordLimit := by
+  unfold grown; omega
+
+@[simp] theorem copied_apply [Mem α] (s : Slice α) (x zero : α) (w : World) (i : Nat) :
+    copied s x zero w i =
+      if i < s.size then w.heap (s.at i) else if i = s.size then Mem.enc x else Mem.enc zero := rfl
+
+@[simp] theorem word_succ (n : Nat) : GV.word (n + 1) = GV.word n + 1#64 := by
+  apply BitVec.eq_of_toNat_eq; simp [GV.word, Nat.add_mod]
+
+@[simp] theorem natCast_add_one_toNat (n : Nat) : ((n : Int) + 1).toNat = n + 1 := by omega
+
 -- A nonnegative word is the word of its value.
 theorem word_toInt_toNat {x : GV.Word} (h : 0 ≤ x.toInt) : GV.word x.toInt.toNat = x := by
   have hlt : x.toInt < 2 ^ 63 := by
@@ -771,7 +848,7 @@ theorem word_toInt_toNat {x : GV.Word} (h : 0 ≤ x.toInt) : GV.word x.toInt.toN
 @[simp] theorem World.alloc_full (w : World) (init : Nat → Val) (l : Loc) :
     (w.alloc init).full l ↔ if l.1 = w.next then True else w.full l := by
   unfold World.full; split <;> simp_all [w.ledger.positive l]
-@[simp] theorem zeros_apply [Mem α] (z : α) (i : Nat) : zeros α z i = Mem.enc z := rfl
+@[simp] theorem zeros_apply [Mem α] (z : α) (w : World) (i : Nat) : zeros α z w i = Mem.enc z := rfl
 @[simp] theorem Slice.at_fst {s : Slice α} {i : Nat} : (s.at i).1 = s.id := rfl
 
 @[simp] theorem safe_checkRegion (s : Slice α) (lo hi : Int) :
@@ -1067,12 +1144,36 @@ elab "go_mem_split" : tactic => do
     out := out ++ (← splitGoal g)
   setGoals out
 
+-- Rewrite the goal with every hypothesis that states a stored value, as
+-- callee postconditions do: `Mem.dec (w.heap l) = e`.
+elab "go_mem_values" : tactic => withMainContext do
+  let mut lemmas : Array (Lean.TSyntax `Lean.Parser.Tactic.simpLemma) := #[]
+  for h in (← getLCtx).decls.toList.filterMap id do
+    if h.isImplementationDetail then continue
+    let t := (← instantiateMVars h.type).consumeMData
+    unless t.isAppOfArity ``Eq 3 && (t.getArg! 1).isAppOfArity ``Mem.dec 3 do continue
+    let lhs := t.getArg! 1
+    unless (lhs.getArg! 2).isAppOfArity ``World.heap 2 do continue
+    -- Skip an equation whose right side mentions its left side.
+    if (t.getArg! 2).find? (· == lhs) |>.isSome then continue
+    let name ← h.fvarId.getUserName
+    let id := mkIdent (← if name.hasMacroScopes then do
+      let fresh ← mkFreshUserName `value
+      replaceMainGoal [← (← getMainGoal).rename h.fvarId fresh]
+      pure fresh else pure name)
+    lemmas := lemmas.push (← `(Lean.Parser.Tactic.simpLemma| $id:ident))
+  if lemmas.isEmpty then throwError "no stored values"
+  withMainContext do evalTactic (← `(tactic| simp only [$lemmas,*]))
+
 -- State `s.fits` for every slice whose size occurs in scope.
 elab "go_mem_bounds" : tactic => liftMetaTactic1 fun g => g.withContext do
   let slices ← IO.mkRef ({} : Lean.ExprSet)
+  let grows ← IO.mkRef ({} : Lean.ExprSet)
   let collect (e : Lean.Expr) := e.forEach fun t => do
     if t.isAppOfArity ``Slice.size 2 && !t.hasLooseBVars then
       slices.modify (·.insert t.appArg!)
+    if t.isAppOfArity ``grown 4 && !t.hasLooseBVars then
+      grows.modify (·.insert t)
   collect (← g.getType)
   for h in ← getLCtx do
     unless h.isImplementationDetail do collect h.type
@@ -1082,6 +1183,10 @@ elab "go_mem_bounds" : tactic => liftMetaTactic1 fun g => g.withContext do
     let fact ← inferType proof
     unless (← getLCtx).any fun h => h.type == fact do
       goal := (← goal.note `fits proof).2
+  -- A grown backing holds the new length and fits a word.
+  for t in ← grows.get do
+    let proof ← mkAppM ``grown_bounds #[t.getArg! 1, t.getArg! 2, t.getArg! 3]
+    goal := (← goal.note `grows proof).2
   return goal
 
 
@@ -1109,6 +1214,7 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
   apply GV.Mem.total
   intro w args o valid access deps
   simp only [$prog:term, GV.Mem.rangeLoop, GV.Mem.vc, GV.Mem.Inv, GV.Mem.Contract.borrow, GV.Mem.Ref.get,
+    GV.Mem.appendCmd, GV.Mem.vc_dite,
     or_false, or_imp, forall_and] at access deps ⊢
   try simp only [deps, true_and, and_true]
   clear deps
@@ -1119,6 +1225,8 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
     GV.safe_either, GV.eval_either, GV.Mem.read, GV.Mem.elements, GV.Mem.indices, GV.allPred,
     GV.Mem.element, GV.Mem.InRegion, GV.Mem.Mem.dec_enc, GV.Mem.loadField, GV.Mem.load,
     GV.Mem.Ref.slot, GV.Mem.Ref.get, GV.Mem.loadAll, GV.Mem.lookup, GV.Mem.Slice.owned,
+    GV.Mem.Slice.preserved,
+    GV.Mem.appendCmd,
     GV.Automation.maxSigned, GV.Automation.toNatMax]
   go_mem_split
   -- A loop carries the written view; its invariant says it is the input.
@@ -1129,7 +1237,7 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
   all_goals try simp (disch := omega) only [GV.signed_word, Int.bmod_eq_of_le, Int.toNat_natCast] at *
   all_goals try simp (disch := omega) only [GV.Mem.freshSlice_id, GV.Mem.freshSlice_offset,
     GV.Mem.freshSlice_size, GV.Mem.freshSlice_capacity, GV.Mem.freshSlice_nil,
-    GV.Mem.freshSlice_at, GV.Mem.word_toInt_toNat] at *
+    GV.Mem.freshSlice_at, GV.Mem.word_toInt_toNat, GV.Mem.natCast_add_one_toNat, GV.Mem.word_succ] at *
   all_goals try simp only [GV.Mem.capacity_pos, GV.Mem.World.alloc_full, GV.Mem.World.alloc_own,
     GV.Mem.World.alloc_heap, ite_true, ↓reduceIte, not_true_eq_false, false_implies, implies_true,
     Nat.le_refl, and_true, true_and, or_true, true_or, GV.Mem.zeros_apply, GV.Mem.Mem.dec_enc] at *
@@ -1170,10 +1278,11 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
     | (exact GV.Mem.Frame.keeps_own ‹_› valid (refShare ‹_› _))
     | (exact GV.Mem.Frame.keeps_full ‹_› valid (refWhole ‹_› _))
     -- A value after calls: rewrite with the callees' postconditions.
-    | (simp only [*]; done)
+    | (go_mem_values; done)
     | (exact GV.Mem.Frame.keeps_full ‹_› valid (whole _ (by omega)))
     | (exact GV.Mem.Frame.keeps_own ‹_› valid (share _ (by omega)))
-    | (repeat' split
+    -- Bounded: splitting an `if` on a decidable equation can repeat.
+    | ((try split) <;> (try split) <;> (try split) <;> (try split)
        all_goals try simp only [GV.Mem.Mem.dec_enc]
        all_goals first
          | omega
@@ -1182,7 +1291,8 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
          | (exact BitVec.eq_of_toInt_eq (by simp; omega))
          | (left; exact BitVec.eq_of_toInt_eq (by simp; omega))
          | (left; apply BitVec.eq_of_toInt_eq; simp only [BitVec.reduceToInt]; omega)
-         | (right; trivial)
+         -- Not `trivial`: its `decide` can recurse without bound.
+         | (right; exact True.intro)
          | (right; rfl)
          | (left; omega)
          | (right; omega))

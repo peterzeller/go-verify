@@ -116,6 +116,7 @@ func (s *source) attachContract(b *binding, p *ir.Contract) {
 	b.d.eachRegion(p, func(_ borrowPath, check ir.Value) { p.Pre = conjoin(p.Pre, check) })
 	post := newLogic(s, b, true)
 	p.Post = post.clauses(b.d.ensures)
+	p.HeapPost = p.Post
 	if p.Ownership != ir.NoOwnership {
 		result := ir.Value{Type: resultType(p.Signature), Node: ir.Result{}}
 		if p.Writable() {
@@ -134,6 +135,7 @@ func (s *source) attachContract(b *binding, p *ir.Contract) {
 		current := project(ir.Value{Node: ir.Result{}}, 1, post.entry.Type)
 		frame := ir.Frame{Entry: post.entry, Current: current}
 		p.Post = conjoin(p.Post, boolNode(frame))
+		p.HeapPost = conjoin(p.HeapPost, boolNode(frame))
 	}
 }
 

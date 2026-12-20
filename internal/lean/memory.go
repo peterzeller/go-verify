@@ -114,6 +114,9 @@ func memValue(v ir.Value) {
 		memValue(x.Return)
 	case ir.PrivateBuffer:
 		memValue(x.Slice)
+	case ir.AfterAppend:
+		memValue(x.Slice)
+		memValue(x.Element)
 	default:
 		memUnsupported(fmt.Sprintf("%T", v.Node))
 	}
@@ -146,6 +149,12 @@ func memData(v ir.Value) term { return valuePrinter{heap: true}.value(v) }
 // Each expression reads the world it is evaluated in.
 func atWorld(e term) term { return app("fun w =>", e) }
 
+// memRet returns a value computed in the current world.
+func memRet(e term) term { return app("Cmd.ret", atWorld(e)) }
+
+// memRetSlice returns a slice descriptor.
+func memRetSlice(s term) term { return memRet(pure(s)) }
+
 // memCommand prints the body of a program over the typed heap. writes
 // holds, for each callee, the parameter it writes, or -1.
 func memCommand(p *ir.Contract, writes []int, e ir.Cmd) term {
@@ -155,8 +164,11 @@ func memCommand(p *ir.Contract, writes []int, e ir.Cmd) term {
 		return atom("Cmd.reject")
 	case ir.Return:
 		result := goResult(p, x.Result)
-		if alloc, ok := result.Node.(ir.MakeSlice); ok {
-			return memMake(alloc, result.Type, func(e term) term { return app("Cmd.ret", atWorld(e)) })
+		switch alloc := result.Node.(type) {
+		case ir.MakeSlice:
+			return memMake(alloc, result.Type, memRet)
+		case ir.AppendOne:
+			return memAppend(alloc, memRetSlice)
 		}
 		memValue(result)
 		return app("Cmd.ret", atWorld(memData(result)))
@@ -164,10 +176,16 @@ func memCommand(p *ir.Contract, writes []int, e ir.Cmd) term {
 		if update, view, ok := storeOf(x.RHS); ok {
 			return memStore(x.ID, update, view, memCommand(p, writes, x.Next))
 		}
-		if alloc, ok := x.RHS.Node.(ir.MakeSlice); ok {
+		switch alloc := x.RHS.Node.(type) {
+		case ir.MakeSlice:
 			next := memCommand(p, writes, x.Next)
 			return memMake(alloc, x.RHS.Type, func(e term) term {
 				return app("Cmd.bind", atWorld(e), lambda(local(x.ID), next))
+			})
+		case ir.AppendOne:
+			next := memCommand(p, writes, x.Next)
+			return memAppend(alloc, func(s term) term {
+				return app("Cmd.bind", atWorld(pure(s)), lambda(local(x.ID), next))
 			})
 		}
 		memValue(x.RHS)
@@ -233,6 +251,17 @@ func memMake(x ir.MakeSlice, typ types.Type, k func(term) term) term {
 	slice := app("freshSlice", dataType(elem), id, nat(x.Limit), asInt(a, x.Length.Type), asInt(b, capacity.Type))
 	fresh := bindValue(memData(x.Length), a, bindValue(memData(capacity), b, slice))
 	return app("Cmd.alloc", app("zeros", dataType(elem), zeroValue(elem)), lambda(id, k(fresh)))
+}
+
+// memAppend evaluates the slice and the element, then appends in place or
+// into a fresh backing. k receives the new descriptor.
+func memAppend(x ir.AppendOne, k func(term) term) term {
+	memValue(x.Slice)
+	memValue(x.Element)
+	s, v, r := atom("appended"), atom("element"), atom("grownSlice")
+	cmd := app("appendCmd", nat(x.Layout), nat(x.Limit), zeroValue(x.Element.Type), s, v, lambda(r, k(r)))
+	return app("Cmd.bind", atWorld(memData(x.Slice)), lambda(s,
+		app("Cmd.bind", atWorld(memData(x.Element)), lambda(v, cmd))))
 }
 
 // goResult drops the written view from a returned value: the heap model
@@ -406,11 +435,9 @@ func memPre(p *ir.Contract) term {
 func memContract(b *strings.Builder, p *ir.Contract) {
 	memType(p.Signature.Params())
 	memType(p.Signature.Results())
-	if p.Ownership == ir.PreserveOwnership {
-		memUnsupported("preserved ownership")
-	}
+
 	memValue(p.Pre)
-	memValue(p.Post)
+	memValue(heapPost(p))
 	reads, writes := memRegions(p)
 	b.WriteString("{\n  reads := fun w args l => ")
 	reads.write(b, 27)
@@ -421,8 +448,28 @@ func memContract(b *strings.Builder, p *ir.Contract) {
 	// Reads of inputs see the entry world w, reads through the result the
 	// exit world w'.
 	b.WriteString("\n  post := fun w args result w' =>\n    ")
-	valuePrinter{heap: true, post: p}.value(p.Post).write(b, 4)
+	post := valuePrinter{heap: true, post: p}.value(heapPost(p))
+	if p.Ownership == ir.OwnedResult {
+		// The caller alone holds a returned private slice.
+		post = app("both", post, app("Expr.test", app("Slice.owned", atom("w"), atom("w'"), atom("result"))))
+	}
+	if p.Ownership == ir.PreserveOwnership {
+		// The result keeps the written slice's backing or is private, so a
+		// caller's private buffer stays private.
+		kept := app("Slice.preserved", atom("w"), atom("w'"), selectField(atom("args"), p.WriteParam()), atom("result"))
+		post = app("both", post, app("Expr.test", kept))
+	}
+	post.write(b, 4)
 	b.WriteString("\n}")
+}
+
+// heapPost is the postcondition the heap model checks. A contract built
+// without ownership has the same postcondition in both models.
+func heapPost(p *ir.Contract) ir.Value {
+	if p.HeapPost.Node == nil {
+		return p.Post
+	}
+	return p.HeapPost
 }
 
 // memSignature prints the input and Go result types. A written view is
