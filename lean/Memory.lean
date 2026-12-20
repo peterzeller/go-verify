@@ -238,6 +238,11 @@ def Ref.region (p : Ref α) (l : Loc) : Prop := p.nil = false ∧ l.1 = p.id
 def Slice.region (s : Slice α) (lo hi : Int) (l : Loc) : Prop :=
   s.nil = false ∧ l.1 = s.id ∧ s.offset + lo.toNat ≤ l.2 ∧ l.2 < s.offset + hi.toNat
 
+-- The location of a visible element. Forming it checks the bounds; the
+-- store checks the share.
+def element (s : Slice α) (i : Int) : Expr Loc :=
+  .guard (0 ≤ i ∧ i.toNat < s.size) (s.at i.toNat)
+
 def canSet (w : World) (s : Slice α) (i : Int) : Prop :=
   0 ≤ i ∧ i.toNat < s.size ∧ w.full (s.at i.toNat)
 
@@ -560,6 +565,89 @@ theorem Slice.reads_whole {s : Slice α} {w : World}
     · have := s.fits.2.2 hn; have := s.fits.1; omega
   exact h _ ⟨hNil, rfl, by simp [Slice.at], by simp [Slice.at]; omega⟩
 
+-- The same for a whole-slice write borrow.
+theorem Slice.writes_whole {s : Slice α} {w : World}
+    (h : ∀ l, Slice.region s 0 s.size l → w.full l) : ∀ i, i < s.size → w.full (s.at i) := by
+  intro i hi
+  have hNil : s.nil = false := by
+    cases hn : s.nil
+    · rfl
+    · have := s.fits.2.2 hn; have := s.fits.1; omega
+  exact h _ ⟨hNil, rfl, by simp [Slice.at], by simp [Slice.at]; omega⟩
+
+-- A visible element lies in the slice's whole region.
+@[simp] theorem Slice.region_at {s : Slice α} {i : Nat} :
+    Slice.region s 0 (s.size : Int) (s.at i) ↔ i < s.size := by
+  constructor
+  · intro h; simp [Slice.region, Slice.at] at h; omega
+  · intro hi
+    have hNil : s.nil = false := by
+      cases hn : s.nil
+      · rfl
+      · have := s.fits.2.2 hn; have := s.fits.1; omega
+    exact ⟨hNil, rfl, by simp [Slice.at], by simp [Slice.at]; omega⟩
+
+-- Two positions of one slice are the same location only when they agree.
+@[simp] theorem Slice.at_eq_at {s : Slice α} {i j : Nat} : s.at i = s.at j ↔ i = j := by
+  simp [Slice.at]
+
+@[simp] theorem World.write_own (w : World) (l : Loc) (v : Val) : (w.write l v).own = w.own := rfl
+@[simp] theorem World.write_next (w : World) (l : Loc) (v : Val) : (w.write l v).next = w.next := rfl
+@[simp] theorem World.write_ledger (w : World) (l : Loc) (v : Val) :
+    (w.write l v).ledger = w.ledger := rfl
+@[simp] theorem World.write_heap (w : World) (l x : Loc) (v : Val) :
+    (w.write l v).heap x = if x = l then v else w.heap x := rfl
+@[simp] theorem World.write_full (w : World) (l x : Loc) (v : Val) :
+    (w.write l v).full x ↔ w.full x := Iff.rfl
+
+-- A borrow of a view lends every position of it inside the capacity.
+theorem Slice.view_share {s : Slice α} {lo hi : Int} {P : Loc → Prop}
+    (h : ∀ l, Slice.region s lo hi l → P l) :
+    ∀ i : Nat, lo.toNat ≤ i → i < hi.toNat → i < s.capacity → P (s.at i) := by
+  intro i hLo hHi hCap
+  have hNil : s.nil = false := by
+    cases hn : s.nil
+    · rfl
+    · have := s.fits.2.2 hn; omega
+  exact h _ ⟨hNil, rfl, by simp [Slice.at]; omega, by simp [Slice.at]; omega⟩
+
+-- A position inside the capacity lies in a view's region when it is
+-- between the bounds.
+theorem Slice.region_view {s : Slice α} {lo hi : Int} {i : Nat} (hCap : i < s.capacity) :
+    Slice.region s lo hi (s.at i) ↔ lo.toNat ≤ i ∧ i < hi.toNat := by
+  have hNil : s.nil = false := by
+    cases hn : s.nil
+    · rfl
+    · have := s.fits.2.2 hn; omega
+  simp [Slice.region, Slice.at, hNil]
+
+-- Forming a view checks its bounds against the capacity.
+@[simp] theorem safe_subslice (s : Slice α) (lo hi : Int) :
+    safe (subslice s lo hi) ↔ 0 ≤ lo ∧ lo ≤ hi ∧ hi.toNat ≤ s.capacity := by
+  unfold subslice; split <;> simp_all [GV.safe]
+
+@[simp] theorem safe_checkRegion (s : Slice α) (lo hi : Int) :
+    safe (checkRegion s lo hi) ↔ 0 ≤ lo ∧ lo ≤ hi ∧ hi.toNat ≤ s.capacity := by
+  simp [checkRegion, GV.safe]
+
+-- A view in bounds shares the backing object from its low bound on.
+section
+variable {s : Slice α} {lo hi : Int} (h0 : 0 ≤ lo) (h1 : lo ≤ hi) (h2 : hi.toNat ≤ s.capacity)
+include h0 h1 h2
+
+theorem subslice_at (i : Nat) : (eval (subslice s lo hi)).at i = s.at (lo.toNat + i) := by
+  simp [subslice, h0, h1, h2, GV.eval, Slice.at, Nat.add_assoc]
+
+theorem subslice_size : (eval (subslice s lo hi)).size = hi.toNat - lo.toNat := by
+  simp [subslice, h0, h1, h2, GV.eval]
+
+theorem subslice_capacity : (eval (subslice s lo hi)).capacity = s.capacity - lo.toNat := by
+  simp [subslice, h0, h1, h2, GV.eval]
+
+theorem subslice_id : (eval (subslice s lo hi)).id = s.id := by
+  simp [subslice, h0, h1, h2, GV.eval]
+end
+
 -- A nonempty slice with a read share belongs to an existing object.
 theorem Slice.exists_of_share {s : Slice α} {w : World} (hValid : w.valid)
     (h : ∀ i, i < s.size → 0 < w.own (s.at i)) (hPos : 0 < s.size) : s.id < w.next :=
@@ -579,6 +667,14 @@ partial def sharesOf (g : MVarId) (h : Lean.Expr) : MetaM MVarId := do
   try
     let proof ← mkAppM ``Slice.reads_whole #[h]
     return (← g.note `share proof).2
+  catch _ =>
+  try
+    let proof ← mkAppM ``Slice.writes_whole #[h]
+    return (← g.note `whole proof).2
+  catch _ =>
+  try
+    let proof ← mkAppM ``Slice.view_share #[h]
+    return (← g.note `view proof).2
   catch _ => return g
 
 elab "go_mem_shares " h:ident : tactic => liftMetaTactic1 fun g => g.withContext do
@@ -707,10 +803,15 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
   clear access
   simp [GV.claim, GV.safe, GV.eval, -Prod.forall, GV.lift1, GV.lift2, GV.safe_both, GV.eval_both,
     GV.safe_either, GV.eval_either, GV.Mem.read, GV.Mem.elements, GV.Mem.indices, GV.allPred,
+    GV.Mem.element, GV.Mem.InRegion, GV.Mem.Mem.dec_enc,
     GV.Automation.maxSigned, GV.Automation.toNatMax]
   go_mem_split
   all_goals go_mem_bounds
   all_goals try simp (disch := omega) only [GV.signed_word, Int.bmod_eq_of_le, Int.toNat_natCast] at *
+  all_goals try simp (disch := omega) only [GV.Mem.subslice_at, GV.Mem.subslice_size,
+    GV.Mem.subslice_capacity, GV.Mem.subslice_id, GV.Mem.Slice.region_view, GV.eval,
+    BitVec.reduceToInt, Int.reduceToNat, Nat.reduceAdd, Nat.add_zero, GV.Mem.Slice.at_eq_at,
+    Nat.reduceEqDiff, ite_true, ite_false, ↓reduceIte, GV.Mem.Mem.dec_enc] at *
   all_goals try (
     go_mem_frame
     simp (disch := assumption) only [GV.Mem.Slice.at,
@@ -730,5 +831,16 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
        with_reducible apply GV.Automation.extendedCounterNatMax
        all_goals first | omega | (intro j hj; go_instantiate; omega))
     | (apply GV.Automation.indexPredicate; refine ⟨_, ?_, ‹_›⟩; omega)
+    -- A read after stores decodes one of the stored values: split on
+    -- which store wrote the position.
+    | (repeat' split
+       all_goals first
+         | omega
+         | rfl
+         | (exact BitVec.eq_of_toInt_eq (by simp; omega))
+         | (left; exact BitVec.eq_of_toInt_eq (by simp; omega))
+         | (right; rfl)
+         | (left; omega)
+         | (right; omega))
     | skip
 ))

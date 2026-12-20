@@ -35,9 +35,16 @@ func TestMemoryPrograms(t *testing.T) {
 		{"first", "First"},
 		{"indexed", "Min"},
 		{"ranged", "Min"},
+		// Writes: a store, two stores and a read after them, a void
+		// function, and a write through an alias of a subslice.
+		{"values", "Replace"},
+		{"flow", "Mark"},
+		{"ownership", "SetFirst"},
+		{"aliases", "Overlap"},
+		{"aliases", "WriteThrough"},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			prove(t, "Mem_"+tc.name, fixture(t, tc.name), tc.fn)
+		t.Run(tc.name+"/"+tc.fn, func(t *testing.T) {
+			prove(t, "Mem_"+tc.name+"_"+tc.fn, fixture(t, tc.name), tc.fn)
 		})
 	}
 	// A false postcondition leaves a goal open.
@@ -52,16 +59,60 @@ func TestMemoryPrograms(t *testing.T) {
 		edit(t, filepath.Join(src, "example.goverify"), "    borrows read(xs)\n", "")
 		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_missing_borrow", src, "First") })
 	})
-	// Writes are not ported yet and stay visible as unsupported.
-	t.Run("writes", func(t *testing.T) {
-		src := fixture(t, "values")
-		program := load(src, "").translate("Replace").program
-		defer func() {
-			p, ok := recover().(guard.Problem)
-			if !ok || !strings.Contains(string(p), "not yet supported by the heap model: writable parameters") {
-				t.Fatalf("expected a rejection, got %v", p)
-			}
-		}()
-		lean.MemModule(program)
+	// A write outside the write borrow, and a frame the write breaks.
+	t.Run("write_outside_borrow", func(t *testing.T) {
+		src := fixture(t, "aliases")
+		edit(t, filepath.Join(src, "aliases.goverify"), "borrows write(xs[2:3])", "borrows write(xs[1:2])")
+		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_outside", src, "WriteThrough") })
 	})
+	t.Run("broken_frame", func(t *testing.T) {
+		src := fixture(t, "aliases")
+		edit(t, filepath.Join(src, "aliases.goverify"), "ensures xs[0] == old(xs[0])", "ensures xs[2] == old(xs[2])")
+		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_frame", src, "WriteThrough") })
+	})
+	// The heap model cannot yet state old contents in a loop invariant.
+	t.Run("old_in_invariant", func(t *testing.T) {
+		root := t.TempDir()
+		write(filepath.Join(root, "go.mod"), "module test.local/fill\n\ngo 1.24.4\n")
+		write(filepath.Join(root, "fill.go"), `package fill
+
+func Fill(xs []int, v int) {
+	for i := 0; i < len(xs); i++ {
+		xs[i] = v
+	}
+}
+`)
+		write(filepath.Join(root, "fill.goverify"), `package fill
+
+func Fill(xs []int, v int) {
+    borrows write(xs)
+    ensures forall x in xs { x == v }
+
+    loop 1 {
+        invariant 0 <= i && i <= len(xs)
+        invariant forall x in old(xs) { x == x }
+        decreases mathInt(len(xs)) - mathInt(i)
+    }
+}
+`)
+		program := load(root, "").translate("Fill").program
+		rejected(t, "old contents in loop invariants", func() { lean.MemModule(program) })
+	})
+	// Pointers are not ported yet and stay visible as unsupported.
+	t.Run("pointers", func(t *testing.T) {
+		src := fixture(t, "values")
+		program := load(src, "").translate("Move").program
+		rejected(t, "pointers", func() { lean.MemModule(program) })
+	})
+}
+
+func rejected(t *testing.T, what string, f func()) {
+	t.Helper()
+	defer func() {
+		p, ok := recover().(guard.Problem)
+		if !ok || !strings.Contains(string(p), "not yet supported by the heap model: "+what) {
+			t.Fatalf("expected a rejection of %s, got %v", what, p)
+		}
+	}()
+	f()
 }
