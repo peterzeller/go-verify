@@ -17,7 +17,8 @@ import (
 //go:embed lean/GoVerify.lean
 var library string
 
-// The typed heap model imports the core library.
+// memoryLibrary is the typed heap model GV.Mem. It imports library, the
+// shared core of words, shares and expressions.
 //
 //go:embed lean/Memory.lean
 var memoryLibrary string

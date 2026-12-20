@@ -15,7 +15,6 @@ func TestRejectMalformedIR(t *testing.T) {
 		"wrong type":       func() { width(types.NewSlice(types.Typ[types.Int])) },
 		"empty path":       func() { dataValue(ir.Value{Node: ir.Frame{Entry: ir.Value{Type: types.Typ[types.Int]}}}) },
 		"missing operand":  func() { valuePrinter{}.builtin(nil, ir.ApplyBuiltin{Op: ir.LengthOf}) },
-		"unknown field":    func() { readPath(types.NewStruct(nil, nil), atom("x"), []int{1}) },
 		"missing constant": func() { dataValue(ir.Value{Node: ir.Number{}}) },
 	}
 	for name, run := range cases {

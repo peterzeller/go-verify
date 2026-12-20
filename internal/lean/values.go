@@ -284,13 +284,12 @@ func (p valuePrinter) sliceTerm(x ir.Reslice, fn string) term {
 	return bindValue(p.value(x.X), a, bindValue(p.value(x.Low), b, r))
 }
 
-// valuePrinter prints IR values as GV.Expr terms. With heap set, it prints
-// for the typed heap GV.Mem, where a slice is a descriptor and its contents
-// live in the world. With post set, it prints that contract's
-// postcondition: reads through the result see the exit world w', and the
-// written view is the input descriptor itself.
+// valuePrinter prints IR values as GV.Expr terms of the typed heap model,
+// where a slice, map or pointer is a descriptor and its contents live in
+// the world. With post set, it prints that contract's postcondition:
+// reads through the result see the exit world w', and the written view is
+// the input descriptor itself.
 type valuePrinter struct {
-	heap bool
 	post *ir.Contract
 	// entry prints a loop invariant of this writing contract: reads of the
 	// written input state old contents, so they see the entry world w₀.
@@ -370,7 +369,7 @@ func (p valuePrinter) value(e ir.Value) term {
 		}
 		return out
 	case ir.Select:
-		if deref, ok := x.X.Node.(ir.Deref); ok && p.heap {
+		if deref, ok := x.X.Node.(ir.Deref); ok {
 			// A field of a pointed-to struct is its own location.
 			return bindValue(p.value(deref.Root), a, app("loadField", dataType(e.Type), p.world(deref.Root), a, nat(uint(x.Field))))
 		}
@@ -399,42 +398,19 @@ func (p valuePrinter) value(e ir.Value) term {
 			read = app("byteAt", a, asInt(b, x.Index.Type))
 		}
 		return bindValue(p.value(x.X), a, bindValue(p.value(x.Index), b, read))
-	case ir.MakeSlice:
-		elem := guard.Expect[types.Slice](guard.Underlying(e.Type)).Elem()
-		length := asInt(a, x.Length.Type)
-		capacity := length
-		if x.Capacity != nil {
-			capacity = asInt(b, x.Capacity.Type)
-		}
-		makeSlice := app("makeSlice", nat(x.Site), nat(x.Limit), zeroValue(elem), length, capacity)
-		if x.Capacity != nil {
-			makeSlice = bindValue(p.value(*x.Capacity), b, makeSlice)
-		}
-		return bindValue(p.value(x.Length), a, makeSlice)
-	case ir.AppendOne:
-		push := app("appendOne", atom("w"), nat(x.Layout), nat(x.Limit), zeroValue(x.Element.Type), a, b)
-		return bindValue(p.value(x.Slice), a, bindValue(p.value(x.Element), b, push))
 	case ir.PrivateBuffer:
-		if p.heap {
-			// A private slice is fresh since the entry world and held in
-			// full: since the call in a postcondition, since the function's
-			// entry in a loop invariant.
-			start, now := atom("w₀"), atom("w")
-			if p.post != nil {
-				start, now = atom("w"), atom("w'")
-			}
-			return bindValue(p.value(x.Slice), a, app("Expr.test", app("Slice.owned", start, now, a)))
+		// A private slice is fresh since the entry world and held in full:
+		// since the call in a postcondition, since the function's entry in
+		// a loop invariant.
+		start, now := atom("w₀"), atom("w")
+		if p.post != nil {
+			start, now = atom("w"), atom("w'")
 		}
-		local := app("Or", app("Eq", app("Slice.fresh", a), atom("true")), app("Eq", app("Slice.capacity", a), atom("0")))
-		return bindValue(p.value(x.Slice), a, pure(app("decide", local)))
+		return bindValue(p.value(x.Slice), a, app("Expr.test", app("Slice.owned", start, now, a)))
 	case ir.AfterAppend:
-		if p.heap {
-			// The caller's descriptor is unchanged; an in-place append
-			// writes its backing in memory.
-			return p.value(x.Slice)
-		}
-		view := pure(app("Slice.afterAppend", a, b))
-		return bindValue(p.value(x.Slice), a, bindValue(p.value(x.Element), b, view))
+		// The caller's descriptor is unchanged; an in-place append writes
+		// its backing in memory.
+		return p.value(x.Slice)
 	case ir.Reslice:
 		fn := "subslice"
 		if _, ok := guard.Underlying(x.X.Type).(*types.Basic); ok {
@@ -444,32 +420,15 @@ func (p valuePrinter) value(e ir.Value) term {
 	case ir.RegionCheck:
 		return p.sliceTerm(x.View, "checkRegion")
 	case ir.Rebase:
-		if p.heap {
-			// The storage is the world's: a view keeps its descriptor.
-			return p.value(x.View)
-		}
-		return bindValue(p.value(x.View), a, bindValue(p.value(x.Storage), b, app("rebase", a, b)))
+		// The storage is the world's: a view keeps its descriptor.
+		return p.value(x.View)
 	case ir.Deref:
-		if p.heap {
-			load := app("loadField", dataType(e.Type), p.world(x.Root), a, atom("0"))
-			if _, ok := guard.Underlying(e.Type).(*types.Struct); ok {
-				load = app("loadAll", dataType(e.Type), p.world(x.Root), a)
-			}
-			return bindValue(p.value(x.Root), a, load)
+		// A pointed-to scalar is slot 0; a struct spans one slot per field.
+		load := app("loadField", dataType(e.Type), p.world(x.Root), a, atom("0"))
+		if _, ok := guard.Underlying(e.Type).(*types.Struct); ok {
+			load = app("loadAll", dataType(e.Type), p.world(x.Root), a)
 		}
-		return bindValue(p.value(x.Root), a, app("deref", atom("w"), a))
-	case ir.StoreUpdate:
-		rhs := p.value(x.Replacement)
-		key := x.Index
-		if key == nil {
-			return bindValue(p.value(x.Root), a, bindValue(rhs, b, app("setRef", atom("w"), a, b)))
-		}
-		fn, index := "setMap", b
-		if _, ok := guard.Underlying(x.Root.Type).(*types.Slice); ok {
-			fn, index = "setSlice", asInt(b, key.Type)
-		}
-		set := app(fn, atom("w"), a, index, atom("z"))
-		return bindValue(p.value(x.Root), a, bindValue(p.value(*key), b, bindValue(rhs, atom("z"), set)))
+		return bindValue(p.value(x.Root), a, load)
 	case ir.ApplyBuiltin:
 		return p.builtin(e.Type, x)
 	case ir.Bound:
@@ -514,20 +473,9 @@ func (p valuePrinter) value(e ir.Value) term {
 	case ir.Apply:
 		return bindValue(p.value(x.Arg), a, app("Expr.test", app(bound(x.Predicate).head, a)))
 	case ir.Frame:
-		if p.heap {
-			// A store keeps the descriptor, so the view is unchanged when
-			// both sides denote the same descriptor.
-			return bindValue(p.value(x.Entry), a, bindValue(p.value(x.Current), b, app("Expr.test", app("Eq", a, b))))
-		}
-		checks := viewChecks(x.Entry.Type, a, b)
-		if len(checks) == 0 {
-			guard.Reject("frame has no shared resources")
-		}
-		frame := checks[0]
-		for _, cond := range checks[1:] {
-			frame = app("And", frame, cond)
-		}
-		return bindValue(p.value(x.Entry), a, bindValue(p.value(x.Current), b, pure(app("decide", frame))))
+		// A store keeps the descriptor, so the written view is unchanged
+		// when both sides denote the same descriptor.
+		return bindValue(p.value(x.Entry), a, bindValue(p.value(x.Current), b, app("Expr.test", app("Eq", a, b))))
 	case ir.Continue:
 		return app("lift1", atom("LoopResult.step"), p.value(x.State))
 	case ir.Break:

@@ -19,7 +19,7 @@ The second test shows why a lower bound alone is a weak specification of the min
 
 ## Architecture
 
-Go source and contracts become one typed program in Lean. Every function has the same proof target, `GV.TotalCorrect program`. Its definition requires a finite, safe execution satisfying the contract. Lean separately proves that the generated proof obligations imply that property.
+Go source and contracts become one typed program over the heap model `GV.Mem` in [Memory.lean](lean/Memory.lean). Every function has the same proof target, `GV.Mem.TotalCorrect program`. Its definition requires a finite, safe execution that satisfies the contract and touches only the declared footprint. Lean separately proves that the generated proof obligations imply that property.
 
 See [the architecture overview and guide to the Lean code](docs/implementation.md), [the contract language](docs/goverify.md), [supported types and updates](docs/values.md) and [missing Go and verification features](docs/missing-features.md).
 

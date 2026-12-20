@@ -22,7 +22,7 @@ func TestValueExamples(t *testing.T) {
 			before := contents(t, proof)
 			a := src.translate(name)
 			if a.program == nil {
-				t.Fatal("missing value model")
+				t.Fatal("missing translated program")
 			}
 			for _, d := range a.deps {
 				src.generate(d.name)

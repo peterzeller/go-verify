@@ -1,5 +1,12 @@
 import Lean
 
+/-!
+The shared core of go-verify's Lean library: 64-bit words, exact
+permission shares over a ledger, the typed expression language `Expr`
+with its safety and evaluation, and lemmas and tactics that proofs over
+any program use. The heap model in `Memory.lean` builds on it.
+-/
+
 namespace GV
 abbrev Word := BitVec 64
 -- Exclusive upper bound on nonnegative Go int values.
@@ -107,10 +114,7 @@ def safe {α : Type} : Expr α → Prop
 
 def claim (e : Expr Bool) := safe e ∧ eval e = true
 
--- Permissions are immutable. Updating the unique writable root returns a
--- new snapshot with the same allocation identity and ledger. Reads and
--- writes use backing locations, including offsets for subslices.
-
+-- Go strings are byte lists. Their partial operations guard the bounds.
 abbrev Bytes := List (BitVec 8)
 def concat (a b : Bytes) : Expr Bytes :=
   .guard (a.length + b.length < wordLimit) (a ++ b)

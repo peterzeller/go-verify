@@ -116,26 +116,13 @@ func (s *source) attachContract(b *binding, p *ir.Contract) {
 	b.d.eachRegion(p, func(_ borrowPath, check ir.Value) { p.Pre = conjoin(p.Pre, check) })
 	post := newLogic(s, b, true)
 	p.Post = post.clauses(b.d.ensures)
-	p.HeapPost = p.Post
-	if p.Ownership != ir.NoOwnership {
-		result := ir.Value{Type: resultType(p.Signature), Node: ir.Result{}}
-		if p.Writable() {
-			result = project(ir.Value{Node: ir.Result{}}, 0, result.Type)
-		}
-		owned := privateBuffer(result)
-		if p.Ownership == ir.PreserveOwnership {
-			external := boolNode(ir.Unary{Op: token.NOT, X: privateBuffer(post.entry)})
-			owned = boolNode(ir.Binary{Op: token.LOR, X: external, Y: owned})
-		}
-		p.Post = conjoin(p.Post, owned)
-	}
+	// The printer states result ownership over the entry and exit worlds.
 	if p.Writable() {
 		// The second component is the returned view. A Go parameter may
 		// itself be named "result" when no DSL signature is required.
 		current := project(ir.Value{Node: ir.Result{}}, 1, post.entry.Type)
 		frame := ir.Frame{Entry: post.entry, Current: current}
 		p.Post = conjoin(p.Post, boolNode(frame))
-		p.HeapPost = conjoin(p.HeapPost, boolNode(frame))
 	}
 }
 

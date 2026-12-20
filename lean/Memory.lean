@@ -1,7 +1,8 @@
 import GoVerify
 
 /-!
-The typed heap for `GV.Program`, milestone 2 of the permission plan.
+The typed heap model. Every go-verify result is a theorem
+`GV.Mem.TotalCorrect program` about a `GV.Mem.Program`.
 
 Pointers, slices and maps refer to objects in a heap. Each location
 `(object, slot)` holds one stored value and an exact share of the ledger.
@@ -12,9 +13,11 @@ contract's frame allows.
 Scalars, strings and structs held in variables stay typed Lean values.
 `Mem` encodes them into the closed universe `Val` of stored values.
 
-This module is self-contained: it reuses only the expression language,
-words and ledgers of `GoVerify`. The translator moves over to it in later
-steps of the milestone.
+This module reuses only the expression language, words and ledgers of
+`GoVerify`. Its sections define the world, references, slices and maps,
+commands and their execution, contracts and frames, the verification
+conditions with their soundness theorem `total`, and the proof automation
+`go_mem_quick`, which uses only directed steps.
 -/
 
 namespace GV.Mem

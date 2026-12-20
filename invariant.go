@@ -13,8 +13,7 @@ import (
 // struct type, Input(0). Each field name denotes the field of that value.
 //
 // The formula is type-checked here. Folding, unfolding and enforcement
-// come with the permission ledger in GV.Program, so no proof assumes an
-// invariant yet.
+// are not part of GV.Mem yet, so no proof assumes an invariant.
 type resolvedInvariant struct {
 	typ  *types.Named
 	pos  token.Position

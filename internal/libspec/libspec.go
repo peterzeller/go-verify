@@ -2,7 +2,8 @@
 // A specification for the package with import path P is the embedded file
 // specs/P.goverify. Each declaration repeats the exact Go signature, which
 // is checked against the loaded build. The clauses are trusted: nothing
-// here or in the runtime check proves that the library satisfies them.
+// proves that the library satisfies them. No checker reads them yet; see
+// docs/coverage.md.
 package libspec
 
 import (

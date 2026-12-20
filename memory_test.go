@@ -8,8 +8,8 @@ import (
 	"github.com/peterzeller/go-verify/internal/lean"
 )
 
-// The typed heap model GV.Mem replaces GV.Program step by step. Read-only
-// programs print into it, and go_mem_quick proves them without search.
+// Print examples that cover reads, writes, pointers, methods, maps and
+// allocation into GV.Mem modules, and prove each with go_mem_quick alone.
 func TestMemoryPrograms(t *testing.T) {
 	if testing.Short() {
 		t.Skip("requires Lean")

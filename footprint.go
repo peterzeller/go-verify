@@ -18,29 +18,7 @@ func (s *source) missingBorrows(b *binding) []string {
 	if fn == nil || fn.Body == nil {
 		return nil
 	}
-	params := map[types.Object]bool{}
-	var lists []*ast.FieldList
-	if fn.Recv != nil {
-		lists = append(lists, fn.Recv)
-	}
-	if fn.Type != nil {
-		lists = append(lists, fn.Type.Params)
-	}
-	for _, list := range lists {
-		if list == nil {
-			continue
-		}
-		for _, field := range list.List {
-			if field == nil {
-				continue
-			}
-			for _, name := range field.Names {
-				if obj := s.info.Defs[name]; obj != nil {
-					params[obj] = true
-				}
-			}
-		}
-	}
+	params := s.parameterObjects(fn)
 	granted := map[string]bool{}
 	for _, path := range b.d.borrows {
 		granted[strings.Join(append([]string{path.root}, path.fields...), ".")] = true
@@ -54,9 +32,9 @@ func (s *source) missingBorrows(b *binding) []string {
 		seen[path] = true
 		out = append(out, "missing borrows read("+path+") for the read at "+s.pos(at).String())
 	}
-	// Each pointer passed on the way to a field and the container that is
-	// finally read must be borrowed.
-	reads := func(x ast.Expr, at ast.Node, container bool) {
+	// readThrough records the borrows a read of x needs: each pointer
+	// passed on the way to a field, and the container read at the end.
+	readThrough := func(x ast.Expr, at ast.Node, container bool) {
 		base, sels := fieldPath(x)
 		id, ok := ast.Unparen(base).(*ast.Ident)
 		if !ok || id == nil || !params[s.info.Uses[id]] {
@@ -96,25 +74,53 @@ func (s *source) missingBorrows(b *binding) []string {
 		switch n := n.(type) {
 		case *ast.IndexExpr:
 			if n != nil {
-				reads(n.X, n, isContainer(n.X))
+				readThrough(n.X, n, isContainer(n.X))
 			}
 		case *ast.StarExpr:
 			if n != nil {
-				reads(n.X, n, true)
+				readThrough(n.X, n, true)
 			}
 		case *ast.SelectorExpr:
 			if n != nil {
-				reads(n, n, false)
+				readThrough(n, n, false)
 			}
 		case *ast.RangeStmt:
 			if n != nil && n.X != nil {
-				reads(n.X, n, isContainer(n.X))
+				readThrough(n.X, n, isContainer(n.X))
 			}
 		}
 		return true
 	})
 	slices.Sort(out)
 	return out
+}
+
+// parameterObjects returns the objects of the receiver and parameters.
+func (s *source) parameterObjects(fn *ast.FuncDecl) map[types.Object]bool {
+	params := map[types.Object]bool{}
+	var lists []*ast.FieldList
+	if fn.Recv != nil {
+		lists = append(lists, fn.Recv)
+	}
+	if fn.Type != nil {
+		lists = append(lists, fn.Type.Params)
+	}
+	for _, list := range lists {
+		if list == nil {
+			continue
+		}
+		for _, field := range list.List {
+			if field == nil {
+				continue
+			}
+			for _, name := range field.Names {
+				if obj := s.info.Defs[name]; obj != nil {
+					params[obj] = true
+				}
+			}
+		}
+	}
+	return params
 }
 
 // Diagnostics never reject a program, so a missing type is no match.
