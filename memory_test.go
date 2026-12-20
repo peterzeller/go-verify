@@ -63,6 +63,14 @@ func TestMemoryPrograms(t *testing.T) {
 		// Map stores.
 		{"values", "Put"},
 		{"values", "Count"},
+		// Strings, reslicing, map presence and wrapping arithmetic.
+		{"values", "Tail"},
+		{"values", "Join"},
+		{"values", "FirstByte"},
+		{"values", "IsASCII"},
+		{"values", "Label"},
+		{"overflow", "Next"},
+		{"flow", "FirstPositive"},
 	} {
 		t.Run(tc.name+"/"+tc.fn, func(t *testing.T) {
 			prove(t, "Mem_"+tc.name+"_"+strings.ReplaceAll(tc.fn, ".", "_"), fixture(t, tc.name), tc.fn)
@@ -274,6 +282,12 @@ func SetTwo(xs []int, v int) {
 		src := fixture(t, "values")
 		edit(t, filepath.Join(src, "example.goverify"), "    requires m != nil\n    borrows write(m)\n    ensures has(m, key)\n", "    requires m != nil\n    borrows read(m)\n    ensures has(m, key)\n")
 		expect(t, unsupported, "requires borrows write", func() { prove(t, "Mem_put_read", src, "Put") })
+	})
+	// Wrapping addition does not give the mathematical result.
+	t.Run("overflow_false_post", func(t *testing.T) {
+		src := fixture(t, "overflow")
+		edit(t, filepath.Join(src, "example.goverify"), "implies result == -9223372036854775808", "implies result == 9223372036854775807")
+		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_next_post", src, "Next") })
 	})
 	// A store needs the write borrow, not only a read. The shared
 	// translator rejects this before Lean sees it.

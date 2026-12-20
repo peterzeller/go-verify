@@ -839,6 +839,10 @@ theorem grown_bounds (w : World) (layout : Nat) (s : Slice α) :
 @[simp] theorem word_succ (n : Nat) : GV.word (n + 1) = GV.word n + 1#64 := by
   apply BitVec.eq_of_toNat_eq; simp [GV.word, Nat.add_mod]
 
+theorem word_pred {n : Nat} (h : 0 < n) : GV.word (n - 1) = GV.word n - 1#64 := by
+  obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
+  simp only [Nat.add_sub_cancel, word_succ, BitVec.add_sub_cancel]
+
 @[simp] theorem natCast_add_one_toNat (n : Nat) : ((n : Int) + 1).toNat = n + 1 := by omega
 
 -- A nonnegative word is the word of its value.
@@ -1239,7 +1243,7 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
     GV.safe_either, GV.eval_either, GV.Mem.read, GV.Mem.elements, GV.Mem.indices, GV.allPred,
     GV.Mem.element, GV.Mem.InRegion, GV.Mem.Mem.dec_enc, GV.Mem.loadField, GV.Mem.load,
     GV.Mem.Ref.slot, GV.Mem.Ref.get, GV.Mem.loadAll, GV.Mem.lookup, GV.Mem.Slice.owned,
-    GV.Mem.Slice.preserved, GV.Mem.Dict.slot, GV.Mem.Dict.region,
+    GV.Mem.Slice.preserved, GV.Mem.Dict.slot, GV.Mem.Dict.region, GV.concat, GV.byteAt,
     GV.Mem.appendCmd,
     GV.Automation.maxSigned, GV.Automation.toNatMax]
   go_mem_split
@@ -1290,6 +1294,13 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
     | (exact GV.Mem.Dict.nil_or mapShare)
     | (exact mapShare ‹_›)
     | (exact Or.inr (mapShare ‹_›).1)
+    -- A fact about the largest word follows by evaluating it.
+    | (refine Classical.byCases (fun h => Or.inr ?_) Or.inl; subst h; first | rfl | decide)
+    | (left; assumption)
+    | (right; apply BitVec.eq_of_toInt_eq; simp only [GV.Mem.size_signed]; omega)
+    | (right; assumption)
+    | (congr 1; simp only [decide_eq_decide]; omega)
+    | (simp (disch := omega) only [Int.toNat_natCast, GV.Mem.word_pred]; done)
     -- A lookup after a store finds the stored entry first.
     | (simp (disch := assumption) only [GV.Mem.Dict.entries_update, List.find?_cons, beq_self_eq_true,
         ↓reduceIte, cond_true]; done)
