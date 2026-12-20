@@ -947,7 +947,8 @@ end GV
 -- Only remove the signed modulus when its range premises are proved. The
 -- second split exposes prefix extensions and reads after a backing list set.
 -- Each failed search leaves the corresponding goal for the proof author.
-macro "go_auto_quick " prog:term : tactic => `(tactic| (
+syntax "go_pipeline " term:max "(" tacticSeq ")" "(" tacticSeq ")" : tactic
+macro_rules | `(tactic| go_pipeline $prog:term ($cheap) ($deep)) => `(tactic| (
   apply GV.verify
   intro w args o valid access deps
   -- Discharge calls before unfolding their contracts. Split conjunctions
@@ -998,6 +999,7 @@ macro "go_auto_quick " prog:term : tactic => `(tactic| (
     try simp +contextual (disch := omega) [*, GV.signed_word, GV.Ledger.positive,
       Nat.forall_lt_succ_right, GV.Automation.wordInj] at *
     try simp [*, GV.word]
+    all_goals try ($cheap)
   all_goals go_atoms
   all_goals
     go_slice_bounds
@@ -1008,7 +1010,7 @@ macro "go_auto_quick " prog:term : tactic => `(tactic| (
     go_has_owner
     first
     | omega
-    | (rw [GV.Automation.ownerShare] <;> first | (with_reducible apply GV.Ledger.positive) | assumption | omega)
+    | (rw [GV.Automation.ownerShare] <;> first | (with_reducible apply GV.Ledger.positive) | assumption | omega | ($cheap))
     | (simp +contextual (disch := omega) only [← GV.Automation.wordSucc,
          GV.Automation.wordInj, GV.Automation.wordOne, GV.signed_word, Int.toNat_natCast] at *
        all_goals try omega
@@ -1016,7 +1018,8 @@ macro "go_auto_quick " prog:term : tactic => `(tactic| (
          GV.signed_word, Int.toNat_natCast] at *
        all_goals first
          | omega
-         | (apply GV.Automation.extendedPrefix; assumption; assumption; omega))
+         | (apply GV.Automation.extendedPrefix; assumption; assumption; omega)
+         | ($cheap))
   all_goals
     first
     -- Match hypotheses without unfolding the model. In particular, decide
@@ -1055,7 +1058,7 @@ macro "go_auto_quick " prog:term : tactic => `(tactic| (
          [List.getElem?_set, List.getElem_set, if_pos]
        all_goals simp only [← BitVec.toInt_inj, BitVec.toInt_zero] <;> omega)
     | (apply Int.le_trans; apply Int.le_of_lt; assumption; apply_assumption; omega)
-    | (split <;> (try split) <;> (try simp) <;> omega)
+    | (split <;> (try split) <;> (try simp) <;> first | omega | ($deep))
     -- A witness below a loop counter: the current position or an earlier one.
     | (refine ⟨_, ?_, rfl⟩; omega)
     | (refine ⟨_, ?_, ‹_›⟩; omega)
@@ -1064,7 +1067,7 @@ macro "go_auto_quick " prog:term : tactic => `(tactic| (
        first
        | apply GV.Automation.extendedCounter
        | apply GV.Automation.extendedCounterMax
-       all_goals first | omega | (simp only [Int.toNat_natCast]; omega) | (intro j hj; go_instantiate; omega))
+       all_goals first | omega | (simp only [Int.toNat_natCast]; omega) | (intro j hj; go_instantiate; omega) | (intro j hj; ($cheap)))
     -- A bound that admits only the first position.
     | (exact ⟨0, by omega, by simp⟩)
     | (go_revert_index
@@ -1075,20 +1078,17 @@ macro "go_auto_quick " prog:term : tactic => `(tactic| (
     | (simp +contextual (disch := omega) only [*, GV.signed_word, Int.bmod_eq_of_le,
         Int.toNat_natCast, Int.toNat_sub, Int.toNat_sub'] at *
        first | assumption | (apply_assumption <;> omega) | (simp_all; done))
+    | ($deep)
     | (simp only [BitVec.mul_two, BitVec.two_mul] <;> done)
     -- Retry with ordinary unfolding for goals that depend on definitions.
     | (apply_assumption <;> omega)
     | skip
 ))
--- Proof search for the conditions `go_auto_quick` leaves open. Search can
--- take long, so saved proofs should prefer `go_auto_quick` and explicit steps.
-macro "go_search" : tactic => `(tactic| first
-  | grind only
-  | (split <;> (try split) <;> (try simp) <;> grind (splits := 6))
-  | grind (splits := 6) [GV.World.localOwn, GV.Ledger.positive])
+-- Search tactics are slow on goals they cannot close. `go_auto_quick` runs
+-- only directed steps and leaves the rest open for an explicit proof.
+macro "go_auto_quick " prog:term : tactic => `(tactic| go_pipeline $prog:term (fail) (fail))
 
-macro "go_auto " prog:term : tactic => `(tactic| (
-  go_auto_quick $prog:term
-  all_goals go_search
-))
+macro "go_auto " prog:term : tactic => `(tactic|
+  go_pipeline $prog:term (grind only) (grind (splits := 6) [GV.World.localOwn, GV.Ledger.positive]))
+
 
