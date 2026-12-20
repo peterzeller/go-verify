@@ -40,6 +40,9 @@ func (s *source) signature(b *binding) *ir.Contract {
 	d := b.d
 	sig := b.sig
 	p := &ir.Contract{Signature: sig, Method: b.method}
+	for param := range b.concrete.Params().Variables() {
+		p.InputNames = append(p.InputNames, param.Name())
+	}
 	shared := 0
 	for v := range sig.Params().Variables() {
 		checkDataType(v.Type(), d.name.pos, true)
@@ -133,7 +136,7 @@ func (s *source) translate(name string) artifact {
 	if body == nil {
 		fail(unsupported, s.pos(fn), "missing Go body")
 	}
-	p := &ir.Program{Contract: s.signature(b)}
+	p := &ir.Program{Contract: s.signature(b), LocalNames: make(map[ir.Local]string)}
 	t := &translation{source: s, binding: b, program: p, annotations: map[ast.Stmt]*loopSpec{}, rejected: map[string]bool{}}
 	t.matchLoops()
 	expressions := &expressionBuilder{info: &s.info, imports: &b.spec.imports, position: s.pos}

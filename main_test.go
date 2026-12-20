@@ -57,7 +57,7 @@ func expect(t *testing.T, status int, fragment string, f func()) {
 
 func TestTranslate(t *testing.T) {
 	for _, test := range []struct{ name, fn, fragment string }{
-		{"first", "First", "(read w x"},
+		{"first", "First", "(read world «$x»"},
 		{"indexed", "Min", "(Cmd.loop 0"},
 		{"ranged", "Min", "(rangeLoop"},
 		{"helper", "Min", "(Cmd.call "},

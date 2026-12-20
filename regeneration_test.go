@@ -55,7 +55,7 @@ func TestFormattingDoesNotRewriteLean(t *testing.T) {
 	s := load(path, "")
 	s.generate("First")
 	dir, proof := s.paths("First")
-	files := []string{proof, filepath.Join(dir, "Generated.lean"), filepath.Join(dir, "GoVerify.lean")}
+	files := []string{proof, filepath.Join(dir, "Generated.lean"), filepath.Join(s.root, ".goverify/lean/GoVerify.lean"), filepath.Join(s.root, ".goverify/lean/Memory.lean")}
 	stamp := time.Unix(1000000000, 0)
 	for _, file := range files {
 		if err := os.Chtimes(file, stamp, stamp); err != nil {
