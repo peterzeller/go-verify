@@ -856,6 +856,7 @@ theorem word_pred {n : Nat} (h : 0 < n) : GV.word (n - 1) = GV.word n - 1#64 := 
   simp only [Nat.add_sub_cancel, word_succ, BitVec.add_sub_cancel]
 
 @[simp] theorem natCast_add_one_toNat (n : Nat) : ((n : Int) + 1).toNat = n + 1 := by omega
+@[simp] theorem natCast_succ_pred_toNat (n : Nat) : (((n + 1 : Nat) : Int) - 1).toNat = n := by omega
 
 -- A nonnegative word is the word of its value.
 theorem word_toInt_toNat {x : GV.Word} (h : 0 ≤ x.toInt) : GV.word x.toInt.toNat = x := by
@@ -1228,16 +1229,31 @@ elab "go_mem_unpack" : tactic => withMainContext do
     let fresh ← mkFreshUserName `unpacked
     replaceMainGoal [← (← getMainGoal).rename h.fvarId fresh]
     let id := mkIdent fresh
-    withMainContext do evalTactic (← `(tactic| simp only [← $id:ident] at *))
+    -- Replace each component by its projection of the load, so facts
+    -- about a component speak about the stored value.
+    withMainContext do evalTactic (← `(tactic| (
+      simp only [Prod.ext_iff, and_assoc] at $id:ident
+      repeat (obtain ⟨_, $id:ident⟩ := $id:ident)
+      try subst_vars)))
     done := true
   unless done do throwError "no destructured load"
+
+-- Every closed `Slice.at` application inside a term, also below
+-- projections such as `.fst`.
+partial def slicePositions (e : Lean.Expr) (acc : Array Lean.Expr) : Array Lean.Expr :=
+  let acc := if e.isAppOfArity ``Slice.at 3 && !e.hasLooseBVars then acc.push e else acc
+  match e with
+  | .app f a => slicePositions a (slicePositions f acc)
+  | .mdata _ b => slicePositions b acc
+  | .proj _ _ b => slicePositions b acc
+  | .lam _ t b _ | .forallE _ t b _ => slicePositions b (slicePositions t acc)
+  | .letE _ t v b _ => slicePositions b (slicePositions v (slicePositions t acc))
+  | _ => acc
 
 -- Two different stored values place their reads at different positions:
 -- from `¬ f (s.at i) = c` and `f (s.at j) = c` record `i ≠ j`.
 elab "go_mem_distinct" : tactic => withMainContext do
-  let positions (e : Lean.Expr) : Array Lean.Expr :=
-    (e.foldlM (m := Id) (init := #[]) fun acc t =>
-      if t.isAppOfArity ``Slice.at 3 && !t.hasLooseBVars then acc.push t else acc)
+  let positions (e : Lean.Expr) : Array Lean.Expr := slicePositions e #[]
   let named (d : LocalDecl) : TacticM Ident := do
     if d.userName.hasMacroScopes then
       let fresh ← mkFreshUserName `stored
@@ -1252,7 +1268,9 @@ elab "go_mem_distinct" : tactic => withMainContext do
     let eqn := tn.getArg! 0
     for hp in decls do
       let tp := (← instantiateMVars hp.type).consumeMData
-      unless tp.isAppOfArity ``Eq 3 && (tp.getArg! 2) == (eqn.getArg! 2) do continue
+      unless tp.isAppOfArity ``Eq 3 do continue
+      -- The constant can be spelled through a type abbreviation.
+      unless ← withReducible (isDefEq (tp.getArg! 2) (eqn.getArg! 2)) do continue
       for a in positions (eqn.getArg! 1) do
         for b in positions (tp.getArg! 1) do
           unless a.getArg! 1 == b.getArg! 1 && a.getArg! 2 != b.getArg! 2 do continue
@@ -1342,10 +1360,12 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
   all_goals try simp (disch := omega) only [GV.signed_word, Int.bmod_eq_of_le, Int.toNat_natCast] at *
   all_goals try simp (disch := omega) only [GV.Mem.freshSlice_id, GV.Mem.freshSlice_offset,
     GV.Mem.freshSlice_size, GV.Mem.freshSlice_capacity, GV.Mem.freshSlice_nil,
-    GV.Mem.freshSlice_at, GV.Mem.word_toInt_toNat, GV.Mem.natCast_add_one_toNat, GV.Mem.word_succ] at *
+    GV.Mem.freshSlice_at, GV.Mem.word_toInt_toNat, GV.Mem.natCast_add_one_toNat,
+    GV.Mem.natCast_succ_pred_toNat, GV.Mem.word_succ] at *
   all_goals try simp only [GV.Mem.capacity_pos, GV.Mem.World.alloc_full, GV.Mem.World.alloc_own,
     GV.Mem.World.alloc_heap, ite_true, ↓reduceIte, not_true_eq_false, false_implies, implies_true,
-    Nat.le_refl, and_true, true_and, or_true, true_or, GV.Mem.zeros_apply, GV.Mem.Mem.dec_enc] at *
+    Nat.le_refl, Nat.lt_irrefl, and_true, true_and, or_true, true_or, GV.Mem.zeros_apply,
+    GV.Mem.Mem.dec_enc] at *
   all_goals try simp (disch := omega) only [GV.Mem.subslice_at, GV.Mem.subslice_size,
     GV.Mem.subslice_capacity, GV.Mem.subslice_id, GV.Mem.Slice.region_view, GV.eval,
     BitVec.reduceToInt, Int.reduceToNat, Nat.reduceAdd, Nat.add_zero, GV.Mem.Slice.at_eq_at,
@@ -1361,6 +1381,7 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
   all_goals try simp (disch := omega) only [GV.signed_word, Int.bmod_eq_of_le] at *
   all_goals try go_mem_distinct
   all_goals try go_mem_unpack
+  all_goals try go_mem_distinct
   all_goals first
     | omega
     | go_apply_omega
@@ -1386,6 +1407,8 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
     -- A fact about the largest word follows by evaluating it.
     | (refine Classical.byCases (fun h => Or.inr ?_) Or.inl; subst h; first | rfl | decide)
     | (left; assumption)
+    | exact (Classical.em _).symm
+    | exact Classical.em _
     -- A branch on `len(xs) == 0` leaves a word inequality.
     | (have := GV.Mem.word_ne_zero_pos ‹¬GV.word _ = 0#64›
        first | omega | exact share _ (by omega) | exact whole _ (by omega))

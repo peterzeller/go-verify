@@ -13,8 +13,6 @@ import (
 // listed proof checks that it is still unproved, so a proof that closes fails
 // its test until the entry leaves both lists.
 var openProofs = map[string]string{
-	"root/appendToken":        "go_mem_quick leaves the capacity case of append open",
-	"root/parser.pop":         "go_mem_quick leaves at < len(toks) - 1 open",
 	"root/parser.eat":         "go_mem_quick exceeds the heartbeat limit",
 	"root/scanTokens":         "the value-model proof was not ported, and extern contracts are not linked",
 	"tokenstream/assemble":    "the value-model proof of the test loop was not ported",

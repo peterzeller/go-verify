@@ -10,8 +10,6 @@ Close a proof with general automation steps over typed goals first. Use short ma
 
 | Proof | Why it is open |
 | --- | --- |
-| `root/appendToken` | Go_mem_quick leaves the capacity case of append open. |
-| `root/parser.pop` | Go_mem_quick leaves at < len(toks) - 1 open. |
 | `root/parser.eat` | Go_mem_quick exceeds the heartbeat limit. |
 | `root/scanTokens` | The value-model proof was not ported, and extern contracts are not linked. |
 | `tokenstream/assemble` | The value-model proof of the test loop was not ported. |
@@ -39,7 +37,7 @@ Close a proof with general automation steps over typed goals first. Use short ma
 
 ## Follow-ups
 
-1. Close the open proofs above, starting with the root package (`appendToken`, `parser.pop`, `parser.eat`).
+1. Close the open proofs above, starting with the root package's `parser.eat`.
 2. Link the library specifications to calls as extern contracts on `GV.Mem`, and port `scanTokens`.
 3. Write footprints for go-verify's own code and add a self-check on `GV.Mem` to CI again.
 4. Add type invariants to `GV.Mem`. They are parsed and type-checked now, but no proof uses them.
