@@ -966,6 +966,25 @@ theorem Slice.exists_of_share {s : Slice α} {w : World} (hValid : w.valid)
     (h : ∀ i, i < s.size → 0 < w.own (s.at i)) (hPos : 0 < s.size) : s.id < w.next :=
   World.held hValid (h 0 hPos)
 
+-- A result the caller holds alone is nil and empty, or new: it starts at or
+-- above the call's entry identity, the caller holds each of its slots and,
+-- with any capacity, it exists in the exit world.
+theorem Slice.owned_cases {w w' : World} {s : Slice α} (hv : w'.valid) (h : s.owned w w') :
+    (s.nil = true ∧ s.size = 0 ∧ s.capacity = 0) ∨
+      (w.next ≤ s.id ∧ (0 < s.capacity → s.id < w'.next) ∧
+        (∀ i, i < s.capacity → w'.full (s.at i)) ∧ ∀ i, i < s.capacity → 0 < w'.own (s.at i)) := by
+  rcases h with hn | ⟨hle, hfull⟩
+  · have hc := s.fits.2.2 hn
+    exact Or.inl ⟨hn, by have := s.fits.1; omega, hc⟩
+  · exact Or.inr ⟨hle, fun hc => World.held hv (hfull 0 hc).1, hfull, fun i hi => (hfull i hi).1⟩
+
+-- A position of an existing slice is not in a later allocation.
+theorem Slice.at_ne_new {s : Slice α} {n : Nat} (h : s.id < n) (k i : Nat) :
+    ((n, k) = s.at i) ↔ False := by
+  simp only [Slice.at, Prod.mk.injEq, iff_false, not_and]
+  intro h'
+  omega
+
 -- Discharge `id < next` and `¬ region l` for a position of a slice.
 macro "go_mem_outside" : tactic => `(tactic| first
   | omega
@@ -1380,6 +1399,58 @@ elab "go_mem_bounds" : tactic => liftMetaTactic1 fun g => g.withContext do
   return goal
 
 
+-- Split each preserved result into the case that keeps the argument's
+-- backing and the owned case, and each owned result
+-- `s.nil = true ∨ (w.next ≤ s.id ∧ ...)` into its empty and its new case.
+-- A kept or empty backing often contradicts a known length. A new result
+-- with capacity is not a later allocation, so conditions on the allocated
+-- identity reduce.
+elab "go_mem_owned" : tactic => withMainContext do
+  for d in ← userDecls do
+    let t := (← instantiateMVars d.type).consumeMData
+    unless t.isAppOfArity ``Or 2 do continue
+    let l := (t.getArg! 0).consumeMData
+    -- A preserved result keeps the backing of an argument or is owned.
+    if l.isAppOfArity ``And 2 && (l.getArg! 0).consumeMData.isAppOfArity ``Eq 3
+        && ((l.getArg! 0).consumeMData.getArg! 1).isAppOfArity ``Slice.id 2 then
+      let rest := (← getUnsolvedGoals).drop 1
+      let kept := mkIdent (← mkFreshUserName `kept)
+      let (_, g) ← (← getMainGoal).note kept.getId (.fvar d.fvarId)
+      setGoals [← g.clear d.fvarId]
+      evalTactic (← `(tactic| rcases $kept:ident with ⟨_, _, _⟩ | _))
+      let [same, other] ← getUnsolvedGoals | throwError "go_mem_owned: unexpected cases"
+      setGoals [same]
+      evalTactic (← `(tactic|
+        try (exfalso; simp (disch := omega) only [GV.Automation.wordInj] at *; omega)))
+      setGoals ((← getUnsolvedGoals) ++ [other] ++ rest)
+      return
+    unless l.isAppOfArity ``Eq 3 && (l.getArg! 1).isAppOfArity ``Slice.nil 2 do continue
+    for v in ← userDecls do
+      unless (← instantiateMVars v.type).consumeMData.isAppOfArity ``World.valid 1 do continue
+      let some proof ← observing? (mkAppM ``Slice.owned_cases #[.fvar v.fvarId, .fvar d.fvarId])
+        | continue
+      let slice ← Lean.Elab.Term.exprToSyntax ((l.getArg! 1).getArg! 1)
+      let owned := mkIdent (← mkFreshUserName `owned)
+      let rest := (← getUnsolvedGoals).drop 1
+      let (_, g) ← (← getMainGoal).note owned.getId proof
+      setGoals [← g.clear d.fvarId]
+      evalTactic (← `(tactic| rcases $owned:ident with ⟨_, _, _⟩ | ⟨_, held, _, _⟩))
+      let [empty, new] ← getUnsolvedGoals | throwError "go_mem_owned: unexpected cases"
+      setGoals [empty]
+      evalTactic (← `(tactic|
+        try (exfalso; simp (disch := omega) only [GV.Automation.wordInj] at *; omega)))
+      let empty ← getUnsolvedGoals
+      setGoals [new]
+      evalTactic (← `(tactic| try simp (disch := omega) only [GV.Automation.wordInj] at *))
+      evalTactic (← `(tactic| try (
+        have capacity : 0 < GV.Mem.Slice.capacity $slice := by omega
+        have held := held capacity
+        simp only [Nat.ne_of_lt held, (Nat.ne_of_lt held).symm, GV.Mem.Slice.at_ne_new held,
+          ite_false, ↓reduceIte] at *)))
+      setGoals (empty ++ (← getUnsolvedGoals) ++ rest)
+      return
+  throwError "no preserved or owned result"
+
 -- Revert the latest natural index `i` with a bound `i < n` on natural
 -- numbers, as the heap model states loop positions.
 elab "go_mem_revert_index" : tactic => liftMetaTactic1 fun g => g.withContext do
@@ -1399,8 +1470,11 @@ end GV.Mem
 
 open GV in
 
+-- `go_mem_quick` runs `go_mem_prepare` and then `go_mem_finish`. To work
+-- on an open proof step by step, run `go_mem_prepare program` alone, inspect
+-- the goals and try a single closing step on them.
 set_option hygiene false in
-macro "go_mem_quick " prog:term : tactic => `(tactic| (
+macro "go_mem_prepare " prog:term : tactic => `(tactic| (
   apply GV.Mem.total
   intro world args o valid access deps
   simp only [$prog:term, GV.Mem.rangeLoop, GV.Mem.vc, GV.Mem.Inv, GV.Mem.Contract.borrow, GV.Mem.Ref.get,
@@ -1442,6 +1516,8 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
     GV.Mem.World.alloc_heap, ite_true, ↓reduceIte, not_true_eq_false, false_implies, implies_true,
     Nat.le_refl, Nat.lt_irrefl, and_true, true_and, or_true, true_or, GV.Mem.zeros_apply,
     GV.Mem.Mem.dec_enc] at *
+  -- Results the caller holds alone are empty or new.
+  all_goals try (repeat' go_mem_owned)
   all_goals try simp (disch := omega) only [GV.Mem.subslice_at, GV.Mem.subslice_size,
     GV.Mem.subslice_capacity, GV.Mem.subslice_id, GV.Mem.Slice.region_view, GV.eval,
     BitVec.reduceToInt, Int.reduceToNat, Nat.reduceAdd, Nat.add_zero, GV.Mem.Slice.at_eq_at,
@@ -1459,13 +1535,19 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
   all_goals try with_reducible assumption
   all_goals try go_mem_distinct
   all_goals try go_mem_unpack
-  all_goals try go_mem_distinct
+  all_goals try go_mem_distinct))
+
+-- Try each directed closing step on every goal and leave the rest open.
+set_option hygiene false in
+macro "go_mem_finish" : tactic => `(tactic| (
   all_goals first
     | (go_mem_loans; first | done | assumption | omega | go_apply_omega)
     | omega
     | go_apply_omega
-    | (exact GV.Mem.Slice.spare view ‹_›)
-    | (exact (GV.Mem.Slice.spare view ‹_›).1)
+    -- Instantiate the spare slot from the borrow, then match the goal
+    -- reducibly: unfolding unrelated goals can exhaust recursion.
+    | (have spare := GV.Mem.Slice.spare view; with_reducible exact spare ‹_›)
+    | (have spare := fun room => (GV.Mem.Slice.spare view room).1; with_reducible exact spare ‹_›)
     | (refine ⟨_, ?_, rfl⟩; omega)
     | (refine ⟨_, ?_, ‹_›⟩; omega)
     | (go_revert_index
@@ -1536,3 +1618,7 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
          | (right; omega))
     | skip
 ))
+
+macro "go_mem_quick " prog:term : tactic => `(tactic| (
+  go_mem_prepare $prog
+  go_mem_finish))

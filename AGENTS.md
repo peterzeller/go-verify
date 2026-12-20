@@ -25,6 +25,7 @@ This repository verifies selected Go functions against external contracts using 
 - For [project checks](docs/projects.md), run `go-verify generate ./...` and `go-verify check ./...` to cover written contracts. Include `--safety` in both commands to attempt coverage of all declarations. Keep unsupported and conditional results visible. Track progress against the [self-verification plan](specs/self-verification.md).
 - Try `go-verify prove --func NAME DIR` with the supplied invariant and measure. It refreshes generated artifacts and checks the built-in `go_mem_quick` proof independently of the saved script. Use `check` to validate an existing proof, including manual steps after `go_auto`.
 - Extend reusable Lean lemmas and tactics over typed goals. Avoid special cases for source names, fixture text or store slots. Test successful search, an invalid neighbor and preservation of an unfinished proof. Keep the theorem audit common to both workflows.
+- Iterate on proofs and tactics in the root Lake workspace with `lake build Generated.…` and `lake env lean`, not in the CLI's private cache. Stop after `go_mem_prepare program` to try single steps. After a library change, compare every saved proof with `.agents/skills/lean-proving/scripts/status.sh --diff BASELINE` in a few minutes, and run the full Go suite only at the end. The [Lean proving skill](.agents/skills/lean-proving/SKILL.md#iterate-in-the-root-workspace) lists the steps and common pitfalls in tactic code.
 
 ## Coverage
 

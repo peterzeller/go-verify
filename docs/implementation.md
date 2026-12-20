@@ -162,9 +162,11 @@ theorem verified : TotalCorrect program := by
 The [tactic](../lean/Memory.lean) works in stages.
 
 1. Apply `GV.Mem.total` and expand the verification conditions for the body. Discharge call premises from the program dependencies before unfolding helper contracts. The driver checks local implementations separately and reports external assumptions.
-2. Extract read and write shares from the declared regions. Simplify safe evaluation, substitute returned records before splitting their fields and add bounds from slice descriptors.
+2. Extract read and write shares from the declared regions. Simplify safe evaluation, substitute returned records before splitting their fields and add bounds from slice descriptors. `go_mem_owned` splits a callee's preserved result into the case that keeps the argument's backing and the owned case, and an owned result into its empty and its new case. The new case holds every slot in full. With positive capacity, the new object exists in the exit world, so it differs from a later allocation.
 3. Apply frame lemmas to carry permissions and unchanged heap values across calls. For a non-nil writable receiver, a nested read loan can establish that a field still holds its entry descriptor. For an in-place append, `Slice.spare` uses the capacity bound to justify access to the extra slot.
 4. Try local hypotheses, arithmetic with `omega` and directed lemmas about the remaining goals. The tactic leaves unresolved goals for explicit proof steps.
+
+Stages 1 to 3 are `go_mem_prepare program` and stage 4 is `go_mem_finish`. Running `go_mem_prepare` alone shows the goals before any closing step is tried.
 
 The user supplies loop invariants and, for indexed loops, a decreasing measure. Automation checks initialization, preservation, progress and exit obligations. Complicated quantifier instantiations and nonlinear arithmetic may need explicit proofs.
 
