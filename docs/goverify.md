@@ -46,7 +46,7 @@ The membership test rules out answers smaller than every input. The lower bound 
 
 For a [method](methods.md), include the receiver exactly as declared, for example `func (p *parser) cur() lexeme { … }`. Use `parser.cur` to select this method with `--func`, refer to its proof or name it in an `assumes` clause.
 
-**Explicit footprints.** A contract grants exactly the access its `borrows` clauses list. With no `borrows` clauses, the function receives no access to memory reachable from its slice, map and pointer inputs. Testing against `nil` and reading `len` or `cap` only inspect the descriptor and need no borrow. A function without any contract gets the same empty footprint, with `requires true` and `ensures true`. Nothing is inferred from the body.
+**Explicit footprints.** A contract grants exactly the access its `borrows` clauses list. With no `borrows` clauses, the function receives no access to memory reachable from its slice, map and pointer inputs. Testing against `nil` and reading slice length or capacity only inspect the descriptor and need no borrow. Reading `len(m)` for a non-nil map requires a share of the map. A function without any contract gets the same empty footprint, with `requires true` and `ensures true`. Nothing is inferred from the body.
 
 A single `borrows read(xs[:1])` requests just that region, even if the body reads a second element. `borrows read(xs[:0])` requests no element access. When a body needs more, the check reports the clause to add, for example `missing borrows read(xs) for the read at lib.go:5:12`, or `requires borrows write on the parameter` for a write. See [local ownership](values.md#ownership-and-moves) for moves and temporary loans.
 
@@ -178,7 +178,7 @@ In `Find`, the assignment to `index` invalidates `index == -1` immediately befor
 
 In a writing function the writable parameter denotes the current snapshot at the loop head. Use `old` in a loop invariant or postcondition to refer to function entry. Quantifier variables remain bound to the same logical value inside `old`. Loop locals and `completed` did not exist on entry.
 
-The [MoveAll contract](../examples/values/example.goverify) verifies an update to every X coordinate while preserving every Y coordinate.
+The [MoveAll contract](../examples/values/example.goverify) specifies an update to every X coordinate while preserving every Y coordinate.
 
 ```text
 loop var i {
@@ -203,7 +203,7 @@ type Parser struct {
 
 Each clause must be a boolean expression over the fields, with the same expression language as contracts. The type must be a non-generic named struct type. A missing type, a type error or an unknown field name is an input error. A type can be declared once per package.
 
-**Status.** Invariants are parsed and type-checked, and `generate` and `check` list them with `Invariant`. They are not yet enforced or assumed by any proof. Under the [planned permission model](../specs/permissions-and-concurrency.md), the invariant holds whenever a value is folded: code in the declaring package unfolds it to update the fields and must re-establish it before folding again.
+**Status.** Invariants are parsed and type-checked, and the CLI lists them with `Invariant` even when `--func` selects just one function. They are not yet enforced or assumed by any proof. Under the [planned permission model](../specs/permissions-and-concurrency.md), the invariant holds whenever a value is folded: code in the declaring package unfolds it to update the fields and must re-establish it before folding again.
 
 ## Expressions and types
 

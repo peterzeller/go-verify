@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"os"
 
 	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
@@ -59,6 +60,13 @@ func (s *source) resolveInvariants(sf *specFile) {
 // Report each declared invariant once per package, with its status.
 func (s *source) showInvariants() {
 	for _, file := range s.files {
+		// Single-function overrides need only the selected sidecars.
+		// Avoid requiring a file for every other declaration in the package.
+		if s.override != "" {
+			if _, err := os.Lstat(s.contractPath(guard.Ptr(file))); os.IsNotExist(err) {
+				continue
+			}
+		}
 		for _, t := range s.specFor(guard.Ptr(file)).invariants {
 			t = guard.Ptr(t)
 			for _, text := range t.text {

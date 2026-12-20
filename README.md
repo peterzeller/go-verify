@@ -12,10 +12,10 @@ Run the actual Go function on generated inputs. The command reports a small coun
 go build -o go-verify .
 ./go-verify test --func Min examples/ranged
 ./go-verify test --func Min --strength --case '{"xs":[0]}' --spec-dir examples/ranged/specs/weak examples/ranged
-./go-verify test --func MoveAll examples/values
+./go-verify test --differential --func MoveAll examples/values
 ```
 
-The second test shows why a lower bound alone is a weak specification of the minimum. See [testing contracts](docs/testing.md) for a failing example, replay data and exit codes. Use `prove` or `check` for a verified result.
+The last command compares Go and Lean on the same inputs. It requires Lean 4.24.0. The second test shows why a lower bound alone is a weak specification of the minimum. See [testing contracts](docs/testing.md) for a failing example, replay data and exit codes. Use `prove` or `check` for a verified result.
 
 ## Architecture
 
@@ -32,7 +32,7 @@ go build -o go-verify .
 ./go-verify prove --func First examples/first
 ./go-verify prove --func Min examples/indexed
 ./go-verify prove --func Min examples/ranged
-./go-verify prove --func MoveAll examples/values
+./go-verify prove --func Replace examples/values
 ```
 
 A successful run prints `VERIFIED example.First (Go int = 64 bits)` for the first example, the contract location, input assumptions, postconditions and trust disclosure. Both minimum implementations use their existing loop invariants. The indexed version also needs its `decreases` clause.
@@ -45,9 +45,9 @@ A successful run prints `VERIFIED example.First (Go int = 64 bits)` for the firs
 | `generate` | Refresh the selected function’s generated files without invoking Lean. |
 | `check` | Check the saved proof and its dependencies against the current translation. Stale artifacts need regeneration. |
 
-`prove` and `generate` create a missing `proofs/Name.lean` once. **Existing proofs are preserved.** `prove` always tries a fresh copy of the built-in proof, even if your saved file has unfinished edits. Use `check` to validate your edits or to run CI on committed proofs. The examples use `go_auto program` when it closes the proof. The [Lean proof style guide](docs/lean-proof-style.md) shows how to write a structured argument when goals remain. See the [Lean proving skill](.agents/skills/lean-proving/SKILL.md) for a scratch workflow.
+`prove` and `generate` create a missing `proofs/Name.lean` once. **Existing proofs are preserved.** `prove` always tries a fresh copy of the built-in proof, even if your saved file has unfinished edits. Use `check` to validate your edits or to run CI on committed proofs. The examples use `go_mem_quick program` when it closes the proof. The [Lean proof style guide](docs/lean-proof-style.md) shows how to write a structured argument when goals remain. See the [Lean proving skill](.agents/skills/lean-proving/SKILL.md) for a scratch workflow.
 
-Lean’s built-in `grind` tactic provides SMT-style search. The verifier combines it with arithmetic, simplification and [checked lemmas for Go](docs/implementation.md#automatic-proofs). No Z3 installation is required. Search can leave open goals even when a contract is true. Both proof commands enforce the same theorem and axiom audit.
+The verifier combines arithmetic, simplification and [checked lemmas for Go](docs/implementation.md#automatic-proofs). No Z3 installation is required. Search can leave open goals even when a contract is true. Both proof commands enforce the same theorem and axiom audit.
 
 ### Check a whole project
 
@@ -60,7 +60,7 @@ Omit `--func` and give a directory or a recursive pattern. By default all four c
 ./go-verify check ./...
 ```
 
-The example and repository checks include [imported library contracts](docs/external.md). Expect `CONDITIONAL` (exit 2) for `PrefixLength` and `scanTokens` when their proofs pass. Use `check` for the saved scanner proof.
+The example and repository checks include [imported library contracts](docs/external.md). Expect `CONDITIONAL` (exit 2) for `PrefixLength`. The scanner proof and [other open proofs](docs/coverage.md) still report `UNPROVED`.
 
 For a per-function safety audit with written contracts, use `./go-verify prove --safety ./...`. This keeps all written contracts and also attempts to prove safe execution and termination for functions without a specification. It reports every unsupported declaration and returns nonzero for incomplete coverage. Try `./go-verify prove --safety --func gvBool ./internal/property/worker` for one supported function in the verifier itself. See [project commands and coverage](docs/projects.md) and [the self-verification roadmap](specs/self-verification.md).
 
@@ -93,7 +93,7 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 | [Collect and Pair](examples/ownership/ownership.go) | Grow a privately owned struct field through a helper and move it into a local |
 | [Reuse and ReadThenWrite](examples/ownership/ownership.goverify) | Preserve reserved capacity and alternate temporary read and write borrows |
 | [Reset](examples/ownership/ownership.go) | Move the result of a helper call and reuse the old name for a separate allocation |
-| [scanTokens](proofs/scanTokens.lean) | [Prove the scanner loop](docs/external.md#the-parsers-scanner-loop) under three explicit library assumptions, including progress on skipped semicolons |
+| [scanTokens](proofs/scanTokens.lean) | [Scanner loop](docs/external.md#the-parsers-scanner-loop) under three explicit library assumptions, including progress on skipped semicolons |
 | [appendToken](proofs/appendToken.lean) | Put the parser's EOF sentinel last when the scanner supplies an empty-text token |
 | [Label, Put and Count](examples/values/example.goverify) | Distinguish missing keys from zero values, insert or replace entries, and increment a counter |
 | [Basic types](examples/values/primitives.go) | All Go basic types, including both aliases, with [contracts](examples/values/primitives.goverify) and [proofs](examples/values/proofs) |
@@ -111,7 +111,7 @@ The example returns `(1, true)`. Each `continue` extends a prefix with no matche
 
 ## Own a local buffer
 
-In a written contract, omitting all `borrows` clauses gives the function **read-only access** to its inputs. To change caller data, declare `borrows write`. Supplying any borrow makes the entire permission list explicit.
+A contract without `borrows` clauses grants **no heap access**. Use `borrows read` to inspect caller data and `borrows write` to change it. Slice length and capacity are available from the descriptor. Reading the length of a non-nil map needs a share of the map.
 
 A fresh local slice or a slice field in a zero-initialized local struct starts with one owner. In [Collect](examples/ownership/ownership.go), the caller lends `xs` for reading. Each call to `Push` consumes the field and hands the updated slice back to the same field.
 
@@ -174,7 +174,7 @@ func Move(p *Point, delta int32) {
 ./go-verify check --func Move examples/values
 ```
 
-Try `MoveAll` with the same commands to verify a field update inside a loop.
+Try `MoveAll` to see the open proof obligations for a field update inside a loop.
 
 ```go
 func MoveAll(points []Point, delta int32) {
@@ -291,7 +291,7 @@ This is an experimental sequential verifier. A result concerns the selected func
 
 GitHub Actions runs `go vet` and the full test suite on pull requests and pushes to `main`. The [workflow](.github/workflows/ci.yml) reads the Go and Lean versions from `go.mod` and `lean-toolchain`. When upgrading Lean, update the Linux archive checksum in the workflow too.
 
-Four jobs run concurrently. Three select groups of expensive top-level tests. The fourth runs `go vet` and every test outside those groups, including new tests. The **Go and Lean tests** check requires all four to pass. To rebalance the groups, use the elapsed times in the verbose test logs and keep the selectors disjoint. The same tests run locally with the commands below.
+Five jobs run concurrently. Three select groups of expensive top-level tests, one tracks [production coverage](docs/coverage.md#production-coverage), and the last runs `go vet` and every remaining test. The **Go and Lean tests** check requires all five to pass. To rebalance the groups, use the elapsed times in the verbose test logs and keep the selectors disjoint. The same tests run locally with the commands below.
 
 CI uses [Lake for proof fixtures](docs/implementation.md#incremental-proof-builds-in-ci). GitHub Actions saves the compiled modules and Lake's build traces. Lake checks for changes to each module and its imports on the next run. The local tests below use clean builds and exercise incremental checking in a separate temporary cache.
 

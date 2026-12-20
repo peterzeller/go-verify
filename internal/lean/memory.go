@@ -205,16 +205,22 @@ func memRet(e term) term { return app("Cmd.ret", atWorld(e)) }
 // memRetSlice returns a slice descriptor.
 func memRetSlice(s term) term { return memRet(pure(s)) }
 
-// memCommand prints a function body as a command. writes holds, for each
-// callee, the index of the parameter it writes, or -1 for a callee that
-// only reads.
-func memCommand(p *ir.Contract, writes []int, e ir.Cmd) term {
+// Links supplies concrete callees for differential testing only. A nil
+// table retains contractual calls for the theorem and its dependency audit.
+type Links []Linked
+
+type Linked struct {
+	Program *ir.Program
+	Helpers Links
+}
+
+func (links Links) command(p *ir.Program, e ir.Cmd) term {
 	guard.Depth()
 	switch x := e.(type) {
 	case ir.Reject:
 		return atom("Cmd.reject")
 	case ir.Return:
-		result := goResult(p, x.Result)
+		result := goResult(p.Contract, x.Result)
 		switch alloc := result.Node.(type) {
 		case ir.MakeSlice:
 			return memMake(alloc, result.Type, memRet)
@@ -225,16 +231,16 @@ func memCommand(p *ir.Contract, writes []int, e ir.Cmd) term {
 		return app("Cmd.ret", atWorld(heapTerm(result)))
 	case ir.Bind:
 		if update, view, ok := storeOf(x.RHS); ok {
-			return memStore(x.ID, update, view, memCommand(p, writes, x.Next))
+			return memStore(x.ID, update, view, links.command(p, x.Next))
 		}
 		switch alloc := x.RHS.Node.(type) {
 		case ir.MakeSlice:
-			next := memCommand(p, writes, x.Next)
+			next := links.command(p, x.Next)
 			return memMake(alloc, x.RHS.Type, func(e term) term {
 				return app("Cmd.bind", atWorld(e), lambda(local(x.ID), next))
 			})
 		case ir.AppendOne:
-			next := memCommand(p, writes, x.Next)
+			next := links.command(p, x.Next)
 			return memAppend(alloc, func(s term) term {
 				return app("Cmd.bind", atWorld(pure(s)), lambda(local(x.ID), next))
 			})
@@ -243,17 +249,17 @@ func memCommand(p *ir.Contract, writes []int, e ir.Cmd) term {
 		// is bound to the same name, which the record then shadows.
 		if rhs, effect, ok := hoistEffect(x.RHS, x.ID); ok && effect != nil {
 			checkValue(rhs)
-			return effect(app("Cmd.bind", atWorld(heapTerm(rhs)), lambda(local(x.ID), memCommand(p, writes, x.Next))))
+			return effect(app("Cmd.bind", atWorld(heapTerm(rhs)), lambda(local(x.ID), links.command(p, x.Next))))
 		}
 		checkValue(x.RHS)
-		return app("Cmd.bind", atWorld(heapTerm(x.RHS)), lambda(local(x.ID), memCommand(p, writes, x.Next)))
+		return app("Cmd.bind", atWorld(heapTerm(x.RHS)), lambda(local(x.ID), links.command(p, x.Next)))
 	case ir.If:
 		checkValue(x.Test)
-		return app("Cmd.branch", atWorld(heapTerm(x.Test)), memCommand(p, writes, x.Then), memCommand(p, writes, x.Else))
+		return app("Cmd.branch", atWorld(heapTerm(x.Test)), links.command(p, x.Then), links.command(p, x.Else))
 	case ir.Call:
 		checkValue(x.Args)
-		next := lambda(local(x.Result), memCommand(p, writes, x.Next))
-		if write := guard.At(writes, x.ID); write >= 0 {
+		next := lambda(local(x.Result), links.command(p, x.Next))
+		if write := guard.Ptr(guard.At(p.Helpers, x.ID)).WriteParam(); write >= 0 {
 			// The callee returns only its Go results, but the IR expects the
 			// pair of results and written view. The view keeps its
 			// descriptor across the call, so rebuild the pair here.
@@ -265,6 +271,13 @@ func memCommand(p *ir.Contract, writes []int, e ir.Cmd) term {
 			pair := app("lift2", atom("Prod.mk"), pure(atom("r")), app("lift2", atom("Prod.mk"), view, pure(atom("()"))))
 			next = lambda(atom("r"), app("Cmd.bind", atWorld(pair), next))
 		}
+		if links != nil {
+			target := guard.At(links, x.ID)
+			callee := guard.Ptr(target.Program)
+			body := app("fun w₀ args =>", target.Helpers.command(callee, callee.Body))
+			return app("@GV.Concrete.link", inputType(callee.Contract), resultType(callee.Contract),
+				atom("_"), atWorld(heapTerm(x.Args)), body, next)
+		}
 		return app("Cmd.call", nat(uint(x.ID)), helper(x.ID), atWorld(heapTerm(x.Args)), next)
 	case ir.Loop:
 		for _, v := range []ir.Value{x.Init, x.Invariant} {
@@ -272,11 +285,11 @@ func memCommand(p *ir.Contract, writes []int, e ir.Cmd) term {
 		}
 
 		state, n := local(x.State), local(x.Counter)
-		body := lambda(n, lambda(state, memCommand(p, writes, x.Body)))
-		exit := lambda(state, memCommand(p, writes, x.Exit))
+		body := lambda(n, lambda(state, links.command(p, x.Body)))
+		exit := lambda(state, links.command(p, x.Exit))
 		head := func(v ir.Value) term { return lambda(n, lambda(state, atWorld(heapTerm(v)))) }
 		// The invariant states old contents through the written input.
-		invariant := lambda(n, lambda(state, atWorld(valuePrinter{entry: p}.value(x.Invariant))))
+		invariant := lambda(n, lambda(state, atWorld(valuePrinter{entry: p.Contract, concrete: links != nil}.value(x.Invariant))))
 		var loop term
 		if r := x.Range; r != nil {
 			checkValue(*r)
@@ -383,7 +396,7 @@ func memStore(id ir.Local, x ir.StoreUpdate, view ir.Value, next term) term {
 		checkValue(v)
 	}
 	a, b := atom("x"), atom("y")
-	loc := bindValue(heapTerm(x.Root), a, bindValue(heapTerm(*key), b, app("element", a, asInt(b, key.Type))))
+	loc := bindValue(heapTerm(x.Root), a, bindValue(heapTerm(*key), b, app("GV.Mem.element", a, asInt(b, key.Type))))
 	val := app("lift1", atom("Mem.enc"), heapTerm(x.Replacement))
 	return app("Cmd.store", atWorld(loc), atWorld(val),
 		app("Cmd.bind", atWorld(heapTerm(view)), lambda(local(id), next)))
@@ -433,14 +446,14 @@ func memPointerStore(id ir.Local, x ir.StoreUpdate, view ir.Value, next term) te
 }
 
 // memBorrowPath follows the fields a borrow names from a parameter. A
-// field of a pointed-to struct is read from the entry world. Below a nil
+// field of a pointed-to struct is read from the supplied world. Below a nil
 // pointer the path names some value; its region only asks more of the
 // caller, and the callee's loads still check the pointer.
-func memBorrowPath(typ types.Type, root term, fields []int) (types.Type, term) {
+func memBorrowPath(typ types.Type, world, root term, fields []int) (types.Type, term) {
 	for _, f := range fields {
 		if ptr, ok := guard.Underlying(typ).(*types.Pointer); ok {
 			typ = guard.Field(ptr.Elem(), f).Type()
-			root = app("Ref.get", dataType(typ), atom("w"), root, nat(uint(f)))
+			root = app("Ref.get", dataType(typ), world, root, nat(uint(f)))
 			continue
 		}
 		typ = guard.Field(typ, f).Type()
@@ -455,7 +468,7 @@ func memRegions(p *ir.Contract) (reads, writes term) {
 	ps := p.Signature.Params()
 	var regions, written []term
 	for _, access := range p.Borrows {
-		typ, root := memBorrowPath(guard.Var(ps, access.Param).Type(),
+		typ, root := memBorrowPath(guard.Var(ps, access.Param).Type(), atom("w"),
 			selectField(atom("args"), access.Param), access.Fields)
 		var region term
 		switch guard.Underlying(typ).(type) {
@@ -527,6 +540,20 @@ func memContract(b *strings.Builder, p *ir.Contract) {
 	// exit world w'.
 	b.WriteString("\n  post := fun w args result w' =>\n    ")
 	post := valuePrinter{post: p}.value(p.Post)
+	// A writable receiver can change its ordinary fields, but a nested
+	// read loan must return the same descriptor. Check this in the callee
+	// as well as exposing it to callers. A nil receiver lends no fields.
+	for _, loan := range p.Borrows {
+		if len(loan.Fields) == 0 || loan.Param != p.WriteParam() {
+			continue
+		}
+		typ := guard.Var(p.Signature.Params(), loan.Param).Type()
+		root := selectField(atom("args"), loan.Param)
+		_, before := memBorrowPath(typ, atom("w"), root, loan.Fields)
+		_, after := memBorrowPath(typ, atom("w'"), root, loan.Fields)
+		kept := app("Expr.test", app("Eq", after, before))
+		post = app("both", post, app("either", pure(app("Ref.nil", root)), kept))
+	}
 	if p.Ownership == ir.OwnedResult {
 		// The caller alone holds a returned private slice.
 		post = app("both", post, app("Expr.test", app("Slice.owned", atom("w"), atom("w'"), atom("result"))))
@@ -546,12 +573,15 @@ func memContract(b *strings.Builder, p *ir.Contract) {
 func memSignature(b *strings.Builder, p *ir.Contract) {
 	inputType(p).write(b, 30)
 	b.WriteByte(' ')
+	resultType(p).write(b, 30)
+}
+
+func resultType(p *ir.Contract) term {
 	results := p.Signature.Results()
 	if results.Len() == 1 {
-		dataType(results.At(0).Type()).write(b, 30)
-	} else {
-		tupleType(results).write(b, 30)
+		return dataType(results.At(0).Type())
 	}
+	return tupleType(results)
 }
 
 // MemModule prints a program over the typed heap GV.Mem.
@@ -562,13 +592,8 @@ func MemModule(p *ir.Program) string {
 	var b strings.Builder
 	b.WriteString("-- Generated by go-verify. Edit your theorem in proofs/.\nimport Memory\n")
 	b.WriteString(MemOpen + "\n")
-	writes := make([]int, len(p.Helpers))
 	for id, c := range p.Helpers {
 		c = guard.Ptr(c)
-		writes[id] = -1
-		if c.Writable() {
-			writes[id] = c.WriteParam()
-		}
 		b.WriteString("@[go_helpers] def " + helper(id).head + " : Contract ")
 		memSignature(&b, c)
 		b.WriteString(" := ")
@@ -581,7 +606,7 @@ func MemModule(p *ir.Program) string {
 	b.WriteString(" := {\n  spec := ")
 	memContract(&b, contract)
 	b.WriteString("\n  body := fun w₀ args =>\n    ")
-	memCommand(contract, writes, p.Body).write(&b, 4)
+	Links(nil).command(p, p.Body).write(&b, 4)
 	if len(p.Helpers) > 0 {
 		b.WriteString("\n  deps := fun o => ")
 		deps := atom("True")
@@ -591,5 +616,28 @@ func MemModule(p *ir.Program) string {
 		deps.write(&b, 18)
 	}
 	b.WriteString("\n}\n")
+	return b.String()
+}
+
+// Runnable uses the same body printer with local calls linked. Only the
+// executable contract clauses are sampled. Ownership and frame properties
+// remain obligations of the original program.
+func Runnable(p *ir.Program, links Links) string {
+	var b strings.Builder
+	b.WriteString("import Runner\n")
+	b.WriteString(MemModule(p))
+	b.WriteString("\ndef concrete : Program ")
+	memSignature(&b, p.Contract)
+	b.WriteString(" := { program with\n  body := fun w₀ args =>\n    ")
+	links.command(p, p.Body).write(&b, 4)
+	b.WriteString("\n  spec := { program.spec with post := fun w args result w' =>\n    ")
+	valuePrinter{post: p.Contract, concrete: true}.value(p.Post).write(&b, 4)
+	b.WriteString(" } }\n\ndef main : IO Unit := GV.Concrete.serve concrete ")
+	written := atom("[]")
+	if p.Writable() {
+		written = app("GV.Concrete.Codec.write", atom("out"), selectField(atom("args"), p.WriteParam()))
+	}
+	app("fun out args =>", written).write(&b, 2)
+	b.WriteByte('\n')
 	return b.String()
 }

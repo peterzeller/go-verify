@@ -8,7 +8,7 @@ The theorem refers to the **translated** Go function. Lean checks the reasoning 
 
 Every verifier result uses the typed heap model in [Memory.lean](../lean/Memory.lean): `GV.Mem.Program`, its execution relation, `vc`, the soundness theorem `GV.Mem.total` and `GV.Mem.TotalCorrect`. Pointers, slices and maps refer to objects in a heap. Each location has a value and an exact permission share. A contract has a read region, a write region, a precondition and a postcondition. [GoVerify.lean](../lean/GoVerify.lean) keeps the shared core: words, shares, ledgers and the typed expression language. The printer for the heap model is [internal/lean/memory.go](../internal/lean/memory.go).
 
-The value model, the linked runtime check and Lean execution for differential testing were removed. Some sections below still describe the value model's commands and tactics. [The coverage list](coverage.md) tracks that rewrite together with the open proofs and the disabled checks.
+The linked runtime check was removed. For [differential testing](testing.md#compare-go-with-lean), [Execute.lean](../lean/Execute.lean) links local bodies and runs the resulting commands with bounded fuel. Each successful execution carries a proof of `Finishes` for its result and final world. [Runner.lean](../lean/Runner.lean) decodes worker inputs and encodes observable results. Translation, linking, the codecs and the capacity probe remain trusted. Some sections below still describe the value model's commands and tactics. [The coverage list](coverage.md) tracks that rewrite together with the open proofs and the disabled checks.
 
 ## Overview
 
@@ -108,7 +108,7 @@ For [WriteThrough](../examples/aliases/aliases.go), the [translator](../allocati
 
 ### How does ownership cross a call?
 
-[Binding](../source.go) fills in read borrows for accessible input resources only when a written contract has no borrow clauses. It leaves the parsed declaration unchanged. A manual region is never widened. An [implicit safety contract](projects.md) has its own inference policy.
+Written and implicit safety contracts both use explicit permissions. An empty footprint grants no access to the caller’s heap.
 
 The [ownership checker](../ownership.go) identifies a local buffer by the Go object and typed positions of its value fields. Moving it invalidates the source until reinitialization. A branch gets a copy of the value bindings and the set of moved places. A loop checks the availability of outer places on both back edges and `break`. [Use checks](../allocation.go) reject escaping aliases, including copies through a containing struct. These restrictions justify replacing a single snapshot when an owner changes.
 
@@ -151,21 +151,22 @@ When automation closes the theorem, the saved proof needs only one tactic.
 ```lean
 import Generated.examples.first.First
 open GV
+open GV.Mem
 
 set_option maxHeartbeats 1500000
 
 theorem verified : TotalCorrect program := by
-  go_auto program
+  go_mem_quick program
 ```
 
-The [tactic](../lean/GoVerify.lean) works in stages.
+The [tactic](../lean/Memory.lean) works in stages.
 
-1. Apply `GV.verify` and expand the command rules. Match each call's `Meets` premise against the program's dependencies before unfolding helper contracts. The driver checks local implementations separately and reports external assumptions. For a required conjunction, `claim_both` separates the claims before the tactic expands their safety conditions. For ordinary short-circuit expressions, the safety lemmas keep evaluation of the right operand conditional.
-2. Use `simp` to reduce expressions, borrows and frame equalities. A helper result stays together so equality with a record can rewrite all its field projections. The tactic finds slice projections in Lean expressions and introduces `Slice.fits` facts. It can then justify backing indices, reads and writes. The signed arithmetic rules need proofs of their range premises before a machine operation can simplify to ordinary integer arithmetic.
-3. Split conjunctions and introduce bound variables. For quantified prefixes, split a universal property over the next prefix into the old prefix and the new element. For an existential, try to recover a witness from an equality or a read. Such a witness also proves that the result inherits a predicate shared by every element.
-4. Match local hypotheses with limited unfolding (`with_reducible`) and try arithmetic with `omega` before searching for applicable lemmas. This avoids unfolding the model repeatedly for simple index bounds. Further attempts include case splits on updates, SMT-style search with `grind`, bit-vector identities and a final hypothesis search with ordinary unfolding. Unresolved goals remain in the theorem. Their names describe the simplified obligation, such as a permission, bound, witness or property. The numbers and branch paths can change after edits.
+1. Apply `GV.Mem.total` and expand the verification conditions for the body. Discharge call premises from the program dependencies before unfolding helper contracts. The driver checks local implementations separately and reports external assumptions.
+2. Extract read and write shares from the declared regions. Simplify safe evaluation, substitute returned records before splitting their fields and add bounds from slice descriptors.
+3. Apply frame lemmas to carry permissions and unchanged heap values across calls. For a non-nil writable receiver, a nested read loan can establish that a field still holds its entry descriptor. For an in-place append, `Slice.spare` uses the capacity bound to justify access to the extra slot.
+4. Try local hypotheses, arithmetic with `omega` and directed lemmas about the remaining goals. The tactic leaves unresolved goals for explicit proof steps.
 
-The user supplies loop invariants and, for indexed loops, a decreasing measure. Automation checks initialization, preservation, progress and exit obligations. Search is incomplete. In particular, complicated quantifier instantiations and nonlinear arithmetic may need explicit proofs. To inspect the original rules, replace `go_auto program` with `go_obligations program`. The lighter `go_verify program` tactic remains available for existing proofs.
+The user supplies loop invariants and, for indexed loops, a decreasing measure. Automation checks initialization, preservation, progress and exit obligations. Complicated quantifier instantiations and nonlinear arithmetic may need explicit proofs.
 
 ### Finishing an open goal
 
@@ -181,7 +182,7 @@ With the current tactic, `go-verify prove --func Expand .` leaves the distributi
 
 ```lean
 theorem verified : TotalCorrect program := by
-  go_auto program
+  go_mem_quick program
   exact BitVec.mul_add.symm
 ```
 

@@ -13,23 +13,20 @@ import (
 // listed proof checks that it is still unproved, so a proof that closes fails
 // its test until the entry leaves both lists.
 var openProofs = map[string]string{
-	"root/parser.eat":         "go_mem_quick exceeds the heartbeat limit",
-	"root/scanTokens":         "the value-model proof was not ported, and extern contracts are not linked",
-	"tokenstream/assemble":    "the value-model proof of the test loop was not ported",
-	"aliases/AppendInPlace":   "go_mem_quick does not relate the appended view to the original backing",
-	"allocation/Collect":      "go_mem_quick does not carry the buffer invariant across growth",
-	"flow/Contains":           "go_mem_quick does not close the early exit of the loop",
-	"flow/Find":               "go_mem_quick does not close the break path of the loop",
-	"flow/Repeat":             "go_mem_quick does not close the loop over a growing result",
-	"helper/Min":              "go_mem_quick does not combine the helper's postcondition with the measure",
-	"ownership/Collect":       "go_mem_quick does not carry the owned buffer across Push",
-	"ownership/Pair":          "needs a case split on preserved or newly owned storage",
-	"ownership/ReadThenWrite": "needs a case split on preserved or newly owned storage",
-	"ownership/Reset":         "needs a case split on preserved or newly owned storage",
-	"ownership/Reuse":         "needs a case split on preserved or newly owned storage",
-	"values/FirstPoint":       "go_mem_quick does not instantiate the higher-order predicate",
-	"values/MoveAll":          "go_mem_quick does not close the per-element update invariant",
-	"docs/Replace":            "the worked proof in the style guide still uses value-model steps",
+	"root/scanTokens":      "the value-model proof was not ported, and extern contracts are not linked",
+	"tokenstream/assemble": "the value-model proof of the test loop was not ported",
+	"allocation/Collect":   "go_mem_quick does not carry the buffer invariant across growth",
+	"flow/Contains":        "go_mem_quick does not close the early exit of the loop",
+	"flow/Find":            "go_mem_quick does not close the break path of the loop",
+	"flow/Repeat":          "go_mem_quick does not close the loop over a growing result",
+	"helper/Min":           "go_mem_quick does not combine the helper's postcondition with the measure",
+	"ownership/Collect":    "go_mem_quick does not carry the owned buffer across Push",
+	"ownership/Pair":       "needs a case split on preserved or newly owned storage",
+	"ownership/Reset":      "needs a case split on preserved or newly owned storage",
+	"ownership/Reuse":      "needs a case split on preserved or newly owned storage",
+	"values/FirstPoint":    "go_mem_quick does not instantiate the higher-order predicate",
+	"values/MoveAll":       "go_mem_quick does not close the per-element update invariant",
+	"docs/Replace":         "the worked proof in the style guide still uses value-model steps",
 }
 
 // proves runs f, which proves key, and expects a verified result. A listed
