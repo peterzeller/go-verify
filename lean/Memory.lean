@@ -398,6 +398,8 @@ structure Program (A B : Type) where
   -- invariants read it, to state old contents.
   body : World → A → Cmd B
   deps : Calls → Prop := fun _ => True
+  -- Presentation metadata only; execution and total correctness ignore it.
+  argNames : List String := []
 
 inductive Stack : Type → Type 1 where
   | halt {α} (post : α → World → Prop) : Stack α
@@ -1046,6 +1048,29 @@ partial def casesProds (g : MVarId) : MetaM MVarId := g.withContext do
 
 elab "go_mem_cases" : tactic => liftMetaTactic1 fun g => casesProds g
 
+-- Split the input tuple with the names carried by the typed translation.
+-- This only chooses local names; missing metadata leaves the goal alone.
+partial def nameInputs (g : MVarId) (args : FVarId) (names : Lean.Expr) : MetaM MVarId :=
+  g.withContext do
+    let names ← whnf names
+    unless names.isAppOfArity ``List.cons 3 do return g
+    let some name := getStringValue? (names.getArg! 1) | return g
+    let t ← whnf (← args.getType)
+    unless t.isAppOfArity ``Prod 2 do return g
+    let name := (← getLCtx).getUnusedName (Name.mkSimple name)
+    let gs ← g.cases args #[{ varNames := [name, `remainingArgs] }]
+    unless gs.size == 1 do return g
+    let some subgoal := gs[0]? | return g
+    let some tail := subgoal.fields[1]? | return subgoal.mvarId
+    let .fvar tail := tail | return subgoal.mvarId
+    nameInputs subgoal.mvarId tail (names.getArg! 2)
+
+elab "go_mem_inputs " prog:term " at " args:ident : tactic => withMainContext do
+  let program ← Lean.Elab.Term.elabTerm prog none
+  let names ← mkAppM ``Program.argNames #[program]
+  let input ← getFVarId args
+  replaceMainGoal [← nameInputs (← getMainGoal) input names]
+
 -- Split existentials and conjunctions of one hypothesis.
 partial def casesFacts (g : MVarId) (h : FVarId) : MetaM MVarId := g.withContext do
   let t ← whnfR (← instantiateMVars (← h.getType))
@@ -1337,7 +1362,7 @@ open GV in
 set_option hygiene false in
 macro "go_mem_quick " prog:term : tactic => `(tactic| (
   apply GV.Mem.total
-  intro w args o valid access deps
+  intro world args o valid access deps
   simp only [$prog:term, GV.Mem.rangeLoop, GV.Mem.vc, GV.Mem.Inv, GV.Mem.Contract.borrow, GV.Mem.Ref.get,
     GV.Mem.appendCmd, GV.Mem.vc_dite,
     or_false, or_imp, forall_and] at access deps ⊢
@@ -1357,6 +1382,8 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
   -- A loop carries the written view; its invariant says it is the input.
   all_goals try (repeat go_mem_region_or)
   all_goals try go_mem_regions
+  -- Keep the tuple intact through simplification and region splitting.
+  all_goals try go_mem_inputs $prog:term at args
   all_goals try go_mem_cases
   all_goals try subst_vars
   all_goals go_mem_bounds

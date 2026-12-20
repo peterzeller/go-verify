@@ -299,6 +299,7 @@ func (v *valueBuilder) bind(env *valueEnv, obj types.Object, rhs ir.Value, next 
 	}
 	id := v.fresh()
 	if obj != nil {
+		v.program.LocalNames[id] = obj.Name()
 		env.values[obj] = ir.Value{Type: rhs.Type, Node: id}
 	}
 	return ir.Bind{ID: id, RHS: rhs, Next: next()}

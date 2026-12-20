@@ -236,8 +236,11 @@ Run the same `generate` and `check` commands after a Go or contract edit. For a 
 | --- | --- | --- |
 | `proofs/Min.lean` | You | Created once, never overwritten. Commit this file. |
 | `.goverify/Min/Generated.lean` | Generator | Rebuilt from the typed function and contract when the model changes |
-| `.goverify/Min/GoVerify.lean` | Generator | Copy of the embedded Lean library |
 | `.goverify/Min/manifest.json` | Generator | Records the contract path, target and ordered helper assumptions separately from Lean |
+
+The Go module root holds one shared Lean library in `.goverify/lean/GoVerify.lean` and `.goverify/lean/Memory.lean`. Every example imports that library through the root Lake project. Generation also exposes each translated program under `.goverify/lean/Generated/` for the editor; it removes older per-function library copies.
+
+Generated programs retain Go parameter and local names. Fresh assignments and loop states add unique suffixes to distinguish shadowed variables. Heap expressions use `world`, with `initialWorld` and `finalWorld` for snapshots. Open proof goals keep the Go input names too, such as `xs.size` instead of an anonymous tuple projection.
 
 Formatting, comments and consistent local renames normally require **zero proof edits**. Update any renamed variables in the contract. The [regeneration tests](regeneration_test.go) also introduce a temporary before each minimum loop and change `i++` to `i = i + 1` where applicable. Lean checks the original proofs byte for byte. For the field update, [a regression test](values_test.go) introduces a temporary and changes the assignment to `p.X += step`. The original proof checks without edits. The minimum examples reason from the invariant and guard. A local that never changes during the loop stays outside its state tuple.
 

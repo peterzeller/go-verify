@@ -222,7 +222,8 @@ Lean also has `bv_decide` for bit vectors. Its [SAT certificate path](https://gi
 
 ## Generated files and the proof audit
 
-- `.goverify/Name/Memory.lean` is the embedded heap model and proof library, and `GoVerify.lean` the shared core it imports. `Generated.lean` imports `Memory` and defines the specialized `program` and any helper contracts.
+- The module root's `.goverify/lean/Memory.lean` is the shared embedded heap model and proof library, and `GoVerify.lean` the shared core it imports. Each function's `.goverify/Name/Generated.lean` imports `Memory` and defines the specialized `program` and any helper contracts. No library source is copied into per-function directories.
+- The typed IR retains concrete Go input names, local binding names and loop state names. The printer quotes them for Lean and gives assignments unique suffixes. Generated temporaries occupy a separate namespace, and heap arguments use `world`, `initialWorld` and `finalWorld`. `Program.argNames` lets proof automation name input components in diagnostics; execution and `TotalCorrect` ignore this presentation metadata.
 - `proofs/Name.lean` imports a [project-qualified generated module](projects.md#lean-editor-setup) and proves `verified`. Generation creates a missing proof once. Start with `go_mem_quick program`. It uses only directed steps and leaves the goals it cannot close for explicit proof steps.
 - `check` compares the current translation and manifest with the generated files, then requests a build of the independent audit. Both commands use the same audit. The driver supplies its imports for the exact generated program and proof. [Audit.lean](../lean/Audit.lean) independently requires `verified` at `GV.Mem.TotalCorrect program` and checks its transitive axioms. Only `propext`, `Classical.choice` and `Quot.sound` are allowed.
 

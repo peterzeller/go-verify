@@ -18,9 +18,18 @@ scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 cp "$root/lean-toolchain" "$root/lean/GoVerify.lean" "$root/lean/Memory.lean" "$scratch/"
 if [ "$#" -eq 1 ]; then
+  project=$(cd "$1" && pwd)
+  while [ ! -f "$project/.goverify/lean/Memory.lean" ]; do
+    parent=$(dirname "$project")
+    if [ "$parent" = "$project" ]; then
+      echo "Missing shared Lean library. Rebuild the CLI and regenerate first." >&2
+      exit 1
+    fi
+    project=$parent
+  done
   for lib in GoVerify Memory; do
-    if ! cmp -s "$scratch/$lib.lean" "$1/$lib.lean"; then
-      echo "Missing or stale $lib.lean in $1. Rebuild the CLI and regenerate first." >&2
+    if ! cmp -s "$scratch/$lib.lean" "$project/.goverify/lean/$lib.lean"; then
+      echo "Missing or stale shared $lib.lean in $project/.goverify/lean. Rebuild the CLI and regenerate first." >&2
       exit 1
     fi
   done

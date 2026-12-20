@@ -26,6 +26,20 @@ func TestEditorProject(t *testing.T) {
 		if model != contents(t, filepath.Join(dir, ".goverify", "Same", "Generated.lean")) {
 			t.Fatal("editor and CLI programs differ", key)
 		}
+		// Regeneration also migrates the old per-function library layout.
+		for _, name := range []string{"GoVerify.lean", "Memory.lean"} {
+			write(filepath.Join(dir, ".goverify", "Same", name), "old generated library")
+		}
+		projectOutput(t, verified, "generate", "--func", "Same", dir)
+		files, err := os.ReadDir(filepath.Join(dir, ".goverify", "Same"))
+		if err != nil || len(files) != 2 || files[0].Name() != "Generated.lean" || files[1].Name() != "manifest.json" {
+			t.Fatalf("expected just a program and manifest: %v %v", files, err)
+		}
+	}
+	for name, data := range map[string]string{"GoVerify.lean": library, "Memory.lean": memoryLibrary} {
+		if contents(t, filepath.Join(root, ".goverify", "lean", name)) != data {
+			t.Fatal("missing shared library", name)
+		}
 	}
 	for _, name := range []string{"lakefile.toml", "lean-toolchain"} {
 		write(filepath.Join(root, name), "user-owned")
@@ -41,6 +55,22 @@ func TestEditorProject(t *testing.T) {
 	projectOutput(t, verified, "generate", other)
 	if _, err := os.Stat(filepath.Join(other, "lakefile.toml")); !os.IsNotExist(err) {
 		t.Fatal("shadowed a user Lake project")
+	}
+}
+
+func TestRepositoryLakeProject(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Lean integration")
+	}
+	root := projectFixture(t)
+	write(filepath.Join(root, "lakefile.toml"), contents(t, "lakefile.toml"))
+	projectOutput(t, verified, "generate", filepath.Join(root, "..."))
+	for _, file := range []string{"proofs/Same.lean", "internal/lib/proofs/Same.lean"} {
+		cmd := exec.Command("lake", "setup-file", file)
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("repository editor configuration: %v\n%s", err, out)
+		}
 	}
 }
 
