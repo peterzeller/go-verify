@@ -98,7 +98,7 @@ func (v *valueBuilder) store(d destination, op token.Token, rhs ir.Value, env *v
 	} else {
 		return v.bind(env, obj, replaceFields(root, d.fields, rhs), next)
 	}
-	update := ir.Value{Type: root.Type, Node: ir.StoreUpdate{Root: root, Index: d.index, Replacement: replaceFields(base, d.fields, rhs)}}
+	update := ir.Value{Type: root.Type, Node: ir.StoreUpdate{Root: root, Index: d.index, Replacement: replaceFields(base, d.fields, rhs), Path: d.fields}}
 	if d.buffer != nil {
 		update = replaceFields(env.values[obj], d.buffer.fields, update)
 	}

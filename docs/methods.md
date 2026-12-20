@@ -26,7 +26,7 @@ From the repository root, try the [saved proof](../proofs/parser.cur.lean) and c
 go build -o go-verify .
 ./go-verify generate --func parser.cur .
 ./go-verify check --func parser.cur .
-./go-verify test --func parser.cur --differential --case '{"p":{"at":0,"toks":[{"text":"sample"}]}}' .
+./go-verify test --func parser.cur --case '{"p":{"at":0,"toks":[{"text":"sample"}]}}' .
 ```
 
 In a [replay](testing.md), provide the receiver under its Go name, here `p`. Generation refreshes `.goverify/parser.cur/` and preserves edits in `proofs/parser.cur.lean`.
@@ -57,8 +57,8 @@ For `pop`, the postcondition of `cur` identifies the exact token. Its nonempty t
 ```sh
 ./go-verify generate .
 ./go-verify check --func parser.eat .
-./go-verify test --func parser.eat --differential --case '{"p":{"at":0,"toks":[{"text":"x"},{}]},"s":"x"}' .
-./go-verify test --func parser.eat --differential --case '{"p":{"at":1,"toks":[{"text":"x"},{}]},"s":"x"}' .
+./go-verify test --func parser.eat --case '{"p":{"at":0,"toks":[{"text":"x"},{}]},"s":"x"}' .
+./go-verify test --func parser.eat --case '{"p":{"at":1,"toks":[{"text":"x"},{}]},"s":"x"}' .
 ```
 
 `parseSpec` calls [`appendToken`](../parser.go) before breaking on `token.EOF`. The [append proof](../proofs/appendToken.lean) covers a single step under a size bound for reallocation and a [capacity borrow](values.md#slice-construction-and-growth). It preserves the prefix and shows that appending a token with empty text establishes the last-element condition. Proving that the scanner supplies this token and that the loop terminates remains open, as does verification of intentional diagnostics. Calling `pop` at EOF or asking `eat` to consume the empty string is outside the verified domain.

@@ -26,6 +26,7 @@ extern func (sc *scanner.Scanner) Scan() (pos token.Pos, kind token.Token, text 
 
 extern func (t token.Token) String() string {}
 extern func (f *token.File) PositionFor(pos token.Pos, adjusted bool) token.Position {
+    borrows read(f)
     requires f != nil
 }
 

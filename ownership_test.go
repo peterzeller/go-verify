@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/peterzeller/go-verify/internal/ir"
@@ -10,17 +11,11 @@ import (
 
 func TestOwnershipDefaults(t *testing.T) {
 	s := load(fixture(t, "ownership"), "")
-	for range 2 {
-		b := s.bind("Collect")
-		if !b.defaultReads || len(b.d.borrows) != 1 || b.d.borrows[0].write {
-			t.Fatal("omitted permissions must grant exactly one read borrow")
-		}
-	}
 	p := s.translate("Collect").program
 	if p.Ownership != ir.OwnedResult || p.Writable() || len(p.Helpers) != 1 || p.Helpers[0].Ownership != ir.PreserveOwnership {
 		t.Fatal("Collect must produce private storage and Push must preserve ownership")
 	}
-	if borrow := s.bind("Push"); borrow.defaultReads || len(borrow.d.borrows) != 1 || borrow.d.write != "xs" {
+	if borrow := s.bind("Push"); len(borrow.d.borrows) != 1 || borrow.d.write != "xs" {
 		t.Fatal("explicit footprint changed")
 	}
 	if load(fixture(t, "values"), "").translate("Tail").program.Ownership != ir.NoOwnership {
@@ -31,19 +26,19 @@ func TestOwnershipDefaults(t *testing.T) {
 	expect(t, unsupported, "borrows write", func() { load(dir, "").translate("Push") })
 }
 
-func TestDefaultReceiverPermissions(t *testing.T) {
+// The footprint is exactly the listed borrows. Nothing is added for a
+// contract without borrows clauses.
+func TestExplicitFootprints(t *testing.T) {
 	dir := fixture(t, "methods")
 	spec := filepath.Join(dir, "example.goverify")
 	edit(t, spec, "borrows read(t.Values)", "")
 	b := load(dir, "").bind("Table.Current")
-	if b.defaultReads || len(b.d.borrows) != 1 || b.d.borrows[0].String() != "t" {
+	if len(b.d.borrows) != 1 || b.d.borrows[0].String() != "t" {
 		t.Fatal("an explicit receiver borrow must not grant access to the map")
 	}
 	edit(t, spec, "borrows read(t)", "")
-	a := load(dir, "").translate("Table.Current")
-	if !a.binding.defaultReads || len(a.program.Borrows) != 2 || a.program.Writable() ||
-		a.binding.d.borrows[1].String() != "t.Values" {
-		t.Fatal("default permissions must cover the receiver and its map")
+	if b := load(dir, "").bind("Table.Current"); len(b.d.borrows) != 0 {
+		t.Fatal("a contract without borrows must have an empty footprint")
 	}
 }
 
@@ -81,6 +76,17 @@ func F(xs []int,x int) int {
 	var b Buffer
 	b.Items = make([]int,1)
 	`+tc.body+`
+}
+`)
+			write(filepath.Join(root, "test.goverify"), `package example
+
+func Set(xs []int, x int) {
+    requires len(xs) > 0
+    borrows write(xs)
+}
+
+func Push(xs []int, x int) []int {
+    borrows write(xs[:cap(xs)])
 }
 `)
 			s := load(root, "")
@@ -138,7 +144,7 @@ func testOwnershipWorkers(t *testing.T, runner string) {
 		edit(t, filepath.Join(dir, "ownership.go"), "SetFirst(b.Items, y)", "SetFirst(b.Items, x)")
 		tr := testWorkers(t, runner, dir, "ReadThenWrite", true)
 		o := tr.try(property.Case{"x": 3, "y": 8})
-		if o.Kind != "failed" || o.Result != "(3, 3)" || o.modelKind != "" || o.incomplete != "" {
+		if o.Kind != "failed" || o.Result != "(3, 3)" {
 			t.Fatalf("expected the same failing postcondition in Go and Lean: %+v", o)
 		}
 	})
@@ -154,9 +160,7 @@ func TestOwnershipProofs(t *testing.T) {
 	}
 	for _, name := range []string{"Collect", "Pair", "Reuse", "ReadThenWrite", "Reset"} {
 		t.Run(name, func(t *testing.T) {
-			if open := c.check(name); len(open) != 0 {
-				t.Fatal(open)
-			}
+			proves(t, "ownership/"+name, checked(c, name))
 		})
 	}
 	t.Run("a borrowed result cannot be promoted", func(t *testing.T) {
@@ -174,4 +178,31 @@ func TestOwnershipProofs(t *testing.T) {
 		a := load(dir, "").translate("Collect")
 		expect(t, unproved, "lean Proof", func() { c.proveAutomatic(a) })
 	})
+}
+
+// A missing borrow is reported with the read that needs it. Granted
+// paths and fresh local data produce no entry.
+func TestMissingBorrowNotes(t *testing.T) {
+	dir := t.TempDir()
+	write(filepath.Join(dir, "lib.go"), `package example
+type Box struct{ Items []int }
+func Sum(b *Box, xs []int) int {
+    local := make([]int, 1)
+    total := local[0] + len(xs)
+    if b != nil && len(b.Items) > 0 { total += b.Items[0] }
+    if len(xs) > 0 { total += xs[0] }
+    return total
+}`)
+	s := load(dir, "")
+	s.safety = true
+	sites := strings.Join(s.translate("Sum").sites, "\n")
+	containsAll(t, sites, "missing borrows read(b) for the read at", "missing borrows read(b.Items)", "missing borrows read(xs)")
+	if strings.Contains(sites, "local") {
+		t.Fatal("a local slice needs no borrow")
+	}
+	write(filepath.Join(dir, "lib.goverify"), `package example
+func Sum(b *Box, xs []int) int { borrows read(b) borrows read(b.Items) borrows read(xs) }`)
+	if sites := strings.Join(load(dir, "").translate("Sum").sites, "\n"); strings.Contains(sites, "missing borrows") {
+		t.Fatal(sites)
+	}
 }

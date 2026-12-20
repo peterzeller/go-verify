@@ -11,3 +11,10 @@ unchecked func Visit(pkgs []*Package, pre func(*Package) bool, post func(*Packag
     nilable pre
     nilable post
 }
+
+unchecked func (err Error) Error() string {
+}
+
+unchecked func Load(cfg *Config, patterns ...string) (r0 []*Package, err error) {
+    calls any
+}

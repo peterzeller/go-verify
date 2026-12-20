@@ -9,22 +9,6 @@ import (
 	"github.com/peterzeller/go-verify/internal/property"
 )
 
-func TestRuntimeCapacity(t *testing.T) {
-	for _, n := range []int{0, 1, 7, 33, 75, 255, 512} {
-		bytes, ok := runtimeCapacity(2, uint64(n+1))
-		if want := cap(append(make([]byte, n), 0)); !ok || bytes != uint64(want) {
-			t.Fatalf("byte capacity after %d: got %d, want %d", n, bytes, want)
-		}
-		strings, ok := runtimeCapacity(33, uint64(n+1))
-		if want := cap(append(make([]string, n), "")); !ok || strings != uint64(want) {
-			t.Fatalf("string capacity after %d: got %d, want %d", n, strings, want)
-		}
-	}
-	if _, ok := runtimeCapacity(16, 1<<62); ok {
-		t.Fatal("out-of-budget capacity probe accepted")
-	}
-}
-
 func TestBufferTranslation(t *testing.T) {
 	s := load(fixture(t, "allocation"), "")
 	pair := s.translate("Pair").program.Body.(ir.Bind)
@@ -51,7 +35,7 @@ func TestBufferTranslation(t *testing.T) {
 	}
 }
 
-func TestBufferSafetyInference(t *testing.T) {
+func TestBufferDefaultSpecification(t *testing.T) {
 	dir := t.TempDir()
 	write(filepath.Join(dir, "buffers.go"), `package buffers
 func Add(xs []int, x int) []int {
@@ -70,11 +54,12 @@ func Local(xs []int, x int) []int {
 `)
 	s := load(dir, "")
 	s.safety = true
-	if p := s.translate("Add").program; !p.Writable() || p.Borrows[0].View == nil {
-		t.Fatal("later local append hid the borrowed write")
-	}
-	if p := s.translate("Local").program; p.Writable() {
-		t.Fatal("append to a shadowing local changed the parameter borrow")
+	// Without a written contract the footprint is empty, so the append to
+	// the parameter is rejected with the clause it needs. A later append
+	// to a fresh local must not hide it.
+	expect(t, unsupported, "borrows write", func() { s.translate("Add") })
+	if p := s.translate("Local").program; p.Writable() || len(p.Borrows) != 0 {
+		t.Fatal("append to a shadowing local needs no borrow")
 	}
 }
 
@@ -113,7 +98,7 @@ func TestAllocationProofs(t *testing.T) {
 	for _, name := range []string{"Zeros", "Pair", "Singleton", "Push", "Collect"} {
 		t.Run(name, func(t *testing.T) {
 			_, proof := c.src.paths(name)
-			c.prove(c.src.translate(name), proof, []byte(contents(t, proof)))
+			proves(t, "allocation/"+name, func() { c.prove(c.src.translate(name), proof, []byte(contents(t, proof))) })
 		})
 	}
 	t.Run("grow from nil without changing the proof", func(t *testing.T) {
@@ -121,7 +106,7 @@ func TestAllocationProofs(t *testing.T) {
 		edit(t, filepath.Join(path, "buffer.go"), "buf := make([]int, 0)", "var buf []int")
 		src := load(path, "")
 		_, proof := src.paths("Collect")
-		c.prove(src.translate("Collect"), proof, []byte(contents(t, proof)))
+		proves(t, "allocation/Collect", func() { c.prove(src.translate("Collect"), proof, []byte(contents(t, proof))) })
 	})
 	for _, tc := range []struct{ name, fn, file, before, after string }{
 		{"negative length", "Zeros", "buffer.goverify", "0 <= n && ", ""},
@@ -154,7 +139,7 @@ func testAllocationWorkers(t *testing.T, runner string) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if o := tr.try(c); o.failed() || o.Kind != "ok" || o.incomplete != "" {
+			if o := tr.try(c); o.failed() || o.Kind != "ok" {
 				t.Fatalf("%s: %+v", raw, o)
 			}
 		}

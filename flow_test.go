@@ -51,10 +51,26 @@ func Unordered(xs []int) {
     xs[alias[0]], xs[1] = Set(xs)
 }
 `)
+	write(filepath.Join(root, "store.goverify"), `package example
+
+func Alias(xs []int) {
+    requires len(xs) > 1
+    borrows write(xs)
+}
+
+func Set(xs []int) (a int, b int) {
+    requires len(xs) > 0
+    borrows write(xs)
+}
+
+func Unordered(xs []int) {
+    requires len(xs) > 1
+    borrows write(xs)
+}
+`)
 	s := load(root, "")
-	s.safety = true
 	if !s.translate("Alias").program.Writable() {
-		t.Fatal("expected write inference through both declaration forms")
+		t.Fatal("expected the write borrow to cover both declaration forms")
 	}
 	expect(t, unsupported, "independent targets", func() { s.translate("Unordered") })
 }
@@ -94,9 +110,7 @@ func TestFlowProofs(t *testing.T) {
 	for _, fn := range []string{"Find", "Contains", "FirstPositive", "Swap", "Mark", "Repeat"} {
 		t.Run(fn, func(t *testing.T) {
 			src.generate(fn)
-			if open := c.check(fn); len(open) != 0 {
-				t.Fatal(open)
-			}
+			proves(t, "flow/"+fn, checked(c, fn))
 		})
 	}
 	for _, tc := range []struct{ name, fn, from, to string }{
@@ -221,9 +235,6 @@ func Discard(xs []int) int { borrows read(xs) }
 				t.Fatal(err)
 			}
 			o := tr.try(input)
-			if o.modelKind != "" || o.incomplete != "" {
-				t.Fatalf("comparison: %+v", o)
-			}
 			if tc.expected == "panic" {
 				if o.Kind != "panic" {
 					t.Fatal("discarded value was not evaluated")

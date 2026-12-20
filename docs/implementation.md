@@ -4,11 +4,11 @@ In functional verification, every function has one proof target, `theorem verifi
 
 The theorem refers to the **translated** Go function. Lean checks the reasoning from the translation to the property. Faithful translation and the correspondence of the modeled operations to Go remain trusted.
 
-## Linked safety and termination
+## One model
 
-The [runtime check](runtime.md#what-lean-checks) starts from the same package loader. It builds SSA with generic instantiation and selects the linked bodies in [internal/runtimecheck](../internal/runtimecheck). This translation retains safety-relevant operations, path conditions, calls, state transfers and loop progress. It forgets most functional results. The [runtime IR](../internal/ir/runtime.go) is emitted as [Lean data](../internal/lean/runtime.go). Library calls follow the signature-only default unless [internal/libspec](../internal/libspec) loads an unchecked specification for the called object. The [library IR](../internal/ir/library.go) carries the parsed clauses. The translator turns `ensures` clauses and type invariants into guards, and `requires` clauses into `Op.require` observations that Lean checks.
+Every verifier result uses the typed heap model in [Memory.lean](../lean/Memory.lean): `GV.Mem.Program`, its execution relation, `vc`, the soundness theorem `GV.Mem.total` and `GV.Mem.TotalCorrect`. Pointers, slices and maps refer to objects in a heap. Each location has a value and an exact permission share. A contract has a read region, a write region, a precondition and a postcondition. [GoVerify.lean](../lean/GoVerify.lean) keeps the shared core: words, shares, ledgers and the typed expression language. The printer for the heap model is [internal/lean/memory.go](../internal/lean/memory.go).
 
-[Runtime.lean](../lean/Runtime.lean) defines the nondeterministic observation semantics as a `GV.Program`, proves a safety invariant for every reachable publication history, and proves strict descent for each child activation. It then derives the same `GV.TotalCorrect` theorem for the project model using the shared semantics. A fresh audit checks the theorem independently. The [trust boundary](runtime.md#trust-and-current-limits) includes the projection from Go executions to observation paths.
+The value model, the linked runtime check and Lean execution for differential testing were removed. Some sections below still describe the value model's commands and tactics. [The coverage list](coverage.md) tracks that rewrite together with the open proofs and the disabled checks.
 
 ## Overview
 
@@ -19,7 +19,7 @@ flowchart TD
     T --> IR["Typed expressions and commands"]
     L --> IR
     IR --> P["Generated.lean · program"]
-    P --> C["GV.TotalCorrect program"]
+    P --> C["GV.Mem.TotalCorrect program"]
     E["Operational semantics · Finishes"] --> C
     P --> VC["Verification conditions · vc"]
     VC --> U["Automatic or handwritten Lean proof"]
@@ -191,7 +191,7 @@ Run `go-verify check --func Expand .`. The final step covers all 64-bit inputs, 
 
 The [workflow](../.github/workflows/ci.yml) builds [`GoVerify`](../testdata/lake/core/lakefile.toml) with Lake. The CI library excludes the editor’s `Generated` modules so that a mutation can only import its own translation. The [fixture tests](../lake_test.go) translate the current Go source and contracts on every run. Each case gets a [Lake package](../testdata/lake/lakefile.toml) under `.lake/checks/` so that different programs can use the same module names. The tests stage the current generated module, `Proof.lean` and `Audit.lean` and request each build in order. A failed build still fails that proof attempt.
 
-Actions caches the shared `.lake/core/build` and fixture `.lake/build` directories, including the `.olean` files and Lake's traces. Each job looks for the current commit first, then an earlier build for the same suite, OS, architecture and Lean toolchain. Lake decides which modules to rebuild from the sources and their imports. Editing only `Proof.lean` invalidates the proof and audit. Editing `GoVerify.lean` also invalidates the generated module. The end-to-end tests, proof-policy tests and differential runner use fresh directories. The [project tests](../lake_project_test.go) exercise the CLI cache and the editor in temporary directories.
+Actions caches the shared `.lake/core/build` and fixture `.lake/build` directories, including the `.olean` files and Lake's traces. Each job looks for the current commit first, then an earlier build for the same suite, OS, architecture and Lean toolchain. Lake decides which modules to rebuild from the sources and their imports. Editing only `Proof.lean` invalidates the proof and audit. Editing `GoVerify.lean` also invalidates the generated module. The end-to-end and proof-policy tests use fresh directories. The [project tests](../lake_project_test.go) exercise the CLI cache and the editor in temporary directories.
 
 To try reuse locally, run the following from the repository root in a trusted checkout. Repeat the test command to use the previous build. The environment variable is read only by the test harness.
 
@@ -216,32 +216,23 @@ The probe builds the library and generated program in a temporary directory, the
 
 ### Does Lean have an SMT solver?
 
-Lean 4.19 includes [`grind`](https://github.com/leanprover/lean4/blob/v4.19.0/src/lean/Init/Grind/Tactics.lean). It uses techniques familiar from SMT solvers such as Z3, including congruence closure, case splitting, quantified fact instantiation and arithmetic reasoning. It is experimental in this release. `omega` specializes in linear arithmetic over natural numbers and integers. Both produce proofs for Lean to check.
+Lean 4.24 includes [`grind`](https://github.com/leanprover/lean4/blob/v4.24.0/src/Init/Grind/Tactics.lean). It uses techniques familiar from SMT solvers such as Z3, including congruence closure, case splitting, quantified fact instantiation and arithmetic reasoning. `omega` specializes in linear arithmetic over natural numbers and integers. Both produce proofs for Lean to check.
 
-Lean also has `bv_decide` for bit vectors. Its [SAT certificate path in 4.19](https://github.com/leanprover/lean4/blob/v4.19.0/src/lean/Lean/Elab/Tactic/BVDecide/Frontend/BVDecide.lean#L286-L305) uses `Lean.ofReduceBool`. That dependency is outside the project’s axiom allowlist. The automatic tactic avoids it and uses kernel-checked rewrites and ordinary `decide` for closed cases. The search needs only the pinned Lean distribution.
+Lean also has `bv_decide` for bit vectors. Its [SAT certificate path](https://github.com/leanprover/lean4/blob/v4.24.0/src/Lean/Elab/Tactic/BVDecide/Frontend/BVDecide.lean) uses `Lean.ofReduceBool`. That dependency is outside the project’s axiom allowlist. The automatic tactic avoids it and uses kernel-checked rewrites and ordinary `decide` for closed cases. The search needs only the pinned Lean distribution.
 
 ## Generated files and the proof audit
 
-- `.goverify/Name/GoVerify.lean` is the embedded semantics and proof library. `Generated.lean` imports it and defines the specialized `program` and any helper contracts.
-- `proofs/Name.lean` imports a [project-qualified generated module](projects.md#lean-editor-setup) and proves `verified`. Generation creates a missing proof once. Use `go_auto program` for automatic proof search, `go_conditions program` to work on the combined goal, or `go_obligations program` to split the verification rule into named goals.
-- `check` compares the current translation and manifest with the generated files, then requests a build of the independent audit. Both commands use the same audit. The driver supplies its imports for the exact generated program and proof. [Audit.lean](../lean/Audit.lean) independently requires `verified` at `GV.TotalCorrect program` and checks its transitive axioms. Only `propext`, `Classical.choice` and `Quot.sound` are allowed.
+- `.goverify/Name/Memory.lean` is the embedded heap model and proof library, and `GoVerify.lean` the shared core it imports. `Generated.lean` imports `Memory` and defines the specialized `program` and any helper contracts.
+- `proofs/Name.lean` imports a [project-qualified generated module](projects.md#lean-editor-setup) and proves `verified`. Generation creates a missing proof once. Start with `go_mem_quick program`. It uses only directed steps and leaves the goals it cannot close for explicit proof steps.
+- `check` compares the current translation and manifest with the generated files, then requests a build of the independent audit. Both commands use the same audit. The driver supplies its imports for the exact generated program and proof. [Audit.lean](../lean/Audit.lean) independently requires `verified` at `GV.Mem.TotalCorrect program` and checks its transitive axioms. Only `propext`, `Classical.choice` and `Quot.sound` are allowed.
 
 Regenerate after a source edit and check the existing proof first. The [regeneration tests](../regeneration_test.go) cover temporary variables and changes to loop syntax. [The field update test](../values_test.go) checks the original proof after introducing a temporary and changing the assignment to `p.X += step`.
 
 ## Concrete testing
 
-The [test command](testing.md) adds two paths that share inputs and remain separate from the proof checker.
-
-1. [Contract compilation](../internal/property/contract.go) turns typed `ir.Value` expressions into Go ASTs for clause callbacks. The adapter emits its own import aliases for types such as `token.Token`. A [Go build overlay](../internal/property/process.go) supplies the callbacks and worker to the Go compiler alongside the original source. A persistent 64-bit worker snapshots arguments, evaluates preconditions, calls the selected function, and evaluates postconditions. This path can run before the user supplies loop annotations. No Go body translation is needed.
-2. With `--differential`, [the driver](../differential.go) also translates the function to the Lean program. An imported contract without an executable body stops differential testing. For local calls, [the Lean printer](../internal/lean/values.go) supplies the actual translated callee bodies. `Concrete.link` binds arguments and connects normal and early exits to the caller continuation. This specialization is for testing. Proofs still quantify over the allowed helper interpretations, and testing does not discharge assumptions.
+The [test command](testing.md) runs the real Go function and remains separate from the proof checker. [Contract compilation](../internal/property/contract.go) turns typed `ir.Value` expressions into Go ASTs for clause callbacks. The adapter emits its own import aliases for types such as `token.Token`. A [Go build overlay](../internal/property/process.go) supplies the callbacks and worker to the Go compiler alongside the original source. A persistent 64-bit worker snapshots arguments, evaluates preconditions, calls the selected function, and evaluates postconditions. This path can run before the user supplies loop annotations. No Go body translation is needed.
 
 For a method, the test adapter emits a Go method expression such as `(*parser).cur` and passes the receiver explicitly. It generates typed accessors for unexported fields in the same package so replay can populate them without `unsafe`. The worker records each nested allocation separately. Even when the receiver is writable, the worker checks the contents of its read-only backing arrays, maps and pointed-to structs after the call.
-
-[Execute.lean](../lean/Execute.lean) works over the existing typed expressions and commands. Guards carry a decision procedure. Finite quantifiers expose their bound and keep the logical semantics of quantifying over the corresponding positions. A successful `compute` returns the value with proofs of safety and agreement with `eval`. A successful `run` carries a proof that the machine can finish with the observed value. `GV.Concrete.finishes` specializes that result to the final stack frame. Invariants and measures provide diagnostics and do not control the execution. Higher-order propositions remain noncomputable.
-
-[Runner.lean](../lean/Runner.lean) exchanges typed data with the [Go worker](../internal/property/worker/data.go). It uses full permissions, so a failed body guard in the supported subset is treated as an observed runtime failure. Reaching `Cmd.reject` reports a counterexample to unreachability, even if the native helper returned normally. A false or unsafe clause is a separate outcome. The evaluator has a 4096-step budget. Exhaustion and unavailable computations are inconclusive. The positive execution theorem covers the concrete, linked command. It does not certify the serializer, the equivalence of inlining to oracle calls, the classification of failed guards, the Go compiler, or the translation from source. Reusing the contract front end also means both runners could share a translation bug. The [regression tests](../property_test.go) include a missing translated write under a contract that permits either outcome.
-
-When a concrete append needs more capacity, `Expr.growth` lets the evaluator request a choice from the [driver](../differential.go). The driver appends one element to a separate full Go slice with the same stride and pointer-scanning class. It replays only the Lean computation with this capacity choice. The native target executes once per case. The proof uses no probe results. `Expr.growth` has a trivial safety condition, while the length, allocation and permission checks are separate guards.
 
 ## Scope of the guarantee
 

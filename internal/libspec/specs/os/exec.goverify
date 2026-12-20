@@ -17,8 +17,25 @@ unchecked func (c *Cmd) StdinPipe() (r0 io.WriteCloser, err error) {
 
 unchecked func Command(name string, arg ...string) *Cmd {
     ensures result != nil
+    retains arg
 }
 
 unchecked func CommandContext(ctx context.Context, name string, arg ...string) *Cmd {
     ensures result != nil
+    retains ctx, arg
+}
+
+unchecked func (c *Cmd) CombinedOutput() (r0 []byte, err error) {
+    writes c
+    calls Read, Write
+}
+
+unchecked func (c *Cmd) Start() error {
+    writes c
+    calls Read, Write
+}
+
+unchecked func (c *Cmd) Wait() error {
+    writes c
+    calls Read, Write
 }

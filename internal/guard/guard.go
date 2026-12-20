@@ -5,8 +5,8 @@ package guard
 
 import (
 	"fmt"
-	"reflect"
 	"runtime"
+	"strings"
 )
 
 //goverify:diagnostic
@@ -32,7 +32,7 @@ func Depth() {
 
 func Ptr[T any](p *T) *T {
 	if p == nil {
-		Reject("missing %s", reflect.TypeFor[*T]())
+		Reject("missing %s", typeName[*T]())
 	}
 	return p
 }
@@ -52,7 +52,13 @@ func At[T any](xs []T, i int) T {
 func As[T any](x any) T {
 	v, ok := x.(T)
 	if !ok {
-		Reject("unexpected %T, expected %s", x, reflect.TypeFor[T]())
+		Reject("unexpected %T, expected %s", x, typeName[T]())
 	}
 	return v
+}
+
+// typeName names T without reflection. Formatting an empty array of T
+// passes no pointer to fmt, so no value of T escapes.
+func typeName[T any]() string {
+	return strings.TrimPrefix(fmt.Sprintf("%T", [0]T{}), "[0]")
 }

@@ -1,0 +1,10 @@
+// Unchecked specifications of golang.org/x/tools/go/ast/astutil. They are assumed, not proved.
+// See docs/runtime.md#library-specifications.
+package astutil
+
+import "go/ast"
+import "go/token"
+
+unchecked func AddNamedImport(fset *token.FileSet, f *ast.File, name string, path string) (added bool) {
+    writes fset, f
+}

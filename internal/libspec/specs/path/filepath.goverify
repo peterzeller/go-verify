@@ -1,0 +1,30 @@
+// Unchecked specifications of path/filepath. They are assumed, not proved.
+// See docs/runtime.md#library-specifications.
+package filepath
+
+unchecked func Abs(path string) (r0 string, err error) {
+}
+
+unchecked func Base(path string) string {
+}
+
+unchecked func Clean(path string) string {
+}
+
+unchecked func Dir(path string) string {
+}
+
+unchecked func FromSlash(path string) string {
+}
+
+unchecked func IsAbs(path string) bool {
+}
+
+unchecked func Join(elem ...string) string {
+}
+
+unchecked func Rel(basepath string, targpath string) (r0 string, err error) {
+}
+
+unchecked func ToSlash(path string) string {
+}

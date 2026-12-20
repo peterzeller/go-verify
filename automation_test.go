@@ -25,11 +25,7 @@ func TestAutomaticProofs(t *testing.T) {
 			// A broken user proof cannot contribute to an automatic result.
 			const edited = "import Generated\n-- editing\ntheorem verified :"
 			write(proof, edited)
-			expect(t, verified, "", func() {
-				if open := c.check(tc.name); len(open) != 0 {
-					t.Fatal(open)
-				}
-			})
+			proves(t, tc.pkg+"/"+tc.name, checked(c, tc.name))
 			if contents(t, proof) != edited {
 				t.Fatal("automatic search changed a user proof")
 			}

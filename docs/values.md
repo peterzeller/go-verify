@@ -8,11 +8,11 @@ go build -o go-verify .
 ./go-verify check --func Replace examples/values
 ```
 
-Each example has a Go implementation, an adjacent contract, and a [proof with the function's name](../examples/values/proofs). The first command after the build tries `go_auto program` for the bounds, permissions and postcondition. The second checks the [saved automatic proof](../examples/values/proofs/Replace.lean). Regenerating preserves this file. The [worked proof](lean-proof-style.md#a-slice-update) shows how a bound on the slice-relative index gives a bound on the backing position.
+Each example has a Go implementation, an adjacent contract, and a [proof with the function's name](../examples/values/proofs). The first command after the build tries `go_mem_quick program` for the bounds, permissions and postcondition. The second checks the [saved automatic proof](../examples/values/proofs/Replace.lean). Regenerating preserves this file. The [worked proof](lean-proof-style.md#a-slice-update) shows how a bound on the slice-relative index gives a bound on the backing position.
 
 ## Permissions and entry values
 
-Written contracts [default to read access](goverify.md#function-contracts). To specify the footprint explicitly, use `borrows read(name)` for a pointer, slice or map that the function reads. Supply a positive fractional share for the pointed-to struct, the whole map, or each visible backing location of a slice. Several read parameters can be borrowed. A read in a contract needs the same access as a read in Go. Testing against `nil` and reading slice length or capacity only inspect the descriptor.
+Footprints are [explicit](goverify.md#function-contracts): a contract without `borrows` clauses grants no access. Use `borrows read(name)` for a pointer, slice or map that the function reads. Supply a positive fractional share for the pointed-to struct, the whole map, or each visible backing location of a slice. Several read parameters can be borrowed. A read in a contract needs the same access as a read in Go. Testing against `nil` and reading slice length or capacity only inspect the descriptor.
 
 Use `borrows write(name)` when the function writes through a pointer, updates a slice element or assigns to a map key. This grants read access too. The caller supplies full permission to the same locations. A nil pointer or nil map supplies no location. A dereference or map write must still prove that the argument is non-nil. The execution model keeps the permission ledger unchanged and carries the new contents to the postcondition.
 

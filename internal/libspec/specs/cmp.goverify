@@ -1,0 +1,6 @@
+// Unchecked specifications of cmp. They are assumed, not proved.
+// See docs/runtime.md#library-specifications.
+package cmp
+
+unchecked func Compare[T Ordered](x T, y T) int {
+}

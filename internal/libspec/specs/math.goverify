@@ -1,0 +1,18 @@
+// Unchecked specifications of math. They are assumed, not proved.
+// See docs/runtime.md#library-specifications.
+package math
+
+unchecked func Abs(x float64) float64 {
+}
+
+unchecked func Copysign(f float64, sign float64) float64 {
+}
+
+unchecked func Float32bits(f float32) uint32 {
+}
+
+unchecked func Float64bits(f float64) uint64 {
+}
+
+unchecked func Trunc(x float64) float64 {
+}

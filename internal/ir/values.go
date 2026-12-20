@@ -169,10 +169,13 @@ func (AfterAppend) valueNode()   {}
 
 // A StoreUpdate returns the new state of the writable parameter or a local buffer.
 // For a struct pointer the replacement is a whole value, so Index is nil.
+// Path names the assigned fields from the pointed-to value, or is empty
+// when the whole value is assigned.
 type StoreUpdate struct {
 	Root        Value
 	Index       *Value
 	Replacement Value
+	Path        []int
 }
 type Deref struct{ Root Value }
 

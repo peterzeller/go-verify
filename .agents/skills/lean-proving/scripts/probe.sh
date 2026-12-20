@@ -16,12 +16,14 @@ fi
 root=$(cd "$(dirname "$0")/../../../.." && pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
-cp "$root/lean-toolchain" "$root/lean/GoVerify.lean" "$scratch/"
+cp "$root/lean-toolchain" "$root/lean/GoVerify.lean" "$root/lean/Memory.lean" "$scratch/"
 if [ "$#" -eq 1 ]; then
-  if ! cmp -s "$scratch/GoVerify.lean" "$1/GoVerify.lean"; then
-    echo "Missing or stale GoVerify.lean in $1. Rebuild the CLI and regenerate first." >&2
-    exit 1
-  fi
+  for lib in GoVerify Memory; do
+    if ! cmp -s "$scratch/$lib.lean" "$1/$lib.lean"; then
+      echo "Missing or stale $lib.lean in $1. Rebuild the CLI and regenerate first." >&2
+      exit 1
+    fi
+  done
   module=$(python3 -c '
 import json, re, sys
 name = json.load(open(sys.argv[1]))["LeanModule"]
@@ -38,6 +40,7 @@ cat > "$scratch/Probe.lean"
   cd "$scratch"
   export LEAN_PATH="$PWD"
   lean -o GoVerify.olean GoVerify.lean
+  lean -o Memory.olean Memory.lean
   if [ -n "${module-}" ]; then
     lean -Dlinter.unusedVariables=false -o "$module.olean" "$module.lean"
   fi

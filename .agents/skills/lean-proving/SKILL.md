@@ -23,17 +23,17 @@ go build -o go-verify .
 ./go-verify check --func Replace examples/values
 ```
 
-Generate each required helper too, or generate the package. Run `./go-verify prove --func Replace examples/values` for an independent attempt with the built-in proof. If it succeeds, prefer the single line `go_auto program` for new proofs and authorized style migrations. A successful `prove` says nothing about edits in the saved proof. Use `check` after each edit.
+Generate each required helper too, or generate the package. Run `./go-verify prove --func Replace examples/values` for an independent attempt with the built-in proof. If it succeeds, prefer the single line `go_mem_quick program` for new proofs and authorized style migrations. A successful `prove` says nothing about edits in the saved proof. Use `check` after each edit.
 
 Search the local library and the pinned Lean sources for an existing lemma first. Use the [scratch probe](scripts/probe.sh) to check a candidate without editing a proof.
 
 ```sh
 .agents/skills/lean-proving/scripts/probe.sh <<'LEAN'
-import GoVerify
-open GV
-#check GV.index_step
+import Memory
+open GV GV.Mem
+#check GV.Mem.word_ne_zero_pos
 #check List.getElem?_set_self
-#print axioms GV.sound
+#print axioms GV.Mem.total
 LEAN
 ```
 
@@ -43,13 +43,14 @@ For a translated function, pass its generated directory. The script compiles fre
 .agents/skills/lean-proving/scripts/probe.sh examples/values/.goverify/Replace <<'LEAN'
 import Generated.examples.values.Replace
 open GV
+open GV.Mem
 example : TotalCorrect program := by
-  go_conditions program
+  go_mem_quick program
   trace_state
 LEAN
 ```
 
-This last probe intentionally leaves goals open and exits nonzero. Read the hypotheses and target. Use `go_obligations program` for individual rule names, or start with `go_auto program` to see what remains after search. Keep diagnostic commands out of saved proofs.
+This last probe intentionally leaves goals open and exits nonzero. Read the hypotheses and target. The remaining goals are what the saved proof must close after `go_mem_quick program`. Keep diagnostic commands out of saved proofs.
 
 To investigate a slow proof, pass `--profile` before the generated directory and feed the saved theorem to the probe. See [profiling a proof](../../../docs/implementation.md#profiling-a-proof). Compare elapsed times without the profiler and check the final result with the normal audit.
 

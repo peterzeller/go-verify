@@ -1,5 +1,7 @@
 # Project verification and self-verification
 
+> **Status (December 2026):** the linked runtime check, its observation model and the runtime heap model were removed. Every result now uses the typed heap model `GV.Mem`. See [the coverage list](../docs/coverage.md) for open proofs, disabled checks and follow-ups. Sections below that describe `check --runtime` are history.
+
 The goal is to run go-verify over its own Go implementation, show which functions are covered, and eventually prove that invoking the tool on arbitrary input cannot cause an unexpected Go runtime failure. Every accepted proof must establish termination. The [Lean proof policy](implementation-architecture.md#proof-dependencies) applies throughout.
 
 ## Linked production check
@@ -8,7 +10,7 @@ Run `go build -o go-verify .` and then `./go-verify check --runtime --list . ./i
 
 At this checkpoint the selection includes eight packages, 63 Go files, 644 declarations, 116 closures, eight package initializers and 167 generated bodies. The analysis found 531 loop headers. The [CI test](../runtime_test.go) checks the selected production files and declaration count independently on every run. The counts can grow as the implementation changes.
 
-The result is conditional on external operations and resource assumptions. The check lists 630 external assumptions. Of these, 389 are library operations under the [signature-only default](../docs/runtime.md#library-specifications), which assumes only that a call returns normally. The other 241 use one of the 192 function and 43 type declarations in the [unchecked library specifications](../internal/libspec/specs). Those files are the reviewed trust base: a change to them shows up in review. Reducing this trust requires independently checking the projection against the typed program and replacing unchecked specifications with verified contracts. Continue functional verification separately for parser properties such as the exact token budget and preservation of the EOF sentinel.
+The result is conditional on external operations and resource assumptions. The check lists 575 external assumptions. Of these, 531 use one of the 491 function and 42 type declarations in the [unchecked specifications](../internal/libspec/specs). Every library call needs one. The other 44 are 40 library package initializers, three client callback types of the property worker and the allocation size limit. Twenty local bodies that use reflection are [trusted](../docs/runtime.md#trusted-functions) through 18 of those specifications instead of being checked: one allocation probe in `differential.go` and the reflective helpers of the property worker. Those files are the reviewed trust base: a change to them shows up in review. Reducing this trust requires independently checking the projection against the typed program and replacing unchecked specifications with verified contracts. Continue functional verification separately for parser properties such as the exact token budget and preservation of the EOF sentinel.
 
 ## Baseline
 

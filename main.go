@@ -83,11 +83,7 @@ func run(args []string) int {
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	name := flags.String("func", "", "Go function or Type.Method")
 	override := flags.String("spec-dir", "", "exclusive directory for .goverify files")
-	var noCache, runtimeCheck, listRuntime bool
-	if args[0] == "check" {
-		flags.BoolVar(&runtimeCheck, "runtime", false, "prove runtime safety and termination across linked packages")
-		flags.BoolVar(&listRuntime, "list", false, "list all selected bodies with --runtime")
-	}
+	var noCache bool
 	if args[0] == "check" || args[0] == "prove" {
 		flags.BoolVar(&noCache, "no-cache", false, "check in fresh private directories without Lake")
 	}
@@ -100,11 +96,10 @@ func run(args []string) int {
 		flags.IntVar(&test.count, "cases", 100, "number of generated candidates")
 		flags.Int64Var(&test.seed, "seed", 1, "seed for random cases")
 		flags.StringVar(&test.replay, "case", "", "replay a JSON object of named arguments")
-		flags.BoolVar(&test.differential, "differential", false, "compare with bounded Lean execution")
 		flags.BoolVar(&test.strength, "strength", false, "probe alternative results and unexercised implications")
 		flags.DurationVar(&test.timeout, "timeout", 2*time.Second, "time limit per execution")
 	}
-	if flags.Parse(args[1:]) != nil || !runtimeCheck && flags.NArg() > 1 || (*name == "" && flags.NArg() == 0) {
+	if flags.Parse(args[1:]) != nil || flags.NArg() > 1 || (*name == "" && flags.NArg() == 0) {
 		fmt.Fprintf(flags.Output(), "Usage of %s:\n", flags.Name())
 		flags.PrintDefaults()
 		return invalid
@@ -119,15 +114,6 @@ func run(args []string) int {
 			fail(invalid, token.Position{}, "--%s requires a value", f.Name)
 		}
 	})
-	if runtimeCheck {
-		if *name != "" || *override != "" || safety {
-			fail(invalid, token.Position{}, "--runtime checks linked packages without --func, --spec-dir or --safety")
-		}
-		return checkRuntime(flags.Args(), listRuntime)
-	}
-	if listRuntime {
-		fail(invalid, token.Position{}, "--list requires --runtime")
-	}
 	path := "."
 	if flags.NArg() == 1 {
 		if flags.Arg(0) == "" {
@@ -157,7 +143,7 @@ func run(args []string) int {
 	}
 	defer v.close()
 	if v.automatic {
-		fmt.Println("Automatic proof with go_auto. Existing proof files are preserved and skipped.")
+		fmt.Println("Automatic proof with go_mem_quick. Existing proof files are preserved and skipped.")
 	}
 	if *name == "" {
 		return v.project(path, recursive, *override)
@@ -266,12 +252,8 @@ func (s *source) showContract(binding *binding, open []string) {
 	for _, req := range binding.d.input {
 		fmt.Println("Requires", strings.Join(strings.Fields(req), " "))
 	}
-	defaultNote := ""
-	if binding.defaultReads {
-		defaultNote = " (default)"
-	}
 	for _, borrow := range binding.d.borrows {
-		fmt.Printf("Borrows %s(%s)%s\n", borrow.mode(), borrow, defaultNote)
+		fmt.Printf("Borrows %s(%s)\n", borrow.mode(), borrow)
 	}
 	switch s.signature(binding).Ownership {
 	case ir.OwnedResult:

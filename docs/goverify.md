@@ -46,9 +46,9 @@ The membership test rules out answers smaller than every input. The lower bound 
 
 For a [method](methods.md), include the receiver exactly as declared, for example `func (p *parser) cur() lexeme { … }`. Use `parser.cur` to select this method with `--func`, refer to its proof or name it in an `assumes` clause.
 
-**Read-only by default.** With no `borrows` clauses, a written contract requests read shares for slice, map and pointer inputs, including the receiver and accessible nested resources. For a slice the default covers the visible elements. The CLI marks each inferred read with `(default)`. Mutating a shared input always requires an explicit `borrows write` in a written contract.
+**Explicit footprints.** A contract grants exactly the access its `borrows` clauses list. With no `borrows` clauses, the function receives no access to memory reachable from its slice, map and pointer inputs. Testing against `nil` and reading `len` or `cap` only inspect the descriptor and need no borrow. A function without any contract gets the same empty footprint, with `requires true` and `ensures true`. Nothing is inferred from the body.
 
-As soon as you specify a borrow, list all required permissions. A single `borrows read(xs[:1])` requests just that region, even if the body reads a second element. `borrows read(xs[:0])` requests no element access. The [safety mode](projects.md) can still infer writes for functions **without** a written contract. See [local ownership](values.md#ownership-and-moves) for moves and temporary loans.
+A single `borrows read(xs[:1])` requests just that region, even if the body reads a second element. `borrows read(xs[:0])` requests no element access. When a body needs more, the check reports the clause to add, for example `missing borrows read(xs) for the read at lib.go:5:12`, or `requires borrows write on the parameter` for a write. See [local ownership](values.md#ownership-and-moves) for moves and temporary loans.
 
 | Clause | Scope and obligations |
 | --- | --- |
@@ -138,7 +138,7 @@ unreachable fail
 
 The clause covers all standalone calls resolved to this same-package function in the selected body. Lean requires a contradiction on every path reaching a marked statement, before evaluating its receiver or arguments. This can rule out a call whose arguments or body are outside the supported subset. It adds no assumption about the callee. A reachable call prevents verification even if it would simply return. A duplicate or unused clause is an error. A call used as a value cannot be marked this way.
 
-The verifier never infers this clause. In particular, a function named `fail` has no special status. Use `test --differential` to detect a reached site during sampling. The native worker alone executes ordinary Go and has no trace of the marked statements. See [the cursor argument](methods.md#advancing-the-parser) for the proof and its scope.
+The verifier never infers this clause. In particular, a function named `fail` has no special status. The native test worker executes ordinary Go and has no trace of the marked statements, so sampling cannot detect a reached site. See [the cursor argument](methods.md#advancing-the-parser) for the proof and its scope.
 
 ## Loops
 
@@ -189,6 +189,21 @@ loop var i {
     }
 }
 ```
+
+## Type invariants
+
+A `.goverify` file can attach invariants to a struct type declared in the same package. Inside an invariant, each field name of the struct denotes that field.
+
+```text
+type Parser struct {
+    invariant 0 <= at && at <= len(toks)
+    invariant done implies at == len(toks)
+}
+```
+
+Each clause must be a boolean expression over the fields, with the same expression language as contracts. The type must be a non-generic named struct type. A missing type, a type error or an unknown field name is an input error. A type can be declared once per package.
+
+**Status.** Invariants are parsed and type-checked, and `generate` and `check` list them with `Invariant`. They are not yet enforced or assumed by any proof. Under the [planned permission model](../specs/permissions-and-concurrency.md), the invariant holds whenever a value is folded: code in the declaring package unfolds it to update the fields and must re-establish it before folding again.
 
 ## Expressions and types
 

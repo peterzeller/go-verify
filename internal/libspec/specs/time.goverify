@@ -7,3 +7,16 @@ unchecked func AfterFunc(d Duration, f func()) *Timer {
     async f
     calls f
 }
+
+unchecked func Now() Time {
+}
+
+unchecked func (t Time) Add(d Duration) Time {
+}
+
+unchecked func (t *Timer) Stop() bool {
+    writes t
+}
+
+unchecked func Until(t Time) Duration {
+}

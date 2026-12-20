@@ -14,10 +14,6 @@ go build -o go-verify .
 
 In this repository the recursive example run includes [PrefixLength](../examples/external), whose proof depends on `strings.HasPrefix`. Adding the root package also includes the [scanner loop](external.md#the-parsers-scanner-loop). A successful check of either proof reports `CONDITIONAL` and returns 2 unless another failure takes priority. `generate` reports generated files separately.
 
-## Linked runtime check
-
-`go-verify check --runtime --list . ./internal/...` loads several package roots in one session, checks local calls against their implementations and reports external contracts. This mode needs no prior generation. It checks runtime safety and termination, including initialization and method wrappers. It cannot be combined with `--func`, `--spec-dir` or `--safety`. See [the runtime guide](runtime.md) for entry points, assumptions, exit codes and a minimal example.
-
 ## Lean editor setup
 
 `generate` and `prove` create a single Lake project at the nearest `go.mod`, even when invoked for just one function in a subdirectory. A standalone package without a module uses its own directory. Nested Go modules have their own projects. A `go.work` file can group multiple modules.
@@ -81,10 +77,17 @@ func FirstOrZero(xs []int) int {
 }
 ```
 
-Both functions borrow read access. The first leaves a bounds goal on empty and nil slices. Lean proves the second automatically because the guard establishes a nonempty slice before the read. If the intended input domain excludes empty slices, write an [explicit contract](../examples/first/example.goverify) and require callers to prove its precondition.
+Neither function has a contract, so both get the default specification: `requires true`, `ensures true` and an **empty footprint**. Both read `xs`, so both stay `UNPROVED`, and the report names the missing clause:
 
-- Written contracts [default to read-only inputs](goverify.md#function-contracts) when no borrows are specified, even with `--safety`. Only missing contracts get the write inference below.
-- Named receivers and parameters borrow read access to their slice, map and pointer resources, including accessible fields inside structs. Updates through a parameter or its local slice aliases request write access to the visible input. Returning `append(xs, x)` directly requests `write(xs[:cap(xs)])`. Use an explicit contract for a smaller region or a write through a subslice that extends past the original length. Length and allocation bounds still need proof. The model still limits writes to a single shared input and checks the frame. Forwarding write access through a helper can require an explicit contract.
+```text
+missing borrows read(xs) for the read at lib.go:5:12
+```
+
+Write a contract with `borrows read(xs)`. Lean then proves `FirstOrZero`, because the guard establishes a nonempty slice before the read. `First` still leaves a bounds goal on empty and nil slices. If the intended input domain excludes empty slices, add `requires len(xs) > 0` as in the [explicit contract](../examples/first/example.goverify) and require callers to prove it.
+
+- Nothing is inferred from the body. A written contract lists its whole footprint, and a missing contract grants no access to memory reachable from the inputs.
+- A write through a parameter is rejected with the clause it needs, such as `requires borrows write on the parameter`. A read the footprint does not cover leaves a permission goal open, and the report lists the `borrows read(...)` clause to add. These notes only explain the failure. They never widen the footprint.
+- Length and allocation bounds still need proof. The model still limits writes to a single shared input and checks the frame.
 - An implicit slice range loop starts with the trivial invariant and uses the existing checked progress rule. Add a written loop contract if preservation needs more facts. An indexed loop needs a written `decreases` measure. There is no partial-correctness fallback.
 - Helpers must pass the same checks. Only explicit helper contracts can be assumed. Unresolved assumptions are conditional and produce a nonzero result.
 - No `.goverify` source file is written. The manifest marks implicit contracts and records the Go source path. Use the same flags for generation and checking. Adding a written contract requires regeneration.

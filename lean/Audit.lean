@@ -2,7 +2,7 @@ import Lean
 
 -- Check the proof against the expected declaration independently of notation
 -- and open namespaces in the user's module. Audit everything used at this type.
-theorem checkedClaim : GV.TotalCorrect program := verified
+theorem checkedClaim : GV.Mem.TotalCorrect program := verified
 
 open Lean in
 run_cmd do

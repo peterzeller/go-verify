@@ -7,7 +7,6 @@ import (
 	"go/types"
 	"math"
 	"strconv"
-	"strings"
 
 	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
@@ -49,7 +48,7 @@ func dataType(t types.Type) term {
 			return app("BitVec", nat(width(t)))
 		}
 	case *types.Pointer:
-		return app("GV.Ref", dataType(x.Elem()))
+		return app("Ref", dataType(x.Elem()))
 	case *types.Slice:
 		return app("Slice", dataType(x.Elem()))
 	case *types.Map:
@@ -211,7 +210,7 @@ func sizeOf(t types.Type, x term) term {
 	}
 }
 
-func builtin(t types.Type, x ir.ApplyBuiltin) term {
+func (p valuePrinter) builtin(t types.Type, x ir.ApplyBuiltin) term {
 	a, b := atom("x"), atom("y")
 	args := x.Args
 	binary := x.Op == ir.ComplexOf || x.Op == ir.Maximum || x.Op == ir.SameBits
@@ -224,7 +223,7 @@ func builtin(t types.Type, x ir.ApplyBuiltin) term {
 	case ir.LengthOf:
 		result = pure(app("word", sizeOf(arg, a)))
 		if _, ok := guard.Underlying(arg).(*types.Map); ok {
-			result = app("Expr.guard", app("Dict.borrow", atom("w"), a), app("word", sizeOf(arg, a)))
+			result = app("Expr.guard", app("Dict.borrow", p.world(args[0]), a), app("word", sizeOf(arg, a)))
 		}
 	case ir.CapacityOf:
 		result = pure(app("word", app("Slice.capacity", a)))
@@ -240,7 +239,7 @@ func builtin(t types.Type, x ir.ApplyBuiltin) term {
 		if _, ok := guard.Underlying(arg).(*types.Map); ok {
 			result = pure(app("Dict.nil", a))
 		} else if _, ok := guard.Underlying(arg).(*types.Pointer); ok {
-			result = pure(app("GV.Ref.nil", a))
+			result = pure(app("Ref.nil", a))
 		} else {
 			result = pure(app("Slice.nil", a))
 		}
@@ -264,14 +263,14 @@ func builtin(t types.Type, x ir.ApplyBuiltin) term {
 		panic(guard.Problem("unhandled builtin"))
 	}
 	if len(args) == 2 {
-		result = bindValue(dataValue(args[1]), b, result)
+		result = bindValue(p.value(args[1]), b, result)
 	}
-	return bindValue(dataValue(args[0]), a, result)
+	return bindValue(p.value(args[0]), a, result)
 }
 
 // All generated binders use disjoint names for inputs, Go locals, and
 // temporary operands. A child expression cannot refer to an operand name.
-func sliceTerm(x ir.Reslice, fn string) term {
+func (p valuePrinter) sliceTerm(x ir.Reslice, fn string) term {
 	a, b := atom("x"), atom("y")
 	hi := app("Int.ofNat", sizeOf(x.X.Type, a))
 	high := x.High
@@ -280,12 +279,51 @@ func sliceTerm(x ir.Reslice, fn string) term {
 	}
 	r := app(fn, a, asInt(b, x.Low.Type), hi)
 	if high != nil {
-		r = bindValue(dataValue(*high), atom("z"), r)
+		r = bindValue(p.value(*high), atom("z"), r)
 	}
-	return bindValue(dataValue(x.X), a, bindValue(dataValue(x.Low), b, r))
+	return bindValue(p.value(x.X), a, bindValue(p.value(x.Low), b, r))
 }
 
-func dataValue(e ir.Value) term {
+// valuePrinter prints IR values as GV.Expr terms of the typed heap model,
+// where a slice, map or pointer is a descriptor and its contents live in
+// the world. With post set, it prints that contract's postcondition:
+// reads through the result see the exit world w', and the written view is
+// the input descriptor itself.
+type valuePrinter struct {
+	post *ir.Contract
+	// entry prints a loop invariant of this writing contract: reads of the
+	// written input state old contents, so they see the entry world w₀.
+	entry *ir.Contract
+}
+
+func dataValue(e ir.Value) term { return valuePrinter{}.value(e) }
+
+// world names the world a read of v sees. In a heap postcondition, values
+// reached from the result are read after the call.
+func (p valuePrinter) world(v ir.Value) term {
+	if p.post != nil && fromResult(v) {
+		return atom("w'")
+	}
+	if entry := p.entry; entry != nil && entry.Writable() && fromInput(v, entry.WriteParam()) {
+		return atom("w₀")
+	}
+	return atom("w")
+}
+
+func fromResult(v ir.Value) bool {
+	guard.Depth()
+	switch x := v.Node.(type) {
+	case ir.Result:
+		return true
+	case ir.Select:
+		return fromResult(x.X)
+	case ir.Reslice:
+		return fromResult(x.X)
+	}
+	return false
+}
+
+func (p valuePrinter) value(e ir.Value) term {
 	guard.Depth()
 	a, b := atom("x"), atom("y")
 	switch x := e.Node.(type) {
@@ -313,9 +351,9 @@ func dataValue(e ir.Value) term {
 		case token.NOT:
 			value = app("Bool.not", a)
 		}
-		return bindValue(dataValue(x.X), a, pure(value))
+		return bindValue(p.value(x.X), a, pure(value))
 	case ir.Binary:
-		left, right := dataValue(x.X), dataValue(x.Y)
+		left, right := p.value(x.X), p.value(x.Y)
 		if x.Op == token.LAND {
 			return app("both", left, right)
 		}
@@ -327,11 +365,24 @@ func dataValue(e ir.Value) term {
 		out := pure(atom("()"))
 		fields := x.Fields
 		for i := len(fields) - 1; i >= 0; i-- {
-			out = app("lift2", atom("Prod.mk"), dataValue(fields[i]), out)
+			out = app("lift2", atom("Prod.mk"), p.value(fields[i]), out)
 		}
 		return out
 	case ir.Select:
-		return bindValue(dataValue(x.X), a, pure(selectField(a, x.Field)))
+		if deref, ok := x.X.Node.(ir.Deref); ok {
+			// A field of a pointed-to struct is its own location.
+			return bindValue(p.value(deref.Root), a, app("loadField", dataType(e.Type), p.world(deref.Root), a, nat(uint(x.Field))))
+		}
+		_, ofResult := x.X.Node.(ir.Result)
+		if post := p.post; ofResult && post != nil && post.Writable() {
+			// The heap model returns only the Go results. The written view
+			// keeps its descriptor; its contents live in the exit world.
+			if x.Field == 0 {
+				return pure(atom("result"))
+			}
+			return pure(selectField(atom("args"), post.WriteParam()))
+		}
+		return bindValue(p.value(x.X), a, pure(selectField(a, x.Field)))
 	case ir.Access:
 		var read term
 		switch t := guard.Underlying(x.X.Type).(type) {
@@ -340,66 +391,52 @@ func dataValue(e ir.Value) term {
 			if x.Presence {
 				project = "Prod.snd"
 			}
-			read = app("lift1", atom(project), app("lookup", atom("w"), a, b, zeroValue(t.Elem())))
+			read = app("lift1", atom(project), app("lookup", p.world(x.X), a, b, zeroValue(t.Elem())))
 		case *types.Slice:
-			read = app("read", atom("w"), a, asInt(b, x.Index.Type))
+			read = app("read", p.world(x.X), a, asInt(b, x.Index.Type))
 		default:
 			read = app("byteAt", a, asInt(b, x.Index.Type))
 		}
-		return bindValue(dataValue(x.X), a, bindValue(dataValue(x.Index), b, read))
-	case ir.MakeSlice:
-		elem := guard.Expect[types.Slice](guard.Underlying(e.Type)).Elem()
-		length := asInt(a, x.Length.Type)
-		capacity := length
-		if x.Capacity != nil {
-			capacity = asInt(b, x.Capacity.Type)
-		}
-		makeSlice := app("makeSlice", nat(x.Site), nat(x.Limit), zeroValue(elem), length, capacity)
-		if x.Capacity != nil {
-			makeSlice = bindValue(dataValue(*x.Capacity), b, makeSlice)
-		}
-		return bindValue(dataValue(x.Length), a, makeSlice)
-	case ir.AppendOne:
-		push := app("appendOne", atom("w"), nat(x.Layout), nat(x.Limit), zeroValue(x.Element.Type), a, b)
-		return bindValue(dataValue(x.Slice), a, bindValue(dataValue(x.Element), b, push))
+		return bindValue(p.value(x.X), a, bindValue(p.value(x.Index), b, read))
 	case ir.PrivateBuffer:
-		local := app("Or", app("Eq", app("Slice.fresh", a), atom("true")), app("Eq", app("Slice.capacity", a), atom("0")))
-		return bindValue(dataValue(x.Slice), a, pure(app("decide", local)))
+		// A private slice is fresh since the entry world and held in full:
+		// since the call in a postcondition, since the function's entry in
+		// a loop invariant.
+		start, now := atom("w₀"), atom("w")
+		if p.post != nil {
+			start, now = atom("w"), atom("w'")
+		}
+		return bindValue(p.value(x.Slice), a, app("Expr.test", app("Slice.owned", start, now, a)))
 	case ir.AfterAppend:
-		view := pure(app("Slice.afterAppend", a, b))
-		return bindValue(dataValue(x.Slice), a, bindValue(dataValue(x.Element), b, view))
+		// The caller's descriptor is unchanged; an in-place append writes
+		// its backing in memory.
+		return p.value(x.Slice)
 	case ir.Reslice:
 		fn := "subslice"
 		if _, ok := guard.Underlying(x.X.Type).(*types.Basic); ok {
 			fn = "byteSlice"
 		}
-		return sliceTerm(x, fn)
+		return p.sliceTerm(x, fn)
 	case ir.RegionCheck:
-		return sliceTerm(x.View, "checkRegion")
+		return p.sliceTerm(x.View, "checkRegion")
 	case ir.Rebase:
-		return bindValue(dataValue(x.View), a, bindValue(dataValue(x.Storage), b, app("rebase", a, b)))
+		// The storage is the world's: a view keeps its descriptor.
+		return p.value(x.View)
 	case ir.Deref:
-		return bindValue(dataValue(x.Root), a, app("deref", atom("w"), a))
-	case ir.StoreUpdate:
-		rhs := dataValue(x.Replacement)
-		key := x.Index
-		if key == nil {
-			return bindValue(dataValue(x.Root), a, bindValue(rhs, b, app("setRef", atom("w"), a, b)))
+		// A pointed-to scalar is slot 0; a struct spans one slot per field.
+		load := app("loadField", dataType(e.Type), p.world(x.Root), a, atom("0"))
+		if _, ok := guard.Underlying(e.Type).(*types.Struct); ok {
+			load = app("loadAll", dataType(e.Type), p.world(x.Root), a)
 		}
-		fn, index := "setMap", b
-		if _, ok := guard.Underlying(x.Root.Type).(*types.Slice); ok {
-			fn, index = "setSlice", asInt(b, key.Type)
-		}
-		set := app(fn, atom("w"), a, index, atom("z"))
-		return bindValue(dataValue(x.Root), a, bindValue(dataValue(*key), b, bindValue(rhs, atom("z"), set)))
+		return bindValue(p.value(x.Root), a, load)
 	case ir.ApplyBuiltin:
-		return builtin(e.Type, x)
+		return p.builtin(e.Type, x)
 	case ir.Bound:
 		return pure(bound(ir.Local(x)))
 	case ir.Counter:
 		return pure(app("word", local(x.ID)))
 	case ir.Mathematical:
-		return bindValue(dataValue(x.X), a, pure(asInt(a, x.X.Type)))
+		return bindValue(p.value(x.X), a, pure(asInt(a, x.X.Type)))
 	case ir.Number:
 		return pure(app("Int.ofNat", integerLiteral(x.N)))
 	case ir.MathBinary:
@@ -414,10 +451,10 @@ func dataValue(e ir.Value) term {
 		if x.Op == token.NEQ {
 			out = app("Bool.not", out)
 		}
-		return bindValue(dataValue(x.X), a, bindValue(dataValue(x.Y), b, pure(out)))
+		return bindValue(p.value(x.X), a, bindValue(p.value(x.Y), b, pure(out)))
 	case ir.Quantifier:
 		domain := "elements"
-		args := []term{atom("w")}
+		args := []term{p.world(x.Slice)}
 		if x.Indices {
 			domain = "indices"
 			args = nil
@@ -426,31 +463,25 @@ func dataValue(e ir.Value) term {
 		if x.Count != nil {
 			n = asInt(b, x.Count.Type)
 		}
-		out := app(domain, append(args, atom(strconv.FormatBool(x.All)), a, n, lambda(bound(x.Binder), dataValue(x.Body)))...)
+		out := app(domain, append(args, atom(strconv.FormatBool(x.All)), a, n, lambda(bound(x.Binder), p.value(x.Body)))...)
 		if x.Count != nil {
-			out = bindValue(dataValue(*x.Count), b, out)
+			out = bindValue(p.value(*x.Count), b, out)
 		}
-		return bindValue(dataValue(x.Slice), a, out)
+		return bindValue(p.value(x.Slice), a, out)
 	case ir.ForallPred:
-		return app("allPred", dataType(x.Arg), lambda(bound(x.Binder), dataValue(x.Body)))
+		return app("allPred", dataType(x.Arg), lambda(bound(x.Binder), p.value(x.Body)))
 	case ir.Apply:
-		return bindValue(dataValue(x.Arg), a, app("Expr.test", app(bound(x.Predicate).head, a)))
+		return bindValue(p.value(x.Arg), a, app("Expr.test", app(bound(x.Predicate).head, a)))
 	case ir.Frame:
-		checks := viewChecks(x.Entry.Type, a, b)
-		if len(checks) == 0 {
-			guard.Reject("frame has no shared resources")
-		}
-		frame := checks[0]
-		for _, cond := range checks[1:] {
-			frame = app("And", frame, cond)
-		}
-		return bindValue(dataValue(x.Entry), a, bindValue(dataValue(x.Current), b, pure(app("decide", frame))))
+		// A store keeps the descriptor, so the written view is unchanged
+		// when both sides denote the same descriptor.
+		return bindValue(p.value(x.Entry), a, bindValue(p.value(x.Current), b, app("Expr.test", app("Eq", a, b))))
 	case ir.Continue:
-		return app("lift1", atom("LoopResult.step"), dataValue(x.State))
+		return app("lift1", atom("LoopResult.step"), p.value(x.State))
 	case ir.Break:
-		return app("lift1", atom("LoopResult.stop"), dataValue(x.State))
+		return app("lift1", atom("LoopResult.stop"), p.value(x.State))
 	case ir.Early:
-		return app("lift1", atom("LoopResult.returned"), dataValue(x.Return))
+		return app("lift1", atom("LoopResult.returned"), p.value(x.Return))
 	default:
 		panic(guard.Problem(fmt.Sprintf("unknown expression %T", e.Node)))
 	}
@@ -458,53 +489,6 @@ func dataValue(e ir.Value) term {
 func lambda(id, body term) term { return app("fun "+id.head+" =>", body) }
 func bound(id ir.Local) term    { return atom(fmt.Sprintf("q%d", id)) }
 func helper(id int) term        { return atom(fmt.Sprintf("helper%d", id)) }
-
-// Linked supplies concrete callee bodies in the same order as the call IDs.
-// A nil list preserves the ordinary contract-based call for verification.
-type Linked struct {
-	Program *ir.Program
-	Helpers Links
-}
-type Links []Linked
-
-func (links Links) command(e ir.Cmd) term {
-	guard.Depth()
-	command := links.command
-	switch x := e.(type) {
-	case ir.Reject:
-		return atom("Cmd.reject")
-	case ir.Call:
-		if links != nil {
-			target := guard.At(links, x.ID)
-			callee := guard.Ptr(target.Program)
-			body := lambda(atom("args"), target.Helpers.command(callee.Body))
-			return app("@GV.Concrete.link", inputType(callee.Contract), outputType(callee.Contract), atom("_"), dataValue(x.Args), body, lambda(local(x.Result), command(x.Next)))
-		}
-		return app("Cmd.call", nat(uint(x.ID)), helper(x.ID), dataValue(x.Args), lambda(local(x.Result), command(x.Next)))
-	case ir.Bind:
-		return app("Cmd.bind", dataValue(x.RHS), lambda(local(x.ID), command(x.Next)))
-	case ir.If:
-		return app("Cmd.branch", dataValue(x.Test), command(x.Then), command(x.Else))
-	case ir.Loop:
-		state, n := local(x.State), local(x.Counter)
-		head := func(t term) term { return lambda(n, lambda(state, t)) }
-		body := head(command(x.Body))
-		exit := lambda(state, command(x.Exit))
-		inv := head(dataValue(x.Invariant))
-		var loop term
-		if x.Range != nil {
-			loop = app("Cmd.bind", dataValue(*x.Range), lambda(atom("sliceArg"),
-				app("rangeLoop", app("Slice.size", atom("sliceArg")), atom("initial"), inv, body, exit)))
-		} else {
-			loop = app("Cmd.loop", atom("0"), atom("initial"), head(dataValue(x.Test)), inv, head(dataValue(x.Measure)), body, exit)
-		}
-		return app("Cmd.bind", dataValue(x.Init), lambda(atom("initial"), loop))
-	case ir.Return:
-		return app("Cmd.ret", dataValue(x.Result))
-	default:
-		panic(guard.Problem(fmt.Sprintf("unknown command %T", e)))
-	}
-}
 
 func inputType(p *ir.Contract) term { return tupleType(p.Signature.Params()) }
 
@@ -514,122 +498,4 @@ func tupleType(ps *types.Tuple) term {
 		args = app("Prod", dataType(ps.At(i).Type()), args)
 	}
 	return args
-}
-func outputType(p *ir.Contract) term {
-	ps := p.Signature.Params()
-	results := p.Signature.Results()
-	var out term
-	if results.Len() == 1 {
-		out = dataType(results.At(0).Type())
-	} else {
-		out = tupleType(results)
-	}
-	if p.Writable() {
-		out = app("Prod", out, app("Prod", dataType(guard.Var(ps, p.WriteParam()).Type()), atom("Unit")))
-	}
-	return out
-}
-func signature(b *strings.Builder, p *ir.Contract) {
-	inputType(p).write(b, 30)
-	b.WriteByte(' ')
-	outputType(p).write(b, 30)
-}
-
-func contract(b *strings.Builder, p *ir.Contract) {
-	ps := p.Signature.Params()
-	b.WriteString("{\n  borrow := fun w args => ")
-	// Every input string's byte length is representable as a Go int.
-	borrow := atom("True")
-	for i := ps.Len() - 1; i >= 0; i-- {
-		if u, ok := ps.At(i).Type().Underlying().(*types.Basic); ok && u.Kind() == types.String {
-			length := app("List.length", selectField(atom("args"), i))
-			borrow = app("And", app("LT.lt", length, atom("wordLimit")), borrow)
-		}
-	}
-	for _, access := range p.Borrows {
-		typ := guard.Var(ps, access.Param).Type()
-		root := selectField(atom("args"), access.Param)
-		if len(access.Fields) > 0 {
-			borrow = app("And", readPath(typ, root, access.Fields), borrow)
-			continue
-		}
-		base := resourceName(typ)
-		fn := base + ".borrow"
-		if access.Write {
-			fn = base + ".writable"
-		}
-		args := []term{atom("w"), root}
-		if view := access.View; view != nil {
-			fn = "Slice.readRegion"
-			if access.Write {
-				fn = "Slice.writeRegion"
-			}
-			lo := asInt(app("eval", dataValue(view.Low)), view.Low.Type)
-			hi := app("Int.ofNat", sizeOf(view.X.Type, root))
-			if high := view.High; high != nil {
-				hi = asInt(app("eval", dataValue(*high)), high.Type)
-			}
-			args = append(args, lo, hi)
-		}
-		borrow = app("And", app(fn, args...), borrow)
-	}
-	borrow.write(b, 26)
-	b.WriteString("\n  pre := fun w args =>\n    ")
-	dataValue(p.Pre).write(b, 4)
-	b.WriteString("\n  post := fun w args result =>\n    ")
-	dataValue(p.Post).write(b, 4)
-	b.WriteString("\n}")
-}
-
-func Module(p *ir.Program) string {
-	if p == nil {
-		guard.Reject("missing Lean program")
-	}
-	var b strings.Builder
-	b.WriteString("-- Generated by go-verify. Edit your theorem in proofs/.\nimport GoVerify\nopen GV\n\n")
-	for id, c := range p.Helpers {
-		b.WriteString("@[go_helpers] def " + helper(id).head + " : Contract ")
-		signature(&b, c)
-		b.WriteString(" := ")
-		contract(&b, c)
-		b.WriteString("\n\n")
-	}
-	b.WriteString("def program : Program ")
-	signature(&b, p.Contract)
-	b.WriteString(" := {\n  spec := ")
-	contract(&b, p.Contract)
-	b.WriteString("\n  body := fun w args =>\n    ")
-	Links(nil).command(p.Body).write(&b, 4)
-	if len(p.Helpers) > 0 {
-		b.WriteString("\n  deps := fun w o => ")
-		deps := atom("True")
-		for i := len(p.Helpers) - 1; i >= 0; i-- {
-			deps = app("And", app("Meets", atom("w"), atom("o"), nat(uint(i)), helper(i)), deps)
-		}
-		deps.write(&b, 20)
-	}
-	b.WriteString("\n}\n")
-	return b.String()
-}
-
-// Runnable imports the same program as the proof. Only direct calls need
-// specialization because a concrete run cannot consult an arbitrary oracle.
-func Runnable(p *ir.Program, links Links) string {
-	if p == nil {
-		guard.Reject("missing executable program")
-	}
-	var b strings.Builder
-	b.WriteString("import Runner\n")
-	b.WriteString(Module(p))
-	entry := "program"
-	if len(links) > 0 {
-		b.WriteString("\ndef linked : Program ")
-		signature(&b, p.Contract)
-		b.WriteString(" := { program with body := fun w args =>\n    ")
-		links.command(p.Body).write(&b, 4)
-		b.WriteString(" }\n")
-		entry = "linked"
-	}
-	b.WriteString("\ndef main : IO Unit := GV.Concrete.serve " + entry + "\n")
-	return b.String()
 }

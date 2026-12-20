@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/peterzeller/go-verify/internal/lean"
 )
 
 //go:embed lean/editor.toml
@@ -53,7 +55,7 @@ func modulePath(dir, mod, ext string) string {
 }
 
 func proofTemplate(key string) string {
-	return "import Generated." + key + "\n" + proofBody
+	return "import Generated." + key + "\n" + lean.MemOpen + proofBody
 }
 
 // The editor builds the generated imports from source. Keep its artifacts
@@ -61,6 +63,7 @@ func proofTemplate(key string) string {
 func (s *source) generateEditor(a artifact) {
 	dir := filepath.Join(s.root, ".goverify", "lean")
 	writeChanged(filepath.Join(dir, "GoVerify.lean"), library)
+	writeChanged(filepath.Join(dir, "Memory.lean"), memoryLibrary)
 	writeChanged(modulePath(dir, "Generated."+a.key, ".lean"), a.module())
 	if _, err := os.Stat(filepath.Join(s.root, "lakefile.lean")); os.IsNotExist(err) {
 		createOnce(filepath.Join(s.root, "lakefile.toml"), editorConfig)

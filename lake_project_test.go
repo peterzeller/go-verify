@@ -68,11 +68,8 @@ func TestLakeProject(t *testing.T) {
 
 	// The language server requests the imports for each open document from
 	// the same workspace. Exercise the generated Lake configuration itself.
-	for _, tc := range []struct{ file, mod string }{
-		{"proofs/Same.lean", "Generated.Same"},
-		{"internal/lib/proofs/Same.lean", "Generated.internal.lib.Same"},
-	} {
-		for _, args := range [][]string{{"setup-file", filepath.Join(root, tc.file), "Init", tc.mod}, {"lean", tc.file}} {
+	for _, file := range []string{"proofs/Same.lean", "internal/lib/proofs/Same.lean"} {
+		for _, args := range [][]string{{"setup-file", filepath.Join(root, file)}, {"lean", file}} {
 			cmd := exec.Command("lake", args...)
 			cmd.Dir = root
 			if out, err := cmd.CombinedOutput(); err != nil {
@@ -100,7 +97,7 @@ func TestLakeProject(t *testing.T) {
 
 	proof := filepath.Join(root, "proofs/Same.lean")
 	original := contents(t, proof)
-	edit(t, proof, "go_auto program", "sorry")
+	edit(t, proof, "go_mem_quick program", "sorry")
 	log := projectOutput(t, unproved, "check", pattern)
 	containsAll(t, log, "sorryAx", proof+":", "verified=1 unproved=1", "VERIFIED example.org/project/internal/lib.Same")
 	if strings.Contains(log, "./"+proof) {

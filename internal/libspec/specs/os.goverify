@@ -11,6 +11,10 @@ unchecked func Lstat(name string) (r0 FileInfo, err error) {
     ensures err == nil implies r0 != nil
 }
 
+unchecked func Create(name string) (r0 *File, err error) {
+    ensures err == nil implies r0 != nil
+}
+
 unchecked func OpenFile(name string, flag int, perm FileMode) (r0 *File, err error) {
     ensures err == nil implies r0 != nil
 }
@@ -36,4 +40,31 @@ unchecked func (f *File) Close() error {
 }
 
 unchecked func IsNotExist(err error) bool {
+}
+
+unchecked func Environ() []string {
+}
+
+unchecked func Getenv(key string) string {
+}
+
+unchecked func Getwd() (dir string, err error) {
+}
+
+unchecked func MkdirAll(path string, perm FileMode) error {
+}
+
+unchecked func MkdirTemp(dir string, pattern string) (r0 string, err error) {
+}
+
+unchecked func (p *ProcessState) ExitCode() int {
+}
+
+unchecked func ReadDir(name string) (r0 []DirEntry, err error) {
+}
+
+unchecked func RemoveAll(path string) error {
+}
+
+unchecked func UserCacheDir() (r0 string, err error) {
 }

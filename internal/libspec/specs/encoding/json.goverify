@@ -7,10 +7,12 @@ import "io"
 // Encodings and readers.
 unchecked func NewDecoder(r io.Reader) *Decoder {
     ensures result != nil
+    retains r
 }
 
 unchecked func NewEncoder(w io.Writer) *Encoder {
     ensures result != nil
+    retains w
 }
 
 // Decode consumes at least one value of a finite stream until it fails.
@@ -35,4 +37,15 @@ unchecked func MarshalIndent(v any, prefix string, indent string) (r0 []byte, er
 
 unchecked func (enc *Encoder) Encode(v any) error {
     calls MarshalJSON, MarshalText, Write
+}
+
+unchecked func (dec *Decoder) DisallowUnknownFields() {
+    writes dec
+}
+
+unchecked func (dec *Decoder) UseNumber() {
+    writes dec
+}
+
+unchecked func Valid(data []byte) bool {
 }

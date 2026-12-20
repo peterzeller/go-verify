@@ -19,7 +19,6 @@ func TestExternalBinding(t *testing.T) {
 	}
 	containsAll(t, a.manifest(), `"Name": "external strings.HasPrefix"`, `"Assumed": true`)
 	containsAll(t, a.module(), "Meets", "Cmd.call")
-	expect(t, unsupported, "no concrete Lean implementation", func() { src.linkHelpers(a, map[string]bool{}) })
 
 	for _, tc := range []struct {
 		name, from, to, issue string
@@ -236,7 +235,7 @@ func Bound(s, p string) int {
 		if !reflect.DeepEqual(a.deps, []dependency{{"external go/scanner.Scanner.Scan", true}, {"external go/token.Token.String", true}, {"appendToken", false}, {"external go/token.File.PositionFor", true}}) {
 			t.Fatal(a.deps)
 		}
-		expect(t, verified, "", func() { c.prove(a, "scanTokens", proof) })
+		proves(t, "root/scanTokens", func() { c.prove(a, "scanTokens", proof) })
 		edit(t, path, "sc.Remaining < old(sc.Remaining)", "sc.Remaining <= old(sc.Remaining)")
 		src = load(".", src.override)
 		expect(t, unproved, "lean Proof", func() { c.prove(src.translate("scanTokens"), "scanTokens", proof) })

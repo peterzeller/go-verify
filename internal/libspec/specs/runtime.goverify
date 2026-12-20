@@ -13,3 +13,6 @@ unchecked func Callers(skip int, pc []uintptr) int {
 unchecked func (ci *Frames) Next() (frame Frame, more bool) {
     progress more
 }
+
+unchecked func CallersFrames(callers []uintptr) *Frames {
+}

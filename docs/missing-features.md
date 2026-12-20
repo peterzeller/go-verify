@@ -1,6 +1,6 @@
 # Missing Go and verification features
 
-For linked production code, [`check --runtime`](runtime.md) handles a wider set of Go constructs for runtime safety and termination. It still relies on the Go frontend and projection, external contracts and resource assumptions. It rejects unresolved control flow, general concurrency, unsupported reflection and unsafe conversions. The tables below concern **functional proofs** using the contract language.
+Every result uses the typed heap model. [The coverage list](coverage.md) names the saved proofs that are still open and the checks that were disabled when the other models were removed.
 
 This inventory describes the limits of `prove` and `check` with [external contracts and opaque inputs](external.md). Go can parse and type-check a package even when the verifier cannot model some of its functions. The [native property tester](testing.md) can also execute a wider range of Go bodies than Lean can verify.
 

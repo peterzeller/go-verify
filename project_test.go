@@ -123,9 +123,19 @@ func Spin() { for {} }
 func Unnamed(int) {}`)
 	log := projectOutput(t, invalid, "generate", dir)
 	containsAll(t, log, "no functions selected", "selected=0 unspecified=6")
-	log = projectOutput(t, unproved, "generate", "--safety", dir)
-	containsAll(t, log, "generated=5 unproved=1", "decreases", "Borrows write(p)", "Borrows write(m)",
-		"Borrows read(xs)", "Borrows write(xs)")
+	// The default specification has an empty footprint. Each write is
+	// reported with the clause that grants it. Nothing is inferred.
+	log = projectOutput(t, unsupported, "generate", "--safety", dir)
+	containsAll(t, log, "generated=2 unproved=1 unsupported=3", "decreases",
+		"Move [implicit safety]", "requires borrows write", "Fill [implicit safety]")
+	if strings.Contains(log, "Borrows ") {
+		t.Fatal("the default specification must not list borrows")
+	}
+	write(filepath.Join(dir, "lib.goverify"), `package example
+func Move(p *Point) { borrows write(p) }
+func Count(m map[int]int, k int) { borrows write(m) }`)
+	log = projectOutput(t, unsupported, "generate", "--safety", dir)
+	containsAll(t, log, "generated=4 unproved=1 unsupported=1", "Borrows write(p)", "Borrows write(m)")
 	s := load(dir, "")
 	s.safety = true
 	if !s.translate("Move").program.Writable() || s.translate("Shadow").program.Writable() {
@@ -139,27 +149,13 @@ func Unnamed(int) {}`)
 
 func TestProjectProperties(t *testing.T) {
 	if testing.Short() {
-		t.Skip("native and Lean test workers")
+		t.Skip("native test workers")
 	}
 	root := projectFixture(t)
 	edit(t, filepath.Join(root, "main.goverify"), "result == x", "result != x")
-	log := projectOutput(t, unproved, "test", "--differential", "--cases", "3", filepath.Join(root, "..."))
+	log := projectOutput(t, unproved, "test", "--cases", "3", filepath.Join(root, "..."))
 	containsAll(t, log, "COUNTEREXAMPLE example.org/project.Same", "TESTED example.org/project/internal/lib.Same",
-		"Go–Lean comparison completed for 3 candidates", "selected=2 unspecified=3 tested=1 counterexample=1")
-}
-
-func TestImplicitFrameUsesReturnedView(t *testing.T) {
-	dir := t.TempDir()
-	write(filepath.Join(dir, "lib.go"), `package example
-type Point struct{ X int }
-func Update(result *Point) int { if result != nil { result.X++ }; return 0 }
-func Written(p *Point) int { if p != nil { p.X++ }; return 0 }`)
-	write(filepath.Join(dir, "lib.goverify"), "package example\nfunc Written(p *Point) int { borrows write(p) }")
-	s := load(dir, "")
-	s.safety = true
-	if s.translate("Update").module() != s.translate("Written").module() {
-		t.Fatal("a parameter named result changed the implicit frame")
-	}
+		"selected=2 unspecified=3 tested=1 counterexample=1")
 }
 
 func TestSafetyHelperContracts(t *testing.T) {
@@ -202,14 +198,18 @@ func Bad(x int) int { return x }
 func First(xs []int) int { return xs[0] }`)
 	write(filepath.Join(root, "bad/bad.goverify"), `package bad
 func Bad(x int) int { ensures result != x }
-func First(xs []int) int { requires len(xs) > 0 borrows read(xs) ensures result == xs[0] }`)
+func First(xs []int) int { requires len(xs) > 0 borrows read(xs) ensures result == xs[0] }
+func FirstOrZero(xs []int) int { borrows read(xs) }`)
 	log := projectOutput(t, unsupported, "prove", "--safety", filepath.Join(root, "..."))
+	// Functions without a contract have an empty footprint. Reads and writes
+	// of their inputs fail with the clause to add.
 	containsAll(t, log, "VERIFIED example.org/safety/internal/property/worker.gvBool [implicit safety]", "UNPROVED example.org/safety/internal/property/worker/bad.gvBool [implicit safety]",
 		"UNPROVED example.org/safety/internal/property/worker/bad.Bad", "VERIFIED example.org/safety/internal/property/worker/bad.First", "Requires len(xs) > 0",
-		"VERIFIED example.org/safety/internal/property/worker/bad.FirstOrZero [implicit safety]", "Borrows read(xs)",
-		"VERIFIED example.org/safety/internal/property/worker/bad.Fill [implicit safety]", "Borrows write(xs)",
-		"implicit safety contract borrows read(xs)", "go-verify check --safety --func gvBool",
-		"verified=4 unproved=2 unsupported=", "Trusted:")
+		"VERIFIED example.org/safety/internal/property/worker/bad.FirstOrZero", "Borrows read(xs)",
+		"UNSUPPORTED example.org/safety/internal/property/worker/bad.Fill [implicit safety]", "requires borrows write on the parameter",
+		"missing borrows read(xs) for the read at", "go-verify check --safety --func gvBool",
+		"UNPROVED example.org/safety/internal/property/worker.(*gvTrace).writable [implicit safety]", "missing borrows read(t.writes)",
+		"verified=3 unproved=3 unsupported=", "Trusted:")
 	log = projectOutput(t, unsupported, "check", "--safety", root)
-	containsAll(t, log, "VERIFIED example.org/safety/internal/property/worker.gvBool [implicit safety]", "verified=1 unsupported=")
+	containsAll(t, log, "VERIFIED example.org/safety/internal/property/worker.gvBool [implicit safety]", "UNPROVED example.org/safety/internal/property/worker.(*gvTrace).writable [implicit safety]", "verified=1 unproved=1 unsupported=")
 }

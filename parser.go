@@ -277,9 +277,18 @@ type declaration struct {
 }
 
 type specFile struct {
-	imports externalScope
-	pkg     string
-	decls   map[string]*declaration
+	imports    externalScope
+	pkg        string
+	decls      map[string]*declaration
+	invariants []*typeInvariant
+}
+
+// typeInvariant is a type declaration with invariant clauses. Field names
+// of the struct are in scope as plain names.
+type typeInvariant struct {
+	name    lexeme
+	clauses []*expr
+	text    []string
 }
 
 // appendToken preserves the scanned prefix, including when appending the EOF sentinel.
@@ -306,6 +315,10 @@ func parseSpec(path string) *specFile {
 		}
 		if p.eat("opaque") {
 			p.opaqueSpec(&sf.imports)
+			continue
+		}
+		if p.eat("type") {
+			sf.invariants = append(sf.invariants, p.typeSpec(sf, data))
 			continue
 		}
 		external := p.eat("extern")
@@ -379,6 +392,31 @@ func parseSpec(path string) *specFile {
 		}
 	}
 	return sf
+}
+
+// type T struct { invariant p; invariant q }
+func (p *parser) typeSpec(sf *specFile, data []byte) *typeInvariant {
+	t := &typeInvariant{name: p.name()}
+	for _, other := range sf.invariants {
+		if other.name.text == t.name.text {
+			fail(invalid, t.name.pos, "duplicate type declaration %s", t.name.text)
+		}
+	}
+	p.want("struct")
+	p.want("{")
+	for !p.eat("}") {
+		if p.eat(";") {
+			continue
+		}
+		p.want("invariant")
+		clause, text := p.clause(data)
+		t.clauses = append(t.clauses, clause)
+		t.text = append(t.text, text)
+	}
+	if len(t.clauses) == 0 {
+		fail(invalid, t.name.pos, "type %s declares no invariant", t.name.text)
+	}
+	return t
 }
 
 // Results share the parameter grammar and the input names' scope.

@@ -17,6 +17,12 @@ import (
 //go:embed lean/GoVerify.lean
 var library string
 
+// memoryLibrary is the typed heap model GV.Mem. It imports library, the
+// shared core of words, shares and expressions.
+//
+//go:embed lean/Memory.lean
+var memoryLibrary string
+
 //go:embed lean/Proof.lean.tmpl
 var proofBody string
 
@@ -24,7 +30,7 @@ func (s *source) paths(name string) (string, string) {
 	return filepath.Join(s.path, ".goverify", name), filepath.Join(s.path, "proofs", name+".lean")
 }
 
-func (a artifact) module() string { return lean.Module(a.program) }
+func (a artifact) module() string { return lean.MemModule(a.program) }
 
 // Keep source identity and trust decisions outside Lean. Rebuild locations
 // from the parsed sources for diagnostics, so moving a line cannot stale a
@@ -59,6 +65,7 @@ type outputFile struct{ name, data string }
 func (a artifact) outputs() []outputFile {
 	return []outputFile{
 		{"GoVerify.lean", library},
+		{"Memory.lean", memoryLibrary},
 		{"Generated.lean", a.module()},
 		{"manifest.json", a.manifest()},
 	}

@@ -2,6 +2,12 @@
 // See docs/runtime.md#library-specifications.
 package flag
 
+// Assumed: each flag name is defined once per flag set. The library
+// panics on a redefinition.
+
+import "io"
+import "time"
+
 unchecked func NewFlagSet(name string, errorHandling ErrorHandling) *FlagSet {
     ensures result != nil
 }
@@ -13,4 +19,57 @@ unchecked func (f *FlagSet) String(name string, value string, usage string) *str
 
 unchecked func (f *FlagSet) Visit(fn func(*Flag)) {
     calls fn
+}
+
+unchecked func (f *FlagSet) Arg(i int) string {
+}
+
+unchecked func (f *FlagSet) Args() []string {
+}
+
+unchecked func (f *FlagSet) BoolVar(p *bool, name string, value bool, usage string) {
+    writes f, p
+    retains p
+}
+
+unchecked func (f *FlagSet) DurationVar(p *time.Duration, name string, value time.Duration, usage string) {
+    writes f, p
+    retains p
+}
+
+unchecked func (f *FlagSet) Int64Var(p *int64, name string, value int64, usage string) {
+    writes f, p
+    retains p
+}
+
+unchecked func (f *FlagSet) IntVar(p *int, name string, value int, usage string) {
+    writes f, p
+    retains p
+}
+
+unchecked func (f *FlagSet) NArg() int {
+}
+
+unchecked func (f *FlagSet) Name() string {
+}
+
+unchecked func (f *FlagSet) Output() io.Writer {
+}
+
+unchecked func (f *FlagSet) Parse(arguments []string) error {
+    writes f
+    calls any
+}
+
+unchecked func (f *FlagSet) PrintDefaults() {
+    writes f
+    calls any
+}
+
+unchecked func (f *FlagSet) StringVar(p *string, name string, value string, usage string) {
+    writes f, p
+    retains p
+}
+
+unchecked func (x Value) String() string {
 }

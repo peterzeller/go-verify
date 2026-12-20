@@ -3,6 +3,8 @@
 package ssa
 
 import "go/types"
+import "go/ast"
+import "go/token"
 
 // Compiler output.
 unchecked func (v *Alloc) Type() types.Type {
@@ -169,4 +171,218 @@ unchecked type Member interface {
 
 unchecked type CallInstruction interface {
     invariant populated
+}
+
+unchecked func (v *Alloc) Operands(rands []*Value) []*Value {
+    writes rands
+}
+
+unchecked func (v *Alloc) Pos() token.Pos {
+}
+
+unchecked func (v *Alloc) Referrers() *[]Instruction {
+}
+
+unchecked func (b *BasicBlock) Dominates(c *BasicBlock) bool {
+}
+
+unchecked func (b *BasicBlock) Idom() *BasicBlock {
+}
+
+unchecked func (v *Builtin) Name() string {
+}
+
+unchecked func (s *Call) Common() *CallCommon {
+}
+
+unchecked func (v *BinOp) Operands(rands []*Value) []*Value {
+    writes rands
+}
+
+unchecked func (s *Call) Operands(rands []*Value) []*Value {
+    writes rands
+}
+
+unchecked func (v *Call) Pos() token.Pos {
+}
+
+unchecked func (c *CallCommon) IsInvoke() bool {
+}
+
+unchecked func (c *CallCommon) Pos() token.Pos {
+}
+
+unchecked func (c *CallCommon) Signature() *types.Signature {
+}
+
+unchecked func (c *CallCommon) StaticCallee() *Function {
+}
+
+unchecked func (c *Const) IsNil() bool {
+}
+
+unchecked func (c *Const) Name() string {
+}
+
+unchecked func (c *Const) Referrers() *[]Instruction {
+}
+
+unchecked func EnclosingFunction(pkg *Package, path []ast.Node) *Function {
+}
+
+unchecked func (v *Extract) Operands(rands []*Value) []*Value {
+    writes rands
+}
+
+unchecked func (v *FieldAddr) Operands(rands []*Value) []*Value {
+    writes rands
+}
+
+unchecked func (v *FieldAddr) String() string {
+}
+
+unchecked func (v *FreeVar) Name() string {
+}
+
+unchecked func (v *FreeVar) Referrers() *[]Instruction {
+}
+
+unchecked func (v *Function) Name() string {
+}
+
+unchecked func (v *Function) Object() types.Object {
+}
+
+unchecked func (fn *Function) Origin() *Function {
+}
+
+unchecked func (v *Function) Pos() token.Pos {
+}
+
+unchecked func (v *Function) Referrers() *[]Instruction {
+}
+
+unchecked func (v *Function) String() string {
+}
+
+unchecked func (f *Function) Syntax() ast.Node {
+}
+
+unchecked func (v *Global) Name() string {
+}
+
+unchecked func (v *Global) Referrers() *[]Instruction {
+}
+
+unchecked func (v *IndexAddr) Operands(rands []*Value) []*Value {
+    writes rands
+}
+
+unchecked func (x Instruction) Operands(rands []*Value) []*Value {
+    writes rands
+}
+
+unchecked func (x Instruction) Pos() token.Pos {
+}
+
+unchecked func (v *MakeClosure) Operands(rands []*Value) []*Value {
+    writes rands
+}
+
+unchecked func (v *MakeInterface) Operands(rands []*Value) []*Value {
+    writes rands
+}
+
+unchecked func (v *MakeSlice) Operands(rands []*Value) []*Value {
+    writes rands
+}
+
+unchecked func (v *MakeSlice) String() string {
+}
+
+unchecked func (p *Package) Func(name string) (f *Function) {
+}
+
+unchecked func (s *Panic) Pos() token.Pos {
+}
+
+unchecked func (s *Panic) String() string {
+}
+
+unchecked func (v *Parameter) Name() string {
+}
+
+unchecked func (v *Parameter) Parent() *Function {
+}
+
+unchecked func (v *Parameter) Referrers() *[]Instruction {
+}
+
+unchecked func (v *Phi) Operands(rands []*Value) []*Value {
+    writes rands
+}
+
+unchecked func (prog *Program) Build() {
+    writes prog
+}
+
+unchecked func (prog *Program) FuncValue(obj *types.Func) *Function {
+    writes prog
+}
+
+unchecked func (prog *Program) MethodValue(sel *types.Selection) *Function {
+    writes prog
+}
+
+unchecked func (s *Return) Operands(rands []*Value) []*Value {
+    writes rands
+}
+
+unchecked func (s *Return) Pos() token.Pos {
+}
+
+unchecked func (v *Slice) Operands(rands []*Value) []*Value {
+    writes rands
+}
+
+unchecked func (v *Slice) String() string {
+}
+
+unchecked func (s *Store) Operands(rands []*Value) []*Value {
+    writes rands
+}
+
+unchecked func (s *Store) Pos() token.Pos {
+}
+
+unchecked func (v *TypeAssert) Operands(rands []*Value) []*Value {
+    writes rands
+}
+
+unchecked func (v *TypeAssert) String() string {
+}
+
+unchecked func (v *UnOp) Operands(rands []*Value) []*Value {
+    writes rands
+}
+
+unchecked func (x Value) Name() string {
+}
+
+unchecked func (x Value) Referrers() *[]Instruction {
+}
+
+unchecked func (v *anInstruction) Parent() *Function {
+}
+
+unchecked func (v *register) Name() string {
+}
+
+unchecked func (v *register) Pos() token.Pos {
+}
+
+unchecked func (v *register) Referrers() *[]Instruction {
+}
+
+unchecked func (v *Function) Parent() *Function {
 }

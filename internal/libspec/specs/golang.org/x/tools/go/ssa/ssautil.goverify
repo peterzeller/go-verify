@@ -1,0 +1,10 @@
+// Unchecked specifications of golang.org/x/tools/go/ssa/ssautil. They are assumed, not proved.
+// See docs/runtime.md#library-specifications.
+package ssautil
+
+import "golang.org/x/tools/go/packages"
+import "golang.org/x/tools/go/ssa"
+
+unchecked func Packages(initial []*packages.Package, mode ssa.BuilderMode) (r0 *ssa.Program, r1 []*ssa.Package) {
+    retains initial
+}

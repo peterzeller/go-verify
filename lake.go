@@ -63,6 +63,7 @@ func (l *lakeProject) setup() {
 	writeChanged(filepath.Join(l.dir, "lakefile.toml"), checkConfig)
 	writeChanged(filepath.Join(l.dir, "lean-toolchain"), toolchain)
 	writeChanged(filepath.Join(l.dir, "GoVerify.lean"), library)
+	writeChanged(filepath.Join(l.dir, "Memory.lean"), memoryLibrary)
 }
 
 func auditSource(generated, proof string) string {

@@ -1,0 +1,6 @@
+// Unchecked specifications of crypto/sha256. They are assumed, not proved.
+// See docs/runtime.md#library-specifications.
+package sha256
+
+unchecked func Sum256(data []byte) [32]byte {
+}

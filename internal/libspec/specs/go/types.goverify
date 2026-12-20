@@ -4,6 +4,8 @@ package types
 
 import "go/token"
 import "iter"
+import "go/ast"
+import "go/constant"
 
 // Type checker objects and their metadata.
 unchecked func (t *Tuple) Len() int {
@@ -33,7 +35,7 @@ unchecked func (s *Struct) Fields() iter.Seq[*Var] {
 }
 
 unchecked func (l *TypeParamList) Len() int {
-    ensures 0 <= result
+    ensures result == len(l.tparams)
 }
 
 unchecked func (b *Basic) Kind() BasicKind {
@@ -90,22 +92,27 @@ unchecked func Unalias(t Type) Type {
 
 unchecked func NewTypeName(pos token.Pos, pkg *Package, name string, typ Type) *TypeName {
     ensures result != nil
+    retains pkg, typ
 }
 
 unchecked func NewChecker(conf *Config, fset *token.FileSet, pkg *Package, info *Info) *Checker {
     ensures result != nil
+    retains conf, fset, pkg, info
 }
 
 unchecked func NewPkgName(pos token.Pos, pkg *Package, name string, imported *Package) *PkgName {
     ensures result != nil
+    retains pkg, imported
 }
 
 unchecked func NewFunc(pos token.Pos, pkg *Package, name string, sig *Signature) *Func {
     ensures result != nil
+    retains pkg, sig
 }
 
 unchecked func NewMethodSet(T Type) *MethodSet {
     ensures result != nil
+    retains T
 }
 
 unchecked func NewPackage(path string, name string) *Package {
@@ -114,22 +121,27 @@ unchecked func NewPackage(path string, name string) *Package {
 
 unchecked func NewSignatureType(recv *Var, recvTypeParams []*TypeParam, typeParams []*TypeParam, params *Tuple, results *Tuple, variadic bool) *Signature {
     ensures result != nil
+    retains recv, recvTypeParams, typeParams, params, results
 }
 
 unchecked func NewVar(pos token.Pos, pkg *Package, name string, typ Type) *Var {
     ensures result != nil
+    retains pkg, typ
 }
 
 unchecked func NewStruct(fields []*Var, tags []string) *Struct {
     ensures result != nil
+    retains fields, tags
 }
 
 unchecked func NewPointer(elem Type) *Pointer {
     ensures result != nil
+    retains elem
 }
 
 unchecked func NewField(pos token.Pos, pkg *Package, name string, typ Type, embedded bool) *Var {
     ensures result != nil
+    retains pkg, typ
 }
 
 // The qualifier may be nil.
@@ -158,4 +170,327 @@ unchecked func (t *Interface) Method(i int) *Func {
 
 unchecked func (t *Named) Method(i int) *Func {
     ensures result != nil
+}
+
+unchecked func (a *Array) Elem() Type {
+}
+
+unchecked func (a *Array) Len() int64 {
+}
+
+unchecked func (a *Array) String() string {
+}
+
+unchecked func (a *Array) Underlying() Type {
+}
+
+unchecked func AssignableTo(V Type, T Type) bool {
+}
+
+unchecked func (b *Basic) Info() BasicInfo {
+}
+
+unchecked func (b *Basic) Name() string {
+}
+
+unchecked func (b *Basic) String() string {
+}
+
+unchecked func (b *Basic) Underlying() Type {
+}
+
+unchecked func (c *Chan) Elem() Type {
+}
+
+unchecked func (c *Chan) String() string {
+}
+
+unchecked func (c *Chan) Underlying() Type {
+}
+
+unchecked func (check *Checker) Files(files []*ast.File) (err error) {
+    writes check
+    calls any
+}
+
+unchecked func Comparable(T Type) bool {
+}
+
+unchecked func (obj *Const) Val() constant.Value {
+}
+
+unchecked func Default(t Type) Type {
+}
+
+unchecked func (obj *Func) Origin() *Func {
+}
+
+unchecked func (obj *Func) Pkg() *Package {
+}
+
+unchecked func Identical(x Type, y Type) bool {
+}
+
+unchecked func Implements(V Type, T *Interface) bool {
+}
+
+unchecked func (info *Info) ObjectOf(id *ast.Ident) Object {
+}
+
+unchecked func (info *Info) TypeOf(e ast.Expr) Type {
+}
+
+unchecked func Instantiate(ctxt *Context, orig Type, targs []Type, validate bool) (r0 Type, err error) {
+    writes ctxt
+}
+
+unchecked func (t *Interface) Complete() *Interface {
+    writes t
+}
+
+unchecked func (t *Interface) MarkImplicit() {
+    writes t
+}
+
+unchecked func (t *Interface) NumMethods() int {
+}
+
+unchecked func (t *Interface) String() string {
+}
+
+unchecked func (t *Interface) Underlying() Type {
+}
+
+unchecked func IsInterface(t Type) bool {
+}
+
+unchecked func LookupFieldOrMethod(T Type, addressable bool, pkg *Package, name string) (obj Object, index []int, indirect bool) {
+}
+
+unchecked func (t *Map) String() string {
+}
+
+unchecked func (t *Map) Underlying() Type {
+}
+
+unchecked func (s *MethodSet) At(i int) *Selection {
+    requires 0 <= i && i < len(s.list)
+}
+
+unchecked func (s *MethodSet) Len() int {
+    ensures result == len(s.list)
+}
+
+unchecked func (s *MethodSet) Lookup(pkg *Package, name string) *Selection {
+}
+
+unchecked func (t *Named) NumMethods() int {
+}
+
+unchecked func (t *Named) Origin() *Named {
+}
+
+unchecked func (t *Named) String() string {
+}
+
+unchecked func (t *Named) TypeParams() *TypeParamList {
+}
+
+unchecked func (t *Named) Underlying() Type {
+}
+
+unchecked func NewArray(elem Type, len int64) *Array {
+    retains elem
+}
+
+unchecked func NewChan(dir ChanDir, elem Type) *Chan {
+    retains elem
+}
+
+unchecked func NewInterfaceType(methods []*Func, embeddeds []Type) *Interface {
+    retains methods, embeddeds
+}
+
+unchecked func NewMap(key Type, elem Type) *Map {
+    retains key, elem
+}
+
+unchecked func NewParam(pos token.Pos, pkg *Package, name string, typ Type) *Var {
+    retains pkg, typ
+}
+
+unchecked func NewSlice(elem Type) *Slice {
+    retains elem
+}
+
+unchecked func NewTerm(tilde bool, typ Type) *Term {
+    retains typ
+}
+
+unchecked func NewTuple(x ...*Var) *Tuple {
+    retains x
+}
+
+unchecked func NewUnion(terms []*Term) *Union {
+    retains terms
+}
+
+unchecked func (x Object) Name() string {
+}
+
+unchecked func (x Object) Parent() *Scope {
+}
+
+unchecked func (x Object) Pos() token.Pos {
+}
+
+unchecked func (pkg *Package) Complete() bool {
+}
+
+unchecked func (pkg *Package) Imports() []*Package {
+}
+
+unchecked func (pkg *Package) Name() string {
+}
+
+unchecked func (pkg *Package) Path() string {
+}
+
+unchecked func (obj *PkgName) Imported() *Package {
+}
+
+unchecked func (p *Pointer) String() string {
+}
+
+unchecked func (p *Pointer) Underlying() Type {
+}
+
+unchecked func RelativeTo(pkg *Package) Qualifier {
+}
+
+unchecked func (s *Scope) Innermost(pos token.Pos) *Scope {
+}
+
+unchecked func (s *Scope) Insert(obj Object) Object {
+    writes s
+    retains obj
+}
+
+unchecked func (s *Scope) Len() int {
+}
+
+unchecked func (s *Scope) Lookup(name string) Object {
+}
+
+unchecked func (s *Scope) LookupParent(name string, pos token.Pos) (r0 *Scope, r1 Object) {
+}
+
+unchecked func (s *Selection) Index() []int {
+}
+
+unchecked func (s *Selection) Kind() SelectionKind {
+}
+
+unchecked func (s *Signature) Params() *Tuple {
+}
+
+unchecked func (s *Signature) Recv() *Var {
+}
+
+unchecked func (s *Signature) RecvTypeParams() *TypeParamList {
+}
+
+unchecked func (s *Signature) Results() *Tuple {
+}
+
+unchecked func (s *Signature) String() string {
+}
+
+unchecked func (s *Signature) TypeParams() *TypeParamList {
+}
+
+unchecked func (s *Signature) Underlying() Type {
+}
+
+unchecked func (s *Signature) Variadic() bool {
+}
+
+unchecked func (x Sizes) Sizeof(T Type) int64 {
+}
+
+unchecked func SizesFor(compiler string, arch string) Sizes {
+}
+
+unchecked func (s *Slice) String() string {
+}
+
+unchecked func (s *Slice) Underlying() Type {
+}
+
+unchecked func (s *StdSizes) Sizeof(T Type) int64 {
+}
+
+unchecked func (t *Struct) String() string {
+}
+
+unchecked func (t *Struct) Underlying() Type {
+}
+
+unchecked func (t *Tuple) String() string {
+}
+
+unchecked func (t *Tuple) Underlying() Type {
+}
+
+unchecked func (x Type) String() string {
+}
+
+unchecked func (tv TypeAndValue) IsNil() bool {
+}
+
+unchecked func (tv TypeAndValue) IsType() bool {
+}
+
+unchecked func (obj *TypeName) IsAlias() bool {
+}
+
+unchecked func (obj *TypeName) String() string {
+}
+
+unchecked func (t *TypeParam) Constraint() Type {
+}
+
+unchecked func (l *TypeParamList) At(i int) *TypeParam {
+    requires 0 <= i && i < len(l.tparams)
+}
+
+unchecked func (u *Union) String() string {
+}
+
+unchecked func (u *Union) Underlying() Type {
+}
+
+unchecked func (obj *Var) Embedded() bool {
+}
+
+unchecked func (obj *Var) IsField() bool {
+}
+
+unchecked func (obj *object) Exported() bool {
+}
+
+unchecked func (obj *object) Name() string {
+}
+
+unchecked func (obj *object) Parent() *Scope {
+}
+
+unchecked func (obj *object) Pkg() *Package {
+}
+
+unchecked func (obj *object) Pos() token.Pos {
+}
+
+unchecked func (pkg *Package) MarkComplete() {
+    writes pkg
 }

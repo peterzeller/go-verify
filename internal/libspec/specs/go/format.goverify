@@ -1,0 +1,11 @@
+// Unchecked specifications of go/format. They are assumed, not proved.
+// See docs/runtime.md#library-specifications.
+package format
+
+import "go/token"
+import "io"
+
+unchecked func Node(dst io.Writer, fset *token.FileSet, node any) error {
+    writes dst
+    calls Write
+}

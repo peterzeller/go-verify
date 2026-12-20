@@ -3,7 +3,10 @@
 name = "goVerifyCore"
 srcDir = "../../../lean"
 buildDir = "../../../.lake/core/build"
-defaultTargets = ["GoVerify"]
+defaultTargets = ["GoVerify", "Memory"]
 
 [[lean_lib]]
 name = "GoVerify"
+
+[[lean_lib]]
+name = "Memory"

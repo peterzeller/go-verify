@@ -22,7 +22,7 @@ func TestValueExamples(t *testing.T) {
 			before := contents(t, proof)
 			a := src.translate(name)
 			if a.program == nil {
-				t.Fatal("missing value model")
+				t.Fatal("missing translated program")
 			}
 			for _, d := range a.deps {
 				src.generate(d.name)
@@ -32,14 +32,7 @@ func TestValueExamples(t *testing.T) {
 				t.Fatal("modified user proof")
 			}
 			if !testing.Short() {
-				d := diagnose(func() {
-					if open := c.check(name); len(open) != 0 {
-						t.Fatal(open)
-					}
-				})
-				if d.status != verified {
-					t.Fatal(d.text)
-				}
+				proves(t, "values/"+name, checked(c, name))
 			}
 		})
 	}
@@ -62,11 +55,7 @@ func TestStyleGuideReplace(t *testing.T) {
 	src.generate("Replace")
 	_, path := src.paths("Replace")
 	write(path, proof+"\n")
-	expect(t, verified, "", func() {
-		if run([]string{"check", "--func", "Replace", dir}) != verified {
-			t.Fatal("the style guide proof failed verification")
-		}
-	})
+	proves(t, "docs/Replace", ran("check", "--func", "Replace", dir))
 }
 
 func TestContractMultiplication(t *testing.T) {

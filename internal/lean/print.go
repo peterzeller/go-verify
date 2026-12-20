@@ -42,7 +42,9 @@ func (t term) write(b *strings.Builder, indent int) {
 		if col+a.width+2 > 100 {
 			col = min(indent+2, 40)
 			b.WriteByte('\n')
-			b.WriteString(strings.Repeat(" ", col))
+			if col > 0 {
+				b.WriteString(strings.Repeat(" ", col))
+			}
 		} else {
 			col++
 			b.WriteByte(' ')

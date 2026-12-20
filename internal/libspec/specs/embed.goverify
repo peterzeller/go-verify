@@ -1,0 +1,11 @@
+// Unchecked specifications of embed. They are assumed, not proved.
+// See docs/runtime.md#library-specifications.
+package embed
+
+import "io/fs"
+
+unchecked func (f FS) ReadDir(name string) (r0 []fs.DirEntry, err error) {
+}
+
+unchecked func (f FS) ReadFile(name string) (r0 []byte, err error) {
+}
