@@ -1371,7 +1371,6 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
   try simp only [go_helpers, GV.claim_both]
   go_mem_shares access
   clear access
-  go_mem_inputs $prog:term at args
   simp [GV.claim, GV.safe, GV.eval, -Prod.forall, GV.lift1, GV.lift2, GV.safe_both, GV.eval_both,
     GV.safe_either, GV.eval_either, GV.Mem.read, GV.Mem.elements, GV.Mem.indices, GV.allPred,
     GV.Mem.element, GV.Mem.InRegion, GV.Mem.Mem.dec_enc, GV.Mem.loadField, GV.Mem.load,
@@ -1383,6 +1382,8 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
   -- A loop carries the written view; its invariant says it is the input.
   all_goals try (repeat go_mem_region_or)
   all_goals try go_mem_regions
+  -- Keep the tuple intact through simplification and region splitting.
+  all_goals try go_mem_inputs $prog:term at args
   all_goals try go_mem_cases
   all_goals try subst_vars
   all_goals go_mem_bounds
