@@ -2,7 +2,7 @@
 
 Prove total correctness of small Go functions with Lean 4. The Go front end translates a type-checked function and an external `.goverify` contract to inspectable Lean source. The Lean library derives proof goals for the modeled program. Lean can prove the theorem automatically. For harder goals, you can finish the proof in one Lean file per function.
 
-You can also [check linked Go packages for runtime errors and termination](docs/runtime.md) without writing specifications. The verifier checks its own production code this way.
+Every result uses one model, the typed heap `GV.Mem`. A function without a contract is checked for safe execution and termination against `requires true`, `ensures true` and an empty footprint. [The coverage list](docs/coverage.md) names the proofs and checks that are still open.
 
 ## Try a contract before writing a proof
 
@@ -12,10 +12,10 @@ Run the actual Go function on generated inputs. The command reports a small coun
 go build -o go-verify .
 ./go-verify test --func Min examples/ranged
 ./go-verify test --func Min --strength --case '{"xs":[0]}' --spec-dir examples/ranged/specs/weak examples/ranged
-./go-verify test --func MoveAll --differential examples/values
+./go-verify test --func MoveAll examples/values
 ```
 
-The second test shows why a lower bound alone is a weak specification of the minimum. The last test uses Lean to compare executions on the same inputs and check the loop invariant. See [testing contracts](docs/testing.md) for a failing example, replay data and exit codes. Use `prove` or `check` for a verified result.
+The second test shows why a lower bound alone is a weak specification of the minimum. See [testing contracts](docs/testing.md) for a failing example, replay data and exit codes. Use `prove` or `check` for a verified result.
 
 ## Architecture
 
@@ -62,14 +62,6 @@ Omit `--func` and give a directory or a recursive pattern. By default all four c
 
 The example and repository checks include [imported library contracts](docs/external.md). Expect `CONDITIONAL` (exit 2) for `PrefixLength` and `scanTokens` when their proofs pass. Use `check` for the saved scanner proof.
 
-For the linked self-check, run the following command at the repository root.
-
-```sh
-./go-verify check --runtime --list . ./internal/...
-```
-
-This checks all active production packages, including the checker and the property worker. It excludes examples and tests. Expect `CONDITIONAL` (exit 2) under the listed library, client and runtime assumptions. Lean checks the safety model generated from typed Go SSA. The translation remains trusted. See [the guarantee and limitations](docs/runtime.md#trust-and-current-limits).
-
 For a per-function safety audit with written contracts, use `./go-verify prove --safety ./...`. This keeps all written contracts and also attempts to prove safe execution and termination for functions without a specification. It reports every unsupported declaration and returns nonzero for incomplete coverage. Try `./go-verify prove --safety --func gvBool ./internal/property/worker` for one supported function in the verifier itself. See [project commands and coverage](docs/projects.md) and [the self-verification roadmap](specs/self-verification.md).
 
 For a method, use the receiver type and method name. Try `./go-verify prove --func parser.eat .` to verify the parser’s conditional advance, including dependencies `parser.cur` and `parser.pop`. The [method guide](docs/methods.md#advancing-the-parser) explains the EOF precondition and why the receiver and token slice need separate permissions.
@@ -111,7 +103,7 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 [Find](examples/flow/flow.go) returns `(int, bool)`. Its [contract](examples/flow/flow.goverify) names the results `(index int, found bool)`. When `found` is true, the proof checks the bounds before reading `xs[index]` and rules out any earlier match. Otherwise, it proves `index == -1` and absence across the entire slice.
 
 ```sh
-./go-verify test --func Find --differential --case '{"xs":[4,7,7],"target":7}' examples/flow
+./go-verify test --func Find --case '{"xs":[4,7,7],"target":7}' examples/flow
 ./go-verify prove examples/flow
 ```
 
@@ -140,7 +132,7 @@ Run `./go-verify prove examples/ownership` to check the [contracts](examples/own
 In [WriteThrough](examples/aliases/aliases.go), `middle := xs[1:3]` and `tail := xs[2:]` overlap. Writing `middle[1]` changes both `xs[2]` and `tail[0]`. The [contract](examples/aliases/aliases.goverify) requests full permission for that one slot with `borrows write(xs[2:3])`. A read share on the prefix is enough to check that `xs[0]` stays unchanged.
 
 ```sh
-./go-verify test --differential --func WriteThrough --case '{"xs":{"backing":[90,10,20,30,40],"offset":1,"len":3,"cap":4},"v":7}' examples/aliases
+./go-verify test --func WriteThrough --case '{"xs":{"backing":[90,10,20,30,40],"offset":1,"len":3,"cap":4},"v":7}' examples/aliases
 ./go-verify prove examples/aliases
 ```
 
@@ -149,12 +141,12 @@ The replay replaces `30` with `7`. See [slice regions and aliases](docs/values.m
 ## Verify a growing slice
 
 ```sh
-./go-verify test --differential --func Push --case '{"xs":{"backing":[9,3,5],"offset":1,"len":1,"cap":2},"x":8}' examples/allocation
+./go-verify test --func Push --case '{"xs":{"backing":[9,3,5],"offset":1,"len":1,"cap":2},"x":8}' examples/allocation
 ./go-verify prove examples/allocation
 ./go-verify check --func appendToken .
 ```
 
-The replay appends `8` into the last slot of the backing array. Change `"cap":2` to `"cap":1` to force a new allocation. Both calls return `[3,8]`. Only the first overwrites `5`. See [slice construction and growth](docs/values.md#slice-construction-and-growth) for the permission and allocation bounds. The [parser contract](parser.goverify) verifies a single append. The [scanner loop](proofs/scanTokens.lean) has a separate proof under explicit library contracts.
+The replay appends `8` into the last slot of the backing array. Change `"cap":2` to `"cap":1` to force a new allocation. Both calls return `[3,8]`. Only the first overwrites `5`. See [slice construction and growth](docs/values.md#slice-construction-and-growth) for the permission and allocation bounds. The [parser contract](parser.goverify) verifies a single append. The [scanner loop](proofs/scanTokens.lean) is not yet proved on the typed heap model.
 
 ## Verify a field update
 
@@ -218,7 +210,7 @@ func First(xs []int) int {
 
 1. In the package directory run `go-verify prove --func First .`. Inspect the translated program in `.goverify/First/Generated.lean` if needed.
 2. An `UNPROVED` result includes source locations, contract clauses and Lean’s diagnostic. For example, removing `borrows read(xs)` leaves a permission goal for the first element. If you suspect a bug, try `go-verify test --func First .` on a trusted package.
-3. For a valid contract with open goals, edit `proofs/First.lean`. Add proof steps after `go_auto program`, then run `go-verify check --func First .`. You can also use `go_conditions program` to work on the combined goal or `go_obligations program` for the individual rules. The [saved proof](examples/first/proofs/First.lean) discharges both obligations automatically. See [finishing an open goal](docs/implementation.md#finishing-an-open-goal) for a one-line manual step after automation.
+3. For a valid contract with open goals, edit `proofs/First.lean`. Add proof steps after `go_mem_quick program`, then run `go-verify check --func First .`. The automation uses only directed steps and leaves the goals it cannot close. The [saved proof](examples/first/proofs/First.lean) discharges both obligations automatically. See [finishing an open goal](docs/implementation.md#finishing-an-open-goal) for a one-line manual step after automation.
 
 Commit your proof and specification. Generated files are disposable.
 

@@ -5,27 +5,17 @@ import (
 	"testing"
 )
 
-// The shared pipeline takes its search steps as parameters, so
-// go_auto_quick, which passes `fail`, runs no proof search at all.
+// go_mem_quick, the built-in automation for every proof, takes only
+// directed steps: it must never reach an open-ended proof search.
 func TestQuickAutomationHasNoSearch(t *testing.T) {
-	macro := func(name string) string {
-		start := strings.Index(library, `"`+name+` "`)
-		if start < 0 {
-			t.Fatalf("missing %s", name)
-		}
-		end := strings.Index(library[start:], "\n\n")
-		if end < 0 {
-			t.Fatalf("unterminated %s", name)
-		}
-		return library[start : start+end]
+	start := strings.Index(memoryLibrary, `macro "go_mem_quick "`)
+	if start < 0 {
+		t.Fatal("missing go_mem_quick")
 	}
-	pipeline, quick := macro("go_pipeline"), macro("go_auto_quick")
-	for _, tactic := range []string{"grind", "aesop", "exact?", "apply?", "native_decide"} {
-		if strings.Contains(pipeline, tactic) || strings.Contains(quick, tactic) {
-			t.Errorf("go_auto_quick can reach %s", tactic)
+	quick := memoryLibrary[start:]
+	for _, tactic := range []string{"grind", "aesop", "exact?", "apply?", "native_decide", "simp_all"} {
+		if strings.Contains(quick, tactic) {
+			t.Errorf("go_mem_quick can reach %s", tactic)
 		}
-	}
-	if !strings.Contains(quick, "go_pipeline $prog:term (fail) (fail)") {
-		t.Errorf("go_auto_quick must disable both search steps: %s", quick)
 	}
 }

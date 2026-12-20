@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/peterzeller/go-verify/internal/ir"
 	"github.com/peterzeller/go-verify/internal/property"
 	"github.com/peterzeller/go-verify/internal/property/worker"
 )
@@ -30,21 +29,15 @@ func testWorkers(t *testing.T, dir, path, fn string, compare bool) *testRun {
 		t.Fatalf("native worker: %v", err)
 	}
 	t.Cleanup(goWorker.Close)
-	tr := &testRun{testOptions: testOptions{differential: compare, timeout: 3 * time.Second}, name: fn, src: src, adapter: adapter, goWorker: goWorker}
-	if compare {
-		a := src.translate(fn)
-		tr.leanWorker = startRunner(a, src.linkHelpers(a, map[string]bool{}), dir)
-		t.Cleanup(tr.leanWorker.Close)
-	}
+	tr := &testRun{testOptions: testOptions{timeout: 3 * time.Second}, name: fn, src: src, adapter: adapter, goWorker: goWorker}
 	return tr
 }
 
-func TestDifferentialExamples(t *testing.T) {
+func TestNativeExamples(t *testing.T) {
 	if testing.Short() {
-		t.Skip("native Go and Lean integration")
+		t.Skip("native Go integration")
 	}
 	dir := t.TempDir()
-	compileRunner(dir)
 	t.Run("imported enum", func(t *testing.T) {
 		pkg := t.TempDir()
 		write(filepath.Join(pkg, "token.go"), `package example
@@ -57,13 +50,13 @@ import "go/token"
 func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 		tr := testWorkers(t, dir, pkg, "End", true)
 		for _, kind := range []int{int(token.EOF), int(token.SEMICOLON)} {
-			if o := tr.try(property.Case{"t": kind}); o.Kind != "ok" || o.failed() || o.incomplete != "" {
+			if o := tr.try(property.Case{"t": kind}); o.Kind != "ok" || o.failed() {
 				t.Fatalf("token %d: %+v", kind, o)
 			}
 		}
 		edit(t, spec, "token.EOF", "token.SEMICOLON")
 		bad := testWorkers(t, dir, pkg, "End", true)
-		if o := bad.try(property.Case{"t": int(token.EOF)}); o.Kind != "failed" || o.modelKind != "" || o.incomplete != "" {
+		if o := bad.try(property.Case{"t": int(token.EOF)}); o.Kind != "failed" {
 			t.Fatalf("expected the same failing property in Go and Lean: %+v", o)
 		}
 	})
@@ -81,17 +74,7 @@ func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 		pkg := filepath.Dir(filepath.Dir(proof))
 		name := strings.TrimSuffix(filepath.Base(proof), ".lean")
 		t.Run(filepath.Base(pkg)+"/"+name, func(t *testing.T) {
-			compare := true
-			if pkg == filepath.Join("examples", "external") {
-				// Exercise the real Go implementation and require a clear
-				// refusal to substitute a contract for an executable body.
-				src := load(pkg, "")
-				expect(t, unsupported, "no concrete Lean implementation", func() {
-					src.linkHelpers(src.translate(name), map[string]bool{})
-				})
-				compare = false
-			}
-			tr := testWorkers(t, dir, pkg, name, compare)
+			tr := testWorkers(t, dir, pkg, name, false)
 			generator := property.NewGenerator(tr.adapter.Contract, 42)
 			admitted := 0
 			for i := range 18 {
@@ -102,9 +85,6 @@ func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 				}
 				if o.failed() || o.Kind != "ok" {
 					t.Fatalf("case %s: %+v", c, o)
-				}
-				if o.incomplete != "" && len(tr.adapter.Skipped) == 0 {
-					t.Fatalf("case %s: %s", c, o.incomplete)
 				}
 				admitted++
 			}
@@ -135,7 +115,7 @@ func Wide(x int, y uint, p uintptr, narrow int32) int {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if o := tr.try(c); o.Kind != "ok" || o.Result != "4294967296" || o.modelKind != "" || o.incomplete != "" {
+		if o := tr.try(c); o.Kind != "ok" || o.Result != "4294967296" {
 			t.Fatalf("machine or explicit width mismatch: %+v", o)
 		}
 	})
@@ -242,52 +222,6 @@ func Min(xs []int) int {
 		dir := fixture(t, "first")
 		edit(t, filepath.Join(dir, "example.go"), "return xs[0]", "for {}")
 		expect(t, inconclusive, "time limit", func() { run([]string{"test", "--func", "First", "--timeout", "500ms", "--case", `{"xs":[1]}`, dir}) })
-	})
-}
-
-func TestDiffFaults(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean and native Go")
-	}
-	dir := t.TempDir()
-	compileRunner(dir)
-	t.Run("omitted write", func(t *testing.T) {
-		pkg := fixture(t, "values")
-		edit(t, filepath.Join(pkg, "example.goverify"), "ensures p.X == old(p.X) + delta", "ensures true")
-		tr := testWorkers(t, dir, pkg, "Move", false)
-		a := tr.src.translate("Move")
-		// Deliberately model a translator that drops the store. Both
-		// implementations satisfy the weakened property on this input.
-		a.program.Body = ir.Return{Result: record([]ir.Value{record(nil), {Type: a.program.Signature.Params().At(0).Type(), Node: ir.Input(0)}})}
-		tr.leanWorker = startRunner(a, tr.src.linkHelpers(a, map[string]bool{}), dir)
-		t.Cleanup(tr.leanWorker.Close)
-		tr.differential = true
-		o := tr.try(property.Case{"p": map[string]any{"X": 10, "Y": 20}, "delta": 5})
-		if o.Kind != "ok" || !strings.Contains(o.model, "SEMANTIC MISMATCH") {
-			t.Fatalf("missed omitted write: %+v", o)
-		}
-	})
-	for _, test := range []struct{ name, from, to, issue string }{
-		{"invariant", "invariant 1 <= i && i <= len(xs)", "invariant i == 1", "invariant"},
-		{"measure", "decreases mathInt(len(xs)) - mathInt(i)", "decreases len(xs)", "decreases"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			pkg := fixture(t, "indexed")
-			edit(t, filepath.Join(pkg, "example.goverify"), test.from, test.to)
-			tr := testWorkers(t, dir, pkg, "Min", true)
-			o := tr.try(property.Case{"xs": []any{2, 1}})
-			if o.Kind != "ok" || o.modelKind != test.issue || !strings.Contains(o.model, "after 1") {
-				t.Fatalf("%+v", o)
-			}
-		})
-	}
-	t.Run("both", func(t *testing.T) {
-		pkg := fixture(t, "first")
-		edit(t, filepath.Join(pkg, "example.goverify"), "requires len(xs) > 0", "")
-		tr := testWorkers(t, dir, pkg, "First", true)
-		if o := tr.try(property.Case{"xs": nil}); o.Kind != "panic" || o.modelKind != "" {
-			t.Fatal(o)
-		}
 	})
 }
 

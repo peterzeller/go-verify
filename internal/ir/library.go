@@ -122,3 +122,13 @@ type LibraryType struct {
 	Comparable bool // every dynamic value of the interface is comparable
 	Populated  bool // a non-nil interface never holds a nil pointer
 }
+
+// Relation compares two values in a library specification.
+type Relation uint8
+
+const (
+	AtMost Relation = iota
+	Less
+	Equal
+	Different
+)

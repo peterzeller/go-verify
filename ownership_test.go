@@ -144,7 +144,7 @@ func testOwnershipWorkers(t *testing.T, runner string) {
 		edit(t, filepath.Join(dir, "ownership.go"), "SetFirst(b.Items, y)", "SetFirst(b.Items, x)")
 		tr := testWorkers(t, runner, dir, "ReadThenWrite", true)
 		o := tr.try(property.Case{"x": 3, "y": 8})
-		if o.Kind != "failed" || o.Result != "(3, 3)" || o.modelKind != "" || o.incomplete != "" {
+		if o.Kind != "failed" || o.Result != "(3, 3)" {
 			t.Fatalf("expected the same failing postcondition in Go and Lean: %+v", o)
 		}
 	})
@@ -160,9 +160,7 @@ func TestOwnershipProofs(t *testing.T) {
 	}
 	for _, name := range []string{"Collect", "Pair", "Reuse", "ReadThenWrite", "Reset"} {
 		t.Run(name, func(t *testing.T) {
-			if open := c.check(name); len(open) != 0 {
-				t.Fatal(open)
-			}
+			proves(t, "ownership/"+name, checked(c, name))
 		})
 	}
 	t.Run("a borrowed result cannot be promoted", func(t *testing.T) {

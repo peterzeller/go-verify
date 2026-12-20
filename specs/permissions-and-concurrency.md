@@ -1,5 +1,7 @@
 # Permissions and concurrency
 
+> **Status (December 2026):** the linked runtime check, its observation model and the runtime heap model were removed. Every result now uses the typed heap model `GV.Mem`. See [the coverage list](../docs/coverage.md) for open proofs, disabled checks and follow-ups. Sections below that describe `check --runtime` are history.
+
 ## Confirmed direction
 
 - Begin with a small sequential Go subset.

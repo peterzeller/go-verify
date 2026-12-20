@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/lean"
 )
 
@@ -24,10 +23,7 @@ func TestMemoryPrograms(t *testing.T) {
 		module := lean.MemModule(load(src, "").translate(fn).program)
 		write(filepath.Join(dir, name+".lean"), module)
 		compile(dir, name, unproved)
-		write(filepath.Join(dir, name+"Proof.lean"), "import "+name+"\nopen GV hiding "+
-			"Ref Slice Dict World Contract Calls Meets Program Cmd LoopResult Stack Finishes "+
-			"TotalCorrect vc sound Inv rangeLoop resume read lookup subslice checkRegion elements "+
-			"indices size_signed capacity_signed\nopen GV.Mem\n\n"+
+		write(filepath.Join(dir, name+"Proof.lean"), "import "+name+"\n"+lean.MemOpen+"\n"+
 			"theorem verified : TotalCorrect program := by\n  go_mem_quick program\n")
 		compile(dir, name+"Proof", unproved)
 	}
@@ -305,15 +301,4 @@ func SetTwo(xs []int, v int) {
 		edit(t, filepath.Join(src, "example.goverify"), "    requires p != nil\n    borrows write(p)\n    ensures p.X == old(p.X) + delta\n", "    requires p != nil\n    borrows read(p)\n    ensures p.X == old(p.X) + delta\n")
 		expect(t, unsupported, "pointer field update requires borrows write", func() { prove(t, "Mem_move_read", src, "Move") })
 	})
-}
-
-func rejected(t *testing.T, what string, f func()) {
-	t.Helper()
-	defer func() {
-		p, ok := recover().(guard.Problem)
-		if !ok || !strings.Contains(string(p), "not yet supported by the heap model: "+what) {
-			t.Fatalf("expected a rejection of %s, got %v", what, p)
-		}
-	}()
-	f()
 }

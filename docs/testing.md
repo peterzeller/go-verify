@@ -20,7 +20,7 @@ Use `./go-verify test --cases 20 ./examples/...` to exercise all declared contra
 
 ## Calls into other packages
 
-`./go-verify test --func PrefixLength examples/external` executes the real `strings.HasPrefix` and checks the caller’s executable clauses. It leaves the [library contract](external.md) as a proof assumption. `--differential` requires a concrete Lean implementation for each helper and reports imported calls as unsupported, including indirect dependencies through local helpers. Both modes can handle typed constants such as `token.EOF`. Neither mode can generate or replay opaque pointer inputs such as a scanner.
+`./go-verify test --func PrefixLength examples/external` executes the real `strings.HasPrefix` and checks the caller’s executable clauses. It leaves the [library contract](external.md) as a proof assumption. Testing can handle typed constants such as `token.EOF`. It cannot generate or replay opaque pointer inputs such as a scanner.
 
 ## Find a wrong comparison
 
@@ -84,39 +84,28 @@ Use a JSON object with exactly the parameter names. Use JSON numbers for integer
 
 A plain array like `[1,2]` represents a slice with length and capacity two and offset zero. The explicit view form also represents backing storage outside the visible slice. Supply all four fields as in the example. For a byte slice use an array of numbers.
 
-## Compare with Lean
+## Replay structured inputs
+
+Comparison with a Lean execution (`--differential`) was removed together with the value model. It is a [follow-up](coverage.md#follow-ups) for the typed heap model. Native testing still runs the Go function and checks the executable clauses.
+
+For [functions with multiple results](../examples/flow), the executable postcondition sees every component in declaration order. Replay `Find` with a repeated target to exercise both `continue` and `break`. Replay `Mark` with `i` equal to zero to make the two stores overlap, then change it to one to separate them.
 
 ```sh
-./go-verify test --func MoveAll --differential examples/values
-./go-verify test --func Min --differential examples/ranged
-./go-verify test --differential --cases 100 examples/allocation
-./go-verify test --differential --cases 100 examples/ownership
-```
-
-This mode needs Lean 4.24 and complete loop annotations. It translates current source in a temporary directory, including reachable helper bodies. It runs the Go tests and also compares precondition decisions, return values, caller-visible writes, modeled panics and postcondition outcomes. It checks loop invariants and progress on the iterations visited in Lean. Reaching a call marked [`unreachable`](goverify.md#unreachable-calls) produces a counterexample even when the native helper returns. Native testing alone cannot observe these call sites. An annotation failure can coexist with matching results. A model mismatch can surface even if both executions satisfy a weak contract.
-
-Lean receives the same entry data as Go, including bit patterns and slice metadata. Mismatch reports can include the serialized unsigned words. Map entries are compared in canonical order. The model uses a concrete world with full access to exercise Go operations. Only a proof checks the declared fractional shares. See [the implementation guide](implementation.md#concrete-testing) for the execution theorem and trust boundary.
-
-For [functions with multiple results](../examples/flow), the comparison checks every component in declaration order, then any writable argument. Replay `Find` with a repeated target to exercise both `continue` and `break`. Replay `Mark` with `i` equal to zero to make the two stores overlap, then change it to one to separate them.
-
-```sh
-./go-verify test --func Find --differential --case '{"xs":[4,7,7],"target":7}' examples/flow
-./go-verify test --func Mark --differential --case '{"xs":[8,9],"i":0,"v":6}' examples/flow
+./go-verify test --func Find --case '{"xs":[4,7,7],"target":7}' examples/flow
+./go-verify test --func Mark --case '{"xs":[8,9],"i":0,"v":6}' examples/flow
 ```
 
 For `append`, test both a full slice and a view with spare capacity. The following cases have the same visible input. The first must reuse the backing and overwrite `5`, while the second must allocate and leave `5` intact.
 
 ```sh
-./go-verify test --differential --func Push --case '{"xs":{"backing":[9,3,5],"offset":1,"len":1,"cap":2},"x":8}' examples/allocation
-./go-verify test --differential --func Push --case '{"xs":{"backing":[9,3,5],"offset":1,"len":1,"cap":1},"x":8}' examples/allocation
+./go-verify test --func Push --case '{"xs":{"backing":[9,3,5],"offset":1,"len":1,"cap":2},"x":8}' examples/allocation
+./go-verify test --func Push --case '{"xs":{"backing":[9,3,5],"offset":1,"len":1,"cap":1},"x":8}' examples/allocation
 ```
-
-Comparison includes complete backing contents, capacity, offset, nil status and reuse of input storage. Independent empty backings can share a Go address, so the stream omits identity for a backing with zero slots. A separate [host probe](implementation.md#concrete-testing) supplies concrete growth capacities. A probe requiring over 8 MiB of element data or an element larger than 64 KiB makes the comparison inconclusive. These sampling limits do not restrict proof search.
 
 To check a move across a helper call, try [Reset](../examples/ownership/ownership.go). It moves the result of `Collect`, allocates a new slice under the original name and writes to both. The result should be `(7, 11)` and the input should remain unchanged.
 
 ```sh
-./go-verify test --differential --func Reset --case '{"xs":[2,4,6],"x":11}' examples/ownership
+./go-verify test --func Reset --case '{"xs":[2,4,6],"x":11}' examples/ownership
 ```
 
 ## Replay a write through an alias
@@ -124,7 +113,7 @@ To check a move across a helper call, try [Reset](../examples/ownership/ownershi
 To try a write through an alias, replay [WriteThrough](../examples/aliases/aliases.go).
 
 ```sh
-./go-verify test --differential --func WriteThrough --case '{"xs":{"backing":[90,10,20,30,40],"offset":1,"len":3,"cap":4},"v":7}' examples/aliases
+./go-verify test --func WriteThrough --case '{"xs":{"backing":[90,10,20,30,40],"offset":1,"len":3,"cap":4},"v":7}' examples/aliases
 ```
 
 The write changes backing slot 3, which is `xs[2]`. Replay the same call using the [deliberately misplaced write permission](../examples/aliases/specs/wrong-slot/aliases.goverify). This contract grants read access to every visible element and write access only to `xs[1]`.

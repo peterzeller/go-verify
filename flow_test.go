@@ -110,9 +110,7 @@ func TestFlowProofs(t *testing.T) {
 	for _, fn := range []string{"Find", "Contains", "FirstPositive", "Swap", "Mark", "Repeat"} {
 		t.Run(fn, func(t *testing.T) {
 			src.generate(fn)
-			if open := c.check(fn); len(open) != 0 {
-				t.Fatal(open)
-			}
+			proves(t, "flow/"+fn, checked(c, fn))
 		})
 	}
 	for _, tc := range []struct{ name, fn, from, to string }{
@@ -237,9 +235,6 @@ func Discard(xs []int) int { borrows read(xs) }
 				t.Fatal(err)
 			}
 			o := tr.try(input)
-			if o.modelKind != "" || o.incomplete != "" {
-				t.Fatalf("comparison: %+v", o)
-			}
 			if tc.expected == "panic" {
 				if o.Kind != "panic" {
 					t.Fatal("discarded value was not evaluated")

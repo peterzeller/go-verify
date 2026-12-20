@@ -17,26 +17,22 @@ import (
 )
 
 type testOptions struct {
-	count                  int
-	seed                   int64
-	replay                 string
-	differential, strength bool
-	timeout                time.Duration
+	count    int
+	seed     int64
+	replay   string
+	strength bool
+	timeout  time.Duration
 }
 
 type testRun struct {
 	testOptions
-	name                 string
-	src                  *source
-	adapter              *property.Adapter
-	goWorker, leanWorker *property.Process
+	name     string
+	src      *source
+	adapter  *property.Adapter
+	goWorker *property.Process
 }
 type observation struct {
 	worker.GVReply
-	model      string
-	modelKind  string
-	loopIssue  bool
-	incomplete string
 }
 
 func (s *source) adapter(b *binding) *property.Adapter {
@@ -94,14 +90,11 @@ func (v *invocation) testProperties(name string) int {
 	if len(b.d.assumes) > 0 || len(b.spec.imports.helpers) > 0 {
 		fmt.Println("Testing actual helper bodies. Proof assumptions remain unchanged.")
 	}
-	if opts.differential {
-		run.leanWorker = v.startModel(name)
-		defer run.leanWorker.Close()
-	} else if len(b.d.loops) > 0 {
-		fmt.Println("Loop annotations require --differential.")
+	if len(b.d.loops) > 0 {
+		fmt.Println("Testing does not check loop annotations.")
 	}
-	if !opts.differential && len(b.d.unreachable) > 0 {
-		fmt.Println("Checking unreachable call sites requires --differential.")
+	if len(b.d.unreachable) > 0 {
+		fmt.Println("Testing does not check unreachable call sites.")
 	}
 	run.goWorker, err = property.Start(cmd)
 	if err != nil {
@@ -114,18 +107,15 @@ func (v *invocation) testProperties(name string) int {
 func (t *testRun) try(c property.Case) observation {
 	var o observation
 	request := struct {
-		Case                  property.Case
-		Compare, Alternatives bool
-	}{c, t.differential, t.strength && len(t.adapter.Skipped) == 0}
+		Case         property.Case
+		Alternatives bool
+	}{c, t.strength && len(t.adapter.Skipped) == 0}
 	err := t.goWorker.Exchange(request, &o.GVReply, t.timeout)
 	if errors.Is(err, context.DeadlineExceeded) {
 		fail(inconclusive, token.Position{}, "Go time limit %s for %s. Divergence is unknown.", t.timeout, c)
 	}
 	must(err)
 	t.validate(o.GVReply)
-	if t.differential && o.Kind != "invalid" {
-		t.compare(&o)
-	}
 	return o
 }
 
@@ -157,7 +147,7 @@ func tally(bins []int, i int) {
 }
 
 func (o observation) failed() bool {
-	return o.modelKind != "" || o.Kind != "ok" && o.Kind != "discarded" && o.Kind != "invalid"
+	return o.Kind != "ok" && o.Kind != "discarded" && o.Kind != "invalid"
 }
 
 func (t *testRun) search() int {
@@ -165,7 +155,7 @@ func (t *testRun) search() int {
 	g := property.NewGenerator(a.Contract, t.seed)
 	discarded := make([]int, len(a.Clauses))
 	triggered := make([]int, len(a.Implications))
-	tested, rejected, incomplete := 0, 0, 0
+	tested, rejected := 0, 0
 	advice := ""
 	total := t.count
 	if t.replay != "" {
@@ -205,7 +195,7 @@ func (t *testRun) search() int {
 					if d.status != 0 {
 						panic(d)
 					}
-					if trial.Kind != o.Kind || trial.Clause != o.Clause || trial.modelKind != o.modelKind {
+					if trial.Kind != o.Kind || trial.Clause != o.Clause {
 						return false
 					}
 					o = trial
@@ -214,12 +204,6 @@ func (t *testRun) search() int {
 			}
 			t.report(c, o)
 			return unproved
-		}
-		if o.incomplete != "" {
-			if incomplete == 0 {
-				fmt.Println("Incomplete comparison:", o.incomplete)
-			}
-			incomplete++
 		}
 		if o.Kind == "discarded" {
 			rejected++
@@ -251,14 +235,11 @@ func (t *testRun) search() int {
 		}
 	}
 	status, code := "TESTED", verified
-	if tested == 0 || incomplete > 0 || len(a.Skipped) > 0 {
+	if tested == 0 || len(a.Skipped) > 0 {
 		status, code = "INCONCLUSIVE", inconclusive
 	}
 	if tested == 0 {
 		fmt.Println("No inputs satisfied the preconditions.")
-	}
-	if t.differential {
-		fmt.Printf("Go–Lean comparison completed for %d candidates (%d incomplete).\n", total-incomplete, incomplete)
 	}
 	fmt.Printf("%s %d cases, %d discarded, %d untested clauses. Testing does not prove correctness or permissions.\n", status, tested, rejected, len(a.Skipped))
 	return code
@@ -279,18 +260,6 @@ func (t *testRun) report(c property.Case, o observation) {
 			fmt.Println(o.Detail)
 		}
 	}
-	if o.incomplete != "" {
-		fmt.Println("Incomplete comparison:", o.incomplete)
-	}
-	if o.model != "" {
-		fmt.Println(o.model)
-		if o.loopIssue {
-			for _, spec := range t.src.bind(t.name).d.loops {
-				loop := guard.Ptr(spec)
-				fmt.Printf("Loop %s at %s\n", loop.selector, loop.pos)
-			}
-		}
-	}
 	fmt.Println("Input:", c)
 	if o.Result != "" {
 		fmt.Println("Result:", o.Result)
@@ -299,9 +268,6 @@ func (t *testRun) report(c property.Case, o observation) {
 		fmt.Println("Final:", o.Changes)
 	}
 	args := []string{"go-verify", "test", "--func", t.name}
-	if t.differential {
-		args = append(args, "--differential")
-	}
 	if t.src.override != "" {
 		args = append(args, "--spec-dir", shellQuote(t.src.override))
 	}

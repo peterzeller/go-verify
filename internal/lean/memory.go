@@ -14,13 +14,8 @@ import (
 // sees the current world, and contracts name the locations they read.
 // Writes, allocation and pointers are rejected until they are ported.
 
-// MemOpen opens the heap model in a generated module or a proof. Some names
-// exist in both GV and GV.Mem; the heap versions win.
-const MemOpen = "open GV hiding " + memHidden + "\nopen GV.Mem\n"
-
-const memHidden = "Ref Slice Dict World Contract Calls Meets Program Cmd LoopResult Stack " +
-	"Finishes TotalCorrect vc sound Inv rangeLoop resume read lookup subslice checkRegion " +
-	"elements indices size_signed capacity_signed"
+// MemOpen opens the heap model in a generated module or a proof.
+const MemOpen = "open GV\nopen GV.Mem\n"
 
 func memUnsupported(what string) {
 	guard.Reject("not yet supported by the heap model: %s", what)

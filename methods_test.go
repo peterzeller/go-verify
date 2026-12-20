@@ -151,6 +151,12 @@ func Zero() State {
 	projectOutput(t, verified, "generate", dir)
 	log := projectOutput(t, verified, "check", dir)
 	containsAll(t, log, "verified=7", "Borrows read(c.Tokens)", "Borrows write(c)")
+	// The zero value of a pointer or map field is nil, so the opposite
+	// claim must not prove.
+	edit(t, filepath.Join(dir, "caller.goverify"), "result.Position == nil", "result.Position != nil")
+	projectOutput(t, verified, "generate", dir)
+	log = projectOutput(t, unproved, "check", dir)
+	containsAll(t, log, "UNPROVED test.local/fixtures/examples/methods.Zero", "verified=6")
 }
 
 func testMethodWorkers(t *testing.T, runner string) {
@@ -161,7 +167,7 @@ func testMethodWorkers(t *testing.T, runner string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if o := tr.try(c); o.Kind != "ok" || o.failed() || o.incomplete != "" || !strings.Contains(o.Result, "sample") {
+		if o := tr.try(c); o.Kind != "ok" || o.failed() || !strings.Contains(o.Result, "sample") {
 			t.Fatalf("private fields or nested backing lost: %+v", o)
 		}
 	})
@@ -173,7 +179,7 @@ func testMethodWorkers(t *testing.T, runner string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if o := tr.try(c); o.Kind != "panic" || o.modelKind != "" || o.incomplete != "" {
+		if o := tr.try(c); o.Kind != "panic" {
 			t.Fatalf("expected the same failing guard in Go and Lean: %+v", o)
 		}
 	})
@@ -185,7 +191,7 @@ func testMethodWorkers(t *testing.T, runner string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if o := tr.try(c); o.Kind != "panic" || o.modelKind != "" || o.incomplete != "" {
+		if o := tr.try(c); o.Kind != "panic" {
 			t.Fatalf("range must check the receiver before iteration: %+v", o)
 		}
 	})

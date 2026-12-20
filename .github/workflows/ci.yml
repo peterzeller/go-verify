@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [buffers, execution, control, runtime, remaining]
+        suite: [buffers, execution, control, remaining]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -60,21 +60,18 @@ jobs:
         env:
           SUITE: ${{ matrix.suite }}
           GOVERIFY_TEST_LAKE: '1'
-          GOVERIFY_SELFCHECK: '1'
         run: |
           lean --version
           # Keep each top-level test and all its subtests together. The
           # complement includes new tests and packages automatically.
           buffers='Test(AllocationProofs|OwnershipProofs|UnsafeValues|ProofSurvivesGoEdits)'
-          execution='Test(DifferentialExamples|ValueExamples)'
+          execution='Test(NativeExamples|ValueExamples)'
           control='Test(ParserAdvanceProofs|FlowProofs|EndToEnd|ExternalProofs|LakeProject)'
-          runtime='Test(SelfVerification|Runtime(Proofs|Mutations|MissingPackage|Input))'
           case "$SUITE" in
             buffers)   filter=(-run "^$buffers$") ;;
             execution) filter=(-run "^$execution$") ;;
             control)   filter=(-run "^$control$") ;;
-            runtime)   filter=(-run "^$runtime$") ;;
-            remaining) filter=(-skip "^($buffers|$execution|$control|$runtime)$") ;;
+            remaining) filter=(-skip "^($buffers|$execution|$control)$") ;;
             *) exit 1 ;;
           esac
           GOVERIFY_TIMINGS="$GITHUB_STEP_SUMMARY" go test -count=1 -timeout 30m -v "${filter[@]}" ./...

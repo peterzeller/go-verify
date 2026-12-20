@@ -30,7 +30,7 @@ go build -o go-verify .
 ./go-verify check examples/external
 ```
 
-The native test executes the real Go implementation. The [Lean proof](../examples/external/proofs/PrefixLength.lean) uses `go_auto program`. In the true branch the assumed implication gives the upper bound. In the false branch zero is a valid length. The report names `Assumes external strings.HasPrefix`. Removing the implication leaves the upper bound unproved. Adding `requires len(text) > 0` to the external contract would require the caller to establish it even on a mismatch.
+The native test executes the real Go implementation. The [Lean proof](../examples/external/proofs/PrefixLength.lean) uses `go_mem_quick program`. In the true branch the assumed implication gives the upper bound. In the false branch zero is a valid length. The report names `Assumes external strings.HasPrefix`. Removing the implication leaves the upper bound unproved. Adding `requires len(text) > 0` to the external contract would require the caller to establish it even on a mismatch.
 
 ## Binding and scope
 

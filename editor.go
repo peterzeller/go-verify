@@ -3,10 +3,11 @@ package main
 import (
 	_ "embed"
 	"fmt"
-	"github.com/peterzeller/go-verify/internal/lean"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/peterzeller/go-verify/internal/lean"
 )
 
 //go:embed lean/editor.toml

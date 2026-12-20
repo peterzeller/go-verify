@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/peterzeller/go-verify/internal/lean"
 )
 
 func contents(t *testing.T, path string) string {
@@ -171,7 +173,7 @@ func TestEndToEnd(t *testing.T) {
 			if tc.name == "helper" {
 				s.generate("smaller")
 			}
-			projectOutput(t, verified, "check", "--func", tc.fn, path)
+			proves(t, tc.name+"/"+tc.fn, ran("check", "--func", tc.fn, path))
 		})
 	}
 }
@@ -190,7 +192,7 @@ func TestProofPolicy(t *testing.T) {
 		}
 	}()
 	_, proof := src.paths("First")
-	valid := strings.Replace(strings.SplitN(contents(t, proof), "open GV", 2)[1], "theorem verified", "theorem good", 1)
+	valid := strings.Replace(strings.SplitN(contents(t, proof), lean.MemOpen, 2)[1], "theorem verified", "theorem good", 1)
 	for _, tc := range []struct{ name, body, msg string }{
 		{"weaker", "theorem verified : True := True.intro", "ype mismatch"},
 		{"indirect sorry", "theorem hidden : False := by sorry\ntheorem verified : TotalCorrect program := False.elim hidden", "sorryAx"},
@@ -198,7 +200,7 @@ func TestProofPolicy(t *testing.T) {
 		{"native", valid + "\ntheorem verified : TotalCorrect program := by\n  have bad : (1:Nat) = 1 := by native_decide\n  exact (congrArg (fun _ : Nat => TotalCorrect program) bad).mp good", "disallowed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			write(proof, "import Generated\nopen GV\n"+tc.body+"\n")
+			write(proof, "import Generated\n"+lean.MemOpen+tc.body+"\n")
 			expect(t, unproved, tc.msg, func() { c.check("First") })
 		})
 	}

@@ -138,7 +138,7 @@ unreachable fail
 
 The clause covers all standalone calls resolved to this same-package function in the selected body. Lean requires a contradiction on every path reaching a marked statement, before evaluating its receiver or arguments. This can rule out a call whose arguments or body are outside the supported subset. It adds no assumption about the callee. A reachable call prevents verification even if it would simply return. A duplicate or unused clause is an error. A call used as a value cannot be marked this way.
 
-The verifier never infers this clause. In particular, a function named `fail` has no special status. Use `test --differential` to detect a reached site during sampling. The native worker alone executes ordinary Go and has no trace of the marked statements. See [the cursor argument](methods.md#advancing-the-parser) for the proof and its scope.
+The verifier never infers this clause. In particular, a function named `fail` has no special status. The native test worker executes ordinary Go and has no trace of the marked statements, so sampling cannot detect a reached site. See [the cursor argument](methods.md#advancing-the-parser) for the proof and its scope.
 
 ## Loops
 

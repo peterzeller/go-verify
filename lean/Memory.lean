@@ -123,7 +123,9 @@ def World.alloc (w : World) (init : Nat → Val) : World :=
 structure Ref (α : Type) where
   id : Nat
   nil : Bool
-  deriving Inhabited
+
+-- The Go zero value of a pointer is nil.
+instance : Inhabited (Ref α) := ⟨⟨0, true⟩⟩
 
 instance : Mem (Ref α) where
   enc p := .ref p.id p.nil
@@ -203,7 +205,9 @@ instance : Mem (Slice α) where
 structure Dict (κ α : Type) where
   id : Nat
   nil : Bool
-  deriving Inhabited
+
+-- The Go zero value of a map is nil.
+instance : Inhabited (Dict κ α) := ⟨⟨0, true⟩⟩
 
 instance : Mem (Dict κ α) where
   enc m := .dict m.id m.nil
@@ -814,6 +818,8 @@ end
 @[simp] theorem Slice.default_capacity : (default : Slice α).capacity = 0 := rfl
 @[simp] theorem Slice.default_nil : (default : Slice α).nil = true := rfl
 @[simp] theorem Slice.default_offset : (default : Slice α).offset = 0 := rfl
+@[simp] theorem Ref.default_nil : (default : Ref α).nil = true := rfl
+@[simp] theorem Dict.default_nil : (default : Dict κ α).nil = true := rfl
 
 @[simp] theorem Slice.extend_id (s : Slice α) (h) : (s.extend h).id = s.id := rfl
 @[simp] theorem Slice.extend_offset (s : Slice α) (h) : (s.extend h).offset = s.offset := rfl
@@ -835,6 +841,12 @@ theorem grown_bounds (w : World) (layout : Nat) (s : Slice α) :
 @[simp] theorem copied_apply [Mem α] (s : Slice α) (x zero : α) (w : World) (i : Nat) :
     copied s x zero w i =
       if i < s.size then w.heap (s.at i) else if i = s.size then Mem.enc x else Mem.enc zero := rfl
+
+-- A length whose word is not zero is positive, whatever its size.
+theorem word_ne_zero_pos {n : Nat} (h : ¬ GV.word n = 0#64) : 0 < n := by
+  cases n with
+  | zero => exact absurd rfl h
+  | succ n => exact Nat.succ_pos n
 
 @[simp] theorem word_succ (n : Nat) : GV.word (n + 1) = GV.word n + 1#64 := by
   apply BitVec.eq_of_toNat_eq; simp [GV.word, Nat.add_mod]
@@ -1299,7 +1311,7 @@ elab "go_mem_revert_index" : tactic => liftMetaTactic1 fun g => g.withContext do
 end Tactics
 end GV.Mem
 
-open GV hiding Ref Slice Dict World Contract Calls Meets Program Cmd LoopResult Stack Finishes TotalCorrect vc sound Inv rangeLoop resume read lookup subslice checkRegion elements indices size_signed capacity_signed in
+open GV in
 
 set_option hygiene false in
 macro "go_mem_quick " prog:term : tactic => `(tactic| (
@@ -1374,6 +1386,9 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
     -- A fact about the largest word follows by evaluating it.
     | (refine Classical.byCases (fun h => Or.inr ?_) Or.inl; subst h; first | rfl | decide)
     | (left; assumption)
+    -- A branch on `len(xs) == 0` leaves a word inequality.
+    | (have := GV.Mem.word_ne_zero_pos ‹¬GV.word _ = 0#64›
+       first | omega | exact share _ (by omega) | exact whole _ (by omega))
     | bv_omega
     | (right; apply BitVec.eq_of_toInt_eq; simp only [GV.Mem.size_signed]; omega)
     | (right; assumption)

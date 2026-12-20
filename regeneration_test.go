@@ -45,9 +45,7 @@ func TestProofSurvivesGoEdits(t *testing.T) {
 			if contents(t, filepath.Join(dir, "Generated.lean")) == module {
 				t.Fatal("temporary variable missing from new model")
 			}
-			if run([]string{"check", "--func", "Min", path}) != verified {
-				t.Fatal("expected a verified proof")
-			}
+			proves(t, name+"/Min", ran("check", "--func", "Min", path))
 		})
 	}
 }

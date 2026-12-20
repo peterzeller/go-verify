@@ -14,10 +14,6 @@ go build -o go-verify .
 
 In this repository the recursive example run includes [PrefixLength](../examples/external), whose proof depends on `strings.HasPrefix`. Adding the root package also includes the [scanner loop](external.md#the-parsers-scanner-loop). A successful check of either proof reports `CONDITIONAL` and returns 2 unless another failure takes priority. `generate` reports generated files separately.
 
-## Linked runtime check
-
-`go-verify check --runtime --list . ./internal/...` loads several package roots in one session, checks local calls against their implementations and reports external contracts. This mode needs no prior generation. It checks runtime safety and termination, including initialization and method wrappers. It cannot be combined with `--func`, `--spec-dir` or `--safety`. See [the runtime guide](runtime.md) for entry points, assumptions, exit codes and a minimal example.
-
 ## Lean editor setup
 
 `generate` and `prove` create a single Lake project at the nearest `go.mod`, even when invoked for just one function in a subdirectory. A standalone package without a module uses its own directory. Nested Go modules have their own projects. A `go.work` file can group multiple modules.

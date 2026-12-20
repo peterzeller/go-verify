@@ -149,13 +149,13 @@ func Count(m map[int]int, k int) { borrows write(m) }`)
 
 func TestProjectProperties(t *testing.T) {
 	if testing.Short() {
-		t.Skip("native and Lean test workers")
+		t.Skip("native test workers")
 	}
 	root := projectFixture(t)
 	edit(t, filepath.Join(root, "main.goverify"), "result == x", "result != x")
-	log := projectOutput(t, unproved, "test", "--differential", "--cases", "3", filepath.Join(root, "..."))
+	log := projectOutput(t, unproved, "test", "--cases", "3", filepath.Join(root, "..."))
 	containsAll(t, log, "COUNTEREXAMPLE example.org/project.Same", "TESTED example.org/project/internal/lib.Same",
-		"Go–Lean comparison completed for 3 candidates", "selected=2 unspecified=3 tested=1 counterexample=1")
+		"selected=2 unspecified=3 tested=1 counterexample=1")
 }
 
 func TestSafetyHelperContracts(t *testing.T) {

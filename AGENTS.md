@@ -13,23 +13,24 @@ This repository verifies selected Go functions against external contracts using 
 ## Testing contracts
 
 - For a trusted package, try `go-verify test --func NAME DIR` to find counterexamples before writing a proof. Replay the reported `--case` after an edit. The command executes actual Go code, including package initialization.
-- When changing a translation or operational rule, exercise `--differential` with a nearby failure case. Keep the Go worker independent of the body translation. A successful sample leaves the proof obligations unchanged. Report unsupported clauses and inconclusive runs.
+- Keep the Go worker independent of the body translation. A successful sample leaves the proof obligations unchanged. Report unsupported clauses and inconclusive runs.
 
 ## Lean proof style
 
-- Use the [Lean proving skill](.agents/skills/lean-proving/SKILL.md) for Lean proof work and follow the [style guide](docs/lean-proof-style.md). For new proofs, keep `go_auto program` alone when it succeeds. Preserve existing user edits unless the task includes refactoring them.
+- Use the [Lean proving skill](.agents/skills/lean-proving/SKILL.md) for Lean proof work and follow the [style guide](docs/lean-proof-style.md). For new proofs, keep `go_mem_quick program` alone when it succeeds. Preserve existing user edits unless the task includes refactoring them.
 - State substantive intermediate claims with typed `have` blocks. Use `calc` for chains and finish with `exact` and named facts. Let automation close local claims. Use `simp only` when later steps need a particular form. Keep backward refinements short. See `GV.sound` and the [worked slice update](docs/lean-proof-style.md#a-slice-update).
 
 ## Proof automation
 
 - For [project checks](docs/projects.md), run `go-verify generate ./...` and `go-verify check ./...` to cover written contracts. Include `--safety` in both commands to attempt coverage of all declarations. Keep unsupported and conditional results visible. Track progress against the [self-verification plan](specs/self-verification.md).
-- Try `go-verify prove --func NAME DIR` with the supplied invariant and measure. It refreshes generated artifacts and checks the built-in `go_auto` proof independently of the saved script. Use `check` to validate an existing proof, including manual steps after `go_auto`.
+- Try `go-verify prove --func NAME DIR` with the supplied invariant and measure. It refreshes generated artifacts and checks the built-in `go_mem_quick` proof independently of the saved script. Use `check` to validate an existing proof, including manual steps after `go_auto`.
 - Extend reusable Lean lemmas and tactics over typed goals. Avoid special cases for source names, fixture text or store slots. Test successful search, an invalid neighbor and preservation of an unfinished proof. Keep the theorem audit common to both workflows.
 
-## Linked runtime checks
+## Coverage
 
-- Rebuild and run `./go-verify check --runtime --list . ./internal/...` for the [production self-check](docs/runtime.md). Expect exit 2 with visible external assumptions after the Lean audit. Investigate any missing package or open obligation. Every library call needs an [unchecked specification](docs/runtime.md#library-specifications) under `internal/libspec/specs`. Keep it simple and honest: state each write, retained argument and callback, and add only the results the program needs. Never special-case the call in the translator. A local function that uses `reflect` is [trusted through its own specification](docs/runtime.md#trusted-functions): keep these few and small, and prefer code without reflection. Keep the property worker and the verifier itself in scope.
-- Run `GOVERIFY_SELFCHECK=1 go test -short -run TestSelfVerification .` for the independent file and declaration count. The self-check is opt-in locally because it takes minutes; CI always runs it. Run it at milestone checkpoints and before opening a pull request. Add safe and unsafe typed Go programs to `internal/runtimecheck` when changing the projection. Exercise the corresponding positive and negative certificate rules in `lean/RuntimeTests.lean`. Preserve the existing functional proof workflow.
+- Every verifier result uses the typed heap model `GV.Mem` in `lean/Memory.lean`. A function without a contract is checked against `requires true`, `ensures true` and an empty footprint. Run `go-verify check --safety ./...` to cover every declaration.
+- [The coverage list](docs/coverage.md) names each saved proof that is still open, each disabled check and each follow-up. Tests assert that a listed proof stays unproved, so a proof that closes must leave the list in the same change. Never hide an open proof or add one without a reason.
+- Every library call needs an unchecked specification under `internal/libspec/specs` before extern contracts are linked again. Keep it simple and honest: state each write, retained argument and callback, and add only the results the program needs. Keep functions that use `reflect` few and small.
 
 ## Verification invariants
 

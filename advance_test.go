@@ -89,7 +89,7 @@ func TestParserAdvanceProofs(t *testing.T) {
 			t.Fatalf("%s dependencies: %v", tc.name, a.deps)
 		}
 		_, proof := s.paths(tc.name)
-		c.prove(a, proof, []byte(contents(t, proof)))
+		proves(t, "root/"+tc.name, func() { c.prove(a, proof, []byte(contents(t, proof))) })
 	}
 	t.Run("token stream", func(t *testing.T) {
 		// Type-check the loop against the real parser and the appendToken
@@ -111,7 +111,7 @@ func TestParserAdvanceProofs(t *testing.T) {
 			t.Fatalf("unexpected token stream dependencies: %v", a.deps)
 		}
 		const proof = dir + "proofs/assemble.lean"
-		expect(t, verified, "", func() { c.prove(a, proof, []byte(contents(t, proof))) })
+		proves(t, "tokenstream/assemble", func() { c.prove(a, proof, []byte(contents(t, proof))) })
 	})
 	for _, tc := range []struct{ name, method, from, to string }{
 		{"pop at EOF", "parser.pop", `requires p.toks[p.at].text != ""`, ""},
@@ -156,24 +156,12 @@ func testAdvanceWorkers(t *testing.T, runner string) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if o := tr.try(input); o.Kind != tc.kind || o.failed() || o.incomplete != "" || !strings.Contains(o.Result, tc.result) {
+				if o := tr.try(input); o.Kind != tc.kind || o.failed() || !strings.Contains(o.Result, tc.result) {
 					t.Fatalf("%s: %+v", input, o)
 				}
 			}
 		})
 	}
-	t.Run("reachable diagnostic", func(t *testing.T) {
-		dir := t.TempDir()
-		write(filepath.Join(dir, "error.go"), `package example
-func stop(args ...any) {}
-func Validate(x int) int { if x == 0 { stop(x) }; return x }`)
-		write(filepath.Join(dir, "error.goverify"), `package example
-func Validate(x int) int { unreachable stop ensures result == x }`)
-		tr := testWorkers(t, runner, dir, "Validate", true)
-		if o := tr.try(property.Case{"x": 0}); o.Kind != "ok" || !o.failed() || o.modelKind != "unreachable" {
-			t.Fatalf("reaching a marked statement must fail even if the native helper returns: %+v", o)
-		}
-	})
 }
 
 func TestSentinelHint(t *testing.T) {
