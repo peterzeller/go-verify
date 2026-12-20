@@ -51,6 +51,8 @@ Decided: a hybrid typed heap, saved proofs and `go_auto` are ported as the model
 - **Total correctness.** `GV.TotalCorrect` keeps its shape: for every valid world and borrowed footprint, the precondition is safe, and if it holds, execution finishes with the postcondition and the footprint returned. It stays independent of `vc` and the tactics. `GV.sound` is reproved for the threaded state.
 - **Not yet.** Type invariants fold with a type's fields in a later step of this milestone. Interfaces and closures come with milestone 3.
 
+**Progress.** Step 1, the Lean core, is in `lean/Memory.lean` (namespace `GV.Mem`), next to the current model. It defines stored values, worlds with a heap, references and slices, contracts with read and write regions, frames, commands that thread the world, `Finishes`, `TotalCorrect` and `vc`. `GV.Mem.sound` and `GV.Mem.total` are proved with only the allowed axioms. `lean/MemoryTests.lean` checks two aliased stores, a store outside the write region that the conditions reject, and a field the caller keeps across a call that writes another field. Next: port the translator and `go_auto` to it.
+
 ## Agreed design: one permission model
 
 Both checkers move to a single Gobra-style permission model, checked in Lean. This section records the agreed decisions. Details marked *proposed* are open to revision while the milestones land.

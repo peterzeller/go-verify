@@ -125,7 +125,7 @@ func TestRuntimeProofs(t *testing.T) {
 	}
 	dir := t.TempDir()
 	installLibrary(dir)
-	for _, name := range []string{"Runtime", "RuntimeTests", "Heap", "HeapTests"} {
+	for _, name := range []string{"Runtime", "RuntimeTests", "Heap", "HeapTests", "Memory", "MemoryTests"} {
 		write(filepath.Join(dir, name+".lean"), contents(t, filepath.Join("lean", name+".lean")))
 		compile(dir, name, unproved)
 	}
