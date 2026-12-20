@@ -1055,6 +1055,22 @@ elab "go_mem_regions" : tactic => liftMetaTactic1 fun g => g.withContext do
     goal ← casesFacts g' h
   return goal
 
+-- Split one union of regions, such as the footprint of `p` and `p.toks`.
+elab "go_mem_region_or" : tactic => do
+  let g ← getMainGoal
+  g.withContext do
+  let isRegion (e : Lean.Expr) : Bool :=
+    let e := e.consumeMData
+    e.isAppOfArity ``Slice.region 5 || e.isAppOfArity ``Ref.region 3 || e.isAppOfArity ``Dict.region 4
+  for d in (← getLCtx).decls.toList.filterMap id do
+    if d.isImplementationDetail then continue
+    let t := (← instantiateMVars d.type).consumeMData
+    unless t.isAppOfArity ``Or 2 && isRegion (t.getArg! 0) && isRegion (t.getArg! 1) do continue
+    let subgoals ← g.cases d.fvarId
+    replaceMainGoal (subgoals.map (·.mvarId)).toList
+    return
+  throwError "no union of regions"
+
 -- Name each frame `frame`, record that worlds only grow along it, and
 -- record that each nonempty slice with a share at the start exists.
 elab "go_mem_frames" : tactic => do
@@ -1169,19 +1185,77 @@ elab "go_mem_values" : tactic => withMainContext do
   for h in (← getLCtx).decls.toList.filterMap id do
     if h.isImplementationDetail then continue
     let t := (← instantiateMVars h.type).consumeMData
-    unless t.isAppOfArity ``Eq 3 && (t.getArg! 1).isAppOfArity ``Mem.dec 3 do continue
-    let lhs := t.getArg! 1
-    unless (lhs.getArg! 2).isAppOfArity ``World.heap 2 do continue
+    unless t.isAppOfArity ``Eq 3 do continue
+    let stored (e : Lean.Expr) := e.isAppOfArity ``Mem.dec 3 && (e.getArg! 2).isAppOfArity ``World.heap 2
+    -- A destructured load states the stored value on the right.
+    let reversed := !stored (t.getArg! 1) && stored (t.getArg! 2) && (t.getArg! 1).isAppOf ``Prod.mk
+    unless stored (t.getArg! 1) || reversed do continue
+    let lhs := if reversed then t.getArg! 2 else t.getArg! 1
+    let rhs := if reversed then t.getArg! 1 else t.getArg! 2
     -- Skip an equation whose right side mentions its left side.
-    if (t.getArg! 2).find? (· == lhs) |>.isSome then continue
+    if rhs.find? (· == lhs) |>.isSome then continue
     let name ← h.fvarId.getUserName
     let id := mkIdent (← if name.hasMacroScopes then do
       let fresh ← mkFreshUserName `value
       replaceMainGoal [← (← getMainGoal).rename h.fvarId fresh]
       pure fresh else pure name)
-    lemmas := lemmas.push (← `(Lean.Parser.Tactic.simpLemma| $id:ident))
+    lemmas := lemmas.push (← if reversed then `(Lean.Parser.Tactic.simpLemma| ← $id:ident)
+      else `(Lean.Parser.Tactic.simpLemma| $id:ident))
   if lemmas.isEmpty then throwError "no stored values"
   withMainContext do evalTactic (← `(tactic| simp only [$lemmas,*]))
+
+-- Replace each destructured load `(a, b, ...) = Mem.dec v` by its parts
+-- everywhere, so field projections of the stored value reduce.
+elab "go_mem_unpack" : tactic => withMainContext do
+  let mut done := false
+  for h in (← getLCtx).decls.toList.filterMap id do
+    if h.isImplementationDetail then continue
+    let t := (← instantiateMVars h.type).consumeMData
+    unless t.isAppOfArity ``Eq 3 && (t.getArg! 1).isAppOf ``Prod.mk
+      && (t.getArg! 2).isAppOfArity ``Mem.dec 3 do continue
+    let fresh ← mkFreshUserName `unpacked
+    replaceMainGoal [← (← getMainGoal).rename h.fvarId fresh]
+    let id := mkIdent fresh
+    withMainContext do evalTactic (← `(tactic| simp only [← $id:ident] at *))
+    done := true
+  unless done do throwError "no destructured load"
+
+-- Two different stored values place their reads at different positions:
+-- from `¬ f (s.at i) = c` and `f (s.at j) = c` record `i ≠ j`.
+elab "go_mem_distinct" : tactic => withMainContext do
+  let positions (e : Lean.Expr) : Array Lean.Expr :=
+    (e.foldlM (m := Id) (init := #[]) fun acc t =>
+      if t.isAppOfArity ``Slice.at 3 && !t.hasLooseBVars then acc.push t else acc)
+  let named (d : LocalDecl) : TacticM Ident := do
+    if d.userName.hasMacroScopes then
+      let fresh ← mkFreshUserName `stored
+      replaceMainGoal [← (← getMainGoal).rename d.fvarId fresh]
+      pure (mkIdent fresh)
+    else pure (mkIdent d.userName)
+  let decls := (← getLCtx).decls.toList.filterMap id |>.filter (!·.isImplementationDetail)
+  let mut added := false
+  for hn in decls do
+    let tn := (← instantiateMVars hn.type).consumeMData
+    unless tn.isAppOfArity ``Not 1 && (tn.getArg! 0).isAppOfArity ``Eq 3 do continue
+    let eqn := tn.getArg! 0
+    for hp in decls do
+      let tp := (← instantiateMVars hp.type).consumeMData
+      unless tp.isAppOfArity ``Eq 3 && (tp.getArg! 2) == (eqn.getArg! 2) do continue
+      for a in positions (eqn.getArg! 1) do
+        for b in positions (tp.getArg! 1) do
+          unless a.getArg! 1 == b.getArg! 1 && a.getArg! 2 != b.getArg! 2 do continue
+          let nId ← named hn
+          let pId ← named hp
+          let ok ← withMainContext do
+            let i ← Lean.Elab.Term.exprToSyntax (a.getArg! 2)
+            let j ← Lean.Elab.Term.exprToSyntax (b.getArg! 2)
+            try
+              evalTactic (← `(tactic| have : $i ≠ $j := by
+                intro h; apply $nId:ident; rw [h]; exact $pId:ident))
+              pure true
+            catch _ => pure false
+          if ok then added := true
+  unless added do throwError "no distinct positions"
 
 -- State `s.fits` for every slice whose size occurs in scope.
 elab "go_mem_bounds" : tactic => liftMetaTactic1 fun g => g.withContext do
@@ -1248,6 +1322,7 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
     GV.Automation.maxSigned, GV.Automation.toNatMax]
   go_mem_split
   -- A loop carries the written view; its invariant says it is the input.
+  all_goals try (repeat go_mem_region_or)
   all_goals try go_mem_regions
   all_goals try go_mem_cases
   all_goals try subst_vars
@@ -1272,6 +1347,8 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
     clear frame)
   -- Splitting can bring new counter bounds into scope.
   all_goals try simp (disch := omega) only [GV.signed_word, Int.bmod_eq_of_le] at *
+  all_goals try go_mem_distinct
+  all_goals try go_mem_unpack
   all_goals first
     | omega
     | go_apply_omega
@@ -1297,6 +1374,7 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
     -- A fact about the largest word follows by evaluating it.
     | (refine Classical.byCases (fun h => Or.inr ?_) Or.inl; subst h; first | rfl | decide)
     | (left; assumption)
+    | bv_omega
     | (right; apply BitVec.eq_of_toInt_eq; simp only [GV.Mem.size_signed]; omega)
     | (right; assumption)
     | (congr 1; simp only [decide_eq_decide]; omega)
