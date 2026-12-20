@@ -1,28 +1,112 @@
 package main
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// go_auto_quick must stay free of proof search so that saved proofs check
-// quickly. Search belongs in go_search, which go_auto runs on leftovers.
-func TestQuickAutomationHasNoSearch(t *testing.T) {
-	start := strings.Index(library, `macro "go_auto_quick "`)
-	if start < 0 {
-		t.Fatal("missing go_auto_quick")
+func TestAutomaticProofs(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Lean integration")
 	}
-	end := strings.Index(library[start:], "\n))\n")
-	if end < 0 {
-		t.Fatal("unterminated go_auto_quick")
+	c := fixtureChecker(t, nil)
+	c.automatic = true
+	for _, tc := range []struct{ pkg, name string }{
+		{"first", "First"}, {"values", "Move"}, {"values", "Replace"},
+		{"indexed", "Min"}, {"ranged", "Min"}, {"values", "MoveAll"},
+		{"overflow", "Next"}, {"values", "FirstPoint"}, {"values", "Tail"}, {"values", "Twice64"},
+	} {
+		t.Run(tc.pkg+"/"+tc.name, func(t *testing.T) {
+			path := fixture(t, tc.pkg)
+			c.src = load(path, "")
+			c.checked = map[string][]string{}
+			_, proof := c.src.paths(tc.name)
+			// A broken user proof cannot contribute to an automatic result.
+			const edited = "import Generated\n-- editing\ntheorem verified :"
+			write(proof, edited)
+			expect(t, verified, "", func() {
+				if open := c.check(tc.name); len(open) != 0 {
+					t.Fatal(open)
+				}
+			})
+			if contents(t, proof) != edited {
+				t.Fatal("automatic search changed a user proof")
+			}
+		})
 	}
-	body := library[start : start+end]
-	for _, tactic := range []string{"grind", "aesop", "exact?", "apply?", "decide +kernel", "native_decide"} {
-		if strings.Contains(body, tactic) {
-			t.Errorf("go_auto_quick uses %s", tactic)
+
+	for _, tc := range []struct{ pkg, name, ext, from, to, fragment string }{
+		{"first", "First", "goverify", "borrows read(xs)", "borrows read(xs[:0])", "permission"},
+		{"first", "First", "goverify", "result == xs[0]", "result == 0", "property"},
+		{"indexed", "Min", "go", "i++", "", "decreases"},
+	} {
+		t.Run("reject/"+tc.fragment, func(t *testing.T) {
+			path := fixture(t, tc.pkg)
+			edit(t, filepath.Join(path, "example."+tc.ext), tc.from, tc.to)
+			c.src = load(path, "")
+			c.checked = map[string][]string{}
+			d := diagnose(func() { c.check(tc.name) })
+			if d.status != unproved || !strings.Contains(d.text, "unsolved goals") ||
+				!strings.Contains(d.text, tc.fragment) || !strings.Contains(d.text, "example.go:") ||
+				!strings.Contains(d.text, "example.goverify:") {
+				t.Fatalf("missing proof diagnostic (%d): %s", d.status, d.text)
+			}
+		})
+	}
+}
+
+func incrementFixture(t *testing.T) string {
+	t.Helper()
+	path := t.TempDir()
+	write(filepath.Join(path, "example.go"), `package example
+func Increment(x int) int {
+    y := next(x)
+    return y
+}
+func next(x int) int { return x }`)
+	write(filepath.Join(path, "example.goverify"), `package example
+func Increment(x int) int { assumes next ensures result == x + 1 }
+func next(x int) int { ensures result == x + 1 }`)
+	return path
+}
+
+// Changing assumes affects dependency checking, not the caller's Lean theorem.
+// Exercise the two missing-helper outcomes without reproving the Min loop.
+func TestMissingHelper(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Lean integration")
+	}
+	path := incrementFixture(t)
+	load(path, "").generate("Increment")
+	log := projectOutput(t, conditional, "check", "--func", "Increment", path)
+	containsAll(t, log, "CONDITIONAL", "Assumes next (assumed, no accepted proof)")
+
+	edit(t, filepath.Join(path, "example.goverify"), "assumes next", "")
+	load(path, "").generate("Increment")
+	expect(t, unproved, "dependency next", func() { run([]string{"check", "--func", "Increment", path}) })
+}
+
+func TestProveCommand(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Lean integration")
+	}
+	path := incrementFixture(t)
+	expect(t, verified, "", func() {
+		if got := run([]string{"prove", "--func", "Increment", path}); got != conditional {
+			t.Fatalf("unproved assumption: got %s", statuses[got])
+		}
+	})
+	for _, name := range []string{"Increment", "next"} {
+		if contents(t, filepath.Join(path, "proofs", name+".lean")) != proofTemplate(name) {
+			t.Fatalf("missing editable automatic proof for %s", name)
 		}
 	}
-	if !strings.Contains(library, "go_auto_quick $prog:term\n  all_goals go_search") {
-		t.Error("go_auto must run go_auto_quick before go_search")
-	}
+	edit(t, filepath.Join(path, "example.go"), "return x }", "return x + 1 }")
+	load(path, "").generate("next")
+	expect(t, verified, "", func() {
+		if got := run([]string{"check", "--func", "Increment", path}); got != verified {
+			t.Fatalf("rechecking generated proofs: got %s", statuses[got])
+		}
+	})
 }
