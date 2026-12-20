@@ -53,6 +53,8 @@ func TestMemoryPrograms(t *testing.T) {
 		{"methods", "Cursor.Count"},
 		{"methods", "Table.Current"},
 		{"methods", "Bookmark.Current"},
+		// Allocation: make returns a fresh slice the caller holds alone.
+		{"allocation", "Zeros"},
 	} {
 		t.Run(tc.name+"/"+tc.fn, func(t *testing.T) {
 			prove(t, "Mem_"+tc.name+"_"+strings.ReplaceAll(tc.fn, ".", "_"), fixture(t, tc.name), tc.fn)
@@ -213,6 +215,18 @@ func SetTwo(xs []int, v int) {
 		src := fixture(t, "methods")
 		edit(t, filepath.Join(src, "example.goverify"), "    borrows read(t.Values)\n", "")
 		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_table_borrow", src, "Table.Current") })
+	})
+	// make needs its size inside the allocation budget, and a fresh slice
+	// holds zeros.
+	t.Run("make_without_budget", func(t *testing.T) {
+		src := fixture(t, "allocation")
+		edit(t, filepath.Join(src, "buffer.goverify"), "requires 0 <= n && n <= 1024", "requires 0 <= n")
+		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_zeros_budget", src, "Zeros") })
+	})
+	t.Run("make_false_post", func(t *testing.T) {
+		src := fixture(t, "allocation")
+		edit(t, filepath.Join(src, "buffer.goverify"), "ensures forall x in result { x == 0 }", "ensures forall x in result { x == 1 }")
+		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_zeros_post", src, "Zeros") })
 	})
 	// A store needs the write borrow, not only a read. The shared
 	// translator rejects this before Lean sees it.

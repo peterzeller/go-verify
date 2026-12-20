@@ -112,6 +112,8 @@ func memValue(v ir.Value) {
 		memValue(x.State)
 	case ir.Early:
 		memValue(x.Return)
+	case ir.PrivateBuffer:
+		memValue(x.Slice)
 	default:
 		memUnsupported(fmt.Sprintf("%T", v.Node))
 	}
@@ -153,11 +155,20 @@ func memCommand(p *ir.Contract, writes []int, e ir.Cmd) term {
 		return atom("Cmd.reject")
 	case ir.Return:
 		result := goResult(p, x.Result)
+		if alloc, ok := result.Node.(ir.MakeSlice); ok {
+			return memMake(alloc, result.Type, func(e term) term { return app("Cmd.ret", atWorld(e)) })
+		}
 		memValue(result)
 		return app("Cmd.ret", atWorld(memData(result)))
 	case ir.Bind:
 		if update, view, ok := storeOf(x.RHS); ok {
 			return memStore(x.ID, update, view, memCommand(p, writes, x.Next))
+		}
+		if alloc, ok := x.RHS.Node.(ir.MakeSlice); ok {
+			next := memCommand(p, writes, x.Next)
+			return memMake(alloc, x.RHS.Type, func(e term) term {
+				return app("Cmd.bind", atWorld(e), lambda(local(x.ID), next))
+			})
 		}
 		memValue(x.RHS)
 		return app("Cmd.bind", atWorld(memData(x.RHS)), lambda(local(x.ID), memCommand(p, writes, x.Next)))
@@ -204,6 +215,24 @@ func memCommand(p *ir.Contract, writes []int, e ir.Cmd) term {
 	default:
 		panic(guard.Problem(fmt.Sprintf("unknown command %T", e)))
 	}
+}
+
+// memMake allocates the backing of make([]T, n, c) with every slot zero
+// and passes the fresh descriptor on. The sizes are read after the
+// allocation, which changes no existing location.
+func memMake(x ir.MakeSlice, typ types.Type, k func(term) term) term {
+	elem := guard.Expect[types.Slice](guard.Underlying(typ)).Elem()
+	memType(elem)
+	memValue(x.Length)
+	capacity := x.Length
+	if c := x.Capacity; c != nil {
+		capacity = *c
+		memValue(capacity)
+	}
+	a, b, id := atom("x"), atom("y"), atom("obj")
+	slice := app("freshSlice", dataType(elem), id, nat(x.Limit), asInt(a, x.Length.Type), asInt(b, capacity.Type))
+	fresh := bindValue(memData(x.Length), a, bindValue(memData(capacity), b, slice))
+	return app("Cmd.alloc", app("zeros", dataType(elem), zeroValue(elem)), lambda(id, k(fresh)))
 }
 
 // goResult drops the written view from a returned value: the heap model
@@ -377,8 +406,8 @@ func memPre(p *ir.Contract) term {
 func memContract(b *strings.Builder, p *ir.Contract) {
 	memType(p.Signature.Params())
 	memType(p.Signature.Results())
-	if p.Ownership != ir.NoOwnership {
-		memUnsupported("result ownership")
+	if p.Ownership == ir.PreserveOwnership {
+		memUnsupported("preserved ownership")
 	}
 	memValue(p.Pre)
 	memValue(p.Post)

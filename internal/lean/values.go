@@ -416,6 +416,16 @@ func (p valuePrinter) value(e ir.Value) term {
 		push := app("appendOne", atom("w"), nat(x.Layout), nat(x.Limit), zeroValue(x.Element.Type), a, b)
 		return bindValue(p.value(x.Slice), a, bindValue(p.value(x.Element), b, push))
 	case ir.PrivateBuffer:
+		if p.heap {
+			// A private slice is fresh since the entry world and held in
+			// full: since the call in a postcondition, since the function's
+			// entry in a loop invariant.
+			start, now := atom("w₀"), atom("w")
+			if p.post != nil {
+				start, now = atom("w"), atom("w'")
+			}
+			return bindValue(p.value(x.Slice), a, app("Expr.test", app("Slice.owned", start, now, a)))
+		}
 		local := app("Or", app("Eq", app("Slice.fresh", a), atom("true")), app("Eq", app("Slice.capacity", a), atom("0")))
 		return bindValue(p.value(x.Slice), a, pure(app("decide", local)))
 	case ir.AfterAppend:

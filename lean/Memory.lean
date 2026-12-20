@@ -253,6 +253,21 @@ def subslice (s : Slice α) (lo hi : Int) : Expr (Slice α) :=
 def checkRegion (s : Slice α) (lo hi : Int) : Expr Bool :=
   .guard (0 ≤ lo ∧ lo ≤ hi ∧ hi.toNat ≤ s.capacity) true
 
+-- The backing of `make`: every slot holds the zero value.
+def zeros (α : Type) [Mem α] (z : α) : Nat → Val := fun _ => Mem.enc z
+
+-- The descriptor of a fresh backing object. `make` checks the sizes and
+-- the allocation budget.
+def freshSlice (α : Type) (id limit : Nat) (n c : Int) : Expr (Slice α) :=
+  if h : 0 ≤ n ∧ n ≤ c ∧ c.toNat ≤ limit ∧ c.toNat < wordLimit then
+    .pure ⟨id, 0, n.toNat, c.toNat, false, by refine ⟨?_, h.2.2.2, fun h => nomatch h⟩; omega⟩
+  else .guard False default
+
+-- A result the caller holds alone: nil, or a fresh object whose every
+-- slot up to the capacity it holds in full.
+def Slice.owned (w w' : World) (s : Slice α) : Prop :=
+  s.nil = true ∨ (w.next ≤ s.id ∧ ∀ i, i < s.capacity → w'.full (s.at i))
+
 -- Element and index quantification traverse the visible positions.
 def elements [Mem α] (w : World) (all : Bool) (s : Slice α) (n : Int)
     (body : α → Expr Bool) : Expr Bool :=
@@ -707,6 +722,58 @@ theorem Slice.region_view {s : Slice α} {lo hi : Int} {i : Nat} (hCap : i < s.c
     safe (subslice s lo hi) ↔ 0 ≤ lo ∧ lo ≤ hi ∧ hi.toNat ≤ s.capacity := by
   unfold subslice; split <;> simp_all [GV.safe]
 
+-- `make` checks its sizes; the fresh descriptor starts at slot 0.
+@[simp] theorem safe_freshSlice {id limit : Nat} {n c : Int} :
+    safe (freshSlice α id limit n c) ↔ 0 ≤ n ∧ n ≤ c ∧ c.toNat ≤ limit ∧ c.toNat < wordLimit := by
+  unfold freshSlice; split <;> simp_all [GV.safe]
+
+section
+variable {id limit : Nat} {n c : Int} (h0 : 0 ≤ n) (h1 : n ≤ c) (h2 : c.toNat ≤ limit)
+  (h3 : c.toNat < wordLimit)
+include h0 h1 h2 h3
+
+private theorem fresh_eq : freshSlice α id limit n c =
+    .pure ⟨id, 0, n.toNat, c.toNat, false, by refine ⟨?_, h3, fun h => nomatch h⟩; omega⟩ := by
+  unfold freshSlice; rw [dif_pos ⟨h0, h1, h2, h3⟩]
+
+theorem freshSlice_id : (eval (freshSlice α id limit n c)).id = id := by
+  rw [fresh_eq h0 h1 h2 h3]; rfl
+theorem freshSlice_offset : (eval (freshSlice α id limit n c)).offset = 0 := by
+  rw [fresh_eq h0 h1 h2 h3]; rfl
+theorem freshSlice_size : (eval (freshSlice α id limit n c)).size = n.toNat := by
+  rw [fresh_eq h0 h1 h2 h3]; rfl
+theorem freshSlice_capacity : (eval (freshSlice α id limit n c)).capacity = c.toNat := by
+  rw [fresh_eq h0 h1 h2 h3]; rfl
+theorem freshSlice_nil : (eval (freshSlice α id limit n c)).nil = false := by
+  rw [fresh_eq h0 h1 h2 h3]; rfl
+theorem freshSlice_at (i : Nat) : (eval (freshSlice α id limit n c)).at i = (id, i) := by
+  rw [fresh_eq h0 h1 h2 h3]; simp [Slice.at, GV.eval]
+end
+
+-- A nonnegative word is the word of its value.
+theorem word_toInt_toNat {x : GV.Word} (h : 0 ≤ x.toInt) : GV.word x.toInt.toNat = x := by
+  have hlt : x.toInt < 2 ^ 63 := by
+    have := BitVec.toInt_lt (x := x); simpa using this
+  apply BitVec.eq_of_toInt_eq
+  rw [GV.signed_word (by show _ < 9223372036854775808; omega)]
+  omega
+
+@[simp] theorem capacity_pos (l : GV.Ledger) (a : Loc) : 0 < l.capacity a ↔ True :=
+  iff_true_intro (l.positive a)
+
+-- A fresh object: the allocator holds each slot in full.
+@[simp] theorem World.alloc_next (w : World) (init : Nat → Val) : (w.alloc init).next = w.next + 1 := rfl
+@[simp] theorem World.alloc_ledger (w : World) (init : Nat → Val) : (w.alloc init).ledger = w.ledger := rfl
+@[simp] theorem World.alloc_own (w : World) (init : Nat → Val) (l : Loc) :
+    (w.alloc init).own l = if l.1 = w.next then w.ledger.capacity l else w.own l := rfl
+@[simp] theorem World.alloc_heap (w : World) (init : Nat → Val) (l : Loc) :
+    (w.alloc init).heap l = if l.1 = w.next then init l.2 else w.heap l := rfl
+@[simp] theorem World.alloc_full (w : World) (init : Nat → Val) (l : Loc) :
+    (w.alloc init).full l ↔ if l.1 = w.next then True else w.full l := by
+  unfold World.full; split <;> simp_all [w.ledger.positive l]
+@[simp] theorem zeros_apply [Mem α] (z : α) (i : Nat) : zeros α z i = Mem.enc z := rfl
+@[simp] theorem Slice.at_fst {s : Slice α} {i : Nat} : (s.at i).1 = s.id := rfl
+
 @[simp] theorem safe_checkRegion (s : Slice α) (lo hi : Int) :
     safe (checkRegion s lo hi) ↔ 0 ≤ lo ∧ lo ≤ hi ∧ hi.toNat ≤ s.capacity := by
   simp [checkRegion, GV.safe]
@@ -1051,7 +1118,7 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
   simp [GV.claim, GV.safe, GV.eval, -Prod.forall, GV.lift1, GV.lift2, GV.safe_both, GV.eval_both,
     GV.safe_either, GV.eval_either, GV.Mem.read, GV.Mem.elements, GV.Mem.indices, GV.allPred,
     GV.Mem.element, GV.Mem.InRegion, GV.Mem.Mem.dec_enc, GV.Mem.loadField, GV.Mem.load,
-    GV.Mem.Ref.slot, GV.Mem.Ref.get, GV.Mem.loadAll, GV.Mem.lookup,
+    GV.Mem.Ref.slot, GV.Mem.Ref.get, GV.Mem.loadAll, GV.Mem.lookup, GV.Mem.Slice.owned,
     GV.Automation.maxSigned, GV.Automation.toNatMax]
   go_mem_split
   -- A loop carries the written view; its invariant says it is the input.
@@ -1060,6 +1127,12 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
   all_goals try subst_vars
   all_goals go_mem_bounds
   all_goals try simp (disch := omega) only [GV.signed_word, Int.bmod_eq_of_le, Int.toNat_natCast] at *
+  all_goals try simp (disch := omega) only [GV.Mem.freshSlice_id, GV.Mem.freshSlice_offset,
+    GV.Mem.freshSlice_size, GV.Mem.freshSlice_capacity, GV.Mem.freshSlice_nil,
+    GV.Mem.freshSlice_at, GV.Mem.word_toInt_toNat] at *
+  all_goals try simp only [GV.Mem.capacity_pos, GV.Mem.World.alloc_full, GV.Mem.World.alloc_own,
+    GV.Mem.World.alloc_heap, ite_true, ↓reduceIte, not_true_eq_false, false_implies, implies_true,
+    Nat.le_refl, and_true, true_and, or_true, true_or, GV.Mem.zeros_apply, GV.Mem.Mem.dec_enc] at *
   all_goals try simp (disch := omega) only [GV.Mem.subslice_at, GV.Mem.subslice_size,
     GV.Mem.subslice_capacity, GV.Mem.subslice_id, GV.Mem.Slice.region_view, GV.eval,
     BitVec.reduceToInt, Int.reduceToNat, Nat.reduceAdd, Nat.add_zero, GV.Mem.Slice.at_eq_at,
