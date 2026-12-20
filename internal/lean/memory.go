@@ -72,9 +72,6 @@ func memValue(v ir.Value) {
 	case ir.Deref:
 		// A pointer to a scalar stores it in slot 0. A whole struct spans
 		// one location per field.
-		if _, ok := guard.Underlying(v.Type).(*types.Struct); ok {
-			memUnsupported("loads of whole structs")
-		}
 		memValue(x.Root)
 	case ir.Access:
 		memValue(x.X)
@@ -301,17 +298,31 @@ func memPointerStore(id ir.Local, x ir.StoreUpdate, view ir.Value, next term) te
 		app("Cmd.bind", atWorld(memData(view)), lambda(local(id), next)))
 }
 
+// memBorrowPath follows the fields a borrow names from a parameter. A
+// field of a pointed-to struct is read from the entry world. Below a nil
+// pointer the path names some value; its region only asks more of the
+// caller, and the callee's loads still check the pointer.
+func memBorrowPath(typ types.Type, root term, fields []int) (types.Type, term) {
+	for _, f := range fields {
+		if ptr, ok := guard.Underlying(typ).(*types.Pointer); ok {
+			typ = guard.Field(ptr.Elem(), f).Type()
+			root = app("Ref.get", dataType(typ), atom("w"), root, nat(uint(f)))
+			continue
+		}
+		typ = guard.Field(typ, f).Type()
+		root = selectField(root, f)
+	}
+	return typ, root
+}
+
 // The locations a contract reads and writes. A write borrow names its
 // region in both.
 func memRegions(p *ir.Contract) (reads, writes term) {
 	ps := p.Signature.Params()
 	var regions, written []term
 	for _, access := range p.Borrows {
-		if len(access.Fields) > 0 {
-			memUnsupported("borrows of fields")
-		}
-		typ := guard.Var(ps, access.Param).Type()
-		root := selectField(atom("args"), access.Param)
+		typ, root := memBorrowPath(guard.Var(ps, access.Param).Type(),
+			selectField(atom("args"), access.Param), access.Fields)
 		var region term
 		switch guard.Underlying(typ).(type) {
 		case *types.Slice:

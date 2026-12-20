@@ -145,6 +145,33 @@ instance (w : World) (p : Ref α) (i : Nat) : Decidable (canStore w p i) := by
 -- The location of slot `i` of a non-nil pointer. The store checks the share.
 def Ref.slot (p : Ref α) (i : Nat) : Expr Loc := .guard (p.nil = false) (p.at i)
 
+-- A Go struct is a chain of pairs ending in `Unit`. A pointed-to struct
+-- keeps field `i` in slot `i`.
+class Fields (α : Type) where
+  arity : Nat
+  gather : (Nat → Val) → α
+
+instance : Fields Unit := ⟨0, fun _ => ()⟩
+
+instance [Mem α] [Fields β] : Fields (α × β) :=
+  ⟨Fields.arity β + 1, fun h => (Mem.dec (h 0), Fields.gather (fun i => h (i + 1)))⟩
+
+@[simp] theorem Fields.arity_unit : Fields.arity Unit = 0 := rfl
+@[simp] theorem Fields.arity_prod [Mem α] [Fields β] :
+    Fields.arity (α × β) = Fields.arity β + 1 := rfl
+@[simp] theorem Fields.gather_unit (h : Nat → Val) : (Fields.gather h : Unit) = () := rfl
+@[simp] theorem Fields.gather_prod [Mem α] [Fields β] (h : Nat → Val) :
+    (Fields.gather h : α × β) = (Mem.dec (h 0), Fields.gather (fun i => h (i + 1))) := rfl
+
+-- Loading a whole struct reads every field and needs a share of each.
+def loadAll (β : Type) [Fields β] (w : World) (p : Ref α) : Expr β :=
+  .guard (p.nil = false ∧ ∀ i, i < Fields.arity β → 0 < w.own (p.at i))
+    (Fields.gather (fun i => w.heap (p.at i)))
+
+-- The value stored in slot `i`, as contracts name the resources below a
+-- pointer. Loads check the share; this only reads.
+def Ref.get (β : Type) [Mem β] (w : World) (p : Ref α) (i : Nat) : β := Mem.dec (w.heap (p.at i))
+
 -- A load with its stored type named, as the printer writes it.
 def loadField (β : Type) [Mem β] (w : World) (p : Ref α) (i : Nat) : Expr β := load w p i
 
@@ -614,6 +641,18 @@ theorem Frame.own_ref {region : Loc → Prop} {start w : World} {p : Ref α} {k 
 @[simp] theorem Ref.region_at {p : Ref α} {i : Nat} : Ref.region p (p.at i) ↔ p.nil = false := by
   simp [Ref.region, Ref.at]
 
+-- A map borrow lends the map's one location, and a nil map needs none.
+theorem Dict.reads_at {m : Dict κ α} {P : Loc → Prop}
+    (h : ∀ l, Dict.region m l → P l) : m.nil = false → P m.at :=
+  fun hn => h _ ⟨hn, rfl⟩
+
+theorem Dict.nil_or {m : Dict κ α} {P : Prop} (h : m.nil = false → P) : m.nil = true ∨ P := by
+  cases hn : m.nil
+  · exact .inr (h hn)
+  · exact .inl rfl
+
+@[simp] theorem Ref.at_fst {p : Ref α} {i : Nat} : (p.at i).1 = p.id := rfl
+
 @[simp] theorem Ref.at_eq_at {p : Ref α} {i j : Nat} : p.at i = p.at j ↔ i = j := by
   simp [Ref.at]
 
@@ -733,7 +772,8 @@ theorem Slice.exists_of_share {s : Slice α} {w : World} (hValid : w.valid)
 -- Discharge `id < next` and `¬ region l` for a position of a slice.
 macro "go_mem_outside" : tactic => `(tactic| first
   | omega
-  | (try simp only [GV.Mem.InRegion, not_or, not_false_eq_true, or_false, true_and, and_true, Nat.not_le]
+  | (try simp only [GV.Mem.InRegion, not_or, not_false_eq_true, or_false, true_and, and_true, Nat.not_le,
+       GV.Mem.Ref.at_fst, false_or]
      try constructor
      all_goals first
        | omega
@@ -770,6 +810,10 @@ partial def sharesOf (g : MVarId) (h : Lean.Expr) : MetaM MVarId := do
   try
     let proof ← mkAppM ``Slice.view_share #[h]
     return (← g.note `view proof).2
+  catch _ =>
+  try
+    let proof ← mkAppM ``Dict.reads_at #[h]
+    return (← g.note `mapShare proof).2
   catch _ =>
   try
     let proof ← mkAppM ``Ref.reads_slots #[h]
@@ -997,7 +1041,7 @@ set_option hygiene false in
 macro "go_mem_quick " prog:term : tactic => `(tactic| (
   apply GV.Mem.total
   intro w args o valid access deps
-  simp only [$prog:term, GV.Mem.rangeLoop, GV.Mem.vc, GV.Mem.Inv, GV.Mem.Contract.borrow,
+  simp only [$prog:term, GV.Mem.rangeLoop, GV.Mem.vc, GV.Mem.Inv, GV.Mem.Contract.borrow, GV.Mem.Ref.get,
     or_false, or_imp, forall_and] at access deps ⊢
   try simp only [deps, true_and, and_true]
   clear deps
@@ -1007,7 +1051,7 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
   simp [GV.claim, GV.safe, GV.eval, -Prod.forall, GV.lift1, GV.lift2, GV.safe_both, GV.eval_both,
     GV.safe_either, GV.eval_either, GV.Mem.read, GV.Mem.elements, GV.Mem.indices, GV.allPred,
     GV.Mem.element, GV.Mem.InRegion, GV.Mem.Mem.dec_enc, GV.Mem.loadField, GV.Mem.load,
-    GV.Mem.Ref.slot,
+    GV.Mem.Ref.slot, GV.Mem.Ref.get, GV.Mem.loadAll, GV.Mem.lookup,
     GV.Automation.maxSigned, GV.Automation.toNatMax]
   go_mem_split
   -- A loop carries the written view; its invariant says it is the input.
@@ -1047,6 +1091,8 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
     -- A read after stores decodes one of the stored values: split on
     -- which store wrote the position.
     | (exact refShare ‹_› _)
+    | (intro _ _; exact refShare ‹_› _)
+    | (exact GV.Mem.Dict.nil_or mapShare)
     | (exact refWhole ‹_› _)
     | (exact GV.Mem.Frame.keeps_own ‹_› valid (refShare ‹_› _))
     | (exact GV.Mem.Frame.keeps_full ‹_› valid (refWhole ‹_› _))

@@ -45,9 +45,17 @@ func TestMemoryPrograms(t *testing.T) {
 		// Pointers: a field store, and two calls that write through one.
 		{"values", "Move"},
 		{"values", "MoveTwice"},
+		// Methods: a value receiver, a nested field store through a
+		// pointer receiver with a call, a loop, a map below a pointer, and
+		// a pointer field that may be nil.
+		{"methods", "Cursor.Current"},
+		{"methods", "Cursor.Take"},
+		{"methods", "Cursor.Count"},
+		{"methods", "Table.Current"},
+		{"methods", "Bookmark.Current"},
 	} {
 		t.Run(tc.name+"/"+tc.fn, func(t *testing.T) {
-			prove(t, "Mem_"+tc.name+"_"+tc.fn, fixture(t, tc.name), tc.fn)
+			prove(t, "Mem_"+tc.name+"_"+strings.ReplaceAll(tc.fn, ".", "_"), fixture(t, tc.name), tc.fn)
 		})
 	}
 	// A false postcondition leaves a goal open.
@@ -193,6 +201,18 @@ func SetTwo(xs []int, v int) {
 		src := fixture(t, "values")
 		edit(t, filepath.Join(src, "example.goverify"), "func Move(p *Point, delta int32) {\n    requires p != nil\n", "func Move(p *Point, delta int32) {\n")
 		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_move_nil", src, "Move") })
+	})
+	// A false nested field postcondition, and a map read below a pointer
+	// without its borrow.
+	t.Run("method_false_post", func(t *testing.T) {
+		src := fixture(t, "methods")
+		edit(t, filepath.Join(src, "example.goverify"), "ensures c.Pos.At == old(c.Pos.At) + 1", "ensures c.Pos.At == old(c.Pos.At) + 2")
+		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_take_post", src, "Cursor.Take") })
+	})
+	t.Run("missing_field_borrow", func(t *testing.T) {
+		src := fixture(t, "methods")
+		edit(t, filepath.Join(src, "example.goverify"), "    borrows read(t.Values)\n", "")
+		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_table_borrow", src, "Table.Current") })
 	})
 	// A store needs the write borrow, not only a read. The shared
 	// translator rejects this before Lean sees it.

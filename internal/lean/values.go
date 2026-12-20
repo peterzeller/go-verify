@@ -437,7 +437,11 @@ func (p valuePrinter) value(e ir.Value) term {
 		return bindValue(p.value(x.View), a, bindValue(p.value(x.Storage), b, app("rebase", a, b)))
 	case ir.Deref:
 		if p.heap {
-			return bindValue(p.value(x.Root), a, app("loadField", dataType(e.Type), p.world(x.Root), a, atom("0")))
+			load := app("loadField", dataType(e.Type), p.world(x.Root), a, atom("0"))
+			if _, ok := guard.Underlying(e.Type).(*types.Struct); ok {
+				load = app("loadAll", dataType(e.Type), p.world(x.Root), a)
+			}
+			return bindValue(p.value(x.Root), a, load)
 		}
 		return bindValue(p.value(x.Root), a, app("deref", atom("w"), a))
 	case ir.StoreUpdate:
