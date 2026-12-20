@@ -232,6 +232,20 @@ theorem wordInj {m n : Nat} (hm : m < wordLimit) (hn : n < wordLimit) :
 theorem wordOne {n : Nat} (h : n < wordLimit) : (word n = 1#64) ↔ n = 1 :=
   wordInj h (by decide)
 
+-- A length compared with a word literal, as `len(xs) == 2` leaves it.
+theorem wordLit {n c : Nat} (hn : n < wordLimit) (hc : c < wordLimit) :
+    (word n = BitVec.ofNat 64 c) ↔ n = c :=
+  wordInj hn hc
+
+-- A length stated as another plus a literal, as `len(r) == len(xs) + 1`
+-- leaves it. The sum must fit a signed word.
+theorem wordAddLit {m n c : Nat} (hm : m < wordLimit) (hn : n + c < wordLimit) :
+    (word m = word n + BitVec.ofNat 64 c) ↔ m = n + c := by
+  have hSum : word n + BitVec.ofNat 64 c = word (n + c) := by
+    simp only [word, BitVec.ofNat_add_ofNat]
+  rw [hSum]
+  exact wordInj hm hn
+
 -- A property of the first `k` positions extends to `k` itself. Loop
 -- counters are Go ints, so the bound on the new position is an `Int`.
 theorem extendedCounter {Q : Nat → Prop} {k : Int} (hk : 0 ≤ k)

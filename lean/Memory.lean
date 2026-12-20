@@ -985,6 +985,37 @@ theorem Slice.at_ne_new {s : Slice α} {n : Nat} (h : s.id < n) (k i : Nat) :
   intro h'
   omega
 
+-- A result that keeps the backing of an argument with capacity, or that is
+-- owned, is owned once the argument is: a call keeps the shares of every
+-- existing object and allocates at or above its entry identity.
+theorem Slice.owned_of_preserved {w₀ w₁ w₂ : World} {s r : Slice α} {region : Loc → Prop}
+    (hs : s.owned w₀ w₁) (hp : Slice.preserved w₁ w₂ s r) (hn : w₀.next ≤ w₁.next)
+    (hf : Frame region w₁ w₂) (hv : w₁.valid) (hc : 0 < r.capacity) : r.owned w₀ w₂ := by
+  rcases hp with ⟨hId, hOff, hCap⟩ | hr
+  · rcases hs with hNil | ⟨hle, hfull⟩
+    · have := s.fits.2.2 hNil
+      omega
+    · have hAt : ∀ i, r.at i = s.at i := fun i => by simp only [Slice.at, hId, hOff]
+      refine Or.inr ⟨hId ▸ hle, fun i hi => ?_⟩
+      rw [hAt]
+      exact Frame.keeps_full hf hv (hfull i (hCap ▸ hi))
+  · rcases hr with hNil | ⟨hle, hfull⟩
+    · exact Or.inl hNil
+    · exact Or.inr ⟨Nat.le_trans hn hle, hfull⟩
+
+-- An owned slice stays owned across a later call.
+theorem Slice.owned_frame {w₀ w₁ w₂ : World} {s : Slice α} {region : Loc → Prop}
+    (hs : s.owned w₀ w₁) (hf : Frame region w₁ w₂) (hv : w₁.valid) : s.owned w₀ w₂ := by
+  rcases hs with hNil | ⟨hle, hfull⟩
+  · exact Or.inl hNil
+  · exact Or.inr ⟨hle, fun i hi => Frame.keeps_full hf hv (hfull i hi)⟩
+
+-- A result with a capacity other than its argument's does not keep the
+-- argument's backing.
+theorem Slice.preserved_owned {w w' : World} {s r : Slice α}
+    (hp : Slice.preserved w w' s r) (hc : r.capacity ≠ s.capacity) : r.owned w w' :=
+  hp.resolve_left fun h => hc h.2.2
+
 -- Discharge `id < next` and `¬ region l` for a position of a slice.
 macro "go_mem_outside" : tactic => `(tactic| first
   | omega
@@ -1337,6 +1368,74 @@ partial def slicePositions (e : Lean.Expr) (acc : Array Lean.Expr) : Array Lean.
   | .letE _ t v b _ => slicePositions b (slicePositions v (slicePositions t acc))
   | _ => acc
 
+-- Note each conjunct of a fact separately.
+partial def noteConjuncts (g : MVarId) (p : Lean.Expr) : MetaM MVarId := g.withContext do
+  let t := (← instantiateMVars (← inferType p)).consumeMData
+  if t.isAppOfArity ``And 2 then
+    let g ← noteConjuncts g (← mkAppM ``And.left #[p])
+    noteConjuncts g (← mkAppM ``And.right #[p])
+  else
+    return (← g.note `inst p).2
+
+-- Instantiate each bounded fact `∀ i, i < n → P i` at the indices of the
+-- positions the target names, where `omega` shows the bound, and note the
+-- conjuncts of `P k`.
+elab "go_mem_instances" : tactic => withMainContext do
+  let target ← instantiateMVars (← getMainTarget)
+  let indices := (slicePositions target #[]).map (·.getArg! 2)
+  if indices.isEmpty then throwError "no positions in the target"
+  let mut goal ← getMainGoal
+  for h in ← userDecls do
+    let .forallE _ dom body _ := (← instantiateMVars h.type).consumeMData | continue
+    unless dom.consumeMData.isConstOf ``Nat do continue
+    for k in indices do
+      let .forallE _ premise _ _ := body.instantiate1 k | continue
+      if premise.hasLooseBVars then continue
+      let bound ← mkFreshExprMVar premise
+      let closed ← try
+          let rest ← Lean.Elab.Tactic.run bound.mvarId! (evalTactic (← `(tactic| omega)))
+          pure rest.isEmpty
+        catch _ => pure false
+      unless closed do continue
+      goal ← noteConjuncts goal (mkApp2 (.fvar h.fvarId) k bound)
+  replaceMainGoal [goal]
+
+-- Simplify index conversions `(word i).toInt.toNat` in the facts that still
+-- contain one, using the bound of a quantified index. Other facts keep
+-- their form: closing steps match borrow facts as stated.
+elab "go_mem_word_indices" : tactic => withMainContext do
+  let mut names : Array Ident := #[]
+  for h in ← userDecls do
+    let t ← instantiateMVars h.type
+    unless (t.find? fun e => e.isAppOfArity ``BitVec.toInt 2
+      && (e.getArg! 1).isAppOfArity ``GV.word 1).isSome do continue
+    let name ← h.fvarId.getUserName
+    let id := mkIdent (← if name.hasMacroScopes then do
+      let fresh ← mkFreshUserName `indexed
+      replaceMainGoal [← (← getMainGoal).rename h.fvarId fresh]
+      pure fresh else pure name)
+    names := names.push id
+  if names.isEmpty then throwError "no index conversions"
+  withMainContext do evalTactic (← `(tactic|
+    simp (config := { contextual := true }) (disch := omega) only [GV.signed_word,
+      Int.bmod_eq_of_le, Int.toNat_natCast, Int.natCast_nonneg, true_and, and_true] at $names*))
+
+-- Rewrite everywhere with each length a hypothesis fixes to a numeral.
+elab "go_mem_sizes" : tactic => withMainContext do
+  let mut lemmas : Array (Lean.TSyntax `Lean.Parser.Tactic.simpLemma) := #[]
+  for h in ← userDecls do
+    let t := (← instantiateMVars h.type).consumeMData
+    unless t.isAppOfArity ``Eq 3 && (t.getArg! 1).isAppOfArity ``Slice.size 2
+      && (t.getArg! 2).nat?.isSome do continue
+    let name ← h.fvarId.getUserName
+    let id := mkIdent (← if name.hasMacroScopes then do
+      let fresh ← mkFreshUserName `size
+      replaceMainGoal [← (← getMainGoal).rename h.fvarId fresh]
+      pure fresh else pure name)
+    lemmas := lemmas.push (← `(Lean.Parser.Tactic.simpLemma| $id:ident))
+  if lemmas.isEmpty then throwError "no numeral lengths"
+  withMainContext do evalTactic (← `(tactic| simp only [$lemmas,*] at *))
+
 -- Two different stored values place their reads at different positions:
 -- from `¬ f (s.at i) = c` and `f (s.at j) = c` record `i ≠ j`.
 elab "go_mem_distinct" : tactic => withMainContext do
@@ -1399,57 +1498,88 @@ elab "go_mem_bounds" : tactic => liftMetaTactic1 fun g => g.withContext do
   return goal
 
 
--- Split each preserved result into the case that keeps the argument's
--- backing and the owned case, and each owned result
--- `s.nil = true ∨ (w.next ≤ s.id ∧ ...)` into its empty and its new case.
--- A kept or empty backing often contradicts a known length. A new result
--- with capacity is not a later allocation, so conditions on the allocated
--- identity reduce.
+-- Use a folded ownership fact where one of its cases is impossible, without
+-- multiplying goals. A preserved result `Slice.preserved w w' s r` whose
+-- kept case contradicts a known length is owned. An owned result
+-- `Slice.owned w w' s` whose empty case contradicts a known length is new:
+-- it lies at or above `w.next`, exists in `w'` and the caller holds each of
+-- its slots, so conditions on later allocations reduce. When both cases stay
+-- possible, the fact stays folded for the lemmas `Slice.owned_of_preserved`
+-- and `Slice.owned_frame`.
 elab "go_mem_owned" : tactic => withMainContext do
-  for d in ← userDecls do
+  let decls ← userDecls
+  -- Facts that an earlier step derived from an owned slice.
+  let derived (s : Lean.Expr) : MetaM Bool := decls.anyM fun h => do
+    let t := (← instantiateMVars h.type).consumeMData
+    return (t.isAppOfArity ``LE.le 4 && (t.getArg! 3).consumeMData.isAppOfArity ``Slice.id 2
+        && (t.getArg! 3).consumeMData.getArg! 1 == s)
+      || (t.isAppOfArity ``Eq 3 && (t.getArg! 1).isAppOfArity ``Slice.nil 2
+        && (t.getArg! 1).getArg! 1 == s)
+  let contradiction ← `(tactic| (
+    exfalso
+    try simp (disch := omega) only [GV.Automation.wordInj, GV.Automation.wordLit, GV.Automation.wordAddLit,
+      GV.Mem.Slice.default_capacity, GV.Mem.Slice.default_size, GV.Mem.Slice.default_nil,
+      GV.Mem.Slice.default_offset] at *
+    omega))
+  for d in decls do
     let t := (← instantiateMVars d.type).consumeMData
-    unless t.isAppOfArity ``Or 2 do continue
-    let l := (t.getArg! 0).consumeMData
-    -- A preserved result keeps the backing of an argument or is owned.
-    if l.isAppOfArity ``And 2 && (l.getArg! 0).consumeMData.isAppOfArity ``Eq 3
-        && ((l.getArg! 0).consumeMData.getArg! 1).isAppOfArity ``Slice.id 2 then
+    if t.isAppOfArity ``Slice.preserved 5 then
+      let r := t.getArg! 4
+      let s := t.getArg! 3
+      let saved ← saveState
+      let ok ← withMainContext do
+        let rs ← Lean.Elab.Term.exprToSyntax r
+        let ss ← Lean.Elab.Term.exprToSyntax s
+        try
+          evalTactic (← `(tactic| have : GV.Mem.Slice.capacity $rs ≠ GV.Mem.Slice.capacity $ss := by
+            intro same; $contradiction:tactic))
+          pure true
+        catch _ => pure false
+      unless ok do
+        saved.restore
+        continue
       let rest := (← getUnsolvedGoals).drop 1
-      let kept := mkIdent (← mkFreshUserName `kept)
-      let (_, g) ← (← getMainGoal).note kept.getId (.fvar d.fvarId)
-      setGoals [← g.clear d.fvarId]
-      evalTactic (← `(tactic| rcases $kept:ident with ⟨_, _, _⟩ | _))
-      let [same, other] ← getUnsolvedGoals | throwError "go_mem_owned: unexpected cases"
-      setGoals [same]
-      evalTactic (← `(tactic|
-        try (exfalso; simp (disch := omega) only [GV.Automation.wordInj] at *; omega)))
-      setGoals ((← getUnsolvedGoals) ++ [other] ++ rest)
+      let owned ← withMainContext do
+        let some hne := (← getLCtx).lastDecl | throwError "go_mem_owned: missing fact"
+        mkAppM ``Slice.preserved_owned #[.fvar d.fvarId, .fvar hne.fvarId]
+      let g ← getMainGoal
+      let (_, g) ← g.note (← mkFreshUserName `owned) owned
+      setGoals ((← g.clear d.fvarId) :: rest)
       return
-    unless l.isAppOfArity ``Eq 3 && (l.getArg! 1).isAppOfArity ``Slice.nil 2 do continue
-    for v in ← userDecls do
+    unless t.isAppOfArity ``Slice.owned 4 do continue
+    let slice := t.getArg! 3
+    if ← derived slice then continue
+    for v in decls do
       unless (← instantiateMVars v.type).consumeMData.isAppOfArity ``World.valid 1 do continue
       let some proof ← observing? (mkAppM ``Slice.owned_cases #[.fvar v.fvarId, .fvar d.fvarId])
         | continue
-      let slice ← Lean.Elab.Term.exprToSyntax ((l.getArg! 1).getArg! 1)
-      let owned := mkIdent (← mkFreshUserName `owned)
+      let saved ← saveState
+      let sliceStx ← Lean.Elab.Term.exprToSyntax slice
+      let cases := mkIdent (← mkFreshUserName `cases)
       let rest := (← getUnsolvedGoals).drop 1
-      let (_, g) ← (← getMainGoal).note owned.getId proof
-      setGoals [← g.clear d.fvarId]
-      evalTactic (← `(tactic| rcases $owned:ident with ⟨_, _, _⟩ | ⟨_, held, _, _⟩))
+      let (_, g) ← (← getMainGoal).note cases.getId proof
+      setGoals [g]
+      evalTactic (← `(tactic| rcases $cases:ident with ⟨_, _, _⟩ | ⟨_, held, _, _⟩))
       let [empty, new] ← getUnsolvedGoals | throwError "go_mem_owned: unexpected cases"
       setGoals [empty]
-      evalTactic (← `(tactic|
-        try (exfalso; simp (disch := omega) only [GV.Automation.wordInj] at *; omega)))
+      evalTactic (← `(tactic| try $contradiction:tactic))
       let empty ← getUnsolvedGoals
       setGoals [new]
-      evalTactic (← `(tactic| try simp (disch := omega) only [GV.Automation.wordInj] at *))
-      evalTactic (← `(tactic| try (
-        have capacity : 0 < GV.Mem.Slice.capacity $slice := by omega
-        have held := held capacity
-        simp only [Nat.ne_of_lt held, (Nat.ne_of_lt held).symm, GV.Mem.Slice.at_ne_new held,
-          ite_false, ↓reduceIte] at *)))
+      evalTactic (← `(tactic| try $contradiction:tactic))
+      let new ← getUnsolvedGoals
+      if !empty.isEmpty && !new.isEmpty then
+        saved.restore
+        break
+      setGoals new
+      unless new.isEmpty do
+        evalTactic (← `(tactic| try (
+          have capacity : 0 < GV.Mem.Slice.capacity $sliceStx := by omega
+          have held := held capacity
+          simp only [Nat.ne_of_lt held, (Nat.ne_of_lt held).symm, GV.Mem.Slice.at_ne_new held,
+            ite_false, ↓reduceIte] at *)))
       setGoals (empty ++ (← getUnsolvedGoals) ++ rest)
       return
-  throwError "no preserved or owned result"
+  throwError "no ownership fact with an impossible case"
 
 -- Revert the latest natural index `i` with a bound `i < n` on natural
 -- numbers, as the heap model states loop positions.
@@ -1565,11 +1695,15 @@ macro "go_mem_prepare " prog:term : tactic => `(tactic| (
   simp [GV.claim, GV.safe, GV.eval, -Prod.forall, GV.lift1, GV.lift2, GV.safe_both, GV.eval_both,
     GV.safe_either, GV.eval_either, GV.Mem.read, GV.Mem.elements, GV.Mem.indices, GV.allPred,
     GV.Mem.element, GV.Mem.InRegion, GV.Mem.Mem.dec_enc, GV.Mem.loadField, GV.Mem.load,
-    GV.Mem.Ref.slot, GV.Mem.Ref.get, GV.Mem.loadAll, GV.Mem.lookup, GV.Mem.Dict.length, GV.Mem.Slice.owned,
-    GV.Mem.Slice.preserved, GV.Mem.Dict.slot, GV.Mem.Dict.region, GV.concat, GV.byteAt,
+    GV.Mem.Ref.slot, GV.Mem.Ref.get, GV.Mem.loadAll, GV.Mem.lookup, GV.Mem.Dict.length,
+    GV.Mem.Dict.slot, GV.Mem.Dict.region, GV.concat, GV.byteAt,
     GV.Mem.appendCmd,
     GV.Automation.maxSigned, GV.Automation.toNatMax]
   go_mem_split
+  -- Ownership stays folded in hypotheses, so a call result costs one line
+  -- until a step needs a case. A target states what to prove.
+  all_goals try with_reducible assumption
+  all_goals try (simp only [GV.Mem.Slice.owned, GV.Mem.Slice.preserved]; try simp [-Prod.forall])
   -- A loop carries the written view; its invariant says it is the input.
   all_goals try (repeat go_mem_region_or)
   all_goals try go_mem_regions
@@ -1588,6 +1722,10 @@ macro "go_mem_prepare " prog:term : tactic => `(tactic| (
   -- that its reads convert through `word`.
   all_goals try simp (config := { contextual := true }) (disch := omega) only [GV.signed_word,
     Int.bmod_eq_of_le, Int.toNat_natCast, Int.natCast_nonneg, true_and, and_true] at *
+  -- A length compared with a literal or with another length plus a literal.
+  all_goals try simp (disch := omega) only [GV.Automation.wordInj, GV.Automation.wordLit,
+    GV.Automation.wordAddLit] at *
+  all_goals try go_mem_sizes
   all_goals try simp (disch := omega) only [GV.Mem.freshSlice_id, GV.Mem.freshSlice_offset,
     GV.Mem.freshSlice_size, GV.Mem.freshSlice_capacity, GV.Mem.freshSlice_nil,
     GV.Mem.freshSlice_at, GV.Mem.word_toInt_toNat, GV.Mem.natCast_add_one_toNat,
@@ -1596,13 +1734,13 @@ macro "go_mem_prepare " prog:term : tactic => `(tactic| (
     GV.Mem.World.alloc_heap, ite_true, ↓reduceIte, not_true_eq_false, false_implies, implies_true,
     Nat.le_refl, Nat.lt_irrefl, and_true, true_and, or_true, true_or, GV.Mem.zeros_apply,
     GV.Mem.Mem.dec_enc] at *
-  -- Results the caller holds alone are empty or new.
+  -- Use an ownership fact where a known length rules out one of its cases.
   all_goals try (repeat' go_mem_owned)
   all_goals try simp (disch := omega) only [GV.Mem.subslice_at, GV.Mem.subslice_size,
     GV.Mem.subslice_capacity, GV.Mem.subslice_id, GV.Mem.Slice.region_view, GV.eval,
     BitVec.reduceToInt, Int.reduceToNat, Nat.reduceAdd, Nat.add_zero, GV.Mem.Slice.at_eq_at,
     Nat.reduceEqDiff, ite_true, ite_false, ↓reduceIte, GV.Mem.Mem.dec_enc,
-    GV.Mem.Slice.region_at] at *
+    GV.Mem.Slice.region_at, GV.Mem.Slice.at_fst] at *
   all_goals try go_mem_frames
   all_goals try (subst_vars; with_reducible assumption)
   all_goals try (
@@ -1612,6 +1750,7 @@ macro "go_mem_prepare " prog:term : tactic => `(tactic| (
     clear frame)
   -- Splitting can bring new counter bounds into scope.
   all_goals try simp (disch := omega) only [GV.signed_word, Int.bmod_eq_of_le] at *
+  all_goals try go_mem_word_indices
   all_goals try with_reducible assumption
   all_goals try go_mem_distinct
   all_goals try go_mem_unpack
@@ -1672,6 +1811,27 @@ macro "go_mem_finish" : tactic => `(tactic| (
     | (exact GV.Mem.Frame.keeps_full ‹_› valid (refWhole ‹_› _))
     -- A value after calls: rewrite with the callees' postconditions.
     | (go_mem_values; done)
+    -- Ownership passes through a call that keeps an owned argument's
+    -- backing or returns a new result, and through later calls.
+    | (refine GV.Mem.Slice.owned_of_preserved (hp := ‹_›) ?_ ?_ ‹_› ?_ (by omega)
+       -- The argument is owned, or allocated after the start.
+       · first
+           | with_reducible assumption
+           | (simp [GV.Mem.Slice.owned, GV.Mem.freshSlice_id, GV.Mem.freshSlice_capacity,
+               GV.Mem.freshSlice_at, GV.Mem.World.alloc_full]; done)
+       · first
+           | (apply GV.Mem.Frame.next_le; assumption)
+           | (simp [GV.Mem.World.write, GV.Mem.World.alloc]; done)
+       · repeat first | assumption | apply GV.Mem.valid_write | apply GV.Mem.valid_alloc)
+    | (exact GV.Mem.Slice.owned_frame ‹_› ‹_› ‹_›)
+    | (apply GV.Mem.Frame.next_le; assumption)
+    -- A new result's facts, as an owned target with a known non-nil slice states them.
+    | (refine ⟨?_, ?_⟩ <;> with_reducible assumption)
+    -- A bounded fact at a position the goal names.
+    | (go_mem_instances
+       try simp only [Int.natCast_zero, Int.le_refl, Int.reduceLE, Int.reduceLT, ↓reduceIte,
+         GV.Mem.Mem.dec_enc] at *
+       first | with_reducible assumption | omega)
     -- An allocated buffer keeps its shares across a call, including after stores.
     | (refine GV.Mem.Frame.keeps_full ‹_› ?_ ?_
        · repeat first | assumption | apply GV.Mem.valid_write | apply GV.Mem.valid_alloc

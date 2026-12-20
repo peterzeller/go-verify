@@ -113,6 +113,8 @@ Use `--generate` after editing Go sources, contracts or the translator. A librar
 - `MVarId.note`, `rename` and `clear` assign the old goal. Read the remaining goals before calling them, or a sibling goal is lost and the kernel reports `declaration has metavariables`.
 - `repeat tac` continues only on the first resulting goal. Use `repeat' tac` to reach every subgoal of a split.
 - Names written inside a syntax quotation are hygienic. To refer to a hypothesis created by the meta code, quote `mkIdent` of its name. A `·` bullet must close its goal. To keep partial progress per branch, run the branch steps on each goal with `setGoals`.
+- Keep definitions such as `Slice.owned` folded in hypotheses and prove lemmas over the folded form. Unfolding a disjunction and splitting it in every goal multiplies goals and context. Split only where a known fact rules out a case, and save the state to undo a split that leaves both cases.
+- `simp ... at *` with `contextual := true` also rewrites borrow facts such as `view` that closing steps match by form. Restrict such a step to the hypotheses that need it, as `go_mem_word_indices` does.
 - A result of `check` also depends on the proofs of the callees. `checker.proveAutomatic` in the tests checks only the function's own proof. Use it to guard automation while a callee proof is open.
 
 To investigate a slow proof, pass `--profile` before the generated directory and feed the saved theorem to the probe. See [profiling a proof](../../../docs/implementation.md#profiling-a-proof). Compare elapsed times without the profiler and check the final result with the normal audit.

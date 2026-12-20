@@ -18,16 +18,13 @@ Close a proof with general automation steps over typed goals first. Use short ma
 | --- | --- |
 | `root/scanTokens` | The value-model proof was not ported, and extern contracts are not linked. |
 | `tokenstream/assemble` | The value-model proof of the test loop was not ported. |
-| `allocation/Collect` | Go_mem_quick does not carry the buffer invariant across growth. |
+| `allocation/Collect` | Go_mem_quick does not split the loop step into old positions and the appended one. |
 | `flow/Contains` | Go_mem_quick does not close the early exit of the loop. |
 | `flow/Find` | Go_mem_quick does not close the break path of the loop. |
 | `flow/Repeat` | Go_mem_quick does not close the loop over a growing result. |
 | `helper/Min` | Go_mem_quick does not combine the helper's postcondition with the measure. |
-| `ownership/Collect` | Go_mem_quick does not carry the owned buffer across Push. |
-| `ownership/Pair` | Go_mem_owned does not carry an owned result across a second Push. |
+| `ownership/Collect` | Go_mem_quick does not split the loop step into old positions and the appended one. |
 | `ownership/Reset` | Its own proof closes, but it depends on the open proof of `Collect`. |
-| `ownership/Reuse` | Go_mem_owned does not rewrite positions of a result that keeps its argument's backing. |
-| `values/FirstPoint` | Go_mem_quick does not instantiate the higher-order predicate. |
 | `values/MoveAll` | Go_mem_quick does not close the per-element update invariant. |
 | `docs/Replace` | The worked proof in the style guide still uses value-model steps. |
 
@@ -39,7 +36,7 @@ Close a proof with general automation steps over typed goals first. Use short ma
 
 ## Follow-ups
 
-1. Extend `go_mem_owned` to `Pair` and `Reuse`. It now splits preserved and owned results. `Reset`'s own proof closes and waits only on `Collect`. The two remaining proofs still need three steps. First, an owned result must stay owned across a later call. Second, sizes stated as `word n + 1#64` must normalize. Third, in the case that keeps the argument's backing, positions must be rewritten through the identity and offset equalities. A general step could also decide `l.1 = w.next` for any location with a positive share in a valid world, not only for owned results.
+1. Close the loop step of `Collect` in `allocation` and `ownership`. Each leaves two goals about an index below the new length: it is an old position, covered by the invariant, or the appended one. A general step should split that index and carry the input's values across `Push` through its frame. `Reset` closes on its own and waits only on `ownership/Collect`.
 2. Link the library specifications to calls as extern contracts on `GV.Mem`, and port `scanTokens`.
 3. Supply a loop contract for `modulePart` and more explicit footprints for the verifier's own functions.
 4. Add type invariants to `GV.Mem`. They are parsed and type-checked now, but no proof uses them.
