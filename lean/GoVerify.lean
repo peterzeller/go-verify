@@ -765,6 +765,15 @@ theorem extendedCounterMax {Q : Nat → Prop} {c k : Int} (hk : 0 ≤ k)
     exact hIndex ▸ hLast
   · exact hBefore i (by omega)
 
+-- The same step over natural positions, as the heap model states them.
+theorem extendedCounterNatMax {Q : Nat → Prop} {c k : Nat}
+    (hBefore : ∀ j : Nat, j < max c k → Q j) (hLast : Q k) :
+    ∀ i : Nat, i < max c (k + 1) → Q i := by
+  intro i hi
+  by_cases h : i = k
+  · exact h ▸ hLast
+  · exact hBefore i (by omega)
+
 -- A bound that admits only the first position.
 theorem onlyFirst {Q : Nat → Prop} (h : Q 0) : ∀ i : Nat, (i : Int) < max 1 0 → Q i := by
   intro i hi

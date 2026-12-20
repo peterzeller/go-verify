@@ -532,3 +532,203 @@ theorem total (p : Program A B)
   exact .done trivial ⟨hPost, hF.ofRegion, hV⟩
 
 end GV.Mem
+
+/-! ## Automation
+
+`go_mem_quick` proves `TotalCorrect` for read-only programs with directed
+steps only: no `grind` and no open-ended search. Goals it cannot close are
+left open for an explicit proof. -/
+
+namespace GV.Mem
+
+theorem Frame.heap_object {region : Loc → Prop} {start w : World}
+    (h : Frame (InRegion region start) start w) {id : Nat} (hId : id < start.next)
+    (out : ∀ j, ¬ region (id, j)) (j : Nat) : w.heap (id, j) = start.heap (id, j) :=
+  (h.2.2.2 (id, j) hId).2 (fun hIn => hIn.elim (out j) (fun hFresh => absurd hId (Nat.not_lt_of_le hFresh)))
+
+theorem Frame.own_object {region : Loc → Prop} {start w : World}
+    (h : Frame (InRegion region start) start w) {id : Nat} (hId : id < start.next)
+    (j : Nat) : w.own (id, j) = start.own (id, j) :=
+  (h.2.2.2 (id, j) hId).1
+
+theorem Slice.reads_whole {s : Slice α} {w : World}
+    (h : ∀ l, Slice.region s 0 s.size l → 0 < w.own l) : ∀ i, i < s.size → 0 < w.own (s.at i) := by
+  intro i hi
+  have hNil : s.nil = false := by
+    cases hn : s.nil
+    · rfl
+    · have := s.fits.2.2 hn; have := s.fits.1; omega
+  exact h _ ⟨hNil, rfl, by simp [Slice.at], by simp [Slice.at]; omega⟩
+
+-- A nonempty slice with a read share belongs to an existing object.
+theorem Slice.exists_of_share {s : Slice α} {w : World} (hValid : w.valid)
+    (h : ∀ i, i < s.size → 0 < w.own (s.at i)) (hPos : 0 < s.size) : s.id < w.next :=
+  World.held hValid (h 0 hPos)
+
+open Lean Meta Elab Tactic
+
+private def userDecls : MetaM (List LocalDecl) := do
+  return (← getLCtx).decls.toList.filterMap id |>.filter (!·.isImplementationDetail)
+
+-- Turn each whole-slice read borrow into `∀ i, i < s.size → 0 < w.own (s.at i)`.
+partial def sharesOf (g : MVarId) (h : Lean.Expr) : MetaM MVarId := do
+  let t := (← instantiateMVars (← inferType h)).consumeMData
+  if t.isAppOfArity ``And 2 then
+    let g ← sharesOf g (← mkAppM ``And.left #[h])
+    return ← sharesOf g (← mkAppM ``And.right #[h])
+  try
+    let proof ← mkAppM ``Slice.reads_whole #[h]
+    return (← g.note `share proof).2
+  catch _ => return g
+
+elab "go_mem_shares " h:ident : tactic => liftMetaTactic1 fun g => g.withContext do
+  let some d := (← getLCtx).findFromUserName? h.getId | failure
+  sharesOf g (.fvar d.fvarId)
+
+-- Name the latest frame `frame`, and record that each nonempty slice with a
+-- read share belongs to an object that exists in the frame's entry world.
+elab "go_mem_frame" : tactic => liftMetaTactic1 fun g => g.withContext do
+  let decls ← userDecls
+  let some hF := decls.reverse.find? (fun d => d.type.consumeMData.isAppOfArity ``Frame 3) | failure
+  let start := (← instantiateMVars hF.type).consumeMData.getArg! 1
+  let some v ← decls.findM? (fun d => do
+      let dt := (← instantiateMVars d.type).consumeMData
+      if dt.isAppOfArity ``World.valid 1 then isDefEq dt.appArg! start else return false) | failure
+  let (_, g) ← g.note `frame (.fvar hF.fvarId)
+  let mut goal := g
+  for s in decls do
+    let st := (← instantiateMVars s.type).consumeMData
+    let .forallE _ _ (.forallE _ lt _ _) _ := st | continue
+    unless lt.isAppOfArity ``LT.lt 4 do continue
+    let sz := lt.getArg! 3
+    unless sz.isAppOfArity ``Slice.size 2 && !sz.hasLooseBVars do continue
+    let pos ← mkAppM ``LT.lt #[mkNatLit 0, sz]
+    let some hp ← decls.findM? (fun d => withReducible (isDefEq d.type pos)) | continue
+    try
+      let hId ← mkAppM ``Slice.exists_of_share #[.fvar v.fvarId, .fvar s.fvarId, .fvar hp.fvarId]
+      goal := (← goal.note `exists hId).2
+    catch _ => continue
+  return goal
+
+namespace Tactics
+open Lean Meta Elab Tactic in
+-- Apply a hypothesis whose conclusion matches the goal reducibly, and
+-- close every premise with omega. No exfalso and no symmetry.
+elab "go_apply_omega" : tactic => withMainContext do
+  let g ← getMainGoal
+  let target ← instantiateMVars (← g.getType)
+  for h in (← getLCtx).decls.toList.reverse.filterMap id do
+    if h.isImplementationDetail then continue
+    let t ← instantiateMVars h.type
+    unless t.isForall do continue
+    let saved ← saveState
+    try
+      let (_, _, concl) ← withReducible (forallMetaTelescopeReducing t)
+      unless ← withReducible (isDefEq concl target) do
+        saved.restore
+        continue
+      saved.restore
+      let gs ← withReducible (g.apply (.fvar h.fvarId))
+      setGoals gs
+      for sub in gs do
+        setGoals [sub]
+        evalTactic (← `(tactic| omega))
+      setGoals []
+      return
+    catch _ =>
+      saved.restore
+  throwError "go_apply_omega: no hypothesis applies"
+-- Split conjunctions and introduce binders that appear literally in the
+-- goal, without unfolding definitions.
+partial def splitGoal (g : MVarId) : MetaM (List MVarId) := do
+  let t := (← instantiateMVars (← g.getType)).consumeMData
+  if t.isAppOfArity ``And 2 then
+    let [l, r] ← g.apply (mkConst ``And.intro) | return [g]
+    return (← splitGoal l) ++ (← splitGoal r)
+  if t.isForall then
+    let (_, g) ← g.intro1
+    return ← splitGoal g
+  return [g]
+
+elab "go_mem_split" : tactic => do
+  let gs ← getGoals
+  let mut out := []
+  for g in gs do
+    out := out ++ (← splitGoal g)
+  setGoals out
+
+-- State `s.fits` for every slice whose size occurs in scope.
+elab "go_mem_bounds" : tactic => liftMetaTactic1 fun g => g.withContext do
+  let slices ← IO.mkRef ({} : Lean.ExprSet)
+  let collect (e : Lean.Expr) := e.forEach fun t => do
+    if t.isAppOfArity ``Slice.size 2 && !t.hasLooseBVars then
+      slices.modify (·.insert t.appArg!)
+  collect (← g.getType)
+  for h in ← getLCtx do
+    unless h.isImplementationDetail do collect h.type
+  let mut goal := g
+  for s in ← slices.get do
+    let proof ← mkAppM ``Slice.fits #[s]
+    let fact ← inferType proof
+    unless (← getLCtx).any fun h => h.type == fact do
+      goal := (← goal.note `fits proof).2
+  return goal
+
+
+-- Revert the latest natural index `i` with a bound `i < n` on natural
+-- numbers, as the heap model states loop positions.
+elab "go_mem_revert_index" : tactic => liftMetaTactic1 fun g => g.withContext do
+  for h in (← getLCtx).decls.toList.reverse.filterMap id do
+    if h.isImplementationDetail then continue
+    let t := (← instantiateMVars h.type).consumeMData
+    unless t.isAppOfArity ``LT.lt 4 do continue
+    unless (t.getArg! 0).consumeMData.isConstOf ``Nat do continue
+    let x := (t.getArg! 2).consumeMData
+    unless x.isFVar do continue
+    let (_, goal) ← g.revert #[x.fvarId!]
+    return goal
+  failure
+
+end Tactics
+end GV.Mem
+
+open GV hiding Ref Slice Dict World Contract Calls Meets Program Cmd LoopResult Stack Finishes TotalCorrect vc sound Inv rangeLoop resume read lookup subslice checkRegion elements indices size_signed capacity_signed in
+
+set_option hygiene false in
+macro "go_mem_quick " prog:term : tactic => `(tactic| (
+  apply GV.Mem.total
+  intro w args o valid access deps
+  simp only [$prog:term, GV.Mem.rangeLoop, GV.Mem.vc, GV.Mem.Inv, GV.Mem.Contract.borrow,
+    or_false, or_imp, forall_and] at access deps ⊢
+  try simp only [deps, true_and, and_true]
+  clear deps
+  try simp only [go_helpers, GV.claim_both]
+  go_mem_shares access
+  clear access
+  simp [GV.claim, GV.safe, GV.eval, -Prod.forall, GV.lift1, GV.lift2, GV.safe_both, GV.eval_both,
+    GV.safe_either, GV.eval_either, GV.Mem.read, GV.Mem.elements, GV.Mem.indices, GV.allPred,
+    GV.Automation.maxSigned, GV.Automation.toNatMax]
+  go_mem_split
+  all_goals go_mem_bounds
+  all_goals try simp (disch := omega) only [GV.signed_word, Int.bmod_eq_of_le, Int.toNat_natCast] at *
+  all_goals try (
+    go_mem_frame
+    simp (disch := assumption) only [GV.Mem.Slice.at,
+      GV.Mem.Frame.heap_object frame (out := fun _ h => h), GV.Mem.Frame.own_object frame] at *
+    clear frame)
+  all_goals first
+    | omega
+    | go_apply_omega
+    | (refine ⟨_, ?_, rfl⟩; omega)
+    | (refine ⟨_, ?_, ‹_›⟩; omega)
+    | (go_revert_index
+       first
+       | with_reducible apply GV.Automation.extendedCounter
+       | with_reducible apply GV.Automation.extendedCounterMax
+       all_goals first | omega | (simp only [Int.toNat_natCast]; omega) | (intro j hj; go_instantiate; omega))
+    | (go_mem_revert_index
+       with_reducible apply GV.Automation.extendedCounterNatMax
+       all_goals first | omega | (intro j hj; go_instantiate; omega))
+    | (apply GV.Automation.indexPredicate; refine ⟨_, ?_, ‹_›⟩; omega)
+    | skip
+))
