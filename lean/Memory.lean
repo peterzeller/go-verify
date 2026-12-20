@@ -231,6 +231,20 @@ def Dict.update [Mem κ] [Mem α] [BEq κ] (w : World) (m : Dict κ α) (key : �
   .entries ((Mem.enc key, Mem.enc x) ::
     ((m.entries w).filter (fun p => !(p.1 == key))).map fun p => (Mem.enc p.1, Mem.enc p.2))
 
+-- Storing into a nil map panics, so the slot exists only for a non-nil map.
+def Dict.slot (m : Dict κ α) : Expr Loc := .guard (m.nil = false) m.at
+
+-- The entries after a store, read back in the written world.
+@[simp] theorem Dict.entries_update [Mem κ] [Mem α] [BEq κ] {w : World} {m : Dict κ α}
+    {key : κ} {x : α} (h : m.nil = false) :
+    m.entries (w.write m.at (m.update w key x)) =
+      (key, x) :: (m.entries w).filter (fun p => !(p.1 == key)) := by
+  simp only [Dict.entries, Dict.update, World.write, h, if_true, Bool.false_eq_true, if_false,
+    List.map_cons, Mem.dec_enc, List.map_map]
+  have hId : ((fun p => (Mem.dec p.1, Mem.dec p.2)) ∘ fun p : κ × α => (Mem.enc p.1, Mem.enc p.2)) = _root_.id := by
+    funext p; simp only [Function.comp_apply, Mem.dec_enc, _root_.id]
+  rw [hId, List.map_id]
+
 def read [Mem α] (w : World) (s : Slice α) (i : Int) : Expr α :=
   .guard (0 ≤ i ∧ i.toNat < s.size ∧ 0 < w.own (s.at i.toNat))
     (Mem.dec (w.heap (s.at i.toNat)))
@@ -1225,7 +1239,7 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
     GV.safe_either, GV.eval_either, GV.Mem.read, GV.Mem.elements, GV.Mem.indices, GV.allPred,
     GV.Mem.element, GV.Mem.InRegion, GV.Mem.Mem.dec_enc, GV.Mem.loadField, GV.Mem.load,
     GV.Mem.Ref.slot, GV.Mem.Ref.get, GV.Mem.loadAll, GV.Mem.lookup, GV.Mem.Slice.owned,
-    GV.Mem.Slice.preserved,
+    GV.Mem.Slice.preserved, GV.Mem.Dict.slot, GV.Mem.Dict.region,
     GV.Mem.appendCmd,
     GV.Automation.maxSigned, GV.Automation.toNatMax]
   go_mem_split
@@ -1274,6 +1288,15 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
     | (exact refShare ‹_› _)
     | (intro _ _; exact refShare ‹_› _)
     | (exact GV.Mem.Dict.nil_or mapShare)
+    | (exact mapShare ‹_›)
+    | (exact Or.inr (mapShare ‹_›).1)
+    -- A lookup after a store finds the stored entry first.
+    | (simp (disch := assumption) only [GV.Mem.Dict.entries_update, List.find?_cons, beq_self_eq_true,
+        ↓reduceIte, cond_true]; done)
+    | (simp (disch := assumption) only [GV.Mem.Dict.entries_update, List.find?_cons, beq_self_eq_true,
+        ↓reduceIte, cond_true]
+       split
+       all_goals first | (left; rfl) | (right; rfl))
     | (exact refWhole ‹_› _)
     | (exact GV.Mem.Frame.keeps_own ‹_› valid (refShare ‹_› _))
     | (exact GV.Mem.Frame.keeps_full ‹_› valid (refWhole ‹_› _))

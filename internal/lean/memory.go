@@ -313,8 +313,11 @@ func memStore(id ir.Local, x ir.StoreUpdate, view ir.Value, next term) term {
 	if key == nil {
 		return memPointerStore(id, x, view, next)
 	}
+	if _, ok := guard.Underlying(x.Root.Type).(*types.Map); ok {
+		return memMapStore(id, x, *key, view, next)
+	}
 	if _, ok := guard.Underlying(x.Root.Type).(*types.Slice); !ok {
-		memUnsupported("map stores")
+		memUnsupported("this store")
 	}
 	for _, v := range []ir.Value{x.Root, *key, x.Replacement, view} {
 		memValue(v)
@@ -322,6 +325,19 @@ func memStore(id ir.Local, x ir.StoreUpdate, view ir.Value, next term) term {
 	a, b := atom("x"), atom("y")
 	loc := bindValue(memData(x.Root), a, bindValue(memData(*key), b, app("element", a, asInt(b, key.Type))))
 	val := app("lift1", atom("Mem.enc"), memData(x.Replacement))
+	return app("Cmd.store", atWorld(loc), atWorld(val),
+		app("Cmd.bind", atWorld(memData(view)), lambda(local(id), next)))
+}
+
+// memMapStore replaces the entries of a non-nil map with its update.
+func memMapStore(id ir.Local, x ir.StoreUpdate, key ir.Value, view ir.Value, next term) term {
+	for _, v := range []ir.Value{x.Root, key, x.Replacement, view} {
+		memValue(v)
+	}
+	a, b, c := atom("x"), atom("y"), atom("z")
+	loc := bindValue(memData(x.Root), a, app("Dict.slot", a))
+	val := bindValue(memData(x.Root), a, bindValue(memData(key), b, bindValue(memData(x.Replacement), c,
+		pure(app("Dict.update", atom("w"), a, b, c)))))
 	return app("Cmd.store", atWorld(loc), atWorld(val),
 		app("Cmd.bind", atWorld(memData(view)), lambda(local(id), next)))
 }

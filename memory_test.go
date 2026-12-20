@@ -60,6 +60,9 @@ func TestMemoryPrograms(t *testing.T) {
 		{"allocation", "Singleton"},
 		{"allocation", "Push"},
 		{"ownership", "Push"},
+		// Map stores.
+		{"values", "Put"},
+		{"values", "Count"},
 	} {
 		t.Run(tc.name+"/"+tc.fn, func(t *testing.T) {
 			prove(t, "Mem_"+tc.name+"_"+strings.ReplaceAll(tc.fn, ".", "_"), fixture(t, tc.name), tc.fn)
@@ -259,6 +262,18 @@ func SetTwo(xs []int, v int) {
 		module := lean.MemModule(load(fixture(t, "ownership"), "").translate("Pair").program)
 		write(filepath.Join(dir, "Mem_owned_pair.lean"), module)
 		compile(dir, "Mem_owned_pair", unproved)
+	})
+	// A map store with a false postcondition, and one through a map the
+	// caller may only read, which the shared translator rejects.
+	t.Run("map_false_post", func(t *testing.T) {
+		src := fixture(t, "values")
+		edit(t, filepath.Join(src, "example.goverify"), "    ensures m[key] == value\n", "    ensures m[key] == value + 1\n")
+		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_put_post", src, "Put") })
+	})
+	t.Run("map_read_borrow", func(t *testing.T) {
+		src := fixture(t, "values")
+		edit(t, filepath.Join(src, "example.goverify"), "    requires m != nil\n    borrows write(m)\n    ensures has(m, key)\n", "    requires m != nil\n    borrows read(m)\n    ensures has(m, key)\n")
+		expect(t, unsupported, "requires borrows write", func() { prove(t, "Mem_put_read", src, "Put") })
 	})
 	// A store needs the write borrow, not only a read. The shared
 	// translator rejects this before Lean sees it.
