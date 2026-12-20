@@ -1584,7 +1584,10 @@ macro "go_mem_prepare " prog:term : tactic => `(tactic| (
   all_goals try go_mem_cases
   all_goals try subst_vars
   all_goals go_mem_bounds
-  all_goals try simp (disch := omega) only [GV.signed_word, Int.bmod_eq_of_le, Int.toNat_natCast] at *
+  -- Contextual: a quantified hypothesis `∀ i, i < s.size → ...` bounds the index
+  -- that its reads convert through `word`.
+  all_goals try simp (config := { contextual := true }) (disch := omega) only [GV.signed_word,
+    Int.bmod_eq_of_le, Int.toNat_natCast, Int.natCast_nonneg, true_and, and_true] at *
   all_goals try simp (disch := omega) only [GV.Mem.freshSlice_id, GV.Mem.freshSlice_offset,
     GV.Mem.freshSlice_size, GV.Mem.freshSlice_capacity, GV.Mem.freshSlice_nil,
     GV.Mem.freshSlice_at, GV.Mem.word_toInt_toNat, GV.Mem.natCast_add_one_toNat,
