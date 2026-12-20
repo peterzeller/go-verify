@@ -321,7 +321,9 @@ inductive Cmd : Type → Type 1 where
 
 structure Program (A B : Type) where
   spec : Contract A B
-  body : A → Cmd B
+  -- The body receives the entry world as a ghost value. Only loop
+  -- invariants read it, to state old contents.
+  body : World → A → Cmd B
   deps : Calls → Prop := fun _ => True
 
 inductive Stack : Type → Type 1 where
@@ -368,7 +370,7 @@ inductive Finishes (o : Calls) : {α : Type} → World → Cmd α → Stack α �
 def TotalCorrect (p : Program A B) :=
   ∀ w a o, w.valid → p.spec.borrow w a → p.deps o →
     safe (p.spec.pre w a) ∧ (eval (p.spec.pre w a) = true →
-      Finishes o w (p.body a) (.halt (fun r w' =>
+      Finishes o w (p.body w a) (.halt (fun r w' =>
         claim (p.spec.post w a r w') ∧ Frame (p.spec.writes w a) w w' ∧ w'.valid)))
 
 /-! ## Verification conditions -/
@@ -527,12 +529,12 @@ theorem sound (o : Calls) (region : Loc → Prop) (start : World) {α : Type} (c
 theorem total (p : Program A B)
     (h : ∀ w a o, w.valid → p.spec.borrow w a → p.deps o →
       safe (p.spec.pre w a) ∧ (eval (p.spec.pre w a) = true →
-        vc o (p.spec.writes w a) w w (p.body a) (fun r w' => claim (p.spec.post w a r w')))) :
+        vc o (p.spec.writes w a) w w (p.body w a) (fun r w' => claim (p.spec.post w a r w')))) :
     TotalCorrect p := by
   intro w a o hValid hBorrow hDeps
   obtain ⟨hSafe, hBody⟩ := h w a o hValid hBorrow hDeps
   refine ⟨hSafe, fun hPre => ?_⟩
-  refine sound o (p.spec.writes w a) w (p.body a) _ _ w (Frame.refl _ w) hValid ?_ (hBody hPre)
+  refine sound o (p.spec.writes w a) w (p.body w a) _ _ w (Frame.refl _ w) hValid ?_ (hBody hPre)
   intro r w' hF hV hPost
   exact .done trivial ⟨hPost, hF.ofRegion, hV⟩
 
@@ -648,6 +650,17 @@ theorem subslice_id : (eval (subslice s lo hi)).id = s.id := by
   simp [subslice, h0, h1, h2, GV.eval]
 end
 
+-- A frame keeps the shares of objects that existed at its start.
+theorem Frame.keeps_own {region : Loc → Prop} {start w : World} {l : Loc}
+    (h : Frame region start w) (hv : start.valid) (hs : 0 < start.own l) : 0 < w.own l := by
+  rw [(h.2.2.2 l (World.held hv hs)).1]; exact hs
+
+theorem Frame.keeps_full {region : Loc → Prop} {start w : World} {l : Loc}
+    (h : Frame region start w) (hv : start.valid) (hs : start.full l) : w.full l := by
+  have hKeep := (h.2.2.2 l (World.held hv hs.1)).1
+  unfold World.full at *
+  rw [hKeep, h.1]; exact hs
+
 -- A nonempty slice with a read share belongs to an existing object.
 theorem Slice.exists_of_share {s : Slice α} {w : World} (hValid : w.valid)
     (h : ∀ i, i < s.size → 0 < w.own (s.at i)) (hPos : 0 < s.size) : s.id < w.next :=
@@ -705,6 +718,19 @@ elab "go_mem_frame" : tactic => liftMetaTactic1 fun g => g.withContext do
       goal := (← goal.note `exists hId).2
     catch _ => continue
   return goal
+
+-- Split every tuple in scope into its components, so that equations
+-- between components can be substituted.
+partial def casesProds (g : MVarId) : MetaM MVarId := g.withContext do
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let t ← whnfR (← instantiateMVars d.type)
+    if t.isAppOfArity ``Prod 2 then
+      let gs ← g.cases d.fvarId
+      if h : gs.size = 1 then return ← casesProds gs[0].mvarId
+  return g
+
+elab "go_mem_cases" : tactic => liftMetaTactic1 fun g => casesProds g
 
 namespace Tactics
 open Lean Meta Elab Tactic in
@@ -806,17 +832,23 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
     GV.Mem.element, GV.Mem.InRegion, GV.Mem.Mem.dec_enc,
     GV.Automation.maxSigned, GV.Automation.toNatMax]
   go_mem_split
+  -- A loop carries the written view; its invariant says it is the input.
+  all_goals try go_mem_cases
+  all_goals try subst_vars
   all_goals go_mem_bounds
   all_goals try simp (disch := omega) only [GV.signed_word, Int.bmod_eq_of_le, Int.toNat_natCast] at *
   all_goals try simp (disch := omega) only [GV.Mem.subslice_at, GV.Mem.subslice_size,
     GV.Mem.subslice_capacity, GV.Mem.subslice_id, GV.Mem.Slice.region_view, GV.eval,
     BitVec.reduceToInt, Int.reduceToNat, Nat.reduceAdd, Nat.add_zero, GV.Mem.Slice.at_eq_at,
-    Nat.reduceEqDiff, ite_true, ite_false, ↓reduceIte, GV.Mem.Mem.dec_enc] at *
+    Nat.reduceEqDiff, ite_true, ite_false, ↓reduceIte, GV.Mem.Mem.dec_enc,
+    GV.Mem.Slice.region_at] at *
   all_goals try (
     go_mem_frame
     simp (disch := assumption) only [GV.Mem.Slice.at,
       GV.Mem.Frame.heap_object frame (out := fun _ h => h), GV.Mem.Frame.own_object frame] at *
     clear frame)
+  -- Splitting can bring new counter bounds into scope.
+  all_goals try simp (disch := omega) only [GV.signed_word, Int.bmod_eq_of_le] at *
   all_goals first
     | omega
     | go_apply_omega
@@ -831,14 +863,21 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
        with_reducible apply GV.Automation.extendedCounterNatMax
        all_goals first | omega | (intro j hj; go_instantiate; omega))
     | (apply GV.Automation.indexPredicate; refine ⟨_, ?_, ‹_›⟩; omega)
+    | (apply GV.Automation.indexPredicate; refine ⟨_, ?_, rfl⟩; omega)
     -- A read after stores decodes one of the stored values: split on
     -- which store wrote the position.
+    | (exact GV.Mem.Frame.keeps_full ‹_› valid (whole _ (by omega)))
+    | (exact GV.Mem.Frame.keeps_own ‹_› valid (share _ (by omega)))
     | (repeat' split
+       all_goals try simp only [GV.Mem.Mem.dec_enc]
        all_goals first
          | omega
          | rfl
+         | go_apply_omega
          | (exact BitVec.eq_of_toInt_eq (by simp; omega))
          | (left; exact BitVec.eq_of_toInt_eq (by simp; omega))
+         | (left; apply BitVec.eq_of_toInt_eq; simp only [BitVec.reduceToInt]; omega)
+         | (right; trivial)
          | (right; rfl)
          | (left; omega)
          | (right; omega))

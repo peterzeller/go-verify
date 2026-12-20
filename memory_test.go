@@ -70,8 +70,9 @@ func TestMemoryPrograms(t *testing.T) {
 		edit(t, filepath.Join(src, "aliases.goverify"), "ensures xs[0] == old(xs[0])", "ensures xs[2] == old(xs[2])")
 		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_frame", src, "WriteThrough") })
 	})
-	// The heap model cannot yet state old contents in a loop invariant.
-	t.Run("old_in_invariant", func(t *testing.T) {
+	// Writes inside a loop. The invariant carries the frame of the written
+	// view across iterations and can state old contents.
+	loops := func(t *testing.T, invariant string) string {
 		root := t.TempDir()
 		write(filepath.Join(root, "go.mod"), "module test.local/fill\n\ngo 1.24.4\n")
 		write(filepath.Join(root, "fill.go"), `package fill
@@ -79,6 +80,14 @@ func TestMemoryPrograms(t *testing.T) {
 func Fill(xs []int, v int) {
 	for i := 0; i < len(xs); i++ {
 		xs[i] = v
+	}
+}
+
+func Clamp(xs []int) {
+	for i := 0; i < len(xs); i++ {
+		if xs[i] < 0 {
+			xs[i] = 0
+		}
 	}
 }
 `)
@@ -90,13 +99,40 @@ func Fill(xs []int, v int) {
 
     loop 1 {
         invariant 0 <= i && i <= len(xs)
-        invariant forall x in old(xs) { x == x }
+        `+invariant+`
+        decreases mathInt(len(xs)) - mathInt(i)
+    }
+}
+
+func Clamp(xs []int) {
+    borrows write(xs)
+    ensures forall i in indices(xs) { xs[i] >= 0 }
+    ensures forall i in indices(xs) { old(xs[i]) >= 0 implies xs[i] == old(xs[i]) }
+
+    loop 1 {
+        invariant 0 <= i && i <= len(xs)
+        invariant forall j in indices(xs) { j < i implies xs[j] >= 0 }
+        invariant forall j in indices(xs) { j < i && old(xs[j]) >= 0 implies xs[j] == old(xs[j]) }
+        invariant forall j in indices(xs) { j >= i implies xs[j] == old(xs[j]) }
         decreases mathInt(len(xs)) - mathInt(i)
     }
 }
 `)
-		program := load(root, "").translate("Fill").program
-		rejected(t, "old contents in loop invariants", func() { lean.MemModule(program) })
+		return root
+	}
+	t.Run("loop_write", func(t *testing.T) {
+		prove(t, "Mem_fill", loops(t, "invariant forall x in xs[:i] { x == v }"), "Fill")
+	})
+	t.Run("false_old_invariant", func(t *testing.T) {
+		src := loops(t, "invariant forall x in xs[:i] { x == v } && forall j in indices(xs) { xs[j] == old(xs[j]) }")
+		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_fill_old", src, "Fill") })
+	})
+	// Old contents in invariants read the entry world. go_mem_quick does not
+	// yet prove Clamp; its module must still type-check.
+	t.Run("old_in_invariant", func(t *testing.T) {
+		module := lean.MemModule(load(loops(t, "invariant true"), "").translate("Clamp").program)
+		write(filepath.Join(dir, "Mem_clamp.lean"), module)
+		compile(dir, "Mem_clamp", unproved)
 	})
 	// Pointers are not ported yet and stay visible as unsupported.
 	t.Run("pointers", func(t *testing.T) {

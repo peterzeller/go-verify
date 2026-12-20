@@ -109,58 +109,7 @@ func memValue(v ir.Value) {
 	}
 }
 
-// readsInput reports a read of the contents of input param. Its descriptor
-// fields, such as the length, are the same in every world.
-func readsInput(v ir.Value, param int) bool {
-	guard.Depth()
-	some := func(vs ...ir.Value) bool {
-		for _, v := range vs {
-			if readsInput(v, param) {
-				return true
-			}
-		}
-		return false
-	}
-	switch x := v.Node.(type) {
-	case ir.Access:
-		return fromInput(x.X, param) || some(x.X, x.Index)
-	case ir.Quantifier:
-		if !x.Indices && fromInput(x.Slice, param) {
-			return true
-		}
-		if x.Count != nil && readsInput(*x.Count, param) {
-			return true
-		}
-		return some(x.Slice, x.Body)
-	case ir.Unary:
-		return readsInput(x.X, param)
-	case ir.Binary:
-		return some(x.X, x.Y)
-	case ir.Record:
-		return some(x.Fields...)
-	case ir.Select:
-		return readsInput(x.X, param)
-	case ir.Reslice:
-		if x.High != nil && readsInput(*x.High, param) {
-			return true
-		}
-		return some(x.X, x.Low)
-	case ir.ApplyBuiltin:
-		return some(x.Args...)
-	case ir.Mathematical:
-		return readsInput(x.X, param)
-	case ir.MathBinary:
-		return some(x.X, x.Y)
-	case ir.ForallPred:
-		return readsInput(x.Body, param)
-	case ir.Apply:
-		return readsInput(x.Arg, param)
-	case ir.Frame:
-		return some(x.Entry, x.Current)
-	}
-	return false
-}
-
+// fromInput reports a value reached from input param.
 func fromInput(v ir.Value, param int) bool {
 	guard.Depth()
 	switch x := v.Node.(type) {
@@ -213,24 +162,22 @@ func memCommand(p *ir.Contract, e ir.Cmd) term {
 		for _, v := range []ir.Value{x.Init, x.Invariant} {
 			memValue(v)
 		}
-		// An invariant sees only the current world. The old model read the
-		// entry contents through the input; the heap model cannot yet.
-		if p.Writable() && readsInput(x.Invariant, p.WriteParam()) {
-			memUnsupported("old contents in loop invariants")
-		}
+
 		state, n := local(x.State), local(x.Counter)
 		body := lambda(n, lambda(state, memCommand(p, x.Body)))
 		exit := lambda(state, memCommand(p, x.Exit))
 		head := func(v ir.Value) term { return lambda(n, lambda(state, atWorld(memData(v)))) }
+		// The invariant states old contents through the written input.
+		invariant := lambda(n, lambda(state, atWorld(valuePrinter{heap: true, entry: p}.value(x.Invariant))))
 		var loop term
 		if r := x.Range; r != nil {
 			memValue(*r)
 			loop = app("Cmd.bind", atWorld(memData(*r)), lambda(atom("sliceArg"),
-				app("rangeLoop", app("Slice.size", atom("sliceArg")), atom("initial"), head(x.Invariant), body, exit)))
+				app("rangeLoop", app("Slice.size", atom("sliceArg")), atom("initial"), invariant, body, exit)))
 		} else {
 			memValue(x.Test)
 			memValue(x.Measure)
-			loop = app("Cmd.loop", atom("0"), atom("initial"), head(x.Test), head(x.Invariant), head(x.Measure), body, exit)
+			loop = app("Cmd.loop", atom("0"), atom("initial"), head(x.Test), invariant, head(x.Measure), body, exit)
 		}
 		return app("Cmd.bind", atWorld(memData(x.Init)), lambda(atom("initial"), loop))
 	default:
@@ -420,7 +367,7 @@ func MemModule(p *ir.Program) string {
 	memSignature(&b, contract)
 	b.WriteString(" := {\n  spec := ")
 	memContract(&b, contract, false)
-	b.WriteString("\n  body := fun args =>\n    ")
+	b.WriteString("\n  body := fun w₀ args =>\n    ")
 	memCommand(contract, p.Body).write(&b, 4)
 	if len(p.Helpers) > 0 {
 		b.WriteString("\n  deps := fun o => ")

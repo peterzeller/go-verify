@@ -293,6 +293,9 @@ func (p valuePrinter) sliceTerm(x ir.Reslice, fn string) term {
 type valuePrinter struct {
 	heap bool
 	post *ir.Contract
+	// entry prints a loop invariant of this writing contract: reads of the
+	// written input state old contents, so they see the entry world w₀.
+	entry *ir.Contract
 }
 
 func dataValue(e ir.Value) term { return valuePrinter{}.value(e) }
@@ -302,6 +305,9 @@ func dataValue(e ir.Value) term { return valuePrinter{}.value(e) }
 func (p valuePrinter) world(v ir.Value) term {
 	if p.post != nil && fromResult(v) {
 		return atom("w'")
+	}
+	if entry := p.entry; entry != nil && entry.Writable() && fromInput(v, entry.WriteParam()) {
+		return atom("w₀")
 	}
 	return atom("w")
 }

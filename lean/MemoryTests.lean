@@ -12,7 +12,7 @@ def setBoth : Program (Ref Word × Ref Word) Unit where
     writes := fun _ a l => l = a.1.at 0 ∨ l = a.2.at 0
     pre := fun _ a => .pure (decide (a.1.nil = false ∧ a.2.nil = false))
     post := fun _ a _ w' => .pure (decide (Mem.dec (w'.heap (a.2.at 0)) = (2 : Word))) }
-  body a := .store (fun _ => .pure (a.1.at 0)) (fun _ => .pure (.bits 64 1))
+  body _ a := .store (fun _ => .pure (a.1.at 0)) (fun _ => .pure (.bits 64 1))
     (.store (fun _ => .pure (a.2.at 0)) (fun _ => .pure (.bits 64 2)) (.ret fun _ => .pure ()))
 
 theorem setBoth_ok : TotalCorrect setBoth := by
@@ -31,7 +31,7 @@ def setOne : Program (Ref Word × Ref Word) Unit :=
 
 theorem setOne_vc_fails (w : World) (a : Ref Word × Ref Word) (o : Calls)
     (hDistinct : a.2.at 0 ≠ a.1.at 0) (hOld : a.2.id < w.next) :
-    ¬ vc o (setOne.spec.writes w a) w w (setOne.body a) (fun r w' => claim (setOne.spec.post w a r w')) := by
+    ¬ vc o (setOne.spec.writes w a) w w (setOne.body w a) (fun r w' => claim (setOne.spec.post w a r w')) := by
   intro h
   obtain ⟨_, _, _, _, _, _, _, hIn, _⟩ := h
   rcases hIn with hIn | hFresh
@@ -51,7 +51,7 @@ def keepY : Program (Ref Word) Unit where
     writes := fun _ r l => l = r.at 0
     pre := fun _ r => .pure (decide (r.nil = false))
     post := fun w r _ w' => .test (w'.heap (r.at 1) = w.heap (r.at 1)) }
-  body r := .call 7 bumpSpec (fun _ => .pure r) (fun _ => .ret fun _ => .pure ())
+  body _ r := .call 7 bumpSpec (fun _ => .pure r) (fun _ => .ret fun _ => .pure ())
   deps o := Meets o 7 bumpSpec
 
 theorem keepY_ok : TotalCorrect keepY := by
