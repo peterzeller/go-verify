@@ -744,6 +744,17 @@ theorem ownerShare {s : Slice α} {w : World} {slot : Loc}
   have hPrivate : s.fresh = true := hOwner.resolve_right (Nat.ne_of_gt hSpace)
   exact hPrivate ▸ World.localOwn w slot
 
+-- A property of the first `k` positions extends to `k` itself. Loop
+-- counters are Go ints, so the bound on the new position is an `Int`.
+theorem extendedCounter {Q : Nat → Prop} {k : Int} (hk : 0 ≤ k)
+    (hBefore : ∀ j : Nat, (j : Int) < k → Q j) (hLast : Q k.toNat) :
+    ∀ i : Nat, (i : Int) < k + 1 → Q i := by
+  intro i hi
+  by_cases h : (i : Int) = k
+  · have hIndex : i = k.toNat := by omega
+    exact hIndex ▸ hLast
+  · exact hBefore i (by omega)
+
 theorem extendedPrefix [Inhabited α] {xs ys : List α} {a b n i : Nat}
     (hLast : xs[a + n]?.getD default = ys[b + n]?.getD default)
     (hBefore : ∀ j, j < n → xs[a + j]?.getD default = ys[b + j]?.getD default)
@@ -920,12 +931,12 @@ macro "go_auto " prog:term : tactic => `(tactic| (
       go_has_buffers
       try simp +contextual (disch := omega) only [GV.Automation.makeSliceOk, GV.safe, GV.eval,
         GV.Automation.wordInj, GV.Automation.wordToNat] at *
-      try simp +contextual (disch := omega) only [GV.signed_word, Int.toNat_ofNat,
+      try simp +contextual (disch := omega) only [GV.signed_word, Int.toNat_natCast,
         GV.Slice.pushSize, GV.Slice.pushNil, GV.Slice.pushCapacity, GV.Slice.pushRead,
         GV.Slice.pushIndex, GV.Automation.wordSucc] at *
       try simp (disch := omega) only [GV.Slice.pushFresh]
     try simp +contextual (disch := first | assumption | omega) only [*, GV.signed_word,
-      Int.bmod_eq_of_le, Int.toNat_add, Int.toNat_ofNat, Int.toNat_one,
+      Int.bmod_eq_of_le, Int.toNat_add, Int.toNat_natCast, Int.toNat_one,
       List.getElem?_set, List.getElem?_replicate_of_lt, GV.Ledger.positive,
       GV.Automation.wordEqZero, GV.Automation.wordInj] at *
   all_goals try simp [GV.Automation.succMax, Nat.forall_lt_succ_right, -Prod.forall] at *
@@ -935,7 +946,7 @@ macro "go_auto " prog:term : tactic => `(tactic| (
     go_has_owner
     simp +contextual (disch := omega) only [GV.Automation.makeSliceOk, GV.safe, GV.eval] at *
     try simp +contextual (disch := omega) only [← GV.Automation.wordSucc, GV.Automation.wordInj,
-      GV.signed_word, Int.toNat_ofNat] at *
+      GV.signed_word, Int.toNat_natCast] at *
     try simp +contextual (disch := omega) [*, GV.signed_word, GV.Ledger.positive,
       Nat.forall_lt_succ_right, GV.Automation.wordInj] at *
     try simp [*, GV.word]
@@ -950,12 +961,12 @@ macro "go_auto " prog:term : tactic => `(tactic| (
     go_has_owner
     first
     | omega
-    | (rw [GV.Automation.ownerShare] <;> first | apply GV.Ledger.positive | assumption | omega | grind only)
+    | (rw [GV.Automation.ownerShare] <;> first | (with_reducible apply GV.Ledger.positive) | assumption | omega | grind only)
     | (simp +contextual (disch := omega) only [← GV.Automation.wordSucc,
-         GV.Automation.wordInj, GV.Automation.wordOne, GV.signed_word, Int.toNat_ofNat] at *
+         GV.Automation.wordInj, GV.Automation.wordOne, GV.signed_word, Int.toNat_natCast] at *
        all_goals try omega
        all_goals try simp +contextual (disch := omega) only [*, GV.Automation.wordInj,
-         GV.signed_word, Int.toNat_ofNat] at *
+         GV.signed_word, Int.toNat_natCast] at *
        all_goals first
          | omega
          | (apply GV.Automation.extendedPrefix; assumption; assumption; omega)
@@ -967,7 +978,7 @@ macro "go_auto " prog:term : tactic => `(tactic| (
     | (with_reducible assumption)
     | omega
     | (with_reducible apply_assumption <;> omega)
-    | apply GV.Ledger.positive
+    | (with_reducible apply GV.Ledger.positive)
     | (go_has_buffers
        first
        | (apply Classical.or_iff_not_imp_left.mpr; intro
@@ -999,10 +1010,18 @@ macro "go_auto " prog:term : tactic => `(tactic| (
        all_goals simp only [← BitVec.toInt_inj, BitVec.toInt_zero] <;> omega)
     | (apply Int.le_trans; apply Int.le_of_lt; assumption; apply_assumption; omega)
     | (split <;> (try split) <;> (try simp) <;> first | omega | grind (splits := 6))
+    -- A witness below a loop counter: the current position or an earlier one.
+    | (refine ⟨_, ?_, rfl⟩; omega)
+    | (refine ⟨_, ?_, ‹_›⟩; omega)
+    -- A bound on the positions before a counter, extended by one position.
+    | (rename_i i hi
+       revert i hi
+       apply GV.Automation.extendedCounter
+       all_goals first | omega | (intro j hj; grind))
     -- A callee's frame equalities arrive after its postconditions.
     -- Normalize the inherited indices once those equalities are in scope.
     | (simp +contextual (disch := omega) only [*, GV.signed_word, Int.bmod_eq_of_le,
-        Int.toNat_ofNat, Int.toNat_sub, Int.toNat_sub'] at *
+        Int.toNat_natCast, Int.toNat_sub, Int.toNat_sub'] at *
        first | assumption | (apply_assumption <;> omega) | (simp_all; done))
     | grind (splits := 6) [GV.World.localOwn, GV.Ledger.positive]
     | (simp only [BitVec.mul_two, BitVec.two_mul] <;> done)
