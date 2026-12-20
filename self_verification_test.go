@@ -1,0 +1,116 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"go/ast"
+	goparser "go/parser"
+	"go/token"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Exercise the actual project driver without writing implicit proofs into
+// the checkout. Count declarations independently of the verifier's loader.
+func TestSelfVerification(t *testing.T) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	copyFile := func(path string) {
+		write(filepath.Join(root, path), contents(t, path))
+	}
+	copyFile("go.mod")
+	copyFile("go.sum")
+	cmd := exec.Command("go", "list", "-json", ".", "./internal/...")
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	packages, declarations := 0, 0
+	dec := json.NewDecoder(bytes.NewReader(out))
+	for dec.More() {
+		var pkg struct {
+			Dir                 string
+			GoFiles, EmbedFiles []string
+		}
+		if err := dec.Decode(&pkg); err != nil {
+			t.Fatal(err)
+		}
+		dir, err := filepath.Rel(cwd, pkg.Dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		packages++
+		for _, file := range pkg.GoFiles {
+			path := filepath.Join(dir, file)
+			copyFile(path)
+			tree, err := goparser.ParseFile(token.NewFileSet(), path, nil, goparser.SkipObjectResolution)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, decl := range tree.Decls {
+				if _, ok := decl.(*ast.FuncDecl); ok {
+					declarations++
+				}
+			}
+		}
+		for _, file := range pkg.EmbedFiles {
+			copyFile(filepath.Join(dir, file))
+		}
+		for _, pattern := range []string{"?*.goverify", "proofs/*.lean"} {
+			files, err := filepath.Glob(filepath.Join(dir, pattern))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, path := range files {
+				copyFile(path)
+			}
+		}
+	}
+	// Track identities so adding an easy proof cannot mask a regression.
+	required := []string{
+		".(*parser).cur", ".(*parser).pop", ".(*parser).eat", ".appendToken",
+		"/internal/property/worker.gvBool", "/internal/property/worker.(*gvTrace).writable",
+		"/internal/ir.(Reject).command", "/internal/ir.(Input).valueNode",
+		"/internal/ir.(Result).valueNode", "/internal/ir.(Local).valueNode",
+		"/internal/ir.(Zero).valueNode", "/internal/ir.(Counter).valueNode",
+		"/internal/ir.(Bound).valueNode",
+	}
+	for _, command := range []string{"generate", "check"} {
+		if testing.Short() && command == "check" {
+			continue
+		}
+		log := projectOutput(t, unsupported, command, "--safety", filepath.Join(root, "..."))
+		summary := fmt.Sprintf("Summary: packages=%d package-errors=0 declarations=%d selected=%d unspecified=0", packages, declarations, declarations)
+		containsAll(t, log, summary)
+		status := "GENERATED"
+		if command == "check" {
+			status = "VERIFIED"
+		}
+		seen := map[string]bool{}
+		for _, line := range strings.Split(log, "\n") {
+			if name, ok := strings.CutPrefix(line, status+" github.com/peterzeller/go-verify"); ok {
+				key, _, _ := strings.Cut(name, " ")
+				seen[key] = true
+			}
+			if strings.HasPrefix(line, "Summary:") || strings.HasPrefix(line, "UNPROVED ") {
+				t.Log(command, line)
+			}
+		}
+		for _, key := range required {
+			if !seen[key] {
+				t.Errorf("lost %s %s", status, key)
+			}
+		}
+		if command == "check" && len(seen) > len(required) {
+			t.Errorf("promote new production proofs to the baseline: %v", seen)
+		}
+	}
+}

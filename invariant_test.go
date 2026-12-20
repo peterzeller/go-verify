@@ -62,3 +62,19 @@ type Parser struct {
 func mentionsSelect(v ir.Value) bool {
 	return strings.Contains(fmt.Sprintf("%#v", v), "ir.Select{")
 }
+
+func TestSingleFunctionReportsTypeInvariants(t *testing.T) {
+	dir := t.TempDir()
+	write(filepath.Join(dir, "go.mod"), "module example.org/invariants\n\ngo 1.24.4\n")
+	write(filepath.Join(dir, "box.go"), "package example\ntype Box struct { Value int }")
+	write(filepath.Join(dir, "box.goverify"), "package example\ntype Box struct { invariant Value >= 0 }")
+	write(filepath.Join(dir, "set.go"), "package example\nfunc Set(b *Box) { b.Value = -1 }")
+	write(filepath.Join(dir, "set.goverify"), "package example\nfunc Set(b *Box) { requires b != nil borrows write(b) }")
+	for _, command := range []string{"generate", "prove", "check"} {
+		if testing.Short() && command != "generate" {
+			continue
+		}
+		log := projectOutput(t, verified, command, "--func", "Set", dir)
+		containsAll(t, log, "Invariant example.org/invariants.Box Value >= 0 (type-checked, not yet enforced or assumed)")
+	}
+}

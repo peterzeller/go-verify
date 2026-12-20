@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [buffers, execution, control, remaining]
+        suite: [buffers, execution, control, self, remaining]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -65,16 +65,22 @@ jobs:
           # Keep each top-level test and all its subtests together. The
           # complement includes new tests and packages automatically.
           buffers='Test(AllocationProofs|OwnershipProofs|UnsafeValues|ProofSurvivesGoEdits)'
-          execution='Test(NativeExamples|ValueExamples)'
+          execution='Test(NativeExamples|ValueExamples|DiffFaults)'
           control='Test(ParserAdvanceProofs|FlowProofs|EndToEnd|ExternalProofs|LakeProject)'
           case "$SUITE" in
             buffers)   filter=(-run "^$buffers$") ;;
             execution) filter=(-run "^$execution$") ;;
             control)   filter=(-run "^$control$") ;;
-            remaining) filter=(-skip "^($buffers|$execution|$control)$") ;;
+            self)      filter=(-run "^TestSelfVerification$") ;;
+            remaining) filter=(-skip "^($buffers|$execution|$control|TestSelfVerification)$") ;;
             *) exit 1 ;;
           esac
-          GOVERIFY_TIMINGS="$GITHUB_STEP_SUMMARY" go test -count=1 -timeout 30m -v "${filter[@]}" ./...
+          set -o pipefail
+          GOVERIFY_TIMINGS="$GITHUB_STEP_SUMMARY" go test -count=1 -timeout 30m -v "${filter[@]}" ./... | tee "$RUNNER_TEMP/tests.log"
+          if [[ "$SUITE" == self ]]; then
+            echo '### Production safety coverage' >> "$GITHUB_STEP_SUMMARY"
+            sed -n 's/^.*self_verification_test.go:[0-9]*: check Summary: /    /p' "$RUNNER_TEMP/tests.log" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   # Preserve the original check name for branch protection.
   test:

@@ -227,6 +227,10 @@ def Dict.entries [Mem κ] [Mem α] (w : World) (m : Dict κ α) : List (κ × α
 
 def Dict.region (m : Dict κ α) (l : Loc) : Prop := m.nil = false ∧ l = m.at
 
+-- Map length observes the same slot as lookup, including after a store.
+def Dict.length [Mem κ] [Mem α] (w : World) (m : Dict κ α) : Expr Word :=
+  .guard (m.nil = true ∨ 0 < w.own m.at) (GV.word (m.entries w).length)
+
 -- The first matching entry wins. A nil map reads as empty without a share.
 def lookup [Mem κ] [Mem α] [BEq κ] (w : World) (m : Dict κ α) (key : κ) (zero : α) : Expr (α × Bool) :=
   .guard (m.nil = true ∨ 0 < w.own m.at) (match (m.entries w).find? (fun p => p.1 == key) with
@@ -511,7 +515,8 @@ def appendCmd [Mem α] (layout limit : Nat) (zero : α) (s : Slice α) (x : α) 
     if h : s.size < s.capacity then
       .store (fun _ => .pure (s.at s.size)) (fun _ => .pure (Mem.enc x)) (k (s.extend h))
     else
-      .bind (fun w => .pure (grown w layout s)) fun cap =>
+      .bind (fun w => .bind (.growth layout (s.size + 1) (w.growth layout (s.size + 1)))
+        (fun _ => .pure (grown w layout s))) fun cap =>
         .alloc (copied s x zero) fun id =>
           .bind (fun _ => freshSlice α id wordLimit (s.size + 1 : Nat) (cap : Nat)) k
 
@@ -767,6 +772,18 @@ theorem Slice.view_share {s : Slice α} {lo hi : Int} {P : Loc → Prop}
     · rfl
     · have := s.fits.2.2 hn; omega
   exact h _ ⟨hNil, rfl, by simp [Slice.at]; omega, by simp [Slice.at]; omega⟩
+
+-- Borrowing through len(s)+1 grants the spare slot if the header has room.
+theorem Slice.spare {s : Slice α} {P : Loc → Prop}
+    (view : ∀ i : Nat, (s.size : Int).toNat ≤ i →
+      i < (GV.word s.size + 1#64).toInt.toNat → i < s.capacity → P (s.at i))
+    (room : s.size < s.capacity) : P (s.at s.size) := by
+  have limit := s.fits.2.1
+  have small : (GV.word s.size).toInt < 9223372036854775807 := by
+    rw [size_signed]; omega
+  have inc : (GV.word s.size + 1#64).toInt = (s.size : Int) + 1 :=
+    (GV.signed_inc small).trans (by rw [size_signed])
+  exact view _ (by omega) (by rw [inc]; omega) room
 
 -- A position inside the capacity lies in a view's region when it is
 -- between the bounds.
@@ -1219,6 +1236,29 @@ elab "go_mem_split" : tactic => do
     out := out ++ (← splitGoal g)
   setGoals out
 
+-- Recover the descriptor returned by a nested borrow. Only use the
+-- equality on a path where the receiver is known to be non-nil.
+theorem returnedLoan {b : Bool} {a c : α} (h : b = true ∨ a = c) (hn : b = false) : a = c :=
+  h.resolve_left (by simp [hn])
+
+elab "go_mem_loans" : tactic => withMainContext do
+  let decls ← userDecls
+  let mut lemmas := #[]
+  for d in decls do
+    let t := (← instantiateMVars d.type).consumeMData
+    unless t.isAppOfArity ``Or 2 do continue
+    let test := (t.getArg! 0).consumeMData
+    unless test.isAppOfArity ``Eq 3 && (test.getArg! 1).isAppOfArity ``Ref.nil 2 do continue
+    let nilFalse ← mkEq (test.getArg! 1) (mkConst ``Bool.false)
+    let some hn ← decls.findM? (fun h => withReducible (isDefEq h.type nilFalse)) | continue
+    let some eq ← observing? (mkAppM ``returnedLoan #[.fvar d.fvarId, .fvar hn.fvarId]) | continue
+    let name ← mkFreshUserName `loan
+    replaceMainGoal [(← (← getMainGoal).note name eq).2]
+    let id := mkIdent name
+    lemmas := lemmas.push (← `(Lean.Parser.Tactic.simpLemma| $id:ident))
+  if lemmas.isEmpty then failure
+  withMainContext do evalTactic (← `(tactic| simp only [$lemmas,*] at *))
+
 -- Rewrite the goal with every hypothesis that states a stored value, as
 -- callee postconditions do: `Mem.dec (w.heap l) = e`.
 elab "go_mem_values" : tactic => withMainContext do
@@ -1374,7 +1414,7 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
   simp [GV.claim, GV.safe, GV.eval, -Prod.forall, GV.lift1, GV.lift2, GV.safe_both, GV.eval_both,
     GV.safe_either, GV.eval_either, GV.Mem.read, GV.Mem.elements, GV.Mem.indices, GV.allPred,
     GV.Mem.element, GV.Mem.InRegion, GV.Mem.Mem.dec_enc, GV.Mem.loadField, GV.Mem.load,
-    GV.Mem.Ref.slot, GV.Mem.Ref.get, GV.Mem.loadAll, GV.Mem.lookup, GV.Mem.Slice.owned,
+    GV.Mem.Ref.slot, GV.Mem.Ref.get, GV.Mem.loadAll, GV.Mem.lookup, GV.Mem.Dict.length, GV.Mem.Slice.owned,
     GV.Mem.Slice.preserved, GV.Mem.Dict.slot, GV.Mem.Dict.region, GV.concat, GV.byteAt,
     GV.Mem.appendCmd,
     GV.Automation.maxSigned, GV.Automation.toNatMax]
@@ -1382,6 +1422,12 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
   -- A loop carries the written view; its invariant says it is the input.
   all_goals try (repeat go_mem_region_or)
   all_goals try go_mem_regions
+  -- Substitute returned records before splitting them into separate fields.
+  -- Keep assumption checks at reducible transparency. Unfolding heap terms
+  -- to compare unrelated hypotheses can exhaust recursion on growing slices.
+  all_goals try subst_vars
+  all_goals try with_reducible assumption
+  all_goals try exact refShare ‹_› _
   -- Keep the tuple intact through simplification and region splitting.
   all_goals try go_mem_inputs $prog:term at args
   all_goals try go_mem_cases
@@ -1402,6 +1448,7 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
     Nat.reduceEqDiff, ite_true, ite_false, ↓reduceIte, GV.Mem.Mem.dec_enc,
     GV.Mem.Slice.region_at] at *
   all_goals try go_mem_frames
+  all_goals try (subst_vars; with_reducible assumption)
   all_goals try (
     go_mem_frame
     simp (disch := assumption) only [GV.Mem.Slice.at,
@@ -1409,12 +1456,16 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
     clear frame)
   -- Splitting can bring new counter bounds into scope.
   all_goals try simp (disch := omega) only [GV.signed_word, Int.bmod_eq_of_le] at *
+  all_goals try with_reducible assumption
   all_goals try go_mem_distinct
   all_goals try go_mem_unpack
   all_goals try go_mem_distinct
   all_goals first
+    | (go_mem_loans; first | done | assumption | omega | go_apply_omega)
     | omega
     | go_apply_omega
+    | (exact GV.Mem.Slice.spare view ‹_›)
+    | (exact (GV.Mem.Slice.spare view ‹_›).1)
     | (refine ⟨_, ?_, rfl⟩; omega)
     | (refine ⟨_, ?_, ‹_›⟩; omega)
     | (go_revert_index
@@ -1459,6 +1510,13 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
     | (exact GV.Mem.Frame.keeps_full ‹_› valid (refWhole ‹_› _))
     -- A value after calls: rewrite with the callees' postconditions.
     | (go_mem_values; done)
+    -- An allocated buffer keeps its shares across a call, including after stores.
+    | (refine GV.Mem.Frame.keeps_full ‹_› ?_ ?_
+       · repeat first | assumption | apply GV.Mem.valid_write | apply GV.Mem.valid_alloc
+       · simp)
+    | (refine GV.Mem.Frame.keeps_own ‹_› ?_ ?_
+       · repeat first | assumption | apply GV.Mem.valid_write | apply GV.Mem.valid_alloc
+       · simp)
     | (exact GV.Mem.Frame.keeps_full ‹_› valid (whole _ (by omega)))
     | (exact GV.Mem.Frame.keeps_own ‹_› valid (share _ (by omega)))
     -- Bounded: splitting an `if` on a decidable equation can repeat.

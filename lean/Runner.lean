@@ -1,0 +1,157 @@
+import Execute
+
+open GV.Mem
+
+namespace GV.Concrete
+
+-- The native worker uses unsigned words and one-based allocation IDs.
+-- Keep the entire input backing, including cells outside a slice's view.
+structure Input where
+  words : List Nat
+  objects : List (Nat × Array Val) := []
+  next : Nat := 1
+
+abbrev Reader := StateT Input Option
+
+def nextWord : Reader Nat := do
+  let s ← get
+  let n :: rest := s.words | failure
+  set { s with words := rest }
+  return n
+
+def register (id : Nat) (slots : Array Val) : Reader Unit := do
+  if id != 0 then
+    modify fun s => { s with objects := (id, slots) :: s.objects, next := max s.next (id+1) }
+
+structure Output where
+  input : Input
+  final : World
+
+class Codec (α : Type) where
+  read : Reader α
+  write : Output → α → List Nat
+
+open Codec
+
+instance : Codec Nat := ⟨nextWord, fun _ n => [n]⟩
+instance : Codec Unit := ⟨pure (), fun _ _ => []⟩
+instance : Codec Bool := ⟨do return (← nextWord) != 0, fun _ b => [b.toNat]⟩
+instance : Codec (BitVec n) := ⟨do return BitVec.ofNat n (← nextWord), fun _ b => [b.toNat]⟩
+instance : Codec Float := ⟨do return Float.ofBits (UInt64.ofNat (← nextWord)), fun _ b => [b.toBits.toNat]⟩
+instance : Codec Float32 := ⟨do return Float32.ofBits (UInt32.ofNat (← nextWord)), fun _ b => [b.toBits.toNat]⟩
+
+instance [Codec α] [Codec β] : Codec (α × β) where
+  read := do return (← Codec.read, ← Codec.read)
+  write out p := write out p.1 ++ write out p.2
+
+instance [Codec α] : Codec (List α) where
+  read := do (List.range (← nextWord)).mapM fun _ => Codec.read
+  write out xs := xs.length :: xs.flatMap (write out)
+
+-- Top-level struct fields occupy separate slots. Nested structs are values.
+class Slots (α : Type) where
+  pack : α → List Val
+
+instance : Slots Unit := ⟨fun _ => []⟩
+instance [Mem α] [Slots β] : Slots (α × β) :=
+  ⟨fun p => Mem.enc p.1 :: Slots.pack p.2⟩
+
+instance [Codec α] [Slots α] [Fields α] : Codec (Ref α) where
+  read := do
+    let i ← nextWord
+    let nil : Bool ← Codec.read
+    unless nil do register i (Slots.pack (α := α) (← Codec.read)).toArray
+    return ⟨i,nil⟩
+  write out p := p.id :: p.nil.toNat :: (if p.nil then [] else
+    write out (Fields.gather (α := α) (fun j => out.final.heap (p.at j))))
+
+instance [Codec α] [Mem α] : Codec (Slice α) where
+  read := do
+    let i ← nextWord
+    let nil : Bool ← Codec.read
+    let off ← nextWord
+    let len ← nextWord
+    let cap ← nextWord
+    let xs : List α ← Codec.read
+    if h : len ≤ cap ∧ off + cap ≤ xs.length ∧ cap < wordLimit ∧ (nil = true → cap = 0) then
+      register i (xs.map Mem.enc).toArray
+      return ⟨i,off,len,cap,nil,h.1,h.2.2⟩
+    else failure
+  write out s :=
+    let fresh := out.input.next ≤ s.id
+    let n := if fresh then s.capacity else ((out.input.objects.lookup s.id).getD #[]).size
+    let offset := if fresh then s.offset else 0
+    let xs := (List.range n).map fun i => Mem.dec (α := α) (out.final.heap (s.id,offset+i))
+    (if fresh then 0 else s.id) :: s.nil.toNat :: (if fresh then 0 else s.offset) ::
+      s.size :: s.capacity :: write out xs
+
+instance [Codec κ] [Codec α] [Mem κ] [Mem α] : Codec (Dict κ α) where
+  read := do
+    let i ← nextWord
+    let nil : Bool ← Codec.read
+    let entries : List (κ × α) ← Codec.read
+    register i #[.entries (entries.map fun p => (Mem.enc p.1, Mem.enc p.2))]
+    return ⟨i,nil⟩
+  write out d :=
+    let entries := d.entries out.final
+    d.id :: d.nil.toNat :: entries.length ::
+      ((entries.map (write out)).mergeSort (fun a b => decide (a ≤ b))).flatten
+
+open Lean (ToJson toJson fromJson? Json)
+
+structure Reply where
+  kind : String
+  output : List Nat := []
+  issue : String := ""
+  iteration : Nat := 0
+  deriving ToJson
+
+-- Exercise Go behavior with full shares. Proofs check fractional ownership.
+def initial (input : Input) (choices : List (Nat × Nat × Nat)) : World where
+  ledger := ⟨fun _ => 1, fun _ => Nat.zero_lt_succ 0, fun _ => 0⟩
+  own l := if l.1 < input.next then 1 else 0
+  heap l := ((input.objects.lookup l.1).getD #[])[l.2]?.getD .none
+  next := input.next
+  growth layout n := match choices.find? (fun p => p.1 == layout && p.2.1 == n) with
+    | some p => p.2.2
+    | none => 0
+
+def observeCase [Codec A] [Codec B] (p : Program A B) (written : Output → A → List Nat)
+    (words : List Nat) : Reply := Id.run do
+  let some ((choices,a),input) := (Codec.read (α := List (Nat × Nat × Nat) × A)).run {words}
+    | return {kind := "decode"}
+  if !input.words.isEmpty then return {kind := "decode"}
+  let w := initial input choices
+  match compute (p.spec.pre w a) with
+  | .error .unsupported => return {kind := "unsupported"}
+  | .error _ => return {kind := "unsafe-pre"}
+  | .ok b => if !b.val then return {kind := "discarded"}
+  match run 4096 none w (p.body w a) with
+  | .error (.growth layout need) => return {kind := "growth", output := [layout, need]}
+  | .error .guard => return {kind := "panic"}
+  | .error .rejected => return {kind := "unreachable"}
+  | .error .fuel => return {kind := "fuel"}
+  | .error .unsupported => return {kind := "unsupported"}
+  | .ok r =>
+    let kind := match compute (p.spec.post w a r.result r.final) with
+      | .error .unsupported => "partial"
+      | .error _ => "unsafe-post"
+      | .ok b => if b.val then "ok" else "failed"
+    let issue := r.issue.getD ⟨"",0⟩
+    let out := Output.mk input r.final
+    return {kind, output := write out r.result ++ written out a, issue := issue.kind, iteration := issue.iteration}
+
+def serve [Codec A] [Codec B] (p : Program A B) (written : Output → A → List Nat) : IO Unit := do
+  let stdin ← IO.getStdin
+  let stdout ← IO.getStdout
+  repeat
+    let line ← stdin.getLine
+    if line.isEmpty then break
+    let reply := if line.trim == "null" then {kind := "ready"} else
+      match Json.parse line >>= fromJson? (α := List Nat) with
+      | .ok words => observeCase p written words
+      | .error _ => {kind := "decode"}
+    stdout.putStrLn ("GV-REPLY " ++ (toJson reply).compress)
+    stdout.flush
+
+end GV.Concrete

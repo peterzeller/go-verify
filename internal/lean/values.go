@@ -208,8 +208,6 @@ func sizeOf(t types.Type, x term) term {
 	switch guard.Underlying(t).(type) {
 	case *types.Slice:
 		return app("Slice.size", x)
-	case *types.Map:
-		return app("List.length", app("Dict.entries", x))
 	default:
 		return app("List.length", x)
 	}
@@ -226,9 +224,10 @@ func (p valuePrinter) builtin(t types.Type, x ir.ApplyBuiltin) term {
 	var result term
 	switch x.Op {
 	case ir.LengthOf:
-		result = pure(app("word", sizeOf(arg, a)))
 		if _, ok := guard.Underlying(arg).(*types.Map); ok {
-			result = app("Expr.guard", app("Dict.borrow", p.world(args[0]), a), app("word", sizeOf(arg, a)))
+			result = app("Dict.length", p.world(args[0]), a)
+		} else {
+			result = pure(app("word", sizeOf(arg, a)))
 		}
 	case ir.CapacityOf:
 		result = pure(app("word", app("Slice.capacity", a)))
@@ -295,10 +294,11 @@ func (p valuePrinter) sliceTerm(x ir.Reslice, fn string) term {
 // reads through the result see the exit world w', and the written view is
 // the input descriptor itself.
 type valuePrinter struct {
-	inputs *ir.Contract
-	locals map[ir.Local]string
-	states map[ir.Local][]term
-	post   *ir.Contract
+	concrete bool // omit proof-only ownership and descriptor assertions in the test runner
+	inputs   *ir.Contract
+	locals   map[ir.Local]string
+	states   map[ir.Local][]term
+	post     *ir.Contract
 	// entry prints a loop invariant of this writing contract: reads of the
 	// written input state old contents, so they see the entry world w₀.
 	entry *ir.Contract
@@ -419,6 +419,9 @@ func (p valuePrinter) value(e ir.Value) term {
 		}
 		return bindValue(p.value(x.X), a, bindValue(p.value(x.Index), b, read))
 	case ir.PrivateBuffer:
+		if p.concrete {
+			return pure(atom("true"))
+		}
 		// A private slice is fresh since the entry world and held in full:
 		// since the call in a postcondition, since the function's entry in
 		// a loop invariant.
@@ -493,6 +496,9 @@ func (p valuePrinter) value(e ir.Value) term {
 	case ir.Apply:
 		return bindValue(p.value(x.Arg), a, app("Expr.test", app(bound(x.Predicate).head, a)))
 	case ir.Frame:
+		if p.concrete {
+			return pure(atom("true"))
+		}
 		// A store keeps the descriptor, so the written view is unchanged
 		// when both sides denote the same descriptor.
 		return bindValue(p.value(x.Entry), a, bindValue(p.value(x.Current), b, app("Expr.test", app("Eq", a, b))))

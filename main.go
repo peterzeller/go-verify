@@ -96,6 +96,7 @@ func run(args []string) int {
 		flags.IntVar(&test.count, "cases", 100, "number of generated candidates")
 		flags.Int64Var(&test.seed, "seed", 1, "seed for random cases")
 		flags.StringVar(&test.replay, "case", "", "replay a JSON object of named arguments")
+		flags.BoolVar(&test.differential, "differential", false, "compare with bounded Lean execution")
 		flags.BoolVar(&test.strength, "strength", false, "probe alternative results and unexercised implications")
 		flags.DurationVar(&test.timeout, "timeout", 2*time.Second, "time limit per execution")
 	}
@@ -153,6 +154,7 @@ func run(args []string) int {
 	if safety {
 		src.validateSpecs()
 	}
+	src.showInvariants()
 	*name = src.canonical(*name)
 	code, open := v.execute(*name)
 	if v.command == "prove" || v.command == "check" {

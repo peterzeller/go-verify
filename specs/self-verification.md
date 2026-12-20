@@ -1,6 +1,6 @@
 # Project verification and self-verification
 
-> **Status (December 2026):** the linked runtime check, its observation model and the runtime heap model were removed. Every result now uses the typed heap model `GV.Mem`. See [the coverage list](../docs/coverage.md) for open proofs, disabled checks and follow-ups. Sections below that describe `check --runtime` are history.
+> **Status (December 2026):** the linked runtime check, its observation model and the runtime heap model were removed. Every result now uses the typed heap model `GV.Mem`. See [the coverage list](../docs/coverage.md) for open proofs, disabled checks and follow-ups. CI tracks [production coverage by function](../docs/coverage.md#production-coverage) with `check --safety`. Sections below that describe `check --runtime` are history.
 
 The goal is to run go-verify over its own Go implementation, show which functions are covered, and eventually prove that invoking the tool on arbitrary input cannot cause an unexpected Go runtime failure. Every accepted proof must establish termination. The [Lean proof policy](implementation-architecture.md#proof-dependencies) applies throughout.
 

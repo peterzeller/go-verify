@@ -21,6 +21,8 @@ Use `borrows write(name)` when the function writes through a pointer, updates a 
 - In a write invariant or postcondition, `old(e)` evaluates `e` on entry. It cannot be nested or refer to any returned value. Use it to specify an update or a field that must stay unchanged.
 - For writes to caller data, exactly one parameter can be a pointer, map or slice. Other parameters must be copyable values. The one exception allows [distinct opaque handles](external.md#opaque-state). Write through the borrowed name or a [local slice alias](#slice-regions-and-aliases). Pass a writable input to a writing helper by its borrowed name. A privately owned buffer may also be lent to a helper.
 
+When a writable receiver lends a nested resource for reading, the callee must preserve the resource descriptor for a non-nil receiver. For example, [`parser.pop`](../parser.goverify) can advance `p.at` while returning the same `p.toks` slice. Its caller can then keep using the borrowed slice.
+
 ## Structs
 
 The [struct examples](../examples/values/example.go) use `type Point struct{ X, Y int32 }`. `NewPoint` builds `Point{X: x}` and proves `Y` is zero. `MoveCopy` assigns to `p.X` on a by-value parameter and returns the modified copy. It needs no shared permission. `Move` accepts `*Point` and updates the caller's object.
@@ -161,7 +163,7 @@ The proof must work for any modeled growth policy. Avoid relying on doubling or 
 
 ## Maps
 
-Keys can be booleans, integers or strings. Values can be basic values or value structs. Use `m[k]` for lookup, `v, ok := m[k]` in Go for a presence test, and `has(m, k)` in a contract. A missing key yields the value type's zero value, including on a nil map. `len(m)` requires read access. Writes require a non-nil map and full permission.
+Keys can be booleans, integers or strings. Values can be basic values or value structs. Use `m[k]` for lookup, `v, ok := m[k]` in Go for a presence test, and `has(m, k)` in a contract. A missing key yields the value type's zero value, including on a nil map. `len(m)` reads the current map and requires read access unless the map is nil. In a postcondition, `old(len(m))` uses the entry map. Writes require a non-nil map and full permission.
 
 `Label` distinguishes a missing key from a present empty string. `Put` proves both membership and the stored value after assignment. `Count` verifies `m[key]++`, including the first increment for an absent key.
 

@@ -84,9 +84,20 @@ Use a JSON object with exactly the parameter names. Use JSON numbers for integer
 
 A plain array like `[1,2]` represents a slice with length and capacity two and offset zero. The explicit view form also represents backing storage outside the visible slice. Supply all four fields as in the example. For a byte slice use an array of numbers.
 
-## Replay structured inputs
+## Compare Go with Lean
 
-Comparison with a Lean execution (`--differential`) was removed together with the value model. It is a [follow-up](coverage.md#follow-ups) for the typed heap model. Native testing still runs the Go function and checks the executable clauses.
+With Lean 4.24.0 on your PATH, add `--differential` to compare the native worker with bounded execution on the typed heap. Supply loop contracts as for a proof. Try the same append with and without spare capacity.
+
+```sh
+./go-verify test --differential --func Push --case '{"xs":{"backing":[9,3,5],"offset":1,"len":1,"cap":2},"x":8}' examples/allocation
+./go-verify test --differential --func Push --case '{"xs":[3],"x":8}' examples/allocation
+```
+
+Lean runs translated local helpers and checks executable clauses, loop invariants and progress along the trace. The comparison includes results and observable writes, including the backing array of a writable slice. When append grows, an independent Go allocation probe supplies a capacity and Lean replays the input. The probe never calls the target function again.
+
+A disagreement reports `SEMANTIC MISMATCH`. Unsupported external bodies cannot be substituted with their contracts. Step limits, allocation probe limits and non-executable predicates can leave a test `INCONCLUSIVE`. Concrete execution uses full shares. Use `check` to prove the declared permissions and correctness for all admitted inputs.
+
+## Replay structured inputs
 
 For [functions with multiple results](../examples/flow), the executable postcondition sees every component in declaration order. Replay `Find` with a repeated target to exercise both `continue` and `break`. Replay `Mark` with `i` equal to zero to make the two stores overlap, then change it to one to separate them.
 

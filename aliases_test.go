@@ -78,6 +78,7 @@ func testAliasProofs(t *testing.T, c *checker) {
 		{"write outside region", "WriteThrough", "write(xs[2:3])", "write(xs[1:2])"},
 		{"read outside region", "Overlap", "read(xs[2:3])", "read(xs[1:2])"},
 		{"bounds need proof", "Overlap", "read(xs[2:3])", "read(xs[2:4])"},
+		{"missing spare slot", "AppendInPlace", "write(xs[len(xs):len(xs)+1])", "write(xs[:])"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := fixture(t, "aliases")
