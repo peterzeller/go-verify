@@ -21,6 +21,9 @@ type Program struct {
 	*Contract
 	Body    Cmd
 	Helpers []*Contract
+	// LocalNames records source names for fresh SSA bindings. IDs, rather
+	// than spelling, continue to determine identity and scope.
+	LocalNames map[Local]string
 }
 
 // ResultOwnership is a postcondition checked by Lean. Preserving an
@@ -37,10 +40,13 @@ type Contract struct {
 	// Signature has the receiver as input zero for a method. Method retains
 	// the original Go object for invoking the native method expression.
 	Signature *types.Signature
-	Method    *types.Func
-	Borrows   []Borrow
-	Ownership ResultOwnership
-	Pre, Post Value
+	// InputNames preserves the concrete Go names when a contract supplies
+	// a separate signature (including the receiver at input zero).
+	InputNames []string
+	Method     *types.Func
+	Borrows    []Borrow
+	Ownership  ResultOwnership
+	Pre, Post  Value
 }
 
 // Borrow identifies a resource by parameter and direct field positions.

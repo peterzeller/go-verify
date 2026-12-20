@@ -24,11 +24,17 @@ In this repository the recursive example run includes [PrefixLength](../examples
 
 The generator creates missing `lakefile.toml` and `lean-toolchain` files once. It leaves existing configuration and proofs intact, including a project using `lakefile.lean`. You can commit the root configuration. Ignore `.goverify/` directories. They contain generated translations and, with the [default editor configuration](../lean/editor.toml), Lake build products and the manifest. No user proofs belong there.
 
-For a custom Lake project, expose the `Generated` library from `.goverify/lean` and make `GoVerify` available. With the default package source directory, these entries work in `lakefile.toml`. Omit the first if the library already exists. Library source directories are relative to the package source directory. Use the Lean version in [lean-toolchain](../lean-toolchain).
+All packages in the Go module share `.goverify/lean/GoVerify.lean` and `.goverify/lean/Memory.lean`. Per-function directories contain only `Generated.lean` and `manifest.json`; regeneration removes the library copies written by older versions. The root Lake project exposes every generated module through `Generated.+`, including functions in subpackages and methods. Run generation after a fresh checkout before opening the proofs.
+
+For a custom Lake project, expose the `Generated` library from `.goverify/lean` and make `GoVerify` and `Memory` available. With the default package source directory, these entries work in `lakefile.toml`. Omit entries for libraries that already exist. Library source directories are relative to the package source directory. Use the Lean version in [lean-toolchain](../lean-toolchain).
 
 ```toml
 [[lean_lib]]
 name = "GoVerify"
+srcDir = ".goverify/lean"
+
+[[lean_lib]]
+name = "Memory"
 srcDir = ".goverify/lean"
 
 [[lean_lib]]

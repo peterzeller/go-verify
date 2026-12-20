@@ -204,6 +204,9 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 	block = guard.Ptr(block)
 	objects := v.carried(st, env)
 	l := ir.Loop{State: v.fresh(), Counter: v.fresh(), Init: stateOf(objects, env)}
+	for _, obj := range objects {
+		l.StateNames = append(l.StateNames, obj.Name())
+	}
 	head := env.clone()
 	for i, obj := range objects {
 		head.values[obj] = project(ir.Value{Node: l.State}, i, env.values[obj].Type)

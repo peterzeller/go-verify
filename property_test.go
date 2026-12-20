@@ -45,6 +45,13 @@ func TestNativeExamples(t *testing.T) {
 	}
 	dir := t.TempDir()
 	compileRunner(dir)
+	t.Run("named inputs", func(t *testing.T) {
+		tr := testWorkers(t, dir, namesFixture(t), "Names", true)
+		input := property.Case{"world": 1, "initialWorld": 2, "finalWorld": 3, "match": 4, "x": 5, "y": 6, "α": 7}
+		if o := tr.try(input); o.Kind != "ok" || o.failed() || o.incomplete != "" {
+			t.Fatalf("named inputs and shadowed locals: %+v", o)
+		}
+	})
 	t.Run("imported enum", func(t *testing.T) {
 		pkg := t.TempDir()
 		write(filepath.Join(pkg, "token.go"), `package example

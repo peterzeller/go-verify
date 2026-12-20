@@ -3,6 +3,8 @@ package lean
 import (
 	"fmt"
 	"go/types"
+	"maps"
+	"strconv"
 	"strings"
 
 	"github.com/peterzeller/go-verify/internal/guard"
@@ -12,7 +14,7 @@ import (
 // This file prints a translated function as a program over the typed heap
 // model GV.Mem (lean/Memory.lean).
 //
-// Expressions become `fun w => ...` over the world they are evaluated in.
+// Expressions become `fun world => ...` over the world they are evaluated in.
 // Stores, allocations, appends and calls become commands that change the
 // world. A contract becomes its read and write regions, a precondition and
 // a postcondition over the entry and exit worlds.
@@ -25,6 +27,74 @@ import (
 
 // MemOpen opens the heap model in a generated module or a proof.
 const MemOpen = "open GV\nopen GV.Mem\n"
+
+type memoryPrinter struct{ valuePrinter }
+
+func (m memoryPrinter) invariant(p *ir.Contract) valuePrinter {
+	v := m.valuePrinter
+	v.entry = p
+	return v
+}
+
+func (m memoryPrinter) postcondition(p *ir.Contract) valuePrinter {
+	v := m.valuePrinter
+	v.post = p
+	return v
+}
+
+// Go names are quoted so that Lean keywords remain ordinary identifiers.
+// Dotted suffixes and '$' cannot occur in a Go identifier, keeping source
+// names, SSA versions and generated temporaries disjoint.
+func sourceInputName(p *ir.Contract, i int) string {
+	name := guard.Var(p.Signature.Params(), i).Name()
+	if i < len(p.InputNames) {
+		name = p.InputNames[i]
+	}
+	if name == "" || name == "_" {
+		return fmt.Sprintf("$arg%d", i)
+	}
+	switch name {
+	case "world", "initialWorld", "finalWorld":
+		name += ".arg"
+	}
+	return name
+}
+
+func inputName(p *ir.Contract, i int) term {
+	return atom("«" + sourceInputName(p, i) + "»")
+}
+
+func (p valuePrinter) input(i int) term {
+	if p.inputs == nil {
+		return selectField(atom("«$args»"), i)
+	}
+	return inputName(p.inputs, i)
+}
+
+func inputPattern(p *ir.Contract) string {
+	out := "()"
+	for i := p.Signature.Params().Len() - 1; i >= 0; i-- {
+		out = "(" + inputName(p, i).head + ", " + out + ")"
+	}
+	return out
+}
+
+func (m memoryPrinter) loopState(x ir.Loop) (memoryPrinter, term) {
+	if len(x.StateNames) == 0 {
+		return m, m.local(x.State)
+	}
+	states := make(map[ir.Local][]term)
+	maps.Copy(states, m.states)
+	fields := make([]term, len(x.StateNames))
+	pattern := "()"
+	for i := len(fields) - 1; i >= 0; i-- {
+		fields[i] = atom(fmt.Sprintf("«%s.state%d_%d»", x.StateNames[i], x.State, i))
+		pattern = "(" + fields[i].head + ", " + pattern + ")"
+	}
+	states[x.State] = fields
+	m.states = states
+	return m, atom(pattern)
+}
 
 func unsupported(what string) {
 	guard.Reject("not yet supported by the heap model: %s", what)
@@ -153,16 +223,16 @@ func checkReslice(x ir.Reslice) {
 }
 
 // heapTerm prints a value as an expression of the heap model.
-func heapTerm(v ir.Value) term { return valuePrinter{}.value(v) }
+func (m memoryPrinter) heapTerm(v ir.Value) term { return m.value(v) }
 
 // atWorld makes an expression a function of the world it reads.
-func atWorld(e term) term { return app("fun w =>", e) }
+func atWorld(e term) term { return app("fun world =>", e) }
 
 // hoistEffect replaces the one allocation or store among the fields of a
 // record value by local id, and returns the command that performs it and
 // binds id to the new descriptor. Neither has another effect, so it may
 // run before the record is built.
-func hoistEffect(v ir.Value, id ir.Local) (ir.Value, func(term) term, bool) {
+func (m memoryPrinter) hoistEffect(v ir.Value, id ir.Local) (ir.Value, func(term) term, bool) {
 	guard.Depth()
 	r, ok := v.Node.(ir.Record)
 	if !ok {
@@ -171,7 +241,7 @@ func hoistEffect(v ir.Value, id ir.Local) (ir.Value, func(term) term, bool) {
 	fields := append([]ir.Value(nil), r.Fields...)
 	var effect func(term) term
 	for i, f := range fields {
-		inner, e, ok := hoistField(f, id)
+		inner, e, ok := m.hoistField(f, id)
 		if !ok {
 			continue
 		}
@@ -184,19 +254,19 @@ func hoistEffect(v ir.Value, id ir.Local) (ir.Value, func(term) term, bool) {
 	return ir.Value{Type: v.Type, Node: r}, effect, effect != nil
 }
 
-func hoistField(f ir.Value, id ir.Local) (ir.Value, func(term) term, bool) {
+func (m memoryPrinter) hoistField(f ir.Value, id ir.Local) (ir.Value, func(term) term, bool) {
 	name := ir.Value{Type: f.Type, Node: id}
-	if m, ok := f.Node.(ir.MakeSlice); ok {
+	if alloc, ok := f.Node.(ir.MakeSlice); ok {
 		return name, func(next term) term {
-			return memMake(m, f.Type, func(e term) term {
-				return app("Cmd.bind", atWorld(e), lambda(local(id), next))
+			return m.memMake(alloc, f.Type, func(e term) term {
+				return app("Cmd.bind", atWorld(e), lambda(m.local(id), next))
 			})
 		}, true
 	}
 	if update, view, ok := storeOf(f); ok {
-		return name, func(next term) term { return memStore(id, update, view, next) }, true
+		return name, func(next term) term { return m.memStore(id, update, view, next) }, true
 	}
-	return hoistEffect(f, id)
+	return m.hoistEffect(f, id)
 }
 
 // memRet returns a value computed in the current world.
@@ -214,7 +284,7 @@ type Linked struct {
 	Helpers Links
 }
 
-func (links Links) command(p *ir.Program, e ir.Cmd) term {
+func (m memoryPrinter) memCommand(p *ir.Program, links Links, e ir.Cmd) term {
 	guard.Depth()
 	switch x := e.(type) {
 	case ir.Reject:
@@ -223,42 +293,42 @@ func (links Links) command(p *ir.Program, e ir.Cmd) term {
 		result := goResult(p.Contract, x.Result)
 		switch alloc := result.Node.(type) {
 		case ir.MakeSlice:
-			return memMake(alloc, result.Type, memRet)
+			return m.memMake(alloc, result.Type, memRet)
 		case ir.AppendOne:
-			return memAppend(alloc, memRetSlice)
+			return m.memAppend(alloc, memRetSlice)
 		}
 		checkValue(result)
-		return app("Cmd.ret", atWorld(heapTerm(result)))
+		return app("Cmd.ret", atWorld(m.heapTerm(result)))
 	case ir.Bind:
 		if update, view, ok := storeOf(x.RHS); ok {
-			return memStore(x.ID, update, view, links.command(p, x.Next))
+			return m.memStore(x.ID, update, view, m.memCommand(p, links, x.Next))
 		}
 		switch alloc := x.RHS.Node.(type) {
 		case ir.MakeSlice:
-			next := links.command(p, x.Next)
-			return memMake(alloc, x.RHS.Type, func(e term) term {
-				return app("Cmd.bind", atWorld(e), lambda(local(x.ID), next))
+			next := m.memCommand(p, links, x.Next)
+			return m.memMake(alloc, x.RHS.Type, func(e term) term {
+				return app("Cmd.bind", atWorld(e), lambda(m.local(x.ID), next))
 			})
 		case ir.AppendOne:
-			next := links.command(p, x.Next)
-			return memAppend(alloc, func(s term) term {
-				return app("Cmd.bind", atWorld(pure(s)), lambda(local(x.ID), next))
+			next := m.memCommand(p, links, x.Next)
+			return m.memAppend(alloc, func(s term) term {
+				return app("Cmd.bind", atWorld(pure(s)), lambda(m.local(x.ID), next))
 			})
 		}
 		// A make or store inside a struct value runs first. Its descriptor
 		// is bound to the same name, which the record then shadows.
-		if rhs, effect, ok := hoistEffect(x.RHS, x.ID); ok && effect != nil {
+		if rhs, effect, ok := m.hoistEffect(x.RHS, x.ID); ok && effect != nil {
 			checkValue(rhs)
-			return effect(app("Cmd.bind", atWorld(heapTerm(rhs)), lambda(local(x.ID), links.command(p, x.Next))))
+			return effect(app("Cmd.bind", atWorld(m.heapTerm(rhs)), lambda(m.local(x.ID), m.memCommand(p, links, x.Next))))
 		}
 		checkValue(x.RHS)
-		return app("Cmd.bind", atWorld(heapTerm(x.RHS)), lambda(local(x.ID), links.command(p, x.Next)))
+		return app("Cmd.bind", atWorld(m.heapTerm(x.RHS)), lambda(m.local(x.ID), m.memCommand(p, links, x.Next)))
 	case ir.If:
 		checkValue(x.Test)
-		return app("Cmd.branch", atWorld(heapTerm(x.Test)), links.command(p, x.Then), links.command(p, x.Else))
+		return app("Cmd.branch", atWorld(m.heapTerm(x.Test)), m.memCommand(p, links, x.Then), m.memCommand(p, links, x.Else))
 	case ir.Call:
 		checkValue(x.Args)
-		next := lambda(local(x.Result), links.command(p, x.Next))
+		next := lambda(m.local(x.Result), m.memCommand(p, links, x.Next))
 		if write := guard.Ptr(guard.At(p.Helpers, x.ID)).WriteParam(); write >= 0 {
 			// The callee returns only its Go results, but the IR expects the
 			// pair of results and written view. The view keeps its
@@ -267,40 +337,41 @@ func (links Links) command(p *ir.Program, e ir.Cmd) term {
 			if !ok {
 				guard.Reject("call arguments must be a record")
 			}
-			view := heapTerm(guard.At(args.Fields, write))
-			pair := app("lift2", atom("Prod.mk"), pure(atom("r")), app("lift2", atom("Prod.mk"), view, pure(atom("()"))))
-			next = lambda(atom("r"), app("Cmd.bind", atWorld(pair), next))
+			view := m.heapTerm(guard.At(args.Fields, write))
+			pair := app("lift2", atom("Prod.mk"), pure(atom("«$r»")), app("lift2", atom("Prod.mk"), view, pure(atom("()"))))
+			next = lambda(atom("«$r»"), app("Cmd.bind", atWorld(pair), next))
 		}
 		if links != nil {
 			target := guard.At(links, x.ID)
 			callee := guard.Ptr(target.Program)
-			body := app("fun w₀ args =>", target.Helpers.command(callee, callee.Body))
+			body := concreteBody(callee, target.Helpers)
 			return app("@GV.Concrete.link", inputType(callee.Contract), resultType(callee.Contract),
-				atom("_"), atWorld(heapTerm(x.Args)), body, next)
+				atom("_"), atWorld(m.heapTerm(x.Args)), body, next)
 		}
-		return app("Cmd.call", nat(uint(x.ID)), helper(x.ID), atWorld(heapTerm(x.Args)), next)
+		return app("Cmd.call", nat(uint(x.ID)), helper(x.ID), atWorld(m.heapTerm(x.Args)), next)
 	case ir.Loop:
 		for _, v := range []ir.Value{x.Init, x.Invariant} {
 			checkValue(v)
 		}
 
-		state, n := local(x.State), local(x.Counter)
-		body := lambda(n, lambda(state, links.command(p, x.Body)))
-		exit := lambda(state, links.command(p, x.Exit))
-		head := func(v ir.Value) term { return lambda(n, lambda(state, atWorld(heapTerm(v)))) }
+		inner, state := m.loopState(x)
+		n := m.local(x.Counter)
+		body := lambda(n, lambda(state, inner.memCommand(p, links, x.Body)))
+		exit := lambda(state, inner.memCommand(p, links, x.Exit))
+		head := func(v ir.Value) term { return lambda(n, lambda(state, atWorld(inner.heapTerm(v)))) }
 		// The invariant states old contents through the written input.
-		invariant := lambda(n, lambda(state, atWorld(valuePrinter{entry: p.Contract, concrete: links != nil}.value(x.Invariant))))
+		invariant := lambda(n, lambda(state, atWorld(inner.invariant(p.Contract).value(x.Invariant))))
 		var loop term
 		if r := x.Range; r != nil {
 			checkValue(*r)
-			loop = app("Cmd.bind", atWorld(heapTerm(*r)), lambda(atom("sliceArg"),
-				app("rangeLoop", app("Slice.size", atom("sliceArg")), atom("initial"), invariant, body, exit)))
+			loop = app("Cmd.bind", atWorld(m.heapTerm(*r)), lambda(atom("«$sliceArg»"),
+				app("rangeLoop", app("Slice.size", atom("«$sliceArg»")), atom("«$initial»"), invariant, body, exit)))
 		} else {
 			checkValue(x.Test)
 			checkValue(x.Measure)
-			loop = app("Cmd.loop", atom("0"), atom("initial"), head(x.Test), invariant, head(x.Measure), body, exit)
+			loop = app("Cmd.loop", atom("0"), atom("«$initial»"), head(x.Test), invariant, head(x.Measure), body, exit)
 		}
-		return app("Cmd.bind", atWorld(heapTerm(x.Init)), lambda(atom("initial"), loop))
+		return app("Cmd.bind", atWorld(m.heapTerm(x.Init)), lambda(atom("«$initial»"), loop))
 	default:
 		panic(guard.Problem(fmt.Sprintf("unknown command %T", e)))
 	}
@@ -309,7 +380,7 @@ func (links Links) command(p *ir.Program, e ir.Cmd) term {
 // memMake allocates the backing of make([]T, n, c) with every slot zero
 // and passes the fresh descriptor on. The sizes are read after the
 // allocation, which changes no existing location.
-func memMake(x ir.MakeSlice, typ types.Type, k func(term) term) term {
+func (m memoryPrinter) memMake(x ir.MakeSlice, typ types.Type, k func(term) term) term {
 	elem := guard.Expect[types.Slice](guard.Underlying(typ)).Elem()
 	checkType(elem)
 	checkValue(x.Length)
@@ -318,21 +389,21 @@ func memMake(x ir.MakeSlice, typ types.Type, k func(term) term) term {
 		capacity = *c
 		checkValue(capacity)
 	}
-	a, b, id := atom("x"), atom("y"), atom("obj")
+	a, b, id := atom("«$x»"), atom("«$y»"), atom("«$obj»")
 	slice := app("freshSlice", dataType(elem), id, nat(x.Limit), asInt(a, x.Length.Type), asInt(b, capacity.Type))
-	fresh := bindValue(heapTerm(x.Length), a, bindValue(heapTerm(capacity), b, slice))
+	fresh := bindValue(m.heapTerm(x.Length), a, bindValue(m.heapTerm(capacity), b, slice))
 	return app("Cmd.alloc", app("zeros", dataType(elem), zeroValue(elem)), lambda(id, k(fresh)))
 }
 
 // memAppend evaluates the slice and the element, then appends in place or
 // into a fresh backing. k receives the new descriptor.
-func memAppend(x ir.AppendOne, k func(term) term) term {
+func (m memoryPrinter) memAppend(x ir.AppendOne, k func(term) term) term {
 	checkValue(x.Slice)
 	checkValue(x.Element)
-	s, v, r := atom("appended"), atom("element"), atom("grownSlice")
+	s, v, r := atom("«$appended»"), atom("«$element»"), atom("«$grownSlice»")
 	cmd := app("appendCmd", nat(x.Layout), nat(x.Limit), zeroValue(x.Element.Type), s, v, lambda(r, k(r)))
-	return app("Cmd.bind", atWorld(heapTerm(x.Slice)), lambda(s,
-		app("Cmd.bind", atWorld(heapTerm(x.Element)), lambda(v, cmd))))
+	return app("Cmd.bind", atWorld(m.heapTerm(x.Slice)), lambda(s,
+		app("Cmd.bind", atWorld(m.heapTerm(x.Element)), lambda(v, cmd))))
 }
 
 // goResult drops the written view from a returned value. The IR returns
@@ -381,13 +452,13 @@ func storeOf(v ir.Value) (ir.StoreUpdate, ir.Value, bool) {
 
 // memStore writes one element, map entry or pointed-to location, then binds
 // id to the descriptor of view, which the store does not change.
-func memStore(id ir.Local, x ir.StoreUpdate, view ir.Value, next term) term {
+func (m memoryPrinter) memStore(id ir.Local, x ir.StoreUpdate, view ir.Value, next term) term {
 	key := x.Index
 	if key == nil {
-		return memPointerStore(id, x, view, next)
+		return m.memPointerStore(id, x, view, next)
 	}
 	if _, ok := guard.Underlying(x.Root.Type).(*types.Map); ok {
-		return memMapStore(id, x, *key, view, next)
+		return m.memMapStore(id, x, *key, view, next)
 	}
 	if _, ok := guard.Underlying(x.Root.Type).(*types.Slice); !ok {
 		unsupported("this store")
@@ -395,29 +466,29 @@ func memStore(id ir.Local, x ir.StoreUpdate, view ir.Value, next term) term {
 	for _, v := range []ir.Value{x.Root, *key, x.Replacement, view} {
 		checkValue(v)
 	}
-	a, b := atom("x"), atom("y")
-	loc := bindValue(heapTerm(x.Root), a, bindValue(heapTerm(*key), b, app("GV.Mem.element", a, asInt(b, key.Type))))
-	val := app("lift1", atom("Mem.enc"), heapTerm(x.Replacement))
+	a, b := atom("«$x»"), atom("«$y»")
+	loc := bindValue(m.heapTerm(x.Root), a, bindValue(m.heapTerm(*key), b, app("GV.Mem.element", a, asInt(b, key.Type))))
+	val := app("lift1", atom("Mem.enc"), m.heapTerm(x.Replacement))
 	return app("Cmd.store", atWorld(loc), atWorld(val),
-		app("Cmd.bind", atWorld(heapTerm(view)), lambda(local(id), next)))
+		app("Cmd.bind", atWorld(m.heapTerm(view)), lambda(m.local(id), next)))
 }
 
 // memMapStore replaces the entries of a non-nil map with its update.
-func memMapStore(id ir.Local, x ir.StoreUpdate, key ir.Value, view ir.Value, next term) term {
+func (m memoryPrinter) memMapStore(id ir.Local, x ir.StoreUpdate, key ir.Value, view ir.Value, next term) term {
 	for _, v := range []ir.Value{x.Root, key, x.Replacement, view} {
 		checkValue(v)
 	}
-	a, b, c := atom("x"), atom("y"), atom("z")
-	loc := bindValue(heapTerm(x.Root), a, app("Dict.slot", a))
-	val := bindValue(heapTerm(x.Root), a, bindValue(heapTerm(key), b, bindValue(heapTerm(x.Replacement), c,
-		pure(app("Dict.update", atom("w"), a, b, c)))))
+	a, b, c := atom("«$x»"), atom("«$y»"), atom("«$z»")
+	loc := bindValue(m.heapTerm(x.Root), a, app("Dict.slot", a))
+	val := bindValue(m.heapTerm(x.Root), a, bindValue(m.heapTerm(key), b, bindValue(m.heapTerm(x.Replacement), c,
+		pure(app("Dict.update", atom("world"), a, b, c)))))
 	return app("Cmd.store", atWorld(loc), atWorld(val),
-		app("Cmd.bind", atWorld(heapTerm(view)), lambda(local(id), next)))
+		app("Cmd.bind", atWorld(m.heapTerm(view)), lambda(m.local(id), next)))
 }
 
 // memPointerStore writes one location of a pointed-to value: slot 0 of a
 // scalar, or the field the assignment names.
-func memPointerStore(id ir.Local, x ir.StoreUpdate, view ir.Value, next term) term {
+func (m memoryPrinter) memPointerStore(id ir.Local, x ir.StoreUpdate, view ir.Value, next term) term {
 	ptr, ok := guard.Underlying(x.Root.Type).(*types.Pointer)
 	if !ok {
 		unsupported("this store")
@@ -438,11 +509,11 @@ func memPointerStore(id ir.Local, x ir.StoreUpdate, view ir.Value, next term) te
 	for _, v := range []ir.Value{x.Root, value, view} {
 		checkValue(v)
 	}
-	a := atom("x")
-	loc := bindValue(heapTerm(x.Root), a, app("Ref.slot", a, nat(uint(slot))))
-	val := app("lift1", atom("Mem.enc"), heapTerm(value))
+	a := atom("«$x»")
+	loc := bindValue(m.heapTerm(x.Root), a, app("Ref.slot", a, nat(uint(slot))))
+	val := app("lift1", atom("Mem.enc"), m.heapTerm(value))
 	return app("Cmd.store", atWorld(loc), atWorld(val),
-		app("Cmd.bind", atWorld(heapTerm(view)), lambda(local(id), next)))
+		app("Cmd.bind", atWorld(m.heapTerm(view)), lambda(m.local(id), next)))
 }
 
 // memBorrowPath follows the fields a borrow names from a parameter. A
@@ -464,28 +535,28 @@ func memBorrowPath(typ types.Type, world, root term, fields []int) (types.Type, 
 
 // memRegions prints the locations a contract reads and writes, as
 // predicates on a location l. A write borrow names its region in both.
-func memRegions(p *ir.Contract) (reads, writes term) {
+func (m memoryPrinter) memRegions(p *ir.Contract) (reads, writes term) {
 	ps := p.Signature.Params()
 	var regions, written []term
 	for _, access := range p.Borrows {
-		typ, root := memBorrowPath(guard.Var(ps, access.Param).Type(), atom("w"),
-			selectField(atom("args"), access.Param), access.Fields)
+		typ, root := memBorrowPath(guard.Var(ps, access.Param).Type(), atom("world"),
+			m.input(access.Param), access.Fields)
 		var region term
 		switch guard.Underlying(typ).(type) {
 		case *types.Slice:
 			lo, hi := atom("0"), app("Int.ofNat", app("Slice.size", root))
 			if view := access.View; view != nil {
 				checkReslice(*view)
-				lo = asInt(app("eval", heapTerm(view.Low)), view.Low.Type)
+				lo = asInt(app("eval", m.heapTerm(view.Low)), view.Low.Type)
 				if high := view.High; high != nil {
-					hi = asInt(app("eval", heapTerm(*high)), high.Type)
+					hi = asInt(app("eval", m.heapTerm(*high)), high.Type)
 				}
 			}
-			region = app("Slice.region", root, lo, hi, atom("l"))
+			region = app("Slice.region", root, lo, hi, atom("«$l»"))
 		case *types.Map:
-			region = app("Dict.region", root, atom("l"))
+			region = app("Dict.region", root, atom("«$l»"))
 		case *types.Pointer:
-			region = app("Ref.region", root, atom("l"))
+			region = app("Ref.region", root, atom("«$l»"))
 		default:
 			unsupported("borrows of this type")
 		}
@@ -510,12 +581,12 @@ func disjunction(regions []term) term {
 // memPre prints the precondition. It adds that each string argument's
 // byte length fits in an int: Go guarantees this, and the footprint names
 // locations only, so the fact goes into the precondition.
-func memPre(p *ir.Contract) term {
+func (m memoryPrinter) memPre(p *ir.Contract) term {
 	ps := p.Signature.Params()
-	pre := heapTerm(p.Pre)
+	pre := m.heapTerm(p.Pre)
 	for i := ps.Len() - 1; i >= 0; i-- {
 		if u, ok := ps.At(i).Type().Underlying().(*types.Basic); ok && u.Kind() == types.String {
-			length := app("List.length", selectField(atom("args"), i))
+			length := app("List.length", m.input(i))
 			pre = app("both", pure(app("decide", app("LT.lt", length, atom("wordLimit")))), pre)
 		}
 	}
@@ -523,23 +594,23 @@ func memPre(p *ir.Contract) term {
 }
 
 // memContract prints a GV.Mem.Contract literal.
-func memContract(b *strings.Builder, p *ir.Contract) {
+func (m memoryPrinter) memContract(b *strings.Builder, p *ir.Contract) {
 	checkType(p.Signature.Params())
 	checkType(p.Signature.Results())
 
 	checkValue(p.Pre)
 	checkValue(p.Post)
-	reads, writes := memRegions(p)
-	b.WriteString("{\n  reads := fun w args l => ")
+	reads, writes := m.memRegions(p)
+	b.WriteString("{\n  reads := fun world " + inputPattern(p) + " «$l» => ")
 	reads.write(b, 27)
-	b.WriteString("\n  writes := fun w args l => ")
+	b.WriteString("\n  writes := fun world " + inputPattern(p) + " «$l» => ")
 	writes.write(b, 28)
-	b.WriteString("\n  pre := fun w args =>\n    ")
-	memPre(p).write(b, 4)
+	b.WriteString("\n  pre := fun world " + inputPattern(p) + " =>\n    ")
+	m.memPre(p).write(b, 4)
 	// Reads of inputs see the entry world w, reads through the result the
 	// exit world w'.
-	b.WriteString("\n  post := fun w args result w' =>\n    ")
-	post := valuePrinter{post: p}.value(p.Post)
+	b.WriteString("\n  post := fun world " + inputPattern(p) + " «$result» finalWorld =>\n    ")
+	post := m.postcondition(p).value(p.Post)
 	// A writable receiver can change its ordinary fields, but a nested
 	// read loan must return the same descriptor. Check this in the callee
 	// as well as exposing it to callers. A nil receiver lends no fields.
@@ -548,20 +619,20 @@ func memContract(b *strings.Builder, p *ir.Contract) {
 			continue
 		}
 		typ := guard.Var(p.Signature.Params(), loan.Param).Type()
-		root := selectField(atom("args"), loan.Param)
-		_, before := memBorrowPath(typ, atom("w"), root, loan.Fields)
-		_, after := memBorrowPath(typ, atom("w'"), root, loan.Fields)
+		root := m.input(loan.Param)
+		_, before := memBorrowPath(typ, atom("world"), root, loan.Fields)
+		_, after := memBorrowPath(typ, atom("finalWorld"), root, loan.Fields)
 		kept := app("Expr.test", app("Eq", after, before))
 		post = app("both", post, app("either", pure(app("Ref.nil", root)), kept))
 	}
 	if p.Ownership == ir.OwnedResult {
 		// The caller alone holds a returned private slice.
-		post = app("both", post, app("Expr.test", app("Slice.owned", atom("w"), atom("w'"), atom("result"))))
+		post = app("both", post, app("Expr.test", app("Slice.owned", atom("world"), atom("finalWorld"), atom("«$result»"))))
 	}
 	if p.Ownership == ir.PreserveOwnership {
 		// The result keeps the written slice's backing or is private, so a
 		// caller's private buffer stays private.
-		kept := app("Slice.preserved", atom("w"), atom("w'"), selectField(atom("args"), p.WriteParam()), atom("result"))
+		kept := app("Slice.preserved", atom("world"), atom("finalWorld"), m.input(p.WriteParam()), atom("«$result»"))
 		post = app("both", post, app("Expr.test", kept))
 	}
 	post.write(b, 4)
@@ -597,26 +668,41 @@ func MemModule(p *ir.Program) string {
 		b.WriteString("@[go_helpers] def " + helper(id).head + " : Contract ")
 		memSignature(&b, c)
 		b.WriteString(" := ")
-		memContract(&b, c)
+		memoryPrinter{valuePrinter{inputs: c}}.memContract(&b, c)
 		b.WriteString("\n\n")
 	}
 	b.WriteString("def program : Program ")
 	contract := guard.Ptr(p.Contract)
 	memSignature(&b, contract)
 	b.WriteString(" := {\n  spec := ")
-	memContract(&b, contract)
-	b.WriteString("\n  body := fun w₀ args =>\n    ")
-	Links(nil).command(p, p.Body).write(&b, 4)
+	m := memoryPrinter{valuePrinter{inputs: contract, locals: p.LocalNames}}
+	m.memContract(&b, contract)
+	b.WriteString("\n  body := fun initialWorld " + inputPattern(contract) + " =>\n    ")
+	m.memCommand(p, nil, p.Body).write(&b, 4)
+	b.WriteString("\n  argNames := [")
+	for i := 0; i < contract.Signature.Params().Len(); i++ {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(strconv.Quote(sourceInputName(contract, i)))
+	}
+	b.WriteByte(']')
 	if len(p.Helpers) > 0 {
-		b.WriteString("\n  deps := fun o => ")
+		b.WriteString("\n  deps := fun «$o» => ")
 		deps := atom("True")
 		for i := len(p.Helpers) - 1; i >= 0; i-- {
-			deps = app("And", app("Meets", atom("o"), nat(uint(i)), helper(i)), deps)
+			deps = app("And", app("Meets", atom("«$o»"), nat(uint(i)), helper(i)), deps)
 		}
 		deps.write(&b, 18)
 	}
 	b.WriteString("\n}\n")
 	return b.String()
+}
+
+// Each linked function has its own Go parameter, local and loop state names.
+func concreteBody(p *ir.Program, links Links) term {
+	m := memoryPrinter{valuePrinter{inputs: p.Contract, locals: p.LocalNames, concrete: true}}
+	return app("fun initialWorld "+inputPattern(p.Contract)+" =>", m.memCommand(p, links, p.Body))
 }
 
 // Runnable uses the same body printer with local calls linked. Only the
@@ -628,10 +714,10 @@ func Runnable(p *ir.Program, links Links) string {
 	b.WriteString(MemModule(p))
 	b.WriteString("\ndef concrete : Program ")
 	memSignature(&b, p.Contract)
-	b.WriteString(" := { program with\n  body := fun w₀ args =>\n    ")
-	links.command(p, p.Body).write(&b, 4)
-	b.WriteString("\n  spec := { program.spec with post := fun w args result w' =>\n    ")
-	valuePrinter{post: p.Contract, concrete: true}.value(p.Post).write(&b, 4)
+	b.WriteString(" := { program with\n  body := ")
+	concreteBody(p, links).write(&b, 4)
+	b.WriteString("\n  spec := { program.spec with post := fun world " + inputPattern(p.Contract) + " «$result» finalWorld =>\n    ")
+	valuePrinter{inputs: p.Contract, post: p.Contract, concrete: true}.value(p.Post).write(&b, 4)
 	b.WriteString(" } }\n\ndef main : IO Unit := GV.Concrete.serve concrete ")
 	written := atom("[]")
 	if p.Writable() {

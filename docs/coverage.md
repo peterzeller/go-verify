@@ -6,7 +6,7 @@ Every verifier result uses one model, the typed heap `GV.Mem` in [Memory.lean](.
 
 [Self-verification in CI](../self_verification_test.go) runs `generate --safety` and `check --safety` on a temporary copy of the root package and `internal/...`. It counts production Go declarations independently and checks each verified function by name. When a new proof closes, add it to the baseline. This measures individual functions under their contracts. It does not establish safety of the whole tool.
 
-The current baseline covers 451 declarations in seven packages. Lean verifies 13, including the parser advance methods, `appendToken`, `gvBool`, `gvTrace.writable` and seven IR marker methods. Two remain unproved (`modulePart` and `scanTokens`), and 436 use unsupported constructs. CI recomputes the totals for the active build.
+The current baseline covers 459 declarations in seven packages. Lean verifies 13, including the parser advance methods, `appendToken`, `gvBool`, `gvTrace.writable` and seven IR marker methods. Two remain unproved (`modulePart` and `scanTokens`), and 444 use unsupported constructs. CI recomputes the totals for the active build.
 
 ## Open proofs
 

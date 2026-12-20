@@ -145,8 +145,13 @@ func asInt(x term, t types.Type) term {
 	return app("BitVec.toInt", x)
 }
 
-func pure(x term) term       { return app("Expr.pure", x) }
-func local(id ir.Local) term { return atom(fmt.Sprintf("v%d", id)) }
+func pure(x term) term { return app("Expr.pure", x) }
+func (p valuePrinter) local(id ir.Local) term {
+	if name := p.locals[id]; name != "" && name != "_" {
+		return atom(fmt.Sprintf("«%s.local%d»", name, id))
+	}
+	return atom(fmt.Sprintf("«$v%d»", id))
+}
 func bindValue(e term, id term, body term) term {
 	return app("Expr.bind", e, app("fun "+id.head+" =>", body))
 }
@@ -209,7 +214,7 @@ func sizeOf(t types.Type, x term) term {
 }
 
 func (p valuePrinter) builtin(t types.Type, x ir.ApplyBuiltin) term {
-	a, b := atom("x"), atom("y")
+	a, b := atom("«$x»"), atom("«$y»")
 	args := x.Args
 	binary := x.Op == ir.ComplexOf || x.Op == ir.Maximum || x.Op == ir.SameBits
 	if len(args) == 0 || len(args) > 2 || (len(args) == 2) != binary {
@@ -270,15 +275,15 @@ func (p valuePrinter) builtin(t types.Type, x ir.ApplyBuiltin) term {
 // All generated binders use disjoint names for inputs, Go locals, and
 // temporary operands. A child expression cannot refer to an operand name.
 func (p valuePrinter) sliceTerm(x ir.Reslice, fn string) term {
-	a, b := atom("x"), atom("y")
+	a, b := atom("«$x»"), atom("«$y»")
 	hi := app("Int.ofNat", sizeOf(x.X.Type, a))
 	high := x.High
 	if high != nil {
-		hi = asInt(atom("z"), high.Type)
+		hi = asInt(atom("«$z»"), high.Type)
 	}
 	r := app(fn, a, asInt(b, x.Low.Type), hi)
 	if high != nil {
-		r = bindValue(p.value(*high), atom("z"), r)
+		r = bindValue(p.value(*high), atom("«$z»"), r)
 	}
 	return bindValue(p.value(x.X), a, bindValue(p.value(x.Low), b, r))
 }
@@ -290,6 +295,9 @@ func (p valuePrinter) sliceTerm(x ir.Reslice, fn string) term {
 // the input descriptor itself.
 type valuePrinter struct {
 	concrete bool // omit proof-only ownership and descriptor assertions in the test runner
+	inputs   *ir.Contract
+	locals   map[ir.Local]string
+	states   map[ir.Local][]term
 	post     *ir.Contract
 	// entry prints a loop invariant of this writing contract: reads of the
 	// written input state old contents, so they see the entry world w₀.
@@ -302,12 +310,12 @@ func dataValue(e ir.Value) term { return valuePrinter{}.value(e) }
 // reached from the result are read after the call.
 func (p valuePrinter) world(v ir.Value) term {
 	if p.post != nil && fromResult(v) {
-		return atom("w'")
+		return atom("finalWorld")
 	}
 	if entry := p.entry; entry != nil && entry.Writable() && fromInput(v, entry.WriteParam()) {
-		return atom("w₀")
+		return atom("initialWorld")
 	}
-	return atom("w")
+	return atom("world")
 }
 
 func fromResult(v ir.Value) bool {
@@ -325,14 +333,21 @@ func fromResult(v ir.Value) bool {
 
 func (p valuePrinter) value(e ir.Value) term {
 	guard.Depth()
-	a, b := atom("x"), atom("y")
+	a, b := atom("«$x»"), atom("«$y»")
 	switch x := e.Node.(type) {
 	case ir.Input:
-		return pure(selectField(atom("args"), int(x)))
+		return pure(p.input(int(x)))
 	case ir.Local:
-		return pure(local(x))
+		if fields, ok := p.states[x]; ok {
+			out := atom("()")
+			for i := len(fields) - 1; i >= 0; i-- {
+				out = app("Prod.mk", fields[i], out)
+			}
+			return pure(out)
+		}
+		return pure(p.local(x))
 	case ir.Result:
-		return pure(atom("result"))
+		return pure(atom("«$result»"))
 	case ir.Const:
 		return pure(dataConst(e.Type, x.V))
 	case ir.Zero:
@@ -369,6 +384,11 @@ func (p valuePrinter) value(e ir.Value) term {
 		}
 		return out
 	case ir.Select:
+		if id, ok := x.X.Node.(ir.Local); ok {
+			if fields, ok := p.states[id]; ok {
+				return pure(guard.At(fields, x.Field))
+			}
+		}
 		if deref, ok := x.X.Node.(ir.Deref); ok {
 			// A field of a pointed-to struct is its own location.
 			return bindValue(p.value(deref.Root), a, app("loadField", dataType(e.Type), p.world(deref.Root), a, nat(uint(x.Field))))
@@ -378,9 +398,9 @@ func (p valuePrinter) value(e ir.Value) term {
 			// The heap model returns only the Go results. The written view
 			// keeps its descriptor; its contents live in the exit world.
 			if x.Field == 0 {
-				return pure(atom("result"))
+				return pure(atom("«$result»"))
 			}
-			return pure(selectField(atom("args"), post.WriteParam()))
+			return pure(p.input(post.WriteParam()))
 		}
 		return bindValue(p.value(x.X), a, pure(selectField(a, x.Field)))
 	case ir.Access:
@@ -405,9 +425,9 @@ func (p valuePrinter) value(e ir.Value) term {
 		// A private slice is fresh since the entry world and held in full:
 		// since the call in a postcondition, since the function's entry in
 		// a loop invariant.
-		start, now := atom("w₀"), atom("w")
+		start, now := atom("initialWorld"), atom("world")
 		if p.post != nil {
-			start, now = atom("w"), atom("w'")
+			start, now = atom("world"), atom("finalWorld")
 		}
 		return bindValue(p.value(x.Slice), a, app("Expr.test", app("Slice.owned", start, now, a)))
 	case ir.AfterAppend:
@@ -437,7 +457,7 @@ func (p valuePrinter) value(e ir.Value) term {
 	case ir.Bound:
 		return pure(bound(ir.Local(x)))
 	case ir.Counter:
-		return pure(app("word", local(x.ID)))
+		return pure(app("word", p.local(x.ID)))
 	case ir.Mathematical:
 		return bindValue(p.value(x.X), a, pure(asInt(a, x.X.Type)))
 	case ir.Number:
@@ -493,7 +513,7 @@ func (p valuePrinter) value(e ir.Value) term {
 	}
 }
 func lambda(id, body term) term { return app("fun "+id.head+" =>", body) }
-func bound(id ir.Local) term    { return atom(fmt.Sprintf("q%d", id)) }
+func bound(id ir.Local) term    { return atom(fmt.Sprintf("«$q%d»", id)) }
 func helper(id int) term        { return atom(fmt.Sprintf("helper%d", id)) }
 
 func inputType(p *ir.Contract) term { return tupleType(p.Signature.Params()) }

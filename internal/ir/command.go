@@ -27,6 +27,7 @@ type Call struct {
 // The body yields Continue or Break with the current state, or an early return.
 type Loop struct {
 	State, Counter                 Local
+	StateNames                     []string
 	Init, Test, Invariant, Measure Value
 	Range                          *Value
 	Body, Exit                     Cmd

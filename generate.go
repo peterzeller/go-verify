@@ -64,8 +64,6 @@ type outputFile struct{ name, data string }
 
 func (a artifact) outputs() []outputFile {
 	return []outputFile{
-		{"GoVerify.lean", library},
-		{"Memory.lean", memoryLibrary},
 		{"Generated.lean", a.module()},
 		{"manifest.json", a.manifest()},
 	}
@@ -85,6 +83,14 @@ func (s *source) generateFiles(a artifact) {
 		writeChanged(filepath.Join(dir, file.name), file.data)
 	}
 	s.generateEditor(a)
+	// Older versions installed the library in each function directory.
+	// These disposable copies are superseded by the module's shared library.
+	for _, name := range []string{"GoVerify.lean", "Memory.lean"} {
+		err := os.Remove(filepath.Join(dir, name))
+		if !errors.Is(err, os.ErrNotExist) {
+			must(err)
+		}
+	}
 	action := "Preserved"
 	if createOnce(proof, proofTemplate(a.key)) {
 		action = "Created"
