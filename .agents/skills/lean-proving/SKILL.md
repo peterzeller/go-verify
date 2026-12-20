@@ -54,17 +54,45 @@ This last probe intentionally leaves goals open and exits nonzero. Read the hypo
 
 ### Iterate in the root workspace
 
-For repeated experiments, use the [root Lake workspace](../../../docs/projects.md#lean-editor-setup), not the CLI's private cache under the user cache directory. `generate` writes the shared `GoVerify.lean` and `Memory.lean` copies and every generated module to `.goverify/lean`. Build the imports once, then elaborate a saved proof or a scratch file. Keep scratch files outside the repository.
+For repeated experiments, use the [root Lake workspace](../../../docs/projects.md#lean-editor-setup), not the CLI's private cache under the user cache directory. `generate` writes the shared `GoVerify.lean` and `Memory.lean` copies and every generated module to `.goverify/lean`.
+
+Work on an open proof in a scratch file with the Lean language server. The [scratch script](scripts/scratch.sh) syncs the library copies, builds the function's generated module and writes `.goverify/scratch/MODULE.lean` once:
 
 ```sh
-./go-verify generate examples/ownership
-lake build Generated.examples.ownership.Reset
-lake env lean examples/ownership/proofs/Reset.lean
+./go-verify generate --func Reuse examples/ownership
+.agents/skills/lean-proving/scripts/scratch.sh examples/ownership Reuse
 ```
 
-`lake env lean` does not rebuild imports. After editing `lean/Memory.lean`, run `generate` again or copy the file to `.goverify/lean/Memory.lean`, then rebuild the generated modules before elaborating. Finish with `go build` and `check`, because the CLI embeds its own copy of the library.
+```lean
+theorem verified : TotalCorrect program := by
+  go_mem_prepare program
+  go_mem_finish
+  go_mem_names
+  go_mem_goals
+  all_goals sorry
+```
 
-`go_mem_quick program` runs `go_mem_prepare program` and then `go_mem_finish`. To work on the goals one step at a time, stop after `go_mem_prepare program`, add `trace_state` and try one closing step on all goals, for example `all_goals try go_apply_omega`. To prototype a tactic, define the `elab` or `macro` in the scratch file after its imports. To find the step of `go_mem_prepare` that fails, copy a prefix of its body into a scratch macro under `set_option hygiene false in` and bisect over the steps.
+`go_mem_quick program` is `go_mem_prepare program` followed by `go_mem_finish`. Edit only below these lines. Lean reuses the elaborated prefix, so the language server answers each edit in seconds. Read the diagnostics of the file, not the goal state at the end: the inspection tactics print compact info messages, and `all_goals sorry` replaces the full dump of every open context with one warning.
+
+- `go_mem_names` gives each inaccessible or shadowed local a short name that a step can use: slices `s1`, worlds `w1`, frames `fr1`, other data `x1` and facts `h1`, numbered per goal.
+- `go_mem_goals` prints one line per open goal with its index.
+- `go_mem_goal i` prints goal `i` with only the hypotheses that mention a variable of its target.
+- `go_mem_pick i` moves goal `i` to the front. Follow it with a `·` block to try one step on that goal alone.
+
+```lean
+  go_mem_pick 3
+  · have same : s2.at 0 = s1.at 0 := by simp only [Slice.at, h10, h11]
+    rw [same]
+    exact h16 0 (by omega)
+  go_mem_goals
+  all_goals sorry
+```
+
+Names from `go_mem_names` depend on the context order, which changes when the automation changes. Once a step works, turn it into a general lemma or automation step, or state it in a saved proof with `‹type›` or typed `have` blocks. Keep inspection tactics and `sorry` out of saved proofs.
+
+Without the language server, elaborate the scratch file with `lake env lean FILE`, which repeats the whole file. `lake env lean` does not rebuild imports. After editing `lean/Memory.lean`, rerun the scratch script or copy the file to `.goverify/lean/Memory.lean` and rebuild the generated module. Finish with `go build` and `check`, because the CLI embeds its own copy of the library.
+
+To prototype a tactic, define the `elab` or `macro` in the scratch file after its imports. To find the step of `go_mem_prepare` that fails, copy a prefix of its body into a scratch macro under `set_option hygiene false in` and bisect over the steps.
 
 ### Check every saved proof quickly
 

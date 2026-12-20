@@ -276,3 +276,17 @@ func TestPermissionLemmas(t *testing.T) {
 		compile(dir, "PermissionTests", failure)
 	})
 }
+
+// The goal inspection tactics print and rename only. Their output is pinned
+// with #guard_msgs, so a change in format or a closed goal fails here.
+func TestInspectionTactics(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Lean integration")
+	}
+	dir := t.TempDir()
+	write(filepath.Join(dir, "InspectTests.lean"), contents(t, "lean/InspectTests.lean"))
+	expect(t, verified, "", func() {
+		installLibrary(dir)
+		compile(dir, "InspectTests", failure)
+	})
+}

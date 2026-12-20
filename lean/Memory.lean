@@ -1465,6 +1465,83 @@ elab "go_mem_revert_index" : tactic => liftMetaTactic1 fun g => g.withContext do
     return goal
   failure
 
+/-! ### Inspecting open goals
+
+These tactics only print. They help to work on an open proof one goal at
+a time without reading every context in full. Keep them out of saved
+proofs. -/
+
+-- One line per term: newlines and repeated spaces collapse, long terms are
+-- cut.
+def compact (e : Lean.Expr) (width : Nat := 160) : MetaM String := do
+  let text := toString (← ppExpr e)
+  let words := (text.split (fun c => c == ' ' || c == '\n')).filter (· ≠ "")
+  let line := " ".intercalate words
+  return if line.length ≤ width then line else (line.take width) ++ " …"
+
+-- `go_mem_goals` lists each open goal by index with its target.
+elab "go_mem_goals" : tactic => do
+  let goals ← getUnsolvedGoals
+  let mut lines := #[s!"{goals.length} goals"]
+  for (g, i) in goals.zipIdx do
+    let t ← g.withContext do compact (← instantiateMVars (← g.getType))
+    lines := lines.push s!"[{i + 1}] {t}"
+  logInfo ("\n".intercalate lines.toList)
+
+-- `go_mem_goal i` shows goal `i` with the hypotheses that mention a
+-- variable of its target, and counts the others.
+elab "go_mem_goal " n:num : tactic => do
+  let goals ← getUnsolvedGoals
+  let some g := goals[n.getNat - 1]? | throwError "there are {goals.length} goals"
+  g.withContext do
+    let target ← instantiateMVars (← g.getType)
+    let vars := (Lean.collectFVars {} target).fvarIds
+    let mut lines := #[]
+    let mut hidden := 0
+    for d in ← userDecls do
+      let t ← instantiateMVars d.type
+      let mentions := (Lean.collectFVars {} t).fvarIds.any vars.contains
+      if vars.contains d.fvarId || mentions then
+        let name := if d.userName.hasMacroScopes then s!"{d.userName.eraseMacroScopes}✝"
+          else toString d.userName
+        lines := lines.push s!"{name} : {← compact t 240}"
+      else
+        hidden := hidden + 1
+    lines := lines.push s!"⊢ {← compact target 240}"
+    lines := lines.push s!"({hidden} unrelated hypotheses hidden)"
+    logInfo ("\n".intercalate lines.toList)
+
+-- `go_mem_names` gives each inaccessible or shadowed local of every goal a
+-- short name a step can use: slices `s1`, worlds `w1`, frames `fr1`, other
+-- data `x1` and facts `h1`, numbered per goal in context order.
+elab "go_mem_names" : tactic => do
+  let mut out := #[]
+  for g in ← getUnsolvedGoals do
+    let mut g := g
+    let decls ← g.withContext userDecls
+    let mut counts : Std.HashMap String Nat := {}
+    for (d, i) in decls.zipIdx do
+      let shadowed := (decls.drop (i + 1)).any (·.userName == d.userName)
+      unless d.userName.hasMacroScopes || shadowed do continue
+      let t ← g.withContext do whnfR (← instantiateMVars d.type)
+      let pre ← g.withContext do
+        if (← isProp t) then
+          return if t.isAppOf ``Frame then "fr" else "h"
+        else if t.isAppOf ``Slice then return "s"
+        else if t.isConstOf ``World then return "w"
+        else return "x"
+      let k := counts.getD pre 0 + 1
+      counts := counts.insert pre k
+      g ← g.rename d.fvarId (Name.mkSimple s!"{pre}{k}")
+    out := out.push g
+  setGoals out.toList
+
+-- `go_mem_pick i` moves goal `i` to the front.
+elab "go_mem_pick " n:num : tactic => do
+  let goals ← getUnsolvedGoals
+  let some g := goals[n.getNat - 1]? | throwError "there are {goals.length} goals"
+  setGoals (g :: goals.filter (· != g))
+
 end Tactics
 end GV.Mem
 

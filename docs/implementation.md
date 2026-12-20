@@ -166,7 +166,7 @@ The [tactic](../lean/Memory.lean) works in stages.
 3. Apply frame lemmas to carry permissions and unchanged heap values across calls. For a non-nil writable receiver, a nested read loan can establish that a field still holds its entry descriptor. For an in-place append, `Slice.spare` uses the capacity bound to justify access to the extra slot.
 4. Try local hypotheses, arithmetic with `omega` and directed lemmas about the remaining goals. The tactic leaves unresolved goals for explicit proof steps.
 
-Stages 1 to 3 are `go_mem_prepare program` and stage 4 is `go_mem_finish`. Running `go_mem_prepare` alone shows the goals before any closing step is tried.
+Stages 1 to 3 are `go_mem_prepare program` and stage 4 is `go_mem_finish`. Running `go_mem_prepare` alone shows the goals before any closing step is tried. The inspection tactics `go_mem_names`, `go_mem_goals`, `go_mem_goal` and `go_mem_pick` print, name or reorder open goals without closing any. The [Lean proving skill](../.agents/skills/lean-proving/SKILL.md#iterate-in-the-root-workspace) uses them to work on one goal at a time.
 
 The user supplies loop invariants and, for indexed loops, a decreasing measure. Automation checks initialization, preservation, progress and exit obligations. Complicated quantifier instantiations and nonlinear arithmetic may need explicit proofs.
 
