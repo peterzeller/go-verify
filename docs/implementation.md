@@ -168,6 +168,8 @@ The [tactic](../lean/Memory.lean) works in stages.
 
 Stages 1 to 3 are `go_mem_prepare program` and stage 4 is `go_mem_finish`. Running `go_mem_prepare` alone shows the goals before any closing step is tried. The inspection tactics `go_mem_names`, `go_mem_goals`, `go_mem_goal` and `go_mem_pick` print, name or reorder open goals without closing any. The [Lean proving skill](../.agents/skills/lean-proving/SKILL.md#iterate-in-the-root-workspace) uses them to work on one goal at a time.
 
+`go_mem_vcs program` is a separate entry point for manual proofs. It applies `GV.Mem.total` and walks the commands of the body in meta code: it unfolds `vc` one command at a time, splits conjunctions, introduces the results of reads, calls and loops under names taken from the program, and normalizes the expression layer with a fixed `simp only` set. It tries only reducible closers and does no search, so it runs in one to two seconds. Each goal is tagged by its origin, such as `Push2.pre1`, `loop1.inv2` or `if1_then.ensures1`. The callee names come from `Program.helperNames`, which the translator fills for presentation only. The [Lean proving skill](../.agents/skills/lean-proving/SKILL.md#name-each-condition-and-prove-it-by-hand) lists the names.
+
 The user supplies loop invariants and, for indexed loops, a decreasing measure. Automation checks initialization, preservation, progress and exit obligations. Complicated quantifier instantiations and nonlinear arithmetic may need explicit proofs.
 
 ### Finishing an open goal

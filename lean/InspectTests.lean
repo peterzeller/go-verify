@@ -7,8 +7,8 @@ nothing, and the names they give can be used by later steps. -/
 
 /--
 info: 2 goals
-[1] a < b
-[2] b < c
+[1] left: a < b
+[2] right: b < c
 -/
 #guard_msgs in
 example (a b c : Nat) (h : a < b) (h' : b < c) : a < b ∧ b < c := by
@@ -34,8 +34,8 @@ example : ∀ (s : Slice Nat) (w : World) (_ : w.valid), 0 < s.size → s.size �
 
 /--
 info: 2 goals
-[1] b < c
-[2] a < b
+[1] right: b < c
+[2] left: a < b
 -/
 #guard_msgs in
 example (a b c : Nat) (h : a < b) (h' : b < c) : a < b ∧ b < c := by

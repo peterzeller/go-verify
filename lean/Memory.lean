@@ -404,6 +404,8 @@ structure Program (A B : Type) where
   deps : Calls → Prop := fun _ => True
   -- Presentation metadata only; execution and total correctness ignore it.
   argNames : List String := []
+  -- The Go name of each callee by call identity, for naming its conditions.
+  helperNames : List String := []
 
 inductive Stack : Type → Type 1 where
   | halt {α} (post : α → World → Prop) : Stack α
@@ -1615,8 +1617,19 @@ elab "go_mem_goals" : tactic => do
   let mut lines := #[s!"{goals.length} goals"]
   for (g, i) in goals.zipIdx do
     let t ← g.withContext do compact (← instantiateMVars (← g.getType))
-    lines := lines.push s!"[{i + 1}] {t}"
+    let tag ← g.getTag
+    let tag := if tag.isAnonymous || tag.hasMacroScopes then "" else s!"{tag.eraseMacroScopes}: "
+    lines := lines.push s!"[{i + 1}] {tag}{t}"
   logInfo ("\n".intercalate lines.toList)
+
+-- `go_mem_tags` lists the open goals by name only, one line for all, as a
+-- short overview after `go_mem_vcs`.
+elab "go_mem_tags" : tactic => do
+  let goals ← getUnsolvedGoals
+  let tags ← goals.mapM fun g => do
+    let tag ← g.getTag
+    return if tag.isAnonymous || tag.hasMacroScopes then "_" else tag.eraseMacroScopes.toString
+  logInfo s!"{goals.length} goals: {" ".intercalate tags}"
 
 -- `go_mem_goal i` shows goal `i` with the hypotheses that mention a
 -- variable of its target, and counts the others.
@@ -1862,3 +1875,541 @@ macro "go_mem_finish" : tactic => `(tactic| (
 macro "go_mem_quick " prog:term : tactic => `(tactic| (
   go_mem_prepare $prog
   go_mem_finish))
+
+/-! ## Verification conditions as named goals
+
+`go_mem_vcs program` states one goal per verification condition and does no
+search. It walks the program's commands, splits conjunctions and names each
+goal by where it comes from: `store1.share`, `Push2.pre1`, `loop1.inv2`,
+`if1_then.ensures1`. Numbers count commands of one kind in program order, so a
+name stays the same while the code before it keeps its shape. Hypotheses are
+named the same way: `requires`, `reads`, `writes`, `Push2_ens1`, `Push2_frame`,
+`loop1_inv2`, `if1`, `store1_world_def`. Each goal and hypothesis is simplified
+only by evaluating the expression layer, so a proof script works on readable
+terms and pays only for the steps it uses.
+-/
+section
+open GV GV.Mem
+open Lean Meta Elab Tactic
+
+namespace GV.Mem.Vcs
+
+theorem region_default {α} [Inhabited α] {lo hi : Int} {l : Loc} : (default : Slice α).region lo hi l ↔ False := by
+  simp [Slice.region]
+
+/-! Named verification conditions, without simplification.
+
+`go_mem_vcs program` walks the body one command at a time. It unfolds `vc`
+once per command, splits the resulting conjunction and tags each obligation
+by the command that raises it: a call to `Push` gives `Push1.args`,
+`Push1.borrow`, `Push1.pre`, ... and the hypotheses of its continuation are
+`Push1` (the result), `Push1_world`, `Push1_post`, `Push1_frame` and
+`Push1_valid`. Values bound by the program are named after their Go
+variables, with a defining equation. -/
+
+abbrev VcM := StateRefT (Std.HashMap String Nat) TacticM
+
+-- The simplification of the expression layer: evaluate `safe`, `eval`
+-- and `claim` and unfold the program and callee contracts. No arithmetic
+-- and no search.
+def normTactic (prog : Term) (locs : Array Ident) : TacticM (TSyntax `tactic) := do
+  let lemmas : Array (TSyntax `Lean.Parser.Tactic.simpLemma) := #[
+    ← `(Lean.Parser.Tactic.simpLemma| $prog:term)] ++ (← [
+    `(Lean.Parser.Tactic.simpLemma| go_helpers), `(Lean.Parser.Tactic.simpLemma| GV.claim),
+    `(Lean.Parser.Tactic.simpLemma| GV.safe), `(Lean.Parser.Tactic.simpLemma| GV.eval),
+    `(Lean.Parser.Tactic.simpLemma| GV.lift1), `(Lean.Parser.Tactic.simpLemma| GV.lift2),
+    `(Lean.Parser.Tactic.simpLemma| GV.safe_both), `(Lean.Parser.Tactic.simpLemma| GV.eval_both),
+    `(Lean.Parser.Tactic.simpLemma| GV.claim_both), `(Lean.Parser.Tactic.simpLemma| GV.safe_either),
+    `(Lean.Parser.Tactic.simpLemma| GV.eval_either), `(Lean.Parser.Tactic.simpLemma| GV.Mem.Contract.borrow),
+    `(Lean.Parser.Tactic.simpLemma| GV.Mem.Mem.dec_enc), `(Lean.Parser.Tactic.simpLemma| Bool.and_eq_true),
+    `(Lean.Parser.Tactic.simpLemma| decide_eq_true_eq), `(Lean.Parser.Tactic.simpLemma| beq_iff_eq),
+    `(Lean.Parser.Tactic.simpLemma| true_and), `(Lean.Parser.Tactic.simpLemma| and_true),
+    `(Lean.Parser.Tactic.simpLemma| implies_true), `(Lean.Parser.Tactic.simpLemma| true_implies),
+    `(Lean.Parser.Tactic.simpLemma| forall_const), `(Lean.Parser.Tactic.simpLemma| or_false),
+    `(Lean.Parser.Tactic.simpLemma| false_or), `(Lean.Parser.Tactic.simpLemma| BitVec.reduceToInt),
+    `(Lean.Parser.Tactic.simpLemma| GV.Mem.read), `(Lean.Parser.Tactic.simpLemma| GV.Mem.Slice.default_size),
+    `(Lean.Parser.Tactic.simpLemma| GV.Mem.Slice.default_capacity), `(Lean.Parser.Tactic.simpLemma| GV.Mem.Slice.default_nil),
+    `(Lean.Parser.Tactic.simpLemma| GV.Mem.Slice.default_offset), `(Lean.Parser.Tactic.simpLemma| GV.Mem.Vcs.region_default),
+    `(Lean.Parser.Tactic.simpLemma| false_implies), `(Lean.Parser.Tactic.simpLemma| Int.toNat_zero),
+    `(Lean.Parser.Tactic.simpLemma| Bool.not_eq_false'), `(Lean.Parser.Tactic.simpLemma| Bool.not_not),
+    `(Lean.Parser.Tactic.simpLemma| ge_iff_le), `(Lean.Parser.Tactic.simpLemma| Int.ofNat_eq_coe),
+    `(Lean.Parser.Tactic.simpLemma| Int.toNat_natCast),
+    `(Lean.Parser.Tactic.simpLemma| Int.reduceToNat), `(Lean.Parser.Tactic.simpLemma| GV.word_zero),
+    `(Lean.Parser.Tactic.simpLemma| GV.word_one), `(Lean.Parser.Tactic.simpLemma| BitVec.toInt_zero), `(Lean.Parser.Tactic.simpLemma| GV.Mem.element),
+    `(Lean.Parser.Tactic.simpLemma| GV.Mem.elements), `(Lean.Parser.Tactic.simpLemma| GV.Mem.indices),
+    `(Lean.Parser.Tactic.simpLemma| GV.allPred), `(Lean.Parser.Tactic.simpLemma| Bool.or_eq_true),
+    `(Lean.Parser.Tactic.simpLemma| Bool.not_eq_true'), `(Lean.Parser.Tactic.simpLemma| decide_eq_false_iff_not),
+    `(Lean.Parser.Tactic.simpLemma| GV.Mem.loadField), `(Lean.Parser.Tactic.simpLemma| GV.Mem.load),
+    `(Lean.Parser.Tactic.simpLemma| GV.Mem.Ref.slot), `(Lean.Parser.Tactic.simpLemma| GV.Mem.Ref.get),
+    `(Lean.Parser.Tactic.simpLemma| GV.Mem.loadAll), `(Lean.Parser.Tactic.simpLemma| GV.Mem.lookup),
+    `(Lean.Parser.Tactic.simpLemma| ite_true), `(Lean.Parser.Tactic.simpLemma| ite_false),
+    `(Lean.Parser.Tactic.simpLemma| Bool.false_eq_true), `(Lean.Parser.Tactic.simpLemma| ↓reduceIte)].mapM id).toArray
+  if locs.isEmpty then `(tactic| simp only [$lemmas,*])
+  else
+    let hs : Array Term := locs.map fun i => ⟨i.raw⟩
+    `(tactic| simp only [$lemmas,*] at $hs*)
+
+-- Normalize the given hypotheses of a goal once, as they are introduced.
+-- Later goals inherit them in this form.
+def normHyps (prog : Term) (g : MVarId) (names : Array String) : TacticM (Option MVarId) := do
+  let saved ← getGoals
+  setGoals [g]
+  try
+    evalTactic (← `(tactic| try $(← normTactic prog (names.map (mkIdent ∘ Name.mkSimple))):tactic))
+    let gs ← getGoals
+    return gs.head?
+  finally
+    setGoals saved
+
+-- A value worth substituting: a variable, a literal or a constructor of
+-- such values.
+partial def cheap (e : Lean.Expr) : Bool :=
+  let e := e.consumeMData
+  e.isFVar || e.isConst || e.isLit || (e.nat?.isSome) ||
+    (e.getAppFn.isConst && e.getAppArgs.all fun a => a.isSort || cheap a || !a.hasFVar)
+
+-- A readable identifier part: `items.local4` → `items`, `$r` → `r`.
+def ident (s : String) : String :=
+  let base := (s.splitOn ".local").headD s
+  let base := if base.startsWith "$" then base.drop 1 else base
+  let base := base.map fun c => if c.isAlphanum || c == '_' then c else '_'
+  if base.isEmpty then "x" else base
+
+-- The next occurrence of a kind: `Push1`, `Push2`, `loop1`, ...
+def next (kind : String) : VcM String := do
+  let n := ((← get).getD kind 0) + 1
+  modify (·.insert kind n)
+  return s!"{kind}{n}"
+
+-- A source name, numbered from its second use: `x`, then `x_2`.
+def unique (base : String) : VcM String := do
+  let n := ((← get).getD s!"name:{base}" 0) + 1
+  modify (·.insert s!"name:{base}" n)
+  return if n == 1 then base else s!"{base}_{n}"
+
+def tag (g : MVarId) (base part : String) : MetaM Unit :=
+  g.setTag (Name.mkStr (Name.mkSimple base) part)
+
+-- Put the goals of one branch under `pre`, as in `if1_then.ensures1`.
+def under (pre : String) (gs : List MVarId) : MetaM (List MVarId) := do
+  for g in gs do
+    g.setTag (Name.mkSimple pre ++ (← g.getTag))
+  return gs
+
+-- Close `Meets o id c` with the interpretation fact for callee `id`.
+def closeMeets (g : MVarId) : MetaM Unit := g.withContext do
+  let t ← instantiateMVars (← g.getType)
+  for d in ← getLCtx do
+    unless d.isImplementationDetail do
+      if (← instantiateMVars d.type).isAppOf ``Meets then
+        if ← withReducible (isDefEq d.type t) then
+          g.assign d.toExpr
+          return
+
+def andSplit (g : MVarId) : MetaM (MVarId × MVarId) := do
+  match ← g.apply (mkConst ``And.intro) with
+  | [l, r] => return (l, r)
+  | _ => throwError "go_mem_vcs: expected a conjunction{indentExpr (← g.getType)}"
+
+def introNamed (g : MVarId) (n : String) : MetaM (FVarId × MVarId) :=
+  g.intro (Name.mkSimple n)
+
+-- Unfold definitions at the head until `both` appears, as contract
+-- conditions are conjunctions of clauses.
+def reveal (e : Lean.Expr) : MetaM (Option Lean.Expr) := do
+  let e := e.headBeta
+  if e.isAppOfArity ``GV.both 2 then return some e
+  whnfUntil e ``GV.both
+
+-- The clauses of a condition, left to right.
+partial def clauses (e : Lean.Expr) : MetaM (Array Lean.Expr) := do
+  match ← reveal e with
+  | some b => return (← clauses (b.getArg! 0)) ++ (← clauses (b.getArg! 1))
+  | none => return #[e]
+
+-- The name of a clause that states ownership of a result.
+def clauseName (e : Lean.Expr) : MetaM (Option String) := do
+  let e ← whnfR e
+  unless e.isAppOfArity ``Expr.test 1 do return none
+  let p := (e.getArg! 0).consumeMData
+  if p.isAppOf ``Slice.owned then return some "owned"
+  if p.isAppOf ``Slice.preserved then return some "preserved"
+  return none
+
+-- Split `claim c` into one goal per clause.
+partial def splitClaim (g : MVarId) : MetaM (List MVarId) := g.withContext do
+  let t := (← instantiateMVars (← g.getType)).headBeta
+  unless t.isAppOfArity ``GV.claim 1 do return [g]
+  match ← reveal (t.getArg! 0) with
+  | some b =>
+    let iff ← mkAppM ``GV.claim_both #[b.getArg! 0, b.getArg! 1]
+    let [g'] ← g.apply (← mkAppM ``Iff.mpr #[iff]) | throwError "go_mem_vcs: claim"
+    let (l, r) ← andSplit g'
+    return (← splitClaim l) ++ (← splitClaim r)
+  | none => return [g]
+
+-- Tag the clauses of a goal `claim c`: `base` alone for one clause, else
+-- `base1`, `base2`, ... and `owned` or `preserved` for an ownership clause.
+def tagClauses (gs : List MVarId) (base : Name) (pfx : String) : MetaM Unit := do
+  let mut i := 0
+  for g in gs do
+    i := i + 1
+    let t := (← instantiateMVars (← g.getType)).headBeta
+    let special ← if t.isAppOfArity ``GV.claim 1 then clauseName (t.getArg! 0) else pure none
+    let part := match special with
+      | some s => s
+      | none => if gs.length == 1 then pfx else s!"{pfx}{i}"
+    g.setTag (if base.isAnonymous then Name.mkSimple part else Name.mkStr base part)
+
+-- Split a hypothesis `claim c` into one hypothesis per clause, named
+-- `base_ens1`, ... and `base_owned` or `base_preserved`.
+partial def splitClaimHyp (g : MVarId) (h : FVarId) (base : String) : MetaM MVarId := g.withContext do
+  let rec parts (p : Lean.Expr) : MetaM (Array Lean.Expr) := do
+    let t := (← instantiateMVars (← inferType p)).headBeta
+    unless t.isAppOfArity ``GV.claim 1 do return #[p]
+    match ← reveal (t.getArg! 0) with
+    | some b =>
+      let iff ← mkAppM ``GV.claim_both #[b.getArg! 0, b.getArg! 1]
+      let both ← mkAppM ``Iff.mp #[iff, p]
+      return (← parts (← mkAppM ``And.left #[both])) ++ (← parts (← mkAppM ``And.right #[both]))
+    | none => return #[p]
+  let ps ← parts (.fvar h)
+  if ps.size ≤ 1 then return g
+  let mut g := g
+  let mut i := 0
+  for p in ps do
+    i := i + 1
+    let t := (← instantiateMVars (← inferType p)).headBeta
+    let special ← if t.isAppOfArity ``GV.claim 1 then clauseName (t.getArg! 0) else pure none
+    let n := match special with
+      | some s => s!"{base}_{s}"
+      | none => s!"{base}_ens{i}"
+    g := (← g.note (Name.mkSimple n) p).2
+  g.clear h
+
+-- The binder name of a continuation, if it is a lambda.
+def binderOf (k : Lean.Expr) (fallback : String) : String :=
+  match k.consumeMData with
+  | .lam n .. =>
+    match n.eraseMacroScopes.components.head? with
+    | some c => ident (c.toString (escape := false))
+    | none => fallback
+  | _ => fallback
+
+-- Unfold a command until a constructor of `Cmd` or a `dite` appears.
+partial def revealCmd (e : Lean.Expr) : MetaM Lean.Expr := do
+  let e ← whnfCore e
+  if e.isAppOfArity ``dite 5 then return e
+  if let some n := e.getAppFn.constName? then
+    if (← getEnv).find? n |>.any (·.isCtor) then return e
+  match ← unfoldDefinition? e with
+  | some e' => revealCmd e'
+  | none => whnf e
+
+def reduceMatcher? (e : Lean.Expr) : MetaM (Option Lean.Expr) := do
+  match ← Meta.reduceMatcher? e with
+  | .reduced e => return some e
+  | _ => return none
+
+-- Name the value of a `let`: generalize it with its defining equation,
+-- normalize the equation and substitute a cheap value.
+def bindValue (prog : Term) (g : MVarId) (value : Lean.Expr) (name : String) : TacticM (Option MVarId) := do
+  let arg : GeneralizeArg := { expr := value, xName? := some (Name.mkSimple name), hName? := some (Name.mkSimple s!"{name}_def") }
+  let (fvars, g) ← g.generalize #[arg]
+  let some g ← normHyps prog g #[s!"{name}_def"] | return none
+  g.withContext do
+    let some d := (← getLCtx).findFromUserName? (Name.mkSimple s!"{name}_def") | return some g
+    let t := (← instantiateMVars d.type).consumeMData
+    if t.isAppOfArity ``Eq 3 && (t.getArg! 2).isFVar && cheap (t.getArg! 1) then
+      return some (← subst g d.fvarId)
+    let _ := fvars
+    return some g
+
+-- Split a goal `Inv i m` into the invariant's clauses, the safety of the
+-- measure and its lower bound.
+def splitInv (g : MVarId) (name : String) (pfx : String) : MetaM (List MVarId) := do
+  let t ← whnfR (← instantiateMVars (← g.getType)).headBeta
+  unless t.isAppOf ``Inv do return [g]
+  let g ← g.replaceTargetDefEq (← unfoldDefinition t)
+  let (c, rest) ← andSplit g
+  let (m, b) ← andSplit rest
+  let cs ← splitClaim c
+  tagClauses cs (Name.mkSimple name) pfx
+  tag m name "measure"; tag b name "bound"
+  return cs ++ [m, b]
+
+-- Split a hypothesis `Inv i m` into `base1`, ..., `base_measure` and `base_bound`.
+def splitInvHyp (g : MVarId) (h : FVarId) (base : String) : MetaM MVarId := g.withContext do
+  let t ← instantiateMVars (← h.getType)
+  unless t.headBeta.isAppOf ``Inv do return g
+  let g ← g.replaceLocalDeclDefEq h (← unfoldDefinition t.headBeta)
+  g.withContext do
+  let p := Lean.Expr.fvar h
+  let claim ← mkAppM ``And.left #[p]
+  let rest ← mkAppM ``And.right #[p]
+  let (_, g) ← g.note (Name.mkSimple base) claim
+  let (_, g) ← g.note (Name.mkSimple s!"{base}_measure") (← mkAppM ``And.left #[rest])
+  let (_, g) ← g.note (Name.mkSimple s!"{base}_bound") (← mkAppM ``And.right #[rest])
+  let g ← g.clear h
+  g.withContext do
+    let some d := (← getLCtx).findFromUserName? (Name.mkSimple base) | return g
+    let g' ← splitClaimHyp g d.fvarId base
+    -- Name the clauses `base1`, `base2`, ... as invariants read.
+    g'.withContext do
+      let mut g'' := g'
+      for d in (← getLCtx) do
+        let n := d.userName.toString
+        if n.startsWith s!"{base}_ens" then
+          g'' ← g''.rename d.fvarId (Name.mkSimple s!"{base}{n.drop (base.length + 4)}")
+      return g''
+
+-- Name the world after a store, with its defining equation.
+def nameWorld (g : MVarId) (w : Lean.Expr) (name : String) : MetaM MVarId := do
+  let arg : GeneralizeArg := { expr := w, xName? := some (Name.mkSimple name), hName? := some (Name.mkSimple s!"{name}_def") }
+  return (← g.generalize #[arg]).2
+
+mutual
+
+-- Walk a goal `vc o region start w c q`.
+partial def walk (prog : Term) (helpers : Array String) (loop : List String) (g : MVarId) :
+    VcM (List MVarId) := g.withContext do
+  let t := (← instantiateMVars (← g.getType)).headBeta
+  unless t.isAppOfArity ``vc 7 do return ← post prog helpers loop g
+  let args := t.getAppArgs
+  let w := args[4]!
+  let c ← revealCmd args[5]!
+  if c.isAppOfArity ``dite 5 then
+    -- `append` branches on whether the backing has room.
+    let name ← next "append"
+    let cond := c.getArg! 1
+    let (yes, no) ← g.byCases cond (Name.mkSimple s!"{name}_room")
+    let h := mkIdent (Name.mkSimple s!"{name}_room")
+    let rw (g : MVarId) (tac : TSyntax `tactic) : TacticM MVarId := do
+      let saved ← getGoals
+      setGoals [g]
+      try
+        evalTactic tac
+        return (← getMainGoal)
+      finally
+        setGoals saved
+    let yes ← rw yes.mvarId (← `(tactic| rw [dif_pos $h:ident]))
+    let no ← rw no.mvarId (← `(tactic| rw [dif_neg $h:ident]))
+    return (← under s!"{name}_room" (← walk prog helpers loop yes)) ++
+      (← under s!"{name}_grow" (← walk prog helpers loop no))
+  let some ctor := c.getAppFn.constName? | do tag g "vc" "open"; return [g]
+  if ctor == ``Cmd.alloc then
+    -- Cmd.alloc {α} init k: continue in the allocated world.
+    let init := c.getArg! 1
+    let k := c.getArg! 2
+    let w' ← mkAppM ``World.alloc #[w, mkApp init w]
+    let next := (mkApp k (← mkAppM ``World.next #[w])).headBeta
+    let g ← g.replaceTargetDefEq (mkAppN t.getAppFn (args.set! 4 w' |>.set! 5 next))
+    return ← walk prog helpers loop g
+  let g ← g.replaceTargetDefEq (← whnf (mkAppN t.getAppFn (args.set! 5 c)))
+  match ctor with
+  | ``Cmd.reject =>
+    g.setTag `unreachable
+    return [g]
+  | ``Cmd.ret =>
+    let (s, k) ← andSplit g
+    tag s "return" "safe"
+    return s :: (← post prog helpers loop k)
+  | ``Cmd.bind =>
+    -- Cmd.bind {σ α} e k
+    let name ← unique (binderOf (c.getArg! 3) "value")
+    let (s, k) ← andSplit g
+    tag s name "safe"
+    let kt := (← instantiateMVars (← k.getType)).headBeta
+    let value := (kt.getArg! 5).appArg!
+    let some k ← bindValue prog k value name | return [s]
+    return s :: (← walk prog helpers loop k)
+  | ``Cmd.branch =>
+    let name ← next "if"
+    let (s, rest) ← andSplit g
+    tag s name "cond"
+    let (yes, no) ← andSplit rest
+    let (_, yes) ← introNamed yes name
+    let (_, no) ← introNamed no name
+    let yes ← normHyps prog yes #[name]
+    let no ← normHyps prog no #[name]
+    let ys ← match yes with | some g => walk prog helpers loop g | none => pure []
+    let ns ← match no with | some g => walk prog helpers loop g | none => pure []
+    return s :: (← under s!"{name}_then" ys) ++ (← under s!"{name}_else" ns)
+  | ``Cmd.store =>
+    let name ← next "store"
+    let (l, rest) ← andSplit g
+    let (v, rest) ← andSplit rest
+    let (f, rest) ← andSplit rest
+    let (r, k) ← andSplit rest
+    tag l name "loc"; tag v name "value"; tag f name "share"; tag r name "region"
+    let kt := (← instantiateMVars (← k.getType)).headBeta
+    let k ← nameWorld k (kt.getArg! 4) s!"{name}_world"
+    let some k ← normHyps prog k #[s!"{name}_world_def"] | return [l, v, f, r]
+    return [l, v, f, r] ++ (← walk prog helpers loop k)
+  | ``Cmd.call =>
+    -- Cmd.call {A B α} id spec args k
+    let id ← whnf (c.getArg! 3)
+    let callee := match id.rawNatLit? <|> id.nat? with
+      | some n => (helpers[n]?.map fun h => ident ((h.splitOn "/").getLast!)).getD "call"
+      | none => "call"
+    let name ← next callee
+    let (a, rest) ← andSplit g
+    let (m, rest) ← andSplit rest
+    let (b, rest) ← andSplit rest
+    let (p, rest) ← andSplit rest
+    let (r, k) ← andSplit rest
+    closeMeets m
+    tag a name "args"; tag m name "meets"; tag r name "region"
+    -- The callee's borrow: what it reads and what it writes.
+    let bs ← match ← (try some <$> andSplit b catch _ => pure none) with
+      | some (rd, wr) => do tag rd name "reads"; tag wr name "writes"; pure [rd, wr]
+      | none => do tag b name "borrow"; pure [b]
+    let pres ← splitClaim p
+    tagClauses pres (Name.mkSimple name) "pre"
+    let (_, k) ← introNamed k name
+    let (_, k) ← introNamed k s!"{name}_world"
+    let (hp, k) ← introNamed k s!"{name}_post"
+    let (_, k) ← introNamed k s!"{name}_frame"
+    let (_, k) ← introNamed k s!"{name}_valid"
+    let k ← splitClaimHyp k hp name
+    let posts ← k.withContext do
+      return (← getLCtx).decls.toList.filterMap (·) |>.filterMap fun (d : LocalDecl) =>
+        let n := d.userName.toString
+        if n.startsWith s!"{name}_" then some n else none
+    let some k ← normHyps prog k posts.toArray | return [a, m] ++ bs ++ pres ++ [r]
+    return [a, m] ++ bs ++ pres ++ [r] ++ (← walk prog helpers loop k)
+  | ``Cmd.loop =>
+    let name ← next "loop"
+    let (i, step) ← andSplit g
+    let inits ← splitInv i name "init"
+    let mut step := step
+    for part in ["index", "state", "world", "frame", "valid", "inv"] do
+      step := (← introNamed step s!"{name}_{part}").2
+    let invs ← step.withContext do
+      let some d := (← getLCtx).findFromUserName? (Name.mkSimple s!"{name}_inv") | pure step
+      splitInvHyp step d.fvarId s!"{name}_inv"
+    let hyps ← invs.withContext do
+      return (← getLCtx).decls.toList.filterMap (·) |>.filterMap fun (d : LocalDecl) =>
+        let n := d.userName.toString
+        if n.startsWith s!"{name}_inv" then some n else none
+    let some step' ← normHyps prog invs hyps.toArray | return inits
+    let (test, rest) ← andSplit step'
+    tag test name "test"
+    let (body, exit) ← andSplit rest
+    let (_, body) ← introNamed body s!"{name}_continue"
+    let (_, exit) ← introNamed exit s!"{name}_exit"
+    let bs ← match ← normHyps prog body #[s!"{name}_continue"] with
+      | some g => walk prog helpers (name :: loop) g
+      | none => pure []
+    let es ← match ← normHyps prog exit #[s!"{name}_exit"] with
+      | some g => walk prog helpers loop g
+      | none => pure []
+    return inits ++ test :: bs ++ es
+  | _ =>
+    tag g "vc" "open"
+    return [g]
+
+-- A goal after a return: the postcondition, a loop step or the
+-- continuation after a loop.
+partial def post (prog : Term) (helpers : Array String) (loop : List String) (g : MVarId) :
+    VcM (List MVarId) := g.withContext do
+  let mut t := (← instantiateMVars (← g.getType)).consumeMData.headBeta.consumeMData
+  let mut g := g
+  -- A loop body returns a `LoopResult`; select its case. A result named by
+  -- the program is substituted through its defining equation first.
+  if let some name := t.getAppFn.constName? then
+    if let some info ← getMatcherInfo? name then
+      let d := t.getArg! info.getFirstDiscrPos
+      if d.isFVar then
+        if let some h ← (← getLCtx).findDeclM? fun h => do
+            let ht := (← instantiateMVars h.type).consumeMData
+            return if ht.isAppOfArity ``Eq 3 && ht.getArg! 2 == d then some h else none then
+          g ← subst g h.fvarId
+          t := (← instantiateMVars (← g.getType)).consumeMData.headBeta.consumeMData
+  -- `reduceMatcher?` unfolds a discriminant only reducibly; evaluate it first.
+  if let some name := t.getAppFn.constName? then
+    if let some info ← getMatcherInfo? name then
+      let pos := info.getFirstDiscrPos
+      let d ← g.withContext (whnf (t.getArg! pos))
+      t := mkAppN t.getAppFn (t.getAppArgs.set! pos d)
+  if let some r ← g.withContext (reduceMatcher? t) then
+    t := r.headBeta
+  let g' ← g.replaceTargetDefEq t
+  finish prog helpers loop g' t
+
+-- Dispatch a goal after a return by its form.
+partial def finish (prog : Term) (helpers : Array String) (loop : List String) (g : MVarId)
+    (t : Lean.Expr) : VcM (List MVarId) := g.withContext do
+  let t := t.consumeMData.headBeta.consumeMData
+  -- After a loop stops, the program continues in the enclosing loop.
+  if t.isAppOfArity ``vc 7 then return ← walk prog helpers loop.tail g
+  if t.isAppOfArity ``GV.claim 1 then
+    let gs ← splitClaim g
+    tagClauses gs .anonymous "ensures"
+    return gs
+  let t' := t.consumeMData
+  if t'.isAppOfArity ``And 2 && (t'.getArg! 0).consumeMData.headBeta.isAppOf ``Inv then
+    let name := loop.headD "loop"
+    let (i, d) ← andSplit g
+    tag d name "decreases"
+    return (← splitInv i name "inv") ++ [d]
+  g.setTag `post
+  return [g]
+
+end
+
+end GV.Mem.Vcs
+
+open GV.Mem.Vcs in
+-- `go_mem_vcs program` states one tagged goal per verification condition.
+elab "go_mem_vcs " prog:term : tactic => do
+  evalTactic (← `(tactic| apply GV.Mem.total))
+  withMainContext do
+    let (fvars, g) ← (← getMainGoal).introN 6 [`world, `args, `o, `valid, `access, `deps]
+    let program ← Lean.Elab.Term.elabTerm prog none
+    let names ← mkAppM ``Program.argNames #[program]
+    replaceMainGoal [← nameInputs g fvars[1]! names]
+  withMainContext do
+    let program ← Lean.Elab.Term.elabTerm prog none
+    let helpers ← do
+      let mut out := #[]
+      let mut l ← whnf (← mkAppM ``Program.helperNames #[program])
+      while l.isAppOfArity ``List.cons 3 do
+        out := out.push ((getStringValue? (l.getArg! 1)).getD "call")
+        l ← whnf (l.getArg! 2)
+      pure out
+    let g ← getMainGoal
+    -- Each callee's interpretation, by name.
+    setGoals [g]
+    evalTactic (← `(tactic| simp only [$prog:term, and_true] at $(mkIdent `deps):ident))
+    let g ← getMainGoal
+    let g ← g.withContext do
+      let some d := (← getLCtx).findFromUserName? `deps | pure g
+      casesFacts g d.fvarId
+    let some g ← normHyps prog g #["access"] | return
+    -- The borrow says what the function may read and what it may write.
+    let g ← g.withContext do
+      let some d := (← getLCtx).findFromUserName? `access | pure g
+      unless (← instantiateMVars d.type).isAppOfArity ``And 2 do return g
+      let gs ← g.cases d.fvarId
+      let some sub := gs[0]? | return g
+      let g := sub.mvarId
+      let fs := sub.fields
+      let g ← g.withContext do g.rename fs[0]!.fvarId! `reads
+      g.withContext do g.rename fs[1]!.fvarId! `writes
+    let (s, rest) ← andSplit g
+    s.setTag `requires_safe
+    let (_, rest) ← introNamed rest "requires"
+    let some rest ← normHyps prog rest #["requires"] | setGoals [s]
+    let gs ← (walk prog helpers [] rest).run' {}
+    -- Each condition once, without its hypotheses.
+    let mut out := #[]
+    for g in s :: gs do
+      setGoals [g]
+      evalTactic (← `(tactic| try $(← normTactic prog #[]):tactic))
+      -- Only cheap closers: `trivial` would unify against every hypothesis.
+      evalTactic (← `(tactic| all_goals try first | exact True.intro | with_reducible rfl | with_reducible assumption | decide))
+      out := out ++ (← getGoals)
+    setGoals out.toList
+
+end

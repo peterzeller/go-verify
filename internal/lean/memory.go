@@ -687,6 +687,16 @@ func MemModule(p *ir.Program) string {
 		b.WriteString(strconv.Quote(sourceInputName(contract, i)))
 	}
 	b.WriteByte(']')
+	if len(p.HelperNames) > 0 {
+		b.WriteString("\n  helperNames := [")
+		for i, name := range p.HelperNames {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			b.WriteString(strconv.Quote(name))
+		}
+		b.WriteByte(']')
+	}
 	if len(p.Helpers) > 0 {
 		b.WriteString("\n  deps := fun «$o» => ")
 		deps := atom("True")

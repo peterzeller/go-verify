@@ -9,7 +9,8 @@ import (
 // directed steps: it must never reach an open-ended proof search.
 func TestQuickAutomationHasNoSearch(t *testing.T) {
 	// go_mem_quick runs go_mem_prepare and then go_mem_finish, which follow
-	// one another at the end of the library.
+	// one another near the end of the library. The scan to the end also
+	// covers go_mem_vcs, which states named goals without any search.
 	start := strings.Index(memoryLibrary, `macro "go_mem_prepare "`)
 	if start < 0 || !strings.Contains(memoryLibrary[start:], `macro "go_mem_finish"`) ||
 		!strings.Contains(memoryLibrary[start:], `macro "go_mem_quick "`) {

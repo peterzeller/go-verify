@@ -21,6 +21,9 @@ type Program struct {
 	*Contract
 	Body    Cmd
 	Helpers []*Contract
+	// HelperNames gives the Go name of each helper for presentation only,
+	// such as naming verification conditions. Identity is the index.
+	HelperNames []string
 	// LocalNames records source names for fresh SSA bindings. IDs, rather
 	// than spelling, continue to determine identity and scope.
 	LocalNames map[Local]string

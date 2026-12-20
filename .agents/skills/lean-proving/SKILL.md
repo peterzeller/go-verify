@@ -75,7 +75,7 @@ theorem verified : TotalCorrect program := by
 `go_mem_quick program` is `go_mem_prepare program` followed by `go_mem_finish`. Edit only below these lines. Lean reuses the elaborated prefix, so the language server answers each edit in seconds. Read the diagnostics of the file, not the goal state at the end: the inspection tactics print compact info messages, and `all_goals sorry` replaces the full dump of every open context with one warning.
 
 - `go_mem_names` gives each inaccessible or shadowed local a short name that a step can use: slices `s1`, worlds `w1`, frames `fr1`, other data `x1` and facts `h1`, numbered per goal.
-- `go_mem_goals` prints one line per open goal with its index.
+- `go_mem_goals` prints one line per open goal with its index and, after `go_mem_vcs`, its name.
 - `go_mem_goal i` prints goal `i` with only the hypotheses that mention a variable of its target.
 - `go_mem_pick i` moves goal `i` to the front. Follow it with a `·` block to try one step on that goal alone.
 
@@ -91,6 +91,32 @@ theorem verified : TotalCorrect program := by
 Names from `go_mem_names` depend on the context order, which changes when the automation changes. Once a step works, turn it into a general lemma or automation step, or state it in a saved proof with `‹type›` or typed `have` blocks. Keep inspection tactics and `sorry` out of saved proofs.
 
 Without the language server, elaborate the scratch file with `lake env lean FILE`, which repeats the whole file. `lake env lean` does not rebuild imports. After editing `lean/Memory.lean`, rerun the scratch script or copy the file to `.goverify/lean/Memory.lean` and rebuild the generated module. Finish with `go build` and `check`, because the CLI embeds its own copy of the library.
+
+### Name each condition and prove it by hand
+
+`go_mem_vcs program` states one goal per verification condition without any search. It takes one to two seconds where `go_mem_quick` takes up to twenty, so a manual proof starts from small goals at once. Each goal is named by where it comes from, and its hypotheses carry readable names:
+
+| Goal | Comes from |
+|---|---|
+| `requires_safe`, `ensures1`, `owned` | contract clauses, numbered within the clause list |
+| `v1.safe`, `x_2.safe` | reading a value bound to the Go name, numbered from its second use |
+| `store1.loc`, `store1.share`, `store1.region` | the first store |
+| `Push2.pre1`, `Push2.reads`, `Push2.writes`, `Push2.region` | the second call to `Push` |
+| `loop1.init2`, `loop1.inv2`, `loop1.bound`, `loop1.decreases` | invariant clauses on entry and after a step |
+| `if1_then.…`, `if1_else.…`, `append1_room.…`, `append1_grow.…` | a goal inside a branch |
+
+Hypotheses: `requires`, `reads` and `writes` for the borrow, `Push2` with `Push2_world`, `Push2_ens1`…, `Push2_frame`, `Push2_valid` and `Push2_preserved` for a call, `loop1_index`, `loop1_state`, `loop1_world`, `loop1_inv1`… and `loop1_continue` or `loop1_exit` for a loop, `if1` for a branch condition, `store1_world` with `store1_world_def` for a store. Numbers count commands of one kind in program order, so the names stay put while the code before a command keeps its shape. Use `case` with these names in a script:
+
+```lean
+theorem verified : TotalCorrect program := by
+  go_mem_vcs program
+  go_mem_tags
+  all_goals subst_vars
+  case store1.share | store2.share => exact writes _ (Ref.region_at.mpr requires)
+  all_goals sorry
+```
+
+`go_mem_tags` prints all names on one line. `go_mem_goals` prints each goal with its name. The closers of `go_mem_finish` expect the form `go_mem_prepare` produces, so they close few goals after `go_mem_vcs`; give each goal a short targeted step instead. A saved proof keeps `go_mem_quick program` while it succeeds.
 
 To prototype a tactic, define the `elab` or `macro` in the scratch file after its imports. To find the step of `go_mem_prepare` that fails, copy a prefix of its body into a scratch macro under `set_option hygiene false in` and bisect over the steps.
 
