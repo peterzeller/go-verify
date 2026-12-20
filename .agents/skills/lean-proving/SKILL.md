@@ -52,6 +52,41 @@ LEAN
 
 This last probe intentionally leaves goals open and exits nonzero. Read the hypotheses and target. The remaining goals are what the saved proof must close after `go_mem_quick program`. Keep diagnostic commands out of saved proofs.
 
+### Iterate in the root workspace
+
+For repeated experiments, use the [root Lake workspace](../../../docs/projects.md#lean-editor-setup), not the CLI's private cache under the user cache directory. `generate` writes the shared `GoVerify.lean` and `Memory.lean` copies and every generated module to `.goverify/lean`. Build the imports once, then elaborate a saved proof or a scratch file. Keep scratch files outside the repository.
+
+```sh
+./go-verify generate examples/ownership
+lake build Generated.examples.ownership.Reset
+lake env lean examples/ownership/proofs/Reset.lean
+```
+
+`lake env lean` does not rebuild imports. After editing `lean/Memory.lean`, run `generate` again or copy the file to `.goverify/lean/Memory.lean`, then rebuild the generated modules before elaborating. Finish with `go build` and `check`, because the CLI embeds its own copy of the library.
+
+`go_mem_quick program` runs `go_mem_prepare program` and then `go_mem_finish`. To work on the goals one step at a time, stop after `go_mem_prepare program`, add `trace_state` and try one closing step on all goals, for example `all_goals try go_apply_omega`. To prototype a tactic, define the `elab` or `macro` in the scratch file after its imports. To find the step of `go_mem_prepare` that fails, copy a prefix of its body into a scratch macro under `set_option hygiene false in` and bisect over the steps.
+
+### Check every saved proof quickly
+
+After changing the library or its automation, run the [status script](scripts/status.sh) before the Go tests. It syncs the workspace copies of `GoVerify.lean` and `Memory.lean` with `lean/`, builds the imported generated modules and elaborates every saved proof in parallel. It prints `closed`, `open` with the number of goals left, or `error` with the first message. The whole repository takes about two minutes on four cores, and a single proof takes seconds.
+
+```sh
+.agents/skills/lean-proving/scripts/status.sh --generate > /tmp/before.txt
+# edit lean/Memory.lean
+.agents/skills/lean-proving/scripts/status.sh --diff /tmp/before.txt
+.agents/skills/lean-proving/scripts/status.sh --diff /tmp/before.txt examples/ownership/proofs/Reset.lean
+```
+
+Use `--generate` after editing Go sources, contracts or the translator. A library edit needs no regeneration. The script does not run the theorem audit or check callee proofs, and proofs that need `--safety` or a test overlay show as `missing`. Run the full Go suite once at the end, not after each step.
+
+### Pitfalls in proof automation
+
+- `try` and `first` do not catch `maximum recursion depth`. One alternative that unfolds an unrelated goal aborts the whole tactic. Elaborate a lemma from its named premises first, then match the goal with `with_reducible exact`.
+- `MVarId.note`, `rename` and `clear` assign the old goal. Read the remaining goals before calling them, or a sibling goal is lost and the kernel reports `declaration has metavariables`.
+- `repeat tac` continues only on the first resulting goal. Use `repeat' tac` to reach every subgoal of a split.
+- Names written inside a syntax quotation are hygienic. To refer to a hypothesis created by the meta code, quote `mkIdent` of its name. A `·` bullet must close its goal. To keep partial progress per branch, run the branch steps on each goal with `setGoals`.
+- A result of `check` also depends on the proofs of the callees. `checker.proveAutomatic` in the tests checks only the function's own proof. Use it to guard automation while a callee proof is open.
+
 To investigate a slow proof, pass `--profile` before the generated directory and feed the saved theorem to the probe. See [profiling a proof](../../../docs/implementation.md#profiling-a-proof). Compare elapsed times without the profiler and check the final result with the normal audit.
 
 ## Work through a goal
