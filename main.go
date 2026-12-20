@@ -157,7 +157,7 @@ func run(args []string) int {
 	}
 	defer v.close()
 	if v.automatic {
-		fmt.Println("Automatic proof with go_auto. Existing proof files are preserved and skipped.")
+		fmt.Println("Automatic proof with go_mem_quick. Existing proof files are preserved and skipped.")
 	}
 	if *name == "" {
 		return v.project(path, recursive, *override)

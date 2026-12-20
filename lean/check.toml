@@ -2,4 +2,4 @@ name = "goVerifyChecks"
 
 [[lean_lib]]
 name = "Checks"
-roots = ["GoVerify", "Generated", "Proof", "Audit"]
+roots = ["GoVerify", "Memory", "Generated", "Proof", "Audit"]

@@ -9,5 +9,8 @@ manifestFile = ".goverify/lean/lake-manifest.json"
 name = "GoVerify"
 
 [[lean_lib]]
+name = "Memory"
+
+[[lean_lib]]
 name = "Generated"
 globs = ["Generated.+"]

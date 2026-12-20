@@ -138,23 +138,31 @@ func compiled(err error, out []byte, mod string, status int, object string) {
 // The embedded library imports only Lean and is fixed for the life of
 // the process. Compile it from source once, even when a test process runs
 // many independent CLI invocations. Never load a cached module from a project.
-var compiledLibrary = sync.OnceValue(func() []byte {
+var compiledLibrary = sync.OnceValue(func() [2][]byte {
 	dir, err := os.MkdirTemp("", "go-verify-library-")
 	must(err)
 	defer os.RemoveAll(dir)
 	write(filepath.Join(dir, "lean-toolchain"), toolchain)
 	write(filepath.Join(dir, "GoVerify.lean"), library)
+	write(filepath.Join(dir, "Memory.lean"), memoryLibrary)
 	compile(dir, "GoVerify", failure)
-	data, err := os.ReadFile(filepath.Join(dir, "GoVerify.olean"))
-	must(err)
-	return data
+	compile(dir, "Memory", failure)
+	var objects [2][]byte
+	for i, name := range []string{"GoVerify", "Memory"} {
+		data, err := os.ReadFile(filepath.Join(dir, name+".olean"))
+		must(err)
+		objects[i] = data
+	}
+	return objects
 })
 
 // Each traversal gets its own copy. A proof or runner cannot change the
 // in-memory library or leave files on a subsequent traversal's import path.
 func installLibrary(dir string) {
 	write(filepath.Join(dir, "lean-toolchain"), toolchain)
-	must(os.WriteFile(filepath.Join(dir, "GoVerify.olean"), compiledLibrary(), 0600))
+	objects := compiledLibrary()
+	must(os.WriteFile(filepath.Join(dir, "GoVerify.olean"), objects[0], 0600))
+	must(os.WriteFile(filepath.Join(dir, "Memory.olean"), objects[1], 0600))
 }
 
 // Clean checks use a separate directory for each theorem. Integration
@@ -296,7 +304,7 @@ func (c *checker) prepare(name string) *proofInput {
 	a := s.translate(name)
 	if c.automatic {
 		s.generateFiles(a)
-		return &proofInput{a: a, proof: "go_auto (" + name + ")", user: proofTemplate(a.key)}
+		return &proofInput{a: a, proof: "go_mem_quick (" + name + ")", user: proofTemplate(a.key)}
 	}
 	dir, proof := s.paths(name)
 	files := a.outputs()
