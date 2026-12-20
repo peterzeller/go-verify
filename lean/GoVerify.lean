@@ -755,6 +755,22 @@ theorem extendedCounter {Q : Nat → Prop} {k : Int} (hk : 0 ≤ k)
     exact hIndex ▸ hLast
   · exact hBefore i (by omega)
 
+-- The same extension when the counter's prefix is at least `c` positions.
+theorem extendedCounterMax {Q : Nat → Prop} {c k : Int} (hk : 0 ≤ k)
+    (hBefore : ∀ j : Nat, (j : Int) < max c k → Q j) (hLast : Q k.toNat) :
+    ∀ i : Nat, (i : Int) < max c (k + 1) → Q i := by
+  intro i hi
+  by_cases h : (i : Int) = k
+  · have hIndex : i = k.toNat := by omega
+    exact hIndex ▸ hLast
+  · exact hBefore i (by omega)
+
+-- A bound that admits only the first position.
+theorem onlyFirst {Q : Nat → Prop} (h : Q 0) : ∀ i : Nat, (i : Int) < max 1 0 → Q i := by
+  intro i hi
+  have hZero : i = 0 := by omega
+  exact hZero ▸ h
+
 theorem extendedPrefix [Inhabited α] {xs ys : List α} {a b n i : Nat}
     (hLast : xs[a + n]?.getD default = ys[b + n]?.getD default)
     (hBefore : ∀ j, j < n → xs[a + j]?.getD default = ys[b + j]?.getD default)
@@ -850,6 +866,21 @@ elab "go_has_owner" : tactic => liftMetaTactic1 fun g => g.withContext do
     let t := h.type.consumeMData
     if t.isAppOf ``Or && (t.find? (·.isAppOf ``Slice.fresh)).isSome then
       return g
+  failure
+
+-- Revert the latest natural index `i` with a bound `↑i < n`, so the goal
+-- reads `∀ i, ↑i < n → Q i` and a lemma about all bounded indices applies.
+elab "go_revert_index" : tactic => liftMetaTactic1 fun g => g.withContext do
+  for h in (← getLCtx).decls.toList.reverse.filterMap id do
+    if h.isImplementationDetail then continue
+    let t := (← instantiateMVars h.type).consumeMData
+    unless t.isAppOfArity ``LT.lt 4 do continue
+    let lhs := (t.getArg! 2).consumeMData
+    unless lhs.isAppOfArity ``Nat.cast 3 do continue
+    let x := lhs.appArg!
+    unless x.isFVar do continue
+    let (_, goal) ← g.revert #[x.fvarId!]
+    return goal
   failure
 
 elab "go_has_store" : tactic => liftMetaTactic1 fun g => do
@@ -1014,10 +1045,16 @@ macro "go_auto " prog:term : tactic => `(tactic| (
     | (refine ⟨_, ?_, rfl⟩; omega)
     | (refine ⟨_, ?_, ‹_›⟩; omega)
     -- A bound on the positions before a counter, extended by one position.
-    | (rename_i i hi
-       revert i hi
-       apply GV.Automation.extendedCounter
-       all_goals first | omega | (intro j hj; grind))
+    | (go_revert_index
+       first
+       | apply GV.Automation.extendedCounter
+       | apply GV.Automation.extendedCounterMax
+       all_goals first | omega | (simp only [Int.toNat_natCast]; omega) | (intro j hj; grind))
+    -- A bound that admits only the first position.
+    | (exact ⟨0, by omega, by simp⟩)
+    | (go_revert_index
+       apply GV.Automation.onlyFirst
+       simp)
     -- A callee's frame equalities arrive after its postconditions.
     -- Normalize the inherited indices once those equalities are in scope.
     | (simp +contextual (disch := omega) only [*, GV.signed_word, Int.bmod_eq_of_le,

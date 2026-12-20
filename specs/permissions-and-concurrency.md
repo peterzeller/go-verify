@@ -72,6 +72,15 @@ Both checkers move to a single Gobra-style permission model, checked in Lean. Th
   Library package initializers remain listed assumptions.
 - **Globals.** Package initialization holds full permission to its globals. After initialization a global and the memory it reaches are frozen: any function may read them and writes are rejected. A global written after initialization needs an explicit contract.
 
+
+#### Proof automation for `GV.Mem`
+
+Verification time must stay low. The automation for the typed heap avoids
+open-ended search: it unfolds the conditions, splits them and closes
+routine goals with `simp only` sets, `omega` and named lemmas, under a
+small heartbeat limit. A goal it cannot close is reported and gets an
+explicit step in the saved proof instead of a `grind` fallback.
+
 ### Migration milestones
 
 1. *Done.* Require an unchecked specification for every library call and write the missing ones.

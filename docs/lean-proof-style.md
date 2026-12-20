@@ -32,7 +32,7 @@ Use the forward reasoning of Isabelle/Isar in native Lean. At each step, ask wha
 - Use `calc` when the intermediate expressions explain a chain of equalities or bounds. A single transitivity lemma is fine for a simple inference.
 - Use `cases … with`, `induction … with` or `by_cases h : …` to make alternatives visible. Give each branch its own conclusion. Keep facts local to the branch that establishes them.
 - Finish with `exact`, for example `exact ⟨hSafe, hPost⟩`. A short `apply` or `refine` is useful when it clarifies a step or lets Lean infer a dependent type. Avoid a chain of anonymous holes that forces readers to reconstruct the goal stack.
-- Use `by omega`, `by simp […]`, `by grind` or `by decide` to settle a named fact. Use `simp only […]` when the next step depends on the exact form of the result. Name the arithmetic bounds that make a machine operation safe before asking a solver to use them.
+- Use `by omega`, `by simp only […]` or `by decide` to settle a named fact. Reserve `grind` and broad `simp` for small local goals. Use `simp only […]` when the next step depends on the exact form of the result. Name the arithmetic bounds that make a machine operation safe before asking a solver to use them.
 
 ### A permission calculation
 
@@ -95,6 +95,7 @@ The one `refine` in this branch lets Lean infer the body’s postcondition from 
 
 ## Keep the proof stable
 
+- Keep checking fast. Every run rechecks a changed proof, so prefer directed steps (`exact`, `refine`, `simp only` with a short list, `omega`) over proof search. When `grind` or a long `first` list takes more than a second or two on a goal, replace it with explicit steps or a named lemma. A longer explicit proof is usually much faster to check than a short search.
 - Name facts after the Go operation or mathematical property. Avoid generated local numbers. Extract a reusable lemma when two proofs need the same argument. Keep a single-use helper private.
 - Use two spaces for proof blocks, four for continued theorem statements and a soft 100-character line limit. Place `by` on the claim line. Put each significant step on its own line. Reserve comments for unusual Lean details that the types and names cannot explain.
 - Preserve the theorem statement, source contract and proof dependencies. No `sorry`, extra axioms or unchecked computation. The only allowed transitive axioms are `propext`, `Classical.choice` and `Quot.sound`.
