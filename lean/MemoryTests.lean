@@ -12,8 +12,8 @@ def setBoth : Program (Ref Word × Ref Word) Unit where
     writes := fun _ a l => l = a.1.at 0 ∨ l = a.2.at 0
     pre := fun _ a => .pure (decide (a.1.nil = false ∧ a.2.nil = false))
     post := fun _ a _ w' => .pure (decide (Mem.dec (w'.heap (a.2.at 0)) = (2 : Word))) }
-  body a := .store (fun _ => .pure (a.1.at 0)) (fun _ => .pure (.word 1))
-    (.store (fun _ => .pure (a.2.at 0)) (fun _ => .pure (.word 2)) (.ret fun _ => .pure ()))
+  body a := .store (fun _ => .pure (a.1.at 0)) (fun _ => .pure (.bits 64 1))
+    (.store (fun _ => .pure (a.2.at 0)) (fun _ => .pure (.bits 64 2)) (.ret fun _ => .pure ()))
 
 theorem setBoth_ok : TotalCorrect setBoth := by
   apply total

@@ -22,14 +22,23 @@ open GV (Word Loc Ledger Shares Valid Expr eval safe claim)
 
 /-! ## Stored values -/
 
+-- One case per kind of Go value the translator stores: integers of each
+-- width, booleans, byte strings, floats, structs as nested pairs, and the
+-- descriptors of pointers, slices and maps. A map's entries live in slot 0
+-- of its object.
 inductive Val where
   | none
-  | word (w : Word)
+  | unit
+  | bits (n : Nat) (v : BitVec n)
   | bool (b : Bool)
-  | str (s : String)
+  | bytes (b : List (BitVec 8))
+  | float (f : Float)
+  | float32 (f : Float32)
+  | pair (a b : Val)
   | ref (id : Nat) (nil : Bool)
   | slice (id offset size capacity : Nat) (nil : Bool)
-  | record (fields : List Val)
+  | dict (id : Nat) (nil : Bool)
+  | entries (kv : List (Val × Val))
   deriving Inhabited
 
 -- Every stored Go type decodes what it encodes. Decoding anything else
@@ -39,20 +48,40 @@ class Mem (α : Type) where
   dec : Val → α
   dec_enc : ∀ x, dec (enc x) = x
 
-instance : Mem Word where
-  enc := .word
-  dec | .word w => w | _ => 0
-  dec_enc _ := rfl
+instance : Mem (BitVec n) where
+  enc := .bits n
+  dec | .bits m v => if h : m = n then h ▸ v else 0 | _ => 0
+  dec_enc _ := by simp
 
 instance : Mem Bool where
   enc := .bool
   dec | .bool b => b | _ => false
   dec_enc _ := rfl
 
-instance : Mem String where
-  enc := .str
-  dec | .str s => s | _ => ""
+instance : Mem (List (BitVec 8)) where
+  enc := .bytes
+  dec | .bytes b => b | _ => []
   dec_enc _ := rfl
+
+instance : Mem Float where
+  enc := .float
+  dec | .float f => f | _ => 0
+  dec_enc _ := rfl
+
+instance : Mem Float32 where
+  enc := .float32
+  dec | .float32 f => f | _ => 0
+  dec_enc _ := rfl
+
+instance : Mem Unit where
+  enc _ := .unit
+  dec _ := ()
+  dec_enc _ := rfl
+
+instance [Mem α] [Mem β] : Mem (α × β) where
+  enc x := .pair (Mem.enc x.1) (Mem.enc x.2)
+  dec | .pair a b => (Mem.dec a, Mem.dec b) | _ => (Mem.dec .none, Mem.dec .none)
+  dec_enc x := by simp [Mem.dec_enc]
 
 /-! ## Worlds -/
 
@@ -124,6 +153,48 @@ structure Slice (α : Type) where
 instance : Inhabited (Slice α) := ⟨⟨0, 0, 0, 0, true, by simp⟩⟩
 
 def Slice.at (s : Slice α) (i : Nat) : Loc := (s.id, s.offset + i)
+
+instance : Mem (Slice α) where
+  enc s := .slice s.id s.offset s.size s.capacity s.nil
+  dec
+    | .slice id offset size capacity nil =>
+      if h : size ≤ capacity ∧ capacity < wordLimit ∧ (nil = true → capacity = 0)
+      then ⟨id, offset, size, capacity, nil, h⟩ else default
+    | _ => default
+  dec_enc s := by
+    cases s with
+    | mk id offset size capacity nil fits => exact (dif_pos fits).trans rfl
+
+-- A map is one object. Its entries are stored in slot 0, so reading needs
+-- a positive share there and updating needs the full share.
+structure Dict (κ α : Type) where
+  id : Nat
+  nil : Bool
+  deriving Inhabited
+
+instance : Mem (Dict κ α) where
+  enc m := .dict m.id m.nil
+  dec | .dict id nil => ⟨id, nil⟩ | _ => ⟨0, true⟩
+  dec_enc _ := rfl
+
+def Dict.at (m : Dict κ α) : Loc := (m.id, 0)
+
+-- The entries a map holds in a world. A nil map has none.
+def Dict.entries [Mem κ] [Mem α] (w : World) (m : Dict κ α) : List (κ × α) :=
+  if m.nil then [] else match w.heap m.at with
+    | .entries kv => kv.map fun p => (Mem.dec p.1, Mem.dec p.2)
+    | _ => []
+
+-- The first matching entry wins. A nil map reads as empty without a share.
+def lookup [Mem κ] [Mem α] [BEq κ] (w : World) (m : Dict κ α) (key : κ) (zero : α) : Expr (α × Bool) :=
+  .guard (m.nil = true ∨ 0 < w.own m.at) (match (m.entries w).find? (fun p => p.1 == key) with
+    | some p => (p.2, true)
+    | none => (zero, false))
+
+-- The stored entries after an update, which replaces all old bindings for the key.
+def Dict.update [Mem κ] [Mem α] [BEq κ] (w : World) (m : Dict κ α) (key : κ) (x : α) : Val :=
+  .entries ((Mem.enc key, Mem.enc x) ::
+    ((m.entries w).filter (fun p => !(p.1 == key))).map fun p => (Mem.enc p.1, Mem.enc p.2))
 
 def index [Mem α] (w : World) (s : Slice α) (i : Int) : Expr α :=
   .guard (0 ≤ i ∧ i.toNat < s.size ∧ 0 < w.own (s.at i.toNat))
