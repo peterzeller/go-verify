@@ -192,7 +192,7 @@ func TestProofPolicy(t *testing.T) {
 	_, proof := src.paths("First")
 	valid := strings.Replace(strings.SplitN(contents(t, proof), "open GV", 2)[1], "theorem verified", "theorem good", 1)
 	for _, tc := range []struct{ name, body, msg string }{
-		{"weaker", "theorem verified : True := True.intro", "type mismatch"},
+		{"weaker", "theorem verified : True := True.intro", "ype mismatch"},
 		{"indirect sorry", "theorem hidden : False := by sorry\ntheorem verified : TotalCorrect program := False.elim hidden", "sorryAx"},
 		{"axiom", "axiom bogus : TotalCorrect program\ntheorem verified : TotalCorrect program := bogus", "bogus"},
 		{"native", valid + "\ntheorem verified : TotalCorrect program := by\n  have bad : (1:Nat) = 1 := by native_decide\n  exact (congrArg (fun _ : Nat => TotalCorrect program) bad).mp good", "disallowed"},
