@@ -289,6 +289,15 @@ func SetTwo(xs []int, v int) {
 		edit(t, filepath.Join(src, "example.goverify"), "implies result == -9223372036854775808", "implies result == 9223372036854775807")
 		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_next_post", src, "Next") })
 	})
+	// A make and an element store inside a struct value run before the
+	// record is rebuilt. The modules must type-check.
+	t.Run("effects_in_records", func(t *testing.T) {
+		for _, fn := range []string{"Reuse", "ReadThenWrite"} {
+			module := lean.MemModule(load(fixture(t, "ownership"), "").translate(fn).program)
+			write(filepath.Join(dir, "Mem_record_"+fn+".lean"), module)
+			compile(dir, "Mem_record_"+fn, unproved)
+		}
+	})
 	// A store needs the write borrow, not only a read. The shared
 	// translator rejects this before Lean sees it.
 	t.Run("pointer_read_borrow", func(t *testing.T) {

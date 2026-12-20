@@ -149,6 +149,47 @@ func memData(v ir.Value) term { return valuePrinter{heap: true}.value(v) }
 // Each expression reads the world it is evaluated in.
 func atWorld(e term) term { return app("fun w =>", e) }
 
+// hoistEffect replaces the one allocation or store among the fields of a
+// record value by local id, and returns the command that performs it and
+// binds id to the new descriptor. Neither has another effect, so it may
+// run before the record is built.
+func hoistEffect(v ir.Value, id ir.Local) (ir.Value, func(term) term, bool) {
+	guard.Depth()
+	r, ok := v.Node.(ir.Record)
+	if !ok {
+		return v, nil, false
+	}
+	fields := append([]ir.Value(nil), r.Fields...)
+	var effect func(term) term
+	for i, f := range fields {
+		inner, e, ok := hoistField(f, id)
+		if !ok {
+			continue
+		}
+		if effect != nil {
+			memUnsupported("several allocations or stores in one value")
+		}
+		fields[i], effect = inner, e
+	}
+	r.Fields = fields
+	return ir.Value{Type: v.Type, Node: r}, effect, effect != nil
+}
+
+func hoistField(f ir.Value, id ir.Local) (ir.Value, func(term) term, bool) {
+	name := ir.Value{Type: f.Type, Node: id}
+	if m, ok := f.Node.(ir.MakeSlice); ok {
+		return name, func(next term) term {
+			return memMake(m, f.Type, func(e term) term {
+				return app("Cmd.bind", atWorld(e), lambda(local(id), next))
+			})
+		}, true
+	}
+	if update, view, ok := storeOf(f); ok {
+		return name, func(next term) term { return memStore(id, update, view, next) }, true
+	}
+	return hoistEffect(f, id)
+}
+
 // memRet returns a value computed in the current world.
 func memRet(e term) term { return app("Cmd.ret", atWorld(e)) }
 
@@ -187,6 +228,12 @@ func memCommand(p *ir.Contract, writes []int, e ir.Cmd) term {
 			return memAppend(alloc, func(s term) term {
 				return app("Cmd.bind", atWorld(pure(s)), lambda(local(x.ID), next))
 			})
+		}
+		// A make or store inside a struct value runs first. Its descriptor
+		// is bound to the same name, which the record then shadows.
+		if rhs, effect, ok := hoistEffect(x.RHS, x.ID); ok && effect != nil {
+			memValue(rhs)
+			return effect(app("Cmd.bind", atWorld(memData(rhs)), lambda(local(x.ID), memCommand(p, writes, x.Next))))
 		}
 		memValue(x.RHS)
 		return app("Cmd.bind", atWorld(memData(x.RHS)), lambda(local(x.ID), memCommand(p, writes, x.Next)))
