@@ -883,6 +883,23 @@ elab "go_revert_index" : tactic => liftMetaTactic1 fun g => g.withContext do
     return goal
   failure
 
+-- Instantiate each hypothesis `∀ i : Nat, P i → Q i` at the latest
+-- natural `j` for which `P j` is in scope. Matching is reducible only.
+elab "go_instantiate" : tactic => liftMetaTactic1 fun g => g.withContext do
+  let decls := (← getLCtx).decls.toList.filterMap id |>.filter (!·.isImplementationDetail)
+  let some j := decls.reverse.find? (fun d => d.type.consumeMData.isConstOf ``Nat) | failure
+  let mut goal := g
+  for h in decls do
+    let .forallE _ dom body _ := (← instantiateMVars h.type).consumeMData | continue
+    unless dom.consumeMData.isConstOf ``Nat do continue
+    let .forallE _ prem _ _ := body.instantiate1 (.fvar j.fvarId) | continue
+    if prem.hasLooseBVars then continue
+    for d in decls do
+      if ← withReducible (isDefEq d.type prem) then
+        goal := (← goal.note `inst (mkApp2 (.fvar h.fvarId) (.fvar j.fvarId) (.fvar d.fvarId))).2
+        break
+  return goal
+
 elab "go_has_store" : tactic => liftMetaTactic1 fun g => do
   let t ← instantiateMVars (← g.getType)
   unless (t.find? (·.isAppOf ``List.set)).isSome do failure
@@ -930,7 +947,7 @@ end GV
 -- Only remove the signed modulus when its range premises are proved. The
 -- second split exposes prefix extensions and reads after a backing list set.
 -- Each failed search leaves the corresponding goal for the proof author.
-macro "go_auto " prog:term : tactic => `(tactic| (
+macro "go_auto_quick " prog:term : tactic => `(tactic| (
   apply GV.verify
   intro w args o valid access deps
   -- Discharge calls before unfolding their contracts. Split conjunctions
@@ -981,7 +998,6 @@ macro "go_auto " prog:term : tactic => `(tactic| (
     try simp +contextual (disch := omega) [*, GV.signed_word, GV.Ledger.positive,
       Nat.forall_lt_succ_right, GV.Automation.wordInj] at *
     try simp [*, GV.word]
-    all_goals try grind only
   all_goals go_atoms
   all_goals
     go_slice_bounds
@@ -992,7 +1008,7 @@ macro "go_auto " prog:term : tactic => `(tactic| (
     go_has_owner
     first
     | omega
-    | (rw [GV.Automation.ownerShare] <;> first | (with_reducible apply GV.Ledger.positive) | assumption | omega | grind only)
+    | (rw [GV.Automation.ownerShare] <;> first | (with_reducible apply GV.Ledger.positive) | assumption | omega)
     | (simp +contextual (disch := omega) only [← GV.Automation.wordSucc,
          GV.Automation.wordInj, GV.Automation.wordOne, GV.signed_word, Int.toNat_natCast] at *
        all_goals try omega
@@ -1000,8 +1016,7 @@ macro "go_auto " prog:term : tactic => `(tactic| (
          GV.signed_word, Int.toNat_natCast] at *
        all_goals first
          | omega
-         | (apply GV.Automation.extendedPrefix; assumption; assumption; omega)
-         | grind only)
+         | (apply GV.Automation.extendedPrefix; assumption; assumption; omega))
   all_goals
     first
     -- Match hypotheses without unfolding the model. In particular, decide
@@ -1040,7 +1055,7 @@ macro "go_auto " prog:term : tactic => `(tactic| (
          [List.getElem?_set, List.getElem_set, if_pos]
        all_goals simp only [← BitVec.toInt_inj, BitVec.toInt_zero] <;> omega)
     | (apply Int.le_trans; apply Int.le_of_lt; assumption; apply_assumption; omega)
-    | (split <;> (try split) <;> (try simp) <;> first | omega | grind (splits := 6))
+    | (split <;> (try split) <;> (try simp) <;> omega)
     -- A witness below a loop counter: the current position or an earlier one.
     | (refine ⟨_, ?_, rfl⟩; omega)
     | (refine ⟨_, ?_, ‹_›⟩; omega)
@@ -1049,7 +1064,7 @@ macro "go_auto " prog:term : tactic => `(tactic| (
        first
        | apply GV.Automation.extendedCounter
        | apply GV.Automation.extendedCounterMax
-       all_goals first | omega | (simp only [Int.toNat_natCast]; omega) | (intro j hj; grind))
+       all_goals first | omega | (simp only [Int.toNat_natCast]; omega) | (intro j hj; go_instantiate; omega))
     -- A bound that admits only the first position.
     | (exact ⟨0, by omega, by simp⟩)
     | (go_revert_index
@@ -1060,9 +1075,20 @@ macro "go_auto " prog:term : tactic => `(tactic| (
     | (simp +contextual (disch := omega) only [*, GV.signed_word, Int.bmod_eq_of_le,
         Int.toNat_natCast, Int.toNat_sub, Int.toNat_sub'] at *
        first | assumption | (apply_assumption <;> omega) | (simp_all; done))
-    | grind (splits := 6) [GV.World.localOwn, GV.Ledger.positive]
     | (simp only [BitVec.mul_two, BitVec.two_mul] <;> done)
     -- Retry with ordinary unfolding for goals that depend on definitions.
     | (apply_assumption <;> omega)
     | skip
 ))
+-- Proof search for the conditions `go_auto_quick` leaves open. Search can
+-- take long, so saved proofs should prefer `go_auto_quick` and explicit steps.
+macro "go_search" : tactic => `(tactic| first
+  | grind only
+  | (split <;> (try split) <;> (try simp) <;> grind (splits := 6))
+  | grind (splits := 6) [GV.World.localOwn, GV.Ledger.positive])
+
+macro "go_auto " prog:term : tactic => `(tactic| (
+  go_auto_quick $prog:term
+  all_goals go_search
+))
+
