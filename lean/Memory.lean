@@ -142,6 +142,12 @@ def canStore (w : World) (p : Ref α) (i : Nat) : Prop :=
 instance (w : World) (p : Ref α) (i : Nat) : Decidable (canStore w p i) := by
   unfold canStore; infer_instance
 
+-- The location of slot `i` of a non-nil pointer. The store checks the share.
+def Ref.slot (p : Ref α) (i : Nat) : Expr Loc := .guard (p.nil = false) (p.at i)
+
+-- A load with its stored type named, as the printer writes it.
+def loadField (β : Type) [Mem β] (w : World) (p : Ref α) (i : Nat) : Expr β := load w p i
+
 structure Slice (α : Type) where
   id : Nat
   offset : Nat
@@ -577,6 +583,40 @@ theorem Slice.writes_whole {s : Slice α} {w : World}
     · have := s.fits.2.2 hn; have := s.fits.1; omega
   exact h _ ⟨hNil, rfl, by simp [Slice.at], by simp [Slice.at]; omega⟩
 
+-- A pointer borrow lends every slot of the pointed-to object.
+theorem Ref.reads_slots {p : Ref α} {w : World}
+    (h : ∀ l, Ref.region p l → 0 < w.own l) : p.nil = false → ∀ i, 0 < w.own (p.at i) :=
+  fun hn _ => h _ ⟨hn, rfl⟩
+
+theorem Ref.writes_slots {p : Ref α} {w : World}
+    (h : ∀ l, Ref.region p l → w.full l) : p.nil = false → ∀ i, w.full (p.at i) :=
+  fun hn _ => h _ ⟨hn, rfl⟩
+
+theorem Ref.region_elim {p : Ref α} {l : Loc} (h : Ref.region p l) :
+    ∃ j, l = p.at j ∧ p.nil = false := by
+  obtain ⟨hn, hId⟩ := h
+  exact ⟨l.2, by cases l; simp_all [Ref.at], hn⟩
+
+theorem Ref.exists_of_share {p : Ref α} {w : World} (hValid : w.valid)
+    (h : p.nil = false → ∀ i, 0 < w.own (p.at i)) (hn : p.nil = false) : p.id < w.next :=
+  World.held hValid (h hn 0)
+
+theorem Frame.heap_ref {region : Loc → Prop} {start w : World} {p : Ref α} {k : Nat}
+    (h : Frame region start w) (hId : p.id < start.next) (hOut : ¬ region (p.at k)) :
+    w.heap (p.at k) = start.heap (p.at k) :=
+  (h.2.2.2 (p.at k) hId).2 hOut
+
+theorem Frame.own_ref {region : Loc → Prop} {start w : World} {p : Ref α} {k : Nat}
+    (h : Frame region start w) (hId : p.id < start.next) :
+    w.own (p.at k) = start.own (p.at k) :=
+  (h.2.2.2 (p.at k) hId).1
+
+@[simp] theorem Ref.region_at {p : Ref α} {i : Nat} : Ref.region p (p.at i) ↔ p.nil = false := by
+  simp [Ref.region, Ref.at]
+
+@[simp] theorem Ref.at_eq_at {p : Ref α} {i j : Nat} : p.at i = p.at j ↔ i = j := by
+  simp [Ref.at]
+
 -- A visible element lies in the slice's whole region.
 @[simp] theorem Slice.region_at {s : Slice α} {i : Nat} :
     Slice.region s 0 (s.size : Int) (s.at i) ↔ i < s.size := by
@@ -730,6 +770,14 @@ partial def sharesOf (g : MVarId) (h : Lean.Expr) : MetaM MVarId := do
   try
     let proof ← mkAppM ``Slice.view_share #[h]
     return (← g.note `view proof).2
+  catch _ =>
+  try
+    let proof ← mkAppM ``Ref.reads_slots #[h]
+    return (← g.note `refShare proof).2
+  catch _ =>
+  try
+    let proof ← mkAppM ``Ref.writes_slots #[h]
+    return (← g.note `refWhole proof).2
   catch _ => return g
 
 elab "go_mem_shares " h:ident : tactic => liftMetaTactic1 fun g => g.withContext do
@@ -794,8 +842,10 @@ elab "go_mem_regions" : tactic => liftMetaTactic1 fun g => g.withContext do
   for d in (← getLCtx).decls.toList.filterMap id do
     if d.isImplementationDetail then continue
     let t := (← instantiateMVars d.type).consumeMData
-    unless t.isAppOfArity ``Slice.region 5 && (t.getArg! 4).isFVar do continue
-    let (h, g') ← goal.note `place (← mkAppM ``Slice.region_elim #[.fvar d.fvarId])
+    let elim ← if t.isAppOfArity ``Slice.region 5 && (t.getArg! 4).isFVar then pure ``Slice.region_elim
+      else if t.isAppOfArity ``Ref.region 3 && (t.getArg! 2).isFVar then pure ``Ref.region_elim
+      else continue
+    let (h, g') ← goal.note `place (← mkAppM elim #[.fvar d.fvarId])
     goal ← casesFacts g' h
   return goal
 
@@ -840,10 +890,23 @@ elab "go_mem_frames" : tactic => do
         let g ← getMainGoal
         replaceMainGoal [(← g.note `exists hId).2]
       catch _ => continue
+    -- The same for a pointer that is not nil.
+    for s in decls do
+      let st := (← instantiateMVars s.type).consumeMData
+      let .forallE _ hn _ _ := st | continue
+      unless hn.isAppOfArity ``Eq 3 && (hn.getArg! 1).isAppOfArity ``Ref.nil 2 do continue
+      let some n ← decls.findM? (fun d => withReducible (isDefEq d.type hn)) | continue
+      try
+        let hId ← mkAppM ``Ref.exists_of_share #[.fvar v.fvarId, .fvar s.fvarId, .fvar n.fvarId]
+        let g ← getMainGoal
+        replaceMainGoal [(← g.note `exists hId).2]
+      catch _ => continue
   let lemmas ← frames.foldlM (init := #[]) fun acc f => do
     let id := mkIdent f
     return acc.push (← `(Lean.Parser.Tactic.simpLemma| GV.Mem.Frame.heap_at $id:ident))
       |>.push (← `(Lean.Parser.Tactic.simpLemma| GV.Mem.Frame.own_at $id:ident))
+      |>.push (← `(Lean.Parser.Tactic.simpLemma| GV.Mem.Frame.heap_ref $id:ident))
+      |>.push (← `(Lean.Parser.Tactic.simpLemma| GV.Mem.Frame.own_ref $id:ident))
   evalTactic (← `(tactic| simp (disch := go_mem_outside) only [$lemmas,*] at *))
 
 namespace Tactics
@@ -943,7 +1006,8 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
   clear access
   simp [GV.claim, GV.safe, GV.eval, -Prod.forall, GV.lift1, GV.lift2, GV.safe_both, GV.eval_both,
     GV.safe_either, GV.eval_either, GV.Mem.read, GV.Mem.elements, GV.Mem.indices, GV.allPred,
-    GV.Mem.element, GV.Mem.InRegion, GV.Mem.Mem.dec_enc,
+    GV.Mem.element, GV.Mem.InRegion, GV.Mem.Mem.dec_enc, GV.Mem.loadField, GV.Mem.load,
+    GV.Mem.Ref.slot,
     GV.Automation.maxSigned, GV.Automation.toNatMax]
   go_mem_split
   -- A loop carries the written view; its invariant says it is the input.
@@ -982,6 +1046,12 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
     | (apply GV.Automation.indexPredicate; refine ⟨_, ?_, rfl⟩; omega)
     -- A read after stores decodes one of the stored values: split on
     -- which store wrote the position.
+    | (exact refShare ‹_› _)
+    | (exact refWhole ‹_› _)
+    | (exact GV.Mem.Frame.keeps_own ‹_› valid (refShare ‹_› _))
+    | (exact GV.Mem.Frame.keeps_full ‹_› valid (refWhole ‹_› _))
+    -- A value after calls: rewrite with the callees' postconditions.
+    | (simp only [*]; done)
     | (exact GV.Mem.Frame.keeps_full ‹_› valid (whole _ (by omega)))
     | (exact GV.Mem.Frame.keeps_own ‹_› valid (share _ (by omega)))
     | (repeat' split

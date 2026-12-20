@@ -29,7 +29,7 @@ func memType(t types.Type) {
 	guard.Depth()
 	switch x := guard.Underlying(t).(type) {
 	case *types.Pointer:
-		memUnsupported("pointers")
+		memType(x.Elem())
 	case *types.Slice:
 		memType(x.Elem())
 	case *types.Map:
@@ -64,7 +64,18 @@ func memValue(v ir.Value) {
 			memValue(f)
 		}
 	case ir.Select:
-		memValue(x.X)
+		if deref, ok := x.X.Node.(ir.Deref); ok {
+			memValue(deref.Root)
+		} else {
+			memValue(x.X)
+		}
+	case ir.Deref:
+		// A pointer to a scalar stores it in slot 0. A whole struct spans
+		// one location per field.
+		if _, ok := guard.Underlying(v.Type).(*types.Struct); ok {
+			memUnsupported("loads of whole structs")
+		}
+		memValue(x.Root)
 	case ir.Access:
 		memValue(x.X)
 		memValue(x.Index)
@@ -245,8 +256,7 @@ func storeOf(v ir.Value) (ir.StoreUpdate, ir.Value, bool) {
 func memStore(id ir.Local, x ir.StoreUpdate, view ir.Value, next term) term {
 	key := x.Index
 	if key == nil {
-		memUnsupported("stores through pointers")
-		return next
+		return memPointerStore(id, x, view, next)
 	}
 	if _, ok := guard.Underlying(x.Root.Type).(*types.Slice); !ok {
 		memUnsupported("map stores")
@@ -257,6 +267,36 @@ func memStore(id ir.Local, x ir.StoreUpdate, view ir.Value, next term) term {
 	a, b := atom("x"), atom("y")
 	loc := bindValue(memData(x.Root), a, bindValue(memData(*key), b, app("element", a, asInt(b, key.Type))))
 	val := app("lift1", atom("Mem.enc"), memData(x.Replacement))
+	return app("Cmd.store", atWorld(loc), atWorld(val),
+		app("Cmd.bind", atWorld(memData(view)), lambda(local(id), next)))
+}
+
+// memPointerStore writes one location of a pointed-to value: slot 0 of a
+// scalar, or the field the assignment names.
+func memPointerStore(id ir.Local, x ir.StoreUpdate, view ir.Value, next term) term {
+	ptr, ok := guard.Underlying(x.Root.Type).(*types.Pointer)
+	if !ok {
+		memUnsupported("this store")
+		return next
+	}
+	slot, value := 0, x.Replacement
+	if _, ok := guard.Underlying(ptr.Elem()).(*types.Struct); ok {
+		if len(x.Path) == 0 {
+			memUnsupported("stores of whole structs")
+		}
+		record, ok := x.Replacement.Node.(ir.Record)
+		if !ok {
+			guard.Reject("a field store replaces a record")
+		}
+		slot = guard.At(x.Path, 0)
+		value = guard.At(record.Fields, slot)
+	}
+	for _, v := range []ir.Value{x.Root, value, view} {
+		memValue(v)
+	}
+	a := atom("x")
+	loc := bindValue(memData(x.Root), a, app("Ref.slot", a, nat(uint(slot))))
+	val := app("lift1", atom("Mem.enc"), memData(value))
 	return app("Cmd.store", atWorld(loc), atWorld(val),
 		app("Cmd.bind", atWorld(memData(view)), lambda(local(id), next)))
 }
@@ -286,6 +326,8 @@ func memRegions(p *ir.Contract) (reads, writes term) {
 			region = app("Slice.region", root, lo, hi, atom("l"))
 		case *types.Map:
 			region = app("Dict.region", root, atom("l"))
+		case *types.Pointer:
+			region = app("Ref.region", root, atom("l"))
 		default:
 			memUnsupported("borrows of this type")
 		}

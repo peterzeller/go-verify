@@ -49,7 +49,7 @@ func dataType(t types.Type) term {
 			return app("BitVec", nat(width(t)))
 		}
 	case *types.Pointer:
-		return app("GV.Ref", dataType(x.Elem()))
+		return app("Ref", dataType(x.Elem()))
 	case *types.Slice:
 		return app("Slice", dataType(x.Elem()))
 	case *types.Map:
@@ -240,7 +240,7 @@ func (p valuePrinter) builtin(t types.Type, x ir.ApplyBuiltin) term {
 		if _, ok := guard.Underlying(arg).(*types.Map); ok {
 			result = pure(app("Dict.nil", a))
 		} else if _, ok := guard.Underlying(arg).(*types.Pointer); ok {
-			result = pure(app("GV.Ref.nil", a))
+			result = pure(app("Ref.nil", a))
 		} else {
 			result = pure(app("Slice.nil", a))
 		}
@@ -371,6 +371,10 @@ func (p valuePrinter) value(e ir.Value) term {
 		}
 		return out
 	case ir.Select:
+		if deref, ok := x.X.Node.(ir.Deref); ok && p.heap {
+			// A field of a pointed-to struct is its own location.
+			return bindValue(p.value(deref.Root), a, app("loadField", dataType(e.Type), p.world(deref.Root), a, nat(uint(x.Field))))
+		}
 		_, ofResult := x.X.Node.(ir.Result)
 		if post := p.post; ofResult && post != nil && post.Writable() {
 			// The heap model returns only the Go results. The written view
@@ -432,6 +436,9 @@ func (p valuePrinter) value(e ir.Value) term {
 		}
 		return bindValue(p.value(x.View), a, bindValue(p.value(x.Storage), b, app("rebase", a, b)))
 	case ir.Deref:
+		if p.heap {
+			return bindValue(p.value(x.Root), a, app("loadField", dataType(e.Type), p.world(x.Root), a, atom("0")))
+		}
 		return bindValue(p.value(x.Root), a, app("deref", atom("w"), a))
 	case ir.StoreUpdate:
 		rhs := p.value(x.Replacement)

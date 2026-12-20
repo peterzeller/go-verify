@@ -42,6 +42,9 @@ func TestMemoryPrograms(t *testing.T) {
 		{"ownership", "SetFirst"},
 		{"aliases", "Overlap"},
 		{"aliases", "WriteThrough"},
+		// Pointers: a field store, and two calls that write through one.
+		{"values", "Move"},
+		{"values", "MoveTwice"},
 	} {
 		t.Run(tc.name+"/"+tc.fn, func(t *testing.T) {
 			prove(t, "Mem_"+tc.name+"_"+tc.fn, fixture(t, tc.name), tc.fn)
@@ -179,11 +182,24 @@ func SetTwo(xs []int, v int) {
 		// The shared translator rejects this before Lean sees it.
 		expect(t, unsupported, "helper requires direct writable parameter", func() { prove(t, "Mem_calls_read", src, "SetTwo") })
 	})
-	// Pointers are not ported yet and stay visible as unsupported.
-	t.Run("pointers", func(t *testing.T) {
+	// A false field postcondition, and a store through a pointer that may
+	// be nil.
+	t.Run("pointer_false_post", func(t *testing.T) {
 		src := fixture(t, "values")
-		program := load(src, "").translate("Move").program
-		rejected(t, "pointers", func() { lean.MemModule(program) })
+		edit(t, filepath.Join(src, "example.goverify"), "ensures p.X == old(p.X) + delta\n", "ensures p.X == old(p.X) + delta + 1\n")
+		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_move_post", src, "Move") })
+	})
+	t.Run("pointer_maybe_nil", func(t *testing.T) {
+		src := fixture(t, "values")
+		edit(t, filepath.Join(src, "example.goverify"), "func Move(p *Point, delta int32) {\n    requires p != nil\n", "func Move(p *Point, delta int32) {\n")
+		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_move_nil", src, "Move") })
+	})
+	// A store needs the write borrow, not only a read. The shared
+	// translator rejects this before Lean sees it.
+	t.Run("pointer_read_borrow", func(t *testing.T) {
+		src := fixture(t, "values")
+		edit(t, filepath.Join(src, "example.goverify"), "    requires p != nil\n    borrows write(p)\n    ensures p.X == old(p.X) + delta\n", "    requires p != nil\n    borrows read(p)\n    ensures p.X == old(p.X) + delta\n")
+		expect(t, unsupported, "pointer field update requires borrows write", func() { prove(t, "Mem_move_read", src, "Move") })
 	})
 }
 
