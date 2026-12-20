@@ -39,6 +39,18 @@ Concurrency is a later goal. Sequential resource reasoning begins in the MVP wit
 - **Type invariants: syntax done.** `type T struct { invariant ... }` is parsed, resolved against the Go type and type-checked, with field names in scope. Invariants are listed in the report and are not yet enforced or assumed. Folding and enforcement need the ledger in milestone 2.
 - **Nested and multiple write footprints: moved to milestone 2.** `borrows write(p.f)` and several writable roots need per-field shares in `GV.Program`. The current value model allows one writable root, so they are part of the ledger merge.
 
+### Milestone 2 design: a typed heap in GV.Program
+
+Decided: a hybrid typed heap, saved proofs and `go_auto` are ported as the model changes (the branch stays red until they are), and specifications keep `borrows read(...)` and `borrows write(...)`, now on any field path and on several parameters.
+
+- **State.** `World` gains a heap `heap : Loc → Val`. `Loc` stays `(object, slot)`: slot `i` of a struct object is field `i`, slot `offset + i` of a slice backing is element `i`, and a map is one object. `Val` is a closed universe of stored Go values: words, booleans, strings, references, slice and map descriptors, and records of values. A class `Mem α` encodes and decodes a typed Lean value, with `dec (enc x) = x`. Scalars, strings and structs held in variables stay typed Lean values.
+- **References.** `Ref α`, `Slice α` and `Dict κ α` keep their identity, nil flag and shape but no longer carry contents. Reads go through `w.heap` with a positive share at the location. Writes need the full share and produce a new world.
+- **Commands thread the world.** Every expression in a command is a function of the current world. A new `store` command writes one location. `Finishes o w c k` and `vc o w c q` take the current world, and the postcondition of a stack frame sees the final world.
+- **Calls.** `Calls` returns a result and a new world. `Meets` requires the callee to return its borrowed shares, to change only locations it held in full, and to satisfy its postcondition over the entry and exit worlds. `old(e)` in a postcondition evaluates `e` in the entry world.
+- **Allocation.** `new`, `make` and composite literals take a fresh object identity above every allocated one, with the full share. A function's contract returns the borrowed shares exactly; fresh objects returned to the caller transfer their full share.
+- **Total correctness.** `GV.TotalCorrect` keeps its shape: for every valid world and borrowed footprint, the precondition is safe, and if it holds, execution finishes with the postcondition and the footprint returned. It stays independent of `vc` and the tactics. `GV.sound` is reproved for the threaded state.
+- **Not yet.** Type invariants fold with a type's fields in a later step of this milestone. Interfaces and closures come with milestone 3.
+
 ## Agreed design: one permission model
 
 Both checkers move to a single Gobra-style permission model, checked in Lean. This section records the agreed decisions. Details marked *proposed* are open to revision while the milestones land.
