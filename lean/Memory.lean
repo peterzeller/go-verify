@@ -185,6 +185,8 @@ def Dict.entries [Mem κ] [Mem α] (w : World) (m : Dict κ α) : List (κ × α
     | .entries kv => kv.map fun p => (Mem.dec p.1, Mem.dec p.2)
     | _ => []
 
+def Dict.region (m : Dict κ α) (l : Loc) : Prop := m.nil = false ∧ l = m.at
+
 -- The first matching entry wins. A nil map reads as empty without a share.
 def lookup [Mem κ] [Mem α] [BEq κ] (w : World) (m : Dict κ α) (key : κ) (zero : α) : Expr (α × Bool) :=
   .guard (m.nil = true ∨ 0 < w.own m.at) (match (m.entries w).find? (fun p => p.1 == key) with
@@ -196,9 +198,45 @@ def Dict.update [Mem κ] [Mem α] [BEq κ] (w : World) (m : Dict κ α) (key : �
   .entries ((Mem.enc key, Mem.enc x) ::
     ((m.entries w).filter (fun p => !(p.1 == key))).map fun p => (Mem.enc p.1, Mem.enc p.2))
 
-def index [Mem α] (w : World) (s : Slice α) (i : Int) : Expr α :=
+def read [Mem α] (w : World) (s : Slice α) (i : Int) : Expr α :=
   .guard (0 ≤ i ∧ i.toNat < s.size ∧ 0 < w.own (s.at i.toNat))
     (Mem.dec (w.heap (s.at i.toNat)))
+
+@[simp] theorem size_signed (s : Slice α) : (GV.word s.size).toInt = ↑s.size :=
+  GV.signed_word (Nat.lt_of_le_of_lt s.fits.1 s.fits.2.1)
+
+@[simp] theorem capacity_signed (s : Slice α) : (GV.word s.capacity).toInt = ↑s.capacity :=
+  GV.signed_word s.fits.2.1
+
+-- A view shares its backing object. Forming one checks its bounds only.
+def subslice (s : Slice α) (lo hi : Int) : Expr (Slice α) :=
+  if h : 0 ≤ lo ∧ lo ≤ hi ∧ hi.toNat ≤ s.capacity then
+    .pure ⟨s.id, s.offset + lo.toNat, hi.toNat - lo.toNat, s.capacity - lo.toNat, s.nil, by
+      obtain ⟨_, hLimit, hNil⟩ := s.fits
+      refine ⟨by omega, by omega, fun hn => ?_⟩
+      simp [hNil hn]⟩
+  else .guard False s
+
+def checkRegion (s : Slice α) (lo hi : Int) : Expr Bool :=
+  .guard (0 ≤ lo ∧ lo ≤ hi ∧ hi.toNat ≤ s.capacity) true
+
+-- Element and index quantification traverse the visible positions.
+def elements [Mem α] (w : World) (all : Bool) (s : Slice α) (n : Int)
+    (body : α → Expr Bool) : Expr Bool :=
+  .bind (.guard (0 ≤ n ∧ n.toNat ≤ s.size ∧ ∀ i, i < n.toNat → 0 < w.own (s.at i)) ()) fun _ =>
+    .bounded all n.toNat (fun i => body (Mem.dec (w.heap (s.at i))))
+
+def indices (all : Bool) (s : Slice α) (n : Int) (body : Word → Expr Bool) : Expr Bool :=
+  .bind (.guard (0 ≤ n ∧ n.toNat ≤ s.size) ()) fun _ =>
+    .bounded all n.toNat (fun i => body (GV.word i))
+
+/-! ## Regions of contracts -/
+
+-- The locations a borrow names. A nil reference names none.
+def Ref.region (p : Ref α) (l : Loc) : Prop := p.nil = false ∧ l.1 = p.id
+
+def Slice.region (s : Slice α) (lo hi : Int) (l : Loc) : Prop :=
+  s.nil = false ∧ l.1 = s.id ∧ s.offset + lo.toNat ≤ l.2 ∧ l.2 < s.offset + hi.toNat
 
 def canSet (w : World) (s : Slice α) (i : Int) : Prop :=
   0 ≤ i ∧ i.toNat < s.size ∧ w.full (s.at i.toNat)
@@ -290,6 +328,14 @@ def resume (n : Nat) (test inv : Nat → σ → World → Expr Bool) (m : Nat �
   | .step s => .loop (n+1) s test inv m body exit
   | .stop s => exit s
   | .returned a => .ret (fun _ => .pure a)
+
+-- Capture the initial length once. The hidden counter is a natural number
+-- independent of any assignments to the Go range variables.
+def rangeLoop (size : Nat) (s : σ) (inv : Nat → σ → World → Expr Bool)
+    (body : Nat → σ → Cmd (LoopResult σ α)) (exit : σ → Cmd α) : Cmd α :=
+  .loop 0 s (fun n _ _ => .pure (decide (n < size)))
+    (fun n x w => GV.both (.pure (decide (n ≤ size))) (inv n x w))
+    (fun n _ _ => .pure ((size : Int) - n)) body exit
 
 -- Every constructor accounts for one control step. A store needs the
 -- full share at its location. A call continues in the world the

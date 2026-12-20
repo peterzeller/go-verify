@@ -33,7 +33,7 @@ jobs:
           archive="$RUNNER_TEMP/lean.tar.zst"
           curl --fail --location --retry 3 --output "$archive" \
             "https://github.com/leanprover/lean4/releases/download/v$version/lean-$version-linux.tar.zst"
-          echo "6fe3ce97a58f44e2b3567d455b994eacec5bfe9ae7774f2a573444480ba813fe  $archive" | sha256sum --check
+          echo "b14f5e5159219dd1a1956c3b806813319f5e94ccd5bdfd56f54520609a5bb5ec  $archive" | sha256sum --check
           tar --zstd -xf "$archive" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/lean-$version-linux/bin" >> "$GITHUB_PATH"
 

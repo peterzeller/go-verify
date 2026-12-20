@@ -25,7 +25,7 @@ See [the architecture overview and guide to the Lean code](docs/implementation.m
 
 ## Quick start
 
-Use Go 1.24.4 and Lean 4.19.0 on your PATH, including the `lake` executable shipped with Lean. With [elan](https://github.com/leanprover/elan), the repository's `lean-toolchain` selects the Lean version. The build embeds the Lean library and checker. No Mathlib installation is needed.
+Use Go 1.24.4 and Lean 4.24.0 on your PATH, including the `lake` executable shipped with Lean. With [elan](https://github.com/leanprover/elan), the repository's `lean-toolchain` selects the Lean version. The build embeds the Lean library and checker. No Mathlib installation is needed.
 
 ```sh
 go build -o go-verify .

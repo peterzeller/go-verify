@@ -553,7 +553,7 @@ theorem move_sound {k : Know} {s : State} (e : Env) (i d r : Nat) (wf : s.WF) (h
   · subst hSame
     have hRegs : s'.regs = s.regs := by
       funext j; by_cases hj : j = r <;> simp [s', update, hj]
-    simp only [Know.moved, if_pos rfl]
+    simp only [Know.moved]
     exact holds_transfer hRegs (fun _ _ => ⟨rfl, rfl, rfl⟩) h
   · simp only [Know.moved, if_neg hSame]
     have hBase := forget_holds h d (s.regs r)

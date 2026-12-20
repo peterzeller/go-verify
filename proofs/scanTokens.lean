@@ -68,7 +68,7 @@ theorem verified : TotalCorrect program := by
       | exact False.elim (hReal hEnd)
       | have hEmpty : scanned.1.2.2.1 = [] := hEOF.resolve_left (fun h => h hEnd)
         have hIndex : ((↑r.1.size - 1 : Int).bmod (2 ^ 64)).toNat = r.2.1.size := by
-          rw [Int.bmod_eq_self_of_le (by omega) (by omega)]
+          rw [Int.bmod_eq_of_le (by omega) (by omega)]
           omega
         refine ⟨⟨⟨⟨hStart, by omega⟩, hSafeEOF hEmpty, hText.resolve_left (fun h => h hEmpty)⟩,
           hSafeEOF hEmpty, ?_⟩, hNewId, hNewNil⟩

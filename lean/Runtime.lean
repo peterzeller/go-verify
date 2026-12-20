@@ -44,11 +44,11 @@ theorem Countdown.lt_bound {size i : Int} (values : Countdown size i)
   induction values with
   | start =>
     have hStart : Int.bmod (size - 1) (2 ^ 64) = size - 1 :=
-      Int.bmod_eq_self_of_le (by omega) (by omega)
+      Int.bmod_eq_of_le (by omega) (by omega)
     omega
   | @next j _ hNonneg hPrevious =>
     have hStep : Int.bmod (j - 1) (2 ^ 64) = j - 1 :=
-      Int.bmod_eq_self_of_le (by omega) (by omega)
+      Int.bmod_eq_of_le (by omega) (by omega)
     omega
 
 inductive Fact where
@@ -296,7 +296,7 @@ namespace GV.Runtime
 private theorem rising_read (r : Word) :
     (rising r).toInt = 9223372036854775807 - (r.toNat : Int) := by
   have hFits := r.isLt
-  rw [rising, BitVec.toInt_ofInt, Int.bmod_eq_self_of_le (by omega) (by omega)]
+  rw [rising, BitVec.toInt_ofInt, Int.bmod_eq_of_le (by omega) (by omega)]
 
 private theorem falling_read (r : Word) :
     (falling r).toInt = (r.toNat : Int) - wordLimit := by
@@ -496,7 +496,7 @@ theorem Context.through_sound (ctx : Context gs ρ depth h) {a b : Atom}
 theorem Context.lastIndex_read (ctx : Context gs ρ depth h) {i n : Atom}
     (member : Fact.lastIndex i n ∈ gs) : i.read ρ = n.read ρ - 1 := by
   obtain ⟨hLo, hHi, hSub⟩ := ctx.facts _ member
-  exact hSub.trans (Int.bmod_eq_self_of_le (by omega) (by omega))
+  exact hSub.trans (Int.bmod_eq_of_le (by omega) (by omega))
 
 theorem Context.via_sound (ctx : Context gs ρ depth h) {g : Fact}
     (hg : g ∈ gs) (p : via gs x y g) : x.read ρ < y.read ρ := by
@@ -750,7 +750,7 @@ theorem sound {code : Code} (ok : Certified code) : TotalCorrect (program code) 
     simpa only [program, eval, decide_eq_true_eq] using hStart
   have clean := noBadPublication ok reached
   have initial (s : Frame) : Inv (.pure true) (.pure (rank s : Int)) :=
-    ⟨⟨True.intro, rfl⟩, True.intro, Int.ofNat_nonneg _⟩
+    ⟨⟨True.intro, rfl⟩, True.intro, Int.natCast_nonneg _⟩
   refine ⟨initial input.start, ?_⟩
   intro i s _
   refine ⟨True.intro, ?_, ?_⟩

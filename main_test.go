@@ -159,7 +159,7 @@ func TestEndToEnd(t *testing.T) {
 		t.Skip("Lean integration")
 	}
 	if _, err := exec.LookPath("lean"); err != nil {
-		t.Fatal("Lean 4.19 is required (or use -short)")
+		t.Fatal("Lean 4.24 is required (or use -short)")
 	}
 	for _, tc := range []struct{ name, fn string }{
 		{"first", "First"}, {"indexed", "Min"}, {"ranged", "Min"}, {"higher", "First"}, {"helper", "Min"}, {"overflow", "Next"},

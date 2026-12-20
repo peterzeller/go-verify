@@ -41,7 +41,7 @@ def word (n : Nat) : Word := BitVec.ofNat 64 n
 theorem signed_word {n : Nat} (h : n < wordLimit) : (word n).toInt = (n : Int) := by
   calc
     (word n).toInt = (n : Int).bmod (2 ^ 64) := BitVec.toInt_ofNat n
-    _              = n := Int.bmod_eq_self_of_le (by omega) (by omega)
+    _              = n := Int.bmod_eq_of_le (by omega) (by omega)
 
 theorem signed_inc {x : Word} (h : x.toInt < 9223372036854775807) :
     (x + 1).toInt = x.toInt + 1 := by
@@ -49,7 +49,7 @@ theorem signed_inc {x : Word} (h : x.toInt < 9223372036854775807) :
   calc
     (x + 1).toInt = (x.toInt + (1#64).toInt).bmod (2 ^ 64) := BitVec.toInt_add x 1
     _             = (x.toInt + 1).bmod (2 ^ 64) := by rw [BitVec.toInt_one (by decide)]
-    _             = x.toInt + 1 := Int.bmod_eq_self_of_le (by omega) (by omega)
+    _             = x.toInt + 1 := Int.bmod_eq_of_le (by omega) (by omega)
 
 -- Recover the index from the guard and invariant. Proofs using this lemma
 -- do not need the translator's numeric store slots or word modulus.
@@ -61,7 +61,7 @@ theorem index_step {n : Nat} {i : Int} (fits : n < wordLimit)
     (0 ≤ i + 1 ∧ i + 1 ≤ ↑n) := by
   have hIndex : i.toNat < n := by omega
   have hNoWrap : (i + 1).bmod 18446744073709551616 = i + 1 :=
-    Int.bmod_eq_self_of_le (by omega) (by omega)
+    Int.bmod_eq_of_le (by omega) (by omega)
   have hNext : (i + 1).toNat = i.toNat + 1 := by omega
   have hBounds : 0 ≤ i + 1 ∧ i + 1 ≤ ↑n := by omega
   exact ⟨hIndex, hNoWrap, hNext, hBounds⟩
@@ -925,7 +925,7 @@ macro "go_auto " prog:term : tactic => `(tactic| (
         GV.Slice.pushIndex, GV.Automation.wordSucc] at *
       try simp (disch := omega) only [GV.Slice.pushFresh]
     try simp +contextual (disch := first | assumption | omega) only [*, GV.signed_word,
-      Int.bmod_eq_self_of_le, Int.toNat_add, Int.toNat_ofNat, Int.toNat_one,
+      Int.bmod_eq_of_le, Int.toNat_add, Int.toNat_ofNat, Int.toNat_one,
       List.getElem?_set, List.getElem?_replicate_of_lt, GV.Ledger.positive,
       GV.Automation.wordEqZero, GV.Automation.wordInj] at *
   all_goals try simp [GV.Automation.succMax, Nat.forall_lt_succ_right, -Prod.forall] at *
@@ -1001,7 +1001,7 @@ macro "go_auto " prog:term : tactic => `(tactic| (
     | (split <;> (try split) <;> (try simp) <;> first | omega | grind (splits := 6))
     -- A callee's frame equalities arrive after its postconditions.
     -- Normalize the inherited indices once those equalities are in scope.
-    | (simp +contextual (disch := omega) only [*, GV.signed_word, Int.bmod_eq_self_of_le,
+    | (simp +contextual (disch := omega) only [*, GV.signed_word, Int.bmod_eq_of_le,
         Int.toNat_ofNat, Int.toNat_sub, Int.toNat_sub'] at *
        first | assumption | (apply_assumption <;> omega) | (simp_all; done))
     | grind (splits := 6) [GV.World.localOwn, GV.Ledger.positive]

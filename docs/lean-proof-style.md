@@ -2,7 +2,7 @@
 
 A reader should be able to follow a handwritten proof in a diff, without replaying it in the Lean editor. Use **one line when automation finishes the theorem**. Otherwise, state the intermediate claims, give a reason for each and assemble the conclusion from those facts.
 
-This guide applies to the [Lean library](../lean), its tests and the saved proofs under `proofs/`. It uses ordinary Lean 4.19 and the standard library. The [proving skill](../.agents/skills/lean-proving/SKILL.md) gives the workflow for agents.
+This guide applies to the [Lean library](../lean), its tests and the saved proofs under `proofs/`. It uses ordinary Lean 4.24 and the standard library. The [proving skill](../.agents/skills/lean-proving/SKILL.md) gives the workflow for agents.
 
 ## Start with the theorem
 

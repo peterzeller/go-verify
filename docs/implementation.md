@@ -216,9 +216,9 @@ The probe builds the library and generated program in a temporary directory, the
 
 ### Does Lean have an SMT solver?
 
-Lean 4.19 includes [`grind`](https://github.com/leanprover/lean4/blob/v4.19.0/src/lean/Init/Grind/Tactics.lean). It uses techniques familiar from SMT solvers such as Z3, including congruence closure, case splitting, quantified fact instantiation and arithmetic reasoning. It is experimental in this release. `omega` specializes in linear arithmetic over natural numbers and integers. Both produce proofs for Lean to check.
+Lean 4.24 includes [`grind`](https://github.com/leanprover/lean4/blob/v4.24.0/src/Init/Grind/Tactics.lean). It uses techniques familiar from SMT solvers such as Z3, including congruence closure, case splitting, quantified fact instantiation and arithmetic reasoning. `omega` specializes in linear arithmetic over natural numbers and integers. Both produce proofs for Lean to check.
 
-Lean also has `bv_decide` for bit vectors. Its [SAT certificate path in 4.19](https://github.com/leanprover/lean4/blob/v4.19.0/src/lean/Lean/Elab/Tactic/BVDecide/Frontend/BVDecide.lean#L286-L305) uses `Lean.ofReduceBool`. That dependency is outside the project’s axiom allowlist. The automatic tactic avoids it and uses kernel-checked rewrites and ordinary `decide` for closed cases. The search needs only the pinned Lean distribution.
+Lean also has `bv_decide` for bit vectors. Its [SAT certificate path](https://github.com/leanprover/lean4/blob/v4.24.0/src/Lean/Elab/Tactic/BVDecide/Frontend/BVDecide.lean) uses `Lean.ofReduceBool`. That dependency is outside the project’s axiom allowlist. The automatic tactic avoids it and uses kernel-checked rewrites and ordinary `decide` for closed cases. The search needs only the pinned Lean distribution.
 
 ## Generated files and the proof audit
 
