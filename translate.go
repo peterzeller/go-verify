@@ -190,6 +190,7 @@ func (s *source) translate(name string) artifact {
 		}
 	}
 	t.sites = append(t.sites, fmt.Sprintf("function %s %s %s", name, s.pos(fn), contract))
+	t.sites = append(t.sites, s.missingBorrows(b)...)
 	for i, clause := range b.d.ensures {
 		t.sites = append(t.sites, "ensures "+guard.Ptr(clause).pos.String()+" "+strings.Join(strings.Fields(guard.At(b.d.output, i)), " "))
 	}

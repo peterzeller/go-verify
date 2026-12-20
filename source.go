@@ -20,6 +20,7 @@ type source struct {
 	path, root, override string
 	functions            map[string]*ast.FuncDecl
 	contracts            map[string]*specFile
+	invariants           map[*types.TypeName]*resolvedInvariant
 	safety               bool
 }
 
@@ -43,16 +44,15 @@ func (s *source) pos(n ast.Node) token.Position {
 var platformFile = regexp.MustCompile(`_(aix|android|darwin|dragonfly|freebsd|hurd|illumos|ios|js|linux|netbsd|openbsd|plan9|solaris|wasip1|windows|386|amd64|arm|arm64|loong64|mips|mipsle|mips64|mips64le|ppc64|ppc64le|riscv64|s390x|wasm)\.go$`)
 
 type binding struct {
-	name         string
-	sig          *types.Signature // contract types, including opaque models
-	concrete     *types.Signature // original Go objects, with receiver first
-	method       *types.Func
-	fn           *ast.FuncDecl
-	d            *declaration
-	spec         *specFile
-	file         *ast.File
-	implicit     bool
-	defaultReads bool
+	name     string
+	sig      *types.Signature // contract types, including opaque models
+	concrete *types.Signature // original Go objects, with receiver first
+	method   *types.Func
+	fn       *ast.FuncDecl
+	d        *declaration
+	spec     *specFile
+	file     *ast.File
+	implicit bool
 }
 
 // External contracts have no Go body in the package being translated.
@@ -83,6 +83,8 @@ func (s *source) specFor(file *ast.File) *specFile {
 			fail(invalid, token.Position{}, "package mismatch in %s, expected %s", path, s.pkg.Name())
 		}
 		s.resolveImports(sf)
+		s.contracts[path] = sf
+		s.resolveInvariants(sf)
 	} else if s.override != "" {
 		for _, decl := range file.Decls {
 			if fn, ok := decl.(*ast.FuncDecl); ok && ordinary(fn) {
@@ -175,15 +177,9 @@ func (s *source) bindContract(b *binding, pos token.Position) {
 	}
 	b.concrete = sig
 	b.sig = b.spec.modelSignature(b)
-	// A single explicit clause makes the whole footprint manual. In
-	// particular, never widen a region or infer permission to mutate.
-	if len(d.borrows) == 0 {
-		copy := *d
-		for arg := range b.sig.Params().Variables() {
-			checkDataType(arg.Type(), d.name.pos, true)
-			copy.readResources(s.pkg, arg.Type(), borrowPath{root: arg.Name()})
-		}
-		b.d = &copy
-		b.defaultReads = len(copy.borrows) > 0
+	// The footprint is exactly what the contract lists. A contract without
+	// borrows clauses grants no access to memory reachable from its inputs.
+	for arg := range b.sig.Params().Variables() {
+		checkDataType(arg.Type(), d.name.pos, true)
 	}
 }

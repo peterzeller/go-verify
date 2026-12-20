@@ -123,9 +123,19 @@ func Spin() { for {} }
 func Unnamed(int) {}`)
 	log := projectOutput(t, invalid, "generate", dir)
 	containsAll(t, log, "no functions selected", "selected=0 unspecified=6")
-	log = projectOutput(t, unproved, "generate", "--safety", dir)
-	containsAll(t, log, "generated=5 unproved=1", "decreases", "Borrows write(p)", "Borrows write(m)",
-		"Borrows read(xs)", "Borrows write(xs)")
+	// The default specification has an empty footprint. Each write is
+	// reported with the clause that grants it. Nothing is inferred.
+	log = projectOutput(t, unsupported, "generate", "--safety", dir)
+	containsAll(t, log, "generated=2 unproved=1 unsupported=3", "decreases",
+		"Move [implicit safety]", "requires borrows write", "Fill [implicit safety]")
+	if strings.Contains(log, "Borrows ") {
+		t.Fatal("the default specification must not list borrows")
+	}
+	write(filepath.Join(dir, "lib.goverify"), `package example
+func Move(p *Point) { borrows write(p) }
+func Count(m map[int]int, k int) { borrows write(m) }`)
+	log = projectOutput(t, unsupported, "generate", "--safety", dir)
+	containsAll(t, log, "generated=4 unproved=1 unsupported=1", "Borrows write(p)", "Borrows write(m)")
 	s := load(dir, "")
 	s.safety = true
 	if !s.translate("Move").program.Writable() || s.translate("Shadow").program.Writable() {
@@ -146,20 +156,6 @@ func TestProjectProperties(t *testing.T) {
 	log := projectOutput(t, unproved, "test", "--differential", "--cases", "3", filepath.Join(root, "..."))
 	containsAll(t, log, "COUNTEREXAMPLE example.org/project.Same", "TESTED example.org/project/internal/lib.Same",
 		"Go–Lean comparison completed for 3 candidates", "selected=2 unspecified=3 tested=1 counterexample=1")
-}
-
-func TestImplicitFrameUsesReturnedView(t *testing.T) {
-	dir := t.TempDir()
-	write(filepath.Join(dir, "lib.go"), `package example
-type Point struct{ X int }
-func Update(result *Point) int { if result != nil { result.X++ }; return 0 }
-func Written(p *Point) int { if p != nil { p.X++ }; return 0 }`)
-	write(filepath.Join(dir, "lib.goverify"), "package example\nfunc Written(p *Point) int { borrows write(p) }")
-	s := load(dir, "")
-	s.safety = true
-	if s.translate("Update").module() != s.translate("Written").module() {
-		t.Fatal("a parameter named result changed the implicit frame")
-	}
 }
 
 func TestSafetyHelperContracts(t *testing.T) {

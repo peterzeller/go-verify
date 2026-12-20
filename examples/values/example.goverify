@@ -39,6 +39,7 @@ func Replace(xs []int, i int, value int) int {
 }
 
 func Tail(xs []byte) []byte {
+    borrows read(xs)
     requires len(xs) > 0
     ensures len(result) == len(xs) - 1
     ensures cap(result) == cap(xs) - 1

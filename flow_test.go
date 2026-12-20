@@ -51,10 +51,26 @@ func Unordered(xs []int) {
     xs[alias[0]], xs[1] = Set(xs)
 }
 `)
+	write(filepath.Join(root, "store.goverify"), `package example
+
+func Alias(xs []int) {
+    requires len(xs) > 1
+    borrows write(xs)
+}
+
+func Set(xs []int) (a int, b int) {
+    requires len(xs) > 0
+    borrows write(xs)
+}
+
+func Unordered(xs []int) {
+    requires len(xs) > 1
+    borrows write(xs)
+}
+`)
 	s := load(root, "")
-	s.safety = true
 	if !s.translate("Alias").program.Writable() {
-		t.Fatal("expected write inference through both declaration forms")
+		t.Fatal("expected the write borrow to cover both declaration forms")
 	}
 	expect(t, unsupported, "independent targets", func() { s.translate("Unordered") })
 }

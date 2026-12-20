@@ -51,7 +51,7 @@ func TestBufferTranslation(t *testing.T) {
 	}
 }
 
-func TestBufferSafetyInference(t *testing.T) {
+func TestBufferDefaultSpecification(t *testing.T) {
 	dir := t.TempDir()
 	write(filepath.Join(dir, "buffers.go"), `package buffers
 func Add(xs []int, x int) []int {
@@ -70,11 +70,12 @@ func Local(xs []int, x int) []int {
 `)
 	s := load(dir, "")
 	s.safety = true
-	if p := s.translate("Add").program; !p.Writable() || p.Borrows[0].View == nil {
-		t.Fatal("later local append hid the borrowed write")
-	}
-	if p := s.translate("Local").program; p.Writable() {
-		t.Fatal("append to a shadowing local changed the parameter borrow")
+	// Without a written contract the footprint is empty, so the append to
+	// the parameter is rejected with the clause it needs. A later append
+	// to a fresh local must not hide it.
+	expect(t, unsupported, "borrows write", func() { s.translate("Add") })
+	if p := s.translate("Local").program; p.Writable() || len(p.Borrows) != 0 {
+		t.Fatal("append to a shadowing local needs no borrow")
 	}
 }
 

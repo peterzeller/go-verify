@@ -32,6 +32,13 @@ Concurrency is a later goal. Sequential resource reasoning begins in the MVP wit
 - **Loops.** Every loop states its invariant and measure in the specification for now. Built-in invariants for counted and range loops are later automation.
 - **Proofs.** Manual Lean proofs are acceptable for now. The heap model's checker is kept where it is useful as proof automation for the merged model, and more automation comes later.
 
+### Milestone 1 status
+
+- **Default specification: done.** A function without a contract gets `requires true`, `ensures true` and an empty footprint, also with `--safety`. The read and write inference for implicit contracts and the default reads of written contracts are removed. Four example contracts that relied on default reads now state `borrows read(xs)`.
+- **Missing clauses: done.** A write outside the footprint is rejected with the clause it needs. A read outside it leaves a permission goal, and the report adds `missing borrows read(path) for the read at file:line:col`. These notes come from the Go AST and types, explain the failure only, and never widen the footprint.
+- **Type invariants: syntax done.** `type T struct { invariant ... }` is parsed, resolved against the Go type and type-checked, with field names in scope. Invariants are listed in the report and are not yet enforced or assumed. Folding and enforcement need the ledger in milestone 2.
+- **Nested and multiple write footprints: moved to milestone 2.** `borrows write(p.f)` and several writable roots need per-field shares in `GV.Program`. The current value model allows one writable root, so they are part of the ledger merge.
+
 ## Agreed design: one permission model
 
 Both checkers move to a single Gobra-style permission model, checked in Lean. This section records the agreed decisions. Details marked *proposed* are open to revision while the milestones land.

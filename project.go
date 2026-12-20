@@ -98,6 +98,7 @@ func (v *invocation) project(path string, recursive bool, override string) int {
 			}
 			v.selectPackage(s)
 			s.validateSpecs()
+			s.showInvariants()
 			if v.lake != nil {
 				v.stagePackage()
 				staged = append(staged, s)

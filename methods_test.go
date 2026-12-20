@@ -86,6 +86,7 @@ type Node struct{ Next *Node }
 func (n *Node) NextNode() *Node { return n.Next }`)
 	write(filepath.Join(dir, "state.goverify"), `package state
 func (s *State) Step(n int) { borrows write(s) requires s != nil }
+func (s *State) Read() int { borrows read(s) borrows read(s.Data.Values) }
 func Use(s *State) int { borrows write(s) assumes State.Step }`)
 	s := load(dir, "")
 	s.safety = true

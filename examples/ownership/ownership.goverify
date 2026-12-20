@@ -10,6 +10,7 @@ func Push(xs []int, x int) []int {
 }
 
 func Collect(xs []int) []int {
+    borrows read(xs)
     requires len(xs) <= 1024
     ensures len(result) == len(xs)
     ensures forall i in indices(xs) { result[i] == xs[i] }
@@ -36,6 +37,7 @@ func SetFirst(xs []int, x int) {
 }
 
 func First(xs []int) int {
+    borrows read(xs)
     requires len(xs) > 0
     ensures result == xs[0]
 }
@@ -45,6 +47,7 @@ func ReadThenWrite(x, y int) (before, after int) {
 }
 
 func Reset(xs []int, x int) (first, second int) {
+    borrows read(xs)
     requires 0 < len(xs) && len(xs) <= 1024
     ensures first == 7 && second == x
 }

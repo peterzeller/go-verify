@@ -266,12 +266,8 @@ func (s *source) showContract(binding *binding, open []string) {
 	for _, req := range binding.d.input {
 		fmt.Println("Requires", strings.Join(strings.Fields(req), " "))
 	}
-	defaultNote := ""
-	if binding.defaultReads {
-		defaultNote = " (default)"
-	}
 	for _, borrow := range binding.d.borrows {
-		fmt.Printf("Borrows %s(%s)%s\n", borrow.mode(), borrow, defaultNote)
+		fmt.Printf("Borrows %s(%s)\n", borrow.mode(), borrow)
 	}
 	switch s.signature(binding).Ownership {
 	case ir.OwnedResult:

@@ -33,10 +33,16 @@ func Set(xs []int) {
         first[0] = 1
     }
 }`)
-	s := load(dir, "")
-	s.safety = true
-	if p := s.translate("Set").program; p.WriteParam() != 0 {
-		t.Fatal("expected write inference through local aliases")
+	// The default specification has an empty footprint, so the write
+	// through a local alias needs a written borrows clause.
+	expect(t, unsupported, "requires borrows write", func() {
+		s := load(dir, "")
+		s.safety = true
+		s.translate("Set")
+	})
+	write(filepath.Join(dir, "alias.goverify"), "package example\n\nfunc Set(xs []int) {\n    borrows write(xs)\n}\n")
+	if p := load(dir, "").translate("Set").program; p.WriteParam() != 0 {
+		t.Fatal("expected the written borrow to cover writes through local aliases")
 	}
 }
 
