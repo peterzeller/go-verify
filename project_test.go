@@ -198,14 +198,18 @@ func Bad(x int) int { return x }
 func First(xs []int) int { return xs[0] }`)
 	write(filepath.Join(root, "bad/bad.goverify"), `package bad
 func Bad(x int) int { ensures result != x }
-func First(xs []int) int { requires len(xs) > 0 borrows read(xs) ensures result == xs[0] }`)
+func First(xs []int) int { requires len(xs) > 0 borrows read(xs) ensures result == xs[0] }
+func FirstOrZero(xs []int) int { borrows read(xs) }`)
 	log := projectOutput(t, unsupported, "prove", "--safety", filepath.Join(root, "..."))
+	// Functions without a contract have an empty footprint. Reads and writes
+	// of their inputs fail with the clause to add.
 	containsAll(t, log, "VERIFIED example.org/safety/internal/property/worker.gvBool [implicit safety]", "UNPROVED example.org/safety/internal/property/worker/bad.gvBool [implicit safety]",
 		"UNPROVED example.org/safety/internal/property/worker/bad.Bad", "VERIFIED example.org/safety/internal/property/worker/bad.First", "Requires len(xs) > 0",
-		"VERIFIED example.org/safety/internal/property/worker/bad.FirstOrZero [implicit safety]", "Borrows read(xs)",
-		"VERIFIED example.org/safety/internal/property/worker/bad.Fill [implicit safety]", "Borrows write(xs)",
-		"implicit safety contract borrows read(xs)", "go-verify check --safety --func gvBool",
-		"VERIFIED example.org/safety/internal/property/worker.(*gvTrace).writable [implicit safety]", "verified=5 unproved=2 unsupported=", "Trusted:")
+		"VERIFIED example.org/safety/internal/property/worker/bad.FirstOrZero", "Borrows read(xs)",
+		"UNSUPPORTED example.org/safety/internal/property/worker/bad.Fill [implicit safety]", "requires borrows write on the parameter",
+		"missing borrows read(xs) for the read at", "go-verify check --safety --func gvBool",
+		"UNPROVED example.org/safety/internal/property/worker.(*gvTrace).writable [implicit safety]", "missing borrows read(t.writes)",
+		"verified=3 unproved=3 unsupported=", "Trusted:")
 	log = projectOutput(t, unsupported, "check", "--safety", root)
-	containsAll(t, log, "VERIFIED example.org/safety/internal/property/worker.gvBool [implicit safety]", "VERIFIED example.org/safety/internal/property/worker.(*gvTrace).writable [implicit safety]", "verified=2 unsupported=")
+	containsAll(t, log, "VERIFIED example.org/safety/internal/property/worker.gvBool [implicit safety]", "UNPROVED example.org/safety/internal/property/worker.(*gvTrace).writable [implicit safety]", "verified=1 unproved=1 unsupported=")
 }
