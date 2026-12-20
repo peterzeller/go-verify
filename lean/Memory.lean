@@ -650,6 +650,30 @@ theorem subslice_id : (eval (subslice s lo hi)).id = s.id := by
   simp [subslice, h0, h1, h2, GV.eval]
 end
 
+-- A location in a slice's region is one of its positions.
+theorem Slice.region_elim {s : Slice α} {lo hi : Int} {l : Loc} (h : Slice.region s lo hi l) :
+    ∃ k, l = s.at k ∧ lo.toNat ≤ k ∧ k < hi.toNat := by
+  obtain ⟨_, h1, h2, h3⟩ := h
+  refine ⟨l.2 - s.offset, ?_, by omega, by omega⟩
+  obtain ⟨a, b⟩ := l
+  simp only at h1 h2 h3
+  simp [Slice.at, h1]; omega
+
+-- Positions of an existing slice keep their shares across a frame, and
+-- their values outside its region.
+theorem Frame.heap_at {region : Loc → Prop} {start w : World} {s : Slice α} {k : Nat}
+    (h : Frame region start w) (hId : s.id < start.next) (hOut : ¬ region (s.at k)) :
+    w.heap (s.at k) = start.heap (s.at k) :=
+  (h.2.2.2 (s.at k) hId).2 hOut
+
+theorem Frame.own_at {region : Loc → Prop} {start w : World} {s : Slice α} {k : Nat}
+    (h : Frame region start w) (hId : s.id < start.next) :
+    w.own (s.at k) = start.own (s.at k) :=
+  (h.2.2.2 (s.at k) hId).1
+
+theorem Frame.next_le {region : Loc → Prop} {start w : World} (h : Frame region start w) :
+    start.next ≤ w.next := h.2.1
+
 -- A frame keeps the shares of objects that existed at its start.
 theorem Frame.keeps_own {region : Loc → Prop} {start w : World} {l : Loc}
     (h : Frame region start w) (hv : start.valid) (hs : 0 < start.own l) : 0 < w.own l := by
@@ -665,6 +689,24 @@ theorem Frame.keeps_full {region : Loc → Prop} {start w : World} {l : Loc}
 theorem Slice.exists_of_share {s : Slice α} {w : World} (hValid : w.valid)
     (h : ∀ i, i < s.size → 0 < w.own (s.at i)) (hPos : 0 < s.size) : s.id < w.next :=
   World.held hValid (h 0 hPos)
+
+-- Discharge `id < next` and `¬ region l` for a position of a slice.
+macro "go_mem_outside" : tactic => `(tactic| first
+  | omega
+  | (try simp only [GV.Mem.InRegion, not_or, not_false_eq_true, or_false, true_and, and_true, Nat.not_le]
+     try constructor
+     all_goals first
+       | omega
+       | trivial
+       -- simp discharges at reducible transparency, which does not unfold `¬`.
+       | (apply Not.intro
+          intro hr
+          obtain ⟨_k, hk, hLo, hHi⟩ := GV.Mem.Slice.region_elim hr
+          simp only [GV.Mem.Slice.at_eq_at] at hk
+          omega)
+       -- The last alternative of `first` runs with error recovery.
+       | fail)
+  | fail)
 
 open Lean Meta Elab Tactic
 
@@ -724,6 +766,8 @@ elab "go_mem_frame" : tactic => liftMetaTactic1 fun g => g.withContext do
 partial def casesProds (g : MVarId) : MetaM MVarId := g.withContext do
   for d in ← getLCtx do
     if d.isImplementationDetail then continue
+    -- Locations stay whole: contracts quantify over them.
+    if (← instantiateMVars d.type).consumeMData.isConstOf ``GV.Loc then continue
     let t ← whnfR (← instantiateMVars d.type)
     if t.isAppOfArity ``Prod 2 then
       let gs ← g.cases d.fvarId
@@ -731,6 +775,76 @@ partial def casesProds (g : MVarId) : MetaM MVarId := g.withContext do
   return g
 
 elab "go_mem_cases" : tactic => liftMetaTactic1 fun g => casesProds g
+
+-- Split existentials and conjunctions of one hypothesis.
+partial def casesFacts (g : MVarId) (h : FVarId) : MetaM MVarId := g.withContext do
+  let t ← whnfR (← instantiateMVars (← h.getType))
+  unless t.isAppOfArity ``Exists 2 || t.isAppOfArity ``And 2 do return g
+  let gs ← g.cases h
+  let some s := gs[0]? | return g
+  if gs.size != 1 then return g
+  let mut goal := s.mvarId
+  for f in s.fields.reverse do
+    if let .fvar id := f then goal ← casesFacts goal id
+  return goal
+
+-- Name each location of a slice region by its position.
+elab "go_mem_regions" : tactic => liftMetaTactic1 fun g => g.withContext do
+  let mut goal := g
+  for d in (← getLCtx).decls.toList.filterMap id do
+    if d.isImplementationDetail then continue
+    let t := (← instantiateMVars d.type).consumeMData
+    unless t.isAppOfArity ``Slice.region 5 && (t.getArg! 4).isFVar do continue
+    let (h, g') ← goal.note `place (← mkAppM ``Slice.region_elim #[.fvar d.fvarId])
+    goal ← casesFacts g' h
+  return goal
+
+-- Name each frame `frame`, record that worlds only grow along it, and
+-- record that each nonempty slice with a share at the start exists.
+elab "go_mem_frames" : tactic => do
+  let g ← getMainGoal
+  g.withContext do
+  let decls ← userDecls
+  let mut goal := g
+  let mut frames : Array Name := #[]
+  for d in decls do
+    let t := (← instantiateMVars d.type).consumeMData
+    unless t.isAppOfArity ``Frame 3 do continue
+    let name := Name.mkSimple s!"frame{frames.size}"
+    goal ← goal.rename d.fvarId name
+    goal := (← goal.note `grows (← mkAppM ``Frame.next_le #[.fvar d.fvarId])).2
+    frames := frames.push name
+  if frames.isEmpty then throwError "no frame"
+  replaceMainGoal [goal]
+  -- A share in the valid entry world places the slice's object.
+  withMainContext do
+  let decls ← userDecls
+  for v in decls do
+    let vt := (← instantiateMVars v.type).consumeMData
+    unless vt.isAppOfArity ``World.valid 1 do continue
+    for s in decls do
+      let st := (← instantiateMVars s.type).consumeMData
+      let .forallE _ _ (.forallE _ lt _ _) _ := st | continue
+      unless lt.isAppOfArity ``LT.lt 4 do continue
+      let sz := lt.getArg! 3
+      unless sz.isAppOfArity ``Slice.size 2 && !sz.hasLooseBVars do continue
+      let pos ← mkFreshExprMVar (← mkAppM ``LT.lt #[mkNatLit 0, sz])
+      let omegaTac ← `(tactic| omega)
+      let solved ← try
+          let rest ← Lean.Elab.Tactic.run pos.mvarId! (evalTactic omegaTac)
+          pure rest.isEmpty
+        catch _ => pure false
+      unless solved do continue
+      try
+        let hId ← mkAppM ``Slice.exists_of_share #[.fvar v.fvarId, .fvar s.fvarId, pos]
+        let g ← getMainGoal
+        replaceMainGoal [(← g.note `exists hId).2]
+      catch _ => continue
+  let lemmas ← frames.foldlM (init := #[]) fun acc f => do
+    let id := mkIdent f
+    return acc.push (← `(Lean.Parser.Tactic.simpLemma| GV.Mem.Frame.heap_at $id:ident))
+      |>.push (← `(Lean.Parser.Tactic.simpLemma| GV.Mem.Frame.own_at $id:ident))
+  evalTactic (← `(tactic| simp (disch := go_mem_outside) only [$lemmas,*] at *))
 
 namespace Tactics
 open Lean Meta Elab Tactic in
@@ -833,6 +947,7 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
     GV.Automation.maxSigned, GV.Automation.toNatMax]
   go_mem_split
   -- A loop carries the written view; its invariant says it is the input.
+  all_goals try go_mem_regions
   all_goals try go_mem_cases
   all_goals try subst_vars
   all_goals go_mem_bounds
@@ -842,6 +957,7 @@ macro "go_mem_quick " prog:term : tactic => `(tactic| (
     BitVec.reduceToInt, Int.reduceToNat, Nat.reduceAdd, Nat.add_zero, GV.Mem.Slice.at_eq_at,
     Nat.reduceEqDiff, ite_true, ite_false, ↓reduceIte, GV.Mem.Mem.dec_enc,
     GV.Mem.Slice.region_at] at *
+  all_goals try go_mem_frames
   all_goals try (
     go_mem_frame
     simp (disch := assumption) only [GV.Mem.Slice.at,

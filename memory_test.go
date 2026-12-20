@@ -134,6 +134,51 @@ func Clamp(xs []int) {
 		write(filepath.Join(dir, "Mem_clamp.lean"), module)
 		compile(dir, "Mem_clamp", unproved)
 	})
+	// Calls to a function that writes one position. The caller keeps what
+	// the first call wrote because the second call's write region excludes it.
+	calls := func(t *testing.T, from, to string) string {
+		root := t.TempDir()
+		write(filepath.Join(root, "go.mod"), "module test.local/calls\n\ngo 1.24.4\n")
+		write(filepath.Join(root, "calls.go"), `package calls
+
+func set(xs []int, i, v int) {
+	xs[i] = v
+}
+
+func SetTwo(xs []int, v int) {
+	set(xs, 0, v)
+	set(xs, 1, v)
+}
+`)
+		spec := `package calls
+
+func set(xs []int, i, v int) {
+    requires 0 <= i && i < len(xs)
+    borrows write(xs[i:i+1])
+    ensures xs[i] == v
+}
+
+func SetTwo(xs []int, v int) {
+    requires len(xs) >= 2
+    borrows write(xs)
+    ensures xs[0] == v && xs[1] == v
+}
+`
+		write(filepath.Join(root, "calls.goverify"), strings.Replace(spec, from, to, 1))
+		return root
+	}
+	t.Run("write_calls", func(t *testing.T) {
+		prove(t, "Mem_calls", calls(t, "", ""), "SetTwo")
+	})
+	t.Run("call_writes_everything", func(t *testing.T) {
+		src := calls(t, "borrows write(xs[i:i+1])", "borrows write(xs)")
+		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_calls_all", src, "SetTwo") })
+	})
+	t.Run("call_without_write_borrow", func(t *testing.T) {
+		src := calls(t, "    borrows write(xs)\n    ensures xs[0]", "    borrows read(xs)\n    ensures xs[0]")
+		// The shared translator rejects this before Lean sees it.
+		expect(t, unsupported, "helper requires direct writable parameter", func() { prove(t, "Mem_calls_read", src, "SetTwo") })
+	})
 	// Pointers are not ported yet and stay visible as unsupported.
 	t.Run("pointers", func(t *testing.T) {
 		src := fixture(t, "values")
