@@ -116,7 +116,7 @@ theorem verified : TotalCorrect program := by
   all_goals sorry
 ```
 
-`go_mem_tags` prints all names on one line. `go_mem_goals` prints each goal with its name. A saved proof keeps `go_mem_quick program` while it succeeds.
+`go_mem_tags` prints all names on one line. `go_mem_goals` prints each goal with its name. Most saved proofs in `examples/` now use this form; the parser proofs under `proofs/` still use `go_mem_quick program`, whose closers reach goals the single-goal closers do not yet close.
 
 ### Close named conditions one at a time
 
@@ -148,7 +148,22 @@ theorem verified : TotalCorrect program := by
   all_goals sorry
 ```
 
-Then prove each listed part with `case NAME => …`. Across the examples, 30 of 66 functions close with `all_goals go_mem_close` alone, in a few seconds each. Loops that build new storage, maps and nonlinear facts need explicit steps.
+Then prove each listed part with `case NAME => …` and end the saved proof with `all_goals go_mem_close`:
+
+```lean
+theorem verified : TotalCorrect program := by
+  go_mem_vcs program
+  -- A match is in range: Find's index is the witness.
+  case ensures1 =>
+    refine ⟨fun _ i hi => by go_mem_access, ?_⟩
+    rcases Find1_ens1.2 with h | ⟨hr, hv⟩
+    · exact Or.inl h
+    · exact Or.inr ⟨_, by omega, hv⟩
+  all_goals go_mem_close
+```
+
+This is the saved proof of `Contains` in `examples/flow`.
+Across the examples, 38 of 66 functions close with `all_goals go_mem_close` alone, in a few seconds each. Loops that build new storage, maps and nonlinear facts need explicit steps; `examples/allocation/proofs/Collect.lean` and `examples/flow/proofs/Find.lean` show the pattern. Prefer a closer such as `(by go_mem_access)` over a path into a hypothesis like `loop1_state.2.fst`, so the step survives a Go edit. Paths still work: `go_mem_vcs` replaces primitive projections by projection functions, so `omega` and `rw` see the same atom you write.
 
 To prototype a tactic, define the `elab` or `macro` in the scratch file after its imports. To find the step of `go_mem_prepare` that fails, copy a prefix of its body into a scratch macro under `set_option hygiene false in` and bisect over the steps.
 
@@ -174,6 +189,8 @@ Use `--generate` after editing Go sources, contracts or the translator. A librar
 - Keep definitions such as `Slice.owned` folded in hypotheses and prove lemmas over the folded form. Unfolding a disjunction and splitting it in every goal multiplies goals and context. Split only where a known fact rules out a case, and save the state to undo a split that leaves both cases.
 - `simp ... at *` with `contextual := true` also rewrites borrow facts such as `view` that closing steps match by form. Restrict such a step to the hypotheses that need it, as `go_mem_word_indices` does.
 - In a `do` block, `cond && (← action)` runs the action before `&&` is evaluated. Nest the `if` when the action is only valid if `cond` holds, such as `getArg!` on an application of the right arity.
+- An `exact` inside `first` or `try` that does not fit can log an error and still count as success, because elaboration turns the error into `sorry`. Run such steps under `Term.withoutErrToSorry`, as `runOn` does, so the alternative fails and the next one runs.
+- Pass simp lemma sets as registered attributes (`go_mem_words_simp`, `go_mem_norm_simp`) rather than long literal lists inside a closer. The set is built once at import instead of at every call.
 - `on_goal` and `pick_goal` come from Batteries. In the core library, use `rotate_left` and `rotate_right`.
 - A result of `check` also depends on the proofs of the callees. `checker.proveAutomatic` in the tests checks only the function's own proof. Use it to guard automation while a callee proof is open.
 

@@ -17,7 +17,7 @@ This repository verifies selected Go functions against external contracts using 
 
 ## Lean proof style
 
-- Use the [Lean proving skill](.agents/skills/lean-proving/SKILL.md) for Lean proof work and follow the [style guide](docs/lean-proof-style.md). For new proofs, keep `go_mem_quick program` alone when it succeeds. Preserve existing user edits unless the task includes refactoring them.
+- Use the [Lean proving skill](.agents/skills/lean-proving/SKILL.md) for Lean proof work and follow the [style guide](docs/lean-proof-style.md). Generation starts a proof with `go_mem_quick program`. For a saved proof, prefer `go_mem_vcs program` with named `case` steps for the conditions that need them and `all_goals go_mem_close` last: it checks several times faster and names what stays open. Preserve existing user edits unless the task includes refactoring them.
 - State substantive intermediate claims with typed `have` blocks. Use `calc` for chains and finish with `exact` and named facts. Let automation close local claims. Use `simp only` when later steps need a particular form. Keep backward refinements short. See `GV.sound` and the [worked slice update](docs/lean-proof-style.md#a-slice-update).
 
 ## Proof automation
