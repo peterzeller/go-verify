@@ -55,11 +55,12 @@ A single `borrows read(xs[:1])` requests just that region, even if the body read
 | `requires p` | Callers establish `p` on entry. The body can assume it. |
 | `borrows read(xs)` | Supply any positive fractional share at each visible backing location. Reads preserve the share and the contents. Return exactly those resources. For pointer and map borrows see [permissions](values.md#permissions-and-entry-values). |
 | `borrows read(p.toks)` | Supply read access to a nested slice, map or pointer. Access through a pointer to reach the field requires its own borrow. |
-| `borrows write(p)` | Supply full permission to one writable parameter. For a slice this covers just the visible elements. A write requires a single shared parameter except for [distinct opaque handles](external.md#opaque-state). |
+| `borrows write(p)` | Supply full permission to one writable parameter. For a slice this covers just the visible elements. A write requires a single shared parameter except for [scalar-element slices](values.md#slice-regions-and-aliases) and [distinct opaque handles](external.md#opaque-state). |
 | `borrows read(xs[lo:hi])` | Supply a positive share at each backing slot in the half-open interval `[lo, hi)` relative to `xs`. |
 | `borrows write(xs[lo:hi])` | Supply full permission on that interval. Use `write(xs[:cap(xs)])` to include all spare slots. See [slice regions and aliases](values.md#slice-regions-and-aliases). |
 | `ensures p` | Prove `p` at each return. Parameters denote entry values except for a writable parameter, which denotes its final state. Refer to the result names declared in the contract or `result` for a single unnamed result. |
 | `assumes smaller` | Permit a conditional proof under the matching contract of a directly called helper. |
+| `assumes ErrLength` | Allow returning the named package variable as a [stable non-nil error sentinel](values.md#error-results). The result remains conditional. |
 | `unreachable fail` | Prove that control never reaches a standalone call to this function. Use `T.Method` for a method. |
 | `loop selector { … }` | Attach proof obligations to one Go loop. |
 

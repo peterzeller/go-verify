@@ -282,6 +282,9 @@ func (c *checker) check(name string) []string {
 	a := p.a
 	helpers := guard.Ptr(a.binding).spec.imports.helpers
 	var open []string
+	for _, name := range a.program.Sentinels {
+		open = append(open, name+" (assumed stable non-nil error sentinel)")
+	}
 	for _, dep := range a.deps {
 		if helpers[dep.name] != nil {
 			open = append(open, dep.name)

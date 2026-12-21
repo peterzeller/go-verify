@@ -108,7 +108,9 @@ func (v *expressionBuilder) expression(e ast.Expr, env *valueEnv, seq *callSeque
 		}
 		t = tuple.At(0).Type()
 	}
-	checkDataType(t, v.position(e), true)
+	if !ir.IsError(t) {
+		checkDataType(t, v.position(e), true)
+	}
 	if tv.Value != nil {
 		// Allow a directly selected typed enumeration constant from an
 		// explicit spec import. Continue to reject arbitrary folded terms.
@@ -122,6 +124,19 @@ func (v *expressionBuilder) expression(e ast.Expr, env *valueEnv, seq *callSeque
 			switch x := n.(type) {
 			case *ast.Ident:
 				o := v.info.ObjectOf(x)
+				if body != nil && o != nil && o.Parent() == body.pkg.Scope() {
+					switch o.(type) {
+					case *types.Const:
+						if basicInfo(o.Type())&(types.IsString|types.IsInteger) != 0 {
+							return true
+						}
+					case *types.TypeName:
+						// Constant conversions such as Code(0).
+						if basicInfo(o.Type())&types.IsInteger != 0 {
+							return true
+						}
+					}
+				}
 				if o == nil || o.Parent() != types.Universe {
 					v.reject(x, "expected portable literals")
 				}
@@ -176,8 +191,11 @@ func (v *expressionBuilder) expression(e ast.Expr, env *valueEnv, seq *callSeque
 		} else {
 			b = sub(x.Y)
 		}
-		if x.Op == token.SHL || x.Op == token.SHR {
-			v.reject(x, "shifts are not modeled")
+		if ir.IsError(a.Type) || ir.IsError(b.Type) {
+			v.reject(x, "error comparisons require nil")
+		}
+		if (x.Op == token.SHL || x.Op == token.SHR) && basicInfo(b.Type)&types.IsInteger == 0 {
+			v.reject(x, "shift count must be an integer")
 		}
 		if !scalar(a.Type) {
 			_, record := guard.Underlying(a.Type).(*types.Struct)
@@ -410,7 +428,7 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env *valueEnv) ir.Cmd {
 
 func (v *valueBuilder) assignment(target ast.Expr, tok token.Token, rhs ir.Value, env *valueEnv, next func() ir.Cmd) ir.Cmd {
 	if tok != token.DEFINE && tok != token.ASSIGN {
-		op, ok := map[token.Token]token.Token{token.ADD_ASSIGN: token.ADD, token.SUB_ASSIGN: token.SUB, token.MUL_ASSIGN: token.MUL}[tok]
+		op, ok := map[token.Token]token.Token{token.ADD_ASSIGN: token.ADD, token.SUB_ASSIGN: token.SUB, token.MUL_ASSIGN: token.MUL, token.SHL_ASSIGN: token.SHL, token.SHR_ASSIGN: token.SHR}[tok]
 		lhs := v.expr(target, env)
 		if !ok || basicInfo(lhs.Type)&types.IsInteger == 0 {
 			v.reject(target, "unsupported compound assignment")

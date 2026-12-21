@@ -7,6 +7,7 @@ import (
 	"go/types"
 	"math"
 	"strconv"
+	"strings"
 
 	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
@@ -28,6 +29,9 @@ func width(t types.Type) uint {
 }
 
 func dataType(t types.Type) term {
+	if ir.IsError(t) {
+		return atom("(Option (String × Nat))")
+	}
 	guard.Depth()
 	switch x := guard.Underlying(t).(type) {
 	case *types.Basic:
@@ -103,6 +107,18 @@ func dataConst(t types.Type, c constant.Value) term {
 		return app("BitVec.ofNat", nat(width(t)), integerLiteral(n))
 	case b.Info()&types.IsString != 0:
 		bytes := constant.StringVal(c)
+		if len(bytes) > 32 {
+			var list strings.Builder
+			list.WriteString("([")
+			for i := 0; i < len(bytes); i++ {
+				if i != 0 {
+					list.WriteString(", ")
+				}
+				list.WriteString(strconv.Itoa(int(bytes[i])))
+			}
+			list.WriteString("] : Bytes)")
+			return atom(list.String())
+		}
 		out := atom("([] : Bytes)")
 		for i := len(bytes) - 1; i >= 0; i-- {
 			out = app("List.cons", app("BitVec.ofNat", atom("8"), nat(uint(bytes[i]))), out)
@@ -116,6 +132,9 @@ func dataConst(t types.Type, c constant.Value) term {
 }
 
 func zeroValue(t types.Type) term {
+	if ir.IsError(t) {
+		return atom("(none : Option (String × Nat))")
+	}
 	guard.Depth()
 	switch guard.Underlying(t).(type) {
 	case *types.Pointer, *types.Slice, *types.Map:
@@ -240,7 +259,9 @@ func (p valuePrinter) builtin(t types.Type, x ir.ApplyBuiltin) term {
 	case ir.Convert:
 		result = pure(app("BitVec.ofInt", nat(width(t)), asInt(a, arg)))
 	case ir.IsNil:
-		if _, ok := guard.Underlying(arg).(*types.Map); ok {
+		if ir.IsError(arg) {
+			result = pure(app("Option.isNone", a))
+		} else if _, ok := guard.Underlying(arg).(*types.Map); ok {
 			result = pure(app("Dict.nil", a))
 		} else if _, ok := guard.Underlying(arg).(*types.Pointer); ok {
 			result = pure(app("Ref.nil", a))
@@ -350,6 +371,14 @@ func (p valuePrinter) value(e ir.Value) term {
 		return pure(atom("«$result»"))
 	case ir.Const:
 		return pure(dataConst(e.Type, x.V))
+	case ir.ErrorValue:
+		// Local type and variable names share one Go package namespace.
+		tag := atom(strconv.Quote(x.Name))
+		box := func(n term) term { return pure(app("Option.some", app("Prod.mk", tag, n))) }
+		if x.Payload == nil {
+			return box(atom("(0 : Nat)"))
+		}
+		return bindValue(p.value(*x.Payload), a, box(app("BitVec.toNat", a)))
 	case ir.Zero:
 		return pure(zeroValue(e.Type))
 	case ir.Unary:
@@ -369,6 +398,21 @@ func (p valuePrinter) value(e ir.Value) term {
 		return bindValue(p.value(x.X), a, pure(value))
 	case ir.Binary:
 		left, right := p.value(x.X), p.value(x.Y)
+		if x.Op == token.SHL || x.Op == token.SHR {
+			fn := "BitVec.shiftLeft"
+			if x.Op == token.SHR {
+				fn = "BitVec.sshiftRight"
+				if guard.Basic(x.X.Type).Info()&types.IsUnsigned != 0 {
+					fn = "BitVec.ushiftRight"
+				}
+			}
+			count := asInt(b, x.Y.Type)
+			// Beyond the operand width all bits are zero or sign bits.
+			// Bound the work even for a shift by MaxUint64.
+			distance := app("Nat.min", nat(width(x.X.Type)), app("Int.toNat", count))
+			value := app(fn, a, distance)
+			return bindValue(left, a, bindValue(right, b, app("Expr.guard", app("LE.le", atom("0"), count), value)))
+		}
 		if x.Op == token.LAND {
 			return app("both", left, right)
 		}

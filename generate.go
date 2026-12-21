@@ -45,6 +45,7 @@ func (a artifact) manifest() string {
 		LeanModule                  string
 		ImplicitSafety              bool          `json:",omitempty"`
 		OpaqueInputs                []opaqueInput `json:",omitempty"`
+		Sentinels                   []string      `json:",omitempty"`
 		Helpers                     []helper
 	}
 	b := guard.Ptr(a.binding)
@@ -52,6 +53,7 @@ func (a artifact) manifest() string {
 	must(err)
 	in := inputs{Package: guard.Ptr(guard.Ptr(b.file).Name).Name, Function: b.name, Contract: path, LeanModule: "Generated." + a.key, ImplicitSafety: b.implicit}
 	in.OpaqueInputs = b.opaqueInputs()
+	in.Sentinels = a.program.Sentinels
 	for _, d := range a.deps {
 		in.Helpers = append(in.Helpers, helper{d.name, d.assumed})
 	}

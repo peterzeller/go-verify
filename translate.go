@@ -44,10 +44,15 @@ func (s *source) signature(b *binding) *ir.Contract {
 		p.InputNames = append(p.InputNames, param.Name())
 	}
 	shared := 0
+	scalarSlices := true
 	for v := range sig.Params().Variables() {
 		checkDataType(v.Type(), d.name.pos, true)
 		if hasResource(v.Type()) {
 			shared++
+			slice, ok := v.Type().Underlying().(*types.Slice)
+			if !ok || !scalar(slice.Elem()) {
+				scalarSlices = false
+			}
 		}
 	}
 	for _, path := range d.borrows {
@@ -64,11 +69,15 @@ func (s *source) signature(b *binding) *ir.Contract {
 		}
 		p.Borrows = append(p.Borrows, access)
 	}
-	if p.Writable() && shared != 1 && !b.distinctHandles() {
+	// Scalar slices share the backing heap even when descriptors overlap.
+	// Keep the single writable parameter and check every store against its region.
+	if p.Writable() && shared != 1 && !scalarSlices && !b.distinctHandles() {
 		fail(unsupported, d.name.pos, "writes require a single shared parameter to exclude aliases")
 	}
 	for result := range sig.Results().Variables() {
-		checkDataType(result.Type(), d.name.pos, true)
+		if !ir.IsError(result.Type()) {
+			checkDataType(result.Type(), d.name.pos, true)
+		}
 	}
 	p.Ownership = s.resultOwnership(b, p)
 	return p
@@ -83,7 +92,7 @@ func regionBound(x ir.Value) bool {
 	case ir.Unary:
 		return regionBound(n.X)
 	case ir.Binary:
-		return n.Op != token.QUO && n.Op != token.REM && regionBound(n.X) && regionBound(n.Y)
+		return n.Op != token.SHL && n.Op != token.SHR && n.Op != token.QUO && n.Op != token.REM && regionBound(n.X) && regionBound(n.Y)
 	case ir.ApplyBuiltin:
 		switch n.Op {
 		case ir.LengthOf, ir.CapacityOf:
@@ -170,7 +179,7 @@ func (s *source) translate(name string) artifact {
 		}
 	}
 	for n, pos := range b.d.assumes {
-		if !slices.ContainsFunc(t.deps, func(d dependency) bool { return d.name == n }) {
+		if !slices.Contains(p.Sentinels, n) && !slices.ContainsFunc(t.deps, func(d dependency) bool { return d.name == n }) {
 			fail(invalid, pos, "unused assumption %s", n)
 		}
 	}
@@ -182,6 +191,9 @@ func (s *source) translate(name string) artifact {
 		}
 	}
 	t.sites = append(t.sites, fmt.Sprintf("function %s %s %s", name, s.pos(fn), contract))
+	for _, sentinel := range p.Sentinels {
+		t.sites = append(t.sites, "assumes stable non-nil error sentinel "+sentinel)
+	}
 	t.sites = append(t.sites, s.missingBorrows(b)...)
 	for i, clause := range b.d.ensures {
 		t.sites = append(t.sites, "ensures "+guard.Ptr(clause).pos.String()+" "+strings.Join(strings.Fields(guard.At(b.d.output, i)), " "))

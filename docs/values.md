@@ -19,7 +19,7 @@ Use `borrows write(name)` when the function writes through a pointer, updates a 
 - In `requires`, all parameters denote their entry values. Place guards before any accesses that need them.
 - In `ensures`, the writable parameter denotes the final state. Other parameters still denote their entry values. Use `result` for a single unnamed result or the [contract result names](goverify.md#result-names).
 - In a write invariant or postcondition, `old(e)` evaluates `e` on entry. It cannot be nested or refer to any returned value. Use it to specify an update or a field that must stay unchanged.
-- For writes to caller data, exactly one parameter can be a pointer, map or slice. Other parameters must be copyable values. The one exception allows [distinct opaque handles](external.md#opaque-state). Write through the borrowed name or a [local slice alias](#slice-regions-and-aliases). Pass a writable input to a writing helper by its borrowed name. A privately owned buffer may also be lent to a helper.
+- There is at most one writable parameter. Additional shared inputs are allowed when all shared parameters are slices of scalar elements or when they are [distinct opaque handles](external.md#opaque-state). Write through the borrowed name or a [local slice alias](#slice-regions-and-aliases). Pass a writable input to a writing helper by its borrowed name. A privately owned buffer may also be lent to a helper.
 
 When a writable receiver lends a nested resource for reading, the callee must preserve the resource descriptor for a non-nil receiver. For example, [`parser.pop`](../parser.goverify) can advance `p.at` while returning the same `p.toks` slice. Its caller can then keep using the borrowed slice.
 
@@ -94,7 +94,9 @@ Suppose `backing` is `[90, 10, 20, 30, 40]` and the caller passes `backing[1:4]`
 
 The caller can keep a descriptor for the tail. It must lend the entire share at `backing[3]` during the call. A retained read share there would prevent the write. Changing the contract to `write(xs[1:2])` leaves the store unproved, even though its index is in bounds. [Replay the counterexample](testing.md#replay-a-write-through-an-alias) to see which slot changed. The [Go tests](../examples/aliases/aliases_test.go) also show what an existing tail sees after append with and without spare capacity.
 
-Local aliases of a writable input can be declared by copying the parameter or another alias, or by taking a two-index slice of either. Their descriptors stay fixed. Reassigning an alias, appending through it, aliasing a private buffer and taking two potentially aliased parameters when one is writable remain unsupported.
+Local aliases of a writable input can be declared by copying the parameter or another alias, or by taking a two-index slice of either. Their descriptors stay fixed. Reassigning an alias, appending through it and aliasing a private buffer remain unsupported.
+
+When the shared parameters are slices of scalar elements, they can overlap. A store through the writable slice updates the shared heap. A later read through another slice sees the update if the addresses coincide. In postconditions, read-only parameters still describe the entry state. See [encoding/hex](encoding-hex.md) for a proof that separates bounds safety from preservation of unread input.
 
 ## Ownership and moves
 
@@ -193,13 +195,17 @@ See the [Go functions](../examples/values/primitives.go) and [matching contracts
 | `float32`, `float64` | `Scale32`, `Sum64` | Single and double precision operations |
 | `complex64`, `complex128` | `Imaginary`, `MakeComplex` | Component extraction and construction |
 
-Go and contract expressions use the same machine arithmetic. `int`, `uint` and `uintptr` are 64 bits on every host. Other integer widths follow the declared type. Addition, subtraction, multiplication and integer conversions wrap to the destination width. Integer division truncates toward zero. Division and remainder require a nonzero divisor. The signed minimum divided by −1 wraps to the signed minimum. Bitwise AND, OR, XOR, AND NOT and complement are available. Shifts are unsupported.
+Go and contract expressions use the same machine arithmetic. `int`, `uint` and `uintptr` are 64 bits on every host. Other integer widths follow the declared type. Addition, subtraction, multiplication and integer conversions wrap to the destination width. Integer division truncates toward zero. Division and remainder require a nonzero divisor. The signed minimum divided by −1 wraps to the signed minimum. Bitwise AND, OR, XOR, AND NOT and complement are available. Integer shifts accept variable counts. A negative count fails the safety check. At or beyond the operand width, left shifts and unsigned right shifts yield zero. Signed right shifts extend the sign bit. The translator also accepts package-level string and integer constants in Go bodies, using their type-checked values.
 
 Strings are sequences of bytes, including invalid UTF-8. Indexes and two-index slices use byte offsets. `len` counts bytes. Concatenation requires the combined length to fit in a signed 64-bit integer.
 
 Floating-point values use Lean's `Float32` and `Float`. Complex numbers are pairs of the corresponding components. Supported operations include float arithmetic and comparisons, complex addition, subtraction and equality, and `complex`, `real` and `imag`. In a contract `sameBits(a, b)` compares the bit patterns of two matching floats or both components of two matching complex values. Ordinary `==` follows floating-point equality, so it is false for NaN and equates the two signed zeros.
 
 Proofs rely on the interpretation of Lean's opaque float primitives and assume rounding at each operation. They do not establish equivalence to every Go compiler's fused arithmetic or NaN payload choices. Resource exhaustion, allocation failure and concurrent interference are outside the model.
+
+### Error results
+
+A function can return the predeclared `error` type, including as one component of a result tuple. A return can supply `nil`, a package-local named integer implementing `error`, or a package variable of type `error` named in an explicit `assumes` clause. Contracts can compare an error result with `nil` using `==` or `!=`. A boxed zero integer is non-nil. The model records the type name and integer bit pattern, or the name of the assumed sentinel. The assumption requires that the sentinel remain stable and non-nil. The CLI reports this assumption even when the proof checks. General interface inputs, dynamic dispatch, typed nil pointers, type assertions and comparisons between two errors remain unsupported. The native test worker supports nil checks. The generic `--differential` worker cannot serialize error results. The hex case study compares the generated programs with Go directly, including error payloads.
 
 ## Multiple assignment
 

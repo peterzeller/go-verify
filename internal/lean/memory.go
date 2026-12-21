@@ -132,6 +132,10 @@ func checkValue(v ir.Value) {
 	}
 	switch x := v.Node.(type) {
 	case ir.Input, ir.Local, ir.Result, ir.Const, ir.Zero, ir.Bound, ir.Counter, ir.Number:
+	case ir.ErrorValue:
+		if x.Payload != nil {
+			checkValue(*x.Payload)
+		}
 	case ir.Unary:
 		checkValue(x.X)
 	case ir.Binary:

@@ -39,7 +39,16 @@ func call(fn ast.Expr, args ...ast.Expr) ast.Expr   { return &ast.CallExpr{Fun: 
 func invoke(name string, args ...ast.Expr) ast.Expr { return call(id(name), args...) }
 func index(a ast.Expr, i ast.Expr) ast.Expr         { return &ast.IndexExpr{X: a, Index: i} }
 func (a *Adapter) typed(name string, t types.Type) ast.Expr {
-	return &ast.TypeAssertExpr{X: id(name), Type: a.goType(t)}
+	return a.assertValue(id(name), t)
+}
+
+func (a *Adapter) assertValue(value ast.Expr, t types.Type) ast.Expr {
+	// Error results only participate in nil tests. A nil interface stored
+	// as any is already nil and a type assertion on it would panic.
+	if ir.IsError(t) {
+		return value
+	}
+	return &ast.TypeAssertExpr{X: value, Type: a.goType(t)}
 }
 func param(name string, t ast.Expr) *ast.Field {
 	return &ast.Field{Names: []*ast.Ident{id(name)}, Type: t}
@@ -181,7 +190,7 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 	case ir.Select:
 		if _, tuple := x.X.Type.(*types.Tuple); tuple {
 			values := &ast.TypeAssertExpr{X: id("out"), Type: &ast.ArrayType{Elt: id("any")}}
-			return &ast.TypeAssertExpr{X: index(values, num(x.Field)), Type: a.goType(v.Type)}
+			return a.assertValue(index(values, num(x.Field)), v.Type)
 		}
 		if _, ok := x.X.Node.(ir.Result); ok && a.Contract.Writable() {
 			if x.Field == 0 {
