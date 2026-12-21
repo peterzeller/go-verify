@@ -140,4 +140,34 @@ func TestLakeProject(t *testing.T) {
 	expect(t, invalid, "stale", func() { run([]string{"check", "--func", "Same", root}) })
 	projectOutput(t, verified, "generate", root)
 	expect(t, unproved, "unsolved goals", func() { run([]string{"check", "--func", "Same", root}) })
+
+	// A focused check builds just the caller and its reachable helper.
+	// Reuse this test's private core library, then invalidate one proof.
+	values := filepath.Join(root, "examples", "values")
+	for _, file := range []string{"example.go", "example.goverify", "proofs/Move.lean", "proofs/MoveTwice.lean"} {
+		write(filepath.Join(values, file), contents(t, filepath.Join("examples", "values", file)))
+	}
+	for _, name := range []string{"Move", "MoveTwice"} {
+		projectOutput(t, verified, "generate", "--func", name, values)
+	}
+	s := load(values, "")
+	l, err := openLake(s.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	func() {
+		defer l.lock.Unlock()
+		c := checker{src: s, lake: l}
+		c.stageDependencies("MoveTwice")
+		if len(l.pending) != 2 {
+			t.Fatalf("expected two staged targets, got %d", len(l.pending))
+		}
+		for key, input := range l.pending {
+			if !input.ready {
+				t.Fatalf("batch did not audit %s", key)
+			}
+		}
+	}()
+	edit(t, filepath.Join(values, "proofs/Move.lean"), "go_mem_vcs program", "sorry")
+	expect(t, unproved, "dependency Move", func() { run([]string{"check", "--func", "MoveTwice", values}) })
 }

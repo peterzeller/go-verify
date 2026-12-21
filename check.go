@@ -76,7 +76,7 @@ type checker struct {
 	visiting  map[string]bool
 	checked   map[string][]string
 	lake      *lakeProject
-	workspace func(name string) (dir string, build func(string, int))
+	workspace func(name string) *lakeProject
 }
 
 // A checker can be reused across package selections. Validate its state
@@ -150,16 +150,6 @@ func installLibrary(dir string) {
 	must(os.WriteFile(filepath.Join(dir, "Memory.olean"), objects[1], 0600))
 }
 
-// Clean checks use a separate directory for each theorem. Integration
-// tests can supply an isolated Lake workspace for each mutation.
-func (c *checker) proofWorkspace(name string) (string, func(string, int)) {
-	workspace := c.workspace
-	if workspace == nil {
-		workspace = func(string) (string, func(string, int)) { return c.cleanWorkspace() }
-	}
-	return workspace(name)
-}
-
 func (c *checker) cleanWorkspace() (string, func(string, int)) {
 	if c.tmp == "" {
 		dir, err := os.MkdirTemp("", "go-verify-")
@@ -195,15 +185,16 @@ func (c *checker) verifyInput(p *proofInput) {
 	name := guard.Ptr(a.binding).name
 	staged := "Proof.lean"
 	d := diagnose(func() {
-		if lake := c.lake; lake != nil && !p.legacy() {
+		lake := c.lake
+		if lake == nil && c.workspace != nil && !p.legacy() {
+			lake = c.workspace(name)
+		}
+		if lake != nil && !p.legacy() {
 			staged = filepath.ToSlash(modulePath("", "Proof."+a.key, ".lean"))
 			lake.verify(p)
 			return
 		}
-		dir, build := c.proofWorkspace(name)
-		if build == nil {
-			guard.Reject("missing proof compiler")
-		}
+		dir, build := c.cleanWorkspace()
 		generated := "Generated." + a.key
 		if p.legacy() {
 			generated = "Generated"
@@ -211,7 +202,7 @@ func (c *checker) verifyInput(p *proofInput) {
 		write(modulePath(dir, generated, ".lean"), a.module())
 		write(filepath.Join(dir, "Proof.lean"), p.user)
 		build(generated, failure)
-		if c.workspace == nil && c.checkInProcess(dir) {
+		if c.checkInProcess(dir) {
 			return
 		}
 		write(filepath.Join(dir, "Audit.lean"), auditSource(generated, "Proof"))
