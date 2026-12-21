@@ -192,7 +192,7 @@ func (s *source) translate(name string) artifact {
 	}
 	t.sites = append(t.sites, fmt.Sprintf("function %s %s %s", name, s.pos(fn), contract))
 	for _, sentinel := range p.Sentinels {
-		t.sites = append(t.sites, "assumes stable non-nil error sentinel "+sentinel)
+		t.sites = append(t.sites, "assumes stable non-nil error sentinel "+sentinel+", comparable and distinct from other modeled errors")
 	}
 	t.sites = append(t.sites, s.missingBorrows(b)...)
 	for i, clause := range b.d.ensures {

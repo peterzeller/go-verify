@@ -8,7 +8,7 @@ See [testing contracts](testing.md) to check executable properties on generated 
 
 ## Start with a function
 
-For a function in `example.go`, write `example.goverify` beside it. The package, function, parameter names, parameter types and ordered result types must match. One file can contain several function contracts and pure predicates. Only selected functions and their callees need contracts. With `--spec-dir DIR` the verifier looks exclusively in `DIR` for the same filename.
+For a function in `example.go`, write `example.goverify` beside it. The package, function, parameter names, parameter types and ordered result types must match. One file can contain several function contracts, pure functions and predicates. Only selected functions and their callees need contracts. With `--spec-dir DIR` the verifier looks exclusively in `DIR` for the same filename.
 
 Use [project mode](projects.md) to discover all declared contracts under a directory. With `--safety`, missing specifications get an implicit contract for safety and termination. A written contract always takes precedence.
 
@@ -240,6 +240,55 @@ Operators from strongest to weakest follow the table below. Binary operators ass
 
 For definedness, conjunction and implication guard the right operand by the left. Disjunction guards it by the negation of the left. Quantifier bodies must be defined for every element, including existential quantifiers.
 
+## Pure functions
+
+Use a `pure` declaration to compute a value inside a contract. It has typed
+scalar parameters, a scalar result and a mandatory final return. Each
+`if` tests a formula and returns from its block when true. The remaining
+branches run only when the guard is false.
+
+```text
+pure ratio(x, y int) int {
+    if y == 0 { return 0 }
+    return x / y
+}
+```
+
+For example, `ensures result == ratio(sum, count)` permits a zero count
+without dividing by zero. Arguments are evaluated once, including unused
+arguments. Each evaluated expression must be safe. Arithmetic has the
+usual Go width and signedness. The declarations are local to the file,
+can call one another and cannot recurse or capture caller variables.
+The verifier checks types when a contract uses the definition. It emits
+a shared Lean definition and can also evaluate it in the native Go worker.
+
+Use predicates over slices for sequence properties. For example, the
+[hex contracts](../testdata/hex/hex.goverify) describe each byte of a
+decoded prefix with a single bounded quantifier.
+
+```text
+pred decodedPrefix(dst, src []byte, n int) {
+    return forall i in indices(dst[:n]) {
+        decodedPair(src[2*i], src[2*i+1], dst[i])
+    }
+}
+```
+
+## Locations and error values
+
+- `sameSlot(xs, i, ys, j)` compares the backing locations of two visible
+  elements. It checks both `int` indices without reading the elements.
+  Use entry parameters with identical scalar slice types. For a writable
+  parameter in a postcondition use `old(dst)`. Equal bytes alone say
+  nothing about whether two slots coincide.
+- `isError(err, Code, x)` matches the named integer error type `Code`
+  and its exact payload. Give `x` the underlying integer type. The type
+  must be declared in the Go package and implement `error`.
+- `isError(err, ErrLength)` matches the identity of an explicitly assumed
+  [package sentinel](values.md#error-results). An `error` result can be
+  passed to a predicate, tested against `nil`, or inspected with these
+  two forms. Neither calls a Go method.
+
 ## Predicates and names
 
 A `pred` declaration has typed parameters and one `return` expression of proposition type. Definitions are file-local and nonrecursive. Expansion substitutes typed arguments into a fresh scope. An argument used as a predicate must be a bound `pred(T)` or a named predicate with exactly one parameter of the same type `T`.
@@ -258,4 +307,4 @@ pred allPoints(ps []Point, P pred(Point)) {
 
 A function can now state `ensures forall P pred(Point) { allPoints(points, P) implies P(result) }`.
 
-The scanner accepts Go identifiers, whitespace and Go comments. Newlines can split expressions. Optional explicit semicolons separate clauses and declarations. The names `_`, `true`, `false`, `forall`, `exists` and `implies` are reserved. Keep `result` and `completed` free for their special scopes. Built-in function names `len`, `max` and `mathInt` cannot be redefined as predicates.
+The scanner accepts Go identifiers, whitespace and Go comments. Newlines can split expressions. Optional explicit semicolons separate clauses and declarations. The names `_`, `true`, `false`, `forall`, `exists` and `implies` are reserved. Keep `result` and `completed` free for their special scopes. The built-in names `len`, `cap`, `max`, `mathInt`, `old`, `has`, `indices`, `sameBits`, `sameSlot` and `isError` cannot be redefined as predicates or pure functions.

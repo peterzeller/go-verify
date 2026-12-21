@@ -132,6 +132,23 @@ func checkValue(v ir.Value) {
 	}
 	switch x := v.Node.(type) {
 	case ir.Input, ir.Local, ir.Result, ir.Const, ir.Zero, ir.Bound, ir.Counter, ir.Number:
+	case ir.PureCall:
+		for _, arg := range x.Args {
+			checkValue(arg)
+		}
+		checkValue(x.Body)
+	case ir.Choice:
+		checkValue(x.Test)
+		checkValue(x.Yes)
+		checkValue(x.No)
+	case ir.SameSlot:
+		checkValue(x.A)
+		checkValue(x.I)
+		checkValue(x.B)
+		checkValue(x.J)
+	case ir.ErrorMatch:
+		checkValue(x.Err)
+		checkValue(ir.Value{Node: x.Expected})
 	case ir.ErrorValue:
 		if x.Payload != nil {
 			checkValue(*x.Payload)
@@ -667,21 +684,22 @@ func MemModule(p *ir.Program) string {
 		guard.Reject("missing Lean program")
 	}
 	var b strings.Builder
-	b.WriteString(memHeader)
-	b.WriteString(MemOpen + "\n")
+	var defs strings.Builder
+	defs.WriteString(memHeader)
+	defs.WriteString(MemOpen + "\n")
 	for id, c := range p.Helpers {
 		c = guard.Ptr(c)
 		b.WriteString("@[go_helpers] def " + helper(id).head + " : Contract ")
 		memSignature(&b, c)
 		b.WriteString(" := ")
-		memoryPrinter{valuePrinter{inputs: c}}.memContract(&b, c)
+		memoryPrinter{valuePrinter{inputs: c, defs: newPureDefs(&defs, helper(id).head+".")}}.memContract(&b, c)
 		b.WriteString("\n\n")
 	}
 	b.WriteString("def program : Program ")
 	contract := guard.Ptr(p.Contract)
 	memSignature(&b, contract)
 	b.WriteString(" := {\n  spec := ")
-	m := memoryPrinter{valuePrinter{inputs: contract, locals: p.LocalNames}}
+	m := memoryPrinter{valuePrinter{inputs: contract, locals: p.LocalNames, defs: newPureDefs(&defs, "")}}
 	m.memContract(&b, contract)
 	b.WriteString("\n  body := fun initialWorld " + inputPattern(contract) + " =>\n    ")
 	m.memCommand(p, nil, p.Body).write(&b, 4)
@@ -712,7 +730,7 @@ func MemModule(p *ir.Program) string {
 		deps.write(&b, 18)
 	}
 	b.WriteString("\n}\n")
-	return b.String()
+	return defs.String() + b.String()
 }
 
 // Each linked function has its own Go parameter, local and loop state names.

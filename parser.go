@@ -79,6 +79,7 @@ const (
 	forallExpr
 	existsExpr
 	forallPredExpr
+	choiceExpr
 )
 
 type expr struct {
@@ -266,6 +267,7 @@ type declaration struct {
 	name              lexeme
 	params            []param
 	body              *expr
+	pureResult        *typeRef
 	requires, ensures []*expr
 	input, output     []string
 	borrows           []borrowPath
@@ -323,11 +325,12 @@ func parseSpec(path string) *specFile {
 		}
 		external := p.eat("extern")
 		isPred := !external && p.eat("pred")
-		if !isPred {
+		isPure := !external && !isPred && p.eat("pure")
+		if !isPred && !isPure {
 			p.want("func")
 		}
 		var recv []param
-		if !isPred && p.cur().text == "(" {
+		if !isPred && !isPure && p.cur().text == "(" {
 			pos := p.cur().pos
 			recv = p.params(false, nil)
 			if len(recv) != 1 {
@@ -357,7 +360,9 @@ func parseSpec(path string) *specFile {
 				d.name.text = base.name + "." + d.name.text
 			}
 		}
-		if isPred && (d.name.text == "len" || d.name.text == "mathInt" || d.name.text == "max") {
+		if (isPred || isPure) && slices.Contains([]string{
+			"len", "cap", "mathInt", "max", "old", "has", "indices", "sameBits", "sameSlot", "isError",
+		}, d.name.text) {
 			fail(invalid, d.name.pos, "reserved builtin %s", d.name.text)
 		}
 		if !external {
@@ -374,6 +379,13 @@ func parseSpec(path string) *specFile {
 				}
 			}
 			d.params = append(recv, d.params...)
+		}
+		if isPure {
+			d.pureResult = p.typeRef()
+			p.want("{")
+			d.body = p.pureBody()
+			p.want("}")
+			continue
 		}
 		if isPred {
 			p.want("{")
@@ -625,4 +637,23 @@ func (p *parser) loop(pos token.Position, data []byte) *loopSpec {
 		fail(invalid, pos, "missing loop invariant")
 	}
 	return l
+}
+
+// A chain of guarded returns with a mandatory default. Only the selected
+// branch must be defined, just as for short-circuit contract operators.
+func (p *parser) pureBody() *expr {
+	guard.Depth()
+	if p.cur().tok == token.IF {
+		head := p.pop()
+		test := p.expression(1)
+		p.want("{")
+		yes := p.pureBody()
+		p.want("}")
+		p.eat(";")
+		return &expr{lexeme: head, form: choiceExpr, args: []*expr{test, yes, p.pureBody()}}
+	}
+	p.want("return")
+	x := p.expression(1)
+	p.eat(";")
+	return x
 }
