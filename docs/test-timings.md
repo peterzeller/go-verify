@@ -1,4 +1,6 @@
-### Root package test times
+# Root package test times
+
+Lean time per operation in one full run on commit b2988c4, produced with `GOVERIFY_TIMINGS=docs/test-timings.md go test -count=1 -timeout 50m -v ./...` on a four-core Linux container. See [the README](../README.md) for how to produce the report.
 
 | Lean operation | Calls | Seconds |
 | --- | ---: | ---: |
