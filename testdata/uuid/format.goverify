@@ -1,0 +1,24 @@
+package uuid
+
+pure lower(n byte) byte {
+    if n < 10 { return '0' + n }
+    return 'a' + (n - 10)
+}
+
+// Each byte contributes two digits. Skip a separator after bytes 4, 6, 8 and 10.
+pure offset(i int) int {
+    if i < 4 { return 2*i }
+    if i < 6 { return 2*i + 1 }
+    if i < 8 { return 2*i + 2 }
+    if i < 10 { return 2*i + 3 }
+    return 2*i + 4
+}
+
+pred formatted(text string, src UUID) {
+    return len(text) == 36 &&
+        text[8] == '-' && text[13] == '-' && text[18] == '-' && text[23] == '-' &&
+        forall i in indices(src) {
+            text[offset(i)] == lower(src[i] / 16) &&
+            text[offset(i)+1] == lower(src[i] % 16)
+        }
+}

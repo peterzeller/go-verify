@@ -164,29 +164,31 @@ func (l *lakeProject) verify(input *proofInput) {
 // belong to the normal traversal, which distinguishes assumed helpers from
 // required ones and reports stale inputs in their caller's context.
 func (c *checker) stageDependencies(name string) {
+	c.stageTargets([]target{{c.selected(), name}})
+	guard.Ptr(c.lake).buildPending()
+}
+
+func (c *checker) stageTargets(queue []target) {
 	l := guard.Ptr(c.lake)
-	queue := []string{name}
+	prev := c.src
+	defer func() { c.src = prev }()
 	seen := map[string]bool{}
 	for len(queue) > 0 {
-		next := queue[0]
+		c.src = queue[0].src
+		next := queue[0].name
+		key := c.src.keyFor(next)
 		queue = queue[1:]
-		if seen[next] {
+		if seen[key] {
 			continue
 		}
-		seen[next] = true
+		seen[key] = true
 		diagnose(func() {
 			p := c.prepare(next)
 			if !p.legacy() {
 				l.stage(p)
 			}
 			l.pending[p.a.key] = p
-			external := guard.Ptr(p.a.binding).spec.imports.helpers
-			for _, dep := range p.a.deps {
-				if external[dep.name] == nil {
-					queue = append(queue, dep.name)
-				}
-			}
+			queue = append(queue, c.src.dependencies(p.a, true)...)
 		})
 	}
-	l.buildPending()
 }

@@ -317,9 +317,7 @@ func (t *testRun) report(c property.Case, o observation) {
 	if t.differential {
 		args = append(args, "--differential")
 	}
-	if t.src.override != "" {
-		args = append(args, "--spec-dir", shellQuote(t.src.override))
-	}
+	args = append(args, t.src.replayFlags()...)
 	args = append(args, "--case", shellQuote(c.String()), shellQuote(t.src.path))
 	fmt.Println("Replay:", strings.Join(args, " "))
 }

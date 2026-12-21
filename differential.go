@@ -57,7 +57,7 @@ func (v *invocation) startModel(name string) *property.Process {
 func (s *source) linkHelpers(a artifact, path map[string]bool) lean.Links {
 	guard.Depth()
 	b := guard.Ptr(a.binding)
-	name := b.name
+	name := a.key
 	if path[name] {
 		fail(unsupported, s.pos(b.goFunction()), "recursive helper %s in concrete execution", name)
 	}
@@ -68,8 +68,9 @@ func (s *source) linkHelpers(a artifact, path map[string]bool) lean.Links {
 		if b.spec.imports.helpers[d.name] != nil {
 			fail(unsupported, s.pos(b.goFunction()), "no concrete Lean implementation for %s", d.name)
 		}
-		helper := s.translate(d.name)
-		links = append(links, lean.Linked{Program: helper.program, Helpers: s.linkHelpers(helper, path)})
+		t := s.target(d.name)
+		helper := t.src.translate(t.name)
+		links = append(links, lean.Linked{Program: helper.program, Helpers: t.src.linkHelpers(helper, path)})
 	}
 	return links
 }

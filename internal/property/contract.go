@@ -248,7 +248,7 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 		switch x.Op {
 		case ir.IsNil:
 			return &ast.BinaryExpr{X: guard.At(args, 0), Op: token.EQL, Y: id("nil")}
-		case ir.Convert:
+		case ir.Convert, ir.ByteString:
 			return call(a.goType(v.Type), args...)
 		}
 		name := map[ir.Builtin]string{ir.LengthOf: "len", ir.CapacityOf: "cap", ir.Maximum: "max", ir.RealPart: "real", ir.ImagPart: "imag", ir.ComplexOf: "complex", ir.SameBits: "gvSameBits"}[x.Op]

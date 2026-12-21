@@ -66,7 +66,7 @@ func (l *logic) sameSlot(x *expr) ir.Value {
 	a, b := l.atom(x.arg(0), nil), l.atom(x.arg(2), nil)
 	for _, s := range []ir.Value{a, b} {
 		sl, ok := s.Type.Underlying().(*types.Slice)
-		if !ok || !scalar(sl.Elem()) || !types.Identical(a.Type, b.Type) {
+		if !ok || !scalar(sl.Elem()) || !types.Identical(a.Type.Underlying(), b.Type.Underlying()) {
 			fail(invalid, x.pos, "sameSlot requires matching slices of scalar elements")
 		}
 		if _, ok := s.Node.(ir.Input); !ok {
@@ -91,7 +91,7 @@ func (l *logic) errorMatch(x *expr) ir.Value {
 	}
 	err := l.errorArg(x.arg(0))
 	name := x.arg(1).text
-	expected := ir.ErrorValue{Name: name}
+	expected := l.src.errorTag(name, nil)
 	obj := l.src.pkg.Scope().Lookup(name)
 	switch o := obj.(type) {
 	case *types.Var:
@@ -110,4 +110,14 @@ func (l *logic) errorMatch(x *expr) ir.Value {
 		fail(invalid, x.pos, "unknown error identity %s", name)
 	}
 	return boolNode(ir.ErrorMatch{Err: err, Expected: expected})
+}
+
+// A named error or sentinel in a linked package must not compare equal to
+// a different error with the same spelling in its caller.
+func (s *source) errorTag(name string, payload *ir.Value) ir.ErrorValue {
+	tag := ir.ErrorValue{Name: name, Payload: payload}
+	if s.linked() {
+		tag.Package = s.pkg.Path()
+	}
+	return tag
 }

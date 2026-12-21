@@ -6,6 +6,8 @@ Every result uses one model, the typed heap `GV.Mem`. A function without a contr
 
 The [encoding/hex specification](testdata/hex/hex.goverify) defines the byte mappings, valid inputs and exact errors for Go 1.24.4. The [case study](docs/encoding-hex.md) proves these contracts on the automatically translated `Encode` and `Decode` implementations and derives round-trip correctness. The decode proof assumes that `ErrLength` retains its initialized value.
 
+The [UUID case study](docs/uuid.md) reuses the audited `encoding/hex.Encode` proof in a separate Go module. It verifies `encodeHex`, `UUID.MarshalText` and `UUID.String` with contracts and proofs outside the upstream checkout.
+
 ## Try a contract before writing a proof
 
 Run the actual Go function on generated inputs. The command reports a small counterexample and replay command if a property fails. It never writes a proof. **Use trusted packages** because package initialization and Go code run on your machine. You need Go 1.24.4 on a [64-bit host](docs/testing.md#quick-start).
@@ -271,7 +273,7 @@ The [helper example](examples/helper/example.goverify) explicitly declares `assu
 
 The proof of the caller covers any implementation satisfying the named helper contract. The Go driver links that premise to a separate successful check of the matching function. Without an explicit assumption, a missing helper proof blocks the caller. A separate unsupported function in a well-typed package needs no proof.
 
-For a function or method from a direct import, write an [`extern func` contract](docs/external.md) in the caller's specification. The driver checks the Go signature and reports the imported operation by package path. Its implementation remains an assumption even if the package is part of the same project run.
+To verify a directly imported function, use [`--workspace DIR --link IMPORT`](docs/projects.md#verification-workspaces). To assume the behavior of an imported function or method, write an [`extern func` contract](docs/external.md) in the caller's specification. The driver checks the Go signature and reports the imported operation by package path. Its implementation remains an assumption even if the package is part of the same project run.
 
 | Exit code for `prove` and `check` | Meaning |
 | --- | --- |

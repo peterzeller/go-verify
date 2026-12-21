@@ -17,10 +17,13 @@ type If struct {
 	Then, Else Cmd
 }
 type Call struct {
-	ID     int
-	Args   Value
-	Result Local
-	Next   Cmd
+	// BorrowView leaves the root descriptor alone. Stores to the view
+	// are already present in the world returned by the call.
+	BorrowView bool
+	ID         int
+	Args       Value
+	Result     Local
+	Next       Cmd
 }
 
 // A loop carries exactly the mutable bindings used across iterations.

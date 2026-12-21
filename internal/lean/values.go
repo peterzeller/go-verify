@@ -256,6 +256,8 @@ func (p valuePrinter) builtin(t types.Type, x ir.ApplyBuiltin) term {
 		result = pure(app("Prod.snd", a))
 	case ir.ComplexOf:
 		result = pure(app("Prod.mk", a, b))
+	case ir.ByteString:
+		result = app("byteString", p.world(args[0]), a)
 	case ir.Convert:
 		result = pure(app("BitVec.ofInt", nat(width(t)), asInt(a, arg)))
 	case ir.IsNil:
@@ -385,7 +387,11 @@ func (p valuePrinter) value(e ir.Value) term {
 		return app("lift2", atom("BEq.beq"), p.value(x.Err), p.value(ir.Value{Node: x.Expected}))
 	case ir.ErrorValue:
 		// Local type and variable names share one Go package namespace.
-		tag := atom(strconv.Quote(x.Name))
+		name := x.Name
+		if x.Package != "" {
+			name = x.Package + "." + name
+		}
+		tag := atom(strconv.Quote(name))
 		box := func(n term) term { return pure(app("Option.some", app("Prod.mk", tag, n))) }
 		if x.Payload == nil {
 			return box(atom("(0 : Nat)"))

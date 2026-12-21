@@ -36,7 +36,7 @@ func scanned(t types.Type) bool {
 	return basicInfo(t)&types.IsString != 0
 }
 
-func (v *valueBuilder) allocation(c *ast.CallExpr, elem types.Type) ir.Allocation {
+func (v *valueBuilder) allocation(c ast.Node, elem types.Type) ir.Allocation {
 	sizes := types.SizesFor("gc", "amd64")
 	if sizes == nil {
 		guard.Reject("missing 64-bit Go layout")
@@ -113,6 +113,9 @@ func (v *valueBuilder) bufferOp(dst ast.Expr, op token.Token, e ast.Expr, env *v
 		}
 	}
 	if p := v.requireLive(e, env); p != nil {
+		if _, array := p.root.Type().Underlying().(*types.Array); array {
+			v.reject(e, "copying a local array is unsupported")
+		}
 		v.allowed[ast.Unparen(e)] = true
 		if id, ok := dst.(*ast.Ident); ok && id != nil && id.Name == "_" {
 			return v.bind(env, nil, p.value(env), next), true
@@ -223,6 +226,9 @@ func (v *valueBuilder) checkBufferUses() {
 				allow(lhs)
 			}
 		case *ast.CallExpr:
+			if v.info.Types[x.Fun].IsType() && basicInfo(v.info.TypeOf(x))&types.IsString != 0 && len(x.Args) == 1 {
+				allow(x.Args[0])
+			}
 			switch _, name := builtinCall(v.info, x); name {
 			case "len", "cap", "append":
 				allow(guard.At(x.Args, 0))

@@ -76,7 +76,7 @@ type coverage struct {
 func (v *invocation) project(path string, recursive bool, override string) int {
 	root, err := filepath.Abs(path)
 	must(err)
-	pkgs := loadPackages(root, recursive)
+	pkgs := v.links.packages(root, recursive)
 	totals := coverage{packages: len(pkgs)}
 	scope := "declared contracts"
 	if v.safety {
@@ -91,6 +91,7 @@ func (v *invocation) project(path string, recursive bool, override string) int {
 		path := pkg.PkgPath
 		d := diagnose(func() {
 			s := packageSource(pkg, override)
+			v.links.attach(s, v.links.dir)
 			if override != "" {
 				rel, err := filepath.Rel(root, s.path)
 				must(err)
@@ -143,21 +144,13 @@ func (s *source) eachDeclaration(visit func(*ast.FuncDecl, bool)) {
 
 func (v *invocation) stagePackage() {
 	s := v.selected()
-	lake := guard.Ptr(v.lake)
+	var targets []target
 	s.eachDeclaration(func(fn *ast.FuncDecl, explicit bool) {
-		if !ordinary(fn) || !v.safety && !explicit {
-			return
+		if ordinary(fn) && (v.safety || explicit) {
+			targets = append(targets, target{s, s.key(fn)})
 		}
-		// Incomplete inputs are retried at the target, with the appropriate
-		// helper and assumption context for the diagnostic.
-		diagnose(func() {
-			input := v.prepare(s.key(fn))
-			if !input.legacy() {
-				lake.stage(input)
-			}
-			lake.pending[input.a.key] = input
-		})
 	})
+	v.stageTargets(targets)
 }
 
 func (v *invocation) visitPackage(totals *coverage) {

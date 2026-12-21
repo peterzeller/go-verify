@@ -1,6 +1,6 @@
 # Contracts for imported Go code
 
-Use `extern func` when a proof needs a fact about a library call. The verifier checks the declaration against the imported Go signature. Lean checks the caller for any implementation that satisfies the stated contract, including termination and the declared effects. The library implementation remains an assumption. **A successful proof using it is `CONDITIONAL` and exits 2.**
+Use [workspace links](projects.md#verification-workspaces) to verify imported package functions against their implementations. Use `extern func` when a proof needs a fact about a library call. The verifier checks the declaration against the imported Go signature. Lean checks the caller for any implementation that satisfies the stated contract, including termination and the declared effects. The library implementation remains an assumption. **A successful proof using it is `CONDITIONAL` and exits 2.**
 
 ## A function from strings
 

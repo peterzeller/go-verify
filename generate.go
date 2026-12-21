@@ -27,7 +27,7 @@ var memoryLibrary string
 var proofBody string
 
 func (s *source) paths(name string) (string, string) {
-	return filepath.Join(s.path, ".goverify", name), filepath.Join(s.path, "proofs", name+".lean")
+	return filepath.Join(s.outputDir(), ".goverify", name), filepath.Join(s.outputDir(), "proofs", name+".lean")
 }
 
 func (a artifact) module() string { return lean.MemModule(a.program) }
@@ -74,6 +74,9 @@ func (a artifact) outputs() []outputFile {
 func (s *source) generate(name string) {
 	a := s.translate(name)
 	s.generateFiles(a)
+	if s.workspace != nil {
+		s.generateLinks(a)
+	}
 	for _, site := range a.sites {
 		fmt.Println(" ", site)
 	}
