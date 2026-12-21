@@ -4,6 +4,8 @@ Prove total correctness of small Go functions with Lean 4. The Go front end tran
 
 Every result uses one model, the typed heap `GV.Mem`. A function without a contract is checked for safe execution and termination against `requires true`, `ensures true` and an empty footprint. [The coverage list](docs/coverage.md) names the proofs and checks that are still open.
 
+See the [encoding/hex case study](docs/encoding-hex.md) for audited proofs of buffer safety, hexadecimal encoding, decoding and round-trip correctness using a manual translation into the same heap model.
+
 ## Try a contract before writing a proof
 
 Run the actual Go function on generated inputs. The command reports a small counterexample and replay command if a property fails. It never writes a proof. **Use trusted packages** because package initialization and Go code run on your machine. You need Go 1.24.4 on a [64-bit host](docs/testing.md#quick-start).
