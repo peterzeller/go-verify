@@ -78,6 +78,13 @@ func (v *invocation) testProperties(name string) int {
 	}
 	b := s.bind(name)
 	a := s.adapter(b)
+	if opts.differential {
+		for result := range b.sig.Results().Variables() {
+			if ir.IsError(result.Type()) {
+				fail(unsupported, b.d.name.pos, "differential worker cannot serialize error results")
+			}
+		}
+	}
 	if fn := b.goFunction(); fn.Body == nil {
 		fail(unsupported, s.pos(fn), "missing Go body")
 	}

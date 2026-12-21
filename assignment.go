@@ -72,6 +72,9 @@ func (v *valueBuilder) store(d destination, op token.Token, rhs ir.Value, env *v
 		v.reject(d.name, "expected local destination")
 	}
 	if d.index == nil && len(d.fields) == 0 {
+		if ir.IsError(obj.Type()) && !ir.IsError(rhs.Type) {
+			v.reject(d.name, "implicit error conversion outside a return")
+		}
 		if v.buffers[obj] != nil {
 			v.reject(d.name, "reinitialize an owned slice with make, nil or another owned slice")
 		}
@@ -208,7 +211,7 @@ func (v *valueBuilder) parallel(lhs []ast.Expr, op token.Token, rhs []ast.Expr, 
 			return v.capture(values, func(saved []ir.Value) ir.Cmd { return store(0, saved) })
 		})
 	default:
-		body = v.evaluateList(rhs, env, func(values []ir.Value) ir.Cmd { return store(0, values) })
+		body = v.evaluateList(rhs, env, nil, func(values []ir.Value) ir.Cmd { return store(0, values) })
 	}
 	for _, b := range slices.Backward(indices) {
 		b.Next = body
@@ -228,7 +231,7 @@ func (v *valueBuilder) capture(values []ir.Value, use func([]ir.Value) ir.Cmd) i
 
 // Interleave calls and evaluation of the corresponding operand. A helper
 // with write effects must be the sole RHS so reads have a definite order.
-func (v *valueBuilder) evaluateList(exprs []ast.Expr, env *valueEnv, use func([]ir.Value) ir.Cmd) ir.Cmd {
+func (v *valueBuilder) evaluateList(exprs []ast.Expr, env *valueEnv, results *types.Tuple, use func([]ir.Value) ir.Cmd) ir.Cmd {
 	type operand struct {
 		calls callSequence
 		bind  ir.Bind
@@ -236,7 +239,12 @@ func (v *valueBuilder) evaluateList(exprs []ast.Expr, env *valueEnv, use func([]
 	prefix := make([]operand, len(exprs))
 	values := make([]ir.Value, len(exprs))
 	for i, expr := range exprs {
-		value := v.expression(expr, env, &prefix[i].calls)
+		var value ir.Value
+		if results != nil && ir.IsError(results.At(i).Type()) {
+			value = v.errorResult(expr, env, &prefix[i].calls)
+		} else {
+			value = v.expression(expr, env, &prefix[i].calls)
+		}
 		id := v.fresh()
 		values[i] = ir.Value{Type: value.Type, Node: id}
 		prefix[i].bind = ir.Bind{ID: id, RHS: value}
@@ -266,6 +274,11 @@ func (v *valueBuilder) returnValues(x *ast.ReturnStmt, env *valueEnv) ir.Cmd {
 		}
 		return finish(values)
 	case 1:
+		if results.Len() == 1 && ir.IsError(results.At(0).Type()) {
+			var seq callSequence
+			value := v.errorResult(exprs[0], env, &seq)
+			return seq.before(v.finish(value, env))
+		}
 		if cmd, ok := v.bufferOp(nil, token.RETURN, exprs[0], env, nil); ok {
 			return cmd
 		}
@@ -292,6 +305,37 @@ func (v *valueBuilder) returnValues(x *ast.ReturnStmt, env *valueEnv) ir.Cmd {
 				v.allowed[ast.Unparen(e)] = true
 			}
 		}
-		return v.evaluateList(exprs, env, finish)
+		return v.evaluateList(exprs, env, results, finish)
 	}
+}
+
+// Restrict interface construction to return operands. No method is called
+// when Go boxes a named integer. Never treat a mutable global as a constant.
+func (v *valueBuilder) errorResult(e ast.Expr, env *valueEnv, seq *callSequence) ir.Value {
+	e = ast.Unparen(e)
+	typ := types.Universe.Lookup("error").Type()
+	if v.info.Types[e].IsNil() {
+		return zero(typ)
+	}
+	if id, ok := e.(*ast.Ident); ok {
+		obj, ok := v.info.Uses[id].(*types.Var)
+		if ok && obj.Parent() == v.pkg.Scope() && ir.IsError(obj.Type()) {
+			if _, assumed := v.d.assumes[obj.Name()]; !assumed {
+				v.reject(id, "package error sentinel requires assumes "+obj.Name())
+			}
+			if !slices.Contains(v.program.Sentinels, obj.Name()) {
+				v.program.Sentinels = append(v.program.Sentinels, obj.Name())
+			}
+			return ir.Value{Type: typ, Node: ir.ErrorValue{Name: obj.Name()}}
+		}
+	}
+	x := v.expression(e, env, seq)
+	if ir.IsError(x.Type) {
+		return x
+	}
+	named, ok := types.Unalias(x.Type).(*types.Named)
+	if !ok || named.Obj().Parent() != v.pkg.Scope() || named.TypeArgs().Len() != 0 || basicInfo(x.Type)&types.IsInteger == 0 {
+		v.reject(e, "error result requires nil, a named package integer or a declared sentinel")
+	}
+	return ir.Value{Type: typ, Node: ir.ErrorValue{Name: named.Obj().Name(), Payload: &x}}
 }

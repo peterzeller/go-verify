@@ -19,8 +19,10 @@ func GoSizes() types.Sizes {
 // for each assignment, so the postcondition can still see the entry state.
 type Program struct {
 	*Contract
-	Body    Cmd
-	Helpers []*Contract
+	// Sentinels are explicit assumptions about stable package error values.
+	Sentinels []string
+	Body      Cmd
+	Helpers   []*Contract
 	// HelperNames gives the Go name of each helper for presentation only,
 	// such as naming verification conditions. Identity is the index.
 	HelperNames []string
@@ -83,6 +85,20 @@ type Result struct{}
 type Local uint
 type Const struct{ V constant.Value }
 type Zero struct{}
+
+// ErrorValue is a local named integer implementing error, or a stable
+// package sentinel (nil Payload). A nil error uses Zero.
+type ErrorValue struct {
+	Name    string
+	Payload *Value
+}
+
+func (ErrorValue) valueNode() {}
+
+func IsError(t types.Type) bool {
+	return t != nil && types.Identical(t, types.Universe.Lookup("error").Type())
+}
+
 type Unary struct {
 	Op token.Token
 	X  Value
