@@ -212,6 +212,13 @@ theorem wordEqZero {n : Nat} (fits : n < wordLimit) : (word n = 0#64) ↔ n = 0 
 theorem wordSucc (n : Nat) : word (n + 1) = word n + 1#64 :=
   BitVec.ofNat_add n 1
 
+-- A counter step `x + 1#64` below the largest signed word adds one.
+theorem signedIncLit {x : Word} (h : x.toInt < 9223372036854775807) :
+    (x + 1#64).toInt = x.toInt + 1 :=
+  signed_inc h
+
+theorem toNatSucc {a : Int} (h : 0 ≤ a) : (a + 1).toNat = a.toNat + 1 := by omega
+
 theorem wordToNat {a : Word} (h : 0 ≤ a.toInt) : word a.toInt.toNat = a := by
   have hNat : a.toInt.toNat = a.toNat := by
     have hSign : a.msb = false := by
@@ -220,6 +227,13 @@ theorem wordToNat {a : Word} (h : 0 ≤ a.toInt) : word a.toInt.toNat = a := by
       exact (Int.not_lt.mpr h) (BitVec.toInt_neg_of_msb_true hSign)
     simp [BitVec.toInt_eq_toNat_of_msb hSign]
   simp [word, hNat]
+
+-- A word whose signed value is a natural is the word of that natural.
+theorem eqWordOfToInt {x : Word} {n : Nat} (hx : 0 ≤ x.toInt) (h : x.toInt = n) :
+    x = word n := by
+  have hw := wordToNat hx
+  rw [h, Int.toNat_natCast] at hw
+  exact hw.symm
 
 theorem wordInj {m n : Nat} (hm : m < wordLimit) (hn : n < wordLimit) :
     word m = word n ↔ m = n := by

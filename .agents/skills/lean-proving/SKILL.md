@@ -116,7 +116,39 @@ theorem verified : TotalCorrect program := by
   all_goals sorry
 ```
 
-`go_mem_tags` prints all names on one line. `go_mem_goals` prints each goal with its name. The closers of `go_mem_finish` expect the form `go_mem_prepare` produces, so they close few goals after `go_mem_vcs`; give each goal a short targeted step instead. A saved proof keeps `go_mem_quick program` while it succeeds.
+`go_mem_tags` prints all names on one line. `go_mem_goals` prints each goal with its name. A saved proof keeps `go_mem_quick program` while it succeeds.
+
+### Close named conditions one at a time
+
+The closers of `go_mem_finish` expect the form `go_mem_prepare` produces. After `go_mem_vcs`, use the single-goal closers instead:
+
+- `go_mem_close` closes the main goal or leaves it unchanged. `all_goals try go_mem_close` keeps the conditions it cannot close.
+- `go_mem_step` closes the parts it can and leaves the others as goals under the condition's name, with the bound variables named after the clause, such as `i`, and their bound as `fact`.
+
+Both split the goal into conjuncts, cases of a disjunction and bound variables, and close each part with one directed step. They do not unfold the program or search:
+
+| Step | Closes |
+|---|---|
+| `go_mem_words` | word and length arithmetic, fresh slices, writes and allocations; also `at h` |
+| `go_mem_arith` | `go_mem_words` followed by `omega` |
+| `go_mem_fact` | a conjunct of a hypothesis, instantiated, with its premises by arithmetic |
+| `go_mem_access` | a share from a borrow, an owned slice or a frame from an earlier world |
+| `go_mem_value` | a value through a store or a chain of equations |
+| `go_mem_unframe` | a value of an earlier world through a frame whose region excludes it |
+| `go_mem_bounded` | arithmetic after instantiating `∀ i < n, P i` at the positions the goal reads |
+| `go_mem_fresh`, `go_mem_owners` | a new slice above an earlier world, and ownership of call results |
+
+A bound `i < k + 1` is split into `i < k` and `i = k`. An existential takes as witness a position the goal reads, zero or the witness of an existential hypothesis. A typical session:
+
+```lean
+theorem verified : TotalCorrect program := by
+  go_mem_vcs program
+  all_goals try go_mem_step
+  go_mem_goals
+  all_goals sorry
+```
+
+Then prove each listed part with `case NAME => …`. Across the examples, 30 of 66 functions close with `all_goals go_mem_close` alone, in a few seconds each. Loops that build new storage, maps and nonlinear facts need explicit steps.
 
 To prototype a tactic, define the `elab` or `macro` in the scratch file after its imports. To find the step of `go_mem_prepare` that fails, copy a prefix of its body into a scratch macro under `set_option hygiene false in` and bisect over the steps.
 
@@ -141,6 +173,8 @@ Use `--generate` after editing Go sources, contracts or the translator. A librar
 - Names written inside a syntax quotation are hygienic. To refer to a hypothesis created by the meta code, quote `mkIdent` of its name. A `·` bullet must close its goal. To keep partial progress per branch, run the branch steps on each goal with `setGoals`.
 - Keep definitions such as `Slice.owned` folded in hypotheses and prove lemmas over the folded form. Unfolding a disjunction and splitting it in every goal multiplies goals and context. Split only where a known fact rules out a case, and save the state to undo a split that leaves both cases.
 - `simp ... at *` with `contextual := true` also rewrites borrow facts such as `view` that closing steps match by form. Restrict such a step to the hypotheses that need it, as `go_mem_word_indices` does.
+- In a `do` block, `cond && (← action)` runs the action before `&&` is evaluated. Nest the `if` when the action is only valid if `cond` holds, such as `getArg!` on an application of the right arity.
+- `on_goal` and `pick_goal` come from Batteries. In the core library, use `rotate_left` and `rotate_right`.
 - A result of `check` also depends on the proofs of the callees. `checker.proveAutomatic` in the tests checks only the function's own proof. Use it to guard automation while a callee proof is open.
 
 To investigate a slow proof, pass `--profile` before the generated directory and feed the saved theorem to the probe. See [profiling a proof](../../../docs/implementation.md#profiling-a-proof). Compare elapsed times without the profiler and check the final result with the normal audit.

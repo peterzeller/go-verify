@@ -1932,7 +1932,7 @@ def normTactic (prog : Term) (locs : Array Ident) : TacticM (TSyntax `tactic) :=
     `(Lean.Parser.Tactic.simpLemma| GV.Mem.Slice.default_offset), `(Lean.Parser.Tactic.simpLemma| GV.Mem.Vcs.region_default),
     `(Lean.Parser.Tactic.simpLemma| false_implies), `(Lean.Parser.Tactic.simpLemma| Int.toNat_zero),
     `(Lean.Parser.Tactic.simpLemma| Bool.not_eq_false'), `(Lean.Parser.Tactic.simpLemma| Bool.not_not),
-    `(Lean.Parser.Tactic.simpLemma| ge_iff_le), `(Lean.Parser.Tactic.simpLemma| Int.ofNat_eq_coe),
+    `(Lean.Parser.Tactic.simpLemma| ge_iff_le), `(Lean.Parser.Tactic.simpLemma| gt_iff_lt), `(Lean.Parser.Tactic.simpLemma| Int.ofNat_eq_coe),
     `(Lean.Parser.Tactic.simpLemma| Int.toNat_natCast),
     `(Lean.Parser.Tactic.simpLemma| Int.reduceToNat), `(Lean.Parser.Tactic.simpLemma| GV.word_zero),
     `(Lean.Parser.Tactic.simpLemma| GV.word_one), `(Lean.Parser.Tactic.simpLemma| BitVec.toInt_zero), `(Lean.Parser.Tactic.simpLemma| GV.Mem.element),
@@ -1943,11 +1943,57 @@ def normTactic (prog : Term) (locs : Array Ident) : TacticM (TSyntax `tactic) :=
     `(Lean.Parser.Tactic.simpLemma| GV.Mem.Ref.slot), `(Lean.Parser.Tactic.simpLemma| GV.Mem.Ref.get),
     `(Lean.Parser.Tactic.simpLemma| GV.Mem.loadAll), `(Lean.Parser.Tactic.simpLemma| GV.Mem.lookup),
     `(Lean.Parser.Tactic.simpLemma| ite_true), `(Lean.Parser.Tactic.simpLemma| ite_false),
-    `(Lean.Parser.Tactic.simpLemma| Bool.false_eq_true), `(Lean.Parser.Tactic.simpLemma| ↓reduceIte)].mapM id).toArray
+    `(Lean.Parser.Tactic.simpLemma| Bool.false_eq_true), `(Lean.Parser.Tactic.simpLemma| ↓reduceIte),
+    `(Lean.Parser.Tactic.simpLemma| GV.Mem.checkRegion), `(Lean.Parser.Tactic.simpLemma| GV.Mem.safe_subslice),
+    `(Lean.Parser.Tactic.simpLemma| GV.Mem.safe_freshSlice), `(Lean.Parser.Tactic.simpLemma| GV.Mem.safe_appendCheck),
+    `(Lean.Parser.Tactic.simpLemma| GV.concat), `(Lean.Parser.Tactic.simpLemma| GV.byteAt),
+    `(Lean.Parser.Tactic.simpLemma| GV.byteSlice), `(Lean.Parser.Tactic.simpLemma| GV.Mem.Dict.slot),
+    `(Lean.Parser.Tactic.simpLemma| GV.Mem.Dict.length)].mapM id).toArray
   if locs.isEmpty then `(tactic| simp only [$lemmas,*])
   else
     let hs : Array Term := locs.map fun i => ⟨i.raw⟩
     `(tactic| simp only [$lemmas,*] at $hs*)
+
+-- Words of naturals as naturals: `(word n).toInt` is `n` and a length
+-- compared with a word literal is a natural equation. The discharger uses
+-- the bounds in scope, such as the slice bounds `noteFits` adds.
+def wordTactic (locs : Array Ident) : TacticM (TSyntax `tactic) := do
+  if locs.isEmpty then
+    `(tactic| simp (config := { contextual := true }) (disch := omega) only [GV.signed_word,
+      Int.toNat_natCast, Int.natCast_nonneg, GV.Automation.wordInj, GV.Automation.wordLit,
+      GV.Automation.wordAddLit, Int.bmod_eq_of_le, Int.toNat_zero, Int.reduceToNat,
+      BitVec.reduceAdd, GV.Automation.wordEqZero, Nat.le_refl, Nat.zero_le,
+      Nat.not_lt_zero, Nat.lt_irrefl, not_false_eq_true, false_implies, implies_true,
+      forall_const, true_or, or_true, true_and, and_true])
+  else
+    let hs : Array Term := locs.map fun i => ⟨i.raw⟩
+    `(tactic| simp (config := { contextual := true }) (disch := omega) only [GV.signed_word,
+      Int.toNat_natCast, Int.natCast_nonneg, GV.Automation.wordInj, GV.Automation.wordLit,
+      GV.Automation.wordAddLit, Int.bmod_eq_of_le, Int.toNat_zero, Int.reduceToNat,
+      BitVec.reduceAdd, GV.Automation.wordEqZero, Nat.le_refl, Nat.zero_le,
+      Nat.not_lt_zero, Nat.lt_irrefl, not_false_eq_true, false_implies, implies_true,
+      forall_const, true_or, or_true, true_and, and_true] at $hs*)
+
+-- State the bounds `Slice.fits` of each slice whose length appears in `es`,
+-- once per slice, as `xs_fits` for a variable `xs`.
+def noteFits (g : MVarId) (es : Array Lean.Expr) : MetaM MVarId := g.withContext do
+  let slices ← IO.mkRef ({} : Lean.ExprSet)
+  for e in es do
+    (← instantiateMVars e).forEach fun t => do
+      if t.isAppOfArity ``Slice.size 2 && !t.hasLooseBVars then
+        slices.modify (·.insert t.appArg!)
+  let mut g := g
+  for s in ← slices.get do
+    let proof ← mkAppM ``Slice.fits #[s]
+    let fact ← inferType proof
+    let known ← g.withContext do return (← getLCtx).any fun h => h.type == fact
+    unless known do
+      let name ← g.withContext do
+        if let .fvar id := s then
+          return Name.mkSimple s!"{(← id.getUserName).eraseMacroScopes}_fits"
+        return `fits
+      g := (← g.note name proof).2
+  return g
 
 -- Normalize the given hypotheses of a goal once, as they are introduced.
 -- Later goals inherit them in this form.
@@ -1955,9 +2001,43 @@ def normHyps (prog : Term) (g : MVarId) (names : Array String) : TacticM (Option
   let saved ← getGoals
   setGoals [g]
   try
-    evalTactic (← `(tactic| try $(← normTactic prog (names.map (mkIdent ∘ Name.mkSimple))):tactic))
-    let gs ← getGoals
-    return gs.head?
+    let locs := names.map (mkIdent ∘ Name.mkSimple)
+    evalTactic (← `(tactic| try $(← normTactic prog locs):tactic))
+    let some g ← pure (← getGoals).head? | return none
+    -- Lengths and positions as naturals, with the bounds of each slice.
+    let types ← g.withContext do
+      return (← getLCtx).decls.toList.filterMap (·) |>.filterMap fun d =>
+        if names.contains d.userName.toString then some d.type else none
+    let g ← noteFits g types.toArray
+    setGoals [g]
+    evalTactic (← `(tactic| try $(← wordTactic locs):tactic))
+    let some g ← pure (← getGoals).head? | return none
+    -- A length fixed to a numeral replaces the length in the new facts.
+    let (rules, others) ← g.withContext do
+      let mut rules := #[]
+      let mut others := #[]
+      for d in ← getLCtx do
+        if d.isImplementationDetail then continue
+        let ty ← instantiateMVars d.type
+        let isRule := ty.isAppOfArity ``Eq 3 && (ty.getArg! 1).isAppOfArity ``Slice.size 2 &&
+          (ty.getArg! 2).nat?.isSome
+        if isRule then rules := rules.push (mkIdent d.userName)
+        else if names.contains d.userName.toString then others := others.push (mkIdent d.userName)
+      return (rules, others)
+    let g ← if rules.isEmpty || others.isEmpty then pure g else do
+      setGoals [g]
+      let rs : Array (TSyntax `Lean.Parser.Tactic.simpLemma) ← rules.mapM fun r => `(Lean.Parser.Tactic.simpLemma| $r:ident)
+      let hs : Array Term := others.map fun i => ⟨i.raw⟩
+      evalTactic (← `(tactic| try simp only [$rs,*, Nat.reduceAdd, Nat.reduceSub] at $hs*))
+      let some g ← pure (← getGoals).head? | return none
+      pure g
+    -- A hypothesis that became `True` says nothing.
+    g.withContext do
+      let mut g := g
+      for d in ← getLCtx do
+        if names.contains d.userName.toString && (← instantiateMVars d.type).isConstOf ``True then
+          g ← g.clear d.fvarId
+      return some g
   finally
     setGoals saved
 
@@ -2390,7 +2470,11 @@ elab "go_mem_vcs " prog:term : tactic => do
     -- The borrow says what the function may read and what it may write.
     let g ← g.withContext do
       let some d := (← getLCtx).findFromUserName? `access | pure g
-      unless (← instantiateMVars d.type).isAppOfArity ``And 2 do return g
+      let ty ← instantiateMVars d.type
+      unless ty.isAppOfArity ``And 2 do
+        -- One part was trivial: name the other by what it grants.
+        let writes ← forallTelescope ty fun _ b => pure (b.isAppOf ``World.full)
+        return ← g.rename d.fvarId (if writes then `writes else `reads)
       let gs ← g.cases d.fvarId
       let some sub := gs[0]? | return g
       let g := sub.mvarId
@@ -2407,9 +2491,632 @@ elab "go_mem_vcs " prog:term : tactic => do
     for g in s :: gs do
       setGoals [g]
       evalTactic (← `(tactic| try $(← normTactic prog #[]):tactic))
+      if let some g ← pure (← getGoals).head? then
+        setGoals [← noteFits g #[← g.getType]]
+        evalTactic (← `(tactic| try $(← wordTactic #[]):tactic))
       -- Only cheap closers: `trivial` would unify against every hypothesis.
       evalTactic (← `(tactic| all_goals try first | exact True.intro | with_reducible rfl | with_reducible assumption | decide))
       out := out ++ (← getGoals)
     setGoals out.toList
+
+end
+
+/-! ## Closing single named conditions
+
+`go_mem_vcs` leaves one goal per condition. `go_mem_close` closes one goal
+with directed steps or leaves it unchanged; `go_mem_step` closes the parts
+it can and leaves the others as goals with their tags. Neither unfolds the
+program or searches: each step applies a named lemma, a hypothesis or
+`omega`. -/
+
+section
+open GV GV.Mem
+open Lean Meta Elab Tactic
+
+namespace GV.Mem
+
+-- A slice with capacity is not nil.
+theorem Slice.nil_false {s : Slice α} (h : 0 < s.capacity) : s.nil = false := by
+  cases hn : s.nil
+  · rfl
+  · have := s.fits.2.2 hn; omega
+
+-- A position of a slice lies in its region between the bounds.
+theorem Slice.region_at_iff {s : Slice α} {lo hi : Int} {i : Nat} :
+    Slice.region s lo hi (s.at i) ↔ s.nil = false ∧ lo.toNat ≤ i ∧ i < hi.toNat := by
+  simp only [Slice.region, Slice.at, true_and, Nat.add_le_add_iff_left, Nat.add_lt_add_iff_left]
+
+-- A location in a slice's region is one of its positions.
+theorem Slice.region_exists {s : Slice α} {lo hi : Int} {l : Loc} (h : Slice.region s lo hi l) :
+    ∃ i, l = s.at i ∧ s.nil = false ∧ lo.toNat ≤ i ∧ i < hi.toNat := by
+  obtain ⟨a, b⟩ := l
+  obtain ⟨hn, hid, hlo, hhi⟩ := h
+  refine ⟨b - s.offset, ?_, hn, by simp only at hlo; omega, by simp only at hhi; omega⟩
+  simp only at hid hlo
+  simp only [Slice.at, hid, Prod.mk.injEq, true_and]
+  omega
+
+-- An owned slice: the caller holds each position inside its capacity in
+-- full, and a slice with capacity is new.
+theorem Slice.owned_full {w w' : World} {s : Slice α} {i : Nat} (h : s.owned w w')
+    (hi : i < s.capacity) : w'.full (s.at i) := by
+  rcases h with hn | ⟨_, hf⟩
+  · have := s.fits.2.2 hn; omega
+  · exact hf i hi
+
+theorem Slice.owned_own {w w' : World} {s : Slice α} {i : Nat} (h : s.owned w w')
+    (hi : i < s.capacity) : 0 < w'.own (s.at i) :=
+  (Slice.owned_full h hi).1
+
+theorem Slice.owned_next {w w' : World} {s : Slice α} (h : s.owned w w')
+    (hc : 0 < s.capacity) : w.next ≤ s.id := by
+  rcases h with hn | ⟨hle, _⟩
+  · have := s.fits.2.2 hn; omega
+  · exact hle
+
+-- A slice with a share in a valid world existed before its next object.
+theorem Slice.id_held {w : World} {s : Slice α} {k : Nat} (hv : w.valid)
+    (pos : 0 < w.own (s.at k)) : s.id < w.next :=
+  World.held hv pos
+
+-- A frame keeps the value of a position that had a share at its start
+-- and lies outside its region.
+theorem Frame.heap_kept {r : Loc → Prop} {start w : World} {s : Slice α} {k : Nat}
+    (h : Frame (InRegion r start) start w) (hv : start.valid) (pos : 0 < start.own (s.at k))
+    (out : ¬ r (s.at k)) : w.heap (s.at k) = start.heap (s.at k) :=
+  Frame.heap_at h (World.held hv pos)
+    (fun hIn => hIn.elim out (fun hFresh => absurd (World.held hv pos) (Nat.not_lt_of_le hFresh)))
+
+end GV.Mem
+
+namespace GV.Mem.Close
+
+-- Evaluate the target, or the given hypotheses: words of naturals as
+-- naturals, fresh slices, views, extended slices, written and allocated
+-- worlds, with the bounds of the slices it names.
+syntax "go_mem_words" (Lean.Parser.Tactic.location)? : tactic
+macro_rules
+  | `(tactic| go_mem_words $[$loc]?) => `(tactic| (
+    go_mem_bounds
+    simp (config := { contextual := true }) (disch := omega) only [GV.signed_word,
+      Int.toNat_natCast, Int.natCast_nonneg, GV.Automation.wordInj, GV.Automation.wordLit,
+      GV.Automation.wordAddLit, Int.bmod_eq_of_le, Int.toNat_zero, Int.reduceToNat,
+      BitVec.reduceAdd, BitVec.reduceToInt, GV.Automation.signedIncLit, GV.Automation.wordToNat, GV.Automation.toNatSucc, Nat.max_eq_right, Nat.max_eq_left, Nat.max_le, Nat.lt_min, GV.Automation.wordEqZero, Int.reduceLE, Int.reduceLT, Nat.le_refl,
+      Nat.zero_le, Int.le_refl, true_and, and_true, GV.Mem.Slice.at_fst, GV.Mem.Ref.at_fst,
+      GV.Automation.maxSigned, GV.Automation.toNatMax, GV.Mem.freshSlice_id,
+      GV.Mem.freshSlice_offset, GV.Mem.freshSlice_size, GV.Mem.freshSlice_capacity,
+      GV.Mem.freshSlice_nil, GV.Mem.freshSlice_at, GV.Mem.Slice.extend_id,
+      GV.Mem.Slice.extend_offset, GV.Mem.Slice.extend_size, GV.Mem.Slice.extend_capacity,
+      GV.Mem.Slice.extend_nil, GV.Mem.Slice.extend_at, GV.Mem.subslice_at, GV.Mem.subslice_size,
+      GV.Mem.subslice_capacity, GV.Mem.subslice_id, GV.Mem.World.alloc_own,
+      GV.Mem.World.alloc_full, GV.Mem.World.alloc_heap, GV.Mem.World.alloc_next,
+      GV.Mem.World.write_own, GV.Mem.World.write_full, GV.Mem.World.write_heap,
+      GV.Mem.World.write_next, GV.Mem.capacity_pos, GV.Mem.zeros_apply, GV.Mem.copied_apply,
+      GV.Mem.Mem.dec_enc, GV.Mem.Slice.at_eq_at, GV.Mem.Ref.at_eq_at, ↓reduceIte,
+      Nat.reduceEqDiff, ite_true, ite_false, Prod.mk.injEq, Nat.lt_irrefl, not_false_eq_true,
+      Int.ofNat_eq_coe, Nat.add_zero, Nat.zero_add] $[$loc]?))
+
+-- Word and length arithmetic on the target.
+macro "go_mem_arith" : tactic => `(tactic| (
+  try go_mem_words
+  first | done | omega))
+
+-- A conjunct of a hypothesis states the goal, possibly for all values of
+-- some variables and under premises that arithmetic or a hypothesis proves.
+partial def factClose (g : MVarId) : TacticM Bool := g.withContext do
+  let t ← instantiateMVars (← g.getType)
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    unless ← isProp d.type do continue
+    for (p, ty) in ← conjunctsOf d.toExpr d.type do
+      let saved ← saveState
+      try
+        let (xs, _, body) ← forallMetaTelescopeReducing ty
+        if ← withReducible (isDefEq body t) then
+          g.assign (mkAppN p xs)
+          let mut ok := true
+          for x in xs do
+            if ← x.mvarId!.isAssigned then continue
+            unless ← isProp (← inferType x) do ok := false; break
+            let saved' ← saveState
+            setGoals [x.mvarId!]
+            try
+              evalTactic (← `(tactic| first | with_reducible assumption | go_mem_arith))
+              unless (← getGoals).isEmpty do ok := false
+            catch _ => ok := false
+            unless ok do saved'.restore; break
+          if ok then return true
+      catch _ => pure ()
+      saved.restore
+  return false
+where
+  conjunctsOf (p t : Lean.Expr) : MetaM (Array (Lean.Expr × Lean.Expr)) := do
+    let t := (← instantiateMVars t).consumeMData
+    if t.isAppOfArity ``And 2 then
+      return (← conjunctsOf (← mkAppM ``And.left #[p]) (t.getArg! 0)) ++
+        (← conjunctsOf (← mkAppM ``And.right #[p]) (t.getArg! 1))
+    return #[(p, t)]
+
+elab "go_mem_fact" : tactic => do
+  let g ← getMainGoal
+  let rest := (← getGoals).tail
+  unless ← factClose g do throwError "go_mem_fact: no hypothesis states the goal"
+  setGoals rest
+
+-- The side conditions of a permission: a location in a region, an index
+-- below a bound, a validity fact.
+macro "go_mem_side" : tactic => `(tactic| first
+  | with_reducible assumption
+  | go_mem_fact
+  | (simp only [GV.Mem.Ref.region_at, GV.Mem.Slice.region_at_iff, GV.Mem.Dict.region, and_self, Int.toNat_natCast,
+      GV.Mem.Slice.at_eq_at, GV.Mem.Ref.at_eq_at, true_and, and_true]
+     first
+       | done
+       | with_reducible assumption
+       | go_mem_fact
+       | (refine ⟨?_, ?_⟩ <;> first | with_reducible assumption | exact GV.Mem.Slice.nil_false (by go_mem_arith) | go_mem_arith)
+       | (refine ⟨?_, ?_, ?_⟩ <;> first | with_reducible assumption | exact GV.Mem.Slice.nil_false (by go_mem_arith) | go_mem_arith)
+       | exact GV.Mem.Slice.nil_false (by go_mem_arith)
+       | go_mem_arith)
+  | ((repeat' first | with_reducible assumption | apply GV.Mem.valid_write | apply GV.Mem.valid_alloc); done)
+  | go_mem_arith)
+
+-- Run a tactic on `g` alone; return the goals it leaves, or none if it fails.
+def runOn (g : MVarId) (tac : TSyntax `tactic) : TacticM (Option (List MVarId)) := do
+  let saved ← saveState
+  setGoals [g]
+  try
+    evalTactic tac
+    return some (← getGoals)
+  catch _ =>
+    saved.restore
+    return none
+
+def closes (g : MVarId) (tac : TSyntax `tactic) : TacticM Bool := do
+  let saved ← saveState
+  match ← runOn g tac with
+  | some [] => return true
+  | _ => saved.restore; return false
+
+-- Close every goal of `gs` with `side`, or fail.
+def allSide (gs : List MVarId) : TacticM Bool := do
+  for g in gs do
+    unless ← g.isAssigned do
+      unless ← closes g (← `(tactic| go_mem_side)) do return false
+  return true
+
+-- Apply `lemma` to `g` with `h` as its argument number `pos`, counting
+-- from zero over all arguments.
+def applyWith (g : MVarId) (lemma : Name) (pos : Nat) (h : Lean.Expr) : MetaM (List MVarId) := do
+  let c ← mkConstWithFreshMVarLevels lemma
+  let (args, _, _) ← forallMetaTelescopeReducing (← inferType c) (some (pos + 1))
+  unless ← isDefEq args[pos]! h do throwError "applyWith: argument"
+  g.apply (mkAppN c args)
+
+-- The world and location of a permission goal `0 < w.own l` or `w.full l`.
+def permission? (t : Lean.Expr) : Option (Bool × Lean.Expr × Lean.Expr) :=
+  let t := t.consumeMData
+  if t.isAppOfArity ``World.full 2 then some (true, t.getArg! 0, t.getArg! 1)
+  else if t.isAppOfArity ``LT.lt 4 then
+    let own := (t.getArg! 3).consumeMData
+    if own.isAppOfArity ``World.own 2 then some (false, own.getArg! 0, own.getArg! 1) else none
+  else none
+
+-- Prove a permission by a hypothesis that grants it for a region, by an
+-- owned slice, or by a frame from an earlier world.
+partial def access (g : MVarId) (fuel : Nat) : TacticM Bool := g.withContext do
+  if fuel == 0 then return false
+  let t ← instantiateMVars (← g.getType)
+  let some (full, w, _) := permission? t | return false
+  -- A hypothesis whose conclusion is this permission, or an owned slice.
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let ty ← instantiateMVars d.type
+    let saved ← saveState
+    try
+      let gs ← if ty.isAppOfArity ``Slice.owned 4 then
+          applyWith g (if full then ``Slice.owned_full else ``Slice.owned_own) 5 d.toExpr
+        else g.apply d.toExpr
+      if ← allSide gs then return true
+    catch _ => pure ()
+    saved.restore
+  -- A frame from an earlier world, which keeps existing shares.
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let ty ← instantiateMVars d.type
+    unless ty.isAppOfArity ``Frame 3 do continue
+    unless ← isDefEq (ty.getArg! 2) w do continue
+    let saved ← saveState
+    try
+      let gs ← applyWith g (if full then ``Frame.keeps_full else ``Frame.keeps_own) 4 d.toExpr
+      -- The validity of the earlier world, then its permission.
+      let mut ok := true
+      for g' in gs do
+        if ← g'.isAssigned then continue
+        let t' ← instantiateMVars (← g'.getType)
+        if (permission? t').isSome then
+          unless ← access g' (fuel - 1) do ok := false; break
+        else unless ← allSide [g'] do ok := false; break
+      if ok then return true
+    catch _ => pure ()
+    saved.restore
+  return false
+
+elab "go_mem_access" : tactic => do
+  let g ← getMainGoal
+  let rest := (← getGoals).tail
+  let saved ← saveState
+  -- Writes and allocations keep shares: state the permission in an
+  -- earlier world first.
+  setGoals [g]
+  evalTactic (← `(tactic| try subst_vars))
+  evalTactic (← `(tactic| try simp only [GV.Mem.World.write_own, GV.Mem.World.write_full,
+    GV.Mem.World.alloc_own, GV.Mem.World.alloc_full]))
+  let g ← getMainGoal
+  if ← access g 4 then
+    setGoals rest
+  else
+    saved.restore
+    throwError "go_mem_access: no grant for this permission"
+
+-- A new slice lies at or above the identity of an earlier world.
+macro "go_mem_fresh" : tactic => `(tactic| (
+  simp only [GV.Mem.Slice.at_fst, GV.Mem.Ref.at_fst]
+  apply GV.Mem.Slice.owned_next
+  all_goals first | with_reducible assumption | go_mem_arith))
+
+/-! ### Values -/
+
+-- The facts a proof `p : t` contains: its conjuncts, recursively.
+partial def conjuncts (p t : Lean.Expr) : MetaM (Array (Lean.Expr × Lean.Expr)) := do
+  let t ← instantiateMVars t
+  let t := t.consumeMData
+  if t.isAppOfArity ``And 2 then
+    let l ← conjuncts (← mkAppM ``And.left #[p]) (t.getArg! 0)
+    let r ← conjuncts (← mkAppM ``And.right #[p]) (t.getArg! 1)
+    return l ++ r
+  return #[(p, t)]
+
+-- The premises of an instantiated fact that are still open.
+def openArgs (xs : Array Lean.Expr) : MetaM (List MVarId) :=
+  xs.toList.filterMapM fun x => do
+    if ← x.mvarId!.isAssigned then return none else return some x.mvarId!
+
+-- Rewrite the left side of an equation goal `a = b` with an equation from
+-- the context, instantiated at the goal's positions, until it closes.
+partial def chain (g : MVarId) (facts : Array (Lean.Expr × Lean.Expr)) (fuel : Nat) :
+    TacticM Bool := g.withContext do
+  let t ← instantiateMVars (← g.getType)
+  unless t.isAppOfArity ``Eq 3 do return false
+  -- An equation that states the goal.
+  for (p, ty) in facts do
+    let saved ← saveState
+    try
+      let (xs, _, body) ← forallMetaTelescopeReducing ty
+      let body := body.consumeMData
+      if body.isAppOfArity ``Eq 3 && t.isAppOfArity ``Eq 3 then
+       if ← isDefEq body t then
+         g.assign (mkAppN p xs)
+         if ← allSide (← openArgs xs) then return true
+    catch _ => pure ()
+    saved.restore
+  if fuel == 0 then return false
+  -- A step from the goal's left side.
+  for (p, ty) in facts do
+    let saved ← saveState
+    try
+      let (xs, _, body) ← forallMetaTelescopeReducing ty
+      let body := body.consumeMData
+      if body.isAppOfArity ``Eq 3 then
+       if ← isDefEq (body.getArg! 1) (t.getArg! 1) then
+         let rest ← mkFreshExprMVar (← mkEq (body.getArg! 2) (t.getArg! 2))
+         g.assign (← mkEqTrans (mkAppN p xs) rest)
+         if ← allSide (← openArgs xs) then
+           if ← chain rest.mvarId! facts (fuel - 1) then return true
+    catch _ => pure ()
+    saved.restore
+  return false
+
+elab "go_mem_value" : tactic => do
+  let g ← getMainGoal
+  let rest := (← getGoals).tail
+  let saved ← saveState
+  -- Stores first: a read after a write of the same position is the value.
+  setGoals [g]
+  evalTactic (← `(tactic| try subst_vars))
+  evalTactic (← `(tactic| try simp (disch := omega) only [GV.Mem.World.write_heap,
+    GV.Mem.World.alloc_heap, GV.Mem.Slice.at_eq_at, GV.Mem.Ref.at_eq_at, GV.Mem.Mem.dec_enc,
+    ↓reduceIte, Nat.reduceEqDiff, ite_true, ite_false]))
+  if (← getGoals).isEmpty then setGoals rest; return
+  let g ← getMainGoal
+  if ← closes g (← `(tactic| first | rfl | with_reducible assumption)) then setGoals rest; return
+  let facts ← g.withContext do
+    let mut out := #[]
+    for d in ← getLCtx do
+      unless d.isImplementationDetail do
+        if ← isProp d.type then out := out ++ (← conjuncts d.toExpr d.type)
+    pure out
+  if ← chain g facts 3 then
+    setGoals rest
+  else
+    saved.restore
+    throwError "go_mem_value: no chain of equations"
+
+
+
+-- Arithmetic after instantiating each bounded fact `∀ i, i < n → P i`,
+-- also inside a conjunction, at the positions the goal reads where `omega`
+-- shows the bound.
+elab "go_mem_bounded" : tactic => do
+  let g ← getMainGoal
+  let rest := (← getGoals).tail
+  let saved ← saveState
+  let g ← g.withContext do
+    let target ← instantiateMVars (← g.getType)
+    let indices := (GV.Mem.Tactics.slicePositions target #[]).map (·.getArg! 2)
+    if indices.isEmpty then throwError "go_mem_bounded: no positions in the target"
+    let mut g := g
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      unless ← isProp d.type do continue
+      for (q, ty) in ← factClose.conjunctsOf d.toExpr d.type do
+        let .forallE _ dom body _ := ty | continue
+        unless dom.consumeMData.isConstOf ``Nat do continue
+        for k in indices do
+          let .forallE _ premise concl _ := body.instantiate1 k | continue
+          if premise.hasLooseBVars || concl.hasLooseBVars then continue
+          let bound ← mkFreshExprMVar premise
+          let closed ← try
+              let r ← Lean.Elab.Tactic.run bound.mvarId! (evalTactic (← `(tactic| go_mem_arith)))
+              pure r.isEmpty
+            catch _ => pure false
+          unless closed do continue
+          let (_, g') ← g.note `inst (mkApp2 q k bound) concl
+          g := g'
+    pure g
+  setGoals [g]
+  try
+    evalTactic (← `(tactic| omega))
+    setGoals rest
+  catch _ =>
+    saved.restore
+    throwError "go_mem_bounded: omega fails"
+
+/-! ### Values across frames -/
+
+-- A value of an earlier world read where a frame from it to a later world
+-- keeps it: read it in the later world, then close the goal there.
+elab "go_mem_unframe" : tactic => do
+  let g ← getMainGoal
+  let rest := (← getGoals).tail
+  let frames ← g.withContext do
+    (← getLCtx).decls.toList.filterMapM fun
+      | some d => do
+        let ty ← instantiateMVars d.type
+        return if ty.isAppOfArity ``Frame 3 then some d.userName else none
+      | none => return none
+  for f in frames do
+    let saved ← saveState
+    setGoals [g]
+    try
+      let fi := mkIdent f
+      evalTactic (← `(tactic| (
+        rw [← GV.Mem.Frame.heap_kept $fi:ident]
+        -- The value, then that the position had a share and lies outside
+        -- the region.
+        first | go_mem_fact | go_mem_value | go_mem_arith
+        all_goals first
+          | with_reducible assumption
+          | go_mem_access
+          | (dsimp only [$(mkIdent `program):ident]; simp only [not_false_eq_true]))))
+      if (← getGoals).isEmpty then setGoals rest; return
+    catch _ => pure ()
+    saved.restore
+  throwError "go_mem_unframe: no frame keeps this value"
+
+/-! ### Ownership of call results -/
+
+-- State `r_owned : r.owned world w'` for each call result `r` with a fact
+-- `preserved w w' s r` whose argument `s` is owned or nil and whose result
+-- has capacity. Earlier results come first, so a chain of calls passes
+-- ownership along.
+elab "go_mem_owners" : tactic => withMainContext do
+  let some start := (← getLCtx).findFromUserName? `world | return
+  let mut g ← getMainGoal
+  let rest := (← getGoals).tail
+  let preserved ← (← getLCtx).decls.toList.filterMapM fun
+    | some d => do
+      let ty ← instantiateMVars d.type
+      return if ty.isAppOfArity ``Slice.preserved 5 then some (d, ty) else none
+    | none => return none
+  for (d, ty) in preserved do
+    let r := ty.getArg! 4
+    let name ← g.withContext do
+      if let .fvar id := r then return Name.mkSimple s!"{(← id.getUserName).eraseMacroScopes}_owned"
+      return `owned
+    let goal ← mkAppM ``Slice.owned #[start.toExpr, ty.getArg! 2, r]
+    let m ← g.withContext do mkFreshExprSyntheticOpaqueMVar goal
+    let tac ← `(tactic| (
+      apply GV.Mem.Slice.owned_of_preserved (hp := $(mkIdent d.userName):ident)
+      -- The argument is owned or nil, the call's frame and validity, and
+      -- the result's capacity.
+      all_goals first
+        | with_reducible assumption
+        | exact Or.inl rfl
+        | exact Nat.le_refl _
+        | (apply GV.Mem.Frame.next_le; with_reducible assumption)
+        | ((repeat' first | with_reducible assumption | apply GV.Mem.valid_write | apply GV.Mem.valid_alloc); done)
+        | go_mem_arith))
+    if ← closes m.mvarId! tac then
+      g := (← g.note name m).2
+  setGoals (g :: rest)
+
+/-! ### Goals -/
+
+-- The closed positions `s.at e` a predicate `fun i => …` reads.
+def collectPositions (p : Lean.Expr) : MetaM (Array Lean.Expr) := do
+  let .lam _ _ b _ := p | return #[]
+  let mut out : Array Lean.Expr := #[]
+  for e in subterms b do
+    if e.isAppOfArity ``Slice.at 3 && !(e.getArg! 2).hasLooseBVars then
+      unless out.contains (e.getArg! 2) do out := out.push (e.getArg! 2)
+  return out
+where
+  subterms (e : Lean.Expr) : Array Lean.Expr :=
+    let here := #[e]
+    match e with
+    | .app f a => here ++ subterms f ++ subterms a
+    | .lam _ t b _ | .forallE _ t b _ => here ++ subterms t ++ subterms b
+    | .mdata _ b => subterms b
+    | .letE _ t v b _ => here ++ subterms t ++ subterms v ++ subterms b
+    | .proj _ _ b => here ++ subterms b
+    | _ => here
+
+mutual
+-- Split a goal into its conjuncts, the cases of a disjunction and the
+-- cases of bound variables, and close each part with a directed step.
+-- Return the parts that stay open.
+partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
+  let t ← instantiateMVars (← g.getType)
+  let t := t.consumeMData
+  if t.isForall then
+    -- A location in a slice's region is one of its positions.
+    if t.bindingDomain!.consumeMData.isAppOfArity ``Slice.region 5 then
+      let (_, g') ← g.intro `inRegion
+      let (i, at_, nil, lo, hi) := (mkIdent `i, mkIdent `at_i, mkIdent `nonnil, mkIdent `lo, mkIdent `hi)
+      if let some [g''] ← runOn g' (← `(tactic| (
+          obtain ⟨$i, $at_, $nil, $lo, $hi⟩ := GV.Mem.Slice.region_exists $(mkIdent `inRegion)
+          subst $at_
+          clear $(mkIdent `inRegion)
+          try simp only [Int.toNat_natCast, Int.toNat_zero, Int.reduceToNat] at $lo:ident $hi:ident))) then
+        return ← closeParts g''
+      return ← closeParts g'
+    let (h, g') ← g.intro t.bindingName!.eraseMacroScopes
+    -- A new fact in the same form as the program's hypotheses.
+    if ← g'.withContext do isProp (← h.getType) then
+      let g'' ← g'.rename h `fact
+      let saved ← saveState
+      let g3 ← match ← runOn g'' (← `(tactic| go_mem_words at $(mkIdent `fact):ident)) with
+        | some [g3] => pure g3
+        | _ => saved.restore; pure g''
+      -- A bound `i < k + 1`: the positions below `k`, and `k` itself.
+      let saved ← saveState
+      let fact := mkIdent `fact
+      if let some gs ← runOn g3 (← `(tactic| (
+          refine (Nat.lt_add_one_iff_lt_or_eq.mp $fact).elim (fun $fact => ?_) (fun $fact => ?_)
+          rotate_left
+          subst $fact
+          rotate_right))) then
+        if gs.length == 2 then
+          let tag ← g3.getTag
+          for g' in gs do g'.setTag tag
+          return (← gs.mapM closeParts).flatten
+      saved.restore
+      return ← closeParts g3
+    return ← closeParts g'
+  if t.isAppOfArity ``And 2 then
+    match ← runOn g (← `(tactic| constructor)) with
+    | some gs => return (← gs.mapM closeParts).flatten
+    | none => return [g]
+  if t.isAppOfArity ``Slice.owned 4 || t.isAppOfArity ``Slice.preserved 5 then
+    if ← closes g (← `(tactic| with_reducible assumption)) then return []
+    match ← runOn g (← `(tactic| unfold GV.Mem.Slice.preserved GV.Mem.Slice.owned)) with
+    | some [g'] => return ← closeParts g'
+    | _ => return [g]
+  if t.isAppOfArity ``InRegion 3 then
+    match ← runOn g (← `(tactic| unfold GV.Mem.InRegion)) with
+    | some [g'] => return ← closeParts g'
+    | _ => return [g]
+  if t.isAppOfArity ``Exists 2 then
+    let p := t.getArg! 1
+    -- A witness: a position the goal reads, zero, or the witness of an
+    -- existential hypothesis.
+    let pos ← collectPositions p
+    for c in pos.push (mkNatLit 0) do
+      if let some gs ← witness g p c then return gs
+    let mut exists_ := #[]
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      unless ← isProp d.type do continue
+      for (q, ty) in ← factClose.conjunctsOf d.toExpr d.type do
+        if ty.isAppOfArity ``Exists 2 then exists_ := exists_.push (q, ty)
+    for (q, ty) in exists_ do
+      let saved ← saveState
+      let (_, g0) ← g.note `wit_fact q ty
+      let (wit, spec) := (mkIdent `wit, mkIdent `wit_spec)
+      if let some [g'] ← runOn g0 (← `(tactic| (
+          obtain ⟨$wit, $spec⟩ := $(mkIdent `wit_fact):ident
+          try go_mem_words at $spec:ident))) then
+        let w ← g'.withContext do return (← getLCtx).findFromUserName? `wit
+        if let some w := w then
+          if let some gs ← witness g' p w.toExpr then
+            if gs.isEmpty then return []
+      saved.restore
+    return [g]
+  if t.isAppOfArity ``Or 2 then
+    for side in [← `(tactic| left), ← `(tactic| right)] do
+      let saved ← saveState
+      if let some [g'] ← runOn g side then
+        if (← closeParts g').isEmpty then return []
+      saved.restore
+    -- Neither side alone: the second under the negation of the first.
+    let saved ← saveState
+    let case_ := mkIdent `case
+    if let some [g'] ← runOn g (← `(tactic| (
+        refine (Classical.em _).elim Or.inl (fun $case_ => Or.inr ?_)
+        try simp only [Bool.not_eq_true] at $case_:ident))) then
+      if (← closeParts g').isEmpty then return []
+    saved.restore
+    return [g]
+  for tac in [← `(tactic| with_reducible assumption), ← `(tactic| go_mem_fact), ← `(tactic| go_mem_arith),
+      ← `(tactic| go_mem_access), ← `(tactic| go_mem_value), ← `(tactic| go_mem_fresh),
+      ← `(tactic| go_mem_side), ← `(tactic| go_mem_unframe),
+      ← `(tactic| (apply GV.Automation.eqWordOfToInt <;> go_mem_arith)),
+      ← `(tactic| go_mem_bounded)] do
+    if ← closes g tac then return []
+  return [g]
+
+
+-- Close `∃ i, p i` with the witness `c`: the parts of `p c` that stay open,
+-- or none if any does.
+partial def witness (g : MVarId) (p c : Lean.Expr) : TacticM (Option (List MVarId)) := do
+  let saved ← saveState
+  try
+    let m ← g.withContext do
+      let m ← mkFreshExprSyntheticOpaqueMVar (p.beta #[c])
+      g.assign (← mkAppOptM ``Exists.intro #[none, some p, some c, some m])
+      pure m
+    if (← closeParts m.mvarId!).isEmpty then return some []
+  catch _ => pure ()
+  saved.restore
+  return none
+end
+
+-- `go_mem_close` closes the main goal or leaves it unchanged.
+elab "go_mem_close" : tactic => do
+  let saved ← saveState
+  let rest := (← getGoals).tail
+  evalTactic (← `(tactic| try go_mem_words))
+  if (← getGoals).length == rest.length then return
+  evalTactic (← `(tactic| try go_mem_owners))
+  let g ← getMainGoal
+  if (← closeParts g).isEmpty then
+    setGoals rest
+  else
+    saved.restore
+    throwError "go_mem_close: a part of the goal stays open"
+
+-- `go_mem_step` closes the parts of the main goal it can and leaves the
+-- others as goals.
+elab "go_mem_step" : tactic => do
+  let rest := (← getGoals).tail
+  evalTactic (← `(tactic| try go_mem_words))
+  if (← getGoals).length == rest.length then return
+  evalTactic (← `(tactic| try go_mem_owners))
+  let g ← getMainGoal
+  let open_ ← closeParts g
+  setGoals (open_ ++ rest)
+
+end GV.Mem.Close
 
 end
