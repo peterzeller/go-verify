@@ -141,17 +141,32 @@ def observeCase [Codec A] [Codec B] (p : Program A B) (written : Output → A �
     let out := Output.mk input r.final
     return {kind, output := write out r.result ++ written out a, issue := issue.kind, iteration := issue.iteration}
 
-def serve [Codec A] [Codec B] (p : Program A B) (written : Output → A → List Nat) : IO Unit := do
+-- Serve several programs from one process. A bare number selects the case
+-- that answers the requests after it; a list of words is one request.
+def serveCases (cases : Array (List Nat → Reply)) : IO Unit := do
   let stdin ← IO.getStdin
   let stdout ← IO.getStdout
+  let mut current := 0
   repeat
     let line ← stdin.getLine
     if line.isEmpty then break
-    let reply := if line.trim == "null" then {kind := "ready"} else
-      match Json.parse line >>= fromJson? (α := List Nat) with
-      | .ok words => observeCase p written words
-      | .error _ => {kind := "decode"}
+    let mut reply : Reply := {kind := "decode"}
+    match Json.parse line with
+    | .ok .null => reply := {kind := "ready"}
+    | .ok json =>
+      match fromJson? (α := Nat) json, fromJson? (α := List Nat) json with
+      | .ok n, _ =>
+        if n < cases.size then
+          current := n
+          reply := {kind := "ready"}
+      | _, .ok words =>
+        if let some observe := cases[current]? then reply := observe words
+      | _, _ => pure ()
+    | .error _ => pure ()
     stdout.putStrLn ("GV-REPLY " ++ (toJson reply).compress)
     stdout.flush
+
+def serve [Codec A] [Codec B] (p : Program A B) (written : Output → A → List Nat) : IO Unit :=
+  serveCases #[observeCase p written]
 
 end GV.Concrete

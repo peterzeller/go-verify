@@ -26,10 +26,18 @@ type testOptions struct {
 
 type testRun struct {
 	testOptions
-	name                 string
-	src                  *source
-	adapter              *property.Adapter
-	goWorker, leanWorker *property.Process
+	name       string
+	src        *source
+	adapter    *property.Adapter
+	goWorker   *property.Process
+	leanWorker modelWorker
+}
+
+// A modelWorker answers concrete Lean runs: its own process, or one case of
+// a modelPool.
+type modelWorker interface {
+	Exchange(req, response any, timeout time.Duration) error
+	Close()
 }
 type observation struct {
 	worker.GVReply
