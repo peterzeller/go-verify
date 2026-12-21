@@ -312,6 +312,13 @@ theorem wordSub {m n : Nat} (h : n ≤ m) : word (m - n) = word m - word n := by
     word (m - n) = word (m - n) + word n - word n := (BitVec.add_sub_cancel _ _).symm
     _            = word m - word n := by rw [hSum]
 
+-- A length minus one, such as the last index of a nonempty slice.
+theorem wordDecLit {n : Nat} (h0 : 1 ≤ n) (h : n < 9223372036854775808) :
+    (word n - 1#64).toInt = (n : Int) - 1 := by
+  have e : word n - 1#64 = word (n - 1) := (wordSub (m := n) (n := 1) h0).symm
+  rw [e, signed_word (by omega)]
+  omega
+
 -- Unify the value first. This selects either the existing witness in the
 -- invariant or the current index, then leaves just the bound for arithmetic.
 theorem indexMember {α : Type} {f : Nat → α} {x : α} {n i : Nat}
@@ -394,3 +401,11 @@ elab "go_has_store" : tactic => liftMetaTactic1 fun g => do
   return g
 
 end GV
+
+-- The evaluation lemmas of `go_mem_words`, built once at import instead of
+-- on every call. Registered here because a simp set must come from an
+-- imported module.
+register_simp_attr go_mem_words_simp
+
+-- The expression layer `go_mem_vcs` evaluates in each fact and condition.
+register_simp_attr go_mem_norm_simp

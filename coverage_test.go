@@ -15,14 +15,6 @@ import (
 var openProofs = map[string]string{
 	"root/scanTokens":      "the value-model proof was not ported, and extern contracts are not linked",
 	"tokenstream/assemble": "the value-model proof of the test loop was not ported",
-	"allocation/Collect":   "go_mem_quick does not split the loop step into old positions and the appended one",
-	"flow/Contains":        "go_mem_quick does not close the early exit of the loop",
-	"flow/Find":            "go_mem_quick does not close the break path of the loop",
-	"flow/Repeat":          "go_mem_quick does not close the loop over a growing result",
-	"helper/Min":           "go_mem_quick does not combine the helper's postcondition with the measure",
-	"ownership/Collect":    "go_mem_quick does not split the loop step into old positions and the appended one",
-	"ownership/Reset":      "its own proof closes, but it depends on the open proof of Collect",
-	"values/MoveAll":       "go_mem_quick does not close the per-element update invariant",
 	"docs/Replace":         "the worked proof in the style guide still uses value-model steps",
 }
 

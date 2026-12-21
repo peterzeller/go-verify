@@ -121,7 +121,7 @@ func TestAllocationProofs(t *testing.T) {
 			edit(t, filepath.Join(path, tc.file), tc.before, tc.after)
 			src := load(path, "")
 			a := src.translate(tc.fn)
-			expect(t, unproved, "lean Proof", func() { c.proveAutomatic(a) })
+			expect(t, unproved, openCondition, func() { c.proveSteps(a) })
 		})
 	}
 }

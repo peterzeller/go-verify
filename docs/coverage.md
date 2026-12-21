@@ -10,22 +10,14 @@ The current baseline covers 459 declarations in seven packages. Lean verifies 13
 
 ## Open proofs
 
-These saved proofs contain `go_mem_quick program` and leave goals open. `check` and `prove` report them as UNPROVED. The [list in the tests](../coverage_test.go) has the same entries: a test of a listed proof checks that it stays unproved, so a proof that closes must leave both lists in the same change. `root` is the repository package, `docs` the worked proof in [the style guide](lean-proof-style.md#a-slice-update) and `tokenstream` the [test loop](../testdata/tokenstream).
+These saved proofs leave goals open. `check` and `prove` report them as UNPROVED. The [list in the tests](../coverage_test.go) has the same entries: a test of a listed proof checks that it stays unproved, so a proof that closes must leave both lists in the same change. `root` is the repository package, `docs` the worked proof in [the style guide](lean-proof-style.md#a-slice-update) and `tokenstream` the [test loop](../testdata/tokenstream).
 
-Close a proof with general automation steps over typed goals first. Use short manual steps after `go_mem_quick` when a goal needs a case split or a lemma about the program. Avoid `grind` and other open-ended search in saved proofs.
+Close a proof with general automation steps over typed goals first. When a condition needs a case split or a lemma about the program, start from `go_mem_vcs program`, prove that condition in a named `case`, and finish with `all_goals go_mem_close`. Avoid `grind` and other open-ended search in saved proofs.
 
 | Proof | Why it is open |
 | --- | --- |
 | `root/scanTokens` | The value-model proof was not ported, and extern contracts are not linked. |
 | `tokenstream/assemble` | The value-model proof of the test loop was not ported. |
-| `allocation/Collect` | Go_mem_quick does not split the loop step into old positions and the appended one. |
-| `flow/Contains` | Go_mem_quick does not close the early exit of the loop. |
-| `flow/Find` | Go_mem_quick does not close the break path of the loop. |
-| `flow/Repeat` | Go_mem_quick does not close the loop over a growing result. |
-| `helper/Min` | Go_mem_quick does not combine the helper's postcondition with the measure. |
-| `ownership/Collect` | Go_mem_quick does not split the loop step into old positions and the appended one. |
-| `ownership/Reset` | Its own proof closes, but it depends on the open proof of `Collect`. |
-| `values/MoveAll` | Go_mem_quick does not close the per-element update invariant. |
 | `docs/Replace` | The worked proof in the style guide still uses value-model steps. |
 
 ## Disabled checks
@@ -36,9 +28,8 @@ Close a proof with general automation steps over typed goals first. Use short ma
 
 ## Follow-ups
 
-1. Close the loop step of `Collect` in `allocation` and `ownership`. Each leaves two goals about an index below the new length: it is an old position, covered by the invariant, or the appended one. A general step should split that index and carry the input's values across `Push` through its frame. `Reset` closes on its own and waits only on `ownership/Collect`.
-2. Link the library specifications to calls as extern contracts on `GV.Mem`, and port `scanTokens`.
-3. Supply a loop contract for `modulePart` and more explicit footprints for the verifier's own functions.
-4. Add type invariants to `GV.Mem`. They are parsed and type-checked now, but no proof uses them.
-5. State owned results by permissions alone. `Slice.owned` in [Memory.lean](../lean/Memory.lean) says that a result is nil or starts at or above the call's entry `next` identity and that the caller holds its slots in full. The identity bound is a fact about allocation order in the execution model, not a permission. The caller keeps one share per location, so full shares alone do not separate a returned buffer from data the caller already held. Viper-based verifiers such as Gobra derive this disjointness from permission accounting. Doing the same here needs frames that split shares between caller and callee. Proofs would then no longer depend on allocation identities.
-6. Update the parts of [the implementation guide](implementation.md), [the proof style guide](lean-proof-style.md) and the skills that still describe value-model commands and tactics such as `go_auto`.
+1. Link the library specifications to calls as extern contracts on `GV.Mem`, and port `scanTokens`.
+2. Supply a loop contract for `modulePart` and more explicit footprints for the verifier's own functions.
+3. Add type invariants to `GV.Mem`. They are parsed and type-checked now, but no proof uses them.
+4. State owned results by permissions alone. `Slice.owned` in [Memory.lean](../lean/Memory.lean) says that a result is nil or starts at or above the call's entry `next` identity and that the caller holds its slots in full. The identity bound is a fact about allocation order in the execution model, not a permission. The caller keeps one share per location, so full shares alone do not separate a returned buffer from data the caller already held. Viper-based verifiers such as Gobra derive this disjointness from permission accounting. Doing the same here needs frames that split shares between caller and callee. Proofs would then no longer depend on allocation identities.
+5. Update the parts of [the implementation guide](implementation.md), [the proof style guide](lean-proof-style.md) and the skills that still describe value-model commands and tactics such as `go_auto`.
