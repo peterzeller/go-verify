@@ -9,11 +9,18 @@ import (
 	"time"
 
 	"github.com/peterzeller/go-verify/internal/ir"
+	"github.com/peterzeller/go-verify/internal/lean"
 	"github.com/peterzeller/go-verify/internal/property"
 	"github.com/peterzeller/go-verify/internal/property/worker"
 )
 
 func testWorkers(t *testing.T, dir, path, fn string, compare bool) *testRun {
+	t.Helper()
+	return testWorkersWith(t, dir, path, fn, compare, nil)
+}
+
+// testWorkersWith uses model, if given, for the Lean side.
+func testWorkersWith(t *testing.T, dir, path, fn string, compare bool, model modelWorker) *testRun {
 	t.Helper()
 	src := load(path, "")
 	adapter := src.adapter(src.bind(fn))
@@ -32,8 +39,11 @@ func testWorkers(t *testing.T, dir, path, fn string, compare bool) *testRun {
 	t.Cleanup(goWorker.Close)
 	tr := &testRun{testOptions: testOptions{differential: compare, timeout: 3 * time.Second}, name: fn, src: src, adapter: adapter, goWorker: goWorker}
 	if compare {
-		a := src.translate(fn)
-		tr.leanWorker = startRunner(a, src.linkHelpers(a, map[string]bool{}), dir)
+		if model == nil {
+			a := src.translate(fn)
+			model = startRunner(a, src.linkHelpers(a, map[string]bool{}), dir)
+		}
+		tr.leanWorker = model
 		t.Cleanup(tr.leanWorker.Close)
 	}
 	return tr
@@ -84,11 +94,31 @@ func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 	if err != nil || len(proofs) < 43 {
 		t.Fatal("missing example proofs", err)
 	}
+	// One Lean process runs every example's model.
+	var cases []lean.RunCase
+	index := map[string]int{}
+	for _, proof := range proofs {
+		pkg := filepath.Dir(filepath.Dir(proof))
+		name := strings.TrimSuffix(filepath.Base(proof), ".lean")
+		if pkg == filepath.Join("examples", "external") {
+			continue
+		}
+		src := load(pkg, "")
+		a := src.translate(name)
+		index[proof] = len(cases)
+		cases = append(cases, lean.RunCase{Program: a.program, Links: src.linkHelpers(a, map[string]bool{})})
+	}
+	pool := newModelPool(dir, cases)
+	defer pool.Close()
 	for _, proof := range proofs {
 		pkg := filepath.Dir(filepath.Dir(proof))
 		name := strings.TrimSuffix(filepath.Base(proof), ".lean")
 		t.Run(filepath.Base(pkg)+"/"+name, func(t *testing.T) {
 			compare := true
+			var model modelWorker
+			if i, ok := index[proof]; ok {
+				model = pool.worker(i)
+			}
 			if pkg == filepath.Join("examples", "external") {
 				// Exercise the real Go implementation and require a clear
 				// refusal to substitute a contract for an executable body.
@@ -98,7 +128,7 @@ func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 				})
 				compare = false
 			}
-			tr := testWorkers(t, dir, pkg, name, compare)
+			tr := testWorkersWith(t, dir, pkg, name, compare, model)
 			generator := property.NewGenerator(tr.adapter.Contract, 42)
 			admitted := 0
 			for i := range 18 {

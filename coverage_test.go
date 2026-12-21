@@ -15,17 +15,6 @@ import (
 var openProofs = map[string]string{
 	"root/scanTokens":      "the value-model proof was not ported, and extern contracts are not linked",
 	"tokenstream/assemble": "the value-model proof of the test loop was not ported",
-	"allocation/Collect":   "go_mem_quick does not carry the buffer invariant across growth",
-	"flow/Contains":        "go_mem_quick does not close the early exit of the loop",
-	"flow/Find":            "go_mem_quick does not close the break path of the loop",
-	"flow/Repeat":          "go_mem_quick does not close the loop over a growing result",
-	"helper/Min":           "go_mem_quick does not combine the helper's postcondition with the measure",
-	"ownership/Collect":    "go_mem_quick does not carry the owned buffer across Push",
-	"ownership/Pair":       "go_mem_owned does not carry an owned result across a second Push",
-	"ownership/Reset":      "its own proof closes, but it depends on the open proof of Collect",
-	"ownership/Reuse":      "go_mem_owned does not rewrite positions of a result that keeps its argument's backing",
-	"values/FirstPoint":    "go_mem_quick does not instantiate the higher-order predicate",
-	"values/MoveAll":       "go_mem_quick does not close the per-element update invariant",
 	"docs/Replace":         "the worked proof in the style guide still uses value-model steps",
 }
 

@@ -9,7 +9,8 @@ import (
 )
 
 // Print examples that cover reads, writes, pointers, methods, maps and
-// allocation into GV.Mem modules, and prove each with go_mem_quick alone.
+// allocation into GV.Mem modules. Prove each example with its saved proof,
+// and each program written here with the named conditions and closers.
 func TestMemoryPrograms(t *testing.T) {
 	if testing.Short() {
 		t.Skip("requires Lean")
@@ -18,14 +19,24 @@ func TestMemoryPrograms(t *testing.T) {
 	installLibrary(dir)
 	write(filepath.Join(dir, "Memory.lean"), contents(t, filepath.Join("lean", "Memory.lean")))
 	compile(dir, "Memory", unproved)
-	prove := func(t *testing.T, name, src, fn string) {
+	proveWith := func(t *testing.T, name, src, fn, body string) {
 		t.Helper()
 		module := lean.MemModule(load(src, "").translate(fn).program)
 		write(filepath.Join(dir, name+".lean"), module)
 		compile(dir, name, unproved)
-		write(filepath.Join(dir, name+"Proof.lean"), "import "+name+"\n"+lean.MemOpen+"\n"+
-			"theorem verified : TotalCorrect program := by\n  go_mem_quick program\n")
+		write(filepath.Join(dir, name+"Proof.lean"), "import "+name+"\n"+lean.MemOpen+"\n"+body)
 		compile(dir, name+"Proof", unproved)
+	}
+	prove := func(t *testing.T, name, src, fn string) {
+		t.Helper()
+		proveWith(t, name, src, fn, stepsProof)
+	}
+	// The saved proof of an example, without its import.
+	saved := func(t *testing.T, src, fn string) string {
+		t.Helper()
+		_, path := load(src, "").paths(fn)
+		text := contents(t, path)
+		return text[strings.Index(text, "set_option"):]
 	}
 	for _, tc := range []struct{ name, fn string }{
 		{"first", "First"},
@@ -69,31 +80,32 @@ func TestMemoryPrograms(t *testing.T) {
 		{"flow", "FirstPositive"},
 	} {
 		t.Run(tc.name+"/"+tc.fn, func(t *testing.T) {
-			prove(t, "Mem_"+tc.name+"_"+strings.ReplaceAll(tc.fn, ".", "_"), fixture(t, tc.name), tc.fn)
+			src := fixture(t, tc.name)
+			proveWith(t, "Mem_"+tc.name+"_"+strings.ReplaceAll(tc.fn, ".", "_"), src, tc.fn, saved(t, src, tc.fn))
 		})
 	}
 	// A false postcondition leaves a goal open.
 	t.Run("false_post", func(t *testing.T) {
 		src := fixture(t, "first")
 		edit(t, filepath.Join(src, "example.goverify"), "ensures result == xs[0]", "ensures result > xs[0]")
-		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_false_post", src, "First") })
+		expect(t, unproved, openCondition, func() { prove(t, "Mem_false_post", src, "First") })
 	})
 	// A missing borrow leaves the read unproved.
 	t.Run("missing_borrow", func(t *testing.T) {
 		src := fixture(t, "first")
 		edit(t, filepath.Join(src, "example.goverify"), "    borrows read(xs)\n", "")
-		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_missing_borrow", src, "First") })
+		expect(t, unproved, openCondition, func() { prove(t, "Mem_missing_borrow", src, "First") })
 	})
 	// A write outside the write borrow, and a frame the write breaks.
 	t.Run("write_outside_borrow", func(t *testing.T) {
 		src := fixture(t, "aliases")
 		edit(t, filepath.Join(src, "aliases.goverify"), "borrows write(xs[2:3])", "borrows write(xs[1:2])")
-		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_outside", src, "WriteThrough") })
+		expect(t, unproved, openCondition, func() { prove(t, "Mem_outside", src, "WriteThrough") })
 	})
 	t.Run("broken_frame", func(t *testing.T) {
 		src := fixture(t, "aliases")
 		edit(t, filepath.Join(src, "aliases.goverify"), "ensures xs[0] == old(xs[0])", "ensures xs[2] == old(xs[2])")
-		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_frame", src, "WriteThrough") })
+		expect(t, unproved, openCondition, func() { prove(t, "Mem_frame", src, "WriteThrough") })
 	})
 	// Writes inside a loop. The invariant carries the frame of the written
 	// view across iterations and can state old contents.
@@ -150,7 +162,7 @@ func Clamp(xs []int) {
 	})
 	t.Run("false_old_invariant", func(t *testing.T) {
 		src := loops(t, "invariant forall x in xs[:i] { x == v } && forall j in indices(xs) { xs[j] == old(xs[j]) }")
-		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_fill_old", src, "Fill") })
+		expect(t, unproved, openCondition, func() { prove(t, "Mem_fill_old", src, "Fill") })
 	})
 	// Old contents in invariants read the entry world. go_mem_quick does not
 	// yet prove Clamp; its module must still type-check.
@@ -197,7 +209,7 @@ func SetTwo(xs []int, v int) {
 	})
 	t.Run("call_writes_everything", func(t *testing.T) {
 		src := calls(t, "borrows write(xs[i:i+1])", "borrows write(xs)")
-		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_calls_all", src, "SetTwo") })
+		expect(t, unproved, openCondition, func() { prove(t, "Mem_calls_all", src, "SetTwo") })
 	})
 	t.Run("call_without_write_borrow", func(t *testing.T) {
 		src := calls(t, "    borrows write(xs)\n    ensures xs[0]", "    borrows read(xs)\n    ensures xs[0]")
@@ -209,48 +221,48 @@ func SetTwo(xs []int, v int) {
 	t.Run("pointer_false_post", func(t *testing.T) {
 		src := fixture(t, "values")
 		edit(t, filepath.Join(src, "example.goverify"), "ensures p.X == old(p.X) + delta\n", "ensures p.X == old(p.X) + delta + 1\n")
-		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_move_post", src, "Move") })
+		expect(t, unproved, openCondition, func() { prove(t, "Mem_move_post", src, "Move") })
 	})
 	t.Run("pointer_maybe_nil", func(t *testing.T) {
 		src := fixture(t, "values")
 		edit(t, filepath.Join(src, "example.goverify"), "func Move(p *Point, delta int32) {\n    requires p != nil\n", "func Move(p *Point, delta int32) {\n")
-		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_move_nil", src, "Move") })
+		expect(t, unproved, openCondition, func() { prove(t, "Mem_move_nil", src, "Move") })
 	})
 	// A false nested field postcondition, and a map read below a pointer
 	// without its borrow.
 	t.Run("method_false_post", func(t *testing.T) {
 		src := fixture(t, "methods")
 		edit(t, filepath.Join(src, "example.goverify"), "ensures c.Pos.At == old(c.Pos.At) + 1", "ensures c.Pos.At == old(c.Pos.At) + 2")
-		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_take_post", src, "Cursor.Take") })
+		expect(t, unproved, openCondition, func() { prove(t, "Mem_take_post", src, "Cursor.Take") })
 	})
 	t.Run("missing_field_borrow", func(t *testing.T) {
 		src := fixture(t, "methods")
 		edit(t, filepath.Join(src, "example.goverify"), "    borrows read(t.Values)\n", "")
-		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_table_borrow", src, "Table.Current") })
+		expect(t, unproved, openCondition, func() { prove(t, "Mem_table_borrow", src, "Table.Current") })
 	})
 	// make needs its size inside the allocation budget, and a fresh slice
 	// holds zeros.
 	t.Run("make_without_budget", func(t *testing.T) {
 		src := fixture(t, "allocation")
 		edit(t, filepath.Join(src, "buffer.goverify"), "requires 0 <= n && n <= 1024", "requires 0 <= n")
-		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_zeros_budget", src, "Zeros") })
+		expect(t, unproved, openCondition, func() { prove(t, "Mem_zeros_budget", src, "Zeros") })
 	})
 	t.Run("make_false_post", func(t *testing.T) {
 		src := fixture(t, "allocation")
 		edit(t, filepath.Join(src, "buffer.goverify"), "ensures forall x in result { x == 0 }", "ensures forall x in result { x == 1 }")
-		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_zeros_post", src, "Zeros") })
+		expect(t, unproved, openCondition, func() { prove(t, "Mem_zeros_post", src, "Zeros") })
 	})
 	// An in-place append needs the slot after the visible prefix, and a
 	// false element postcondition stays open.
 	t.Run("append_visible_borrow", func(t *testing.T) {
 		src := fixture(t, "allocation")
 		edit(t, filepath.Join(src, "buffer.goverify"), "borrows write(xs[:cap(xs)])", "borrows write(xs)")
-		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_push_visible", src, "Push") })
+		expect(t, unproved, openCondition, func() { prove(t, "Mem_push_visible", src, "Push") })
 	})
 	t.Run("append_false_post", func(t *testing.T) {
 		src := fixture(t, "allocation")
 		edit(t, filepath.Join(src, "buffer.goverify"), "ensures result[0] == x\n", "ensures result[0] == x + 1\n")
-		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_singleton_post", src, "Singleton") })
+		expect(t, unproved, openCondition, func() { prove(t, "Mem_singleton_post", src, "Singleton") })
 	})
 	// Appending in a loop is not proved by go_mem_quick yet. The module
 	// must still type-check.
@@ -272,7 +284,7 @@ func SetTwo(xs []int, v int) {
 	t.Run("map_false_post", func(t *testing.T) {
 		src := fixture(t, "values")
 		edit(t, filepath.Join(src, "example.goverify"), "    ensures m[key] == value\n", "    ensures m[key] == value + 1\n")
-		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_put_post", src, "Put") })
+		expect(t, unproved, openCondition, func() { prove(t, "Mem_put_post", src, "Put") })
 	})
 	t.Run("map_read_borrow", func(t *testing.T) {
 		src := fixture(t, "values")
@@ -283,7 +295,7 @@ func SetTwo(xs []int, v int) {
 	t.Run("overflow_false_post", func(t *testing.T) {
 		src := fixture(t, "overflow")
 		edit(t, filepath.Join(src, "example.goverify"), "implies result == -9223372036854775808", "implies result == 9223372036854775807")
-		expect(t, unproved, "unsolved goals", func() { prove(t, "Mem_next_post", src, "Next") })
+		expect(t, unproved, openCondition, func() { prove(t, "Mem_next_post", src, "Next") })
 	})
 	// A make and an element store inside a struct value run before the
 	// record is rebuilt. The modules must type-check.

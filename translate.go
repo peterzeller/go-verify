@@ -264,6 +264,7 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, en
 		}
 		v.deps = append(v.deps, dependency{name, assumed})
 		v.program.Helpers = append(v.program.Helpers, spec)
+		v.program.HelperNames = append(v.program.HelperNames, name)
 	}
 	spec := guard.At(v.program.Helpers, n)
 	args := make([]ir.Value, 0, spec.Signature.Params().Len())

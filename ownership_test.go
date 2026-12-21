@@ -170,32 +170,65 @@ func TestOwnershipProofs(t *testing.T) {
 		// obligation to establish private storage for a nonempty view.
 		a.program.Ownership = ir.OwnedResult
 		src.attachContract(a.binding, a.program.Contract)
-		expect(t, unproved, "lean Proof", func() { c.proveAutomatic(a) })
+		expect(t, unproved, openCondition, func() { c.proveSteps(a) })
 	})
 	// Reset verifies because the helper's result is nonempty new storage
 	// and the reinitialized buffer is distinct from it. An empty result, or
 	// a claim about the overwritten slot, must not verify.
 	t.Run("reset alone", func(t *testing.T) {
 		a := load(fixture(t, "ownership"), "").translate("Reset")
-		expect(t, verified, "", func() { c.proveAutomatic(a) })
+		expect(t, verified, "", func() { c.proveSteps(a) })
 	})
 	t.Run("reset of empty result", func(t *testing.T) {
 		dir := fixture(t, "ownership")
 		edit(t, filepath.Join(dir, "ownership.goverify"), "requires 0 < len(xs) && len(xs) <= 1024", "requires 0 <= len(xs) && len(xs) <= 1024")
 		a := load(dir, "").translate("Reset")
-		expect(t, unproved, "lean Proof", func() { c.proveAutomatic(a) })
+		expect(t, unproved, openCondition, func() { c.proveSteps(a) })
 	})
 	t.Run("false reset postcondition", func(t *testing.T) {
 		dir := fixture(t, "ownership")
 		edit(t, filepath.Join(dir, "ownership.goverify"), "ensures first == 7 && second == x", "ensures first == 7 && second == 7")
 		a := load(dir, "").translate("Reset")
-		expect(t, unproved, "lean Proof", func() { c.proveAutomatic(a) })
+		expect(t, unproved, openCondition, func() { c.proveSteps(a) })
+	})
+	// Pair and Reuse verify because an owned argument passes ownership to a
+	// result that keeps its backing or is new. Neighbors with a wrong length,
+	// swapped elements or a borrowed argument must not verify.
+	t.Run("false pair length", func(t *testing.T) {
+		dir := fixture(t, "ownership")
+		edit(t, filepath.Join(dir, "ownership.goverify"), "ensures len(result) == 2\n", "ensures len(result) == 3\n")
+		a := load(dir, "").translate("Pair")
+		expect(t, unproved, openCondition, func() { c.proveSteps(a) })
+	})
+	t.Run("swapped pair elements", func(t *testing.T) {
+		dir := fixture(t, "ownership")
+		edit(t, filepath.Join(dir, "ownership.goverify"), "ensures result[0] == x && result[1] == y\n}\n\nfunc Reuse", "ensures result[0] == y && result[1] == x\n}\n\nfunc Reuse")
+		a := load(dir, "").translate("Pair")
+		expect(t, unproved, openCondition, func() { c.proveSteps(a) })
+	})
+	t.Run("a result of a borrowed argument is not owned", func(t *testing.T) {
+		dir := fixture(t, "ownership")
+		edit(t, filepath.Join(dir, "ownership.go"), "func First(xs []int) int", "func Grow(xs []int, x int) []int { return Push(xs, x) }\n\nfunc First(xs []int) int")
+		edit(t, filepath.Join(dir, "ownership.goverify"), "func SetFirst(xs []int, x int) {", `func Grow(xs []int, x int) []int {
+    borrows write(xs[:cap(xs)])
+    requires len(xs) < 1024
+    ensures len(result) == len(xs) + 1
+}
+
+func SetFirst(xs []int, x int) {`)
+		src := load(dir, "")
+		a := src.translate("Grow")
+		// Push may return the borrowed backing, so a private result must
+		// not follow even when the front end claims one.
+		a.program.Ownership = ir.OwnedResult
+		src.attachContract(a.binding, a.program.Contract)
+		expect(t, unproved, openCondition, func() { c.proveSteps(a) })
 	})
 	t.Run("helper precondition", func(t *testing.T) {
 		dir := fixture(t, "ownership")
 		edit(t, filepath.Join(dir, "ownership.goverify"), "requires len(xs) <= 1024", "requires len(xs) <= 1025")
 		a := load(dir, "").translate("Collect")
-		expect(t, unproved, "lean Proof", func() { c.proveAutomatic(a) })
+		expect(t, unproved, openCondition, func() { c.proveSteps(a) })
 	})
 }
 

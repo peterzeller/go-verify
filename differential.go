@@ -75,20 +75,118 @@ func (s *source) linkHelpers(a artifact, path map[string]bool) lean.Links {
 }
 
 func startRunner(a artifact, links lean.Links, dir string) *property.Process {
-	write(filepath.Join(dir, "Main.lean"), lean.Runnable(a.program, links))
-	cmd := exec.Command("lean", "-Dlinter.unusedVariables=false", "--run", "Main.lean")
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "LEAN_PATH="+dir)
-	defer recordLeanTime("Model startup", time.Now())
-	p, err := property.Start(cmd)
-	must(err)
-	var reply modelReply
-	if err = p.Exchange(nil, &reply, time.Minute); err != nil || reply.Kind != "ready" {
-		p.Close()
+	p, err := startModule(dir, "Main", lean.Runnable(a.program, links), time.Minute)
+	if err != nil {
 		fail(failure, token.Position{}, "starting Lean model: %v", err)
 	}
 	return p
 }
+
+// Run a module's main as a model process and wait until it is ready.
+func startModule(dir, name, src string, timeout time.Duration) (*property.Process, error) {
+	write(filepath.Join(dir, name+".lean"), src)
+	cmd := exec.Command("lean", "-Dlinter.unusedVariables=false", "--run", name+".lean")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "LEAN_PATH="+dir)
+	defer recordLeanTime("Model startup", time.Now())
+	p, err := property.Start(cmd)
+	if err != nil {
+		return nil, err
+	}
+	var reply modelReply
+	if err = p.Exchange(nil, &reply, timeout); err != nil || reply.Kind != "ready" {
+		p.Close()
+		return nil, fmt.Errorf("model not ready: %v %q", err, reply.Kind)
+	}
+	return p, nil
+}
+
+// A modelPool runs many programs in one Lean process, which elaborates the
+// shared imports once. Requests for one case are sent after selecting it.
+// A failed exchange closes the process, so the next request starts it again.
+// If the combined module does not start, each case starts its own process.
+type modelPool struct {
+	dir     string
+	cases   []lean.RunCase
+	process *property.Process
+	current int
+	single  bool
+}
+
+func newModelPool(dir string, cases []lean.RunCase) *modelPool {
+	return &modelPool{dir: dir, cases: cases}
+}
+
+func (m *modelPool) Close() {
+	m.process.Close()
+	m.process = nil
+}
+
+// The worker for case i. Start the shared process here rather than in the
+// first request, which has a short deadline.
+func (m *modelPool) worker(i int) modelWorker {
+	c := &poolCase{pool: m, index: i}
+	if err := m.start(); err != nil {
+		return c
+	}
+	if m.single {
+		p, err := startModule(m.dir, "Main", lean.Runnable(m.cases[i].Program, m.cases[i].Links), time.Minute)
+		if err != nil {
+			fail(failure, token.Position{}, "starting Lean model: %v", err)
+		}
+		c.own = p
+	}
+	return c
+}
+
+func (m *modelPool) start() error {
+	if m.process != nil || m.single {
+		return nil
+	}
+	p, err := startModule(m.dir, "Cases", lean.RunnableSet(m.cases), 10*time.Minute)
+	if err != nil {
+		// One program that does not elaborate must not stop the others.
+		m.single = true
+		return nil
+	}
+	m.process, m.current = p, 0
+	return nil
+}
+
+type poolCase struct {
+	pool  *modelPool
+	index int
+	own   *property.Process
+}
+
+func (c *poolCase) Exchange(req, response any, timeout time.Duration) error {
+	if c.own != nil {
+		return c.own.Exchange(req, response, timeout)
+	}
+	m := c.pool
+	if err := m.start(); err != nil {
+		return err
+	}
+	if m.process == nil {
+		return fmt.Errorf("Lean model case %d did not start", c.index)
+	}
+	if m.current != c.index {
+		var reply modelReply
+		if err := m.process.Exchange(c.index, &reply, timeout); err != nil || reply.Kind != "ready" {
+			m.Close()
+			return fmt.Errorf("selecting Lean model case %d: %v %q", c.index, err, reply.Kind)
+		}
+		m.current = c.index
+	}
+	err := m.process.Exchange(req, response, timeout)
+	if err != nil {
+		m.Close()
+	}
+	return err
+}
+
+// The pool owns the shared process.
+func (c *poolCase) Close() { c.own.Close() }
 
 // Probe the host allocator independently of the function under test. The
 // runtime's single-element growth policy uses the old capacity (need - 1),

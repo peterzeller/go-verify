@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -24,6 +25,49 @@ var audit string
 
 //go:embed lean-toolchain
 var toolchain string
+
+// The check driver elaborates a proof and runs the same audit in one Lean
+// process, which saves starting Lean and loading the imports a second time.
+//
+//go:embed lean/Check.lean
+var checkDriver string
+
+// Build the check driver once per process with the toolchain's compiler,
+// linked against Lean's shared libraries. Return nil when it cannot be
+// built: proofs are then audited by a separate module, as before.
+var compiledDriver = sync.OnceValue(func() []byte {
+	if runtime.GOOS != "linux" || os.Getenv("GOVERIFY_SEPARATE_AUDIT") == "1" {
+		return nil
+	}
+	prefix, err := exec.Command("lean", "--print-prefix").Output()
+	if err != nil {
+		return nil
+	}
+	root := strings.TrimSpace(string(prefix))
+	lib := filepath.Join(root, "lib", "lean")
+	dir, err := os.MkdirTemp("", "go-verify-driver-")
+	must(err)
+	defer os.RemoveAll(dir)
+	write(filepath.Join(dir, "Check.lean"), checkDriver)
+	for _, step := range [][]string{
+		{"lean", "-c", "Check.c", "Check.lean"},
+		{filepath.Join(root, "bin", "leanc"), "-c", "-o", "Check.o", "Check.c"},
+		{filepath.Join(root, "bin", "clang"), "-fuse-ld=lld", "-o", "check", "Check.o", "-L" + lib,
+			"-lleanshared", "-lleanshared_1", "-lleanshared_2", "-lInit_shared", "-Wl,-rpath," + lib,
+			"-lpthread", "-ldl", "-lm"},
+	} {
+		cmd := exec.Command(step[0], step[1:]...)
+		cmd.Dir = dir
+		if cmd.Run() != nil {
+			return nil
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "check"))
+	if err != nil {
+		return nil
+	}
+	return data
+})
 
 type checker struct {
 	src       *source
@@ -122,6 +166,9 @@ func (c *checker) cleanWorkspace() (string, func(string, int)) {
 		must(err)
 		c.tmp = dir
 		installLibrary(dir)
+		if driver := compiledDriver(); driver != nil {
+			must(os.WriteFile(filepath.Join(dir, "check"), driver, 0700))
+		}
 	}
 	dir, err := os.MkdirTemp(c.tmp, "proof-")
 	must(err)
@@ -163,8 +210,11 @@ func (c *checker) verifyInput(p *proofInput) {
 		}
 		write(modulePath(dir, generated, ".lean"), a.module())
 		write(filepath.Join(dir, "Proof.lean"), p.user)
-		write(filepath.Join(dir, "Audit.lean"), auditSource(generated, "Proof"))
 		build(generated, failure)
+		if c.workspace == nil && c.checkInProcess(dir) {
+			return
+		}
+		write(filepath.Join(dir, "Audit.lean"), auditSource(generated, "Proof"))
 		build("Proof", unproved)
 		build("Audit", unproved)
 	})
@@ -189,6 +239,30 @@ func (c *checker) verifyInput(p *proofInput) {
 		}
 		fail(d.status, token.Position{}, "%s\n%s", strings.Join(a.sites, "\n"), detail)
 	}
+}
+
+// Elaborate and audit the proof in dir with the check driver. Report false
+// when the driver is not installed, so the caller audits separately.
+func (c *checker) checkInProcess(dir string) bool {
+	driver := filepath.Join(c.tmp, "check")
+	if _, err := os.Stat(driver); err != nil {
+		return false
+	}
+	cmd := exec.Command(driver, "Proof.lean")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "LEAN_PATH="+dir+string(os.PathListSeparator)+c.tmp)
+	start := time.Now()
+	out, err := cmd.CombinedOutput()
+	recordLeanTime("Proof.lean", start)
+	if err != nil {
+		status := unproved
+		var ex *exec.ExitError
+		if !errors.As(err, &ex) || ex == nil || ex.ExitCode() != 1 {
+			status = failure
+		}
+		fail(status, token.Position{}, "lean Proof: %v\n%s", err, out)
+	}
+	return true
 }
 
 func (c *checker) check(name string) []string {
