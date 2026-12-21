@@ -196,7 +196,7 @@ Run `go-verify check --func Expand .`. The final step covers all 64-bit inputs, 
 
 ### Incremental proof builds in CI
 
-The [workflow](../.github/workflows/ci.yml) builds [`GoVerify`](../testdata/lake/core/lakefile.toml) with Lake. The CI library excludes the editor’s `Generated` modules so that a mutation can only import its own translation. The [fixture tests](../lake_test.go) translate the current Go source and contracts on every run. Each case gets a [Lake package](../testdata/lake/lakefile.toml) under `.lake/checks/` so that different programs can use the same module names. The tests stage the current generated module, `Proof.lean` and `Audit.lean` and request each build in order. A failed build still fails that proof attempt.
+The [workflow](../.github/workflows/ci.yml) builds [`GoVerify`](../testdata/lake/core/lakefile.toml) with Lake. The CI library excludes the editor’s `Generated` modules so that a mutation can only import its own translation. The [fixture tests](../lake_test.go) translate the current Go source and contracts on every run. Immutable examples in `TestMemoryPrograms` and `TestValueExamples` share a [Lake package](../testdata/lake/lakefile.toml) per test under `.lake/checks/`. Selected subtests stage separate generated, proof and audit modules before the parent requests the audit targets together. Lake builds their imports. Failed groups are retried individually for diagnostics. Mutations keep separate workspaces so that different programs can use the same module names.
 
 Actions caches the shared `.lake/core/build` and fixture `.lake/build` directories, including the `.olean` files and Lake's traces. Each job looks for the current commit first, then an earlier build for the same suite, OS, architecture and Lean toolchain. Lake decides which modules to rebuild from the sources and their imports. Editing only `Proof.lean` invalidates the proof and audit. Editing `GoVerify.lean` also invalidates the generated module. The end-to-end and proof-policy tests use fresh directories. The [project tests](../lake_project_test.go) exercise the CLI cache and the editor in temporary directories.
 
@@ -204,7 +204,7 @@ To try reuse locally, run the following from the repository root in a trusted ch
 
 ```sh
 lake -d testdata/lake/core --rehash build
-GOVERIFY_TEST_LAKE=1 go test -count=1 -run '^TestAutomaticProofs$/^first$/^First$' .
+GOVERIFY_TEST_LAKE=1 go test -count=1 -run '^TestValueExamples$' .
 ```
 
 ### Profiling a proof

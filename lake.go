@@ -117,7 +117,8 @@ func (l *lakeProject) buildPending() {
 			keys = append(keys, k)
 		}
 	}
-	if len(keys) == 0 {
+	// A single target already gets precise diagnostics from verify.
+	if len(keys) < 2 {
 		return
 	}
 	slices.Sort(keys)
@@ -135,9 +136,7 @@ func (l *lakeProject) buildPending() {
 		return
 	}
 	for group := range slices.Chunk(keys, batch) {
-		if len(group) > 1 {
-			build(group, false)
-		}
+		build(group, false)
 	}
 }
 
@@ -159,4 +158,35 @@ func (l *lakeProject) verify(input *proofInput) {
 		fail(failure, token.Position{}, "lake build Generated: %v\n%s", genErr, log)
 	}
 	fail(unproved, token.Position{}, "lean Proof or Audit: %v\n%s", err, out)
+}
+
+// For a focused check, stage only reachable saved proofs. Preparation errors
+// belong to the normal traversal, which distinguishes assumed helpers from
+// required ones and reports stale inputs in their caller's context.
+func (c *checker) stageDependencies(name string) {
+	l := guard.Ptr(c.lake)
+	queue := []string{name}
+	seen := map[string]bool{}
+	for len(queue) > 0 {
+		next := queue[0]
+		queue = queue[1:]
+		if seen[next] {
+			continue
+		}
+		seen[next] = true
+		diagnose(func() {
+			p := c.prepare(next)
+			if !p.legacy() {
+				l.stage(p)
+			}
+			l.pending[p.a.key] = p
+			external := guard.Ptr(p.a.binding).spec.imports.helpers
+			for _, dep := range p.a.deps {
+				if external[dep.name] == nil {
+					queue = append(queue, dep.name)
+				}
+			}
+		})
+	}
+	l.buildPending()
 }

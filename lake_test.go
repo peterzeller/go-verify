@@ -3,8 +3,8 @@ package main
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/peterzeller/go-verify/internal/lean"
@@ -16,26 +16,16 @@ import (
 func fixtureChecker(t *testing.T, src *source) *checker {
 	t.Helper()
 	c := checker{src: src, visiting: map[string]bool{}, checked: map[string][]string{}}
-	if os.Getenv("GOVERIFY_TEST_LAKE") != "1" {
-		t.Cleanup(func() {
-			if c.tmp != "" {
-				os.RemoveAll(c.tmp)
-			}
-		})
-		return &c
-	}
-
-	config := contents(t, "testdata/lake/lakefile.toml")
-	counts := make(map[string]int)
-	c.workspace = func(name string) (string, func(string, int)) {
-		counts[name]++
-		dir := filepath.Join(".lake", "checks", fmt.Sprintf("%s-%s-%d", t.Name(), name, counts[name]))
-		write(filepath.Join(dir, "lean-toolchain"), toolchain)
-		write(filepath.Join(dir, "lakefile.toml"), config)
-		return dir, func(mod string, status int) {
-			cmd := exec.Command("lake", "--update", "--rehash", "build", "+"+mod+":olean")
-			cmd.Dir = dir
-			runCompiler(cmd, mod, status, modulePath(filepath.Join(dir, ".lake", "build", "lib", "lean"), mod, ".olean"))
+	t.Cleanup(func() {
+		if c.tmp != "" {
+			os.RemoveAll(c.tmp)
+		}
+	})
+	if os.Getenv("GOVERIFY_TEST_LAKE") == "1" {
+		counts := make(map[string]int)
+		c.workspace = func(name string) *lakeProject {
+			counts[name]++
+			return fixtureLake(t, fmt.Sprintf("%s-%s-%d", t.Name(), name, counts[name]))
 		}
 	}
 	return &c
@@ -61,4 +51,39 @@ const openCondition = "go_mem_close: a part of the goal stays open"
 // contract or an invalid program must leave a condition open.
 func (c *checker) proveSteps(a artifact) {
 	c.prove(a, a.binding.name, []byte("import Generated."+a.key+"\n"+lean.MemOpen+"\n"+stepsProof))
+}
+
+// A batch contains distinct, immutable examples. Mutations still get their
+// own workspaces. Only selected subtests stage inputs, so -run stays focused.
+type fixtureBatch struct {
+	lake *lakeProject
+	mu   sync.Mutex
+}
+
+func newFixtureBatch(t *testing.T) *fixtureBatch {
+	if testing.Short() || os.Getenv("GOVERIFY_TEST_LAKE") != "1" {
+		return nil
+	}
+	return &fixtureBatch{lake: fixtureLake(t, t.Name()+"-batch")}
+}
+
+func fixtureLake(t *testing.T, name string) *lakeProject {
+	dir := filepath.Join(".lake", "checks", name)
+	writeChanged(filepath.Join(dir, "lean-toolchain"), toolchain)
+	writeChanged(filepath.Join(dir, "lakefile.toml"), contents(t, "testdata/lake/lakefile.toml"))
+	return &lakeProject{dir: dir, pending: make(map[string]*proofInput)}
+}
+
+// Pause each subtest until the parent builds all audits. Serialize the
+// subsequent traversal of shared helper state and any individual retries.
+func (b *fixtureBatch) check(t *testing.T, p *proofInput, verify func()) {
+	if _, exists := b.lake.pending[p.a.key]; exists || p.legacy() {
+		t.Fatalf("expected a unique qualified module for %s", p.a.key)
+	}
+	b.lake.stage(p)
+	b.lake.pending[p.a.key] = p
+	t.Parallel()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	verify()
 }

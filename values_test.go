@@ -16,6 +16,10 @@ func TestValueExamples(t *testing.T) {
 	path := fixture(t, "values")
 	src := load(path, "")
 	c := fixtureChecker(t, src)
+	batch := newFixtureBatch(t)
+	if batch != nil {
+		c.lake = batch.lake
+	}
 	for _, name := range slices.Sorted(maps.Keys(src.functions)) {
 		t.Run(name, func(t *testing.T) {
 			_, proof := src.paths(name)
@@ -31,10 +35,16 @@ func TestValueExamples(t *testing.T) {
 			if contents(t, proof) != before {
 				t.Fatal("modified user proof")
 			}
-			if !testing.Short() {
-				proves(t, "values/"+name, checked(c, name))
+			verify := func() { proves(t, "values/"+name, checked(c, name)) }
+			if batch != nil {
+				batch.check(t, c.prepare(name), verify)
+			} else if !testing.Short() {
+				verify()
 			}
 		})
+	}
+	if batch != nil {
+		batch.lake.buildPending()
 	}
 }
 

@@ -76,7 +76,7 @@ jobs:
             *) exit 1 ;;
           esac
           set -o pipefail
-          GOVERIFY_TIMINGS="$GITHUB_STEP_SUMMARY" go test -count=1 -timeout 30m -v "${filter[@]}" ./... | tee "$RUNNER_TEMP/tests.log"
+          GOVERIFY_TIMINGS="$GITHUB_STEP_SUMMARY" go test -count=1 -timeout 30m -json "${filter[@]}" ./... | python3 .github/test-times.py | tee "$RUNNER_TEMP/tests.log"
           if [[ "$SUITE" == self ]]; then
             echo '### Production safety coverage' >> "$GITHUB_STEP_SUMMARY"
             sed -n 's/^.*self_verification_test.go:[0-9]*: check Summary: /    /p' "$RUNNER_TEMP/tests.log" >> "$GITHUB_STEP_SUMMARY"

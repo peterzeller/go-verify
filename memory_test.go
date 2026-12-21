@@ -3,6 +3,7 @@ package main
 import (
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/peterzeller/go-verify/internal/lean"
@@ -16,16 +17,20 @@ func TestMemoryPrograms(t *testing.T) {
 		t.Skip("requires Lean")
 	}
 	dir := t.TempDir()
-	installLibrary(dir)
-	write(filepath.Join(dir, "Memory.lean"), contents(t, filepath.Join("lean", "Memory.lean")))
-	compile(dir, "Memory", unproved)
+	// A focused Lake run may need no clean compilation at all.
+	install := sync.OnceFunc(func() { installLibrary(dir) })
+	compileMemory := func(mod string) {
+		install()
+		compile(dir, mod, unproved)
+	}
+	batch := newFixtureBatch(t)
 	proveWith := func(t *testing.T, name, src, fn, body string) {
 		t.Helper()
 		module := lean.MemModule(load(src, "").translate(fn).program)
 		write(filepath.Join(dir, name+".lean"), module)
-		compile(dir, name, unproved)
+		compileMemory(name)
 		write(filepath.Join(dir, name+"Proof.lean"), "import "+name+"\n"+lean.MemOpen+"\n"+body)
-		compile(dir, name+"Proof", unproved)
+		compileMemory(name + "Proof")
 	}
 	prove := func(t *testing.T, name, src, fn string) {
 		t.Helper()
@@ -81,8 +86,19 @@ func TestMemoryPrograms(t *testing.T) {
 	} {
 		t.Run(tc.name+"/"+tc.fn, func(t *testing.T) {
 			src := fixture(t, tc.name)
+			if batch != nil {
+				c := checker{src: load(src, ""), lake: batch.lake}
+				a := c.src.translate(tc.fn)
+				_, proof := c.src.paths(tc.fn)
+				p := &proofInput{a: a, proof: proof, user: contents(t, proof)}
+				batch.check(t, p, func() { expect(t, verified, "", func() { c.verifyInput(p) }) })
+				return
+			}
 			proveWith(t, "Mem_"+tc.name+"_"+strings.ReplaceAll(tc.fn, ".", "_"), src, tc.fn, saved(t, src, tc.fn))
 		})
+	}
+	if batch != nil {
+		batch.lake.buildPending()
 	}
 	// A false postcondition leaves a goal open.
 	t.Run("false_post", func(t *testing.T) {
@@ -169,7 +185,7 @@ func Clamp(xs []int) {
 	t.Run("old_in_invariant", func(t *testing.T) {
 		module := lean.MemModule(load(loops(t, "invariant true"), "").translate("Clamp").program)
 		write(filepath.Join(dir, "Mem_clamp.lean"), module)
-		compile(dir, "Mem_clamp", unproved)
+		compileMemory("Mem_clamp")
 	})
 	// Calls to a function that writes one position. The caller keeps what
 	// the first call wrote because the second call's write region excludes it.
@@ -269,7 +285,7 @@ func SetTwo(xs []int, v int) {
 	t.Run("append_in_loop", func(t *testing.T) {
 		module := lean.MemModule(load(fixture(t, "allocation"), "").translate("Collect").program)
 		write(filepath.Join(dir, "Mem_collect.lean"), module)
-		compile(dir, "Mem_collect", unproved)
+		compileMemory("Mem_collect")
 	})
 	// Growing a slice held in a field and appending to the result again
 	// needs case analysis on the callee's preserved-or-owned result, which
@@ -277,7 +293,7 @@ func SetTwo(xs []int, v int) {
 	t.Run("append_after_preserved", func(t *testing.T) {
 		module := lean.MemModule(load(fixture(t, "ownership"), "").translate("Pair").program)
 		write(filepath.Join(dir, "Mem_owned_pair.lean"), module)
-		compile(dir, "Mem_owned_pair", unproved)
+		compileMemory("Mem_owned_pair")
 	})
 	// A map store with a false postcondition, and one through a map the
 	// caller may only read, which the shared translator rejects.
@@ -303,7 +319,7 @@ func SetTwo(xs []int, v int) {
 		for _, fn := range []string{"Reuse", "ReadThenWrite"} {
 			module := lean.MemModule(load(fixture(t, "ownership"), "").translate(fn).program)
 			write(filepath.Join(dir, "Mem_record_"+fn+".lean"), module)
-			compile(dir, "Mem_record_"+fn, unproved)
+			compileMemory("Mem_record_" + fn)
 		}
 	})
 	// A store needs the write borrow, not only a read. The shared

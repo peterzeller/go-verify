@@ -156,6 +156,9 @@ func run(args []string) int {
 	}
 	src.showInvariants()
 	*name = src.canonical(*name)
+	if v.command == "check" && v.lake != nil {
+		v.stageDependencies(*name)
+	}
 	code, open := v.execute(*name)
 	if v.command == "prove" || v.command == "check" {
 		fmt.Printf("%s %s.%s (Go int = %d bits)\n", statusName(code), src.pkg.Name(), *name, ir.WordBits)

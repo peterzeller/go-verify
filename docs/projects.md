@@ -47,7 +47,7 @@ Each saved proof imports its own generated module. Package directories become co
 
 ## Incremental checks
 
-The ordinary `check` and `prove` commands manage their own Lake builds. You do not need to run Lake yourself. Go redoes package loading, translation and helper resolution each time. It checks generated inputs against the current source for `check`. Lake tracks the program, proof, audit and their imports. A changed proof invalidates its audit. A change to the shared Lean library can invalidate every proof. A failed build never authorizes reuse of an old successful result.
+The ordinary `check` and `prove` commands manage their own Lake builds. You do not need to run Lake yourself. Go redoes package loading, translation and helper resolution each time. It checks generated inputs against the current source for `check`. For a focused `check --func`, the verifier batches the saved proof and reachable helper proofs. It checks each dependency’s status before reporting success. Lake tracks the program, proof, audit and their imports. A changed proof invalidates its audit. A change to the shared Lean library can invalidate every proof. A failed build never authorizes reuse of an old successful result.
 
 The verifier uses a private directory under the OS user cache, scoped to the absolute path of the Go module. It contains copies of translated programs and proofs as well as compiled artifacts. Keep it trusted. Concurrent checks of one checkout serialize access. You can set `GOVERIFY_CACHE` to an absolute private cache base or `off`. The verifier neither executes the editor's Lake configuration nor reads its compiled files.
 
