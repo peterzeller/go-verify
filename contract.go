@@ -107,6 +107,12 @@ func (l *logic) formula(x *expr) ir.Value {
 	case forallExpr, existsExpr, forallPredExpr:
 		return l.quantify(x)
 	case callExpr:
+		switch x.text {
+		case "sameSlot":
+			return l.sameSlot(x)
+		case "isError":
+			return l.errorMatch(x)
+		}
 		if p, ok := l.preds[x.text]; ok {
 			if p.decl != nil {
 				return l.expand(p.decl, x)
@@ -116,7 +122,7 @@ func (l *logic) formula(x *expr) ir.Value {
 			}
 			return boolNode(ir.Apply{Predicate: p.id, Arg: l.atom(x.arg(0), p.arg)})
 		}
-		if d := l.binding.spec.decls[x.text]; d != nil && d.body != nil {
+		if d := l.binding.spec.decls[x.text]; d != nil && d.body != nil && d.pureResult == nil {
 			return l.expand(d, x)
 		}
 	case unaryExpr:
@@ -202,6 +208,10 @@ func (l *logic) expand(d *declaration, x *expr) ir.Value {
 	inner.old = false
 	for i, p := range d.params {
 		arg := x.arg(i)
+		if !p.predicate && p.ref.name != "" && l.binding.spec.lookupType(l.src.pkg, p.ref) == types.Universe.Lookup("error") {
+			inner.locals[p.name] = l.errorArg(arg)
+			continue
+		}
 		typ := l.typ(p.ref, d.name.pos)
 		if !p.predicate {
 			inner.locals[p.name] = l.atom(arg, typ)
@@ -210,7 +220,7 @@ func (l *logic) expand(d *declaration, x *expr) ir.Value {
 		pred, ok := l.preds[arg.text]
 		if !ok {
 			def := l.binding.spec.decls[arg.text]
-			if def != nil && def.body != nil && len(def.params) == 1 && !def.params[0].predicate {
+			if def != nil && def.body != nil && def.pureResult == nil && len(def.params) == 1 && !def.params[0].predicate {
 				pred = predBinding{arg: l.typ(def.params[0].ref, arg.pos), decl: def}
 			}
 		}

@@ -254,3 +254,24 @@ func (Frame) valueNode()        {}
 type Bound Local
 
 func (Bound) valueNode() {}
+
+// PureCall binds each argument once, even if its formal is unused.
+// The body is closed over the fresh Bound IDs in Params.
+type PureCall struct {
+	Name   string
+	Params []Local
+	Args   []Value
+	Body   Value
+}
+
+type Choice struct{ Test, Yes, No Value }
+type SameSlot struct{ A, I, B, J Value }
+type ErrorMatch struct {
+	Err      Value
+	Expected ErrorValue
+}
+
+func (PureCall) valueNode()   {}
+func (Choice) valueNode()     {}
+func (SameSlot) valueNode()   {}
+func (ErrorMatch) valueNode() {}

@@ -94,16 +94,19 @@ theorem test_eval (p : Prop) : eval (.test p) = true ↔ p := by
 theorem addWord (i j : Nat) : word i + BitVec.ofNat 64 j = word (i+j) := by
   simp [word, BitVec.ofNat_add]
 
-theorem halfWord (s : Buffer) : (word s.size).sdiv (BitVec.ofNat 64 2) = word (s.size/2) := by
-  have fit := sizeFits s
-  have msb : (word s.size).msb = false := by
+theorem halfIndex {i : Nat} (fit : i < wordLimit) :
+    (word i).sdiv (BitVec.ofNat 64 2) = word (i/2) := by
+  have msb : (word i).msb = false := by
     rw [BitVec.msb_eq_false_iff_two_mul_lt, word, BitVec.toNat_ofNat]
     omega
   rw [BitVec.sdiv_eq, msb, show (BitVec.ofNat 64 2).msb = false by rfl]
   apply BitVec.eq_of_toNat_eq
-  change (word s.size / word 2).toNat = _
+  change (word i / word 2).toNat = _
   simp only [BitVec.toNat_udiv, word, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
   omega
+
+theorem halfWord (s : Buffer) : (word s.size).sdiv (BitVec.ofNat 64 2) = word (s.size/2) :=
+  halfIndex (sizeFits s)
 
 theorem remWord (s : Buffer) : (word s.size).srem (BitVec.ofNat 64 2) = word (s.size%2) := by
   have fit := sizeFits s

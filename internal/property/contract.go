@@ -61,7 +61,10 @@ func signature(result ast.Expr, args ...*ast.Field) *ast.FuncType {
 	return ft
 }
 func predicate(body ast.Expr, args ...*ast.Field) ast.Expr {
-	return &ast.FuncLit{Type: signature(id("bool"), args...), Body: &ast.BlockStmt{List: []ast.Stmt{&ast.ReturnStmt{Results: []ast.Expr{body}}}}}
+	return returning(id("bool"), body, args...)
+}
+func returning(result, body ast.Expr, args ...*ast.Field) *ast.FuncLit {
+	return &ast.FuncLit{Type: signature(result, args...), Body: &ast.BlockStmt{List: []ast.Stmt{&ast.ReturnStmt{Results: []ast.Expr{body}}}}}
 }
 
 func (a *Adapter) goType(t types.Type) ast.Expr {
@@ -167,6 +170,27 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 		return &ast.TypeAssertExpr{X: index(id("inputs"), num(int(x))), Type: a.goType(v.Type)}
 	case ir.Result:
 		return a.typed("out", v.Type)
+	case ir.PureCall:
+		params := make([]*ast.Field, len(x.Args))
+		args := make([]ast.Expr, len(x.Args))
+		for i, arg := range x.Args {
+			params[i] = param(fmt.Sprintf("q%d", x.Params[i]), a.goType(arg.Type))
+			args[i] = e(arg)
+		}
+		return call(returning(a.goType(v.Type), e(x.Body), params...), args...)
+	case ir.Choice:
+		ret := func(v ir.Value) ast.Stmt { return &ast.ReturnStmt{Results: []ast.Expr{e(v)}} }
+		branch := &ast.IfStmt{Cond: e(x.Test), Body: &ast.BlockStmt{List: []ast.Stmt{ret(x.Yes)}}}
+		return call(&ast.FuncLit{Type: signature(a.goType(v.Type)), Body: &ast.BlockStmt{List: []ast.Stmt{branch, ret(x.No)}}})
+	case ir.SameSlot:
+		slot := func(s, i ir.Value) ast.Expr { return &ast.UnaryExpr{Op: token.AND, X: index(e(s), e(i))} }
+		return &ast.BinaryExpr{X: slot(x.A, x.I), Op: token.EQL, Y: slot(x.B, x.J)}
+	case ir.ErrorMatch:
+		var expected ast.Expr = id(x.Expected.Name)
+		if x.Expected.Payload != nil {
+			expected = call(expected, e(*x.Expected.Payload))
+		}
+		return &ast.BinaryExpr{X: e(x.Err), Op: token.EQL, Y: expected}
 	case ir.Bound:
 		return id(fmt.Sprintf("q%d", x))
 	case ir.Const:

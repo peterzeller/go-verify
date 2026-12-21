@@ -315,6 +315,7 @@ func (p valuePrinter) sliceTerm(x ir.Reslice, fn string) term {
 // reads through the result see the exit world w', and the written view is
 // the input descriptor itself.
 type valuePrinter struct {
+	defs     *pureDefs
 	concrete bool // omit proof-only ownership and descriptor assertions in the test runner
 	inputs   *ir.Contract
 	locals   map[ir.Local]string
@@ -371,6 +372,17 @@ func (p valuePrinter) value(e ir.Value) term {
 		return pure(atom("«$result»"))
 	case ir.Const:
 		return pure(dataConst(e.Type, x.V))
+	case ir.PureCall:
+		return p.pureCall(x)
+	case ir.Choice:
+		return bindValue(p.value(x.Test), a, app("Expr.branch", a, p.value(x.Yes), p.value(x.No)))
+	case ir.SameSlot:
+		slot := func(s, i ir.Value) term {
+			return bindValue(p.value(s), a, bindValue(p.value(i), b, app("element", a, asInt(b, i.Type))))
+		}
+		return app("lift2", atom("BEq.beq"), slot(x.A, x.I), slot(x.B, x.J))
+	case ir.ErrorMatch:
+		return app("lift2", atom("BEq.beq"), p.value(x.Err), p.value(ir.Value{Node: x.Expected}))
 	case ir.ErrorValue:
 		// Local type and variable names share one Go package namespace.
 		tag := atom(strconv.Quote(x.Name))
@@ -568,4 +580,51 @@ func tupleType(ps *types.Tuple) term {
 		args = app("Prod", dataType(ps.At(i).Type()), args)
 	}
 	return args
+}
+
+// Emit one closed definition per pure function in each contract. Give local
+// helpers separate namespaces, since their sidecars can reuse the same names.
+type pureDefs struct {
+	out    *strings.Builder
+	prefix string
+	seen   map[string]bool
+}
+
+func newPureDefs(out *strings.Builder, prefix string) *pureDefs {
+	return &pureDefs{out, prefix, make(map[string]bool)}
+}
+
+func (p valuePrinter) pureCall(x ir.PureCall) term {
+	ids := make([]term, len(x.Params))
+	for i, id := range x.Params {
+		ids[i] = bound(id)
+	}
+	var body term
+	if d := p.defs; d != nil {
+		name := "«" + d.prefix + "pure." + x.Name + "»"
+		if !d.seen[name] {
+			rhs := p.value(x.Body)
+			d.seen[name] = true
+			b := d.out
+			b.WriteString("@[go_helpers] def " + name)
+			for i, id := range ids {
+				b.WriteString(" (" + id.head + " : ")
+				dataType(x.Args[i].Type).write(b, 4)
+				b.WriteByte(')')
+			}
+			b.WriteString(" : Expr ")
+			dataType(x.Body.Type).write(b, 4)
+			b.WriteString(" :=\n  ")
+			rhs.write(b, 2)
+			b.WriteString("\n\n")
+		}
+		body = app(name, ids...)
+	} else {
+		// In the concrete runner each linked callee has its own scope.
+		body = p.value(x.Body)
+	}
+	for i := len(ids) - 1; i >= 0; i-- {
+		body = bindValue(p.value(x.Args[i]), ids[i], body)
+	}
+	return body
 }

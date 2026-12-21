@@ -4,7 +4,7 @@ Prove total correctness of small Go functions with Lean 4. The Go front end tran
 
 Every result uses one model, the typed heap `GV.Mem`. A function without a contract is checked for safe execution and termination against `requires true`, `ensures true` and an empty footprint. [The coverage list](docs/coverage.md) names the proofs and checks that are still open.
 
-See the [encoding/hex case study](docs/encoding-hex.md) for audited proofs of buffer safety, hexadecimal encoding, decoding and round-trip correctness on the automatically translated Go 1.24.4 implementations of `Encode` and `Decode`. The decode proof assumes that `ErrLength` retains its initialized value.
+The [encoding/hex specification](testdata/hex/hex.goverify) defines the byte mappings, valid inputs and exact errors for Go 1.24.4. The [case study](docs/encoding-hex.md) proves these contracts on the automatically translated `Encode` and `Decode` implementations and derives round-trip correctness. The decode proof assumes that `ErrLength` retains its initialized value.
 
 ## Try a contract before writing a proof
 

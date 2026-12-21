@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"go/ast"
 	"go/token"
 	"go/types"
@@ -13,6 +14,7 @@ import (
 // Go resolves selectors, operator overloads and untyped constants.
 // The logical intrinsics are identified by object identity after checking.
 type valueContract struct {
+	logic      *logic
 	entry      map[string]string
 	pkg        *types.Package
 	locals     *valueEnv
@@ -20,7 +22,10 @@ type valueContract struct {
 }
 
 func (l *logic) context() *valueContract {
-	c := &valueContract{pkg: types.NewPackage(l.src.pkg.Path(), "contract"), locals: newValueEnv(), intrinsics: map[types.Object]string{}}
+	c := &valueContract{
+		logic: l, pkg: types.NewPackage(l.src.pkg.Path(), "contract"),
+		locals: newValueEnv(), intrinsics: map[types.Object]string{},
+	}
 	add := func(name string, v ir.Value) {
 		obj := types.NewVar(0, c.pkg, name, v.Type)
 		c.pkg.Scope().Insert(obj)
@@ -96,6 +101,16 @@ func (c *valueContract) contractAST(x *expr, old bool) ast.Expr {
 	case subSliceExpr:
 		return &ast.SliceExpr{X: arg(0), Low: arg(1), High: arg(2)}
 	case callExpr:
+		if d := c.logic.binding.spec.decls[x.text]; d != nil && d.pureResult != nil {
+			// Let go/types check the surrounding operators and conversions
+			// using the declared result type of this application.
+			v := c.logic.pureCall(d, x, old)
+			name := fmt.Sprintf("$pure%d", len(c.locals.values))
+			obj := types.NewVar(0, c.pkg, name, v.Type)
+			c.pkg.Scope().Insert(obj)
+			c.locals.values[obj] = v
+			return ast.NewIdent(name)
+		}
 		if x.text == "old" {
 			if old || c.entry == nil || len(x.args) != 1 {
 				fail(invalid, x.pos, "old expects one expression in a write invariant or postcondition")
@@ -120,8 +135,12 @@ func (c *valueContract) contractAST(x *expr, old bool) ast.Expr {
 }
 
 func (l *logic) atom(x *expr, want types.Type) ir.Value {
+	return l.atomAt(x, want, false)
+}
+
+func (l *logic) atomAt(x *expr, want types.Type, old bool) ir.Value {
 	c := l.context()
-	e := c.contractAST(x, false)
+	e := c.contractAST(x, old)
 	info := typeInfo()
 	if err := c.checkClause(e, &info, want); err != nil {
 		fail(invalid, x.pos, "contract expression: %v", err)

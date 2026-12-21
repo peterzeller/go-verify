@@ -12,14 +12,14 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/peterzeller/go-verify/internal/property"
 )
 
-// Translate unmodified standard library code, with sidecar contracts in a
-// temporary module. The independent table lemmas use the same Go constants.
-func TestHexProof(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
+// Use the original standard library source in a temporary module. Never
+// generate files inside GOROOT.
+func hexFixture(t *testing.T) string {
+	t.Helper()
 	source := contents(t, filepath.Join(runtime.GOROOT(), "src/encoding/hex/hex.go"))
 	const reviewed = "b3344957ddc5d4090972f94b552a5a7a5bdfb8174a189df033adb0ede97002ba"
 	if fmt.Sprintf("%x", sha256.Sum256([]byte(source))) != reviewed {
@@ -29,7 +29,14 @@ func TestHexProof(t *testing.T) {
 	write(filepath.Join(root, "go.mod"), "module test.local/hex\n\ngo 1.24.4\n")
 	write(filepath.Join(root, "hex.go"), source)
 	write(filepath.Join(root, "hex.goverify"), contents(t, "testdata/hex/hex.goverify"))
-	s := load(root, "")
+	return root
+}
+
+func TestHexProof(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Lean integration")
+	}
+	s := load(hexFixture(t), "")
 	var tables strings.Builder
 	fmt.Fprintln(&tables, "import Memory\nnamespace HexProof")
 	for _, table := range []struct{ goName, leanName string }{
@@ -68,7 +75,7 @@ func TestHexProof(t *testing.T) {
 			}
 			stage("Generated."+name, a.module())
 		}
-		for _, mod := range []string{"HexSpec", "HexProgram", "HexLemmas", "HexEncode", "HexDecode", "HexRoundTrip"} {
+		for _, mod := range []string{"HexSpec", "HexProgram", "HexLemmas", "HexContract", "HexEncode", "HexDecode", "HexRoundTrip"} {
 			stage("Proof."+mod, contents(t, filepath.Join("testdata", "hex", mod+".lean")))
 		}
 		stage("Generated.Execute", contents(t, "lean/Execute.lean"))
@@ -98,6 +105,42 @@ func TestHexProof(t *testing.T) {
 			expect(t, verified, "", func() { c.proveAutomatic(s.translate(name)) })
 		})
 	}
+}
+
+// Execute the actual sidecar via the independent native worker, including
+// successful returns, both invalid positions, and both kinds of odd input.
+func TestHexContracts(t *testing.T) {
+	if testing.Short() {
+		t.Skip("native Go worker")
+	}
+	root := hexFixture(t)
+	spec := filepath.Join(root, "hex.goverify")
+	check := func(name, want string, samples ...string) {
+		t.Helper()
+		tr := testWorkers(t, "", root, name, false)
+		if len(tr.adapter.Skipped) != 0 {
+			t.Fatalf("%s skipped clauses %v", name, tr.adapter.Skipped)
+		}
+		for _, sample := range samples {
+			src := make([]int, len(sample))
+			for i, b := range []byte(sample) {
+				src[i] = int(b)
+			}
+			dst := make([]int, 2*len(src)+1)
+			for i := range dst {
+				dst[i] = 99
+			}
+			if o := tr.try(property.Case{"dst": dst, "src": src}); o.Kind != want {
+				t.Fatalf("%s(%q) expected %s, got %+v", name, sample, want, o)
+			}
+		}
+	}
+	check("Encode", "ok", "", "\x00\xab\xff")
+	check("Decode", "ok", "", "aB00Ff", "00!0", "00F!", "00f", "00\xff")
+	edit(t, spec, "return 'a' + (n - 10)", "return 'A' + (n - 10)")
+	check("Encode", "failed", "\xab")
+	edit(t, spec, "isError(err, InvalidByteError, src[i+1])", "isError(err, InvalidByteError, src[i])")
+	check("Decode", "failed", "00F!")
 }
 
 func hexBytes(data []byte) string {
