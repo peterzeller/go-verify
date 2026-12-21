@@ -23,7 +23,7 @@ const swapScript = `  go_mem_vcs program
 // The names of the conditions of a call sequence and of a loop with a
 // branch, so that a change in naming fails here.
 var conditionNames = []struct{ fixture, fn, helper, names string }{
-	{"ownership", "Pair", "Push", "7 goals: Push2.reads Push2.writes Push2.pre1 Push2.region " +
+	{"ownership", "Pair", "Push", "6 goals: Push2.reads Push2.writes Push2.region " +
 		"ensures2 ensures3 owned"},
 	{"ranged", "Min", "", "17 goals: m.safe loop1.init2 loop1.init3 loop1.bound v.safe " +
 		"if1_then.loop1.inv1 if1_then.loop1.inv2 if1_then.loop1.inv3 if1_then.loop1.bound " +

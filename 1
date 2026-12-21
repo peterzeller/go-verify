@@ -2,11 +2,116 @@
 
 | Lean operation | Calls | Seconds |
 | --- | ---: | ---: |
-| Execute.lean | 1 | 1.764 |
-| GoVerify.lean | 1 | 1.848 |
-| Memory.lean | 1 | 21.304 |
-| Model requests | 1429 | 0.404 |
-| Model startup | 27 | 24.922 |
-| Runner.lean | 1 | 0.804 |
+| Execute.lean | 3 | 6.187 |
+| Generated.lean | 205 | 133.373 |
+| GoVerify.lean | 1 | 2.036 |
+| InspectTests.lean | 1 | 0.503 |
+| Lake Audit | 8 | 30.954 |
+| Lake Generated | 3 | 0.417 |
+| Mem_aliases_Overlap.lean | 1 | 0.640 |
+| Mem_aliases_OverlapProof.lean | 1 | 1.217 |
+| Mem_aliases_WriteThrough.lean | 1 | 0.643 |
+| Mem_aliases_WriteThroughProof.lean | 1 | 1.839 |
+| Mem_allocation_Pair.lean | 1 | 0.654 |
+| Mem_allocation_PairProof.lean | 1 | 1.861 |
+| Mem_allocation_Push.lean | 1 | 0.664 |
+| Mem_allocation_PushProof.lean | 1 | 3.730 |
+| Mem_allocation_Singleton.lean | 1 | 0.683 |
+| Mem_allocation_SingletonProof.lean | 1 | 1.438 |
+| Mem_allocation_Zeros.lean | 1 | 0.601 |
+| Mem_allocation_ZerosProof.lean | 1 | 1.372 |
+| Mem_calls.lean | 1 | 0.596 |
+| Mem_callsProof.lean | 1 | 2.027 |
+| Mem_calls_all.lean | 1 | 0.561 |
+| Mem_calls_allProof.lean | 1 | 1.564 |
+| Mem_clamp.lean | 1 | 0.737 |
+| Mem_collect.lean | 1 | 0.621 |
+| Mem_false_post.lean | 1 | 0.547 |
+| Mem_false_postProof.lean | 1 | 0.817 |
+| Mem_fill.lean | 1 | 0.574 |
+| Mem_fillProof.lean | 1 | 1.902 |
+| Mem_fill_old.lean | 1 | 0.592 |
+| Mem_fill_oldProof.lean | 1 | 2.651 |
+| Mem_first_First.lean | 1 | 0.548 |
+| Mem_first_FirstProof.lean | 1 | 0.740 |
+| Mem_flow_FirstPositive.lean | 1 | 0.706 |
+| Mem_flow_FirstPositiveProof.lean | 1 | 2.947 |
+| Mem_flow_Mark.lean | 1 | 0.654 |
+| Mem_flow_MarkProof.lean | 1 | 1.802 |
+| Mem_frame.lean | 1 | 0.592 |
+| Mem_frameProof.lean | 1 | 1.573 |
+| Mem_indexed_Min.lean | 1 | 0.698 |
+| Mem_indexed_MinProof.lean | 1 | 5.431 |
+| Mem_methods_Bookmark_Current.lean | 1 | 0.614 |
+| Mem_methods_Bookmark_CurrentProof.lean | 1 | 0.900 |
+| Mem_methods_Cursor_Count.lean | 1 | 0.590 |
+| Mem_methods_Cursor_CountProof.lean | 1 | 3.239 |
+| Mem_methods_Cursor_Current.lean | 1 | 0.560 |
+| Mem_methods_Cursor_CurrentProof.lean | 1 | 0.789 |
+| Mem_methods_Cursor_Take.lean | 1 | 0.604 |
+| Mem_methods_Cursor_TakeProof.lean | 1 | 1.845 |
+| Mem_methods_Table_Current.lean | 1 | 0.611 |
+| Mem_methods_Table_CurrentProof.lean | 1 | 0.689 |
+| Mem_missing_borrow.lean | 1 | 0.538 |
+| Mem_missing_borrowProof.lean | 1 | 0.738 |
+| Mem_move_nil.lean | 1 | 0.696 |
+| Mem_move_nilProof.lean | 1 | 1.699 |
+| Mem_move_post.lean | 1 | 0.632 |
+| Mem_move_postProof.lean | 1 | 1.211 |
+| Mem_next_post.lean | 1 | 0.591 |
+| Mem_next_postProof.lean | 1 | 1.208 |
+| Mem_outside.lean | 1 | 0.599 |
+| Mem_outsideProof.lean | 1 | 1.913 |
+| Mem_overflow_Next.lean | 1 | 0.550 |
+| Mem_overflow_NextProof.lean | 1 | 0.772 |
+| Mem_owned_pair.lean | 1 | 0.606 |
+| Mem_ownership_Push.lean | 1 | 0.648 |
+| Mem_ownership_PushProof.lean | 1 | 3.512 |
+| Mem_ownership_SetFirst.lean | 1 | 0.613 |
+| Mem_ownership_SetFirstProof.lean | 1 | 1.027 |
+| Mem_push_visible.lean | 1 | 0.626 |
+| Mem_push_visibleProof.lean | 1 | 3.749 |
+| Mem_put_post.lean | 1 | 0.578 |
+| Mem_put_postProof.lean | 1 | 1.132 |
+| Mem_ranged_Min.lean | 1 | 0.600 |
+| Mem_ranged_MinProof.lean | 1 | 4.716 |
+| Mem_record_ReadThenWrite.lean | 1 | 0.662 |
+| Mem_record_Reuse.lean | 1 | 0.674 |
+| Mem_singleton_post.lean | 1 | 0.564 |
+| Mem_singleton_postProof.lean | 1 | 1.353 |
+| Mem_table_borrow.lean | 1 | 0.651 |
+| Mem_table_borrowProof.lean | 1 | 1.206 |
+| Mem_take_post.lean | 1 | 0.806 |
+| Mem_take_postProof.lean | 1 | 2.400 |
+| Mem_values_Count.lean | 1 | 0.565 |
+| Mem_values_CountProof.lean | 1 | 1.226 |
+| Mem_values_FirstByte.lean | 1 | 0.509 |
+| Mem_values_FirstByteProof.lean | 1 | 0.671 |
+| Mem_values_IsASCII.lean | 1 | 0.558 |
+| Mem_values_IsASCIIProof.lean | 1 | 0.715 |
+| Mem_values_Join.lean | 1 | 0.517 |
+| Mem_values_JoinProof.lean | 1 | 0.693 |
+| Mem_values_Label.lean | 1 | 0.652 |
+| Mem_values_LabelProof.lean | 1 | 1.779 |
+| Mem_values_Move.lean | 1 | 0.512 |
+| Mem_values_MoveProof.lean | 1 | 0.881 |
+| Mem_values_MoveTwice.lean | 1 | 0.551 |
+| Mem_values_MoveTwiceProof.lean | 1 | 2.874 |
+| Mem_values_Put.lean | 1 | 0.528 |
+| Mem_values_PutProof.lean | 1 | 1.056 |
+| Mem_values_Replace.lean | 1 | 0.642 |
+| Mem_values_ReplaceProof.lean | 1 | 1.283 |
+| Mem_values_Tail.lean | 1 | 0.512 |
+| Mem_values_TailProof.lean | 1 | 0.923 |
+| Mem_zeros_budget.lean | 1 | 0.730 |
+| Mem_zeros_budgetProof.lean | 1 | 2.416 |
+| Mem_zeros_post.lean | 1 | 0.525 |
+| Mem_zeros_postProof.lean | 1 | 1.274 |
+| Memory.lean | 2 | 42.608 |
+| Model requests | 1439 | 0.432 |
+| Model startup | 34 | 34.820 |
+| PermissionTests.lean | 1 | 0.552 |
+| Proof.lean | 205 | 517.474 |
+| Runner.lean | 3 | 3.204 |
 
-Tests took 80.095s, including 51.046s waiting for Lean.
+Tests took 989.805s, including 887.078s waiting for Lean.
