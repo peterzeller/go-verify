@@ -21,6 +21,31 @@ The test fails on a change to the pinned `hex.go`. Review the translation
 against [the upstream source](https://github.com/golang/go/blob/go1.24.4/src/encoding/hex/hex.go)
 before updating the pin.
 
+### Replaying the CLI check
+
+After the cached run above, the following Bash commands assemble standalone
+proof files from the same modules and the extracted tables. The temporary
+module leaves the standard library untouched.
+
+```bash
+pkg=$(mktemp -d)
+cp "$(go env GOROOT)/src/encoding/hex/hex.go" testdata/hex/hex.goverify "$pkg/"
+printf 'module example.local/hex\n\ngo 1.24.4\n' > "$pkg/go.mod"
+go run . generate "$pkg"
+for fn in Encode Decode; do
+  {
+    echo "import Generated.$fn"
+    sed '/^import /d' .lake/checks/TestHexProof-codec/Generated/HexTables.lean \
+      testdata/hex/Hex{Spec,Program,Lemmas,$fn}.lean
+  } > "$pkg/proofs/$fn.lean"
+done
+go run . check "$pkg"
+```
+
+Expect `VERIFIED` for `Encode` and `CONDITIONAL` for `Decode`. The latter
+causes a nonzero exit. The shared test above also audits round-trip
+correctness and compares execution with native Go.
+
 ## What the proof says
 
 Both theorems use [GV.Mem.TotalCorrect](../lean/Memory.lean). They quantify
@@ -63,18 +88,28 @@ prefix. Every recovered byte equals the corresponding original byte.
 - The standard CLI automatically translates and proves implicit safety for
   `EncodedLen`, `DecodedLen` and `toChar`. Integer overflow in Go length
   arithmetic can wrap. Safety alone gives no guarantee of a useful allocation size.
-- The CLI cannot yet translate the complete codec bodies. The
-  [two command trees](../testdata/hex/HexProgram.lean) are a **manual
-  translation**. The test extracts the lookup tables from the type-checked
-  Go constants. Lean checks the table entries and byte operations over
-  their entire finite domains. Guarded natural counters model nonnegative
-  Go integers. The error model distinguishes nil, the standard length
-  sentinel and an invalid byte, assuming `hex.ErrLength` retains its
-  initialized value.
-- The [independent audit](../testdata/hex/HexAudit.lean) checks both theorem
-  types and the transitive axiom allowlist. The proof trusts the mapping
-  from Go to the model and the model's fidelity. The source pin detects
-  drift but cannot establish that the translation is faithful.
+- The fixture copies unmodified Go source into a temporary module and adds
+  [sidecar contracts](../testdata/hex/hex.goverify). The normal translator
+  generates both programs, including all table accesses, 64-bit counters,
+  shifts, stores and early returns. The test extracts the constants separately
+  for finite proofs about the tables. Lean checks the correspondence to the
+  generated expressions and the arithmetic specification.
+- Each `verified` theorem proves the generated contract with its whole-slice
+  borrows and result-length guarantee. The [stronger contracts](../testdata/hex/HexProgram.lean)
+  use the same generated bodies with a smaller write region and the byte,
+  count and error guarantees above. The proof uses a stronger loop invariant
+  and a bound on the number of iterations. The test stages the shared Lean
+  modules alongside the generated programs.
+- **Decode is conditional.** The exported variable `hex.ErrLength` must
+  remain the initialized non-nil error sentinel. The `assumes ErrLength`
+  clause records this in the manifest and the CLI reports a conditional
+  result with nonzero status. The model preserves the payload of
+  `InvalidByteError` and distinguishes it from the sentinel and nil.
+  It never calls `Error()`.
+- Each codec passes the [standard theorem audit](../lean/Audit.lean).
+  An [additional audit](../testdata/hex/HexAudit.lean) checks the stronger
+  theorem, round trip and in-place result against the same axiom allowlist.
+  The proofs trust the Go translator and the fidelity of the heap model.
 - [Concrete comparisons](../testdata/hex/HexDiff.lean) execute the proved
   command trees on selected native test cases. The Go tests also check all
   256 input bytes for encoding, every possible pair for decoding and every

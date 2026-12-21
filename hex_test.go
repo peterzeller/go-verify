@@ -14,9 +14,8 @@ import (
 	"testing"
 )
 
-// The CLI cannot yet translate the two codec bodies. Pin the source reviewed
-// against HexProgram.lean and extract the actual Go string constants on every
-// run. Never write generated files or proofs into GOROOT.
+// Translate unmodified standard library code, with sidecar contracts in a
+// temporary module. The independent table lemmas use the same Go constants.
 func TestHexProof(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Lean integration")
@@ -29,6 +28,7 @@ func TestHexProof(t *testing.T) {
 	root := t.TempDir()
 	write(filepath.Join(root, "go.mod"), "module test.local/hex\n\ngo 1.24.4\n")
 	write(filepath.Join(root, "hex.go"), source)
+	write(filepath.Join(root, "hex.goverify"), contents(t, "testdata/hex/hex.goverify"))
 	s := load(root, "")
 	var tables strings.Builder
 	fmt.Fprintln(&tables, "import Memory\nnamespace HexProof")
@@ -56,14 +56,36 @@ func TestHexProof(t *testing.T) {
 			}
 		}
 		stage("Generated.HexTables", tables.String())
+		codecs := []string{"Encode", "Decode"}
+		for _, name := range codecs {
+			a := s.translate(name)
+			want := ""
+			if name == "Decode" {
+				want = "ErrLength"
+			}
+			if got := strings.Join(a.program.Sentinels, ","); got != want {
+				t.Fatalf("%s assumes %q, want %q", name, got, want)
+			}
+			stage("Generated."+name, a.module())
+		}
 		for _, mod := range []string{"HexSpec", "HexProgram", "HexLemmas", "HexEncode", "HexDecode", "HexRoundTrip"} {
 			stage("Proof."+mod, contents(t, filepath.Join("testdata", "hex", mod+".lean")))
 		}
-		stage("Audit.HexAudit", contents(t, "testdata/hex/HexAudit.lean"))
 		stage("Generated.Execute", contents(t, "lean/Execute.lean"))
-		stage("Audit.HexDiff", contents(t, "testdata/hex/HexDiff.lean")+hexObservations(t))
+		stage("Proof.HexDiff", contents(t, "testdata/hex/HexDiff.lean"))
+		// Each generated module exports its own program. Audit it in isolation,
+		// including the stronger statement about exactly that program's body.
+		for _, name := range codecs {
+			box, spec := "GV.word", "encodeSpec"
+			if name == "Decode" {
+				box, spec = "pack", "decodeSpec"
+			}
+			imports := "import Generated." + name + "\nimport Proof.Hex" + name + "\nimport Proof.HexRoundTrip\nimport Proof.HexDiff\n"
+			claim := fmt.Sprintf("\nopen HexProof\ntheorem checkedCodec : GV.Mem.TotalCorrect (strengthened program %s %s) := %s_correct\n", spec, box, strings.ToLower(name))
+			stage("Audit."+name, imports+audit+claim+contents(t, "testdata/hex/HexAudit.lean")+hexObservations(t, name == "Encode"))
+		}
 		if lake != nil {
-			if log, err := lake.build("Audit", []string{"HexAudit", "HexDiff"}, false); err != nil {
+			if log, err := lake.build("Audit", codecs, false); err != nil {
 				t.Fatalf("hex audit: %v\n%s", err, log)
 			}
 		}
@@ -84,7 +106,7 @@ func hexBytes(data []byte) string {
 
 // Feed observations of the real functions to the concrete GV.Mem interpreter.
 // Include every return path, both empty loops and a clobbered unread byte.
-func hexObservations(t *testing.T) string {
+func hexObservations(t *testing.T, encode bool) string {
 	var out strings.Builder
 	for _, tc := range []struct {
 		encode bool
@@ -96,6 +118,13 @@ func hexObservations(t *testing.T) string {
 		{false, "00!0", -1}, {false, "00F!", -1}, {false, "00f", -1},
 		{false, "00\xff", -1}, {false, "0042", 2},
 	} {
+		if tc.encode != encode {
+			continue
+		}
+		box := "HexProof.pack"
+		if encode {
+			box = "(fun r => GV.word r.1)"
+		}
 		src := []byte(tc.src)
 		offset := "none"
 		var n int
@@ -120,8 +149,8 @@ func hexObservations(t *testing.T) string {
 		} else if err != nil {
 			t.Fatal(err)
 		}
-		fmt.Fprintf(&out, "\n#eval HexProof.compareGo %t %s %s (%d, %s) %s\n",
-			tc.encode, hexBytes([]byte(tc.src)), offset, n, status, hexBytes(dst))
+		fmt.Fprintf(&out, "\n#eval HexProof.compareGo program.body %s %s %s (%d, %s) %s\n",
+			box, hexBytes([]byte(tc.src)), offset, n, status, hexBytes(dst))
 	}
 	return out.String()
 }

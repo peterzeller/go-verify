@@ -34,7 +34,7 @@ theorem roundTrip {a d : Args} {w u v : World} {n : Nat} {r : Result}
     rw [bytes k (by omega)]
     exact (digits k (by omega)).2
   have result : r = (a.src.size, none) := by
-    rw [(dec.2.2 decOrder).2 valid, show d.src.size / 2 = a.src.size by omega]
+    rw [(dec.2.2.2 decOrder).2 valid, show d.src.size / 2 = a.src.size by omega]
   refine ⟨valid, result, fun k hk => ?_⟩
   subst r
   have eq := (dec.1.1 k hk decOrder).2.2

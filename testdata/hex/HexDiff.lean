@@ -16,26 +16,19 @@ private def world (src : Bytes) : World where
   growth _ n := n
   heap l := Mem.enc (if l.1 = 1 then src.getD l.2 0 else (99 : Byte))
 
-def compareGo (encoding : Bool) (src : Bytes) (offset : Option Nat)
+def compareGo {α : Type} [DecidableEq α] (body : World → Inputs → Cmd α)
+    (box : Result → α) (src : Bytes) (offset : Option Nat)
     (expected : Result) (dst : Bytes) : IO Unit := do
   let w := world src
   let target := match offset with
     | none => buffer 2 0 dst.length
     | some k => buffer 1 k dst.length
   let a : Args := ⟨target, buffer 1 0 src.length⟩
-  let check (v : World) (r : Result) : IO Unit := do
-    let out := (List.range target.size).map (get v target)
-    unless r = expected ∧ out = dst do
+  match Concrete.run 1000 none w (body w a.inputs) with
+  | .error e => throw (IO.userError s!"execution failed on {src} with {repr e}")
+  | .ok r =>
+    let out := (List.range target.size).map (get r.final target)
+    unless r.result = box expected ∧ out = dst do
       throw (IO.userError s!"Go and Lean disagree on {src}")
-  -- Logical invariants use Expr.test. Concrete.run marks these unsupported
-  -- for observation, but still evaluates the body, including every guard.
-  if encoding then
-    match Concrete.run 1000 none w (encode.body w a) with
-    | .error e => throw (IO.userError s!"Encode: {repr e}")
-    | .ok r => check r.final (r.result, none)
-  else
-    match Concrete.run 1000 none w (decode.body w a) with
-    | .error e => throw (IO.userError s!"Decode: {repr e}")
-    | .ok r => check r.final r.result
 
 end HexProof

@@ -48,62 +48,33 @@ def encodeSpec := contract encLen fun w a n u =>
 
 def decodeSpec : Contract Args Result := contract decLen fun w a r u =>
   Output w a (decAt w a) r.1 u ∧ r.1 ≤ a.src.size/2 ∧
+  (r.2 = none → r.1 = a.src.size/2) ∧
   (Ordered a decLen → Stop w a.src r.1 r.2 ∧
   (ValidHex w a.src → r = (a.src.size/2, none)))
 
--- Manual translation of Go 1.24.4 encoding/hex. Counters are naturals
--- with guards on arithmetic so verification must establish representability.
-def slot (s : Buffer) (k : Nat) : Expr Loc := .guard (k < s.size) (s.at k)
+abbrev GoError := Option (String × Nat)
+abbrev GoResult := Word × GoError × Unit
 
-def lookup (table : Bytes) (k : Byte) : Expr Byte := byteAt table k.toNat
+def packError : Option Error → GoError
+  | none => none
+  | some .length => some ("ErrLength", 0)
+  | some (.invalid p) => some ("InvalidByteError", p.toNat)
 
-def put (s : Buffer) (k : Nat) (x : Expr Byte) (next : Cmd α) : Cmd α :=
-  .store (fun _ => slot s k) (fun _ => .bind x (fun y => .pure (Mem.enc y))) next
+def pack (r : Result) : GoResult := (word r.1, packError r.2, ())
 
-def encode : Program Args Nat where
-  spec := encodeSpec
-  body w a :=
-    rangeLoop a.src.size 0
-      (fun n j u => .test (j = 2*n ∧ Output w a (encAt w a) j u))
-      (fun n j => .bind (fun u => read u a.src n) fun v =>
-        put a.dst j (lookup alphabet (v >>> 4)) <|
-        put a.dst (j+1) (lookup alphabet (v &&& 15)) <|
-        .ret (fun _ => .guard (j+2 < wordLimit) (.step (j+2))))
-      (fun _ => .ret (fun _ => .guard (a.src.size*2 < wordLimit) (a.src.size*2)))
+abbrev Inputs := Buffer × Buffer × Unit
 
-abbrev Counters := Nat × Nat
+def Args.inputs (a : Args) : Inputs := (a.dst, a.src, ())
 
-def bad (i : Nat) (p : Byte) : Cmd (LoopResult Counters Result) :=
-  .ret (fun _ => .pure (.returned (i, some (.invalid p))))
-
-def pairStep (a : Args) (i j : Nat) : Cmd (LoopResult Counters Result) :=
-  .bind (fun u => read u a.src (↑j - 1)) fun p =>
-  .bind (fun u => read u a.src j) fun q =>
-  .bind (fun _ => lookup reverseTable p) fun hi =>
-  .bind (fun _ => lookup reverseTable q) fun lo =>
-  .branch (fun _ => .pure (decide (hi.toNat > 15))) (bad i p) <|
-  .branch (fun _ => .pure (decide (lo.toNat > 15))) (bad i q) <|
-  put a.dst i (.pure ((hi <<< 4) ||| lo)) <|
-  .ret (fun _ => .guard (i+1 < wordLimit ∧ j+2 < wordLimit) (.step (i+1,j+2)))
-
-def finish (a : Args) (i j : Nat) : Cmd Result :=
-  .branch (fun _ => .pure (decide (a.src.size % 2 = 1)))
-    (.bind (fun u => read u a.src (↑j - 1)) fun p =>
-     .bind (fun _ => lookup reverseTable p) fun hi =>
-     .branch (fun _ => .pure (decide (hi.toNat > 15)))
-       (.ret (fun _ => .pure (i, some (.invalid p))))
-       (.ret (fun _ => .pure (i, some .length))))
-    (.ret (fun _ => .pure (i, none)))
-
-def decode : Program Args Result where
-  spec := decodeSpec
-  body w a :=
-    .loop 0 ((0,1) : Counters)
-      (fun _ ij _ => .pure (decide (ij.2 < a.src.size)))
-      (fun _ ij u => .test (ij.2 = 2*ij.1+1 ∧ 2*ij.1 ≤ a.src.size ∧
-        Output w a (decAt w a) ij.1 u))
-      (fun _ ij _ => .pure ((a.src.size : Int) - 2*ij.1))
-      (fun _ ij => pairStep a ij.1 ij.2)
-      (fun ij => finish a ij.1 ij.2)
+-- Strengthen the postcondition without changing the translated commands.
+def strengthened (p : Program Inputs α) (c : Contract Args β) (box : β → α) :
+    Program Args α where
+  spec := {
+    reads := c.reads
+    writes := c.writes
+    pre := c.pre
+    post := fun w a x u => .test (∃ r, x = box r ∧ claim (c.post w a r u))}
+  body w a := p.body w a.inputs
+  deps := p.deps
 
 end HexProof

@@ -4,7 +4,7 @@ Prove total correctness of small Go functions with Lean 4. The Go front end tran
 
 Every result uses one model, the typed heap `GV.Mem`. A function without a contract is checked for safe execution and termination against `requires true`, `ensures true` and an empty footprint. [The coverage list](docs/coverage.md) names the proofs and checks that are still open.
 
-See the [encoding/hex case study](docs/encoding-hex.md) for audited proofs of buffer safety, hexadecimal encoding, decoding and round-trip correctness using a manual translation into the same heap model.
+See the [encoding/hex case study](docs/encoding-hex.md) for audited proofs of buffer safety, hexadecimal encoding, decoding and round-trip correctness on the automatically translated Go 1.24.4 implementations of `Encode` and `Decode`. The decode proof assumes that `ErrLength` retains its initialized value.
 
 ## Try a contract before writing a proof
 
@@ -286,7 +286,7 @@ For a function or method from a direct import, write an [`extern func` contract]
 
 This is an experimental sequential verifier. A result concerns the selected function at entry under its preconditions. It makes no claim about callers, package initialization, or concurrent interference.
 
-- Basic types, structs, pointers to structs, slices and maps share the same semantics for branches, indexed loops, slice ranges, helper calls and higher-order contracts. A function that writes to caller data can have only one shared parameter, except for [distinct opaque handles](docs/external.md#opaque-state). Local slice buffers have a single owner. Map iteration, unrestricted aliases, recursion, global state and concurrency are outside the current model.
+- Basic types, structs, pointers to structs, slices and maps share the same semantics for branches, indexed loops, slice ranges, helper calls and higher-order contracts. A function that writes to caller data can have only one shared parameter unless the shared inputs are [slices of scalar elements](docs/values.md#slice-regions-and-aliases) or [distinct opaque handles](docs/external.md#opaque-state). Local slice buffers have a single owner. Map iteration, unrestricted aliases, recursion, global state and concurrency are outside the current model.
 - The package loader uses `go/packages` to resolve modules and type-check active non-test Go files for one 64-bit build with cgo disabled. Use portable packages. Selected functions with build constraints and platform-specific filenames are unsupported. Use literals and supported operators for constant expressions. [Imported named integer constants](docs/external.md#binding-and-scope) such as `token.EOF` use the value in the selected build. Imported calls require explicit contracts.
 - `int`, `uint` and `uintptr` are 64-bit words regardless of host. `mathInt(x) + 1` converts before adding. `mathInt(x + 1)` converts after machine addition. Explicit sizes such as `int32` remain unchanged.
 - [Lean semantics](lean/GoVerify.lean) use an inductive trace of control steps and pure expression evaluation with separate access and definedness checks. Reads require a positive fractional share. Writes require full permission. Floating-point and complex proofs rely on Lean's opaque float operations and the [rounding assumptions](docs/values.md#basic-types).

@@ -1,0 +1,19 @@
+package hex
+func Encode(dst, src []byte) int {
+    borrows write(dst)
+    borrows read(src)
+    requires mathInt(len(src)) * 2 <= mathInt(len(dst))
+    ensures result == len(src) * 2
+    loop 1 { invariant true }
+}
+func Decode(dst, src []byte) (n int, err error) {
+    assumes ErrLength
+    borrows write(dst)
+    borrows read(src)
+    requires len(src) / 2 <= len(dst)
+    ensures err == nil implies n == len(src) / 2
+    loop 1 {
+        invariant true
+        decreases mathInt(len(src)) - mathInt(i) * 2
+    }
+}
