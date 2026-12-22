@@ -156,7 +156,6 @@ func TestShippedProofs(t *testing.T) {
 		{"unstated result", "Key", "func Key(line string) string { ensures len(result) <= len(line) }", unproved},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
 			s := load(shippedFixture(t, tc.spec), "")
 			s.safety = tc.spec == ""
 			c := fixtureChecker(t, s)
