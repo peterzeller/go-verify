@@ -396,7 +396,7 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env *valueEnv) ir.Cmd {
 			branch.Init = nil
 			return v.block(slices.Concat([]ast.Stmt{x.Init, &branch}, rest), env)
 		}
-		return v.evaluate(x.Cond, env, false, func(cond ir.Value) ir.Cmd {
+		return v.evaluate(x.Cond, env, true, func(cond ir.Value) ir.Cmd {
 			left := v.block(slices.Concat(guard.Ptr(x.Body).List, rest), env.clone())
 			right := rest
 			if x.Else != nil {

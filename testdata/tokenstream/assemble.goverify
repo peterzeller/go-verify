@@ -1,6 +1,7 @@
 package main
 
 func assemble(tokens []lexeme, eof lexeme) []lexeme {
+    uses appendToken.functional
     borrows read(tokens)
     requires len(tokens) < 16777216
     requires eof.text == ""

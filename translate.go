@@ -178,6 +178,11 @@ func (s *source) translate(name string) artifact {
 			fail(invalid, pos, "unused unreachable %s (expected a direct call statement)", n)
 		}
 	}
+	for helper, spec := range b.d.uses {
+		if !slices.ContainsFunc(t.deps, func(d dependency) bool { return d.name == specKey(helper, spec.text) }) {
+			fail(invalid, spec.pos, "unused uses %s.%s", helper, spec.text)
+		}
+	}
 	for n, pos := range b.d.assumes {
 		if !slices.Contains(p.Sentinels, n) && !slices.ContainsFunc(t.deps, func(d dependency) bool { return d.name == n }) {
 			fail(invalid, pos, "unused assumption %s", n)
@@ -228,7 +233,13 @@ func (v *valueBuilder) evaluate(e ast.Expr, env *valueEnv, allowWrite bool, use 
 	guard.Depth()
 	var seq callSequence
 	if allowWrite {
-		seq.direct, _ = ast.Unparen(e).(*ast.CallExpr)
+		direct := ast.Unparen(e)
+		// A boolean negation evaluates its operand exactly once, before
+		// either branch. There are no sibling operands to reorder.
+		if neg, ok := direct.(*ast.UnaryExpr); ok && neg.Op == token.NOT {
+			direct = ast.Unparen(neg.X)
+		}
+		seq.direct, _ = direct.(*ast.CallExpr)
 	}
 	val := v.expression(e, env, &seq)
 	return seq.before(use(val))
@@ -257,6 +268,15 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, en
 	}
 	if _, ok := v.d.unreachable[name]; ok {
 		v.reject(c, "unreachable requires a standalone call statement")
+	}
+	if spec, ok := v.d.uses[name]; ok {
+		name = specKey(name, spec.text)
+	} else if v.implicit {
+		// Inferred callers have no uses clauses. Pick the same safety
+		// contract as the project traversal for each local helper.
+		if fn := v.functions[name]; fn != nil {
+			name = v.specFor(v.goFile(fn)).safetyKey(name)
+		}
 	}
 	n := slices.IndexFunc(v.deps, func(d dependency) bool { return d.name == name })
 	if n < 0 {
@@ -328,7 +348,7 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, en
 	borrowView := false
 	if spec.Writable() {
 		if seq.direct != c {
-			v.reject(c, "write helper requires a standalone call, direct return or assignment with independent targets")
+			v.reject(c, "write helper requires a standalone call, direct condition, direct return or assignment with independent targets")
 		}
 		write := spec.WriteParam()
 		if write < 0 || write >= len(actuals) {

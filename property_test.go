@@ -28,7 +28,7 @@ func testWorkersWith(t *testing.T, dir, path, fn string, compare bool, model mod
 	for _, f := range src.files {
 		files = append(files, filepath.Base(src.pos(f).Filename))
 	}
-	cmd, err := adapter.Build(t.TempDir(), path, src.pkg.Name(), fn, files)
+	cmd, err := adapter.Build(t.TempDir(), path, src.pkg.Name(), functionName(fn), files)
 	if err != nil {
 		t.Fatal(err)
 	}

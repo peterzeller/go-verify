@@ -9,27 +9,28 @@ func (p *parser) cur() lexeme { return p.toks[p.at] }
 Its [contract](../parser.goverify) separates two resources.
 
 ```text
-func (p *parser) cur() lexeme {
+func (p *parser) cur() lexeme spec functional {
     borrows read(p)
     borrows read(p.toks)
     requires p != nil
     requires 0 <= p.at && p.at < len(p.toks)
+    unreachable fail
     ensures result == p.toks[p.at]
 }
 ```
 
 The first borrow supplies access to the cursor and the slice header. The second supplies access to the visible elements of the backing array. Each needs a positive share. Lean checks the nil guard, index bounds, both accesses, termination, the exact returned token and preservation of the shares. A caller must establish these conditions. This proof alone says nothing about whether the parser constructs a valid token stream.
 
-From the repository root, try the [saved proof](../proofs/parser.cur.lean) and compare the actual Go method with the Lean model on one input.
+From the repository root, try the [saved proof](../proofs/parser.cur@functional.lean) and compare the actual Go method with the Lean model on one input.
 
 ```sh
 go build -o go-verify .
-./go-verify generate --func parser.cur .
-./go-verify check --func parser.cur .
-./go-verify test --func parser.cur --case '{"p":{"at":0,"toks":[{"text":"sample"}]}}' .
+./go-verify generate --func parser.cur --spec functional .
+./go-verify check --func parser.cur --spec functional .
+./go-verify test --func parser.cur --spec functional --case '{"p":{"at":0,"toks":[{"text":"sample"}]}}' .
 ```
 
-In a [replay](testing.md), provide the receiver under its Go name, here `p`. Generation refreshes `.goverify/parser.cur/` and preserves edits in `proofs/parser.cur.lean`.
+In a [replay](testing.md), provide the receiver under its Go name, here `p`. Generation refreshes `.goverify/parser.cur@functional/` and preserves edits in `proofs/parser.cur@functional.lean`.
 
 ## Advancing the parser
 
@@ -46,8 +47,8 @@ The bounds imply the slice is nonempty before the final access. The last visible
 
 | Operation | Additional precondition | Result | Final cursor |
 | --- | --- | --- | --- |
-| [`pop()`](../proofs/parser.pop.lean) | The current text is nonempty | The complete entry token | `old(p.at) + 1` |
-| [`eat(s)`](../proofs/parser.eat.lean) on a match | `s != ""` | `true` | `old(p.at) + 1` |
+| [`pop()`](../proofs/parser.pop@functional.lean) | The current text is nonempty | The complete entry token | `old(p.at) + 1` |
+| [`eat(s)`](../proofs/parser.eat@functional.lean) on a match | `s != ""` | `true` | `old(p.at) + 1` |
 | `eat(s)` on a mismatch, including at EOF | `s != ""` | `false` | `old(p.at)` |
 
 Both contracts require every visible token to equal its entry value. The generated view checks also preserve the backing identity, offset, length, capacity and nil status.
@@ -56,12 +57,20 @@ For `pop`, the postcondition of `cur` identifies the exact token. Its nonempty t
 
 ```sh
 ./go-verify generate .
-./go-verify check --func parser.eat .
-./go-verify test --func parser.eat --case '{"p":{"at":0,"toks":[{"text":"x"},{}]},"s":"x"}' .
-./go-verify test --func parser.eat --case '{"p":{"at":1,"toks":[{"text":"x"},{}]},"s":"x"}' .
+./go-verify check --func parser.eat --spec functional .
+./go-verify test --func parser.eat --spec functional --case '{"p":{"at":0,"toks":[{"text":"x"},{}]},"s":"x"}' .
+./go-verify test --func parser.eat --spec functional --case '{"p":{"at":1,"toks":[{"text":"x"},{}]},"s":"x"}' .
 ```
 
-`parseSpec` calls [`appendToken`](../parser.go) before breaking on `token.EOF`. The [append proof](../proofs/appendToken.lean) covers a single step under a size bound for reallocation and a [capacity borrow](values.md#slice-construction-and-growth). It preserves the prefix and shows that appending a token with empty text establishes the last-element condition. Proving that the scanner supplies this token and that the loop terminates remains open, as does verification of intentional diagnostics. Calling `pop` at EOF or asking `eat` to consume the empty string is outside the verified domain.
+`parseSpec` calls [`appendToken`](../parser.go) before breaking on `token.EOF`. The [append proof](../proofs/appendToken@functional.lean) covers a single step under a size bound for reallocation and a [capacity borrow](values.md#slice-construction-and-growth). It preserves the prefix and shows that appending a token with empty text establishes the last-element condition. Proving that the scanner supplies this token and that the loop terminates remains open, as does verification of intentional diagnostics. Calling `pop` at EOF or asking `eat` to consume the empty string is outside the verified domain.
+
+## Choosing a helper theorem
+
+The [safety contract for pop](../proofs/parser.pop@safety.lean) admits a token stream without an EOF sentinel if the current token has nonempty text and there is room to advance. The functional contract uses `validCursor` and guarantees the exact result, next position and unchanged tokens. A caller must establish the entry conditions of the chosen theorem.
+
+The two `eat` contracts both use `parser.cur.functional` to identify the current token. The [safety proof](../proofs/parser.eat@safety.lean) calls `parser.pop.safety`. The [functional proof](../proofs/parser.eat@functional.lean) calls `parser.pop.functional` to establish cursor advancement and token preservation.
+
+Both contracts for `want` use `parser.eat.functional`. They require a nonempty expected string matching the current token. That guarantee makes the diagnostic in `if !p.eat(s)` unreachable. The [functional proof](../proofs/parser.want@functional.lean) also establishes that the cursor advances by one. Handling a mismatch remains outside these contracts.
 
 ## Updating the receiver
 

@@ -71,11 +71,39 @@ func (a artifact) outputs() []outputFile {
 	}
 }
 
+// A project may reach the same contract from several roots. Reuse its
+// generated files only within the current package traversal. Walk the
+// dependencies on every path so a failed child still blocks each caller.
+type generation map[target]artifact
+
+func (g generation) emit(t target) artifact {
+	if a, ok := g[t]; ok {
+		return a
+	}
+	a := t.src.translate(t.name)
+	t.src.generateFiles(a)
+	if g != nil {
+		g[t] = a
+	}
+	return a
+}
+
 func (s *source) generate(name string) {
-	a := s.translate(name)
-	s.generateFiles(a)
-	if s.workspace != nil {
-		s.generateLinks(a)
+	root := target{s, name}
+	a := s.generated.emit(root)
+	if s.workspace != nil || a.binding.d.spec != "" || len(a.binding.d.uses) != 0 {
+		seen := map[target]bool{root: true}
+		queue := s.dependencies(a, false)
+		for len(queue) > 0 {
+			t := queue[0]
+			queue = queue[1:]
+			if seen[t] {
+				continue
+			}
+			seen[t] = true
+			child := s.generated.emit(t)
+			queue = append(queue, t.src.dependencies(child, false)...)
+		}
 	}
 	for _, site := range a.sites {
 		fmt.Println(" ", site)

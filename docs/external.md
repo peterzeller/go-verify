@@ -82,7 +82,7 @@ Reading an observation requires a positive share. A write call takes full permis
 [scanTokens](../scan.go) is the token-building part of [parseSpec](../parser.go). Run the saved [structured proof](../proofs/scanTokens.lean) with its local dependency.
 
 ```sh
-./go-verify generate --func appendToken .
+./go-verify generate --func appendToken --spec functional .
 ./go-verify generate --func scanTokens .
 ./go-verify check --func scanTokens .
 ```
