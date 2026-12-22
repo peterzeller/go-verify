@@ -1,0 +1,14 @@
+// Ported from the Gobra test regressions/issues/000475-3.gobra.
+
+package main
+
+func (a *A) get_f() int {
+    borrows write(a)
+    requires a != nil
+}
+
+func (b *B) sum() int {
+    borrows write(b)
+    requires b != nil
+    requires len(b.As) > 1
+}

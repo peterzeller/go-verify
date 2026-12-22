@@ -1,0 +1,47 @@
+// Ported from the Gobra test regressions/features/arrays/array-index-simple9.gobra.
+
+package pkg
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func test1(a [2]int) {
+//     // gobra[array]: requires len(a) == 3
+// }
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func test2(a [3]int) {
+//     // gobra[array]: requires cap(a) == 2
+// }
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func test3(a [2]int) {
+//     // gobra[array]: requires a[1] == 42
+// }
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func test4(n int, a [64]int) {
+//     // gobra[array]: requires len(a) == n
+// }
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func test5(n int, a [128]int) {
+//     // gobra[array]: requires cap(a) == n
+// }
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func test6() (a [4]int) {
+//     // gobra[array]: ensures len(a) == 4
+// }
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func test7() (b [4]int) {
+// }
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func test10() (res [2]bool) {
+//     // gobra[array]: ensures res[0] != res[1]
+// }
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

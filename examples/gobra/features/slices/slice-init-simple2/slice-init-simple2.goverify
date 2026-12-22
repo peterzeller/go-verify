@@ -1,0 +1,39 @@
+// Ported from the Gobra test regressions/features/slices/slice-init-simple2.gobra.
+
+package pkg
+
+func test1() {
+    // gobra[array]: assert forall i int :: 0 <= i && i < len(s2) ==> s2[i] == a[i + 3]
+}
+
+func test2() {}
+
+func test3() {}
+
+func test4() {}
+
+func assert1(s1 []int, s2 []int) {
+    borrows read(s1)
+    borrows read(s2)
+    requires len(s1) <= len(s2)
+    requires forall i in indices(s1) { s1[i] == s2[i] }
+}
+
+func assert2(s2 []int, s1 []int) {
+    borrows read(s2)
+    borrows read(s1)
+    requires len(s2) + 1 <= len(s1)
+    requires forall i in indices(s2) { s2[i] == s1[i + 1] }
+}
+
+func assert3(s1 []int, s2 []int) {
+    borrows read(s1)
+    borrows read(s2)
+    requires len(s1) <= len(s2)
+    requires forall i in indices(s1) { s1[i] == s2[i] }
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

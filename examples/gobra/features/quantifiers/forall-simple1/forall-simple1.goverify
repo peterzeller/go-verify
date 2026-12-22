@@ -1,0 +1,15 @@
+// Ported from the Gobra test regressions/features/quantifiers/forall-simple1.gobra.
+
+package pkg
+
+func test1() {
+    // gobra[quantifier]: requires forall m int :: true
+}
+
+func test2() {
+    // gobra[quantifier]: requires forall x int, y int :: x < y
+}
+
+func test3() {
+    // gobra[quantifier]: assert forall n int :: true
+}

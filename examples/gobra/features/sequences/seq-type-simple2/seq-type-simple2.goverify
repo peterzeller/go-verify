@@ -1,0 +1,7 @@
+// Ported from the Gobra test regressions/features/sequences/seq-type-simple2.gobra.
+
+package pkg
+
+func foo() {
+    // gobra[sequence]: xs seq[Point]
+}

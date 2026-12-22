@@ -1,0 +1,8 @@
+// Ported from the Gobra test regressions/features/defunc/includes/shadowed_mpred/shadowed_mpred.gobra.
+// Go only lets other packages use exported names, so x is capitalized here.
+
+package shadowed_mpred
+
+// gobra-note[predicate]: pred (h Holder) T() { true }
+
+

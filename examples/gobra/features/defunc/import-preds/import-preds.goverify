@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/features/defunc/import-preds.gobra.
+
+package pkg
+
+// Assumed: the Gobra test gives this function no checked body.
+func m() {
+    // gobra[permission]: requires preds.PredExample{1}()
+    // gobra[permission]: requires preds.PredExample{_}(2)
+    // gobra[permission]: requires preds.PredExample(3)
+}

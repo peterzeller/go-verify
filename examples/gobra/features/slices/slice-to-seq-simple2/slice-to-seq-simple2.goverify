@@ -1,0 +1,39 @@
+// Ported from the Gobra test regressions/features/slices/slice-to-seq-simple2.gobra.
+
+package pkg
+
+func test1(s []cell) {
+    borrows write(s)
+    requires len(s) > 0
+    // gobra[sequence]: xs := seq(s)
+    // gobra[sequence]: assert len(xs) == len(s)
+    // gobra[sequence]: assert xs[0] == s[0]
+}
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func test2(s [][3]int) {
+//     borrows write(s)
+//     // gobra[sequence]: assert len(seq(s)) == len(s)
+// }
+
+func test3(s [][]int) {
+    borrows write(s)
+    requires len(s) > 0
+    // gobra[sequence]: xs := seq(s)
+    // gobra[sequence]: assert len(xs) == len(s)
+    // gobra[sequence]: assert len(xs[0]) == len(s[0])
+    // gobra[sequence]: assert cap(xs[0]) == cap(s[0])
+}
+
+func test4(s []*int) {
+    borrows write(s)
+    requires len(s) > 0
+    // gobra[sequence]: xs := seq(s)
+    // gobra[sequence]: assert xs[0] == s[0]
+}
+
+func test5() {
+    // gobra-note[ghost parameter]: s slice
+    // gobra[permission]: requires forall i int :: 0 <= i && i < len(s) ==> acc(&s[i])
+    // gobra[sequence]: assert len(seq(s)) == len(s)
+}

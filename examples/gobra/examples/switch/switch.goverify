@@ -1,0 +1,41 @@
+// Ported from the Gobra test regressions/examples/switch.gobra.
+// Go rejects duplicate constant cases, so the repeated cases compare with a variable.
+
+package pkg
+
+func main() {}
+
+func absValSwitch(i int) (ret int) {
+    ensures ret >= 0
+    ensures i < 0 implies ret == -1 * i
+}
+
+func switchTest(i int) (ret int) {
+    ensures ((i == 0 || i == 1) || i == 2) implies ret == 0
+    ensures (i == 3) implies ret == 2
+    ensures i > 3 implies ret == 3
+}
+
+func isOdd(i int) (ret bool) {
+    ensures i % 2 == 1 implies ret == true
+    ensures i % 2 == 0 implies ret == false
+}
+
+func emptySwitch() {}
+
+func onlyDefault(i int) (ret int) {}
+
+func testDefaultNotLast(i int) (ret int) {
+    ensures i == 0 implies ret == 0
+    ensures i == 1 implies ret == 2
+    ensures i != 0 && i != 1 implies ret == 1
+}
+
+func testMultipleMatch(i int) (ret int) {
+    ensures i == 0 implies ret == 0
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

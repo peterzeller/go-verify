@@ -1,0 +1,12 @@
+// Ported from the Gobra test regressions/issues/000024.gobra.
+
+package main
+
+func test1(c Cell) {}
+
+func test2() (c Cell) {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

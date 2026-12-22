@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/features/opaque/opaque-spec-simple1.gobra.
+
+package pkg
+
+// Assumed: the Gobra test gives this function no checked body.
+func foo(x int) (res bool) {
+    ensures res == (x > 0)
+}
+
+func bar() {}

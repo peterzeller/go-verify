@@ -1,0 +1,88 @@
+// Ported from the Gobra test regressions/examples/evaluation/parallel_search_replace.gobra.
+
+package pkg
+
+// gobra[ghost function]: requires forall j int :: 0 <= j && j < len(s) ==> acc(&s[j]) ensures len(res) == len(s) ensures forall j int :: {s[j]} {res[j]} 0 <= j && j < len(s) ==> s[j] == res[j] decreases len(s) pure func toSeq(ghost s []int) (res seq[int]) { return (len(s) == 0 ? seq[int]{} : toSeq(s[:len(s)-1]) ++ seq[int]{s[len(s) - 1]}) }
+// gobra-note[predicate]: pred replacedPerm(ghost s0 seq[int], ghost s [] int, ghost x, y int) { len(s0) == len(s) && (forall i int :: 0 <= i && i < len(s) ==> acc(&s[i])) && forall i int :: {s[i]} 0 <= i && i < len(s) ==> s[i] == (s0[i] == x ? y : s0[i]) }
+// gobra-note[predicate]: pred messagePerm(ghost wg *sync.WaitGroup, s []int, ghost x, y int) { (forall i int :: 0 <= i && i < len(s) ==> acc(&s[i])) && wg.UnitDebt(replacedPerm{toSeq(s),s,x,y}) }
+
+// gobra[signature: channel]: a contract cannot name this function or one of its types yet.
+// func worker(c <-chan []int, wg *sync.WaitGroup, x int, y int) {
+//     loop 1 {
+//         invariant true
+//         decreases 0 // The Gobra test states no usable measure.
+//     }
+//     loop 2 {
+//         invariant 0 <= i
+//         invariant i <= len(s)
+//         decreases mathInt(len(s)) - mathInt(i)
+//     }
+//     // gobra[permission]: requires acc(c.RecvChannel(), _)
+//     // gobra[predicate value]: requires c.RecvGivenPerm() == PredTrue{}
+//     // gobra[predicate value]: requires c.RecvGotPerm() == messagePerm{wg, _, x, y}
+//     // gobra-note[permission]: invariant PredTrue{}()
+//     // gobra-note[permission]: invariant acc(c.RecvChannel(), _)
+//     // gobra-note[predicate value]: invariant c.RecvGivenPerm() == PredTrue{}
+//     // gobra-note[predicate value]: invariant c.RecvGotPerm() == messagePerm{wg, _, x, y}
+//     // gobra-note[permission]: invariant ok ==> messagePerm{wg, _, x, y}(s)
+//     // gobra[sequence]: s0 := toSeq(s)
+//     // gobra-note[permission]: invariant forall j int :: 0 <= j && j < len(s) ==> acc(&s[j])
+//     // gobra-note[sequence]: invariant forall j int :: 0 <= j && j < len(s) ==> s[j] == ((s0[j] == x && j < i ? y : s0[j]))
+//     // gobra[sequence]: assert len(s0) == len(s)
+//     // gobra[sequence]: assert forall i int :: 0 <= i && i < len(s) ==> s[i] == ((s0[i] == x ? y : s0[i]))
+//     // gobra[permission]: wg.PayDebt(replacedPerm{s0,s,x,y})
+// }
+
+func SearchReplace(s []int, x int, y int) {
+    borrows write(s)
+    ensures forall i in indices(s) { ((old(s[i]) == x) implies s[i] == y) && (!(old(s[i]) == x) implies s[i] == old(s[i])) }
+    loop 1 {
+        invariant true
+        decreases mathInt(workers) - mathInt(i)
+    }
+    loop 2 {
+        invariant 0 <= offset
+        invariant offset <= len(s)
+        decreases mathInt(len(s)) - mathInt(offset)
+    }
+    // gobra[sequence]: s0 := toSeq(s)
+    // gobra[predicate value]: pr := messagePerm{&wg,_,x,y}
+    // gobra[permission]: c.Init(pr,PredTrue{})
+    // gobra[permission]: wg.Init()
+    // gobra[sequence]: seqs := seq[seq[int]] {}
+    // gobra[sequence]: pseqs := seq[pred()] {}
+    // gobra-note[permission]: invariant acc(c.RecvChannel(), _)
+    // gobra-note[predicate value]: invariant c.RecvGivenPerm() == PredTrue{}
+    // gobra-note[predicate value]: invariant c.RecvGotPerm() == pr
+    // gobra-note[permission]: invariant acc(c.SendChannel())
+    // gobra-note[predicate value]: invariant c.SendGivenPerm() == pr
+    // gobra-note[permission]: invariant acc(wg.WaitGroupP(), 1 / 2)
+    // gobra-note[permission]: invariant !wg.WaitMode()
+    // gobra-note[permission]: invariant offset == 0 ==> acc(wg.WaitGroupP(), 1 / 2)
+    // gobra-note[permission]: invariant !(offset == 0) ==> acc(wg.WaitGroupStarted(), 1 / 2)
+    // gobra-note[sequence]: invariant forall i int :: offset <= i && i < len(s) ==> s[i] == s0[i]
+    // gobra-note[sequence]: invariant offset != len(s) ==> offset == len(seqs) * workRange
+    // gobra-note[sequence]: invariant offset == len(s) ==> len(seqs) > 0
+    // gobra-note[sequence]: invariant offset == len(s) ==> len(s) == (len(seqs) - 1) * workRange + len(seqs[len(seqs) - 1])
+    // gobra-note[quantifier]: invariant forall i int :: 0 <= i && i < len(seqs) - ((offset == len(s) ? 1 : 0)) ==> len(seqs[i]) == workRange
+    // gobra-note[quantifier]: invariant forall i int, j int :: 0 <= i && i < len(seqs) && 0 <= j && j < len(seqs[i]) ==> seqs[i][j] == s0[i * workRange + j]
+    // gobra-note[sequence]: invariant len(pseqs) == len(seqs)
+    // gobra-note[quantifier]: invariant forall i int :: 0 <= i && i < len(pseqs) ==> pseqs[i] == replacedPerm{seqs[i], s[i * workRange:i * workRange + len(seqs[i])], x, y}
+    // gobra-note[permission]: invariant forall i int :: 0 <= i && i < len(pseqs) ==> wg.TokenById(pseqs[i], i)
+    // gobra[address]: assert forall i int :: 0 <= i && i < len(s) ==> &section[i] == &s[i + offset]
+    // gobra[sequence]: s1 := toSeq(section)
+    // gobra[predicate value]: wpr := replacedPerm{s1,section,x,y}
+    // gobra[permission]: wg.Start(1/2,PredTrue{})
+    // gobra[permission]: wg.GenerateTokenAndDebt(wpr)
+    // gobra[predicate]: fold wg.TokenById(wpr,len(pseqs))
+    // gobra[sequence]: seqs = seqs ++ seq[seq[int]]{ s1 }
+    // gobra[sequence]: pseqs = pseqs ++ seq[pred()] { wpr }
+    // gobra[permission]: fold: (&wg).UnitDebt(replacedPerm{toSeq(section), section, x, y})
+    // gobra[permission]: wg.SetWaitMode(1/2,1/2)
+    // gobra-note[sequence]: invariant 0 <= i && i <= len(seqs) invariant forall j int :: i <= j && j < len(seqs) ==> sync.InjEval(pseqs[j],j) invariant forall j int :: 0 <= j && j < (i == len(seqs) ? len(s) : i * workRange) ==> acc(&s[j]) && s[j] == (s0[j] == x ? y : s0[j]) decreases len(pseqs) - i for i := 0; i != len(pseqs); i++ { unfold sync.InjEval(pseqs[i],i) down := i * workRange up := down + len(seqs[i]) s1 := s[down:up] unfold replacedPerm{seqs[i],s1,x,y}() assert forall j int :: {&s[j]} down <= j && j < up ==> &s[j] == &s1[j-down] }
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

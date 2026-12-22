@@ -1,0 +1,22 @@
+// Ported from the Gobra test regressions/features/integers/bitwise-operators-const-simple1.gobra.
+
+package integers
+
+func testAnd() {}
+
+func testOr() {}
+
+func testXor() {}
+
+func testBc() {}
+
+func testSl() {}
+
+func testRightShift() {}
+
+func testNeg() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

@@ -1,0 +1,6 @@
+// Ported from the Gobra test regressions/issues/windows-line-ending/000225.gobra.
+
+package main
+
+// Assumed: the Gobra test gives this function no checked body.
+func f() {}

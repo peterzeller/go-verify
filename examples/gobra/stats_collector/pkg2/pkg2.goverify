@@ -1,0 +1,35 @@
+// Ported from the Gobra test stats_collector/pkg2/pkg2.gobra.
+// Go only lets other packages use exported names, so width, height, radius are capitalized here.
+
+package pkg2
+
+// gobra-note[predicate]: pred (r *Rect) mem() { acc(r, 1/2) }
+// gobra[implementation proof]: (*Rect) implements pkg1.Shape { pure (r *Rect) Size() bool { return unfolding r.mem() in r.Size() } (r *Rect) Area() (ret int) { unfold r.mem() ret = r.Area() fold r.mem() } }
+// gobra-note[predicate]: pred (c *Circle) mem() { acc(c, 1/2) }
+// gobra[implementation proof]: (*Circle) implements pkg1.Shape { pure (c *Circle) Size() bool { return unfolding c.mem() in c.Size() } (c *Circle) Area() (ret int) { unfold c.mem() ret = c.Area() fold c.mem() } }
+
+func (r *Rect) Size() bool {
+    borrows read(r)
+    requires r != nil
+    ensures result == (r.Width > 0 && r.Height > 0)
+}
+
+func (r *Rect) Area() (ret int) {
+    borrows read(r)
+    requires r != nil
+    requires (r.Width > 0 && r.Height > 0)
+    ensures ret > 0
+}
+
+func (c *Circle) Size() bool {
+    borrows read(c)
+    requires c != nil
+    ensures result == (c.Radius > 0)
+}
+
+func (c *Circle) Area() (ret int) {
+    borrows read(c)
+    requires c != nil
+    requires (c.Radius > 0)
+    ensures ret > 0
+}

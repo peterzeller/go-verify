@@ -1,0 +1,23 @@
+// Ported from the Gobra test regressions/features/slices/slice-index-simple1.gobra.
+
+package pkg
+
+func test1(s []int) {
+    // gobra[permission]: requires acc(&s[0])
+}
+
+func test2(s []int) {
+    borrows write(s[:cap(s)])
+    requires len(s) == 2
+}
+
+func test3(s [][]int) {
+    requires s[0][0] == 42
+    // gobra[permission]: requires acc(&s[0])
+    // gobra[permission]: requires acc(&s[0][0])
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

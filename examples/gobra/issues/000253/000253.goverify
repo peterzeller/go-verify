@@ -1,0 +1,9 @@
+// Ported from the Gobra test regressions/issues/000253.gobra.
+
+package issue253
+
+// gobra[signature: interface]: a contract cannot name this function or one of its types yet.
+// func structTestOut() (res interface{}) {
+//     // gobra[dynamic type]: ensures typeOf(res) == type[pair]
+//     // gobra[dynamic type]: ensures res.(pair) == pair{1, 2}
+// }

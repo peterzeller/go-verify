@@ -1,0 +1,47 @@
+// Ported from the Gobra test regressions/features/ghost_pointer/ghost-array-range-simple01.gobra.
+
+package GhostArrayRangeSimple01
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func GhostFunc() (x [2]*int) {
+//     // gobra[permission]: ensures acc(x[0])
+//     // gobra[permission]: ensures acc(x[1])
+// }
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func GhostRangeOverActualPts(p [2]*int) {
+//     loop 1 {
+//         invariant 0 <= completed
+//     }
+//     // gobra[permission]: requires acc(p[0])
+//     // gobra[permission]: requires acc(p[1])
+//     // gobra-note[permission]: invariant acc(p[0])
+//     // gobra-note[permission]: invariant acc(p[1])
+//     // gobra-note[array]: invariant i <= len(p)
+// }
+
+func GhostRangeOverGhostPts() {
+    loop 1 {
+        invariant 0 <= completed
+    }
+    // gobra-note[permission]: invariant acc(x[0])
+    // gobra-note[permission]: invariant acc(x[1])
+    // gobra-note[array]: invariant i <= len(x)
+}
+
+func GhostRangeOverGhostPtrToInts() {
+    loop 1 {
+        invariant true
+    }
+}
+
+func ActualRangeOverPtrToInts() {
+    loop 1 {
+        invariant true
+    }
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

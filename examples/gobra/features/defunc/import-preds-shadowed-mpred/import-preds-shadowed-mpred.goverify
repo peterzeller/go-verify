@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/features/defunc/import-preds-shadowed-mpred.gobra.
+// Go only lets other packages use exported names, so x is capitalized here.
+
+package pkg
+
+import "github.com/peterzeller/go-verify/examples/gobra/features/defunc/includes/shadowed_mpred"
+
+func makeT() (res shadowed_mpred.T) {
+    ensures res.X == 42
+}

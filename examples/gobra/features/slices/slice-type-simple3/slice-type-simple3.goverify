@@ -1,0 +1,15 @@
+// Ported from the Gobra test regressions/features/slices/slice-type-simple3.gobra.
+
+package pkg
+
+func foo(s []int, t []int) {
+    // gobra[slice identity]: requires s === t
+}
+
+func bar1(c1 Comp, c2 Comp) bool {
+    requires c1 == c2
+}
+
+func bar2(c1 Comp, c2 Comp) bool {
+    requires c1 != c2
+}

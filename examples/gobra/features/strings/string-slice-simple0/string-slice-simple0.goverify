@@ -1,0 +1,22 @@
+// Ported from the Gobra test regressions/features/strings/string-slice-simple0.gobra.
+
+package main
+
+func test1() {}
+
+func test2() {
+    assumes f
+}
+
+// Assumed: the Gobra test gives this function no checked body.
+func f() (res int) {
+    ensures 0 <= res
+    ensures res < 5
+}
+
+func test3() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

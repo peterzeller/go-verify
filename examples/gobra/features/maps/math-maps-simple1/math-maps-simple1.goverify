@@ -1,0 +1,43 @@
+// Ported from the Gobra test regressions/features/maps/math-maps-simple1.gobra.
+
+package mathmaps
+
+func test1() {
+    // gobra[dictionary]: m1 := dict[string]int{ "hello": 5, "bye": 3 }
+    // gobra[dictionary]: assert m1["hello"] == 5
+    // gobra[dictionary]: assert m1["bye"] == 3
+    // gobra[sequence]: m2 := m1["hello" = 1, "m" = 1]
+    // gobra[sequence]: assert m2["bye"] == 3
+    // gobra[sequence]: assert m2["hello"] == 1
+    // gobra[sequence]: assert m2["m"] == 1
+    // gobra[sequence]: assert len(m2) == 3
+    // gobra[dictionary]: assert len(dict[int][int]{}) == 0
+    // gobra[set]: assert len(domain(m2)) == 3
+    // gobra[set]: assert !("Y" elem domain(m2))
+    // gobra[set]: assert 5 elem range(m1)
+    // gobra[dictionary]: m1["Y"] = 1
+    // gobra[dictionary]: assert m1["Y"] == 1
+    // gobra[dictionary]: assert m1 != m2
+}
+
+func test2(m map[int]int) {
+    borrows write(m)
+    // gobra[set]: requires 5 elem domain(m)
+    // gobra[set]: requires !(8 elem domain(m))
+    // gobra[dictionary]: y = dict(m)
+    // gobra[set]: assert 5 elem domain(y)
+    // gobra[set]: assert !(8 elem domain(m))
+}
+
+func test3() {
+    // gobra[dictionary]: m := dict[int]int{ 1: 5 }
+    // gobra[dictionary]: v1, ok1 := m[1]
+    // gobra[dictionary]: assert ok1
+    // gobra[dictionary]: assert v1 == 5
+    // gobra[dictionary]: v2, ok2 := m[0]
+    // gobra[dictionary]: assert !ok2
+    // gobra[dictionary]: assert v2 == 0
+    // gobra[dictionary]: k, ok3 := m[k]
+    // gobra[dictionary]: assert ok3
+    // gobra[dictionary]: assert k == 5
+}

@@ -1,0 +1,24 @@
+// Ported from the Gobra test regressions/features/import/mpredicate_import/main.gobra.
+
+package main
+
+import b "github.com/peterzeller/go-verify/examples/gobra/features/import/mpredicate_import/bar"
+
+func foo() {
+    // gobra[predicate]: fold r.RectMem()
+    // gobra[predicate]: fold (*(b.Rectangle)).RectMem(&r)
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}
+
+// This contract is checked in features/import/mpredicate_import/bar.
+extern func (r *b.Rectangle) Area() (res int) {
+    borrows write(r)
+    requires r != nil
+    ensures res == (r.Width * r.Height)
+    ensures r.Width == old(r.Width)
+    ensures r.Height == old(r.Height)
+}

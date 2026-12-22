@@ -1,0 +1,48 @@
+// Ported from the Gobra test regressions/features/sequences/seq-update-simple1.gobra.
+
+package pkg
+
+func example1() {
+    // gobra-note[ghost parameter]: xs seq[bool]
+    // gobra[sequence]: requires 2 < len(xs)
+    // gobra[sequence]: ys := xs[2 = false]
+}
+
+func example2() {
+    // gobra-note[ghost parameter]: xs seq[bool]
+    // gobra-note[ghost result]: ys seq[bool]
+    // gobra[sequence]: requires len(xs) == 1
+    // gobra[sequence]: ensures ys == seq[bool]{true}
+    // gobra[sequence]: ys = xs[0 = true]
+}
+
+func example3() {
+    // gobra[sequence]: assert seq[int] { 2, 1}[1 = 42] == seq[int]{2, 42}
+    // gobra[sequence]: assert seq[int] { 2, 3, 4}[0 = 10][1 = 11][2 = 12] == seq[int]{10, 11, 12}
+    // gobra[sequence]: assert (seq[int] {} ++ seq[int] { 2})[0 = 42] == seq[int]{42}
+}
+
+func example4(x1 int, x2 int, v1 bool, v2 bool) {
+    requires 0 <= x1
+    requires x1 < x2
+    // gobra-note[ghost parameter]: xs seq[bool]
+    // gobra[sequence]: requires x2 < len(xs)
+    // gobra[sequence]: ensures xs[x1 = v1][x2 = v2] == xs[x2 = v2][x1 = v1]
+}
+
+func example5() {
+    // gobra[sequence]: assert seq[1..5][2 = 10] == seq[int]{1, 2, 10, 4}
+}
+
+func example6() {
+    // gobra[sequence]: assert seq[1..5][0 = 10, 1 = 20, 3 = 40, 2 = 30] == seq[int]{10, 20, 30, 40}
+    // gobra[sequence]: assert seq[1..5][0 = 10, 1 = 20][3 = 40, 2 = 30] == seq[1..5][0 = 10, 1 = 20, 3 = 40, 2 = 30]
+}
+
+func example7() {
+    // gobra[sequence]: assert seq[1..5][2 = 10, 2 = 20, 2 = 40, 2 = 80] == seq[int]{1, 2, 80, 4}
+}
+
+func example8() {
+    // gobra[sequence]: assert seq[1..5][1 = 20, 2 = 40, 1 = 60, 2 = 80] == seq[int]{1, 60, 80, 4}
+}

@@ -1,0 +1,8 @@
+// Ported from the Gobra test regressions/issues/000151.gobra.
+
+package main
+
+func changeI(g G, i int) {
+    borrows write(g)
+    requires g != nil
+}

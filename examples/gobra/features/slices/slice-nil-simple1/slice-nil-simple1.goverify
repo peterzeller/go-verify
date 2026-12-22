@@ -1,0 +1,25 @@
+// Ported from the Gobra test regressions/features/slices/slice-nil-simple1.gobra.
+
+package pkg
+
+func test1(s []int) {
+    requires s == nil
+}
+
+func test2() {}
+
+func test3() (s []int) {
+    ensures s == nil
+    ensures len(s) == 0
+}
+
+func test4() {}
+
+func test5(s []int) {
+    requires s == nil
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

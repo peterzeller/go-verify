@@ -1,0 +1,17 @@
+// Ported from the Gobra test regressions/issues/001061.gobra.
+
+package issue1061
+
+func appendOne(s []string, v string) []string {
+    borrows write(s)
+    ensures len(result) == len(s) + 1
+    ensures result[len(result) - 1] == v
+    // gobra[permission]: ensures acc(result)
+}
+
+func myCopy(s []string) []string {
+    borrows write(s)
+    ensures len(result) == len(s)
+    ensures forall i in indices(result) { result[i] == s[i] }
+    // gobra[permission]: ensures acc(result)
+}

@@ -1,0 +1,8 @@
+// Ported from the Gobra test same_package/pkg_init/byte/byte_spec.gobra.
+
+package byte
+
+// gobra-note[predicate]: pred StaticInv() { acc(&byteCache, _) && (forall j, k uint16 :: 0 <= j && j < k && k < 256 ==> byteCache[j] != byteCache[k]) && (forall i uint16 :: 0 <= i && i < 256 ==> acc(byteCache[i], _) && byteCache[i].value == (byte)(i-128)) }
+// gobra-note[predicate]: pred (b *Byte) Mem() { acc(b, _) }
+
+

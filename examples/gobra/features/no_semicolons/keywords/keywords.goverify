@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/features/no_semicolons/keywords.gobra.
+
+package pkg
+
+// gobra-note[interface contract]: decreases SetTruncated()
+
+// Assumed: the Gobra test gives this function no checked body.
+func foo() int {
+    ensures true
+}

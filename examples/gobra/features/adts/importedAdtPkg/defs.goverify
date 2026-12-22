@@ -1,0 +1,7 @@
+// Ported from the Gobra test regressions/features/adts/importedAdtPkg/defs.gobra.
+
+package defs
+
+// gobra[algebraic data type]: Tree adt { Leaf{ Value int } Node{ Left, Right Tree } }
+
+

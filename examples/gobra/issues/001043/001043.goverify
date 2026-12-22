@@ -1,0 +1,21 @@
+// Ported from the Gobra test regressions/issues/001043.gobra.
+
+package issue001043
+
+// gobra[predicate]: pred P()
+// gobra[predicate]: pred Q(x int)
+// gobra-note[predicate]: pred R(x int) { true }
+
+func test() {
+    // gobra[permission]: requires P()
+    // gobra[magic wand]: ensures P() --* P()
+    // gobra[magic wand]: package P() --* P() {}
+    // gobra[magic wand]: package (P() --* P()) {}
+}
+
+func testPartiallyAppliedPredicate() {
+    // gobra[permission]: requires Q{_}(42)
+    // gobra[permission]: ensures Q{_}(42)
+    // gobra[magic wand]: package R{42}() --* Q{_}(42) {}
+    // gobra[magic wand]: apply R{42}() --* Q{_}(42)
+}

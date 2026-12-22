@@ -1,0 +1,29 @@
+// Ported from the Gobra test regressions/features/import/method_import/main2.gobra.
+
+package main
+
+import b "github.com/peterzeller/go-verify/examples/gobra/features/import/method_import/bar2"
+
+func foo() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}
+
+// This contract is checked in features/import/method_import/bar2.
+extern func b.CreateRectangle() (res *b.Rectangle) {
+    ensures res.Width == 2
+    ensures res.Height == 5
+    // gobra-note[permission]: ensures acc(&res.Width)
+    // gobra-note[permission]: ensures acc(&res.Height)
+}
+
+// This contract is checked in features/import/method_import/bar2.
+extern func (r *b.Rectangle) Area() (res int) {
+    borrows write(r)
+    requires r != nil
+    ensures res == r.Width * r.Height
+    ensures old(r.Width) == r.Width
+    ensures old(r.Height) == r.Height
+}

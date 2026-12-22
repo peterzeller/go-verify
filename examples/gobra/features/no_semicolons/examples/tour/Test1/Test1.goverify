@@ -1,0 +1,26 @@
+// Ported from the Gobra test regressions/features/no_semicolons/examples/tour/Test1.gobra.
+
+package trivial
+
+func max(x int, y int) (r int) {
+    ensures x <= r
+    ensures y <= r
+    ensures r == x || r == y
+}
+
+func sort(x int, y int) (s int, l int) {
+    ensures s <= l
+    ensures s == x || s == y
+    ensures l == x || l == y
+}
+
+func client1() {}
+
+// gobra[signature: init function]: a contract cannot name this function or one of its types yet.
+// func init() {
+// }
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

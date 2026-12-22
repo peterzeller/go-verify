@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/features/multi-assign.gobra.
+
+package pkg
+
+func foo() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

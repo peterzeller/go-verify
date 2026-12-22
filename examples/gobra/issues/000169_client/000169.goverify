@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/issues/000169.gobra.
+
+package pkg
+
+import "github.com/peterzeller/go-verify/examples/gobra/issues/000169/pkg2"
+
+// Assumed: the Gobra test gives this function no checked body.
+func f(t *pkg2.T, y int) int {
+    // gobra[pure function]: requires t.mpred(y)
+}

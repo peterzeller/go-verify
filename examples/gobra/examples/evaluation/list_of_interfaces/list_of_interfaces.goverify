@@ -1,0 +1,44 @@
+// Ported from the Gobra test regressions/examples/evaluation/list_of_interfaces.gobra.
+
+package list
+
+// gobra[predicate]: pred list(ptr *node) { acc(&ptr.value) && isComparable(ptr.value) && acc(&ptr.next) && (ptr.next != nil ==> list(ptr.next)) }
+
+func tail_reverse(ptr *node, rev *node) (res *node) {
+    ensures ptr == nil implies res == rev
+    ensures ptr != nil implies res != nil
+    // gobra[permission]: requires ptr != nil ==> list(ptr)
+    // gobra[permission]: requires rev != nil ==> list(rev)
+    // gobra[permission]: ensures res != nil ==> list(res)
+    // gobra[predicate]: fold list(tmp)
+}
+
+func reverse(ptr *node) (res *node) {
+    // gobra[permission]: requires list(ptr)
+    // gobra[permission]: ensures list(res)
+}
+
+// gobra[signature: interface]: a contract cannot name this function or one of its types yet.
+// func contains(ptr *node, value interface{}) bool {
+//     // gobra[permission]: requires list(ptr)
+//     // gobra[recursive pure function]: pure body: return ptr.value == value || (ptr.next != nil && contains(ptr.next, value))
+// }
+
+// gobra[signature: interface]: a contract cannot name this function or one of its types yet.
+// func insert(ptr *node, value interface{}) (idx int) {
+//     ensures idx >= 0
+//     // gobra[permission]: requires list(ptr)
+//     // gobra[comparability]: requires isComparable(value)
+//     // gobra[permission]: ensures list(ptr)
+//     // gobra[recursive pure function]: ensures contains(ptr, value)
+//     // gobra[predicate]: fold list(newNode)
+//     // gobra[predicate]: fold list(ptr)
+// }
+
+// gobra[signature: interface]: a contract cannot name this function or one of its types yet.
+// func removeAllOccurrances(ptr *node, value interface{}) (rPtr *node) {
+//     // gobra[permission]: requires list(ptr)
+//     // gobra[permission]: ensures rPtr != nil ==> list(rPtr)
+//     // gobra[recursive pure function]: ensures rPtr != nil ==> !contains(rPtr, value)
+//     // gobra[predicate]: fold list(ptr)
+// }

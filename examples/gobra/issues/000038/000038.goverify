@@ -1,0 +1,7 @@
+// Ported from the Gobra test regressions/issues/000038.gobra.
+
+package main
+
+func CreateRectangle() (res Rectangle) {}
+
+func main() {}

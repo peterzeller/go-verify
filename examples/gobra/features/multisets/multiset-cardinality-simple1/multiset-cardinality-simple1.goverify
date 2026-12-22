@@ -1,0 +1,27 @@
+// Ported from the Gobra test regressions/features/multisets/multiset-cardinality-simple1.gobra.
+
+package pkg
+
+func example1() (n int) {
+    // gobra-note[ghost parameter]: m mset[int]
+    // gobra[multiset]: n = len(m)
+}
+
+func example2() {
+    // gobra-note[ghost parameter]: m1 mset[int]
+    // gobra-note[ghost parameter]: m2 mset[int]
+    // gobra[multiset]: n := len(m1 union m2)
+}
+
+func example3() {
+    // gobra[multiset]: assert len(mset[int]{1, 2, 2}) == 3
+    // gobra[multiset]: assert len(mset[int]{1, 2, 2}) == len(mset[int]{2, 2, 3})
+    // gobra[multiset]: assert len(mset[int]{1, 2, 2}) != len(set[int]{1, 2, 2})
+    // gobra[multiset]: assert len(mset[int]{1, 2} union mset[int]{2, 3}) == 4
+}
+
+func example4() {
+    // gobra-note[ghost parameter]: m1 mset[int]
+    // gobra-note[ghost parameter]: m2 mset[int]
+    // gobra[multiset]: ensures len(m1 union m2) == len(m1) + len(m2)
+}

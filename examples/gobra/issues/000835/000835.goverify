@@ -1,0 +1,16 @@
+// Ported from the Gobra test regressions/issues/000835.gobra.
+
+package issue000835
+
+func test0() {
+    // gobra[permission]: assert acc(&v3[0])
+    // gobra[hyperproperty]: assert low(v3[0])
+    // gobra[permission]: assert acc(&v3[1])
+    // gobra[hyperproperty]: assert low(v3[1])
+    // gobra[quantifier]: assert forall i int :: 0 <= i && i < 2 ==> low(v3[i])
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

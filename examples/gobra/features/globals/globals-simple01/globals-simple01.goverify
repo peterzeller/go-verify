@@ -1,0 +1,31 @@
+// Ported from the Gobra test regressions/features/globals/globals-simple01.gobra.
+
+package pkg
+
+// gobra[package invariant]: pkgInvariant acc(&A) && acc(&B) && acc(&C, 1/2)
+
+// Assumed: the Gobra test gives this function no checked body.
+func f() (r0 int, r1 bool) {}
+
+// Assumed: the Gobra test gives this function no checked body.
+// gobra[signature: interface]: a contract cannot name this function or one of its types yet.
+// func g() interface{} {
+// }
+
+func testRead() {
+    // gobra[permission]: requires acc(&A, 1 / 2)
+    // gobra[global variable]: requires A == 1
+    // gobra[permission]: ensures acc(&A, 1 / 2)
+}
+
+func testWrite() {
+    // gobra[permission]: requires acc(&C)
+    // gobra[global variable]: requires C
+}
+
+func tesVarHiding() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

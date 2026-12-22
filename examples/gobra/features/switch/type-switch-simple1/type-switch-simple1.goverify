@@ -1,0 +1,34 @@
+// Ported from the Gobra test regressions/features/switch/type-switch-simple1.gobra.
+
+package test
+
+// Assumed: the Gobra test gives this function no checked body.
+func doInt(i int) (r int) {
+    ensures r > 0
+}
+
+// Assumed: the Gobra test gives this function no checked body.
+func do() {}
+
+// gobra[signature: interface]: a contract cannot name this function or one of its types yet.
+// func f(x interface{}) {
+//     assumes do
+//     assumes doInt
+// }
+
+func g() {}
+
+func h() {}
+
+func l() {}
+
+func (t T) m() {}
+
+// gobra[signature: interface]: a contract cannot name this function or one of its types yet.
+// func k(i interface { m() }) {
+// }
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

@@ -1,0 +1,7 @@
+// Ported from the Gobra test regressions/issues/000351/pkg/f.gobra.
+
+package pkg
+
+// gobra[predicate]: pred (m* M) Mem()
+
+

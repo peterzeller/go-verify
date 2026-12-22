@@ -1,0 +1,21 @@
+// Ported from the Gobra test regressions/examples/tutorial-examples/external-interface/counterImpl/counterImpl.gobra.
+// Go only lets other packages use exported names, so counter, hasNext, next, f, max are capitalized here.
+
+package counterImpl
+
+func (x *Counter) HasNext() (res bool) {
+    borrows read(x)
+    requires x != nil
+    ensures res == (x.F < x.Max)
+    ensures res == (x.F < x.Max)
+}
+
+// gobra[signature: interface]: a contract cannot name this function or one of its types yet.
+// func (x *Counter) Next() (y interface{}) {
+//     borrows write(x)
+//     requires x != nil
+//     requires (x.F < x.Max)
+//     ensures x.F == old(x.F) + 1
+//     // gobra[dynamic type]: ensures typeOf(y) == type[int]
+//     // gobra[dynamic type]: ensures y.(int) == old(x.F)
+// }

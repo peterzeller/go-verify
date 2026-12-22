@@ -1,0 +1,38 @@
+// Ported from the Gobra test regressions/features/no_semicolons/examples/tour/Test3.gobra.
+
+package trivial
+
+func assign(p *int, v int) {
+    borrows write(p)
+    requires p != nil
+    // gobra[pointer dereference]: ensures *p == v
+}
+
+func pointer1() {}
+
+func pointer2() {}
+
+func swap(p *int, q *int) {
+    borrows write(p)
+    requires p != nil
+    requires q != nil
+    // gobra[second writable parameter]: borrows write(q)
+    // gobra[pointer dereference]: ensures *p == old(*q)
+    // gobra[pointer dereference]: ensures *q == old(*p)
+}
+
+func pointer3() {}
+
+func mirror() {}
+
+func Origin() (r *Point) {
+    ensures r.x == 0
+    ensures r.y == 0
+    // gobra[permission]: ensures acc(&r.x)
+    // gobra[permission]: ensures acc(&r.y)
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

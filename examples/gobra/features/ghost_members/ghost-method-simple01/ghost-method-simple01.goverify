@@ -1,0 +1,15 @@
+// Ported from the Gobra test regressions/features/ghost_members/ghost-method-simple01.gobra.
+
+package ghostmethodsimple01
+
+func (a ActualStruct) ActualMethodForNonPointerReceiver() int {}
+
+func (a *ActualStruct) ActualMethodForPointerReceiver() int {}
+
+func (a ActualStruct) GhostMethodForNonPointerReceiver() int {}
+
+func (a *ActualStruct) GhostMethodForPointerReceiver() int {}
+
+func (a GhostStruct) GhostMethodForNonPointerReceiver() int {}
+
+func (a *GhostStruct) GhostMethodForPointerReceiver() int {}

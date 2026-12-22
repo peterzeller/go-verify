@@ -1,0 +1,22 @@
+// Ported from the Gobra test regressions/features/termination/termination-import-members/main.gobra.
+// Go only lets other packages use exported names, so pure_foo_function, pure_foo_method, foo_function, foo_method are capitalized here.
+
+package termination
+
+import f "github.com/peterzeller/go-verify/examples/gobra/features/termination/termination-import-members/foo"
+
+func test() {}
+
+// This contract is checked in features/termination/termination-import-members/foo.
+extern func f.Pure_foo_function() bool {
+}
+
+// This contract is checked in features/termination/termination-import-members/foo.
+extern func (foo f.Foo) Pure_foo_method() bool {
+}
+
+// This contract is checked in features/termination/termination-import-members/foo.
+extern func f.Foo_function() bool {}
+
+// This contract is checked in features/termination/termination-import-members/foo.
+extern func (foo f.Foo) Foo_method() bool {}

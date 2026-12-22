@@ -1,0 +1,42 @@
+// Ported from the Gobra test regressions/features/quantifiers/trigger-simple1.gobra.
+
+package pkg
+
+func example1() {
+    // gobra[quantifier]: requires forall x int :: 0 < x
+    // gobra[quantifier]: requires exists x int :: 0 < x
+}
+
+func example2() {
+    // gobra[quantifier]: requires forall c Cell :: 0 < c.val
+    // gobra[quantifier]: requires exists c Cell :: 0 < c.val
+}
+
+// Assumed: the Gobra test gives this function no checked body.
+func f(n int) int {}
+
+func example3() {
+    // gobra[quantifier]: requires forall x int :: 0 < x
+    // gobra[quantifier]: requires exists x int :: 0 < x
+}
+
+func example4() {
+    // gobra[quantifier]: requires forall x int :: 0 < x
+    // gobra[quantifier]: requires exists x int :: 0 < x
+}
+
+// Assumed: the Gobra test gives this function no checked body.
+func g(c Cell) int {}
+
+func example5() {
+    // gobra[quantifier]: requires forall c Cell :: 0 < c.val
+    // gobra[quantifier]: requires exists c Cell :: 0 < c.val
+}
+
+func example6() {
+    // gobra[permission]: requires forall c *Cell :: acc(&c.val)
+}
+
+func example7() {
+    // gobra[permission]: requires forall c *Cell :: acc(&c.val)
+}

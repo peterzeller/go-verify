@@ -1,0 +1,22 @@
+// Ported from the Gobra test regressions/features/defunc/mutex1.gobra.
+
+package pkg
+
+import "sync"
+
+// gobra-note[predicate]: pred mutexInvariant(x *int) { acc(x) }
+
+func foo(pmutex *sync.Mutex, x *int) {
+    // gobra[permission]: requires acc(pmutex.LockP(), _)
+    // gobra[predicate value]: requires pmutex.LockInv() == mutexInvariant{x}
+    // gobra[permission]: ensures acc(pmutex.LockP(), _)
+    // gobra[predicate value]: ensures pmutex.LockInv() == mutexInvariant{x}
+}
+
+func ex1() {
+    // gobra[permission]: pmutex.SetInv(mutexInvariant{px})
+}
+
+func ex2() {
+    // gobra[permission]: pmutex.SetInv(mutexInvariant{px})
+}

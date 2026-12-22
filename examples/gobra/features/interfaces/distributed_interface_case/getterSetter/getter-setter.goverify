@@ -1,0 +1,9 @@
+// Ported from the Gobra test regressions/features/interfaces/distributed_interface_case/getterSetter/getter-setter.gobra.
+
+package getterSetter
+
+// gobra[interface contract]: pred mem()
+// gobra[interface contract]: requires mem() decreases pure GetVal() int
+// gobra[interface contract]: requires mem() ensures mem() && GetVal() == v SetVal(v int)
+
+

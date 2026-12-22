@@ -1,0 +1,22 @@
+// Ported from the Gobra test regressions/features/defunc/import-preds-shadowed.gobra.
+// Go only lets other packages use exported names, so x is capitalized here.
+
+package pkg
+
+import "github.com/peterzeller/go-verify/examples/gobra/features/defunc/includes/shadowed"
+
+// gobra-note[predicate]: pred Foo(i int) { i == i }
+
+func makeFoo() (res shadowed.Foo) {
+    ensures res.X == 42
+}
+
+// Assumed: the Gobra test gives this function no checked body.
+func usesImportedPred() {
+    // gobra[permission]: requires shadowed.Bar{1}()
+}
+
+// Assumed: the Gobra test gives this function no checked body.
+func usesLocalPred() {
+    // gobra[permission]: requires Foo{1}()
+}

@@ -1,0 +1,8 @@
+// Ported from the Gobra test regressions/issues/000401.gobra.
+
+package pkg
+
+func f(s S) int {
+    ensures result == s.m[0]
+    // gobra[permission]: requires acc(s.m)
+}

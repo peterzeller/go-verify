@@ -1,0 +1,12 @@
+// Ported from the Gobra test regressions/issues/000042-2.gobra.
+
+package main
+
+func (s *Base) IncPath() int {}
+
+func foo() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

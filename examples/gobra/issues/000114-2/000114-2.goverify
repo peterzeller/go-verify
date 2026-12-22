@@ -1,0 +1,18 @@
+// Ported from the Gobra test regressions/issues/000114-2.gobra.
+
+package pkg
+
+// gobra-note[predicate]: pred cooMem(self *coordinate) { acc(&self.x) && acc(&self.y) && acc(&self.val) }
+
+func (self *coordinate) value() int {
+    borrows read(self)
+    requires self != nil
+    ensures result == self.val
+}
+
+func client() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

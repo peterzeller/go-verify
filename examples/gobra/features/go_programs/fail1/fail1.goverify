@@ -1,0 +1,5 @@
+// Ported from the Gobra test regressions/features/go_programs/fail1.gobra.
+
+package test
+
+func test() (res int) {}

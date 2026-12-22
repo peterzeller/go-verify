@@ -1,0 +1,30 @@
+// Ported from the Gobra test regressions/features/asserting/asserting-simple.gobra.
+
+package pkg
+
+pure identity_(x int) int {
+    return x
+}
+
+func identity(x int) (res int) {
+    ensures res == x
+    ensures res == identity_(x)
+}
+
+func simple() {}
+
+pure nested_(x int) int {
+    return x
+}
+
+func nested(x int) (res int) {
+    requires 0 <= x
+    requires x < 10
+    ensures res == x
+    ensures res == nested_(x)
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

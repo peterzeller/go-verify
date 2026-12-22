@@ -1,0 +1,13 @@
+// Ported from the Gobra test regressions/features/hyper_properties/rel-simple01.gobra.
+
+package relsimple01
+
+func foo(i int) (res int) {
+    // gobra[hyperproperty]: requires rel(i, 0) == rel(i, 1)
+    // gobra[hyperproperty]: ensures low(res)
+}
+
+func bar(i int) (res int) {
+    // gobra[hyperproperty]: requires rel(i, 0) < rel(i, 1)
+    // gobra[hyperproperty]: ensures rel(res, 0) < rel(res, 1)
+}

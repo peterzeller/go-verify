@@ -1,0 +1,7 @@
+// Ported from the Gobra test regressions/issues/000308.gobra.
+
+package main
+
+// gobra[predicate]: pred (t T)n()
+
+

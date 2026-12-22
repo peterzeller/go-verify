@@ -1,0 +1,14 @@
+// Ported from the Gobra test regressions/examples/tutorial-examples/total-correctness.gobra.
+
+package tutorial
+
+func sum(n int) (sum int) {
+    requires 0 <= n
+    ensures sum == n * (n + 1) / 2
+    loop 1 {
+        invariant 0 <= i
+        invariant i <= n + 1
+        invariant sum == i * (i - 1) / 2
+        decreases mathInt(n) - mathInt(i)
+    }
+}

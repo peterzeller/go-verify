@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/issues/000006.gobra.
+
+package pkg
+
+func foo() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

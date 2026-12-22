@@ -1,0 +1,8 @@
+// Ported from the Gobra test regressions/features/slices/slice-cap-simple2.gobra.
+
+package pkg
+
+// Assumed: the Gobra test gives this function no checked body.
+func foo(x IP) bool {
+    requires len(x) <= cap(x)
+}

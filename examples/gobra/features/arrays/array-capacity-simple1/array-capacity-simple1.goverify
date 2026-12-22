@@ -1,0 +1,38 @@
+// Ported from the Gobra test regressions/features/arrays/array-capacity-simple1.gobra.
+
+package pkg
+
+func test1() {}
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func test2(a [12]int) {
+// }
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func test3(a [12]int) {
+//     // gobra[array]: requires cap(a) == 14
+// }
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func test4(a [12]int) {
+// }
+
+func test5() {}
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func test6(a [12]int) {
+// }
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func test7(a [12]int) {
+//     // gobra[array]: requires cap(a) == 14
+// }
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func test8(a [12]int) {
+// }
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

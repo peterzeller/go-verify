@@ -1,0 +1,12 @@
+// Ported from the Gobra test regressions/features/preserves/preserves-simple.gobra.
+
+package pkg
+
+func main() {
+    // gobra[permission]: assert acc(pair)
+}
+
+func increase(x *pair) {
+    borrows write(x)
+    requires x != nil
+}

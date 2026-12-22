@@ -1,0 +1,20 @@
+// Ported from the Gobra test regressions/issues/000519.gobra.
+
+package main
+
+// gobra[interface contract]: pred Mem()
+// gobra[interface contract]: requires Mem() decreases pure Value() int
+// gobra[interface contract]: ensures i != nil ensures i.Mem() ensures i.Value() == 0 Zero() (i I)
+// gobra-note[predicate]: pred (s *S) Mem() { acc(&s.value) }
+
+func (s *S) Value() int {
+    borrows read(s)
+    requires s != nil
+    ensures result == s.value
+}
+
+func (s *S) Zero() (i I) {
+    ensures i != nil
+    // gobra[permission]: ensures i.Mem()
+    // gobra[pure function]: ensures i.Value() == 0
+}

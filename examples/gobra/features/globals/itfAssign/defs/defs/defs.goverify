@@ -1,0 +1,7 @@
+// Ported from the Gobra test regressions/features/globals/itfAssign/defs/defs.gobra.
+
+package defs
+
+// gobra-note[interface contract]: decreases F()
+
+

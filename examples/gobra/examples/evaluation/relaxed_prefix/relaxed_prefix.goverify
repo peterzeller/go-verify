@@ -1,0 +1,40 @@
+// Ported from the Gobra test regressions/examples/evaluation/relaxed_prefix.gobra.
+
+package pkg
+
+// gobra[ghost function]: requires forall i int :: 0 <= i && i < len(s) ==> acc(&s[i]) ensures len(s) == len(xs) ensures forall i int :: 0 <= i && i < len(s) ==> s[i] == xs[i] decreases pure func toseq (s []int) (xs seq[int])
+
+func is_relaxed_prefix(pat []int, s []int) (res bool, pivot int) {
+    borrows write(pat)
+    requires len(pat) <= len(s) + 1
+    ensures pivot == -1 || ((0 <= pivot && pivot <= len(s)) && pivot < len(pat))
+    ensures pivot == -1 implies len(pat) <= len(s)
+    ensures !res implies pivot != -1
+    ensures (res && pivot != -1) && pivot < len(s) implies pat[pivot] != s[pivot]
+    loop 1 {
+        invariant 0 <= i
+        invariant i <= len(pat)
+        invariant i <= len(s)
+        invariant shift == 0 || shift == 1
+        invariant i == 0 implies shift == 0
+        invariant shift == 1 implies 0 < i
+        invariant !res implies shift == 1
+        invariant !res implies 1 < i
+        invariant shift == 0 implies forall k in indices(pat) { k < i implies pat[k] == s[k] }
+        invariant shift == 0 implies pivot == -1
+        invariant shift == 1 implies 0 <= pivot
+        invariant shift == 1 implies pivot < i
+        invariant shift == 1 implies forall k in indices(pat) { k < pivot implies pat[k] == s[k] }
+        invariant shift == 1 implies pat[pivot] != s[pivot]
+        invariant shift == 1 && res implies forall k in indices(pat) { pivot < k && k < i implies pat[k] == s[k - 1] }
+        invariant shift == 1 && !res implies forall k in indices(pat) { pivot < k && k < i - 1 implies pat[k] == s[k - 1] }
+        invariant shift == 1 && !res implies pat[i - 1] != s[i - 2]
+        decreases mathInt(len(s)) - mathInt(i)
+    }
+    // gobra[second writable parameter]: borrows write(s)
+    // gobra[sequence]: ensures res && pivot == -1 ==> toseq(pat) == (toseq(s))[:len(pat)]
+    // gobra[sequence]: ensures res && pivot != -1 ==> (toseq(pat))[:pivot] == (toseq(s))[:pivot]
+    // gobra[sequence]: ensures res && pivot != -1 ==> (toseq(pat))[pivot + 1:] == (toseq(s))[pivot:len(pat) - 1]
+    // gobra[sequence]: ensures toseq(pat) == (toseq(s))[:len(pat)] ==> res
+    // gobra[sequence]: ensures toseq(pat) == (toseq(s))[:len(pat)] ==> pivot == -1
+}

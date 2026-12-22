@@ -1,0 +1,13 @@
+// Ported from the Gobra test regressions/features/interfaces/embeddedInterfaces3.gobra.
+
+package pkg
+
+// gobra[interface contract]: requires acc(Mem(), 1/2) ensures acc(Mem(), 1/2) f() int
+// gobra[interface contract]: pred Mem()
+// gobra-note[predicate]: pred (x *test) Mem() { acc(x) }
+// gobra[implementation proof]: (*test) implements foo { (x *test) f() int { return x.f() } }
+
+func (x *test) f() (res int) {
+    borrows read(x)
+    requires x != nil
+}

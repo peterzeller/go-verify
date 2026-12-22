@@ -1,0 +1,9 @@
+// Ported from the Gobra test regressions/issues/000416/importedImplementationPkg/shape/shape.gobra.
+
+package shape
+
+// gobra[interface contract]: pred mem()
+// gobra[interface contract]: requires mem() decreases pure Size() bool
+// gobra[interface contract]: requires mem() ensures mem() Area() (ret int)
+
+

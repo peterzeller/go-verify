@@ -1,0 +1,70 @@
+// Ported from the Gobra test regressions/features/globals/scion/path/path.go.
+
+package path
+
+import "github.com/peterzeller/go-verify/examples/gobra/features/globals/scion/monotonicset"
+
+// gobra[package invariant]: friendPkg "../" PkgInv()
+// gobra[package invariant]: friendPkg "../" RegisteredTypes().DoesNotContain(1) && RegisteredTypes().DoesNotContain(2)
+// gobra-note[predicate]: pred PkgInv() { acc(&registeredPaths) && registeredKeys.Inv() && (forall i uint16 :: 0 <= i && i < maxPathType ==> registeredPaths[i].inUse == registeredKeys.FContains(i)) }
+
+func RegisteredTypes() monotonicset.BoundedMonotonicSet {
+    // gobra[global variable]: pure body: return registeredKeys
+}
+
+// gobra[signature: init function]: a contract cannot name this function or one of its types yet.
+// func init() {
+//     // gobra[permission]: fold: registeredKeys.Inv()
+//     // gobra[quantifier]: assert forall i uint16 :: 0 <= i && i < maxPathType ==> registeredPaths[i].inUse == registeredKeys.FContains(i)
+// }
+
+func RegisterPath(pathMeta Metadata) {
+    requires 0 <= pathMeta.Type
+    requires pathMeta.Type < 256
+    // gobra[permission]: requires acc(&registeredPaths)
+    // gobra[permission]: requires registeredKeys.Inv()
+    // gobra[pure function]: requires RegisteredTypes().DoesNotContain(uint16(pathMeta.Type))
+    // gobra[quantifier]: requires forall i uint16 :: 0 <= i && i < maxPathType ==> registeredPaths[i].inUse == registeredKeys.FContains(i)
+    // gobra[permission]: ensures acc(&registeredPaths)
+    // gobra[permission]: ensures registeredKeys.Inv()
+    // gobra[quantifier]: ensures forall i uint16 :: 0 <= i && i < maxPathType ==> registeredPaths[i].inUse == registeredKeys.FContains(i)
+    // gobra[pure function]: ensures RegisteredTypes().Contains(uint16(pathMeta.Type))
+    // gobra[ghost function]: RegisteredTypes().DoesNotContainsImpliesAbstractDoesNotContain(uint16(pathMeta.Type), 1/4)
+}
+
+func (t Type) String() string {
+    requires 0 <= t
+    requires t < 256
+    // gobra[permission]: requires acc(&registeredPaths, 1 / 512)
+    // gobra[permission]: requires registeredKeys.Inv()
+    // gobra[quantifier]: requires forall i uint16 :: 0 <= i && i < maxPathType ==> registeredPaths[i].inUse == registeredKeys.FContains(i)
+    // gobra[permission]: ensures acc(&registeredPaths, 1 / 512)
+    // gobra[permission]: ensures registeredKeys.Inv()
+    // gobra[quantifier]: ensures forall i uint16 :: 0 <= i && i < maxPathType ==> registeredPaths[i].inUse == registeredKeys.FContains(i)
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}
+
+// This contract is checked in features/globals/scion/monotonicset.
+extern func (b monotonicset.BoundedMonotonicSet) DoesNotContainImpliesNotFContains(i uint16) {
+    requires 0 <= i
+    requires i < 256
+    ensures 0 <= i
+    ensures i < 256
+    ensures 0 <= i
+    ensures i < 256
+    // gobra[permission]: requires forall i uint16 :: 0 <= i && i < 256 ==> acc(b.valuesMap[i], 1 / 2)
+    // gobra[permission]: requires acc(b.valuesMap[i], 1 / 4)
+    // gobra[quantifier]: requires forall i uint16 :: 0 <= i && i < 256 ==> i elem domain(b.valuesMap)
+    // gobra[set]: requires i elem domain(b.valuesMap)
+    // gobra[pointer dereference]: requires !(*b.valuesMap[i])
+    // gobra-note[quantifier]: ensures forall i uint16 :: 0 <= i && i < 256 ==> i elem domain(b.valuesMap)
+    // gobra-note[permission]: ensures forall i uint16 :: 0 <= i && i < 256 ==> acc(b.valuesMap[i], 1 / 2)
+    // gobra-note[set]: ensures i elem domain(b.valuesMap)
+    // gobra-note[permission]: ensures acc(b.valuesMap[i], 1 / 4)
+    // gobra-note[pointer dereference]: ensures !(*b.valuesMap[i])
+    // gobra-note[pointer dereference]: ensures !b.FContains(i)
+}

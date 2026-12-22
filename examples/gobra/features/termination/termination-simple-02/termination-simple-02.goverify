@@ -1,0 +1,27 @@
+// Ported from the Gobra test regressions/features/termination/termination-simple-02.gobra.
+
+package termination
+
+// gobra[interface contract]: requires n >= 0 decreases n factEven(n int) int
+// gobra[interface contract]: requires n >= 0 decreases n factOdd(n int) int
+// gobra[interface contract]: requires n >= 0 decreases n isEven(n int) bool
+// gobra[interface contract]: requires n >= 0 decreases n isOdd(n int) bool
+// gobra[implementation proof]: (InfiniteImpl) implements Infinite { (i InfiniteImpl) infinite(n int) int { return i.infinite(n) } }
+
+func (x FactEvenImpl) factEven(v int) int {
+    requires v >= 0
+}
+
+func (y FactOddImpl) factOdd(v int) int {
+    requires v >= 0
+}
+
+func (y IsEvenImpl) isEven(n int) bool {
+    requires n >= 0
+}
+
+func (y IsOddImpl) isOdd(n int) bool {
+    requires n >= 0
+}
+
+func (y InfiniteImpl) infinite(n int) int {}

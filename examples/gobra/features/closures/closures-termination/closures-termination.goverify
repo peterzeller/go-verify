@@ -1,0 +1,20 @@
+// Ported from the Gobra test regressions/features/closures/closures-termination.gobra.
+
+package closuresTermination
+
+func test1() {
+    // gobra[closure contract]: requires n >= 0 preserves acc(&c, 1/2) && c === factorial decreases n for factorial
+}
+
+func test2() {
+    // gobra[closure contract]: requires m >= 0 requires n >= 0 preserves acc(&c, 1/2) && c === ack ensures result >= 0 decreases m, n for ack
+}
+
+func test3() {
+    // gobra-note[closure contract]: decreases for facade
+    // gobra-note[closure contract]: decreases for compute
+}
+
+func test4() {
+    // gobra[closure contract]: requires 1 <= n preserves acc(&c, 1/2) && c === collatz decreases _ for collatz
+}

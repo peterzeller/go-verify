@@ -1,0 +1,18 @@
+// Ported from the Gobra test regressions/issues/000416/importedImplementationPkg/importedImplementationPkg.gobra.
+// Go only lets other packages use exported names, so width, height are capitalized here.
+
+package pkg
+
+// gobra-note[predicate]: pred (r *Rect) mem() { acc(r, 1/2) }
+// gobra[implementation proof]: (*Rect) implements shape.Shape { pure (r *Rect) Size() bool { return unfolding r.mem() in r.Size() } (r *Rect) Area() (ret int) { unfold r.mem() ret = r.Area() fold r.mem() } }
+
+func (r *Rect) Size() bool {
+    borrows read(r)
+    requires r != nil
+    ensures result == (r.Width >= 0 && r.Height >= 0)
+}
+
+func (r *Rect) Area() (ret int) {
+    borrows read(r)
+    requires r != nil
+}

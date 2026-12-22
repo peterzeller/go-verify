@@ -1,0 +1,12 @@
+// Ported from the Gobra test same_package/pkg_init/names_sequential/names/names_spec.gobra.
+
+package names
+
+// gobra-note[predicate]: pred NamesInv() { acc(&chrs) && len(chrs) == 131072 }
+
+
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

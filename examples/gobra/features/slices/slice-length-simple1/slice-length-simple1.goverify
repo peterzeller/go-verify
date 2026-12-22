@@ -1,0 +1,20 @@
+// Ported from the Gobra test regressions/features/slices/slice-length-simple1.gobra.
+
+package pkg
+
+func test1(s []int) {}
+
+func test2() {}
+
+func test3() (s []int) {
+    ensures len(s) == 0
+}
+
+func test4(s []int) {
+    requires 0 < len(s)
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

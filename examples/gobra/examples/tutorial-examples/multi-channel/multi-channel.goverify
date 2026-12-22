@@ -1,0 +1,77 @@
+// Ported from the Gobra test regressions/examples/tutorial-examples/multi-channel.gobra.
+
+package pkg
+
+// gobra-note[predicate]: pred answer(x int,y * int,r int) { acc(y) && *y == x + 1 && r == x * x }
+// gobra-note[predicate]: pred isQuery(q query) { acc(q.loc) && acc(q.ret.SendChannel(),_) && q.ret.SendGotPerm() == PredTrue{} && q.ret.SendGivenPerm() == answer{*q.loc,q.loc,_} }
+// gobra-note[predicate]: pred QueryHandler(c chan <- query) { acc(c.SendChannel(),_) && c.SendGotPerm() == PredTrue{} && c.SendGivenPerm() == isQuery{_} }
+// gobra-note[predicate]: pred ResultHandler(h <- chan int,x int,y * int) { acc(h.RecvChannel(),_) && h.RecvGivenPerm() == PredTrue{} && h.RecvGotPerm() == answer{x,y,_} }
+
+// gobra[signature: channel]: a contract cannot name this function or one of its types yet.
+// func slave(c <-chan query) {
+//     loop 1 {
+//         invariant true
+//         decreases 0 // The Gobra test states no usable measure.
+//     }
+//     // gobra[permission]: requires acc(c.RecvChannel(), _)
+//     // gobra[predicate value]: requires c.RecvGivenPerm() == PredTrue{}
+//     // gobra[predicate value]: requires c.RecvGotPerm() == isQuery{_}
+//     // gobra-note[permission]: invariant PredTrue{}()
+//     // gobra-note[permission]: invariant acc(c.RecvChannel(), _)
+//     // gobra-note[predicate value]: invariant c.RecvGivenPerm() == PredTrue{}
+//     // gobra-note[predicate value]: invariant c.RecvGotPerm() == isQuery{_}
+//     // gobra-note[permission]: invariant ok ==> isQuery{_}(q)
+// }
+
+// gobra[signature: channel]: a contract cannot name this function or one of its types yet.
+// func MakeQuery(c chan<- query, x *int) (handler <-chan int) {
+//     borrows write(x)
+//     requires x != nil
+//     // gobra[permission]: requires acc(c.SendChannel(), _)
+//     // gobra[predicate value]: requires c.SendGotPerm() == PredTrue{}
+//     // gobra[predicate value]: requires c.SendGivenPerm() == isQuery{_}
+//     // gobra[permission]: ensures acc(handler.RecvChannel(), _)
+//     // gobra[predicate value]: ensures handler.RecvGivenPerm() == PredTrue{}
+//     // gobra[predicate value]: ensures handler.RecvGotPerm() == answer{(old(*x)), x, _}
+//     // gobra[permission]: h0.Init(answer{*x,x,_},PredTrue{})
+//     // gobra[predicate value]: assert q.ret.SendGotPerm() == PredTrue{}
+//     // gobra[predicate value]: assert q.ret.SendGivenPerm() == answer{*q.loc, q.loc, _}
+//     // gobra[predicate value]: assert h0.RecvGivenPerm() == PredTrue{}
+//     // gobra[predicate value]: assert h0.RecvGotPerm() == answer{(old(*x)), x, _}
+// }
+
+// gobra[signature: channel]: a contract cannot name this function or one of its types yet.
+// func GetResult(handler <-chan int, x int, y *int) (r int) {
+//     ensures r == x * x
+//     // gobra[permission]: requires acc(handler.RecvChannel(), _)
+//     // gobra[predicate value]: requires handler.RecvGivenPerm() == PredTrue{}
+//     // gobra[predicate value]: requires handler.RecvGotPerm() == answer{x, y, _}
+//     // gobra[permission]: ensures acc(y)
+//     // gobra[pointer dereference]: ensures *y == x + 1
+//     // gobra[assume]: assume ok
+// }
+
+// gobra[signature: channel]: a contract cannot name this function or one of its types yet.
+// func MakeServer(k int) (c chan<- query) {
+//     requires k > 0
+//     loop 1 {
+//         invariant true
+//         decreases mathInt(k) - mathInt(i)
+//     }
+//     // gobra[permission]: ensures acc(c.SendChannel(), _)
+//     // gobra[predicate value]: ensures c.SendGotPerm() == PredTrue{}
+//     // gobra[predicate value]: ensures c.SendGivenPerm() == isQuery{_}
+//     // gobra[permission]: c0.Init(isQuery{_},PredTrue{})
+//     // gobra-note[permission]: invariant acc(c0.RecvChannel(), _)
+//     // gobra-note[predicate value]: invariant c0.RecvGivenPerm() == PredTrue{}
+//     // gobra-note[predicate value]: invariant c0.RecvGotPerm() == isQuery{_}
+//     // gobra[predicate value]: assert c.SendGotPerm() == PredTrue{}
+//     // gobra[predicate value]: assert c.SendGivenPerm() == isQuery{_}
+// }
+
+func simpleClient() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

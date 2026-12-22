@@ -1,0 +1,27 @@
+// Ported from the Gobra test regressions/features/stubs/stubs1.gobra.
+
+package main
+
+import "net"
+
+// Assumed: the Gobra test gives this function no checked body.
+func ipLen(ip net.IP) int {}
+
+func closePacketConn(conn net.PacketConn) error {
+    requires conn != nil
+    // gobra[permission]: requires conn.Mem()
+}
+
+func addrErrorTimeout(ae *net.AddrError) bool {
+    // gobra[permission]: requires ae.Mem()
+}
+
+func addrErrorTimeoutInterface(ae net.Error) bool {
+    requires ae != nil
+    // gobra[permission]: requires ae.Mem()
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

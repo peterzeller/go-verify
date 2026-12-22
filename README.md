@@ -113,6 +113,8 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 | [Label, Put and Count](examples/values/example.goverify) | Distinguish missing keys from zero values, insert or replace entries, and increment a counter |
 | [Basic types](examples/values/primitives.go) | All Go basic types, including both aliases, with [contracts](examples/values/primitives.goverify) and [proofs](examples/values/proofs) |
 
+The [ported Gobra tests](examples/gobra) show where go-verify stands compared to [Gobra](https://github.com/viperproject/gobra). They form a separate Go module with a [report program](examples/gobra/README.md#run-the-tests), and [the results](examples/gobra/RESULTS.md) list each test. Most of them do not verify yet.
+
 ## Verify a search with two results
 
 [Find](examples/flow/flow.go) returns `(int, bool)`. Its [contract](examples/flow/flow.goverify) names the results `(index int, found bool)`. When `found` is true, the proof checks the bounds before reading `xs[index]` and rules out any earlier match. Otherwise, it proves `index == -1` and absence across the entire slice.

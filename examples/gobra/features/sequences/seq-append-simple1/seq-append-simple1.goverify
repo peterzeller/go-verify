@@ -1,0 +1,30 @@
+// Ported from the Gobra test regressions/features/sequences/seq-append-simple1.gobra.
+
+package pkg
+
+// gobra-note[ghost function]: decreases func example1(xs seq[int], ys seq[int]) { zs := xs ++ ys }
+
+func example2() {
+    // gobra-note[ghost parameter]: xs seq[int]
+    // gobra-note[ghost parameter]: ys seq[int]
+    // gobra-note[ghost result]: zs seq[int]
+    // gobra[sequence]: requires xs == seq[int]{1, 2, 3}
+    // gobra[sequence]: requires ys == seq[int]{4, 5}
+    // gobra[sequence]: ensures zs == seq[int]{1, 2, 3, 4, 5}
+    // gobra[sequence]: zs = xs ++ ys
+}
+
+func example3() {
+    // gobra-note[ghost parameter]: xs seq[seq[bool]]
+    // gobra-note[ghost parameter]: ys seq[bool]
+    // gobra-note[ghost result]: zs seq[seq[bool]]
+    // gobra[sequence]: ensures zs == xs ++ seq[seq[bool]]{ys}
+    // gobra[sequence]: zs = xs ++ seq[seq[bool]] { ys }
+}
+
+func example4() {
+    // gobra-note[ghost parameter]: xs seq[bool]
+    // gobra-note[ghost parameter]: ys seq[bool]
+    // gobra-note[ghost parameter]: zs seq[bool]
+    // gobra[sequence]: ensures xs ++ (ys ++ zs) == (xs ++ ys) ++ zs
+}

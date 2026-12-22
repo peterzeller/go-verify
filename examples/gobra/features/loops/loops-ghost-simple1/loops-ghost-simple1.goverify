@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/features/loops/loops-ghost-simple1.gobra.
+
+package pkg
+
+func foo() {
+    loop 1 {
+        invariant n == 0
+        decreases 64 - mathInt(i)
+    }
+}

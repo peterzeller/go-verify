@@ -1,0 +1,11 @@
+// Ported from the Gobra test regressions/features/channels/bar/bar.gobra.
+// Go only lets other packages use exported names, so useChannel is capitalized here.
+
+package bar
+
+// Assumed: the Gobra test gives this function no checked body.
+// gobra[signature: channel]: a contract cannot name this function or one of its types yet.
+// func UseChannel(c chan<- int) {
+//     // gobra[permission]: requires c.IsChannel()
+//     // gobra[permission]: requires c.BufferSize() == 0
+// }

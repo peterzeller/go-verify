@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/features/ghost_field/ghost-field-simple01.gobra.
+
+package GhostFieldSimple01
+
+func foo() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

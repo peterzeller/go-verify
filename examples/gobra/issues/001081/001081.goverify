@@ -1,0 +1,64 @@
+// Ported from the Gobra test regressions/issues/001081.gobra.
+
+package mapsinterfacekey
+
+// gobra[interface contract]: pure decreases Pos() int
+// gobra[ghost function]: requires acc(m) decreases pure func lookup3(m map[Node]*Metadata, b *BlockStmt) bool { return b elem m }
+// gobra[ghost function]: requires b elem domain(m) decreases pure func mathLookup(m dict[Node]*Metadata, b *BlockStmt) *Metadata { return m[b] }
+// gobra-note[ghost function]: decreases func mathLookup2(m dict[Node]*Metadata, b *BlockStmt) { var n Node = b assert (b elem domain(m)) == (n elem domain(m)) if b elem domain(m) { assert m[b] == m[n] } }
+
+func (b *BlockStmt) Pos() int {
+    ensures result == 0
+}
+
+func lookup1(m map[Node]*Metadata, b *BlockStmt) (md *Metadata, ok bool) {
+    borrows write(m)
+}
+
+func lookup2(m map[Node]*Metadata, b *BlockStmt) *Metadata {
+    borrows write(m)
+}
+
+func lookup4(m map[Node]*Metadata, b *BlockStmt) {
+    borrows write(m)
+}
+
+func update1(m map[Node]*Metadata, b *BlockStmt, md *Metadata) {
+    borrows write(m)
+    ensures has(m, b)
+    ensures m[b] == md
+}
+
+func update2(m map[Node]*Metadata, b *BlockStmt, md *Metadata) {
+    borrows write(m)
+}
+
+func lit1() {}
+
+func lit2() {}
+
+func assert1(b *BlockStmt, m map[Node]*Metadata, n Node) {
+    borrows read(b)
+    borrows read(m)
+    requires b != nil
+    requires has(m, b) == has(m, n)
+}
+
+func assert2(b *BlockStmt, m map[Node]*Metadata) {
+    borrows read(b)
+    borrows read(m)
+    requires b != nil
+    requires has(m, b)
+}
+
+func assert3(b *BlockStmt, m map[Node]*Metadata) {
+    borrows read(b)
+    borrows read(m)
+    requires b != nil
+    requires has(m, b)
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

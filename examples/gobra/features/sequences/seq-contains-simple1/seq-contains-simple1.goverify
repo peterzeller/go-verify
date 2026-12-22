@@ -1,0 +1,58 @@
+// Ported from the Gobra test regressions/features/sequences/seq-contains-simple1.gobra.
+
+package pkg
+
+func example1() {
+    // gobra-note[ghost parameter]: xs seq[int]
+    // gobra[sequence]: b := 2 elem xs
+}
+
+func example2() {
+    // gobra[sequence]: assert 42 elem seq[1..100]
+    // gobra[sequence]: assert 2 elem seq[int]{1, 2, 3}
+    // gobra[sequence]: assert !(false elem seq[bool]{true})
+}
+
+func example3(x int, y int) {
+    // gobra-note[ghost parameter]: xs seq[int]
+    // gobra[sequence]: requires x elem xs
+    // gobra[sequence]: requires !(y elem xs)
+}
+
+func example4(x int, y int) {
+    // gobra-note[ghost parameter]: xs seq[int]
+    // gobra-note[ghost parameter]: ys seq[int]
+    // gobra[sequence]: requires x elem xs
+    // gobra[sequence]: requires y elem ys
+    // gobra[sequence]: ensures x elem xs ++ ys
+    // gobra[sequence]: ensures y elem xs ++ ys
+}
+
+func example5() {
+    // gobra[sequence]: xs := seq[1..10]
+    // gobra[sequence]: ys := seq[bool] { false, false }
+    // gobra[sequence]: assert 42 elem xs elem ys
+}
+
+func example6(x int) {
+    // gobra-note[ghost parameter]: xs seq[int]
+    // gobra-note[ghost parameter]: ys seq[bool]
+    // gobra[sequence]: b1 := x elem xs elem ys
+    // gobra[sequence]: b2 := (x elem xs) elem ys
+    // gobra[sequence]: assert b1 == b2
+}
+
+func example7(n int) {
+    requires 0 <= n
+    // gobra[sequence]: ensures !(n elem seq[0..n])
+}
+
+func example8(n int) {
+    requires 0 < n
+    // gobra[sequence]: ensures n - 1 elem seq[0..n]
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

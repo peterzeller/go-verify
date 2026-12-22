@@ -1,0 +1,18 @@
+// Ported from the Gobra test regressions/issues/000166/bug/importedFile.gobra.
+
+package bug
+
+// gobra-note[predicate]: pred Test() { true }
+
+func f() (ret bool) {
+    ensures ret == true
+    ensures ret == true
+}
+
+func F1() {
+    requires true
+}
+
+func F2() {
+    requires true
+}

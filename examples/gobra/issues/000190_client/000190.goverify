@@ -1,0 +1,12 @@
+// Ported from the Gobra test regressions/issues/000190.gobra.
+
+package issue190
+
+import B "github.com/peterzeller/go-verify/examples/gobra/issues/000190/pkg"
+
+// Assumed: the Gobra test gives this function no checked body.
+func nonInitialized(t *B.T) {
+    borrows write(t)
+    requires t != nil
+    // gobra[pointer dereference]: requires *t == B.T{}
+}

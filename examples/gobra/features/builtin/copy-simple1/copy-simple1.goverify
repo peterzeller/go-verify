@@ -1,0 +1,14 @@
+// Ported from the Gobra test regressions/features/builtin/copy-simple1.gobra.
+
+package builtin
+
+func test1() {
+    // gobra[permission amount]: p := perm(1/2)
+    // gobra[permission]: assert forall i int :: 0 <= i && i < len(s) ==> acc(&s[i])
+    // gobra[permission]: assert forall i int :: 0 <= i && i < len(a) ==> acc(&a[i])
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

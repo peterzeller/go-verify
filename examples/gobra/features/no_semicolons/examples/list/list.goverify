@@ -1,0 +1,18 @@
+// Ported from the Gobra test regressions/features/no_semicolons/examples/list.gobra.
+
+package list
+
+// gobra[predicate]: pred list(ptr *node) { ptr != nil ==> acc(&ptr.value) && acc(&ptr.next) && list(ptr.next) }
+
+func tail_reverse(ptr *node, rev *node) (res *node) {
+    // gobra[permission]: requires list(ptr)
+    // gobra[permission]: requires list(rev)
+    // gobra[permission]: ensures list(res)
+    // gobra[predicate]: fold list(tmp)
+}
+
+func reverse(ptr *node) (res *node) {
+    // gobra[permission]: requires list(ptr)
+    // gobra[permission]: ensures list(res)
+    // gobra[predicate]: fold list(nil)
+}

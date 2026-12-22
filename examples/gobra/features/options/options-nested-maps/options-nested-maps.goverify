@@ -1,0 +1,8 @@
+// Ported from the Gobra test regressions/features/options/options-nested-maps.gobra.
+
+package pkg
+
+// gobra-note[ghost function]: decreases pure func bar(m dict[int]int, idx int) option[int] { return idx elem domain(m) ? some(m[idx]) : none[int] }
+// gobra-note[ghost function]: decreases pure func baz(m dict[int]int, idx int) option[int] { return match idx elem domain(m){ case true: some(m[idx]) case false: none[int] } }
+
+

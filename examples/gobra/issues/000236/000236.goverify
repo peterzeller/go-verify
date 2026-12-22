@@ -1,0 +1,17 @@
+// Ported from the Gobra test regressions/issues/000236.gobra.
+
+package bug
+
+func test1() {}
+
+func test2() {
+    // gobra[sequence]: s := seq[interface{}]{1, true, []int{1,2,3}}
+}
+
+func test3() {
+    // gobra[set]: s := set[interface{}]{1, true, []int{1,2,3}}
+}
+
+func test4() {
+    // gobra[multiset]: s := mset[interface{}]{1, true, []int{1,2,3}}
+}

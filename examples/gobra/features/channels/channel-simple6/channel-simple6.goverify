@@ -1,0 +1,52 @@
+// Ported from the Gobra test regressions/features/channels/channel-simple6.gobra.
+
+package pkg
+
+// gobra-note[predicate]: pred vIsOne(v int) { v == 1 }
+// gobra-note[predicate]: pred someLocation(p *int) { acc(p) }
+
+func main() {
+    // gobra[permission]: assert c.IsChannel()
+    // gobra[permission]: assert c.BufferSize() == 0
+    // gobra[permission]: assert c.BufferSize() > 0 ==> PredTrue{} == PredTrue{}
+    // gobra[permission]: c.Init(vIsOne{_}, PredTrue{})
+    // gobra[permission]: assert c.SendChannel()
+    // gobra[permission]: assert c.RecvChannel()
+    // gobra[predicate value]: assert c.SendGivenPerm() == vIsOne{_}
+    // gobra[predicate value]: assert c.SendGotPerm() == PredTrue{}
+    // gobra[predicate value]: assert c.RecvGivenPerm() == PredTrue{}
+    // gobra[predicate value]: assert c.RecvGotPerm() == vIsOne{_}
+    // gobra[permission]: assert acc(p)
+    // gobra[permission]: assert someLocation{p}()
+    // gobra[permission]: c.CreateDebt(1, 2 , someLocation{p})
+    // gobra[permission]: assert c.ClosureDebt(someLocation{p}, 1, 2)
+    // gobra[permission]: assert c.Token(someLocation{p})
+    // gobra[permission]: assert acc(c.RecvChannel(), _)
+    // gobra[permission]: assert c.RecvGivenPerm()()
+    // gobra[permission]: assert ok ==> c.RecvGotPerm()(res)
+    // gobra[permission]: assert !ok ==> c.Closed()
+    // gobra[permission]: assert acc(c.Closed(), _)
+    // gobra[permission]: c.Redeem(someLocation{p})
+}
+
+// gobra[signature: channel]: a contract cannot name this function or one of its types yet.
+// func foo(v int, c chan int, p *int) {
+//     requires v == 1
+//     // gobra[permission]: requires acc(c.SendChannel(), 1 / 2)
+//     // gobra[permission]: requires someLocation{p}()
+//     // gobra[permission]: requires c.ClosureDebt(someLocation{p}, 1, 2)
+//     // gobra[predicate value]: requires c.SendGivenPerm() == vIsOne{_}
+//     // gobra[predicate value]: requires c.SendGotPerm() == PredTrue{}
+//     // gobra[permission]: assert acc(c.SendChannel(), _)
+//     // gobra[permission]: assert vIsOne{_}(v)
+//     // gobra[permission]: assert PredTrue{}()
+//     // gobra[permission]: assert acc(c.SendChannel(), 1 / 2)
+//     // gobra[permission]: assert c.ClosureDebt(someLocation{p}, 1, 2)
+//     // gobra[permission]: assert someLocation{p}()
+//     // gobra[permission]: assert c.Closed()
+// }
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

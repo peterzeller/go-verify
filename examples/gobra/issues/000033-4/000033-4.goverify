@@ -1,0 +1,19 @@
+// Ported from the Gobra test regressions/issues/000033-4.gobra.
+
+package main
+
+func foo() {}
+
+func (x Rectangle) NewWithWidth(res int) (r Rectangle) {
+    ensures res == r.Width
+    ensures r.Height == x.Height
+}
+
+func (x Rectangle) NewWithWidth2(res int) (r Rectangle) {
+    // gobra[composite value]: pure body: return Rectangle{res, x.Height}
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

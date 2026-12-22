@@ -1,0 +1,8 @@
+// Ported from the Gobra test regressions/features/interfaces/embeddedInterfaces5.gobra.
+
+package pkg
+
+// gobra[interface contract]: pred mem()
+// gobra-note[predicate]: pred (self *X) mem() { acc(self) }
+
+

@@ -1,0 +1,40 @@
+// Ported from the Gobra test regressions/features/interfaces/multipleInterfaces3.gobra.
+
+package pkg
+
+// gobra[interface contract]: pred mem()
+// gobra[interface contract]: requires mem() decreases pure hasNext() bool
+// gobra[interface contract]: requires mem() && hasNext() ensures mem() next() interface{}
+// gobra[interface contract]: requires mem() decreases pure value() int
+// gobra[interface contract]: requires acc(mem()) ensures acc(mem()) && value() == i setValue(i int)
+// gobra-note[predicate]: pred counterMem(x *counter) { acc(x) }
+// gobra[implementation proof]: (*counter) implements stream { pred mem := counterMem pure (x *counter) hasNext() bool { return unfolding counterMem(x) in x.hasNext() } (x *counter) next() (res interface{}) { unfold counterMem(x) res = x.next() fold counterMem(x) } }
+// gobra[implementation proof]: (*counter) implements cell { pred mem := counterMem pure (x *counter) value() int { return unfolding counterMem(x) in x.value() } (x *counter) setValue(i int) { unfold counterMem(x) x.setValue(i) fold counterMem(x) } }
+
+func (x *counter) hasNext() bool {
+    borrows read(x)
+    requires x != nil
+    ensures result == (x.f < x.max)
+}
+
+func (x *counter) value() int {
+    borrows read(x)
+    requires x != nil
+    ensures result == x.f
+}
+
+func (x *counter) setValue(i int) {
+    borrows write(x)
+    requires x != nil
+    ensures x.f == i
+}
+
+// gobra[signature: interface]: a contract cannot name this function or one of its types yet.
+// func (x *counter) next() (y interface{}) {
+//     borrows write(x)
+//     requires x != nil
+//     requires (x.f < x.max)
+//     ensures x.f == old(x.f) + 1
+//     // gobra[dynamic type]: ensures typeOf(y) == type[int]
+//     // gobra[dynamic type]: ensures y.(int) == old(x.f)
+// }

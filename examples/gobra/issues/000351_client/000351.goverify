@@ -1,0 +1,7 @@
+// Ported from the Gobra test regressions/issues/000351.gobra.
+
+package test
+
+// gobra[predicate]: pred (t T) Mem() { (&t[0]).Mem() }
+
+

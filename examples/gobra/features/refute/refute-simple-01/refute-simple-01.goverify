@@ -1,0 +1,41 @@
+// Ported from the Gobra test regressions/features/refute/refute-simple-01.gobra.
+
+package refutation
+
+func f() {
+    // gobra[refute]: refute false
+}
+
+func g(x int) {
+    requires x > 0
+    // gobra[refute]: refute x < 0
+}
+
+func h(x *int) {
+    // gobra[refute]: refute acc(x)
+}
+
+func i(cond bool) {
+    // gobra[refute]: refute x == 1
+}
+
+func falseFunc() bool {
+    ensures result == false
+}
+
+func clientFalseFunc() {
+    // gobra[refute]: refute falseFunc()
+}
+
+pure inc_(x int) int {
+    return x + 1
+}
+
+func inc(x int) (res int) {
+    ensures res == x + 1
+    ensures res == inc_(x)
+}
+
+func clientInc() {
+    // gobra[refute]: refute y != 1
+}

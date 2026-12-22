@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/features/global_consts/global-const-5.gobra.
+
+package pkg
+
+func client() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

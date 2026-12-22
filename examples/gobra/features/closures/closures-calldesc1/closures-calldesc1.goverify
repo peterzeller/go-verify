@@ -1,0 +1,40 @@
+// Ported from the Gobra test regressions/features/closures/closures-calldesc1.gobra.
+
+package closuresCallDesc1
+
+// gobra[interface contract]: pred inv()
+// gobra[interface contract]: ghost requires inv() decreases pure called(x int)bool
+// gobra[interface contract]: ghost decreases pure res(x int, res int)bool
+// gobra[closure contract]: requires x >= 0 && cs != nil && cs.inv() ensures cs.inv() && cs.called(x) && cs.res(x, res) ensures forall x int :: old(cs.called(x)) ==> cs.called(x) spec spec(ghost cs Calls, x int) (res int)
+// gobra-note[predicate]: pred (self Acc) inv() { acc(self.accum) && *self.accum >= 0 }
+
+// gobra[signature: function value]: a contract cannot name this function or one of its types yet.
+// func hof(cs Calls, f func(int) int, choice bool) (res int) {
+//     requires cs != nil
+//     // gobra[permission]: requires cs.inv()
+//     // gobra[closure]: requires f implements spec { cs}
+//     // gobra[permission]: ensures cs.inv()
+//     // gobra[quantifier]: ensures exists a int, b int :: cs.res(2, a) && cs.res(3, b) && res == a + b
+//     // gobra[pure function]: ensures cs.called(2)
+//     // gobra[pure function]: ensures cs.called(3)
+// }
+
+func (self Acc) called(x int) bool {
+    // gobra[permission]: requires acc(self.accum)
+    // gobra[pointer dereference]: requires *self.accum >= 0
+    // gobra[pointer dereference]: pure body: return (*self.accum >= x)
+}
+
+func (self Acc) res(x int, y int) bool {
+    ensures result == (y >= x)
+}
+
+func main() {
+    // gobra[closure contract]: requires x >= 0 preserves acc(&accum) && accum >= 0 ensures accum == old(accum) + x && y == accum for accumulate
+    // gobra[closure contract]: proof cl implements spec{Acc{&accum}} { unfold Acc{&accum}.inv() res = cl(x) as accumulate fold Acc{&accum}.inv() }
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

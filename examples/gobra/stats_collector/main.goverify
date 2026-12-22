@@ -1,0 +1,32 @@
+// Ported from the Gobra test stats_collector/main.gobra.
+// Go only lets other packages use exported names, so width, height, radius are capitalized here.
+
+package main
+
+import "github.com/peterzeller/go-verify/examples/gobra/stats_collector/pkg1"
+
+func main() {
+    assumes abstractFunction
+    assumes trustedFunction
+    // gobra[predicate]: fold r.mem()
+    // gobra[predicate]: fold c.mem()
+}
+
+func Area(s pkg1.Shape) (ret int) {
+    ensures ret > 0
+    // gobra[permission]: requires acc(s.mem())
+    // gobra[pure function]: requires s.Size()
+}
+
+// Assumed: the Gobra test gives this function no checked body.
+func abstractFunction(d int) (ret int) {
+    requires d > 0
+    ensures ret > 0
+}
+
+// Assumed: the Gobra test gives this function no checked body.
+func trustedFunction(i int, j int) (ret int) {
+    requires i > 0
+    requires j > 0
+    ensures ret > 0
+}

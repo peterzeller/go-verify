@@ -1,0 +1,9 @@
+// Ported from the Gobra test regressions/issues/000480.gobra.
+
+package test
+
+func f() {
+    // gobra[permission]: assert acc(&sharedArray)
+    // gobra[permission]: assert acc(&sharedArray[0])
+    // gobra[permission]: assert acc(&sharedArray[0].i)
+}

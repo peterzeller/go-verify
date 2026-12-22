@@ -1,0 +1,9 @@
+// Ported from the Gobra test same_package/pkg_init/names_sequential/stdNamesAlt/stdNamesAlt.go.
+
+package stdNamesAlt
+
+// gobra[package invariant]: pkgInvariant StdNamesAltInv()
+
+// gobra[signature: init function]: a contract cannot name this function or one of its types yet.
+// func init() {
+// }

@@ -1,0 +1,17 @@
+// Ported from the Gobra test regressions/features/defunc/adt-mpred-clash.gobra.
+
+package main
+
+// gobra[algebraic data type]: Tree adt { Leaf { } Branch { value int } }
+// gobra-note[predicate]: pred (t T) Leaf() { true }
+
+func adtLiteralIsNotRewritten() {
+    // gobra[predicate value]: x := Tree.Leaf{}
+    // gobra[predicate value]: y := Tree.Branch{42}
+    // gobra[predicate value]: assert x == Tree.Leaf{}
+    // gobra[predicate value]: assert y == Tree.Branch{42}
+}
+
+func mpredConstructorStillWorks() {
+    // gobra-note[ghost result]: res pred
+}

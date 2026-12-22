@@ -1,0 +1,9 @@
+// Ported from the Gobra test regressions/features/maps/maps-nested.gobra.
+
+package pkg
+
+func foo() {
+    // gobra[dictionary]: mm := dict[int](dict[int]int){1 : {2:3}}
+    // gobra[dictionary]: assert mm[1][2] == 3
+    // gobra[set]: assert 2 elem domain(mm[1])
+}

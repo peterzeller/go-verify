@@ -1,0 +1,12 @@
+// Ported from the Gobra test regressions/features/structs/literals2.gobra.
+
+package pkg
+
+func client1() {}
+
+func client2() {}
+
+// Assumed: the Gobra test gives this function no checked body.
+func (x X) m() int {}
+
+func client3() {}

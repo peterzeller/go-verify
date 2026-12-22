@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/features/slices/slice-array-pointer-endpoint-simple1.gobra.
+
+package pkg
+
+func zeroLengthArray() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

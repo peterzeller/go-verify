@@ -1,0 +1,8 @@
+// Ported from the Gobra test regressions/features/interfaces/embeddedInterfaces6.gobra.
+
+package pkg
+
+// gobra[interface contract]: pred mem()
+// gobra[interface contract]: requires mem() f()
+
+

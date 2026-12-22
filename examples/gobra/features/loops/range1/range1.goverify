@@ -1,0 +1,70 @@
+// Ported from the Gobra test regressions/features/loops/range1.gobra.
+
+package pkg
+
+func foo(x []uint) (max uint) {
+    borrows write(x)
+    requires len(x) > 0
+    ensures forall i in indices(x) { max >= x[i] }
+    loop 1 {
+        invariant 0 <= completed
+        invariant completed <= len(x)
+        invariant forall k in indices(x) { k < completed implies max >= x[k] }
+    }
+}
+
+func foo_arr() {
+    loop 1 {
+        invariant 0 <= completed
+    }
+    // gobra-note[array]: invariant i <= len(x)
+    // gobra-note[quantifier]: invariant forall k int :: 0 <= k && k < i0 ==> max >= x[k]
+    // gobra[array]: assert forall i int :: 0 <= i && i < len(x) ==> max >= x[i]
+}
+
+func bar() {}
+
+func bar2() {
+    loop 1 {
+        invariant sum == completed * (completed - 1) / 2
+    }
+    // gobra-note[permission]: invariant acc(x)
+}
+
+func foo2() {
+    loop 1 {
+        invariant true
+    }
+    loop 2 {
+        invariant true
+    }
+    loop 3 {
+        invariant true
+    }
+    loop 4 {
+        invariant true
+    }
+    // gobra-note[permission]: invariant acc(x)
+}
+
+func foo3() {
+    loop 1 {
+        invariant true
+    }
+    loop 2 {
+        invariant true
+    }
+    loop 3 {
+        invariant true
+    }
+}
+
+func assert1(x []uint, m uint) {
+    borrows read(x)
+    requires forall i in indices(x) { m >= x[i] }
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

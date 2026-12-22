@@ -1,0 +1,13 @@
+// Ported from the Gobra test regressions/issues/000486.gobra.
+
+package issue486
+
+// Assumed: the Gobra test gives this function no checked body.
+func foo() {
+    requires false
+}
+
+func main() {
+    assumes foo
+    // gobra[assume]: assume false
+}

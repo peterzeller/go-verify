@@ -1,0 +1,43 @@
+// Ported from the Gobra test regressions/features/options/options-simple2.gobra.
+
+package pkg
+
+func test1(v int) {
+    // gobra[sequence]: assert seq(none[int]) == seq[int]{}
+    // gobra[sequence]: assert seq(some(v)) == seq[int]{v}
+}
+
+func test3() {
+    // gobra-note[ghost parameter]: o option[int]
+    // gobra[sequence]: ensures len(seq(o)) <= 1
+    // gobra[option]: assert o != none[int] ==> o == some(get(o))
+    // gobra[option]: assert o != none[int] ==> seq(o) == seq[int]{get(o)}
+}
+
+func test4(v int) {
+    // gobra-note[ghost parameter]: o option[int]
+    // gobra[sequence]: requires v elem seq(o)
+    // gobra[option]: ensures o == some(v)
+    // gobra[option]: assert o == some(get(o))
+}
+
+func test5() {
+    // gobra-note[ghost parameter]: o option[int]
+    // gobra[sequence]: requires len(seq(o)) == 0
+    // gobra[option]: ensures o == none[int]
+    // gobra[option]: if (o != none[int]) { assert o == some(get(o)) }
+}
+
+func test6(v int) {
+    // gobra-note[ghost parameter]: l option[int]
+    // gobra-note[ghost parameter]: r option[int]
+    // gobra[sequence]: requires v # (seq(l) ++ seq(r)) == 2
+    // gobra[option]: ensures l == some(v)
+    // gobra[option]: ensures r == some(v)
+}
+
+func test7(v int) {
+    ensures false
+    // gobra-note[ghost parameter]: o option[int]
+    // gobra[sequence]: requires v # seq(o) == 2
+}

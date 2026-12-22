@@ -1,0 +1,21 @@
+// Ported from the Gobra test regressions/features/arrays/array-index-simple3.gobra.
+
+package pkg
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func test1(a [4]int) {
+// }
+
+func test2() {}
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func test3(a [2]int, b [2]int) {
+//     requires a == b
+// }
+
+func test4() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

@@ -1,0 +1,8 @@
+// Ported from the Gobra test regressions/issues/001053/interfaces.gobra.
+
+package interfaces
+
+// gobra[interface contract]: pred Mem()
+// gobra[interface contract]: requires Mem() M()
+
+

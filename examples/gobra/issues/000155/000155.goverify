@@ -1,0 +1,7 @@
+// Ported from the Gobra test regressions/issues/000155.gobra.
+
+package pkg
+
+func ex1() {}
+
+func ex2() {}

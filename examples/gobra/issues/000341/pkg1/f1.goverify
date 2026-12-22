@@ -1,0 +1,11 @@
+// Ported from the Gobra test regressions/issues/000341/pkg1/f1.gobra.
+
+package pkg1
+
+// gobra-note[predicate]: pred (h HostSVC) Mem() { true }
+// gobra[implementation proof]: (HostSVC) implements net.Addr { (e HostSVC) Network() string { return e.Network() } (e HostSVC) String() string { return e.String() } }
+
+// Assumed: the Gobra test gives this function no checked body.
+func (h HostSVC) String() string {}
+
+func (h HostSVC) Network() string {}

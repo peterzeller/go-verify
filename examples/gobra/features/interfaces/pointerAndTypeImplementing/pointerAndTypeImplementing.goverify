@@ -1,0 +1,14 @@
+// Ported from the Gobra test regressions/features/interfaces/pointerAndTypeImplementing.gobra.
+
+package pkg
+
+// gobra[interface contract]: pred mem()
+// gobra[interface contract]: requires mem() bar() int
+// gobra-note[predicate]: pred (x t) mem() { true }
+// gobra-note[predicate]: pred mem2(x *t) { acc(x) }
+// gobra[implementation proof]: (*t) implements foo { pred mem := mem2 (x *t) bar() (res int) { unfold mem2(x) fold (*x).mem() res = x.bar() fold mem2(x) } }
+
+func (x t) bar() int {
+    requires true
+    ensures true
+}

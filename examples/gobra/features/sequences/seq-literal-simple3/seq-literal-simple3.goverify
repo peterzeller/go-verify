@@ -1,0 +1,13 @@
+// Ported from the Gobra test regressions/features/sequences/seq-literal-simple3.gobra.
+
+package pkg
+
+func test1() {
+    // gobra[sequence]: xs := seq[int] { FORTYTWO }
+    // gobra[sequence]: assert xs == seq[int]{42}
+}
+
+func test2() {
+    // gobra[sequence]: xs := seq[int] { ONE : 12, ZERO : 24 }
+    // gobra[sequence]: assert xs == seq[int]{24, 12}
+}

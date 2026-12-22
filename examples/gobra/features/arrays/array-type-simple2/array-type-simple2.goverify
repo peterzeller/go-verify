@@ -1,0 +1,7 @@
+// Ported from the Gobra test regressions/features/arrays/array-type-simple2.gobra.
+
+package pkg
+
+func test1() {}
+
+func test2() {}

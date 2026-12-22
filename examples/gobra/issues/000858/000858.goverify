@@ -1,0 +1,18 @@
+// Ported from the Gobra test regressions/issues/000858.gobra.
+
+package p
+
+func t0() {}
+
+func t1() {}
+
+func t2() {}
+
+func t3() {}
+
+func t4() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

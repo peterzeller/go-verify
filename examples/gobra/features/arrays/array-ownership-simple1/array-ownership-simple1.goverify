@@ -1,0 +1,27 @@
+// Ported from the Gobra test regressions/features/arrays/array-ownership-simple1.gobra.
+
+package pkg
+
+func test1() {
+    // gobra[permission]: assert acc(&a[2])
+}
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func test2(a [4]int) {
+//     // gobra[permission]: assert acc(&a[1])
+// }
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func test3(a [4]int) {
+//     // gobra[permission]: assert acc(&a[2])
+// }
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func test5() (a [4]int) {
+//     // gobra[permission]: assert acc(&a[2])
+// }
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func test6() (a [4]int) {
+//     // gobra[composite value]: ensures a == [4]int{0, 0, 12, 0}
+// }

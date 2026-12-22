@@ -1,0 +1,43 @@
+// Ported from the Gobra test regressions/features/multisets/multiset-literal-simple1.gobra.
+
+package pkg
+
+func example1() {
+    // gobra[multiset]: m := mset[int] { }
+}
+
+func example2() {
+    // gobra-note[ghost result]: m mset[bool]
+    // gobra[multiset]: ensures m == mset[bool]{}
+    // gobra[multiset]: m = mset[bool] { }
+}
+
+func example3() {
+    // gobra-note[ghost parameter]: m mset[bool]
+    // gobra[multiset]: requires m == mset[bool]{}
+}
+
+func example4() {
+    // gobra-note[ghost result]: m mset[int]
+    // gobra[multiset]: assert m == mset[int]{}
+}
+
+func example5() {
+    // gobra[multiset]: m := mset[int] { 5 }
+}
+
+func example6() {
+    // gobra-note[ghost result]: m mset[bool]
+    // gobra[multiset]: ensures m == mset[bool]{true}
+    // gobra[multiset]: m = mset[bool] { true }
+}
+
+func example7() {
+    // gobra[multiset]: assert mset[int]{1, 2, 3} == mset[int]{3, 2, 1}
+    // gobra[multiset]: assert mset[int]{1, 2, 2, 3} == mset[int]{3, 2, 2, 1}
+    // gobra[multiset]: assert mset[bool]{true, false} == mset[bool]{false, true}
+}
+
+func example8() {
+    // gobra[multiset]: m := mset[mset[int]] { mset[int] { 1, 2 }, mset[int] { 3 } }
+}

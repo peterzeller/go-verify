@@ -1,0 +1,23 @@
+// Ported from the Gobra test regressions/features/slices/slice-to-seq-simple3.gobra.
+
+package pkg
+
+func test1(s []int) {
+    borrows write(s)
+    requires len(s) > 0
+    // gobra[sequence]: prev := seq(s)
+    // gobra[sequence]: assert seq(s)[0] == 42
+    // gobra[sequence]: assert len(seq(s)) == len(prev)
+    // gobra[sequence]: assert forall i int :: 0 < i && i < len(s) ==> seq(s)[i] == prev[i]
+}
+
+func test2(s []int) {
+    borrows write(s)
+    // gobra[sequence]: ensures seq(s) == old(seq(s))
+}
+
+func test3(s []int) {
+    borrows write(s)
+    requires len(s) == 2
+    // gobra[sequence]: ensures seq(s) == seq[int]{1, 2}
+}

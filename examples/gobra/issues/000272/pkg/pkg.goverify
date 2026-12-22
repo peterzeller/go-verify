@@ -1,0 +1,9 @@
+// Ported from the Gobra test regressions/issues/000272/pkg/pkg.gobra.
+
+package pkg
+
+// Assumed: the Gobra test gives this function no checked body.
+func (self *Rectangle) Area() {
+    borrows write(self)
+    requires self != nil
+}

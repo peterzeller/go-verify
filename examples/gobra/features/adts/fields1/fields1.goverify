@@ -1,0 +1,50 @@
+// Ported from the Gobra test regressions/features/adts/fields1.gobra.
+
+package adts
+
+// gobra[algebraic data type]: tree adt { Node { val int left, right tree } Leaf { leafVal int } EmptyLeaf { } }
+// gobra[algebraic data type]: list adt { Cons { head int tail list } Nil { } }
+// gobra[algebraic data type]: expression adt { Add { lA, rA expression } Mul { lM, rM expression } Lit { val int } }
+
+func testTree() {
+    // gobra[algebraic data type]: t tree = Node{1, Node{2, EmptyLeaf{}, EmptyLeaf{}}, Node{3, Leaf{4}, EmptyLeaf{}}}
+    // gobra[algebraic data type]: assert t.val == 1
+    // gobra[algebraic data type]: assert t.isNode
+    // gobra[algebraic data type]: assert t.left.isNode
+    // gobra[algebraic data type]: assert t.left.val == 2
+    // gobra[algebraic data type]: assert t.left.left.isEmptyLeaf
+    // gobra[algebraic data type]: assert t.left.right.isEmptyLeaf
+    // gobra[algebraic data type]: assert t.right.isNode
+    // gobra[algebraic data type]: assert t.right.val == 3
+    // gobra[algebraic data type]: assert t.right.left.isLeaf
+    // gobra[algebraic data type]: assert t.right.left.leafVal == 4
+}
+
+func testList() {
+    // gobra[algebraic data type]: l list = Cons{1, Cons{2, Cons{3, Cons{4, Nil{}}}}}
+    // gobra[algebraic data type]: assert l.head == 1
+    // gobra[algebraic data type]: assert l.isCons
+    // gobra[algebraic data type]: assert l.tail.head == 2
+    // gobra[algebraic data type]: assert l.tail.isCons
+    // gobra[algebraic data type]: assert l.tail.tail.head == 3
+    // gobra[algebraic data type]: assert l.tail.tail.isCons
+    // gobra[algebraic data type]: assert l.tail.tail.tail.head == 4
+    // gobra[algebraic data type]: assert l.tail.tail.tail.isCons
+    // gobra[algebraic data type]: assert l.tail.tail.tail.tail.isNil
+    // gobra[algebraic data type]: assert !l.isNil
+    // gobra[algebraic data type]: assert !l.tail.tail.tail.tail.isCons
+}
+
+func testExpression() {
+    // gobra[algebraic data type]: e expression = Add{Mul{Lit{2}, Lit{3}}, Add{Lit{4}, Lit{20}}}
+    // gobra[algebraic data type]: assert e.lA.lM.val == 2
+    // gobra[algebraic data type]: assert e.isAdd
+    // gobra[algebraic data type]: assert !e.isMul
+    // gobra[algebraic data type]: assert !e.isLit
+    // gobra[algebraic data type]: assert e.lA.rM.isLit
+    // gobra[algebraic data type]: assert !e.lA.rM.isAdd
+    // gobra[algebraic data type]: assert e.lA.rM.val == 3
+    // gobra[algebraic data type]: assert e.rA.lA.val == 4
+    // gobra[algebraic data type]: assert !e.rA.lA.isMul
+    // gobra[algebraic data type]: assert e.rA.rA.val != 21
+}

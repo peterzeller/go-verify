@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/features/quantifiers/exists-simple4.gobra.
+
+package pkg
+
+// Assumed: the Gobra test gives this function no checked body.
+func foo(n int) bool {}
+
+func bar() {
+    // gobra[quantifier]: requires exists i int :: 0 < i
+}

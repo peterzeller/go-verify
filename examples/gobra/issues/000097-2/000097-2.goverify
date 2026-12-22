@@ -1,0 +1,5 @@
+// Ported from the Gobra test regressions/issues/000097-2.gobra.
+
+package pkg
+
+func test(t intPairWrapper) (res int) {}

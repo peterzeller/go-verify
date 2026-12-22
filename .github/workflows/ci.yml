@@ -56,6 +56,12 @@ jobs:
         if: matrix.suite == 'remaining'
         run: go vet ./...
 
+      # A separate module, so the commands above skip it.
+      - name: Compile the ported Gobra tests
+        if: matrix.suite == 'remaining'
+        working-directory: examples/gobra
+        run: go build ./... && go vet report.go
+
       - name: Run test group
         env:
           SUITE: ${{ matrix.suite }}

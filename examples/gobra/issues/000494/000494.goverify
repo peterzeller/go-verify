@@ -1,0 +1,7 @@
+// Ported from the Gobra test regressions/issues/000494.gobra.
+
+package main
+
+func (b *B) isNil() bool {
+    ensures result == (b == nil)
+}

@@ -1,0 +1,15 @@
+// Ported from the Gobra test regressions/issues/000411.gobra.
+
+package pkg1
+
+// gobra[interface contract]: pred mem()
+// gobra[interface contract]: requires mem() decreases pure Size() bool
+// gobra[interface contract]: requires mem() && Size() ensures ret > 0 Area() (ret int)
+
+// Assumed: the Gobra test gives this function no checked body.
+func abstractFunction(d int) int {}
+
+// Assumed: the Gobra test gives this function no checked body.
+func trustedFunction(d int) (ret int) {
+    ensures ret > 0
+}

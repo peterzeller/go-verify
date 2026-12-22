@@ -1,0 +1,29 @@
+// Ported from the Gobra test regressions/features/defunc/waitgroup-simple1.gobra.
+
+package pkg
+
+import "sync"
+
+func spawnThreads(n int) {
+    requires n >= 0
+    loop 1 {
+        invariant 0 <= i
+        invariant i <= n
+        decreases mathInt(n) - mathInt(i)
+    }
+    // gobra[permission]: wg.Init()
+    // gobra[permission]: wg.GenerateTokenAndDebt(PredTrue{})
+    // gobra[permission]: wg.Start(1/2, PredTrue{})
+    // gobra-note[permission]: invariant acc(wg.WaitGroupP(), 1 / 2)
+    // gobra-note[permission]: invariant acc(wg.WaitGroupStarted(), 1 / 2)
+    // gobra-note[permission]: invariant !wg.WaitMode()
+    // gobra-note[permission]: invariant acc(wg.Token(PredTrue{}), (i + 1) / 1)
+    // gobra[permission]: wg.SetWaitMode(1/2, 1/2)
+}
+
+func worker(id int, wg *sync.WaitGroup) {
+    // gobra-note[ghost parameter]: P pred
+    // gobra[permission]: requires P()
+    // gobra[permission]: requires wg.UnitDebt(P)
+    // gobra[permission]: wg.PayDebt(P)
+}

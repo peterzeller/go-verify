@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/features/import/omitted_package_name/main.gobra.
+
+package main
+
+func client() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

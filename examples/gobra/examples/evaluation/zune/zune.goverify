@@ -1,0 +1,35 @@
+// Ported from the Gobra test regressions/examples/evaluation/zune.gobra.
+
+package zune
+
+pure isLeapYear_(year int) bool {
+    return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+}
+
+func isLeapYear(year int) bool {
+    ensures result == isLeapYear_(year)
+}
+
+func convertDaysFixed(totalDays int) (days int, year int) {
+    ensures days <= 366
+    loop 1 {
+        invariant true
+        decreases 0 // The Gobra test states no usable measure.
+    }
+}
+
+func convertDaysFixedWithSomeInvariants(totalDays int) (days int, year int) {
+    ensures days + (year - 1980) * 365 <= totalDays
+    ensures totalDays <= days + (year - 1980) * 366
+    ensures days <= 366
+    loop 1 {
+        invariant days + (year - 1980) * 365 <= totalDays
+        invariant totalDays <= days + (year - 1980) * 366
+        decreases 0 // The Gobra test states no usable measure.
+    }
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

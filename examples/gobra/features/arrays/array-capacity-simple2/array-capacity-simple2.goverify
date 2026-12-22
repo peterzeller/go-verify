@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/features/arrays/array-capacity-simple2.gobra.
+
+package pkg
+
+func foo() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

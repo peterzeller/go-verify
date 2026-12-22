@@ -1,0 +1,25 @@
+// Ported from the Gobra test regressions/features/closures/closures-simple2.gobra.
+
+package closuresSimple2
+
+// gobra[closure contract]: requires p.inv() && a >= 0 ensures p.inv() && r >= 0 spec pos(ghost p interface{pred inv();}, a int) (r int)
+// gobra-note[predicate]: pred (p proof1) inv() { acc(p.x) && *p.x >= 0 }
+
+func main() {
+    // gobra[closure contract]: preserves acc(&x) ensures x == old(x) + n && m == x for f
+    // gobra[closure contract]: proof c implements pos{p: proof1{&x}} { unfold proof1{&x}.inv() r = c(a) as f fold proof1{&x}.inv() }
+}
+
+// gobra[signature: function value]: a contract cannot name this function or one of its types yet.
+// func hof(c func(int) int, p interface{}) {
+//     // gobra[permission]: requires p.inv()
+//     // gobra[closure]: requires c implements pos { p}
+//     // gobra[permission]: ensures p.inv()
+//     // gobra[closure]: ensures c implements pos { p}
+//     // gobra[interface contract]: pred inv()
+// }
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

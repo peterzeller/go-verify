@@ -1,0 +1,27 @@
+// Ported from the Gobra test regressions/features/multisets/multiset-setminus-simple1.gobra.
+
+package pkg
+
+func example1() {
+
+}
+
+func example3() {
+
+}
+
+func example4() {
+
+}
+
+func example5() {
+
+}
+
+func example6() {
+
+}
+
+func example7() {
+
+}

@@ -1,0 +1,11 @@
+// Ported from the Gobra test regressions/features/import/struct_import/main.gobra.
+// Go only lets other packages use exported names, so val is capitalized here.
+
+package main
+
+func client() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

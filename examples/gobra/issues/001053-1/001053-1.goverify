@@ -1,0 +1,8 @@
+// Ported from the Gobra test regressions/issues/001053-1.gobra.
+
+package issue001053
+
+func use(s S) {
+    requires s.MyItf != nil
+    // gobra[permission]: requires s.MyItf.Mem()
+}

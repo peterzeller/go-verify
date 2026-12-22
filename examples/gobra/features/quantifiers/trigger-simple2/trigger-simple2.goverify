@@ -1,0 +1,8 @@
+// Ported from the Gobra test regressions/features/quantifiers/trigger-simple2.gobra.
+
+package pkg
+
+func example1() {
+    // gobra[quantifier]: requires forall p Point :: p.x < p.y
+    // gobra[quantifier]: requires exists p Point :: p.x < p.y
+}

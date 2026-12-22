@@ -1,0 +1,21 @@
+// Ported from the Gobra test regressions/features/closures/closures-spec-decl-go1.go.
+
+package closuresSpecDeclGo1
+
+// gobra[closure contract]: requires x >= 0 ensures r > x spec greater(x int) (r int)
+
+// gobra[signature: function value]: a contract cannot name this function or one of its types yet.
+// func hof(c func(int) int) (r int) {
+//     ensures r > 1
+//     // gobra[closure]: requires c implements greater
+// }
+
+func client() {
+    // gobra[closure contract]: ensures r == x + 1 for f
+    // gobra[closure contract]: proof c implements greater { r = c(x) as f }
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

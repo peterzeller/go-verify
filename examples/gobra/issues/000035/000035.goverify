@@ -1,0 +1,18 @@
+// Ported from the Gobra test regressions/issues/000035.gobra.
+
+package main
+
+// Assumed: the Gobra test gives this function no checked body.
+// gobra[signature: anonymous struct]: a contract cannot name this function or one of its types yet.
+// func foo() (res struct { Number int }) {
+//     // gobra[composite value]: ensures res == struct { Number int }{Number: 42}
+// }
+
+func main() {
+    assumes foo
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

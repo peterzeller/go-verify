@@ -1,0 +1,30 @@
+// Ported from the Gobra test regressions/features/sets/set-cardinality-simple1.gobra.
+
+package pkg
+
+func example1() (n int) {
+    // gobra-note[ghost parameter]: s set[int]
+    // gobra[set]: n = len(s)
+}
+
+func example2() {
+    // gobra-note[ghost parameter]: s set[int]
+    // gobra-note[ghost parameter]: t set[int]
+}
+
+func example3() {
+    // gobra[set]: assert len(set[int]{1, 2, 3}) == 3
+    // gobra[set]: assert len(set[int]{1}) == len(seq[int]{2})
+}
+
+func example4() (n int) {
+    // gobra-note[ghost parameter]: s set[int]
+    // gobra[set]: ensures n == len(s union set[int]{42})
+    // gobra[set]: n = len(s union set[int] { 42 })
+}
+
+func example5() {
+    // gobra-note[ghost parameter]: s set[int]
+    // gobra-note[ghost parameter]: t set[bool]
+    // gobra[set]: requires len(s) == len(t)
+}

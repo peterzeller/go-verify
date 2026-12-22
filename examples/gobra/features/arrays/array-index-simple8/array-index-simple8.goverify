@@ -1,0 +1,12 @@
+// Ported from the Gobra test regressions/features/arrays/array-index-simple8.gobra.
+
+package pkg
+
+func test1() {}
+
+func test2() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

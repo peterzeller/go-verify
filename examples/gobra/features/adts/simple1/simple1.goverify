@@ -1,0 +1,38 @@
+// Ported from the Gobra test regressions/features/adts/simple1.gobra.
+
+package pkg
+
+// gobra[algebraic data type]: tree adt{ leaf{ value int } node{ left, right tree } }
+
+func test1() {
+    // gobra[algebraic data type]: x tree
+    // gobra[algebraic data type]: y := leaf{value: 3}
+    // gobra[algebraic data type]: assert y == leaf{3}
+    // gobra[algebraic data type]: assert y.value == 3
+    // gobra[algebraic data type]: assert y.isleaf
+}
+
+func test2() {
+    // gobra-note[ghost parameter]: x tree
+    // gobra[algebraic data type]: match x { case node{leaf{5}, _}: y = 4 case _: y = 3 }
+    // gobra[algebraic data type]: assert y >= 3
+}
+
+func test3() {
+    // gobra[algebraic data type]: x := node{leaf{3},node{leaf{4}, leaf{5}}}
+    // gobra[algebraic data type]: match x { case node{_, node{leaf{?z}, _}}: q = z }
+    // gobra[algebraic data type]: assert q == 4
+}
+
+func test4() {
+    // gobra[algebraic data type]: x := node{leaf{3},node{leaf{4}, leaf{5}}}
+    // gobra[algebraic data type]: assert 4 == match x { case node { _, node { leaf { ? z}, _}}: z}
+    // gobra[algebraic data type]: assert 4 == match x { case node { _, node { leaf { ? z}, _}}: z }
+    // gobra[algebraic data type]: assert 4 == match x { case node { _, node { leaf { ? z}, _}}: z case _: 600 }
+}
+
+func test5(n int) {
+    requires n == 1
+    // gobra[algebraic data type]: v := match n { case 1: leaf{} default: node{} }
+    // gobra[algebraic data type]: assert v == leaf{}
+}

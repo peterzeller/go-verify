@@ -1,0 +1,28 @@
+// Ported from the Gobra test regressions/features/wands/ghost-list.gobra.
+
+package list
+
+// gobra[predicate]: pred (start gpointer[List]) Mem() { acc(&start.val) && acc(&start.next) && (start.next != nil ==> start.next.Mem()) }
+// gobra-note[ghost function]: decreases start.Mem() requires start.Mem() pure func elems(start gpointer[List]) (res seq[int]) { return unfolding start.Mem() in (start.next == nil? seq[int]{start.val} : (seq[int]{start.val} ++ elems(start.next))) }
+
+func (l1 *List) Append(l2 *List) {
+    requires l2 != nil
+    loop 1 {
+        invariant index >= 0
+        decreases 0 // The Gobra test states no usable measure.
+    }
+    // gobra[permission]: requires l1.Mem()
+    // gobra[permission]: requires l2.Mem()
+    // gobra[permission]: ensures l1.Mem()
+    // gobra[sequence]: ensures elems(l1) == old(elems(l1) ++ elems(l2))
+    // gobra[predicate]: fold l1.Mem()
+    // gobra[permission]: assert tmp.Mem()
+    // gobra[magic wand]: package tmp.Mem() --* (l1.Mem() && elems(l1) == old((elems(l1))[:index] ++ old[#lhs](elems(tmp)))) { fold l1.Mem() }
+    // gobra-note[magic wand]: invariant tmp.Mem() --* (l1.Mem() && elems(l1) == old((elems(l1))[:index] ++ old(elems(tmp))))
+    // gobra-note[permission]: invariant tmp.Mem()
+    // gobra-note[sequence]: invariant elems(tmp) == old(elems(l1))[index:]
+    // gobra-note[pure function]: decreases tmp.Mem()
+    // gobra[magic wand]: package tmp.Mem() --* (l1.Mem() && elems(l1) == old((elems(l1))[:index] ++ old[#lhs](elems(tmp)))) { fold prev.Mem() apply prev.Mem() --* (l1.Mem() && elems(l1) == old((elems(l1))[:index-1] ++ old[#lhs](elems(prev)))) }
+    // gobra[predicate]: fold tmp.Mem()
+    // gobra[magic wand]: apply tmp.Mem() --* (l1.Mem() && elems(l1) == old((elems(l1))[:index] ++ old[#lhs](elems(tmp))))
+}

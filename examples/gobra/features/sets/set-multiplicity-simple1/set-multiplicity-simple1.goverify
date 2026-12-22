@@ -1,0 +1,45 @@
+// Ported from the Gobra test regressions/features/sets/set-multiplicity-simple1.gobra.
+
+package pkg
+
+func example1(x int) (n int) {
+    ensures 0 <= n
+    ensures n <= 1
+    // gobra-note[ghost parameter]: s set[int]
+    // gobra[set]: ensures n == 0 ==> !(x elem s)
+    // gobra[set]: ensures n == 1 ==> x elem s
+    // gobra[set]: n = x # s
+}
+
+func example2(x int) {
+    // gobra-note[ghost parameter]: s1 set[int]
+    // gobra-note[ghost parameter]: s2 set[int]
+    // gobra[set]: assert 0 < x # s1 union s2 ==> x elem s1 || x elem s2
+    // gobra[set]: assert 0 < x # s1 intersection s2 ==> x elem s1
+    // gobra[set]: assert 0 < x # s1 intersection s2 ==> x elem s2
+    // gobra[set]: assert 0 < x # s1 setminus s2 ==> x elem s1
+    // gobra[set]: assert 0 < x # s1 setminus s2 ==> !(x elem s2)
+}
+
+func example3(x int) {
+    // gobra-note[ghost parameter]: s1 set[int]
+    // gobra-note[ghost parameter]: s2 set[int]
+    // gobra[set]: requires s1 subset s2
+    // gobra[set]: assert x # s1 <= x # s2
+}
+
+func example4() {
+    // gobra[set]: assert 2 # set[int]{1, 2, 3} == 1
+    // gobra[set]: assert 2 # set[int]{1, 2, 2, 3} == 1
+    // gobra[set]: assert 42 # set[int]{1, 2, 3} == 0
+    // gobra[set]: assert 1 # set[int]{} == 0
+}
+
+func example5(x int) {
+    // gobra[set]: ensures x # set[int]{} == 0
+}
+
+func example6(x int) {
+    // gobra-note[ghost parameter]: s set[int]
+    // gobra[set]: ensures x # s <= len(s)
+}

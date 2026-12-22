@@ -1,0 +1,57 @@
+// Ported from the Gobra test regressions/features/sets/set-union-simple1.gobra.
+
+package pkg
+
+func example1() {
+    // gobra-note[ghost parameter]: s set[int]
+    // gobra-note[ghost parameter]: t set[int]
+    // gobra[set]: u := s union t
+}
+
+func example2() {
+    // gobra[set]: assert set[bool]{} union set[bool]{} == set[bool]{}
+    // gobra[set]: assert set[int]{1} union set[int]{2} == set[int]{1, 2}
+}
+
+func example3() {
+    // gobra[set]: assert set[int]{1} union set[int]{2} union set[int]{3} == set[int]{1, 2, 3}
+}
+
+func example4() {
+    // gobra[set]: assert set[int]{1, 2} union set[int]{2, 3} == set[int]{1, 2, 3}
+}
+
+func example5() {
+    // gobra-note[ghost parameter]: s set[int]
+    // gobra-note[ghost parameter]: t set[int]
+    // gobra-note[ghost parameter]: u set[int]
+    // gobra[set]: assert (s union t) union u == s union (t union u)
+}
+
+func example6() {
+    // gobra-note[ghost parameter]: s set[int]
+    // gobra-note[ghost result]: t set[int]
+    // gobra[set]: ensures t == s union set[int]{2, 1}
+    // gobra[set]: t = s union set[int] { 1, 2 }
+}
+
+func example7() {
+    // gobra-note[ghost parameter]: s set[int]
+    // gobra[set]: assert s union s == s
+    // gobra[set]: assert s == s union set[int]{}
+    // gobra[set]: assert s == set[int]{} union s
+}
+
+func example8(b bool) {
+    // gobra[set]: assert set[bool]{true, false} == set[bool]{true, false} union set[bool]{b}
+}
+
+func example9() (b bool) {
+    // gobra[set]: assert set[bool]{true, false} == set[bool]{true} union set[bool]{b}
+}
+
+func example10() {
+    // gobra-note[ghost parameter]: s set[int]
+    // gobra-note[ghost parameter]: t set[int]
+    // gobra[set]: assert s union t == t union s
+}

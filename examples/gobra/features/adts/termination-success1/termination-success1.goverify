@@ -1,0 +1,11 @@
+// Ported from the Gobra test regressions/features/adts/termination-success1.gobra.
+
+package pkg
+
+// gobra[algebraic data type]: tree adt{ leaf{ value int } node{ left, right tree } }
+// gobra-note[ghost function]: decreases len(t) pure func leafCount(t tree) int { return match t { case leaf{_}: 1 case node{?l, ?r}: leafCount(l) + leafCount(r) } }
+// gobra[algebraic data type]: list adt { Empty{} Cons{ head any tail list } }
+// gobra-note[ghost function]: decreases len(l) func length(l list) int { match l { case Empty{}: return 0 case Cons{_, ?t}: return 1 + length(t) } }
+// gobra[ghost function]: requires l === r || l.tail.tail === r decreases len(l) func testSubSubList(l, r list) { if (l === r) { return } else { assert l.tail.tail === r assert l !== r assume l.isCons assume l.tail.isCons assert len(l.tail) < len(l) assert len(l.tail.tail) < len(l) testSubSubList(l.tail.tail, r) } }
+
+

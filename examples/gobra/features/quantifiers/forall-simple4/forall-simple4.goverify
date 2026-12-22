@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/features/quantifiers/forall-simple4.gobra.
+
+package pkg
+
+// Assumed: the Gobra test gives this function no checked body.
+func foo(n int) bool {}
+
+func bar() {
+    // gobra[quantifier]: requires forall i int :: 0 < i
+}

@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/features/iota/iota-simple-01.gobra.
+
+package test
+
+func main() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

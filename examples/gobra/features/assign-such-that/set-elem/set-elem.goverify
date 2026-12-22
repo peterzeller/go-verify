@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/features/assign-such-that/set-elem.gobra.
+
+package assignsuchthatsetelem
+
+func f() {
+    // gobra-note[ghost parameter]: s set[int]
+    // gobra[set]: requires len(s) > 0
+    // gobra[assign such that]: var e int :| e elem s
+    // gobra[assign such that]: assert e elem s
+}

@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/features/quantifiers/trigger-simple4.gobra.
+
+package pkg
+
+// gobra[predicate]: pred p(x int)
+
+// Assumed: the Gobra test gives this function no checked body.
+func client() {
+    // gobra[permission]: requires forall x int :: 0 <= x ==> p(x)
+}

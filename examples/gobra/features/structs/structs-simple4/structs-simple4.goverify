@@ -1,0 +1,8 @@
+// Ported from the Gobra test regressions/features/structs/structs-simple4.gobra.
+
+package pkg
+
+// gobra[signature: anonymous struct]: a contract cannot name this function or one of its types yet.
+// func foo(s struct { val int }) {
+//     requires 0 < s.val
+// }

@@ -1,0 +1,31 @@
+// Ported from the Gobra test regressions/examples/tour/Test4.gobra.
+
+package trivial
+
+func (p *Point) getX1() int {
+    borrows read(p)
+    requires p != nil
+    ensures result == p.x
+}
+
+func (p *Point) getX2() (res int) {
+    borrows write(p)
+    requires p != nil
+    ensures res == old(p.x)
+    ensures p.x == old(p.x)
+}
+
+func client() {}
+
+func (this *Point) idOrNew() (res *Point) {
+    borrows write(this)
+    // gobra[permission]: ensures acc(&res.x)
+    // gobra[permission]: ensures acc(&res.y)
+}
+
+func idClient() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

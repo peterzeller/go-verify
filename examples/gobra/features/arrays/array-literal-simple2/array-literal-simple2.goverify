@@ -1,0 +1,24 @@
+// Ported from the Gobra test regressions/features/arrays/array-literal-simple2.gobra.
+
+package pkg
+
+func test1() {}
+
+func test2() {}
+
+func test3() {}
+
+func test4() {}
+
+func test5() {}
+
+func test6() {}
+
+func test7() {}
+
+func test8() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

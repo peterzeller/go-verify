@@ -1,0 +1,11 @@
+// Ported from the Gobra test regressions/features/no_semicolons/examples/tour/Tree.gobra.
+
+package trivial
+
+// gobra[predicate]: pred tree(self *Tree) { acc(&self.Left) && acc(&self.Value) && acc(&self.Right) && (self.Left != nil ==> tree(self.Left)) && (self.Right != nil ==> tree(self.Right)) }
+
+func (self *Tree) Contains(v int) (res bool) {
+    // gobra[permission]: requires self != nil ==> tree(self)
+    // gobra[permission]: ensures self != nil ==> tree(self)
+    // gobra[predicate]: fold tree(self)
+}

@@ -10,6 +10,10 @@ The current baseline covers 520 declarations in seven packages. Lean verifies 15
 
 The five parser primitives each have two independently checked specifications. The safety coverage run counts each function once. Use [the named contract commands](projects.md#selecting-specifications) to check both sets explicitly.
 
+## Comparison with Gobra
+
+The [ported Gobra tests](../examples/gobra) cover each test that Gobra is expected to verify. The [results](../examples/gobra/RESULTS.md) count the tests that verify and rank the Go features and contract features that the others need. Run `go run report.go` in that directory after extending the verifier.
+
 ## Open proofs
 
 These saved proofs leave goals open. `check` and `prove` report them as UNPROVED. The [list in the tests](../coverage_test.go) has the same entries: a test of a listed proof checks that it stays unproved, so a proof that closes must leave both lists in the same change. `root` is the repository package, `docs` the worked proof in [the style guide](lean-proof-style.md#a-slice-update) and `tokenstream` the [test loop](../testdata/tokenstream).

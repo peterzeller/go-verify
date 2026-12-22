@@ -1,0 +1,9 @@
+// Ported from the Gobra test regressions/issues/001063-1.gobra.
+
+package issue1063_1
+
+// gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
+// func (c *ClientImpl) Ping(req *int, opts ...CallOption) (*int, error) {
+// }
+
+func New() Client {}

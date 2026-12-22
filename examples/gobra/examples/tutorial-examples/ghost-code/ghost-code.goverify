@@ -1,0 +1,17 @@
+// Ported from the Gobra test regressions/examples/tutorial-examples/ghost-code.gobra.
+
+package tutorial
+
+// gobra[ghost function]: requires forall j int :: 0 <= j && j < len(s) ==> acc(&s[j]) ensures len(res) == len(s) ensures forall j int :: {s[j]} {res[j]} 0 <= j && j < len(s) ==> s[j] == res[j] decreases len(s) pure func toSeq(s []int) (res seq[int]) { return (len(s) == 0 ? seq[int]{} : toSeq(s[:len(s)-1]) ++ seq[int]{s[len(s) - 1]}) }
+
+func contains(s []int, x int) (isContained bool, idx int) {
+    borrows read(s)
+    ensures isContained implies 0 <= idx
+    ensures isContained implies idx < len(s)
+    ensures isContained implies s[idx] == x
+    loop 1 {
+        invariant 0 <= i
+        invariant i <= len(s)
+        decreases mathInt(len(s)) - mathInt(i)
+    }
+}

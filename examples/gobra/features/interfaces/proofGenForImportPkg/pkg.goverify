@@ -1,0 +1,22 @@
+// Ported from the Gobra test regressions/features/interfaces/proofGenForImportPkg/pkg.gobra.
+
+package proofGenForImportPkg
+
+// gobra[interface contract]: ensures SomeProperty(res) GetValue() (res int)
+// gobra[interface contract]: ghost decreases pure SomeProperty(val int) bool
+
+func (impl *SomeImplementation) GetValue() (res int) {
+    ensures (res == 42)
+}
+
+func (impl *SomeImplementation) SomeProperty(val int) bool {
+    ensures result == (val == 42)
+}
+
+func (s *ImplPkgState) LibraryFn() (res int) {
+    borrows write(s)
+    requires s != nil
+    requires s.Itf != nil
+    ensures s.Itf != nil
+    // gobra[pure function]: ensures s.Itf.SomeProperty(res)
+}

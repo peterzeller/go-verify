@@ -1,0 +1,76 @@
+// Ported from the Gobra test same_package/pkg_init/import/main.go.
+
+package main
+
+import "github.com/peterzeller/go-verify/examples/gobra/same_package/pkg_init/fib"
+import "github.com/peterzeller/go-verify/examples/gobra/same_package/pkg_init/concfib"
+
+// gobra[package invariant]: pkgInvariant true
+// gobra[package invariant]: dup pkgInvariant acc(DupPkgInv(), _)
+// gobra-note[predicate]: pred DupPkgInv() { acc(&x) && x == 10 }
+// gobra-note[interface contract]: decreases m()
+
+// gobra[signature: init function]: a contract cannot name this function or one of its types yet.
+// func init() {
+// }
+
+func Test() {}
+
+func TestOpenDupInv() {
+    // gobra[permission]: assert acc(concfib.StaticInv(), _)
+}
+
+func valX() (r int) {
+    ensures r == 10
+}
+
+func foo() {}
+
+func main() {
+    // gobra[permission]: requires fib.StaticInv()
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}
+
+// This contract is checked in same_package/pkg_init/concfib.
+extern func concfib.FibV1(n int) (res int) {
+    requires 0 <= n
+    // gobra-note[recursive pure function]: ensures res == FibSpec(n)
+}
+
+// This contract is checked in same_package/pkg_init/concfib.
+extern func concfib.FibSpec(n int) int {
+    requires 0 <= n
+}
+
+// This contract is checked in same_package/pkg_init/concfib.
+extern func concfib.AcquireDupPkgInv() {
+    // gobra-note[permission]: ensures acc(lock.LockP(), _)
+    // gobra-note[predicate value]: ensures lock.LockInv() == lockInv{}
+}
+
+// This contract is checked in same_package/pkg_init/fib.
+extern func fib.Fib(n int) (res int) {
+    requires 0 <= n
+    // gobra[permission]: requires acc(&cache, _)
+    // gobra[permission]: requires acc(cache)
+    // gobra[set]: requires 0 elem domain(cache)
+    // gobra[set]: requires 1 elem domain(cache)
+    // gobra[quantifier]: requires forall i int :: i elem domain(cache) ==> 0 <= i
+    // gobra[quantifier]: requires forall i int :: i elem domain(cache) ==> cache[i] == FibSpec(i)
+    // gobra-note[permission]: ensures acc(&cache, _)
+    // gobra-note[permission]: ensures acc(cache)
+    // gobra-note[set]: ensures 0 elem domain(cache)
+    // gobra-note[set]: ensures 1 elem domain(cache)
+    // gobra-note[quantifier]: ensures forall i int :: i elem domain(cache) ==> 0 <= i
+    // gobra-note[quantifier]: ensures forall i int :: i elem domain(cache) ==> cache[i] == FibSpec(i)
+    // gobra-note[recursive pure function]: ensures res == FibSpec(n)
+}
+
+// This contract is checked in same_package/pkg_init/fib.
+extern func fib.FibSpec(n int) int {
+    requires 0 <= n
+}

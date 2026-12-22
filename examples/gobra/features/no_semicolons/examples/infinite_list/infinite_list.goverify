@@ -1,0 +1,12 @@
+// Ported from the Gobra test regressions/features/no_semicolons/examples/infinite_list.gobra.
+
+package pkg
+
+// gobra[predicate]: pred infList(headPtr *node) { headPtr != nil && acc(&headPtr.value) && acc(&headPtr.next) && infList(headPtr.next) }
+
+func nth(ptr *node, n int) int {
+    requires n >= 0
+    // gobra[permission]: requires infList(ptr)
+    // gobra[permission]: ensures infList(ptr)
+    // gobra[predicate]: fold infList(ptr)
+}

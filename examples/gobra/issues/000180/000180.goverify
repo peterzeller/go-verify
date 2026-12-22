@@ -1,0 +1,20 @@
+// Ported from the Gobra test regressions/issues/000180.gobra.
+
+package pkg
+
+// gobra[ghost function]: ensures res == seq[int] { } ensures forall i int :: (0 <= i && i + 1 < len(res) ==> res[i] < res[i + 1]) decreases pure func (t *Tree) test1() (res seq[int]) { return seq[int] { } }
+// gobra[ghost function]: ensures res == seq[int] { } ensures forall i int :: (0 <= i && i + 1 < len(res) ==> res[i] < res[i + 1]) decreases pure func test2() (res seq[int]) { return seq[int] { } }
+
+func (t *Tree) test3() {
+    // gobra-note[ghost result]: res seq[int]
+    // gobra[sequence]: ensures res == seq[int]{}
+    // gobra[quantifier]: ensures forall i int :: 0 <= i && i + 1 < len(res) ==> res[i] < res[i + 1]
+    // gobra[sequence]: body: return seq[int]{}
+}
+
+func test4() {
+    // gobra-note[ghost result]: res seq[int]
+    // gobra[sequence]: ensures res == seq[int]{}
+    // gobra[quantifier]: ensures forall i int :: 0 <= i && i + 1 < len(res) ==> res[i] < res[i + 1]
+    // gobra[sequence]: body: return seq[int]{}
+}

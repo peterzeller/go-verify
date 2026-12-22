@@ -1,0 +1,17 @@
+// Ported from the Gobra test regressions/features/closures/closures-recursion1-simple.gobra.
+
+package closuresRecursion1Simple
+
+func fact(n int) int {
+    requires n >= 0
+    // gobra[recursive pure function]: pure body: return (n == 0 ? 1 : n * fact(n - 1))
+}
+
+func main() {
+    // gobra[closure contract]: requires n >= 0 preserves acc(&c, 1/2) && c === factorial ensures r == fact(n) decreases n for factorial
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

@@ -1,0 +1,27 @@
+// Ported from the Gobra test regressions/features/wands/wand-simple-01.gobra.
+
+package wands
+
+// gobra-note[predicate]: pred P(x *int) { acc(x) && *x > 0 }
+// gobra-note[predicate]: pred Q(x *int) { acc(x) }
+
+func ret() (res *int) {
+    // gobra[magic wand]: ensures P(res) --* Q(res)
+    // gobra[permission]: ensures acc(res)
+    // gobra[pointer dereference]: ensures *res > 0
+    // gobra[magic wand]: package P(&x) --* Q(&x) { unfold P(&x) fold Q(&x) }
+}
+
+func app(x *int) {
+    borrows write(x)
+    requires x != nil
+    // gobra[magic wand]: requires P(x) --* Q(x)
+    // gobra[pointer dereference]: requires *x > 0
+    // gobra[magic wand]: apply P(x) --* Q(x)
+    // gobra[permission]: assert acc(x)
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

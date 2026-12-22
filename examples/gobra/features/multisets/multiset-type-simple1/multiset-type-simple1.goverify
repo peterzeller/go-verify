@@ -1,0 +1,26 @@
+// Ported from the Gobra test regressions/features/multisets/multiset-type-simple1.gobra.
+
+package pkg
+
+func example1() {
+    // gobra-note[ghost parameter]: m mset[int]
+}
+
+func example2() {
+    // gobra[multiset]: m mset[int]
+}
+
+func example3() {
+    // gobra-note[ghost parameter]: m mset[int]
+    // gobra-note[ghost result]: n mset[int]
+    // gobra[multiset]: n = m
+}
+
+func example4() {
+    // gobra-note[ghost parameter]: m mset[mset[mset[bool]]]
+}
+
+func example5() {
+    // gobra-note[ghost parameter]: m mset[int]
+    // gobra[multiset]: n := m
+}

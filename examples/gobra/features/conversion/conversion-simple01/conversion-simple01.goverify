@@ -1,0 +1,19 @@
+// Ported from the Gobra test regressions/features/conversion/conversion-simple01.gobra.
+
+package main
+
+// Assumed: the Gobra test gives this function no checked body.
+func to64(i int8) (res int64) {
+    ensures res == int64(i)
+}
+
+func stringToByteSlConversion() {
+    // gobra[permission]: assert acc(&key[0])
+}
+
+func byteSlToStringConversion() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

@@ -1,0 +1,14 @@
+// Ported from the Gobra test regressions/issues/000361.gobra.
+
+package test
+
+// gobra-note[predicate]: pred P(x *int) { acc(x) }
+
+func f(x *int) int {
+    borrows write(x)
+    requires x != nil
+    loop 1 {
+        invariant true
+        decreases 0 // The Gobra test states no usable measure.
+    }
+}

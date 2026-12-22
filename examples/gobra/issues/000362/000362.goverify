@@ -1,0 +1,16 @@
+// Ported from the Gobra test regressions/issues/000362.gobra.
+
+package test
+
+func foo(x []int) {
+    // gobra[slice identity]: assert x === z
+}
+
+func bar(s []int, t []int) {
+    // gobra[slice identity]: requires s === t
+}
+
+func foobar(s []int) {
+    requires s == nil
+    // gobra[slice identity]: assert s[:] !== a[:]
+}

@@ -1,0 +1,39 @@
+// Ported from the Gobra test regressions/features/sets/set-range-simple1.gobra.
+
+package pkg
+
+func example1() {
+    // gobra[set]: s := set[1..10]
+    // gobra[set]: assert s == set(seq[1..10])
+}
+
+func example2() {
+    // gobra[set]: assert 3 elem set[1..10]
+    // gobra[set]: assert 2 + 3 elem set[1..10]
+    // gobra[set]: assert !(42 elem set[1..10])
+}
+
+func example3() {
+    // gobra[set]: assert set[1..4] union set[4..8] == set[1..8]
+}
+
+func example4() {
+    // gobra[set]: assert set[1..4] == set[int]{1, 2, 3}
+    // gobra[set]: assert len(set[1..4]) == 3
+}
+
+func example5() {
+    // gobra[set]: assert set[4..1] == set[int]{}
+}
+
+func example6() {
+    // gobra[set]: assert set[- 4..- 1] == set[int]{-4, -3, -2}
+}
+
+func example7() {
+    // gobra[set]: assert set[1..10] intersection set[11..20] == set[int]{}
+}
+
+func example8() {
+    // gobra[set]: assert set[1..10] setminus set[1..10] == set[int]{}
+}

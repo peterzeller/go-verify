@@ -1,0 +1,12 @@
+// Ported from the Gobra test same_package/basic/same-package1b.gobra.
+
+package pkg
+
+func bar() (res int) {
+    ensures res == 1
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

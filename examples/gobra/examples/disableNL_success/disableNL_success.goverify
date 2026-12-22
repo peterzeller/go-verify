@@ -1,0 +1,12 @@
+// Ported from the Gobra test regressions/examples/disableNL_success.gobra.
+
+package pkg
+
+func f(x int, y int) (res int) {
+    requires 0 <= x
+    requires x <= 10
+    requires 0 <= y
+    requires y <= 10
+    ensures 0 <= res
+    ensures res <= 100
+}

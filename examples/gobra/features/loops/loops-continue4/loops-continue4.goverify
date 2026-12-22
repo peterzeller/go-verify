@@ -1,0 +1,19 @@
+// Ported from the Gobra test regressions/features/loops/loops-continue4.gobra.
+
+package pkg
+
+func foo() {
+    loop 1 {
+        invariant true
+        decreases 0 // The Gobra test states no usable measure.
+    }
+    loop 2 {
+        invariant true
+        decreases 0 // The Gobra test states no usable measure.
+    }
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}
