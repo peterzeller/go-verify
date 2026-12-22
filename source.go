@@ -13,6 +13,7 @@ import (
 )
 
 type source struct {
+	generated            generation
 	workspace            *linkOptions
 	targets              map[string]target
 	pkg                  *types.Package
@@ -98,23 +99,24 @@ func (s *source) specFor(file *ast.File) *specFile {
 	return sf
 }
 
+func (s *source) goFile(fn *ast.FuncDecl) *ast.File {
+	for _, file := range s.files {
+		file = guard.Ptr(file)
+		if file.Pos() <= fn.Pos() && fn.End() <= file.End() {
+			return file
+		}
+	}
+	fail(invalid, s.pos(fn), "no source file contains %s", fn.Name)
+	return nil
+}
+
 func (s *source) bind(name string) *binding {
-	fn := s.functions[name]
+	fn := s.functions[functionName(name)]
 	if fn == nil {
 		fail(invalid, token.Position{}, "missing function %q", name)
 	}
 	pos := s.pos(fn)
-	var file *ast.File
-	for _, f := range s.files {
-		f = guard.Ptr(f)
-		if f.Pos() <= fn.Pos() && fn.End() <= f.End() {
-			file = f
-			break
-		}
-	}
-	if file == nil {
-		fail(invalid, pos, "no source file contains %s", name)
-	}
+	file := s.goFile(fn)
 	if platformFile.MatchString(pos.Filename) {
 		fail(unsupported, pos, "platform-dependent declaration")
 	}
@@ -140,7 +142,10 @@ func (s *source) bind(name string) *binding {
 	sig = withReceiver(sig)
 	implicit := d == nil || d.body != nil
 	if implicit {
-		if !s.safety {
+		if len(sf.specKeys[name]) != 0 {
+			fail(invalid, pos, "select a named contract for %s with --spec or uses", name)
+		}
+		if !s.safety || name != functionName(name) {
 			fail(invalid, pos, "no matching contract for %s in %s", name, s.contractPath(file))
 		}
 		if len(sf.imports.opaqueInputs(sig)) != 0 {

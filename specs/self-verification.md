@@ -48,7 +48,7 @@ The [missing feature inventory](../docs/missing-features.md) separates gaps in G
 
 ## Methods and nested state
 
-The [method guide](../docs/methods.md) walks through the [contract](../parser.goverify) and [proof](../proofs/parser.cur.lean) of the real [`(*parser).cur`](../parser.go). Under a non-nil receiver, two read borrows and `0 <= p.at && p.at < len(p.toks)`, Lean verifies termination, safe access and equality with the selected token. [Regression tests](../methods_test.go) remove each permission separately, weaken the upper bound and change the expected result. The examples also verify a [nested cursor update](../examples/methods/proofs/Cursor.Take.lean) and separate proofs for methods with the same name.
+The [method guide](../docs/methods.md) walks through the [contract](../parser.goverify) and [proof](../proofs/parser.cur@functional.lean) of the real [`(*parser).cur`](../parser.go). Under a non-nil receiver, two read borrows and `0 <= p.at && p.at < len(p.toks)`, Lean verifies termination, safe access and equality with the selected token. [Regression tests](../methods_test.go) remove each permission separately, weaken the upper bound and change the expected result. The examples also verify a [nested cursor update](../examples/methods/proofs/Cursor.Take.lean) and separate proofs for methods with the same name.
 
 Running `./go-verify prove --safety .` and `./go-verify prove --safety ./internal/...` at this checkpoint gives the following counts. Both commands exit 3 for incomplete coverage. Examples are excluded.
 
@@ -78,7 +78,7 @@ Rerunning `./go-verify prove --safety .` and `./go-verify prove --safety ./inter
 
 ## Appending a token
 
-The scanner loop used by [`parseSpec`](../parser.go) calls `appendToken` for each retained token, including EOF. The [contract](../parser.goverify) and [proof](../proofs/appendToken.lean) cover both reuse of spare capacity and growth onto fresh storage. The new length is one greater, every prefix element equals its entry value and the new final token equals the supplied token. In particular, if its text is empty, the result satisfies the final-element condition in `validCursor`.
+The scanner loop used by [`parseSpec`](../parser.go) calls `appendToken` for each retained token, including EOF. The [contract](../parser.goverify) and [proof](../proofs/appendToken@functional.lean) cover both reuse of spare capacity and growth onto fresh storage. The new length is one greater, every prefix element equals its entry value and the new final token equals the supplied token. In particular, if its text is empty, the result satisfies the final-element condition in `validCursor`.
 
 The caller supplies full permission through the slice capacity with `borrows write(tokens[:cap(tokens)])`. If there is no spare slot, the original length must be below 16,777,216. A `lexeme` occupies 64 bytes in the verifier’s 64-bit layout, so the requested new length then fits the [1 GiB allocation bound](../docs/values.md#slice-construction-and-growth). At this checkpoint the borrow and the length bound remained open at the call site. The [scanner proof](#external-contracts-and-the-scanner-loop) below addresses both.
 
@@ -118,7 +118,7 @@ Run `go test -count=1 -run '^TestParserAdvanceProofs$/^token_stream$' .` with Le
 
 This is a **conditional** proof. The caller must supply a ready scanner with fewer than 16,777,216 remaining non-EOF calls, a non-nil file and the required shares. [Three external contracts](../docs/external.md#the-parsers-scanner-loop) provide total operation on the modeled domain for `go/scanner.Scanner.Scan`, `go/token.Token.String` and `go/token.File.PositionFor`. Only `Scan` has a progress obligation. The proof uses no fact about the exact rendering or source coordinates. [Negative tests](../external_test.go) weaken progress, remove a library guarantee and strengthen an external precondition.
 
-### Current implementation coverage
+### Historical implementation coverage before the typed heap migration
 
 Run the following commands in a disposable checkout. Examples are excluded. Using `check` keeps the handwritten scanner proof and checks the generated proof templates for implicit contracts. All four commands exit 3 because some declarations are unsupported.
 
@@ -138,9 +138,13 @@ go build -o go-verify .
 
 The four verified root functions are `parser.cur`, `parser.pop`, `parser.eat` and `appendToken`. The nine verified internal functions are `worker.gvBool`, `ir.Literal` and seven empty marker methods, all under implicit contracts. `scanTokens` is conditional. `modulePart` needs a loop measure and the implicit write borrow of `registers.local` fails. Each unsupported function is counted once at its first diagnostic. The most frequent first diagnostics are interface-valued types such as `[]ir.Fact` and `go/types.Type`, embedded fields, recursive data types, variadic functions and generic functions.
 
+## Named parser contracts on the typed heap
+
+Each of `cur`, `pop`, `eat`, `want` and `appendToken` has an independent safety proof and functional proof. See the [caller choices](../docs/methods.md#choosing-a-helper-theorem) and [current production coverage](../docs/coverage.md#production-coverage). Both proofs of `want` require a match. The [contract for specKey](../named.goverify) also checks how the verifier builds keys for named and unnamed contracts, subject to the 64-bit length bound.
+
 ## Next proof target
 
-These steps concern the stronger functional scanner contract. The linked runtime checker already follows initial scanner ownership, exclusive access, source length agreement and the error path.
+The [scanner loop](../scan.go) remains open on the typed heap. Start by checking the loop against the scanner contracts, keeping imported assumptions visible. Then address the following steps.
 
 1. Establish readiness and an initial bound from the source bytes and scanner initialization. Account for inserted semicolons, file updates, scanner errors and the diagnostic callback. A malformed specification can legitimately reach `fail`.
 2. Prove that normal return and deliberate diagnostic termination are the only possible outcomes of scanning. Keep unexpected runtime failures separate through recovery.

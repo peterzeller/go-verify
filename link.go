@@ -82,7 +82,9 @@ type target struct {
 }
 
 func (s *source) target(name string) target {
-	if t, ok := s.targets[name]; ok {
+	base, spec, _ := strings.Cut(name, "@")
+	if t, ok := s.targets[base]; ok {
+		t.name = specKey(t.name, spec)
 		return t
 	}
 	return target{s, name}
@@ -98,25 +100,6 @@ func (s *source) outputDir() string {
 }
 
 func (s *source) keyFor(name string) string { return moduleKey(s.root, s.outputDir(), name) }
-
-// Generate reachable dependencies in their own workspace directories.
-// Traversal follows the same package and function identities as check.
-func (s *source) generateLinks(a artifact) {
-	seen := map[string]bool{a.key: true}
-	queue := s.dependencies(a, false)
-	for len(queue) > 0 {
-		t := queue[0]
-		queue = queue[1:]
-		key := t.src.keyFor(t.name)
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		child := t.src.translate(t.name)
-		t.src.generateFiles(child)
-		queue = append(queue, t.src.dependencies(child, false)...)
-	}
-}
 
 func (s *source) dependencies(a artifact, includeAssumed bool) []target {
 	var out []target

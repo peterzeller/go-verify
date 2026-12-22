@@ -42,9 +42,33 @@ func Min(xs []int) int {
 
 The membership test rules out answers smaller than every input. The lower bound rules out returning a larger element. A minimum can occur more than once. The last postcondition follows from membership for any predicate on signed 64-bit words.
 
+## Named specifications
+
+Repeat the Go signature and add `spec NAME` after the results, or after the parameters for a function with no results. Each declaration has its own entry conditions, permissions, postconditions, loop annotations and proof. Every proof must show safe termination under its own preconditions. A contract with no `ensures` still checks safety and permissions.
+
+For example, the [parser](../parser.goverify) verifies the same Go body twice. The safety proof uses the result of `cur` to establish that `pop` can run. Only the functional proof needs a guarantee about the new cursor.
+
+```text
+func (p *parser) eat(s string) bool spec safety {
+    uses parser.cur.functional
+    uses parser.pop.safety
+    borrows write(p)
+    borrows read(p.toks)
+    requires validCursor(p)
+    requires s != ""
+}
+```
+
+- Write `uses F.name` for a function and `uses T.M.name` for a method. For an explicitly [linked package](projects.md#verification-workspaces), use the import path, for example `uses "example.org/lib".F.name`.
+- One selection applies to every direct call of that helper in this caller contract. Another contract of the same caller can select a different theorem. There is no automatic refinement or combination of postconditions.
+- Without `uses`, a written caller requests the unnamed contract. If a helper has only named contracts, select one explicitly. Missing, duplicate, unused or conflicting selections are errors. A selected helper needs an accepted proof. Combining `uses` with `assumes` or `unreachable` for that helper is invalid.
+- Names are identifiers. The name `safety` also participates in [project safety checks](projects.md#choose-a-scope). A named contract and an unnamed one may coexist. Each name must be unique for its Go declaration. Pure definitions, predicates and extern contracts do not take spec names.
+
+See [selecting specifications](projects.md#selecting-specifications) for commands, proof paths and coverage.
+
 ## Function contracts
 
-For a [method](methods.md), include the receiver exactly as declared, for example `func (p *parser) cur() lexeme { … }`. Use `parser.cur` to select this method with `--func`, refer to its proof or name it in an `assumes` clause.
+For a [method](methods.md), include the receiver exactly as declared, for example `func (p *parser) cur() lexeme { … }`. Use `parser.cur` to select this method with `--func`, and add `--spec functional` for the named parser contract.
 
 **Explicit footprints.** A contract grants exactly the access its `borrows` clauses list. With no `borrows` clauses, the function receives no access to memory reachable from its slice, map and pointer inputs. Testing against `nil` and reading slice length or capacity only inspect the descriptor and need no borrow. Reading `len(m)` for a non-nil map requires a share of the map. A function without any contract gets the same empty footprint, with `requires true` and `ensures true`. Nothing is inferred from the body.
 
@@ -59,6 +83,7 @@ A single `borrows read(xs[:1])` requests just that region, even if the body read
 | `borrows read(xs[lo:hi])` | Supply a positive share at each backing slot in the half-open interval `[lo, hi)` relative to `xs`. |
 | `borrows write(xs[lo:hi])` | Supply full permission on that interval. Use `write(xs[:cap(xs)])` to include all spare slots. See [slice regions and aliases](values.md#slice-regions-and-aliases). |
 | `ensures p` | Prove `p` at each return. Parameters denote entry values except for a writable parameter, which denotes its final state. Refer to the result names declared in the contract or `result` for a single unnamed result. |
+| `uses parser.pop.safety` | Check all calls to this helper against the selected [named specification](#named-specifications). |
 | `assumes smaller` | Permit a conditional proof under the matching contract of a directly called helper. |
 | `assumes ErrLength` | Allow returning the named package variable as a [stable non-nil error sentinel](values.md#error-results). The result remains conditional. |
 | `unreachable fail` | Prove that control never reaches a standalone call to this function. Use `T.Method` for a method. |
@@ -116,7 +141,7 @@ Bind multiple results together with `index, found := Find(xs, target)` or assign
 
 Call a local function or method, a [linked package function](projects.md#verification-workspaces) or an [explicitly contracted import](external.md) in an assignment, local declaration, standalone call statement or direct return such as `return p.cur()`. Read-only calls can also appear inside expressions, including `if p.cur().text != s` and arguments to another helper. Each occurrence must satisfy the callee's preconditions and permissions. Calls on the right of `&&` or `||`, in loop tests and range sources, or in assignment targets are unsupported. Use a separate `if` to keep a conditional call under its guard.
 
-Helpers use the same supported types and contracts as their callers. A writing helper can receive the caller's writable parameter, an [owned local slice](values.md#ownership-and-moves) or a two-index view of either. It can be a standalone statement, a direct return or the whole right side of a local binding or [multiple assignment](values.md#multiple-assignment) with independent destination indices. [MoveTwice](../examples/values/example.go) passes the updated point from one call to the next. Generate `Move` before checking `MoveTwice`. In the [helper example](../examples/helper), the caller assigns `m = smaller(m, xs[i])` and includes `assumes smaller`. The helper has its own contract.
+Helpers use the same supported types and contracts as their callers. A writing helper can receive the caller's writable parameter, an [owned local slice](values.md#ownership-and-moves) or a two-index view of either. It can be a standalone statement, a direct return, the whole condition of an `if` (including `if !p.eat(s)`) or the whole right side of a local binding or [multiple assignment](values.md#multiple-assignment) with independent destination indices. [MoveTwice](../examples/values/example.go) passes the updated point from one call to the next. Generate `Move` before checking `MoveTwice`. In the [helper example](../examples/helper), the caller assigns `m = smaller(m, xs[i])` and includes `assumes smaller`. The helper has its own contract.
 
 ```text
 func smaller(a, b int) int {

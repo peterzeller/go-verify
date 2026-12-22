@@ -1,12 +1,23 @@
 # go-verify
 
-Prove total correctness of small Go functions with Lean 4. The Go front end translates a type-checked function and an external `.goverify` contract to inspectable Lean source. The Lean library derives proof goals for the modeled program. Lean can prove the theorem automatically. For harder goals, you can finish the proof in one Lean file per function.
+Prove total correctness of small Go functions with Lean 4. The Go front end translates a type-checked function and an external `.goverify` contract to inspectable Lean source. The Lean library derives proof goals for the modeled program. Lean can prove the theorem automatically. For harder goals, you can finish the proof in one Lean file per contract.
 
 Every result uses one model, the typed heap `GV.Mem`. A function without a contract is checked for safe execution and termination against `requires true`, `ensures true` and an empty footprint. [The coverage list](docs/coverage.md) names the proofs and checks that are still open.
 
 The [encoding/hex specification](testdata/hex/hex.goverify) defines the byte mappings, valid inputs and exact errors for Go 1.24.4. The [case study](docs/encoding-hex.md) proves these contracts on the automatically translated `Encode` and `Decode` implementations and derives round-trip correctness. The decode proof assumes that `ErrLength` retains its initialized value.
 
 The [UUID case study](docs/uuid.md) reuses the audited `encoding/hex.Encode` proof in a separate Go module. It verifies `encodeHex`, `UUID.MarshalText` and `UUID.String` with contracts and proofs outside the upstream checkout.
+
+## Verify the parser with two contracts per function
+
+The [parser contracts](parser.goverify) demonstrate [named specifications](docs/goverify.md#named-specifications). Both proofs of `eat` need the token returned by `cur`. The safety proof only needs safe execution of `pop`. The functional proof also uses its precise cursor update.
+
+```sh
+go build -o go-verify .
+./go-verify generate --all-specs --func parser.eat .
+./go-verify check --spec safety --func parser.eat .
+./go-verify check --spec functional --func parser.eat .
+```
 
 ## Try a contract before writing a proof
 
@@ -66,9 +77,9 @@ Omit `--func` and give a directory or a recursive pattern. By default all four c
 
 The example and repository checks include [imported library contracts](docs/external.md). Expect `CONDITIONAL` (exit 2) for `PrefixLength`. The scanner proof and [other open proofs](docs/coverage.md) still report `UNPROVED`.
 
-For a per-function safety audit with written contracts, use `./go-verify prove --safety ./...`. This keeps all written contracts and also attempts to prove safe execution and termination for functions without a specification. It reports every unsupported declaration and returns nonzero for incomplete coverage. Try `./go-verify prove --safety --func gvBool ./internal/property/worker` for one supported function in the verifier itself. See [project commands and coverage](docs/projects.md) and [the self-verification roadmap](specs/self-verification.md).
+For a per-function safety audit with written contracts, use `./go-verify prove --safety ./...`. This selects a written `safety` contract or an unnamed contract for each function and tries an implicit safety proof for functions with no specification. Use `check --all-specs` to audit every saved contract. It reports every unsupported declaration and returns nonzero for incomplete coverage. Try `./go-verify prove --safety --func gvBool ./internal/property/worker` for one supported function in the verifier itself. See [project commands and coverage](docs/projects.md) and [the self-verification roadmap](specs/self-verification.md).
 
-For a method, use the receiver type and method name. Try `./go-verify prove --func parser.eat .` to verify the parser’s conditional advance, including dependencies `parser.cur` and `parser.pop`. The [method guide](docs/methods.md#advancing-the-parser) explains the EOF precondition and why the receiver and token slice need separate permissions.
+For a method, use the receiver type and method name. Try `./go-verify prove --func parser.eat --spec functional .` to verify the parser’s conditional advance, including dependencies `parser.cur` and `parser.pop`. The [method guide](docs/methods.md#advancing-the-parser) explains the EOF precondition and why the receiver and token slice need separate permissions.
 
 ### Examples
 
@@ -98,7 +109,7 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 | [Reuse and ReadThenWrite](examples/ownership/ownership.goverify) | Preserve reserved capacity and alternate temporary read and write borrows |
 | [Reset](examples/ownership/ownership.go) | Move the result of a helper call and reuse the old name for a separate allocation |
 | [scanTokens](proofs/scanTokens.lean) | [Scanner loop](docs/external.md#the-parsers-scanner-loop) under three explicit library assumptions, including progress on skipped semicolons |
-| [appendToken](proofs/appendToken.lean) | Put the parser's EOF sentinel last when the scanner supplies an empty-text token |
+| [appendToken](proofs/appendToken@functional.lean) | Put the parser's EOF sentinel last when the scanner supplies an empty-text token |
 | [Label, Put and Count](examples/values/example.goverify) | Distinguish missing keys from zero values, insert or replace entries, and increment a counter |
 | [Basic types](examples/values/primitives.go) | All Go basic types, including both aliases, with [contracts](examples/values/primitives.goverify) and [proofs](examples/values/proofs) |
 
@@ -147,7 +158,8 @@ The replay replaces `30` with `7`. See [slice regions and aliases](docs/values.m
 ```sh
 ./go-verify test --func Push --case '{"xs":{"backing":[9,3,5],"offset":1,"len":1,"cap":2},"x":8}' examples/allocation
 ./go-verify prove examples/allocation
-./go-verify check --func appendToken .
+./go-verify generate --func appendToken --spec functional .
+./go-verify check --func appendToken --spec functional .
 ```
 
 The replay appends `8` into the last slot of the backing array. Change `"cap":2` to `"cap":1` to force a new allocation. Both calls return `[3,8]`. Only the first overwrites `5`. See [slice construction and growth](docs/values.md#slice-construction-and-growth) for the permission and allocation bounds. The [parser contract](parser.goverify) verifies a single append. The [scanner loop](proofs/scanTokens.lean) is not yet proved on the typed heap model.

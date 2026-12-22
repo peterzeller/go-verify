@@ -31,6 +31,7 @@ extern func (f *token.File) PositionFor(pos token.Pos, adjusted bool) token.Posi
 }
 
 func scanTokens(sc *scanner.Scanner, f *token.File) parser {
+    uses appendToken.functional
     borrows write(sc)
     borrows read(f)
     requires ready(sc) && f != nil

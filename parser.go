@@ -265,6 +265,8 @@ func (b borrowPath) String() string {
 
 type declaration struct {
 	name              lexeme
+	spec              string
+	uses              map[string]lexeme
 	params            []param
 	body              *expr
 	pureResult        *typeRef
@@ -282,6 +284,7 @@ type specFile struct {
 	imports    externalScope
 	pkg        string
 	decls      map[string]*declaration
+	specKeys   map[string][]string // Go function to proof keys in declaration order
 	invariants []*typeInvariant
 }
 
@@ -306,7 +309,7 @@ func parseSpec(path string) *specFile {
 	p := scanSpec(path, data)
 	p.want("package")
 	decls := make(map[string]*declaration)
-	sf := &specFile{pkg: p.name().text, decls: decls}
+	sf := &specFile{pkg: p.name().text, decls: decls, specKeys: make(map[string][]string)}
 	for p.cur().text != "" {
 		if p.eat(";") {
 			continue
@@ -365,12 +368,6 @@ func parseSpec(path string) *specFile {
 		}, d.name.text) {
 			fail(invalid, d.name.pos, "reserved builtin %s", d.name.text)
 		}
-		if !external {
-			if decls[d.name.text] != nil {
-				fail(invalid, d.name.pos, "duplicate declaration %s", d.name.text)
-			}
-			decls[d.name.text] = d
-		}
 		d.params = p.params(isPred, nil)
 		if len(recv) == 1 {
 			for _, arg := range d.params {
@@ -380,27 +377,35 @@ func parseSpec(path string) *specFile {
 			}
 			d.params = append(recv, d.params...)
 		}
-		if isPure {
+		switch {
+		case isPure:
 			d.pureResult = p.typeRef()
 			p.want("{")
 			d.body = p.pureBody()
 			p.want("}")
-			continue
-		}
-		if isPred {
+		case isPred:
 			p.want("{")
 			p.want("return")
 			d.body = p.expression(1)
 			p.eat(";")
 			p.want("}")
-			continue
+		default:
+			p.contract(d, data)
 		}
-		p.contract(d, data)
 		if external {
-			if len(d.assumes)+len(d.unreachable)+len(d.loops) != 0 {
+			if d.spec != "" || len(d.uses)+len(d.assumes)+len(d.unreachable)+len(d.loops) != 0 {
 				fail(invalid, d.name.pos, "external contracts allow only requires, ensures and borrows")
 			}
 			sf.imports.contracts = append(sf.imports.contracts, externalDecl{qualifier, len(recv) == 1, d})
+			continue
+		}
+		key := specKey(d.name.text, d.spec)
+		if decls[key] != nil {
+			fail(invalid, d.name.pos, "duplicate declaration %s", key)
+		}
+		decls[key] = d
+		if d.body == nil {
+			sf.specKeys[d.name.text] = append(sf.specKeys[d.name.text], key)
 		}
 	}
 	return sf
@@ -546,16 +551,22 @@ func (p *parser) contract(d *declaration, data []byte) {
 	assumptions := make(map[string]token.Position)
 	unreachable := make(map[string]token.Position)
 	d.assumes, d.unreachable = assumptions, unreachable
-	switch p.cur().text {
-	case "(":
+	switch {
+	case p.cur().text == "(":
 		d.results = p.params(false, d)
 		if len(d.results) == 0 {
 			fail(invalid, d.name.pos, "expected named results")
 		}
-	case "{":
+	case p.cur().text == "{":
 		// No Go result.
+	case p.cur().text == "spec" && p.at+2 < len(p.toks) &&
+		p.toks[p.at+1].tok == token.IDENT && p.toks[p.at+2].text == "{":
+		// No Go result before "spec NAME {". Otherwise spec may be a type.
 	default:
 		d.results = []param{{name: "result", ref: p.typeRef()}}
+	}
+	if p.eat("spec") {
+		d.spec = p.name().text
 	}
 	p.want("{")
 	for !p.eat("}") {
@@ -575,6 +586,8 @@ func (p *parser) contract(d *declaration, data []byte) {
 			}
 		case "borrows":
 			p.borrow(d, data, t.pos)
+		case "uses":
+			p.use(d)
 		case "assumes", "unreachable":
 			a := p.name()
 			if p.eat(".") {
@@ -595,6 +608,14 @@ func (p *parser) contract(d *declaration, data []byte) {
 			d.loops = append(d.loops, p.loop(t.pos, data))
 		default:
 			fail(invalid, t.pos, "unknown clause %s", t.text)
+		}
+	}
+	for helper, spec := range d.uses {
+		if _, ok := assumptions[helper]; ok {
+			fail(invalid, spec.pos, "uses conflicts with assumes for %s", helper)
+		}
+		if _, ok := unreachable[helper]; ok {
+			fail(invalid, spec.pos, "uses conflicts with unreachable for %s", helper)
 		}
 	}
 }

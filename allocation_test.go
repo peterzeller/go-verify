@@ -128,7 +128,7 @@ func TestAllocationProofs(t *testing.T) {
 
 func testAllocationWorkers(t *testing.T, runner string) {
 	t.Run("appendToken", func(t *testing.T) {
-		tr := testWorkers(t, runner, ".", "appendToken", true)
+		tr := testWorkers(t, runner, ".", "appendToken@functional", true)
 		for _, raw := range []string{
 			`{"tokens":null,"next":{}}`,
 			`{"tokens":[{"text":"a"},{"text":"b"}],"next":{}}`,
