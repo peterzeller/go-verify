@@ -52,6 +52,80 @@ var falseByName = []struct{ fixture, fn, helper, file, from, to string }{
 
 const closeScript = "  go_mem_vcs program\n  all_goals go_mem_close\n"
 
+// Drain reads the fields of an object after calls that write it and calls
+// that write nothing. The branch on kind decides whether a scan progressed,
+// and the loop has no exit besides the break.
+const drainGo = `package stream
+import (
+	"go/scanner"
+	"go/token"
+)
+func Drain(s *scanner.Scanner) int {
+	n := 0
+	for {
+		_, kind, _ := s.Scan()
+		if kind == token.EOF {
+			break
+		}
+		n = len(kind.String())
+	}
+	return n
+}
+`
+const drainSpec = `package stream
+import "go/scanner"
+import "go/token"
+opaque scanner.Scanner { Remaining int }
+extern func (s *scanner.Scanner) Scan() (pos token.Pos, kind token.Token, text string) {
+	borrows write(s)
+	requires s != nil && s.Remaining >= 0
+	ensures s != nil && s.Remaining >= 0
+	ensures kind != token.EOF implies s.Remaining < old(s.Remaining)
+}
+extern func (t token.Token) String() string {}
+func Drain(s *scanner.Scanner) int {
+	borrows write(s)
+	requires s != nil && s.Remaining >= 0
+	ensures s.Remaining >= 0
+	loop 1 {
+		invariant s != nil && s.Remaining >= 0
+		decreases s.Remaining
+	}
+}
+`
+
+// TestFieldsAcrossCalls checks go_mem_close on Drain and on two false
+// neighbors: a scan that need not progress, and a scan that must.
+func TestFieldsAcrossCalls(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Lean integration")
+	}
+	for _, tc := range []struct {
+		name, from, to string
+		status         int
+	}{
+		{"closed", "", "", verified},
+		{"no progress", "s.Remaining < old(s.Remaining)", "s.Remaining <= old(s.Remaining)", unproved},
+		{"progress at EOF", "ensures s.Remaining >= 0\n\tloop", "ensures s.Remaining < old(s.Remaining)\n\tloop", unproved},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			write(filepath.Join(dir, "stream.go"), drainGo)
+			spec := filepath.Join(dir, "stream.goverify")
+			write(spec, drainSpec)
+			if tc.from != "" {
+				edit(t, spec, tc.from, tc.to)
+			}
+			c := withScript(t, dir, "Drain", closeScript)
+			issue := ""
+			if tc.status == unproved {
+				issue = "go_mem_close: a part of the goal stays open"
+			}
+			expect(t, tc.status, issue, func() { c.check("Drain") })
+		})
+	}
+}
+
 // withScript replaces the saved proof of fn with body and returns a checker.
 // The helpers that fn calls are generated with their saved proofs.
 func withScript(t *testing.T, dir, fn, body string, helpers ...string) *checker {

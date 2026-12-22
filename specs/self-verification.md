@@ -144,7 +144,7 @@ Each of `cur`, `pop`, `eat`, `want` and `appendToken` has an independent safety 
 
 ## Next proof target
 
-The [scanner loop](../scan.go) remains open on the typed heap. Start by checking the loop against the scanner contracts, keeping imported assumptions visible. Then address the following steps.
+The [scanner loop](../scan.go) is proved on the typed heap, [conditional on three library contracts](../docs/external.md#the-parsers-scanner-loop). Connecting it to its caller needs the following steps.
 
 1. Establish readiness and an initial bound from the source bytes and scanner initialization. Account for inserted semicolons, file updates, scanner errors and the diagnostic callback. A malformed specification can legitimately reach `fail`.
 2. Prove that normal return and deliberate diagnostic termination are the only possible outcomes of scanning. Keep unexpected runtime failures separate through recovery.
