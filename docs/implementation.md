@@ -1,6 +1,6 @@
 # Architecture and Lean semantics
 
-In functional verification, every function has one proof target, `theorem verified : TotalCorrect program`. **The property is defined in terms of execution.** For example, the proof of [MoveAll](../examples/values/proofs/MoveAll.lean) covers a terminating traversal of a slice, permission to read and write each element, and the final values of both fields of every point.
+In functional verification, each contract has its own proof target, `theorem verified : TotalCorrect program`. **The property is defined in terms of execution.** For example, the proof of [MoveAll](../examples/values/proofs/MoveAll.lean) covers a terminating traversal of a slice, permission to read and write each element, and the final values of both fields of every point.
 
 The theorem refers to the **translated** Go function. Lean checks the reasoning from the translation to the property. Faithful translation and the correspondence of the modeled operations to Go remain trusted.
 
@@ -229,7 +229,8 @@ Lean also has `bv_decide` for bit vectors. Its [SAT certificate path](https://gi
 
 ## Generated files and the proof audit
 
-- The module root's `.goverify/lean/Memory.lean` is the shared embedded heap model and proof library, and `GoVerify.lean` the shared core it imports. Each function's `.goverify/Name/Generated.lean` imports `Memory` and defines the specialized `program` and any helper contracts. No library source is copied into per-function directories.
+- A [named contract](goverify.md#named-specifications) uses the proof key `Function@spec` or `Receiver.Method@spec`. The Go object still determines the callee. The caller's `uses` clause selects its contract. The qualified proof key follows that choice through generation, dependency traversal, proof checking and differential execution. The native worker calls the original Go function. Unnamed keys stay unchanged.
+- The module root's `.goverify/lean/Memory.lean` is the shared embedded heap model and proof library, and `GoVerify.lean` the shared core it imports. Each target's `.goverify/Name/Generated.lean` imports `Memory` and defines the specialized `program` and any helper contracts. No library source is copied into per-function directories.
 - The typed IR retains concrete Go input names, local binding names and loop state names. The printer quotes them for Lean and gives assignments unique suffixes. Generated temporaries occupy a separate namespace, and heap arguments use `world`, `initialWorld` and `finalWorld`. `Program.argNames` lets proof automation name input components in diagnostics; execution and `TotalCorrect` ignore this presentation metadata.
 - `proofs/Name.lean` imports a [project-qualified generated module](projects.md#lean-editor-setup) and proves `verified`. Generation creates a missing proof once. Generation starts with `go_mem_quick program`. It uses only directed steps and leaves the goals it cannot close for explicit proof steps. Most example proofs use `go_mem_vcs program`, named `case` steps and `all_goals go_mem_close`, which checks faster.
 - `check` compares the current translation and manifest with the generated files, then requests a build of the independent audit. Both commands use the same audit. The driver supplies its imports for the exact generated program and proof. [Audit.lean](../lean/Audit.lean) independently requires `verified` at `GV.Mem.TotalCorrect program` and checks its transitive axioms. Only `propext`, `Classical.choice` and `Quot.sound` are allowed.

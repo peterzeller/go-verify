@@ -25,7 +25,7 @@ func (s *source) validateSpecs() {
 			if d.body != nil {
 				continue
 			}
-			fn := s.functions[name]
+			fn := s.functions[d.name.text]
 			if fn == nil || fn.Pos() < file.Pos() || fn.End() > file.End() {
 				fail(invalid, d.name.pos, "no matching Go function %s in %s", name, s.pos(file).Filename)
 			}
@@ -67,10 +67,11 @@ func (o *outcomes) count(code int) {
 }
 
 type coverage struct {
-	packages, packageErrors int
-	selected, unspecified   int
-	counts                  outcomes
-	errors                  outcomes
+	packages, packageErrors       int
+	selected, unspecified         int
+	specifications, fullyVerified int
+	counts                        outcomes
+	errors                        outcomes
 }
 
 func (v *invocation) project(path string, recursive bool, override string) int {
@@ -79,6 +80,9 @@ func (v *invocation) project(path string, recursive bool, override string) int {
 	pkgs := v.links.packages(root, recursive)
 	totals := coverage{packages: len(pkgs)}
 	scope := "declared contracts"
+	if v.spec != "" {
+		scope = "spec " + v.spec
+	}
 	if v.safety {
 		scope = "all declarations with explicit or implicit safety contracts"
 	}
@@ -91,6 +95,9 @@ func (v *invocation) project(path string, recursive bool, override string) int {
 		path := pkg.PkgPath
 		d := diagnose(func() {
 			s := packageSource(pkg, override)
+			if v.command == "generate" {
+				s.generated = make(generation)
+			}
 			v.links.attach(s, v.links.dir)
 			if override != "" {
 				rel, err := filepath.Rel(root, s.path)
@@ -125,8 +132,21 @@ func (v *invocation) project(path string, recursive bool, override string) int {
 	return v.summary(totals)
 }
 
-// Use exactly the same declarations for batching and for the final report.
-func (s *source) eachDeclaration(visit func(*ast.FuncDecl, bool)) {
+// Safety mode measures functions once. Prefer a written safety spec over
+// the unnamed contract. Only functions with no contracts get implicit ones.
+func (sf *specFile) safetyKey(name string) string {
+	key := specKey(name, "safety")
+	if sf.decls[key] != nil {
+		return key
+	}
+	return name
+}
+
+// Use the same selection for staging and reporting. Project mode visits
+// every written contract unless the caller asked for a specific name.
+func (v *invocation) eachDeclaration(visit func(*ast.FuncDecl, []string)) {
+	s := v.selected()
+	filter := s.canonical(v.filter)
 	for _, file := range s.files {
 		file = guard.Ptr(file)
 		sf := s.specFor(file)
@@ -135,9 +155,23 @@ func (s *source) eachDeclaration(visit func(*ast.FuncDecl, bool)) {
 			if !ok {
 				continue
 			}
-			spec := sf.decls[s.key(fn)]
-			explicit := ordinary(fn) && spec != nil && spec.body == nil
-			visit(fn, explicit)
+			name := s.key(fn)
+			if filter != "" && filter != name {
+				continue
+			}
+			var keys []string
+			switch {
+			case v.safety:
+				keys = []string{sf.safetyKey(name)}
+			case v.spec != "":
+				key := specKey(name, v.spec)
+				if ordinary(fn) && sf.decls[key] != nil {
+					keys = []string{key}
+				}
+			case ordinary(fn):
+				keys = sf.specKeys[name]
+			}
+			visit(fn, keys)
 		}
 	}
 }
@@ -145,9 +179,11 @@ func (s *source) eachDeclaration(visit func(*ast.FuncDecl, bool)) {
 func (v *invocation) stagePackage() {
 	s := v.selected()
 	var targets []target
-	s.eachDeclaration(func(fn *ast.FuncDecl, explicit bool) {
-		if ordinary(fn) && (v.safety || explicit) {
-			targets = append(targets, target{s, s.key(fn)})
+	v.eachDeclaration(func(fn *ast.FuncDecl, keys []string) {
+		if ordinary(fn) {
+			for _, key := range keys {
+				targets = append(targets, target{s, key})
+			}
 		}
 	})
 	v.stageTargets(targets)
@@ -155,20 +191,28 @@ func (v *invocation) stagePackage() {
 
 func (v *invocation) visitPackage(totals *coverage) {
 	s := v.selected()
-	s.eachDeclaration(func(fn *ast.FuncDecl, explicit bool) {
+	v.eachDeclaration(func(fn *ast.FuncDecl, keys []string) {
 		label := s.displayName(fn)
-		if !v.safety && !explicit {
+		if len(keys) == 0 {
 			fmt.Println("UNSPECIFIED", label)
 			totals.unspecified++
 			return
 		}
 		totals.selected++
-		code := v.target(fn, label, explicit)
-		totals.counts.count(code)
+		totals.specifications += len(keys)
+		allVerified := true
+		for _, key := range keys {
+			code := v.target(fn, label, key)
+			totals.counts.count(code)
+			allVerified = allVerified && code == verified
+		}
+		if allVerified {
+			totals.fullyVerified++
+		}
 	})
 }
 
-func (v *invocation) target(fn *ast.FuncDecl, label string, explicit bool) int {
+func (v *invocation) target(fn *ast.FuncDecl, label, name string) int {
 	s := v.selected()
 	if !ordinary(fn) {
 		kind := "blank function"
@@ -178,10 +222,11 @@ func (v *invocation) target(fn *ast.FuncDecl, label string, explicit bool) int {
 		fmt.Printf("UNSUPPORTED %s %s: %s\n", label, s.pos(fn), kind)
 		return unsupported
 	}
-	if !explicit {
+	if _, spec, named := strings.Cut(name, "@"); named {
+		label += " [spec " + spec + "]"
+	} else if v.safety && len(s.specFor(s.goFile(fn)).specKeys[name]) == 0 {
 		label += " [implicit safety]"
 	}
-	name := s.key(fn)
 	var code int
 	var open []string
 	d := diagnose(func() { code, open = v.execute(name) })
@@ -223,6 +268,12 @@ func (v *invocation) summary(t coverage) int {
 	for code, n := range t.counts {
 		if code == verified || n != 0 {
 			fmt.Printf(" %s=%d", strings.ReplaceAll(strings.ToLower(v.status(code)), " ", "-"), n)
+		}
+	}
+	if t.specifications != t.selected {
+		fmt.Printf(" specifications=%d", t.specifications)
+		if v.command == "check" || v.command == "prove" {
+			fmt.Printf(" verified-functions=%d", t.fullyVerified)
 		}
 	}
 	fmt.Println()

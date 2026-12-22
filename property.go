@@ -96,7 +96,7 @@ func (v *invocation) testProperties(name string) int {
 	for _, f := range s.files {
 		files = append(files, "./"+filepath.Base(s.pos(f).Filename))
 	}
-	cmd, err := a.Build(dir, s.path, s.pkg.Name(), name, files)
+	cmd, err := a.Build(dir, s.path, s.pkg.Name(), functionName(name), files)
 	must(err)
 	for _, i := range a.Skipped {
 		c := guard.At(a.Clauses, i)
@@ -313,7 +313,7 @@ func (t *testRun) report(c property.Case, o observation) {
 	if o.Changes != "" {
 		fmt.Println("Final:", o.Changes)
 	}
-	args := []string{"go-verify", "test", "--func", t.name}
+	args := append([]string{"go-verify", "test"}, functionFlags(t.name)...)
 	if t.differential {
 		args = append(args, "--differential")
 	}

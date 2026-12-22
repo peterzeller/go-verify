@@ -1,6 +1,6 @@
 package main
 
-func (p *parser) cur() lexeme {
+func (p *parser) cur() lexeme spec functional {
     borrows read(p)
     borrows read(p.toks)
     requires p != nil
@@ -14,7 +14,8 @@ pred validCursor(p *parser) {
            p.toks[len(p.toks) - 1].text == ""
 }
 
-func (p *parser) pop() lexeme {
+func (p *parser) pop() lexeme spec functional {
+    uses parser.cur.functional
     borrows write(p)
     borrows read(p.toks)
     requires validCursor(p)
@@ -26,7 +27,9 @@ func (p *parser) pop() lexeme {
     ensures forall i in indices(p.toks) { p.toks[i] == old(p.toks[i]) }
 }
 
-func (p *parser) eat(s string) bool {
+func (p *parser) eat(s string) bool spec functional {
+    uses parser.cur.functional
+    uses parser.pop.functional
     borrows write(p)
     borrows read(p.toks)
     requires validCursor(p)
@@ -38,11 +41,65 @@ func (p *parser) eat(s string) bool {
     ensures forall i in indices(p.toks) { p.toks[i] == old(p.toks[i]) }
 }
 
-func appendToken(tokens []lexeme, next lexeme) []lexeme {
+func appendToken(tokens []lexeme, next lexeme) []lexeme spec functional {
     borrows write(tokens[:cap(tokens)])
     requires len(tokens) < 16777216 || len(tokens) < cap(tokens)
     ensures len(result) == len(tokens) + 1
     ensures result[len(tokens)] == next
     ensures next.text == "" implies result[len(result) - 1].text == ""
     ensures forall i in indices(tokens) { result[i] == old(tokens[i]) }
+}
+
+func (p *parser) want(s string) spec functional {
+    uses parser.eat.functional
+    borrows write(p)
+    borrows read(p.toks)
+    requires validCursor(p)
+    requires s != "" && p.toks[p.at].text == s
+    unreachable fail
+    ensures p.at == old(p.at) + 1
+    ensures validCursor(p)
+    ensures forall i in indices(p.toks) { p.toks[i] == old(p.toks[i]) }
+}
+
+func (p *parser) cur() lexeme spec safety {
+    borrows read(p)
+    borrows read(p.toks)
+    requires p != nil
+    requires 0 <= p.at && p.at < len(p.toks)
+    unreachable fail
+}
+
+// Safety needs room for one step. The final token need not be EOF.
+func (p *parser) pop() lexeme spec safety {
+    uses parser.cur.functional
+    borrows write(p)
+    borrows read(p.toks)
+    requires p != nil
+    requires 0 <= p.at && p.at < len(p.toks) - 1
+    requires p.toks[p.at].text != ""
+    unreachable fail
+}
+
+func (p *parser) eat(s string) bool spec safety {
+    uses parser.cur.functional
+    uses parser.pop.safety
+    borrows write(p)
+    borrows read(p.toks)
+    requires validCursor(p)
+    requires s != ""
+}
+
+func (p *parser) want(s string) spec safety {
+    uses parser.eat.functional
+    borrows write(p)
+    borrows read(p.toks)
+    requires validCursor(p)
+    requires s != "" && p.toks[p.at].text == s
+    unreachable fail
+}
+
+func appendToken(tokens []lexeme, next lexeme) []lexeme spec safety {
+    borrows write(tokens[:cap(tokens)])
+    requires len(tokens) < 16777216 || len(tokens) < cap(tokens)
 }

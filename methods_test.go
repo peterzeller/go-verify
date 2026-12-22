@@ -107,7 +107,7 @@ func TestParserMethodProof(t *testing.T) {
 	}
 	s := load(".", "")
 	c := fixtureChecker(t, s)
-	const name = "parser.cur"
+	const name = "parser.cur@functional"
 	_, proof := s.paths(name)
 	user := []byte(contents(t, proof))
 	c.prove(s.translate(name), proof, user)
@@ -162,7 +162,7 @@ func Zero() State {
 func testMethodWorkers(t *testing.T, runner string) {
 	t.Helper()
 	t.Run("parser.cur", func(t *testing.T) {
-		tr := testWorkers(t, runner, ".", "parser.cur", true)
+		tr := testWorkers(t, runner, ".", "parser.cur@functional", true)
 		c, err := property.Replay(`{"p":{"at":0,"toks":{"backing":[{},{"text":"sample"},{}],"offset":1,"len":1,"cap":2}}}`)
 		if err != nil {
 			t.Fatal(err)
