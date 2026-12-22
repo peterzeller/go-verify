@@ -1,0 +1,17 @@
+
+func encodeHex(dst []byte, uuid UUID) {
+    borrows write(dst)
+    borrows read(uuid)
+    requires len(uuid) == 16 && len(dst) >= 36
+    requires forall i in indices(dst[:36]) {
+        forall j in indices(uuid) { !sameSlot(dst, i, uuid, j) }
+    }
+    ensures formatted(string(dst[:36]), uuid)
+    ensures forall i in indices(dst) { i >= 36 implies dst[i] == old(dst[i]) }
+}
+
+func (uuid UUID) String() string {
+    borrows read(uuid)
+    ensures len(uuid) != 16 implies result == ""
+    ensures len(uuid) == 16 implies formatted(result, uuid)
+}

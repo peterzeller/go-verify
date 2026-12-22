@@ -202,7 +202,7 @@ func (s *source) translate(name string) artifact {
 		t.sites = append(t.sites, "requires "+guard.Ptr(clause).pos.String()+" "+strings.Join(strings.Fields(guard.At(b.d.input, i)), " "))
 	}
 	sort.Strings(t.sites)
-	return artifact{moduleKey(s.root, s.path, name), p, b, t.deps, t.sites}
+	return artifact{s.keyFor(name), p, b, t.deps, t.sites}
 }
 
 // Calls are commands. During expression translation, collect them in Go
@@ -267,12 +267,13 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, en
 			assumed = true
 			v.sites = append(v.sites, fmt.Sprintf("assumes %s at %s", name, v.position(c)))
 		} else {
-			b := v.source.bind(name)
+			target := v.source.target(name)
+			b := target.src.bind(target.name)
 			if assumed && b.implicit {
 				fail(invalid, v.d.assumes[name], "assumes %s requires an explicit helper contract", name)
 			}
-			spec = v.signature(b)
-			v.attachContract(b, spec)
+			spec = target.src.signature(b)
+			target.src.attachContract(b, spec)
 		}
 		v.deps = append(v.deps, dependency{name, assumed})
 		v.program.Helpers = append(v.program.Helpers, spec)
@@ -324,6 +325,7 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, en
 		}
 	}
 	var local *bufferPlace
+	borrowView := false
 	if spec.Writable() {
 		if seq.direct != c {
 			v.reject(c, "write helper requires a standalone call, direct return or assignment with independent targets")
@@ -333,10 +335,15 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, en
 			v.reject(c, "helper requires direct writable parameter")
 		}
 		target := ast.Unparen(actuals[write])
+		if view, ok := target.(*ast.SliceExpr); ok {
+			// Passing a subslice lends a region, never the owner's descriptor.
+			borrowView = true
+			target = ast.Unparen(view.X)
+		}
 		id, ok := target.(*ast.Ident)
 		local = v.place(target)
 		if local != nil {
-			if seq.bufferCall && spec.Ownership == ir.PreserveOwnership {
+			if !borrowView && seq.bufferCall && spec.Ownership == ir.PreserveOwnership {
 				seq.owned, seq.transfer = true, local
 			} else if sharedResult(spec.Signature) {
 				v.reject(c, "a writing helper must return the owned slice to a local owner")
@@ -347,9 +354,9 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, en
 		}
 	}
 	out := v.fresh()
-	seq.calls = append(seq.calls, ir.Call{ID: n, Args: record(args), Result: out})
+	seq.calls = append(seq.calls, ir.Call{ID: n, BorrowView: borrowView, Args: record(args), Result: out})
 	r := ir.Value{Node: out}
-	if spec.Writable() {
+	if spec.Writable() && !borrowView {
 		if local == nil {
 			env.values[v.writable] = project(r, 1, env.values[v.writable].Type)
 		} else if seq.transfer == nil {

@@ -98,6 +98,24 @@ Local aliases of a writable input can be declared by copying the parameter or an
 
 When the shared parameters are slices of scalar elements, they can overlap. A store through the writable slice updates the shared heap. A later read through another slice sees the update if the addresses coincide. In postconditions, read-only parameters still describe the entry state. See [encoding/hex](encoding-hex.md) for a proof that separates bounds safety from preservation of unread input.
 
+A direct writing helper can take a two-index view of the writable parameter
+or a local buffer. Passing `dst[9:13]` keeps the descriptor of `dst` intact.
+The callee receives the view and all stores affect the shared heap. Its
+write region must fit the caller's permissions. See the [UUID proof](uuid.md).
+
+## Local byte arrays and strings
+
+A single uninitialized declaration such as `var buf [36]byte` creates a
+fresh zero-filled buffer. Take a slice (`buf[:]` or `buf[lo:hi]`) to lend it
+to a helper, read it as a string or return it. The model uses the same
+allocation guard as `make` and supports up to 1 GiB. Whole-array copies,
+array parameters and results, array literals and other element types
+remain unsupported.
+
+In a Go body or a contract, `string(xs)` copies the visible bytes of a
+byte slice, including NULs and invalid UTF-8. It requires a positive share
+for every byte. Subsequent writes leave the string unchanged.
+
 ## Ownership and moves
 
 Go copies a slice header on assignment. Both headers can still point at the same backing array. For private buffers the verifier follows a Rust-style move rule so that only one name can use that storage. The Go source still runs normally. No runtime copying, reference counting or deallocation is added.

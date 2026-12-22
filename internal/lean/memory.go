@@ -350,7 +350,7 @@ func (m memoryPrinter) memCommand(p *ir.Program, links Links, e ir.Cmd) term {
 	case ir.Call:
 		checkValue(x.Args)
 		next := lambda(m.local(x.Result), m.memCommand(p, links, x.Next))
-		if write := guard.Ptr(guard.At(p.Helpers, x.ID)).WriteParam(); write >= 0 {
+		if write := guard.Ptr(guard.At(p.Helpers, x.ID)).WriteParam(); write >= 0 && !x.BorrowView {
 			// The callee returns only its Go results, but the IR expects the
 			// pair of results and written view. The view keeps its
 			// descriptor across the call, so rebuild the pair here.

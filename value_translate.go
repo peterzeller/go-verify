@@ -213,7 +213,17 @@ func (v *expressionBuilder) expression(e ast.Expr, env *valueEnv, seq *callSeque
 		if x.Slice3 {
 			v.reject(x, "three-index slicing")
 		}
-		r := ir.Reslice{X: sub(x.X), Low: zero(guard.Predeclared(types.Int))}
+		r := ir.Reslice{Low: zero(guard.Predeclared(types.Int))}
+		if _, array := v.info.TypeOf(x.X).Underlying().(*types.Array); array {
+			id, ok := ast.Unparen(x.X).(*ast.Ident)
+			if !ok || body == nil || body.place(id) == nil {
+				v.reject(x, "array slicing requires a local array")
+			}
+			body.requireLive(id, env)
+			r.X = env.values[v.info.ObjectOf(id)]
+		} else {
+			r.X = sub(x.X)
+		}
 		if x.Low != nil {
 			r.Low = sub(x.Low)
 		}
@@ -289,8 +299,14 @@ func (v *expressionBuilder) expression(e ast.Expr, env *valueEnv, seq *callSeque
 			}
 			node = ir.ApplyBuiltin{Op: ir.SameBits, Args: args}
 		} else if v.info.Types[x.Fun].IsType() {
+			if len(args) == 1 && basicInfo(t)&types.IsString != 0 {
+				if sl, ok := args[0].Type.Underlying().(*types.Slice); ok && types.Identical(sl.Elem(), guard.Predeclared(types.Uint8)) {
+					node = ir.ApplyBuiltin{Op: ir.ByteString, Args: args}
+					break
+				}
+			}
 			if len(args) != 1 || basicInfo(t)&types.IsInteger == 0 || basicInfo(args[0].Type)&types.IsInteger == 0 {
-				v.reject(x, "only integer conversions are supported")
+				v.reject(x, "expected an integer conversion or byte slice to string")
 			}
 			node = ir.ApplyBuiltin{Op: ir.Convert, Args: args}
 		} else if _, ok := obj.(*types.Builtin); ok {
@@ -459,6 +475,17 @@ func (v *valueBuilder) declaration(x *ast.DeclStmt, env *valueEnv, next func() i
 	name := names[0]
 	obj := v.declared(name)
 	if len(values) == 0 {
+		if a, ok := obj.Type().Underlying().(*types.Array); ok {
+			// Only slicing a zero-initialized, addressable byte array is supported.
+			// Its backing is a fresh object, even when the slice escapes on return.
+			if !types.Identical(a.Elem(), guard.Predeclared(types.Uint8)) || a.Len() > 1<<30 {
+				v.reject(x, "expected a local byte array of at most 1 GiB")
+			}
+			n := ir.Value{Type: guard.Predeclared(types.Int), Node: ir.Const{V: constant.MakeInt64(a.Len())}}
+			v.buffers[obj] = []*bufferPlace{{root: obj}}
+			rhs := ir.Value{Type: types.NewSlice(a.Elem()), Node: ir.MakeSlice{Allocation: v.allocation(x, a.Elem()), Site: v.fresh(), Length: n}}
+			return v.bind(env, obj, rhs, next)
+		}
 		checkDataType(obj.Type(), v.position(x), true)
 		v.registerBuffers(obj)
 		return v.bind(env, obj, zero(obj.Type()), next)

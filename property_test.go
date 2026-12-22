@@ -288,6 +288,23 @@ func TestDiffFaults(t *testing.T) {
 	}
 	dir := t.TempDir()
 	compileRunner(dir)
+	t.Run("string snapshot", func(t *testing.T) {
+		pkg := t.TempDir()
+		write(filepath.Join(pkg, "view.go"), `package view
+func Snapshot(xs []byte) string { s := string(xs); xs[0] = 0; return s }`)
+		write(filepath.Join(pkg, "view.goverify"), `package view
+func Snapshot(xs []byte) string {
+    borrows write(xs)
+    requires len(xs) > 0
+    ensures result == string(old(xs))
+    ensures xs[0] == 0
+}`)
+		tr := testWorkers(t, dir, pkg, "Snapshot", true)
+		o := tr.try(property.Case{"xs": []any{255, 0, 65}})
+		if o.Kind != "ok" || o.failed() || o.incomplete != "" {
+			t.Fatalf("%+v", o)
+		}
+	})
 	t.Run("map length after write", func(t *testing.T) {
 		pkg := t.TempDir()
 		write(filepath.Join(pkg, "insert.go"), `package example

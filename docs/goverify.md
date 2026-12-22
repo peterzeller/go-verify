@@ -114,9 +114,9 @@ The driver checks the Go signature and every used declaration stays visible as a
 
 Bind multiple results together with `index, found := Find(xs, target)` or assign existing variables with `index, found = Find(xs, target)`. In [Contains](../examples/flow/flow.go), `_, found := Find(xs, target)` discards the index. The callee still has to terminate and satisfy its entire contract. A caller can forward all the results with `return Find(xs, target)` or use a read-only call to supply the argument list of another helper.
 
-Call a local or [explicitly contracted imported](external.md) function or method in an assignment, local declaration, standalone call statement or direct return such as `return p.cur()`. Read-only calls can also appear inside expressions, including `if p.cur().text != s` and arguments to another helper. Each occurrence must satisfy the callee's preconditions and permissions. Calls on the right of `&&` or `||`, in loop tests and range sources, or in assignment targets are unsupported. Use a separate `if` to keep a conditional call under its guard.
+Call a local function or method, a [linked package function](projects.md#verification-workspaces) or an [explicitly contracted import](external.md) in an assignment, local declaration, standalone call statement or direct return such as `return p.cur()`. Read-only calls can also appear inside expressions, including `if p.cur().text != s` and arguments to another helper. Each occurrence must satisfy the callee's preconditions and permissions. Calls on the right of `&&` or `||`, in loop tests and range sources, or in assignment targets are unsupported. Use a separate `if` to keep a conditional call under its guard.
 
-Helpers use the same supported types and contracts as their callers. A writing helper can receive the caller's writable parameter directly or an [owned local slice](values.md#ownership-and-moves). It can be a standalone statement, a direct return or the whole right side of a local binding or [multiple assignment](values.md#multiple-assignment) with independent destination indices. [MoveTwice](../examples/values/example.go) passes the updated point from one call to the next. Generate `Move` before checking `MoveTwice`. In the [helper example](../examples/helper), the caller assigns `m = smaller(m, xs[i])` and includes `assumes smaller`. The helper has its own contract.
+Helpers use the same supported types and contracts as their callers. A writing helper can receive the caller's writable parameter, an [owned local slice](values.md#ownership-and-moves) or a two-index view of either. It can be a standalone statement, a direct return or the whole right side of a local binding or [multiple assignment](values.md#multiple-assignment) with independent destination indices. [MoveTwice](../examples/values/example.go) passes the updated point from one call to the next. Generate `Move` before checking `MoveTwice`. In the [helper example](../examples/helper), the caller assigns `m = smaller(m, xs[i])` and includes `assumes smaller`. The helper has its own contract.
 
 ```text
 func smaller(a, b int) int {
@@ -278,7 +278,7 @@ pred decodedPrefix(dst, src []byte, n int) {
 
 - `sameSlot(xs, i, ys, j)` compares the backing locations of two visible
   elements. It checks both `int` indices without reading the elements.
-  Use entry parameters with identical scalar slice types. For a writable
+  Use entry parameters whose underlying slice types are identical and have scalar elements. For a writable
   parameter in a postcondition use `old(dst)`. Equal bytes alone say
   nothing about whether two slots coincide.
 - `isError(err, Code, x)` matches the named integer error type `Code`

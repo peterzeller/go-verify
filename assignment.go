@@ -242,6 +242,8 @@ func (v *valueBuilder) evaluateList(exprs []ast.Expr, env *valueEnv, results *ty
 		var value ir.Value
 		if results != nil && ir.IsError(results.At(i).Type()) {
 			value = v.errorResult(expr, env, &prefix[i].calls)
+		} else if results != nil && v.info.Types[expr].IsNil() {
+			value = zero(results.At(i).Type())
 		} else {
 			value = v.expression(expr, env, &prefix[i].calls)
 		}
@@ -326,7 +328,7 @@ func (v *valueBuilder) errorResult(e ast.Expr, env *valueEnv, seq *callSequence)
 			if !slices.Contains(v.program.Sentinels, obj.Name()) {
 				v.program.Sentinels = append(v.program.Sentinels, obj.Name())
 			}
-			return ir.Value{Type: typ, Node: ir.ErrorValue{Name: obj.Name()}}
+			return ir.Value{Type: typ, Node: v.errorTag(obj.Name(), nil)}
 		}
 	}
 	x := v.expression(e, env, seq)
@@ -337,5 +339,5 @@ func (v *valueBuilder) errorResult(e ast.Expr, env *valueEnv, seq *callSequence)
 	if !ok || named.Obj().Parent() != v.pkg.Scope() || named.TypeArgs().Len() != 0 || basicInfo(x.Type)&types.IsInteger == 0 {
 		v.reject(e, "error result requires nil, a named package integer or a declared sentinel")
 	}
-	return ir.Value{Type: typ, Node: ir.ErrorValue{Name: named.Obj().Name(), Payload: &x}}
+	return ir.Value{Type: typ, Node: v.errorTag(named.Obj().Name(), &x)}
 }

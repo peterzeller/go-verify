@@ -13,6 +13,8 @@ import (
 )
 
 type source struct {
+	workspace            *linkOptions
+	targets              map[string]target
 	pkg                  *types.Package
 	fs                   *token.FileSet
 	info                 types.Info
@@ -85,7 +87,7 @@ func (s *source) specFor(file *ast.File) *specFile {
 		s.resolveImports(sf)
 		s.contracts[path] = sf
 		s.resolveInvariants(sf)
-	} else if s.override != "" {
+	} else if s.override != "" && s.workspace == nil {
 		for _, decl := range file.Decls {
 			if fn, ok := decl.(*ast.FuncDecl); ok && ordinary(fn) {
 				fail(invalid, s.pos(fn), "missing contract file %s", path)

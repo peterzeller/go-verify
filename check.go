@@ -222,11 +222,16 @@ func (c *checker) verifyInput(p *proofInput) {
 			if s.safety {
 				command += " --safety"
 			}
-			command += " --func " + name
-			if s.override != "" {
-				command += " --spec-dir " + shellQuote(s.override)
+			dir := s.path
+			if s.linked() {
+				dir = s.workspace.caller
+			} else {
+				command += " --func " + name
 			}
-			detail += "\nTo continue manually, edit " + path + " and run\n" + command + " " + shellQuote(s.path)
+			for _, flag := range s.replayFlags() {
+				command += " " + flag
+			}
+			detail += "\nTo continue manually, edit " + path + " and run\n" + command + " " + shellQuote(dir)
 		}
 		fail(d.status, token.Position{}, "%s\n%s", strings.Join(a.sites, "\n"), detail)
 	}
@@ -262,18 +267,18 @@ func (c *checker) check(name string) []string {
 	if visiting == nil || checked == nil {
 		guard.Reject("no proof session selected")
 	}
-	if visiting[name] {
+	key := c.selected().keyFor(name)
+	if visiting[key] {
 		fail(unsupported, token.Position{}, "cyclic helper dependency at %s", name)
 	}
-	if out, ok := checked[name]; ok {
+	if out, ok := checked[key]; ok {
 		return out
 	}
-	visiting[name] = true
-	defer delete(visiting, name)
+	visiting[key] = true
+	defer delete(visiting, key)
 	var p *proofInput
 	if lake := c.lake; lake != nil {
-		s := c.selected()
-		p = lake.pending[moduleKey(s.root, s.path, name)]
+		p = lake.pending[key]
 	}
 	if p == nil {
 		p = c.prepare(name)
@@ -291,7 +296,13 @@ func (c *checker) check(name string) []string {
 			continue
 		}
 		var rest []string
-		d := diagnose(func() { rest = c.check(dep.name) })
+		d := diagnose(func() {
+			t := c.src.target(dep.name)
+			prev := c.src
+			defer func() { c.src = prev }()
+			c.src = t.src
+			rest = c.check(t.name)
+		})
 		if d.status != 0 {
 			if !dep.assumed || d.status == failure {
 				fail(d.status, token.Position{}, "dependency %s: %s", dep.name, d.text)
@@ -304,7 +315,7 @@ func (c *checker) check(name string) []string {
 			open = append(open, dep.name+" via "+strings.Join(rest, ", "))
 		}
 	}
-	checked[name] = open
+	checked[key] = open
 	return open
 }
 

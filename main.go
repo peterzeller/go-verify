@@ -77,12 +77,15 @@ func write(path, data string) {
 
 func run(args []string) int {
 	if len(args) == 0 || args[0] != "generate" && args[0] != "prove" && args[0] != "check" && args[0] != "test" {
-		fmt.Fprintln(os.Stderr, "usage: go-verify generate|prove|check|test [--func NAME] [--spec-dir DIR] DIR[/...]")
+		fmt.Fprintln(os.Stderr, "usage: go-verify generate|prove|check|test [--func NAME] [--spec-dir DIR | --workspace DIR [--link IMPORT]] DIR[/...]")
 		return invalid
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	name := flags.String("func", "", "Go function or Type.Method")
 	override := flags.String("spec-dir", "", "exclusive directory for .goverify files")
+	var links linkOptions
+	flags.StringVar(&links.dir, "workspace", "", "separate directory for contracts and proofs of one Go package")
+	flags.Func("link", "check calls to this import path using workspace/links/PATH (repeatable)", links.add)
 	var noCache bool
 	if args[0] == "check" || args[0] == "prove" {
 		flags.BoolVar(&noCache, "no-cache", false, "check in fresh private directories without Lake")
@@ -111,7 +114,7 @@ func run(args []string) int {
 		if f == nil || f.Value == nil {
 			guard.Reject("missing command-line flag")
 		}
-		if f.Value.String() == "" {
+		if f.Value.String() == "" && f.Name != "link" { // --link is validated by linkOptions.add
 			fail(invalid, token.Position{}, "--%s requires a value", f.Name)
 		}
 	})
@@ -137,7 +140,10 @@ func run(args []string) int {
 			fail(invalid, token.Position{}, "expected contract directory %s", *override)
 		}
 	}
-	v := invocation{command: args[0], safety: safety, test: test}
+	if (links.dir != "" && (recursive || *override != "")) || (links.dir == "" && len(links.paths) > 0) {
+		fail(invalid, token.Position{}, "--link requires --workspace, which selects one package without --spec-dir")
+	}
+	v := invocation{links: links, command: args[0], safety: safety, test: test}
 	v.automatic = v.command == "prove"
 	if (v.command == "check" || v.automatic) && !noCache && os.Getenv("GOVERIFY_CACHE") != "off" {
 		v.projects = make(map[string]*lakeProject)
@@ -149,7 +155,12 @@ func run(args []string) int {
 	if *name == "" {
 		return v.project(path, recursive, *override)
 	}
-	src := load(path, *override)
+	pkgs := v.links.packages(path, false)
+	if len(pkgs) != 1 {
+		fail(invalid, token.Position{}, "expected one package in %s", path)
+	}
+	src := packageSource(pkgs[0], *override)
+	v.links.attach(src, v.links.dir)
 	v.selectPackage(src)
 	if safety {
 		src.validateSpecs()
@@ -173,6 +184,7 @@ func run(args []string) int {
 const trust = "Lean checked total correctness of the model. Trusted: Go and .goverify translation and model fidelity."
 
 type invocation struct {
+	links   linkOptions
 	command string
 	safety  bool
 	test    testOptions
@@ -206,7 +218,7 @@ func (v *invocation) close() {
 }
 
 // A traversal can share compiled Lean code. Proof results and dependency
-// chains are keyed by function name within a single package only.
+// chains are keyed by the package-qualified Lean module name.
 func (v *invocation) selectPackage(s *source) {
 	s = guard.Ptr(s)
 	s.safety = v.safety

@@ -260,6 +260,12 @@ def read [Mem α] (w : World) (s : Slice α) (i : Int) : Expr α :=
   .guard (0 ≤ i ∧ i.toNat < s.size ∧ 0 < w.own (s.at i.toNat))
     (Mem.dec (w.heap (s.at i.toNat)))
 
+-- Conversion copies the visible bytes verbatim, including zero and invalid
+-- UTF-8. Later writes cannot affect the string. Each read needs a share.
+def byteString (w : World) (s : Slice (BitVec 8)) : Expr GV.Bytes :=
+  .guard (∀ i, i < s.size → 0 < w.own (s.at i))
+    (List.ofFn fun i : Fin s.size => Mem.dec (w.heap (s.at i.val)))
+
 @[simp] theorem size_signed (s : Slice α) : (GV.word s.size).toInt = ↑s.size :=
   GV.signed_word (Nat.lt_of_le_of_lt s.fits.1 s.fits.2.1)
 
@@ -306,6 +312,25 @@ def elements [Mem α] (w : World) (all : Bool) (s : Slice α) (n : Int)
 def indices (all : Bool) (s : Slice α) (n : Int) (body : Word → Expr Bool) : Expr Bool :=
   .bind (.guard (0 ≤ n ∧ n.toNat ≤ s.size) ()) fun _ =>
     .bounded all n.toNat (fun i => body (GV.word i))
+
+-- Rules for proving the generated contract expressions. Keep the
+-- definedness of the guard even when an implication is vacuous.
+theorem claimBind {α : Type} (x : Expr α) (f : α → Expr Bool) :
+    claim (.bind x f) ↔ safe x ∧ claim (f (eval x)) := by
+  simp only [claim, safe, eval, and_assoc]
+
+theorem claimImpl (p q : Expr Bool) :
+    claim (GV.either (.bind p (fun b => .pure (!b))) q) ↔
+      safe p ∧ (eval p = true → claim q) := by
+  cases h : eval p <;> simp [claim, GV.safe_either, GV.eval_either, safe, eval, h, and_assoc]
+
+theorem claimIndices (s : Slice α) (n : Int) (f : Word → Expr Bool) :
+    claim (indices true s n f) ↔
+      (0 ≤ n ∧ n.toNat ≤ s.size) ∧ ∀ i, i < n.toNat → claim (f (word i)) := by
+  simp only [indices, claim, safe, eval, if_true, decide_eq_true_eq]
+  grind
+
+theorem claimPure (b : Bool) : claim (.pure b) ↔ b = true := by simp [claim, safe, eval]
 
 /-! ## Regions of contracts -/
 

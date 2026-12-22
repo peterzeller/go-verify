@@ -32,11 +32,7 @@ func hexFixture(t *testing.T) string {
 	return root
 }
 
-func TestHexProof(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	s := load(hexFixture(t), "")
+func hexTables(s *source) string {
 	var tables strings.Builder
 	fmt.Fprintln(&tables, "import Memory\nnamespace HexProof")
 	for _, table := range []struct{ goName, leanName string }{
@@ -46,6 +42,14 @@ func TestHexProof(t *testing.T) {
 		fmt.Fprintf(&tables, "def %s : GV.Bytes := %s\n", table.leanName, hexBytes([]byte(constant.StringVal(c.Val()))))
 	}
 	fmt.Fprintln(&tables, "end HexProof")
+	return tables.String()
+}
+
+func TestHexProof(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Lean integration")
+	}
+	s := load(hexFixture(t), "")
 	t.Run("codec", func(t *testing.T) {
 		var lake *lakeProject
 		var dir string
@@ -62,7 +66,7 @@ func TestHexProof(t *testing.T) {
 				compile(dir, mod, failure)
 			}
 		}
-		stage("Generated.HexTables", tables.String())
+		stage("Generated.HexTables", hexTables(s))
 		codecs := []string{"Encode", "Decode"}
 		for _, name := range codecs {
 			a := s.translate(name)

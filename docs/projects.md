@@ -14,6 +14,46 @@ go build -o go-verify .
 
 In this repository the recursive example run includes [PrefixLength](../examples/external), whose proof depends on `strings.HasPrefix`. Adding the root package also includes the [scanner loop](external.md#the-parsers-scanner-loop). A successful check of either proof reports `CONDITIONAL` and returns 2 unless another failure takes priority. `generate` reports generated files separately.
 
+## Verification workspaces
+
+Use `--workspace DIR` to keep contracts, saved proofs, editor files and
+generated artifacts outside a single Go package. Put `a.goverify` in
+`DIR` for `a.go`. Files without contracts may be omitted. This option
+replaces adjacent discovery and cannot be combined with `--spec-dir` or
+a recursive pattern. Keep a separate workspace for each caller package.
+
+Use `--link IMPORT` for each imported package whose implementation you
+want to verify. For example, the [UUID case study](uuid.md) uses
+
+```sh
+./go-verify generate --workspace "$work" --link encoding/hex "$pkg"
+./go-verify check --workspace "$work" --link encoding/hex "$pkg"
+```
+
+The workspace contains the following files.
+
+| Path under the workspace | Purpose |
+| --- | --- |
+| `uuid.goverify`, `marshal.goverify` | Contracts for the caller |
+| `proofs/UUID.String.lean`, `proofs/encodeHex.lean` | Saved caller proofs |
+| `links/encoding/hex/hex.goverify` | Contracts for the imported source file |
+| `links/encoding/hex/proofs/Encode.lean` | Saved imported proof |
+| `.goverify/lean/` | Shared generated editor modules |
+
+The loader resolves the caller and linked packages together using Go's
+build selection and module replacements. The translator matches a direct
+package function by its `go/types` identity, even with an import alias.
+It uses the callee's own contract for each call. A linked function needs
+a matching contract and cannot also have an `extern func` declaration at
+the call site. Imported methods and generic instantiations remain unsupported.
+
+Generation follows required helpers and preserves existing proofs. Checking
+validates each reachable translation and audits the saved proofs. A stale
+translation, broken proof or unresolved required dependency blocks a
+`VERIFIED` result. The report counts selected caller declarations. Each
+linked package has distinct generated module names and proof cache entries.
+Repeat the same workspace and link options for each command.
+
 ## Lean editor setup
 
 `generate` and `prove` create a single Lake project at the nearest `go.mod`, even when invoked for just one function in a subdirectory. A standalone package without a module uses its own directory. Nested Go modules have their own projects. A `go.work` file can group multiple modules.
@@ -115,7 +155,7 @@ The command continues after a failed target. A package that cannot be loaded or 
 See [missing Go and verification features](missing-features.md) to interpret unsupported declarations and identify the next proof obligations.
 
 - The loader uses `go/packages` with Go's module resolution and build selection. It selects active non-test files for one 64-bit build with cgo disabled. Directory patterns follow Go's package boundaries. They do not automatically include imported packages outside the pattern or traverse nested modules. A standalone directory without a module can still be checked.
-- The verifier rejects selected declarations with platform-specific filenames or build constraints. A direct imported call requires a matching [external contract](external.md). It appears under `Assumes` even if both packages are selected. External declarations do not add verification targets. An opaque input needs a written contract even in safety mode.
+- The verifier rejects selected declarations with platform-specific filenames or build constraints. Outside an explicit [workspace link](#verification-workspaces), a direct imported call requires a matching [external contract](external.md). It appears under `Assumes` even if both packages are selected. External declarations do not add verification targets. An opaque input needs a written contract even in safety mode.
 - By default a source file such as `pkg/a.go` takes contracts from `pkg/a.goverify`. With `--spec-dir contracts ./...` the corresponding file must be `contracts/pkg/a.goverify`. The override replaces adjacent discovery. Supply a matching file for each active source file with functions or methods in the selected packages. A package declaration alone is enough for a file with no explicit contracts.
 - The loader checks for stale or misplaced contracts in the package directories it visits. It ignores sidecars paired with test files and inactive Go files. Keep package names and function signatures synchronized.
 - The claim starts at function entry. It does not cover package initialization, other build configurations, environmental failures, callers outside the model or concurrent interference. The Go and contract translations, helper linking, model fidelity and toolchain remain trusted.

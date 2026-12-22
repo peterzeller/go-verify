@@ -89,6 +89,7 @@ type Zero struct{}
 // ErrorValue is a local named integer implementing error, or a stable
 // package sentinel (nil Payload). A nil error uses Zero.
 type ErrorValue struct {
+	Package string // linked package identity, empty for an unqualified local error
 	Name    string
 	Payload *Value
 }
@@ -140,6 +141,7 @@ const (
 	ImagPart
 	ComplexOf
 	Convert
+	ByteString
 	Maximum
 	SameBits
 	IsNil

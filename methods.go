@@ -79,6 +79,22 @@ func (v *valueBuilder) callee(c *ast.CallExpr) (string, []ast.Expr) {
 		return "", nil
 	}
 	if fn.Pkg() != v.pkg {
+		if pkg := v.linkedPackage(fn.Pkg()); pkg != nil {
+			if fn.Signature().Recv() != nil {
+				v.reject(c, "linked calls require a direct package function")
+			}
+			key := fn.Name()
+			decl := pkg.functions[key]
+			if decl == nil || pkg.info.Defs[decl.Name] != fn {
+				v.reject(c, "linked calls require a direct package function")
+			}
+			if v.spec.imports.names[fn] != "" {
+				v.reject(c, "ambiguous linked and extern contract")
+			}
+			name := "linked " + fn.Pkg().Path() + "." + key
+			v.targets[name] = target{pkg, key}
+			return name, args
+		}
 		if name := v.spec.imports.names[fn]; name != "" {
 			return name, args
 		}
