@@ -1,0 +1,27 @@
+package strconv
+
+extern func Atoi(s string) (value int, err error) {}
+extern func FormatBool(b bool) string {}
+
+// FormatFloat panics on any other size.
+extern func FormatFloat(f float64, fmt byte, prec, bitSize int) string {
+    requires bitSize == 32 || bitSize == 64
+}
+
+// FormatInt and FormatUint panic on any other base.
+extern func FormatInt(i int64, base int) string {
+    requires 2 <= base && base <= 36
+}
+
+extern func FormatUint(i uint64, base int) string {
+    requires 2 <= base && base <= 36
+}
+
+extern func Itoa(i int) string {
+    ensures 1 <= len(result) && len(result) <= 20
+}
+
+extern func ParseFloat(s string, bitSize int) (value float64, err error) {}
+extern func ParseInt(s string, base, bitSize int) (value int64, err error) {}
+extern func Quote(s string) string {}
+extern func Unquote(s string) (value string, err error) {}

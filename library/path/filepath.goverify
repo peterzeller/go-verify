@@ -1,0 +1,10 @@
+package filepath
+
+extern func Abs(path string) (abs string, err error) {}
+extern func Base(path string) string {}
+extern func Clean(path string) string {}
+extern func Dir(path string) string {}
+extern func FromSlash(path string) string {}
+extern func IsAbs(path string) bool {}
+extern func Rel(basepath, targpath string) (rel string, err error) {}
+extern func ToSlash(path string) string {}

@@ -98,6 +98,9 @@ func (v *valueBuilder) callee(c *ast.CallExpr) (string, []ast.Expr) {
 		if name := v.spec.imports.names[fn]; name != "" {
 			return name, args
 		}
+		if name := v.library.shipped(v.spec, fn); name != "" {
+			return name, args
+		}
 		if fn.Pkg() != nil {
 			v.reject(c, "missing extern func contract for "+fn.Pkg().Path()+"."+fn.Name())
 		}

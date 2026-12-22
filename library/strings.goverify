@@ -1,0 +1,29 @@
+package strings
+
+extern func Cut(s, sep string) (before, after string, found bool) {}
+extern func CutPrefix(s, prefix string) (after string, found bool) {}
+extern func CutSuffix(s, suffix string) (before string, found bool) {}
+extern func Fields(s string) []string {}
+
+extern func HasPrefix(s, prefix string) bool {
+    ensures result implies len(prefix) <= len(s)
+}
+
+extern func HasSuffix(s, suffix string) bool {}
+
+extern func Join(elems []string, sep string) string {
+    borrows read(elems)
+}
+
+// Repeat panics on a negative count and when the length overflows.
+extern func Repeat(s string, count int) string {
+    requires count >= 0
+    requires mathInt(len(s)) * mathInt(count) <= 9223372036854775807
+}
+
+extern func ReplaceAll(s, from, to string) string {}
+extern func Split(s, sep string) []string {}
+extern func ToLower(s string) string {}
+extern func TrimPrefix(s, prefix string) string {}
+extern func TrimSpace(s string) string {}
+extern func TrimSuffix(s, suffix string) string {}

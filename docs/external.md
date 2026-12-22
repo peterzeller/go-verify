@@ -1,19 +1,23 @@
 # Contracts for imported Go code
 
-Use [workspace links](projects.md#verification-workspaces) to verify imported package functions against their implementations. Use `extern func` when a proof needs a fact about a library call. The verifier checks the declaration against the imported Go signature. Lean checks the caller for any implementation that satisfies the stated contract, including termination and the declared effects. The library implementation remains an assumption. **A successful proof using it is `CONDITIONAL` and exits 2.**
+Use [workspace links](projects.md#verification-workspaces) to verify imported package functions against their implementations. An `extern func` contract describes code that lives elsewhere and is not checked. go-verify comes with contracts for common [library functions](library-specs.md), which apply to every package without a declaration. Write your own when a function has none or a proof needs a stronger fact. The verifier checks each declaration against the imported Go signature. Lean checks the caller for any implementation that satisfies the stated contract, including termination and the declared effects. The library implementation remains an assumption. **A successful proof using it is `CONDITIONAL` and exits 2.**
 
 ## A function from strings
 
-[PrefixLength](../examples/external/prefix.go) returns the byte length of a matching prefix and zero on a mismatch. Its [contract](../examples/external/prefix.goverify) needs just one fact about `strings.HasPrefix`.
+[PrefixLength](../examples/external/prefix.go) returns the byte length of a matching prefix and zero on a mismatch. The proof needs just one fact about `strings.HasPrefix`, which the [shipped contract](../library/strings.goverify) states. The [contract file](../examples/external/prefix.goverify) covers the caller alone.
 
 ```text
-package external
+// library/strings.goverify
+package strings
 
-import str "strings"
-
-extern func str.HasPrefix(text, prefix string) bool {
-    ensures result implies len(prefix) <= len(text)
+extern func HasPrefix(s, prefix string) bool {
+    ensures result implies len(prefix) <= len(s)
 }
+```
+
+```text
+// examples/external/prefix.goverify
+package external
 
 func PrefixLength(text, prefix string) int {
     ensures 0 <= result && result <= len(text)
@@ -30,15 +34,31 @@ go build -o go-verify .
 ./go-verify check examples/external
 ```
 
-The native test executes the real Go implementation. The [Lean proof](../examples/external/proofs/PrefixLength.lean) uses `go_mem_quick program`. In the true branch the assumed implication gives the upper bound. In the false branch zero is a valid length. The report names `Assumes external strings.HasPrefix`. Removing the implication leaves the upper bound unproved. Adding `requires len(text) > 0` to the external contract would require the caller to establish it even on a mismatch.
+The native test executes the real Go implementation. The [Lean proof](../examples/external/proofs/PrefixLength.lean) uses `go_mem_quick program`. In the true branch the assumed implication gives the upper bound. In the false branch zero is a valid length. The report names `Assumes external strings.HasPrefix (library/strings.goverify)`. The file is missing from the line when the assumption comes from your own contract.
+
+To replace the shipped contract, declare the function in the caller's file.
+
+```text
+package external
+
+import str "strings"
+
+extern func str.HasPrefix(text, prefix string) bool {
+    ensures result implies len(prefix) <= len(text)
+}
+```
+
+Removing the implication leaves the upper bound unproved. Adding `requires len(text) > 0` would require the caller to establish it even on a mismatch.
 
 ## Binding and scope
 
+- A call uses a [linked proof](projects.md#verification-workspaces) if there is one, then an `extern func` in the caller's file, then the shipped contract. A call without any of them blocks translation.
 - Put each `import "path"` or `import alias "path"` in the caller's `.goverify` file. Each path must be a direct import of the Go package. Imports, opaque declarations, predicates and external contracts have file scope. The alias may differ from the one in Go.
 - Use `extern func pkg.Name(...)` for exported functions and `extern func (x *pkg.T) Name(...)` or `extern func (x pkg.T) Name(...)` for direct methods. Receiver, parameter and ordered result types must match Go exactly. Choose local parameter and result names in the external contract. Use ordinary [result names](goverify.md#result-names) for multiple outputs.
 - Qualified types such as `token.Token` and `token.Position` follow the [ordinary type rules](values.md). A directly selected exported constant such as `token.EOF` can be used in Go and contracts when its named integer type belongs to the same explicitly imported package. Its value comes from the selected build. General imported constant expressions and platform-dependent untyped constants remain unsupported.
-- Use `requires`, `ensures` and `borrows`. Omitting all borrows requests read shares. Any mutation requires an explicit write borrow. An empty contract still assumes safe termination and compliance with the permission and frame rules. Only used declarations become proof dependencies.
-- The [call rules](goverify.md#helpers) apply to imported calls. Generic and variadic operations, dynamic dispatch, promoted methods, implicit address-taking and `unsafe` are unsupported. A missing declaration blocks translation. Library proofs in another package are never linked automatically, even in a project run.
+- Use `requires`, `ensures` and `borrows`. A contract without borrows grants no access to memory reached from the arguments. An empty contract still assumes safe termination and compliance with the permission and frame rules. Only used declarations become proof dependencies.
+- The contract also assumes what Go guarantees about any string result: its length fits in an `int`. A slice result carries no permission, so a caller can test it and take its length but cannot read its elements.
+- The [call rules](goverify.md#helpers) apply to imported calls. Generic and variadic operations, dynamic dispatch, promoted methods, implicit address-taking and `unsafe` are unsupported. Library proofs in another package are never linked automatically, even in a project run.
 
 The Go front end resolves each declaration to a `go/types` function object in the loaded build. The generated manifest records the canonical path and symbol. The generated Lean module uses the same `GV.Meets` premise and `GV.Cmd.call` rule as local calls. No extra Lean axiom is introduced. Reviewing the contract includes checking that it is consistent, that the library really terminates for the admitted arguments and that its observations and effects match the model.
 
@@ -46,34 +66,34 @@ A local caller of `PrefixLength` must either discharge that dependency or explic
 
 ## Opaque state
 
-When a Go type has implementation details outside the supported subset, declare what a contract can observe. The [scanner contract](../scan.goverify) models an initialized scanner and a file with these declarations.
+When a Go type has implementation details outside the supported subset, declare what a contract can observe. The shipped [scanner contract](../library/go/scanner.goverify) models an initialized scanner with these declarations. The [token contract](../library/go/token.goverify) adds `opaque File {}`.
 
 ```text
-import "go/scanner"
+package scanner
+
 import "go/token"
 
-opaque scanner.Scanner {
+opaque Scanner {
     Ready bool
     Remaining int
 }
-opaque token.File {}
 
-pred ready(sc *scanner.Scanner) {
-    return sc != nil && sc.Ready && 0 <= sc.Remaining
+pred ready(s *Scanner) {
+    return s != nil && s.Ready && 0 <= s.Remaining
 }
 
-extern func (sc *scanner.Scanner) Scan() (pos token.Pos, kind token.Token, text string) {
-    borrows write(sc)
-    requires ready(sc)
-    ensures ready(sc)
-    ensures kind != token.EOF implies sc.Remaining < old(sc.Remaining)
-    ensures kind == token.EOF implies text == ""
+extern func (s *Scanner) Scan() (pos token.Pos, tok token.Token, lit string) {
+    borrows write(s)
+    requires ready(s)
+    ensures ready(s)
+    ensures tok != token.EOF implies s.Remaining < old(s.Remaining)
+    ensures tok == token.EOF implies lit == ""
 }
 ```
 
-`Ready` and `Remaining` are logical observations. They need no corresponding Go fields. An opaque declaration names an exported non-generic struct and lists zero or more basic-valued observations. The model also carries hidden state so two sources can have the same visible count and return different tokens. It preserves pointer identity and nil status across updates.
+`Ready` and `Remaining` are logical observations. They need no corresponding Go fields. A [caller's contract](../scan.goverify) imports `go/scanner` and reads them as `sc.Ready` and `sc.Remaining`. Predicates stay local to their file. In your own file, qualify the type as in `opaque scanner.Scanner { Remaining int }`. It replaces the shipped model there, so also declare the operations that take the handle. An opaque declaration names an exported non-generic struct and lists zero or more basic-valued observations. The model also carries hidden state so two sources can have the same visible count and return different tokens. It preserves pointer identity and nil status across updates.
 
-Use an opaque value as a direct pointer input or receiver with a written contract. In the Go body, test it against `nil` or pass the input directly to a contracted operation. The verifier rejects copying the pointer, accessing concrete fields through it, embedding it in a signature or returning it. Local helpers that take the handle need matching observations in their own file.
+Use an opaque value as a direct pointer input or receiver with a written contract. In the Go body, test it against `nil` or pass the input directly to a contracted operation. The verifier rejects copying the pointer, accessing concrete fields through it, embedding it in a signature or returning it. Local helpers that take the handle need the same observations.
 
 Reading an observation requires a positive share. A write call takes full permission, returns the updated state and gives back the borrowed permission. One writable opaque handle can coexist with read-only handles when every shared parameter is opaque and each has a different Go type. The abstraction assumes the observable states are independent. Distinct handle types alone cannot rule out hidden interactions inside a library. Include those interactions in the model before relying on such a contract.
 
@@ -89,7 +109,7 @@ Reading an observation requires a positive share. A write call takes full permis
 
 Lean checks that the loop terminates, each append has permission and space, the returned cursor starts at zero and the nonempty token slice ends in `token.EOF` with empty text. These facts supply the data conditions used by [the cursor proofs](methods.md#advancing-the-parser). A subsequent call still has to establish the required receiver and slice borrows.
 
-The caller supplies an initialized scanner, a non-nil file and the two borrows. The error handler must return normally. The remaining scan must take fewer than 16,777,216 non-EOF calls. The proof uses three external assumptions.
+The caller supplies an initialized scanner, a non-nil file and the two borrows. The error handler must return normally. The remaining scan must take fewer than 16,777,216 non-EOF calls. The proof uses three shipped assumptions.
 
 | Operation | Assumption used in the proof |
 | --- | --- |

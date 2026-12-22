@@ -27,8 +27,23 @@ type externalDecl struct {
 	d         *declaration
 }
 
+// key matches functionKey of the declared Go function.
+func (decl externalDecl) key() string {
+	d := guard.Ptr(decl.d)
+	if !decl.method {
+		return d.name.text
+	}
+	ref := guard.Ptr(guard.At(d.params, 0).ref)
+	if ref.pointer {
+		ref = guard.Ptr(ref.elem)
+	}
+	return ref.name + "." + d.name.text
+}
+
 // Declarations are file-local. Match against the packages and symbols from
 // the checked Go build, never against a call's spelling or a second importer.
+// The shipped library supplies what the file leaves undeclared. A shipped
+// file describes its own package, so its declarations need no qualifier.
 type externalScope struct {
 	imports   []importSpec
 	opaques   []opaqueDecl
@@ -37,6 +52,9 @@ type externalScope struct {
 	models    map[*types.TypeName]*types.Pointer
 	names     map[*types.Func]string
 	helpers   map[string]*ir.Contract
+	origins   map[string]string // file of each contract taken from the library
+	library   *contractLibrary
+	shipped   bool
 }
 
 func (p *parser) importSpec(scope *externalScope) {
@@ -54,9 +72,6 @@ func (p *parser) importSpec(scope *externalScope) {
 
 func (p *parser) opaqueSpec(scope *externalScope) {
 	d := opaqueDecl{pos: p.cur().pos, ref: p.typeRef()}
-	if d.ref.qualifier == "" {
-		fail(invalid, d.pos, "opaque requires an imported type such as scanner.Scanner")
-	}
 	p.want("{")
 	seen := map[string]bool{}
 	for !p.eat("}") {
@@ -94,7 +109,7 @@ func (s *source) resolveImports(sf *specFile) {
 	models := make(map[*types.TypeName]*types.Pointer)
 	names := make(map[*types.Func]string)
 	helpers := make(map[string]*ir.Contract)
-	x.packages, x.models, x.names, x.helpers = packages, models, names, helpers
+	x.packages, x.models, x.names, x.helpers, x.origins = packages, models, names, helpers, map[string]string{}
 	for _, imp := range x.imports {
 		imports := s.pkg.Imports()
 		i := slices.IndexFunc(imports, func(pkg *types.Package) bool { return pkg.Path() == imp.path })
@@ -115,15 +130,25 @@ func (s *source) resolveImports(sf *specFile) {
 		obj, model := s.resolveOpaque(sf, d)
 		models[obj] = model
 	}
-	for _, decl := range x.contracts {
-		key, fn, contract := s.resolveExternal(sf, decl)
-		helpers[key], names[fn] = contract, key
+	// Shipped declarations are resolved on use.
+	if !x.shipped {
+		for _, decl := range x.contracts {
+			s.declareExternal(sf, decl)
+		}
 	}
+}
+
+func (s *source) declareExternal(sf *specFile, decl externalDecl) {
+	key, fn, contract := s.resolveExternal(sf, decl)
+	sf.imports.helpers[key], sf.imports.names[fn] = contract, key
 }
 
 func (s *source) resolveOpaque(sf *specFile, d opaqueDecl) (*types.TypeName, *types.Pointer) {
 	ref := guard.Ptr(d.ref)
 	x := &sf.imports
+	if (ref.qualifier == "") != x.shipped {
+		fail(invalid, d.pos, "opaque requires an imported type such as scanner.Scanner")
+	}
 	obj, ok := sf.lookupType(s.pkg, ref).(*types.TypeName)
 	if !ok || obj.IsAlias() {
 		fail(invalid, d.pos, "expected an exported named struct for opaque %s.%s", ref.qualifier, ref.name)
@@ -156,7 +181,13 @@ func (s *source) resolveOpaque(sf *specFile, d opaqueDecl) (*types.TypeName, *ty
 func (s *source) resolveExternal(sf *specFile, decl externalDecl) (string, *types.Func, *ir.Contract) {
 	x := &sf.imports
 	d := guard.Ptr(decl.d)
+	if (decl.qualifier == "") != x.shipped {
+		fail(invalid, d.name.pos, "extern func requires a qualified imported function or receiver such as strings.Cut")
+	}
 	pkg := x.packages[decl.qualifier]
+	if x.shipped {
+		pkg = s.pkg
+	}
 	if pkg == nil {
 		fail(invalid, d.name.pos, "unknown import %s", decl.qualifier)
 	}
@@ -206,12 +237,13 @@ func (s *source) resolveExternal(sf *specFile, decl externalDecl) (string, *type
 	}
 	s.bindContract(b, d.name.pos)
 	contract := s.signature(b)
+	contract.Extern = true
 	s.attachContract(b, contract)
 	return key, fn, contract
 }
 
 func (x *externalScope) model(t types.Type) *types.Pointer {
-	if len(x.models) == 0 || t == nil {
+	if t == nil {
 		return nil
 	}
 	ptr, ok := types.Unalias(t).(*types.Pointer)
@@ -222,16 +254,21 @@ func (x *externalScope) model(t types.Type) *types.Pointer {
 	if !ok {
 		return nil
 	}
-	return x.models[named.Obj()]
+	return x.modelOf(named.Obj())
+}
+
+// A model declared in the file replaces the shipped one.
+func (x *externalScope) modelOf(obj *types.TypeName) *types.Pointer {
+	if model := x.models[obj]; model != nil {
+		return model
+	}
+	return x.library.model(obj)
 }
 
 // Only direct input pointers can use an abstract model. Keep the concrete
 // signature for Go object identity and assignment checks in the body.
 func (sf *specFile) modelSignature(b *binding) *types.Signature {
 	sig := b.concrete
-	if len(sf.imports.models) == 0 && b.fn != nil {
-		return sig
-	}
 	params := make([]*types.Var, sig.Params().Len())
 	for i := range params {
 		p := guard.Var(sig.Params(), i)
@@ -328,9 +365,6 @@ func (x *externalScope) enumConstant(c *types.Const) bool {
 // An opaque declaration models a borrowed handle, never a concrete
 // record copied by value or embedded inside a larger snapshot.
 func (x *externalScope) containsOpaque(t types.Type) bool {
-	if len(x.models) == 0 {
-		return false
-	}
 	seen := map[types.Type]bool{}
 	var visit func(types.Type) bool
 	visit = func(t types.Type) bool {
@@ -340,7 +374,7 @@ func (x *externalScope) containsOpaque(t types.Type) bool {
 			return false
 		}
 		seen[t] = true
-		if named, ok := t.(*types.Named); ok && x.models[named.Obj()] != nil {
+		if named, ok := t.(*types.Named); ok && x.modelOf(named.Obj()) != nil {
 			return true
 		}
 		switch u := t.Underlying().(type) {
@@ -360,4 +394,12 @@ func (x *externalScope) containsOpaque(t types.Type) bool {
 		return false
 	}
 	return visit(t)
+}
+
+// describe names an assumed contract and, for a shipped one, its file.
+func (x *externalScope) describe(key string) string {
+	if file := x.origins[key]; file != "" {
+		return key + " (" + file + ")"
+	}
+	return key
 }

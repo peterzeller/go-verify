@@ -1,0 +1,25 @@
+package scanner
+
+import "go/token"
+
+// Remaining counts non-EOF Scan calls, including inserted semicolons.
+// Ready includes initialization with a total error handler. Bad input
+// can record an error without interrupting Scan or its progress.
+opaque Scanner {
+    Ready bool
+    Remaining int
+}
+
+pred ready(s *Scanner) {
+    return s != nil && s.Ready && 0 <= s.Remaining
+}
+
+extern func (s *Scanner) Scan() (pos token.Pos, tok token.Token, lit string) {
+    borrows write(s)
+    requires ready(s)
+    ensures ready(s)
+    ensures tok != token.EOF implies s.Remaining < old(s.Remaining)
+    ensures tok == token.EOF implies lit == ""
+}
+
+extern func (e Error) Error() string {}

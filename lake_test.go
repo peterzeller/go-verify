@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -68,7 +69,9 @@ func newFixtureBatch(t *testing.T) *fixtureBatch {
 }
 
 func fixtureLake(t *testing.T, name string) *lakeProject {
-	dir := filepath.Join(".lake", "checks", name)
+	// The workspace finds the core library by a relative path, so the slash
+	// in a subtest's name must not add a directory.
+	dir := filepath.Join(".lake", "checks", strings.ReplaceAll(name, "/", "-"))
 	writeChanged(filepath.Join(dir, "lean-toolchain"), toolchain)
 	writeChanged(filepath.Join(dir, "lakefile.toml"), contents(t, "testdata/lake/lakefile.toml"))
 	return &lakeProject{dir: dir, pending: make(map[string]*proofInput)}

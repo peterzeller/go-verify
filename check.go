@@ -292,7 +292,7 @@ func (c *checker) check(name string) []string {
 	}
 	for _, dep := range a.deps {
 		if helpers[dep.name] != nil {
-			open = append(open, dep.name)
+			open = append(open, guard.Ptr(a.binding).spec.imports.describe(dep.name))
 			continue
 		}
 		var rest []string

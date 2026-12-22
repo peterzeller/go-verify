@@ -31,7 +31,7 @@ This repository verifies selected Go functions against external contracts using 
 
 - Every verifier result uses the typed heap model `GV.Mem` in `lean/Memory.lean`. A function without a contract is checked against `requires true`, `ensures true` and an empty footprint. Run `go-verify check --safety ./...` to cover every declaration.
 - [The coverage list](docs/coverage.md) names each saved proof that is still open, each disabled check and each follow-up. Tests assert that a listed proof stays unproved, so a proof that closes must leave the list in the same change. Never hide an open proof or add one without a reason.
-- Every library call needs an unchecked specification under `internal/libspec/specs` before extern contracts are linked again. Keep it simple and honest: state each write, retained argument and callback, and add only the results the program needs. Keep functions that use `reflect` few and small.
+- Library calls use the `extern func` contracts under [library](docs/library-specs.md), which are unchecked assumptions that ship with the CLI. Keep them simple and honest: state each precondition, read and write, and add only the results a proof needs. Leave out functions that call back or keep an argument. `internal/libspec/specs` holds the older notes that are not converted yet. Keep functions that use `reflect` few and small.
 
 ## Verification invariants
 

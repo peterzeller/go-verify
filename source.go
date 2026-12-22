@@ -25,6 +25,7 @@ type source struct {
 	contracts            map[string]*specFile
 	invariants           map[*types.TypeName]*resolvedInvariant
 	safety               bool
+	library              *contractLibrary
 }
 
 func typeInfo() types.Info {
@@ -79,12 +80,13 @@ func (s *source) specFor(file *ast.File) *specFile {
 	if sf := s.contracts[path]; sf != nil {
 		return sf
 	}
-	sf := &specFile{pkg: s.pkg.Name()}
+	sf := &specFile{pkg: s.pkg.Name(), imports: externalScope{library: s.library}}
 	if _, err := os.Lstat(path); !os.IsNotExist(err) {
 		sf = parseSpec(path)
 		if sf.pkg != s.pkg.Name() {
 			fail(invalid, token.Position{}, "package mismatch in %s, expected %s", path, s.pkg.Name())
 		}
+		sf.imports.library = s.library
 		s.resolveImports(sf)
 		s.contracts[path] = sf
 		s.resolveInvariants(sf)

@@ -75,7 +75,7 @@ Omit `--func` and give a directory or a recursive pattern. By default all four c
 ./go-verify check ./...
 ```
 
-The example and repository checks include [imported library contracts](docs/external.md). Expect `CONDITIONAL` (exit 2) for `PrefixLength`. The scanner proof and [other open proofs](docs/coverage.md) still report `UNPROVED`.
+The example and repository checks include [imported library contracts](docs/external.md). Expect `CONDITIONAL` (exit 2) for `PrefixLength`. The [scanner proof](docs/external.md#the-parsers-scanner-loop) is conditional too.
 
 For a per-function safety audit with written contracts, use `./go-verify prove --safety ./...`. This selects a written `safety` contract or an unnamed contract for each function and tries an implicit safety proof for functions with no specification. Use `check --all-specs` to audit every saved contract. It reports every unsupported declaration and returns nonzero for incomplete coverage. Try `./go-verify prove --safety --func gvBool ./internal/property/worker` for one supported function in the verifier itself. See [project commands and coverage](docs/projects.md) and [the self-verification roadmap](specs/self-verification.md).
 
@@ -285,7 +285,7 @@ The [helper example](examples/helper/example.goverify) explicitly declares `assu
 
 The proof of the caller covers any implementation satisfying the named helper contract. The Go driver links that premise to a separate successful check of the matching function. Without an explicit assumption, a missing helper proof blocks the caller. A separate unsupported function in a well-typed package needs no proof.
 
-To verify a directly imported function, use [`--workspace DIR --link IMPORT`](docs/projects.md#verification-workspaces). To assume the behavior of an imported function or method, write an [`extern func` contract](docs/external.md) in the caller's specification. The driver checks the Go signature and reports the imported operation by package path. Its implementation remains an assumption even if the package is part of the same project run.
+To verify a directly imported function, use [`--workspace DIR --link IMPORT`](docs/projects.md#verification-workspaces). Common standard library functions come with [unchecked contracts](docs/library-specs.md) that apply automatically. For other functions, or to assume more, write an [`extern func` contract](docs/external.md) in the caller's specification. The driver checks the Go signature and reports the imported operation by package path. Its implementation remains an assumption even if the package is part of the same project run.
 
 | Exit code for `prove` and `check` | Meaning |
 | --- | --- |

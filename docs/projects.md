@@ -70,7 +70,7 @@ build selection and module replacements. The translator matches a direct
 package function by its `go/types` identity, even with an import alias.
 It uses the callee's own contract for each call. A linked function needs
 a matching contract and cannot also have an `extern func` declaration at
-the call site. Imported methods and generic instantiations remain unsupported.
+the call site. A link takes precedence over a shipped contract. Imported methods and generic instantiations remain unsupported.
 
 Generation follows required helpers and preserves existing proofs. Checking
 validates each reachable translation and audits the saved proofs. A stale
@@ -182,7 +182,7 @@ The command continues after a failed target. A package that cannot be loaded or 
 See [missing Go and verification features](missing-features.md) to interpret unsupported declarations and identify the next proof obligations.
 
 - The loader uses `go/packages` with Go's module resolution and build selection. It selects active non-test files for one 64-bit build with cgo disabled. Directory patterns follow Go's package boundaries. They do not automatically include imported packages outside the pattern or traverse nested modules. A standalone directory without a module can still be checked.
-- The verifier rejects selected declarations with platform-specific filenames or build constraints. Outside an explicit [workspace link](#verification-workspaces), a direct imported call requires a matching [external contract](external.md). It appears under `Assumes` even if both packages are selected. External declarations do not add verification targets. An opaque input needs a written contract even in safety mode.
+- The verifier rejects selected declarations with platform-specific filenames or build constraints. Outside an explicit [workspace link](#verification-workspaces), a direct imported call requires a [shipped](library-specs.md) or declared [external contract](external.md). It appears under `Assumes` even if both packages are selected. External declarations do not add verification targets. An opaque input needs a written contract even in safety mode.
 - By default a source file such as `pkg/a.go` takes contracts from `pkg/a.goverify`. With `--spec-dir contracts ./...` the corresponding file must be `contracts/pkg/a.goverify`. The override replaces adjacent discovery. Supply a matching file for each active source file with functions or methods in the selected packages. A package declaration alone is enough for a file with no explicit contracts.
 - The loader checks for stale or misplaced contracts in the package directories it visits. It ignores sidecars paired with test files and inactive Go files. Keep package names and function signatures synchronized.
 - The claim starts at function entry. It does not cover package initialization, other build configurations, environmental failures, callers outside the model or concurrent interference. The Go and contract translations, helper linking, model fidelity and toolchain remain trusted.

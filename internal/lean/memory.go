@@ -606,12 +606,37 @@ func (m memoryPrinter) memPre(p *ir.Contract) term {
 	ps := p.Signature.Params()
 	pre := m.heapTerm(p.Pre)
 	for i := ps.Len() - 1; i >= 0; i-- {
-		if u, ok := ps.At(i).Type().Underlying().(*types.Basic); ok && u.Kind() == types.String {
-			length := app("List.length", m.input(i))
-			pre = app("both", pure(app("decide", app("LT.lt", length, atom("wordLimit")))), pre)
+		if isString(ps.At(i).Type()) {
+			pre = app("both", stringFits(m.input(i)), pre)
 		}
 	}
 	return pre
+}
+
+func isString(t types.Type) bool {
+	u, ok := guard.Underlying(t).(*types.Basic)
+	return ok && u.Kind() == types.String
+}
+
+func stringFits(s term) term {
+	return pure(app("decide", app("LT.lt", app("List.length", s), atom("wordLimit"))))
+}
+
+// memExternResults adds the same bound for the strings that an assumed
+// function returns. Without it a caller could not pass them on.
+func memExternResults(p *ir.Contract, post term) term {
+	results := p.Signature.Results()
+	for i := results.Len() - 1; i >= 0; i-- {
+		if !isString(results.At(i).Type()) {
+			continue
+		}
+		r := atom("«$result»")
+		if results.Len() > 1 {
+			r = selectField(r, i)
+		}
+		post = app("both", stringFits(r), post)
+	}
+	return post
 }
 
 // memContract prints a GV.Mem.Contract literal.
@@ -645,6 +670,9 @@ func (m memoryPrinter) memContract(b *strings.Builder, p *ir.Contract) {
 		_, after := memBorrowPath(typ, atom("finalWorld"), root, loan.Fields)
 		kept := app("Expr.test", app("Eq", after, before))
 		post = app("both", post, app("either", pure(app("Ref.nil", root)), kept))
+	}
+	if p.Extern {
+		post = memExternResults(p, post)
 	}
 	if p.Ownership == ir.OwnedResult {
 		// The caller alone holds a returned private slice.
