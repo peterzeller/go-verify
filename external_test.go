@@ -232,7 +232,7 @@ func Bound(s, p string) int {
 		write(filepath.Join(src.override, "parser.goverify"), contents(t, "parser.goverify"))
 		proof := []byte(contents(t, "proofs/scanTokens.lean"))
 		a := src.translate("scanTokens")
-		if !reflect.DeepEqual(a.deps, []dependency{{"external go/scanner.Scanner.Scan", true}, {"external go/token.Token.String", true}, {"appendToken", false}, {"external go/token.File.PositionFor", true}}) {
+		if !reflect.DeepEqual(a.deps, []dependency{{"external go/scanner.Scanner.Scan", true}, {"external go/token.Token.String", true}, {"appendToken@functional", false}, {"external go/token.File.PositionFor", true}}) {
 			t.Fatal(a.deps)
 		}
 		proves(t, "root/scanTokens", func() { c.prove(a, "scanTokens", proof) })

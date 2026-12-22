@@ -80,9 +80,11 @@ func TestParserAdvanceProofs(t *testing.T) {
 		name string
 		deps []dependency
 	}{
-		{"appendToken", nil},
-		{"parser.pop", []dependency{{"parser.cur", false}}},
-		{"parser.eat", []dependency{{"parser.cur", false}, {"parser.pop", false}}},
+		{"appendToken@functional", nil},
+		{"parser.want@functional", []dependency{{"parser.eat@functional", false}}},
+		{"parser.eat@safety", []dependency{{"parser.cur@functional", false}, {"parser.pop@safety", false}}},
+		{"parser.pop@functional", []dependency{{"parser.cur@functional", false}}},
+		{"parser.eat@functional", []dependency{{"parser.cur@functional", false}, {"parser.pop@functional", false}}},
 	} {
 		a := s.translate(tc.name)
 		if !reflect.DeepEqual(a.deps, tc.deps) {
@@ -107,16 +109,18 @@ func TestParserAdvanceProofs(t *testing.T) {
 		src := packageSource(pkgs[0], "")
 		src.contracts[filepath.Join(s.path, "assemble.goverify")] = parseSpec(dir + "assemble.goverify")
 		a := src.translate("assemble")
-		if !reflect.DeepEqual(a.deps, []dependency{{"appendToken", false}}) {
+		if !reflect.DeepEqual(a.deps, []dependency{{"appendToken@functional", false}}) {
 			t.Fatalf("unexpected token stream dependencies: %v", a.deps)
 		}
 		const proof = dir + "proofs/assemble.lean"
 		proves(t, "tokenstream/assemble", func() { c.prove(a, proof, []byte(contents(t, proof))) })
 	})
 	for _, tc := range []struct{ name, method, from, to string }{
-		{"pop at EOF", "parser.pop", `requires p.toks[p.at].text != ""`, ""},
-		{"missing sentinel", "parser.pop", `p.toks[len(p.toks) - 1].text == ""`, "true"},
-		{"eat EOF", "parser.eat", `requires s != ""`, ""},
+		{"pop at EOF", "parser.pop@functional", `requires p.toks[p.at].text != ""`, ""},
+		{"missing sentinel", "parser.pop@functional", `p.toks[len(p.toks) - 1].text == ""`, "true"},
+		{"eat EOF", "parser.eat@functional", `requires s != ""`, ""},
+		{"want mismatch", "parser.want@functional", `s != "" && p.toks[p.at].text == s`, `s != ""`},
+		{"pop last slot", "parser.pop@safety", "p.at < len(p.toks) - 1", "p.at < len(p.toks)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s.override = t.TempDir()
@@ -132,7 +136,7 @@ func TestParserAdvanceProofs(t *testing.T) {
 
 func testAdvanceWorkers(t *testing.T, runner string) {
 	t.Helper()
-	for _, name := range []string{"parser.pop", "parser.eat"} {
+	for _, name := range []string{"parser.pop@functional", "parser.eat@functional", "parser.pop@safety", "parser.want@functional"} {
 		t.Run(name, func(t *testing.T) {
 			tr := testWorkers(t, runner, ".", name, true)
 			type replay struct{ input, kind, result string }
@@ -143,7 +147,19 @@ func testAdvanceWorkers(t *testing.T, runner string) {
 				{`{"p":{"at":0,"toks":[]}}`, "discarded", ""},
 				{`{"p":null}`, "discarded", ""},
 			}
-			if name == "parser.eat" {
+			switch name {
+			case "parser.pop@safety":
+				// The safety contract does not need a sentinel.
+				cases = []replay{
+					{`{"p":{"at":0,"toks":[{"text":"x"},{"text":"y"}]}}`, "ok", "x"},
+					{`{"p":{"at":0,"toks":[{"text":"x"}]}}`, "discarded", ""},
+				}
+			case "parser.want@functional":
+				cases = []replay{
+					{`{"p":{"at":0,"toks":[{"text":"x"},{}]},"s":"x"}`, "ok", ""},
+					{`{"p":{"at":0,"toks":[{"text":"x"},{}]},"s":"y"}`, "discarded", ""},
+				}
+			case "parser.eat@functional":
 				cases = []replay{
 					{`{"p":{"at":0,"toks":{"backing":[{},{"text":"x"},{},{"text":"tail"}],"offset":1,"len":2,"cap":3}},"s":"x"}`, "ok", "true"},
 					{`{"p":{"at":0,"toks":[{"text":"x"},{}]},"s":"y"}`, "ok", "false"},
@@ -166,7 +182,7 @@ func testAdvanceWorkers(t *testing.T, runner string) {
 
 func TestSentinelHint(t *testing.T) {
 	s := load(".", "")
-	contract := s.adapter(s.bind("parser.pop")).Contract
+	contract := s.adapter(s.bind("parser.pop@functional")).Contract
 	gen := property.NewGenerator(contract, 42)
 	var useful, offset int
 	for i := range 64 {

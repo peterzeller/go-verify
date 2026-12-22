@@ -1,0 +1,8 @@
+package main
+
+// Leave one byte for the separator whenever a specification is named.
+func specKey(function string, spec string) string {
+    requires spec != "" implies mathInt(len(function)) + mathInt(len(spec)) < 9223372036854775807
+    ensures spec == "" implies result == function
+    ensures spec != "" implies result == function + "@" + spec
+}

@@ -219,14 +219,14 @@ func (c *checker) verifyInput(p *proofInput) {
 			s := c.selected()
 			_, path := s.paths(name)
 			command := "go-verify check"
-			if s.safety {
+			if s.safety && name == functionName(name) {
 				command += " --safety"
 			}
 			dir := s.path
 			if s.linked() {
 				dir = s.workspace.caller
 			} else {
-				command += " --func " + name
+				command += " " + strings.Join(functionFlags(name), " ")
 			}
 			for _, flag := range s.replayFlags() {
 				command += " " + flag

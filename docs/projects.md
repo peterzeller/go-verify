@@ -14,6 +14,31 @@ go build -o go-verify .
 
 In this repository the recursive example run includes [PrefixLength](../examples/external), whose proof depends on `strings.HasPrefix`. Adding the root package also includes the [scanner loop](external.md#the-parsers-scanner-loop). A successful check of either proof reports `CONDITIONAL` and returns 2 unless another failure takes priority. `generate` reports generated files separately.
 
+## Selecting specifications
+
+`generate`, `prove`, `check` and `test` support [named contracts](goverify.md#named-specifications). A project command visits all written specifications by default. To run both sets of proofs for the five parser primitives, use the following commands at the repository root.
+
+```sh
+./go-verify generate --all-specs .
+./go-verify check --spec safety .
+./go-verify check --spec functional .
+./go-verify check --func parser.want --all-specs .
+```
+
+| Selection | Targets |
+| --- | --- |
+| `--func F` | The unnamed contract of F |
+| `--func F --spec NAME` | Only F's contract called NAME |
+| `--func F --all-specs` | All written contracts of F |
+| `--spec NAME` | Every declaration with that named contract in the selected packages |
+| `--all-specs` | Every written contract, including unnamed ones |
+
+A filter applies to the starting functions. A proof still checks all its required helpers, even when they use other names. Generating a named contract or a caller with `uses` also generates its required helpers. A replay with `--case` selects one contract. Generated replay commands include the selected spec name.
+
+Each named target has its own proof, manifest, Lean module and cache identity. For example, `parser.pop@safety` uses `proofs/parser.pop@safety.lean` and `.goverify/parser.pop@safety/`. Unnamed contracts keep their existing paths. Changing a helper selection invalidates the caller's saved translation. Regeneration preserves edited proofs.
+
+The summary counts Go declarations under `selected` and `unspecified`. Outcome counts such as `verified` refer to selected specifications. If a declaration contributes several results, the summary also shows `specifications`. Proof commands then count a function under `verified-functions` only if all its selected specifications verified. A run with no matching targets exits nonzero.
+
 ## Verification workspaces
 
 Use `--workspace DIR` to keep contracts, saved proofs, editor files and
@@ -97,7 +122,9 @@ For a completely fresh check, run `go-verify check --no-cache ./...` or `go-veri
 
 By default the command selects functions declared in matching `.goverify` files. Other declarations appear as `UNSPECIFIED`. This lets you verify one part of a larger project. A zero exit from a proof command covers the selected contracts and their dependencies. Check the counts before drawing conclusions about coverage.
 
-With `--safety`, the proof commands and generator select **every function declaration** in the loaded packages. This includes methods. Package initializers named `init` and blank functions currently produce `UNSUPPORTED`. Each written contract remains in force, including its preconditions, permissions, properties, loop annotations and explicit assumptions. A false property still blocks verification. A function without a contract gets an implicit safety contract.
+With `--safety`, the proof commands and generator select **every function declaration** in the loaded packages. This includes methods. Package initializers named `init` and blank functions currently produce `UNSUPPORTED`. Each function contributes one target. The verifier selects `spec safety` first and otherwise uses the unnamed contract, including all its clauses. If a function only has other named contracts, add a safety or unnamed contract before running this mode. Only a function with no written contract gets an implicit safety contract. Implicit callers follow this same rule when selecting local helper contracts. Written callers control their dependencies with `uses`.
+
+Use `--spec safety` to limit the run to explicitly named safety contracts. The flags `--safety`, `--spec` and `--all-specs` are mutually exclusive.
 
 ```sh
 ./go-verify prove --safety --func gvBool ./internal/property/worker

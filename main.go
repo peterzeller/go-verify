@@ -5,8 +5,10 @@ import (
 	"flag"
 	"fmt"
 	"go/token"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -77,11 +79,13 @@ func write(path, data string) {
 
 func run(args []string) int {
 	if len(args) == 0 || args[0] != "generate" && args[0] != "prove" && args[0] != "check" && args[0] != "test" {
-		fmt.Fprintln(os.Stderr, "usage: go-verify generate|prove|check|test [--func NAME] [--spec-dir DIR | --workspace DIR [--link IMPORT]] DIR[/...]")
+		fmt.Fprintln(os.Stderr, "usage: go-verify generate|prove|check|test [--func NAME] [--spec NAME | --all-specs] [--spec-dir DIR | --workspace DIR [--link IMPORT]] DIR[/...]")
 		return invalid
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	name := flags.String("func", "", "Go function or Type.Method")
+	spec := flags.String("spec", "", "select a named contract")
+	all := flags.Bool("all-specs", false, "check every written contract, including named variants")
 	override := flags.String("spec-dir", "", "exclusive directory for .goverify files")
 	var links linkOptions
 	flags.StringVar(&links.dir, "workspace", "", "separate directory for contracts and proofs of one Go package")
@@ -132,6 +136,15 @@ func run(args []string) int {
 	if *name != "" && recursive {
 		fail(invalid, token.Position{}, "--func selects a function in a single package")
 	}
+	if strings.Contains(*name, "@") || (*spec != "" && (!token.IsIdentifier(*spec) || reserved[*spec])) {
+		fail(invalid, token.Position{}, "expected --func NAME and --spec IDENTIFIER")
+	}
+	if *spec != "" && *all || safety && (*all || *spec != "") {
+		fail(invalid, token.Position{}, "choose only one of --spec, --all-specs and --safety")
+	}
+	if *all && test.replay != "" {
+		fail(invalid, token.Position{}, "--case selects one contract")
+	}
 	if *name == "" && test.replay != "" {
 		fail(invalid, token.Position{}, "--case requires --func")
 	}
@@ -143,7 +156,7 @@ func run(args []string) int {
 	if (links.dir != "" && (recursive || *override != "")) || (links.dir == "" && len(links.paths) > 0) {
 		fail(invalid, token.Position{}, "--link requires --workspace, which selects one package without --spec-dir")
 	}
-	v := invocation{links: links, command: args[0], safety: safety, test: test}
+	v := invocation{spec: *spec, links: links, command: args[0], safety: safety, test: test}
 	v.automatic = v.command == "prove"
 	if (v.command == "check" || v.automatic) && !noCache && os.Getenv("GOVERIFY_CACHE") != "off" {
 		v.projects = make(map[string]*lakeProject)
@@ -152,7 +165,8 @@ func run(args []string) int {
 	if v.automatic {
 		fmt.Println("Automatic proof with go_mem_quick. Existing proof files are preserved and skipped.")
 	}
-	if *name == "" {
+	if *name == "" || *all {
+		v.filter = *name
 		return v.project(path, recursive, *override)
 	}
 	pkgs := v.links.packages(path, false)
@@ -166,7 +180,12 @@ func run(args []string) int {
 		src.validateSpecs()
 	}
 	src.showInvariants()
-	*name = src.canonical(*name)
+	*name = specKey(src.canonical(*name), *spec)
+	if safety {
+		if fn := src.functions[*name]; fn != nil {
+			*name = src.specFor(src.goFile(fn)).safetyKey(*name)
+		}
+	}
 	if v.command == "check" && v.lake != nil {
 		v.stageDependencies(*name)
 	}
@@ -184,10 +203,11 @@ func run(args []string) int {
 const trust = "Lean checked total correctness of the model. Trusted: Go and .goverify translation and model fidelity."
 
 type invocation struct {
-	links   linkOptions
-	command string
-	safety  bool
-	test    testOptions
+	spec, filter string
+	links        linkOptions
+	command      string
+	safety       bool
+	test         testOptions
 	checker
 	projects  map[string]*lakeProject
 	runnerDir string
@@ -265,6 +285,9 @@ func (s *source) showContract(binding *binding, open []string) {
 	}
 	for _, input := range binding.opaqueInputs() {
 		fmt.Printf("Opaque %s %s {%s}\n", input.Parameter, input.Type, strings.Join(input.Observations, ", "))
+	}
+	for _, helper := range slices.Sorted(maps.Keys(binding.d.uses)) {
+		fmt.Printf("Uses %s.%s\n", helper, binding.d.uses[helper].text)
 	}
 	for _, req := range binding.d.input {
 		fmt.Println("Requires", strings.Join(strings.Fields(req), " "))
