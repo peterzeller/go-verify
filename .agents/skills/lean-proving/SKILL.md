@@ -135,6 +135,9 @@ Both split the goal into conjuncts, cases of a disjunction and bound variables, 
 | `go_mem_access` | a share from a borrow, an owned slice or a frame from an earlier world |
 | `go_mem_value` | a value through a store or a chain of equations |
 | `go_mem_unframe` | a value of an earlier world through a frame whose region excludes it |
+| `go_mem_reframe` | nothing by itself: reads each value of the target in the earliest world whose frames keep it |
+| `go_mem_branches` | a goal under contradictory branch conditions; otherwise states the side of a disjunction that they leave |
+| `go_mem_owned_across` | ownership of a slice after later calls |
 | `go_mem_bounded` | arithmetic after instantiating `∀ i < n, P i` at the positions the goal reads |
 | `go_mem_fresh`, `go_mem_owners` | a new slice above an earlier world, and ownership of call results |
 
@@ -184,6 +187,7 @@ Use `--generate` after editing Go sources, contracts or the translator. A librar
 
 - `try` and `first` do not catch `maximum recursion depth`. One alternative that unfolds an unrelated goal aborts the whole tactic. Elaborate a lemma from its named premises first, then match the goal with `with_reducible exact`.
 - `MVarId.note`, `rename` and `clear` assign the old goal. Read the remaining goals before calling them, or a sibling goal is lost and the kernel reports `declaration has metavariables`.
+- `apply`, `exact` and `rfl` unfold definitions at default transparency. On a goal that names a concrete `make` descriptor this may never finish, even when the step does not fit. Run speculative steps under `with_reducible`.
 - `repeat tac` continues only on the first resulting goal. Use `repeat' tac` to reach every subgoal of a split.
 - Names written inside a syntax quotation are hygienic. To refer to a hypothesis created by the meta code, quote `mkIdent` of its name. A `·` bullet must close its goal. To keep partial progress per branch, run the branch steps on each goal with `setGoals`.
 - Keep definitions such as `Slice.owned` folded in hypotheses and prove lemmas over the folded form. Unfolding a disjunction and splitting it in every goal multiplies goals and context. Split only where a known fact rules out a case, and save the state to undo a split that leaves both cases.

@@ -4,7 +4,7 @@ Every result uses the typed heap model. [The coverage list](coverage.md) names t
 
 This inventory describes the limits of `prove` and `check` with [external contracts and opaque inputs](external.md). Go can parse and type-check a package even when the verifier cannot model some of its functions. The [native property tester](testing.md) can also execute a wider range of Go bodies than Lean can verify.
 
-The verifier checks separate [safety and functional contracts](methods.md#choosing-a-helper-theorem) for `cur`, `pop`, `eat`, `want` and `appendToken`. The caller must establish their preconditions. Handling intentional diagnostics and proving the [scanner loop](external.md#the-parsers-scanner-loop) on the typed heap remain open.
+The verifier checks separate [safety and functional contracts](methods.md#choosing-a-helper-theorem) for `cur`, `pop`, `eat`, `want` and `appendToken`. The caller must establish their preconditions. The [scanner loop](external.md#the-parsers-scanner-loop) is proved under three library assumptions. Handling intentional diagnostics remains open.
 
 ## Go language features
 
