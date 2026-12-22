@@ -51,6 +51,7 @@ type Contract struct {
 	Method     *types.Func
 	Borrows    []Borrow
 	Ownership  ResultOwnership
+	Extern     bool // the implementation is elsewhere and assumed
 	Pre, Post  Value
 }
 

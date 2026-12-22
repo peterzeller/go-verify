@@ -1,0 +1,21 @@
+package token
+
+// A file is an abstract handle. Positions that were already scanned are
+// treated as stable while a scanner extends the line table.
+opaque File {}
+
+extern func (f *File) Base() int {
+    borrows read(f)
+    requires f != nil
+}
+
+extern func (f *File) PositionFor(p Pos, adjusted bool) Position {
+    borrows read(f)
+    requires f != nil
+}
+
+extern func IsExported(name string) bool {}
+extern func (p Pos) IsValid() bool {}
+extern func (pos Position) String() string {}
+extern func (op Token) Precedence() int {}
+extern func (tok Token) String() string {}

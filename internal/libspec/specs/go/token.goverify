@@ -11,13 +11,6 @@ unchecked func (s *FileSet) AddFile(filename string, base int, size int) *File {
     ensures result != nil && result.size == size
 }
 
-unchecked func (f *File) PositionFor(p Pos, adjusted bool) (pos Position) {
-    requires f != nil
-}
-
-unchecked func (f *File) Base() int {
-}
-
 unchecked func (f *File) Pos(offset int) Pos {
 }
 
@@ -27,20 +20,5 @@ unchecked func (s *FileSet) Position(p Pos) (pos Position) {
 unchecked func (s *FileSet) PositionFor(p Pos, adjusted bool) (pos Position) {
 }
 
-unchecked func IsExported(name string) bool {
-}
-
-unchecked func (p Pos) IsValid() bool {
-}
-
 unchecked func (pos *Position) IsValid() bool {
-}
-
-unchecked func (pos Position) String() string {
-}
-
-unchecked func (op Token) Precedence() int {
-}
-
-unchecked func (tok Token) String() string {
 }

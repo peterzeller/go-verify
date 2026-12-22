@@ -13,13 +13,3 @@ unchecked func (s *Scanner) Init(file *token.File, src []byte, err ErrorHandler,
     writes s
     retains file, src, err
 }
-
-unchecked func (s *Scanner) Scan() (pos token.Pos, tok token.Token, lit string) {
-    requires initialized(s)
-    progress tok != token.EOF
-    writes s
-    calls any
-}
-
-unchecked func (e Error) Error() string {
-}

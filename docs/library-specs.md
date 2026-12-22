@@ -1,17 +1,42 @@
 # Library specifications
 
-**Status:** the typed heap verifier does not read these files yet. Linking them to calls as extern contracts is a follow-up in [the coverage list](coverage.md#follow-ups). The loader and its tests are kept, so the specifications stay valid against the library signatures.
+go-verify comes with contracts for functions of the Go standard library. They are written in the [ordinary contract language](goverify.md) as `extern func` declarations: the code lives elsewhere, and the contract is trusted. Every package can use them without a declaration, and each use makes the result `CONDITIONAL`.
 
-A library specification is a trusted description of a call into a package outside the checked module. A checker that uses it assumes the call returns normally, terminates and has no effects beyond those the specification states. The checker also assumes that libraries obey Go visibility and do not use `unsafe` or reflection on memory they were not given. Unexported fields and methods of local types remain untouched.
+The files under [`library`](../library) are embedded in the CLI. Each import path has one file, such as `library/go/scanner.goverify` for `go/scanner`. A file describes its own package, so its functions and types need no qualifier. It can hold imports, `opaque` types, predicates and `extern func` declarations.
 
-The specifications in [`internal/libspec/specs`](../internal/libspec/specs) are embedded in the CLI. Each import path has one file, such as `specs/go/types.goverify` for `go/types`. A declaration repeats the exact Go signature of the library function or method. The loader resolves it with `go/types` and rejects a mismatch, an unknown name or an unsupported clause. A method of a library interface describes every library implementation behind it. When a local interface call can reach a library method, that method's effects must be covered by the interface method: by none for a local interface.
+| Package | Functions |
+| --- | --- |
+| [`strings`](../library/strings.goverify) | `Cut`, `CutPrefix`, `CutSuffix`, `Fields`, `HasPrefix`, `HasSuffix`, `Join`, `Repeat`, `ReplaceAll`, `Split`, `ToLower`, `TrimPrefix`, `TrimSpace`, `TrimSuffix` |
+| [`strconv`](../library/strconv.goverify) | `Atoi`, `FormatBool`, `FormatFloat`, `FormatInt`, `FormatUint`, `Itoa`, `ParseFloat`, `ParseInt`, `Quote`, `Unquote` |
+| [`path/filepath`](../library/path/filepath.goverify) | `Abs`, `Base`, `Clean`, `Dir`, `FromSlash`, `IsAbs`, `Rel`, `ToSlash` |
+| [`os`](../library/os.goverify) | `Environ`, `Getenv`, `Getwd`, `MkdirAll`, `MkdirTemp`, `ReadFile`, `RemoveAll`, `UserCacheDir`, `WriteFile` |
+| [`go/scanner`](../library/go/scanner.goverify) | `Scanner.Scan`, `Error.Error` |
+| [`go/token`](../library/go/token.goverify) | `File.Base`, `File.PositionFor`, `IsExported`, `Pos.IsValid`, `Position.String`, `Token.Precedence`, `Token.String` |
+
+An empty contract states that the call terminates, does not panic and leaves the caller's memory unchanged. The model has no file system or environment, so it says nothing about effects there. A caller cannot conclude that two equal calls return the same result.
+
+Declare the function in the caller's file to [replace a shipped contract](external.md#a-function-from-strings).
+
+## Adding a contract
+
+1. Look for reasons the function can panic and state them as `requires`. `strconv.FormatInt` needs a base from 2 to 36.
+2. Add `borrows read(p)` for memory the function reads and `borrows write(p)` for memory it changes. Leave out functions that never return, call back into the program or keep an argument.
+3. Add only the results that a proof needs.
+4. Remove the function from the older files below and run `go test -run Shipped .`. The test resolves every declaration against the Go signature.
+
+These contracts are trusted, not proved. The review of a change to them is the review of the extra trust.
+
+## Older specifications
+
+The files under [`internal/libspec/specs`](../internal/libspec/specs) use an earlier `unchecked func` notation that no checker reads. They remain as notes for functions the contract language cannot describe yet, such as variadic functions, callbacks and interface results. Convert a declaration to `extern func` when a proof needs it. No function is described in both places. The rest of this page documents that notation.
+
+A specification repeats the exact Go signature. The loader resolves it with `go/types` and rejects a mismatch, an unknown name or an unsupported clause. A method of a library interface describes every library implementation behind it.
 
 Predeclared identifiers are specified in `specs/builtin.goverify`. It states that `Error` of the `error` interface has no effects. Every library implementation of `error` is assumed to meet this, so a call on a library error value relies on it. Local implementations of `Error` must meet the same specification.
 
 A specification starts from the strongest effects: the call writes nothing, keeps nothing and calls nothing. Its clauses add the effects the library actually has, along with requirements and results.
 
 ```text
-// specs/go/scanner.goverify
 package scanner
 
 import "go/token"

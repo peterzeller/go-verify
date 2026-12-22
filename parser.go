@@ -306,6 +306,10 @@ func parseSpec(path string) *specFile {
 	if err != nil {
 		fail(invalid, token.Position{}, "contract %s: %v", path, err)
 	}
+	return parseContracts(path, data)
+}
+
+func parseContracts(path string, data []byte) *specFile {
 	p := scanSpec(path, data)
 	p.want("package")
 	decls := make(map[string]*declaration)
@@ -342,9 +346,9 @@ func parseSpec(path string) *specFile {
 		}
 		d := &declaration{name: p.name()}
 		var qualifier string
-		if external && len(recv) == 0 {
+		// Shipped contracts omit the qualifier of their own package.
+		if external && len(recv) == 0 && p.eat(".") {
 			qualifier = d.name.text
-			p.want(".")
 			d.name = p.name()
 		}
 		if len(recv) == 1 {
@@ -356,7 +360,7 @@ func parseSpec(path string) *specFile {
 				fail(invalid, d.name.pos, "expected receiver type T or *T")
 			}
 			qualifier = base.qualifier
-			if external != (qualifier != "") {
+			if !external && qualifier != "" {
 				fail(invalid, d.name.pos, "use extern func with a qualified imported receiver")
 			}
 			if !external {

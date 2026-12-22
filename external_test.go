@@ -10,6 +10,21 @@ import (
 	"testing"
 )
 
+// ownPrefix states its own assumption in place of the shipped one.
+const ownPrefix = `package external
+
+import str "strings"
+
+extern func str.HasPrefix(text, prefix string) bool {
+    ensures result implies len(prefix) <= len(text)
+}
+
+func PrefixLength(text, prefix string) int {
+    ensures 0 <= result && result <= len(text)
+    ensures result == 0 || result == len(prefix)
+}
+`
+
 func TestExternalBinding(t *testing.T) {
 	dir := fixture(t, "external")
 	src := load(dir, "")
@@ -31,11 +46,12 @@ func TestExternalBinding(t *testing.T) {
 		{"unknown alias", "str.HasPrefix", "other.HasPrefix", "unknown import", invalid},
 		{"bad body", "ensures result implies", "assumes Foo ensures result implies", "external contracts", invalid},
 		{"duplicate", "func PrefixLength", "extern func str.HasPrefix(a,b string) bool {} func PrefixLength", "duplicate external", invalid},
-		{"different symbol", "str.HasPrefix", "str.HasSuffix", "missing extern func", unsupported},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := fixture(t, "external")
-			edit(t, filepath.Join(dir, "prefix.goverify"), tc.from, tc.to)
+			spec := filepath.Join(dir, "prefix.goverify")
+			write(spec, ownPrefix)
+			edit(t, spec, tc.from, tc.to)
 			expect(t, tc.status, tc.issue, func() { load(dir, "").translate("PrefixLength") })
 		})
 	}
@@ -211,8 +227,16 @@ func Bound(s, p string) int {
 	src.generate("PrefixLength")
 	src.generate("Bound")
 	log := projectOutput(t, conditional, "check", dir)
-	containsAll(t, log, "CONDITIONAL", "Assumes external strings.HasPrefix", "Assumes PrefixLength via external strings.HasPrefix", "verified=0 conditional=2")
+	containsAll(t, log, "CONDITIONAL", "Assumes external strings.HasPrefix (library/strings.goverify)", "Assumes PrefixLength via external strings.HasPrefix", "verified=0 conditional=2")
 	spec := filepath.Join(dir, "prefix.goverify")
+	write(spec, ownPrefix)
+	load(dir, "").generate("PrefixLength")
+	load(dir, "").generate("Bound")
+	log = projectOutput(t, conditional, "check", dir)
+	containsAll(t, log, "verified=0 conditional=2")
+	if strings.Contains(log, "library/") {
+		t.Fatal("the shipped contract replaced the file's own")
+	}
 	edit(t, spec, "ensures result implies len(prefix) <= len(text)", "")
 	expect(t, invalid, "stale", func() { run([]string{"check", "--func", "PrefixLength", dir}) })
 	c := fixtureChecker(t, load(dir, ""))
@@ -236,7 +260,16 @@ func Bound(s, p string) int {
 			t.Fatal(a.deps)
 		}
 		proves(t, "root/scanTokens", func() { c.prove(a, "scanTokens", proof) })
-		edit(t, path, "sc.Remaining < old(sc.Remaining)", "sc.Remaining <= old(sc.Remaining)")
+		// The file's own Scan replaces the shipped one. It need not progress.
+		edit(t, path, "func scanTokens", `opaque scanner.Scanner { Ready bool Remaining int }
+extern func (sc *scanner.Scanner) Scan() (pos token.Pos, kind token.Token, text string) {
+	borrows write(sc)
+	requires ready(sc)
+	ensures ready(sc)
+	ensures kind != token.EOF implies sc.Remaining <= old(sc.Remaining)
+	ensures kind == token.EOF implies text == ""
+}
+func scanTokens`)
 		src = load(".", src.override)
 		expect(t, unproved, "lean Proof", func() { c.prove(src.translate("scanTokens"), "scanTokens", proof) })
 	})

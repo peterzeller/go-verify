@@ -285,7 +285,7 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, en
 		spec := v.spec.imports.helpers[name]
 		if spec != nil {
 			assumed = true
-			v.sites = append(v.sites, fmt.Sprintf("assumes %s at %s", name, v.position(c)))
+			v.sites = append(v.sites, fmt.Sprintf("assumes %s at %s", v.spec.imports.describe(name), v.position(c)))
 		} else {
 			target := v.source.target(name)
 			b := target.src.bind(target.name)

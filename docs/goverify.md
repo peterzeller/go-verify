@@ -121,7 +121,7 @@ Lean checks `0 <= lo && lo <= hi && hi <= cap(xs)` whenever the declared `requir
 
 ### Imported functions and opaque state
 
-Declare imports and their contracts in the file that specifies the caller. For example, the [prefix example](../examples/external/prefix.goverify) uses a local alias.
+Calls to common library functions use the [contracts that come with go-verify](library-specs.md). To add or replace one, declare the import and its contract in the file that specifies the caller. This example uses a local alias.
 
 ```text
 import str "strings"
@@ -131,7 +131,7 @@ extern func str.HasPrefix(text, prefix string) bool {
 }
 ```
 
-An `extern func` declaration is an explicit assumption. It accepts `requires`, `ensures` and `borrows`. Use an imported receiver such as `extern func (sc *scanner.Scanner) Scan() (pos token.Pos, kind token.Token, text string)` for a method. Use `opaque scanner.Scanner { Remaining int }` to declare a logical observation of a borrowed pointer. A mutation requires `borrows write(sc)` and can relate the final observation to `old(sc.Remaining)`.
+An `extern func` declaration is an explicit assumption about code that lives elsewhere. It accepts `requires`, `ensures` and `borrows`. Use an imported receiver such as `extern func (sc *scanner.Scanner) Scan() (pos token.Pos, kind token.Token, text string)` for a method. Use `opaque scanner.Scanner { Remaining int }` to declare a logical observation of a borrowed pointer. A mutation requires `borrows write(sc)` and can relate the final observation to `old(sc.Remaining)`.
 
 The driver checks the Go signature and every used declaration stays visible as a conditional dependency. See [imported contracts](external.md) for type restrictions, the aliasing rules, the meaning of the assumptions and a [complete scanner proof](external.md#the-parsers-scanner-loop).
 
@@ -139,7 +139,7 @@ The driver checks the Go signature and every used declaration stays visible as a
 
 Bind multiple results together with `index, found := Find(xs, target)` or assign existing variables with `index, found = Find(xs, target)`. In [Contains](../examples/flow/flow.go), `_, found := Find(xs, target)` discards the index. The callee still has to terminate and satisfy its entire contract. A caller can forward all the results with `return Find(xs, target)` or use a read-only call to supply the argument list of another helper.
 
-Call a local function or method, a [linked package function](projects.md#verification-workspaces) or an [explicitly contracted import](external.md) in an assignment, local declaration, standalone call statement or direct return such as `return p.cur()`. Read-only calls can also appear inside expressions, including `if p.cur().text != s` and arguments to another helper. Each occurrence must satisfy the callee's preconditions and permissions. Calls on the right of `&&` or `||`, in loop tests and range sources, or in assignment targets are unsupported. Use a separate `if` to keep a conditional call under its guard.
+Call a local function or method, a [linked package function](projects.md#verification-workspaces) or an [imported function with a contract](external.md) in an assignment, local declaration, standalone call statement or direct return such as `return p.cur()`. Read-only calls can also appear inside expressions, including `if p.cur().text != s` and arguments to another helper. Each occurrence must satisfy the callee's preconditions and permissions. Calls on the right of `&&` or `||`, in loop tests and range sources, or in assignment targets are unsupported. Use a separate `if` to keep a conditional call under its guard.
 
 Helpers use the same supported types and contracts as their callers. A writing helper can receive the caller's writable parameter, an [owned local slice](values.md#ownership-and-moves) or a two-index view of either. It can be a standalone statement, a direct return, the whole condition of an `if` (including `if !p.eat(s)`) or the whole right side of a local binding or [multiple assignment](values.md#multiple-assignment) with independent destination indices. [MoveTwice](../examples/values/example.go) passes the updated point from one call to the next. Generate `Move` before checking `MoveTwice`. In the [helper example](../examples/helper), the caller assigns `m = smaller(m, xs[i])` and includes `assumes smaller`. The helper has its own contract.
 

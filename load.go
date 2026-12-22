@@ -103,6 +103,7 @@ func packageSource(p *packages.Package, override string) *source {
 		path: p.Dir, root: moduleRoot(p.Dir), override: override, functions: map[string]*ast.FuncDecl{},
 		contracts:  map[string]*specFile{},
 		invariants: map[*types.TypeName]*resolvedInvariant{},
+		library:    newLibrary(),
 	}
 	for _, f := range s.files {
 		if f == nil {

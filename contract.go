@@ -69,7 +69,7 @@ func (l *logic) typ(ref *typeRef, pos token.Position) types.Type {
 		}
 		fail(invalid, pos, "unknown type %s", ref.name)
 	}
-	if ref.pointer && guard.Ptr(ref.elem).qualifier != "" {
+	if ref.pointer && guard.Ptr(ref.elem).name != "" {
 		if obj, ok := l.binding.spec.lookupType(l.src.pkg, ref.elem).(*types.TypeName); ok {
 			if model := l.binding.spec.imports.model(types.NewPointer(obj.Type())); model != nil {
 				return model
