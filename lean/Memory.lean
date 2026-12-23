@@ -4207,9 +4207,13 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
     return ← if ← multisets g t then pure [] else pure [g]
   let field := (t.find? fun e =>
     e.isAppOfArity ``World.heap 2 && (e.getArg! 1).isAppOfArity ``Ref.at 3).isSome
-  -- Equal words, through the bounds on their signed values.
+  -- Equal or different words, through the bounds on their signed values.
   let signed ← if t.isAppOfArity ``Eq 3 && (t.getArg! 0).isAppOf ``BitVec
-    then pure [← `(tactic| go_mem_signed)] else pure []
+    then pure [← `(tactic| go_mem_signed)]
+    else if t.isAppOfArity ``Not 1 && (t.getArg! 0).consumeMData.isAppOfArity ``Eq 3 &&
+        ((t.getArg! 0).consumeMData.getArg! 0).isAppOf ``BitVec then
+      pure [← `(tactic| (refine fun h => absurd (congrArg BitVec.toInt h) ?_; go_mem_signed))]
+    else pure []
   let steps ← if (permission? t).isSome then
       pure [← `(tactic| with_reducible assumption), ← `(tactic| go_mem_access),
         ← `(tactic| go_mem_fact)]

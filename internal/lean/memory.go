@@ -857,7 +857,7 @@ func runnableCase(b *strings.Builder, p *ir.Program, links Links) {
 		guard.Reject("unexpected module header")
 	}
 	b.WriteString(module)
-	b.WriteString("\ndef concrete : Program ")
+	b.WriteString("\nend\n\ndef concrete : Program ")
 	memSignature(b, p.Contract)
 	// Print the contract again rather than refer to that of the program,
 	// which has no executable code if it uses sets, multisets or dicts.

@@ -360,8 +360,29 @@ func (l *logic) typeOf(e ast.Expr, pos token.Position) types.Type {
 		return v.Type
 	}
 	info := typeInfo()
-	l.check(e, pos, nil, &info)
+	whole := e
+	if l.maybeConstant(e) {
+		// A large constant has no default type, but it can be compared.
+		whole = &ast.BinaryExpr{X: e, Op: token.EQL, Y: e}
+	}
+	l.check(whole, pos, nil, &info)
 	return info.TypeOf(e)
+}
+
+func (l *logic) maybeConstant(e ast.Expr) bool {
+	switch x := e.(type) {
+	case *ast.BasicLit, *ast.BinaryExpr:
+		return true
+	case *ast.UnaryExpr:
+		return x.Op != token.AND
+	case *ast.Ident:
+		_, held := l.held(x)
+		return !held
+	case *ast.SelectorExpr:
+		pkg, ok := x.X.(*ast.Ident)
+		return ok && l.maybeConstant(pkg)
+	}
+	return false
 }
 
 func (l *logic) values(info *types.Info) *valueEnv {

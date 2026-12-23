@@ -7,7 +7,7 @@ func foo(x []int) {
 }
 
 func bar(s []int, t []int) {
-    // gobra[slice identity]: requires s === t
+    requires s == t
 }
 
 func foobar(s []int) {

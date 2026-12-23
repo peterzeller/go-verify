@@ -87,6 +87,7 @@ func TestContentsLaws(t *testing.T) {
 		"dict(m).with(s, 1)[s] == 1",
 		"forall k in dict(m).with(s, 1) { k in m || k == s }",
 		"forall k in m { k in dict(m) && dict(m)[k] == m[k] }",
+		`dict[string]int{"a": 1, "b": 2}.with("a", 3)["a"] == 3 && !("c" in dict[string]int{"a": 1})`,
 		"xs == xs && seq(xs) == seq(xs)",
 		"forall x in -2..2 { x <= 1 }",
 		"forall x in 2..-2 { false }",

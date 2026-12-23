@@ -3,7 +3,7 @@
 package pkg
 
 func foo(s []int, t []int) {
-    // gobra[slice identity]: requires s === t
+    requires s == t
 }
 
 func bar1(c1 Comp, c2 Comp) bool {

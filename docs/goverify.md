@@ -293,12 +293,12 @@ func Swap(xs []int, i, j int) {
 | `seq[T]` | A slice or string | `a + b`, `s[i]`, `s[lo:hi]`, `s.with(i, v)` |
 | `set[T]` | A slice, string or the keys of a map | `a + b`, `a - b`, `a & b`, `a <= b` |
 | `multiset[T]` | A slice or string | `a + b`, `a - b`, `a & b`, `a <= b`, `b[x]` for how often `x` occurs |
-| `dict[K, V]` | A map | `d[k]`, `d.with(k, v)` |
+| `dict[K]V` | A map | `d[k]`, `d.with(k, v)` |
 
 - `+` joins sequences, unites sets and adds multisets. `&` is the intersection and `<=` means subset.
 - `with` yields the sequence or dict with one entry replaced. A sequence index must be valid.
 - Reading a missing key of a dict yields the zero value, as in Go.
-- Literals look like Go's: `seq[int]{1, 2}`, `dict[string, int]{"a": 1}`.
+- Literals look like Go's: `seq[int]{1, 2}`, `dict[string]int{"a": 1}`.
 - `len` is an `integer`, because joined sequences can be longer than any slice.
 - The types are available in contracts only. Element types must be types for which `==` identifies equal values, so floating-point elements are only allowed in `seq` and as the values of a `dict`, and those can't be compared with `==`.
 
@@ -366,7 +366,7 @@ def all(xs []int, P func(int) bool) bool {
 
 - `ensures result == ratio(sum, count)` permits a zero count without dividing by zero, because only the selected branch is evaluated. Arguments are evaluated once, including unused ones, and each must be safe.
 - Parameters can have any supported type, including slices, contents types, `integer` and functions. The result can be any of these except a function.
-- A definition that reads memory reads it as it is where the definition is used. So `old(all(xs, P))` is about the elements on entry.
+- A definition that reads memory reads it as it is where the definition is used. So `old(all(xs, P))` is about the elements on entry. `old` isn't available inside a definition.
 - For a function parameter, pass another definition, a quantified function, or a function literal. The literal can use names from around it:
 
 ```text

@@ -147,7 +147,8 @@ func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 				if o.failed() || o.Kind != "ok" {
 					t.Fatalf("case %s: %+v", c, o)
 				}
-				if o.incomplete != "" && len(tr.adapter.Skipped) == 0 {
+				// Lean can't evaluate sets, multisets and dicts, only Go can.
+				if o.incomplete != "" && len(tr.adapter.Skipped) == 0 && ir.Executable(cases[index[proof]].Program.Contract.Post) {
 					t.Fatalf("case %s: %s", c, o.incomplete)
 				}
 				admitted++

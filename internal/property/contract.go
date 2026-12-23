@@ -193,7 +193,7 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 		if x.Payload == nil {
 			return id(x.Name)
 		}
-		return e(*x.Payload)
+		return call(id("error"), e(*x.Payload))
 	case ir.Bound:
 		a.skipOldReference(v.Type)
 		return id(fmt.Sprintf("q%d", x))

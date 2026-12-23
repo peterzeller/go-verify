@@ -330,7 +330,11 @@ func (p valuePrinter) contents(e ir.Value) term {
 	case ir.ContentsLit:
 		return p.contentsLiteral(e.Type, x)
 	case ir.ContentsOp:
-		return bindValue(p.value(x.X), a, bindValue(p.value(x.Y), b, contentsOp(x, a, b)))
+		op := contentsOp(x, a, b)
+		if p.concrete && x.Op == token.EQL {
+			op = pure(app("decide", app("Eq", a, b)))
+		}
+		return bindValue(p.value(x.X), a, bindValue(p.value(x.Y), b, op))
 	case ir.ContentsSize:
 		kind := contentsOf(x.X.Type).Kind
 		size := map[ir.ContentsKind]string{ir.Seq: "List.length", ir.Set: "SetOf.size", ir.Multiset: "MultisetOf.size", ir.Dict: "DictOf.size"}[kind]
