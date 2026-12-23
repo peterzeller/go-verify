@@ -7,5 +7,5 @@ package pkg
 func constPerm(x *int) {
     borrows read(x)
     requires x != nil
-    // gobra[pointer dereference]: requires *x == 42
+    requires *x == 42
 }

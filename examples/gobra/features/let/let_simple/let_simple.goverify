@@ -20,7 +20,7 @@ func g(x int) (res int) {
 func (a *A) g(x int) {
     borrows write(a)
     requires a != nil
-    // gobra[pointer dereference]: ensures let y := *(a.x) in y > 0 && y < 4 && y != 2
+    ensures *a.x > 0 && *a.x < 4 && *a.x != 2
 }
 
 func impureLets(x *int, y int) {

@@ -8,10 +8,10 @@ package pkg
 func CAS(x *int, oldv int, newv int) (b bool) {
     borrows write(x)
     requires x != nil
-    // gobra[pointer dereference]: ensures b ==> *x == newv
-    // gobra[pointer dereference]: ensures b ==> old(*x) == oldv
-    // gobra[pointer dereference]: ensures !b ==> *x == old(*x)
-    // gobra[pointer dereference]: ensures !b ==> old(*x) != oldv
+    ensures b implies *x == newv
+    ensures b implies old(*x) == oldv
+    ensures !b implies *x == old(*x)
+    ensures !b implies old(*x) != oldv
 }
 
 // Assumed: the Gobra test gives this function no checked body.

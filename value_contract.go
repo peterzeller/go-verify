@@ -47,7 +47,11 @@ func (l *logic) context() *valueContract {
 			name := "$entry" + p.name
 			entry[p.name] = name
 			sig := l.binding.sig
-			add(name, ir.Value{Type: guard.Var(sig.Params(), i).Type(), Node: ir.Input(i)})
+			entry := ir.Value{Type: guard.Var(sig.Params(), i).Type(), Node: ir.Input(i)}
+			if l.shared[i] {
+				entry.Node = ir.Entry(i)
+			}
+			add(name, entry)
 		}
 	}
 	anyType := guard.Expect[types.TypeName](types.Universe.Lookup("any")).Type()
@@ -87,6 +91,9 @@ func (c *valueContract) contractAST(x *expr, old bool) ast.Expr {
 	case literalExpr:
 		return &ast.BasicLit{Kind: x.tok, Value: x.text}
 	case unaryExpr:
+		if x.tok == token.MUL {
+			return &ast.StarExpr{X: arg(0)}
+		}
 		return &ast.UnaryExpr{Op: x.tok, X: arg(0)}
 	case binaryExpr:
 		return &ast.BinaryExpr{X: arg(0), Op: x.tok, Y: arg(1)}

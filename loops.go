@@ -116,7 +116,12 @@ func (t *translation) matchLoops() {
 func (v *valueBuilder) carried(st ast.Stmt, env *valueEnv) []types.Object {
 	changed := map[types.Object]bool{}
 	mark := func(x ast.Expr) {
-		base := fieldBase(x)
+		base, fields := fieldPath(x)
+		for _, field := range fields {
+			if ir.IsPointer(v.info.TypeOf(field.X)) {
+				return // a store to the heap changes no variable
+			}
+		}
 		if index, ok := base.(*ast.IndexExpr); ok {
 			base = fieldBase(index.X)
 		}
@@ -150,7 +155,7 @@ func (v *valueBuilder) carried(st ast.Stmt, env *valueEnv) []types.Object {
 	})
 	var out []types.Object
 	for obj := range changed {
-		if _, ok := env.values[obj]; ok && obj != nil && !v.aliases[obj] {
+		if _, ok := env.values[obj]; ok && obj != nil && !v.aliases[obj] && !v.boxed[obj] {
 			out = append(out, obj)
 		}
 	}
@@ -291,6 +296,12 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 		for _, place := range v.buffers[obj] {
 			l.Invariant = conjoin(privateBuffer(place.value(head)), l.Invariant)
 		}
+	}
+	for _, ptr := range v.ownedPointers(head) {
+		l.Invariant = conjoin(privateBuffer(ptr), l.Invariant)
+	}
+	for _, ptr := range v.grantedPointers(head) {
+		l.Invariant = conjoin(boolNode(ir.Granted{Pointer: ptr}), l.Invariant)
 	}
 	if v.writable != nil {
 		frame := ir.Value{Type: guard.Predeclared(types.Bool), Node: ir.Frame{Entry: env.values[v.writable], Current: head.values[v.writable]}}

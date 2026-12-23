@@ -52,6 +52,15 @@ func (s *source) adapter(b *binding) *property.Adapter {
 		fail(unsupported, b.d.name.pos, "native property testing cannot construct opaque inputs")
 	}
 	a := &property.Adapter{Contract: s.signature(b), Package: s.pkg}
+	writes := 0
+	for _, access := range a.Contract.Borrows {
+		if access.Write && access.View == nil {
+			writes++
+		}
+	}
+	if writes > 1 {
+		fail(unsupported, b.d.name.pos, "native property testing supports one written parameter")
+	}
 	add := func(pre bool, clauses []*expr, text []string) {
 		l := newLogic(s, b, !pre)
 		for i, x := range clauses {

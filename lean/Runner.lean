@@ -56,13 +56,25 @@ instance : Slots Unit := ⟨fun _ => []⟩
 instance [Mem α] [Slots β] : Slots (α × β) :=
   ⟨fun p => Mem.enc p.1 :: Slots.pack p.2⟩
 
+-- A pointer to a scalar or to another pointer keeps the value in slot 0.
+instance : Slots (BitVec n) := ⟨fun v => [Mem.enc v]⟩
+instance : Fields (BitVec n) := ⟨1, fun h => Mem.dec (h 0)⟩
+instance : Slots Bool := ⟨fun v => [Mem.enc v]⟩
+instance : Fields Bool := ⟨1, fun h => Mem.dec (h 0)⟩
+instance : Slots Bytes := ⟨fun v => [Mem.enc v]⟩
+instance : Fields Bytes := ⟨1, fun h => Mem.dec (h 0)⟩
+instance : Slots (Ref α) := ⟨fun v => [Mem.enc v]⟩
+instance : Fields (Ref α) := ⟨1, fun h => Mem.dec (h 0)⟩
+
 instance [Codec α] [Slots α] [Fields α] : Codec (Ref α) where
   read := do
     let i ← nextWord
     let nil : Bool ← Codec.read
     unless nil do register i (Slots.pack (α := α) (← Codec.read)).toArray
     return ⟨i,nil⟩
-  write out p := p.id :: p.nil.toNat :: (if p.nil then [] else
+  -- Go identifies only the caller's objects, so nil and new ones report 0.
+  write out p := (if p.nil || out.input.next ≤ p.id then 0 else p.id) :: p.nil.toNat ::
+    (if p.nil then [] else
     write out (Fields.gather (α := α) (fun j => out.final.heap (p.at j))))
 
 instance [Codec α] [Mem α] : Codec (Slice α) where

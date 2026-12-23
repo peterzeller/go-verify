@@ -69,10 +69,26 @@ func (s *source) signature(b *binding) *ir.Contract {
 		}
 		p.Borrows = append(p.Borrows, access)
 	}
+	// The body threads one written view. Every other written parameter has
+	// to be a pointer, whose stores go straight to the heap.
+	write := p.WriteParam()
+	for _, access := range p.Borrows {
+		if access.Write && access.Param != write && !ir.IsPointer(guard.Var(sig.Params(), access.Param).Type()) {
+			fail(unsupported, d.name.pos, "only one writable slice or map is supported")
+		}
+	}
+	if write >= 0 {
+		d.write = guard.Var(sig.Params(), write).Name()
+	}
 	// Scalar slices share the backing heap even when descriptors overlap.
-	// Keep the single writable parameter and check every store against its region.
+	// Lean checks every store against the written regions.
 	if p.Writable() && shared != 1 && !scalarSlices && !b.distinctHandles() {
-		fail(unsupported, d.name.pos, "writes require a single shared parameter to exclude aliases")
+		for param := range b.concrete.Params().Variables() {
+			if b.spec.imports.model(param.Type()) != nil {
+				fail(unsupported, d.name.pos, "writes with opaque inputs require a single shared parameter to exclude aliases")
+			}
+		}
+		b.checkOverlap(p)
 	}
 	for result := range sig.Results().Variables() {
 		if !ir.IsError(result.Type()) {
@@ -80,6 +96,7 @@ func (s *source) signature(b *binding) *ir.Contract {
 		}
 	}
 	p.Ownership = s.resultOwnership(b, p)
+	p.Grants = s.grants(b)
 	return p
 }
 
@@ -154,6 +171,7 @@ func (s *source) translate(name string) artifact {
 		buffers: make(map[types.Object][]*bufferPlace),
 		allowed: make(map[ast.Expr]bool),
 		aliases: make(map[types.Object]bool),
+		origins: originsOf(&s.info, fn),
 	}
 	expressions.body = v
 	if p.Writable() {
@@ -170,7 +188,8 @@ func (s *source) translate(name string) artifact {
 			env.values[result] = zero(result.Type())
 		}
 	}
-	p.Body = v.block(body.List, env)
+	v.boxed = v.addressed(fn)
+	p.Body = v.boxParameters(fn, env, func() ir.Cmd { return v.block(body.List, env) })
 	v.checkBufferUses()
 	s.attachContract(b, p.Contract)
 	for n, pos := range b.d.unreachable {
@@ -215,16 +234,26 @@ func (s *source) translate(name string) artifact {
 // direct call can thread a writable snapshot into the next statement.
 type callSequence struct {
 	direct     *ast.CallExpr
-	calls      []ir.Call
+	calls      []ir.Cmd // ir.Call or ir.New
 	bufferCall bool
 	owned      bool
 	transfer   *bufferPlace
+	// ordered permits writes through pointers in calls below the operand.
+	ordered bool
 }
 
 func (seq *callSequence) before(rest ir.Cmd) ir.Cmd {
-	for _, call := range slices.Backward(seq.calls) {
-		call.Next = rest
-		rest = call
+	for _, cmd := range slices.Backward(seq.calls) {
+		switch cmd := cmd.(type) {
+		case ir.Call:
+			cmd.Next = rest
+			rest = cmd
+		case ir.New:
+			cmd.Next = rest
+			rest = cmd
+		default:
+			guard.Reject("unexpected prefix command %T", cmd)
+		}
 	}
 	return rest
 }
@@ -240,6 +269,7 @@ func (v *valueBuilder) evaluate(e ast.Expr, env *valueEnv, allowWrite bool, use 
 			direct = ast.Unparen(neg.X)
 		}
 		seq.direct, _ = direct.(*ast.CallExpr)
+		seq.ordered = seq.direct == nil && v.callsOnly(direct)
 	}
 	val := v.expression(e, env, &seq)
 	return seq.before(use(val))
@@ -262,13 +292,8 @@ func (v *valueBuilder) callStatement(c *ast.CallExpr, env *valueEnv, next func()
 	return seq.before(next())
 }
 
-func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, env *valueEnv, seq *callSequence) ir.Value {
-	if seq == nil {
-		v.reject(c, "helper call in a conditionally evaluated operand, loop header or assignment target")
-	}
-	if _, ok := v.d.unreachable[name]; ok {
-		v.reject(c, "unreachable requires a standalone call statement")
-	}
+// helper returns the contract of a callee and its index in the program.
+func (v *valueBuilder) helper(c *ast.CallExpr, name string) (int, *ir.Contract) {
 	if spec, ok := v.d.uses[name]; ok {
 		name = specKey(name, spec.text)
 	} else if v.implicit {
@@ -299,7 +324,17 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, en
 		v.program.Helpers = append(v.program.Helpers, spec)
 		v.program.HelperNames = append(v.program.HelperNames, name)
 	}
-	spec := guard.At(v.program.Helpers, n)
+	return n, guard.At(v.program.Helpers, n)
+}
+
+func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, env *valueEnv, seq *callSequence) ir.Value {
+	if seq == nil {
+		v.reject(c, "helper call in a conditionally evaluated operand, loop header or assignment target")
+	}
+	if _, ok := v.d.unreachable[name]; ok {
+		v.reject(c, "unreachable requires a standalone call statement")
+	}
+	n, spec := v.helper(c, name)
 	args := make([]ir.Value, 0, spec.Signature.Params().Len())
 	for i, x := range actuals {
 		var arg ir.Value
@@ -315,10 +350,13 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, en
 			want := guard.Var(spec.Signature.Params(), 0).Type()
 			if !types.Identical(arg.Type, want) {
 				ptr, ok := guard.Underlying(arg.Type).(*types.Pointer)
-				if !ok || !types.Identical(ptr.Elem(), want) {
-					v.reject(x, "method call requires implicit address-taking")
+				if v.implicitAddress(c) != nil {
+					arg = v.address(x, env)
+				} else if ok && types.Identical(ptr.Elem(), want) {
+					arg = ir.Value{Type: want, Node: ir.Deref{Root: arg}}
+				} else {
+					v.reject(x, "incompatible method receiver")
 				}
-				arg = ir.Value{Type: want, Node: ir.Deref{Root: arg}}
 			}
 		}
 		args = appendArgument(args, arg)
@@ -347,22 +385,29 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, en
 	var local *bufferPlace
 	borrowView := false
 	if spec.Writable() {
-		if seq.direct != c {
-			v.reject(c, "write helper requires a standalone call, direct condition, direct return or assignment with independent targets")
-		}
 		write := spec.WriteParam()
 		if write < 0 || write >= len(actuals) {
 			v.reject(c, "helper requires direct writable parameter")
 		}
 		target := ast.Unparen(actuals[write])
-		if view, ok := target.(*ast.SliceExpr); ok {
+		id, ok := target.(*ast.Ident)
+		if threaded := ok && v.writable != nil && v.info.ObjectOf(id) == v.writable; !threaded &&
+			ir.IsPointer(guard.At(args, write).Type) && v.spec.imports.model(v.info.TypeOf(target)) == nil {
+			// The callee writes the heap, and the pointer stays the same.
+			borrowView = true
+		} else if view, ok := target.(*ast.SliceExpr); ok {
 			// Passing a subslice lends a region, never the owner's descriptor.
 			borrowView = true
 			target = ast.Unparen(view.X)
 		}
-		id, ok := target.(*ast.Ident)
+		if seq.direct != c && !(seq.ordered && borrowView) {
+			v.reject(c, "write helper requires a standalone call, direct condition, direct return or assignment with independent targets")
+		}
+		id, ok = target.(*ast.Ident)
 		local = v.place(target)
-		if local != nil {
+		if ir.IsPointer(guard.At(args, write).Type) && borrowView {
+			local = nil
+		} else if local != nil {
 			if !borrowView && seq.bufferCall && spec.Ownership == ir.PreserveOwnership {
 				seq.owned, seq.transfer = true, local
 			} else if sharedResult(spec.Signature) {

@@ -9,6 +9,7 @@ func (a *A) get_f() int {
 
 func (b *B) sum() int {
     borrows write(b)
+    borrows read(b.As)
     requires b != nil
     requires len(b.As) > 1
 }

@@ -68,11 +68,18 @@ func (v *valueBuilder) callee(c *ast.CallExpr) (string, []ast.Expr) {
 			obj = v.info.Uses[f.Sel]
 			break
 		}
-		if sel.Kind() != types.MethodVal || len(sel.Index()) != 1 {
+		if len(sel.Index()) != 1 {
+			return "", nil
+		}
+		switch sel.Kind() {
+		case types.MethodVal:
+			args = slices.Concat([]ast.Expr{f.X}, args)
+		case types.MethodExpr:
+			// A call of T.M passes the receiver as its first argument.
+		default:
 			return "", nil
 		}
 		obj = sel.Obj()
-		args = slices.Concat([]ast.Expr{f.X}, args)
 	}
 	fn, ok := obj.(*types.Func)
 	if !ok || fn == nil {

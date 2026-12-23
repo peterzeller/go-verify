@@ -22,8 +22,8 @@ func New(name string) (res *Client) {
     // gobra[permission]: ensures forall c *Client :: c elem allocs ==> acc(&c.id, 1 / 2)
     // gobra[quantifier]: ensures forall c *Client :: c elem allocs ==> c.id < ids
     // gobra[quantifier]: ensures forall c1 *Client, c2 *Client :: c1 elem allocs && c2 elem allocs && c1 != c2 ==> c1.id != c2.id
-    // gobra[permission]: ensures acc(&res.id, 1 / 2)
-    // gobra[permission]: ensures acc(&res.name)
+    returns write(res)
+    ensures res != nil
     // gobra[set]: ensures res.Allocated()
     // gobra[set]: allocs = allocs union set[*Client]{res}
 }

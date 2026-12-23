@@ -81,7 +81,8 @@ func TestSelfVerification(t *testing.T) {
 		"/internal/ir.(Reject).command", "/internal/ir.(Input).valueNode",
 		"/internal/ir.(Result).valueNode", "/internal/ir.(Local).valueNode",
 		"/internal/ir.(Zero).valueNode", "/internal/ir.(Counter).valueNode",
-		"/internal/ir.(Bound).valueNode",
+		"/internal/ir.(Bound).valueNode", "/internal/ir.(Entry).valueNode",
+		"/internal/ir.(Exit).valueNode",
 	}
 	for _, command := range []string{"generate", "check"} {
 		if testing.Short() && command == "check" {

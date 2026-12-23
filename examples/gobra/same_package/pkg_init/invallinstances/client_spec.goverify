@@ -14,14 +14,13 @@ func (c *Client) Id() int {
 
 func TwoDiffInstancesHaveDiffIds(c1 *Client, c2 *Client) {
     borrows write(c1)
-    borrows read(c2)
+    borrows write(c2)
     requires c1 != nil
     requires c2 != nil
     ensures c1.id != c2.id
     // gobra[permission]: requires acc(&ids, 1 / 4)
     // gobra[permission]: requires acc(&allocs, 1 / 4)
     // gobra[permission]: requires forall c *Client :: c elem allocs ==> acc(&c.id, 1 / 2)
-    // gobra[second writable parameter]: borrows write(c2)
     // gobra[quantifier]: requires forall c *Client :: c elem allocs ==> c.id < ids
     // gobra[quantifier]: requires forall c1 *Client, c2 *Client :: c1 elem allocs && c2 elem allocs && c1 != c2 ==> c1.id != c2.id
     // gobra[set]: requires c1.Allocated()

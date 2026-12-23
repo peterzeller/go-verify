@@ -8,6 +8,6 @@ func test(x *int) {
     borrows write(x)
     requires x != nil
     // gobra[hyperproperty]: requires low(* x)
-    // gobra[pointer dereference]: requires (*x) == 0
+    requires *x == 0
     // gobra[hyperproperty]: assert low(* x)
 }

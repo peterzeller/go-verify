@@ -12,10 +12,10 @@ package spinlock
 func CompareAndSwapInt32(addr *int32, oldv int32, newv int32) (swapped bool) {
     borrows write(addr)
     requires addr != nil
-    // gobra[pointer dereference]: ensures swapped ==> old(*addr) == oldv
-    // gobra[pointer dereference]: ensures swapped ==> *addr == newv
-    // gobra[pointer dereference]: ensures !swapped ==> old(*addr) != oldv
-    // gobra[pointer dereference]: ensures !swapped ==> old(*addr) == *addr
+    ensures swapped implies old(*addr) == oldv
+    ensures swapped implies *addr == newv
+    ensures !swapped implies old(*addr) != oldv
+    ensures !swapped implies old(*addr) == *addr
 }
 
 func Alloc() (m SLock) {

@@ -324,7 +324,7 @@ func (c *checker) prepare(name string) *proofInput {
 	a := s.translate(name)
 	if c.automatic {
 		s.generateFiles(a)
-		return &proofInput{a: a, proof: "go_mem_quick (" + name + ")", user: proofTemplate(a.key)}
+		return &proofInput{a: a, proof: "go_mem_auto (" + name + ")", user: proofTemplate(a.key)}
 	}
 	dir, proof := s.paths(name)
 	files := a.outputs()

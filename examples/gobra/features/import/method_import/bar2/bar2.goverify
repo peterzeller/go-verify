@@ -5,8 +5,8 @@ package bar2
 func CreateRectangle() (res *Rectangle) {
     ensures res.Width == 2
     ensures res.Height == 5
-    // gobra[permission]: ensures acc(&res.Width)
-    // gobra[permission]: ensures acc(&res.Height)
+    returns write(res)
+    ensures res != nil
 }
 
 func (r *Rectangle) Area() (res int) {

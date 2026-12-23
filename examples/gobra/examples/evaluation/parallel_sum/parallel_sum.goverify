@@ -14,7 +14,7 @@ func (c *Accum) Init(seenSlice []int) {
     requires c.m.state == 0
     requires c.m.stema == 0
     requires forall i in indices(seenSlice) { seenSlice[i] == 0 }
-    // gobra[pointer dereference]: requires *c.sum == 0
+    requires *c.sum == 0
     // gobra[permission]: ensures c.m.LockP()
     // gobra[predicate value]: ensures c.m.LockInv() == (AccInv{c.sum, seenSlice})
     // gobra[assume]: assume GhostSum(seenSlice) == 0

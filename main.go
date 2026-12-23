@@ -163,7 +163,7 @@ func run(args []string) int {
 	}
 	defer v.close()
 	if v.automatic {
-		fmt.Println("Automatic proof with go_mem_quick. Existing proof files are preserved and skipped.")
+		fmt.Println("Automatic proof with go_mem_auto. Existing proof files are preserved and skipped.")
 	}
 	if *name == "" || *all {
 		v.filter = *name
@@ -297,9 +297,18 @@ func (s *source) showContract(binding *binding, open []string) {
 	}
 	switch s.signature(binding).Ownership {
 	case ir.OwnedResult:
-		fmt.Println("Ownership: returns a private slice")
+		what := "slice"
+		for result := range binding.sig.Results().Variables() {
+			if ir.IsPointer(result.Type()) {
+				what = "object"
+			}
+		}
+		fmt.Println("Ownership: returns a private " + what)
 	case ir.PreserveOwnership:
 		fmt.Printf("Ownership: returns a private slice when %s is private\n", binding.d.write)
+	}
+	for _, result := range binding.d.grants {
+		fmt.Printf("Returns write(%s)\n", result.text)
 	}
 	for _, post := range binding.d.output {
 		fmt.Println("Ensures", strings.Join(strings.Fields(post), " "))

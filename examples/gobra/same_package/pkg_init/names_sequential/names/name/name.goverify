@@ -12,7 +12,8 @@ package name
 func New(start int, length int) (res *Name) {
     ensures res.Length_ == length
     ensures res.Start_ == start
-    // gobra[permission]: ensures acc(res)
+    returns write(res)
+    ensures res != nil
 }
 
 func (n *Name) start() int {

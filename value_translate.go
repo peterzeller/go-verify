@@ -37,6 +37,8 @@ type valueBuilder struct {
 	buffers  map[types.Object][]*bufferPlace
 	allowed  map[ast.Expr]bool
 	aliases  map[types.Object]bool
+	boxed    map[types.Object]bool // variables that live in a heap object
+	origins  *pointerOrigins
 	void     bool
 	next     ir.Local
 }
@@ -92,6 +94,11 @@ func (v *expressionBuilder) expression(e ast.Expr, env *valueEnv, seq *callSeque
 	tv := v.info.Types[e]
 	if tv.Type == nil || tv.IsType() {
 		v.reject(e, "expected a typed value")
+	}
+	if body != nil && body.origins != nil {
+		if t := body.origins.nils[e]; t != nil {
+			return zero(t)
+		}
 	}
 	// A helper's complete result tuple is validated at its signature.
 	if call, ok := e.(*ast.CallExpr); ok && body != nil {
@@ -163,7 +170,17 @@ func (v *expressionBuilder) expression(e ast.Expr, env *valueEnv, seq *callSeque
 		switch x.Op {
 		case token.SUB, token.NOT, token.XOR, token.ADD:
 			node = ir.Unary{Op: x.Op, X: sub(x.X)}
+		case token.AND:
+			if body == nil {
+				v.reject(x, "address in a contract")
+			}
+			if lit, ok := ast.Unparen(x.X).(*ast.CompositeLit); ok {
+				return body.allocate(x, sub(lit), seq)
+			}
+			return body.address(x.X, env)
 		}
+	case *ast.StarExpr:
+		node = ir.Deref{Root: sub(x.X)}
 	case *ast.BinaryExpr:
 		nilX, nilY := v.info.Types[x.X].IsNil(), v.info.Types[x.Y].IsNil()
 		if nilX || nilY {
@@ -196,6 +213,17 @@ func (v *expressionBuilder) expression(e ast.Expr, env *valueEnv, seq *callSeque
 		}
 		if (x.Op == token.SHL || x.Op == token.SHR) && basicInfo(b.Type)&types.IsInteger == 0 {
 			v.reject(x, "shift count must be an integer")
+		}
+		if ir.IsPointer(a.Type) && ir.IsPointer(b.Type) && (x.Op == token.EQL || x.Op == token.NEQ) {
+			elem := guard.Expect[types.Pointer](guard.Underlying(a.Type)).Elem()
+			if st, ok := guard.Underlying(elem).(*types.Struct); ok && st.NumFields() == 0 {
+				v.reject(x, "comparison of pointers to zero-size variables")
+			}
+			node = ir.ApplyBuiltin{Op: ir.SamePointer, Args: []ir.Value{a, b}}
+			if x.Op == token.NEQ {
+				node = ir.Unary{Op: token.NOT, X: ir.Value{Type: t, Node: node}}
+			}
+			break
 		}
 		if !scalar(a.Type) {
 			_, record := guard.Underlying(a.Type).(*types.Struct)
@@ -272,6 +300,9 @@ func (v *expressionBuilder) expression(e ast.Expr, env *valueEnv, seq *callSeque
 		obj := v.info.ObjectOf(id)
 		if b, ok := obj.(*types.Builtin); ok && (b.Name() == "make" || b.Name() == "append") {
 			v.reject(x, "slice allocation requires a direct assignment or return in Go")
+		}
+		if b, ok := obj.(*types.Builtin); ok && b.Name() == "new" && body != nil {
+			return body.allocate(x, zero(guard.Expect[types.Pointer](guard.Underlying(t)).Elem()), seq)
 		}
 		if v.intrinsics[obj] == "has" {
 			if len(x.Args) != 1 {
@@ -396,6 +427,9 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env *valueEnv) ir.Cmd {
 			branch.Init = nil
 			return v.block(slices.Concat([]ast.Stmt{x.Init, &branch}, rest), env)
 		}
+		if nested := v.splitCondition(x); nested != nil {
+			return v.block(slices.Concat([]ast.Stmt{nested}, rest), env)
+		}
 		return v.evaluate(x.Cond, env, true, func(cond ir.Value) ir.Cmd {
 			left := v.block(slices.Concat(guard.Ptr(x.Body).List, rest), env.clone())
 			right := rest
@@ -475,7 +509,7 @@ func (v *valueBuilder) declaration(x *ast.DeclStmt, env *valueEnv, next func() i
 	name := names[0]
 	obj := v.declared(name)
 	if len(values) == 0 {
-		if a, ok := obj.Type().Underlying().(*types.Array); ok {
+		if a, ok := obj.Type().Underlying().(*types.Array); ok && !v.boxed[obj] {
 			// Only slicing a zero-initialized, addressable byte array is supported.
 			// Its backing is a fresh object, even when the slice escapes on return.
 			if !types.Identical(a.Elem(), guard.Predeclared(types.Uint8)) || a.Len() > 1<<30 {
@@ -487,16 +521,60 @@ func (v *valueBuilder) declaration(x *ast.DeclStmt, env *valueEnv, next func() i
 			return v.bind(env, obj, rhs, next)
 		}
 		checkDataType(obj.Type(), v.position(x), true)
+		if v.boxed[obj] {
+			return v.declareCell(x, obj, zero(obj.Type()), env, next)
+		}
 		v.registerBuffers(obj)
 		return v.bind(env, obj, zero(obj.Type()), next)
 	}
 	init := values[0]
 	_, slice := obj.Type().Underlying().(*types.Slice)
-	checkDataType(obj.Type(), v.position(x), slice || emptyRecord(v.info, init))
+	checkDataType(obj.Type(), v.position(x), slice || ir.IsPointer(obj.Type()) || emptyRecord(v.info, init))
 	if cmd, ok := v.bufferOp(name, token.DEFINE, init, env, next); ok {
 		return cmd
 	}
 	return v.evaluate(init, env, true, func(val ir.Value) ir.Cmd {
 		return v.assign(name, token.DEFINE, val, env, next)
 	})
+}
+
+// splitCondition turns a condition whose right operand calls a function or
+// allocates into nested branches, so the operand runs only when Go evaluates
+// it. It returns nil for any other condition.
+//
+//	if a && b { s } else { t }  becomes  if a { if b { s } else { t } } else { t }
+//	if a || b { s } else { t }  becomes  if a { s } else if b { s } else { t }
+func (v *valueBuilder) splitCondition(x *ast.IfStmt) *ast.IfStmt {
+	cond, ok := ast.Unparen(x.Cond).(*ast.BinaryExpr)
+	if !ok || cond.Op != token.LAND && cond.Op != token.LOR || !v.hasEffects(cond.Y) {
+		return nil
+	}
+	inner, outer := *x, *x
+	inner.Cond, outer.Cond = cond.Y, cond.X
+	if cond.Op == token.LAND {
+		outer.Body = &ast.BlockStmt{Lbrace: x.Body.Lbrace, List: []ast.Stmt{&inner}, Rbrace: x.Body.Rbrace}
+	} else {
+		outer.Else = &inner
+	}
+	return &outer
+}
+
+// hasEffects reports whether an operand needs commands of its own.
+func (v *valueBuilder) hasEffects(x ast.Expr) bool {
+	for n := range ast.Preorder(x) {
+		switch n := n.(type) {
+		case *ast.CallExpr:
+			if name, _ := v.callee(n); name != "" {
+				return true
+			}
+			if _, name := builtinCall(v.info, n); name == "new" {
+				return true
+			}
+		case *ast.UnaryExpr:
+			if _, literal := ast.Unparen(n.X).(*ast.CompositeLit); n.Op == token.AND && literal {
+				return true
+			}
+		}
+	}
+	return false
 }

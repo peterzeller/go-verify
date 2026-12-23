@@ -327,6 +327,6 @@ func SetTwo(xs []int, v int) {
 	t.Run("pointer_read_borrow", func(t *testing.T) {
 		src := fixture(t, "values")
 		edit(t, filepath.Join(src, "example.goverify"), "    requires p != nil\n    borrows write(p)\n    ensures p.X == old(p.X) + delta\n", "    requires p != nil\n    borrows read(p)\n    ensures p.X == old(p.X) + delta\n")
-		expect(t, unsupported, "pointer field update requires borrows write", func() { prove(t, "Mem_move_read", src, "Move") })
+		expect(t, unsupported, "requires borrows write(p)", func() { prove(t, "Mem_move_read", src, "Move") })
 	})
 }

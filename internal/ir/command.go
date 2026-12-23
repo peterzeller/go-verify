@@ -1,5 +1,7 @@
 package ir
 
+import "go/types"
+
 // Cmd is the control-flow tree. Only expressions are eligible for use
 // in a contract or as an operand. Calls carry an explicit continuation.
 type Cmd interface{ command() }
@@ -26,6 +28,21 @@ type Call struct {
 	Next       Cmd
 }
 
+// New allocates one object that holds Value. ID is the pointer to it.
+type New struct {
+	ID    Local
+	Type  types.Type // the pointer type
+	Value Value
+	Next  Cmd
+}
+
+// Store writes through a pointer and binds nothing. Later reads see the
+// new contents in the heap, also through other copies of the pointer.
+type Store struct {
+	Update StoreUpdate
+	Next   Cmd
+}
+
 // A loop carries exactly the mutable bindings used across iterations.
 // The body yields Continue or Break with the current state, or an early return.
 type Loop struct {
@@ -42,3 +59,5 @@ func (Bind) command()   {}
 func (If) command()     {}
 func (Loop) command()   {}
 func (Call) command()   {}
+func (New) command()    {}
+func (Store) command()  {}

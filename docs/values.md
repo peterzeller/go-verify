@@ -8,7 +8,7 @@ go build -o go-verify .
 ./go-verify check --func Replace examples/values
 ```
 
-Each example has a Go implementation, an adjacent contract, and a [proof with the function's name](../examples/values/proofs). The first command after the build tries `go_mem_quick program` for the bounds, permissions and postcondition. The second checks the [saved automatic proof](../examples/values/proofs/Replace.lean). Regenerating preserves this file. The [worked proof](lean-proof-style.md#a-slice-update) shows how a bound on the slice-relative index gives a bound on the backing position.
+Each example has a Go implementation, an adjacent contract, and a [proof with the function's name](../examples/values/proofs). The first command after the build tries `go_mem_auto program` for the bounds, permissions and postcondition. The second checks the [saved automatic proof](../examples/values/proofs/Replace.lean). Regenerating preserves this file. The [worked proof](lean-proof-style.md#a-slice-update) shows how a bound on the slice-relative index gives a bound on the backing position.
 
 ## Permissions and entry values
 
@@ -17,9 +17,9 @@ Footprints are [explicit](goverify.md#function-contracts): a contract without `b
 Use `borrows write(name)` when the function writes through a pointer, updates a slice element or assigns to a map key. This grants read access too. The caller supplies full permission to the same locations. A nil pointer or nil map supplies no location. A dereference or map write must still prove that the argument is non-nil. The execution model keeps the permission ledger unchanged and carries the new contents to the postcondition.
 
 - In `requires`, all parameters denote their entry values. Place guards before any accesses that need them.
-- In `ensures`, the writable parameter denotes the final state. Other parameters still denote their entry values. Use `result` for a single unnamed result or the [contract result names](goverify.md#result-names).
+- In `ensures`, the writable parameter denotes the final state. Other parameters still denote their entry values, except that a function writing through a pointer reads all pointers in the final state. Use `result` for a single unnamed result or the [contract result names](goverify.md#result-names).
 - In a write invariant or postcondition, `old(e)` evaluates `e` on entry. It cannot be nested or refer to any returned value. Use it to specify an update or a field that must stay unchanged.
-- There is at most one writable parameter. Additional shared inputs are allowed when all shared parameters are slices of scalar elements or when they are [distinct opaque handles](external.md#opaque-state). Write through the borrowed name or a [local slice alias](#slice-regions-and-aliases). Pass a writable input to a writing helper by its borrowed name. A privately owned buffer may also be lent to a helper.
+- At most one slice or map parameter is writable. Several [pointers](#pointers) can be. Additional shared inputs are allowed when all shared parameters are slices of scalar elements, when they are pointers whose objects are equal or disjoint, or when they are [distinct opaque handles](external.md#opaque-state). Write through the borrowed name or a [local slice alias](#slice-regions-and-aliases). Pass a writable input to a writing helper by its borrowed name. A privately owned buffer may also be lent to a helper.
 
 When a writable receiver lends a nested resource for reading, the callee must preserve the resource descriptor for a non-nil receiver. For example, [`parser.pop`](../parser.goverify) can advance `p.at` while returning the same `p.toks` slice. Its caller can then keep using the borrowed slice.
 
@@ -44,7 +44,67 @@ func Move(p *Point, delta int32) {
 
 Use named structs declared in the package or [explicitly imported types](external.md#binding-and-scope). Go bodies support keyed and positional literals, field selection and assignment to nested value fields of a local struct, slice element or borrowed pointer. Structs without shared references support fieldwise `==` and `!=`.
 
-Finite structs can also contain slices, maps and pointers to structs. A [method or function](methods.md) can read these through separate borrow paths such as `borrows read(c.Tokens)`. Full receiver permission allows writing its own value fields. The nested reference fields and their targets stay read-only. Embedded and blank fields, recursive data and general pointer expressions are unsupported.
+Finite structs can also contain slices, maps and pointers to structs. A [method or function](methods.md) can read these through separate borrow paths such as `borrows read(c.Tokens)`. Full receiver permission allows writing its own value fields. The nested reference fields and their targets stay read-only. Embedded and blank fields, recursive data are unsupported.
+
+## Pointers
+
+A pointer can refer to a struct, a scalar or another pointer. Go bodies support `*p`, `&x` for a local variable or parameter, `&T{...}`, `new(T)`, comparison of pointers, and stores such as `*p = v` and `p.X++`. The [pointer examples](../examples/pointers/example.go) combine them.
+
+```go
+func Swap(p, q *int) {
+    *p, *q = *q, *p
+}
+
+func Order(a, b int) (int, int) {
+    if a > b {
+        Swap(&a, &b)
+    }
+    return a, b
+}
+```
+
+```text
+func Swap(p *int, q *int) {
+    requires p != nil && q != nil
+    borrows write(p)
+    borrows write(q)
+    ensures *p == old(*q)
+    ensures *q == old(*p)
+}
+```
+
+- **Aliases:** two pointer parameters of the same type may be equal. The proof of `Swap` covers that case. Add `requires p != q` when a function needs distinct objects. A caller then has to prove it.
+- **Permissions:** each written pointer needs its own `borrows write(p)`, and each other pointer that the body reads needs `borrows read(p)`.
+- **Local variables:** a variable whose address is taken lives in a heap object from its declaration on. This includes the receiver in `x.M()` when `M` has a pointer receiver. Loop invariants can name the variable as usual. The object can outlive the call.
+- **New objects:** a function that only returns pointers to objects it allocated, or `nil`, gives its caller full permission to them. The proof checks this, and the report shows `Ownership: returns a private object`. A caller can then write through the result. Other functions state what they return with a [clause](#returned-permissions).
+
+### Returned permissions
+
+[OrNew](../examples/pointers/example.go) returns its receiver, or a new counter if the receiver is nil. The clause `returns write(result)` lets the caller write to the result in both cases.
+
+```text
+func (c *Counter) OrNew(limit int) *Counter {
+    borrows write(c)
+    returns write(result)
+    ensures result != nil
+    ensures c != nil implies result == c && result.n == old(c.n)
+    ensures c == nil implies result.n == 0
+}
+```
+
+- **The function** proves that a non-nil result refers to an object that is new or that it was lent for writing. A read borrow is not enough. Name each pointer result in its own clause. The caller can rely on it for a tuple too.
+- **The caller** can write through the result if it could write to everything it lent, or lent nothing. In `(*Counter)(nil).OrNew(1)` nothing is lent, so the object must be new.
+- **Nil** gives access to nothing. State `ensures result != nil` separately.
+- **The parameters stay usable.** A call gives back everything it was lent, so the caller can still use `c` after the call. It has to consider that `c` and the result may be the same object. Two results may be equal as well, unless the contract says otherwise.
+- **Loops** that write through a returned pointer keep the permission without an invariant of their own.
+
+Only pointer results are supported, and there is no `returns read`. Permissions belong to memory locations, not to variables. The [comparison with a stricter model](../specs/permissions-and-concurrency.md#gap-permissions-are-not-counted-per-contract) explains what this leaves out.
+
+These cases of pointers are rejected with an explanation.
+
+- The address of a field, a slice element or a `for` loop variable
+- Pointers to slices, maps and arrays, and new objects without fields
+- A writing function whose parameters could overlap in part, such as `*int` together with `[]int` or with a struct that has an `int` field
 
 ## Slices
 
@@ -239,7 +299,7 @@ i, xs[i], xs[0] = 0, v, -1
 1. Save destination indices and all right-hand values before the first store. `Swap` reads both original fields. `Mark` remembers the original `i`.
 2. Store from left to right. In `Mark`, if the original `i` was zero the last write wins. Otherwise `v` stays at the original index. Each store needs permission even if a later one overwrites it.
 
-Destinations can mix locals, nested value fields, fields of a directly borrowed pointer, map entries, slice elements and value fields of slice elements. Updates through local slice aliases use the latest contents of the same backing array. The [one writable parameter rule](#permissions-and-entry-values) still applies. Helpers in assignment targets and reassignment of writable aliases are unsupported. A writing helper must supply the entire right side. Keep the destination indices independent of the writable argument and its aliases, or split the call and the assignment into separate statements to specify the order.
+Destinations can mix locals, nested value fields, fields of a directly borrowed pointer, map entries, slice elements and value fields of slice elements. Updates through local slice aliases use the latest contents of the same backing array. The [rules for writable parameters](#permissions-and-entry-values) still apply. Helpers in assignment targets and reassignment of writable aliases are unsupported. A writing helper must supply the entire right side. Keep the destination indices independent of the writable argument and its aliases, or split the call and the assignment into separate statements to specify the order.
 
 ## Statements and contracts
 
