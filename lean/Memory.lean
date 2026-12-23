@@ -2904,11 +2904,14 @@ def runOn (g : MVarId) (tac : TSyntax `tactic) : TacticM (Option (List MVarId)) 
     saved.restore
     return none
 
+-- A step that exceeds the recursion depth fails like any other. Running out
+-- of heartbeats still stops the proof.
 def closes (g : MVarId) (tac : TSyntax `tactic) : TacticM Bool := do
   let saved ← saveState
-  match ← runOn g tac with
-  | some [] => return true
-  | _ => saved.restore; return false
+  let done ← tryCatchRuntimeEx (return (← runOn g tac) matches some []) fun ex => do
+    if ex.isMaxRecDepth then return false else throw ex
+  unless done do saved.restore
+  return done
 
 -- Close every goal of `gs` with `side`, or fail.
 def allSide (gs : List MVarId) : TacticM Bool := do
