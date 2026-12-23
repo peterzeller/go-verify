@@ -56,6 +56,16 @@ instance : Slots Unit := ⟨fun _ => []⟩
 instance [Mem α] [Slots β] : Slots (α × β) :=
   ⟨fun p => Mem.enc p.1 :: Slots.pack p.2⟩
 
+-- A pointer to a scalar or to another pointer keeps the value in slot 0.
+instance : Slots (BitVec n) := ⟨fun v => [Mem.enc v]⟩
+instance : Fields (BitVec n) := ⟨1, fun h => Mem.dec (h 0)⟩
+instance : Slots Bool := ⟨fun v => [Mem.enc v]⟩
+instance : Fields Bool := ⟨1, fun h => Mem.dec (h 0)⟩
+instance : Slots Bytes := ⟨fun v => [Mem.enc v]⟩
+instance : Fields Bytes := ⟨1, fun h => Mem.dec (h 0)⟩
+instance : Slots (Ref α) := ⟨fun v => [Mem.enc v]⟩
+instance : Fields (Ref α) := ⟨1, fun h => Mem.dec (h 0)⟩
+
 instance [Codec α] [Slots α] [Fields α] : Codec (Ref α) where
   read := do
     let i ← nextWord

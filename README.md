@@ -60,7 +60,7 @@ A successful run prints `VERIFIED example.First (Go int = 64 bits)` for the firs
 | `generate` | Refresh the selected function’s generated files without invoking Lean. |
 | `check` | Check the saved proof and its dependencies against the current translation. Stale artifacts need regeneration. |
 
-`prove` and `generate` create a missing `proofs/Name.lean` once. **Existing proofs are preserved.** `prove` always tries a fresh copy of the built-in proof, even if your saved file has unfinished edits. Use `check` to validate your edits or to run CI on committed proofs. The examples use `go_mem_quick program` when it closes the proof. The [Lean proof style guide](docs/lean-proof-style.md) shows how to write a structured argument when goals remain. See the [Lean proving skill](.agents/skills/lean-proving/SKILL.md) for a scratch workflow.
+`prove` and `generate` create a missing `proofs/Name.lean` once. **Existing proofs are preserved.** `prove` always tries a fresh copy of the built-in proof, even if your saved file has unfinished edits. Use `check` to validate your edits or to run CI on committed proofs. Most examples use `go_mem_vcs program` with `go_mem_close`, which the built-in proof tries first. The [Lean proof style guide](docs/lean-proof-style.md) shows how to write a structured argument when goals remain. See the [Lean proving skill](.agents/skills/lean-proving/SKILL.md) for a scratch workflow.
 
 The verifier combines arithmetic, simplification and [checked lemmas for Go](docs/implementation.md#automatic-proofs). No Z3 installation is required. Search can leave open goals even when a contract is true. Both proof commands enforce the same theorem and axiom audit.
 
@@ -103,6 +103,7 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 | [MoveTwice](examples/values/proofs/MoveTwice.lean) | Two calls to the same writable helper with the updated state passed between them |
 | [Head, Tail and Replace](examples/values/example.goverify) | Read a typed slice, reslice it and update a backing element while returning the previous value |
 | [Overlap, WriteThrough and AppendInPlace](examples/aliases/aliases.go) | [Borrow a region](examples/aliases/aliases.goverify), observe a write through an overlapping view and lend one spare slot to append |
+| [Swap, Order, Counter and Boxed](examples/pointers/example.go) | Exchange values through pointers that may be equal, allocate objects, take the address of a local variable and call a pointer method on it |
 | [Zeros, Pair and Singleton](examples/allocation/buffer.go) | Allocate zeroed slices, write a local element, reuse reserved capacity and append to nil |
 | [Push and Collect](examples/allocation/buffer.goverify) | Preserve the input prefix across either growth path and prove a range loop builds an equal slice |
 | [Collect and Pair](examples/ownership/ownership.go) | Grow a privately owned struct field through a helper and move it into a local |
@@ -228,7 +229,7 @@ func First(xs []int) int {
 
 1. In the package directory run `go-verify prove --func First .`. Inspect the translated program in `.goverify/First/Generated.lean` if needed.
 2. An `UNPROVED` result includes source locations, contract clauses and Lean’s diagnostic. For example, removing `borrows read(xs)` leaves a permission goal for the first element. If you suspect a bug, try `go-verify test --func First .` on a trusted package.
-3. For a valid contract with open goals, edit `proofs/First.lean`. Add proof steps after `go_mem_quick program`, then run `go-verify check --func First .`. The automation uses only directed steps and leaves the goals it cannot close. The [saved proof](examples/first/proofs/First.lean) discharges both obligations automatically. See [finishing an open goal](docs/implementation.md#finishing-an-open-goal) for a one-line manual step after automation.
+3. For a valid contract with open goals, edit `proofs/First.lean`. Add proof steps after `go_mem_auto program`, then run `go-verify check --func First .`. The automation uses only directed steps and leaves the goals it cannot close. The [saved proof](examples/first/proofs/First.lean) discharges both obligations automatically. See [finishing an open goal](docs/implementation.md#finishing-an-open-goal) for a one-line manual step after automation.
 
 Commit your proof and specification. Generated files are disposable.
 
@@ -302,7 +303,7 @@ To verify a directly imported function, use [`--workspace DIR --link IMPORT`](do
 
 This is an experimental sequential verifier. A result concerns the selected function at entry under its preconditions. It makes no claim about callers, package initialization, or concurrent interference.
 
-- Basic types, structs, pointers to structs, slices and maps share the same semantics for branches, indexed loops, slice ranges, helper calls and higher-order contracts. A function that writes to caller data can have only one shared parameter unless the shared inputs are [slices of scalar elements](docs/values.md#slice-regions-and-aliases) or [distinct opaque handles](docs/external.md#opaque-state). Local slice buffers have a single owner. Map iteration, unrestricted aliases, recursion, global state and concurrency are outside the current model.
+- Basic types, structs, [pointers](docs/values.md#pointers), slices and maps share the same semantics for branches, indexed loops, slice ranges, helper calls and higher-order contracts. A function that writes to caller data can have only one shared parameter unless the shared inputs are pointers, [slices of scalar elements](docs/values.md#slice-regions-and-aliases) or [distinct opaque handles](docs/external.md#opaque-state). Local slice buffers have a single owner. Map iteration, unrestricted aliases, recursion, global state and concurrency are outside the current model.
 - The package loader uses `go/packages` to resolve modules and type-check active non-test Go files for one 64-bit build with cgo disabled. Use portable packages. Selected functions with build constraints and platform-specific filenames are unsupported. Use literals and supported operators for constant expressions. [Imported named integer constants](docs/external.md#binding-and-scope) such as `token.EOF` use the value in the selected build. Imported calls require explicit contracts.
 - `int`, `uint` and `uintptr` are 64-bit words regardless of host. `mathInt(x) + 1` converts before adding. `mathInt(x + 1)` converts after machine addition. Explicit sizes such as `int32` remain unchanged.
 - [Lean semantics](lean/GoVerify.lean) use an inductive trace of control steps and pure expression evaluation with separate access and definedness checks. Reads require a positive fractional share. Writes require full permission. Floating-point and complex proofs rely on Lean's opaque float operations and the [rounding assumptions](docs/values.md#basic-types).

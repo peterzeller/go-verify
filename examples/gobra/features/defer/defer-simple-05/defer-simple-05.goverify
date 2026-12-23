@@ -7,20 +7,20 @@ package main
 func mult(x *int, n int) {
     borrows write(x)
     requires x != nil
-    // gobra[pointer dereference]: ensures *x == old(*x) * n
+    ensures *x == old(*x) * n
 }
 
 func test1(x *int) {
     borrows write(x)
     requires x != nil
-    // gobra[pointer dereference]: ensures *x == 6
+    ensures *x == 6
     // gobra[closure contract]: requires acc(x) ensures acc(x) && *x == old(*x) + n for add
 }
 
 func test2(x *int) {
     borrows write(x)
     requires x != nil
-    // gobra[pointer dereference]: ensures *x == 10
+    ensures *x == 10
     // gobra[closure contract]: requires acc(x) ensures acc(x) && *x == old(*x) * 2 for times2
     // gobra[closure contract]: proof c implements multSpec{n: 2} { c(x) as times2 }
 }
@@ -28,19 +28,19 @@ func test2(x *int) {
 func test3(x *int) {
     borrows write(x)
     requires x != nil
-    // gobra[pointer dereference]: ensures *x == 10
+    ensures *x == 10
     // gobra[closure contract]: proof mult implements multSpec { mult(x, n) }
 }
 
 func (self Mult) times(x *int) {
     borrows write(x)
     requires x != nil
-    // gobra[pointer dereference]: ensures *x == old(*x) * self.n
+    ensures *x == old(*x) * self.n
 }
 
 func test4(x *int) {
     borrows write(x)
     requires x != nil
-    // gobra[pointer dereference]: ensures *x == 15
+    ensures *x == 15
     // gobra[closure contract]: proof Mult{3}.times implements multSpec{n: 3} { Mult{3}.times(x) }
 }

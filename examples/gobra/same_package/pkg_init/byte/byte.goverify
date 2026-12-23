@@ -21,7 +21,7 @@ package byte
 
 func alloc(val byte) (res *Byte) {
     ensures res.value == val
-    // gobra[permission]: ensures acc(&res.value)
+    // gobra[owned result]: ensures acc(&res.value)
 }
 
 func (b *Byte) ByteValue() byte {

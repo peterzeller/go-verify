@@ -113,7 +113,7 @@ func (p *parser) expression(minPrec int) *expr {
 	case token.LPAREN:
 		x = p.expression(1)
 		p.want(")")
-	case token.NOT, token.SUB, token.XOR:
+	case token.NOT, token.SUB, token.XOR, token.MUL:
 		x.form = unaryExpr
 		x.args = []*expr{p.expression(7)}
 	case token.INT, token.FLOAT, token.IMAG, token.CHAR, token.STRING:
@@ -543,10 +543,9 @@ func (p *parser) borrow(d *declaration, data []byte, pos token.Position) {
 		}
 	}
 	if write {
-		if d.write != "" && d.write != path.root {
-			fail(unsupported, pos, "only one writable root is supported")
+		if d.write == "" {
+			d.write = path.root
 		}
-		d.write = path.root
 	}
 	d.borrows = append(d.borrows, path)
 }

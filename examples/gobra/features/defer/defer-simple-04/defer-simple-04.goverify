@@ -5,5 +5,5 @@ package main
 // gobra-note[predicate]: pred Mem(x *int) { acc(x) }
 
 func f() (r *int) {
-    // gobra[permission]: ensures acc(r)
+    // gobra[owned result]: ensures acc(r)
 }

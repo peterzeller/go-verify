@@ -14,16 +14,22 @@ import (
 // index before any store, but rebuild value fields from the latest contents.
 type destination struct {
 	name   *ast.Ident
+	at     ast.Expr
+	ptr    *ir.Value // store through this pointer instead of a variable
 	index  *ir.Value
 	buffer *bufferPlace
 	fields []int
 }
 
 func (v *valueBuilder) destination(lhs ast.Expr, env *valueEnv) destination {
-	var d destination
+	d := destination{at: lhs}
 	base, fields := fieldPath(lhs)
-	if len(fields) > 0 && hasResource(v.info.TypeOf(ast.Unparen(lhs))) {
+	if (len(fields) > 0 || v.boxedTarget(base)) && containsView(v.info.TypeOf(ast.Unparen(lhs))) {
 		v.reject(lhs, "replacing a field containing shared resources")
+	}
+	if ptr, path, ok := v.heapPlace(lhs, env); ok {
+		d.ptr, d.fields = &ptr, path
+		return d
 	}
 	for _, field := range fields {
 		d.fields = append(d.fields, v.fieldIndex(field))
@@ -63,6 +69,9 @@ func (v *valueBuilder) assign(lhs ast.Expr, op token.Token, rhs ir.Value, env *v
 }
 
 func (v *valueBuilder) store(d destination, op token.Token, rhs ir.Value, env *valueEnv, next func() ir.Cmd) ir.Cmd {
+	if ptr := d.ptr; ptr != nil {
+		return v.storeThrough(d.at, *ptr, d.fields, rhs, next)
+	}
 	name := guard.Ptr(d.name)
 	obj := v.info.ObjectOf(name)
 	if name.Name == "_" {
@@ -78,7 +87,12 @@ func (v *valueBuilder) store(d destination, op token.Token, rhs ir.Value, env *v
 		if v.buffers[obj] != nil {
 			v.reject(d.name, "reinitialize an owned slice with make, nil or another owned slice")
 		}
-		if v.writable != nil && hasResource(rhs.Type) && !(op == token.DEFINE && v.aliases[obj] && v.info.Defs[d.name] != nil) {
+		if v.boxed[obj] {
+			return v.declareCell(d.name, obj, rhs, env, next)
+		}
+		// A copied pointer is no alias problem, but the threaded view must
+		// keep naming the object of the caller.
+		if v.writable != nil && (obj == v.writable || containsView(rhs.Type)) && !(op == token.DEFINE && v.aliases[obj] && v.info.Defs[d.name] != nil) {
 			v.reject(d.name, "possible alias of writable parameter")
 		}
 		return v.bind(env, obj, rhs, next)
@@ -132,10 +146,10 @@ func replaceFields(orig ir.Value, path []int, rhs ir.Value) ir.Value {
 // Go does not fix the order between a read in an index and a helper call
 // on the right. Reject a writing helper if the index might see its effects.
 func (v *valueBuilder) independentIndices(lhs []ast.Expr) bool {
-	if v.writable == nil && len(v.buffers) == 0 {
-		return true
-	}
 	for _, x := range lhs {
+		if _, name := ast.Unparen(x).(*ast.Ident); !name && v.readsOperands(x) {
+			return false
+		}
 		if index, ok := fieldBase(x).(*ast.IndexExpr); ok {
 			for n := range ast.Preorder(index.Index) {
 				if id, ok := n.(*ast.Ident); ok {
@@ -158,6 +172,11 @@ func (v *valueBuilder) parallel(lhs []ast.Expr, op token.Token, rhs []ast.Expr, 
 	var indices []ir.Bind
 	for i, x := range lhs {
 		d := v.destination(x, env)
+		if ptr := d.ptr; ptr != nil {
+			id := v.fresh()
+			indices = append(indices, ir.Bind{ID: id, RHS: *ptr})
+			d.ptr = &ir.Value{Type: ptr.Type, Node: id}
+		}
 		if index := d.index; index != nil {
 			id := v.fresh()
 			indices = append(indices, ir.Bind{ID: id, RHS: *index})
@@ -173,7 +192,7 @@ func (v *valueBuilder) parallel(lhs []ast.Expr, op token.Token, rhs []ast.Expr, 
 			return next()
 		}
 		d := guard.At(targets, i)
-		if op == token.DEFINE && v.writable != nil && len(rhs) == len(targets) {
+		if op == token.DEFINE && d.ptr == nil && v.writable != nil && len(rhs) == len(targets) {
 			if obj := v.info.Defs[d.name]; obj != nil {
 				if src := sliceOrigin(v.info, guard.At(rhs, i)); src == v.writable || v.aliases[src] {
 					v.aliases[obj] = true
@@ -185,12 +204,23 @@ func (v *valueBuilder) parallel(lhs []ast.Expr, op token.Token, rhs []ast.Expr, 
 	var body ir.Cmd
 	switch len(rhs) {
 	case 0:
+		var values []ir.Value
+		boxed := false
 		for _, d := range targets {
 			obj := v.declared(d.name)
+			values = append(values, zero(obj.Type()))
+			if v.boxed[obj] {
+				boxed = true
+				continue
+			}
 			env.values[obj] = zero(obj.Type())
 			v.registerBuffers(obj)
 		}
-		body = next()
+		if boxed {
+			body = store(0, values)
+		} else {
+			body = next()
+		}
 	case 1:
 		expr := rhs[0]
 		body = v.evaluate(expr, env, v.independentIndices(lhs), func(value ir.Value) ir.Cmd {
@@ -293,6 +323,9 @@ func (v *valueBuilder) returnValues(x *ast.ReturnStmt, env *valueEnv) ir.Cmd {
 				}
 				v.allowed[id] = true
 			}
+		}
+		if results.Len() == 1 && v.info.Types[exprs[0]].IsNil() {
+			return v.finish(zero(results.At(0).Type()), env)
 		}
 		return v.evaluate(exprs[0], env, true, func(val ir.Value) ir.Cmd { return v.finish(val, env) })
 	default:

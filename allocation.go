@@ -92,6 +92,9 @@ func (v *valueBuilder) view(obj types.Object, env *valueEnv) ir.Value {
 // allocated buffer. A local has a single owner. A borrowed slice can grow
 // on return, when no subsequent statement can observe a stale alias.
 func (v *valueBuilder) bufferOp(dst ast.Expr, op token.Token, e ast.Expr, env *valueEnv, next func() ir.Cmd) (ir.Cmd, bool) {
+	if id, ok := dst.(*ast.Ident); ok && op == token.DEFINE && v.boxed[v.info.Defs[id]] {
+		return nil, false
+	}
 	if op == token.DEFINE && emptyRecord(v.info, e) {
 		obj := v.declared(guard.Expect[ast.Ident](dst))
 		checkDataType(obj.Type(), v.position(e), true)

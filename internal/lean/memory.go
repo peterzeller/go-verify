@@ -131,7 +131,7 @@ func checkValue(v ir.Value) {
 		checkType(v.Type)
 	}
 	switch x := v.Node.(type) {
-	case ir.Input, ir.Local, ir.Result, ir.Const, ir.Zero, ir.Bound, ir.Counter, ir.Number:
+	case ir.Input, ir.Entry, ir.Exit, ir.Local, ir.Result, ir.Const, ir.Zero, ir.Bound, ir.Counter, ir.Number:
 	case ir.PureCall:
 		for _, arg := range x.Args {
 			checkValue(arg)
@@ -344,6 +344,10 @@ func (m memoryPrinter) memCommand(p *ir.Program, links Links, e ir.Cmd) term {
 		}
 		checkValue(x.RHS)
 		return app("Cmd.bind", atWorld(m.heapTerm(x.RHS)), lambda(m.local(x.ID), m.memCommand(p, links, x.Next)))
+	case ir.New:
+		return m.memNew(x, m.memCommand(p, links, x.Next))
+	case ir.Store:
+		return m.memStorePointer(x.Update, m.memCommand(p, links, x.Next))
 	case ir.If:
 		checkValue(x.Test)
 		return app("Cmd.branch", atWorld(m.heapTerm(x.Test)), m.memCommand(p, links, x.Then), m.memCommand(p, links, x.Else))
@@ -414,6 +418,28 @@ func (m memoryPrinter) memMake(x ir.MakeSlice, typ types.Type, k func(term) term
 	slice := app("freshSlice", dataType(elem), id, nat(x.Limit), asInt(a, x.Length.Type), asInt(b, capacity.Type))
 	fresh := bindValue(m.heapTerm(x.Length), a, bindValue(m.heapTerm(capacity), b, slice))
 	return app("Cmd.alloc", app("zeros", dataType(elem), zeroValue(elem)), lambda(id, k(fresh)))
+}
+
+// memNew allocates an object and binds the pointer to it. The value is
+// computed first, in the world before the allocation.
+func (m memoryPrinter) memNew(x ir.New, next term) term {
+	checkValue(x.Value)
+	v, id := atom("«$x»"), atom("«$obj»")
+	slots := []term{v}
+	if st, ok := guard.Underlying(x.Value.Type).(*types.Struct); ok {
+		slots = nil
+		for i := range st.NumFields() {
+			slots = append(slots, selectField(v, i))
+		}
+	}
+	cells := atom("[]")
+	for i := len(slots) - 1; i >= 0; i-- {
+		cells = app("List.cons", app("Mem.enc", slots[i]), cells)
+	}
+	ptr := app("Ref.new", dataType(x.Value.Type), id)
+	return app("Cmd.bind", atWorld(m.heapTerm(x.Value)), lambda(v,
+		app("Cmd.alloc", app("cells", cells), lambda(id,
+			app("Cmd.bind", atWorld(pure(ptr)), lambda(m.local(x.ID), next))))))
 }
 
 // memAppend evaluates the slice and the element, then appends in place or
@@ -507,9 +533,15 @@ func (m memoryPrinter) memMapStore(id ir.Local, x ir.StoreUpdate, key ir.Value, 
 		app("Cmd.bind", atWorld(m.heapTerm(view)), lambda(m.local(id), next)))
 }
 
-// memPointerStore writes one location of a pointed-to value: slot 0 of a
-// scalar, or the field the assignment names.
+// memPointerStore writes through a pointer and binds id to view.
 func (m memoryPrinter) memPointerStore(id ir.Local, x ir.StoreUpdate, view ir.Value, next term) term {
+	checkValue(view)
+	return m.memStorePointer(x, app("Cmd.bind", atWorld(m.heapTerm(view)), lambda(m.local(id), next)))
+}
+
+// memStorePointer writes one location of a pointed-to value: slot 0 of a
+// scalar, or the field the assignment names.
+func (m memoryPrinter) memStorePointer(x ir.StoreUpdate, next term) term {
 	ptr, ok := guard.Underlying(x.Root.Type).(*types.Pointer)
 	if !ok {
 		unsupported("this store")
@@ -527,14 +559,13 @@ func (m memoryPrinter) memPointerStore(id ir.Local, x ir.StoreUpdate, view ir.Va
 		slot = guard.At(x.Path, 0)
 		value = guard.At(record.Fields, slot)
 	}
-	for _, v := range []ir.Value{x.Root, value, view} {
+	for _, v := range []ir.Value{x.Root, value} {
 		checkValue(v)
 	}
 	a := atom("«$x»")
 	loc := bindValue(m.heapTerm(x.Root), a, app("Ref.slot", a, nat(uint(slot))))
 	val := app("lift1", atom("Mem.enc"), m.heapTerm(value))
-	return app("Cmd.store", atWorld(loc), atWorld(val),
-		app("Cmd.bind", atWorld(m.heapTerm(view)), lambda(m.local(id), next)))
+	return app("Cmd.store", atWorld(loc), atWorld(val), next)
 }
 
 // memBorrowPath follows the fields a borrow names from a parameter. A
@@ -676,7 +707,7 @@ func (m memoryPrinter) memContract(b *strings.Builder, p *ir.Contract) {
 	}
 	if p.Ownership == ir.OwnedResult {
 		// The caller alone holds a returned private slice.
-		post = app("both", post, app("Expr.test", app("Slice.owned", atom("world"), atom("finalWorld"), atom("«$result»"))))
+		post = app("both", post, app("Expr.test", app(owned(p.Signature.Results().At(0).Type()), atom("world"), atom("finalWorld"), atom("«$result»"))))
 	}
 	if p.Ownership == ir.PreserveOwnership {
 		// The result keeps the written slice's backing or is private, so a
@@ -686,6 +717,15 @@ func (m memoryPrinter) memContract(b *strings.Builder, p *ir.Contract) {
 	}
 	post.write(b, 4)
 	b.WriteString("\n}")
+}
+
+// owned names the predicate that a value refers to a fresh object, or is
+// nil, and that every location of the object is held in full.
+func owned(t types.Type) string {
+	if ir.IsPointer(t) {
+		return "Ref.owned"
+	}
+	return "Slice.owned"
 }
 
 // memSignature prints the input and Go result types. A written view is

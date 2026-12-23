@@ -235,7 +235,7 @@ func sizeOf(t types.Type, x term) term {
 func (p valuePrinter) builtin(t types.Type, x ir.ApplyBuiltin) term {
 	a, b := atom("«$x»"), atom("«$y»")
 	args := x.Args
-	binary := x.Op == ir.ComplexOf || x.Op == ir.Maximum || x.Op == ir.SameBits
+	binary := x.Op == ir.SamePointer || x.Op == ir.ComplexOf || x.Op == ir.Maximum || x.Op == ir.SameBits
 	if len(args) == 0 || len(args) > 2 || (len(args) == 2) != binary {
 		guard.Reject("invalid argument count %d for builtin %d", len(args), x.Op)
 	}
@@ -270,6 +270,8 @@ func (p valuePrinter) builtin(t types.Type, x ir.ApplyBuiltin) term {
 		} else {
 			result = pure(app("Slice.nil", a))
 		}
+	case ir.SamePointer:
+		result = pure(app("Ref.same", a, b))
 	case ir.Maximum:
 		result = pure(app("maxWord", a, b))
 		if guard.Basic(arg).Info()&types.IsUnsigned != 0 {
@@ -333,6 +335,25 @@ func dataValue(e ir.Value) term { return valuePrinter{}.value(e) }
 // world names the world a read of v sees. In a heap postcondition, values
 // reached from the result are read after the call.
 func (p valuePrinter) world(v ir.Value) term {
+	switch root := pathRoot(v).(type) {
+	case ir.Exit:
+		return atom("finalWorld")
+	case ir.Entry:
+		if p.post == nil {
+			return atom("initialWorld")
+		}
+		return atom("world")
+	case ir.Result:
+		// Objects below a returned pointer. The written view, which is
+		// component one of the pair, keeps its own rule below.
+		if post := p.post; post != nil && !post.Writable() {
+			return atom("finalWorld")
+		}
+	case ir.Select:
+		if _, pair := root.X.Node.(ir.Result); pair && p.post != nil && root.Field == 0 {
+			return atom("finalWorld")
+		}
+	}
 	if p.post != nil && fromResult(v) {
 		return atom("finalWorld")
 	}
@@ -340,6 +361,25 @@ func (p valuePrinter) world(v ir.Value) term {
 		return atom("initialWorld")
 	}
 	return atom("world")
+}
+
+// pathRoot follows selections and dereferences to the value they start
+// from. For a contract with a written view it stops at the component of
+// the (results, view) pair.
+func pathRoot(v ir.Value) ir.ValueNode {
+	guard.Depth()
+	switch x := v.Node.(type) {
+	case ir.Select:
+		if _, ok := x.X.Node.(ir.Result); ok && v.Type != nil {
+			return x
+		}
+		return pathRoot(x.X)
+	case ir.Deref:
+		return pathRoot(x.Root)
+	case ir.Reslice:
+		return pathRoot(x.X)
+	}
+	return v.Node
 }
 
 func fromResult(v ir.Value) bool {
@@ -360,6 +400,10 @@ func (p valuePrinter) value(e ir.Value) term {
 	a, b := atom("«$x»"), atom("«$y»")
 	switch x := e.Node.(type) {
 	case ir.Input:
+		return pure(p.input(int(x)))
+	case ir.Entry:
+		return pure(p.input(int(x)))
+	case ir.Exit:
 		return pure(p.input(int(x)))
 	case ir.Local:
 		if fields, ok := p.states[x]; ok {
@@ -491,7 +535,7 @@ func (p valuePrinter) value(e ir.Value) term {
 		if p.post != nil {
 			start, now = atom("world"), atom("finalWorld")
 		}
-		return bindValue(p.value(x.Slice), a, app("Expr.test", app("Slice.owned", start, now, a)))
+		return bindValue(p.value(x.Slice), a, app("Expr.test", app(owned(x.Slice.Type), start, now, a)))
 	case ir.AfterAppend:
 		// The caller's descriptor is unchanged; an in-place append writes
 		// its backing in memory.

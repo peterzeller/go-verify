@@ -17,7 +17,7 @@ func id(s string) string {}
 func getStr(s *string) (res string) {
     borrows read(s)
     requires s != nil
-    // gobra[pointer dereference]: ensures res == *s
+    ensures res == *s
 }
 
 func comp(s1 string, s2 string) int {}

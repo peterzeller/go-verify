@@ -6,7 +6,7 @@ func incF(x *int) (res bool) {
     borrows write(x)
     requires x != nil
     ensures !res
-    // gobra[pointer dereference]: ensures *x == old(*x) + 1
+    ensures *x == old(*x) + 1
 }
 
 func clientAnd1() {}
@@ -17,7 +17,7 @@ func incT(x *int) (res bool) {
     borrows write(x)
     requires x != nil
     ensures res
-    // gobra[pointer dereference]: ensures *x == old(*x) + 1
+    ensures *x == old(*x) + 1
 }
 
 func clientOr1() {}

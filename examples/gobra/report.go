@@ -67,19 +67,25 @@ var statusOutcome = map[string]int{
 var (
 	statusLine = regexp.MustCompile(`^(VERIFIED|CONDITIONAL|UNPROVED|UNSUPPORTED|INVALID INPUT|TOOL FAILURE) (\S+)(.*)$`)
 	lostClaim  = regexp.MustCompile(`// gobra\[([^\]]+)\]`)
+	// The claim that the caller receives a returned object. go-verify proves
+	// it for the functions whose output has the line ownedLine.
+	ownedClaim = regexp.MustCompile(`(?m)^    // gobra\[owned result\]: `)
 	contractOf = regexp.MustCompile(`(?m)^(// Assumed: .*\n)?func (?:\(\w+ (\*?)(\w+)\) )?(\w+)\(`)
 	noContract = regexp.MustCompile(`(?m)^// gobra\[signature: ([^\]]+)\]: .*\n// func (?:\(\w+ (\*?)(\w+)\) )?(\w+)\(`)
 	position   = regexp.MustCompile(`\S+\.(?:go|goverify):\d+:\d+:?\s*`)
 	typeName   = regexp.MustCompile(regexp.QuoteMeta(module) + `/\S*\.`)
 )
 
+const ownedLine = "Ownership: returns a private object\n"
+
 type test struct {
 	source, dir string
 	outcome     int
 	proved, all int
 	lost        map[string]int
-	reasons     []string // why functions are unsupported or failed
-	open        []string // unproved functions
+	owned       map[string]int // claims of an owned result for each function
+	reasons     []string       // why functions are unsupported or failed
+	open        []string       // unproved functions
 	elapsed     time.Duration
 }
 
@@ -328,10 +334,18 @@ func (t *test) evaluate(text string) error {
 	prefix := module + "/" + t.dir
 	seen := map[string]bool{}
 	checked, whole := 0, false // whole: the package itself is rejected
+	current := ""              // the proved function that the output describes
 	for line := range strings.Lines(text) {
 		m := statusLine.FindStringSubmatch(strings.TrimSuffix(line, "\n"))
 		if m == nil {
+			if line == ownedLine {
+				delete(t.owned, current)
+			}
 			continue
+		}
+		current = ""
+		if statusOutcome[m[1]] <= conditional {
+			current = strings.TrimPrefix(m[2], prefix+".")
 		}
 		reason := strings.ReplaceAll(position.ReplaceAllString(strings.TrimSpace(m[3]), ""), "\t", " ")
 		reason = typeName.ReplaceAllString(reason, "")
@@ -397,6 +411,9 @@ func (t *test) evaluate(text string) error {
 			t.reasons = append(t.reasons, name+": no contract possible: "+kind)
 		}
 	}
+	for _, n := range t.owned {
+		t.lost["permission"] += n
+	}
 	if len(t.lost) > 0 {
 		raise(incomplete)
 	}
@@ -412,6 +429,7 @@ func (t *test) evaluate(text string) error {
 // feature it lacks.
 func (t *test) readPackage() (bodies, contracts map[string]bool, missing map[string]string, err error) {
 	bodies, contracts, t.lost = map[string]bool{}, map[string]bool{}, map[string]int{}
+	t.owned = map[string]int{}
 	missing = map[string]string{}
 	files, err := filepath.Glob(filepath.Join(filepath.FromSlash(t.dir), "*"))
 	if err != nil {
@@ -434,7 +452,18 @@ func (t *test) readPackage() (bodies, contracts map[string]bool, missing map[str
 				missing[functionName(m[2], m[3], m[4])] = m[1]
 			}
 			for _, m := range lostClaim.FindAllStringSubmatch(string(b), -1) {
-				t.lost[strings.TrimPrefix(m[1], "signature: ")]++
+				if m[1] != "owned result" {
+					t.lost[strings.TrimPrefix(m[1], "signature: ")]++
+				}
+			}
+			// Each contract extends to the start of the next one.
+			end := len(b)
+			for _, at := range slices.Backward(contractOf.FindAllSubmatchIndex(b, -1)) {
+				m := contractOf.FindSubmatch(b[at[0]:end])
+				if n := len(ownedClaim.FindAll(b[at[0]:end], -1)); n > 0 {
+					t.owned[functionName(string(m[2]), string(m[3]), string(m[4]))] = n
+				}
+				end = at[0]
 			}
 		case ".go":
 			file, err := parser.ParseFile(token.NewFileSet(), f, b, parser.SkipObjectResolution)

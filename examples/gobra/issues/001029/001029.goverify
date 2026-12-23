@@ -3,19 +3,19 @@
 package issue001029
 
 func foo() (r *int) {
-    // gobra[permission]: ensures acc(r)
-    // gobra[pointer dereference]: ensures *r == 42
+    // gobra[owned result]: ensures acc(r)
+    ensures *r == 42
     // gobra[outline contract]: requires acc(r) ensures acc(r) && *r == 42
 }
 
 func foo2() (r *int) {
-    // gobra[permission]: ensures acc(r)
-    // gobra[pointer dereference]: ensures *r == 42
+    // gobra[owned result]: ensures acc(r)
+    ensures *r == 42
     // gobra[outline contract]: preserves acc(r) && *r == 42
 }
 
 func foo3() (r *int) {
-    // gobra[permission]: ensures acc(r, 1 / 2)
-    // gobra[pointer dereference]: ensures *r == 42
+    // gobra[owned result]: ensures acc(r, 1 / 2)
+    ensures *r == 42
     // gobra[closure contract]: requires acc(&r) && acc(r, 1/2) && *r == 42 for nested
 }

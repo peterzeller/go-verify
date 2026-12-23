@@ -7,8 +7,8 @@ package wands
 
 func ret() (res *int) {
     // gobra[magic wand]: ensures P(res) --* Q(res)
-    // gobra[permission]: ensures acc(res)
-    // gobra[pointer dereference]: ensures *res > 0
+    // gobra[owned result]: ensures acc(res)
+    ensures *res > 0
     // gobra[magic wand]: package P(&x) --* Q(&x) { unfold P(&x) fold Q(&x) }
 }
 
@@ -16,7 +16,7 @@ func app(x *int) {
     borrows write(x)
     requires x != nil
     // gobra[magic wand]: requires P(x) --* Q(x)
-    // gobra[pointer dereference]: requires *x > 0
+    requires *x > 0
     // gobra[magic wand]: apply P(x) --* Q(x)
     // gobra[permission]: assert acc(x)
 }

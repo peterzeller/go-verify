@@ -5,6 +5,7 @@ import (
 	"go/types"
 
 	"github.com/peterzeller/go-verify/internal/guard"
+	"github.com/peterzeller/go-verify/internal/ir"
 )
 
 func (s *source) matches(sf *specFile, r *typeRef, t types.Type) bool {
@@ -42,7 +43,8 @@ func scalar(t types.Type) bool {
 }
 
 // A struct may contain shared views. Elements of a slice or map stay
-// copyable, and a pointer can only refer to a finite record snapshot.
+// copyable, and a pointer refers to a scalar, a pointer or a
+// finite record.
 func checkDataType(t types.Type, pos token.Position, container bool) {
 	checkType(t, pos, container, map[types.Type]bool{})
 }
@@ -69,7 +71,9 @@ func checkType(t types.Type, pos token.Position, container bool, stack map[types
 		}
 		return
 	case *types.Pointer:
-		if _, ok := u.Elem().Underlying().(*types.Struct); container && ok {
+		elem := guard.Underlying(u.Elem())
+		_, record := elem.(*types.Struct)
+		if container && (record || scalar(elem) || ir.IsPointer(elem)) {
 			checkType(u.Elem(), pos, true, stack)
 			return
 		}

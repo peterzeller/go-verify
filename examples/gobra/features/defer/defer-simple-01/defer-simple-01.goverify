@@ -5,48 +5,48 @@ package main
 func add(x *int, n int) {
     borrows write(x)
     requires x != nil
-    // gobra[pointer dereference]: ensures *x == old(*x) + n
+    ensures *x == old(*x) + n
 }
 
 func mult(x *int, n int) {
     borrows write(x)
     requires x != nil
-    // gobra[pointer dereference]: ensures *x == old(*x) * n
+    ensures *x == old(*x) * n
 }
 
 func test1(x *int) {
     borrows write(x)
     requires x != nil
-    // gobra[pointer dereference]: ensures *x == 6
+    ensures *x == 6
 }
 
 func test2(x *int) {
     borrows write(x)
     requires x != nil
-    // gobra[pointer dereference]: ensures *x == 11
+    ensures *x == 11
 }
 
 func test3(x *int) {
     borrows write(x)
     requires x != nil
-    // gobra[pointer dereference]: ensures *x == 6
+    ensures *x == 6
 }
 
 func test4(x *int) {
     borrows write(x)
     requires x != nil
-    // gobra[pointer dereference]: ensures *x == 11
+    ensures *x == 11
 }
 
 func test5(x *int) {
     borrows write(x)
     requires x != nil
-    // gobra[pointer dereference]: ensures old(*x) <= 0 ==> *x == 6
-    // gobra[pointer dereference]: ensures !(old(*x) <= 0) ==> *x == 5
+    ensures old(*x) <= 0 implies *x == 6
+    ensures old(*x) > 0 implies *x == 5
 }
 
 func test6(x *int) {
     borrows write(x)
     requires x != nil
-    // gobra[pointer dereference]: ensures *x == 6
+    ensures *x == 6
 }

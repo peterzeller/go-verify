@@ -7,8 +7,8 @@ package pkg
 func exprPerm(x *int) {
     borrows write(x)
     requires x != nil
-    // gobra[pointer dereference]: requires *x == 42
-    // gobra[pointer dereference]: ensures *x == 42
+    requires *x == 42
+    ensures *x == 42
 }
 
 func assert(ok bool) {

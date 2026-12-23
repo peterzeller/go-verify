@@ -64,13 +64,31 @@ type Borrow struct {
 	View   *Reslice
 }
 
+// The body threads the view of one writable parameter through its
+// statements. This is the written slice, map or struct value, or else the
+// first written pointer. Other written pointers are ordinary values.
 func (c *Contract) WriteParam() int {
+	first := -1
 	for _, b := range c.Borrows {
-		if b.Write {
+		if !b.Write {
+			continue
+		}
+		if !IsPointer(c.Signature.Params().At(b.Param).Type()) {
 			return b.Param
 		}
+		if first < 0 {
+			first = b.Param
+		}
 	}
-	return -1
+	return first
+}
+
+func IsPointer(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	_, ok := t.Underlying().(*types.Pointer)
+	return ok
 }
 
 func (c *Contract) Writable() bool { return c.WriteParam() >= 0 }
@@ -83,6 +101,12 @@ type Value struct {
 type ValueNode interface{ valueNode() }
 type Input int
 type Result struct{}
+
+// Entry and Exit are an input whose memory is read in the entry or the
+// exit state. A plain Input reads the current state, or the entry state in
+// a postcondition. They differ once another parameter may be written.
+type Entry int
+type Exit int
 type Local uint
 type Const struct{ V constant.Value }
 type Zero struct{}
@@ -145,6 +169,7 @@ const (
 	ByteString
 	Maximum
 	SameBits
+	SamePointer
 	IsNil
 )
 
@@ -155,6 +180,8 @@ type ApplyBuiltin struct {
 
 func (Input) valueNode()        {}
 func (Result) valueNode()       {}
+func (Entry) valueNode()        {}
+func (Exit) valueNode()         {}
 func (Local) valueNode()        {}
 func (Const) valueNode()        {}
 func (Zero) valueNode()         {}
@@ -187,7 +214,8 @@ type AppendOne struct {
 // AfterAppend is the original caller view, including a possible backing write.
 type AfterAppend struct{ Slice, Element Value }
 
-// PrivateBuffer keeps local ownership across a loop back edge.
+// PrivateBuffer keeps local ownership of a slice backing or a pointed-to
+// object across a loop back edge.
 type PrivateBuffer struct{ Slice Value }
 
 func (PrivateBuffer) valueNode() {}

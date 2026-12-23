@@ -54,7 +54,9 @@ For [external operations](external.md), the Go front end resolves each imported 
 
 Both kinds of call use `ir.Contract` and `ir.Call`. The caller must establish the callee's precondition and permissions. Lean can use the postcondition and returned view under the callee's `Meets` premise. The driver checks each required local dependency recursively. An external declaration leaves that premise open, so the report names the imported symbol and stays conditional. The [manifest](../generate.go) includes each opaque input's type and observations along with the helper names, since the printed Lean product type alone loses those names.
 
-For a read-only call in an expression, the translator emits an `ir.Call` with a fresh result local. It translates receiver and argument calls before the outer call and binds each occurrence once. In `p.cur().text != s` the comparison projects `text` from that local. A direct writing call also returns the updated root for use in its continuation. The translator rejects nested writes and calls on the conditionally evaluated right side of `&&` or `||`.
+For a read-only call in an expression, the translator emits an `ir.Call` with a fresh result local. It translates receiver and argument calls before the outer call and binds each occurrence once. In `p.cur().text != s` the comparison projects `text` from that local. A direct writing call also returns the updated root for use in its continuation. An `if` whose condition has a call on the right side of `&&` or `||` becomes nested branches first. The translator rejects such calls elsewhere. It accepts writes in nested calls only through pointers and only when no other operand reads the heap, because Go leaves that order open.
+
+Writes through pointers are `ir.Store` commands and allocations are `ir.New`. A variable whose address is taken becomes a heap cell when it is declared, and the environment maps it to a dereference of that cell. The [pointer translation](../pointers.go) also proposes `Ref.owned` invariants for pointers that a function only assigns its own objects.
 
 A nested borrow is an [IR field path](../internal/ir/values.go) of typed field positions. The [Lean printer](../internal/lean/permissions.go) projects its target from the entry snapshot and requests a separate share when its parent pointers are present. The expression guards still check every dereference. A nested field update rebuilds the containing value records and writes the outer snapshot. The loop and return conditions preserve the identities and view bounds of nested resources.
 
@@ -156,10 +158,10 @@ open GV.Mem
 set_option maxHeartbeats 1500000
 
 theorem verified : TotalCorrect program := by
-  go_mem_quick program
+  go_mem_auto program
 ```
 
-The [tactic](../lean/Memory.lean) works in stages.
+`go_mem_auto` first runs `go_mem_vcs` and `go_mem_close`, described below. If a condition stays open or the attempt runs out of heartbeats, it starts again with `go_mem_quick` and leaves the goals which that tactic cannot close. [`go_mem_quick`](../lean/Memory.lean) works in stages.
 
 1. Apply `GV.Mem.total` and expand the verification conditions for the body. Discharge call premises from the program dependencies before unfolding helper contracts. The driver checks local implementations separately and reports external assumptions.
 2. Extract read and write shares from the declared regions. Simplify safe evaluation, substitute returned records before splitting their fields and add bounds from slice descriptors. Ownership facts of call results, `Slice.owned` and `Slice.preserved`, stay folded in hypotheses, so each costs one line. `go_mem_owned` uses one only where a known length rules out a case, and never multiplies goals. A preserved result whose capacity differs from its argument's is owned. An owned result with positive capacity is new: it holds every slot in full and exists in the exit world, so it differs from a later allocation. Lengths compared with word literals, such as `len(r) == len(xs) + 1`, become natural-number equations, and lengths fixed to a numeral are substituted.
@@ -170,7 +172,7 @@ Stages 1 to 3 are `go_mem_prepare program` and stage 4 is `go_mem_finish`. Runni
 
 `go_mem_vcs program` is a separate entry point for manual proofs. It applies `GV.Mem.total` and walks the commands of the body in meta code: it unfolds `vc` one command at a time, splits conjunctions, introduces the results of reads, calls and loops under names taken from the program, and normalizes the expression layer with a fixed `simp only` set. It tries only reducible closers and does no search, so it runs in one to two seconds. Each goal is tagged by its origin, such as `Push2.pre1`, `loop1.inv2` or `if1_then.ensures1`. The callee names come from `Program.helperNames`, which the translator fills for presentation only. The [Lean proving skill](../.agents/skills/lean-proving/SKILL.md#name-each-condition-and-prove-it-by-hand) lists the names.
 
-`go_mem_close` and `go_mem_step` close single named conditions. They split a goal into conjuncts, disjunction cases and bound variables, and close each part with one directed step: a conjunct of a hypothesis, word arithmetic and `omega`, a share from a borrow, an owned slice or a frame, a value through a store or a frame, or a bounded fact instantiated at the positions the goal reads. A field of an object is followed back through each call whose region excludes it, including calls that write nothing. Branch conditions decide disjunctive facts such as `kind == EOF || progress`, and a loop without an exit condition leaves nothing to prove after it. `go_mem_close` fails without changing the goal, and `go_mem_step` leaves the open parts under the condition's name. See [closing named conditions](../.agents/skills/lean-proving/SKILL.md#close-named-conditions-one-at-a-time).
+`go_mem_close` and `go_mem_step` close single named conditions. They split a goal into conjuncts, disjunction cases and bound variables, and close each part with one directed step: a conjunct of a hypothesis, word arithmetic and `omega`, a share from a borrow, an owned slice or a frame, a value through a store or a frame, or a bounded fact instantiated at the positions the goal reads. For pointers, `go_mem_alias` orders objects by the time of their allocation and splits on `p.id = q.id` where two pointers may name the same object. `go_mem_signed` proves signed facts about words that do not wrap around, such as `n - i` below a loop bound. A field of an object is followed back through each call whose region excludes it, including calls that write nothing. Branch conditions decide disjunctive facts such as `kind == EOF || progress`, and a loop without an exit condition leaves nothing to prove after it. `go_mem_close` fails without changing the goal, and `go_mem_step` leaves the open parts under the condition's name. See [closing named conditions](../.agents/skills/lean-proving/SKILL.md#close-named-conditions-one-at-a-time).
 
 The user supplies loop invariants and, for indexed loops, a decreasing measure. Automation checks initialization, preservation, progress and exit obligations. Complicated quantifier instantiations and nonlinear arithmetic may need explicit proofs.
 
@@ -188,7 +190,7 @@ With the current tactic, `go-verify prove --func Expand .` leaves the distributi
 
 ```lean
 theorem verified : TotalCorrect program := by
-  go_mem_quick program
+  go_mem_auto program
   exact BitVec.mul_add.symm
 ```
 
@@ -232,7 +234,7 @@ Lean also has `bv_decide` for bit vectors. Its [SAT certificate path](https://gi
 - A [named contract](goverify.md#named-specifications) uses the proof key `Function@spec` or `Receiver.Method@spec`. The Go object still determines the callee. The caller's `uses` clause selects its contract. The qualified proof key follows that choice through generation, dependency traversal, proof checking and differential execution. The native worker calls the original Go function. Unnamed keys stay unchanged.
 - The module root's `.goverify/lean/Memory.lean` is the shared embedded heap model and proof library, and `GoVerify.lean` the shared core it imports. Each target's `.goverify/Name/Generated.lean` imports `Memory` and defines the specialized `program` and any helper contracts. No library source is copied into per-function directories.
 - The typed IR retains concrete Go input names, local binding names and loop state names. The printer quotes them for Lean and gives assignments unique suffixes. Generated temporaries occupy a separate namespace, and heap arguments use `world`, `initialWorld` and `finalWorld`. `Program.argNames` lets proof automation name input components in diagnostics; execution and `TotalCorrect` ignore this presentation metadata.
-- `proofs/Name.lean` imports a [project-qualified generated module](projects.md#lean-editor-setup) and proves `verified`. Generation creates a missing proof once. Generation starts with `go_mem_quick program`. It uses only directed steps and leaves the goals it cannot close for explicit proof steps. Most example proofs use `go_mem_vcs program`, named `case` steps and `all_goals go_mem_close`, which checks faster.
+- `proofs/Name.lean` imports a [project-qualified generated module](projects.md#lean-editor-setup) and proves `verified`. Generation creates a missing proof once. Generation starts with `go_mem_auto program`. It uses only directed steps and leaves the goals it cannot close for explicit proof steps. Most example proofs use `go_mem_vcs program`, named `case` steps and `all_goals go_mem_close`, which checks faster.
 - `check` compares the current translation and manifest with the generated files, then requests a build of the independent audit. Both commands use the same audit. The driver supplies its imports for the exact generated program and proof. [Audit.lean](../lean/Audit.lean) independently requires `verified` at `GV.Mem.TotalCorrect program` and checks its transitive axioms. Only `propext`, `Classical.choice` and `Quot.sound` are allowed.
 - On Linux a clean check runs the proof and the audit in one Lean process. [Check.lean](../lean/Check.lean) is compiled once per run with the toolchain's `lean -c`, `leanc` and `clang`, linked against Lean's shared libraries. It elaborates `Proof.lean` with the frontend, then adds `checkedClaim : GV.Mem.TotalCorrect program := verified` as a kernel-checked declaration built from constants, so notation or options in the proof cannot change the claim, and collects its axioms with the same allowlist. This saves one Lean start and one import per check. Where the driver cannot be built, with Lake builds and with `GOVERIFY_SEPARATE_AUDIT=1`, the separate `Audit.lean` module runs as before.
 
@@ -250,7 +252,7 @@ For a method, the test adapter emits a Go method expression such as `(*parser).c
 
 The correspondence between Go, contracts and generated syntax, helper linking and the toolchain remain trusted. Typed nodes catch category errors. A reversed comparison or omitted instruction in the translator could still change the meaning. The [trust reduction plan](../specs/soundness-and-scope.md#trust-model) covers this distinction.
 
-The model considers sequential calls at function entry. It uses snapshots and a single writable root. Independent read-only snapshots and map entry lists can describe more states than a concrete Go execution, which can make a theorem harder to prove. See [types and updates](values.md) for supported operations, alias restrictions and floating-point assumptions.
+The model considers sequential calls at function entry. It uses snapshots of the entry and exit state. Independent read-only snapshots and map entry lists can describe more states than a concrete Go execution, which can make a theorem harder to prove. See [types and updates](values.md) for supported operations, alias restrictions and floating-point assumptions.
 
 ## Extending the language
 

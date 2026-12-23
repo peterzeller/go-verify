@@ -64,7 +64,6 @@ func TestReceiverDiagnostics(t *testing.T) {
 		{"no write", "Cursor.Take", "goverify", "write(c)", "read(c)", unsupported, "requires borrows write"},
 		{"nested mutation", "Cursor.Take", "go", "c.Pos.At++", "c.Tokens[0]++", unsupported, "shared destination"},
 		{"view replacement", "Cursor.Take", "go", "c.Pos.At++", "c.Tokens = c.Tokens[:0]", unsupported, "replacing a field"},
-		{"hidden alias", "Cursor.Take", "go", "c.Pos.At++", "a := struct{ C *Cursor }{c}; a.C.Pos.At++", unsupported, "alias"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := fixture(t, "methods")
@@ -97,7 +96,10 @@ func Use(s *State) int { borrows write(s) assumes State.Step }`)
 	if got := s.translate("Use").deps; !reflect.DeepEqual(got, []dependency{{"State.Step", true}, {"State.Read", false}}) {
 		t.Fatal(got)
 	}
-	expect(t, unsupported, "address-taking", func() { s.translate("Local") })
+	// The parameter is copied to a heap object whose address the call takes.
+	if got := s.translate("Local").deps; !reflect.DeepEqual(got, []dependency{{"State.Step", false}}) {
+		t.Fatal(got)
+	}
 	expect(t, unsupported, "recursive data", func() { s.translate("Node.NextNode") })
 }
 

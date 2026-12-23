@@ -171,6 +171,9 @@ func (s *source) resultOwnership(b *binding, p *ir.Contract) ir.ResultOwnership 
 		return ir.NoOwnership
 	}
 	result := resultType(b.sig)
+	if ir.IsPointer(result) {
+		return s.pointerOwnership(b)
+	}
 	if _, ok := guard.Underlying(result).(*types.Slice); !ok {
 		return ir.NoOwnership
 	}

@@ -1,0 +1,47 @@
+package pointers
+
+func Swap(p *int, q *int) {
+    requires p != nil && q != nil
+    borrows write(p)
+    borrows write(q)
+    ensures *p == old(*q)
+    ensures *q == old(*p)
+}
+
+func Order(a int, b int) (lo int, hi int) {
+    ensures lo <= hi
+    ensures lo == a && hi == b || lo == b && hi == a
+}
+
+func NewCounter(limit int) *Counter {
+    ensures result != nil
+    ensures result.n == 0 && result.limit == limit
+}
+
+func (c *Counter) Step() bool {
+    requires c != nil
+    borrows write(c)
+    ensures result == (old(c.n) < c.limit)
+    ensures c.limit == old(c.limit)
+    ensures result implies c.n == old(c.n) + 1
+    ensures !result implies c.n == old(c.n)
+}
+
+func Both() int {
+    ensures result == 6
+}
+
+func Count(n int) int {
+    requires n >= 0
+    ensures result == n
+    loop 1 {
+        invariant 0 <= i && i <= n
+        invariant total == i
+        decreases n - i
+    }
+}
+
+func Boxed(v int) *int {
+    ensures result != nil
+    ensures *result == v + 1
+}

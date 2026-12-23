@@ -9,9 +9,6 @@ theorem verified : TotalCorrect program := by
   case ensures3 =>
     go_mem_step
     case left.right => exact (Push1_ens4.1 0 (by omega)).1.2
-    case right =>
-      rw [Push1_ens4.2 0 (by omega)]
-      go_mem_value
   case owned =>
     go_mem_step
     refine Slice.owned_of_preserved ?_ Push1_preserved ?_ Push1_frame ?_ (by omega)

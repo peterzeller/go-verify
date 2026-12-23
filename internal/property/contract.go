@@ -168,6 +168,12 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 	switch x := v.Node.(type) {
 	case ir.Input:
 		return &ast.TypeAssertExpr{X: index(id("inputs"), num(int(x))), Type: a.goType(v.Type)}
+	case ir.Entry:
+		return e(ir.Value{Type: v.Type, Node: ir.Input(x)})
+	case ir.Exit:
+		// The parameter is not written and the worker creates no aliases,
+		// so its entry snapshot has the same contents.
+		return e(ir.Value{Type: v.Type, Node: ir.Input(x)})
 	case ir.Result:
 		return a.typed("out", v.Type)
 	case ir.PureCall:
@@ -246,6 +252,8 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 			args[i] = e(op)
 		}
 		switch x.Op {
+		case ir.SamePointer:
+			return &ast.BinaryExpr{X: guard.At(args, 0), Op: token.EQL, Y: guard.At(args, 1)}
 		case ir.IsNil:
 			return &ast.BinaryExpr{X: guard.At(args, 0), Op: token.EQL, Y: id("nil")}
 		case ir.Convert, ir.ByteString:

@@ -20,6 +20,7 @@ type logic struct {
 	preds   map[string]predBinding
 	old     bool
 	entry   ir.Value
+	shared  map[int]bool // parameters whose memory another parameter may write
 	next    *ir.Local
 	stack   map[*declaration]bool
 }
@@ -33,10 +34,17 @@ type predBinding struct {
 func newLogic(s *source, b *binding, post bool) *logic {
 	l := &logic{src: s, binding: b, locals: map[string]ir.Value{}, preds: map[string]predBinding{}, next: new(ir.Local), stack: map[*declaration]bool{}}
 	sig := b.sig
+	l.shared = b.sharedWrites()
+	if post && len(l.shared) != 0 {
+		l.old = true
+	}
 	params := sig.Params()
 	for i := 0; i < params.Len(); i++ {
 		p := params.At(i)
 		val := ir.Value{Type: p.Type(), Node: ir.Input(i)}
+		if post && l.shared[i] {
+			val.Node = ir.Exit(i)
+		}
 		if b.d.write != "" && p.Name() == b.d.write {
 			l.entry = val
 			if post {
