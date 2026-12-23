@@ -150,6 +150,22 @@ func testPointerWorkers(t *testing.T, runner string) {
 			t.Fatalf("Go and Lean must agree on the value behind the pointer: %+v", o)
 		}
 	})
+	t.Run("loop", func(t *testing.T) {
+		tr := testWorkers(t, runner, fixture(t, "pointers"), "Count", true)
+		if o := tr.try(property.Case{"n": 5}); o.failed() || o.Kind != "ok" || o.Result != "5" {
+			t.Fatalf("Go and Lean must agree on a loop over a boxed variable: %+v", o)
+		}
+	})
+	t.Run("identity of results", func(t *testing.T) {
+		dir := pointerFixture(t, "func Pick(p *int, b bool) *int { if b { return p }; q := new(int); *q = 3; return q }",
+			"func Pick(p *int, b bool) *int { requires p != nil borrows read(p) ensures b implies result == p }")
+		tr := testWorkers(t, runner, dir, "Pick", true)
+		for _, b := range []bool{true, false} {
+			if o := tr.try(property.Case{"p": 5, "b": b}); o.failed() || o.Kind != "ok" {
+				t.Fatalf("Go and Lean must agree on the returned object: %+v", o)
+			}
+		}
+	})
 	for name, want := range map[string]string{"And": "2", "Or": "13", "Sum": "2"} {
 		t.Run(name, func(t *testing.T) {
 			tr := testWorkers(t, runner, pointerFixture(t, callBody, callSpec), name, true)

@@ -219,12 +219,29 @@ func gvPanicLocation(fn reflect.Value, detail string) string {
 	}
 }
 
+// gvOriginals maps each pointer in the contract's copy of the arguments to
+// the pointer passed to the target.
+var gvOriginals map[any]any
+
+// gvSamePointer compares identities. An object of the caller is the same in
+// the contract's copy of the arguments and in the target's result.
+func gvSamePointer[T any](a, b *T) bool {
+	original := func(p *T) *T {
+		if q, ok := gvOriginals[p].(*T); ok {
+			return q
+		}
+		return p
+	}
+	return original(a) == original(b)
+}
+
 // gvArguments decodes every argument twice: once into the shared memory
 // passed to the target and once into a separate copy for the contract.
 func gvArguments(fn reflect.Value, raws map[string]json.RawMessage, names []string, write int) (mem gvMemory, values []reflect.Value, inputs []any, writable int) {
 	writable = -1
 	values = make([]reflect.Value, len(names))
 	inputs = make([]any, len(names))
+	gvOriginals = map[any]any{}
 	for i, name := range names {
 		t := fn.Type().In(i)
 		raw, ok := raws[name]
@@ -237,6 +254,10 @@ func gvArguments(fn reflect.Value, raws map[string]json.RawMessage, names []stri
 		inputs[i] = entry.decode(t, raw).Interface()
 		for j := first; j < len(mem); j++ {
 			mem[j].owner = name
+			// Both copies register their allocations in the same order.
+			if v := mem[j].value; v.Kind() == reflect.Pointer {
+				gvOriginals[entry[j-first].value.Interface()] = v.Interface()
+			}
 		}
 		if i == write && len(mem) > first {
 			// Children are registered before their enclosing allocation.

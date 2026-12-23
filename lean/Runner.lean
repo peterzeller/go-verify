@@ -72,7 +72,9 @@ instance [Codec α] [Slots α] [Fields α] : Codec (Ref α) where
     let nil : Bool ← Codec.read
     unless nil do register i (Slots.pack (α := α) (← Codec.read)).toArray
     return ⟨i,nil⟩
-  write out p := p.id :: p.nil.toNat :: (if p.nil then [] else
+  -- Go identifies only the caller's objects, so nil and new ones report 0.
+  write out p := (if p.nil || out.input.next ≤ p.id then 0 else p.id) :: p.nil.toNat ::
+    (if p.nil then [] else
     write out (Fields.gather (α := α) (fun j => out.final.heap (p.at j))))
 
 instance [Codec α] [Mem α] : Codec (Slice α) where

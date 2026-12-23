@@ -253,7 +253,7 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 		}
 		switch x.Op {
 		case ir.SamePointer:
-			return &ast.BinaryExpr{X: guard.At(args, 0), Op: token.EQL, Y: guard.At(args, 1)}
+			return invoke("gvSamePointer", args...)
 		case ir.IsNil:
 			return &ast.BinaryExpr{X: guard.At(args, 0), Op: token.EQL, Y: id("nil")}
 		case ir.Convert, ir.ByteString:
