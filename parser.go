@@ -274,6 +274,7 @@ type declaration struct {
 	input, output     []string
 	borrows           []borrowPath
 	write             string
+	grants            []lexeme // results of returns write clauses
 	results           []param
 	assumes           map[string]token.Position
 	unreachable       map[string]token.Position
@@ -398,7 +399,7 @@ func parseContracts(path string, data []byte) *specFile {
 		}
 		if external {
 			if d.spec != "" || len(d.uses)+len(d.assumes)+len(d.unreachable)+len(d.loops) != 0 {
-				fail(invalid, d.name.pos, "external contracts allow only requires, ensures and borrows")
+				fail(invalid, d.name.pos, "external contracts allow only requires, ensures, borrows and returns")
 			}
 			sf.imports.contracts = append(sf.imports.contracts, externalDecl{qualifier, len(recv) == 1, d})
 			continue
@@ -550,6 +551,23 @@ func (p *parser) borrow(d *declaration, data []byte, pos token.Position) {
 	d.borrows = append(d.borrows, path)
 }
 
+// returns write(r) gives the caller write access to the object of result r.
+func (p *parser) grant(d *declaration) {
+	if p.cur().text == "read" {
+		fail(unsupported, p.cur().pos, "returns read is unsupported, use returns write")
+	}
+	p.want("write")
+	p.want("(")
+	name := p.name()
+	p.want(")")
+	for _, other := range d.grants {
+		if other.text == name.text {
+			fail(invalid, name.pos, "duplicate returns write(%s)", name.text)
+		}
+	}
+	d.grants = append(d.grants, name)
+}
+
 func (p *parser) contract(d *declaration, data []byte) {
 	assumptions := make(map[string]token.Position)
 	unreachable := make(map[string]token.Position)
@@ -589,6 +607,8 @@ func (p *parser) contract(d *declaration, data []byte) {
 			}
 		case "borrows":
 			p.borrow(d, data, t.pos)
+		case "returns":
+			p.grant(d)
 		case "uses":
 			p.use(d)
 		case "assumes", "unreachable":

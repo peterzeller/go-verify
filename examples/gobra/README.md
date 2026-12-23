@@ -42,7 +42,7 @@ Each port names its original in the first line. The code is as close to the orig
 | --- | --- |
 | `requires`, `ensures`, `preserves`, `invariant` | The same clause in the `.goverify` file |
 | `acc(x)` and fractions of it | `borrows write(x)` or `borrows read(x)` |
-| `ensures acc(r)` for a returned pointer `r` | A comment `// gobra[owned result]: ...`. It counts as translated when go-verify proves the function and reports `Ownership: returns a private object` |
+| `ensures acc(r)` for a returned pointer `r` | `returns write(r)` and `ensures r != nil` |
 | `assert E` | A call `assert(E)`, whose contract requires its argument. If Go cannot evaluate `E`, a call of an empty function `assertN` that requires `E` |
 | Ghost code over ordinary Go types | Ordinary Go code |
 | `pure` functions | Go functions. Their result is also stated through a `pure` definition with the suffix `_`, or directly |
@@ -55,7 +55,6 @@ Whatever has no counterpart stays in the `.goverify` file as a comment.
 
 - `// gobra[feature]: ...` keeps a claim, such as a postcondition about a sequence. The report counts these claims, and the test cannot reach `verified`.
 - `// gobra[signature: feature]: ...` keeps a whole contract, because it cannot be declared.
-- `// gobra[owned result]: ...` keeps a claim that go-verify proves without a clause. The report counts it as a lost permission claim if go-verify does not.
 - `// gobra-note[feature]: ...` keeps a hint or declaration that is not a claim by itself, such as a loop invariant or a ghost parameter.
 
 A few ports differ because the Go compiler is stricter than Gobra. For example, names used by another package had to be exported, and unused variables are assigned to `_`. The first lines of the file describe larger changes.

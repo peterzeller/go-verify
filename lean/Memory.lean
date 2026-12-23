@@ -501,6 +501,12 @@ def Inv (i : Expr Bool) (m : Expr Int) := claim i ∧ safe m ∧ 0 ≤ eval m
 -- and so must the region of a callee.
 def InRegion (region : Loc → Prop) (start : World) (l : Loc) := region l ∨ start.next ≤ l.1
 
+-- The permission of a `returns write` clause: the holder of `w'` has the
+-- object of `p` in full, and the object is new since `w` or lies in the
+-- region that the call was lent for writing. Nil gives access to nothing.
+def Ref.granted (region : Loc → Prop) (w w' : World) (p : Ref α) : Prop :=
+  ∀ l, p.region l → w'.full l ∧ InRegion region w l
+
 def vc (o : Calls) (region : Loc → Prop) (start : World) {α : Type} :
     World → Cmd α → (α → World → Prop) → Prop
   | _, .reject, _ => False
@@ -902,6 +908,15 @@ theorem Ref.id_eq {p q : Ref α} (h : p.same q = true) (hp : p.nil = false) : p.
 theorem Ref.id_ne {p q : Ref α} (h : p.same q = false) (hp : p.nil = false)
     (hq : q.nil = false) : p.id ≠ q.id := by
   simp_all [Ref.same]
+-- Equal pointers to an object are the same value.
+theorem Ref.eq_of_same {p q : Ref α} (h : p.same q = true) (hn : p.nil = false ∨ q.nil = false) :
+    p = q := by
+  obtain ⟨i, a⟩ := p
+  obtain ⟨j, b⟩ := q
+  rcases hn with hn | hn <;> simp_all [Ref.same]
+theorem Ref.same_of_id_ne {p q : Ref α} (h : p.id ≠ q.id) (hn : p.nil = false ∨ q.nil = false) :
+    p.same q = false := by
+  rcases hn with hn | hn <;> simp [Ref.same, h, hn]
 theorem Ref.pair_eq_at {p : Ref α} {a b i : Nat} : ((a, b) = p.at i) = (a = p.id ∧ b = i) := by
   simp only [Ref.at, Prod.mk.injEq]
 theorem Ref.at_eq_pair {p : Ref α} {a b i : Nat} : (p.at i = (a, b)) = (p.id = a ∧ i = b) := by
@@ -1102,6 +1117,28 @@ theorem Ref.owned_frame {w₀ w₁ w₂ : World} {p : Ref α} {region : Loc → 
   rcases hs with hNil | ⟨hle, hfull⟩
   · exact Or.inl hNil
   · exact Or.inr ⟨hle, fun i => Frame.keeps_full hf hv (hfull i)⟩
+
+theorem Ref.at_region {p : Ref α} (hn : p.nil = false) (i : Nat) : p.region (p.at i) :=
+  ⟨hn, rfl⟩
+
+theorem Ref.granted_full {region : Loc → Prop} {w w' : World} {p : Ref α} {i : Nat}
+    (h : p.granted region w w') (hn : p.nil = false) : w'.full (p.at i) :=
+  (h _ (Ref.at_region hn i)).1
+
+theorem Ref.granted_own {region : Loc → Prop} {w w' : World} {p : Ref α} {i : Nat}
+    (h : p.granted region w w') (hn : p.nil = false) : 0 < w'.own (p.at i) :=
+  (Ref.granted_full h hn).1
+
+-- What a call was lent lies in the caller's region, and so does its result.
+theorem Ref.granted_region {r r' : Loc → Prop} {start w w' : World} {p : Ref α} {i : Nat}
+    (h : p.granted r w w') (hn : p.nil = false) (le : start.next ≤ w.next)
+    (sub : ∀ l, r l → InRegion r' start l) : InRegion r' start (p.at i) :=
+  (h _ (Ref.at_region hn i)).2.elim (sub _) (fun hl => Or.inr (Nat.le_trans le hl))
+
+-- A granted pointer stays granted across a later call.
+theorem Ref.granted_frame {r r' : Loc → Prop} {w₀ w₁ w₂ : World} {p : Ref α}
+    (h : p.granted r w₀ w₁) (hf : Frame r' w₁ w₂) (hv : w₁.valid) : p.granted r w₀ w₂ :=
+  fun l hl => ⟨Frame.keeps_full hf hv (h l hl).1, (h l hl).2⟩
 
 -- A result with a capacity other than its argument's does not keep the
 -- argument's backing.
@@ -2963,13 +3000,16 @@ partial def access (g : MVarId) (fuel : Nat) : TacticM Bool := g.withContext do
   for d in ← getLCtx do
     if d.isImplementationDetail then continue
     let ty ← instantiateMVars d.type
-    unless isOwned ty || sameHead ty.getForallBody t do continue
+    let grant := ty.isAppOfArity ``Ref.granted 5
+    unless isOwned ty || grant || sameHead ty.getForallBody t do continue
     let saved ← saveState
     try
       let gs ← if ty.isAppOfArity ``Slice.owned 4 then
           applyWith g (if full then ``Slice.owned_full else ``Slice.owned_own) 5 d.toExpr
         else if ty.isAppOfArity ``Ref.owned 4 then
           applyWith g (if full then ``Ref.owned_full else ``Ref.owned_own) 5 d.toExpr
+        else if grant then
+          applyWith g (if full then ``Ref.granted_full else ``Ref.granted_own) 6 d.toExpr
         else g.apply d.toExpr
       if ← allSide gs then return true
     catch _ => pure ()
@@ -3032,13 +3072,26 @@ partial def access (g : MVarId) (fuel : Nat) : TacticM Bool := g.withContext do
     saved.restore
   return false
 
+-- Substitute the definitions of worlds. This comes before the values, since
+-- a fact about a read can define a value in terms of the world it is in.
+partial def substWorlds (g : MVarId) : MetaM MVarId := g.withContext do
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let ty ← instantiateMVars d.type
+    unless ty.isAppOfArity ``Eq 3 && (ty.getArg! 0).isConstOf ``World do continue
+    let .fvar x := (ty.getArg! 2).consumeMData | continue
+    if (ty.getArg! 1).containsFVar x then continue
+    let g' ← try pure (some (← substCore g d.fvarId (symm := true)).2) catch _ => pure none
+    if let some g' := g' then return ← substWorlds g'
+  return g
+
 elab "go_mem_access" : tactic => do
   let g ← getMainGoal
   let rest := (← getGoals).tail
   let saved ← saveState
   -- Writes and allocations keep shares: state the permission in an
   -- earlier world first.
-  setGoals [g]
+  setGoals [← substWorlds g]
   evalTactic (← `(tactic| try subst_vars))
   evalTactic (← `(tactic| try simp only [GV.Mem.World.write_own, GV.Mem.World.write_full]))
   let g ← getMainGoal
@@ -3731,7 +3784,53 @@ elab "go_mem_owners" : tactic => withMainContext do
       g := (← g.note name m).2
   setGoals (g :: rest)
 
+-- Compare allocation identities: calls, stores and allocations only add
+-- objects.
+macro "go_mem_order" : tactic => `(tactic| (
+  try subst_vars
+  go_mem_held
+  try simp only [GV.Mem.Ref.new_id, GV.Mem.World.alloc_next, GV.Mem.World.write_next] at *
+  go_mem_arith))
+
 /-! ### Goals -/
+
+-- Replace a pointer by one that a fact states it equals, such as a result
+-- under `ensures result == p`.
+partial def unifyPointers (g : MVarId) (fuel : Nat) : TacticM MVarId := do
+  if fuel == 0 then return g
+  let facts ← g.withContext do
+    (← getLCtx).decls.toList.filterMapM fun
+      | some d => do
+        if d.isImplementationDetail then return none
+        let ty ← instantiateMVars d.type
+        if (ty.find? (·.isAppOf ``Ref.same)).isSome && (← isProp ty) then
+          return some (← conjuncts d.toExpr ty)
+        return none
+      | none => return none
+  for (h, ty) in facts.toArray.flatten do
+    unless ty.isAppOfArity ``Eq 3 && (ty.getArg! 2).isConstOf ``Bool.true do continue
+    let same := (ty.getArg! 1).consumeMData
+    unless same.isAppOfArity ``Ref.same 3 do continue
+    let (p, q) := (same.getArg! 1, same.getArg! 2)
+    if p == q || p.hasLooseBVars || q.hasLooseBVars then continue
+    let saved ← saveState
+    let found ← g.withContext do
+      let nonnil ← mkFreshExprSyntheticOpaqueMVar (mkOr
+        (← mkEq (← mkAppM ``Ref.nil #[p]) (mkConst ``Bool.false))
+        (← mkEq (← mkAppM ``Ref.nil #[q]) (mkConst ``Bool.false)))
+      unless ← closes nonnil.mvarId! (← `(tactic| first
+          | (left; first | with_reducible assumption | go_mem_fact)
+          | (right; first | with_reducible assumption | go_mem_fact))) do return none
+      let eq ← mkAppM ``Ref.eq_of_same #[h, nonnil]
+      if (q.find? (· == p)).isNone then return some eq
+      return some (← mkEqSymm eq)
+    if let some eq := found then
+      let (_, g') ← g.note `equal eq
+      let e := mkIdent `equal
+      if let some [g''] ← runOn g' (← `(tactic| simp only [$e:ident] at *)) then
+        return ← unifyPointers g'' (fuel - 1)
+    saved.restore
+  return g
 
 mutual
 -- Split a goal into its conjuncts, the cases of a disjunction and the
@@ -3815,7 +3914,34 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
     match ← runOn g unfoldHead with
     | some [g'] => return ← closeParts g'
     | _ => return [g]
+  if t.isAppOfArity ``Ref.granted 5 then
+    match ← runOn g (← `(tactic| unfold GV.Mem.Ref.granted)) with
+    | some [g'] => return ← closeParts g'
+    | _ => return [g]
   if t.isAppOfArity ``InRegion 3 then
+    -- The object of a call's result: new, or among those the call was lent.
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      let ty ← instantiateMVars d.type
+      unless ty.isAppOfArity ``Ref.granted 5 do continue
+      let saved ← saveState
+      let done ← try
+          let gs ← applyWith g ``Ref.granted_region 8 d.toExpr
+          let mut ok := true
+          for g' in gs do
+            if ← g'.isAssigned then continue
+            let nested := (← instantiateMVars (← g'.getType)).isForall
+            -- The region may contain the object itself: use each fact once.
+            ok ← if nested then pure (← closeParts (← g'.tryClear d.fvarId)).isEmpty else closes g' (← `(tactic| first
+              | with_reducible assumption
+              | exact Nat.le_refl _
+              | go_mem_fact
+              | go_mem_order))
+            unless ok do break
+          pure ok
+        catch _ => pure false
+      if done then return []
+      saved.restore
     match ← runOn g (← `(tactic| unfold GV.Mem.InRegion)) with
     | some [g'] => return ← closeParts g'
     | _ => return [g]
@@ -3857,7 +3983,13 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
     if let some [g'] ← runOn g (← `(tactic| (
         refine (Classical.em _).elim Or.inl (fun $case_ => Or.inr ?_)
         try simp only [Bool.not_eq_true] at $case_:ident))) then
+      let split ← saveState
       if (← closeParts g').isEmpty then return []
+      split.restore
+      -- The case can settle a fact, such as `result == p` for a pointer.
+      if let some gs ← runOn g' (← `(tactic| go_mem_branches)) then
+        let gs ← gs.mapM (unifyPointers · 4)
+        if (← gs.mapM closeParts).flatten.isEmpty then return []
     saved.restore
     return [g]
   -- The steps that can close a goal of this shape, cheap ones first.
@@ -3893,6 +4025,15 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
         ← `(tactic| go_mem_value), ← `(tactic| go_mem_bounded),
         ← `(tactic| (go_mem_held; go_mem_arith)),
         ← `(tactic| with_reducible exact GV.Mem.Ref.same_self _),
+        -- A new object differs from every earlier one.
+        ← `(tactic| (
+          with_reducible apply GV.Mem.Ref.same_of_id_ne
+          · go_mem_order
+          · first
+            | exact Or.inl (GV.Mem.Ref.new_nil _)
+            | exact Or.inr (GV.Mem.Ref.new_nil _)
+            | (left; go_mem_fact)
+            | (right; go_mem_fact))),
         -- Words that do not wrap around, such as `n - i` below a loop bound.
         ← `(tactic| go_mem_signed)]
   for tac in steps do
@@ -3965,10 +4106,12 @@ def closeAll (g : MVarId) : TacticM (List MVarId) := do
         (ty.getArg! 2).isConstOf ``Bool.false
   if vacuous then
     if ← closes g (← `(tactic| contradiction)) then return []
-  let parts ← closeParts g
+  let parts ← closeParts (← unifyPointers g 4)
   let parts ← parts.mapM fun part => do
     let saved ← saveState
     if let some gs ← runOn part (← `(tactic| go_mem_branches)) then
+      -- A condition can also decide that two pointers are equal.
+      let gs ← gs.mapM (unifyPointers · 4)
       if (← gs.mapM closeParts).flatten.isEmpty then return []
     saved.restore
     return [part]

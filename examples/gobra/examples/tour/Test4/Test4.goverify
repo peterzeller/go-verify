@@ -19,8 +19,8 @@ func client() {}
 
 func (this *Point) idOrNew() (res *Point) {
     borrows write(this)
-    // gobra[owned result]: ensures acc(&res.x)
-    // gobra[owned result]: ensures acc(&res.y)
+    returns write(res)
+    ensures res != nil
 }
 
 func idClient() {}

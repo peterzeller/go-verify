@@ -82,6 +82,7 @@ A single `borrows read(xs[:1])` requests just that region, even if the body read
 | `borrows write(p)` | Supply full permission to a parameter. Several [pointers](values.md#pointers) can be writable, but only one slice or map. For a slice this covers just the visible elements. A write requires a single shared parameter except for pointers, [scalar-element slices](values.md#slice-regions-and-aliases) and [distinct opaque handles](external.md#opaque-state). |
 | `borrows read(xs[lo:hi])` | Supply a positive share at each backing slot in the half-open interval `[lo, hi)` relative to `xs`. |
 | `borrows write(xs[lo:hi])` | Supply full permission on that interval. Use `write(xs[:cap(xs)])` to include all spare slots. See [slice regions and aliases](values.md#slice-regions-and-aliases). |
+| `returns write(r)` | Give the caller full permission to the object of the pointer result `r`. The function proves that the object is new or belongs to its `borrows write` regions. It says nothing for a nil result, so add `ensures r != nil` where that holds. See [returned permissions](values.md#returned-permissions). |
 | `ensures p` | Prove `p` at each return. Parameters denote entry values except for a writable parameter, which denotes its final state. Refer to the result names declared in the contract or `result` for a single unnamed result. |
 | `uses parser.pop.safety` | Check all calls to this helper against the selected [named specification](#named-specifications). |
 | `assumes smaller` | Permit a conditional proof under the matching contract of a directly called helper. |
@@ -131,7 +132,7 @@ extern func str.HasPrefix(text, prefix string) bool {
 }
 ```
 
-An `extern func` declaration is an explicit assumption about code that lives elsewhere. It accepts `requires`, `ensures` and `borrows`. Use an imported receiver such as `extern func (sc *scanner.Scanner) Scan() (pos token.Pos, kind token.Token, text string)` for a method. Use `opaque scanner.Scanner { Remaining int }` to declare a logical observation of a borrowed pointer. A mutation requires `borrows write(sc)` and can relate the final observation to `old(sc.Remaining)`.
+An `extern func` declaration is an explicit assumption about code that lives elsewhere. It accepts `requires`, `ensures`, `borrows` and `returns`. Use an imported receiver such as `extern func (sc *scanner.Scanner) Scan() (pos token.Pos, kind token.Token, text string)` for a method. Use `opaque scanner.Scanner { Remaining int }` to declare a logical observation of a borrowed pointer. A mutation requires `borrows write(sc)` and can relate the final observation to `old(sc.Remaining)`.
 
 The driver checks the Go signature and every used declaration stays visible as a conditional dependency. See [imported contracts](external.md) for type restrictions, the aliasing rules, the meaning of the assumptions and a [complete scanner proof](external.md#the-parsers-scanner-loop).
 

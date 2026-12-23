@@ -30,8 +30,8 @@ func mirror() {}
 func Origin() (r *Point) {
     ensures r.x == 0
     ensures r.y == 0
-    // gobra[owned result]: ensures acc(&r.x)
-    // gobra[owned result]: ensures acc(&r.y)
+    returns write(r)
+    ensures r != nil
 }
 
 func assert(ok bool) {

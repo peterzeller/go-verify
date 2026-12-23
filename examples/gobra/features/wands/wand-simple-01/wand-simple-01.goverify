@@ -7,7 +7,8 @@ package wands
 
 func ret() (res *int) {
     // gobra[magic wand]: ensures P(res) --* Q(res)
-    // gobra[owned result]: ensures acc(res)
+    returns write(res)
+    ensures res != nil
     ensures *res > 0
     // gobra[magic wand]: package P(&x) --* Q(&x) { unfold P(&x) fold Q(&x) }
 }

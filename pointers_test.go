@@ -56,7 +56,7 @@ func TestPointerProofs(t *testing.T) {
 		t.Skip("Lean integration")
 	}
 	c := fixtureChecker(t, load(fixture(t, "pointers"), ""))
-	for _, name := range []string{"Swap", "Order", "NewCounter", "Counter.Step", "Both", "Count", "Boxed"} {
+	for _, name := range []string{"Swap", "Order", "NewCounter", "Counter.Step", "Counter.OrNew", "Raise", "Both", "Count", "Boxed"} {
 		t.Run(name, func(t *testing.T) {
 			_, proof := c.src.paths(name)
 			proves(t, "pointers/"+name, func() { c.prove(c.src.translate(name), proof, []byte(contents(t, proof))) })
@@ -71,6 +71,8 @@ func TestPointerProofs(t *testing.T) {
 		{"wrong field", "NewCounter", "goverify", "result.n == 0 &&", "result.n == limit &&"},
 		{"shared local", "Boxed", "go", "*alias = *p + 1", "*alias = *p + 1\n\tx = 0"},
 		{"loop writes", "Count", "go", "*p += 1", "*p += 2"},
+		{"grant of a read borrow", "Counter.OrNew", "goverify", "borrows write(c)\n    returns write(result)\n    ensures result != nil\n", "borrows read(c)\n    returns write(result)\n    ensures result != nil\n"},
+		{"possible alias of a result", "Raise", "goverify", "implies c.limit == limit", "implies c.limit == old(c.limit)"},
 		{"possible nil result", "NewCounter", "go", "return &Counter{limit: limit}", "if limit < 0 { return nil }\n\treturn &Counter{limit: limit}"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -143,6 +145,82 @@ func TestPointerCalls(t *testing.T) {
 			expect(t, unproved, openCondition, func() { c.proveSteps(a) })
 		})
 	}
+}
+
+// Results that the caller may write, either new or from the written borrows.
+const grantBody = `func (t *T) OrNew() *T { if t == nil { return &T{} }; return t }
+func Nil() { var t *T; q := t.OrNew(); q.a = 5 }
+func Forward(t *T) *T { q := t.OrNew(); r := q.OrNew(); r.b = 3; return r }
+func Pair(p, q *T) (*T, *T) { p.a = 1; return q, &T{a: 4} }
+func UsePair(p, q *T) int { x, y := Pair(p, q); x.a = 2; y.b++; return y.a }
+func Loop(t *T, n int) int { q := t.OrNew(); for i := 0; i < n; i++ { q.a = i }; q.a = 7; return q.a }`
+
+const grantSpec = `func (t *T) OrNew() *T { borrows write(t) returns write(result) ensures result != nil }
+func Nil() {}
+func Forward(t *T) *T { borrows write(t) returns write(result) ensures result != nil && result.b == 3 }
+func Pair(p *T, q *T) (x *T, y *T) { requires p != nil && q != nil borrows write(p) borrows write(q) returns write(x) returns write(y) ensures x == q && y != nil && y.a == 4 && y != x }
+func UsePair(p *T, q *T) int { requires p != nil && q != nil borrows write(p) borrows write(q) ensures result == 4 }
+func Loop(t *T, n int) int { requires n >= 0 borrows write(t) ensures result == 7 loop 1 { invariant 0 <= i && i <= n decreases n - i } }`
+
+func TestReturnedPermissions(t *testing.T) {
+	src := load(pointerFixture(t, grantBody, grantSpec), "")
+	if got := src.translate("Pair").program.Grants; len(got) != 2 || got[0] != 0 || got[1] != 1 {
+		t.Fatal("wrong results", got)
+	}
+	for _, tc := range []struct {
+		name, result, clause, issue string
+		status                      int
+	}{
+		{"parameter", "*T", "returns write(t)", "expects a result", invalid},
+		{"unknown name", "*T", "returns write(q)", "expects a result", invalid},
+		{"twice", "*T", "returns write(result) returns write(result)", "duplicate returns", invalid},
+		{"field", "*T", "returns write(result.a)", "expected", invalid},
+		{"read", "*T", "returns read(result)", "returns read is unsupported", unsupported},
+		{"slice", "[]int", "returns write(result)", "requires a pointer result", unsupported},
+		{"number", "int", "returns write(result)", "requires a pointer result", unsupported},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := pointerFixture(t, "func F(t *T) (r "+tc.result+") { return }", "func F(t *T) "+tc.result+" { "+tc.clause+" }")
+			expect(t, tc.status, tc.issue, func() { load(dir, "").translate("F") })
+		})
+	}
+	if testing.Short() {
+		return
+	}
+	c := fixtureChecker(t, src)
+	for _, name := range []string{"T.OrNew", "Nil", "Forward", "Pair", "UsePair", "Loop"} {
+		t.Run(name, func(t *testing.T) { c.proveSteps(src.translate(name)) })
+	}
+	for _, tc := range []struct{ name, fn, before, after string }{
+		{"no clause", "Nil", "returns write(result) ensures result != nil }\nfunc Nil", "ensures result != nil }\nfunc Nil"},
+		{"possible nil", "Nil", "returns write(result) ensures result != nil }\nfunc Nil", "returns write(result) }\nfunc Nil"},
+		{"nothing lent", "Forward", "borrows write(t) returns write(result) ensures result != nil && result.b", "borrows read(t) returns write(result) ensures result != nil && result.b"},
+		{"results may be equal", "UsePair", " && y.a == 4 && y != x", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if !strings.Contains(grantSpec, tc.before) {
+				t.Fatal("the contract changed")
+			}
+			a := load(pointerFixture(t, grantBody, strings.Replace(grantSpec, tc.before, tc.after, 1)), "").translate(tc.fn)
+			expect(t, unproved, openCondition, func() { c.proveSteps(a) })
+		})
+	}
+	// An imported function states the permission as an assumption.
+	t.Run("imported", func(t *testing.T) {
+		dir := t.TempDir()
+		write(filepath.Join(dir, "go.mod"), "module example.com/m\n\ngo 1.24\n")
+		write(filepath.Join(dir, "lib", "lib.go"), "package lib\n\ntype B struct{ N int }\n\nfunc Make() *B { return &B{N: 2} }\n")
+		write(filepath.Join(dir, "p.go"), "package p\n\nimport \"example.com/m/lib\"\n\nfunc F() int { b := lib.Make(); b.N++; return b.N }\n")
+		spec := `package p
+import "example.com/m/lib"
+func F() int { ensures result == 3 }
+extern func lib.Make() *lib.B { returns write(result) ensures result != nil && result.N == 2 }`
+		write(filepath.Join(dir, "p.goverify"), spec)
+		c.proveSteps(load(dir, "").translate("F"))
+		write(filepath.Join(dir, "p.goverify"), strings.Replace(spec, "returns write(result) ", "", 1))
+		a := load(dir, "").translate("F")
+		expect(t, unproved, openCondition, func() { c.proveSteps(a) })
+	})
 }
 
 func testPointerWorkers(t *testing.T, runner string) {

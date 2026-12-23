@@ -51,8 +51,11 @@ type Contract struct {
 	Method     *types.Func
 	Borrows    []Borrow
 	Ownership  ResultOwnership
-	Extern     bool // the implementation is elsewhere and assumed
-	Pre, Post  Value
+	// Grants lists the pointer results that the caller may write through.
+	// Each object is new or belongs to the written regions of the call.
+	Grants    []int
+	Extern    bool // the implementation is elsewhere and assumed
+	Pre, Post Value
 }
 
 // Borrow identifies a resource by parameter and direct field positions.
@@ -218,6 +221,11 @@ type AfterAppend struct{ Slice, Element Value }
 // object across a loop back edge.
 type PrivateBuffer struct{ Slice Value }
 
+// Granted keeps the right to write an object that is new or belongs to the
+// written regions of the function across a loop back edge.
+type Granted struct{ Pointer Value }
+
+func (Granted) valueNode()       {}
 func (PrivateBuffer) valueNode() {}
 func (MakeSlice) valueNode()     {}
 func (AppendOne) valueNode()     {}

@@ -84,6 +84,34 @@ routine goals with `simp only` sets, `omega` and named lemmas, under a
 small heartbeat limit. A goal it cannot close is reported and gets an
 explicit step in the saved proof instead of a `grind` fallback.
 
+### Gap: permissions are not counted per contract
+
+*Recorded in December 2026 with the clause `returns write(r)`. A stricter model is probably the better design. It is not scheduled yet.*
+
+The ledger of `GV.Mem` holds one share per memory location. The running function holds the ledger, and variables hold nothing. A contract combines its access claims with ordinary conjunction. So `borrows write(p)` and `borrows write(q)` say that the location behind `p` is writable and that the location behind `q` is writable. Both stay true if `p == q`. Gobra uses a separating conjunction: `acc(p) && acc(q)` adds two full shares, and one location cannot have two, so `p != q` follows.
+
+This is sound for sequential code. A proof reads and writes the heap itself, so a write through one name is visible through every other name, and no rule concludes that two pointers differ because both are writable. It has these limits.
+
+| Topic | `GV.Mem` today | Gobra |
+| --- | --- | --- |
+| Two writable pointers | May be equal. Write `requires p != q` or `ensures a != b` | Differ |
+| After a call | The caller has back everything that it lent, and may still use `p` after `q := p.OrNew()` | The contract says what comes back. `OrNew` consumes the permission to `p` and returns the one to `q` |
+| Values after a write through `q` | The proof considers `p == q` and `p != q` | The values behind `p` are framed |
+| New objects | Told apart by allocation order, `w.next ≤ p.id` | Told apart by permission |
+| Giving up a permission | Not expressible | Goroutines, channels and locks take permissions over |
+
+The last row matters most. With today's contracts `go f(p)` and `go g(q)` could both get write access to one object, which is a data race. The verifier rejects `go` statements, so no current result depends on this. **Goroutines, channels and locks must not be added before permissions can be split and given up.**
+
+A stricter model would need these parts.
+
+1. **Counted footprints.** The entry condition of a call adds the shares of all `borrows` clauses and requires the sum to be available. Two write clauses then imply distinct locations. A function such as `Swap(p, q)` that accepts equal pointers needs a way to say so, for example a case for `p == q`.
+2. **Calls that split the ledger.** The callee runs with the shares that it was given, and the caller keeps the rest. Today the callee sees the whole ledger, and `Frame` states that shares of older objects do not change. The new frame rule states that locations outside the given shares keep their values.
+3. **Returned shares.** The postcondition says which shares come back. `borrows` stays a short form for taking and returning the same share. `returns write(r)` transfers a share, and a parameter without a returned share is consumed.
+4. **Owned results by permission.** `Ref.owned`, `Ref.granted` and `Slice.owned` no longer mention allocation order. A returned share is disjoint from what the caller kept.
+5. **Predicates for recursive data**, such as `list(p)`, which hold the shares of a whole structure.
+
+Open questions are how existing contracts with possibly equal pointers migrate, how fractions are written, and how much work the counted form adds to automatic proofs. The meaning of `returns write(r)` is chosen to fit both models: a caller that uses only the result after the call should verify in the stricter model too.
+
 ### Migration milestones
 
 1. *Done.* Require an unchecked specification for every library call and write the missing ones.

@@ -536,6 +536,11 @@ func (p valuePrinter) value(e ir.Value) term {
 			start, now = atom("world"), atom("finalWorld")
 		}
 		return bindValue(p.value(x.Slice), a, app("Expr.test", app(owned(x.Slice.Type), start, now, a)))
+	case ir.Granted:
+		if p.concrete {
+			return pure(atom("true"))
+		}
+		return bindValue(p.value(x.Pointer), a, app("Expr.test", app("Ref.granted", memoryPrinter{p}.written(p.inputs), atom("initialWorld"), atom("world"), a)))
 	case ir.AfterAppend:
 		// The caller's descriptor is unchanged; an in-place append writes
 		// its backing in memory.

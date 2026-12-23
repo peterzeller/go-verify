@@ -307,6 +307,9 @@ func (s *source) showContract(binding *binding, open []string) {
 	case ir.PreserveOwnership:
 		fmt.Printf("Ownership: returns a private slice when %s is private\n", binding.d.write)
 	}
+	for _, result := range binding.d.grants {
+		fmt.Printf("Returns write(%s)\n", result.text)
+	}
 	for _, post := range binding.d.output {
 		fmt.Println("Ensures", strings.Join(strings.Fields(post), " "))
 	}

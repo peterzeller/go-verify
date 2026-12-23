@@ -33,6 +33,21 @@ func (c *Counter) Step() bool {
 	return true
 }
 
+// OrNew returns the counter itself, or a new one if it is nil.
+func (c *Counter) OrNew(limit int) *Counter {
+	if c == nil {
+		return NewCounter(limit)
+	}
+	return c
+}
+
+// Raise writes through the result of OrNew, which may be c.
+func Raise(c *Counter, limit int) *Counter {
+	d := c.OrNew(limit)
+	d.limit = limit
+	return d
+}
+
 // Both changes two distinct counters. A step of the first one leaves the
 // second one unchanged.
 func Both() int {

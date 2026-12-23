@@ -17,12 +17,14 @@ func Name(s string) (res *name.Name) {
     // gobra[array]: requires len(chrs) == 131072
     // gobra[permission]: ensures acc(&chrs)
     // gobra[array]: ensures len(chrs) == 131072
-    // gobra[permission]: ensures acc(res)
+    returns write(res)
+    ensures res != nil
 }
 
 // This contract is checked in same_package/pkg_init/names_sequential/names/name.
 extern func name.New(start int, length int) (res *name.Name) {
     ensures res.Length_ == length
     ensures res.Start_ == start
-    // gobra-note[permission]: ensures acc(res)
+    returns write(res)
+    ensures res != nil
 }

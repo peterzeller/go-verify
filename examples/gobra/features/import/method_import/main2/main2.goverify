@@ -15,8 +15,8 @@ func assert(ok bool) {
 extern func b.CreateRectangle() (res *b.Rectangle) {
     ensures res.Width == 2
     ensures res.Height == 5
-    // gobra-note[permission]: ensures acc(&res.Width)
-    // gobra-note[permission]: ensures acc(&res.Height)
+    returns write(res)
+    ensures res != nil
 }
 
 // This contract is checked in features/import/method_import/bar2.

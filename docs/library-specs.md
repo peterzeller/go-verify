@@ -20,7 +20,7 @@ Declare the function in the caller's file to [replace a shipped contract](extern
 ## Adding a contract
 
 1. Look for reasons the function can panic and state them as `requires`. `strconv.FormatInt` needs a base from 2 to 36.
-2. Add `borrows read(p)` for memory the function reads and `borrows write(p)` for memory it changes. Leave out functions that never return, call back into the program or keep an argument.
+2. Add `borrows read(p)` for memory the function reads and `borrows write(p)` for memory it changes. Add `returns write(r)` only for a pointer result that is new or was lent for writing. Leave out functions that never return, call back into the program or keep an argument.
 3. Add only the results that a proof needs.
 4. Remove the function from the older files below and run `go test -run Shipped .`. The test resolves every declaration against the Go signature.
 

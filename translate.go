@@ -96,6 +96,7 @@ func (s *source) signature(b *binding) *ir.Contract {
 		}
 	}
 	p.Ownership = s.resultOwnership(b, p)
+	p.Grants = s.grants(b)
 	return p
 }
 
@@ -291,13 +292,8 @@ func (v *valueBuilder) callStatement(c *ast.CallExpr, env *valueEnv, next func()
 	return seq.before(next())
 }
 
-func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, env *valueEnv, seq *callSequence) ir.Value {
-	if seq == nil {
-		v.reject(c, "helper call in a conditionally evaluated operand, loop header or assignment target")
-	}
-	if _, ok := v.d.unreachable[name]; ok {
-		v.reject(c, "unreachable requires a standalone call statement")
-	}
+// helper returns the contract of a callee and its index in the program.
+func (v *valueBuilder) helper(c *ast.CallExpr, name string) (int, *ir.Contract) {
 	if spec, ok := v.d.uses[name]; ok {
 		name = specKey(name, spec.text)
 	} else if v.implicit {
@@ -328,7 +324,17 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, en
 		v.program.Helpers = append(v.program.Helpers, spec)
 		v.program.HelperNames = append(v.program.HelperNames, name)
 	}
-	spec := guard.At(v.program.Helpers, n)
+	return n, guard.At(v.program.Helpers, n)
+}
+
+func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, env *valueEnv, seq *callSequence) ir.Value {
+	if seq == nil {
+		v.reject(c, "helper call in a conditionally evaluated operand, loop header or assignment target")
+	}
+	if _, ok := v.d.unreachable[name]; ok {
+		v.reject(c, "unreachable requires a standalone call statement")
+	}
+	n, spec := v.helper(c, name)
 	args := make([]ir.Value, 0, spec.Signature.Params().Len())
 	for i, x := range actuals {
 		var arg ir.Value

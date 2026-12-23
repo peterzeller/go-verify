@@ -300,6 +300,9 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 	for _, ptr := range v.ownedPointers(head) {
 		l.Invariant = conjoin(privateBuffer(ptr), l.Invariant)
 	}
+	for _, ptr := range v.grantedPointers(head) {
+		l.Invariant = conjoin(boolNode(ir.Granted{Pointer: ptr}), l.Invariant)
+	}
 	if v.writable != nil {
 		frame := ir.Value{Type: guard.Predeclared(types.Bool), Node: ir.Frame{Entry: env.values[v.writable], Current: head.values[v.writable]}}
 		l.Invariant = conjoin(frame, l.Invariant)

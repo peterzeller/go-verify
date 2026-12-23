@@ -213,6 +213,8 @@ func checkValue(v ir.Value) {
 		checkValue(x.Return)
 	case ir.PrivateBuffer:
 		checkValue(x.Slice)
+	case ir.Granted:
+		checkValue(x.Pointer)
 	case ir.AfterAppend:
 		checkValue(x.Slice)
 		checkValue(x.Element)
@@ -621,6 +623,13 @@ func (m memoryPrinter) memRegions(p *ir.Contract) (reads, writes term) {
 	return disjunction(regions), disjunction(written)
 }
 
+// written prints the region a call may write. It depends on the inputs only,
+// since a nested borrow cannot be written.
+func (m memoryPrinter) written(p *ir.Contract) term {
+	_, writes := m.memRegions(p)
+	return app("fun «$l» =>", writes)
+}
+
 // disjunction joins region predicates; an empty list is False.
 func disjunction(regions []term) term {
 	out := atom("False")
@@ -708,6 +717,13 @@ func (m memoryPrinter) memContract(b *strings.Builder, p *ir.Contract) {
 	if p.Ownership == ir.OwnedResult {
 		// The caller alone holds a returned private slice.
 		post = app("both", post, app("Expr.test", app(owned(p.Signature.Results().At(0).Type()), atom("world"), atom("finalWorld"), atom("«$result»"))))
+	}
+	for _, i := range p.Grants {
+		r := atom("«$result»")
+		if p.Signature.Results().Len() > 1 {
+			r = selectField(r, i)
+		}
+		post = app("both", post, app("Expr.test", app("Ref.granted", m.written(p), atom("world"), atom("finalWorld"), r)))
 	}
 	if p.Ownership == ir.PreserveOwnership {
 		// The result keeps the written slice's backing or is private, so a

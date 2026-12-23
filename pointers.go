@@ -234,6 +234,69 @@ func (v *valueBuilder) boxedTarget(base ast.Expr) bool {
 	return ok && v.boxed[v.info.Uses[id]]
 }
 
+// grantedPointers lists the other pointers in scope of a loop that this
+// function may write: they come from its written parameters, from results
+// that a call grants or from new objects. Lean checks this at the loop.
+func (v *valueBuilder) grantedPointers(env *valueEnv) []ir.Value {
+	var objs []types.Object
+	for obj := range env.values {
+		if len(v.origins.defs[obj]) != 0 && !v.boxed[obj] && !v.origins.privateObject(obj, map[types.Object]bool{}) &&
+			v.grantedObject(obj, map[types.Object]bool{}) {
+			objs = append(objs, obj)
+		}
+	}
+	slices.SortFunc(objs, func(a, b types.Object) int { return int(a.Pos() - b.Pos()) })
+	var out []ir.Value
+	for _, obj := range objs {
+		out = append(out, env.values[obj])
+	}
+	return out
+}
+
+func (v *valueBuilder) grantedObject(obj types.Object, seen map[types.Object]bool) bool {
+	guard.Depth()
+	if obj == nil || !ir.IsPointer(obj.Type()) || v.boxed[obj] || v.spec.imports.model(obj.Type()) != nil {
+		return false
+	}
+	for i := range v.concrete.Params().Len() {
+		if v.concrete.Params().At(i) == obj && !slices.ContainsFunc(v.program.Borrows, func(b ir.Borrow) bool {
+			return b.Write && b.Param == i && len(b.Fields) == 0
+		}) {
+			return false
+		}
+	}
+	if seen[obj] {
+		return true
+	}
+	seen[obj] = true
+	for _, def := range v.origins.defs[obj] {
+		x := def.value
+		if x == nil {
+			return false
+		}
+		if v.origins.private(x, map[types.Object]bool{}) {
+			continue
+		}
+		switch x := ast.Unparen(x).(type) {
+		case *ast.Ident:
+			if !v.grantedObject(v.info.ObjectOf(x), seen) {
+				return false
+			}
+		case *ast.CallExpr:
+			name, _ := v.callee(x)
+			if _, never := v.d.unreachable[name]; name == "" || never {
+				return false
+			}
+			if _, spec := v.helper(x, name); !slices.Contains(spec.Grants, def.result) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // readsMemory reports whether an operand depends on a stored value that a
 // call might change.
 func (v *valueBuilder) readsMemory(x ast.Expr) bool {
@@ -297,7 +360,7 @@ func containsView(t types.Type) bool {
 type pointerOrigins struct {
 	info *types.Info
 	fn   *ast.FuncDecl
-	defs map[types.Object][]ast.Expr
+	defs map[types.Object][]pointerDef
 	nils map[ast.Expr]types.Type // the pointer type that each nil operand takes
 }
 
@@ -344,12 +407,19 @@ func (o *pointerOrigins) typeNils(n ast.Node) {
 	}
 }
 
+// A pointerDef is an assignment to a pointer variable. The value is nil if
+// it is unknown. A call with several results assigns the given one.
+type pointerDef struct {
+	value  ast.Expr
+	result int
+}
+
 func originsOf(info *types.Info, fn *ast.FuncDecl) *pointerOrigins {
-	o := &pointerOrigins{info, fn, map[types.Object][]ast.Expr{}, map[ast.Expr]types.Type{}}
-	assign := func(lhs, rhs ast.Expr) {
+	o := &pointerOrigins{info, fn, map[types.Object][]pointerDef{}, map[ast.Expr]types.Type{}}
+	assign := func(lhs, rhs ast.Expr, result int) {
 		if id, ok := ast.Unparen(lhs).(*ast.Ident); ok {
 			if obj := info.ObjectOf(id); obj != nil && ir.IsPointer(obj.Type()) {
-				o.defs[obj] = append(o.defs[obj], rhs)
+				o.defs[obj] = append(o.defs[obj], pointerDef{rhs, result})
 			}
 		}
 	}
@@ -358,10 +428,13 @@ func originsOf(info *types.Info, fn *ast.FuncDecl) *pointerOrigins {
 			if x == nil {
 				continue
 			}
-			if len(rhs) == len(lhs) {
-				assign(x, rhs[i])
-			} else {
-				assign(x, nil)
+			switch len(rhs) {
+			case len(lhs):
+				assign(x, rhs[i], 0)
+			case 1:
+				assign(x, rhs[0], i)
+			default:
+				assign(x, nil, 0)
 			}
 		}
 	}
@@ -378,15 +451,15 @@ func originsOf(info *types.Info, fn *ast.FuncDecl) *pointerOrigins {
 				case 0:
 					// The variable starts as nil.
 				case len(x.Names):
-					assign(name, x.Values[i])
+					assign(name, x.Values[i], 0)
 				default:
-					assign(name, nil)
+					assign(name, x.Values[0], i)
 				}
 			}
 		case *ast.UnaryExpr:
 			// The variable can also change through its address.
 			if x.Op == token.AND {
-				assign(x.X, nil)
+				assign(x.X, nil, 0)
 			}
 		}
 	}
@@ -438,8 +511,8 @@ func (o *pointerOrigins) privateObject(obj types.Object, seen map[types.Object]b
 		return true
 	}
 	seen[obj] = true
-	for _, rhs := range o.defs[obj] {
-		if !o.private(rhs, seen) {
+	for _, def := range o.defs[obj] {
+		if !o.private(def.value, seen) {
 			return false
 		}
 	}
@@ -482,6 +555,22 @@ func (s *source) pointerOwnership(b *binding) ir.ResultOwnership {
 		}
 	}
 	return ownership
+}
+
+// grants resolves the results that returns write clauses name.
+func (s *source) grants(b *binding) []int {
+	var out []int
+	for _, name := range b.d.grants {
+		i := slices.IndexFunc(b.d.results, func(r param) bool { return r.name == name.text })
+		if i < 0 {
+			fail(invalid, name.pos, "returns write(%s) expects a result", name.text)
+		}
+		if !ir.IsPointer(guard.Var(b.sig.Results(), i).Type()) {
+			fail(unsupported, name.pos, "returns write(%s) requires a pointer result", name.text)
+		}
+		out = append(out, i)
+	}
+	return out
 }
 
 // callsOnly reports whether an operand combines calls with values that no

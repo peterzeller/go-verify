@@ -76,9 +76,31 @@ func Swap(p *int, q *int) {
 - **Aliases:** two pointer parameters of the same type may be equal. The proof of `Swap` covers that case. Add `requires p != q` when a function needs distinct objects. A caller then has to prove it.
 - **Permissions:** each written pointer needs its own `borrows write(p)`, and each other pointer that the body reads needs `borrows read(p)`.
 - **Local variables:** a variable whose address is taken lives in a heap object from its declaration on. This includes the receiver in `x.M()` when `M` has a pointer receiver. Loop invariants can name the variable as usual. The object can outlive the call.
-- **New objects:** a function that only returns pointers to objects it allocated, or `nil`, gives its caller full permission to them. The proof checks this, and the report shows `Ownership: returns a private object`. A caller can then write through the result. For tuples with a pointer the caller gets no permission yet.
+- **New objects:** a function that only returns pointers to objects it allocated, or `nil`, gives its caller full permission to them. The proof checks this, and the report shows `Ownership: returns a private object`. A caller can then write through the result. Other functions state what they return with a [clause](#returned-permissions).
 
-These cases are rejected with an explanation.
+### Returned permissions
+
+[OrNew](../examples/pointers/example.go) returns its receiver, or a new counter if the receiver is nil. The clause `returns write(result)` lets the caller write to the result in both cases.
+
+```text
+func (c *Counter) OrNew(limit int) *Counter {
+    borrows write(c)
+    returns write(result)
+    ensures result != nil
+    ensures c != nil implies result == c && result.n == old(c.n)
+    ensures c == nil implies result.n == 0
+}
+```
+
+- **The function** proves that a non-nil result refers to an object that is new or that it was lent for writing. A read borrow is not enough. Name each pointer result in its own clause. The caller can rely on it for a tuple too.
+- **The caller** can write through the result if it could write to everything it lent, or lent nothing. In `(*Counter)(nil).OrNew(1)` nothing is lent, so the object must be new.
+- **Nil** gives access to nothing. State `ensures result != nil` separately.
+- **The parameters stay usable.** A call gives back everything it was lent, so the caller can still use `c` after the call. It has to consider that `c` and the result may be the same object. Two results may be equal as well, unless the contract says otherwise.
+- **Loops** that write through a returned pointer keep the permission without an invariant of their own.
+
+Only pointer results are supported, and there is no `returns read`. Permissions belong to memory locations, not to variables. The [comparison with a stricter model](../specs/permissions-and-concurrency.md#gap-permissions-are-not-counted-per-contract) explains what this leaves out.
+
+These cases of pointers are rejected with an explanation.
 
 - The address of a field, a slice element or a `for` loop variable
 - Pointers to slices, maps and arrays, and new objects without fields

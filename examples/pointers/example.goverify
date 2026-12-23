@@ -27,6 +27,21 @@ func (c *Counter) Step() bool {
     ensures !result implies c.n == old(c.n)
 }
 
+func (c *Counter) OrNew(limit int) *Counter {
+    borrows write(c)
+    returns write(result)
+    ensures result != nil
+    ensures c != nil implies result == c && result.n == old(c.n)
+    ensures c == nil implies result.n == 0
+}
+
+func Raise(c *Counter, limit int) *Counter {
+    borrows write(c)
+    returns write(result)
+    ensures result != nil && result.limit == limit
+    ensures c != nil implies c.limit == limit && c.n == old(c.n)
+}
+
 func Both() int {
     ensures result == 6
 }
