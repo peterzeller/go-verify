@@ -489,12 +489,18 @@ Each stage is one pull request that changes the language and converts every cont
 | | Stage | Contents | Main risk |
 | --- | --- | --- | --- |
 | **1** ✓ | Small repairs | `implies` to the right, `integer`, shared code after an `if` | Done |
-| **2** | One expression language | `def`, quantifiers, `in`, `..`, contents types with their operators, the rule for state | Two changed meanings, listed under [State](#state) |
+| **2** ✓ | One expression language | `def`, quantifiers, `in`, `..`, contents types with their operators, the rule for state | Done |
 | **3** | Counted permissions | `read` and `write` in formulas, the new core with [local variables](#local-variables) and sequencing | Automation has to find what to lend, so many saved proofs need work. Goals must still name Go's variables. |
 | **4** | Bodies and trust | `at`, `requires false`, automatic `CONDITIONAL`, `lemma` | Low |
 | **5** | Recursion | Recursive functions and structures | Termination over heap structures isn't prototyped |
 
 The new solver setup starts in stage 1 and grows with each stage.
+
+Three things came out of stage 2:
+
+- `parser.pop`, `eat` and `want` no longer state that the tokens stay unchanged. The old clause compared two reads of the entry state, so it said nothing. Proving the real claim needs the separation from stage 3.
+- `lo..hi` wraps like other Go arithmetic, so `i in 0..len(xs)+1` is not a safe way to write `0 <= i && i <= len(xs)`.
+- Sets, multisets and dicts have no executable form in Lean. The native Go tests cover them, and the comparison between Go and Lean skips the clauses that use them.
 
 A stage is done when:
 

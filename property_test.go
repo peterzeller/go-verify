@@ -304,7 +304,7 @@ func Snapshot(xs []byte) string { s := string(xs); xs[0] = 0; return s }`)
 func Snapshot(xs []byte) string {
     borrows write(xs)
     requires len(xs) > 0
-    ensures result == string(old(xs))
+    ensures result == old(string(xs))
     ensures xs[0] == 0
 }`)
 		tr := testWorkers(t, dir, pkg, "Snapshot", true)
