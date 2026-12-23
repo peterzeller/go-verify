@@ -75,6 +75,8 @@ Go returned `0`. The tester kept the input and final state fixed and tried other
 
 Use a JSON object with exactly the parameter names. Use JSON numbers for integers and finite floats, booleans for Go booleans, and a two-element array for a complex value. Use strings or arrays of byte values for Go strings. Structs use Go field names, including unexported fields declared in the tested package. Omitted fields receive their zero values. For [methods](methods.md), include the receiver under its declared name. Use an object for a non-nil pointer to a struct, or `null` for a nil pointer, slice or map. Maps are JSON objects whose keys use the string, decimal integer or boolean spelling of their Go keys. Each shared input has an independent allocation.
 
+For a pointer, give the value of the object it points to, as in `{"p":5}` for `p *int`, or `null`. The generated objects are always distinct, so a passing run says nothing about calls with two equal pointers. Only one parameter can be written as a whole. `Swap` in the [pointer examples](../examples/pointers/example.go) has two and is reported as unsupported.
+
 ```sh
 ./go-verify test --func parser.cur --spec functional --case '{"p":{"at":0,"toks":[{"text":"sample"}]}}' .
 ./go-verify test --func Move --case '{"p":{"X":4,"Y":9},"delta":-1}' examples/values

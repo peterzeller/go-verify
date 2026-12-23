@@ -91,6 +91,14 @@ func TestPointerProofs(t *testing.T) {
 		distinct := strings.Replace(spec, "q != nil", "q != nil && p != q", 1)
 		c.proveSteps(load(pointerFixture(t, body, distinct), "").translate("F"))
 	})
+	t.Run("compared", func(t *testing.T) {
+		body := "func F(p, q *int) *int { *p = 1; *q = 2; if p == q { *p = 5 }; return p }"
+		spec := "func F(p *int, q *int) *int { requires p != nil && q != nil borrows write(p) borrows write(q) ensures result == p ensures p != q implies *p == 1 ensures p == q implies *p == 5 }"
+		c.proveSteps(load(pointerFixture(t, body, spec), "").translate("F"))
+		wrong := strings.Replace(spec, "result == p", "result == q", 1)
+		a := load(pointerFixture(t, body, wrong), "").translate("F")
+		expect(t, unproved, openCondition, func() { c.proveSteps(a) })
+	})
 }
 
 // Calls that write through pointers inside larger operands.

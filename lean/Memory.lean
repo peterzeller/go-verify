@@ -894,6 +894,14 @@ end
 theorem Ref.at_eq_iff {p : Ref α} {q : Ref β} {i j : Nat} :
     (p.at i = q.at j) = (p.id = q.id ∧ i = j) := by
   simp only [Ref.at, Prod.mk.injEq]
+theorem Ref.same_self (p : Ref α) : p.same p = true := by
+  cases h : p.nil <;> simp [Ref.same, h]
+-- Comparing two pointers to objects compares the identities.
+theorem Ref.id_eq {p q : Ref α} (h : p.same q = true) (hp : p.nil = false) : p.id = q.id := by
+  simp_all [Ref.same]
+theorem Ref.id_ne {p q : Ref α} (h : p.same q = false) (hp : p.nil = false)
+    (hq : q.nil = false) : p.id ≠ q.id := by
+  simp_all [Ref.same]
 theorem Ref.pair_eq_at {p : Ref α} {a b i : Nat} : ((a, b) = p.at i) = (a = p.id ∧ b = i) := by
   simp only [Ref.at, Prod.mk.injEq]
 theorem Ref.at_eq_pair {p : Ref α} {a b i : Nat} : (p.at i = (a, b)) = (p.id = a ∧ i = b) := by
@@ -3124,6 +3132,16 @@ def pointers (g : MVarId) : MetaM (Array Lean.Expr) := g.withContext do
       if ← isProp d.type then visit (← instantiateMVars d.type)
   out.get
 
+-- The facts a proof `p : t` contains: its conjuncts, recursively.
+partial def conjuncts (p t : Lean.Expr) : MetaM (Array (Lean.Expr × Lean.Expr)) := do
+  let t ← instantiateMVars t
+  let t := t.consumeMData
+  if t.isAppOfArity ``And 2 then
+    let l ← conjuncts (← mkAppM ``And.left #[p]) (t.getArg! 0)
+    let r ← conjuncts (← mkAppM ``And.right #[p]) (t.getArg! 1)
+    return l ++ r
+  return #[(p, t)]
+
 -- State for each pointer that it exists in the first world that has a share
 -- of it, and that an owned one is new. Two such facts tell objects apart.
 def heldPointers (g : MVarId) : TacticM MVarId := do
@@ -3163,6 +3181,30 @@ def heldPointers (g : MVarId) : TacticM MVarId := do
     if let some (proof, fact) := found then
       g := (← g.note `new proof fact).2
     else saved.restore
+  -- The outcome of a comparison of two objects.
+  for d in decls do
+    if d.isImplementationDetail then continue
+    let facts ← g.withContext do
+      let ty ← instantiateMVars d.type
+      if ← isProp ty then conjuncts d.toExpr ty else return #[]
+    for (h, ty) in facts do
+      let some (_, l, r) := ty.eq? | continue
+      unless l.isAppOfArity ``Ref.same 3 do continue
+      let saved ← saveState
+      let found ← g.withContext do
+        let nonnil : Lean.Expr → TacticM (Option Lean.Expr) := fun p => do
+          let m ← mkFreshExprSyntheticOpaqueMVar
+            (← mkEq (← mkAppM ``Ref.nil #[p]) (mkConst ``Bool.false))
+          let ok ← closes m.mvarId! (← `(tactic| first | with_reducible assumption | go_mem_fact))
+          return if ok then some m else none
+        let some hp ← nonnil (l.getArg! 1) | return none
+        let proof ← if r.isConstOf ``Bool.true then mkAppM ``Ref.id_eq #[h, hp] else do
+          let some hq ← nonnil (l.getArg! 2) | return none
+          mkAppM ``Ref.id_ne #[h, hp, hq]
+        return some (← instantiateMVars proof, ← inferType proof)
+      if let some (proof, fact) := found then
+        g := (← g.note `compared proof fact).2
+      else saved.restore
   return g
 
 -- Note the order of allocation identities: each frame's `next` grows, and
@@ -3198,16 +3240,6 @@ macro "go_mem_fresh" : tactic => `(tactic| (
   all_goals first | with_reducible assumption | go_mem_arith))
 
 /-! ### Values -/
-
--- The facts a proof `p : t` contains: its conjuncts, recursively.
-partial def conjuncts (p t : Lean.Expr) : MetaM (Array (Lean.Expr × Lean.Expr)) := do
-  let t ← instantiateMVars t
-  let t := t.consumeMData
-  if t.isAppOfArity ``And 2 then
-    let l ← conjuncts (← mkAppM ``And.left #[p]) (t.getArg! 0)
-    let r ← conjuncts (← mkAppM ``And.right #[p]) (t.getArg! 1)
-    return l ++ r
-  return #[(p, t)]
 
 -- The premises of an instantiated fact that are still open.
 def openArgs (xs : Array Lean.Expr) : MetaM (List MVarId) :=
@@ -3860,6 +3892,7 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
         ← `(tactic| (apply GV.Automation.eqWordOfToInt <;> go_mem_arith)),
         ← `(tactic| go_mem_value), ← `(tactic| go_mem_bounded),
         ← `(tactic| (go_mem_held; go_mem_arith)),
+        ← `(tactic| with_reducible exact GV.Mem.Ref.same_self _),
         -- Words that do not wrap around, such as `n - i` below a loop bound.
         ← `(tactic| go_mem_signed)]
   for tac in steps do
