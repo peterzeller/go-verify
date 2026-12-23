@@ -7,32 +7,32 @@ func dutchflag(s []int, mid int) (a int, b int) {
     ensures 0 <= a
     ensures a <= b
     ensures b <= len(s)
-    ensures forall n in indices(s) { n < a implies s[n] < mid }
-    ensures forall n in indices(s) { a <= n && n < b implies s[n] == mid }
-    ensures forall n in indices(s) { b <= n implies mid < s[n] }
+    ensures forall n in 0..len(s) { n < a implies s[n] < mid }
+    ensures forall n in 0..len(s) { a <= n && n < b implies s[n] == mid }
+    ensures forall n in 0..len(s) { b <= n implies mid < s[n] }
     loop 1 {
         invariant 0 <= i
         invariant i <= j
         invariant j <= k
         invariant k <= len(s)
-        invariant forall n in indices(s) { n < i implies s[n] < mid }
-        invariant forall n in indices(s) { i <= n && n < j implies s[n] == mid }
-        invariant forall n in indices(s) { k <= n implies mid < s[n] }
+        invariant forall n in 0..len(s) { n < i implies s[n] < mid }
+        invariant forall n in 0..len(s) { i <= n && n < j implies s[n] == mid }
+        invariant forall n in 0..len(s) { k <= n implies mid < s[n] }
         decreases integer(k) - j
     }
 }
 
 func assert1(a int, s []int, mid int) {
     borrows read(s)
-    requires forall n in indices(s) { n < a implies s[n] < mid }
+    requires forall n in 0..len(s) { n < a implies s[n] < mid }
 }
 
 func assert2(a int, b int, s []int, mid int) {
     borrows read(s)
-    requires forall n in indices(s) { a <= n && n < b implies s[n] == mid }
+    requires forall n in 0..len(s) { a <= n && n < b implies s[n] == mid }
 }
 
 func assert3(b int, s []int, mid int) {
     borrows read(s)
-    requires forall n in indices(s) { b <= n implies mid < s[n] }
+    requires forall n in 0..len(s) { b <= n implies mid < s[n] }
 }

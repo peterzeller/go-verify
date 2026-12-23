@@ -159,14 +159,14 @@ func Fill(xs []int, v int) {
 
 func Clamp(xs []int) {
     borrows write(xs)
-    ensures forall i in indices(xs) { xs[i] >= 0 }
-    ensures forall i in indices(xs) { old(xs[i]) >= 0 implies xs[i] == old(xs[i]) }
+    ensures forall i in 0..len(xs) { xs[i] >= 0 }
+    ensures forall i in 0..len(xs) { old(xs[i]) >= 0 implies xs[i] == old(xs[i]) }
 
     loop 1 {
         invariant 0 <= i && i <= len(xs)
-        invariant forall j in indices(xs) { j < i implies xs[j] >= 0 }
-        invariant forall j in indices(xs) { j < i && old(xs[j]) >= 0 implies xs[j] == old(xs[j]) }
-        invariant forall j in indices(xs) { j >= i implies xs[j] == old(xs[j]) }
+        invariant forall j in 0..len(xs) { j < i implies xs[j] >= 0 }
+        invariant forall j in 0..len(xs) { j < i && old(xs[j]) >= 0 implies xs[j] == old(xs[j]) }
+        invariant forall j in 0..len(xs) { j >= i implies xs[j] == old(xs[j]) }
         decreases integer(len(xs)) - i
     }
 }
@@ -177,7 +177,7 @@ func Clamp(xs []int) {
 		prove(t, "Mem_fill", loops(t, "invariant forall x in xs[:i] { x == v }"), "Fill")
 	})
 	t.Run("false_old_invariant", func(t *testing.T) {
-		src := loops(t, "invariant forall x in xs[:i] { x == v } && forall j in indices(xs) { xs[j] == old(xs[j]) }")
+		src := loops(t, "invariant forall x in xs[:i] { x == v } && forall j in 0..len(xs) { xs[j] == old(xs[j]) }")
 		expect(t, unproved, openCondition, func() { prove(t, "Mem_fill_old", src, "Fill") })
 	})
 	// Old contents in invariants read the entry world. go_mem_quick does not
@@ -304,7 +304,7 @@ func SetTwo(xs []int, v int) {
 	})
 	t.Run("map_read_borrow", func(t *testing.T) {
 		src := fixture(t, "values")
-		edit(t, filepath.Join(src, "example.goverify"), "    requires m != nil\n    borrows write(m)\n    ensures has(m, key)\n", "    requires m != nil\n    borrows read(m)\n    ensures has(m, key)\n")
+		edit(t, filepath.Join(src, "example.goverify"), "    requires m != nil\n    borrows write(m)\n    ensures key in m\n", "    requires m != nil\n    borrows read(m)\n    ensures key in m\n")
 		expect(t, unsupported, "requires borrows write", func() { prove(t, "Mem_put_read", src, "Put") })
 	})
 	// Wrapping addition does not give the mathematical result.

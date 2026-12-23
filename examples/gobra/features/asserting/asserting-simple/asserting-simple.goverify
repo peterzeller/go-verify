@@ -2,7 +2,7 @@
 
 package pkg
 
-pure identity_(x int) int {
+def identity_(x int) int {
     return x
 }
 
@@ -13,7 +13,7 @@ func identity(x int) (res int) {
 
 func simple() {}
 
-pure nested_(x int) int {
+def nested_(x int) int {
     return x
 }
 

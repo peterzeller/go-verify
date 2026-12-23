@@ -42,24 +42,49 @@ func Replay(data string) (Case, error) {
 type Generator struct {
 	params *types.Tuple
 	rng    *rand.Rand
-	hints  []ir.Binary
+	hints  []hint
+	args   arguments
+}
+
+// arguments holds the values of a definition's parameters.
+type arguments map[ir.Bound]ir.Value
+
+// A hint is a comparison in the precondition, possibly inside a definition.
+type hint struct {
+	ir.Binary
+	args arguments
 }
 
 func NewGenerator(c *ir.Contract, seed int64) *Generator {
 	g := &Generator{params: c.Signature.Params(), rng: rand.New(rand.NewSource(seed))}
-	var visit func(ir.Value)
-	visit = func(v ir.Value) {
+	var visit func(ir.Value, arguments)
+	visit = func(v ir.Value, args arguments) {
 		guard.Depth()
-		if b, ok := v.Node.(ir.Binary); ok {
-			if b.Op == token.LAND {
-				visit(b.X)
-				visit(b.Y)
+		switch x := v.Node.(type) {
+		case ir.Binary:
+			if x.Op == token.LAND {
+				visit(x.X, args)
+				visit(x.Y, args)
 			} else {
-				g.hints = append(g.hints, b)
+				g.hints = append(g.hints, hint{x, args})
 			}
+		case ir.Invoke:
+			fn, ok := x.Fn.Node.(ir.FunctionOf)
+			if !ok {
+				return
+			}
+			inner := arguments{}
+			for i, p := range fn.Def.Params {
+				arg := guard.At(x.Args, i)
+				if b, ok := arg.Node.(ir.Bound); ok {
+					arg = args[b]
+				}
+				inner[ir.Bound(p.ID)] = arg
+			}
+			visit(fn.Def.Body, inner)
 		}
 	}
-	visit(c.Pre)
+	visit(c.Pre, nil)
 	return g
 }
 
@@ -82,6 +107,7 @@ func (g *Generator) Next(n int) Case {
 	// are always evaluated by the worker, even after applying these hints.
 	if n%4 != 0 {
 		for _, b := range g.hints {
+			g.args = b.args
 			g.bias(c, b.X, b.Y, b.Op, n)
 			g.bias(c, b.Y, b.X, map[token.Token]token.Token{token.LEQ: token.GEQ, token.LSS: token.GTR, token.GEQ: token.LEQ, token.GTR: token.LSS, token.EQL: token.EQL}[b.Op], n)
 		}
@@ -96,6 +122,10 @@ func (g *Generator) slot(c Case, v ir.Value) (map[string]any, string) {
 	switch x := v.Node.(type) {
 	case ir.Input:
 		return c, guard.Var(g.params, int(x)).Name()
+	case ir.Bound:
+		if arg, ok := g.args[x]; ok {
+			return g.slot(c, arg)
+		}
 	case ir.Deref:
 		return g.slot(c, x.Root)
 	case ir.Select:

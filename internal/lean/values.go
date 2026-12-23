@@ -32,6 +32,9 @@ func dataType(t types.Type) term {
 	if ir.IsError(t) {
 		return atom("(Option (String × Nat))")
 	}
+	if logical, ok := logicalType(t); ok {
+		return logical
+	}
 	guard.Depth()
 	switch x := guard.Underlying(t).(type) {
 	case *types.Basic:
@@ -135,6 +138,12 @@ func zeroValue(t types.Type) term {
 	if ir.IsError(t) {
 		return atom("(none : Option (String × Nat))")
 	}
+	if ir.IsInteger(t) {
+		return atom("(0 : Int)")
+	}
+	if c, ok := ir.ContentsOf(t); ok {
+		return emptyContents(c)
+	}
 	guard.Depth()
 	switch guard.Underlying(t).(type) {
 	case *types.Pointer, *types.Slice, *types.Map:
@@ -158,6 +167,9 @@ func zeroValue(t types.Type) term {
 }
 
 func asInt(x term, t types.Type) term {
+	if ir.IsInteger(t) {
+		return x
+	}
 	if guard.Basic(t).Info()&types.IsUnsigned != 0 {
 		return app("Int.ofNat", app("BitVec.toNat", x))
 	}
@@ -235,7 +247,7 @@ func sizeOf(t types.Type, x term) term {
 func (p valuePrinter) builtin(t types.Type, x ir.ApplyBuiltin) term {
 	a, b := atom("«$x»"), atom("«$y»")
 	args := x.Args
-	binary := x.Op == ir.SamePointer || x.Op == ir.ComplexOf || x.Op == ir.Maximum || x.Op == ir.SameBits
+	binary := x.Op == ir.SamePointer || x.Op == ir.ComplexOf || x.Op == ir.Maximum || x.Op == ir.Minimum || x.Op == ir.SameSlice
 	if len(args) == 0 || len(args) > 2 || (len(args) == 2) != binary {
 		guard.Reject("invalid argument count %d for builtin %d", len(args), x.Op)
 	}
@@ -244,7 +256,7 @@ func (p valuePrinter) builtin(t types.Type, x ir.ApplyBuiltin) term {
 	switch x.Op {
 	case ir.LengthOf:
 		if _, ok := guard.Underlying(arg).(*types.Map); ok {
-			result = app("Dict.length", p.world(args[0]), a)
+			result = app("Dict.length", p.world(), a)
 		} else {
 			result = pure(app("word", sizeOf(arg, a)))
 		}
@@ -257,8 +269,11 @@ func (p valuePrinter) builtin(t types.Type, x ir.ApplyBuiltin) term {
 	case ir.ComplexOf:
 		result = pure(app("Prod.mk", a, b))
 	case ir.ByteString:
-		result = app("byteString", p.world(args[0]), a)
+		result = app("byteString", p.world(), a)
 	case ir.Convert:
+		if !ir.IsInteger(arg) && guard.Basic(arg).Kind() == guard.Basic(t).Kind() {
+			return p.value(args[0]) // from or to a named type
+		}
 		result = pure(app("BitVec.ofInt", nat(width(t)), asInt(a, arg)))
 	case ir.IsNil:
 		if ir.IsError(arg) {
@@ -277,17 +292,19 @@ func (p valuePrinter) builtin(t types.Type, x ir.ApplyBuiltin) term {
 		if guard.Basic(arg).Info()&types.IsUnsigned != 0 {
 			result = pure(app("max", a, b))
 		}
-	case ir.SameBits:
-		bits := "Float.toBits"
+	case ir.Minimum:
+		result = pure(app("minWord", a, b))
+		if guard.Basic(arg).Info()&types.IsUnsigned != 0 {
+			result = pure(app("min", a, b))
+		}
+	case ir.SameSlice:
+		result = pure(app("Slice.same", a, b))
+	case ir.FloatBits:
+		bits, vector := "Float.toBits", "UInt64.toBitVec"
 		if width(arg) == 32 {
-			bits = "Float32.toBits"
+			bits, vector = "Float32.toBits", "UInt32.toBitVec"
 		}
-		eq := func(u, v term) term { return app("BEq.beq", app(bits, u), app(bits, v)) }
-		if guard.Basic(arg).Info()&types.IsComplex != 0 {
-			result = pure(app("Bool.and", eq(app("Prod.fst", a), app("Prod.fst", b)), eq(app("Prod.snd", a), app("Prod.snd", b))))
-		} else {
-			result = pure(eq(a, b))
-		}
+		result = pure(app(vector, app(bits, a)))
 	default:
 		panic(guard.Problem("unhandled builtin"))
 	}
@@ -315,84 +332,34 @@ func (p valuePrinter) sliceTerm(x ir.Reslice, fn string) term {
 
 // valuePrinter prints IR values as GV.Expr terms of the typed heap model,
 // where a slice, map or pointer is a descriptor and its contents live in
-// the world. With post set, it prints that contract's postcondition:
-// reads through the result see the exit world w', and the written view is
-// the input descriptor itself.
+// the world. Every read sees the current world, and Old switches to the
+// world on entry.
 type valuePrinter struct {
-	defs     *pureDefs
+	defs     *definitions
 	concrete bool // omit proof-only ownership and descriptor assertions in the test runner
 	inputs   *ir.Contract
 	locals   map[ir.Local]string
 	states   map[ir.Local][]term
-	post     *ir.Contract
-	// entry prints a loop invariant of this writing contract: reads of the
-	// written input state old contents, so they see the entry world w₀.
-	entry *ir.Contract
+	// functions are the arguments of expanded definitions.
+	functions map[ir.Local]term
+	// post prints a postcondition. The current world is then the exit
+	// world, and the entry world is the world of the contract. In a body,
+	// they are the world at this point and the initial one.
+	post bool
+	old  bool
 }
 
 func dataValue(e ir.Value) term { return valuePrinter{}.value(e) }
 
-// world names the world a read of v sees. In a heap postcondition, values
-// reached from the result are read after the call.
-func (p valuePrinter) world(v ir.Value) term {
-	switch root := pathRoot(v).(type) {
-	case ir.Exit:
+// world names the world that memory is read in.
+func (p valuePrinter) world() term {
+	switch {
+	case p.post && !p.old:
 		return atom("finalWorld")
-	case ir.Entry:
-		if p.post == nil {
-			return atom("initialWorld")
-		}
-		return atom("world")
-	case ir.Result:
-		// Objects below a returned pointer. The written view, which is
-		// component one of the pair, keeps its own rule below.
-		if post := p.post; post != nil && !post.Writable() {
-			return atom("finalWorld")
-		}
-	case ir.Select:
-		if _, pair := root.X.Node.(ir.Result); pair && p.post != nil && root.Field == 0 {
-			return atom("finalWorld")
-		}
-	}
-	if p.post != nil && fromResult(v) {
-		return atom("finalWorld")
-	}
-	if entry := p.entry; entry != nil && entry.Writable() && fromInput(v, entry.WriteParam()) {
+	case p.old && !p.post:
 		return atom("initialWorld")
 	}
 	return atom("world")
-}
-
-// pathRoot follows selections and dereferences to the value they start
-// from. For a contract with a written view it stops at the component of
-// the (results, view) pair.
-func pathRoot(v ir.Value) ir.ValueNode {
-	guard.Depth()
-	switch x := v.Node.(type) {
-	case ir.Select:
-		if _, ok := x.X.Node.(ir.Result); ok && v.Type != nil {
-			return x
-		}
-		return pathRoot(x.X)
-	case ir.Deref:
-		return pathRoot(x.Root)
-	case ir.Reslice:
-		return pathRoot(x.X)
-	}
-	return v.Node
-}
-
-func fromResult(v ir.Value) bool {
-	guard.Depth()
-	switch x := v.Node.(type) {
-	case ir.Result:
-		return true
-	case ir.Select:
-		return fromResult(x.X)
-	case ir.Reslice:
-		return fromResult(x.X)
-	}
-	return false
 }
 
 func (p valuePrinter) value(e ir.Value) term {
@@ -401,10 +368,9 @@ func (p valuePrinter) value(e ir.Value) term {
 	switch x := e.Node.(type) {
 	case ir.Input:
 		return pure(p.input(int(x)))
-	case ir.Entry:
-		return pure(p.input(int(x)))
-	case ir.Exit:
-		return pure(p.input(int(x)))
+	case ir.Old:
+		p.old = true
+		return p.value(x.X)
 	case ir.Local:
 		if fields, ok := p.states[x]; ok {
 			out := atom("()")
@@ -418,17 +384,13 @@ func (p valuePrinter) value(e ir.Value) term {
 		return pure(atom("«$result»"))
 	case ir.Const:
 		return pure(dataConst(e.Type, x.V))
-	case ir.PureCall:
-		return p.pureCall(x)
 	case ir.Choice:
 		return bindValue(p.value(x.Test), a, app("Expr.branch", a, p.value(x.Yes), p.value(x.No)))
-	case ir.SameSlot:
+	case ir.SameElement:
 		slot := func(s, i ir.Value) term {
 			return bindValue(p.value(s), a, bindValue(p.value(i), b, app("element", a, asInt(b, i.Type))))
 		}
 		return app("lift2", atom("BEq.beq"), slot(x.A, x.I), slot(x.B, x.J))
-	case ir.ErrorMatch:
-		return app("lift2", atom("BEq.beq"), p.value(x.Err), p.value(ir.Value{Node: x.Expected}))
 	case ir.ErrorValue:
 		// Local type and variable names share one Go package namespace.
 		name := x.Name
@@ -497,16 +459,7 @@ func (p valuePrinter) value(e ir.Value) term {
 		}
 		if deref, ok := x.X.Node.(ir.Deref); ok {
 			// A field of a pointed-to struct is its own location.
-			return bindValue(p.value(deref.Root), a, app("loadField", dataType(e.Type), p.world(deref.Root), a, nat(uint(x.Field))))
-		}
-		_, ofResult := x.X.Node.(ir.Result)
-		if post := p.post; ofResult && post != nil && post.Writable() {
-			// The heap model returns only the Go results. The written view
-			// keeps its descriptor; its contents live in the exit world.
-			if x.Field == 0 {
-				return pure(atom("«$result»"))
-			}
-			return pure(p.input(post.WriteParam()))
+			return bindValue(p.value(deref.Root), a, app("loadField", dataType(e.Type), p.world(), a, nat(uint(x.Field))))
 		}
 		return bindValue(p.value(x.X), a, pure(selectField(a, x.Field)))
 	case ir.Access:
@@ -517,9 +470,9 @@ func (p valuePrinter) value(e ir.Value) term {
 			if x.Presence {
 				project = "Prod.snd"
 			}
-			read = app("lift1", atom(project), app("lookup", p.world(x.X), a, b, zeroValue(t.Elem())))
+			read = app("lift1", atom(project), app("lookup", p.world(), a, b, zeroValue(t.Elem())))
 		case *types.Slice:
-			read = app("read", p.world(x.X), a, asInt(b, x.Index.Type))
+			read = app("read", p.world(), a, asInt(b, x.Index.Type))
 		default:
 			read = app("byteAt", a, asInt(b, x.Index.Type))
 		}
@@ -531,11 +484,9 @@ func (p valuePrinter) value(e ir.Value) term {
 		// A private slice is fresh since the entry world and held in full:
 		// since the call in a postcondition, since the function's entry in
 		// a loop invariant.
-		start, now := atom("initialWorld"), atom("world")
-		if p.post != nil {
-			start, now = atom("world"), atom("finalWorld")
-		}
-		return bindValue(p.value(x.Slice), a, app("Expr.test", app(owned(x.Slice.Type), start, now, a)))
+		entry := p
+		entry.old = true
+		return bindValue(p.value(x.Slice), a, app("Expr.test", app(owned(x.Slice.Type), entry.world(), p.world(), a)))
 	case ir.Granted:
 		if p.concrete {
 			return pure(atom("true"))
@@ -558,9 +509,9 @@ func (p valuePrinter) value(e ir.Value) term {
 		return p.value(x.View)
 	case ir.Deref:
 		// A pointed-to scalar is slot 0; a struct spans one slot per field.
-		load := app("loadField", dataType(e.Type), p.world(x.Root), a, atom("0"))
+		load := app("loadField", dataType(e.Type), p.world(), a, atom("0"))
 		if _, ok := guard.Underlying(e.Type).(*types.Struct); ok {
-			load = app("loadAll", dataType(e.Type), p.world(x.Root), a)
+			load = app("loadAll", dataType(e.Type), p.world(), a)
 		}
 		return bindValue(p.value(x.Root), a, load)
 	case ir.ApplyBuiltin:
@@ -592,26 +543,9 @@ func (p valuePrinter) value(e ir.Value) term {
 			out = app("Bool.not", out)
 		}
 		return bindValue(p.value(x.X), a, bindValue(p.value(x.Y), b, pure(out)))
-	case ir.Quantifier:
-		domain := "elements"
-		args := []term{p.world(x.Slice)}
-		if x.Indices {
-			domain = "indices"
-			args = nil
-		}
-		n := app("Int.ofNat", app("Slice.size", a))
-		if x.Count != nil {
-			n = asInt(b, x.Count.Type)
-		}
-		out := app(domain, append(args, atom(strconv.FormatBool(x.All)), a, n, lambda(bound(x.Binder), p.value(x.Body)))...)
-		if x.Count != nil {
-			out = bindValue(p.value(*x.Count), b, out)
-		}
-		return bindValue(p.value(x.Slice), a, out)
-	case ir.ForallPred:
-		return app("allPred", dataType(x.Arg), lambda(bound(x.Binder), p.value(x.Body)))
-	case ir.Apply:
-		return bindValue(p.value(x.Arg), a, app("Expr.test", app(bound(x.Predicate).head, a)))
+	case ir.Quantifier, ir.AnyFunction, ir.FunctionOf, ir.Lambda, ir.Invoke, ir.Member, ir.ContentsFrom, ir.ContentsLit,
+		ir.ContentsOp, ir.ContentsSize, ir.ContentsAt, ir.ContentsSlice, ir.ContentsWith:
+		return p.contents(e)
 	case ir.Frame:
 		if p.concrete {
 			return pure(atom("true"))
@@ -641,51 +575,4 @@ func tupleType(ps *types.Tuple) term {
 		args = app("Prod", dataType(ps.At(i).Type()), args)
 	}
 	return args
-}
-
-// Emit one closed definition per pure function in each contract. Give local
-// helpers separate namespaces, since their sidecars can reuse the same names.
-type pureDefs struct {
-	out    *strings.Builder
-	prefix string
-	seen   map[string]bool
-}
-
-func newPureDefs(out *strings.Builder, prefix string) *pureDefs {
-	return &pureDefs{out, prefix, make(map[string]bool)}
-}
-
-func (p valuePrinter) pureCall(x ir.PureCall) term {
-	ids := make([]term, len(x.Params))
-	for i, id := range x.Params {
-		ids[i] = bound(id)
-	}
-	var body term
-	if d := p.defs; d != nil {
-		name := "«" + d.prefix + "pure." + x.Name + "»"
-		if !d.seen[name] {
-			rhs := p.value(x.Body)
-			d.seen[name] = true
-			b := d.out
-			b.WriteString("@[go_helpers] def " + name)
-			for i, id := range ids {
-				b.WriteString(" (" + id.head + " : ")
-				dataType(x.Args[i].Type).write(b, 4)
-				b.WriteByte(')')
-			}
-			b.WriteString(" : Expr ")
-			dataType(x.Body.Type).write(b, 4)
-			b.WriteString(" :=\n  ")
-			rhs.write(b, 2)
-			b.WriteString("\n\n")
-		}
-		body = app(name, ids...)
-	} else {
-		// In the concrete runner each linked callee has its own scope.
-		body = p.value(x.Body)
-	}
-	for i := len(ids) - 1; i >= 0; i-- {
-		body = bindValue(p.value(x.Args[i]), ids[i], body)
-	}
-	return body
 }

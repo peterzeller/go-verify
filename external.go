@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"go/ast"
+	"go/importer"
 	"go/token"
 	"go/types"
 	"slices"
@@ -113,10 +114,18 @@ func (s *source) resolveImports(sf *specFile) {
 	for _, imp := range x.imports {
 		imports := s.pkg.Imports()
 		i := slices.IndexFunc(imports, func(pkg *types.Package) bool { return pkg.Path() == imp.path })
-		if i < 0 || i >= len(imports) || imp.path == "unsafe" {
+		var pkg *types.Package
+		if i >= 0 && i < len(imports) && imp.path != "unsafe" {
+			pkg = imports[i]
+		} else if imp.path == "math" {
+			// Contracts compare floats by their bits, even if the code
+			// doesn't use the package.
+			loaded, err := importer.ForCompiler(token.NewFileSet(), "source", nil).Import(imp.path)
+			must(err)
+			pkg = loaded
+		} else {
 			fail(invalid, imp.pos, "expected a direct Go import of %q", imp.path)
 		}
-		pkg := imports[i]
 		name := imp.alias
 		if name == "" {
 			name = pkg.Name()

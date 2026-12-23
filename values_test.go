@@ -112,10 +112,10 @@ func TestValueRejections(t *testing.T) {
 		{"no map share", "Put", "goverify", "borrows write(m)", "", unsupported, "requires borrows write"},
 		{"int width", "Put", "goverify", "m[key] == value", "m[key] == 9223372036854775808", invalid, "overflows"},
 		{"unknown field", "Move", "goverify", "old(p.Y)", "old(p.Z)", invalid, "Z"},
-		{"bad map key", "Put", "goverify", "has(m, key)", "has(m, 1)", invalid, "string"},
+		{"bad map key", "Put", "goverify", "key in m", "1 in m", invalid, "string"},
 		{"width mismatch", "Head", "goverify", "[]uint16", "[]uint32", invalid, "mismatch"},
-		{"invalid snapshot", "Put", "goverify", "m != nil", "old(m) != nil", invalid, "old expects"},
-		{"old result", "Replace", "goverify", "old(xs[i])", "old(result)", invalid, "unavailable"},
+		{"invalid snapshot", "Put", "goverify", "m != nil", "old(m) != nil", invalid, "old is only available in ensures"},
+		{"old result", "Replace", "goverify", "old(xs[i])", "old(result)", invalid, "old has no effect"},
 		{"writable alias", "Put", "go", "m[key] = value", "alias := m; alias[key] = value", unsupported, "alias"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -20,14 +20,14 @@ func is_relaxed_prefix(pat []int, s []int) (res bool, pivot int) {
         invariant shift == 1 implies 0 < i
         invariant !res implies shift == 1
         invariant !res implies 1 < i
-        invariant shift == 0 implies forall k in indices(pat) { k < i implies pat[k] == s[k] }
+        invariant shift == 0 implies forall k in 0..len(pat) { k < i implies pat[k] == s[k] }
         invariant shift == 0 implies pivot == -1
         invariant shift == 1 implies 0 <= pivot
         invariant shift == 1 implies pivot < i
-        invariant shift == 1 implies forall k in indices(pat) { k < pivot implies pat[k] == s[k] }
+        invariant shift == 1 implies forall k in 0..len(pat) { k < pivot implies pat[k] == s[k] }
         invariant shift == 1 implies pat[pivot] != s[pivot]
-        invariant shift == 1 && res implies forall k in indices(pat) { pivot < k && k < i implies pat[k] == s[k - 1] }
-        invariant shift == 1 && !res implies forall k in indices(pat) { pivot < k && k < i - 1 implies pat[k] == s[k - 1] }
+        invariant shift == 1 && res implies forall k in 0..len(pat) { pivot < k && k < i implies pat[k] == s[k - 1] }
+        invariant shift == 1 && !res implies forall k in 0..len(pat) { pivot < k && k < i - 1 implies pat[k] == s[k - 1] }
         invariant shift == 1 && !res implies pat[i - 1] != s[i - 2]
         decreases integer(len(s)) - i
     }

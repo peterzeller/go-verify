@@ -83,7 +83,8 @@ func gvTry(req GVRequest, target any, names []string, borrow gvWrite, clauses []
 		panic(gvProblem(fmt.Sprintf("expected arguments %v", names)))
 	}
 	mem, values, inputs, writable := gvArguments(fn, req.Case, names, write)
-	var final, out any
+	var final []any
+	var out any
 	r.Input = []uint64{}
 	allocations := mem
 	initial := make([][]uint64, len(allocations))
@@ -134,10 +135,12 @@ func gvTry(req GVRequest, target any, names []string, borrow gvWrite, clauses []
 			}
 		}
 	}
+	for _, v := range values {
+		final = append(final, gvInterface(v))
+	}
 	if write >= 0 {
 		after := gvAt(values, write)
-		final = gvInterface(after)
-		r.Changes = fmt.Sprintf("%s = %#v", gvAt(names, write), final)
+		r.Changes = fmt.Sprintf("%s = %#v", gvAt(names, write), gvAt(final, write))
 		if req.Compare {
 			r.Output = mem.words(r.Output, after)
 		}
@@ -220,8 +223,29 @@ func gvPanicLocation(fn reflect.Value, detail string) string {
 }
 
 // gvOriginals maps each pointer in the contract's copy of the arguments to
-// the pointer passed to the target.
-var gvOriginals map[any]any
+// the pointer passed to the target. It covers slice elements too. For the
+// address of an element, gvBackings has the target's slice from there up to
+// its capacity. For the address of a map, gvMaps has the target's map.
+var (
+	gvOriginals, gvBackings map[any]any
+	gvMaps                  map[uintptr]any
+)
+
+func gvRegister(entry, live reflect.Value) {
+	switch live.Kind() {
+	case reflect.Pointer:
+		gvOriginals[entry.Interface()] = live.Interface()
+	case reflect.Map:
+		gvMaps[entry.Pointer()] = live.Interface()
+	case reflect.Slice:
+		entry, live = entry.Slice(0, entry.Cap()), live.Slice(0, live.Cap())
+		for i := range live.Len() {
+			at := entry.Index(i).Addr().Interface()
+			gvOriginals[at] = live.Index(i).Addr().Interface()
+			gvBackings[at] = live.Slice(i, live.Len()).Interface()
+		}
+	}
+}
 
 // gvSamePointer compares identities. An object of the caller is the same in
 // the contract's copy of the arguments and in the target's result.
@@ -241,7 +265,7 @@ func gvArguments(fn reflect.Value, raws map[string]json.RawMessage, names []stri
 	writable = -1
 	values = make([]reflect.Value, len(names))
 	inputs = make([]any, len(names))
-	gvOriginals = map[any]any{}
+	gvOriginals, gvBackings, gvMaps = map[any]any{}, map[any]any{}, map[uintptr]any{}
 	for i, name := range names {
 		t := fn.Type().In(i)
 		raw, ok := raws[name]
@@ -255,9 +279,7 @@ func gvArguments(fn reflect.Value, raws map[string]json.RawMessage, names []stri
 		for j := first; j < len(mem); j++ {
 			mem[j].owner = name
 			// Both copies register their allocations in the same order.
-			if v := mem[j].value; v.Kind() == reflect.Pointer {
-				gvOriginals[entry[j-first].value.Interface()] = v.Interface()
-			}
+			gvRegister(entry[j-first].value, mem[j].value)
 		}
 		if i == write && len(mem) > first {
 			// Children are registered before their enclosing allocation.
@@ -319,7 +341,7 @@ func gvResults(values []reflect.Value) (any, string) {
 
 // Counterfactual results are advisory. A candidate is interesting only
 // when all executable postconditions are defined and true together.
-func gvAlternative(actual []reflect.Value, inputs []any, final any, clauses []gvClause) string {
+func gvAlternative(actual []reflect.Value, inputs, final []any, clauses []gvClause) string {
 	accepts := func(out any) (valid bool) {
 		defer func() {
 			if recover() != nil {

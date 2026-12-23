@@ -27,7 +27,9 @@ type Adapter struct {
 	Clauses      []Clause
 	Skipped      []int
 	Implications []string
-	higher       bool
+	skip         bool // the current clause has a part that can't be executed
+	now          string
+	old          bool
 	imports      []*types.PkgName
 }
 
@@ -43,10 +45,9 @@ func (a *Adapter) typed(name string, t types.Type) ast.Expr {
 }
 
 func (a *Adapter) assertValue(value ast.Expr, t types.Type) ast.Expr {
-	// Error results only participate in nil tests. A nil interface stored
-	// as any is already nil and a type assertion on it would panic.
+	// A type assertion on a nil error would panic.
 	if ir.IsError(t) {
-		return value
+		return invoke("gvError", value)
 	}
 	return &ast.TypeAssertExpr{X: value, Type: a.goType(t)}
 }
@@ -69,6 +70,9 @@ func returning(result, body ast.Expr, args ...*ast.Field) *ast.FuncLit {
 
 func (a *Adapter) goType(t types.Type) ast.Expr {
 	guard.Depth()
+	if logical := a.logicalType(t); logical != nil {
+		return logical
+	}
 	switch u := types.Unalias(t).(type) {
 	case *types.Basic:
 		return id(u.Name())
@@ -167,37 +171,31 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 	g := id("gv")
 	switch x := v.Node.(type) {
 	case ir.Input:
-		return &ast.TypeAssertExpr{X: index(id("inputs"), num(int(x))), Type: a.goType(v.Type)}
-	case ir.Entry:
-		return e(ir.Value{Type: v.Type, Node: ir.Input(x)})
-	case ir.Exit:
-		// The parameter is not written and the worker creates no aliases,
-		// so its entry snapshot has the same contents.
-		return e(ir.Value{Type: v.Type, Node: ir.Input(x)})
+		return a.assertValue(index(id(a.world()), num(int(x))), v.Type)
 	case ir.Result:
+		a.skipOldReference(v.Type)
 		return a.typed("out", v.Type)
-	case ir.PureCall:
-		params := make([]*ast.Field, len(x.Args))
-		args := make([]ast.Expr, len(x.Args))
-		for i, arg := range x.Args {
-			params[i] = param(fmt.Sprintf("q%d", x.Params[i]), a.goType(arg.Type))
-			args[i] = e(arg)
-		}
-		return call(returning(a.goType(v.Type), e(x.Body), params...), args...)
+	case ir.Old:
+		return a.entryValue(x.X)
 	case ir.Choice:
 		ret := func(v ir.Value) ast.Stmt { return &ast.ReturnStmt{Results: []ast.Expr{e(v)}} }
 		branch := &ast.IfStmt{Cond: e(x.Test), Body: &ast.BlockStmt{List: []ast.Stmt{ret(x.Yes)}}}
 		return call(&ast.FuncLit{Type: signature(a.goType(v.Type)), Body: &ast.BlockStmt{List: []ast.Stmt{branch, ret(x.No)}}})
-	case ir.SameSlot:
+	case ir.SameElement:
 		slot := func(s, i ir.Value) ast.Expr { return &ast.UnaryExpr{Op: token.AND, X: index(e(s), e(i))} }
-		return &ast.BinaryExpr{X: slot(x.A, x.I), Op: token.EQL, Y: slot(x.B, x.J)}
-	case ir.ErrorMatch:
-		var expected ast.Expr = id(x.Expected.Name)
-		if x.Expected.Payload != nil {
-			expected = call(expected, e(*x.Expected.Payload))
+		return invoke("gvSamePointer", slot(x.A, x.I), slot(x.B, x.J))
+	case ir.ErrorValue:
+		// Errors of a linked package keep its path and can't be named here.
+		if x.Package != "" {
+			a.skip = true
+			return id("nil")
 		}
-		return &ast.BinaryExpr{X: e(x.Err), Op: token.EQL, Y: expected}
+		if x.Payload == nil {
+			return id(x.Name)
+		}
+		return e(*x.Payload)
 	case ir.Bound:
+		a.skipOldReference(v.Type)
 		return id(fmt.Sprintf("q%d", x))
 	case ir.Const:
 		return call(a.goType(v.Type), literal(v.Type, x.V))
@@ -222,12 +220,6 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 			values := &ast.TypeAssertExpr{X: id("out"), Type: &ast.ArrayType{Elt: id("any")}}
 			return a.assertValue(index(values, num(x.Field)), v.Type)
 		}
-		if _, ok := x.X.Node.(ir.Result); ok && a.Contract.Writable() {
-			if x.Field == 0 {
-				return a.typed("out", v.Type)
-			}
-			return a.typed("final", v.Type)
-		}
 		field := guard.Field(x.X.Type, x.Field)
 		return &ast.SelectorExpr{X: e(x.X), Sel: id(field.Name())}
 	case ir.Deref:
@@ -235,6 +227,9 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 	case ir.Access:
 		if x.Presence {
 			return invoke("gvHas", e(x.X), e(x.Index))
+		}
+		if ir.IsInteger(x.Index.Type) {
+			return index(e(x.X), invoke("gvPosition", e(x.Index), invoke("len", e(x.X))))
 		}
 		return index(e(x.X), e(x.Index))
 	case ir.RegionCheck:
@@ -256,10 +251,18 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 			return invoke("gvSamePointer", args...)
 		case ir.IsNil:
 			return &ast.BinaryExpr{X: guard.At(args, 0), Op: token.EQL, Y: id("nil")}
-		case ir.Convert, ir.ByteString:
+		case ir.Convert:
+			if ir.IsInteger(guard.At(x.Args, 0).Type) {
+				return call(a.goType(v.Type), invoke("gvWrap", args...))
+			}
+			return call(a.goType(v.Type), args...)
+		case ir.ByteString:
 			return call(a.goType(v.Type), args...)
 		}
-		name := map[ir.Builtin]string{ir.LengthOf: "len", ir.CapacityOf: "cap", ir.Maximum: "max", ir.RealPart: "real", ir.ImagPart: "imag", ir.ComplexOf: "complex", ir.SameBits: "gvSameBits"}[x.Op]
+		name := map[ir.Builtin]string{ir.LengthOf: "len", ir.CapacityOf: "cap", ir.Maximum: "max", ir.RealPart: "real", ir.ImagPart: "imag", ir.ComplexOf: "complex", ir.Minimum: "min", ir.SameSlice: "gvSameSlice", ir.FloatBits: "gvFloat64bits"}[x.Op]
+		if x.Op == ir.FloatBits && guard.Basic(x.Args[0].Type).Kind() == types.Float32 {
+			name = "gvFloat32bits"
+		}
 		return invoke(name, args...)
 	case ir.Mathematical:
 		return invoke("gvBig", e(x.X))
@@ -275,24 +278,10 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 			return invoke("gvRelation", g, e(x.X), lit(x.Op.String()), e(x.Y))
 		}
 		return invoke(name, e(x.X), lit(x.Op.String()), e(x.Y))
-	case ir.Quantifier:
-		sl := e(x.Slice)
-		var n ast.Expr = invoke("len", sl)
-		if x.Count != nil {
-			n = e(*x.Count)
+	default:
+		if out := a.contents(v); out != nil {
+			return out
 		}
-		bound := fmt.Sprintf("q%d", x.Binder)
-		idx, elem := "_", bound
-		if x.Indices {
-			idx, elem = bound, "_"
-		}
-		body := predicate(e(x.Body), param(idx, id("int")), param(elem, a.goType(guard.Expect[types.Slice](guard.Underlying(x.Slice.Type)).Elem())))
-		return invoke("gvQuant", g, lit(x.Pos.String()), lit(x.Name), id(strconv.FormatBool(x.All)), id(strconv.FormatBool(x.Indices)), sl, invoke("gvCount", n), body)
-	case ir.ForallPred:
-		// Never weaken a partially executable formula by substituting true.
-		// The entire enclosing clause is omitted and marked incomplete.
-		a.higher = true
-		return id("false")
 	}
 	panic(guard.Problem(fmt.Sprintf("unexpected contract node %T", v.Node)))
 }
@@ -308,15 +297,19 @@ func (a *Adapter) Test(name string) *ast.FuncDecl {
 	}
 	checks := &ast.CompositeLit{Type: &ast.ArrayType{Elt: id("gvClause")}}
 	for i, c := range a.Clauses {
-		a.higher = false
+		a.skip, a.old = false, false
+		a.now = "final"
+		if c.Pre {
+			a.now = "inputs"
+		}
 		implications, imports := a.Implications, a.imports
 		body := a.expression(c.Value)
-		if a.higher {
+		if a.skip {
 			a.Skipped = append(a.Skipped, i)
 			a.Implications, a.imports = implications, imports
 			continue
 		}
-		check := predicate(body, param("gv", &ast.StarExpr{X: id("gvTrace")}), param("inputs", &ast.ArrayType{Elt: id("any")}), param("final", id("any")), param("out", id("any")))
+		check := predicate(body, param("gv", &ast.StarExpr{X: id("gvTrace")}), param("inputs", &ast.ArrayType{Elt: id("any")}), param("final", &ast.ArrayType{Elt: id("any")}), param("out", id("any")))
 		checks.Elts = append(checks.Elts, &ast.CompositeLit{Elts: []ast.Expr{num(i), id(strconv.FormatBool(c.Pre)), check}})
 	}
 	visible := false

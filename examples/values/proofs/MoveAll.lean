@@ -26,7 +26,7 @@ theorem verified : TotalCorrect program := by
           | (rcases hlt with hlt | hlt <;> first | exact Or.inl (by omega) | exact Or.inr hlt)
           | (rcases hge with hge | hge <;> first | exact Or.inl (by omega) | exact Or.inr hge)
   -- At the exit every position is below loop1_index.
-  case ensures1 =>
+  case ensures =>
     go_mem_step
     all_goals
       obtain ⟨⟨hlt, -⟩, hy⟩ := loop1_inv3.2 i fact

@@ -13,7 +13,7 @@ func (c *Accum) Init(seenSlice []int) {
     requires c != nil
     requires c.m.state == 0
     requires c.m.stema == 0
-    requires forall i in indices(seenSlice) { seenSlice[i] == 0 }
+    requires forall i in 0..len(seenSlice) { seenSlice[i] == 0 }
     requires *c.sum == 0
     // gobra[permission]: ensures c.m.LockP()
     // gobra[predicate value]: ensures c.m.LockInv() == (AccInv{c.sum, seenSlice})
@@ -26,13 +26,13 @@ func ParallelSum(s []int) (res int) {
     loop 1 {
         invariant 0 <= i
         invariant i <= n
-        invariant forall j in indices(seenSlice) { i <= j && j < n implies seenSlice[j] == 0 }
+        invariant forall j in 0..len(seenSlice) { i <= j && j < n implies seenSlice[j] == 0 }
         decreases integer(n) - i
     }
     loop 2 {
         invariant 0 <= i
         invariant i <= n
-        invariant forall j in indices(seenSlice) { j < n implies (j < i implies seenSlice[j] == s[j]) }
+        invariant forall j in 0..len(seenSlice) { j < n implies (j < i implies seenSlice[j] == s[j]) }
         decreases integer(n) - i
     }
     // gobra[recursive pure function]: ensures res == old(Sum(s))
@@ -63,7 +63,7 @@ func sumExtensional(a []int, b []int) {
     borrows read(a)
     borrows read(b)
     requires len(a) == len(b)
-    requires forall j in indices(b) { b[j] == a[j] }
+    requires forall j in 0..len(b) { b[j] == a[j] }
     // gobra[recursive pure function]: ensures old(Sum(a) - GhostSum(b)) == 0
 }
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/peterzeller/go-verify/internal/guard"
+	"github.com/peterzeller/go-verify/internal/ir"
 )
 
 // The DSL shares Go's lexical conventions. Expressions remain syntax until
@@ -70,24 +71,31 @@ const (
 	literalExpr
 	fieldExpr
 	subSliceExpr
+	rangeExpr
 	unaryExpr
 	binaryExpr
 	implicationExpr
 	callExpr
 	indexExpr
 	prefixExpr
+	memberExpr
 	forallExpr
 	existsExpr
-	forallPredExpr
 	choiceExpr
+	contentsExpr
+	functionExpr
 )
 
+// A call of a name keeps it as the text. Other calls have a callee. A
+// literal or a quantifier over a type refers to that type.
 type expr struct {
 	lexeme
-	form    exprKind
-	args    []*expr
-	binder  lexeme
-	predArg *typeRef
+	form   exprKind
+	args   []*expr
+	callee *expr
+	binder lexeme
+	typ    *typeRef
+	params []param
 }
 
 // A required operand is always present. A subslice may also have
@@ -97,12 +105,159 @@ func (x *expr) arg(i int) *expr {
 }
 
 // The supported Go operators keep Go's precedence. Implication binds
-// below ||. Every binary operator associates to the left.
+// below ||. Membership is a comparison, and a range binds tighter. Every
+// binary operator associates to the left.
+const (
+	implicationLevel = 1 + iota
+	orLevel
+	andLevel
+	comparisonLevel
+	rangeLevel
+	sumLevel
+	productLevel
+	unaryLevel
+)
+
 var precedence = map[token.Token]int{
-	token.LOR: 2, token.LAND: 3,
-	token.EQL: 4, token.NEQ: 4, token.LSS: 4, token.GTR: 4, token.LEQ: 4, token.GEQ: 4,
-	token.ADD: 5, token.SUB: 5, token.OR: 5, token.XOR: 5,
-	token.MUL: 6, token.QUO: 6, token.REM: 6, token.AND: 6, token.AND_NOT: 6,
+	token.LOR: orLevel, token.LAND: andLevel,
+	token.EQL: comparisonLevel, token.NEQ: comparisonLevel, token.LSS: comparisonLevel,
+	token.GTR: comparisonLevel, token.LEQ: comparisonLevel, token.GEQ: comparisonLevel,
+	token.ADD: sumLevel, token.SUB: sumLevel, token.OR: sumLevel, token.XOR: sumLevel,
+	token.MUL: productLevel, token.QUO: productLevel, token.REM: productLevel, token.AND: productLevel, token.AND_NOT: productLevel,
+}
+
+// operator returns the level and form of an infix operator.
+func (t lexeme) operator() (int, exprKind) {
+	switch {
+	case t.tok == token.IDENT && t.text == "implies":
+		return implicationLevel, implicationExpr
+	case t.tok == token.IDENT && t.text == "in":
+		return comparisonLevel, memberExpr
+	case t.tok == token.ELLIPSIS && t.text == "..":
+		return rangeLevel, rangeExpr
+	}
+	return precedence[t.tok], binaryExpr
+}
+
+// joinRanges turns lo..hi into three tokens. Go reads the dots as two
+// periods or as part of an adjacent number, as in 0..n.
+func joinRanges(toks []lexeme) []lexeme {
+	var out []lexeme
+	for i := 0; i < len(toks); i++ {
+		t := toks[i]
+		if i+1 < len(toks) {
+			next := toks[i+1]
+			lo, number := strings.CutSuffix(t.text, ".")
+			hi, dotted := strings.CutPrefix(next.text, ".")
+			if dotted && (t.tok == token.PERIOD || t.tok == token.FLOAT && number) &&
+				t.pos.Offset+len(t.text) == next.pos.Offset {
+				dots := lexeme{tok: token.ELLIPSIS, text: "..", pos: t.pos}
+				dots.pos.Offset += len(lo)
+				dots.pos.Column += len(lo)
+				if lo != "" {
+					out = append(out, lexeme{tok: token.INT, text: lo, pos: t.pos})
+				}
+				out = append(out, dots)
+				if hi != "" {
+					bound := lexeme{tok: token.INT, text: hi, pos: next.pos}
+					bound.pos.Offset++
+					bound.pos.Column++
+					out = append(out, bound)
+				}
+				i++
+				continue
+			}
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+// quantifier parses the binders, the domain and the body. Several binders
+// range over the same domain.
+func (p *parser) quantifier(head lexeme) *expr {
+	form := forallExpr
+	if head.text == "exists" {
+		form = existsExpr
+	}
+	var names []lexeme
+	for {
+		n := p.name()
+		if n.text == "result" || n.text == "completed" {
+			fail(invalid, n.pos, "reserved binder %s", n.text)
+		}
+		names = append(names, n)
+		if !p.eat(",") {
+			break
+		}
+	}
+	var domain []*expr
+	var typ *typeRef
+	if p.eat("in") {
+		domain = append(domain, p.expression(rangeLevel))
+	} else {
+		typ = p.typeRef()
+	}
+	p.want("{")
+	body := p.expression(implicationLevel)
+	p.want("}")
+	for _, n := range slices.Backward(names) {
+		body = &expr{lexeme: head, form: form, binder: n, typ: typ, args: append([]*expr{body}, domain...)}
+	}
+	return body
+}
+
+// primary parses an operand that starts with a name.
+func (p *parser) primary(t lexeme) *expr {
+	x := &expr{lexeme: t}
+	_, contents := ir.ContentsKindOf(t.text)
+	switch {
+	case t.text == "forall" || t.text == "exists":
+		return p.quantifier(t)
+	case t.text == "implies":
+		fail(invalid, t.pos, "expected expression")
+	case contents && p.cur().text == "[":
+		x.form = contentsExpr
+		x.typ = p.contentsRef(t.text)
+		p.want("{")
+		for !p.eat("}") {
+			x.args = append(x.args, p.expression(implicationLevel))
+			if x.typ.name == ir.Dict.String() {
+				p.want(":")
+				x.args = append(x.args, p.expression(implicationLevel))
+			}
+			if p.cur().text != "}" {
+				p.want(",")
+			}
+		}
+	case p.eat("("):
+		x.form = callExpr
+		x.args = p.arguments()
+	}
+	return x
+}
+
+func (p *parser) arguments() []*expr {
+	var args []*expr
+	if p.eat(")") {
+		return args
+	}
+	for {
+		args = append(args, p.expression(implicationLevel))
+		if p.eat(")") {
+			return args
+		}
+		p.want(",")
+	}
+}
+
+// function parses the rest of func(x T) U { ... }.
+func (p *parser) function(t lexeme) *expr {
+	x := &expr{lexeme: t, form: functionExpr, params: p.params(nil), typ: p.typeRef()}
+	p.want("{")
+	x.args = []*expr{p.definitionBody()}
+	p.want("}")
+	return x
 }
 
 func (p *parser) expression(minPrec int) *expr {
@@ -111,56 +266,26 @@ func (p *parser) expression(minPrec int) *expr {
 	x := &expr{lexeme: t}
 	switch t.tok {
 	case token.LPAREN:
-		x = p.expression(1)
+		x = p.expression(implicationLevel)
 		p.want(")")
-	case token.NOT, token.SUB, token.XOR, token.MUL:
+	case token.NOT, token.SUB, token.XOR, token.MUL, token.AND:
 		x.form = unaryExpr
-		x.args = []*expr{p.expression(7)}
+		x.args = []*expr{p.expression(unaryLevel)}
 	case token.INT, token.FLOAT, token.IMAG, token.CHAR, token.STRING:
 		x.form = literalExpr
+	case token.FUNC:
+		x = p.function(t)
 	case token.IDENT:
-		switch t.text {
-		case "forall", "exists":
-			x.binder = p.name()
-			if x.binder.text == "result" || x.binder.text == "completed" {
-				fail(invalid, x.binder.pos, "reserved binder %s", x.binder.text)
-			}
-			if t.text == "forall" && p.eat("pred") {
-				p.want("(")
-				x.predArg = p.typeRef()
-				p.want(")")
-				x.form = forallPredExpr
-			} else {
-				x.form = forallExpr
-				if t.text == "exists" {
-					x.form = existsExpr
-				}
-				p.want("in")
-				x.args = append(x.args, p.expression(1))
-			}
-			p.want("{")
-			x.args = append(x.args, p.expression(1))
-			p.want("}")
-		case "implies":
-			fail(invalid, t.pos, "expected expression")
-		default:
-			if p.eat("(") {
-				x.form = callExpr
-				if !p.eat(")") {
-					for {
-						x.args = append(x.args, p.expression(1))
-						if p.eat(")") {
-							break
-						}
-						p.want(",")
-					}
-				}
-			}
-		}
+		x = p.primary(t)
 	default:
 		fail(invalid, t.pos, "expected expression, got %q", t.text)
 	}
-	for p.cur().tok == token.LBRACK || p.cur().tok == token.PERIOD {
+	for p.cur().tok == token.LBRACK || p.cur().tok == token.PERIOD || p.cur().tok == token.LPAREN && x.form == fieldExpr {
+		if p.cur().tok == token.LPAREN {
+			open := p.pop()
+			x = &expr{lexeme: lexeme{open.tok, x.text, x.pos}, form: callExpr, callee: x, args: p.arguments()}
+			continue
+		}
 		if p.eat(".") {
 			x = &expr{lexeme: p.name(), form: fieldExpr, args: []*expr{x}}
 			continue
@@ -168,11 +293,11 @@ func (p *parser) expression(minPrec int) *expr {
 		op := p.pop()
 		var lo, hi *expr
 		if p.cur().tok != token.COLON {
-			lo = p.expression(1)
+			lo = p.expression(implicationLevel)
 		}
 		if p.eat(":") {
 			if p.cur().tok != token.RBRACK {
-				hi = p.expression(1)
+				hi = p.expression(implicationLevel)
 			}
 			if lo == nil && hi != nil {
 				x = &expr{lexeme: op, form: prefixExpr, args: []*expr{x, hi}}
@@ -186,10 +311,7 @@ func (p *parser) expression(minPrec int) *expr {
 	}
 	for {
 		op := p.cur()
-		level, form := precedence[op.tok], binaryExpr
-		if op.text == "implies" {
-			level, form = 1, implicationExpr
-		}
+		level, form := op.operator()
 		if level < minPrec {
 			return x
 		}
@@ -201,11 +323,25 @@ func (p *parser) expression(minPrec int) *expr {
 	}
 }
 
+// A typeRef with a contents name has a member type. For a dict that is
+// the key.
 type typeRef struct {
 	pointer   bool
 	name      string
 	qualifier string
 	key, elem *typeRef
+	function  bool
+	params    []*typeRef // of a function
+}
+
+func (p *parser) contentsRef(name string) *typeRef {
+	p.want("[")
+	ref := &typeRef{name: name, key: p.typeRef()}
+	p.want("]")
+	if name == ir.Dict.String() {
+		ref.elem = p.typeRef()
+	}
+	return ref
 }
 
 func (p *parser) typeRef() *typeRef {
@@ -221,8 +357,25 @@ func (p *parser) typeRef() *typeRef {
 		key := p.typeRef()
 		p.want("]")
 		return &typeRef{key: key, elem: p.typeRef()}
+	case p.cur().text == "pred" && p.at+1 < len(p.toks) && p.toks[p.at+1].text == "(":
+		fail(invalid, p.cur().pos, "pred(T) was replaced by func(T) bool")
+		return nil
+	case p.eat("func"):
+		ref := &typeRef{function: true}
+		p.want("(")
+		for !p.eat(")") {
+			ref.params = append(ref.params, p.typeRef())
+			if p.cur().text != ")" {
+				p.want(",")
+			}
+		}
+		ref.elem = p.typeRef()
+		return ref
 	default:
 		ref := &typeRef{name: p.name().text}
+		if _, ok := ir.ContentsKindOf(ref.name); ok && p.cur().text == "[" {
+			return p.contentsRef(ref.name)
+		}
 		if p.eat(".") {
 			ref.qualifier, ref.name = ref.name, p.name().text
 		}
@@ -231,9 +384,8 @@ func (p *parser) typeRef() *typeRef {
 }
 
 type param struct {
-	ref       *typeRef
-	name      string
-	predicate bool
+	ref  *typeRef
+	name string
 }
 
 type loopSpec struct {
@@ -271,8 +423,8 @@ type declaration struct {
 	spec              string
 	uses              map[string]lexeme
 	params            []param
-	body              *expr
-	pureResult        *typeRef
+	body              *expr    // only for a definition
+	defResult         *typeRef // only for a definition
 	requires, ensures []*expr
 	input, output     []string
 	borrows           []borrowPath
@@ -315,6 +467,7 @@ func parseSpec(path string) *specFile {
 
 func parseContracts(path string, data []byte) *specFile {
 	p := scanSpec(path, data)
+	p.toks = joinRanges(p.toks)
 	p.want("package")
 	decls := make(map[string]*declaration)
 	sf := &specFile{pkg: p.name().text, decls: decls, specKeys: make(map[string][]string)}
@@ -335,15 +488,17 @@ func parseContracts(path string, data []byte) *specFile {
 			continue
 		}
 		external := p.eat("extern")
-		isPred := !external && p.eat("pred")
-		isPure := !external && !isPred && p.eat("pure")
-		if !isPred && !isPure {
+		if old := p.cur(); old.text == "pred" || old.text == "pure" {
+			fail(invalid, old.pos, "%s was replaced by def, for example def positive(x int) bool { return x > 0 }", old.text)
+		}
+		isDef := !external && p.eat("def")
+		if !isDef {
 			p.want("func")
 		}
 		var recv []param
-		if !isPred && !isPure && p.cur().text == "(" {
+		if !isDef && p.cur().text == "(" {
 			pos := p.cur().pos
-			recv = p.params(false, nil)
+			recv = p.params(nil)
 			if len(recv) != 1 {
 				fail(invalid, pos, "expected exactly one named receiver")
 			}
@@ -371,12 +526,10 @@ func parseContracts(path string, data []byte) *specFile {
 				d.name.text = base.name + "." + d.name.text
 			}
 		}
-		if (isPred || isPure) && slices.Contains([]string{
-			"len", "cap", "mathInt", "integer", "minInt", "maxInt", "max", "old", "has", "indices", "sameBits", "sameSlot", "isError",
-		}, d.name.text) {
+		if _, contents := ir.ContentsKindOf(d.name.text); isDef && (contents || builtinNames[d.name.text]) {
 			fail(invalid, d.name.pos, "reserved builtin %s", d.name.text)
 		}
-		d.params = p.params(isPred, nil)
+		d.params = p.params(nil)
 		if len(recv) == 1 {
 			for _, arg := range d.params {
 				if arg.name == recv[0].name {
@@ -385,19 +538,12 @@ func parseContracts(path string, data []byte) *specFile {
 			}
 			d.params = append(recv, d.params...)
 		}
-		switch {
-		case isPure:
-			d.pureResult = p.typeRef()
+		if isDef {
+			d.defResult = p.typeRef()
 			p.want("{")
-			d.body = p.pureBody()
+			d.body = p.definitionBody()
 			p.want("}")
-		case isPred:
-			p.want("{")
-			p.want("return")
-			d.body = p.expression(1)
-			p.eat(";")
-			p.want("}")
-		default:
+		} else {
 			p.contract(d, data)
 		}
 		if external {
@@ -445,7 +591,7 @@ func (p *parser) typeSpec(sf *specFile, data []byte) *typeInvariant {
 }
 
 // Results share the parameter grammar and the input names' scope.
-func (p *parser) params(isPred bool, resultsOf *declaration) []param {
+func (p *parser) params(resultsOf *declaration) []param {
 	var params []param
 	p.want("(")
 	role := "parameter"
@@ -474,16 +620,9 @@ func (p *parser) params(isPred bool, resultsOf *declaration) []param {
 		if p.cur().text == ")" {
 			fail(invalid, p.cur().pos, "expected a type after %s name %s", role, last)
 		}
-		pred := isPred && p.eat("pred")
-		if pred {
-			p.want("(")
-		}
 		ref := p.typeRef()
-		if pred {
-			p.want(")")
-		}
 		for _, name := range group {
-			params = append(params, param{name: name, ref: ref, predicate: pred})
+			params = append(params, param{name: name, ref: ref})
 		}
 		if p.cur().text != ")" {
 			p.want(",")
@@ -494,7 +633,7 @@ func (p *parser) params(isPred bool, resultsOf *declaration) []param {
 
 func (p *parser) clause(data []byte) (*expr, string) {
 	start := p.cur().pos.Offset
-	clause := p.expression(1)
+	clause := p.expression(implicationLevel)
 	last := p.at - 1
 	if last < 0 || last >= len(p.toks) {
 		fail(invalid, clause.pos, "expected a nonempty clause")
@@ -577,7 +716,7 @@ func (p *parser) contract(d *declaration, data []byte) {
 	d.assumes, d.unreachable = assumptions, unreachable
 	switch {
 	case p.cur().text == "(":
-		d.results = p.params(false, d)
+		d.results = p.params(d)
 		if len(d.results) == 0 {
 			fail(invalid, d.name.pos, "expected named results")
 		}
@@ -686,21 +825,27 @@ func (p *parser) loop(pos token.Position, data []byte) *loopSpec {
 	return l
 }
 
+// The names that contracts give a meaning of their own.
+var builtinNames = map[string]bool{
+	"len": true, "cap": true, "min": true, "max": true, "real": true, "imag": true, "complex": true,
+	"old": true, "integer": true, "minInt": true, "maxInt": true, "read": true, "write": true,
+}
+
 // A chain of guarded returns with a mandatory default. Only the selected
 // branch must be defined, just as for short-circuit contract operators.
-func (p *parser) pureBody() *expr {
+func (p *parser) definitionBody() *expr {
 	guard.Depth()
 	if p.cur().tok == token.IF {
 		head := p.pop()
-		test := p.expression(1)
+		test := p.expression(implicationLevel)
 		p.want("{")
-		yes := p.pureBody()
+		yes := p.definitionBody()
 		p.want("}")
 		p.eat(";")
-		return &expr{lexeme: head, form: choiceExpr, args: []*expr{test, yes, p.pureBody()}}
+		return &expr{lexeme: head, form: choiceExpr, args: []*expr{test, yes, p.definitionBody()}}
 	}
 	p.want("return")
-	x := p.expression(1)
+	x := p.expression(implicationLevel)
 	p.eat(";")
 	return x
 }

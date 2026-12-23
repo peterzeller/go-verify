@@ -105,11 +105,6 @@ type ValueNode interface{ valueNode() }
 type Input int
 type Result struct{}
 
-// Entry and Exit are an input whose memory is read in the entry or the
-// exit state. A plain Input reads the current state, or the entry state in
-// a postcondition. They differ once another parameter may be written.
-type Entry int
-type Exit int
 type Local uint
 type Const struct{ V constant.Value }
 type Zero struct{}
@@ -171,7 +166,9 @@ const (
 	Convert
 	ByteString
 	Maximum
-	SameBits
+	Minimum
+	FloatBits // the bit pattern of a float
+	SameSlice // address, length and capacity
 	SamePointer
 	IsNil
 )
@@ -183,8 +180,6 @@ type ApplyBuiltin struct {
 
 func (Input) valueNode()        {}
 func (Result) valueNode()       {}
-func (Entry) valueNode()        {}
-func (Exit) valueNode()         {}
 func (Local) valueNode()        {}
 func (Const) valueNode()        {}
 func (Zero) valueNode()         {}
@@ -255,62 +250,3 @@ func (Continue) valueNode() {}
 func (Break) valueNode()    {}
 func (Early) valueNode()    {}
 func (Counter) valueNode()  {}
-
-// Quantification binds fresh locals in the same expression trees as Go.
-type Quantifier struct {
-	Name         string
-	Pos          token.Position
-	All, Indices bool
-	Binder       Local
-	Slice, Body  Value
-	Count        *Value
-}
-type ForallPred struct {
-	Binder Local
-	Arg    types.Type
-	Body   Value
-}
-type Apply struct {
-	Predicate Local
-	Arg       Value
-}
-type Mathematical struct{ X Value }
-type MathBinary struct {
-	Op   token.Token
-	X, Y Value
-}
-type Number struct{ N constant.Value }
-type Frame struct{ Entry, Current Value }
-
-func (Quantifier) valueNode()   {}
-func (ForallPred) valueNode()   {}
-func (Apply) valueNode()        {}
-func (Mathematical) valueNode() {}
-func (MathBinary) valueNode()   {}
-func (Number) valueNode()       {}
-func (Frame) valueNode()        {}
-
-type Bound Local
-
-func (Bound) valueNode() {}
-
-// PureCall binds each argument once, even if its formal is unused.
-// The body is closed over the fresh Bound IDs in Params.
-type PureCall struct {
-	Name   string
-	Params []Local
-	Args   []Value
-	Body   Value
-}
-
-type Choice struct{ Test, Yes, No Value }
-type SameSlot struct{ A, I, B, J Value }
-type ErrorMatch struct {
-	Err      Value
-	Expected ErrorValue
-}
-
-func (PureCall) valueNode()   {}
-func (Choice) valueNode()     {}
-func (SameSlot) valueNode()   {}
-func (ErrorMatch) valueNode() {}

@@ -10,7 +10,7 @@ opaque Scanner {
     Remaining int
 }
 
-pred ready(s *Scanner) {
+def ready(s *Scanner) bool {
     return s != nil && s.Ready && 0 <= s.Remaining
 }
 

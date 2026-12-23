@@ -50,6 +50,11 @@ theorem signed_word {n : Nat} (h : n < wordLimit) : (word n).toInt = (n : Int) :
     (word n).toInt = (n : Int).bmod (2 ^ 64) := BitVec.toInt_ofNat n
     _              = n := Int.bmod_eq_of_le (by omega) (by omega)
 
+-- A negative element of a 64-bit range.
+theorem signed_ofInt {x : Int} (lo : -9223372036854775808 ≤ x) (hi : x < 9223372036854775808) :
+    (BitVec.ofInt 64 x).toInt = x := by
+  rw [BitVec.toInt_ofInt, Int.bmod_eq_of_le (by omega) (by omega)]
+
 theorem signed_inc {x : Word} (h : x.toInt < 9223372036854775807) :
     (x + 1).toInt = x.toInt + 1 := by
   have hLower : -wordLimit ≤ x.toInt := BitVec.le_toInt x
@@ -160,10 +165,377 @@ theorem claim_both (a b : Expr Bool) :
     exact ⟨⟨ha, fun _ => hb⟩, hLeft, hRight⟩
 
 
-def allPred (α : Type) (body : (α → Prop) → Expr Bool) : Expr Bool :=
-  .quant true (fun _ => True) body
+/-! ## Quantifiers of contracts -/
+
+-- Application of a function that the printer spelled out.
+@[reducible] def ap {α : Sort u} {β : Sort v} (f : α → β) (a : α) : β := f a
+
+-- All values of a type.
+def every (all : Bool) (α : Type) (body : α → Expr Bool) : Expr Bool :=
+  .quant all (fun _ => True) body
+
+-- The integers from `lo` up to but excluding `hi`: first the natural numbers,
+-- which are the positions of a collection, and then any negative ones.
+-- `Negative` marks the second part, so that a known bound removes it.
+def Negative (lo : Int) : Prop := lo < 0
+-- The differential tester runs the finite range. Proofs never use this
+-- version, which only replaces the compiled code of `span`.
+def spanRun (all : Bool) (lo hi : Int) (natural : Nat → Expr Bool) (negative : Int → Expr Bool) :
+    Expr Bool :=
+  .bounded all (hi - lo).toNat fun i =>
+    let x := lo + ↑i
+    if 0 ≤ x then natural x.toNat else negative x
+
+@[implemented_by spanRun]
+def span (all : Bool) (lo hi : Int) (natural : Nat → Expr Bool) (negative : Int → Expr Bool) :
+    Expr Bool :=
+  let a := .quant all (fun i : Nat => lo ≤ ↑i ∧ ↑i < hi) natural
+  let b := .quant all (fun x : Int => Negative lo ∧ lo ≤ x ∧ x < 0 ∧ x < hi) negative
+  if all then both a b else either a b
+
+def integers (all : Bool) (lo hi : Int) (body : Int → Expr Bool) : Expr Bool :=
+  span all lo hi (fun i => body ↑i) body
+
+-- The machine integers between two values of the same type, so nothing in
+-- between wraps around. The second form is for 64 bits.
+def range (all : Bool) (n : Nat) (lo hi : Int) (body : BitVec n → Expr Bool) : Expr Bool :=
+  span all lo hi (fun i => body (BitVec.ofNat n i)) (fun x => body (BitVec.ofInt n x))
+def between (all : Bool) (lo hi : Int) (body : Word → Expr Bool) : Expr Bool :=
+  span all lo hi (fun i => body (word i)) (fun x => body (BitVec.ofInt 64 x))
+
+-- The common ranges from zero.
+def naturals (all : Bool) (hi : Int) (body : Int → Expr Bool) : Expr Bool :=
+  .bounded all hi.toNat (fun i => body ↑i)
+def indices (all : Bool) (hi : Int) (body : Word → Expr Bool) : Expr Bool :=
+  .bounded all hi.toNat (fun i => body (word i))
+
+-- Splitting off the negative numbers leaves the plain meaning of a range.
+theorem integers_all {lo hi : Int} {body : Int → Expr Bool} :
+    eval (integers true lo hi body) = true ↔ ∀ x, lo ≤ x → x < hi → eval (body x) = true := by
+  simp only [integers, span, if_true, eval_both, eval, Bool.and_eq_true, decide_eq_true_eq]
+  constructor
+  · intro ⟨natural, negative⟩ x low high
+    by_cases h : 0 ≤ x
+    · simpa [Int.toNat_of_nonneg h] using natural x.toNat (by omega)
+    · exact negative x ⟨by unfold Negative; omega, by omega⟩
+  · exact fun h => ⟨fun i hi => h i hi.1 hi.2, fun x hx => h x hx.2.1 hx.2.2.2⟩
+
+theorem integers_any {lo hi : Int} {body : Int → Expr Bool} :
+    eval (integers false lo hi body) = true ↔ ∃ x, lo ≤ x ∧ x < hi ∧ eval (body x) = true := by
+  simp only [integers, span, Bool.false_eq_true, if_false, eval_either, eval, Bool.or_eq_true,
+    decide_eq_true_eq]
+  constructor
+  · rintro (⟨i, hi, h⟩ | ⟨x, hx, h⟩)
+    · exact ⟨i, hi.1, hi.2, h⟩
+    · exact ⟨x, hx.2.1, hx.2.2.2, h⟩
+  · intro ⟨x, low, high, h⟩
+    by_cases pos : 0 ≤ x
+    · exact .inl ⟨x.toNat, by omega, by simpa [Int.toNat_of_nonneg pos] using h⟩
+    · exact .inr ⟨x, ⟨by unfold Negative; omega, by omega⟩, h⟩
+
+-- A range that starts at a position has no negative numbers.
+theorem low_natural {lo : Int} (h : 0 ≤ lo) : Negative lo ↔ False :=
+  ⟨fun low => by unfold Negative at low; omega, False.elim⟩
+
+-- The elements of a sequence or the bytes of a string.
+def items (all : Bool) (zero : α) (l : List α) (body : α → Expr Bool) : Expr Bool :=
+  .bounded all l.length (fun i => body (l.getD i zero))
+
+def members {γ : Type} [Membership α γ] (all : Bool) (s : γ) (body : α → Expr Bool) : Expr Bool :=
+  .quant all (fun x => x ∈ s) body
+
+/-! ## Contents values
+
+A sequence is a list. The other contents values are functions with finite
+support, so two of them are equal exactly if they have the same members. -/
+
+section Contents
+open scoped Classical
+
+theorem withoutDuplicates (l : List α) : ∃ r : List α, r.Nodup ∧ ∀ a, a ∈ r ↔ a ∈ l := by
+  induction l with
+  | nil => exact ⟨[], .nil, fun _ => Iff.rfl⟩
+  | cons x l ih =>
+    obtain ⟨r, hr, h⟩ := ih
+    by_cases hx : x ∈ l
+    · refine ⟨r, hr, fun a => ⟨fun ha => .tail _ ((h a).mp ha), fun ha => ?_⟩⟩
+      rcases List.mem_cons.mp ha with rfl | ha
+      · exact (h a).mpr hx
+      · exact (h a).mpr ha
+    · refine ⟨x :: r, List.nodup_cons.mpr ⟨fun hr' => hx ((h x).mp hr'), hr⟩, fun a => ?_⟩
+      simp [h]
+
+@[ext] structure SetOf (α : Type) where
+  has : α → Prop
+  finite : ∃ l : List α, l.Nodup ∧ ∀ a, a ∈ l ↔ has a
+
+instance : Membership α (SetOf α) := ⟨SetOf.has⟩
+
+namespace SetOf
+
+@[ext] theorem same {s t : SetOf α} (h : ∀ a, a ∈ s ↔ a ∈ t) : s = t := by
+  cases s; cases t
+  simp only [mk.injEq]
+  exact funext fun a => propext (h a)
+
+-- The members of `l` that satisfy `p`.
+def choose (l : List α) (p : α → Prop) : SetOf α where
+  has a := a ∈ l ∧ p a
+  finite := by
+    obtain ⟨r, hr, h⟩ := withoutDuplicates (l.filter fun a => decide (p a))
+    exact ⟨r, hr, by simpa using h⟩
+
+def of (l : List α) : SetOf α where
+  has a := a ∈ l
+  finite := withoutDuplicates l
+
+def add (s t : SetOf α) : SetOf α where
+  has a := a ∈ s ∨ a ∈ t
+  finite := by
+    obtain ⟨l, _, hl⟩ := s.finite
+    obtain ⟨m, _, hm⟩ := t.finite
+    obtain ⟨r, hr, h⟩ := withoutDuplicates (l ++ m)
+    exact ⟨r, hr, fun a => by rw [h a, List.mem_append, hl a, hm a]; rfl⟩
+
+private theorem restrict (s : SetOf α) (p : α → Prop) :
+    ∃ l : List α, l.Nodup ∧ ∀ a, a ∈ l ↔ a ∈ s ∧ p a := by
+  obtain ⟨l, _, hl⟩ := s.finite
+  obtain ⟨r, hr, h⟩ := withoutDuplicates (l.filter fun a => decide (p a))
+  exact ⟨r, hr, fun a => by rw [h a, List.mem_filter, hl a, decide_eq_true_eq]; rfl⟩
+
+def inter (s t : SetOf α) : SetOf α := ⟨fun a => a ∈ s ∧ a ∈ t, restrict s (· ∈ t)⟩
+def sub (s t : SetOf α) : SetOf α := ⟨fun a => a ∈ s ∧ ¬a ∈ t, restrict s (¬· ∈ t)⟩
+def subset (s t : SetOf α) : Prop := ∀ a, a ∈ s → a ∈ t
+noncomputable def size (s : SetOf α) : Nat := s.finite.choose.length
+
+theorem eq_iff {s t : SetOf α} : s = t ↔ ∀ a, a ∈ s ↔ a ∈ t :=
+  ⟨fun h _ => h ▸ Iff.rfl, same⟩
+@[simp, grind =] theorem mem_of {l : List α} : a ∈ of l ↔ a ∈ l := Iff.rfl
+@[simp, grind =] theorem mem_add {s t : SetOf α} : a ∈ s.add t ↔ a ∈ s ∨ a ∈ t := Iff.rfl
+@[simp, grind =] theorem mem_inter {s t : SetOf α} : a ∈ s.inter t ↔ a ∈ s ∧ a ∈ t := Iff.rfl
+@[simp, grind =] theorem mem_sub {s t : SetOf α} : a ∈ s.sub t ↔ a ∈ s ∧ ¬a ∈ t := Iff.rfl
+
+-- The size counts any list of the members without duplicates.
+theorem size_eq (s : SetOf α) {l : List α} (hl : l.Nodup) (h : ∀ a, a ∈ l ↔ a ∈ s) :
+    s.size = l.length := by
+  obtain ⟨hr, hm⟩ := s.finite.choose_spec
+  refine List.Perm.length_eq (List.perm_iff_count.mpr fun a => ?_)
+  rw [hr.count, hl.count]
+  have := (hm a).trans (h a).symm
+  by_cases ha : a ∈ l <;> simp [this, ha]
+
+@[simp, grind =] theorem size_nil : (of ([] : List α)).size = 0 :=
+  size_eq _ .nil fun _ => Iff.rfl
+
+theorem size_insert (s : SetOf α) (h : ¬a ∈ s) : (s.add (of [a])).size = s.size + 1 := by
+  obtain ⟨l, hl, hm⟩ := s.finite
+  rw [size_eq s hl hm, size_eq _ (l := a :: l)
+    (List.nodup_cons.mpr ⟨fun hx => h ((hm a).mp hx), hl⟩) fun b => ?_]
+  · rfl
+  · simp only [List.mem_cons, mem_add, mem_of, List.not_mem_nil, or_false, hm b]
+    exact Or.comm
+
+end SetOf
+
+noncomputable def occurrences (a : α) (l : List α) : Nat := l.count a
+
+@[ext] structure MultisetOf (α : Type) where
+  count : α → Nat
+  finite : ∃ l : List α, ∀ a, occurrences a l = count a
+
+instance : Membership α (MultisetOf α) := ⟨fun s a => 0 < s.count a⟩
+
+namespace MultisetOf
+
+@[ext] theorem same {s t : MultisetOf α} (h : ∀ a, s.count a = t.count a) : s = t := by
+  cases s; cases t
+  simp only [mk.injEq]
+  exact funext h
+
+noncomputable def of (l : List α) : MultisetOf α := ⟨fun a => occurrences a l, l, fun _ => rfl⟩
+
+-- Counts below those of a finite multiset have finite support.
+private theorem below (f : α → Nat) (l : List α) (h : ∀ a, f a ≤ occurrences a l) :
+    ∃ r : List α, ∀ a, occurrences a r = f a := by
+  induction l generalizing f with
+  | nil => exact ⟨[], fun a => by have := h a; simp [occurrences] at *; omega⟩
+  | cons x l ih =>
+    obtain ⟨r, hr⟩ := ih (fun a => if a = x then f a - 1 else f a) fun a => by
+      have := h a
+      simp only [occurrences, List.count_cons, beq_iff_eq] at *
+      by_cases hx : a = x
+      · simp [hx] at *; omega
+      · simp [hx, Ne.symm hx] at *; exact this
+    by_cases hx : f x = 0
+    · refine ⟨r, fun a => ?_⟩
+      rw [hr a]
+      by_cases ha : a = x
+      · simp [ha, hx]
+      · simp [ha]
+    · refine ⟨x :: r, fun a => ?_⟩
+      have := hr a
+      simp only [occurrences, List.count_cons, beq_iff_eq] at *
+      by_cases ha : a = x
+      · subst ha; simp at *; omega
+      · simp [ha, Ne.symm ha] at *; exact this
+
+noncomputable def add (s t : MultisetOf α) : MultisetOf α where
+  count a := s.count a + t.count a
+  finite := by
+    obtain ⟨l, hl⟩ := s.finite
+    obtain ⟨m, hm⟩ := t.finite
+    exact ⟨l ++ m, fun a => by rw [← hl a, ← hm a]; simp [occurrences]⟩
+
+def sub (s t : MultisetOf α) : MultisetOf α where
+  count a := s.count a - t.count a
+  finite := by
+    obtain ⟨l, hl⟩ := s.finite
+    exact below _ l fun a => by rw [hl a]; omega
+
+def inter (s t : MultisetOf α) : MultisetOf α where
+  count a := min (s.count a) (t.count a)
+  finite := by
+    obtain ⟨l, hl⟩ := s.finite
+    exact below _ l fun a => by rw [hl a]; omega
+
+def subset (s t : MultisetOf α) : Prop := ∀ a, s.count a ≤ t.count a
+noncomputable def size (s : MultisetOf α) : Nat := s.finite.choose.length
+
+@[simp, grind =] theorem count_of {l : List α} : (of l).count a = occurrences a l := rfl
+@[simp, grind =] theorem count_add {s t : MultisetOf α} : (s.add t).count a = s.count a + t.count a := rfl
+@[simp, grind =] theorem count_sub {s t : MultisetOf α} : (s.sub t).count a = s.count a - t.count a := rfl
+@[simp, grind =] theorem count_inter {s t : MultisetOf α} :
+    (s.inter t).count a = min (s.count a) (t.count a) := rfl
+@[simp, grind =] theorem mem_iff {s : MultisetOf α} : a ∈ s ↔ 0 < s.count a := Iff.rfl
+
+@[simp, grind =] theorem size_of (l : List α) : (of l).size = l.length :=
+  List.Perm.length_eq (List.perm_iff_count.mpr (of l).finite.choose_spec)
+
+theorem of_append (l m : List α) : of (l ++ m) = (of l).add (of m) :=
+  same fun a => by simp [occurrences]
+
+theorem of_eq_iff_perm {l m : List α} : of l = of m ↔ l.Perm m := by
+  rw [List.perm_iff_count]
+  exact ⟨fun h a => congrArg (·.count a) h, fun h => same h⟩
+
+-- Exchanging two positions keeps the members.
+theorem of_swap (l : List α) {i j : Nat} (hi : i < l.length) (hj : j < l.length) :
+    of ((l.set i l[j]).set j l[i]) = of l :=
+  of_eq_iff_perm.mpr (List.set_set_perm hi hj)
+
+end MultisetOf
+
+@[ext] structure DictOf (κ α : Type) where
+  get : κ → Option α
+  finite : ∃ l : List κ, ∀ k, get k ≠ none → k ∈ l
+
+instance : Membership κ (DictOf κ α) := ⟨fun d k => d.get k ≠ none⟩
+
+namespace DictOf
+
+@[ext] theorem same {d e : DictOf κ α} (h : ∀ k, d.get k = e.get k) : d = e := by
+  cases d; cases e
+  simp only [mk.injEq]
+  exact funext h
+
+def empty : DictOf κ α := ⟨fun _ => none, [], fun _ h => absurd rfl h⟩
+
+noncomputable def update (d : DictOf κ α) (k : κ) (x : α) : DictOf κ α where
+  get j := if j = k then some x else d.get j
+  finite := by
+    obtain ⟨l, hl⟩ := d.finite
+    refine ⟨k :: l, fun j hj => ?_⟩
+    by_cases h : j = k
+    · simp [h]
+    · simp only [h, if_false] at hj
+      exact .tail _ (hl j hj)
+
+-- Reading a missing key yields the zero value, as in Go.
+def getOr (d : DictOf κ α) (zero : α) (k : κ) : α := (d.get k).getD zero
+
+def keys (d : DictOf κ α) : SetOf κ where
+  has k := k ∈ d
+  finite := by
+    obtain ⟨l, hl⟩ := d.finite
+    obtain ⟨r, hr, h⟩ := withoutDuplicates (l.filter fun k => decide (d.get k ≠ none))
+    refine ⟨r, hr, fun k => ?_⟩
+    rw [h k, List.mem_filter, decide_eq_true_eq]
+    exact ⟨And.right, fun hk => ⟨hl k hk, hk⟩⟩
+
+noncomputable def size (d : DictOf κ α) : Nat := d.keys.size
+
+theorem eq_iff {d e : DictOf κ α} : d = e ↔ ∀ k, d.get k = e.get k :=
+  ⟨fun h _ => h ▸ rfl, same⟩
+@[simp, grind =] theorem get_empty : (empty : DictOf κ α).get k = none := rfl
+@[simp, grind =] theorem get_update {d : DictOf κ α} :
+    (d.update k x).get j = if j = k then some x else d.get j := rfl
+@[simp, grind =] theorem mem_iff {d : DictOf κ α} : k ∈ d ↔ d.get k ≠ none := Iff.rfl
+@[simp, grind =] theorem mem_keys {d : DictOf κ α} : k ∈ d.keys ↔ k ∈ d := Iff.rfl
+
+end DictOf
+
+end Contents
+
+-- An element of a sequence built from others, as facts about its parts.
+section Nth
+variable {l m : List α} {i j : Nat} {x y : α}
+
+theorem nth_set : (l.set j y)[i]? = some x ↔
+    (i = j → i < l.length ∧ y = x) ∧ (i ≠ j → l[i]? = some x) := by
+  rw [List.getElem?_set]; grind
+-- An element of a concatenation is in one of the parts.
+theorem some_getD_append {l m : List α} {a b : Nat} {x z : α}
+    (ha : l.length = a) (hb : m.length = b) :
+    (∃ i, i < a + b ∧ (l ++ m).getD i z = x) ↔
+      (∃ i, i < a ∧ l.getD i z = x) ∨ (∃ i, i < b ∧ m.getD i z = x) := by
+  subst ha hb
+  constructor
+  · intro ⟨i, hi, h⟩
+    by_cases hl : i < l.length
+    · exact .inl ⟨i, hl, by simpa [List.getD, List.getElem?_append_left hl] using h⟩
+    · have hl := Nat.le_of_not_lt hl
+      exact .inr ⟨i - l.length, by omega, by simpa [List.getD, List.getElem?_append_right hl] using h⟩
+  · rintro (⟨i, hi, h⟩ | ⟨i, hi, h⟩)
+    · exact ⟨i, by omega, by simpa [List.getD, List.getElem?_append_left hi] using h⟩
+    · exact ⟨l.length + i, by omega,
+        by simpa [List.getD, List.getElem?_append_right (Nat.le_add_right _ _)] using h⟩
+
+theorem nth_append : (l ++ m)[i]? = some x ↔
+    (i < l.length → l[i]? = some x) ∧ (l.length ≤ i → m[i - l.length]? = some x) := by
+  rw [List.getElem?_append]; grind
+theorem nth_cons : (y :: l)[i]? = some x ↔
+    (i = 0 → y = x) ∧ (0 < i → l[i - 1]? = some x) := by
+  cases i <;> simp
+theorem nth_nil : ([] : List α)[i]? = some x ↔ False := by simp
+theorem nth_take : (l.take j)[i]? = some x ↔ i < j ∧ l[i]? = some x := by
+  rw [List.getElem?_take]; grind
+theorem getD_take (h : i < j) : (l.take j).getD i x = l.getD i x := by
+  simp [List.getD, h]
+theorem nth_drop : (l.drop j)[i]? = l[j + i]? := List.getElem?_drop
+
+-- Exchanging two elements keeps the multiset.
+theorem MultisetOf.of_eq_swap {i j : Nat} (hi : i < l.length) (hj : j < l.length)
+    (size : m.length = l.length) (first : m[i]? = l[j]?) (second : m[j]? = l[i]?)
+    (rest : ∀ k, k < l.length → k ≠ i → k ≠ j → m[k]? = l[k]?) : of m = of l := by
+  have : m = (l.set i l[j]).set j l[i] := by
+    apply List.ext_getElem?
+    intro k
+    rw [List.getElem?_set, List.getElem?_set]
+    have := rest k
+    grind
+  rw [this, of_swap l hi hj]
+end Nth
+
+-- Positions in a sequence are integers.
+def seqAt (zero : α) (l : List α) (i : Int) : Expr α :=
+  .guard (0 ≤ i ∧ i.toNat < l.length) (l.getD i.toNat zero)
+def seqSlice (l : List α) (lo hi : Int) : Expr (List α) :=
+  .guard (0 ≤ lo ∧ lo ≤ hi ∧ hi.toNat ≤ l.length) ((l.take hi.toNat).drop lo.toNat)
+def seqWith (l : List α) (i : Int) (x : α) : Expr (List α) :=
+  .guard (0 ≤ i ∧ i.toNat < l.length) (l.set i.toNat x)
 
 def maxWord (x y : BitVec n) := if x.toInt < y.toInt then y else x
+def minWord (x y : BitVec n) := if y.toInt < x.toInt then y else x
 
 
 end GV
@@ -178,6 +550,12 @@ theorem maxSigned (x y : BitVec n) :
   by_cases h : x.toInt < y.toInt
   · simp [maxWord, h, Int.max_eq_right (Int.le_of_lt h)]
   · simp [maxWord, h, Int.max_eq_left (Int.le_of_not_gt h)]
+
+theorem minSigned (x y : BitVec n) :
+    (minWord x y).toInt = min x.toInt y.toInt := by
+  by_cases h : y.toInt < x.toInt
+  · simp [minWord, h, Int.min_eq_right (Int.le_of_lt h)]
+  · simp [minWord, h, Int.min_eq_left (Int.le_of_not_gt h)]
 
 theorem toNatMax (x y : Int) :
     (max x y).toNat = max x.toNat y.toNat := by omega
@@ -409,3 +787,7 @@ register_simp_attr go_mem_words_simp
 
 -- The expression layer `go_mem_vcs` evaluates in each fact and condition.
 register_simp_attr go_mem_norm_simp
+
+-- Lengths, words and views under the bounds in scope, used on each fact as
+-- it is introduced.
+register_simp_attr go_mem_lengths_simp

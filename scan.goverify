@@ -4,7 +4,7 @@ import "go/scanner"
 import "go/token"
 
 // The shipped contract library/go/scanner.goverify declares Ready and Remaining.
-pred ready(sc *scanner.Scanner) {
+def ready(sc *scanner.Scanner) bool {
     return sc != nil && sc.Ready && 0 <= sc.Remaining
 }
 

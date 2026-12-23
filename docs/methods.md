@@ -34,16 +34,16 @@ In a [replay](testing.md), provide the receiver under its Go name, here `p`. Gen
 
 ## Advancing the parser
 
-[`pop` and `eat`](../parser.go) both change `p.at`. Their [contracts](../parser.goverify) borrow `write(p)` for the cursor and `read(p.toks)` for the elements. They share this predicate at entry and return.
+[`pop` and `eat`](../parser.go) both change `p.at`. Their [contracts](../parser.goverify) borrow `write(p)` for the cursor and `read(p.toks)` for the elements. They share this definition at entry and return.
 
 ```text
-pred validCursor(p *parser) {
+def validCursor(p *parser) bool {
     return p != nil && 0 <= p.at && p.at < len(p.toks) &&
            p.toks[len(p.toks) - 1].text == ""
 }
 ```
 
-The bounds imply the slice is nonempty before the final access. The last visible token has empty text, the parser's EOF sentinel. The predicate does not require the other tokens to have nonempty text.
+The bounds imply the slice is nonempty before the final access. The last visible token has empty text, the parser's EOF sentinel. The definition does not require the other tokens to have nonempty text.
 
 | Operation | Additional precondition | Result | Final cursor |
 | --- | --- | --- | --- |
@@ -51,7 +51,7 @@ The bounds imply the slice is nonempty before the final access. The last visible
 | [`eat(s)`](../proofs/parser.eat@functional.lean) on a match | `s != ""` | `true` | `old(p.at) + 1` |
 | `eat(s)` on a mismatch, including at EOF | `s != ""` | `false` | `old(p.at)` |
 
-Both contracts require every visible token to equal its entry value. The generated view checks also preserve the backing identity, offset, length, capacity and nil status.
+The tokens are only borrowed for reading. The generated view checks preserve the backing identity, offset, length, capacity and nil status of `p.toks`. The contracts don't say that the token contents stay the same, because the model can't yet rule out that they overlap the parser object. [Separating permissions](../specs/contract-language.md#permissions) will.
 
 For `pop`, the postcondition of `cur` identifies the exact token. Its nonempty text rules out the [marked call to `fail`](goverify.md#unreachable-calls) and proves that the index differs from `len(p.toks)-1`. Hence the next index is strictly below the slice length and the signed 64-bit increment cannot wrap. For `eat`, the comparison `p.cur().text != s` returns early on a mismatch. On a match, `s != ""` gives the precondition of `pop`. The caller uses the receiver state returned by that call.
 

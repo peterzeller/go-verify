@@ -7,7 +7,7 @@ abbrev Byte := BitVec 8
 abbrev Buf := Slice Byte
 def get (w : World) (s : Buf) (i : Nat) : Byte := Mem.dec (w.heap (s.at i))
 def region (s : Buf) := Slice.region s 0 s.size
-noncomputable def lower (x : Byte) := eval («pure.lower» x)
+noncomputable def lower (x : Byte) := eval («def.lower» x)
 
 theorem twice (i : Nat) : BitVec.ofNat 64 2 * word i = word (2*i) := by
   simp [word, BitVec.ofNat_mul]
@@ -15,10 +15,14 @@ theorem twice (i : Nat) : BitVec.ofNat 64 2 * word i = word (2*i) := by
 theorem nextWord (i : Nat) : word i + BitVec.ofNat 64 1 = word (i+1) :=
   (word_succ _).symm
 
-theorem lowerSame (x : Byte) : eval («helper0.pure.lower» x) = lower x := by rfl
+theorem lowerSame (x : Byte) : eval («helper0.def.lower» x) = lower x := by rfl
 
 theorem readVal (w : World) (s : Buf) (i : Nat) :
     eval (read w s (↑i)) = get w s i := by simp [Mem.read, eval, get]
+
+theorem seqVal {w : World} {s : Buf} {i : Nat} (h : i < s.size) :
+    eval (seqAt (BitVec.ofNat 8 0) (s.contents w) (↑i : Int)) = get w s i := by
+  simp [seqAt, eval, get, h]
 
 theorem fits (s : Buf) : s.size < wordLimit := Nat.lt_of_le_of_lt s.fits.1 s.fits.2.1
 
@@ -43,10 +47,11 @@ theorem encoded {w v : World} {d s : Buf} {r : Word}
   have ds := fits d
   have ss := fits s
   have hp := post.2
-  simp only [helper0, eval_both, eval_either, Bool.and_eq_true, Bool.or_eq_true,
+  simp only [helper0, «helper0.def.encodeOrder», «helper0.def.encoded», naturals, GV.Mem.contents,
+    eval_both, eval_either, Bool.and_eq_true, Bool.or_eq_true,
     Bool.not_eq_true', eval, indices, Int.ofNat_eq_coe, Int.toNat_natCast, if_true,
-    decide_eq_true_eq, beq_iff_eq, twice, nextWord, lift2, element, lowerSame] at hp
-  obtain ⟨⟨⟨rfl, tail⟩, pairs⟩, _⟩ := hp
+    decide_eq_true_eq, beq_iff_eq, twice, lift2, element, size_signed, lowerSame] at hp
+  obtain ⟨⟨rfl, tail⟩, pairs⟩ := hp
   constructor
   · rcases pairs with bad | pairs
     · exfalso
@@ -57,9 +62,10 @@ theorem encoded {w v : World} {d s : Buf} {r : Word}
       rw [signed_word (by omega), signed_word (by omega), Int.toNat_natCast, Int.toNat_natCast]
       exact beq_eq_false_iff_ne.mpr (apart j (by omega) i hi)
     intro i hi
-    specialize pairs i hi
-    rw [signed_word (by omega), signed_word (by omega), signed_word (by omega),
-      readVal, readVal, readVal] at pairs
+    specialize pairs i (by simpa using hi)
+    have even : ((2 : Nat) : Int) * ↑i = ↑(2*i) := by omega
+    have odd : (↑(2*i) : Int) + ((1 : Nat) : Int) = ↑(2*i+1) := by omega
+    rw [even, odd, readVal, readVal, seqVal hi] at pairs
     exact pairs
   · intro i hi ge
     specialize tail i hi
@@ -227,8 +233,7 @@ theorem preSafe (w : World) (d s : Buf) : safe (program.spec.pre w (d,s,())) := 
     element, lift2, true_and, and_true, size_signed, decide_eq_true_eq, val36,
     Int.ofNat_eq_coe, Int.toNat_natCast]
   have := fits s
-  refine ⟨fun _ => trivial, fun h => ⟨by omega, fun i hi => ⟨by omega, ?_⟩⟩⟩
-  intro j hj
+  refine ⟨fun _ => trivial, fun _ i hi j hj => ?_⟩
   rw [signed_word (by omega), signed_word (by omega)]
   omega
 
@@ -248,15 +253,15 @@ theorem start (hw : w.valid) (h : program.spec.borrow w (d,s,()))
 def offset (i : Nat) := 2*i + (if i < 4 then 0 else if i < 6 then 1 else if i < 8 then 2 else if i < 10 then 3 else 4)
 
 theorem position {i : Nat} (hi : i < 16) :
-    eval («pure.offset» (word i)) = word (offset i) ∧ offset i + 1 < 36 ∧
+    eval («def.offset» (word i)) = word (offset i) ∧ offset i + 1 < 36 ∧
     slot (offset i) = some (i,true) ∧ slot (offset i + 1) = some (i,false) := by
-  have h : ∀ i, i < 16 → eval («pure.offset» (word i)) = word (offset i) ∧
+  have h : ∀ i, i < 16 → eval («def.offset» (word i)) = word (offset i) ∧
       offset i + 1 < 36 ∧ slot (offset i) = some (i,true) ∧
       slot (offset i + 1) = some (i,false) := by decide +kernel
   exact h i hi
 
-theorem lowerSafe (x : Byte) : safe («pure.lower» x) := by simp [«pure.lower», safe]
-theorem offsetSafe (x : Word) : safe («pure.offset» x) := by simp [«pure.offset», safe]
+theorem lowerSafe (x : Byte) : safe («def.lower» x) := by simp [«def.lower», safe]
+theorem offsetSafe (x : Word) : safe («def.offset» x) := by simp [«def.offset», safe]
 
 theorem snapshot {text : Bytes} {i : Nat} (hi : i < text.length) :
     safe (byteAt text (↑i)) ∧ eval (byteAt text (↑i)) = text[i] := by
@@ -268,9 +273,8 @@ theorem safeGet {s : Buf} {i : Nat} (hi : i < s.size) (pos : 0 < w.own (s.at i))
 set_option maxHeartbeats 1500000 in
 theorem finish (a : Input w d s) (st : Done w d s 36 v) :
     claim (program.spec.post w (d,s,()) () v) := by
-  simp only [program, claim_both, claimImpl, claimBind, claimIndices, claimPure, safe, eval, true_and,
-    Int.ofNat_eq_coe, Int.toNat_natCast, Int.natCast_nonneg, Nat.le_refl, decide_eq_true_eq,
-    beq_iff_eq, and_true, val36, val0]
+  simp only [program, «def.formatted», claim_both, claimImpl, claimBind, claimIndices, claimPure, safe, eval,
+    true_and, decide_eq_true_eq, beq_iff_eq, size_signed, val36, val0]
   have space := a.space
   have cap := d.fits.1
   have df := fits d
@@ -292,11 +296,11 @@ theorem finish (a : Input w d s) (st : Done w d s 36 v) :
     refine ⟨ok,eq.trans ?_⟩
     rw [← st.written i hi]
     simp [text, byteString, eval, get, loc]
-  refine ⟨⟨⟨⟨⟨⟨⟨⟨⟨sub,bytes⟩, congrArg word len⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩
-  · exact ⟨⟨⟨sub,bytes⟩,(atPos 8 (by decide)).1⟩,(atPos 8 (by decide)).2⟩
-  · exact ⟨⟨⟨sub,bytes⟩,(atPos 13 (by decide)).1⟩,(atPos 13 (by decide)).2⟩
-  · exact ⟨⟨⟨sub,bytes⟩,(atPos 18 (by decide)).1⟩,(atPos 18 (by decide)).2⟩
-  · exact ⟨⟨⟨sub,bytes⟩,(atPos 23 (by decide)).1⟩,(atPos 23 (by decide)).2⟩
+  refine ⟨⟨⟨sub, bytes⟩, ⟨⟨⟨⟨congrArg word len, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩
+  · exact atPos 8 (by decide)
+  · exact atPos 13 (by decide)
+  · exact atPos 18 (by decide)
+  · exact atPos 23 (by decide)
   · intro i hi
     obtain ⟨eq,ok,h₁,h₂⟩ := position (i := i) (by omega)
     obtain ⟨p,x⟩ := atPos (offset i) (by omega)
@@ -305,15 +309,16 @@ theorem finish (a : Input w d s) (st : Done w d s 36 v) :
     rw [expected,h₂] at y
     simp only [eq, nextWord, signed_word (n := i) (by omega),
       signed_word (n := offset i) (by omega), signed_word (n := offset i+1) (by omega), readVal]
-    have readOK := safeGet hi (a.pos i hi)
-    exact ⟨⟨⟨⟨sub,bytes⟩,offsetSafe _,p⟩,⟨⟨readOK,by decide⟩,lowerSafe _⟩,x⟩,
-      ⟨⟨sub,bytes⟩,offsetSafe _,q⟩,⟨⟨readOK,by decide⟩,lowerSafe _⟩,y⟩
+    -- The source kept its value.
+    rw [sourceEq a st (by decide) hi]
+    have readOK := safeGet hi (st.frame.keeps_own a.valid (a.pos i hi))
+    exact ⟨⟨⟨offsetSafe _,p⟩,⟨⟨readOK,by decide⟩,lowerSafe _⟩,x⟩,
+      ⟨⟨offsetSafe _,trivial⟩,q⟩,⟨⟨readOK,by decide⟩,lowerSafe _⟩,y⟩
   · intro i hi
     rw [signed_word (by omega), readVal, readVal]
     intro ge
     have pos := (a.full i hi).1
     exact ⟨safeGet hi (st.frame.keeps_own a.valid pos),safeGet hi pos,st.tail i hi (by omega)⟩
-  · simp [claim, safe, eval]
 
 theorem canDash (a : Input w d s) (st : Done w d s k u) (hk : k < 36) :
     u.full (d.at k) :=

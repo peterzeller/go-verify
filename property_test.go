@@ -277,7 +277,7 @@ func Min(xs []int) int {
 	})
 	t.Run("higher-order premise", func(t *testing.T) {
 		dir := fixture(t, "higher")
-		edit(t, filepath.Join(dir, "example.goverify"), "requires len(xs)", "requires forall P pred(int) { all(xs, P) } requires len(xs)")
+		edit(t, filepath.Join(dir, "example.goverify"), "requires len(xs)", "requires forall P func(int) bool { all(xs, P) } requires len(xs)")
 		if run([]string{"test", "--func", "First", dir}) != inconclusive {
 			t.Fatal("skipped premise reported success")
 		}
@@ -321,8 +321,8 @@ func Insert(m map[string]int, key string) int {
     borrows write(m)
     requires m != nil
     ensures result == len(m)
-    ensures old(has(m, key)) implies result == old(len(m))
-    ensures !old(has(m, key)) implies result == old(len(m)) + 1
+    ensures old(key in m) implies result == old(len(m))
+    ensures !old(key in m) implies result == old(len(m)) + 1
 }`)
 		tr := testWorkers(t, dir, pkg, "Insert", true)
 		for _, key := range []string{"new", "existing"} {

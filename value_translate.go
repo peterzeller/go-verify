@@ -46,11 +46,10 @@ type valueBuilder struct {
 // Both contracts and executable code contain Go expressions. Only an
 // expression in a function body can consume local resources or call helpers.
 type expressionBuilder struct {
-	body       *valueBuilder
-	info       *types.Info
-	position   func(ast.Node) token.Position
-	intrinsics map[types.Object]string
-	imports    *externalScope
+	body     *valueBuilder
+	info     *types.Info
+	position func(ast.Node) token.Position
+	imports  *externalScope
 }
 
 func boolLiteral(b bool) ir.Value {
@@ -144,8 +143,11 @@ func (v *expressionBuilder) expression(e ast.Expr, env *valueEnv, seq *callSeque
 						}
 					}
 				}
-				if _, ok := o.(*types.Const); ok && body == nil {
-					return true // minInt or maxInt
+				if body == nil {
+					switch o.(type) {
+					case *types.Const, *types.TypeName:
+						return true // maxInt or a conversion such as Code(0)
+					}
 				}
 				if o == nil || o.Parent() != types.Universe {
 					v.reject(x, "expected portable literals")
@@ -307,32 +309,11 @@ func (v *expressionBuilder) expression(e ast.Expr, env *valueEnv, seq *callSeque
 		if b, ok := obj.(*types.Builtin); ok && b.Name() == "new" && body != nil {
 			return body.allocate(x, zero(guard.Expect[types.Pointer](guard.Underlying(t)).Elem()), seq)
 		}
-		if v.intrinsics[obj] == "has" {
-			if len(x.Args) != 1 {
-				fail(invalid, v.position(e), "has expects one map lookup")
-			}
-			a := sub(x.Args[0])
-			index, ok := a.Node.(ir.Access)
-			if !ok {
-				fail(invalid, v.position(e), "has expects a map")
-			}
-			if _, ok := guard.Underlying(index.X.Type).(*types.Map); !ok {
-				fail(invalid, v.position(e), "has expects a map")
-			}
-			index.Presence = true
-			node = index
-			break
-		}
 		args := make([]ir.Value, 0, len(x.Args))
 		for _, arg := range x.Args {
 			args = appendArgument(args, sub(arg))
 		}
-		if v.intrinsics[obj] == "sameBits" {
-			if len(args) != 2 || !types.Identical(args[0].Type, args[1].Type) || basicInfo(args[0].Type)&(types.IsFloat|types.IsComplex) == 0 {
-				fail(invalid, v.position(e), "sameBits expects matching float or complex arguments")
-			}
-			node = ir.ApplyBuiltin{Op: ir.SameBits, Args: args}
-		} else if v.info.Types[x.Fun].IsType() {
+		if v.info.Types[x.Fun].IsType() {
 			if len(args) == 1 && basicInfo(t)&types.IsString != 0 {
 				if sl, ok := args[0].Type.Underlying().(*types.Slice); ok && types.Identical(sl.Elem(), guard.Predeclared(types.Uint8)) {
 					node = ir.ApplyBuiltin{Op: ir.ByteString, Args: args}
@@ -344,10 +325,10 @@ func (v *expressionBuilder) expression(e ast.Expr, env *valueEnv, seq *callSeque
 			}
 			node = ir.ApplyBuiltin{Op: ir.Convert, Args: args}
 		} else if _, ok := obj.(*types.Builtin); ok {
-			op, ok := map[string]ir.Builtin{"len": ir.LengthOf, "cap": ir.CapacityOf, "real": ir.RealPart, "imag": ir.ImagPart, "complex": ir.ComplexOf}[id.Name]
-			if id.Name == "max" && len(args) == 2 && basicInfo(t)&types.IsInteger != 0 {
-				node = ir.ApplyBuiltin{Op: ir.Maximum, Args: args}
-			} else if ok {
+			op, known := map[string]ir.Builtin{"len": ir.LengthOf, "cap": ir.CapacityOf, "real": ir.RealPart, "imag": ir.ImagPart, "complex": ir.ComplexOf}[id.Name]
+			if extremum, ok := map[string]ir.Builtin{"max": ir.Maximum, "min": ir.Minimum}[id.Name]; ok && len(args) == 2 && basicInfo(t)&types.IsInteger != 0 {
+				node = ir.ApplyBuiltin{Op: extremum, Args: args}
+			} else if known {
 				node = ir.ApplyBuiltin{Op: op, Args: args}
 			}
 		}

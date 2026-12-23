@@ -51,7 +51,7 @@ func (s *source) resolveInvariants(sf *specFile) {
 			if f.Name() == "_" {
 				continue
 			}
-			l.locals[f.Name()] = ir.Value{Type: f.Type(), Node: ir.Select{X: input, Field: i}}
+			l.names[f.Name()] = ir.Value{Type: f.Type(), Node: ir.Select{X: input, Field: i}}
 		}
 		s.invariants[tn] = &resolvedInvariant{typ: named, pos: t.name.pos, text: t.text, pred: l.clauses(t.clauses)}
 	}

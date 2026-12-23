@@ -143,7 +143,7 @@ func TestHexContracts(t *testing.T) {
 	check("Decode", "ok", "", "aB00Ff", "00!0", "00F!", "00f", "00\xff")
 	edit(t, spec, "return 'a' + (n - 10)", "return 'A' + (n - 10)")
 	check("Encode", "failed", "\xab")
-	edit(t, spec, "isError(err, InvalidByteError, src[i+1])", "isError(err, InvalidByteError, src[i])")
+	edit(t, spec, "err == InvalidByteError(src[i+1])", "err == InvalidByteError(src[i])")
 	check("Decode", "failed", "00F!")
 }
 

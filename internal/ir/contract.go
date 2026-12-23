@@ -1,0 +1,368 @@
+package ir
+
+import (
+	"go/constant"
+	"go/token"
+	"go/types"
+	"slices"
+)
+
+// Contracts add a few types to those of Go. They are encoded as structs
+// with one reserved field, so that go/types compares them structurally. A
+// reserved name can't occur in Go source.
+
+// ContentsKind is a mathematical collection. A contents value needs no
+// permission and doesn't change when memory does.
+type ContentsKind uint8
+
+const (
+	Seq ContentsKind = iota
+	Set
+	Multiset
+	Dict
+)
+
+var contentsNames = [...]string{"seq", "set", "multiset", "dict"}
+
+func (k ContentsKind) String() string { return contentsNames[k] }
+
+// ContentsKindOf finds the kind with this name.
+func ContentsKindOf(name string) (ContentsKind, bool) {
+	for i, n := range contentsNames {
+		if n == name {
+			return ContentsKind(i), true
+		}
+	}
+	return 0, false
+}
+
+func reserved(name string, fields ...types.Type) types.Type {
+	var vars []*types.Var
+	for i, t := range fields {
+		label := "$" + name
+		if i > 0 {
+			label += "Value"
+		}
+		vars = append(vars, types.NewField(token.NoPos, nil, label, t, false))
+	}
+	return types.NewStruct(vars, nil)
+}
+
+// ContentsType is seq[elem], set[elem], multiset[elem] or dict[key]elem.
+// Key is only used for a dict.
+func ContentsType(kind ContentsKind, key, elem types.Type) types.Type {
+	if kind == Dict {
+		return reserved(kind.String(), key, elem)
+	}
+	return reserved(kind.String(), elem)
+}
+
+// Contents describes a contents type. Range is the type of its members:
+// the keys of a dict and the elements of the others. Elem is the type of
+// the value at an index.
+type Contents struct {
+	Kind        ContentsKind
+	Range, Elem types.Type
+}
+
+func ContentsOf(t types.Type) (Contents, bool) {
+	st, ok := t.(*types.Struct)
+	if !ok || st.NumFields() == 0 {
+		return Contents{}, false
+	}
+	first := st.Field(0)
+	name := first.Name()
+	if name[0] != '$' {
+		return Contents{}, false
+	}
+	kind, ok := ContentsKindOf(name[1:])
+	if !ok {
+		return Contents{}, false
+	}
+	c := Contents{Kind: kind, Range: first.Type(), Elem: first.Type()}
+	switch kind {
+	case Dict:
+		c.Elem = st.Field(1).Type()
+	case Multiset:
+		c.Elem = Integer()
+	}
+	return c, true
+}
+
+// Integer is the type of mathematical integers.
+func Integer() types.Type { return reserved("integer", types.Typ[types.Bool]) }
+
+func IsInteger(t types.Type) bool {
+	st, ok := t.(*types.Struct)
+	return ok && st.NumFields() == 1 && st.Field(0).Name() == "$integer"
+}
+
+// TypeString spells a contract type for diagnostics.
+func TypeString(t types.Type) string {
+	if t == nil {
+		return "no value"
+	}
+	if IsInteger(t) {
+		return "integer"
+	}
+	if c, ok := ContentsOf(t); ok {
+		if c.Kind == Dict {
+			return "dict[" + TypeString(c.Range) + "]" + TypeString(c.Elem)
+		}
+		return c.Kind.String() + "[" + TypeString(c.Range) + "]"
+	}
+	return types.TypeString(t, func(p *types.Package) string { return p.Name() })
+}
+
+// Old evaluates X in the memory of the function's entry.
+type Old struct{ X Value }
+
+// Bound is a variable of a quantifier, definition or function literal.
+type Bound Local
+
+// AnyFunction is a variable that ranges over all total functions.
+type AnyFunction Local
+
+// BoundVar declares a Bound or AnyFunction.
+type BoundVar struct {
+	ID   Local
+	Type types.Type
+}
+
+// A Definition is a named contract function. Its body is closed over the
+// parameters. It gets the current memory only if Reads is set.
+type Definition struct {
+	Name   string
+	Params []BoundVar
+	Body   Value
+	Reads  bool
+}
+
+type (
+	// FunctionOf uses a definition as a function value.
+	FunctionOf struct{ Def *Definition }
+	Lambda     struct {
+		Params []BoundVar
+		Body   Value
+	}
+	// Invoke applies a FunctionOf, Lambda, Bound or AnyFunction.
+	Invoke struct {
+		Fn   Value
+		Args []Value
+	}
+	Choice struct{ Test, Yes, No Value }
+)
+
+// SameElement compares the addresses of A[I] and B[J].
+type SameElement struct{ A, I, B, J Value }
+
+// A Domain is a collection that a quantifier or membership test ranges
+// over. X is a slice, string, map or contents value. Without X the domain
+// is a range if Low is set, and otherwise all values of Type.
+type Domain struct {
+	Type types.Type // of the members
+	X    *Value
+	// Count limits a slice to a prefix.
+	Count     *Value
+	Low, High *Value
+}
+
+type Quantifier struct {
+	Name   string
+	Pos    token.Position
+	All    bool
+	Var    BoundVar
+	Domain Domain
+	Body   Value
+}
+
+// Member tests X against a set, multiset or dict.
+type Member struct{ X, In Value }
+
+type (
+	// ContentsFrom reads the contents of a slice, string, map or seq.
+	ContentsFrom struct{ X Value }
+	// ContentsLit lists elements, or keys and values in turn for a dict.
+	ContentsLit struct{ Elems []Value }
+	// ContentsOp is +, -, &, == or <= on two values of the same type.
+	ContentsOp struct {
+		Op   token.Token
+		X, Y Value
+	}
+	ContentsSize  struct{ X Value }
+	ContentsAt    struct{ X, Index Value }
+	ContentsSlice struct {
+		X         Value
+		Low, High *Value
+	}
+	ContentsWith struct{ X, Index, Elem Value }
+)
+
+type Mathematical struct{ X Value }
+type MathBinary struct {
+	Op   token.Token
+	X, Y Value
+}
+type Number struct{ N constant.Value }
+type Frame struct{ Entry, Current Value }
+
+func (Old) valueNode()           {}
+func (Bound) valueNode()         {}
+func (AnyFunction) valueNode()   {}
+func (FunctionOf) valueNode()    {}
+func (Lambda) valueNode()        {}
+func (Invoke) valueNode()        {}
+func (Choice) valueNode()        {}
+func (SameElement) valueNode()   {}
+func (Quantifier) valueNode()    {}
+func (Member) valueNode()        {}
+func (ContentsFrom) valueNode()  {}
+func (ContentsLit) valueNode()   {}
+func (ContentsOp) valueNode()    {}
+func (ContentsSize) valueNode()  {}
+func (ContentsAt) valueNode()    {}
+func (ContentsSlice) valueNode() {}
+func (ContentsWith) valueNode()  {}
+func (Mathematical) valueNode()  {}
+func (MathBinary) valueNode()    {}
+func (Number) valueNode()        {}
+func (Frame) valueNode()         {}
+
+// Operands lists the direct subexpressions of a contract expression.
+func Operands(v Value) []Value {
+	opt := func(xs []Value, more ...*Value) []Value {
+		for _, x := range more {
+			if x != nil {
+				xs = append(xs, *x)
+			}
+		}
+		return xs
+	}
+	switch x := v.Node.(type) {
+	case Old:
+		return []Value{x.X}
+	case Lambda:
+		return []Value{x.Body}
+	case Invoke:
+		return append([]Value{x.Fn}, x.Args...)
+	case Choice:
+		return []Value{x.Test, x.Yes, x.No}
+	case SameElement:
+		return []Value{x.A, x.I, x.B, x.J}
+	case Quantifier:
+		return opt([]Value{x.Body}, x.Domain.X, x.Domain.Count, x.Domain.Low, x.Domain.High)
+	case Member:
+		return []Value{x.X, x.In}
+	case ContentsFrom:
+		return []Value{x.X}
+	case ContentsLit:
+		return x.Elems
+	case ContentsOp:
+		return []Value{x.X, x.Y}
+	case ContentsSize:
+		return []Value{x.X}
+	case ContentsAt:
+		return []Value{x.X, x.Index}
+	case ContentsSlice:
+		return opt([]Value{x.X}, x.Low, x.High)
+	case ContentsWith:
+		return []Value{x.X, x.Index, x.Elem}
+	case Mathematical:
+		return []Value{x.X}
+	case MathBinary:
+		return []Value{x.X, x.Y}
+	case ErrorValue:
+		return opt(nil, x.Payload)
+	case Unary:
+		return []Value{x.X}
+	case Binary:
+		return []Value{x.X, x.Y}
+	case Select:
+		return []Value{x.X}
+	case Record:
+		return x.Fields
+	case Access:
+		return []Value{x.X, x.Index}
+	case Reslice:
+		return opt([]Value{x.X, x.Low}, x.High)
+	case ApplyBuiltin:
+		return x.Args
+	case Deref:
+		return []Value{x.Root}
+	case Rebase:
+		return []Value{x.View}
+	}
+	return nil
+}
+
+// readsMemory reports whether v itself, apart from its operands, reads a
+// slice element, a map or the target of a pointer.
+func readsMemory(v Value) bool {
+	stored := func(x Value) bool {
+		if x.Type == nil {
+			return false
+		}
+		switch x.Type.Underlying().(type) {
+		case *types.Slice, *types.Map:
+			return true
+		}
+		return false
+	}
+	switch x := v.Node.(type) {
+	case Deref:
+		return true
+	case Access:
+		return stored(x.X)
+	case ApplyBuiltin:
+		if x.Op != LengthOf && x.Op != ByteString {
+			return false
+		}
+		_, slice := x.Args[0].Type.Underlying().(*types.Slice)
+		return stored(x.Args[0]) && (x.Op == ByteString || !slice)
+	case ContentsFrom:
+		return stored(x.X)
+	case Member:
+		return stored(x.In)
+	case Quantifier:
+		return x.Domain.X != nil && stored(*x.Domain.X)
+	case FunctionOf:
+		return x.Def.Reads
+	}
+	return false
+}
+
+// DependsOnMemory reports whether the value of a contract expression can
+// change when memory does. Reads below Old see a fixed state.
+func DependsOnMemory(v Value) bool {
+	if _, ok := v.Node.(Old); ok {
+		return false
+	}
+	return Contains(v, readsMemory)
+}
+
+// Executable reports whether the concrete Lean model can evaluate a
+// contract expression. Sets, multisets and dicts have no executable form.
+func Executable(v Value) bool {
+	if v.Type != nil {
+		if c, ok := ContentsOf(v.Type); ok && c.Kind != Seq {
+			return false
+		}
+	}
+	if fn, ok := v.Node.(FunctionOf); ok && !Executable(fn.Def.Body) {
+		return false
+	}
+	return !slices.ContainsFunc(Operands(v), func(x Value) bool { return !Executable(x) })
+}
+
+// Contains searches a contract expression for a node.
+func Contains(v Value, match func(Value) bool) bool {
+	if match(v) {
+		return true
+	}
+	for _, x := range Operands(v) {
+		if _, ok := x.Node.(Old); !ok && Contains(x, match) {
+			return true
+		}
+	}
+	return false
+}

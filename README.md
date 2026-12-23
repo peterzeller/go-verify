@@ -203,7 +203,7 @@ func MoveAll(points []Point, delta int32) {
 }
 ```
 
-Its [contract](examples/values/example.goverify) uses `forall i in indices(points)` to compare each final point with its entry value. See [the proof walkthrough](docs/implementation.md#follow-a-write-through-a-loop) and [current limits](docs/values.md).
+Its [contract](examples/values/example.goverify) uses `forall i in 0..len(points)` to compare each final point with its entry value. See [the proof walkthrough](docs/implementation.md#follow-a-write-through-a-loop) and [current limits](docs/values.md).
 
 ## Write a contract and proof
 

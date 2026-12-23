@@ -1,6 +1,6 @@
 package example
 
-pred all(xs []int, P pred(int)) {
+def all(xs []int, P func(int) bool) bool {
     return forall x in xs { P(x) }
 }
 
@@ -8,5 +8,5 @@ func First(xs []int) int {
     requires len(xs) > 0
     borrows read(xs)
     ensures result == xs[0]
-    ensures forall P pred(int) { all(xs, P) implies P(result) }
+    ensures forall P func(int) bool { all(xs, P) implies P(result) }
 }

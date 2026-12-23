@@ -1,6 +1,6 @@
 # A smaller contract language
 
-> **Status: approved in December 2026.** [Stage 1](#stages-) is implemented. [The reference](../docs/goverify.md) describes what works today. Choices marked ✔ were made by the user, who also agreed to the recommendations in [the last section](#agreed-recommendations).
+> **Status: approved in December 2026.** [Stages 1 and 2](#stages-) are implemented, except that definitions can't recurse yet. [The reference](../docs/goverify.md) describes what works today. Choices marked ✔ were made by the user, who also agreed to the recommendations in [the last section](#agreed-recommendations).
 
 A contract should say three things: what a function may touch, what must hold before it runs, and what holds afterwards. Today that takes about thirty constructs, many of which work only in certain places. This design uses four ideas that combine freely.
 

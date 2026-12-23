@@ -7,9 +7,9 @@ func assemble(tokens []lexeme, eof lexeme) []lexeme {
     requires eof.text == ""
     ensures len(result) == len(tokens) + 1
     ensures result[len(result)-1].text == ""
-    ensures forall i in indices(tokens) { result[i] == tokens[i] }
+    ensures forall i in 0..len(tokens) { result[i] == tokens[i] }
     loop 1 {
         invariant len(p.toks) == completed
-        invariant forall i in indices(p.toks) { p.toks[i] == tokens[i] }
+        invariant forall i in 0..len(p.toks) { p.toks[i] == tokens[i] }
     }
 }

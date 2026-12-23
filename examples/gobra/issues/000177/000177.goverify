@@ -2,7 +2,7 @@
 
 package pkg
 
-pure f_(p int, q int) bool {
+def f_(p int, q int) bool {
     return true
 }
 
@@ -16,5 +16,5 @@ func test(p int, s []int) {
 
 func assert1(s []int, p int) {
     borrows read(s)
-    requires forall i in indices(s) { f_(p + 1, s[i]) }
+    requires forall i in 0..len(s) { f_(p + 1, s[i]) }
 }

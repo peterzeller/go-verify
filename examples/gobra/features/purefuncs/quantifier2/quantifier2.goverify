@@ -2,7 +2,7 @@
 
 package pkg
 
-pure test_(a int) int {
+def test_(a int) int {
     return a + 1
 }
 

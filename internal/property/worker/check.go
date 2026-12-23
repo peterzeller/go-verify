@@ -4,21 +4,24 @@ package worker
 
 import (
 	"fmt"
+	"iter"
+	"maps"
 	"math"
 	"math/big"
 	"reflect"
+	"slices"
 )
 
 // These callbacks are provided by the test adapter in the client package.
 //
 //goverify:callback
-type gvCheck func(*gvTrace, []any, any, any) bool
+type gvCheck func(trace *gvTrace, inputs, final []any, out any) bool
 
 //goverify:callback
 type gvComparator[A, B any] func(A, B) bool
 
 //goverify:callback
-type gvPredicate[T any] func(int, T) bool
+type gvPredicate[T any] func(T) bool
 
 type gvClause struct {
 	index int
@@ -100,29 +103,65 @@ func gvComparison(t *gvTrace, x any, op string, y any, ok bool) bool {
 	return ok
 }
 
-func gvQuant[T any](t *gvTrace, pos, name string, all, indices bool, xs []T, n uint64, body gvPredicate[T]) bool {
-	if body == nil {
+// A gvDomain lists the values that a quantifier ranges over. Positions of
+// a collection are worth reporting.
+type gvDomain[T any] struct {
+	each       iter.Seq[T]
+	positional bool
+}
+
+func gvElements[T any](xs []T) gvDomain[T] { return gvDomain[T]{slices.Values(xs), true} }
+
+func gvPrefix[T any](xs []T, n uint64) gvDomain[T] {
+	if n > uint64(len(xs)) {
+		panic(gvProblem(fmt.Sprintf("prefix length %d exceeds length %d", n, len(xs))))
+	}
+	return gvElements(xs[:n])
+}
+
+func gvKeys[K comparable, V any](m map[K]V) gvDomain[K] { return gvDomain[K]{each: maps.Keys(m)} }
+
+type gvInt interface {
+	~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 | ~uintptr
+}
+
+func gvRange[T gvInt](lo, hi T) gvDomain[T] {
+	return gvDomain[T]{each: func(yield func(T) bool) {
+		for i := lo; i < hi && yield(i); i++ {
+		}
+	}}
+}
+
+func gvIntegers(lo, hi gvInteger) gvDomain[gvInteger] {
+	return gvDomain[gvInteger]{each: func(yield func(gvInteger) bool) {
+		for i := lo; i.Cmp(hi) < 0 && yield(i); i = new(big.Int).Add(i, big.NewInt(1)) {
+		}
+	}}
+}
+
+// gvQuant evaluates the body for every member, since each has to be
+// defined. It reports the first deciding one.
+func gvQuant[T any](t *gvTrace, pos, name string, all bool, domain gvDomain[T], body gvPredicate[T]) bool {
+	if body == nil || domain.each == nil {
 		panic(gvProblem("missing quantified predicate"))
 	}
 	t = gvRequireTrace(t)
-	limit := int(n)
-	if limit < 0 || limit > len(xs) || uint64(limit) != n {
-		panic(gvProblem(fmt.Sprintf("prefix length %d exceeds length %d", n, len(xs))))
-	}
 	matched := all
 	detail := ""
-	for i, v := range xs[:limit] {
+	n := 0
+	for v := range domain.each {
 		t.detail = ""
-		if body(i, v) != all && matched == all {
+		if body(v) != all && matched == all {
 			matched = !all
 			if all {
-				var val any = v
-				if indices {
-					val = i
+				where := ""
+				if domain.positional {
+					where = fmt.Sprintf(" at index %d", n)
 				}
-				detail = fmt.Sprintf("%s witness %s = %v at index %d. %s", pos, name, val, i, t.detail)
+				detail = fmt.Sprintf("%s witness %s = %v%s. %s", pos, name, v, where, t.detail)
 			}
 		}
+		n++
 	}
 	if !all && !matched {
 		detail = fmt.Sprintf("%s no witness for %s in %d positions", pos, name, n)
@@ -141,25 +180,23 @@ func gvHas[K comparable, V any](m map[K]V, k K) bool {
 	return ok
 }
 
-func gvSameBits(x, y any) bool {
-	a, b := reflect.ValueOf(x), reflect.ValueOf(y)
-	if a.Kind() != b.Kind() {
-		panic(gvProblem("mismatched sameBits arguments"))
+func gvError(x any) error {
+	err, _ := x.(error)
+	return err
+}
+
+func gvFloat64bits(x float64) uint64 { return math.Float64bits(x) }
+func gvFloat32bits(x float32) uint32 { return math.Float32bits(x) }
+
+// gvInteger is a mathematical integer.
+type gvInteger = *big.Int
+
+// gvWrap returns the low 64 bits in two's complement.
+func gvWrap(x gvInteger) uint64 {
+	if x == nil {
+		panic(gvProblem("missing mathematical operand"))
 	}
-	switch a.Kind() {
-	case reflect.Float32:
-		return math.Float32bits(float32(a.Float())) == math.Float32bits(float32(b.Float()))
-	case reflect.Float64:
-		return math.Float64bits(a.Float()) == math.Float64bits(b.Float())
-	case reflect.Complex64:
-		c, d := complex64(a.Complex()), complex64(b.Complex())
-		return math.Float32bits(real(c)) == math.Float32bits(real(d)) && math.Float32bits(imag(c)) == math.Float32bits(imag(d))
-	case reflect.Complex128:
-		c, d := a.Complex(), b.Complex()
-		return math.Float64bits(real(c)) == math.Float64bits(real(d)) && math.Float64bits(imag(c)) == math.Float64bits(imag(d))
-	default:
-		panic(gvProblem("expected floats or complex values"))
-	}
+	return new(big.Int).And(x, new(big.Int).SetUint64(math.MaxUint64)).Uint64()
 }
 
 func gvBig(x any) *big.Int {

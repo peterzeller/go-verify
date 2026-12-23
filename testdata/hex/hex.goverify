@@ -1,67 +1,65 @@
 package hex
 
 // ASCII arithmetic, independent of the two lookup tables in hex.go.
-pure lower(n byte) byte {
+def lower(n byte) byte {
     if n < 10 { return '0' + n }
     return 'a' + (n - 10)
 }
 
-pure digit(c byte) byte {
+def digit(c byte) byte {
     if '0' <= c && c <= '9' { return c - '0' }
     if 'A' <= c && c <= 'F' { return c - 'A' + 10 }
     if 'a' <= c && c <= 'f' { return c - 'a' + 10 }
     return 255
 }
 
-pred validHex(src []byte) {
+def validHex(src seq[byte]) bool {
     return len(src) % 2 == 0 && forall c in src { digit(c) < 16 }
 }
 
 // Only earlier writes can interfere with the next read. In-place decoding
 // satisfies this condition. Safety and suffix preservation need no separation.
-pred encodeOrder(dst, src []byte) {
-    return forall k in indices(src) {
-        forall i in indices(dst[:2*k]) { !sameSlot(dst, i, src, k) }
+def encodeOrder(dst, src []byte) bool {
+    return forall k in 0..len(src) {
+        forall i in 0..2*k { &dst[i] != &src[k] }
     }
 }
 
-pred decodeOrder(dst, src []byte) {
-    return forall k in indices(src) {
-        forall i in indices(dst[:k/2]) { !sameSlot(dst, i, src, k) }
+def decodeOrder(dst, src []byte) bool {
+    return forall k in 0..len(src) {
+        forall i in 0..k/2 { &dst[i] != &src[k] }
     }
 }
 
-pred unchangedTail(before, after []byte, n int) {
-    return forall i in indices(after) { i >= n implies after[i] == before[i] }
-}
-
-pred encoded(dst, src []byte) {
-    return forall i in indices(src) {
+// The output can overwrite the input, so these compare it with the
+// contents of the source on entry.
+def encoded(dst []byte, src seq[byte]) bool {
+    return forall i in 0..len(src) {
         dst[2*i] == lower(src[i] / 16) &&
         dst[2*i+1] == lower(src[i] % 16)
     }
 }
 
-pred decodedPair(hi, lo, out byte) {
+def decodedPair(hi, lo, out byte) bool {
     return digit(hi) < 16 && digit(lo) < 16 &&
         out == 16 * digit(hi) + digit(lo)
 }
 
-pred decodedPrefix(dst, src []byte, n int) {
-    return forall i in indices(dst[:n]) {
+def decodedPrefix(dst []byte, src seq[byte], n int) bool {
+    return forall i in 0..n {
         decodedPair(src[2*i], src[2*i+1], dst[i])
     }
 }
 
 // The first unconsumed character decides the error, even at odd length.
-pred stopped(src []byte, i int, err error) {
+def stopped(src seq[byte], i int, err error) bool {
     return (i == len(src) implies err == nil) &&
         (i < len(src) implies (
-            (digit(src[i]) >= 16 implies isError(err, InvalidByteError, src[i])) &&
+            (digit(src[i]) >= 16 implies err == InvalidByteError(src[i])) &&
             (digit(src[i]) < 16 implies (
-                (i+1 == len(src) implies isError(err, ErrLength)) &&
+                (i+1 == len(src) implies err == ErrLength) &&
                 (i+1 < len(src) implies digit(src[i+1]) >= 16 &&
-                    isError(err, InvalidByteError, src[i+1]))
+                    err == InvalidByteError(src[i+1]))
             ))
         ))
 }
@@ -71,8 +69,8 @@ func Encode(dst, src []byte) int {
     borrows read(src)
     requires integer(len(src)) * 2 <= len(dst)
     ensures result == len(src) * 2
-    ensures unchangedTail(old(dst), dst, result)
-    ensures encodeOrder(old(dst), src) implies encoded(dst, src)
+    ensures forall i in 0..len(dst) { i >= result implies dst[i] == old(dst[i]) }
+    ensures encodeOrder(dst, src) implies encoded(dst, old(seq(src)))
     loop 1 { invariant true }
 }
 
@@ -83,11 +81,11 @@ func Decode(dst, src []byte) (n int, err error) {
     requires len(src) / 2 <= len(dst)
     ensures 0 <= n && n <= len(src) / 2
     ensures err == nil implies n == len(src) / 2
-    ensures unchangedTail(old(dst), dst, n)
-    ensures decodeOrder(old(dst), src) implies (
-        decodedPrefix(dst, src, n) &&
-        stopped(src, 2*n, err) &&
-        (validHex(src) implies n == len(src) / 2 && err == nil)
+    ensures forall i in 0..len(dst) { i >= n implies dst[i] == old(dst[i]) }
+    ensures decodeOrder(dst, src) implies (
+        decodedPrefix(dst, old(seq(src)), n) &&
+        stopped(old(seq(src)), 2*n, err) &&
+        (validHex(old(seq(src))) implies n == len(src) / 2 && err == nil)
     )
     loop 1 {
         invariant true

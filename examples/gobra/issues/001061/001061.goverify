@@ -12,6 +12,6 @@ func appendOne(s []string, v string) []string {
 func myCopy(s []string) []string {
     borrows write(s)
     ensures len(result) == len(s)
-    ensures forall i in indices(result) { result[i] == s[i] }
+    ensures forall i in 0..len(result) { result[i] == s[i] }
     // gobra[permission]: ensures acc(result)
 }

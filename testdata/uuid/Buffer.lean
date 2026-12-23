@@ -34,8 +34,8 @@ theorem calleePre (hw : w.valid) (hs : Readable w s) (size : s.size = 16) :
   simp only [helper0, claim_both, claimBind, claimIndices, claimPure, eval, safe, lift2, element,
     val36, size, true_and, and_true, decide_eq_true_eq,
     Bool.not_eq_true', beq_eq_false_iff_ne, buf]
-  refine ⟨by decide,by decide, fun i hi => ⟨by decide, ?_⟩⟩
-  intro j hj
+  refine ⟨⟨by decide, by decide⟩, fun i hi j hj => ?_⟩
+  change i < 36 at hi
   change j < 16 at hj
   rw [signed_word (by omega),signed_word (by omega)]
   refine ⟨by omega, fun e => ?_⟩

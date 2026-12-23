@@ -53,7 +53,7 @@ Removing the implication leaves the upper bound unproved. Adding `requires len(t
 ## Binding and scope
 
 - A call uses a [linked proof](projects.md#verification-workspaces) if there is one, then an `extern func` in the caller's file, then the shipped contract. A call without any of them blocks translation.
-- Put each `import "path"` or `import alias "path"` in the caller's `.goverify` file. Each path must be a direct import of the Go package. Imports, opaque declarations, predicates and external contracts have file scope. The alias may differ from the one in Go.
+- Put each `import "path"` or `import alias "path"` in the caller's `.goverify` file. Each path must be a direct import of the Go package. Imports, opaque declarations, definitions and external contracts have file scope. The alias may differ from the one in Go.
 - Use `extern func pkg.Name(...)` for exported functions and `extern func (x *pkg.T) Name(...)` or `extern func (x pkg.T) Name(...)` for direct methods. Receiver, parameter and ordered result types must match Go exactly. Choose local parameter and result names in the external contract. Use ordinary [result names](goverify.md#result-names) for multiple outputs.
 - Qualified types such as `token.Token` and `token.Position` follow the [ordinary type rules](values.md). A directly selected exported constant such as `token.EOF` can be used in Go and contracts when its named integer type belongs to the same explicitly imported package. Its value comes from the selected build. General imported constant expressions and platform-dependent untyped constants remain unsupported.
 - Use `requires`, `ensures`, `borrows` and `returns`. State `returns write(r)` if the caller may [write through a returned pointer](values.md#returned-permissions). The assumption is that the object is new or was lent for writing. A contract without borrows grants no access to memory reached from the arguments. An empty contract still assumes safe termination and compliance with the permission and frame rules. Only used declarations become proof dependencies.
@@ -78,7 +78,7 @@ opaque Scanner {
     Remaining int
 }
 
-pred ready(s *Scanner) {
+def ready(s *Scanner) bool {
     return s != nil && s.Ready && 0 <= s.Remaining
 }
 

@@ -1,5 +1,7 @@
 package example
 
+import "math"
+
 func Enabled(active, disabled bool) bool {
     ensures result == (active && !disabled)
 }
@@ -67,18 +69,18 @@ func Offset(p uintptr, n uint32) uintptr {
 }
 
 func Scale32(x, y float32) float32 {
-    ensures sameBits(result, x * y)
+    ensures math.Float32bits(result) == math.Float32bits(x * y)
 }
 
 func Sum64(x, y float64) float64 {
-    ensures sameBits(result, x + y)
+    ensures math.Float64bits(result) == math.Float64bits(x + y)
 }
 
 func Imaginary(z complex64) float32 {
-    ensures sameBits(result, imag(z))
+    ensures math.Float32bits(result) == math.Float32bits(imag(z))
 }
 
 func MakeComplex(x, y float64) complex128 {
-    ensures sameBits(real(result), x)
-    ensures sameBits(imag(result), y)
+    ensures math.Float64bits(real(result)) == math.Float64bits(x)
+    ensures math.Float64bits(imag(result)) == math.Float64bits(y)
 }

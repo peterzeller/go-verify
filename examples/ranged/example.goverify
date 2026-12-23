@@ -1,6 +1,6 @@
 package example
 
-pred isMin(xs []int, m int) {
+def isMin(xs []int, m int) bool {
     return exists x in xs { x == m } &&
            forall x in xs { m <= x }
 }

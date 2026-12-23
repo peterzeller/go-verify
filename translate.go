@@ -61,7 +61,7 @@ func (s *source) signature(b *binding) *ir.Contract {
 			if _, ok := guard.Var(sig.Params(), access.Param).Type().Underlying().(*types.Slice); !ok {
 				fail(invalid, region.pos, "a borrow region requires a slice parameter")
 			}
-			view := guard.As[ir.Reslice](newLogic(s, b, false).atom(region, nil).Node)
+			view := guard.As[ir.Reslice](newLogic(s, b, false).value(region, nil).Node)
 			if !regionBound(view.Low) || view.High != nil && !regionBound(*view.High) {
 				fail(unsupported, region.pos, "borrow bounds require pure integer expressions over inputs, len and cap")
 			}
@@ -120,7 +120,7 @@ func regionBound(x ir.Value) bool {
 			_, input := arg.Node.(ir.Input)
 			_, slice := guard.Underlying(arg.Type).(*types.Slice)
 			return input && slice
-		case ir.Convert, ir.Maximum:
+		case ir.Convert, ir.Maximum, ir.Minimum:
 			for _, arg := range n.Args {
 				if !regionBound(arg) {
 					return false
@@ -143,16 +143,8 @@ func (d *declaration) eachRegion(p *ir.Contract, visit func(borrowPath, ir.Value
 func (s *source) attachContract(b *binding, p *ir.Contract) {
 	p.Pre = newLogic(s, b, false).clauses(b.d.requires)
 	b.d.eachRegion(p, func(_ borrowPath, check ir.Value) { p.Pre = conjoin(p.Pre, check) })
-	post := newLogic(s, b, true)
-	p.Post = post.clauses(b.d.ensures)
 	// The printer states result ownership over the entry and exit worlds.
-	if p.Writable() {
-		// The second component is the returned view. A Go parameter may
-		// itself be named "result" when no DSL signature is required.
-		current := project(ir.Value{Node: ir.Result{}}, 1, post.entry.Type)
-		frame := ir.Frame{Entry: post.entry, Current: current}
-		p.Post = conjoin(p.Post, boolNode(frame))
-	}
+	p.Post = newLogic(s, b, true).clauses(b.d.ensures)
 }
 
 func (s *source) translate(name string) artifact {

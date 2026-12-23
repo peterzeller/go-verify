@@ -2,6 +2,8 @@ package worker
 
 import (
 	"encoding/json"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -50,8 +52,8 @@ func TestWorkerWriteRegion(t *testing.T) {
 }
 
 func TestQuantifierLength(t *testing.T) {
-	body := func(i, v int) bool { return i == 0 && v == 1 }
-	if !gvQuant(&gvTrace{}, "", "x", true, false, []int{1}, 1, body) {
+	body := func(v int) bool { return v == 1 }
+	if !gvQuant(&gvTrace{}, "", "x", true, gvPrefix([]int{1}, 1), body) {
 		t.Fatal("valid prefix")
 	}
 	defer func() {
@@ -59,5 +61,29 @@ func TestQuantifierLength(t *testing.T) {
 			t.Fatalf("expected a prefix diagnostic, got %v", issue)
 		}
 	}()
-	gvQuant(&gvTrace{}, "", "x", true, false, []int{1}, ^uint64(0), body)
+	gvPrefix([]int{1}, ^uint64(0))
+}
+
+func TestContents(t *testing.T) {
+	a, b := gvBagOf([]int{1, 1, 2}), gvBagOf([]int{1, 2, 3})
+	if !gvBagLeq(gvBagAnd(a, b), a) || gvBagLeq(a, b) || gvBagSize(gvBagAdd(a, b)) != 6 || gvBagSub(a, b)[1] != 1 {
+		t.Error("multiset operations")
+	}
+	s, u := gvSetOf([]int{1, 2}), gvSetOf([]int{2, 3})
+	if len(gvSetAnd(s, u)) != 1 || len(gvSetAdd(s, u)) != 3 || !gvSetLeq(gvSetSub(s, u), s) || gvSetLeq(s, u) {
+		t.Error("set operations")
+	}
+}
+
+// A reference read on entry stands for the object of the target.
+func TestLiveReferences(t *testing.T) {
+	req := map[string]json.RawMessage{"xs": []byte(`{"Backing":[1,2,3],"Offset":1,"Len":1,"Cap":2}`)}
+	target := func(xs []int) { xs[0] = 9 }
+	_, values, inputs, _ := gvArguments(reflect.ValueOf(target), req, []string{"xs"}, 0)
+	target(values[0].Interface().([]int))
+	entry := inputs[0].([]int)
+	live := gvLiveSlice(entry)
+	if entry[0] != 2 || live[0] != 9 || cap(live) != 2 || !gvSameSlice(entry, live) || gvSameSlice(entry, slices.Clone(live)) {
+		t.Fatal(entry, live)
+	}
 }

@@ -13,7 +13,7 @@ theorem verified : TotalCorrect program := by
     rcases smaller1_ens1 with h | h
     · obtain ⟨j, hj, hv⟩ := loop1_inv3.2
       refine ⟨j, by omega, ?_⟩
-      rw [Frame.dec_held smaller1_frame loop1_valid (loop1_inv3.1.2.2 j hj) not_false, hv, h]
+      rw [Frame.dec_held smaller1_frame loop1_valid (loop1_inv3.1.2 j hj) not_false, hv, h]
     · refine ⟨_, Nat.lt_succ_self _, ?_⟩
       rw [Frame.dec_held smaller1_frame loop1_valid (by go_mem_access) not_false, h]
   -- The result is at most the old minimum and the new element.

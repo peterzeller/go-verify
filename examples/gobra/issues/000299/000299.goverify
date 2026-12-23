@@ -2,7 +2,7 @@
 
 package main
 
-pure foo1_(x int) int {
+def foo1_(x int) int {
     return x
 }
 
@@ -10,7 +10,7 @@ func foo1(x int) int {
     ensures result == foo1_(x)
 }
 
-pure foo2_(x int) int {
+def foo2_(x int) int {
     return x
 }
 
@@ -18,7 +18,7 @@ func foo2(x int) int {
     ensures result == foo2_(x)
 }
 
-pure foo3_(x int) int {
+def foo3_(x int) int {
     return x
 }
 
@@ -28,7 +28,7 @@ func foo3(x int) (y int) {
     ensures y == foo3_(x)
 }
 
-pure foo4_(x int) int {
+def foo4_(x int) int {
     return x
 }
 
@@ -38,7 +38,7 @@ func foo4(x int) (y int) {
     ensures y == foo4_(x)
 }
 
-pure foo5_(x int) int {
+def foo5_(x int) int {
     return x
 }
 
@@ -48,7 +48,7 @@ func foo5(x int) (y int) {
     ensures y == foo5_(x)
 }
 
-pure foo6_(x int) int {
+def foo6_(x int) int {
     return x
 }
 

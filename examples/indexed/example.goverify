@@ -1,11 +1,11 @@
 package example
 
-pred isMin(xs []int, m int) {
+def isMin(xs []int, m int) bool {
     return exists x in xs { x == m } &&
            forall x in xs { m <= x }
 }
 
-pred all(xs []int, P pred(int)) {
+def all(xs []int, P func(int) bool) bool {
     return forall x in xs { P(x) }
 }
 
@@ -13,7 +13,7 @@ func Min(xs []int) int {
     requires len(xs) > 0
     borrows read(xs)
     ensures isMin(xs, result)
-    ensures forall P pred(int) { all(xs, P) implies P(result) }
+    ensures forall P func(int) bool { all(xs, P) implies P(result) }
 
     loop 1 {
         invariant 1 <= i && i <= len(xs)

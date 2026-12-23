@@ -1,14 +1,14 @@
 # The `.goverify` language
 
-This reference describes the implemented verifier. For the design history see [property files](../specs/property-files.md).
+This reference describes the implemented verifier. The [language design](../specs/contract-language.md) explains the reasons behind it and the stages that are still to come. [Property files](../specs/property-files.md) is the original proposal.
 
-All supported types use one [execution model](implementation.md). A contract can combine loop invariants, predicates, helper calls and updates. See [types and updates](values.md) for the full list of basic types, struct fields, slice operations and map access.
+All supported types use one [execution model](implementation.md). A contract can combine loop invariants, definitions, helper calls and updates. See [types and updates](values.md) for the full list of basic types, struct fields, slice operations and map access.
 
 See [testing contracts](testing.md) to check executable properties on generated inputs while writing a specification.
 
 ## Start with a function
 
-For a function in `example.go`, write `example.goverify` beside it. The package, function, parameter names, parameter types and ordered result types must match. One file can contain several function contracts, pure functions and predicates. Only selected functions and their callees need contracts. With `--spec-dir DIR` the verifier looks exclusively in `DIR` for the same filename.
+For a function in `example.go`, write `example.goverify` beside it. The package, function, parameter names, parameter types and ordered result types must match. One file can contain several function contracts and [definitions](#definitions). Only selected functions and their callees need contracts. With `--spec-dir DIR` the verifier looks exclusively in `DIR` for the same filename.
 
 Use [project mode](projects.md) to discover all declared contracts under a directory. With `--safety`, missing specifications get an implicit contract for safety and termination. A written contract always takes precedence.
 
@@ -17,12 +17,11 @@ This is the [indexed minimum example](../examples/indexed/example.goverify).
 ```text
 package example
 
-pred isMin(xs []int, m int) {
-    return exists x in xs { x == m } &&
-           forall x in xs { m <= x }
+def isMin(xs []int, m int) bool {
+    return m in xs && forall x in xs { m <= x }
 }
 
-pred all(xs []int, P pred(int)) {
+def all(xs []int, P func(int) bool) bool {
     return forall x in xs { P(x) }
 }
 
@@ -30,7 +29,7 @@ func Min(xs []int) int {
     requires len(xs) > 0
     borrows read(xs)
     ensures isMin(xs, result)
-    ensures forall P pred(int) { all(xs, P) implies P(result) }
+    ensures forall P func(int) bool { all(xs, P) implies P(result) }
 
     loop 1 {
         invariant 1 <= i && i <= len(xs)
@@ -62,7 +61,7 @@ func (p *parser) eat(s string) bool spec safety {
 - Write `uses F.name` for a function and `uses T.M.name` for a method. For an explicitly [linked package](projects.md#verification-workspaces), use the import path, for example `uses "example.org/lib".F.name`.
 - One selection applies to every direct call of that helper in this caller contract. Another contract of the same caller can select a different theorem. There is no automatic refinement or combination of postconditions.
 - Without `uses`, a written caller requests the unnamed contract. If a helper has only named contracts, select one explicitly. Missing, duplicate, unused or conflicting selections are errors. A selected helper needs an accepted proof. Combining `uses` with `assumes` or `unreachable` for that helper is invalid.
-- Names are identifiers. The name `safety` also participates in [project safety checks](projects.md#choose-a-scope). A named contract and an unnamed one may coexist. Each name must be unique for its Go declaration. Pure definitions, predicates and extern contracts do not take spec names.
+- Names are identifiers. The name `safety` also participates in [project safety checks](projects.md#choose-a-scope). A named contract and an unnamed one may coexist. Each name must be unique for its Go declaration. Definitions and extern contracts do not take spec names.
 
 See [selecting specifications](projects.md#selecting-specifications) for commands, proof paths and coverage.
 
@@ -83,7 +82,7 @@ A single `borrows read(xs[:1])` requests just that region, even if the body read
 | `borrows read(xs[lo:hi])` | Supply a positive share at each backing slot in the half-open interval `[lo, hi)` relative to `xs`. |
 | `borrows write(xs[lo:hi])` | Supply full permission on that interval. Use `write(xs[:cap(xs)])` to include all spare slots. See [slice regions and aliases](values.md#slice-regions-and-aliases). |
 | `returns write(r)` | Give the caller full permission to the object of the pointer result `r`. The function proves that the object is new or belongs to its `borrows write` regions. It says nothing for a nil result, so add `ensures r != nil` where that holds. See [returned permissions](values.md#returned-permissions). |
-| `ensures p` | Prove `p` at each return. Parameters denote entry values except for a writable parameter, which denotes its final state. Refer to the result names declared in the contract or `result` for a single unnamed result. |
+| `ensures p` | Prove `p` at each return. Memory is read [as it is at the return](#state), and a parameter is the argument that was passed. Refer to the result names declared in the contract or `result` for a single unnamed result. |
 | `uses parser.pop.safety` | Check all calls to this helper against the selected [named specification](#named-specifications). |
 | `assumes smaller` | Permit a conditional proof under the matching contract of a directly called helper. |
 | `assumes ErrLength` | Allow returning the named package variable as a [stable non-nil error sentinel](values.md#error-results). The result remains conditional. |
@@ -201,15 +200,15 @@ Unlabeled `break` and `continue` target the innermost loop. Each path has its ow
 
 In `Find`, the assignment to `index` invalidates `index == -1` immediately before `break`. This is safe because execution never returns to the loop head. [Repeat](../examples/flow/flow.go) breaks out of its inner range while the outer range continues. Its contract checks the returned witness and failure sentinels. It makes no claim that failure proves all the values are distinct.
 
-### Write invariants
+### State in invariants
 
-In a writing function the writable parameter denotes the current snapshot at the loop head. Use `old` in a loop invariant or postcondition to refer to function entry. Quantifier variables remain bound to the same logical value inside `old`. Loop locals and `completed` did not exist on entry.
+An invariant reads memory as it is at the loop head, and `old(e)` is `e` on [function entry](#state). Loop locals and `completed` keep their current value inside `old`.
 
 The [MoveAll contract](../examples/values/example.goverify) specifies an update to every X coordinate while preserving every Y coordinate.
 
 ```text
 loop var i {
-    invariant forall j in indices(points) {
+    invariant forall j in 0..len(points) {
         (j < completed implies points[j].X == old(points[j].X) + delta) &&
         (j >= completed implies points[j].X == old(points[j].X)) &&
         points[j].Y == old(points[j].Y)
@@ -232,23 +231,93 @@ Each clause must be a boolean expression over the fields, with the same expressi
 
 **Status.** Invariants are parsed and type-checked, and the CLI lists them with `Invariant` even when `--func` selects just one function. They are not yet enforced or assumed by any proof. Under the [planned permission model](../specs/permissions-and-concurrency.md), the invariant holds whenever a value is folded: code in the declaring package unfolds it to update the fields and must re-establish it before folding again.
 
+## State
+
+**Memory is read as it is now, and `old(e)` is `e` on entry.** Reading memory means `*p`, `p.f`, `xs[i]`, `m[k]`, `len(m)`, the contents of a slice or map, and any definition that does one of these. A name by itself reads no memory.
+
+- "Now" is the entry in `requires`, the return in `ensures`, and the loop head in an invariant.
+- In `requires` and `ensures` a parameter is the argument that was passed, even if the body assigns to it.
+- Inside `old`, quantified names and loop variables keep their value. So `old(xs[i])` is the entry value at the current `i`.
+
+`old` around something that reads no memory would have no effect, so it is an error. For a pointer `p`, write `old(p.f)` rather than `old(p).f`.
+
 ## Expressions and types
+
+A contract expression is a Go expression without side effects, plus the additions below. Formulas are booleans, so they can be compared, passed on and returned: `ensures result == (x in xs)`.
 
 | Form | Meaning |
 | --- | --- |
-| `int` | Signed 64-bit Go integer, independent of host. Addition, subtraction and unary minus wrap. Comparisons are signed. |
+| `a implies b` | Implication |
+| `x in D` | `x` is an element of the [collection](#collections) `D` |
+| `forall x in D { p }`, `exists x in D { p }` | Quantify over a collection. On an empty one these yield true and false respectively. |
+| `forall x T { p }`, `exists x T { p }` | Quantify over all values of a type, including `integer` and function types such as `func(int) bool` |
+| `old(e)` | The value of `e` on entry |
 | `integer(x)` | `x` as an unbounded mathematical integer, using its signedness. Makes the [whole surrounding expression](#exact-arithmetic) exact. |
 | `minInt`, `maxInt` | The bounds of `int` |
-| `len(xs)`, `cap(xs)`, `max(a, b)` | Length of a slice, string or map, capacity of a slice and maximum of two integers |
-| `xs[i]` | Element access requiring a valid index and read permission |
-| `xs[:n]` | Logical prefix for element quantification, directly or through predicates. Prove `0 <= n && n <= len(xs)`. Ordinary two-index slicing follows [Go slice bounds](values.md#slices). |
-| `true`, `false` | Propositions |
-| `forall x in xs { p }`, `exists x in xs { p }` | Quantify over element values. On an empty sequence these yield true and false respectively. |
-| `forall i in indices(xs) { p }` | Quantify over all valid indices. Use `exists` for at least one such index. Reading `xs[i]` in the body needs permission. |
-| `forall P pred(T) { p }` | Quantify over every logical predicate on values of the specified type. Apply one with `P(x)`. |
-| `old(e)`, `has(m, k)`, `sameBits(a, b)` | An entry expression, map membership and bitwise equality of floating-point or complex values |
+| `seq(xs)`, `set(xs)`, `multiset(xs)`, `dict(m)` | The [contents](#contents) of a slice, string or map as a value |
+| `func(x int) bool { return p }` | A function, as an argument of a [definition](#definitions) |
 
-Integer literals use Go integer syntax. Arithmetic on two untyped constants is exact. A literal used as an `int` must fit. When `x` equals 9223372036854775807, `integer(x + 1)` is −9223372036854775808 while `integer(x) + 1` is 9223372036854775808. See the [overflow example](../examples/overflow).
+The Go part covers `int` and the other [basic types](values.md#basic-types), `len`, `cap`, `max`, conversions, selectors, indexing and slicing. An index must be valid and needs read permission. `int` is a signed 64-bit integer, independent of the host.
+
+### Collections
+
+`D` can be a slice, a string, a map, a range or one of the contents types. Its elements are
+
+| Collection | Elements |
+| --- | --- |
+| Slice, `seq` | The element values |
+| String | Its bytes, like `s[i]` and `len(s)`. Go's `range` over a string decodes characters instead. |
+| Map, `dict` | The keys |
+| `lo..hi` | The integers from `lo` up to but excluding `hi`, like the bounds of a Go slice. Only allowed after `in`. |
+| `set`, `multiset` | The members |
+
+Use `0..len(xs)` for the valid indices of a slice and `k in m` to test for a key. `in` binds like a comparison and `..` binds weaker than arithmetic, so `i in 0..n+1` works without parentheses.
+
+The bounds of a range are `int` values that wrap like any others. Write `0 <= i && i <= len(xs)` in a loop invariant rather than `i in 0..len(xs)+1`.
+
+### Contents
+
+The four contents types are values, like integers. They need no permission and don't change when memory does.
+
+```text
+func Swap(xs []int, i, j int) {
+    borrows write(xs)
+    requires i in 0..len(xs) && j in 0..len(xs)
+    ensures xs[i] == old(xs[j]) && xs[j] == old(xs[i])
+    ensures multiset(xs) == old(multiset(xs))
+}
+```
+
+| Type | Made from | Operations besides `len`, `in`, `==` and quantifiers |
+| --- | --- | --- |
+| `seq[T]` | A slice or string | `a + b`, `s[i]`, `s[lo:hi]`, `s.with(i, v)` |
+| `set[T]` | A slice, string or the keys of a map | `a + b`, `a - b`, `a & b`, `a <= b` |
+| `multiset[T]` | A slice or string | `a + b`, `a - b`, `a & b`, `a <= b`, `b[x]` for how often `x` occurs |
+| `dict[K, V]` | A map | `d[k]`, `d.with(k, v)` |
+
+- `+` joins sequences, unites sets and adds multisets. `&` is the intersection and `<=` means subset.
+- `with` yields the sequence or dict with one entry replaced. A sequence index must be valid.
+- Reading a missing key of a dict yields the zero value, as in Go.
+- Literals look like Go's: `seq[int]{1, 2}`, `dict[string, int]{"a": 1}`.
+- `len` is an `integer`, because joined sequences can be longer than any slice.
+- The types are available in contracts only. Element types must be types for which `==` identifies equal values, so floating-point elements are only allowed in `seq` and as the values of a `dict`, and those can't be compared with `==`.
+
+The [contents examples](../examples/contents) have a proved function for each type.
+
+### Equality
+
+`==` compares values, as in Go.
+
+| Type | What `==` compares |
+| --- | --- |
+| Pointer | The address |
+| Slice | Address, length and capacity, because that is what a slice variable holds. Go itself only allows comparing with `nil`. |
+| Contents types | The contents. Use `seq(xs) == seq(ys)` for slices. |
+| `&xs[i] == &ys[j]` | Whether two elements are the same memory. The indices must be valid. This reads no element. |
+| `error` | The kind of error and its payload, as in `err == InvalidByteError(c)` or `err == ErrLength`. The type must be a named integer that implements `error`, and the variable an [assumed sentinel](values.md#error-results). |
+| Floating-point and complex | As in Go, so NaN differs from itself. For the bit pattern compare `math.Float64bits(x)`, or `math.Float32bits(x)` for a `float32`. |
+
+Maps and functions can't be compared.
 
 ### Exact arithmetic
 
@@ -260,9 +329,9 @@ requires integer(len(a)) + len(b) <= maxInt
 
 The operands of nested `+`, `-`, `*`, `/` and `%` and of a comparison belong to one expression, with or without parentheses. If one of them is `integer(x)`, all are widened before the arithmetic. A call, an index or a conversion starts an expression of its own. So `integer(a + b)` widens the wrapped sum, and `integer(a) + b` is the exact sum. `/` and `%` truncate toward zero as in Go and need a nonzero divisor.
 
-`integer(x)` is allowed in arithmetic, comparisons and `decreases`. It isn't a Go value, so it can't be an index or an argument.
+`integer(x)` is allowed in arithmetic, comparisons and `decreases`. It isn't a Go value, so it can't be an index. A definition can have parameters and results of type `integer`.
 
-`make` and `append` occur in Go bodies only. In a postcondition for `return append(xs, x)`, `xs` describes the caller’s final view, `old(xs[i])` the entry value at index `i` and `result` the returned slice. The [buffer examples](../examples/allocation/buffer.goverify) show how to state prefix preservation and zero initialization.
+`make` and `append` occur in Go bodies only. In a postcondition for `return append(xs, x)`, `xs[i]` is the final value of the caller's slice, `old(xs[i])` the entry value and `result` the returned slice. The [buffer examples](../examples/allocation/buffer.goverify) show how to state prefix preservation and zero initialization.
 
 Operators from strongest to weakest follow the table below. Binary operators associate to the left, except `implies`: `a implies b implies c` means `a implies (b implies c)`.
 
@@ -272,78 +341,58 @@ Operators from strongest to weakest follow the table below. Binary operators ass
 | Unary | `!`, `-`, `^` |
 | Multiplicative | `*`, `/`, `%`, `&`, `&^` |
 | Additive | `+`, `-`, `\|`, `^` |
-| Numeric comparison | `==`, `!=`, `<`, `<=`, `>`, `>=` |
+| Range | `lo..hi` |
+| Comparison | `==`, `!=`, `<`, `<=`, `>`, `>=`, `in` |
 | Conjunction | `&&` |
 | Disjunction | `\|\|` |
 | Implication | `implies` |
 
 For definedness, conjunction and implication guard the right operand by the left. Disjunction guards it by the negation of the left. Quantifier bodies must be defined for every element, including existential quantifiers.
 
-## Pure functions
+## Definitions
 
-Use a `pure` declaration to compute a value inside a contract. It has typed
-scalar parameters, a scalar result and a mandatory final return. Each
-`if` tests a formula and returns from its block when true. The remaining
-branches run only when the guard is false.
+A `def` names a value or a formula. It has typed parameters, one result type and a mandatory final return. Each `if` before it returns from its block.
 
 ```text
-pure ratio(x, y int) int {
+def ratio(x, y int) int {
     if y == 0 { return 0 }
     return x / y
 }
-```
 
-For example, `ensures result == ratio(sum, count)` permits a zero count
-without dividing by zero. Arguments are evaluated once, including unused
-arguments. Each evaluated expression must be safe. Arithmetic has the
-usual Go width and signedness. The declarations are local to the file,
-can call one another and cannot recurse or capture caller variables.
-The verifier checks types when a contract uses the definition. It emits
-a shared Lean definition and can also evaluate it in the native Go worker.
-
-Use predicates over slices for sequence properties. For example, the
-[hex contracts](../testdata/hex/hex.goverify) describe each byte of a
-decoded prefix with a single bounded quantifier.
-
-```text
-pred decodedPrefix(dst, src []byte, n int) {
-    return forall i in indices(dst[:n]) {
-        decodedPair(src[2*i], src[2*i+1], dst[i])
-    }
+def all(xs []int, P func(int) bool) bool {
+    return forall x in xs { P(x) }
 }
 ```
 
-## Locations and error values
-
-- `sameSlot(xs, i, ys, j)` compares the backing locations of two visible
-  elements. It checks both `int` indices without reading the elements.
-  Use entry parameters whose underlying slice types are identical and have scalar elements. For a writable
-  parameter in a postcondition use `old(dst)`. Equal bytes alone say
-  nothing about whether two slots coincide.
-- `isError(err, Code, x)` matches the named integer error type `Code`
-  and its exact payload. Give `x` the underlying integer type. The type
-  must be declared in the Go package and implement `error`.
-- `isError(err, ErrLength)` matches the identity of an explicitly assumed
-  [package sentinel](values.md#error-results). An `error` result can be
-  passed to a predicate, tested against `nil`, or inspected with these
-  two forms. Neither calls a Go method.
-
-## Predicates and names
-
-A `pred` declaration has typed parameters and one `return` expression of proposition type. Definitions are file-local and nonrecursive. Expansion substitutes typed arguments into a fresh scope. An argument used as a predicate must be a bound `pred(T)` or a named predicate with exactly one parameter of the same type `T`.
+- `ensures result == ratio(sum, count)` permits a zero count without dividing by zero, because only the selected branch is evaluated. Arguments are evaluated once, including unused ones, and each must be safe.
+- Parameters can have any supported type, including slices, contents types, `integer` and functions. The result can be any of these except a function.
+- A definition that reads memory reads it as it is where the definition is used. So `old(all(xs, P))` is about the elements on entry.
+- For a function parameter, pass another definition, a quantified function, or a function literal. The literal can use names from around it:
 
 ```text
-pred positive(x int) { return x > 0 }
+requires all(xs, func(x int) bool { return x < limit })
 ```
 
-With `all` from the first example, `all(xs, positive)` means every entry is positive. Quantifiers bind names only inside the braces. Parameters may be grouped as in `a, b int`. For a predicate on structs, see [FirstPoint](../examples/values/example.goverify).
+- Definitions are local to the file. They can call one another but can't recurse yet.
+- The verifier emits a Lean definition for each, and the native worker can run them.
 
-```text
-pred allPoints(ps []Point, P pred(Point)) {
-    return forall p in ps { P(p) }
-}
-```
+With `ensures forall P func(int) bool { all(xs, P) implies P(result) }`, a function promises that any property shared by all elements also holds for its result. For a definition over structs see [FirstPoint](../examples/values/example.goverify). The [hex contracts](../testdata/hex/hex.goverify) combine several definitions over bytes and sequences.
 
-A function can now state `ensures forall P pred(Point) { allPoints(points, P) implies P(result) }`.
+Quantifiers bind names only inside the braces. Parameters may be grouped as in `a, b int`.
 
-The scanner accepts Go identifiers, whitespace and Go comments. Newlines can split expressions. Optional explicit semicolons separate clauses and declarations. The names `_`, `true`, `false`, `forall`, `exists` and `implies` are reserved. Keep `result` and `completed` free for their special scopes. The built-in names `len`, `cap`, `max`, `integer`, `minInt`, `maxInt`, `old`, `has`, `indices`, `sameBits`, `sameSlot` and `isError` cannot be redefined as predicates or pure functions.
+The scanner accepts Go identifiers, whitespace and Go comments. Newlines can split expressions. Optional explicit semicolons separate clauses and declarations. The names `_`, `true`, `false`, `forall`, `exists` and `implies` are reserved. Keep `result` and `completed` free for their special scopes. The built-in names `len`, `cap`, `max`, `integer`, `minInt`, `maxInt`, `old`, `seq`, `set`, `multiset` and `dict` cannot be redefined.
+
+### Replaced forms
+
+Earlier versions had more constructs. Using one is an error that names its replacement.
+
+| Earlier | Now |
+| --- | --- |
+| `pred p(x int) { … }`, `pure f(x int) int { … }` | `def p(x int) bool { … }`, `def f(x int) int { … }` |
+| `pred(int)` as a type | `func(int) bool` |
+| `indices(xs)` | `0..len(xs)` |
+| `has(m, k)` | `k in m` |
+| `sameSlot(xs, i, ys, j)` | `&xs[i] == &ys[j]` |
+| `isError(err, Code, x)`, `isError(err, ErrLength)` | `err == Code(x)`, `err == ErrLength` |
+| `sameBits(x, y)` | `math.Float64bits(x) == math.Float64bits(y)` |
+| `mathInt(x)` | `integer(x)` |

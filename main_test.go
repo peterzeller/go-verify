@@ -61,7 +61,7 @@ func TestTranslate(t *testing.T) {
 		{"indexed", "Min", "(Cmd.loop 0"},
 		{"ranged", "Min", "(rangeLoop"},
 		{"helper", "Min", "(Cmd.call "},
-		{"higher", "First", "(allPred "},
+		{"higher", "First", "(elements "},
 		{"overflow", "Next", "(BitVec.ofNat 64 9223372036854775808)"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -230,14 +230,14 @@ func TestInvalidPrograms(t *testing.T) {
 func TestAdditionalPredicates(t *testing.T) {
 	path := fixture(t, "higher")
 	file := filepath.Join(path, "example.goverify")
-	edit(t, file, "func First", "pred positive(v int) { return 0 < v }\nfunc First")
+	edit(t, file, "func First", "def positive(v int) bool { return 0 < v }\nfunc First")
 	edit(t, file, "requires len(xs) > 0", "requires len(xs) > 0 && all(xs, positive)")
 	m := load(path, "").translate("First").module()
-	if !strings.Contains(m, "(elements") || !strings.Contains(m, "(allPred") {
+	if !strings.Contains(m, "(elements") || !strings.Contains(m, "«def.positive»") {
 		t.Fatalf("missing higher order syntax: %s", m)
 	}
 	edit(t, file, "all(xs, positive)", "all(xs, 42)")
-	expect(t, invalid, "expected pred(int)", func() { load(path, "").translate("First") })
+	expect(t, invalid, "expected func(int) bool", func() { load(path, "").translate("First") })
 }
 
 func TestNestedSelectorAndIdentity(t *testing.T) {
