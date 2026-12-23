@@ -245,7 +245,7 @@ func TestNestedSelectorAndIdentity(t *testing.T) {
 	gofile := filepath.Join(path, "example.go")
 	spec := filepath.Join(path, "example.goverify")
 	edit(t, gofile, "if xs[i] < m", "for j := 0; j < i; j++ {}\n if xs[i] < m")
-	edit(t, spec, "loop 1 {", "loop 2 { invariant 0 <= j decreases mathInt(i) - mathInt(j) }\n loop 1 {")
+	edit(t, spec, "loop 1 {", "loop 2 { invariant 0 <= j decreases integer(i) - j }\n loop 1 {")
 	load(path, "").translate("Min")
 	edit(t, spec, "loop 2", "loop var i")
 	expect(t, invalid, "duplicate binding", func() { load(path, "").translate("Min") })

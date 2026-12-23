@@ -12,6 +12,6 @@ func contains(s []int, x int) (isContained bool, idx int) {
     loop 1 {
         invariant 0 <= i
         invariant i <= len(s)
-        decreases mathInt(len(s)) - mathInt(i)
+        decreases integer(len(s)) - i
     }
 }

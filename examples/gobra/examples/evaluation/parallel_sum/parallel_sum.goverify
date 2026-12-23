@@ -27,13 +27,13 @@ func ParallelSum(s []int) (res int) {
         invariant 0 <= i
         invariant i <= n
         invariant forall j in indices(seenSlice) { i <= j && j < n implies seenSlice[j] == 0 }
-        decreases mathInt(n) - mathInt(i)
+        decreases integer(n) - i
     }
     loop 2 {
         invariant 0 <= i
         invariant i <= n
         invariant forall j in indices(seenSlice) { j < n implies (j < i implies seenSlice[j] == s[j]) }
-        decreases mathInt(n) - mathInt(i)
+        decreases integer(n) - i
     }
     // gobra[recursive pure function]: ensures res == old(Sum(s))
     // gobra[permission]: w.Init()

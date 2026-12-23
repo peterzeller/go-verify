@@ -8,6 +8,6 @@ func test(x int, y int) (z int) {
     loop 1 {
         invariant z == i * y
         invariant i <= x
-        decreases mathInt(x) - mathInt(i)
+        decreases integer(x) - i
     }
 }

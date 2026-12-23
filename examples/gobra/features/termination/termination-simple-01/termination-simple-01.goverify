@@ -39,7 +39,7 @@ func sum(n int) (res int) {
     loop 1 {
         invariant i <= n + 1
         invariant res == (i - 1) * i / 2
-        decreases mathInt(n) - mathInt(i)
+        decreases integer(n) - i
     }
 }
 

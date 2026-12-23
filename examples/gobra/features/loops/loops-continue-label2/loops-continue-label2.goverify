@@ -7,19 +7,19 @@ func foo() {
         invariant 0 <= i
         invariant i <= 10
         invariant s == i
-        decreases 10 - mathInt(i)
+        decreases 10 - integer(i)
     }
     loop 2 {
         invariant 0 <= j
         invariant j <= 0
         invariant s == i
-        decreases 10 - mathInt(j)
+        decreases 10 - integer(j)
     }
     loop 3 {
         invariant 0 <= k
         invariant k <= 0
         invariant s == i
-        decreases 10 - mathInt(k)
+        decreases 10 - integer(k)
     }
 }
 

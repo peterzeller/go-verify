@@ -144,6 +144,9 @@ func (v *expressionBuilder) expression(e ast.Expr, env *valueEnv, seq *callSeque
 						}
 					}
 				}
+				if _, ok := o.(*types.Const); ok && body == nil {
+					return true // minInt or maxInt
+				}
 				if o == nil || o.Parent() != types.Universe {
 					v.reject(x, "expected portable literals")
 				}
@@ -395,6 +398,9 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env *valueEnv) ir.Cmd {
 		fail(unsupported, token.Position{}, "expected explicit return")
 	}
 	st, rest := stmts[0], stmts[1:]
+	if end, ok := st.(jump); ok {
+		return end.to(env)
+	}
 	next := func() ir.Cmd { return v.block(rest, env) }
 	switch x := st.(type) {
 	case *ast.ForStmt:
@@ -431,12 +437,14 @@ func (v *valueBuilder) block(stmts []ast.Stmt, env *valueEnv) ir.Cmd {
 			return v.block(slices.Concat([]ast.Stmt{nested}, rest), env)
 		}
 		return v.evaluate(x.Cond, env, true, func(cond ir.Value) ir.Cmd {
-			left := v.block(slices.Concat(guard.Ptr(x.Body).List, rest), env.clone())
-			right := rest
-			if x.Else != nil {
-				right = slices.Concat([]ast.Stmt{x.Else}, rest)
-			}
-			return ir.If{Test: cond, Then: left, Else: v.block(right, env.clone())}
+			return v.join(x, rest, env, func(rest []ast.Stmt) ir.Cmd {
+				left := v.block(slices.Concat(guard.Ptr(x.Body).List, rest), env.clone())
+				right := rest
+				if x.Else != nil {
+					right = slices.Concat([]ast.Stmt{x.Else}, rest)
+				}
+				return ir.If{Test: cond, Then: left, Else: v.block(right, env.clone())}
+			})
 		})
 	case *ast.DeclStmt:
 		return v.declaration(x, env, next)

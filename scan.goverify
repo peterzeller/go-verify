@@ -21,7 +21,7 @@ func scanTokens(sc *scanner.Scanner, f *token.File) parser {
     loop 1 {
         invariant ready(sc)
         invariant p.at == 0
-        invariant mathInt(len(p.toks)) + mathInt(sc.Remaining) < 16777216
+        invariant integer(len(p.toks)) + sc.Remaining < 16777216
         decreases sc.Remaining
     }
 }

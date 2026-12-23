@@ -114,7 +114,7 @@ func TestFlowProofs(t *testing.T) {
 		})
 	}
 	for _, tc := range []struct{ name, fn, from, to string }{
-		{"continue needs progress", "FirstPositive", "decreases mathInt(len(xs)) - mathInt(index)", "decreases 1"},
+		{"continue needs progress", "FirstPositive", "decreases integer(len(xs)) - index", "decreases 1"},
 		{"break needs exit proof", "Find", "ensures found implies 0 <= index", "ensures found implies 0 < index"},
 		{"wrong result order", "Swap", "x == old(p.Y)", "x == old(p.X)"},
 		{"missing second write", "Mark", "write(xs)", "write(xs[i:i+1])"},

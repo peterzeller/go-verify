@@ -3,8 +3,10 @@ package main
 import (
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
+	"math"
 
 	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
@@ -36,6 +38,9 @@ func (l *logic) context() *valueContract {
 	}
 	for name, pkg := range l.binding.spec.imports.packages {
 		c.pkg.Scope().Insert(types.NewPkgName(0, c.pkg, name, pkg))
+	}
+	for name, n := range map[string]int64{"minInt": math.MinInt64, "maxInt": math.MaxInt64} {
+		c.pkg.Scope().Insert(types.NewConst(0, c.pkg, name, guard.Predeclared(types.UntypedInt), constant.MakeInt64(n)))
 	}
 	if l.old {
 		entry := map[string]string{}
@@ -123,6 +128,12 @@ func (c *valueContract) contractAST(x *expr, old bool) ast.Expr {
 				fail(invalid, x.pos, "old expects one expression in a write invariant or postcondition")
 			}
 			return c.contractAST(x.arg(0), true)
+		}
+		switch x.text {
+		case "integer":
+			fail(invalid, x.pos, "integer is not a Go value; use it in arithmetic or a comparison")
+		case "mathInt":
+			fail(invalid, x.pos, "mathInt was replaced by integer, which makes the whole surrounding expression exact")
 		}
 		call := &ast.CallExpr{Fun: ast.NewIdent(x.text)}
 		if x.text == "has" {

@@ -242,18 +242,32 @@ func (l *logic) expand(d *declaration, x *expr) ir.Value {
 	return inner.formula(d.body)
 }
 
+// hasMath reports whether an operand of this arithmetic expression or
+// comparison is an integer(e). One such operand makes all of them exact.
+// Calls, indices and conversions start an expression of their own.
 func hasMath(x *expr) bool {
 	guard.Depth()
-	if x == nil {
+	switch {
+	case x == nil:
 		return false
-	}
-	if x.form == callExpr && x.text == "mathInt" {
-		return true
-	}
-	for _, a := range x.args {
-		if hasMath(a) {
-			return true
+	case x.form == callExpr:
+		return x.text == "integer"
+	case arithmeticExpr(x) || x.form == binaryExpr && precedence[x.tok] == 4:
+		for _, a := range x.args {
+			if hasMath(a) && (a.form == callExpr || arithmeticExpr(a)) {
+				return true
+			}
 		}
+	}
+	return false
+}
+
+func arithmeticExpr(x *expr) bool {
+	switch x.tok {
+	case token.ADD, token.SUB:
+		return x.form == unaryExpr || x.form == binaryExpr
+	case token.MUL, token.QUO, token.REM:
+		return x.form == binaryExpr
 	}
 	return false
 }
@@ -266,6 +280,9 @@ func (l *logic) measure(x *expr) ir.Value {
 }
 
 func (l *logic) toMath(x *expr) ir.Value {
+	if hasMath(x) {
+		return l.math(x)
+	}
 	a := l.atom(x, nil)
 	if basicInfo(a.Type)&types.IsInteger == 0 {
 		fail(invalid, x.pos, "expected integer")
@@ -273,18 +290,22 @@ func (l *logic) toMath(x *expr) ir.Value {
 	return ir.Value{Node: ir.Mathematical{X: a}}
 }
 
+// math translates an operand of an exact expression. Everything that isn't
+// arithmetic keeps its Go meaning and is widened afterwards.
 func (l *logic) math(x *expr) ir.Value {
 	guard.Depth()
 	switch {
-	case x.form == callExpr && x.text == "mathInt" && len(x.args) == 1:
+	case x.form == callExpr && x.text == "integer":
+		if len(x.args) != 1 {
+			fail(invalid, x.pos, "integer expects one argument")
+		}
 		return l.toMath(x.arg(0))
 	case x.form == literalExpr && x.tok == token.INT:
 		return ir.Value{Node: ir.Number{N: constant.MakeFromLiteral(x.text, x.tok, 0)}}
-	case x.form == unaryExpr && x.tok == token.SUB:
-		return ir.Value{Node: ir.MathBinary{Op: token.SUB, X: ir.Value{Node: ir.Number{N: constant.MakeInt64(0)}}, Y: l.math(x.arg(0))}}
-	case x.form == binaryExpr && (x.tok == token.ADD || x.tok == token.SUB || x.tok == token.MUL):
+	case x.form == unaryExpr && arithmeticExpr(x):
+		return ir.Value{Node: ir.MathBinary{Op: x.tok, X: ir.Value{Node: ir.Number{N: constant.MakeInt64(0)}}, Y: l.math(x.arg(0))}}
+	case arithmeticExpr(x):
 		return ir.Value{Node: ir.MathBinary{Op: x.tok, X: l.math(x.arg(0)), Y: l.math(x.arg(1))}}
 	}
-	fail(invalid, x.pos, "expected mathematical integer, convert with mathInt")
-	return ir.Value{}
+	return l.toMath(x)
 }

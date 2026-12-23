@@ -9,7 +9,7 @@ func sum(n int) (e int) {
         invariant 0 <= i
         invariant i <= n + 1
         invariant 2 * e == i * (i - 1)
-        decreases mathInt(n) - mathInt(i) + 1
+        decreases integer(n) - i + 1
     }
 }
 

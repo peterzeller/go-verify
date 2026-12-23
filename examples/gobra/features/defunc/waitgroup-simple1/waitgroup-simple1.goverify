@@ -9,7 +9,7 @@ func spawnThreads(n int) {
     loop 1 {
         invariant 0 <= i
         invariant i <= n
-        decreases mathInt(n) - mathInt(i)
+        decreases integer(n) - i
     }
     // gobra[permission]: wg.Init()
     // gobra[permission]: wg.GenerateTokenAndDebt(PredTrue{})

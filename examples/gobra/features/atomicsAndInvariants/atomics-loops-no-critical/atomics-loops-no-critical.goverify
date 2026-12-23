@@ -13,7 +13,7 @@ func plainLoop() (res int) {
         invariant 0 <= i
         invariant i <= 10
         invariant res >= i
-        decreases 10 - mathInt(i)
+        decreases 10 - integer(i)
     }
 }
 

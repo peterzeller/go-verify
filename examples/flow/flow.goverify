@@ -27,7 +27,7 @@ func FirstPositive(xs []int) (position int, ok bool) {
         invariant 0 <= index && index <= len(xs)
         invariant !found
         invariant forall x in xs[:index] { x <= 0 }
-        decreases mathInt(len(xs)) - mathInt(index)
+        decreases integer(len(xs)) - index
     }
 }
 

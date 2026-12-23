@@ -15,7 +15,7 @@ package pkg
 //     loop 2 {
 //         invariant 0 <= i
 //         invariant i <= len(s)
-//         decreases mathInt(len(s)) - mathInt(i)
+//         decreases integer(len(s)) - i
 //     }
 //     // gobra[permission]: requires acc(c.RecvChannel(), _)
 //     // gobra[predicate value]: requires c.RecvGivenPerm() == PredTrue{}
@@ -38,12 +38,12 @@ func SearchReplace(s []int, x int, y int) {
     ensures forall i in indices(s) { ((old(s[i]) == x) implies s[i] == y) && (!(old(s[i]) == x) implies s[i] == old(s[i])) }
     loop 1 {
         invariant true
-        decreases mathInt(workers) - mathInt(i)
+        decreases integer(workers) - i
     }
     loop 2 {
         invariant 0 <= offset
         invariant offset <= len(s)
-        decreases mathInt(len(s)) - mathInt(offset)
+        decreases integer(len(s)) - offset
     }
     // gobra[sequence]: s0 := toSeq(s)
     // gobra[predicate value]: pr := messagePerm{&wg,_,x,y}

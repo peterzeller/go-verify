@@ -194,7 +194,10 @@ func (p *parser) expression(minPrec int) *expr {
 			return x
 		}
 		p.pop()
-		x = &expr{lexeme: op, form: form, args: []*expr{x, p.expression(level + 1)}}
+		if form != implicationExpr {
+			level++
+		}
+		x = &expr{lexeme: op, form: form, args: []*expr{x, p.expression(level)}}
 	}
 }
 
@@ -369,7 +372,7 @@ func parseContracts(path string, data []byte) *specFile {
 			}
 		}
 		if (isPred || isPure) && slices.Contains([]string{
-			"len", "cap", "mathInt", "max", "old", "has", "indices", "sameBits", "sameSlot", "isError",
+			"len", "cap", "mathInt", "integer", "minInt", "maxInt", "max", "old", "has", "indices", "sameBits", "sameSlot", "isError",
 		}, d.name.text) {
 			fail(invalid, d.name.pos, "reserved builtin %s", d.name.text)
 		}

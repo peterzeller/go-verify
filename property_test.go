@@ -350,7 +350,7 @@ func Insert(m map[string]int, key string) int {
 	})
 	for _, test := range []struct{ name, from, to, issue string }{
 		{"invariant", "invariant 1 <= i && i <= len(xs)", "invariant i == 1", "invariant"},
-		{"measure", "decreases mathInt(len(xs)) - mathInt(i)", "decreases len(xs)", "decreases"},
+		{"measure", "decreases integer(len(xs)) - i", "decreases len(xs)", "decreases"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			pkg := fixture(t, "indexed")

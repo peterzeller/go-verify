@@ -578,6 +578,12 @@ func (p valuePrinter) value(e ir.Value) term {
 		if x.Op == token.EQL || x.Op == token.NEQ {
 			fn = "BEq.beq"
 		}
+		if x.Op == token.QUO || x.Op == token.REM {
+			// Go truncates toward zero and has no result for a zero divisor.
+			fn = map[token.Token]string{token.QUO: "Int.tdiv", token.REM: "Int.tmod"}[x.Op]
+			quotient := app("Expr.guard", app("Ne", b, atom("0")), app(fn, a, b))
+			return bindValue(p.value(x.X), a, bindValue(p.value(x.Y), b, quotient))
+		}
 		out := app(fn, a, b)
 		if cmp := comparison[x.Op]; cmp != "" {
 			out = app("decide", app(cmp, a, b))

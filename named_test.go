@@ -163,7 +163,7 @@ func Min(xs []int) int spec safety {
 	write(path, base+header+`
     loop 1 {
         invariant 1 <= i && i <= len(xs)
-        decreases mathInt(len(xs)) - mathInt(i) + 1
+        decreases integer(len(xs)) - i + 1
     }
 }`)
 	s := load(dir, "")
@@ -172,8 +172,8 @@ func Min(xs []int) int spec safety {
 	if len(safe.binding.d.loops[0].invariants) != 1 || len(full.binding.d.loops[0].invariants) != 2 {
 		t.Fatal("loop invariants crossed spec boundaries")
 	}
-	containsAll(t, strings.Join(safe.sites, "\n"), "mathInt(i) + 1")
-	if strings.Contains(strings.Join(full.sites, "\n"), "mathInt(i) + 1") {
+	containsAll(t, strings.Join(safe.sites, "\n"), "- i + 1")
+	if strings.Contains(strings.Join(full.sites, "\n"), "- i + 1") {
 		t.Fatal("functional contract used the safety measure")
 	}
 }

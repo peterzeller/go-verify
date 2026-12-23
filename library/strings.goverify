@@ -18,7 +18,7 @@ extern func Join(elems []string, sep string) string {
 // Repeat panics on a negative count and when the length overflows.
 extern func Repeat(s string, count int) string {
     requires count >= 0
-    requires mathInt(len(s)) * mathInt(count) <= 9223372036854775807
+    requires integer(len(s)) * count <= maxInt
 }
 
 extern func ReplaceAll(s, from, to string) string {}

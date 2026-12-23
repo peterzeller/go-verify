@@ -35,7 +35,7 @@ func Min(xs []int) int {
     loop 1 {
         invariant 1 <= i && i <= len(xs)
         invariant isMin(xs[:i], m)
-        decreases mathInt(len(xs)) - mathInt(i)
+        decreases integer(len(xs)) - i
     }
 }
 ```
@@ -237,7 +237,8 @@ Each clause must be a boolean expression over the fields, with the same expressi
 | Form | Meaning |
 | --- | --- |
 | `int` | Signed 64-bit Go integer, independent of host. Addition, subtraction and unary minus wrap. Comparisons are signed. |
-| `mathInt(x)` | Convert a machine integer to an unbounded mathematical integer using its signedness. Convert each machine operand explicitly when mixing variables. |
+| `integer(x)` | `x` as an unbounded mathematical integer, using its signedness. Makes the [whole surrounding expression](#exact-arithmetic) exact. |
+| `minInt`, `maxInt` | The bounds of `int` |
 | `len(xs)`, `cap(xs)`, `max(a, b)` | Length of a slice, string or map, capacity of a slice and maximum of two integers |
 | `xs[i]` | Element access requiring a valid index and read permission |
 | `xs[:n]` | Logical prefix for element quantification, directly or through predicates. Prove `0 <= n && n <= len(xs)`. Ordinary two-index slicing follows [Go slice bounds](values.md#slices). |
@@ -247,11 +248,23 @@ Each clause must be a boolean expression over the fields, with the same expressi
 | `forall P pred(T) { p }` | Quantify over every logical predicate on values of the specified type. Apply one with `P(x)`. |
 | `old(e)`, `has(m, k)`, `sameBits(a, b)` | An entry expression, map membership and bitwise equality of floating-point or complex values |
 
-Integer literals use Go integer syntax. Arithmetic on two untyped constants is exact. A literal used as an `int` must fit. When `x` equals 9223372036854775807, `mathInt(x + 1)` is −9223372036854775808 while `mathInt(x) + 1` is 9223372036854775808. See the [overflow example](../examples/overflow).
+Integer literals use Go integer syntax. Arithmetic on two untyped constants is exact. A literal used as an `int` must fit. When `x` equals 9223372036854775807, `integer(x + 1)` is −9223372036854775808 while `integer(x) + 1` is 9223372036854775808. See the [overflow example](../examples/overflow).
+
+### Exact arithmetic
+
+Arithmetic on Go integers wraps as in Go. One `integer(x)` makes the whole surrounding expression exact, on both sides of a comparison:
+
+```text
+requires integer(len(a)) + len(b) <= maxInt
+```
+
+The operands of nested `+`, `-`, `*`, `/` and `%` and of a comparison belong to one expression, with or without parentheses. If one of them is `integer(x)`, all are widened before the arithmetic. A call, an index or a conversion starts an expression of its own. So `integer(a + b)` widens the wrapped sum, and `integer(a) + b` is the exact sum. `/` and `%` truncate toward zero as in Go and need a nonzero divisor.
+
+`integer(x)` is allowed in arithmetic, comparisons and `decreases`. It isn't a Go value, so it can't be an index or an argument.
 
 `make` and `append` occur in Go bodies only. In a postcondition for `return append(xs, x)`, `xs` describes the caller’s final view, `old(xs[i])` the entry value at index `i` and `result` the returned slice. The [buffer examples](../examples/allocation/buffer.goverify) show how to state prefix preservation and zero initialization.
 
-Operators from strongest to weakest follow the table below. Binary operators associate to the left. Parenthesize nested implications to make the intended grouping explicit.
+Operators from strongest to weakest follow the table below. Binary operators associate to the left, except `implies`: `a implies b implies c` means `a implies (b implies c)`.
 
 | Level | Operators |
 | --- | --- |
@@ -333,4 +346,4 @@ pred allPoints(ps []Point, P pred(Point)) {
 
 A function can now state `ensures forall P pred(Point) { allPoints(points, P) implies P(result) }`.
 
-The scanner accepts Go identifiers, whitespace and Go comments. Newlines can split expressions. Optional explicit semicolons separate clauses and declarations. The names `_`, `true`, `false`, `forall`, `exists` and `implies` are reserved. Keep `result` and `completed` free for their special scopes. The built-in names `len`, `cap`, `max`, `mathInt`, `old`, `has`, `indices`, `sameBits`, `sameSlot` and `isError` cannot be redefined as predicates or pure functions.
+The scanner accepts Go identifiers, whitespace and Go comments. Newlines can split expressions. Optional explicit semicolons separate clauses and declarations. The names `_`, `true`, `false`, `forall`, `exists` and `implies` are reserved. Keep `result` and `completed` free for their special scopes. The built-in names `len`, `cap`, `max`, `integer`, `minInt`, `maxInt`, `old`, `has`, `indices`, `sameBits`, `sameSlot` and `isError` cannot be redefined as predicates or pure functions.

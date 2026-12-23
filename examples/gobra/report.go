@@ -71,6 +71,7 @@ var (
 	noContract = regexp.MustCompile(`(?m)^// gobra\[signature: ([^\]]+)\]: .*\n// func (?:\(\w+ (\*?)(\w+)\) )?(\w+)\(`)
 	position   = regexp.MustCompile(`\S+\.(?:go|goverify):\d+:\d+:?\s*`)
 	typeName   = regexp.MustCompile(regexp.QuoteMeta(module) + `/\S*\.`)
+	workDir    = regexp.MustCompile(`\S*/gobra-report-\d+/gobra/`) // the temporary copy differs in each run
 )
 
 type test struct {
@@ -335,6 +336,7 @@ func (t *test) evaluate(text string) error {
 		}
 		reason := strings.ReplaceAll(position.ReplaceAllString(strings.TrimSpace(m[3]), ""), "\t", " ")
 		reason = typeName.ReplaceAllString(reason, "")
+		reason = workDir.ReplaceAllString(reason, "")
 		if m[1] == "INVALID INPUT" && strings.HasSuffix(line, " no functions selected\n") {
 			continue // no contract at all
 		}
