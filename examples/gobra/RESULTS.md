@@ -148,7 +148,7 @@ Number of tests with at least one claim that the contract language cannot expres
 | [regressions/examples/tutorial-examples/external-interface/streamInterface/counterStream.gobra](examples/tutorial-examples/external-interface/streamInterface/counterStream) | unsupported | 0/1 | rejected client: unsupported value type stream; no translation: implementation proof, interface contract, predicate |
 | [regressions/examples/tutorial-examples/ghost-code.gobra](examples/tutorial-examples/ghost-code) | incomplete | 1/1 | no translation: ghost function |
 | [regressions/examples/tutorial-examples/interfaces.gobra](examples/tutorial-examples/interfaces) | unsupported | 1/3 | rejected client: unsupported value type stream (and 1 more); no translation: dynamic type, implementation proof, interface, interface contract, predicate |
-| [regressions/examples/tutorial-examples/multi-channel.gobra](examples/tutorial-examples/multi-channel) | unsupported | 0/5 | rejected simpleClient: no matching contract for MakeServer in /tmp/gobra-report-1074151019/gobra/examples/tutorial-examples/multi-channel/multi-channel.goverify (and 4 more); no translation: assume, channel, permission, pointer dereference, predicate value |
+| [regressions/examples/tutorial-examples/multi-channel.gobra](examples/tutorial-examples/multi-channel) | unsupported | 0/5 | rejected simpleClient: no matching contract for MakeServer in examples/tutorial-examples/multi-channel/multi-channel.goverify (and 4 more); no translation: assume, channel, permission, pointer dereference, predicate value |
 | [regressions/examples/tutorial-examples/mutex.gobra](examples/tutorial-examples/mutex) | unsupported | 0/2 | rejected safeInc: embedded or blank fields in sync.Mutex (and 1 more); no translation: permission, predicate value |
 | [regressions/examples/tutorial-examples/permissions.gobra](examples/tutorial-examples/permissions) | verified | 3/3 |  |
 | [regressions/examples/tutorial-examples/predicate.gobra](examples/tutorial-examples/predicate) | unsupported | 0/5 | rejected testPredFail: recursive data type node (and 4 more); no translation: permission, permission amount, predicate, recursive pure function |
@@ -168,9 +168,9 @@ Number of tests with at least one claim that the contract language cannot expres
 | [regressions/features/arrays/array-index-simple1.gobra](features/arrays/array-index-simple1) | unsupported | 0/6 | rejected test1: expected a local byte array of at most 1 GiB (and 5 more); no translation: array, quantifier |
 | [regressions/features/arrays/array-index-simple2.gobra](features/arrays/array-index-simple2) | unsupported | 0/4 | rejected test1: expected a local byte array of at most 1 GiB (and 3 more); no translation: array, quantifier |
 | [regressions/features/arrays/array-index-simple3.gobra](features/arrays/array-index-simple3) | unsupported | 0/4 | rejected test2: expected a local byte array of at most 1 GiB (and 3 more); no translation: array |
-| [regressions/features/arrays/array-index-simple4.gobra](features/arrays/array-index-simple4) | unsupported | 0/4 | rejected test2: no matching contract for test1 in /tmp/gobra-report-1074151019/gobra/features/arrays/array-index-simple4/array-index-simple4.goverify (and 3 more); no translation: array |
+| [regressions/features/arrays/array-index-simple4.gobra](features/arrays/array-index-simple4) | unsupported | 0/4 | rejected test2: no matching contract for test1 in features/arrays/array-index-simple4/array-index-simple4.goverify (and 3 more); no translation: array |
 | [regressions/features/arrays/array-index-simple5.gobra](features/arrays/array-index-simple5) | unsupported | 0/10 | rejected test1: no contract possible: array (and 9 more); no translation: array |
-| [regressions/features/arrays/array-index-simple6.gobra](features/arrays/array-index-simple6) | unsupported | 0/4 | rejected test2: no matching contract for test1 in /tmp/gobra-report-1074151019/gobra/features/arrays/array-index-simple6/array-index-simple6.goverify (and 3 more); no translation: array |
+| [regressions/features/arrays/array-index-simple6.gobra](features/arrays/array-index-simple6) | unsupported | 0/4 | rejected test2: no matching contract for test1 in features/arrays/array-index-simple6/array-index-simple6.goverify (and 3 more); no translation: array |
 | [regressions/features/arrays/array-index-simple7.gobra](features/arrays/array-index-simple7) | unsupported | 0/2 | rejected clear_addressable: no contract possible: array (and 1 more); no translation: array, quantifier |
 | [regressions/features/arrays/array-index-simple8.gobra](features/arrays/array-index-simple8) | unsupported | 0/2 | rejected test1: expected a local byte array of at most 1 GiB (and 1 more) |
 | [regressions/features/arrays/array-index-simple9.gobra](features/arrays/array-index-simple9) | unsupported | 0/8 | rejected test1: no contract possible: array (and 7 more); no translation: array |
@@ -252,7 +252,7 @@ Number of tests with at least one claim that the contract language cannot expres
 | [regressions/features/ghost_members/ghost-function.gobra](features/ghost_members/ghost-function) | verified | 2/2 |  |
 | [regressions/features/ghost_members/ghost-method-simple01.gobra](features/ghost_members/ghost-method-simple01) | verified | 6/6 |  |
 | [regressions/features/ghost_members/ghost-method.gobra](features/ghost_members/ghost-method) | verified | 2/2 |  |
-| [regressions/features/ghost_pointer/ghost-array-range-simple01.gobra](features/ghost_pointer/ghost-array-range-simple01) | unsupported | 0/5 | rejected GhostRangeOverGhostPts: no matching contract for GhostFunc in /tmp/gobra-report-1074151019/gobra/features/ghost_pointer/ghost-array-range-simple01/ghost-array-range-simple01.goverify (and 4 more); no translation: array, permission |
+| [regressions/features/ghost_pointer/ghost-array-range-simple01.gobra](features/ghost_pointer/ghost-array-range-simple01) | unsupported | 0/5 | rejected GhostRangeOverGhostPts: no matching contract for GhostFunc in features/ghost_pointer/ghost-array-range-simple01/ghost-array-range-simple01.goverify (and 4 more); no translation: array, permission |
 | [regressions/features/global_consts/global-const-10.gobra](features/global_consts/global-const-10) | nothing to prove | 0/0 |  |
 | [regressions/features/global_consts/global-const-4.gobra](features/global_consts/global-const-4) | unsupported | 0/1 | rejected client: expected portable literals |
 | [regressions/features/global_consts/global-const-5.gobra](features/global_consts/global-const-5) | verified | 1/1 |  |
@@ -518,7 +518,7 @@ Number of tests with at least one claim that the contract language cannot expres
 | [regressions/issues/000033-3.gobra](issues/000033-3) | verified | 3/3 |  |
 | [regressions/issues/000033-4.gobra](issues/000033-4) | incomplete | 3/3 | no translation: composite value |
 | [regressions/issues/000033-5.gobra](issues/000033-5) | incomplete | 3/3 | no translation: composite value |
-| [regressions/issues/000035.gobra](issues/000035) | unsupported | 0/1 | rejected main: no matching contract for foo in /tmp/gobra-report-1074151019/gobra/issues/000035/000035.goverify; no translation: anonymous struct, composite value |
+| [regressions/issues/000035.gobra](issues/000035) | unsupported | 0/1 | rejected main: no matching contract for foo in issues/000035/000035.goverify; no translation: anonymous struct, composite value |
 | [regressions/issues/000038.gobra](issues/000038) | verified | 2/2 |  |
 | [regressions/issues/000042-1.gobra](issues/000042-1) | unsupported | 0/1 | rejected client: embedded or blank fields in BarCell |
 | [regressions/issues/000042-2.gobra](issues/000042-2) | unsupported | 0/2 | rejected (*Base).IncPath: unsupported value type [3]uint8 (and 1 more) |
