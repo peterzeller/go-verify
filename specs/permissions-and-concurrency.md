@@ -86,7 +86,7 @@ explicit step in the saved proof instead of a `grind` fallback.
 
 ### Gap: permissions are not counted per contract
 
-*Recorded in December 2026 with the clause `returns write(r)`. A stricter model is probably the better design. It is not scheduled yet.*
+*Recorded in December 2026 with the clause `returns write(r)`. A stricter model is probably the better design. [The proposed contract language](contract-language.md#permissions) contains a design for it.*
 
 The ledger of `GV.Mem` holds one share per memory location. The running function holds the ledger, and variables hold nothing. A contract combines its access claims with ordinary conjunction. So `borrows write(p)` and `borrows write(q)` say that the location behind `p` is writable and that the location behind `q` is writable. Both stay true if `p == q`. Gobra uses a separating conjunction: `acc(p) && acc(q)` adds two full shares, and one location cannot have two, so `p != q` follows.
 
