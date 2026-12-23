@@ -248,16 +248,27 @@ func appendToken(tokens []lexeme, next lexeme) []lexeme {
 }
 ```
 
-**An overlap that is allowed.** A few functions, such as in-place hex decoding, accept slices that share memory. Their contracts get longer, which is the price of making separation the default.
+**Two slices that must not overlap.** `write(dst) && read(src)` already says so. Hex decoding therefore needs no condition about shared memory.
 
 ```text
-def outside(b *byte, xs []byte) bool {
-    return forall i in 0..len(xs) { b != &xs[i] }
-}
-
 func Decode(dst, src []byte) (n int, err error) {
+    requires len(src) / 2 <= len(dst)
+    borrows read(src) && write(dst[:len(src) / 2])
+    ensures n in 0..len(src)/2 + 1
+    ensures err == nil implies n == len(src) / 2
+    ensures decodedPrefix(dst, src, n) && stopped(src, 2*n, err)
+    ensures validHex(src) implies err == nil
+}
+```
+
+Two parts of [today's contract](../testdata/hex/hex.goverify) disappear: `decodeOrder`, which compares the addresses of `dst` and `src`, and `unchangedTail` for the bytes after `len(src) / 2`, which `Decode` can't write.
+
+The slices may still be separate parts of one array, since permissions belong to elements. Only a call that really overlaps, such as decoding in place with `Decode(buf, buf)`, is rejected. If someone needs that, it gets a second, named contract, and the usual one stays simple:
+
+```text
+func Decode(dst, src []byte) (n int, err error) spec inPlace {
+    requires dst == src
     borrows write(dst)
-    borrows forall k in 0..len(src) { outside(&src[k], dst) implies read(&src[k]) }
     …
 }
 ```
