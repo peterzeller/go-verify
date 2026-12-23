@@ -1,0 +1,11 @@
+// Ported from the Gobra test regressions/features/assign-such-that/assumes-cond.gobra.
+
+package assignsuchthatassumescond
+
+func f() {
+    // gobra-note[ghost parameter]: s set[int]
+    // gobra[set]: requires len(s) > 0
+    // gobra[assign such that]: var e int :| e elem s
+    // gobra[assign such that]: assert e elem s
+    // gobra[set]: assert s != set[int]{}
+}

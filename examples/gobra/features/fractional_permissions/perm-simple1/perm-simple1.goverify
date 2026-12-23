@@ -1,0 +1,65 @@
+// Ported from the Gobra test regressions/features/fractional_permissions/perm-simple1.gobra.
+
+package main
+
+// gobra-note[ghost function]: decreases pure func getPerm() perm { return 3/4 }
+
+func test1(i *int) {
+    borrows read(i)
+    requires i != nil
+}
+
+func test2(i *int) int {
+    borrows read(i)
+    requires i != nil
+    // gobra-note[ghost parameter]: p perm
+    // gobra[permission amount]: requires p > 0
+}
+
+func test3(i *int) int {
+    borrows read(i)
+    requires i != nil
+    // gobra-note[ghost parameter]: p perm
+    // gobra[permission amount]: requires p > 1 / 2
+}
+
+func test4(i *int, v int) {
+    borrows write(i)
+    requires i != nil
+    // gobra-note[ghost parameter]: p perm
+    // gobra[permission amount]: requires p == 1
+}
+
+func test5(i *int, v int) {
+    borrows write(i)
+    requires i != nil
+}
+
+func test6() {
+    // gobra[permission amount]: m1 := perm(1/2 + 1/2)
+    // gobra[permission amount]: assert m1 == writePerm
+    // gobra[permission amount]: m2 := perm(1/2) + perm(1/2)
+    // gobra[permission amount]: assert m2 == writePerm
+    // gobra[permission amount]: m3 := perm(1/2) + 1/2
+    // gobra[permission amount]: assert m3 == writePerm
+    // gobra[permission amount]: assert m4 == noPerm
+    // gobra[permission amount]: m5 perm = 1/2
+    // gobra[permission amount]: assert m5 + 1 / 2 == writePerm
+    // gobra[permission amount]: m6 := perm((1/2)/1)
+    // gobra[permission amount]: assert m6 == 0
+}
+
+func test7() {
+    // gobra[permission amount]: assert int8(1) / int8(1) == writePerm
+}
+
+func test8() {
+    // gobra[permission amount]: assert getPerm() == 3 / 4
+    // gobra[permission amount]: assert getPerm() != noPerm
+    // gobra[permission amount]: assert getPerm() != writePerm
+}
+
+func test9(i *int) {
+    borrows read(i)
+    requires i != nil
+}

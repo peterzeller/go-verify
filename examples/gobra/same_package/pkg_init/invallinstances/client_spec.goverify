@@ -1,0 +1,41 @@
+// Ported from the Gobra test same_package/pkg_init/invallinstances/client_spec.gobra.
+
+package invallinstances
+
+// gobra-note[predicate]: pred PkgInv() { acc(&ids) && acc(&allocs) && (forall c *Client :: { c elem allocs } c elem allocs ==> acc(&c.id, 1/2)) && (forall c *Client :: { c elem allocs } c elem allocs ==> c.id < ids) && (forall c1, c2 *Client :: { c1 elem allocs, c2 elem allocs } c1 elem allocs && c2 elem allocs && c1 != c2 ==> c1.id != c2.id) }
+// gobra[ghost function]: requires PkgInv() decreases pure func (c *Client) Allocated() bool { return unfolding PkgInv() in c elem allocs }
+// gobra-note[predicate]: pred (c *Client) Inv() { acc(&c.id, 1/2) && acc(&c.name) }
+
+func (c *Client) Id() int {
+    borrows read(c)
+    requires c != nil
+    ensures result == c.id
+}
+
+func TwoDiffInstancesHaveDiffIds(c1 *Client, c2 *Client) {
+    borrows write(c1)
+    borrows read(c2)
+    requires c1 != nil
+    requires c2 != nil
+    ensures c1.id != c2.id
+    // gobra[permission]: requires acc(&ids, 1 / 4)
+    // gobra[permission]: requires acc(&allocs, 1 / 4)
+    // gobra[permission]: requires forall c *Client :: c elem allocs ==> acc(&c.id, 1 / 2)
+    // gobra[second writable parameter]: borrows write(c2)
+    // gobra[quantifier]: requires forall c *Client :: c elem allocs ==> c.id < ids
+    // gobra[quantifier]: requires forall c1 *Client, c2 *Client :: c1 elem allocs && c2 elem allocs && c1 != c2 ==> c1.id != c2.id
+    // gobra[set]: requires c1.Allocated()
+    // gobra[set]: requires c2.Allocated()
+    // gobra[permission]: ensures acc(&ids, 1 / 4)
+    // gobra[permission]: ensures acc(&allocs, 1 / 4)
+    // gobra[permission]: ensures forall c *Client :: c elem allocs ==> acc(&c.id, 1 / 2)
+    // gobra[quantifier]: ensures forall c *Client :: c elem allocs ==> c.id < ids
+    // gobra[quantifier]: ensures forall c1 *Client, c2 *Client :: c1 elem allocs && c2 elem allocs && c1 != c2 ==> c1.id != c2.id
+    // gobra[set]: ensures c1.Allocated()
+    // gobra[set]: ensures c2.Allocated()
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

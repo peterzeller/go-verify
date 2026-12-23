@@ -1,0 +1,74 @@
+// Ported from the Gobra test regressions/features/hyper_properties/simple1.gobra.
+
+package mwe1
+
+// gobra[algebraic data type]: Action adt { RecvIO{int} SendIO{int} DeclassifyIO{int} }
+// gobra-note[ghost function]: decreases pure func (a Action) Input() int { return match a { case RecvIO{?m}: m case SendIO{_}: 0 case DeclassifyIO{_}: 0 } }
+// gobra-note[ghost function]: decreases pure func (a Action) Output() int { return match a { case RecvIO{_}: 0 case SendIO{?t}: t case DeclassifyIO{?t}: t } }
+// gobra[interface contract]: ghost decreases pure Classification(ghost Action) (ghost s Specification)
+// gobra-note[ghost function]: decreases pure func History() *Trace
+// gobra[algebraic data type]: Trace adt { Empty{} Snoc{Trace;Action} }
+// gobra[algebraic data type]: Specification adt { Spec{Observation;Observation} }
+// gobra[algebraic data type]: Observation adt { Value{int} None{} Some{Observation} Tuple{Observation;Observation} }
+// gobra[algebraic data type]: ObservationTrace adt { EmptyObs{} SnocObs{ InitObs ObservationTrace Observation } }
+// gobra-note[ghost function]: decreases pure func True() Observation { return None{} }
+// gobra-note[ghost function]: decreases pure func Low(v int) Observation { return Value{v} }
+// gobra-note[ghost function]: decreases pure func pre_(spec Specification) Observation { return match spec { case Spec{?p, _}: p } }
+// gobra-note[ghost function]: decreases pure func post_(spec Specification) Observation { return match spec { case Spec{_, ?q}: q } }
+// gobra-note[ghost function]: decreases len(trace) requires sig != nil pure func Pre(sig ClassificationSpec, trace Trace) ObservationTrace { return match trace { case Empty{}: EmptyObs{} case Snoc{?t, ?e}: SnocObs{Pre(sig, t), pre_(sig.Classification(e))} } }
+// gobra-note[ghost function]: decreases len(trace) requires sig != nil pure func Post(sig ClassificationSpec, trace Trace) ObservationTrace { return match trace { case Empty{}: EmptyObs{} case Snoc{?t, ?e}: SnocObs{Post(sig, t), post_(sig.Classification(e))} } }
+// gobra-note[ghost function]: decreases pure func (DefaultClassification) Classification(a Action) Specification { return match a { case DeclassifyIO{?t}: Spec{True(), Low(t)} case _: Spec{Low(a.Output()), Low(a.Input())} } }
+// gobra[interface contract]: ghost decreases pure Guard(state, ghost Action) bool
+// gobra[interface contract]: ghost decreases pure Update(state, ghost Action) state
+// gobra[domain]: Restriction domain { func Reaches(IODSpec, Trace, state) bool axiom { forall r IODSpec, t Trace, s state, a Action :: { Snoc{t, a}, Reaches(r, t, s) } Reaches(r, t, s) && r.Guard(s, a) ==> Reaches(r, Snoc{t, a}, r.Update(s, a)) } }
+// gobra-note[ghost function]: decreases pure func (MWE1) Guard(s state, a Action) bool { return match a { case DeclassifyIO{?t}: t == MAC(s.key, s.lastMsg) case _: true } }
+// gobra-note[ghost function]: decreases pure func (MWE1) Update(s state, a Action) state { return match a { case RecvIO{?m}: state { key: s.key, lastMsg: m } case _: s } }
+
+// Assumed: the Gobra test gives this function no checked body.
+func LowPost(sig ClassificationSpec) {
+    requires sig != nil
+    // gobra[permission]: requires acc(History(), 1 / 2)
+    // gobra[hyperproperty]: requires low(Pre(sig, * History()))
+    // gobra[permission]: ensures acc(History(), 1 / 2)
+    // gobra[hyperproperty]: ensures low(Post(sig, * History()))
+}
+
+// Assumed: the Gobra test gives this function no checked body.
+func Recv() (m int) {
+    // gobra[permission]: requires acc(History())
+    // gobra[permission]: ensures acc(History())
+    // gobra[algebraic data type]: ensures *History() == Snoc{old(*History()), RecvIO{m}}
+}
+
+// Assumed: the Gobra test gives this function no checked body.
+func Send(t int) {
+    // gobra[permission]: requires acc(History())
+    // gobra[permission]: ensures acc(History())
+    // gobra[algebraic data type]: ensures *History() == Snoc{old(*History()), SendIO{t}}
+}
+
+// Assumed: the Gobra test gives this function no checked body.
+func Declassify(t int) {
+    // gobra[permission]: requires acc(History())
+    // gobra[permission]: ensures acc(History())
+    // gobra[algebraic data type]: ensures *History() == Snoc{old(*History()), DeclassifyIO{t}}
+}
+
+// Assumed: the Gobra test gives this function no checked body.
+func MAC(arg1 int, arg2 int) int {}
+
+func authenticate(s *state) {
+    assumes Declassify
+    assumes LowPost
+    assumes MAC
+    assumes Recv
+    assumes Send
+    borrows write(s)
+    requires s != nil
+    // gobra[permission]: requires acc(History())
+    // gobra[hyperproperty]: requires low(Pre(DefaultClassification {}, * History()))
+    // gobra[algebraic data type]: requires Reaches(MWE1{}, *History(), *s)
+    // gobra[permission]: ensures acc(History())
+    // gobra[hyperproperty]: ensures low(Pre(DefaultClassification {}, * History()))
+    // gobra[algebraic data type]: ensures Reaches(MWE1{}, *History(), *s)
+}

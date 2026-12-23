@@ -1,0 +1,13 @@
+// Ported from the Gobra test regressions/features/import/function_import/main.gobra.
+// Go only lets other packages use exported names, so bar is capitalized here.
+
+package main
+
+import b "github.com/peterzeller/go-verify/examples/gobra/features/import/function_import/bar"
+
+func foo() {}
+
+func foo2() {}
+
+// This contract is checked in features/import/function_import/bar.
+extern func b.Bar() {}

@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/features/errors/error-simple3.gobra.
+// Go only lets other packages use exported names, so error is capitalized here.
+
+package pkg
+
+import b "github.com/peterzeller/go-verify/examples/gobra/features/errors/bar"
+
+func foo(e b.Error) int {
+    requires e != nil
+}

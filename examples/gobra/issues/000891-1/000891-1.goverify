@@ -1,0 +1,11 @@
+// Ported from the Gobra test regressions/issues/000891-1.gobra.
+
+package issue000891
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func test2(b [2]int) {
+//     // gobra[quantifier]: requires forall i int :: 0 <= i && i < 2 ==> low(b[i])
+//     // gobra[hyperproperty]: assert low(b[0])
+//     // gobra[hyperproperty]: assert low(b[1])
+//     // gobra[hyperproperty]: assert low(b)
+// }

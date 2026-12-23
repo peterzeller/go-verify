@@ -1,0 +1,12 @@
+// Ported from the Gobra test regressions/features/purefuncs/add_trivial.gobra.
+
+package pkg
+
+pure test_(a int, b int) int {
+    return a + b
+}
+
+func test(a int, b int) (res int) {
+    ensures res == a + b
+    ensures res == test_(a, b)
+}

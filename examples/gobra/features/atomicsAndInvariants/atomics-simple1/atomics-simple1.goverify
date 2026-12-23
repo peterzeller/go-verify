@@ -1,0 +1,47 @@
+// Ported from the Gobra test regressions/features/atomicsAndInvariants/atomics-simple1.gobra.
+
+package pkg
+
+// gobra-note[predicate]: pred Own(x *int) { acc(x) }
+
+// Assumed: the Gobra test gives this function no checked body.
+func CAS(x *int, oldv int, newv int) (b bool) {
+    borrows write(x)
+    requires x != nil
+    // gobra[pointer dereference]: ensures b ==> *x == newv
+    // gobra[pointer dereference]: ensures b ==> old(*x) == oldv
+    // gobra[pointer dereference]: ensures !b ==> *x == old(*x)
+    // gobra[pointer dereference]: ensures !b ==> old(*x) != oldv
+}
+
+// Assumed: the Gobra test gives this function no checked body.
+func Get(x *int) int {
+    borrows write(x)
+    requires x != nil
+}
+
+func tryCAS(x *int) {
+    assumes CAS
+    assumes Get
+    // gobra[permission]: requires Invariant(Own{x})
+    // gobra[invariant]: critical Own{x}
+}
+
+func callTryCAS() {
+    // gobra[invariant]: EstablishInvariant(Own{&x})
+}
+
+// Assumed: the Gobra test gives this function no checked body.
+func getRandomBool() bool {}
+
+func testLoops(x *int) {
+    assumes getRandomBool
+    loop 1 {
+        invariant true
+        decreases 0 // The Gobra test states no usable measure.
+    }
+    // gobra[permission]: requires Invariant(Own{x})
+    // gobra-note[permission]: invariant Invariant(Own{x})
+    // gobra[invariant]: critical Own{x}
+    // gobra[permission]: assert acc(x)
+}

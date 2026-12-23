@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/features/channels/channel-simple3.gobra.
+
+package pkg
+
+func uninitializedChannelIsNil() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

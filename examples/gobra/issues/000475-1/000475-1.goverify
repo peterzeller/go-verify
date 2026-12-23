@@ -1,0 +1,20 @@
+// Ported from the Gobra test regressions/issues/000475-1.gobra.
+
+package main
+
+func main() {}
+
+func (t *T) inc() {
+    borrows write(t)
+    requires t != nil
+    ensures t.i == old(t.i) + 1
+}
+
+func f(t T) {}
+
+func (t T) g() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

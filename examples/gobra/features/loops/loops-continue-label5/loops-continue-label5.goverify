@@ -1,0 +1,22 @@
+// Ported from the Gobra test regressions/features/loops/loops-continue-label5.gobra.
+
+package pkg
+
+func count_even(n int) (res int) {
+    loop 1 {
+        invariant true
+        decreases 10 - mathInt(i)
+    }
+    loop 2 {
+        invariant true
+        decreases 10 - mathInt(j)
+    }
+    loop 3 {
+        invariant true
+        decreases 10 - mathInt(k)
+    }
+    loop 4 {
+        invariant true
+        decreases 10 - mathInt(l)
+    }
+}

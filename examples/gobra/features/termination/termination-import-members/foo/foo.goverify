@@ -1,0 +1,16 @@
+// Ported from the Gobra test regressions/features/termination/termination-import-members/foo/foo.gobra.
+// Go only lets other packages use exported names, so pure_foo_function, pure_foo_method, foo_function, foo_method are capitalized here.
+
+package foo
+
+func Pure_foo_function() bool {
+    // gobra[recursive pure function]: pure body: return Pure_foo_function()
+}
+
+func (foo Foo) Pure_foo_method() bool {
+    // gobra[recursive pure function]: pure body: return foo.Pure_foo_method()
+}
+
+func Foo_function() bool {}
+
+func (foo Foo) Foo_method() bool {}

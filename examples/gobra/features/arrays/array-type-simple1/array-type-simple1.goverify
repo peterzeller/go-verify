@@ -1,0 +1,18 @@
+// Ported from the Gobra test regressions/features/arrays/array-type-simple1.gobra.
+
+package pkg
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func test1(a [12]int) {
+// }
+
+func test2() {}
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func test3(a [12]int) {
+// }
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func test4(a [2]int, b [2]int) {
+//     requires a == b
+// }

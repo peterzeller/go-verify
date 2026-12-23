@@ -1,0 +1,16 @@
+// Ported from the Gobra test regressions/features/errors/error-simple1.gobra.
+
+package pkg
+
+func main() {}
+
+func test() (res int, err error) {
+    ensures err == nil implies res == 42
+}
+
+func bar() error {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

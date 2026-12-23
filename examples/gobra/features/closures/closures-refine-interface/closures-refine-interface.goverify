@@ -1,0 +1,25 @@
+// Ported from the Gobra test regressions/features/closures/closures-refine-interface.gobra.
+
+package closureRefineInterface
+
+// gobra-note[interface contract]: decreases ensures r % 2 == 0 pure f(n int) (r int)
+// gobra-note[closure contract]: decreases ensures r >= 2*n && r % 2 == 0 pure spec more(n int) (r int)
+
+func (self S1) f(n int) int {
+    ensures result == 2 * n + 2 * self.x
+}
+
+func hof(i I1, a int) (r int) {
+    requires i != nil
+    // gobra[closure]: requires i.f implements more
+    // gobra[pure function]: ensures r == i.f(a) + 2
+}
+
+func main() {
+    // gobra[closure contract]: proof S1{10}.f implements more { return S1{10}.f(n) }
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

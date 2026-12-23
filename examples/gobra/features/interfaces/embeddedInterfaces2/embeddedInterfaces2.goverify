@@ -1,0 +1,18 @@
+// Ported from the Gobra test regressions/features/interfaces/embeddedInterfaces2.gobra.
+
+package pkg
+
+// gobra[interface contract]: pred FooMem()
+// gobra[interface contract]: preserves FooMem() preserves Mem() f()
+// gobra[interface contract]: pred Mem()
+// gobra[interface contract]: ensures res == 5 decreases pure g() (res int)
+// gobra[predicate]: pred (x test) Mem()
+// gobra[predicate]: pred (x test) FooMem()
+
+// Assumed: the Gobra test gives this function no checked body.
+func (x test) f() {}
+
+// Assumed: the Gobra test gives this function no checked body.
+func (x test) g() (res int) {
+    ensures res == 5
+}

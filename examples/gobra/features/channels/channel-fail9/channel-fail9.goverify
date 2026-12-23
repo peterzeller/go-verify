@@ -1,0 +1,20 @@
+// Ported from the Gobra test regressions/features/channels/channel-fail9.go.
+
+package pkg
+
+// gobra[interface contract]: ensures res.RecvChannel() && res.RecvGivenPerm()() getC() (res <-chan struct{})
+
+// Assumed: the Gobra test gives this function no checked body.
+// gobra[signature: channel]: a contract cannot name this function or one of its types yet.
+// func c() (res <-chan struct{}) {
+//     // gobra[permission]: ensures res.RecvChannel()
+//     // gobra[permission]: ensures res.RecvGivenPerm()()
+// }
+
+func test1() {
+    assumes c
+}
+
+func test2(t T) {
+    requires t != nil
+}

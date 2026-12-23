@@ -1,0 +1,14 @@
+// Ported from the Gobra test same_package/file_local_imports/predconstr_no_qualifier_interference/main2.gobra.
+
+package main
+
+// gobra-note[predicate]: pred (m Mutex) isZero() { m.state == 0 }
+
+func test2() {
+    // gobra[predicate]: fold q.isZero{}()
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

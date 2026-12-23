@@ -1,0 +1,27 @@
+// Ported from the Gobra test regressions/examples/tutorial-examples/quantified-permissions.gobra.
+
+package tutorial
+
+func addToSlice(s []int, n int) {
+    borrows write(s)
+    ensures forall k in indices(s) { s[k] == old(s[k]) + n }
+    loop 1 {
+        invariant 0 <= i
+        invariant i <= len(s)
+        invariant forall k in indices(s) { i <= k implies s[k] == old(s[k]) }
+        invariant forall k in indices(s) { k < i implies s[k] == old(s[k]) + n }
+        decreases mathInt(len(s)) - mathInt(i)
+    }
+}
+
+func addToSliceClient() {}
+
+func assert1(s []int) {
+    borrows read(s)
+    requires forall i in indices(s) { i < 10 implies s[i] == 0 }
+}
+
+func assert2(s []int) {
+    borrows read(s)
+    requires forall i in indices(s) { i < 10 implies s[i] == 10 }
+}

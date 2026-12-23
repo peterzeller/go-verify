@@ -1,0 +1,9 @@
+// Ported from the Gobra test regressions/issues/000621.gobra.
+
+package pkg
+
+func f(a *A) int {
+    borrows read(a)
+    requires a != nil
+    // gobra[array]: pure body: return let x := a.x in x[0]
+}

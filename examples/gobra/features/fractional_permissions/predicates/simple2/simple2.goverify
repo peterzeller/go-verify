@@ -1,0 +1,11 @@
+// Ported from the Gobra test regressions/features/fractional_permissions/predicates/simple2.gobra.
+
+package pkg
+
+// gobra-note[predicate]: pred myPred(x *int) { acc(x) && *x == 42 }
+
+func constPerm(x *int) {
+    borrows read(x)
+    requires x != nil
+    // gobra[pointer dereference]: requires *x == 42
+}

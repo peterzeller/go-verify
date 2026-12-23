@@ -1,0 +1,30 @@
+// Ported from the Gobra test regressions/features/sets/set-convert-simple1.gobra.
+
+package pkg
+
+func example1() {
+    // gobra-note[ghost parameter]: s set[int]
+    // gobra[set]: t := set(s)
+    // gobra[set]: assert s == t
+}
+
+func example2() {
+    // gobra-note[ghost parameter]: s set[int]
+    // gobra[set]: assert set(set(set(s))) == s
+}
+
+func example3() {
+    // gobra-note[ghost parameter]: s set[int]
+    // gobra-note[ghost parameter]: t set[int]
+    // gobra[set]: ensures set(s union t) == set(s) union set(t)
+}
+
+func example4(x int) {
+    // gobra-note[ghost parameter]: s set[int]
+    // gobra[set]: requires x elem s
+    // gobra[set]: ensures x elem set(s)
+}
+
+func example5() {
+    // gobra[set]: assert set(set[bool] { true, false}) == set[bool]{true, false}
+}

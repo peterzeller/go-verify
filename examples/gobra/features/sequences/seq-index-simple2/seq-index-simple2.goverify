@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/features/sequences/seq-index-simple2.gobra.
+
+package pkg
+
+func foo() {
+    // gobra-note[ghost parameter]: xs seq[int]
+    // gobra[sequence]: requires 0 < len(xs)
+    // gobra[sequence]: xs[0] = 12
+    // gobra[sequence]: assert xs[0] == 12
+}

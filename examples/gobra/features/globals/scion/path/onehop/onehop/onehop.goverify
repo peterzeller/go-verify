@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/features/globals/scion/path/onehop/onehop.go.
+
+package onehop
+
+func RegisterPath() {
+    // gobra[permission]: requires path.PkgInv()
+    // gobra[pure function]: requires path.RegisteredTypes().DoesNotContain(uint16(PathType))
+    // gobra[permission]: ensures path.PkgInv()
+    // gobra[pure function]: ensures path.RegisteredTypes().Contains(uint16(PathType))
+}

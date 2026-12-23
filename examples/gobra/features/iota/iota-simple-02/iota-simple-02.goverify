@@ -1,0 +1,12 @@
+// Ported from the Gobra test regressions/features/iota/iota-simple-02.gobra.
+
+package addr
+
+func (t HostAddrType) String() string {}
+
+func test() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

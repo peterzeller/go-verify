@@ -1,0 +1,24 @@
+// Ported from the Gobra test regressions/features/closures/closures-simple3-pure.gobra.
+
+package closuresSimple3Pure
+
+// gobra[closure contract]: requires p.inv() && a >= 0 ensures r >= 0 decreases pure spec pos(ghost p interface{pred inv();}, a int) (r int)
+// gobra-note[predicate]: pred (p proof1) inv() { acc(p.x, 1/2) && *p.x >= 0 }
+
+func main() {
+    // gobra[closure contract]: requires acc(&x) ensures m == x + n decreases pure for f
+    // gobra[closure contract]: proof c implements pos{p: proof1{&x}} { return unfolding proof1{&x}.inv() in (c(a) as f) }
+}
+
+// gobra[signature: function value]: a contract cannot name this function or one of its types yet.
+// func hof(c func(int) int, p interface{}) (r int) {
+//     // gobra[permission]: requires p.inv()
+//     // gobra[closure]: requires c implements pos { p}
+//     // gobra[pure function]: pure body: return c(42)
+//     // gobra[interface contract]: pred inv()
+// }
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

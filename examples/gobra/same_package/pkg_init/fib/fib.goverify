@@ -1,0 +1,34 @@
+// Ported from the Gobra test same_package/pkg_init/fib/fib.go.
+
+package fib
+
+// gobra[package invariant]: pkgInvariant StaticInv()
+
+// gobra[signature: init function]: a contract cannot name this function or one of its types yet.
+// func init() {
+//     // gobra[set]: assert 0 elem domain(cache)
+//     // gobra[set]: assert 1 elem domain(cache)
+//     // gobra[quantifier]: assert forall i int :: i elem domain(cache) ==> 0 <= i
+//     // gobra[quantifier]: assert forall i int :: i elem domain(cache) ==> cache[i] == FibSpec(i)
+// }
+
+func Fib(n int) (res int) {
+    requires 0 <= n
+    // gobra[permission]: requires acc(&cache, _)
+    // gobra[permission]: requires acc(cache)
+    // gobra[set]: requires 0 elem domain(cache)
+    // gobra[set]: requires 1 elem domain(cache)
+    // gobra[quantifier]: requires forall i int :: i elem domain(cache) ==> 0 <= i
+    // gobra[quantifier]: requires forall i int :: i elem domain(cache) ==> cache[i] == FibSpec(i)
+    // gobra[permission]: ensures acc(&cache, _)
+    // gobra[permission]: ensures acc(cache)
+    // gobra[set]: ensures 0 elem domain(cache)
+    // gobra[set]: ensures 1 elem domain(cache)
+    // gobra[quantifier]: ensures forall i int :: i elem domain(cache) ==> 0 <= i
+    // gobra[quantifier]: ensures forall i int :: i elem domain(cache) ==> cache[i] == FibSpec(i)
+    // gobra[recursive pure function]: ensures res == FibSpec(n)
+    // gobra[set]: assert 0 elem domain(cache)
+    // gobra[set]: assert 1 elem domain(cache)
+    // gobra[quantifier]: assert forall i int :: i elem domain(cache) ==> 0 <= i
+    // gobra[quantifier]: assert forall i int :: i elem domain(cache) ==> cache[i] == FibSpec(i)
+}

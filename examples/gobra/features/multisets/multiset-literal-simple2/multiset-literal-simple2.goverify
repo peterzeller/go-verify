@@ -1,0 +1,13 @@
+// Ported from the Gobra test regressions/features/multisets/multiset-literal-simple2.gobra.
+
+package pkg
+
+func test1() {
+    // gobra[multiset]: m := mset[seq[int]] { { 1 : 12, 0 : 24 }, { } }
+    // gobra[multiset]: assert m == mset[seq[int]]{{}, {24, 12}}
+}
+
+func test2() {
+    // gobra[multiset]: m := mset[int] { FORTYTWO, FORTYTWO }
+    // gobra[multiset]: assert 42 # m == 2
+}

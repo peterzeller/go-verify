@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/features/runes/rune_values.gobra.
+
+package runes
+
+func main() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

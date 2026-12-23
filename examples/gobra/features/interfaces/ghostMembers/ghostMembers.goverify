@@ -1,0 +1,9 @@
+// Ported from the Gobra test regressions/features/interfaces/ghostMembers.gobra.
+
+package pkg
+
+// gobra[interface contract]: ghost decreases pure getValue() int
+
+func (impl someImplementation) getValue() int {
+    ensures result == impl.value
+}

@@ -1,0 +1,13 @@
+// Ported from the Gobra test regressions/issues/000879.gobra.
+
+package issue000879
+
+// gobra-note[predicate]: pred Pred(x *int) { acc(x) && low(*x) }
+
+func test(x *int) {
+    borrows write(x)
+    requires x != nil
+    // gobra[hyperproperty]: requires low(* x)
+    // gobra[pointer dereference]: requires (*x) == 0
+    // gobra[hyperproperty]: assert low(* x)
+}

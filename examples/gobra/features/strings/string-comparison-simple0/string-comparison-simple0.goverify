@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/features/strings/string-comparison-simple0.gobra.
+
+package pkg
+
+func equivalentSpellings() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

@@ -1,0 +1,15 @@
+// Ported from the Gobra test regressions/features/strings/string-conv-simple1.gobra.
+
+package strings
+
+func TestSliceToString() {
+    // gobra[permission]: assert forall i int :: 0 <= i && i < len(s) ==> acc(&s[i])
+}
+
+func TestStringToSlice() {
+    // gobra[permission]: assert forall i int :: 0 <= i && i < len(s) ==> acc(&s[i])
+}
+
+func TestPureConversion(x uint8) (res uint16) {
+    ensures res == uint16(x)
+}

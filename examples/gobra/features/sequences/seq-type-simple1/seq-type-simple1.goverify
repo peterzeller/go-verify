@@ -1,0 +1,26 @@
+// Ported from the Gobra test regressions/features/sequences/seq-type-simple1.gobra.
+
+package pkg
+
+// gobra-note[ghost function]: decreases func example2(xs seq[int]) { }
+
+func example1() {
+    // gobra-note[ghost parameter]: xs seq[int]
+}
+
+func example3() {
+    // gobra[sequence]: xs seq[int]
+}
+
+func example4() {
+    // gobra-note[ghost parameter]: xs seq[int]
+    // gobra[sequence]: ys := xs
+}
+
+func example5(n int) {
+    // gobra-note[ghost result]: xs seq[bool]
+}
+
+func example6() {
+    // gobra-note[ghost parameter]: xs seq[seq[seq[int]]]
+}

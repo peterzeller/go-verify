@@ -1,0 +1,36 @@
+// Ported from the Gobra test regressions/features/loops/range2.gobra.
+
+package pkg
+
+func foo() {
+    loop 1 {
+        invariant forall k in indices(x) { k < completed implies max >= x[k] }
+    }
+    // gobra-note[permission]: invariant acc(x)
+    // gobra-note[permission]: invariant acc(y)
+    // gobra-note[permission]: invariant acc(z)
+}
+
+func foo2() {
+    loop 1 {
+        invariant true
+    }
+    loop 2 {
+        invariant true
+    }
+    loop 3 {
+        invariant true
+    }
+    loop 4 {
+        invariant true
+    }
+    loop 5 {
+        invariant true
+    }
+    // gobra-note[permission]: invariant acc(x)
+}
+
+func assert1(x []uint, max uint) {
+    borrows read(x)
+    requires forall i in indices(x) { max >= x[i] }
+}

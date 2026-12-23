@@ -1,0 +1,11 @@
+// Ported from the Gobra test regressions/features/import/unqualified_import/methods/bar/bar.gobra.
+
+package bar
+
+func (r *Rectangle) Area() (res int) {
+    borrows write(r)
+    requires r != nil
+    ensures res == r.Width * r.Height
+    ensures old(r.Width) == r.Width
+    ensures old(r.Height) == r.Height
+}

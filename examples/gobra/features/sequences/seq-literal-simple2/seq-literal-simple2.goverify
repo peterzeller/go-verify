@@ -1,0 +1,30 @@
+// Ported from the Gobra test regressions/features/sequences/seq-literal-simple2.gobra.
+
+package pkg
+
+func test1() {
+    // gobra[sequence]: s := seq[int] { 1:12, 0:24 }
+    // gobra[sequence]: assert s == seq[int]{24, 12}
+}
+
+func test2() {
+    // gobra[sequence]: s := seq[seq[int]] { 0 : { } }
+    // gobra[sequence]: assert len(s) == 1
+    // gobra[sequence]: assert s[0] == seq[int]{}
+}
+
+func test3() {
+    // gobra[sequence]: assert seq[seq[int]]{0: {8}, 1: {8}} == seq[seq[int]]{1: {8}, 0: {8}}
+}
+
+func test4() {
+    // gobra[sequence]: assert (seq[int]{1: 10, 0: 20})[1] == 10
+}
+
+func test5() {
+    // gobra[sequence]: xs := seq[int] { 2, 1, 5:3, 124:5, 127:9, 1000:12 }
+    // gobra[sequence]: assert len(xs) == 1001
+    // gobra[sequence]: assert xs[1] == 1
+    // gobra[sequence]: assert xs[100] == 0
+    // gobra[sequence]: assert xs[127] == 9
+}

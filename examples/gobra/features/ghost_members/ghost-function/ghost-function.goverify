@@ -1,0 +1,16 @@
+// Ported from the Gobra test regressions/features/ghost_members/ghost-function.gobra.
+
+package main
+
+func GetHeight(r *Rectangle) (res int) {
+    borrows read(r)
+    requires r != nil
+    ensures res == r.Height
+}
+
+func main() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

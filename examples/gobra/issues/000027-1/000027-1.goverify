@@ -1,0 +1,9 @@
+// Ported from the Gobra test regressions/issues/000027-1.gobra.
+
+package main
+
+func test(l *List) {
+    borrows write(l)
+    requires l != nil
+    // gobra[permission]: ensures acc(&old(l.next).val)
+}

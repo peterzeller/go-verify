@@ -1,0 +1,30 @@
+// Ported from the Gobra test regressions/features/closures/closures-calldesc2.gobra.
+
+package closuresCallDesc2
+
+// gobra[interface contract]: pred inv(ghost seq[int])
+// gobra[interface contract]: ghost requires len(calls) > 0 decreases pure res(ghost calls seq[int]) int
+// gobra[closure contract]: requires cs != nil && cs.inv(prev) ensures cs.inv(prev ++ seq[int]{x}) && res == cs.res(prev ++ seq[int]{x}) spec spec(ghost cs Calls, ghost prev seq[int], x int) (res int)
+// gobra[ghost function]: ensures forall k int :: k > 0 && len(s) == k ==> res == s[k-1] + seqSum(s[:(k-1)]) decreases len(s) pure func seqSum(s seq[int]) (res int) { return len(s) == 0 ? 0 : (s[len(s)-1] + seqSum(s[:(len(s)-1)])) }
+// gobra-note[predicate]: pred (self Acc) inv(ghost calls seq[int]) { acc(self.accum) && *self.accum == seqSum(calls) }
+// gobra-note[ghost function]: decreases pure func (self Acc) res(ghost calls seq[int])int { return seqSum(calls) }
+
+// gobra[signature: function value]: a contract cannot name this function or one of its types yet.
+// func hof(cs Calls, f func(int) int) (res int) {
+//     requires cs != nil
+//     // gobra[permission]: requires cs.inv(seq[int]{})
+//     // gobra[closure]: requires f implements spec { cs}
+//     // gobra[permission]: ensures cs.inv(seq[int]{2, 3, 5})
+//     // gobra[pure function]: ensures res == cs.res(seq[int]{2}) + cs.res(seq[int]{2, 3}) + cs.res(seq[int]{2, 3, 5})
+// }
+
+func main() {
+    // gobra[closure contract]: preserves acc(&accum) ensures accum == old(accum) + x && y == accum for accumulate
+    // gobra[closure contract]: proof cl implements spec{Acc{&accum}} { unfold Acc{&accum}.inv(prev) res = cl(prev, x) as accumulate assert (prev ++ seq[int]{x})[:(len(prev))] == prev fold Acc{&accum}.inv(prev ++ seq[int]{x}) }
+    // gobra[ghost function]: assert *(Acc{&accum}).accum == seqSum((seq[int]{}))
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

@@ -1,0 +1,19 @@
+// Ported from the Gobra test regressions/examples/tutorial-examples/permissions.gobra.
+
+package tutorial
+
+func (x *pair) incr(n int) {
+    borrows write(x)
+    requires x != nil
+    ensures x.left == old(x.left) + n
+    ensures x.right == old(x.right) + n
+}
+
+func client1() {}
+
+func client2() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

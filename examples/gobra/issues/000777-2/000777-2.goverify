@@ -1,0 +1,13 @@
+// Ported from the Gobra test regressions/issues/000777-2.gobra.
+
+package issue000777
+
+// Assumed: the Gobra test gives this function no checked body.
+func h(i int) (res int) {
+    requires i > 0
+}
+
+func test(i int) {
+    assumes h
+    requires 0 <= i
+}

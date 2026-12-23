@@ -1,0 +1,7 @@
+// Ported from the Gobra test regressions/issues/000030.gobra.
+
+package pkg
+
+func f(c Cell) Cell {}
+
+func g(c Cell) {}

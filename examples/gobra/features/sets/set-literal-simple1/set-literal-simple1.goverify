@@ -1,0 +1,52 @@
+// Ported from the Gobra test regressions/features/sets/set-literal-simple1.gobra.
+
+package pkg
+
+func example1() {
+    // gobra[set]: s := set[int] { }
+}
+
+func example2() {
+    // gobra-note[ghost result]: s set[bool]
+    // gobra[set]: ensures s == set[bool]{}
+    // gobra[set]: s = set[bool] { }
+}
+
+func example3() {
+    // gobra[set]: s := set[int] { 42 }
+}
+
+func example4() {
+    // gobra[set]: s := set[set[set[int]]] { set[set[int]] { set[int] { 1 }, set[int] { 2, 3 }, set[int] { } } }
+}
+
+func example5() {
+    // gobra-note[ghost parameter]: s set[int]
+    // gobra[set]: requires s == set[int]{}
+}
+
+func example6() {
+    // gobra-note[ghost result]: s set[bool]
+    // gobra[set]: ensures s == set[bool]{true, false, false}
+    // gobra[set]: s = set[bool] { true, false, false }
+}
+
+func example7() {
+    // gobra-note[ghost parameter]: xs set[int]
+    // gobra-note[ghost result]: ys set[int]
+    // gobra[set]: requires xs == set[int]{1, 2, 3}
+    // gobra[set]: ensures ys == set[int]{1, 2, 3}
+    // gobra[set]: ys = xs
+}
+
+func example8() {
+    // gobra[set]: assert set[int]{1, 2, 3} == set[int]{3, 2, 1}
+    // gobra[set]: assert set[int]{1, 1, 1, 1, 1} == set[int]{1}
+    // gobra[set]: assert set[bool]{true, true} == set[bool]{true}
+    // gobra[set]: assert set[int]{1} != set[int]{2}
+}
+
+func example9() {
+    // gobra-note[ghost result]: s set[int]
+    // gobra[set]: assert s == set[int]{}
+}

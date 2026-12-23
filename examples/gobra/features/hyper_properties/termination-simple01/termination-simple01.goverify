@@ -1,0 +1,9 @@
+// Ported from the Gobra test regressions/features/hyper_properties/termination-simple01.gobra.
+
+package terminationSimple01
+
+func test(n int) (res int) {
+    requires n >= 0
+    // gobra[hyperproperty]: requires low(n)
+    // gobra[hyperproperty]: ensures low(res)
+}

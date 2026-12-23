@@ -1,0 +1,12 @@
+// Ported from the Gobra test regressions/features/builtin/append-simple1.gobra.
+
+package builtin
+
+func test1() {}
+
+func test2() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

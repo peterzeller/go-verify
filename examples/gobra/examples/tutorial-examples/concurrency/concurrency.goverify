@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/examples/tutorial-examples/concurrency.gobra.
+
+package tutorial
+
+func inc(x *int) {
+    borrows write(x)
+    requires x != nil
+}
+
+func concurrentInc() {}

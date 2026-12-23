@@ -1,0 +1,18 @@
+// Ported from the Gobra test regressions/issues/000489.gobra.
+
+package main
+
+// gobra-note[predicate]: pred (t *T) Mem() { acc(t) && t.Cons() }
+// gobra-note[predicate]: pred (t T) Cons() { t.f[0] == 0 }
+
+func (t *T) foo() {
+    borrows read(t)
+    requires t != nil
+    // gobra[array]: requires t.f[0] == 0
+    // gobra[array]: ensures t.f[0] == 0
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

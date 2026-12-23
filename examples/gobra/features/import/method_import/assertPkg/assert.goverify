@@ -1,0 +1,9 @@
+// Ported from the Gobra test regressions/features/import/method_import/assertPkg/assert.gobra.
+
+package assertPkg
+
+// Assumed: the Gobra test gives this function no checked body.
+func Must(condition bool) {
+    requires condition
+    ensures condition
+}

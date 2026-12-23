@@ -1,0 +1,15 @@
+// Ported from the Gobra test regressions/features/interfaces/proofGenForImport.gobra.
+
+package client
+
+import pkg "github.com/peterzeller/go-verify/examples/gobra/features/interfaces/proofGenForImportPkg"
+
+func client() {
+    assumes getImpl
+}
+
+// Assumed: the Gobra test gives this function no checked body.
+func getImpl() (res *pkg.ImplPkgState) {
+    ensures res.Itf != nil
+    // gobra[permission]: ensures acc(res)
+}

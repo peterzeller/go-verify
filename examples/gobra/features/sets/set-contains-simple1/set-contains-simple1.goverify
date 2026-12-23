@@ -1,0 +1,25 @@
+// Ported from the Gobra test regressions/features/sets/set-contains-simple1.gobra.
+
+package pkg
+
+func example1() (b bool) {
+    // gobra-note[ghost parameter]: s set[int]
+    // gobra[set]: b = 42 elem s
+}
+
+func example2() {
+    // gobra[set]: assert 2 elem set[int]{1, 2, 3}
+    // gobra[set]: assert !(2 elem set[int]{1, 3})
+    // gobra[set]: assert 2 elem set[int]{2} elem set[bool]{true}
+}
+
+func example3(x int) {
+    // gobra-note[ghost parameter]: s set[int]
+    // gobra-note[ghost parameter]: t set[int]
+    // gobra[set]: assert x elem s ==> x elem s union t
+    // gobra[set]: assert x elem s ==> x elem t ==> x elem s intersection t
+    // gobra[set]: assert x elem s ==> s subset t ==> x elem t
+    // gobra[set]: assert x elem s intersection t ==> x elem s
+    // gobra[set]: assert x elem s intersection t ==> x elem t
+    // gobra[set]: assert x elem s union t ==> x elem s || x elem t
+}

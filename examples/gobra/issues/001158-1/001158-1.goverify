@@ -1,0 +1,19 @@
+// Ported from the Gobra test regressions/issues/001158-1.gobra.
+
+package issue001158
+
+// gobra[ghost function]: ensures a == 0 && p == 1/2 decreases func returnIntAndPerm() (a int, p perm) { return 1/2, 1/2 }
+
+func returnSameConstants() (a int, b uint8) {
+    ensures a == 1
+    ensures b == 1
+}
+
+func assignSameConstants() {}
+
+func shortVarDeclSameConstants() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

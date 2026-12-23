@@ -1,0 +1,6 @@
+// Ported from the Gobra test regressions/features/header_only/pkg1/main.gobra.
+
+package pkg1
+
+// Assumed: the Gobra test gives this function no checked body.
+func f(arg1 int) int {}

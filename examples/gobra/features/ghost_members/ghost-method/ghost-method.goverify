@@ -1,0 +1,16 @@
+// Ported from the Gobra test regressions/features/ghost_members/ghost-method.gobra.
+
+package main
+
+func (r *Rectangle) GetWidth() (res int) {
+    borrows read(r)
+    requires r != nil
+    ensures res == r.Width
+}
+
+func main() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

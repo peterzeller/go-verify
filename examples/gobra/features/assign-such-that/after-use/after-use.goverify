@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/features/assign-such-that/after-use.gobra.
+
+package assignsuchthatafteruse
+
+func f() {
+    // gobra[assign such that]: var x int :| true
+    // gobra[assign such that]: assert x == x
+    // gobra[assign such that]: y int = x
+    // gobra[assign such that]: assert y == x
+}

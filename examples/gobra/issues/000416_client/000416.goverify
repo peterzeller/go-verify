@@ -1,0 +1,24 @@
+// Ported from the Gobra test regressions/issues/000416.gobra.
+// Go only lets other packages use exported names, so width, height are capitalized here.
+
+package main
+
+import pkg "github.com/peterzeller/go-verify/examples/gobra/issues/000416/importedImplementationPkg"
+import "github.com/peterzeller/go-verify/examples/gobra/issues/000416/importedImplementationPkg/shape"
+
+func main() {
+    // gobra[predicate]: fold r.mem()
+}
+
+func Area(s shape.Shape) (ret int) {
+    requires s != nil
+    ensures s != nil
+    // gobra[permission]: requires s.mem()
+    // gobra[permission]: ensures s.mem()
+}
+
+// This contract is checked in issues/000416/importedImplementationPkg.
+extern func (r *pkg.Rect) Area() (ret int) {
+    borrows read(r)
+    requires r != nil
+}

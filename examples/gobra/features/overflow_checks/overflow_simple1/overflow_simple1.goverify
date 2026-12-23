@@ -1,0 +1,8 @@
+// Ported from the Gobra test regressions/features/overflow_checks/overflow_simple1.go.
+
+package main
+
+func abs(x int64) (res int64) {
+    requires x > (-9223372036854775808)
+    ensures res >= 0
+}

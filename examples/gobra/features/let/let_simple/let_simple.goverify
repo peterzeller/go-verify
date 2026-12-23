@@ -1,0 +1,32 @@
+// Ported from the Gobra test regressions/features/let/let_simple.gobra.
+
+package pkg
+
+// gobra-note[predicate]: pred (a *A) Mem() { acc(&a.x) && acc(a.x) }
+// gobra-note[predicate]: pred Q(x int) { true }
+
+pure f_(x int) int {
+    return (x + 1) + (x + 2)
+}
+
+func f(x int) int {
+    ensures result == f_(x)
+}
+
+func g(x int) (res int) {
+    ensures res == 3 * x + 3
+}
+
+func (a *A) g(x int) {
+    borrows write(a)
+    requires a != nil
+    // gobra[pointer dereference]: ensures let y := *(a.x) in y > 0 && y < 4 && y != 2
+}
+
+func impureLets(x *int, y int) {
+    borrows write(x)
+    requires x != nil
+    requires true
+    // gobra[permission]: assert let z := y in Q(z)
+    // gobra[permission]: assert let z := x in acc(z)
+}

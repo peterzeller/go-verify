@@ -1,0 +1,11 @@
+// Ported from the Gobra test regressions/issues/000655.gobra.
+
+package test
+
+// gobra-note[ghost function]: decreases len(x) pure func foo(x pkg.List) bool { return match x { case pkg.Nil{}: true case pkg.Cons{?head, pkg.Nil{}}: true case _: false } }
+
+func foo2() {
+    // gobra[algebraic data type]: x pkg.Tree = pkg.Branch{}
+    // gobra[algebraic data type]: y := pkg.Branch{Left: x}
+    // gobra[algebraic data type]: z := pkg.Branch{Right: x}
+}

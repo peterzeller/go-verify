@@ -1,0 +1,19 @@
+// Ported from the Gobra test regressions/features/structs/structs-simple5.gobra.
+
+package pkg
+
+func (t *Test) B() (res int) {
+    borrows read(t)
+    requires t != nil
+    ensures res == t.b
+    // gobra-note[ghost parameter]: p perm
+    // gobra[permission amount]: requires noPerm < p
+    // gobra[permission amount]: requires p <= writePerm
+}
+
+func main() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

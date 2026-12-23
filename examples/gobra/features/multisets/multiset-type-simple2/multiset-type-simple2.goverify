@@ -1,0 +1,7 @@
+// Ported from the Gobra test regressions/features/multisets/multiset-type-simple2.gobra.
+
+package pkg
+
+func foo() {
+    // gobra[multiset]: xs mset[Point]
+}

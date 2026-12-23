@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/issues/000697.gobra.
+
+package issue000697
+
+// gobra-note[predicate]: pred (impl Impl) inv() { acc(impl.x) }
+
+func main() {
+    // gobra[closure contract]: preserves acc(&x) for closureImpl
+    // gobra[closure contract]: proof cl implements pkg.ClosureSpec{Impl{&x}} { unfold Impl{&x}.inv() res = cl() as closureImpl fold Impl{&x}.inv() }
+}

@@ -1,0 +1,7 @@
+// Ported from the Gobra test regressions/issues/000576.go.
+
+package main
+
+func test() {
+    // gobra[closure contract]: requires acc(&x, _) for g
+}

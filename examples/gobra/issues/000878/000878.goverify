@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/issues/000878.gobra.
+
+package issue878
+
+// gobra-note[closure contract]: decreases spec NewPathSpec() (p Path)
+
+func test() {
+    // gobra-note[closure contract]: decreases for newPath
+    // gobra[closure contract]: proof tmp.New implements NewPathSpec { return tmp.New() as newPath }
+}

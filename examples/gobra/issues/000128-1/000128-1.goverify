@@ -1,0 +1,16 @@
+// Ported from the Gobra test regressions/issues/000128-1.gobra.
+
+package main
+
+func main() {}
+
+func inc(i int) (res int64) {}
+
+func convertNtoN2(i IntN) IntN2 {}
+
+func structConversion() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

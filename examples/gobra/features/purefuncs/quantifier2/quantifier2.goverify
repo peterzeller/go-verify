@@ -1,0 +1,15 @@
+// Ported from the Gobra test regressions/features/purefuncs/quantifier2.gobra.
+
+package pkg
+
+pure test_(a int) int {
+    return a + 1
+}
+
+func test(a int) (res int) {
+    ensures res == test_(a)
+}
+
+func client() {
+    // gobra[quantifier]: ensures forall i int :: i == test(i) - 1
+}

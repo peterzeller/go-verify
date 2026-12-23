@@ -1,0 +1,14 @@
+// Ported from the Gobra test regressions/issues/000021.gobra.
+
+package pkg
+
+func Origin() (r Point) {}
+
+func init1() {}
+
+func init2() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

@@ -1,0 +1,28 @@
+// Ported from the Gobra test same_package/pkg_init/names_sequential/names/names.go.
+// Go only lets other packages use exported names, so the fields _start and _length are called Start_ and Length_ here.
+
+package names
+
+import "github.com/peterzeller/go-verify/examples/gobra/same_package/pkg_init/names_sequential/names/name"
+
+// gobra[package invariant]: pkgInvariant NamesInv()
+
+// gobra[signature: init function]: a contract cannot name this function or one of its types yet.
+// func init() {
+// }
+
+func Name(s string) (res *name.Name) {
+    ensures res.Start_ == 0
+    // gobra[permission]: requires acc(&chrs)
+    // gobra[array]: requires len(chrs) == 131072
+    // gobra[permission]: ensures acc(&chrs)
+    // gobra[array]: ensures len(chrs) == 131072
+    // gobra[permission]: ensures acc(res)
+}
+
+// This contract is checked in same_package/pkg_init/names_sequential/names/name.
+extern func name.New(start int, length int) (res *name.Name) {
+    ensures res.Length_ == length
+    ensures res.Start_ == start
+    // gobra-note[permission]: ensures acc(res)
+}

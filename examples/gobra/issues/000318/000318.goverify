@@ -1,0 +1,8 @@
+// Ported from the Gobra test regressions/issues/000318.gobra.
+
+package issues
+
+// gobra[interface contract]: pred Mem()
+// gobra[interface contract]: requires Mem() requires t.Mem() cmp(t T) bool
+
+

@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/issues/000686-3.gobra.
+
+package pkg
+
+// gobra[algebraic data type]: X adt { A { int } B { bool; bool } C {} D { bool; z bool } E { bool; x, y bool } F { q X } }
+
+func client() {
+    // gobra[algebraic data type]: x := A{3}
+    // gobra[algebraic data type]: y := C{}
+}

@@ -1,0 +1,13 @@
+// Ported from the Gobra test regressions/features/import/mpredicate_import/bar/bar.gobra.
+
+package bar
+
+// gobra-note[predicate]: pred (r *Rectangle) RectMem() { acc(&r.Width) && acc(&r.Height) }
+
+func (r *Rectangle) Area() (res int) {
+    borrows write(r)
+    requires r != nil
+    ensures res == (r.Width * r.Height)
+    ensures r.Width == old(r.Width)
+    ensures r.Height == old(r.Height)
+}

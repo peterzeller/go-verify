@@ -1,0 +1,12 @@
+// Ported from the Gobra test regressions/features/import/ghost_member_import/main.gobra.
+
+package main
+
+func foo() {
+    // gobra[predicate]: fold b.RectMem(&r)
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

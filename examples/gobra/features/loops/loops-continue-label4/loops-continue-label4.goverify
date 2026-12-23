@@ -1,0 +1,30 @@
+// Ported from the Gobra test regressions/features/loops/loops-continue-label4.gobra.
+
+package pkg
+
+func foo() {
+    loop 1 {
+        invariant x == 1
+        decreases 10 - mathInt(i)
+    }
+    loop 2 {
+        invariant true
+        decreases 10 - mathInt(j)
+    }
+    loop 3 {
+        invariant x == 1
+        decreases 10 - mathInt(i)
+    }
+}
+
+func bar() {
+    loop 1 {
+        invariant true
+        decreases 10 - mathInt(i)
+    }
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

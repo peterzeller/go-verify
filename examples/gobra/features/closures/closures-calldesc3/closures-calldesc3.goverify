@@ -1,0 +1,34 @@
+// Ported from the Gobra test regressions/features/closures/closures-calldesc3.gobra.
+
+package closuresCallDesc3
+
+// gobra[interface contract]: pred invBefore()
+// gobra[interface contract]: pred invAfter(n int)
+// gobra[interface contract]: ghost decreases pure res(n int)int
+// gobra[closure contract]: requires o != nil && o.invBefore() ensures o.invAfter(n) && res == o.res(n) ensures res >= n spec onceGT(ghost o Once, n int) (res int)
+// gobra-note[predicate]: pred (self OnceID) invBefore() { acc(self.accum) && *self.accum == 0 }
+// gobra-note[predicate]: pred (self OnceID) invAfter(n int) { acc(self.accum) && *self.accum == n }
+
+// gobra[signature: function value]: a contract cannot name this function or one of its types yet.
+// func hof(o Once, f func(int) int) (res int) {
+//     requires o != nil
+//     ensures res >= 42
+//     // gobra[permission]: requires o.invBefore()
+//     // gobra[closure]: requires f implements onceGT { o}
+//     // gobra[permission]: ensures o.invAfter(42)
+//     // gobra[pure function]: ensures res == o.res(42)
+// }
+
+func (self OnceID) res(n int) int {
+    ensures result == n
+}
+
+func main() {
+    // gobra[closure contract]: preserves acc(&accum) ensures accum == old(accum) + x ensures y == accum for accumulate
+    // gobra[closure contract]: proof cl implements onceGT{OnceID{&accum}} { unfold OnceID{&accum}.invBefore() res = cl(n) as accumulate fold OnceID{&accum}.invAfter(n) }
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

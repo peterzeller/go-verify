@@ -1,0 +1,11 @@
+// Ported from the Gobra test regressions/features/hyper_properties/domains-simple01.gobra.
+
+package domainsSimple01
+
+// gobra[domain]: MyDomain domain { func hash(int) int func hashDeconstruct(int) int axiom { forall i int :: { hash(i) } hashDeconstruct(hash(i)) == i } }
+
+func test(i int) (res int) {
+    // gobra[hyperproperty]: requires low(i)
+    // gobra[hyperproperty]: ensures low(res)
+    // gobra[algebraic data type]: res = hash(i + 42)
+}

@@ -1,0 +1,38 @@
+// Ported from the Gobra test regressions/issues/000705.gobra.
+
+package issue000705
+
+// gobra[predicate]: pred (l *ListEntry) List() { acc(l) && (l.next != nil ==> l.next.List()) }
+// gobra[ghost function]: requires l.List() decreases l.List() pure func (l *ListEntry) Elems() (res seq[int]) { return unfolding l.List() in ( l.next == nil ? seq[int]{ l.value } : seq[int]{ l.value } ++ l.next.Elems()) }
+
+func (l1 *ListEntry) append(l2 *ListEntry) {
+    requires l2 != nil
+    // gobra[permission]: requires l1.List()
+    // gobra[permission]: requires l2.List()
+    // gobra[permission]: ensures l1.List()
+    // gobra[sequence]: ensures l1.Elems() == old(l1.Elems() ++ l2.Elems())
+    // gobra[predicate]: fold l1.List()
+    // gobra[magic wand]: package tmp.List() --* (l1.List() && l1.Elems() == old(l1.Elems()[:index]) ++ old[#lhs](tmp.Elems())) { fold l1.List() }
+    // gobra[predicate]: fold newTmp.List()
+    // gobra[magic wand]: apply newTmp.List() --* (l1.List() && l1.Elems() == old(l1.Elems()[:newIndex]) ++ old[#lhs](newTmp.Elems()))
+}
+
+func (l1 *ListEntry) appendSubroutine(tmp *ListEntry) (newTmp *ListEntry, newIndex int) {
+    ensures 0 <= newIndex
+    ensures newTmp.next == nil
+    loop 1 {
+        invariant 0 <= index
+        decreases 0 // The Gobra test states no usable measure.
+    }
+    // gobra-note[ghost parameter]: elems seq[int]
+    // gobra[permission]: requires tmp.List()
+    // gobra[sequence]: requires tmp.Elems() == elems[1:]
+    // gobra[magic wand]: requires tmp.List() --* (l1.List() && l1.Elems() == elems[:1] ++ old(tmp.Elems()))
+    // gobra[permission]: ensures newTmp.List()
+    // gobra[sequence]: ensures newTmp.Elems() == elems[newIndex:]
+    // gobra[magic wand]: ensures newTmp.List() --* (l1.List() && l1.Elems() == elems[:newIndex] ++ old(newTmp.Elems()))
+    // gobra-note[permission]: invariant tmp.List()
+    // gobra-note[sequence]: invariant tmp.Elems() == elems[index:]
+    // gobra-note[magic wand]: invariant tmp.List() --* (l1.List() && l1.Elems() == elems[:index] ++ old(tmp.Elems()))
+    // gobra[magic wand]: package tmp.List() --* (l1.List() && l1.Elems() == elems[:index] ++ old[#lhs](tmp.Elems())) { fold prev.List() apply prev.List() --* (l1.List() && l1.Elems() == elems[:index-1] ++ old[#lhs](prev.Elems())) }
+}

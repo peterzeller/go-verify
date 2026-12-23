@@ -1,0 +1,37 @@
+// Ported from the Gobra test regressions/issues/000019.gobra.
+
+package pkg
+
+func foo() (r int) {
+    ensures r == 9
+}
+
+func foo1(arg1 int, arg2 int, arg3 int) (r0 int, r1 int, r2 int) {}
+
+func foo2() (x int, y int, z int) {
+    ensures x == 1
+    ensures y == 2
+    ensures z == 0
+}
+
+func foo3() {}
+
+func foo4() {}
+
+func foo5() (x int, y int, z int) {}
+
+func foo6() (x int) {
+    ensures x == 1
+}
+
+func foo7(a int, b int, c int) (x int, y int, z int) {
+    ensures x == b
+    ensures y == c
+    ensures z == a
+}
+
+func foo8(a int, b int, c int) (x int, y int, z int) {
+    ensures x == a
+    ensures y == b
+    ensures z == c
+}

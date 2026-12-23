@@ -1,0 +1,23 @@
+// Ported from the Gobra test regressions/features/channels/channel-simple2.gobra.
+
+package pkg
+
+// gobra[signature: channel]: a contract cannot name this function or one of its types yet.
+// func run(c chan int) {
+//     assumes doRecv
+//     assumes doSend
+//     // gobra[permission]: requires c.SendChannel()
+//     // gobra[permission]: requires c.RecvChannel()
+// }
+
+// Assumed: the Gobra test gives this function no checked body.
+// gobra[signature: channel]: a contract cannot name this function or one of its types yet.
+// func doSend(sendChan chan<- int) {
+//     // gobra[permission]: requires sendChan.SendChannel()
+// }
+
+// Assumed: the Gobra test gives this function no checked body.
+// gobra[signature: channel]: a contract cannot name this function or one of its types yet.
+// func doRecv(recvChan <-chan int) {
+//     // gobra[permission]: requires recvChan.RecvChannel()
+// }

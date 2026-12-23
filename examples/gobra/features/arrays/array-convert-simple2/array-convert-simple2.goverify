@@ -1,0 +1,33 @@
+// Ported from the Gobra test regressions/features/arrays/array-convert-simple2.gobra.
+
+package pkg
+
+func test1() {
+    // gobra[sequence]: xs := seq(a)
+    // gobra[sequence]: assert xs == seq[int]{0, 0, 42, 0}
+}
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func test2(a [4]int) {
+//     // gobra[sequence]: assert len(seq(a)) == 4
+// }
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func test3(p *[4]int) {
+//     borrows write(p)
+//     requires p != nil
+//     // gobra[sequence]: assert len(seq(* p)) == 4
+// }
+
+// gobra[signature: array]: a contract cannot name this function or one of its types yet.
+// func test4(p *[4]int) {
+//     borrows read(p)
+//     requires p != nil
+//     // gobra[array]: requires p[0] == 42
+//     // gobra[sequence]: assert seq(* p)[0] == 42
+// }
+
+func test5() {
+    // gobra[sequence]: assert seq(a) == seq[int]{1, 2, 4}
+    // gobra[sequence]: assert seq(a) == seq(a[:])
+}

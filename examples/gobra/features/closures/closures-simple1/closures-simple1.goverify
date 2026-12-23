@@ -1,0 +1,12 @@
+// Ported from the Gobra test regressions/features/closures/closures-simple1.gobra.
+
+package closuresSimple1
+
+func main() {
+    // gobra[closure contract]: preserves acc(&x) ensures x == old(x) + n && m == x for f
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

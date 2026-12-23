@@ -1,0 +1,13 @@
+// Ported from the Gobra test regressions/features/sets/set-literal-simple2.gobra.
+
+package pkg
+
+func test1() {
+    // gobra[set]: s := set[seq[int]] { { 1 : 12, 0 : 24 }, { } }
+    // gobra[set]: assert s == set[seq[int]]{{}, {24, 12}}
+}
+
+func test2() {
+    // gobra[set]: s := set[int] { FORTYTWO, FORTYTWO }
+    // gobra[set]: assert s == set[int]{42}
+}

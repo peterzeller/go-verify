@@ -1,0 +1,25 @@
+// Ported from the Gobra test regressions/features/interfaces/embeddedInterfaces4.gobra.
+
+package pkg
+
+// gobra-note[interface contract]: decreases pure f() int
+// gobra-note[interface contract]: decreases pure g() int
+
+func (self *X) f() int {
+    ensures result == 0
+}
+
+func (self *Y) f() int {
+    ensures result == 1
+}
+
+func (self *Y) g() int {
+    ensures result == 2
+}
+
+func test() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

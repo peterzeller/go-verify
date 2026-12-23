@@ -1,0 +1,7 @@
+// Ported from the Gobra test regressions/issues/000339.gobra.
+
+package test
+
+func f(a A) {}
+
+func g(s Name) Name {}

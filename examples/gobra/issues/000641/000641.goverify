@@ -1,0 +1,12 @@
+// Ported from the Gobra test regressions/issues/000641.gobra.
+
+package pkg
+
+// gobra[algebraic data type]: X adt { C{ c int } }
+// gobra-note[ghost function]: decreases func foo1(x X)
+// gobra-note[ghost function]: decreases func (x X) bar1()
+
+func client() {
+    // gobra[ghost function]: foo1(C{})
+    // gobra[algebraic data type]: C{}.bar1()
+}

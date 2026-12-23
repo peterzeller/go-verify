@@ -1,0 +1,7 @@
+// Ported from the Gobra test regressions/issues/000477.gobra.
+
+package issue477
+
+func main2() {}
+
+func main() {}

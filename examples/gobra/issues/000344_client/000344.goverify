@@ -1,0 +1,7 @@
+// Ported from the Gobra test regressions/issues/000344.gobra.
+
+package test
+
+// gobra-note[predicate]: pred P(t *pkg.TE) { acc(&t.T) }
+
+

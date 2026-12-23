@@ -1,0 +1,7 @@
+// Ported from the Gobra test regressions/issues/000620-3.gobra.
+
+package main
+
+func test() {
+    // gobra[old state]: assert myInt == old(myInt)
+}

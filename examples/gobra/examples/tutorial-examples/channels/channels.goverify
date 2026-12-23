@@ -1,0 +1,24 @@
+// Ported from the Gobra test regressions/examples/tutorial-examples/channels.gobra.
+
+package tutorial
+
+// gobra-note[predicate]: pred sendInvariant(v *int) { acc(v) && *v > 0 }
+
+// gobra[signature: channel]: a contract cannot name this function or one of its types yet.
+// func incChannel(c chan *int) {
+//     // gobra[permission]: requires acc(c.SendChannel(), 1 / 2)
+//     // gobra[permission]: requires acc(c.RecvChannel(), 1 / 2)
+//     // gobra[predicate value]: requires c.SendGivenPerm() == sendInvariant{_}
+//     // gobra[predicate value]: requires c.SendGotPerm() == PredTrue{}
+//     // gobra[predicate value]: requires c.RecvGivenPerm() == PredTrue{}
+//     // gobra[predicate value]: requires c.RecvGotPerm() == sendInvariant{_}
+// }
+
+func clientChannel() {
+    // gobra[permission]: c.Init(sendInvariant{_}, PredTrue{})
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

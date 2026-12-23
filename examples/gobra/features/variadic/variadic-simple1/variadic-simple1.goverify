@@ -1,0 +1,103 @@
+// Ported from the Gobra test regressions/features/variadic/variadic-simple1.gobra.
+
+package variadic
+
+// gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
+// func Print(a ...int) {
+//     loop 1 {
+//         invariant true
+//         decreases mathInt(len(a)) - mathInt(i)
+//     }
+// }
+
+// gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
+// func Set(a ...int) {
+//     requires len(a) > 0
+//     ensures a[0] == 10
+//     // gobra[permission]: requires acc(&a[0])
+//     // gobra[permission]: ensures acc(&a[0])
+// }
+
+func test1() {}
+
+// Assumed: the Gobra test gives this function no checked body.
+// gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
+// func f0(a ...int) {
+// }
+
+// Assumed: the Gobra test gives this function no checked body.
+// gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
+// func f1(a int, b ...int) {
+// }
+
+// Assumed: the Gobra test gives this function no checked body.
+// gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
+// func f2(arg1 ...int) {
+// }
+
+// Assumed: the Gobra test gives this function no checked body.
+// gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
+// func f3(arg1 int, arg2 ...int) {
+// }
+
+// Assumed: the Gobra test gives this function no checked body.
+// gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
+// func f4(arg1 int, arg2 ...bool) {
+// }
+
+// Assumed: the Gobra test gives this function no checked body.
+func multipleInt() (r0 int, r1 int, r2 int) {}
+
+// Assumed: the Gobra test gives this function no checked body.
+func multipleBool() (r0 int, r1 bool, r2 bool) {}
+
+func test2() {
+    assumes f0
+    assumes f1
+    assumes f2
+    assumes f3
+    assumes f4
+    assumes multipleBool
+    assumes multipleInt
+}
+
+// Assumed: the Gobra test gives this function no checked body.
+// gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
+// func f5(arg1 ...[]int) {
+// }
+
+func test3() {
+    assumes f5
+}
+
+// Assumed: the Gobra test gives this function no checked body.
+// gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
+// func SetGhost(a ...int) {
+// }
+
+func test4() {
+    assumes SetGhost
+}
+
+// Assumed: the Gobra test gives this function no checked body.
+// gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
+// func g(a ...interface{}) {
+// }
+
+func test5() {
+    assumes g
+}
+
+// Assumed: the Gobra test gives this function no checked body.
+// gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
+// func h(a int, b ...int) {
+// }
+
+func test6() {
+    assumes h
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

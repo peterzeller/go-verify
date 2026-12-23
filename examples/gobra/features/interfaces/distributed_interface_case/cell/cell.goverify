@@ -1,0 +1,17 @@
+// Ported from the Gobra test regressions/features/interfaces/distributed_interface_case/cell/cell.gobra.
+// Go only lets other packages use exported names, so cell is capitalized here.
+
+package cell
+
+func (c *Cell) GetVal() (res int) {
+    borrows read(c)
+    requires c != nil
+    ensures res == c.V
+    ensures res == c.V
+}
+
+func (c *Cell) SetVal(v int) {
+    borrows write(c)
+    requires c != nil
+    ensures c.V == v
+}

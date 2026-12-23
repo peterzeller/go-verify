@@ -1,0 +1,13 @@
+// Ported from the Gobra test regressions/features/interfaces/distributed_interface_case/client.gobra.
+// Go only lets other packages use exported names, so cell.cell is capitalized here.
+
+package pkg
+
+func client() {
+    // gobra[predicate]: fold i.mem()
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

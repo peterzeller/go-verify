@@ -1,0 +1,9 @@
+// Ported from the Gobra test regressions/issues/000686-4.gobra.
+
+package pkg
+
+// gobra[sequence]: X seq[int]
+// gobra-note[ghost function]: decreases requires x == x ++ y func client1(x seq[int], y X)
+// gobra-note[ghost function]: decreases requires typeOf(y) == type[X] requires x == x ++ y.(X) func client2(x seq[int], y any)
+
+

@@ -1,0 +1,9 @@
+// Ported from the Gobra test stats_collector/pkg1/pkg1.gobra.
+
+package pkg1
+
+// gobra[interface contract]: pred mem()
+// gobra[interface contract]: requires mem() decreases pure Size() bool
+// gobra[interface contract]: requires mem() && Size() ensures ret > 0 Area() (ret int)
+
+

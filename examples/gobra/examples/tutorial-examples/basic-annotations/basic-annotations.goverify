@@ -1,0 +1,28 @@
+// Ported from the Gobra test regressions/examples/tutorial-examples/basic-annotations.gobra.
+
+package tutorial
+
+func sum(n int) (sum int) {
+    requires 0 <= n
+    ensures sum == n * (n + 1) / 2
+    loop 1 {
+        invariant 0 <= i
+        invariant i <= n + 1
+        invariant sum == i * (i - 1) / 2
+        decreases mathInt(n) - mathInt(i) + 1
+    }
+}
+
+pure isEven_(n int) bool {
+    return n % 2 == 0
+}
+
+func isEven(n int) (res bool) {
+    ensures res == (n % 2 == 0)
+    ensures res == isEven_(n)
+}
+
+func halfRoundedUp(n int) (res int) {
+    ensures isEven_(n) implies res == n / 2
+    ensures !isEven_(n) implies res == n / 2 + 1
+}

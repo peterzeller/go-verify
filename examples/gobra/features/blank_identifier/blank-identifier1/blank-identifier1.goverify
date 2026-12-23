@@ -1,0 +1,18 @@
+// Ported from the Gobra test regressions/features/blank_identifier/blank-identifier1.gobra.
+
+package main
+
+func main() {}
+
+func quocientAndRemainder(x int, y int) (quoc int, rem int) {
+    requires x > 0
+    requires y > 0
+    ensures quoc * y + rem == x
+    ensures quoc == x / y
+    ensures rem == x % y
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

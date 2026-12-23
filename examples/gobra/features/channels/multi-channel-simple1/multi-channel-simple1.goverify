@@ -1,0 +1,30 @@
+// Ported from the Gobra test regressions/features/channels/multi-channel-simple1.gobra.
+// Go only lets other packages use exported names, so send1 is capitalized here.
+
+package pkg
+
+// gobra-note[predicate]: pred payloadIsOne(m *msg) { acc(m) && m.payload == 1 }
+
+func structChannel() {
+    // gobra[permission]: assert c.IsChannel()
+    // gobra[permission]: assert c.BufferSize() == 1
+    // gobra[permission]: c.Init(payloadIsOne{_}, PredTrue{})
+}
+
+// gobra[signature: channel]: a contract cannot name this function or one of its types yet.
+// func sendMsg(c chan *msg) {
+//     // gobra[permission]: requires acc(c.SendChannel(), 1 / 2)
+//     // gobra[predicate value]: requires c.SendGivenPerm() == payloadIsOne{_}
+//     // gobra[predicate value]: requires c.SendGotPerm() == PredTrue{}
+// }
+
+func intChannel() {
+    // gobra[permission]: assert c.IsChannel()
+    // gobra[permission]: assert c.BufferSize() == 0
+    // gobra[permission]: c.Init(f.vIsOne{_}, PredTrue{})
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

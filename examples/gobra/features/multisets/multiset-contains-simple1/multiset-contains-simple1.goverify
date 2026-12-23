@@ -1,0 +1,48 @@
+// Ported from the Gobra test regressions/features/multisets/multiset-contains-simple1.gobra.
+
+package pkg
+
+func example1(x int) {
+    // gobra-note[ghost parameter]: m mset[int]
+    // gobra[multiset]: b = x elem m
+}
+
+func example2(x int) {
+    // gobra-note[ghost parameter]: m1 mset[int]
+    // gobra-note[ghost parameter]: m2 mset[bool]
+    // gobra[multiset]: b = x elem m1 elem m2
+    // gobra[multiset]: assert x elem m1 elem m2 == (x elem m1) elem m2
+}
+
+func example3() {
+    // gobra[multiset]: assert 2 elem mset[int]{1, 2, 3}
+    // gobra[multiset]: assert !(2 elem mset[int]{1, 3})
+    // gobra[multiset]: assert 2 elem mset[int]{1, 2, 2, 2, 3}
+    // gobra[multiset]: assert 1 elem mset[int]{1} elem mset[bool]{true} elem mset[bool]{true, false}
+}
+
+func example4(x int) {
+    // gobra[multiset]: assert !(x elem mset[int]{} elem mset[bool]{} elem mset[bool]{} elem mset[bool]{})
+}
+
+func example5(x int) {
+    // gobra-note[ghost parameter]: m1 mset[int]
+    // gobra-note[ghost parameter]: m2 mset[int]
+    // gobra[multiset]: assert x elem m1 ==> x elem m1 union m2
+    // gobra[multiset]: assert x elem m2 ==> x elem m1 union m2
+    // gobra[multiset]: assert x elem m1 intersection m2 ==> x elem m1
+    // gobra[multiset]: assert x elem m1 intersection m2 ==> x elem m2
+}
+
+func example6(x int) {
+    // gobra-note[ghost parameter]: m1 mset[int]
+    // gobra-note[ghost parameter]: m2 mset[int]
+    // gobra[multiset]: ensures x elem m1 union m2 ==> x elem m1 || x elem m2
+}
+
+func example7(x int) {
+    // gobra-note[ghost parameter]: m1 mset[int]
+    // gobra-note[ghost parameter]: m2 mset[int]
+    // gobra[multiset]: requires m1 subset m2
+    // gobra[multiset]: assert x elem m1 ==> x elem m2
+}

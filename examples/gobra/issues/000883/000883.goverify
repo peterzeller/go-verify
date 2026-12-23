@@ -1,0 +1,25 @@
+// Ported from the Gobra test regressions/issues/000883.gobra.
+
+package issue000883
+
+// gobra-note[predicate]: pred IsLow(x int) { low(x) && x >= 0 }
+// gobra-note[predicate]: pred Mem(x *int) { acc(x) }
+// gobra-note[predicate]: pred Byte1(b []int) { acc(&b[0]) }
+// gobra-note[predicate]: pred Pred21(b []int) { Byte1(b) && unfolding Byte1(b) in low(b[0]) }
+
+func test1(x int) {
+    requires x >= 0
+    // gobra[hyperproperty]: requires low(x)
+}
+
+// Assumed: the Gobra test gives this function no checked body.
+func test2(x *int) {
+    borrows write(x)
+    requires x != nil
+    // gobra[hyperproperty]: requires low(* x)
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

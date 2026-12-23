@@ -1,0 +1,19 @@
+// Ported from the Gobra test regressions/features/loops/loops-continue3.gobra.
+
+package pkg
+
+func foo() {
+    loop 1 {
+        invariant 0 <= i
+        invariant i <= 10
+        invariant i < 5 implies i == j
+        invariant i == 5 implies j == 5
+        invariant i > 5 implies i == j + 1
+        decreases 10 - mathInt(i)
+    }
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

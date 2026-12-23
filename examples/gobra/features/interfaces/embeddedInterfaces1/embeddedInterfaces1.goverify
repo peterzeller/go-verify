@@ -1,0 +1,50 @@
+// Ported from the Gobra test regressions/features/interfaces/embeddedInterfaces1.gobra.
+
+package pkg
+
+// gobra[interface contract]: ensures 0 <= res h() (res int)
+// gobra[interface contract]: ensures res == 5 decreases pure g() (res int)
+
+// Assumed: the Gobra test gives this function no checked body.
+func (x test) f() {}
+
+// Assumed: the Gobra test gives this function no checked body.
+func (x test) g() (res int) {
+    ensures res == 5
+}
+
+// Assumed: the Gobra test gives this function no checked body.
+func (x test1) h() (res int) {
+    ensures 0 <= res
+}
+
+// Assumed: the Gobra test gives this function no checked body.
+func (x test1) g() (res int) {
+    ensures res == 5
+}
+
+// Assumed: the Gobra test gives this function no checked body.
+func (x test1) f() {}
+
+// Assumed: the Gobra test gives this function no checked body.
+func (x test2) f() {}
+
+// Assumed: the Gobra test gives this function no checked body.
+func (x test2) g() (res int) {
+    ensures res == 5
+}
+
+// Assumed: the Gobra test gives this function no checked body.
+func (x test2) h() (res int) {
+    ensures 1 <= res
+}
+
+// Assumed: the Gobra test gives this function no checked body.
+func (x test2) h1() {}
+
+func main() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

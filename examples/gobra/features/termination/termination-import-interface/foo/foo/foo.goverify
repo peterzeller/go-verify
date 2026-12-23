@@ -1,0 +1,8 @@
+// Ported from the Gobra test regressions/features/termination/termination-import-interface/foo/foo.gobra.
+
+package foo
+
+// gobra-note[interface contract]: decreases pure PureFn() bool
+// gobra-note[interface contract]: decreases Fn() bool
+
+

@@ -1,0 +1,11 @@
+// Ported from the Gobra test regressions/features/purefuncs/quantifier1.gobra.
+
+package pkg
+
+func test() (res int) {
+    ensures res == 3
+}
+
+func client() {
+    // gobra[quantifier]: ensures forall i int :: i == 3 ==> i == test()
+}

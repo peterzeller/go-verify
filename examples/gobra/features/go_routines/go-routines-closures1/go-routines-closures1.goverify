@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/features/go_routines/go-routines-closures1.gobra.
+
+package main
+
+// gobra[closure contract]: preserves acc(x, 1/2) spec spec(x *int) int
+
+func intSeq() {
+    // gobra[closure contract]: preserves acc(&i, 1/10) for f
+    // gobra[closure contract]: proof tmp implements spec{&i} { return tmp() as f{} }
+}

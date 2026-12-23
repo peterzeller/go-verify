@@ -1,0 +1,8 @@
+// Ported from the Gobra test regressions/issues/000655/pkg/f.gobra.
+
+package pkg
+
+// gobra[algebraic data type]: List adt { Cons { head int tail List } Nil {} }
+// gobra[algebraic data type]: Tree adt { Leaf{} Branch{ Left, Right Tree } }
+
+func Leaf() {}

@@ -1,0 +1,30 @@
+// Ported from the Gobra test regressions/features/slices/slice-cap-simple1.gobra.
+
+package pkg
+
+func test1(s []int) {}
+
+func test2(s []int) {}
+
+func test3() {}
+
+func test4() (s []int) {
+    ensures cap(s) == 0
+}
+
+func test5(s []int) {
+    requires 0 < cap(s)
+}
+
+func test6(s []int) {
+    requires len(s) > cap(s)
+}
+
+func test7(s []int) {
+    requires len(s) >= cap(s)
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

@@ -1,0 +1,8 @@
+// Ported from the Gobra test regressions/issues/000026-2.gobra.
+
+package main
+
+func test(l *List) {
+    borrows write(l)
+    requires l != nil
+}

@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/issues/000506-1.gobra.
+
+package main
+
+// gobra[interface contract]: pure ensures n >= 0 decreases f() (n int)
+
+func (i ImplT) f() (n int) {
+    ensures n >= 0
+    ensures n == 0
+}

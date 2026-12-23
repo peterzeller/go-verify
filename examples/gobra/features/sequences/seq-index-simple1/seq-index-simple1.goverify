@@ -1,0 +1,49 @@
+// Ported from the Gobra test regressions/features/sequences/seq-index-simple1.gobra.
+
+package pkg
+
+func example1() (n int) {
+    // gobra-note[ghost parameter]: xs seq[int]
+    // gobra[sequence]: requires 0 < len(xs)
+    // gobra[sequence]: ensures n == xs[0]
+    // gobra[sequence]: n = xs[0]
+}
+
+func example2() {
+    // gobra-note[ghost parameter]: xs seq[seq[bool]]
+    // gobra[sequence]: requires 0 < len(xs)
+    // gobra[sequence]: requires 0 < len(xs[0])
+    // gobra[sequence]: b := xs[0][0]
+}
+
+func example3() {
+    // gobra[sequence]: assert seq[1..10][4] == 5
+}
+
+func example4(n int) {
+    requires 0 < n
+    // gobra[sequence]: ensures seq[0..n][n - 1] == n - 1
+}
+
+func example5() {
+    // gobra[sequence]: assert seq[int]{1, 2, 3}[1] == 2
+}
+
+func example6(x int, v int) {
+    requires 0 <= x
+    // gobra-note[ghost parameter]: xs seq[int]
+    // gobra[sequence]: requires x < len(xs)
+    // gobra[sequence]: ensures xs[x = v][x] == v
+}
+
+func example7() {
+    // gobra-note[ghost parameter]: xs seq[bool]
+    // gobra[sequence]: requires 0 < len(xs)
+    // gobra[sequence]: if (xs[0]) { } else { }
+}
+
+func example8() {
+    // gobra-note[ghost parameter]: xs seq[bool]
+    // gobra[sequence]: requires 0 < len(xs)
+    // gobra-note[sequence]: decreases for ;xs[0]; { break }
+}

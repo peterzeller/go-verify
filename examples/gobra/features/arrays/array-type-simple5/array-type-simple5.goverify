@@ -1,0 +1,5 @@
+// Ported from the Gobra test regressions/features/arrays/array-type-simple5.gobra.
+
+package pkg
+
+func foo() {}

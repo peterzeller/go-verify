@@ -1,0 +1,81 @@
+// Ported from the Gobra test regressions/features/maps/maps-simple1.gobra.
+
+package gomaps
+
+func test1() {
+    // gobra[set]: assert domain(m1) == set[string]{}
+    // gobra[set]: assert range(m1) == set[int]{}
+}
+
+func test2(m map[int]int) int {
+    borrows write(m)
+}
+
+func test3(m map[int]int) int {
+    borrows read(m)
+    ensures result == len(m)
+}
+
+func test4(m map[int]int) int {
+    borrows write(m)
+}
+
+func test5(m map[int]int) int {
+    borrows read(m)
+}
+
+func test6() {
+    // gobra[permission]: assert acc(m)
+}
+
+func test7() {}
+
+func test8() {}
+
+func test9() {}
+
+func test10() {}
+
+func test11() {}
+
+func test12(m map[string]string) (r string) {
+    borrows read(m)
+    // gobra[set]: requires "key" elem domain(m)
+}
+
+func test13(m map[string]string) {
+    borrows read(m)
+    // gobra[set]: requires "value" elem range(m)
+    // gobra[quantifier]: assert exists k string :: m[k] == "value"
+}
+
+func test14() (res map[int]int) {}
+
+func test15() (res map[int]int) {}
+
+func test16() {}
+
+func test17(m map[string]*int) {
+    borrows write(m)
+}
+
+func test18(m map[string]*int) {
+    borrows write(m)
+}
+
+func test19(m map[string]int) {
+    borrows write(m)
+    // gobra[quantifier]: requires forall i int :: i elem range(m) ==> 0 < i
+}
+
+func test20() {}
+
+func assert1(m map[int]int) {
+    borrows read(m)
+    requires has(m, 3)
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

@@ -1,0 +1,15 @@
+// Ported from the Gobra test regressions/features/fractional_permissions/fields/simple3.gobra.
+
+package pkg
+
+func exprPerm(x *cell) {
+    borrows write(x)
+    requires x != nil
+    requires x.val == 42
+    ensures x.val == 0
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

@@ -1,0 +1,38 @@
+// Ported from the Gobra test same_package/pkg_init/byte/byte.go.
+
+package byte
+
+// gobra[package invariant]: dup pkgInvariant acc(StaticInv(), _)
+
+// gobra[signature: init function]: a contract cannot name this function or one of its types yet.
+// func init() {
+//     loop 1 {
+//         invariant 0 <= i
+//         invariant i <= 256
+//         decreases 256 - mathInt(i)
+//     }
+//     // gobra-note[permission]: invariant acc(&byteCache)
+//     // gobra-note[quantifier]: invariant forall j int, k int :: 0 <= j && j < k && k < i ==> byteCache[j] != byteCache[k]
+//     // gobra-note[permission]: invariant forall j int :: 0 <= j && j < i ==> acc(byteCache[j])
+//     // gobra-note[quantifier]: invariant forall j int :: 0 <= j && j < i ==> byteCache[j].value == byte(j) - 128
+//     // gobra[quantifier]: assert forall j uint16, k uint16 :: 0 <= j && j < k && k < 256 ==> byteCache[j] != byteCache[k]
+//     // gobra[quantifier]: assert forall i uint16 :: 0 <= i && i < 256 ==> byteCache[i].value == (byte)(i - 128)
+// }
+
+func alloc(val byte) (res *Byte) {
+    ensures res.value == val
+    // gobra[permission]: ensures acc(&res.value)
+}
+
+func (b *Byte) ByteValue() byte {
+    borrows read(b)
+    requires b != nil
+    ensures result == b.value
+}
+
+func ToVal(val byte) (res *Byte) {
+    ensures res.value == val
+    // gobra[permission]: ensures acc(res, _)
+    // gobra[assume]: assume -128 <= val && val <= 127
+    // gobra[package invariant]: openDupPkgInv
+}

@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/features/import/unique_qualifiers/main4.gobra.
+
+package main
+
+func test() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

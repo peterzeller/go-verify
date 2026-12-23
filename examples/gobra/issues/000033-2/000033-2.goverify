@@ -1,0 +1,18 @@
+// Ported from the Gobra test regressions/issues/000033-2.gobra.
+
+package main
+
+func foo() {}
+
+func Area(r Rectangle) (res int) {
+    ensures res == r.Width * r.Height
+}
+
+func Area2(r Rectangle) (res int) {
+    ensures res == r.Width * r.Height
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

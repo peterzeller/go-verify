@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/features/import/multi_import/main1.gobra.
+
+package main
+
+func foo() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

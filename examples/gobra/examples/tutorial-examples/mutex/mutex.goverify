@@ -1,0 +1,18 @@
+// Ported from the Gobra test regressions/examples/tutorial-examples/mutex.gobra.
+
+package tutorial
+
+import "sync"
+
+// gobra-note[predicate]: pred mutexInvariant(x *int) { acc(x) }
+
+func safeInc(pmutex *sync.Mutex, x *int) {
+    // gobra[permission]: requires acc(pmutex.LockP(), _)
+    // gobra[predicate value]: requires pmutex.LockInv() == mutexInvariant{x}
+    // gobra[permission]: ensures acc(pmutex.LockP(), _)
+    // gobra[predicate value]: ensures pmutex.LockInv() == mutexInvariant{x}
+}
+
+func client() {
+    // gobra[permission]: (&mutex).SetInv(mutexInvariant{&x})
+}

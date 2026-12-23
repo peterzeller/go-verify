@@ -1,0 +1,90 @@
+// Ported from the Gobra test regressions/issues/000893.gobra.
+
+package issue000893
+
+// gobra[ghost function]: ensures res == (0 elem domain(d)) decreases pure func test7(d dict[int]int) (res bool) { return let v, ok := d[0] in ok }
+// gobra[ghost function]: ensures 0 elem domain(d) ==> res == d[0] ensures !(0 elem domain(d)) ==> res == 0 decreases pure func test8(d dict[int]int) (res int) { return let v, ok := d[0] in v }
+// gobra[ghost function]: requires 0 elem domain(d) ensures res == (d[0] == nil) decreases pure func test12(d dict[int]*int) (res bool) { return d[0] == nil }
+
+func test1(m map[int]int) (res bool) {
+    borrows read(m)
+    ensures res == has(m, 0)
+    ensures res == has(m, 0)
+}
+
+func test2(m map[int]int) (res int) {
+    borrows read(m)
+    requires has(m, 0)
+    ensures res == m[0]
+    ensures res == m[0]
+}
+
+func test3(m map[int]int) (res bool) {
+    borrows read(m)
+    ensures res == (has(m, 0) && m[0] == 42)
+    ensures res == (has(m, 0) && m[0] == 42)
+}
+
+func test4() {}
+
+func test5(m map[int]int) {
+    borrows write(m)
+    requires has(m, 0) && m[0] == 42
+}
+
+func test6(m map[int]int) (res bool) {
+    borrows write(m)
+    requires has(m, 0)
+    ensures res
+}
+
+func test9(m map[int]*int) {
+    borrows write(m)
+    requires has(m, 0) implies m[0] != nil
+}
+
+func test10(m map[int]*int) {
+    borrows write(m)
+    requires has(m, 0) implies nil == m[0]
+}
+
+func test11(m map[int][]int) {
+    borrows write(m)
+    requires has(m, 0) implies m[0] != nil
+}
+
+func test13() {
+    // gobra[dictionary]: d := dict[int]int{1: 5}
+    // gobra[dictionary]: assert let v, ok := d[1] in ok && v == 5
+    // gobra[dictionary]: assert let v, ok := d[0] in !ok && v == 0
+}
+
+func assert1(m map[int]int) {
+    borrows read(m)
+    requires !has(m, 0)
+}
+
+func assert2(m map[int]int) {
+    borrows read(m)
+    requires has(m, 0)
+}
+
+func assert3(m map[int]*int) {
+    borrows read(m)
+    requires has(m, 0) implies m[0] != nil
+}
+
+func assert4(m map[int]*int) {
+    borrows read(m)
+    requires has(m, 0) implies m[0] == nil
+}
+
+func assert5(m map[int][]int) {
+    borrows read(m)
+    requires has(m, 0) implies m[0] != nil
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

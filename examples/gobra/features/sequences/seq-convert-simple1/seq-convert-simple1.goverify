@@ -1,0 +1,32 @@
+// Ported from the Gobra test regressions/features/sequences/seq-convert-simple1.gobra.
+
+package pkg
+
+func test1() {
+    // gobra-note[ghost parameter]: xs seq[int]
+    // gobra[sequence]: assert xs == seq(xs)
+}
+
+func test2() {
+    // gobra[sequence]: xs := seq(seq(seq(seq[int] { 1, 2 })))
+    // gobra[sequence]: assert xs == seq[int]{1: 2, 0: 1}
+}
+
+func test3() {
+    // gobra-note[ghost parameter]: xs seq[int]
+    // gobra-note[ghost result]: ys seq[int]
+    // gobra[sequence]: ensures xs == ys
+    // gobra[sequence]: ys = seq(xs)
+}
+
+func test4() {
+    // gobra-note[ghost parameter]: xs seq[bool]
+    // gobra[sequence]: assert len(xs) == len(seq(xs))
+}
+
+func test5() {
+    // gobra-note[ghost parameter]: xs seq[bool]
+    // gobra-note[ghost parameter]: ys seq[bool]
+    // gobra[sequence]: ensures len(xs ++ ys) == len(seq(xs ++ ys))
+    // gobra[sequence]: assert len(seq(xs ++ ys)) == len(seq(xs)) + len(seq(ys))
+}

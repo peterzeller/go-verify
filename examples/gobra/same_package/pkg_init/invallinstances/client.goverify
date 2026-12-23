@@ -1,0 +1,29 @@
+// Ported from the Gobra test same_package/pkg_init/invallinstances/client.go.
+
+package invallinstances
+
+// gobra[package invariant]: pkgInvariant PkgInv()
+// gobra[set]: allocs@ set[*Client]
+
+// gobra[signature: init function]: a contract cannot name this function or one of its types yet.
+// func init() {
+//     // gobra[quantifier]: assert forall c *Client :: c elem allocs ==> c.id < ids
+//     // gobra[quantifier]: assert forall c1 *Client, c2 *Client :: c1 elem allocs && c2 elem allocs && c1 != c2 ==> c1.id != c2.id
+// }
+
+func New(name string) (res *Client) {
+    // gobra[permission]: requires acc(&ids)
+    // gobra[permission]: requires acc(&allocs)
+    // gobra[permission]: requires forall c *Client :: c elem allocs ==> acc(&c.id, 1 / 2)
+    // gobra[quantifier]: requires forall c *Client :: c elem allocs ==> c.id < ids
+    // gobra[quantifier]: requires forall c1 *Client, c2 *Client :: c1 elem allocs && c2 elem allocs && c1 != c2 ==> c1.id != c2.id
+    // gobra[permission]: ensures acc(&ids)
+    // gobra[permission]: ensures acc(&allocs)
+    // gobra[permission]: ensures forall c *Client :: c elem allocs ==> acc(&c.id, 1 / 2)
+    // gobra[quantifier]: ensures forall c *Client :: c elem allocs ==> c.id < ids
+    // gobra[quantifier]: ensures forall c1 *Client, c2 *Client :: c1 elem allocs && c2 elem allocs && c1 != c2 ==> c1.id != c2.id
+    // gobra[permission]: ensures acc(&res.id, 1 / 2)
+    // gobra[permission]: ensures acc(&res.name)
+    // gobra[set]: ensures res.Allocated()
+    // gobra[set]: allocs = allocs union set[*Client]{res}
+}

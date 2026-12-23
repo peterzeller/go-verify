@@ -1,0 +1,9 @@
+// Ported from the Gobra test regressions/features/multisets/multiset-convert-simple3.gobra.
+
+package pkg
+
+func example1(x int) {
+    // gobra-note[ghost parameter]: xs seq[int]
+    // gobra[set]: assert x elem set(xs) ==> x elem mset(xs)
+    // gobra[multiset]: assert x elem mset(xs) ==> x elem set(xs)
+}

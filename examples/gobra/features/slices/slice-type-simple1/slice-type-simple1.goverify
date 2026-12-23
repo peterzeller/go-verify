@@ -1,0 +1,22 @@
+// Ported from the Gobra test regressions/features/slices/slice-type-simple1.gobra.
+
+package pkg
+
+func test1() {}
+
+func test2(s []bool) {}
+
+func test3(s []int) {}
+
+func test4() {
+    // gobra[sequence]: s []seq[int]
+    // gobra[multiset]: t [][][][]mset[int]
+}
+
+func test5() {}
+
+func test6(s [][][]bool) {}
+
+func test7() {
+    // gobra[set]: s set[[]set[[]int]]
+}

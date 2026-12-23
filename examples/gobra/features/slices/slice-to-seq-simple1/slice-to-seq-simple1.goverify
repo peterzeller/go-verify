@@ -1,0 +1,54 @@
+// Ported from the Gobra test regressions/features/slices/slice-to-seq-simple1.gobra.
+
+package pkg
+
+// gobra[ghost function]: requires acc(s) ensures len(res) == len(s) decreases pure func toSeq(s []int) (res seq[int]) { return seq(s) }
+
+func test1(s []int) {
+    borrows read(s)
+    // gobra[sequence]: assert len(seq(s)) == len(s)
+}
+
+func test2(s []int) {
+    borrows write(s)
+    // gobra[sequence]: assert forall i int :: 0 <= i && i < len(s) ==> seq(s)[i] == s[i]
+}
+
+func test3() {
+    // gobra[sequence]: assert seq(s) == seq[int]{0, 0, 0}
+}
+
+func test4() {
+    // gobra[sequence]: assert len(seq(s)) == 0
+    // gobra[sequence]: assert seq(s) == seq[int]{}
+}
+
+func test5() {
+    // gobra[sequence]: assert seq(s) == seq[int]{4, 8}
+}
+
+func test6(s []int) {
+    borrows read(s)
+    // gobra[sequence]: xs := seq(s)
+    // gobra[sequence]: assert xs == seq(s)
+    // gobra[sequence]: assert len(xs) == len(s)
+}
+
+func test7(s []int) {
+    borrows write(s)
+    requires len(s) == 1
+    requires cap(s) == 3
+    // gobra[sequence]: assert len(seq(s)) == 1
+    // gobra[sequence]: assert seq(s) == seq[int]{s[0]}
+}
+
+func test8(s []int) {
+    borrows write(s)
+    // gobra[sequence]: assert len(seq(s)) == len(s)
+}
+
+// gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
+// func test9(xs ...int) {
+//     // gobra[permission]: requires forall i int :: 0 <= i && i < len(xs) ==> acc(&xs[i])
+//     // gobra[sequence]: assert len(seq(xs)) == len(xs)
+// }

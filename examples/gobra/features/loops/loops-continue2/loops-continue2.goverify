@@ -1,0 +1,21 @@
+// Ported from the Gobra test regressions/features/loops/loops-continue2.gobra.
+
+package pkg
+
+func count_even(n int) (res int) {
+    requires n >= 0
+    ensures n % 2 == 0 implies res == n / 2
+    ensures n % 2 == 1 implies res == (n - 1) / 2
+    loop 1 {
+        invariant 0 <= j
+        invariant j <= n
+        invariant j % 2 == 0 implies res == j / 2
+        invariant j % 2 == 1 implies res == (j - 1) / 2
+        decreases mathInt(n) - mathInt(j)
+    }
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

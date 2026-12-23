@@ -1,0 +1,18 @@
+// Ported from the Gobra test regressions/features/arrays/array-literal-simple3.gobra.
+
+package pkg
+
+func test1() {
+    // gobra[sequence]: assert seq(a) == seq[int]{42}
+}
+
+func test2() {}
+
+func test3() {}
+
+func test4() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

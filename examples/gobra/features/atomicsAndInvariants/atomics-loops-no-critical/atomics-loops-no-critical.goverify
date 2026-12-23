@@ -1,0 +1,29 @@
+// Ported from the Gobra test regressions/features/atomicsAndInvariants/atomics-loops-no-critical.gobra.
+
+package pkg
+
+// gobra-note[predicate]: pred Own(x *int) { acc(x) }
+
+// Assumed: the Gobra test gives this function no checked body.
+func getRandomBool() bool {}
+
+func plainLoop() (res int) {
+    ensures res >= 10
+    loop 1 {
+        invariant 0 <= i
+        invariant i <= 10
+        invariant res >= i
+        decreases 10 - mathInt(i)
+    }
+}
+
+func loopThenCritical(x *int) {
+    assumes getRandomBool
+    loop 1 {
+        invariant true
+        decreases 0 // The Gobra test states no usable measure.
+    }
+    // gobra[permission]: requires Invariant(Own{x})
+    // gobra[invariant]: critical Own{x}
+    // gobra[permission]: assert acc(x)
+}

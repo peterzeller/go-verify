@@ -1,0 +1,31 @@
+// Ported from the Gobra test regressions/features/sets/set-type-simple1.gobra.
+
+package pkg
+
+func example1() {
+    // gobra-note[ghost parameter]: s set[int]
+}
+
+func example2() {
+    // gobra[set]: s set[int]
+}
+
+func example3() {
+    // gobra-note[ghost result]: s set[int]
+}
+
+func example4() {
+    // gobra-note[ghost parameter]: s1 set[int]
+    // gobra-note[ghost result]: s2 set[int]
+    // gobra[set]: ensures s1 == s2
+    // gobra[set]: s2 = s1
+}
+
+func example5() {
+    // gobra-note[ghost parameter]: s set[bool]
+    // gobra[set]: t := s
+}
+
+func example6() {
+    // gobra-note[ghost parameter]: s set[set[set[bool]]]
+}

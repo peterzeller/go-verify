@@ -1,0 +1,7 @@
+// Ported from the Gobra test regressions/issues/000402.gobra.
+
+package pkg
+
+func check(s S) bool {
+    ensures result == (s.b == nil)
+}

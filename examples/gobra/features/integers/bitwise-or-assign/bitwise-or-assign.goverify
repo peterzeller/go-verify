@@ -1,0 +1,5 @@
+// Ported from the Gobra test regressions/features/integers/bitwise-or-assign.gobra.
+
+package integers
+
+func bitwiseOrAssign() {}

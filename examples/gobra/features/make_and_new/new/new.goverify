@@ -1,0 +1,12 @@
+// Ported from the Gobra test regressions/features/make_and_new/new.gobra.
+
+package main
+
+func main() {
+    // gobra[array]: assert forall i int :: (0 <= i && i < 5) ==> (*newArr)[i] == 0
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

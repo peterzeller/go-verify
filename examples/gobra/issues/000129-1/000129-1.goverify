@@ -1,0 +1,14 @@
+// Ported from the Gobra test regressions/issues/000129-1.gobra.
+
+package pkg
+
+func issue() {}
+
+func extra1() {}
+
+func extra2() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

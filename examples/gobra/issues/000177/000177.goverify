@@ -1,0 +1,20 @@
+// Ported from the Gobra test regressions/issues/000177.gobra.
+
+package pkg
+
+pure f_(p int, q int) bool {
+    return true
+}
+
+func f(p int, q int) bool {
+    ensures result == f_(p, q)
+}
+
+func test(p int, s []int) {
+    borrows write(s)
+}
+
+func assert1(s []int, p int) {
+    borrows read(s)
+    requires forall i in indices(s) { f_(p + 1, s[i]) }
+}

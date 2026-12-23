@@ -1,0 +1,5 @@
+// Ported from the Gobra test regressions/features/import/omitted_package_name/bar/bar.gobra.
+
+package bar
+
+

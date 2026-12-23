@@ -1,0 +1,16 @@
+// Ported from the Gobra test regressions/issues/000831.gobra.
+
+package issue000883
+
+func test1() (res []byte) {
+    // gobra[permission]: ensures acc(res)
+    // gobra[hyperproperty]: ensures low(len(res))
+    // gobra[quantifier]: ensures forall i int :: 0 <= i && i < rel(len(res), 0) && low(i) ==> low(res[i])
+}
+
+func test2(s string) (res []byte) {
+    // gobra[hyperproperty]: requires low(s)
+    // gobra[permission]: ensures acc(res)
+    // gobra[hyperproperty]: ensures low(len(res))
+    // gobra[quantifier]: ensures forall i int :: 0 <= i && i < rel(len(res), 0) && low(i) ==> low(res[i])
+}

@@ -1,0 +1,10 @@
+// Ported from the Gobra test regressions/features/ternary_operator/ternary-operator1.gobra.
+
+package pkg
+
+func test() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

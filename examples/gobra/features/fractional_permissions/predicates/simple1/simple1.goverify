@@ -1,0 +1,19 @@
+// Ported from the Gobra test regressions/features/fractional_permissions/predicates/simple1.gobra.
+
+package pkg
+
+// gobra-note[predicate]: pred myPred(x *int) { acc(x) && *x == 42 }
+
+func main() {}
+
+func test(x *int) {
+    borrows read(x)
+    requires x != nil
+    // gobra[pointer dereference]: requires *x == 42
+    // gobra[pointer dereference]: ensures *x == 42
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

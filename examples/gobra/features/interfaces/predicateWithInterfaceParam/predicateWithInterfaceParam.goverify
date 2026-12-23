@@ -1,0 +1,17 @@
+// Ported from the Gobra test regressions/features/interfaces/predicateWithInterfaceParam.gobra.
+
+package pkg
+
+// gobra-note[interface contract]: decreases pure getVal() int
+// gobra-note[predicate]: pred somePredicate(param AnInterface) { param != nil && param.getVal() == 42 }
+
+func (impl *AnImplementation) getVal() int {
+    ensures result == 42
+}
+
+func client() {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

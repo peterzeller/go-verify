@@ -1,0 +1,59 @@
+// Ported from the Gobra test regressions/features/adts/stateMachine1.gobra.
+
+package adts
+
+// gobra[algebraic data type]: State adt { Modified{} Shared{} Invalid{} }
+// gobra[algebraic data type]: ProcessorSignal adt { PrWr{} PrRd{} }
+// gobra[algebraic data type]: BusSignal adt { BusRd{} BusRdX{} BusUpgr{} NoSig{} }
+// gobra[algebraic data type]: BusOpt adt { Some { sig BusSignal } None{} }
+// gobra-note[predicate]: pred (m *Machine) isMachine() { acc(m) && m.current >= 0 && m.current < 3 }
+// gobra-note[ghost function]: decreases requires m.isMachine() pure func (m *Machine) stateOfMachine() State { return unfolding m.isMachine() in ( match m.current { case 0: Invalid{} case 1: Shared{} case 2: Modified{} }) }
+// gobra-note[ghost function]: decreases requires i >= -1 && i <= 2 pure func busSigToAdt(i int) BusSignal { return (match i { case -1: NoSig{} case 0: BusRd{} case 1: BusRdX{} case 2: BusUpgr{} }) }
+// gobra-note[ghost function]: decreases requires i >= 0 && i <= 1 pure func prSigToAdt(i int) ProcessorSignal { return (match i { case 0: PrRd{} case 1: PrWr{} }) }
+
+func (m *Machine) transitionProcessorSignal(signal int) (res *Machine, addtionalSignal int) {
+    borrows write(m)
+    requires m != nil
+    requires m.current >= 0
+    requires m.current < 3
+    requires signal >= 0
+    requires signal <= 1
+    ensures res.current >= 0
+    ensures res.current < 3
+    ensures addtionalSignal >= -1
+    ensures addtionalSignal <= 2
+    // gobra[permission]: ensures acc(res)
+    // gobra[algebraic data type]: ensures (old((m.stateOfMachine())) == Invalid{}) ==> match prSigToAdt(signal) { case PrWr {}:((res.stateOfMachine()).isModified && (busSigToAdt(addtionalSignal)).isBusRdX) case PrRd {}:((res.stateOfMachine()).isShared && (busSigToAdt(addtionalSignal)).isBusRd)}
+    // gobra[algebraic data type]: ensures (old((m.stateOfMachine())) == Modified{}) ==> (res.stateOfMachine()).isModified
+    // gobra[algebraic data type]: ensures (old((m.stateOfMachine())) == Modified{}) ==> (busSigToAdt(addtionalSignal)).isNoSig
+    // gobra[algebraic data type]: ensures (old((m.stateOfMachine())) == Shared{}) ==> match prSigToAdt(signal) { case PrWr {}:((res.stateOfMachine()).isModified && (busSigToAdt(addtionalSignal)).isBusUpgr) case PrRd {}:((res.stateOfMachine()).isShared && (busSigToAdt(addtionalSignal)).isNoSig)}
+}
+
+func (m *Machine) transitionBusSignal(signal int) (res *Machine, flushed bool) {
+    borrows write(m)
+    requires m != nil
+    requires m.current >= 0
+    requires m.current < 3
+    requires signal >= 0
+    requires signal <= 2
+    ensures res.current >= 0
+    ensures res.current < 3
+    // gobra[algebraic data type]: requires (m.stateOfMachine()).isModified ==> !((busSigToAdt(signal)).isBusUpgr)
+    // gobra[permission]: ensures acc(res)
+    // gobra[algebraic data type]: ensures old((m.stateOfMachine()).isModified) == flushed
+    // gobra[algebraic data type]: ensures match old((m.stateOfMachine())) { case Invalid {}:(res.stateOfMachine()).isInvalid case Shared {}: match(busSigToAdt(signal)) { case BusRd {}:(res.stateOfMachine()).isShared default:(res.stateOfMachine()).isInvalid } case Modified {}: match(busSigToAdt(signal)) { case BusRd {}:(res.stateOfMachine()).isShared case BusRdX {}:(res.stateOfMachine()).isInvalid } }
+}
+
+func client() {
+    // gobra[algebraic data type]: assert (p1.stateOfMachine()).isShared
+    // gobra[algebraic data type]: assert (p2.stateOfMachine()).isInvalid
+    // gobra[algebraic data type]: assert (p2.stateOfMachine()).isShared
+    // gobra[algebraic data type]: assert (p1.stateOfMachine()).isModified
+    // gobra[algebraic data type]: assert (p1.stateOfMachine()).isInvalid
+    // gobra[algebraic data type]: assert (p2.stateOfMachine()).isModified
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

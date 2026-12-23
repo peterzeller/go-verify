@@ -1,0 +1,16 @@
+// Ported from the Gobra test regressions/features/fractional_permissions/fields/simple1.gobra.
+
+package pkg
+
+func main() {}
+
+func test(x *cell) {
+    borrows read(x)
+    requires x != nil
+    requires x.val == 42
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

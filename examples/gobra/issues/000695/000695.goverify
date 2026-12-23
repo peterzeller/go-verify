@@ -1,0 +1,25 @@
+// Ported from the Gobra test regressions/issues/000695.gobra.
+
+package issue000695
+
+// gobra-note[predicate]: pred sendInvariant(v ChannelMsgType) { true }
+
+// gobra[signature: channel]: a contract cannot name this function or one of its types yet.
+// func sendMsg1(channel chan ChannelMsgType) {
+//     // gobra[permission]: requires acc(channel.SendChannel(), 1 / 2)
+//     // gobra[predicate value]: requires channel.SendGivenPerm() == sendInvariant{_}
+//     // gobra[predicate value]: requires channel.SendGotPerm() == PredTrue{}
+//     // gobra[permission]: assert acc(channel.SendChannel(), _)
+//     // gobra[permission]: assert sendInvariant{_}(ChannelMsg1)
+//     // gobra[permission]: assert channel.SendGivenPerm()(ChannelMsg1)
+// }
+
+// gobra[signature: channel]: a contract cannot name this function or one of its types yet.
+// func sendMsg2(channel chan ChannelMsgType) {
+//     // gobra[permission]: requires acc(channel.SendChannel(), 1 / 2)
+//     // gobra[predicate value]: requires channel.SendGivenPerm() == sendInvariant{_}
+//     // gobra[predicate value]: requires channel.SendGotPerm() == PredTrue{}
+//     // gobra[permission]: assert acc(channel.SendChannel(), _)
+//     // gobra[permission]: assert sendInvariant{_}(ChannelMsg2)
+//     // gobra[permission]: assert channel.SendGivenPerm()(ChannelMsg2)
+// }

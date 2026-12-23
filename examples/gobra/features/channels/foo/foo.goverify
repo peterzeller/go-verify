@@ -1,0 +1,18 @@
+// Ported from the Gobra test regressions/features/channels/foo/foo.gobra.
+// Go only lets other packages use exported names, so send1 is capitalized here.
+
+package bar
+
+// gobra-note[predicate]: pred vIsOne(v int) { v == 1 }
+
+// gobra[signature: channel]: a contract cannot name this function or one of its types yet.
+// func Send1(c chan<- int) {
+//     // gobra[permission]: requires acc(c.SendChannel(), 1 / 2)
+//     // gobra[predicate value]: requires c.SendGivenPerm() == vIsOne{_}
+//     // gobra[predicate value]: requires c.SendGotPerm() == PredTrue{}
+// }
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

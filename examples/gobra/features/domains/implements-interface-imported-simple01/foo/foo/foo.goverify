@@ -1,0 +1,7 @@
+// Ported from the Gobra test regressions/features/domains/implements-interface-imported-simple01/foo/foo.gobra.
+
+package foo
+
+// gobra[domain]: IntPair domain { func fst(IntPair) int func snd(IntPair) int func pair(int, int) IntPair axiom { forall p IntPair :: {fst(p)}{snd(p)} p == pair(fst(p),snd(p)) } axiom { forall l, r int :: {pair(l,r)} l == fst(pair(l,r)) && r == snd(pair(l,r)) } }
+
+

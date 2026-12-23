@@ -1,0 +1,40 @@
+// Ported from the Gobra test regressions/features/loops/loops-break-label2.gobra.
+
+package pkg
+
+func foo() {
+    loop 1 {
+        invariant 0 <= i
+        invariant i <= 15
+        decreases 15 - mathInt(i)
+    }
+    loop 2 {
+        invariant 0 <= j
+        invariant j <= 15
+        decreases 15 - mathInt(j)
+    }
+    loop 3 {
+        invariant 0 <= i
+        invariant i <= 15
+        invariant 0 <= k
+        invariant k < 15
+        invariant 0 <= l
+        invariant l < 15
+        decreases 15 - mathInt(i)
+    }
+    loop 4 {
+        invariant 0 <= j
+        invariant j <= 15
+        invariant 0 <= k
+        invariant k < 15
+        invariant 0 <= l
+        invariant l < 15
+        decreases 15 - mathInt(j)
+    }
+    // gobra-note[array]: invariant contains5 == (a[k][l] == 5)
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

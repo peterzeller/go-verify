@@ -1,0 +1,34 @@
+// Ported from the Gobra test regressions/examples/tour/Test1.gobra.
+
+package trivial
+
+func max(x int, y int) (r int) {
+    ensures x <= r
+    ensures y <= r
+    ensures r == x || r == y
+}
+
+func sort(x int, y int) (s int, l int) {
+    ensures s <= l
+    ensures s == x || s == y
+    ensures l == x || l == y
+    ensures x < y implies s == x
+    ensures x < y implies l == y
+    ensures !(x < y) implies s == y
+    ensures !(x < y) implies l == x
+}
+
+func client1() {}
+
+func client2() {}
+
+func type1(a uint) {}
+
+// gobra[signature: init function]: a contract cannot name this function or one of its types yet.
+// func init() {
+// }
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

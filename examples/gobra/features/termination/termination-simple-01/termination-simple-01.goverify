@@ -1,0 +1,73 @@
+// Ported from the Gobra test regressions/features/termination/termination-simple-01.gobra.
+
+package termination
+
+// gobra-note[ghost function]: decreases s func sum2(ghost s seq[int]) int { ghost res := 0 invariant i >= 0 invariant len(s) >= i decreases len(s)-i for i := 0; i < len(s); i++ { res += s[i] } }
+// gobra[predicate]: pred List(self *list) { acc(&self.value) && acc(&self.next) && (self.next != nil ==> List(self.next)) }
+
+func factorial(n int) int {
+    requires n >= 0
+}
+
+func ack(m int, n int) int {
+    requires m >= 0
+    requires n >= 0
+    ensures result >= 0
+}
+
+func facade(i int) int {}
+
+func compute(i int, j int) int {}
+
+func collatz(n int) int {
+    requires 1 <= n
+}
+
+func is_even(x int) bool {
+    requires x >= 0
+}
+
+func is_odd(y int) bool {
+    requires y >= 0
+}
+
+func sign(x int) int {}
+
+func sum(n int) (res int) {
+    requires 0 <= n
+    ensures res == n * (n + 1) / 2
+    loop 1 {
+        invariant i <= n + 1
+        invariant res == (i - 1) * i / 2
+        decreases mathInt(n) - mathInt(i)
+    }
+}
+
+func test2(n int) int {}
+
+func fib(n int) int {
+    requires n >= 0
+}
+
+func length(x *list) int {
+    // gobra[permission]: requires List(x)
+    // gobra[permission]: ensures List(x)
+    // gobra[predicate]: fold List(x)
+}
+
+func factorialPure(n int) int {
+    requires n >= 0
+    // gobra[recursive pure function]: pure body: return (n == 0 ? 1 : n * factorialPure(n - 1))
+}
+
+func ackPure(m int, n int) int {
+    requires m >= 0
+    requires n >= 0
+    ensures result >= 0
+    // gobra[recursive pure function]: pure body: return (m == 0 ? n + 1 : (n == 0 ? ackPure(m - 1, 1) : ackPure(m - 1, ackPure(m, n - 1))))
+}
+
+func SumPure(s []int) int {
+    borrows read(s)
+    // gobra[recursive pure function]: pure body: return (len(s) == 0 ? 0 : 1 + SumPure(s[:len(s) - 1]))
+}

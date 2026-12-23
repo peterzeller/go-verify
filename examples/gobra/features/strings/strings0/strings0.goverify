@@ -1,0 +1,37 @@
+// Ported from the Gobra test regressions/features/strings/strings0.gobra.
+
+package main
+
+func test() {}
+
+func dfltTest() {}
+
+func lenTest() {}
+
+func sharedStrTest() {}
+
+func stringEqTest() {}
+
+func id(s string) string {}
+
+func getStr(s *string) (res string) {
+    borrows read(s)
+    requires s != nil
+    // gobra[pointer dereference]: ensures res == *s
+}
+
+func comp(s1 string, s2 string) int {}
+
+func convStringBytesIndexing(s string) {
+    requires 0 < len(s)
+}
+
+func convBytesStringIndexing(s []byte) {
+    borrows write(s)
+    requires 0 < len(s)
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

@@ -1,0 +1,9 @@
+// Ported from the Gobra test regressions/features/defer/defer-simple-04.gobra.
+
+package main
+
+// gobra-note[predicate]: pred Mem(x *int) { acc(x) }
+
+func f() (r *int) {
+    // gobra[permission]: ensures acc(r)
+}

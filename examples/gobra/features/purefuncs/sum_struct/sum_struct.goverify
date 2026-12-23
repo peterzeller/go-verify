@@ -1,0 +1,16 @@
+// Ported from the Gobra test regressions/features/purefuncs/sum_struct.gobra.
+
+package pkg
+
+func test(t tripleInt) (res int) {
+    ensures res == t.a + t.b + t.c
+}
+
+func client(a int, b int, c int, i int) {
+    // gobra[quantifier]: ensures forall i int, a int, b int, c int :: test(tripleInt{a, b, c}) == test(tripleInt{a - i, b + i, c})
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

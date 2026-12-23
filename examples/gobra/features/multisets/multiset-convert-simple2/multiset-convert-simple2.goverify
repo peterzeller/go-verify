@@ -1,0 +1,55 @@
+// Ported from the Gobra test regressions/features/multisets/multiset-convert-simple2.gobra.
+
+package pkg
+
+func example1(x int) {
+    // gobra-note[ghost parameter]: xs seq[int]
+    // gobra[multiset]: m := mset(xs)
+    // gobra[sequence]: assert x # xs == x # m
+    // gobra[sequence]: assert 0 < x # xs ==> x elem m
+    // gobra[multiset]: assert x elem m ==> 0 < x # xs
+}
+
+func example2() {
+    // gobra-note[ghost parameter]: xs seq[int]
+    // gobra-note[ghost parameter]: ys seq[int]
+    // gobra[multiset]: assert mset(xs ++ ys) == mset(xs) union mset(ys)
+}
+
+func example3() {
+    // gobra-note[ghost parameter]: xs seq[int]
+    // gobra[multiset]: assert mset(mset(xs)) == mset(xs)
+    // gobra[multiset]: assert len(mset(xs)) == len(xs)
+}
+
+func example4() {
+    // gobra[multiset]: assert mset(seq[int] {}) == mset[int]{}
+    // gobra[multiset]: assert mset(seq[int] { 42}) == mset[int]{42}
+    // gobra[multiset]: assert mset(seq[int] { 1, 2, 2, 3}) == mset[int]{3, 2, 2, 1}
+}
+
+func example5(x int) {
+    // gobra-note[ghost parameter]: xs seq[int]
+    // gobra[sequence]: assert x elem xs ==> x elem mset(xs)
+    // gobra[multiset]: assert x elem mset(xs) ==> x elem xs
+}
+
+func example6() {
+    // gobra[multiset]: assert mset(seq[int] { 1, 2}) intersection mset(seq[int] { 2, 3}) == mset[int]{2}
+    // gobra[multiset]: assert mset(seq[int] { 1, 2}) setminus mset(seq[int] { 2, 3}) == mset[int]{1}
+}
+
+func example7() {
+    // gobra-note[ghost parameter]: xs seq[int]
+    // gobra-note[ghost parameter]: ys seq[int]
+    // gobra[multiset]: assert mset(xs) subset mset(xs ++ ys)
+    // gobra[multiset]: assert mset(xs) intersection mset(xs ++ ys) == mset(xs)
+}
+
+func example8(n int, i int) {
+    // gobra-note[ghost parameter]: xs seq[int]
+    // gobra[sequence]: assert xs == xs[:i] ++ xs[i:]
+    // gobra[sequence]: assert n elem xs[:i] ==> n elem mset(xs)
+    // gobra[sequence]: assert n elem xs[i:] ==> n elem mset(xs)
+    // gobra[sequence]: assert n elem xs[i:] ==> n elem mset(xs[i:])
+}

@@ -1,0 +1,36 @@
+// Ported from the Gobra test regressions/features/quantifiers/quantperms-simple1.gobra.
+
+package pkg
+
+func test1() {
+    // gobra[permission]: requires forall p *Point :: acc(&p.x)
+    // gobra[permission]: requires forall p *Point :: acc(&p.y)
+}
+
+func test2(p *Point) {
+    // gobra[permission]: requires forall q *Point :: q == p ==> acc(&q.x)
+}
+
+func test3(p *Point) {
+    // gobra[permission]: requires forall q *Point :: acc(&q.x)
+    // gobra[permission]: assert acc(&p.x)
+}
+
+func test4(p *Point) {
+    // gobra[permission]: requires forall q *Point :: acc(&q.x)
+    // gobra[permission]: assert acc(&p.x)
+}
+
+func test5() {
+    // gobra[permission]: requires forall p *Point :: acc(&p.x)
+}
+
+func test6(p *Point) {
+    borrows write(p)
+    requires p != nil
+    // gobra[permission]: assert forall q *Point :: q == p ==> acc(&q.x)
+}
+
+func test7() {
+    // gobra[permission]: requires forall p *Point :: acc(&p.x)
+}

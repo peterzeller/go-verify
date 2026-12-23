@@ -1,0 +1,7 @@
+// Ported from the Gobra test same_package/pkg_init/import2/bar/bar.gobra.
+
+package bar
+
+// gobra[package invariant]: friendPkg "pkg" acc(&A) && acc(&B) && acc(&C)
+
+

@@ -1,0 +1,42 @@
+// Ported from the Gobra test regressions/issues/000228-2.gobra.
+
+package types
+
+// gobra[sequence]: TSeq = seq[int]
+// gobra[set]: TSet = set[int]
+// gobra[multiset]: TMSet = mset[int]
+
+func testSlices1() {
+    // gobra[permission]: assert forall i int :: 0 <= i && i < len(m) ==> acc(&m[i])
+}
+
+func testSlices2() {}
+
+func testArray1() {}
+
+func testMap1() {
+    // gobra[set]: assert domain(m) == set[int]{1, 2, 3}
+}
+
+func testMap2() {}
+
+func testSeq1() {
+    // gobra[algebraic data type]: s := TSeq{1, 2, 3}
+    // gobra[algebraic data type]: assert len(s) == 3
+    // gobra[algebraic data type]: assert s[0] == 1
+    // gobra[algebraic data type]: s[0] = 2
+}
+
+func testSets1() {
+    // gobra[algebraic data type]: s := TSet{10, 11, 12, 13, 14}
+    // gobra[algebraic data type]: assert 11 elem s
+    // gobra[algebraic data type]: assert len(s) == 5
+    // gobra[algebraic data type]: m := TMSet{10, 10, 11, 12, 13, 14}
+    // gobra[algebraic data type]: assert 10 # m == 2
+    // gobra[algebraic data type]: assert len(m) == 6
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

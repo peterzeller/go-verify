@@ -1,0 +1,16 @@
+// Ported from the Gobra test regressions/issues/000312.gobra.
+
+package pkg
+
+// gobra[interface contract]: ensures res == 42 C() (res int)
+
+func (a *A) C() (res int) {
+    ensures res == 42
+}
+
+func client(a *A) {}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

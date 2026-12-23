@@ -1,0 +1,38 @@
+// Ported from the Gobra test regressions/examples/evaluation/binary_tree.gobra.
+
+package trivial
+
+// gobra[predicate]: pred tree(self *Tree) { acc(&self.Left) && acc(&self.Value) && acc(&self.Right) && (self.Left != nil ==> tree(self.Left)) && (self.Right != nil ==> tree(self.Right)) }
+
+func (self *Tree) Contains(v int) bool {
+    // gobra[permission]: requires self != nil ==> tree(self)
+    // gobra[recursive pure function]: pure body: return self != nil && self.contains(v)
+}
+
+func (self *Tree) contains(v int) bool {
+    // gobra[permission]: requires tree(self)
+    // gobra[recursive pure function]: pure body: return self.Value == v || (self.Left != nil && self.Left.contains(v)) || (self.Right != nil && self.Right.contains(v))
+}
+
+func (self *Tree) Insert(v int) (res *Tree) {
+    // gobra[permission]: requires self != nil ==> tree(self)
+    // gobra[permission]: ensures tree(res)
+    // gobra[recursive pure function]: ensures res.Contains(v)
+    // gobra[predicate]: fold tree(res)
+}
+
+func (self *Tree) DeleteAll(v int) (res *Tree) {
+    // gobra[permission]: requires self != nil ==> tree(self)
+    // gobra[permission]: ensures res != nil ==> tree(res)
+    // gobra[recursive pure function]: ensures !res.Contains(v)
+    // gobra[predicate]: fold tree(self)
+}
+
+func (self *Tree) deleteLeftMost(v int) (res *Tree, leftMost int) {
+    ensures v != leftMost
+    // gobra[permission]: requires tree(self)
+    // gobra[recursive pure function]: requires !self.Contains(v)
+    // gobra[permission]: ensures res != nil ==> tree(res)
+    // gobra[recursive pure function]: ensures !res.Contains(v)
+    // gobra[predicate]: fold tree(self)
+}

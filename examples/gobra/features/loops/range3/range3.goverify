@@ -1,0 +1,24 @@
+// Ported from the Gobra test regressions/features/loops/range3.gobra.
+
+package pkg
+
+func foo() {
+    loop 1 {
+        invariant true
+    }
+    // gobra-note[permission]: invariant acc(&info)
+    // gobra-note[permission]: invariant acc(x)
+}
+
+func foo1() {
+    loop 1 {
+        invariant true
+    }
+    // gobra-note[permission]: invariant acc(&info)
+    // gobra-note[permission]: invariant acc(x)
+}
+
+func bar(i *int) {
+    borrows write(i)
+    requires i != nil
+}

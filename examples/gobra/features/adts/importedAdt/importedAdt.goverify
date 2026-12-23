@@ -1,0 +1,28 @@
+// Ported from the Gobra test regressions/features/adts/importedAdt.gobra.
+
+package importedAdt
+
+func test1() {
+    // gobra[algebraic data type]: y := defs.Leaf{Value: 3}
+    // gobra[algebraic data type]: assert y == Leaf{3}
+    // gobra[algebraic data type]: assert y.Value == 3
+    // gobra[algebraic data type]: assert y.isLeaf
+}
+
+func test2() {
+    // gobra-note[ghost parameter]: x Tree
+    // gobra[algebraic data type]: match x { case defs.Node{defs.Leaf{5}, _}: y = 4 case _: y = 3 }
+    // gobra[algebraic data type]: assert y >= 3
+}
+
+func test3() {
+    // gobra[algebraic data type]: x := defs.Node{defs.Leaf{3}, defs.Node{defs.Leaf{4}, defs.Leaf{5}}}
+    // gobra[algebraic data type]: match x { case defs.Node{_, defs.Node{defs.Leaf{?z}, _}}: q = z }
+    // gobra[algebraic data type]: assert q == 4
+}
+
+func test4() {
+    // gobra-note[ghost parameter]: l Leaf
+    // gobra[algebraic data type]: v := l.Value
+    // gobra[algebraic data type]: assert v == l.Value
+}

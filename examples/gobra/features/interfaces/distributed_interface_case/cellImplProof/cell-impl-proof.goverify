@@ -1,0 +1,8 @@
+// Ported from the Gobra test regressions/features/interfaces/distributed_interface_case/cellImplProof/cell-impl-proof.gobra.
+// Go only lets other packages use exported names, so cell.cell is capitalized here.
+
+package cellImplProof
+
+// gobra[implementation proof]: (*cell.Cell) implements g.GetterSetter { pred mem := m.cellMem pure (c *cell.Cell) GetVal() int { return unfolding m.cellMem(c) in c.GetVal() } (c *cell.Cell) SetVal(v int) { unfold m.cellMem(c) c.SetVal(v) fold m.cellMem(c) } }
+
+

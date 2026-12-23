@@ -1,0 +1,105 @@
+// Ported from the Gobra test regressions/examples/evaluation/parallel_sum.gobra.
+
+package pkg
+
+import "sync"
+
+// gobra-note[predicate]: pred AccInv(x *int, ghost seenSlice ghost []int) { acc(x) && (forall i int :: 0 <= i && i < len(seenSlice) ==> (acc(&seenSlice[i], 1/2))) && GhostSum(seenSlice) == *x }
+// gobra-note[predicate]: pred locHasVal(loc gpointer[int], val int) { acc(loc, 1/2) && *loc == val }
+
+func (c *Accum) Init(seenSlice []int) {
+    borrows write(c)
+    borrows read(seenSlice)
+    requires c != nil
+    requires c.m.state == 0
+    requires c.m.stema == 0
+    requires forall i in indices(seenSlice) { seenSlice[i] == 0 }
+    // gobra[pointer dereference]: requires *c.sum == 0
+    // gobra[permission]: ensures c.m.LockP()
+    // gobra[predicate value]: ensures c.m.LockInv() == (AccInv{c.sum, seenSlice})
+    // gobra[assume]: assume GhostSum(seenSlice) == 0
+    // gobra[permission]: c.m.SetInv(AccInv{c.sum, seenSlice})
+}
+
+func ParallelSum(s []int) (res int) {
+    borrows write(s)
+    loop 1 {
+        invariant 0 <= i
+        invariant i <= n
+        invariant forall j in indices(seenSlice) { i <= j && j < n implies seenSlice[j] == 0 }
+        decreases mathInt(n) - mathInt(i)
+    }
+    loop 2 {
+        invariant 0 <= i
+        invariant i <= n
+        invariant forall j in indices(seenSlice) { j < n implies (j < i implies seenSlice[j] == s[j]) }
+        decreases mathInt(n) - mathInt(i)
+    }
+    // gobra[recursive pure function]: ensures res == old(Sum(s))
+    // gobra[permission]: w.Init()
+    // gobra[sequence]: tokens := seq[pred()]{}
+    // gobra-note[sequence]: invariant len(tokens) == i
+    // gobra-note[permission]: invariant i == 0 ==> w.WaitGroupP()
+    // gobra-note[permission]: invariant i > 0 ==> acc(w.WaitGroupP(), 1 / 2)
+    // gobra-note[permission]: invariant i > 0 ==> acc(w.WaitGroupStarted(), 1 / 2)
+    // gobra-note[sequence]: invariant forall j int :: 0 <= j && j < i ==> tokens[j] == locHasVal{&seenSlice[j], s[j]}
+    // gobra-note[permission]: invariant forall j int :: 0 <= j && j < i ==> w.TokenById(tokens[j], j)
+    // gobra-note[permission]: invariant !w.WaitMode()
+    // gobra-note[permission]: invariant acc(c, _)
+    // gobra-note[permission]: invariant acc(c.m.LockP(), _)
+    // gobra-note[predicate value]: invariant c.m.LockInv() == AccInv{c.sum, seenSlice}
+    // gobra-note[permission]: invariant forall j int :: i <= j && j < n ==> acc(&seenSlice[j], 1 / 2)
+    // gobra[permission]: w.Start(1/2, PredTrue{})
+    // gobra[sequence]: tokens = tokens ++ seq[pred()]{ locHasVal{&seenSlice[i], s[i]} }
+    // gobra[permission]: w.GenerateTokenAndDebt(tokens[i])
+    // gobra[predicate]: fold w.TokenById(tokens[i], i)
+    // gobra[permission]: w.SetWaitMode(1/2, 1/2)
+    // gobra-note[sequence]: invariant forall j int :: 0 <= j && j < n ==> tokens[j] == locHasVal{&seenSlice[j], s[j]}
+    // gobra-note[permission]: invariant forall j int :: 0 <= j && j < n ==> j < i ==> acc(&seenSlice[j], 1 / 2)
+    // gobra-note[permission]: invariant forall j int :: 0 <= j && j < n ==> !(j < i) ==> sync.InjEval(tokens[j], j)
+}
+
+func sumExtensional(a []int, b []int) {
+    borrows read(a)
+    borrows read(b)
+    requires len(a) == len(b)
+    requires forall j in indices(b) { b[j] == a[j] }
+    // gobra[recursive pure function]: ensures old(Sum(a) - GhostSum(b)) == 0
+}
+
+func Sum(s []int) int {
+    borrows read(s)
+    // gobra[recursive pure function]: pure body: return (len(s) == 0 ? 0 : s[len(s) - 1] + Sum(s[:len(s) - 1]))
+}
+
+func GhostSum(s []int) int {
+    borrows read(s)
+    // gobra[recursive pure function]: pure body: return (len(s) == 0 ? 0 : s[len(s) - 1] + GhostSum(s[:len(s) - 1]))
+}
+
+func update(s []int, pos int, val int) {
+    borrows write(s)
+    requires 0 <= pos
+    requires pos < len(s)
+    ensures s[pos] == old(s[pos]) + val
+    // gobra[permission]: requires acc(&s[pos], 3 / 4)
+    // gobra[recursive pure function]: ensures GhostSum(s) == old(GhostSum(s)) + val
+}
+
+func worker(w *sync.WaitGroup, accum *Accum, val int, seenSlice []int, pos int) {
+    borrows write(accum)
+    requires accum != nil
+    requires seenSlice[pos] == 0
+    requires 0 <= pos
+    requires pos < len(seenSlice)
+    // gobra[permission]: requires acc(&seenSlice[pos], 1 / 2)
+    // gobra[permission]: requires acc(accum.m.LockP(), _)
+    // gobra[permission]: requires w.UnitDebt(locHasVal{&seenSlice[pos], val})
+    // gobra[predicate value]: requires accum.m.LockInv() == AccInv{accum.sum, seenSlice}
+    // gobra[permission]: w.PayDebt(locHasVal{&seenSlice[pos],val})
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

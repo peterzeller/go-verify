@@ -1,0 +1,51 @@
+// Ported from the Gobra test regressions/features/sets/set-subset-simple1.gobra.
+
+package pkg
+
+// gobra-note[ghost function]: decreases func example8(s set[int], t set[int]) { if (s subset t) { } }
+
+func example1() {
+    // gobra-note[ghost parameter]: s set[int]
+    // gobra-note[ghost parameter]: t set[int]
+    // gobra[set]: u := s subset t
+}
+
+func example2() (b bool) {
+    // gobra-note[ghost parameter]: s set[int]
+    // gobra-note[ghost parameter]: t set[int]
+    // gobra[set]: b = s subset t
+}
+
+func example3() {
+    // gobra[set]: assert set[int]{1, 2} subset set[int]{3, 2, 1}
+}
+
+func example4() {
+    // gobra-note[ghost parameter]: s set[int]
+    // gobra[set]: assert set[int]{} subset s
+    // gobra[set]: assert s subset s
+}
+
+func example5() {
+    // gobra-note[ghost parameter]: s set[int]
+    // gobra-note[ghost parameter]: t set[int]
+    // gobra[set]: assert s subset t && t subset s ==> s == t
+    // gobra[set]: assert s intersection t subset s
+    // gobra[set]: assert s subset s union t
+}
+
+func example6() {
+    // gobra-note[ghost parameter]: s set[int]
+    // gobra-note[ghost parameter]: t set[int]
+    // gobra-note[ghost parameter]: u set[int]
+    // gobra[set]: assert s subset t && t subset u ==> s subset u
+    // gobra[set]: assert s subset t && s subset u ==> s subset (t intersection u)
+}
+
+func example7() {
+    // gobra-note[ghost parameter]: s set[int]
+    // gobra-note[ghost parameter]: t set[int]
+    // gobra-note[ghost result]: u set[int]
+    // gobra[set]: ensures u subset s
+    // gobra[set]: u = s intersection t
+}

@@ -1,0 +1,10 @@
+// Ported from the Gobra test same_package/pkg_init/fib/fib_spec.gobra.
+
+package fib
+
+// gobra-note[predicate]: pred StaticInv() { acc(&cache, _) && acc(cache) && 0 elem domain(cache) && 1 elem domain(cache) && forall i int :: { cache[i] }{ FibSpec(i) }{ i elem domain(cache) } i elem domain(cache) ==> 0 <= i && cache[i] == FibSpec(i) }
+
+func FibSpec(n int) int {
+    requires 0 <= n
+    // gobra[recursive pure function]: pure body: return (n <= 1 ? 1 : FibSpec(n - 1) + FibSpec(n - 2))
+}

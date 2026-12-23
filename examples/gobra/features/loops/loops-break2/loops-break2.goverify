@@ -1,0 +1,18 @@
+// Ported from the Gobra test regressions/features/loops/loops-break2.gobra.
+
+package pkg
+
+func foo() {
+    loop 1 {
+        invariant 0 <= i
+        decreases 0 // The Gobra test states no usable measure.
+    }
+    loop 2 {
+        invariant 0 <= i
+        decreases 0 // The Gobra test states no usable measure.
+    }
+    // gobra-note[array]: invariant i <= cap(a)
+    // gobra-note[quantifier]: invariant contains5 == (exists j int :: 0 <= j && j < i && a[j] == 5)
+    // gobra-note[array]: decreases cap(a) - i
+    // gobra[array]: assert contains5 == (exists i int :: 0 <= i && i < cap(a) && a[i] == 5)
+}

@@ -1,0 +1,5 @@
+// Ported from the Gobra test regressions/issues/000351/pkg2/f.gobra.
+
+package pkg2
+
+

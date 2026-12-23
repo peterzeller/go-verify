@@ -1,0 +1,67 @@
+// Ported from the Gobra test regressions/features/atomicsAndInvariants/spinlock.gobra.
+
+package spinlock
+
+// gobra[ghost field]: inv pred
+// gobra-note[predicate]: pred (m SLock) LockP() { Invariant(ownInv{m}) }
+// gobra-note[predicate]: pred ownInv(m SLock) { acc(m.state) && acc(m.locked, 1/2) && (*m.state == 0 || *m.state == 1) && (*m.state == 0 ==> m.inv() && acc(m.locked, 1/2) && !*m.locked) && (*m.state == 1 ==> *m.locked) }
+// gobra-note[predicate]: pred (m SLock) UnlockP() { acc(m.locked, 1/2) && *m.locked }
+// gobra[ghost function]: requires m.LockP() decreases pure func (m SLock) LockInv() pred() { return m.inv }
+
+// Assumed: the Gobra test gives this function no checked body.
+func CompareAndSwapInt32(addr *int32, oldv int32, newv int32) (swapped bool) {
+    borrows write(addr)
+    requires addr != nil
+    // gobra[pointer dereference]: ensures swapped ==> old(*addr) == oldv
+    // gobra[pointer dereference]: ensures swapped ==> *addr == newv
+    // gobra[pointer dereference]: ensures !swapped ==> old(*addr) != oldv
+    // gobra[pointer dereference]: ensures !swapped ==> old(*addr) == *addr
+}
+
+func Alloc() (m SLock) {
+    // gobra-note[ghost parameter]: inv pred
+    // gobra[permission]: requires inv()
+    // gobra[permission]: ensures Invariant(ownInv{m})
+    // gobra[predicate value]: ensures m.LockInv() == inv
+    // gobra[predicate value]: m.inv = inv
+    // gobra[permission]: fold: *m.state == 0 ==> m.inv()
+    // gobra[invariant]: EstablishInvariant(ownInv{m})
+    // gobra[permission]: fold: Invariant(ownInv{m})
+}
+
+func (m SLock) Lock() {
+    assumes CompareAndSwapInt32
+    loop 1 {
+        invariant true
+        decreases 0 // The Gobra test states no usable measure.
+    }
+    // gobra[permission]: requires Invariant(ownInv{m})
+    // gobra[permission]: ensures Invariant(ownInv{m})
+    // gobra[permission]: ensures acc(m.locked, 1 / 2)
+    // gobra[pointer dereference]: ensures *m.locked
+    // gobra[permission]: ensures m.LockInv()()
+    // gobra[permission]: fold: Invariant(ownInv{m})
+    // gobra-note[permission]: invariant Invariant(ownInv{m})
+    // gobra-note[permission]: invariant locked ==> acc(m.locked, 1 / 2)
+    // gobra-note[pointer dereference]: invariant locked ==> *m.locked
+    // gobra-note[permission]: invariant locked ==> m.LockInv()()
+    // gobra[invariant]: critical ownInv{m}
+    // gobra[permission]: fold: *m.state == 0 ==> m.inv()
+}
+
+func (m SLock) Unlock() {
+    assumes CompareAndSwapInt32
+    // gobra[permission]: requires Invariant(ownInv{m})
+    // gobra[permission]: requires acc(m.locked, 1 / 2)
+    // gobra[permission]: requires m.LockInv()()
+    // gobra[pointer dereference]: requires *m.locked
+    // gobra[permission]: ensures Invariant(ownInv{m})
+    // gobra[permission]: fold: Invariant(ownInv{m})
+    // gobra[invariant]: critical ownInv{m}
+    // gobra[permission]: fold: *m.state == 0 ==> m.inv()
+}
+
+func assert(ok bool) {
+    requires ok
+    unreachable assertionFailed
+}

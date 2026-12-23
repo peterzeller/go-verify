@@ -1,0 +1,52 @@
+// Ported from the Gobra test regressions/features/sequences/seq-literal-simple1.gobra.
+
+package pkg
+
+func example1() {
+    // gobra[sequence]: xs := seq[int] { }
+}
+
+func example2() {
+    // gobra[sequence]: xs := seq[int] { 1 }
+}
+
+func example3() {
+    // gobra[sequence]: xs := seq[int] { 1, 17, 142 }
+}
+
+func example4() {
+    // gobra[sequence]: xs := seq[bool] { true, false, true }
+}
+
+func example5() {
+    // gobra[sequence]: xs := seq[seq[int]] { seq[int] { 1 }, seq[int] { 17, 142 } }
+}
+
+func example6() {
+    // gobra-note[ghost parameter]: xs seq[int]
+    // gobra[sequence]: requires xs == seq[int]{}
+}
+
+func example7() {
+    // gobra-note[ghost parameter]: xs seq[int]
+    // gobra[sequence]: requires xs == seq[int]{1, 2, 3}
+}
+
+func example8() {
+    // gobra-note[ghost parameter]: xs seq[int]
+    // gobra-note[ghost result]: ys seq[int]
+    // gobra[sequence]: requires xs == seq[int]{1, 2, 3}
+    // gobra[sequence]: ensures ys == seq[int]{1, 2, 3}
+    // gobra[sequence]: ys = xs
+}
+
+func example9() {
+    // gobra[sequence]: assert seq[int]{2, 3} == seq[int]{1 + 1, 1 + 1 + 1}
+}
+
+func example10() {
+    // gobra[sequence]: xs := seq[int] { 1 }
+    // gobra[sequence]: ys := seq[int] { 2 }
+    // gobra[sequence]: assert xs[0] != ys[0]
+    // gobra[sequence]: assert xs != ys
+}

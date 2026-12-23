@@ -1,0 +1,13 @@
+// Ported from the Gobra test regressions/features/no_semicolons/while1.gobra.
+
+package pkg
+
+func test(x int, y int) (z int) {
+    requires x >= 0
+    ensures z == x * y
+    loop 1 {
+        invariant z == i * y
+        invariant i <= x
+        decreases mathInt(x) - mathInt(i)
+    }
+}

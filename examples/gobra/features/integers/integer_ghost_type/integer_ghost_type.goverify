@@ -1,0 +1,21 @@
+// Ported from the Gobra test regressions/features/integers/integer_ghost_type.gobra.
+
+package integerGhostType
+
+// gobra[ghost function]: ensures result == a + b decreases pure func addIntegers(a, b integer) (result integer) { return a + b }
+// gobra[ghost function]: ensures result == n * 1000000000 decreases pure func largeMultiply(n integer) (result integer) { return n * 1000000000 }
+
+func useGhostInteger() {
+    // gobra[mathematical integer]: x integer = 42
+    // gobra[mathematical integer]: y integer = x + 1
+    // gobra[ghost value]: assert y == 43
+}
+
+func largeLiteral() {
+    // gobra[mathematical integer]: big integer = 9223372036854775808
+    // gobra[ghost value]: assert big > 0
+}
+
+func convertToInteger(n int) int {
+    // gobra[mathematical integer]: ensures integer(result) == integer(n) + 1
+}

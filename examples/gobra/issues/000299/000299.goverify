@@ -1,0 +1,91 @@
+// Ported from the Gobra test regressions/issues/000299.gobra.
+
+package main
+
+pure foo1_(x int) int {
+    return x
+}
+
+func foo1(x int) int {
+    ensures result == foo1_(x)
+}
+
+pure foo2_(x int) int {
+    return x
+}
+
+func foo2(x int) int {
+    ensures result == foo2_(x)
+}
+
+pure foo3_(x int) int {
+    return x
+}
+
+func foo3(x int) (y int) {
+    requires x > 0
+    ensures y > 0
+    ensures y == foo3_(x)
+}
+
+pure foo4_(x int) int {
+    return x
+}
+
+func foo4(x int) (y int) {
+    requires x > 0
+    ensures y > 0
+    ensures y == foo4_(x)
+}
+
+pure foo5_(x int) int {
+    return x
+}
+
+func foo5(x int) (y int) {
+    requires x > 0
+    ensures y > 0
+    ensures y == foo5_(x)
+}
+
+pure foo6_(x int) int {
+    return x
+}
+
+func foo6(x int) (y int) {
+    requires x > 0
+    ensures y > 0
+    ensures y == foo6_(x)
+}
+
+func (m *myInt) foo7(x int) int {
+    ensures result == x
+}
+
+func (m *myInt) foo8(x int) int {
+    ensures result == x
+}
+
+func (m *myInt) foo9(x int) (y int) {
+    requires x > 0
+    ensures y > 0
+    ensures y == x
+}
+
+func (m *myInt) foo10(x int) (y int) {
+    requires x > 0
+    ensures y > 0
+    ensures y == x
+}
+
+func (m *myInt) foo11(x int) (y int) {
+    requires x > 0
+    ensures y > 0
+    ensures y == x
+}
+
+func (m *myInt) foo12(x int) (y int) {
+    requires x > 0
+    ensures y > 0
+    ensures y == x
+}
