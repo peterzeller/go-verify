@@ -159,12 +159,7 @@ func (v *valueBuilder) carried(st ast.Stmt, env *valueEnv) []types.Object {
 			out = append(out, obj)
 		}
 	}
-	slices.SortFunc(out, func(a, b types.Object) int {
-		if a == nil || b == nil {
-			guard.Reject("missing loop variable")
-		}
-		return int(a.Pos() - b.Pos())
-	})
+	slices.SortFunc(out, byPosition)
 	return out
 }
 

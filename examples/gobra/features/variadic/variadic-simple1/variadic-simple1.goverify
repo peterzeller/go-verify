@@ -6,7 +6,7 @@ package variadic
 // func Print(a ...int) {
 //     loop 1 {
 //         invariant true
-//         decreases mathInt(len(a)) - mathInt(i)
+//         decreases integer(len(a)) - i
 //     }
 // }
 

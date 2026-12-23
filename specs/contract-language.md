@@ -1,6 +1,6 @@
 # A smaller contract language
 
-> **Status: proposal for review, December 2026.** Nothing here is implemented. The current language is described in [the reference](../docs/goverify.md). Choices marked ✔ were made by the user. The rest are recommendations, and [the last section](#please-decide) lists the ones that need an answer.
+> **Status: approved in December 2026.** [Stage 1](#stages-) is implemented, the others aren't. [The reference](../docs/goverify.md) describes what works today. Choices marked ✔ were made by the user, who also agreed to the recommendations in [the last section](#agreed-recommendations).
 
 A contract should say three things: what a function may touch, what must hold before it runs, and what holds afterwards. Today that takes about thirty constructs, many of which work only in certain places. This design uses four ideas that combine freely.
 
@@ -427,7 +427,9 @@ The prototype does **not** cover the translation from Go, recursive functions, `
 
 ## Proofs
 
-**Code after an `if` appears once.** Today it is copied into both branches. Eight `if`s in a row give 255 branches, and proof time grew from 5 s with four to 23 s with six. A new command runs one part and then the next, with a statement of what is known in between. By default that is everything known from either branch. An `invariant` at the `if` replaces it with something simpler. The program then grows linearly. Proof time still has to be measured, because a solver may split the cases again.
+**Code after an `if` appears once.** Today it is copied into both branches. Eight `if`s in a row give 255 branches, and proof time grew from 5 s with four to 23 s with six. Stage 1 solved the first half with `Cmd.join`, a definition that names the shared code, so the trusted core didn't change. The program for eight `if`s shrank from 304 KB to 13 KB, and the proof with six took 13 s instead of 23 s.
+
+The proof still visits every path, so its time doubles with each `if`. An `invariant` at an `if` (stage 4) will let it continue once with what both branches established. The sequencing command `Cmd.seq` in the prototype shows that this is sound. Assignments without other effects could be merged into a conditional value automatically. In an experiment that took 3 s for six `if`s, but the closing tactics don't handle the resulting goals yet.
 
 **One solver, extended by lemmas.** Today's 59 tactics mostly match particular goal shapes, and they miss simple goals. For a function that returns `l.p`, they don't prove `result == l.p`, while Lean's `grind` does once it is given three definitions. The proposal:
 
@@ -445,10 +447,10 @@ Each stage is one pull request that changes the language and converts every cont
 
 | | Stage | Contents | Main risk |
 | --- | --- | --- | --- |
-| **1** | Small repairs | `implies` to the right, `integer`, sequencing command | Saved proofs that depend on goal names |
+| **1** ✓ | Small repairs | `implies` to the right, `integer`, shared code after an `if` | Done |
 | **2** | One expression language | `def`, quantifiers, `in`, `..`, contents types, the rule for state | Two changed meanings, listed under [State](#state) |
 | **3** | Counted permissions | `read` and `write` in formulas, the new core | Automation has to find what to lend, so many saved proofs need work |
-| **4** | Bodies and trust | `at`, `requires false`, automatic `CONDITIONAL`, `lemma` | Low |
+| **4** | Bodies and trust | `at` with the sequencing command, `requires false`, automatic `CONDITIONAL`, `lemma` | Low |
 | **5** | Recursion | Recursive functions and structures | Termination over heap structures isn't prototyped |
 
 The new solver setup starts in stage 1 and grows with each stage.
@@ -471,9 +473,9 @@ Permissions block claims in 97 of the 550 Gobra ports, more than any other missi
 - **Algebraic data types, ghost variables, closures, interfaces and goroutines.** This design should make them easier but doesn't define them.
 - **Deliberate failure.** `requires false` proves that `fail` is never reached. Saying that a program may stop with an error is a separate change.
 
-## Please decide
+## Agreed recommendations
 
-Four recommendations affect how contracts read. The other choices follow from them or from your earlier answers.
+Four recommendations affect how contracts read. All were agreed.
 
 1. **`borrows` also covers loops.** I recommend it, because nearly every loop would otherwise repeat the permissions. The cost is that `borrows` does slightly more than `requires` plus `ensures`.
 2. **`&p.f` for a single field.** I recommend it over `write(p.f)`, which would be ambiguous if `f` is itself a pointer. The cost is a character that is easy to forget. The checker can suggest it if `p.f` isn't a reference.

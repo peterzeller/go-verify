@@ -79,19 +79,20 @@ func inputPattern(p *ir.Contract) string {
 	return out
 }
 
-func (m memoryPrinter) loopState(x ir.Loop) (memoryPrinter, term) {
-	if len(x.StateNames) == 0 {
-		return m, m.local(x.State)
+// state names the fields of a loop state or a joined state.
+func (m memoryPrinter) state(id ir.Local, names []string) (memoryPrinter, term) {
+	if len(names) == 0 {
+		return m, m.local(id)
 	}
 	states := make(map[ir.Local][]term)
 	maps.Copy(states, m.states)
-	fields := make([]term, len(x.StateNames))
+	fields := make([]term, len(names))
 	pattern := "()"
 	for i := len(fields) - 1; i >= 0; i-- {
-		fields[i] = atom(fmt.Sprintf("«%s.state%d_%d»", x.StateNames[i], x.State, i))
+		fields[i] = atom(fmt.Sprintf("«%s.state%d_%d»", names[i], id, i))
 		pattern = "(" + fields[i].head + ", " + pattern + ")"
 	}
-	states[x.State] = fields
+	states[id] = fields
 	m.states = states
 	return m, atom(pattern)
 }
@@ -292,6 +293,9 @@ func (m memoryPrinter) hoistField(f ir.Value, id ir.Local) (ir.Value, func(term)
 	return m.hoistEffect(f, id)
 }
 
+// joined names the shared code after a branch.
+func joined(id ir.Local) term { return atom(fmt.Sprintf("«$join%d»", id)) }
+
 // memRet returns a value computed in the current world.
 func memRet(e term) term { return app("Cmd.ret", atWorld(e)) }
 
@@ -353,6 +357,16 @@ func (m memoryPrinter) memCommand(p *ir.Program, links Links, e ir.Cmd) term {
 	case ir.If:
 		checkValue(x.Test)
 		return app("Cmd.branch", atWorld(m.heapTerm(x.Test)), m.memCommand(p, links, x.Then), m.memCommand(p, links, x.Else))
+	case ir.Join:
+		inner, state := m.state(x.State, x.StateNames)
+		body := lambda(joined(x.State), m.memCommand(p, links, x.Body))
+		return app("Cmd.join", body, lambda(state, inner.memCommand(p, links, x.Next)))
+	case *ir.Jump:
+		if x.Next != nil {
+			return m.memCommand(p, links, x.Next)
+		}
+		checkValue(x.State)
+		return app("Cmd.bind", atWorld(m.heapTerm(x.State)), joined(x.Join))
 	case ir.Call:
 		checkValue(x.Args)
 		next := lambda(m.local(x.Result), m.memCommand(p, links, x.Next))
@@ -381,7 +395,7 @@ func (m memoryPrinter) memCommand(p *ir.Program, links Links, e ir.Cmd) term {
 			checkValue(v)
 		}
 
-		inner, state := m.loopState(x)
+		inner, state := m.state(x.State, x.StateNames)
 		n := m.local(x.Counter)
 		body := lambda(n, lambda(state, inner.memCommand(p, links, x.Body)))
 		exit := lambda(state, inner.memCommand(p, links, x.Exit))

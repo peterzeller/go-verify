@@ -6,12 +6,12 @@ func foo() {
     loop 1 {
         invariant 0 <= i
         invariant i <= 15
-        decreases 15 - mathInt(i)
+        decreases 15 - integer(i)
     }
     loop 2 {
         invariant 0 <= j
         invariant j <= 15
-        decreases 15 - mathInt(j)
+        decreases 15 - integer(j)
     }
     loop 3 {
         invariant 0 <= i
@@ -20,7 +20,7 @@ func foo() {
         invariant k < 15
         invariant 0 <= l
         invariant l < 15
-        decreases 15 - mathInt(i)
+        decreases 15 - integer(i)
     }
     loop 4 {
         invariant 0 <= j
@@ -29,7 +29,7 @@ func foo() {
         invariant k < 15
         invariant 0 <= l
         invariant l < 15
-        decreases 15 - mathInt(j)
+        decreases 15 - integer(j)
     }
     // gobra-note[array]: invariant contains5 == (a[k][l] == 5)
 }

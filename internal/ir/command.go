@@ -18,6 +18,23 @@ type If struct {
 	Test       Value
 	Then, Else Cmd
 }
+
+// Join runs Body, which reaches Next through its jumps. The code after a
+// branch appears once, with the variables that a branch assigned as State.
+type Join struct {
+	State      Local
+	StateNames []string
+	Body, Next Cmd
+}
+
+// Jump ends a path of the enclosing Join with the final values of its state.
+// The only path to the code after a branch continues with Next instead.
+type Jump struct {
+	Join  Local
+	State Value
+	Next  Cmd
+}
+
 type Call struct {
 	// BorrowView leaves the root descriptor alone. Stores to the view
 	// are already present in the world returned by the call.
@@ -57,6 +74,8 @@ func (Reject) command() {}
 func (Return) command() {}
 func (Bind) command()   {}
 func (If) command()     {}
+func (Join) command()   {}
+func (*Jump) command()  {}
 func (Loop) command()   {}
 func (Call) command()   {}
 func (New) command()    {}

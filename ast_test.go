@@ -1,9 +1,11 @@
 package main
 
 import (
+	"fmt"
 	"go/token"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/peterzeller/go-verify/internal/ir"
@@ -60,7 +62,7 @@ func TestArithmeticDomain(t *testing.T) {
 	file := filepath.Join(path, "example.goverify")
 	write(file, `package example
 	func Next(x int) int {
-		ensures mathInt(x + 1) == mathInt(x) + 1
+		ensures integer(x + 1) == integer(x) + 1
 	}`)
 	eq := load(path, "").translate("Next").program.Post.Node.(ir.MathBinary)
 	left := eq.X.Node.(ir.Mathematical).X.Node.(ir.Binary)
@@ -72,12 +74,71 @@ func TestArithmeticDomain(t *testing.T) {
 	}
 }
 
+// One integer(e) makes the surrounding arithmetic exact, up to the next call,
+// index or conversion.
+func TestIntegerWidening(t *testing.T) {
+	for _, tc := range []struct{ expr, want string }{
+		{"x + 1 == x", "(x + 1) == x"},
+		{"integer(x) + 1 == x", "[[$x + 1] == $x]"},
+		{"x == (1 + (x - integer(x)))", "[$x == [1 + [$x - $x]]]"},
+		{"x + 1 < integer(x) * 2", "[[$x + 1] < [$x * 2]]"},
+		{"integer(x + 1) == x + 1", "[$(x + 1) == [$x + 1]]"},
+		{"xs[x + 1] == integer(x) / 2 % 3", "[$at(xs, (x + 1)) == [[$x / 2] % 3]]"},
+		{"-integer(x) <= maxInt", "[[0 - $x] <= $9223372036854775807]"},
+		{"x == 0 || integer(x) != 0", "((x == 0) || [$x != 0])"},
+	} {
+		t.Run(tc.expr, func(t *testing.T) {
+			path := t.TempDir()
+			write(filepath.Join(path, "a.go"), "package p\nfunc F(x int, xs []int) {}")
+			write(filepath.Join(path, "a.goverify"), "package p func F(x int, xs []int) { borrows read(xs) ensures "+tc.expr+" }")
+			got := spell(load(path, "").translate("F").program.Post)
+			if strings.Trim(got, "()") != strings.Trim(tc.want, "()") {
+				t.Fatalf("got %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+// spell prints Go operators in parentheses, exact ones in brackets and each
+// widened value after a dollar sign.
+func spell(v ir.Value) string {
+	switch n := v.Node.(type) {
+	case ir.Input:
+		return []string{"x", "xs"}[n]
+	case ir.Const:
+		return n.V.ExactString()
+	case ir.Number:
+		return n.N.ExactString()
+	case ir.Mathematical:
+		return "$" + spell(n.X)
+	case ir.Binary:
+		return "(" + spell(n.X) + " " + n.Op.String() + " " + spell(n.Y) + ")"
+	case ir.MathBinary:
+		return "[" + spell(n.X) + " " + n.Op.String() + " " + spell(n.Y) + "]"
+	case ir.Access:
+		return "at(" + spell(n.X) + ", " + spell(n.Index) + ")"
+	}
+	return fmt.Sprintf("%T", v.Node)
+}
+
+func TestImplicationGroupsRight(t *testing.T) {
+	path := fixture(t, "first")
+	edit(t, filepath.Join(path, "example.goverify"), "result == xs[0]", "false implies true implies false")
+	outer := load(path, "").translate("First").program.Post.Node.(ir.Binary)
+	if inner, ok := outer.Y.Node.(ir.Binary); !ok || inner.Implication == (token.Position{}) {
+		t.Fatalf("implication groups to the left: %#v", outer)
+	}
+}
+
 func TestContractDiagnostics(t *testing.T) {
 	for _, tc := range []struct{ expr, msg string }{
 		{"result == 1.5", "truncated"},
 		{"result == 1 ; + 2", "unknown clause"},
 		{"result == 9223372036854775808", "int"},
-		{"result == mathInt(1)", "expected mathematical integer"},
+		{"result == mathInt(1)", "replaced by integer"},
+		{"xs[integer(0)] == result", "not a Go value"},
+		{"result == integer()", "one argument"},
+		{"result == integer(true)", "expected integer"},
 		{"result == len(xs[:false])", "false"},
 		{"forall result in xs { true }", "reserved binder"},
 		{"forall P pred(int) { P(xs) }", "int"},
@@ -105,7 +166,7 @@ func TestTypedIndexedLoopWithMapHelper(t *testing.T) {
  }
  func fill(m map[uint16]bool, n uint16) {
     borrows write(m) requires m != nil
-    loop var i { invariant i <= n decreases mathInt(n) - mathInt(i) }
+    loop var i { invariant i <= n decreases integer(n) - i }
  }`)
 	p := load(path, "").translate("fill").program
 	loop := p.Body.(ir.Bind).Next.(ir.Loop)

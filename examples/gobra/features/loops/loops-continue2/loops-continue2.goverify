@@ -11,7 +11,7 @@ func count_even(n int) (res int) {
         invariant j <= n
         invariant j % 2 == 0 implies res == j / 2
         invariant j % 2 == 1 implies res == (j - 1) / 2
-        decreases mathInt(n) - mathInt(j)
+        decreases integer(n) - j
     }
 }
 

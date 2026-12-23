@@ -3,6 +3,6 @@ package example
 func Next(x int) int {
     ensures result == x + 1
     ensures x == 9223372036854775807 implies result == -9223372036854775808
-    ensures x == 9223372036854775807 implies mathInt(x) + 1 == 9223372036854775808
-    ensures x == 9223372036854775807 implies mathInt(x + 1) == -9223372036854775808
+    ensures x == 9223372036854775807 implies integer(x) + 1 == 9223372036854775808
+    ensures x == 9223372036854775807 implies integer(x + 1) == -9223372036854775808
 }

@@ -153,7 +153,7 @@ func Fill(xs []int, v int) {
     loop 1 {
         invariant 0 <= i && i <= len(xs)
         `+invariant+`
-        decreases mathInt(len(xs)) - mathInt(i)
+        decreases integer(len(xs)) - i
     }
 }
 
@@ -167,7 +167,7 @@ func Clamp(xs []int) {
         invariant forall j in indices(xs) { j < i implies xs[j] >= 0 }
         invariant forall j in indices(xs) { j < i && old(xs[j]) >= 0 implies xs[j] == old(xs[j]) }
         invariant forall j in indices(xs) { j >= i implies xs[j] == old(xs[j]) }
-        decreases mathInt(len(xs)) - mathInt(i)
+        decreases integer(len(xs)) - i
     }
 }
 `)

@@ -180,6 +180,10 @@ func gvMath(x *big.Int, op string, y *big.Int) *big.Int {
 		return new(big.Int).Sub(x, y)
 	case "*":
 		return new(big.Int).Mul(x, y)
+	case "/":
+		return new(big.Int).Quo(x, y)
+	case "%":
+		return new(big.Int).Rem(x, y)
 	}
 	panic(gvProblem("bad mathematical operator"))
 }

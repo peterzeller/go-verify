@@ -434,6 +434,10 @@ inductive Cmd : Type → Type 1 where
       (measure : Nat → σ → World → Expr Int) (body : Nat → σ → Cmd (LoopResult σ α))
       (exit : σ → Cmd α) : Cmd α
 
+-- Run `body`, which continues with `rest` at the end of each of its paths.
+-- The code after a branch then appears once in a program.
+def Cmd.join (body : (σ → Cmd α) → Cmd α) (rest : σ → Cmd α) : Cmd α := body rest
+
 structure Program (A B : Type) where
   spec : Contract A B
   -- The body receives the entry world as a ghost value. Only loop
@@ -1827,7 +1831,7 @@ set_option hygiene false in
 macro "go_mem_prepare " prog:term : tactic => `(tactic| (
   apply GV.Mem.total
   intro world args o valid access deps
-  simp only [$prog:term, GV.Mem.rangeLoop, GV.Mem.vc, GV.Mem.Inv, GV.Mem.Contract.borrow, GV.Mem.Ref.get,
+  simp only [$prog:term, GV.Mem.rangeLoop, GV.Mem.Cmd.join, GV.Mem.vc, GV.Mem.Inv, GV.Mem.Contract.borrow, GV.Mem.Ref.get,
     GV.Mem.appendCmd, GV.Mem.vc_dite,
     or_false, or_imp, forall_and] at access deps ⊢
   try simp only [deps, true_and, and_true]
@@ -3983,7 +3987,10 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
     let case_ := mkIdent `case
     if let some [g'] ← runOn g (← `(tactic| (
         refine (Classical.em _).elim Or.inl (fun $case_ => Or.inr ?_)
-        try simp only [Bool.not_eq_true] at $case_:ident))) then
+        -- A word that equals a literal is that literal in every fact.
+        try simp only [Bool.not_eq_true, Bool.not_eq_false, Bool.and_eq_true, Bool.or_eq_true,
+          decide_eq_true_eq, beq_iff_eq] at $case_:ident
+        try subst $case_:ident))) then
       let split ← saveState
       if (← closeParts g').isEmpty then return []
       split.restore

@@ -77,12 +77,12 @@ func Alloc() (res BoundedMonotonicSet) {
     loop 1 {
         invariant 0 <= i
         invariant i <= 256
-        decreases 256 - mathInt(i)
+        decreases 256 - integer(i)
     }
     loop 2 {
         invariant 0 <= i
         invariant i <= 256
-        decreases 256 - mathInt(i)
+        decreases 256 - integer(i)
     }
     // gobra[quantifier]: ensures forall i uint16 :: 0 <= i && i < 256 ==> i elem domain(res.valuesMap)
     // gobra[permission]: ensures forall i uint16 :: 0 <= i && i < 256 ==> acc(res.valuesMap[i], 1 / 2)

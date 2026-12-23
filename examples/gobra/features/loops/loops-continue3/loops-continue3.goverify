@@ -9,7 +9,7 @@ func foo() {
         invariant i < 5 implies i == j
         invariant i == 5 implies j == 5
         invariant i > 5 implies i == j + 1
-        decreases 10 - mathInt(i)
+        decreases 10 - integer(i)
     }
 }
 

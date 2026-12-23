@@ -29,7 +29,7 @@ func is_relaxed_prefix(pat []int, s []int) (res bool, pivot int) {
         invariant shift == 1 && res implies forall k in indices(pat) { pivot < k && k < i implies pat[k] == s[k - 1] }
         invariant shift == 1 && !res implies forall k in indices(pat) { pivot < k && k < i - 1 implies pat[k] == s[k - 1] }
         invariant shift == 1 && !res implies pat[i - 1] != s[i - 2]
-        decreases mathInt(len(s)) - mathInt(i)
+        decreases integer(len(s)) - i
     }
     // gobra[second writable parameter]: borrows write(s)
     // gobra[sequence]: ensures res && pivot == -1 ==> toseq(pat) == (toseq(s))[:len(pat)]

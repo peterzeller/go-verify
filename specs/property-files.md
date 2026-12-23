@@ -35,7 +35,7 @@ func Min(xs []int) int {
     loop 1 {
         invariant 1 <= i && i <= len(xs)
         invariant isMin(xs[:i], m)
-        decreases mathInt(len(xs)) - mathInt(i)
+        decreases integer(len(xs)) - i
     }
 }
 ```
@@ -114,18 +114,18 @@ Here `P` ranges over logical predicates on 64-bit Go `int` values. `all` takes a
 
 ## Integer expressions
 
-**Confirmed.** An expression of type `int` uses [Go's signed 64-bit semantics](soundness-and-scope.md#integer-model) in both Go code and contracts. An explicit conversion allows mathematical arithmetic in contracts. The spelling `mathInt(e)` is proposed. It maps the signed value of the evaluated `int` expression to an unbounded integer.
+**Confirmed.** An expression of type `int` uses [Go's signed 64-bit semantics](soundness-and-scope.md#integer-model) in both Go code and contracts. An explicit conversion allows mathematical arithmetic in contracts. The spelling is `integer(e)`. It maps the signed value of the evaluated `int` expression to an unbounded integer.
 
 For a variable `x int` holding 9223372036854775807, the following distinctions are observable.
 
 | Contract expression | Result | Reason |
 | --- | --- | --- |
 | `x + 1` | −9223372036854775808 | Go addition wraps at 64 bits. |
-| `mathInt(x) + 1` | 9223372036854775808 | Convert before adding. The literal is interpreted mathematically. |
-| `mathInt(x + 1)` | −9223372036854775808 | Convert the result after Go addition has wrapped. |
+| `integer(x) + 1` | 9223372036854775808 | Convert before adding. The literal is interpreted mathematically. |
+| `integer(x + 1)` | −9223372036854775808 | Convert the result after Go addition has wrapped. |
 | `x + 1 < 0` | true | The comparison uses the signed result. |
 
-The indexed loop's proposed measure converts both operands before subtraction. Its nonnegativity follows from the invariant. The proof of strict decrease still has to justify that the Go increment does not wrap. No implicit promotion of an `int` variable to an unbounded integer is needed.
+One conversion makes the whole surrounding expression exact, so the indexed loop's measure is computed without wrapping. Its nonnegativity follows from the invariant. The proof of strict decrease still has to justify that the Go increment does not wrap. An `int` variable is promoted only next to an `integer(e)`.
 
 ## Meaning of the proposed syntax
 

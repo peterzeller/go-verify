@@ -10,7 +10,7 @@ func addToSlice(s []int, n int) {
         invariant i <= len(s)
         invariant forall k in indices(s) { i <= k implies s[k] == old(s[k]) }
         invariant forall k in indices(s) { k < i implies s[k] == old(s[k]) + n }
-        decreases mathInt(len(s)) - mathInt(i)
+        decreases integer(len(s)) - i
     }
 }
 
