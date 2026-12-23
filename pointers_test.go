@@ -71,7 +71,6 @@ func TestPointerProofs(t *testing.T) {
 		{"wrong field", "NewCounter", "goverify", "result.n == 0 &&", "result.n == limit &&"},
 		{"shared local", "Boxed", "go", "*alias = *p + 1", "*alias = *p + 1\n\tx = 0"},
 		{"loop writes", "Count", "go", "*p += 1", "*p += 2"},
-		{"grant of a read borrow", "Counter.OrNew", "goverify", "borrows write(c)\n    returns write(result)\n    ensures result != nil\n", "borrows read(c)\n    returns write(result)\n    ensures result != nil\n"},
 		{"possible alias of a result", "Raise", "goverify", "implies c.limit == limit", "implies c.limit == old(c.limit)"},
 		{"possible nil result", "NewCounter", "go", "return &Counter{limit: limit}", "if limit < 0 { return nil }\n\treturn &Counter{limit: limit}"},
 	} {
@@ -194,6 +193,7 @@ func TestReturnedPermissions(t *testing.T) {
 	for _, tc := range []struct{ name, fn, before, after string }{
 		{"no clause", "Nil", "returns write(result) ensures result != nil }\nfunc Nil", "ensures result != nil }\nfunc Nil"},
 		{"possible nil", "Nil", "returns write(result) ensures result != nil }\nfunc Nil", "returns write(result) }\nfunc Nil"},
+		{"grant of a read borrow", "T.OrNew", "borrows write(t) returns write(result) ensures result != nil }", "borrows read(t) returns write(result) ensures result != nil }"},
 		{"nothing lent", "Forward", "borrows write(t) returns write(result) ensures result != nil && result.b", "borrows read(t) returns write(result) ensures result != nil && result.b"},
 		{"results may be equal", "UsePair", " && y.a == 4 && y != x", ""},
 	} {
