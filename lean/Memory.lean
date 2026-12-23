@@ -2942,8 +2942,9 @@ def runOn (g : MVarId) (tac : TSyntax `tactic) : TacticM (Option (List MVarId)) 
   let saved ← saveState
   setGoals [g]
   try
-    -- Fail, rather than log an error and continue, when a term does not fit.
-    Term.withoutErrToSorry (evalTactic tac)
+    -- Fail, rather than log an error and continue, when a term does not fit
+    -- or a bulleted step fails.
+    Term.withoutErrToSorry (Tactic.withoutRecover (evalTactic tac))
     return some (← getGoals)
   catch _ =>
     saved.restore
