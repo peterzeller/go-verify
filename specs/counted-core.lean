@@ -593,27 +593,30 @@ field per variable. Each Go statement becomes one command. Values that have no
 name in Go, such as the result of a nested call, are bound by the command that
 computes them. -/
 
-inductive Cmd (σ R : Type) : Type 1 where
-  | reject
-  | skip
+inductive Cmd : Type → Type → Type 1 where
+  | reject {σ R} : Cmd σ R
+  | skip {σ R} : Cmd σ R
   -- Compute the variables after an assignment.
-  | assign (e : World → σ → Expr σ)
-  | seq (a b : Cmd σ R)
-  | bind {τ : Type} (e : World → σ → Expr τ) (k : τ → Cmd σ R)
-  | branch (e : World → σ → Expr Bool) (yes no : Cmd σ R)
+  | assign {σ R} (e : World → σ → Expr σ) : Cmd σ R
+  | seq {σ R} (a b : Cmd σ R) : Cmd σ R
+  | bind {σ R τ} (e : World → σ → Expr τ) (k : τ → Cmd σ R) : Cmd σ R
+  | branch {σ R} (e : World → σ → Expr Bool) (yes no : Cmd σ R) : Cmd σ R
   -- Write one location. The checker asks for the full share.
-  | store (l : World → σ → Expr Loc) (v : World → σ → Expr Val)
+  | store {σ R} (l : World → σ → Expr Loc) (v : World → σ → Expr Val) : Cmd σ R
   -- Allocate a fresh object and pass its identity on.
-  | alloc (init : World → σ → Nat → Val) (k : Nat → Cmd σ R)
-  | call {A B : Type} (id : Nat) (spec : Contract A B) (args : World → σ → Expr A)
-      (k : B → Cmd σ R)
+  | alloc {σ R} (init : World → σ → Nat → Val) (k : Nat → Cmd σ R) : Cmd σ R
+  | call {σ R A B} (id : Nat) (spec : Contract A B) (args : World → σ → Expr A)
+      (k : B → Cmd σ R) : Cmd σ R
+  -- Run a function body with its own variables. Tests link callees this way.
+  | inline {σ R A B τ} (args : World → σ → Expr A) (vars : A → τ) (body : World → A → Cmd τ B)
+      (k : B → Cmd σ R) : Cmd σ R
   -- `post` runs after each iteration, also after `cont`. `holds` are the
   -- permissions of the invariant besides the borrowed ones.
-  | loop (test inv : World → σ → Expr Bool) (holds : World → σ → Access)
-      (measure : World → σ → Expr Int) (body post : Cmd σ R)
-  | brk
-  | cont
-  | ret (e : World → σ → Expr R)
+  | loop {σ R} (test inv : World → σ → Expr Bool) (holds : World → σ → Access)
+      (measure : World → σ → Expr Int) (body post : Cmd σ R) : Cmd σ R
+  | brk {σ R} : Cmd σ R
+  | cont {σ R} : Cmd σ R
+  | ret {σ R} (e : World → σ → Expr R) : Cmd σ R
 
 -- How a command ends. Only `next` continues with the following one.
 inductive End (R : Type) where
@@ -636,7 +639,7 @@ structure Program (A B : Type) where
 -- command ends as `e`. A store needs the full share at its location. A call
 -- runs the callee with the lent shares only and continues with what was kept
 -- and what came back. A command that fails or diverges doesn't run.
-inductive Runs (o : Calls) : Cmd σ R → World → σ → End R → World → σ → Prop where
+inductive Runs (o : Calls) : {σ R : Type} → Cmd σ R → World → σ → End R → World → σ → Prop where
   | skip : Runs o .skip w s .next w s
   | assign : safe (e w s) → Runs o (.assign e) w s .next w (eval (e w s))
   | seq : Runs o a w s .next w' s' → Runs o b w' s' r w'' s'' → Runs o (.seq a b) w s r w'' s''
@@ -652,6 +655,8 @@ inductive Runs (o : Calls) : Cmd σ R → World → σ → End R → World → �
       o _ _ callee (w.hold lent) (eval (a w s)) = some (x, w') → Lends w' back →
       Runs o (k x) (w'.hold (settle w.own lent back)) s r w'' s'' →
       Runs o (.call callee c a k) w s r w'' s''
+  | inline : safe (a w s) → Runs o (body w (eval (a w s))) w (vars (eval (a w s))) (.ret x) w' t →
+      Runs o (k x) w' s r w'' s'' → Runs o (.inline a vars body k) w s r w'' s''
   | exit : safe (t w s) → eval (t w s) = false → Runs o (.loop t i h m b p) w s .next w s
   | again : claim (t w s) → Runs o b w s r₁ w₁ s₁ → r₁ = .next ∨ r₁ = .cont →
       Runs o p w₁ s₁ .next w₂ s₂ → Runs o (.loop t i h m b p) w₂ s₂ r w' s' →
@@ -715,29 +720,29 @@ abbrev Post (σ R : Type) := End R → (Loc → Prop) → World → σ → Prop
 
 -- What an iteration establishes for the next one.
 structure Next (x : Scope) (inv : World → σ → Expr Bool) (holds : World → σ → Access)
-    (measure : World → σ → Expr Int) (keep : σ → Prop) (bound : Int)
+    (measure : World → σ → Expr Int) (keep : World → σ → Prop) (bound : Int)
     (d : Loc → Prop) (w : World) (s : σ) : Prop where
-  keep : keep s
+  keep : keep w s
   inv : Inv (inv w s) (measure w s)
   has : x.Has d w (holds w s)
   decreases : eval (measure w s) < bound
 
 -- `d` covers every location whose share may differ from the entry.
-def vc (o : Calls) (x : Scope) {σ R : Type} :
+def vc (o : Calls) (x : Scope) : {σ R : Type} →
     Cmd σ R → (Loc → Prop) → World → σ → Post σ R → Prop
-  | .reject, _, _, _, _ => False
-  | .skip, d, w, s, q => q .next d w s
-  | .assign e, d, w, s, q => safe (e w s) ∧ q .next d w (eval (e w s))
-  | .seq a b, d, w, s, q => vc o x a d w s fun r d w s => match r with
+  | _, _, .reject, _, _, _, _ => False
+  | _, _, .skip, d, w, s, q => q .next d w s
+  | _, _, .assign e, d, w, s, q => safe (e w s) ∧ q .next d w (eval (e w s))
+  | _, _, .seq a b, d, w, s, q => vc o x a d w s fun r d w s => match r with
       | .next => vc o x b d w s q
       | r => q r d w s
-  | .bind e k, d, w, s, q => safe (e w s) ∧ vc o x (k (eval (e w s))) d w s q
-  | .branch e a b, d, w, s, q => safe (e w s) ∧
+  | _, _, .bind e k, d, w, s, q => safe (e w s) ∧ vc o x (k (eval (e w s))) d w s q
+  | _, _, .branch e a b, d, w, s, q => safe (e w s) ∧
       (eval (e w s) = true → vc o x a d w s q) ∧ (eval (e w s) = false → vc o x b d w s q)
-  | .store l v, d, w, s, q => safe (l w s) ∧ safe (v w s) ∧ w.full (eval (l w s)) ∧
+  | _, _, .store l v, d, w, s, q => safe (l w s) ∧ safe (v w s) ∧ w.full (eval (l w s)) ∧
       q .next d (w.write (eval (l w s)) (eval (v w s))) s
-  | .alloc init k, d, w, s, q => vc o x (k w.next) d (w.alloc (init w s)) s q
-  | .call id c a k, d, w, s, q => safe (a w s) ∧ Meets o id c ∧
+  | _, _, .alloc init k, d, w, s, q => vc o x (k w.next) d (w.alloc (init w s)) s q
+  | _, _, .call id c a k, d, w, s, q => safe (a w s) ∧ Meets o id c ∧
       (c.needs w (eval (a w s))).Lent w ∧
       (∀ lent, (c.needs w (eval (a w s))).Permits lent → claim (c.pre (w.hold lent) (eval (a w s)))) ∧
       ∀ r w' lent back, claim (c.post (w.hold lent) (eval (a w s)) r (w'.hold back)) →
@@ -745,11 +750,15 @@ def vc (o : Calls) (x : Scope) {σ R : Type} :
         Gains x.part (c.needs w (eval (a w s))) (c.gives w.seen (eval (a w s)) r w'.seen) w w' →
         Frame (c.needs w (eval (a w s))).writes (c.moved w (eval (a w s)) w') w w' → w'.valid →
         vc o x (k r) (fun l => d l ∨ c.moved w (eval (a w s)) w' l) w' s q
-  -- The proof chooses `keep`, a fact about the variables that every
-  -- iteration preserves, such as the values that the loop leaves alone.
-  | .loop t i h m b p, d, w, s, q => ∃ keep : σ → Prop, keep s ∧
+  | _, _, .inline a vars body k, d, w, s, q => safe (a w s) ∧
+      vc o x (body w (eval (a w s))) d w (vars (eval (a w s))) fun r d w _ => match r with
+        | .ret r => vc o x (k r) d w s q
+        | _ => False
+  -- The proof chooses `keep`, a fact that every iteration preserves, such as
+  -- the values of the variables that the loop leaves alone.
+  | σ, _, .loop t i h m b p, d, w, s, q => ∃ keep : World → σ → Prop, keep w s ∧
       Inv (i w s) (m w s) ∧ x.Has d w (h w s) ∧
-      ∀ w' s', keep s' → Frame x.needs.writes (x.moved w') x.start w' → w'.valid →
+      ∀ w' s', keep w' s' → Frame x.needs.writes (x.moved w') x.start w' → w'.valid →
         ((x.keeps w'.seen).both (h w' s')).Held x.part w' → Inv (i w' s') (m w' s') →
         safe (t w' s') ∧
         (eval (t w' s') = true → vc o x b (x.moved w') w' s' fun r d w'' s'' => match r with
@@ -758,9 +767,23 @@ def vc (o : Calls) (x : Scope) {σ R : Type} :
           | _ => vc o x p d w'' s'' fun r d w'' s'' =>
               r = .next ∧ Next x i h m keep (eval (m w' s')) d w'' s'') ∧
         (eval (t w' s') = false → q .next (x.moved w') w' s')
-  | .brk, d, w, s, q => q .brk d w s
-  | .cont, d, w, s, q => q .cont d w s
-  | .ret e, d, w, s, q => safe (e w s) ∧ q (.ret (eval (e w s))) d w s
+  | _, _, .brk, d, w, s, q => q .brk d w s
+  | _, _, .cont, d, w, s, q => q .cont d w s
+  | _, _, .ret e, d, w, s, q => safe (e w s) ∧ q (.ret (eval (e w s))) d w s
+
+/-! ## Statements of Go -/
+
+-- `x = e`: compute a value and change some variables.
+def Cmd.set (e : World → σ → Expr τ) (f : σ → τ → σ) : Cmd σ R :=
+  .assign fun w s => .bind (e w s) fun v => .pure (f s v)
+
+-- `for i, x := range xs`: a hidden counter goes from zero to the length that
+-- the slice had before the loop.
+def Cmd.range (size : Nat) (count : σ → Nat) (next : σ → σ) (inv : World → σ → Expr Bool)
+    (holds : World → σ → Access) (body : Cmd σ R) : Cmd σ R :=
+  .loop (fun _ s => .pure (decide (count s < size)))
+    (fun w s => GV.both (.pure (decide (count s ≤ size))) (inv w s)) holds
+    (fun _ s => .pure ((size : Int) - count s)) body (.assign fun _ s => .pure (next s))
 
 /-! ## Append
 
@@ -1147,9 +1170,19 @@ theorem sound (o : Calls) (x : Scope) (hx : x.Entry) (c : Cmd σ R) :
     obtain ⟨r, d, w'', s', hr, rest⟩ := ih y _ _ s q hW hF' hV'
       (hRest y _ _ back hRet.2.2.2.2 hRet.2.2.2.1.1 gains hC hV')
     exact ⟨r, d, w'', s', .call hSafe hm hRun hRet.2.2.1 hr, rest⟩
+  | inline args vars body k ihBody ih =>
+    intro d w s q hE hF hV h
+    simp only [vc] at h
+    obtain ⟨hSafe, h⟩ := h
+    obtain ⟨r, d, w', t, hb, hE, hF, hV, hQ⟩ := ihBody _ _ _ _ _ _ hE hF hV h
+    cases r with
+    | ret r =>
+      obtain ⟨r, d, w'', s', hr, rest⟩ := ih _ _ _ _ _ hE hF hV hQ
+      exact ⟨r, d, w'', s', .inline hSafe hb hr, rest⟩
+    | _ => exact False.elim hQ
   | loop test inv holds measure body post ihBody ihPost =>
     intro d w s q hE hF hV ⟨keep, hKeep, hInv, hHas, hStep⟩
-    have hTerminates : ∀ bound : Nat, ∀ w s, Evolves x.start w → w.valid → keep s →
+    have hTerminates : ∀ bound : Nat, ∀ w s, Evolves x.start w → w.valid → keep w s →
         ((x.keeps w.seen).both (holds w s)).Held x.part w → Inv (inv w s) (measure w s) →
         (eval (measure w s)).toNat = bound →
         Reached o x (.loop test inv holds measure body post) w s q := by
@@ -1230,259 +1263,3715 @@ theorem total (p : Program A B)
       · exact ⟨by grind, h1.1⟩
   | _ => exact False.elim hQ
 
-/-! ## Examples
+/-! ## Facts for proofs
 
-Programs in the form that the translator will print, one command per Go
-statement. The proofs are by hand, with general tactics only. -/
+Lemmas about references, worlds and frames that the tactics below apply. -/
 
-namespace Examples
 
-theorem safe_loadField {α β} [Mem β] (w : World) (p : Ref α) (i : Nat) :
-    safe (loadField β w p i) ↔ p.nil = false ∧ 0 < w.own (p.at i) := by
-  simp [loadField, load, GV.safe]
+/-! ### Ownership
 
-theorem eval_loadField {α β} [Mem β] (w : World) (p : Ref α) (i : Nat) :
-    eval (loadField β w p i) = Mem.dec (w.heap (p.at i)) := by
-  simp [loadField, load, GV.eval]
+A proof often needs that an object is new: it was allocated after `w` and all
+its locations are held. Contracts don't mention these predicates. The tactics
+derive them from allocations and from the permissions that a call gives. -/
 
-/-! `func Swap(p, q *int) { *p, *q = *q, *p }` with
-`borrows write(p) && write(q)`, which makes `p` and `q` different. -/
+-- The whole backing up to the capacity is new since `w` and held in `w'`.
+-- Without a capacity there is nothing to hold.
+def Slice.owned (w w' : World) (s : Slice α) : Prop :=
+  s.capacity = 0 ∨ (w.next ≤ s.id ∧ ∀ i, i < s.capacity → w'.full (s.at i))
 
-structure SwapVars where
-  p : Ref (BitVec 64)
-  q : Ref (BitVec 64)
+def Ref.owned (w w' : World) (p : Ref α) : Prop :=
+  p.nil = true ∨ (w.next ≤ p.id ∧ ∀ i, w'.full (p.at i))
 
-def swap : Program (Ref (BitVec 64) × Ref (BitVec 64)) Unit where
-  spec := {
-    keeps := fun _ (p, q) => (Access.write p.region).both (.write q.region)
-    pre := fun _ (p, q) => .pure (!p.nil && !q.nil)
-    post := fun w (p, q) _ w' =>
-      .test ((Mem.dec (w'.heap (p.at 0)) : BitVec 64) = Mem.dec (w.heap (q.at 0)) ∧
-        (Mem.dec (w'.heap (q.at 0)) : BitVec 64) = Mem.dec (w.heap (p.at 0))) }
-  Vars := SwapVars
-  vars := fun (p, q) => ⟨p, q⟩
-  body := fun _ _ =>
-    .seq (.bind (fun w s => loadField (BitVec 64) w s.q 0) fun x =>
-      .bind (fun w s => loadField (BitVec 64) w s.p 0) fun y =>
-      .seq (.store (fun _ s => s.p.slot 0) (fun _ _ => .pure (Mem.enc x)))
-        (.store (fun _ s => s.q.slot 0) (fun _ _ => .pure (Mem.enc y))))
-      (.ret fun _ _ => .pure ())
+-- The worlds in which contracts are evaluated have the memory of others.
+@[simp] theorem World.hold_heap (w : World) (m : Shares) : (w.hold m).heap = w.heap := rfl
+@[simp] theorem World.hold_own (w : World) (m : Shares) : (w.hold m).own = m := rfl
+@[simp] theorem World.hold_next (w : World) (m : Shares) : (w.hold m).next = w.next := rfl
+@[simp] theorem World.seen_heap (w : World) : w.seen.heap = w.heap := rfl
+@[simp] theorem World.seen_own (w : World) : w.seen.own = fun _ => 1 := rfl
+@[simp] theorem World.seen_next (w : World) : w.seen.next = w.next := rfl
+theorem one_pos : ((0 : Rat) < 1) = True := eq_true (by grind)
 
--- A pointer that is not nil has its locations in its region.
-theorem at_region {p : Ref α} (h : p.nil = false) (i : Nat) : p.region (p.at i) := ⟨h, rfl⟩
+theorem Slice.reads_whole {s : Slice α} {w : World}
+    (h : ∀ l, Slice.region s 0 s.size l → 0 < w.own l) : ∀ i, i < s.size → 0 < w.own (s.at i) := by
+  intro i hi
+  have hNil : s.nil = false := by
+    cases hn : s.nil
+    · rfl
+    · have := s.fits.2.2 hn; have := s.fits.1; omega
+  exact h _ ⟨hNil, rfl, by simp [Slice.at], by simp [Slice.at]; omega⟩
 
-example : TotalCorrect swap := by
-  apply total
-  rintro w q ⟨p, r⟩ o start -
-  refine ⟨trivial, fun pre => ?_⟩
-  simp only [swap, GV.eval, Bool.and_eq_true, Bool.not_eq_true'] at pre
-  obtain ⟨hp, hq⟩ := pre
-  have writes := start.writes
-  have apart := start.apart
-  simp only [swap, Contract.needs, Access.both, Access.write, Access.none, or_false] at writes apart
-  have ep := writes _ (.inl (at_region hp 0))
-  have eq := writes _ (.inr (at_region hq 0))
-  have ne : p.at 0 ≠ r.at 0 := fun e =>
-    (apart.1.2.2 (p.at 0)).1 (at_region hp 0) (.inr (e ▸ at_region hq 0))
-  have full : ∀ {l}, w.full l → 0 < w.own l := World.full_pos
-  simp only [swap, vc, safe_loadField, eval_loadField, Ref.slot, GV.safe, GV.eval, hp, hq, true_and]
-  refine ⟨full eq, full ep, ep, eq, ⟨fun frame _ => ⟨start.apart, fun l hl => ?_, fun l hl => ?_⟩, fun back _ => ?_⟩⟩
-  · exact start.writes l hl
-  · exact start.reads l hl
-  · refine ⟨trivial, ?_⟩
-    simp [GV.eval, World.hold, World.write, ne, Mem.dec_enc]
-    exact ⟨rfl, rfl⟩
+-- The same for a whole-slice write borrow.
+theorem Slice.writes_whole {s : Slice α} {w : World}
+    (h : ∀ l, Slice.region s 0 s.size l → w.full l) : ∀ i, i < s.size → w.full (s.at i) := by
+  intro i hi
+  have hNil : s.nil = false := by
+    cases hn : s.nil
+    · rfl
+    · have := s.fits.2.2 hn; have := s.fits.1; omega
+  exact h _ ⟨hNil, rfl, by simp [Slice.at], by simp [Slice.at]; omega⟩
 
-/-! `func pick(b bool) int { n := 1; if b { n = 2 }; for i := 0; i < 3; i++ {}; return n }`
-The code after the `if` appears once. The loop's invariant doesn't mention
-`n`; the proof supplies that the loop keeps it. -/
+-- A pointer borrow lends every slot of the pointed-to object.
+theorem Ref.reads_slots {p : Ref α} {w : World}
+    (h : ∀ l, Ref.region p l → 0 < w.own l) : p.nil = false → ∀ i, 0 < w.own (p.at i) :=
+  fun hn _ => h _ ⟨hn, rfl⟩
 
-structure PickVars where
-  b : Bool
-  n : BitVec 64
-  i : BitVec 64
+theorem Ref.writes_slots {p : Ref α} {w : World}
+    (h : ∀ l, Ref.region p l → w.full l) : p.nil = false → ∀ i, w.full (p.at i) :=
+  fun hn _ => h _ ⟨hn, rfl⟩
 
-def pick : Program Bool (BitVec 64) where
-  spec := {
-    pre := fun _ _ => .pure true
-    post := fun _ b r _ => .pure (r == if b then 2 else 1) }
-  Vars := PickVars
-  vars := fun b => ⟨b, 0, 0⟩
-  body := fun _ _ =>
-    .seq (.assign fun _ s => .pure { s with n := 1 }) <|
-    .seq (.branch (fun _ s => .pure s.b) (.assign fun _ s => .pure { s with n := 2 }) .skip) <|
-    .seq (.assign fun _ s => .pure { s with i := 0 }) <|
-    .seq (.loop (fun _ s => .pure (decide (s.i.toInt < 3)))
-        (fun _ s => .pure (decide (0 ≤ s.i.toInt ∧ s.i.toInt ≤ 3))) (fun _ _ => .none)
-        (fun _ s => .pure (3 - s.i.toInt)) .skip
-        (.assign fun _ s => .pure { s with i := s.i + 1 })) <|
-    .ret fun _ s => .pure s.n
+theorem Ref.region_elim {p : Ref α} {l : Loc} (h : Ref.region p l) :
+    ∃ j, l = p.at j ∧ p.nil = false := by
+  obtain ⟨hn, hId⟩ := h
+  exact ⟨l.2, by cases l; simp_all [Ref.at], hn⟩
 
-theorem noNeeds {x : Scope} (h : x.keeps = fun _ => Access.none) {d : Loc → Prop} {w : World} :
-    x.Has d w .none := by
-  simp [Scope.Has, h, Access.Held, Access.both, Access.none, Access.Apart, Access.any]
+theorem Ref.exists_of_share {p : Ref α} {w : World} (hValid : w.valid)
+    (h : p.nil = false → ∀ i, 0 < w.own (p.at i)) (hn : p.nil = false) : p.id < w.next :=
+  World.held hValid (h hn 0)
 
-example : TotalCorrect pick := by
-  apply total
-  rintro w q b o start -
-  refine ⟨trivial, fun _ => ?_⟩
-  have step : ∀ i : BitVec 64, 0 ≤ i.toInt → i.toInt < 3 → (i + 1).toInt = i.toInt + 1 :=
-    fun i _ _ => by
-      rw [BitVec.toInt_add]
-      show Int.bmod (i.toInt + 1) (2 ^ 64) = _
-      rw [Int.bmod_eq_of_le (by omega) (by omega)]
-  have keeps : (pick.spec.scope q w b).keeps = fun _ => Access.none := rfl
-  cases b <;>
-  · simp only [pick, vc, GV.safe, GV.eval, true_and, decide_eq_true_eq, decide_eq_false_iff_not,
-      Bool.false_eq_true, false_implies, true_implies, reduceCtorEq, and_true]
-    first | refine ⟨fun s => s.n = 1, rfl, ?_⟩ | refine ⟨fun s => s.n = 2, rfl, ?_⟩
-    refine ⟨⟨⟨trivial, by simp [GV.eval]⟩, trivial, by simp [GV.eval]⟩, noNeeds keeps, ?_⟩
-    rintro w' ⟨b, n, i⟩ same frame valid held ⟨⟨_, hi⟩, _, _⟩
-    simp only [GV.eval, decide_eq_true_eq] at hi same
-    subst same
-    refine ⟨fun lt => ⟨rfl, ⟨⟨trivial, ?_⟩, trivial, ?_⟩, noNeeds keeps, ?_⟩, fun ge => ⟨noNeeds keeps, ?_⟩⟩
-    · replace lt : i.toInt < 3 := lt; have := step i hi.1 lt
-      exact decide_eq_true (by constructor <;> show (_ : Int) ≤ _ <;> dsimp only <;> omega)
-    · replace lt : i.toInt < 3 := lt; have := step i hi.1 lt; dsimp only [GV.eval]; omega
-    · replace lt : i.toInt < 3 := lt; have := step i hi.1 lt; dsimp only [GV.eval]; omega
-    · intro _ _; exact ⟨trivial, by simp [GV.eval]⟩
+@[simp] theorem Ref.region_at {p : Ref α} {i : Nat} : Ref.region p (p.at i) ↔ p.nil = false := by
+  simp [Ref.region, Ref.at]
 
-/-! `idOrNew` from Gobra's tour: the result is `this`, or a new object if
-`this` is nil. It takes `write(this)` and gives `write(res)`. -/
+-- A map borrow lends the map's one location, and a nil map needs none.
+theorem Dict.reads_at {m : Dict κ α} {P : Loc → Prop}
+    (h : ∀ l, Dict.region m l → P l) : m.nil = false → P m.at :=
+  fun hn => h _ ⟨hn, rfl⟩
 
-structure IdVars where
-  this : Ref (BitVec 64)
-  res : Ref (BitVec 64)
+theorem Dict.nil_or {m : Dict κ α} {P : Prop} (h : m.nil = false → P) : m.nil = true ∨ P := by
+  cases hn : m.nil
+  · exact .inr (h hn)
+  · exact .inl rfl
 
-def idOrNewSpec : Contract (Ref (BitVec 64)) (Ref (BitVec 64)) where
-  takes := fun _ this => .write this.region
-  gives := fun _ _ res _ => .write res.region
-  pre := fun _ _ => .pure true
-  post := fun _ _ res _ => .pure (!res.nil)
+@[simp] theorem Ref.at_fst {p : Ref α} {i : Nat} : (p.at i).1 = p.id := rfl
 
-def idOrNew : Program (Ref (BitVec 64)) (Ref (BitVec 64)) where
-  spec := idOrNewSpec
-  Vars := IdVars
-  vars := fun this => ⟨this, default⟩
-  body := fun _ _ =>
-    .seq (.branch (fun _ s => .pure s.this.nil)
-      (.alloc (fun _ _ _ => Mem.enc (0 : BitVec 64)) fun id =>
-        .assign fun _ s => .pure { s with res := Ref.new _ id })
-      (.assign fun _ s => .pure { s with res := s.this })) <|
-    .ret fun _ s => .pure s.res
+@[simp] theorem Ref.at_eq_at {p : Ref α} {i j : Nat} : p.at i = p.at j ↔ i = j := by
+  simp [Ref.at]
 
-example : TotalCorrect idOrNew := by
-  apply total
-  intro w q this o start _
-  refine ⟨trivial, fun _ => ?_⟩
-  simp only [idOrNew, vc, GV.safe, GV.eval, true_and]
-  have gives : ∀ {d w'} {res : Ref (BitVec 64)}, (∀ l, res.region l → w'.full l) →
-      (idOrNewSpec.scope q w this).Has d w' (.write res.region) := fun h _ _ =>
-    ⟨⟨trivial, trivial, by simp [idOrNewSpec, Contract.scope, Access.Apart, Access.any, Access.none,
-        Access.write]⟩, fun l hl => h l (by simpa [idOrNewSpec, Contract.scope, Access.both,
-        Access.none, Access.write] using hl), fun l hl => by
-        simp [idOrNewSpec, Contract.scope, Access.both, Access.none, Access.write] at hl⟩
-  constructor <;> intro nil
-  · refine ⟨gives fun l hl => ?_, fun _ _ => ⟨trivial, rfl⟩⟩
-    simp only [Ref.region, Ref.new] at hl
-    simp [World.full, World.alloc, hl.2]
-  · refine ⟨gives fun l hl => start.writes l (.inr hl), fun _ _ => ⟨trivial, ?_⟩⟩
-    simp [idOrNewSpec, GV.eval, nil]
+-- A visible element lies in the slice's whole region.
+@[simp] theorem Slice.region_at {s : Slice α} {i : Nat} :
+    Slice.region s 0 (s.size : Int) (s.at i) ↔ i < s.size := by
+  constructor
+  · intro h; simp [Slice.region, Slice.at] at h; omega
+  · intro hi
+    have hNil : s.nil = false := by
+      cases hn : s.nil
+      · rfl
+      · have := s.fits.2.2 hn; have := s.fits.1; omega
+    exact ⟨hNil, rfl, by simp [Slice.at], by simp [Slice.at]; omega⟩
 
--- A caller with a nil pointer gives nothing up and may write the result:
--- the share can only come from a new object.
-example (o : Calls) (h : Meets o 0 idOrNewSpec) (x : Scope) (d : Loc → Prop) (w : World) :
-    vc o x (.call (σ := Unit) (R := Unit) 0 idOrNewSpec (fun _ _ => .pure default) fun r =>
-        .store (fun _ _ => r.slot 0) (fun _ _ => .pure (Mem.enc (5 : BitVec 64)))) d w ()
-      (fun r _ w' _ => r = .next ∧ ∃ l, w.next ≤ l.1 ∧ w'.heap l = Mem.enc (5 : BitVec 64)) := by
-  refine ⟨trivial, h, ⟨?_, ?_, ?_⟩, fun _ _ => ⟨trivial, rfl⟩, ?_⟩
-  · simp [Contract.needs, idOrNewSpec, Access.both, Access.Apart, Access.any, Access.none, Access.write]
-  · rintro l (hl | hl)
-    · exact False.elim hl
-    · exact absurd hl.1 (by simp [GV.eval, default])
-  · rintro l (hl | hl) <;> exact False.elim hl
-  · intro r w' _ _ post _ gains _ _
-    have nil : r.nil = false := by simpa [GV.claim, GV.safe, GV.eval, idOrNewSpec] using post
-    refine ⟨by simp [Ref.slot, GV.safe, nil], trivial, gains.full _ (at_region nil 0), rfl, r.at 0, ?_, ?_⟩
-    · refine (gains.source (r.at 0) (.inr (at_region nil 0))).resolve_right ?_
-      rintro ((hl | hl) | (hl | hl)) <;> first | exact False.elim hl | exact absurd hl.1 (by simp [GV.eval, default])
-    · simp [World.write, Ref.slot, GV.eval]
+-- Two positions of one slice are the same location only when they agree.
+@[simp] theorem Slice.at_eq_at {s : Slice α} {i j : Nat} : s.at i = s.at j ↔ i = j := by
+  simp [Slice.at]
 
-/-! A wrong program: it writes after giving the permission up. No proof can
-exist, since the store needs a share that `free` doesn't return. -/
+@[simp] theorem World.write_own (w : World) (l : Loc) (v : Val) : (w.write l v).own = w.own := rfl
+@[simp] theorem World.write_next (w : World) (l : Loc) (v : Val) : (w.write l v).next = w.next := rfl
+@[simp] theorem World.write_heap (w : World) (l x : Loc) (v : Val) :
+    (w.write l v).heap x = if x = l then v else w.heap x := rfl
+@[simp] theorem World.write_full (w : World) (l x : Loc) (v : Val) :
+    (w.write l v).full x ↔ w.full x := Iff.rfl
 
-def free : Contract (Ref (BitVec 64)) Unit where
-  takes := fun _ p => .write p.region
-  pre := fun _ _ => .pure true
-  post := fun _ _ _ _ => .pure true
+-- A borrow of a view lends every position of it inside the capacity.
+theorem Slice.view_share {s : Slice α} {lo hi : Int} {P : Loc → Prop}
+    (h : ∀ l, Slice.region s lo hi l → P l) :
+    ∀ i : Nat, lo.toNat ≤ i → i < hi.toNat → i < s.capacity → P (s.at i) := by
+  intro i hLo hHi hCap
+  have hNil : s.nil = false := by
+    cases hn : s.nil
+    · rfl
+    · have := s.fits.2.2 hn; omega
+  exact h _ ⟨hNil, rfl, by simp [Slice.at]; omega, by simp [Slice.at]; omega⟩
 
-def useAfterFree : Program (Ref (BitVec 64)) Unit where
-  spec := { free with pre := fun _ p => .pure (!p.nil) }
-  Vars := Ref (BitVec 64)
-  vars := id
-  deps := fun o => Meets o 0 free
-  body := fun _ _ =>
-    .seq (.call 0 free (fun _ s => .pure s) fun _ => .skip) <|
-    .seq (.store (fun _ s => s.slot 0) fun _ _ => .pure (Mem.enc (1 : BitVec 64))) <|
-    .ret fun _ _ => .pure ()
+-- Borrowing through len(s)+1 grants the spare slot if the header has room.
+theorem Slice.spare {s : Slice α} {P : Loc → Prop}
+    (view : ∀ i : Nat, (s.size : Int).toNat ≤ i →
+      i < (GV.word s.size + 1#64).toInt.toNat → i < s.capacity → P (s.at i))
+    (room : s.size < s.capacity) : P (s.at s.size) := by
+  have limit := s.fits.2.1
+  have small : (GV.word s.size).toInt < 9223372036854775807 := by
+    rw [size_signed]; omega
+  have inc : (GV.word s.size + 1#64).toInt = (s.size : Int) + 1 :=
+    (GV.signed_inc small).trans (by rw [size_signed])
+  exact view _ (by omega) (by rw [inc]; omega) room
 
--- An implementation of `free` that needs its permission and keeps it.
-open Classical in
-noncomputable def keeper : Calls := fun A B _ w a =>
-  if h : A = Ref (BitVec 64) ∧ B = Unit then
-    if ∀ l, (h.1 ▸ a : Ref (BitVec 64)).region l → w.full l then
-      some (h.2 ▸ (), w.hold fun _ => 0)
+-- A position inside the capacity lies in a view's region when it is
+-- between the bounds.
+theorem Slice.region_view {s : Slice α} {lo hi : Int} {i : Nat} (hCap : i < s.capacity) :
+    Slice.region s lo hi (s.at i) ↔ lo.toNat ≤ i ∧ i < hi.toNat := by
+  have hNil : s.nil = false := by
+    cases hn : s.nil
+    · rfl
+    · have := s.fits.2.2 hn; omega
+  simp [Slice.region, Slice.at, hNil]
+
+-- Forming a view checks its bounds against the capacity.
+@[simp] theorem safe_subslice (s : Slice α) (lo hi : Int) :
+    safe (subslice s lo hi) ↔ 0 ≤ lo ∧ lo ≤ hi ∧ hi.toNat ≤ s.capacity := by
+  unfold subslice; split <;> simp_all [GV.safe]
+
+-- `make` checks its sizes; the fresh descriptor starts at slot 0.
+@[simp] theorem safe_freshSlice {id limit : Nat} {n c : Int} :
+    safe (freshSlice α id limit n c) ↔ 0 ≤ n ∧ n ≤ c ∧ c.toNat ≤ limit ∧ c.toNat < wordLimit := by
+  unfold freshSlice; split <;> simp_all [GV.safe]
+
+section
+variable {id limit : Nat} {n c : Int} (h0 : 0 ≤ n) (h1 : n ≤ c) (h2 : c.toNat ≤ limit)
+  (h3 : c.toNat < wordLimit)
+include h0 h1 h2 h3
+
+private theorem fresh_eq : freshSlice α id limit n c =
+    .pure ⟨id, 0, n.toNat, c.toNat, false, by refine ⟨?_, h3, fun h => nomatch h⟩; omega⟩ := by
+  unfold freshSlice; rw [dif_pos ⟨h0, h1, h2, h3⟩]
+
+theorem freshSlice_id : (eval (freshSlice α id limit n c)).id = id := by
+  rw [fresh_eq h0 h1 h2 h3]; rfl
+theorem freshSlice_offset : (eval (freshSlice α id limit n c)).offset = 0 := by
+  rw [fresh_eq h0 h1 h2 h3]; rfl
+theorem freshSlice_size : (eval (freshSlice α id limit n c)).size = n.toNat := by
+  rw [fresh_eq h0 h1 h2 h3]; rfl
+theorem freshSlice_capacity : (eval (freshSlice α id limit n c)).capacity = c.toNat := by
+  rw [fresh_eq h0 h1 h2 h3]; rfl
+theorem freshSlice_nil : (eval (freshSlice α id limit n c)).nil = false := by
+  rw [fresh_eq h0 h1 h2 h3]; rfl
+theorem freshSlice_at (i : Nat) : (eval (freshSlice α id limit n c)).at i = (id, i) := by
+  rw [fresh_eq h0 h1 h2 h3]; simp [Slice.at, GV.eval]
+theorem freshSlice_region (a b : Int) : (eval (freshSlice α id limit n c)).region a b =
+    fun l => l.1 = id ∧ a.toNat ≤ l.2 ∧ l.2 < b.toNat := by
+  rw [fresh_eq h0 h1 h2 h3]; funext l; simp [Slice.region, GV.eval]
+end
+
+-- The nil slice: no elements and no capacity.
+@[simp] theorem Slice.default_size : (default : Slice α).size = 0 := rfl
+@[simp] theorem Slice.default_capacity : (default : Slice α).capacity = 0 := rfl
+@[simp] theorem Slice.default_nil : (default : Slice α).nil = true := rfl
+@[simp] theorem Slice.default_offset : (default : Slice α).offset = 0 := rfl
+@[simp] theorem Ref.default_nil : (default : Ref α).nil = true := rfl
+@[simp] theorem Dict.default_nil : (default : Dict κ α).nil = true := rfl
+
+-- A new object. Its slots hold the listed values.
+@[simp] theorem Ref.new_nil (id : Nat) : (Ref.new α id).nil = false := rfl
+@[simp] theorem Ref.new_id (id : Nat) : (Ref.new α id).id = id := rfl
+@[simp] theorem Ref.new_at (id i : Nat) : (Ref.new α id).at i = (id, i) := rfl
+@[simp] theorem cells_apply (vs : List Val) (w : World) (i : Nat) : cells vs w i = vs.getD i .none := rfl
+
+-- Locations of two pointers, or of a pointer and a new object. Two pointers
+-- may name the same object, so an equation of identities stays.
+theorem Ref.at_eq_iff {p : Ref α} {q : Ref β} {i j : Nat} :
+    (p.at i = q.at j) = (p.id = q.id ∧ i = j) := by
+  simp only [Ref.at, Prod.mk.injEq]
+theorem Ref.same_self (p : Ref α) : p.same p = true := by
+  cases h : p.nil <;> simp [Ref.same, h]
+-- Comparing two pointers to objects compares the identities.
+theorem Ref.id_eq {p q : Ref α} (h : p.same q = true) (hp : p.nil = false) : p.id = q.id := by
+  simp_all [Ref.same]
+theorem Ref.id_ne {p q : Ref α} (h : p.same q = false) (hp : p.nil = false)
+    (hq : q.nil = false) : p.id ≠ q.id := by
+  simp_all [Ref.same]
+-- Equal pointers to an object are the same value.
+theorem Ref.eq_of_same {p q : Ref α} (h : p.same q = true) (hn : p.nil = false ∨ q.nil = false) :
+    p = q := by
+  obtain ⟨i, a⟩ := p
+  obtain ⟨j, b⟩ := q
+  rcases hn with hn | hn <;> simp_all [Ref.same]
+theorem Ref.same_of_id_ne {p q : Ref α} (h : p.id ≠ q.id) (hn : p.nil = false ∨ q.nil = false) :
+    p.same q = false := by
+  rcases hn with hn | hn <;> simp [Ref.same, h, hn]
+theorem Ref.pair_eq_at {p : Ref α} {a b i : Nat} : ((a, b) = p.at i) = (a = p.id ∧ b = i) := by
+  simp only [Ref.at, Prod.mk.injEq]
+theorem Ref.at_eq_pair {p : Ref α} {a b i : Nat} : (p.at i = (a, b)) = (p.id = a ∧ i = b) := by
+  simp only [Ref.at, Prod.mk.injEq]
+
+@[simp] theorem Slice.extend_id (s : Slice α) (h) : (s.extend h).id = s.id := rfl
+@[simp] theorem Slice.extend_offset (s : Slice α) (h) : (s.extend h).offset = s.offset := rfl
+@[simp] theorem Slice.extend_size (s : Slice α) (h) : (s.extend h).size = s.size + 1 := rfl
+@[simp] theorem Slice.extend_capacity (s : Slice α) (h) : (s.extend h).capacity = s.capacity := rfl
+@[simp] theorem Slice.extend_nil (s : Slice α) (h) : (s.extend h).nil = false := rfl
+@[simp] theorem Slice.extend_at (s : Slice α) (h) (i : Nat) : (s.extend h).at i = s.at i := rfl
+theorem Slice.extend_region (s : Slice α) (h : s.size < s.capacity) (a b : Int) :
+    (s.extend h).region a b = s.region a b := by
+  funext l
+  have : s.nil = false := by
+    cases hn : s.nil
+    · rfl
+    · have := s.fits.2.2 hn; omega
+  simp [Slice.region, this]
+
+@[simp] theorem safe_appendCheck {w : World} {limit : Nat} {s : Slice α} :
+    safe (appendCheck w limit s) ↔ (∀ i, i < s.size → 0 < w.own (s.at i)) ∧
+      (s.size < s.capacity → w.full (s.at s.size)) ∧ (s.capacity ≤ s.size → s.size + 1 ≤ limit) ∧
+      s.size + 1 < wordLimit := by
+  simp [appendCheck, GV.safe]
+
+theorem grown_bounds (w : World) (layout : Nat) (s : Slice α) :
+    min (wordLimit - 1) (s.size + 1) ≤ grown w layout s ∧ grown w layout s < wordLimit := by
+  unfold grown; omega
+
+@[simp] theorem copied_apply [Mem α] (s : Slice α) (x zero : α) (w : World) (i : Nat) :
+    copied s x zero w i =
+      if i < s.size then w.heap (s.at i) else if i = s.size then Mem.enc x else Mem.enc zero := rfl
+
+-- A length whose word is not zero is positive, whatever its size.
+theorem word_ne_zero_pos {n : Nat} (h : ¬ GV.word n = 0#64) : 0 < n := by
+  cases n with
+  | zero => exact absurd rfl h
+  | succ n => exact Nat.succ_pos n
+
+@[simp] theorem word_succ (n : Nat) : GV.word (n + 1) = GV.word n + 1#64 := by
+  apply BitVec.eq_of_toNat_eq; simp [GV.word, Nat.add_mod]
+
+theorem word_pred {n : Nat} (h : 0 < n) : GV.word (n - 1) = GV.word n - 1#64 := by
+  obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
+  simp only [Nat.add_sub_cancel, word_succ, BitVec.add_sub_cancel]
+
+@[simp] theorem natCast_add_one_toNat (n : Nat) : ((n : Int) + 1).toNat = n + 1 := by omega
+@[simp] theorem natCast_succ_pred_toNat (n : Nat) : (((n + 1 : Nat) : Int) - 1).toNat = n := by omega
+
+-- A nonnegative word is the word of its value.
+theorem word_toInt_toNat {x : GV.Word} (h : 0 ≤ x.toInt) : GV.word x.toInt.toNat = x := by
+  have hlt : x.toInt < 2 ^ 63 := by
+    have := BitVec.toInt_lt (x := x); simpa using this
+  apply BitVec.eq_of_toInt_eq
+  rw [GV.signed_word (by show _ < 9223372036854775808; omega)]
+  omega
+
+-- A fresh object: the allocator holds each slot in full.
+@[simp] theorem World.alloc_next (w : World) (init : Nat → Val) : (w.alloc init).next = w.next + 1 := rfl
+@[simp] theorem World.alloc_own (w : World) (init : Nat → Val) (l : Loc) :
+    (w.alloc init).own l = if l.1 = w.next then 1 else w.own l := rfl
+@[simp] theorem World.alloc_heap (w : World) (init : Nat → Val) (l : Loc) :
+    (w.alloc init).heap l = if l.1 = w.next then init l.2 else w.heap l := rfl
+@[simp] theorem World.alloc_full (w : World) (init : Nat → Val) (l : Loc) :
+    (w.alloc init).full l ↔ if l.1 = w.next then True else w.full l := by
+  unfold World.full; split <;> simp_all
+@[simp] theorem zeros_apply [Mem α] (z : α) (w : World) (i : Nat) : zeros α z w i = Mem.enc z := rfl
+@[simp] theorem Slice.at_fst {s : Slice α} {i : Nat} : (s.at i).1 = s.id := rfl
+
+@[simp] theorem safe_checkRegion (s : Slice α) (lo hi : Int) :
+    safe (checkRegion s lo hi) ↔ 0 ≤ lo ∧ lo ≤ hi ∧ hi.toNat ≤ s.capacity := by
+  simp [checkRegion, GV.safe]
+
+-- A view in bounds shares the backing object from its low bound on.
+section
+variable {s : Slice α} {lo hi : Int} (h0 : 0 ≤ lo) (h1 : lo ≤ hi) (h2 : hi.toNat ≤ s.capacity)
+include h0 h1 h2
+
+theorem subslice_at (i : Nat) : (eval (subslice s lo hi)).at i = s.at (lo.toNat + i) := by
+  simp [subslice, h0, h1, h2, GV.eval, Slice.at, Nat.add_assoc]
+
+theorem subslice_size : (eval (subslice s lo hi)).size = hi.toNat - lo.toNat := by
+  simp [subslice, h0, h1, h2, GV.eval]
+
+theorem subslice_capacity : (eval (subslice s lo hi)).capacity = s.capacity - lo.toNat := by
+  simp [subslice, h0, h1, h2, GV.eval]
+
+theorem subslice_id : (eval (subslice s lo hi)).id = s.id := by
+  simp [subslice, h0, h1, h2, GV.eval]
+
+theorem subslice_nil : (eval (subslice s lo hi)).nil = s.nil := by
+  simp [subslice, h0, h1, h2, GV.eval]
+
+theorem subslice_region (a b : Int) : (eval (subslice s lo hi)).region a b =
+    s.region (lo.toNat + a.toNat : Nat) (lo.toNat + b.toNat : Nat) := by
+  funext l
+  simp only [subslice, h0, h1, h2, and_self, dif_pos, GV.eval, Slice.region, Nat.add_assoc, Int.toNat_natCast]
+
+theorem getD_view [Mem α] {w : World} {i : Nat} {x : α} (h : i < hi.toNat - lo.toNat) :
+    ((eval (subslice s lo hi)).contents w).getD i x = Mem.dec (w.heap (s.at (lo.toNat + i))) := by
+  rw [Slice.getD_contents (by rwa [subslice_size h0 h1 h2]), subslice_at h0 h1 h2]
+end
+
+-- A location in a slice's region is one of its positions.
+theorem Slice.region_elim {s : Slice α} {lo hi : Int} {l : Loc} (h : Slice.region s lo hi l) :
+    ∃ k, l = s.at k ∧ lo.toNat ≤ k ∧ k < hi.toNat := by
+  obtain ⟨_, h1, h2, h3⟩ := h
+  refine ⟨l.2 - s.offset, ?_, by omega, by omega⟩
+  obtain ⟨a, b⟩ := l
+  simp only at h1 h2 h3
+  simp [Slice.at, h1]; omega
+
+theorem Frame.next_le {region moved : Loc → Prop} {start w : World} (h : Frame region moved start w) :
+    start.next ≤ w.next := h.1
+
+-- A frame keeps the shares of objects that existed at its start, unless a
+-- call took or returned them.
+theorem Frame.keeps_own {region moved : Loc → Prop} {start w : World} {l : Loc}
+    (h : Frame region moved start w) (hv : start.valid) (still : ¬ moved l) (hs : 0 < start.own l) :
+    0 < w.own l := by
+  rw [(h.2.2 l (World.held hv hs)).1 still]; exact hs
+
+theorem Frame.keeps_full {region moved : Loc → Prop} {start w : World} {l : Loc}
+    (h : Frame region moved start w) (hv : start.valid) (still : ¬ moved l) (hs : start.full l) :
+    w.full l := by
+  unfold World.full at *
+  rw [(h.2.2 l (World.held hv (World.full_pos hs))).1 still]; exact hs
+
+theorem Frame.keeps_part {region moved : Loc → Prop} {start w : World} {l : Loc} {q : Rat}
+    (h : Frame region moved start w) (hv : start.valid) (still : ¬ moved l) (pos : 0 < start.own l)
+    (hs : q ≤ start.own l) : q ≤ w.own l := by
+  rw [(h.2.2 l (World.held hv pos)).1 still]; exact hs
+
+-- Shares that no call took or returned are the same.
+theorem Frame.still {region moved : Loc → Prop} {start w : World} (h : Frame region moved start w)
+    (none : ∀ l, ¬ moved l) : Frame region (fun _ => False) start w :=
+  ⟨h.1, h.2.1, fun l hl => ⟨fun _ => (h.2.2 l hl).1 (none l), (h.2.2 l hl).2⟩⟩
+
+-- A nonempty slice with a read share belongs to an existing object.
+theorem Slice.exists_of_share {s : Slice α} {w : World} (hValid : w.valid)
+    (h : ∀ i, i < s.size → 0 < w.own (s.at i)) (hPos : 0 < s.size) : s.id < w.next :=
+  World.held hValid (h 0 hPos)
+
+-- A position of an existing slice is not in a later allocation.
+theorem Slice.at_ne_new {s : Slice α} {n : Nat} (h : s.id < n) (k i : Nat) :
+    ((n, k) = s.at i) ↔ False := by
+  simp only [Slice.at, Prod.mk.injEq, iff_false, not_and]
+  intro h'
+  omega
+
+-- A slice whose backing is held and new since `w` is owned.
+theorem Slice.owned_of {w w' : World} {s : Slice α}
+    (full : ∀ l, s.region 0 s.capacity l → w'.full l)
+    (new : ∀ l, s.region 0 s.capacity l → w.next ≤ l.1) : s.owned w w' := by
+  by_cases h : 0 < s.capacity
+  · have nn : s.nil = false := by
+      cases hn : s.nil
+      · rfl
+      · have := s.fits.2.2 hn; omega
+    have at_ : ∀ i, i < s.capacity → s.region 0 s.capacity (s.at i) := fun i hi =>
+      ⟨nn, rfl, by simp [Slice.at], by simp [Slice.at]; omega⟩
+    exact Or.inr ⟨new _ (at_ 0 h), fun i hi => full _ (at_ i hi)⟩
+  · exact Or.inl (by omega)
+
+theorem Ref.owned_of {w w' : World} {p : Ref α} (full : ∀ l, p.region l → w'.full l)
+    (new : ∀ l, p.region l → w.next ≤ l.1) : p.owned w w' := by
+  cases hn : p.nil
+  · exact Or.inr ⟨new (p.at 0) ⟨hn, rfl⟩, fun i => full _ ⟨hn, rfl⟩⟩
+  · exact Or.inl hn
+
+-- An owned slice stays owned across a later call.
+theorem Slice.owned_frame {w₀ w₁ w₂ : World} {s : Slice α} {region moved : Loc → Prop}
+    (hs : s.owned w₀ w₁) (hf : Frame region moved w₁ w₂) (hv : w₁.valid)
+    (still : ∀ i, i < s.capacity → ¬ moved (s.at i)) : s.owned w₀ w₂ := by
+  rcases hs with hNil | ⟨hle, hfull⟩
+  · exact Or.inl hNil
+  · exact Or.inr ⟨hle, fun i hi => Frame.keeps_full hf hv (still i hi) (hfull i hi)⟩
+
+-- An owned pointer that is not nil grants every slot of a new object.
+theorem Ref.owned_full {w w' : World} {p : Ref α} {i : Nat} (h : p.owned w w')
+    (hn : p.nil = false) : w'.full (p.at i) := by
+  rcases h with hNil | ⟨_, hf⟩
+  · rw [hNil] at hn; exact Bool.noConfusion hn
+  · exact hf i
+
+theorem Ref.owned_own {w w' : World} {p : Ref α} {i : Nat} (h : p.owned w w')
+    (hn : p.nil = false) : 0 < w'.own (p.at i) :=
+  World.full_pos (Ref.owned_full h hn)
+
+theorem Ref.owned_next {w w' : World} {p : Ref α} (h : p.owned w w') (hn : p.nil = false) :
+    w.next ≤ p.id := by
+  rcases h with hNil | ⟨hle, _⟩
+  · rw [hNil] at hn; exact Bool.noConfusion hn
+  · exact hle
+
+-- A pointer with a share existed before the next object of its world.
+theorem Ref.id_held {w : World} {p : Ref α} {k : Nat} (hv : w.valid)
+    (pos : 0 < w.own (p.at k)) : p.id < w.next :=
+  World.held hv pos
+
+-- An owned pointer stays owned across a later call.
+theorem Ref.owned_frame {w₀ w₁ w₂ : World} {p : Ref α} {region moved : Loc → Prop}
+    (hs : p.owned w₀ w₁) (hf : Frame region moved w₁ w₂) (hv : w₁.valid)
+    (still : ∀ i, ¬ moved (p.at i)) : p.owned w₀ w₂ := by
+  rcases hs with hNil | ⟨hle, hfull⟩
+  · exact Or.inl hNil
+  · exact Or.inr ⟨hle, fun i => Frame.keeps_full hf hv (still i) (hfull i)⟩
+
+theorem Ref.at_region {p : Ref α} (hn : p.nil = false) (i : Nat) : p.region (p.at i) :=
+  ⟨hn, rfl⟩
+
+
+/-! ### Steps of the closing tactics -/
+
+-- A slice with capacity is not nil.
+theorem Slice.nil_false {s : Slice α} (h : 0 < s.capacity) : s.nil = false := by
+  cases hn : s.nil
+  · rfl
+  · have := s.fits.2.2 hn; omega
+
+-- A position of a slice lies in its region between the bounds.
+theorem Slice.region_at_iff {s : Slice α} {lo hi : Int} {i : Nat} :
+    Slice.region s lo hi (s.at i) ↔ s.nil = false ∧ lo.toNat ≤ i ∧ i < hi.toNat := by
+  simp only [Slice.region, Slice.at, true_and, Nat.add_le_add_iff_left, Nat.add_lt_add_iff_left]
+
+-- A location in a slice's region is one of its positions.
+theorem Slice.region_exists {s : Slice α} {lo hi : Int} {l : Loc} (h : Slice.region s lo hi l) :
+    ∃ i, l = s.at i ∧ s.nil = false ∧ lo.toNat ≤ i ∧ i < hi.toNat := by
+  obtain ⟨a, b⟩ := l
+  obtain ⟨hn, hid, hlo, hhi⟩ := h
+  refine ⟨b - s.offset, ?_, hn, by simp only at hlo; omega, by simp only at hhi; omega⟩
+  simp only at hid hlo
+  simp only [Slice.at, hid, Prod.mk.injEq, true_and]
+  omega
+
+-- An owned slice: the caller holds each position inside its capacity in
+-- full, and a slice with capacity is new.
+theorem Slice.owned_full {w w' : World} {s : Slice α} {i : Nat} (h : s.owned w w')
+    (hi : i < s.capacity) : w'.full (s.at i) := by
+  rcases h with hn | ⟨_, hf⟩
+  · omega
+  · exact hf i hi
+
+theorem Slice.owned_own {w w' : World} {s : Slice α} {i : Nat} (h : s.owned w w')
+    (hi : i < s.capacity) : 0 < w'.own (s.at i) :=
+  World.full_pos (Slice.owned_full h hi)
+
+theorem Slice.owned_next {w w' : World} {s : Slice α} (h : s.owned w w')
+    (hc : 0 < s.capacity) : w.next ≤ s.id := by
+  rcases h with hn | ⟨hle, _⟩
+  · omega
+  · exact hle
+
+-- A slice with a share in a valid world existed before its next object.
+theorem Slice.id_held {w : World} {s : Slice α} {k : Nat} (hv : w.valid)
+    (pos : 0 < w.own (s.at k)) : s.id < w.next :=
+  World.held hv pos
+
+-- A frame keeps the value of a location that had a share at its start and
+-- lies outside its region.
+theorem Frame.heap_held {r m : Loc → Prop} {start w : World} (h : Frame r m start w) {l : Loc}
+    (hv : start.valid) (pos : 0 < start.own l) (out : ¬ r l) : w.heap l = start.heap l :=
+  (h.2.2 l (World.held hv pos)).2 out
+
+-- A call keeps the locations of older objects outside its region.
+theorem Frame.heap_outside {r m : Loc → Prop} {start w : World} (h : Frame r m start w) {l : Loc}
+    (old : l.1 < start.next) (out : ¬ r l) : w.heap l = start.heap l :=
+  (h.2.2 l old).2 out
+
+theorem Frame.own_outside {r m : Loc → Prop} {start w : World} (h : Frame r m start w) {l : Loc}
+    (old : l.1 < start.next) (still : ¬ m l) : w.own l = start.own l :=
+  (h.2.2 l old).1 still
+
+-- The same for the decoded value, in either direction.
+theorem Frame.dec_held {r m : Loc → Prop} {start w : World} (h : Frame r m start w)
+    {β : Type} [Mem β] {l : Loc} (hv : start.valid)
+    (pos : 0 < start.own l) (out : ¬ r l) :
+    (Mem.dec (w.heap l) : β) = Mem.dec (start.heap l) := by
+  rw [Frame.heap_held h hv pos out]
+
+theorem Frame.dec_held_symm {r m : Loc → Prop} {start w : World} (h : Frame r m start w)
+    {β : Type} [Mem β] {l : Loc} (hv : start.valid)
+    (pos : 0 < start.own l) (out : ¬ r l) :
+    (Mem.dec (start.heap l) : β) = Mem.dec (w.heap l) :=
+  (Frame.dec_held h hv pos out).symm
+
+-- An allocation keeps the shares and values of existing objects.
+theorem World.alloc_keeps_own {w : World} {init : Nat → Val} {l : Loc} (hv : w.valid)
+    (h : 0 < w.own l) : 0 < (w.alloc init).own l := by
+  rw [World.alloc_own, if_neg (Nat.ne_of_lt (World.held hv h))]; exact h
+
+theorem World.alloc_keeps_full {w : World} {init : Nat → Val} {l : Loc} (hv : w.valid)
+    (h : w.full l) : (w.alloc init).full l := by
+  rw [World.alloc_full, if_neg (Nat.ne_of_lt (World.held hv (World.full_pos h)))]; exact h
+
+theorem World.alloc_keeps_heap {w : World} {init : Nat → Val} {l : Loc} (hv : w.valid)
+    (h : 0 < w.own l) : (w.alloc init).heap l = w.heap l := by
+  rw [World.alloc_heap, if_neg (Nat.ne_of_lt (World.held hv h))]
+
+-- The new object of an allocation is held in full.
+theorem World.alloc_new_full {w : World} {init : Nat → Val} {l : Loc} (h : l.1 = w.next) :
+    (w.alloc init).full l := by
+  rw [World.alloc_full, if_pos h]; trivial
+
+theorem World.alloc_new_own {w : World} {init : Nat → Val} {l : Loc} (h : l.1 = w.next) :
+    0 < (w.alloc init).own l :=
+  World.full_pos (World.alloc_new_full h)
+
+-- A write keeps every share.
+theorem World.write_keeps_own {w : World} {l x : Loc} {v : Val} (h : 0 < w.own x) :
+    0 < (w.write l v).own x := h
+
+theorem World.write_keeps_full {w : World} {l x : Loc} {v : Val} (h : w.full x) :
+    (w.write l v).full x := h
+
+-- A location compared with a slice position, component by component.
+theorem Slice.pair_eq_at {s : Slice α} {a b i : Nat} :
+    ((a, b) = s.at i) = (a = s.id ∧ b = s.offset + i) := by
+  simp only [Slice.at, Prod.mk.injEq]
+
+theorem Slice.at_eq_pair {s : Slice α} {a b i : Nat} :
+    (s.at i = (a, b)) = (s.id = a ∧ s.offset + i = b) := by
+  simp only [Slice.at, Prod.mk.injEq]
+
+-- An owned buffer with capacity exists in the world it is owned in.
+theorem Slice.owned_held {w w' : World} {s : Slice α} (h : s.owned w w') (hv : w'.valid)
+    (hc : 0 < s.capacity) : s.id < w'.next :=
+  World.held hv (World.full_pos (Slice.owned_full h hc))
+
+-- An owned buffer is disjoint from a location that had a share before it.
+theorem Slice.region_owned_ne {w w' : World} {s : Slice α} {lo hi : Int} {l : Loc}
+    (h : s.owned w w') (hv : w.valid) (pos : 0 < w.own l) (top : hi.toNat ≤ s.capacity) :
+    ¬ s.region lo hi l := by
+  have hx : l.1 < w.next := World.held hv pos
+  intro hr
+  rcases h with hn | ⟨hle, _⟩
+  · have := hr.2.2; omega
+  · have : l.1 = s.id := hr.2.1
+    omega
+
+/-! ### Permissions
+
+What a function has to hold at a loop and at its end. -/
+
+theorem Access.any_both {a b : Access} {l : Loc} : (a.both b).any l ↔ a.any l ∨ b.any l := by
+  simp only [Access.any, Access.both]; grind
+
+theorem Access.lost_self {a : Access} {l : Loc} : Access.Lost a a l ↔ False := by
+  simp only [Access.Lost]; grind
+
+theorem Access.held_none {q : Shares} {w : World} : Access.none.Held q w :=
+  ⟨trivial, fun _ h => h.elim, fun _ h => h.elim⟩
+
+theorem Access.Held.both {a b : Access} {q : Shares} {w : World} (ha : a.Held q w) (hb : b.Held q w)
+    (h : a.Apart b) : (a.both b).Held q w :=
+  ⟨⟨ha.1, hb.1, h⟩, fun l hl => hl.elim (ha.2.1 l) (hb.2.1 l),
+    fun l hl => hl.elim (ha.2.2 l) (hb.2.2 l)⟩
+
+-- A function still has its borrows if they name the same locations as on
+-- entry and no call took a share of them. What it needs beyond them is
+-- shown separately.
+theorem Scope.has {c : Contract A B} {q : Shares} {w₀ w : World} {a : A} {d : Loc → Prop}
+    {g : Access} (start : Start c q w₀ a) (same : c.keeps w.seen a = c.keeps w₀.seen a)
+    (still : ∀ l, (c.keeps w₀.seen a).any l → ¬ d l)
+    (more : (∀ l, (c.keeps w₀.seen a).any l → l.1 < w₀.next) →
+      g.Held q w ∧ (c.keeps w₀.seen a).Apart g) : (c.scope q w₀ a).Has d w g := by
+  intro hF hV
+  show ((c.keeps w.seen a).both g).Held q w
+  rw [same]
+  have writes : ∀ l, (c.keeps w₀.seen a).writes l → w₀.full l := fun l h => start.writes l (.inl h)
+  have reads : ∀ l, (c.keeps w₀.seen a).reads l → 0 < w₀.own l := fun l h => by
+    have := start.reads l (.inl h); have := (start.part l).1; grind
+  have old : ∀ l, (c.keeps w₀.seen a).any l → l.1 < w₀.next := fun l h =>
+    World.held start.valid (h.elim (reads l) fun h => World.full_pos (writes l h))
+  have more := more old
+  exact Access.Held.both ⟨start.apart.1, fun l h => Frame.keeps_full hF start.valid (still l (.inr h)) (writes l h),
+    fun l h => Frame.keeps_part hF start.valid (still l (.inl h)) (reads l h) (start.reads l (.inl h))⟩
+    more.1 more.2
+
+theorem Scope.has_none {c : Contract A B} {q : Shares} {w₀ w : World} {a : A} {d : Loc → Prop}
+    (start : Start c q w₀ a) (same : c.keeps w.seen a = c.keeps w₀.seen a)
+    (still : ∀ l, (c.keeps w₀.seen a).any l → ¬ d l) : (c.scope q w₀ a).Has d w .none :=
+  Scope.has start same still fun _ => ⟨Access.held_none, fun _ => ⟨fun _ h => h.elim id id, fun h => h.elim⟩⟩
+
+theorem Start.pos {c : Contract A B} {q : Shares} {w : World} {a : A} (start : Start c q w a) {l : Loc}
+    (h : (c.needs w a).reads l) : 0 < w.own l := by
+  have := start.reads l h; have := (start.part l).1; grind
+
+-- A full share is as much as any function lends or asks for.
+theorem World.full_part {w : World} {q : Shares} {l : Loc} (hq : Part q) (h : w.full l) : q l ≤ w.own l := by
+  have := (hq l).2; unfold World.full at h; grind
+
+-- What a call gives in full is new, unless the call was lent it and returns
+-- something else for it.
+theorem Gains.new {c : Contract A B} {q : Shares} {w w' : World} {a : A} {r : B}
+    (h : Gains q (c.needs w a) (c.gives w.seen a r w'.seen) w w') (apart : (c.returns w a r w').apart)
+    (still : ∀ l, ¬ c.moved w a w' l) {l : Loc} (hl : (c.gives w.seen a r w'.seen).writes l) :
+    w.next ≤ l.1 := by
+  have h1 := h.source l (.inr hl)
+  have h2 := still l
+  have h3 := (apart.2.2 l).2 hl
+  simp only [Contract.needs, Access.any, Access.both, Contract.moved, Access.Lost] at h1 h2 h3
+  grind
+
+-- The simple commands.
+theorem vc_dite {o : Calls} {x : Scope} {σ R : Type} {p : Prop} [Decidable p] {A : p → Cmd σ R}
+    {B : ¬ p → Cmd σ R} {d : Loc → Prop} {w : World} {s : σ} {q : Post σ R} :
+    vc o x (dite p A B) d w s q ↔ (∀ h : p, vc o x (A h) d w s q) ∧ (∀ h : ¬ p, vc o x (B h) d w s q) := by
+  by_cases hp : p <;> simp [hp]
+
+end GV.Mem
+
+/-! ## Steps of the walker
+
+`go_mem_vcs` applies one of these lemmas to each command. They restate `vc`
+with a name for each value and world. -/
+
+namespace GV.Mem
+
+variable {o : Calls} {x : Scope} {σ R : Type} {d : Loc → Prop} {w : World} {s : σ} {q : Post σ R}
+
+theorem vc_skip (next : q .next d w s) : vc o x .skip d w s q := next
+
+theorem vc_assign {e : World → σ → Expr σ} (safe : GV.safe (e w s)) (next : q .next d w (eval (e w s))) :
+    vc o x (.assign e) d w s q := ⟨safe, next⟩
+
+theorem vc_set {e : World → σ → Expr τ} {f : σ → τ → σ} (safe : GV.safe (e w s))
+    (next : ∀ v, eval (e w s) = v → q .next d w (f s v)) : vc o x (.set e f) d w s q :=
+  ⟨⟨safe, trivial⟩, next _ rfl⟩
+
+theorem vc_seq {a b : Cmd σ R} (first : vc o x a d w s fun r d w s => match r with
+      | .next => vc o x b d w s q
+      | r => q r d w s) : vc o x (.seq a b) d w s q := first
+
+theorem vc_bind {e : World → σ → Expr τ} {k : τ → Cmd σ R} (safe : GV.safe (e w s))
+    (next : ∀ v, eval (e w s) = v → GV.safe (e w s) → vc o x (k v) d w s q) : vc o x (.bind e k) d w s q :=
+  ⟨safe, next _ rfl safe⟩
+
+-- What a proof needs to know about a new slice.
+theorem freshSlice_facts {α : Type} {id limit : Nat} {n c : Int} {v : Slice α}
+    (h : eval (freshSlice α id limit n c) = v) (ok : safe (freshSlice α id limit n c)) :
+    v.id = id ∧ v.offset = 0 ∧ v.size = n.toNat ∧ v.capacity = c.toNat ∧ v.nil = false := by
+  subst h
+  unfold freshSlice at ok ⊢
+  split at ok
+  · rename_i h; simp only [dif_pos h, GV.eval, and_self]
+  · exact ok.elim
+
+theorem vc_branch {e : World → σ → Expr Bool} {a b : Cmd σ R} (cond : GV.safe (e w s))
+    (yes : eval (e w s) = true → vc o x a d w s q) (no : eval (e w s) = false → vc o x b d w s q) :
+    vc o x (.branch e a b) d w s q := ⟨cond, yes, no⟩
+
+theorem vc_store {l : World → σ → Expr Loc} {v : World → σ → Expr Val} (loc : safe (l w s))
+    (value : safe (v w s)) (share : w.full (eval (l w s)))
+    (next : ∀ w', w.write (eval (l w s)) (eval (v w s)) = w' → q .next d w' s) :
+    vc o x (.store l v) d w s q := ⟨loc, value, share, next _ rfl⟩
+
+theorem vc_alloc {init : World → σ → Nat → Val} {k : Nat → Cmd σ R}
+    (next : vc o x (k w.next) d (w.alloc (init w s)) s q) : vc o x (.alloc init k) d w s q := next
+
+theorem vc_call {id : Nat} {c : Contract A B} {a : World → σ → Expr A} {k : B → Cmd σ R}
+    (args : safe (a w s)) (meets : Meets o id c)
+    (apart : (c.needs w (eval (a w s))).apart)
+    (writes : ∀ l, (c.needs w (eval (a w s))).writes l → w.full l)
+    (reads : ∀ l, (c.needs w (eval (a w s))).reads l → 0 < w.own l)
+    (pre : ∀ lent, (c.needs w (eval (a w s))).Permits lent → claim (c.pre (w.hold lent) (eval (a w s))))
+    (next : ∀ r w' lent back, claim (c.post (w.hold lent) (eval (a w s)) r (w'.hold back)) →
+      (c.returns w (eval (a w s)) r w').apart →
+      (∀ l, (c.gives w.seen (eval (a w s)) r w'.seen).writes l → w'.full l) →
+      (∀ l, (c.gives w.seen (eval (a w s)) r w'.seen).reads l → 0 < w'.own l) →
+      (∀ l, (c.gives w.seen (eval (a w s)) r w'.seen).reads l →
+        ((c.needs w (eval (a w s))).reads l → x.part l ≤ w.own l) → x.part l ≤ w'.own l) →
+      (∀ l, (c.gives w.seen (eval (a w s)) r w'.seen).any l →
+        w.next ≤ l.1 ∨ (c.needs w (eval (a w s))).any l) →
+      Frame (c.needs w (eval (a w s))).writes (c.moved w (eval (a w s)) w') w w' → w'.valid →
+      vc o x (k r) (fun l => d l ∨ c.moved w (eval (a w s)) w' l) w' s q) :
+    vc o x (.call id c a k) d w s q :=
+  ⟨args, meets, ⟨apart, writes, reads⟩, pre, fun r w' lent back h ha g hF hV =>
+    next r w' lent back h ha g.full g.pos g.part g.source hF hV⟩
+
+theorem vc_loop {t i : World → σ → Expr Bool} {h : World → σ → Access} {m : World → σ → Expr Int}
+    {b p : Cmd σ R} (keep : World → σ → Prop) (kept : keep w s) (init : Inv (i w s) (m w s))
+    (has : x.Has d w (h w s))
+    (step : ∀ w' s', keep w' s' → Frame x.needs.writes (x.moved w') x.start w' → w'.valid →
+      ((x.keeps w'.seen).both (h w' s')).apart →
+      (∀ l, ((x.keeps w'.seen).both (h w' s')).writes l → w'.full l) →
+      (∀ l, ((x.keeps w'.seen).both (h w' s')).reads l → x.part l ≤ w'.own l) →
+      Inv (i w' s') (m w' s') →
+      safe (t w' s') ∧
+      (eval (t w' s') = true → vc o x b (x.moved w') w' s' fun r d w'' s'' => match r with
+        | .brk => q .next d w'' s''
+        | .ret r => q (.ret r) d w'' s''
+        | _ => vc o x p d w'' s'' fun r d w'' s'' =>
+            r = .next ∧ Next x i h m keep (eval (m w' s')) d w'' s'') ∧
+      (eval (t w' s') = false → q .next (x.moved w') w' s')) :
+    vc o x (.loop t i h m b p) d w s q :=
+  ⟨keep, kept, init, has, fun w' s' hk hF hV hH hI => step w' s' hk hF hV hH.1 hH.2.1 hH.2.2 hI⟩
+
+theorem vc_brk (next : q .brk d w s) : vc o x .brk d w s q := next
+theorem vc_cont (next : q .cont d w s) : vc o x .cont d w s q := next
+theorem vc_ret {e : World → σ → Expr R} (safe : GV.safe (e w s)) (next : q (.ret (eval (e w s))) d w s) :
+    vc o x (.ret e) d w s q := ⟨safe, next⟩
+
+-- What `Scope.Has` asks for, part by part.
+theorem Scope.has_parts {a : Access}
+    (apart : Frame x.needs.writes d x.start w → w.valid → ((x.keeps w.seen).both a).apart)
+    (writes : Frame x.needs.writes d x.start w → w.valid → ∀ l, ((x.keeps w.seen).both a).writes l → w.full l)
+    (reads : Frame x.needs.writes d x.start w → w.valid → ∀ l, ((x.keeps w.seen).both a).reads l → x.part l ≤ w.own l) :
+    x.Has d w a := fun f v => ⟨apart f v, writes f v, reads f v⟩
+
+/-! ### Permissions as facts about locations -/
+
+-- No location belongs to both regions.
+def Sep (r s : Loc → Prop) : Prop := ∀ l, r l → ¬ s l
+
+theorem Access.apart_iff {a b : Access} : a.Apart b ↔
+    Sep a.writes b.reads ∧ Sep a.writes b.writes ∧ Sep b.writes a.reads := by
+  simp only [Access.Apart, Sep, Access.any]
+  constructor
+  · intro h; exact ⟨fun l x y => (h l).1 x (.inl y), fun l x y => (h l).1 x (.inr y), fun l x y => (h l).2 x (.inl y)⟩
+  · rintro ⟨h1, h2, h3⟩ l
+    exact ⟨fun x y => y.elim (h1 l x) (h2 l x), fun x y => y.elim (h3 l x) (fun y => h2 l y x)⟩
+
+theorem Sep.or_left {r r' s : Loc → Prop} : Sep (fun l => r l ∨ r' l) s ↔ Sep r s ∧ Sep r' s := by
+  simp only [Sep, or_imp, forall_and]
+theorem Sep.or_right {r s s' : Loc → Prop} : Sep r (fun l => s l ∨ s' l) ↔ Sep r s ∧ Sep r s' := by
+  simp only [Sep, not_or, imp_and, forall_and]
+theorem Sep.and_left {c : Prop} {r s : Loc → Prop} : Sep (fun l => c ∧ r l) s ↔ (c → Sep r s) := by
+  simp only [Sep, and_imp]; exact ⟨fun h c l => h l c, fun h l c => h c l⟩
+theorem Sep.and_right {c : Prop} {r s : Loc → Prop} : Sep r (fun l => c ∧ s l) ↔ (c → Sep r s) := by
+  simp only [Sep, not_and]; exact ⟨fun h c l r => h l r c, fun h l r c => h c l r⟩
+theorem Sep.ex_left {ι : Sort u} {r : ι → Loc → Prop} {s : Loc → Prop} :
+    Sep (fun l => ∃ i, r i l) s ↔ ∀ i, Sep (r i) s := by
+  simp only [Sep, forall_exists_index]; exact ⟨fun h i l => h l i, fun h l i => h i l⟩
+theorem Sep.ex_right {ι : Sort u} {r : Loc → Prop} {s : ι → Loc → Prop} :
+    Sep r (fun l => ∃ i, s i l) ↔ ∀ i, Sep r (s i) := by
+  simp only [Sep, not_exists]; exact ⟨fun h i l r => h l r i, fun h l r i => h i l r⟩
+theorem Sep.none_left {s : Loc → Prop} : Sep (fun _ => False) s ↔ True := by simp [Sep]
+theorem Sep.none_right {r : Loc → Prop} : Sep r (fun _ => False) ↔ True := by simp [Sep]
+theorem Sep.symm {r s : Loc → Prop} (h : Sep r s) : Sep s r := fun l a b => h l b a
+
+section
+variable {a b : Access} {r : Loc → Prop} {c : Prop} {ι : Type} {p : ι → Prop} {f : ι → Access}
+theorem Access.lost_eq : a.Lost b =
+    fun l => (a.writes l ∧ ¬ b.writes l) ∨ (a.reads l ∧ ¬ b.reads l) := rfl
+theorem Scope.moved_eq {x : Scope} {w : World} : x.moved w =
+    fun l => x.takes.any l ∨ (x.keeps x.start.seen).Lost (x.keeps w.seen) l := rfl
+theorem Contract.moved_eq {c : Contract A B} {w w' : World} {a : A} : c.moved w a w' =
+    fun l => (c.takes w.seen a).any l ∨ (c.keeps w.seen a).Lost (c.keeps w'.seen a) l := rfl
+theorem Access.none_reads : Access.none.reads = fun _ => False := rfl
+theorem Access.none_writes : Access.none.writes = fun _ => False := rfl
+theorem Access.none_apart : Access.none.apart = True := rfl
+theorem Access.read_reads : (Access.read r).reads = r := rfl
+theorem Access.read_writes : (Access.read r).writes = fun _ => False := rfl
+theorem Access.read_apart : (Access.read r).apart = True := rfl
+theorem Access.write_reads : (Access.write r).reads = fun _ => False := rfl
+theorem Access.write_writes : (Access.write r).writes = r := rfl
+theorem Access.write_apart : (Access.write r).apart = True := rfl
+theorem Access.both_reads : (a.both b).reads = fun l => a.reads l ∨ b.reads l := rfl
+theorem Access.both_writes : (a.both b).writes = fun l => a.writes l ∨ b.writes l := rfl
+theorem Access.both_apart : (a.both b).apart = (a.apart ∧ b.apart ∧ a.Apart b) := rfl
+theorem Access.when_reads : (Access.when c a).reads = fun l => c ∧ a.reads l := rfl
+theorem Access.when_writes : (Access.when c a).writes = fun l => c ∧ a.writes l := rfl
+theorem Access.when_apart : (Access.when c a).apart = (c → a.apart) := rfl
+theorem Access.each_reads : (Access.each p f).reads = fun l => ∃ i, p i ∧ (f i).reads l := rfl
+theorem Access.each_writes : (Access.each p f).writes = fun l => ∃ i, p i ∧ (f i).writes l := rfl
+theorem Access.each_apart : (Access.each p f).apart =
+    ((∀ i, p i → (f i).apart) ∧ ∀ i j, p i → p j → i ≠ j → (f i).Apart (f j)) := rfl
+end
+
+
+-- A part of a slice lies in a larger one.
+theorem Slice.region_mono {s : Slice α} {lo hi lo' hi' : Int} {l : Loc} (h : s.region lo hi l)
+    (first : lo'.toNat ≤ lo.toNat) (last : hi.toNat ≤ hi'.toNat) : s.region lo' hi' l :=
+  ⟨h.1, h.2.1, by have := h.2.2.1; omega, by have := h.2.2.2; omega⟩
+
+theorem Slice.at_snd {s : Slice α} {i : Nat} : (s.at i).2 = s.offset + i := rfl
+
+-- Positions of slices that lie apart.
+theorem Slice.at_ne_at {s : Slice α} {t : Slice β} {i j : Nat}
+    (h : s.id ≠ t.id ∨ s.offset + i ≠ t.offset + j) : (s.at i = t.at j) = False := by
+  simp only [Slice.at, Prod.mk.injEq, eq_iff_iff, iff_false, not_and]; omega
+theorem Slice.at_ne_ref {s : Slice α} {p : Ref β} {i j : Nat} (h : s.id ≠ p.id) :
+    (s.at i = p.at j) = False := by simp [Slice.at, Ref.at, h]
+theorem Ref.at_ne_slice {s : Slice α} {p : Ref β} {i j : Nat} (h : s.id ≠ p.id) :
+    (p.at j = s.at i) = False := by simp [Slice.at, Ref.at, Ne.symm h]
+
+theorem World.write_keeps_part {w : World} {l x : Loc} {v : Val} {q : Rat} (h : q ≤ w.own x) :
+    q ≤ (w.write l v).own x := h
+theorem World.alloc_keeps_part {w : World} {init : Nat → Val} {l : Loc} {q : Rat} (hv : w.valid)
+    (pos : 0 < w.own l) (h : q ≤ w.own l) : q ≤ (w.alloc init).own l := by
+  rw [World.alloc_own, if_neg (Nat.ne_of_lt (World.held hv pos))]; exact h
+
+-- Regions of different objects, and different parts of one object.
+theorem Ref.sep_id {p : Ref α} {p' : Ref β} (h : Sep p.region p'.region) (hp : p.nil = false)
+    (hq : p'.nil = false) : p.id ≠ p'.id := fun e =>
+  h (p.at 0) ⟨hp, rfl⟩ ⟨hq, e⟩
+
+theorem Slice.sep_ranges {s : Slice α} {t : Slice β} {a b a' b' : Int}
+    (h : Sep (s.region a b) (t.region a' b')) (hs : s.nil = false) (ht : t.nil = false) :
+    s.id ≠ t.id ∨ b.toNat ≤ a.toNat ∨ b'.toNat ≤ a'.toNat ∨ s.offset + b.toNat ≤ t.offset + a'.toNat ∨
+      t.offset + b'.toNat ≤ s.offset + a.toNat := by
+  false_or_by_contra
+  rename_i no
+  simp only [not_or, Nat.not_le, Classical.not_not] at no
+  obtain ⟨e, h1, h2, h3, h4⟩ := no
+  refine h (s.id, max (s.offset + a.toNat) (t.offset + a'.toNat)) ⟨hs, rfl, ?_, ?_⟩ ⟨ht, e, ?_, ?_⟩ <;>
+    dsimp only <;> omega
+
+theorem Slice.sep_ref {s : Slice α} {p : Ref β} {a b : Int} (h : Sep (s.region a b) p.region)
+    (hs : s.nil = false) (hp : p.nil = false) (lt : a.toNat < b.toNat) : s.id ≠ p.id := fun e =>
+  h (s.at a.toNat) ⟨hs, rfl, by simp [Slice.at], by simp [Slice.at]; omega⟩ ⟨hp, e⟩
+
+end GV.Mem
+
+/-! ## Proof automation -/
+
+section
+open GV GV.Mem
+open Lean Meta Elab Tactic
+
+namespace GV.Mem
+
+private def userDecls : MetaM (List LocalDecl) := do
+  return (← getLCtx).decls.toList.filterMap id |>.filter (!·.isImplementationDetail)
+
+-- Turn each whole-slice read borrow into `∀ i, i < s.size → 0 < w.own (s.at i)`.
+partial def sharesOf (g : MVarId) (h : Lean.Expr) : MetaM MVarId := do
+  let t := (← instantiateMVars (← inferType h)).consumeMData
+  if t.isAppOfArity ``And 2 then
+    let g ← sharesOf g (← mkAppM ``And.left #[h])
+    return ← sharesOf g (← mkAppM ``And.right #[h])
+  try
+    let proof ← mkAppM ``Slice.reads_whole #[h]
+    return (← g.note `share proof).2
+  catch _ =>
+  try
+    let proof ← mkAppM ``Slice.writes_whole #[h]
+    return (← g.note `whole proof).2
+  catch _ =>
+  try
+    let proof ← mkAppM ``Slice.view_share #[h]
+    return (← g.note `view proof).2
+  catch _ =>
+  try
+    let proof ← mkAppM ``Dict.reads_at #[h]
+    return (← g.note `mapShare proof).2
+  catch _ =>
+  try
+    let proof ← mkAppM ``Ref.reads_slots #[h]
+    return (← g.note `refShare proof).2
+  catch _ =>
+  try
+    let proof ← mkAppM ``Ref.writes_slots #[h]
+    return (← g.note `refWhole proof).2
+  catch _ => return g
+
+elab "go_mem_shares " h:ident : tactic => liftMetaTactic1 fun g => g.withContext do
+  let some d := (← getLCtx).findFromUserName? h.getId | failure
+  sharesOf g (.fvar d.fvarId)
+
+-- Name the latest frame `frame`, and record that each nonempty slice with a
+-- read share belongs to an object that exists in the frame's entry world.
+elab "go_mem_frame" : tactic => liftMetaTactic1 fun g => g.withContext do
+  let decls ← userDecls
+  let some hF := decls.reverse.find? (fun d => d.type.consumeMData.isAppOfArity ``Frame 3) | failure
+  let start := (← instantiateMVars hF.type).consumeMData.getArg! 1
+  let some v ← decls.findM? (fun d => do
+      let dt := (← instantiateMVars d.type).consumeMData
+      if dt.isAppOfArity ``World.valid 1 then isDefEq dt.appArg! start else return false) | failure
+  let (_, g) ← g.note `frame (.fvar hF.fvarId)
+  let mut goal := g
+  for s in decls do
+    let st := (← instantiateMVars s.type).consumeMData
+    let .forallE _ _ (.forallE _ lt _ _) _ := st | continue
+    unless lt.isAppOfArity ``LT.lt 4 do continue
+    let sz := lt.getArg! 3
+    unless sz.isAppOfArity ``Slice.size 2 && !sz.hasLooseBVars do continue
+    let pos ← mkAppM ``LT.lt #[mkNatLit 0, sz]
+    let some hp ← decls.findM? (fun d => withReducible (isDefEq d.type pos)) | continue
+    try
+      let hId ← mkAppM ``Slice.exists_of_share #[.fvar v.fvarId, .fvar s.fvarId, .fvar hp.fvarId]
+      goal := (← goal.note `exists hId).2
+    catch _ => continue
+  return goal
+
+-- Split every tuple in scope into its components, so that equations
+-- between components can be substituted.
+partial def casesProds (g : MVarId) : MetaM MVarId := g.withContext do
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    -- Locations stay whole: contracts quantify over them.
+    if (← instantiateMVars d.type).consumeMData.isConstOf ``GV.Loc then continue
+    let t ← whnfR (← instantiateMVars d.type)
+    if t.isAppOfArity ``Prod 2 then
+      let gs ← g.cases d.fvarId
+      if h : gs.size = 1 then return ← casesProds gs[0].mvarId
+  return g
+
+elab "go_mem_cases" : tactic => liftMetaTactic1 fun g => casesProds g
+
+-- Split the input tuple with the names carried by the typed translation.
+-- This only chooses local names; missing metadata leaves the goal alone.
+partial def nameInputs (g : MVarId) (args : FVarId) (names : Lean.Expr) : MetaM MVarId :=
+  g.withContext do
+    let names ← whnf names
+    unless names.isAppOfArity ``List.cons 3 do return g
+    let some name := getStringValue? (names.getArg! 1) | return g
+    let t ← whnf (← args.getType)
+    unless t.isAppOfArity ``Prod 2 do return g
+    let name := (← getLCtx).getUnusedName (Name.mkSimple name)
+    let gs ← g.cases args #[{ varNames := [name, `remainingArgs] }]
+    unless gs.size == 1 do return g
+    let some subgoal := gs[0]? | return g
+    let some tail := subgoal.fields[1]? | return subgoal.mvarId
+    let .fvar tail := tail | return subgoal.mvarId
+    nameInputs subgoal.mvarId tail (names.getArg! 2)
+
+-- Split existentials and conjunctions of one hypothesis.
+partial def casesFacts (g : MVarId) (h : FVarId) : MetaM MVarId := g.withContext do
+  let t ← whnfR (← instantiateMVars (← h.getType))
+  unless t.isAppOfArity ``Exists 2 || t.isAppOfArity ``And 2 do return g
+  let gs ← g.cases h
+  let some s := gs[0]? | return g
+  if gs.size != 1 then return g
+  let mut goal := s.mvarId
+  for f in s.fields.reverse do
+    if let .fvar id := f then goal ← casesFacts goal id
+  return goal
+
+namespace Tactics
+
+-- Every closed `Slice.at` application inside a term, also below
+-- projections such as `.fst`.
+partial def slicePositions (e : Lean.Expr) (acc : Array Lean.Expr) : Array Lean.Expr :=
+  let acc := if e.isAppOfArity ``Slice.at 3 && !e.hasLooseBVars then acc.push e else acc
+  match e with
+  | .app f a => slicePositions a (slicePositions f acc)
+  | .mdata _ b => slicePositions b acc
+  | .proj _ _ b => slicePositions b acc
+  | .lam _ t b _ | .forallE _ t b _ => slicePositions b (slicePositions t acc)
+  | .letE _ t v b _ => slicePositions b (slicePositions v (slicePositions t acc))
+  | _ => acc
+
+-- State `s.fits` for every slice whose size occurs in scope.
+elab "go_mem_bounds" : tactic => liftMetaTactic1 fun g => g.withContext do
+  let slices ← IO.mkRef ({} : Lean.ExprSet)
+  let grows ← IO.mkRef ({} : Lean.ExprSet)
+  let collect (e : Lean.Expr) := e.forEach fun t => do
+    if t.isAppOfArity ``Slice.size 2 && !t.hasLooseBVars then
+      slices.modify (·.insert t.appArg!)
+    if t.isAppOfArity ``grown 4 && !t.hasLooseBVars then
+      grows.modify (·.insert t)
+  collect (← g.getType)
+  for h in ← getLCtx do
+    unless h.isImplementationDetail do collect h.type
+  let mut goal := g
+  for s in ← slices.get do
+    let proof ← mkAppM ``Slice.fits #[s]
+    let fact ← inferType proof
+    unless (← getLCtx).any fun h => h.type == fact do
+      goal := (← goal.note `fits proof).2
+  -- A grown backing holds the new length and fits a word.
+  for t in ← grows.get do
+    let proof ← mkAppM ``grown_bounds #[t.getArg! 1, t.getArg! 2, t.getArg! 3]
+    let fact ← inferType proof
+    unless (← getLCtx).any fun h => h.type == fact do
+      goal := (← goal.note `grows proof).2
+  return goal
+
+
+/-! ### Inspecting open goals
+
+These tactics only print. They help to work on an open proof one goal at
+a time without reading every context in full. Keep them out of saved
+proofs. -/
+
+-- One line per term: newlines and repeated spaces collapse, long terms are
+-- cut.
+def compact (e : Lean.Expr) (width : Nat := 160) : MetaM String := do
+  let text := toString (← ppExpr e)
+  let words := (text.split (fun c => c == ' ' || c == '\n')).filter (· ≠ "")
+  let line := " ".intercalate words
+  return if line.length ≤ width then line else (line.take width) ++ " …"
+
+-- `go_mem_goals` lists each open goal by index with its target.
+elab "go_mem_goals" : tactic => do
+  let goals ← getUnsolvedGoals
+  let mut lines := #[s!"{goals.length} goals"]
+  for (g, i) in goals.zipIdx do
+    let t ← g.withContext do compact (← instantiateMVars (← g.getType))
+    let tag ← g.getTag
+    let tag := if tag.isAnonymous || tag.hasMacroScopes then "" else s!"{tag.eraseMacroScopes}: "
+    lines := lines.push s!"[{i + 1}] {tag}{t}"
+  logInfo ("\n".intercalate lines.toList)
+
+-- `go_mem_tags` lists the open goals by name only, one line for all, as a
+-- short overview after `go_mem_vcs`.
+elab "go_mem_tags" : tactic => do
+  let goals ← getUnsolvedGoals
+  let tags ← goals.mapM fun g => do
+    let tag ← g.getTag
+    return if tag.isAnonymous || tag.hasMacroScopes then "_" else tag.eraseMacroScopes.toString
+  logInfo s!"{goals.length} goals: {" ".intercalate tags}"
+
+-- `go_mem_goal i` shows goal `i` with the hypotheses that mention a
+-- variable of its target, and counts the others.
+elab "go_mem_goal " n:num : tactic => do
+  let goals ← getUnsolvedGoals
+  let some g := goals[n.getNat - 1]? | throwError "there are {goals.length} goals"
+  g.withContext do
+    let target ← instantiateMVars (← g.getType)
+    let vars := (Lean.collectFVars {} target).fvarIds
+    let mut lines := #[]
+    let mut hidden := 0
+    for d in ← userDecls do
+      let t ← instantiateMVars d.type
+      let mentions := (Lean.collectFVars {} t).fvarIds.any vars.contains
+      if vars.contains d.fvarId || mentions then
+        let name := if d.userName.hasMacroScopes then s!"{d.userName.eraseMacroScopes}✝"
+          else toString d.userName
+        lines := lines.push s!"{name} : {← compact t 240}"
+      else
+        hidden := hidden + 1
+    lines := lines.push s!"⊢ {← compact target 240}"
+    lines := lines.push s!"({hidden} unrelated hypotheses hidden)"
+    logInfo ("\n".intercalate lines.toList)
+
+-- `go_mem_names` gives each inaccessible or shadowed local of every goal a
+-- short name a step can use: slices `s1`, worlds `w1`, frames `fr1`, other
+-- data `x1` and facts `h1`, numbered per goal in context order.
+elab "go_mem_names" : tactic => do
+  let mut out := #[]
+  for g in ← getUnsolvedGoals do
+    let mut g := g
+    let decls ← g.withContext userDecls
+    let mut counts : Std.HashMap String Nat := {}
+    for (d, i) in decls.zipIdx do
+      let shadowed := (decls.drop (i + 1)).any (·.userName == d.userName)
+      unless d.userName.hasMacroScopes || shadowed do continue
+      let t ← g.withContext do whnfR (← instantiateMVars d.type)
+      let pre ← g.withContext do
+        if (← isProp t) then
+          return if t.isAppOf ``Frame then "fr" else "h"
+        else if t.isAppOf ``Slice then return "s"
+        else if t.isConstOf ``World then return "w"
+        else return "x"
+      let k := counts.getD pre 0 + 1
+      counts := counts.insert pre k
+      g ← g.rename d.fvarId (Name.mkSimple s!"{pre}{k}")
+    out := out.push g
+  setGoals out.toList
+
+-- `go_mem_pick i` moves goal `i` to the front.
+elab "go_mem_pick " n:num : tactic => do
+  let goals ← getUnsolvedGoals
+  let some g := goals[n.getNat - 1]? | throwError "there are {goals.length} goals"
+  setGoals (g :: goals.filter (· != g))
+
+end Tactics
+end GV.Mem
+
+end
+
+/-! ## Verification conditions as named goals
+
+`go_mem_vcs program` states one goal per verification condition and does no
+search. It walks the program's commands, splits conjunctions and names each
+goal by where it comes from: `store1.share`, `Push2.pre1`, `loop1.inv2`,
+`if1_then.ensures1`. Numbers count commands of one kind in program order, so a
+name stays the same while the code before it keeps its shape. Hypotheses are
+named the same way: `requires`, `reads`, `writes`, `Push2_ens1`, `Push2_frame`,
+`loop1_inv2`, `if1`, `store1_world_def`. Each goal and hypothesis is simplified
+only by evaluating the expression layer, so a proof script works on readable
+terms and pays only for the steps it uses.
+-/
+section
+open GV GV.Mem
+open Lean Meta Elab Tactic
+
+namespace GV.Mem.Vcs
+
+theorem region_default {α} [Inhabited α] {lo hi : Int} {l : Loc} : (default : Slice α).region lo hi l ↔ False := by
+  simp [Slice.region]
+
+theorem ref_default {α} : (default : Ref α).region = fun _ => False := by
+  funext l; simp [Ref.region, default]
+theorem ref_default_nil {α} : (default : Ref α).nil = true := rfl
+
+abbrev VcM := StateRefT (Std.HashMap String Nat) TacticM
+
+attribute [go_mem_norm_simp]
+  GV.claim GV.safe GV.eval GV.lift1 GV.lift2 GV.safe_both GV.eval_both GV.claim_both
+  GV.safe_either GV.eval_either GV.Mem.Mem.dec_enc Bool.and_eq_true
+  decide_eq_true_eq beq_iff_eq true_and and_true implies_true true_implies forall_const
+  or_false false_or GV.Mem.read GV.Mem.Slice.default_size GV.Mem.Slice.default_capacity
+  GV.Mem.Slice.default_nil GV.Mem.Slice.default_offset GV.Mem.Vcs.region_default GV.Mem.Vcs.ref_default
+  GV.Mem.Vcs.ref_default_nil false_implies
+  Int.toNat_zero Bool.not_eq_false' Bool.not_not ge_iff_le gt_iff_lt Int.ofNat_eq_coe
+  Int.toNat_natCast GV.word_zero GV.word_one BitVec.toInt_zero GV.Mem.element GV.Mem.elements
+  GV.indices GV.every GV.range GV.between GV.integers GV.naturals GV.span GV.items GV.members GV.seqAt GV.seqSlice GV.seqWith
+  GV.Mem.contents GV.Mem.dictContents GV.Mem.Slice.same
+  GV.SetOf.mem_of GV.SetOf.mem_add GV.SetOf.mem_inter GV.SetOf.mem_sub GV.SetOf.subset
+  GV.SetOf.eq_iff GV.Mem.Slice.contents_eq GV.Mem.Slice.eq_contents GV.Mem.Slice.nth_contents
+  GV.Mem.Slice.mem_contents GV.Mem.Slice.length_contents GV.nth_set GV.nth_append GV.nth_cons
+  GV.nth_nil GV.nth_take GV.nth_drop GV.some_getD_append GV.Mem.Slice.some_getD_contents
+  List.length_set List.length_append List.length_cons
+  List.length_nil List.length_take List.length_drop 
+  not_exists not_and true_eq_decide_iff false_eq_decide_iff
+  beq_eq_false_iff_ne ne_eq List.drop_zero List.mem_cons List.not_mem_nil
+  GV.MultisetOf.count_of GV.MultisetOf.count_add GV.MultisetOf.count_sub
+  GV.MultisetOf.count_inter GV.MultisetOf.mem_iff GV.MultisetOf.subset GV.MultisetOf.size_of
+  GV.DictOf.get_empty GV.DictOf.get_update GV.DictOf.mem_iff GV.DictOf.mem_keys GV.DictOf.getOr
+  Bool.or_eq_true Bool.not_eq_true' decide_eq_false_iff_not
+  GV.Mem.loadField GV.Mem.load GV.Mem.Ref.slot GV.Mem.Ref.get GV.Mem.loadAll GV.Mem.lookup
+  ite_true ite_false Bool.false_eq_true GV.Mem.checkRegion GV.Mem.safe_subslice
+  GV.Mem.safe_freshSlice GV.Mem.safe_appendCheck GV.concat GV.byteAt GV.byteSlice
+  GV.Mem.Dict.slot GV.Mem.Dict.length Bool.or_eq_false_iff GV.Mem.Ref.new_nil
+  GV.Mem.World.hold_heap GV.Mem.World.hold_own GV.Mem.World.hold_next
+  GV.Mem.World.seen_heap GV.Mem.World.seen_own GV.Mem.World.seen_next GV.Mem.one_pos
+  GV.Mem.Contract.needs GV.Mem.Contract.returns GV.Mem.Contract.scope
+  GV.Mem.Scope.needs GV.Mem.Scope.moved_eq GV.Mem.Contract.moved_eq GV.Mem.Access.lost_eq GV.Mem.Access.any GV.Mem.Access.Permits
+  GV.Mem.Access.none_reads GV.Mem.Access.none_writes GV.Mem.Access.none_apart
+  GV.Mem.Access.read_reads GV.Mem.Access.read_writes GV.Mem.Access.read_apart
+  GV.Mem.Access.write_reads GV.Mem.Access.write_writes GV.Mem.Access.write_apart
+  GV.Mem.Access.both_reads GV.Mem.Access.both_writes GV.Mem.Access.both_apart
+  GV.Mem.Access.when_reads GV.Mem.Access.when_writes GV.Mem.Access.when_apart
+  GV.Mem.Access.each_reads GV.Mem.Access.each_writes GV.Mem.Access.each_apart
+  GV.Mem.Access.apart_iff GV.Mem.Sep.or_left GV.Mem.Sep.or_right GV.Mem.Sep.and_left
+  GV.Mem.Sep.and_right GV.Mem.Sep.ex_left GV.Mem.Sep.ex_right GV.Mem.Sep.none_left
+  GV.Mem.Sep.none_right and_false false_and and_not_self or_self
+
+-- The simplification of the expression layer: evaluate `safe`, `eval`
+-- and `claim` and unfold the program and callee contracts. No arithmetic
+-- and no search.
+def normTactic (prog : Term) (locs : Array Ident) : TacticM (TSyntax `tactic) := do
+  if locs.isEmpty then
+    `(tactic| simp only [$prog:term, go_helpers, go_mem_norm_simp, BitVec.reduceToInt, Int.reduceToNat, ↓reduceIte])
+  else
+    let hs : Array Term := locs.map fun i => ⟨i.raw⟩
+    `(tactic| simp only [$prog:term, go_helpers, go_mem_norm_simp, GV.DictOf.eq_iff, GV.Mem.Dict.get_value, BitVec.reduceToInt, Int.reduceToNat, ↓reduceIte] at $hs*)
+
+attribute [go_mem_lengths_simp]
+  GV.signed_word GV.signed_ofInt Int.toNat_natCast Int.natCast_nonneg GV.Automation.wordInj GV.Automation.wordLit
+  GV.Automation.wordAddLit Int.bmod_eq_of_le Int.toNat_zero GV.Automation.wordEqZero Nat.le_refl
+  Nat.zero_le GV.Mem.freshSlice_size GV.Mem.freshSlice_capacity GV.Mem.freshSlice_nil
+  GV.Mem.freshSlice_id GV.Mem.freshSlice_offset GV.Mem.Slice.extend_size
+  GV.Mem.Slice.extend_capacity GV.Mem.Slice.extend_nil GV.Mem.Slice.extend_id
+  GV.Mem.Slice.extend_offset GV.Mem.subslice_at GV.Mem.subslice_size GV.Mem.subslice_capacity
+  GV.Mem.subslice_id GV.Mem.subslice_nil GV.Mem.subslice_region GV.Mem.freshSlice_region
+  GV.Mem.Slice.extend_region GV.Mem.freshSlice_at GV.Mem.Slice.extend_at GV.Mem.Slice.getD_contents GV.Mem.getD_view GV.low_natural false_and and_false exists_false not_false_eq_true GV.getD_take Nat.min_eq_left Nat.min_eq_right
+  GV.Mem.Sep.none_left GV.Mem.Sep.none_right
+  Nat.sub_zero Nat.zero_add not_true_eq_false Nat.not_lt_zero Nat.lt_irrefl
+  not_false_eq_true false_implies implies_true forall_const true_or or_true true_and and_true
+
+-- Words of naturals as naturals: `(word n).toInt` is `n` and a length
+-- compared with a word literal is a natural equation. The discharger uses
+-- the bounds in scope, such as the slice bounds `noteFits` adds.
+def wordTactic (locs : Array Ident) : TacticM (TSyntax `tactic) := do
+  if locs.isEmpty then
+    `(tactic| simp (config := { contextual := true }) (disch := omega) only [go_mem_lengths_simp,
+      Int.reduceToNat, BitVec.reduceAdd, Nat.reduceLT, Nat.reduceLeDiff, Nat.reduceAdd, Nat.reduceSub])
+  else
+    let hs : Array Term := locs.map fun i => ⟨i.raw⟩
+    `(tactic| simp (config := { contextual := true }) (disch := omega) only [go_mem_lengths_simp,
+      Int.reduceToNat, BitVec.reduceAdd, Nat.reduceLT, Nat.reduceLeDiff, Nat.reduceAdd, Nat.reduceSub] at $hs*)
+
+-- State the bounds `Slice.fits` of each slice whose length appears in `es`,
+-- once per slice, as `xs_fits` for a variable `xs`.
+def noteFits (g : MVarId) (es : Array Lean.Expr) : MetaM MVarId := g.withContext do
+  let slices ← IO.mkRef ({} : Lean.ExprSet)
+  for e in es do
+    (← instantiateMVars e).forEach fun t => do
+      if t.isAppOfArity ``Slice.size 2 && !t.hasLooseBVars then
+        slices.modify (·.insert t.appArg!)
+  let mut g := g
+  for s in ← slices.get do
+    let proof ← mkAppM ``Slice.fits #[s]
+    let fact ← inferType proof
+    let known ← g.withContext do return (← getLCtx).any fun h => h.type == fact
+    unless known do
+      let name ← g.withContext do
+        if let .fvar id := s then
+          return Name.mkSimple s!"{(← id.getUserName).eraseMacroScopes}_fits"
+        return `fits
+      g := (← g.note name proof).2
+  return g
+
+-- `s.size = n` for a numeral or a variable `n`: a length to substitute.
+def isSizeRule (ty : Lean.Expr) : Bool :=
+  ty.isAppOfArity ``Eq 3 && (ty.getArg! 1).isAppOfArity ``Slice.size 2 &&
+    ((ty.getArg! 2).nat?.isSome || (ty.getArg! 2).isFVar)
+
+-- Normalize the given hypotheses of a goal once, as they are introduced.
+-- Later goals inherit them in this form.
+def normHyps (prog : Term) (g : MVarId) (names : Array String) : TacticM (Option MVarId) := do
+  let saved ← getGoals
+  setGoals [g]
+  try
+    let locs := names.map (mkIdent ∘ Name.mkSimple)
+    evalTactic (← `(tactic| try $(← normTactic prog locs):tactic))
+    let some g ← pure (← getGoals).head? | return none
+    -- Lengths and positions as naturals, with the bounds of each slice.
+    let types ← g.withContext do
+      return (← getLCtx).decls.toList.filterMap (·) |>.filterMap fun d =>
+        if names.contains d.userName.toString then some d.type else none
+    let g ← noteFits g types.toArray
+    setGoals [g]
+    evalTactic (← `(tactic| try $(← wordTactic locs):tactic))
+    let some g ← pure (← getGoals).head? | return none
+    -- A length fixed to a numeral or a variable replaces the length in the
+    -- new facts.
+    let (rules, others) ← g.withContext do
+      let mut rules := #[]
+      let mut others := #[]
+      for d in ← getLCtx do
+        if d.isImplementationDetail then continue
+        let ty ← instantiateMVars d.type
+        if isSizeRule ty then rules := rules.push (mkIdent d.userName)
+        else if names.contains d.userName.toString then others := others.push (mkIdent d.userName)
+      return (rules, others)
+    let g ← if rules.isEmpty || others.isEmpty then pure g else do
+      setGoals [g]
+      let rs : Array (TSyntax `Lean.Parser.Tactic.simpLemma) ← rules.mapM fun r => `(Lean.Parser.Tactic.simpLemma| $r:ident)
+      let hs : Array Term := others.map fun i => ⟨i.raw⟩
+      evalTactic (← `(tactic| try simp only [$rs,*, Nat.reduceAdd, Nat.reduceSub] at $hs*))
+      let some g ← pure (← getGoals).head? | return none
+      pure g
+    -- A hypothesis that became `True` says nothing.
+    g.withContext do
+      let mut g := g
+      for d in ← getLCtx do
+        if names.contains d.userName.toString && (← instantiateMVars d.type).isConstOf ``True then
+          g ← g.clear d.fvarId
+      return some g
+  finally
+    setGoals saved
+
+-- A value worth substituting: a variable, a literal or a constructor of
+-- such values.
+partial def cheap (e : Lean.Expr) : Bool :=
+  let e := e.consumeMData
+  e.isFVar || e.isConst || e.isLit || (e.nat?.isSome) ||
+    (e.getAppFn.isConst && e.getAppArgs.all fun a => a.isSort || cheap a || !a.hasFVar)
+
+-- A readable identifier part: `items.local4` → `items`, `$r` → `r`.
+def ident (s : String) : String :=
+  let base := (s.splitOn ".local").headD s
+  let base := if base.startsWith "$" then base.drop 1 else base
+  let base := base.map fun c => if c.isAlphanum || c == '_' then c else '_'
+  if base.isEmpty then "x" else base
+
+-- The next occurrence of a kind: `Push1`, `Push2`, `loop1`, ...
+def next (kind : String) : VcM String := do
+  let n := ((← get).getD kind 0) + 1
+  modify (·.insert kind n)
+  return s!"{kind}{n}"
+
+-- A source name, numbered from its second use: `x`, then `x_2`.
+def unique (base : String) : VcM String := do
+  let n := ((← get).getD s!"name:{base}" 0) + 1
+  modify (·.insert s!"name:{base}" n)
+  return if n == 1 then base else s!"{base}_{n}"
+
+-- A name that the goal doesn't use yet: `i`, then `i_2`.
+def freeName (g : MVarId) (base : String) : MetaM String := g.withContext do
+  let ctx ← getLCtx
+  let used (n : String) := (ctx.findFromUserName? (Name.mkSimple n)).isSome
+  if !used base then return base
+  let mut i := 2
+  while used s!"{base}_{i}" do i := i + 1
+  return s!"{base}_{i}"
+
+def tag (g : MVarId) (base part : String) : MetaM Unit :=
+  g.setTag (Name.mkStr (Name.mkSimple base) part)
+
+-- Put the goals of one branch under `pre`, as in `if1_then.ensures1`.
+def under (pre : String) (gs : List MVarId) : MetaM (List MVarId) := do
+  for g in gs do
+    g.setTag (Name.mkSimple pre ++ (← g.getTag))
+  return gs
+
+-- Close `Meets o id c` with the interpretation fact for callee `id`.
+def closeMeets (g : MVarId) : MetaM Unit := g.withContext do
+  let t ← instantiateMVars (← g.getType)
+  for d in ← getLCtx do
+    unless d.isImplementationDetail do
+      if (← instantiateMVars d.type).isAppOf ``Meets then
+        if ← withReducible (isDefEq d.type t) then
+          g.assign d.toExpr
+          return
+
+def andSplit (g : MVarId) : MetaM (MVarId × MVarId) := do
+  match ← g.apply (mkConst ``And.intro) with
+  | [l, r] => return (l, r)
+  | _ => throwError "go_mem_vcs: expected a conjunction{indentExpr (← g.getType)}"
+
+def introNamed (g : MVarId) (n : String) : MetaM (FVarId × MVarId) :=
+  g.intro (Name.mkSimple n)
+
+-- Unfold definitions at the head until `both` appears, as contract
+-- conditions are conjunctions of clauses.
+def reveal (e : Lean.Expr) : MetaM (Option Lean.Expr) := do
+  let e := e.headBeta
+  if e.isAppOfArity ``GV.both 2 then return some e
+  whnfUntil e ``GV.both
+
+-- Two clauses `p` and `q` of a condition `c`, with a proof of
+-- `claim c ↔ claim p ∧ claim q`. A call of a definition binds its arguments
+-- first, so its clauses count as clauses of the condition.
+partial def halves (c : Lean.Expr) : MetaM (Option (Lean.Expr × Lean.Expr × Lean.Expr)) := do
+  if let some b ← reveal c then
+    let (p, q) := (b.getArg! 0, b.getArg! 1)
+    return some (p, q, ← mkAppM ``GV.claim_both #[p, q])
+  let some c ← whnfUntil c ``Expr.bind | return none
+  unless c.isAppOfArity ``Expr.bind 4 do return none
+  let (e, f) := (← whnfR (c.getArg! 2), c.getArg! 3)
+  if e.isAppOfArity ``Expr.pure 2 then
+    let x := e.getArg! 1
+    let some (p, q, h) ← halves (mkApp f x).headBeta | return none
+    return some (p, q, ← mkAppM ``Iff.trans #[← mkAppM ``claimBindPure #[x, f], h])
+  let α := c.getArg! 0
+  withLocalDeclD `x α fun x => do
+    let some (p, q, h) ← halves (mkApp f x).headBeta | return none
+    let (p, q) := (← mkLambdaFVars #[x] p, ← mkLambdaFVars #[x] q)
+    let iff ← mkAppOptM ``claimBindBoth
+      #[none, some e, some f, some p, some q, some (← mkLambdaFVars #[x] h)]
+    return some (← mkAppM ``Expr.bind #[e, p], ← mkAppM ``Expr.bind #[e, q], iff)
+
+-- Split `claim c` into one goal per clause.
+partial def splitClaim (g : MVarId) : MetaM (List MVarId) := g.withContext do
+  let t := (← instantiateMVars (← g.getType)).headBeta
+  unless t.isAppOfArity ``GV.claim 1 do return [g]
+  match ← halves (t.getArg! 0) with
+  | some (_, _, iff) =>
+    let [g'] ← g.apply (← mkAppM ``Iff.mpr #[iff]) | throwError "go_mem_vcs: claim"
+    let (l, r) ← andSplit g'
+    return (← splitClaim l) ++ (← splitClaim r)
+  | none => return [g]
+
+-- Tag the clauses of a goal: `base` alone for one clause, else `base1`, ...
+def tagClauses (gs : List MVarId) (base : Name) (pfx : String) : MetaM Unit := do
+  for (g, i) in gs.zipIdx do
+    let part := if gs.length == 1 then pfx else s!"{pfx}{i + 1}"
+    g.setTag (if base.isAnonymous then Name.mkSimple part else Name.mkStr base part)
+
+-- Split a hypothesis `claim c` into one hypothesis per clause, named
+-- `base_ens1`, ...
+partial def splitClaimHyp (g : MVarId) (h : FVarId) (base : String) : MetaM MVarId := g.withContext do
+  let rec parts (p : Lean.Expr) : MetaM (Array Lean.Expr) := do
+    let t := (← instantiateMVars (← inferType p)).headBeta
+    unless t.isAppOfArity ``GV.claim 1 do return #[p]
+    match ← halves (t.getArg! 0) with
+    | some (_, _, iff) =>
+      let both ← mkAppM ``Iff.mp #[iff, p]
+      return (← parts (← mkAppM ``And.left #[both])) ++ (← parts (← mkAppM ``And.right #[both]))
+    | none => return #[p]
+  let ps ← parts (.fvar h)
+  if ps.size ≤ 1 then return g
+  let mut g := g
+  let mut i := 0
+  for p in ps do
+    i := i + 1
+    g := (← g.note (Name.mkSimple s!"{base}_ens{i}") p).2
+  g.clear h
+
+-- The binder name of a continuation, if it is a lambda.
+def binderOf (k : Lean.Expr) (fallback : String) : String :=
+  match k.consumeMData with
+  | .lam n .. =>
+    match n.eraseMacroScopes.components.head? with
+    | some c => ident (c.toString (escape := false))
+    | none => fallback
+  | _ => fallback
+
+-- Unfold a command until a constructor of `Cmd` or a `dite` appears.
+partial def revealCmd (e : Lean.Expr) : MetaM Lean.Expr := do
+  let e ← whnfCore e
+  if e.isAppOfArity ``dite 5 then return e
+  if let some n := e.getAppFn.constName? then
+    if (← getEnv).find? n |>.any (·.isCtor) then return e
+  match ← unfoldDefinition? e with
+  | some e' => revealCmd e'
+  | none => whnf e
+
+def reduceMatcher? (e : Lean.Expr) : MetaM (Option Lean.Expr) := do
+  match ← Meta.reduceMatcher? e with
+  | .reduced e => return some e
+  | _ => return none
+
+-- Introduce a value `v` and its definition `e = v`. A cheap value replaces
+-- the variable. A new slice keeps only what is known about it.
+def bindValue (prog : Term) (g : MVarId) (name : String) (safe := false) : TacticM (Option MVarId) := do
+  let (x, g) ← introNamed g name
+  let (d, g) ← introNamed g s!"{name}_def"
+  let (ok, g) ← if safe then do let (ok, g) ← introNamed g "ok"; pure (some ok, g) else pure (none, g)
+  let ty ← g.withContext do instantiateMVars (← d.getType)
+  if (← g.withContext do whnfR (← x.getType)).isConstOf ``Unit then
+    let g ← match ok with | some ok => g.clear ok | none => pure g
+    return some (← (← g.clear d).tryClear x)
+  if let some ok := ok then
+    if ((ty.eq?.map (·.2.1)).any fun l => l.isAppOfArity ``GV.eval 2 && (l.getArg! 1).getAppFn.isConstOf ``freshSlice) then
+      let facts ← g.withContext do mkAppM ``freshSlice_facts #[mkFVar d, mkFVar ok]
+      let (h, g) ← g.note `facts facts
+      let some (g : MVarId) ← (do
+        let mut g := g
+        let mut p := mkFVar h
+        for part in ["id", "offset", "size", "capacity"] do
+          g := (← g.note (Name.mkSimple s!"{name}_{part}") (← g.withContext do mkAppM ``And.left #[p])).2
+          p ← g.withContext do mkAppM ``And.right #[p]
+        g := (← g.note (Name.mkSimple s!"{name}_nil") p).2
+        pure (some (← (← (← g.clear h).clear ok).clear d)) : MetaM (Option MVarId)) | return none
+      return ← normHyps prog g (#["id", "offset", "size", "capacity", "nil"].map fun p => s!"{name}_{p}")
+  let g ← match ok with | some ok => g.clear ok | none => pure g
+  let some g ← normHyps prog g #[s!"{name}_def"] | return none
+  g.withContext do
+    let some d := (← getLCtx).findFromUserName? (Name.mkSimple s!"{name}_def") | return some g
+    let t := (← instantiateMVars d.type).consumeMData
+    if t.isAppOfArity ``Eq 3 && (t.getArg! 2).isFVar && cheap (t.getArg! 1) then
+      return some (← substCore g d.fvarId (symm := true)).2
+    return some g
+
+-- Select fields of a structure that is written out, as in `{ s with x := 1 }.y`.
+partial def field (e : Lean.Expr) : MetaM Lean.Expr := do
+  let e := e.consumeMData.headBeta
+  if let .proj _ i s := e then
+    let s ← field s
+    if let some c ← isConstructorApp? s then
+      return ← field (s.getArg! (c.numParams + i))
+    return e
+  let some f := e.getAppFn.constName? | return e
+  let some info ← getProjectionFnInfo? f | return e
+  unless e.getAppNumArgs == info.numParams + 1 do return e
+  let s ← field e.appArg!
+  if let some c ← isConstructorApp? s then
+    return ← field (s.getArg! (c.numParams + info.i))
+  return e
+
+-- The Go variables as a structure that is written out field by field.
+def fieldsOf (s : Lean.Expr) : MetaM Lean.Expr := do
+  let s ← whnfCore s
+  let s ← if (← isConstructorApp? s).isSome then pure s else whnf s
+  let some c ← isConstructorApp? s | return s
+  let args ← s.getAppArgs.mapIdxM fun i a => if i < c.numParams then pure a else field a
+  return mkAppN s.getAppFn args
+
+-- Split a goal `Inv i m` into the invariant's clauses, the safety of the
+-- measure and its lower bound.
+def splitInv (g : MVarId) (name : String) (pfx : String) : MetaM (List MVarId) := do
+  let t ← whnfR (← instantiateMVars (← g.getType)).headBeta
+  unless t.isAppOf ``Inv do return [g]
+  let g ← g.replaceTargetDefEq (← unfoldDefinition t)
+  let (c, rest) ← andSplit g
+  let (m, b) ← andSplit rest
+  let cs ← splitClaim c
+  tagClauses cs (Name.mkSimple name) pfx
+  tag m name "measure"; tag b name "bound"
+  return cs ++ [m, b]
+
+-- Split a hypothesis `Inv i m` into `base1`, ..., `base_measure` and `base_bound`.
+def splitInvHyp (g : MVarId) (h : FVarId) (base : String) : MetaM MVarId := g.withContext do
+  let t ← instantiateMVars (← h.getType)
+  unless t.headBeta.isAppOf ``Inv do return g
+  let g ← g.replaceLocalDeclDefEq h (← unfoldDefinition t.headBeta)
+  g.withContext do
+  let p := Lean.Expr.fvar h
+  let claim ← mkAppM ``And.left #[p]
+  let rest ← mkAppM ``And.right #[p]
+  let (_, g) ← g.note (Name.mkSimple base) claim
+  let (_, g) ← g.note (Name.mkSimple s!"{base}_measure") (← mkAppM ``And.left #[rest])
+  let (_, g) ← g.note (Name.mkSimple s!"{base}_bound") (← mkAppM ``And.right #[rest])
+  let g ← g.clear h
+  g.withContext do
+    let some d := (← getLCtx).findFromUserName? (Name.mkSimple base) | return g
+    let g' ← splitClaimHyp g d.fvarId base
+    -- Name the clauses `base1`, `base2`, ... as invariants read.
+    g'.withContext do
+      let mut g'' := g'
+      for d in (← getLCtx) do
+        let n := d.userName.toString
+        if n.startsWith s!"{base}_ens" then
+          g'' ← g''.rename d.fvarId (Name.mkSimple s!"{base}{n.drop (base.length + 4)}")
+      return g''
+
+-- Name the goals of a permission: `base_apart`, `base_full`, `base_share`.
+-- A trivial one disappears later.
+def tagAccess (base : Name) (pfx : String) (gs : List (MVarId × String)) : MetaM Unit := do
+  for (g, part) in gs do
+    let n := s!"{pfx}{part}"
+    g.setTag (if base.isAnonymous then Name.mkSimple n else Name.mkStr base n)
+
+-- Apply a lemma to a goal and return the goals for the named premises. The
+-- caller can choose one argument.
+def step (g : MVarId) (lemma : Name) (names : List Name) (choice : Option (Name × Lean.Expr) := none) :
+    MetaM (List MVarId) := g.withContext do
+  let c ← mkConstWithFreshMVarLevels lemma
+  let (args, bis, ty) ← forallMetaTelescope (← inferType c)
+  if let some (n, e) := choice then
+    for a in args do
+      if (← a.mvarId!.getDecl).userName == n then unless ← isDefEq a e do throwError "go_mem_vcs: {n}"
+  unless ← isDefEq (← g.getType) ty do
+    throwError "go_mem_vcs: {lemma} does not fit{indentExpr (← g.getType)}"
+  g.assign (mkAppN c args)
+  let mut found := []
+  for (a, i) in args.zipIdx do
+    if bis[i]!.isInstImplicit && !(← a.mvarId!.isAssigned) then
+      a.mvarId!.assign (← synthInstance (← a.mvarId!.getType))
+  for n in names do
+    let some a ← args.reverse.findM? fun a => return (← a.mvarId!.getDecl).userName == n
+      | throwError "go_mem_vcs: {lemma} has no premise {n}"
+    let g' := a.mvarId!
+    let t := (← instantiateMVars (← g'.getType)).headBeta
+    found := found ++ [← g'.replaceTargetDefEq t]
+  return found
+
+-- `c.keeps w a` with the contract written out.
+def openContract (e : Lean.Expr) : MetaM Lean.Expr := do
+  let e ← instantiateMVars e
+  unless e.isAppOf ``Contract.keeps && e.getAppNumArgs == 5 do return e
+  let args := e.getAppArgs
+  let c ← whnf args[2]!
+  whnfCore (← field (mkAppN e.getAppFn (args.set! 2 c)))
+
+-- The permissions to have at a loop and at the end. Borrows that name the
+-- same locations as on entry are still there unless a call took some, so
+-- only the rest needs a proof.
+def splitHas (prog : Term) (g : MVarId) (base : Name) (pfx : String) : TacticM (List MVarId) := g.withContext do
+  let saved ← saveState
+  try
+    let [still, same] ← step g ``Scope.has_none [`still, `same] | throwError "has"
+    same.withContext do
+      let t ← instantiateMVars (← same.getType)
+      let some (_, l, r) := t.eq? | throwError "has"
+      let l ← openContract l
+      let r ← openContract r
+      unless ← withReducible (isDefEq l r) do throwError "has"
+      same.assign (← mkEqRefl l)
+    let some start := (← getLCtx).findFromUserName? `start | throwError "has"
+    -- The premise `start` is the only one left.
+    let gs ← getMVars (← instantiateMVars (mkMVar g))
+    for m in gs do
+      if m != still then
+        unless ← isDefEq (mkMVar m) start.toExpr do throwError "has"
+    tagAccess base pfx [(still, "kept")]
+    return [still]
+  catch _ => saved.restore
+  let gs ← step g ``Scope.has_parts [`apart, `writes, `reads]
+  let gs ← gs.filterMapM fun g => do
+    let (_, g) ← introNamed g "frame"
+    let (_, g) ← introNamed g "valid_end"
+    normHyps prog g #["frame"]
+  let [a, f, s] := gs | return gs
+  tagAccess base pfx [(a, "apart"), (f, "full"), (s, "share")]
+  return gs
+
+-- The fields that a command never changes, by position. Every assignment
+-- `{ s with x := e }` elaborates to a constructor with the other fields of
+-- `s`, so look at all of them.
+def kept (ctor : Name) (params fields : Nat) (c : Lean.Expr) : MetaM (Array Bool) := do
+  let out ← IO.mkRef (Array.replicate fields true)
+  c.forEach fun e => do
+    unless e.isAppOfArity ctor (params + fields) do return
+    for i in [0:fields] do
+      let a := e.getArg! (params + i)
+      let same ← match a with
+        | .proj _ j (.bvar _) => pure (i == j)
+        | _ =>
+          if let some f := a.getAppFn.constName? then
+            if let some info ← getProjectionFnInfo? f then
+              pure (info.ctorName == ctor && info.i == i && a.appArg!.isBVar)
+            else pure false
+          else pure false
+      unless same do out.modify (·.set! i false)
+  out.get
+
+-- `fun _ s => s.x = v ∧ ...` for the fields that a loop keeps.
+def keepOf (s : Lean.Expr) (same : Array Bool) : MetaM Lean.Expr := do
+  let σ ← inferType s
+  let some c ← isConstructorApp? s | throwError "go_mem_vcs: the variables of a loop are not known"
+  withLocalDeclD `w (mkConst ``World) fun w => withLocalDeclD `s σ fun x => do
+    let mut p := mkConst ``True
+    for i in (List.range c.numFields).reverse do
+      if same[i]! then
+        let e ← mkEq (← mkProjection x (getStructureFields (← getEnv) c.induct)[i]!) (s.getArg! (c.numParams + i))
+        p := mkAnd e p
+    mkLambdaFVars #[w, x] p
+
+-- Prove `keep w s`: every kept field is the same term.
+partial def closeKeep (g : MVarId) : MetaM Unit := g.withContext do
+  let t ← whnfCore (← instantiateMVars (← g.getType)).headBeta
+  if t.isAppOfArity ``And 2 then
+    let g ← g.replaceTargetDefEq t
+    let (l, r) ← andSplit g
+    l.refl
+    closeKeep r
+  else g.assign (mkConst ``True.intro)
+
+-- Introduce the variables at the start of an iteration by their Go names,
+-- and use the values that the loop keeps.
+partial def introState (g : MVarId) : VcM MVarId := do
+  let (s, g) ← introNamed g "state"
+  let (keep, g) ← introNamed g "keep"
+  let names ← g.withContext do
+    let .const S _ := (← whnfR (← inferType (.fvar s))).getAppFn | return #[]
+    return getStructureFields (← getEnv) S
+  let (keep, g) ← do
+    let (vs, g) ← g.revert #[keep]
+    let #[sub] ← g.cases s | throwError "go_mem_vcs: the variables of a loop"
+    let mut g := sub.mvarId
+    for (f, n) in sub.fields.zip names do
+      g ← g.rename f.fvarId! (Name.mkSimple (← freeName g (ident (n.toString (escape := false)))))
+    let _ := vs
+    g.intro `keep
+  useKeep g (.fvar keep)
+where
+  useKeep (g : MVarId) (p : Lean.Expr) : MetaM MVarId := g.withContext do
+    let t ← whnfCore (← instantiateMVars (← inferType p))
+    unless t.isAppOfArity ``And 2 do return ← if p.isFVar then g.tryClear p.fvarId! else pure g
+    let some (_, l, r) := (t.getArg! 0).eq? | throwError "go_mem_vcs: keep"
+    let l ← field l
+    let h ← mkAppM ``And.left #[p]
+    let rest ← mkAppM ``And.right #[p]
+    let restType ← inferType rest
+    let (rest, g) ← g.note `keep rest restType
+    let (e, g) ← g.note `keep_eq h (← mkEq l r)
+    let g ← if p.isFVar then g.tryClear p.fvarId! else pure g
+    -- Replace the new variable by the value before the loop.
+    let (sub, g) ← substCore g e (symm := false) (tryToSkip := false)
+    useKeep g ((sub.get rest).consumeMData)
+
+-- Normalise the goals after a command until a known form appears.
+partial def settle (g : MVarId) : MetaM MVarId := g.withContext do
+  let t := (← instantiateMVars (← g.getType)).consumeMData.headBeta.consumeMData
+  if let some r ← reduceMatcher? t then
+    return ← settle (← g.replaceTargetDefEq r.headBeta)
+  g.replaceTargetDefEq t
+
+mutual
+
+-- Walk a goal `vc o x c d w s q`.
+partial def walk (prog : Term) (helpers : Array String) (loop : List String) (g : MVarId) :
+    VcM (List MVarId) := do
+  let g ← settle g
+  g.withContext do
+  let t ← instantiateMVars (← g.getType)
+  unless t.isAppOfArity ``vc 9 do return ← finish prog helpers loop g t
+  let args := t.getAppArgs
+  let mut c := args[4]!.consumeMData.headBeta
+  unless c.isAppOf ``Cmd.set do c ← revealCmd c
+  -- The locations whose permissions moved, without empty parts.
+  let g ← g.replaceTargetDefEq (mkAppN t.getAppFn (args.set! 4 c |>.set! 7 (← fieldsOf args[7]!)))
+  if c.isAppOfArity ``dite 5 then
+    -- `append` branches on whether the backing has room.
+    let name ← next "append"
+    let cond := c.getArg! 1
+    let (yes, no) ← g.byCases cond (Name.mkSimple s!"{name}_room")
+    let h := mkIdent (Name.mkSimple s!"{name}_room")
+    let rw (g : MVarId) (tac : TSyntax `tactic) : TacticM MVarId := do
+      let saved ← getGoals
+      setGoals [g]
+      try
+        evalTactic tac
+        return (← getMainGoal)
+      finally
+        setGoals saved
+    let yes ← rw yes.mvarId (← `(tactic| rw [dif_pos $h:ident]))
+    let no ← rw no.mvarId (← `(tactic| rw [dif_neg $h:ident]))
+    -- A branch whose condition contradicts known lengths closes here.
+    let branch (g : MVarId) (tag : String) : VcM (List MVarId) := do
+      let some g ← normHyps prog g #[s!"{name}_room"] | return []
+      under tag (← walk prog helpers loop g)
+    return (← branch yes s!"{name}_room") ++ (← branch no s!"{name}_grow")
+  let some ctor := c.getAppFn.constName? | do tag g "vc" "open"; return [g]
+  -- The Go name of an assigned variable or of a value bound for later use.
+  let bound (k : Lean.Expr) (fallback : String) : MetaM String := lambdaTelescope k fun xs _ => do
+    let some x := xs.back? | return fallback
+    match (← x.fvarId!.getUserName).eraseMacroScopes.components.head? with
+      | some n => return ident (n.toString (escape := false))
+      | none => return fallback
+  match ctor with
+  | ``Cmd.reject =>
+    g.setTag `unreachable
+    return [g]
+  | ``Cmd.skip =>
+    let [k] ← step g ``vc_skip [`next] | return []
+    walk prog helpers loop k
+  | ``Cmd.seq =>
+    let [k] ← step g ``vc_seq [`first] | return []
+    walk prog helpers loop k
+  | ``Cmd.alloc =>
+    let [k] ← step g ``vc_alloc [`next] | return []
+    walk prog helpers loop k
+  | ``Cmd.assign =>
+    let [s, k] ← step g ``vc_assign [`safe, `next] | return []
+    tag s (← next "assign") "safe"
+    return s :: (← walk prog helpers loop k)
+  | ``Cmd.set =>
+    let name ← unique (← bound (c.getArg! 4) "value")
+    let [s, k] ← step g ``vc_set [`safe, `next] | return []
+    tag s name "safe"
+    let some k ← bindValue prog k (← freeName k (← bound (c.getArg! 4) "value")) | return [s]
+    return s :: (← walk prog helpers loop k)
+  | ``Cmd.bind =>
+    let name ← unique (← bound (c.getArg! 4) "value")
+    let [s, k] ← step g ``vc_bind [`safe, `next] | return []
+    tag s name "safe"
+    let some k ← bindValue prog k (← freeName k (← bound (c.getArg! 4) "value")) (safe := true) | return [s]
+    return s :: (← walk prog helpers loop k)
+  | ``Cmd.branch =>
+    let name ← next "if"
+    let [s, yes, no] ← step g ``vc_branch [`cond, `yes, `no] | return []
+    tag s name "cond"
+    let (_, yes) ← introNamed yes name
+    let (_, no) ← introNamed no name
+    let ys ← match ← normHyps prog yes #[name] with | some g => walk prog helpers loop g | none => pure []
+    let ns ← match ← normHyps prog no #[name] with | some g => walk prog helpers loop g | none => pure []
+    return s :: (← under s!"{name}_then" ys) ++ (← under s!"{name}_else" ns)
+  | ``Cmd.store =>
+    let name ← next "store"
+    let [l, v, f, k] ← step g ``vc_store [`loc, `value, `share, `next] | return []
+    tag l name "loc"; tag v name "value"; tag f name "share"
+    let (_, k) ← introNamed k s!"{name}_world"
+    let (_, k) ← introNamed k s!"{name}_world_def"
+    let some k ← normHyps prog k #[s!"{name}_world_def"] | return [l, v, f]
+    return [l, v, f] ++ (← walk prog helpers loop k)
+  | ``Cmd.call =>
+    -- Cmd.call {σ R A B} id spec args k
+    let id ← whnf (c.getArg! 4)
+    let callee := match id.rawNatLit? <|> id.nat? with
+      | some n => (helpers[n]?.map fun h => ident ((h.splitOn "/").getLast!)).getD "call"
+      | none => "call"
+    let name ← next callee
+    let [a, m, ap, wr, rd, p, k] ← step g ``vc_call [`args, `meets, `apart, `writes, `reads, `pre, `next]
+      | return []
+    closeMeets m
+    tag a name "args"; tag m name "meets"; tag ap name "apart"; tag wr name "writes"; tag rd name "reads"
+    let (_, p) ← introNamed p "lent"
+    let (_, p) ← introNamed p "lent_pos"
+    let some p ← normHyps prog p #["lent_pos"] | return [a, m, ap, wr, rd]
+    let pres ← splitClaim p
+    tagClauses pres (Name.mkSimple name) "pre"
+    let (_, k) ← introNamed k name
+    let (_, k) ← introNamed k s!"{name}_world"
+    let (_, k) ← introNamed k s!"{name}_lent"
+    let (_, k) ← introNamed k s!"{name}_back"
+    let (hp, k) ← introNamed k s!"{name}_post"
+    let mut k := k
+    for part in ["apart", "full", "pos", "share", "source", "frame", "valid"] do
+      k := (← introNamed k s!"{name}_{part}").2
+    k ← splitClaimHyp k hp name
+    let posts ← k.withContext do
+      return (← getLCtx).decls.toList.filterMap (·) |>.filterMap fun (d : LocalDecl) =>
+        let n := d.userName.toString
+        if n.startsWith s!"{name}_" then some n else none
+    let gs := [a, m, ap, wr, rd] ++ pres
+    let some rest ← normHyps prog k posts.toArray | return gs
+    return gs ++ (← walk prog helpers loop rest)
+  | ``Cmd.loop =>
+    -- Cmd.loop {σ R} test inv holds measure body post
+    let name ← next "loop"
+    let s ← fieldsOf args[7]!
+    let some info ← isConstructorApp? s | throwError "go_mem_vcs: the variables of a loop are not known"
+    let same ← kept info.name info.numParams info.numFields (mkApp (c.getArg! 6) (c.getArg! 7))
+    let keep ← keepOf s same
+    let g ← g.replaceTargetDefEq (mkAppN t.getAppFn (args.set! 4 c |>.set! 7 s))
+    let [k, i, h, step] ← step g ``vc_loop [`kept, `init, `has, `step] (some (`keep, keep)) | return []
+    closeKeep k
+    let inits ← splitInv i name "init"
+    let has ← splitHas prog h (Name.mkSimple name) "init_"
+    let step ← step.replaceTargetDefEq (← instantiateMVars (← step.getType))
+    let (_, step) ← introNamed step s!"{name}_world"
+    let mut step ← introState step
+    for part in ["frame", "valid", "apart", "full", "share", "inv"] do
+      step := (← introNamed step s!"{name}_{part}").2
+    let invs ← step.withContext do
+      let some d := (← getLCtx).findFromUserName? (Name.mkSimple s!"{name}_inv") | pure step
+      splitInvHyp step d.fvarId s!"{name}_inv"
+    let hyps ← invs.withContext do
+      return (← getLCtx).decls.toList.filterMap (·) |>.filterMap fun (d : LocalDecl) =>
+        let n := d.userName.toString
+        if n.startsWith s!"{name}_" then some n else none
+    let some step' ← normHyps prog invs hyps.toArray | return inits ++ has
+    let (test, rest) ← andSplit step'
+    tag test name "test"
+    let (body, exit) ← andSplit rest
+    let (_, body) ← introNamed body s!"{name}_continue"
+    let (_, exit) ← introNamed exit s!"{name}_exit"
+    let bs ← match ← normHyps prog body #[s!"{name}_continue"] with
+      | some g => walk prog helpers (name :: loop) g
+      | none => pure []
+    let es ← match ← normHyps prog exit #[s!"{name}_exit"] with
+      | some g => walk prog helpers loop g
+      | none => pure []
+    return inits ++ has ++ test :: bs ++ es
+  | ``Cmd.brk =>
+    let [k] ← step g ``vc_brk [`next] | return []
+    walk prog helpers loop.tail k
+  | ``Cmd.cont =>
+    let [k] ← step g ``vc_cont [`next] | return []
+    walk prog helpers loop k
+  | ``Cmd.ret =>
+    let [s, k] ← step g ``vc_ret [`safe, `next] | return []
+    tag s "return" "safe"
+    return s :: (← walk prog helpers loop k)
+  | _ =>
+    tag g "vc" "open"
+    return [g]
+
+-- A goal after the last command: the end of the function or of an iteration.
+partial def finish (prog : Term) (helpers : Array String) (loop : List String) (g : MVarId)
+    (t : Lean.Expr) : VcM (List MVarId) := g.withContext do
+  if t.isAppOf ``Exit then
+    let [h, p] ← step g ``Exit.mk [`has, `post] | return []
+    let hs ← splitHas prog h .anonymous "ensures_"
+    let (_, p) ← introNamed p "back"
+    let (_, p) ← introNamed p "back_pos"
+    let some p ← normHyps prog p #["back_pos"] | return hs
+    let gs ← splitClaim p
+    tagClauses gs .anonymous "ensures"
+    return hs ++ gs
+  if t.isAppOfArity ``And 2 then
+    let name := loop.headD "loop"
+    let (e, n) ← andSplit g
+    e.refl
+    let [k, i, h, d] ← step n ``Next.mk [`keep, `inv, `has, `decreases] | return []
+    closeKeep k
+    tag d name "decreases"
+    let is ← splitInv i name "inv"
+    let hs ← splitHas prog h (Name.mkSimple name) "inv_"
+    return is ++ hs ++ [d]
+  g.setTag `end
+  return [g]
+
+end
+
+end GV.Mem.Vcs
+
+-- State each structure projection as an application of its projection
+-- function, the form a field written in a proof elaborates to. Unfolding
+-- leaves some as primitive projections, which `omega` and `rw` would treat
+-- as different terms.
+def projApps (e : Lean.Expr) : MetaM Lean.Expr :=
+  Meta.transform e (post := fun e => do
+    if let .proj S i s := e then
+      let fields := getStructureFields (← getEnv) S
+      if h : i < fields.size then
+        return .done (← mkProjection s fields[i])
+    return .continue)
+
+def foldProjs (g : MVarId) : MetaM MVarId := g.withContext do
+  let hasProj (e : Lean.Expr) := (e.find? Lean.Expr.isProj).isSome
+  let mut g := g
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let ty ← instantiateMVars d.type
+    if hasProj ty then g ← g.replaceLocalDeclDefEq d.fvarId (← projApps ty)
+  let t ← instantiateMVars (← g.getType)
+  if hasProj t then g ← g.replaceTargetDefEq (← projApps t)
+  return g
+
+-- `decide` for closed facts. Deciding a quantifier would enumerate its type,
+-- such as all 64-bit words.
+elab "go_mem_decide" : tactic => do
+  let t ← instantiateMVars (← getMainTarget)
+  if (t.find? fun e => e.isAppOf ``Exists || (e.isForall && e.bindingBody!.hasLooseBVars)).isSome then
+    throwError "go_mem_decide: the goal has a quantifier"
+  evalTactic (← `(tactic| decide))
+
+open GV.Mem.Vcs in
+-- `go_mem_vcs program` states one tagged goal per verification condition.
+elab "go_mem_vcs " prog:term : tactic => do
+  evalTactic (← `(tactic| apply GV.Mem.total))
+  withMainContext do
+    let (fvars, g) ← (← getMainGoal).introN 6 [`world, `amount, `args, `o, `start, `deps]
+    let program ← Lean.Elab.Term.elabTerm prog none
+    let names ← mkAppM ``Program.argNames #[program]
+    replaceMainGoal [← nameInputs g fvars[2]! names]
+  withMainContext do
+    let program ← Lean.Elab.Term.elabTerm prog none
+    let helpers ← do
+      let mut out := #[]
+      let mut l ← whnf (← mkAppM ``Program.helperNames #[program])
+      while l.isAppOfArity ``List.cons 3 do
+        out := out.push ((getStringValue? (l.getArg! 1)).getD "call")
+        l ← whnf (l.getArg! 2)
+      pure out
+    let g ← getMainGoal
+    -- What the function may read and write, and that the parts are separate.
+    let g ← g.withContext do
+      let some d := (← getLCtx).findFromUserName? `start | throwError "go_mem_vcs: start"
+      let start := d.toExpr
+      let mut g := g
+      for (n, l) in [("valid", ``Start.valid), ("apart", ``Start.apart), ("writes", ``Start.writes),
+          ("shares", ``Start.reads), ("part", ``Start.part)] do
+        g := (← g.note (Name.mkSimple n) (← mkAppM l #[start])).2
+      let pos ← withLocalDeclD `l (mkConst ``Loc) fun l => do
+        let ty ← inferType (← mkAppM ``Start.reads #[start, l])
+        withLocalDeclD `h ty.bindingDomain! fun h => do
+          mkLambdaFVars #[l, h] (← mkAppOptM ``Start.pos #[none, none, none, none, none, none, some start, some l, some h])
+      g := (← g.note `reads pos).2
+      pure g
+    -- Each callee's interpretation, by name.
+    setGoals [g]
+    evalTactic (← `(tactic| simp only [$prog:term, and_true] at $(mkIdent `deps):ident))
+    let g ← getMainGoal
+    let g ← g.withContext do
+      let some d := (← getLCtx).findFromUserName? `deps | pure g
+      casesFacts g d.fvarId
+    let some g ← normHyps prog g #["apart", "writes", "shares", "reads"] | return
+    let (s, rest) ← andSplit g
+    s.setTag `requires_safe
+    let (_, rest) ← introNamed rest "requires"
+    let some rest ← normHyps prog rest #["requires"] | setGoals [s]
+    let gs ← (walk prog helpers [] rest).run' {}
+    -- Each condition once, without its hypotheses.
+    let mut out := #[]
+    for g in s :: gs do
+      if ← g.isAssigned then continue
+      setGoals [g]
+      evalTactic (← `(tactic| try $(← normTactic prog #[]):tactic))
+      if let some g ← pure (← getGoals).head? then
+        setGoals [← noteFits g #[← g.getType]]
+        evalTactic (← `(tactic| try $(← wordTactic #[]):tactic))
+      -- The target in the same lengths as the facts.
+      if let some g ← pure (← getGoals).head? then
+        let rules ← g.withContext do
+          (← getLCtx).decls.toList.filterMapM fun
+            | some d => do
+              if d.isImplementationDetail then return none
+              return if isSizeRule (← instantiateMVars d.type) then some (mkIdent d.userName) else none
+            | none => return none
+        unless rules.isEmpty do
+          let rs : Array (TSyntax `Lean.Parser.Tactic.simpLemma) ← rules.toArray.mapM fun r => `(Lean.Parser.Tactic.simpLemma| $r:ident)
+          evalTactic (← `(tactic| try simp only [$rs,*, Nat.reduceAdd, Nat.reduceSub]))
+      -- Only cheap closers: `trivial` would unify against every hypothesis.
+      evalTactic (← `(tactic| all_goals try first | exact True.intro | with_reducible rfl | with_reducible assumption | go_mem_decide))
+      out := out ++ (← (← getGoals).toArray.mapM fun g => (foldProjs g : MetaM MVarId))
+    setGoals out.toList
+
+end
+
+/-! ## Closing single named conditions
+
+`go_mem_vcs` leaves one goal per condition. `go_mem_close` closes one goal
+with directed steps or leaves it unchanged; `go_mem_step` closes the parts
+it can and leaves the others as goals with their tags. Neither unfolds the
+program or searches: each step applies a named lemma, a hypothesis or
+`omega`. -/
+
+section
+open GV GV.Mem
+open Lean Meta Elab Tactic
+
+namespace GV.Mem.Close
+
+-- Two propositions with the same head constant, or a head that is not a
+-- constant, which unification may still match.
+def sameHead (a b : Lean.Expr) : Bool :=
+  match a.consumeMData.getAppFn, b.consumeMData.getAppFn with
+  | .const x _, .const y _ => x == y
+  | _, _ => true
+
+
+attribute [go_mem_words_simp]
+  GV.signed_word GV.signed_ofInt Int.toNat_natCast Int.natCast_nonneg GV.Automation.wordInj
+  GV.Automation.wordLit GV.Automation.wordAddLit Int.bmod_eq_of_le Int.toNat_zero
+  GV.Automation.signedIncLit GV.Automation.wordDecLit GV.Automation.wordToNat GV.Automation.toNatSucc Nat.max_eq_right
+  Nat.max_eq_left Nat.max_le Nat.lt_min GV.Automation.wordEqZero Nat.le_refl Nat.zero_le
+  Int.le_refl true_and and_true GV.Mem.Slice.at_fst GV.Mem.Ref.at_fst GV.Automation.maxSigned GV.Automation.minSigned
+  GV.Automation.toNatMax GV.Mem.freshSlice_id GV.Mem.freshSlice_offset GV.Mem.freshSlice_size
+  GV.Mem.freshSlice_capacity GV.Mem.freshSlice_nil GV.Mem.freshSlice_at GV.Mem.Slice.extend_id
+  GV.Mem.Slice.extend_offset GV.Mem.Slice.extend_size GV.Mem.Slice.extend_capacity
+  GV.Mem.Slice.extend_nil GV.Mem.Slice.extend_at GV.Mem.subslice_at GV.Mem.subslice_size
+  GV.Mem.subslice_capacity GV.Mem.subslice_id GV.Mem.subslice_nil GV.Mem.subslice_region
+  GV.Mem.freshSlice_region GV.Mem.Slice.extend_region
+  GV.Mem.World.alloc_next GV.Mem.World.write_own
+  GV.Mem.World.write_full GV.Mem.World.write_heap GV.Mem.World.write_next GV.Mem.World.hold_heap GV.Mem.World.hold_own
+  GV.Mem.World.hold_next GV.Mem.World.seen_heap GV.Mem.World.seen_own GV.Mem.World.seen_next
+  GV.Mem.zeros_apply GV.Mem.copied_apply GV.Mem.Mem.dec_enc GV.Mem.Slice.at_eq_at
+  GV.Mem.Ref.at_eq_at GV.Mem.Ref.new_nil GV.Mem.Ref.new_id GV.Mem.Ref.new_at GV.Mem.cells_apply
+  List.getD_cons_zero List.getD_cons_succ eq_self and_self ite_true ite_false Prod.mk.injEq Nat.lt_irrefl not_false_eq_true
+  Int.ofNat_eq_coe Nat.add_zero Nat.zero_add GV.Mem.Slice.getD_contents GV.Mem.getD_view GV.low_natural false_and and_false exists_false not_false_eq_true GV.getD_take
+  Nat.min_eq_left Nat.min_eq_right
+
+-- Evaluate the target, or the given hypotheses: words of naturals as
+-- naturals, fresh slices, views, extended slices, written and allocated
+-- worlds, with the bounds of the slices it names.
+syntax "go_mem_words" (Lean.Parser.Tactic.location)? : tactic
+macro_rules
+  | `(tactic| go_mem_words $[$loc]?) => `(tactic| (
+    go_mem_bounds
+    try simp (config := { contextual := true }) (disch := omega) only [go_mem_words_simp, Int.reduceToNat, BitVec.reduceAdd, BitVec.reduceToInt, Int.reduceLE, Int.reduceLT, ↓reduceIte, Nat.reduceEqDiff] $[$loc]?))
+
+-- Word and length arithmetic on the target.
+macro "go_mem_arith" : tactic => `(tactic| (
+  try go_mem_words
+  first | done | omega))
+
+-- A conjunct of a hypothesis states the goal, possibly for all values of
+-- some variables and under premises that arithmetic or a hypothesis proves.
+partial def factClose (g : MVarId) : TacticM Bool := g.withContext do
+  let t ← instantiateMVars (← g.getType)
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    unless ← isProp d.type do continue
+    for (p, ty) in (← (← conjunctsOf d.toExpr d.type).mapM fun (p, ty) => conclusions p ty).flatten do
+      -- Only a conclusion with the goal's head can state it.
+      unless sameHead ty.getForallBody t do continue
+      let saved ← saveState
+      try
+        -- Reduction would open a negation too.
+        let (xs, _, body) ← if t.isAppOfArity ``Not 1 then forallMetaTelescope ty
+          else forallMetaTelescopeReducing ty
+        if ← withReducible (isDefEq body t) then
+          g.assign (mkAppN p xs)
+          let mut ok := true
+          for x in xs do
+            if ← x.mvarId!.isAssigned then continue
+            unless ← isProp (← inferType x) do ok := false; break
+            let saved' ← saveState
+            setGoals [x.mvarId!]
+            try
+              evalTactic (← `(tactic| first | with_reducible assumption | go_mem_arith))
+              unless (← getGoals).isEmpty do ok := false
+            catch _ => ok := false
+            unless ok do saved'.restore; break
+          if ok then return true
+      catch _ => pure ()
+      saved.restore
+  return false
+where
+  -- A fact with premises can conclude several things at once.
+  conclusions (p t : Lean.Expr) : MetaM (Array (Lean.Expr × Lean.Expr)) := do
+    unless t.isForall && t.getForallBody.consumeMData.isAppOfArity ``And 2 do return #[(p, t)]
+    forallTelescope t fun xs body => do
+      (← conjunctsOf (mkAppN p xs) body).mapM fun (q, ty) =>
+        return (← mkLambdaFVars xs q, ← mkForallFVars xs ty)
+  conjunctsOf (p t : Lean.Expr) : MetaM (Array (Lean.Expr × Lean.Expr)) := do
+    let t := (← instantiateMVars t).consumeMData
+    if t.isAppOfArity ``And 2 then
+      return (← conjunctsOf (← mkAppM ``And.left #[p]) (t.getArg! 0)) ++
+        (← conjunctsOf (← mkAppM ``And.right #[p]) (t.getArg! 1))
+    return #[(p, t)]
+
+elab "go_mem_fact" : tactic => do
+  let g ← getMainGoal
+  let rest := (← getGoals).tail
+  unless ← factClose g do throwError "go_mem_fact: no hypothesis states the goal"
+  setGoals rest
+
+-- Declared here, defined after `go_mem_access`: a location outside a region.
+syntax "go_mem_outside" : tactic
+
+-- The side conditions of a permission: a location in a region, an index
+-- below a bound, a validity fact.
+-- A pointer lies in the region of a borrow that names it, among several.
+syntax "go_mem_member" : tactic
+macro_rules
+  | `(tactic| go_mem_member) => `(tactic| first
+    | exact ⟨by first | with_reducible assumption | with_reducible rfl | go_mem_fact, by with_reducible exact GV.Mem.Ref.at_fst⟩
+    | ((with_reducible apply Or.inl); go_mem_member)
+    | ((with_reducible apply Or.inr); go_mem_member))
+
+syntax "go_mem_side" : tactic
+macro_rules | `(tactic| go_mem_side) => `(tactic| first
+  | with_reducible assumption
+  -- The empty region of a call that writes nothing.
+  | with_reducible exact not_false
+  | go_mem_fact
+  | go_mem_outside
+  -- A variable location in the region of one of several borrows.
+  | exact Or.inl (by with_reducible assumption)
+  | exact Or.inr (by with_reducible assumption)
+  | exact Or.inr (Or.inl (by with_reducible assumption))
+  | exact Or.inr (Or.inr (by with_reducible assumption))
+  | (simp only [GV.Mem.Ref.region_at, GV.Mem.Slice.region_at_iff, GV.Mem.Dict.region, and_self, Int.toNat_natCast,
+      GV.Mem.Slice.at_eq_at, GV.Mem.Ref.at_eq_at, true_and, and_true]
+     first
+       | done
+       | with_reducible assumption
+       | go_mem_fact
+       | (refine ⟨?_, ?_⟩ <;> first | with_reducible assumption | exact GV.Mem.Slice.nil_false (by go_mem_arith) | go_mem_arith)
+       | (refine ⟨?_, ?_, ?_⟩ <;> first | with_reducible assumption | exact GV.Mem.Slice.nil_false (by go_mem_arith) | go_mem_arith)
+       | exact GV.Mem.Slice.nil_false (by go_mem_arith)
+       | (refine Or.inl ?_; first | with_reducible assumption | go_mem_fact | exact GV.Mem.Slice.nil_false (by go_mem_arith))
+       | (refine Or.inr ⟨?_, ?_, ?_⟩ <;> first | with_reducible assumption | exact GV.Mem.Slice.nil_false (by go_mem_arith) | go_mem_arith)
+       | go_mem_arith)
+  | (with_reducible refine GV.Mem.Slice.region_mono (by assumption) ?_ ?_ <;> go_mem_arith)
+  | go_mem_member
+  | (with_reducible (repeat' first | assumption | apply GV.Mem.valid_write | apply GV.Mem.valid_alloc); done)
+  | go_mem_arith
+  -- One of any number of borrows.
+  | (with_reducible refine Or.inl ?_; go_mem_side)
+  | (with_reducible refine Or.inr ?_; go_mem_side))
+
+-- Run a tactic on `g` alone; return the goals it leaves, or none if it fails.
+def runOn (g : MVarId) (tac : TSyntax `tactic) : TacticM (Option (List MVarId)) := do
+  let saved ← saveState
+  setGoals [g]
+  try
+    -- Fail, rather than log an error and continue, when a term does not fit
+    -- or a bulleted step fails.
+    Term.withoutErrToSorry (Tactic.withoutRecover (evalTactic tac))
+    return some (← getGoals)
+  catch _ =>
+    saved.restore
+    return none
+
+-- A step that exceeds the recursion depth fails like any other. Running out
+-- of heartbeats still stops the proof.
+def closes (g : MVarId) (tac : TSyntax `tactic) : TacticM Bool := do
+  let saved ← saveState
+  let done ← tryCatchRuntimeEx (return (← runOn g tac) matches some []) fun ex => do
+    if ex.isMaxRecDepth then return false else throw ex
+  unless done do saved.restore
+  return done
+
+-- Close every goal of `gs` with `side`, or fail.
+def allSide (gs : List MVarId) : TacticM Bool := do
+  for g in gs do
+    unless ← g.isAssigned do
+      unless ← closes g (← `(tactic| go_mem_side)) do return false
+  return true
+
+-- Apply `lemma` to `g` with `h` as its argument number `pos`, counting
+-- from zero over all arguments.
+def applyWith (g : MVarId) (lemma : Name) (pos : Nat) (h : Lean.Expr) : MetaM (List MVarId) := do
+  let c ← mkConstWithFreshMVarLevels lemma
+  let (args, _, _) ← forallMetaTelescopeReducing (← inferType c) (some (pos + 1))
+  unless ← isDefEq args[pos]! h do throwError "applyWith: argument"
+  g.apply (mkAppN c args)
+
+-- What a proof asks of a location: the full share, some share, or the amount
+-- that a read comes with.
+inductive Permission where
+  | full | some | part
+  deriving BEq
+
+-- The world and location of a permission goal `w.full l`, `0 < w.own l` or
+-- `q l ≤ w.own l`. Shares that no world holds, as `0 < lent l`, have none.
+def permission? (t : Lean.Expr) : Option (Permission × Option Lean.Expr × Lean.Expr) :=
+  let t := t.consumeMData
+  if t.isAppOfArity ``World.full 2 then some (.full, some (t.getArg! 0), t.getArg! 1)
+  else if (t.isAppOfArity ``LT.lt 4 || t.isAppOfArity ``LE.le 4) && (t.getArg! 0).isConstOf ``Rat then
+    let own := (t.getArg! 3).consumeMData
+    let kind := if t.isAppOf ``LT.lt then Permission.some else .part
+    if own.isAppOfArity ``World.own 2 then some (kind, some (own.getArg! 0), own.getArg! 1)
+    else if own.isApp && own.getAppFn.isFVar && kind == .some then some (kind, none, own.appArg!)
     else none
   else none
 
-example : ¬ TotalCorrect useAfterFree := by
-  intro correct
-  let w : World := ⟨fun l => if l.1 = 0 then 1 else 0, fun _ => .none, 1, fun _ n => n⟩
-  let p : Ref (BitVec 64) := Ref.new _ 0
-  have valid : w.valid := fun l => by
-    by_cases h : l.1 = 0 <;> simp [w, h] <;> grind
-  have meets : Meets keeper 0 free := by
-    intro w' q a _ hv is _
-    have full : ∀ l, a.region l → w'.full l := fun l hl => (is.2 l).1 (.inr hl)
-    refine ⟨(), w'.hold fun _ => 0, fun _ => 0, ?_, ⟨Nat.le_refl _, rfl, fun l _ =>
-      ⟨(hv l).1, fun _ => rfl⟩⟩, fun l => ⟨by simp only [World.hold]; grind, by simp only [World.hold]; grind,
-      fun _ => rfl⟩, fun _ => ⟨by grind, by simp only [World.hold]; grind⟩, ⟨?_, fun l => ?_⟩, ⟨trivial, rfl⟩⟩
-    · simp only [keeper, and_self, dite_true]; exact if_pos full
-    · simp [Contract.returns, free, Access.both, Access.Apart, Access.any, Access.none]
-    · simp [Contract.returns, free, Access.both, Access.none]
-  have needs : (useAfterFree.spec.needs w p).Is (fun _ => 1 / 2) w.own := by
-    constructor
-    · simp [Contract.needs, useAfterFree, free, Access.both, Access.Apart, Access.any, Access.none, Access.write]
-    · intro l
-      simp only [Contract.needs, useAfterFree, free, Access.both, Access.none, Access.write, Ref.region, p,
-        Ref.new, w, false_or, true_and]
-      exact ⟨fun h => by simp [h], fun _ h => False.elim h, fun h _ => by simp [h]⟩
-  obtain ⟨_, run⟩ := correct w (fun _ => 1 / 2) p keeper (fun _ => by grind) valid needs meets
-  obtain ⟨r, w', s', back, runs, _⟩ := run rfl
-  cases runs with
-  | stop h ne => cases h with | call _ _ _ _ h => cases h; try exact ne rfl
-  | seq h rest =>
-    cases h with
-    | call _ hm ho hb h =>
-      cases h
-      cases rest with
-      | stop h ne => cases h; try exact ne rfl
-      | seq h _ =>
-        cases h with
-        | store _ _ full =>
-          simp only [keeper, and_self, dite_true] at ho
-          split at ho
-          · rename_i given
-            simp only [Option.some.injEq, Prod.mk.injEq] at ho
-            obtain ⟨_, rfl⟩ := ho
-            have given := given (0, 0) ⟨rfl, rfl⟩
-            simp only [World.full, World.hold] at given
-            have hb := hb (0, 0)
-            simp only [World.hold] at hb
-            have full : settle w.own _ _ (0, 0) = 1 := full
-            simp only [settle, w, if_true] at full
-            grind
-          · exact Option.noConfusion ho
+-- How many calls and stores a permission or a value is followed back. Each
+-- step leads to an earlier world, so the bound only cuts off long bodies.
+def frameDepth := 8
 
-end Examples
-end GV.Mem
+-- Prove a permission by a hypothesis that grants it for a region, or by a
+-- frame from an earlier world.
+partial def access (g : MVarId) (fuel : Nat) : TacticM Bool := g.withContext do
+  if fuel == 0 then return false
+  let t ← instantiateMVars (← g.getType)
+  let some (kind, w?, _) := permission? t | return false
+  -- Close the premises of a lemma: permissions of an earlier world, others
+  -- as side conditions.
+  let premises (gs : List MVarId) : TacticM Bool := do
+    for g' in gs do
+      if ← g'.isAssigned then continue
+      let t' := (← instantiateMVars (← g'.getType)).headBeta
+      let g' ← g'.replaceTargetDefEq t'
+      if (permission? t').isSome then
+        unless ← access g' (fuel - 1) do return false
+      else unless ← allSide [g'] do return false
+    return true
+  let attempt (lemma : MetaM (List MVarId)) : TacticM Bool := do
+    let saved ← saveState
+    try if ← premises (← lemma) then return true
+    catch _ => pure ()
+    saved.restore
+    return false
+  -- A hypothesis whose conclusion is this permission.
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let ty ← instantiateMVars d.type
+    unless (permission? ty.getForallBody).any (·.1 == kind) do continue
+    let saved ← saveState
+    try if ← allSide (← g.apply d.toExpr) then return true
+    catch _ => pure ()
+    saved.restore
+  let some w := w? | return false
+  let by_ (lemma : Name) : MetaM (List MVarId) := do g.apply (← mkConstWithFreshMVarLevels lemma)
+  let wt := (← instantiateMVars w).consumeMData
+  -- A write keeps every share.
+  if wt.isAppOfArity ``World.write 3 then
+    if ← attempt (by_ (match kind with
+      | .full => ``World.write_keeps_full | .some => ``World.write_keeps_own | .part => ``World.write_keeps_part)) then
+      return true
+  -- An allocation grants its new object in full, and keeps the shares of
+  -- existing objects.
+  if wt.isAppOfArity ``World.alloc 2 then
+    if kind != .part then
+      if ← attempt (by_ (if kind == .full then ``World.alloc_new_full else ``World.alloc_new_own)) then
+        return true
+    if ← attempt (by_ (match kind with
+      | .full => ``World.alloc_keeps_full | .some => ``World.alloc_keeps_own | .part => ``World.alloc_keeps_part)) then
+      return true
+  -- A frame from an earlier world, which keeps existing shares unless a call
+  -- took them.
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let ty ← instantiateMVars d.type
+    unless ty.isAppOfArity ``Frame 4 do continue
+    unless ← isDefEq (ty.getArg! 3) w do continue
+    if ← attempt (applyWith g (match kind with
+      | .full => ``Frame.keeps_full | .some => ``Frame.keeps_own | .part => ``Frame.keeps_part) (if kind == .part then 6 else 5) d.toExpr) then
+      return true
+  -- A full share is enough for any use.
+  if kind != .full then
+    if ← attempt (by_ (if kind == .some then ``World.full_pos else ``World.full_part)) then return true
+  return false
+
+-- Substitute the definitions of worlds. This comes before the values, since
+-- a fact about a read can define a value in terms of the world it is in.
+partial def substWorlds (g : MVarId) : MetaM MVarId := g.withContext do
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let ty ← instantiateMVars d.type
+    unless ty.isAppOfArity ``Eq 3 && (ty.getArg! 0).isConstOf ``World do continue
+    let .fvar x := (ty.getArg! 2).consumeMData | continue
+    if (ty.getArg! 1).containsFVar x then continue
+    let g' ← try pure (some (← substCore g d.fvarId (symm := true)).2) catch _ => pure none
+    if let some g' := g' then return ← substWorlds g'
+  return g
+
+elab "go_mem_access" : tactic => do
+  let g ← getMainGoal
+  let rest := (← getGoals).tail
+  let saved ← saveState
+  -- Writes and allocations keep shares: state the permission in an
+  -- earlier world first.
+  setGoals [← substWorlds g]
+  evalTactic (← `(tactic| try subst_vars))
+  evalTactic (← `(tactic| try simp only [GV.Mem.World.write_own, GV.Mem.World.write_full, GV.Mem.World.hold_own]))
+  let g ← getMainGoal
+  if ← access g frameDepth then
+    setGoals rest
+  -- A share of the new object of an allocation.
+  else
+    let newObject ← `(tactic| (simp (disch := omega) only [if_true, GV.Mem.World.alloc_own,
+      GV.Mem.World.alloc_full, GV.Mem.Slice.at_fst, GV.Mem.Slice.extend_id, GV.Mem.freshSlice_id,
+      GV.Mem.Slice.extend_at, GV.Mem.freshSlice_at, ↓reduceIte, GV.Mem.one_pos]; done))
+    if ← closes g newObject then
+      setGoals rest
+      return
+    saved.restore
+    throwError "go_mem_access: no grant for this permission"
+
+-- Close the premises of an instantiated fact: a permission by a grant, the
+-- others as side conditions.
+def premises (gs : List MVarId) : TacticM Bool := do
+  for g in gs do
+    if ← g.isAssigned then continue
+    let t ← instantiateMVars (← g.getType)
+    if (permission? t).isSome then
+      let saved ← saveState
+      unless ← access g frameDepth do
+        saved.restore
+        unless ← allSide [g] do return false
+    else unless ← allSide [g] do return false
+  return true
+
+-- The pointers whose locations or identities the goal and the hypotheses
+-- mention, other than new objects.
+def pointers (g : MVarId) : MetaM (Array Lean.Expr) := g.withContext do
+  let out ← IO.mkRef (#[] : Array Lean.Expr)
+  let visit := fun e : Lean.Expr => e.forEach fun t => do
+    let p? := if t.isAppOfArity ``Ref.at 3 then some (t.getArg! 1)
+      else if t.isAppOfArity ``Ref.id 2 then some (t.getArg! 1) else none
+    if let some p := p? then
+      unless p.hasLooseBVars || p.isAppOf ``Ref.new || (← out.get).contains p do
+        out.modify (·.push p)
+  visit (← instantiateMVars (← g.getType))
+  for d in ← getLCtx do
+    unless d.isImplementationDetail do
+      if ← isProp d.type then visit (← instantiateMVars d.type)
+  out.get
+
+-- The facts a proof `p : t` contains: its conjuncts, recursively.
+partial def conjuncts (p t : Lean.Expr) : MetaM (Array (Lean.Expr × Lean.Expr)) := do
+  let t ← instantiateMVars t
+  let t := t.consumeMData
+  if t.isAppOfArity ``And 2 then
+    let l ← conjuncts (← mkAppM ``And.left #[p]) (t.getArg! 0)
+    let r ← conjuncts (← mkAppM ``And.right #[p]) (t.getArg! 1)
+    return l ++ r
+  return #[(p, t)]
+
+-- State for each pointer that it exists in the first world that has a share
+-- of it. Two such facts tell objects apart.
+def heldPointers (g : MVarId) : TacticM MVarId := do
+  let mut g := g
+  let ps ← pointers g
+  if ps.isEmpty then return g
+  let decls ← g.withContext do return (← getLCtx).decls.toList.filterMap id
+  for p in ps do
+    for d in decls do
+      if d.isImplementationDetail then continue
+      let ty ← g.withContext do instantiateMVars d.type
+      unless ty.isAppOfArity ``World.valid 1 do continue
+      let saved ← saveState
+      let found ← g.withContext do
+        let pos ← mkFreshExprSyntheticOpaqueMVar
+          (← mkAppM ``LT.lt #[← mkNumeral (mkConst ``Rat) 0, ← mkAppM ``World.own #[ty.getArg! 0, ← mkAppM ``Ref.at #[p, mkNatLit 0]]])
+        if ← access pos.mvarId! 3 then
+          let proof ← mkAppM ``Ref.id_held #[d.toExpr, pos]
+          return some (← instantiateMVars proof, ← inferType proof)
+        return none
+      if let some (proof, fact) := found then
+        g := (← g.note `held proof fact).2
+        break
+      saved.restore
+  -- The outcome of a comparison of two objects.
+  for d in decls do
+    if d.isImplementationDetail then continue
+    let facts ← g.withContext do
+      let ty ← instantiateMVars d.type
+      if ← isProp ty then conjuncts d.toExpr ty else return #[]
+    for (h, ty) in facts do
+      let some (_, l, r) := ty.eq? | continue
+      unless l.isAppOfArity ``Ref.same 3 do continue
+      let saved ← saveState
+      let found ← g.withContext do
+        let nonnil : Lean.Expr → TacticM (Option Lean.Expr) := fun p => do
+          let m ← mkFreshExprSyntheticOpaqueMVar
+            (← mkEq (← mkAppM ``Ref.nil #[p]) (mkConst ``Bool.false))
+          let ok ← closes m.mvarId! (← `(tactic| first | with_reducible assumption | go_mem_fact))
+          return if ok then some m else none
+        let some hp ← nonnil (l.getArg! 1) | return none
+        let proof ← if r.isConstOf ``Bool.true then mkAppM ``Ref.id_eq #[h, hp] else do
+          let some hq ← nonnil (l.getArg! 2) | return none
+          mkAppM ``Ref.id_ne #[h, hp, hq]
+        return some (← instantiateMVars proof, ← inferType proof)
+      if let some (proof, fact) := found then
+        g := (← g.note `compared proof fact).2
+      else saved.restore
+  return g
+
+-- The same for each slice that a permission names and that has elements.
+def heldSlices (g : MVarId) : TacticM MVarId := do
+  let regions ← g.withContext do
+    let out ← IO.mkRef (#[] : Array (Lean.Expr × Lean.Expr × Lean.Expr))
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      let ty ← instantiateMVars d.type
+      unless ty.isForall && (permission? ty.getForallBody).isSome do continue
+      ty.forEach fun e => do
+        if e.isAppOfArity ``Slice.region 5 then
+          let (s, lo, hi) := (e.getArg! 1, e.getArg! 2, e.getArg! 3)
+          unless s.hasLooseBVars || lo.hasLooseBVars || hi.hasLooseBVars || (← out.get).any (·.1 == s) do
+            out.modify (·.push (s, lo, hi))
+    out.get
+  let mut g := g
+  for (s, lo, hi) in regions do
+    let saved ← saveState
+    let nonempty : Lean.Expr ← g.withContext do
+      mkFreshExprSyntheticOpaqueMVar (← mkAppM ``LT.lt #[← mkAppM ``Int.toNat #[lo], ← mkAppM ``Int.toNat #[hi]])
+    unless ← closes nonempty.mvarId! (← `(tactic| go_mem_arith)) do
+      saved.restore
+      continue
+    let decls ← g.withContext do return (← getLCtx).decls.toList.filterMap id
+    for d in decls do
+      if d.isImplementationDetail then continue
+      let ty ← g.withContext do instantiateMVars d.type
+      unless ty.isAppOfArity ``World.valid 1 do continue
+      let saved ← saveState
+      let found ← g.withContext do
+        let pos ← mkFreshExprSyntheticOpaqueMVar
+          (← mkAppM ``LT.lt #[← mkNumeral (mkConst ``Rat) 0, ← mkAppM ``World.own #[ty.getArg! 0,
+            ← mkAppM ``Slice.at #[s, ← mkAppM ``Int.toNat #[lo]]]])
+        if ← access pos.mvarId! 2 then
+          let proof ← mkAppM ``Slice.id_held #[d.toExpr, pos]
+          return some (← instantiateMVars proof, ← inferType proof)
+        return none
+      if let some (proof, fact) := found then
+        g := (← g.note `held proof fact).2
+        break
+      saved.restore
+  return g
+
+-- `h` says where each location of a region comes from. State it for the
+-- object that the region belongs to: `w.next ≤ p.id`, or one of the objects
+-- that a call was lent.
+def originOf (g : MVarId) (h : Lean.Expr) : TacticM MVarId := do
+  let saved ← saveState
+  let found ← g.withContext do
+    let ty ← instantiateMVars (← inferType h)
+    let .forallE _ dom body _ := ty | return none
+    unless dom.isConstOf ``Loc && body.isForall do return none
+    let region := body.bindingDomain!.consumeMData
+    unless (body.getForallBody.find? (·.isConstOf ``World.next)).isSome do return none
+    let bool ← `(tactic| first | with_reducible assumption | go_mem_fact | exact GV.Mem.Slice.nil_false (by go_mem_arith) | go_mem_arith)
+    if region.isAppOfArity ``Ref.region 3 then
+      let p := region.getArg! 1
+      let nonnil ← mkFreshExprSyntheticOpaqueMVar (← mkEq (← mkAppM ``Ref.nil #[p]) (mkConst ``Bool.false))
+      unless ← closes nonnil.mvarId! bool do return none
+      return some (mkApp2 h (← mkAppM ``Ref.at #[p, mkNatLit 0]) (← mkAppM ``Ref.at_region #[nonnil, mkNatLit 0]))
+    if region.isAppOfArity ``Slice.region 5 then
+      let s := region.getArg! 1
+      let (lo, hi) := (region.getArg! 2, region.getArg! 3)
+      let at_ ← mkAppM ``Slice.at #[s, ← mkAppM ``Int.toNat #[lo]]
+      let inside ← mkFreshExprSyntheticOpaqueMVar (← mkAppM ``Slice.region #[s, lo, hi, at_])
+      unless ← closes inside.mvarId! (← `(tactic| go_mem_side)) do return none
+      return some (mkApp2 h at_ inside)
+    return none
+  let some proof := found | saved.restore; return g
+  let proof ← instantiateMVars proof
+  let g' := (← g.note `origin proof (← g.withContext do instantiateMVars (← inferType proof))).2
+  match ← runOn g' (← `(tactic| simp only [GV.Mem.Slice.region, GV.Mem.Ref.region, GV.Mem.Slice.at, GV.Mem.Ref.at] at $(mkIdent `origin):ident)) with
+    | some [g''] => return g''
+    | _ => return g'
+
+-- `h` says that two regions have no common location. State it for their
+-- objects and positions.
+def apartOf (g : MVarId) (h : Lean.Expr) : TacticM MVarId := do
+  let saved ← saveState
+  let found ← g.withContext do
+    let ty ← instantiateMVars (← inferType h)
+    unless ty.isAppOfArity ``Sep 2 do return none
+    let (a, b) := (ty.getArg! 0, ty.getArg! 1)
+    let object (r : Lean.Expr) : Option (Bool × Lean.Expr) :=
+      if r.isAppOfArity ``Ref.region 2 then some (true, r.appArg!)
+      else if r.isAppOfArity ``Slice.region 4 then some (false, r.getArg! 1) else none
+    let some (refA, x) := object a | return none
+    let some (refB, y) := object b | return none
+    let nonnil (ref : Bool) (e : Lean.Expr) : TacticM (Option Lean.Expr) := do
+      let m ← mkFreshExprSyntheticOpaqueMVar
+        (← mkEq (← mkAppM (if ref then ``Ref.nil else ``Slice.nil) #[e]) (mkConst ``Bool.false))
+      let ok ← closes m.mvarId! (← `(tactic| (first
+        | with_reducible assumption
+        | go_mem_fact
+        | exact GV.Mem.Slice.nil_false (by go_mem_arith))))
+      return if ok then some m else none
+    let some hx ← nonnil refA x | return none
+    let some hy ← nonnil refB y | return none
+    let below (r : Lean.Expr) : TacticM (Option Lean.Expr) := do
+      let m ← mkFreshExprSyntheticOpaqueMVar
+        (← mkAppM ``LT.lt #[← mkAppM ``Int.toNat #[r.getArg! 2], ← mkAppM ``Int.toNat #[r.getArg! 3]])
+      return if ← closes m.mvarId! (← `(tactic| go_mem_arith)) then some m else none
+    match refA, refB with
+    | true, true => return some (← mkAppM ``Ref.sep_id #[h, hx, hy])
+    | false, false => return some (← mkAppM ``Slice.sep_ranges #[h, hx, hy])
+    | false, true =>
+      let some lt ← below a | return none
+      return some (← mkAppM ``Slice.sep_ref #[h, hx, hy, lt])
+    | true, false =>
+      let some lt ← below b | return none
+      return some (← mkAppM ``Slice.sep_ref #[← mkAppM ``Sep.symm #[h], hy, hx, lt])
+  let some proof := found | saved.restore; return g
+  let proof ← instantiateMVars proof
+  let g' := (← g.note `separate proof).2
+  match ← runOn g' (← `(tactic| simp only [Int.toNat_natCast, Int.toNat_zero, Nat.add_zero] at $(mkIdent `separate):ident)) with
+    | some [g''] => return g''
+    | _ => return g'
+
+-- Note the order of allocation identities: each frame's `next` grows, and
+-- what a call returns is new or was lent to it.
+elab "go_mem_held" : tactic => do
+  let g ← getMainGoal
+  let rest := (← getGoals).tail
+  let mut g := g
+  let decls ← g.withContext do return (← getLCtx).decls.toList.filterMap id
+  for d in decls do
+    if d.isImplementationDetail then continue
+    let ty ← g.withContext do instantiateMVars d.type
+    if ty.isAppOfArity ``Frame 4 then
+      let p ← g.withContext do mkAppM ``Frame.next_le #[d.toExpr]
+      g := (← g.note `next_le p).2
+    else if ty.isForall then g ← originOf g d.toExpr
+    else if (ty.find? (·.isConstOf ``Sep)).isSome then
+      for (h, _) in ← g.withContext (conjuncts d.toExpr ty) do g ← apartOf g h
+  g ← heldSlices (← heldPointers g)
+  setGoals (g :: rest)
+
+/-! ### Locations -/
+
+-- Facts about one location that can't all hold: the context says that the
+-- location lies in several regions. Close the goal `False`.
+partial def clash (g : MVarId) (l : Lean.Expr) (fuel : Nat) : TacticM Bool := g.withContext do
+  -- What is known about `l`.
+  let mut known := #[]
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let ty := (← instantiateMVars d.type).consumeMData.headBeta
+    unless ty.isApp && ty.appArg! == l || ty.isAppOfArity ``And 2 || ty.isAppOfArity ``Or 2 || ty.isAppOfArity ``Exists 2 do continue
+    if ty.isAppOf ``Not then continue
+    if ty.isAppOfArity ``Or 2 && ((ty.getArg! 0).find? (· == l)).isSome then
+      let gs ← g.cases d.fvarId
+      for s in gs do unless ← clash s.mvarId l fuel do return false
+      return true
+    if (ty.isAppOfArity ``And 2 || ty.isAppOfArity ``Exists 2) && (ty.find? (· == l)).isSome then
+      let gs ← g.cases d.fvarId
+      for s in gs do unless ← clash s.mvarId l fuel do return false
+      return true
+    if ty.isApp && ty.appArg! == l then known := known.push (d, ty.appFn!)
+  -- Two regions that a hypothesis keeps apart.
+  let inside ← `(tactic| go_mem_side)
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let ty ← instantiateMVars d.type
+    unless (ty.find? (·.isConstOf ``Sep)).isSome && (← isProp ty) do continue
+    for (h, ty) in ← conjuncts d.toExpr ty do
+      for (r, pos) in known.map (·.2) |>.flatMap fun r => #[(r, true), (r, false)] do
+        let saved ← saveState
+        try
+          let (xs, _, body) ← forallMetaTelescope ty
+          unless body.isAppOfArity ``Sep 2 do throwError "sep"
+          unless ← withReducible (isDefEq (body.getArg! (if pos then 0 else 1)) r) do throwError "sep"
+          let a ← mkFreshExprSyntheticOpaqueMVar (mkApp (body.getArg! 0) l).headBeta
+          let b ← mkFreshExprSyntheticOpaqueMVar (mkApp (body.getArg! 1) l).headBeta
+          let mut ok := true
+          for m in #[a, b] ++ xs do
+            if ← m.mvarId!.isAssigned then continue
+            unless ← closes m.mvarId! inside do ok := false; break
+          if ok then
+            g.assign (mkAppN (mkAppN h xs) #[l, a, b])
+            return true
+        catch _ => pure ()
+        saved.restore
+  -- Where a location that a call returned comes from.
+  if fuel > 0 then
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      let .forallE _ dom body _ ← instantiateMVars d.type | continue
+      unless dom.isConstOf ``Loc && body.isForall do continue
+      unless (body.getForallBody.find? (·.isConstOf ``World.next)).isSome do continue
+      let premise := body.bindingDomain!.instantiate1 l
+      let m ← mkFreshExprSyntheticOpaqueMVar premise
+      let saved ← saveState
+      if ← closes m.mvarId! inside then
+        let p := mkApp2 d.toExpr l m
+        let (_, g') ← g.note `from_ (← instantiateMVars p) ((body.instantiate1 l).bindingBody!.instantiate1 m).headBeta
+        let g' ← g'.tryClear d.fvarId
+        if ← clash g' l (fuel - 1) then return true
+      saved.restore
+  -- Different objects, or different parts of one object. A location with a
+  -- share existed in that world.
+  let mut g := g
+  let decls := (← getLCtx).decls.toList.filterMap id
+  for d in decls do
+    if d.isImplementationDetail then continue
+    let ty ← instantiateMVars d.type
+    unless ty.isAppOfArity ``World.valid 1 do continue
+    let saved ← saveState
+    let found ← g.withContext do
+      let pos ← mkFreshExprSyntheticOpaqueMVar
+        (← mkAppM ``LT.lt #[← mkNumeral (mkConst ``Rat) 0, ← mkAppM ``World.own #[ty.getArg! 0, l]])
+      if ← access pos.mvarId! 3 then
+        let proof ← mkAppM ``World.held #[d.toExpr, pos]
+        return some (← instantiateMVars proof, ← inferType proof)
+      return none
+    if let some (proof, fact) := found then
+      g := (← g.note `held proof fact).2
+      break
+    saved.restore
+  closes g (← `(tactic| (
+    try go_mem_held
+    simp only [GV.Mem.Slice.region, GV.Mem.Ref.region, GV.Mem.Slice.at, GV.Mem.Ref.at, GV.Mem.Ref.new_id,
+      GV.Mem.Ref.new_nil, GV.Mem.World.alloc_next, GV.Mem.World.write_next, GV.Mem.freshSlice_id,
+      GV.Mem.freshSlice_offset, GV.Mem.subslice_id, GV.Mem.Dict.region, GV.Mem.Dict.at] at *
+    first | contradiction | omega | (simp_all only [Bool.false_eq_true, false_and]; done) | go_mem_arith)))
+
+elab_rules : tactic
+  | `(tactic| go_mem_outside) => do
+    let g ← getMainGoal
+    let rest := (← getGoals).tail
+    let t ← g.withContext do instantiateMVars (← g.getType)
+    let t := t.consumeMData.headBeta
+    unless t.isAppOfArity ``Not 1 do throwError "go_mem_outside: not a negation"
+    let s := (t.getArg! 0).consumeMData.headBeta
+    if s.isConstOf ``False then g.assign (mkConst ``not_false); setGoals rest; return
+    -- The location is the argument of a region, also below `∨`.
+    let l? ← g.withContext do
+      let some r := s.find? fun e => e.isAppOfArity ``Slice.region 5 || e.isAppOfArity ``Ref.region 3 ||
+        e.isAppOfArity ``Dict.region 4 | return none
+      let l := r.appArg!
+      return if l.hasLooseBVars then none else some l
+    let some l := l? | throwError "go_mem_outside: no region"
+    let saved ← saveState
+    let (_, g') ← g.intro `inRegion
+    if ← clash g' l 2 then setGoals rest
+    else
+      saved.restore
+      throwError "go_mem_outside: the location may lie in the region"
+
+/-! ### Values -/
+
+-- The premises of an instantiated fact that are still open.
+def openArgs (xs : Array Lean.Expr) : MetaM (List MVarId) :=
+  xs.toList.filterMapM fun x => do
+    if ← x.mvarId!.isAssigned then return none else return some x.mvarId!
+
+-- State the equations between words in the context for their signed values,
+-- and the range of each word that the goal or a hypothesis uses.
+elab "go_mem_ranges" : tactic => do
+  let mut g ← getMainGoal
+  let rest := (← getGoals).tail
+  let equations ← g.withContext do
+    let mut out := #[]
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      unless ← isProp d.type do continue
+      for (h, ty) in ← conjuncts d.toExpr d.type do
+        if ty.isAppOfArity ``Eq 3 && (ty.getArg! 0).isAppOf ``BitVec then
+          out := out.push (← mkCongrArg (← mkAppOptM ``BitVec.toInt #[(ty.getArg! 0).getArg! 0]) h)
+    return out
+  for h in equations do
+    g := (← g.note `signed h (← g.withContext do inferType h)).2
+  let words ← g.withContext do
+    let out ← IO.mkRef (#[] : Array Lean.Expr)
+    let visit := fun e : Lean.Expr => e.forEach fun t => do
+      if t.isAppOfArity ``BitVec.toInt 2 then
+        let x := t.getArg! 1
+        unless x.hasLooseBVars || x.isAppOf ``HAdd.hAdd || x.isAppOf ``HSub.hSub ||
+            x.isAppOf ``OfNat.ofNat || (← out.get).contains x do
+          out.modify (·.push x)
+      else if t.isAppOfArity ``HAdd.hAdd 6 || t.isAppOfArity ``HSub.hSub 6 then
+        if (t.getArg! 0).isAppOf ``BitVec then
+          for x in [t.getArg! 4, t.getArg! 5] do
+            unless x.hasLooseBVars || (← out.get).contains x do out.modify (·.push x)
+    visit (← instantiateMVars (← g.getType))
+    for d in ← getLCtx do
+      unless d.isImplementationDetail do
+        if ← isProp d.type then visit (← instantiateMVars d.type)
+    out.get
+  for x in words do
+    let facts ← g.withContext do
+      return #[← mkAppOptM ``BitVec.toInt_lt #[none, some x], ← mkAppOptM ``BitVec.le_toInt #[none, some x]]
+    for f in facts do
+      g := (← g.note `range f (← g.withContext do inferType f)).2
+  setGoals (g :: rest)
+
+-- Signed arithmetic on words that do not wrap around, such as `n - i` for
+-- a counter `i` below `n`.
+macro "go_mem_signed" : tactic => `(tactic| (
+  try apply BitVec.eq_of_toInt_eq
+  go_mem_ranges
+  try simp (disch := omega) only [BitVec.toInt_add, BitVec.toInt_sub, BitVec.reduceToInt,
+    Int.bmod_eq_of_le, Int.sub_zero, Int.add_zero] at *
+  first | done | omega))
+
+-- Hypotheses `s.offset = 0`, as for a new slice, as rewrite rules.
+def offsetRules (g : MVarId) : MetaM (Array (TSyntax `Lean.Parser.Tactic.simpLemma)) := g.withContext do
+  let mut out := #[]
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let ty ← instantiateMVars d.type
+    if ty.isAppOfArity ``Eq 3 && (ty.getArg! 1).isAppOfArity ``Slice.offset 2 && (ty.getArg! 2).nat?.isSome then
+      out := out.push (← `(Lean.Parser.Tactic.simpLemma| $(mkIdent d.userName):ident))
+  return out
+
+-- Read written and allocated worlds at known locations.
+elab "go_mem_heap" loc:(Parser.Tactic.location)? : tactic => do
+  let rules ← offsetRules (← getMainGoal)
+  evalTactic (← `(tactic|
+    simp (disch := omega) only [GV.Mem.World.write_heap, GV.Mem.World.alloc_heap,
+    GV.Mem.World.write_next, GV.Mem.World.alloc_next, GV.Mem.World.write_own,
+    GV.Mem.World.write_full, GV.Mem.World.alloc_own, GV.Mem.World.alloc_full, GV.Mem.one_pos,
+    GV.Mem.World.hold_heap, GV.Mem.World.hold_own, GV.Mem.World.hold_next,
+    GV.Mem.Slice.at_eq_at, GV.Mem.Ref.at_eq_at, GV.Mem.Slice.at_ne_at, GV.Mem.Slice.at_ne_ref,
+    GV.Mem.Ref.at_ne_slice, GV.Mem.Ref.at_eq_iff, GV.Mem.Ref.pair_eq_at, GV.Mem.Ref.at_eq_pair,
+    GV.Mem.Slice.at_fst, GV.Mem.Slice.at_snd, GV.Mem.zeros_apply, GV.Mem.copied_apply,
+    GV.Mem.Ref.at_fst, GV.Mem.Ref.new_at, GV.Mem.Ref.new_id, GV.Mem.Mem.dec_enc,
+    GV.Mem.cells_apply, List.getD_cons_zero, List.getD_cons_succ, Prod.mk.injEq, eq_self,
+    and_self, and_true, true_and, and_false, false_and, ite_true, ite_false, ↓reduceIte,
+    Nat.reduceEqDiff, Nat.zero_add, if_neg, if_pos, BitVec.reduceAdd, $rules,*] $[$loc]?))
+
+-- Rewrite the left side of an equation goal `a = b` with an equation from
+-- the context, instantiated at the goal's positions, until it closes.
+partial def chain (g : MVarId) (facts : Array (Lean.Expr × Lean.Expr)) (fuel : Nat) :
+    TacticM Bool := g.withContext do
+  let t ← instantiateMVars (← g.getType)
+  unless t.isAppOfArity ``Eq 3 do return false
+  -- An equation that states the goal.
+  for (p, ty) in facts do
+    let saved ← saveState
+    try
+      let (xs, _, body) ← forallMetaTelescopeReducing ty
+      let body := body.consumeMData
+      if body.isAppOfArity ``Eq 3 && t.isAppOfArity ``Eq 3 then
+       if ← isDefEq body t then
+         g.assign (mkAppN p xs)
+         if ← premises (← openArgs xs) then return true
+    catch _ => pure ()
+    saved.restore
+  -- After a step, the value may be one that a store or an allocation wrote.
+  if ← closes g (← `(tactic| (go_mem_heap; first | done | with_reducible rfl))) then return true
+  if fuel == 0 then return false
+  -- A step from the goal's left side.
+  for (p, ty) in facts do
+    let saved ← saveState
+    try
+      let (xs, _, body) ← forallMetaTelescopeReducing ty
+      let body := body.consumeMData
+      if body.isAppOfArity ``Eq 3 then
+       if ← isDefEq (body.getArg! 1) (t.getArg! 1) then
+         let rest ← mkFreshExprMVar (← mkEq (body.getArg! 2) (t.getArg! 2))
+         g.assign (← mkEqTrans (mkAppN p xs) rest)
+         if ← premises (← openArgs xs) then
+           if ← chain rest.mvarId! facts (fuel - 1) then return true
+    catch _ => pure ()
+    saved.restore
+  return false
+
+elab "go_mem_value" : tactic => do
+  let g ← getMainGoal
+  let rest := (← getGoals).tail
+  let saved ← saveState
+  -- Stores first: a read after a write of the same position is the value.
+  setGoals [g]
+  evalTactic (← `(tactic| try subst_vars))
+  evalTactic (← `(tactic| try go_mem_held))
+  evalTactic (← `(tactic| try go_mem_heap))
+  if (← getGoals).isEmpty then setGoals rest; return
+  let g ← getMainGoal
+  if ← closes g (← `(tactic| first | rfl | with_reducible assumption)) then setGoals rest; return
+  let facts ← g.withContext do
+    let mut out := #[]
+    for d in ← getLCtx do
+      unless d.isImplementationDetail do
+        if ← isProp d.type then out := out ++ (← conjuncts d.toExpr d.type)
+    -- Each frame keeps the values outside its region, read in either world.
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      unless (← instantiateMVars d.type).isAppOfArity ``Frame 4 do continue
+      for lemma in [``Frame.dec_held, ``Frame.dec_held_symm] do
+        let p ← mkAppM lemma #[d.toExpr]
+        out := out.push (p, ← inferType p)
+    pure out
+  if ← chain g facts 3 then
+    setGoals rest
+  else
+    saved.restore
+    throwError "go_mem_value: no chain of equations"
+
+
+
+-- A known content as a rewrite rule from the stored value.
+theorem literal_dec {n k : Nat} {v : Val} :
+    (BitVec.ofNat n k = Mem.dec v) = (Mem.dec v = BitVec.ofNat n k) :=
+  propext eq_comm
+
+-- Discharge a side condition of `Frame.heap_outside`: the object is old, or
+-- the location belongs to none of the objects a call writes.
+macro "go_mem_old" : tactic => `(tactic| (
+  try simp only [GV.Mem.Ref.region, GV.Mem.Ref.at, GV.Mem.Ref.new_nil, GV.Mem.Ref.new_id,
+    GV.Mem.World.alloc_next, GV.Mem.World.write_next, not_false_eq_true, not_or, not_and,
+    and_true, true_and, forall_const, true_implies]
+  try omega
+  first | done | go_mem_outside))
+
+-- Read the locations of known objects before the calls that keep them.
+elab "go_mem_frames" loc:(Parser.Tactic.location)? : tactic => do
+  let g ← getMainGoal
+  let frames ← g.withContext do
+    (← getLCtx).decls.toList.reverse.filterMapM fun
+      | some d => do
+        let ty ← instantiateMVars d.type
+        return if !d.isImplementationDetail && ty.isAppOfArity ``Frame 4 then some d.fvarId else none
+      | none => return none
+  for f in frames do
+    let some g ← (do try return some (← getMainGoal) catch _ => return none) | return
+    let known ← g.withContext do return (← getLCtx).contains f
+    if known then
+      let h ← g.withContext do Term.exprToSyntax (.fvar f)
+      evalTactic (← `(tactic| try simp (disch := go_mem_old) only
+        [GV.Mem.Frame.heap_outside $h, GV.Mem.Frame.own_outside $h] $[$loc]?))
+
+-- A value or a permission read through a pointer after stores and
+-- allocations. Two pointers may name the same object: split on which store
+-- wrote the location, as far as the order of identities leaves it open.
+macro "go_mem_alias" : tactic => `(tactic| (
+  try subst_vars
+  try go_mem_held
+  try simp only [GV.Mem.Ref.new_at, GV.Mem.Ref.new_id, GV.Mem.Ref.new_nil,
+    GV.Mem.World.alloc_next, GV.Mem.World.write_next] at *
+  go_mem_frames
+  try go_mem_heap
+  first
+    | done
+    | with_reducible rfl
+    -- A branch on a call's result that its contract excludes.
+    | contradiction
+    | (repeat' split
+       all_goals try simp only [GV.Mem.Mem.dec_enc]
+       all_goals first
+         | done
+         | with_reducible rfl
+         | with_reducible assumption
+         | omega
+         | (exfalso; omega)
+         | go_mem_value
+         -- Equal identities name equal locations.
+         | (simp only [GV.Mem.Ref.at, *]; done)
+         | (simp only [GV.Mem.Mem.dec_enc, BitVec.reduceAdd, BitVec.reduceSub, BitVec.reduceMul, *]; done)
+         | go_mem_access
+         | (go_mem_frames at *
+            try go_mem_heap at *
+            try simp only [GV.Mem.Close.literal_dec] at *
+            try simp only [GV.Mem.Mem.dec_enc, GV.Mem.one_pos, Bool.false_eq, Bool.true_eq,
+              decide_eq_false_iff_not, decide_eq_true_eq, BitVec.reduceAdd, BitVec.reduceSub,
+              BitVec.reduceMul, true_and, and_true, and_self, *]
+            first
+              | done
+              | contradiction
+              | omega
+              | go_mem_signed
+              -- Equations between two contents give the values of one another.
+              | (simp only [*] at *
+                 try simp only [GV.Mem.Close.literal_dec] at *
+                 simp only [BitVec.reduceAdd, BitVec.reduceSub, BitVec.reduceMul, *]
+                 done)))))
+
+-- Arithmetic after instantiating each bounded fact `∀ i, i < n → P i`,
+-- also inside a conjunction, at the positions the goal reads where `omega`
+-- shows the bound.
+elab "go_mem_bounded" : tactic => do
+  let g ← getMainGoal
+  let rest := (← getGoals).tail
+  let saved ← saveState
+  let g ← g.withContext do
+    let target ← instantiateMVars (← g.getType)
+    let indices := (GV.Mem.Tactics.slicePositions target #[]).map (·.getArg! 2)
+    if indices.isEmpty then throwError "go_mem_bounded: no positions in the target"
+    let mut g := g
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      unless ← isProp d.type do continue
+      for (q, ty) in ← factClose.conjunctsOf d.toExpr d.type do
+        let .forallE _ dom body _ := ty | continue
+        unless dom.consumeMData.isConstOf ``Nat do continue
+        for k in indices do
+          let .forallE _ premise concl _ := body.instantiate1 k | continue
+          if premise.hasLooseBVars || concl.hasLooseBVars then continue
+          let bound ← mkFreshExprMVar premise
+          let closed ← try
+              let r ← Lean.Elab.Tactic.run bound.mvarId! (evalTactic (← `(tactic| go_mem_arith)))
+              pure r.isEmpty
+            catch _ => pure false
+          unless closed do continue
+          let (_, g') ← g.note `inst (mkApp2 q k bound) concl
+          g := g'
+    pure g
+  setGoals [g]
+  try
+    evalTactic (← `(tactic| omega))
+    setGoals rest
+  catch _ =>
+    saved.restore
+    throwError "go_mem_bounded: omega fails"
+
+/-! ### Values across frames -/
+
+-- A value of an earlier world read where a frame from it to a later world
+-- keeps it: read it in the later world, then close the goal there.
+elab "go_mem_unframe" : tactic => do
+  let g ← getMainGoal
+  let rest := (← getGoals).tail
+  let frames ← g.withContext do
+    (← getLCtx).decls.toList.filterMapM fun
+      | some d => do
+        let ty ← instantiateMVars d.type
+        return if ty.isAppOfArity ``Frame 4 then some d.userName else none
+      | none => return none
+  for f in frames do
+    let saved ← saveState
+    setGoals [g]
+    try
+      let fi := mkIdent f
+      evalTactic (← `(tactic| (
+        rw [← GV.Mem.Frame.heap_held $fi:ident]
+        -- The value, then that the position had a share and lies outside
+        -- the region.
+        first | go_mem_fact | go_mem_value | go_mem_arith
+        all_goals first
+          | with_reducible assumption
+          | go_mem_access
+          | go_mem_outside)))
+      if (← getGoals).isEmpty then setGoals rest; return
+    catch _ => pure ()
+    saved.restore
+  throwError "go_mem_unframe: no frame keeps this value"
+
+-- The closed positions `s.at e` a predicate `fun i => …` reads.
+def collectPositions (p : Lean.Expr) : MetaM (Array Lean.Expr) := do
+  let .lam _ _ b _ := p | return #[]
+  let mut out : Array Lean.Expr := #[]
+  for e in subterms b do
+    -- An element of a slice or a byte of a string.
+    let i := if e.isAppOfArity ``Slice.at 3 || e.isAppOfArity ``List.getD 4 then some (e.getArg! 2) else none
+    if let some i := i then
+      unless i.hasLooseBVars || out.contains i do out := out.push i
+  return out
+where
+  subterms (e : Lean.Expr) : Array Lean.Expr :=
+    let here := #[e]
+    match e with
+    | .app f a => here ++ subterms f ++ subterms a
+    | .lam _ t b _ | .forallE _ t b _ => here ++ subterms t ++ subterms b
+    | .mdata _ b => subterms b
+    | .letE _ t v b _ => here ++ subterms t ++ subterms v ++ subterms b
+    | .proj _ _ b => here ++ subterms b
+    | _ => here
+
+-- Read each value of the target in the earliest world whose frames keep it.
+partial def reframe (g : MVarId) (fuel : Nat) : TacticM MVarId := g.withContext do
+  if fuel == 0 then return g
+  let t ← instantiateMVars (← g.getType)
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let ty ← instantiateMVars d.type
+    unless ty.isAppOfArity ``Frame 4 do continue
+    let mut locs : Array Lean.Expr := #[]
+    for e in collectPositions.subterms t do
+      if e.isAppOfArity ``World.heap 2 && !e.hasLooseBVars && e.getArg! 0 == ty.getArg! 3 then
+        unless locs.contains (e.getArg! 1) do locs := locs.push (e.getArg! 1)
+    for l in locs do
+      let saved ← saveState
+      try
+        let p ← mkAppOptM ``Frame.heap_held #[none, none, none, none, some d.toExpr, some l]
+        let (xs, _, _) ← forallMetaTelescopeReducing (← inferType p)
+        if ← premises (xs.toList.map (·.mvarId!)) then
+          let r ← g.rewrite t (← instantiateMVars (mkAppN p xs)) (config := { transparency := .reducible })
+          return ← reframe (← g.replaceTargetEq r.eNew r.eqProof) (fuel - 1)
+      catch _ => pure ()
+      saved.restore
+  return g
+
+elab "go_mem_reframe" : tactic => do
+  let g ← getMainGoal
+  let rest := (← getGoals).tail
+  let g' ← reframe g 24
+  if g' == g then throwError "go_mem_reframe: no frame keeps a value of the target"
+  setGoals (g' :: rest)
+
+/-! ### Branch conditions -/
+
+-- A comparison `a = b` or `(a == b) = false`: whether it is positive, and
+-- its sides. Heap values are left to the frame steps.
+def comparison? (ty : Lean.Expr) : Option (Bool × Lean.Expr × Lean.Expr) := do
+  if ty.isAppOfArity ``Not 1 then
+    let eq := (ty.getArg! 0).consumeMData
+    guard (eq.isAppOfArity ``Eq 3 && (eq.find? (·.isConstOf ``World)).isNone)
+    return (false, (eq.getArg! 1).consumeMData, (eq.getArg! 2).consumeMData)
+  guard (ty.isAppOfArity ``Eq 3 && (ty.find? (·.isConstOf ``World)).isNone)
+  let (a, b) := ((ty.getArg! 1).consumeMData, (ty.getArg! 2).consumeMData)
+  if a.isAppOfArity ``BEq.beq 4 && b.isConstOf ``Bool.false then
+    return (false, a.getArg! 2, a.getArg! 3)
+  return (true, a, b)
+
+theorem beq_conflict [BEq α] [LawfulBEq α] {a b : α} (h : a = b) (no : (a == b) = false) : False :=
+  beq_eq_false_iff_ne.mp no h
+
+-- A proof of `False` from two comparisons of the same value.
+def conflict? (p tp q tq : Lean.Expr) : MetaM (Option Lean.Expr) := do
+  let some (pos, a, b) := comparison? tp | return none
+  let some (pos', a', b') := comparison? tq | return none
+  unless a == a' do return none
+  -- An equation against a comparison that failed, in either form.
+  let differ := fun (eq no ty : Lean.Expr) =>
+    if ty.isAppOfArity ``Not 1 then mkAppM' no #[eq] else mkAppM ``beq_conflict #[eq, no]
+  try
+    match pos, pos' with
+    | true, false => if b == b' then return some (← differ p q tq)
+    | false, true => if b == b' then return some (← differ q p tp)
+    | true, true =>
+      -- Two different literals.
+      if b == b' || b.hasFVar || b'.hasFVar then return none
+      let ne ← mkDecideProof (mkNot (← mkEq b b'))
+      return some (mkApp ne (← mkEqTrans (← mkEqSymm p) q))
+    | false, false => pure ()
+  catch _ => pure ()
+  return none
+
+-- Use the branch conditions: close a goal under two contradictory ones, and
+-- state the other side of a disjunction when they rule one side out.
+elab "go_mem_branches" : tactic => do
+  let rest := (← getGoals).tail
+  let mut g ← getMainGoal
+  let facts (g : MVarId) : MetaM (Array (Lean.Expr × Lean.Expr)) := g.withContext do
+    let mut out := #[]
+    for d in ← getLCtx do
+      unless d.isImplementationDetail do
+        if ← isProp d.type then out := out ++ (← conjuncts d.toExpr d.type)
+    return out
+  let refuted (g : MVarId) (side : Lean.Expr) (conds : Array (Lean.Expr × Lean.Expr)) :
+      MetaM (Option Lean.Expr) := g.withContext do
+    withLocalDeclD `side side fun h => do
+      for (p, ty) in conds do
+        if let some no ← conflict? h side p ty then return some (← mkLambdaFVars #[h] no)
+      return none
+  -- State a fact as it is and in the normal form of the target.
+  let state (g : MVarId) (p ty : Lean.Expr) : TacticM MVarId := do
+    let g := (← g.note `resolved p ty).2
+    let normal := (← g.note `resolved_normal p ty).2
+    let saved ← saveState
+    if let some [g'] ← runOn normal
+        (← `(tactic| go_mem_words at $(mkIdent `resolved_normal):ident)) then
+      return g'
+    saved.restore
+    return normal
+  let mut known : Array Lean.Expr := #[]
+  for _ in [0:3] do
+    let all ← facts g
+    let conds := all.filter fun (_, ty) => (comparison? ty).isSome
+    let mut changed := false
+    for (p, ty) in all do
+      if ty.isAppOfArity ``Or 2 && !known.contains ty then
+        let (a, b) := (ty.getArg! 0, ty.getArg! 1)
+        if let some no ← refuted g a conds then
+          let pr ← g.withContext do mkAppM ``Or.resolve_left #[p, no]
+          g ← state g pr b
+        else if let some no ← refuted g b conds then
+          let pr ← g.withContext do mkAppM ``Or.resolve_right #[p, no]
+          g ← state g pr a
+        else continue
+        known := known.push ty
+        changed := true
+      else if (comparison? ty).isSome then
+        if let some no ← refuted g ty conds then
+          g.withContext do g.assign (← mkFalseElim (← g.getType) (mkApp no p))
+          setGoals rest
+          return
+    unless changed do break
+  if known.isEmpty then throwError "go_mem_branches: the conditions decide nothing"
+  setGoals (g :: rest)
+
+-- Compare allocation identities: calls, stores and allocations only add
+-- objects.
+macro "go_mem_order" : tactic => `(tactic| (
+  try subst_vars
+  go_mem_held
+  try simp only [GV.Mem.Ref.new_id, GV.Mem.World.alloc_next, GV.Mem.World.write_next] at *
+  go_mem_arith))
+
+/-! ### Goals -/
+
+-- Replace a pointer by one that a fact states it equals, such as a result
+-- under `ensures result == p`.
+partial def unifyPointers (g : MVarId) (fuel : Nat) : TacticM MVarId := do
+  if fuel == 0 then return g
+  let facts ← g.withContext do
+    (← getLCtx).decls.toList.filterMapM fun
+      | some d => do
+        if d.isImplementationDetail then return none
+        let ty ← instantiateMVars d.type
+        if (ty.find? (·.isAppOf ``Ref.same)).isSome && (← isProp ty) then
+          return some (← conjuncts d.toExpr ty)
+        return none
+      | none => return none
+  for (h, ty) in facts.toArray.flatten do
+    unless ty.isAppOfArity ``Eq 3 && (ty.getArg! 2).isConstOf ``Bool.true do continue
+    let same := (ty.getArg! 1).consumeMData
+    unless same.isAppOfArity ``Ref.same 3 do continue
+    let (p, q) := (same.getArg! 1, same.getArg! 2)
+    if p == q || p.hasLooseBVars || q.hasLooseBVars then continue
+    let saved ← saveState
+    let found ← g.withContext do
+      let nonnil ← mkFreshExprSyntheticOpaqueMVar (mkOr
+        (← mkEq (← mkAppM ``Ref.nil #[p]) (mkConst ``Bool.false))
+        (← mkEq (← mkAppM ``Ref.nil #[q]) (mkConst ``Bool.false)))
+      unless ← closes nonnil.mvarId! (← `(tactic| first
+          | (left; first | with_reducible assumption | go_mem_fact)
+          | (right; first | with_reducible assumption | go_mem_fact))) do return none
+      let eq ← mkAppM ``Ref.eq_of_same #[h, nonnil]
+      if (q.find? (· == p)).isNone then return some eq
+      return some (← mkEqSymm eq)
+    if let some eq := found then
+      let (_, g') ← g.note `equal eq
+      let e := mkIdent `equal
+      if let some [g''] ← runOn g' (← `(tactic| simp only [$e:ident] at *)) then
+        return ← unifyPointers g'' (fuel - 1)
+    saved.restore
+  return g
+
+macro "go_mem_dict" : tactic => `(tactic| (
+  try subst_vars
+  try simp (disch := first | with_reducible assumption | go_mem_fact) only [GV.Mem.Dict.value_update,
+    GV.DictOf.get_update]
+  first
+    | done
+    | rfl
+    | (split <;> simp [*]; done)
+    -- The lookup in the map before the store decides the goal.
+    | (simp only [GV.Mem.Dict.get_value] at *
+       generalize List.find? _ _ = found at *
+       cases found <;> (simp at *; try assumption); done)))
+
+mutual
+-- Split a goal into its conjuncts, the cases of a disjunction and the
+-- cases of bound variables, and close each part with a directed step.
+-- Return the parts that stay open.
+partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
+  let t ← instantiateMVars (← g.getType)
+  let t := t.consumeMData
+  if t.isForall then
+    -- A location in a slice's region is one of its positions.
+    if t.bindingDomain!.consumeMData.isAppOfArity ``Slice.region 5 then
+      let (_, g') ← g.intro `inRegion
+      let (i, at_, nil, lo, hi) := (mkIdent `i, mkIdent `at_i, mkIdent `nonnil, mkIdent `lo, mkIdent `hi)
+      if let some [g''] ← runOn g' (← `(tactic| (
+          obtain ⟨$i, $at_, $nil, $lo, $hi⟩ := GV.Mem.Slice.region_exists $(mkIdent `inRegion)
+          subst $at_
+          clear $(mkIdent `inRegion)
+          try simp only [Int.toNat_natCast, Int.toNat_zero, Int.reduceToNat] at $lo:ident $hi:ident))) then
+        return ← closeParts g''
+      return ← closeParts g'
+    -- The same for the region of a pointer, and for each of several borrows.
+    if t.bindingDomain!.consumeMData.isAppOfArity ``Ref.region 3 then
+      let (_, g') ← g.intro `inRegion
+      let (j, at_, nil) := (mkIdent `slot, mkIdent `at_slot, mkIdent `nonnil)
+      if let some [g''] ← runOn g' (← `(tactic| (
+          obtain ⟨$j, $at_, $nil⟩ := GV.Mem.Ref.region_elim $(mkIdent `inRegion)
+          subst $at_
+          clear $(mkIdent `inRegion)))) then
+        return ← closeParts g''
+      return ← closeParts g'
+    if t.bindingDomain!.consumeMData.isAppOfArity ``Or 2 then
+      if let some gs ← runOn g (← `(tactic| refine Or.rec ?_ ?_)) then
+        return (← gs.mapM closeParts).flatten
+    let (h, g') ← g.intro t.bindingName!.eraseMacroScopes
+    -- A new fact in the same form as the program's hypotheses.
+    if ← g'.withContext do isProp (← h.getType) then
+      let g'' ← g'.rename h `fact
+      let saved ← saveState
+      let g3 ← match ← runOn g'' (← `(tactic| go_mem_words at $(mkIdent `fact):ident)) with
+        | some [g3] => pure g3
+        | _ => saved.restore; pure g''
+      -- The lengths a postcondition states, such as `r.size = n + 1`.
+      let rules ← g3.withContext do
+        (← getLCtx).decls.toList.filterMapM fun
+          | some d => do
+            if d.isImplementationDetail then return none
+            let ty ← instantiateMVars d.type
+            let isEq := ty.isAppOfArity ``Eq 3 && (ty.getArg! 1).isAppOfArity ``Slice.size 2
+            return if isEq && !(ty.getArg! 2).containsFVar d.fvarId then some (mkIdent d.userName) else none
+          | none => return none
+      let g3 ← if rules.isEmpty then pure g3 else do
+        let saved ← saveState
+        let rs : Array (TSyntax `Lean.Parser.Tactic.simpLemma) ← rules.toArray.mapM fun r => `(Lean.Parser.Tactic.simpLemma| $r:ident)
+        match ← runOn g3 (← `(tactic| simp only [$rs,*] at $(mkIdent `fact):ident)) with
+          | some [g4] => pure g4
+          | _ => saved.restore; pure g3
+      -- A range that starts at a position has no negative part.
+      let absurd_ ← g3.withContext do
+        let some d := (← getLCtx).findFromUserName? `fact | return false
+        return (← instantiateMVars d.type).isConstOf ``False
+      if absurd_ then
+        if ← closes g3 (← `(tactic| contradiction)) then return []
+      -- A bound `i < k + 1`: the positions below `k`, and `k` itself.
+      let saved ← saveState
+      let fact := mkIdent `fact
+      if let some gs ← runOn g3 (← `(tactic| (
+          refine (Nat.lt_add_one_iff_lt_or_eq.mp $fact).elim (fun $fact => ?_) (fun $fact => ?_)
+          rotate_left
+          subst $fact
+          rotate_right))) then
+        if gs.length == 2 then
+          let tag ← g3.getTag
+          for g' in gs do g'.setTag tag
+          return (← gs.mapM closeParts).flatten
+      saved.restore
+      return ← closeParts g3
+    return ← closeParts g'
+  if t.isAppOfArity ``And 2 then
+    match ← runOn g (← `(tactic| constructor)) with
+    | some gs => return (← gs.mapM closeParts).flatten
+    | none => return [g]
+  -- Two regions without a common location.
+  if t.isAppOfArity ``Sep 2 then
+    let g' ← g.change (← instantiateMVars (← unfoldDefinition t))
+    let (l, g') ← g'.intro `l
+    let (_, g') ← g'.intro `inFirst
+    let some [g'] ← runOn g' (← `(tactic| (intro inSecond; try dsimp only at *))) | return [g]
+    return if ← clash g' (.fvar l) 2 then [] else [g]
+  if t.isAppOfArity ``Exists 2 then
+    let p := t.getArg! 1
+    -- A witness: a position the goal reads, zero, or the witness of an
+    -- existential hypothesis.
+    let pos ← collectPositions p
+    for c in pos.push (mkNatLit 0) do
+      if let some gs ← witness g p c then return gs
+    let mut exists_ := #[]
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      unless ← isProp d.type do continue
+      for (q, ty) in ← factClose.conjunctsOf d.toExpr d.type do
+        if ty.isAppOfArity ``Exists 2 then exists_ := exists_.push (q, ty)
+    for (q, ty) in exists_ do
+      let saved ← saveState
+      let (_, g0) ← g.note `wit_fact q ty
+      let (wit, spec) := (mkIdent `wit, mkIdent `wit_spec)
+      if let some [g'] ← runOn g0 (← `(tactic| (
+          obtain ⟨$wit, $spec⟩ := $(mkIdent `wit_fact):ident
+          try go_mem_words at $spec:ident))) then
+        let w ← g'.withContext do return (← getLCtx).findFromUserName? `wit
+        if let some w := w then
+          if let some gs ← witness g' p w.toExpr then
+            if gs.isEmpty then return []
+      saved.restore
+    return [g]
+  -- The contents of a map after a store.
+  if (t.find? fun e => e.isAppOf ``Dict.value || e.isAppOf ``Dict.entries).isSome then
+    if ← closes g (← `(tactic| go_mem_dict)) then return []
+  if t.isAppOfArity ``Iff 2 then
+    match ← runOn g (← `(tactic| constructor)) with
+    | some gs => return (← gs.mapM closeParts).flatten
+    | none => return [g]
+  if t.isAppOfArity ``Or 2 then
+    for side in [← `(tactic| left), ← `(tactic| right)] do
+      let saved ← saveState
+      if let some [g'] ← runOn g side then
+        if (← closeParts g').isEmpty then return []
+      saved.restore
+    -- Neither side alone: the second under the negation of the first.
+    let saved ← saveState
+    let case_ := mkIdent `case
+    if let some [g'] ← runOn g (← `(tactic| (
+        refine (Classical.em _).elim Or.inl (fun $case_ => Or.inr ?_)
+        -- A word that equals a literal is that literal in every fact.
+        try simp only [Bool.not_eq_true, Bool.not_eq_false, Bool.and_eq_true, Bool.or_eq_true,
+          decide_eq_true_eq, beq_iff_eq] at $case_:ident
+        try subst $case_:ident))) then
+      let split ← saveState
+      if (← closeParts g').isEmpty then return []
+      split.restore
+      -- The case can settle a fact, such as `result == p` for a pointer.
+      if let some gs ← runOn g' (← `(tactic| go_mem_branches)) then
+        let gs ← gs.mapM (unifyPointers · 4)
+        if (← gs.mapM closeParts).flatten.isEmpty then return []
+    saved.restore
+    return [g]
+  -- The steps that can close a goal of this shape, cheap ones first.
+  let heap := (t.find? fun e => e.isAppOfArity ``World.heap 2).isSome
+  let reframed ← `(tactic| (
+    go_mem_reframe
+    first
+      | go_mem_fact
+      | go_mem_arith
+      | go_mem_bounded
+      | (go_mem_branches; first | go_mem_fact | go_mem_arith)))
+  if t.isAppOfArity ``Eq 3 && (t.getArg! 0).isAppOf ``MultisetOf && !(t.getArg! 1).isAppOf ``MultisetOf.of then
+    -- Sums, differences and intersections of the same multisets.
+    if ← closes g (← `(tactic| (
+        apply MultisetOf.same
+        intro a
+        simp only [MultisetOf.count_add, MultisetOf.count_sub, MultisetOf.count_inter]
+        omega))) then return []
+  if t.isAppOfArity ``Eq 3 && (t.getArg! 1).isAppOf ``MultisetOf.of then
+    return ← if ← multisets g t then pure [] else pure [g]
+  let field := (t.find? fun e =>
+    e.isAppOfArity ``World.heap 2 && (e.getArg! 1).isAppOfArity ``Ref.at 3).isSome
+  -- Equal or different words, through the bounds on their signed values.
+  let signed ← if t.isAppOfArity ``Eq 3 && (t.getArg! 0).isAppOf ``BitVec
+    then pure [← `(tactic| go_mem_signed)]
+    else if t.isAppOfArity ``Not 1 && (t.getArg! 0).consumeMData.isAppOfArity ``Eq 3 &&
+        ((t.getArg! 0).consumeMData.getArg! 0).isAppOf ``BitVec then
+      pure [← `(tactic| (refine fun h => absurd (congrArg BitVec.toInt h) ?_; go_mem_signed))]
+    else pure []
+  let steps ← if (permission? t).isSome then
+      pure [← `(tactic| with_reducible assumption), ← `(tactic| go_mem_access),
+        ← `(tactic| go_mem_fact)]
+    -- A field of an object: calls keep it unless they write the object.
+    else if field then
+      pure [← `(tactic| with_reducible assumption), ← `(tactic| go_mem_fact), reframed,
+        ← `(tactic| go_mem_arith), ← `(tactic| go_mem_value), ← `(tactic| go_mem_bounded),
+        ← `(tactic| go_mem_unframe)]
+    else if heap && t.isAppOfArity ``Eq 3 then
+      pure [← `(tactic| with_reducible assumption), ← `(tactic| go_mem_fact),
+        ← `(tactic| go_mem_value), ← `(tactic| go_mem_unframe), ← `(tactic| go_mem_bounded), reframed]
+    else if heap then
+      pure [← `(tactic| with_reducible assumption), ← `(tactic| go_mem_fact),
+        ← `(tactic| go_mem_arith), ← `(tactic| go_mem_bounded), ← `(tactic| go_mem_unframe), ← `(tactic| go_mem_value),
+        reframed,
+        -- A property of an element that a store to another position kept.
+        ← `(tactic| (subst_vars; go_mem_heap; first | go_mem_fact | go_mem_bounded | go_mem_arith))]
+    else
+      pure [← `(tactic| with_reducible assumption), ← `(tactic| go_mem_arith),
+        ← `(tactic| go_mem_fact), ← `(tactic| go_mem_side),
+        ← `(tactic| (apply GV.Automation.eqWordOfToInt <;> go_mem_arith)),
+        ← `(tactic| go_mem_value), ← `(tactic| go_mem_bounded),
+        ← `(tactic| (go_mem_held; go_mem_arith)),
+        ← `(tactic| with_reducible exact GV.Mem.Ref.same_self _),
+        -- A new object differs from every earlier one.
+        ← `(tactic| (
+          with_reducible apply GV.Mem.Ref.same_of_id_ne
+          · go_mem_order
+          · first
+            | exact Or.inl (GV.Mem.Ref.new_nil _)
+            | exact Or.inr (GV.Mem.Ref.new_nil _)
+            | (left; go_mem_fact)
+            | (right; go_mem_fact))),
+        -- Words that do not wrap around, such as `n - i` below a loop bound.
+        ← `(tactic| go_mem_signed)]
+  for tac in steps ++ signed do
+    if ← closes g tac then return []
+  -- Objects behind pointers, which may be new or shared by two pointers.
+  let memory := (t.find? fun e => e.isConstOf ``World.heap || e.isConstOf ``World.own ||
+    e.isConstOf ``World.full || e.isConstOf ``Sep || e.isConstOf ``World.next || e.isConstOf ``Ref.id).isSome
+  -- A goal about results of calls can depend on a new object too.
+  let object ← (← getLCtx).decls.toList.anyM fun d? => do
+    let some d := d? | return false
+    return !d.isImplementationDetail && ((← instantiateMVars d.type).find? (·.isAppOf ``Ref.new)).isSome
+  if memory || object then
+    if ← closes g (← `(tactic| go_mem_alias)) then return []
+  return [g]
+
+-- Close an equation of two multisets `of l = of m`: the same sequence, two
+-- elements exchanged, or one of these after a fact about `l` or `m`.
+partial def multisets (g : MVarId) (t : Lean.Expr) (fuel : Nat := 2) : TacticM Bool := g.withContext do
+  let norm ← `(tactic| try simp (config := { contextual := true }) (disch := omega) only [GV.Mem.Slice.contents_eq, GV.Mem.Slice.eq_contents,
+    GV.Mem.Slice.getElem?_contents, GV.Mem.Slice.length_contents, GV.nth_set, GV.nth_append,
+    GV.nth_cons, GV.nth_nil, GV.nth_take, GV.nth_drop, List.length_set, List.length_append,
+    List.length_cons, List.length_nil, List.length_take, List.length_drop, if_pos, if_true, Option.some.injEq])
+  let all (gs : List MVarId) : TacticM Bool := do
+    for g in gs do
+      if ← g.isAssigned then continue
+      let some gs ← runOn g norm | return false
+      for g in gs do
+        unless (← closeParts g).isEmpty do return false
+    return true
+  let saved ← saveState
+  try if ← all (← g.apply (← mkConstWithFreshMVarLevels ``congrArg)) then return true
+  catch _ => pure ()
+  saved.restore
+  let mut positions := #[]
+  -- The positions that the program stores to.
+  for d in ← getLCtx do
+    let ty ← instantiateMVars d.type
+    unless ty.isAppOfArity ``Eq 3 && (ty.getArg! 0).isConstOf ``World do continue
+    for e in collectPositions.subterms (ty.getArg! 1) do
+      if e.isAppOfArity ``World.write 3 && (e.getArg! 1).isAppOfArity ``Slice.at 3 then
+        let i := (e.getArg! 1).getArg! 2
+        unless positions.contains i do positions := positions.push i
+  for i in positions do
+    for j in positions do
+      try
+        let lemma := mkConst ``MultisetOf.of_eq_swap
+        let (args, _, _) ← forallMetaTelescopeReducing (← inferType lemma) (some 5)
+        args[3]!.mvarId!.assign i
+        args[4]!.mvarId!.assign j
+        if ← all (← g.apply (mkAppN lemma args)) then return true
+      catch _ => pure ()
+      saved.restore
+  if fuel == 0 then return false
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    unless ← isProp d.type do continue
+    for (h, ty) in ← factClose.conjunctsOf d.toExpr d.type do
+      unless ty.isAppOfArity ``Eq 3 && (ty.getArg! 1).isAppOf ``MultisetOf.of do continue
+      unless ← withReducible (isDefEq (ty.getArg! 2) (t.getArg! 2)) do continue
+      let rest ← mkEq (t.getArg! 1) (ty.getArg! 1)
+      let m ← mkFreshExprSyntheticOpaqueMVar rest
+      if ← multisets m.mvarId! rest (fuel - 1) then
+        g.assign (← mkEqTrans m h)
+        return true
+      saved.restore
+  return false
+
+-- Close `∃ i, p i` with the witness `c`: the parts of `p c` that stay open,
+-- or none if any does.
+partial def witness (g : MVarId) (p c : Lean.Expr) : TacticM (Option (List MVarId)) := do
+  let saved ← saveState
+  try
+    let m ← g.withContext do
+      let m ← mkFreshExprSyntheticOpaqueMVar (p.beta #[c])
+      g.assign (← mkAppOptM ``Exists.intro #[none, some p, some c, some m])
+      pure m
+    if (← closeParts m.mvarId!).isEmpty then return some []
+  catch _ => pure ()
+  saved.restore
+  return none
+end
+
+-- Substitute the first definition `e = x` of the context, if any.
+def substDef (g : MVarId) : MetaM (Option MVarId) := g.withContext do
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let ty ← instantiateMVars d.type
+    unless ty.isAppOfArity ``Eq 3 do continue
+    if (ty.getArg! 0).isConstOf ``World then continue
+    -- `e = x` or `x = e` for a variable `x` that `e` does not mention.
+    let (lhs, rhs) := ((ty.getArg! 1).consumeMData, (ty.getArg! 2).consumeMData)
+    let pick : Option (FVarId × Bool) := match rhs, lhs with
+      | .fvar x, _ => some (x, true)
+      | _, .fvar x => some (x, false)
+      | _, _ => none
+    let some (x, symm) := pick | continue
+    if (if symm then lhs else rhs).containsFVar x then continue
+    try return some (← substCore g d.fvarId (symm := symm)).2
+    catch _ => pure ()
+  return none
+
+-- Substitute value definitions `e = x`, such as a counter step, but keep
+-- worlds folded: their definitions are long chains of writes.
+elab "go_mem_defs" : tactic => do
+  let rest := (← getGoals).tail
+  let mut g ← getMainGoal
+  -- A substitution replaces the hypotheses that depend on it, so look the
+  -- next definition up in the new context.
+  let mut next := some g
+  while next.isSome do
+    next ← substDef g
+    if let some g' := next then g := g'
+  setGoals (g :: rest)
+
+-- The parts `closeParts` leaves, tried again with the facts the branch
+-- conditions decide. An infinite loop has no exit to prove anything about.
+def closeAll (g : MVarId) : TacticM (List MVarId) := do
+  let vacuous ← g.withContext do
+    (← getLCtx).anyM fun d => do
+      let ty ← instantiateMVars d.type
+      return ty.isAppOfArity ``Eq 3 && (ty.getArg! 1).isConstOf ``Bool.true &&
+        (ty.getArg! 2).isConstOf ``Bool.false
+  if vacuous then
+    if ← closes g (← `(tactic| contradiction)) then return []
+  let parts ← closeParts (← unifyPointers g 4)
+  let parts ← parts.mapM fun part => do
+    let saved ← saveState
+    if let some gs ← runOn part (← `(tactic| go_mem_branches)) then
+      -- A condition can also decide that two pointers are equal.
+      let gs ← gs.mapM (unifyPointers · 4)
+      if (← gs.mapM closeParts).flatten.isEmpty then return []
+    saved.restore
+    return [part]
+  return parts.flatten
+
+-- `go_mem_close` closes the main goal or leaves it unchanged.
+elab "go_mem_close" : tactic => do
+  let saved ← saveState
+  let rest := (← getGoals).tail
+  evalTactic (← `(tactic| try go_mem_defs))
+  evalTactic (← `(tactic| try go_mem_words))
+  if (← getGoals).length == rest.length then return
+  -- Many conditions need no facts about memory.
+  if ← closes (← getMainGoal) (← `(tactic| first | go_mem_fact | go_mem_arith)) then
+    setGoals rest
+    return
+  let g ← getMainGoal
+  if (← closeAll g).isEmpty then
+    setGoals rest
+  else
+    saved.restore
+    throwError "go_mem_close: a part of the goal stays open"
+
+-- `go_mem_step` closes the parts of the main goal it can and leaves the
+-- others as goals.
+elab "go_mem_step" : tactic => do
+  let rest := (← getGoals).tail
+  evalTactic (← `(tactic| try go_mem_defs))
+  evalTactic (← `(tactic| try go_mem_words))
+  if (← getGoals).length == rest.length then return
+  -- Many conditions need no facts about memory.
+  if ← closes (← getMainGoal) (← `(tactic| first | go_mem_fact | go_mem_arith)) then
+    setGoals rest
+    return
+  let g ← getMainGoal
+  let open_ ← closeAll g
+  setGoals (open_ ++ rest)
+
+-- The automatic proof: state the conditions and close each with directed
+-- steps.
+macro "go_mem_auto " prog:term : tactic => `(tactic| (
+  go_mem_vcs $prog
+  all_goals go_mem_close))
+
+end GV.Mem.Close
+
+end
+
+section
+open GV GV.Mem
+set_option linter.unusedVariables false
+set_option maxHeartbeats 800000
+namespace SampleT1
+
+namespace Swap
+structure Vars where
+  «p» : Ref (BitVec 64)
+  «q» : Ref (BitVec 64)
+
+def program : Program (Prod (Ref (BitVec 64)) (Prod (Ref (BitVec 64)) Unit)) Unit := {
+  spec := {
+    keeps := fun world («p», «q», ()) => (Access.write (Ref.region «p»)).both (.write (Ref.region «q»))
+    pre := fun world («p», «q», ()) => both (.pure (!p.nil)) (.pure (!q.nil))
+    post := fun world («p», «q», ()) _ finalWorld =>
+      both (.bind (loadField (BitVec 64) finalWorld p 0) fun x => .bind (loadField (BitVec 64) world q 0) fun y => .pure (x == y))
+        (.bind (loadField (BitVec 64) finalWorld q 0) fun x => .bind (loadField (BitVec 64) world p 0) fun y => .pure (x == y)) }
+  Vars := Vars
+  vars := fun («p», «q», ()) => { «p» := «p», «q» := «q» }
+  body := fun _ _ =>
+    .seq (.bind (fun w s => loadField (BitVec 64) w s.q 0) fun «$t1» =>
+      .bind (fun w s => loadField (BitVec 64) w s.p 0) fun «$t2» =>
+      .seq (.store (fun _ s => s.p.slot 0) (fun _ _ => .pure (Mem.enc «$t1»)))
+        (.store (fun _ s => s.q.slot 0) (fun _ _ => .pure (Mem.enc «$t2»))))
+      (.ret fun _ _ => .pure ())
+  argNames := ["p", "q"]
+}
+theorem verified : TotalCorrect program := by
+  go_mem_auto program
+end Swap
+
+namespace Pick
+structure Vars where
+  «b» : Bool
+  «n» : BitVec 64
+  «i» : BitVec 64
+
+def program : Program (Prod Bool Unit) (BitVec 64) where
+  spec := {
+    pre := fun _ _ => .pure true
+    post := fun _ («b», ()) r _ => .bind (.pure b) fun b => .pure (r == if b then 2#64 else 1#64) }
+  Vars := Vars
+  vars := fun («b», ()) => { «b» := «b», «n» := BitVec.ofNat 64 0, «i» := BitVec.ofNat 64 0 }
+  body := fun _ _ =>
+    .seq (.set (fun _ s => .pure (BitVec.ofNat 64 1)) fun s «n» => { s with «n» := «n» }) <|
+    .seq (.branch (fun _ s => .pure s.b) (.set (fun _ s => .pure (BitVec.ofNat 64 2)) fun s «n» => { s with «n» := «n» }) .skip) <|
+    .seq (.set (fun _ s => .pure (BitVec.ofNat 64 0)) fun s «i» => { s with «i» := «i» }) <|
+    .seq (.loop (fun _ s => .pure (decide (s.i.toInt < 3)))
+        (fun _ s => .pure (decide (0 ≤ s.i.toInt ∧ s.i.toInt ≤ 3))) (fun _ _ => .none)
+        (fun _ s => .pure (3 - s.i.toInt)) .skip
+        (.set (fun _ s => .pure (s.i + BitVec.ofNat 64 1)) fun s «i» => { s with «i» := «i» })) <|
+    .ret fun _ s => .pure s.n
+  argNames := ["b"]
+theorem verified : TotalCorrect program := by
+  go_mem_auto program
+end Pick
+
+end SampleT1
+end
+
+section
+open GV GV.Mem
+set_option linter.unusedVariables false
+set_option maxHeartbeats 800000
+namespace SampleT2
+
+namespace Push
+abbrev I := BitVec 64
+structure Vars where
+  «xs» : Slice I
+  «x» : I
+@[go_helpers] def spec : Contract (Prod (Slice I) (Prod I Unit)) (Slice I) := {
+    takes := fun world («xs», «x», ()) => Access.write (Slice.region «xs» 0 (word (Slice.capacity «xs»)).toInt)
+    gives := fun world («xs», «x», ()) result finalWorld => Access.write (Slice.region result 0 (word (Slice.capacity result)).toInt)
+    pre := fun world («xs», «x», ()) => .pure (decide ((word xs.size).toInt < (BitVec.ofNat 64 1024).toInt))
+    post := fun world («xs», «x», ()) result finalWorld =>
+      both (.pure (word result.size == word xs.size + BitVec.ofNat 64 1))
+       (both (.bind (read finalWorld result (word xs.size).toInt) fun v => .pure (v == x))
+         (indices true (word xs.size).toInt fun i => .bind (read finalWorld result i.toInt) fun a => .bind (read world xs i.toInt) fun b => .pure (a == b))) }
+def program : Program (Prod (Slice I) (Prod I Unit)) (Slice I) := {
+  spec := spec
+  Vars := Vars
+  vars := fun («xs», «x», ()) => { «xs» := «xs», «x» := «x» }
+  body := fun _ _ =>
+    .bind (fun _ s => .pure s.xs) fun «$appended» => .bind (fun _ s => .pure s.x) fun «$element» =>
+     appendCmd 16 134217728 (BitVec.ofNat 64 0) «$appended» «$element» fun «$grown» => .ret fun _ _ => .pure «$grown»
+  argNames := ["xs", "x"]
+}
+theorem verified : TotalCorrect program := by
+  go_mem_auto program
+end Push
+
+end SampleT2
+end
+
+section
+open GV GV.Mem
+set_option linter.unusedVariables false
+set_option maxHeartbeats 800000
+namespace SampleT3
+
+namespace Step
+abbrev I := BitVec 64
+abbrev Obj := Prod I (Prod I Unit)
+structure Vars where
+  «c» : Ref Obj
+def program : Program (Prod (Ref Obj) Unit) Bool := {
+  spec := {
+    keeps := fun world («c», ()) => Access.write (Ref.region «c»)
+    pre := fun world («c», ()) => .pure (!c.nil)
+    post := fun world («c», ()) result finalWorld =>
+      both (.bind (loadField I world c 0) fun n => .bind (loadField I finalWorld c 1) fun l => .pure (result == decide (n.toInt < l.toInt)))
+       (both (.bind (loadField I world c 1) fun n => .bind (loadField I finalWorld c 1) fun l => .pure (l == n))
+        (either (.pure (!result)) (.bind (loadField I world c 0) fun n => .bind (loadField I finalWorld c 0) fun l => .pure (l == n + BitVec.ofNat 64 1)))) }
+  Vars := Vars
+  vars := fun («c», ()) => { «c» := «c» }
+  body := fun _ _ =>
+    .seq (.branch (fun w s => .bind (loadField I w s.c 0) fun a => .bind (loadField I w s.c 1) fun b => .pure (decide (b.toInt ≤ a.toInt)))
+       (.ret fun _ _ => .pure false) .skip) <|
+    .seq (.bind (fun w s => .bind (loadField I w s.c 0) fun a => .pure (a + BitVec.ofNat 64 1)) fun «$v» => .store (fun _ s => s.c.slot 0) (fun _ _ => .pure (Mem.enc «$v»))) <|
+    .ret fun _ _ => .pure true
+  argNames := ["c"]
+}
+theorem verified : TotalCorrect program := by
+  go_mem_auto program
+end Step
+
+namespace IdOrNew
+abbrev I := BitVec 64
+structure Vars where
+  «this» : Ref I
+  «res» : Ref I
+@[go_helpers] def spec : Contract (Prod (Ref I) Unit) (Ref I) := {
+    takes := fun world («this», ()) => Access.write (Ref.region «this»)
+    gives := fun world («this», ()) res finalWorld => Access.write (Ref.region res)
+    pre := fun world («this», ()) => .pure true
+    post := fun world («this», ()) res finalWorld => .pure (!res.nil) }
+def program : Program (Prod (Ref I) Unit) (Ref I) := {
+  spec := spec
+  Vars := Vars
+  vars := fun («this», ()) => { «this» := «this», «res» := default }
+  body := fun _ _ =>
+    .seq (.branch (fun w s => .pure s.this.nil)
+       (.alloc (fun _ _ _ => Mem.enc (BitVec.ofNat 64 0)) fun «$obj» => .set (fun _ _ => .pure (Ref.new I «$obj»)) fun s «res» => { s with «res» := «res» })
+       (.set (fun _ s => .pure s.this) fun s «res» => { s with «res» := «res» })) <|
+    .ret fun _ s => .pure s.res
+  argNames := ["this"]
+}
+theorem verified : TotalCorrect program := by
+  go_mem_auto program
+
+-- r := p.idOrNew(); *r = 5; return *r  with p nil, and *k kept
+structure CVars where
+  «k» : Ref I
+  «q» : Ref I
+def client : Program (Prod (Ref I) Unit) I := {
+  spec := {
+    keeps := fun world («k», ()) => Access.write (Ref.region «k»)
+    pre := fun world («k», ()) => .pure (!k.nil)
+    post := fun world («k», ()) res finalWorld => .bind (loadField I world k 0) fun a => .bind (loadField I finalWorld k 0) fun b => .pure (a == b && res == 5#64)  }
+  Vars := CVars
+  vars := fun («k», ()) => { «k» := «k», «q» := default }
+  body := fun _ _ =>
+    .seq (.call 0 spec (fun _ s => .pure ((default : Ref I), ())) fun «$r» => .set (fun _ _ => .pure «$r») fun s «q» => {s with «q» := «q»}) <|
+    .seq (.bind (fun w s => .pure (BitVec.ofNat 64 5)) fun «$v» => .store (fun _ s => s.q.slot 0) (fun _ _ => .pure (Mem.enc «$v»))) <|
+    .ret fun w s => loadField I w s.q 0
+  argNames := ["k"]
+  helperNames := ["idOrNew"]
+  deps := fun o => Meets o 0 spec
+}
+theorem verified' : TotalCorrect client := by
+  go_mem_auto client
+end IdOrNew
+
+end SampleT3
+end
+
+section
+open GV GV.Mem
+set_option linter.unusedVariables false
+set_option maxHeartbeats 800000
+namespace SampleT4
+
+namespace Collect
+abbrev I := BitVec 64
+structure Vars where
+  «xs» : Slice I
+  «buf» : Slice I
+  «x» : I
+  «loop1_index» : Nat
+@[go_helpers] def «def.same» (w1 w2 : World) (a b : Slice I) (n : Int) : Expr Bool :=
+  indices true n fun i => .bind (read w1 a i.toInt) fun a => .bind (read w2 b i.toInt) fun b => .pure (a == b)
+def program : Program (Prod (Slice I) Unit) (Slice I) := {
+  spec := {
+    keeps := fun world («xs», ()) => Access.read (Slice.region «xs» 0 (word (Slice.size «xs»)).toInt)
+    gives := fun world («xs», ()) result finalWorld => Access.write (Slice.region result 0 (word (Slice.capacity result)).toInt)
+    pre := fun world («xs», ()) => .pure (decide ((word xs.size).toInt ≤ (BitVec.ofNat 64 1024).toInt))
+    post := fun world («xs», ()) result finalWorld =>
+      both (.pure (word result.size == word xs.size)) («def.same» finalWorld world result xs (word xs.size).toInt) }
+  Vars := Vars
+  vars := fun («xs», ()) => { «xs» := «xs», «buf» := default, «x» := BitVec.ofNat 64 0, «loop1_index» := 0 }
+  body := fun initialWorld («xs», ()) =>
+    .seq (.alloc (fun w _ => zeros I (BitVec.ofNat 64 0) w) fun «$obj» => .bind (fun _ _ => freshSlice I «$obj» 134217728 (BitVec.ofNat 64 0).toInt (BitVec.ofNat 64 0).toInt) fun «$new» =>
+      .set (fun _ _ => .pure «$new») fun s «buf» => { s with «buf» := «buf» }) <|
+    .seq (.bind (fun _ s => .pure s.xs) fun «$range» =>
+      .seq (.set (fun _ _ => .pure 0) fun s «loop1_index» => { s with «loop1_index» := «loop1_index» }) <|
+      .range «$range».size (·.«loop1_index») (fun s => { s with «loop1_index» := s.«loop1_index» + 1 })
+        (fun world s => both (.pure (word s.buf.size == word s.loop1_index)) («def.same» world world s.buf s.xs (word s.buf.size).toInt))
+        (fun world s => Access.write (Slice.region s.buf 0 (word (Slice.capacity s.buf)).toInt))
+        (.seq (.set (fun world s => read world «$range» (word s.loop1_index).toInt) fun s «x» => { s with «x» := «x» }) <|
+          .bind (fun _ s => .pure s.buf) fun «$appended» => .bind (fun _ s => .pure s.x) fun «$element» =>
+          appendCmd 16 134217728 (BitVec.ofNat 64 0) «$appended» «$element» fun «$grown» =>
+           .set (fun _ _ => .pure «$grown») fun s «buf» => { s with «buf» := «buf» })) <|
+    .ret fun _ s => .pure s.buf
+  argNames := ["xs"]
+}
+theorem verified : TotalCorrect program := by
+  go_mem_auto program
+end Collect
+
+end SampleT4
+end
