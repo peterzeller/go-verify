@@ -799,6 +799,10 @@ elab "go_has_store" : tactic => liftMetaTactic1 fun g => do
 
 end GV
 
+-- Searches that failed on the goal that is being closed. A lookup only skips
+-- an attempt, so it cannot affect what is proved.
+initialize GV.Mem.failedSearches : IO.Ref (Std.HashSet UInt64) ← IO.mkRef {}
+
 -- The evaluation lemmas of `go_mem_words`, built once at import instead of
 -- on every call. Registered here because a simp set must come from an
 -- imported module.

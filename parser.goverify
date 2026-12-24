@@ -74,6 +74,7 @@ func (p *parser) pop() lexeme spec safety {
     requires 0 <= p.at && p.at < len(p.toks) - 1
     requires p.toks[p.at].text != ""
     unreachable fail
+    ensures p.toks == old(p.toks)
 }
 
 func (p *parser) eat(s string) bool spec safety {
@@ -83,6 +84,7 @@ func (p *parser) eat(s string) bool spec safety {
     borrows write(p) && read(p.toks)
     requires validCursor(p)
     requires s != ""
+    ensures p.toks == old(p.toks)
 }
 
 func (p *parser) want(s string) spec safety {

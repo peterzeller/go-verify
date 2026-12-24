@@ -71,7 +71,7 @@ instance [Codec α] [Slots α] [Fields α] : Codec (Ref α) where
     let i ← nextWord
     let nil : Bool ← Codec.read
     unless nil do register i (Slots.pack (α := α) (← Codec.read)).toArray
-    return ⟨i,nil⟩
+    return if nil then default else Ref.new α i
   -- Go identifies only the caller's objects, so nil and new ones report 0.
   write out p := (if p.nil || out.input.next ≤ p.id then 0 else p.id) :: p.nil.toNat ::
     (if p.nil then [] else
