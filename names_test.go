@@ -61,5 +61,5 @@ func TestNamedProofs(t *testing.T) {
 	if d.status != unproved {
 		t.Fatalf("expected an unproved bounds check: %+v", d)
 	}
-	containsAll(t, d.text, "world : World", "xs : Slice", "⊢ 0 < xs.size")
+	containsAll(t, d.text, "a part of return.safe stays open", "⊢ 0 < xs.size")
 }
