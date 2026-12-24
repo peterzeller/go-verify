@@ -19,7 +19,7 @@ func client() {}
 
 func (this *Point) idOrNew() (res *Point) {
     borrows write(this)
-    returns write(res)
+    ensures write(res)
     ensures res != nil
 }
 

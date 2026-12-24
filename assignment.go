@@ -59,7 +59,7 @@ func (v *valueBuilder) target(lhs ast.Expr, seq *steps) destination {
 		}
 		obj := v.info.ObjectOf(x)
 		if v.info.Defs[x] != nil {
-			checkDataType(obj.Type(), v.position(x), true)
+			checkResultType(obj.Type(), v.position(x))
 			v.declareObject(obj)
 		} else if _, ok := v.vars[obj]; !ok {
 			v.reject(x, "expected local destination")

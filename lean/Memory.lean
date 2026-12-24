@@ -3986,6 +3986,27 @@ def differ (g : MVarId) : TacticM Bool := g.withContext do
         saved.restore
   return false
 
+-- The first `if a = b then …` in `t` that compares two locations, or two
+-- positions of one slice.
+def sameLocation? (t : Lean.Expr) (ty := ``Loc) : Option Lean.Expr :=
+  t.find? fun e => e.isAppOfArity ``ite 5 && !e.hasLooseBVars &&
+    (e.getArg! 1).isAppOfArity ``Eq 3 && ((e.getArg! 1).getArg! 0).isConstOf ty
+
+-- A read after a write to a location in a separate region: the read sees
+-- the earlier value.
+def readApart (g : MVarId) : TacticM (Option MVarId) := g.withContext do
+  let some e := sameLocation? (← instantiateMVars (← g.getType)) | return none
+  let saved ← saveState
+  let no ← mkFreshExprSyntheticOpaqueMVar (mkNot (e.getArg! 1))
+  if ← differ no.mvarId! then
+    let g' := (← g.note `apart_ (← instantiateMVars no)).2
+    if let some [g'] ← runOn g' (← `(tactic| simp only [if_neg $(mkIdent `apart_)])) then
+      return some (← g'.withContext do
+        let some d := (← getLCtx).findFromUserName? `apart_ | return g'
+        g'.clear d.fvarId)
+  saved.restore
+  return none
+
 -- Facts about one location that can't all hold: the context says that the
 -- location lies in several regions. Close the goal `False`.
 partial def clash (g : MVarId) (l : Lean.Expr) (fuel : Nat) : TacticM Bool := g.withContext do
@@ -4012,14 +4033,27 @@ partial def clash (g : MVarId) (l : Lean.Expr) (fuel : Nat) : TacticM Bool := g.
     let ty ← instantiateMVars d.type
     unless (ty.find? (·.isConstOf ``Sep)).isSome && (← isProp ty) do continue
     for (h, ty) in ← conjuncts d.toExpr ty do
-      for (r, pos) in known.map (·.2) |>.flatMap fun r => #[(r, true), (r, false)] do
+      for (held, r, pos) in known.flatMap fun (d, r) => #[(d, r, true), (d, r, false)] do
         let saved ← saveState
         try
           let (xs, _, body) ← forallMetaTelescope ty
           unless body.isAppOfArity ``Sep 2 do throwError "sep"
-          unless ← withReducible (isDefEq (body.getArg! (if pos then 0 else 1)) r) do throwError "sep"
+          let side := body.getArg! (if pos then 0 else 1)
+          -- The same region, or a larger one of the same slice.
+          let mut wider := #[]
+          unless ← withReducible (isDefEq side r) do
+            let side := (← instantiateMVars side).eta
+            unless side.isAppOfArity ``Slice.region 4 && r.isAppOfArity ``Slice.region 4 do throwError "sep"
+            unless ← withReducible (isDefEq (side.getArg! 1) (r.getArg! 1)) do throwError "sep"
+            let mono ← mkAppOptM ``Slice.region_mono
+              #[none, none, none, none, some (side.getArg! 2), some (side.getArg! 3), none, some held.toExpr]
+            let (bounds, _, _) ← forallMetaTelescope (← inferType mono)
+            for m in bounds do
+              unless ← closes m.mvarId! (← `(tactic| first | omega | go_mem_arith)) do throwError "sep"
+            wider := #[mkAppN mono bounds]
           let a ← mkFreshExprSyntheticOpaqueMVar (mkApp (body.getArg! 0) l).headBeta
           let b ← mkFreshExprSyntheticOpaqueMVar (mkApp (body.getArg! 1) l).headBeta
+          if let some p := wider[0]? then (if pos then a else b).mvarId!.assign p
           let mut ok := true
           for m in #[a, b] ++ xs do
             if ← m.mvarId!.isAssigned then continue
@@ -4081,6 +4115,15 @@ elab_rules : tactic
     unless t.isAppOfArity ``Not 1 do throwError "go_mem_outside: not a negation"
     let s := (t.getArg! 0).consumeMData.headBeta
     if s.isConstOf ``False then g.assign (mkConst ``not_false); setGoals rest; return
+    -- A position of the slice that the region belongs to: compare numbers.
+    if s.isAppOfArity ``Slice.region 5 && s.appArg!.isAppOfArity ``Slice.at 3 && s.getArg! 1 == s.appArg!.getArg! 1 then
+      if ← closes g (← `(tactic| (
+          intro inside
+          have inside := (GV.Mem.Slice.region_at_iff.mp inside).2
+          first | omega | go_mem_arith))) then
+        setGoals rest
+        return
+      throwError "go_mem_outside: the position may lie in the region"
     -- The location is the argument of a region, also below `∨`.
     let l? ← g.withContext do
       let some r := s.find? fun e => e.isAppOfArity ``Slice.region 5 || e.isAppOfArity ``Ref.region 3 ||
@@ -4975,23 +5018,11 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
     return [g]
   -- A read after a write: the positions decide whether they are the same, or
   -- the permissions keep them apart.
-  let choice := fun (ty : Name) => t.find? fun e => e.isAppOfArity ``ite 5 && !e.hasLooseBVars &&
-    (e.getArg! 1).isAppOfArity ``Eq 3 && ((e.getArg! 1).getArg! 0).isConstOf ty
-  if (choice ``Nat).isSome then
+  if (sameLocation? t ``Nat).isSome then
     if let some [g'] ← runOn g (← `(tactic|
         simp (disch := omega) only [if_pos, if_neg, GV.Mem.Mem.dec_enc])) then
       return ← closeParts g'
-  if let some e := choice ``Loc then
-    let saved ← saveState
-    let no ← mkFreshExprSyntheticOpaqueMVar (mkNot (e.getArg! 1))
-    if ← differ no.mvarId! then
-      let g' := (← g.note `apart_ (← instantiateMVars no)).2
-      if let some [g'] ← runOn g' (← `(tactic|
-          simp only [if_neg $(mkIdent `apart_)])) then
-        return ← closeParts (← g'.withContext do
-          let some d := (← getLCtx).findFromUserName? `apart_ | return g'
-          g'.clear d.fvarId)
-    saved.restore
+  if let some g' ← readApart g then return ← closeParts g'
   match ← bytesOf t #[] with
   | some #[_] => if ← closes g (← `(tactic| go_mem_byte)) then return []
   | some #[_, _] =>
@@ -5238,6 +5269,27 @@ def openGrant? (g : MVarId) : MetaM (Option Lean.Expr) := g.withContext do
       unless known.contains c || known.contains (mkNot c) || c.isAppOfArity ``And 2 do return some c
   return none
 
+-- Close an equation between two values that are read in different worlds:
+-- follow each back to the earliest world that has it. This looks at the goal
+-- alone, unlike `go_mem_rebase`.
+def followed (g : MVarId) : TacticM Bool := do
+  let reads (t : Lean.Expr) := (t.find? (·.isAppOfArity ``World.heap 2)).isSome
+  let t := (← g.withContext do instantiateMVars (← g.getType)).consumeMData
+  unless t.isAppOfArity ``Eq 3 && reads (t.getArg! 1) && reads (t.getArg! 2) do return false
+  let mut g ← substWorlds g
+  for _ in [0:frameDepth] do
+    let before ← g.withContext do instantiateMVars (← g.getType)
+    match ← runOn g (← `(tactic| go_mem_heap)) with
+    | some [g'] => g := g'
+    | some _ => return true
+    | none => pure ()
+    while true do
+      let some g' ← readApart g | break
+      g := g'
+    g ← reframe g frameDepth
+    if (← g.withContext do instantiateMVars (← g.getType)) == before then break
+  closes g (← `(tactic| with_reducible rfl))
+
 -- The parts `closeParts` leaves, tried again with the facts the branch
 -- conditions decide. An infinite loop has no exit to prove anything about.
 partial def closeAll (g : MVarId) : TacticM (List MVarId) := do
@@ -5255,6 +5307,8 @@ partial def closeAll (g : MVarId) : TacticM (List MVarId) := do
   if framed then
     let saved ← saveState
     if ← cheap g then return []
+    saved.restore
+    if ← followed g then return []
     saved.restore
     if ← rebased g then return []
     saved.restore

@@ -11,6 +11,6 @@ func client() {
 // Assumed: the Gobra test gives this function no checked body.
 func getImpl() (res *pkg.ImplPkgState) {
     ensures res.Itf != nil
-    returns write(res)
+    ensures write(res)
     ensures res != nil
 }

@@ -240,7 +240,7 @@ func (v *valueBuilder) declaration(x *ast.DeclStmt) ir.Cmd {
 			cmds = append(cmds, v.byteArray(x, obj, a))
 			continue
 		}
-		checkDataType(obj.Type(), v.position(name), true)
+		checkResultType(obj.Type(), v.position(name))
 		cmds = append(cmds, v.assign([]ast.Expr{name}, nil))
 	}
 	return block(cmds)

@@ -46,9 +46,7 @@ func (s *source) signature(b *binding) *ir.Contract {
 		checkDataType(v.Type(), d.name.pos, true)
 	}
 	for result := range b.sig.Results().Variables() {
-		if !ir.IsError(result.Type()) {
-			checkDataType(result.Type(), d.name.pos, true)
-		}
+		checkResultType(result.Type(), d.name.pos)
 	}
 	entry := newLogic(s, b, false)
 	p.Borrows = entry.clauses(d.borrows.exprs)

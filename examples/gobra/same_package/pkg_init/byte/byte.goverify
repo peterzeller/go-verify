@@ -21,7 +21,7 @@ package byte
 
 func alloc(val byte) (res *Byte) {
     ensures res.value == val
-    returns write(res)
+    ensures write(res)
     ensures res != nil
 }
 

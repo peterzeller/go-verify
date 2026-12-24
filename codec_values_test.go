@@ -31,6 +31,16 @@ func Assumed() error { return Sentinel }
 func Box() error { return Code(0) }
 func Empty() error { return nil }
 func Ignore(err error) int { return 0 }
+func Forward() (n int, err error) {
+	n = 1
+	if e := Box(); e != nil { return n, e }
+	return 0, nil
+}
+func Mixed() error {
+	err := Empty()
+	err = Code(1)
+	return err
+}
 func Alias(dst, src []byte) byte { dst[0] = 0; return src[0] }
 `)
 	write(filepath.Join(dir, "codec.goverify"), `package codec
@@ -42,6 +52,8 @@ func Assumed() error { assumes Sentinel; ensures result != nil }
 func Box() error { ensures result != nil }
 func Empty() error { ensures result == nil }
 func Ignore(err error) int {}
+func Forward() (n int, err error) { ensures n == 1 && err != nil }
+func Mixed() error {}
 func Alias(dst, src []byte) byte {
     borrows write(dst)
     borrows read(src)
@@ -52,6 +64,7 @@ func Alias(dst, src []byte) byte {
 	s := load(dir, "")
 	expect(t, unsupported, "requires assumes Sentinel", func() { s.translate("Missing") })
 	expect(t, unsupported, "unsupported value type error", func() { s.translate("Ignore") })
+	expect(t, unsupported, "implicit error conversion", func() { s.translate("Mixed") })
 	if manifest := s.translate("Assumed").manifest(); !strings.Contains(manifest, `"Sentinels"`) {
 		t.Fatal("missing error assumption from manifest")
 	}
@@ -69,7 +82,7 @@ func Alias(dst, src []byte) byte {
 	if batch != nil {
 		c.lake = batch.lake
 	}
-	for _, name := range []string{"Shift", "Wide", "Unsafe", "Assumed", "Box", "Empty", "Alias"} {
+	for _, name := range []string{"Shift", "Wide", "Unsafe", "Assumed", "Box", "Empty", "Forward", "Alias"} {
 		t.Run(name, func(t *testing.T) {
 			a := s.translate(name)
 			s.generateFiles(a)

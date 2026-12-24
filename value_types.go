@@ -49,6 +49,14 @@ func checkDataType(t types.Type, pos token.Position, container bool) {
 	checkType(t, pos, container, map[types.Type]bool{})
 }
 
+// checkResultType also allows an error, which a function can return and a
+// local variable can hold.
+func checkResultType(t types.Type, pos token.Position) {
+	if !ir.IsError(t) {
+		checkDataType(t, pos, true)
+	}
+}
+
 func checkType(t types.Type, pos token.Position, container bool, stack map[types.Type]bool) {
 	guard.Depth()
 	u := guard.Underlying(t)

@@ -20,7 +20,7 @@ func RegisteredTypes() monotonicset.BoundedMonotonicSet {
 
 func RegisterPath(pathMeta Metadata) {
     requires 0 <= pathMeta.Type
-    requires pathMeta.Type < 256
+    requires integer(pathMeta.Type) < 256
     // gobra[permission]: requires acc(&registeredPaths)
     // gobra[permission]: requires registeredKeys.Inv()
     // gobra[pure function]: requires RegisteredTypes().DoesNotContain(uint16(pathMeta.Type))
@@ -34,7 +34,7 @@ func RegisterPath(pathMeta Metadata) {
 
 func (t Type) String() string {
     requires 0 <= t
-    requires t < 256
+    requires integer(t) < 256
     // gobra[permission]: requires acc(&registeredPaths, 1 / 512)
     // gobra[permission]: requires registeredKeys.Inv()
     // gobra[quantifier]: requires forall i uint16 :: 0 <= i && i < maxPathType ==> registeredPaths[i].inUse == registeredKeys.FContains(i)

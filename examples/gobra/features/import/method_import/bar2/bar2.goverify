@@ -5,7 +5,7 @@ package bar2
 func CreateRectangle() (res *Rectangle) {
     ensures res.Width == 2
     ensures res.Height == 5
-    returns write(res)
+    ensures write(res)
     ensures res != nil
 }
 

@@ -3,21 +3,21 @@
 package issue001029
 
 func foo() (r *int) {
-    returns write(r)
+    ensures write(r)
     ensures r != nil
     ensures *r == 42
     // gobra[outline contract]: requires acc(r) ensures acc(r) && *r == 42
 }
 
 func foo2() (r *int) {
-    returns write(r)
+    ensures write(r)
     ensures r != nil
     ensures *r == 42
     // gobra[outline contract]: preserves acc(r) && *r == 42
 }
 
 func foo3() (r *int) {
-    returns write(r)
+    ensures write(r)
     ensures r != nil
     ensures *r == 42
     // gobra[closure contract]: requires acc(&r) && acc(r, 1/2) && *r == 42 for nested
