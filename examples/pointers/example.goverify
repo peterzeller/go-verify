@@ -19,9 +19,8 @@ func NewCounter(limit int) *Counter {
 
 func (c *Counter) Step() bool {
     requires c != nil
-    borrows write(c)
+    borrows write(&c.n) && read(&c.limit)
     ensures result == (old(c.n) < c.limit)
-    ensures c.limit == old(c.limit)
     ensures result implies c.n == old(c.n) + 1
     ensures !result implies c.n == old(c.n)
 }

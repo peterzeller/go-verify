@@ -9,7 +9,7 @@ theorem verified : TotalCorrect program := by
   -- The element at i still has its old value before the store.
   case if1_then.loop1.inv4 =>
     go_mem_step
-    have same := loop1_inv5.2 i.toInt.toNat (by omega)
+    have same := loop1_inv5.2 i (by omega)
     apply BitVec.eq_of_toInt_eq
     rw [Automation.maxSigned, ← same, ← store1_world_def]
     simp only [World.write_heap, if_true, Mem.dec_enc]
@@ -17,7 +17,7 @@ theorem verified : TotalCorrect program := by
     omega
   case if1_else.loop1.inv4 =>
     go_mem_step
-    have same := loop1_inv5.2 i.toInt.toNat (by omega)
+    have same := loop1_inv5.2 i (by omega)
     apply BitVec.eq_of_toInt_eq
     rw [Automation.maxSigned, ← same]
     simp only [BitVec.toInt_zero]

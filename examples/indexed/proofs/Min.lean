@@ -10,7 +10,8 @@ theorem verified : TotalCorrect program := by
   case ensures3 =>
     go_mem_step
     refine (Classical.em _).elim Or.inl (fun h => Or.inr ?_)
-    have all : ∀ i, i < xs.size → x (Mem.dec (loop1_world.heap (xs.at i))) := Classical.not_not.mp h
+    have all : ∀ i, i < xs.size → x (Mem.dec (loop1_world.heap (xs.at i))) :=
+      fun i hi => Classical.not_not.mp fun no => h ⟨i, hi, no⟩
     obtain ⟨j, hj, hv⟩ := loop1_inv3.2
     rw [← hv]
     exact all j (by omega)

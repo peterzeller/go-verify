@@ -62,10 +62,11 @@ func TestPointerProofs(t *testing.T) {
 		{"stale value", "Swap", "goverify", "ensures *q == old(*p)", "ensures *q == old(*q)"},
 		{"sequential assignment", "Swap", "go", "*p, *q = *q, *p", "*p = *q\n\t*q = *p"},
 		{"wrong object", "Both", "go", "second.n++", "first.n++"},
+		{"field without permission", "Counter.Step", "go", "c.n++", "c.limit--"},
 		{"wrong field", "NewCounter", "goverify", "result.n == 0 &&", "result.n == limit &&"},
 		{"shared local", "Boxed", "go", "*alias = *p + 1", "*alias = *p + 1\n\tx = 0"},
 		{"loop writes", "Count", "go", "*p += 1", "*p += 2"},
-		{"possible alias of a result", "Raise", "goverify", "implies c.limit == limit", "implies c.limit == old(c.limit)"},
+		{"possible alias of a result", "Raise", "goverify", "c.n == old(c.n)\n}\n\nfunc Both", "c.limit == old(c.limit)\n}\n\nfunc Both"},
 		{"possible nil result", "NewCounter", "go", "return &Counter{limit: limit}", "if limit < 0 { return nil }\n\treturn &Counter{limit: limit}"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -90,6 +91,15 @@ func TestPointerProofs(t *testing.T) {
 		c.proveSteps(load(pointerFixture(t, body, either), "").translate("F"))
 		wrong := strings.Replace(either, "result == 2", "result == 1", 1)
 		a := load(pointerFixture(t, body, wrong), "").translate("F")
+		expect(t, unproved, openCondition, func() { c.proveSteps(a) })
+	})
+	// A callee that may write one field leaves the other one unchanged.
+	t.Run("one field", func(t *testing.T) {
+		body := "func (t *T) Inc() { t.a++ }\nfunc F(t *T) int { t.b = 7; t.Inc(); return t.b }"
+		spec := "func (t *T) Inc() { requires t != nil borrows write(&t.a) }\nfunc F(t *T) int { requires t != nil borrows write(t) ensures result == 7 }"
+		c.proveSteps(load(pointerFixture(t, body, spec), "").translate("F"))
+		whole := strings.Replace(spec, "write(&t.a)", "write(t)", 1)
+		a := load(pointerFixture(t, body, whole), "").translate("F")
 		expect(t, unproved, openCondition, func() { c.proveSteps(a) })
 	})
 	// What the contract doesn't permit stays unproved.

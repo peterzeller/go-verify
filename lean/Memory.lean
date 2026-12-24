@@ -1394,6 +1394,12 @@ theorem Ref.exists_of_share {p : Ref α} {w : World} (hValid : w.valid)
 theorem Ref.region_pair {p : Ref α} {a b : Nat} : Ref.region p (a, b) ↔ p.nil = false ∧ a = p.id := Iff.rfl
 theorem Ref.field_at {p : Ref α} {i j : Nat} : Ref.field p i (p.at j) ↔ p.nil = false ∧ j = i := by
   simp [Ref.field, Ref.at]
+/-- A field by its object and position, as `Ref.region` states an object. -/
+theorem Ref.field_iff {p : Ref α} {i : Nat} {l : Loc} :
+    Ref.field p i l ↔ p.nil = false ∧ l.1 = p.id ∧ l.2 = i := by
+  simp only [Ref.field, Ref.at, Prod.ext_iff]
+theorem Ref.field_elim {p : Ref α} {i : Nat} {l : Loc} (h : Ref.field p i l) :
+    l = p.at i ∧ p.nil = false := ⟨h.2, h.1⟩
 theorem Ref.field_pair {p : Ref α} {i a b : Nat} : Ref.field p i (a, b) ↔ p.nil = false ∧ a = p.id ∧ b = i := by
   simp [Ref.field, Ref.at]
 
@@ -4101,7 +4107,7 @@ partial def clash (g : MVarId) (l : Lean.Expr) (fuel : Nat) : TacticM Bool := g.
     saved.restore
   closes g (← `(tactic| (
     try go_mem_held
-    simp only [GV.Mem.Slice.region, GV.Mem.Ref.region, GV.Mem.Slice.at, GV.Mem.Ref.at, GV.Mem.Ref.new_id,
+    simp only [GV.Mem.Slice.region, GV.Mem.Ref.region, GV.Mem.Ref.field_iff, GV.Mem.Slice.at, GV.Mem.Ref.at, GV.Mem.Ref.new_id,
       GV.Mem.Ref.new_nil, GV.Mem.World.alloc_next, GV.Mem.World.write_next, GV.Mem.freshSlice_id,
       GV.Mem.freshSlice_offset, GV.Mem.subslice_id, GV.Mem.Dict.region, GV.Mem.Dict.at] at *
     first | contradiction | omega | (simp only [Bool.false_eq_true, false_and, *] at *; done) | go_mem_arith)))
@@ -4127,7 +4133,7 @@ elab_rules : tactic
     -- The location is the argument of a region, also below `∨`.
     let l? ← g.withContext do
       let some r := s.find? fun e => e.isAppOfArity ``Slice.region 5 || e.isAppOfArity ``Ref.region 3 ||
-        e.isAppOfArity ``Dict.region 4 | return none
+        e.isAppOfArity ``Ref.field 4 || e.isAppOfArity ``Dict.region 4 | return none
       let l := r.appArg!
       return if l.hasLooseBVars then none else some l
     let some l := l? | throwError "go_mem_outside: no region"
@@ -4883,6 +4889,15 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
           clear $(mkIdent `inRegion)))) then
         return ← closeParts g''
       return ← closeParts g'
+    if t.bindingDomain!.consumeMData.isAppOfArity ``Ref.field 4 then
+      let (_, g') ← g.intro `inField
+      let (at_, nil) := (mkIdent `at_field, mkIdent `nonnil)
+      if let some [g''] ← runOn g' (← `(tactic| (
+          obtain ⟨$at_, $nil⟩ := GV.Mem.Ref.field_elim $(mkIdent `inField)
+          subst $at_
+          clear $(mkIdent `inField)))) then
+        return ← closeParts g''
+      return ← closeParts g'
     if t.bindingDomain!.consumeMData.isAppOfArity ``Or 2 then
       if let some gs ← runOn g (← `(tactic| refine Or.rec ?_ ?_)) then
         return (← gs.mapM closeParts).flatten
@@ -5004,7 +5019,7 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
     if let some [g'] ← runOn g (← `(tactic| (
         refine (Classical.em _).elim Or.inl (fun $case_ => Or.inr ?_)
         -- A word that equals a literal is that literal in every fact.
-        try simp only [Classical.not_not, Bool.not_eq_true, Bool.not_eq_false, Bool.and_eq_true, Bool.or_eq_true,
+        try simp only [Classical.not_not, not_exists, not_and, Bool.not_eq_true, Bool.not_eq_false, Bool.and_eq_true, Bool.or_eq_true,
           decide_eq_true_eq, beq_iff_eq] at $case_:ident
         try subst $case_:ident))) then
       let split ← saveState
