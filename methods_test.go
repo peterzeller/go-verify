@@ -149,6 +149,12 @@ func Zero() State {
 	projectOutput(t, verified, "generate", dir)
 	log := projectOutput(t, verified, "check", dir)
 	containsAll(t, log, "verified=7", "Borrows write(c) && read(c.Tokens)")
+	// Take returns a borrow of c.Tokens but does not say that this is still
+	// the same slice, so a caller cannot say so either.
+	edit(t, filepath.Join(dir, "caller.goverify"), "ensures c.Pos.At == old(c.Pos.At) + 1", "ensures c.Tokens == old(c.Tokens)")
+	projectOutput(t, verified, "generate", dir)
+	expect(t, unproved, "a part of ensures3 stays open", func() { run([]string{"check", "--func", "Advance", dir}) })
+	edit(t, filepath.Join(dir, "caller.goverify"), "ensures c.Tokens == old(c.Tokens)", "ensures c.Pos.At == old(c.Pos.At) + 1")
 	// The zero value of a pointer or map field is nil, so the opposite
 	// claim must not prove.
 	edit(t, filepath.Join(dir, "caller.goverify"), "result.Position == nil", "result.Position != nil")
