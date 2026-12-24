@@ -1,0 +1,13 @@
+package hex
+
+func roundTrip(dst, tmp, src []byte) (n int, err error) {
+    requires integer(len(src)) * 2 <= len(tmp) && len(src) <= len(dst)
+    borrows read(src) && write(tmp[:len(src) * 2]) && write(dst[:len(src)])
+    ensures n == len(src) && err == nil && seq(dst[:len(src)]) == seq(src)
+}
+
+func decodeOK(dst, src []byte) (n int, ok bool) {
+    requires len(src) / 2 <= len(dst)
+    borrows read(src) && write(dst[:len(src) / 2])
+    ensures ok implies n == len(src) / 2
+}

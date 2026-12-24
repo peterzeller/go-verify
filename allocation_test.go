@@ -102,7 +102,7 @@ func TestAllocationProofs(t *testing.T) {
 		{"read permission", "Push", "buffer.goverify", "requires write(xs[:cap(xs)])", "requires read(xs[:cap(xs)])"},
 		{"old buffer after append", "Pair", "buffer.go", "buf = append(buf, y)", "other := append(buf, y); buf[0] = 7; _ = other"},
 		{"missing spare slot", "Push", "buffer.goverify", "write(xs[:cap(xs)])", "write(xs)"},
-		{"overflow", "Push", "buffer.goverify", "requires len(xs) < 1024", ""},
+		{"overflow", "Push", "buffer.goverify", " && len(xs) < 1024", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := fixture(t, "allocation")

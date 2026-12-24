@@ -419,6 +419,18 @@ def Dict.value [Mem κ] [Mem α] [BEq κ] [LawfulBEq κ] (w : World) (m : Dict �
       have same : p.1 = k := by simpa using List.find?_some h
       exact same ▸ List.mem_map_of_mem (List.mem_of_find?_eq_some h)
 
+-- What a string made from bytes says: its length and each byte.
+theorem byteString_safe {w : World} {s : Slice (BitVec 8)} :
+    safe (byteString w s) = ∀ i, i < s.size → 0 < w.own (s.at i) := by
+  simp [byteString, safe]
+
+theorem byteString_length {w : World} {s : Slice (BitVec 8)} : (eval (byteString w s)).length = s.size := by
+  simp [byteString, eval]
+
+theorem byteString_getD {w : World} {s : Slice (BitVec 8)} {i : Nat} {x : BitVec 8} (h : i < s.size) :
+    (eval (byteString w s)).getD i x = Mem.dec (w.heap (s.at i)) := by
+  simp [byteString, eval, List.getD, h]
+
 theorem Slice.getD_contents [Mem α] {w : World} {s : Slice α} {i : Nat} {x : α} (h : i < s.size) :
     (s.contents w).getD i x = Mem.dec (w.heap (s.at i)) := by
   simp [List.getD, h]
@@ -1626,10 +1638,36 @@ theorem subslice_region (a b : Int) : (eval (subslice s lo hi)).region a b =
   funext l
   simp only [subslice, h0, h1, h2, and_self, dif_pos, GV.eval, Slice.region, Nat.add_assoc, Int.toNat_natCast]
 
+-- A slice of a slice is a slice of the first one, and so is a fresh one of a
+-- smaller length. Nested views don't pile up.
+theorem subslice_subslice {a b : Int} (ha : 0 ≤ a) (hb : a ≤ b) (hc : b.toNat ≤ s.capacity - lo.toNat) :
+    eval (subslice (eval (subslice s lo hi)) a b) = eval (subslice s (lo + a) (lo + b)) := by
+  have h : subslice s lo hi = .pure (eval (subslice s lo hi)) := by
+    unfold subslice; rw [dif_pos ⟨h0, h1, h2⟩]; rfl
+  have hc' : b.toNat ≤ (eval (subslice s lo hi)).capacity := by rwa [subslice_capacity h0 h1 h2]
+  have offset : (eval (subslice s lo hi)).offset = s.offset + lo.toNat := by
+    unfold subslice; rw [dif_pos ⟨h0, h1, h2⟩]; rfl
+  have id := subslice_id h0 h1 h2
+  have capacity := subslice_capacity h0 h1 h2
+  have empty := subslice_nil h0 h1 h2
+  generalize eval (subslice s lo hi) = t at *
+  unfold subslice
+  rw [dif_pos ⟨ha, hb, hc'⟩, dif_pos ⟨by omega, by omega, by omega⟩]
+  simp only [GV.eval, Slice.mk.injEq, id, capacity, empty, offset, true_and, and_true]
+  omega
+
 theorem getD_view [Mem α] {w : World} {i : Nat} {x : α} (h : i < hi.toNat - lo.toNat) :
     ((eval (subslice s lo hi)).contents w).getD i x = Mem.dec (w.heap (s.at (lo.toNat + i))) := by
   rw [Slice.getD_contents (by rwa [subslice_size h0 h1 h2]), subslice_at h0 h1 h2]
 end
+
+theorem subslice_fresh {id limit : Nat} {n c b : Int} (h0 : 0 ≤ n) (h1 : n ≤ c) (h2 : c.toNat ≤ limit)
+    (h3 : c.toNat < wordLimit) (hb : 0 ≤ b) (hc : b ≤ c) :
+    eval (subslice (eval (freshSlice α id limit n c)) 0 b) = eval (freshSlice α id limit b c) := by
+  rw [fresh_eq h0 h1 h2 h3, fresh_eq hb hc h2 h3]
+  simp only [subslice, GV.eval]
+  rw [dif_pos ⟨by omega, hb, by omega⟩]
+  simp only [GV.eval, Int.toNat_zero, Nat.sub_zero, Nat.add_zero]
 
 -- A location in a slice's region is one of its positions.
 theorem Slice.region_elim {s : Slice α} {lo hi : Int} {l : Loc} (h : Slice.region s lo hi l) :
@@ -2068,6 +2106,10 @@ theorem Sep.ex_right {ι : Sort u} {r : Loc → Prop} {s : ι → Loc → Prop} 
 theorem Sep.none_left {s : Loc → Prop} : Sep (fun _ => False) s ↔ True := by simp [Sep]
 theorem Sep.none_right {r : Loc → Prop} : Sep r (fun _ => False) ↔ True := by simp [Sep]
 theorem Sep.symm {r s : Loc → Prop} (h : Sep r s) : Sep s r := fun l a b => h l b a
+theorem Sep.ne {r s : Loc → Prop} (h : Sep r s) {a b : Loc} (ha : r a) (hb : s b) : ¬ a = b :=
+  fun e => h a ha (e ▸ hb)
+theorem Sep.ne' {r s : Loc → Prop} (h : Sep r s) {a b : Loc} (ha : r a) (hb : s b) : ¬ b = a :=
+  fun e => h a ha (e ▸ hb)
 
 section
 variable {a b : Access} {r : Loc → Prop} {c : Prop} {ι : Type} {p : ι → Prop} {f : ι → Access}
@@ -2447,7 +2489,8 @@ attribute [go_mem_norm_simp]
   GV.MultisetOf.count_of GV.MultisetOf.count_add GV.MultisetOf.count_sub
   GV.MultisetOf.count_inter GV.MultisetOf.mem_iff GV.MultisetOf.subset GV.MultisetOf.size_of
   GV.DictOf.get_empty GV.DictOf.get_update GV.DictOf.mem_iff GV.DictOf.mem_keys GV.DictOf.getOr
-  Bool.or_eq_true Bool.not_eq_true' decide_eq_false_iff_not
+  Bool.or_eq_true Bool.not_eq_true' decide_eq_false_iff_not Bool.and_eq_false_iff
+  Classical.not_forall Classical.not_imp exists_prop
   GV.Mem.loadField GV.Mem.load GV.Mem.Ref.slot GV.Mem.Ref.get GV.Mem.loadAll GV.Mem.lookup
   GV.Mem.Fields.gather_prod GV.Mem.Fields.gather_unit
   ite_true ite_false Bool.false_eq_true GV.Mem.checkRegion GV.Mem.safe_subslice
@@ -2478,17 +2521,27 @@ def normTactic (prog : Term) (locs : Array Ident) : TacticM (TSyntax `tactic) :=
     let hs : Array Term := locs.map fun i => ⟨i.raw⟩
     `(tactic| simp only [$prog:term, go_helpers, go_mem_norm_simp, GV.DictOf.eq_iff, GV.Mem.Dict.get_value, BitVec.reduceToInt, Int.reduceToNat, ↓reduceIte] at $hs*)
 
+-- The bounds that a rule about a slice asks for. A slice of a fresh or a
+-- resliced slice asks for the capacity of that one.
+elab "go_mem_slice_side" : tactic => do
+  let t ← instantiateMVars (← getMainTarget)
+  if (t.find? fun e => e.isConstOf ``freshSlice || e.isConstOf ``subslice || e.isConstOf ``Slice.extend).isSome then
+    evalTactic (← `(tactic| try simp (disch := omega) only [GV.Mem.freshSlice_capacity, GV.Mem.subslice_capacity,
+      GV.Mem.freshSlice_size, GV.Mem.subslice_size, GV.Mem.Slice.extend_capacity,
+      Int.toNat_natCast, Int.toNat_zero, Nat.sub_zero, Int.reduceToNat]))
+  unless (← getUnsolvedGoals).isEmpty do evalTactic (← `(tactic| omega))
+
 attribute [go_mem_lengths_simp]
-  GV.signed_word GV.signed_ofInt GV.Automation.signedWordAdd GV.Automation.signedWordSub Int.toNat_sub Int.toNat_natCast Int.natCast_nonneg GV.Automation.wordInj GV.Automation.wordLit
+  GV.signed_word GV.signed_ofInt GV.Automation.signedWordAdd GV.Automation.signedWordSub GV.Automation.wordMulLit GV.Automation.wordLitMul GV.Automation.natTmod GV.Automation.natTmodLit GV.Automation.addLitAdd GV.Automation.iteToInt GV.Automation.iteAdd GV.Automation.iteSub GV.Automation.wordDivLit GV.Automation.wordRemLit Int.toNat_sub Int.toNat_natCast Int.natCast_nonneg GV.Automation.wordInj GV.Automation.wordLit
   GV.Automation.wordAddLit Int.bmod_eq_of_le Int.toNat_zero GV.Automation.wordEqZero Nat.le_refl
   Nat.zero_le GV.Mem.freshSlice_size GV.Mem.freshSlice_capacity GV.Mem.freshSlice_nil
   GV.Mem.freshSlice_id GV.Mem.freshSlice_offset GV.Mem.Slice.extend_size
   GV.Mem.Slice.extend_capacity GV.Mem.Slice.extend_nil GV.Mem.Slice.extend_id
   GV.Mem.Slice.extend_offset GV.Mem.subslice_at GV.Mem.subslice_size GV.Mem.subslice_capacity
   GV.Mem.subslice_id GV.Mem.subslice_nil GV.Mem.subslice_region GV.Mem.freshSlice_region
-  GV.Mem.Slice.extend_region GV.Mem.freshSlice_at GV.Mem.Slice.extend_at GV.Mem.Slice.getD_contents GV.Mem.getD_view GV.low_natural false_and and_false exists_false not_false_eq_true GV.getD_take Nat.min_eq_left Nat.min_eq_right
+  GV.Mem.Slice.extend_region GV.Mem.freshSlice_at GV.Mem.Slice.extend_at GV.Mem.Slice.getD_contents GV.Mem.getD_view GV.Mem.subslice_fresh GV.Mem.subslice_subslice GV.Mem.World.hold_own GV.Mem.World.hold_heap GV.Mem.byteString_safe GV.Mem.byteString_length GV.Mem.byteString_getD GV.low_natural false_and and_false exists_false not_false_eq_true GV.getD_take Nat.min_eq_left Nat.min_eq_right
   GV.Mem.Sep.none_left GV.Mem.Sep.none_right
-  Nat.sub_zero Nat.zero_add not_true_eq_false Nat.not_lt_zero Nat.lt_irrefl
+  Nat.sub_zero Nat.mul_div_cancel Nat.mul_div_cancel_left Nat.zero_add not_true_eq_false Nat.not_lt_zero Nat.lt_irrefl
   not_false_eq_true false_implies implies_true forall_const true_or or_true true_and and_true
 
 -- Words of naturals as naturals: `(word n).toInt` is `n` and a length
@@ -2496,11 +2549,11 @@ attribute [go_mem_lengths_simp]
 -- the bounds in scope, such as the slice bounds `noteFits` adds.
 def wordTactic (locs : Array Ident) : TacticM (TSyntax `tactic) := do
   if locs.isEmpty then
-    `(tactic| simp (config := { contextual := true }) (disch := omega) only [go_mem_lengths_simp,
+    `(tactic| simp (config := { contextual := true }) (disch := go_mem_slice_side) only [go_mem_lengths_simp,
       Int.reduceToNat, BitVec.reduceAdd, Nat.reduceLT, Nat.reduceLeDiff, Nat.reduceAdd, Nat.reduceSub])
   else
     let hs : Array Term := locs.map fun i => ⟨i.raw⟩
-    `(tactic| simp (config := { contextual := true }) (disch := omega) only [go_mem_lengths_simp,
+    `(tactic| simp (config := { contextual := true }) (disch := go_mem_slice_side) only [go_mem_lengths_simp,
       Int.reduceToNat, BitVec.reduceAdd, Nat.reduceLT, Nat.reduceLeDiff, Nat.reduceAdd, Nat.reduceSub] at $hs*)
 
 -- State the bounds `Slice.fits` of each slice whose length appears in `es`,
@@ -3301,9 +3354,9 @@ def sameHead (a b : Lean.Expr) : Bool :=
 
 
 attribute [go_mem_words_simp]
-  GV.signed_word GV.signed_ofInt GV.Automation.signedWordAdd GV.Automation.signedWordSub Int.toNat_sub Int.toNat_natCast Int.natCast_nonneg GV.Automation.wordInj
+  GV.signed_word GV.signed_ofInt GV.Automation.signedWordAdd GV.Automation.signedWordSub GV.Automation.wordMulLit GV.Automation.wordLitMul GV.Automation.natTmod GV.Automation.natTmodLit GV.Automation.addLitAdd GV.Automation.iteToInt GV.Automation.iteAdd GV.Automation.iteSub Nat.sub_zero Nat.mul_div_cancel Nat.mul_div_cancel_left GV.Automation.wordDivLit GV.Automation.wordRemLit Int.toNat_sub Int.toNat_natCast Int.natCast_nonneg GV.Automation.wordInj
   GV.Automation.wordLit GV.Automation.wordAddLit Int.bmod_eq_of_le Int.toNat_zero
-  GV.Automation.signedIncLit GV.Automation.wordDecLit GV.Automation.wordToNat GV.Automation.toNatSucc Nat.max_eq_right
+  GV.Automation.signedIncLit GV.Automation.wordDecLit GV.Automation.wordToNat GV.Automation.toNatSucc GV.Automation.toNatMulCast GV.Automation.toNatAddCast Nat.max_eq_right
   Nat.max_eq_left Nat.max_le Nat.lt_min GV.Automation.wordEqZero Nat.le_refl Nat.zero_le
   Int.le_refl true_and and_true GV.Mem.Slice.at_fst GV.Mem.Ref.at_fst GV.Automation.maxSigned GV.Automation.minSigned
   GV.Mem.Fields.gather_prod GV.Mem.Fields.gather_unit
@@ -3318,10 +3371,10 @@ attribute [go_mem_words_simp]
   GV.Mem.World.hold_next GV.Mem.World.seen_heap GV.Mem.World.seen_own GV.Mem.World.seen_next
   GV.Mem.zeros_apply GV.Mem.copied_apply GV.Mem.Mem.dec_enc GV.Mem.Slice.at_eq_at
   GV.Mem.Ref.at_eq_at GV.Mem.Ref.new_nil GV.Mem.Ref.new_id GV.Mem.Ref.new_at GV.Mem.cells_apply
-  List.getD_cons_zero List.getD_cons_succ eq_self and_self ite_true ite_false Prod.mk.injEq Nat.lt_irrefl Nat.add_sub_cancel not_false_eq_true not_true_eq_false
+  List.getD_cons_zero List.getD_cons_succ eq_self and_self ite_true ite_false Prod.mk.injEq Nat.lt_irrefl Nat.add_sub_cancel BitVec.add_sub_cancel not_false_eq_true not_true_eq_false
   Bool.true_eq_false Bool.false_eq_true GV.Automation.trueEqBeq GV.Automation.falseEqBeq true_or or_true false_or or_false false_implies
   true_implies beq_self_eq_true beq_iff_eq beq_eq_false_iff_ne ne_eq
-  Int.ofNat_eq_coe Nat.add_zero Nat.zero_add GV.Mem.Slice.getD_contents GV.Mem.getD_view GV.low_natural false_and and_false exists_false not_false_eq_true GV.getD_take
+  Int.ofNat_eq_coe Nat.add_zero Nat.zero_add GV.Mem.Slice.getD_contents GV.Mem.getD_view GV.Mem.subslice_fresh GV.Mem.subslice_subslice GV.Mem.World.hold_own GV.Mem.World.hold_heap GV.Mem.byteString_safe GV.Mem.byteString_length GV.Mem.byteString_getD GV.low_natural false_and and_false exists_false not_false_eq_true GV.getD_take
   Nat.min_eq_left Nat.min_eq_right
 
 -- Evaluate the target, or the given hypotheses: words of naturals as
@@ -3331,7 +3384,7 @@ syntax "go_mem_words" (Lean.Parser.Tactic.location)? : tactic
 macro_rules
   | `(tactic| go_mem_words $[$loc]?) => `(tactic| (
     go_mem_bounds
-    try simp (config := { contextual := true }) (disch := omega) only [go_mem_words_simp, Int.reduceToNat, BitVec.reduceAdd, BitVec.reduceToInt, Int.reduceLE, Int.reduceLT, ↓reduceIte, Nat.reduceEqDiff] $[$loc]?))
+    try simp (config := { contextual := true }) (disch := go_mem_slice_side) only [go_mem_words_simp, Int.reduceToNat, BitVec.reduceAdd, Nat.reduceAdd, BitVec.reduceToInt, Int.reduceLE, Int.reduceLT, ↓reduceIte, Nat.reduceEqDiff] $[$loc]?))
 
 -- Word and length arithmetic on the target.
 macro "go_mem_arith" : tactic => `(tactic| (
@@ -3479,6 +3532,63 @@ def closes (g : MVarId) (tac : TSyntax `tactic) : TacticM Bool := do
     if let some key := key then failedSearches.modify (·.insert key)
   return done
 
+-- The bytes that `e` is computed from, such as `b` in `table[b >> 4]`, if it
+-- depends on nothing else.
+partial def bytesOf (e : Lean.Expr) (found : Array Lean.Expr) : MetaM (Option (Array Lean.Expr)) := do
+  if !e.hasFVar || found.contains e then return some found
+  if e.hasLooseBVars then return none
+  if ← isByte e then
+    let computed := [``HAdd.hAdd, ``HSub.hSub, ``HMul.hMul, ``HDiv.hDiv, ``HMod.hMod, ``HAnd.hAnd,
+      ``HOr.hOr, ``HXor.hXor, ``HShiftRight.hShiftRight, ``HShiftLeft.hShiftLeft, ``Complement.complement,
+      ``BitVec.ushiftRight, ``BitVec.sshiftRight, ``BitVec.shiftLeft, ``BitVec.ofNat, ``ite]
+    unless computed.any e.isAppOf || e.isAppOfArity ``List.getD 4 && !(e.getArg! 1).hasFVar do
+      return some (found.push e)
+  match e with
+  | .app .. =>
+    let mut out := found
+    for a in e.getAppArgs do
+      let some more ← bytesOf a out | return none
+      out := more
+    if e.getAppFn.hasFVar then return none
+    return some out
+  | .mdata _ e => bytesOf e found
+  | .forallE _ p q _ =>
+    -- An implication between two facts.
+    if q.hasLooseBVars then return none
+    unless ← Meta.isProp p do return none
+    let some more ← bytesOf p found | return none
+    bytesOf q more
+  | _ => return none
+where
+  isByte (e : Lean.Expr) : MetaM Bool := do
+    let ty ← instantiateMVars (← inferType e)
+    return ty.isAppOfArity ``BitVec 1 && (ty.getArg! 0).nat? == some 8
+
+-- A fact about a single byte, given what the context says about this byte
+-- alone: evaluate it for all 256 values.
+elab "go_mem_byte" : tactic => do
+  let g ← getMainGoal
+  let rest := (← getGoals).tail
+  g.withContext do
+    let t ← instantiateMVars (← g.getType)
+    let some #[b] ← bytesOf t #[] | throwError "go_mem_byte: not a fact about one byte"
+    let mut hyps := #[]
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      let ty ← instantiateMVars d.type
+      unless ← isProp ty do continue
+      if (← bytesOf ty #[]) == some #[b] then hyps := hyps.push (d.toExpr, ty)
+    let all ← hyps.foldrM (fun (_, ty) t => mkArrow ty t) t
+    let p := Lean.mkLambda `b .default (← inferType b) (← kabstract all b)
+    let every ← mkConstWithFreshMVarLevels ``GV.Automation.everyByte
+    let (args, _, _) ← forallMetaTelescope (← inferType every)
+    args[0]!.mvarId!.assign p
+    args[2]!.mvarId!.assign b
+    let goal ← args[1]!.mvarId!.change (← instantiateMVars (← args[1]!.mvarId!.getType)).headBeta
+    unless ← closes goal (← `(tactic| (intro i; revert i; decide +kernel))) do throwError "go_mem_byte: false for some byte"
+    g.assign (mkAppN (mkAppN every args) (hyps.map (·.1)))
+  setGoals rest
+
 -- Close every goal of `gs` with `side`, or fail.
 def allSide (gs : List MVarId) : TacticM Bool := do
   for g in gs do
@@ -3515,7 +3625,7 @@ def permission? (t : Lean.Expr) : Option (Permission × Option Lean.Expr × Lean
 
 -- How many calls and stores a permission or a value is followed back. Each
 -- step leads to an earlier world, so the bound only cuts off long bodies.
-def frameDepth := 8
+def frameDepth := 32
 
 -- Prove a permission by a hypothesis that grants it for a region, or by a
 -- frame from an earlier world.
@@ -3852,6 +3962,29 @@ elab "go_mem_held" : tactic => do
   setGoals (g :: rest)
 
 /-! ### Locations -/
+
+-- Close `¬ a = b` for locations of two regions that a hypothesis keeps apart.
+def differ (g : MVarId) : TacticM Bool := g.withContext do
+  let side ← `(tactic| go_mem_side)
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let ty ← instantiateMVars d.type
+    unless (ty.find? (·.isConstOf ``Sep)).isSome && (← isProp ty) do continue
+    for (h, ty) in ← conjuncts d.toExpr ty do
+      for lemma in [``Sep.ne, ``Sep.ne'] do
+        let saved ← saveState
+        try
+          let (xs, _, body) ← forallMetaTelescope ty
+          unless body.isAppOfArity ``Sep 2 do throwError "sep"
+          let gs ← g.apply (← mkAppM lemma #[mkAppN h xs])
+          let mut ok := true
+          for m in gs ++ (xs.map (·.mvarId!)).toList do
+            if ← m.isAssigned then continue
+            unless ← closes (← m.change (← instantiateMVars (← m.getType)).headBeta) side do ok := false; break
+          if ok then return true
+        catch _ => pure ()
+        saved.restore
+  return false
 
 -- Facts about one location that can't all hold: the context says that the
 -- location lies in several regions. Close the goal `False`.
@@ -4796,6 +4929,15 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
           if let some gs ← witness g' p w.toExpr then
             if gs.isEmpty then return []
       saved.restore
+    -- A position the program read on the way here.
+    let mut read := #[]
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      unless ← isProp d.type do continue
+      for c in closedPositions (← instantiateMVars d.type) do
+        unless pos.contains c || read.contains c do read := read.push c
+    for c in read do
+      if let some gs ← witness g p c then return gs
     return [g]
   -- A closed statement, such as `127 + 1 = 128` after a substitution.
   if !t.hasFVar && !t.hasMVar then
@@ -4831,6 +4973,31 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
         if (← gs.mapM closeParts).flatten.isEmpty then return []
     saved.restore
     return [g]
+  -- A read after a write: the positions decide whether they are the same, or
+  -- the permissions keep them apart.
+  let choice := fun (ty : Name) => t.find? fun e => e.isAppOfArity ``ite 5 && !e.hasLooseBVars &&
+    (e.getArg! 1).isAppOfArity ``Eq 3 && ((e.getArg! 1).getArg! 0).isConstOf ty
+  if (choice ``Nat).isSome then
+    if let some [g'] ← runOn g (← `(tactic|
+        simp (disch := omega) only [if_pos, if_neg, GV.Mem.Mem.dec_enc])) then
+      return ← closeParts g'
+  if let some e := choice ``Loc then
+    let saved ← saveState
+    let no ← mkFreshExprSyntheticOpaqueMVar (mkNot (e.getArg! 1))
+    if ← differ no.mvarId! then
+      let g' := (← g.note `apart_ (← instantiateMVars no)).2
+      if let some [g'] ← runOn g' (← `(tactic|
+          simp only [if_neg $(mkIdent `apart_)])) then
+        return ← closeParts (← g'.withContext do
+          let some d := (← getLCtx).findFromUserName? `apart_ | return g'
+          g'.clear d.fvarId)
+    saved.restore
+  match ← bytesOf t #[] with
+  | some #[_] => if ← closes g (← `(tactic| go_mem_byte)) then return []
+  | some #[_, _] =>
+    -- The same byte read in two worlds, or facts that relate two bytes.
+    if ← closes g (← `(tactic| (go_mem_rebase; go_mem_byte))) then return []
+  | _ => pure ()
   -- The steps that can close a goal of this shape, cheap ones first.
   let heap := (t.find? fun e => e.isAppOfArity ``World.heap 2).isSome
   let reframed ← `(tactic| (
@@ -4965,7 +5132,11 @@ partial def witness (g : MVarId) (p c : Lean.Expr) : TacticM (Option (List MVarI
       let m ← mkFreshExprSyntheticOpaqueMVar (p.beta #[c])
       g.assign (← mkAppOptM ``Exists.intro #[none, some p, some c, some m])
       pure m
-    if (← closeParts m.mvarId!).isEmpty then return some []
+    -- Reads at the witness in the form the hypotheses have.
+    let gs ← match ← runOn m.mvarId! (← `(tactic| go_mem_words)) with
+      | some gs => pure gs
+      | none => pure [m.mvarId!]
+    if (← gs.mapM closeParts).flatten.isEmpty then return some []
   catch _ => pure ()
   saved.restore
   return none
@@ -5001,6 +5172,44 @@ elab "go_mem_defs" : tactic => do
   while next.isSome do
     next ← substDef g
     if let some g' := next then g := g'
+  setGoals (g :: rest)
+
+-- Replace each Go int of the context that isn't negative by a natural number
+-- of the same name. Lengths, positions and loop counters then follow linear
+-- arithmetic over naturals, and a wrap-around stays visible as a bound.
+elab "go_mem_naturals" : tactic => do
+  let rest := (← getGoals).tail
+  let mut g ← getMainGoal
+  let mut changed := false
+  let vars ← g.withContext do
+    (← getLCtx).decls.toList.filterMapM fun d? => do
+      let some d := d? | return none
+      if d.isImplementationDetail then return none
+      let ty := (← instantiateMVars d.type).consumeMData
+      let word := ty.isConstOf ``GV.Word || ty.isAppOfArity ``BitVec 1 && (ty.getArg! 0).nat? == some 64
+      return if word then some d.userName else none
+  for name in vars do
+    let x := mkIdent name
+    let some [g'] ← runOn g (← `(tactic| (
+      have nonneg : 0 ≤ BitVec.toInt $x := by first | with_reducible assumption | omega
+      obtain ⟨$x, bound, $(mkIdent `rfl)⟩ := GV.Automation.natural nonneg
+      clear nonneg))) | continue
+    g := g'
+    changed := true
+  unless changed do throwError "go_mem_naturals: no Go int is known to be nonnegative"
+  -- State the facts about them over naturals too. One bound can depend on
+  -- another, so a second pass uses the results of the first.
+  for _ in [0:2] do
+    let facts ← g.withContext do
+      (← getLCtx).decls.toList.filterMapM fun d? => do
+        let some d := d? | return none
+        if d.isImplementationDetail || d.userName.hasMacroScopes then return none
+        let ty ← instantiateMVars d.type
+        unless ← isProp ty do return none
+        if ty.isAppOf ``Start || ty.isAppOf ``Frame || (ty.find? (·.isConstOf ``GV.word)).isNone then return none
+        return some (mkIdent d.userName)
+    for fact in facts do
+      if let some [g'] ← runOn g (← `(tactic| go_mem_words at $fact:ident)) then g := g'
   setGoals (g :: rest)
 
 -- Close a goal whose parts hypotheses state or grant directly.
@@ -5098,6 +5307,7 @@ elab "go_mem_close" : tactic => do
   let saved ← saveState
   let rest := (← getGoals).tail
   evalTactic (← `(tactic| try go_mem_defs))
+  evalTactic (← `(tactic| try go_mem_naturals))
   evalTactic (← `(tactic| try go_mem_words))
   if (← getGoals).length == rest.length then return
   -- Many conditions need no facts about memory.
@@ -5122,6 +5332,7 @@ elab "go_mem_close" : tactic => do
 elab "go_mem_step" : tactic => do
   let rest := (← getGoals).tail
   evalTactic (← `(tactic| try go_mem_defs))
+  evalTactic (← `(tactic| try go_mem_naturals))
   evalTactic (← `(tactic| try go_mem_words))
   if (← getGoals).length == rest.length then return
   -- Many conditions need no facts about memory.

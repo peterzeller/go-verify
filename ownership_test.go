@@ -197,7 +197,7 @@ func TestOwnershipProofs(t *testing.T) {
 	// swapped elements or a borrowed argument must not verify.
 	t.Run("false pair length", func(t *testing.T) {
 		dir := fixture(t, "ownership")
-		edit(t, filepath.Join(dir, "ownership.goverify"), "ensures len(result) == 2\n", "ensures len(result) == 3\n")
+		edit(t, filepath.Join(dir, "ownership.goverify"), "len(result) == 2\n", "len(result) == 3\n")
 		a := load(dir, "").translate("Pair")
 		expect(t, unproved, openCondition, func() { c.proveSteps(a) })
 	})

@@ -648,6 +648,65 @@ theorem signedWordSub {n c : Nat} (h : n < wordLimit) (hc : c < wordLimit) :
   rw [BitVec.toInt_sub, signed_word h, show BitVec.ofNat 64 c = word c from rfl, signed_word hc,
     Int.bmod_eq_of_le (by omega) (by omega)]
 
+-- Products, quotients and remainders of a length and a literal are again
+-- words of a natural number.
+theorem wordMulLit (n c : Nat) : word n * BitVec.ofNat 64 c = word (n * c) := by
+  simp only [word, BitVec.ofNat_mul_ofNat]
+
+theorem wordLitMul (n c : Nat) : BitVec.ofNat 64 c * word n = word (c * n) := by
+  simp only [word, BitVec.ofNat_mul_ofNat]
+
+theorem wordDivLit {n c : Nat} (hn : n < wordLimit) (hc : c < wordLimit) :
+    (word n).sdiv (BitVec.ofNat 64 c) = word (n / c) := by
+  have small : n / c < wordLimit := Nat.lt_of_le_of_lt (Nat.div_le_self n c) hn
+  apply BitVec.eq_of_toInt_eq
+  rw [BitVec.toInt_sdiv, signed_word hn, show BitVec.ofNat 64 c = word c from rfl, signed_word hc,
+    signed_word small, ← Int.ofNat_tdiv]
+  generalize n / c = q at small
+  exact Int.bmod_eq_of_le (by omega) (by omega)
+
+theorem wordRemLit {n c : Nat} (hn : n < wordLimit) (hc : c < wordLimit) :
+    (word n).srem (BitVec.ofNat 64 c) = word (n % c) := by
+  have small : n % c < wordLimit := Nat.lt_of_le_of_lt (Nat.mod_le n c) hn
+  apply BitVec.eq_of_toInt_eq
+  rw [BitVec.toInt_srem, signed_word hn, show BitVec.ofNat 64 c = word c from rfl, signed_word hc,
+    signed_word small, Int.ofNat_tmod]
+
+-- An exact remainder of a length or a position, as in `len(xs) % 2`.
+theorem natTmod (n c : Nat) : ((n : Int)).tmod (c : Int) = ((n % c : Nat) : Int) := (Int.ofNat_tmod n c).symm
+
+theorem natTmodLit (n c : Nat) :
+    ((n : Int)).tmod (no_index (OfNat.ofNat c : Int)) = ((n % OfNat.ofNat c : Nat) : Int) := (Int.ofNat_tmod n c).symm
+
+theorem addLitAdd (x : Word) (c d : Nat) :
+    x + BitVec.ofNat 64 c + BitVec.ofNat 64 d = x + BitVec.ofNat 64 (c + d) := by
+  rw [BitVec.add_assoc, BitVec.ofNat_add_ofNat]
+
+-- The integer that a conditional Go int stands for, so that arithmetic can
+-- decide each branch.
+theorem iteToInt (c : Prop) [Decidable c] (x y : Word) :
+    (if c then x else y).toInt = if c then x.toInt else y.toInt := by split <;> rfl
+
+theorem iteAdd (c : Prop) [Decidable c] (x y z : Word) :
+    (if c then x else y) + z = if c then x + z else y + z := by split <;> rfl
+
+theorem iteSub (c : Prop) [Decidable c] (x y z : Word) :
+    (if c then x else y) - z = if c then x - z else y - z := by split <;> rfl
+
+-- A nonnegative Go int is a natural number.
+theorem natural {x : Word} (h : 0 ≤ x.toInt) : ∃ n, n < wordLimit ∧ x = word n :=
+  ⟨x.toInt.toNat, by have := BitVec.toInt_lt (x := x); omega, (wordToNat h).symm⟩
+
+-- An exact index such as `2 * i + 1` as a position.
+theorem toNatMulCast {a : Nat} {x : Int} (h : 0 ≤ x) : ((a : Int) * x).toNat = a * x.toNat := by
+  obtain ⟨n, rfl⟩ := Int.eq_ofNat_of_zero_le h
+  rw [← Int.natCast_mul, Int.toNat_natCast, Int.toNat_natCast]
+
+theorem toNatAddCast {x : Int} {c : Nat} (h : 0 ≤ x) : (x + (c : Int)).toNat = x.toNat + c := by omega
+
+-- A property of every byte, stated over a type that evaluates.
+theorem everyByte {p : BitVec 8 → Prop} (h : ∀ i : Fin 256, p ⟨i⟩) (b : BitVec 8) : p b := h b.toFin
+
 -- A length stated as another plus a literal, as `len(r) == len(xs) + 1`
 -- leaves it. The sum must fit a signed word.
 theorem wordAddLit {m n c : Nat} (hm : m < wordLimit) (hn : n + c < wordLimit) :

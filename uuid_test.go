@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -38,8 +37,8 @@ func TestUUIDNative(t *testing.T) {
 	}
 }
 
-// Materialize the file-local predicates and shared proof lemmas once, outside
-// both the read-only module cache and GOROOT. Never overwrite saved work.
+// Copy the contracts and the saved proof outside both the read-only module
+// cache and GOROOT. The other proofs are automatic.
 func uuidWorkspace(t *testing.T, dir string) {
 	t.Helper()
 	root := "testdata/uuid/"
@@ -47,30 +46,8 @@ func uuidWorkspace(t *testing.T, dir string) {
 	for _, file := range []string{"uuid.goverify", "marshal.goverify"} {
 		write(filepath.Join(dir, file), common+contents(t, root+file))
 	}
-	write(filepath.Join(dir, "proofs", "encodeHex.lean"), contents(t, root+"EncodeHex.lean"))
-	for _, method := range []string{"String", "MarshalText"} {
-		proof := "import Generated.UUID_2e" + method + "\n" + contents(t, root+"Buffer.lean") + "\n" + contents(t, root+method+".lean")
-		write(filepath.Join(dir, "proofs", "UUID."+method+".lean"), proof)
-	}
-
-	// Reuse the same source pin, extracted constants and theorem as TestHexProof.
-	// Each CLI proof is standalone, so inline the supporting modules.
-	hexDir := filepath.Join(dir, "links", "encoding", "hex")
-	write(filepath.Join(hexDir, "hex.goverify"), contents(t, "testdata/hex/hex.goverify"))
-	var proof strings.Builder
-	fmt.Fprintln(&proof, "import Generated.links.encoding.hex.Encode")
-	parts := []string{hexTables(load(hexFixture(t), ""))}
-	for _, part := range []string{"HexSpec", "HexProgram", "HexLemmas", "HexContract", "HexEncode"} {
-		parts = append(parts, contents(t, "testdata/hex/"+part+".lean"))
-	}
-	for _, part := range parts {
-		for line := range strings.SplitSeq(part, "\n") {
-			if !strings.HasPrefix(line, "import ") {
-				fmt.Fprintln(&proof, line)
-			}
-		}
-	}
-	write(filepath.Join(hexDir, "proofs", "Encode.lean"), proof.String())
+	write(filepath.Join(dir, "proofs", "encodeHex.lean"), contents(t, root+"encodeHex.lean"))
+	write(filepath.Join(dir, "links", "encoding", "hex", "hex.goverify"), contents(t, "testdata/hex/hex.goverify"))
 }
 
 func TestUUIDProof(t *testing.T) {
