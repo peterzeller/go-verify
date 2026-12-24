@@ -41,8 +41,8 @@ func (c *checker) proveAutomatic(a artifact) {
 }
 
 // stepsProof states each verification condition by name and closes it with
-// the directed closers. It is much faster than go_mem_quick, and a condition
-// it leaves open fails the proof with openCondition.
+// the directed closers. A condition it leaves open fails the proof with
+// openCondition.
 const stepsProof = "set_option maxHeartbeats 1500000\n\n" +
 	"theorem verified : TotalCorrect program := by\n  go_mem_vcs program\n  all_goals go_mem_close\n"
 

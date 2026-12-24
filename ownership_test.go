@@ -253,4 +253,26 @@ func Sum(b *Box, xs []int) int { borrows read(b) borrows read(b.Items) borrows r
 	if sites := strings.Join(load(dir, "").translate("Sum").sites, "\n"); strings.Contains(sites, "missing borrows") {
 		t.Fatal(sites)
 	}
+	// An assignment needs a write borrow for what it changes and a read borrow
+	// for what it passes. Counting the elements of a slice needs neither.
+	write(filepath.Join(dir, "lib.go"), `package example
+type Box struct{ Items []int; N int }
+func Set(b *Box, xs, ys []int) {
+    for i := range xs { ys[i] = 1 }
+    b.Items[0]++
+}
+func Count(b *Box) { b.N = b.N + 1 }`)
+	write(filepath.Join(dir, "lib.goverify"), `package example
+func Set(b *Box, xs, ys []int) { borrows read(ys) loop 1 { invariant true } }
+func Count(b *Box) { borrows write(&b.N) }`)
+	s = load(dir, "")
+	sites = strings.Join(s.translate("Set").sites, "\n")
+	containsAll(t, sites, "missing borrows read(b) for the read at", "missing borrows write(b.Items) for the write at",
+		"missing borrows write(ys) for the write at")
+	if strings.Count(sites, "missing borrows") != 3 {
+		t.Fatal(sites)
+	}
+	if sites := strings.Join(s.translate("Count").sites, "\n"); strings.Contains(sites, "missing borrows") {
+		t.Fatal(sites)
+	}
 }

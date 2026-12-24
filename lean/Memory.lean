@@ -17,7 +17,7 @@ This module reuses only the expression language, words and ledgers of
 `GoVerify`. Its sections define the world, references, slices and maps,
 commands and their execution, contracts and frames, the verification
 conditions with their soundness theorem `total`, and the proof automation
-`go_mem_quick`, which uses only directed steps.
+of `go_mem_vcs` and `go_mem_close`.
 -/
 
 namespace GV.Mem
@@ -763,8 +763,9 @@ def Scope.moved (x : Scope) (w : World) (l : Loc) : Prop :=
 def Scope.Has (x : Scope) (moved : Loc → Prop) (w : World) (a : Access) : Prop :=
   Frame x.needs.writes moved x.start w → w.valid → ((x.keeps w.seen).both a).Held x.part w
 
--- What a call hands to its caller. `needs` is what it was lent: a location
--- that existed before can only come from there.
+-- What a caller has after a call returns `gives` to it, which includes the
+-- borrows as the call leaves them. `needs` is what the call was lent: a
+-- location that existed before can only come from there.
 structure Gains (q : Shares) (needs gives : Access) (w w' : World) : Prop where
   full : ∀ l, gives.writes l → w'.full l
   pos : ∀ l, gives.reads l → 0 < w'.own l
@@ -806,7 +807,7 @@ def vc (o : Calls) (x : Scope) : {σ R : Type} →
       (∀ lent, (c.needs w (eval (a w s))).Permits lent → claim (c.pre (w.hold lent) (eval (a w s)))) ∧
       ∀ r w' lent back, claim (c.post (w.hold lent) (eval (a w s)) r (w'.hold back)) →
         (c.returns w (eval (a w s)) r w').apart →
-        Gains x.part (c.needs w (eval (a w s))) (c.gives w.seen (eval (a w s)) r w'.seen) w w' →
+        Gains x.part (c.needs w (eval (a w s))) (c.returns w (eval (a w s)) r w') w w' →
         Frame (c.needs w (eval (a w s))).writes (c.moved w (eval (a w s)) w') w w' → w'.valid →
         vc o x (k r) (fun l => d l ∨ c.moved w (eval (a w s)) w' l) w' s q
   | _, _, .inline a vars body k, d, w, s, q => safe (a w s) ∧
@@ -1054,20 +1055,20 @@ theorem call_shares {c : Contract A B} {q : Shares} {w w' : World} {a : A} {r : 
 theorem call_gains {c : Contract A B} {q : Shares} {w w' : World} {a : A} {r : B} {back : Shares}
     (hq : Part q) (hv0 : w.valid) (hl : (c.needs w a).Lent w)
     (hr : Returns c (lentPart q w) (w.hold (amount (c.needs w a) (lentPart q w))) a r w' back) :
-    Gains q (c.needs w a) (c.gives w.seen a r w'.seen) w
+    Gains q (c.needs w a) (c.returns w a r w') w
       (w'.hold (settle w.own (amount (c.needs w a) (lentPart q w)) back)) := by
   have hm := lends_amount hq hv0 hl
   have hv := valid_call hv0 hm hr.1 hr.2.1 hr.2.2.1
   have hp := lentPart_part (w := w) hq
-  have pos : ∀ l, (c.gives w.seen a r w'.seen).any l → 0 < back l := fun l h => by
+  have pos : ∀ l, (c.returns w a r w').any l → 0 < back l := fun l h => by
     have hb := hr.2.2.2.1.2 l; have := hp l
     by_cases hw : (c.returns w a r w').writes l
     · have := hb.1 hw; grind
     · rcases h with h | h
-      · have := hb.2.1 hw (Or.inr h); grind
-      · exact absurd (Or.inr h) hw
+      · have := hb.2.1 hw h; grind
+      · exact absurd h hw
   refine ⟨fun l h => ?_, fun l h => ?_, fun l h hn => ?_, fun l h => ?_⟩
-  · have := (hr.2.2.2.1.2 l).1 (Or.inr h); have := hm l; have := (hv l).2.1
+  · have := (hr.2.2.2.1.2 l).1 h; have := hm l; have := (hv l).2.1
     simp only [World.full, World.hold, settle] at *; grind
   · have := pos l (Or.inl h); have := hm l
     simp only [World.hold, settle]; grind
@@ -1075,7 +1076,7 @@ theorem call_gains {c : Contract A B} {q : Shares} {w w' : World} {a : A} {r : B
     have hback : lentPart q w l ≤ back l := by
       by_cases hw : (c.returns w a r w').writes l
       · have := hb.1 hw; grind
-      · have := hb.2.1 hw (Or.inr h); grind
+      · have := hb.2.1 hw h; grind
     simp only [World.hold, settle]
     by_cases hw : (c.needs w a).writes l
     · have e : lentPart q w l = q l := by
@@ -1967,10 +1968,10 @@ theorem World.full_part {w : World} {q : Shares} {l : Loc} (hq : Part q) (h : w.
 -- What a call gives in full is new, unless the call was lent it and returns
 -- something else for it.
 theorem Gains.new {c : Contract A B} {q : Shares} {w w' : World} {a : A} {r : B}
-    (h : Gains q (c.needs w a) (c.gives w.seen a r w'.seen) w w') (apart : (c.returns w a r w').apart)
+    (h : Gains q (c.needs w a) (c.returns w a r w') w w') (apart : (c.returns w a r w').apart)
     (still : ∀ l, ¬ c.moved w a w' l) {l : Loc} (hl : (c.gives w.seen a r w'.seen).writes l) :
     w.next ≤ l.1 := by
-  have h1 := h.source l (.inr hl)
+  have h1 := h.source l (.inr (.inr hl))
   have h2 := still l
   have h3 := (apart.2.2 l).2 hl
   simp only [Contract.needs, Access.any, Access.both, Contract.moved, Access.Lost] at h1 h2 h3
@@ -2045,6 +2046,29 @@ theorem vc_call {id : Nat} {c : Contract A B} {a : World → σ → Expr A} {k :
       (∀ l, (c.gives w.seen (eval (a w s)) r w'.seen).reads l →
         ((c.needs w (eval (a w s))).reads l → x.part l ≤ w.own l) → x.part l ≤ w'.own l) →
       (∀ l, (c.gives w.seen (eval (a w s)) r w'.seen).any l →
+        w.next ≤ l.1 ∨ (c.needs w (eval (a w s))).any l) →
+      Frame (c.needs w (eval (a w s))).writes (c.moved w (eval (a w s)) w') w w' → w'.valid →
+      vc o x (k r) (fun l => d l ∨ c.moved w (eval (a w s)) w' l) w' s q) :
+    vc o x (.call id c a k) d w s q :=
+  ⟨args, meets, ⟨apart, writes, reads⟩, pre, fun r w' lent back h ha g hF hV =>
+    next r w' lent back h ha (fun l h => g.full l (.inr h)) (fun l h => g.pos l (.inr h))
+      (fun l h => g.part l (.inr h)) (fun l h => g.source l (h.imp .inr .inr)) hF hV⟩
+
+-- The same for a call whose borrows name a location by what memory holds. A
+-- write of the call can change which location that is.
+theorem vc_call_moving {id : Nat} {c : Contract A B} {a : World → σ → Expr A} {k : B → Cmd σ R}
+    (args : safe (a w s)) (meets : Meets o id c)
+    (apart : (c.needs w (eval (a w s))).apart)
+    (writes : ∀ l, (c.needs w (eval (a w s))).writes l → w.full l)
+    (reads : ∀ l, (c.needs w (eval (a w s))).reads l → 0 < w.own l)
+    (pre : ∀ lent, (c.needs w (eval (a w s))).Permits lent → claim (c.pre (w.hold lent) (eval (a w s))))
+    (next : ∀ r w' lent back, claim (c.post (w.hold lent) (eval (a w s)) r (w'.hold back)) →
+      (c.returns w (eval (a w s)) r w').apart →
+      (∀ l, (c.returns w (eval (a w s)) r w').writes l → w'.full l) →
+      (∀ l, (c.returns w (eval (a w s)) r w').reads l → 0 < w'.own l) →
+      (∀ l, (c.returns w (eval (a w s)) r w').reads l →
+        ((c.needs w (eval (a w s))).reads l → x.part l ≤ w.own l) → x.part l ≤ w'.own l) →
+      (∀ l, (c.returns w (eval (a w s)) r w').any l →
         w.next ≤ l.1 ∨ (c.needs w (eval (a w s))).any l) →
       Frame (c.needs w (eval (a w s))).writes (c.moved w (eval (a w s)) w') w w' → w'.valid →
       vc o x (k r) (fun l => d l ∨ c.moved w (eval (a w s)) w' l) w' s q) :
@@ -2837,11 +2861,37 @@ def reduceMatcher? (e : Lean.Expr) : MetaM (Option Lean.Expr) := do
   | .reduced e => return some e
   | _ => return none
 
+-- Select fields of a structure that is written out, as in `{ s with x := 1 }.y`.
+partial def field (e : Lean.Expr) : MetaM Lean.Expr := do
+  let e := e.consumeMData.headBeta
+  if let .proj _ i s := e then
+    let s ← field s
+    if let some c ← isConstructorApp? s then
+      return ← field (s.getArg! (c.numParams + i))
+    return e
+  let some f := e.getAppFn.constName? | return e
+  let some info ← getProjectionFnInfo? f | return e
+  unless e.getAppNumArgs == info.numParams + 1 do return e
+  let s ← field e.appArg!
+  if let some c ← isConstructorApp? s then
+    return ← field (s.getArg! (c.numParams + info.i))
+  return e
+
 -- Introduce a value `v` and its definition `e = v`. A cheap value replaces
 -- the variable. A new slice keeps only what is known about it.
 def bindValue (prog : Term) (g : MVarId) (name : String) (safe := false) : TacticM (Option MVarId) := do
   let (x, g) ← introNamed g name
   let (d, g) ← introNamed g s!"{name}_def"
+  -- Look the variables up in a step of its own, before any arithmetic. The
+  -- kernel computes with large numbers only in terms without free variables.
+  let (d, g) ← g.withContext do
+    let ty ← instantiateMVars (← d.getType)
+    let ty' ← Meta.transform (← Core.betaReduce ty) (pre := fun e => do
+      let e' ← field e
+      return if e' == e then .continue else .visit e')
+    if ty' == ty then return (d, g)
+    let (d', g) ← g.note (Name.mkSimple s!"{name}_def") (← mkExpectedTypeHint (.fvar d) ty') ty'
+    return (d', ← g.clear d)
   let (ok, g) ← if safe then do let (ok, g) ← introNamed g "ok"; pure (some ok, g) else pure (none, g)
   let ty ← g.withContext do instantiateMVars (← d.getType)
   if (← g.withContext do whnfR (← x.getType)).isConstOf ``Unit then
@@ -2868,22 +2918,6 @@ def bindValue (prog : Term) (g : MVarId) (name : String) (safe := false) : Tacti
     if t.isAppOfArity ``Eq 3 && (t.getArg! 2).isFVar && cheap (t.getArg! 1) then
       return some (← substCore g d.fvarId (symm := true)).2
     return some g
-
--- Select fields of a structure that is written out, as in `{ s with x := 1 }.y`.
-partial def field (e : Lean.Expr) : MetaM Lean.Expr := do
-  let e := e.consumeMData.headBeta
-  if let .proj _ i s := e then
-    let s ← field s
-    if let some c ← isConstructorApp? s then
-      return ← field (s.getArg! (c.numParams + i))
-    return e
-  let some f := e.getAppFn.constName? | return e
-  let some info ← getProjectionFnInfo? f | return e
-  unless e.getAppNumArgs == info.numParams + 1 do return e
-  let s ← field e.appArg!
-  if let some c ← isConstructorApp? s then
-    return ← field (s.getArg! (c.numParams + info.i))
-  return e
 
 -- The Go variables as a structure that is written out field by field.
 def fieldsOf (s : Lean.Expr) : MetaM Lean.Expr := do
@@ -3084,6 +3118,12 @@ partial def settle (g : MVarId) : MetaM MVarId := g.withContext do
     return ← settle (← g.replaceTargetDefEq r.headBeta)
   g.replaceTargetDefEq t
 
+-- Whether the borrows of a contract depend on what memory holds.
+def keepsMove (contract : Lean.Expr) : MetaM Bool := do
+  let some c ← isConstructorApp? (← whnf contract) | return true
+  let .lam _ _ body _ := (c.numParams |> (← whnf contract).getArg!) | return true
+  return body.hasLooseBVar 0
+
 mutual
 
 -- Walk a goal `vc o x c d w s q`.
@@ -3179,7 +3219,8 @@ partial def walk (prog : Term) (helpers : Array String) (loop : List String) (g 
       | some n => (helpers[n]?.map fun h => ident ((h.splitOn "/").getLast!)).getD "call"
       | none => "call"
     let name ← next callee
-    let [a, m, ap, wr, rd, p, k] ← step g ``vc_call [`args, `meets, `apart, `writes, `reads, `pre, `next]
+    let rule := if ← keepsMove (c.getArg! 5) then ``vc_call_moving else ``vc_call
+    let [a, m, ap, wr, rd, p, k] ← step g rule [`args, `meets, `apart, `writes, `reads, `pre, `next]
       | return []
     closeMeets m
     tag a name "args"; tag m name "meets"; tag ap name "apart"; tag wr name "writes"; tag rd name "reads"
@@ -3319,6 +3360,10 @@ elab "go_mem_decide" : tactic => do
 open GV.Mem.Vcs in
 -- `go_mem_vcs program` states one tagged goal per verification condition.
 elab "go_mem_vcs " prog:term : tactic => do
+  -- Refer to the constant itself: a Go variable can have the same name.
+  let prog : Term ← withMainContext do
+    let e ← Lean.Elab.Term.elabTerm prog none
+    return if let .const n _ := e then ⟨mkCIdent n⟩ else prog
   provedShares.set {}
   lostValues.set ({}, false)
   evalTactic (← `(tactic| apply GV.Mem.total))
@@ -3585,11 +3630,17 @@ def closes (g : MVarId) (tac : TSyntax `tactic) : TacticM Bool := do
   if let some key := key then
     if (← failedSearches.get).contains key then return false
   let saved ← saveState
+  let (known, skipped) ← lostValues.get
+  lostValues.set (known, false)
   let done ← tryCatchRuntimeEx (return (← runOn g tac) matches some []) fun ex => do
     if ex.isMaxRecDepth then return false else throw ex
+  let (known, skippedNow) ← lostValues.get
+  lostValues.set (known, skipped || skippedNow)
   unless done do
     saved.restore
-    if let some key := key then failedSearches.modify (·.insert key)
+    -- A search that skipped a value may succeed when it is tried again.
+    if let some key := key then
+      unless skippedNow do failedSearches.modify (·.insert key)
   return done
 
 -- The bytes that `e` is computed from, such as `b` in `table[b >> 4]`, if it
@@ -3726,6 +3777,10 @@ partial def searchAccess (g : MVarId) (fuel : Nat) : TacticM Bool := g.withConte
       let g' ← g'.replaceTargetDefEq t'
       if (permission? t').isSome then
         unless ← access g' fuel do return false
+      -- What a call returns is as large as what the caller had before, if it
+      -- had anything.
+      else if t'.isForall && (permission? t'.getForallBody).isSome then
+        unless ← access (← g'.intros).2 fuel do return false
       else unless ← allSide [g'] do return false
     return true
   let attempt (lemma : MetaM (List MVarId)) (fuel := fuel - 1) : TacticM Bool := do
@@ -3744,7 +3799,7 @@ partial def searchAccess (g : MVarId) (fuel : Nat) : TacticM Bool := g.withConte
     if let (some w, some w') := (w?, w'?) then
       unless w'.hasLooseBVars || (← withReducible (isDefEq w w')) do continue
     let saved ← saveState
-    try if ← allSide (← g.apply d.toExpr) then return true
+    try if ← premises (← g.apply d.toExpr) (fuel - 1) then return true
     catch _ => pure ()
     saved.restore
   let some w := w? | return false
@@ -5477,13 +5532,24 @@ elab "go_mem_close" : tactic => do
   let g ← getMainGoal
   lostValues.modify fun (known, _) => (known, false)
   let start ← saveState
-  let mut left ← closeAll g
+  -- One condition may not use up the steps of the whole proof: keep enough of
+  -- them to say which condition is open.
+  let core ← readThe Core.Context
+  let used := (← IO.getNumHeartbeats) - core.initHeartbeats
+  let limit := if core.maxHeartbeats == 0 then 0 else used + (core.maxHeartbeats - used) * 9 / 10
+  let search (g : MVarId) : TacticM (List MVarId × Bool) :=
+    tryCatchRuntimeEx
+      (do return (← withTheReader Core.Context ({ · with maxHeartbeats := limit }) (closeAll g), false))
+      fun ex => do
+        unless ex.isMaxHeartbeat do throw ex
+        start.restore
+        return ([g], true)
+  let mut (left, stopped) ← search g
   -- More may be known here than where an earlier search failed.
-  if !left.isEmpty && (← lostValues.get).2 then
+  if !left.isEmpty && !stopped && (← lostValues.get).2 then
     start.restore
     lostValues.set ({}, false)
-    failedSearches.set {}
-    left ← closeAll g
+    (left, stopped) ← search g
   if left.isEmpty then
     setGoals rest
   else
@@ -5493,7 +5559,8 @@ elab "go_mem_close" : tactic => do
     saved.restore
     let tag ← (← getMainGoal).getTag
     let name := if tag.isAnonymous || tag.hasMacroScopes then "" else s!" of {tag.eraseMacroScopes}"
-    throwError "go_mem_close: a part{name} stays open:{String.join parts}"
+    let note := if stopped then "\nThe search reached its step limit. See `set_option maxHeartbeats`." else ""
+    throwError "go_mem_close: a part{name} stays open:{String.join parts}{note}"
 
 -- `go_mem_step` closes the parts of the main goal it can and leaves the
 -- others as goals.

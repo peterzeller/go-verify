@@ -32,7 +32,7 @@ func PushAndSet(x int) int { ensures result == 42 }
 	for _, name := range []string{"Size", "PushAndSet"} {
 		c.proveAutomatic(c.src.translate(name))
 	}
-	expect(t, unproved, "unsolved goals", func() { c.proveAutomatic(c.src.translate("Missing")) })
+	expect(t, unproved, openCondition, func() { c.proveAutomatic(c.src.translate("Missing")) })
 	edit(t, filepath.Join(dir, "heap.go"), "xs[0] = 42", "xs[1] = 42")
-	expect(t, unproved, "unsolved goals", func() { c.proveAutomatic(load(dir, "").translate("PushAndSet")) })
+	expect(t, unproved, openCondition, func() { c.proveAutomatic(load(dir, "").translate("PushAndSet")) })
 }

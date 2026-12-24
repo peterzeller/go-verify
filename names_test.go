@@ -56,7 +56,7 @@ func TestNamedProofs(t *testing.T) {
 	projectOutput(t, verified, "prove", "--func", "Collision", root)
 	edit(t, filepath.Join(root, "example.goverify"), "α + x", "α + x + 1")
 	projectOutput(t, verified, "generate", "--func", "Names", root)
-	expect(t, unproved, "unsolved goals", func() { run([]string{"check", "--no-cache", "--func", "Names", root}) })
+	expect(t, unproved, openCondition, func() { run([]string{"check", "--no-cache", "--func", "Names", root}) })
 	d := diagnose(func() { run([]string{"prove", "--func", "First", root}) })
 	if d.status != unproved {
 		t.Fatalf("expected an unproved bounds check: %+v", d)

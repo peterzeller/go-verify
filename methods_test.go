@@ -111,15 +111,15 @@ func TestParserMethodProof(t *testing.T) {
 	user := []byte(contents(t, proof))
 	c.prove(s.translate(name), proof, user)
 	for _, tc := range []struct{ name, from, to string }{
-		{"receiver permission", "borrows read(p)", ""},
-		{"slice permission", "borrows read(p.toks)", ""},
+		{"receiver permission", "borrows read(p) && read(p.toks)", "borrows read(p.toks)"},
+		{"slice permission", "borrows read(p) && read(p.toks)", "borrows read(p)"},
 		{"one past end", "p.at < len", "p.at <= len"},
 		{"wrong token", "result == p.toks", "result != p.toks"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s.override = t.TempDir()
 			write(filepath.Join(s.override, "parser.goverify"), strings.Replace(contents(t, "parser.goverify"), tc.from, tc.to, 1))
-			expect(t, unproved, "unsolved goals", func() { c.prove(s.translate(name), proof, user) })
+			expect(t, unproved, openCondition, func() { c.prove(s.translate(name), proof, user) })
 		})
 	}
 }

@@ -146,7 +146,7 @@ type Links []Linked
 type Linked struct {
 	Program *ir.Program
 	Helpers Links
-	name    string // of the structure of its variables
+	name    string // the number that ends the names of its declarations
 }
 
 func sequence(cmds ...term) term {
@@ -209,7 +209,7 @@ func (m memoryPrinter) memCommand(p *ir.Program, links Links, e ir.Cmd) term {
 		}
 		target := guard.At(links, x.ID)
 		callee := guard.Ptr(target.Program)
-		return app("Cmd.inline (B := "+flat(resultType(callee.Contract))+")", m.at(x.Args), initialVars(callee, target.name), concreteBody(callee, target.Helpers), rest)
+		return app("Cmd.inline (B := "+flat(resultType(callee.Contract))+")", m.at(x.Args), initialVars(callee, "Vars"+target.name), atom("body"+target.name), rest)
 	case ir.Loop:
 		if m.concrete && !ir.Executable(x.Measure) {
 			guard.Reject("the model can't run a loop with a measure over sets, multisets or dicts")
@@ -526,14 +526,25 @@ func concreteBody(p *ir.Program, links Links) term {
 	return app("fun initialWorld "+inputPattern(p.Contract)+" =>", m.memCommand(p, links, p.Body))
 }
 
-// printLinks declares the variables of each linked callee.
+// printLinks declares the variables and the body of each linked callee, the
+// callees of its own first. Each call refers to them, so a function that is
+// called twice is printed once.
 func printLinks(b *strings.Builder, links Links, count *int) {
 	guard.Depth()
 	for i := range links {
 		*count++
-		links[i].name = "Vars" + strconv.Itoa(*count)
-		printVars(b, links[i].name, guard.Ptr(links[i].Program))
+		name := strconv.Itoa(*count)
+		links[i].name = name
 		printLinks(b, links[i].Helpers, count)
+		callee := guard.Ptr(links[i].Program)
+		printVars(b, "Vars"+name, callee)
+		b.WriteString("def body" + name + " : World → ")
+		inputType(callee.Contract).write(b, 4)
+		b.WriteString(" → Cmd Vars" + name + " ")
+		resultType(callee.Contract).write(b, 4)
+		b.WriteString(" :=\n  ")
+		concreteBody(callee, links[i].Helpers).write(b, 2)
+		b.WriteString("\n\n")
 	}
 }
 

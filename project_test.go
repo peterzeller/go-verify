@@ -182,7 +182,7 @@ func TestProjectSafetyProofs(t *testing.T) {
 	root := filepath.Join(module, "internal/property/worker")
 	write(filepath.Join(module, "go.mod"), "module example.org/safety\n\ngo 1.24.4\n")
 	// Exercise the real worker without creating proofs in the source tree.
-	for _, name := range []string{"check.go", "data.go", "run.go"} {
+	for _, name := range []string{"check.go", "contents.go", "data.go", "run.go"} {
 		write(filepath.Join(root, name), contents(t, filepath.Join("internal/property/worker", name)))
 	}
 	write(filepath.Join(root, "proofs/gvBool.lean"), contents(t, "internal/property/worker/proofs/gvBool.lean"))
@@ -202,10 +202,9 @@ func FirstOrZero(xs []int) int { borrows read(xs) }`)
 	containsAll(t, log, "VERIFIED example.org/safety/internal/property/worker.gvBool [implicit safety]", "UNPROVED example.org/safety/internal/property/worker/bad.gvBool [implicit safety]",
 		"UNPROVED example.org/safety/internal/property/worker/bad.Bad", "VERIFIED example.org/safety/internal/property/worker/bad.First", "Requires len(xs) > 0",
 		"VERIFIED example.org/safety/internal/property/worker/bad.FirstOrZero", "Borrows read(xs)",
-		"UNSUPPORTED example.org/safety/internal/property/worker/bad.Fill [implicit safety]", "requires borrows write on the parameter",
+		"UNPROVED example.org/safety/internal/property/worker/bad.Fill [implicit safety]", "missing borrows write(xs) for the write at",
 		"missing borrows read(xs) for the read at", "go-verify check --safety --func gvBool",
-		"UNPROVED example.org/safety/internal/property/worker.(*gvTrace).writable [implicit safety]", "missing borrows read(t.writes)",
 		"verified=3 unproved=3 unsupported=", "Trusted:")
 	log = projectOutput(t, unsupported, "check", "--safety", root)
-	containsAll(t, log, "VERIFIED example.org/safety/internal/property/worker.gvBool [implicit safety]", "UNPROVED example.org/safety/internal/property/worker.(*gvTrace).writable [implicit safety]", "verified=1 unproved=1 unsupported=")
+	containsAll(t, log, "VERIFIED example.org/safety/internal/property/worker.gvBool [implicit safety]", "verified=1 unsupported=")
 }
