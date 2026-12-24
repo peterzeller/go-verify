@@ -78,6 +78,7 @@ func TestSelfVerification(t *testing.T) {
 	required := []string{
 		".(*parser).cur", ".(*parser).pop", ".(*parser).eat", ".(*parser).want", ".appendToken", ".specKey",
 		"/internal/property/worker.gvBool",
+		"/internal/lean.identStart", "/internal/lean.identPart",
 		"/internal/ir.(Reject).command", "/internal/ir.(Skip).command",
 		"/internal/ir.(Break).command", "/internal/ir.(Continue).command",
 		"/internal/ir.(Input).valueNode", "/internal/ir.(Var).valueNode",
