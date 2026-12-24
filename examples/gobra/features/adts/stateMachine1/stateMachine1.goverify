@@ -12,7 +12,7 @@ package adts
 // gobra-note[ghost function]: decreases requires i >= 0 && i <= 1 pure func prSigToAdt(i int) ProcessorSignal { return (match i { case 0: PrRd{} case 1: PrWr{} }) }
 
 func (m *Machine) transitionProcessorSignal(signal int) (res *Machine, addtionalSignal int) {
-    borrows write(m)
+    requires write(m)
     requires m != nil
     requires m.current >= 0
     requires m.current < 3
@@ -31,7 +31,7 @@ func (m *Machine) transitionProcessorSignal(signal int) (res *Machine, addtional
 }
 
 func (m *Machine) transitionBusSignal(signal int) (res *Machine, flushed bool) {
-    borrows write(m)
+    requires write(m)
     requires m != nil
     requires m.current >= 0
     requires m.current < 3

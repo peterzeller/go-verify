@@ -14,7 +14,7 @@ import (
 // model GV.Mem (lean/Memory.lean).
 //
 // The variables of the function are the fields of a structure. Expressions
-// become `fun world s => ...` over the memory and the variables. Each
+// become `fun world «$s» => ...` over the memory and the variables. Each
 // command of the IR has one counterpart in Lean, so all reasoning about
 // loops, stores, calls and permissions happens there.
 //
@@ -43,8 +43,7 @@ func sourceInputName(p *ir.Contract, i int) string {
 	if name == "" || name == "_" {
 		return fmt.Sprintf("$arg%d", i)
 	}
-	switch name {
-	case "world", "initialWorld", "finalWorld":
+	if isReserved(name) {
 		name += ".arg"
 	}
 	return name
@@ -70,7 +69,7 @@ func inputPattern(p *ir.Contract) string {
 }
 
 // variable reads a field of the variables s.
-func (p valuePrinter) variable(x ir.Var) term { return atom("s." + p.field(x)) }
+func (p valuePrinter) variable(x ir.Var) term { return atom("«$s»." + p.field(x)) }
 
 func (p valuePrinter) field(x ir.Var) string {
 	return "«" + fieldName(guard.At(p.vars, int(x)).Name) + "»"
@@ -80,6 +79,10 @@ func (p valuePrinter) field(x ir.Var) string {
 func fieldName(name string) string {
 	switch name {
 	case "mk", "rec", "recOn", "casesOn", "noConfusion", "noConfusionType", "below", "brecOn", "ctorIdx":
+		return name + ".var"
+	}
+	// The types of later fields refer to these.
+	if isReserved(name) && 'A' <= name[0] && name[0] <= 'Z' {
 		return name + ".var"
 	}
 	return name
@@ -137,7 +140,7 @@ func (m memoryPrinter) at(v ir.Value) term {
 	return inBody(m.value(v))
 }
 
-func inBody(e term) term { return app("fun world s =>", e) }
+func inBody(e term) term { return app("fun world «$s» =>", e) }
 
 // Links supplies concrete callees for differential testing only. A nil
 // table retains contractual calls for the theorem and its dependency audit.
@@ -219,9 +222,9 @@ func (m memoryPrinter) memCommand(p *ir.Program, links Links, e ir.Cmd) term {
 	case ir.Range:
 		slice, field := m.local(x.ID), m.field(x.Counter)
 		count := m.variable(x.Counter)
-		step := lambda(atom("s"), atom("{ s with "+field+" := "+count.head+" + 1 }"))
+		step := lambda(atom("«$s»"), atom("{ «$s» with "+field+" := "+count.head+" + 1 }"))
 		invariant, holds := m.invariant(x.Invariant)
-		loop := app("Cmd.range", app("Slice.size", slice), lambda(atom("s"), count), step, invariant, holds, next(x.Body))
+		loop := app("Cmd.range", app("Slice.size", slice), lambda(atom("«$s»"), count), step, invariant, holds, next(x.Body))
 		return app("Cmd.bind", m.at(x.X), lambda(slice, sequence(m.set(x.Counter, pure(atom("0"))), loop)))
 	}
 	panic(guard.Problem(fmt.Sprintf("unknown command %T", e)))
@@ -505,7 +508,7 @@ func MemModule(p *ir.Program) string {
 		deps.write(&b, 18)
 	}
 	b.WriteString("\n}\n")
-	return defs.String() + b.String()
+	return checkNames(defs.String() + b.String())
 }
 
 // sampled prints a contract formula. The concrete model can't evaluate a
@@ -587,7 +590,7 @@ func RunnableSet(cases []RunCase) string {
 		b.WriteString("observe")
 	}
 	b.WriteString("]\n")
-	return b.String()
+	return checkNames(b.String())
 }
 
 func runnableCase(b *strings.Builder, p *ir.Program, links Links) {

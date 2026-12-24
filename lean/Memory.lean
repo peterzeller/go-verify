@@ -4345,6 +4345,9 @@ macro "go_mem_wrap" : tactic => `(tactic| (
   try simp only [GV.word]
   first | rfl | bv_omega))
 
+-- Order of unsigned values, such as `i + 1 <= 256` for a uint16 below 256.
+macro "go_mem_unsigned" : tactic => `(tactic| bv_omega)
+
 -- Equal conditions, such as `x < 128` and `x <= 127`.
 macro "go_mem_bool" : tactic => `(tactic| (
   apply Bool.eq_iff_iff.mpr
@@ -5215,6 +5218,8 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
     else if t.isAppOfArity ``Not 1 && (t.getArg! 0).consumeMData.isAppOfArity ``Eq 3 &&
         ((t.getArg! 0).consumeMData.getArg! 0).isAppOf ``BitVec then
       pure [← `(tactic| (refine fun h => absurd (congrArg BitVec.toInt h) ?_; go_mem_signed))]
+    else if (t.find? (·.isAppOf ``BitVec.toNat)).isSome then
+      pure [← `(tactic| go_mem_unsigned)]
     else pure []
   let steps ← if (permission? t).isSome then
       pure [← `(tactic| with_reducible assumption), ← `(tactic| go_mem_access),
@@ -5258,6 +5263,12 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
     return !d.isImplementationDetail && ((← instantiateMVars d.type).find? (·.isAppOf ``Ref.new)).isSome
   if memory || object then
     if ← closes g (← `(tactic| go_mem_alias)) then return []
+  -- Two structs are equal if their fields are.
+  if t.isAppOfArity ``Eq 3 && (t.getArg! 0).isAppOfArity ``Prod 2 then
+    let saved ← saveState
+    if let some gs ← runOn g (← `(tactic| (refine Prod.ext ?_ ?_ <;> dsimp only))) then
+      if ← gs.allM fun g => return (← closeParts g).isEmpty then return []
+    saved.restore
   return [g]
 
 -- Close an equation of two multisets `of l = of m`: the same sequence, two
