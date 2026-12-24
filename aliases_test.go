@@ -122,8 +122,8 @@ func Observe(xs []int) int {
 	})
 
 	for _, tc := range []struct{ name, fn, before, after, input, kind string }{
-		{"changed through alias", "WriteThrough", "write(xs[2:3])", "write(xs[1:2])", `{"xs":{"backing":[9,1,2,3,4],"offset":1,"len":3,"cap":4},"v":7}`, "mutation"},
-		{"changed spare cell", "AppendInPlace", "write(xs[len(xs):len(xs)+1])", "write(xs[:])", `{"xs":{"backing":[9,1,2,3],"offset":1,"len":1,"cap":3},"v":7}`, "mutation"},
+		{"changed through alias", "WriteThrough", "write(xs[2:3])", "read(xs[2:3])", `{"xs":{"backing":[9,1,2,3,4],"offset":1,"len":3,"cap":4},"v":7}`, "mutation"},
+		{"changed spare cell", "AppendInPlace", "write(xs[len(xs):len(xs)+1])", "read(xs[len(xs):len(xs)+1])", `{"xs":{"backing":[9,1,2,3],"offset":1,"len":1,"cap":3},"v":7}`, "mutation"},
 		{"invalid region", "Overlap", "read(xs[2:3])", "read(xs[2:4])", `{"xs":[1,2,3]}`, "unsafe-pre"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

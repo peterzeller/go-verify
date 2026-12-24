@@ -398,6 +398,9 @@ func (p valuePrinter) value(e ir.Value) term {
 	case ir.Result:
 		return pure(atom("«$result»"))
 	case ir.Const:
+		if x.Name != "" && p.defs != nil {
+			return pure(p.defineText(x))
+		}
 		return pure(dataConst(e.Type, x.V))
 	case ir.Choice:
 		return bindValue(p.value(x.Test), a, app("Expr.branch", a, p.value(x.Yes), p.value(x.No)))

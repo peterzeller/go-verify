@@ -119,7 +119,7 @@ func TestFieldsAcrossCalls(t *testing.T) {
 			c := withScript(t, dir, "Drain", closeScript)
 			issue := ""
 			if tc.status == unproved {
-				issue = "go_mem_close: a part of the goal stays open"
+				issue = openCondition
 			}
 			expect(t, tc.status, issue, func() { c.check("Drain") })
 		})
@@ -194,7 +194,7 @@ func TestNamedConditions(t *testing.T) {
 				helpers = append(helpers, tc.helper)
 			}
 			c := withScript(t, dir, tc.fn, closeScript, helpers...)
-			expect(t, unproved, "go_mem_close: a part of the goal stays open", func() { c.check(tc.fn) })
+			expect(t, unproved, openCondition, func() { c.check(tc.fn) })
 		})
 	}
 	t.Run("step leaves the open part", func(t *testing.T) {

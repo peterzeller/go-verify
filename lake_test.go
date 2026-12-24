@@ -46,7 +46,7 @@ func (c *checker) proveAutomatic(a artifact) {
 const stepsProof = "set_option maxHeartbeats 1500000\n\n" +
 	"theorem verified : TotalCorrect program := by\n  go_mem_vcs program\n  all_goals go_mem_close\n"
 
-const openCondition = "go_mem_close: a part of the goal stays open"
+const openCondition = "stays open:"
 
 // proveSteps proves a with stepsProof. Negative tests use it: a false
 // contract or an invalid program must leave a condition open.

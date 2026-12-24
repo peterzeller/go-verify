@@ -183,7 +183,7 @@ func testMethodWorkers(t *testing.T, runner string) {
 	})
 	t.Run("nil range receiver", func(t *testing.T) {
 		dir := fixture(t, "methods")
-		edit(t, filepath.Join(dir, "example.goverify"), "requires c != nil\n    ensures 0 <= result", "ensures 0 <= result")
+		edit(t, filepath.Join(dir, "example.goverify"), "requires c != nil\n    borrows read(c) && read(c.Tokens)", "borrows read(c) && (c != nil implies read(c.Tokens))")
 		tr := testWorkers(t, runner, dir, "Cursor.Count", true)
 		c, err := property.Replay(`{"c":null,"token":0}`)
 		if err != nil {

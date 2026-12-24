@@ -136,7 +136,11 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 			}
 			return true
 		})
-		return ir.Value{Type: t, Node: ir.Const{V: tv.Value}}
+		name := ""
+		if x, ok := ast.Unparen(e).(*ast.Ident); ok && basicInfo(t)&types.IsString != 0 && v.info.Uses[x] != nil {
+			name = x.Name
+		}
+		return ir.Value{Type: t, Node: ir.Const{V: tv.Value, Name: name}}
 	}
 	sub := func(x ast.Expr) ir.Value { return v.expression(x, seq) }
 	var node ir.ValueNode

@@ -5013,9 +5013,25 @@ partial def cheap (g : MVarId) : TacticM Bool := do
   closes g (← if (permission? t).isSome then `(tactic| go_mem_access)
     else `(tactic| first | go_mem_fact | go_mem_arith))
 
+-- A condition under which the contract grants or needs memory, as in
+-- `p ≠ q implies write(q)`, that no hypothesis decides yet.
+def openGrant? (g : MVarId) : MetaM (Option Lean.Expr) := g.withContext do
+  let ctx ← getLCtx
+  let mut known := #[]
+  for d in ctx do unless d.isImplementationDetail do known := known.push (← instantiateMVars d.type)
+  for ty in known do
+    unless ty.isForall && ty.bindingDomain!.isConstOf ``Loc do continue
+    let guarded := ty.find? fun e => e.isAppOfArity ``And 2 &&
+      !(e.getArg! 0).hasLooseBVars && (e.getArg! 1).hasLooseBVars && !known.contains (e.getArg! 0)
+    if let some e := guarded then
+      let mut c := (e.getArg! 0).consumeMData
+      while c.isAppOfArity ``Not 1 do c := (c.getArg! 0).consumeMData
+      unless known.contains c || known.contains (mkNot c) || c.isAppOfArity ``And 2 do return some c
+  return none
+
 -- The parts `closeParts` leaves, tried again with the facts the branch
 -- conditions decide. An infinite loop has no exit to prove anything about.
-def closeAll (g : MVarId) : TacticM (List MVarId) := do
+partial def closeAll (g : MVarId) : TacticM (List MVarId) := do
   let vacuous ← g.withContext do
     (← getLCtx).anyM fun d => do
       let ty ← instantiateMVars d.type
@@ -5043,6 +5059,11 @@ def closeAll (g : MVarId) : TacticM (List MVarId) := do
     saved.restore
     if ← rebased part then return []
     saved.restore
+    if let some c ← openGrant? part then
+      let (yes, no) ← part.byCases c
+      if (← closeAll yes.mvarId).isEmpty then
+        if (← closeAll no.mvarId).isEmpty then return []
+      saved.restore
     return [part]
   return parts.flatten
 where
@@ -5084,11 +5105,17 @@ elab "go_mem_close" : tactic => do
     setGoals rest
     return
   let g ← getMainGoal
-  if (← closeAll g).isEmpty then
+  let left ← closeAll g
+  if left.isEmpty then
     setGoals rest
   else
+    -- Name the condition and state what is left of it.
+    let parts ← left.mapM fun g => g.withContext do
+      return s!"\n  ⊢ {← Tactics.compact (← instantiateMVars (← g.getType)) 400}"
     saved.restore
-    throwError "go_mem_close: a part of the goal stays open"
+    let tag ← (← getMainGoal).getTag
+    let name := if tag.isAnonymous || tag.hasMacroScopes then "" else s!" of {tag.eraseMacroScopes}"
+    throwError "go_mem_close: a part{name} stays open:{String.join parts}"
 
 -- `go_mem_step` closes the parts of the main goal it can and leaves the
 -- others as goals.

@@ -76,9 +76,8 @@ func Alias(dst, src []byte) byte {
 			if testing.Short() {
 				return
 			}
-			if name == "Unsafe" || name == "Alias" {
-				// Signed counts can be negative. A store can also overwrite
-				// the byte a second slice is about to read.
+			if name == "Unsafe" {
+				// Signed counts can be negative.
 				expect(t, unproved, openCondition, func() { negative.proveSteps(a) })
 				return
 			}

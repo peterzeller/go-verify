@@ -32,6 +32,7 @@ type GVReply struct {
 	Detail, Result, Changes, Alternative string
 	Triggered                            []int
 	Input, Output                        []uint64
+	Denied                               bool // discarded for overlapping permissions
 }
 
 //goverify:entry
@@ -96,7 +97,7 @@ func gvTry(req GVRequest, target any, names []string, written []int, clauses []g
 			panic(gvProblem("missing contract clause"))
 		}
 		if !check(trace, inputs, nil, nil) {
-			r.Kind, r.Detail = "discarded", trace.detail
+			r.Kind, r.Detail, r.Denied = "discarded", trace.detail, trace.denied
 			return
 		}
 	}

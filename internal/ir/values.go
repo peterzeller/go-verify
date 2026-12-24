@@ -103,7 +103,13 @@ type Var int
 
 // Counter reads a variable that counts iterations as an int.
 type Counter Var
-type Const struct{ V constant.Value }
+
+// A Const with a Name is a string constant declared in Go. Its value is
+// then stated once, under that name.
+type Const struct {
+	V    constant.Value
+	Name string
+}
 type Zero struct{}
 
 // ErrorValue is a local named integer implementing error, or a stable

@@ -209,7 +209,7 @@ func (m memoryPrinter) memCommand(p *ir.Program, links Links, e ir.Cmd) term {
 		}
 		target := guard.At(links, x.ID)
 		callee := guard.Ptr(target.Program)
-		return app("Cmd.inline", m.at(x.Args), initialVars(callee, target.name), concreteBody(callee, target.Helpers), rest)
+		return app("Cmd.inline (B := "+flat(resultType(callee.Contract))+")", m.at(x.Args), initialVars(callee, target.name), concreteBody(callee, target.Helpers), rest)
 	case ir.Loop:
 		if m.concrete && !ir.Executable(x.Measure) {
 			guard.Reject("the model can't run a loop with a measure over sets, multisets or dicts")

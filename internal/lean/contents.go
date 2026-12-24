@@ -2,6 +2,7 @@ package lean
 
 import (
 	"fmt"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"maps"
@@ -91,6 +92,21 @@ func (p valuePrinter) defineAccess(def *ir.Definition) term {
 		b.WriteString("Access")
 		return body.access(def.Body)
 	})
+}
+
+// defineText states a named string constant as an opaque definition with its
+// length, so that a long table doesn't fill every condition that reads it.
+func (p valuePrinter) defineText(c ir.Const) term {
+	d := guard.Ptr(p.defs)
+	name := "«" + d.prefix + "const." + c.Name + "»"
+	if !d.seen[name] {
+		d.seen[name] = true
+		d.out.WriteString("def " + name + " : Bytes :=\n  ")
+		dataConst(types.Typ[types.String], c.V).write(d.out, 2)
+		size := strconv.Itoa(len(constant.StringVal(c.V)))
+		d.out.WriteString("\n@[go_helpers] theorem «" + d.prefix + "const." + c.Name + ".length» : List.length " + name + " = " + size + " := by decide +kernel\n\n")
+	}
+	return atom(name)
 }
 
 func (p valuePrinter) declare(def *ir.Definition, kind string, body func(valuePrinter, *strings.Builder) term) term {

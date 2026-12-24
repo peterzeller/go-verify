@@ -40,6 +40,7 @@ type gvTrace struct {
 	reads     map[gvCell]bool // claimed in the current state
 	writes    map[gvCell]bool
 	detail    string
+	denied    bool // two permissions overlap
 	triggered []int
 }
 
@@ -61,7 +62,7 @@ func (t *gvTrace) claim(write bool, at any, field int) bool {
 		t.reads, t.writes = map[gvCell]bool{}, map[gvCell]bool{}
 	}
 	if t.writes[c] || write && t.reads[c] {
-		t.detail = "two permissions cover the same location, and one of them is write"
+		t.detail, t.denied = "two permissions cover the same location, and one of them is write", true
 		return false
 	}
 	if write {
