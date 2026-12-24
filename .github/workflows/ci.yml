@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [buffers, execution, control, self, remaining]
+        suite: [buffers, execution, control, pointers, codecs, self, remaining]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -73,12 +73,16 @@ jobs:
           buffers='Test(AllocationProofs|OwnershipProofs|UnsafeValues|ProofSurvivesGoEdits)'
           execution='Test(NativeExamples|ValueExamples|DiffFaults)'
           control='Test(ParserAdvanceProofs|FlowProofs|EndToEnd|ExternalProofs|LakeProject)'
+          pointers='Test(PointerProofs|PointerCalls|ReturnedPermissions)'
+          codecs='Test(HexProof|UUIDProof)'
           case "$SUITE" in
             buffers)   filter=(-run "^$buffers$") ;;
             execution) filter=(-run "^$execution$") ;;
             control)   filter=(-run "^$control$") ;;
+            pointers)  filter=(-run "^$pointers$") ;;
+            codecs)    filter=(-run "^$codecs$") ;;
             self)      filter=(-run "^TestSelfVerification$") ;;
-            remaining) filter=(-skip "^($buffers|$execution|$control|TestSelfVerification)$") ;;
+            remaining) filter=(-skip "^($buffers|$execution|$control|$pointers|$codecs|TestSelfVerification)$") ;;
             *) exit 1 ;;
           esac
           set -o pipefail

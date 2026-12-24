@@ -314,7 +314,7 @@ This is an experimental sequential verifier. A result concerns the selected func
 
 GitHub Actions runs `go vet` and the full test suite on pull requests and pushes to `main`. The [workflow](.github/workflows/ci.yml) reads the Go and Lean versions from `go.mod` and `lean-toolchain`. When upgrading Lean, update the Linux archive checksum in the workflow too.
 
-Five jobs run concurrently. Three select groups of expensive top-level tests, one tracks [production coverage](docs/coverage.md#production-coverage), and the last runs `go vet` and every remaining test. The **Go and Lean tests** check requires all five to pass. To rebalance the groups, use the elapsed times in the verbose test logs and keep the selectors disjoint. The same tests run locally with the commands below.
+Seven jobs run concurrently. Five select groups of expensive top-level tests, one tracks [production coverage](docs/coverage.md#production-coverage), and the last runs `go vet` and every remaining test. The **Go and Lean tests** check requires all seven to pass. To rebalance the groups, use the elapsed times in the verbose test logs and keep the selectors disjoint. The same tests run locally with the commands below.
 
 CI uses [Lake for proof fixtures](docs/implementation.md#incremental-proof-builds-in-ci). GitHub Actions saves the compiled modules and Lake's build traces. Lake checks for changes to each module and its imports on the next run. The local tests below use clean builds and exercise incremental checking in a separate temporary cache.
 
