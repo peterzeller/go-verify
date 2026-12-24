@@ -16,13 +16,12 @@ The [ported Gobra tests](../examples/gobra) cover each test that Gobra is expect
 
 ## Open proofs
 
-These saved proofs leave goals open. `check` and `prove` report them as UNPROVED. The [list in the tests](../coverage_test.go) has the same entries: a test of a listed proof checks that it stays unproved, so a proof that closes must leave both lists in the same change. `root` is the repository package, `docs` the worked proof in [the style guide](lean-proof-style.md#a-slice-update) and `tokenstream` the [test loop](../testdata/tokenstream).
+These saved proofs leave goals open. `check` and `prove` report them as UNPROVED. The [list in the tests](../coverage_test.go) has the same entries: a test of a listed proof checks that it stays unproved, so a proof that closes must leave both lists in the same change. `root` is the repository package and `docs` the worked proof in [the style guide](lean-proof-style.md#a-slice-update).
 
 Close a proof with general automation steps over typed goals first. When a condition needs a case split or a lemma about the program, start from `go_mem_vcs program`, prove that condition in a named `case`, and finish with `all_goals go_mem_close`. Avoid `grind` and other open-ended search in saved proofs.
 
 | Proof | Why it is open |
 | --- | --- |
-| `tokenstream/assemble` | The value-model proof of the test loop was not ported. |
 | `docs/Replace` | The worked proof in the style guide still uses value-model steps. |
 
 ## Disabled checks

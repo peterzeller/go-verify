@@ -13,8 +13,7 @@ import (
 // listed proof checks that it is still unproved, so a proof that closes fails
 // its test until the entry leaves both lists.
 var openProofs = map[string]string{
-	"tokenstream/assemble": "the value-model proof of the test loop was not ported",
-	"docs/Replace":         "the worked proof in the style guide still uses value-model steps",
+	"docs/Replace": "the worked proof in the style guide still uses value-model steps",
 }
 
 // proves runs f, which proves key, and expects a verified result. A listed
