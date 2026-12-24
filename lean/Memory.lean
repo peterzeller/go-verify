@@ -2517,15 +2517,67 @@ attribute [go_mem_norm_simp]
   GV.Mem.Sep.and_right GV.Mem.Sep.ex_left GV.Mem.Sep.ex_right GV.Mem.Sep.none_left
   GV.Mem.Sep.none_right and_false false_and and_not_self or_self
 
+-- One part of a program or contract. Without this, `simp` first simplifies
+-- all of `program` to look up its `spec`, and all of a contract to look up its
+-- permissions.
+def openPart (e : Lean.Expr) : Simp.SimpM Simp.DStep := withDefault do
+  let some f := e.getAppFn.constName? | return .continue
+  let some info ← getProjectionFnInfo? f |
+    let some e' ← unfoldDefinition? e | return .continue
+    return .visit e'.headBeta
+  unless e.getAppNumArgs > info.numParams do return .continue
+  let whole ← whnf (e.getArg! info.numParams)
+  let some c ← isConstructorApp? whole | return .continue
+  let part := whole.getArg! (c.numParams + info.i)
+  return .visit (mkAppN part (e.getAppArgs.extract (info.numParams + 1) e.getAppNumArgs)).headBeta
+
+dsimproc_decl openSpec (Program.spec _) := openPart
+dsimproc_decl openKeeps (Contract.keeps _ _ _) := openPart
+dsimproc_decl openTakes (Contract.takes _ _ _) := openPart
+dsimproc_decl openGives (Contract.gives _ _ _ _ _) := openPart
+dsimproc_decl openPre (Contract.pre _ _ _) := openPart
+dsimproc_decl openPost (Contract.post _ _ _ _ _) := openPart
+dsimproc_decl openNeeds (Contract.needs _ _ _) := openPart
+dsimproc_decl openReturns (Contract.returns _ _ _ _ _) := openPart
+dsimproc_decl openMoved (Contract.moved _ _ _ _) := openPart
+dsimproc_decl openScopeNeeds (Scope.needs _) := openPart
+dsimproc_decl openScopeMoved (Scope.moved _ _) := openPart
+dsimproc_decl openScopeKeeps (Scope.keeps _ _) := openPart
+dsimproc_decl openScopeTakes (Scope.takes _) := openPart
+dsimproc_decl openScopeStart (Scope.start _) := openPart
+dsimproc_decl openScopePart (Scope.part _) := openPart
+dsimproc_decl openScope (Contract.scope _ _ _ _) := openPart
+
 -- The simplification of the expression layer: evaluate `safe`, `eval`
 -- and `claim` and unfold the program and callee contracts. No arithmetic
 -- and no search.
 def normTactic (prog : Term) (locs : Array Ident) : TacticM (TSyntax `tactic) := do
   if locs.isEmpty then
-    `(tactic| simp only [$prog:term, go_helpers, go_mem_norm_simp, BitVec.reduceToInt, Int.reduceToNat, ↓reduceIte])
+    `(tactic| simp only [$prog:term, ↓openSpec, ↓openKeeps, ↓openTakes, ↓openGives, ↓openPre, ↓openPost, ↓openNeeds,
+      ↓openReturns, ↓openMoved, ↓openScopeNeeds, ↓openScopeMoved, ↓openScopeKeeps, ↓openScopeTakes, ↓openScopeStart,
+      ↓openScopePart, ↓openScope,
+      go_helpers, go_mem_norm_simp, BitVec.reduceToInt, Int.reduceToNat, ↓reduceIte])
   else
     let hs : Array Term := locs.map fun i => ⟨i.raw⟩
-    `(tactic| simp only [$prog:term, go_helpers, go_mem_norm_simp, GV.DictOf.eq_iff, GV.Mem.Dict.get_value, BitVec.reduceToInt, Int.reduceToNat, ↓reduceIte] at $hs*)
+    `(tactic| simp only [$prog:term, ↓openSpec, ↓openKeeps, ↓openTakes, ↓openGives, ↓openPre, ↓openPost, ↓openNeeds,
+      ↓openReturns, ↓openMoved, ↓openScopeNeeds, ↓openScopeMoved, ↓openScopeKeeps, ↓openScopeTakes, ↓openScopeStart,
+      ↓openScopePart, ↓openScope,
+      go_helpers, go_mem_norm_simp, GV.DictOf.eq_iff, GV.Mem.Dict.get_value, BitVec.reduceToInt, Int.reduceToNat, ↓reduceIte] at $hs*)
+
+-- Simplify where shares may have moved, the argument `d` of a goal
+-- `vc o x c d w s q`. Each call adds to it, and every later condition reads it.
+def normMoved (prog : Term) (g : MVarId) : TacticM MVarId := g.withContext do
+  let t := (← instantiateMVars (← g.getType)).consumeMData.headBeta
+  unless t.isAppOfArity ``vc 9 do return g
+  let args := t.getAppArgs
+  let saved ← getGoals
+  setGoals [g]
+  let { ctx, simprocs, .. } ← mkSimpContext (← normTactic prog #[]) (eraseLocal := false)
+  setGoals saved
+  let (r, _) ← Meta.simp args[5]! ctx simprocs
+  let some proof := r.proof? | return ← g.replaceTargetDefEq (mkAppN t.getAppFn (args.set! 5 r.expr))
+  let f ← withLocalDeclD `d (← inferType args[5]!) fun d => mkLambdaFVars #[d] (mkAppN t.getAppFn (args.set! 5 d))
+  g.replaceTargetEq (mkAppN t.getAppFn (args.set! 5 r.expr)) (← mkCongrArg f proof)
 
 -- The bounds that a rule about a slice asks for. A slice of a fresh or a
 -- resliced slice asks for the capacity of that one.
@@ -3044,7 +3096,6 @@ partial def walk (prog : Term) (helpers : Array String) (loop : List String) (g 
   let args := t.getAppArgs
   let mut c := args[4]!.consumeMData.headBeta
   unless c.isAppOf ``Cmd.set do c ← revealCmd c
-  -- The locations whose permissions moved, without empty parts.
   let g ← g.replaceTargetDefEq (mkAppN t.getAppFn (args.set! 4 c |>.set! 7 (← fieldsOf args[7]!)))
   if c.isAppOfArity ``dite 5 then
     -- `append` branches on whether the backing has room.
@@ -3152,6 +3203,7 @@ partial def walk (prog : Term) (helpers : Array String) (loop : List String) (g 
         if n.startsWith s!"{name}_" then some n else none
     let gs := [a, m, ap, wr, rd] ++ pres
     let some rest ← normHyps prog k posts.toArray | return gs
+    let rest ← normMoved prog (← settle rest)
     return gs ++ (← walk prog helpers loop rest)
   | ``Cmd.loop =>
     -- Cmd.loop {σ R} test inv holds measure body post
@@ -3184,7 +3236,7 @@ partial def walk (prog : Term) (helpers : Array String) (loop : List String) (g 
     let (_, body) ← introNamed body s!"{name}_continue"
     let (_, exit) ← introNamed exit s!"{name}_exit"
     let bs ← match ← normHyps prog body #[s!"{name}_continue"] with
-      | some g => walk prog helpers (name :: loop) g
+      | some g => walk prog helpers (name :: loop) (← normMoved prog (← settle g))
       | none => pure []
     let es ← match ← normHyps prog exit #[s!"{name}_exit"] with
       | some g => walk prog helpers loop g
@@ -3267,6 +3319,8 @@ elab "go_mem_decide" : tactic => do
 open GV.Mem.Vcs in
 -- `go_mem_vcs program` states one tagged goal per verification condition.
 elab "go_mem_vcs " prog:term : tactic => do
+  provedShares.set {}
+  lostValues.set ({}, false)
   evalTactic (← `(tactic| apply GV.Mem.total))
   withMainContext do
     let (fvars, g) ← (← getMainGoal).introN 6 [`world, `amount, `args, `o, `start, `deps]
@@ -3633,9 +3687,33 @@ def permission? (t : Lean.Expr) : Option (Permission × Option Lean.Expr × Lean
 -- step leads to an earlier world, so the bound only cuts off long bodies.
 def frameDepth := 32
 
+-- A proof of this share from an earlier search, if its hypotheses are here.
+-- Going back to an earlier state can have removed a lemma that `simp` made for it.
+def provedShare? (t : Lean.Expr) : MetaM (Option Lean.Expr) := do
+  let ctx ← getLCtx
+  let env ← getEnv
+  return ((← provedShares.get).getD t []).find? fun p =>
+    !p.hasAnyFVar (!ctx.contains ·) && p.getUsedConstants.all env.contains
+
+mutual
+
+-- Prove a permission and remember the proof. Permissions of one location in
+-- many worlds build on each other.
+partial def access (g : MVarId) (fuel : Nat) : TacticM Bool := g.withContext do
+  let t ← instantiateMVars (← g.getType)
+  if t.hasExprMVar then return ← searchAccess g fuel
+  if let some p ← provedShare? t then
+    g.assign p
+    return true
+  unless ← searchAccess g fuel do return false
+  let p ← instantiateMVars (mkMVar g)
+  unless p.hasExprMVar do
+    provedShares.modify fun m => m.insert t (p :: (m.getD t []).take 3)
+  return true
+
 -- Prove a permission by a hypothesis that grants it for a region, or by a
 -- frame from an earlier world.
-partial def access (g : MVarId) (fuel : Nat) : TacticM Bool := g.withContext do
+partial def searchAccess (g : MVarId) (fuel : Nat) : TacticM Bool := g.withContext do
   if fuel == 0 then return false
   let t ← instantiateMVars (← g.getType)
   let some (kind, w?, _) := permission? t | return false
@@ -3660,7 +3738,11 @@ partial def access (g : MVarId) (fuel : Nat) : TacticM Bool := g.withContext do
   for d in ← getLCtx do
     if d.isImplementationDetail then continue
     let ty ← instantiateMVars d.type
-    unless (permission? ty.getForallBody).any (·.1 == kind) do continue
+    let some (kind', w'?, _) := permission? ty.getForallBody | continue
+    unless kind' == kind do continue
+    -- Do not compare shares of two worlds: that would unfold the numbers.
+    if let (some w, some w') := (w?, w'?) then
+      unless w'.hasLooseBVars || (← withReducible (isDefEq w w')) do continue
     let saved ← saveState
     try if ← allSide (← g.apply d.toExpr) then return true
     catch _ => pure ()
@@ -3700,6 +3782,8 @@ partial def access (g : MVarId) (fuel : Nat) : TacticM Bool := g.withContext do
   if kind != .full then
     if ← attempt full then return true
   return false
+
+end
 
 -- Substitute the definitions of worlds. This comes before the values, since
 -- a fact about a read can define a value in terms of the world it is in.
@@ -4554,6 +4638,9 @@ partial def rebase (g : MVarId) (fuel : Nat) (changed := false) (failed : Lean.E
       -- Do not try a location again that this frame may have changed.
       let key := mkApp ty l
       if failed.contains key || names (ty.getArg! 0) l then continue
+      if (← lostValues.get).1.contains key.hash then
+        lostValues.modify fun (known, _) => (known, true)
+        continue
       -- A location that is itself read in the later world: settle that first.
       if (l.find? (· == ty.getArg! 3)).isSome then continue
       let saved ← saveState
@@ -4568,6 +4655,7 @@ partial def rebase (g : MVarId) (fuel : Nat) (changed := false) (failed : Lean.E
       catch _ => pure ()
       saved.restore
       failed := failed.insert key
+      lostValues.modify fun (known, skipped) => (known.insert key.hash, skipped)
   return (g, changed, failed)
 
 -- Split the conjunctions of the context into single facts, once each, and
@@ -5325,8 +5413,11 @@ partial def closeAll (g : MVarId) : TacticM (List MVarId) := do
     saved.restore
     if ← followed g then return []
     saved.restore
-    if ← rebased g then return []
-    saved.restore
+    -- A goal about permissions alone gets by without it more often.
+    let reads := ((← g.withContext do instantiateMVars (← g.getType)).find? (·.isAppOfArity ``World.heap 2)).isSome
+    if reads then
+      if ← rebased g then return []
+      saved.restore
   let parts ← closeParts (← unifyPointers g 4)
   let parts ← parts.mapM fun part => do
     let saved ← saveState
@@ -5384,7 +5475,15 @@ elab "go_mem_close" : tactic => do
     setGoals rest
     return
   let g ← getMainGoal
-  let left ← closeAll g
+  lostValues.modify fun (known, _) => (known, false)
+  let start ← saveState
+  let mut left ← closeAll g
+  -- More may be known here than where an earlier search failed.
+  if !left.isEmpty && (← lostValues.get).2 then
+    start.restore
+    lostValues.set ({}, false)
+    failedSearches.set {}
+    left ← closeAll g
   if left.isEmpty then
     setGoals rest
   else

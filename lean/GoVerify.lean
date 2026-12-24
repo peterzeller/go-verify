@@ -862,6 +862,14 @@ end GV
 -- an attempt, so it cannot affect what is proved.
 initialize GV.Mem.failedSearches : IO.Ref (Std.HashSet UInt64) ← IO.mkRef {}
 
+-- Proofs of shares, by the statement. A later condition reuses one if its
+-- hypotheses are still there.
+initialize GV.Mem.provedShares : IO.Ref (Std.HashMap Lean.Expr (List Lean.Expr)) ← IO.mkRef {}
+
+-- Values that a frame could not be shown to keep, for all conditions of a
+-- program, and whether a search was skipped because of that.
+initialize GV.Mem.lostValues : IO.Ref (Std.HashSet UInt64 × Bool) ← IO.mkRef ({}, false)
+
 -- The evaluation lemmas of `go_mem_words`, built once at import instead of
 -- on every call. Registered here because a simp set must come from an
 -- imported module.
