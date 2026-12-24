@@ -3318,7 +3318,7 @@ attribute [go_mem_words_simp]
   GV.Mem.World.hold_next GV.Mem.World.seen_heap GV.Mem.World.seen_own GV.Mem.World.seen_next
   GV.Mem.zeros_apply GV.Mem.copied_apply GV.Mem.Mem.dec_enc GV.Mem.Slice.at_eq_at
   GV.Mem.Ref.at_eq_at GV.Mem.Ref.new_nil GV.Mem.Ref.new_id GV.Mem.Ref.new_at GV.Mem.cells_apply
-  List.getD_cons_zero List.getD_cons_succ eq_self and_self ite_true ite_false Prod.mk.injEq Nat.lt_irrefl not_false_eq_true not_true_eq_false
+  List.getD_cons_zero List.getD_cons_succ eq_self and_self ite_true ite_false Prod.mk.injEq Nat.lt_irrefl Nat.add_sub_cancel not_false_eq_true not_true_eq_false
   Bool.true_eq_false Bool.false_eq_true GV.Automation.trueEqBeq GV.Automation.falseEqBeq true_or or_true false_or or_false false_implies
   true_implies beq_self_eq_true beq_iff_eq beq_eq_false_iff_ne ne_eq
   Int.ofNat_eq_coe Nat.add_zero Nat.zero_add GV.Mem.Slice.getD_contents GV.Mem.getD_view GV.low_natural false_and and_false exists_false not_false_eq_true GV.getD_take
@@ -4455,12 +4455,13 @@ elab "go_mem_positions" : tactic => do
   unless changed do throwError "go_mem_positions: no two positions are the same"
   setGoals (g :: rest)
 
--- A value in memory, or one of its fields.
+-- A value in memory or one of its fields, or the length of a slice.
 def isRead : Lean.Expr → Bool
   | .mdata _ e => isRead e
   | .app f a =>
     let e := Lean.Expr.app f a
-    if e.isAppOfArity ``Mem.dec 3 then !e.hasLooseBVars && a.isAppOfArity ``World.heap 2
+    if e.isAppOfArity ``Slice.size 2 then !e.hasLooseBVars
+    else if e.isAppOfArity ``Mem.dec 3 then !e.hasLooseBVars && a.isAppOfArity ``World.heap 2
     else (e.isAppOfArity ``Prod.fst 3 || e.isAppOfArity ``Prod.snd 3) && isRead a
   | _ => false
 
