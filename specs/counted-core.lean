@@ -586,96 +586,92 @@ def Meets (o : Calls) (id : Nat) (c : Contract A B) :=
   ∀ w q a, Part q → w.valid → (c.needs w a).Is q w.own → claim (c.pre w a) →
     ∃ r w' back, o A B id w a = some (r, w') ∧ Returns c q w a r w' back
 
-/-! ## Commands -/
+/-! ## Commands
 
-inductive LoopResult (σ α : Type) where
-  | step (state : σ)
-  | stop (state : σ)
-  | returned (value : α)
+A function body is a command over its Go variables `σ`, a structure with one
+field per variable. Each Go statement becomes one command. Values that have no
+name in Go, such as the result of a nested call, are bound by the command that
+computes them. -/
 
--- Every expression sees the current world. Only `store`, `alloc` and
--- `call` change it.
-inductive Cmd : Type → Type 1 where
-  | reject {α} : Cmd α
-  | ret {α} (e : World → Expr α) : Cmd α
-  | bind {σ α} (e : World → Expr σ) (k : σ → Cmd α) : Cmd α
-  | branch {α} (e : World → Expr Bool) (yes no : Cmd α) : Cmd α
+inductive Cmd (σ R : Type) : Type 1 where
+  | reject
+  | skip
+  -- Compute the variables after an assignment.
+  | assign (e : World → σ → Expr σ)
+  | seq (a b : Cmd σ R)
+  | bind {τ : Type} (e : World → σ → Expr τ) (k : τ → Cmd σ R)
+  | branch (e : World → σ → Expr Bool) (yes no : Cmd σ R)
   -- Write one location. The checker asks for the full share.
-  | store {α} (l : World → Expr Loc) (v : World → Expr Val) (k : Cmd α) : Cmd α
+  | store (l : World → σ → Expr Loc) (v : World → σ → Expr Val)
   -- Allocate a fresh object and pass its identity on.
-  | alloc {α} (init : World → Nat → Val) (k : Nat → Cmd α) : Cmd α
-  | call {A B α} (id : Nat) (spec : Contract A B) (args : World → Expr A) (k : B → Cmd α) : Cmd α
-  -- `holds` are the permissions of the invariant besides the borrowed ones.
-  | loop {σ α} (n : Nat) (s : σ) (test inv : Nat → σ → World → Expr Bool)
-      (holds : Nat → σ → World → Access)
-      (measure : Nat → σ → World → Expr Int) (body : Nat → σ → Cmd (LoopResult σ α))
-      (exit : σ → Cmd α) : Cmd α
+  | alloc (init : World → σ → Nat → Val) (k : Nat → Cmd σ R)
+  | call {A B : Type} (id : Nat) (spec : Contract A B) (args : World → σ → Expr A)
+      (k : B → Cmd σ R)
+  -- `post` runs after each iteration, also after `cont`. `holds` are the
+  -- permissions of the invariant besides the borrowed ones.
+  | loop (test inv : World → σ → Expr Bool) (holds : World → σ → Access)
+      (measure : World → σ → Expr Int) (body post : Cmd σ R)
+  | brk
+  | cont
+  | ret (e : World → σ → Expr R)
 
--- Run `body`, which continues with `rest` at the end of each of its paths.
--- The code after a branch then appears once in a program.
-def Cmd.join (body : (σ → Cmd α) → Cmd α) (rest : σ → Cmd α) : Cmd α := body rest
+-- How a command ends. Only `next` continues with the following one.
+inductive End (R : Type) where
+  | next | brk | cont | ret (r : R)
 
 structure Program (A B : Type) where
   spec : Contract A B
-  -- The body receives the entry world as a ghost value. Only loop
-  -- invariants read it, to state old contents.
-  body : World → A → Cmd B
+  Vars : Type
+  vars : A → Vars
+  -- The body receives the entry world and the arguments as ghost values.
+  -- Only loop invariants read them, to state old contents.
+  body : World → A → Cmd Vars B
   deps : Calls → Prop := fun _ => True
   -- Presentation metadata only; execution and total correctness ignore it.
   argNames : List String := []
   -- The Go name of each callee by call identity, for naming its conditions.
   helperNames : List String := []
 
-inductive Stack : Type → Type 1 where
-  | halt {α} (post : α → World → Prop) : Stack α
-  | push {α β} (resume : α → Cmd β) (rest : Stack β) : Stack α
-
-def resume (n : Nat) (test inv : Nat → σ → World → Expr Bool) (holds : Nat → σ → World → Access)
-    (m : Nat → σ → World → Expr Int)
-    (body : Nat → σ → Cmd (LoopResult σ α)) (exit : σ → Cmd α) : LoopResult σ α → Cmd α
-  | .step s => .loop (n+1) s test inv holds m body exit
-  | .stop s => exit s
-  | .returned a => .ret (fun _ => .pure a)
-
--- Capture the initial length once. The hidden counter is a natural number
--- independent of any assignments to the Go range variables.
-def rangeLoop (size : Nat) (s : σ) (inv : Nat → σ → World → Expr Bool)
-    (holds : Nat → σ → World → Access)
-    (body : Nat → σ → Cmd (LoopResult σ α)) (exit : σ → Cmd α) : Cmd α :=
-  .loop 0 s (fun n _ _ => .pure (decide (n < size)))
-    (fun n x w => GV.both (.pure (decide (n ≤ size))) (inv n x w)) holds
-    (fun n _ _ => .pure ((size : Int) - n)) body exit
-
--- Every constructor accounts for one control step. A store needs the full
--- share at its location. A call runs the callee with the lent shares only
--- and continues with what was kept and what came back.
-inductive Finishes (o : Calls) : {α : Type} → World → Cmd α → Stack α → Prop where
-  | done : safe (e w) → post (eval (e w)) w → Finishes o w (.ret e) (.halt post)
-  | pop : safe (e w) → Finishes o w (k (eval (e w))) rest → Finishes o w (.ret e) (.push k rest)
-  | bind : safe (e w) → Finishes o w (k (eval (e w))) rest → Finishes o w (.bind e k) rest
-  | yes : claim (e w) → Finishes o w y k → Finishes o w (.branch e y n) k
-  | no : safe (e w) → eval (e w) = false → Finishes o w n k → Finishes o w (.branch e y n) k
-  | store : safe (l w) → safe (v w) → w.full (eval (l w)) →
-      Finishes o (w.write (eval (l w)) (eval (v w))) next k → Finishes o w (.store l v next) k
-  | alloc : Finishes o (w.alloc (init w)) (next w.next) k → Finishes o w (.alloc init next) k
-  | call : safe (a w) → Lends w lent →
-      o _ _ callee (w.hold lent) (eval (a w)) = some (r, w') → Lends w' back →
-      Finishes o (w'.hold (settle w.own lent back)) (next r) k →
-      Finishes o w (.call callee c a next) k
-  | enter : claim (t n s w) →
-      Finishes o w (b n s) (.push (resume n t i h m b exit) k) →
-      Finishes o w (.loop n s t i h m b exit) k
-  | leave : safe (t n s w) → eval (t n s w) = false → Finishes o w (exit s) k →
-      Finishes o w (.loop n s t i h m b exit) k
+-- `Runs o c w s e w' s'`: started with world `w` and variables `s`, the
+-- command ends as `e`. A store needs the full share at its location. A call
+-- runs the callee with the lent shares only and continues with what was kept
+-- and what came back. A command that fails or diverges doesn't run.
+inductive Runs (o : Calls) : Cmd σ R → World → σ → End R → World → σ → Prop where
+  | skip : Runs o .skip w s .next w s
+  | assign : safe (e w s) → Runs o (.assign e) w s .next w (eval (e w s))
+  | seq : Runs o a w s .next w' s' → Runs o b w' s' r w'' s'' → Runs o (.seq a b) w s r w'' s''
+  | stop : Runs o a w s r w' s' → r ≠ .next → Runs o (.seq a b) w s r w' s'
+  | bind : safe (e w s) → Runs o (k (eval (e w s))) w s r w' s' → Runs o (.bind e k) w s r w' s'
+  | yes : claim (e w s) → Runs o a w s r w' s' → Runs o (.branch e a b) w s r w' s'
+  | no : safe (e w s) → eval (e w s) = false → Runs o b w s r w' s' →
+      Runs o (.branch e a b) w s r w' s'
+  | store : safe (l w s) → safe (v w s) → w.full (eval (l w s)) →
+      Runs o (.store l v) w s .next (w.write (eval (l w s)) (eval (v w s))) s
+  | alloc : Runs o (k w.next) (w.alloc (init w s)) s r w' s' → Runs o (.alloc init k) w s r w' s'
+  | call : safe (a w s) → Lends w lent →
+      o _ _ callee (w.hold lent) (eval (a w s)) = some (x, w') → Lends w' back →
+      Runs o (k x) (w'.hold (settle w.own lent back)) s r w'' s'' →
+      Runs o (.call callee c a k) w s r w'' s''
+  | exit : safe (t w s) → eval (t w s) = false → Runs o (.loop t i h m b p) w s .next w s
+  | again : claim (t w s) → Runs o b w s r₁ w₁ s₁ → r₁ = .next ∨ r₁ = .cont →
+      Runs o p w₁ s₁ .next w₂ s₂ → Runs o (.loop t i h m b p) w₂ s₂ r w' s' →
+      Runs o (.loop t i h m b p) w s r w' s'
+  | leave : claim (t w s) → Runs o b w s .brk w' s' → Runs o (.loop t i h m b p) w s .next w' s'
+  | returned : claim (t w s) → Runs o b w s (.ret x) w' s' →
+      Runs o (.loop t i h m b p) w s (.ret x) w' s'
+  | brk : Runs o .brk w s .brk w s
+  | cont : Runs o .cont w s .cont w s
+  | ret : safe (e w s) → Runs o (.ret e) w s (.ret (eval (e w s))) w s
 
 -- The semantic statement mentions no verification conditions. For every
 -- valid world with exactly the permissions of the contract, the precondition
--- is safe, and when it holds the body finishes, meets the postcondition and
+-- is safe, and when it holds the body returns, meets the postcondition and
 -- has the permissions to return.
 def TotalCorrect (p : Program A B) :=
   ∀ w q a o, Part q → w.valid → (p.spec.needs w a).Is q w.own → p.deps o →
     safe (p.spec.pre w a) ∧ (eval (p.spec.pre w a) = true →
-      Finishes o w (p.body w a) (.halt fun r w' => ∃ back, Returns p.spec q w a r w' back))
+      ∃ r w' s' back, Runs o (p.body w a) w (p.vars a) (.ret r) w' s' ∧
+        Returns p.spec q w a r w' back)
 
 /-! ## Verification conditions -/
 
@@ -713,35 +709,58 @@ structure Gains (q : Shares) (needs gives : Access) (w w' : World) : Prop where
 
 def Inv (i : Expr Bool) (m : Expr Int) := claim i ∧ safe m ∧ 0 ≤ eval m
 
--- `moved` covers every location whose share may differ from the entry.
-def vc (o : Calls) (x : Scope) {α : Type} :
-    (Loc → Prop) → World → Cmd α → (α → (Loc → Prop) → World → Prop) → Prop
-  | _, _, .reject, _ => False
-  | d, w, .ret e, q => safe (e w) ∧ q (eval (e w)) d w
-  | d, w, .bind e k, q => safe (e w) ∧ vc o x d w (k (eval (e w))) q
-  | d, w, .branch e y n, q => safe (e w) ∧
-      (eval (e w) = true → vc o x d w y q) ∧ (eval (e w) = false → vc o x d w n q)
-  | d, w, .store l v k, q => safe (l w) ∧ safe (v w) ∧ w.full (eval (l w)) ∧
-      vc o x d (w.write (eval (l w)) (eval (v w))) k q
-  | d, w, .alloc init k, q => vc o x d (w.alloc (init w)) (k w.next) q
-  | d, w, .call id c a k, q => safe (a w) ∧ Meets o id c ∧ (c.needs w (eval (a w))).Lent w ∧
-      (∀ lent, (c.needs w (eval (a w))).Permits lent → claim (c.pre (w.hold lent) (eval (a w)))) ∧
-      ∀ r w' lent back, claim (c.post (w.hold lent) (eval (a w)) r (w'.hold back)) →
-        (c.returns w (eval (a w)) r w').apart →
-        Gains x.part (c.needs w (eval (a w))) (c.gives w.seen (eval (a w)) r w'.seen) w w' →
-        Frame (c.needs w (eval (a w))).writes (c.moved w (eval (a w)) w') w w' → w'.valid →
-        vc o x (fun l => d l ∨ c.moved w (eval (a w)) w' l) w' (k r) q
-  | d, w, .loop n s t i h m b exit, q =>
-      Inv (i n s w) (m n s w) ∧ x.Has d w (h n s w) ∧
-      ∀ j y w', Frame x.needs.writes (x.moved w') x.start w' → w'.valid →
-        ((x.keeps w'.seen).both (h j y w')).Held x.part w' → Inv (i j y w') (m j y w') →
-        safe (t j y w') ∧
-        (eval (t j y w') = true → vc o x (x.moved w') w' (b j y) (fun result d w'' => match result with
-          | .step u => (Inv (i (j+1) u w'') (m (j+1) u w'') ∧ x.Has d w'' (h (j+1) u w'')) ∧
-              eval (m (j+1) u w'') < eval (m j y w')
-          | .stop u => vc o x d w'' (exit u) q
-          | .returned r => q r d w'')) ∧
-        (eval (t j y w') = false → vc o x (x.moved w') w' (exit y) q)
+-- What follows a command: how it ended, where shares may differ from the
+-- entry, the world and the variables.
+abbrev Post (σ R : Type) := End R → (Loc → Prop) → World → σ → Prop
+
+-- What an iteration establishes for the next one.
+structure Next (x : Scope) (inv : World → σ → Expr Bool) (holds : World → σ → Access)
+    (measure : World → σ → Expr Int) (keep : σ → Prop) (bound : Int)
+    (d : Loc → Prop) (w : World) (s : σ) : Prop where
+  keep : keep s
+  inv : Inv (inv w s) (measure w s)
+  has : x.Has d w (holds w s)
+  decreases : eval (measure w s) < bound
+
+-- `d` covers every location whose share may differ from the entry.
+def vc (o : Calls) (x : Scope) {σ R : Type} :
+    Cmd σ R → (Loc → Prop) → World → σ → Post σ R → Prop
+  | .reject, _, _, _, _ => False
+  | .skip, d, w, s, q => q .next d w s
+  | .assign e, d, w, s, q => safe (e w s) ∧ q .next d w (eval (e w s))
+  | .seq a b, d, w, s, q => vc o x a d w s fun r d w s => match r with
+      | .next => vc o x b d w s q
+      | r => q r d w s
+  | .bind e k, d, w, s, q => safe (e w s) ∧ vc o x (k (eval (e w s))) d w s q
+  | .branch e a b, d, w, s, q => safe (e w s) ∧
+      (eval (e w s) = true → vc o x a d w s q) ∧ (eval (e w s) = false → vc o x b d w s q)
+  | .store l v, d, w, s, q => safe (l w s) ∧ safe (v w s) ∧ w.full (eval (l w s)) ∧
+      q .next d (w.write (eval (l w s)) (eval (v w s))) s
+  | .alloc init k, d, w, s, q => vc o x (k w.next) d (w.alloc (init w s)) s q
+  | .call id c a k, d, w, s, q => safe (a w s) ∧ Meets o id c ∧
+      (c.needs w (eval (a w s))).Lent w ∧
+      (∀ lent, (c.needs w (eval (a w s))).Permits lent → claim (c.pre (w.hold lent) (eval (a w s)))) ∧
+      ∀ r w' lent back, claim (c.post (w.hold lent) (eval (a w s)) r (w'.hold back)) →
+        (c.returns w (eval (a w s)) r w').apart →
+        Gains x.part (c.needs w (eval (a w s))) (c.gives w.seen (eval (a w s)) r w'.seen) w w' →
+        Frame (c.needs w (eval (a w s))).writes (c.moved w (eval (a w s)) w') w w' → w'.valid →
+        vc o x (k r) (fun l => d l ∨ c.moved w (eval (a w s)) w' l) w' s q
+  -- The proof chooses `keep`, a fact about the variables that every
+  -- iteration preserves, such as the values that the loop leaves alone.
+  | .loop t i h m b p, d, w, s, q => ∃ keep : σ → Prop, keep s ∧
+      Inv (i w s) (m w s) ∧ x.Has d w (h w s) ∧
+      ∀ w' s', keep s' → Frame x.needs.writes (x.moved w') x.start w' → w'.valid →
+        ((x.keeps w'.seen).both (h w' s')).Held x.part w' → Inv (i w' s') (m w' s') →
+        safe (t w' s') ∧
+        (eval (t w' s') = true → vc o x b (x.moved w') w' s' fun r d w'' s'' => match r with
+          | .brk => q .next d w'' s''
+          | .ret r => q (.ret r) d w'' s''
+          | _ => vc o x p d w'' s'' fun r d w'' s'' =>
+              r = .next ∧ Next x i h m keep (eval (m w' s')) d w'' s'') ∧
+        (eval (t w' s') = false → q .next (x.moved w') w' s')
+  | .brk, d, w, s, q => q .brk d w s
+  | .cont, d, w, s, q => q .cont d w s
+  | .ret e, d, w, s, q => safe (e w s) ∧ q (.ret (eval (e w s))) d w s
 
 /-! ## Append
 
@@ -767,16 +786,16 @@ def grown (w : World) (layout : Nat) (s : Slice α) : Nat :=
 def copied [Mem α] (s : Slice α) (x zero : α) (w : World) (i : Nat) : Val :=
   if i < s.size then w.heap (s.at i) else if i = s.size then Mem.enc x else Mem.enc zero
 
-def appendCmd [Mem α] (layout limit : Nat) (zero : α) (s : Slice α) (x : α) (k : Slice α → Cmd β) :
-    Cmd β :=
-  .bind (fun w => appendCheck w limit s) fun _ =>
+def appendCmd [Mem α] (layout limit : Nat) (zero : α) (s : Slice α) (x : α) (k : Slice α → Cmd σ R) :
+    Cmd σ R :=
+  .bind (fun w _ => appendCheck w limit s) fun _ =>
     if h : s.size < s.capacity then
-      .store (fun _ => .pure (s.at s.size)) (fun _ => .pure (Mem.enc x)) (k (s.extend h))
+      .seq (.store (fun _ _ => .pure (s.at s.size)) (fun _ _ => .pure (Mem.enc x))) (k (s.extend h))
     else
-      .bind (fun w => .bind (.growth layout (s.size + 1) (w.growth layout (s.size + 1)))
+      .bind (fun w _ => .bind (.growth layout (s.size + 1) (w.growth layout (s.size + 1)))
         (fun _ => .pure (grown w layout s))) fun cap =>
-        .alloc (copied s x zero) fun id =>
-          .bind (fun _ => freshSlice α id wordLimit (s.size + 1 : Nat) (cap : Nat)) k
+        .alloc (fun w _ => copied s x zero w) fun id =>
+          .bind (fun _ _ => freshSlice α id wordLimit (s.size + 1 : Nat) (cap : Nat)) k
 
 /-! ## Soundness -/
 
@@ -942,7 +961,6 @@ theorem Access.Lent.join {a b : Access} {w : World} {q r m n : Shares} (hw : w.v
 
 -- The amounts of one location around a call.
 theorem call_shares {c : Contract A B} {q : Shares} {w w' : World} {a : A} {r : B} {back : Shares}
-    (hq : Part q) (hw : w.valid) (hl : (c.needs w a).Lent w)
     (hr : Returns c (lentPart q w) (w.hold (amount (c.needs w a) (lentPart q w))) a r w' back)
     {l : Loc} (old : l.1 < w.next) :
     back l ≤ amount (c.needs w a) (lentPart q w) l := by
@@ -985,13 +1003,13 @@ theorem call_gains {c : Contract A B} {q : Shares} {w w' : World} {a : A} {r : B
         grind
       · have e : amount (c.needs w a) (lentPart q w) l = 0 := by simp [amount, hw, hs]
         by_cases old : l.1 < w.next
-        · have := call_shares hq hv0 hl hr old; grind
+        · have := call_shares hr old; grind
         · have z := (hv0 l).2.2 (Nat.le_of_not_lt old)
           have e' : lentPart q w l = q l := by unfold lentPart; split <;> grind
           grind
   · by_cases old : l.1 < w.next
     · refine Or.inr ?_
-      have h1 := call_shares hq hv0 hl hr old; have h2 := pos l h
+      have h1 := call_shares hr old; have h2 := pos l h
       by_cases hw : (c.needs w a).writes l
       · exact Or.inr hw
       · by_cases hs : (c.needs w a).reads l
@@ -1009,7 +1027,7 @@ theorem call_frame {c : Contract A B} {q : Shares} {w w' : World} {a : A} {r : B
   have hp := lentPart_part (w := w) hq
   refine ⟨hr.1.1, hr.1.2.1, fun l old => ⟨fun kept => ?_, fun out => ?_⟩⟩
   · have hb := hr.2.2.2.1.2 l
-    have h1 := call_shares hq hv0 hl hr old; have h2 := hp l; have h3 := (hr.2.2.1 l).1
+    have h1 := call_shares hr old; have h2 := hp l; have h3 := (hr.2.2.1 l).1
     simp only [World.hold, settle]
     suffices back l = amount (c.needs w a) (lentPart q w) l by grind
     simp only [Contract.moved, Access.Lost, not_or, not_and, Classical.not_not] at kept
@@ -1061,107 +1079,410 @@ theorem Frame.write {r d : Loc → Prop} {start w : World} {l : Loc} {v : Val}
     Frame r d start (w.write l v) :=
   ⟨h.1, h.2.1, fun x hx => ⟨(h.2.2 x hx).1, he x hx⟩⟩
 
-theorem sound (o : Calls) (x : Scope) (hx : x.Entry) {α : Type} (c : Cmd α)
-    (q : α → (Loc → Prop) → World → Prop) (k : Stack α) (d : Loc → Prop) (w : World)
-    (hE : Evolves x.start w) (hF : Frame x.needs.writes d x.start w) (hV : w.valid)
-    (next : ∀ a d w', Evolves x.start w' → Frame x.needs.writes d x.start w' → w'.valid →
-      q a d w' → Finishes o w' (.ret (fun _ => .pure a)) k)
-    (h : vc o x d w c q) : Finishes o w c k := by
-  induction c generalizing w d with
-  | reject => exact False.elim h
-  | ret e =>
-    obtain ⟨hSafe, hPost⟩ := h
-    cases next _ _ _ hE hF hV hPost with
-    | done _ hFinal => exact .done hSafe hFinal
-    | pop _ hRest => exact .pop hSafe hRest
-  | bind e f ih => exact .bind h.1 (ih _ _ _ d w hE hF hV next h.2)
+-- What holds after a command that `vc` accepts.
+def Reached (o : Calls) (x : Scope) (c : Cmd σ R) (w : World) (s : σ) (q : Post σ R) : Prop :=
+  ∃ r d w' s', Runs o c w s r w' s' ∧ Evolves x.start w' ∧ Frame x.needs.writes d x.start w' ∧
+    w'.valid ∧ q r d w' s'
+
+theorem sound (o : Calls) (x : Scope) (hx : x.Entry) (c : Cmd σ R) :
+    ∀ (d : Loc → Prop) (w : World) (s : σ) (q : Post σ R), Evolves x.start w →
+      Frame x.needs.writes d x.start w → w.valid → vc o x c d w s q → Reached o x c w s q := by
+  induction c with
+  | reject => exact fun _ _ _ _ _ _ _ h => False.elim h
+  | skip => exact fun d w s _ hE hF hV h => ⟨_, d, w, s, .skip, hE, hF, hV, h⟩
+  | assign e => exact fun d w s _ hE hF hV h => ⟨_, d, w, _, .assign h.1, hE, hF, hV, h.2⟩
+  | brk => exact fun d w s _ hE hF hV h => ⟨_, d, w, s, .brk, hE, hF, hV, h⟩
+  | cont => exact fun d w s _ hE hF hV h => ⟨_, d, w, s, .cont, hE, hF, hV, h⟩
+  | ret e => exact fun d w s _ hE hF hV h => ⟨_, d, w, s, .ret h.1, hE, hF, hV, h.2⟩
+  | seq a b iha ihb =>
+    intro d w s q hE hF hV h
+    obtain ⟨r, d, w, s, ha, hE, hF, hV, hQ⟩ := iha _ _ _ _ hE hF hV h
+    cases r with
+    | next =>
+      obtain ⟨r, d, w, s, hb, rest⟩ := ihb _ _ _ _ hE hF hV hQ
+      exact ⟨r, d, w, s, .seq ha hb, rest⟩
+    | _ => exact ⟨_, d, w, s, .stop ha (by simp), hE, hF, hV, hQ⟩
+  | bind e k ih =>
+    intro d w s q hE hF hV h
+    obtain ⟨r, d, w', s', hr, rest⟩ := ih _ _ _ _ _ hE hF hV h.2
+    exact ⟨r, d, w', s', .bind h.1 hr, rest⟩
   | branch e yes no ihYes ihNo =>
-    obtain ⟨hSafe, hYes, hNo⟩ := h
-    cases hGuard : eval (e w) with
-    | true => exact .yes ⟨hSafe, hGuard⟩ (ihYes _ _ d w hE hF hV next (hYes hGuard))
-    | false => exact .no hSafe hGuard (ihNo _ _ d w hE hF hV next (hNo hGuard))
-  | store l v rest ih =>
-    obtain ⟨hL, hE', hFull, hRest⟩ := h
-    have hW := hE.trans (evolves_write (eval (v w)) hFull)
-    exact .store hL hE' hFull
-      (ih _ _ d _ hW ⟨hF.1, hF.2.1, fun y hy => ⟨(hF.2.2 y hy).1, x.heap hx hW hy⟩⟩ hV next hRest)
-  | alloc init rest ih =>
-    have hW := hE.trans (evolves_alloc (w := w) (init w))
-    refine .alloc (ih w.next _ _ d _ hW ⟨hW.1, hW.2.1, fun y hy => ⟨fun hd => ?_, x.heap hx hW hy⟩⟩
-      (valid_alloc _ hV) next h)
-    have : y.1 ≠ w.next := Nat.ne_of_lt (Nat.lt_of_lt_of_le hy hE.1)
-    simp only [World.alloc, if_neg this]; exact (hF.2.2 y hy).1 hd
-  | call id spec args f ih =>
-    obtain ⟨hSafe, hMeets, hLent, hPre, hRest⟩ := h
+    intro d w s q hE hF hV ⟨hSafe, hYes, hNo⟩
+    cases hGuard : eval (e w s) with
+    | true =>
+      obtain ⟨r, d, w', s', hr, rest⟩ := ihYes _ _ _ _ hE hF hV (hYes hGuard)
+      exact ⟨r, d, w', s', .yes ⟨hSafe, hGuard⟩ hr, rest⟩
+    | false =>
+      obtain ⟨r, d, w', s', hr, rest⟩ := ihNo _ _ _ _ hE hF hV (hNo hGuard)
+      exact ⟨r, d, w', s', .no hSafe hGuard hr, rest⟩
+  | store l v =>
+    intro d w s q hE hF hV ⟨hL, hE', hFull, hQ⟩
+    have hW := hE.trans (evolves_write (eval (v w s)) hFull)
+    exact ⟨_, d, _, s, .store hL hE' hFull, hW,
+      ⟨hF.1, hF.2.1, fun y hy => ⟨(hF.2.2 y hy).1, x.heap hx hW hy⟩⟩, hV, hQ⟩
+  | alloc init k ih =>
+    intro d w s q hE hF hV h
+    have hW := hE.trans (evolves_alloc (w := w) (init w s))
+    have hF' : Frame x.needs.writes d x.start (w.alloc (init w s)) := by
+      refine ⟨hW.1, hW.2.1, fun y hy => ⟨fun hd => ?_, x.heap hx hW hy⟩⟩
+      have : y.1 ≠ w.next := Nat.ne_of_lt (Nat.lt_of_lt_of_le hy hE.1)
+      simp only [World.alloc, if_neg this]; exact (hF.2.2 y hy).1 hd
+    obtain ⟨r, d, w', s', hr, rest⟩ := ih w.next d _ s q hW hF' (valid_alloc _ hV) h
+    exact ⟨r, d, w', s', .alloc hr, rest⟩
+  | call id spec args k ih =>
+    intro d w s q hE hF hV ⟨hSafe, hMeets, hLent, hPre, hRest⟩
     have hm := lends_amount hx.1 hV hLent
     have hp := lentPart_part (w := w) hx.1
-    obtain ⟨r, w', back, hRun, hRet⟩ := hMeets (w.hold _) _ _ hp (valid_hold hV hm)
+    obtain ⟨y, w', back, hRun, hRet⟩ := hMeets (w.hold _) _ _ hp (valid_hold hV hm)
       (amount_is hLent.1) (hPre _ (lent_permits hp))
     have hW := hE.trans (evolves_call hm hRet.1 hRet.2.2.1)
     have hC := call_frame hx.1 hV hLent hRet
     have gains := call_gains hx.1 hV hLent hRet
     have hV' := valid_call hV hm hRet.1 hRet.2.1 hRet.2.2.1
-    refine .call hSafe hm hRun hRet.2.2.1 (ih r _ _ _ _ hW
-      ⟨hW.1, hW.2.1, fun y hy => ⟨fun hd => ?_, x.heap hx hW hy⟩⟩ hV' next
-      (hRest r _ _ back hRet.2.2.2.2 hRet.2.2.2.1.1 gains hC hV'))
-    rw [not_or] at hd
-    exact ((hC.2.2 y (Nat.lt_of_lt_of_le hy hE.1)).1 hd.2).trans ((hF.2.2 y hy).1 hd.1)
-  | loop n s test inv holds measure body exit ihBody ihExit =>
-    obtain ⟨hInitial, hHolds, hStep⟩ := h
-    have hTerminates : ∀ bound : Nat, ∀ j y w', Evolves x.start w' → w'.valid →
-        ((x.keeps w'.seen).both (holds j y w')).Held x.part w' →
-        Inv (inv j y w') (measure j y w') → (eval (measure j y w')).toNat = bound →
-        Finishes o w' (.loop j y test inv holds measure body exit) k := by
+    let w₁ := w'.hold (settle w.own (amount (spec.needs w (eval (args w s))) (lentPart x.part w)) back)
+    have hF' : Frame x.needs.writes (fun l => d l ∨ spec.moved w (eval (args w s)) w₁ l) x.start w₁ := by
+      refine ⟨hW.1, hW.2.1, fun z hz => ⟨fun hd => ?_, x.heap hx hW hz⟩⟩
+      rw [not_or] at hd
+      exact ((hC.2.2 z (Nat.lt_of_lt_of_le hz hE.1)).1 hd.2).trans ((hF.2.2 z hz).1 hd.1)
+    obtain ⟨r, d, w'', s', hr, rest⟩ := ih y _ _ s q hW hF' hV'
+      (hRest y _ _ back hRet.2.2.2.2 hRet.2.2.2.1.1 gains hC hV')
+    exact ⟨r, d, w'', s', .call hSafe hm hRun hRet.2.2.1 hr, rest⟩
+  | loop test inv holds measure body post ihBody ihPost =>
+    intro d w s q hE hF hV ⟨keep, hKeep, hInv, hHas, hStep⟩
+    have hTerminates : ∀ bound : Nat, ∀ w s, Evolves x.start w → w.valid → keep s →
+        ((x.keeps w.seen).both (holds w s)).Held x.part w → Inv (inv w s) (measure w s) →
+        (eval (measure w s)).toNat = bound →
+        Reached o x (.loop test inv holds measure body post) w s q := by
       intro bound
       induction bound using Nat.strongRecOn with
       | ind bound ihSmaller =>
-        intro j y w' hE hV hHeld hInv hBound
+        intro w s hE hV hKeep hHeld hInv hBound
         have hF := x.frame hx hE hV hHeld
-        obtain ⟨hSafe, hEnter, hLeave⟩ := hStep j y w' hF hV hHeld hInv
-        cases hGuard : eval (test j y w') with
-        | false => exact .leave hSafe hGuard (ihExit y _ _ _ w' hE hF hV next (hLeave hGuard))
+        obtain ⟨hSafe, hEnter, hLeave⟩ := hStep w s hKeep hF hV hHeld hInv
+        cases hGuard : eval (test w s) with
+        | false => exact ⟨_, _, w, s, .exit hSafe hGuard, hE, hF, hV, hLeave hGuard⟩
         | true =>
-          refine .enter ⟨hSafe, hGuard⟩ (ihBody j y _ _ _ w' hE hF hV ?_ (hEnter hGuard))
-          intro result d w'' hE' hF' hV' hResult
-          refine .pop trivial ?_
-          cases result with
-          | step u =>
-            obtain ⟨⟨hNext, hHas⟩, hSmaller⟩ := hResult
-            have := hNext.2.2; have := hInv.2.2
-            exact ihSmaller _ (by omega) (j+1) u w'' hE' hV' (hHas hF' hV') hNext rfl
-          | stop u => exact ihExit u _ _ d w'' hE' hF' hV' next hResult
-          | returned r => exact next r d w'' hE' hF' hV' hResult
-    exact hTerminates _ n s w hE hV (hHolds hF hV) hInitial rfl
+          obtain ⟨r, d, w₁, s₁, hb, hE₁, hF₁, hV₁, hQ⟩ := ihBody _ _ _ _ hE hF hV (hEnter hGuard)
+          have next : ∀ {r}, r = .next ∨ r = .cont → Runs o body w s r w₁ s₁ →
+              vc o x post d w₁ s₁ (fun r d w'' s'' =>
+                r = .next ∧ Next x inv holds measure keep (eval (measure w s)) d w'' s'') →
+              Reached o x (.loop test inv holds measure body post) w s q := by
+            intro r hr hb hQ
+            obtain ⟨r', d, w₂, s₂, hp, hE₂, hF₂, hV₂, rfl, hN⟩ := ihPost _ _ _ _ hE₁ hF₁ hV₁ hQ
+            have := hN.inv.2.2; have := hInv.2.2; have := hN.decreases
+            obtain ⟨r', d', w', s', hl, rest⟩ := ihSmaller _ (by omega) w₂ s₂ hE₂ hV₂ hN.keep
+              (hN.has hF₂ hV₂) hN.inv rfl
+            exact ⟨r', d', w', s', .again ⟨hSafe, hGuard⟩ hb hr hp hl, rest⟩
+          cases r with
+          | next => exact next (.inl rfl) hb hQ
+          | cont => exact next (.inr rfl) hb hQ
+          | brk => exact ⟨_, d, w₁, s₁, .leave ⟨hSafe, hGuard⟩ hb, hE₁, hF₁, hV₁, hQ⟩
+          | ret r => exact ⟨_, d, w₁, s₁, .returned ⟨hSafe, hGuard⟩ hb, hE₁, hF₁, hV₁, hQ⟩
+    exact hTerminates _ w s hE hV hKeep (hHas hF hV) hInv rfl
 
 -- What a function has to show when it returns.
-def Exit (p : Program A B) (x : Scope) (a : A) (r : B) (moved : Loc → Prop) (w : World) : Prop :=
-  x.Has moved w (p.spec.gives x.start.seen a r w.seen) ∧
-    ∀ back, (p.spec.returns x.start a r w).Permits back → claim (p.spec.post x.start a r (w.hold back))
+structure Exit (c : Contract A B) (x : Scope) (a : A) (r : B) (d : Loc → Prop) (w : World) : Prop where
+  has : x.Has d w (c.gives x.start.seen a r w.seen)
+  post : ∀ back, (c.returns x.start a r w).Permits back → claim (c.post x.start a r (w.hold back))
 
-def Program.scope (p : Program A B) (q : Shares) (w : World) (a : A) : Scope :=
-  ⟨q, w, fun w' => p.spec.keeps w' a, p.spec.takes w.seen a⟩
+def Contract.scope (c : Contract A B) (q : Shares) (w : World) (a : A) : Scope :=
+  ⟨q, w, fun w' => c.keeps w' a, c.takes w.seen a⟩
+
+-- The facts about the entry, in the form that proofs use.
+structure Start (c : Contract A B) (q : Shares) (w : World) (a : A) : Prop where
+  part : Part q
+  valid : w.valid
+  apart : (c.needs w a).apart
+  writes : ∀ l, (c.needs w a).writes l → w.full l
+  reads : ∀ l, (c.needs w a).reads l → q l ≤ w.own l
 
 -- The driver proves this premise. TotalCorrect itself never mentions vc.
 theorem total (p : Program A B)
-    (h : ∀ w q a o, Part q → w.valid → (p.spec.needs w a).Is q w.own → p.deps o →
+    (h : ∀ w q a o, Start p.spec q w a → p.deps o →
       safe (p.spec.pre w a) ∧ (eval (p.spec.pre w a) = true →
-        vc o (p.scope q w a) (fun _ => False) w (p.body w a) (Exit p (p.scope q w a) a))) :
+        vc o (p.spec.scope q w a) (p.body w a) (fun _ => False) w (p.vars a) fun r d w' _ =>
+          match r with
+          | .ret r => Exit p.spec (p.spec.scope q w a) a r d w'
+          | _ => False)) :
     TotalCorrect p := by
   intro w q a o hq hV hIs hDeps
-  obtain ⟨hSafe, hBody⟩ := h w q a o hq hV hIs hDeps
+  have start : Start p.spec q w a := ⟨hq, hV, hIs.1, fun l hl => (hIs.2 l).1 hl, fun l hl => by
+    have h1 := hIs.2 l; have h2 := hq l
+    by_cases hw : (p.spec.needs w a).writes l
+    · have := h1.1 hw; grind
+    · have := h1.2.1 hw hl; grind⟩
+  obtain ⟨hSafe, hBody⟩ := h w q a o start hDeps
   refine ⟨hSafe, fun hPre => ?_⟩
-  refine sound o (p.scope q w a) ⟨hq, hV, hIs⟩ (p.body w a) _ _ _ w (Evolves.refl w)
-    ⟨Nat.le_refl _, rfl, fun _ _ => ⟨fun _ => rfl, fun _ => rfl⟩⟩ hV ?_ (hBody hPre)
-  intro r d w' hE hF hV' ⟨hHas, hPost⟩
-  have held := hHas hF hV'
-  refine .done trivial ⟨amount (p.spec.returns w a r w') q, hE, hV', fun l => ?_, amount_is held.1,
-    hPost _ (lent_permits hq)⟩
-  have h1 := hV' l; have h2 := hq l; have h3 := held.2.1 l; have h4 := held.2.2 l
-  unfold amount; split
-  · rename_i hl; have := h3 hl; unfold World.full at this; grind
-  · split
-    · rename_i hl; have := h4 hl
-      exact ⟨by grind, this⟩
-    · exact ⟨by grind, h1.1⟩
+  obtain ⟨r, d, w', s', hr, hE, hF, hV', hQ⟩ := sound o (p.spec.scope q w a) ⟨hq, hV, hIs⟩ (p.body w a)
+    _ w (p.vars a) _ (Evolves.refl w) ⟨Nat.le_refl _, rfl, fun _ _ => ⟨fun _ => rfl, fun _ => rfl⟩⟩ hV
+    (hBody hPre)
+  cases r with
+  | ret r =>
+    have held := hQ.has hF hV'
+    refine ⟨r, w', s', amount (p.spec.returns w a r w') q, hr, hE, hV', fun l => ?_, amount_is held.1,
+      hQ.post _ (lent_permits hq)⟩
+    have h1 := hV' l; have h2 := hq l; have h3 := held.2.1 l; have h4 := held.2.2 l
+    unfold amount; split
+    · rename_i hl; have := h3 hl; unfold World.full at this; grind
+    · split
+      · rename_i hl; have := h4 hl
+        exact ⟨by grind, this⟩
+      · exact ⟨by grind, h1.1⟩
+  | _ => exact False.elim hQ
 
+/-! ## Examples
+
+Programs in the form that the translator will print, one command per Go
+statement. The proofs are by hand, with general tactics only. -/
+
+namespace Examples
+
+theorem safe_loadField {α β} [Mem β] (w : World) (p : Ref α) (i : Nat) :
+    safe (loadField β w p i) ↔ p.nil = false ∧ 0 < w.own (p.at i) := by
+  simp [loadField, load, GV.safe]
+
+theorem eval_loadField {α β} [Mem β] (w : World) (p : Ref α) (i : Nat) :
+    eval (loadField β w p i) = Mem.dec (w.heap (p.at i)) := by
+  simp [loadField, load, GV.eval]
+
+/-! `func Swap(p, q *int) { *p, *q = *q, *p }` with
+`borrows write(p) && write(q)`, which makes `p` and `q` different. -/
+
+structure SwapVars where
+  p : Ref (BitVec 64)
+  q : Ref (BitVec 64)
+
+def swap : Program (Ref (BitVec 64) × Ref (BitVec 64)) Unit where
+  spec := {
+    keeps := fun _ (p, q) => (Access.write p.region).both (.write q.region)
+    pre := fun _ (p, q) => .pure (!p.nil && !q.nil)
+    post := fun w (p, q) _ w' =>
+      .test ((Mem.dec (w'.heap (p.at 0)) : BitVec 64) = Mem.dec (w.heap (q.at 0)) ∧
+        (Mem.dec (w'.heap (q.at 0)) : BitVec 64) = Mem.dec (w.heap (p.at 0))) }
+  Vars := SwapVars
+  vars := fun (p, q) => ⟨p, q⟩
+  body := fun _ _ =>
+    .seq (.bind (fun w s => loadField (BitVec 64) w s.q 0) fun x =>
+      .bind (fun w s => loadField (BitVec 64) w s.p 0) fun y =>
+      .seq (.store (fun _ s => s.p.slot 0) (fun _ _ => .pure (Mem.enc x)))
+        (.store (fun _ s => s.q.slot 0) (fun _ _ => .pure (Mem.enc y))))
+      (.ret fun _ _ => .pure ())
+
+-- A pointer that is not nil has its locations in its region.
+theorem at_region {p : Ref α} (h : p.nil = false) (i : Nat) : p.region (p.at i) := ⟨h, rfl⟩
+
+example : TotalCorrect swap := by
+  apply total
+  rintro w q ⟨p, r⟩ o start -
+  refine ⟨trivial, fun pre => ?_⟩
+  simp only [swap, GV.eval, Bool.and_eq_true, Bool.not_eq_true'] at pre
+  obtain ⟨hp, hq⟩ := pre
+  have writes := start.writes
+  have apart := start.apart
+  simp only [swap, Contract.needs, Access.both, Access.write, Access.none, or_false] at writes apart
+  have ep := writes _ (.inl (at_region hp 0))
+  have eq := writes _ (.inr (at_region hq 0))
+  have ne : p.at 0 ≠ r.at 0 := fun e =>
+    (apart.1.2.2 (p.at 0)).1 (at_region hp 0) (.inr (e ▸ at_region hq 0))
+  have full : ∀ {l}, w.full l → 0 < w.own l := World.full_pos
+  simp only [swap, vc, safe_loadField, eval_loadField, Ref.slot, GV.safe, GV.eval, hp, hq, true_and]
+  refine ⟨full eq, full ep, ep, eq, ⟨fun frame _ => ⟨start.apart, fun l hl => ?_, fun l hl => ?_⟩, fun back _ => ?_⟩⟩
+  · exact start.writes l hl
+  · exact start.reads l hl
+  · refine ⟨trivial, ?_⟩
+    simp [GV.eval, World.hold, World.write, ne, Mem.dec_enc]
+    exact ⟨rfl, rfl⟩
+
+/-! `func pick(b bool) int { n := 1; if b { n = 2 }; for i := 0; i < 3; i++ {}; return n }`
+The code after the `if` appears once. The loop's invariant doesn't mention
+`n`; the proof supplies that the loop keeps it. -/
+
+structure PickVars where
+  b : Bool
+  n : BitVec 64
+  i : BitVec 64
+
+def pick : Program Bool (BitVec 64) where
+  spec := {
+    pre := fun _ _ => .pure true
+    post := fun _ b r _ => .pure (r == if b then 2 else 1) }
+  Vars := PickVars
+  vars := fun b => ⟨b, 0, 0⟩
+  body := fun _ _ =>
+    .seq (.assign fun _ s => .pure { s with n := 1 }) <|
+    .seq (.branch (fun _ s => .pure s.b) (.assign fun _ s => .pure { s with n := 2 }) .skip) <|
+    .seq (.assign fun _ s => .pure { s with i := 0 }) <|
+    .seq (.loop (fun _ s => .pure (decide (s.i.toInt < 3)))
+        (fun _ s => .pure (decide (0 ≤ s.i.toInt ∧ s.i.toInt ≤ 3))) (fun _ _ => .none)
+        (fun _ s => .pure (3 - s.i.toInt)) .skip
+        (.assign fun _ s => .pure { s with i := s.i + 1 })) <|
+    .ret fun _ s => .pure s.n
+
+theorem noNeeds {x : Scope} (h : x.keeps = fun _ => Access.none) {d : Loc → Prop} {w : World} :
+    x.Has d w .none := by
+  simp [Scope.Has, h, Access.Held, Access.both, Access.none, Access.Apart, Access.any]
+
+example : TotalCorrect pick := by
+  apply total
+  rintro w q b o start -
+  refine ⟨trivial, fun _ => ?_⟩
+  have step : ∀ i : BitVec 64, 0 ≤ i.toInt → i.toInt < 3 → (i + 1).toInt = i.toInt + 1 :=
+    fun i _ _ => by
+      rw [BitVec.toInt_add]
+      show Int.bmod (i.toInt + 1) (2 ^ 64) = _
+      rw [Int.bmod_eq_of_le (by omega) (by omega)]
+  have keeps : (pick.spec.scope q w b).keeps = fun _ => Access.none := rfl
+  cases b <;>
+  · simp only [pick, vc, GV.safe, GV.eval, true_and, decide_eq_true_eq, decide_eq_false_iff_not,
+      Bool.false_eq_true, false_implies, true_implies, reduceCtorEq, and_true]
+    first | refine ⟨fun s => s.n = 1, rfl, ?_⟩ | refine ⟨fun s => s.n = 2, rfl, ?_⟩
+    refine ⟨⟨⟨trivial, by simp [GV.eval]⟩, trivial, by simp [GV.eval]⟩, noNeeds keeps, ?_⟩
+    rintro w' ⟨b, n, i⟩ same frame valid held ⟨⟨_, hi⟩, _, _⟩
+    simp only [GV.eval, decide_eq_true_eq] at hi same
+    subst same
+    refine ⟨fun lt => ⟨rfl, ⟨⟨trivial, ?_⟩, trivial, ?_⟩, noNeeds keeps, ?_⟩, fun ge => ⟨noNeeds keeps, ?_⟩⟩
+    · replace lt : i.toInt < 3 := lt; have := step i hi.1 lt
+      exact decide_eq_true (by constructor <;> show (_ : Int) ≤ _ <;> dsimp only <;> omega)
+    · replace lt : i.toInt < 3 := lt; have := step i hi.1 lt; dsimp only [GV.eval]; omega
+    · replace lt : i.toInt < 3 := lt; have := step i hi.1 lt; dsimp only [GV.eval]; omega
+    · intro _ _; exact ⟨trivial, by simp [GV.eval]⟩
+
+/-! `idOrNew` from Gobra's tour: the result is `this`, or a new object if
+`this` is nil. It takes `write(this)` and gives `write(res)`. -/
+
+structure IdVars where
+  this : Ref (BitVec 64)
+  res : Ref (BitVec 64)
+
+def idOrNewSpec : Contract (Ref (BitVec 64)) (Ref (BitVec 64)) where
+  takes := fun _ this => .write this.region
+  gives := fun _ _ res _ => .write res.region
+  pre := fun _ _ => .pure true
+  post := fun _ _ res _ => .pure (!res.nil)
+
+def idOrNew : Program (Ref (BitVec 64)) (Ref (BitVec 64)) where
+  spec := idOrNewSpec
+  Vars := IdVars
+  vars := fun this => ⟨this, default⟩
+  body := fun _ _ =>
+    .seq (.branch (fun _ s => .pure s.this.nil)
+      (.alloc (fun _ _ _ => Mem.enc (0 : BitVec 64)) fun id =>
+        .assign fun _ s => .pure { s with res := Ref.new _ id })
+      (.assign fun _ s => .pure { s with res := s.this })) <|
+    .ret fun _ s => .pure s.res
+
+example : TotalCorrect idOrNew := by
+  apply total
+  intro w q this o start _
+  refine ⟨trivial, fun _ => ?_⟩
+  simp only [idOrNew, vc, GV.safe, GV.eval, true_and]
+  have gives : ∀ {d w'} {res : Ref (BitVec 64)}, (∀ l, res.region l → w'.full l) →
+      (idOrNewSpec.scope q w this).Has d w' (.write res.region) := fun h _ _ =>
+    ⟨⟨trivial, trivial, by simp [idOrNewSpec, Contract.scope, Access.Apart, Access.any, Access.none,
+        Access.write]⟩, fun l hl => h l (by simpa [idOrNewSpec, Contract.scope, Access.both,
+        Access.none, Access.write] using hl), fun l hl => by
+        simp [idOrNewSpec, Contract.scope, Access.both, Access.none, Access.write] at hl⟩
+  constructor <;> intro nil
+  · refine ⟨gives fun l hl => ?_, fun _ _ => ⟨trivial, rfl⟩⟩
+    simp only [Ref.region, Ref.new] at hl
+    simp [World.full, World.alloc, hl.2]
+  · refine ⟨gives fun l hl => start.writes l (.inr hl), fun _ _ => ⟨trivial, ?_⟩⟩
+    simp [idOrNewSpec, GV.eval, nil]
+
+-- A caller with a nil pointer gives nothing up and may write the result:
+-- the share can only come from a new object.
+example (o : Calls) (h : Meets o 0 idOrNewSpec) (x : Scope) (d : Loc → Prop) (w : World) :
+    vc o x (.call (σ := Unit) (R := Unit) 0 idOrNewSpec (fun _ _ => .pure default) fun r =>
+        .store (fun _ _ => r.slot 0) (fun _ _ => .pure (Mem.enc (5 : BitVec 64)))) d w ()
+      (fun r _ w' _ => r = .next ∧ ∃ l, w.next ≤ l.1 ∧ w'.heap l = Mem.enc (5 : BitVec 64)) := by
+  refine ⟨trivial, h, ⟨?_, ?_, ?_⟩, fun _ _ => ⟨trivial, rfl⟩, ?_⟩
+  · simp [Contract.needs, idOrNewSpec, Access.both, Access.Apart, Access.any, Access.none, Access.write]
+  · rintro l (hl | hl)
+    · exact False.elim hl
+    · exact absurd hl.1 (by simp [GV.eval, default])
+  · rintro l (hl | hl) <;> exact False.elim hl
+  · intro r w' _ _ post _ gains _ _
+    have nil : r.nil = false := by simpa [GV.claim, GV.safe, GV.eval, idOrNewSpec] using post
+    refine ⟨by simp [Ref.slot, GV.safe, nil], trivial, gains.full _ (at_region nil 0), rfl, r.at 0, ?_, ?_⟩
+    · refine (gains.source (r.at 0) (.inr (at_region nil 0))).resolve_right ?_
+      rintro ((hl | hl) | (hl | hl)) <;> first | exact False.elim hl | exact absurd hl.1 (by simp [GV.eval, default])
+    · simp [World.write, Ref.slot, GV.eval]
+
+/-! A wrong program: it writes after giving the permission up. No proof can
+exist, since the store needs a share that `free` doesn't return. -/
+
+def free : Contract (Ref (BitVec 64)) Unit where
+  takes := fun _ p => .write p.region
+  pre := fun _ _ => .pure true
+  post := fun _ _ _ _ => .pure true
+
+def useAfterFree : Program (Ref (BitVec 64)) Unit where
+  spec := { free with pre := fun _ p => .pure (!p.nil) }
+  Vars := Ref (BitVec 64)
+  vars := id
+  deps := fun o => Meets o 0 free
+  body := fun _ _ =>
+    .seq (.call 0 free (fun _ s => .pure s) fun _ => .skip) <|
+    .seq (.store (fun _ s => s.slot 0) fun _ _ => .pure (Mem.enc (1 : BitVec 64))) <|
+    .ret fun _ _ => .pure ()
+
+-- An implementation of `free` that needs its permission and keeps it.
+open Classical in
+noncomputable def keeper : Calls := fun A B _ w a =>
+  if h : A = Ref (BitVec 64) ∧ B = Unit then
+    if ∀ l, (h.1 ▸ a : Ref (BitVec 64)).region l → w.full l then
+      some (h.2 ▸ (), w.hold fun _ => 0)
+    else none
+  else none
+
+example : ¬ TotalCorrect useAfterFree := by
+  intro correct
+  let w : World := ⟨fun l => if l.1 = 0 then 1 else 0, fun _ => .none, 1, fun _ n => n⟩
+  let p : Ref (BitVec 64) := Ref.new _ 0
+  have valid : w.valid := fun l => by
+    by_cases h : l.1 = 0 <;> simp [w, h] <;> grind
+  have meets : Meets keeper 0 free := by
+    intro w' q a _ hv is _
+    have full : ∀ l, a.region l → w'.full l := fun l hl => (is.2 l).1 (.inr hl)
+    refine ⟨(), w'.hold fun _ => 0, fun _ => 0, ?_, ⟨Nat.le_refl _, rfl, fun l _ =>
+      ⟨(hv l).1, fun _ => rfl⟩⟩, fun l => ⟨by simp only [World.hold]; grind, by simp only [World.hold]; grind,
+      fun _ => rfl⟩, fun _ => ⟨by grind, by simp only [World.hold]; grind⟩, ⟨?_, fun l => ?_⟩, ⟨trivial, rfl⟩⟩
+    · simp only [keeper, and_self, dite_true]; exact if_pos full
+    · simp [Contract.returns, free, Access.both, Access.Apart, Access.any, Access.none]
+    · simp [Contract.returns, free, Access.both, Access.none]
+  have needs : (useAfterFree.spec.needs w p).Is (fun _ => 1 / 2) w.own := by
+    constructor
+    · simp [Contract.needs, useAfterFree, free, Access.both, Access.Apart, Access.any, Access.none, Access.write]
+    · intro l
+      simp only [Contract.needs, useAfterFree, free, Access.both, Access.none, Access.write, Ref.region, p,
+        Ref.new, w, false_or, true_and]
+      exact ⟨fun h => by simp [h], fun _ h => False.elim h, fun h _ => by simp [h]⟩
+  obtain ⟨_, run⟩ := correct w (fun _ => 1 / 2) p keeper (fun _ => by grind) valid needs meets
+  obtain ⟨r, w', s', back, runs, _⟩ := run rfl
+  cases runs with
+  | stop h ne => cases h with | call _ _ _ _ h => cases h; try exact ne rfl
+  | seq h rest =>
+    cases h with
+    | call _ hm ho hb h =>
+      cases h
+      cases rest with
+      | stop h ne => cases h; try exact ne rfl
+      | seq h _ =>
+        cases h with
+        | store _ _ full =>
+          simp only [keeper, and_self, dite_true] at ho
+          split at ho
+          · rename_i given
+            simp only [Option.some.injEq, Prod.mk.injEq] at ho
+            obtain ⟨_, rfl⟩ := ho
+            have given := given (0, 0) ⟨rfl, rfl⟩
+            simp only [World.full, World.hold] at given
+            have hb := hb (0, 0)
+            simp only [World.hold] at hb
+            have full : settle w.own _ _ (0, 0) = 1 := full
+            simp only [settle, w, if_true] at full
+            grind
+          · exact Option.noConfusion ho
+
+end Examples
 end GV.Mem

@@ -439,11 +439,20 @@ The new core has variables, assignment and sequencing, so each Go statement beco
 | `for c { A }` | `loop c inv measure A` |
 | `return e`, `break`, `continue` | `ret e`, `brk`, `cont` |
 
-Which variables a command assigns is computed in Lean by `assigned`, and `unassigned` proves that the others keep their values. The rule for loops uses it, so an invariant needn't mention variables that the loop leaves alone. `join.go` and the search for changed variables in `loops.go` disappear.
+An invariant needn't mention variables that the loop leaves alone. For this, the rule for loops lets a proof add any fact `keep` about the variables, if it shows that every iteration preserves the fact. The proof tactic proposes that the variables without an assignment keep their values. A wrong proposal fails in Lean, so neither the translator nor the tactic has to be trusted. `join.go` and the search for changed variables in `loops.go` disappear.
 
 The translator still matches each use of a name to its variable, and it still turns Go expressions into Lean expressions. That part stays trusted.
 
 ### What has been checked
+
+[counted-core.lean](counted-core.lean) is the core that `lean/Memory.lean` will get. It joins the two prototypes below: counted permissions, variables, sequencing, loops, calls, allocation and stores. The verifier doesn't use it yet. Lean accepts it with only the three permitted axioms.
+
+| Theorem | Shows |
+| --- | --- |
+| `sound`, `total` | The verification conditions are enough for total correctness. |
+| `Access.Lent.split`, `Access.Lent.join` | `A && B` can be lent exactly when there are two separate parts, one for `A` and one for `B`. |
+| `call_frame`, `call_gains` | What a caller knows after a call follows from the shares that it lent and got back. |
+| the examples | `Swap`, `idOrNew` and a caller, an `if` followed by a loop, and a program that writes after giving its permission away, which Lean proves isn't correct. |
 
 [contract-language.lean](contract-language.lean) is a prototype of this core. It covers every kind of command in the current model, plus sequencing. Lean accepts it with only the three permitted axioms.
 
