@@ -1,79 +1,268 @@
 import Memory
 
-open GV (Word Expr claim safe eval)
-open GV.Mem
+namespace GV.Mem
 
-/-! Small programs over the typed heap. Field `X` is slot 0 and `Y` slot 1. -/
+/-! ## Examples
 
--- p.X = 1; q.X = 2. With p and q possibly the same object, q.X is 2.
-def setBoth : Program (Ref Word × Ref Word) Unit where
+Programs in the form that the translator will print, one command per Go
+statement. The proofs are by hand, with general tactics only. -/
+
+namespace Examples
+
+theorem safe_loadField {α β} [Mem β] (w : World) (p : Ref α) (i : Nat) :
+    safe (loadField β w p i) ↔ p.nil = false ∧ 0 < w.own (p.at i) := by
+  simp [loadField, load, GV.safe]
+
+theorem eval_loadField {α β} [Mem β] (w : World) (p : Ref α) (i : Nat) :
+    eval (loadField β w p i) = Mem.dec (w.heap (p.at i)) := by
+  simp [loadField, load, GV.eval]
+
+/-! `func Swap(p, q *int) { *p, *q = *q, *p }` with
+`borrows write(p) && write(q)`, which makes `p` and `q` different. -/
+
+structure SwapVars where
+  p : Ref (BitVec 64)
+  q : Ref (BitVec 64)
+
+def swap : Program (Ref (BitVec 64) × Ref (BitVec 64)) Unit where
   spec := {
-    reads := fun _ a l => l = a.1.at 0 ∨ l = a.2.at 0
-    writes := fun _ a l => l = a.1.at 0 ∨ l = a.2.at 0
-    pre := fun _ a => .pure (decide (a.1.nil = false ∧ a.2.nil = false))
-    post := fun _ a _ w' => .pure (decide (Mem.dec (w'.heap (a.2.at 0)) = (2 : Word))) }
-  body _ a := .store (fun _ => .pure (a.1.at 0)) (fun _ => .pure (.bits 64 1))
-    (.store (fun _ => .pure (a.2.at 0)) (fun _ => .pure (.bits 64 2)) (.ret fun _ => .pure ()))
+    keeps := fun _ (p, q) => (Access.write p.region).both (.write q.region)
+    pre := fun _ (p, q) => .pure (!p.nil && !q.nil)
+    post := fun w (p, q) _ w' =>
+      .test ((Mem.dec (w'.heap (p.at 0)) : BitVec 64) = Mem.dec (w.heap (q.at 0)) ∧
+        (Mem.dec (w'.heap (q.at 0)) : BitVec 64) = Mem.dec (w.heap (p.at 0))) }
+  Vars := SwapVars
+  vars := fun (p, q) => ⟨p, q⟩
+  body := fun _ _ =>
+    .seq (.bind (fun w s => loadField (BitVec 64) w s.q 0) fun x =>
+      .bind (fun w s => loadField (BitVec 64) w s.p 0) fun y =>
+      .seq (.store (fun _ s => s.p.slot 0) (fun _ _ => .pure (Mem.enc x)))
+        (.store (fun _ s => s.q.slot 0) (fun _ _ => .pure (Mem.enc y))))
+      (.ret fun _ _ => .pure ())
 
-theorem setBoth_ok : TotalCorrect setBoth := by
+-- A pointer that is not nil has its locations in its region.
+theorem at_region {p : Ref α} (h : p.nil = false) (i : Nat) : p.region (p.at i) := ⟨h, rfl⟩
+
+example : TotalCorrect swap := by
   apply total
-  intro w a o _ hBorrow _
+  rintro w q ⟨p, r⟩ o start -
+  refine ⟨trivial, fun pre => ?_⟩
+  simp only [swap, GV.eval, Bool.and_eq_true, Bool.not_eq_true'] at pre
+  obtain ⟨hp, hq⟩ := pre
+  have writes := start.writes
+  have apart := start.apart
+  simp only [swap, Contract.needs, Access.both, Access.write, Access.none, or_false] at writes apart
+  have ep := writes _ (.inl (at_region hp 0))
+  have eq := writes _ (.inr (at_region hq 0))
+  have ne : p.at 0 ≠ r.at 0 := fun e =>
+    (apart.1.2.2 (p.at 0)).1 (at_region hp 0) (.inr (e ▸ at_region hq 0))
+  have full : ∀ {l}, w.full l → 0 < w.own l := World.full_pos
+  simp only [swap, vc, safe_loadField, eval_loadField, Ref.slot, GV.safe, GV.eval, hp, hq, true_and]
+  refine ⟨full eq, full ep, ep, eq, ⟨fun frame _ => ⟨start.apart, fun l hl => ?_, fun l hl => ?_⟩, fun back _ => ?_⟩⟩
+  · exact start.writes l hl
+  · exact start.reads l hl
+  · refine ⟨trivial, ?_⟩
+    simp [GV.eval, World.hold, World.write, ne, Mem.dec_enc]
+    exact ⟨rfl, rfl⟩
+
+/-! `func pick(b bool) int { n := 1; if b { n = 2 }; for i := 0; i < 3; i++ {}; return n }`
+The code after the `if` appears once. The loop's invariant doesn't mention
+`n`; the proof supplies that the loop keeps it. -/
+
+structure PickVars where
+  b : Bool
+  n : BitVec 64
+  i : BitVec 64
+
+def pick : Program Bool (BitVec 64) where
+  spec := {
+    pre := fun _ _ => .pure true
+    post := fun _ b r _ => .pure (r == if b then 2 else 1) }
+  Vars := PickVars
+  vars := fun b => ⟨b, 0, 0⟩
+  body := fun _ _ =>
+    .seq (.assign fun _ s => .pure { s with n := 1 }) <|
+    .seq (.branch (fun _ s => .pure s.b) (.assign fun _ s => .pure { s with n := 2 }) .skip) <|
+    .seq (.assign fun _ s => .pure { s with i := 0 }) <|
+    .seq (.loop (fun _ s => .pure (decide (s.i.toInt < 3)))
+        (fun _ s => .pure (decide (0 ≤ s.i.toInt ∧ s.i.toInt ≤ 3))) (fun _ _ => .none)
+        (fun _ s => .pure (3 - s.i.toInt)) .skip
+        (.assign fun _ s => .pure { s with i := s.i + 1 })) <|
+    .ret fun _ s => .pure s.n
+
+theorem noNeeds {x : Scope} (h : x.keeps = fun _ => Access.none) {d : Loc → Prop} {w : World} :
+    x.Has d w .none := by
+  simp [Scope.Has, h, Access.Held, Access.both, Access.none, Access.Apart, Access.any]
+
+example : TotalCorrect pick := by
+  apply total
+  rintro w q b o start -
   refine ⟨trivial, fun _ => ?_⟩
-  have hP : w.full (a.1.at 0) := hBorrow.2 _ (Or.inl rfl)
-  have hQ : w.full (a.2.at 0) := hBorrow.2 _ (Or.inr rfl)
-  refine ⟨trivial, trivial, hP, Or.inl (Or.inl rfl), trivial, trivial, hQ, Or.inl (Or.inr rfl), trivial, ?_⟩
-  simp [setBoth, World.write, Mem.dec, claim, safe, eval]
+  have step : ∀ i : BitVec 64, 0 ≤ i.toInt → i.toInt < 3 → (i + 1).toInt = i.toInt + 1 :=
+    fun i _ _ => by
+      rw [BitVec.toInt_add]
+      show Int.bmod (i.toInt + 1) (2 ^ 64) = _
+      rw [Int.bmod_eq_of_le (by omega) (by omega)]
+  have keeps : (pick.spec.scope q w b).keeps = fun _ => Access.none := rfl
+  cases b <;>
+  · simp only [pick, vc, GV.safe, GV.eval, true_and, decide_eq_true_eq, decide_eq_false_iff_not,
+      Bool.false_eq_true, false_implies, true_implies, reduceCtorEq, and_true]
+    first | refine ⟨fun _ s => s.n = 1, rfl, ?_⟩ | refine ⟨fun _ s => s.n = 2, rfl, ?_⟩
+    refine ⟨⟨⟨trivial, by simp [GV.eval]⟩, trivial, by simp [GV.eval]⟩, noNeeds keeps, ?_⟩
+    rintro w' ⟨b, n, i⟩ same frame valid held ⟨⟨_, hi⟩, _, _⟩
+    simp only [GV.eval, decide_eq_true_eq] at hi same
+    subst same
+    refine ⟨fun lt => ⟨rfl, ⟨⟨trivial, ?_⟩, trivial, ?_⟩, noNeeds keeps, ?_⟩, fun ge => ⟨noNeeds keeps, ?_⟩⟩
+    · replace lt : i.toInt < 3 := lt; have := step i hi.1 lt
+      exact decide_eq_true (by constructor <;> show (_ : Int) ≤ _ <;> dsimp only <;> omega)
+    · replace lt : i.toInt < 3 := lt; have := step i hi.1 lt; dsimp only [GV.eval]; omega
+    · replace lt : i.toInt < 3 := lt; have := step i hi.1 lt; dsimp only [GV.eval]; omega
+    · intro _ _; exact ⟨trivial, by simp [GV.eval]⟩
 
--- The same body with only p in the write region cannot meet the frame:
--- the second store has no region to land in.
-def setOne : Program (Ref Word × Ref Word) Unit :=
-  { setBoth with spec := { setBoth.spec with writes := fun _ a l => l = a.1.at 0 } }
+/-! `idOrNew` from Gobra's tour: the result is `this`, or a new object if
+`this` is nil. It takes `write(this)` and gives `write(res)`. -/
 
-theorem setOne_vc_fails (w : World) (a : Ref Word × Ref Word) (o : Calls)
-    (hDistinct : a.2.at 0 ≠ a.1.at 0) (hOld : a.2.id < w.next) :
-    ¬ vc o (setOne.spec.writes w a) w w (setOne.body w a) (fun r w' => claim (setOne.spec.post w a r w')) := by
-  intro h
-  obtain ⟨_, _, _, _, _, _, _, hIn, _⟩ := h
-  rcases hIn with hIn | hFresh
-  · exact hDistinct hIn
-  · exact absurd hOld (Nat.not_lt_of_le hFresh)
+structure IdVars where
+  this : Ref (BitVec 64)
+  res : Ref (BitVec 64)
 
--- bump(r) writes only r.X. A caller keeps what it knew about r.Y.
-def bumpSpec : Contract (Ref Word) Unit where
-  reads := fun _ r l => l = r.at 0
-  writes := fun _ r l => l = r.at 0
-  pre := fun _ r => .pure (decide (r.nil = false))
+def idOrNewSpec : Contract (Ref (BitVec 64)) (Ref (BitVec 64)) where
+  takes := fun _ this => .write this.region
+  gives := fun _ _ res _ => .write res.region
+  pre := fun _ _ => .pure true
+  post := fun _ _ res _ => .pure (!res.nil)
+
+def idOrNew : Program (Ref (BitVec 64)) (Ref (BitVec 64)) where
+  spec := idOrNewSpec
+  Vars := IdVars
+  vars := fun this => ⟨this, default⟩
+  body := fun _ _ =>
+    .seq (.branch (fun _ s => .pure s.this.nil)
+      (.alloc (fun _ _ _ => Mem.enc (0 : BitVec 64)) fun id =>
+        .assign fun _ s => .pure { s with res := Ref.new _ id })
+      (.assign fun _ s => .pure { s with res := s.this })) <|
+    .ret fun _ s => .pure s.res
+
+example : TotalCorrect idOrNew := by
+  apply total
+  intro w q this o start _
+  refine ⟨trivial, fun _ => ?_⟩
+  simp only [idOrNew, vc, GV.safe, GV.eval, true_and]
+  have gives : ∀ {d w'} {res : Ref (BitVec 64)}, (∀ l, res.region l → w'.full l) →
+      (idOrNewSpec.scope q w this).Has d w' (.write res.region) := fun h _ _ =>
+    ⟨⟨trivial, trivial, by simp [idOrNewSpec, Contract.scope, Access.Apart, Access.any, Access.none,
+        Access.write]⟩, fun l hl => h l (by simpa [idOrNewSpec, Contract.scope, Access.both,
+        Access.none, Access.write] using hl), fun l hl => by
+        simp [idOrNewSpec, Contract.scope, Access.both, Access.none, Access.write] at hl⟩
+  constructor <;> intro nil
+  · refine ⟨gives fun l hl => ?_, fun _ _ => ⟨trivial, rfl⟩⟩
+    simp only [Ref.region, Ref.new] at hl
+    simp [World.full, World.alloc, hl.2]
+  · refine ⟨gives fun l hl => start.writes l (.inr hl), fun _ _ => ⟨trivial, ?_⟩⟩
+    simp [idOrNewSpec, GV.eval, nil]
+
+-- A caller with a nil pointer gives nothing up and may write the result:
+-- the share can only come from a new object.
+example (o : Calls) (h : Meets o 0 idOrNewSpec) (x : Scope) (d : Loc → Prop) (w : World) :
+    vc o x (.call (σ := Unit) (R := Unit) 0 idOrNewSpec (fun _ _ => .pure default) fun r =>
+        .store (fun _ _ => r.slot 0) (fun _ _ => .pure (Mem.enc (5 : BitVec 64)))) d w ()
+      (fun r _ w' _ => r = .next ∧ ∃ l, w.next ≤ l.1 ∧ w'.heap l = Mem.enc (5 : BitVec 64)) := by
+  refine ⟨trivial, h, ⟨?_, ?_, ?_⟩, fun _ _ => ⟨trivial, rfl⟩, ?_⟩
+  · simp [Contract.needs, idOrNewSpec, Access.both, Access.Apart, Access.any, Access.none, Access.write]
+  · rintro l (hl | hl)
+    · exact False.elim hl
+    · exact absurd hl.1 (by simp [GV.eval, default])
+  · rintro l (hl | hl) <;> exact False.elim hl
+  · intro r w' _ _ post _ gains _ _
+    have nil : r.nil = false := by simpa [GV.claim, GV.safe, GV.eval, idOrNewSpec] using post
+    refine ⟨by simp [Ref.slot, GV.safe, nil], trivial, gains.full _ (at_region nil 0), rfl, r.at 0, ?_, ?_⟩
+    · refine (gains.source (r.at 0) (.inr (at_region nil 0))).resolve_right ?_
+      rintro ((hl | hl) | (hl | hl)) <;> first | exact False.elim hl | exact absurd hl.1 (by simp [GV.eval, default])
+    · simp [World.write, Ref.slot, GV.eval]
+
+/-! A wrong program: it writes after giving the permission up. No proof can
+exist, since the store needs a share that `free` doesn't return. -/
+
+def free : Contract (Ref (BitVec 64)) Unit where
+  takes := fun _ p => .write p.region
+  pre := fun _ _ => .pure true
   post := fun _ _ _ _ => .pure true
 
-def keepY : Program (Ref Word) Unit where
-  spec := {
-    reads := fun _ r l => l = r.at 0 ∨ l = r.at 1
-    writes := fun _ r l => l = r.at 0
-    pre := fun _ r => .pure (decide (r.nil = false))
-    post := fun w r _ w' => .test (w'.heap (r.at 1) = w.heap (r.at 1)) }
-  body _ r := .call 7 bumpSpec (fun _ => .pure r) (fun _ => .ret fun _ => .pure ())
-  deps o := Meets o 7 bumpSpec
+def useAfterFree : Program (Ref (BitVec 64)) Unit where
+  spec := { free with pre := fun _ p => .pure (!p.nil) }
+  Vars := Ref (BitVec 64)
+  vars := id
+  deps := fun o => Meets o 0 free
+  body := fun _ _ =>
+    .seq (.call 0 free (fun _ s => .pure s) fun _ => .skip) <|
+    .seq (.store (fun _ s => s.slot 0) fun _ _ => .pure (Mem.enc (1 : BitVec 64))) <|
+    .ret fun _ _ => .pure ()
 
-theorem keepY_ok : TotalCorrect keepY := by
-  apply total
-  intro w r o hValid hBorrow hMeets
-  refine ⟨trivial, fun hPre => ?_⟩
-  have hNil : r.nil = false := by simpa [keepY, eval] using hPre
-  refine ⟨trivial, hMeets, ⟨fun l hl => hBorrow.1 l (Or.inl hl), fun l hl => hBorrow.2 l hl⟩,
-    ⟨trivial, by simpa [bumpSpec, eval] using hNil⟩, fun l hl => Or.inl hl, ?_⟩
-  intro _ w' _ hFrame _
-  refine ⟨trivial, ?_⟩
-  obtain ⟨_, _, _, hO⟩ := hFrame
-  -- The caller reads r.Y, so the object exists and the frame covers it.
-  have hOld : (r.at 1).1 < w.next := World.held hValid (hBorrow.1 _ (Or.inr rfl))
-  have hY : w'.heap (r.at 1) = w.heap (r.at 1) := (hO _ hOld).2 (by simp [bumpSpec, Ref.at])
-  simp [keepY, claim, safe, eval, hY]
+-- An implementation of `free` that needs its permission and keeps it.
+open Classical in
+noncomputable def keeper : Calls := fun A B _ w a =>
+  if h : A = Ref (BitVec 64) ∧ B = Unit then
+    if ∀ l, (h.1 ▸ a : Ref (BitVec 64)).region l → w.full l then
+      some (h.2 ▸ (), w.hold fun _ => 0)
+    else none
+  else none
+
+example : ¬ TotalCorrect useAfterFree := by
+  intro correct
+  let w : World := ⟨fun l => if l.1 = 0 then 1 else 0, fun _ => .none, 1, fun _ n => n⟩
+  let p : Ref (BitVec 64) := Ref.new _ 0
+  have valid : w.valid := fun l => by
+    by_cases h : l.1 = 0 <;> simp [w, h] <;> grind
+  have meets : Meets keeper 0 free := by
+    intro w' q a _ hv is _
+    have full : ∀ l, a.region l → w'.full l := fun l hl => (is.2 l).1 (.inr hl)
+    refine ⟨(), w'.hold fun _ => 0, fun _ => 0, ?_, ⟨Nat.le_refl _, rfl, fun l _ =>
+      ⟨(hv l).1, fun _ => rfl⟩⟩, fun l => ⟨by simp only [World.hold]; grind, by simp only [World.hold]; grind,
+      fun _ => rfl⟩, fun _ => ⟨by grind, by simp only [World.hold]; grind⟩, ⟨?_, fun l => ?_⟩, ⟨trivial, rfl⟩⟩
+    · simp only [keeper, and_self, dite_true]; exact if_pos full
+    · simp [Contract.returns, free, Access.both, Access.Apart, Access.any, Access.none]
+    · simp [Contract.returns, free, Access.both, Access.none]
+  have needs : (useAfterFree.spec.needs w p).Is (fun _ => 1 / 2) w.own := by
+    constructor
+    · simp [Contract.needs, useAfterFree, free, Access.both, Access.Apart, Access.any, Access.none, Access.write]
+    · intro l
+      simp only [Contract.needs, useAfterFree, free, Access.both, Access.none, Access.write, Ref.region, p,
+        Ref.new, w, false_or, true_and]
+      exact ⟨fun h => by simp [h], fun _ h => False.elim h, fun h _ => by simp [h]⟩
+  obtain ⟨_, run⟩ := correct w (fun _ => 1 / 2) p keeper (fun _ => by grind) valid needs meets
+  obtain ⟨r, w', s', back, runs, _⟩ := run rfl
+  cases runs with
+  | stop h ne => cases h with | call _ _ _ _ h => cases h; try exact ne rfl
+  | seq h rest =>
+    cases h with
+    | call _ hm ho hb h =>
+      cases h
+      cases rest with
+      | stop h ne => cases h; try exact ne rfl
+      | seq h _ =>
+        cases h with
+        | store _ _ full =>
+          simp only [keeper, and_self, dite_true] at ho
+          split at ho
+          · rename_i given
+            simp only [Option.some.injEq, Prod.mk.injEq] at ho
+            obtain ⟨_, rfl⟩ := ho
+            have given := given (0, 0) ⟨rfl, rfl⟩
+            simp only [World.full, World.hold] at given
+            have hb := hb (0, 0)
+            simp only [World.hold] at hb
+            have full : settle w.own _ _ (0, 0) = 1 := full
+            simp only [settle, w, if_true] at full
+            grind
+          · exact Option.noConfusion ho
+
+end Examples
+
+end GV.Mem
 
 open Lean in
 run_cmd do
-  let mut axioms := #[]
-  for name in [``GV.Mem.sound, ``GV.Mem.total, ``setBoth_ok, ``setOne_vc_fails, ``keepY_ok] do
-    axioms := axioms ++ (← collectAxioms name)
-  for ax in axioms do
-    unless #[``propext, ``Classical.choice, ``Quot.sound].contains ax do
-      throwError "disallowed proof dependency {ax}"
+  for name in [``GV.Mem.sound, ``GV.Mem.total] do
+    for ax in ← collectAxioms name do
+      unless #[``propext, ``Classical.choice, ``Quot.sound].contains ax do
+        throwError "disallowed proof dependency {ax}"
