@@ -1989,7 +1989,9 @@ macro "go_mem_prepare " prog:term : tactic => `(tactic| (
     GV.Mem.Mem.dec_enc] at *
   -- Use an ownership fact where a known length rules out one of its cases.
   all_goals try (repeat' go_mem_owned)
-  all_goals try simp (disch := omega) only [GV.Mem.subslice_at, GV.Mem.subslice_size,
+  -- A subslice that a definition receives brings its bounds in only here.
+  all_goals try simp (disch := omega) only [Nat.zero_add, Nat.sub_zero, GV.Automation.toNatMax,
+    Int.toNat_natCast, GV.Mem.natCast_add_one_toNat, GV.Mem.subslice_at, GV.Mem.subslice_size,
     GV.Mem.subslice_capacity, GV.Mem.subslice_id, GV.Mem.Slice.region_view, GV.eval,
     BitVec.reduceToInt, Int.reduceToNat, Nat.reduceAdd, Nat.add_zero, GV.Mem.Slice.at_eq_at,
     Nat.reduceEqDiff, ite_true, ite_false, ↓reduceIte, GV.Mem.Mem.dec_enc,
@@ -2030,6 +2032,11 @@ macro "go_mem_finish" : tactic => `(tactic| (
     | (go_mem_revert_index
        with_reducible apply GV.Automation.extendedCounterNatMax
        all_goals first | omega | (intro j hj; go_instantiate; omega))
+    -- The bound admits only the first position.
+    | (go_mem_revert_index
+       intro i hi
+       obtain rfl : i = 0 := by omega
+       first | omega | with_reducible assumption)
     | (apply GV.Automation.indexPredicate; refine ⟨_, ?_, ‹_›⟩; omega)
     | (apply GV.Automation.indexPredicate; refine ⟨_, ?_, rfl⟩; omega)
     -- A read after stores decodes one of the stored values: split on
@@ -2350,7 +2357,7 @@ partial def halves (c : Lean.Expr) : MetaM (Option (Lean.Expr × Lean.Expr × Le
   if let some b ← reveal c then
     let (p, q) := (b.getArg! 0, b.getArg! 1)
     return some (p, q, ← mkAppM ``GV.claim_both #[p, q])
-  let c ← whnfR c
+  let some c ← whnfUntil c ``Expr.bind | return none
   unless c.isAppOfArity ``Expr.bind 4 do return none
   let (e, f) := (← whnfR (c.getArg! 2), c.getArg! 3)
   if e.isAppOfArity ``Expr.pure 2 then
