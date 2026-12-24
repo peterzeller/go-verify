@@ -32,6 +32,6 @@ Close a proof with general automation steps over typed goals first. When a condi
 3. Bound the length of strings read from structs and returned by local helpers. Only string inputs and results of external contracts carry the bound now, so a caller cannot pass the others to a function or join them.
 4. Add type invariants to `GV.Mem`. They are parsed and type-checked now, but no proof uses them.
 5. Translate the claims about sequences, sets, multisets, dictionaries and [permissions](goverify.md#permissions) in the [Gobra ports](../examples/gobra) that the language can now express.
-6. Speed up proofs of functions with many calls, such as `hex.Decode`, `uuid.encodeHex` and `scanTokens`. They take minutes. Definitions are expanded in every condition that mentions them, and each fact about unchanged memory is derived again.
+6. Speed up proofs of functions with many calls, such as `hex.Decode`, `uuid.encodeHex` and `scanTokens`. They take minutes, because each fact about unchanged memory is derived again.
 7. Reduce the elaboration time of `lean/Memory.lean`. Each run compiles it once. Most of the time is elaborating the tactics themselves.
 8. Share one model process per run in `go-verify test --differential` too; only the native example tests use `lean.RunnableSet` now.

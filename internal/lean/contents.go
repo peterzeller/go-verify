@@ -117,7 +117,7 @@ func (p valuePrinter) declare(def *ir.Definition, kind string, body func(valuePr
 		var typ strings.Builder
 		value := body(valuePrinter{defs: d}, &typ)
 		b := d.out
-		b.WriteString("@[go_helpers] def " + name)
+		b.WriteString("def " + name)
 		if def.Reads {
 			b.WriteString(" (world : World)")
 		}
@@ -128,7 +128,7 @@ func (p valuePrinter) declare(def *ir.Definition, kind string, body func(valuePr
 		}
 		b.WriteString(" : " + typ.String() + " :=\n  ")
 		value.write(b, 2)
-		b.WriteString("\n\n")
+		b.WriteString("\n\ngo_mem_define " + name + "\n\n")
 	}
 	if def.Reads {
 		return app(name, p.world())

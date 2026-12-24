@@ -544,6 +544,9 @@ end GV
 -- without changing the simplification behavior of handwritten proofs.
 register_simp_attr go_helpers
 
+-- Contract definitions that conditions mention by name. See `go_mem_fold`.
+register_simp_attr go_mem_folded
+
 namespace GV.Automation
 theorem maxSigned (x y : BitVec n) :
     (maxWord x y).toInt = max x.toInt y.toInt := by

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/peterzeller/go-verify/internal/lean"
 	"github.com/peterzeller/go-verify/internal/property"
 )
 
@@ -83,4 +84,44 @@ func Read(xs []byte) int {
 	}
 	c := fixtureChecker(t, s)
 	expect(t, verified, "", func() { c.proveAutomatic(a) })
+}
+
+// A number that a definition computes from one byte stays folded in the
+// conditions, if the definition is safe for every byte. Otherwise, and when a
+// claim depends on its body, the proof unfolds it.
+func TestFoldedDefinitions(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Lean integration")
+	}
+	body := `func Lower(c byte) byte {
+	if 'A' <= c && c <= 'Z' { return c + 32 }
+	return c
+}
+func Sum(a, b byte) int { return int(Lower(a)) + int(Lower(b)) }
+func Share(n byte) byte { return 100 / n }`
+	spec := `def lower(c byte) byte {
+    if 'A' <= c && c <= 'Z' { return c + 32 }
+    return c
+}
+def small(c byte) int {
+    if c < 10 { return 1 }
+    return 2
+}
+def share(n byte) byte { return 100 / n }
+func Lower(c byte) byte { ensures result == lower(c) }
+func Sum(a, b byte) int { ensures result == int(lower(a)) + int(lower(b)) ensures integer(small(a)) + small(b) <= 4 }
+func Share(n byte) byte { requires n != 0 ensures result == share(n) }`
+	c := fixtureChecker(t, load(pointerFixture(t, body, spec), ""))
+	for _, tc := range []struct{ fn, claim string }{
+		{"Lower", "example := «def.lower».safe"},
+		{"Sum", "example := «def.small».safe"},
+		{"Share", "example (b : BitVec 8) (h : b ≠ 0) : GV.safe («def.share» b) := by simpa only [go_helpers, go_mem_norm_simp] using h"},
+	} {
+		t.Run(tc.fn, func(t *testing.T) {
+			a := c.src.translate(tc.fn)
+			// The claim fixes which definitions stay folded.
+			proof := "import Generated." + a.key + "\n" + lean.MemOpen + "\n" + tc.claim + "\n" + stepsProof
+			expect(t, verified, "", func() { c.prove(a, a.binding.name, []byte(proof)) })
+		})
+	}
 }

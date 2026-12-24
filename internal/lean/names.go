@@ -22,7 +22,7 @@ var reserved = nameSet(`
 // Keywords, field labels and names that are only used where no parameter is
 // in scope.
 var unscoped = nameSet(`
-	B abbrev argNames args body by concrete def deps do else end example fun gives go_helpers helperNames if import in
+	B abbrev argNames args body by concrete def deps do else end example fun gives go_helpers go_mem_define helperNames if import in
 	instance keeps kernel let main match namespace noncomputable observe open out post pre program reads section spec structure
 	takes then theorem vars where with`)
 

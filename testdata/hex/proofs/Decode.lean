@@ -4,18 +4,11 @@ open GV.Mem
 
 set_option maxHeartbeats 4000000
 
--- The value of a hex digit, as `digit` in the contract states it.
-def value (c : BitVec 8) : BitVec 8 :=
-  if (↑(48#8).toNat : Int) ≤ ↑c.toNat ∧ (↑c.toNat : Int) ≤ ↑(57#8).toNat then c - 48#8
-  else if (↑(65#8).toNat : Int) ≤ ↑c.toNat ∧ (↑c.toNat : Int) ≤ ↑(70#8).toNat then c - 65#8 + 10#8
-  else if (↑(97#8).toNat : Int) ≤ ↑c.toNat ∧ (↑c.toNat : Int) ≤ ↑(102#8).toNat then c - 97#8 + 10#8
-  else 255#8
-
 def table (c : BitVec 8) : BitVec 8 := List.getD «const.reverseHexTable» c.toNat 0
 
 -- The program looks the value up in a table.
-theorem table_value (c : BitVec 8) : table c = value c := by
-  have every : ∀ i : Fin 256, table (BitVec.ofFin i) = value (BitVec.ofFin i) := by decide +kernel
+theorem table_digit (c : BitVec 8) : table c = eval («def.digit» c) := by
+  have every : ∀ i : Fin 256, table (BitVec.ofFin i) = eval («def.digit» (BitVec.ofFin i)) := by decide +kernel
   exact every c.toFin
 
 -- Two digits make a byte.
@@ -47,12 +40,12 @@ theorem verified : TotalCorrect program := by
       change ¬(15 : Int) < ↑(table _).toNat at if1
       change ¬(15 : Int) < ↑(table _).toNat at if2
       rw [stored, Mem.dec_enc, combine _ _ if1 if2]
-      rw [table_value] at if1 if2
-      rw [table_value, table_value]
+      rw [table_digit] at if1 if2
+      rw [table_digit, table_digit]
       refine ⟨⟨?_, ?_⟩, rfl⟩
-      · change (↑(value _).toNat : Int) < 16
+      · change (↑(eval («def.digit» _)).toNat : Int) < 16
         omega
-      · change (↑(value _).toNat : Int) < 16
+      · change (↑(eval («def.digit» _)).toNat : Int) < 16
         omega
     · have kept : store1_world.heap (dst.at k) = loop1_world.heap (dst.at k) := by go_mem_close
       rw [kept]

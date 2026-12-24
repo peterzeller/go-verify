@@ -2541,6 +2541,45 @@ attribute [go_mem_norm_simp]
   GV.Mem.Sep.and_right GV.Mem.Sep.ex_left GV.Mem.Sep.ex_right GV.Mem.Sep.none_left
   GV.Mem.Sep.none_right and_false false_and and_not_self or_self
 
+-- Whether a definition computes a number from one byte.
+def isByteFunction (name : Name) : MetaM Bool := do
+  let .forallE _ a b _ := (← getConstInfo name).type | return false
+  let byte := mkApp (mkConst ``BitVec) (mkNatLit 8)
+  unless b.isAppOfArity ``Expr 1 do return false
+  return (← isDefEq a byte) && (b.getArg! 0).isAppOfArity ``BitVec 1
+
+-- `go_mem_define d` tells the tactics how to treat the contract definition
+-- `d`. The conditions show most definitions by their bodies. A number that
+-- depends on one byte, such as the value of a digit, stays folded: its body
+-- can be long, and `go_mem_byte` evaluates it for every byte. This needs a
+-- proof that the definition is safe for every argument.
+elab "go_mem_define " id:ident : command => do
+  let name ← Lean.Elab.Command.liftCoreM (Lean.Elab.realizeGlobalConstNoOverloadWithInfo id)
+  let safe := name ++ `safe
+  let folded ← Lean.Elab.Command.liftTermElabM do
+    unless ← isByteFunction name do return false
+    let saved ← Lean.Elab.Term.saveState
+    try
+      let statement ← Lean.Elab.Term.elabType (← `(∀ b, GV.safe ($id b)))
+      let proof ← mkFreshExprMVar statement
+      let (rest, _) ← Lean.Elab.runTactic proof.mvarId!
+        (← `(tactic| (intro b; simp only [$id:ident, go_helpers, go_mem_norm_simp, ↓reduceIte])))
+      unless rest.isEmpty do return false
+      addDecl (.thmDecl { name := safe, levelParams := [], type := ← instantiateMVars statement, value := ← instantiateMVars proof })
+      return true
+    catch _ =>
+      saved.restore
+      return false
+  if folded then
+    Lean.Elab.Command.elabCommand (← `(command| attribute [go_helpers] $(mkIdentFrom id safe)))
+    Lean.Elab.Command.elabCommand (← `(command| attribute [go_mem_folded] $id))
+  else
+    Lean.Elab.Command.elabCommand (← `(command| attribute [go_helpers] $id))
+
+-- `go_mem_unfold` replaces the folded definitions by their bodies.
+macro "go_mem_unfold" : tactic =>
+  `(tactic| simp only [go_mem_folded, go_mem_norm_simp, BitVec.reduceToInt, Int.reduceToNat, ↓reduceIte] at *)
+
 -- One part of a program or contract. Without this, `simp` first simplifies
 -- all of `program` to look up its `spec`, and all of a contract to look up its
 -- permissions.
@@ -3651,7 +3690,7 @@ partial def bytesOf (e : Lean.Expr) (found : Array Lean.Expr) : MetaM (Option (A
   if ← isByte e then
     let computed := [``HAdd.hAdd, ``HSub.hSub, ``HMul.hMul, ``HDiv.hDiv, ``HMod.hMod, ``HAnd.hAnd,
       ``HOr.hOr, ``HXor.hXor, ``HShiftRight.hShiftRight, ``HShiftLeft.hShiftLeft, ``Complement.complement,
-      ``BitVec.ushiftRight, ``BitVec.sshiftRight, ``BitVec.shiftLeft, ``BitVec.ofNat, ``ite]
+      ``BitVec.ushiftRight, ``BitVec.sshiftRight, ``BitVec.shiftLeft, ``BitVec.ofNat, ``ite, ``GV.eval]
     unless computed.any e.isAppOf || e.isAppOfArity ``List.getD 4 && !(e.getArg! 1).hasFVar do
       return some (found.push e)
   match e with
@@ -5561,6 +5600,16 @@ elab "go_mem_close" : tactic => do
     start.restore
     lostValues.set ({}, false)
     (left, stopped) ← search g
+  -- The condition can depend on the body of a folded definition.
+  if !left.isEmpty && !stopped then
+    let folded ← saveState
+    start.restore
+    match ← runOn g (← `(tactic| (go_mem_unfold; try go_mem_naturals; try go_mem_words))) with
+    | some gs =>
+      let results ← gs.mapM search
+      if results.all (·.1.isEmpty) then left := []
+      else folded.restore
+    | none => folded.restore
   if left.isEmpty then
     setGoals rest
   else
