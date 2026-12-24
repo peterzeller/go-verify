@@ -629,6 +629,25 @@ theorem wordLit {n c : Nat} (hn : n < wordLimit) (hc : c < wordLimit) :
     (word n = BitVec.ofNat 64 c) ↔ n = c :=
   wordInj hn hc
 
+-- A result compared with a comparison, as in `ensures result == (a == b)`.
+theorem trueEqBeq [BEq α] [LawfulBEq α] {a b : α} : (true = (a == b)) = (a = b) := by
+  rw [eq_comm (a := true), beq_iff_eq]
+theorem falseEqBeq [BEq α] [LawfulBEq α] {a b : α} : (false = (a == b)) = ¬ a = b := by
+  rw [eq_comm (a := false), beq_eq_false_iff_ne]
+
+-- The signed value of a length plus or minus a literal, as in
+-- `xs[len(xs):len(xs)+1]`.
+theorem signedWordAdd {n c : Nat} (h : n + c < wordLimit) :
+    (word n + BitVec.ofNat 64 c).toInt = ((n + c : Nat) : Int) := by
+  have : word n + BitVec.ofNat 64 c = word (n + c) := by simp only [word, BitVec.ofNat_add_ofNat]
+  rw [this, signed_word h]
+
+-- A length minus a literal is negative for a short list, but never wraps.
+theorem signedWordSub {n c : Nat} (h : n < wordLimit) (hc : c < wordLimit) :
+    (word n - BitVec.ofNat 64 c).toInt = (n : Int) - c := by
+  rw [BitVec.toInt_sub, signed_word h, show BitVec.ofNat 64 c = word c from rfl, signed_word hc,
+    Int.bmod_eq_of_le (by omega) (by omega)]
+
 -- A length stated as another plus a literal, as `len(r) == len(xs) + 1`
 -- leaves it. The sum must fit a signed word.
 theorem wordAddLit {m n c : Nat} (hm : m < wordLimit) (hn : n + c < wordLimit) :

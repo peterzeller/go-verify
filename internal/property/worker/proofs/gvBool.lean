@@ -4,4 +4,5 @@ open GV.Mem
 
 -- This worker helper uses the implicit safety and termination contract.
 theorem verified : TotalCorrect program := by
-  go_mem_quick program
+  go_mem_vcs program
+  all_goals go_mem_close

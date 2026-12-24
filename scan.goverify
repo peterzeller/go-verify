@@ -10,17 +10,17 @@ def ready(sc *scanner.Scanner) bool {
 
 func scanTokens(sc *scanner.Scanner, f *token.File) parser {
     uses appendToken.functional
-    borrows write(sc)
-    borrows read(f)
-    requires ready(sc) && f != nil
+    requires sc != nil && f != nil
+    borrows write(sc) && read(f)
+    requires ready(sc)
     requires sc.Remaining < 16777216
-    ensures result.at == 0
+    ensures write(result.toks[:cap(result.toks)]) && result.at == 0
     ensures len(result.toks) > 0
     ensures result.toks[len(result.toks) - 1].text == ""
     ensures result.toks[len(result.toks) - 1].tok == token.EOF
     loop 1 {
         invariant ready(sc)
-        invariant p.at == 0
+        invariant write(p.toks[:cap(p.toks)]) && p.at == 0
         invariant integer(len(p.toks)) + sc.Remaining < 16777216
         decreases sc.Remaining
     }

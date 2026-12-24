@@ -1,7 +1,7 @@
 
 func (u UUID) MarshalText() (text []byte, err error) {
     borrows read(u)
-    ensures err == nil
+    ensures write(text) && err == nil
     ensures len(u) != 16 implies text == nil
     ensures len(u) == 16 implies cap(text) == 36 && formatted(string(text), u)
 }

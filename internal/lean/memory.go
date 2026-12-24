@@ -159,7 +159,7 @@ func sequence(cmds ...term) term {
 
 func (m memoryPrinter) set(x ir.Var, value term) term {
 	field := m.field(x)
-	return app("Cmd.set", inBody(value), lambda(atom("s "+field), atom("{ s with "+field+" := "+field+" }")))
+	return app("Cmd.set", inBody(value), lambda(atom("«$s» "+field), atom("{ «$s» with "+field+" := "+field+" }")))
 }
 
 func (m memoryPrinter) memCommand(p *ir.Program, links Links, e ir.Cmd) term {

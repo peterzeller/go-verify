@@ -11,11 +11,5 @@ private theorem beforeLast {i n : Int} (bound : i < n)
 
 set_option maxHeartbeats 1500000 in
 theorem verified : TotalCorrect program := by
-  go_mem_quick program
-  rename_i last
-  apply beforeLast (by assumption)
-  intro same
-  rw [← same] at last
-  -- The matching token has nonempty text, while the sentinel has empty text.
-  have nonempty : s ≠ [] := by assumption
-  exact nonempty (last.symm.trans (by assumption)).symm
+  go_mem_vcs program
+  all_goals go_mem_close

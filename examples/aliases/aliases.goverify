@@ -8,8 +8,7 @@ func Overlap(xs []int) int {
 
 func WriteThrough(xs []int, v int) int {
     requires len(xs) >= 3
-    borrows read(xs[:2])
-    borrows write(xs[2:3])
+    borrows read(xs[:2]) && write(xs[2:3])
     ensures result == v
     ensures xs[2] == v
     ensures xs[0] == old(xs[0])
@@ -17,8 +16,8 @@ func WriteThrough(xs []int, v int) int {
 
 func AppendInPlace(xs []int, v int) []int {
     requires len(xs) < cap(xs)
-    borrows read(xs)
-    borrows write(xs[len(xs):len(xs)+1])
+    requires read(xs) && write(xs[len(xs):len(xs)+1])
+    ensures read(result[:len(xs)]) && write(result[len(xs):])
     ensures len(result) == len(xs) + 1
     ensures result[len(xs)] == v
     ensures cap(result) == cap(xs)

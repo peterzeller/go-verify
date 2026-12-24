@@ -5,11 +5,11 @@ func assemble(tokens []lexeme, eof lexeme) []lexeme {
     borrows read(tokens)
     requires len(tokens) < 16777216
     requires eof.text == ""
-    ensures len(result) == len(tokens) + 1
+    ensures write(result[:cap(result)]) && len(result) == len(tokens) + 1
     ensures result[len(result)-1].text == ""
     ensures forall i in 0..len(tokens) { result[i] == tokens[i] }
     loop 1 {
-        invariant len(p.toks) == completed
+        invariant write(p.toks[:cap(p.toks)]) && len(p.toks) == completed
         invariant forall i in 0..len(p.toks) { p.toks[i] == tokens[i] }
     }
 }

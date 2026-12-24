@@ -85,9 +85,11 @@ instance [Codec α] [Mem α] : Codec (Slice α) where
     let len ← nextWord
     let cap ← nextWord
     let xs : List α ← Codec.read
-    if h : len ≤ cap ∧ off + cap ≤ xs.length ∧ cap < wordLimit ∧ (nil = true → cap = 0) then
+    if nil then
+      return default
+    else if h : len ≤ cap ∧ off + cap ≤ xs.length ∧ cap < wordLimit then
       register i (xs.map Mem.enc).toArray
-      return ⟨i,off,len,cap,nil,h.1,h.2.2⟩
+      return ⟨i, off, len, cap, false, ⟨h.1, h.2.2, nofun⟩, nofun⟩
     else failure
   write out s :=
     let fresh := out.input.next ≤ s.id

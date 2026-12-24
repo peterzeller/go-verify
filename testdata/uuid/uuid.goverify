@@ -1,13 +1,8 @@
 
 func encodeHex(dst []byte, uuid UUID) {
-    borrows write(dst)
-    borrows read(uuid)
     requires len(uuid) == 16 && len(dst) >= 36
-    requires forall i in 0..36 {
-        forall j in 0..len(uuid) { &dst[i] != &uuid[j] }
-    }
+    borrows write(dst[:36]) && read(uuid)
     ensures formatted(string(dst[:36]), uuid)
-    ensures forall i in 0..len(dst) { i >= 36 implies dst[i] == old(dst[i]) }
 }
 
 func (uuid UUID) String() string {
