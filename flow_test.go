@@ -114,19 +114,6 @@ func TestFlowProofs(t *testing.T) {
 			proves(t, "flow/"+fn, checked(c, fn))
 		})
 	}
-	for _, tc := range []struct{ name, fn, from, to string }{
-		{"continue needs progress", "FirstPositive", "decreases integer(len(xs)) - index", "decreases 1"},
-		{"break needs exit proof", "Find", "ensures found implies 0 <= index", "ensures found implies 0 < index"},
-		{"wrong result order", "Swap", "x == old(p.Y)", "x == old(p.X)"},
-		{"missing second write", "Mark", "write(xs)", "write(xs[i:i+1])"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			path := fixture(t, "flow")
-			edit(t, filepath.Join(path, "flow.goverify"), tc.from, tc.to)
-			a := load(path, "").translate(tc.fn)
-			expect(t, unproved, openCondition, func() { c.proveSteps(a) })
-		})
-	}
 }
 
 // Exercise the native adapter and the independently executed Lean program

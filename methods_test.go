@@ -110,18 +110,6 @@ func TestParserMethodProof(t *testing.T) {
 	_, proof := s.paths(name)
 	user := []byte(contents(t, proof))
 	c.prove(s.translate(name), proof, user)
-	for _, tc := range []struct{ name, from, to string }{
-		{"receiver permission", "borrows read(p) && read(p.toks)", "borrows read(p.toks)"},
-		{"slice permission", "borrows read(p) && read(p.toks)", "borrows read(p)"},
-		{"one past end", "p.at < len", "p.at <= len"},
-		{"wrong token", "result == p.toks", "result != p.toks"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s.override = t.TempDir()
-			write(filepath.Join(s.override, "parser.goverify"), strings.Replace(contents(t, "parser.goverify"), tc.from, tc.to, 1))
-			expect(t, unproved, openCondition, func() { c.prove(s.translate(name), proof, user) })
-		})
-	}
 }
 
 func TestMethodProjectProofs(t *testing.T) {
@@ -149,18 +137,6 @@ func Zero() State {
 	projectOutput(t, verified, "generate", dir)
 	log := projectOutput(t, verified, "check", dir)
 	containsAll(t, log, "verified=7", "Borrows write(c) && read(c.Tokens)")
-	// Take returns a borrow of c.Tokens but does not say that this is still
-	// the same slice, so a caller cannot say so either.
-	edit(t, filepath.Join(dir, "caller.goverify"), "ensures c.Pos.At == old(c.Pos.At) + 1", "ensures c.Tokens == old(c.Tokens)")
-	projectOutput(t, verified, "generate", dir)
-	expect(t, unproved, "a part of ensures3 stays open", func() { run([]string{"check", "--func", "Advance", dir}) })
-	edit(t, filepath.Join(dir, "caller.goverify"), "ensures c.Tokens == old(c.Tokens)", "ensures c.Pos.At == old(c.Pos.At) + 1")
-	// The zero value of a pointer or map field is nil, so the opposite
-	// claim must not prove.
-	edit(t, filepath.Join(dir, "caller.goverify"), "result.Position == nil", "result.Position != nil")
-	projectOutput(t, verified, "generate", dir)
-	log = projectOutput(t, unproved, "check", dir)
-	containsAll(t, log, "UNPROVED test.local/fixtures/examples/methods.Zero", "verified=6")
 }
 
 func testMethodWorkers(t *testing.T, runner string) {

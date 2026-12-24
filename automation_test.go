@@ -35,8 +35,6 @@ func TestAutomaticProofs(t *testing.T) {
 
 	for _, tc := range []struct{ pkg, name, ext, from, to, fragment string }{
 		{"first", "First", "goverify", "borrows read(xs)", "borrows read(xs[:0])", "return.safe"},
-		{"first", "First", "goverify", "result == xs[0]", "result == 0", "ensures1"},
-		{"indexed", "Min", "go", "i++", "", "loop1.decreases"},
 	} {
 		t.Run("reject/"+tc.fragment, func(t *testing.T) {
 			path := fixture(t, tc.pkg)

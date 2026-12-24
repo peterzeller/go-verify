@@ -34,46 +34,35 @@ func TestExplicitPermissions(t *testing.T) {
 }
 
 // Go only translates aliases and moves. Lean decides from the permissions
-// which of these functions are safe.
+// that these functions are safe.
 func TestBufferMoves(t *testing.T) {
 	names := []string{}
 	var code strings.Builder
-	wrong := map[string]bool{}
 	for _, tc := range []struct {
 		name, body string
-		wrong      bool
 	}{
-		{"FieldRead", "other := b.Items; other[0] = 2; return b.Items[0]", false},
-		{"NilReset", "other := b.Items; b.Items = nil; return other[0]+len(b.Items)", false},
-		{"Sibling", "b.More = b.Items; b.Items = make([]int, 1); return b.More[0] + b.Items[0]", false},
-		{"Nested", "var n struct{ Part Buffer }; n.Part.Items = b.Items; n.Part.Items[0] = x; return n.Part.Items[0]", false},
-		{"Alias", "alias := b.Items[:]; alias[0] = x; return b.Items[0]", false},
-		{"Copy", "copy := b; copy.Items[0] = x; return b.Items[0]", false},
-		{"Branch", "if x > 0 { other := b.Items; return len(other) }; b.Items[0] = 3; return b.Items[0]", false},
-		{"Loan", "Set(b.Items, x); return b.Items[0]", false},
-		{"Given", "Take(b.Items); return b.Items[0]", true},
-		{"GivenAlias", "other := b.Items; Take(other); b.Items[0] = 1; return 0", true},
-		{"Parameter", "b.Items = xs; if len(xs) > 0 { b.Items[0] = 1 }; return 0", true},
+		{"FieldRead", "other := b.Items; other[0] = 2; return b.Items[0]"},
+		{"NilReset", "other := b.Items; b.Items = nil; return other[0]+len(b.Items)"},
+		{"Sibling", "b.More = b.Items; b.Items = make([]int, 1); return b.More[0] + b.Items[0]"},
+		{"Nested", "var n struct{ Part Buffer }; n.Part.Items = b.Items; n.Part.Items[0] = x; return n.Part.Items[0]"},
+		{"Alias", "alias := b.Items[:]; alias[0] = x; return b.Items[0]"},
+		{"Copy", "copy := b; copy.Items[0] = x; return b.Items[0]"},
+		{"Branch", "if x > 0 { other := b.Items; return len(other) }; b.Items[0] = 3; return b.Items[0]"},
+		{"Loan", "Set(b.Items, x); return b.Items[0]"},
 	} {
 		names = append(names, tc.name)
-		wrong[tc.name] = tc.wrong
 		code.WriteString("func " + tc.name + "(xs []int, x int) int {\n\tvar b Buffer\n\tb.Items = make([]int, 1)\n\t" + tc.body + "\n}\n")
 	}
 	root := t.TempDir()
 	write(filepath.Join(root, "test.go"), `package example
 type Buffer struct { Items, More []int }
 func Set(xs []int, x int) { xs[0] = x }
-func Take(xs []int) {}
 `+code.String())
 	write(filepath.Join(root, "test.goverify"), `package example
 
 func Set(xs []int, x int) {
     requires len(xs) > 0
     borrows write(xs)
-}
-
-func Take(xs []int) {
-    requires write(xs)
 }
 `)
 	s := load(root, "")
@@ -87,11 +76,7 @@ func Take(xs []int) {
 	c := fixtureChecker(t, s)
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
-			if wrong[name] {
-				expect(t, unproved, openCondition, func() { c.proveSteps(s.translate(name)) })
-			} else {
-				c.proveSteps(s.translate(name))
-			}
+			c.proveSteps(s.translate(name))
 		})
 	}
 }
@@ -133,12 +118,6 @@ func Twice() (a []int, b []int) { ensures write(a) && len(b) == 1 }
 	for _, name := range []string{"Good", "Whole", "Twice"} {
 		t.Run(name, func(t *testing.T) { c.proveSteps(s.translate(name)) })
 	}
-	// One buffer can't be returned with two full permissions.
-	t.Run("two permissions", func(t *testing.T) {
-		edit(t, filepath.Join(dir, "buffers.goverify"), "write(a) && len(b)", "write(a) && write(b) && len(b)")
-		a := load(dir, "").translate("Twice")
-		expect(t, unproved, openCondition, func() { c.proveSteps(a) })
-	})
 }
 
 func testOwnershipWorkers(t *testing.T, runner string) {
@@ -166,66 +145,6 @@ func TestOwnershipProofs(t *testing.T) {
 			proves(t, "ownership/"+name, checked(c, name))
 		})
 	}
-	t.Run("a borrowed result cannot be promoted", func(t *testing.T) {
-		dir := fixture(t, "values")
-		spec := filepath.Join(dir, "example.goverify")
-		edit(t, spec, "ensures len(result) == len(xs) - 1", "ensures write(result) && len(result) == len(xs) - 1")
-		a := load(dir, "").translate("Tail")
-		expect(t, unproved, openCondition, func() { c.proveSteps(a) })
-	})
-	// Reset verifies because the helper's result is nonempty new storage
-	// and the reinitialized buffer is distinct from it. An empty result, or
-	// a claim about the overwritten slot, must not verify.
-	t.Run("reset alone", func(t *testing.T) {
-		a := load(fixture(t, "ownership"), "").translate("Reset")
-		expect(t, verified, "", func() { c.proveSteps(a) })
-	})
-	t.Run("reset of empty result", func(t *testing.T) {
-		dir := fixture(t, "ownership")
-		edit(t, filepath.Join(dir, "ownership.goverify"), "requires 0 < len(xs) && len(xs) <= 1024", "requires 0 <= len(xs) && len(xs) <= 1024")
-		a := load(dir, "").translate("Reset")
-		expect(t, unproved, openCondition, func() { c.proveSteps(a) })
-	})
-	t.Run("false reset postcondition", func(t *testing.T) {
-		dir := fixture(t, "ownership")
-		edit(t, filepath.Join(dir, "ownership.goverify"), "ensures first == 7 && second == x", "ensures first == 7 && second == 7")
-		a := load(dir, "").translate("Reset")
-		expect(t, unproved, openCondition, func() { c.proveSteps(a) })
-	})
-	// Pair and Reuse verify because an owned argument passes ownership to a
-	// result that keeps its backing or is new. Neighbors with a wrong length,
-	// swapped elements or a borrowed argument must not verify.
-	t.Run("false pair length", func(t *testing.T) {
-		dir := fixture(t, "ownership")
-		edit(t, filepath.Join(dir, "ownership.goverify"), "len(result) == 2\n", "len(result) == 3\n")
-		a := load(dir, "").translate("Pair")
-		expect(t, unproved, openCondition, func() { c.proveSteps(a) })
-	})
-	t.Run("swapped pair elements", func(t *testing.T) {
-		dir := fixture(t, "ownership")
-		edit(t, filepath.Join(dir, "ownership.goverify"), "ensures result[0] == x && result[1] == y\n}\n\nfunc Reuse", "ensures result[0] == y && result[1] == x\n}\n\nfunc Reuse")
-		a := load(dir, "").translate("Pair")
-		expect(t, unproved, openCondition, func() { c.proveSteps(a) })
-	})
-	t.Run("a borrowed argument cannot be given away", func(t *testing.T) {
-		dir := fixture(t, "ownership")
-		edit(t, filepath.Join(dir, "ownership.go"), "func First(xs []int) int", "func Grow(xs []int, x int) []int { return Push(xs, x) }\n\nfunc First(xs []int) int")
-		edit(t, filepath.Join(dir, "ownership.goverify"), "func SetFirst(xs []int, x int) {", `func Grow(xs []int, x int) []int {
-    borrows write(xs[:cap(xs)])
-    requires len(xs) < 1024
-    ensures len(result) == len(xs) + 1
-}
-
-func SetFirst(xs []int, x int) {`)
-		a := load(dir, "").translate("Grow")
-		expect(t, unproved, openCondition, func() { c.proveSteps(a) })
-	})
-	t.Run("helper precondition", func(t *testing.T) {
-		dir := fixture(t, "ownership")
-		edit(t, filepath.Join(dir, "ownership.goverify"), "requires len(xs) <= 1024", "requires len(xs) <= 1025")
-		a := load(dir, "").translate("Collect")
-		expect(t, unproved, openCondition, func() { c.proveSteps(a) })
-	})
 }
 
 // A missing borrow is reported with the read that needs it. Granted

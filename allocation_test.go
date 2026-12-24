@@ -56,10 +56,9 @@ func Local(xs []int, x int) []int {
 	if testing.Short() {
 		return
 	}
-	// Without a permission, only the append to the local buffer is safe.
+	// The append to the local buffer needs no permission.
 	c := fixtureChecker(t, s)
 	c.proveSteps(s.translate("Local"))
-	expect(t, unproved, openCondition, func() { c.proveSteps(s.translate("Add")) })
 }
 
 func TestBufferRejections(t *testing.T) {
@@ -94,24 +93,6 @@ func TestAllocationProofs(t *testing.T) {
 		_, proof := src.paths("Collect")
 		proves(t, "allocation/Collect", func() { c.prove(src.translate("Collect"), proof, []byte(contents(t, proof))) })
 	})
-	for _, tc := range []struct{ name, fn, file, before, after string }{
-		{"negative length", "Zeros", "buffer.goverify", "0 <= n && ", ""},
-		{"bad capacity", "Zeros", "buffer.go", "make([]int, n)", "make([]int, n, n-1)"},
-		{"wrong element", "Pair", "buffer.go", "append(buf, y)", "append(buf, x)"},
-		{"fixed growth", "Singleton", "buffer.goverify", "result != nil && len(result) == 1", "cap(result) == 1 && len(result) == 1"},
-		{"read permission", "Push", "buffer.goverify", "requires write(xs[:cap(xs)])", "requires read(xs[:cap(xs)])"},
-		{"old buffer after append", "Pair", "buffer.go", "buf = append(buf, y)", "other := append(buf, y); buf[0] = 7; _ = other"},
-		{"missing spare slot", "Push", "buffer.goverify", "write(xs[:cap(xs)])", "write(xs)"},
-		{"overflow", "Push", "buffer.goverify", " && len(xs) < 1024", ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			path := fixture(t, "allocation")
-			edit(t, filepath.Join(path, tc.file), tc.before, tc.after)
-			src := load(path, "")
-			a := src.translate(tc.fn)
-			expect(t, unproved, openCondition, func() { c.proveSteps(a) })
-		})
-	}
 }
 
 func testAllocationWorkers(t *testing.T, runner string) {

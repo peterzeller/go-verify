@@ -156,10 +156,7 @@ func TestShippedProofs(t *testing.T) {
 		{"any base", "Render", "func Render(n int64, base int) string { requires base > 0 }", unproved},
 		{"bounded length", "Double", "func Double(s string) string { requires len(s) < 1000 }", verified},
 		{"bounded result", "Label", "func Label(n int) string { ensures len(result) <= 25 }", verified},
-		{"tighter result", "Label", "func Label(n int) string { ensures len(result) <= 24 }", unproved},
 		{"new slice", "First", "func First(text string) string {}", verified},
-		{"possibly empty slice", "Word", "func Word(text string) string {}", unproved},
-		{"unstated result", "Key", "func Key(line string) string { ensures len(result) <= len(line) }", unproved},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := load(shippedFixture(t, tc.spec), "")

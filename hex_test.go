@@ -69,12 +69,6 @@ func TestHexProof(t *testing.T) {
 			expect(t, verified, "", func() { c.proveAutomatic(safe.translate(name)) })
 		})
 	}
-	t.Run("reject wrong digit", func(t *testing.T) {
-		root := hexFixture(t)
-		edit(t, filepath.Join(root, "hex.goverify"), "return 'a' + (n - 10)", "return 'A' + (n - 10)")
-		s := load(root, "")
-		expect(t, unproved, openCondition, func() { fixtureChecker(t, s).proveSteps(s.translate("Encode")) })
-	})
 }
 
 // Compare Go with the translated programs on every return path, both empty

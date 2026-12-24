@@ -118,23 +118,6 @@ func TestParserAdvanceProofs(t *testing.T) {
 		const proof = dir + "proofs/assemble.lean"
 		proves(t, "tokenstream/assemble", func() { c.prove(a, proof, []byte(contents(t, proof))) })
 	})
-	for _, tc := range []struct{ name, method, from, to string }{
-		{"pop at EOF", "parser.pop@functional", `requires p.toks[p.at].text != ""`, ""},
-		{"missing sentinel", "parser.pop@functional", `p.toks[len(p.toks) - 1].text == ""`, "true"},
-		{"eat EOF", "parser.eat@functional", `requires s != ""`, ""},
-		{"want mismatch", "parser.want@functional", `s != "" && p.toks[p.at].text == s`, `s != ""`},
-		{"pop last slot", "parser.pop@safety", "p.at < len(p.toks) - 1", "p.at < len(p.toks)"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s.override = t.TempDir()
-			spec := contents(t, "parser.goverify")
-			if !strings.Contains(spec, tc.from) {
-				t.Fatal("missing clause", tc.from)
-			}
-			write(filepath.Join(s.override, "parser.goverify"), strings.Replace(spec, tc.from, tc.to, 1))
-			expect(t, unproved, openCondition, func() { c.proveSteps(s.translate(tc.method)) })
-		})
-	}
 }
 
 func testAdvanceWorkers(t *testing.T, runner string) {

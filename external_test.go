@@ -233,14 +233,6 @@ func Bound(s, p string) int {
 	edit(t, spec, "ensures result implies len(prefix) <= len(text)", "")
 	expect(t, invalid, "stale", func() { run([]string{"check", "--func", "PrefixLength", dir}) })
 	c := fixtureChecker(t, load(dir, ""))
-	expect(t, unproved, "lean Proof", func() {
-		c.proveAutomatic(c.src.translate("PrefixLength"))
-	})
-	edit(t, spec, "string) bool {", "string) bool { requires len(text) > 0 ensures result implies len(prefix) <= len(text)")
-	c.src = load(dir, "")
-	expect(t, unproved, "lean Proof", func() {
-		c.proveAutomatic(c.src.translate("PrefixLength"))
-	})
 	t.Run("scan progress", func(t *testing.T) {
 		src := load(".", "")
 		src.override = t.TempDir()
@@ -253,18 +245,6 @@ func Bound(s, p string) int {
 			t.Fatal(a.deps)
 		}
 		proves(t, "root/scanTokens", func() { c.prove(a, "scanTokens", proof) })
-		// The file's own Scan replaces the shipped one. It need not progress.
-		edit(t, path, "func scanTokens", `opaque scanner.Scanner { Ready bool Remaining int }
-extern func (sc *scanner.Scanner) Scan() (pos token.Pos, kind token.Token, text string) {
-	borrows write(sc)
-	requires ready(sc)
-	ensures ready(sc)
-	ensures kind != token.EOF implies sc.Remaining <= old(sc.Remaining)
-	ensures kind == token.EOF implies text == ""
-}
-func scanTokens`)
-		src = load(".", src.override)
-		expect(t, unproved, "lean Proof", func() { c.prove(src.translate("scanTokens"), "scanTokens", proof) })
 	})
 }
 

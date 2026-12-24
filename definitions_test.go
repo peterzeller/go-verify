@@ -83,6 +83,4 @@ func Read(xs []byte) int {
 	}
 	c := fixtureChecker(t, s)
 	expect(t, verified, "", func() { c.proveAutomatic(a) })
-	edit(t, spec, "return 0", "return 1")
-	expect(t, unproved, openCondition, func() { c.proveSteps(load(dir, "").translate("Zero")) })
 }

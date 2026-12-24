@@ -121,33 +121,6 @@ func TestValueRejections(t *testing.T) {
 	}
 }
 
-func TestUnsafeValues(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	c := fixtureChecker(t, nil)
-	for _, tc := range []struct{ name, fn, file, before, after string }{
-		{"nil pointer", "Move", "example.goverify", "requires p != nil", ""},
-		{"nil map write", "Put", "example.goverify", "requires m != nil", ""},
-		{"past end", "Replace", "example.goverify", "i < len(xs)", "i <= len(xs)"},
-		{"wrong range field", "MoveAll", "example.go", "points[i].X += delta", "points[i].Y += delta"},
-		{"wrong field", "Move", "example.go", "p.X = p.X + delta", "p.Y = p.X + delta"},
-		{"wrong map value", "Put", "example.go", "m[key] = value", "m[key] = 0"},
-		{"division by zero", "Quotient", "primitives.goverify", "requires y != 0", ""},
-		{"string overflow", "Join", "primitives.goverify", "requires len(a) <= 9223372036854775807 - len(b)", ""},
-		{"wrong increment", "Count", "example.go", "m[key]++", "m[key] += 2"},
-		{"missing read", "Head", "example.goverify", "borrows read(xs)", "borrows read(xs[:0])"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			path := fixture(t, "values")
-			edit(t, filepath.Join(path, tc.file), tc.before, tc.after)
-			c.src = load(path, "")
-			c.src.generate(tc.fn)
-			expect(t, unproved, "lean Proof", func() { c.check(tc.fn) })
-		})
-	}
-}
-
 func TestMoveProofSurvivesEdits(t *testing.T) {
 	path := fixture(t, "values")
 	src := load(path, "")

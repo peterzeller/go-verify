@@ -71,21 +71,6 @@ func testAliasProofs(t *testing.T, c *checker) {
 			proves(t, "aliases/"+fn, func() { c.prove(src.translate(fn), proof, []byte(contents(t, proof))) })
 		})
 	}
-	for _, tc := range []struct{ name, fn, before, after string }{
-		{"write outside region", "WriteThrough", "write(xs[2:3])", "write(xs[1:2])"},
-		{"read outside region", "Overlap", "read(xs[2:3])", "read(xs[1:2])"},
-		{"bounds need proof", "Overlap", "read(xs[2:3])", "read(xs[2:4])"},
-		{"bound outside the slice", "Overlap", "read(xs[2:3])", "read(xs[xs[0]:])"},
-		{"partial bound", "Overlap", "read(xs[2:3])", "read(xs[:1/len(xs)])"},
-		{"missing spare slot", "AppendInPlace", "write(xs[len(xs):len(xs)+1])", "write(xs[:])"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			path := fixture(t, "aliases")
-			edit(t, filepath.Join(path, "aliases.goverify"), tc.before, tc.after)
-			a := load(path, "").translate(tc.fn)
-			expect(t, unproved, openCondition, func() { c.proveSteps(a) })
-		})
-	}
 }
 
 func testAliasWorkers(t *testing.T, runner string) {

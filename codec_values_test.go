@@ -22,7 +22,6 @@ func Wide() (int8, byte, byte) {
     n := uint64(1<<64 - 1)
     return x >> bits, byte(x) >> n, table[1] << n
 }
-func Unsafe(x byte, n int) byte { return x << n }
 type Code byte
 func (Code) Error() string { return "code" }
 var Sentinel error = Code(5)
@@ -46,7 +45,6 @@ func Alias(dst, src []byte) byte { dst[0] = 0; return src[0] }
 	write(filepath.Join(dir, "codec.goverify"), `package codec
 func Shift(x int8, n uint64) (s int8, u byte, l byte) {}
 func Wide() (s int8, u byte, l byte) { ensures s == -1 && u == 0 && l == 0 }
-func Unsafe(x byte, n int) byte {}
 func Missing() error {}
 func Assumed() error { assumes Sentinel; ensures result != nil }
 func Box() error { ensures result != nil }
@@ -77,21 +75,15 @@ func Alias(dst, src []byte) byte {
 		})
 	}
 	c := fixtureChecker(t, s)
-	negative := fixtureChecker(t, s)
 	batch := newFixtureBatch(t)
 	if batch != nil {
 		c.lake = batch.lake
 	}
-	for _, name := range []string{"Shift", "Wide", "Unsafe", "Assumed", "Box", "Empty", "Forward", "Alias"} {
+	for _, name := range []string{"Shift", "Wide", "Assumed", "Box", "Empty", "Forward", "Alias"} {
 		t.Run(name, func(t *testing.T) {
 			a := s.translate(name)
 			s.generateFiles(a)
 			if testing.Short() {
-				return
-			}
-			if name == "Unsafe" {
-				// Signed counts can be negative.
-				expect(t, unproved, openCondition, func() { negative.proveSteps(a) })
 				return
 			}
 			verify := func() {

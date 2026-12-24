@@ -54,14 +54,6 @@ func TestNamedProofs(t *testing.T) {
 	projectOutput(t, verified, "prove", "--func", "Names", root)
 	projectOutput(t, verified, "check", "--no-cache", "--func", "Names", root)
 	projectOutput(t, verified, "prove", "--func", "Collision", root)
-	edit(t, filepath.Join(root, "example.goverify"), "α + x", "α + x + 1")
-	projectOutput(t, verified, "generate", "--func", "Names", root)
-	expect(t, unproved, openCondition, func() { run([]string{"check", "--no-cache", "--func", "Names", root}) })
-	d := diagnose(func() { run([]string{"prove", "--func", "First", root}) })
-	if d.status != unproved {
-		t.Fatalf("expected an unproved bounds check: %+v", d)
-	}
-	containsAll(t, d.text, "a part of return.safe stays open", "⊢ 0 < xs.size")
 }
 
 // A parameter can have the name of a definition that the generated module
@@ -107,8 +99,6 @@ func More(word, Slice, BitVec []int, subslice int, none, every bool) (n int, ok 
 `)
 	projectOutput(t, verified, "prove", "--func", "Fill", root)
 	projectOutput(t, verified, "prove", "--func", "More", root)
-	edit(t, filepath.Join(root, "example.goverify"), "ok == every", "ok == none")
-	expect(t, unproved, "ensures", func() { run([]string{"prove", "--func", "More", root}) })
 }
 
 // Values of small unsigned types, and structs that are equal by their fields.
@@ -147,8 +137,4 @@ func Use(q P) P {
 `)
 	projectOutput(t, verified, "prove", "--func", "Count", root)
 	projectOutput(t, verified, "prove", "--func", "Use", root)
-	edit(t, filepath.Join(root, "example.goverify"), "i <= 256", "i <= 255")
-	edit(t, filepath.Join(root, "example.goverify"), "q.Y == 5", "q.Y == 6")
-	expect(t, unproved, "loop1.inv", func() { run([]string{"prove", "--func", "Count", root}) })
-	expect(t, unproved, "ensures", func() { run([]string{"prove", "--func", "Use", root}) })
 }

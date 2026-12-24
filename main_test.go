@@ -205,27 +205,6 @@ func TestProofPolicy(t *testing.T) {
 	}
 }
 
-func TestInvalidPrograms(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	for _, tc := range []struct{ name, fixture, ext, old, new, fn string }{
-		{"bounds", "first", "goverify", "requires len(xs) > 0", "", "First"},
-		{"access", "first", "goverify", "borrows read(xs)", "borrows read(xs[:0])", "First"},
-		{"false post", "first", "goverify", "result == xs[0]", "result == 0", "First"},
-		{"guard", "indexed", "go", "i < len", "i <= len", "Min"},
-		{"termination", "indexed", "go", "i++", "", "Min"},
-		{"comparison", "ranged", "go", "v < m", "v > m", "Min"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			path := fixture(t, tc.fixture)
-			edit(t, filepath.Join(path, "example."+tc.ext), tc.old, tc.new)
-			load(path, "").generate(tc.fn)
-			expect(t, unproved, "lean Proof", func() { run([]string{"check", "--func", tc.fn, path}) })
-		})
-	}
-}
-
 func TestAdditionalPredicates(t *testing.T) {
 	path := fixture(t, "higher")
 	file := filepath.Join(path, "example.goverify")

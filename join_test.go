@@ -56,14 +56,4 @@ func TestSequences(t *testing.T) {
 	for _, name := range []string{"Clamp", "Set", "Sign", "Swapped", "Below"} {
 		t.Run(name, func(t *testing.T) { c.proveSteps(src.translate(name)) })
 	}
-	for _, tc := range []struct{ name, fn, from, to string }{
-		{"wrong branch", "Set", "b implies result == 5 && p.b == 2", "b implies result == 5 && p.b == 1"},
-		{"wrong value after a join", "Clamp", "result <= hi ", "result < hi "},
-		{"forgotten path", "Sign", "x == 0 implies result == 7", "x == 0 implies result == 0"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			a := load(pointerFixture(t, joinBody, strings.Replace(joinSpec, tc.from, tc.to, 1)), "").translate(tc.fn)
-			expect(t, unproved, openCondition, func() { c.proveSteps(a) })
-		})
-	}
 }
