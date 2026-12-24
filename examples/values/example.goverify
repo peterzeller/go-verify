@@ -6,8 +6,8 @@ func MoveCopy(p Point, x int32) Point {
 
 func Label(m map[string]string, k string) string {
     borrows read(m)
-    ensures has(m,k) implies result == m[k]
-    ensures !has(m,k) implies result == "missing"
+    ensures k in m implies result == m[k]
+    ensures !(k in m) implies result == "missing"
 }
 
 func Head(xs []uint16) uint16 {
@@ -26,7 +26,7 @@ func Move(p *Point, delta int32) {
 func Put(m map[string]int, key string, value int) {
     requires m != nil
     borrows write(m)
-    ensures has(m, key)
+    ensures key in m
     ensures m[key] == value
 }
 
@@ -35,7 +35,6 @@ func Replace(xs []int, i int, value int) int {
     borrows write(xs)
     ensures result == old(xs[i])
     ensures xs[i] == value
-    ensures len(xs) == old(len(xs))
 }
 
 func Tail(xs []byte) []byte {
@@ -54,17 +53,17 @@ func Count(m map[string]uint64, key string) {
     requires m != nil
     borrows write(m)
     ensures m[key] == old(m[key]) + 1
-    ensures !old(has(m, key)) implies m[key] == 1
+    ensures !old(key in m) implies m[key] == 1
 }
 
 func MoveAll(points []Point, delta int32) {
     borrows write(points)
-    ensures forall i in indices(points) {
+    ensures forall i in 0..len(points) {
         points[i].X == old(points[i].X) + delta &&
         points[i].Y == old(points[i].Y)
     }
     loop var i {
-        invariant forall j in indices(points) {
+        invariant forall j in 0..len(points) {
             (j < completed implies points[j].X == old(points[j].X) + delta) &&
             (j >= completed implies points[j].X == old(points[j].X)) &&
             points[j].Y == old(points[j].Y)
@@ -72,14 +71,14 @@ func MoveAll(points []Point, delta int32) {
     }
 }
 
-pred allPoints(ps []Point, P pred(Point)) {
+def allPoints(ps []Point, P func(Point) bool) bool {
     return forall p in ps { P(p) }
 }
 
 func FirstPoint(points []Point) Point {
     requires len(points) > 0
     borrows read(points)
-    ensures forall P pred(Point) { allPoints(points, P) implies P(result) }
+    ensures forall P func(Point) bool { allPoints(points, P) implies P(result) }
     loop 1 {
         invariant completed == 0
     }

@@ -1,6 +1,6 @@
 # A smaller contract language
 
-> **Status: approved in December 2026.** [Stage 1](#stages-) is implemented, the others aren't. [The reference](../docs/goverify.md) describes what works today. Choices marked ✔ were made by the user, who also agreed to the recommendations in [the last section](#agreed-recommendations).
+> **Status: approved in December 2026.** [Stages 1 and 2](#stages-) are implemented, except that definitions can't recurse yet. [The reference](../docs/goverify.md) describes what works today. Choices marked ✔ were made by the user, who also agreed to the recommendations in [the last section](#agreed-recommendations).
 
 A contract should say three things: what a function may touch, what must hold before it runs, and what holds afterwards. Today that takes about thirty constructs, many of which work only in certain places. This design uses four ideas that combine freely.
 
@@ -75,7 +75,20 @@ requires all(xs, func(x int) bool { return x < limit })
 
 `D` can be a slice, string, map (its keys), `lo..hi`, `seq`, `set`, `multiset` or `dict`. This replaces `indices(xs)`, which is `0..len(xs)`, and `has(m, k)`, which is `k in m`.
 
-The four contents types are values like integers. They need no permission and don't change when memory does. Their literals look like Go's: `seq[int]{1, 2}`. `+` joins sequences and unites sets, `-` removes, and `len`, indexing and slicing work as usual.
+The four contents types are values like integers. They need no permission and don't change when memory does. Their literals look like Go's: `seq[int]{1, 2}`. `len`, indexing and slicing work as usual. `len` of a contents value is an `integer`, because joined sequences can be longer than any slice.
+
+✔ The other operations reuse Go's operators, with one method for replacing an entry:
+
+| Expression | Meaning |
+| --- | --- |
+| `a + b` | Join two sequences, unite two sets, add two multisets |
+| `a - b` | Remove the elements of `b` from a set or multiset |
+| `a & b` | Intersection |
+| `a <= b` | Subset, also for multisets |
+| `multiset(xs)[x]` | How often `x` occurs |
+| `s.with(i, v)`, `d.with(k, v)` | The sequence or dict with one entry replaced |
+
+✔ A string is a collection of **bytes**, like `s[i]` and `len(s)` in Go. So `seq(s)` is a `seq[byte]`. Go's `range` over a string decodes characters instead.
 
 ```text
 func Sort(xs []int) {
@@ -125,7 +138,7 @@ A clause may read only memory that it has permission for: from `requires` on ent
 | `src[0]`, for a slice that isn't written | value on entry | value on exit |
 | `old(p).a` | value on entry | value on exit, since `old(p)` is just `p` |
 
-For the entry value, write `old(p.a)`. The checker will warn about `old` around an expression that reads no memory.
+For the entry value, write `old(p.a)`. ✔ `old` around an expression that reads no memory is an error with a hint, so an old contract can't change its meaning unnoticed.
 
 ## Definitions
 
@@ -410,6 +423,26 @@ def Frame (w w' : World) :=
 
 This replaces the write regions, the rules about allocation order in `Ref.owned`, `Ref.granted` and `Slice.owned`, and the ownership tracking in the Go translator.
 
+### Local variables
+
+The Go side should only translate, one construct at a time. What a proof relies on beyond that belongs in Lean, where the soundness theorem covers it.
+
+Today that isn't quite so. Programs in Lean have no mutable variables, so each assignment makes a new value, and the translator works out which variables may have changed after an `if` and around a loop. Take `n := 1; if b { n = 2 }; return n`. If the translator missed `n`, the code after the `if` would use 1, and Lean would accept a proof that the function always returns 1.
+
+The new core has variables, assignment and sequencing, so each Go statement becomes one command:
+
+| Go | Lean |
+| --- | --- |
+| `n = 2` | `assign n 2` |
+| `A; B` | `seq A B` |
+| `if c { A } else { B }` | `branch c A B` |
+| `for c { A }` | `loop c inv measure A` |
+| `return e`, `break`, `continue` | `ret e`, `brk`, `cont` |
+
+Which variables a command assigns is computed in Lean by `assigned`, and `unassigned` proves that the others keep their values. The rule for loops uses it, so an invariant needn't mention variables that the loop leaves alone. `join.go` and the search for changed variables in `loops.go` disappear.
+
+The translator still matches each use of a name to its variable, and it still turns Go expressions into Lean expressions. That part stays trusted.
+
 ### What has been checked
 
 [contract-language.lean](contract-language.lean) is a prototype of this core. It covers every kind of command in the current model, plus sequencing. Lean accepts it with only the three permitted axioms.
@@ -423,7 +456,15 @@ This replaces the write regions, the rules about allocation order in `Ref.owned`
 | `orNew_correct`, `client_correct` | `idOrNew` and its caller verify with the contract above. |
 | `list_frame`, `list_push` | A recursive list survives writes elsewhere and can be extended. |
 
-The prototype does **not** cover the translation from Go, recursive functions, `decreases list(n)`, contents types, or slices and maps under the new permissions. Its example proofs are written by hand, so it says nothing about how well automation copes.
+[local-variables.lean](local-variables.lean) is a separate prototype of the variables, without heap and calls:
+
+| Theorem | Shows |
+| --- | --- |
+| `sound` | The verification conditions are enough for total correctness, with early `return`, `break` and `continue`. |
+| `unassigned` | A command changes only the variables that `assigned` lists. |
+| the examples | The `if` above gives 2 or 1 depending on `b`, and a loop keeps a variable its invariant doesn't mention. |
+
+The two prototypes aren't combined yet. The first one does **not** cover the translation from Go, recursive functions, `decreases list(n)`, contents types, or slices and maps under the new permissions. The example proofs of both are written by hand, so they say nothing about how well automation copes.
 
 ## Proofs
 
@@ -448,12 +489,18 @@ Each stage is one pull request that changes the language and converts every cont
 | | Stage | Contents | Main risk |
 | --- | --- | --- | --- |
 | **1** ✓ | Small repairs | `implies` to the right, `integer`, shared code after an `if` | Done |
-| **2** | One expression language | `def`, quantifiers, `in`, `..`, contents types, the rule for state | Two changed meanings, listed under [State](#state) |
-| **3** | Counted permissions | `read` and `write` in formulas, the new core | Automation has to find what to lend, so many saved proofs need work |
-| **4** | Bodies and trust | `at` with the sequencing command, `requires false`, automatic `CONDITIONAL`, `lemma` | Low |
+| **2** ✓ | One expression language | `def`, quantifiers, `in`, `..`, contents types with their operators, the rule for state | Done |
+| **3** | Counted permissions | `read` and `write` in formulas, the new core with [local variables](#local-variables) and sequencing | Automation has to find what to lend, so many saved proofs need work. Goals must still name Go's variables. |
+| **4** | Bodies and trust | `at`, `requires false`, automatic `CONDITIONAL`, `lemma` | Low |
 | **5** | Recursion | Recursive functions and structures | Termination over heap structures isn't prototyped |
 
 The new solver setup starts in stage 1 and grows with each stage.
+
+Three things came out of stage 2:
+
+- `parser.pop`, `eat` and `want` no longer state that the tokens stay unchanged. The old clause compared two reads of the entry state, so it said nothing. Proving the real claim needs the separation from stage 3.
+- `lo..hi` wraps like other Go arithmetic, so `i in 0..len(xs)+1` is not a safe way to write `0 <= i && i <= len(xs)`.
+- Sets, multisets and dicts have no executable form in Lean. The native Go tests cover them, and the comparison between Go and Lean skips the clauses that use them.
 
 A stage is done when:
 

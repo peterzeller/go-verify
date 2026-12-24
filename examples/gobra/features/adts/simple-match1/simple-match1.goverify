@@ -15,7 +15,7 @@ package adts
 // gobra-note[ghost function]: decreases len(xs) pure func length(xs list) int { return match xs { case Nil{}: 0 case Cons{_, ?t}: 1 + length(t) } }
 // gobra-note[ghost function]: decreases len(xs) requires allNatrual(xs) ensures allNatrual(xs) ensures length(dec(xs)) == srclen(xs) func proof2 (xs list) { match xs { case Nil{}: case Cons{_, Nil{}}: case Cons{?n, Cons{?v, ?t}}: unfold allNatrual(xs); unfold allNatrual(xs.tail); lemma1(); lemma2(); proof2(t); fold allNatrual(xs.tail); fold allNatrual(xs); } }
 
-pure max_(a int, b int) int {
+def max_(a int, b int) int {
     if a > b { return a }
     return b
 }

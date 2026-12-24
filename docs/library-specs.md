@@ -2,7 +2,7 @@
 
 go-verify comes with contracts for functions of the Go standard library. They are written in the [ordinary contract language](goverify.md) as `extern func` declarations: the code lives elsewhere, and the contract is trusted. Every package can use them without a declaration, and each use makes the result `CONDITIONAL`.
 
-The files under [`library`](../library) are embedded in the CLI. Each import path has one file, such as `library/go/scanner.goverify` for `go/scanner`. A file describes its own package, so its functions and types need no qualifier. It can hold imports, `opaque` types, predicates and `extern func` declarations.
+The files under [`library`](../library) are embedded in the CLI. Each import path has one file, such as `library/go/scanner.goverify` for `go/scanner`. A file describes its own package, so its functions and types need no qualifier. It can hold imports, `opaque` types, definitions and `extern func` declarations.
 
 | Package | Functions |
 | --- | --- |

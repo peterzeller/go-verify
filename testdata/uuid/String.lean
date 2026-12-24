@@ -6,7 +6,7 @@ theorem textPost (hw : w.valid) (hs : Readable w s) (size : s.size = 16) (out : 
   simp only [program, claim_both, claimImpl, claimBind, claimIndices, claimPure, eval, safe,
     true_and, and_true, ok, Bool.not_true, Bool.false_eq_true, false_implies, val36, val0,
     subOk, subEq, out.bytes, current hw hs size] at hp ⊢
-  exact fun _ => hp.1.1
+  exact fun _ => hp.1
 
 end UUIDBuffer
 open UUIDBuffer

@@ -35,11 +35,11 @@ All supported types use this path. The same loop rule applies when an iteration 
 | Load modules and packages with 64-bit sizes and enumerate declarations | [load.go](../load.go), [project.go](../project.go) |
 | Bind written contracts or construct implicit safety contracts from Go objects | [source.go](../source.go), [safety.go](../safety.go), [value_types.go](../value_types.go) |
 | Scan the contract file and bind external operations and abstract state to checked Go symbols | [scan.go](../scan.go), [external.go](../external.go), [library.go](../library.go), [methods.go](../methods.go) |
-| Parse contract syntax, bind predicates and check Go expressions in the relevant scope | [parser.go](../parser.go), [contract.go](../contract.go), [value_contract.go](../value_contract.go) |
+| Parse contract syntax, bind definitions and check expressions in the relevant scope | [parser.go](../parser.go), [contract.go](../contract.go), [contents.go](../contents.go) |
 | Translate statements, match loop annotations and link direct calls | [translate.go](../translate.go), [value_translate.go](../value_translate.go), [assignment.go](../assignment.go), [loops.go](../loops.go) |
 | Track slice views and local owners, translate allocation and growth | [allocation.go](../allocation.go) |
-| Represent typed expressions separately from control flow | [values.go](../internal/ir/values.go), [command.go](../internal/ir/command.go) |
-| Map nodes to Lean constructor applications and wrap long terms | [Lean printer](../internal/lean/values.go), [term layout](../internal/lean/print.go) |
+| Represent typed expressions separately from control flow | [values.go](../internal/ir/values.go), [contract.go](../internal/ir/contract.go), [command.go](../internal/ir/command.go) |
+| Map nodes to Lean constructor applications and wrap long terms | [Lean printer](../internal/lean/values.go), [contents types](../internal/lean/contents.go), [term layout](../internal/lean/print.go) |
 | Generate artifacts, rebuild modules and check helper dependencies | [generate.go](../generate.go), [check.go](../check.go) |
 
 Go identifiers are resolved by `go/types` object identity. Each assignment binds a fresh local. Only values that can change across iterations need to travel around a loop. The other bindings remain available through the enclosing scope. Generated names use fresh IDs, so renaming a Go local does not change a Lean identifier.

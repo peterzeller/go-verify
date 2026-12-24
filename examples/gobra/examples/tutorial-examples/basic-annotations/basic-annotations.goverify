@@ -13,7 +13,7 @@ func sum(n int) (sum int) {
     }
 }
 
-pure isEven_(n int) bool {
+def isEven_(n int) bool {
     return n % 2 == 0
 }
 

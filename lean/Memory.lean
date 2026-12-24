@@ -322,9 +322,96 @@ def elements [Mem α] (w : World) (all : Bool) (s : Slice α) (n : Int)
   .bind (.guard (0 ≤ n ∧ n.toNat ≤ s.size ∧ ∀ i, i < n.toNat → 0 < w.own (s.at i)) ()) fun _ =>
     .bounded all n.toNat (fun i => body (Mem.dec (w.heap (s.at i))))
 
-def indices (all : Bool) (s : Slice α) (n : Int) (body : Word → Expr Bool) : Expr Bool :=
-  .bind (.guard (0 ≤ n ∧ n.toNat ≤ s.size) ()) fun _ =>
-    .bounded all n.toNat (fun i => body (GV.word i))
+-- The visible elements as a sequence. Later writes cannot affect it.
+def Slice.contents [Mem α] (w : World) (s : Slice α) : List α :=
+  List.ofFn fun i : Fin s.size => Mem.dec (w.heap (s.at i.val))
+
+def contents [Mem α] (w : World) (s : Slice α) : Expr (List α) :=
+  .guard (∀ i, i < s.size → 0 < w.own (s.at i)) (s.contents w)
+
+@[simp, grind =] theorem Slice.length_contents [Mem α] {w : World} {s : Slice α} :
+    (s.contents w).length = s.size := by simp [Slice.contents]
+
+@[simp, grind =] theorem Slice.getElem?_contents [Mem α] {w : World} {s : Slice α} {i : Nat} :
+    (s.contents w)[i]? = if i < s.size then some (Mem.dec (w.heap (s.at i))) else none := by
+  by_cases h : i < s.size <;> simp [Slice.contents, h]
+
+@[simp, grind =] theorem Slice.getElem_contents [Mem α] {w : World} {s : Slice α} {i : Nat}
+    {h : i < (s.contents w).length} : (s.contents w)[i] = Mem.dec (w.heap (s.at i)) := by
+  simp [Slice.contents]
+
+-- Equal contents are equal lengths and elements.
+theorem Slice.contents_eq [Mem α] {w : World} {s : Slice α} {l : List α} :
+    s.contents w = l ↔ s.size = l.length ∧
+      ∀ i, i < s.size → l[i]? = some (Mem.dec (w.heap (s.at i))) := by
+  constructor
+  · rintro rfl
+    simp +contextual
+  · rintro ⟨size, elements⟩
+    apply List.ext_getElem?
+    intro i
+    by_cases h : i < s.size
+    · rw [elements i h]; simp [h]
+    · rw [List.getElem?_eq_none (by simpa using h), List.getElem?_eq_none (by omega)]
+
+theorem Slice.eq_contents [Mem α] {w : World} {s : Slice α} {l : List α} :
+    l = s.contents w ↔ s.size = l.length ∧
+      ∀ i, i < s.size → l[i]? = some (Mem.dec (w.heap (s.at i))) := by
+  rw [eq_comm, contents_eq]
+
+theorem Slice.nth_contents [Mem α] {w : World} {s : Slice α} {i : Nat} {x : α} :
+    (s.contents w)[i]? = some x ↔ i < s.size ∧ Mem.dec (w.heap (s.at i)) = x := by
+  simp
+
+theorem Slice.mem_contents [Mem α] {w : World} {s : Slice α} {x : α} :
+    x ∈ s.contents w ↔ ∃ i, i < s.size ∧ Mem.dec (w.heap (s.at i)) = x := by
+  simp [List.mem_iff_getElem]
+
+-- Two slices that are the same value: address, length and capacity.
+def Slice.same (s t : Slice α) : Bool :=
+  s.nil == t.nil && (s.nil || (s.id == t.id && s.offset == t.offset)) &&
+    s.size == t.size && s.capacity == t.capacity
+
+-- The entries of a map as a value. The first entry for a key counts.
+def Dict.value [Mem κ] [Mem α] [BEq κ] [LawfulBEq κ] (w : World) (m : Dict κ α) : GV.DictOf κ α where
+  get k := ((m.entries w).find? (fun p => p.1 == k)).map Prod.snd
+  finite := by
+    refine ⟨(m.entries w).map Prod.fst, fun k hk => ?_⟩
+    cases h : (m.entries w).find? (fun p => p.1 == k) with
+    | none => simp [h] at hk
+    | some p =>
+      have same : p.1 = k := by simpa using List.find?_some h
+      exact same ▸ List.mem_map_of_mem (List.mem_of_find?_eq_some h)
+
+theorem Slice.getD_contents [Mem α] {w : World} {s : Slice α} {i : Nat} {x : α} (h : i < s.size) :
+    (s.contents w).getD i x = Mem.dec (w.heap (s.at i)) := by
+  simp [List.getD, h]
+
+theorem Slice.some_getD_contents [Mem α] {w : World} {s : Slice α} {x z : α} :
+    (∃ i, i < s.size ∧ (s.contents w).getD i z = x) ↔
+      ∃ i, i < s.size ∧ Mem.dec (w.heap (s.at i)) = x :=
+  exists_congr fun _ => and_congr_right fun h => by rw [Slice.getD_contents h]
+
+theorem Dict.get_value [Mem κ] [Mem α] [BEq κ] [LawfulBEq κ] {w : World} {m : Dict κ α} {k : κ} :
+    (m.value w).get k = ((m.entries w).find? (fun p => p.1 == k)).map Prod.snd := rfl
+
+theorem Dict.value_update [Mem κ] [Mem α] [BEq κ] [LawfulBEq κ] {w : World} {m : Dict κ α}
+    {key : κ} {x : α} (h : m.nil = false) :
+    m.value (w.write m.at (m.update w key x)) = (m.value w).update key x := by
+  apply GV.DictOf.same
+  intro k
+  rw [GV.DictOf.get_update, get_value, get_value, entries_update h, List.find?_cons, List.find?_filter]
+  by_cases e : k = key
+  · simp [e]
+  · have : (key == k) = false := by simpa using Ne.symm e
+    simp only [this, e, if_false]
+    congr 2
+    funext p
+    by_cases h : p.1 = k <;> simp_all
+
+def dictContents [Mem κ] [Mem α] [BEq κ] [LawfulBEq κ] (w : World) (m : Dict κ α) :
+    Expr (GV.DictOf κ α) :=
+  .guard (m.nil = true ∨ 0 < w.own m.at) (m.value w)
 
 -- Rules for proving the generated contract expressions. Keep the
 -- definedness of the guard even when an implication is vacuous.
@@ -332,15 +419,28 @@ theorem claimBind {α : Type} (x : Expr α) (f : α → Expr Bool) :
     claim (.bind x f) ↔ safe x ∧ claim (f (eval x)) := by
   simp only [claim, safe, eval, and_assoc]
 
+theorem claimBindPure (a : α) (f : α → Expr Bool) : claim (.bind (.pure a) f) ↔ claim (f a) := by
+  simp [claimBind, safe, eval]
+
+theorem claimBindBoth {e : Expr α} {f p q : α → Expr Bool}
+    (h : ∀ x, claim (f x) ↔ claim (p x) ∧ claim (q x)) :
+    claim (.bind e f) ↔ claim (.bind e p) ∧ claim (.bind e q) := by
+  simp only [claimBind, h]
+  grind
+
 theorem claimImpl (p q : Expr Bool) :
     claim (GV.either (.bind p (fun b => .pure (!b))) q) ↔
       safe p ∧ (eval p = true → claim q) := by
   cases h : eval p <;> simp [claim, GV.safe_either, GV.eval_either, safe, eval, h, and_assoc]
 
-theorem claimIndices (s : Slice α) (n : Int) (f : Word → Expr Bool) :
-    claim (indices true s n f) ↔
-      (0 ≤ n ∧ n.toNat ≤ s.size) ∧ ∀ i, i < n.toNat → claim (f (word i)) := by
+theorem claimIndices (n : Int) (f : Word → Expr Bool) :
+    claim (indices true n f) ↔ ∀ i, i < n.toNat → claim (f (word i)) := by
   simp only [indices, claim, safe, eval, if_true, decide_eq_true_eq]
+  grind
+
+theorem claimNaturals (n : Int) (f : Int → Expr Bool) :
+    claim (naturals true n f) ↔ ∀ i : Nat, i < n.toNat → claim (f ↑i) := by
+  simp only [naturals, claim, safe, eval, if_true, decide_eq_true_eq]
   grind
 
 theorem claimPure (b : Bool) : claim (.pure b) ↔ b = true := by simp [claim, safe, eval]
@@ -1007,6 +1107,10 @@ theorem subslice_capacity : (eval (subslice s lo hi)).capacity = s.capacity - lo
 
 theorem subslice_id : (eval (subslice s lo hi)).id = s.id := by
   simp [subslice, h0, h1, h2, GV.eval]
+
+theorem getD_view [Mem α] {w : World} {i : Nat} {x : α} (h : i < hi.toNat - lo.toNat) :
+    ((eval (subslice s lo hi)).contents w).getD i x = Mem.dec (w.heap (s.at (lo.toNat + i))) := by
+  rw [Slice.getD_contents (by rwa [subslice_size h0 h1 h2]), subslice_at h0 h1 h2]
 end
 
 -- A location in a slice's region is one of its positions.
@@ -1840,12 +1944,14 @@ macro "go_mem_prepare " prog:term : tactic => `(tactic| (
   go_mem_shares access
   clear access
   simp [GV.claim, GV.safe, GV.eval, -Prod.forall, GV.lift1, GV.lift2, GV.safe_both, GV.eval_both,
-    GV.safe_either, GV.eval_either, GV.Mem.read, GV.Mem.elements, GV.Mem.indices, GV.allPred,
+    GV.safe_either, GV.eval_either, GV.Mem.read, GV.Mem.elements, GV.indices, GV.every,
+    GV.range, GV.between, GV.integers, GV.naturals, GV.span, GV.items, GV.members, GV.seqAt, GV.seqSlice, GV.seqWith, GV.Mem.contents,
+    GV.Mem.dictContents, GV.Mem.Slice.same, GV.SetOf.subset, GV.MultisetOf.subset, GV.DictOf.getOr,
     GV.Mem.element, GV.Mem.InRegion, GV.Mem.Mem.dec_enc, GV.Mem.loadField, GV.Mem.load,
     GV.Mem.Ref.slot, GV.Mem.Ref.get, GV.Mem.loadAll, GV.Mem.lookup, GV.Mem.Dict.length,
     GV.Mem.Dict.slot, GV.Mem.Dict.region, GV.concat, GV.byteAt,
     GV.Mem.appendCmd,
-    GV.Automation.maxSigned, GV.Automation.toNatMax]
+    GV.Automation.maxSigned, GV.Automation.minSigned, GV.Automation.toNatMax]
   go_mem_split
   -- Ownership stays folded in hypotheses, so a call result costs one line
   -- until a step needs a case. A target states what to prove.
@@ -1883,7 +1989,9 @@ macro "go_mem_prepare " prog:term : tactic => `(tactic| (
     GV.Mem.Mem.dec_enc] at *
   -- Use an ownership fact where a known length rules out one of its cases.
   all_goals try (repeat' go_mem_owned)
-  all_goals try simp (disch := omega) only [GV.Mem.subslice_at, GV.Mem.subslice_size,
+  -- A subslice that a definition receives brings its bounds in only here.
+  all_goals try simp (disch := omega) only [Nat.zero_add, Nat.sub_zero, GV.Automation.toNatMax,
+    Int.toNat_natCast, GV.Mem.natCast_add_one_toNat, GV.Mem.subslice_at, GV.Mem.subslice_size,
     GV.Mem.subslice_capacity, GV.Mem.subslice_id, GV.Mem.Slice.region_view, GV.eval,
     BitVec.reduceToInt, Int.reduceToNat, Nat.reduceAdd, Nat.add_zero, GV.Mem.Slice.at_eq_at,
     Nat.reduceEqDiff, ite_true, ite_false, ↓reduceIte, GV.Mem.Mem.dec_enc,
@@ -1924,6 +2032,11 @@ macro "go_mem_finish" : tactic => `(tactic| (
     | (go_mem_revert_index
        with_reducible apply GV.Automation.extendedCounterNatMax
        all_goals first | omega | (intro j hj; go_instantiate; omega))
+    -- The bound admits only the first position.
+    | (go_mem_revert_index
+       intro i hi
+       obtain rfl : i = 0 := by omega
+       first | omega | with_reducible assumption)
     | (apply GV.Automation.indexPredicate; refine ⟨_, ?_, ‹_›⟩; omega)
     | (apply GV.Automation.indexPredicate; refine ⟨_, ?_, rfl⟩; omega)
     -- A read after stores decodes one of the stored values: split on
@@ -1988,6 +2101,9 @@ macro "go_mem_finish" : tactic => `(tactic| (
        · simp)
     | (exact GV.Mem.Frame.keeps_full ‹_› valid (whole _ (by omega)))
     | (exact GV.Mem.Frame.keeps_own ‹_› valid (share _ (by omega)))
+    -- A call that writes nothing keeps an element that the caller may read.
+    | (rw [GV.Mem.Frame.dec_held ‹_› valid (share _ (by omega)) (fun h => h)]
+       with_reducible assumption)
     -- Bounded: splitting an `if` on a decidable equation can repeat.
     | ((try split) <;> (try split) <;> (try split) <;> (try split)
        all_goals try simp only [GV.Mem.Mem.dec_enc]
@@ -2051,7 +2167,20 @@ attribute [go_mem_norm_simp]
   GV.Mem.Slice.default_nil GV.Mem.Slice.default_offset GV.Mem.Vcs.region_default false_implies
   Int.toNat_zero Bool.not_eq_false' Bool.not_not ge_iff_le gt_iff_lt Int.ofNat_eq_coe
   Int.toNat_natCast GV.word_zero GV.word_one BitVec.toInt_zero GV.Mem.element GV.Mem.elements
-  GV.Mem.indices GV.allPred Bool.or_eq_true Bool.not_eq_true' decide_eq_false_iff_not
+  GV.indices GV.every GV.range GV.between GV.integers GV.naturals GV.span GV.items GV.members GV.seqAt GV.seqSlice GV.seqWith
+  GV.Mem.contents GV.Mem.dictContents GV.Mem.Slice.same
+  GV.SetOf.mem_of GV.SetOf.mem_add GV.SetOf.mem_inter GV.SetOf.mem_sub GV.SetOf.subset
+  GV.SetOf.eq_iff GV.Mem.Slice.contents_eq GV.Mem.Slice.eq_contents GV.Mem.Slice.nth_contents
+  GV.Mem.Slice.mem_contents GV.Mem.Slice.length_contents GV.nth_set GV.nth_append GV.nth_cons
+  GV.nth_nil GV.nth_take GV.nth_drop GV.some_getD_append GV.Mem.Slice.some_getD_contents
+  List.length_set List.length_append List.length_cons
+  List.length_nil List.length_take List.length_drop 
+  not_exists not_and true_eq_decide_iff false_eq_decide_iff
+  beq_eq_false_iff_ne ne_eq List.drop_zero List.mem_cons List.not_mem_nil
+  GV.MultisetOf.count_of GV.MultisetOf.count_add GV.MultisetOf.count_sub
+  GV.MultisetOf.count_inter GV.MultisetOf.mem_iff GV.MultisetOf.subset GV.MultisetOf.size_of
+  GV.DictOf.get_empty GV.DictOf.get_update GV.DictOf.mem_iff GV.DictOf.mem_keys GV.DictOf.getOr
+  Bool.or_eq_true Bool.not_eq_true' decide_eq_false_iff_not
   GV.Mem.loadField GV.Mem.load GV.Mem.Ref.slot GV.Mem.Ref.get GV.Mem.loadAll GV.Mem.lookup
   ite_true ite_false Bool.false_eq_true GV.Mem.checkRegion GV.Mem.safe_subslice
   GV.Mem.safe_freshSlice GV.Mem.safe_appendCheck GV.concat GV.byteAt GV.byteSlice
@@ -2065,35 +2194,30 @@ def normTactic (prog : Term) (locs : Array Ident) : TacticM (TSyntax `tactic) :=
     `(tactic| simp only [$prog:term, go_helpers, go_mem_norm_simp, BitVec.reduceToInt, Int.reduceToNat, ↓reduceIte])
   else
     let hs : Array Term := locs.map fun i => ⟨i.raw⟩
-    `(tactic| simp only [$prog:term, go_helpers, go_mem_norm_simp, BitVec.reduceToInt, Int.reduceToNat, ↓reduceIte] at $hs*)
+    `(tactic| simp only [$prog:term, go_helpers, go_mem_norm_simp, GV.DictOf.eq_iff, GV.Mem.Dict.get_value, BitVec.reduceToInt, Int.reduceToNat, ↓reduceIte] at $hs*)
+
+attribute [go_mem_lengths_simp]
+  GV.signed_word GV.signed_ofInt Int.toNat_natCast Int.natCast_nonneg GV.Automation.wordInj GV.Automation.wordLit
+  GV.Automation.wordAddLit Int.bmod_eq_of_le Int.toNat_zero GV.Automation.wordEqZero Nat.le_refl
+  Nat.zero_le GV.Mem.freshSlice_size GV.Mem.freshSlice_capacity GV.Mem.freshSlice_nil
+  GV.Mem.freshSlice_id GV.Mem.freshSlice_offset GV.Mem.Slice.extend_size
+  GV.Mem.Slice.extend_capacity GV.Mem.Slice.extend_nil GV.Mem.Slice.extend_id
+  GV.Mem.Slice.extend_offset GV.Mem.subslice_at GV.Mem.subslice_size GV.Mem.subslice_capacity
+  GV.Mem.subslice_id GV.Mem.Slice.getD_contents GV.Mem.getD_view GV.low_natural false_and and_false exists_false not_false_eq_true GV.getD_take Nat.min_eq_left Nat.min_eq_right
+  Nat.sub_zero Nat.zero_add not_true_eq_false Nat.not_lt_zero Nat.lt_irrefl
+  not_false_eq_true false_implies implies_true forall_const true_or or_true true_and and_true
 
 -- Words of naturals as naturals: `(word n).toInt` is `n` and a length
 -- compared with a word literal is a natural equation. The discharger uses
 -- the bounds in scope, such as the slice bounds `noteFits` adds.
 def wordTactic (locs : Array Ident) : TacticM (TSyntax `tactic) := do
   if locs.isEmpty then
-    `(tactic| simp (config := { contextual := true }) (disch := omega) only [GV.signed_word,
-      Int.toNat_natCast, Int.natCast_nonneg, GV.Automation.wordInj, GV.Automation.wordLit,
-      GV.Automation.wordAddLit, Int.bmod_eq_of_le, Int.toNat_zero, Int.reduceToNat,
-      BitVec.reduceAdd, GV.Automation.wordEqZero, Nat.le_refl, Nat.zero_le,
-      GV.Mem.freshSlice_size, GV.Mem.freshSlice_capacity, GV.Mem.freshSlice_nil,
-      GV.Mem.freshSlice_id, GV.Mem.freshSlice_offset, GV.Mem.Slice.extend_size,
-      GV.Mem.Slice.extend_capacity, GV.Mem.Slice.extend_nil, GV.Mem.Slice.extend_id,
-      GV.Mem.Slice.extend_offset, Nat.reduceLT, Nat.reduceLeDiff, Nat.reduceAdd, not_true_eq_false,
-      Nat.not_lt_zero, Nat.lt_irrefl, not_false_eq_true, false_implies, implies_true,
-      forall_const, true_or, or_true, true_and, and_true])
+    `(tactic| simp (config := { contextual := true }) (disch := omega) only [go_mem_lengths_simp,
+      Int.reduceToNat, BitVec.reduceAdd, Nat.reduceLT, Nat.reduceLeDiff, Nat.reduceAdd, Nat.reduceSub])
   else
     let hs : Array Term := locs.map fun i => ⟨i.raw⟩
-    `(tactic| simp (config := { contextual := true }) (disch := omega) only [GV.signed_word,
-      Int.toNat_natCast, Int.natCast_nonneg, GV.Automation.wordInj, GV.Automation.wordLit,
-      GV.Automation.wordAddLit, Int.bmod_eq_of_le, Int.toNat_zero, Int.reduceToNat,
-      BitVec.reduceAdd, GV.Automation.wordEqZero, Nat.le_refl, Nat.zero_le,
-      GV.Mem.freshSlice_size, GV.Mem.freshSlice_capacity, GV.Mem.freshSlice_nil,
-      GV.Mem.freshSlice_id, GV.Mem.freshSlice_offset, GV.Mem.Slice.extend_size,
-      GV.Mem.Slice.extend_capacity, GV.Mem.Slice.extend_nil, GV.Mem.Slice.extend_id,
-      GV.Mem.Slice.extend_offset, Nat.reduceLT, Nat.reduceLeDiff, Nat.reduceAdd, not_true_eq_false,
-      Nat.not_lt_zero, Nat.lt_irrefl, not_false_eq_true, false_implies, implies_true,
-      forall_const, true_or, or_true, true_and, and_true] at $hs*)
+    `(tactic| simp (config := { contextual := true }) (disch := omega) only [go_mem_lengths_simp,
+      Int.reduceToNat, BitVec.reduceAdd, Nat.reduceLT, Nat.reduceLeDiff, Nat.reduceAdd, Nat.reduceSub] at $hs*)
 
 -- State the bounds `Slice.fits` of each slice whose length appears in `es`,
 -- once per slice, as `xs_fits` for a variable `xs`.
@@ -2226,11 +2350,27 @@ def reveal (e : Lean.Expr) : MetaM (Option Lean.Expr) := do
   if e.isAppOfArity ``GV.both 2 then return some e
   whnfUntil e ``GV.both
 
--- The clauses of a condition, left to right.
-partial def clauses (e : Lean.Expr) : MetaM (Array Lean.Expr) := do
-  match ← reveal e with
-  | some b => return (← clauses (b.getArg! 0)) ++ (← clauses (b.getArg! 1))
-  | none => return #[e]
+-- Two clauses `p` and `q` of a condition `c`, with a proof of
+-- `claim c ↔ claim p ∧ claim q`. A call of a definition binds its arguments
+-- first, so its clauses count as clauses of the condition.
+partial def halves (c : Lean.Expr) : MetaM (Option (Lean.Expr × Lean.Expr × Lean.Expr)) := do
+  if let some b ← reveal c then
+    let (p, q) := (b.getArg! 0, b.getArg! 1)
+    return some (p, q, ← mkAppM ``GV.claim_both #[p, q])
+  let some c ← whnfUntil c ``Expr.bind | return none
+  unless c.isAppOfArity ``Expr.bind 4 do return none
+  let (e, f) := (← whnfR (c.getArg! 2), c.getArg! 3)
+  if e.isAppOfArity ``Expr.pure 2 then
+    let x := e.getArg! 1
+    let some (p, q, h) ← halves (mkApp f x).headBeta | return none
+    return some (p, q, ← mkAppM ``Iff.trans #[← mkAppM ``claimBindPure #[x, f], h])
+  let α := c.getArg! 0
+  withLocalDeclD `x α fun x => do
+    let some (p, q, h) ← halves (mkApp f x).headBeta | return none
+    let (p, q) := (← mkLambdaFVars #[x] p, ← mkLambdaFVars #[x] q)
+    let iff ← mkAppOptM ``claimBindBoth
+      #[none, some e, some f, some p, some q, some (← mkLambdaFVars #[x] h)]
+    return some (← mkAppM ``Expr.bind #[e, p], ← mkAppM ``Expr.bind #[e, q], iff)
 
 -- The name of a clause that states ownership of a result.
 def clauseName (e : Lean.Expr) : MetaM (Option String) := do
@@ -2245,9 +2385,8 @@ def clauseName (e : Lean.Expr) : MetaM (Option String) := do
 partial def splitClaim (g : MVarId) : MetaM (List MVarId) := g.withContext do
   let t := (← instantiateMVars (← g.getType)).headBeta
   unless t.isAppOfArity ``GV.claim 1 do return [g]
-  match ← reveal (t.getArg! 0) with
-  | some b =>
-    let iff ← mkAppM ``GV.claim_both #[b.getArg! 0, b.getArg! 1]
+  match ← halves (t.getArg! 0) with
+  | some (_, _, iff) =>
     let [g'] ← g.apply (← mkAppM ``Iff.mpr #[iff]) | throwError "go_mem_vcs: claim"
     let (l, r) ← andSplit g'
     return (← splitClaim l) ++ (← splitClaim r)
@@ -2272,9 +2411,8 @@ partial def splitClaimHyp (g : MVarId) (h : FVarId) (base : String) : MetaM MVar
   let rec parts (p : Lean.Expr) : MetaM (Array Lean.Expr) := do
     let t := (← instantiateMVars (← inferType p)).headBeta
     unless t.isAppOfArity ``GV.claim 1 do return #[p]
-    match ← reveal (t.getArg! 0) with
-    | some b =>
-      let iff ← mkAppM ``GV.claim_both #[b.getArg! 0, b.getArg! 1]
+    match ← halves (t.getArg! 0) with
+    | some (_, _, iff) =>
       let both ← mkAppM ``Iff.mp #[iff, p]
       return (← parts (← mkAppM ``And.left #[both])) ++ (← parts (← mkAppM ``And.right #[both]))
     | none => return #[p]
@@ -2591,6 +2729,14 @@ def foldProjs (g : MVarId) : MetaM MVarId := g.withContext do
   if hasProj t then g ← g.replaceTargetDefEq (← projApps t)
   return g
 
+-- `decide` for closed facts. Deciding a quantifier would enumerate its type,
+-- such as all 64-bit words.
+elab "go_mem_decide" : tactic => do
+  let t ← instantiateMVars (← getMainTarget)
+  if (t.find? fun e => e.isAppOf ``Exists || (e.isForall && e.bindingBody!.hasLooseBVars)).isSome then
+    throwError "go_mem_decide: the goal has a quantifier"
+  evalTactic (← `(tactic| decide))
+
 open GV.Mem.Vcs in
 -- `go_mem_vcs program` states one tagged goal per verification condition.
 elab "go_mem_vcs " prog:term : tactic => do
@@ -2657,7 +2803,7 @@ elab "go_mem_vcs " prog:term : tactic => do
           let rs : Array (TSyntax `Lean.Parser.Tactic.simpLemma) ← rules.toArray.mapM fun r => `(Lean.Parser.Tactic.simpLemma| $r:ident)
           evalTactic (← `(tactic| try simp only [$rs,*, Nat.reduceAdd, Nat.reduceSub]))
       -- Only cheap closers: `trivial` would unify against every hypothesis.
-      evalTactic (← `(tactic| all_goals try first | exact True.intro | with_reducible rfl | with_reducible assumption | decide))
+      evalTactic (← `(tactic| all_goals try first | exact True.intro | with_reducible rfl | with_reducible assumption | go_mem_decide))
       out := out ++ (← (← getGoals).toArray.mapM fun g => (foldProjs g : MetaM MVarId))
     setGoals out.toList
 
@@ -2823,11 +2969,11 @@ def sameHead (a b : Lean.Expr) : Bool :=
 
 
 attribute [go_mem_words_simp]
-  GV.signed_word Int.toNat_natCast Int.natCast_nonneg GV.Automation.wordInj
+  GV.signed_word GV.signed_ofInt Int.toNat_natCast Int.natCast_nonneg GV.Automation.wordInj
   GV.Automation.wordLit GV.Automation.wordAddLit Int.bmod_eq_of_le Int.toNat_zero
   GV.Automation.signedIncLit GV.Automation.wordDecLit GV.Automation.wordToNat GV.Automation.toNatSucc Nat.max_eq_right
   Nat.max_eq_left Nat.max_le Nat.lt_min GV.Automation.wordEqZero Nat.le_refl Nat.zero_le
-  Int.le_refl true_and and_true GV.Mem.Slice.at_fst GV.Mem.Ref.at_fst GV.Automation.maxSigned
+  Int.le_refl true_and and_true GV.Mem.Slice.at_fst GV.Mem.Ref.at_fst GV.Automation.maxSigned GV.Automation.minSigned
   GV.Automation.toNatMax GV.Mem.freshSlice_id GV.Mem.freshSlice_offset GV.Mem.freshSlice_size
   GV.Mem.freshSlice_capacity GV.Mem.freshSlice_nil GV.Mem.freshSlice_at GV.Mem.Slice.extend_id
   GV.Mem.Slice.extend_offset GV.Mem.Slice.extend_size GV.Mem.Slice.extend_capacity
@@ -2838,7 +2984,8 @@ attribute [go_mem_words_simp]
   GV.Mem.zeros_apply GV.Mem.copied_apply GV.Mem.Mem.dec_enc GV.Mem.Slice.at_eq_at
   GV.Mem.Ref.at_eq_at GV.Mem.Ref.new_nil GV.Mem.Ref.new_id GV.Mem.Ref.new_at GV.Mem.cells_apply
   List.getD_cons_zero List.getD_cons_succ eq_self and_self ite_true ite_false Prod.mk.injEq Nat.lt_irrefl not_false_eq_true
-  Int.ofNat_eq_coe Nat.add_zero Nat.zero_add
+  Int.ofNat_eq_coe Nat.add_zero Nat.zero_add GV.Mem.Slice.getD_contents GV.Mem.getD_view GV.low_natural false_and and_false exists_false not_false_eq_true GV.getD_take
+  Nat.min_eq_left Nat.min_eq_right
 
 -- Evaluate the target, or the given hypotheses: words of naturals as
 -- naturals, fresh slices, views, extended slices, written and allocated
@@ -2861,12 +3008,14 @@ partial def factClose (g : MVarId) : TacticM Bool := g.withContext do
   for d in ← getLCtx do
     if d.isImplementationDetail then continue
     unless ← isProp d.type do continue
-    for (p, ty) in ← conjunctsOf d.toExpr d.type do
+    for (p, ty) in (← (← conjunctsOf d.toExpr d.type).mapM fun (p, ty) => conclusions p ty).flatten do
       -- Only a conclusion with the goal's head can state it.
       unless sameHead ty.getForallBody t do continue
       let saved ← saveState
       try
-        let (xs, _, body) ← forallMetaTelescopeReducing ty
+        -- Reduction would open a negation too.
+        let (xs, _, body) ← if t.isAppOfArity ``Not 1 then forallMetaTelescope ty
+          else forallMetaTelescopeReducing ty
         if ← withReducible (isDefEq body t) then
           g.assign (mkAppN p xs)
           let mut ok := true
@@ -2885,6 +3034,12 @@ partial def factClose (g : MVarId) : TacticM Bool := g.withContext do
       saved.restore
   return false
 where
+  -- A fact with premises can conclude several things at once.
+  conclusions (p t : Lean.Expr) : MetaM (Array (Lean.Expr × Lean.Expr)) := do
+    unless t.isForall && t.getForallBody.consumeMData.isAppOfArity ``And 2 do return #[(p, t)]
+    forallTelescope t fun xs body => do
+      (← conjunctsOf (mkAppN p xs) body).mapM fun (q, ty) =>
+        return (← mkLambdaFVars xs q, ← mkForallFVars xs ty)
   conjunctsOf (p t : Lean.Expr) : MetaM (Array (Lean.Expr × Lean.Expr)) := do
     let t := (← instantiateMVars t).consumeMData
     if t.isAppOfArity ``And 2 then
@@ -2913,7 +3068,8 @@ macro_rules
     | ((with_reducible apply Or.inl); go_mem_member)
     | ((with_reducible apply Or.inr); go_mem_member))
 
-macro "go_mem_side" : tactic => `(tactic| first
+syntax "go_mem_side" : tactic
+macro_rules | `(tactic| go_mem_side) => `(tactic| first
   | with_reducible assumption
   -- The empty region of a call that writes nothing.
   | with_reducible exact not_false
@@ -2939,7 +3095,10 @@ macro "go_mem_side" : tactic => `(tactic| first
        | go_mem_arith)
   | go_mem_member
   | (with_reducible (repeat' first | assumption | apply GV.Mem.valid_write | apply GV.Mem.valid_alloc); done)
-  | go_mem_arith)
+  | go_mem_arith
+  -- One of any number of borrows.
+  | (with_reducible refine Or.inl ?_; go_mem_side)
+  | (with_reducible refine Or.inr ?_; go_mem_side))
 
 -- Run a tactic on `g` alone; return the goals it leaves, or none if it fails.
 def runOn (g : MVarId) (tac : TSyntax `tactic) : TacticM (Option (List MVarId)) := do
@@ -3349,7 +3508,7 @@ elab "go_mem_ranges" : tactic => do
 macro "go_mem_signed" : tactic => `(tactic| (
   try apply BitVec.eq_of_toInt_eq
   go_mem_ranges
-  simp (disch := omega) only [BitVec.toInt_add, BitVec.toInt_sub, BitVec.reduceToInt,
+  try simp (disch := omega) only [BitVec.toInt_add, BitVec.toInt_sub, BitVec.reduceToInt,
     Int.bmod_eq_of_le, Int.sub_zero, Int.add_zero] at *
   first | done | omega))
 
@@ -3358,7 +3517,7 @@ macro "go_mem_heap" loc:(Parser.Tactic.location)? : tactic => `(tactic|
   simp (disch := omega) only [GV.Mem.World.write_heap, GV.Mem.World.alloc_heap,
     GV.Mem.World.write_next, GV.Mem.World.alloc_next, GV.Mem.World.write_own,
     GV.Mem.World.write_full, GV.Mem.World.alloc_own, GV.Mem.World.alloc_full, GV.Mem.capacity_pos,
-    GV.Mem.Ref.at_eq_at, GV.Mem.Ref.at_eq_iff, GV.Mem.Ref.pair_eq_at, GV.Mem.Ref.at_eq_pair,
+    GV.Mem.Slice.at_eq_at, GV.Mem.Ref.at_eq_at, GV.Mem.Ref.at_eq_iff, GV.Mem.Ref.pair_eq_at, GV.Mem.Ref.at_eq_pair,
     GV.Mem.Ref.at_fst, GV.Mem.Ref.new_at, GV.Mem.Ref.new_id, GV.Mem.Mem.dec_enc,
     GV.Mem.cells_apply, List.getD_cons_zero, List.getD_cons_succ, Prod.mk.injEq, eq_self,
     and_self, and_true, true_and, and_false, false_and, ite_true, ite_false, ↓reduceIte,
@@ -3590,8 +3749,10 @@ def collectPositions (p : Lean.Expr) : MetaM (Array Lean.Expr) := do
   let .lam _ _ b _ := p | return #[]
   let mut out : Array Lean.Expr := #[]
   for e in subterms b do
-    if e.isAppOfArity ``Slice.at 3 && !(e.getArg! 2).hasLooseBVars then
-      unless out.contains (e.getArg! 2) do out := out.push (e.getArg! 2)
+    -- An element of a slice or a byte of a string.
+    let i := if e.isAppOfArity ``Slice.at 3 || e.isAppOfArity ``List.getD 4 then some (e.getArg! 2) else none
+    if let some i := i then
+      unless i.hasLooseBVars || out.contains i do out := out.push i
   return out
 where
   subterms (e : Lean.Expr) : Array Lean.Expr :=
@@ -3640,6 +3801,10 @@ elab "go_mem_reframe" : tactic => do
 -- A comparison `a = b` or `(a == b) = false`: whether it is positive, and
 -- its sides. Heap values are left to the frame steps.
 def comparison? (ty : Lean.Expr) : Option (Bool × Lean.Expr × Lean.Expr) := do
+  if ty.isAppOfArity ``Not 1 then
+    let eq := (ty.getArg! 0).consumeMData
+    guard (eq.isAppOfArity ``Eq 3 && (eq.find? (·.isConstOf ``World)).isNone)
+    return (false, (eq.getArg! 1).consumeMData, (eq.getArg! 2).consumeMData)
   guard (ty.isAppOfArity ``Eq 3 && (ty.find? (·.isConstOf ``World)).isNone)
   let (a, b) := ((ty.getArg! 1).consumeMData, (ty.getArg! 2).consumeMData)
   if a.isAppOfArity ``BEq.beq 4 && b.isConstOf ``Bool.false then
@@ -3654,10 +3819,13 @@ def conflict? (p tp q tq : Lean.Expr) : MetaM (Option Lean.Expr) := do
   let some (pos, a, b) := comparison? tp | return none
   let some (pos', a', b') := comparison? tq | return none
   unless a == a' do return none
+  -- An equation against a comparison that failed, in either form.
+  let differ := fun (eq no ty : Lean.Expr) =>
+    if ty.isAppOfArity ``Not 1 then mkAppM' no #[eq] else mkAppM ``beq_conflict #[eq, no]
   try
     match pos, pos' with
-    | true, false => if b == b' then return some (← mkAppM ``beq_conflict #[p, q])
-    | false, true => if b == b' then return some (← mkAppM ``beq_conflict #[q, p])
+    | true, false => if b == b' then return some (← differ p q tq)
+    | false, true => if b == b' then return some (← differ q p tp)
     | true, true =>
       -- Two different literals.
       if b == b' || b.hasFVar || b'.hasFVar then return none
@@ -3837,6 +4005,19 @@ partial def unifyPointers (g : MVarId) (fuel : Nat) : TacticM MVarId := do
     saved.restore
   return g
 
+macro "go_mem_dict" : tactic => `(tactic| (
+  try subst_vars
+  try simp (disch := first | with_reducible assumption | go_mem_fact) only [GV.Mem.Dict.value_update,
+    GV.DictOf.get_update]
+  first
+    | done
+    | rfl
+    | (split <;> simp [*]; done)
+    -- The lookup in the map before the store decides the goal.
+    | (simp only [GV.Mem.Dict.get_value] at *
+       generalize List.find? _ _ = found at *
+       cases found <;> (simp at *; try assumption); done)))
+
 mutual
 -- Split a goal into its conjuncts, the cases of a disjunction and the
 -- cases of bound variables, and close each part with a directed step.
@@ -3892,6 +4073,12 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
         match ← runOn g3 (← `(tactic| simp only [$rs,*] at $(mkIdent `fact):ident)) with
           | some [g4] => pure g4
           | _ => saved.restore; pure g3
+      -- A range that starts at a position has no negative part.
+      let absurd_ ← g3.withContext do
+        let some d := (← getLCtx).findFromUserName? `fact | return false
+        return (← instantiateMVars d.type).isConstOf ``False
+      if absurd_ then
+        if ← closes g3 (← `(tactic| contradiction)) then return []
       -- A bound `i < k + 1`: the positions below `k`, and `k` itself.
       let saved ← saveState
       let fact := mkIdent `fact
@@ -3976,6 +4163,13 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
             if gs.isEmpty then return []
       saved.restore
     return [g]
+  -- The contents of a map after a store.
+  if (t.find? fun e => e.isAppOf ``Dict.value || e.isAppOf ``Dict.entries).isSome then
+    if ← closes g (← `(tactic| go_mem_dict)) then return []
+  if t.isAppOfArity ``Iff 2 then
+    match ← runOn g (← `(tactic| constructor)) with
+    | some gs => return (← gs.mapM closeParts).flatten
+    | none => return [g]
   if t.isAppOfArity ``Or 2 then
     for side in [← `(tactic| left), ← `(tactic| right)] do
       let saved ← saveState
@@ -4009,8 +4203,24 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
       | go_mem_arith
       | go_mem_bounded
       | (go_mem_branches; first | go_mem_fact | go_mem_arith)))
+  if t.isAppOfArity ``Eq 3 && (t.getArg! 0).isAppOf ``MultisetOf && !(t.getArg! 1).isAppOf ``MultisetOf.of then
+    -- Sums, differences and intersections of the same multisets.
+    if ← closes g (← `(tactic| (
+        apply MultisetOf.same
+        intro a
+        simp only [MultisetOf.count_add, MultisetOf.count_sub, MultisetOf.count_inter]
+        omega))) then return []
+  if t.isAppOfArity ``Eq 3 && (t.getArg! 1).isAppOf ``MultisetOf.of then
+    return ← if ← multisets g t then pure [] else pure [g]
   let field := (t.find? fun e =>
     e.isAppOfArity ``World.heap 2 && (e.getArg! 1).isAppOfArity ``Ref.at 3).isSome
+  -- Equal or different words, through the bounds on their signed values.
+  let signed ← if t.isAppOfArity ``Eq 3 && (t.getArg! 0).isAppOf ``BitVec
+    then pure [← `(tactic| go_mem_signed)]
+    else if t.isAppOfArity ``Not 1 && (t.getArg! 0).consumeMData.isAppOfArity ``Eq 3 &&
+        ((t.getArg! 0).consumeMData.getArg! 0).isAppOf ``BitVec then
+      pure [← `(tactic| (refine fun h => absurd (congrArg BitVec.toInt h) ?_; go_mem_signed))]
+    else pure []
   let steps ← if (permission? t).isSome then
       pure [← `(tactic| with_reducible assumption), ← `(tactic| go_mem_access),
         ← `(tactic| go_mem_fact)]
@@ -4025,7 +4235,9 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
     else if heap then
       pure [← `(tactic| with_reducible assumption), ← `(tactic| go_mem_fact),
         ← `(tactic| go_mem_arith), ← `(tactic| go_mem_bounded), ← `(tactic| go_mem_unframe), ← `(tactic| go_mem_value),
-        reframed]
+        reframed,
+        -- A property of an element that a store to another position kept.
+        ← `(tactic| (subst_vars; go_mem_heap; first | go_mem_fact | go_mem_bounded | go_mem_arith))]
     else
       pure [← `(tactic| with_reducible assumption), ← `(tactic| go_mem_arith),
         ← `(tactic| go_mem_fact), ← `(tactic| go_mem_side), ← `(tactic| go_mem_fresh),
@@ -4044,7 +4256,7 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
             | (right; go_mem_fact))),
         -- Words that do not wrap around, such as `n - i` below a loop bound.
         ← `(tactic| go_mem_signed)]
-  for tac in steps do
+  for tac in steps ++ signed do
     if ← closes g tac then return []
   -- Objects behind pointers, which may be new or shared by two pointers.
   let memory := (t.find? fun e => e.isConstOf ``World.heap || e.isConstOf ``World.own ||
@@ -4056,6 +4268,58 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
   if memory || object then
     if ← closes g (← `(tactic| go_mem_alias)) then return []
   return [g]
+
+-- Close an equation of two multisets `of l = of m`: the same sequence, two
+-- elements exchanged, or one of these after a fact about `l` or `m`.
+partial def multisets (g : MVarId) (t : Lean.Expr) (fuel : Nat := 2) : TacticM Bool := g.withContext do
+  let norm ← `(tactic| try simp (config := { contextual := true }) (disch := omega) only [GV.Mem.Slice.contents_eq, GV.Mem.Slice.eq_contents,
+    GV.Mem.Slice.getElem?_contents, GV.Mem.Slice.length_contents, GV.nth_set, GV.nth_append,
+    GV.nth_cons, GV.nth_nil, GV.nth_take, GV.nth_drop, List.length_set, List.length_append,
+    List.length_cons, List.length_nil, List.length_take, List.length_drop, if_pos, if_true, Option.some.injEq])
+  let all (gs : List MVarId) : TacticM Bool := do
+    for g in gs do
+      if ← g.isAssigned then continue
+      let some gs ← runOn g norm | return false
+      for g in gs do
+        unless (← closeParts g).isEmpty do return false
+    return true
+  let saved ← saveState
+  try if ← all (← g.apply (← mkConstWithFreshMVarLevels ``congrArg)) then return true
+  catch _ => pure ()
+  saved.restore
+  let mut positions := #[]
+  -- The positions that the program stores to.
+  for d in ← getLCtx do
+    let ty ← instantiateMVars d.type
+    unless ty.isAppOfArity ``Eq 3 && (ty.getArg! 0).isConstOf ``World do continue
+    for e in collectPositions.subterms (ty.getArg! 1) do
+      if e.isAppOfArity ``World.write 3 && (e.getArg! 1).isAppOfArity ``Slice.at 3 then
+        let i := (e.getArg! 1).getArg! 2
+        unless positions.contains i do positions := positions.push i
+  for i in positions do
+    for j in positions do
+      try
+        let lemma := mkConst ``MultisetOf.of_eq_swap
+        let (args, _, _) ← forallMetaTelescopeReducing (← inferType lemma) (some 5)
+        args[3]!.mvarId!.assign i
+        args[4]!.mvarId!.assign j
+        if ← all (← g.apply (mkAppN lemma args)) then return true
+      catch _ => pure ()
+      saved.restore
+  if fuel == 0 then return false
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    unless ← isProp d.type do continue
+    for (h, ty) in ← factClose.conjunctsOf d.toExpr d.type do
+      unless ty.isAppOfArity ``Eq 3 && (ty.getArg! 1).isAppOf ``MultisetOf.of do continue
+      unless ← withReducible (isDefEq (ty.getArg! 2) (t.getArg! 2)) do continue
+      let rest ← mkEq (t.getArg! 1) (ty.getArg! 1)
+      let m ← mkFreshExprSyntheticOpaqueMVar rest
+      if ← multisets m.mvarId! rest (fuel - 1) then
+        g.assign (← mkEqTrans m h)
+        return true
+      saved.restore
+  return false
 
 -- Close `∃ i, p i` with the witness `c`: the parts of `p c` that stay open,
 -- or none if any does.

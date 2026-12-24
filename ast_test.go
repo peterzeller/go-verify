@@ -47,12 +47,14 @@ func TestGoShadowing(t *testing.T) {
 func TestPredicateHygiene(t *testing.T) {
 	path := fixture(t, "first")
 	file := filepath.Join(path, "example.goverify")
-	edit(t, file, "func First", "pred within(xs []int, v int) { return exists x in xs { v == x } }\nfunc First")
+	edit(t, file, "func First", "def within(xs []int, v int) bool { return exists x in xs { v == x } }\nfunc First")
 	edit(t, file, "result == xs[0]", "forall x in xs { within(xs, x) }")
 	outer := load(path, "").translate("First").program.Post.Node.(ir.Quantifier)
-	inner := outer.Body.Node.(ir.Quantifier)
+	call := outer.Body.Node.(ir.Invoke)
+	def := call.Fn.Node.(ir.FunctionOf).Def
+	inner := def.Body.Node.(ir.Quantifier)
 	eq := inner.Body.Node.(ir.Binary)
-	if !outer.All || inner.All || outer.Binder == inner.Binder || eq.X.Node != ir.Bound(outer.Binder) || eq.Y.Node != ir.Bound(inner.Binder) {
+	if !outer.All || inner.All || outer.Var.ID == inner.Var.ID || call.Args[1].Node != ir.Bound(outer.Var.ID) || eq.X.Node != ir.Bound(def.Params[1].ID) || eq.Y.Node != ir.Bound(inner.Var.ID) {
 		t.Fatalf("captured predicate argument: %#v", outer)
 	}
 }
@@ -136,12 +138,12 @@ func TestContractDiagnostics(t *testing.T) {
 		{"result == 1 ; + 2", "unknown clause"},
 		{"result == 9223372036854775808", "int"},
 		{"result == mathInt(1)", "replaced by integer"},
-		{"xs[integer(0)] == result", "not a Go value"},
 		{"result == integer()", "one argument"},
 		{"result == integer(true)", "expected integer"},
 		{"result == len(xs[:false])", "false"},
 		{"forall result in xs { true }", "reserved binder"},
-		{"forall P pred(int) { P(xs) }", "int"},
+		{"forall P func(int) bool { P(xs) }", "int"},
+		{"forall P pred(int) { true }", "replaced by func(T) bool"},
 		{"forall x in xs { x }", "expected boolean"},
 		{"result == xs[:true]", "int"},
 	} {
@@ -183,11 +185,11 @@ func TestOldInInvariant(t *testing.T) {
 	path := fixture(t, "values")
 	file := filepath.Join(path, "example.goverify")
 	edit(t, file, "invariant forall j", "invariant old(completed) == completed invariant forall j")
-	expect(t, invalid, "unavailable at entry", func() { load(path, "").translate("MoveAll") })
+	expect(t, invalid, "old has no effect", func() { load(path, "").translate("MoveAll") })
 }
 
 func TestPredicateTypeMismatch(t *testing.T) {
 	path := fixture(t, "values")
-	edit(t, filepath.Join(path, "example.goverify"), "forall P pred(Point)", "forall P pred(int)")
-	expect(t, invalid, "expected pred(", func() { load(path, "").translate("FirstPoint") })
+	edit(t, filepath.Join(path, "example.goverify"), "forall P func(Point) bool", "forall P func(int) bool")
+	expect(t, invalid, "expected func(example.Point) bool", func() { load(path, "").translate("FirstPoint") })
 }

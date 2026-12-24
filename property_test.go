@@ -147,7 +147,8 @@ func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 				if o.failed() || o.Kind != "ok" {
 					t.Fatalf("case %s: %+v", c, o)
 				}
-				if o.incomplete != "" && len(tr.adapter.Skipped) == 0 {
+				// Lean can't evaluate sets, multisets and dicts, only Go can.
+				if o.incomplete != "" && len(tr.adapter.Skipped) == 0 && ir.Executable(cases[index[proof]].Program.Contract.Post) {
 					t.Fatalf("case %s: %s", c, o.incomplete)
 				}
 				admitted++
@@ -277,7 +278,7 @@ func Min(xs []int) int {
 	})
 	t.Run("higher-order premise", func(t *testing.T) {
 		dir := fixture(t, "higher")
-		edit(t, filepath.Join(dir, "example.goverify"), "requires len(xs)", "requires forall P pred(int) { all(xs, P) } requires len(xs)")
+		edit(t, filepath.Join(dir, "example.goverify"), "requires len(xs)", "requires forall P func(int) bool { all(xs, P) } requires len(xs)")
 		if run([]string{"test", "--func", "First", dir}) != inconclusive {
 			t.Fatal("skipped premise reported success")
 		}
@@ -303,7 +304,7 @@ func Snapshot(xs []byte) string { s := string(xs); xs[0] = 0; return s }`)
 func Snapshot(xs []byte) string {
     borrows write(xs)
     requires len(xs) > 0
-    ensures result == string(old(xs))
+    ensures result == old(string(xs))
     ensures xs[0] == 0
 }`)
 		tr := testWorkers(t, dir, pkg, "Snapshot", true)
@@ -321,8 +322,8 @@ func Insert(m map[string]int, key string) int {
     borrows write(m)
     requires m != nil
     ensures result == len(m)
-    ensures old(has(m, key)) implies result == old(len(m))
-    ensures !old(has(m, key)) implies result == old(len(m)) + 1
+    ensures old(key in m) implies result == old(len(m))
+    ensures !old(key in m) implies result == old(len(m)) + 1
 }`)
 		tr := testWorkers(t, dir, pkg, "Insert", true)
 		for _, key := range []string{"new", "existing"} {

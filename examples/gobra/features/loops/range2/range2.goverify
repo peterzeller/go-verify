@@ -4,7 +4,7 @@ package pkg
 
 func foo() {
     loop 1 {
-        invariant forall k in indices(x) { k < completed implies max >= x[k] }
+        invariant forall k in 0..len(x) { k < completed implies max >= x[k] }
     }
     // gobra-note[permission]: invariant acc(x)
     // gobra-note[permission]: invariant acc(y)
@@ -32,5 +32,5 @@ func foo2() {
 
 func assert1(x []uint, max uint) {
     borrows read(x)
-    requires forall i in indices(x) { max >= x[i] }
+    requires forall i in 0..len(x) { max >= x[i] }
 }

@@ -25,7 +25,7 @@ func lookup4(m map[Node]*Metadata, b *BlockStmt) {
 
 func update1(m map[Node]*Metadata, b *BlockStmt, md *Metadata) {
     borrows write(m)
-    ensures has(m, b)
+    ensures b in m
     ensures m[b] == md
 }
 
@@ -41,21 +41,21 @@ func assert1(b *BlockStmt, m map[Node]*Metadata, n Node) {
     borrows read(b)
     borrows read(m)
     requires b != nil
-    requires has(m, b) == has(m, n)
+    requires (b in m) == (n in m)
 }
 
 func assert2(b *BlockStmt, m map[Node]*Metadata) {
     borrows read(b)
     borrows read(m)
     requires b != nil
-    requires has(m, b)
+    requires b in m
 }
 
 func assert3(b *BlockStmt, m map[Node]*Metadata) {
     borrows read(b)
     borrows read(m)
     requires b != nil
-    requires has(m, b)
+    requires b in m
 }
 
 func assert(ok bool) {

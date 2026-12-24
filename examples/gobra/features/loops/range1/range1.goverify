@@ -5,11 +5,11 @@ package pkg
 func foo(x []uint) (max uint) {
     borrows write(x)
     requires len(x) > 0
-    ensures forall i in indices(x) { max >= x[i] }
+    ensures forall i in 0..len(x) { max >= x[i] }
     loop 1 {
         invariant 0 <= completed
         invariant completed <= len(x)
-        invariant forall k in indices(x) { k < completed implies max >= x[k] }
+        invariant forall k in 0..len(x) { k < completed implies max >= x[k] }
     }
 }
 
@@ -61,7 +61,7 @@ func foo3() {
 
 func assert1(x []uint, m uint) {
     borrows read(x)
-    requires forall i in indices(x) { m >= x[i] }
+    requires forall i in 0..len(x) { m >= x[i] }
 }
 
 func assert(ok bool) {

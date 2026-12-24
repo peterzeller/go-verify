@@ -1,0 +1,72 @@
+package contents
+
+func Put(xs []int, i, v int) {
+    borrows write(xs)
+    requires i in 0..len(xs)
+    ensures seq(xs) == old(seq(xs)).with(i, v)
+}
+
+func Swap(xs []int, i, j int) {
+    borrows write(xs)
+    requires i in 0..len(xs) && j in 0..len(xs)
+    ensures xs[i] == old(xs[j]) && xs[j] == old(xs[i])
+    ensures multiset(xs) == old(multiset(xs))
+}
+
+func Contains(xs []int, x int) bool {
+    borrows read(xs)
+    ensures result == (x in xs)
+    loop 1 {
+        invariant 0 <= i && i <= len(xs)
+        invariant !(x in xs[:i])
+        decreases len(xs) - i
+    }
+}
+
+func IndexByte(s string, c byte) int {
+    ensures c in s implies result in 0..len(s) && s[result] == c
+    ensures !(c in s) implies result == len(s)
+    ensures !(c in s[:result])
+    loop 1 {
+        invariant 0 <= i && i <= len(s)
+        invariant !(c in s[:i])
+        decreases len(s) - i
+    }
+}
+
+func Append(xs []int, x int) []int {
+    borrows write(xs[:cap(xs)])
+    requires len(xs) < 1000
+    ensures seq(result) == old(seq(xs)) + seq[int]{x}
+}
+
+// Reading a missing key of a dict yields the zero value, as in Go.
+func Count(counts map[string]int, word string) {
+    borrows write(counts)
+    requires counts != nil
+    ensures dict(counts) == old(dict(counts).with(word, counts[word] + 1))
+}
+
+func Remember(counts map[string]int, word string) {
+    borrows write(counts)
+    requires counts != nil
+    ensures set(counts) == old(set(counts)) + set[string]{word}
+}
+
+// A def can take a function. The caller names one or spells it out.
+def every(xs seq[int], p func(int) bool) bool {
+    return forall x in xs { p(x) }
+}
+
+func Clamp(xs []int) {
+    borrows write(xs)
+    ensures every(seq(xs), func(x int) bool { return x >= 0 })
+    ensures forall k in 0..len(xs) { xs[k] == max(old(xs[k]), 0) }
+    loop 1 {
+        invariant 0 <= i && i <= len(xs)
+        invariant every(seq(xs[:i]), func(x int) bool { return x >= 0 })
+        invariant forall k in 0..i { xs[k] == max(old(xs[k]), 0) }
+        invariant forall k in i..len(xs) { xs[k] == old(xs[k]) }
+        decreases len(xs) - i
+    }
+}

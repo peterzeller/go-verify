@@ -8,49 +8,49 @@ package issue000893
 
 func test1(m map[int]int) (res bool) {
     borrows read(m)
-    ensures res == has(m, 0)
-    ensures res == has(m, 0)
+    ensures res == (0 in m)
+    ensures res == (0 in m)
 }
 
 func test2(m map[int]int) (res int) {
     borrows read(m)
-    requires has(m, 0)
+    requires 0 in m
     ensures res == m[0]
     ensures res == m[0]
 }
 
 func test3(m map[int]int) (res bool) {
     borrows read(m)
-    ensures res == (has(m, 0) && m[0] == 42)
-    ensures res == (has(m, 0) && m[0] == 42)
+    ensures res == (0 in m && m[0] == 42)
+    ensures res == (0 in m && m[0] == 42)
 }
 
 func test4() {}
 
 func test5(m map[int]int) {
     borrows write(m)
-    requires has(m, 0) && m[0] == 42
+    requires 0 in m && m[0] == 42
 }
 
 func test6(m map[int]int) (res bool) {
     borrows write(m)
-    requires has(m, 0)
+    requires 0 in m
     ensures res
 }
 
 func test9(m map[int]*int) {
     borrows write(m)
-    requires has(m, 0) implies m[0] != nil
+    requires 0 in m implies m[0] != nil
 }
 
 func test10(m map[int]*int) {
     borrows write(m)
-    requires has(m, 0) implies nil == m[0]
+    requires 0 in m implies nil == m[0]
 }
 
 func test11(m map[int][]int) {
     borrows write(m)
-    requires has(m, 0) implies m[0] != nil
+    requires 0 in m implies m[0] != nil
 }
 
 func test13() {
@@ -61,27 +61,27 @@ func test13() {
 
 func assert1(m map[int]int) {
     borrows read(m)
-    requires !has(m, 0)
+    requires !(0 in m)
 }
 
 func assert2(m map[int]int) {
     borrows read(m)
-    requires has(m, 0)
+    requires 0 in m
 }
 
 func assert3(m map[int]*int) {
     borrows read(m)
-    requires has(m, 0) implies m[0] != nil
+    requires 0 in m implies m[0] != nil
 }
 
 func assert4(m map[int]*int) {
     borrows read(m)
-    requires has(m, 0) implies m[0] == nil
+    requires 0 in m implies m[0] == nil
 }
 
 func assert5(m map[int][]int) {
     borrows read(m)
-    requires has(m, 0) implies m[0] != nil
+    requires 0 in m implies m[0] != nil
 }
 
 func assert(ok bool) {

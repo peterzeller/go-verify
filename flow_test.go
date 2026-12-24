@@ -207,7 +207,7 @@ func CallRun(xs []int) (j,i int) { borrows read(xs) }
 func Update(m map[int]int) (n int, present bool) {
     requires m != nil
     borrows write(m)
-    ensures n == old(m[0]) + 2 && present == old(has(m,0))
+    ensures n == old(m[0]) + 2 && present == old(0 in m)
 }
 func Set(xs []int) (a,b int) { borrows write(xs) requires len(xs)>0 }
 func Take(xs []int) int { borrows write(xs) requires len(xs)>1 ensures result == 45 }

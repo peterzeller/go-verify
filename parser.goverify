@@ -9,7 +9,7 @@ func (p *parser) cur() lexeme spec functional {
     ensures result == p.toks[p.at]
 }
 
-pred validCursor(p *parser) {
+def validCursor(p *parser) bool {
     return p != nil && 0 <= p.at && p.at < len(p.toks) &&
            p.toks[len(p.toks) - 1].text == ""
 }
@@ -24,7 +24,6 @@ func (p *parser) pop() lexeme spec functional {
     ensures result == old(p.toks[p.at])
     ensures p.at == old(p.at) + 1
     ensures validCursor(p)
-    ensures forall i in indices(p.toks) { p.toks[i] == old(p.toks[i]) }
 }
 
 func (p *parser) eat(s string) bool spec functional {
@@ -38,7 +37,6 @@ func (p *parser) eat(s string) bool spec functional {
     ensures result implies p.at == old(p.at) + 1
     ensures !result implies p.at == old(p.at)
     ensures validCursor(p)
-    ensures forall i in indices(p.toks) { p.toks[i] == old(p.toks[i]) }
 }
 
 func appendToken(tokens []lexeme, next lexeme) []lexeme spec functional {
@@ -47,7 +45,7 @@ func appendToken(tokens []lexeme, next lexeme) []lexeme spec functional {
     ensures len(result) == len(tokens) + 1
     ensures result[len(tokens)] == next
     ensures next.text == "" implies result[len(result) - 1].text == ""
-    ensures forall i in indices(tokens) { result[i] == old(tokens[i]) }
+    ensures forall i in 0..len(tokens) { result[i] == old(tokens[i]) }
 }
 
 func (p *parser) want(s string) spec functional {
@@ -59,7 +57,6 @@ func (p *parser) want(s string) spec functional {
     unreachable fail
     ensures p.at == old(p.at) + 1
     ensures validCursor(p)
-    ensures forall i in indices(p.toks) { p.toks[i] == old(p.toks[i]) }
 }
 
 func (p *parser) cur() lexeme spec safety {

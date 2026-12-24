@@ -45,15 +45,16 @@ Each port names its original in the first line. The code is as close to the orig
 | `ensures acc(r)` for a returned pointer `r` | `returns write(r)` and `ensures r != nil` |
 | `assert E` | A call `assert(E)`, whose contract requires its argument. If Go cannot evaluate `E`, a call of an empty function `assertN` that requires `E` |
 | Ghost code over ordinary Go types | Ordinary Go code |
-| `pure` functions | Go functions. Their result is also stated through a `pure` definition with the suffix `_`, or directly |
+| `pure` functions | Go functions. Their result is also stated through a `def` with the suffix `_`, or directly |
 | Nonrecursive predicates | Expanded in place |
+| `s === t` on slices | `s == t` |
 | Functions without a body and `trusted` functions | A contract marked `Assumed`, and `assumes` in each caller |
 | Contracts of an imported package | A copy as `extern func` in the caller's file |
 | Proof hints such as `fold`, `unfold`, triggers and `by` blocks | Left out. `fold` keeps the claims of its predicate |
 
 Whatever has no counterpart stays in the `.goverify` file as a comment.
 
-- `// gobra[feature]: ...` keeps a claim, such as a postcondition about a sequence. The report counts these claims, and the test cannot reach `verified`.
+- `// gobra[feature]: ...` keeps a claim, such as a postcondition about a sequence. The report counts these claims, and the test cannot reach `verified`. The ports are older than the [contents types](../../docs/goverify.md#contents), so many claims about sequences, sets, multisets and dictionaries could now be written as clauses.
 - `// gobra[signature: feature]: ...` keeps a whole contract, because it cannot be declared.
 - `// gobra-note[feature]: ...` keeps a hint or declaration that is not a claim by itself, such as a loop invariant or a ghost parameter.
 

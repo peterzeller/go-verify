@@ -1,78 +1,136 @@
 package main
 
 import (
+	"go/ast"
 	"go/constant"
 	"go/token"
 	"go/types"
 	"maps"
+	"regexp"
+	"strings"
 
 	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
-// Logic extends the Go expression checker with lexical predicate bindings,
-// quantification, and mathematical integers. All leaves use the same typed
-// values as the body. Fresh bound IDs occupy a separate namespace from locals.
+// Logic gives contract expressions a meaning. An expression is elaborated
+// to a Go syntax tree in which each part that isn't Go, such as a
+// quantifier, is a placeholder for its typed value. go/types then checks
+// the Go parts, so selectors, operators and constants mean what they mean
+// in Go. There is one meaning for each expression, wherever it occurs.
 type logic struct {
 	src     *source
 	binding *binding
-	locals  map[string]ir.Value
-	preds   map[string]predBinding
+	names   map[string]ir.Value // current values of the visible names
+	entry   map[string]ir.Value // parameters inside old, nil if old isn't available
 	old     bool
-	entry   ir.Value
-	shared  map[int]bool // parameters whose memory another parameter may write
-	next    *ir.Local
+	terms   *terms
 	stack   map[*declaration]bool
 }
 
-type predBinding struct {
-	id   ir.Local
-	arg  types.Type
-	decl *declaration
+// terms holds the placeholders and definitions of one contract.
+type terms struct {
+	held map[string]ir.Value
+	next ir.Local
+	defs map[*declaration]*ir.Definition
 }
 
+func (t *terms) fresh() ir.Local { t.next++; return t.next }
+
+var placeholderID = regexp.MustCompile(`·[0-9]+`)
+
 func newLogic(s *source, b *binding, post bool) *logic {
-	l := &logic{src: s, binding: b, locals: map[string]ir.Value{}, preds: map[string]predBinding{}, next: new(ir.Local), stack: map[*declaration]bool{}}
-	sig := b.sig
-	l.shared = b.sharedWrites()
-	if post && len(l.shared) != 0 {
-		l.old = true
+	l := &logic{
+		src: s, binding: b, names: map[string]ir.Value{}, stack: map[*declaration]bool{},
+		terms: &terms{held: map[string]ir.Value{}, defs: map[*declaration]*ir.Definition{}},
 	}
-	params := sig.Params()
-	for i := 0; i < params.Len(); i++ {
-		p := params.At(i)
-		val := ir.Value{Type: p.Type(), Node: ir.Input(i)}
-		if post && l.shared[i] {
-			val.Node = ir.Exit(i)
-		}
-		if b.d.write != "" && p.Name() == b.d.write {
-			l.entry = val
-			if post {
-				l.old = true
-				val = project(ir.Value{Node: ir.Result{}}, 1, p.Type())
-			}
-		}
-		l.locals[p.Name()] = val
+	params := l.inputs()
+	maps.Copy(l.names, params)
+	if !post {
+		return l
 	}
-	if post && len(b.d.results) > 0 {
-		r := ir.Value{Type: resultType(sig), Node: ir.Result{}}
-		if b.d.write != "" {
-			r = project(ir.Value{Node: ir.Result{}}, 0, r.Type)
-		}
+	l.entry = params
+	if len(b.d.results) > 0 {
+		r := ir.Value{Type: resultType(b.sig), Node: ir.Result{}}
 		for i, result := range b.d.results {
-			l.locals[result.name] = component(r, i)
+			l.names[result.name] = component(r, i)
 		}
 	}
 	return l
 }
 
+// inputs maps each parameter to the argument that was passed. The entry
+// snapshot has the same descriptors as the exit state, and only the
+// memory they refer to differs.
+func (l *logic) inputs() map[string]ir.Value {
+	out := map[string]ir.Value{}
+	for i, p := range l.binding.d.params {
+		out[p.name] = ir.Value{Type: guard.Var(l.binding.sig.Params(), i).Type(), Node: ir.Input(i)}
+	}
+	if len(l.binding.d.params) == 0 {
+		for i := range l.binding.sig.Params().Len() {
+			p := guard.Var(l.binding.sig.Params(), i)
+			out[p.Name()] = ir.Value{Type: p.Type(), Node: ir.Input(i)}
+		}
+	}
+	return out
+}
+
+func boolType() types.Type { return guard.Predeclared(types.Bool) }
+func intType() types.Type  { return guard.Predeclared(types.Int) }
+
+func boolNode(n ir.ValueNode) ir.Value { return ir.Value{Type: boolType(), Node: n} }
+func conjoin(x, y ir.Value) ir.Value   { return boolNode(ir.Binary{Op: token.LAND, X: x, Y: y}) }
+func negate(x ir.Value) ir.Value       { return boolNode(ir.Unary{Op: token.NOT, X: x}) }
+
+func isBool(t types.Type) bool { return basicInfo(t)&types.IsBoolean != 0 }
+func isContents(t types.Type) bool {
+	_, ok := ir.ContentsOf(t)
+	return ok
+}
+func isFunction(t types.Type) bool {
+	_, ok := t.(*types.Signature)
+	return ok
+}
+
+// logical types have no counterpart in Go code.
+func isLogical(t types.Type) bool { return ir.IsInteger(t) || isContents(t) || isFunction(t) }
+
+func (l *logic) resultType(ref *typeRef, pos token.Position) types.Type {
+	t := l.typ(ref, pos)
+	if isFunction(t) {
+		fail(unsupported, pos, "a function can't return a function")
+	}
+	return t
+}
+
 func (l *logic) typ(ref *typeRef, pos token.Position) types.Type {
 	guard.Depth()
 	ref = guard.Ptr(ref)
+	if ref.function {
+		var params []*types.Var
+		for _, p := range ref.params {
+			params = append(params, types.NewVar(token.NoPos, nil, "", l.typ(p, pos)))
+		}
+		result := types.NewVar(token.NoPos, nil, "", l.resultType(ref.elem, pos))
+		return types.NewSignatureType(nil, nil, nil, types.NewTuple(params...), types.NewTuple(result), false)
+	}
+	if kind, ok := ir.ContentsKindOf(ref.name); ok && ref.key != nil {
+		if kind == ir.Dict {
+			return l.contentsType(kind, l.typ(ref.key, pos), l.typ(ref.elem, pos), pos)
+		}
+		elem := l.typ(ref.key, pos)
+		return l.contentsType(kind, elem, elem, pos)
+	}
 	if ref.name != "" {
 		obj := l.binding.spec.lookupType(l.src.pkg, ref)
+		if obj == nil && ref.name == "integer" && ref.qualifier == "" {
+			return ir.Integer()
+		}
 		if tn, ok := obj.(*types.TypeName); ok {
-			checkDataType(tn.Type(), pos, true)
+			if !ir.IsError(tn.Type()) {
+				checkDataType(tn.Type(), pos, true)
+			}
 			return tn.Type()
 		}
 		fail(invalid, pos, "unknown type %s", ref.name)
@@ -85,6 +143,9 @@ func (l *logic) typ(ref *typeRef, pos token.Position) types.Type {
 		}
 	}
 	elem := l.typ(ref.elem, pos)
+	if isLogical(elem) {
+		fail(invalid, pos, "%s is not a Go type; use seq[%[1]s] for a sequence", ir.TypeString(elem))
+	}
 	if ref.pointer {
 		return types.NewPointer(elem)
 	}
@@ -93,9 +154,6 @@ func (l *logic) typ(ref *typeRef, pos token.Position) types.Type {
 	}
 	return types.NewSlice(elem)
 }
-
-func boolNode(n ir.ValueNode) ir.Value { return ir.Value{Type: guard.Predeclared(types.Bool), Node: n} }
-func conjoin(x, y ir.Value) ir.Value   { return boolNode(ir.Binary{Op: token.LAND, X: x, Y: y}) }
 
 func (l *logic) clauses(list []*expr) ir.Value {
 	if len(list) == 0 {
@@ -109,203 +167,794 @@ func (l *logic) clauses(list []*expr) ir.Value {
 }
 
 func (l *logic) formula(x *expr) ir.Value {
-	guard.Depth()
 	x = guard.Ptr(x)
+	v := l.value(x, nil)
+	if !isBool(v.Type) {
+		fail(invalid, x.pos, "expected boolean clause, got %s", ir.TypeString(v.Type))
+	}
+	return v
+}
+
+// value elaborates x at type want, or at its own type.
+func (l *logic) value(x *expr, want types.Type) ir.Value {
+	return l.eval(l.elaborate(x), x.pos, want)
+}
+
+// measure is computed exactly, so it can't wrap around.
+func (l *logic) measure(x *expr) ir.Value { return l.widen(l.elaborate(x), x.pos) }
+
+// hold replaces a value in a Go expression. The spelling is shown in type
+// errors.
+func (l *logic) hold(v ir.Value, spelling string) ast.Expr {
+	name := spelling + "·" + constant.MakeInt64(int64(len(l.terms.held))).ExactString()
+	l.terms.held[name] = v
+	return ast.NewIdent(name)
+}
+
+// held returns the value of a placeholder.
+func (l *logic) held(e ast.Expr) (ir.Value, bool) {
+	id, ok := e.(*ast.Ident)
+	if !ok {
+		return ir.Value{}, false
+	}
+	v, ok := l.terms.held[id.Name]
+	return v, ok
+}
+
+func (l *logic) heldAs(e ast.Expr, is func(types.Type) bool) (ir.Value, bool) {
+	v, ok := l.held(e)
+	return v, ok && v.Type != nil && is(v.Type)
+}
+
+func (l *logic) elaborate(x *expr) ast.Expr {
+	guard.Depth()
 	switch x.form {
-	case forallExpr, existsExpr, forallPredExpr:
-		return l.quantify(x)
-	case callExpr:
-		switch x.text {
-		case "sameSlot":
-			return l.sameSlot(x)
-		case "isError":
-			return l.errorMatch(x)
-		}
-		if p, ok := l.preds[x.text]; ok {
-			if p.decl != nil {
-				return l.expand(p.decl, x)
-			}
-			if len(x.args) != 1 {
-				fail(invalid, x.pos, "expected one predicate argument")
-			}
-			return boolNode(ir.Apply{Predicate: p.id, Arg: l.atom(x.arg(0), p.arg)})
-		}
-		if d := l.binding.spec.decls[x.text]; d != nil && d.body != nil && d.pureResult == nil {
-			return l.expand(d, x)
-		}
+	case nameExpr:
+		return l.name(x)
+	case literalExpr:
+		return &ast.BasicLit{Kind: x.tok, Value: x.text}
 	case unaryExpr:
-		if x.tok == token.NOT {
-			return boolNode(ir.Unary{Op: token.NOT, X: l.formula(x.arg(0))})
+		if x.tok == token.MUL {
+			return &ast.StarExpr{X: l.elaborate(x.arg(0))}
 		}
+		if x.tok == token.NOT {
+			return l.hold(negate(l.formula(x.arg(0))), "!")
+		}
+		return &ast.UnaryExpr{Op: x.tok, X: l.elaborate(x.arg(0))}
 	case implicationExpr:
-		a := boolNode(ir.Unary{Op: token.NOT, X: l.formula(x.arg(0))})
-		return boolNode(ir.Binary{Implication: x.pos, Op: token.LOR, X: a, Y: l.formula(x.arg(1))})
+		a := negate(l.formula(x.arg(0)))
+		return l.hold(boolNode(ir.Binary{Implication: x.pos, Op: token.LOR, X: a, Y: l.formula(x.arg(1))}), "implies")
 	case binaryExpr:
 		if x.tok == token.LAND || x.tok == token.LOR {
-			return boolNode(ir.Binary{Op: x.tok, X: l.formula(x.arg(0)), Y: l.formula(x.arg(1))})
+			return l.hold(boolNode(ir.Binary{Op: x.tok, X: l.formula(x.arg(0)), Y: l.formula(x.arg(1))}), x.text)
 		}
-		if hasMath(x) && precedence[x.tok] == 4 {
-			return boolNode(ir.MathBinary{Op: x.tok, X: l.math(x.arg(0)), Y: l.math(x.arg(1))})
+		a, b := l.elaborate(x.arg(0)), l.elaborate(x.arg(1))
+		if precedence[x.tok] == comparisonLevel {
+			return l.hold(l.compare(x.tok, a, b, x.pos), x.text)
+		}
+		if v, ok := l.contentsOperands(a, b, x.pos); ok {
+			return l.hold(l.combine(x.tok, v[0], v[1], x.pos), x.text)
+		}
+		return &ast.BinaryExpr{X: a, Op: x.tok, Y: b}
+	case memberExpr:
+		return l.hold(l.member(x), "in")
+	case rangeExpr:
+		fail(invalid, x.pos, "a range lo..hi can only follow in")
+	case fieldExpr:
+		if pkg := l.importedName(x.arg(0)); pkg != "" {
+			return &ast.SelectorExpr{X: ast.NewIdent(pkg), Sel: ast.NewIdent(x.text)}
+		}
+		return &ast.SelectorExpr{X: l.elaborate(x.arg(0)), Sel: ast.NewIdent(x.text)}
+	case indexExpr:
+		base := l.elaborate(x.arg(0))
+		if v, ok := l.heldAs(base, isContents); ok {
+			return l.hold(l.contentsAt(v, x.arg(1)), "[...]")
+		}
+		index := l.elaborate(x.arg(1))
+		if l.isExact(index) {
+			return l.hold(l.exactAccess(base, index, x), "[...]")
+		}
+		return &ast.IndexExpr{X: base, Index: index}
+	case prefixExpr, subSliceExpr:
+		base := l.elaborate(x.arg(0))
+		var bounds [2]*expr
+		copy(bounds[2-(len(x.args)-1):], x.args[1:])
+		if v, ok := l.heldAs(base, isContents); ok {
+			return l.hold(l.contentsSlice(v, bounds, x.pos), "[...]")
+		}
+		out := &ast.SliceExpr{X: base}
+		if bounds[0] != nil {
+			out.Low = l.elaborate(bounds[0])
+		}
+		if bounds[1] != nil {
+			out.High = l.elaborate(bounds[1])
+		}
+		return out
+	case callExpr:
+		return l.call(x)
+	case contentsExpr:
+		return l.hold(l.contentsLiteral(x), x.text)
+	case forallExpr, existsExpr:
+		return l.hold(l.quantify(x), x.text)
+	case functionExpr:
+		return l.hold(l.lambda(x), "func")
+	}
+	panic(guard.Problem("unknown contract expression"))
+}
+
+// exactAccess indexes a slice or string with an integer.
+func (l *logic) exactAccess(base, index ast.Expr, x *expr) ir.Value {
+	v := l.eval(base, x.pos, nil)
+	access := ir.Access{X: v, Index: l.exact(index, x.pos)}
+	switch t := guard.Underlying(v.Type).(type) {
+	case *types.Slice:
+		return ir.Value{Type: t.Elem(), Node: access}
+	case *types.Basic:
+		if t.Info()&types.IsString != 0 {
+			return ir.Value{Type: guard.Predeclared(types.Uint8), Node: access}
 		}
 	}
-	a := l.atom(x, nil)
-	if basicInfo(a.Type)&types.IsBoolean == 0 {
-		fail(invalid, x.pos, "expected boolean clause")
+	fail(invalid, x.pos, "%s has no integer index", ir.TypeString(v.Type))
+	return ir.Value{}
+}
+
+func (l *logic) importedName(x *expr) string {
+	if x.form != nameExpr {
+		return ""
 	}
-	return a
+	if _, shadowed := l.names[x.text]; shadowed || l.binding.spec.imports.packages[x.text] == nil {
+		return ""
+	}
+	return x.text
+}
+
+func (l *logic) name(x *expr) ast.Expr {
+	if v, ok := l.names[x.text]; ok {
+		return l.hold(v, x.text)
+	}
+	if d := l.binding.spec.decls[x.text]; d != nil && d.body != nil {
+		def := l.define(d)
+		return l.hold(ir.Value{Type: signatureOf(def.Params, def.Body.Type), Node: ir.FunctionOf{Def: def}}, x.text)
+	}
+	if v, ok := l.src.pkg.Scope().Lookup(x.text).(*types.Var); ok && types.Universe.Lookup(x.text) == nil {
+		if _, assumed := l.binding.d.assumes[x.text]; !assumed || !ir.IsError(v.Type()) {
+			fail(invalid, x.pos, "a contract cannot read the package variable %s", x.text)
+		}
+		return l.hold(ir.Value{Type: v.Type(), Node: l.src.errorTag(x.text, nil)}, x.text)
+	}
+	return ast.NewIdent(x.text)
+}
+
+func signatureOf(params []ir.BoundVar, result types.Type) types.Type {
+	var vars []*types.Var
+	for _, p := range params {
+		vars = append(vars, types.NewVar(token.NoPos, nil, "", p.Type))
+	}
+	return types.NewSignatureType(nil, nil, nil, types.NewTuple(vars...), types.NewTuple(types.NewVar(token.NoPos, nil, "", result)), false)
+}
+
+// eval gives a value to an elaborated expression.
+func (l *logic) eval(e ast.Expr, pos token.Position, want types.Type) ir.Value {
+	guard.Depth()
+	if v, ok := l.held(e); ok && (want == nil || types.Identical(v.Type, want)) {
+		return v
+	}
+	if want != nil && ir.IsInteger(want) || want == nil && l.isExact(e) {
+		return l.exact(e, pos)
+	}
+	if want != nil && isLogical(want) {
+		v, ok := l.held(e)
+		if !ok {
+			v = l.eval(e, pos, nil)
+		}
+		fail(invalid, pos, "expected %s, got %s", ir.TypeString(want), ir.TypeString(v.Type))
+	}
+	info := typeInfo()
+	c := l.check(e, pos, want, &info)
+	return c.expr(e, l.values(&info))
+}
+
+// typeOf gives the Go type of an operand. An untyped constant keeps it.
+func (l *logic) typeOf(e ast.Expr, pos token.Position) types.Type {
+	if v, ok := l.held(e); ok {
+		return v.Type
+	}
+	info := typeInfo()
+	whole := e
+	if l.maybeConstant(e) {
+		// A large constant has no default type, but it can be compared.
+		whole = &ast.BinaryExpr{X: e, Op: token.EQL, Y: e}
+	}
+	l.check(whole, pos, nil, &info)
+	return info.TypeOf(e)
+}
+
+func (l *logic) maybeConstant(e ast.Expr) bool {
+	switch x := e.(type) {
+	case *ast.BasicLit, *ast.BinaryExpr:
+		return true
+	case *ast.UnaryExpr:
+		return x.Op != token.AND
+	case *ast.Ident:
+		_, held := l.held(x)
+		return !held
+	case *ast.SelectorExpr:
+		pkg, ok := x.X.(*ast.Ident)
+		return ok && l.maybeConstant(pkg)
+	}
+	return false
+}
+
+func (l *logic) values(info *types.Info) *valueEnv {
+	env := newValueEnv()
+	for id, obj := range info.Uses {
+		if v, ok := l.terms.held[id.Name]; ok {
+			env.values[obj] = v
+		}
+	}
+	return env
+}
+
+// check type-checks the Go parts of an expression with the declared types
+// of its placeholders.
+func (l *logic) check(e ast.Expr, pos token.Position, want types.Type, info *types.Info) expressionBuilder {
+	pkg := types.NewPackage(l.src.pkg.Path(), "contract")
+	ast.Inspect(e, func(n ast.Node) bool {
+		if u, ok := n.(*ast.UnaryExpr); ok && u.Op == token.AND {
+			fail(unsupported, pos, "an address in a contract can only be compared, as in &xs[i] == &ys[j]")
+		}
+		id, ok := n.(*ast.Ident)
+		if !ok || pkg.Scope().Lookup(id.Name) != nil {
+			return true
+		}
+		if v, ok := l.terms.held[id.Name]; ok {
+			spelling, _, _ := strings.Cut(id.Name, "·")
+			switch {
+			case v.Type == nil:
+				fail(invalid, pos, "%s has no value", spelling)
+			case ir.IsInteger(v.Type):
+				fail(invalid, pos, "integer is not a Go value; use it in arithmetic or a comparison")
+			case isLogical(v.Type):
+				fail(invalid, pos, "%s of type %s can't be used here", spelling, ir.TypeString(v.Type))
+			}
+			pkg.Scope().Insert(types.NewVar(token.NoPos, pkg, id.Name, v.Type))
+			return true
+		}
+		switch obj := l.src.pkg.Scope().Lookup(id.Name).(type) {
+		case *types.Const:
+			pkg.Scope().Insert(types.NewConst(token.NoPos, pkg, id.Name, obj.Type(), obj.Val()))
+		case *types.TypeName:
+			pkg.Scope().Insert(obj)
+		}
+		return true
+	})
+	for name, imported := range l.binding.spec.imports.packages {
+		if pkg.Scope().Lookup(name) == nil {
+			pkg.Scope().Insert(types.NewPkgName(token.NoPos, pkg, name, imported))
+		}
+	}
+	for name, n := range map[string]string{"minInt": "-9223372036854775808", "maxInt": "9223372036854775807"} {
+		if pkg.Scope().Lookup(name) == nil {
+			val := constant.MakeFromLiteral(strings.TrimPrefix(n, "-"), token.INT, 0)
+			if n[0] == '-' {
+				val = constant.UnaryOp(token.SUB, val, 0)
+			}
+			pkg.Scope().Insert(types.NewConst(token.NoPos, pkg, name, guard.Predeclared(types.UntypedInt), val))
+		}
+	}
+	if err := checkExpression(pkg, e, info, want); err != nil {
+		fail(invalid, pos, "contract expression: %s", placeholderID.ReplaceAllString(err.Error(), ""))
+	}
+	return expressionBuilder{info: info, imports: &l.binding.spec.imports, position: func(ast.Node) token.Position { return pos }}
+}
+
+// Type-check a synthetic declaration to use the same machine sizes as
+// the package loader. types.CheckExpr alone uses the default int width.
+func checkExpression(pkg *types.Package, e ast.Expr, info *types.Info, want types.Type) error {
+	var target ast.Expr
+	if want != nil {
+		pkg.Scope().Insert(types.NewTypeName(token.NoPos, pkg, "$arg", want))
+		target = ast.NewIdent("$arg")
+	}
+	files := token.NewFileSet()
+	file := files.AddFile("contract", -1, 2)
+	decl := &ast.GenDecl{Tok: token.VAR, TokPos: file.Pos(1), Specs: []ast.Spec{
+		&ast.ValueSpec{Type: target, Names: []*ast.Ident{ast.NewIdent("_")}, Values: []ast.Expr{e}},
+	}}
+	f := &ast.File{Name: ast.NewIdent(pkg.Name()), Package: file.Pos(0), FileStart: file.Pos(0), FileEnd: file.Pos(2), Decls: []ast.Decl{decl}}
+	cfg := types.Config{Sizes: ir.GoSizes()}
+	return types.NewChecker(&cfg, files, pkg, info).Files([]*ast.File{f})
+}
+
+func arithmeticOp(op token.Token, unary bool) bool {
+	switch op {
+	case token.ADD, token.SUB:
+		return true
+	case token.MUL, token.QUO, token.REM:
+		return !unary
+	}
+	return false
+}
+
+// isExact reports whether an operand of this arithmetic expression is an
+// integer. One such operand makes all of them exact. Calls, indices and
+// conversions start an expression of their own.
+func (l *logic) isExact(e ast.Expr) bool {
+	guard.Depth()
+	switch x := e.(type) {
+	case *ast.Ident:
+		_, ok := l.heldAs(x, ir.IsInteger)
+		return ok
+	case *ast.UnaryExpr:
+		return arithmeticOp(x.Op, true) && l.isExact(x.X)
+	case *ast.BinaryExpr:
+		return arithmeticOp(x.Op, false) && (l.isExact(x.X) || l.isExact(x.Y))
+	}
+	return false
+}
+
+// exact evaluates an expression without wrapping. Everything that isn't
+// arithmetic on integers keeps its Go meaning and is widened afterwards.
+func (l *logic) exact(e ast.Expr, pos token.Position) ir.Value {
+	guard.Depth()
+	integer := func(n ir.ValueNode) ir.Value { return ir.Value{Type: ir.Integer(), Node: n} }
+	switch x := e.(type) {
+	case *ast.BasicLit:
+		if x.Kind == token.INT {
+			return integer(ir.Number{N: constant.MakeFromLiteral(x.Value, x.Kind, 0)})
+		}
+	case *ast.UnaryExpr:
+		if l.isExact(x) || x.Op == token.SUB && isLiteral(x.X) {
+			a := l.exact(x.X, pos)
+			if x.Op == token.ADD {
+				return a
+			}
+			return integer(ir.MathBinary{Op: x.Op, X: integer(ir.Number{N: constant.MakeInt64(0)}), Y: a})
+		}
+	case *ast.BinaryExpr:
+		if l.isExact(x) {
+			return integer(ir.MathBinary{Op: x.Op, X: l.widen(x.X, pos), Y: l.widen(x.Y, pos)})
+		}
+	}
+	if v, ok := l.heldAs(e, ir.IsInteger); ok {
+		return v
+	}
+	v := l.eval(e, pos, nil)
+	if basicInfo(v.Type)&types.IsInteger == 0 {
+		fail(invalid, pos, "expected integer, got %s", ir.TypeString(v.Type))
+	}
+	return integer(ir.Mathematical{X: v})
+}
+
+func isLiteral(e ast.Expr) bool {
+	_, ok := e.(*ast.BasicLit)
+	return ok
+}
+
+// widen evaluates an operand of an exact expression. Arithmetic below it
+// belongs to the same expression.
+func (l *logic) widen(e ast.Expr, pos token.Position) ir.Value {
+	integer := func(n ir.ValueNode) ir.Value { return ir.Value{Type: ir.Integer(), Node: n} }
+	switch x := e.(type) {
+	case *ast.UnaryExpr:
+		if arithmeticOp(x.Op, true) {
+			a := l.widen(x.X, pos)
+			if x.Op == token.ADD {
+				return a
+			}
+			return integer(ir.MathBinary{Op: x.Op, X: integer(ir.Number{N: constant.MakeInt64(0)}), Y: a})
+		}
+	case *ast.BinaryExpr:
+		if arithmeticOp(x.Op, false) {
+			return integer(ir.MathBinary{Op: x.Op, X: l.widen(x.X, pos), Y: l.widen(x.Y, pos)})
+		}
+	}
+	return l.exact(e, pos)
+}
+
+func isNil(e ast.Expr) bool {
+	id, ok := e.(*ast.Ident)
+	return ok && id.Name == "nil"
+}
+
+// compare gives a meaning to a comparison of any two values of one type.
+func (l *logic) compare(op token.Token, a, b ast.Expr, pos token.Position) ir.Value {
+	equality := op == token.EQL || op == token.NEQ
+	test := func(n ir.ValueNode) ir.Value {
+		v := boolNode(n)
+		if op == token.NEQ {
+			v = negate(v)
+		}
+		return v
+	}
+	if v, ok := l.contentsOperands(a, b, pos); ok {
+		return l.compareContents(op, v[0], v[1], pos)
+	}
+	if l.isExact(a) || l.isExact(b) {
+		return boolNode(ir.MathBinary{Op: op, X: l.widen(a, pos), Y: l.widen(b, pos)})
+	}
+	if equality {
+		if x, i, ok := l.elementAddress(a, pos); ok {
+			y, j, ok := l.elementAddress(b, pos)
+			if !ok || !types.Identical(x.Type.Underlying(), y.Type.Underlying()) {
+				fail(invalid, pos, "expected the addresses of two slice elements of the same type")
+			}
+			return test(ir.SameElement{A: x, I: i, B: y, J: j})
+		}
+	}
+	if equality && !isNil(a) && !isNil(b) {
+		s, t := l.typeOf(a, pos), l.typeOf(b, pos)
+		switch {
+		case ir.IsError(s) || ir.IsError(t):
+			return test(ir.Binary{Op: token.EQL, X: l.errorValue(a, pos), Y: l.errorValue(b, pos)})
+		case isFunction(s) || isFunction(t):
+			fail(invalid, pos, "functions can't be compared")
+		}
+		if _, ok := s.Underlying().(*types.Map); ok {
+			fail(invalid, pos, "maps can't be compared; compare their contents with dict(m)")
+		}
+		if _, ok := s.Underlying().(*types.Slice); ok {
+			if !types.Identical(s.Underlying(), t.Underlying()) {
+				fail(invalid, pos, "contract expression: mismatched types %s and %s", ir.TypeString(s), ir.TypeString(t))
+			}
+			return test(ir.ApplyBuiltin{Op: ir.SameSlice, Args: []ir.Value{l.eval(a, pos, nil), l.eval(b, pos, nil)}})
+		}
+	}
+	return l.eval(&ast.BinaryExpr{X: a, Op: op, Y: b}, pos, nil)
+}
+
+// elementAddress matches &xs[i].
+func (l *logic) elementAddress(e ast.Expr, pos token.Position) (xs, i ir.Value, ok bool) {
+	addr, ok := e.(*ast.UnaryExpr)
+	if !ok || addr.Op != token.AND {
+		return xs, i, false
+	}
+	at, ok := addr.X.(*ast.IndexExpr)
+	if !ok {
+		return xs, i, false
+	}
+	xs, i = l.eval(at.X, pos, nil), l.eval(at.Index, pos, intType())
+	if _, ok := guard.Underlying(xs.Type).(*types.Slice); !ok {
+		fail(invalid, pos, "expected the address of a slice element")
+	}
+	return xs, i, true
+}
+
+// errorValue also accepts a conversion to a named integer type that
+// implements error, such as InvalidByteError(b).
+func (l *logic) errorValue(e ast.Expr, pos token.Position) ir.Value {
+	v := l.eval(e, pos, nil)
+	if ir.IsError(v.Type) {
+		return v
+	}
+	named, ok := v.Type.(*types.Named)
+	universe := types.Universe.Lookup("error").Type()
+	if !ok || basicInfo(named)&types.IsInteger == 0 || !types.AssignableTo(named, universe) || named.Obj().Pkg() != l.src.pkg {
+		fail(invalid, pos, "expected an error, got %s; an integer type with an Error method can be compared too", ir.TypeString(v.Type))
+	}
+	return ir.Value{Type: universe, Node: l.src.errorTag(named.Obj().Name(), &v)}
+}
+
+// A named error or sentinel in a linked package must not compare equal to
+// a different error with the same spelling in its caller.
+func (s *source) errorTag(name string, payload *ir.Value) ir.ErrorValue {
+	tag := ir.ErrorValue{Name: name, Payload: payload}
+	if s.linked() {
+		tag.Package = s.pkg.Path()
+	}
+	return tag
+}
+
+// replaced names today's spelling of removed functions.
+var replaced = map[string]string{
+	"mathInt":  "integer, which makes the whole surrounding expression exact",
+	"has":      "in, for example k in m",
+	"indices":  "a range, for example 0..len(xs)",
+	"sameSlot": "a comparison of addresses, for example &xs[i] == &ys[j]",
+	"sameBits": "math.Float64bits(x) == math.Float64bits(y)",
+	"isError":  "a comparison, for example err == InvalidByteError(b)",
+}
+
+func (l *logic) call(x *expr) ast.Expr {
+	arg := func(what string) *expr {
+		if len(x.args) != 1 {
+			fail(invalid, x.pos, "%s expects one argument", what)
+		}
+		return x.arg(0)
+	}
+	if x.callee != nil {
+		return l.methodCall(x)
+	}
+	if fn, ok := l.names[x.text]; ok {
+		if !isFunction(fn.Type) {
+			fail(invalid, x.pos, "%s is not a function", x.text)
+		}
+		return l.hold(l.invoke(fn, x), x.text+"(...)")
+	}
+	if d := l.binding.spec.decls[x.text]; d != nil && d.body != nil {
+		def := l.define(d)
+		fn := ir.Value{Type: signatureOf(def.Params, def.Body.Type), Node: ir.FunctionOf{Def: def}}
+		return l.hold(l.invoke(fn, x), x.text+"(...)")
+	}
+	if by, ok := replaced[x.text]; ok {
+		fail(invalid, x.pos, "%s was replaced by %s", x.text, by)
+	}
+	if kind, ok := ir.ContentsKindOf(x.text); ok {
+		return l.hold(l.contentsFrom(kind, arg(x.text)), x.text+"(...)")
+	}
+	switch x.text {
+	case "old":
+		return l.hold(l.entryValue(arg("old")), "old(...)")
+	case "integer":
+		a := arg("integer")
+		return l.hold(l.exact(l.elaborate(a), a.pos), "integer(...)")
+	}
+	out := &ast.CallExpr{Fun: ast.NewIdent(x.text)}
+	for _, a := range x.args {
+		out.Args = append(out.Args, l.elaborate(a))
+	}
+	if len(out.Args) == 1 {
+		if v, ok := l.heldAs(out.Args[0], isContents); ok && x.text == "len" {
+			return l.hold(ir.Value{Type: ir.Integer(), Node: ir.ContentsSize{X: v}}, "len(...)")
+		}
+		if l.isExact(out.Args[0]) {
+			// A conversion wraps the exact value.
+			t := l.conversion(x)
+			v := l.exact(out.Args[0], x.pos)
+			return l.hold(ir.Value{Type: t, Node: ir.ApplyBuiltin{Op: ir.Convert, Args: []ir.Value{v}}}, x.text+"(...)")
+		}
+	}
+	return out
+}
+
+func (l *logic) conversion(x *expr) types.Type {
+	obj := l.binding.spec.lookupType(l.src.pkg, &typeRef{name: x.text})
+	if tn, ok := obj.(*types.TypeName); ok && basicInfo(tn.Type())&types.IsInteger != 0 {
+		return tn.Type()
+	}
+	fail(invalid, x.pos, "integer is not a Go value; use it in arithmetic or a comparison")
+	return nil
+}
+
+// methodCall covers with on contents values and calls into an imported
+// package. Go methods can't be called in a contract.
+func (l *logic) methodCall(x *expr) ast.Expr {
+	callee := guard.Ptr(x.callee)
+	if pkg := l.importedName(callee.arg(0)); pkg != "" {
+		path := l.binding.spec.imports.packages[pkg].Path()
+		name := path + "." + callee.text
+		if name == "math.Float64bits" || name == "math.Float32bits" {
+			from, to := types.Float64, types.Uint64
+			if name == "math.Float32bits" {
+				from, to = types.Float32, types.Uint32
+			}
+			if len(x.args) != 1 {
+				fail(invalid, x.pos, "%s expects one argument", name)
+			}
+			a := l.value(x.arg(0), guard.Predeclared(from))
+			return l.hold(ir.Value{Type: guard.Predeclared(to), Node: ir.ApplyBuiltin{Op: ir.FloatBits, Args: []ir.Value{a}}}, name)
+		}
+		out := &ast.CallExpr{Fun: l.elaborate(callee)}
+		for _, a := range x.args {
+			out.Args = append(out.Args, l.elaborate(a))
+		}
+		return out
+	}
+	base := l.elaborate(callee.arg(0))
+	v, ok := l.heldAs(base, isContents)
+	if !ok || callee.text != "with" {
+		fail(invalid, x.pos, "a contract can't call the method %s; only with is defined, on seq and dict", callee.text)
+	}
+	return l.hold(l.contentsWith(v, x), "with(...)")
+}
+
+// entryValue is e on entry: parameters are the arguments that were passed,
+// and memory is read as it was. Other names keep their values.
+func (l *logic) entryValue(x *expr) ir.Value {
+	if l.old || l.entry == nil {
+		fail(invalid, x.pos, "old is only available in ensures and in loops, and not inside another old or a definition")
+	}
+	inner := *l
+	inner.old = true
+	inner.names = maps.Clone(l.names)
+	changed := false
+	for name, v := range l.entry {
+		// A quantifier inside the clause may reuse the name.
+		if now, ok := l.names[name]; ok {
+			if _, bound := now.Node.(ir.Bound); bound {
+				continue
+			}
+			if _, input := now.Node.(ir.Input); !input && mentions(x, name) {
+				changed = true
+			}
+		}
+		inner.names[name] = v
+	}
+	v := inner.value(x, nil)
+	if !changed && !ir.DependsOnMemory(v) {
+		fail(invalid, x.pos, "old has no effect here, because its argument reads no memory; write old around the read, for example old(p.f) or old(xs[i])")
+	}
+	return ir.Value{Type: v.Type, Node: ir.Old{X: v}}
+}
+
+func mentions(x *expr, name string) bool {
+	if x == nil {
+		return false
+	}
+	if x.form == nameExpr && x.text == name {
+		return true
+	}
+	for _, a := range x.args {
+		if mentions(a, name) {
+			return true
+		}
+	}
+	return mentions(x.callee, name)
+}
+
+// define elaborates a definition once per contract.
+func (l *logic) define(d *declaration) *ir.Definition {
+	if def := l.terms.defs[d]; def != nil {
+		return def
+	}
+	if l.stack[d] {
+		fail(invalid, d.name.pos, "recursive definition %s", d.name.text)
+	}
+	l.stack[d] = true
+	defer delete(l.stack, d)
+	inner := *l
+	inner.names, inner.entry, inner.old = map[string]ir.Value{}, nil, false
+	def := &ir.Definition{Name: d.name.text}
+	def.Params = inner.bind(d.params, d.name.pos)
+	def.Body = inner.branches(d.body, l.resultType(d.defResult, d.name.pos))
+	def.Reads = ir.DependsOnMemory(def.Body)
+	l.terms.defs[d] = def
+	return def
+}
+
+// bind declares parameters as fresh variables.
+func (l *logic) bind(params []param, pos token.Position) []ir.BoundVar {
+	var out []ir.BoundVar
+	for _, p := range params {
+		v := ir.BoundVar{ID: l.terms.fresh(), Type: l.typ(p.ref, pos)}
+		l.names[p.name] = ir.Value{Type: v.Type, Node: ir.Bound(v.ID)}
+		out = append(out, v)
+	}
+	return out
+}
+
+func (l *logic) lambda(x *expr) ir.Value {
+	inner := *l
+	inner.names = maps.Clone(l.names)
+	fn := ir.Lambda{Params: inner.bind(x.params, x.pos)}
+	fn.Body = inner.branches(x.arg(0), l.resultType(x.typ, x.pos))
+	return ir.Value{Type: signatureOf(fn.Params, fn.Body.Type), Node: fn}
+}
+
+func (l *logic) branches(x *expr, result types.Type) ir.Value {
+	guard.Depth()
+	if x.form != choiceExpr {
+		v := l.value(x, result)
+		v.Type = result
+		return v
+	}
+	return ir.Value{Type: result, Node: ir.Choice{
+		Test: l.formula(x.arg(0)),
+		Yes:  l.branches(x.arg(1), result),
+		No:   l.branches(x.arg(2), result),
+	}}
+}
+
+func (l *logic) invoke(fn ir.Value, x *expr) ir.Value {
+	sig := guard.As[*types.Signature](fn.Type)
+	if len(x.args) != sig.Params().Len() {
+		fail(invalid, x.pos, "%s needs %d arguments", x.text, sig.Params().Len())
+	}
+	call := ir.Invoke{Fn: fn}
+	for i, a := range x.args {
+		call.Args = append(call.Args, l.value(a, guard.Var(sig.Params(), i).Type()))
+	}
+	return ir.Value{Type: guard.Var(sig.Results(), 0).Type(), Node: call}
 }
 
 func (l *logic) quantify(x *expr) ir.Value {
 	inner := *l
-	inner.locals = make(map[string]ir.Value)
-	inner.preds = make(map[string]predBinding)
-	maps.Copy(inner.locals, l.locals)
-	maps.Copy(inner.preds, l.preds)
-	name := x.binder.text
-	delete(inner.locals, name)
-	delete(inner.preds, name)
-	if name == l.binding.d.write {
-		fail(invalid, x.pos, "binder shadows writable parameter")
-	}
-	*l.next++
-	id := *l.next
-	if x.form == forallPredExpr {
-		arg := l.typ(x.predArg, x.pos)
-		inner.preds[name] = predBinding{id: id, arg: arg}
-		return boolNode(ir.ForallPred{Binder: id, Arg: arg, Body: inner.formula(x.arg(0))})
-	}
-	domain := x.arg(0)
-	indices := domain.form == callExpr && domain.text == "indices"
-	if indices {
-		if len(domain.args) != 1 {
-			fail(invalid, domain.pos, "indices expects one slice")
+	inner.names = maps.Clone(l.names)
+	q := ir.Quantifier{Name: x.binder.text, Pos: x.pos, All: x.form == forallExpr}
+	if x.typ != nil {
+		q.Domain.Type = l.typ(x.typ, x.pos)
+		if sig, ok := q.Domain.Type.(*types.Signature); ok {
+			for p := range sig.Params().Variables() {
+				if isFunction(p.Type()) {
+					fail(unsupported, x.pos, "a quantified function can't take a function")
+				}
+			}
 		}
-		domain = domain.arg(0)
+	} else {
+		q.Domain = l.domain(x.arg(1))
 	}
-	a := l.atom(domain, nil)
-	sl, ok := guard.Underlying(a.Type).(*types.Slice)
-	if !ok {
-		fail(invalid, domain.pos, "expected slice domain")
+	q.Var = ir.BoundVar{ID: l.terms.fresh(), Type: q.Domain.Type}
+	bound := ir.Value{Type: q.Var.Type, Node: ir.Bound(q.Var.ID)}
+	if isFunction(bound.Type) {
+		bound.Node = ir.AnyFunction(q.Var.ID)
 	}
-	typ := sl.Elem()
-	if indices {
-		typ = guard.Predeclared(types.Int)
-	}
-	inner.locals[name] = ir.Value{Type: typ, Node: ir.Bound(id)}
-	q := ir.Quantifier{Name: x.binder.text, Pos: x.pos, All: x.form == forallExpr, Indices: indices, Binder: id, Slice: a, Body: inner.formula(x.arg(1))}
-	if slice, ok := a.Node.(ir.Reslice); ok && slice.High != nil {
-		if _, prefix := slice.Low.Node.(ir.Zero); prefix {
-			q.Slice = slice.X
-			q.Count = slice.High
-		}
-	}
+	inner.names[q.Name] = bound
+	q.Body = inner.formula(x.arg(0))
 	return boolNode(q)
 }
 
-func (l *logic) expand(d *declaration, x *expr) ir.Value {
-	d = guard.Ptr(d)
-	if l.stack[d] {
-		fail(invalid, x.pos, "recursive predicate %s", d.name.text)
+// domain elaborates what follows in.
+func (l *logic) domain(x *expr) ir.Domain {
+	if x.form == rangeExpr {
+		lo, hi, t := l.rangeBounds(x)
+		low, high := l.eval(lo, x.pos, t), l.eval(hi, x.pos, t)
+		return ir.Domain{Type: t, Low: &low, High: &high}
 	}
-	if len(d.params) != len(x.args) {
-		fail(invalid, x.pos, "%s needs %d arguments", d.name.text, len(d.params))
+	v := l.value(x, nil)
+	if c, ok := ir.ContentsOf(v.Type); ok {
+		return ir.Domain{Type: c.Range, X: &v}
 	}
-	inner := *l
-	inner.locals = map[string]ir.Value{}
-	inner.preds = map[string]predBinding{}
-	inner.old = false
-	for i, p := range d.params {
-		arg := x.arg(i)
-		if !p.predicate && p.ref.name != "" && l.binding.spec.lookupType(l.src.pkg, p.ref) == types.Universe.Lookup("error") {
-			inner.locals[p.name] = l.errorArg(arg)
-			continue
-		}
-		typ := l.typ(p.ref, d.name.pos)
-		if !p.predicate {
-			inner.locals[p.name] = l.atom(arg, typ)
-			continue
-		}
-		pred, ok := l.preds[arg.text]
-		if !ok {
-			def := l.binding.spec.decls[arg.text]
-			if def != nil && def.body != nil && def.pureResult == nil && len(def.params) == 1 && !def.params[0].predicate {
-				pred = predBinding{arg: l.typ(def.params[0].ref, arg.pos), decl: def}
+	if v.Type == nil || isLogical(v.Type) {
+		fail(invalid, x.pos, "expected a collection, got %s", ir.TypeString(v.Type))
+	}
+	switch t := v.Type.Underlying().(type) {
+	case *types.Slice:
+		d := ir.Domain{Type: t.Elem(), X: &v}
+		if view, ok := v.Node.(ir.Reslice); ok && view.High != nil {
+			if _, prefix := view.Low.Node.(ir.Zero); prefix {
+				d.X, d.Count = &view.X, view.High
 			}
 		}
-		if arg.form != nameExpr || pred.arg == nil || !types.Identical(pred.arg, typ) {
-			fail(invalid, arg.pos, "expected pred(%s)", typ)
+		return d
+	case *types.Map:
+		if !identified(t.Key()) {
+			fail(unsupported, x.pos, "can't range over keys of type %s, because equality doesn't identify them", ir.TypeString(t.Key()))
 		}
-		inner.preds[p.name] = pred
-	}
-	l.stack[d] = true
-	defer delete(l.stack, d)
-	return inner.formula(d.body)
-}
-
-// hasMath reports whether an operand of this arithmetic expression or
-// comparison is an integer(e). One such operand makes all of them exact.
-// Calls, indices and conversions start an expression of their own.
-func hasMath(x *expr) bool {
-	guard.Depth()
-	switch {
-	case x == nil:
-		return false
-	case x.form == callExpr:
-		return x.text == "integer"
-	case arithmeticExpr(x) || x.form == binaryExpr && precedence[x.tok] == 4:
-		for _, a := range x.args {
-			if hasMath(a) && (a.form == callExpr || arithmeticExpr(a)) {
-				return true
-			}
+		return ir.Domain{Type: t.Key(), X: &v}
+	case *types.Basic:
+		if t.Info()&types.IsString != 0 {
+			return ir.Domain{Type: guard.Predeclared(types.Uint8), X: &v}
 		}
 	}
-	return false
+	fail(invalid, x.pos, "expected a collection such as a slice, map or range lo..hi, got %s", ir.TypeString(v.Type))
+	return ir.Domain{}
 }
 
-func arithmeticExpr(x *expr) bool {
-	switch x.tok {
-	case token.ADD, token.SUB:
-		return x.form == unaryExpr || x.form == binaryExpr
-	case token.MUL, token.QUO, token.REM:
-		return x.form == binaryExpr
+// rangeBounds finds the common type of the bounds, as in a comparison.
+func (l *logic) rangeBounds(x *expr) (lo, hi ast.Expr, t types.Type) {
+	lo, hi = l.elaborate(x.arg(0)), l.elaborate(x.arg(1))
+	if l.isExact(lo) || l.isExact(hi) {
+		return lo, hi, ir.Integer()
 	}
-	return false
+	info := typeInfo()
+	l.check(&ast.BinaryExpr{X: lo, Op: token.LSS, Y: hi}, x.pos, nil, &info)
+	t = types.Default(info.TypeOf(lo))
+	if basicInfo(t)&types.IsInteger == 0 {
+		fail(invalid, x.pos, "expected integer bounds, got %s", ir.TypeString(t))
+	}
+	return lo, hi, t
 }
 
-func (l *logic) measure(x *expr) ir.Value {
-	if hasMath(x) {
-		return l.math(x)
+func (l *logic) member(x *expr) ir.Value {
+	in := x.arg(1)
+	if in.form == rangeExpr {
+		e := l.elaborate(x.arg(0))
+		lo, hi, _ := l.rangeBounds(in)
+		return conjoin(l.compare(token.LEQ, lo, e, x.pos), l.compare(token.LSS, e, hi, x.pos))
 	}
-	return l.toMath(x)
-}
-
-func (l *logic) toMath(x *expr) ir.Value {
-	if hasMath(x) {
-		return l.math(x)
+	d := l.domain(in)
+	v := l.value(x.arg(0), d.Type)
+	if _, ok := d.X.Type.Underlying().(*types.Map); ok {
+		return boolNode(ir.Access{X: *d.X, Index: v, Presence: true})
 	}
-	a := l.atom(x, nil)
-	if basicInfo(a.Type)&types.IsInteger == 0 {
-		fail(invalid, x.pos, "expected integer")
-	}
-	return ir.Value{Node: ir.Mathematical{X: a}}
-}
-
-// math translates an operand of an exact expression. Everything that isn't
-// arithmetic keeps its Go meaning and is widened afterwards.
-func (l *logic) math(x *expr) ir.Value {
-	guard.Depth()
-	switch {
-	case x.form == callExpr && x.text == "integer":
-		if len(x.args) != 1 {
-			fail(invalid, x.pos, "integer expects one argument")
+	if c, ok := ir.ContentsOf(d.X.Type); !ok || c.Kind == ir.Seq {
+		if !types.Comparable(d.Type.Underlying()) {
+			fail(invalid, x.pos, "%s can't be compared", ir.TypeString(d.Type))
 		}
-		return l.toMath(x.arg(0))
-	case x.form == literalExpr && x.tok == token.INT:
-		return ir.Value{Node: ir.Number{N: constant.MakeFromLiteral(x.text, x.tok, 0)}}
-	case x.form == unaryExpr && arithmeticExpr(x):
-		return ir.Value{Node: ir.MathBinary{Op: x.tok, X: ir.Value{Node: ir.Number{N: constant.MakeInt64(0)}}, Y: l.math(x.arg(0))}}
-	case arithmeticExpr(x):
-		return ir.Value{Node: ir.MathBinary{Op: x.tok, X: l.math(x.arg(0)), Y: l.math(x.arg(1))}}
+		// Search the elements with ==.
+		element := ir.BoundVar{ID: l.terms.fresh(), Type: d.Type}
+		found := l.compare(token.EQL, l.hold(ir.Value{Type: d.Type, Node: ir.Bound(element.ID)}, "element"), l.hold(v, "value"), x.pos)
+		return boolNode(ir.Quantifier{Name: "element", Pos: x.pos, Var: element, Domain: d, Body: found})
 	}
-	return l.toMath(x)
+	return boolNode(ir.Member{X: v, In: *d.X})
 }

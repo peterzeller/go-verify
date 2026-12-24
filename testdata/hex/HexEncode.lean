@@ -75,13 +75,13 @@ end HexProof
 open HexProof GV GV.Mem
 
 theorem lower_ok (x : Byte) :
-    eval («pure.lower» x) = lower x.toNat := by
-  have t : ∀ i : Fin 256, eval («pure.lower» (BitVec.ofNat 8 i.val)) = lower i.val := by
+    eval («def.lower» x) = lower x.toNat := by
+  have t : ∀ i : Fin 256, eval («def.lower» (BitVec.ofNat 8 i.val)) = lower i.val := by
     decide +kernel
   simpa using t x.toFin
 
-theorem lower_safe (x : Byte) : safe («pure.lower» x) := by
-  simp [«pure.lower», safe]
+theorem lower_safe (x : Byte) : safe («def.lower» x) := by
+  simp [«def.lower», safe]
 
 theorem verified : TotalCorrect program := by
   rintro w ⟨dst,src,⟨⟩⟩ o valid loan _
@@ -110,39 +110,44 @@ theorem verified : TotalCorrect program := by
   simp only [claim_both, claimImpl, claimBind, claimIndices, claimPure, safe, eval, true_and,
     Int.ofNat_eq_coe, Int.toNat_natCast, Int.natCast_nonneg, Nat.le_refl, decide_eq_true_eq,
     beq_iff_eq, test_claim, and_true, twiceWord, addWord]
-  refine ⟨⟨by simp [word, BitVec.ofNat_mul], tailEq space dw dv out.2⟩, ?_, ?_⟩
-  · simp only [indices, safe, eval, lift2, element, true_and, and_true, Int.toNat_natCast,
-      Int.natCast_nonneg, Nat.le_refl, twiceWord]
+  have encoded_ok (order : Ordered ⟨dst,src⟩ encLen) : claim («def.encoded» v dst (src.contents w)) := by
+    simp only [«def.encoded», claimBind, claimNaturals, claim_both, claimPure, safe, eval, true_and,
+      Int.ofNat_eq_coe, Int.toNat_natCast,
+      Slice.length_contents, beq_iff_eq]
+    intro i hi
+    have h₀ : 2*i < dst.size := by omega
+    have h₁ : 2*i+1 < dst.size := by omega
+    have first := out.1 (2*i) (by omega) order
+    have second := out.1 (2*i+1) (by omega) order
+    simp only [Encodes, show 2*i/2 = i by omega, show 2*i%2 = 0 by omega, if_true] at first
+    simp only [Encodes, show (2*i+1)/2 = i by omega, if_neg (show (2*i+1)%2 ≠ 0 by omega)] at second
+    have pos₀ : ((2 : Nat) : Int) * ↑i = ↑(2*i) := by omega
+    have pos₁ : (↑(2*i) : Int) + ((1 : Nat) : Int) = ↑(2*i+1) := by omega
+    simp only [pos₀, pos₁, evalGet, evalSeq hi, lower_safe, lower_ok,
+      BitVec.toNat_udiv, BitVec.toNat_umod]
+    exact ⟨⟨safeGet dv h₀, ⟨⟨safeSeq hi, by decide⟩, trivial⟩, first⟩,
+      safeGet dv h₁, ⟨⟨safeSeq hi, by decide⟩, trivial⟩, second⟩
+  refine ⟨⟨by simp [word, BitVec.ofNat_mul], ?_⟩, ?_, fun order => ⟨?_, encoded_ok ?_⟩⟩
+  · rw [size_signed, Int.toNat_natCast]
+    exact tailEq space dw dv out.2
+  · simp only [«def.encodeOrder», indices, safe, eval, lift2, element, true_and, and_true,
+      Int.toNat_natCast, twiceWord, size_signed]
     intro i hi
     have wi := signed_word (n := i) (by omega)
     have wi2 := signed_word (n := 2*i) (by omega)
     rw [wi2, Int.toNat_natCast]
-    refine ⟨⟨by omega, by omega⟩, ?_⟩
     intro j hj
     rw [signed_word (by omega), wi, Int.toNat_natCast, Int.toNat_natCast]
     omega
-  · intro order
-    simp only [indices, eval, lift2, element, Int.toNat_natCast, if_true, decide_eq_true_eq,
-      Bool.not_eq_true', beq_eq_false_iff_ne, twiceWord] at order
-    have ordered : Ordered ⟨dst,src⟩ encLen := by
-      intro i hi j hj
-      change i < src.size at hi
-      change j < i*2 at hj
-      rw [Nat.mul_comm] at hj
-      specialize order i hi
-      rw [signed_word (by omega), Int.toNat_natCast] at order
-      specialize order j hj
-      rw [signed_word (by omega), signed_word (by omega), Int.toNat_natCast, Int.toNat_natCast] at order
-      exact order
-    intro i hi
-    have h₀ : 2*i < dst.size := by omega
-    have h₁ : 2*i+1 < dst.size := by omega
-    have first := out.1 (2*i) (by omega) ordered
-    have second := out.1 (2*i+1) (by omega) ordered
-    simp only [Encodes, show 2*i/2 = i by omega, show 2*i%2 = 0 by omega, if_true] at first
-    simp only [Encodes, show (2*i+1)/2 = i by omega, if_neg (show (2*i+1)%2 ≠ 0 by omega)] at second
-    simp only [signed_word (n := i) (by omega), signed_word (n := 2*i) (by omega),
-      signed_word (n := 2*i+1) (by omega), evalGet, lower_safe, lower_ok,
-      BitVec.toNat_udiv, BitVec.toNat_umod]
-    exact ⟨⟨safeGet dv h₀, ⟨⟨safeGet srcRead hi, by decide⟩, trivial⟩, first⟩,
-      safeGet dv h₁, ⟨⟨safeGet srcRead hi, by decide⟩, trivial⟩, second⟩
+  · exact fun i h => srcRead i h
+  · simp only [«def.encodeOrder», indices, eval, lift2, element, Int.toNat_natCast, if_true,
+      decide_eq_true_eq, Bool.not_eq_true', beq_eq_false_iff_ne, twiceWord, size_signed] at order
+    intro i hi j hj
+    change i < src.size at hi
+    change j < i*2 at hj
+    rw [Nat.mul_comm] at hj
+    specialize order i hi
+    rw [signed_word (by omega), Int.toNat_natCast] at order
+    specialize order j hj
+    rw [signed_word (by omega), signed_word (by omega), Int.toNat_natCast, Int.toNat_natCast] at order
+    exact order

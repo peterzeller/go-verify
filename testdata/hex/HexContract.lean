@@ -26,6 +26,15 @@ theorem evalGet (w : World) (s : Buffer) (i : Nat) :
     eval (read w s (↑i)) = get w s i := by
   simp [Mem.read, eval, get]
 
+-- The source on entry as a sequence.
+theorem safeSeq {s : Buffer} {i : Nat} (h : i < s.size) :
+    safe (seqAt (BitVec.ofNat 8 0) (s.contents w) (↑i : Int)) := by
+  simp [seqAt, safe, h]
+
+theorem evalSeq {s : Buffer} {i : Nat} (h : i < s.size) :
+    eval (seqAt (BitVec.ofNat 8 0) (s.contents w) (↑i : Int)) = get w s i := by
+  simp [seqAt, eval, get, h]
+
 theorem tailEq (fit : n ≤ dst.size) (pw : Readable w dst) (pv : Readable v dst)
     (keep : ∀ i, n ≤ i → i < dst.size → v.heap (dst.at i) = w.heap (dst.at i)) :
     ∀ i, i < dst.size → (word i).toInt ≥ (word n).toInt →

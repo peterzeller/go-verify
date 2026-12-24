@@ -12,13 +12,13 @@ func assert1(s1 []int, s2 []int) {
     borrows read(s1)
     borrows read(s2)
     requires len(s1) <= len(s2)
-    requires forall i in indices(s1) { s1[i] == s2[i] }
+    requires forall i in 0..len(s1) { s1[i] == s2[i] }
 }
 
 func assert2(s2 []int, s1 []int) {
     borrows read(s2)
     borrows read(s1)
-    requires forall i in indices(s1) { i < len(s2) implies s1[i] == s2[i] }
+    requires forall i in 0..len(s1) { i < len(s2) implies s1[i] == s2[i] }
 }
 
 func assert(ok bool) {

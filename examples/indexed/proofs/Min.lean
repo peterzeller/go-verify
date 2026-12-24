@@ -10,10 +10,8 @@ theorem verified : TotalCorrect program := by
   case ensures3 =>
     go_mem_step
     refine (Classical.em _).elim Or.inl (fun h => Or.inr ?_)
-    have all : ∀ i, i < xs.size → x (Mem.dec (world.heap (xs.at i))) := Classical.not_not.mp h
+    have all : ∀ i, i < xs.size → x (Mem.dec (loop1_world.heap (xs.at i))) := Classical.not_not.mp h
     obtain ⟨j, hj, hv⟩ := loop1_inv3.2
-    have keep : (Mem.dec (loop1_world.heap (xs.at j)) : BitVec 64) = Mem.dec (world.heap (xs.at j)) := by
-      go_mem_value
-    rw [← hv, keep]
+    rw [← hv]
     exact all j (by omega)
   all_goals go_mem_close

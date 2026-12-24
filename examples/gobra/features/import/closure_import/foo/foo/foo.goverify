@@ -10,7 +10,7 @@ func (self S1) getx() (r int) {
     ensures r == self.x
 }
 
-pure p1_(x int) int {
+def p1_(x int) int {
     return x + 1
 }
 

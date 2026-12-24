@@ -1,8 +1,8 @@
 # Go 1.24.4 encoding/hex
 
 Start with [**hex.goverify**](../testdata/hex/hex.goverify). It contains
-the complete functional contracts. The pure functions `lower` and `digit`
-define the ASCII conversions. The predicates describe the output bytes,
+the complete functional contracts. The definitions `lower` and `digit`
+define the ASCII conversions. The others describe the output bytes,
 valid input, the first error, the untouched suffix and the order in which
 the two slices can overlap. The two `func` declarations at the end select
 the guarantees for each operation.
@@ -74,8 +74,8 @@ representable and bytes beyond the returned count stay unchanged. These
 safety guarantees allow arbitrary overlap.
 
 For the functional results, each source byte must still be intact when
-read. The predicates `encodeOrder` and `decodeOrder` use
-[`sameSlot`](goverify.md#locations-and-error-values) to require that the
+read. The definitions `encodeOrder` and `decodeOrder` compare
+[element addresses](goverify.md#equality) to require that the
 destination slots written before reading byte `k` miss its address.
 There are `2*k` such slots for encoding and `k/2` for decoding. Disjoint
 buffers suffice. The theorem `inPlace` proves that decoding with the same
@@ -106,7 +106,7 @@ prefix. Every recovered byte equals the corresponding original byte.
   definedness of the expressions inside its postconditions. The Lean proofs
   use an [independent arithmetic characterization](../testdata/hex/HexSpec.lean)
   to reason about loop prefixes and derive the round trip. They check
-  the two generated pure functions on all 256 bytes. The [auxiliary
+  the two generated definitions on all 256 bytes. The [auxiliary
   theorems](../testdata/hex/HexProgram.lean) also establish that the bodies
   need write permission only for the required destination prefix. The
   sidecar borrows the entire visible destination to compare its final

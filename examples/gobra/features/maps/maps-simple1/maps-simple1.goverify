@@ -72,7 +72,7 @@ func test20() {}
 
 func assert1(m map[int]int) {
     borrows read(m)
-    requires has(m, 3)
+    requires 3 in m
 }
 
 func assert(ok bool) {

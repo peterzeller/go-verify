@@ -213,7 +213,7 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 	}
 	logic := newLogic(v.source, v.binding, false)
 	locals := map[string]ir.Value{}
-	logic.locals = locals
+	logic.entry, logic.names = logic.names, locals
 	scope := guard.Ptr(guard.Ptr(v.info.Scopes[v.goFunction().Type]).Innermost(block.Lbrace))
 	for obj := range head.values {
 		if obj == nil || obj.Name() == "_" {
@@ -224,7 +224,6 @@ func (v *valueBuilder) loop(st ast.Stmt, block *ast.BlockStmt, post ast.Stmt, re
 			locals[obj.Name()] = v.view(obj, head)
 		}
 	}
-	logic.old = v.writable != nil
 	bodyEnv := head.clone()
 	statements := block.List
 	type rangeBinding struct {

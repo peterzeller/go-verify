@@ -16,9 +16,9 @@ Footprints are [explicit](goverify.md#function-contracts): a contract without `b
 
 Use `borrows write(name)` when the function writes through a pointer, updates a slice element or assigns to a map key. This grants read access too. The caller supplies full permission to the same locations. A nil pointer or nil map supplies no location. A dereference or map write must still prove that the argument is non-nil. The execution model keeps the permission ledger unchanged and carries the new contents to the postcondition.
 
-- In `requires`, all parameters denote their entry values. Place guards before any accesses that need them.
-- In `ensures`, the writable parameter denotes the final state. Other parameters still denote their entry values, except that a function writing through a pointer reads all pointers in the final state. Use `result` for a single unnamed result or the [contract result names](goverify.md#result-names).
-- In a write invariant or postcondition, `old(e)` evaluates `e` on entry. It cannot be nested or refer to any returned value. Use it to specify an update or a field that must stay unchanged.
+- A contract [reads memory as it is now](goverify.md#state): on entry in `requires`, at the return in `ensures` and at the loop head in an invariant. This applies to every pointer, slice and map, whether or not the function writes to it. Place guards before any accesses that need them.
+- In an invariant or postcondition, `old(e)` evaluates `e` on entry. It cannot be nested or refer to any returned value. Use it to specify an update or a field that must stay unchanged.
+- Use `result` for a single unnamed result or the [contract result names](goverify.md#result-names).
 - At most one slice or map parameter is writable. Several [pointers](#pointers) can be. Additional shared inputs are allowed when all shared parameters are slices of scalar elements, when they are pointers whose objects are equal or disjoint, or when they are [distinct opaque handles](external.md#opaque-state). Write through the borrowed name or a [local slice alias](#slice-regions-and-aliases). Pass a writable input to a writing helper by its borrowed name. A privately owned buffer may also be lent to a helper.
 
 When a writable receiver lends a nested resource for reading, the callee must preserve the resource descriptor for a non-nil receiver. For example, [`parser.pop`](../parser.goverify) can advance `p.at` while returning the same `p.toks` slice. Its caller can then keep using the borrowed slice.
@@ -223,7 +223,7 @@ func Push(xs []int, x int) []int {
     requires len(xs) < 1024
     ensures len(result) == len(xs) + 1
     ensures result[len(xs)] == x
-    ensures forall i in indices(xs) { result[i] == old(xs[i]) }
+    ensures forall i in 0..len(xs) { result[i] == old(xs[i]) }
     ensures len(xs) < cap(xs) implies cap(result) == cap(xs)
 }
 ```
@@ -243,7 +243,7 @@ The proof must work for any modeled growth policy. Avoid relying on doubling or 
 
 ## Maps
 
-Keys can be booleans, integers or strings. Values can be basic values or value structs. Use `m[k]` for lookup, `v, ok := m[k]` in Go for a presence test, and `has(m, k)` in a contract. A missing key yields the value type's zero value, including on a nil map. `len(m)` reads the current map and requires read access unless the map is nil. In a postcondition, `old(len(m))` uses the entry map. Writes require a non-nil map and full permission.
+Keys can be booleans, integers or strings. Values can be basic values or value structs. Use `m[k]` for lookup, `v, ok := m[k]` in Go for a presence test, and `k in m` in a contract. A missing key yields the value type's zero value, including on a nil map. `len(m)` reads the current map and requires read access unless the map is nil. In a postcondition, `old(len(m))` uses the entry map. Writes require a non-nil map and full permission.
 
 `Label` distinguishes a missing key from a present empty string. `Put` proves both membership and the stored value after assignment. `Count` verifies `m[key]++`, including the first increment for an absent key.
 
@@ -252,7 +252,7 @@ func Count(m map[string]uint64, key string) {
     requires m != nil
     borrows write(m)
     ensures m[key] == old(m[key]) + 1
-    ensures !old(has(m, key)) implies m[key] == 1
+    ensures !old(key in m) implies m[key] == 1
 }
 ```
 
@@ -277,13 +277,13 @@ Go and contract expressions use the same machine arithmetic. `int`, `uint` and `
 
 Strings are sequences of bytes, including invalid UTF-8. Indexes and two-index slices use byte offsets. `len` counts bytes. Concatenation requires the combined length to fit in a signed 64-bit integer.
 
-Floating-point values use Lean's `Float32` and `Float`. Complex numbers are pairs of the corresponding components. Supported operations include float arithmetic and comparisons, complex addition, subtraction and equality, and `complex`, `real` and `imag`. In a contract `sameBits(a, b)` compares the bit patterns of two matching floats or both components of two matching complex values. Ordinary `==` follows floating-point equality, so it is false for NaN and equates the two signed zeros.
+Floating-point values use Lean's `Float32` and `Float`. Complex numbers are pairs of the corresponding components. Supported operations include float arithmetic and comparisons, complex addition, subtraction and equality, and `complex`, `real` and `imag`. In a contract `math.Float64bits(a) == math.Float64bits(b)` compares bit patterns, with `math.Float32bits` for `float32`. Ordinary `==` follows floating-point equality, so it is false for NaN and equates the two signed zeros.
 
 Proofs rely on the interpretation of Lean's opaque float primitives and assume rounding at each operation. They do not establish equivalence to every Go compiler's fused arithmetic or NaN payload choices. Resource exhaustion, allocation failure and concurrent interference are outside the model.
 
 ### Error results
 
-A function can return the predeclared `error` type, including as one component of a result tuple. A return can supply `nil`, a package-local named integer implementing `error`, or a package variable of type `error` named in an explicit `assumes` clause. Contracts can compare an error result with `nil` using `==` or `!=`. A boxed zero integer is non-nil. The model records the type name and integer bit pattern, or the name of the assumed sentinel. The sentinel must remain stable, non-nil, comparable and distinct from other modeled errors. Use [`isError`](goverify.md#locations-and-error-values) to specify a sentinel or an exact integer payload. The CLI reports this assumption even when the proof checks. General interface inputs, dynamic dispatch, typed nil pointers, type assertions and comparisons between two errors remain unsupported. The native test worker supports nil checks. The generic `--differential` worker cannot serialize error results. The hex case study compares the generated programs with Go directly, including error payloads.
+A function can return the predeclared `error` type, including as one component of a result tuple. A return can supply `nil`, a package-local named integer implementing `error`, or a package variable of type `error` named in an explicit `assumes` clause. Contracts can compare an error result with `nil` using `==` or `!=`. A boxed zero integer is non-nil. The model records the type name and integer bit pattern, or the name of the assumed sentinel. The sentinel must remain stable, non-nil, comparable and distinct from other modeled errors. Compare with `err == ErrLength` for a sentinel and `err == InvalidByteError(c)` for an [exact payload](goverify.md#equality). The CLI reports this assumption even when the proof checks. General interface inputs, dynamic dispatch, typed nil pointers, type assertions and comparisons between two errors remain unsupported. The native test worker supports nil checks. The generic `--differential` worker cannot serialize error results. The hex case study compares the generated programs with Go directly, including error payloads.
 
 ## Multiple assignment
 
@@ -305,6 +305,6 @@ Destinations can mix locals, nested value fields, fields of a directly borrowed 
 
 Use a non-generic package function or method with named parameters. Match each [result type](goverify.md#result-names) in order. The body may contain local declarations, assignments, blocks, `if` with an optional initializer, `else`, indexed loops, slice ranges, unlabeled `break` and `continue`, direct calls, updates and returns. A bare return uses the current named results. Void functions can fall through. Integer updates include `++`, `--`, `+=`, `-=` and `*=`. Accesses must be safe even if their result is discarded.
 
-Use Go operator precedence and parentheses. The extra operator `implies` has lower precedence than logical OR. It guards its right operand, as in the `Count` example. Repeated `requires` or `ensures` clauses are short-circuit conjunctions in source order. The proof covers defined preconditions, safe termination when they hold, and defined, true postconditions. The operations `old`, `has` and `sameBits` exist only in contracts.
+Use Go operator precedence and parentheses. The extra operator `implies` has lower precedence than logical OR. It guards its right operand, as in the `Count` example. Repeated `requires` or `ensures` clauses are short-circuit conjunctions in source order. The proof covers defined preconditions, safe termination when they hold, and defined, true postconditions. Contracts add [a few operations](goverify.md#expressions-and-types) such as `old`, `in` and quantifiers.
 
-Loops, calls and logical predicates can be combined with these types. [MoveAll](../examples/values/proofs/MoveAll.lean) writes a field through a slice index in a range loop. [FirstPoint](../examples/values/proofs/FirstPoint.lean) returns early and quantifies over predicates on points. [MoveTwice](../examples/values/proofs/MoveTwice.lean) uses two calls to a writing helper. See [loop invariants](goverify.md#loops) and [helper rules](goverify.md#helpers).
+Loops, calls and definitions can be combined with these types. [MoveAll](../examples/values/proofs/MoveAll.lean) writes a field through a slice index in a range loop. [FirstPoint](../examples/values/proofs/FirstPoint.lean) returns early and quantifies over predicates on points. [MoveTwice](../examples/values/proofs/MoveTwice.lean) uses two calls to a writing helper. See [loop invariants](goverify.md#loops) and [helper rules](goverify.md#helpers).

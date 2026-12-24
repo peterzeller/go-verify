@@ -93,17 +93,18 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 | [Swap and Mark](examples/flow/proofs) | Swap pointer fields and resolve overlapping writes to a slice in Go order |
 | [PrefixLength](examples/external) | Prove two bounds using a conditional contract for `strings.HasPrefix` |
 | [Min with a helper](examples/helper) | A conditional caller and a separately verified scalar helper |
-| [Higher-order First](examples/higher) | Inheritance of any predicate true of every entry value |
+| [Higher-order First](examples/higher) | Inheritance of any property that holds for every entry value |
 | [Next](examples/overflow) | Signed wraparound and explicit conversion to mathematical integers |
 | [Move, MoveCopy and NewPoint](examples/values/example.go) | Update a caller's field through a pointer, update just a local copy, and initialize a struct |
 | [MoveAll](examples/values/proofs/MoveAll.lean) | In-place field updates in a slice range loop with a quantified invariant |
-| [FirstPoint](examples/values/proofs/FirstPoint.lean) | An early loop return and a predicate quantified over structs |
+| [FirstPoint](examples/values/proofs/FirstPoint.lean) | An early loop return and a property quantified over structs |
 | [Cursor.Take](examples/methods/proofs/Cursor.Take.lean) | Call a value method, read a nested slice and update the caller’s position through a pointer receiver |
 | [Table.Current and Bookmark.Current](examples/methods/example.goverify) | Read a nested map and a nullable pointer under distinct method contracts |
 | [MoveTwice](examples/values/proofs/MoveTwice.lean) | Two calls to the same writable helper with the updated state passed between them |
 | [Head, Tail and Replace](examples/values/example.goverify) | Read a typed slice, reslice it and update a backing element while returning the previous value |
 | [Overlap, WriteThrough and AppendInPlace](examples/aliases/aliases.go) | [Borrow a region](examples/aliases/aliases.goverify), observe a write through an overlapping view and lend one spare slot to append |
 | [Swap, Order, Counter and Boxed](examples/pointers/example.go) | Exchange values through pointers that may be equal, allocate objects, take the address of a local variable and call a pointer method on it |
+| [Swap, Put, Append and Count](examples/contents/contents.goverify) | Describe the [contents](docs/goverify.md#contents) of a slice or map as a sequence, multiset, set or dict, and pass a function to a definition |
 | [Zeros, Pair and Singleton](examples/allocation/buffer.go) | Allocate zeroed slices, write a local element, reuse reserved capacity and append to nil |
 | [Push and Collect](examples/allocation/buffer.goverify) | Preserve the input prefix across either growth path and prove a range loop builds an equal slice |
 | [Collect and Pair](examples/ownership/ownership.go) | Grow a privately owned struct field through a helper and move it into a local |
@@ -203,7 +204,7 @@ func MoveAll(points []Point, delta int32) {
 }
 ```
 
-Its [contract](examples/values/example.goverify) uses `forall i in indices(points)` to compare each final point with its entry value. See [the proof walkthrough](docs/implementation.md#follow-a-write-through-a-loop) and [current limits](docs/values.md).
+Its [contract](examples/values/example.goverify) uses `forall i in 0..len(points)` to compare each final point with its entry value. See [the proof walkthrough](docs/implementation.md#follow-a-write-through-a-loop) and [current limits](docs/values.md).
 
 ## Write a contract and proof
 

@@ -5,5 +5,5 @@ package main
 func test(l *List) {
     borrows write(l)
     requires l != nil
-    ensures l.val == old(l).val
+    ensures l.val == old(l.val)
 }

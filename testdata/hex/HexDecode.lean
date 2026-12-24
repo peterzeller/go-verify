@@ -127,7 +127,7 @@ theorem decode_run (w : World) (a : Args) (o : Calls)
       refine ⟨⟨⟨pOK, hiOK⟩, trivial⟩, ?_, ?_⟩
       · intro invalid
         have h : (eval (lookup reverseTable p)).toNat > 15 := of_decide_eq_true invalid
-        refine ⟨⟨⟨pOK, trivial⟩, trivial⟩, complete prev bound (err := some (.invalid p)) (by simp) ?_⟩
+        refine ⟨⟨pOK, trivial⟩, complete prev bound (err := some (.invalid p)) (by simp) ?_⟩
         intro order
         unfold Stop
         rw [← oldP order]
@@ -157,14 +157,14 @@ end HexProof
 open HexProof GV GV.Mem
 
 theorem digit_ok (x : Byte) :
-    (eval («pure.digit» x)).toNat = digit x := by
+    (eval («def.digit» x)).toNat = digit x := by
   have t : ∀ i : Fin 256,
-      (eval («pure.digit» (BitVec.ofNat 8 i.val))).toNat = digit (BitVec.ofNat 8 i.val) := by
+      (eval («def.digit» (BitVec.ofNat 8 i.val))).toNat = digit (BitVec.ofNat 8 i.val) := by
     decide +kernel
   simpa using t x.toFin
 
-theorem digit_safe (x : Byte) : safe («pure.digit» x) := by
-  simp [«pure.digit», safe, safe_both]
+theorem digit_safe (x : Byte) : safe («def.digit» x) := by
+  simp [«def.digit», safe, safe_both]
 
 theorem verified : TotalCorrect program := by
   rintro w ⟨dst,src,⟨⟩⟩ o valid loan _
@@ -198,25 +198,93 @@ theorem verified : TotalCorrect program := by
   have nw := signed_word (n := n) (by omega)
   have sw := signed_word (n := src.size/2) (by omega)
   have fits : n ≤ dst.size := by omega
-  refine ⟨⟨⟨⟨?_, by decide, ?_⟩, ?_⟩, tailEq fits dw dv post.1.2⟩, ?_, ?_⟩
+  have prefix_ok (order : Ordered ⟨dst,src⟩ decLen) :
+      claim («def.decodedPrefix» v dst (src.contents w) (word n)) := by
+    simp only [«def.decodedPrefix», «def.decodedPair», claimBind, claimIndices, claimPure, claim_both,
+      safe, eval, true_and, beq_iff_eq, decide_eq_true_eq, twiceWord, addWord, digit_safe, digit_ok,
+      lift2, Int.ofNat_eq_coe]
+    rw [nw, Int.toNat_natCast]
+    intro i hi
+    have p : 2*i < src.size := by omega
+    have q : 2*i+1 < src.size := by omega
+    obtain ⟨hp, hq, value⟩ : Decodes w src i (get v dst i) := post.1.1 i hi order
+    simp only [signed_word (n := i) (by omega), signed_word (n := 2*i) (by omega),
+      signed_word (n := 2*i+1) (by omega), evalGet, evalSeq p, evalSeq q]
+    refine ⟨safeSeq p, safeSeq q, safeGet dv (by omega), ⟨?_, ?_⟩, ?_⟩
+    · exact_mod_cast hp
+    · exact_mod_cast hq
+    · apply BitVec.eq_of_toNat_eq
+      simp only [BitVec.toNat_add, BitVec.toNat_mul, digit_ok, BitVec.toNat_ofNat, Nat.reducePow,
+        Nat.reduceMod]
+      omega
+  have stopped_ok (stop : Stop w src n err) :
+      claim («def.stopped» (src.contents w) (word (2*n)) (packError err)) := by
+    obtain ⟨bound, stop⟩ := stop
+    have idx := signed_word (n := 2*n) (by omega)
+    simp only [«def.stopped», claimBind, claimImpl, claimPure, claim_both,
+      safe, eval, true_and, and_true, beq_iff_eq, decide_eq_true_eq, addWord, digit_safe, digit_ok,
+      lift2, Int.ofNat_eq_coe, Slice.length_contents, idx, show (16#8).toNat = 16 by rfl]
+    constructor
+    · intro same
+      rw [if_pos (by omega)] at stop
+      rw [stop]
+      rfl
+    intro lt
+    have p : 2*n < src.size := by omega
+    have next := signed_word (n := 2*n+1) (by omega)
+    simp only [next, evalSeq p]
+    rw [if_neg (Nat.ne_of_lt p)] at stop
+    refine ⟨⟨safeSeq p, fun bad => ⟨safeSeq p, ?_⟩⟩, safeSeq p, fun good => ?_⟩
+    · rw [if_pos (by omega)] at stop
+      rw [stop]
+      rfl
+    rw [if_neg (by omega)] at stop
+    constructor
+    · intro last
+      rw [if_pos (by omega)] at stop
+      rw [stop]
+      rfl
+    intro more
+    have q : 2*n+1 < src.size := by omega
+    rw [if_neg (Nat.ne_of_lt q)] at stop
+    simp only [evalSeq q]
+    refine ⟨⟨safeSeq q, ?_⟩, safeSeq q, ?_⟩
+    · exact_mod_cast stop.1
+    · rw [stop.2]
+      rfl
+  have valid_safe : safe («def.validHex» (src.contents w)) := by
+    simp only [«def.validHex», safe_both, safe, eval, items, digit_safe]
+    exact ⟨by decide, fun _ => by simp⟩
+  have valid_ok (ok : eval («def.validHex» (src.contents w)) = true) : ValidHex w src := by
+    simp only [«def.validHex», items, eval_both, Bool.and_eq_true, eval, beq_iff_eq, Int.ofNat_eq_coe,
+      Slice.length_contents, if_true, decide_eq_true_eq, digit_ok] at ok
+    refine ⟨?_, fun i hi => ?_⟩
+    · have h : Int.tmod ↑src.size 2 = 0 := ok.1
+      rw [Int.tmod_eq_emod_of_nonneg (by omega)] at h
+      omega
+    · have h := ok.2 i hi
+      have at_i : (src.contents w).getD i 0#8 = get w src i := by simp [HexProof.get, hi]
+      rw [at_i] at h
+      change (↑(digit (get w src i)) : Int) < 16 at h
+      omega
+  refine ⟨⟨⟨⟨?_, by decide, ?_⟩, ?_⟩, tailEq fits dw dv post.1.2⟩, ?_, fun order => ?_⟩
   · rw [nw]; change (0 : Int) ≤ ↑n; omega
   · rw [nw, sw]; omega
   · cases err with
     | none => exact fun _ => ⟨by decide, congrArg word (success rfl)⟩
     | some e => cases e <;> simp [packError]
-  · simp only [indices, safe, eval, element, true_and, and_true, Int.toNat_natCast,
-      Int.natCast_nonneg, Nat.le_refl]
+  · simp only [«def.decodeOrder», indices, safe, eval, element, true_and, and_true, Int.toNat_natCast,
+      size_signed, lift2]
     intro i hi
     have wi := signed_word (n := i) (by omega)
     rw [halfIndex (by omega), signed_word (by omega), Int.toNat_natCast]
-    refine ⟨by decide, ⟨by omega, by omega⟩, ?_⟩
+    refine ⟨by decide, ?_⟩
     intro j hj
     rw [signed_word (by omega), wi, Int.toNat_natCast, Int.toNat_natCast]
     omega
-  · intro order
-    simp only [indices, eval, element, Int.toNat_natCast, if_true, decide_eq_true_eq,
-      Bool.not_eq_true', beq_eq_false_iff_ne] at order
-    have ordered : Ordered ⟨dst,src⟩ decLen := by
+  · have ordered : Ordered ⟨dst,src⟩ decLen := by
+      simp only [«def.decodeOrder», indices, eval, element, Int.toNat_natCast, if_true, decide_eq_true_eq,
+        Bool.not_eq_true', beq_eq_false_iff_ne, size_signed, lift2] at order
       intro i hi j hj
       change i < src.size at hi
       change j < i/2 at hj
@@ -226,79 +294,6 @@ theorem verified : TotalCorrect program := by
       rw [signed_word (by omega), signed_word (by omega), Int.toNat_natCast, Int.toNat_natCast] at order
       exact order
     obtain ⟨stop, validInput⟩ := post.2.2.2 ordered
-    change Stop w src n err at stop
-    refine ⟨⟨?_, ?_⟩, ?_, ?_⟩
-    · rw [nw, Int.toNat_natCast]
-      refine ⟨⟨by omega, fits⟩, ?_⟩
-      intro i hi
-      have p : 2*i < src.size := by omega
-      have q : 2*i+1 < src.size := by omega
-      have pair : Decodes w src i (get v dst i) := post.1.1 i hi ordered
-      obtain ⟨hp, hq, value⟩ := pair
-      simp only [signed_word (n := i) (by omega), signed_word (n := 2*i) (by omega),
-        signed_word (n := 2*i+1) (by omega), evalGet, Int.ofNat_lt]
-      refine ⟨⟨⟨safeGet srcRead p, ?_⟩, safeGet srcRead q, ?_⟩,
-        safeGet dv (by omega), ⟨safeGet srcRead p, safeGet srcRead q⟩, ?_⟩
-      · exact_mod_cast hp
-      · exact_mod_cast hq
-      · apply BitVec.eq_of_toNat_eq
-        simp only [BitVec.toNat_add, BitVec.toNat_mul, digit_ok, BitVec.toNat_ofNat, Nat.reducePow,
-          Nat.reduceMod]
-        omega
-    · obtain ⟨bound, stop⟩ := stop
-      have idx := signed_word (n := 2*n) (by omega)
-      constructor
-      · intro same
-        have eq : 2*n = src.size := by
-          have h := congrArg BitVec.toInt same
-          rw [idx, size_signed] at h
-          omega
-        simp only [eq, if_true] at stop
-        rw [stop]
-        rfl
-      intro lt
-      rw [idx] at lt
-      have p : 2*n < src.size := by omega
-      have next := signed_word (n := 2*n+1) (by omega)
-      simp only [idx, next, evalGet, show (16#8).toNat = 16 by rfl]
-      rw [if_neg (Nat.ne_of_lt p)] at stop
-      refine ⟨⟨safeGet srcRead p, fun bad => ⟨safeGet srcRead p, ?_⟩⟩,
-        safeGet srcRead p, fun good => ?_⟩
-      · rw [if_pos (by omega)] at stop
-        rw [stop]
-        rfl
-      rw [if_neg (by omega)] at stop
-      constructor
-      · intro last
-        have eq : 2*n+1 = src.size := by
-          have h := congrArg BitVec.toInt last
-          rw [next, size_signed] at h
-          omega
-        rw [if_pos eq] at stop
-        rw [stop]
-        rfl
-      intro more
-      have q : 2*n+1 < src.size := by omega
-      rw [if_neg (Nat.ne_of_lt q)] at stop
-      refine ⟨⟨safeGet srcRead q, ?_⟩, safeGet srcRead q, ?_⟩
-      · exact_mod_cast stop.1
-      · rw [stop.2]
-        rfl
-    · simp [safe_both, safe, eval, elements, digit_safe]
-      exact fun _ => srcRead
-    · intro ok
-      simp only [eval_both, Bool.and_eq_true, eval, remWord, beq_iff_eq,
-        elements, Int.toNat_natCast, if_true, decide_eq_true_eq, digit_ok] at ok
-      have even : src.size % 2 = 0 := by
-        have h := congrArg BitVec.toInt ok.1
-        rw [signed_word (by omega)] at h
-        change (↑(src.size%2) : Int) = 0 at h
-        omega
-      have validHex : ValidHex w src := by
-        refine ⟨even, fun i hi => ?_⟩
-        have h := ok.2 i hi
-        change (↑(digit (get w src i)) : Int) < 16 at h
-        omega
-      have h : (n,err) = (src.size/2, none) := validInput validHex
-      obtain ⟨rfl,rfl⟩ := Prod.mk.inj h
-      exact ⟨⟨by decide, rfl⟩, rfl⟩
+    refine ⟨⟨⟨srcRead, prefix_ok ordered⟩, srcRead, stopped_ok stop⟩, ⟨srcRead, valid_safe⟩, fun ok => ?_⟩
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (validInput (valid_ok ok))
+    exact ⟨⟨by decide, rfl⟩, rfl⟩

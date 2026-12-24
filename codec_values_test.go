@@ -46,7 +46,7 @@ func Alias(dst, src []byte) byte {
     borrows write(dst)
     borrows read(src)
     requires len(dst) > 0 && len(src) > 0
-    ensures result == src[0]
+    ensures result == old(src[0])
 }
 `)
 	s := load(dir, "")

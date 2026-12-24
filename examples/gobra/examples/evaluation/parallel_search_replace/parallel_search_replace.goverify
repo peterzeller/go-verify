@@ -35,7 +35,7 @@ package pkg
 
 func SearchReplace(s []int, x int, y int) {
     borrows write(s)
-    ensures forall i in indices(s) { ((old(s[i]) == x) implies s[i] == y) && (!(old(s[i]) == x) implies s[i] == old(s[i])) }
+    ensures forall i in 0..len(s) { ((old(s[i]) == x) implies s[i] == y) && (!(old(s[i]) == x) implies s[i] == old(s[i])) }
     loop 1 {
         invariant true
         decreases integer(workers) - i

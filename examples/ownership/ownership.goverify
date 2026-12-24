@@ -6,17 +6,17 @@ func Push(xs []int, x int) []int {
     ensures len(result) == len(xs) + 1
     ensures result[len(xs)] == x
     ensures len(xs) < cap(xs) implies cap(result) == cap(xs)
-    ensures forall i in indices(xs) { result[i] == old(xs[i]) }
+    ensures forall i in 0..len(xs) { result[i] == old(xs[i]) }
 }
 
 func Collect(xs []int) []int {
     borrows read(xs)
     requires len(xs) <= 1024
     ensures len(result) == len(xs)
-    ensures forall i in indices(xs) { result[i] == xs[i] }
+    ensures forall i in 0..len(xs) { result[i] == xs[i] }
     loop 1 {
         invariant len(b.Items) == completed
-        invariant forall i in indices(b.Items) { b.Items[i] == xs[i] }
+        invariant forall i in 0..len(b.Items) { b.Items[i] == xs[i] }
     }
 }
 
