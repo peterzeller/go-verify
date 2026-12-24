@@ -6,7 +6,6 @@ import (
 	"go/types"
 
 	"github.com/peterzeller/go-verify/internal/guard"
-	"github.com/peterzeller/go-verify/internal/ir"
 )
 
 // A function without a written contract gets the default specification:
@@ -22,35 +21,6 @@ func (s *source) safetyContract(fn *ast.FuncDecl, sig *types.Signature) *declara
 		checkDataType(p.Type(), d.name.pos, true)
 	}
 	return d
-}
-
-// Resolve each field with Go's visibility rules. The Lean backend only
-// receives typed positions and never needs to interpret selector text.
-func (s *source) resolveBorrow(sig *types.Signature, path borrowPath, pos token.Position) ir.Borrow {
-	params := sig.Params()
-	for i := 0; i < params.Len(); i++ {
-		p := params.At(i)
-		if p.Name() != path.root {
-			continue
-		}
-		out := ir.Borrow{Param: i, Write: path.write}
-		t := p.Type()
-		for _, name := range path.fields {
-			obj, idx, _ := types.LookupFieldOrMethod(t, false, s.pkg, name)
-			field, ok := obj.(*types.Var)
-			if !ok || !field.IsField() || len(idx) != 1 {
-				fail(invalid, pos, "invalid field in borrow %s", path)
-			}
-			out.Fields = append(out.Fields, idx[0])
-			t = field.Type()
-		}
-		switch t.Underlying().(type) {
-		case *types.Pointer, *types.Map, *types.Slice:
-			return out
-		}
-	}
-	fail(invalid, pos, "invalid container borrow %s", path)
-	return ir.Borrow{}
 }
 
 func fieldBase(x ast.Expr) ast.Expr {

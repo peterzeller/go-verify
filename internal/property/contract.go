@@ -232,9 +232,8 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 			return index(e(x.X), invoke("gvPosition", e(x.Index), invoke("len", e(x.X))))
 		}
 		return index(e(x.X), e(x.Index))
-	case ir.RegionCheck:
-		view := ir.Value{Type: x.View.X.Type, Node: x.View}
-		return invoke("gvRegion", g, e(view), id(strconv.FormatBool(x.Write)))
+	case ir.Permission:
+		return a.permission(x)
 	case ir.Reslice:
 		z := &ast.SliceExpr{X: e(x.X), Low: e(x.Low)}
 		if x.High != nil {
@@ -286,6 +285,42 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 	panic(guard.Problem(fmt.Sprintf("unexpected contract node %T", v.Node)))
 }
 
+// permission claims the locations of a reference. The worker checks that
+// claims of one state don't overlap and that nothing else changes.
+func (a *Adapter) permission(p ir.Permission) ast.Expr {
+	x := a.expression(p.X)
+	args := []ast.Expr{id("gv"), id(strconv.FormatBool(p.Write)), x}
+	bound := func(v *ir.Value, limit string) ast.Expr {
+		b := a.expression(*v)
+		if ir.IsInteger(v.Type) {
+			return invoke("gvPosition", b, invoke(limit, x))
+		}
+		return b
+	}
+	switch p.X.Type.Underlying().(type) {
+	case *types.Pointer:
+		field := -1
+		if p.Field != nil {
+			field = *p.Field
+		}
+		return invoke("gvClaimObject", append(args, num(field))...)
+	case *types.Map:
+		return invoke("gvClaimMap", args...)
+	}
+	if p.Element != nil {
+		return invoke("gvClaimElement", append(args, bound(p.Element, "len"))...)
+	}
+	view := &ast.SliceExpr{X: x}
+	if p.Low != nil {
+		view.Low = bound(p.Low, "cap")
+	}
+	if p.High != nil {
+		view.High = bound(p.High, "cap")
+	}
+	args[2] = view
+	return invoke("gvClaimSlice", args...)
+}
+
 func (a *Adapter) Test(name string) *ast.FuncDecl {
 	a.Skipped = nil
 	a.Implications = nil
@@ -312,18 +347,17 @@ func (a *Adapter) Test(name string) *ast.FuncDecl {
 		check := predicate(body, param("gv", &ast.StarExpr{X: id("gvTrace")}), param("inputs", &ast.ArrayType{Elt: id("any")}), param("final", &ast.ArrayType{Elt: id("any")}), param("out", id("any")))
 		checks.Elts = append(checks.Elts, &ast.CompositeLit{Elts: []ast.Expr{num(i), id(strconv.FormatBool(c.Pre)), check}})
 	}
-	visible := false
-	for _, access := range a.Contract.Borrows {
-		if access.Write && access.View == nil {
-			visible = true
+	written := &ast.CompositeLit{Type: &ast.ArrayType{Elt: id("int")}}
+	for i := range params.Len() {
+		if a.Contract.WritesInput(i) {
+			written.Elts = append(written.Elts, num(i))
 		}
 	}
-	write := &ast.CompositeLit{Type: id("gvWrite"), Elts: []ast.Expr{num(a.Contract.WriteParam()), id(strconv.FormatBool(visible))}}
 	var target ast.Expr = id(name)
 	if method := a.Contract.Method; method != nil {
 		target = &ast.SelectorExpr{X: &ast.ParenExpr{X: a.goType(guard.Var(params, 0).Type())}, Sel: id(method.Name())}
 	}
-	run := invoke("gvRun", target, names, write, checks)
+	run := invoke("gvRun", target, names, written, checks)
 	return &ast.FuncDecl{Name: id("TestGoVerifyProperties"), Type: signature(nil, param("_", &ast.StarExpr{X: &ast.SelectorExpr{X: id("testing"), Sel: id("T")}})), Body: &ast.BlockStmt{List: append(a.fieldAccessors(), &ast.ExprStmt{X: run})}}
 }
 

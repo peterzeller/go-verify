@@ -247,7 +247,6 @@ func (s *source) resolveExternal(sf *specFile, decl externalDecl) (string, *type
 	s.bindContract(b, d.name.pos)
 	contract := s.signature(b)
 	contract.Extern = true
-	s.attachContract(b, contract)
 	return key, fn, contract
 }
 
@@ -329,103 +328,9 @@ func (x *externalScope) opaqueInputs(sig *types.Signature) []opaqueInput {
 	return inputs
 }
 
-// A write may coexist with a read-only opaque handle of a different
-// nominal type. No concrete mutable substructure is visible through it.
-// sharedWrites returns the parameters whose contents a contract must read
-// in a definite state, because the function writes through another one.
-func (b *binding) sharedWrites() map[int]bool {
-	params := b.sig.Params()
-	shared, slices := 0, true
-	for p := range params.Variables() {
-		if hasResource(p.Type()) {
-			shared++
-			slice, ok := p.Type().Underlying().(*types.Slice)
-			slices = slices && ok && scalar(slice.Elem())
-		}
-	}
-	if b.d.write == "" || shared < 2 || slices || b.distinctHandles() {
-		return nil
-	}
-	out := map[int]bool{}
-	for i := 0; i < params.Len(); i++ {
-		if p := params.At(i); hasResource(p.Type()) && p.Name() != b.d.write {
-			out[i] = true
-		}
-	}
-	return out
-}
-
-// checkOverlap rejects written parameters that may lie inside the memory of
-// another one. The heap model gives each variable an object of its own: two
-// pointers are equal or refer to disjoint variables. Go also has pointers to
-// a field or an element, which a caller outside the model could pass.
-func (b *binding) checkOverlap(p *ir.Contract) {
-	params := b.sig.Params()
-	// contents collects the types stored in the memory below a type.
-	var contents func(t types.Type, stored bool, out *[]types.Type)
-	contents = func(t types.Type, stored bool, out *[]types.Type) {
-		guard.Depth()
-		if stored {
-			*out = append(*out, t)
-		}
-		switch u := t.Underlying().(type) {
-		case *types.Struct:
-			for f := range u.Fields() {
-				contents(f.Type(), stored, out)
-			}
-		case *types.Pointer:
-			contents(u.Elem(), true, out)
-		case *types.Slice:
-			contents(u.Elem(), true, out)
-		case *types.Map:
-			contents(u.Elem(), true, out)
-		}
-	}
-	for i := 0; i < params.Len(); i++ {
-		for j := i + 1; j < params.Len(); j++ {
-			x, y := params.At(i), params.At(j)
-			if !hasResource(x.Type()) || !hasResource(y.Type()) {
-				continue
-			}
-			a, okA := x.Type().Underlying().(*types.Pointer)
-			c, okC := y.Type().Underlying().(*types.Pointer)
-			if okA && okC && types.Identical(a.Elem().Underlying(), c.Elem().Underlying()) && !hasResource(a.Elem()) {
-				continue // the same variable or disjoint ones
-			}
-			var below, other []types.Type
-			contents(x.Type(), false, &below)
-			contents(y.Type(), false, &other)
-			for _, s := range below {
-				for _, t := range other {
-					if types.Identical(s.Underlying(), t.Underlying()) {
-						fail(unsupported, b.d.name.pos, "written memory of %s and %s may overlap, as both contain %s", x.Name(), y.Name(), s)
-					}
-				}
-			}
-		}
-	}
-}
-
-func (b *binding) distinctHandles() bool {
-	seen := map[*types.Pointer]bool{}
-	params := b.sig.Params()
-	for i := 0; i < params.Len(); i++ {
-		p := params.At(i)
-		if !hasResource(p.Type()) {
-			continue
-		}
-		model := b.spec.imports.model(guard.Var(b.concrete.Params(), i).Type())
-		if model == nil || seen[model] {
-			return false
-		}
-		seen[model] = true
-	}
-	return true
-}
-
-func (v *valueBuilder) opaqueInput(e ast.Expr, env *valueEnv) ir.Value {
+func (v *valueBuilder) opaqueInput(e ast.Expr) ir.Value {
 	if id, ok := ast.Unparen(e).(*ast.Ident); ok {
-		if val, ok := env.values[v.info.ObjectOf(id)]; ok && val.Type == v.spec.imports.model(v.info.TypeOf(id)) {
+		if val, ok := v.variable(v.info.ObjectOf(id)); ok && val.Type == v.spec.imports.model(v.info.TypeOf(id)) {
 			return val
 		}
 	}

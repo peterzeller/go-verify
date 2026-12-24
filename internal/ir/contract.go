@@ -97,6 +97,15 @@ func IsInteger(t types.Type) bool {
 	return ok && st.NumFields() == 1 && st.Field(0).Name() == "$integer"
 }
 
+// Assertion is the type of a formula that contains permissions. A bool can
+// be used as an assertion, but not the other way round.
+func Assertion() types.Type { return reserved("assertion", types.Typ[types.Bool]) }
+
+func IsAssertion(t types.Type) bool {
+	st, ok := t.(*types.Struct)
+	return ok && st.NumFields() == 1 && st.Field(0).Name() == "$assertion"
+}
+
 // TypeString spells a contract type for diagnostics.
 func TypeString(t types.Type) string {
 	if t == nil {
@@ -104,6 +113,9 @@ func TypeString(t types.Type) string {
 	}
 	if IsInteger(t) {
 		return "integer"
+	}
+	if IsAssertion(t) {
+		return "assertion"
 	}
 	if c, ok := ContentsOf(t); ok {
 		if c.Kind == Dict {
@@ -152,6 +164,17 @@ type (
 	}
 	Choice struct{ Test, Yes, No Value }
 )
+
+// Permission is the right to read or write what the reference X covers: the
+// object of a pointer or its Field, the elements of a slice from Low to
+// High, one Element, or all entries of a map.
+type Permission struct {
+	Write     bool
+	X         Value
+	Field     *int
+	Element   *Value
+	Low, High *Value
+}
 
 // SameElement compares the addresses of A[I] and B[J].
 type SameElement struct{ A, I, B, J Value }
@@ -204,7 +227,6 @@ type MathBinary struct {
 	X, Y Value
 }
 type Number struct{ N constant.Value }
-type Frame struct{ Entry, Current Value }
 
 func (Old) valueNode()           {}
 func (Bound) valueNode()         {}
@@ -226,7 +248,7 @@ func (ContentsWith) valueNode()  {}
 func (Mathematical) valueNode()  {}
 func (MathBinary) valueNode()    {}
 func (Number) valueNode()        {}
-func (Frame) valueNode()         {}
+func (Permission) valueNode()    {}
 
 // Operands lists the direct subexpressions of a contract expression.
 func Operands(v Value) []Value {
@@ -247,6 +269,8 @@ func Operands(v Value) []Value {
 		return append([]Value{x.Fn}, x.Args...)
 	case Choice:
 		return []Value{x.Test, x.Yes, x.No}
+	case Permission:
+		return opt([]Value{x.X}, x.Element, x.Low, x.High)
 	case SameElement:
 		return []Value{x.A, x.I, x.B, x.J}
 	case Quantifier:
@@ -289,8 +313,6 @@ func Operands(v Value) []Value {
 		return x.Args
 	case Deref:
 		return []Value{x.Root}
-	case Rebase:
-		return []Value{x.View}
 	}
 	return nil
 }
@@ -329,6 +351,24 @@ func readsMemory(v Value) bool {
 		return x.Def.Reads
 	}
 	return false
+}
+
+// HasPermission reports whether a formula names a permission.
+func HasPermission(v Value) bool { return hasPermission(v, func(Permission) bool { return true }) }
+
+// MayWrite reports whether a formula names a write permission.
+func MayWrite(v Value) bool { return hasPermission(v, func(p Permission) bool { return p.Write }) }
+
+func hasPermission(v Value, match func(Permission) bool) bool {
+	return Contains(v, func(v Value) bool {
+		switch x := v.Node.(type) {
+		case Permission:
+			return match(x)
+		case FunctionOf:
+			return hasPermission(x.Def.Body, match)
+		}
+		return false
+	})
 }
 
 // DependsOnMemory reports whether the value of a contract expression can

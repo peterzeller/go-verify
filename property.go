@@ -52,31 +52,19 @@ func (s *source) adapter(b *binding) *property.Adapter {
 		fail(unsupported, b.d.name.pos, "native property testing cannot construct opaque inputs")
 	}
 	a := &property.Adapter{Contract: s.signature(b), Package: s.pkg}
-	writes := 0
-	for _, access := range a.Contract.Borrows {
-		if access.Write && access.View == nil {
-			writes++
-		}
-	}
-	if writes > 1 {
-		fail(unsupported, b.d.name.pos, "native property testing supports one written parameter")
-	}
-	add := func(pre bool, clauses []*expr, text []string) {
+	add := func(pre bool, list clauseList) {
 		l := newLogic(s, b, !pre)
-		for i, x := range clauses {
-			v := l.formula(x)
-			a.Clauses = append(a.Clauses, property.Clause{Position: guard.Ptr(x).pos, Text: strings.Join(strings.Fields(guard.At(text, i)), " "), Pre: pre, Value: v})
+		for i, x := range list.exprs {
+			a.Clauses = append(a.Clauses, property.Clause{Position: guard.Ptr(x).pos, Text: oneLine(guard.At(list.text, i)), Pre: pre, Value: l.assertion(x)})
 		}
 	}
-	add(true, b.d.requires, b.d.input)
-	b.d.eachRegion(a.Contract, func(path borrowPath, check ir.Value) {
-		a.Clauses = append(a.Clauses, property.Clause{Position: guard.Ptr(path.view).pos, Text: "borrows " + path.mode() + "(" + path.String() + ")", Pre: true, Value: check})
-	})
+	add(true, b.d.requires)
+	add(true, b.d.borrows)
 	a.Contract.Pre = boolLiteral(true)
 	for _, c := range a.Clauses {
 		a.Contract.Pre = conjoin(a.Contract.Pre, c.Value)
 	}
-	add(false, b.d.ensures, b.d.output)
+	add(false, b.d.ensures)
 	return a
 }
 

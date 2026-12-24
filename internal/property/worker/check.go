@@ -28,10 +28,17 @@ type gvClause struct {
 	pre   bool
 	check gvCheck
 }
-type gvRegionSpan struct{ remaining, length int }
+
+// A gvCell names a location that is passed to the target: a field of an
+// object, a slice element or a whole map.
+type gvCell struct {
+	at    any
+	field int
+}
 
 type gvTrace struct {
-	writes    []gvRegionSpan
+	reads     map[gvCell]bool // claimed in the current state
+	writes    map[gvCell]bool
 	detail    string
 	triggered []int
 }
@@ -43,27 +50,78 @@ func gvRequireTrace(t *gvTrace) *gvTrace {
 	return t
 }
 
-// Evaluating the slice argument checks Go's two-index bounds. All views
-// have the same end of capacity, so their starting offsets are recoverable.
-func gvRegion[T any](t *gvTrace, view []T, write bool) bool {
+// claim adds a permission. It fails if the location is already claimed and
+// one of the two is a write, since permissions are counted.
+func (t *gvTrace) claim(write bool, at any, field int) bool {
+	c := gvCell{at, field}
+	if original, ok := gvOriginals[at]; ok {
+		c.at = original
+	}
+	if t.reads == nil {
+		t.reads, t.writes = map[gvCell]bool{}, map[gvCell]bool{}
+	}
+	if t.writes[c] || write && t.reads[c] {
+		t.detail = "two permissions cover the same location, and one of them is write"
+		return false
+	}
 	if write {
-		t = gvRequireTrace(t)
-		t.writes = append(t.writes, gvRegionSpan{cap(view), len(view)})
+		t.writes[c] = true
+	} else {
+		t.reads[c] = true
 	}
 	return true
 }
 
-func (t *gvTrace) writable(capacity, i int) bool {
-	if t == nil {
-		return false
+func gvClaimObject[T any](t *gvTrace, write bool, p *T, field int) bool {
+	t = gvRequireTrace(t)
+	if p == nil {
+		return true
 	}
-	for _, v := range t.writes {
-		lo := capacity - v.remaining
-		if lo <= i && i < lo+v.length {
-			return true
+	first, last := field, field
+	if field < 0 {
+		first, last = 0, gvFields(reflect.TypeFor[T]())-1
+	}
+	for i := first; i <= last; i++ {
+		if !t.claim(write, p, i) {
+			return false
 		}
 	}
-	return false
+	return true
+}
+
+func gvFields(t reflect.Type) int {
+	if t.Kind() == reflect.Struct {
+		return t.NumField()
+	}
+	return 1
+}
+
+// Evaluating the slice argument checks Go's two-index bounds.
+func gvClaimSlice[T any](t *gvTrace, write bool, view []T) bool {
+	t = gvRequireTrace(t)
+	if reflect.TypeFor[T]().Size() == 0 {
+		return true // Its elements share one address and have no contents.
+	}
+	for i := range view {
+		if !t.claim(write, &view[i], 0) {
+			return false
+		}
+	}
+	return true
+}
+
+func gvClaimElement[T any, I gvIndex](t *gvTrace, write bool, xs []T, i I) bool {
+	_ = xs[i]
+	return gvClaimSlice(t, write, xs[i:][:1])
+}
+
+type gvIndex interface {
+	~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 | ~uintptr
+}
+
+func gvClaimMap[K comparable, V any](t *gvTrace, write bool, m map[K]V) bool {
+	t = gvRequireTrace(t)
+	return m == nil || t.claim(write, reflect.ValueOf(gvLiveMap(m)).Pointer(), 0)
 }
 
 func gvAntecedent(t *gvTrace, index int, negated bool) bool {

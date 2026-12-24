@@ -16,6 +16,7 @@ type gvArg struct {
 	backing reflect.Value
 	offset  int
 	owner   string
+	top     bool // the argument itself rather than an object below it
 }
 
 func gvDecode(data []byte, target any) {
@@ -222,6 +223,78 @@ func (m gvMemory) allocation(buf []uint64, a gvArg, id int) []uint64 {
 		}
 	}
 	return buf
+}
+
+// A gvState is the content of one location. References in it are addresses,
+// because what they refer to has locations of its own.
+type gvState struct {
+	gvCell
+	name  string
+	words []uint64
+}
+
+// cells lists the locations of all allocations in a fixed order.
+func (m gvMemory) cells() []gvState {
+	var out []gvState
+	for _, a := range m {
+		v := a.value
+		if v.IsNil() {
+			continue
+		}
+		name := "memory reachable from " + a.owner
+		if a.top {
+			name = a.owner
+		}
+		switch v.Kind() {
+		case reflect.Pointer:
+			e := v.Elem()
+			if e.Kind() != reflect.Struct {
+				out = append(out, gvState{gvCell{v.Interface(), 0}, name, m.shallow(nil, e)})
+				continue
+			}
+			for i := range e.NumField() {
+				label := name
+				if a.top {
+					label += "." + e.Type().Field(i).Name
+				}
+				out = append(out, gvState{gvCell{v.Interface(), i}, label, m.shallow(nil, e.Field(i))})
+			}
+		case reflect.Slice:
+			for i := range a.backing.Len() {
+				label := name
+				if a.top {
+					label = fmt.Sprintf("%s[%d]", name, i-a.offset)
+				}
+				e := a.backing.Index(i)
+				out = append(out, gvState{gvCell{e.Addr().Interface(), 0}, label, m.shallow(nil, e)})
+			}
+		case reflect.Map:
+			var rows [][]uint64
+			it := v.MapRange()
+			for it.Next() {
+				rows = append(rows, m.shallow(m.shallow(nil, it.Key()), it.Value()))
+			}
+			slices.SortFunc(rows, slices.Compare[[]uint64])
+			out = append(out, gvState{gvCell{v.Pointer(), 0}, name, slices.Concat(rows...)})
+		}
+	}
+	return out
+}
+
+func (m gvMemory) shallow(buf []uint64, v reflect.Value) []uint64 {
+	gvDepth()
+	switch v.Kind() {
+	case reflect.Pointer, reflect.Map:
+		return append(buf, uint64(v.Pointer()))
+	case reflect.Slice:
+		return append(buf, uint64(v.Pointer()), uint64(v.Len()), uint64(v.Cap()))
+	case reflect.Struct:
+		for i := range v.NumField() {
+			buf = m.shallow(buf, v.Field(i))
+		}
+		return buf
+	}
+	return m.words(buf, v)
 }
 
 func (m gvMemory) reference(buf []uint64, v reflect.Value) []uint64 {

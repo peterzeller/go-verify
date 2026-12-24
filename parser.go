@@ -396,44 +396,38 @@ type loopSpec struct {
 	clauses    []string // source spelling for diagnostics
 }
 
-type borrowPath struct {
-	root     string
-	fields   []string
-	write    bool
-	view     *expr
-	spelling string
+// A clauseList holds the formulas of one kind with their source spelling.
+type clauseList struct {
+	keyword string
+	exprs   []*expr
+	text    []string
 }
 
-func (b borrowPath) mode() string {
-	if b.write {
-		return "write"
-	}
-	return "read"
-}
-
-func (b borrowPath) String() string {
-	if b.spelling != "" {
-		return b.spelling
-	}
-	return strings.Join(append([]string{b.root}, b.fields...), ".")
+func (l *clauseList) add(x *expr, text string) {
+	l.exprs, l.text = append(l.exprs, x), append(l.text, text)
 }
 
 type declaration struct {
-	name              lexeme
-	spec              string
-	uses              map[string]lexeme
-	params            []param
-	body              *expr    // only for a definition
-	defResult         *typeRef // only for a definition
-	requires, ensures []*expr
-	input, output     []string
-	borrows           []borrowPath
-	write             string
-	grants            []lexeme // results of returns write clauses
-	results           []param
-	assumes           map[string]token.Position
-	unreachable       map[string]token.Position
-	loops             []*loopSpec
+	name                       lexeme
+	spec                       string
+	uses                       map[string]lexeme
+	params                     []param
+	body                       *expr    // only for a definition
+	defResult                  *typeRef // only for a definition
+	borrows, requires, ensures clauseList
+	results                    []param
+	assumes                    map[string]token.Position
+	unreachable                map[string]token.Position
+	loops                      []*loopSpec
+}
+
+// clauses lists the formulas of a contract in the order of their meaning.
+func (d *declaration) clauses() []clauseList {
+	return []clauseList{
+		{"borrows", d.borrows.exprs, d.borrows.text},
+		{"requires", d.requires.exprs, d.requires.text},
+		{"ensures", d.ensures.exprs, d.ensures.text},
+	}
 }
 
 type specFile struct {
@@ -548,7 +542,7 @@ func parseContracts(path string, data []byte) *specFile {
 		}
 		if external {
 			if d.spec != "" || len(d.uses)+len(d.assumes)+len(d.unreachable)+len(d.loops) != 0 {
-				fail(invalid, d.name.pos, "external contracts allow only requires, ensures, borrows and returns")
+				fail(invalid, d.name.pos, "external contracts allow only requires, ensures and borrows")
 			}
 			sf.imports.contracts = append(sf.imports.contracts, externalDecl{qualifier, len(recv) == 1, d})
 			continue
@@ -646,70 +640,6 @@ func (p *parser) clause(data []byte) (*expr, string) {
 	return clause, string(data[start:stop])
 }
 
-func (p *parser) borrow(d *declaration, data []byte, pos token.Position) {
-	write := p.eat("write")
-	if !write {
-		if p.cur().text == "grow" {
-			fail(invalid, p.cur().pos, "use borrows write(xs[:cap(xs)]) instead of grow(xs)")
-		}
-		p.want("read")
-	}
-	p.want("(")
-	target, spelling := p.clause(data)
-	p.want(")")
-	path := borrowPath{write: write, spelling: spelling}
-	if target.form == prefixExpr || target.form == subSliceExpr {
-		path.view, target = target, target.arg(0)
-	}
-	// A field selection consumes at least one token.
-	for range p.toks {
-		if target.form != fieldExpr {
-			break
-		}
-		path.fields = append(path.fields, target.text)
-		target = target.arg(0)
-	}
-	slices.Reverse(path.fields)
-	if target.form != nameExpr {
-		fail(invalid, target.pos, "borrow expects a parameter, field or two-index slice")
-	}
-	path.root = target.text
-	if len(path.fields) != 0 && (write || path.view != nil) {
-		fail(unsupported, pos, "nested resources require a whole read borrow")
-	}
-	for _, b := range d.borrows {
-		if b.root != path.root || !slices.Equal(b.fields, path.fields) {
-			continue
-		}
-		if b.view == nil && path.view == nil {
-			fail(invalid, pos, "duplicate borrow")
-		}
-	}
-	if write {
-		if d.write == "" {
-			d.write = path.root
-		}
-	}
-	d.borrows = append(d.borrows, path)
-}
-
-// returns write(r) gives the caller write access to the object of result r.
-func (p *parser) grant(d *declaration) {
-	if p.cur().text == "read" {
-		fail(unsupported, p.cur().pos, "returns read is unsupported, use returns write")
-	}
-	p.want("write")
-	p.want("(")
-	name := p.name()
-	p.want(")")
-	for _, other := range d.grants {
-		if other.text == name.text {
-			fail(invalid, name.pos, "duplicate returns write(%s)", name.text)
-		}
-	}
-	d.grants = append(d.grants, name)
-}
-
 func (p *parser) contract(d *declaration, data []byte) {
 	assumptions := make(map[string]token.Position)
 	unreachable := make(map[string]token.Position)
@@ -738,19 +668,14 @@ func (p *parser) contract(d *declaration, data []byte) {
 		}
 		t := p.pop()
 		switch t.text {
-		case "requires", "ensures":
-			clause, text := p.clause(data)
-			if t.text == "requires" {
-				d.requires = append(d.requires, clause)
-				d.input = append(d.input, text)
-			} else {
-				d.ensures = append(d.ensures, clause)
-				d.output = append(d.output, text)
-			}
+		case "requires":
+			d.requires.add(p.clause(data))
+		case "ensures":
+			d.ensures.add(p.clause(data))
 		case "borrows":
-			p.borrow(d, data, t.pos)
+			d.borrows.add(p.clause(data))
 		case "returns":
-			p.grant(d)
+			fail(invalid, t.pos, "returns was replaced by a permission in ensures, for example ensures write(result)")
 		case "uses":
 			p.use(d)
 		case "assumes", "unreachable":

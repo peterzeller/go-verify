@@ -4,10 +4,35 @@ import (
 	"go/ast"
 	"go/types"
 	"slices"
-	"strings"
 
 	"github.com/peterzeller/go-verify/internal/guard"
 )
+
+// permissions collects the references named in read and write, without
+// slice bounds.
+func (x *expr) permissions(out map[string]bool) {
+	if x == nil {
+		return
+	}
+	if x.form == callExpr && x.callee == nil && (x.text == "read" || x.text == "write") && len(x.args) == 1 {
+		out[x.arg(0).path()] = true
+	}
+	for _, a := range x.args {
+		a.permissions(out)
+	}
+}
+
+func (x *expr) path() string {
+	switch {
+	case x.form == nameExpr:
+		return x.text
+	case x.form == fieldExpr:
+		return x.arg(0).path() + "." + x.text
+	case x.form == prefixExpr || x.form == subSliceExpr || x.form == unaryExpr:
+		return x.arg(0).path()
+	}
+	return ""
+}
 
 // missingBorrows lists the read borrows the body needs but the contract
 // does not grant. The footprint is never widened: these lines only explain
@@ -20,8 +45,10 @@ func (s *source) missingBorrows(b *binding) []string {
 	}
 	params := s.parameterObjects(fn)
 	granted := map[string]bool{}
-	for _, path := range b.d.borrows {
-		granted[strings.Join(append([]string{path.root}, path.fields...), ".")] = true
+	for _, list := range b.d.clauses()[:2] {
+		for _, x := range list.exprs {
+			x.permissions(granted)
+		}
 	}
 	var out []string
 	seen := map[string]bool{}

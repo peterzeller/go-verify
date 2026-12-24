@@ -78,11 +78,28 @@ func newDefinitions(out *strings.Builder, prefix string) *definitions {
 
 // define returns the head of a call to a definition in the current world.
 func (p valuePrinter) define(def *ir.Definition) term {
+	return p.declare(def, "def.", func(body valuePrinter, b *strings.Builder) term {
+		b.WriteString("Expr ")
+		dataType(def.Body.Type).write(b, 4)
+		return body.value(def.Body)
+	})
+}
+
+// defineAccess does the same for the permissions that a definition names.
+func (p valuePrinter) defineAccess(def *ir.Definition) term {
+	return p.declare(def, "access.", func(body valuePrinter, b *strings.Builder) term {
+		b.WriteString("Access")
+		return body.access(def.Body)
+	})
+}
+
+func (p valuePrinter) declare(def *ir.Definition, kind string, body func(valuePrinter, *strings.Builder) term) term {
 	d := guard.Ptr(p.defs)
-	name := "«" + d.prefix + "def." + def.Name + "»"
+	name := "«" + d.prefix + kind + def.Name + "»"
 	if !d.seen[name] {
 		d.seen[name] = true
-		body := valuePrinter{defs: d}.value(def.Body)
+		var typ strings.Builder
+		value := body(valuePrinter{defs: d}, &typ)
 		b := d.out
 		b.WriteString("@[go_helpers] def " + name)
 		if def.Reads {
@@ -93,16 +110,21 @@ func (p valuePrinter) define(def *ir.Definition) term {
 			dataType(v.Type).write(b, 4)
 			b.WriteByte(')')
 		}
-		b.WriteString(" : Expr ")
-		dataType(def.Body.Type).write(b, 4)
-		b.WriteString(" :=\n  ")
-		body.write(b, 2)
+		b.WriteString(" : " + typ.String() + " :=\n  ")
+		value.write(b, 2)
 		b.WriteString("\n\n")
 	}
 	if def.Reads {
 		return app(name, p.world())
 	}
 	return atom(name)
+}
+
+// flat prints a term on one line.
+func flat(t term) string {
+	var b strings.Builder
+	t.write(&b, 0)
+	return b.String()
 }
 
 func apply(fn term, args []term) term {

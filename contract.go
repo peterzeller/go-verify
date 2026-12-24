@@ -80,8 +80,22 @@ func boolType() types.Type { return guard.Predeclared(types.Bool) }
 func intType() types.Type  { return guard.Predeclared(types.Int) }
 
 func boolNode(n ir.ValueNode) ir.Value { return ir.Value{Type: boolType(), Node: n} }
-func conjoin(x, y ir.Value) ir.Value   { return boolNode(ir.Binary{Op: token.LAND, X: x, Y: y}) }
 func negate(x ir.Value) ir.Value       { return boolNode(ir.Unary{Op: token.NOT, X: x}) }
+
+// conjoin adds up the permissions of two formulas.
+func conjoin(x, y ir.Value) ir.Value {
+	return ir.Value{Type: formulaType(x, y), Node: ir.Binary{Op: token.LAND, X: x, Y: y}}
+}
+
+// formulaType is assertion if one of the formulas is.
+func formulaType(list ...ir.Value) types.Type {
+	for _, x := range list {
+		if ir.IsAssertion(x.Type) {
+			return x.Type
+		}
+	}
+	return boolType()
+}
 
 func isBool(t types.Type) bool { return basicInfo(t)&types.IsBoolean != 0 }
 func isContents(t types.Type) bool {
@@ -94,7 +108,9 @@ func isFunction(t types.Type) bool {
 }
 
 // logical types have no counterpart in Go code.
-func isLogical(t types.Type) bool { return ir.IsInteger(t) || isContents(t) || isFunction(t) }
+func isLogical(t types.Type) bool {
+	return ir.IsInteger(t) || ir.IsAssertion(t) || isContents(t) || isFunction(t)
+}
 
 func (l *logic) resultType(ref *typeRef, pos token.Position) types.Type {
 	t := l.typ(ref, pos)
@@ -102,6 +118,15 @@ func (l *logic) resultType(ref *typeRef, pos token.Position) types.Type {
 		fail(unsupported, pos, "a function can't return a function")
 	}
 	return t
+}
+
+// definitionType is the result type of a definition, which may be an
+// assertion.
+func (l *logic) definitionType(ref *typeRef, pos token.Position) types.Type {
+	if ref := guard.Ptr(ref); ref.name == "assertion" && ref.qualifier == "" && l.binding.spec.lookupType(l.src.pkg, ref) == nil {
+		return ir.Assertion()
+	}
+	return l.resultType(ref, pos)
 }
 
 func (l *logic) typ(ref *typeRef, pos token.Position) types.Type {
@@ -133,6 +158,9 @@ func (l *logic) typ(ref *typeRef, pos token.Position) types.Type {
 			}
 			return tn.Type()
 		}
+		if ref.name == "assertion" {
+			fail(invalid, pos, "assertion can only be the result type of a definition")
+		}
 		fail(invalid, pos, "unknown type %s", ref.name)
 	}
 	if ref.pointer && guard.Ptr(ref.elem).name != "" {
@@ -159,16 +187,30 @@ func (l *logic) clauses(list []*expr) ir.Value {
 	if len(list) == 0 {
 		return boolLiteral(true)
 	}
-	r := l.formula(list[0])
+	r := l.assertion(list[0])
 	for _, x := range list[1:] {
-		r = conjoin(r, l.formula(x))
+		r = conjoin(r, l.assertion(x))
 	}
 	return r
 }
 
+// formula elaborates a boolean expression. It can't contain permissions.
 func (l *logic) formula(x *expr) ir.Value {
 	x = guard.Ptr(x)
+	v := l.assertion(x)
+	if ir.IsAssertion(v.Type) {
+		fail(invalid, x.pos, "a permission can't stand here; it can stand under && and forall, on the right of implies and in a branch of a definition")
+	}
+	return v
+}
+
+// assertion elaborates a boolean expression that may contain permissions.
+func (l *logic) assertion(x *expr) ir.Value {
+	x = guard.Ptr(x)
 	v := l.value(x, nil)
+	if ir.IsAssertion(v.Type) {
+		return v
+	}
 	if !isBool(v.Type) {
 		fail(invalid, x.pos, "expected boolean clause, got %s", ir.TypeString(v.Type))
 	}
@@ -217,15 +259,21 @@ func (l *logic) elaborate(x *expr) ast.Expr {
 		if x.tok == token.MUL {
 			return &ast.StarExpr{X: l.elaborate(x.arg(0))}
 		}
+		if cell, ok := l.cell(x); ok {
+			return l.hold(cell, "&"+x.arg(0).text)
+		}
 		if x.tok == token.NOT {
 			return l.hold(negate(l.formula(x.arg(0))), "!")
 		}
 		return &ast.UnaryExpr{Op: x.tok, X: l.elaborate(x.arg(0))}
 	case implicationExpr:
-		a := negate(l.formula(x.arg(0)))
-		return l.hold(boolNode(ir.Binary{Implication: x.pos, Op: token.LOR, X: a, Y: l.formula(x.arg(1))}), "implies")
+		a, b := negate(l.formula(x.arg(0))), l.assertion(x.arg(1))
+		return l.hold(ir.Value{Type: formulaType(b), Node: ir.Binary{Implication: x.pos, Op: token.LOR, X: a, Y: b}}, "implies")
 	case binaryExpr:
-		if x.tok == token.LAND || x.tok == token.LOR {
+		if x.tok == token.LAND {
+			return l.hold(conjoin(l.assertion(x.arg(0)), l.assertion(x.arg(1))), x.text)
+		}
+		if x.tok == token.LOR {
 			return l.hold(boolNode(ir.Binary{Op: x.tok, X: l.formula(x.arg(0)), Y: l.formula(x.arg(1))}), x.text)
 		}
 		a, b := l.elaborate(x.arg(0)), l.elaborate(x.arg(1))
@@ -280,6 +328,16 @@ func (l *logic) elaborate(x *expr) ast.Expr {
 		return l.hold(l.lambda(x), "func")
 	}
 	panic(guard.Problem("unknown contract expression"))
+}
+
+// cell matches &x for a variable x whose address the function takes. Such a
+// variable lives in a heap object, and the result points to it.
+func (l *logic) cell(x *expr) (ir.Value, bool) {
+	if x.form != unaryExpr || x.tok != token.AND || x.arg(0).form != nameExpr {
+		return ir.Value{}, false
+	}
+	v, ok := l.names[x.arg(0).text].Node.(ir.Deref)
+	return v.Root, ok
 }
 
 // exactAccess indexes a slice or string with an integer.
@@ -342,6 +400,13 @@ func (l *logic) eval(e ast.Expr, pos token.Position, want types.Type) ir.Value {
 	if want != nil && ir.IsInteger(want) || want == nil && l.isExact(e) {
 		return l.exact(e, pos)
 	}
+	if want != nil && ir.IsAssertion(want) {
+		v := l.eval(e, pos, nil)
+		if !isBool(v.Type) {
+			fail(invalid, pos, "expected an assertion, got %s", ir.TypeString(v.Type))
+		}
+		return v
+	}
 	if want != nil && isLogical(want) {
 		v, ok := l.held(e)
 		if !ok {
@@ -351,7 +416,8 @@ func (l *logic) eval(e ast.Expr, pos token.Position, want types.Type) ir.Value {
 	}
 	info := typeInfo()
 	c := l.check(e, pos, want, &info)
-	return c.expr(e, l.values(&info))
+	c.held = l.values(&info)
+	return c.expr(e)
 }
 
 // typeOf gives the Go type of an operand. An untyped constant keeps it.
@@ -385,14 +451,14 @@ func (l *logic) maybeConstant(e ast.Expr) bool {
 	return false
 }
 
-func (l *logic) values(info *types.Info) *valueEnv {
-	env := newValueEnv()
+func (l *logic) values(info *types.Info) map[types.Object]ir.Value {
+	held := map[types.Object]ir.Value{}
 	for id, obj := range info.Uses {
 		if v, ok := l.terms.held[id.Name]; ok {
-			env.values[obj] = v
+			held[obj] = v
 		}
 	}
-	return env
+	return held
 }
 
 // check type-checks the Go parts of an expression with the declared types
@@ -401,7 +467,7 @@ func (l *logic) check(e ast.Expr, pos token.Position, want types.Type, info *typ
 	pkg := types.NewPackage(l.src.pkg.Path(), "contract")
 	ast.Inspect(e, func(n ast.Node) bool {
 		if u, ok := n.(*ast.UnaryExpr); ok && u.Op == token.AND {
-			fail(unsupported, pos, "an address in a contract can only be compared, as in &xs[i] == &ys[j]")
+			fail(unsupported, pos, "an address in a contract can only be compared, as in &xs[i] == &ys[j], or stand in read or write")
 		}
 		id, ok := n.(*ast.Ident)
 		if !ok || pkg.Scope().Lookup(id.Name) != nil {
@@ -414,6 +480,8 @@ func (l *logic) check(e ast.Expr, pos token.Position, want types.Type, info *typ
 				fail(invalid, pos, "%s has no value", spelling)
 			case ir.IsInteger(v.Type):
 				fail(invalid, pos, "integer is not a Go value; use it in arithmetic or a comparison")
+			case ir.IsAssertion(v.Type):
+				fail(invalid, pos, "a permission is not a value; it can stand under && and forall, on the right of implies and in a branch of a definition")
 			case isLogical(v.Type):
 				fail(invalid, pos, "%s of type %s can't be used here", spelling, ir.TypeString(v.Type))
 			}
@@ -685,6 +753,8 @@ func (l *logic) call(x *expr) ast.Expr {
 	switch x.text {
 	case "old":
 		return l.hold(l.entryValue(arg("old")), "old(...)")
+	case "read", "write":
+		return l.hold(l.permission(x.text == "write", arg(x.text)), x.text+"(...)")
 	case "integer":
 		a := arg("integer")
 		return l.hold(l.exact(l.elaborate(a), a.pos), "integer(...)")
@@ -705,6 +775,83 @@ func (l *logic) call(x *expr) ast.Expr {
 		}
 	}
 	return out
+}
+
+// permission elaborates the reference in read(x) or write(x).
+func (l *logic) permission(write bool, x *expr) ir.Value {
+	p := ir.Permission{Write: write}
+	cell, boxed := l.cell(x)
+	switch {
+	case boxed:
+		p.X = cell
+	case x.form == unaryExpr && x.tok == token.AND:
+		at := x.arg(0)
+		switch at.form {
+		case fieldExpr:
+			p.X = l.value(at.arg(0), nil)
+			if object, ok := p.X.Node.(ir.Deref); ok {
+				p.X = object.Root
+			}
+			field, ok := l.pointedField(p.X.Type, at.text)
+			if !ok {
+				fail(unsupported, x.pos, "expected the address of a field of an object, such as &p.f")
+			}
+			p.Field = &field
+		case indexExpr:
+			p.X = l.value(at.arg(0), nil)
+			if _, ok := guard.Underlying(p.X.Type).(*types.Slice); !ok {
+				fail(invalid, x.pos, "expected the address of a slice element")
+			}
+			p.Element = l.bound(at.arg(1))
+		default:
+			fail(unsupported, x.pos, "expected the address of a field or slice element")
+		}
+	case x.form == prefixExpr || x.form == subSliceExpr:
+		p.X = l.value(x.arg(0), nil)
+		if len(x.args) == 3 {
+			p.Low = l.bound(x.args[1])
+		}
+		p.High = l.bound(x.args[len(x.args)-1])
+	default:
+		p.X = l.value(x, nil)
+	}
+	kind := "no value"
+	if t := p.X.Type; t != nil && !isLogical(t) {
+		kind = ir.TypeString(t)
+		switch t.Underlying().(type) {
+		case *types.Slice, *types.Map, *types.Pointer:
+			if _, slice := t.Underlying().(*types.Slice); slice || p.Low == nil && p.High == nil {
+				return ir.Value{Type: ir.Assertion(), Node: p}
+			}
+		}
+	}
+	fail(invalid, x.pos, "expected a pointer, slice, map, &p.f or &xs[i], got %s", kind)
+	return ir.Value{}
+}
+
+// bound elaborates an index at its own integer type.
+func (l *logic) bound(x *expr) *ir.Value {
+	if x == nil {
+		return nil
+	}
+	v := l.value(x, nil)
+	if !ir.IsInteger(v.Type) && (isLogical(v.Type) || basicInfo(v.Type)&types.IsInteger == 0) {
+		fail(invalid, x.pos, "expected an integer index, got %s", ir.TypeString(v.Type))
+	}
+	return &v
+}
+
+func (l *logic) pointedField(t types.Type, name string) (int, bool) {
+	if !ir.IsPointer(t) {
+		return 0, false
+	}
+	st, ok := guard.Underlying(guard.Expect[types.Pointer](t.Underlying()).Elem()).(*types.Struct)
+	for i := 0; ok && i < st.NumFields(); i++ {
+		if st.Field(i).Name() == name {
+			return i, true
+		}
+	}
+	return 0, false
 }
 
 func (l *logic) conversion(x *expr) types.Type {
@@ -771,6 +918,9 @@ func (l *logic) entryValue(x *expr) ir.Value {
 		inner.names[name] = v
 	}
 	v := inner.value(x, nil)
+	if ir.IsAssertion(v.Type) {
+		fail(invalid, x.pos, "a permission can't stand inside old")
+	}
 	if !changed && !ir.DependsOnMemory(v) {
 		fail(invalid, x.pos, "old has no effect here, because its argument reads no memory; write old around the read, for example old(p.f) or old(xs[i])")
 	}
@@ -806,7 +956,7 @@ func (l *logic) define(d *declaration) *ir.Definition {
 	inner.names, inner.entry, inner.old = map[string]ir.Value{}, nil, false
 	def := &ir.Definition{Name: d.name.text}
 	def.Params = inner.bind(d.params, d.name.pos)
-	def.Body = inner.branches(d.body, l.resultType(d.defResult, d.name.pos))
+	def.Body = inner.branches(d.body, l.definitionType(d.defResult, d.name.pos))
 	def.Reads = ir.DependsOnMemory(def.Body)
 	l.terms.defs[d] = def
 	return def
@@ -879,8 +1029,15 @@ func (l *logic) quantify(x *expr) ir.Value {
 		bound.Node = ir.AnyFunction(q.Var.ID)
 	}
 	inner.names[q.Name] = bound
-	q.Body = inner.formula(x.arg(0))
-	return boolNode(q)
+	if !q.All {
+		q.Body = inner.formula(x.arg(0))
+		return boolNode(q)
+	}
+	q.Body = inner.assertion(x.arg(0))
+	if ir.IsAssertion(q.Body.Type) && q.Domain.Low == nil {
+		fail(unsupported, x.pos, "a permission under forall needs a range lo..hi")
+	}
+	return ir.Value{Type: formulaType(q.Body), Node: q}
 }
 
 // domain elaborates what follows in.

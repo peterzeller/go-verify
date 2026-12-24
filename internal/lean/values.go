@@ -32,6 +32,9 @@ func dataType(t types.Type) term {
 	if ir.IsError(t) {
 		return atom("(Option (String × Nat))")
 	}
+	if ir.IsAssertion(t) {
+		return atom("Bool")
+	}
 	if logical, ok := logicalType(t); ok {
 		return logical
 	}
@@ -177,6 +180,19 @@ func asInt(x term, t types.Type) term {
 }
 
 func pure(x term) term { return app("Expr.pure", x) }
+
+func isTrue(e term) bool { return e.head == "Expr.pure" && e.args[0].head == "true" }
+
+// both omits a permission that needs no check of its reference.
+func both(a, b term) term {
+	switch {
+	case isTrue(a):
+		return b
+	case isTrue(b):
+		return a
+	}
+	return app("both", a, b)
+}
 func (p valuePrinter) local(id ir.Local) term {
 	if name := p.locals[id]; name != "" && name != "_" {
 		return atom(fmt.Sprintf("«%s.local%d»", name, id))
@@ -336,10 +352,10 @@ func (p valuePrinter) sliceTerm(x ir.Reslice, fn string) term {
 // world on entry.
 type valuePrinter struct {
 	defs     *definitions
-	concrete bool // omit proof-only ownership and descriptor assertions in the test runner
+	concrete bool // for the test runner, which checks no permissions
 	inputs   *ir.Contract
+	vars     []ir.Variable
 	locals   map[ir.Local]string
-	states   map[ir.Local][]term
 	// functions are the arguments of expanded definitions.
 	functions map[ir.Local]term
 	// post prints a postcondition. The current world is then the exit
@@ -372,14 +388,13 @@ func (p valuePrinter) value(e ir.Value) term {
 		p.old = true
 		return p.value(x.X)
 	case ir.Local:
-		if fields, ok := p.states[x]; ok {
-			out := atom("()")
-			for i := len(fields) - 1; i >= 0; i-- {
-				out = app("Prod.mk", fields[i], out)
-			}
-			return pure(out)
-		}
 		return pure(p.local(x))
+	case ir.Var:
+		return pure(p.variable(x))
+	case ir.Counter:
+		return pure(app("word", p.variable(ir.Var(x))))
+	case ir.Permission:
+		return p.reference(x)
 	case ir.Result:
 		return pure(atom("«$result»"))
 	case ir.Const:
@@ -438,7 +453,7 @@ func (p valuePrinter) value(e ir.Value) term {
 			return bindValue(left, a, bindValue(right, b, app("Expr.guard", app("LE.le", atom("0"), count), value)))
 		}
 		if x.Op == token.LAND {
-			return app("both", left, right)
+			return both(left, right)
 		}
 		if x.Op == token.LOR {
 			return app("either", left, right)
@@ -452,11 +467,6 @@ func (p valuePrinter) value(e ir.Value) term {
 		}
 		return out
 	case ir.Select:
-		if id, ok := x.X.Node.(ir.Local); ok {
-			if fields, ok := p.states[id]; ok {
-				return pure(guard.At(fields, x.Field))
-			}
-		}
 		if deref, ok := x.X.Node.(ir.Deref); ok {
 			// A field of a pointed-to struct is its own location.
 			return bindValue(p.value(deref.Root), a, app("loadField", dataType(e.Type), p.world(), a, nat(uint(x.Field))))
@@ -477,36 +487,12 @@ func (p valuePrinter) value(e ir.Value) term {
 			read = app("byteAt", a, asInt(b, x.Index.Type))
 		}
 		return bindValue(p.value(x.X), a, bindValue(p.value(x.Index), b, read))
-	case ir.PrivateBuffer:
-		if p.concrete {
-			return pure(atom("true"))
-		}
-		// A private slice is fresh since the entry world and held in full:
-		// since the call in a postcondition, since the function's entry in
-		// a loop invariant.
-		entry := p
-		entry.old = true
-		return bindValue(p.value(x.Slice), a, app("Expr.test", app(owned(x.Slice.Type), entry.world(), p.world(), a)))
-	case ir.Granted:
-		if p.concrete {
-			return pure(atom("true"))
-		}
-		return bindValue(p.value(x.Pointer), a, app("Expr.test", app("Ref.granted", memoryPrinter{p}.written(p.inputs), atom("initialWorld"), atom("world"), a)))
-	case ir.AfterAppend:
-		// The caller's descriptor is unchanged; an in-place append writes
-		// its backing in memory.
-		return p.value(x.Slice)
 	case ir.Reslice:
 		fn := "subslice"
 		if _, ok := guard.Underlying(x.X.Type).(*types.Basic); ok {
 			fn = "byteSlice"
 		}
 		return p.sliceTerm(x, fn)
-	case ir.RegionCheck:
-		return p.sliceTerm(x.View, "checkRegion")
-	case ir.Rebase:
-		// The storage is the world's: a view keeps its descriptor.
-		return p.value(x.View)
 	case ir.Deref:
 		// A pointed-to scalar is slot 0; a struct spans one slot per field.
 		load := app("loadField", dataType(e.Type), p.world(), a, atom("0"))
@@ -518,8 +504,6 @@ func (p valuePrinter) value(e ir.Value) term {
 		return p.builtin(e.Type, x)
 	case ir.Bound:
 		return pure(bound(ir.Local(x)))
-	case ir.Counter:
-		return pure(app("word", p.local(x.ID)))
 	case ir.Mathematical:
 		return bindValue(p.value(x.X), a, pure(asInt(a, x.X.Type)))
 	case ir.Number:
@@ -546,19 +530,6 @@ func (p valuePrinter) value(e ir.Value) term {
 	case ir.Quantifier, ir.AnyFunction, ir.FunctionOf, ir.Lambda, ir.Invoke, ir.Member, ir.ContentsFrom, ir.ContentsLit,
 		ir.ContentsOp, ir.ContentsSize, ir.ContentsAt, ir.ContentsSlice, ir.ContentsWith:
 		return p.contents(e)
-	case ir.Frame:
-		if p.concrete {
-			return pure(atom("true"))
-		}
-		// A store keeps the descriptor, so the written view is unchanged
-		// when both sides denote the same descriptor.
-		return bindValue(p.value(x.Entry), a, bindValue(p.value(x.Current), b, app("Expr.test", app("Eq", a, b))))
-	case ir.Continue:
-		return app("lift1", atom("LoopResult.step"), p.value(x.State))
-	case ir.Break:
-		return app("lift1", atom("LoopResult.stop"), p.value(x.State))
-	case ir.Early:
-		return app("lift1", atom("LoopResult.returned"), p.value(x.Return))
 	default:
 		panic(guard.Problem(fmt.Sprintf("unknown expression %T", e.Node)))
 	}

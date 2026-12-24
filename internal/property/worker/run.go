@@ -34,13 +34,8 @@ type GVReply struct {
 	Input, Output                        []uint64
 }
 
-type gvWrite struct {
-	param   int
-	visible bool
-}
-
 //goverify:entry
-func gvRun(target any, names []string, write gvWrite, clauses []gvClause) {
+func gvRun(target any, names []string, written []int, clauses []gvClause) {
 	input := json.NewDecoder(os.Stdin)
 	// Keep package output separate from the protocol.
 	output := os.Stdout
@@ -51,7 +46,7 @@ func gvRun(target any, names []string, write gvWrite, clauses []gvClause) {
 		if input.Decode(&req) != nil {
 			return
 		}
-		result := gvTry(req, target, names, write, clauses)
+		result := gvTry(req, target, names, written, clauses)
 		data, err := json.Marshal(result)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "cannot encode worker reply:", err)
@@ -61,8 +56,7 @@ func gvRun(target any, names []string, write gvWrite, clauses []gvClause) {
 	}
 }
 
-func gvTry(req GVRequest, target any, names []string, borrow gvWrite, clauses []gvClause) (r GVReply) {
-	write := borrow.param
+func gvTry(req GVRequest, target any, names []string, written []int, clauses []gvClause) (r GVReply) {
 	r.Kind = "invalid"
 	r.Clause = -1
 	var located reflect.Value
@@ -76,37 +70,20 @@ func gvTry(req GVRequest, target any, names []string, borrow gvWrite, clauses []
 	}()
 	fn := gvTarget(target, len(names))
 	located = fn
-	if write < -1 || write >= len(names) {
-		panic(gvProblem("invalid writable argument"))
-	}
 	if len(req.Case) != len(names) {
 		panic(gvProblem(fmt.Sprintf("expected arguments %v", names)))
 	}
-	mem, values, inputs, writable := gvArguments(fn, req.Case, names, write)
+	mem, values, inputs := gvArguments(fn, req.Case, names)
 	var final []any
 	var out any
 	r.Input = []uint64{}
-	allocations := mem
-	initial := make([][]uint64, len(allocations))
-	for i, a := range allocations {
-		if i != writable {
-			initial[i] = mem.allocation(nil, a, i+1)
-		}
-	}
+	initial := mem.cells()
 	if req.Compare {
 		for _, v := range values {
 			r.Input = mem.words(r.Input, v)
 		}
 	}
 	trace := &gvTrace{}
-	if borrow.visible {
-		if write < 0 {
-			panic(gvProblem("visible write borrow needs a destination"))
-		}
-		if span, ok := gvSpan(gvAt(values, write)); ok {
-			trace.writes = append(trace.writes, span)
-		}
-	}
 	defer func() { r.Triggered = trace.triggered }()
 	for _, c := range clauses {
 		if !c.pre {
@@ -138,25 +115,23 @@ func gvTry(req GVRequest, target any, names []string, borrow gvWrite, clauses []
 	for _, v := range values {
 		final = append(final, gvInterface(v))
 	}
-	if write >= 0 {
-		after := gvAt(values, write)
-		r.Changes = fmt.Sprintf("%s = %#v", gvAt(names, write), gvAt(final, write))
+	var changes []string
+	for _, i := range written {
+		after := gvAt(values, i)
+		changes = append(changes, fmt.Sprintf("%s = %#v", gvAt(names, i), gvAt(final, i)))
 		if req.Compare {
 			r.Output = mem.words(r.Output, after)
 		}
-		if i, changed := mem.outsideBorrow(trace, gvAt(inputs, write), after); changed {
-			r.Kind = "mutation"
-			r.Detail = fmt.Sprintf("changed %s[%d] outside the write borrow", gvAt(names, write), i)
+	}
+	r.Changes = strings.Join(changes, ", ")
+	for i, cell := range mem.cells() {
+		if before := gvAt(initial, i); !trace.writes[cell.gvCell] && !slices.Equal(before.words, cell.words) {
+			r.Kind, r.Detail = "mutation", "changed "+cell.name+" without permission to write it"
 			return
 		}
 	}
-	for i, a := range allocations {
-		if i != writable && !slices.Equal(gvAt(initial, i), mem.allocation(nil, a, i+1)) {
-			r.Kind = "mutation"
-			r.Detail = "changed " + a.owner + " without a write borrow"
-			return
-		}
-	}
+	// The permissions in ensures are counted on their own.
+	trace.reads, trace.writes = nil, nil
 	for _, c := range clauses {
 		if c.pre {
 			continue
@@ -261,8 +236,7 @@ func gvSamePointer[T any](a, b *T) bool {
 
 // gvArguments decodes every argument twice: once into the shared memory
 // passed to the target and once into a separate copy for the contract.
-func gvArguments(fn reflect.Value, raws map[string]json.RawMessage, names []string, write int) (mem gvMemory, values []reflect.Value, inputs []any, writable int) {
-	writable = -1
+func gvArguments(fn reflect.Value, raws map[string]json.RawMessage, names []string) (mem gvMemory, values []reflect.Value, inputs []any) {
 	values = make([]reflect.Value, len(names))
 	inputs = make([]any, len(names))
 	gvOriginals, gvBackings, gvMaps = map[any]any{}, map[any]any{}, map[uintptr]any{}
@@ -277,24 +251,13 @@ func gvArguments(fn reflect.Value, raws map[string]json.RawMessage, names []stri
 		var entry gvMemory
 		inputs[i] = entry.decode(t, raw).Interface()
 		for j := first; j < len(mem); j++ {
-			mem[j].owner = name
+			// Children are registered before their enclosing allocation.
+			mem[j].owner, mem[j].top = name, j == len(mem)-1
 			// Both copies register their allocations in the same order.
 			gvRegister(entry[j-first].value, mem[j].value)
 		}
-		if i == write && len(mem) > first {
-			// Children are registered before their enclosing allocation.
-			writable = len(mem) - 1
-		}
 	}
-	return mem, values, inputs, writable
-}
-
-// gvSpan gives the visible region of a slice argument.
-func gvSpan(v reflect.Value) (gvRegionSpan, bool) {
-	if v.Kind() != reflect.Slice {
-		return gvRegionSpan{}, false
-	}
-	return gvRegionSpan{v.Cap(), v.Len()}, true
+	return mem, values, inputs
 }
 
 func gvCall(fn reflect.Value, values []reflect.Value) []reflect.Value {
@@ -303,26 +266,6 @@ func gvCall(fn reflect.Value, values []reflect.Value) []reflect.Value {
 
 func gvInterface(v reflect.Value) any {
 	return v.Interface()
-}
-
-// outsideBorrow finds a slot of a writable slice that changed outside the
-// recorded write regions.
-func (m gvMemory) outsideBorrow(trace *gvTrace, input any, s reflect.Value) (int, bool) {
-	if s.Kind() != reflect.Slice {
-		return 0, false
-	}
-	original := reflect.ValueOf(input)
-	if original.Kind() != reflect.Slice || original.Cap() != s.Cap() {
-		panic(gvProblem("mismatched writable slice"))
-	}
-	before := original.Slice(0, s.Cap())
-	after := s.Slice(0, s.Cap())
-	for i := range s.Cap() {
-		if !trace.writable(s.Cap(), i) && !slices.Equal(m.words(nil, before.Index(i)), m.words(nil, after.Index(i))) {
-			return i, true
-		}
-	}
-	return 0, false
 }
 
 func gvResults(values []reflect.Value) (any, string) {

@@ -449,6 +449,8 @@ theorem claimPure (b : Bool) : claim (.pure b) ↔ b = true := by simp [claim, s
 
 -- The locations a borrow names. A nil reference names none.
 def Ref.region (p : Ref α) (l : Loc) : Prop := p.nil = false ∧ l.1 = p.id
+/-- A single field of an object. -/
+def Ref.field (p : Ref α) (i : Nat) (l : Loc) : Prop := p.nil = false ∧ l = p.at i
 
 def Slice.region (s : Slice α) (lo hi : Int) (l : Loc) : Prop :=
   s.nil = false ∧ l.1 = s.id ∧ s.offset + lo.toNat ≤ l.2 ∧ l.2 < s.offset + hi.toNat
@@ -1330,6 +1332,11 @@ theorem Ref.exists_of_share {p : Ref α} {w : World} (hValid : w.valid)
 
 @[simp] theorem Ref.region_at {p : Ref α} {i : Nat} : Ref.region p (p.at i) ↔ p.nil = false := by
   simp [Ref.region, Ref.at]
+theorem Ref.region_pair {p : Ref α} {a b : Nat} : Ref.region p (a, b) ↔ p.nil = false ∧ a = p.id := Iff.rfl
+theorem Ref.field_at {p : Ref α} {i j : Nat} : Ref.field p i (p.at j) ↔ p.nil = false ∧ j = i := by
+  simp [Ref.field, Ref.at]
+theorem Ref.field_pair {p : Ref α} {i a b : Nat} : Ref.field p i (a, b) ↔ p.nil = false ∧ a = p.id ∧ b = i := by
+  simp [Ref.field, Ref.at]
 
 -- A map borrow lends the map's one location, and a nil map needs none.
 theorem Dict.reads_at {m : Dict κ α} {P : Loc → Prop}
@@ -3350,7 +3357,8 @@ macro_rules | `(tactic| go_mem_side) => `(tactic| first
   | exact Or.inr (by with_reducible assumption)
   | exact Or.inr (Or.inl (by with_reducible assumption))
   | exact Or.inr (Or.inr (by with_reducible assumption))
-  | (simp only [GV.Mem.Ref.region_at, GV.Mem.Slice.region_at_iff, GV.Mem.Dict.region, and_self, Int.toNat_natCast,
+  | (simp only [GV.Mem.Ref.region_at, GV.Mem.Ref.region_pair, GV.Mem.Ref.field_at, GV.Mem.Ref.field_pair, GV.Mem.Ref.new_nil,
+      GV.Mem.Ref.new_id, GV.Mem.Slice.region_at_iff, GV.Mem.Dict.region, and_self, Int.toNat_natCast,
       GV.Mem.Slice.at_eq_at, GV.Mem.Ref.at_eq_at, true_and, and_true]
      first
        | done
