@@ -12,16 +12,14 @@ import (
 func TestPointerTranslation(t *testing.T) {
 	src := load(fixture(t, "pointers"), "")
 	swap := src.translate("Swap").program
-	if len(swap.Borrows) != 2 || !swap.Borrows[0].Write || !swap.Borrows[1].Write {
-		t.Fatal("lost a write borrow", swap.Borrows)
+	if !swap.WritesInput(0) || !swap.WritesInput(1) {
+		t.Fatal("lost a permission", swap.Borrows)
 	}
 	if first, ok := src.translate("NewCounter").program.Body.(ir.New); !ok || first.Next == nil {
 		t.Fatal("expected an allocation")
 	}
-	for fn, want := range map[string]ir.ResultOwnership{"NewCounter": ir.OwnedResult, "Boxed": ir.OwnedResult} {
-		if got := src.translate(fn).program.Ownership; got != want {
-			t.Errorf("%s: ownership %v, want %v", fn, got, want)
-		}
+	if boxed := src.translate("Boxed").program; boxed.Writes() || !ir.MayWrite(boxed.Post) {
+		t.Fatal("a new object needs no permission of the caller and grants one")
 	}
 }
 
@@ -35,14 +33,10 @@ func pointerFixture(t *testing.T, body, spec string) string {
 
 func TestPointerRejections(t *testing.T) {
 	for _, tc := range []struct{ name, body, spec, issue string }{
-		{"no write borrow", "func F(p *int) { *p = 1 }", "func F(p *int) { requires p != nil borrows read(p) }", "requires borrows write(p)"},
-		{"no write borrow of the second", "func F(p, q *int) { *p = 1; *q = 2 }", "func F(p *int, q *int) { requires p != nil && q != nil borrows write(p) borrows read(q) }", "requires borrows write(q)"},
 		{"address of a field", "func F() int { var x T; p := &x.a; return *p }", "func F() int {}", "address"},
 		{"address of an element", "func F() int { x := make([]int, 1); p := &x[0]; return *p }", "func F() int {}", "address"},
 		{"address of a loop variable", "func F() { for i := 0; i < 3; i++ { p := &i; *p += 1 } }", "func F() { loop 1 { invariant 0 <= i decreases 3 - i } }", "loop"},
 		{"zero size", "func F() bool { return new(E) == new(E) }", "func F() bool {}", "zero"},
-		{"may overlap a slice", "func F(p *int, xs []int) { *p = 1 }", "func F(p *int, xs []int) { requires p != nil borrows write(p) borrows read(xs) }", "may overlap"},
-		{"may overlap a field", "func F(p *int, x *T) { *p = 1 }", "func F(p *int, x *T) { requires p != nil borrows write(p) borrows read(x) }", "may overlap"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := pointerFixture(t, tc.body, tc.spec)
@@ -81,25 +75,36 @@ func TestPointerProofs(t *testing.T) {
 			expect(t, unproved, openCondition, func() { c.proveSteps(a) })
 		})
 	}
-	// Two pointer parameters may be equal unless the contract says otherwise.
+	// Two full permissions belong to two objects, so p and q differ. Equal
+	// pointers need a contract that asks for one permission in that case.
 	body := "func F(p, q *int) int { *p = 1; *q = 2; return *p }"
-	spec := "func F(p *int, q *int) int { requires p != nil && q != nil borrows write(p) borrows write(q) ensures result == 1 }"
+	spec := "func F(p *int, q *int) int { requires p != nil && q != nil borrows write(p) && write(q) ensures result == 1 }"
+	may := strings.Replace(spec, "write(p) && write(q)", "write(p) && (p != q implies write(q))", 1)
+	t.Run("distinct", func(t *testing.T) { c.proveSteps(load(pointerFixture(t, body, spec), "").translate("F")) })
 	t.Run("possible alias", func(t *testing.T) {
-		a := load(pointerFixture(t, body, spec), "").translate("F")
+		a := load(pointerFixture(t, body, may), "").translate("F")
 		expect(t, unproved, openCondition, func() { c.proveSteps(a) })
 	})
-	t.Run("distinct", func(t *testing.T) {
-		distinct := strings.Replace(spec, "q != nil", "q != nil && p != q", 1)
-		c.proveSteps(load(pointerFixture(t, body, distinct), "").translate("F"))
-	})
 	t.Run("compared", func(t *testing.T) {
-		body := "func F(p, q *int) *int { *p = 1; *q = 2; if p == q { *p = 5 }; return p }"
-		spec := "func F(p *int, q *int) *int { requires p != nil && q != nil borrows write(p) borrows write(q) ensures result == p ensures p != q implies *p == 1 ensures p == q implies *p == 5 }"
-		c.proveSteps(load(pointerFixture(t, body, spec), "").translate("F"))
-		wrong := strings.Replace(spec, "result == p", "result == q", 1)
+		either := strings.Replace(may, "result == 1", "p != q implies result == 1 ensures p == q implies result == 2", 1)
+		c.proveSteps(load(pointerFixture(t, body, either), "").translate("F"))
+		wrong := strings.Replace(either, "result == 2", "result == 1", 1)
 		a := load(pointerFixture(t, body, wrong), "").translate("F")
 		expect(t, unproved, openCondition, func() { c.proveSteps(a) })
 	})
+	// What the contract doesn't permit stays unproved.
+	for _, tc := range []struct{ name, body, spec string }{
+		{"only read", "func F(p *int) { *p = 1 }", "func F(p *int) { requires p != nil borrows read(p) }"},
+		{"only the first", "func F(p, q *int) { *p = 1; *q = 2 }", "func F(p *int, q *int) { requires p != nil && q != nil borrows write(p) && read(q) }"},
+		{"given away", "func Take(p *int) {}\nfunc F(p *int) { Take(p); *p = 1 }", "func Take(p *int) { requires write(p) }\nfunc F(p *int) { requires p != nil && write(p) }"},
+		{"lent twice", "func Two(p, q *int) {}\nfunc F(p *int) { Two(p, p) }", "func Two(p *int, q *int) { borrows write(p) && write(q) }\nfunc F(p *int) { requires p != nil borrows write(p) }"},
+		{"not given back", "func Take(p *int) {}\nfunc F(p *int) { Take(p) }", "func Take(p *int) { requires write(p) }\nfunc F(p *int) { requires p != nil borrows write(p) }"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := load(pointerFixture(t, tc.body, tc.spec), "").translate("F")
+			expect(t, unproved, openCondition, func() { c.proveSteps(a) })
+		})
+	}
 }
 
 // Calls that write through pointers inside larger operands.
@@ -127,7 +132,7 @@ func TestPointerCalls(t *testing.T) {
 	}
 	// Go leaves the order of a call and the read of a variable open.
 	bad := strings.Replace(callBody, "t.Bump() + (*T).Bump(&t)", "t.a + t.Bump()", 1)
-	expect(t, unsupported, "write helper requires", func() {
+	expect(t, unsupported, "read before or after the call", func() {
 		load(pointerFixture(t, bad, callSpec), "").translate("Sum")
 	})
 	if testing.Short() {
@@ -154,33 +159,26 @@ func Pair(p, q *T) (*T, *T) { p.a = 1; return q, &T{a: 4} }
 func UsePair(p, q *T) int { x, y := Pair(p, q); x.a = 2; y.b++; return y.a }
 func Loop(t *T, n int) int { q := t.OrNew(); for i := 0; i < n; i++ { q.a = i }; q.a = 7; return q.a }`
 
-const grantSpec = `func (t *T) OrNew() *T { borrows write(t) returns write(result) ensures result != nil }
+const grantSpec = `func (t *T) OrNew() *T { requires write(t) ensures write(result) && result != nil }
 func Nil() {}
-func Forward(t *T) *T { borrows write(t) returns write(result) ensures result != nil && result.b == 3 }
-func Pair(p *T, q *T) (x *T, y *T) { requires p != nil && q != nil borrows write(p) borrows write(q) returns write(x) returns write(y) ensures x == q && y != nil && y.a == 4 && y != x }
-func UsePair(p *T, q *T) int { requires p != nil && q != nil borrows write(p) borrows write(q) ensures result == 4 }
-func Loop(t *T, n int) int { requires n >= 0 borrows write(t) ensures result == 7 loop 1 { invariant 0 <= i && i <= n decreases n - i } }`
+func Forward(t *T) *T { requires write(t) ensures write(result) && result != nil && result.b == 3 }
+func Pair(p *T, q *T) (x *T, y *T) { requires p != nil && q != nil && write(p) && write(q) ensures write(x) && write(y) && x == q && y != nil && y.a == 4 }
+func UsePair(p *T, q *T) int { requires p != nil && q != nil && write(p) && write(q) ensures result == 4 }
+func Loop(t *T, n int) int { requires n >= 0 && write(t) ensures result == 7 loop 1 { invariant 0 <= i && i <= n && write(q) decreases n - i } }`
 
 func TestReturnedPermissions(t *testing.T) {
 	src := load(pointerFixture(t, grantBody, grantSpec), "")
-	if got := src.translate("Pair").program.Grants; len(got) != 2 || got[0] != 0 || got[1] != 1 {
-		t.Fatal("wrong results", got)
-	}
 	for _, tc := range []struct {
 		name, result, clause, issue string
-		status                      int
 	}{
-		{"parameter", "*T", "returns write(t)", "expects a result", invalid},
-		{"unknown name", "*T", "returns write(q)", "expects a result", invalid},
-		{"twice", "*T", "returns write(result) returns write(result)", "duplicate returns", invalid},
-		{"field", "*T", "returns write(result.a)", "expected", invalid},
-		{"read", "*T", "returns read(result)", "returns read is unsupported", unsupported},
-		{"slice", "[]int", "returns write(result)", "requires a pointer result", unsupported},
-		{"number", "int", "returns write(result)", "requires a pointer result", unsupported},
+		{"old clause", "*T", "returns write(result)", "ensures write(result)"},
+		{"number", "int", "ensures write(result)", "expected a pointer"},
+		{"negated", "*T", "ensures !write(result)", "can't stand here"},
+		{"either", "*T", "ensures write(result) || result == nil", "can't stand here"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := pointerFixture(t, "func F(t *T) (r "+tc.result+") { return }", "func F(t *T) "+tc.result+" { "+tc.clause+" }")
-			expect(t, tc.status, tc.issue, func() { load(dir, "").translate("F") })
+			expect(t, invalid, tc.issue, func() { load(dir, "").translate("F") })
 		})
 	}
 	if testing.Short() {
@@ -191,11 +189,12 @@ func TestReturnedPermissions(t *testing.T) {
 		t.Run(name, func(t *testing.T) { c.proveSteps(src.translate(name)) })
 	}
 	for _, tc := range []struct{ name, fn, before, after string }{
-		{"no clause", "Nil", "returns write(result) ensures result != nil }\nfunc Nil", "ensures result != nil }\nfunc Nil"},
-		{"possible nil", "Nil", "returns write(result) ensures result != nil }\nfunc Nil", "returns write(result) }\nfunc Nil"},
-		{"grant of a read borrow", "T.OrNew", "borrows write(t) returns write(result) ensures result != nil }", "borrows read(t) returns write(result) ensures result != nil }"},
-		{"nothing lent", "Forward", "borrows write(t) returns write(result) ensures result != nil && result.b", "borrows read(t) returns write(result) ensures result != nil && result.b"},
-		{"results may be equal", "UsePair", " && y.a == 4 && y != x", ""},
+		{"no permission", "Nil", "ensures write(result) && result != nil }\nfunc Nil", "ensures result != nil }\nfunc Nil"},
+		{"possible nil", "Nil", "ensures write(result) && result != nil }\nfunc Nil", "ensures write(result) }\nfunc Nil"},
+		{"only a read permission", "T.OrNew", "requires write(t) ensures write(result) && result != nil }", "requires read(t) ensures write(result) && result != nil }"},
+		{"nothing given", "Forward", "requires write(t) ensures write(result) && result != nil && result.b", "requires read(t) ensures write(result) && result != nil && result.b"},
+		{"only one result", "UsePair", "write(x) && write(y)", "write(x)"},
+		{"same object twice", "Pair", "x == q &&", "x == q && write(q) &&"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if !strings.Contains(grantSpec, tc.before) {
@@ -214,10 +213,10 @@ func TestReturnedPermissions(t *testing.T) {
 		spec := `package p
 import "example.com/m/lib"
 func F() int { ensures result == 3 }
-extern func lib.Make() *lib.B { returns write(result) ensures result != nil && result.N == 2 }`
+extern func lib.Make() *lib.B { ensures write(result) && result != nil && result.N == 2 }`
 		write(filepath.Join(dir, "p.goverify"), spec)
 		c.proveSteps(load(dir, "").translate("F"))
-		write(filepath.Join(dir, "p.goverify"), strings.Replace(spec, "returns write(result) ", "", 1))
+		write(filepath.Join(dir, "p.goverify"), strings.Replace(spec, "write(result) && ", "", 1))
 		a := load(dir, "").translate("F")
 		expect(t, unproved, openCondition, func() { c.proveSteps(a) })
 	})
@@ -261,7 +260,9 @@ func testPointerWorkers(t *testing.T, runner string) {
 		})
 	}
 	t.Run("two written parameters", func(t *testing.T) {
-		src := load(fixture(t, "pointers"), "")
-		expect(t, unsupported, "one written parameter", func() { src.adapter(src.bind("Swap")) })
+		tr := testWorkers(t, runner, fixture(t, "pointers"), "Swap", true)
+		if o := tr.try(property.Case{"p": 5, "q": 7}); o.failed() || o.Kind != "ok" {
+			t.Fatalf("Go and Lean must agree on both objects: %+v", o)
+		}
 	})
 }

@@ -100,7 +100,9 @@ func (v *valueBuilder) effects(x ast.Expr) (reads, writes bool) {
 	for n := range ast.Preorder(x) {
 		switch n := n.(type) {
 		case *ast.StarExpr:
-			reads = true
+			if !v.info.Types[n].IsType() { // as in (*T).Method
+				reads = true
+			}
 		case *ast.SelectorExpr:
 			if sel := v.info.Selections[n]; sel != nil && sel.Kind() == types.FieldVal && ir.IsPointer(v.info.TypeOf(n.X)) {
 				reads = true

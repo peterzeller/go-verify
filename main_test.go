@@ -58,8 +58,8 @@ func expect(t *testing.T, status int, fragment string, f func()) {
 func TestTranslate(t *testing.T) {
 	for _, test := range []struct{ name, fn, fragment string }{
 		{"first", "First", "(read world «$x»"},
-		{"indexed", "Min", "(Cmd.loop 0"},
-		{"ranged", "Min", "(rangeLoop"},
+		{"indexed", "Min", "(Cmd.loop"},
+		{"ranged", "Min", "(Cmd.range "},
 		{"helper", "Min", "(Cmd.call "},
 		{"higher", "First", "(elements "},
 		{"overflow", "Next", "(BitVec.ofNat 64 9223372036854775808)"},
@@ -89,8 +89,7 @@ func TestFrontendRejections(t *testing.T) {
 		{"global", "go", "func First", "var g int\nfunc First", verified, ""},
 		{"int width", "go", "xs[0]", "9223372036854775808", invalid, "overflows"},
 		{"unsupported", "go", "return xs[0]", "panic(0)", unsupported, "unsupported"},
-		{"write", "go", "return xs[0]", "xs[0]=1; return xs[0]", unsupported, "destination"},
-		{"borrow", "goverify", "read(xs)", "read(ys)", invalid, "invalid container borrow"},
+		{"borrow", "goverify", "read(xs)", "read(ys)", invalid, "undefined: ys"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := fixture(t, "first")

@@ -123,26 +123,22 @@ func Spin() { for {} }
 func Unnamed(int) {}`)
 	log := projectOutput(t, invalid, "generate", dir)
 	containsAll(t, log, "no functions selected", "selected=0 unspecified=6")
-	// The default specification has an empty footprint. Each write is
-	// reported with the clause that grants it. Nothing is inferred.
-	log = projectOutput(t, unsupported, "generate", "--safety", dir)
-	containsAll(t, log, "generated=2 unproved=1 unsupported=3", "decreases",
-		"Move [implicit safety]", "requires borrows write", "Fill [implicit safety]")
+	// The default specification grants nothing. Nothing is inferred.
+	log = projectOutput(t, unproved, "generate", "--safety", dir)
+	containsAll(t, log, "generated=5 unproved=1", "decreases", "Move [implicit safety]", "Fill [implicit safety]")
 	if strings.Contains(log, "Borrows ") {
 		t.Fatal("the default specification must not list borrows")
 	}
 	write(filepath.Join(dir, "lib.goverify"), `package example
 func Move(p *Point) { borrows write(p) }
 func Count(m map[int]int, k int) { borrows write(m) }`)
-	log = projectOutput(t, unsupported, "generate", "--safety", dir)
-	containsAll(t, log, "generated=4 unproved=1 unsupported=1", "Borrows write(p)", "Borrows write(m)")
+	log = projectOutput(t, unproved, "generate", "--safety", dir)
+	containsAll(t, log, "generated=5 unproved=1", "Borrows write(p)", "Borrows write(m)")
 	s := load(dir, "")
 	s.safety = true
-	if !s.translate("Move").program.Writable() || s.translate("Shadow").program.Writable() {
+	if !s.translate("Move").program.Writes() || s.translate("Shadow").program.Writes() {
 		t.Fatal("incorrect write permission")
 	}
-	write(filepath.Join(dir, "lib.goverify"), "package example\nfunc Move(p *Point) {}")
-	expect(t, unsupported, "requires borrows write", func() { run([]string{"generate", "--safety", "--func", "Move", dir}) })
 	write(filepath.Join(dir, "lib.goverify"), "package example\nfunc Move(")
 	expect(t, invalid, "lib.goverify", func() { run([]string{"generate", "--safety", "--func", "Move", dir}) })
 }

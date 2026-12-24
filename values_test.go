@@ -4,7 +4,6 @@ import (
 	"go/token"
 	"maps"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -81,7 +80,7 @@ func TestCarryArithmeticAcrossAssignments(t *testing.T) {
 	path := t.TempDir()
 	write(filepath.Join(path, "example.go"), "package example; func Half(x int) int { h := x / 2; h = h + 1; return h }")
 	write(filepath.Join(path, "example.goverify"), "package example; func Half(x int) int {}")
-	if load(path, "").translate("Half").program.Body.(ir.Bind).RHS.Node.(ir.Binary).Op != token.QUO {
+	if load(path, "").translate("Half").program.Body.(ir.Block).List[0].(ir.Assign).Value.Node.(ir.Binary).Op != token.QUO {
 		t.Fatal("later assignment lost the division in the first statement")
 	}
 }
@@ -89,14 +88,14 @@ func TestCarryArithmeticAcrossAssignments(t *testing.T) {
 func TestWriteBinding(t *testing.T) {
 	s := load(fixture(t, "values"), "")
 	move := s.translate("Move").program
-	if !move.Writable() || !reflect.DeepEqual(move.Borrows, []ir.Borrow{{Param: 0, Write: true}}) {
+	if !move.WritesInput(0) {
 		t.Fatal("missing write borrow")
 	}
-	store := move.Body.(ir.Bind).RHS.Node.(ir.StoreUpdate)
-	if store.Index != nil || store.Root.Node != ir.Input(0) {
+	store := move.Body.(ir.Block).List[0].(ir.Store)
+	if store.Index != nil || store.Root.Node != ir.Var(0) {
 		t.Fatal("wrong pointer destination")
 	}
-	if s.translate("MoveCopy").program.Writable() {
+	if s.translate("MoveCopy").program.Writes() {
 		t.Fatal("mutating the caller when passed by value")
 	}
 }
@@ -107,16 +106,12 @@ func TestValueRejections(t *testing.T) {
 		status                       int
 		msg                          string
 	}{
-		{"pointer read only", "Move", "goverify", "write(p)", "read(p)", unsupported, "requires borrows write"},
-		{"slice read only", "Replace", "goverify", "write(xs)", "read(xs)", unsupported, "requires borrows write"},
-		{"no map share", "Put", "goverify", "borrows write(m)", "", unsupported, "requires borrows write"},
 		{"int width", "Put", "goverify", "m[key] == value", "m[key] == 9223372036854775808", invalid, "overflows"},
 		{"unknown field", "Move", "goverify", "old(p.Y)", "old(p.Z)", invalid, "Z"},
 		{"bad map key", "Put", "goverify", "key in m", "1 in m", invalid, "string"},
 		{"width mismatch", "Head", "goverify", "[]uint16", "[]uint32", invalid, "mismatch"},
 		{"invalid snapshot", "Put", "goverify", "m != nil", "old(m) != nil", invalid, "old is only available in ensures"},
 		{"old result", "Replace", "goverify", "old(xs[i])", "old(result)", invalid, "old has no effect"},
-		{"writable alias", "Put", "go", "m[key] = value", "alias := m; alias[key] = value", unsupported, "alias"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := fixture(t, "values")

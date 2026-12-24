@@ -21,24 +21,18 @@ func Sign(x int) int { ensures x < 0 implies result == -2 ensures x > 0 implies 
 func Swapped(x, y int) (a int, b int) { ensures a <= b }
 func Below(xs []int, m int) int { borrows read(xs) ensures 0 <= result && result <= len(xs) loop 1 { invariant 0 <= i && i <= len(xs) && 0 <= n && n <= i decreases integer(len(xs)) - i } }`
 
-func TestJoins(t *testing.T) {
+func TestSequences(t *testing.T) {
 	src := load(pointerFixture(t, joinBody, joinSpec), "")
-	names := func(cmd ir.Cmd) string {
-		if j, ok := cmd.(ir.Join); ok {
-			return strings.Join(j.StateNames, ",")
+	// Every Go statement becomes one command, so what follows a branch appears
+	// once. Lean works out which variables the branch changed.
+	clamp := src.translate("Clamp").program.Body.(ir.Block).List
+	if len(clamp) != 4 {
+		t.Fatalf("translated to %+v", clamp)
+	}
+	for _, i := range []int{1, 2} {
+		if branch := clamp[i].(ir.If); branch.Then.(ir.Assign).Var != clamp[0].(ir.Assign).Var || branch.Else != (ir.Skip{}) {
+			t.Fatalf("branch: %+v", branch)
 		}
-		return fmt.Sprintf("%T", cmd)
-	}
-	clamp := src.translate("Clamp").program.Body.(ir.Bind).Next
-	if names(clamp) != "r" || names(clamp.(ir.Join).Next) != "r" {
-		t.Fatal("two conditional assignments need two joins of r")
-	}
-	// A store rebinds the written parameter, so it is part of the state too.
-	if got := names(src.translate("Set").program.Body.(ir.Bind).Next); got != "p,n" {
-		t.Fatalf("joined %s, want p,n", got)
-	}
-	if got := names(src.translate("Swapped").program.Body); got != "x,y" {
-		t.Fatalf("joined %s, want x,y", got)
 	}
 	// The program grows with the source, not with the number of paths.
 	size := func(n int) int {
@@ -52,11 +46,9 @@ func TestJoins(t *testing.T) {
 	if small, large := size(5), size(10); large > 3*small {
 		t.Fatalf("five branches take %d bytes and ten %d", small, large)
 	}
-	// A buffer that one path moved is unusable afterwards.
+	// Moving a buffer on one path needs no analysis in Go.
 	moved := `func F(b bool, n int) []int { xs := make([]int, 1); ys := make([]int, 2); if b { ys = xs }; xs[0] = n; return ys }`
-	expect(t, unsupported, "moved buffer", func() {
-		load(pointerFixture(t, moved, "func F(b bool, n int) []int {}"), "").translate("F")
-	})
+	load(pointerFixture(t, moved, "func F(b bool, n int) []int {}"), "").translate("F")
 	if testing.Short() {
 		return
 	}

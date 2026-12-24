@@ -11,27 +11,21 @@ import (
 
 func TestBufferTranslation(t *testing.T) {
 	s := load(fixture(t, "allocation"), "")
-	pair := s.translate("Pair").program.Body.(ir.Bind)
-	alloc := pair.RHS.Node.(ir.MakeSlice)
-	if alloc.Capacity == nil || alloc.Limit != 1<<27 || alloc.Layout != 16 {
+	body := s.translate("Pair").program.Body.(ir.Block).List
+	alloc := body[0].(ir.Make)
+	if alloc.Limit != 1<<27 || alloc.Layout != 16 {
 		t.Fatalf("allocation: %+v", alloc)
 	}
-	update := pair.Next.(ir.Bind)
-	if update.RHS.Node.(ir.StoreUpdate).Root.Node != pair.ID {
-		t.Fatal("write lost local owner")
+	buf := alloc.Next.(ir.Assign)
+	if buf.Value.Node != alloc.ID || body[1].(ir.Store).Root.Node != buf.Var {
+		t.Fatal("the store must use the variable that holds the new buffer")
 	}
-	push := update.Next.(ir.Bind).RHS.Node.(ir.AppendOne)
-	if push.Slice.Node != update.ID || !types.Identical(push.Element.Type, types.Typ[types.Int]) {
+	push := body[2].(ir.Append)
+	if push.Slice.Node != buf.Var || !types.Identical(push.Element.Type, types.Typ[types.Int]) || push.Next.(ir.Assign).Var != buf.Var {
 		t.Fatalf("append: %+v", push)
 	}
-	p := s.translate("Push").program
-	if p.WriteParam() != 0 || len(p.Borrows) != 1 || p.Borrows[0].View == nil || p.Borrows[0].View.High.Node.(ir.ApplyBuiltin).Op != ir.CapacityOf {
-		t.Fatal("missing capacity borrow")
-	}
-	fields := p.Body.(ir.Bind).Next.(ir.Return).Result.Node.(ir.Record).Fields
-	after := fields[1].Node.(ir.AfterAppend)
-	if after.Slice.Node != ir.Input(0) || after.Element.Node != fields[0].Node.(ir.AppendOne).Element.Node {
-		t.Fatal("caller and result must use the same element")
+	if p := s.translate("Push").program; !p.WritesInput(0) || !ir.MayWrite(p.Post) {
+		t.Fatal("Push takes and returns the buffer")
 	}
 }
 
@@ -54,37 +48,29 @@ func Local(xs []int, x int) []int {
 `)
 	s := load(dir, "")
 	s.safety = true
-	// Without a written contract the footprint is empty, so the append to
-	// the parameter is rejected with the clause it needs. A later append
-	// to a fresh local must not hide it.
-	expect(t, unsupported, "borrows write", func() { s.translate("Add") })
-	if p := s.translate("Local").program; p.Writable() || len(p.Borrows) != 0 {
-		t.Fatal("append to a shadowing local needs no borrow")
+	for _, name := range []string{"Add", "Local"} {
+		if p := s.translate(name).program; p.Writes() || ir.HasPermission(p.Borrows) {
+			t.Fatal("a missing contract granted a permission")
+		}
 	}
+	if testing.Short() {
+		return
+	}
+	// Without a permission, only the append to the local buffer is safe.
+	c := fixtureChecker(t, s)
+	c.proveSteps(s.translate("Local"))
+	expect(t, unproved, openCondition, func() { c.proveSteps(s.translate("Add")) })
 }
 
 func TestBufferRejections(t *testing.T) {
-	for _, tc := range []struct{ name, file, before, after, issue string }{
-		{"read borrow", "buffer.goverify", "write(xs[:cap(xs)])", "read(xs)", "borrows write"},
-		{"move", "buffer.go", "buf[0] = x", "alias := buf; buf[0] = x; _ = alias[0]", "use of moved buffer buf"},
-		{"slice alias", "buffer.go", "buf[0] = x", "alias := buf[:1]; buf[0] = x; _ = alias[0]", "possible alias"},
-		{"different destination", "buffer.go", "buf = append(buf, y)", "other := append(buf, y); _ = other", "use of moved buffer"},
-		{"multi append", "buffer.go", "append(buf, y)", "append(buf, y, x)", "append(slice, element)"},
-		{"spread", "buffer.go", "append(buf, y)", "append(buf, buf...)", "append(slice, element)"},
-		{"range alias", "buffer.go", "range xs", "range buf", "while ranging"},
-		{"nested", "buffer.go", "buf[0] = x", "buf[0] = len(append(buf, x))", "direct assignment"},
+	for _, tc := range []struct{ name, before, after string }{
+		{"multi append", "append(buf, y)", "append(buf, y, x)"},
+		{"spread", "append(buf, y)", "append(buf, buf...)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := fixture(t, "allocation")
-			edit(t, filepath.Join(path, tc.file), tc.before, tc.after)
-			target := "Pair"
-			if tc.file == "buffer.goverify" {
-				target = "Push"
-			}
-			if tc.name == "range alias" {
-				target = "Collect"
-			}
-			expect(t, unsupported, tc.issue, func() { load(path, "").translate(target) })
+			edit(t, filepath.Join(path, "buffer.go"), tc.before, tc.after)
+			expect(t, unsupported, "append(slice, element)", func() { load(path, "").translate("Pair") })
 		})
 	}
 }
@@ -113,6 +99,8 @@ func TestAllocationProofs(t *testing.T) {
 		{"bad capacity", "Zeros", "buffer.go", "make([]int, n)", "make([]int, n, n-1)"},
 		{"wrong element", "Pair", "buffer.go", "append(buf, y)", "append(buf, x)"},
 		{"fixed growth", "Singleton", "buffer.goverify", "result != nil && len(result) == 1", "cap(result) == 1 && len(result) == 1"},
+		{"read permission", "Push", "buffer.goverify", "requires write(xs[:cap(xs)])", "requires read(xs[:cap(xs)])"},
+		{"old buffer after append", "Pair", "buffer.go", "buf = append(buf, y)", "other := append(buf, y); buf[0] = 7; _ = other"},
 		{"missing spare slot", "Push", "buffer.goverify", "write(xs[:cap(xs)])", "write(xs)"},
 		{"overflow", "Push", "buffer.goverify", "requires len(xs) < 1024", ""},
 	} {

@@ -18,15 +18,16 @@ func TestMethodIdentity(t *testing.T) {
 	if sig.Params().Len() != 1 || sig.Params().At(0) != take.program.Method.Signature().Recv() {
 		t.Fatal("receiver lost its Go identity")
 	}
-	if !take.program.Writable() || !reflect.DeepEqual(take.program.Borrows, []ir.Borrow{{Param: 0, Write: true}, {Param: 0, Fields: []int{0}}}) {
+	values := take.program.Borrows.Node.(ir.Binary).Y.Node.(ir.Permission)
+	if !take.program.WritesInput(0) || values.Write || values.X.Node.(ir.Select).X.Node.(ir.Deref).Root.Node != ir.Input(0) {
 		t.Fatal("unexpected borrow paths")
 	}
 	if !reflect.DeepEqual(take.deps, []dependency{{"Cursor.Current", false}}) {
 		t.Fatalf("method linked to %v", take.deps)
 	}
-	call := take.program.Body.(ir.Call)
+	call := take.program.Body.(ir.Block).List[0].(ir.Call)
 	recv := call.Args.Node.(ir.Record).Fields[0]
-	if recv.Node.(ir.Deref).Root.Node != ir.Input(0) {
+	if recv.Node.(ir.Deref).Root.Node != ir.Var(0) {
 		t.Fatal("value method via pointer must check the implicit dereference")
 	}
 	expect(t, invalid, "missing function", func() { s.translate("Current") })
@@ -58,12 +59,8 @@ func TestReceiverDiagnostics(t *testing.T) {
 		{"receiver name", "Cursor.Take", "goverify", "(c *Cursor) Take", "(other *Cursor) Take", invalid, "parameter 1"},
 		{"empty receiver", "Cursor.Take", "goverify", "(c *Cursor) Take", "() Take", invalid, "one named receiver"},
 		{"duplicate method", "Cursor.Take", "goverify", "package methods", "package methods\nfunc (c Cursor) Take() int {}", invalid, "duplicate declaration"},
-		{"wrong path", "Cursor.Current", "goverify", "read(c.Tokens)", "read(c.Unknown)", invalid, "invalid field"},
-		{"non-resource", "Cursor.Current", "goverify", "read(c.Tokens)", "read(c.Pos.At)", invalid, "invalid container borrow"},
-		{"nested write", "Cursor.Current", "goverify", "read(c.Tokens)", "write(c.Tokens)", unsupported, "nested resources"},
-		{"no write", "Cursor.Take", "goverify", "write(c)", "read(c)", unsupported, "requires borrows write"},
-		{"nested mutation", "Cursor.Take", "go", "c.Pos.At++", "c.Tokens[0]++", unsupported, "shared destination"},
-		{"view replacement", "Cursor.Take", "go", "c.Pos.At++", "c.Tokens = c.Tokens[:0]", unsupported, "replacing a field"},
+		{"wrong path", "Cursor.Current", "goverify", "read(c.Tokens)", "read(c.Unknown)", invalid, "no field or method Unknown"},
+		{"non-resource", "Cursor.Current", "goverify", "read(c.Tokens)", "read(c.Pos.At)", invalid, "got int"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := fixture(t, "methods")
@@ -90,7 +87,7 @@ func Use(s *State) int { borrows write(s) assumes State.Step }`)
 	s := load(dir, "")
 	s.safety = true
 	read := s.translate("State.Read").program
-	if !reflect.DeepEqual(read.Borrows, []ir.Borrow{{Param: 0}, {Param: 0, Fields: []int{0, 0}}}) {
+	if inner := read.Borrows.Node.(ir.Binary).Y.Node.(ir.Permission).X.Node.(ir.Select); read.Writes() || inner.Field != 0 || inner.X.Node.(ir.Select).Field != 0 {
 		t.Fatal(read.Borrows)
 	}
 	if got := s.translate("Use").deps; !reflect.DeepEqual(got, []dependency{{"State.Step", true}, {"State.Read", false}}) {
@@ -140,8 +137,7 @@ type State struct { Tokens []int; Table map[string]int; Position *Position }
 func Zero() State { return State{} }`)
 	write(filepath.Join(dir, "caller.goverify"), `package methods
 func Advance(c *Cursor) int {
-    borrows write(c)
-    borrows read(c.Tokens)
+    borrows write(c) && read(c.Tokens)
     requires c != nil
     requires 0 <= c.Pos.At && c.Pos.At < len(c.Tokens)
     ensures result == old(c.Tokens[c.Pos.At])
@@ -152,7 +148,7 @@ func Zero() State {
 }`)
 	projectOutput(t, verified, "generate", dir)
 	log := projectOutput(t, verified, "check", dir)
-	containsAll(t, log, "verified=7", "Borrows read(c.Tokens)", "Borrows write(c)")
+	containsAll(t, log, "verified=7", "Borrows write(c) && read(c.Tokens)")
 	// The zero value of a pointer or map field is nil, so the opposite
 	// claim must not prove.
 	edit(t, filepath.Join(dir, "caller.goverify"), "result.Position == nil", "result.Position != nil")

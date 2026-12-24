@@ -94,7 +94,7 @@ func streamFixture(t *testing.T) string {
 func TestOpaqueModels(t *testing.T) {
 	s := load(streamFixture(t), "")
 	a := s.translate("More")
-	if !a.program.Writable() || len(a.program.Helpers) != 1 || !a.program.Helpers[0].Writable() || a.deps[0].name != "external go/scanner.Scanner.Scan" {
+	if !a.program.Writes() || len(a.program.Helpers) != 1 || !a.program.Helpers[0].Writes() || a.deps[0].name != "external go/scanner.Scanner.Scan" {
 		t.Fatal("scanner write or external dependency lost")
 	}
 	containsAll(t, a.manifest(), `"Parameter": "s"`, `"Type": "*go/scanner.Scanner"`, `"Remaining int"`)
@@ -111,10 +111,9 @@ func TestOpaqueModels(t *testing.T) {
 		{"model type", "goverify", "Remaining int", "Remaining []int", "basic type", invalid},
 		{"receiver", "goverify", "in *lex.Scanner", "in lex.Scanner", "direct method", invalid},
 		{"tuple", "goverify", "kind token.Token", "kind int", "result type", invalid},
-		{"default read", "goverify", "borrows write(s)", "", "direct writable", unsupported},
 		{"direct field", "go", "_, kind", "_ = s.ErrorCount; _, kind", "opaque pointers", unsupported},
 		{"write field", "go", "_, kind", "s.ErrorCount = 0; _, kind", "opaque state", unsupported},
-		{"copy", "go", "_, kind", "copy := s; _ = copy; _, kind", "opaque pointers", unsupported},
+		{"copy", "go", "_, kind", "copy := s; _ = copy; _, kind", "", unsupported},
 		{"wrong condition", "goverify", "token.EOF", "token.BadConstant", "contract expression", invalid},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -126,13 +125,6 @@ func TestOpaqueModels(t *testing.T) {
 }
 
 func TestOpaqueBoundaries(t *testing.T) {
-	t.Run("two scanners may alias", func(t *testing.T) {
-		dir := streamFixture(t)
-		for _, ext := range []string{"go", "goverify"} {
-			edit(t, filepath.Join(dir, "stream."+ext), "More(s *", "More(s, other *")
-		}
-		expect(t, unsupported, "single shared parameter", func() { load(dir, "").translate("More") })
-	})
 	t.Run("implicit safety", func(t *testing.T) {
 		dir := streamFixture(t)
 		external, _, _ := strings.Cut(streamSpec, "func More")

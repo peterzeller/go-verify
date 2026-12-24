@@ -77,8 +77,10 @@ func TestSelfVerification(t *testing.T) {
 	// Track identities so adding an easy proof cannot mask a regression.
 	required := []string{
 		".(*parser).cur", ".(*parser).pop", ".(*parser).eat", ".(*parser).want", ".appendToken", ".specKey",
-		"/internal/property/worker.gvBool", "/internal/property/worker.(*gvTrace).writable",
-		"/internal/ir.(Reject).command", "/internal/ir.(Input).valueNode",
+		"/internal/property/worker.gvBool",
+		"/internal/ir.(Reject).command", "/internal/ir.(Skip).command",
+		"/internal/ir.(Break).command", "/internal/ir.(Continue).command",
+		"/internal/ir.(Input).valueNode", "/internal/ir.(Var).valueNode",
 		"/internal/ir.(Result).valueNode", "/internal/ir.(Local).valueNode",
 		"/internal/ir.(Zero).valueNode", "/internal/ir.(Counter).valueNode",
 		"/internal/ir.(Bound).valueNode", "/internal/ir.(AnyFunction).valueNode",

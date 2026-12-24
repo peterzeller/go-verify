@@ -16,9 +16,10 @@ func TestResultBindings(t *testing.T) {
 	if b.d.results[0].name != "position" || b.sig.Results().At(0).Name() != "index" {
 		t.Fatal("contract result names must be independent of Go names")
 	}
-	call := s.translate("Contains").program.Body.(ir.Call)
-	if got := call.Next.(ir.Bind).RHS.Node.(ir.Record).Fields; len(got) != 2 || got[0].Node.(ir.Select).X.Node != call.Result || got[1].Node.(ir.Select).X.Node != call.Result {
-		t.Fatal("both projections must use one helper invocation")
+	call := s.translate("Contains").program.Body.(ir.Block).List[0].(ir.Call)
+	found := call.Next.(ir.Block).List[1].(ir.Assign).Value.Node.(ir.Select)
+	if found.Field != 1 || found.X.Node != call.Result {
+		t.Fatal("the variable must take the second result of the call")
 	}
 	root := t.TempDir()
 	write(filepath.Join(root, "tuple.go"), `package example
@@ -69,10 +70,10 @@ func Unordered(xs []int) {
 }
 `)
 	s := load(root, "")
-	if !s.translate("Alias").program.Writable() {
+	if !s.translate("Alias").program.Writes() {
 		t.Fatal("expected the write borrow to cover both declaration forms")
 	}
-	expect(t, unsupported, "independent targets", func() { s.translate("Unordered") })
+	expect(t, unsupported, "read before or after the call", func() { s.translate("Unordered") })
 }
 
 func TestFlowDiagnostics(t *testing.T) {

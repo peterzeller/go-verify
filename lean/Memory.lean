@@ -3937,7 +3937,7 @@ partial def clash (g : MVarId) (l : Lean.Expr) (fuel : Nat) : TacticM Bool := g.
     simp only [GV.Mem.Slice.region, GV.Mem.Ref.region, GV.Mem.Slice.at, GV.Mem.Ref.at, GV.Mem.Ref.new_id,
       GV.Mem.Ref.new_nil, GV.Mem.World.alloc_next, GV.Mem.World.write_next, GV.Mem.freshSlice_id,
       GV.Mem.freshSlice_offset, GV.Mem.subslice_id, GV.Mem.Dict.region, GV.Mem.Dict.at] at *
-    first | contradiction | omega | (simp_all only [Bool.false_eq_true, false_and]; done) | go_mem_arith)))
+    first | contradiction | omega | (simp only [Bool.false_eq_true, false_and, *] at *; done) | go_mem_arith)))
 
 elab_rules : tactic
   | `(tactic| go_mem_outside) => do

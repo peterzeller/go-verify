@@ -40,10 +40,10 @@ func TestGeneratedGoNames(t *testing.T) {
 	s := load(namesFixture(t), "")
 	module := s.translate("Names").module()
 	containsAll(t, module, "«world.arg»", "«initialWorld.arg»", "«finalWorld.arg»", "«match»", "«α»",
-		"«m.local1»", "«m.local2»", "«m.local3»", "fun world =>")
+		"fun world ")
 	containsAll(t, s.translate("First").module(), "pre := fun world («xs», ())", "argNames := [\"xs\"]")
 	loop := load(fixture(t, "indexed"), "").translate("Min").module()
-	containsAll(t, loop, "«i.state", "«m.state", "«m.local")
+	containsAll(t, loop, "«i» : (BitVec 64)", "s.«m»", "(Cmd.set")
 }
 
 func TestNamedProofs(t *testing.T) {

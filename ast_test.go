@@ -18,10 +18,10 @@ func TestTypedFirst(t *testing.T) {
 	read := got.Body.(ir.Return).Result.Node.(ir.Access)
 	pre := got.Pre.Node.(ir.Binary)
 	post := got.Post.Node.(ir.Binary)
-	if read.X.Node != ir.Input(0) || read.Index.Node.(ir.Const).V.ExactString() != "0" ||
+	if read.X.Node != ir.Var(0) || read.Index.Node.(ir.Const).V.ExactString() != "0" ||
 		pre.Op != token.GTR || pre.X.Node.(ir.ApplyBuiltin).Op != ir.LengthOf || pre.Y.Node.(ir.Const).V.ExactString() != "0" ||
-		!reflect.DeepEqual(got.Borrows, []ir.Borrow{{Param: 0}}) || got.Writable() ||
-		post.Op != token.EQL || post.X.Node != (ir.Result{}) || !reflect.DeepEqual(post.Y, got.Body.(ir.Return).Result) {
+		!reflect.DeepEqual(got.Borrows.Node, ir.Permission{X: ir.Value{Type: got.Vars[0].Type, Node: ir.Input(0)}}) || got.Writes() ||
+		post.Op != token.EQL || post.X.Node != (ir.Result{}) || post.Y.Node.(ir.Access).X.Node != ir.Input(0) {
 		t.Fatalf("First translated to %#v", got)
 	}
 }
@@ -35,12 +35,14 @@ func TestGoShadowing(t *testing.T) {
 			x++
 		}
 		return x`)
-	outer := load(path, "").translate("First").program.Body.(ir.Bind)
-	shadow := outer.Next.(ir.Bind)
-	inc := shadow.Next.(ir.Bind)
-	if outer.ID == shadow.ID || shadow.RHS.Node.(ir.Binary).X.Node != outer.ID ||
-		inc.RHS.Node.(ir.Binary).X.Node != shadow.ID || inc.Next.(ir.Return).Result.Node != outer.ID {
-		t.Fatalf("incorrect lexical scope: %#v", outer)
+	body := load(path, "").translate("First").program.Body.(ir.Block).List
+	outer := body[0].(ir.Assign)
+	block := body[1].(ir.Block).List
+	shadow := block[0].(ir.Assign)
+	inc := block[1].(ir.Assign)
+	if outer.Var == shadow.Var || shadow.Value.Node.(ir.Binary).X.Node != outer.Var || inc.Var != shadow.Var ||
+		inc.Value.Node.(ir.Binary).X.Node != shadow.Var || body[2].(ir.Return).Result.Node != outer.Var {
+		t.Fatalf("incorrect lexical scope: %#v", body)
 	}
 }
 
@@ -171,9 +173,9 @@ func TestTypedIndexedLoopWithMapHelper(t *testing.T) {
     loop var i { invariant i <= n decreases integer(n) - i }
  }`)
 	p := load(path, "").translate("fill").program
-	loop := p.Body.(ir.Bind).Next.(ir.Loop)
+	loop := p.Body.(ir.Block).List[0].(ir.Block).List[1].(ir.Loop)
 	call := loop.Body.(ir.Call)
-	if loop.Range != nil || call.ID != 0 || len(p.Helpers) != 1 || !p.Helpers[0].Writable() {
+	if call.ID != 0 || len(p.Helpers) != 1 || !p.Helpers[0].Writes() {
 		t.Fatal("missing writable call in indexed loop")
 	}
 	if _, ok := loop.Measure.Node.(ir.MathBinary); !ok {

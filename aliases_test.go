@@ -1,6 +1,7 @@
 package main
 
 import (
+	"go/token"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,18 +12,18 @@ import (
 
 func TestAliasTranslation(t *testing.T) {
 	p := load(fixture(t, "aliases"), "").translate("WriteThrough").program
-	if len(p.Borrows) != 2 || p.Borrows[0].Write || !p.Borrows[1].Write || p.WriteParam() != 0 {
+	if !p.WritesInput(0) || !ir.HasPermission(p.Borrows) || p.Borrows.Node.(ir.Binary).Op != token.LAND {
 		t.Fatal("lost distinct permissions")
 	}
-	alias := p.Body.(ir.Bind)
-	middle := alias.Next.(ir.Bind)
-	tail := middle.Next.(ir.Bind)
-	update := tail.Next.(ir.Bind)
-	written := update.RHS.Node.(ir.Rebase)
-	store := written.Storage.Node.(ir.StoreUpdate)
-	read := update.Next.(ir.Return).Result.Node.(ir.Record).Fields[0].Node.(ir.Access)
-	if written.View.Node != ir.Input(0) || store.Root.Node.(ir.Rebase).View.Node != middle.ID || read.X.Node.(ir.Rebase).Storage.Node != update.ID {
-		t.Fatal("write and subsequent read must use the same backing")
+	// Each Go statement is one command. Aliases are ordinary variables: which
+	// memory they share is for Lean to find out.
+	body := p.Body.(ir.Block).List
+	middle := body[1].(ir.Assign)
+	store := body[3].(ir.Store)
+	read := body[4].(ir.Return).Result.Node.(ir.Access)
+	if len(body) != 5 || p.Vars[middle.Var].Name != "middle" || store.Root.Node != middle.Var ||
+		read.X.Node != body[2].(ir.Assign).Var {
+		t.Fatalf("translated to %+v", body)
 	}
 	dir := t.TempDir()
 	write(filepath.Join(dir, "alias.go"), `package example
@@ -33,35 +34,31 @@ func Set(xs []int) {
         first[0] = 1
     }
 }`)
-	// The default specification has an empty footprint, so the write
-	// through a local alias needs a written borrows clause.
-	expect(t, unsupported, "requires borrows write", func() {
-		s := load(dir, "")
-		s.safety = true
-		s.translate("Set")
-	})
+	// The default specification grants nothing, so the store stays unproved.
+	s := load(dir, "")
+	s.safety = true
+	if s.translate("Set").program.Writes() {
+		t.Fatal("a missing contract granted a permission")
+	}
 	write(filepath.Join(dir, "alias.goverify"), "package example\n\nfunc Set(xs []int) {\n    borrows write(xs)\n}\n")
-	if p := load(dir, "").translate("Set").program; p.WriteParam() != 0 {
-		t.Fatal("expected the written borrow to cover writes through local aliases")
+	if !load(dir, "").translate("Set").program.WritesInput(0) {
+		t.Fatal("lost the written permission")
 	}
 }
 
 func TestRegionRejections(t *testing.T) {
 	for _, tc := range []struct {
 		name, replacement, issue string
-		status                   int
 	}{
-		{"migration", "grow(xs)", "write(xs[:cap(xs)])", invalid},
-		{"index", "read(xs[1])", "two-index slice", invalid},
-		{"unknown bound", "read(xs[:missing])", "contract expression", invalid},
-		{"load", "read(xs[:xs[0]])", "borrow bounds", unsupported},
-		{"partial arithmetic", "read(xs[:1/len(xs)])", "borrow bounds", unsupported},
-		{"type", "read(xs[:true])", "contract expression", invalid},
+		{"old spelling", "grow(xs)", "undefined: grow"},
+		{"index", "read(xs[1])", "&xs[i], got int"},
+		{"unknown bound", "read(xs[:missing])", "contract expression"},
+		{"type", "read(xs[:true])", "expected an integer"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := fixture(t, "aliases")
 			edit(t, filepath.Join(path, "aliases.goverify"), "read(xs[2:3])", tc.replacement)
-			expect(t, tc.status, tc.issue, func() { load(path, "").translate("Overlap") })
+			expect(t, invalid, tc.issue, func() { load(path, "").translate("Overlap") })
 		})
 	}
 }
@@ -78,6 +75,8 @@ func testAliasProofs(t *testing.T, c *checker) {
 		{"write outside region", "WriteThrough", "write(xs[2:3])", "write(xs[1:2])"},
 		{"read outside region", "Overlap", "read(xs[2:3])", "read(xs[1:2])"},
 		{"bounds need proof", "Overlap", "read(xs[2:3])", "read(xs[2:4])"},
+		{"bound outside the slice", "Overlap", "read(xs[2:3])", "read(xs[xs[0]:])"},
+		{"partial bound", "Overlap", "read(xs[2:3])", "read(xs[:1/len(xs)])"},
 		{"missing spare slot", "AppendInPlace", "write(xs[len(xs):len(xs)+1])", "write(xs[:])"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -108,8 +107,7 @@ func Observe(xs []int) int {
 		write(filepath.Join(dir, "view.goverify"), `package example
 func Observe(xs []int) int {
     requires len(xs) == 2 && cap(xs) >= 3
-    borrows write(xs)
-    borrows write(xs[len(xs):3])
+    borrows write(xs) && write(xs[len(xs):3])
     ensures result == 10
     loop 1 { invariant len(view) == 2 && view[0] == 4 }
 }`)
@@ -137,7 +135,7 @@ func Observe(xs []int) int {
 				t.Fatal(err)
 			}
 			o := tr.try(input)
-			if o.Kind != tc.kind || o.Kind == "mutation" && !strings.Contains(o.Detail, "outside the write borrow") {
+			if o.Kind != tc.kind || o.Kind == "mutation" && !strings.Contains(o.Detail, "without permission to write it") {
 				t.Fatalf("%+v", o)
 			}
 		})

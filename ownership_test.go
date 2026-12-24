@@ -9,133 +9,136 @@ import (
 	"github.com/peterzeller/go-verify/internal/property"
 )
 
-func TestOwnershipDefaults(t *testing.T) {
+func TestBufferPermissions(t *testing.T) {
 	s := load(fixture(t, "ownership"), "")
 	p := s.translate("Collect").program
-	if p.Ownership != ir.OwnedResult || p.Writable() || len(p.Helpers) != 1 || p.Helpers[0].Ownership != ir.PreserveOwnership {
-		t.Fatal("Collect must produce private storage and Push must preserve ownership")
+	if p.Writes() || !ir.MayWrite(p.Post) || len(p.Helpers) != 1 || !p.Helpers[0].WritesInput(0) || !ir.MayWrite(p.Helpers[0].Post) {
+		t.Fatal("Collect returns a new buffer and Push takes and returns one")
 	}
-	if borrow := s.bind("Push"); len(borrow.d.borrows) != 1 || borrow.d.write != "xs" {
-		t.Fatal("explicit footprint changed")
-	}
-	if load(fixture(t, "values"), "").translate("Tail").program.Ownership != ir.NoOwnership {
-		t.Fatal("returning a subslice cannot silently transfer ownership")
-	}
-	dir := fixture(t, "ownership")
-	edit(t, filepath.Join(dir, "ownership.goverify"), "borrows write(xs[:cap(xs)])", "")
-	expect(t, unsupported, "borrows write", func() { load(dir, "").translate("Push") })
 }
 
-// The footprint is exactly the listed borrows. Nothing is added for a
-// contract without borrows clauses.
-func TestExplicitFootprints(t *testing.T) {
+// The permissions are exactly the written ones. Nothing is added for a
+// contract without them.
+func TestExplicitPermissions(t *testing.T) {
 	dir := fixture(t, "methods")
 	spec := filepath.Join(dir, "example.goverify")
-	edit(t, spec, "borrows read(t.Values)", "")
-	b := load(dir, "").bind("Table.Current")
-	if len(b.d.borrows) != 1 || b.d.borrows[0].String() != "t" {
-		t.Fatal("an explicit receiver borrow must not grant access to the map")
+	edit(t, spec, "borrows read(t) && read(t.Values)", "borrows read(t)")
+	current := func() *ir.Program { return load(dir, "").translate("Table.Current").program }
+	if got := current().Borrows.Node.(ir.Permission); got.X.Node != ir.Input(0) {
+		t.Fatal("a permission for the receiver must not cover the map")
 	}
 	edit(t, spec, "borrows read(t)", "")
-	if b := load(dir, "").bind("Table.Current"); len(b.d.borrows) != 0 {
-		t.Fatal("a contract without borrows must have an empty footprint")
+	if ir.HasPermission(current().Borrows) {
+		t.Fatal("a contract without borrows must have none")
 	}
 }
 
-func TestOwnerMoves(t *testing.T) {
-	for _, tc := range []struct{ name, body, issue string }{
-		{"field read", "other := b.Items; _ = other; return b.Items[0]", "use of moved buffer b.Items"},
-		{"field write", "other := b.Items; b.Items[0] = 4; return other[0]", "use of moved buffer b.Items"},
-		{"nil reset", "other := b.Items; b.Items = nil; return other[0]+len(b.Items)", ""},
-		{"sibling", "b.More = b.Items; b.Items = make([]int, 1); return b.More[0] + b.Items[0]", ""},
-		{"nested", "var n struct{ Part Buffer }; n.Part.Items = b.Items; n.Part.Items[0] = x; return n.Part.Items[0]", ""},
-		{"nested move", "var n struct{ Part Buffer }; other := n.Part.Items; _ = other; return cap(n.Part.Items)", "use of moved buffer n.Part.Items"},
-		{"borrowed reset", "other := b.Items; other = xs; return len(other)", "reinitialize an owned slice"},
-		{"branch", "if x > 0 { other := b.Items; _ = other }; return len(b.Items)", "use of moved buffer"},
-		{"branch return", "if x > 0 { other := b.Items; return len(other) }; return len(b.Items)", ""},
-		{"shadow", "other := b.Items; { var b Buffer; _ = len(b.Items) }; return other[0]", ""},
-		{"loop move", "for range xs { b.More = b.Items; continue }; return len(b.More)", "restore ownership"},
-		{"loop break", "for range xs { b.More = b.Items; break }; return len(b.More)", "restore ownership"},
-		{"loop return", "for range xs { b.More = b.Items; return len(b.More) }; return len(b.Items)", ""},
-		{"loop restore", "for range xs { b.More = b.Items; b.Items = b.More; b.More = make([]int,0) }; return len(b.Items)", ""},
-		{"shared field", "b.Items = xs; return len(b.Items)", "replacing a field"},
-		{"slice alias", "alias := b.Items[:]; return len(alias)", "possible alias"},
-		{"record alias", "copy := b; return len(copy.Items)", "possible alias"},
-		{"escaping borrow", "view := View(b.Items); return len(view)", "possible alias"},
-		{"moving helper", "other := Push(b.Items,x); _ = other; return len(b.Items)", "use of moved buffer"},
-		{"writable loan", "Set(b.Items,x); return b.Items[0]", ""},
+// Go only translates aliases and moves. Lean decides from the permissions
+// which of these functions are safe.
+func TestBufferMoves(t *testing.T) {
+	names := []string{}
+	var code strings.Builder
+	wrong := map[string]bool{}
+	for _, tc := range []struct {
+		name, body string
+		wrong      bool
+	}{
+		{"FieldRead", "other := b.Items; other[0] = 2; return b.Items[0]", false},
+		{"NilReset", "other := b.Items; b.Items = nil; return other[0]+len(b.Items)", false},
+		{"Sibling", "b.More = b.Items; b.Items = make([]int, 1); return b.More[0] + b.Items[0]", false},
+		{"Nested", "var n struct{ Part Buffer }; n.Part.Items = b.Items; n.Part.Items[0] = x; return n.Part.Items[0]", false},
+		{"Alias", "alias := b.Items[:]; alias[0] = x; return b.Items[0]", false},
+		{"Copy", "copy := b; copy.Items[0] = x; return b.Items[0]", false},
+		{"Branch", "if x > 0 { other := b.Items; return len(other) }; b.Items[0] = 3; return b.Items[0]", false},
+		{"Loan", "Set(b.Items, x); return b.Items[0]", false},
+		{"Given", "Take(b.Items); return b.Items[0]", true},
+		{"GivenAlias", "other := b.Items; Take(other); b.Items[0] = 1; return 0", true},
+		{"Parameter", "b.Items = xs; if len(xs) > 0 { b.Items[0] = 1 }; return 0", true},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			root := t.TempDir()
-			write(filepath.Join(root, "test.go"), `package example
+		names = append(names, tc.name)
+		wrong[tc.name] = tc.wrong
+		code.WriteString("func " + tc.name + "(xs []int, x int) int {\n\tvar b Buffer\n\tb.Items = make([]int, 1)\n\t" + tc.body + "\n}\n")
+	}
+	root := t.TempDir()
+	write(filepath.Join(root, "test.go"), `package example
 type Buffer struct { Items, More []int }
 func Set(xs []int, x int) { xs[0] = x }
-func Push(xs []int, x int) []int { return append(xs,x) }
-func View(xs []int) []int { return xs }
-func F(xs []int,x int) int {
-	var b Buffer
-	b.Items = make([]int,1)
-	`+tc.body+`
-}
-`)
-			write(filepath.Join(root, "test.goverify"), `package example
+func Take(xs []int) {}
+`+code.String())
+	write(filepath.Join(root, "test.goverify"), `package example
 
 func Set(xs []int, x int) {
     requires len(xs) > 0
     borrows write(xs)
 }
 
-func Push(xs []int, x int) []int {
-    borrows write(xs[:cap(xs)])
+func Take(xs []int) {
+    requires write(xs)
 }
 `)
-			s := load(root, "")
-			s.safety = true
-			if tc.issue != "" {
-				expect(t, unsupported, tc.issue, func() { s.translate("F") })
+	s := load(root, "")
+	s.safety = true
+	for _, name := range names {
+		s.translate(name)
+	}
+	if testing.Short() {
+		return
+	}
+	c := fixtureChecker(t, s)
+	for _, name := range names {
+		t.Run(name, func(t *testing.T) {
+			if wrong[name] {
+				expect(t, unproved, openCondition, func() { c.proveSteps(s.translate(name)) })
 			} else {
-				s.translate("F")
+				c.proveSteps(s.translate(name))
 			}
 		})
 	}
 }
 
-func TestOwnerReturns(t *testing.T) {
-	dir := t.TempDir()
-	write(filepath.Join(dir, "buffers.go"), `package example
+func TestBufferReturns(t *testing.T) {
+	const code = `package example
 type Buffer struct { Items []int }
-func Good() ([]int,int) {
+func Good() ([]int, int) {
     b := Buffer{}
     b.Items = append(b.Items, 3)
     return b.Items, len(b.Items)
-}
-func Bad() ([]int, []int) {
-    buf := make([]int, 1)
-    return buf, buf
 }
 func Whole() Buffer {
     var b Buffer
     b.Items = append(b.Items, 3)
     return b
 }
-func Moved() Buffer {
-    var b Buffer
-    b.Items = append(b.Items, 3)
-    items := b.Items
-    _ = items
-    return b
+func Twice() ([]int, []int) {
+    buf := make([]int, 1)
+    return buf, buf
 }
-func Stub() []int { panic("not implemented") }
-`)
+`
+	const spec = `package example
+func Good() (xs []int, n int) { ensures write(xs) && len(xs) == n && n == 1 }
+func Whole() Buffer { ensures write(result.Items) && len(result.Items) == 1 }
+func Twice() (a []int, b []int) { ensures write(a) && len(b) == 1 }
+`
+	dir := t.TempDir()
+	write(filepath.Join(dir, "buffers.go"), code)
+	write(filepath.Join(dir, "buffers.goverify"), spec)
 	s := load(dir, "")
-	s.safety = true
-	s.translate("Good")
-	s.translate("Whole")
-	expect(t, unsupported, "return of moved buffer b.Items", func() { s.translate("Moved") })
-	expect(t, unsupported, "duplicate return", func() { s.translate("Bad") })
-	if s.signature(s.bind("Stub")).Ownership != ir.NoOwnership {
-		t.Fatal("a stub cannot advertise a private result")
+	for _, name := range []string{"Good", "Whole", "Twice"} {
+		s.translate(name)
 	}
+	if testing.Short() {
+		return
+	}
+	c := fixtureChecker(t, s)
+	for _, name := range []string{"Good", "Whole", "Twice"} {
+		t.Run(name, func(t *testing.T) { c.proveSteps(s.translate(name)) })
+	}
+	// One buffer can't be returned with two full permissions.
+	t.Run("two permissions", func(t *testing.T) {
+		edit(t, filepath.Join(dir, "buffers.goverify"), "write(a) && len(b)", "write(a) && write(b) && len(b)")
+		a := load(dir, "").translate("Twice")
+		expect(t, unproved, openCondition, func() { c.proveSteps(a) })
+	})
 }
 
 func testOwnershipWorkers(t *testing.T, runner string) {
@@ -164,12 +167,10 @@ func TestOwnershipProofs(t *testing.T) {
 		})
 	}
 	t.Run("a borrowed result cannot be promoted", func(t *testing.T) {
-		src := load(fixture(t, "values"), "")
-		a := src.translate("Tail")
-		// Even an incorrect classification by the front end leaves an
-		// obligation to establish private storage for a nonempty view.
-		a.program.Ownership = ir.OwnedResult
-		src.attachContract(a.binding, a.program.Contract)
+		dir := fixture(t, "values")
+		spec := filepath.Join(dir, "example.goverify")
+		edit(t, spec, "ensures len(result) == len(xs) - 1", "ensures write(result) && len(result) == len(xs) - 1")
+		a := load(dir, "").translate("Tail")
 		expect(t, unproved, openCondition, func() { c.proveSteps(a) })
 	})
 	// Reset verifies because the helper's result is nonempty new storage
@@ -206,7 +207,7 @@ func TestOwnershipProofs(t *testing.T) {
 		a := load(dir, "").translate("Pair")
 		expect(t, unproved, openCondition, func() { c.proveSteps(a) })
 	})
-	t.Run("a result of a borrowed argument is not owned", func(t *testing.T) {
+	t.Run("a borrowed argument cannot be given away", func(t *testing.T) {
 		dir := fixture(t, "ownership")
 		edit(t, filepath.Join(dir, "ownership.go"), "func First(xs []int) int", "func Grow(xs []int, x int) []int { return Push(xs, x) }\n\nfunc First(xs []int) int")
 		edit(t, filepath.Join(dir, "ownership.goverify"), "func SetFirst(xs []int, x int) {", `func Grow(xs []int, x int) []int {
@@ -216,12 +217,7 @@ func TestOwnershipProofs(t *testing.T) {
 }
 
 func SetFirst(xs []int, x int) {`)
-		src := load(dir, "")
-		a := src.translate("Grow")
-		// Push may return the borrowed backing, so a private result must
-		// not follow even when the front end claims one.
-		a.program.Ownership = ir.OwnedResult
-		src.attachContract(a.binding, a.program.Contract)
+		a := load(dir, "").translate("Grow")
 		expect(t, unproved, openCondition, func() { c.proveSteps(a) })
 	})
 	t.Run("helper precondition", func(t *testing.T) {
