@@ -26,7 +26,7 @@ This directory records the design decisions and proposed milestones. See the [MV
 
 ## Documents
 
-- [A smaller contract language](contract-language.md) is the approved redesign of the contract language and its permissions, implemented in stages. Two Lean prototypes check the [permission core](contract-language.lean) and [local variables](local-variables.lean).
+- [A smaller contract language](contract-language.md) is the approved redesign of the contract language and its permissions, implemented in stages.
 - [Project verification and self-verification](self-verification.md) gives the milestones from a package coverage report to checking the verifier's own source.
 - [Testing contracts on concrete inputs](property-testing.md) describes quick property tests and an optional Go–Lean comparison that reuses the same cases.
 - [First end-to-end milestone](implementation-architecture.md#first-end-to-end-milestone) traces `First` through translation, proof, and checking.

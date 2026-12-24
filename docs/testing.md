@@ -115,7 +115,7 @@ For `append`, test both a full slice and a view with spare capacity. The followi
 ./go-verify test --func Push --case '{"xs":{"backing":[9,3,5],"offset":1,"len":1,"cap":1},"x":8}' examples/allocation
 ```
 
-To check a move across a helper call, try [Reset](../examples/ownership/ownership.go). It moves the result of `Collect`, allocates a new slice under the original name and writes to both. The result should be `(7, 11)` and the input should remain unchanged.
+To check that a new allocation is separate from an earlier one, try [Reset](../examples/ownership/ownership.go). It keeps the result of `Collect` under another name, allocates a new slice under the original name and writes to both. The result should be `(7, 11)` and the input should remain unchanged.
 
 ```sh
 ./go-verify test --func Reset --case '{"xs":[2,4,6],"x":11}' examples/ownership

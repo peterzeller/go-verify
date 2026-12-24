@@ -150,7 +150,7 @@ func FirstOrZero(xs []int) int {
 }
 ```
 
-Neither function has a contract, so both get the default specification: `requires true`, `ensures true` and an **empty footprint**. Both read `xs`, so both stay `UNPROVED`, and the report names the missing clause:
+Neither function has a contract, so both get the default specification: `requires true`, `ensures true` and no [permissions](goverify.md#permissions). Both read `xs`, so both stay `UNPROVED`, and the report names the missing clause:
 
 ```text
 missing borrows read(xs) for the read at lib.go:5:12
@@ -158,9 +158,9 @@ missing borrows read(xs) for the read at lib.go:5:12
 
 Write a contract with `borrows read(xs)`. Lean then proves `FirstOrZero`, because the guard establishes a nonempty slice before the read. `First` still leaves a bounds goal on empty and nil slices. If the intended input domain excludes empty slices, add `requires len(xs) > 0` as in the [explicit contract](../examples/first/example.goverify) and require callers to prove it.
 
-- Nothing is inferred from the body. A written contract lists its whole footprint, and a missing contract grants no access to memory reachable from the inputs.
-- A write through a parameter is rejected with the clause it needs, such as `requires borrows write on the parameter`. A read the footprint does not cover leaves a permission goal open, and the report lists the `borrows read(...)` clause to add. These notes only explain the failure. They never widen the footprint.
-- Length and allocation bounds still need proof. The model still limits writes to a single shared input and checks the frame.
+- Nothing is inferred from the body. A missing contract grants no access to memory reachable from the inputs.
+- An access without permission leaves a goal open. For a read the report lists the `borrows read(...)` clause to add. These notes only explain the failure.
+- Length and allocation bounds still need proof.
 - An implicit slice range loop starts with the trivial invariant and uses the existing checked progress rule. Add a written loop contract if preservation needs more facts. An indexed loop needs a written `decreases` measure. There is no partial-correctness fallback.
 - Helpers must pass the same checks. Only explicit helper contracts can be assumed. Unresolved assumptions are conditional and produce a nonzero result.
 - No `.goverify` source file is written. The manifest marks implicit contracts and records the Go source path. Use the same flags for generation and checking. Adding a written contract requires regeneration.

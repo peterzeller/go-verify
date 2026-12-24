@@ -10,24 +10,27 @@ Every saved function proof has the same target. For example, [`parser.cur`](../p
 
 ```lean
 theorem verified : TotalCorrect program := by
-  go_auto program
+  go_mem_auto program
 ```
 
 Keep that proof when it succeeds. It covers the supplied contract, safety, permissions and termination. The [independent audit](../lean/Audit.lean) checks the theorem and its transitive dependencies.
 
-If one goal remains, a single `exact` citing the right lemma often suffices. See [the distributivity example](implementation.md#finishing-an-open-goal). For a longer argument, choose the starting point that makes the facts easiest to identify.
+If a condition stays open, state the conditions with `go_mem_vcs`, prove the open ones by name and leave the rest to automation.
 
-| Starting point | Use it when |
-| --- | --- |
-| `go_auto program` | Search closes the proof or leaves a few understandable goals. |
-| `go_conditions program` | The argument needs several facts from the same combined verification condition. |
-| `go_obligations program` | You want to inspect named obligations before the expressions are simplified. |
+```lean
+theorem verified : TotalCorrect program := by
+  go_mem_vcs program
+  case loop1.inv2 => …
+  all_goals go_mem_close
+```
+
+See [the distributivity example](implementation.md#finishing-an-open-goal) for a proof that needs a single lemma.
 
 ## Write down the argument
 
 Use the forward reasoning of Isabelle/Isar in native Lean. At each step, ask what the reader now knows and why.
 
-- Introduce the inputs and hypotheses with `intro` and `obtain`. Give the important facts names such as `hBorrow`, `hPreserved` or `hExit`. Destructure a conjunction once if its components have distinct meanings.
+- Introduce the inputs and hypotheses with `intro` and `obtain`. Give the important facts names such as `covered`, `readable` or `stored`. Destructure a conjunction once if its components have distinct meanings.
 - State each substantive fact as `have hName : Claim := reason`. A short proof term or a local `by` block can supply the reason. Use `let` for a value and `have` for a proposition. Use `show` to restate a difficult goal in familiar terms.
 - Use `calc` when the intermediate expressions explain a chain of equalities or bounds. A single transitivity lemma is fine for a simple inference.
 - Use `cases … with`, `induction … with` or `by_cases h : …` to make alternatives visible. Give each branch its own conclusion. Keep facts local to the branch that establishes them.
@@ -53,45 +56,44 @@ example {l : Ledger} {p q r : Shares} (h : Join l p q r)
 
 ### A slice update
 
-[`Replace`](../examples/values/example.go) returns the old element and writes a new one. Its [saved proof](../examples/values/proofs/Replace.lean) is automatic. This alternative shows how to handle the same obligations by hand. The test suite checks it against the real [contract](../examples/values/example.goverify).
+[`Replace`](../examples/values/example.go) returns the old element and writes a new one. Its [saved proof](../examples/values/proofs/Replace.lean) is automatic. This alternative shows the same proof by hand. The test suite checks it against the real [contract](../examples/values/example.goverify).
 
 <!-- check: Replace -->
 ```lean
 import Generated.examples.values.Replace
 open GV
+open GV.Mem
 
 theorem verified : TotalCorrect program := by
-  go_conditions program
-  rename_i w args _ _ hBorrow _
-  obtain ⟨xs, i, value, _⟩ := args
-  dsimp only at hBorrow ⊢
-  rw [← World.accessLedger w xs.fresh] at hBorrow ⊢
-  intro hNonneg hBound
-  have hIndex : i.toInt.toNat < xs.size := by omega
-  have hFull : (w.forSlice xs.fresh).full (xs.id, xs.offset + i.toInt.toNat) := hBorrow _ hIndex
-  have hRead : safe (read w xs i.toInt) := ⟨hNonneg, hIndex, hFull.1⟩
-  have hWrite : safe (setSlice w xs i.toInt value) := ⟨hNonneg, hIndex, hFull⟩
-  have hBacking : xs.offset + i.toInt.toNat < xs.backing.length := by
-    calc
-      xs.offset + i.toInt.toNat < xs.offset + xs.capacity :=
-        Nat.add_lt_add_left (Nat.lt_of_lt_of_le hIndex xs.fits.1) _
-      _ ≤ xs.backing.length := xs.fits.2.1
-  rw [List.getElem?_set_self hBacking]
-  exact ⟨hRead, hWrite, hRead, rfl, by simp [Slice.sameView]⟩
+  go_mem_vcs program
+  -- The index names a visible element, so `borrows write(xs)` covers it.
+  all_goals
+    have inRange : i.toInt.toNat < xs.size := by omega
+    have nonnil : xs.nil = false := Slice.nil_false (by omega)
+    have covered : xs.region 0 xs.size (xs.at i.toInt.toNat) :=
+      Slice.region_at_iff.mpr ⟨nonnil, Nat.zero_le _, by omega⟩
+    have full : world.full (xs.at i.toInt.toNat) := writes _ covered
+    have readable : 0 < world.own (xs.at i.toInt.toNat) := by
+      calc
+        0 < 1 := by decide
+        _ = world.own (xs.at i.toInt.toNat) := full.symm
+  case previous.safe => exact ⟨requires.1, inRange, readable⟩
+  case store1.loc => exact ⟨requires.1, inRange⟩
+  case store1.share => exact full
+  case ensures1 => exact ⟨requires.1, inRange, readable⟩
+  case ensures2 =>
+    have stored : store1_world.heap (xs.at i.toInt.toNat) = Mem.enc value := by
+      rw [← store1_world_def, World.write_heap, if_pos rfl]
+    exact ⟨⟨requires.1, inRange, back_pos _ covered⟩, by rw [stored, Mem.dec_enc]⟩
 ```
 
-`dsimp only` reduces the projections of the argument tuple after destructuring it. This lets `omega` see the same index in the precondition and in `hIndex`. The rewrite uses the fact that selecting a slice’s shares leaves the ledger unchanged. The bound on the visible index justifies the borrow. The bound on the backing index justifies the list update. The two uses of `hRead` cover reading the old value and evaluating the postcondition. The final simplification checks that the slice view is unchanged.
+- `go_mem_vcs` states five conditions. Their names say where they come from: reading `previous`, the location and the permission of the store, and the two postconditions.
+- The first facts are shared by all of them. The bound on the index puts the location `xs.at i` into the region that the contract lends, and `writes` gives the full permission there.
+- After the store, `store1_world_def` names the new heap. `World.write_heap` is the rule for reading it, and `if_pos rfl` says that the location read is the one written.
 
 ### A loop in the soundness proof
 
-Read the `loop` branch of [`GV.sound`](../lean/GoVerify.lean). Its job is to construct a terminating execution from the verification conditions. The names carry the outline.
-
-1. `hInitial` supplies the invariant at entry. `hTerminates` states the stronger claim for an arbitrary state and a natural-number measure.
-2. When the guard is false, `hExit` gives the execution of the exit command.
-3. When the guard is true, `hBody` runs the body. An early return uses the caller’s continuation. A `break` uses `ihExit` from the current state. Only the next iteration needs `hPreserved` and `hDecrease`. The strict decrease and nonnegative new measure give `hSmaller` after conversion to `Nat`. This is the premise needed for strong induction.
-4. The proof concludes by instantiating `hTerminates` at the initial state.
-
-The one `refine` in this branch lets Lean infer the body’s postcondition from the loop rule. Duplicating that dependent expression would obscure the three cases. The tactics implementing `go_auto` also use backward search internally. The style above applies to the argument a person writes and maintains.
+The theorem `total` in [Memory.lean](../lean/Memory.lean) turns verification conditions into a terminating run. Its case for loops uses strong induction on the measure. For each iteration it runs the body and then distinguishes how the body ended: normally or with `continue`, with `break`, or with `return`. Only the first case needs the invariant again and a smaller measure. Each case names its facts and ends with `exact`.
 
 ## Keep the proof stable
 
