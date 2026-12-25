@@ -469,7 +469,7 @@ The other parameters can change freely, as an accumulator does. There is no synt
 
 The generated definition checks at each call that the length or number really decreases, where a negative number counts as 0. If it doesn't, the value is undefined, like an index out of range, and a claim about it can't be proved. For example, with `if n == 0 { return 1 }` as the only base case, `return 2 * power(n - 1)` is undefined for negative `n`. Write `n <= 0` to define it everywhere.
 
-Proofs use one step of the definition at a time. Often that is enough: [Triangle](../examples/recursion/recursion.goverify) proves automatically, because its loop adds one number per iteration.
+Proofs use one step of the definition at a time. Often that is enough: [Triangle](../examples/recursion/recursion.goverify) proves automatically, because its loop adds one number per iteration. A call with a fixed number, such as `power(3)`, isn't computed automatically.
 
 ### Shared lemmas
 

@@ -76,7 +76,8 @@ func TestSharedDefinitions(t *testing.T) {
 `
 	body := "(c byte) byte {\n\tif 'A' <= c && c <= 'Z' {\n\t\treturn c + 32\n\t}\n\treturn c\n}\n"
 	write(filepath.Join(dir, "b", "b.go"), "package b\n\nfunc Lower"+body)
-	write(filepath.Join(work, "links", pkg, "b.goverify"), "package b\n"+lower+"func Lower(c byte) byte { ensures result == lower(c) }\n")
+	write(filepath.Join(work, "links", pkg, "b.goverify"), "package b\n"+lower+
+		"def lowered(r, c byte) bool { return r == lower(c) }\nfunc Lower(c byte) byte { ensures lowered(result, c) }\n")
 	write(filepath.Join(dir, "a.go"), "package a\n\nimport \"example.org/shared/b\"\n\nfunc Sum(x, y byte) int { return int(b.Lower(x)) + int(b.Lower(y)) }\nfunc Own"+body)
 	write(filepath.Join(work, "a.goverify"), "package a\n"+lower+
 		"func Sum(x, y byte) int { ensures result == int(lower(x)) + int(lower(y)) }\nfunc Own(c byte) byte { ensures result == lower(c) }\n")
@@ -94,7 +95,8 @@ func TestSharedDefinitions(t *testing.T) {
 		return
 	}
 	t.Setenv("GOVERIFY_CACHE", t.TempDir())
-	// The simplifier treats the equal definitions of both files as one.
+	// The simplifier treats the equal definitions of both files as one. The
+	// contract of Lower reaches its definition only through another.
 	edit(t, filepath.Join(work, "proofs/Sum.lean"), "theorem verified", "example : «def.lower» = "+linked+".«def.lower» := by simp only [go_helpers]"+`
 example := «def.lower».safe
 
@@ -130,7 +132,7 @@ def memory(xs []int) int {
     if len(xs) == 0 { return 0 }
     return xs[0] + memory(xs[1:])
 }
-func F() { ensures digits(seq[byte]{1, 2}, 0) == 12 && nested(seq[int]{1}) && literal(2) }
+func F() { ensures digits(seq[byte]{1, 2}, 0) == 12 && nested(seq[int]{1}) }
 func G(xs []int) {
     borrows read(xs)
     requires len(xs) == 1

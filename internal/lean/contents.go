@@ -82,8 +82,6 @@ type module struct {
 	own      *ir.DefinitionFile
 	defining *ir.DefinitionFile // set for the module of a contract file
 	used     []*ir.DefinitionFile
-	open     []string // names from own
-	foreign  []string // qualified names from other files
 }
 
 func (m *module) definitions(out *strings.Builder, prefix string, file *ir.DefinitionFile) *definitions {
@@ -101,12 +99,9 @@ func appendNew[T comparable](list []T, x T) []T {
 func (m *module) refer(file *ir.DefinitionFile, name string) string {
 	m.used = appendNew(m.used, file)
 	if file == m.own {
-		m.open = appendNew(m.open, name)
 		return name
 	}
-	name = file.Module + "." + name
-	m.foreign = appendNew(m.foreign, name)
-	return name
+	return file.Module + "." + name
 }
 
 func (m *module) imports() string {
@@ -119,26 +114,40 @@ func (m *module) imports() string {
 
 // aliases makes the names from the own contract file available, also to
 // proofs that import the module. A definition that another file states as
-// well is rewritten to one constant, so that facts about both agree.
+// well is rewritten to one constant, so that facts about both agree. Both
+// include definitions that the program reaches only through others.
 func (m *module) aliases() string {
 	var b strings.Builder
-	if len(m.open) > 0 {
-		b.WriteString("go_mem_export " + m.own.Module + " " + strings.Join(m.open, " ") + "\n\n")
+	if slices.Contains(m.used, m.own) {
+		b.WriteString("go_mem_export " + m.own.Module + " " + strings.Join(names(m.own), " ") + "\n\n")
 	}
-	for _, name := range m.foreign {
-		b.WriteString("go_mem_same " + name + "\n\n")
+	for _, file := range m.used {
+		if file == m.own {
+			continue
+		}
+		for _, def := range file.Defs {
+			b.WriteString("go_mem_same " + file.Module + ".«def." + def.Name + "»\n\n")
+		}
 	}
 	return b.String()
 }
 
-// hasText reports whether a definition of the file uses a named string.
-func hasText(file *ir.DefinitionFile, name string) bool {
-	return file != nil && slices.ContainsFunc(file.Defs, func(def *ir.Definition) bool {
-		return ir.Contains(def.Body, func(v ir.Value) bool {
-			c, ok := v.Node.(ir.Const)
-			return ok && c.Name == name
+// names lists the constants in the module of a contract file.
+func names(file *ir.DefinitionFile) []string {
+	var out []string
+	for _, def := range guard.Ptr(file).Defs {
+		ir.Contains(def.Body, func(v ir.Value) bool {
+			if c, ok := v.Node.(ir.Const); ok && c.Name != "" {
+				out = appendNew(out, "«const."+c.Name+"»")
+			}
+			return false
 		})
-	})
+		if ir.IsAssertion(def.Body.Type) {
+			out = append(out, "«access."+def.Name+"»")
+		}
+		out = append(out, "«def."+def.Name+"»")
+	}
+	return out
 }
 
 // define returns the head of a call to a definition in the current world.
@@ -163,8 +172,8 @@ func (p valuePrinter) defineAccess(def *ir.Definition) term {
 func (p valuePrinter) defineText(c ir.Const) term {
 	d := guard.Ptr(p.defs)
 	name := "«" + d.prefix + "const." + c.Name + "»"
-	if d.file != d.module.defining && hasText(d.file, c.Name) {
-		return atom(d.module.refer(d.file, "«const."+c.Name+"»"))
+	if shared := "«const." + c.Name + "»"; d.file != d.module.defining && slices.Contains(names(d.file), shared) {
+		return atom(d.module.refer(d.file, shared))
 	}
 	if !d.seen[name] {
 		d.seen[name] = true
