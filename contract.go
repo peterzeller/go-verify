@@ -103,7 +103,7 @@ func isContents(t types.Type) bool {
 	return ok
 }
 func isFunction(t types.Type) bool {
-	_, ok := t.(*types.Signature)
+	_, ok := ir.IsLogicalFunction(t)
 	return ok
 }
 
@@ -132,13 +132,26 @@ func (l *logic) definitionType(ref *typeRef, pos token.Position) types.Type {
 func (l *logic) typ(ref *typeRef, pos token.Position) types.Type {
 	guard.Depth()
 	ref = guard.Ptr(ref)
-	if ref.function {
-		var params []*types.Var
-		for _, p := range ref.params {
-			params = append(params, types.NewVar(token.NoPos, nil, "", l.typ(p, pos)))
+	switch ref.kind {
+	case functionRef:
+		// A function of one result is a contract function here. Below a
+		// pointer, slice, map or channel it is a Go function value.
+		tuple := func(refs []*typeRef, typ func(*typeRef, token.Position) types.Type) *types.Tuple {
+			var vars []*types.Var
+			for _, p := range refs {
+				vars = append(vars, types.NewVar(token.NoPos, nil, "", typ(p, pos)))
+			}
+			return types.NewTuple(vars...)
 		}
-		result := types.NewVar(token.NoPos, nil, "", l.resultType(ref.elem, pos))
-		return types.NewSignatureType(nil, nil, nil, types.NewTuple(params...), types.NewTuple(result), false)
+		sig := types.NewSignatureType(nil, nil, nil, tuple(ref.params, l.typ), tuple(ref.results, l.resultType), false)
+		if sig.Results().Len() != 1 {
+			return sig
+		}
+		return ir.LogicalFunction(sig)
+	case interfaceRef:
+		return types.NewInterfaceType(nil, nil)
+	case structRef:
+		return types.NewStruct(nil, nil)
 	}
 	if kind, ok := ir.ContentsKindOf(ref.name); ok && ref.key != nil {
 		if kind == ir.Dict {
@@ -153,9 +166,7 @@ func (l *logic) typ(ref *typeRef, pos token.Position) types.Type {
 			return ir.Integer()
 		}
 		if tn, ok := obj.(*types.TypeName); ok {
-			if !ir.IsError(tn.Type()) {
-				checkDataType(tn.Type(), pos, true)
-			}
+			checkDataType(tn.Type(), pos)
 			return tn.Type()
 		}
 		if ref.name == "assertion" {
@@ -163,24 +174,43 @@ func (l *logic) typ(ref *typeRef, pos token.Position) types.Type {
 		}
 		fail(invalid, pos, "unknown type %s", ref.name)
 	}
-	if ref.pointer && guard.Ptr(ref.elem).name != "" {
+	if ref.kind == pointerRef && guard.Ptr(ref.elem).name != "" {
 		if obj, ok := l.binding.spec.lookupType(l.src.pkg, ref.elem).(*types.TypeName); ok {
 			if model := l.binding.spec.imports.model(types.NewPointer(obj.Type())); model != nil {
 				return model
 			}
 		}
 	}
-	elem := l.typ(ref.elem, pos)
-	if isLogical(elem) {
-		fail(invalid, pos, "%s is not a Go type; use seq[%[1]s] for a sequence", ir.TypeString(elem))
+	inner := func(ref *typeRef) types.Type {
+		t := l.typ(ref, pos)
+		if sig, ok := ir.IsLogicalFunction(t); ok {
+			t = sig
+		}
+		if isLogical(t) {
+			fail(invalid, pos, "%s is not a Go type; use seq[%[1]s] for a sequence", ir.TypeString(t))
+		}
+		return t
 	}
-	if ref.pointer {
-		return types.NewPointer(elem)
+	elem := inner(ref.elem)
+	var t types.Type
+	switch ref.kind {
+	case pointerRef:
+		t = types.NewPointer(elem)
+	case mapRef:
+		t = types.NewMap(inner(ref.key), elem)
+	case arrayRef:
+		n, ok := l.src.arrayLength(ref)
+		if !ok {
+			fail(invalid, pos, "invalid array length %s", ref.length)
+		}
+		t = types.NewArray(elem, n)
+	case chanRef:
+		t = types.NewChan(ref.dir, elem)
+	default:
+		t = types.NewSlice(elem)
 	}
-	if ref.key != nil {
-		return types.NewMap(l.typ(ref.key, pos), elem)
-	}
-	return types.NewSlice(elem)
+	checkDataType(t, pos)
+	return t
 }
 
 func (l *logic) clauses(list []*expr) ir.Value {
@@ -347,6 +377,8 @@ func (l *logic) exactAccess(base, index ast.Expr, x *expr) ir.Value {
 	switch t := guard.Underlying(v.Type).(type) {
 	case *types.Slice:
 		return ir.Value{Type: t.Elem(), Node: access}
+	case *types.Array:
+		return ir.Value{Type: t.Elem(), Node: access}
 	case *types.Basic:
 		if t.Info()&types.IsString != 0 {
 			return ir.Value{Type: guard.Predeclared(types.Uint8), Node: access}
@@ -388,7 +420,7 @@ func signatureOf(params []ir.BoundVar, result types.Type) types.Type {
 	for _, p := range params {
 		vars = append(vars, types.NewVar(token.NoPos, nil, "", p.Type))
 	}
-	return types.NewSignatureType(nil, nil, nil, types.NewTuple(vars...), types.NewTuple(types.NewVar(token.NoPos, nil, "", result)), false)
+	return ir.LogicalFunction(types.NewSignatureType(nil, nil, nil, types.NewTuple(vars...), types.NewTuple(types.NewVar(token.NoPos, nil, "", result)), false))
 }
 
 // eval gives a value to an elaborated expression.
@@ -417,7 +449,11 @@ func (l *logic) eval(e ast.Expr, pos token.Position, want types.Type) ir.Value {
 	info := typeInfo()
 	c := l.check(e, pos, want, &info)
 	c.held = l.values(&info)
-	return c.expr(e)
+	v := c.expr(e)
+	if want != nil {
+		v = c.convert(e, v, want)
+	}
+	return v
 }
 
 // typeOf gives the Go type of an operand. An untyped constant keeps it.
@@ -655,11 +691,20 @@ func (l *logic) compare(op token.Token, a, b ast.Expr, pos token.Position) ir.Va
 		switch {
 		case ir.IsError(s) || ir.IsError(t):
 			return test(ir.Binary{Op: token.EQL, X: l.errorValue(a, pos), Y: l.errorValue(b, pos)})
+		case ir.IsInterface(s) || ir.IsInterface(t):
+			// The type and value are the same. Go's own == can panic.
+			if !ir.IsInterface(s) {
+				s = t
+			}
+			return test(ir.ApplyBuiltin{Op: ir.SameValue, Args: []ir.Value{l.eval(a, pos, s), l.eval(b, pos, s)}})
 		case isFunction(s) || isFunction(t):
 			fail(invalid, pos, "functions can't be compared")
 		}
 		if _, ok := s.Underlying().(*types.Map); ok {
 			fail(invalid, pos, "maps can't be compared; compare their contents with dict(m)")
+		}
+		if _, ok := s.Underlying().(*types.Signature); ok && types.Identical(s.Underlying(), t.Underlying()) {
+			return test(ir.ApplyBuiltin{Op: ir.SamePointer, Args: []ir.Value{l.eval(a, pos, nil), l.eval(b, pos, nil)}})
 		}
 		if _, ok := s.Underlying().(*types.Slice); ok {
 			if !types.Identical(s.Underlying(), t.Underlying()) {
@@ -996,7 +1041,10 @@ func (l *logic) branches(x *expr, result types.Type) ir.Value {
 }
 
 func (l *logic) invoke(fn ir.Value, x *expr) ir.Value {
-	sig := guard.As[*types.Signature](fn.Type)
+	sig, ok := ir.IsLogicalFunction(fn.Type)
+	if !ok {
+		guard.Reject("expected a contract function")
+	}
 	if len(x.args) != sig.Params().Len() {
 		fail(invalid, x.pos, "%s needs %d arguments", x.text, sig.Params().Len())
 	}
@@ -1013,7 +1061,7 @@ func (l *logic) quantify(x *expr) ir.Value {
 	q := ir.Quantifier{Name: x.binder.text, Pos: x.pos, All: x.form == forallExpr}
 	if x.typ != nil {
 		q.Domain.Type = l.typ(x.typ, x.pos)
-		if sig, ok := q.Domain.Type.(*types.Signature); ok {
+		if sig, ok := ir.IsLogicalFunction(q.Domain.Type); ok {
 			for p := range sig.Params().Variables() {
 				if isFunction(p.Type()) {
 					fail(unsupported, x.pos, "a quantified function can't take a function")
@@ -1063,6 +1111,8 @@ func (l *logic) domain(x *expr) ir.Domain {
 			}
 		}
 		return d
+	case *types.Array:
+		return ir.Domain{Type: t.Elem(), X: &v}
 	case *types.Map:
 		if !identified(t.Key()) {
 			fail(unsupported, x.pos, "can't range over keys of type %s, because equality doesn't identify them", ir.TypeString(t.Key()))
@@ -1105,7 +1155,7 @@ func (l *logic) member(x *expr) ir.Value {
 		return boolNode(ir.Access{X: *d.X, Index: v, Presence: true})
 	}
 	if c, ok := ir.ContentsOf(d.X.Type); !ok || c.Kind == ir.Seq {
-		if !types.Comparable(d.Type.Underlying()) {
+		if !ir.IsInterface(d.Type) && !ir.IsError(d.Type) && !hasEquality(d.Type) {
 			fail(invalid, x.pos, "%s can't be compared", ir.TypeString(d.Type))
 		}
 		// Search the elements with ==.

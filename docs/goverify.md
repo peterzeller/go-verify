@@ -381,8 +381,11 @@ The [contents examples](../examples/contents) have a proved function for each ty
 | `&xs[i] == &ys[j]` | Whether two elements are the same memory. The indices must be valid. This reads no element. |
 | `error` | The kind of error and its payload, as in `err == InvalidByteError(c)` or `err == ErrLength`. The type must be a named integer that implements `error`, and the variable an [assumed sentinel](values.md#error-results). |
 | Floating-point and complex | As in Go, so NaN differs from itself. For the bit pattern compare `math.Float64bits(x)`, or `math.Float32bits(x)` for a `float32`. |
+| Struct, array | Every field or element. As in Go, a struct that contains a slice, map or function can't be compared. Compare its fields. |
+| Interface | The dynamic type and the value it holds. The other side can also be a value of a concrete type, as in `v == 5`. |
+| Go function, channel, `unsafe.Pointer` | Whether both are the same opaque value |
 
-Maps and functions can't be compared.
+Maps and [contract functions](#definitions) can't be compared.
 
 ### Exact arithmetic
 

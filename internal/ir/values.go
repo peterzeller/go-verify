@@ -85,6 +85,103 @@ func IsPointer(t types.Type) bool {
 	return ok
 }
 
+// IsHandle reports whether values of a type are only known by identity:
+// functions, channels and unsafe pointers.
+func IsHandle(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Signature, *types.Chan:
+		return true
+	case *types.Basic:
+		return u.Kind() == types.UnsafePointer
+	}
+	return false
+}
+
+// IsInterface excludes the predeclared error, which has a model of its own.
+func IsInterface(t types.Type) bool {
+	if t == nil || IsError(t) {
+		return false
+	}
+	_, ok := t.Underlying().(*types.Interface)
+	return ok
+}
+
+// IsTuple reports whether a call has several results.
+func IsTuple(t types.Type) bool {
+	_, ok := t.(*types.Tuple)
+	return ok
+}
+
+// maxLayout bounds the size of a type as it is printed below a pointer.
+const maxLayout = 256
+
+// Hidden reports whether the target of a pointer is printed without its
+// type, because the type is recursive or very large. The type of a pointer
+// is only a label. Each load names the type that it reads.
+func Hidden(elem types.Type) bool {
+	budget := maxLayout
+	var fits func(types.Type) bool
+	fits = func(t types.Type) bool {
+		if budget--; budget < 0 {
+			return false
+		}
+		switch u := t.Underlying().(type) {
+		case *types.Pointer:
+			return fits(u.Elem())
+		case *types.Slice:
+			return fits(u.Elem())
+		case *types.Array:
+			return fits(u.Elem())
+		case *types.Map:
+			return fits(u.Key()) && fits(u.Elem())
+		case *types.Struct:
+			for f := range u.Fields() {
+				if !fits(f.Type()) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	return !fits(elem)
+}
+
+// Endless reports whether a slice or map with these elements has itself as a
+// part of an element, without a pointer in between. The elements of
+// `type T struct { Kids []T }` are an example. Such a type is printed without
+// its elements, and each access names the type that it reads.
+func Endless(elem types.Type) bool {
+	seen := map[types.Type]bool{}
+	var reaches func(types.Type) bool
+	part := func(t types.Type) bool { return types.Identical(t, elem) || reaches(t) }
+	reaches = func(t types.Type) bool {
+		t = types.Unalias(t)
+		if seen[t] {
+			return false
+		}
+		seen[t] = true
+		switch u := t.Underlying().(type) {
+		case *types.Slice:
+			return part(u.Elem())
+		case *types.Array:
+			return part(u.Elem())
+		case *types.Map:
+			return part(u.Elem())
+		case *types.Struct:
+			for f := range u.Fields() {
+				if part(f.Type()) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return reaches(elem)
+}
+
 type Value struct {
 	Type types.Type
 	Node ValueNode
@@ -144,6 +241,32 @@ type Access struct {
 	X, Index Value
 	Presence bool
 }
+
+// With is the array X with one element replaced.
+type With struct{ X, Index, Elem Value }
+
+// Box converts a value to an interface. Tag identifies its dynamic type.
+type Box struct {
+	Tag string
+	X   Value
+}
+
+// HasType tests the dynamic type of an interface value. Unbox returns the
+// value and panics if it has another type.
+type HasType struct {
+	Tag string
+	X   Value
+}
+type Unbox struct {
+	Tag string
+	X   Value
+}
+
+// UnboxOr is Unbox with the zero value for another type.
+type UnboxOr struct {
+	Tag string
+	X   Value
+}
 type Reslice struct {
 	X, Low Value
 	High   *Value
@@ -164,6 +287,7 @@ const (
 	FloatBits // the bit pattern of a float
 	SameSlice // address, length and capacity
 	SamePointer
+	SameValue // two interface or function values in a contract
 	IsNil
 )
 
@@ -183,6 +307,11 @@ func (Select) valueNode()       {}
 func (Record) valueNode()       {}
 func (Access) valueNode()       {}
 func (Reslice) valueNode()      {}
+func (With) valueNode()         {}
+func (Box) valueNode()          {}
+func (HasType) valueNode()      {}
+func (Unbox) valueNode()        {}
+func (UnboxOr) valueNode()      {}
 func (Var) valueNode()          {}
 func (Counter) valueNode()      {}
 func (Deref) valueNode()        {}

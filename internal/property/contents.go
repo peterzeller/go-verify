@@ -28,7 +28,7 @@ func references(t types.Type) bool {
 	if t == nil || ir.IsError(t) || ir.IsInteger(t) {
 		return false
 	}
-	if _, ok := t.(*types.Signature); ok {
+	if _, ok := ir.IsLogicalFunction(t); ok {
 		return true
 	}
 	if tuple, ok := t.(*types.Tuple); ok {
@@ -43,8 +43,10 @@ func references(t types.Type) bool {
 		return references(c.Range) || references(c.Elem)
 	}
 	switch u := guard.Underlying(t).(type) {
-	case *types.Pointer, *types.Slice, *types.Map:
+	case *types.Pointer, *types.Slice, *types.Map, *types.Interface, *types.Signature, *types.Chan:
 		return true
+	case *types.Array:
+		return references(u.Elem())
 	case *types.Struct:
 		for f := range u.Fields() {
 			if references(f.Type()) {
@@ -67,8 +69,8 @@ func (a *Adapter) entryValue(v ir.Value) ast.Expr {
 	a.old = true
 	out := a.expression(v)
 	a.old = false
-	if !references(v.Type) {
-		return out
+	if !references(v.Type) || ir.IsHandle(v.Type) || ir.IsInterface(v.Type) {
+		return out // such an input is always nil
 	}
 	if _, contents := ir.ContentsOf(v.Type); !contents {
 		switch guard.Underlying(v.Type).(type) {
@@ -107,7 +109,7 @@ func (a *Adapter) logicalType(t types.Type) ast.Expr {
 			return &ast.MapType{Key: a.goType(c.Range), Value: a.goType(c.Elem)}
 		}
 	}
-	if sig, ok := t.(*types.Signature); ok {
+	if sig, ok := ir.IsLogicalFunction(t); ok {
 		var params []*ast.Field
 		for p := range sig.Params().Variables() {
 			params = append(params, &ast.Field{Type: a.goType(p.Type())})
@@ -125,7 +127,7 @@ func native(t types.Type) bool {
 	if _, ok := ir.ContentsOf(t); ok {
 		return false
 	}
-	_, function := t.(*types.Signature)
+	_, function := ir.IsLogicalFunction(t)
 	return !function
 }
 
@@ -167,6 +169,8 @@ func (a *Adapter) quantifier(x ir.Quantifier) ast.Expr {
 		switch guard.Underlying(d.X.Type).(type) {
 		case *types.Slice:
 			domain = invoke("gvElements", xs)
+		case *types.Array:
+			domain = invoke("gvElements", invoke("gvItems", xs, a.items(d.X.Type)))
 		case *types.Basic:
 			domain = invoke("gvElements", call(&ast.ArrayType{Elt: id("byte")}, xs))
 		}
@@ -254,6 +258,8 @@ func (a *Adapter) contentsFrom(t types.Type, x ir.ContentsFrom) ast.Expr {
 				return invoke("gvDictOf", xs)
 			}
 			return invoke("gvKeySet", xs)
+		case *types.Array:
+			xs = invoke("gvItems", xs, a.items(x.X.Type))
 		case *types.Basic:
 			xs = call(&ast.ArrayType{Elt: id("byte")}, xs)
 		}
@@ -291,4 +297,12 @@ func (a *Adapter) contentsOp(x ir.ContentsOp) ast.Expr {
 		return invoke("gvCompare", id("gv"), left, lit(x.Op.String()), right, id(prefix+"Equal"))
 	}
 	return invoke(prefix+map[token.Token]string{token.ADD: "Add", token.SUB: "Sub", token.AND: "And", token.LEQ: "Leq"}[x.Op], left, right)
+}
+
+// items gives a function that slices an array of a type, because generic Go
+// code can't be written for every array length.
+func (a *Adapter) items(t types.Type) ast.Expr {
+	elem := guard.Expect[types.Array](guard.Underlying(t)).Elem()
+	body := &ast.SliceExpr{X: id("xs")}
+	return returning(&ast.ArrayType{Elt: a.goType(elem)}, body, param("xs", &ast.StarExpr{X: a.goType(t)}))
 }

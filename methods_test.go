@@ -97,7 +97,7 @@ func Use(s *State) int { borrows write(s) assumes State.Step }`)
 	if got := s.translate("Local").deps; !reflect.DeepEqual(got, []dependency{{"State.Step", false}}) {
 		t.Fatal(got)
 	}
-	expect(t, unsupported, "recursive data", func() { s.translate("Node.NextNode") })
+	s.translate("Node.NextNode") // through a recursive type
 }
 
 func TestParserMethodProof(t *testing.T) {

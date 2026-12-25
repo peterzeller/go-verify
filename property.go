@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"go/token"
+	"go/types"
 	"os"
 	"path/filepath"
 	"strings"
@@ -68,6 +69,44 @@ func (s *source) adapter(b *binding) *property.Adapter {
 	return a
 }
 
+// unserialized finds a part of a type that the Go and Lean workers can't
+// exchange: a value known only by identity, an interface or a recursive type.
+func unserialized(t types.Type) types.Type {
+	guard.Depth()
+	if ir.IsHandle(t) || ir.IsInterface(t) || ir.IsError(t) {
+		return t
+	}
+	switch u := guard.Underlying(t).(type) {
+	case *types.Pointer:
+		if ir.Hidden(u.Elem()) {
+			return t
+		}
+		return unserialized(u.Elem())
+	case *types.Slice:
+		if ir.Endless(u.Elem()) {
+			return t
+		}
+		return unserialized(u.Elem())
+	case *types.Array:
+		return unserialized(u.Elem())
+	case *types.Map:
+		if ir.Endless(u.Elem()) {
+			return t
+		}
+		if found := unserialized(u.Key()); found != nil {
+			return found
+		}
+		return unserialized(u.Elem())
+	case *types.Struct:
+		for f := range u.Fields() {
+			if found := unserialized(f.Type()); found != nil {
+				return found
+			}
+		}
+	}
+	return nil
+}
+
 func (v *invocation) testProperties(name string) int {
 	s, opts := v.selected(), v.test
 	if opts.count < 1 || opts.timeout <= 0 {
@@ -76,9 +115,11 @@ func (v *invocation) testProperties(name string) int {
 	b := s.bind(name)
 	a := s.adapter(b)
 	if opts.differential {
-		for result := range b.sig.Results().Variables() {
-			if ir.IsError(result.Type()) {
-				fail(unsupported, b.d.name.pos, "differential worker cannot serialize error results")
+		for _, tuple := range []*types.Tuple{b.sig.Params(), b.sig.Results()} {
+			for x := range tuple.Variables() {
+				if t := unserialized(x.Type()); t != nil {
+					fail(unsupported, b.d.name.pos, "differential worker cannot serialize %s", t)
+				}
 			}
 		}
 	}
@@ -175,6 +216,9 @@ func (o observation) failed() bool {
 func (t *testRun) search() int {
 	a := t.adapter
 	g := property.NewGenerator(a.Contract, t.seed)
+	if t := g.NilOnly(); t != nil {
+		fmt.Printf("Inputs of type %s are always nil.\n", ir.TypeString(t))
+	}
 	discarded := make([]int, len(a.Clauses))
 	triggered := make([]int, len(a.Implications))
 	tested, rejected, incomplete := 0, 0, 0

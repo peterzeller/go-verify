@@ -11,8 +11,12 @@ import (
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
-func TestValueExamples(t *testing.T) {
-	path := fixture(t, "values")
+func TestValueExamples(t *testing.T) { exampleProofs(t, "values") }
+
+// exampleProofs translates every function of an example package and checks
+// its saved proof.
+func exampleProofs(t *testing.T, dir string) {
+	path := fixture(t, dir)
 	src := load(path, "")
 	c := fixtureChecker(t, src)
 	batch := newFixtureBatch(t)
@@ -34,7 +38,7 @@ func TestValueExamples(t *testing.T) {
 			if contents(t, proof) != before {
 				t.Fatal("modified user proof")
 			}
-			verify := func() { proves(t, "values/"+name, checked(c, name)) }
+			verify := func() { proves(t, dir+"/"+name, checked(c, name)) }
 			if batch != nil {
 				batch.check(t, c.prepare(name), verify)
 			} else if !testing.Short() {

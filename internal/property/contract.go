@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/constant"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"strconv"
@@ -49,6 +50,9 @@ func (a *Adapter) assertValue(value ast.Expr, t types.Type) ast.Expr {
 	if ir.IsError(t) {
 		return invoke("gvError", value)
 	}
+	if ir.IsInterface(t) {
+		return call(index(id("gvNilable"), a.goType(t)), value)
+	}
 	return &ast.TypeAssertExpr{X: value, Type: a.goType(t)}
 }
 func param(name string, t ast.Expr) *ast.Field {
@@ -75,6 +79,9 @@ func (a *Adapter) goType(t types.Type) ast.Expr {
 	}
 	switch u := types.Unalias(t).(type) {
 	case *types.Basic:
+		if u.Kind() == types.UnsafePointer {
+			return &ast.SelectorExpr{X: id(a.qualifier(types.Unsafe)), Sel: id("Pointer")}
+		}
 		return id(u.Name())
 	case *types.Named:
 		obj := u.Obj()
@@ -85,8 +92,12 @@ func (a *Adapter) goType(t types.Type) ast.Expr {
 		return &ast.SelectorExpr{X: id(a.qualifier(pkg)), Sel: id(obj.Name())}
 	case *types.Struct:
 		fields := &ast.FieldList{}
-		for i := 0; i < u.NumFields(); i++ {
-			fields.List = append(fields.List, param(u.Field(i).Name(), a.goType(u.Field(i).Type())))
+		for f := range u.Fields() {
+			field := &ast.Field{Type: a.goType(f.Type())}
+			if !f.Embedded() {
+				field.Names = []*ast.Ident{id(f.Name())}
+			}
+			fields.List = append(fields.List, field)
 		}
 		return &ast.StructType{Fields: fields}
 	case *types.Pointer:
@@ -95,6 +106,18 @@ func (a *Adapter) goType(t types.Type) ast.Expr {
 		return &ast.ArrayType{Elt: a.goType(u.Elem())}
 	case *types.Map:
 		return &ast.MapType{Key: a.goType(u.Key()), Value: a.goType(u.Elem())}
+	case *types.Array:
+		return &ast.ArrayType{Len: num(int(u.Len())), Elt: a.goType(u.Elem())}
+	case *types.Interface, *types.Signature, *types.Chan:
+		text := types.TypeString(u, func(pkg *types.Package) string {
+			if pkg == a.Package {
+				return ""
+			}
+			return a.qualifier(pkg)
+		})
+		if x, err := parser.ParseExpr(text); err == nil {
+			return &ast.ParenExpr{X: x}
+		}
 	}
 	panic(guard.Problem(fmt.Sprintf("unexpected contract type %v", t)))
 }
@@ -181,6 +204,12 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 		ret := func(v ir.Value) ast.Stmt { return &ast.ReturnStmt{Results: []ast.Expr{e(v)}} }
 		branch := &ast.IfStmt{Cond: e(x.Test), Body: &ast.BlockStmt{List: []ast.Stmt{ret(x.Yes)}}}
 		return call(&ast.FuncLit{Type: signature(a.goType(v.Type)), Body: &ast.BlockStmt{List: []ast.Stmt{branch, ret(x.No)}}})
+	case ir.Box:
+		if references(x.X.Type) && !ir.IsPointer(x.X.Type) {
+			// Its references may belong to the separate entry state.
+			a.skip = true
+		}
+		return call(a.goType(v.Type), e(x.X))
 	case ir.SameElement:
 		slot := func(s, i ir.Value) ast.Expr { return &ast.UnaryExpr{Op: token.AND, X: index(e(s), e(i))} }
 		return invoke("gvSamePointer", slot(x.A, x.I), slot(x.B, x.J))
@@ -246,7 +275,12 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 			args[i] = e(op)
 		}
 		switch x.Op {
+		case ir.SameValue:
+			return invoke("gvSameValue", args...)
 		case ir.SamePointer:
+			if ir.IsHandle(x.Args[0].Type) {
+				return invoke("gvSameValue", args...)
+			}
 			return invoke("gvSamePointer", args...)
 		case ir.IsNil:
 			return &ast.BinaryExpr{X: guard.At(args, 0), Op: token.EQL, Y: id("nil")}
@@ -379,12 +413,15 @@ func (a *Adapter) fieldAccessors() []ast.Stmt {
 			visit(u.Elem())
 		case *types.Slice:
 			visit(u.Elem())
+		case *types.Array:
+			visit(u.Elem())
 		case *types.Map:
+			visit(u.Key())
 			visit(u.Elem())
 		case *types.Struct:
 			for f := range u.Fields() {
 				visit(f.Type())
-				if f.Exported() || f.Pkg() != a.Package {
+				if f.Name() == "_" || f.Exported() || f.Pkg() != a.Package {
 					continue
 				}
 				addr := &ast.UnaryExpr{Op: token.AND, X: &ast.SelectorExpr{X: id("p"), Sel: id(f.Name())}}

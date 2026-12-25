@@ -189,6 +189,6 @@ func (s *source) bindContract(b *binding, pos token.Position) {
 	// The footprint is exactly what the contract lists. A contract without
 	// borrows clauses grants no access to memory reachable from its inputs.
 	for arg := range b.sig.Params().Variables() {
-		checkDataType(arg.Type(), d.name.pos, true)
+		checkDataType(arg.Type(), d.name.pos)
 	}
 }

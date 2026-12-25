@@ -38,6 +38,9 @@ func gvBagOf[T comparable](xs []T) gvBag[T] {
 	return out
 }
 
+// gvItems copies an array to a slice.
+func gvItems[A, T any](xs A, items func(*A) []T) []T { return items(&xs) }
+
 func gvSeqOf[T any](xs []T) []T { return slices.Clone(xs) }
 
 func gvDictOf[K comparable, V any](m map[K]V) map[K]V {

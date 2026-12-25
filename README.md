@@ -117,6 +117,9 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 | [scanTokens](proofs/scanTokens.lean) | [Scanner loop](docs/external.md#the-parsers-scanner-loop) under three explicit library assumptions, including progress on skipped semicolons |
 | [appendToken](proofs/appendToken@functional.lean) | Put the parser's EOF sentinel last when the scanner supplies an empty-text token |
 | [Label, Put and Count](examples/values/example.goverify) | Distinguish missing keys from zero values, insert or replace entries, and increment a counter |
+| [SetCell, Days and Sum](examples/types/arrays.go) | Copy, update and range over [arrays](docs/values.md#arrays), also in fields behind a pointer |
+| [Push, FirstKid and Rename](examples/types/references.go) | Work with types that refer to themselves, nested slices, embedded fields and pointer keys |
+| [Unpack, Must and Side](examples/types/interfaces.go) | Store a value in an [interface](docs/values.md#interfaces) and assert its dynamic type |
 | [Basic types](examples/values/primitives.go) | All Go basic types, including both aliases, with [contracts](examples/values/primitives.goverify) and [proofs](examples/values/proofs) |
 
 The [ported Gobra tests](examples/gobra) show where go-verify stands compared to [Gobra](https://github.com/viperproject/gobra). They form a separate Go module with a [report program](examples/gobra/README.md#run-the-tests), and [the results](examples/gobra/RESULTS.md) list each test. Most of them do not verify yet.

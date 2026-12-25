@@ -1,8 +1,10 @@
 package main
 
 import (
+	"go/constant"
 	"go/token"
 	"go/types"
+	"strconv"
 
 	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
@@ -13,22 +15,58 @@ func (s *source) matches(sf *specFile, r *typeRef, t types.Type) bool {
 	if r == nil {
 		return false
 	}
-	if r.pointer {
-		pt, ok := types.Unalias(t).(*types.Pointer)
-		return ok && s.matches(sf, r.elem, pt.Elem())
-	}
 	if r.name != "" {
 		obj := sf.lookupType(s.pkg, r)
 		typ, ok := obj.(*types.TypeName)
 		return ok && types.Identical(typ.Type(), t)
 	}
+	elem := func(t types.Type) bool { return s.matches(sf, r.elem, t) }
 	switch u := types.Unalias(t).(type) {
+	case *types.Pointer:
+		return r.kind == pointerRef && elem(u.Elem())
 	case *types.Map:
-		return r.key != nil && s.matches(sf, r.key, u.Key()) && s.matches(sf, r.elem, u.Elem())
+		return r.kind == mapRef && s.matches(sf, r.key, u.Key()) && elem(u.Elem())
 	case *types.Slice:
-		return r.key == nil && s.matches(sf, r.elem, u.Elem())
+		return r.kind == sliceRef && elem(u.Elem())
+	case *types.Array:
+		n, ok := s.arrayLength(r)
+		return r.kind == arrayRef && ok && n == u.Len() && elem(u.Elem())
+	case *types.Chan:
+		return r.kind == chanRef && r.dir == u.Dir() && elem(u.Elem())
+	case *types.Interface:
+		return r.kind == interfaceRef && u.Empty()
+	case *types.Struct:
+		return r.kind == structRef && u.NumFields() == 0
+	case *types.Signature:
+		if r.kind != functionRef || u.Variadic() || len(r.params) != u.Params().Len() || len(r.results) != u.Results().Len() {
+			return false
+		}
+		for i, p := range r.params {
+			if !s.matches(sf, p, u.Params().At(i).Type()) {
+				return false
+			}
+		}
+		for i, p := range r.results {
+			if !s.matches(sf, p, u.Results().At(i).Type()) {
+				return false
+			}
+		}
+		return true
 	}
 	return false
+}
+
+// arrayLength evaluates a literal or a constant of the package.
+func (s *source) arrayLength(r *typeRef) (int64, bool) {
+	val := constant.MakeFromLiteral(r.length, token.INT, 0)
+	if c, ok := s.pkg.Scope().Lookup(r.length).(*types.Const); ok {
+		val = constant.ToInt(c.Val())
+	}
+	if val.Kind() != constant.Int {
+		return 0, false
+	}
+	n, ok := constant.Int64Val(val)
+	return n, ok && n >= 0
 }
 
 func basicInfo(t types.Type) types.BasicInfo {
@@ -42,26 +80,37 @@ func scalar(t types.Type) bool {
 	return basicInfo(t)&(types.IsBoolean|types.IsNumeric|types.IsString) != 0
 }
 
-// A struct may contain shared views. Elements of a slice or map stay
-// copyable, and a pointer refers to a scalar, a pointer or a
-// finite record.
-func checkDataType(t types.Type, pos token.Position, container bool) {
-	checkType(t, pos, container, map[types.Type]bool{})
+func isArray(t types.Type) bool {
+	_, ok := underlying(t).(*types.Array)
+	return ok
 }
 
-// checkResultType also allows an error, which a function can return and a
-// local variable can hold.
-func checkResultType(t types.Type, pos token.Position) {
-	if !ir.IsError(t) {
-		checkDataType(t, pos, true)
+// arrayPointer returns the array type that t points to.
+func arrayPointer(t types.Type) (types.Type, bool) {
+	if ptr, ok := underlying(t).(*types.Pointer); ok && isArray(ptr.Elem()) {
+		return ptr.Elem(), true
 	}
+	return nil, false
 }
 
-func checkType(t types.Type, pos token.Position, container bool, stack map[types.Type]bool) {
+// checkDataType rejects a type whose values have no model. A value holds
+// its fields and array elements itself. A pointer is only an address, so its
+// target is checked where the program reads or writes it.
+func checkDataType(t types.Type, pos token.Position) {
+	checkType(t, pos, map[types.Type]bool{})
+}
+
+func checkType(t types.Type, pos token.Position, seen map[types.Type]bool) {
 	guard.Depth()
 	u := guard.Underlying(t)
-	if stack[u] {
-		fail(unsupported, pos, "recursive data type %s", t)
+	if seen[u] {
+		return
+	}
+	seen[u] = true
+	if ir.IsHandle(t) || ir.IsInterface(t) || ir.IsError(t) {
+		if _, param := types.Unalias(t).(*types.TypeParam); !param {
+			return
+		}
 	}
 	switch u := u.(type) {
 	case *types.Basic:
@@ -69,48 +118,102 @@ func checkType(t types.Type, pos token.Position, container bool, stack map[types
 			return
 		}
 	case *types.Struct:
-		stack[u] = true
-		defer delete(stack, u)
 		for f := range u.Fields() {
-			if f.Embedded() || f.Name() == "_" {
-				fail(unsupported, pos, "embedded or blank fields in %s", t)
-			}
-			checkType(f.Type(), pos, container, stack)
+			checkType(f.Type(), pos, seen)
 		}
 		return
 	case *types.Pointer:
-		elem := guard.Underlying(u.Elem())
-		_, record := elem.(*types.Struct)
-		if container && (record || scalar(elem) || ir.IsPointer(elem)) {
-			checkType(u.Elem(), pos, true, stack)
-			return
-		}
+		return
 	case *types.Slice:
-		if container {
-			checkType(u.Elem(), pos, false, stack)
-			return
-		}
+		checkType(u.Elem(), pos, seen)
+		return
+	case *types.Array:
+		checkType(u.Elem(), pos, seen)
+		return
 	case *types.Map:
-		if container && basicInfo(u.Key())&(types.IsBoolean|types.IsInteger|types.IsString) != 0 {
-			checkType(u.Elem(), pos, false, stack)
-			return
+		if !identified(u.Key()) {
+			fail(unsupported, pos, "map keys of type %s in %s", u.Key(), t)
 		}
+		checkType(u.Key(), pos, seen)
+		checkType(u.Elem(), pos, seen)
+		return
 	}
 	fail(unsupported, pos, "unsupported value type %s", t)
 }
 
-// Call only after checkDataType has established a finite shape.
-func hasResource(t types.Type) bool {
+// hasEquality reports whether the model decides == for values of a type. An
+// interface can hold values that Go refuses to compare, blank fields don't
+// count, and pointers to distinct zero-size variables may be equal.
+func hasEquality(t types.Type) bool {
 	guard.Depth()
+	if ir.IsError(t) {
+		return false
+	}
 	switch u := guard.Underlying(t).(type) {
-	case *types.Map, *types.Slice, *types.Pointer:
+	case *types.Basic:
+		return scalar(t) || u.Kind() == types.UnsafePointer
+	case *types.Chan:
 		return true
+	case *types.Pointer:
+		return !zeroSize(u.Elem())
+	case *types.Array:
+		return hasEquality(u.Elem())
 	case *types.Struct:
-		for field := range u.Fields() {
-			if hasResource(field.Type()) {
-				return true
+		for f := range u.Fields() {
+			if f.Name() == "_" || !hasEquality(f.Type()) {
+				return false
 			}
 		}
+		return true
 	}
 	return false
+}
+
+func zeroSize(t types.Type) bool {
+	guard.Depth()
+	switch u := guard.Underlying(t).(type) {
+	case *types.Array:
+		return u.Len() == 0 || zeroSize(u.Elem())
+	case *types.Struct:
+		for f := range u.Fields() {
+			if !zeroSize(f.Type()) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// typeTag names the dynamic type of an interface value. Two types have the
+// same tag only if they are identical, so a type that is local to a function,
+// generic or written as a literal with fields or parameters has no tag.
+func typeTag(t types.Type) (string, bool) {
+	guard.Depth()
+	nested := func(prefix string, elem types.Type) (string, bool) {
+		tag, ok := typeTag(elem)
+		return prefix + tag, ok
+	}
+	switch t := types.Unalias(t).(type) {
+	case *types.Basic:
+		return guard.Predeclared(t.Kind()).Name(), true // byte is uint8
+	case *types.Named:
+		obj := t.Obj()
+		pkg := obj.Pkg()
+		if pkg == nil {
+			return obj.Name(), true
+		}
+		return pkg.Path() + "." + obj.Name(), obj.Parent() == pkg.Scope() && t.TypeArgs().Len() == 0
+	case *types.Pointer:
+		return nested("*", t.Elem())
+	case *types.Slice:
+		return nested("[]", t.Elem())
+	case *types.Array:
+		return nested("["+strconv.FormatInt(t.Len(), 10)+"]", t.Elem())
+	case *types.Map:
+		key, ok := nested("map[", t.Key())
+		elem, known := nested("]", t.Elem())
+		return key + elem, ok && known
+	}
+	return "", false
 }

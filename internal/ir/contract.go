@@ -106,6 +106,19 @@ func IsAssertion(t types.Type) bool {
 	return ok && st.NumFields() == 1 && st.Field(0).Name() == "$assertion"
 }
 
+// LogicalFunction is the type of a function in a contract. A Go function
+// value has an ordinary *types.Signature instead, and can't be called there.
+func LogicalFunction(sig *types.Signature) types.Type { return reserved("function", sig) }
+
+func IsLogicalFunction(t types.Type) (*types.Signature, bool) {
+	st, ok := t.(*types.Struct)
+	if !ok || st.NumFields() != 1 || st.Field(0).Name() != "$function" {
+		return nil, false
+	}
+	sig, ok := st.Field(0).Type().(*types.Signature)
+	return sig, ok
+}
+
 // TypeString spells a contract type for diagnostics.
 func TypeString(t types.Type) string {
 	if t == nil {
@@ -122,6 +135,9 @@ func TypeString(t types.Type) string {
 			return "dict[" + TypeString(c.Range) + "]" + TypeString(c.Elem)
 		}
 		return c.Kind.String() + "[" + TypeString(c.Range) + "]"
+	}
+	if sig, ok := IsLogicalFunction(t); ok {
+		t = sig
 	}
 	return types.TypeString(t, func(p *types.Package) string { return p.Name() })
 }
@@ -307,6 +323,16 @@ func Operands(v Value) []Value {
 		return x.Fields
 	case Access:
 		return []Value{x.X, x.Index}
+	case With:
+		return []Value{x.X, x.Index, x.Elem}
+	case Box:
+		return []Value{x.X}
+	case HasType:
+		return []Value{x.X}
+	case Unbox:
+		return []Value{x.X}
+	case UnboxOr:
+		return []Value{x.X}
 	case Reslice:
 		return opt([]Value{x.X, x.Low}, x.High)
 	case ApplyBuiltin:

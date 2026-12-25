@@ -44,6 +44,7 @@ type Generator struct {
 	rng    *rand.Rand
 	hints  []hint
 	args   arguments
+	open   map[types.Type]int // pointer targets that contain the current value
 }
 
 // arguments holds the values of a definition's parameters.
@@ -56,7 +57,7 @@ type hint struct {
 }
 
 func NewGenerator(c *ir.Contract, seed int64) *Generator {
-	g := &Generator{params: c.Signature.Params(), rng: rand.New(rand.NewSource(seed))}
+	g := &Generator{params: c.Signature.Params(), rng: rand.New(rand.NewSource(seed)), open: map[types.Type]int{}}
 	var visit func(ir.Value, arguments)
 	visit = func(v ir.Value, args arguments) {
 		guard.Depth()
@@ -251,6 +252,16 @@ func (g *Generator) bias(c Case, x, y ir.Value, op token.Token, n int) {
 	obj[key] = xs
 }
 
+// enter starts on the target or elements of a value. It refuses a third
+// level of the same type, so that values of a recursive type end.
+func (g *Generator) enter(elem types.Type) (func(), bool) {
+	if g.open[elem] == 2 {
+		return nil, false
+	}
+	g.open[elem]++
+	return func() { g.open[elem]-- }, true
+}
+
 func (g *Generator) value(t types.Type, n int) any {
 	guard.Depth()
 	if n < 0 {
@@ -261,11 +272,29 @@ func (g *Generator) value(t types.Type, n int) any {
 		if n == 0 || n > 10 && g.rng.Intn(10) == 0 {
 			return nil
 		}
+		done, ok := g.enter(u.Elem())
+		if !ok {
+			return nil
+		}
+		defer done()
 		return g.value(u.Elem(), n-1)
+	case *types.Interface, *types.Signature, *types.Chan:
+		return nil
+	case *types.Array:
+		xs := make([]any, u.Len())
+		for i := range xs {
+			xs[i] = g.value(u.Elem(), n+i)
+		}
+		return xs
 	case *types.Slice:
 		if n == 0 || n > 10 && g.rng.Intn(12) == 0 {
 			return nil
 		}
+		done, ok := g.enter(u.Elem())
+		if !ok {
+			return nil
+		}
+		defer done()
 		lengths := []int{0, 0, 1, 2, 2, 2, 3, 1, 1, 4, 5}
 		size := g.rng.Intn(13)
 		if n < len(lengths) {
@@ -298,21 +327,40 @@ func (g *Generator) value(t types.Type, n int) any {
 		if n == 0 || n > 10 && g.rng.Intn(12) == 0 {
 			return nil
 		}
+		done, ok := g.enter(u.Elem())
+		if !ok {
+			return nil
+		}
+		defer done()
 		m := map[string]any{}
 		if n > 1 {
 			for i := 0; i < min(n-1, 4); i++ {
-				m[fmt.Sprint(g.value(u.Key(), n+i+1))] = g.value(u.Elem(), n+i-2)
+				key := g.value(u.Key(), n+i+1)
+				name, plain := key.(string)
+				if !plain {
+					data, err := json.Marshal(key)
+					if err != nil {
+						panic(guard.Problem(err.Error()))
+					}
+					name = string(data)
+				}
+				m[name] = g.value(u.Elem(), max(n+i-2, 0))
 			}
 		}
 		return m
 	case *types.Struct:
 		r := map[string]any{}
 		for i := 0; i < u.NumFields(); i++ {
+			if u.Field(i).Name() == "_" {
+				continue
+			}
 			r[u.Field(i).Name()] = g.value(u.Field(i).Type(), n+i)
 		}
 		return r
 	case *types.Basic:
 		switch {
+		case u.Kind() == types.UnsafePointer:
+			return nil
 		case u.Info()&types.IsString != 0:
 			set := []string{"", "a", "b", "é", "\x00", "missing", "hello", "世界"}
 			if n < len(set) {
@@ -366,6 +414,47 @@ func (g *Generator) value(t types.Type, n int) any {
 		}
 	}
 	panic(guard.Problem(fmt.Sprintf("cannot generate %v", t)))
+}
+
+// NilOnly finds a part of the inputs that is always nil.
+func (g *Generator) NilOnly() types.Type {
+	seen := map[types.Type]bool{}
+	var visit func(types.Type) types.Type
+	visit = func(t types.Type) types.Type {
+		if t = types.Unalias(t); seen[t] {
+			return nil
+		}
+		seen[t] = true
+		if ir.IsHandle(t) || ir.IsInterface(t) || ir.IsError(t) {
+			return t
+		}
+		switch u := guard.Underlying(t).(type) {
+		case *types.Pointer:
+			return visit(u.Elem())
+		case *types.Slice:
+			return visit(u.Elem())
+		case *types.Array:
+			return visit(u.Elem())
+		case *types.Map:
+			if found := visit(u.Key()); found != nil {
+				return found
+			}
+			return visit(u.Elem())
+		case *types.Struct:
+			for f := range u.Fields() {
+				if found := visit(f.Type()); found != nil {
+					return found
+				}
+			}
+		}
+		return nil
+	}
+	for p := range g.params.Variables() {
+		if found := visit(p.Type()); found != nil {
+			return found
+		}
+	}
+	return nil
 }
 
 // Minimize in a deterministic order, never trading a smaller input for

@@ -1,0 +1,47 @@
+package types
+
+func Store(e *Entry, x int, err error) {
+    requires e != nil
+    borrows write(e)
+    ensures e.Value == x && e.Err == err
+}
+
+func Fail(e *Entry, code Code) {
+    requires e != nil
+    borrows write(e)
+    ensures e.Err == code && e.Value == nil
+}
+
+func Unpack(v any) int {
+    ensures v == 5 implies result == 5
+    ensures v == nil || v == "text" implies result == -1
+}
+
+func Boxed(p *Point) any { ensures result == p && result != nil }
+
+func Must(v any) string {
+    requires v == "text"
+    ensures result == "text"
+}
+
+func (c Code) Error() string { ensures result == "code" }
+
+func (s Square) Area() int { ensures result == s.Side * s.Side }
+
+func AsShape(sq Square) Shape { ensures result == sq }
+
+func Side(s Shape) int { ensures s == nil implies result == 0 }
+func Same(sq Square) int { ensures result == sq.Side }
+
+func Collect(list []any, x uint8) []any {
+    requires len(list) < 1000 && write(list[:cap(list)])
+    ensures write(result) && len(result) == len(list) + 1
+    ensures result[len(list)] == x
+}
+
+func Check(err error) bool { ensures result == (err != nil) }
+
+func Report(n int) error {
+    ensures n == 0 implies result == Code(0)
+    ensures n != 0 implies result == nil
+}

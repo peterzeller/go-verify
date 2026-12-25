@@ -61,8 +61,8 @@ func Alias(dst, src []byte) byte {
 `)
 	s := load(dir, "")
 	expect(t, unsupported, "requires assumes Sentinel", func() { s.translate("Missing") })
-	expect(t, unsupported, "unsupported value type error", func() { s.translate("Ignore") })
-	expect(t, unsupported, "implicit error conversion", func() { s.translate("Mixed") })
+	s.translate("Ignore")
+	s.translate("Mixed")
 	if manifest := s.translate("Assumed").manifest(); !strings.Contains(manifest, `"Sentinels"`) {
 		t.Fatal("missing error assumption from manifest")
 	}

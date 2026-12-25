@@ -235,6 +235,21 @@ func gvSamePointer[T any](a, b *T) bool {
 	return original(a) == original(b)
 }
 
+// gvSameValue compares the dynamic type and value of two interfaces, or the
+// identity of two references such as channels.
+func gvSameValue[T any](a, b T) bool {
+	words := func(x T) []uint64 {
+		v := reflect.ValueOf(&x).Elem()
+		if v.Kind() == reflect.Interface && v.Elem().Kind() == reflect.Pointer {
+			if live, ok := gvOriginals[v.Elem().Interface()].(T); ok {
+				x = live
+			}
+		}
+		return gvMemory{}.shallow(nil, v)
+	}
+	return slices.Equal(words(a), words(b))
+}
+
 // gvArguments decodes every argument twice: once into the shared memory
 // passed to the target and once into a separate copy for the contract.
 func gvArguments(fn reflect.Value, raws map[string]json.RawMessage, names []string) (mem gvMemory, values []reflect.Value, inputs []any) {

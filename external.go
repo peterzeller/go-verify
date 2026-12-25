@@ -35,7 +35,7 @@ func (decl externalDecl) key() string {
 		return d.name.text
 	}
 	ref := guard.Ptr(guard.At(d.params, 0).ref)
-	if ref.pointer {
+	if ref.kind == pointerRef {
 		ref = guard.Ptr(ref.elem)
 	}
 	return ref.name + "." + d.name.text
@@ -204,7 +204,7 @@ func (s *source) resolveExternal(sf *specFile, decl externalDecl) (string, *type
 	if decl.method {
 		declared := guard.Ptr(guard.At(d.params, 0).ref)
 		ref := declared
-		if ref.pointer {
+		if ref.kind == pointerRef {
 			ref = guard.Ptr(ref.elem)
 		}
 		tn, ok := sf.lookupType(s.pkg, ref).(*types.TypeName)
@@ -212,7 +212,7 @@ func (s *source) resolveExternal(sf *specFile, decl externalDecl) (string, *type
 			fail(invalid, d.name.pos, "unknown receiver %s.%s", ref.qualifier, ref.name)
 		}
 		var receiver types.Type = tn.Type()
-		if declared.pointer {
+		if declared.kind == pointerRef {
 			receiver = types.NewPointer(receiver)
 		}
 		method, path, _ := types.LookupFieldOrMethod(receiver, false, s.pkg, d.name.text)
@@ -370,6 +370,8 @@ func (x *externalScope) containsOpaque(t types.Type) bool {
 		case *types.Pointer:
 			return visit(u.Elem())
 		case *types.Slice:
+			return visit(u.Elem())
+		case *types.Array:
 			return visit(u.Elem())
 		case *types.Map:
 			return visit(u.Key()) || visit(u.Elem())

@@ -43,10 +43,10 @@ func (s *source) signature(b *binding) *ir.Contract {
 		p.InputNames = append(p.InputNames, param.Name())
 	}
 	for v := range b.sig.Params().Variables() {
-		checkDataType(v.Type(), d.name.pos, true)
+		checkDataType(v.Type(), d.name.pos)
 	}
 	for result := range b.sig.Results().Variables() {
-		checkResultType(result.Type(), d.name.pos)
+		checkDataType(result.Type(), d.name.pos)
 	}
 	entry := newLogic(s, b, false)
 	p.Borrows = entry.clauses(d.borrows.exprs)
@@ -72,6 +72,7 @@ func (s *source) translate(name string) artifact {
 	v.body = v
 	v.typeNils(fn)
 	v.boxed = v.addressed(fn)
+	v.views = v.sliced(fn)
 	p.Body = v.function(fn)
 	for n, pos := range b.d.unreachable {
 		if !t.rejected[n] {
@@ -191,6 +192,8 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, se
 			}
 		} else if i == 0 && spec.Method != nil && v.implicitAddress(c) != nil {
 			arg = v.address(x)
+		} else if i < spec.Signature.Params().Len() && !ir.IsTuple(v.info.TypeOf(x)) {
+			arg = v.operand(x, guard.Var(spec.Signature.Params(), i).Type(), seq)
 		} else {
 			arg = v.expression(x, seq)
 		}
@@ -213,6 +216,8 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, se
 	// model unknown to this file. Never pass a concrete snapshot as that model.
 	for i, arg := range args {
 		want := guard.Var(spec.Signature.Params(), i).Type()
+		arg = v.convert(c, arg, want)
+		args[i] = arg
 		if _, ptr := want.Underlying().(*types.Pointer); ptr && !types.AssignableTo(arg.Type, want) {
 			v.reject(c, "incompatible pointer or opaque argument model")
 		}
