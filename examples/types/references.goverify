@@ -1,0 +1,101 @@
+package types
+
+func Push(l *List, x int) *List {
+    ensures write(result) && result != nil && result.Head == x && result.Tail == l
+}
+
+func Second(l *List) int {
+    borrows read(l)
+    borrows l != nil implies read(l.Tail)
+    ensures l != nil && l.Tail != nil implies result == l.Tail.Head
+}
+
+func FirstKid(t *Tree) *Tree {
+    requires t != nil
+    borrows read(t)
+    borrows read(t.Kids)
+    ensures len(t.Kids) > 0 implies result == t.Kids[0]
+}
+
+func Find(t *Tree, name string) (kid *Tree, ok bool) {
+    requires t != nil
+    borrows read(t)
+    borrows read(t.Index)
+    ensures ok == (name in t.Index)
+    ensures ok implies kid == t.Index[name]
+}
+
+func Row(rows [][]int, i int) []int {
+    requires 0 <= i && i < len(rows)
+    borrows read(rows)
+    ensures result == rows[i]
+}
+
+func SetRow(rows [][]int, i int, row []int) {
+    requires 0 <= i && i < len(rows)
+    borrows write(rows)
+    ensures rows[i] == row
+    ensures forall j in 0..len(rows) { j != i implies rows[j] == old(rows[j]) }
+}
+
+func Clear(p *[]int) {
+    requires p != nil
+    borrows write(p)
+    ensures *p == nil
+}
+
+func (n *Named) Rename(id int) int {
+    requires n != nil && 0 <= id && id < 100 && n.List != nil
+    borrows write(n)
+    borrows write(n.List)
+    ensures n.ID == id && n.Head == id && result == 2 * id
+    ensures n.List.Tail == old(n.List.Tail)
+}
+
+func Mark(seen map[Point]bool, p Point, x int) bool {
+    requires seen != nil
+    borrows write(seen)
+    ensures p.X == x implies seen[p] && result == old(seen[p])
+}
+
+func Owner(m map[*Point]int, p *Point) int {
+    borrows read(m)
+    ensures result == m[p]
+}
+
+func Configure(s *Server, h func(string) int, done chan struct{}) bool {
+    requires s != nil
+    borrows write(s)
+    ensures s.Done == done && result == (s.Raw == nil)
+    ensures old(s.Handle) == nil implies s.Handle == h
+    ensures old(s.Handle) != nil implies s.Handle == old(s.Handle)
+}
+
+func FirstItem(m Menu) string {
+    borrows read(m.Items)
+    ensures len(m.Items) > 0 implies result == m.Items[0].Name
+}
+
+func AddItem(m Menu, item Menu) Menu {
+    requires len(m.Items) < 1000 && write(m.Items[:cap(m.Items)])
+    ensures write(result.Items) && len(result.Items) == len(m.Items) + 1
+    ensures result.Items[len(m.Items)].Items == item.Items
+    ensures forall i in 0..len(m.Items) { result.Items[i].Name == old(m.Items[i].Name) }
+}
+
+func RenameItems(m Menu, name string) {
+    borrows write(m.Items)
+    ensures forall item in m.Items { item.Name == name }
+    loop 1 { invariant forall i in 0..completed { m.Items[i].Name == name } }
+}
+
+func InnerSize(s Scope, name string) int {
+    borrows read(s.Inner)
+    ensures result == s.Inner[name].Size
+}
+
+func SetInner(s Scope, inner Scope, name string) {
+    requires s.Inner != nil
+    borrows write(s.Inner)
+    ensures name in s.Inner && s.Inner[name].Size == inner.Size
+}

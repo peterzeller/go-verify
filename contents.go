@@ -25,7 +25,7 @@ func (l *logic) contentsType(kind ir.ContentsKind, key, elem types.Type, pos tok
 }
 
 // identified reports whether == holds only for one and the same value.
-// That fails for floats, and pointers have several nil representations.
+// That fails for floats, and an interface can hold one.
 func identified(t types.Type) bool {
 	guard.Depth()
 	if ir.IsInteger(t) {
@@ -39,10 +39,16 @@ func identified(t types.Type) bool {
 	}
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
-		return u.Info()&(types.IsInteger|types.IsString|types.IsBoolean) != 0
+		return u.Info()&(types.IsInteger|types.IsString|types.IsBoolean) != 0 || u.Kind() == types.UnsafePointer
+	case *types.Pointer:
+		return !zeroSize(u.Elem())
+	case *types.Chan:
+		return true
+	case *types.Array:
+		return identified(u.Elem())
 	case *types.Struct:
 		for f := range u.Fields() {
-			if !identified(f.Type()) {
+			if f.Name() == "_" || !identified(f.Type()) {
 				return false
 			}
 		}
@@ -64,6 +70,10 @@ func (l *logic) contentsFrom(kind ir.ContentsKind, x *expr) ir.Value {
 	} else if v.Type != nil && !isLogical(v.Type) {
 		switch t := v.Type.Underlying().(type) {
 		case *types.Slice:
+			if kind != ir.Dict {
+				key, elem = t.Elem(), t.Elem()
+			}
+		case *types.Array:
 			if kind != ir.Dict {
 				key, elem = t.Elem(), t.Elem()
 			}

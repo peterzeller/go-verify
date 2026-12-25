@@ -26,9 +26,9 @@ open GV (Word Loc Expr eval safe claim)
 /-! ## Stored values -/
 
 -- One case per kind of Go value the translator stores: integers of each
--- width, booleans, byte strings, floats, structs as nested pairs, and the
--- descriptors of pointers, slices and maps. A map's entries live in slot 0
--- of its object.
+-- width, booleans, byte strings, floats, structs as nested pairs, arrays,
+-- interface values with the name of their dynamic type, and the descriptors
+-- of pointers, slices and maps. A map's entries live in slot 0 of its object.
 inductive Val where
   | none
   | unit
@@ -42,6 +42,9 @@ inductive Val where
   | slice (id offset size capacity : Nat) (nil : Bool)
   | dict (id : Nat) (nil : Bool)
   | entries (kv : List (Val × Val))
+  | array (xs : List Val)
+  | box (type : String) (v : Val)
+  | error (type : String) (n : Nat)
   deriving Inhabited
 
 -- Every stored Go type decodes what it encodes. Decoding anything else
@@ -85,6 +88,91 @@ instance [Mem α] [Mem β] : Mem (α × β) where
   enc x := .pair (Mem.enc x.1) (Mem.enc x.2)
   dec | .pair a b => (Mem.dec a, Mem.dec b) | _ => (Mem.dec .none, Mem.dec .none)
   dec_enc x := by simp [Mem.dec_enc]
+
+-- An array is a value of a fixed length.
+@[ext] structure Arr (n : Nat) (α : Type) where
+  items : List α
+  size : items.length = n
+
+namespace Arr
+def fill (n : Nat) (z : α) : Arr n α := ⟨List.replicate n z, List.length_replicate⟩
+def set (a : Arr n α) (i : Nat) (x : α) : Arr n α := ⟨a.items.set i x, by simp [a.size]⟩
+
+instance [BEq α] : BEq (Arr n α) := ⟨fun a b => a.items == b.items⟩
+instance [BEq α] [LawfulBEq α] : LawfulBEq (Arr n α) where
+  eq_of_beq h := Arr.ext (eq_of_beq h)
+  rfl {a} := (beq_self_eq_true a.items :)
+
+@[simp] theorem length_items {a : Arr n α} : a.items.length = n := a.size
+@[simp] theorem getD_fill {n i : Nat} {z : α} : (fill n z).items.getD i z = z := by
+  simp only [fill, List.getD, List.getElem?_replicate]; split <;> rfl
+@[simp] theorem getD_set {a : Arr n α} {i j : Nat} {x z : α} :
+    (a.set i x).items.getD j z = if j = i ∧ i < n then x else a.items.getD j z := by
+  have := a.size
+  simp only [set, List.getD, List.getElem?_set]
+  grind
+-- Equal arrays have equal elements.
+theorem eq_iff (z : α) {a b : Arr n α} : a = b ↔ ∀ i, i < n → a.items.getD i z = b.items.getD i z := by
+  constructor
+  · rintro rfl _ _; rfl
+  · intro h
+    apply Arr.ext
+    apply List.ext_getElem (by simp)
+    intro i h₁ h₂
+    have := h i (by simpa using h₁)
+    simp only [List.getD, List.getElem?_eq_getElem h₁, List.getElem?_eq_getElem h₂] at this
+    exact this
+
+instance [Mem α] : Mem (Arr n α) where
+  enc a := .array (a.items.map Mem.enc)
+  dec
+    | .array xs => if h : xs.length = n then ⟨xs.map Mem.dec, by simp [h]⟩ else fill n (Mem.dec .none)
+    | _ => fill n (Mem.dec .none)
+  dec_enc a := by
+    refine (dif_pos (by simp)).trans (Arr.ext ?_)
+    simp only [List.map_map]
+    rw [show (Mem.dec ∘ Mem.enc : α → α) = _root_.id from funext Mem.dec_enc, List.map_id]
+end Arr
+
+-- Reading or replacing an element checks its index, so an array needs no share.
+def Arr.at (a : Arr n α) (z : α) (i : Int) : Expr α :=
+  .guard (0 ≤ i ∧ i.toNat < n) (a.items.getD i.toNat z)
+def Arr.put (a : Arr n α) (i : Int) (x : α) : Expr (Arr n α) :=
+  .guard (0 ≤ i ∧ i.toNat < n) (a.set i.toNat x)
+
+-- An interface value is nil or a value with the name of its dynamic type.
+abbrev Iface := Option (String × Val)
+
+instance : Mem Iface where
+  enc | some (t, v) => .box t v | none => .none
+  dec | .box t v => some (t, v) | _ => none
+  dec_enc x := by cases x <;> rfl
+
+instance : Mem (Option (String × Nat)) where
+  enc | some (t, n) => .error t n | none => .none
+  dec | .error t n => some (t, n) | _ => none
+  dec_enc x := by cases x <;> rfl
+
+def Iface.of [Mem α] (type : String) (x : α) : Iface := some (type, Mem.enc x)
+def Iface.is (type : String) : Iface → Bool | some (t, _) => t == type | none => false
+def Iface.get (α : Type) [Mem α] (type : String) (x : Iface) : Expr α :=
+  .guard (x.is type = true) (Mem.dec ((x.map Prod.snd).getD .none))
+def Iface.getD [Mem α] (type : String) (x : Iface) (z : α) : α :=
+  if x.is type then Mem.dec ((x.map Prod.snd).getD .none) else z
+
+@[simp] theorem Iface.is_of [Mem α] {s t : String} {x : α} : (Iface.of s x).is t = (s == t) := rfl
+theorem Iface.is_iff {t : String} {x : Iface} : Iface.is t x = true ↔ ∃ v, x = some (t, v) := by
+  cases x <;> simp [Iface.is]
+  rename_i p; cases p; simp [Prod.ext_iff]
+@[simp] theorem Iface.isNone_of [Mem α] {s : String} {x : α} : (Iface.of s x).isNone = false := rfl
+@[simp] theorem Iface.dec_of [Mem α] {s : String} {x : α} :
+    Mem.dec (((Iface.of s x).map Prod.snd).getD .none) = x := Mem.dec_enc x
+@[simp] theorem Iface.of_inj [Mem α] {s t : String} {x y : α} : Iface.of s x = Iface.of t y ↔ s = t ∧ x = y := by
+  constructor
+  · intro h
+    have h := Option.some.inj h
+    exact ⟨congrArg Prod.fst h, by simpa [Mem.dec_enc] using congrArg (fun p => (Mem.dec p.2 : α)) h⟩
+  · rintro ⟨rfl, rfl⟩; rfl
 
 /-! ## Worlds -/
 
@@ -172,6 +260,12 @@ theorem Ref.same_iff {p q : Ref α} : p.same q = true ↔ p = q := by
 theorem Ref.differ_iff {p q : Ref α} : p.same q = false ↔ ¬ p = q := by
   rw [← Ref.same_iff, Bool.not_eq_true]
 
+theorem Ref.same_self {p : Ref α} : p.same p = true := Ref.same_iff.mpr rfl
+instance : BEq (Ref α) := ⟨Ref.same⟩
+instance : LawfulBEq (Ref α) where
+  eq_of_beq h := Ref.same_iff.mp h
+  rfl := Ref.same_iff.mpr rfl
+
 def load [Mem β] (w : World) (p : Ref α) (i : Nat) : Expr β :=
   .guard (p.nil = false ∧ 0 < w.own (p.at i)) (Mem.dec (w.heap (p.at i)))
 
@@ -228,6 +322,23 @@ instance : Inhabited (Slice α) := ⟨⟨0, 0, 0, 0, true, by simp, by simp⟩�
 
 def Slice.at (s : Slice α) (i : Nat) : Loc := (s.id, s.offset + i)
 
+-- The element type of a slice is a label. The slice in
+-- `type T struct { Kids []T }` can't name it, so it is a `Slice Unit`, and
+-- each access gives the element type.
+def Slice.as (β : Type) (s : Slice α) : Slice β := ⟨s.id, s.offset, s.size, s.capacity, s.nil, s.fits, s.address⟩
+
+section
+variable {s : Slice α}
+@[simp] theorem Slice.as_id : (s.as β).id = s.id := rfl
+@[simp] theorem Slice.as_offset : (s.as β).offset = s.offset := rfl
+@[simp] theorem Slice.as_size : (s.as β).size = s.size := rfl
+@[simp] theorem Slice.as_capacity : (s.as β).capacity = s.capacity := rfl
+@[simp] theorem Slice.as_nil : (s.as β).nil = s.nil := rfl
+@[simp] theorem Slice.as_at {i : Nat} : (s.as β).at i = s.at i := rfl
+@[simp] theorem Slice.as_self : s.as α = s := rfl
+@[simp] theorem Slice.as_as : (s.as β).as γ = s.as γ := rfl
+end
+
 instance : Mem (Slice α) where
   enc s := .slice s.id s.offset s.size s.capacity s.nil
   dec
@@ -255,6 +366,18 @@ instance : Mem (Dict κ α) where
   dec_enc _ := rfl
 
 def Dict.at (m : Dict κ α) : Loc := (m.id, 0)
+
+-- A map whose values contain the type of the map, as for `Slice.as`.
+def Dict.as (β : Type) (m : Dict κ α) : Dict κ β := ⟨m.id, m.nil⟩
+
+section
+variable {m : Dict κ α}
+@[simp] theorem Dict.as_id : (m.as β).id = m.id := rfl
+@[simp] theorem Dict.as_nil : (m.as β).nil = m.nil := rfl
+@[simp] theorem Dict.as_at : (m.as β).at = m.at := rfl
+@[simp] theorem Dict.as_self : m.as α = m := rfl
+@[simp] theorem Dict.as_as : (m.as β).as γ = m.as γ := rfl
+end
 
 -- The entries a map holds in a world. A nil map has none.
 def Dict.entries [Mem κ] [Mem α] (w : World) (m : Dict κ α) : List (κ × α) :=
@@ -408,6 +531,24 @@ theorem Slice.same_iff {s t : Slice α} : s.same t = true ↔ s = t := by
 theorem Slice.differ_iff {s t : Slice α} : s.same t = false ↔ ¬ s = t := by
   rw [← Slice.same_iff, Bool.not_eq_true]
 
+theorem Dict.entries_update_as [Mem κ] [Mem β] [BEq κ] {w : World} {m : Dict κ α}
+    {key : κ} {x : β} (h : m.nil = false) :
+    (m.as β).entries (w.write m.at ((m.as β).update w key x)) =
+      (key, x) :: ((m.as β).entries w).filter (fun p => !(p.1 == key)) :=
+  Dict.entries_update (m := m.as β) h
+
+-- A store to one key keeps what the map holds for another.
+theorem Dict.find_other [BEq κ] [LawfulBEq κ] {l : List (κ × α)} {k key : κ} {x : α} (h : ¬k = key) :
+    ((key, x) :: l.filter (fun p => !(p.1 == key))).find? (fun p => p.1 == k) = l.find? (fun p => p.1 == k) := by
+  rw [List.find?_cons, beq_eq_false_iff_ne.mpr (Ne.symm h), List.find?_filter]
+  show List.find? _ l = _
+  congr 1
+  funext p
+  cases same : p.1 == k
+  · simp
+  · have : p.1 = k := by simpa using same
+    simp [this, h]
+
 -- The entries of a map as a value. The first entry for a key counts.
 def Dict.value [Mem κ] [Mem α] [BEq κ] [LawfulBEq κ] (w : World) (m : Dict κ α) : GV.DictOf κ α where
   get k := ((m.entries w).find? (fun p => p.1 == k)).map Prod.snd
@@ -514,6 +655,9 @@ def Slice.region (s : Slice α) (lo hi : Int) (l : Loc) : Prop :=
 
 -- The location of a visible element. Forming it checks the bounds; the
 -- store checks the share.
+@[simp] theorem Slice.as_region {s : Slice α} : (s.as β).region = s.region := rfl
+@[simp] theorem Dict.as_region {m : Dict κ α} : (m.as β).region = m.region := rfl
+
 def element (s : Slice α) (i : Int) : Expr Loc :=
   .guard (0 ≤ i ∧ i.toNat < s.size) (s.at i.toNat)
 
@@ -2579,6 +2723,9 @@ attribute [go_mem_norm_simp]
   GV.Mem.Fields.gather_prod GV.Mem.Fields.gather_unit
   ite_true ite_false Bool.false_eq_true GV.Mem.checkRegion GV.Mem.safe_subslice
   GV.Mem.safe_freshSlice GV.Mem.safe_appendCheck GV.concat GV.byteAt GV.byteSlice
+  GV.Mem.Arr.at GV.Mem.Arr.put GV.Mem.Arr.length_items GV.Mem.Arr.getD_fill GV.Mem.Arr.getD_set
+  GV.Mem.Iface.get GV.Mem.Iface.getD GV.Mem.Iface.is_of GV.Mem.Iface.isNone_of GV.Mem.Iface.dec_of GV.Mem.Iface.of_inj
+  GV.Mem.Slice.as_id GV.Mem.Slice.as_offset GV.Mem.Slice.as_size GV.Mem.Slice.as_capacity GV.Mem.Slice.as_nil GV.Mem.Slice.as_at GV.Mem.Slice.as_region GV.Mem.Slice.as_as GV.Mem.Dict.as_nil GV.Mem.Dict.as_at GV.Mem.Dict.as_region
   GV.Mem.Dict.slot GV.Mem.Dict.length Bool.or_eq_false_iff GV.Mem.Ref.new_nil
   GV.Mem.World.hold_heap GV.Mem.World.hold_own GV.Mem.World.hold_next
   GV.Mem.Dict.entries_hold GV.Mem.Dict.value_hold GV.Mem.Slice.contents_hold
@@ -3680,6 +3827,7 @@ attribute [go_mem_words_simp]
   GV.Mem.Slice.extend_offset GV.Mem.Slice.extend_size GV.Mem.Slice.extend_capacity
   GV.Mem.Slice.extend_nil GV.Mem.Slice.extend_at GV.Mem.subslice_at GV.Mem.subslice_size
   GV.Mem.subslice_capacity GV.Mem.subslice_id GV.Mem.subslice_nil GV.Mem.subslice_region
+  GV.Mem.Slice.as_id GV.Mem.Slice.as_offset GV.Mem.Slice.as_size GV.Mem.Slice.as_capacity GV.Mem.Slice.as_nil GV.Mem.Slice.as_at GV.Mem.Slice.as_region GV.Mem.Slice.as_as GV.Mem.Dict.as_nil GV.Mem.Dict.as_at GV.Mem.Dict.as_region
   GV.Mem.freshSlice_region GV.Mem.Slice.extend_region
   GV.Mem.World.alloc_next GV.Mem.World.write_own
   GV.Mem.World.write_full GV.Mem.World.write_heap GV.Mem.World.write_next GV.Mem.World.hold_heap GV.Mem.World.hold_own
@@ -4660,6 +4808,28 @@ elab "go_mem_value" : tactic => do
     throwError "go_mem_value: no chain of equations"
 
 
+-- A part of a value, such as an array element, after stores to the location
+-- or to another part.
+macro "go_mem_parts" : tactic => `(tactic| (
+  try subst_vars
+  try go_mem_held
+  try go_mem_heap
+  simp (disch := omega) only [GV.Mem.Mem.dec_enc, GV.Mem.Arr.getD_set, GV.Mem.Arr.getD_fill,
+    GV.Mem.Ref.same_self, Bool.true_and, Bool.and_true, if_pos, if_neg, and_self, true_and, and_true]
+  first
+    | done
+    | with_reducible rfl
+    | go_mem_fact
+    | go_mem_arith
+    | (split <;> first | done | with_reducible rfl | go_mem_fact | go_mem_arith)))
+
+-- An interface value whose dynamic type a test or an assertion has shown.
+macro "go_mem_dynamic" : tactic => `(tactic| (
+  simp only [GV.Mem.Iface.is_iff] at *
+  repeat
+    obtain ⟨_, h⟩ := ‹∃ _, _ = some (_, _)›
+    subst h
+  simp [GV.Mem.Iface.of]))
 
 -- A known content as a rewrite rule from the stored value.
 theorem literal_dec {n k : Nat} {v : Val} :
@@ -5205,6 +5375,8 @@ partial def unifyPointers (g : MVarId) (fuel : Nat) (used : Array Lean.Expr := #
 
 macro "go_mem_dict" : tactic => `(tactic| (
   try subst_vars
+  try simp (disch := first | with_reducible assumption | with_reducible exact Ne.symm ‹_› | go_mem_fact) only
+    [GV.Mem.Dict.entries_update, GV.Mem.Dict.entries_update_as, GV.Mem.Dict.find_other]
   try simp (disch := first | with_reducible assumption | go_mem_fact) only [GV.Mem.Dict.value_update,
     GV.DictOf.get_update, GV.Mem.Dict.entries_update, List.find?_cons, beq_self_eq_true, if_true]
   first
@@ -5287,7 +5459,8 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
       let rules ← g3.withContext do
         (← getLCtx).decls.toList.filterMapM fun
           | some d => do
-            if d.isImplementationDetail then return none
+            -- The fact would rewrite itself to `True`.
+            if d.isImplementationDetail || d.userName == `fact then return none
             let ty ← instantiateMVars d.type
             let isEq := ty.isAppOfArity ``Eq 3 && (ty.getArg! 1).isAppOfArity ``Slice.size 2
             return if isEq && !(ty.getArg! 2).containsFVar d.fvarId then some (mkIdent d.userName) else none
@@ -5481,6 +5654,13 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
         -- Words that do not wrap around, such as `n - i` below a loop bound.
         ← `(tactic| go_mem_signed)]
   if ← tryClosers g (steps ++ signed) then return []
+  -- An unsigned value converted to a wider word, which its width bounds.
+  if (t.find? fun e => e.isAppOfArity ``BitVec.ofInt 2 && (e.getArg! 1).isAppOf ``Nat.cast).isSome then
+    if ← closes g (← `(tactic| (simp only [BitVec.ofInt_natCast]; go_mem_arith))) then return []
+  if (t.find? fun e => e.isConstOf ``Arr.items || e.isConstOf ``Ref.same).isSome then
+    if ← closes g (← `(tactic| go_mem_parts)) then return []
+  if ← (← getLCtx).anyM fun d => return ((← instantiateMVars d.type).find? (·.isConstOf ``Iface.is)).isSome then
+    if ← closes g (← `(tactic| go_mem_dynamic)) then return []
   -- Objects behind pointers, which may be new or shared by two pointers.
   let memory := (t.find? fun e => e.isConstOf ``World.heap || e.isConstOf ``World.own ||
     e.isConstOf ``World.full || e.isConstOf ``Sep || e.isConstOf ``World.next || e.isConstOf ``Ref.id).isSome

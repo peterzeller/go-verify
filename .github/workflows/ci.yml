@@ -76,9 +76,9 @@ jobs:
           # Keep each top-level test and all its subtests together. The
           # complement includes new tests and packages automatically.
           buffers='Test(AllocationProofs|OwnershipProofs|ProofSurvivesGoEdits)'
-          execution='Test(NativeExamples|ValueExamples|DiffFaults|NativeTactics)'
+          execution='Test(NativeExamples|ValueExamples|TypeExamples|DiffFaults|NativeTactics)'
           control='Test(ParserAdvanceProofs|FlowProofs|EndToEnd|ExternalProofs|LakeProject)'
-          pointers='Test(PointerProofs|PointerCalls|ReturnedPermissions|MemoryPrograms|ContentsLaws|ContentsProofs|FalseClaims|NamedConditions)'
+          pointers='Test(PointerProofs|PointerCalls|ReturnedPermissions|MemoryPrograms|ContentsLaws|ContentsProofs|FalseClaims|TypeClaims|NamedConditions)'
           codecs='Test(HexProof|UUIDProof|LinkedReuse)'
           case "$SUITE" in
             buffers)   filter=(-run "^$buffers$") ;;
@@ -97,14 +97,35 @@ jobs:
             sed -n 's/^.*self_verification_test.go:[0-9]*: check Summary: /    /p' "$RUNNER_TEMP/tests.log" >> "$GITHUB_STEP_SUMMARY"
           fi
 
+  # Go's export data format can outgrow the pinned golang.org/x/tools. Then
+  # no package loads. The other jobs use the oldest supported Go version.
+  newest-go:
+    name: Newest Go
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          check-latest: true
+          cache: false
+
+      - name: Test without Lean
+        run: go test -short -count=1 ./...
+
   # Preserve the original check name for branch protection.
   test:
     name: Go and Lean tests
-    needs: suites
+    needs: [suites, newest-go]
     if: always()
     runs-on: ubuntu-24.04
     steps:
       - name: Require every test group
         env:
-          RESULT: ${{ needs.suites.result }}
-        run: test "$RESULT" = success
+          SUITES: ${{ needs.suites.result }}
+          NEWEST: ${{ needs.newest-go.result }}
+        run: test "$SUITES" = success && test "$NEWEST" = success

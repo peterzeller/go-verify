@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"reflect"
 	"slices"
@@ -60,12 +61,23 @@ func (m *gvMemory) decode(t reflect.Type, raw json.RawMessage) reflect.Value {
 	a := gvArg{value: v}
 	if string(raw) == "null" {
 		switch t.Kind() {
-		case reflect.Pointer, reflect.Slice, reflect.Map:
+		case reflect.Pointer, reflect.Slice, reflect.Map, reflect.Func, reflect.Chan, reflect.Interface, reflect.UnsafePointer:
 			return v
 		}
-		panic(gvProblem("null requires a pointer, slice or map"))
+		panic(gvProblem("null requires a reference such as a pointer, slice or map"))
 	}
 	switch t.Kind() {
+	case reflect.Func, reflect.Chan, reflect.Interface, reflect.UnsafePointer:
+		panic(gvProblem(fmt.Sprintf("%s can only be null", t)))
+	case reflect.Array:
+		var items []json.RawMessage
+		gvDecode(raw, &items)
+		if len(items) != t.Len() {
+			panic(gvProblem(fmt.Sprintf("%s needs %d elements", t, t.Len())))
+		}
+		for i, item := range items {
+			v.Index(i).Set(m.decode(t.Elem(), item))
+		}
 	case reflect.Slice:
 		var items []json.RawMessage
 		var n, capacity int
@@ -92,19 +104,21 @@ func (m *gvMemory) decode(t reflect.Type, raw json.RawMessage) reflect.Value {
 		var entries map[string]json.RawMessage
 		gvDecode(raw, &entries)
 		v.Set(reflect.MakeMap(t))
-		for name, item := range entries {
+		// Every copy of the arguments registers its allocations in this order.
+		for _, name := range slices.Sorted(maps.Keys(entries)) {
 			key := reflect.New(t.Key()).Elem()
 			if key.Kind() == reflect.String {
 				key.SetString(name)
 			} else {
-				gvDecode([]byte(name), key.Addr().Interface())
+				key.Set(m.decode(t.Key(), []byte(name)))
 			}
-			v.SetMapIndex(key, m.decode(t.Elem(), item))
+			v.SetMapIndex(key, m.decode(t.Elem(), entries[name]))
 		}
 	case reflect.Struct:
 		var fields map[string]json.RawMessage
 		gvDecode(raw, &fields)
-		for key, item := range fields {
+		for _, key := range slices.Sorted(maps.Keys(fields)) {
+			item := fields[key]
 			f := v.FieldByName(key)
 			if access := gvAccess[t][key]; access != nil {
 				f = reflect.ValueOf(access(v.Addr().Interface())).Elem()
@@ -178,6 +192,10 @@ func (m gvMemory) words(buf []uint64, v reflect.Value) []uint64 {
 	case reflect.Struct:
 		for i := 0; i < v.NumField(); i++ {
 			buf = m.words(buf, v.Field(i))
+		}
+	case reflect.Array:
+		for i := range v.Len() {
+			buf = m.words(buf, v.Index(i))
 		}
 	case reflect.Slice, reflect.Pointer, reflect.Map:
 		return m.reference(buf, v)
@@ -284,8 +302,19 @@ func (m gvMemory) cells() []gvState {
 func (m gvMemory) shallow(buf []uint64, v reflect.Value) []uint64 {
 	gvDepth()
 	switch v.Kind() {
-	case reflect.Pointer, reflect.Map:
+	case reflect.Pointer, reflect.Map, reflect.Func, reflect.Chan, reflect.UnsafePointer:
 		return append(buf, uint64(v.Pointer()))
+	case reflect.Interface:
+		if v.IsNil() {
+			return append(buf, 0)
+		}
+		buf = append(buf, uint64(reflect.ValueOf(v.Elem().Type()).Pointer()))
+		return m.shallow(buf, v.Elem())
+	case reflect.Array:
+		for i := range v.Len() {
+			buf = m.shallow(buf, v.Index(i))
+		}
+		return buf
 	case reflect.Slice:
 		return append(buf, uint64(v.Pointer()), uint64(v.Len()), uint64(v.Cap()))
 	case reflect.Struct:

@@ -59,6 +59,27 @@ func (v *valueBuilder) addressed(fn *ast.FuncDecl) map[types.Object]bool {
 	return out
 }
 
+// sliced finds the local arrays that the body slices. Their elements get
+// locations of their own. Every other array is a value.
+func (v *valueBuilder) sliced(fn *ast.FuncDecl) map[types.Object]bool {
+	out := map[types.Object]bool{}
+	for n := range ast.Preorder(fn.Body) {
+		x, ok := n.(*ast.SliceExpr)
+		if !ok || !isArray(v.info.TypeOf(x.X)) {
+			continue
+		}
+		id, ok := ast.Unparen(x.X).(*ast.Ident)
+		if !ok {
+			continue
+		}
+		obj := v.info.ObjectOf(id)
+		if obj.Pos() >= fn.Body.Lbrace && obj.Pos() < fn.Body.Rbrace && !v.boxed[obj] {
+			out[obj] = true
+		}
+	}
+	return out
+}
+
 // implicitAddress returns the operand x of a call x.M() that passes &x.
 func (v *valueBuilder) implicitAddress(c *ast.CallExpr) ast.Expr {
 	f, ok := ast.Unparen(c.Fun).(*ast.SelectorExpr)
@@ -95,8 +116,8 @@ func (v *valueBuilder) allocate(at ast.Node, value ir.Value, seq *steps) ir.Valu
 		v.reject(at, "allocation in a conditionally evaluated operand")
 	}
 	typ := types.NewPointer(value.Type)
-	checkDataType(typ, v.position(at), true)
-	if st, ok := guard.Underlying(value.Type).(*types.Struct); ok && st.NumFields() == 0 {
+	checkDataType(value.Type, v.position(at))
+	if zeroSize(value.Type) {
 		// Pointers to distinct zero-size variables may be equal in Go.
 		v.reject(at, "allocation of a zero-size variable")
 	}
@@ -152,10 +173,23 @@ func (v *valueBuilder) typeNils(fn *ast.FuncDecl) {
 					note(arg, sig.Params().At(i).Type())
 				}
 			}
+			if _, name := builtinCall(v.info, x); name == "append" && !x.Ellipsis.IsValid() {
+				if sl, ok := underlying(v.info.TypeOf(x)).(*types.Slice); ok {
+					for _, arg := range x.Args[1:] {
+						note(arg, sl.Elem())
+					}
+				}
+			}
 		case *ast.CompositeLit:
 			record, _ := underlying(v.info.TypeOf(x)).(*types.Struct)
+			array, _ := underlying(v.info.TypeOf(x)).(*types.Array)
 			for i, elt := range x.Elts {
-				if kv, ok := elt.(*ast.KeyValueExpr); ok {
+				if array != nil {
+					if kv, ok := elt.(*ast.KeyValueExpr); ok {
+						elt = kv.Value
+					}
+					note(elt, array.Elem())
+				} else if kv, ok := elt.(*ast.KeyValueExpr); ok {
 					if key, ok := kv.Key.(*ast.Ident); ok && record != nil {
 						note(kv.Value, v.info.TypeOf(key))
 					}

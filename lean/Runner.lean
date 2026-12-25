@@ -66,6 +66,19 @@ instance : Fields Bytes := ⟨1, fun h => Mem.dec (h 0)⟩
 instance : Slots (Ref α) := ⟨fun v => [Mem.enc v]⟩
 instance : Fields (Ref α) := ⟨1, fun h => Mem.dec (h 0)⟩
 
+instance [Mem α] : Slots (Slice α) := ⟨fun v => [Mem.enc v]⟩
+instance [Mem α] : Fields (Slice α) := ⟨1, fun h => Mem.dec (h 0)⟩
+instance : Slots (Dict κ α) := ⟨fun v => [Mem.enc v]⟩
+instance : Fields (Dict κ α) := ⟨1, fun h => Mem.dec (h 0)⟩
+instance [Mem α] : Slots (Arr n α) := ⟨fun v => [Mem.enc v]⟩
+instance [Mem α] : Fields (Arr n α) := ⟨1, fun h => Mem.dec (h 0)⟩
+
+instance [Codec α] : Codec (Arr n α) where
+  read := do
+    let xs ← (List.range n).mapM fun _ => (Codec.read : Reader α)
+    if h : xs.length = n then return ⟨xs, h⟩ else failure
+  write out a := a.items.flatMap (write out)
+
 instance [Codec α] [Slots α] [Fields α] : Codec (Ref α) where
   read := do
     let i ← nextWord

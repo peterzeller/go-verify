@@ -99,13 +99,17 @@ func checkType(t types.Type) {
 		return
 	}
 	switch x := guard.Underlying(t).(type) {
-	case *types.Pointer:
+	case *types.Array:
 		checkType(x.Elem())
 	case *types.Slice:
-		checkType(x.Elem())
+		if !ir.Endless(x.Elem()) {
+			checkType(x.Elem())
+		}
 	case *types.Map:
 		checkType(x.Key())
-		checkType(x.Elem())
+		if !ir.Endless(x.Elem()) {
+			checkType(x.Elem())
+		}
 	case *types.Struct:
 		for i := 0; i < x.NumFields(); i++ {
 			checkType(x.Field(i).Type())
@@ -203,7 +207,12 @@ func (m memoryPrinter) memCommand(p *ir.Program, links Links, e ir.Cmd) term {
 		return m.memMake(x, next(x.Next))
 	case ir.Append:
 		s, v := atom("«$appended»"), atom("«$element»")
-		cmd := app("appendCmd", nat(x.Layout), nat(x.Limit), zeroValue(x.Element.Type), s, v, lambda(m.local(x.ID), next(x.Next)))
+		rest := lambda(m.local(x.ID), next(x.Next))
+		if ir.Endless(x.Element.Type) {
+			longer := atom("«$longer»")
+			rest = lambda(longer, app("Cmd.bind", inBody(pure(app("Slice.as", atom("Unit"), longer))), rest))
+		}
+		cmd := app("appendCmd", nat(x.Layout), nat(x.Limit), zeroValue(x.Element.Type), named(x.Slice.Type, s), v, rest)
 		return app("Cmd.bind", m.at(x.Slice), lambda(s, app("Cmd.bind", m.at(x.Element), lambda(v, cmd))))
 	case ir.Call:
 		rest := lambda(m.local(x.Result), next(x.Next))
@@ -255,7 +264,7 @@ func (m memoryPrinter) memMake(x ir.Make, next term) term {
 	checkValue(x.Length)
 	checkValue(x.Capacity)
 	a, b, id := atom("«$x»"), atom("«$y»"), atom("«$obj»")
-	slice := app("freshSlice", dataType(elem), id, nat(x.Limit), asInt(a, x.Length.Type), asInt(b, x.Capacity.Type))
+	slice := app("freshSlice", elementType(elem), id, nat(x.Limit), asInt(a, x.Length.Type), asInt(b, x.Capacity.Type))
 	fresh := bindValue(m.value(x.Length), a, bindValue(m.value(x.Capacity), b, slice))
 	return app("Cmd.alloc", app("fun world _ =>", app("zeros", dataType(elem), zeroValue(elem), atom("world"))),
 		lambda(id, app("Cmd.bind", inBody(fresh), lambda(m.local(x.ID), next))))
@@ -276,7 +285,7 @@ func (m memoryPrinter) memNew(x ir.New, next term) term {
 	for i := len(slots) - 1; i >= 0; i-- {
 		cells = app("List.cons", app("Mem.enc", slots[i]), cells)
 	}
-	ptr := app("Ref.new", dataType(x.Value.Type), id)
+	ptr := app("Ref.new", targetType(x.Value.Type), id)
 	return app("Cmd.bind", m.at(x.Value), lambda(v,
 		app("Cmd.alloc", app("fun world _ =>", app("cells", cells, atom("world"))), lambda(id,
 			app("Cmd.bind", inBody(pure(ptr)), lambda(m.local(x.ID), next))))))
@@ -302,7 +311,7 @@ func (m memoryPrinter) memStore(x ir.Store) term {
 		checkValue(key)
 		loc = app("Dict.slot", a)
 		value = bindValue(root, a, bindValue(m.value(key), b, bindValue(m.value(x.Value), c,
-			pure(app("Dict.update", atom("world"), a, b, c)))))
+			pure(app("Dict.update", atom("world"), named(x.Root.Type, a), b, c)))))
 	default:
 		unsupported("this store")
 	}

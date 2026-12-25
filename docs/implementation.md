@@ -74,6 +74,7 @@ Start with [Memory.lean](../lean/Memory.lean) in namespace `GV.Mem`. These defin
 | `World` | The state of the heap: the value and the share at each location, and the next free object identity |
 | `Expr α`, `eval`, `safe`, `claim` | Expressions of type `α`, their values and when evaluation is allowed. A boolean claim must be safe and evaluate to true. |
 | `Ref`, `Slice`, `Dict` | Typed references. A slice has an object identity, an offset, a length and a capacity. |
+| `Arr n α`, `Iface` | Values without references of their own. An array is a list with a proof of its length. An interface is empty or holds the name of the dynamic type and the encoded value. |
 | `Access` | What an assertion asks for: locations to read, locations to write, and whether its parts are separate |
 | `Contract A B` | Permissions, precondition and postcondition of a function |
 | `Cmd σ R`, `Runs` | Commands over the variables `σ`, and how they run step by step |
@@ -106,6 +107,8 @@ Take any valid world `w` that has exactly the permissions the contract asks for,
 ### How do overlapping views see a write?
 
 There is one heap. A slice variable only holds an identity, an offset, a length and a capacity. A store changes the heap at `offset + i`, so every view of that location sees it. No rule about aliases is needed.
+
+The element type of a `Ref`, `Slice` or `Dict` is only a label. A Lean type can't contain itself, so the printer leaves the label out where a Go type refers to itself. The pointer in `type List struct { Tail *List }` is a `Ref Unit`, and the slice in `type Menu struct { Items []Menu }` a `Slice Unit`. Each access names the type that it reads, through `loadField` or `Slice.as`. Functions, channels and unsafe pointers are also `Ref Unit`. The program can compare them, but no operation reads through them.
 
 ### What changes when a slice grows?
 

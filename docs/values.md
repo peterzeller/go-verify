@@ -39,13 +39,15 @@ func Move(p *Point, delta int32) {
 }
 ```
 
-Use named structs declared in the package or [explicitly imported types](external.md#binding-and-scope). Go bodies support keyed and positional literals, field selection and assignment to nested value fields of a local struct, slice element or borrowed pointer. Structs without shared references support fieldwise `==` and `!=`.
+Use named structs declared in the package or [explicitly imported types](external.md#binding-and-scope). Go bodies support keyed and positional literals, field selection and assignment to nested value fields of a local struct, slice element or borrowed pointer. Structs support fieldwise `==` and `!=` if Go can compare them without looking at interfaces, errors or blank fields.
 
-Finite structs can also contain slices, maps and pointers to structs. A [method or function](methods.md) can read these through separate borrow paths such as `borrows read(c.Tokens)`. Full receiver permission allows writing its own value fields. The nested reference fields and their targets stay read-only. Embedded and blank fields, recursive data are unsupported.
+Structs can also contain slices, maps, pointers, [arrays](#arrays), [interfaces](#interfaces) and [handles](#functions-channels-and-unsafe-pointers). A [method or function](methods.md) can read these through separate borrow paths such as `borrows read(c.Tokens)`. Full receiver permission allows writing its own value fields. The nested reference fields and their targets stay read-only. An embedded field can be selected by its type name, and `n.ID` can select a field of an embedded struct or of the target of an embedded pointer. Calls of promoted methods are unsupported.
+
+A struct can refer to its own type through a pointer, as in `type List struct { Head int; Tail *List }`. A function can follow a fixed number of links, and its contract asks for permission for each object it visits. Contracts can't yet describe a whole list or tree, because that takes a recursive definition. The same holds for recursion through a slice or map, as in `type Menu struct { Items []Menu }`.
 
 ## Pointers
 
-A pointer can refer to a struct, a scalar or another pointer. Go bodies support `*p`, `&x` for a local variable or parameter, `&T{...}`, `new(T)`, comparison of pointers, and stores such as `*p = v` and `p.X++`. The [pointer examples](../examples/pointers/example.go) combine them.
+A pointer can refer to a value of any supported type, such as a struct, a scalar, an array, a slice or another pointer. Go bodies support `*p`, `&x` for a local variable or parameter, `&T{...}`, `new(T)`, comparison of pointers, and stores such as `*p = v` and `p.X++`. The [pointer examples](../examples/pointers/example.go) combine them.
 
 ```go
 func Swap(p, q *int) {
@@ -76,7 +78,8 @@ func Swap(p *int, q *int) {
 These cases of pointers are rejected with an explanation.
 
 - The address of a field, a slice element or a `for` loop variable
-- Pointers to slices, maps and arrays, and new objects without fields
+- New objects without fields
+- `range` over a pointer to an array
 
 ## Slices
 
@@ -132,12 +135,12 @@ A view can also be passed to a helper. `Encode(dst[9:13], id[4:6])` lends exactl
 
 ## Local byte arrays and strings
 
-A single uninitialized declaration such as `var buf [36]byte` creates a
-fresh zero-filled buffer. Take a slice (`buf[:]` or `buf[lo:hi]`) to lend it
+If a function slices the local array of a declaration such as `var buf [36]byte`,
+the declaration creates a fresh zero-filled buffer. The elements can have any supported type. Take a slice (`buf[:]` or `buf[lo:hi]`) to lend it
 to a helper, read it as a string or return it. The model uses the same
-allocation guard as `make` and supports up to 1 GiB. Whole-array copies,
-array parameters and results, array literals and other element types
-remain unsupported.
+allocation guard as `make` and supports up to 1 GiB. The function can't also copy such
+an array, take its address or initialize it with a literal. An array that isn't
+sliced is [a plain value](#arrays).
 
 In a Go body or a contract, `string(xs)` copies the visible bytes of a
 byte slice, including NULs and invalid UTF-8. It requires a positive share
@@ -207,11 +210,11 @@ func Push(xs []int, x int) []int {
 The proof must work for any modeled growth policy. Avoid relying on doubling or an exact capacity after reallocation. The [worked examples](../examples/allocation/buffer.go) also show how to update a local buffer with `buf[i] = x` and `buf = append(buf, x)`. In [Collect](../examples/allocation/buffer.goverify) the invariant ties the buffer length to `completed` and each written position to the same input position. The buffer starts with no spare capacity, so preservation has to cover both reuse and repeated reallocation. The range rule proves termination.
 
 - `make` and a single-element `append` can stand wherever an expression can, except in the right operand of `&&` or `||` and in loop conditions.
-- Elements can be nonzero-sized basic values or structs without references. Zero-sized elements, slice literals, and appending several elements at once are unsupported.
+- Elements can have any supported type of nonzero size. Zero-sized elements, slice literals, and appending several elements at once are unsupported.
 
 ## Maps
 
-Keys can be booleans, integers or strings. Values can be basic values or value structs. Use `m[k]` for lookup, `v, ok := m[k]` in Go for a presence test, and `k in m` in a contract. A missing key yields the value type's zero value, including on a nil map. `len(m)` reads the current map and requires read access unless the map is nil. In a postcondition, `old(len(m))` uses the entry map. Writes require a non-nil map and full permission.
+Keys can be booleans, integers, strings, pointers, channels, and arrays and structs of these. Keys with floating-point parts or interfaces are unsupported. Values can have any supported type. Use `m[k]` for lookup, `v, ok := m[k]` in Go for a presence test, and `k in m` in a contract. A missing key yields the value type's zero value, including on a nil map. `len(m)` reads the current map and requires read access unless the map is nil. In a postcondition, `old(len(m))` uses the entry map. Writes require a non-nil map and full permission.
 
 `Label` distinguishes a missing key from a present empty string. `Put` proves both membership and the stored value after assignment. `Count` verifies `m[key]++`, including the first increment for an absent key.
 
@@ -251,7 +254,40 @@ Proofs rely on the interpretation of Lean's opaque float primitives and assume r
 
 ### Error results
 
-A function can return the predeclared `error` type, including as one component of a result tuple. A return can supply `nil`, a package-local named integer implementing `error`, or a package variable of type `error` named in an explicit `assumes` clause. Contracts can compare an error result with `nil` using `==` or `!=`. A boxed zero integer is non-nil. The model records the type name and integer bit pattern, or the name of the assumed sentinel. The sentinel must remain stable, non-nil, comparable and distinct from other modeled errors. Compare with `err == ErrLength` for a sentinel and `err == InvalidByteError(c)` for an [exact payload](goverify.md#equality). The CLI reports this assumption even when the proof checks. General interface inputs, dynamic dispatch, typed nil pointers, type assertions and comparisons between two errors remain unsupported. The native test worker supports nil checks. The generic `--differential` worker cannot serialize error results. The hex case study compares the generated programs with Go directly, including error payloads.
+A value of the predeclared `error` type can be a parameter, a result, a variable, a field or an element. A program can use `nil`, a package-local named integer implementing `error`, or a package variable of type `error` named in an explicit `assumes` clause wherever an `error` is expected. Contracts can compare an error with `nil` using `==` or `!=`. A boxed zero integer is non-nil. The model records the type name and integer bit pattern, or the name of the assumed sentinel. The sentinel must remain stable, non-nil, comparable and distinct from other modeled errors. Compare with `err == ErrLength` for a sentinel and `err == InvalidByteError(c)` for an [exact payload](goverify.md#equality). The CLI reports this assumption even when the proof checks. Other dynamic types, calls of `Error`, type assertions on an `error`, conversions between `error` and another interface, and comparisons between two errors remain unsupported. The native test worker supports nil checks. The generic `--differential` worker cannot serialize errors. The hex case study compares the generated programs with Go directly, including error payloads.
+
+## Arrays
+
+The [array examples](../examples/types/arrays.go) use arrays as values. `b := a`, a parameter and a result are copies. `SetCopy` changes its own copy and leaves the caller's array alone. Elements can be read and assigned, also through fields and nested arrays such as `g.Rows[1][0]`. Array literals can use `[...]` and constant indices. `==`, `len` and `range` work as in Go. A range loop reads the array that existed when the loop started. An index must be in bounds even if its result is discarded.
+
+```text
+func SetCell(g *Grid, i int, x int) {
+    requires g != nil && 0 <= i && i < 4
+    borrows write(g)
+    ensures g.Cells[i] == x
+    ensures forall j in 0..4 { j != i implies g.Cells[j] == old(g.Cells[j]) }
+}
+```
+
+An array occupies one location of the heap, so `write(&g.Cells)` covers the whole array. There is no permission for a single element. A local array that the function slices is stored as [a slice's memory](#local-byte-arrays-and-strings) instead. Slicing any other array, or copying one that is also sliced, is unsupported.
+
+## Interfaces
+
+The [interface examples](../examples/types/interfaces.go) store values in `any` or another interface. The model records the dynamic type and the value. The conversion can be explicit or happen in an assignment, a call, a return or a literal.
+
+| Go | Meaning |
+| --- | --- |
+| `v == nil` | Whether `v` holds no value. An interface that holds a nil pointer is not nil. |
+| `v.(T)` for a concrete type `T` | Must be proved to succeed, like an index in bounds. |
+| `x, ok := v.(T)` | Always safe. If the dynamic type differs, `ok` is false and `x` is the zero value. |
+
+A contract can also state `v == x` for a value `x` of a concrete type. This is true if `v` has the type of `x` and the same value.
+
+A dynamic type must be a predeclared type, a non-generic type declared at package level, or a pointer, slice, array or map built from these. In Go code an interface can only be compared with `nil`. Method calls through an interface, type switches and assertions to another interface are unsupported.
+
+## Functions, channels and unsafe pointers
+
+A function value, a channel or an `unsafe.Pointer` is an opaque handle. A program can pass it on, store it and compare it with `nil`. It can also compare two channels or two unsafe pointers. `Configure` in the [reference examples](../examples/types/references.go) does this for a struct with all three kinds of field. Calling a function value, function literals, using a function as a value, creating a channel, sending, receiving and unsafe conversions are unsupported.
 
 ## Multiple assignment
 

@@ -37,6 +37,9 @@ func (a *Adapter) Build(tmp, dir, pkg, name string, files []string) (*exec.Cmd, 
 	if err != nil {
 		return nil, err
 	}
+	if root, err = outsideCache(tmp, root); err != nil {
+		return nil, err
+	}
 	overlay := map[string]string{}
 	add := func(filename string, src *ast.File, fs *token.FileSet) error {
 		src.Name = id(pkg)
@@ -119,6 +122,28 @@ func (a *Adapter) Build(tmp, dir, pkg, name string, files []string) (*exec.Cmd, 
 	cmd := exec.Command(bin, "-test.run=^TestGoVerifyProperties$", "-test.timeout=0")
 	cmd.Dir = root
 	return cmd, nil
+}
+
+// outsideCache copies a module from Go's module cache, because the go command
+// refuses an overlay there. It returns the directory of the package to build.
+func outsideCache(tmp, dir string) (string, error) {
+	cmd := exec.Command("go", "env", "GOMODCACHE", "GOMOD")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("go env: %w", err)
+	}
+	cache, mod, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
+	module := filepath.Dir(mod)
+	if in, err := filepath.Rel(cache, module); err != nil || !filepath.IsLocal(in) {
+		return dir, nil
+	}
+	pkg, err := filepath.Rel(module, dir)
+	if err != nil {
+		return "", err
+	}
+	root := filepath.Join(tmp, "module")
+	return filepath.Join(root, pkg), os.CopyFS(root, os.DirFS(module))
 }
 
 // A persistent process amortizes compilation across cases and shrinking.

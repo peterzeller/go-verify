@@ -98,6 +98,7 @@ func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 	// One Lean process runs every example's model.
 	var cases []lean.RunCase
 	index := map[string]int{}
+	nativeOnly := map[string]bool{} // the workers can't exchange an input or result
 	for _, proof := range proofs {
 		pkg := filepath.Dir(filepath.Dir(proof))
 		name := strings.TrimSuffix(filepath.Base(proof), ".lean")
@@ -105,6 +106,10 @@ func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 			continue
 		}
 		src := load(pkg, "")
+		if unserializedIn(src.bind(name).sig) != nil {
+			nativeOnly[proof] = true
+			continue
+		}
 		a := src.translate(name)
 		index[proof] = len(cases)
 		cases = append(cases, lean.RunCase{Program: a.program, Links: src.linkHelpers(a, map[string]bool{})})
@@ -121,7 +126,7 @@ func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 			if filepath.Base(pkg) == "pointers" && name == "Count" {
 				t.Skip("generated bounds exceed the time limit, see testPointerWorkers")
 			}
-			compare := true
+			compare := !nativeOnly[proof]
 			var model modelWorker
 			if i, ok := index[proof]; ok {
 				model = pool.worker(i)
@@ -148,10 +153,13 @@ func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 					t.Fatalf("case %s: %+v", c, o)
 				}
 				// Lean can't evaluate sets, multisets and dicts, only Go can.
-				if o.incomplete != "" && len(tr.adapter.Skipped) == 0 && ir.Executable(cases[index[proof]].Program.Contract.Post) {
+				if !nativeOnly[proof] && o.incomplete != "" && len(tr.adapter.Skipped) == 0 && ir.Executable(cases[index[proof]].Program.Contract.Post) {
 					t.Fatalf("case %s: %s", c, o.incomplete)
 				}
 				admitted++
+			}
+			if t := generator.NilOnly(); admitted == 0 && t != nil {
+				return // the contract asks for a value that no input has
 			}
 			if admitted == 0 {
 				t.Fatal("no admitted cases")

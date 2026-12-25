@@ -2,6 +2,7 @@ package main
 
 import (
 	"go/token"
+	"go/types"
 	"os"
 	"slices"
 	"strconv"
@@ -326,13 +327,28 @@ func (p *parser) expression(minPrec int) *expr {
 // A typeRef with a contents name has a member type. For a dict that is
 // the key.
 type typeRef struct {
-	pointer   bool
-	name      string
-	qualifier string
-	key, elem *typeRef
-	function  bool
-	params    []*typeRef // of a function
+	kind            refKind
+	name            string
+	qualifier       string
+	key, elem       *typeRef
+	length          string        // of an array, a literal or a constant
+	dir             types.ChanDir // of a channel
+	params, results []*typeRef    // of a function
 }
+
+type refKind int
+
+const (
+	namedRef refKind = iota // also a contents type
+	pointerRef
+	sliceRef
+	arrayRef
+	mapRef
+	chanRef
+	functionRef
+	interfaceRef // interface{}
+	structRef    // struct{}
+)
 
 func (p *parser) contentsRef(name string) *typeRef {
 	p.want("[")
@@ -348,20 +364,27 @@ func (p *parser) typeRef() *typeRef {
 	guard.Depth()
 	switch {
 	case p.eat("*"):
-		return &typeRef{pointer: true, elem: p.typeRef()}
+		return &typeRef{kind: pointerRef, elem: p.typeRef()}
 	case p.eat("["):
+		if p.eat("]") {
+			return &typeRef{kind: sliceRef, elem: p.typeRef()}
+		}
+		length := p.pop()
+		if length.tok != token.INT && length.tok != token.IDENT {
+			fail(invalid, length.pos, "expected an array length, got %s", length.text)
+		}
 		p.want("]")
-		return &typeRef{elem: p.typeRef()}
+		return &typeRef{kind: arrayRef, length: length.text, elem: p.typeRef()}
 	case p.eat("map"):
 		p.want("[")
 		key := p.typeRef()
 		p.want("]")
-		return &typeRef{key: key, elem: p.typeRef()}
+		return &typeRef{kind: mapRef, key: key, elem: p.typeRef()}
 	case p.cur().text == "pred" && p.at+1 < len(p.toks) && p.toks[p.at+1].text == "(":
 		fail(invalid, p.cur().pos, "pred(T) was replaced by func(T) bool")
 		return nil
 	case p.eat("func"):
-		ref := &typeRef{function: true}
+		ref := &typeRef{kind: functionRef}
 		p.want("(")
 		for !p.eat(")") {
 			ref.params = append(ref.params, p.typeRef())
@@ -369,8 +392,33 @@ func (p *parser) typeRef() *typeRef {
 				p.want(",")
 			}
 		}
+		switch next := p.cur(); {
+		case p.eat("("):
+			for !p.eat(")") {
+				ref.results = append(ref.results, p.typeRef())
+				if p.cur().text != ")" {
+					p.want(",")
+				}
+			}
+		case next.tok == token.IDENT || slices.Contains([]string{"*", "[", "map", "func", "chan", "<-", "interface", "struct"}, next.text):
+			ref.results = []*typeRef{p.typeRef()}
+		}
+		return ref
+	case p.eat("<-"):
+		p.want("chan")
+		return &typeRef{kind: chanRef, dir: types.RecvOnly, elem: p.typeRef()}
+	case p.eat("chan"):
+		ref := &typeRef{kind: chanRef, dir: types.SendRecv}
+		if p.eat("<-") {
+			ref.dir = types.SendOnly
+		}
 		ref.elem = p.typeRef()
 		return ref
+	case p.cur().text == "interface" || p.cur().text == "struct":
+		kind := map[string]refKind{"interface": interfaceRef, "struct": structRef}[p.pop().text]
+		p.want("{")
+		p.want("}")
+		return &typeRef{kind: kind}
 	default:
 		ref := &typeRef{name: p.name().text}
 		if _, ok := ir.ContentsKindOf(ref.name); ok && p.cur().text == "[" {
@@ -506,7 +554,7 @@ func parseContracts(path string, data []byte) *specFile {
 		}
 		if len(recv) == 1 {
 			base := guard.Ptr(recv[0].ref)
-			if base.pointer {
+			if base.kind == pointerRef {
 				base = guard.Ptr(base.elem)
 			}
 			if base.name == "" {

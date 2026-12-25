@@ -34,7 +34,7 @@ func logicalType(t types.Type) (term, bool) {
 			return app("DictOf", member, dataType(c.Elem)), true
 		}
 	}
-	if sig, ok := t.(*types.Signature); ok {
+	if sig, ok := ir.IsLogicalFunction(t); ok {
 		return functionType(sig, app("Expr", dataType(sig.Results().At(0).Type()))), true
 	}
 	return term{}, false
@@ -224,7 +224,7 @@ func (p valuePrinter) invoke(x ir.Invoke) term {
 }
 
 func isFunction(t types.Type) bool {
-	_, ok := t.(*types.Signature)
+	_, ok := ir.IsLogicalFunction(t)
 	return ok
 }
 
@@ -238,7 +238,7 @@ func anyFunction(fn term, t types.Type, args []term) term {
 }
 
 func isPredicate(t types.Type) bool {
-	sig, ok := t.(*types.Signature)
+	sig, ok := ir.IsLogicalFunction(t)
 	if !ok {
 		return false
 	}
@@ -252,7 +252,10 @@ func isPredicate(t types.Type) bool {
 
 // function prints a function as a Lean function to an expression.
 func (p valuePrinter) function(v ir.Value) term {
-	sig := guard.As[*types.Signature](v.Type)
+	sig, ok := ir.IsLogicalFunction(v.Type)
+	if !ok {
+		guard.Reject("expected a contract function")
+	}
 	ids := make([]term, sig.Params().Len())
 	for i := range ids {
 		ids[i] = atom(fmt.Sprintf("«$a%d»", i))
@@ -306,9 +309,9 @@ func (p valuePrinter) quantifier(x ir.Quantifier) term {
 		}
 		return bindValue(p.value(*lo), a, bindValue(p.value(*hi), b, out))
 	case d.X == nil:
-		if sig, ok := d.Type.(*types.Signature); ok {
+		if sig, ok := ir.IsLogicalFunction(d.Type); ok {
 			result := atom("Prop")
-			if !isPredicate(sig) {
+			if !isPredicate(d.Type) {
 				result = dataType(sig.Results().At(0).Type())
 			}
 			return app("every", all, functionType(sig, result), body)
@@ -327,13 +330,15 @@ func (p valuePrinter) quantifier(x ir.Quantifier) term {
 		if d.Count != nil {
 			n = asInt(b, d.Count.Type)
 		}
-		out := app("elements", p.world(), all, a, n, body)
+		out := app("elements", p.world(), all, named(d.X.Type, a), n, body)
 		if d.Count != nil {
 			out = bindValue(p.value(*d.Count), b, out)
 		}
 		return bindValue(p.value(*d.X), a, out)
 	case *types.Map:
-		return bindValue(p.value(*d.X), a, bindValue(app("dictContents", p.world(), a), b, app("members", all, b, body)))
+		return bindValue(p.value(*d.X), a, bindValue(app("dictContents", p.world(), named(d.X.Type, a)), b, app("members", all, b, body)))
+	case *types.Array:
+		return bindValue(p.value(*d.X), a, app("items", all, zeroValue(d.Type), app("Arr.items", a), body))
 	default:
 		return bindValue(p.value(*d.X), a, app("items", all, zeroValue(d.Type), a, body))
 	}
@@ -430,9 +435,11 @@ func (p valuePrinter) contentsFrom(t types.Type, x ir.ContentsFrom) term {
 	if _, ok := ir.ContentsOf(x.X.Type); !ok {
 		switch guard.Underlying(x.X.Type).(type) {
 		case *types.Slice:
-			source = app("GV.Mem.contents", p.world(), a)
+			source = app("GV.Mem.contents", p.world(), named(x.X.Type, a))
+		case *types.Array:
+			source = pure(app("Arr.items", a))
 		case *types.Map:
-			source = app("dictContents", p.world(), a)
+			source = app("dictContents", p.world(), named(x.X.Type, a))
 			convert = map[ir.ContentsKind]string{ir.Set: "DictOf.keys"}[kind]
 		}
 	}

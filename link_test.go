@@ -53,14 +53,17 @@ func TestLocalArrayRejections(t *testing.T) {
 	dir := t.TempDir()
 	write(filepath.Join(dir, "go.mod"), "module example.org/view\n\ngo 1.24.4\n")
 	write(filepath.Join(dir, "view.go"), `package view
-func Wrong() { var x [4]int; _ = x[:] }
+func Address() { var x [4]int; p := &x; _ = x[:]; _ = p }
 func Copy() { var a [4]byte; var b [4]byte; a=b; _=a[:] }
+func Read() { var a [4]byte; b := a; _=a[:]; _ = b }
+func Field(s struct{ x [4]int }) { _ = s.x[:] }
 `)
 	write(filepath.Join(dir, "view.goverify"), `package view
-func Wrong() {}
-func Copy() {}
 `)
 	s := load(dir, "")
-	expect(t, unsupported, "local byte array", func() { s.translate("Wrong") })
-	expect(t, unsupported, "unsupported value type [4]byte", func() { s.translate("Copy") })
+	s.safety = true
+	expect(t, unsupported, "a local array whose address isn't taken", func() { s.translate("Address") })
+	expect(t, unsupported, "a local array whose address isn't taken", func() { s.translate("Field") })
+	expect(t, unsupported, "copying a local array that is also sliced", func() { s.translate("Copy") })
+	expect(t, unsupported, "copying a local array that is also sliced", func() { s.translate("Read") })
 }

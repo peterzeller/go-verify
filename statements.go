@@ -29,7 +29,7 @@ func (v *valueBuilder) declare(name string, t types.Type, init ir.Value) ir.Var 
 // holds a pointer to the heap object of the variable.
 func (v *valueBuilder) declareObject(obj types.Object) {
 	name, t := obj.Name(), obj.Type()
-	if a, ok := t.Underlying().(*types.Array); ok {
+	if a, ok := t.Underlying().(*types.Array); ok && v.views[obj] {
 		t = types.NewSlice(a.Elem())
 	}
 	if v.boxed[obj] {
@@ -236,20 +236,21 @@ func (v *valueBuilder) declaration(x *ast.DeclStmt) ir.Cmd {
 			continue
 		}
 		obj := v.declared(name)
-		if a, ok := obj.Type().Underlying().(*types.Array); ok && !v.boxed[obj] {
-			cmds = append(cmds, v.byteArray(x, obj, a))
+		if a, ok := obj.Type().Underlying().(*types.Array); ok && v.views[obj] {
+			cmds = append(cmds, v.slicedArray(x, obj, a))
 			continue
 		}
-		checkResultType(obj.Type(), v.position(name))
+		checkDataType(obj.Type(), v.position(name))
 		cmds = append(cmds, v.assign([]ast.Expr{name}, nil))
 	}
 	return block(cmds)
 }
 
-// byteArray declares a local array that is only used by slicing it.
-func (v *valueBuilder) byteArray(at ast.Node, obj *types.Var, a *types.Array) ir.Cmd {
-	if !types.Identical(a.Elem(), guard.Predeclared(types.Uint8)) || a.Len() > 1<<30 {
-		v.reject(at, "expected a local byte array of at most 1 GiB")
+// slicedArray declares a local array whose elements live in memory.
+func (v *valueBuilder) slicedArray(at ast.Node, obj *types.Var, a *types.Array) ir.Cmd {
+	checkDataType(a.Elem(), v.position(at))
+	if a.Len() > int64(v.allocation(at, a.Elem()).Limit) {
+		v.reject(at, "expected a local array of at most 1 GiB")
 	}
 	v.declareObject(obj)
 	x := v.vars[obj]

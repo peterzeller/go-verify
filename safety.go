@@ -18,7 +18,7 @@ func (s *source) safetyContract(fn *ast.FuncDecl, sig *types.Signature) *declara
 		if p.Name() == "" || p.Name() == "_" {
 			continue
 		}
-		checkDataType(p.Type(), d.name.pos, true)
+		checkDataType(p.Type(), d.name.pos)
 	}
 	return d
 }

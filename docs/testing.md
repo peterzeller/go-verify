@@ -6,7 +6,7 @@ Run `go-verify test` while editing the [contract](goverify.md). It generates arg
 
 ## Quick start
 
-Build with Go 1.24.4 on a 64-bit host. The worker runs natively and uses the same 64-bit `int`, `uint` and `uintptr` semantics as Lean. The default tests need no emulator, Lean installation, generated files or written proof.
+Build with Go 1.26 or later on a 64-bit host. The worker runs natively and uses the same 64-bit `int`, `uint` and `uintptr` semantics as Lean. The default tests need no emulator, Lean installation, generated files or written proof.
 
 ```sh
 go build -o go-verify .
@@ -70,10 +70,11 @@ Go returned `0`. The tester kept the input and final state fixed and tried other
 - After the preconditions hold, Go evaluates each declared region. Out-of-bounds regions are reported as unsafe preconditions. Only admitted cases enter the function. A panic or a changed shared location outside the write regions is a finding. For a slice, this check includes spare capacity. The tester checks postconditions against the return value and the final writable argument. It retains a separate entry snapshot for `old`. Tests observe final contents and cannot detect a write that was undone.
 - Finite `forall` and `exists` visit every position for definedness, even after finding a witness. Definitions run as Go functions. A clause that quantifies over a type, such as `forall P func(T) bool` or `forall x integer`, is reported as untested. The Lean comparison also skips clauses with sets, multisets or dicts, which only the native tests cover. Such a precondition blocks execution. An untestable postcondition still lets the worker check independent clauses.
 - The per-case deadline is `--timeout 2s` by default for each worker. Compilation and Lean startup are separate. A timeout cannot establish divergence. The process is reused for a batch, so avoid package state that changes across calls.
+- Interface, error, function, channel and `unsafe.Pointer` inputs are always nil. The command prints a note about this. A contract that requires another value is inconclusive. `--differential` rejects functions whose inputs or results have these types or are recursive.
 
 ## Replay data
 
-Use a JSON object with exactly the parameter names. Use JSON numbers for integers and finite floats, booleans for Go booleans, and a two-element array for a complex value. Use strings or arrays of byte values for Go strings. Structs use Go field names, including unexported fields declared in the tested package. Omitted fields receive their zero values. For [methods](methods.md), include the receiver under its declared name. Use an object for a non-nil pointer to a struct, or `null` for a nil pointer, slice or map. Maps are JSON objects whose keys use the string, decimal integer or boolean spelling of their Go keys. Each shared input has an independent allocation.
+Use a JSON object with exactly the parameter names. Use JSON numbers for integers and finite floats, booleans for Go booleans, and a two-element array for a complex value. Use strings or arrays of byte values for Go strings. Structs use Go field names, including unexported fields declared in the tested package. Omitted fields receive their zero values. For [methods](methods.md), include the receiver under its declared name. Use an object for a non-nil pointer to a struct, or `null` for a nil pointer, slice or map. Arrays are JSON arrays with exactly the declared length. Maps are JSON objects whose keys use the string, decimal integer or boolean spelling of their Go keys. For an array or struct key, use its JSON text as the string. Interfaces, errors, functions, channels and unsafe pointers can only be `null`. Each shared input has an independent allocation.
 
 For a pointer, give the value of the object it points to, as in `{"p":5}` for `p *int`, or `null`. The generated objects are always distinct, so a passing run says nothing about calls with two equal pointers. Only one parameter can be written as a whole. `Swap` in the [pointer examples](../examples/pointers/example.go) has two and is reported as unsupported.
 

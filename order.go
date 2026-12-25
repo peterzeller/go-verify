@@ -5,8 +5,6 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
-
-	"github.com/peterzeller/go-verify/internal/ir"
 )
 
 // Go runs the calls of a statement from left to right. It leaves open
@@ -53,6 +51,8 @@ func operandsOf(x ast.Expr) (operands []ast.Expr, ordered bool) {
 		return []ast.Expr{x.X}, true
 	case *ast.SelectorExpr:
 		return []ast.Expr{x.X}, true
+	case *ast.TypeAssertExpr:
+		return []ast.Expr{x.X}, true
 	case *ast.BinaryExpr:
 		return []ast.Expr{x.X, x.Y}, x.Op == token.LAND || x.Op == token.LOR
 	case *ast.IndexExpr:
@@ -85,10 +85,13 @@ func (v *valueBuilder) targetOperands(x ast.Expr) []ast.Expr {
 	case *ast.IndexExpr:
 		return []ast.Expr{x.X, x.Index}
 	case *ast.SelectorExpr:
-		if ir.IsPointer(v.info.TypeOf(x.X)) {
+		switch lastPointer(v.info.TypeOf(x.X), v.fieldPath(x)) {
+		case -1:
+			return v.targetOperands(x.X)
+		case 0:
 			return []ast.Expr{x.X}
 		}
-		return v.targetOperands(x.X)
+		return []ast.Expr{x} // reads an embedded pointer
 	}
 	return nil
 }
@@ -104,7 +107,7 @@ func (v *valueBuilder) effects(x ast.Expr) (reads, writes bool) {
 				reads = true
 			}
 		case *ast.SelectorExpr:
-			if sel := v.info.Selections[n]; sel != nil && sel.Kind() == types.FieldVal && ir.IsPointer(v.info.TypeOf(n.X)) {
+			if sel := v.info.Selections[n]; sel != nil && sel.Kind() == types.FieldVal && lastPointer(v.info.TypeOf(n.X), sel.Index()) >= 0 {
 				reads = true
 			}
 		case *ast.Ident:
@@ -116,7 +119,9 @@ func (v *valueBuilder) effects(x ast.Expr) (reads, writes bool) {
 				addressed[ast.Unparen(n.X)] = true
 			}
 		case *ast.IndexExpr:
-			if v.info.Types[n.Index].IsValue() && basicInfo(v.info.TypeOf(n.X))&types.IsString == 0 {
+			// An array that isn't sliced is a value like a string.
+			value := basicInfo(v.info.TypeOf(n.X))&types.IsString != 0 || isArray(v.info.TypeOf(n.X)) && !v.isView(n.X)
+			if v.info.Types[n.Index].IsValue() && !value {
 				reads = true
 			}
 		case *ast.CallExpr:

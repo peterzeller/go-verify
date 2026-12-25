@@ -19,7 +19,7 @@ func hexFixture(t *testing.T) string {
 	source := contents(t, filepath.Join(runtime.GOROOT(), "src/encoding/hex/hex.go"))
 	const reviewed = "b3344957ddc5d4090972f94b552a5a7a5bdfb8174a189df033adb0ede97002ba"
 	if fmt.Sprintf("%x", sha256.Sum256([]byte(source))) != reviewed {
-		t.Fatal("encoding/hex differs from Go 1.24.4; review the model before updating the source pin")
+		t.Fatal("encoding/hex differs from the reviewed source of Go 1.24.4 to 1.26; run with GOTOOLCHAIN=go1.26.0, or review the model before updating the source pin")
 	}
 	root := t.TempDir()
 	write(filepath.Join(root, "go.mod"), "module test.local/hex\n\ngo 1.24.4\n")

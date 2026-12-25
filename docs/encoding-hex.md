@@ -2,7 +2,7 @@
 
 Start with [**hex.goverify**](../testdata/hex/hex.goverify), which contains the complete contracts of `Encode` and `Decode`. The definitions `lower` and `digit` define the ASCII conversions. The others describe the output bytes, valid input and the first error.
 
-Run the [case study](../hex_test.go) at the repository root with Go 1.24.4 and Lean 4.24.0 on PATH.
+Run the [case study](../hex_test.go) at the repository root with Go 1.26.0 and Lean 4.24.0 on PATH. Go 1.24.4 to 1.26 ship the same `hex.go`. Go 1.27 rewrote the loop of `Decode`, so the contract and proof don't fit it. With a newer Go installed, set `GOTOOLCHAIN=go1.26.0`.
 
 ```sh
 go test -count=1 -timeout 30m -v -run '^TestHex' .

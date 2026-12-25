@@ -1,0 +1,49 @@
+package types
+
+func Third(a [4]int) int { ensures result == a[2] }
+
+func SetCopy(a [4]int, i int, x int) [4]int {
+    requires 0 <= i && i < len(a)
+    ensures result[i] == x
+    ensures forall j in 0..4 { j != i implies result[j] == a[j] }
+}
+
+func Days(leap bool) int {
+    ensures leap implies result == 33
+    ensures !leap implies result == 32
+}
+
+func SetCell(g *Grid, i int, x int) {
+    requires g != nil && 0 <= i && i < 4
+    borrows write(g)
+    ensures g.Cells[i] == x
+    ensures forall j in 0..4 { j != i implies g.Cells[j] == old(g.Cells[j]) }
+    ensures g.Rows[1][0] == 7 && g.Rows[0] == old(g.Rows[0])
+}
+
+func Bump(p *[4]int, i int) {
+    requires p != nil && 0 <= i && i < 4 && p[i] < 100
+    borrows write(p)
+    ensures p[i] == old(p[i]) + 1
+}
+
+func SameArray(a [4]int, b [4]int) bool {
+    ensures result implies a[3] == b[3]
+    ensures a == b implies result
+}
+
+func Sum(a [4]uint8) int {
+    ensures 0 <= result && result <= 1020
+    loop 1 {
+        invariant 0 <= n && n <= 255 * integer(completed)
+    }
+}
+
+func Scratch(x int) int { ensures result == x }
+
+func Fields(rows [][2]int, i int) int {
+    requires 0 <= i && i < len(rows)
+    borrows write(rows)
+    ensures result == 5
+    ensures rows[i][0] == old(rows[i][0])
+}

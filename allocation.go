@@ -25,14 +25,20 @@ func builtinCall(info *types.Info, x ast.Expr) (*ast.CallExpr, string) {
 // the element layout independently of the machine running the verifier.
 func scanned(t types.Type) bool {
 	guard.Depth()
-	if record, ok := t.Underlying().(*types.Struct); ok {
-		for f := range record.Fields() {
+	switch u := t.Underlying().(type) {
+	case *types.Struct:
+		for f := range u.Fields() {
 			if scanned(f.Type()) {
 				return true
 			}
 		}
+		return false
+	case *types.Array:
+		return u.Len() > 0 && scanned(u.Elem())
+	case *types.Basic:
+		return u.Info()&types.IsString != 0 || u.Kind() == types.UnsafePointer
 	}
-	return basicInfo(t)&types.IsString != 0
+	return true
 }
 
 func (v *valueBuilder) allocation(c ast.Node, elem types.Type) ir.Allocation {
@@ -61,7 +67,7 @@ func (v *valueBuilder) newSlice(c *ast.CallExpr, name string, seq *steps) ir.Val
 	if !ok {
 		v.reject(c, "only slice allocation is supported")
 	}
-	checkDataType(t, v.position(c), true)
+	checkDataType(t, v.position(c))
 	alloc := v.allocation(c, sl.Elem())
 	args := c.Args
 	id := v.fresh()
@@ -82,7 +88,7 @@ func (v *valueBuilder) newSlice(c *ast.CallExpr, name string, seq *steps) ir.Val
 	if len(args) != 2 || c.Ellipsis.IsValid() {
 		v.reject(c, "expected append(slice, element)")
 	}
-	slice, element := v.expression(args[0], seq), v.expression(args[1], seq)
+	slice, element := v.expression(args[0], seq), v.operand(args[1], sl.Elem(), seq)
 	element.Type = sl.Elem()
 	seq.add(func(rest ir.Cmd) ir.Cmd {
 		return ir.Append{Allocation: alloc, ID: id, Slice: slice, Element: element, Next: rest}

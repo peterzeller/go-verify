@@ -2,6 +2,7 @@ package main
 
 import (
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"slices"
@@ -167,11 +168,14 @@ func (v *valueBuilder) rangeLoop(x *ast.RangeStmt) ir.Cmd {
 	v.checkOrder(x.X)
 	var seq steps
 	src := v.expression(x.X, &seq)
+	body := guard.Ptr(x.Body)
+	if a, ok := guard.Underlying(src.Type).(*types.Array); ok {
+		return seq.then(v.arrayRange(x, spec, src, a))
+	}
 	sl, ok := guard.Underlying(src.Type).(*types.Slice)
 	if !ok {
-		v.reject(x, "expected a slice range")
+		v.reject(x, "expected a slice or array range")
 	}
-	body := guard.Ptr(x.Body)
 	r := ir.Range{ID: v.fresh(), X: src, Counter: v.declare("loop"+strconv.Itoa(v.ordinals[x])+"_index", nil, ir.Value{Node: ir.Zero{}})}
 	index := ir.Value{Type: guard.Predeclared(types.Int), Node: ir.Counter(r.Counter)}
 	logic := v.loopLogic(body)
@@ -179,14 +183,44 @@ func (v *valueBuilder) rangeLoop(x *ast.RangeStmt) ir.Cmd {
 	r.Invariant = logic.clauses(spec.invariants)
 	// Go evaluates the slice once and reads each element from memory.
 	element := ir.Value{Type: sl.Elem(), Node: ir.Access{X: ir.Value{Type: src.Type, Node: r.ID}, Index: index}}
-	var prefix []ir.Cmd
+	r.Body = v.loopBody(v.rangeVars(x, index, element), body)
+	return seq.then(r)
+}
+
+// rangeVars sets the variables of an iteration.
+func (v *valueBuilder) rangeVars(x *ast.RangeStmt, index, element ir.Value) []ir.Cmd {
+	var cmds []ir.Cmd
 	for i, value := range []ir.Value{index, element} {
 		name, ok := []ast.Expr{x.Key, x.Value}[i].(*ast.Ident)
 		if !ok || name.Name == "_" {
 			continue
 		}
-		prefix = append(prefix, v.store(v.target(name, nil), value))
+		cmds = append(cmds, v.store(v.target(name, nil), value))
 	}
-	r.Body = v.loopBody(prefix, body)
-	return seq.then(r)
+	return cmds
+}
+
+// arrayRange counts through a copy of the array, which Go takes at the start.
+// The bounds of the counter are part of the invariant.
+func (v *valueBuilder) arrayRange(x *ast.RangeStmt, spec *loopSpec, src ir.Value, a *types.Array) ir.Cmd {
+	integer := func(n ir.ValueNode) ir.Value { return ir.Value{Type: ir.Integer(), Node: n} }
+	constInt := func(n int64) ir.Value { return ir.Value{Type: intType(), Node: ir.Const{V: constant.MakeInt64(n)}} }
+	list := ir.Value{Type: src.Type, Node: v.fresh()}
+	counter := v.declare("loop"+strconv.Itoa(v.ordinals[x])+"_index", intType(), zero(intType()))
+	index, size := v.varValue(counter), constInt(a.Len())
+	logic := v.loopLogic(x.Body)
+	logic.names["completed"] = index
+	bounds := conjoin(boolNode(ir.Binary{Op: token.LEQ, X: constInt(0), Y: index}), boolNode(ir.Binary{Op: token.LEQ, X: index, Y: size}))
+	element := ir.Value{Type: a.Elem(), Node: ir.Access{X: list, Index: index}}
+	loop := ir.Loop{
+		Test:      boolNode(ir.Binary{Op: token.LSS, X: index, Y: size}),
+		Invariant: conjoin(bounds, logic.clauses(spec.invariants)),
+		Measure:   integer(ir.MathBinary{Op: token.SUB, X: integer(ir.Mathematical{X: size}), Y: integer(ir.Mathematical{X: index})}),
+		Body:      v.loopBody(v.rangeVars(x, index, element), x.Body),
+		Post:      ir.Assign{Var: counter, Value: ir.Value{Type: intType(), Node: ir.Binary{Op: token.ADD, X: index, Y: constInt(1)}}},
+	}
+	return ir.Block{List: []ir.Cmd{
+		ir.Assign{Var: counter, Value: zero(intType())},
+		ir.Bind{ID: list.Node.(ir.Local), RHS: src, Next: loop},
+	}}
 }

@@ -19,6 +19,7 @@ type valueBuilder struct {
 	vars  map[types.Object]ir.Var // the cell of a variable that is boxed
 	names map[string]bool         // of the program's variables
 	boxed map[types.Object]bool   // variables that live in a heap object
+	views map[types.Object]bool   // local arrays that the body slices
 	nils  map[ast.Expr]types.Type // the type that each nil operand takes
 	next  ir.Local
 	loops int // that enclose the current statement
@@ -46,16 +47,71 @@ func (v *valueBuilder) declared(name *ast.Ident) *types.Var {
 	return guard.Expect[types.Var](v.info.Defs[name])
 }
 
-func (v *expressionBuilder) fieldIndex(field *ast.SelectorExpr) int {
+// fieldPath lists the fields that a selector passes. A promoted field is
+// reached through the embedded ones.
+func (v *expressionBuilder) fieldPath(field *ast.SelectorExpr) []int {
 	sel := v.info.Selections[field]
 	if sel == nil || sel.Kind() != types.FieldVal {
-		v.reject(field, "expected direct struct field")
+		v.reject(field, "expected a struct field")
 	}
-	path := sel.Index()
-	if len(path) != 1 {
-		v.reject(field, "expected direct struct field")
+	return sel.Index()
+}
+
+// fields selects fields one after another and follows each pointer on the way.
+func fields(x ir.Value, path []int) ir.Value {
+	for _, i := range path {
+		x = pointed(x)
+		x = project(x, i, guard.Field(x.Type, i).Type())
 	}
-	return path[0]
+	return x
+}
+
+// pointed is the target of a pointer, and any other value itself.
+func pointed(x ir.Value) ir.Value {
+	if ptr, ok := guard.Underlying(x.Type).(*types.Pointer); ok {
+		return ir.Value{Type: ptr.Elem(), Node: ir.Deref{Root: x}}
+	}
+	return x
+}
+
+// operand evaluates an expression that Go assigns to a type.
+func (v *expressionBuilder) operand(e ast.Expr, want types.Type, seq *steps) ir.Value {
+	if ir.IsError(want) && v.body != nil {
+		return v.body.errorResult(e, seq)
+	}
+	return v.convert(e, v.expression(e, seq), want)
+}
+
+// convert is Go's implicit conversion to the type of an assignment target.
+// It only changes the representation of a value that becomes an interface.
+func (v *expressionBuilder) convert(at ast.Node, x ir.Value, want types.Type) ir.Value {
+	if want == nil || x.Type == nil {
+		return x
+	}
+	from, to := ir.IsInterface(x.Type), ir.IsInterface(want)
+	switch {
+	case from && to:
+		return ir.Value{Type: want, Node: x.Node}
+	case ir.IsError(x.Type) != ir.IsError(want):
+		v.reject(at, "conversion between error and "+ir.TypeString(map[bool]types.Type{true: want, false: x.Type}[ir.IsError(x.Type)]))
+	case to:
+		tag, ok := typeTag(x.Type)
+		if !ok {
+			v.reject(at, "conversion of type "+x.Type.String()+" to an interface")
+		}
+		return ir.Value{Type: want, Node: ir.Box{Tag: tag, X: x}}
+	}
+	return x
+}
+
+// view reads a local array that the body slices. Its elements live in memory,
+// so the program holds a slice of them.
+func (v *expressionBuilder) view(e ast.Expr) (ir.Value, bool) {
+	id, ok := ast.Unparen(e).(*ast.Ident)
+	if !ok || v.body == nil || !v.body.views[v.info.ObjectOf(id)] {
+		return ir.Value{}, false
+	}
+	return v.body.variable(v.info.ObjectOf(id))
 }
 
 func (v *expressionBuilder) expr(e ast.Expr) ir.Value { return v.expression(e, nil) }
@@ -88,15 +144,19 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 	if tuple, ok := t.(*types.Tuple); ok {
 		// A comma-ok lookup also carries the presence bit. The assignment
 		// translator extracts it from the same access.
-		if _, ok := e.(*ast.IndexExpr); !ok || tuple.Len() != 2 {
-			v.reject(e, "expected multi-result call or map lookup")
+		switch e.(type) {
+		case *ast.IndexExpr, *ast.TypeAssertExpr:
+		default:
+			v.reject(e, "expected a multi-result call, map lookup or type assertion")
 		}
 		t = tuple.At(0).Type()
 	}
-	if !ir.IsError(t) {
-		checkDataType(t, v.position(e), true)
-	}
+	checkDataType(t, v.position(e))
 	if tv.Value != nil {
+		// The length of an array is a constant even for a variable.
+		if call, name := builtinCall(v.info, e); (name == "len" || name == "cap") && basicInfo(v.info.TypeOf(call.Args[0]))&types.IsString == 0 {
+			return ir.Value{Type: t, Node: ir.Const{V: tv.Value}}
+		}
 		// Allow a directly selected typed enumeration constant from an
 		// explicit spec import. Continue to reject arbitrary folded terms.
 		if sel, ok := e.(*ast.SelectorExpr); ok && sel != nil && v.imports != nil {
@@ -151,6 +211,9 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 			return val
 		}
 		if body != nil {
+			if body.views[obj] {
+				v.reject(x, "copying a local array that is also sliced")
+			}
 			if val, ok := body.variable(obj); ok {
 				return val
 			}
@@ -204,42 +267,58 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 		if (x.Op == token.SHL || x.Op == token.SHR) && basicInfo(b.Type)&types.IsInteger == 0 {
 			v.reject(x, "shift count must be an integer")
 		}
-		if ir.IsPointer(a.Type) && ir.IsPointer(b.Type) && (x.Op == token.EQL || x.Op == token.NEQ) {
-			elem := guard.Expect[types.Pointer](guard.Underlying(a.Type)).Elem()
-			if st, ok := guard.Underlying(elem).(*types.Struct); ok && st.NumFields() == 0 {
+		if !scalar(a.Type) {
+			if ptr, ok := guard.Underlying(a.Type).(*types.Pointer); ok && zeroSize(ptr.Elem()) {
 				v.reject(x, "comparison of pointers to zero-size variables")
 			}
+			if ir.IsInterface(a.Type) || ir.IsInterface(b.Type) {
+				v.reject(x, "interface comparisons require nil")
+			}
+			if !hasEquality(a.Type) {
+				v.reject(x, "expected comparable value data")
+			}
+		}
+		if ir.IsPointer(a.Type) || ir.IsHandle(a.Type) {
 			node = ir.ApplyBuiltin{Op: ir.SamePointer, Args: []ir.Value{a, b}}
 			if x.Op == token.NEQ {
 				node = ir.Unary{Op: token.NOT, X: ir.Value{Type: t, Node: node}}
 			}
 			break
 		}
-		if !scalar(a.Type) {
-			_, record := guard.Underlying(a.Type).(*types.Struct)
-			if !record || hasResource(a.Type) || (x.Op != token.EQL && x.Op != token.NEQ) {
-				v.reject(x, "expected comparable value data")
-			}
-		}
 		if basicInfo(a.Type)&types.IsComplex != 0 && x.Op != token.EQL && x.Op != token.NEQ && x.Op != token.ADD && x.Op != token.SUB {
 			v.reject(x, "unsupported complex operation")
 		}
 		node = ir.Binary{Op: x.Op, X: a, Y: b}
 	case *ast.IndexExpr:
-		node = ir.Access{X: sub(x.X), Index: sub(x.Index)}
+		base, view := v.view(x.X)
+		if !view {
+			base = sub(x.X)
+			if isArray(pointed(base).Type) {
+				base = pointed(base)
+			}
+		}
+		node = ir.Access{X: base, Index: sub(x.Index)}
+	case *ast.TypeAssertExpr:
+		if x.Type == nil || body == nil {
+			v.reject(x, "type switch")
+		}
+		return v.assertion(x, sub(x.X), t)
 	case *ast.SliceExpr:
 		if x.Slice3 {
 			v.reject(x, "three-index slicing")
 		}
 		r := ir.Reslice{Low: zero(guard.Predeclared(types.Int))}
 		if _, array := v.info.TypeOf(x.X).Underlying().(*types.Array); array {
-			id, ok := ast.Unparen(x.X).(*ast.Ident)
-			if !ok || body == nil || body.boxed[v.info.ObjectOf(id)] {
-				v.reject(x, "array slicing requires a local array")
+			view, ok := v.view(x.X)
+			if !ok {
+				v.reject(x, "array slicing requires a local array whose address isn't taken")
 			}
-			r.X, _ = body.variable(v.info.ObjectOf(id))
+			r.X = view
 		} else {
 			r.X = sub(x.X)
+			if isArray(pointed(r.X).Type) {
+				v.reject(x, "array slicing requires a local array whose address isn't taken")
+			}
 		}
 		if x.Low != nil {
 			r.Low = sub(x.Low)
@@ -250,13 +329,12 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 		}
 		node = r
 	case *ast.SelectorExpr:
-		field := v.fieldIndex(x)
-		base := sub(guard.Ptr(x).X)
-		if ptr, ok := guard.Underlying(base.Type).(*types.Pointer); ok {
-			base = ir.Value{Type: ptr.Elem(), Node: ir.Deref{Root: base}}
-		}
-		node = ir.Select{X: base, Field: field}
+		path := v.fieldPath(x)
+		node = fields(sub(guard.Ptr(x).X), path).Node
 	case *ast.CompositeLit:
+		if a, ok := guard.Underlying(t).(*types.Array); ok {
+			return v.arrayLiteral(x, t, a, seq)
+		}
 		st, ok := guard.Underlying(t).(*types.Struct)
 		if !ok {
 			v.reject(x, "expected a struct literal")
@@ -278,10 +356,13 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 			if i < 0 || i >= len(fields) {
 				v.reject(item, "invalid field in struct literal")
 			}
-			fields[i] = sub(item)
+			fields[i] = v.operand(item, st.Field(i).Type(), seq)
 		}
 		node = ir.Record{Fields: fields}
 	case *ast.CallExpr:
+		if v.info.Types[x.Fun].IsType() && len(x.Args) == 1 && (ir.IsInterface(t) || ir.IsError(t)) {
+			return v.operand(x.Args[0], t, seq)
+		}
 		id, ok := ast.Unparen(x.Fun).(*ast.Ident)
 		if !ok || id == nil {
 			v.reject(x, "expected a builtin or conversion")
@@ -315,7 +396,7 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 			op, known := map[string]ir.Builtin{"len": ir.LengthOf, "cap": ir.CapacityOf, "real": ir.RealPart, "imag": ir.ImagPart, "complex": ir.ComplexOf}[id.Name]
 			if extremum, ok := map[string]ir.Builtin{"max": ir.Maximum, "min": ir.Minimum}[id.Name]; ok && len(args) == 2 && basicInfo(t)&types.IsInteger != 0 {
 				node = ir.ApplyBuiltin{Op: extremum, Args: args}
-			} else if known {
+			} else if known && !isArray(args[0].Type) {
 				node = ir.ApplyBuiltin{Op: op, Args: args}
 			}
 		}
@@ -324,4 +405,40 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 		v.reject(e, fmt.Sprintf("unsupported value expression %T", e))
 	}
 	return ir.Value{Type: t, Node: node}
+}
+
+// arrayLiteral stores the elements into a zero array. An index is a constant.
+func (v *expressionBuilder) arrayLiteral(x *ast.CompositeLit, t types.Type, a *types.Array, seq *steps) ir.Value {
+	out := zero(t)
+	next := int64(0)
+	for _, item := range x.Elts {
+		if kv, ok := item.(*ast.KeyValueExpr); ok {
+			key := v.info.Types[kv.Key].Value
+			if key == nil {
+				v.reject(kv, "expected a constant array index")
+			}
+			n, ok := constant.Int64Val(constant.ToInt(key))
+			if !ok {
+				v.reject(kv, "expected a constant array index")
+			}
+			next, item = n, kv.Value
+		}
+		index := ir.Value{Type: guard.Predeclared(types.Int), Node: ir.Const{V: constant.MakeInt64(next)}}
+		out = ir.Value{Type: t, Node: ir.With{X: out, Index: index, Elem: v.operand(item, a.Elem(), seq)}}
+		next++
+	}
+	return out
+}
+
+// assertion translates x.(T) for a type T that is no interface. An assertion
+// to an interface depends on methods, which a value doesn't record.
+func (v *expressionBuilder) assertion(at *ast.TypeAssertExpr, x ir.Value, t types.Type) ir.Value {
+	if ir.IsError(x.Type) || ir.IsError(t) || ir.IsInterface(t) {
+		v.reject(at, "type assertion between interfaces or on an error")
+	}
+	tag, ok := typeTag(t)
+	if !ok {
+		v.reject(at, "type assertion to "+t.String())
+	}
+	return ir.Value{Type: t, Node: ir.Unbox{Tag: tag, X: x}}
 }

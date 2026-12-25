@@ -11,14 +11,20 @@ import (
 )
 
 // A destination is a variable or a location in memory. For a location, root
-// is a pointer, slice or map and path starts with the field of the object
-// or element.
+// is a pointer, slice or map. The path then leads to a part of the variable,
+// object or element.
 type destination struct {
 	at     ast.Expr
 	object types.Object // nil for memory and for _
 	root   *ir.Value
 	index  *ir.Value
-	path   []int
+	path   []step
+}
+
+// A step selects a struct field, or an array element if index is set.
+type step struct {
+	field int
+	index *ir.Value
 }
 
 func (d destination) blank() bool { return d.object == nil && d.root == nil }
@@ -26,40 +32,51 @@ func (d destination) blank() bool { return d.object == nil && d.root == nil }
 // target resolves the left side of an assignment. A name on the left of :=
 // declares its variable.
 func (v *valueBuilder) target(lhs ast.Expr, seq *steps) destination {
+	guard.Depth()
 	d := destination{at: lhs}
-	x := ast.Unparen(lhs)
-	for range guard.MaxNesting {
-		sel, ok := x.(*ast.SelectorExpr)
-		if !ok {
-			break
-		}
-		d.path = append(d.path, v.fieldIndex(sel))
-		x = ast.Unparen(sel.X)
-		if v.spec.imports.model(v.info.TypeOf(x)) != nil {
+	switch x := ast.Unparen(lhs).(type) {
+	case *ast.SelectorExpr:
+		path := v.fieldPath(x)
+		if v.spec.imports.model(v.info.TypeOf(x.X)) != nil {
 			v.reject(lhs, "opaque state can only change through a contracted call")
 		}
-		if ir.IsPointer(v.info.TypeOf(x)) {
-			slices.Reverse(d.path)
-			root := v.expression(x, seq)
-			d.root = &root
-			return d
+		// Fields behind the last pointer on the way belong to its object.
+		last := lastPointer(v.info.TypeOf(x.X), path)
+		if last < 0 {
+			d = v.target(x.X, seq)
+		} else {
+			root := fields(v.expression(x.X, seq), path[:last])
+			d.root, path = &root, path[last:]
 		}
-	}
-	slices.Reverse(d.path)
-	switch x := x.(type) {
+		for _, field := range path {
+			d.path = append(d.path, step{field: field})
+		}
 	case *ast.StarExpr:
 		root := v.expression(x.X, seq)
 		d.root = &root
 	case *ast.IndexExpr:
-		root, index := v.expression(x.X, seq), v.expression(x.Index, seq)
-		d.root, d.index = &root, &index
+		base := v.info.TypeOf(x.X)
+		if view, ok := v.view(x.X); ok {
+			d.root = &view
+		} else if isArray(base) {
+			d = v.target(x.X, seq)
+		} else {
+			root := v.expression(x.X, seq)
+			d.root = &root
+		}
+		index := v.expression(x.Index, seq)
+		if _, pointer := arrayPointer(base); pointer || isArray(base) && !v.isView(x.X) {
+			d.path = append(d.path, step{index: &index})
+		} else {
+			d.index = &index
+		}
 	case *ast.Ident:
 		if x.Name == "_" {
 			return d
 		}
 		obj := v.info.ObjectOf(x)
 		if v.info.Defs[x] != nil {
-			checkResultType(obj.Type(), v.position(x))
+			checkDataType(obj.Type(), v.position(x))
 			v.declareObject(obj)
 		} else if _, ok := v.vars[obj]; !ok {
 			v.reject(x, "expected local destination")
@@ -72,7 +89,26 @@ func (v *valueBuilder) target(lhs ast.Expr, seq *steps) destination {
 	default:
 		v.reject(lhs, "unsupported assignment target")
 	}
+	d.at = lhs
 	return d
+}
+
+func (v *valueBuilder) isView(x ast.Expr) bool {
+	_, ok := v.view(x)
+	return ok
+}
+
+// lastPointer finds the last field of a path that is selected through a
+// pointer, or -1.
+func lastPointer(t types.Type, path []int) int {
+	last := -1
+	for i, field := range path {
+		if ptr, ok := guard.Underlying(t).(*types.Pointer); ok {
+			last, t = i, ptr.Elem()
+		}
+		t = guard.Field(t, field).Type()
+	}
+	return last
 }
 
 // whole reads the variable, object or element that contains the target.
@@ -96,9 +132,14 @@ func (v *valueBuilder) whole(d destination) ir.Value {
 	return ir.Value{}
 }
 
-func fieldAt(x ir.Value, path []int) ir.Value {
-	for _, i := range path {
-		x = project(x, i, guard.Field(x.Type, i).Type())
+func partAt(x ir.Value, path []step) ir.Value {
+	for _, s := range path {
+		if s.index == nil {
+			x = project(x, s.field, guard.Field(x.Type, s.field).Type())
+		} else {
+			elem := guard.Expect[types.Array](guard.Underlying(x.Type)).Elem()
+			x = ir.Value{Type: elem, Node: ir.Access{X: x, Index: *s.index}}
+		}
 	}
 	return x
 }
@@ -110,9 +151,6 @@ func (v *valueBuilder) store(d destination, rhs ir.Value) ir.Cmd {
 		return ir.Bind{ID: v.fresh(), RHS: rhs, Next: ir.Skip{}}
 	}
 	if obj := d.object; obj != nil {
-		if ir.IsError(obj.Type()) && !ir.IsError(rhs.Type) {
-			v.reject(d.at, "implicit error conversion outside a return")
-		}
 		if id, ok := rhs.Node.(ir.Local); ok && len(d.path) == 0 && v.program.LocalNames[id] == "" {
 			v.program.LocalNames[id] = obj.Name()
 		}
@@ -120,23 +158,23 @@ func (v *valueBuilder) store(d destination, rhs ir.Value) ir.Cmd {
 		if v.boxed[obj] {
 			return v.newCell(d.at, obj, rhs)
 		}
-		if _, array := obj.Type().Underlying().(*types.Array); array {
-			v.reject(d.at, "copying a local array is unsupported")
+		if v.views[obj] {
+			v.reject(d.at, "copying a local array that is also sliced")
 		}
-		return ir.Assign{Var: x, Value: replaceFields(v.whole(d), d.path, rhs)}
+		return ir.Assign{Var: x, Value: replacePart(v.whole(d), d.path, rhs)}
 	}
 	if d.index != nil {
-		return ir.Store{Root: *d.root, Index: d.index, Value: replaceFields(v.whole(d), d.path, rhs)}
+		return ir.Store{Root: *d.root, Index: d.index, Value: replacePart(v.whole(d), d.path, rhs)}
 	}
 	object := v.whole(d)
 	st, record := guard.Underlying(object.Type).(*types.Struct)
 	if !record {
-		return ir.Store{Root: *d.root, Value: rhs}
+		return ir.Store{Root: *d.root, Value: replacePart(object, d.path, rhs)}
 	}
 	if len(d.path) > 0 {
-		field := d.path[0]
+		field := d.path[0].field
 		current := project(object, field, st.Field(field).Type())
-		return ir.Store{Root: *d.root, Field: field, Value: replaceFields(current, d.path[1:], rhs)}
+		return ir.Store{Root: *d.root, Field: field, Value: replacePart(current, d.path[1:], rhs)}
 	}
 	if st.NumFields() == 0 {
 		v.reject(d.at, "store of a zero-size value")
@@ -151,21 +189,25 @@ func (v *valueBuilder) store(d destination, rhs ir.Value) ir.Cmd {
 	return ir.Bind{ID: id, RHS: rhs, Next: block(stores)}
 }
 
-func replaceFields(orig ir.Value, path []int, rhs ir.Value) ir.Value {
+func replacePart(orig ir.Value, path []step, rhs ir.Value) ir.Value {
 	guard.Depth()
 	if len(path) == 0 {
 		return ir.Value{Type: orig.Type, Node: rhs.Node}
+	}
+	part := replacePart(partAt(orig, path[:1]), path[1:], rhs)
+	if index := path[0].index; index != nil {
+		return ir.Value{Type: orig.Type, Node: ir.With{X: orig, Index: *index, Elem: part}}
 	}
 	st := guard.Expect[types.Struct](guard.Underlying(orig.Type))
 	fields := make([]ir.Value, st.NumFields())
 	for i := range fields {
 		fields[i] = project(orig, i, st.Field(i).Type())
 	}
-	field := path[0]
+	field := path[0].field
 	if field < 0 || field >= len(fields) {
 		guard.Reject("invalid field %d", field)
 	}
-	fields[field] = replaceFields(fields[field], path[1:], rhs)
+	fields[field] = part
 	return ir.Value{Type: orig.Type, Node: ir.Record{Fields: fields}}
 }
 
@@ -181,7 +223,7 @@ func (v *valueBuilder) update(lhs ast.Expr, tok token.Token, rhs func(*steps) ir
 	if d.blank() {
 		v.reject(lhs, "expected an assignment target")
 	}
-	old := fieldAt(v.whole(d), d.path)
+	old := partAt(v.whole(d), d.path)
 	op, ok := compound[tok]
 	if !ok || basicInfo(old.Type)&types.IsInteger == 0 {
 		v.reject(lhs, "unsupported compound assignment")
@@ -209,6 +251,13 @@ func (v *valueBuilder) fix(d destination, seq *steps) destination {
 			*operand = &saved
 		}
 	}
+	d.path = slices.Clone(d.path)
+	for i := range d.path {
+		if index := d.path[i].index; index != nil {
+			saved := v.save(*index, seq)
+			d.path[i].index = &saved
+		}
+	}
 	return d
 }
 
@@ -231,6 +280,12 @@ func (v *valueBuilder) assign(lhs, rhs []ast.Expr) ir.Cmd {
 			targets[i] = v.fix(targets[i], &seq)
 		}
 	}
+	wants := make([]types.Type, len(lhs))
+	for i, d := range targets {
+		if !d.blank() {
+			wants[i] = v.info.TypeOf(lhs[i])
+		}
+	}
 	values := make([]ir.Value, len(lhs))
 	switch len(rhs) {
 	case 0:
@@ -239,7 +294,7 @@ func (v *valueBuilder) assign(lhs, rhs []ast.Expr) ir.Cmd {
 		}
 	case len(lhs):
 		for i, x := range rhs {
-			values[i] = v.expression(x, &seq)
+			values[i] = v.operand(x, wants[i], &seq)
 			if len(lhs) > 1 {
 				values[i] = v.save(values[i], &seq)
 			}
@@ -250,14 +305,15 @@ func (v *valueBuilder) assign(lhs, rhs []ast.Expr) ir.Cmd {
 			for i := range values {
 				values[i] = component(value, i)
 			}
-		} else if read, ok := value.Node.(ir.Access); ok && len(lhs) == 2 {
-			if _, ok := guard.Underlying(read.X.Type).(*types.Map); !ok {
-				v.reject(rhs[0], "expected map lookup")
-			}
-			read.Presence = true
-			values[0], values[1] = v.save(value, &seq), v.save(boolNode(read), &seq)
+		} else if len(lhs) == 2 {
+			var ok ir.Value
+			value, ok = v.commaOK(rhs[0], value, &seq)
+			values[0], values[1] = v.save(value, &seq), v.save(ok, &seq)
 		} else {
-			v.reject(rhs[0], "expected a multi-result call or map lookup")
+			v.reject(rhs[0], "expected a multi-result call")
+		}
+		for i := range values {
+			values[i] = v.convert(rhs[0], values[i], wants[i])
 		}
 	default:
 		v.reject(rhs[0], "assignment count mismatch")
@@ -267,6 +323,24 @@ func (v *valueBuilder) assign(lhs, rhs []ast.Expr) ir.Cmd {
 		cmds[i] = v.store(d, values[i])
 	}
 	return seq.then(block(cmds))
+}
+
+// commaOK gives the two results of a map lookup or type assertion.
+func (v *valueBuilder) commaOK(at ast.Expr, x ir.Value, seq *steps) (value, ok ir.Value) {
+	switch read := x.Node.(type) {
+	case ir.Access:
+		if _, ok := guard.Underlying(read.X.Type).(*types.Map); ok {
+			read.Presence = true
+			return x, boolNode(read)
+		}
+	case ir.Unbox:
+		read.X = v.save(read.X, seq)
+		test := boolNode(ir.HasType{Tag: read.Tag, X: read.X})
+		// A failed assertion gives the zero value and doesn't panic.
+		return ir.Value{Type: x.Type, Node: ir.UnboxOr{Tag: read.Tag, X: read.X}}, test
+	}
+	v.reject(at, "expected a multi-result call, map lookup or type assertion")
+	return x, ok
 }
 
 func (v *valueBuilder) returnValues(x *ast.ReturnStmt) ir.Cmd {
@@ -285,18 +359,20 @@ func (v *valueBuilder) returnValues(x *ast.ReturnStmt) ir.Cmd {
 		}
 	case len(x.Results) == 1 && results.Len() > 1:
 		tuple := v.expression(x.Results[0], &seq)
+		same := true
 		for i := range results.Len() {
-			values = append(values, component(tuple, i))
+			value, want := component(tuple, i), guard.Var(results, i).Type()
+			same = same && ir.IsInterface(value.Type) == ir.IsInterface(want)
+			values = append(values, v.convert(x.Results[0], value, want))
+		}
+		if !same {
+			tuple = ir.Value{Type: results, Node: ir.Record{Fields: values}}
 		}
 		stores := v.assignResults(x, values, &seq)
 		return seq.then(block(append(stores, ir.Return{Result: tuple})))
 	default:
 		for i, e := range x.Results {
-			if ir.IsError(guard.Var(results, i).Type()) {
-				values = append(values, v.errorResult(e, &seq))
-			} else {
-				values = append(values, v.expression(e, &seq))
-			}
+			values = append(values, v.operand(e, guard.Var(results, i).Type(), &seq))
 		}
 	}
 	stores := v.assignResults(x, values, &seq)
@@ -331,8 +407,8 @@ func (v *valueBuilder) assignResults(x *ast.ReturnStmt, values []ir.Value, seq *
 	return stores
 }
 
-// Restrict interface construction to return operands. No method is called
-// when Go boxes a named integer. Never treat a mutable global as a constant.
+// errorResult evaluates an operand of type error. No method is called when Go
+// boxes a named integer. Never treat a mutable global as a constant.
 func (v *valueBuilder) errorResult(e ast.Expr, seq *steps) ir.Value {
 	e = ast.Unparen(e)
 	typ := types.Universe.Lookup("error").Type()

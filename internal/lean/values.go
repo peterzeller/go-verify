@@ -28,6 +28,41 @@ func width(t types.Type) uint {
 	}
 }
 
+// handleType is the type of a reference without a described target.
+var handleType = app("Ref", atom("Unit"))
+
+// elementType labels the type of a slice or map with elements of type elem.
+func elementType(elem types.Type) term {
+	if ir.Endless(elem) {
+		return atom("Unit")
+	}
+	return dataType(elem)
+}
+
+// named gives a slice or map x of type t the type of its elements, if
+// elementType left it out.
+func named(t types.Type, x term) term {
+	switch u := guard.Underlying(t).(type) {
+	case *types.Slice:
+		if ir.Endless(u.Elem()) {
+			return app("Slice.as", dataType(u.Elem()), x)
+		}
+	case *types.Map:
+		if ir.Endless(u.Elem()) {
+			return app("Dict.as", dataType(u.Elem()), x)
+		}
+	}
+	return x
+}
+
+// targetType labels the type of a pointer to elem.
+func targetType(elem types.Type) term {
+	if ir.Hidden(elem) {
+		return atom("Unit")
+	}
+	return dataType(elem)
+}
+
 func dataType(t types.Type) term {
 	if ir.IsError(t) {
 		return atom("(Option (String × Nat))")
@@ -40,8 +75,16 @@ func dataType(t types.Type) term {
 	}
 	guard.Depth()
 	switch x := guard.Underlying(t).(type) {
+	case *types.Interface:
+		return atom("Iface")
+	case *types.Signature, *types.Chan:
+		return handleType
+	case *types.Array:
+		return app("Arr", atom(strconv.FormatInt(x.Len(), 10)), dataType(x.Elem()))
 	case *types.Basic:
 		switch x.Kind() {
+		case types.UnsafePointer:
+			return handleType
 		case types.Bool:
 			return atom("Bool")
 		case types.String:
@@ -58,11 +101,11 @@ func dataType(t types.Type) term {
 			return app("BitVec", nat(width(t)))
 		}
 	case *types.Pointer:
-		return app("Ref", dataType(x.Elem()))
+		return app("Ref", targetType(x.Elem()))
 	case *types.Slice:
-		return app("Slice", dataType(x.Elem()))
+		return app("Slice", elementType(x.Elem()))
 	case *types.Map:
-		return app("Dict", dataType(x.Key()), dataType(x.Elem()))
+		return app("Dict", dataType(x.Key()), elementType(x.Elem()))
 	case *types.Struct:
 		out := atom("Unit")
 		for i := x.NumFields() - 1; i >= 0; i-- {
@@ -148,9 +191,16 @@ func zeroValue(t types.Type) term {
 		return emptyContents(c)
 	}
 	guard.Depth()
-	switch guard.Underlying(t).(type) {
+	if ir.IsHandle(t) {
+		return app("default :", dataType(t))
+	}
+	switch u := guard.Underlying(t).(type) {
 	case *types.Pointer, *types.Slice, *types.Map:
 		return app("default :", dataType(t))
+	case *types.Interface:
+		return atom("(none : Iface)")
+	case *types.Array:
+		return app("Arr.fill", atom(strconv.FormatInt(u.Len(), 10)), zeroValue(u.Elem()))
 	}
 	if st, ok := guard.Underlying(t).(*types.Struct); ok {
 		out := atom("()")
@@ -263,7 +313,7 @@ func sizeOf(t types.Type, x term) term {
 func (p valuePrinter) builtin(t types.Type, x ir.ApplyBuiltin) term {
 	a, b := atom("«$x»"), atom("«$y»")
 	args := x.Args
-	binary := x.Op == ir.SamePointer || x.Op == ir.ComplexOf || x.Op == ir.Maximum || x.Op == ir.Minimum || x.Op == ir.SameSlice
+	binary := x.Op == ir.SamePointer || x.Op == ir.SameValue || x.Op == ir.ComplexOf || x.Op == ir.Maximum || x.Op == ir.Minimum || x.Op == ir.SameSlice
 	if len(args) == 0 || len(args) > 2 || (len(args) == 2) != binary {
 		guard.Reject("invalid argument count %d for builtin %d", len(args), x.Op)
 	}
@@ -272,7 +322,7 @@ func (p valuePrinter) builtin(t types.Type, x ir.ApplyBuiltin) term {
 	switch x.Op {
 	case ir.LengthOf:
 		if _, ok := guard.Underlying(arg).(*types.Map); ok {
-			result = app("Dict.length", p.world(), a)
+			result = app("Dict.length", p.world(), named(arg, a))
 		} else {
 			result = pure(app("word", sizeOf(arg, a)))
 		}
@@ -292,8 +342,10 @@ func (p valuePrinter) builtin(t types.Type, x ir.ApplyBuiltin) term {
 		}
 		result = pure(app("BitVec.ofInt", nat(width(t)), asInt(a, arg)))
 	case ir.IsNil:
-		if ir.IsError(arg) {
+		if ir.IsError(arg) || ir.IsInterface(arg) {
 			result = pure(app("Option.isNone", a))
+		} else if ir.IsHandle(arg) {
+			result = pure(app("Ref.nil", a))
 		} else if _, ok := guard.Underlying(arg).(*types.Map); ok {
 			result = pure(app("Dict.nil", a))
 		} else if _, ok := guard.Underlying(arg).(*types.Pointer); ok {
@@ -303,6 +355,8 @@ func (p valuePrinter) builtin(t types.Type, x ir.ApplyBuiltin) term {
 		}
 	case ir.SamePointer:
 		result = pure(app("Ref.same", a, b))
+	case ir.SameValue:
+		result = test(app("Eq", a, b))
 	case ir.Maximum:
 		result = pure(app("maxWord", a, b))
 		if guard.Basic(arg).Info()&types.IsUnsigned != 0 {
@@ -483,13 +537,27 @@ func (p valuePrinter) value(e ir.Value) term {
 			if x.Presence {
 				project = "Prod.snd"
 			}
-			read = app("lift1", atom(project), app("lookup", p.world(), a, b, zeroValue(t.Elem())))
+			read = app("lift1", atom(project), app("lookup", p.world(), named(t, a), b, zeroValue(t.Elem())))
 		case *types.Slice:
-			read = app("read", p.world(), a, asInt(b, x.Index.Type))
+			read = app("read", p.world(), named(t, a), asInt(b, x.Index.Type))
+		case *types.Array:
+			read = app("Arr.at", a, zeroValue(t.Elem()), asInt(b, x.Index.Type))
 		default:
 			read = app("byteAt", a, asInt(b, x.Index.Type))
 		}
 		return bindValue(p.value(x.X), a, bindValue(p.value(x.Index), b, read))
+	case ir.With:
+		c := atom("«$z»")
+		put := app("Arr.put", a, asInt(b, x.Index.Type), c)
+		return bindValue(p.value(x.X), a, bindValue(p.value(x.Index), b, bindValue(p.value(x.Elem), c, put)))
+	case ir.Box:
+		return bindValue(p.value(x.X), a, pure(app("Iface.of", atom(strconv.Quote(x.Tag)), a)))
+	case ir.HasType:
+		return bindValue(p.value(x.X), a, pure(app("Iface.is", atom(strconv.Quote(x.Tag)), a)))
+	case ir.Unbox:
+		return bindValue(p.value(x.X), a, app("Iface.get", dataType(e.Type), atom(strconv.Quote(x.Tag)), a))
+	case ir.UnboxOr:
+		return bindValue(p.value(x.X), a, pure(app("Iface.getD", atom(strconv.Quote(x.Tag)), a, zeroValue(e.Type))))
 	case ir.Reslice:
 		fn := "subslice"
 		if _, ok := guard.Underlying(x.X.Type).(*types.Basic); ok {

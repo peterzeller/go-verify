@@ -11,8 +11,8 @@ import (
 // even allows a parameter called true. The printer renames such a parameter,
 // and checkNames makes sure that no name is missing here.
 var reserved = nameSet(`
-	Access And BEq BitVec Bool Bytes Cmd Complement Contract Dict DictOf Eq Expr False Float Float32 GE GT GV
-	HAdd HAnd HAppend HDiv HMod HMul HOr HShiftLeft HShiftRight HSub HXor IO Int LE LT List LoopResult Meets Mem
+	Access And Arr BEq BitVec Bool Bytes Cmd Complement Contract Dict DictOf Eq Expr False Float Float32 GE GT GV
+	HAdd HAnd HAppend HDiv HMod HMul HOr HShiftLeft HShiftRight HSub HXor IO Iface Int LE LT List LoopResult Meets Mem
 	Membership Memory Multiset MultisetOf Nat Ne Neg Option Or Prod Program Prop Ref Runner Seq Set SetOf Slice String True
 	Type UInt32 UInt64 UInt8 Unit Vars World
 	appendCmd between both byteAt byteSlice byteString cells checkRegion decide default dictContents either

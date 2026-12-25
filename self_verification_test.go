@@ -76,15 +76,25 @@ func TestSelfVerification(t *testing.T) {
 	}
 	// Track identities so adding an easy proof cannot mask a regression.
 	required := []string{
-		".(*parser).cur", ".(*parser).pop", ".(*parser).eat", ".(*parser).want", ".appendToken", ".specKey",
+		".(destination).blank", ".isLiteral", ".newModelPool", ".specKey", ".(*parser).cur",
+		".(*parser).pop", ".(*parser).eat", ".(*parser).want", ".appendToken", ".(observation).failed",
+		".isReturn", ".record", ".project", ".zero", "/internal/ir.GoSizes", "/internal/ir.IsTuple",
+		"/internal/lean.(memoryPrinter).postcondition", "/internal/lean.identStart",
+		"/internal/lean.identPart", "/internal/lean.atom", "/internal/property.index",
 		"/internal/property/worker.gvBool",
-		"/internal/lean.identStart", "/internal/lean.identPart",
-		"/internal/ir.(Reject).command", "/internal/ir.(Skip).command",
-		"/internal/ir.(Break).command", "/internal/ir.(Continue).command",
-		"/internal/ir.(Input).valueNode", "/internal/ir.(Var).valueNode",
-		"/internal/ir.(Result).valueNode", "/internal/ir.(Local).valueNode",
-		"/internal/ir.(Zero).valueNode", "/internal/ir.(Counter).valueNode",
-		"/internal/ir.(Bound).valueNode", "/internal/ir.(AnyFunction).valueNode",
+	}
+	for _, node := range strings.Fields(`
+		Skip Reject Block Assign If Return Break Continue Loop
+		Range Store Bind Call New Make Append`) {
+		required = append(required, "/internal/ir.("+node+").command")
+	}
+	for _, node := range strings.Fields(`
+		Old Bound AnyFunction FunctionOf Lambda Invoke Choice SameElement Quantifier
+		Member ContentsFrom ContentsLit ContentsOp ContentsSize ContentsAt ContentsSlice ContentsWith Mathematical
+		MathBinary Number Permission ErrorValue Input Result Local Const Zero
+		Unary Binary Select Record Access Reslice With Box HasType
+		Unbox UnboxOr Var Counter Deref ApplyBuiltin`) {
+		required = append(required, "/internal/ir.("+node+").valueNode")
 	}
 	for _, command := range []string{"generate", "check"} {
 		if testing.Short() && command == "check" {

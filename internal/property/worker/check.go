@@ -244,6 +244,15 @@ func gvError(x any) error {
 	return err
 }
 
+// gvNilable also accepts a nil interface, for which a type assertion panics.
+func gvNilable[T any](x any) T {
+	v, ok := x.(T)
+	if !ok && x != nil {
+		panic(gvProblem("unexpected dynamic type"))
+	}
+	return v
+}
+
 func gvFloat64bits(x float64) uint64 { return math.Float64bits(x) }
 func gvFloat32bits(x float32) uint32 { return math.Float32bits(x) }
 

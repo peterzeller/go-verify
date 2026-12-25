@@ -26,7 +26,7 @@ Both methods only borrow the receiver for reading. They write to a local array, 
 
 ## Reproduce the check
 
-From the repository root with Go 1.24.4 and Lean 4.24.0 on PATH, run
+From the repository root with [Go 1.26](encoding-hex.md) and Lean 4.24.0 on PATH, run
 
 ```sh
 go test -count=1 -timeout 15m -v -run '^TestUUID' .
