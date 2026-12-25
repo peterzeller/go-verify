@@ -89,6 +89,9 @@ func auditSource(generated, proof string) string {
 func (l *lakeProject) stage(input *proofInput) {
 	key := input.a.key
 	generated, proof := "Generated."+key, "Proof."+key
+	// A failed or interrupted build may have recorded partial strategies.
+	// Keep the last audited set until this proof passes a new audit.
+	_ = os.Remove(modulePath(l.dir, proof, ".strategies.next"))
 	writeChanged(modulePath(l.dir, generated, ".lean"), input.a.module())
 	writeChanged(modulePath(l.dir, proof, ".lean"), input.user)
 	writeChanged(modulePath(l.dir, "Audit."+key, ".lean"), auditSource(generated, proof))
@@ -107,7 +110,7 @@ func (l *lakeProject) build(mod string, keys []string, probe bool) (string, erro
 	}
 	cmd := exec.Command("lake", args...)
 	cmd.Dir = l.dir
-	cmd.Env = append(os.Environ(), "LEAN_PATH=", "LEAN_SRC_PATH=")
+	cmd.Env = append(os.Environ(), "LEAN_PATH=", "LEAN_SRC_PATH=", "GOVERIFY_REPLAY_DIR=.")
 	start := time.Now()
 	out, err := cmd.CombinedOutput()
 	recordLeanTime("Lake "+mod, start)
@@ -119,6 +122,14 @@ func (l *lakeProject) build(mod string, keys []string, probe bool) (string, erro
 		info, err := os.Stat(path)
 		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
 			return "", fmt.Errorf("Lake did not produce %s", path)
+		}
+	}
+	// Only publish hints from an audited proof. On a cache hit there is
+	// normally no new file. A missing hint only costs another search.
+	if mod == "Audit" && !probe {
+		for _, k := range keys {
+			path := modulePath(l.dir, "Proof."+k, ".strategies")
+			_ = os.Rename(path+".next", path)
 		}
 	}
 	return "", nil
