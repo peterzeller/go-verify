@@ -10,7 +10,7 @@ postconditions, with routine ownership preservation handled by the proof method.
 
 ## Motivation and boundary
 
-The explicit [Collect proof](../examples/allocation/proofs/Collect.lean) exposes 23
+For [Collect](../examples/allocation/buffer.go), `go_mem_vcs program` states 23 named
 conditions. Many repeat share preservation, allocation ownership, region inclusion
 and range-counter arithmetic, or split one append argument across two implementations.
 
@@ -22,9 +22,9 @@ permissions. Each verification still instantiates the general theorems with evid
 
 ## What the conditions cost today
 
-The explicit proof is a walkthrough. The generic script, `go_mem_vcs program` followed
-by `all_goals go_mem_close`, still proves Collect. So this work makes proofs shorter to
-read and faster to check. It is not needed to prove them.
+The [saved Collect proof](../examples/allocation/proofs/Collect.lean) is just
+`go_mem_vcs program` followed by `all_goals go_mem_close`, which closes all 23. So this
+work makes checks faster and manual proofs shorter. It is not needed to prove Collect.
 
 I ran `go_mem_vcs` and then `go_mem_close` on each condition of the 96 generated
 functions with a saved proof outside `examples/gobra`, at `ea0c474`. Work is the share of
@@ -69,7 +69,8 @@ low-level cases. All applications must produce kernel-checked proof terms.
 1. **Frame stable borrows.** Use `Scope.has` with additional owned resources.
    Currently `splitHas` first tries `Scope.has_none`, then falls back to
    `Scope.has_parts` when a loop also owns a buffer. This exposes input-share
-   preservation again in Collect cases 2, 10 and 18. Prove the borrowed footprint
+   preservation again in Collect as `loop1.init_share`, `append1_room.loop1.inv_share`
+   and `append1_grow.loop1.inv_share`. Prove the borrowed footprint
    is unchanged and no call consumed its shares, then carry it through the rule.
    A changed, heap-dependent borrowed footprint requires explicit reconciliation.
    The library already proves the core of this as `Scope.has`, but the walker does not
@@ -122,7 +123,7 @@ theorem Scope.has_more (start : Start c q w₀ a)
 The walker uses the lemma only if the footprint is unchanged and `still` simplifies away.
 Otherwise it states the same conditions as before.
 
-- **Collect:** cases 2, 10 and 18 disappear. Closing work falls by 23%.
+- **Collect:** the three input-share conditions disappear. Closing work falls by 23%.
 - **All 96 functions:** the same 7 conditions stay open. Only two functions change, the
   total goes from 699 to 698 conditions, and closing work falls by 0.6%.
 - **scanTokens:** one condition disappears, but three separation and ownership conditions
@@ -183,8 +184,8 @@ proof size on the whole corpus as well as on Collect. Filtering messages or clos
 same 23 conditions afterward is insufficient. No function may lose a proof that closes
 today. When a rule does not apply, fall back to the current conditions.
 
-Removing a condition breaks a saved proof that names it with `case`. Today only the
-explicit Collect proof names these conditions, but users may have others. Keep the new
+Removing a condition breaks a saved proof that names it with `case`. No saved
+proof in this repository names one of these, but users may have such proofs. Keep the new
 rules behind an option first, as with `goverify.joinBranches`, and update the names in the
 [proving skill](../.agents/skills/lean-proving/SKILL.md) when the default changes.
 All of this edits `lean/Memory.lean`, so coordinate it with other work on the automation.
