@@ -9,45 +9,69 @@ import (
 )
 
 func TestInvalidAdapter(t *testing.T) {
-	called := false
-	target := func(xs []int) { called = true }
 	var missing func([]int)
 	req := GVRequest{Case: map[string]json.RawMessage{"xs": []byte("[1]")}}
 	for _, tc := range []struct {
 		target any
-		write  gvWrite
 		detail string
 	}{
-		{1, gvWrite{}, "invalid target signature"},
-		{missing, gvWrite{}, "invalid target signature"},
-		{func() {}, gvWrite{}, "invalid target signature"},
-		{func(...int) {}, gvWrite{}, "invalid target signature"},
-		{target, gvWrite{param: 1}, "invalid writable argument"},
-		{target, gvWrite{param: -2}, "invalid writable argument"},
-		{target, gvWrite{param: -1, visible: true}, "needs a destination"},
+		{1, "invalid target signature"},
+		{missing, "invalid target signature"},
+		{func() {}, "invalid target signature"},
+		{func(...int) {}, "invalid target signature"},
 	} {
-		r := gvTry(req, tc.target, []string{"xs"}, tc.write, nil)
-		if r.Kind != "invalid" || !strings.Contains(r.Detail, tc.detail) || called {
+		r := gvTry(req, tc.target, []string{"xs"}, nil, nil)
+		if r.Kind != "invalid" || !strings.Contains(r.Detail, tc.detail) {
 			t.Errorf("expected %q before invocation, got %+v", tc.detail, r)
 		}
 	}
 }
 
-func TestWorkerWriteRegion(t *testing.T) {
+// The function may change only what the precondition lets it write.
+func TestWorkerPermissions(t *testing.T) {
 	req := GVRequest{Case: map[string]json.RawMessage{"xs": []byte(`{"Backing":[1,2],"Len":1,"Cap":2}`)}}
 	names := []string{"xs"}
-	write := gvWrite{param: 0, visible: true}
+	borrow := func(write bool) []gvClause {
+		return []gvClause{{pre: true, check: func(tr *gvTrace, inputs, _ []any, _ any) bool {
+			return gvClaimSlice(tr, write, inputs[0].([]int))
+		}}}
+	}
 	good := func(xs []int) { xs[0]++ }
-	if r := gvTry(req, good, names, write, nil); r.Kind != "ok" {
+	if r := gvTry(req, good, names, []int{0}, borrow(true)); r.Kind != "ok" {
 		t.Fatal(r)
 	}
 	bad := func(xs []int) { xs[:2][1]++ }
-	if r := gvTry(req, bad, names, write, nil); r.Kind != "mutation" {
-		t.Fatal(r)
+	for _, r := range []GVReply{gvTry(req, bad, names, []int{0}, borrow(true)), gvTry(req, good, names, nil, borrow(false))} {
+		if r.Kind != "mutation" || !strings.Contains(r.Detail, "without permission to write it") {
+			t.Fatal(r)
+		}
 	}
 	req.Case["xs"] = []byte(`{"Backing":[1],"Offset":9223372036854775807,"Len":1,"Cap":1}`)
-	if r := gvTry(req, bad, names, write, nil); r.Kind != "invalid" || r.Detail != "invalid slice view" {
+	if r := gvTry(req, bad, names, []int{0}, borrow(true)); r.Kind != "invalid" || r.Detail != "invalid slice view" {
 		t.Fatal(r)
+	}
+}
+
+// Permissions are counted: nobody holds a full permission twice, nor a full
+// one and a part of it.
+func TestCountedClaims(t *testing.T) {
+	xs, p := []int{1, 2, 3}, new(int)
+	for _, tc := range []struct {
+		name  string
+		check func(*gvTrace) bool
+		want  bool
+	}{
+		{"two reads", func(t *gvTrace) bool { return gvClaimSlice(t, false, xs) && gvClaimSlice(t, false, xs) }, true},
+		{"two writes", func(t *gvTrace) bool { return gvClaimObject(t, true, p, -1) && gvClaimObject(t, true, p, -1) }, false},
+		{"read and write", func(t *gvTrace) bool { return gvClaimSlice(t, false, xs[:2]) && gvClaimSlice(t, true, xs[1:]) }, false},
+		{"separate parts", func(t *gvTrace) bool { return gvClaimSlice(t, true, xs[:1]) && gvClaimSlice(t, true, xs[1:]) }, true},
+		{"nil", func(t *gvTrace) bool {
+			return gvClaimObject[int](t, true, nil, -1) && gvClaimObject[int](t, true, nil, -1)
+		}, true},
+	} {
+		if got := tc.check(&gvTrace{}); got != tc.want {
+			t.Errorf("%s: %v", tc.name, got)
+		}
 	}
 }
 
@@ -79,7 +103,7 @@ func TestContents(t *testing.T) {
 func TestLiveReferences(t *testing.T) {
 	req := map[string]json.RawMessage{"xs": []byte(`{"Backing":[1,2,3],"Offset":1,"Len":1,"Cap":2}`)}
 	target := func(xs []int) { xs[0] = 9 }
-	_, values, inputs, _ := gvArguments(reflect.ValueOf(target), req, []string{"xs"}, 0)
+	_, values, inputs := gvArguments(reflect.ValueOf(target), req, []string{"xs"})
 	target(values[0].Interface().([]int))
 	entry := inputs[0].([]int)
 	live := gvLiveSlice(entry)

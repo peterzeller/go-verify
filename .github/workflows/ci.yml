@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [buffers, execution, control, self, remaining]
+        suite: [buffers, execution, control, pointers, codecs, self, remaining]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -49,7 +49,9 @@ jobs:
           restore-keys: |
             lake-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ matrix.suite }}-
 
+      # The self-verification test always builds its own copy.
       - name: Build Lean library
+        if: matrix.suite != 'self'
         run: lake -d testdata/lake/core --rehash build
 
       - name: Check Go code
@@ -70,15 +72,19 @@ jobs:
           lean --version
           # Keep each top-level test and all its subtests together. The
           # complement includes new tests and packages automatically.
-          buffers='Test(AllocationProofs|OwnershipProofs|UnsafeValues|ProofSurvivesGoEdits)'
+          buffers='Test(AllocationProofs|OwnershipProofs|ProofSurvivesGoEdits)'
           execution='Test(NativeExamples|ValueExamples|DiffFaults)'
           control='Test(ParserAdvanceProofs|FlowProofs|EndToEnd|ExternalProofs|LakeProject)'
+          pointers='Test(PointerProofs|PointerCalls|ReturnedPermissions|MemoryPrograms|ContentsLaws|ContentsProofs|FalseClaims|NamedConditions)'
+          codecs='Test(HexProof|UUIDProof)'
           case "$SUITE" in
             buffers)   filter=(-run "^$buffers$") ;;
             execution) filter=(-run "^$execution$") ;;
             control)   filter=(-run "^$control$") ;;
+            pointers)  filter=(-run "^$pointers$") ;;
+            codecs)    filter=(-run "^$codecs$") ;;
             self)      filter=(-run "^TestSelfVerification$") ;;
-            remaining) filter=(-skip "^($buffers|$execution|$control|TestSelfVerification)$") ;;
+            remaining) filter=(-skip "^($buffers|$execution|$control|$pointers|$codecs|TestSelfVerification)$") ;;
             *) exit 1 ;;
           esac
           set -o pipefail

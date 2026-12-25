@@ -8,10 +8,10 @@ theorem verified : TotalCorrect program := by
   go_mem_vcs program
   -- The store moves the X field of position loop1_index; every other
   -- position keeps its values.
-  case loop1.inv3 =>
+  case loop1.inv2 =>
     go_mem_step
     all_goals
-      obtain ⟨⟨hlt, hge⟩, hy⟩ := loop1_inv3.2 i fact
+      obtain ⟨⟨hlt, hge⟩, hy⟩ := loop1_inv2.2 i fact
       subst store1_world_def
       by_cases h : i = loop1_index
       · subst h
@@ -29,6 +29,6 @@ theorem verified : TotalCorrect program := by
   case ensures =>
     go_mem_step
     all_goals
-      obtain ⟨⟨hlt, -⟩, hy⟩ := loop1_inv3.2 i fact
+      obtain ⟨⟨hlt, -⟩, hy⟩ := loop1_inv2.2 i fact
       first | exact hy | exact hlt.resolve_left (by omega)
   all_goals go_mem_close

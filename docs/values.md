@@ -8,20 +8,17 @@ go build -o go-verify .
 ./go-verify check --func Replace examples/values
 ```
 
-Each example has a Go implementation, an adjacent contract, and a [proof with the function's name](../examples/values/proofs). The first command after the build tries `go_mem_auto program` for the bounds, permissions and postcondition. The second checks the [saved automatic proof](../examples/values/proofs/Replace.lean). Regenerating preserves this file. The [worked proof](lean-proof-style.md#a-slice-update) shows how a bound on the slice-relative index gives a bound on the backing position.
+Each example has a Go implementation, an adjacent contract, and a [proof with the function's name](../examples/values/proofs). The first command after the build tries `go_mem_auto program` for the bounds, permissions and postcondition. The second checks the [saved automatic proof](../examples/values/proofs/Replace.lean). Regenerating preserves this file. The [worked proof](lean-proof-style.md#a-slice-update) shows the same proof by hand.
 
 ## Permissions and entry values
 
-Footprints are [explicit](goverify.md#function-contracts): a contract without `borrows` clauses grants no access. Use `borrows read(name)` for a pointer, slice or map that the function reads. Supply a positive fractional share for the pointed-to struct, the whole map, or each visible backing location of a slice. Several read parameters can be borrowed. A read in a contract needs the same access as a read in Go. Testing against `nil` and reading slice length or capacity only inspect the descriptor.
+A function may only access memory that its contract has [permission](goverify.md#permissions) for. Use `borrows read(name)` for a pointer, slice or map that the function reads, and `borrows write(name)` if it also writes. A nil pointer or map names no location, so a dereference or map write still needs `name != nil`. A read in a contract needs the same permission as a read in Go.
 
-Use `borrows write(name)` when the function writes through a pointer, updates a slice element or assigns to a map key. This grants read access too. The caller supplies full permission to the same locations. A nil pointer or nil map supplies no location. A dereference or map write must still prove that the argument is non-nil. The execution model keeps the permission ledger unchanged and carries the new contents to the postcondition.
+Each `write` stands for different memory, and different from every `read`. If two arguments may refer to the same memory, [the contract has to say so](goverify.md#permissions-are-counted).
 
 - A contract [reads memory as it is now](goverify.md#state): on entry in `requires`, at the return in `ensures` and at the loop head in an invariant. This applies to every pointer, slice and map, whether or not the function writes to it. Place guards before any accesses that need them.
 - In an invariant or postcondition, `old(e)` evaluates `e` on entry. It cannot be nested or refer to any returned value. Use it to specify an update or a field that must stay unchanged.
 - Use `result` for a single unnamed result or the [contract result names](goverify.md#result-names).
-- At most one slice or map parameter is writable. Several [pointers](#pointers) can be. Additional shared inputs are allowed when all shared parameters are slices of scalar elements, when they are pointers whose objects are equal or disjoint, or when they are [distinct opaque handles](external.md#opaque-state). Write through the borrowed name or a [local slice alias](#slice-regions-and-aliases). Pass a writable input to a writing helper by its borrowed name. A privately owned buffer may also be lent to a helper.
-
-When a writable receiver lends a nested resource for reading, the callee must preserve the resource descriptor for a non-nil receiver. For example, [`parser.pop`](../parser.goverify) can advance `p.at` while returning the same `p.toks` slice. Its caller can then keep using the borrowed slice.
 
 ## Structs
 
@@ -66,45 +63,20 @@ func Order(a, b int) (int, int) {
 ```text
 func Swap(p *int, q *int) {
     requires p != nil && q != nil
-    borrows write(p)
-    borrows write(q)
+    borrows write(p) && write(q)
     ensures *p == old(*q)
     ensures *q == old(*p)
 }
 ```
 
-- **Aliases:** two pointer parameters of the same type may be equal. The proof of `Swap` covers that case. Add `requires p != q` when a function needs distinct objects. A caller then has to prove it.
-- **Permissions:** each written pointer needs its own `borrows write(p)`, and each other pointer that the body reads needs `borrows read(p)`.
+- **Separate objects:** `write(p) && write(q)` means that `p` and `q` are different, so `Swap(&x, &x)` is rejected at the call. For a function that also works on equal pointers, write `write(p) && (p != q implies write(q))`.
 - **Local variables:** a variable whose address is taken lives in a heap object from its declaration on. This includes the receiver in `x.M()` when `M` has a pointer receiver. Loop invariants can name the variable as usual. The object can outlive the call.
-- **New objects:** a function that only returns pointers to objects it allocated, or `nil`, gives its caller full permission to them. The proof checks this, and the report shows `Ownership: returns a private object`. A caller can then write through the result. Other functions state what they return with a [clause](#returned-permissions).
-
-### Returned permissions
-
-[OrNew](../examples/pointers/example.go) returns its receiver, or a new counter if the receiver is nil. The clause `returns write(result)` lets the caller write to the result in both cases.
-
-```text
-func (c *Counter) OrNew(limit int) *Counter {
-    borrows write(c)
-    returns write(result)
-    ensures result != nil
-    ensures c != nil implies result == c && result.n == old(c.n)
-    ensures c == nil implies result.n == 0
-}
-```
-
-- **The function** proves that a non-nil result refers to an object that is new or that it was lent for writing. A read borrow is not enough. Name each pointer result in its own clause. The caller can rely on it for a tuple too.
-- **The caller** can write through the result if it could write to everything it lent, or lent nothing. In `(*Counter)(nil).OrNew(1)` nothing is lent, so the object must be new.
-- **Nil** gives access to nothing. State `ensures result != nil` separately.
-- **The parameters stay usable.** A call gives back everything it was lent, so the caller can still use `c` after the call. It has to consider that `c` and the result may be the same object. Two results may be equal as well, unless the contract says otherwise.
-- **Loops** that write through a returned pointer keep the permission without an invariant of their own.
-
-Only pointer results are supported, and there is no `returns read`. Permissions belong to memory locations, not to variables. The [comparison with a stricter model](../specs/permissions-and-concurrency.md#gap-permissions-are-not-counted-per-contract) explains what this leaves out.
+- **New objects:** `ensures write(result)` hands a new object to the caller. Add `result != nil` if the caller dereferences it. The same clause covers [a result that is either new or an argument](goverify.md#contracts-move-permissions).
 
 These cases of pointers are rejected with an explanation.
 
 - The address of a field, a slice element or a `for` loop variable
 - Pointers to slices, maps and arrays, and new objects without fields
-- A writing function whose parameters could overlap in part, such as `*int` together with `[]int` or with a struct that has an `int` field
 
 ## Slices
 
@@ -124,7 +96,7 @@ The model tracks backing identity, offset, length, capacity and nil status. Inde
 
 ## Slice regions and aliases
 
-A permission belongs to a backing location. Copying a slice descriptor or reslicing it creates another way to reach the same locations. These operations need valid bounds and preserve the shares already available. [Region bounds](goverify.md#slice-regions) use indices relative to the parameter, including when a caller passes a subslice.
+A permission belongs to a backing location. Copying a slice descriptor or reslicing it creates another way to reach the same locations. These operations need valid bounds and preserve the shares already available. [Region bounds](goverify.md#permissions) use indices relative to the parameter, including when a caller passes a subslice.
 
 The [alias examples](../examples/aliases/aliases.go) have [contracts](../examples/aliases/aliases.goverify) and [checked proofs](../examples/aliases/proofs).
 
@@ -154,14 +126,9 @@ Suppose `backing` is `[90, 10, 20, 30, 40]` and the caller passes `backing[1:4]`
 
 The caller can keep a descriptor for the tail. It must lend the entire share at `backing[3]` during the call. A retained read share there would prevent the write. Changing the contract to `write(xs[1:2])` leaves the store unproved, even though its index is in bounds. [Replay the counterexample](testing.md#replay-a-write-through-an-alias) to see which slot changed. The [Go tests](../examples/aliases/aliases_test.go) also show what an existing tail sees after append with and without spare capacity.
 
-Local aliases of a writable input can be declared by copying the parameter or another alias, or by taking a two-index slice of either. Their descriptors stay fixed. Reassigning an alias, appending through it and aliasing a private buffer remain unsupported.
+Local variables can hold any view of a slice and can be reassigned. The verifier follows the memory rather than the names, so a write through one view is visible through every other. Two slice parameters are separate if one is lent for writing. See [encoding/hex](encoding-hex.md) for an example.
 
-When the shared parameters are slices of scalar elements, they can overlap. A store through the writable slice updates the shared heap. A later read through another slice sees the update if the addresses coincide. In postconditions, read-only parameters still describe the entry state. See [encoding/hex](encoding-hex.md) for a proof that separates bounds safety from preservation of unread input.
-
-A direct writing helper can take a two-index view of the writable parameter
-or a local buffer. Passing `dst[9:13]` keeps the descriptor of `dst` intact.
-The callee receives the view and all stores affect the shared heap. Its
-write region must fit the caller's permissions. See the [UUID proof](uuid.md).
+A view can also be passed to a helper. `Encode(dst[9:13], id[4:6])` lends exactly these elements, and the caller knows that the rest of `dst` stays the same. See the [UUID proof](uuid.md).
 
 ## Local byte arrays and strings
 
@@ -178,34 +145,36 @@ for every byte. Subsequent writes leave the string unchanged.
 
 ## Ownership and moves
 
-Go copies a slice header on assignment. Both headers can still point at the same backing array. For private buffers the verifier follows a Rust-style move rule so that only one name can use that storage. The Go source still runs normally. No runtime copying, reference counting or deallocation is added.
+Go copies a slice header on assignment, so two variables can refer to the same elements. The verifier needs no rule for this, because permissions belong to memory and not to variables. A new slice comes with full permission. The function can use it, lend it, or give it away.
 
-```go
-var b Buffer
-b.Items = make([]int, 1, 2)
-other := b.Items         // move
-other[0] = 7
-// _ = b.Items[0]        // rejected, use of moved buffer
-b.Items = make([]int, 1) // independent owner
-b.Items[0] = 9
+The [examples](../examples/ownership) grow a buffer through a helper that consumes its argument:
+
+```text
+func Push(xs []int, x int) []int {
+    requires write(xs[:cap(xs)]) && len(xs) < 1024
+    ensures write(result[:cap(result)])
+    ensures len(result) == len(xs) + 1
+    ensures result[len(xs)] == x
+    ensures forall i in 0..len(xs) { result[i] == old(xs[i]) }
+}
 ```
 
-The [examples](../examples/ownership) use the following rules.
-
-| Operation | What the verifier checks |
+| Code | What happens to the permission |
 | --- | --- |
-| `var buf []T` or `var b Buffer` | Nil slices start with no slots. Each slice field in the local value, including nested value fields, can acquire its own storage. |
-| `other := buf` or `b.Items = buf` | A direct transfer moves the buffer. The source cannot be read, written or passed again until reinitialized with `make`, `nil` or another owned value. Sibling fields remain available. |
-| `First(b.Items)` | The helper receives a temporary read borrow. Its result cannot retain a reference to the buffer. |
-| `SetFirst(b.Items, x)` | A helper with `borrows write(xs)` can update the elements and return the same view to its owner. |
-| `b.Items = Push(b.Items, x)` | The input owner supplies the helper's required shares. The helper must prove that a private input produces a private result, whether it reused capacity or allocated. The returned header becomes the new owner. |
-| `return b.Items` | A single slice result from a recognized local buffer carries a checked private-storage guarantee. Returning an input view alone gives no such guarantee. |
+| `b.Items = make([]int, 1, 2)` | The function gets write permission for both elements. |
+| `other := b.Items` | Nothing. Both names refer to the same memory. |
+| `First(b.Items)` | A helper with `borrows read(xs)` gets a part and gives it back. The elements keep their values. |
+| `SetFirst(b.Items, x)` | A helper with `borrows write(xs)` gets all of it and gives it back. |
+| `b.Items = Push(b.Items, x)` | `Push` keeps the old slice and returns permission for the new one, which may use the same memory. Reading the old slice afterwards is an error. |
+| `return b.Items` | `ensures write(result)` hands the elements to the caller. |
 
-The checker follows each branch separately. Restore the availability of outer buffers before a loop back edge or `break`. On `return` there is no subsequent iteration. [Collect](../examples/ownership/ownership.goverify) supplies the length and prefix invariant. The verifier adds the storage obligation at the loop head.
+A loop that uses such a buffer states its permission in the invariant, as in [Collect](../examples/ownership/ownership.goverify):
 
-[Reset](../examples/ownership/ownership.go) moves the result of `Collect` into a second variable and reinitializes the first. Its [proof](../examples/ownership/proofs/Reset.lean) checks that the two writes yield independent results.
+```text
+invariant write(b.Items[:cap(b.Items)]) && len(b.Items) == completed
+```
 
-Transfers use a single destination and a single slice value. A function may return an owned buffer once alongside other results, as in `return buf, len(buf)`. Only a single slice result can give callers a private-storage guarantee. A sole `return b` may return a local value struct if all its buffer fields are still live, as in [scanTokens](../scan.go). Local copies of an entire struct containing private buffers, retained subslices of a private buffer, moving several owners in parallel and arbitrary escaping aliases are unsupported. Shared input views keep the [alias rules](#slice-regions-and-aliases) above. A write permission on a caller's slice does not turn it into a private allocation.
+The permissions of `borrows` clauses are invariants of every loop already, so they need no line of their own.
 
 ## Slice construction and growth
 
@@ -219,8 +188,8 @@ func Push(xs []int, x int) []int {
 
 ```text
 func Push(xs []int, x int) []int {
-    borrows write(xs[:cap(xs)])
-    requires len(xs) < 1024
+    requires write(xs[:cap(xs)]) && len(xs) < 1024
+    ensures write(result[:cap(result)])
     ensures len(result) == len(xs) + 1
     ensures result[len(xs)] == x
     ensures forall i in 0..len(xs) { result[i] == old(xs[i]) }
@@ -228,7 +197,7 @@ func Push(xs []int, x int) []int {
 }
 ```
 
-`write(xs[:cap(xs)])` is sufficient on both paths. A plain `write(xs)` leaves the first spare slot uncovered when there is room. For a smaller footprint see `AppendInPlace` above. The caller keeps its original slice header and receives the same shares back. The Go return value has a new header.
+`write(xs[:cap(xs)])` includes the spare elements that `append` may fill. The caller gives up `xs` and gets `result`. For a function that appends in place and gives `xs` back, see `AppendInPlace` above.
 
 | Entry condition | Backing visible to the caller | Result |
 | --- | --- | --- |
@@ -237,9 +206,8 @@ func Push(xs []int, x int) []int {
 
 The proof must work for any modeled growth policy. Avoid relying on doubling or an exact capacity after reallocation. The [worked examples](../examples/allocation/buffer.go) also show how to update a local buffer with `buf[i] = x` and `buf = append(buf, x)`. In [Collect](../examples/allocation/buffer.goverify) the invariant ties the buffer length to `completed` and each written position to the same input position. The buffer starts with no spare capacity, so preservation has to cover both reuse and repeated reallocation. The range rule proves termination.
 
-- Use `make` in a direct declaration, assignment to a local buffer or return. Use a single-element `append` on a direct variable or an owned field. Store the result in a local owner or return it directly. For a borrowed parameter only the direct return is supported.
-- Elements can be nonzero-sized basic values or reference-free structs, including nested value records. Zero-sized elements, slice literals, variadic or multiple appended elements, helper calls inside allocation operands and growth through a borrowed struct pointer are unsupported.
-- Local buffers permit indexing, length, capacity, and range reads. Maintain a [single owner](#ownership-and-moves) and avoid modifying a local buffer while ranging over it. This restriction prevents aliases from retaining an outdated backing snapshot. A separate input may be ranged over while the local buffer grows.
+- `make` and a single-element `append` can stand wherever an expression can, except in the right operand of `&&` or `||` and in loop conditions.
+- Elements can be nonzero-sized basic values or structs without references. Zero-sized elements, slice literals, and appending several elements at once are unsupported.
 
 ## Maps
 
@@ -299,7 +267,7 @@ i, xs[i], xs[0] = 0, v, -1
 1. Save destination indices and all right-hand values before the first store. `Swap` reads both original fields. `Mark` remembers the original `i`.
 2. Store from left to right. In `Mark`, if the original `i` was zero the last write wins. Otherwise `v` stays at the original index. Each store needs permission even if a later one overwrites it.
 
-Destinations can mix locals, nested value fields, fields of a directly borrowed pointer, map entries, slice elements and value fields of slice elements. Updates through local slice aliases use the latest contents of the same backing array. The [rules for writable parameters](#permissions-and-entry-values) still apply. Helpers in assignment targets and reassignment of writable aliases are unsupported. A writing helper must supply the entire right side. Keep the destination indices independent of the writable argument and its aliases, or split the call and the assignment into separate statements to specify the order.
+Destinations can mix locals, struct fields, objects behind pointers, map entries and slice elements. Go doesn't fix whether some operands are read before or after a call in the same statement. The verifier [rejects a statement](goverify.md#helpers) where that could matter.
 
 ## Statements and contracts
 

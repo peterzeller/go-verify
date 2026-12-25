@@ -28,7 +28,7 @@ func mirror() {}
 func Origin() (r *Point) {
     ensures r.x == 0
     ensures r.y == 0
-    returns write(r)
+    ensures write(r)
     ensures r != nil
 }
 

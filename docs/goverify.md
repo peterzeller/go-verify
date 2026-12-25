@@ -69,20 +69,15 @@ See [selecting specifications](projects.md#selecting-specifications) for command
 
 For a [method](methods.md), include the receiver exactly as declared, for example `func (p *parser) cur() lexeme { … }`. Use `parser.cur` to select this method with `--func`, and add `--spec functional` for the named parser contract.
 
-**Explicit footprints.** A contract grants exactly the access its `borrows` clauses list. With no `borrows` clauses, the function receives no access to memory reachable from its slice, map and pointer inputs. Testing against `nil` and reading slice length or capacity only inspect the descriptor and need no borrow. Reading `len(m)` for a non-nil map requires a share of the map. A function without any contract gets the same empty footprint, with `requires true` and `ensures true`. Nothing is inferred from the body.
+**Access needs permission.** A function may only read or write memory for which its contract asks for [permission](#permissions). Without such a clause it can't access memory reachable from its slice, map and pointer inputs. Comparing with `nil` and reading the length or capacity of a slice need no permission. `len(m)` of a map does. A function without any contract gets `requires true` and `ensures true`. Nothing is inferred from the body.
 
-A single `borrows read(xs[:1])` requests just that region, even if the body reads a second element. `borrows read(xs[:0])` requests no element access. When a body needs more, the check reports the clause to add, for example `missing borrows read(xs) for the read at lib.go:5:12`, or `requires borrows write on the parameter` for a write. See [local ownership](values.md#ownership-and-moves) for moves and temporary loans.
+When a body needs more than the contract grants, the check reports the clause to add, for example `missing borrows read(xs) for the read at lib.go:5:12`.
 
 | Clause | Scope and obligations |
 | --- | --- |
-| `requires p` | Callers establish `p` on entry. The body can assume it. |
-| `borrows read(xs)` | Supply any positive fractional share at each visible backing location. Reads preserve the share and the contents. Return exactly those resources. For pointer and map borrows see [permissions](values.md#permissions-and-entry-values). |
-| `borrows read(p.toks)` | Supply read access to a nested slice, map or pointer. Access through a pointer to reach the field requires its own borrow. |
-| `borrows write(p)` | Supply full permission to a parameter. Several [pointers](values.md#pointers) can be writable, but only one slice or map. For a slice this covers just the visible elements. A write requires a single shared parameter except for pointers, [scalar-element slices](values.md#slice-regions-and-aliases) and [distinct opaque handles](external.md#opaque-state). |
-| `borrows read(xs[lo:hi])` | Supply a positive share at each backing slot in the half-open interval `[lo, hi)` relative to `xs`. |
-| `borrows write(xs[lo:hi])` | Supply full permission on that interval. Use `write(xs[:cap(xs)])` to include all spare slots. See [slice regions and aliases](values.md#slice-regions-and-aliases). |
-| `returns write(r)` | Give the caller full permission to the object of the pointer result `r`. The function proves that the object is new or belongs to its `borrows write` regions. It says nothing for a nil result, so add `ensures r != nil` where that holds. See [returned permissions](values.md#returned-permissions). |
-| `ensures p` | Prove `p` at each return. Memory is read [as it is at the return](#state), and a parameter is the argument that was passed. Refer to the result names declared in the contract or `result` for a single unnamed result. |
+| `requires p` | Callers establish `p` on entry. The body can assume it. A permission in `p` moves from the caller to the function. |
+| `borrows A` | Short for `requires A` and `ensures A`, and also an invariant of every loop. `A` is usually a [permission](#permissions) such as `read(xs)` or `write(p)`. What it says about memory, as in `write(p) && p.n >= 0`, holds before every iteration too. |
+| `ensures p` | Prove `p` at each return. Memory is read [as it is at the return](#state), and a parameter is the argument that was passed. Refer to the result names declared in the contract or `result` for a single unnamed result. A permission in `p` moves from the function to the caller. |
 | `uses parser.pop.safety` | Check all calls to this helper against the selected [named specification](#named-specifications). |
 | `assumes smaller` | Permit a conditional proof under the matching contract of a directly called helper. |
 | `assumes ErrLength` | Allow returning the named package variable as a [stable non-nil error sentinel](values.md#error-results). The result remains conditional. |
@@ -113,12 +108,6 @@ Names bind by position and are in scope only in `ensures`. Use a distinct name f
 
 Go's own named result variables start at their zero values and can appear in loop invariants under their Go names. A bare `return` returns their current values. In [FirstPositive](../examples/flow/flow.goverify), the invariant mentions `index` and `found`, while the postcondition calls the same outputs `position` and `ok`.
 
-### Slice regions
-
-A region targets a slice parameter. Bounds are evaluated on entry with Go integer semantics. You can use integer literals and parameters, `len` and `cap` of slice inputs, integer conversions, `max` and supported integer operators other than division and remainder. Omitted bounds default to zero and `len(xs)`. Nested resources such as `p.toks` still require a whole read borrow.
-
-Lean checks `0 <= lo && lo <= hi && hi <= cap(xs)` whenever the declared `requires` clauses hold. An invalid region leaves a safety obligation. An empty region supplies no slots. You can combine read and write regions on one parameter. All views use the same permission ledger, so overlap never adds two shares together.
-
 ### Imported functions and opaque state
 
 Calls to common library functions use the [contracts that come with go-verify](library-specs.md). To add or replace one, declare the import and its contract in the file that specifies the caller. This example uses a local alias.
@@ -131,7 +120,7 @@ extern func str.HasPrefix(text, prefix string) bool {
 }
 ```
 
-An `extern func` declaration is an explicit assumption about code that lives elsewhere. It accepts `requires`, `ensures`, `borrows` and `returns`. Use an imported receiver such as `extern func (sc *scanner.Scanner) Scan() (pos token.Pos, kind token.Token, text string)` for a method. Use `opaque scanner.Scanner { Remaining int }` to declare a logical observation of a borrowed pointer. A mutation requires `borrows write(sc)` and can relate the final observation to `old(sc.Remaining)`.
+An `extern func` declaration is an explicit assumption about code that lives elsewhere. It accepts `requires`, `ensures` and `borrows`. Use an imported receiver such as `extern func (sc *scanner.Scanner) Scan() (pos token.Pos, kind token.Token, text string)` for a method. Use `opaque scanner.Scanner { Remaining int }` to declare a logical observation of a borrowed pointer. A mutation requires `borrows write(sc)` and can relate the final observation to `old(sc.Remaining)`.
 
 The driver checks the Go signature and every used declaration stays visible as a conditional dependency. See [imported contracts](external.md) for type restrictions, the aliasing rules, the meaning of the assumptions and a [complete scanner proof](external.md#the-parsers-scanner-loop).
 
@@ -139,9 +128,12 @@ The driver checks the Go signature and every used declaration stays visible as a
 
 Bind multiple results together with `index, found := Find(xs, target)` or assign existing variables with `index, found = Find(xs, target)`. In [Contains](../examples/flow/flow.go), `_, found := Find(xs, target)` discards the index. The callee still has to terminate and satisfy its entire contract. A caller can forward all the results with `return Find(xs, target)` or use a read-only call to supply the argument list of another helper.
 
-Call a local function or method, a [linked package function](projects.md#verification-workspaces) or an [imported function with a contract](external.md) in an assignment, local declaration, standalone call statement or direct return such as `return p.cur()`. Read-only calls can also appear inside expressions, including `if p.cur().text != s` and arguments to another helper. Each occurrence must satisfy the callee's preconditions and permissions. Calls on the right of `&&` or `||`, in loop tests and range sources, or in assignment targets are unsupported. Use a separate `if` to keep a conditional call under its guard.
+Call a local function or method, a [linked package function](projects.md#verification-workspaces) or an [imported function with a contract](external.md) as a statement or inside an expression, for example `return p.cur()` or `if p.cur().text != s`. Each call must satisfy the callee's preconditions, including its [permissions](#permissions). Helpers use the same supported types and contracts as their callers.
 
-Helpers use the same supported types and contracts as their callers. A writing helper can receive the caller's writable parameter, an [owned local slice](values.md#ownership-and-moves) or a two-index view of either. It can also receive any pointer, such as `&x`. It can be a standalone statement, a direct return, the whole condition of an `if` (including `if !p.eat(s)`) or an operand of `&&` or `||` there, or the whole right side of a local binding or [multiple assignment](values.md#multiple-assignment) with independent destination indices. [MoveTwice](../examples/values/example.go) passes the updated point from one call to the next. Generate `Move` before checking `MoveTwice`. In the [helper example](../examples/helper), the caller assigns `m = smaller(m, xs[i])` and includes `assumes smaller`. The helper has its own contract.
+- In the condition of an `if`, a call may also stand on the right of `&&` or `||`. Elsewhere such a call is unsupported, because Go runs it only sometimes. Calls in the condition of a loop are unsupported too.
+- Go doesn't fix whether an operand such as `x.n` is read before or after a call in the same statement. If the call may write memory, the verifier rejects the statement. Store one of the two in a variable first.
+
+[MoveTwice](../examples/values/example.go) passes the updated point from one call to the next. In the [helper example](../examples/helper), the caller assigns `m = smaller(m, xs[i])` and includes `assumes smaller`. The helper has its own contract.
 
 ```text
 func smaller(a, b int) int {
@@ -165,6 +157,79 @@ unreachable fail
 The clause covers all standalone calls resolved to this same-package function in the selected body. Lean requires a contradiction on every path reaching a marked statement, before evaluating its receiver or arguments. This can rule out a call whose arguments or body are outside the supported subset. It adds no assumption about the callee. A reachable call prevents verification even if it would simply return. A duplicate or unused clause is an error. A call used as a value cannot be marked this way.
 
 The verifier never infers this clause. In particular, a function named `fail` has no special status. The native test worker executes ordinary Go and has no trace of the marked statements, so sampling cannot detect a reached site. See [the cursor argument](methods.md#advancing-the-parser) for the proof and its scope.
+
+## Permissions
+
+`read(r)` and `write(r)` are the right to access the memory that the reference `r` names. They are written inside ordinary formulas, next to facts about the values.
+
+```text
+func (c *Counter) Step() bool {
+    requires c != nil
+    borrows write(&c.n) && read(&c.limit)
+    ensures result == (old(c.n) < c.limit)
+    ensures result implies c.n == old(c.n) + 1
+}
+```
+
+| Reference | Memory |
+| --- | --- |
+| `p` | The object that the pointer `p` refers to, with all its fields |
+| `&p.f` | One field of that object |
+| `p.f` | Whatever the field `f` refers to, for example the elements of a slice. Reading `p.f` itself needs permission for the field. |
+| `xs` | The elements `xs[0]` to `xs[len(xs)-1]` |
+| `xs[lo:hi]` | The elements from `lo` up to but excluding `hi`. `xs[:cap(xs)]` includes the spare ones. |
+| `&xs[i]` | One element |
+| `m` | All entries of the map `m` |
+| `nil` | Nothing, so `write(p)` holds for a nil pointer. Add `p != nil` if the function dereferences it. |
+
+### Permissions are counted
+
+There is one full permission for each memory location. `write` needs all of it. `read` needs some part, so several readers can share a location. **`&&` adds up its two sides.** `write(p) && write(q)` therefore says that `p` and `q` are different objects, and `write(dst) && read(src)` says that the two slices have no element in common.
+
+```text
+func Swap(p, q *int) {
+    requires p != nil && q != nil
+    borrows write(p) && write(q)
+    ensures *p == old(*q) && *q == old(*p)
+}
+```
+
+`Swap(&x, &x)` is rejected at the call. To allow it, say so: `write(p) && (p != q implies write(q))`. Several clauses of the same kind are also joined with `&&`.
+
+### Contracts move permissions
+
+A caller hands over the permissions in `requires` and gets back those in `ensures`.
+
+| Clause | Effect on the caller |
+| --- | --- |
+| `borrows read(p)` | It keeps a part, so the memory can't change. |
+| `borrows write(p)` | It gets the permission back. The memory may have changed. |
+| `requires write(p)` | It gives the memory away and can't use it again. |
+| `ensures write(result)` | It gains permission, for example to a new object or slice. |
+
+**Whatever the caller doesn't hand over stays the same**, so a contract needn't say so. [OrNew](../examples/pointers/example.go) shows how a permission moves through a call. The result is either the receiver or a new object:
+
+```text
+func (c *Counter) OrNew(limit int) *Counter {
+    requires write(c)
+    ensures write(result) && result != nil
+    ensures c != nil implies result == c && result.n == old(c.n)
+    ensures c == nil implies result.n == 0
+}
+```
+
+### Where permissions can stand
+
+- Permissions can stand under `&&`, on the right of `implies`, and under `forall i in lo..hi`. They can't stand under `!`, `||`, `==`, `exists` or `old`, because these don't say how much permission there is.
+- A clause may only read memory that its side of the contract has permission for: what `requires` grants for `requires` and `old(…)`, and what `ensures` gives back for the rest of `ensures`. Put a permission before the facts that rely on it.
+- A [definition](#definitions) with permissions has the result type `assertion`.
+- The bounds of a region must satisfy `0 <= lo && lo <= hi && hi <= cap(xs)`. An empty region grants nothing.
+
+```text
+def counter(c *Counter) assertion {
+    return c != nil && write(c) && 0 <= c.n && c.n <= c.limit
+}
+```
 
 ## Loops
 
@@ -196,7 +261,7 @@ Unlabeled `break` and `continue` target the innermost loop. Each path has its ow
 | --- | --- | --- |
 | End of the body or `continue` | Run the indexed post statement once, or advance the hidden range counter | Reestablish the invariant and prove progress |
 | `break` | Skip the post statement and run the code after the loop with the current state | Prove that continuation from the break site, without assuming the loop test is false |
-| `return` | Leave the function, even inside nested loops | Prove safe evaluation, the postcondition and return of borrowed permissions |
+| `return` | Leave the function, even inside nested loops | Prove safe evaluation, the postcondition, including the permissions it gives back |
 
 In `Find`, the assignment to `index` invalidates `index == -1` immediately before `break`. This is safe because execution never returns to the loop head. [Repeat](../examples/flow/flow.go) breaks out of its inner range while the outer range continues. Its contract checks the returned witness and failure sentinels. It makes no claim that failure proves all the values are distinct.
 
@@ -365,7 +430,7 @@ def all(xs []int, P func(int) bool) bool {
 ```
 
 - `ensures result == ratio(sum, count)` permits a zero count without dividing by zero, because only the selected branch is evaluated. Arguments are evaluated once, including unused ones, and each must be safe.
-- Parameters can have any supported type, including slices, contents types, `integer` and functions. The result can be any of these except a function.
+- Parameters can have any supported type, including slices, contents types, `integer` and functions. The result can be any of these except a function, or `assertion` for a formula with [permissions](#permissions).
 - A definition that reads memory reads it as it is where the definition is used. So `old(all(xs, P))` is about the elements on entry. `old` isn't available inside a definition.
 - For a function parameter, pass another definition, a quantified function, or a function literal. The literal can use names from around it:
 
@@ -396,3 +461,4 @@ Earlier versions had more constructs. Using one is an error that names its repla
 | `isError(err, Code, x)`, `isError(err, ErrLength)` | `err == Code(x)`, `err == ErrLength` |
 | `sameBits(x, y)` | `math.Float64bits(x) == math.Float64bits(y)` |
 | `mathInt(x)` | `integer(x)` |
+| `returns write(r)` | `ensures write(r)` |

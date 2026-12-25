@@ -4,6 +4,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"slices"
 )
 
 // WordBits fixes the Go machine integer width independently of the host
@@ -14,76 +15,66 @@ func GoSizes() types.Sizes {
 	return &types.StdSizes{WordSize: WordBits / 8, MaxAlign: WordBits / 8}
 }
 
-// Program carries the checked Go types through to the indexed Lean
-// syntax GV.Expr and GV.Cmd. Arguments use signature order. Local IDs are fresh
-// for each assignment, so the postcondition can still see the entry state.
+// Program carries the checked Go types through to the Lean program. Each Go
+// variable of the body has its own entry in Vars. Arguments use signature
+// order.
 type Program struct {
 	*Contract
 	// Sentinels are explicit assumptions about stable package error values.
 	Sentinels []string
+	Vars      []Variable
 	Body      Cmd
 	Helpers   []*Contract
 	// HelperNames gives the Go name of each helper for presentation only,
 	// such as naming verification conditions. Identity is the index.
 	HelperNames []string
-	// LocalNames records source names for fresh SSA bindings. IDs, rather
-	// than spelling, continue to determine identity and scope.
+	// LocalNames holds names for temporary values, also for presentation.
 	LocalNames map[Local]string
 }
 
-// ResultOwnership is a postcondition checked by Lean. Preserving an
-// owned input never grants exclusive access to an arbitrary borrowed view.
-type ResultOwnership uint8
+// A Variable of the function body. Name is unique in the function. Init is
+// an argument or a zero value, since declarations are assignments. A
+// variable without a type counts the iterations of a range loop.
+type Variable struct {
+	Name string
+	Type types.Type
+	Init Value
+}
 
-const (
-	NoOwnership ResultOwnership = iota
-	OwnedResult
-	PreserveOwnership
-)
-
+// A Contract consists of three formulas that may contain permissions.
+// Borrows is lent to the function and holds on entry and on exit. The
+// permissions in Pre are handed over for good, and those in Post are
+// handed to the caller.
 type Contract struct {
 	// Signature has the receiver as input zero for a method. Method retains
 	// the original Go object for invoking the native method expression.
 	Signature *types.Signature
 	// InputNames preserves the concrete Go names when a contract supplies
 	// a separate signature (including the receiver at input zero).
-	InputNames []string
-	Method     *types.Func
-	Borrows    []Borrow
-	Ownership  ResultOwnership
-	// Grants lists the pointer results that the caller may write through.
-	// Each object is new or belongs to the written regions of the call.
-	Grants    []int
-	Extern    bool // the implementation is elsewhere and assumed
-	Pre, Post Value
+	InputNames         []string
+	Method             *types.Func
+	Extern             bool // the implementation is elsewhere and assumed
+	Borrows, Pre, Post Value
 }
 
-// Borrow identifies a resource by parameter and direct field positions.
-// A slice View retains typed entry bounds. Nil denotes the visible input.
-type Borrow struct {
-	Param  int
-	Fields []int
-	Write  bool
-	View   *Reslice
+// Writes reports whether a call can change memory that existed before.
+func (c *Contract) Writes() bool { return MayWrite(c.Borrows) || MayWrite(c.Pre) }
+
+// WritesInput reports whether the contract asks for a write permission
+// that is reached through parameter i.
+func (c *Contract) WritesInput(i int) bool {
+	return writes(c.Borrows, i) || writes(c.Pre, i)
 }
 
-// The body threads the view of one writable parameter through its
-// statements. This is the written slice, map or struct value, or else the
-// first written pointer. Other written pointers are ordinary values.
-func (c *Contract) WriteParam() int {
-	first := -1
-	for _, b := range c.Borrows {
-		if !b.Write {
-			continue
-		}
-		if !IsPointer(c.Signature.Params().At(b.Param).Type()) {
-			return b.Param
-		}
-		if first < 0 {
-			first = b.Param
-		}
+func writes(v Value, i int) bool {
+	input := func(v Value) bool { return Contains(v, func(v Value) bool { return v.Node == Input(i) }) }
+	switch x := v.Node.(type) {
+	case Permission:
+		return x.Write && input(x.X)
+	case Invoke:
+		return MayWrite(x.Fn) && slices.ContainsFunc(x.Args, input)
 	}
-	return first
+	return slices.ContainsFunc(Operands(v), func(x Value) bool { return writes(x, i) })
 }
 
 func IsPointer(t types.Type) bool {
@@ -94,8 +85,6 @@ func IsPointer(t types.Type) bool {
 	return ok
 }
 
-func (c *Contract) Writable() bool { return c.WriteParam() >= 0 }
-
 type Value struct {
 	Type types.Type
 	Node ValueNode
@@ -105,8 +94,22 @@ type ValueNode interface{ valueNode() }
 type Input int
 type Result struct{}
 
+// Local is a value bound for the rest of a statement, a quantified variable
+// or a parameter of a definition.
 type Local uint
-type Const struct{ V constant.Value }
+
+// Var reads the variable with this index in Program.Vars.
+type Var int
+
+// Counter reads a variable that counts iterations as an int.
+type Counter Var
+
+// A Const with a Name is a string constant declared in Go. Its value is
+// then stated once, under that name.
+type Const struct {
+	V    constant.Value
+	Name string
+}
 type Zero struct{}
 
 // ErrorValue is a local named integer implementing error, or a stable
@@ -146,15 +149,6 @@ type Reslice struct {
 	High   *Value
 }
 
-// RegionCheck checks slice bounds after the declared preconditions hold.
-type RegionCheck struct {
-	View  Reslice
-	Write bool
-}
-
-// Rebase pairs a saved slice descriptor with the current backing.
-type Rebase struct{ View, Storage Value }
-
 type Builtin uint8
 
 const (
@@ -189,64 +183,10 @@ func (Select) valueNode()       {}
 func (Record) valueNode()       {}
 func (Access) valueNode()       {}
 func (Reslice) valueNode()      {}
-func (RegionCheck) valueNode()  {}
-func (Rebase) valueNode()       {}
+func (Var) valueNode()          {}
+func (Counter) valueNode()      {}
+func (Deref) valueNode()        {}
 func (ApplyBuiltin) valueNode() {}
 
-// Allocation carries layout information for concrete capacity selection.
-// Limit is the maximum element count in the supported allocation budget.
-type Allocation struct {
-	Layout, Limit uint
-}
-type MakeSlice struct {
-	Allocation
-	Site     Local
-	Length   Value
-	Capacity *Value
-}
-type AppendOne struct {
-	Allocation
-	Slice, Element Value
-}
-
-// AfterAppend is the original caller view, including a possible backing write.
-type AfterAppend struct{ Slice, Element Value }
-
-// PrivateBuffer keeps local ownership of a slice backing or a pointed-to
-// object across a loop back edge.
-type PrivateBuffer struct{ Slice Value }
-
-// Granted keeps the right to write an object that is new or belongs to the
-// written regions of the function across a loop back edge.
-type Granted struct{ Pointer Value }
-
-func (Granted) valueNode()       {}
-func (PrivateBuffer) valueNode() {}
-func (MakeSlice) valueNode()     {}
-func (AppendOne) valueNode()     {}
-func (AfterAppend) valueNode()   {}
-
-// A StoreUpdate returns the new state of the writable parameter or a local buffer.
-// For a struct pointer the replacement is a whole value, so Index is nil.
-// Path names the assigned fields from the pointed-to value, or is empty
-// when the whole value is assigned.
-type StoreUpdate struct {
-	Root        Value
-	Index       *Value
-	Replacement Value
-	Path        []int
-}
+// Deref reads the object that Root points to.
 type Deref struct{ Root Value }
-
-func (StoreUpdate) valueNode() {}
-func (Deref) valueNode()       {}
-
-type Continue struct{ State Value }
-type Break struct{ State Value }
-type Early struct{ Return Value }
-type Counter struct{ ID Local }
-
-func (Continue) valueNode() {}
-func (Break) valueNode()    {}
-func (Early) valueNode()    {}
-func (Counter) valueNode()  {}

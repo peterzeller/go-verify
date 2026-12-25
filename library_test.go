@@ -92,6 +92,10 @@ func Count(s string) int { return strings.Count(s, "x") }
 func Double(s string) string { return strings.Repeat(s, 2) }
 
 func Label(n int) string { return "loop " + strconv.Itoa(n) }
+
+func First(text string) string { return strings.Split(text, ",")[0] }
+
+func Word(text string) string { return strings.Fields(text)[0] }
 `
 
 func shippedFixture(t *testing.T, spec string) string {
@@ -152,8 +156,7 @@ func TestShippedProofs(t *testing.T) {
 		{"any base", "Render", "func Render(n int64, base int) string { requires base > 0 }", unproved},
 		{"bounded length", "Double", "func Double(s string) string { requires len(s) < 1000 }", verified},
 		{"bounded result", "Label", "func Label(n int) string { ensures len(result) <= 25 }", verified},
-		{"tighter result", "Label", "func Label(n int) string { ensures len(result) <= 24 }", unproved},
-		{"unstated result", "Key", "func Key(line string) string { ensures len(result) <= len(line) }", unproved},
+		{"new slice", "First", "func First(text string) string {}", verified},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := load(shippedFixture(t, tc.spec), "")

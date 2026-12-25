@@ -123,26 +123,22 @@ func Spin() { for {} }
 func Unnamed(int) {}`)
 	log := projectOutput(t, invalid, "generate", dir)
 	containsAll(t, log, "no functions selected", "selected=0 unspecified=6")
-	// The default specification has an empty footprint. Each write is
-	// reported with the clause that grants it. Nothing is inferred.
-	log = projectOutput(t, unsupported, "generate", "--safety", dir)
-	containsAll(t, log, "generated=2 unproved=1 unsupported=3", "decreases",
-		"Move [implicit safety]", "requires borrows write", "Fill [implicit safety]")
+	// The default specification grants nothing. Nothing is inferred.
+	log = projectOutput(t, unproved, "generate", "--safety", dir)
+	containsAll(t, log, "generated=5 unproved=1", "decreases", "Move [implicit safety]", "Fill [implicit safety]")
 	if strings.Contains(log, "Borrows ") {
 		t.Fatal("the default specification must not list borrows")
 	}
 	write(filepath.Join(dir, "lib.goverify"), `package example
 func Move(p *Point) { borrows write(p) }
 func Count(m map[int]int, k int) { borrows write(m) }`)
-	log = projectOutput(t, unsupported, "generate", "--safety", dir)
-	containsAll(t, log, "generated=4 unproved=1 unsupported=1", "Borrows write(p)", "Borrows write(m)")
+	log = projectOutput(t, unproved, "generate", "--safety", dir)
+	containsAll(t, log, "generated=5 unproved=1", "Borrows write(p)", "Borrows write(m)")
 	s := load(dir, "")
 	s.safety = true
-	if !s.translate("Move").program.Writable() || s.translate("Shadow").program.Writable() {
+	if !s.translate("Move").program.Writes() || s.translate("Shadow").program.Writes() {
 		t.Fatal("incorrect write permission")
 	}
-	write(filepath.Join(dir, "lib.goverify"), "package example\nfunc Move(p *Point) {}")
-	expect(t, unsupported, "requires borrows write", func() { run([]string{"generate", "--safety", "--func", "Move", dir}) })
 	write(filepath.Join(dir, "lib.goverify"), "package example\nfunc Move(")
 	expect(t, invalid, "lib.goverify", func() { run([]string{"generate", "--safety", "--func", "Move", dir}) })
 }
@@ -186,7 +182,7 @@ func TestProjectSafetyProofs(t *testing.T) {
 	root := filepath.Join(module, "internal/property/worker")
 	write(filepath.Join(module, "go.mod"), "module example.org/safety\n\ngo 1.24.4\n")
 	// Exercise the real worker without creating proofs in the source tree.
-	for _, name := range []string{"check.go", "data.go", "run.go"} {
+	for _, name := range []string{"check.go", "contents.go", "data.go", "run.go"} {
 		write(filepath.Join(root, name), contents(t, filepath.Join("internal/property/worker", name)))
 	}
 	write(filepath.Join(root, "proofs/gvBool.lean"), contents(t, "internal/property/worker/proofs/gvBool.lean"))
@@ -206,10 +202,9 @@ func FirstOrZero(xs []int) int { borrows read(xs) }`)
 	containsAll(t, log, "VERIFIED example.org/safety/internal/property/worker.gvBool [implicit safety]", "UNPROVED example.org/safety/internal/property/worker/bad.gvBool [implicit safety]",
 		"UNPROVED example.org/safety/internal/property/worker/bad.Bad", "VERIFIED example.org/safety/internal/property/worker/bad.First", "Requires len(xs) > 0",
 		"VERIFIED example.org/safety/internal/property/worker/bad.FirstOrZero", "Borrows read(xs)",
-		"UNSUPPORTED example.org/safety/internal/property/worker/bad.Fill [implicit safety]", "requires borrows write on the parameter",
+		"UNPROVED example.org/safety/internal/property/worker/bad.Fill [implicit safety]", "missing borrows write(xs) for the write at",
 		"missing borrows read(xs) for the read at", "go-verify check --safety --func gvBool",
-		"UNPROVED example.org/safety/internal/property/worker.(*gvTrace).writable [implicit safety]", "missing borrows read(t.writes)",
 		"verified=3 unproved=3 unsupported=", "Trusted:")
 	log = projectOutput(t, unsupported, "check", "--safety", root)
-	containsAll(t, log, "VERIFIED example.org/safety/internal/property/worker.gvBool [implicit safety]", "UNPROVED example.org/safety/internal/property/worker.(*gvTrace).writable [implicit safety]", "verified=1 unproved=1 unsupported=")
+	containsAll(t, log, "VERIFIED example.org/safety/internal/property/worker.gvBool [implicit safety]", "verified=1 unsupported=")
 }

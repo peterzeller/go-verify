@@ -340,7 +340,7 @@ func Insert(m map[string]int, key string) int {
 		a := tr.src.translate("Move")
 		// Deliberately model a translator that drops the store. Both
 		// implementations satisfy the weakened property on this input.
-		a.program.Body = ir.Return{Result: record([]ir.Value{record(nil), {Type: a.program.Signature.Params().At(0).Type(), Node: ir.Input(0)}})}
+		a.program.Body = ir.Return{Result: record(nil)}
 		tr.leanWorker = startRunner(a, tr.src.linkHelpers(a, map[string]bool{}), dir)
 		t.Cleanup(tr.leanWorker.Close)
 		tr.differential = true

@@ -17,7 +17,7 @@ func Name(s string) (res *name.Name) {
     // gobra[array]: requires len(chrs) == 131072
     // gobra[permission]: ensures acc(&chrs)
     // gobra[array]: ensures len(chrs) == 131072
-    returns write(res)
+    ensures write(res)
     ensures res != nil
 }
 
@@ -25,6 +25,6 @@ func Name(s string) (res *name.Name) {
 extern func name.New(start int, length int) (res *name.Name) {
     ensures res.Length_ == length
     ensures res.Start_ == start
-    returns write(res)
+    ensures write(res)
     ensures res != nil
 }

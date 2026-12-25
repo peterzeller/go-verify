@@ -15,7 +15,7 @@ func assert(ok bool) {
 extern func b.CreateRectangle() (res *b.Rectangle) {
     ensures res.Width == 2
     ensures res.Height == 5
-    returns write(res)
+    ensures write(res)
     ensures res != nil
 }
 

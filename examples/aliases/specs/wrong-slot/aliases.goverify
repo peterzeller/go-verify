@@ -3,8 +3,7 @@ package aliases
 // Intentionally wrong. middle starts at xs[1], so middle[1] writes xs[2].
 func WriteThrough(xs []int, v int) int {
     requires len(xs) >= 3
-    borrows read(xs)
-    borrows write(xs[1:2])
+    borrows read(xs[:1]) && write(xs[1:2]) && read(xs[2:])
     ensures result == v
     ensures xs[2] == v
     ensures xs[0] == old(xs[0])

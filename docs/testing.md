@@ -115,7 +115,7 @@ For `append`, test both a full slice and a view with spare capacity. The followi
 ./go-verify test --func Push --case '{"xs":{"backing":[9,3,5],"offset":1,"len":1,"cap":1},"x":8}' examples/allocation
 ```
 
-To check a move across a helper call, try [Reset](../examples/ownership/ownership.go). It moves the result of `Collect`, allocates a new slice under the original name and writes to both. The result should be `(7, 11)` and the input should remain unchanged.
+To check that a new allocation is separate from an earlier one, try [Reset](../examples/ownership/ownership.go). It keeps the result of `Collect` under another name, allocates a new slice under the original name and writes to both. The result should be `(7, 11)` and the input should remain unchanged.
 
 ```sh
 ./go-verify test --func Reset --case '{"xs":[2,4,6],"x":11}' examples/ownership
@@ -154,3 +154,7 @@ The concrete Lean runner uses full shares. The proof checks each access against 
 | 6 | `INCONCLUSIVE` because no case qualified, coverage was incomplete, or a time or step limit was reached |
 
 If no input qualified, check the per-clause discard counts. A narrow domain might simply need a handpicked `--case`. A successful test leaves every proof obligation open. Use `prove` for automatic proof search or `generate` and `check` for a saved proof of total correctness under the [stated trust assumptions](../README.md#scope-and-trust).
+
+## Negative tests of go-verify
+
+A proof that stays open says little by itself, because it can also mean weak automation. Lean proves that the verification conditions are sound, so [a few small negative tests](../negative_test.go) guard only the translation, which Lean does not see. `TestCounterexamples` runs Go and the Lean model on an input that breaks a contract. `TestFalseClaims` covers what no input shows, such as a missing permission. It pairs each false claim with a true one that verifies and names the condition that must stay open. When adding a construct, prefer a counterexample, and keep the program small.

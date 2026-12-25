@@ -1,7 +1,7 @@
 #!/bin/sh
 # Prepare a scratch proof for one generated function in the root Lake
 # workspace and print its path. Open the file with the Lean language server
-# and edit below `go_mem_finish`: Lean reuses the prepared goals, so each
+# and edit below `go_mem_vcs`: Lean reuses the prepared goals, so each
 # edit is checked in seconds. The scratch file is disposable and never a
 # saved proof.
 #
@@ -44,8 +44,8 @@ open GV.Mem
 set_option maxHeartbeats 1500000
 
 theorem verified : TotalCorrect program := by
-  go_mem_prepare program
-  go_mem_finish
+  go_mem_vcs program
+  all_goals try go_mem_step
   go_mem_names
   go_mem_goals
   all_goals sorry

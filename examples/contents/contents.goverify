@@ -35,8 +35,8 @@ func IndexByte(s string, c byte) int {
 }
 
 func Append(xs []int, x int) []int {
-    borrows write(xs[:cap(xs)])
-    requires len(xs) < 1000
+    requires write(xs[:cap(xs)]) && len(xs) < 1000
+    ensures write(result[:cap(result)])
     ensures seq(result) == old(seq(xs)) + seq[int]{x}
 }
 

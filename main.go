@@ -289,29 +289,11 @@ func (s *source) showContract(binding *binding, open []string) {
 	for _, helper := range slices.Sorted(maps.Keys(binding.d.uses)) {
 		fmt.Printf("Uses %s.%s\n", helper, binding.d.uses[helper].text)
 	}
-	for _, req := range binding.d.input {
-		fmt.Println("Requires", strings.Join(strings.Fields(req), " "))
-	}
-	for _, borrow := range binding.d.borrows {
-		fmt.Printf("Borrows %s(%s)\n", borrow.mode(), borrow)
-	}
-	switch s.signature(binding).Ownership {
-	case ir.OwnedResult:
-		what := "slice"
-		for result := range binding.sig.Results().Variables() {
-			if ir.IsPointer(result.Type()) {
-				what = "object"
-			}
+	titles := map[string]string{"borrows": "Borrows", "requires": "Requires", "ensures": "Ensures"}
+	for _, list := range binding.d.clauses() {
+		for _, text := range list.text {
+			fmt.Println(titles[list.keyword], oneLine(text))
 		}
-		fmt.Println("Ownership: returns a private " + what)
-	case ir.PreserveOwnership:
-		fmt.Printf("Ownership: returns a private slice when %s is private\n", binding.d.write)
-	}
-	for _, result := range binding.d.grants {
-		fmt.Printf("Returns write(%s)\n", result.text)
-	}
-	for _, post := range binding.d.output {
-		fmt.Println("Ensures", strings.Join(strings.Fields(post), " "))
 	}
 	for _, a := range open {
 		fmt.Println("Assumes", a)

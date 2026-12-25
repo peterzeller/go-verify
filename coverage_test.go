@@ -12,10 +12,7 @@ import (
 // package). docs/coverage.md gives the same list for readers. A test of a
 // listed proof checks that it is still unproved, so a proof that closes fails
 // its test until the entry leaves both lists.
-var openProofs = map[string]string{
-	"tokenstream/assemble": "the value-model proof of the test loop was not ported",
-	"docs/Replace":         "the worked proof in the style guide still uses value-model steps",
-}
+var openProofs = map[string]string{}
 
 // proves runs f, which proves key, and expects a verified result. A listed
 // open proof must instead stay unproved.

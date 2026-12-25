@@ -2,23 +2,23 @@ package allocation
 
 func Zeros(n int) []int {
     requires 0 <= n && n <= 1024
-    ensures result != nil && len(result) == n && cap(result) == n
+    ensures write(result) && result != nil && len(result) == n && cap(result) == n
     ensures forall x in result { x == 0 }
 }
 
 func Pair(x, y int) []int {
-    ensures len(result) == 2 && cap(result) == 2
+    ensures write(result) && len(result) == 2 && cap(result) == 2
     ensures result[0] == x && result[1] == y
 }
 
 func Singleton(x int) []int {
-    ensures result != nil && len(result) == 1
+    ensures write(result) && result != nil && len(result) == 1
     ensures result[0] == x
 }
 
 func Push(xs []int, x int) []int {
-    borrows write(xs[:cap(xs)])
-    requires len(xs) < 1024
+    requires write(xs[:cap(xs)]) && len(xs) < 1024
+    ensures write(result[:cap(result)])
     ensures len(result) == len(xs) + 1
     ensures result[len(xs)] == x
     ensures forall i in 0..len(xs) { result[i] == old(xs[i]) }
@@ -28,10 +28,10 @@ func Push(xs []int, x int) []int {
 func Collect(xs []int) []int {
     borrows read(xs)
     requires len(xs) <= 1024
-    ensures len(result) == len(xs)
+    ensures write(result) && len(result) == len(xs)
     ensures forall i in 0..len(xs) { result[i] == xs[i] }
     loop 1 {
-        invariant len(buf) == completed
+        invariant write(buf[:cap(buf)]) && len(buf) == completed
         invariant forall i in 0..len(buf) { buf[i] == xs[i] }
     }
 }

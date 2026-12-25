@@ -57,58 +57,12 @@ def compute : (e : Expr α) → Except Fault (Value e)
   | .bounded all n f => sweep all f (fun i => compute (f i)) n
   | .quant .. | .test .. => .error .unsupported
 
--- Verification interprets direct calls using arbitrary oracles. A concrete
--- test instead links the selected helper bodies before running the machine.
--- Bind the caller continuation on normal and early exits from the callee.
-private def mapLoopResult (f : α → β) : LoopResult σ α → LoopResult σ β
-  | .step s => .step s
-  | .stop s => .stop s
-  | .returned a => .returned (f a)
-
-private def mapReturn (f : α → β) : Cmd α → Cmd β
-  | .reject => .reject
-  | .ret e => .ret (fun w => lift1 f (e w))
-  | .bind e k => .bind e (fun x => mapReturn f (k x))
-  | .store l v k => .store l v (mapReturn f k)
-  | .alloc init k => .alloc init (fun id => mapReturn f (k id))
-  | .branch e y n => .branch e (mapReturn f y) (mapReturn f n)
-  | .call id s e k => .call id s e (fun x => mapReturn f (k x))
-  | .loop j x t i m b exit => .loop j x t i m
-      (fun z s => mapReturn (mapLoopResult f) (b z s))
-      (fun s => mapReturn f (exit s))
-
-private def chain (next : α → Cmd β) : Cmd α → Cmd β
-  | .reject => .reject
-  | .ret e => .bind e next
-  | .bind e k => .bind e (fun x => chain next (k x))
-  | .store l v k => .store l v (chain next k)
-  | .alloc init k => .alloc init (fun id => chain next (k id))
-  | .branch e y n => .branch e (chain next y) (chain next n)
-  | .call id s e k => .call id s e (fun x => chain next (k x))
-  | .loop j x t i m b exit => .loop j x t i m
-      (fun z s => chain (fun r => match r with
-        | .step u => .ret (fun _ => .pure (.step u))
-        | .stop u => .ret (fun _ => .pure (.stop u))
-        | .returned a => mapReturn LoopResult.returned (next a)) (b z s))
-      (fun s => chain next (exit s))
-
-def link (args : World → Expr A) (body : World → A → Cmd B) (next : B → Cmd α) : Cmd α :=
-  .bind (fun w => lift1 (Prod.mk w) (args w)) (fun p => chain next (body p.1 p.2))
-
 -- A trace can refute annotations while still yielding a normal result.
 -- Annotations never choose the next control step.
 structure Issue where
   kind : String
   iteration : Nat
   deriving Repr
-
-structure Execution (w : World) (c : Cmd α) where
-  final : World
-  result : α
-  issue : Option Issue
-  remaining : Nat
-  sound : ∀ (o : Calls) (k : Stack α),
-    Finishes o final (.ret (fun _ => .pure result)) k → Finishes o w c k
 
 def observe (n : Nat) (inv : Expr Bool) (measure : Expr Int) (prev : Option Int) :
     Option Issue × Option Int :=
@@ -122,85 +76,117 @@ def observe (n : Nat) (inv : Expr Bool) (measure : Expr Int) (prev : Option Int)
     let bad := m.val < 0 || prev.any (fun x => x ≤ m.val)
     (check.orElse fun _ => if bad then some ⟨"decreases",n⟩ else none, some m.val)
 
-def run (fuel : Nat) (prev : Option Int) (w : World) (c : Cmd α) : Except Fault (Execution w c) :=
+structure Execution (w : World) (s : σ) (c : Cmd σ R) where
+  final : World
+  vars : σ
+  ending : End R
+  issue : Option Issue
+  remaining : Nat
+  sound : ∀ o : Calls, Runs o c w s ending final vars
+
+-- Run a command. The result carries a proof that the semantics of the
+-- proofs allows exactly this run. Calls run the body that `inline` supplies;
+-- a call without a body has no concrete meaning. `turn` and `prev` count
+-- iterations and hold the last measure of the loop that is running.
+def run (fuel turn : Nat) (prev : Option Int) (w : World) (s : σ) (c : Cmd σ R) :
+    Except Fault (Execution w s c) :=
   match fuel with
   | 0 => .error .fuel
   | fuel+1 => match c with
     | .reject => .error .rejected
+    | .skip => .ok ⟨w, s, .next, none, fuel, fun _ => .skip⟩
+    | .brk => .ok ⟨w, s, .brk, none, fuel, fun _ => .brk⟩
+    | .cont => .ok ⟨w, s, .cont, none, fuel, fun _ => .cont⟩
     | .ret e => do
-      let v ← compute (e w)
-      return ⟨w, v.val, none, fuel, by
-        intro o k hReturn
-        cases hReturn with
-        | done _ hPost => exact .done v.ok (by simpa only [v.agrees] using hPost)
-        | pop _ hRest => exact .pop v.ok (by simpa only [v.agrees] using hRest)⟩
+      let v ← compute (e w s)
+      return ⟨w, s, .ret v.val, none, fuel, fun _ => v.agrees ▸ .ret v.ok⟩
+    | .assign e => do
+      let v ← compute (e w s)
+      return ⟨w, v.val, .next, none, fuel, fun _ => v.agrees ▸ .assign v.ok⟩
+    | .seq a b => do
+      let first ← run fuel 0 none w s a
+      match h : first.ending with
+      | .next =>
+        let r ← run (min fuel first.remaining) 0 none first.final first.vars b
+        return ⟨r.final, r.vars, r.ending, first.issue <|> r.issue, r.remaining, fun o =>
+          .seq (h ▸ first.sound o) (r.sound o)⟩
+      | .brk | .cont | .ret _ =>
+        return ⟨first.final, first.vars, first.ending, first.issue, first.remaining, fun o =>
+          .stop (first.sound o) (by simp [h])⟩
     | .bind e k => do
-      let v ← compute (e w)
-      let r ← run fuel none w (k v.val)
-      return ⟨r.final, r.result, r.issue, r.remaining, by
-        intro o s hReturn
-        have hRest : Finishes o w (k (eval (e w))) s := by
-          simpa only [v.agrees] using r.sound o s hReturn
-        exact .bind v.ok hRest⟩
-    | .branch e y n => do
-      let v ← compute (e w)
-      if hGuard : v.val = true then
-        let r ← run fuel none w y
-        return ⟨r.final, r.result, r.issue, r.remaining, fun o s hReturn =>
-          .yes ⟨v.ok, v.agrees.trans hGuard⟩ (r.sound o s hReturn)⟩
+      let v ← compute (e w s)
+      let r ← run fuel 0 none w s (k v.val)
+      return ⟨r.final, r.vars, r.ending, r.issue, r.remaining, fun o =>
+        .bind v.ok (by simpa only [v.agrees] using r.sound o)⟩
+    | .branch e a b => do
+      let v ← compute (e w s)
+      if h : v.val = true then
+        let r ← run fuel 0 none w s a
+        return ⟨r.final, r.vars, r.ending, r.issue, r.remaining, fun o =>
+          .yes ⟨v.ok, v.agrees.trans h⟩ (r.sound o)⟩
       else
-        let r ← run fuel none w n
-        return ⟨r.final, r.result, r.issue, r.remaining, fun o s hReturn =>
-          .no v.ok (v.agrees.trans (by simpa using hGuard)) (r.sound o s hReturn)⟩
-    | .store l v k => do
-      let loc ← compute (l w)
-      let val ← compute (v w)
+        let r ← run fuel 0 none w s b
+        return ⟨r.final, r.vars, r.ending, r.issue, r.remaining, fun o =>
+          .no v.ok (v.agrees.trans (by simpa using h)) (r.sound o)⟩
+    | .store l v => do
+      let loc ← compute (l w s)
+      let val ← compute (v w s)
       if h : w.full loc.val then
-        let r ← run fuel none (w.write loc.val val.val) k
-        return ⟨r.final, r.result, r.issue, r.remaining, by
-          intro o s hReturn
-          refine .store loc.ok val.ok ?_ ?_
-          · exact loc.agrees.symm ▸ h
-          · rw [loc.agrees, val.agrees]
-            exact r.sound o s hReturn⟩
+        return ⟨w.write loc.val val.val, s, .next, none, fuel, fun o => by
+          have run : @Runs o σ R (.store l v) w s _ _ _ :=
+            .store loc.ok val.ok (loc.agrees.symm ▸ h)
+          simpa only [loc.agrees, val.agrees] using run⟩
       else throw .guard
     | .alloc init k => do
-      let r ← run fuel none (w.alloc (init w)) (k w.next)
-      return ⟨r.final, r.result, r.issue, r.remaining, fun o s hReturn =>
-        .alloc (r.sound o s hReturn)⟩
+      let r ← run fuel 0 none (w.alloc (init w s)) s (k w.next)
+      return ⟨r.final, r.vars, r.ending, r.issue, r.remaining, fun o => .alloc (r.sound o)⟩
     | .call .. => .error .unsupported
-    | .loop j x t inv m b exit => do
-      let v ← compute (t j x w)
-      let (issue,last) := observe j (inv j x w) (m j x w) prev
-      if hGuard : v.val = true then
-        let step ← run fuel none w (b j x)
-        let prior := match step.result with
-          | .step _ => last
-          | _ => none
-        let r ← run (min fuel step.remaining) prior step.final (resume j t inv m b exit step.result)
-        return ⟨r.final, r.result, issue <|> step.issue <|> r.issue, r.remaining, by
-          intro o s hReturn
-          let resumeLoop := resume j t inv m b exit
-          have hRest : Finishes o step.final (resumeLoop step.result) s := r.sound o s hReturn
-          have hBody : Finishes o w (b j x) (.push resumeLoop s) :=
-            step.sound o _ (.pop (by simp [safe]) hRest)
-          exact .enter ⟨v.ok, v.agrees.trans hGuard⟩ hBody⟩
+    | .inline args vars body k => do
+      let a ← compute (args w s)
+      let callee ← run fuel 0 none w (vars a.val) (body w a.val)
+      match h : callee.ending with
+      | .ret x =>
+        let r ← run (min fuel callee.remaining) 0 none callee.final s (k x)
+        return ⟨r.final, r.vars, r.ending, callee.issue <|> r.issue, r.remaining, fun o =>
+          .inline a.ok (by simpa only [a.agrees, h] using callee.sound o) (r.sound o)⟩
+      | _ => throw .rejected
+    | .loop test inv holds measure body post => do
+      let v ← compute (test w s)
+      let (issue, last) := observe turn (inv w s) (measure w s) prev
+      if h : v.val = true then
+        let step ← run fuel 0 none w s body
+        let again (hr : step.ending = .next ∨ step.ending = .cont) :
+            Except Fault (Execution w s (.loop test inv holds measure body post)) := do
+          let after ← run (min fuel step.remaining) 0 none step.final step.vars post
+          match hp : after.ending with
+          | .next =>
+            let r ← run (min fuel after.remaining) (turn + 1) last after.final after.vars
+              (.loop test inv holds measure body post)
+            return ⟨r.final, r.vars, r.ending, issue <|> step.issue <|> after.issue <|> r.issue,
+              r.remaining, fun o => .again ⟨v.ok, v.agrees.trans h⟩ (step.sound o) hr
+                (hp ▸ after.sound o) (r.sound o)⟩
+          | _ => throw .rejected
+        match hs : step.ending with
+        | .next => again (.inl hs)
+        | .cont => again (.inr hs)
+        | .brk =>
+          return ⟨step.final, step.vars, .next, issue <|> step.issue, step.remaining, fun o =>
+            .leave ⟨v.ok, v.agrees.trans h⟩ (hs ▸ step.sound o)⟩
+        | .ret x =>
+          return ⟨step.final, step.vars, .ret x, issue <|> step.issue, step.remaining, fun o =>
+            .returned ⟨v.ok, v.agrees.trans h⟩ (hs ▸ step.sound o)⟩
       else
-        let r ← run fuel none w (exit x)
-        return ⟨r.final, r.result, issue <|> r.issue, r.remaining, fun o s hReturn =>
-          .leave v.ok (v.agrees.trans (by simpa using hGuard)) (r.sound o s hReturn)⟩
+        return ⟨w, s, .next, issue, fuel, fun _ =>
+          .exit v.ok (v.agrees.trans (by simpa using h))⟩
 termination_by fuel
 decreasing_by all_goals omega
 
-theorem finishes (r : Execution w c) (o : Calls) :
-    Finishes o w c (.halt (fun a last => a = r.result ∧ last = r.final)) :=
-  r.sound o _ (.done (by simp [safe]) ⟨rfl, rfl⟩)
-
-end GV.Concrete
+theorem runs {w : World} {s : σ} {c : Cmd σ R} (r : Execution w s c) (o : Calls) :
+    Runs o c w s r.ending r.final r.vars := r.sound o
 
 open Lean in
 run_cmd do
-  for name in [``GV.Concrete.run, ``GV.Concrete.finishes] do
+  for name in [``GV.Concrete.run, ``GV.Concrete.runs] do
     for ax in ← collectAxioms name do
       unless #[``propext, ``Classical.choice, ``Quot.sound].contains ax do
         throwError "disallowed proof dependency {ax}"

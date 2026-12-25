@@ -21,5 +21,4 @@ theorem verified : TotalCorrect program := by
     go_mem_step
     all_goals rw [Frame.dec_held smaller1_frame loop1_valid (by go_mem_access) not_false]
     case right => have := loop1_inv4.2 i fact; omega
-    exact smaller1_ens3
   all_goals go_mem_close

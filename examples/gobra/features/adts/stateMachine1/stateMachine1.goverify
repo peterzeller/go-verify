@@ -12,7 +12,7 @@ package adts
 // gobra-note[ghost function]: decreases requires i >= 0 && i <= 1 pure func prSigToAdt(i int) ProcessorSignal { return (match i { case 0: PrRd{} case 1: PrWr{} }) }
 
 func (m *Machine) transitionProcessorSignal(signal int) (res *Machine, addtionalSignal int) {
-    borrows write(m)
+    requires write(m)
     requires m != nil
     requires m.current >= 0
     requires m.current < 3
@@ -22,7 +22,7 @@ func (m *Machine) transitionProcessorSignal(signal int) (res *Machine, addtional
     ensures res.current < 3
     ensures addtionalSignal >= -1
     ensures addtionalSignal <= 2
-    returns write(res)
+    ensures write(res)
     ensures res != nil
     // gobra[algebraic data type]: ensures (old((m.stateOfMachine())) == Invalid{}) ==> match prSigToAdt(signal) { case PrWr {}:((res.stateOfMachine()).isModified && (busSigToAdt(addtionalSignal)).isBusRdX) case PrRd {}:((res.stateOfMachine()).isShared && (busSigToAdt(addtionalSignal)).isBusRd)}
     // gobra[algebraic data type]: ensures (old((m.stateOfMachine())) == Modified{}) ==> (res.stateOfMachine()).isModified
@@ -31,7 +31,7 @@ func (m *Machine) transitionProcessorSignal(signal int) (res *Machine, addtional
 }
 
 func (m *Machine) transitionBusSignal(signal int) (res *Machine, flushed bool) {
-    borrows write(m)
+    requires write(m)
     requires m != nil
     requires m.current >= 0
     requires m.current < 3
@@ -40,7 +40,7 @@ func (m *Machine) transitionBusSignal(signal int) (res *Machine, flushed bool) {
     ensures res.current >= 0
     ensures res.current < 3
     // gobra[algebraic data type]: requires (m.stateOfMachine()).isModified ==> !((busSigToAdt(signal)).isBusUpgr)
-    returns write(res)
+    ensures write(res)
     ensures res != nil
     // gobra[algebraic data type]: ensures old((m.stateOfMachine()).isModified) == flushed
     // gobra[algebraic data type]: ensures match old((m.stateOfMachine())) { case Invalid {}:(res.stateOfMachine()).isInvalid case Shared {}: match(busSigToAdt(signal)) { case BusRd {}:(res.stateOfMachine()).isShared default:(res.stateOfMachine()).isInvalid } case Modified {}: match(busSigToAdt(signal)) { case BusRd {}:(res.stateOfMachine()).isShared case BusRdX {}:(res.stateOfMachine()).isInvalid } }

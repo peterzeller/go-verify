@@ -12,7 +12,7 @@ package name
 func New(start int, length int) (res *Name) {
     ensures res.Length_ == length
     ensures res.Start_ == start
-    returns write(res)
+    ensures write(res)
     ensures res != nil
 }
 

@@ -2,81 +2,117 @@ package ir
 
 import "go/types"
 
-// Cmd is the control-flow tree. Only expressions are eligible for use
-// in a contract or as an operand. Calls carry an explicit continuation.
+// Cmd is a statement of the function body. Each Go statement becomes one
+// command or a short sequence, and Lean gives each command its meaning.
+// Commands with a Next bind a value for the rest of the same statement.
 type Cmd interface{ command() }
 
-// Reject has no successor and no successful execution.
-type Reject struct{}
-type Return struct{ Result Value }
-type Bind struct {
-	ID   Local
-	RHS  Value
-	Next Cmd
-}
-type If struct {
-	Test       Value
-	Then, Else Cmd
-}
+type (
+	// Skip does nothing.
+	Skip struct{}
+	// Reject marks a place that execution must not reach.
+	Reject struct{}
+	// Block runs commands in order. A break, continue or return ends it.
+	Block struct{ List []Cmd }
+	// Assign replaces the value of a local variable.
+	Assign struct {
+		Var   Var
+		Value Value
+	}
+	If struct {
+		Test       Value
+		Then, Else Cmd
+	}
+	Return   struct{ Result Value }
+	Break    struct{}
+	Continue struct{}
+)
 
-// Join runs Body, which reaches Next through its jumps. The code after a
-// branch appears once, with the variables that a branch assigned as State.
-type Join struct {
-	State      Local
-	StateNames []string
-	Body, Next Cmd
-}
-
-// Jump ends a path of the enclosing Join with the final values of its state.
-// The only path to the code after a branch continues with Next instead.
-type Jump struct {
-	Join  Local
-	State Value
-	Next  Cmd
-}
-
-type Call struct {
-	// BorrowView leaves the root descriptor alone. Stores to the view
-	// are already present in the world returned by the call.
-	BorrowView bool
-	ID         int
-	Args       Value
-	Result     Local
-	Next       Cmd
-}
-
-// New allocates one object that holds Value. ID is the pointer to it.
-type New struct {
-	ID    Local
-	Type  types.Type // the pointer type
-	Value Value
-	Next  Cmd
-}
-
-// Store writes through a pointer and binds nothing. Later reads see the
-// new contents in the heap, also through other copies of the pointer.
-type Store struct {
-	Update StoreUpdate
-	Next   Cmd
-}
-
-// A loop carries exactly the mutable bindings used across iterations.
-// The body yields Continue or Break with the current state, or an early return.
+// Loop runs Body while Test holds. Post runs after each iteration that did
+// not break or return, also after Continue. Invariant may name permissions
+// that the loop needs besides those that the contract borrows.
 type Loop struct {
-	State, Counter                 Local
-	StateNames                     []string
-	Init, Test, Invariant, Measure Value
-	Range                          *Value
-	Body, Exit                     Cmd
+	Test, Invariant, Measure Value
+	Body, Post               Cmd
 }
 
-func (Reject) command() {}
-func (Return) command() {}
-func (Bind) command()   {}
-func (If) command()     {}
-func (Join) command()   {}
-func (*Jump) command()  {}
-func (Loop) command()   {}
-func (Call) command()   {}
-func (New) command()    {}
-func (Store) command()  {}
+// Range runs Body once for each index of the slice X. The slice is evaluated
+// once and bound to ID. Counter holds the number of finished iterations.
+type Range struct {
+	ID        Local
+	X         Value
+	Counter   Var
+	Invariant Value
+	Body      Cmd
+}
+
+// Store writes one location: a field of the object that Root points to, an
+// element of the slice Root or an entry of the map Root. Later reads see
+// the new contents through every name of the memory.
+type Store struct {
+	Root  Value
+	Field int    // for a pointer, 0 if the object is not a struct
+	Index *Value // for a slice or map
+	Value Value
+}
+
+type (
+	Bind struct {
+		ID   Local
+		RHS  Value
+		Next Cmd
+	}
+	// Call hands the permissions of the callee's contract over and binds the
+	// result.
+	Call struct {
+		ID     int
+		Args   Value
+		Result Local
+		Next   Cmd
+	}
+	// New allocates one object that holds Value and binds the pointer.
+	New struct {
+		ID    Local
+		Value Value
+		Next  Cmd
+	}
+	// Make allocates the zeroed backing of a slice and binds the slice.
+	Make struct {
+		Allocation
+		ID               Local
+		Type             types.Type // the slice type
+		Length, Capacity Value
+		Next             Cmd
+	}
+	// Append writes Element behind Slice, or into a copy if there is no room,
+	// and binds the longer slice.
+	Append struct {
+		Allocation
+		ID             Local
+		Slice, Element Value
+		Next           Cmd
+	}
+)
+
+// Allocation carries layout information for concrete capacity selection.
+// Limit is the maximum element count in the supported allocation budget.
+type Allocation struct {
+	Layout, Limit uint
+}
+
+func (Skip) command()     {}
+func (Reject) command()   {}
+func (Block) command()    {}
+func (Assign) command()   {}
+func (If) command()       {}
+func (Return) command()   {}
+func (Break) command()    {}
+func (Continue) command() {}
+func (Loop) command()     {}
+func (Range) command()    {}
+func (Store) command()    {}
+func (Bind) command()     {}
+func (Call) command()     {}
+func (New) command()      {}
+func (Make) command()     {}
+func (Append) command()   {}

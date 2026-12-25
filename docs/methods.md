@@ -51,7 +51,7 @@ The bounds imply the slice is nonempty before the final access. The last visible
 | [`eat(s)`](../proofs/parser.eat@functional.lean) on a match | `s != ""` | `true` | `old(p.at) + 1` |
 | `eat(s)` on a mismatch, including at EOF | `s != ""` | `false` | `old(p.at)` |
 
-The tokens are only borrowed for reading. The generated view checks preserve the backing identity, offset, length, capacity and nil status of `p.toks`. The contracts don't say that the token contents stay the same, because the model can't yet rule out that they overlap the parser object. [Separating permissions](../specs/contract-language.md#permissions) will.
+The tokens are only borrowed for reading, so their contents stay the same. The caller concludes this without a clause of its own.
 
 For `pop`, the postcondition of `cur` identifies the exact token. Its nonempty text rules out the [marked call to `fail`](goverify.md#unreachable-calls) and proves that the index differs from `len(p.toks)-1`. Hence the next index is strictly below the slice length and the signed 64-bit increment cannot wrap. For `eat`, the comparison `p.cur().text != s` returns early on a mismatch. On a match, `s != ""` gives the precondition of `pop`. The caller uses the receiver state returned by that call.
 
@@ -66,7 +66,7 @@ For `pop`, the postcondition of `cur` identifies the exact token. Its nonempty t
 
 ## Choosing a helper theorem
 
-The [safety contract for pop](../proofs/parser.pop@safety.lean) admits a token stream without an EOF sentinel if the current token has nonempty text and there is room to advance. The functional contract uses `validCursor` and guarantees the exact result, next position and unchanged tokens. A caller must establish the entry conditions of the chosen theorem.
+The [safety contract for pop](../proofs/parser.pop@safety.lean) admits a token stream without an EOF sentinel if the current token has nonempty text and there is room to advance. The functional contract uses `validCursor` and guarantees the exact result and the next position. The tokens stay unchanged, because the contract only borrows them for reading. A caller must establish the entry conditions of the chosen theorem.
 
 The two `eat` contracts both use `parser.cur.functional` to identify the current token. The [safety proof](../proofs/parser.eat@safety.lean) calls `parser.pop.safety`. The [functional proof](../proofs/parser.eat@functional.lean) calls `parser.pop.functional` to establish cursor advancement and token preservation.
 
@@ -126,5 +126,5 @@ Generate both sides of the call before checking the [proofs](../examples/methods
 ## Limits
 
 - Use direct local calls or [imported methods with an explicit contract](external.md). [Read-only calls](goverify.md#helpers) can also appear in larger expressions. Write `assumes Cursor.Current` to allow a [conditional proof](goverify.md#helpers). Method values, promoted methods, interface dispatch and generic receivers are unsupported. Calling a pointer method on a local variable takes [its address](values.md#pointers). A method expression can be called directly, as in `(*T).M(&x)`, and is unsupported elsewhere.
-- A borrow path starts at a parameter or receiver and follows explicit struct fields. Its target must be a slice, map or pointer to a struct. A value receiver needs no borrow for its own fields stored by value.
-- Several [pointers](values.md#pointers) can be writable, but only one slice or map. Assign to its value fields, including fields of nested value structs. Changes through nested references, replacement of shared fields, and recursive types are unsupported. Slice and map elements must be free of shared references.
+- A borrow path starts at a parameter or receiver and follows explicit struct fields. It ends at a slice, map or pointer, or at the address of a field such as `&p.at`. A value receiver needs no borrow for its own fields stored by value.
+- Recursive types are unsupported. Slice and map elements must be free of shared references.

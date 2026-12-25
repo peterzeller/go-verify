@@ -3,12 +3,19 @@
 // with equal arguments may return different results.
 package os
 
-extern func Environ() []string {}
+extern func Environ() []string {
+    ensures write(result)
+}
+
 extern func Getenv(key string) string {}
 extern func Getwd() (dir string, err error) {}
 extern func MkdirAll(path string, perm FileMode) error {}
 extern func MkdirTemp(dir, pattern string) (name string, err error) {}
-extern func ReadFile(name string) (data []byte, err error) {}
+
+extern func ReadFile(name string) (data []byte, err error) {
+    ensures write(data)
+}
+
 extern func RemoveAll(path string) error {}
 extern func UserCacheDir() (dir string, err error) {}
 

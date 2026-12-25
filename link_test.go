@@ -62,5 +62,5 @@ func Copy() {}
 `)
 	s := load(dir, "")
 	expect(t, unsupported, "local byte array", func() { s.translate("Wrong") })
-	expect(t, unsupported, "copying a local array", func() { s.translate("Copy") })
+	expect(t, unsupported, "unsupported value type [4]byte", func() { s.translate("Copy") })
 }

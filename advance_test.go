@@ -21,6 +21,7 @@ func Add(b Box) int { return Sum(b.Get(), b.Get()+1) + 2 }
 func Guard(b Box) bool { return b.Value != 0 && b.Get() != 0 }
 func (b *Box) Next() int { b.Value++; return b.Value }
 func Nested(b *Box) int { return 1 + b.Next() }
+func Mixed(b *Box) int { return b.Value + b.Next() }
 func stop(v ...any) {}
 func Halt(x int) int { if x == 0 { stop(x) }; return x }
 func Active(b Box) int { return b.Get() }
@@ -33,6 +34,7 @@ func Add(b Box) int { ensures result == b.Value + b.Value + 3 }
 func Guard(b Box) bool {}
 func (b *Box) Next() int { borrows write(b) }
 func Nested(b *Box) int { borrows write(b) }
+func Mixed(b *Box) int { borrows write(b) }
 func Halt(x int) int { unreachable stop }
 func Active(b Box) int { unreachable Box.Get }
 `)
@@ -48,10 +50,11 @@ func Active(b Box) int { unreachable Box.Get }
 		t.Fatal("nested calls must bind one result per occurrence in evaluation order")
 	}
 	expect(t, unsupported, "conditionally evaluated", func() { s.translate("Guard") })
-	expect(t, unsupported, "write helper", func() { s.translate("Nested") })
+	s.translate("Nested")
+	expect(t, unsupported, "read before or after the call", func() { s.translate("Mixed") })
 	expect(t, unsupported, "standalone call", func() { s.translate("Active") })
 	halt := s.translate("Halt")
-	if _, ok := halt.program.Body.(ir.If).Then.(ir.Reject); !ok || len(halt.deps) != 0 {
+	if _, ok := halt.program.Body.(ir.Block).List[0].(ir.If).Then.(ir.Reject); !ok || len(halt.deps) != 0 {
 		t.Fatal("a marked site must stop before argument evaluation, without assuming the helper")
 	}
 	for _, tc := range []struct {
@@ -115,23 +118,6 @@ func TestParserAdvanceProofs(t *testing.T) {
 		const proof = dir + "proofs/assemble.lean"
 		proves(t, "tokenstream/assemble", func() { c.prove(a, proof, []byte(contents(t, proof))) })
 	})
-	for _, tc := range []struct{ name, method, from, to string }{
-		{"pop at EOF", "parser.pop@functional", `requires p.toks[p.at].text != ""`, ""},
-		{"missing sentinel", "parser.pop@functional", `p.toks[len(p.toks) - 1].text == ""`, "true"},
-		{"eat EOF", "parser.eat@functional", `requires s != ""`, ""},
-		{"want mismatch", "parser.want@functional", `s != "" && p.toks[p.at].text == s`, `s != ""`},
-		{"pop last slot", "parser.pop@safety", "p.at < len(p.toks) - 1", "p.at < len(p.toks)"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s.override = t.TempDir()
-			spec := contents(t, "parser.goverify")
-			if !strings.Contains(spec, tc.from) {
-				t.Fatal("missing clause", tc.from)
-			}
-			write(filepath.Join(s.override, "parser.goverify"), strings.Replace(spec, tc.from, tc.to, 1))
-			expect(t, unproved, openCondition, func() { c.proveSteps(s.translate(tc.method)) })
-		})
-	}
 }
 
 func testAdvanceWorkers(t *testing.T, runner string) {

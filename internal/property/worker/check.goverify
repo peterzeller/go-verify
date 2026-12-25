@@ -1,8 +1,0 @@
-package worker
-
-func (t *gvTrace) writable(capacity, i int) bool {
-    borrows read(t)
-    borrows read(t.writes)
-    ensures t == nil implies !result
-    loop 1 { invariant t != nil }
-}

@@ -5,6 +5,6 @@ package main
 // gobra-note[predicate]: pred Mem(x *int) { acc(x) }
 
 func f() (r *int) {
-    returns write(r)
+    ensures write(r)
     ensures r != nil
 }

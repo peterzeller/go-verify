@@ -41,8 +41,8 @@ Each port names its original in the first line. The code is as close to the orig
 | Gobra | Port |
 | --- | --- |
 | `requires`, `ensures`, `preserves`, `invariant` | The same clause in the `.goverify` file |
-| `acc(x)` and fractions of it | `borrows write(x)` or `borrows read(x)` |
-| `ensures acc(r)` for a returned pointer `r` | `returns write(r)` and `ensures r != nil` |
+| `acc(x)` in `requires` and `ensures`, and fractions of it | `borrows write(x)` or `borrows read(x)` |
+| `ensures acc(r)` for a returned pointer `r` | `ensures write(r)` and `ensures r != nil` |
 | `assert E` | A call `assert(E)`, whose contract requires its argument. If Go cannot evaluate `E`, a call of an empty function `assertN` that requires `E` |
 | Ghost code over ordinary Go types | Ordinary Go code |
 | `pure` functions | Go functions. Their result is also stated through a `def` with the suffix `_`, or directly |
@@ -54,7 +54,7 @@ Each port names its original in the first line. The code is as close to the orig
 
 Whatever has no counterpart stays in the `.goverify` file as a comment.
 
-- `// gobra[feature]: ...` keeps a claim, such as a postcondition about a sequence. The report counts these claims, and the test cannot reach `verified`. The ports are older than the [contents types](../../docs/goverify.md#contents), so many claims about sequences, sets, multisets and dictionaries could now be written as clauses.
+- `// gobra[feature]: ...` keeps a claim, such as a postcondition about a sequence. The report counts these claims, and the test cannot reach `verified`. The ports are older than the [contents types](../../docs/goverify.md#contents), so many claims about sequences, sets, multisets and dictionaries could now be written as clauses. The same holds for some permission claims, such as `requires acc(x)` without the matching `ensures`. Most of the others need recursive predicates, channels or global variables.
 - `// gobra[signature: feature]: ...` keeps a whole contract, because it cannot be declared.
 - `// gobra-note[feature]: ...` keeps a hint or declaration that is not a claim by itself, such as a loop invariant or a ghost parameter.
 

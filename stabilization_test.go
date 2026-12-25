@@ -14,7 +14,6 @@ func TestHeapOperations(t *testing.T) {
 	write(filepath.Join(dir, "heap.go"), `package heap
 
 func Size(m map[string]int) int { return len(m) }
-func Missing(m map[string]int) int { return len(m) }
 func PushAndSet(x int) int {
 	xs := make([]int, 0, 1)
 	xs = append(xs, x)
@@ -25,14 +24,10 @@ func PushAndSet(x int) int {
 	write(filepath.Join(dir, "heap.goverify"), `package heap
 
 func Size(m map[string]int) int { borrows read(m) ensures result == len(m) }
-func Missing(m map[string]int) int {}
 func PushAndSet(x int) int { ensures result == 42 }
 `)
 	c := fixtureChecker(t, load(dir, ""))
 	for _, name := range []string{"Size", "PushAndSet"} {
 		c.proveAutomatic(c.src.translate(name))
 	}
-	expect(t, unproved, "unsolved goals", func() { c.proveAutomatic(c.src.translate("Missing")) })
-	edit(t, filepath.Join(dir, "heap.go"), "xs[0] = 42", "xs[1] = 42")
-	expect(t, unproved, "unsolved goals", func() { c.proveAutomatic(load(dir, "").translate("PushAndSet")) })
 }

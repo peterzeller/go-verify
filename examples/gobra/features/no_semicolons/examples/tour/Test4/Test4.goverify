@@ -18,8 +18,8 @@ func (p *Point) getX2() (res int) {
 func client() {}
 
 func (this *Point) idOrNew() (res *Point) {
-    borrows write(this)
-    returns write(res)
+    requires write(this)
+    ensures write(res)
     ensures res != nil
 }
 

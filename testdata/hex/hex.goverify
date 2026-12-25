@@ -17,22 +17,6 @@ def validHex(src seq[byte]) bool {
     return len(src) % 2 == 0 && forall c in src { digit(c) < 16 }
 }
 
-// Only earlier writes can interfere with the next read. In-place decoding
-// satisfies this condition. Safety and suffix preservation need no separation.
-def encodeOrder(dst, src []byte) bool {
-    return forall k in 0..len(src) {
-        forall i in 0..2*k { &dst[i] != &src[k] }
-    }
-}
-
-def decodeOrder(dst, src []byte) bool {
-    return forall k in 0..len(src) {
-        forall i in 0..k/2 { &dst[i] != &src[k] }
-    }
-}
-
-// The output can overwrite the input, so these compare it with the
-// contents of the source on entry.
 def encoded(dst []byte, src seq[byte]) bool {
     return forall i in 0..len(src) {
         dst[2*i] == lower(src[i] / 16) &&
@@ -65,30 +49,26 @@ def stopped(src seq[byte], i int, err error) bool {
 }
 
 func Encode(dst, src []byte) int {
-    borrows write(dst)
-    borrows read(src)
     requires integer(len(src)) * 2 <= len(dst)
+    borrows read(src) && write(dst[:len(src) * 2])
     ensures result == len(src) * 2
-    ensures forall i in 0..len(dst) { i >= result implies dst[i] == old(dst[i]) }
-    ensures encodeOrder(dst, src) implies encoded(dst, old(seq(src)))
-    loop 1 { invariant true }
+    ensures encoded(dst, seq(src))
+    loop 1 {
+        invariant j == 2 * completed && encoded(dst, seq(src[:completed]))
+    }
 }
 
 func Decode(dst, src []byte) (n int, err error) {
     assumes ErrLength
-    borrows write(dst)
-    borrows read(src)
     requires len(src) / 2 <= len(dst)
-    ensures 0 <= n && n <= len(src) / 2
+    borrows read(src) && write(dst[:len(src) / 2])
+    ensures n in 0..len(src) / 2 + 1
     ensures err == nil implies n == len(src) / 2
-    ensures forall i in 0..len(dst) { i >= n implies dst[i] == old(dst[i]) }
-    ensures decodeOrder(dst, src) implies (
-        decodedPrefix(dst, old(seq(src)), n) &&
-        stopped(old(seq(src)), 2*n, err) &&
-        (validHex(old(seq(src))) implies n == len(src) / 2 && err == nil)
-    )
+    ensures decodedPrefix(dst, seq(src), n) && stopped(seq(src), 2 * n, err)
+    ensures validHex(seq(src)) implies err == nil
     loop 1 {
-        invariant true
-        decreases integer(len(src)) - i * 2
+        invariant 0 <= i && i <= len(src) / 2 && j == 2 * i + 1
+        invariant decodedPrefix(dst, seq(src), i)
+        decreases integer(len(src)) - 2 * i
     }
 }

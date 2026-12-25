@@ -71,7 +71,7 @@ instance [Codec α] [Slots α] [Fields α] : Codec (Ref α) where
     let i ← nextWord
     let nil : Bool ← Codec.read
     unless nil do register i (Slots.pack (α := α) (← Codec.read)).toArray
-    return ⟨i,nil⟩
+    return if nil then default else Ref.new α i
   -- Go identifies only the caller's objects, so nil and new ones report 0.
   write out p := (if p.nil || out.input.next ≤ p.id then 0 else p.id) :: p.nil.toNat ::
     (if p.nil then [] else
@@ -85,9 +85,11 @@ instance [Codec α] [Mem α] : Codec (Slice α) where
     let len ← nextWord
     let cap ← nextWord
     let xs : List α ← Codec.read
-    if h : len ≤ cap ∧ off + cap ≤ xs.length ∧ cap < wordLimit ∧ (nil = true → cap = 0) then
+    if nil then
+      return default
+    else if h : len ≤ cap ∧ off + cap ≤ xs.length ∧ cap < wordLimit then
       register i (xs.map Mem.enc).toArray
-      return ⟨i,off,len,cap,nil,h.1,h.2.2⟩
+      return ⟨i, off, len, cap, false, ⟨h.1, h.2.2, nofun⟩, nofun⟩
     else failure
   write out s :=
     let fresh := out.input.next ≤ s.id
@@ -120,7 +122,6 @@ structure Reply where
 
 -- Exercise Go behavior with full shares. Proofs check fractional ownership.
 def initial (input : Input) (choices : List (Nat × Nat × Nat)) : World where
-  ledger := ⟨fun _ => 1, fun _ => Nat.zero_lt_succ 0, fun _ => 0⟩
   own l := if l.1 < input.next then 1 else 0
   heap l := ((input.objects.lookup l.1).getD #[])[l.2]?.getD .none
   next := input.next
@@ -138,20 +139,21 @@ def observeCase [Codec A] [Codec B] (p : Program A B) (written : Output → A �
   | .error .unsupported => return {kind := "unsupported"}
   | .error _ => return {kind := "unsafe-pre"}
   | .ok b => if !b.val then return {kind := "discarded"}
-  match run 4096 none w (p.body w a) with
+  match run 4096 0 none w (p.vars a) (p.body w a) with
   | .error (.growth layout need) => return {kind := "growth", output := [layout, need]}
   | .error .guard => return {kind := "panic"}
   | .error .rejected => return {kind := "unreachable"}
   | .error .fuel => return {kind := "fuel"}
   | .error .unsupported => return {kind := "unsupported"}
   | .ok r =>
-    let kind := match compute (p.spec.post w a r.result r.final) with
+    let .ret result := r.ending | return {kind := "unreachable"}
+    let kind := match compute (p.spec.post w a result r.final) with
       | .error .unsupported => "partial"
       | .error _ => "unsafe-post"
       | .ok b => if b.val then "ok" else "failed"
     let issue := r.issue.getD ⟨"",0⟩
     let out := Output.mk input r.final
-    return {kind, output := write out r.result ++ written out a, issue := issue.kind, iteration := issue.iteration}
+    return {kind, output := write out result ++ written out a, issue := issue.kind, iteration := issue.iteration}
 
 -- Serve several programs from one process. A bare number selects the case
 -- that answers the requests after it; a list of words is one request.

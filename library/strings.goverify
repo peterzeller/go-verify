@@ -3,7 +3,10 @@ package strings
 extern func Cut(s, sep string) (before, after string, found bool) {}
 extern func CutPrefix(s, prefix string) (after string, found bool) {}
 extern func CutSuffix(s, suffix string) (before string, found bool) {}
-extern func Fields(s string) []string {}
+
+extern func Fields(s string) []string {
+    ensures write(result)
+}
 
 extern func HasPrefix(s, prefix string) bool {
     ensures result implies len(prefix) <= len(s)
@@ -22,7 +25,12 @@ extern func Repeat(s string, count int) string {
 }
 
 extern func ReplaceAll(s, from, to string) string {}
-extern func Split(s, sep string) []string {}
+
+extern func Split(s, sep string) []string {
+    ensures write(result)
+    ensures sep != "" implies len(result) > 0
+}
+
 extern func ToLower(s string) string {}
 extern func TrimPrefix(s, prefix string) string {}
 extern func TrimSpace(s string) string {}

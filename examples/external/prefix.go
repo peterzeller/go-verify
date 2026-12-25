@@ -1,4 +1,4 @@
-// Package external demonstrates a file-local contract for an imported function.
+// Package external uses functions of the standard library through their shipped contracts.
 package external
 
 import "strings"
@@ -9,4 +9,11 @@ func PrefixLength(text, prefix string) int {
 		return len(prefix)
 	}
 	return 0
+}
+
+// FirstPart returns the text before the first comma. strings.Split returns a
+// new slice, so the caller may read its elements.
+func FirstPart(text string) string {
+	parts := strings.Split(text, ",")
+	return parts[0]
 }

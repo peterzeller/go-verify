@@ -213,6 +213,11 @@ func runtimeCapacity(layout, need uint64) (uint64, bool) {
 }
 
 func (t *testRun) compare(o *observation) {
+	// The model checks no permissions, so it accepts inputs that the native
+	// worker discards for overlapping ones.
+	if o.Kind == "discarded" && o.Denied {
+		return
+	}
 	// Replay the pure Lean run with the requested choices. Never rerun the
 	// target Go function or use its result to fill in the model's output.
 	var choices []uint64

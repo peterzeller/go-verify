@@ -6,15 +6,4 @@ set_option maxHeartbeats 1500000
 
 theorem verified : TotalCorrect program := by
   go_mem_vcs program
-  case owned =>
-    go_mem_step
-    refine Slice.owned_of_preserved ?_ Push1_preserved ?_ Push1_frame ?_ (by omega)
-    · subst store1_world_def
-      refine Or.inr ⟨by simp (disch := omega) only [freshSlice_id, Nat.le_refl], fun i hi => ?_⟩
-      simp (disch := omega) only [World.write_full, World.alloc_full, freshSlice_at, freshSlice_capacity, if_true] at hi ⊢
-    · subst store1_world_def
-      simp only [World.write_next, World.alloc_next]
-      omega
-    · subst store1_world_def
-      exact valid_write _ _ (valid_alloc _ valid)
   all_goals go_mem_close

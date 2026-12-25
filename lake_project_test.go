@@ -139,7 +139,7 @@ func TestLakeProject(t *testing.T) {
 	edit(t, filepath.Join(root, "main.goverify"), "result == x", "result != x")
 	expect(t, invalid, "stale", func() { run([]string{"check", "--func", "Same", root}) })
 	projectOutput(t, verified, "generate", root)
-	expect(t, unproved, "unsolved goals", func() { run([]string{"check", "--func", "Same", root}) })
+	expect(t, unproved, "ensures stays open", func() { run([]string{"check", "--func", "Same", root}) })
 
 	// A focused check builds just the caller and its reachable helper.
 	// Reuse this test's private core library, then invalidate one proof.

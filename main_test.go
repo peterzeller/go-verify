@@ -58,8 +58,8 @@ func expect(t *testing.T, status int, fragment string, f func()) {
 func TestTranslate(t *testing.T) {
 	for _, test := range []struct{ name, fn, fragment string }{
 		{"first", "First", "(read world «$x»"},
-		{"indexed", "Min", "(Cmd.loop 0"},
-		{"ranged", "Min", "(rangeLoop"},
+		{"indexed", "Min", "(Cmd.loop"},
+		{"ranged", "Min", "(Cmd.range "},
 		{"helper", "Min", "(Cmd.call "},
 		{"higher", "First", "(elements "},
 		{"overflow", "Next", "(BitVec.ofNat 64 9223372036854775808)"},
@@ -89,8 +89,7 @@ func TestFrontendRejections(t *testing.T) {
 		{"global", "go", "func First", "var g int\nfunc First", verified, ""},
 		{"int width", "go", "xs[0]", "9223372036854775808", invalid, "overflows"},
 		{"unsupported", "go", "return xs[0]", "panic(0)", unsupported, "unsupported"},
-		{"write", "go", "return xs[0]", "xs[0]=1; return xs[0]", unsupported, "destination"},
-		{"borrow", "goverify", "read(xs)", "read(ys)", invalid, "invalid container borrow"},
+		{"borrow", "goverify", "read(xs)", "read(ys)", invalid, "undefined: ys"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := fixture(t, "first")
@@ -202,27 +201,6 @@ func TestProofPolicy(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			write(proof, "import Generated\n"+lean.MemOpen+tc.body+"\n")
 			expect(t, unproved, tc.msg, func() { c.check("First") })
-		})
-	}
-}
-
-func TestInvalidPrograms(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	for _, tc := range []struct{ name, fixture, ext, old, new, fn string }{
-		{"bounds", "first", "goverify", "requires len(xs) > 0", "", "First"},
-		{"access", "first", "goverify", "borrows read(xs)", "borrows read(xs[:0])", "First"},
-		{"false post", "first", "goverify", "result == xs[0]", "result == 0", "First"},
-		{"guard", "indexed", "go", "i < len", "i <= len", "Min"},
-		{"termination", "indexed", "go", "i++", "", "Min"},
-		{"comparison", "ranged", "go", "v < m", "v > m", "Min"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			path := fixture(t, tc.fixture)
-			edit(t, filepath.Join(path, "example."+tc.ext), tc.old, tc.new)
-			load(path, "").generate(tc.fn)
-			expect(t, unproved, "lean Proof", func() { run([]string{"check", "--func", tc.fn, path}) })
 		})
 	}
 }

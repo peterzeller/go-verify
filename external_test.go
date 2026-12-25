@@ -94,7 +94,7 @@ func streamFixture(t *testing.T) string {
 func TestOpaqueModels(t *testing.T) {
 	s := load(streamFixture(t), "")
 	a := s.translate("More")
-	if !a.program.Writable() || len(a.program.Helpers) != 1 || !a.program.Helpers[0].Writable() || a.deps[0].name != "external go/scanner.Scanner.Scan" {
+	if !a.program.Writes() || len(a.program.Helpers) != 1 || !a.program.Helpers[0].Writes() || a.deps[0].name != "external go/scanner.Scanner.Scan" {
 		t.Fatal("scanner write or external dependency lost")
 	}
 	containsAll(t, a.manifest(), `"Parameter": "s"`, `"Type": "*go/scanner.Scanner"`, `"Remaining int"`)
@@ -111,10 +111,9 @@ func TestOpaqueModels(t *testing.T) {
 		{"model type", "goverify", "Remaining int", "Remaining []int", "basic type", invalid},
 		{"receiver", "goverify", "in *lex.Scanner", "in lex.Scanner", "direct method", invalid},
 		{"tuple", "goverify", "kind token.Token", "kind int", "result type", invalid},
-		{"default read", "goverify", "borrows write(s)", "", "direct writable", unsupported},
 		{"direct field", "go", "_, kind", "_ = s.ErrorCount; _, kind", "opaque pointers", unsupported},
 		{"write field", "go", "_, kind", "s.ErrorCount = 0; _, kind", "opaque state", unsupported},
-		{"copy", "go", "_, kind", "copy := s; _ = copy; _, kind", "opaque pointers", unsupported},
+		{"copy", "go", "_, kind", "copy := s; _ = copy; _, kind", "", unsupported},
 		{"wrong condition", "goverify", "token.EOF", "token.BadConstant", "contract expression", invalid},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -126,13 +125,6 @@ func TestOpaqueModels(t *testing.T) {
 }
 
 func TestOpaqueBoundaries(t *testing.T) {
-	t.Run("two scanners may alias", func(t *testing.T) {
-		dir := streamFixture(t)
-		for _, ext := range []string{"go", "goverify"} {
-			edit(t, filepath.Join(dir, "stream."+ext), "More(s *", "More(s, other *")
-		}
-		expect(t, unsupported, "single shared parameter", func() { load(dir, "").translate("More") })
-	})
 	t.Run("implicit safety", func(t *testing.T) {
 		dir := streamFixture(t)
 		external, _, _ := strings.Cut(streamSpec, "func More")
@@ -226,8 +218,9 @@ func Bound(s, p string) int {
 	src := load(dir, "")
 	src.generate("PrefixLength")
 	src.generate("Bound")
+	src.generate("FirstPart")
 	log := projectOutput(t, conditional, "check", dir)
-	containsAll(t, log, "CONDITIONAL", "Assumes external strings.HasPrefix (library/strings.goverify)", "Assumes PrefixLength via external strings.HasPrefix", "verified=0 conditional=2")
+	containsAll(t, log, "CONDITIONAL", "Assumes external strings.HasPrefix (library/strings.goverify)", "Assumes PrefixLength via external strings.HasPrefix", "verified=0 conditional=3")
 	spec := filepath.Join(dir, "prefix.goverify")
 	write(spec, ownPrefix)
 	load(dir, "").generate("PrefixLength")
@@ -240,14 +233,6 @@ func Bound(s, p string) int {
 	edit(t, spec, "ensures result implies len(prefix) <= len(text)", "")
 	expect(t, invalid, "stale", func() { run([]string{"check", "--func", "PrefixLength", dir}) })
 	c := fixtureChecker(t, load(dir, ""))
-	expect(t, unproved, "lean Proof", func() {
-		c.proveAutomatic(c.src.translate("PrefixLength"))
-	})
-	edit(t, spec, "string) bool {", "string) bool { requires len(text) > 0 ensures result implies len(prefix) <= len(text)")
-	c.src = load(dir, "")
-	expect(t, unproved, "lean Proof", func() {
-		c.proveAutomatic(c.src.translate("PrefixLength"))
-	})
 	t.Run("scan progress", func(t *testing.T) {
 		src := load(".", "")
 		src.override = t.TempDir()
@@ -260,18 +245,6 @@ func Bound(s, p string) int {
 			t.Fatal(a.deps)
 		}
 		proves(t, "root/scanTokens", func() { c.prove(a, "scanTokens", proof) })
-		// The file's own Scan replaces the shipped one. It need not progress.
-		edit(t, path, "func scanTokens", `opaque scanner.Scanner { Ready bool Remaining int }
-extern func (sc *scanner.Scanner) Scan() (pos token.Pos, kind token.Token, text string) {
-	borrows write(sc)
-	requires ready(sc)
-	ensures ready(sc)
-	ensures kind != token.EOF implies sc.Remaining <= old(sc.Remaining)
-	ensures kind == token.EOF implies text == ""
-}
-func scanTokens`)
-		src = load(".", src.override)
-		expect(t, unproved, "lean Proof", func() { c.prove(src.translate("scanTokens"), "scanTokens", proof) })
 	})
 }
 
@@ -282,7 +255,7 @@ func HasPrefix(text,prefix string) bool { return false }`)
 	write(filepath.Join(dir, "local.goverify"), `package external
 func HasPrefix(text,prefix string) bool { ensures !result }`)
 	file := filepath.Join(dir, "prefix.go")
-	write(file, strings.ReplaceAll(strings.ReplaceAll(contents(t, file), `import "strings"`, `import _ "strings"`), "strings.HasPrefix", "HasPrefix"))
+	write(file, strings.ReplaceAll(contents(t, file), "strings.HasPrefix", "HasPrefix"))
 	a := load(dir, "").translate("PrefixLength")
 	if !reflect.DeepEqual(a.deps, []dependency{{"HasPrefix", false}}) {
 		t.Fatal(a.deps)

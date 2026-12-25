@@ -34,7 +34,7 @@ go build -o go-verify .
 ./go-verify check examples/external
 ```
 
-The native test executes the real Go implementation. The [Lean proof](../examples/external/proofs/PrefixLength.lean) uses `go_mem_quick program`. In the true branch the assumed implication gives the upper bound. In the false branch zero is a valid length. The report names `Assumes external strings.HasPrefix (library/strings.goverify)`. The file is missing from the line when the assumption comes from your own contract.
+The native test executes the real Go implementation. The [Lean proof](../examples/external/proofs/PrefixLength.lean) is automatic. In the true branch the assumed implication gives the upper bound. In the false branch zero is a valid length. The report names `Assumes external strings.HasPrefix (library/strings.goverify)`. The file is missing from the line when the assumption comes from your own contract.
 
 To replace the shipped contract, declare the function in the caller's file.
 
@@ -56,11 +56,12 @@ Removing the implication leaves the upper bound unproved. Adding `requires len(t
 - Put each `import "path"` or `import alias "path"` in the caller's `.goverify` file. Each path must be a direct import of the Go package. Imports, opaque declarations, definitions and external contracts have file scope. The alias may differ from the one in Go.
 - Use `extern func pkg.Name(...)` for exported functions and `extern func (x *pkg.T) Name(...)` or `extern func (x pkg.T) Name(...)` for direct methods. Receiver, parameter and ordered result types must match Go exactly. Choose local parameter and result names in the external contract. Use ordinary [result names](goverify.md#result-names) for multiple outputs.
 - Qualified types such as `token.Token` and `token.Position` follow the [ordinary type rules](values.md). A directly selected exported constant such as `token.EOF` can be used in Go and contracts when its named integer type belongs to the same explicitly imported package. Its value comes from the selected build. General imported constant expressions and platform-dependent untyped constants remain unsupported.
-- Use `requires`, `ensures`, `borrows` and `returns`. State `returns write(r)` if the caller may [write through a returned pointer](values.md#returned-permissions). The assumption is that the object is new or was lent for writing. A contract without borrows grants no access to memory reached from the arguments. An empty contract still assumes safe termination and compliance with the permission and frame rules. Only used declarations become proof dependencies.
-- The contract also assumes what Go guarantees about any string result: its length fits in an `int`. A slice result carries no permission, so a caller can test it and take its length but cannot read its elements.
+- Use `requires`, `ensures` and `borrows` with the usual [permissions](goverify.md#permissions). State `ensures write(result)` if the caller may use a returned pointer or slice. A contract without permissions says that the function doesn't access memory reached from the arguments. An empty contract still assumes safe termination and compliance with the permission and frame rules. Only used declarations become proof dependencies.
+- The contract also assumes what Go guarantees about any string result: its length fits in an `int`.
+- [FirstPart](../examples/external/prefix.go) reads an element of a slice that `strings.Split` returns. The [shipped contract](../library/strings.goverify) allows this with `ensures write(result)`.
 - The [call rules](goverify.md#helpers) apply to imported calls. Generic and variadic operations, dynamic dispatch, promoted methods, implicit address-taking and `unsafe` are unsupported. Library proofs in another package are never linked automatically, even in a project run.
 
-The Go front end resolves each declaration to a `go/types` function object in the loaded build. The generated manifest records the canonical path and symbol. The generated Lean module uses the same `GV.Meets` premise and `GV.Cmd.call` rule as local calls. No extra Lean axiom is introduced. Reviewing the contract includes checking that it is consistent, that the library really terminates for the admitted arguments and that its observations and effects match the model.
+The Go front end resolves each declaration to a `go/types` function object in the loaded build. The generated manifest records the canonical path and symbol. The generated Lean module uses the same call rule as local calls. No extra Lean axiom is introduced. Reviewing the contract includes checking that it is consistent, that the library really terminates for the admitted arguments and that its observations and effects match the model.
 
 A local caller of `PrefixLength` must either discharge that dependency or explicitly allow `assumes PrefixLength`. With the latter, the report includes `Assumes PrefixLength via external strings.HasPrefix`. Without it, an unresolved dependency blocks the caller. Regenerate after editing a contract. The checker compares the current translation and manifest with the saved artifacts.
 
@@ -95,7 +96,7 @@ extern func (s *Scanner) Scan() (pos token.Pos, tok token.Token, lit string) {
 
 Use an opaque value as a direct pointer input or receiver with a written contract. In the Go body, test it against `nil` or pass the input directly to a contracted operation. The verifier rejects copying the pointer, accessing concrete fields through it, embedding it in a signature or returning it. Local helpers that take the handle need the same observations.
 
-Reading an observation requires a positive share. A write call takes full permission, returns the updated state and gives back the borrowed permission. One writable opaque handle can coexist with read-only handles when every shared parameter is opaque and each has a different Go type. The abstraction assumes the observable states are independent. Distinct handle types alone cannot rule out hidden interactions inside a library. Include those interactions in the model before relying on such a contract.
+Reading an observation requires a positive share. A write call takes full permission, returns the updated state and gives back the borrowed permission. The abstraction assumes that handles don't interact inside the library. Include such interactions in the model before relying on a contract.
 
 ## The parser's scanner loop
 

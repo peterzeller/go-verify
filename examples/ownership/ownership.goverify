@@ -1,8 +1,8 @@
 package ownership
 
 func Push(xs []int, x int) []int {
-    borrows write(xs[:cap(xs)])
-    requires len(xs) < 1024
+    requires write(xs[:cap(xs)]) && len(xs) < 1024
+    ensures write(result[:cap(result)])
     ensures len(result) == len(xs) + 1
     ensures result[len(xs)] == x
     ensures len(xs) < cap(xs) implies cap(result) == cap(xs)
@@ -12,21 +12,21 @@ func Push(xs []int, x int) []int {
 func Collect(xs []int) []int {
     borrows read(xs)
     requires len(xs) <= 1024
-    ensures len(result) == len(xs)
+    ensures write(result) && len(result) == len(xs)
     ensures forall i in 0..len(xs) { result[i] == xs[i] }
     loop 1 {
-        invariant len(b.Items) == completed
+        invariant write(b.Items[:cap(b.Items)]) && len(b.Items) == completed
         invariant forall i in 0..len(b.Items) { b.Items[i] == xs[i] }
     }
 }
 
 func Pair(x, y int) []int {
-    ensures len(result) == 2
+    ensures write(result) && len(result) == 2
     ensures result[0] == x && result[1] == y
 }
 
 func Reuse(x, y int) []int {
-    ensures len(result) == 2 && cap(result) == 2
+    ensures write(result) && len(result) == 2 && cap(result) == 2
     ensures result[0] == x && result[1] == y
 }
 

@@ -7,18 +7,16 @@ func (c Cursor) Current() int {
 }
 
 func (c *Cursor) Take() int {
-    borrows write(c)
-    borrows read(c.Tokens)
     requires c != nil
+    borrows write(c) && read(c.Tokens)
     requires 0 <= c.Pos.At && c.Pos.At < len(c.Tokens)
     ensures result == old(c.Tokens[c.Pos.At])
     ensures c.Pos.At == old(c.Pos.At) + 1
 }
 
 func (t *Table) Current() int {
-    borrows read(t)
-    borrows read(t.Values)
     requires t != nil
+    borrows read(t) && read(t.Values)
     ensures result == t.Values[t.Key]
 }
 
@@ -29,9 +27,8 @@ func (b Bookmark) Current() int {
 }
 
 func (c *Cursor) Count(token int) int {
-    borrows read(c)
-    borrows read(c.Tokens)
     requires c != nil
+    borrows read(c) && read(c.Tokens)
     ensures 0 <= result && result <= len(c.Tokens)
     loop 1 {
         invariant 0 <= n && n <= completed

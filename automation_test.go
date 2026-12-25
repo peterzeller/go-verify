@@ -34,9 +34,7 @@ func TestAutomaticProofs(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ pkg, name, ext, from, to, fragment string }{
-		{"first", "First", "goverify", "borrows read(xs)", "borrows read(xs[:0])", "permission"},
-		{"first", "First", "goverify", "result == xs[0]", "result == 0", "property"},
-		{"indexed", "Min", "go", "i++", "", "decreases"},
+		{"first", "First", "goverify", "borrows read(xs)", "borrows read(xs[:0])", "return.safe"},
 	} {
 		t.Run("reject/"+tc.fragment, func(t *testing.T) {
 			path := fixture(t, tc.pkg)
@@ -44,7 +42,7 @@ func TestAutomaticProofs(t *testing.T) {
 			c.src = load(path, "")
 			c.checked = map[string][]string{}
 			d := diagnose(func() { c.check(tc.name) })
-			if d.status != unproved || !strings.Contains(d.text, "unsolved goals") ||
+			if d.status != unproved || !strings.Contains(d.text, openCondition) ||
 				!strings.Contains(d.text, tc.fragment) || !strings.Contains(d.text, "example.go:") ||
 				!strings.Contains(d.text, "example.goverify:") {
 				t.Fatalf("missing proof diagnostic (%d): %s", d.status, d.text)

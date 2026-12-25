@@ -1,6 +1,6 @@
 # A smaller contract language
 
-> **Status: approved in December 2026.** [Stages 1 and 2](#stages-) are implemented, except that definitions can't recurse yet. [The reference](../docs/goverify.md) describes what works today. Choices marked ✔ were made by the user, who also agreed to the recommendations in [the last section](#agreed-recommendations).
+> **Status: approved in December 2026.** [Stages 1 to 3](#stages-) are implemented, except that definitions can't recurse yet. [The reference](../docs/goverify.md) describes what works today. Choices marked ✔ were made by the user, who also agreed to the recommendations in [the last section](#agreed-recommendations).
 
 A contract should say three things: what a function may touch, what must hold before it runs, and what holds afterwards. Today that takes about thirty constructs, many of which work only in certain places. This design uses four ideas that combine freely.
 
@@ -421,15 +421,15 @@ def Frame (w w' : World) :=
     w'.own l ≤ w.own l ∧ (w.own l < 1 → w'.heap l = w.heap l)
 ```
 
-This replaces the write regions, the rules about allocation order in `Ref.owned`, `Ref.granted` and `Slice.owned`, and the ownership tracking in the Go translator.
+This replaced the write regions, the rules about allocation order and the ownership tracking in the Go translator.
 
 ### Local variables
 
 The Go side should only translate, one construct at a time. What a proof relies on beyond that belongs in Lean, where the soundness theorem covers it.
 
-Today that isn't quite so. Programs in Lean have no mutable variables, so each assignment makes a new value, and the translator works out which variables may have changed after an `if` and around a loop. Take `n := 1; if b { n = 2 }; return n`. If the translator missed `n`, the code after the `if` would use 1, and Lean would accept a proof that the function always returns 1.
+Before stage 3 that wasn't quite so. Programs in Lean had no mutable variables, so each assignment made a new value, and the translator worked out which variables may have changed after an `if` and around a loop. Take `n := 1; if b { n = 2 }; return n`. If the translator had missed `n`, the code after the `if` would have used 1, and Lean would have accepted a proof that the function always returns 1.
 
-The new core has variables, assignment and sequencing, so each Go statement becomes one command:
+The core now has variables, assignment and sequencing, so each Go statement becomes one command:
 
 | Go | Lean |
 | --- | --- |
@@ -439,38 +439,28 @@ The new core has variables, assignment and sequencing, so each Go statement beco
 | `for c { A }` | `loop c inv measure A` |
 | `return e`, `break`, `continue` | `ret e`, `brk`, `cont` |
 
-Which variables a command assigns is computed in Lean by `assigned`, and `unassigned` proves that the others keep their values. The rule for loops uses it, so an invariant needn't mention variables that the loop leaves alone. `join.go` and the search for changed variables in `loops.go` disappear.
+An invariant needn't mention variables that the loop leaves alone. For this, the rule for loops lets a proof add any fact `keep` about the variables, if it shows that every iteration preserves the fact. The proof tactic proposes that the variables without an assignment keep their values. A wrong proposal fails in Lean, so neither the translator nor the tactic has to be trusted. `join.go` and the search for changed variables in `loops.go` are gone.
 
 The translator still matches each use of a name to its variable, and it still turns Go expressions into Lean expressions. That part stays trusted.
 
 ### What has been checked
 
-[contract-language.lean](contract-language.lean) is a prototype of this core. It covers every kind of command in the current model, plus sequencing. Lean accepts it with only the three permitted axioms.
+The core is part of [Memory.lean](../lean/Memory.lean). Lean accepts it with only the three permitted axioms, and [MemoryTests.lean](../lean/MemoryTests.lean) checks this on every run.
 
 | Theorem | Shows |
 | --- | --- |
-| `total` | Proving the verification conditions is enough for total correctness. |
-| `separate`, `separate_read` | `write(p)` with `write(q)` or `read(q)` means different objects. |
-| `unchanged` | Lending less than everything keeps the value. |
-| `consumed` | After giving a permission away, the caller has none left. |
-| `orNew_correct`, `client_correct` | `idOrNew` and its caller verify with the contract above. |
-| `list_frame`, `list_push` | A recursive list survives writes elsewhere and can be extended. |
+| `sound`, `total` | The verification conditions are enough for total correctness. |
+| `Access.Lent.split`, `Access.Lent.join` | `A && B` can be lent exactly when there are two separate parts, one for `A` and one for `B`. |
+| `call_frame`, `call_gains` | What a caller knows after a call follows from the shares that it lent and got back. |
+| the examples | `Swap`, `idOrNew` and a caller, an `if` followed by a loop, and a program that writes after giving its permission away, which Lean proves isn't correct. |
 
-[local-variables.lean](local-variables.lean) is a separate prototype of the variables, without heap and calls:
-
-| Theorem | Shows |
-| --- | --- |
-| `sound` | The verification conditions are enough for total correctness, with early `return`, `break` and `continue`. |
-| `unassigned` | A command changes only the variables that `assigned` lists. |
-| the examples | The `if` above gives 2 or 1 depending on `b`, and a loop keeps a variable its invariant doesn't mention. |
-
-The two prototypes aren't combined yet. The first one does **not** cover the translation from Go, recursive functions, `decreases list(n)`, contents types, or slices and maps under the new permissions. The example proofs of both are written by hand, so they say nothing about how well automation copes.
+Recursive structures belong to stage 5. An [earlier prototype](https://github.com/peterzeller/go-verify/blob/6e934b2/specs/contract-language.lean) shows on a simpler core that a recursive list survives writes elsewhere (`list_frame`) and can be extended (`list_push`). Recursive functions and `decreases list(n)` haven't been tried.
 
 ## Proofs
 
 **Code after an `if` appears once.** Today it is copied into both branches. Eight `if`s in a row give 255 branches, and proof time grew from 5 s with four to 23 s with six. Stage 1 solved the first half with `Cmd.join`, a definition that names the shared code, so the trusted core didn't change. The program for eight `if`s shrank from 304 KB to 13 KB, and the proof with six took 13 s instead of 23 s.
 
-The proof still visits every path, so its time doubles with each `if`. An `invariant` at an `if` (stage 4) will let it continue once with what both branches established. The sequencing command `Cmd.seq` in the prototype shows that this is sound. Assignments without other effects could be merged into a conditional value automatically. In an experiment that took 3 s for six `if`s, but the closing tactics don't handle the resulting goals yet.
+The proof still visits every path, so its time doubles with each `if`. An `invariant` at an `if` (stage 4) will let it continue once with what both branches established. The sequencing command `Cmd.seq` makes this possible. Assignments without other effects could be merged into a conditional value automatically. In an experiment that took 3 s for six `if`s, but the closing tactics don't handle the resulting goals yet.
 
 **One solver, extended by lemmas.** Today's 59 tactics mostly match particular goal shapes, and they miss simple goals. For a function that returns `l.p`, they don't prove `result == l.p`, while Lean's `grind` does once it is given three definitions. The proposal:
 
@@ -490,7 +480,7 @@ Each stage is one pull request that changes the language and converts every cont
 | --- | --- | --- | --- |
 | **1** ✓ | Small repairs | `implies` to the right, `integer`, shared code after an `if` | Done |
 | **2** ✓ | One expression language | `def`, quantifiers, `in`, `..`, contents types with their operators, the rule for state | Done |
-| **3** | Counted permissions | `read` and `write` in formulas, the new core with [local variables](#local-variables) and sequencing | Automation has to find what to lend, so many saved proofs need work. Goals must still name Go's variables. |
+| **3** ✓ | Counted permissions | `read` and `write` in formulas, the new core with [local variables](#local-variables) and sequencing | Done |
 | **4** | Bodies and trust | `at`, `requires false`, automatic `CONDITIONAL`, `lemma` | Low |
 | **5** | Recursion | Recursive functions and structures | Termination over heap structures isn't prototyped |
 
@@ -498,7 +488,7 @@ The new solver setup starts in stage 1 and grows with each stage.
 
 Three things came out of stage 2:
 
-- `parser.pop`, `eat` and `want` no longer state that the tokens stay unchanged. The old clause compared two reads of the entry state, so it said nothing. Proving the real claim needs the separation from stage 3.
+- `parser.pop`, `eat` and `want` no longer state that the tokens stay unchanged. The old clause compared two reads of the entry state, so it said nothing. Since stage 3 it follows from the read permission.
 - `lo..hi` wraps like other Go arithmetic, so `i in 0..len(xs)+1` is not a safe way to write `0 <= i && i <= len(xs)`.
 - Sets, multisets and dicts have no executable form in Lean. The native Go tests cover them, and the comparison between Go and Lean skips the clauses that use them.
 
@@ -509,7 +499,7 @@ A stage is done when:
 - each new construct has a proved example and a false contract that stays unproved,
 - checking the repository isn't noticeably slower.
 
-Stage 3 comes before arrays of pointers, interfaces and goroutines, because each of those would otherwise be built on the old permissions and redone. It closes [the gap recorded earlier](permissions-and-concurrency.md#gap-permissions-are-not-counted-per-contract).
+Stage 3 comes before arrays of pointers, interfaces and goroutines, because each of those would otherwise be built on the old permissions and redone. It closed [the gap recorded earlier](permissions-and-concurrency.md#gap-permissions-are-not-counted-per-contract).
 
 Permissions block claims in 97 of the 550 Gobra ports, more than any other missing feature. Sequences follow with 43 and predicates with 40. Many of these tests have other blockers too, so the number that will pass is smaller.
 
