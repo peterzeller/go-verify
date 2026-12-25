@@ -73,7 +73,7 @@ jobs:
           # Keep each top-level test and all its subtests together. The
           # complement includes new tests and packages automatically.
           buffers='Test(AllocationProofs|OwnershipProofs|ProofSurvivesGoEdits)'
-          execution='Test(NativeExamples|ValueExamples|DiffFaults)'
+          execution='Test(NativeExamples|ValueExamples|DiffFaults|NativeTactics)'
           control='Test(ParserAdvanceProofs|FlowProofs|EndToEnd|ExternalProofs|LakeProject)'
           pointers='Test(PointerProofs|PointerCalls|ReturnedPermissions|MemoryPrograms|ContentsLaws|ContentsProofs|FalseClaims|NamedConditions)'
           codecs='Test(HexProof|UUIDProof)'

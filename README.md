@@ -274,7 +274,7 @@ After upgrading from the initial MVP or the earlier typed data prototype, rebuil
 
 ## Incremental checks
 
-`check` and `prove` run Lake internally. An unchanged project can reuse its compiled programs, proofs and audits across commands. Go still validates the current translations, contracts and helper dependencies. Use `--no-cache` for a [clean check](docs/projects.md#incremental-checks), especially when proof elaboration reads external files or environment variables.
+`check` and `prove` run Lake internally. An unchanged project can reuse its compiled programs, proofs and audits across commands. For repeated edits, try [native tactics](docs/projects.md#native-tactics) with `--native-tactics`. See the [performance roadmap](specs/performance.md) for measurements and next steps. Go still validates the current translations, contracts and helper dependencies. Use `--no-cache` for a [clean check](docs/projects.md#incremental-checks), especially when proof elaboration reads external files or environment variables.
 
 When using `prove`, the tool attempts to prove the helper automatically after proving the caller under its contract. A failed helper proof is reported as an outstanding assumption only if the caller explicitly allows it.
 

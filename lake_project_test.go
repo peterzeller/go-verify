@@ -151,7 +151,7 @@ func TestLakeProject(t *testing.T) {
 		projectOutput(t, verified, "generate", "--func", name, values)
 	}
 	s := load(values, "")
-	l, err := openLake(s.root)
+	l, err := openLake(s.root, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,4 +170,44 @@ func TestLakeProject(t *testing.T) {
 	}()
 	edit(t, filepath.Join(values, "proofs/Move.lean"), "go_mem_vcs program", "sorry")
 	expect(t, unproved, "dependency Move", func() { run([]string{"check", "--func", "MoveTwice", values}) })
+}
+
+func TestNativeTacticsRequireCache(t *testing.T) {
+	for _, cmd := range []string{"check", "prove"} {
+		t.Setenv("GOVERIFY_CACHE", "off")
+		expect(t, invalid, "--native-tactics requires", func() {
+			run([]string{cmd, "--native-tactics", "."})
+		})
+		t.Setenv("GOVERIFY_CACHE", t.TempDir())
+		expect(t, invalid, "--native-tactics requires", func() {
+			run([]string{cmd, "--native-tactics", "--no-cache", "."})
+		})
+	}
+}
+
+func TestNativeTactics(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Lean integration")
+	}
+	cache := t.TempDir()
+	t.Setenv("GOVERIFY_CACHE", cache)
+	dir := fixture(t, "first")
+	projectOutput(t, verified, "prove", "--native-tactics", "--func", "First", dir)
+	projectOutput(t, verified, "check", "--native-tactics", dir)
+
+	// A successful proof alone would also pass with interpreted tactics.
+	// Check which shared library Lake supplied to the proof elaborator.
+	files, err := filepath.Glob(filepath.Join(cache, "go-verify/lake-native-v1/*/.lake/build/ir/Proof/examples/first/First.setup.json"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("expected one native proof setup, got %v (%v)", files, err)
+	}
+	containsAll(t, contents(t, files[0]), "GoVerifyCore")
+
+	proof := filepath.Join(dir, "proofs", "First.lean")
+	original := contents(t, proof)
+	edit(t, proof, "go_mem_vcs program\n  all_goals go_mem_close", "sorry")
+	containsAll(t, projectOutput(t, unproved, "check", "--native-tactics", dir), "sorryAx")
+	write(proof, original)
+	edit(t, filepath.Join(dir, "example.goverify"), "result == xs[0]", "result != xs[0]")
+	containsAll(t, projectOutput(t, unproved, "prove", "--native-tactics", dir), "go-verify check --native-tactics", "stays open")
 }

@@ -114,9 +114,24 @@ Each saved proof imports its own generated module. Package directories become co
 
 The ordinary `check` and `prove` commands manage their own Lake builds. You do not need to run Lake yourself. Go redoes package loading, translation and helper resolution each time. It checks generated inputs against the current source for `check`. For a focused `check --func`, the verifier batches the saved proof and reachable helper proofs. It checks each dependency’s status before reporting success. Lake tracks the program, proof, audit and their imports. A changed proof invalidates its audit. A change to the shared Lean library can invalidate every proof. A failed build never authorizes reuse of an old successful result.
 
-The verifier uses a private directory under the OS user cache, scoped to the absolute path of the Go module. It contains copies of translated programs and proofs as well as compiled artifacts. Keep it trusted. Concurrent checks of one checkout serialize access. You can set `GOVERIFY_CACHE` to an absolute private cache base or `off`. The verifier neither executes the editor's Lake configuration nor reads its compiled files.
+The verifier uses a private directory under the OS user cache, scoped to the absolute path of the Go module. It contains copies of translated programs and proofs as well as compiled artifacts. Keep it trusted. Concurrent checks using the same private build directory serialize access. You can set `GOVERIFY_CACHE` to an absolute private cache base or `off`. The verifier neither executes the editor's Lake configuration nor reads its compiled files.
 
 For a completely fresh check, run `go-verify check --no-cache ./...` or `go-verify prove --no-cache ./...`. These commands use Lean directly in temporary directories. Use this mode if elaboration depends on files or environment settings beyond Lake's import graph, or if you do not trust a cached build.
+
+### Native tactics
+
+Use `--native-tactics` with `check` or `prove` to try native execution of the bundled Lean tactics. For example, from the repository root run
+
+```sh
+go build -o go-verify .
+./go-verify generate --func parser.eat --spec functional .
+./go-verify check --native-tactics --func parser.eat --spec functional .
+./go-verify prove --native-tactics --func First examples/first
+```
+
+The first build needs the Lean toolchain's C compiler and linker. [Lake](../lean/check-native.toml) compiles `GoVerify` and `Memory` into a shared library. Subsequent proofs can reuse that library. Generated programs, proof scripts and audits stay in a separate Lean library with precompilation disabled. Lean still checks the theorem and audits its dependencies.
+
+The native and default modes use separate private caches. Switching modes can incur a cold build. Use the same mode for successive edits. The flag is incompatible with `--no-cache` and `GOVERIFY_CACHE=off`. Legacy proofs with `import Generated` still use the isolated clean path. The flag leaves the editor project unchanged.
 
 ## Choose a scope
 

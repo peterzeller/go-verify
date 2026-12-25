@@ -1,0 +1,13 @@
+name = "goVerifyChecks"
+
+# Only the embedded library is shared across checks. Compile its tactics
+# once and keep the C compiler's work small on a cold build.
+[[lean_lib]]
+name = "GoVerifyCore"
+roots = ["GoVerify", "Memory"]
+precompileModules = true
+moreLeancArgs = ["-O0"]
+
+[[lean_lib]]
+name = "Checks"
+roots = ["Generated", "Proof", "Audit"]

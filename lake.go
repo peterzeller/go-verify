@@ -20,16 +20,20 @@ import (
 //go:embed lean/check.toml
 var checkConfig string
 
-// Lake owns all dependency and freshness decisions. The directory key only
-// separates checkouts. Never execute the checkout's Lake configuration or
-// treat its editor build products as evidence for a verification result.
+//go:embed lean/check-native.toml
+var nativeCheckConfig string
+
+// Lake owns dependency and freshness decisions in a private directory per
+// checkout and tactic mode. Never execute the checkout's Lake configuration
+// or treat editor build products as evidence for a verification result.
 type lakeProject struct {
-	dir     string
-	lock    *flock.Flock
-	pending map[string]*proofInput
+	dir           string
+	lock          *flock.Flock
+	pending       map[string]*proofInput
+	nativeTactics bool
 }
 
-func openLake(root string) (*lakeProject, error) {
+func openLake(root string, nativeTactics bool) (*lakeProject, error) {
 	base := os.Getenv("GOVERIFY_CACHE")
 	if base == "" {
 		var err error
@@ -41,7 +45,13 @@ func openLake(root string) (*lakeProject, error) {
 	if !filepath.IsAbs(base) {
 		return nil, fmt.Errorf("GOVERIFY_CACHE must be an absolute path or off")
 	}
-	dir := filepath.Join(base, "go-verify", "lake-v1", fmt.Sprintf("%x", sha256.Sum256([]byte(root))))
+	// Keep the two modes independent even when switching back and forth
+	// on an unchanged proof. Each mode must run its own audit.
+	cache := "lake-v1"
+	if nativeTactics {
+		cache = "lake-native-v1"
+	}
+	dir := filepath.Join(base, "go-verify", cache, fmt.Sprintf("%x", sha256.Sum256([]byte(root))))
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
@@ -56,11 +66,15 @@ func openLake(root string) (*lakeProject, error) {
 	if err := lock.Lock(); err != nil {
 		return nil, err
 	}
-	return &lakeProject{dir: dir, lock: lock, pending: make(map[string]*proofInput)}, nil
+	return &lakeProject{dir: dir, lock: lock, pending: make(map[string]*proofInput), nativeTactics: nativeTactics}, nil
 }
 
 func (l *lakeProject) setup() {
-	writeChanged(filepath.Join(l.dir, "lakefile.toml"), checkConfig)
+	config := checkConfig
+	if l.nativeTactics {
+		config = nativeCheckConfig
+	}
+	writeChanged(filepath.Join(l.dir, "lakefile.toml"), config)
 	writeChanged(filepath.Join(l.dir, "lean-toolchain"), toolchain)
 	writeChanged(filepath.Join(l.dir, "GoVerify.lean"), library)
 	writeChanged(filepath.Join(l.dir, "Memory.lean"), memoryLibrary)
