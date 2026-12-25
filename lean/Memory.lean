@@ -2859,7 +2859,10 @@ elab "go_mem_recursive " id:ident i:num : command => do
       thms ← thms.addDeclToUnfold f
     for f in [``GV.smaller_pos, ``GV.smaller_safe, ``succ_ne_zero, ``one_le_succ] do
       thms ← thms.addConst f
-    let ctx ← Simp.mkContext (simpTheorems := #[thms]) (congrTheorems := ← getSimpCongrTheorems)
+    let mut sets := #[thms]
+    for set in [`go_mem_norm_simp, `go_helpers] do
+      if let some set ← getSimpExtension? set then sets := sets.push (← set.getTheorems)
+    let ctx ← Simp.mkContext (simpTheorems := sets) (congrTheorems := ← getSimpCongrTheorems)
     let procs ← Simp.getSimprocs
     -- State what `f (d args)` is after one step.
     let step (suffix : String) (args : Array Lean.Expr) (extra : Array Lean.Expr) : MetaM (Array Name) := do

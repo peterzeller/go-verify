@@ -237,6 +237,7 @@ type invocation struct {
 	command        string
 	verbose        bool
 	proofFolders   map[string]bool
+	hintedLemmas   bool
 	typeInvariants int
 	safety         bool
 	test           testOptions
@@ -277,6 +278,10 @@ func (v *invocation) selectPackage(s *source) {
 	if v.command == "generate" {
 		if v.proofFolders == nil {
 			v.proofFolders = make(map[string]bool)
+		}
+		if hint := lemmaLibraryHint(s.root); hint != "" && !v.hintedLemmas {
+			v.hintedLemmas = true
+			fmt.Print(hint)
 		}
 		s.generated = &generation{artifacts: make(map[target]artifact), folders: v.proofFolders, verbose: v.verbose}
 	}

@@ -7,7 +7,7 @@ This repository verifies selected Go functions against external contracts using 
 - Use the Go version from `go.mod` and Lean from `lean-toolchain`. The library uses the Lean standard distribution. When changing Lean versions, update the Linux archive checksum in CI.
 - Run `gofmt` on changed Go files, `go vet ./...`, and `go test -short ./...` for a quick check. Run `go test -count=1 -timeout 30m ./...` for proof, audit and mutation tests. The full suite needs `lean` on PATH and a [64-bit Go host](docs/testing.md#quick-start). List any skipped checks when reporting results.
 - Rebuild the CLI after editing an embedded Lean file, test worker or proof template. A local binary may predate those changes. The workflow for verifying an individual function is in [the repository skill](.agents/skills/verify-go-function/SKILL.md).
-- Check `git status` before editing. Keep user-owned `proofs/*.lean` files separate from disposable `.goverify/` artifacts. Generation creates a missing proof once. Test that regeneration preserves edits, including incomplete proofs.
+- Check `git status` before editing. Keep user-owned `proofs/*.lean` and `proofs/Lemmas/` files separate from disposable `.goverify/` artifacts. Generation creates a missing proof once. Test that regeneration preserves edits, including incomplete proofs.
 - Keep one editor workspace at the Go module root. Regenerate imports with `go-verify generate ./...` and open saved proofs in place. The CLI uses a separate private Lake project. Use `--no-cache` to validate clean checks. See [the editor and cache guide](docs/projects.md#lean-editor-setup).
 
 ## Testing contracts

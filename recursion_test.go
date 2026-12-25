@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/peterzeller/go-verify/internal/lean"
 	"github.com/peterzeller/go-verify/internal/property"
 )
 
@@ -101,6 +102,58 @@ theorem verified`)
 	containsAll(t, projectOutput(t, verified, args("check")...), "verified=2")
 }
 
+// Recursion can occur anywhere in a body, next to other parameters. The
+// library derives rules for one step and that the result is defined.
+func TestRecursionRules(t *testing.T) {
+	src := load(pointerFixture(t, "func F() {}\nfunc G(xs []int) {}", `def digits(s seq[byte], acc integer) integer {
+    if len(s) == 0 { return acc }
+    return digits(s[1:], acc * 10 + integer(s[0]))
+}
+def every(s seq[int], p func(int) bool) bool { return forall x in s { p(x) } }
+def nested(s seq[int]) bool {
+    if len(s) == 0 { return true }
+    return forall i in 0..3 { nested(s[1:]) }
+}
+def literal(n integer) bool {
+    if n <= 0 { return true }
+    return every(seq[int]{1, 2}, func(x int) bool { return literal(n - 1) })
+}
+def second(s seq[int]) int {
+    if len(s) == 0 { return 0 }
+    return s[1] + second(s[1:])
+}
+def fib(n int) int {
+    if n < 2 { return n }
+    return fib(n - 1) + fib(n - 2)
+}
+def memory(xs []int) int {
+    if len(xs) == 0 { return 0 }
+    return xs[0] + memory(xs[1:])
+}
+func F() { ensures digits(seq[byte]{1, 2}, 0) == 12 && nested(seq[int]{1}) && literal(2) }
+func G(xs []int) {
+    borrows read(xs)
+    requires len(xs) == 1
+    ensures memory(xs) == memory(xs) && fib(1) == fib(1) && second(seq(xs)) == 0
+}`), "")
+	f, g := src.translate("F"), src.translate("G")
+	containsAll(t, definitionText(g), "go_mem_recursive «def.second» 0", "termination_by")
+	if testing.Short() {
+		return
+	}
+	c := fixtureChecker(t, src)
+	header := func(a artifact) string { return "import Generated." + a.key + "\n" + lean.MemOpen + "\n" }
+	expect(t, verified, "", func() {
+		c.prove(f, "F", []byte(header(f)+`example (s a) : safe («def.digits» s a) := «def.digits».safe s a
+example (s) : safe («def.nested» s) := «def.nested».safe s
+example (n : Int) (h : 0 ≤ n) : safe («def.literal» n) := «def.literal».safe n h
+example (x xs a) : eval («def.digits» (x :: xs) a) = eval («def.digits» xs (a * 10 + x.toNat)) := «def.digits».cons x xs a
+`+stepsProof))
+	})
+	// The second element of a sequence with one element is undefined.
+	expect(t, unproved, openCondition, func() { c.proveSteps(g) })
+}
+
 // Clauses with recursive definitions run as Go code. Where the measure
 // doesn't decrease, a definition is undefined.
 func TestRecursiveContracts(t *testing.T) {
@@ -148,6 +201,16 @@ func TestRecursionProofs(t *testing.T) {
 		t.Fatal("generate changed a lemma file")
 	}
 	containsAll(t, contents(t, filepath.Join(root, ".goverify/lean/Generated/examples/recursion/Definitions_recursion.lean")), "def «def.sum»")
+	// An editor configuration from an older version stays unchanged.
+	config := filepath.Join(root, "lakefile.toml")
+	complete := contents(t, config)
+	old, _, _ := strings.Cut(complete, "# Your own lemmas")
+	write(config, old)
+	containsAll(t, projectOutput(t, verified, args("generate")...), "add this to "+config, `name = "Lemmas"`)
+	if contents(t, config) != old {
+		t.Fatal("generate changed the Lake configuration")
+	}
+	write(config, complete)
 	if testing.Short() {
 		return
 	}
@@ -177,7 +240,8 @@ func TestRecursionProofs(t *testing.T) {
 	containsAll(t, projectOutput(t, verified, args("check")...), "verified=4")
 	spec := filepath.Join(dir, "recursion.goverify")
 	edit(t, spec, "return s[0] + sum(s[1:])", "return sum(s[1:]) - s[0]")
+	edit(t, spec, "ensures integer(result) == upTo(integer(n))", "ensures integer(result) == upTo(integer(n)) + 1")
 	containsAll(t, projectOutput(t, invalid, args("check")...), "missing or stale")
 	projectOutput(t, verified, args("generate")...)
-	containsAll(t, projectOutput(t, unproved, args("check")...), "Recursion.lean", "unproved=3")
+	containsAll(t, projectOutput(t, unproved, args("check")...), "Recursion.lean", openCondition, "unproved=4")
 }

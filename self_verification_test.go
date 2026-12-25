@@ -89,7 +89,7 @@ func TestSelfVerification(t *testing.T) {
 		required = append(required, "/internal/ir.("+node+").command")
 	}
 	for _, node := range strings.Fields(`
-		Old Bound AnyFunction FunctionOf Lambda Invoke Choice SameElement Quantifier
+		Old Bound AnyFunction FunctionOf Lambda Invoke Recursion Choice SameElement Quantifier
 		Member ContentsFrom ContentsLit ContentsOp ContentsSize ContentsAt ContentsSlice ContentsWith Mathematical
 		MathBinary Number Permission ErrorValue Input Result Local Const Zero
 		Unary Binary Select Record Access Reslice With Box HasType

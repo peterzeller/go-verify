@@ -67,6 +67,21 @@ func (p *proofInput) supports(root string) []leanModule {
 	return out
 }
 
+// lemmaLibraryHint helps with a Lake configuration from before proofs/Lemmas
+// was supported. The commands don't use it, but the editor does.
+func lemmaLibraryHint(root string) string {
+	if _, err := os.Stat(filepath.Join(root, "proofs", "Lemmas")); err != nil {
+		return ""
+	}
+	path := filepath.Join(root, "lakefile.toml")
+	config, err := os.ReadFile(path)
+	if err != nil || strings.Contains(string(config), `"Lemmas"`) {
+		return ""
+	}
+	i := strings.Index(editorConfig, "# Your own lemmas")
+	return "To open proofs that import Lemmas in the editor, add this to " + path + ":\n\n" + editorConfig[max(i, 0):] + "\n"
+}
+
 func lemmaPath(root, name string) string {
 	return modulePath(filepath.Join(root, "proofs"), name, ".lean")
 }
