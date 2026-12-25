@@ -95,6 +95,11 @@ func run(args []string) int {
 		flags.BoolVar(&noCache, "no-cache", false, "check in fresh private directories without Lake")
 		flags.BoolVar(&nativeTactics, "native-tactics", false, "use Lake to compile the bundled Lean tactics to native code")
 	}
+	var search searchOptions
+	if args[0] == "prove" {
+		flags.UintVar(&search.goalBudget, "goal-budget", 0, "Lean heartbeats per condition (0 uses only the theorem limit)")
+		flags.BoolVar(&search.deep, "deep", false, "quadruple the automatic proof's theorem heartbeat limit")
+	}
 	var safety bool
 	if args[0] != "test" {
 		flags.BoolVar(&safety, "safety", false, "use safety and termination obligations for functions without contracts")
@@ -160,6 +165,7 @@ func run(args []string) int {
 	v := invocation{spec: *spec, links: links, command: args[0], safety: safety, test: test}
 	v.automatic = v.command == "prove"
 	v.nativeTactics = nativeTactics
+	v.search = search
 	if (v.command == "check" || v.automatic) && !noCache && os.Getenv("GOVERIFY_CACHE") != "off" {
 		v.projects = make(map[string]*lakeProject)
 	} else if nativeTactics {

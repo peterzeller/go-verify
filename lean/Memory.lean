@@ -5582,61 +5582,76 @@ where
         unless (← gs.mapM closeParts).flatten.isEmpty do return false
     return true
 
--- `go_mem_close` closes the main goal or leaves it unchanged.
-elab "go_mem_close" : tactic => do
+register_option goverify.goalHeartbeats : Nat := {
+  defValue := 0
+  descr := "heartbeat budget for each go_mem_close (0 uses only the theorem limit)"
+}
+
+-- Try direct facts and arithmetic before following permissions and frames.
+-- Reserve case splits and unfolding for the conditions that stay open.
+def closeCondition : TacticM (List MVarId) := do
   failedSearches.set {}
-  let saved ← saveState
-  let rest := (← getGoals).tail
   evalTactic (← `(tactic| try go_mem_defs))
   evalTactic (← `(tactic| try go_mem_naturals))
   evalTactic (← `(tactic| try go_mem_words))
-  if (← getGoals).length == rest.length then return
+  if (← getGoals).isEmpty then return []
   -- Many conditions need no facts about memory.
   if ← closes (← getMainGoal) (← `(tactic| first | go_mem_fact | go_mem_arith)) then
-    setGoals rest
-    return
+    return []
   let g ← getMainGoal
+  if (permission? (← instantiateMVars (← g.getType))).isSome then
+    if ← closes g (← `(tactic| go_mem_access)) then return []
   lostValues.modify fun (known, _) => (known, false)
   let start ← saveState
-  -- One condition may not use up the steps of the whole proof: keep enough of
-  -- them to say which condition is open.
-  let core ← readThe Core.Context
-  let used := (← IO.getNumHeartbeats) - core.initHeartbeats
-  let limit := if core.maxHeartbeats == 0 then 0 else used + (core.maxHeartbeats - used) * 9 / 10
-  let search (g : MVarId) : TacticM (List MVarId × Bool) :=
-    tryCatchRuntimeEx
-      (do return (← withTheReader Core.Context ({ · with maxHeartbeats := limit }) (closeAll g), false))
-      fun ex => do
-        unless ex.isMaxHeartbeat do throw ex
-        start.restore
-        return ([g], true)
-  let mut (left, stopped) ← search g
+  let mut left ← closeAll g
   -- More may be known here than where an earlier search failed.
-  if !left.isEmpty && !stopped && (← lostValues.get).2 then
+  if !left.isEmpty && (← lostValues.get).2 then
     start.restore
     lostValues.set ({}, false)
-    (left, stopped) ← search g
+    left ← closeAll g
   -- The condition can depend on the body of a folded definition.
-  if !left.isEmpty && !stopped then
+  if !left.isEmpty then
     let folded ← saveState
     start.restore
     match ← runOn g (← `(tactic| (go_mem_unfold; try go_mem_naturals; try go_mem_words))) with
     | some gs =>
-      let results ← gs.mapM search
-      if results.all (·.1.isEmpty) then left := []
+      if ← gs.allM fun goal => return (← closeAll goal).isEmpty then left := []
       else folded.restore
     | none => folded.restore
+  return left
+
+-- One deadline covers normalization and every retry, including unfolding.
+-- Leave room under the theorem limit for the named diagnostic.
+elab "go_mem_close" : tactic => do
+  let saved ← saveState
+  let g ← getMainGoal
+  let rest := (← getGoals).tail
+  setGoals [g]
+  let core ← readThe Core.Context
+  let used := (← IO.getNumHeartbeats) - core.initHeartbeats
+  let remaining := (core.maxHeartbeats - used) * 9 / 10
+  let budget := goverify.goalHeartbeats.get (← getOptions)
+  let perGoal := budget > 0 && (core.maxHeartbeats == 0 || budget * 1000 < remaining)
+  let limit := if perGoal then used + budget * 1000
+    else if core.maxHeartbeats == 0 then 0 else used + remaining
+  let (left, stopped) ← tryCatchRuntimeEx
+    (do return (← withTheReader Core.Context ({ · with maxHeartbeats := limit }) closeCondition, false))
+    fun ex => do
+      unless ex.isMaxHeartbeat do throw ex
+      saved.restore
+      return ([g], true)
   if left.isEmpty then
     setGoals rest
-  else
-    -- Name the condition and state what is left of it.
-    let parts ← left.mapM fun g => g.withContext do
-      return s!"\n  ⊢ {← Tactics.compact (← instantiateMVars (← g.getType)) 400}"
-    saved.restore
-    let tag ← (← getMainGoal).getTag
-    let name := if tag.isAnonymous || tag.hasMacroScopes then "" else s!" of {tag.eraseMacroScopes}"
-    let note := if stopped then "\nThe search reached its step limit. See `set_option maxHeartbeats`." else ""
-    throwError "go_mem_close: a part{name} stays open:{String.join parts}{note}"
+    return
+  let parts ← left.mapM fun part => part.withContext do
+    return s!"\n  ⊢ {← Tactics.compact (← instantiateMVars (← part.getType)) 400}"
+  saved.restore
+  let tag ← g.getTag
+  let name := if tag.isAnonymous || tag.hasMacroScopes then "" else s!" of {tag.eraseMacroScopes}"
+  let note := if !stopped then ""
+    else if perGoal then s!"\nGoal budget exhausted (heartbeat limit {budget}). Retry with a larger budget or omit --goal-budget."
+    else "\nThe search reached its step limit. See `set_option maxHeartbeats`."
+  throwError "go_mem_close: a part{name} stays open:{String.join parts}{note}"
 
 -- `go_mem_step` closes the parts of the main goal it can and leaves the
 -- others as goals.
@@ -5654,11 +5669,14 @@ elab "go_mem_step" : tactic => do
   let open_ ← closeAll g
   setGoals (open_ ++ rest)
 
--- The automatic proof: state the conditions and close each with directed
--- steps.
+-- Stop on the first failure. Ordinary all_goals recovers and tries every
+-- remaining goal, which is still useful in a handwritten proof.
+elab "go_mem_finish" : tactic => do
+  Tactic.withoutRecover (evalTactic (← `(tactic| all_goals go_mem_close)))
+
 macro "go_mem_auto " prog:term : tactic => `(tactic| (
   go_mem_vcs $prog
-  all_goals go_mem_close))
+  go_mem_finish))
 
 end GV.Mem.Close
 

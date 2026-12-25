@@ -61,7 +61,7 @@ Writes are `ir.Store` commands and allocations are `ir.New`, `ir.Make` and `ir.A
 
 The permissions of a contract are [IR nodes](../internal/ir/contract.go) that name typed references and regions. The [Lean printer](../internal/lean/memory.go) turns `borrows`, `requires` and `ensures` into the three parts of `GV.Mem.Contract` described below.
 
-For a [project run](projects.md), `go/packages` supplies typed syntax trees for the selected packages. The driver visits declarations in package and file order. It resets the helper proof cache at each package boundary. For [incremental checks](projects.md#incremental-checks), the driver stages the current inputs in a private [Lake project](../lake.go). An unchanged multi-package run requests all audit targets in one Lake process. If a rebuild is needed, the driver bounds the number of concurrent proofs and retries failed groups individually to report errors for each target. Successful elaboration never replaces helper resolution. Clean checks and model runners compile the embedded library once per process and use private copies in temporary directories.
+For a [project run](projects.md), `go/packages` supplies typed syntax trees for the selected packages. The driver visits declarations in package and file order. It resets the helper proof cache at each package boundary. For [incremental checks](projects.md#incremental-checks), the driver stages the current inputs in a private [Lake project](../lake.go). An unchanged multi-package run requests all audit targets in one Lake process. The driver rebuilds in groups of up to four. When a batch fails, it keeps a proof or audit failure only if the Lake job, the Lean error location and the final failure list agree. It validates the generated module separately before reporting an open proof. All other targets require another Lake check, including apparently successful siblings. An old object on disk cannot certify a failed build. Successful elaboration never replaces helper resolution. Clean checks and model runners compile the embedded library once per process and use private copies in temporary directories.
 
 An implicit contract enters the same translation at signature checking. Empty logical clauses become `true`.
 
@@ -153,7 +153,7 @@ theorem verified : TotalCorrect program := by
   go_mem_auto program
 ```
 
-`go_mem_auto` runs `go_mem_vcs`, which states the conditions, and `go_mem_close` on each of them.
+`go_mem_auto` runs `go_mem_vcs`, which states the conditions, then `go_mem_close` until the first open condition. To see multiple failures in a saved proof, use `go_mem_vcs program` followed by `all_goals go_mem_close`. The [automatic search limits](projects.md#automatic-search-limits) apply separately to each attempt to close a condition, including normalization and retries.
 
 `go_mem_vcs program` applies `GV.Mem.total` and walks the commands of the body in meta code: it unfolds `vc` one command at a time, splits conjunctions, introduces the results of reads, calls and loops under names taken from the program, and normalizes the expression layer with a fixed `simp only` set. It does no search. Each goal is tagged by its origin, such as `Push2.pre1`, `loop1.inv2` or `if1_then.ensures1`. The callee names come from `Program.helperNames`, which the translator fills for presentation only. The [Lean proving skill](../.agents/skills/lean-proving/SKILL.md#name-each-condition-and-prove-it-by-hand) lists the names.
 

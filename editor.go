@@ -54,8 +54,27 @@ func modulePath(dir, mod, ext string) string {
 	return filepath.Join(dir, filepath.FromSlash(strings.ReplaceAll(mod, ".", "/"))+ext)
 }
 
+type searchOptions struct {
+	goalBudget uint
+	deep       bool
+}
+
 func proofTemplate(key string) string {
-	return "import Generated." + key + "\n" + lean.MemOpen + proofBody
+	return searchOptions{}.proof(key)
+}
+
+// Only the private automatic proof gets the requested limits. Including
+// them in the source also makes a change of budget visible to Lake.
+func (o searchOptions) proof(key string) string {
+	limit := 1500000
+	if o.deep {
+		limit *= 4
+	}
+	options := fmt.Sprintf("\nset_option maxHeartbeats %d\n", limit)
+	if o.goalBudget != 0 {
+		options += fmt.Sprintf("set_option goverify.goalHeartbeats %d\n", o.goalBudget)
+	}
+	return "import Generated." + key + "\n" + lean.MemOpen + options + proofBody
 }
 
 // The editor builds the generated imports from source. Keep its artifacts

@@ -133,6 +133,30 @@ func TestLakeProject(t *testing.T) {
 	if strings.Contains(log, "./"+proof) {
 		t.Fatal("broken absolute proof path in Lake diagnostic")
 	}
+	// Fail both targets after successful builds. A failed proof cannot be
+	// reused by Lake, so any single-target retries repeat elaboration.
+	other := filepath.Join(root, "internal/lib/proofs/Same.lean")
+	otherOriginal := contents(t, other)
+	write(proof, strings.Replace(original, "go_mem_auto program", "exact missingRoot", 1))
+	write(other, strings.Replace(otherOriginal, "go_mem_auto program", "exact missingHelper", 1))
+	t.Run("failed batch", func(t *testing.T) {
+		audits := 0
+		record := recordLeanTime
+		defer func() { recordLeanTime = record }()
+		recordLeanTime = func(stage string, start time.Time) {
+			if stage == "Lake Audit" {
+				audits++
+			}
+			record(stage, start)
+		}
+		log := projectOutput(t, unproved, "check", pattern)
+		containsAll(t, log, "verified=0 unproved=2", proof+":", other+":", "missingRoot", "missingHelper")
+		if audits != 1 {
+			t.Fatalf("expected one audit batch, got %d Lake audit calls", audits)
+		}
+	})
+	write(other, otherOriginal)
+	write(proof, strings.Replace(original, "go_mem_auto program", "sorry", 1))
 	projectOutput(t, verified, "prove", "--func", "Same", root)
 	expect(t, unproved, "sorryAx", func() { run([]string{"check", "--func", "Same", root}) })
 	write(proof, original)
@@ -150,6 +174,19 @@ func TestLakeProject(t *testing.T) {
 	for _, name := range []string{"Move", "MoveTwice"} {
 		projectOutput(t, verified, "generate", "--func", name, values)
 	}
+	t.Run("goal budget", func(t *testing.T) {
+		path := filepath.Join(values, "proofs/Move.lean")
+		saved := contents(t, path)
+		d := diagnose(func() { run([]string{"prove", "--goal-budget", "1", "--func", "Move", values}) })
+		containsAll(t, d.text, "Goal budget exhausted", "stays open", "go-verify check")
+		if d.status != unproved || strings.Count(d.text, "Goal budget exhausted") != 1 {
+			t.Fatalf("expected only the first open condition: %+v", d)
+		}
+		projectOutput(t, verified, "prove", "--deep", "--func", "Move", values)
+		if contents(t, path) != saved {
+			t.Fatal("automatic search changed the saved proof")
+		}
+	})
 	s := load(values, "")
 	l, err := openLake(s.root, false)
 	if err != nil {
@@ -210,4 +247,45 @@ func TestNativeTactics(t *testing.T) {
 	write(proof, original)
 	edit(t, filepath.Join(dir, "example.goverify"), "result == xs[0]", "result != xs[0]")
 	containsAll(t, projectOutput(t, unproved, "prove", "--native-tactics", dir), "go-verify check --native-tactics", "stays open")
+}
+
+func TestBatchFailures(t *testing.T) {
+	const log = `✖ [4/9] Building Proof.a.Same (1.2s)
+trace: .> lean ...
+error: ./Proof/a/Same.lean:5:2: ensures stays open:
+  ⊢ False
+error: Lean exited with code 1
+⚠ [5/9] Built Proof.Same (1s)
+warning: Proof/Same.lean:5:2: declaration uses 'sorry'
+✖ [8/9] Building Audit.Same (1s)
+error: Audit/Same.lean:7:2: disallowed proof dependency sorryAx
+error: Lean exited with code 1
+Some required targets logged failures:
+- Audit.Same
+- Proof.a.Same
+error: build failed
+`
+	keys := []string{"Same", "a.Same", "Other"}
+	for _, output := range []string{log, strings.ReplaceAll(log, "\n", "\r\n")} {
+		got := batchFailures(output, keys)
+		containsAll(t, got["a.Same"], "ensures stays open", "⊢ False")
+		containsAll(t, got["Same"], "sorryAx")
+		if len(got) != 2 || strings.Contains(got["Same"], "ensures") || strings.Contains(got["a.Same"], "sorry") {
+			t.Fatalf("mixed diagnostics: %v", got)
+		}
+	}
+	for _, tc := range [][2]string{
+		{"error: build failed\n", ""},
+		{"- Proof.a.Same", "- Proof.Other"},
+		{"- Proof.a.Same", "- Generated.a.Same"},
+		{"- Proof.a.Same", "- Proof.a.Same\n- Proof.a.Same"},
+		{"Building Proof.a.Same", "Building Proof.Unknown"},
+		{"./Proof/a/Same.lean", "Proof/Same.lean"},
+		{"Lean exited with code 1", "Lean exited with code 137"},
+		{"✖", "unknown"},
+	} {
+		if got := batchFailures(strings.Replace(log, tc[0], tc[1], 1), keys); len(got) != 0 {
+			t.Errorf("ambiguous %q: %v", tc, got)
+		}
+	}
 }
