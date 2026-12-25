@@ -285,5 +285,5 @@ func FirstOrZero(xs []int) int { borrows read(xs) }`)
 		"missing borrows read(xs) for the read at", "go-verify check --safety --func gvBool",
 		"verified=3 unproved=10 unsupported=", "Trusted:")
 	log = projectOutput(t, unsupported, "check", "--verbose", "--safety", root)
-	containsAll(t, log, "VERIFIED example.org/safety/internal/property/worker.gvBool [implicit safety]", "verified=1 unsupported=")
+	containsAll(t, log, "VERIFIED example.org/safety/internal/property/worker.gvBool [implicit safety]", "verified=1 unproved=7 unsupported=")
 }
