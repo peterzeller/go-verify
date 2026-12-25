@@ -109,9 +109,9 @@ func TestProveCommand(t *testing.T) {
 func TestProofSearchOptions(t *testing.T) {
 	standard := proofTemplate("Move")
 	containsAll(t, standard, "set_option maxHeartbeats 1500000\n\ntheorem verified")
-	custom := searchOptions{goalBudget: 1234, deep: true}.proof("Move")
-	containsAll(t, custom, "set_option maxHeartbeats 6000000", "set_option goverify.goalHeartbeats 1234")
+	custom := searchOptions{goalBudget: 1234, deep: true, joinBranches: true}.proof("Move")
+	containsAll(t, custom, "set_option maxHeartbeats 6000000", "set_option goverify.goalHeartbeats 1234", "set_option goverify.joinBranches true")
 	if proofTemplate("Move") != standard {
-		t.Fatal("automatic limits changed the editable proof template")
+		t.Fatal("automatic options changed the editable proof template")
 	}
 }

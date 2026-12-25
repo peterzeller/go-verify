@@ -98,6 +98,7 @@ func run(args []string) int {
 	var search searchOptions
 	if args[0] == "prove" {
 		flags.UintVar(&search.goalBudget, "goal-budget", 0, "Lean heartbeats per condition (0 uses only the theorem limit)")
+		flags.BoolVar(&search.joinBranches, "join-branches", false, "share proof work after branches assigning the same local")
 		flags.BoolVar(&search.deep, "deep", false, "quadruple the automatic proof's theorem heartbeat limit")
 	}
 	var safety bool

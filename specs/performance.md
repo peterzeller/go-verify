@@ -45,11 +45,25 @@ for mode in default native; do
 done
 ```
 
+### Reproduce a branch chain
+
+Use a fresh module with `func Chain(b1, …, bN bool, p *int) int`. Start with `x := 0`, append one `if bi { x = x + i }` per flag with a distinct integer literal, then store `*p = x` and return `x`. Require `p != nil`, borrow `write(p)` and ensure `result == *p`. The two remaining obligations check the store permission and the postcondition.
+
+Run `go-verify generate .` and `lake build Generated.Chain`. In a scratch copy of the proof replace `go_mem_auto program` with
+
+```lean
+  go_mem_vcs program
+  run_tac Lean.logInfo m!"open goals: {(← Lean.Elab.Tactic.getGoals).length}"
+  go_mem_finish
+```
+
+Time `LEAN_NUM_THREADS=1 lake env lean Scratch.lean` with and without `set_option goverify.joinBranches true` above the theorem. Record peak resident memory and timeouts. Separately run `go-verify prove --join-branches .` to include the audit.
+
 ## Milestones
 
 1. **Native tactics (opt-in).** [Run the bundled automation as native code](../docs/projects.md#native-tactics) in the private Lake project. Compare the extra compilation and loading cost with the savings on changed proofs before considering a default change. Measure the effect on small projects and on many proofs sharing a library.
 2. **Faster failures.** [Lake batches](../lake.go) retain unambiguous per-target failures. All other targets still need a successful audit. Automatic proofs stop at the first open condition. They try direct facts and arithmetic, then permission and frame reasoning before expensive splits and unfolding. [Bound the search](../docs/projects.md#automatic-search-limits) with `prove --goal-budget N` or raise the theorem limit with `--deep`. Track how many previously solved goals exceed a proposed budget before making it the default. Measure failed batches with two broken proofs and with a mix of good and bad proofs. Count audit invocations as well as time to the first diagnostic.
 3. **Replay successful strategies.** [Incremental checks](../docs/projects.md#replaying-proof-strategies) remember which built-in strategy and subgoal tactics closed each named condition. After edits Lean tries those choices on the current goals, with ordinary search as a fallback. Only a successful audit publishes new hints. Measure the heartbeats spent closing conditions separately from generation and audit time. Compare an edit preserving the proof strategy with a changed condition that requires fallback.
-4. **Share work after branches.** Measure goal counts, time and memory for 2, 4, 8 and 12 independent conditionals followed by the same computation. Try merging changed locals with conditional expressions or proving a shared continuation once. Prove the rule against the existing execution semantics and test stores, early returns and permission changes.
+4. **Share work after branches.** [Opt-in branch joining](../docs/projects.md#joining-branches) shares one continuation after conditional assignments to the same local. Lean derives the rule from `vc_branch`. Stores, early returns and permission changes still split. Measure goal counts, time and memory on 2, 4, 8 and 12 independent conditionals. Before expanding the rule or changing defaults, measure proofs that need facts from individual paths.
 5. **Share the core library.** Key immutable builds by the embedded source, Lean toolchain, platform and build options. Keep project inputs, proofs and audits private to each checkout. Test concurrent builds, invalidation and recovery from incomplete builds. Preserve a completely clean check.
 6. **Incremental CI.** Extend Lake reuse to stable fixtures such as UUID. Measure duplicated core builds and rebalance suites using both warm and cold timings. Retain independent clean checks, stale-input tests, mutations and negative proofs. Cancel superseded PR runs when appropriate.

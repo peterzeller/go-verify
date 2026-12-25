@@ -2025,6 +2025,55 @@ theorem vc_branch {e : World → σ → Expr Bool} {a b : Cmd σ R} (cond : GV.s
     (yes : eval (e w s) = true → vc o x a d w s q) (no : eval (e w s) = false → vc o x b d w s q) :
     vc o x (.branch e a b) d w s q := ⟨cond, yes, no⟩
 
+-- Keep one name for a joined local. Expanding nested conditional values
+-- by substitution would copy earlier expressions into both arms again.
+structure Joined (test : Bool) (yes no value : τ) : Prop where
+  eq : (if test then yes else no) = value
+
+theorem Joined.of_true {test : Bool} {a b : τ} (h : test = true) : Joined test a b a :=
+  ⟨by simp only [h, ↓reduceIte]⟩
+
+theorem Joined.of_false {test : Bool} {a b : τ} (h : test = false) : Joined test a b b :=
+  ⟨by simp only [h, Bool.false_eq_true, ↓reduceIte]⟩
+
+theorem vc_join {e : World → σ → Expr Bool} {a b : World → σ → Expr τ} {f : σ → τ → σ}
+    (cond : safe (e w s))
+    (yes : eval (e w s) = true → safe (a w s))
+    (no : eval (e w s) = false → safe (b w s))
+    (next : ∀ v, Joined (eval (e w s)) (eval (a w s)) (eval (b w s)) v → q .next d w (f s v)) :
+    vc o x (.branch e (.set a f) (.set b f)) d w s q := by
+  apply vc_branch cond
+  · intro h
+    exact ⟨⟨yes h, trivial⟩, next _ (.of_true h)⟩
+  · intro h
+    exact ⟨⟨no h, trivial⟩, next _ (.of_false h)⟩
+
+theorem vc_join_then {e : World → σ → Expr Bool} {a : World → σ → Expr τ} {f : σ → τ → σ}
+    {old : τ} (kept : f s old = s) (cond : safe (e w s))
+    (yes : eval (e w s) = true → safe (a w s))
+    (next : ∀ v, Joined (eval (e w s)) (eval (a w s)) old v → q .next d w (f s v)) :
+    vc o x (.branch e (.set a f) .skip) d w s q := by
+  apply vc_branch cond
+  · intro h
+    exact ⟨⟨yes h, trivial⟩, next _ (.of_true h)⟩
+  · intro h
+    apply vc_skip
+    rw [← kept] -- only change the state passed to q
+    exact next _ (.of_false h)
+
+theorem vc_join_else {e : World → σ → Expr Bool} {b : World → σ → Expr τ} {f : σ → τ → σ}
+    {old : τ} (kept : f s old = s) (cond : safe (e w s))
+    (no : eval (e w s) = false → safe (b w s))
+    (next : ∀ v, Joined (eval (e w s)) old (eval (b w s)) v → q .next d w (f s v)) :
+    vc o x (.branch e .skip (.set b f)) d w s q := by
+  apply vc_branch cond
+  · intro h
+    apply vc_skip
+    rw [← kept]
+    exact next _ (.of_true h)
+  · intro h
+    exact ⟨⟨no h, trivial⟩, next _ (.of_false h)⟩
+
 theorem vc_store {l : World → σ → Expr Loc} {v : World → σ → Expr Val} (loc : safe (l w s))
     (value : safe (v w s)) (share : w.full (eval (l w s)))
     (next : ∀ w', w.write (eval (l w s)) (eval (v w s)) = w' → q .next d w' s) :
@@ -2484,6 +2533,11 @@ terms and pays only for the steps it uses.
 section
 open GV GV.Mem
 open Lean Meta Elab Tactic
+
+register_option goverify.joinBranches : Bool := {
+  defValue := false
+  descr := "share the continuation of branches assigning one local in go_mem_vcs"
+}
 
 namespace GV.Mem.Vcs
 
@@ -3179,6 +3233,48 @@ def keepsMove (contract : Lean.Expr) : MetaM Bool := do
   let .lam _ _ body _ := (c.numParams |> (← whnf contract).getArg!) | return true
   return body.hasLooseBVar 0
 
+-- The Go name of an assigned variable or of a value bound for later use.
+def bound (k : Lean.Expr) (fallback : String) : MetaM String := lambdaTelescope k fun xs _ => do
+  let some x := xs.back? | return fallback
+  match (← x.fvarId!.getUserName).eraseMacroScopes.components.head? with
+    | some n => return ident (n.toString (escape := false))
+    | none => return fallback
+
+-- Only a single local assignment on each path can be joined. Unification
+-- checks that the two setters are the same. For an empty arm, reflexivity
+-- must recover the previous field and prove the whole state unchanged.
+def joinBranch (prog : Term) (g : MVarId) (c : Lean.Expr) (name : String) :
+    TacticM (Option (List MVarId × Option MVarId)) := do
+  unless goverify.joinBranches.get (← getOptions) do return none
+  let a := (c.getArg! 3).consumeMData.headBeta
+  let b := (c.getArg! 4).consumeMData.headBeta
+  let saved ← saveState
+  let (cond, arms, k, setter) ← try
+    if a.isAppOf ``Cmd.set && b.isAppOf ``Cmd.set then
+      let [cond, yes, no, k] ← step g ``vc_join [`cond, `yes, `no, `next] | failure
+      pure (cond, [("then", yes), ("else", no)], k, a)
+    else if a.isAppOf ``Cmd.set && b.isAppOf ``Cmd.skip then
+      let [kept, cond, yes, k] ← step g ``vc_join_then [`kept, `cond, `yes, `next] | failure
+      kept.refl
+      pure (cond, [("then", yes)], k, a)
+    else if a.isAppOf ``Cmd.skip && b.isAppOf ``Cmd.set then
+      let [kept, cond, no, k] ← step g ``vc_join_else [`kept, `cond, `no, `next] | failure
+      kept.refl
+      pure (cond, [("else", no)], k, b)
+    else return none
+  catch _ =>
+    saved.restore
+    return none
+  tag cond name "cond"
+  let mut checks := [cond]
+  for (side, arm) in arms do
+    let (_, arm) ← introNamed arm name
+    if let some arm ← normHyps prog arm #[name] then
+      tag arm s!"{name}_{side}" "safe"
+      checks := checks ++ [arm]
+  let value ← freeName k (← bound (setter.getArg! 4) "value")
+  return some (checks, ← bindValue prog k value)
+
 mutual
 
 -- Walk a goal `vc o x c d w s q`.
@@ -3214,12 +3310,6 @@ partial def walk (prog : Term) (helpers : Array String) (loop : List String) (g 
       under tag (← walk prog helpers loop g)
     return (← branch yes s!"{name}_room") ++ (← branch no s!"{name}_grow")
   let some ctor := c.getAppFn.constName? | do tag g "vc" "open"; return [g]
-  -- The Go name of an assigned variable or of a value bound for later use.
-  let bound (k : Lean.Expr) (fallback : String) : MetaM String := lambdaTelescope k fun xs _ => do
-    let some x := xs.back? | return fallback
-    match (← x.fvarId!.getUserName).eraseMacroScopes.components.head? with
-      | some n => return ident (n.toString (escape := false))
-      | none => return fallback
   match ctor with
   | ``Cmd.reject =>
     let g ← g.replaceTargetDefEq (mkConst ``False)
@@ -3252,6 +3342,9 @@ partial def walk (prog : Term) (helpers : Array String) (loop : List String) (g 
     return s :: (← walk prog helpers loop k)
   | ``Cmd.branch =>
     let name ← next "if"
+    if let some (checks, k) ← joinBranch prog g c name then
+      let some k := k | return checks
+      return checks ++ (← walk prog helpers loop k)
     let [s, yes, no] ← step g ``vc_branch [`cond, `yes, `no] | return []
     tag s name "cond"
     let (_, yes) ← introNamed yes name

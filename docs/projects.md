@@ -126,6 +126,14 @@ The hints contain choices among built-in tactics. Lean applies them to the curre
 
 The verifier keeps hints by proof module under the private cache and replaces them only after a successful audit. Both `go_mem_auto` and handwritten uses of `go_mem_close` after `go_mem_vcs` participate. Your saved proof stays unchanged. An unchanged check can still reuse the entire audit. Clean checks with `--no-cache` and the editor workspace do not use these hints.
 
+### Joining branches
+
+Try `go-verify prove --join-branches --func NAME DIR` when a function has several independent `if` statements followed by the same work. In a saved proof, put `set_option goverify.joinBranches true` before `theorem verified`. Both `go_mem_auto` and `go_mem_vcs` honor the option.
+
+For example, after `if b { x = x + 1 }`, the proof checks the addition under `b` and visits the following statements once. An `else` can assign the same local. Branches with stores, calls, early returns or different target variables still split. The [Lean rules](implementation.md#automatic-proofs) check the same safety and permission obligations.
+
+Joining changes the names of later goals and can hide facts needed by automatic search. For a joined value named `x`, use `rw [← x_def.eq]` to expose its conditional expression in a goal. Leave the option off (the default) for proofs that need separate branch hypotheses or refer to names like `if1_then.ensures`.
+
 ### Automatic search limits
 
 For quick feedback, cap the work Lean spends on each named condition. For a harder proof, give the whole theorem more time.
