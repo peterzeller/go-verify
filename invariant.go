@@ -58,7 +58,8 @@ func (s *source) resolveInvariants(sf *specFile) {
 }
 
 // Report each declared invariant once per package, with its status.
-func (s *source) showInvariants() {
+func (s *source) showInvariants(verbose bool) int {
+	count := 0
 	for _, file := range s.files {
 		// Single-function overrides need only the selected sidecars.
 		// Avoid requiring a file for every other declaration in the package.
@@ -70,8 +71,12 @@ func (s *source) showInvariants() {
 		for _, t := range s.specFor(guard.Ptr(file)).invariants {
 			t = guard.Ptr(t)
 			for _, text := range t.text {
-				fmt.Printf("Invariant %s.%s %s (type-checked, not yet enforced or assumed)\n", s.pkg.Path(), t.name.text, text)
+				count++
+				if verbose {
+					fmt.Printf("Invariant %s.%s %s (type-checked, not yet enforced or assumed)\n", s.pkg.Path(), t.name.text, text)
+				}
 			}
 		}
 	}
+	return count
 }

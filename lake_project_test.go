@@ -128,7 +128,7 @@ func TestLakeProject(t *testing.T) {
 	proof := filepath.Join(root, "proofs/Same.lean")
 	original := contents(t, proof)
 	edit(t, proof, "go_mem_auto program", "sorry")
-	log := projectOutput(t, unproved, "check", pattern)
+	log := projectOutput(t, unproved, "check", "--verbose", pattern)
 	containsAll(t, log, "sorryAx", proof+":", "verified=1 unproved=1", "VERIFIED example.org/project/internal/lib.Same")
 	if strings.Contains(log, "./"+proof) {
 		t.Fatal("broken absolute proof path in Lake diagnostic")

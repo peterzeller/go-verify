@@ -74,7 +74,14 @@ func TestSingleFunctionReportsTypeInvariants(t *testing.T) {
 		if testing.Short() && command != "generate" {
 			continue
 		}
-		log := projectOutput(t, verified, command, "--func", "Set", dir)
+		log := projectOutput(t, verified, command, "--verbose", "--func", "Set", dir)
 		containsAll(t, log, "Invariant example.org/invariants.Box Value >= 0 (type-checked, not yet enforced or assumed)")
+		if command != "generate" {
+			log = projectOutput(t, verified, command, "--func", "Set", dir)
+			containsAll(t, log, "Summary:", "verified=1", "unenforced-type-invariants=1")
+			if strings.Count(log, "\n") != 1 {
+				t.Fatal("expected only the summary", log)
+			}
+		}
 	}
 }

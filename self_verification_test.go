@@ -90,7 +90,9 @@ func TestSelfVerification(t *testing.T) {
 		if testing.Short() && command == "check" {
 			continue
 		}
-		log := projectOutput(t, unsupported, command, "--safety", filepath.Join(root, "..."))
+		args := []string{command, "--verbose"}
+		args = append(args, "--safety", filepath.Join(root, "..."))
+		log := projectOutput(t, unsupported, args...)
 		summary := fmt.Sprintf("Summary: packages=%d package-errors=0 declarations=%d selected=%d unspecified=0", packages, declarations, declarations)
 		containsAll(t, log, summary)
 		status := "GENERATED"
@@ -99,6 +101,13 @@ func TestSelfVerification(t *testing.T) {
 		}
 		seen := map[string]bool{}
 		for _, line := range strings.Split(log, "\n") {
+			if command == "generate" && strings.HasPrefix(line, status+" ") {
+				_, label, ok := strings.Cut(line, " (")
+				if !ok {
+					t.Fatalf("missing function label in %q", line)
+				}
+				line = status + " " + strings.TrimSuffix(label, ")")
+			}
 			if name, ok := strings.CutPrefix(line, status+" github.com/peterzeller/go-verify"); ok {
 				key, _, _ := strings.Cut(name, " ")
 				seen[key] = true

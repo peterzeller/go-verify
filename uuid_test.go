@@ -71,7 +71,7 @@ func checkLinked(t *testing.T, want int, fixture, work, link, dir string) (log s
 		t.Fatal(err)
 	}
 	defer out.Close()
-	v := invocation{command: "check", links: linkOptions{dir: work, paths: []string{link}}}
+	v := invocation{command: "check", verbose: true, links: linkOptions{dir: work, paths: []string{link}}}
 	v.projects = map[string]*lakeProject{work: lake}
 	var got int
 	saved := os.Stdout
@@ -145,8 +145,14 @@ func TestUUIDProof(t *testing.T) {
 		args = append(args, extra...)
 		return projectOutput(t, verified, append(args, path)...)
 	}
-	log := runUUID("generate")
+	log := runUUID("generate", "--verbose")
 	containsAll(t, log, "selected=3", "generated=3", "Generated.links.encoding.hex.Encode")
+	quiet := runUUID("generate")
+	want := "Generated proofs in " + filepath.Join(dir, "links/encoding/hex/proofs") + "\n" +
+		"Generated proofs in " + filepath.Join(dir, "proofs") + "\n"
+	if quiet != want {
+		t.Fatalf("want %q, got %q", want, quiet)
+	}
 	manifest := contents(t, filepath.Join(dir, ".goverify", "encodeHex", "manifest.json"))
 	containsAll(t, manifest, `"Name": "linked encoding/hex.Encode"`, `"Assumed": false`)
 	if strings.Count(manifest, "linked encoding/hex.Encode") != 1 {
@@ -177,7 +183,7 @@ func TestUUIDProof(t *testing.T) {
 	// and pushes to main check every proof from scratch.
 	cached := os.Getenv("GOVERIFY_TEST_LAKE") == "1"
 	if !cached || os.Getenv("GOVERIFY_UUID_CLEAN") == "1" {
-		accepted(runUUID("check", "--no-cache"))
+		accepted(runUUID("check", "--verbose", "--no-cache"))
 	}
 	if cached {
 		log, reused, built := checkLinked(t, verified, t.Name(), dir, "encoding/hex", path)

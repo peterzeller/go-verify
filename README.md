@@ -50,7 +50,7 @@ go build -o go-verify .
 ./go-verify prove --func Replace examples/values
 ```
 
-A successful run prints `VERIFIED example.First (Go int = 64 bits)` for the first example, the contract location, input assumptions, postconditions and trust disclosure. Both minimum implementations use their existing loop invariants. The indexed version also needs its `decreases` clause.
+A successful run prints one `Summary:` line with the verification counts and trust disclosure. Add `--verbose` to see each function's result, contract location, input assumptions and postconditions. Both minimum implementations use their existing loop invariants. The indexed version also needs its `decreases` clause.
 
 ### Choose a proof workflow
 
@@ -61,6 +61,10 @@ A successful run prints `VERIFIED example.First (Go int = 64 bits)` for the firs
 | `check` | Check the saved proof and its dependencies against the current translation. Stale artifacts need regeneration. |
 
 `prove` and `generate` create a missing `proofs/Name.lean` once. **Existing proofs are preserved.** `prove` always tries a fresh copy of the built-in proof, even if your saved file has unfinished edits. Use `check` to validate your edits or to run CI on committed proofs. The [Lean proof style guide](docs/lean-proof-style.md) shows how to write a structured argument when goals remain. See the [Lean proving skill](.agents/skills/lean-proving/SKILL.md) for a scratch workflow.
+
+Successful generation prints the absolute path of each `proofs` folder. Add `--verbose` to see individual generated files, contract details and project coverage.
+
+Successful `prove` and `check` runs print only the summary, including when selecting one function with `--func`. Add `--verbose` for per-function results and contract details. Conditional results, unsupported targets and failures still print diagnostics by default.
 
 The verifier combines arithmetic, simplification and [checked lemmas for Go](docs/implementation.md#automatic-proofs). No Z3 installation is required. Search can leave open goals even when a contract is true. For faster feedback, try `prove --goal-budget 20000`. For a larger theorem budget, use `prove --deep`. For chains of conditional assignments, try [`prove --join-branches`](docs/projects.md#joining-branches). See [automatic search limits](docs/projects.md#automatic-search-limits). Both proof commands enforce the same theorem and axiom audit.
 

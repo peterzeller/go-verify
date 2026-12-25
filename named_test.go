@@ -29,16 +29,21 @@ func Default(x int) int {}
 
 func TestNamedContracts(t *testing.T) {
 	dir := namedFixture(t)
-	log := projectOutput(t, verified, "generate", "--func", "Use", "--spec", "safety", dir)
+	quiet := projectOutput(t, verified, "generate", "--func", "Use", "--spec", "safety", dir)
+	if want := "Generated proofs in " + filepath.Join(dir, "proofs") + "\n"; quiet != want {
+		t.Fatalf("want %q, got %q", want, quiet)
+	}
+	log := projectOutput(t, verified, "generate", "--verbose", "--func", "Use", "--spec", "safety", dir)
 	containsAll(t, log, "Generated.Id_40safety", "Generated.Use_40safety", "Uses Id.safety")
 	if _, err := os.Stat(filepath.Join(dir, "proofs", "Id@functional.lean")); !os.IsNotExist(err) {
 		t.Fatal("focused generation touched the other spec")
 	}
 	proof := filepath.Join(dir, "proofs", "Id@safety.lean")
 	write(proof, "owned by user")
-	log = projectOutput(t, verified, "generate", "--all-specs", dir)
+	log = projectOutput(t, verified, "generate", "--verbose", "--all-specs", dir)
 	containsAll(t, log, "declarations=3 selected=3 unspecified=0 generated=6 specifications=6",
-		"GENERATED example.org/named.Id [spec safety]", "GENERATED example.org/named.Id [spec functional]")
+		"GENERATED "+proof+" (example.org/named.Id [spec safety])",
+		"GENERATED "+filepath.Join(dir, "proofs", "Id@functional.lean")+" (example.org/named.Id [spec functional])")
 	if strings.Count(log, "Generated "+filepath.Join(dir, ".goverify", "Id@safety", "Generated.lean")) != 1 {
 		t.Fatal("regenerated a shared helper", log)
 	}
@@ -49,10 +54,10 @@ func TestNamedContracts(t *testing.T) {
 		manifest := contents(t, filepath.Join(dir, ".goverify", fn, "manifest.json"))
 		containsAll(t, manifest, `"Name": "`+helper+`"`, `"Assumed": false`)
 	}
-	containsAll(t, projectOutput(t, verified, "generate", "--func", "Id", "--all-specs", dir), "declarations=1 selected=1", "generated=3")
-	containsAll(t, projectOutput(t, verified, "generate", "--spec", "functional", dir), "selected=2 unspecified=1 generated=2")
-	containsAll(t, projectOutput(t, verified, "generate", "--safety", dir), "Id [spec safety]", "selected=3 unspecified=0 generated=3")
-	containsAll(t, projectOutput(t, invalid, "generate", "--spec", "missing", dir), "no functions selected")
+	containsAll(t, projectOutput(t, verified, "generate", "--verbose", "--func", "Id", "--all-specs", dir), "declarations=1 selected=1", "generated=3")
+	containsAll(t, projectOutput(t, verified, "generate", "--verbose", "--spec", "functional", dir), "selected=2 unspecified=1 generated=2")
+	containsAll(t, projectOutput(t, verified, "generate", "--verbose", "--safety", dir), "Id [spec safety]", "selected=3 unspecified=0 generated=3")
+	containsAll(t, projectOutput(t, invalid, "generate", "--verbose", "--spec", "missing", dir), "no functions selected")
 	for _, tc := range []struct {
 		args    []string
 		message string
@@ -79,7 +84,7 @@ func TestNamedContractDiagnostics(t *testing.T) {
 	} {
 		dir := namedFixture(t)
 		edit(t, filepath.Join(dir, "id.goverify"), tc.from, tc.to)
-		containsAll(t, projectOutput(t, invalid, "generate", "--safety", dir), tc.message)
+		containsAll(t, projectOutput(t, invalid, "generate", "--verbose", "--safety", dir), tc.message)
 	}
 }
 
@@ -91,10 +96,10 @@ func TestNamedProofIsolation(t *testing.T) {
 	}
 	dir := namedFixture(t)
 	t.Setenv("GOVERIFY_CACHE", t.TempDir())
-	projectOutput(t, verified, "generate", dir)
+	projectOutput(t, verified, "generate", "--verbose", dir)
 	check := func(status int) string {
 		t.Helper()
-		return projectOutput(t, status, "check", "--func", "Use", "--all-specs", dir)
+		return projectOutput(t, status, "check", "--verbose", "--func", "Use", "--all-specs", dir)
 	}
 	containsAll(t, check(verified), "verified=2", "verified-functions=1")
 	proof := filepath.Join(dir, "proofs", "Id@functional.lean")
@@ -108,7 +113,7 @@ func TestNamedProofIsolation(t *testing.T) {
 	// functional caller, even though its own safety proof succeeds.
 	edit(t, filepath.Join(dir, "id.goverify"), "uses Id.functional", "uses Id.safety")
 	containsAll(t, check(invalid), "missing or stale")
-	projectOutput(t, verified, "generate", "--func", "Use", "--spec", "functional", dir)
+	projectOutput(t, verified, "generate", "--verbose", "--func", "Use", "--spec", "functional", dir)
 	containsAll(t, check(unproved), "verified=1 unproved=1", "verified-functions=0")
 }
 
@@ -141,7 +146,7 @@ func Id(x int) int spec resultOnly {
 func Id(x int) int spec identity { ensures result == x }
 func Id(x int) int spec other {}
 `)
-	log := projectOutput(t, verified, "generate", "--workspace", work, "--link", "example.org/app/lib", "--spec", "resultOnly", dir)
+	log := projectOutput(t, verified, "generate", "--verbose", "--workspace", work, "--link", "example.org/app/lib", "--spec", "resultOnly", dir)
 	containsAll(t, log, "Generated.links.example_2eorg.app.lib.Id_40identity")
 	manifest := contents(t, filepath.Join(work, ".goverify", "Id@resultOnly", "manifest.json"))
 	containsAll(t, manifest, `"Name": "linked example.org/app/lib.Id@identity"`, `"Assumed": false`)
@@ -159,7 +164,7 @@ func Min(xs []int) int spec safety {
 `
 	// The functional contract's measure cannot discharge the safety obligation.
 	write(path, base+header+"}\n")
-	containsAll(t, projectOutput(t, invalid, "generate", dir), "Min [spec functional]", "Min [spec safety]", "missing loop contract")
+	containsAll(t, projectOutput(t, invalid, "generate", "--verbose", dir), "Min [spec functional]", "Min [spec safety]", "missing loop contract")
 	write(path, base+header+`
     loop 1 {
         invariant 1 <= i && i <= len(xs)
@@ -181,7 +186,7 @@ func Min(xs []int) int spec safety {
 func TestNamedImplicitCaller(t *testing.T) {
 	dir := namedFixture(t)
 	edit(t, filepath.Join(dir, "id.goverify"), "func Default(x int) int {}", "")
-	projectOutput(t, verified, "generate", "--safety", dir)
+	projectOutput(t, verified, "generate", "--verbose", "--safety", dir)
 	manifest := contents(t, filepath.Join(dir, ".goverify", "Default", "manifest.json"))
 	containsAll(t, manifest, `"ImplicitSafety": true`, `"Name": "Id@safety"`)
 }
