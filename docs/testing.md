@@ -6,7 +6,7 @@ Run `go-verify test` while editing the [contract](goverify.md). It generates arg
 
 ## Quick start
 
-Build with Go 1.24.4 on a 64-bit host. The worker runs natively and uses the same 64-bit `int`, `uint` and `uintptr` semantics as Lean. The default tests need no emulator, Lean installation, generated files or written proof.
+Build with Go 1.26 or later on a 64-bit host. The worker runs natively and uses the same 64-bit `int`, `uint` and `uintptr` semantics as Lean. The default tests need no emulator, Lean installation, generated files or written proof.
 
 ```sh
 go build -o go-verify .
