@@ -49,7 +49,9 @@ jobs:
           restore-keys: |
             lake-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ matrix.suite }}-
 
+      # The self-verification test always builds its own copy.
       - name: Build Lean library
+        if: matrix.suite != 'self'
         run: lake -d testdata/lake/core --rehash build
 
       - name: Check Go code
@@ -73,7 +75,7 @@ jobs:
           buffers='Test(AllocationProofs|OwnershipProofs|ProofSurvivesGoEdits)'
           execution='Test(NativeExamples|ValueExamples|DiffFaults)'
           control='Test(ParserAdvanceProofs|FlowProofs|EndToEnd|ExternalProofs|LakeProject)'
-          pointers='Test(PointerProofs|PointerCalls|ReturnedPermissions)'
+          pointers='Test(PointerProofs|PointerCalls|ReturnedPermissions|MemoryPrograms|ContentsLaws|ContentsProofs|FalseClaims|NamedConditions)'
           codecs='Test(HexProof|UUIDProof)'
           case "$SUITE" in
             buffers)   filter=(-run "^$buffers$") ;;
