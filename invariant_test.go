@@ -84,4 +84,12 @@ func TestSingleFunctionReportsTypeInvariants(t *testing.T) {
 			}
 		}
 	}
+	if testing.Short() {
+		return
+	}
+	// A conditional result keeps its details and must disclose them as well.
+	write(filepath.Join(dir, "fail.go"), "package example\nimport \"errors\"\nvar ErrBox = errors.New(\"box\")\nfunc Fail() error { return ErrBox }")
+	write(filepath.Join(dir, "fail.goverify"), "package example\nfunc Fail() error { assumes ErrBox ensures result != nil }")
+	log := projectOutput(t, conditional, "prove", "--func", "Fail", dir)
+	containsAll(t, log, "CONDITIONAL", "Assumes ErrBox", "Type invariants not yet enforced or assumed: 1")
 }

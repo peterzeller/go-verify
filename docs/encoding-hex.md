@@ -30,7 +30,7 @@ go run . generate "$pkg"
 go run . check "$pkg"
 ```
 
-Expect `VERIFIED` for `Encode` and `CONDITIONAL` for `Decode`. The latter causes a nonzero exit. The checks take several minutes, most of it for `Decode`.
+Expect `CONDITIONAL` for `Decode`, which causes a nonzero exit, and `verified=1 conditional=1` in the summary. Add `--verbose` to `check` to see `VERIFIED` for `Encode`. The checks take several minutes, most of it for `Decode`.
 
 ## What the proof says
 

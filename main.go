@@ -214,6 +214,9 @@ func run(args []string) int {
 		} else {
 			fmt.Printf("%s %s.%s (Go int = %d bits)\n", statusName(code), src.pkg.Name(), *name, ir.WordBits)
 			src.showContract(src.bind(*name), open)
+			if v.typeInvariants > 0 && !v.verbose {
+				fmt.Printf("Type invariants not yet enforced or assumed: %d (use --verbose to list them)\n", v.typeInvariants)
+			}
 			v.reportTrust()
 		}
 	} else if v.command == "generate" {

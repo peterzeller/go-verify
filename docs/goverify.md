@@ -294,7 +294,7 @@ type Parser struct {
 
 Each clause must be a boolean expression over the fields, with the same expression language as contracts. The type must be a non-generic named struct type. A missing type, a type error or an unknown field name is an input error. A type can be declared once per package.
 
-**Status.** Invariants are parsed and type-checked, and the CLI lists them with `Invariant` even when `--func` selects just one function. They are not yet enforced or assumed by any proof. Under the [planned permission model](../specs/permissions-and-concurrency.md), the invariant holds whenever a value is folded: code in the declaring package unfolds it to update the fields and must re-establish it before folding again.
+**Status.** Invariants are parsed and type-checked, and `generate` lists them with `Invariant` even when `--func` selects just one function. `check` and `prove` list them with `--verbose` and otherwise report their number. They are not yet enforced or assumed by any proof. Under the [planned permission model](../specs/permissions-and-concurrency.md), the invariant holds whenever a value is folded: code in the declaring package unfolds it to update the fields and must re-establish it before folding again.
 
 ## State
 

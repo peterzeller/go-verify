@@ -14,7 +14,7 @@ go build -o go-verify .
 
 In this repository the recursive example run includes [PrefixLength](../examples/external), whose proof depends on `strings.HasPrefix`. Adding the root package also includes the [scanner loop](external.md#the-parsers-scanner-loop). A successful check of either proof reports `CONDITIONAL` and returns 2 unless another failure takes priority.
 
-On success, `generate` prints one message with the absolute path of each package's `proofs` folder. This also includes folders for linked helpers. Use `generate --verbose` to see individual files, contract details and coverage counts. Errors and unsupported targets remain visible in the default output.
+On success, `generate` prints one message with the absolute path of each package's `proofs` folder. This also includes folders for linked helpers. Type invariants are listed too, because they are not enforced yet. Use `generate --verbose` to see individual files, contract details and coverage counts. Errors and unsupported targets remain visible in the default output.
 
 Successful `check` and `prove` runs print only a `Summary:` line with verification counts and the trust disclosure. This also applies to `--func`. Add `--verbose` to see each function's result, contract clauses and generated files. Conditional results, unsupported targets and failures retain their diagnostics. Type invariants that are not enforced are counted as `unenforced-type-invariants` in the concise summary; use `--verbose` to inspect their declarations.
 

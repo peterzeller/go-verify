@@ -50,7 +50,8 @@ pkg="$(go list -m -f '{{.Dir}}' github.com/pborman/uuid)"
 ./go-verify check --workspace "$work" --link encoding/hex "$pkg"
 ```
 
-Expect three `VERIFIED` results and exit status 0. For a focused edit,
+Expect `verified=3` in the summary and exit status 0. Add `--verbose` to
+see each result. For a focused edit,
 modify the contracts or saved proofs in the workspace, then run
 
 ```sh

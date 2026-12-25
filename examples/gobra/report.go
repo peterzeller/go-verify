@@ -301,7 +301,9 @@ func check(ctx context.Context, tool, tree, dir string, env []string, limit time
 	defer cancel()
 	var text string
 	for _, verb := range []string{"generate", "check"} {
-		b, err := command(c, tree, env, tool, verb, "./"+dir)
+		// The report reads each function's result, which the default output
+		// omits after a successful check.
+		b, err := command(c, tree, env, tool, verb, "--verbose", "./"+dir)
 		text = b
 		if ctx.Err() != nil {
 			return "", ctx.Err()
