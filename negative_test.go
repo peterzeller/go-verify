@@ -56,6 +56,15 @@ func TestFalseClaims(t *testing.T) {
 		{"invariant", "func F(n int) { for i := 0; i < n; i++ {} }",
 			"func F(n int) { requires n >= 0 loop 1 { invariant 0 <= i && i <= n decreases n - i } }",
 			"i <= n", "i < n", "loop1"},
+		{"borrowed fact", "func F(p *int) { *p = 1; for i := 0; i < 1; i++ {}; *p = 0 }",
+			"func F(p *int) { requires p != nil borrows write(p) && *p <= 1 loop 1 { invariant 0 <= i && i <= 1 decreases 1 - i } }",
+			"*p <= 1", "*p == 0", "loop1.init"},
+		{"borrowed fact in a range", "func F(p *int, xs []int) { for range xs { *p = 1 }; *p = 0 }",
+			"func F(p *int, xs []int) { requires p != nil borrows write(p) && *p <= 1 loop 1 { invariant true } }",
+			"*p <= 1", "*p == 0", "loop1.inv"},
+		{"named result", "func F() (x int, p *int) { return 1, &x }",
+			"func F() (x int, p *int) { ensures write(p) && p != nil ensures x == 1 && *p == 1 }",
+			"*p == 1", "*p == 0", "ensures"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c.proveSteps(load(pointerFixture(t, tc.body, tc.spec), "").translate("F"))
@@ -82,6 +91,8 @@ func TestCounterexamples(t *testing.T) {
 			`{"p":1,"q":2}`, "failed"},
 		{"overflow", "func F(x int) int { return x + 1 }", "func F(x int) int { ensures result > x }", `{"x":9223372036854775807}`, "failed"},
 		{"branch", "func F(b bool) int { x := 1; if b { x = 2 }; return x }", "func F(b bool) int { ensures result == 1 }", `{"b":true}`, "failed"},
+		{"named result", "func F(y int) (x int, p *int) { return y, &x }",
+			"func F(y int) (x int, p *int) { ensures write(p) && p != nil ensures x == y && *p == 0 }", `{"y":1}`, "failed"},
 		{"nil pointer", "func F(p *int) { *p = 1 }", "func F(p *int) { borrows write(p) }", `{"p":null}`, "panic"},
 		{"nil map", "func F(m map[string]int) { m[\"a\"] = 1 }", "func F(m map[string]int) { borrows write(m) }", `{"m":null}`, "panic"},
 		{"index", "func F(xs []int, i int) int { return xs[i] }", "func F(xs []int, i int) int { borrows read(xs) }", `{"xs":[1],"i":1}`, "panic"},

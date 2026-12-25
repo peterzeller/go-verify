@@ -284,7 +284,12 @@ func (v *valueBuilder) returnValues(x *ast.ReturnStmt) ir.Cmd {
 			values = append(values, value)
 		}
 	case len(x.Results) == 1 && results.Len() > 1:
-		return seqReturn(v.expression(x.Results[0], &seq), seq)
+		tuple := v.expression(x.Results[0], &seq)
+		for i := range results.Len() {
+			values = append(values, component(tuple, i))
+		}
+		stores := v.assignResults(x, values, &seq)
+		return seq.then(block(append(stores, ir.Return{Result: tuple})))
 	default:
 		for i, e := range x.Results {
 			if ir.IsError(guard.Var(results, i).Type()) {
@@ -294,13 +299,37 @@ func (v *valueBuilder) returnValues(x *ast.ReturnStmt) ir.Cmd {
 			}
 		}
 	}
+	stores := v.assignResults(x, values, &seq)
+	result := ir.Value{Type: results, Node: ir.Record{Fields: values}}
 	if len(values) == 1 {
-		return seqReturn(values[0], seq)
+		result = values[0]
 	}
-	return seqReturn(ir.Value{Type: results, Node: ir.Record{Fields: values}}, seq)
+	return seq.then(block(append(stores, ir.Return{Result: result})))
 }
 
-func seqReturn(result ir.Value, seq steps) ir.Cmd { return seq.then(ir.Return{Result: result}) }
+// assignResults sets the named results to the operands of a return. Only a
+// result in a heap object can be read afterwards, through a pointer to it. All
+// operands are computed before the first store.
+func (v *valueBuilder) assignResults(x *ast.ReturnStmt, values []ir.Value, seq *steps) []ir.Cmd {
+	boxed := map[int]ir.Var{}
+	for i := range values {
+		if obj := guard.Var(v.concrete.Results(), i); v.boxed[obj] {
+			boxed[i] = v.vars[obj]
+		}
+	}
+	if len(x.Results) == 0 || len(boxed) == 0 {
+		return nil
+	}
+	var stores []ir.Cmd
+	for i := range values {
+		values[i] = v.save(values[i], seq)
+		if cell, ok := boxed[i]; ok {
+			root := v.varValue(cell)
+			stores = append(stores, v.store(destination{at: x.Results[0], root: &root}, values[i]))
+		}
+	}
+	return stores
+}
 
 // Restrict interface construction to return operands. No method is called
 // when Go boxes a named integer. Never treat a mutable global as a constant.

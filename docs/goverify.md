@@ -76,7 +76,7 @@ When a body needs more than the contract grants, the check reports the clause to
 | Clause | Scope and obligations |
 | --- | --- |
 | `requires p` | Callers establish `p` on entry. The body can assume it. A permission in `p` moves from the caller to the function. |
-| `borrows A` | Short for `requires A` and `ensures A`, and also an invariant of every loop. `A` is usually a [permission](#permissions) such as `read(xs)` or `write(p)`. |
+| `borrows A` | Short for `requires A` and `ensures A`, and also an invariant of every loop. `A` is usually a [permission](#permissions) such as `read(xs)` or `write(p)`. What it says about memory, as in `write(p) && p.n >= 0`, holds before every iteration too. |
 | `ensures p` | Prove `p` at each return. Memory is read [as it is at the return](#state), and a parameter is the argument that was passed. Refer to the result names declared in the contract or `result` for a single unnamed result. A permission in `p` moves from the function to the caller. |
 | `uses parser.pop.safety` | Check all calls to this helper against the selected [named specification](#named-specifications). |
 | `assumes smaller` | Permit a conditional proof under the matching contract of a directly called helper. |

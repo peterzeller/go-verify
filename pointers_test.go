@@ -56,6 +56,24 @@ func TestPointerProofs(t *testing.T) {
 			proves(t, "pointers/"+name, func() { c.prove(c.src.translate(name), proof, []byte(contents(t, proof))) })
 		})
 	}
+	// A return sets the named results after it computed all operands.
+	for _, tc := range []struct{ name, body, spec string }{
+		{"return operands", "func F(a, b int) (x, y int, p, q *int) { x, y = a, b; return y, x, &x, &y }",
+			`func F(a, b int) (x int, y int, p *int, q *int) {
+    ensures p != nil && q != nil && write(p) && write(q)
+    ensures x == b && y == a && *p == b && *q == a
+}`},
+		{"return call", "type B struct{ p *int }\nfunc Two(a int) (int, int) { return a, 2 }\nfunc F(b *B, a int) (x, y int) { b.p = &x; return Two(a) }",
+			`func Two(a int) (x int, y int) { ensures x == a && y == 2 }
+func F(b *B, a int) (x int, y int) {
+    requires b != nil
+    borrows write(b)
+    ensures b.p != nil && write(b.p)
+    ensures *b.p == a && x == a && y == 2
+}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) { c.proveSteps(load(pointerFixture(t, tc.body, tc.spec), "").translate("F")) })
+	}
 	// Two full permissions belong to two objects, so p and q differ. Equal
 	// pointers need a contract that asks for one permission in that case.
 	t.Run("compared", func(t *testing.T) {

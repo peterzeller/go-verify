@@ -230,14 +230,20 @@ func (m memoryPrinter) memCommand(p *ir.Program, links Links, e ir.Cmd) term {
 	panic(guard.Problem(fmt.Sprintf("unknown command %T", e)))
 }
 
-// invariant prints the formula and the permissions of a loop invariant.
+// invariant prints the formula and the permissions of a loop invariant. What
+// a borrow says about memory is part of the formula. Its permissions are not
+// listed here, because the loop rule already keeps every borrow.
 func (m memoryPrinter) invariant(v ir.Value) (term, term) {
 	checkValue(v)
 	holds := noAccess
 	if !m.concrete {
 		holds = m.access(v)
 	}
-	return inBody(m.sampled(v, m.value)), inBody(holds)
+	facts := m.sampled(v, m.value)
+	if ir.DependsOnMemory(m.inputs.Borrows) {
+		facts = both(m.sampled(m.inputs.Borrows, m.value), facts)
+	}
+	return inBody(facts), inBody(holds)
 }
 
 // memMake allocates the backing of make([]T, n, c) with every slot zero
