@@ -86,6 +86,29 @@ func TestLeanModuleNames(t *testing.T) {
 	}
 }
 
+// A fresh checkout must be able to use the published core without building
+// anything. In particular, relocation must preserve Lake's native traces.
+func checkCoreReuse(t *testing.T, root string, native bool) {
+	t.Helper()
+	l, err := openLake(root, native)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.lock.Unlock()
+	l.core.setup(l.dir)
+	installCore(l.coreDir, l.dir, func(string) { t.Fatal("second checkout rebuilt the core") })
+	for _, name := range []string{"Generated", "Proof", "Audit"} {
+		if _, err := os.Stat(filepath.Join(l.dir, ".lake/build/lib/lean", name)); !os.IsNotExist(err) {
+			t.Fatalf("unexpected %s in shared core", name)
+		}
+	}
+	cmd := exec.Command("lake", "--rehash", "--no-build", "build", l.core.target)
+	cmd.Dir = l.dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("Lake could not reuse the core: %v\n%s", err, out)
+	}
+}
+
 func TestLakeProject(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Lean integration")
@@ -124,6 +147,15 @@ func TestLakeProject(t *testing.T) {
 	if info, err := os.Stat(objects[0]); err != nil || !info.ModTime().Equal(stamp) {
 		t.Fatal("Lake rebuilt an unchanged audit")
 	}
+
+	t.Run("shared core and separate audits", func(t *testing.T) {
+		other := projectFixture(t)
+		checkCoreReuse(t, other, false)
+		projectOutput(t, verified, "generate", "--func", "Same", other)
+		edit(t, filepath.Join(other, "proofs/Same.lean"), "go_mem_auto program", "sorry")
+		expect(t, unproved, "sorryAx", func() { run([]string{"check", "--func", "Same", other}) })
+		projectOutput(t, verified, "check", "--func", "Same", root)
+	})
 
 	proof := filepath.Join(root, "proofs/Same.lean")
 	original := contents(t, proof)
@@ -259,6 +291,7 @@ func TestNativeTactics(t *testing.T) {
 	dir := fixture(t, "first")
 	projectOutput(t, verified, "prove", "--native-tactics", "--func", "First", dir)
 	projectOutput(t, verified, "check", "--native-tactics", dir)
+	checkCoreReuse(t, t.TempDir(), true)
 
 	// A successful proof alone would also pass with interpreted tactics.
 	// Check which shared library Lake supplied to the proof elaborator.

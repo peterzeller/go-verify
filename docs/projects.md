@@ -114,7 +114,15 @@ Each saved proof imports its own generated module. Package directories become co
 
 The ordinary `check` and `prove` commands manage their own Lake builds. You do not need to run Lake yourself. Go redoes package loading, translation and helper resolution each time. It checks generated inputs against the current source for `check`. For a focused `check --func`, the verifier batches the saved proof and reachable helper proofs. It checks each dependency’s status before reporting success. Lake tracks the program, proof, audit and their imports. A changed proof invalidates its audit. A change to the shared Lean library can invalidate every proof. A failed build never authorizes reuse of an old successful result.
 
-The verifier uses a private directory under the OS user cache, scoped to the absolute path of the Go module. It contains copies of translated programs and proofs as well as compiled artifacts. Keep it trusted. Concurrent checks using the same private build directory serialize access. You can set `GOVERIFY_CACHE` to an absolute private cache base or `off`. The verifier neither executes the editor's Lake configuration nor reads its compiled files.
+The verifier uses the OS user cache by default. You can set `GOVERIFY_CACHE` to an absolute private cache base or `off`. Keep the cache trusted. Concurrent checks of the same checkout and tactic mode serialize access. The verifier neither executes the editor's Lake configuration nor reads its compiled files.
+
+### Sharing the core library
+
+The first cached check compiles the embedded `GoVerify` and `Memory` modules in an empty workspace. The verifier publishes a [snapshot](../lake_core.go) under `go-verify/core-v1` in the cache. The key covers both sources, the pinned Lean toolchain, OS, architecture, Lake configuration and build target. Default and native tactics have separate snapshots.
+
+A new checkout copies the matching build once. Lake can then update its own traces without modifying the snapshot. This saves compilation time at the cost of a local copy per checkout. A lock serializes publication and copying for a given key. If the snapshot is incomplete or its checksum fails, the next checkout rebuilds it. Existing checkouts skip this step.
+
+Each checkout has its own cache keyed by the absolute module path and core version. Generated programs, proofs, replay hints and audits stay there. Another checkout still has to build and audit its own proof.
 
 For a completely fresh check, run `go-verify check --no-cache ./...` or `go-verify prove --no-cache ./...`. These commands use Lean directly in temporary directories. Use this mode if elaboration depends on files or environment settings beyond Lake's import graph, or if you do not trust a cached build.
 
