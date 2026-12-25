@@ -3412,6 +3412,67 @@ elab "go_mem_decide" : tactic => do
     throwError "go_mem_decide: the goal has a quantifier"
   evalTactic (← `(tactic| decide))
 
+namespace GV.Mem.Replay
+
+-- Store only choices between built-in procedures. Neither proof terms nor
+-- tactic syntax cross the boundary between two elaborations.
+inductive Route where
+  | fact | arith | access | search | unfoldDefs
+  deriving ToJson, FromJson
+
+structure Plan where
+  route : Route
+  -- Index in the current leaf's list of closers. Some leaves close only
+  -- after splitting further, so keep their place in the sequence too.
+  leaves : Array (Option Nat)
+  deriving ToJson, FromJson
+
+structure Session where
+  output : System.FilePath
+  hints : Std.HashMap String Plan := {}
+  preferred : Array (Option Nat) := #[]
+  chosen : Array (Option Nat) := #[]
+
+-- Lake runs a separate Lean process for each proof module. Only the private
+-- project sets this directory. The Go driver publishes the new file after
+-- a successful audit. A missing or unreadable cache just costs a search.
+initialize registerTraceClass `goverify.replay
+initialize session : IO.Ref (Option Session) ← IO.mkRef none
+
+def start : TacticM Unit := do
+  session.set none
+  let some root ← IO.getEnv "GOVERIFY_REPLAY_DIR" | return
+  let mod ← getMainModule
+  unless !root.isEmpty && mod.getRoot == `Proof && mod != `Proof do return
+  let path := modToFilePath root mod "strategies"
+  let mut hints := {}
+  try
+    for line in (← IO.FS.lines path) do
+      let .ok json := Json.parse line | continue
+      let .ok (tag, plan) := fromJson? (α := String × Plan) json | continue
+      hints := hints.insert tag plan
+  catch _ => pure ()
+  session.set (some { output := path.addExtension "next", hints })
+
+def beginGoal (tag : Name) : IO (Option Plan) := do
+  let some s ← session.get | return none
+  let hint := s.hints[tag.toString]?
+  session.set (some { s with chosen := #[], preferred := (hint.map (·.leaves)).getD #[] })
+  return hint
+
+def resetSteps : IO Unit :=
+  session.modify fun s => s.map fun r => { r with preferred := #[], chosen := #[] }
+
+def record (tag : Name) (route : Route) : IO Unit := do
+  let some s ← session.get | return
+  if tag.isAnonymous || tag.hasMacroScopes then return
+  let plan : Plan := { route, leaves := s.chosen }
+  try
+    IO.FS.withFile s.output .append fun h => h.putStrLn (toJson (tag.toString, plan)).compress
+  catch _ => pure ()
+
+end GV.Mem.Replay
+
 open GV.Mem.Vcs in
 -- `go_mem_vcs program` states one tagged goal per verification condition.
 elab "go_mem_vcs " prog:term : tactic => do
@@ -3419,6 +3480,7 @@ elab "go_mem_vcs " prog:term : tactic => do
   let prog : Term ← withMainContext do
     let e ← Lean.Elab.Term.elabTerm prog none
     return if let .const n _ := e then ⟨mkCIdent n⟩ else prog
+  Replay.start
   provedShares.set {}
   lostValues.set ({}, false)
   evalTactic (← `(tactic| apply GV.Mem.total))
@@ -5061,6 +5123,24 @@ macro "go_mem_dict" : tactic => `(tactic| (
        generalize List.find? _ _ = found at *
        cases found <;> (simp at *; try assumption); done)))
 
+-- Each index selects from the built-in closers applicable to the current
+-- leaf. Abort a stale replay immediately and retry the whole condition.
+def tryClosers (g : MVarId) (steps : List (TSyntax `tactic)) : TacticM Bool := do
+  let hint := (← Replay.session.get).bind fun s => s.preferred[s.chosen.size]?
+  let mut chosen := none
+  if let some previous := hint then
+    if let some i := previous then
+      let some tac := steps[i]? | throwError "replay step no longer available"
+      unless ← closes g tac do throwError "replay step no longer closes the goal"
+      chosen := some i
+  else
+    for tac in steps, i in [0:steps.length] do
+      if ← closes g tac then
+        chosen := some i
+        break
+  Replay.session.modify fun s => s.map fun r => { r with chosen := r.chosen.push chosen }
+  return chosen.isSome
+
 mutual
 -- Split a goal into its conjuncts, the cases of a disjunction and the
 -- cases of bound variables, and close each part with a directed step.
@@ -5307,8 +5387,7 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
         ← `(tactic| (with_reducible apply GV.Mem.Ref.eq_nil <;> go_mem_fact)),
         -- Words that do not wrap around, such as `n - i` below a loop bound.
         ← `(tactic| go_mem_signed)]
-  for tac in steps ++ signed do
-    if ← closes g tac then return []
+  if ← tryClosers g (steps ++ signed) then return []
   -- Objects behind pointers, which may be new or shared by two pointers.
   let memory := (t.find? fun e => e.isConstOf ``World.heap || e.isConstOf ``World.own ||
     e.isConstOf ``World.full || e.isConstOf ``Sep || e.isConstOf ``World.next || e.isConstOf ``Ref.id).isSome
@@ -5587,20 +5666,64 @@ register_option goverify.goalHeartbeats : Nat := {
   descr := "heartbeat budget for each go_mem_close (0 uses only the theorem limit)"
 }
 
+-- The condition can depend on the body of a folded definition.
+def closeUnfolded (g : MVarId) : TacticM Bool := do
+  let some gs ← runOn g (← `(tactic| (go_mem_unfold; try go_mem_naturals; try go_mem_words)))
+    | return false
+  gs.allM fun goal => return (← closeAll goal).isEmpty
+
+-- Retry the winning route on the current goal. Reserve most of the
+-- remaining budget for ordinary search if the old route no longer fits.
+def replay (g : MVarId) (route : Replay.Route) : TacticM Bool := do
+  let saved ← saveState
+  let lost ← lostValues.get
+  let shares ← provedShares.get
+  let core ← readThe Core.Context
+  let used := (← IO.getNumHeartbeats) - core.initHeartbeats
+  let limit := if core.maxHeartbeats == 0 then 0 else used + (core.maxHeartbeats - used) / 4
+  let attempt : TacticM Bool := do
+    match route with
+    | .fact => closes g (← `(tactic| go_mem_fact))
+    | .arith => closes g (← `(tactic| go_mem_arith))
+    | .access => closes g (← `(tactic| go_mem_access))
+    | .search => return (← closeAll g).isEmpty
+    | .unfoldDefs => closeUnfolded g
+  let ok ← tryCatchRuntimeEx
+    (withTheReader Core.Context ({ · with maxHeartbeats := limit }) attempt)
+    fun ex => do
+      if !ex.isRuntime || ex.isMaxHeartbeat || ex.isMaxRecDepth then return false
+      throw ex
+  if ok then
+    Replay.session.modify fun s => s.map fun r => { r with preferred := #[] }
+    return true
+  saved.restore
+  failedSearches.set {}
+  lostValues.set lost
+  provedShares.set shares
+  Replay.resetSteps
+  return false
+
 -- Try direct facts and arithmetic before following permissions and frames.
 -- Reserve case splits and unfolding for the conditions that stay open.
-def closeCondition : TacticM (List MVarId) := do
+def closeCondition (tag : Name) : TacticM (List MVarId) := do
   failedSearches.set {}
   evalTactic (← `(tactic| try go_mem_defs))
   evalTactic (← `(tactic| try go_mem_naturals))
   evalTactic (← `(tactic| try go_mem_words))
   if (← getGoals).isEmpty then return []
-  -- Many conditions need no facts about memory.
-  if ← closes (← getMainGoal) (← `(tactic| first | go_mem_fact | go_mem_arith)) then
-    return []
   let g ← getMainGoal
+  let success (route : Replay.Route) : TacticM (List MVarId) := do
+    Replay.record tag route
+    return []
+  if let some plan ← Replay.beginGoal tag then
+    if ← replay g plan.route then
+      trace[goverify.replay] "replayed {tag}"
+      return ← success plan.route
+    trace[goverify.replay] "retrying {tag}"
+  if ← closes g (← `(tactic| go_mem_fact)) then return ← success .fact
+  if ← closes g (← `(tactic| go_mem_arith)) then return ← success .arith
   if (permission? (← instantiateMVars (← g.getType))).isSome then
-    if ← closes g (← `(tactic| go_mem_access)) then return []
+    if ← closes g (← `(tactic| go_mem_access)) then return ← success .access
   lostValues.modify fun (known, _) => (known, false)
   let start ← saveState
   let mut left ← closeAll g
@@ -5608,16 +5731,14 @@ def closeCondition : TacticM (List MVarId) := do
   if !left.isEmpty && (← lostValues.get).2 then
     start.restore
     lostValues.set ({}, false)
+    Replay.resetSteps
     left ← closeAll g
-  -- The condition can depend on the body of a folded definition.
-  if !left.isEmpty then
-    let folded ← saveState
-    start.restore
-    match ← runOn g (← `(tactic| (go_mem_unfold; try go_mem_naturals; try go_mem_words))) with
-    | some gs =>
-      if ← gs.allM fun goal => return (← closeAll goal).isEmpty then left := []
-      else folded.restore
-    | none => folded.restore
+  if left.isEmpty then return ← success .search
+  let folded ← saveState
+  start.restore
+  Replay.resetSteps
+  if ← closeUnfolded g then return ← success .unfoldDefs
+  folded.restore
   return left
 
 -- One deadline covers normalization and every retry, including unfolding.
@@ -5635,7 +5756,7 @@ elab "go_mem_close" : tactic => do
   let limit := if perGoal then used + budget * 1000
     else if core.maxHeartbeats == 0 then 0 else used + remaining
   let (left, stopped) ← tryCatchRuntimeEx
-    (do return (← withTheReader Core.Context ({ · with maxHeartbeats := limit }) closeCondition, false))
+    (do return (← withTheReader Core.Context ({ · with maxHeartbeats := limit }) (closeCondition (← g.getTag)), false))
     fun ex => do
       unless ex.isMaxHeartbeat do throw ex
       saved.restore
