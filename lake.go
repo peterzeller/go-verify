@@ -29,10 +29,11 @@ var nativeCheckConfig string
 // checkout and tactic mode. Never execute the checkout's Lake configuration
 // or treat editor build products as evidence for a verification result.
 type lakeProject struct {
-	dir           string
-	lock          *flock.Flock
-	pending       map[string]*proofInput
-	nativeTactics bool
+	dir     string
+	lock    *flock.Flock
+	pending map[string]*proofInput
+	core    lakeCore
+	coreDir string
 }
 
 func openLake(root string, nativeTactics bool) (*lakeProject, error) {
@@ -53,33 +54,35 @@ func openLake(root string, nativeTactics bool) (*lakeProject, error) {
 	if nativeTactics {
 		cache = "lake-native-v1"
 	}
-	dir := filepath.Join(base, "go-verify", cache, fmt.Sprintf("%x", sha256.Sum256([]byte(root))))
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	// A new core gets a fresh project build, including its own audits.
+	core := embeddedCore(nativeTactics)
+	key := core.key()
+	dir := filepath.Join(base, "go-verify", cache, fmt.Sprintf("%x", sha256.Sum256([]byte(key+root))))
+	if err := privateDir(dir); err != nil {
 		return nil, err
-	}
-	info, err := os.Lstat(dir)
-	if err != nil {
-		return nil, err
-	}
-	if !info.IsDir() || runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0 {
-		return nil, fmt.Errorf("expected a private directory at %s", dir)
 	}
 	lock := flock.New(filepath.Join(dir, "build.lock"))
 	if err := lock.Lock(); err != nil {
 		return nil, err
 	}
-	return &lakeProject{dir: dir, lock: lock, pending: make(map[string]*proofInput), nativeTactics: nativeTactics}, nil
+	return &lakeProject{
+		dir: dir, lock: lock, pending: make(map[string]*proofInput),
+		core: core, coreDir: filepath.Join(base, "go-verify", "core-v1", key),
+	}, nil
 }
 
-func (l *lakeProject) setup() {
-	config := checkConfig
-	if l.nativeTactics {
-		config = nativeCheckConfig
+func privateDir(dir string) error {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
 	}
-	writeChanged(filepath.Join(l.dir, "lakefile.toml"), config)
-	writeChanged(filepath.Join(l.dir, "lean-toolchain"), toolchain)
-	writeChanged(filepath.Join(l.dir, "GoVerify.lean"), library)
-	writeChanged(filepath.Join(l.dir, "Memory.lean"), memoryLibrary)
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0 {
+		return fmt.Errorf("expected a private directory at %s", dir)
+	}
+	return nil
 }
 
 func auditSource(generated, proof string) string {
@@ -100,6 +103,11 @@ func (l *lakeProject) stage(input *proofInput) {
 // Ask Lake to build complete audit targets, including their transitive imports.
 // An unsuccessful process can leave older objects on disk. Never accept them.
 func (l *lakeProject) build(mod string, keys []string, probe bool) (string, error) {
+	// Defer the cold build until a target actually needs Lean. Tests with
+	// their own fixture workspace already supply a library dependency.
+	if l.coreDir != "" {
+		installCore(l.coreDir, l.dir, l.core.compile)
+	}
 	args := []string{"--rehash", "--quiet", "--no-ansi"}
 	if probe {
 		args = append(args, "--no-build")

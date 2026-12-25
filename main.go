@@ -228,7 +228,7 @@ func (v *invocation) reportTrust() {
 	fmt.Println(trust)
 	for _, l := range v.projects {
 		if l != nil {
-			fmt.Println("Incremental checks also trust the private Lake build directory. Use --no-cache for a clean check.")
+			fmt.Println("Incremental checks also trust the private core and project caches. Use --no-cache for a clean check.")
 			break
 		}
 	}
@@ -267,7 +267,7 @@ func (v *invocation) selectPackage(s *source) {
 			}
 			projects[s.root] = l
 			if l != nil {
-				l.setup()
+				l.core.setup(l.dir)
 			}
 		}
 		v.lake = l
