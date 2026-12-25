@@ -107,6 +107,18 @@ func unserialized(t types.Type) types.Type {
 	return nil
 }
 
+// unserializedIn looks for such a type in the inputs and results.
+func unserializedIn(sig *types.Signature) types.Type {
+	for _, tuple := range []*types.Tuple{sig.Params(), sig.Results()} {
+		for x := range tuple.Variables() {
+			if t := unserialized(x.Type()); t != nil {
+				return t
+			}
+		}
+	}
+	return nil
+}
+
 func (v *invocation) testProperties(name string) int {
 	s, opts := v.selected(), v.test
 	if opts.count < 1 || opts.timeout <= 0 {
@@ -115,12 +127,8 @@ func (v *invocation) testProperties(name string) int {
 	b := s.bind(name)
 	a := s.adapter(b)
 	if opts.differential {
-		for _, tuple := range []*types.Tuple{b.sig.Params(), b.sig.Results()} {
-			for x := range tuple.Variables() {
-				if t := unserialized(x.Type()); t != nil {
-					fail(unsupported, b.d.name.pos, "differential worker cannot serialize %s", t)
-				}
-			}
+		if t := unserializedIn(b.sig); t != nil {
+			fail(unsupported, b.d.name.pos, "differential worker cannot serialize %s", t)
 		}
 	}
 	if fn := b.goFunction(); fn.Body == nil {
