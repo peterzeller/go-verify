@@ -68,6 +68,9 @@ jobs:
         env:
           SUITE: ${{ matrix.suite }}
           GOVERIFY_TEST_LAKE: '1'
+          # Pull requests reuse unchanged UUID proofs. Pushes to main also
+          # check them from scratch, independently of any restored build.
+          GOVERIFY_UUID_CLEAN: ${{ github.event_name == 'push' && '1' || '0' }}
         run: |
           lean --version
           # Keep each top-level test and all its subtests together. The
@@ -76,7 +79,7 @@ jobs:
           execution='Test(NativeExamples|ValueExamples|DiffFaults|NativeTactics)'
           control='Test(ParserAdvanceProofs|FlowProofs|EndToEnd|ExternalProofs|LakeProject)'
           pointers='Test(PointerProofs|PointerCalls|ReturnedPermissions|MemoryPrograms|ContentsLaws|ContentsProofs|FalseClaims|NamedConditions)'
-          codecs='Test(HexProof|UUIDProof)'
+          codecs='Test(HexProof|UUIDProof|LinkedReuse)'
           case "$SUITE" in
             buffers)   filter=(-run "^$buffers$") ;;
             execution) filter=(-run "^$execution$") ;;
