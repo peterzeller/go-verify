@@ -187,6 +187,34 @@ func TestLakeProject(t *testing.T) {
 			t.Fatal("automatic search changed the saved proof")
 		}
 	})
+	t.Run("strategy replay", func(t *testing.T) {
+		proof := filepath.Join(values, "proofs/Move.lean")
+		saved := contents(t, proof)
+		defer write(proof, saved)
+		projectOutput(t, verified, "prove", "--func", "Move", values)
+		files, err := filepath.Glob(filepath.Join(cache, "go-verify/lake-v1/*/Proof/examples/values/Move.strategies"))
+		if err != nil || len(files) != 1 {
+			t.Fatalf("expected strategies for Move: %v (%v)", files, err)
+		}
+		hints := contents(t, files[0])
+		containsAll(t, hints, "ensures1", "ensures2")
+		// Invalidate just the first postcondition's choice. The second
+		// must still replay, and the corrupt line must have no effect.
+		write(files[0], hints+`["ensures1",{"route":"search","leaves":[999999]}]
+invalid JSON
+`)
+		edit(t, proof, "theorem verified", "set_option trace.goverify.replay true\n\ntheorem verified")
+		edited := contents(t, proof)
+		projectOutput(t, verified, "check", "--func", "Move", values)
+		traces, err := filepath.Glob(filepath.Join(cache, "go-verify/lake-v1/*/.lake/build/lib/lean/Proof/examples/values/Move.trace"))
+		if err != nil || len(traces) != 1 {
+			t.Fatalf("expected one Move trace: %v (%v)", traces, err)
+		}
+		containsAll(t, contents(t, traces[0]), "retrying ensures1", "replayed ensures2")
+		if contents(t, proof) != edited || strings.Contains(contents(t, files[0]), "999999") {
+			t.Fatal("expected refreshed strategies and an unchanged handwritten proof")
+		}
+	})
 	s := load(values, "")
 	l, err := openLake(s.root, false)
 	if err != nil {
@@ -240,10 +268,21 @@ func TestNativeTactics(t *testing.T) {
 	}
 	containsAll(t, contents(t, files[0]), "GoVerifyCore")
 
+	// A partial proof may close one goal before the audit rejects sorry.
+	// Its partial strategies must never displace the audited file.
+	hints, err := filepath.Glob(filepath.Join(cache, "go-verify/lake-native-v1/*/Proof/examples/first/First.strategies"))
+	if err != nil || len(hints) != 1 {
+		t.Fatalf("expected native strategies: %v (%v)", hints, err)
+	}
+	audited := contents(t, hints[0])
+	containsAll(t, audited, "return.safe", "ensures")
 	proof := filepath.Join(dir, "proofs", "First.lean")
 	original := contents(t, proof)
-	edit(t, proof, "go_mem_vcs program\n  all_goals go_mem_close", "sorry")
+	edit(t, proof, "all_goals go_mem_close", "case return.safe => go_mem_close\n  all_goals sorry")
 	containsAll(t, projectOutput(t, unproved, "check", "--native-tactics", dir), "sorryAx")
+	if contents(t, hints[0]) != audited {
+		t.Fatal("failed audit replaced previous strategies")
+	}
 	write(proof, original)
 	edit(t, filepath.Join(dir, "example.goverify"), "result == xs[0]", "result != xs[0]")
 	containsAll(t, projectOutput(t, unproved, "prove", "--native-tactics", dir), "go-verify check --native-tactics", "stays open")

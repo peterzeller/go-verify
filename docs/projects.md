@@ -118,6 +118,14 @@ The verifier uses a private directory under the OS user cache, scoped to the abs
 
 For a completely fresh check, run `go-verify check --no-cache ./...` or `go-verify prove --no-cache ./...`. These commands use Lean directly in temporary directories. Use this mode if elaboration depends on files or environment settings beyond Lake's import graph, or if you do not trust a cached build.
 
+### Replaying proof strategies
+
+When you edit a function, its contract or a saved proof, Lake may need to rebuild the proof. In a private Lake project, `check` and `prove` automatically try the strategy that last closed each named condition. For instance, if arithmetic closed `loop1.bound`, Lean can try arithmetic first on the new bound. A more complex condition can also remember which tactic closed each subgoal.
+
+The hints contain choices among built-in tactics. Lean applies them to the current goal and hypotheses. If a choice fails, the verifier restores the goal and falls back to normal search. A replay attempt can spend up to a quarter of the remaining search budget when a limit is active. The proof still needs the independent audit and the usual helper checks.
+
+The verifier keeps hints by proof module under the private cache and replaces them only after a successful audit. Both `go_mem_auto` and handwritten uses of `go_mem_close` after `go_mem_vcs` participate. Your saved proof stays unchanged. An unchanged check can still reuse the entire audit. Clean checks with `--no-cache` and the editor workspace do not use these hints.
+
 ### Automatic search limits
 
 For quick feedback, cap the work Lean spends on each named condition. For a harder proof, give the whole theorem more time.
