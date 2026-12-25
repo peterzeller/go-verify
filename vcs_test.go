@@ -167,3 +167,61 @@ func TestNamedConditions(t *testing.T) {
 		expect(t, unproved, "lean Proof", func() { c.check("Pair") })
 	})
 }
+
+// A shared continuation must still check the condition and each reachable
+// right-hand side. Heap effects and different control flow keep separate paths.
+func TestBranchJoins(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Lean integration")
+	}
+	c := fixtureChecker(t, nil)
+	for _, tc := range []struct {
+		name, body, spec, script, open string
+	}{
+		{"shared store", `func F(a, b, c bool, p *int) int {
+			x := 0
+			if a { x = x + 1 }
+			if b {} else { x = x + 2 }
+			if c { x = x + 3 } else { x = x + 4 }
+			*p = x
+			return x
+		}`, "func F(a, b, c bool, p *int) int { requires p != nil borrows write(p) ensures result == *p }",
+			`go_mem_vcs program
+  run_tac unless (← Lean.Elab.Tactic.getGoals).length == 2 do throwError "expected one store and one postcondition"
+  go_mem_finish`, ""},
+		{"value", "func F(b bool) int { x := 0; if b { x = 1 } else { x = 2 }; return x }",
+			"func F(b bool) int { ensures b implies result == 1 ensures !b implies result == 2 }",
+			`go_mem_vcs program
+  all_goals rw [← x_def.eq]
+  go_mem_finish`, ""},
+		{"guarded read", "func F(p *int) int { x := 0; if p != nil { x = *p }; return x }",
+			"func F(p *int) int { borrows read(p) }", "", ""},
+		{"unsafe read", "func F(p *int) int { x := 0; if p == nil { x = *p }; return x }",
+			"func F(p *int) int { borrows read(p) }", "", "if1_then.safe"},
+		{"unsafe condition", "func F(p *int) int { x := 0; if *p == 1 { x = 1 }; return x }",
+			"func F(p *int) int { borrows read(p) }", "", "if1.cond"},
+		{"different locals", "func F(b bool) int { x := 0; y := 0; if b { x = 1 } else { y = 1 }; return x+y }",
+			"func F(b bool) int { ensures result == 1 }", "", ""},
+		{"store", "func F(b bool, p *int) { if b { *p = 1 } }",
+			"func F(b bool, p *int) { requires p != nil borrows read(p) }", "", "if1_then.store1.share"},
+		{"return", "func F(b bool) int { if b { return 1 }; return 0 }",
+			"func F(b bool) int { ensures result == 0 }", "", "if1_then.ensures"},
+		{"permission transfer", "func Take(p *int) {}\nfunc F(b bool, p *int) { if b { Take(p) }; *p = 1 }",
+			"func Take(p *int) { requires write(p) }\nfunc F(b bool, p *int) { requires p != nil && write(p) }",
+			"", "if1_then.store1.share"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := load(pointerFixture(t, tc.body, tc.spec), "").translate("F")
+			proof := searchOptions{joinBranches: true}.proof(a.key)
+			if tc.script != "" {
+				proof = strings.Replace(proof, "go_mem_auto program", tc.script, 1)
+			}
+			check := func() { c.prove(a, "F", []byte(proof)) }
+			if tc.open == "" {
+				check()
+			} else {
+				expect(t, unproved, "a part of "+tc.open, check)
+			}
+		})
+	}
+}

@@ -55,16 +55,17 @@ func modulePath(dir, mod, ext string) string {
 }
 
 type searchOptions struct {
-	goalBudget uint
-	deep       bool
+	goalBudget   uint
+	joinBranches bool
+	deep         bool
 }
 
 func proofTemplate(key string) string {
 	return searchOptions{}.proof(key)
 }
 
-// Only the private automatic proof gets the requested limits. Including
-// them in the source also makes a change of budget visible to Lake.
+// Only the private automatic proof gets the requested options. Including
+// them in the source also makes a change of strategy visible to Lake.
 func (o searchOptions) proof(key string) string {
 	limit := 1500000
 	if o.deep {
@@ -73,6 +74,9 @@ func (o searchOptions) proof(key string) string {
 	options := fmt.Sprintf("\nset_option maxHeartbeats %d\n", limit)
 	if o.goalBudget != 0 {
 		options += fmt.Sprintf("set_option goverify.goalHeartbeats %d\n", o.goalBudget)
+	}
+	if o.joinBranches {
+		options += "set_option goverify.joinBranches true\n"
 	}
 	return "import Generated." + key + "\n" + lean.MemOpen + options + proofBody
 }
