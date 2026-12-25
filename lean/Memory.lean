@@ -2553,6 +2553,10 @@ def isByteFunction (name : Name) : MetaM Bool := do
 -- depends on one byte, such as the value of a digit, stays folded: its body
 -- can be long, and `go_mem_byte` evaluates it for every byte. This needs a
 -- proof that the definition is safe for every argument.
+--
+-- A caller and its callee can both state the same definition. Then the later
+-- one is rewritten to the earlier one, so that their facts are about the same
+-- term.
 elab "go_mem_define " id:ident : command => do
   let name ← Lean.Elab.Command.liftCoreM (Lean.Elab.realizeGlobalConstNoOverloadWithInfo id)
   let safe := name ++ `safe
@@ -2572,7 +2576,19 @@ elab "go_mem_define " id:ident : command => do
       return false
   if folded then
     Lean.Elab.Command.elabCommand (← `(command| attribute [go_helpers] $(mkIdentFrom id safe)))
-    Lean.Elab.Command.elabCommand (← `(command| attribute [go_mem_folded] $id))
+    let same ← Lean.Elab.Command.liftTermElabM do
+      let some earlier ← getSimpExtension? `go_mem_folded | return false
+      let type := (← getConstInfo name).type
+      for other in (← earlier.getTheorems).toUnfold.toList do
+        unless (← getConstInfo other).type == type && (← isDefEq (mkConst name) (mkConst other)) do continue
+        let statement ← mkEq (mkConst name) (mkConst other)
+        addDecl (.thmDecl { name := name ++ `same, levelParams := [], type := statement, value := ← mkEqRefl (mkConst other) })
+        return true
+      return false
+    if same then
+      Lean.Elab.Command.elabCommand (← `(command| attribute [go_helpers] $(mkIdentFrom id (name ++ `same))))
+    else
+      Lean.Elab.Command.elabCommand (← `(command| attribute [go_mem_folded] $id))
   else
     Lean.Elab.Command.elabCommand (← `(command| attribute [go_helpers] $id))
 
