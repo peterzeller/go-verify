@@ -1,0 +1,55 @@
+# Verification performance roadmap
+
+Prioritize the time from an edit to a checked result or a useful open goal. Track CI wall time and total runner time separately. An optimization must preserve the [proof policy](implementation-architecture.md#proof-dependencies), the independent audit, helper resolution and the distinction between verified, conditional and unproved results.
+
+## How to measure
+
+Use the pinned Go and Lean versions on the same machine. Record CPU count, memory, tool versions and the commit. Compare the same inputs and report medians across repeated runs. Include these cases.
+
+| Workload | What to measure |
+| --- | --- |
+| First check in an empty private cache | Library build, generated module, proof and audit separately |
+| Unchanged check | End-to-end time, including Go loading and Lake validation |
+| Edit only a proof | Time to recheck the theorem and audit with imports warm |
+| Edit Go or a contract | Generation and checking, including invalidated helpers |
+| False contract | Time to the first named open condition and time to exit |
+| Full suite | Longest job and sum of job times, for both cold and warm caches |
+
+Use [First](../examples/first), the functional [parser.eat](../proofs/parser.eat@functional.lean) proof, [hex.Decode](../docs/encoding-hex.md), [UUID.String](../docs/uuid.md) and a false neighbor from [TestFalseClaims](../negative_test.go). Compare the actual outcomes and open goals as well as elapsed time. Use [Lean's profiler](../docs/implementation.md#profiling-a-proof) to investigate slow cases and turn it off for timing. Add elapsed time and heartbeat counts per named verification condition, separating generation, normalization and closing.
+
+Proposed targets for warm imports are under one second for an unchanged check, three seconds for a simple edit, five seconds to the first useful failure, ten seconds for a typical loop and thirty seconds for a codec proof. Aim for a warm CI run under five minutes. These are goals to evaluate on a documented reference machine.
+
+### Reproduce a proof edit
+
+Run from the repository root. This uses a disposable module so it preserves existing proofs and caches. The first run in each mode pays the library cost, the second reuses the audit and the third rebuilds the proof after a comment edit.
+
+```sh
+go build -o go-verify .
+work=$(mktemp -d)
+mkdir -p "$work/examples"
+cp -R examples/indexed "$work/examples/"
+printf 'module example.org/perf\n\ngo 1.24.4\n' > "$work/go.mod"
+dir="$work/examples/indexed"
+./go-verify generate --func Min "$dir"
+for mode in default native; do
+    cp examples/indexed/proofs/Min.lean "$dir/proofs/Min.lean"
+    set -- check --func Min "$dir"
+    if [ "$mode" = native ]; then
+        set -- check --native-tactics --func Min "$dir"
+    fi
+    echo "$mode"
+    time env GOVERIFY_CACHE="$work/cache" ./go-verify "$@"
+    time env GOVERIFY_CACHE="$work/cache" ./go-verify "$@"
+    printf '\n-- edit\n' >> "$dir/proofs/Min.lean"
+    time env GOVERIFY_CACHE="$work/cache" ./go-verify "$@"
+done
+```
+
+## Milestones
+
+1. **Native tactics (opt-in).** [Run the bundled automation as native code](../docs/projects.md#native-tactics) in the private Lake project. Compare the extra compilation and loading cost with the savings on changed proofs before considering a default change. Measure the effect on small projects and on many proofs sharing a library.
+2. **Faster failures.** Keep per-target diagnostics from [Lake batches](../lake.go) so an unproved target need not run twice. Retry ambiguous outcomes and require positive evidence of a current, successful audit. Try cheap facts and arithmetic first, then targeted permission and frame reasoning, then more expensive case splits and unfolding. Experiment with a per-goal budget for quick feedback and a deeper opt-in search. Report budget exhaustion separately from a counterexample.
+3. **Replay successful strategies.** Save the steps that closed each named goal. After an edit, try those steps against the current goal and hypotheses, then fall back to normal automation. A reused name is only a hint. Lean must check the new proof and the audit must still pass. Preserve handwritten proof files.
+4. **Share work after branches.** Measure goal counts, time and memory for 2, 4, 8 and 12 independent conditionals followed by the same computation. Try merging changed locals with conditional expressions or proving a shared continuation once. Prove the rule against the existing execution semantics and test stores, early returns and permission changes.
+5. **Share the core library.** Key immutable builds by the embedded source, Lean toolchain, platform and build options. Keep project inputs, proofs and audits private to each checkout. Test concurrent builds, invalidation and recovery from incomplete builds. Preserve a completely clean check.
+6. **Incremental CI.** Extend Lake reuse to stable fixtures such as UUID. Measure duplicated core builds and rebalance suites using both warm and cold timings. Retain independent clean checks, stale-input tests, mutations and negative proofs. Cancel superseded PR runs when appropriate.

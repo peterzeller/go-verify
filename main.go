@@ -90,9 +90,10 @@ func run(args []string) int {
 	var links linkOptions
 	flags.StringVar(&links.dir, "workspace", "", "separate directory for contracts and proofs of one Go package")
 	flags.Func("link", "check calls to this import path using workspace/links/PATH (repeatable)", links.add)
-	var noCache bool
+	var noCache, nativeTactics bool
 	if args[0] == "check" || args[0] == "prove" {
 		flags.BoolVar(&noCache, "no-cache", false, "check in fresh private directories without Lake")
+		flags.BoolVar(&nativeTactics, "native-tactics", false, "use Lake to compile the bundled Lean tactics to native code")
 	}
 	var safety bool
 	if args[0] != "test" {
@@ -158,8 +159,11 @@ func run(args []string) int {
 	}
 	v := invocation{spec: *spec, links: links, command: args[0], safety: safety, test: test}
 	v.automatic = v.command == "prove"
+	v.nativeTactics = nativeTactics
 	if (v.command == "check" || v.automatic) && !noCache && os.Getenv("GOVERIFY_CACHE") != "off" {
 		v.projects = make(map[string]*lakeProject)
+	} else if nativeTactics {
+		fail(invalid, token.Position{}, "--native-tactics requires the Lake cache (remove --no-cache and unset GOVERIFY_CACHE=off)")
 	}
 	defer v.close()
 	if v.automatic {
@@ -247,8 +251,11 @@ func (v *invocation) selectPackage(s *source) {
 		l, seen := projects[s.root]
 		if !seen {
 			var err error
-			l, err = openLake(s.root)
+			l, err = openLake(s.root, v.nativeTactics)
 			if err != nil {
+				if v.nativeTactics {
+					fail(failure, token.Position{}, "--native-tactics requires a private Lake cache: %v", err)
+				}
 				fmt.Fprintln(os.Stderr, "Using clean checks, Lake cache unavailable:", err)
 			}
 			projects[s.root] = l

@@ -26,6 +26,7 @@ This directory records the design decisions and proposed milestones. See the [MV
 
 ## Documents
 
+- [Verification performance](performance.md) tracks interactive checks, proof search and CI build times.
 - [A smaller contract language](contract-language.md) is the approved redesign of the contract language and its permissions, implemented in stages.
 - [Project verification and self-verification](self-verification.md) gives the milestones from a package coverage report to checking the verifier's own source.
 - [Testing contracts on concrete inputs](property-testing.md) describes quick property tests and an optional Go–Lean comparison that reuses the same cases.

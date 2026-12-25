@@ -70,13 +70,14 @@ var compiledDriver = sync.OnceValue(func() []byte {
 })
 
 type checker struct {
-	src       *source
-	automatic bool
-	tmp       string
-	visiting  map[string]bool
-	checked   map[string][]string
-	lake      *lakeProject
-	workspace func(name string) *lakeProject
+	src           *source
+	automatic     bool
+	nativeTactics bool
+	tmp           string
+	visiting      map[string]bool
+	checked       map[string][]string
+	lake          *lakeProject
+	workspace     func(name string) *lakeProject
 }
 
 // A checker can be reused across package selections. Validate its state
@@ -219,6 +220,9 @@ func (c *checker) verifyInput(p *proofInput) {
 			s := c.selected()
 			_, path := s.paths(name)
 			command := "go-verify check"
+			if c.nativeTactics {
+				command += " --native-tactics"
+			}
 			if s.safety && name == functionName(name) {
 				command += " --safety"
 			}
