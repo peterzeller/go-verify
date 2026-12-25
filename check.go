@@ -72,6 +72,7 @@ var compiledDriver = sync.OnceValue(func() []byte {
 type checker struct {
 	src           *source
 	automatic     bool
+	search        searchOptions
 	nativeTactics bool
 	tmp           string
 	visiting      map[string]bool
@@ -167,9 +168,10 @@ func (c *checker) cleanWorkspace() (string, func(string, int)) {
 }
 
 type proofInput struct {
-	a           artifact
-	proof, user string
-	ready       bool
+	a            artifact
+	proof, user  string
+	ready        bool
+	batchFailure string
 }
 
 // Original proof templates imported a per-directory module with this exact
@@ -328,7 +330,7 @@ func (c *checker) prepare(name string) *proofInput {
 	a := s.translate(name)
 	if c.automatic {
 		s.generateFiles(a)
-		return &proofInput{a: a, proof: "go_mem_auto (" + name + ")", user: proofTemplate(a.key)}
+		return &proofInput{a: a, proof: "go_mem_auto (" + name + ")", user: c.search.proof(a.key)}
 	}
 	dir, proof := s.paths(name)
 	files := a.outputs()

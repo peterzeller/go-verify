@@ -62,7 +62,7 @@ A successful run prints `VERIFIED example.First (Go int = 64 bits)` for the firs
 
 `prove` and `generate` create a missing `proofs/Name.lean` once. **Existing proofs are preserved.** `prove` always tries a fresh copy of the built-in proof, even if your saved file has unfinished edits. Use `check` to validate your edits or to run CI on committed proofs. The [Lean proof style guide](docs/lean-proof-style.md) shows how to write a structured argument when goals remain. See the [Lean proving skill](.agents/skills/lean-proving/SKILL.md) for a scratch workflow.
 
-The verifier combines arithmetic, simplification and [checked lemmas for Go](docs/implementation.md#automatic-proofs). No Z3 installation is required. Search can leave open goals even when a contract is true. Both proof commands enforce the same theorem and axiom audit.
+The verifier combines arithmetic, simplification and [checked lemmas for Go](docs/implementation.md#automatic-proofs). No Z3 installation is required. Search can leave open goals even when a contract is true. For faster feedback, try `prove --goal-budget 20000`. For a larger theorem budget, use `prove --deep`. See [automatic search limits](docs/projects.md#automatic-search-limits). Both proof commands enforce the same theorem and axiom audit.
 
 ### Check a whole project
 

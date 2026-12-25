@@ -118,6 +118,20 @@ The verifier uses a private directory under the OS user cache, scoped to the abs
 
 For a completely fresh check, run `go-verify check --no-cache ./...` or `go-verify prove --no-cache ./...`. These commands use Lean directly in temporary directories. Use this mode if elaboration depends on files or environment settings beyond Lake's import graph, or if you do not trust a cached build.
 
+### Automatic search limits
+
+For quick feedback, cap the work Lean spends on each named condition. For a harder proof, give the whole theorem more time.
+
+```sh
+./go-verify prove --goal-budget 20000 --func Move examples/values
+./go-verify prove --deep --func Move examples/values
+```
+
+- `--goal-budget N` limits each call to `go_mem_close` in Lean heartbeat units, the same units as `maxHeartbeats`. A heartbeat measures computation, so elapsed time varies by machine. Zero (the default) leaves only the theorem limit. The limit starts after the verification conditions are generated.
+- `--deep` raises the theorem limit from 1,500,000 to 6,000,000 heartbeats. If both flags are present, the per-condition limit still applies.
+
+Automatic proof stops at the first open condition in each theorem. A message saying `Goal budget exhausted` means the proof remains open. It provides no counterexample. Increase or omit the limit to retry. Both flags apply to automatic helper proofs too. The verifier includes the options in its private Lean input so Lake sees changes. Saved proofs keep their own settings and `check` uses them as written.
+
 ### Native tactics
 
 Use `--native-tactics` with `check` or `prove` to try native execution of the bundled Lean tactics. For example, from the repository root run

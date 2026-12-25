@@ -9,8 +9,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/gofrs/flock"
@@ -122,8 +124,71 @@ func (l *lakeProject) build(mod string, keys []string, probe bool) (string, erro
 	return "", nil
 }
 
+func lakeExitOne(err error) bool {
+	var exit *exec.ExitError
+	return errors.As(err, &exit) && exit != nil && exit.ExitCode() == 1
+}
+
+// Lake 5 (Lean 4.24) prints each job's diagnostics together, then lists
+// failed modules. Require both the job and the summary to identify the
+// same target. This can only save a failure, never establish success.
+var lakeJob = regexp.MustCompile(`(?m)^\S+ \[[0-9]+/[0-9]+\] .+$`)
+
+func batchFailures(out string, keys []string) map[string]string {
+	out = strings.ReplaceAll(out, "\r\n", "\n")
+	log, summary, ok := strings.Cut(out, "Some required targets logged failures:\n")
+	if !ok || !strings.HasSuffix(summary, "error: build failed\n") {
+		return nil
+	}
+	failed := map[string]string{}
+	for line := range strings.Lines(strings.TrimSuffix(summary, "error: build failed\n")) {
+		mod, ok := strings.CutPrefix(strings.TrimSuffix(line, "\n"), "- ")
+		kind, key, _ := strings.Cut(mod, ".")
+		if !ok || (kind != "Proof" && kind != "Audit") || !slices.Contains(keys, key) || failed[key] != "" {
+			return nil
+		}
+		failed[key] = mod
+	}
+
+	result := map[string]string{}
+	jobs := lakeJob.FindAllStringIndex(log, -1)
+	for i, job := range jobs {
+		header := strings.Fields(log[job[0]:job[1]])
+		if header[0] != "✖" {
+			continue
+		}
+		if len(header) < 4 || header[2] != "Building" {
+			return nil
+		}
+		mod := header[3]
+		kind, key, _ := strings.Cut(mod, ".")
+		if failed[key] != mod || result[key] != "" {
+			return nil
+		}
+		end := len(log)
+		if i+1 < len(jobs) {
+			end = jobs[i+1][0]
+		}
+		block := log[job[1]:end]
+		path := filepath.ToSlash(modulePath("", mod, ".lean"))
+		if !strings.HasSuffix(block, "error: Lean exited with code 1\n") ||
+			!strings.Contains(block, "\nerror: "+path+":") && !strings.Contains(block, "\nerror: ./"+path+":") {
+			return nil
+		}
+		if kind == "Audit" {
+			// Link the independent audit error to the saved proof as well.
+			block = modulePath("", "Proof."+key, ".lean") + ": audit failed" + block
+		}
+		result[key] = block
+	}
+	if len(result) != len(failed) {
+		return nil
+	}
+	return result
+}
+
 // One query handles a whole up-to-date module. Bound cold-build concurrency
-// and retry unsuccessful batches one target at a time for precise diagnostics.
+// and retry targets without a definite outcome individually.
 func (l *lakeProject) buildPending() {
 	var keys []string
 	for k, input := range l.pending {
@@ -137,7 +202,13 @@ func (l *lakeProject) buildPending() {
 	}
 	slices.Sort(keys)
 	build := func(group []string, probe bool) bool {
-		if _, err := l.build("Audit", group, probe); err != nil {
+		out, err := l.build("Audit", group, probe)
+		if err != nil {
+			if !probe && lakeExitOne(err) {
+				for key, log := range batchFailures(out, group) {
+					guard.Ptr(l.pending[key]).batchFailure = log
+				}
+			}
 			return false
 		}
 		for _, k := range group {
@@ -156,22 +227,25 @@ func (l *lakeProject) buildPending() {
 
 func (l *lakeProject) verify(input *proofInput) {
 	key := input.a.key
-	l.stage(input)
 	keys := []string{key}
-	out, err := l.build("Audit", keys, false)
-	if err == nil {
-		return
+	out := input.batchFailure
+	if out == "" {
+		l.stage(input)
+		var err error
+		out, err = l.build("Audit", keys, false)
+		if err == nil {
+			return
+		}
+		if !lakeExitOne(err) {
+			fail(failure, token.Position{}, "lake build: %v\n%s", err, out)
+		}
 	}
-	// A broken translator, library or tool must never count as an unproved
-	// helper whose specification could be assumed.
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) || exit == nil || exit.ExitCode() != 1 {
-		fail(failure, token.Position{}, "lake build: %v\n%s", err, out)
-	}
+	// Even for a recognized failure, validate Generated independently.
+	// A broken translator, library or tool cannot be an assumed helper.
 	if log, genErr := l.build("Generated", keys, false); genErr != nil {
 		fail(failure, token.Position{}, "lake build Generated: %v\n%s", genErr, log)
 	}
-	fail(unproved, token.Position{}, "lean Proof or Audit: %v\n%s", err, out)
+	fail(unproved, token.Position{}, "lean Proof or Audit:\n%s", out)
 }
 
 // For a focused check, stage only reachable saved proofs. Preparation errors
