@@ -5,11 +5,13 @@ import (
 	_ "embed"
 	"errors"
 	"go/token"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -171,6 +173,7 @@ func (c *checker) cleanWorkspace() (string, func(string, int)) {
 type proofInput struct {
 	a            artifact
 	proof, user  string
+	modules      []leanModule // imported by the proof, see supports
 	ready        bool
 	batchFailure string
 }
@@ -205,7 +208,15 @@ func (c *checker) verifyInput(p *proofInput) {
 		}
 		write(modulePath(dir, generated, ".lean"), a.module())
 		write(filepath.Join(dir, "Proof.lean"), p.user)
+		for _, m := range a.definitions() {
+			write(modulePath(dir, m.name, ".lean"), m.text)
+			build(m.name, failure)
+		}
 		build(generated, failure)
+		for _, m := range p.modules {
+			write(modulePath(dir, m.name, ".lean"), m.text)
+			build(m.name, unproved)
+		}
 		if c.checkInProcess(dir) {
 			return
 		}
@@ -216,9 +227,21 @@ func (c *checker) verifyInput(p *proofInput) {
 	if d.status != 0 {
 		// Lake prefixes relative source names with one or more "./"
 		// components. Replace the whole location for clickable editor links.
-		pattern := strings.ReplaceAll(regexp.QuoteMeta(staged), "/", `[/\\]`)
-		location := regexp.MustCompile(`(?:\.[/\\])*` + pattern)
-		detail := location.ReplaceAllStringFunc(d.text, func(string) string { return p.proof })
+		detail := d.text
+		relocate := func(staged, path string) {
+			pattern := strings.ReplaceAll(regexp.QuoteMeta(staged), "/", `[/\\]`)
+			location := regexp.MustCompile(`(?m)(^|\s)(?:\.[/\\])*` + pattern)
+			detail = location.ReplaceAllStringFunc(detail, func(s string) string {
+				if s != "" && strings.ContainsRune(" \t\n", rune(s[0])) {
+					return s[:1] + path
+				}
+				return path
+			})
+		}
+		relocate(staged, p.proof)
+		for _, m := range p.modules {
+			relocate(filepath.ToSlash(modulePath("", m.name, ".lean")), m.path)
+		}
 		if c.automatic && d.status == unproved {
 			s := c.selected()
 			_, path := s.paths(name)
@@ -338,11 +361,13 @@ func (c *checker) prepare(name string) *proofInput {
 		return &proofInput{a: a, proof: "go_mem_auto (" + name + ")", user: c.search.proof(a.key)}
 	}
 	dir, proof := s.paths(name)
-	files := a.outputs()
-	for _, file := range files {
-		path := filepath.Join(dir, file.name)
+	files := s.definitionCopies(a)
+	for _, file := range a.outputs() {
+		files[filepath.Join(dir, file.name)] = file.data
+	}
+	for _, path := range slices.Sorted(maps.Keys(files)) {
 		data, err := os.ReadFile(path)
-		if err != nil || !bytes.Equal(data, []byte(file.data)) {
+		if err != nil || !bytes.Equal(data, []byte(files[path])) {
 			status := invalid
 			if len(c.visiting) > 1 {
 				status = unproved
@@ -354,5 +379,7 @@ func (c *checker) prepare(name string) *proofInput {
 	if err != nil {
 		fail(unproved, token.Position{}, "%s: %v", proof, err)
 	}
-	return &proofInput{a: a, proof: proof, user: string(user)}
+	p := &proofInput{a: a, proof: proof, user: string(user)}
+	p.modules = p.supports(s.root)
+	return p
 }

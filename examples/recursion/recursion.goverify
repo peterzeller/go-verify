@@ -1,0 +1,51 @@
+package recursion
+
+// A recursive call passes a shorter sequence or a smaller number.
+def sum(s seq[int]) int {
+    if len(s) == 0 { return 0 }
+    return s[0] + sum(s[1:])
+}
+
+def count(s seq[int], p func(int) bool) integer {
+    if len(s) == 0 { return 0 }
+    if p(s[0]) { return 1 + count(s[1:], p) }
+    return count(s[1:], p)
+}
+
+def upTo(n integer) integer {
+    if n <= 0 { return 0 }
+    return n + upTo(n - 1)
+}
+
+func Sum(xs []int) int {
+    borrows read(xs)
+    ensures result == sum(seq(xs))
+    loop 1 { invariant total == sum(seq(xs)[:completed]) }
+}
+
+func Count(xs []int, v int) int {
+    borrows read(xs)
+    ensures 0 <= result && result <= len(xs)
+    ensures integer(result) == count(seq(xs), func(x int) bool { return x == v })
+    loop 1 {
+        invariant 0 <= n && n <= completed
+        invariant integer(n) == count(seq(xs)[:completed], func(x int) bool { return x == v })
+    }
+}
+
+func CountBoth(xs, ys []int, v int) int {
+    borrows read(xs) && read(ys)
+    requires len(xs) < 1000 && len(ys) < 1000
+    ensures integer(result) == count(seq(xs) + seq(ys), func(x int) bool { return x == v })
+}
+
+func Triangle(n int) int {
+    requires 0 <= n && n <= 1000
+    ensures integer(result) == upTo(integer(n))
+    loop 1 {
+        invariant 0 <= i && i <= n
+        invariant 0 <= total && integer(total) <= 1000 * integer(i)
+        invariant integer(total) == upTo(integer(i))
+        decreases n - i
+    }
+}

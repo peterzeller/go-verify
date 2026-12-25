@@ -482,7 +482,9 @@ type specFile struct {
 	imports    externalScope
 	pkg        string
 	decls      map[string]*declaration
+	path       string
 	specKeys   map[string][]string // Go function to proof keys in declaration order
+	shared     *ir.DefinitionFile  // see definitionFile
 	invariants []*typeInvariant
 }
 
@@ -504,7 +506,9 @@ func parseSpec(path string) *specFile {
 	if err != nil {
 		fail(invalid, token.Position{}, "contract %s: %v", path, err)
 	}
-	return parseContracts(path, data)
+	sf := parseContracts(path, data)
+	sf.path = path
+	return sf
 }
 
 func parseContracts(path string, data []byte) *specFile {

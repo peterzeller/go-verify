@@ -64,6 +64,9 @@ func gvTry(req GVRequest, target any, names []string, written []int, clauses []g
 	defer func() {
 		if err := recover(); err != nil {
 			r.Detail = fmt.Sprint(err)
+			if err == any(gvTooDeep) {
+				r.Kind = "deep"
+			}
 			if r.Kind == "panic" {
 				r.Detail = gvPanicLocation(located, r.Detail)
 			}

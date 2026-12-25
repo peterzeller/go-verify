@@ -10,4 +10,4 @@ moreLeancArgs = ["-O0"]
 
 [[lean_lib]]
 name = "Checks"
-roots = ["Generated", "Proof", "Audit"]
+roots = ["Generated", "Lemmas", "Proof", "Audit"]

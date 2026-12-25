@@ -38,7 +38,7 @@ type translation struct {
 
 func (s *source) signature(b *binding) *ir.Contract {
 	d := b.d
-	p := &ir.Contract{Signature: b.sig, Method: b.method}
+	p := &ir.Contract{Signature: b.sig, Method: b.method, Definitions: s.definitionFile(b.spec)}
 	for param := range b.concrete.Params().Variables() {
 		p.InputNames = append(p.InputNames, param.Name())
 	}

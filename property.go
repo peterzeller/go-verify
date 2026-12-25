@@ -201,6 +201,8 @@ func (t *testRun) validate(r worker.GVReply) {
 		if r.Clause < 0 || r.Clause >= len(clauses) || clauses[r.Clause].Pre != (r.Kind == "unsafe-pre" || r.Kind == "discarded") {
 			fail(failure, token.Position{}, "invalid worker clause %d for %s", r.Clause, r.Kind)
 		}
+	case "deep":
+		fail(inconclusive, token.Position{}, "%s", r.Detail)
 	case "invalid", "ok", "mutation", "panic":
 		if r.Clause != -1 {
 			fail(failure, token.Position{}, "unexpected clause for %s", r.Kind)

@@ -62,7 +62,7 @@ func Read(xs []byte) int {
 `)
 	s := load(dir, "")
 	a := s.translate("Zero")
-	if strings.Count(a.module(), "def «def.ratio»") != 1 {
+	if strings.Count(definitionText(a), "def «def.ratio»") != 1 {
 		t.Fatal("expected one shared definition for ratio")
 	}
 	if testing.Short() {
@@ -88,8 +88,8 @@ func Read(xs []byte) int {
 
 // A number that a definition computes from one byte stays folded in the
 // conditions, if the definition is safe for every byte. Otherwise, and when a
-// claim depends on its body, the proof unfolds it. Sum and its callee state
-// `lower` separately, and the proof treats both as one definition.
+// claim depends on its body, the proof unfolds it. Sum and its callee use the
+// same constant for `lower`.
 func TestFoldedDefinitions(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Lean integration")
@@ -115,7 +115,7 @@ func Share(n byte) byte { requires n != 0 ensures result == share(n) }`
 	c := fixtureChecker(t, load(pointerFixture(t, body, spec), ""))
 	for _, tc := range []struct{ fn, claim string }{
 		{"Lower", "example := «def.lower».safe"},
-		{"Sum", "example : «def.lower» = «helper0.def.lower» := «def.lower».same\nexample := «def.small».safe"},
+		{"Sum", "example := «def.lower».safe\nexample := «def.small».safe"},
 		{"Share", "example (b : BitVec 8) (h : b ≠ 0) : GV.safe («def.share» b) := by simpa only [go_helpers, go_mem_norm_simp] using h"},
 	} {
 		t.Run(tc.fn, func(t *testing.T) {

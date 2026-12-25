@@ -11,20 +11,20 @@ import (
 // even allows a parameter called true. The printer renames such a parameter,
 // and checkNames makes sure that no name is missing here.
 var reserved = nameSet(`
-	Access And Arr BEq BitVec Bool Bytes Cmd Complement Contract Dict DictOf Eq Expr False Float Float32 GE GT GV
+	Access And Arr BEq BitVec Bool Bytes Cmd Complement Contract Dict DictOf Eq Expr False Float Float32 GE GT GV Generated
 	HAdd HAnd HAppend HDiv HMod HMul HOr HShiftLeft HShiftRight HSub HXor IO Iface Int LE LT List LoopResult Meets Mem
 	Membership Memory Multiset MultisetOf Nat Ne Neg Option Or Prod Program Prop Ref Runner Seq Set SetOf Slice String True
 	Type UInt32 UInt64 UInt8 Unit Vars World
 	appendCmd between both byteAt byteSlice byteString cells checkRegion decide default dictContents either
 	element elements eval every false finalWorld freshSlice indices initialWorld integers items lift1 lift2 loadAll loadField lookup
-	max maxWord members min minWord naturals none pure rangeLoop read seqAt seqSlice seqWith some subslice true word wordLimit world writes zeros`)
+	max maxWord members min minWord naturals none pure rangeLoop read seqAt seqSlice seqWith smaller some subslice true word wordLimit world writes zeros`)
 
 // Keywords, field labels and names that are only used where no parameter is
 // in scope.
 var unscoped = nameSet(`
-	B abbrev argNames args body by concrete def deps do else end example fun gives go_helpers go_mem_define helperNames if import in
+	B abbrev argNames args body by concrete def deps do else end example fun gives go_helpers go_mem_define go_mem_export go_mem_recursive go_mem_same helperNames if import in
 	instance keeps kernel let main match namespace noncomputable observe open out post pre program reads section spec structure
-	takes then theorem vars where with`)
+	takes termination_by then theorem vars where with`)
 
 func nameSet(names string) map[string]bool {
 	out := make(map[string]bool)

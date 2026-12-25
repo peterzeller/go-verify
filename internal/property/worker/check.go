@@ -42,6 +42,54 @@ type gvTrace struct {
 	detail    string
 	denied    bool // two permissions overlap
 	triggered []int
+	depth     int // of recursive definitions
+}
+
+// gvRecursive builds the function of a recursive definition. Its body calls
+// self for the function.
+func gvRecursive[F any](body func(self func() F) F) F {
+	var f F
+	f = body(func() F { return f })
+	return f
+}
+
+const (
+	gvMaxDepth = 100_000
+	gvTooDeep  = gvProblem("a recursive definition needs more than 100000 nested calls")
+)
+
+// gvCallSelf evaluates a recursive call. A stack overflow could not be
+// reported, so it limits the depth.
+func gvCallSelf[T any](t *gvTrace, call func() T) T {
+	t = gvRequireTrace(t)
+	if t.depth >= gvMaxDepth {
+		panic(gvTooDeep)
+	}
+	t.depth++
+	defer func() { t.depth-- }()
+	return call()
+}
+
+// gvSmaller returns the argument x of a recursive call. The definition is
+// undefined if x isn't smaller than the parameter.
+func gvSmaller[T any](x, param T) T {
+	if gvMeasure(x).Cmp(gvMeasure(param)) >= 0 {
+		panic(gvProblem("recursive call without a smaller argument"))
+	}
+	return x
+}
+
+// gvMeasure is a length, or a number with 0 for all negative ones.
+func gvMeasure(x any) *big.Int {
+	switch v := reflect.ValueOf(x); v.Kind() {
+	case reflect.Slice, reflect.String:
+		return big.NewInt(int64(v.Len()))
+	}
+	n := gvBig(x)
+	if n.Sign() < 0 {
+		return new(big.Int)
+	}
+	return n
 }
 
 func gvRequireTrace(t *gvTrace) *gvTrace {

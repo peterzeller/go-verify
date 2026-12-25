@@ -66,8 +66,8 @@ func TestTranslate(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s := load(fixture(t, test.name), "")
-			m := s.translate(test.fn).module()
-			if !strings.Contains(m, test.fragment) || s.translate(test.fn).module() != m {
+			m := definitionText(s.translate(test.fn))
+			if !strings.Contains(m, test.fragment) || definitionText(s.translate(test.fn)) != m {
 				t.Fatalf("unexpected or nondeterministic translation: %s", m)
 			}
 		})
@@ -210,7 +210,7 @@ func TestAdditionalPredicates(t *testing.T) {
 	file := filepath.Join(path, "example.goverify")
 	edit(t, file, "func First", "def positive(v int) bool { return 0 < v }\nfunc First")
 	edit(t, file, "requires len(xs) > 0", "requires len(xs) > 0 && all(xs, positive)")
-	m := load(path, "").translate("First").module()
+	m := definitionText(load(path, "").translate("First"))
 	if !strings.Contains(m, "(elements") || !strings.Contains(m, "«def.positive»") {
 		t.Fatalf("missing higher order syntax: %s", m)
 	}

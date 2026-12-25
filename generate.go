@@ -9,6 +9,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/lean"
@@ -31,6 +32,15 @@ func (s *source) paths(name string) (string, string) {
 }
 
 func (a artifact) module() string { return lean.MemModule(a.program) }
+
+// definitions lists the modules of contract files that the program imports.
+func (a artifact) definitions() []leanModule {
+	var out []leanModule
+	for _, file := range lean.Imports(a.program) {
+		out = append(out, leanModule{name: file.Module, text: lean.DefinitionModule(file)})
+	}
+	return out
+}
 
 // Keep source identity and trust decisions outside Lean. Rebuild locations
 // from the parsed sources for diagnostics, so moving a line cannot stale a
@@ -60,6 +70,18 @@ func (a artifact) manifest() string {
 	data, err := json.MarshalIndent(in, "", "  ")
 	must(err)
 	return string(data) + "\n"
+}
+
+// definitionCopies maps the shared definitions of the program to files next
+// to its generated module. A check compares them to find stale output. No
+// function has a directory with a hyphen.
+func (s *source) definitionCopies(a artifact) map[string]string {
+	out := map[string]string{}
+	for _, m := range a.definitions() {
+		dir := filepath.Join(s.outputDir(), ".goverify")
+		out[filepath.Join(dir, "shared-definitions", modulePath("", strings.TrimPrefix(m.name, "Generated."), ".lean"))] = m.text
+	}
+	return out
 }
 
 type outputFile struct{ name, data string }
@@ -137,6 +159,9 @@ func (s *source) writeGenerated(a artifact) bool {
 	dir, proof := s.paths(guard.Ptr(a.binding).name)
 	for _, file := range a.outputs() {
 		writeChanged(filepath.Join(dir, file.name), file.data)
+	}
+	for path, text := range s.definitionCopies(a) {
+		writeChanged(path, text)
 	}
 	s.generateEditor(a)
 	// Older versions installed the library in each function directory.

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/lean"
 )
 
@@ -33,7 +34,9 @@ func fixtureChecker(t *testing.T, src *source) *checker {
 }
 
 func (c *checker) prove(a artifact, proof string, user []byte) {
-	c.verifyInput(&proofInput{a: a, proof: proof, user: string(user)})
+	p := &proofInput{a: a, proof: proof, user: string(user)}
+	p.modules = p.supports(guard.Ptr(c.src).root)
+	c.verifyInput(p)
 }
 
 func (c *checker) proveAutomatic(a artifact) {

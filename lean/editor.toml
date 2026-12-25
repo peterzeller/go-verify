@@ -14,3 +14,9 @@ name = "Memory"
 [[lean_lib]]
 name = "Generated"
 globs = ["Generated.+"]
+
+# Your own lemmas in proofs/Lemmas/, for `import Lemmas.Name` in a proof.
+[[lean_lib]]
+name = "Lemmas"
+srcDir = "../../proofs"
+globs = ["Lemmas.+"]
