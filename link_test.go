@@ -39,7 +39,7 @@ func Id(x int) int { return other.Id(x) }
 	}
 	// Reuse the same Lake cache across all edits to exercise invalidation.
 	t.Setenv("GOVERIFY_CACHE", t.TempDir())
-	containsAll(t, projectOutput(t, verified, args("check")...), "VERIFIED example.org/app.Id")
+	containsAll(t, projectOutput(t, verified, args("check")...), "verified=1")
 	write(proof, original+"\n#check noSuchTheorem\n")
 	containsAll(t, projectOutput(t, unproved, args("check")...), "dependency linked "+pkg+".Id", "noSuchTheorem")
 	write(proof, original)

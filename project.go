@@ -86,7 +86,9 @@ func (v *invocation) project(path string, recursive bool, override string) int {
 	if v.safety {
 		scope = "all declarations with explicit or implicit safety contracts"
 	}
-	fmt.Printf("Project %s (%s, active non-test files, Go int = %d bits)\n", v.command, scope, ir.WordBits)
+	if v.detailed() {
+		fmt.Printf("Project %s (%s, active non-test files, Go int = %d bits)\n", v.command, scope, ir.WordBits)
+	}
 	// Stage all proof inputs before invoking Lake so an unchanged multi-package
 	// project needs just one build. Report outcomes in package/source order.
 	var staged []*source
@@ -95,9 +97,6 @@ func (v *invocation) project(path string, recursive bool, override string) int {
 		path := pkg.PkgPath
 		d := diagnose(func() {
 			s := packageSource(pkg, override)
-			if v.command == "generate" {
-				s.generated = make(generation)
-			}
 			v.links.attach(s, v.links.dir)
 			if override != "" {
 				rel, err := filepath.Rel(root, s.path)
@@ -106,7 +105,7 @@ func (v *invocation) project(path string, recursive bool, override string) int {
 			}
 			v.selectPackage(s)
 			s.validateSpecs()
-			s.showInvariants()
+			v.typeInvariants += s.showInvariants(v.detailed() || v.command == "generate")
 			if v.lake != nil {
 				v.stagePackage()
 				staged = append(staged, s)
@@ -194,7 +193,9 @@ func (v *invocation) visitPackage(totals *coverage) {
 	v.eachDeclaration(func(fn *ast.FuncDecl, keys []string) {
 		label := s.displayName(fn)
 		if len(keys) == 0 {
-			fmt.Println("UNSPECIFIED", label)
+			if v.detailed() {
+				fmt.Println("UNSPECIFIED", label)
+			}
 			totals.unspecified++
 			return
 		}
@@ -234,7 +235,15 @@ func (v *invocation) target(fn *ast.FuncDecl, label, name string) int {
 		fmt.Println(statusName(d.status), label, d.text)
 		return d.status
 	}
-	fmt.Println(v.status(code), label)
+	if !v.detailed() && code == verified {
+		return code
+	}
+	if v.command == "generate" && code == verified {
+		_, proof := s.paths(name)
+		fmt.Printf("%s %s (%s)\n", v.status(code), proof, label)
+	} else {
+		fmt.Println(v.status(code), label)
+	}
 	if v.command != "test" {
 		s.showContract(s.bind(name), open)
 	}
@@ -260,7 +269,42 @@ func (v *invocation) status(code int) string {
 
 // Failure priority is independent of traversal order and numeric exit codes.
 func (v *invocation) summary(t coverage) int {
-	if (v.command == "prove" || v.command == "check") && t.counts[verified]+t.counts[conditional] > 0 {
+	if !v.conciseGeneration() {
+		v.showSummary(t)
+	}
+	for _, code := range []int{failure, invalid, unsupported, unproved, inconclusive, conditional} {
+		if guard.At(t.counts[:], code)+guard.At(t.errors[:], code) != 0 {
+			return code
+		}
+	}
+	if t.selected == 0 {
+		fmt.Println("INVALID INPUT no functions selected")
+		return invalid
+	}
+	if v.conciseGeneration() {
+		v.reportProofFolders()
+	}
+	return verified
+}
+
+func (v *invocation) conciseGeneration() bool {
+	return v.command == "generate" && !v.verbose
+}
+
+func (v *invocation) detailed() bool {
+	return v.command == "test" || v.verbose
+}
+
+func (v *invocation) reportProofFolders() {
+	for _, dir := range slices.Sorted(maps.Keys(v.proofFolders)) {
+		fmt.Printf("Generated proofs in %s\n", dir)
+	}
+}
+
+func (v *invocation) showSummary(t coverage) {
+	proofCommand := v.command == "prove" || v.command == "check"
+	proofResult := proofCommand && t.counts[verified]+t.counts[conditional] > 0
+	if proofResult && v.verbose {
 		v.reportTrust()
 	}
 	fmt.Printf("Summary: packages=%d package-errors=%d declarations=%d selected=%d unspecified=%d",
@@ -276,15 +320,18 @@ func (v *invocation) summary(t coverage) int {
 			fmt.Printf(" verified-functions=%d", t.fullyVerified)
 		}
 	}
-	fmt.Println()
-	for _, code := range []int{failure, invalid, unsupported, unproved, inconclusive, conditional} {
-		if guard.At(t.counts[:], code)+guard.At(t.errors[:], code) != 0 {
-			return code
+	if proofCommand && !v.verbose && v.typeInvariants > 0 {
+		fmt.Printf(" unenforced-type-invariants=%d", v.typeInvariants)
+	}
+	if proofResult && !v.verbose {
+		fmt.Print(" (trusted: Go/.goverify translation and model fidelity")
+		for _, l := range v.projects {
+			if l != nil {
+				fmt.Print(", private Lake cache")
+				break
+			}
 		}
+		fmt.Print(")")
 	}
-	if t.selected == 0 {
-		fmt.Println("INVALID INPUT no functions selected")
-		return invalid
-	}
-	return verified
+	fmt.Println()
 }

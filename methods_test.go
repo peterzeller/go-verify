@@ -31,7 +31,7 @@ func TestMethodIdentity(t *testing.T) {
 		t.Fatal("value method via pointer must check the implicit dereference")
 	}
 	expect(t, invalid, "missing function", func() { s.translate("Current") })
-	log := projectOutput(t, verified, "generate", dir)
+	log := projectOutput(t, verified, "generate", "--verbose", dir)
 	containsAll(t, log, "generated=5", "(Cursor).Current", "(*Table).Current")
 	methods := []string{"Cursor.Current", "Cursor.Take", "Cursor.Count", "Table.Current", "Bookmark.Current"}
 	for _, name := range methods {
@@ -135,7 +135,7 @@ func Zero() State {
     ensures result.Tokens == nil && result.Table == nil && result.Position == nil
 }`)
 	projectOutput(t, verified, "generate", dir)
-	log := projectOutput(t, verified, "check", dir)
+	log := projectOutput(t, verified, "check", "--verbose", dir)
 	containsAll(t, log, "verified=7", "Borrows write(c) && read(c.Tokens)")
 }
 

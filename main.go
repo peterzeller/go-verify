@@ -83,6 +83,10 @@ func run(args []string) int {
 		return invalid
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	var verbose bool
+	if args[0] != "test" {
+		flags.BoolVar(&verbose, "verbose", false, "print per-function results, generated files and contract details")
+	}
 	name := flags.String("func", "", "Go function or Type.Method")
 	spec := flags.String("spec", "", "select a named contract")
 	all := flags.Bool("all-specs", false, "check every written contract, including named variants")
@@ -163,8 +167,9 @@ func run(args []string) int {
 	if (links.dir != "" && (recursive || *override != "")) || (links.dir == "" && len(links.paths) > 0) {
 		fail(invalid, token.Position{}, "--link requires --workspace, which selects one package without --spec-dir")
 	}
-	v := invocation{spec: *spec, links: links, command: args[0], safety: safety, test: test}
+	v := invocation{spec: *spec, links: links, command: args[0], safety: safety, test: test, verbose: verbose}
 	v.automatic = v.command == "prove"
+	v.quiet = !verbose
 	v.nativeTactics = nativeTactics
 	v.search = search
 	if (v.command == "check" || v.automatic) && !noCache && os.Getenv("GOVERIFY_CACHE") != "off" {
@@ -173,7 +178,7 @@ func run(args []string) int {
 		fail(invalid, token.Position{}, "--native-tactics requires the Lake cache (remove --no-cache and unset GOVERIFY_CACHE=off)")
 	}
 	defer v.close()
-	if v.automatic {
+	if v.automatic && v.verbose {
 		fmt.Println("Automatic proof with go_mem_auto. Existing proof files are preserved and skipped.")
 	}
 	if *name == "" || *all {
@@ -190,7 +195,7 @@ func run(args []string) int {
 	if safety {
 		src.validateSpecs()
 	}
-	src.showInvariants()
+	v.typeInvariants += src.showInvariants(v.detailed() || v.command == "generate")
 	*name = specKey(src.canonical(*name), *spec)
 	if safety {
 		if fn := src.functions[*name]; fn != nil {
@@ -202,11 +207,24 @@ func run(args []string) int {
 	}
 	code, open := v.execute(*name)
 	if v.command == "prove" || v.command == "check" {
-		fmt.Printf("%s %s.%s (Go int = %d bits)\n", statusName(code), src.pkg.Name(), *name, ir.WordBits)
-		src.showContract(src.bind(*name), open)
-		v.reportTrust()
+		if code == verified && !v.verbose {
+			totals := coverage{packages: 1, selected: 1, specifications: 1, fullyVerified: 1}
+			totals.counts.count(code)
+			v.showSummary(totals)
+		} else {
+			fmt.Printf("%s %s.%s (Go int = %d bits)\n", statusName(code), src.pkg.Name(), *name, ir.WordBits)
+			src.showContract(src.bind(*name), open)
+			if v.typeInvariants > 0 && !v.verbose {
+				fmt.Printf("Type invariants not yet enforced or assumed: %d (use --verbose to list them)\n", v.typeInvariants)
+			}
+			v.reportTrust()
+		}
 	} else if v.command == "generate" {
-		src.showContract(src.bind(*name), nil)
+		if v.verbose {
+			src.showContract(src.bind(*name), nil)
+		} else {
+			v.reportProofFolders()
+		}
 	}
 	return code
 }
@@ -214,11 +232,14 @@ func run(args []string) int {
 const trust = "Lean checked total correctness of the model. Trusted: Go and .goverify translation and model fidelity."
 
 type invocation struct {
-	spec, filter string
-	links        linkOptions
-	command      string
-	safety       bool
-	test         testOptions
+	spec, filter   string
+	links          linkOptions
+	command        string
+	verbose        bool
+	proofFolders   map[string]bool
+	typeInvariants int
+	safety         bool
+	test           testOptions
 	checker
 	projects  map[string]*lakeProject
 	runnerDir string
@@ -253,6 +274,12 @@ func (v *invocation) close() {
 func (v *invocation) selectPackage(s *source) {
 	s = guard.Ptr(s)
 	s.safety = v.safety
+	if v.command == "generate" {
+		if v.proofFolders == nil {
+			v.proofFolders = make(map[string]bool)
+		}
+		s.generated = &generation{artifacts: make(map[target]artifact), folders: v.proofFolders, verbose: v.verbose}
+	}
 	v.src = s
 	if projects := v.projects; projects != nil {
 		l, seen := projects[s.root]

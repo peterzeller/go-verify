@@ -74,16 +74,27 @@ func (a artifact) outputs() []outputFile {
 // A project may reach the same contract from several roots. Reuse its
 // generated files only within the current package traversal. Walk the
 // dependencies on every path so a failed child still blocks each caller.
-type generation map[target]artifact
+type generation struct {
+	artifacts map[target]artifact
+	folders   map[string]bool
+	verbose   bool
+}
 
-func (g generation) emit(t target) artifact {
-	if a, ok := g[t]; ok {
-		return a
+func (g *generation) emit(t target) artifact {
+	if g != nil {
+		if a, ok := g.artifacts[t]; ok {
+			return a
+		}
 	}
 	a := t.src.translate(t.name)
-	t.src.generateFiles(a)
+	if g == nil || g.verbose {
+		t.src.generateFiles(a)
+	} else {
+		t.src.writeGenerated(a)
+	}
 	if g != nil {
-		g[t] = a
+		g.artifacts[t] = a
+		g.folders[filepath.Join(t.src.outputDir(), "proofs")] = true
 	}
 	return a
 }
@@ -105,12 +116,24 @@ func (s *source) generate(name string) {
 			queue = append(queue, t.src.dependencies(child, false)...)
 		}
 	}
-	for _, site := range a.sites {
-		fmt.Println(" ", site)
+	if s.generated == nil || s.generated.verbose {
+		for _, site := range a.sites {
+			fmt.Println(" ", site)
+		}
 	}
 }
 
 func (s *source) generateFiles(a artifact) {
+	created := s.writeGenerated(a)
+	dir, proof := s.paths(guard.Ptr(a.binding).name)
+	action := "Preserved"
+	if created {
+		action = "Created"
+	}
+	fmt.Printf("Generated %s\n%s proof %s (import Generated.%s)\n", filepath.Join(dir, "Generated.lean"), action, proof, a.key)
+}
+
+func (s *source) writeGenerated(a artifact) bool {
 	dir, proof := s.paths(guard.Ptr(a.binding).name)
 	for _, file := range a.outputs() {
 		writeChanged(filepath.Join(dir, file.name), file.data)
@@ -124,11 +147,7 @@ func (s *source) generateFiles(a artifact) {
 			must(err)
 		}
 	}
-	action := "Preserved"
-	if createOnce(proof, proofTemplate(a.key)) {
-		action = "Created"
-	}
-	fmt.Printf("Generated %s\n%s proof %s (import Generated.%s)\n", filepath.Join(dir, "Generated.lean"), action, proof, a.key)
+	return createOnce(proof, proofTemplate(a.key))
 }
 
 func writeChanged(path, data string) {

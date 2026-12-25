@@ -12,7 +12,11 @@ go build -o go-verify .
 
 `prove` checks the built-in automatic proof independently of the saved proof. For CI with saved proofs, use `generate` followed by `check`. The two paths apply the same Lean theorem audit. Both `generate` and `prove` refresh disposable files and create any missing proof templates under each package. They preserve existing proofs, including unfinished ones. Only run `check` and `test` on trusted projects. Lean elaboration can execute code and the property tester runs actual Go code, including initialization.
 
-In this repository the recursive example run includes [PrefixLength](../examples/external), whose proof depends on `strings.HasPrefix`. Adding the root package also includes the [scanner loop](external.md#the-parsers-scanner-loop). A successful check of either proof reports `CONDITIONAL` and returns 2 unless another failure takes priority. `generate` reports generated files separately.
+In this repository the recursive example run includes [PrefixLength](../examples/external), whose proof depends on `strings.HasPrefix`. Adding the root package also includes the [scanner loop](external.md#the-parsers-scanner-loop). A successful check of either proof reports `CONDITIONAL` and returns 2 unless another failure takes priority.
+
+On success, `generate` prints one message with the absolute path of each package's `proofs` folder. This also includes folders for linked helpers. Type invariants are listed too, because they are not enforced yet. Use `generate --verbose` to see individual files, contract details and coverage counts. Errors and unsupported targets remain visible in the default output.
+
+Successful `check` and `prove` runs print only a `Summary:` line with verification counts and the trust disclosure. This also applies to `--func`. Add `--verbose` to see each function's result, contract clauses and generated files. Conditional results, unsupported targets and failures retain their diagnostics. Type invariants that are not enforced are counted as `unenforced-type-invariants` in the concise summary; use `--verbose` to inspect their declarations.
 
 ## Selecting specifications
 
@@ -220,13 +224,13 @@ Write a contract with `borrows read(xs)`. Lean then proves `FirstOrZero`, becaus
 
 ## Reading the report
 
-Each function gets a package-qualified name. For example, a recursive run distinguishes `examples/indexed.Min` and `examples/ranged.Min` even though the packages have the same Go package name. Successful proofs list requirements and borrowed permissions. Implicit targets are labeled `[implicit safety]`.
+Verbose reports give each function a package-qualified name. For example, a recursive run distinguishes `examples/indexed.Min` and `examples/ranged.Min` even though the packages have the same Go package name. With `generate --verbose`, each `GENERATED` line gives the saved proof's file path, followed by the function name in parentheses. With `check --verbose` or `prove --verbose`, successful proofs list requirements and borrowed permissions. Implicit targets are labeled `[implicit safety]`.
 
 ```text
 Summary: packages=2 package-errors=0 declarations=5 selected=2 unspecified=3 verified=2
 ```
 
-In this example two contracts passed and three declarations still lack contracts. Generation reports `GENERATED`. Sampling reports `TESTED`, `COUNTEREXAMPLE` or `INCONCLUSIVE`. Neither counts as a proof. Failed proof search can indicate a bug, a weak invariant or a need for a manual Lean argument.
+In this example two contracts passed and three declarations still lack contracts. Verbose generation reports `GENERATED`. Sampling reports `TESTED`, `COUNTEREXAMPLE` or `INCONCLUSIVE`. Neither counts as a proof. Failed proof search can indicate a bug, a weak invariant or a need for a manual Lean argument.
 
 The command continues after a failed target. A package that cannot be loaded or whose specification files cannot be matched is reported separately under `package-errors`. Its functions are excluded from the declaration count, and the command fails. An empty selection also fails. With mixed outcomes, exit priority is tool failure (5), invalid input (4), unsupported (3), unproved or a counterexample (1), inconclusive (6), conditional (2), then success (0).
 

@@ -13,7 +13,7 @@ import (
 )
 
 type source struct {
-	generated            generation
+	generated            *generation
 	workspace            *linkOptions
 	targets              map[string]target
 	pkg                  *types.Package

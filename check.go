@@ -72,6 +72,7 @@ var compiledDriver = sync.OnceValue(func() []byte {
 type checker struct {
 	src           *source
 	automatic     bool
+	quiet         bool
 	search        searchOptions
 	nativeTactics bool
 	tmp           string
@@ -329,7 +330,11 @@ func (c *checker) prepare(name string) *proofInput {
 	s := c.selected()
 	a := s.translate(name)
 	if c.automatic {
-		s.generateFiles(a)
+		if c.quiet {
+			s.writeGenerated(a)
+		} else {
+			s.generateFiles(a)
+		}
 		return &proofInput{a: a, proof: "go_mem_auto (" + name + ")", user: c.search.proof(a.key)}
 	}
 	dir, proof := s.paths(name)

@@ -74,7 +74,22 @@ func TestSingleFunctionReportsTypeInvariants(t *testing.T) {
 		if testing.Short() && command != "generate" {
 			continue
 		}
-		log := projectOutput(t, verified, command, "--func", "Set", dir)
+		log := projectOutput(t, verified, command, "--verbose", "--func", "Set", dir)
 		containsAll(t, log, "Invariant example.org/invariants.Box Value >= 0 (type-checked, not yet enforced or assumed)")
+		if command != "generate" {
+			log = projectOutput(t, verified, command, "--func", "Set", dir)
+			containsAll(t, log, "Summary:", "verified=1", "unenforced-type-invariants=1")
+			if strings.Count(log, "\n") != 1 {
+				t.Fatal("expected only the summary", log)
+			}
+		}
 	}
+	if testing.Short() {
+		return
+	}
+	// A conditional result keeps its details and must disclose them as well.
+	write(filepath.Join(dir, "fail.go"), "package example\nimport \"errors\"\nvar ErrBox = errors.New(\"box\")\nfunc Fail() error { return ErrBox }")
+	write(filepath.Join(dir, "fail.goverify"), "package example\nfunc Fail() error { assumes ErrBox ensures result != nil }")
+	log := projectOutput(t, conditional, "prove", "--func", "Fail", dir)
+	containsAll(t, log, "CONDITIONAL", "Assumes ErrBox", "Type invariants not yet enforced or assumed: 1")
 }
