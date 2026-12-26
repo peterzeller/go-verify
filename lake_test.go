@@ -33,7 +33,11 @@ func fixtureChecker(t *testing.T, src *source) *checker {
 }
 
 func (c *checker) prove(a artifact, proof string, user []byte) {
-	c.verifyInput(&proofInput{a: a, proof: proof, user: string(user)})
+	p := &proofInput{a: a, proof: proof, user: string(user)}
+	if c.src != nil {
+		p.modules = p.supports(c.src.root)
+	}
+	c.verifyInput(p)
 }
 
 func (c *checker) proveAutomatic(a artifact) {

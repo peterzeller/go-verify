@@ -93,7 +93,7 @@ Repeat the same workspace and link options for each command.
 
 The generator creates missing `lakefile.toml` and `lean-toolchain` files once. It leaves existing configuration and proofs intact, including a project using `lakefile.lean`. You can commit the root configuration. Ignore `.goverify/` directories. They contain generated translations and, with the [default editor configuration](../lean/editor.toml), Lake build products and the manifest. No user proofs belong there.
 
-All packages in the Go module share `.goverify/lean/GoVerify.lean` and `.goverify/lean/Memory.lean`. Per-function directories contain only `Generated.lean` and `manifest.json`; regeneration removes the library copies written by older versions. The root Lake project exposes every generated module through `Generated.+`, including functions in subpackages and methods. Run generation after a fresh checkout before opening the proofs.
+All packages in the Go module share `.goverify/lean/GoVerify.lean` and `.goverify/lean/Memory.lean`. `.goverify/shared-definitions/` in a package has the [definitions](goverify.md#definitions) of its contract files. Per-function directories contain only `Generated.lean` and `manifest.json`; regeneration removes the library copies written by older versions. The root Lake project exposes every generated module through `Generated.+`, including functions in subpackages and methods. Run generation after a fresh checkout before opening the proofs.
 
 For a custom Lake project, expose the `Generated` library from `.goverify/lean` and make `GoVerify` and `Memory` available. With the default package source directory, these entries work in `lakefile.toml`. Omit entries for libraries that already exist. Library source directories are relative to the package source directory. Use the Lean version in [lean-toolchain](../lean-toolchain).
 
@@ -110,13 +110,20 @@ srcDir = ".goverify/lean"
 name = "Generated"
 srcDir = ".goverify/lean"
 globs = ["Generated.+"]
+
+[[lean_lib]]
+name = "Lemmas"
+srcDir = "proofs"
+globs = ["Lemmas.+"]
 ```
+
+The last entry is for [lemma files](goverify.md#shared-lemmas) in `proofs/Lemmas/`. If a `lakefile.toml` from an older version lacks it, `generate` prints the lines to add.
 
 Each saved proof imports its own generated module. Package directories become components of the name. For example, `examples/indexed/proofs/Min.lean` imports `Generated.examples.indexed.Min`. Special characters, including the dot in a method name, use hexadecimal escapes. Generation reports the exact import and records it as `LeanModule` in the function manifest. To migrate an old proof, replace its initial `import Generated` with that import. The CLI can still check the original template header in a fresh directory. Migration enables shared editor support and incremental checking.
 
 ## Incremental checks
 
-The ordinary `check` and `prove` commands manage their own Lake builds. You do not need to run Lake yourself. Go redoes package loading, translation and helper resolution each time. It checks generated inputs against the current source for `check`. For a focused `check --func`, the verifier batches the saved proof and reachable helper proofs. It checks each dependency’s status before reporting success. Lake tracks the program, proof, audit and their imports. A changed proof invalidates its audit. A change to the shared Lean library can invalidate every proof. A failed build never authorizes reuse of an old successful result.
+The ordinary `check` and `prove` commands manage their own Lake builds. You do not need to run Lake yourself. Go redoes package loading, translation and helper resolution each time. It checks generated inputs against the current source for `check`. For a focused `check --func`, the verifier batches the saved proof and reachable helper proofs. It checks each dependency’s status before reporting success. Lake tracks the program, proof, audit and their imports. A changed proof or [lemma file](goverify.md#shared-lemmas) invalidates the audits that depend on it. A change to the shared Lean library can invalidate every proof. A failed build never authorizes reuse of an old successful result.
 
 The verifier uses the OS user cache by default. You can set `GOVERIFY_CACHE` to an absolute private cache base or `off`. Keep the cache trusted. Concurrent checks of the same checkout and tactic mode serialize access. The verifier neither executes the editor's Lake configuration nor reads its compiled files.
 

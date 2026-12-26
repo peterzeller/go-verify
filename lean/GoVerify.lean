@@ -534,6 +534,19 @@ def seqSlice (l : List α) (lo hi : Int) : Expr (List α) :=
 def seqWith (l : List α) (i : Int) (x : α) : Expr (List α) :=
   .guard (0 ≤ i ∧ i.toNat < l.length) (l.set i.toNat x)
 
+-- A recursive definition calls itself through `smaller`, with its measure at
+-- the call and on entry. Where the measure doesn't decrease, the definition
+-- is undefined, so nothing can be concluded from its value.
+def smaller (a b : Nat) (zero : α) (k : a < b → Expr α) : Expr α :=
+  if h : a < b then k h else .guard False zero
+theorem smaller_pos (h : a < b) (zero : α) (k : a < b → Expr α) : smaller a b zero k = k h := dif_pos h
+theorem smaller_safe (a b : Nat) (zero : α) (k : a < b → Expr α) :
+    safe (smaller a b zero k) ↔ ∃ h, safe (k h) := by
+  unfold smaller
+  split <;> rename_i h
+  · exact ⟨fun s => ⟨h, s⟩, fun ⟨_, s⟩ => s⟩
+  · exact ⟨False.elim, fun ⟨h', _⟩ => absurd h' h⟩
+
 def maxWord (x y : BitVec n) := if x.toInt < y.toInt then y else x
 def minWord (x y : BitVec n) := if y.toInt < x.toInt then y else x
 
@@ -877,6 +890,11 @@ initialize GV.Mem.lostValues : IO.Ref (Std.HashSet UInt64 × Bool) ← IO.mkRef 
 -- on every call. Registered here because a simp set must come from an
 -- imported module.
 register_simp_attr go_mem_words_simp
+
+-- Lemmas for conditions that mention a recursive definition, which carry the
+-- label. Tag your own with `@[go_mem_lemmas]` to let `go_mem_auto` use them.
+register_simp_attr go_mem_lemmas
+register_label_attr go_mem_recursion
 
 -- The expression layer `go_mem_vcs` evaluates in each fact and condition.
 register_simp_attr go_mem_norm_simp

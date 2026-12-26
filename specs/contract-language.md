@@ -1,6 +1,6 @@
 # A smaller contract language
 
-> **Status: approved in December 2026.** [Stages 1 to 3](#stages-) are implemented, except that definitions can't recurse yet. [The reference](../docs/goverify.md) describes what works today. Choices marked ✔ were made by the user, who also agreed to the recommendations in [the last section](#agreed-recommendations).
+> **Status: approved in December 2026.** [Stages 1 to 3](#stages-) are implemented, and so is recursion over sequences and integers from stage 5. [The reference](../docs/goverify.md) describes what works today. Choices marked ✔ were made by the user, who also agreed to the recommendations in [the last section](#agreed-recommendations).
 
 A contract should say three things: what a function may touch, what must hold before it runs, and what holds afterwards. Today that takes about thirty constructs, many of which work only in certain places. This design uses four ideas that combine freely.
 
@@ -156,7 +156,6 @@ def all(xs []int, P func(int) bool) bool {
 }
 
 def count(s seq[int], P func(int) bool) integer {
-    decreases len(s)
     if len(s) == 0 { return 0 }
     if P(s[0]) { return 1 + count(s[1:], P) }
     return count(s[1:], P)
@@ -164,7 +163,7 @@ def count(s seq[int], P func(int) bool) integer {
 ```
 
 - Parameters and results can have any type, including functions and contents types.
-- A definition may call itself if `decreases` gets smaller. Lean checks this.
+- A definition may call itself if one parameter gets smaller in every call. ✔ The verifier finds the parameter, and Lean checks each call. `decreases` can be added later for recursion where that isn't enough.
 - A definition that contains permissions has the result type `assertion`. It may also be recursive, as shown [below](#recursive-structures).
 
 ## Permissions
@@ -361,22 +360,15 @@ A loop needs an `invariant`. At an `if` it is optional and useful when the two b
 
 Named contracts (`func F(…) spec strong`) and `uses F.strong` stay as they are.
 
-There is one new form. A `lemma` states a fact about definitions that automation can't find by itself, usually because it needs induction. It has a Lean proof file like a function, and later proofs use it automatically.
-
-```text
-lemma countSplit(a, b seq[int], P func(int) bool) {
-    ensures count(a + b, P) == count(a, P) + count(b, P)
-}
-```
+✔ An earlier version of this plan had a `lemma` form for facts that need induction. Lean already has lemmas, so contracts don't need them. All proofs share the definitions of a contract file, and [Lean files of the user](../docs/goverify.md#shared-lemmas) can state lemmas about them for several proofs.
 
 ## Grammar
 
 ```text
-file       = { import | def | func | extern | lemma }
+file       = { import | def | func | extern }
 def        = "def" name params type "{" [ decreases ] body "}"
 func       = "func" [ receiver ] name params results [ "spec" name ] "{" { clause } "}"
 extern     = "extern" ( func | "type" name "{" { field } "}" )
-lemma      = "lemma" name params "{" { clause } "}"
 
 clause     = ( "requires" | "ensures" | "borrows" ) expr
            | decreases
@@ -454,7 +446,7 @@ The core is part of [Memory.lean](../lean/Memory.lean). Lean accepts it with onl
 | `call_frame`, `call_gains` | What a caller knows after a call follows from the shares that it lent and got back. |
 | the examples | `Swap`, `idOrNew` and a caller, an `if` followed by a loop, and a program that writes after giving its permission away, which Lean proves isn't correct. |
 
-Recursive structures belong to stage 5. An [earlier prototype](https://github.com/peterzeller/go-verify/blob/6e934b2/specs/contract-language.lean) shows on a simpler core that a recursive list survives writes elsewhere (`list_frame`) and can be extended (`list_push`). Recursive functions and `decreases list(n)` haven't been tried.
+Recursive structures belong to stage 5. An [earlier prototype](https://github.com/peterzeller/go-verify/blob/6e934b2/specs/contract-language.lean) shows on a simpler core that a recursive list survives writes elsewhere (`list_frame`) and can be extended (`list_push`). `decreases list(n)` hasn't been tried.
 
 ## Proofs
 
@@ -466,7 +458,7 @@ The proof still visits every path, so its time doubles with each `if`. An `invar
 
 1. A directed step turns the program into named conditions, as `go_mem_vcs` does now.
 2. A permission step works out what to lend at each call. It is the only part that needs its own search.
-3. `grind` closes the rest, using lemmas registered with an attribute. Library lemmas and user `lemma`s are registered the same way.
+3. `grind` closes the rest, using lemmas registered with an attribute. Library lemmas and the user's lemma files are registered the same way.
 
 `grind` isn't a complete replacement: it also failed on a goal about a single slice write that `go_mem_auto` missed too. A special tactic can stay where it is clearly faster, but not as the only way to prove something.
 
@@ -481,8 +473,8 @@ Each stage is one pull request that changes the language and converts every cont
 | **1** ✓ | Small repairs | `implies` to the right, `integer`, shared code after an `if` | Done |
 | **2** ✓ | One expression language | `def`, quantifiers, `in`, `..`, contents types with their operators, the rule for state | Done |
 | **3** ✓ | Counted permissions | `read` and `write` in formulas, the new core with [local variables](#local-variables) and sequencing | Done |
-| **4** | Bodies and trust | `at`, `requires false`, automatic `CONDITIONAL`, `lemma` | Low |
-| **5** | Recursion | Recursive functions and structures | Termination over heap structures isn't prototyped |
+| **4** | Bodies and trust | `at`, `requires false`, automatic `CONDITIONAL` | Low |
+| **5** | Recursion | Recursive functions (done for sequences and integers) and structures | Termination over heap structures isn't prototyped |
 
 The new solver setup starts in stage 1 and grows with each stage.
 

@@ -25,7 +25,8 @@ type logic struct {
 	entry   map[string]ir.Value // parameters inside old, nil if old isn't available
 	old     bool
 	terms   *terms
-	stack   map[*declaration]bool
+	stack   map[*declaration]*ir.Definition
+	inside  *declaration // the definition that is being elaborated
 }
 
 // terms holds the placeholders and definitions of one contract.
@@ -41,7 +42,7 @@ var placeholderID = regexp.MustCompile(`·[0-9]+`)
 
 func newLogic(s *source, b *binding, post bool) *logic {
 	l := &logic{
-		src: s, binding: b, names: map[string]ir.Value{}, stack: map[*declaration]bool{},
+		src: s, binding: b, names: map[string]ir.Value{}, stack: map[*declaration]*ir.Definition{},
 		terms: &terms{held: map[string]ir.Value{}, defs: map[*declaration]*ir.Definition{}},
 	}
 	params := l.inputs()
@@ -785,6 +786,9 @@ func (l *logic) call(x *expr) ast.Expr {
 		return l.hold(l.invoke(fn, x), x.text+"(...)")
 	}
 	if d := l.binding.spec.decls[x.text]; d != nil && d.body != nil {
+		if call := l.recursion(d, x); call != nil {
+			return l.hold(*call, x.text+"(...)")
+		}
 		def := l.define(d)
 		fn := ir.Value{Type: signatureOf(def.Params, def.Body.Type), Node: ir.FunctionOf{Def: def}}
 		return l.hold(l.invoke(fn, x), x.text+"(...)")
@@ -992,19 +996,39 @@ func (l *logic) define(d *declaration) *ir.Definition {
 	if def := l.terms.defs[d]; def != nil {
 		return def
 	}
-	if l.stack[d] {
-		fail(invalid, d.name.pos, "recursive definition %s", d.name.text)
+	if l.stack[d] != nil {
+		fail(invalid, d.name.pos, "recursive definition %s can only call itself directly, not through another definition or as a value", d.name.text)
 	}
-	l.stack[d] = true
-	defer delete(l.stack, d)
 	inner := *l
-	inner.names, inner.entry, inner.old = map[string]ir.Value{}, nil, false
-	def := &ir.Definition{Name: d.name.text}
+	inner.names, inner.entry, inner.old, inner.inside = map[string]ir.Value{}, nil, false, d
+	def := &ir.Definition{Name: d.name.text, File: l.src.definitionFile(l.binding.spec)}
 	def.Params = inner.bind(d.params, d.name.pos)
-	def.Body = inner.branches(d.body, l.definitionType(d.defResult, d.name.pos))
+	def.Body.Type = l.definitionType(d.defResult, d.name.pos)
+	l.stack[d] = def
+	defer delete(l.stack, d)
+	def.Body = inner.branches(d.body, def.Body.Type)
 	def.Reads = ir.DependsOnMemory(def.Body)
+	if def.Recursive {
+		def.Shrinks = shrinking(def, d.name.pos)
+	}
 	l.terms.defs[d] = def
 	return def
+}
+
+// recursion elaborates a call of the definition that contains it, or returns
+// nil for any other call.
+func (l *logic) recursion(d *declaration, x *expr) *ir.Value {
+	def := l.stack[d]
+	if def == nil || l.inside != d {
+		return nil
+	}
+	if ir.IsAssertion(def.Body.Type) {
+		fail(unsupported, x.pos, "recursive definition %s of permissions", d.name.text)
+	}
+	def.Recursive = true
+	call := l.invoke(ir.Value{Type: signatureOf(def.Params, def.Body.Type), Node: ir.FunctionOf{Def: def}}, x)
+	call.Node = ir.Recursion{Def: def, Args: guard.As[ir.Invoke](call.Node).Args}
+	return &call
 }
 
 // bind declares parameters as fresh variables.

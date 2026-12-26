@@ -46,6 +46,9 @@ type Variable struct {
 // permissions in Pre are handed over for good, and those in Post are
 // handed to the caller.
 type Contract struct {
+	// Definitions are those of the contract file, or nil for a shipped
+	// contract.
+	Definitions *DefinitionFile
 	// Signature has the receiver as input zero for a method. Method retains
 	// the original Go object for invoking the native method expression.
 	Signature *types.Signature

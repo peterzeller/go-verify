@@ -8,4 +8,4 @@ path = "../../../testdata/lake/core"
 
 [[lean_lib]]
 name = "Audit"
-roots = ["Generated", "Proof", "Audit"]
+roots = ["Generated", "Lemmas", "Proof", "Audit"]

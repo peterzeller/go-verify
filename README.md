@@ -109,6 +109,7 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 | [Overlap, WriteThrough and AppendInPlace](examples/aliases/aliases.go) | [Borrow a region](examples/aliases/aliases.goverify), observe a write through an overlapping view and lend one spare slot to append |
 | [Swap, Order, Counter and Boxed](examples/pointers/example.go) | Exchange the values of two separate pointers, allocate objects, take the address of a local variable and call a pointer method on it |
 | [Swap, Put, Append and Count](examples/contents/contents.goverify) | Describe the [contents](docs/goverify.md#contents) of a slice or map as a sequence, multiset, set or dict, and pass a function to a definition |
+| [Sum, Count and Triangle](examples/recursion/recursion.goverify) | Describe results with [recursive definitions](docs/goverify.md#recursive-definitions) and share an [induction lemma](docs/goverify.md#shared-lemmas) between proofs |
 | [Zeros, Pair and Singleton](examples/allocation/buffer.go) | Allocate zeroed slices, write a local element, reuse reserved capacity and append to nil |
 | [Push and Collect](examples/allocation/buffer.goverify) | Preserve the input prefix across either growth path and prove a range loop builds an equal slice |
 | [Collect and Pair](examples/ownership/ownership.go) | Grow a slice in a struct field through a helper that takes and returns its [permission](docs/goverify.md#contracts-move-permissions) |

@@ -52,14 +52,15 @@ done
 if [ "$#" -gt 0 ]; then
   printf '%s\n' "$@" >"$scratch/proofs"
 else
-  find . -path '*/.goverify' -prune -o -path ./.lake -prune -o -path '*/proofs/*.lean' -print |
+  find . -path '*/.goverify' -prune -o -path ./.lake -prune -o -path ./proofs/Lemmas -prune -o -path '*/proofs/*.lean' -print |
     sed 's|^\./||' | sort >"$scratch/proofs"
 fi
 
-# Build only the generated modules the selected proofs import, in parallel.
-modules=$(sed -n 's/^import \(Generated\.[A-Za-z0-9_.]*\).*/\1/p' $(cat "$scratch/proofs") | sort -u)
+# Build only the modules the selected proofs import, in parallel.
+modules=$(sed -n 's/^import \(\(Generated\|Lemmas\)\.[A-Za-z0-9_.]*\).*/\1/p' $(cat "$scratch/proofs") | sort -u)
 for m in $modules; do
   f=".goverify/lean/$(echo "$m" | tr . /).lean"
+  case $m in Lemmas.*) f="proofs/$(echo "$m" | tr . /).lean" ;; esac
   [ -f "$f" ] && echo "$m"
 done >"$scratch/modules"
 if [ -s "$scratch/modules" ]; then

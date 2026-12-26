@@ -1990,6 +1990,15 @@ theorem Frame.own_outside {r m : Loc → Prop} {start w : World} (h : Frame r m 
     (old : l.1 < start.next) (still : ¬ m l) : w.own l = start.own l :=
   (h.2.2 l old).1 still
 
+-- A call or loop keeps the contents of a slice outside its region.
+theorem Frame.contents_held [Mem α] {r m : Loc → Prop} {start w : World} (h : Frame r m start w)
+    {s : Slice α} (hv : start.valid) (pos : ∀ i, i < s.size → 0 < start.own (s.at i))
+    (out : ∀ i, i < s.size → ¬ r (s.at i)) : s.contents w = s.contents start := by
+  apply List.ext_getElem (by simp)
+  intro i hi _
+  have inside : i < s.size := by simpa using hi
+  simp [h.heap_held hv (pos i inside) (out i inside)]
+
 -- The same for the decoded value, in either direction.
 theorem Frame.dec_held {r m : Loc → Prop} {start w : World} (h : Frame r m start w)
     {β : Type} [Mem β] {l : Loc} (hv : start.valid)
@@ -2792,6 +2801,143 @@ elab "go_mem_define " id:ident : command => do
       Lean.Elab.Command.elabCommand (← `(command| attribute [go_mem_folded] $id))
   else
     Lean.Elab.Command.elabCommand (← `(command| attribute [go_helpers] $id))
+
+-- `go_mem_export m d…` gives the definitions `m.d` of a contract file, and the
+-- rules that the commands here derive for each, their short names.
+elab "go_mem_export " file:ident ids:ident+ : command => do
+  for id in ids do
+    let name := file.getId ++ id.getId
+    discard <| Lean.Elab.Command.liftCoreM (Lean.Elab.realizeGlobalConstNoOverloadWithInfo (mkIdentFrom id name))
+    for suffix in [.anonymous, `safe, `nil, `cons, `nil_safe, `cons_safe, `zero, `succ, `zero_safe, `succ_safe] do
+      if (← getEnv).contains (name ++ suffix) then
+        modifyEnv fun env => addAlias env (id.getId ++ suffix) (name ++ suffix)
+
+-- `go_mem_same d` relates the folded definition `d` to equal ones from other
+-- contract files. All of them are rewritten to the one with the least name.
+elab "go_mem_same " id:ident : command => do
+  let name ← Lean.Elab.Command.liftCoreM (Lean.Elab.realizeGlobalConstNoOverloadWithInfo id)
+  let rules ← Lean.Elab.Command.liftTermElabM do
+    let some folded ← getSimpExtension? `go_mem_folded | return #[]
+    let type := (← getConstInfo name).type
+    let names := (← folded.getTheorems).toUnfold.toList
+    unless names.contains name do return #[]
+    let equal ← names.filterM fun other => do
+      return (← getConstInfo other).type == type && (← isDefEq (mkConst name) (mkConst other))
+    let least := equal.foldl (fun a b => if Name.lt b a then b else a) name
+    let mut rules := #[]
+    for other in equal do
+      let rule := `same ++ other
+      if other == least || (← getEnv).contains rule then continue
+      addDecl (.thmDecl { name := rule, levelParams := [], type := ← mkEq (mkConst other) (mkConst least), value := ← mkEqRefl (mkConst least) })
+      rules := rules.push rule
+    return rules
+  for rule in rules do
+    Lean.Elab.Command.elabCommand (← `(command| attribute [go_helpers] $(mkIdent rule)))
+
+theorem succ_ne_zero (n : Nat) : ((n : Int) + 1 = 0) = False := eq_false (by omega)
+theorem one_le_succ (n : Nat) : (1 ≤ (n : Int) + 1) = True := eq_true (by omega)
+
+-- `go_mem_recursive d i` gives a recursive definition rules for one step, if
+-- argument `i`, which gets smaller, is a sequence or an integer:
+--
+-- * `d.nil` and `d.cons` for the value on `[]` and `x :: xs`, or `d.zero`
+--   and `d.succ` for the value on `0` and `n + 1`,
+-- * the same with `_safe` for when the definition is defined,
+-- * `d.safe` if induction shows that it always is. An integer must be
+--   nonnegative, and a function argument must be defined everywhere.
+--
+-- The tactics use these rules but never unfold the definition, which would
+-- not end. Other facts about it need a lemma.
+elab "go_mem_recursive " id:ident i:num : command => do
+  let name ← Lean.Elab.Command.liftCoreM (Lean.Elab.realizeGlobalConstNoOverloadWithInfo id)
+  let i := i.getNat
+  let rules ← Lean.Elab.Command.liftTermElabM do
+    let d := mkConst name
+    let some unfold ← getUnfoldEqnFor? name (nonRec := true) | return #[]
+    let mut thms ← getSimpTheorems
+    for f in [``GV.eval, ``GV.safe, ``GV.seqAt, ``GV.seqSlice, ``GV.lift1, ``GV.lift2] do
+      thms ← thms.addDeclToUnfold f
+    for f in [``GV.smaller_pos, ``GV.smaller_safe, ``succ_ne_zero, ``one_le_succ] do
+      thms ← thms.addConst f
+    let mut sets := #[thms]
+    for set in [`go_mem_norm_simp, `go_helpers] do
+      if let some set ← getSimpExtension? set then sets := sets.push (← set.getTheorems)
+    let ctx ← Simp.mkContext (simpTheorems := sets) (congrTheorems := ← getSimpCongrTheorems)
+    let procs ← Simp.getSimprocs
+    -- State what `f (d args)` is after one step.
+    let step (suffix : String) (args : Array Lean.Expr) (extra : Array Lean.Expr) : MetaM (Array Name) := do
+      let mut out := #[]
+      for (f, kind) in [(``GV.eval, ""), (``GV.safe, "_safe")] do
+        let lhs ← mkAppM f #[mkAppN d args]
+        let opened ← mkCongrArg lhs.appFn! (mkAppN (mkConst unfold) args)
+        let some (_, _, body) := (← inferType opened).eq? | continue
+        let (r, _) ← simp body ctx #[procs]
+        let proof ← mkEqTrans opened (← r.getProof)
+        let rule := name ++ Name.mkSimple (suffix ++ kind)
+        let type ← instantiateMVars (← mkForallFVars extra (← mkEq lhs r.expr))
+        let value ← instantiateMVars (← mkLambdaFVars extra proof)
+        addDecl (.thmDecl { name := rule, levelParams := [], type, value })
+        out := out.push rule
+      return out
+    forallTelescopeReducing (← getConstInfo name).type fun args _ => do
+      let some arg := args[i]? | return #[]
+      let rest := args.eraseIdx! i
+      let type ← whnf (← inferType arg)
+      let mut rules := #[]
+      let list := type.isAppOfArity ``List 1
+      if list then
+        rules := rules ++ (← step "nil" (args.set! i (← mkAppOptM ``List.nil #[type.appArg!])) rest)
+        rules := rules ++ (← withLocalDeclD `x type.appArg! fun x => withLocalDeclD `xs type fun xs => do
+          step "cons" (args.set! i (← mkAppM ``List.cons #[x, xs])) (#[x, xs] ++ rest))
+      else if type.isConstOf ``Int then
+        rules := rules ++ (← step "zero" (args.set! i (toExpr (0 : Int))) rest)
+        rules := rules ++ (← withLocalDeclD `n (mkConst ``Nat) fun n => do
+          let cast ← mkAppOptM ``Nat.cast #[mkConst ``Int, none, n]
+          step "succ" (args.set! i (← mkAppM ``HAdd.hAdd #[cast, toExpr (1 : Int)])) (#[n] ++ rest))
+      else return #[]
+      -- Prove `safe` by induction. Without a proof the rules above remain.
+      -- Only `first` disables error recovery, which would leave a `sorry`.
+      let saved ← Lean.Elab.Term.saveState
+      try
+        let mut hyps := #[]
+        for a in rest do
+          let t ← inferType a
+          if t.isForall then
+            let h ← forallTelescope t fun xs _ => do mkForallFVars xs (← mkAppM ``GV.safe #[mkAppN a xs])
+            hyps := hyps.push h
+        let wrap (body : Lean.Expr) : MetaM Lean.Expr := do
+          mkForallFVars rest (hyps.foldr (fun h b => mkForall `defined .default h b) body)
+        let ids := rules.map fun r => (mkIdent r : Ident)
+        let whole ← mkAppM ``GV.safe #[mkAppN d args]
+        let rule := name ++ `safe
+        if list then
+          let goal ← mkForallFVars #[arg] (← wrap whole)
+          let proof ← mkFreshExprMVar goal
+          let (left, _) ← Lean.Elab.runTactic proof.mvarId! (← `(tactic| first
+            | (intro s; induction s with
+              | nil => intros; first | assumption | (simp [$[$ids:ident],*, *]; done)
+              | cons x xs ih => intros; simp only [$[$ids:ident],*]; simp +contextual [*])
+            | fail))
+          unless left.isEmpty && !(← instantiateMVars proof).hasSorry do throwError "open"
+          addDecl (.thmDecl { name := rule, levelParams := [], type := ← instantiateMVars goal, value := ← instantiateMVars proof })
+        else
+          let nonneg ← mkAppM ``LE.le #[toExpr (0 : Int), arg]
+          let goal ← mkForallFVars #[arg] (mkForall `nonnegative .default nonneg (← wrap whole))
+          let proof ← mkFreshExprMVar goal
+          let (left, _) ← Lean.Elab.runTactic proof.mvarId! (← `(tactic| first
+            | (intro s h; obtain ⟨n, e⟩ := Int.eq_ofNat_of_zero_le h; subst e; clear h; induction n with
+              | zero => intros; (simp [$[$ids:ident],*, *]; done)
+              | succ n ih => intros; simp only [Int.natCast_add, Int.cast_ofNat_Int, $[$ids:ident],*]; simp +contextual [*])
+            | fail))
+          unless left.isEmpty && !(← instantiateMVars proof).hasSorry do throwError "open"
+          addDecl (.thmDecl { name := rule, levelParams := [], type := ← instantiateMVars goal, value := ← instantiateMVars proof })
+        return rules.push rule
+      catch _ =>
+        saved.restore
+        return rules
+  for rule in rules do
+    Lean.Elab.Command.elabCommand (← `(command| attribute [go_helpers, go_mem_lemmas] $(mkIdent (`_root_ ++ rule))))
+  Lean.Elab.Command.elabCommand (← `(command| attribute [go_mem_recursion] $id))
 
 -- `go_mem_unfold` replaces the folded definitions by their bodies.
 macro "go_mem_unfold" : tactic =>
@@ -5406,6 +5552,16 @@ def tryClosers (g : MVarId) (steps : List (TSyntax `tactic)) : TacticM Bool := d
   Replay.session.modify fun s => s.map fun r => { r with chosen := r.chosen.push chosen }
   return chosen.isSome
 
+attribute [go_mem_lemmas] List.take_zero List.take_of_length_le
+  List.nil_append List.append_nil Slice.length_contents Slice.getElem_contents
+  BitVec.add_zero BitVec.zero_add Int.add_zero Int.zero_add
+  Int.natCast_add Int.cast_ofNat_Int
+
+-- A prefix that a loop extended by one element. The bound keeps a prefix with
+-- all elements in the form of `List.take_of_length_le`.
+@[go_mem_lemmas] theorem take_next {l : List α} {i : Nat} (h : i < l.length) :
+    l.take (i + 1) = l.take i ++ [l[i]] := by simp
+
 mutual
 -- Split a goal into its conjuncts, the cases of a disjunction and the
 -- cases of bound variables, and close each part with a directed step.
@@ -5676,7 +5832,102 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
     if let some gs ← runOn g (← `(tactic| (refine Prod.ext ?_ ?_ <;> dsimp only))) then
       if ← gs.allM fun g => return (← closeParts g).isEmpty then return []
     saved.restore
+  for frames in [false, true] do
+    let saved ← saveState
+    if let some gs ← recursion g frames then
+      if ← gs.allM fun g => return (← closeParts g).isEmpty then return []
+    saved.restore
   return [g]
+
+-- State the contents of each slice in the earliest world that has them.
+partial def keepContents (g : MVarId) (fuel : Nat := 24) (changed := false) (failed : Lean.ExprSet := {}) :
+    TacticM (MVarId × Bool) := g.withContext do
+  if fuel == 0 then return (g, changed)
+  let mut failed := failed
+  let reads ← IO.mkRef (#[] : Array Lean.Expr)
+  let collect (t : Lean.Expr) : MetaM Unit := t.forEach fun e => do
+    if e.isAppOfArity ``Slice.contents 4 && !e.hasLooseBVars && !(← reads.get).contains e then
+      reads.modify (·.push e)
+  collect (← instantiateMVars (← g.getType))
+  let mut frames := #[]
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let ty ← instantiateMVars d.type
+    if ty.isAppOfArity ``Frame 4 then frames := frames.push (d.toExpr, ty)
+    else if ← isProp ty then collect ty
+  for (h, ty) in frames do
+    for read in ← reads.get do
+      let key := mkApp ty read
+      if read.getArg! 2 != ty.getArg! 3 || failed.contains key then continue
+      let saved ← saveState
+      try
+        let p ← mkAppOptM ``Frame.contents_held
+          #[read.getArg! 0, read.getArg! 1, none, none, none, none, some h, read.getArg! 3]
+        let (xs, _, _) ← forallMetaTelescopeReducing (← inferType p)
+        if ← xs.allM fun x => return (← x.mvarId!.isAssigned) || (← closeParts x.mvarId!).isEmpty then
+          let (e, g') ← g.note `kept_contents (← instantiateMVars (mkAppN p xs))
+          if let some g'' ← rewriteAll g' e then
+            return ← keepContents (← g''.tryClear e) (fuel - 1) true failed
+      catch _ => pure ()
+      saved.restore
+      failed := failed.insert key
+  return (g, changed)
+
+-- Simplify the goal and the facts about a recursive definition with its rules
+-- and the lemmas that are tagged `go_mem_lemmas`.
+partial def recursion (g : MVarId) (frames : Bool) : TacticM (Option (List MVarId)) := g.withContext do
+  let defs ← Lean.labelled `go_mem_recursion
+  if defs.isEmpty then return none
+  let recursive (e : Lean.Expr) : Bool := e.getAppFn.constName?.any defs.contains
+  let mentions (e : Lean.Expr) : Bool := (e.find? recursive).isSome
+  unless mentions (← instantiateMVars (← g.getType)) do return none
+  let facts ← (← getLCtx).decls.toList.filterMapM fun d? => do
+    let some d := d? | return none
+    if d.isImplementationDetail || d.userName.hasMacroScopes then return none
+    let ty ← instantiateMVars d.type
+    return if mentions ty && (← isProp ty) then some (mkIdent d.userName) else none
+  let mut g := g
+  let mut changed := false
+  if frames then
+    let (g', kept) ← keepContents g
+    unless kept do return none
+    g := ((← runOn g' (← `(tactic| go_mem_rebase))).bind (·.head?)).getD g'
+    changed := true
+  for fact in facts do
+    if let some [g'] ← runOn g (← `(tactic| simp (disch := (try simp only [go_mem_lemmas]); omega) only [go_mem_lemmas, GV.eval, GV.eval_both, GV.eval_either, beq_self_eq_true, beq_iff_eq, ↓reduceIte] at $fact:ident)) then
+      g := g'
+      changed := true
+  -- A fact about the same arguments under another name, such as `i` for `n`
+  -- when a loop ends.
+  let calls (g : MVarId) (goal : Bool) : MetaM (Array Lean.Expr) := g.withContext do
+    let found ← IO.mkRef (#[] : Array Lean.Expr)
+    let collect (t : Lean.Expr) : MetaM Unit := t.forEach fun e => do
+      unless recursive e && !e.hasLooseBVars do return
+      -- Not a partial application.
+      if (← inferType e).isAppOf ``Expr then
+        found.modify fun list => if list.contains e then list else list.push e
+    if goal then collect (← instantiateMVars (← g.getType))
+    else for d in ← getLCtx do
+      let ty ← instantiateMVars d.type
+      if !d.isImplementationDetail && (← isProp ty) then collect ty
+    found.get
+  let wanted ← calls g true
+  for known in (← calls g false).toList.take 8 do
+    if wanted.contains known then continue
+    for call in wanted.toList.take 8 do
+      unless call.getAppFn == known.getAppFn do continue
+      let saved ← saveState
+      let eq ← g.withContext do mkFreshExprSyntheticOpaqueMVar (← mkEq known call)
+      if ← closes eq.mvarId! (← `(tactic| first | (congr 1 <;> omega) | (congr 2 <;> omega))) then
+        let (e, g') ← g.note `same_call (← instantiateMVars eq)
+        if let some (some g'') ← observing? (rewriteAll g' e) then
+          g ← g''.tryClear e
+          changed := true
+          break
+      saved.restore
+  match ← runOn g (← `(tactic| simp (disch := (try simp only [go_mem_lemmas]); omega) only [go_mem_lemmas, GV.eval, GV.eval_both, GV.eval_either, beq_self_eq_true, beq_iff_eq, ↓reduceIte])) with
+  | some gs => return some gs
+  | none => return if changed then some [g] else none
 
 -- Close an equation of two multisets `of l = of m`: the same sequence, two
 -- elements exchanged, or one of these after a fact about `l` or `m`.

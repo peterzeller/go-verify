@@ -197,8 +197,11 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 			return true
 		})
 		name := ""
-		if x, ok := ast.Unparen(e).(*ast.Ident); ok && basicInfo(t)&types.IsString != 0 && v.info.Uses[x] != nil {
-			name = x.Name
+		if x, ok := ast.Unparen(e).(*ast.Ident); ok && basicInfo(t)&types.IsString != 0 {
+			// A local constant can have the same name as one of the package.
+			if c := v.info.Uses[x]; c != nil && c.Pkg() != nil && c.Parent() == c.Pkg().Scope() {
+				name = x.Name
+			}
 		}
 		return ir.Value{Type: t, Node: ir.Const{V: tv.Value, Name: name}}
 	}

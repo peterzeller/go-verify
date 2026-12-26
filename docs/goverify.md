@@ -441,10 +441,67 @@ def all(xs []int, P func(int) bool) bool {
 requires all(xs, func(x int) bool { return x < limit })
 ```
 
-- Definitions are local to the file. They can call one another but can't recurse yet.
-- The verifier emits a Lean definition for each, and the native worker can run them.
+- Definitions are local to the file. They can call one another, and a definition [can call itself](#recursive-definitions).
+- All definitions of a file are in one generated Lean module, so the proofs of its functions can [share lemmas](#shared-lemmas). The native worker can run them.
 
 With `ensures forall P func(int) bool { all(xs, P) implies P(result) }`, a function promises that any property shared by all elements also holds for its result. For a definition over structs see [FirstPoint](../examples/values/example.goverify). The [hex contracts](../testdata/hex/hex.goverify) combine several definitions over bytes and sequences.
+
+### Recursive definitions
+
+A definition can call itself on a smaller value:
+
+```text
+def count(s seq[int], p func(int) bool) integer {
+    if len(s) == 0 { return 0 }
+    if p(s[0]) { return 1 + count(s[1:], p) }
+    return count(s[1:], p)
+}
+```
+
+The verifier has to see that the recursion ends. One parameter must get smaller in **every** recursive call, in one of these ways:
+
+| Parameter | The call passes |
+| --- | --- |
+| Sequence, slice or string `s` | A part of it, such as `s[1:]` or `s[:len(s)-1]` |
+| `integer` or Go integer `n` | `n` minus a positive constant, or `n` divided by a constant above 1 |
+
+The other parameters can change freely, as an accumulator does. There is no syntax for a measure yet, so `gcd(b, a % b)` or a search between `lo` and `hi` is rejected. So are definitions that call each other in a circle, recursion through a function value, and recursive permissions. A contract therefore can't describe a whole linked list or tree.
+
+The generated definition checks at each call that the length or number really decreases, where a negative number counts as 0. If it doesn't, the value is undefined, like an index out of range, and a claim about it can't be proved. For example, with `if n == 0 { return 1 }` as the only base case, `return 2 * power(n - 1)` is undefined for negative `n`. Write `n <= 0` to define it everywhere.
+
+Proofs use one step of the definition at a time. Often that is enough: [Triangle](../examples/recursion/recursion.goverify) proves automatically, because its loop adds one number per iteration. A call with a fixed number, such as `power(3)`, isn't computed automatically.
+
+### Shared lemmas
+
+Other facts need induction. A loop from left to right extends `xs[:i]` at the end, while `count` takes a sequence apart at the front. State such facts in Lean, in a file under `proofs/Lemmas/` at the module root. Generation never changes these files. [Recursion.lean](../proofs/Lemmas/Recursion.lean) has the one that `Count` and `CountBoth` need:
+
+```lean
+import Generated.examples.recursion.Definitions_recursion
+
+open GV
+open Generated.examples.recursion.Definitions_recursion
+
+namespace Lemmas
+
+@[go_mem_lemmas]
+theorem count_append (a b : List Word) (p : Word → Expr Bool) :
+    eval («def.count» (a ++ b) p) = eval («def.count» a p) + eval («def.count» b p) := by
+  induction a with
+  | nil => simp [«def.count».nil]
+  | cons x xs ih =>
+    simp only [List.cons_append, «def.count».cons, ih]
+    split <;> omega
+
+end Lemmas
+```
+
+Then add `import Lemmas.Recursion` to the saved proof of each function that needs it. The proof itself can stay `go_mem_auto program`.
+
+- The definitions of `examples/recursion/recursion.goverify` are in `Generated.examples.recursion.Definitions_recursion`. The definition `count` is called `«def.count»` there. `eval` is its value, and `safe` says that it is defined.
+- For a recursive definition over a sequence or an `integer`, generation adds rules for one step: `«def.count».nil` and `«def.count».cons`, or `.zero` and `.succ`. The same names with `_safe` say when the result is defined. If induction shows that it always is, there is a rule `«def.count».safe` too.
+- The attribute `@[go_mem_lemmas]` lets `go_mem_auto` use a lemma as a rewrite rule from left to right. The tactic uses it in conditions about recursive definitions. Without the attribute, use the lemma by name.
+- Lemma files can import each other. A change to one rechecks the proofs that depend on it. The axiom audit covers lemmas as well, so a proof that uses one with `sorry` isn't verified.
+- `go-verify prove` ignores saved proofs and therefore lemma files. Use `check`.
 
 Quantifiers bind names only inside the braces. Parameters may be grouped as in `a, b int`.
 

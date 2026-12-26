@@ -189,7 +189,13 @@ func (a *Adapter) contents(v ir.Value) ast.Expr {
 		return id(bound(ir.Local(x)))
 	case ir.FunctionOf:
 		def := guard.Ptr(x.Def)
-		return a.function(def.Params, def.Body)
+		fn := a.function(def.Params, def.Body)
+		if def.Recursive {
+			t := a.goType(v.Type)
+			self := param(selfName(def), signature(t))
+			return invoke("gvRecursive", returning(t, fn, self))
+		}
+		return fn
 	case ir.Lambda:
 		return a.function(x.Params, x.Body)
 	case ir.Invoke:
@@ -198,6 +204,17 @@ func (a *Adapter) contents(v ir.Value) ast.Expr {
 			args = append(args, e(arg))
 		}
 		return call(e(x.Fn), args...)
+	case ir.Recursion:
+		def := guard.Ptr(x.Def)
+		var args []ast.Expr
+		for i, arg := range x.Args {
+			value := e(arg)
+			if i == def.Shrinks {
+				value = invoke("gvSmaller", value, id(bound(guard.At(def.Params, i).ID)))
+			}
+			args = append(args, value)
+		}
+		return invoke("gvCallSelf", id("gv"), returning(a.goType(v.Type), call(invoke(selfName(def)), args...)))
 	case ir.Member:
 		a.goType(x.In.Type)
 		return invoke("gvHas", e(x.In), e(x.X))
@@ -237,6 +254,11 @@ func (a *Adapter) contents(v ir.Value) ast.Expr {
 		return invoke(name, e(x.X), e(x.Index), e(x.Elem))
 	}
 	return nil
+}
+
+// selfName names the function that returns a recursive definition.
+func selfName(def *ir.Definition) string {
+	return "self" + bound(guard.At(def.Params, def.Shrinks).ID)
 }
 
 func kindOf(t types.Type) ir.ContentsKind {

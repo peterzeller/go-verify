@@ -25,6 +25,8 @@ go build -o go-verify .
 
 Generate each required helper too, or generate the package. Run `./go-verify prove --func Replace examples/values` for an independent attempt with the built-in proof. If it succeeds, prefer the single line `go_mem_auto program`, which runs `go_mem_vcs` and closes each condition with `go_mem_close`, for new proofs and authorized style migrations. A successful `prove` says nothing about edits in the saved proof. Use `check` after each edit.
 
+Put a fact about a contract definition that several proofs need, or that takes induction, into a file under `proofs/Lemmas/` and import it. See [shared lemmas](../../../docs/goverify.md#shared-lemmas) for the names and the attribute `go_mem_lemmas`.
+
 Search the local library and the pinned Lean sources for an existing lemma first. Use the [scratch probe](scripts/probe.sh) to check a candidate without editing a proof.
 
 ```sh

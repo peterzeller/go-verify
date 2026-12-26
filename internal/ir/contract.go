@@ -164,6 +164,20 @@ type Definition struct {
 	Params []BoundVar
 	Body   Value
 	Reads  bool
+	// Shrinks is the parameter that gets smaller in each Recursion. The body
+	// of a definition without a Recursion doesn't use it.
+	Shrinks   int
+	Recursive bool
+	// File is nil for a definition of a shipped contract, which each
+	// program states for itself.
+	File *DefinitionFile
+}
+
+// A DefinitionFile holds the definitions of one contract file. They become
+// one Lean module, which proofs about different functions share.
+type DefinitionFile struct {
+	Module string
+	Defs   []*Definition
 }
 
 type (
@@ -176,6 +190,12 @@ type (
 	// Invoke applies a FunctionOf, Lambda, Bound or AnyFunction.
 	Invoke struct {
 		Fn   Value
+		Args []Value
+	}
+	// Recursion applies the definition that contains it. The argument for
+	// Def.Shrinks must be smaller than the parameter.
+	Recursion struct {
+		Def  *Definition
 		Args []Value
 	}
 	Choice struct{ Test, Yes, No Value }
@@ -250,6 +270,7 @@ func (AnyFunction) valueNode()   {}
 func (FunctionOf) valueNode()    {}
 func (Lambda) valueNode()        {}
 func (Invoke) valueNode()        {}
+func (Recursion) valueNode()     {}
 func (Choice) valueNode()        {}
 func (SameElement) valueNode()   {}
 func (Quantifier) valueNode()    {}
@@ -283,6 +304,8 @@ func Operands(v Value) []Value {
 		return []Value{x.Body}
 	case Invoke:
 		return append([]Value{x.Fn}, x.Args...)
+	case Recursion:
+		return x.Args
 	case Choice:
 		return []Value{x.Test, x.Yes, x.No}
 	case Permission:
@@ -407,14 +430,15 @@ func DependsOnMemory(v Value) bool {
 }
 
 // Executable reports whether the concrete Lean model can evaluate a
-// contract expression. Sets, multisets and dicts have no executable form.
+// contract expression. Sets, multisets and dicts have no executable form,
+// and it expands definitions, which is impossible for a recursive one.
 func Executable(v Value) bool {
 	if v.Type != nil {
 		if c, ok := ContentsOf(v.Type); ok && c.Kind != Seq {
 			return false
 		}
 	}
-	if fn, ok := v.Node.(FunctionOf); ok && !Executable(fn.Def.Body) {
+	if fn, ok := v.Node.(FunctionOf); ok && (fn.Def.Recursive || !Executable(fn.Def.Body)) {
 		return false
 	}
 	return !slices.ContainsFunc(Operands(v), func(x Value) bool { return !Executable(x) })

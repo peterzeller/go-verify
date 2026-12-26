@@ -38,6 +38,12 @@ func modulePart(s string) string {
 }
 
 func moduleKey(root, dir, name string) string {
+	// A method is a single component, distinct from a function in a subpackage.
+	return packageKey(root, dir, modulePart(name))
+}
+
+// packageKey names a module of a package.
+func packageKey(root, dir, last string) string {
 	rel, err := filepath.Rel(root, dir)
 	must(err)
 	var parts []string
@@ -46,8 +52,7 @@ func moduleKey(root, dir, name string) string {
 			parts = append(parts, modulePart(part))
 		}
 	}
-	// A method is a single component, distinct from a function in a subpackage.
-	return strings.Join(append(parts, modulePart(name)), ".")
+	return strings.Join(append(parts, last), ".")
 }
 
 func modulePath(dir, mod, ext string) string {
@@ -88,6 +93,9 @@ func (s *source) generateEditor(a artifact) {
 	writeChanged(filepath.Join(dir, "GoVerify.lean"), library)
 	writeChanged(filepath.Join(dir, "Memory.lean"), memoryLibrary)
 	writeChanged(modulePath(dir, "Generated."+a.key, ".lean"), a.module())
+	for _, m := range a.definitions() {
+		writeChanged(modulePath(dir, m.name, ".lean"), m.text)
+	}
 	if _, err := os.Stat(filepath.Join(s.root, "lakefile.lean")); os.IsNotExist(err) {
 		createOnce(filepath.Join(s.root, "lakefile.toml"), editorConfig)
 	} else {

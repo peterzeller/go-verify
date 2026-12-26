@@ -64,17 +64,90 @@ func emptyContents(c ir.Contents) term {
 
 func test(prop term) term { return app("Expr.test", prop) }
 
-// definitions emits one closed Lean definition per contract definition.
-// Give local helpers separate namespaces, since their contract files can
-// reuse the same names.
+// definitions names the contract definitions that one contract uses. Those
+// of a contract file are constants of the file's own module. A definition of
+// a shipped contract is stated in the current module, with a prefix for each
+// helper, since their contracts can reuse the same names.
 type definitions struct {
 	out    *strings.Builder
 	prefix string
 	seen   map[string]bool
+	file   *ir.DefinitionFile // of the contract
+	module *module
 }
 
-func newDefinitions(out *strings.Builder, prefix string) *definitions {
-	return &definitions{out, prefix, make(map[string]bool)}
+// module tracks what a generated module takes from the modules of contract
+// files. The names from its own contract file need no qualifier.
+type module struct {
+	own      *ir.DefinitionFile
+	defining *ir.DefinitionFile // set for the module of a contract file
+	used     []*ir.DefinitionFile
+}
+
+func (m *module) definitions(out *strings.Builder, prefix string, file *ir.DefinitionFile) *definitions {
+	return &definitions{out, prefix, make(map[string]bool), file, m}
+}
+
+func appendNew[T comparable](list []T, x T) []T {
+	if slices.Contains(list, x) {
+		return list
+	}
+	return append(list, x)
+}
+
+// refer returns the name of a constant from the module of a contract file.
+func (m *module) refer(file *ir.DefinitionFile, name string) string {
+	m.used = appendNew(m.used, file)
+	if file == m.own {
+		return name
+	}
+	return file.Module + "." + name
+}
+
+func (m *module) imports() string {
+	var b strings.Builder
+	for _, file := range m.used {
+		b.WriteString("import " + file.Module + "\n")
+	}
+	return b.String()
+}
+
+// aliases makes the names from the own contract file available, also to
+// proofs that import the module. A definition that another file states as
+// well is rewritten to one constant, so that facts about both agree. Both
+// include definitions that the program reaches only through others.
+func (m *module) aliases() string {
+	var b strings.Builder
+	if slices.Contains(m.used, m.own) {
+		b.WriteString("go_mem_export " + m.own.Module + " " + strings.Join(names(m.own), " ") + "\n\n")
+	}
+	for _, file := range m.used {
+		if file == m.own {
+			continue
+		}
+		for _, def := range file.Defs {
+			b.WriteString("go_mem_same " + file.Module + ".«def." + def.Name + "»\n\n")
+		}
+	}
+	return b.String()
+}
+
+// names lists the constants in the module of a contract file.
+func names(file *ir.DefinitionFile) []string {
+	var out []string
+	for _, def := range guard.Ptr(file).Defs {
+		ir.Contains(def.Body, func(v ir.Value) bool {
+			if c, ok := v.Node.(ir.Const); ok && c.Name != "" {
+				out = appendNew(out, "«const."+c.Name+"»")
+			}
+			return false
+		})
+		if ir.IsAssertion(def.Body.Type) {
+			out = append(out, "«access."+def.Name+"»")
+		}
+		out = append(out, "«def."+def.Name+"»")
+	}
+	return out
 }
 
 // define returns the head of a call to a definition in the current world.
@@ -99,6 +172,9 @@ func (p valuePrinter) defineAccess(def *ir.Definition) term {
 func (p valuePrinter) defineText(c ir.Const) term {
 	d := guard.Ptr(p.defs)
 	name := "«" + d.prefix + "const." + c.Name + "»"
+	if shared := "«const." + c.Name + "»"; d.file != d.module.defining && slices.Contains(names(d.file), shared) {
+		return atom(d.module.refer(d.file, shared))
+	}
 	if !d.seen[name] {
 		d.seen[name] = true
 		d.out.WriteString("def " + name + " : Bytes :=\n  ")
@@ -112,7 +188,9 @@ func (p valuePrinter) defineText(c ir.Const) term {
 func (p valuePrinter) declare(def *ir.Definition, kind string, body func(valuePrinter, *strings.Builder) term) term {
 	d := guard.Ptr(p.defs)
 	name := "«" + d.prefix + kind + def.Name + "»"
-	if !d.seen[name] {
+	if def.File != d.module.defining {
+		name = d.module.refer(def.File, "«"+kind+def.Name+"»")
+	} else if !d.seen[name] {
 		d.seen[name] = true
 		var typ strings.Builder
 		value := body(valuePrinter{defs: d}, &typ)
@@ -128,7 +206,18 @@ func (p valuePrinter) declare(def *ir.Definition, kind string, body func(valuePr
 		}
 		b.WriteString(" : " + typ.String() + " :=\n  ")
 		value.write(b, 2)
-		b.WriteString("\n\ngo_mem_define " + name + "\n\n")
+		command := "\n\ngo_mem_define " + name
+		if def.Recursive {
+			p := guard.At(def.Params, def.Shrinks)
+			b.WriteString("\ntermination_by ")
+			size(bound(p.ID), p.Type).write(b, 2)
+			position := def.Shrinks
+			if def.Reads {
+				position++ // after the world
+			}
+			command = fmt.Sprintf("\n\ngo_mem_recursive %s %d", name, position)
+		}
+		b.WriteString(command + "\n\n")
 	}
 	if def.Reads {
 		return app(name, p.world())
@@ -164,6 +253,53 @@ func boundIDs(params []ir.BoundVar) []term {
 func lambdas(ids []term, body term) term {
 	for i := len(ids) - 1; i >= 0; i-- {
 		body = lambda(ids[i], body)
+	}
+	return body
+}
+
+// size is the measure of a recursion as a natural number.
+func size(x term, t types.Type) term {
+	if ir.IsInteger(t) {
+		return app("Int.toNat", x)
+	}
+	if _, ok := ir.ContentsOf(t); ok {
+		return app("List.length", x)
+	}
+	switch u := guard.Underlying(t).(type) {
+	case *types.Slice:
+		return app("Slice.size", x)
+	case *types.Basic:
+		if u.Info()&types.IsString != 0 {
+			return app("List.length", x)
+		}
+	}
+	return app("Int.toNat", asInt(x, t))
+}
+
+// recursion applies the enclosing definition if the measure decreases.
+// Otherwise the result is undefined.
+func (p valuePrinter) recursion(x ir.Recursion, result types.Type) term {
+	def := guard.Ptr(x.Def)
+	param := guard.At(def.Params, def.Shrinks)
+	ids := make([]term, len(x.Args))
+	actuals := make([]term, len(x.Args))
+	for i, arg := range x.Args {
+		ids[i] = atom(fmt.Sprintf("«$a%d»", i))
+		actuals[i] = ids[i]
+		if isFunction(arg.Type) {
+			actuals[i] = p.function(arg)
+		}
+	}
+	name := atom("«" + guard.Ptr(p.defs).prefix + "def." + def.Name + "»")
+	if def.Reads {
+		name = app(name.head, p.world())
+	}
+	body := app("smaller", size(actuals[def.Shrinks], param.Type), size(bound(param.ID), param.Type), zeroValue(result),
+		lambda(atom("_"), apply(name, actuals)))
+	for i := len(ids) - 1; i >= 0; i-- {
+		if !isFunction(x.Args[i].Type) {
+			body = bindValue(p.value(x.Args[i]), ids[i], body)
+		}
 	}
 	return body
 }
@@ -366,6 +502,8 @@ func (p valuePrinter) contents(e ir.Value) term {
 		return p.quantifier(x)
 	case ir.Invoke:
 		return p.invoke(x)
+	case ir.Recursion:
+		return p.recursion(x, e.Type)
 	case ir.Member:
 		return bindValue(p.value(x.X), a, bindValue(p.value(x.In), b, test(app("Membership.mem", b, a))))
 	case ir.ContentsFrom:
