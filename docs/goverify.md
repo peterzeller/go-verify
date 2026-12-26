@@ -108,6 +108,21 @@ Names bind by position and are in scope only in `ensures`. Use a distinct name f
 
 Go's own named result variables start at their zero values and can appear in loop invariants under their Go names. A bare `return` returns their current values. In [FirstPositive](../examples/flow/flow.goverify), the invariant mentions `index` and `found`, while the postcondition calls the same outputs `position` and `ok`.
 
+### Recursive functions
+
+A function can call itself. Its contract describes each of these calls, so the proof doesn't look into them. Like a loop, it needs a measure that shows why the calls end:
+
+```text
+func fib(n int) int {
+    requires n >= 0
+    decreases n
+}
+```
+
+The measure is an integer that must be nonnegative at a recursive call and smaller there than on entry. It can also be a [data structure](#linked-data-structures), as in `decreases list(p)`. Then each call has to work on a smaller one. If the contract asks for permission for exactly one data structure, that is the measure and the clause can be left out.
+
+Functions that call each other in a circle are unsupported.
+
 ### Imported functions and opaque state
 
 Calls to common library functions use the [contracts that come with go-verify](library-specs.md). To add or replace one, declare the import and its contract in the file that specifies the caller. This example uses a local alias.
@@ -465,11 +480,46 @@ The verifier has to see that the recursion ends. One parameter must get smaller 
 | Sequence, slice or string `s` | A part of it, such as `s[1:]` or `s[:len(s)-1]` |
 | `integer` or Go integer `n` | `n` minus a positive constant, or `n` divided by a constant above 1 |
 
-The other parameters can change freely, as an accumulator does. There is no syntax for a measure yet, so `gcd(b, a % b)` or a search between `lo` and `hi` is rejected. So are definitions that call each other in a circle, recursion through a function value, and recursive permissions. A contract therefore can't describe a whole linked list or tree.
+The other parameters can change freely, as an accumulator does. There is no syntax for a measure yet, so `gcd(b, a % b)` or a search between `lo` and `hi` is rejected. So are definitions that call each other in a circle and recursion through a function value. A definition with the result type `assertion` can't call itself. Linked lists and trees have [their own form](#linked-data-structures), which needs no measure.
 
 The generated definition checks at each call that the length or number really decreases, where a negative number counts as 0. If it doesn't, the value is undefined, like an index out of range, and a claim about it can't be proved. For example, with `if n == 0 { return 1 }` as the only base case, `return 2 * power(n - 1)` is undefined for negative `n`. Write `n <= 0` to define it everywhere.
 
 Proofs use one step of the definition at a time. Often that is enough: [Triangle](../examples/recursion/recursion.goverify) proves automatically, because its loop adds one number per iteration. A call with a fixed number, such as `power(3)`, isn't computed automatically.
+
+### Linked data structures
+
+A definition with `owns` describes a data structure in memory. It says two things at once: which memory belongs to the structure, and which mathematical value the structure stands for.
+
+```text
+def list(n *node) seq[int] {
+    if n == nil { return seq[int]{} }
+    owns n
+    return seq[int]{n.value} + list(n.next)
+}
+```
+
+`owns` takes the same [references](#permissions) as `write`. The structure consists of the memory that the definition owns itself and all the memory of the parts that it calls. These must not overlap. Here `list(n)` owns the node `n` and every node after it.
+
+| In a contract | Meaning |
+| --- | --- |
+| `write(list(p))`, `read(list(p))` | Permission for all the memory of the structure |
+| `list(p)` | Its value, here the sequence of numbers in the list. It counts as a read of the whole structure. |
+
+This contract reverses a list in place. The nodes of both lists end up in the result, so the caller can no longer use `ptr` or `rev`:
+
+```text
+func tail_reverse(ptr *node, rev *node) (res *node) {
+    requires write(list(ptr)) && write(list(rev))
+    ensures write(list(res))
+    ensures list(res) == reversed(old(list(ptr))) + old(list(rev))
+}
+```
+
+- **Only finite structures without sharing have a value.** If a list runs in a circle, or a tree reaches one node on two ways, `write(list(p))` and `read(list(p))` are false. A function that receives such a permission can rely on it, and one that returns it has to build a proper list.
+- **One definition can use another.** A tree with a header can own the header and call the definition for its nodes. Properties such as being sorted are ordinary definitions over the value: `write(tree(t)) && sorted(tree(t))`. The [search tree](../examples/gobra/examples/evaluation/binary_search_tree/binary_search_tree.goverify) shows both.
+- A definition may only read what it owns or a parameter itself, so `owns n` comes before `n.value`.
+- Each part is a call on every path that reaches it. It can't stand on the right of `&&` or `||`, or below `forall`, `exists` or `func`. Use `if` instead. The number of parts is therefore fixed: a node with a slice of children isn't supported.
+- Proofs [unfold a definition](implementation.md#when-is-a-data-structure-unfolded) only where the function uses a node. A loop that walks through a list needs a description of the part already visited, which usually takes a lemma. A recursive function doesn't.
 
 ### Shared lemmas
 

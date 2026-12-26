@@ -11,13 +11,13 @@ def tree(self *Tree) seq[int] {
 }
 
 func (self *Tree) Contains(v int) bool {
-    // gobra[permission]: requires self != nil ==> tree(self)
-    // gobra[recursive pure function]: pure body: return self != nil && self.contains(v)
+    borrows read(tree(self))
+    ensures result == (v in tree(self))
 }
 
 func (self *Tree) contains(v int) bool {
-    // gobra[permission]: requires tree(self)
-    // gobra[recursive pure function]: pure body: return self.Value == v || (self.Left != nil && self.Left.contains(v)) || (self.Right != nil && self.Right.contains(v))
+    borrows self != nil && read(tree(self))
+    ensures result == (v in tree(self))
 }
 
 func (self *Tree) Insert(v int) (res *Tree) {

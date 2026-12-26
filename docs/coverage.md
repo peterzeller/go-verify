@@ -36,3 +36,6 @@ Close a proof with general automation steps over typed goals first. When a condi
 7. Reduce the elaboration time of `lean/Memory.lean`. Each run compiles it once. Most of the time is elaborating the tactics themselves.
 8. Share one model process per run in `go-verify test --differential` too; only the native example tests use `lean.RunnableSet` now.
 9. Keep nested references across two or more stores. After `w.Xs[0] = 1` and `w.Ys[0] = 2`, the automatic proof does not find that `w.Xs` itself is unchanged. The same holds for two rows of a `[][]int`. One store works.
+10. Prove a loop that walks through a [linked data structure](goverify.md#linked-data-structures), such as `Append` in the [Gobra ports](../examples/gobra/features/wands/list). It needs a definition for the part already visited and lemmas by induction that extend this part and join it with the rest. Try whether the lemmas can be generated for each definition.
+11. Support calls on the right of `&&` and `||` in a `return`, as in `return n != nil && n.contains(v)`. Several recursive functions over lists and trees in the Gobra ports are rejected only for this reason.
+12. Derive the one-step rules for recursive definitions over Go integers too, not only over sequences and `integer`. Without them, `ensures result == product(n)` stays open for a recursive factorial.

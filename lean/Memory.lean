@@ -4448,6 +4448,10 @@ attribute [go_mem_words_simp]
   Int.ofNat_eq_coe Nat.add_zero Nat.zero_add GV.Mem.Slice.getD_contents GV.Mem.getD_view GV.Mem.subslice_fresh GV.Mem.subslice_subslice GV.Mem.World.hold_own GV.Mem.World.hold_heap GV.Mem.byteString_safe GV.Mem.byteString_length GV.Mem.byteString_getD GV.low_natural false_and and_false exists_false not_false_eq_true GV.getD_take
   Nat.min_eq_left Nat.min_eq_right
 
+-- The measure of a recursive call is tested in two steps.
+@[go_mem_words_simp] theorem test_and {p q : Prop} [Decidable p] [Decidable q] :
+    ((if p then decide q else false) = true) ↔ p ∧ q := by by_cases p <;> simp [*]
+
 -- Evaluate the target, or the given hypotheses: words of naturals as
 -- naturals, fresh slices, views, extended slices, written and allocated
 -- worlds, with the bounds of the slices it names.
@@ -6169,10 +6173,15 @@ def rewriteOwned (g : MVarId) (e : FVarId) : TacticM MVarId := g.withContext do
 
 def aboutValues (t : Lean.Expr) : Bool := (t.find? (·.isAppOf ``Owned.val)).isSome
 
+def aboutOwners (t : Lean.Expr) : Bool :=
+  let unchanged := t.isAppOfArity ``Eq 3 && (t.getArg! 1).isAppOf ``World.heap && (t.getArg! 2).isAppOf ``World.heap
+  !aboutValues t && (unchanged || (t.find? fun e =>
+    e.isAppOf ``Owned.ok || e.isAppOf ``Owned.region || e.isAppOf ``World.own || e.isAppOf ``World.full).isSome)
+
 -- Who owns what doesn't depend on facts about values, such as that a list is
 -- sorted. They can contain quantifiers that make the search slow.
 def ownersOnly (g : MVarId) : MetaM MVarId := do
-  if ← g.withContext do return aboutValues (← instantiateMVars (← g.getType)) then return g
+  unless aboutOwners (← g.withContext do instantiateMVars (← g.getType)) do return g
   let mut g ← g.casesAnd
   for d in ← g.withContext getLCtx do
     if d.isImplementationDetail then continue

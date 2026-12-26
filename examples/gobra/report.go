@@ -544,7 +544,8 @@ func ranking(tests []*test, kinds func(*test) []string) string {
 // messages names the Go feature behind a go-verify message, so that equal
 // causes in different tests are counted together.
 var messages = []struct{ text, feature string }{
-	{"cyclic helper dependency", "recursive function"},
+	{"mutual recursion", "mutual recursion"},
+	{"calls itself and needs a measure", "recursive function without a stated measure"},
 	{"recursive data type", "recursive data type"},
 	{"embedded or blank fields", "embedded or blank field"},
 	{"expected a local byte array", "array"},

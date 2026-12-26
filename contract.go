@@ -881,8 +881,10 @@ func (l *logic) permission(write bool, x *expr) ir.Value {
 		return ir.Value{Type: ir.Assertion(), Node: p}
 	}
 	kind := "no value"
-	if t := p.X.Type; t != nil && !isLogical(t) {
+	if t := p.X.Type; t != nil {
 		kind = ir.TypeString(t)
+	}
+	if t := p.X.Type; t != nil && !isLogical(t) {
 		switch t.Underlying().(type) {
 		case *types.Slice, *types.Map, *types.Pointer:
 			if _, slice := t.Underlying().(*types.Slice); slice || p.Low == nil && p.High == nil {

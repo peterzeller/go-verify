@@ -84,7 +84,7 @@ func (n *node) getMinimum() (res int) {
 func main() {}
 
 func client0(value int) (t *Tree) {
-    ensures write(tree(t)) && !(value in tree(t))
+    ensures write(tree(t)) && sorted(tree(t)) && !(value in tree(t))
 }
 
 func client1(t *Tree, value int) {

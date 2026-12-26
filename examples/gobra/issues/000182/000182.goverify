@@ -2,11 +2,22 @@
 
 package pkg
 
-// gobra[predicate]: pred (t *Tree) tree() { acc(&t.root) && (t.root != nil ==> t.root.tree()) }
-// gobra[predicate]: pred (n *node) tree() { acc(&n.value) && acc(&n.left) && acc(&n.right) && (n.left != nil ==> n.left.tree()) && (n.right != nil ==> n.right.tree()) && (n.left != nil ==> forall i int :: (0 <= i && i + 1 < len(n.left.orderedValues()) ==> (n.left.orderedValues())[i] < n.value)) && (n.right != nil ==> forall i int :: (0 <= i && i + 1 < len(n.right.orderedValues()) ==> (n.right.orderedValues())[i] > n.value)) }
-// gobra[ghost function]: requires n.tree() decreases n.tree() pure func (n *node) orderedValues() (res seq[int]) { return unfolding n.tree() in ((n.left == nil) ? seq[int] { } : n.left.orderedValues()) ++ seq[int] { n.value } ++ ((n.right == nil) ? seq[int] { } : n.right.orderedValues()) }
+def nodes(n *node) seq[int] {
+    if n == nil { return seq[int]{} }
+    owns n
+    return nodes(n.left) + seq[int]{n.value} + nodes(n.right)
+}
+
+def tree(t *Tree) seq[int] {
+    owns t
+    return nodes(t.root)
+}
+
+def sorted(s seq[int]) bool {
+    return forall i in 0..len(s) { forall j in 0..i { s[j] < s[i] } }
+}
 
 func NewTree() (t *Tree) {
-    // gobra[permission]: ensures t.tree()
-    // gobra[predicate]: fold t.tree()
+    ensures write(tree(t)) && sorted(tree(t))
+    ensures tree(t) == seq[int]{}
 }

@@ -128,7 +128,7 @@ func (t *translation) recursion(key string) {
 	})
 	if at < 0 {
 		if len(d.decreases.exprs) > 0 {
-			fail(invalid, guard.Ptr(d.decreases.exprs[0]).pos, "decreases has no effect, because %s doesn't call itself", t.name)
+			fail(invalid, guard.Ptr(d.decreases.exprs[0]).pos, "decreases has no effect, because %s doesn't call itself directly", t.name)
 		}
 		return
 	}
