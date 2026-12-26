@@ -6174,7 +6174,9 @@ def rewriteOwned (g : MVarId) (e : FVarId) : TacticM MVarId := g.withContext do
 def aboutValues (t : Lean.Expr) : Bool := (t.find? (·.isAppOf ``Owned.val)).isSome
 
 def aboutOwners (t : Lean.Expr) : Bool :=
-  let unchanged := t.isAppOfArity ``Eq 3 && (t.getArg! 1).isAppOf ``World.heap && (t.getArg! 2).isAppOf ``World.heap
+  -- that a cell or a whole structure is unchanged
+  let unchanged := t.isAppOfArity ``Eq 3 &&
+    ((t.getArg! 0).isConstOf ``Val || (t.getArg! 0).isAppOf ``Owned || (t.getArg! 0).isAppOf ``Option)
   !aboutValues t && (unchanged || (t.find? fun e =>
     e.isAppOf ``Owned.ok || e.isAppOf ``Owned.region || e.isAppOf ``World.own || e.isAppOf ``World.full).isSome)
 

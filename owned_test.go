@@ -98,7 +98,7 @@ func TestOwnedProofs(t *testing.T) {
 		{"features/no_semicolons/examples/list", "tail_reverse reverse"},
 		{"examples/tour/Tree", "Tree.Insert Tree.DeleteAll Tree.deleteLeftMost"},
 		{"examples/tutorial-examples/predicate", "head node.sum"},
-		{"examples/evaluation/binary_search_tree", "Tree.IsEmpty node.getMinimum node.deleteMinimum Tree.Insert"},
+		{"examples/evaluation/binary_search_tree", "Tree.IsEmpty node.getMinimum node.deleteMinimum node.insert node.delete"},
 	} {
 		dir := gobraFixture(t, tc.dir)
 		for _, fn := range strings.Fields(tc.functions) {
