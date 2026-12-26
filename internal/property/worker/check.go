@@ -74,16 +74,30 @@ func gvOwn(own *gvTrace, claimed bool) {
 
 // gvPart hands the locations of a part over to the whole.
 func gvPart[T any](own *gvTrace, part gvStructure[T]) T {
-	if !gvClaimStructure(own, true, part) {
+	if !own.claimAll(true, part.own) {
 		panic(gvShared)
 	}
 	own.size += part.own.size
 	return part.value
 }
 
-func gvClaimStructure[T any](t *gvTrace, write bool, s gvStructure[T]) bool {
+// gvClaimStructure claims everything that a definition owns. The permission
+// doesn't hold if memory doesn't have that shape.
+func gvClaimStructure[T any](t *gvTrace, write bool, find func() gvStructure[T]) (ok bool) {
 	t = gvRequireTrace(t)
-	for c := range s.own.writes {
+	defer func() {
+		if err := recover(); err != nil {
+			if err == any(gvTooDeep) {
+				panic(err)
+			}
+			t.detail, ok = fmt.Sprint(err), false
+		}
+	}()
+	return t.claimAll(write, find().own)
+}
+
+func (t *gvTrace) claimAll(write bool, own *gvTrace) bool {
+	for c := range own.writes {
 		if !t.claim(write, c.at, c.field) {
 			return false
 		}

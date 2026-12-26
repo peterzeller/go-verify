@@ -325,7 +325,7 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 func (a *Adapter) permission(p ir.Permission) ast.Expr {
 	write := id(strconv.FormatBool(p.Write))
 	if ir.OwnedCall(p.X) {
-		return invoke("gvClaimStructure", id(a.trace), write, a.structure(p.X))
+		return a.claimStructure(p.X, write)
 	}
 	x := a.expression(p.X)
 	args := []ast.Expr{id(a.trace), write, x}

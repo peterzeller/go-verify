@@ -2,145 +2,97 @@
 
 package main
 
-// gobra[predicate]: pred (t *Tree) tree() { acc(&t.root) && (t.root != nil ==> t.root.tree() && t.root.sorted(none[int], none[int])) }
-// gobra[predicate]: pred (n *node) tree() { acc(&n.value) && acc(&n.left) && acc(&n.right) && (n.left != nil ==> n.left.tree()) && (n.right != nil ==> n.right.tree()) }
-// gobra[ghost function]: requires n.tree() decreases n.tree() pure func (n *node) sorted(lowerBound, upperBound option[int]) bool { return unfolding n.tree() in (lowerBound != none[int] ==> get(lowerBound) < n.value) && (upperBound != none[int] ==> n.value < get(upperBound)) && (n.left != nil ==> n.left.sorted(lowerBound, some(n.value))) && (n.right != nil ==> n.right.sorted(some(n.value), upperBound)) }
-// gobra[ghost function]: requires n.tree() requires n.sorted(oldLowerBound, oldUpperBound) requires (oldLowerBound == none[int]) ==> (newLowerBound == none[int]) requires (oldUpperBound == none[int]) ==> (newUpperBound == none[int]) requires newLowerBound != none[int] ==> oldLowerBound != none[int] && get(oldLowerBound) >= get(newLowerBound) requires newUpperBound != none[int] ==> oldUpperBound != none[int] && get(oldUpperBound) <= get(newUpperBound) ensures n.tree() ensures n.sorted(oldLowerBound, oldUpperBound) && n.sorted(newLowerBound, newUpperBound) ensures n.sortedValues(oldLowerBound, oldUpperBound) == n.sortedValues(newLowerBound, newUpperBound) decreases n.tree() func (n *node) convert(oldLowerBound, oldUpperBound, newLowerBound, newUpperBound option[int]) { unfold n.tree() if (n.left != nil) { n.left.convert(oldLowerBound, some(n.value), newLowerBound, some(n.value)) } if (n.right != nil) { n.right.convert(some(n.value), oldUpperBound, some(n.value), newUpperBound) } fold n.tree() }
-// gobra[ghost function]: requires t.tree() ensures forall i int :: (0 <= i && i + 1 < len(res) ==> res[i] < res[i + 1]) decreases pure func (t *Tree) sortedValues() (res seq[int]) { return unfolding t.tree() in (t.root == nil) ? seq[int] { } : t.root.sortedValues(none[int], none[int]) }
-// gobra[ghost function]: requires n.tree() && n.sorted(lowerBound, upperBound) ensures n.sorted(lowerBound, upperBound) ensures forall i int :: (0 <= i && i < len(res) ==> ((lowerBound != none[int] ==> res[i] > get(lowerBound)) && (upperBound != none[int] ==> res[i] < get(upperBound)))) ensures forall i int :: (0 <= i && i + 1 < len(res) ==> res[i] < res[i + 1]) decreases n.tree() pure func (n *node) sortedValues(lowerBound, upperBound option[int]) (res seq[int]) { return unfolding n.tree() in (n.left == nil ? seq[int]{ } : n.left.sortedValues(lowerBound, some(n.value))) ++ seq[int]{ n.value } ++ (n.right == nil ? seq[int]{ } : n.right.sortedValues(some(n.value), upperBound)) }
-// gobra[ghost function]: requires t.tree() decreases pure func (t *Tree) pureContains(value int) bool { return unfolding t.tree() in t.root != nil && value elem t.root.sortedValues(none[int], none[int]) }
+// nodes is the tree below n: it owns every node, and stands for the sequence
+// of their values from left to right.
+def nodes(n *node) seq[int] {
+    if n == nil { return seq[int]{} }
+    owns n
+    return nodes(n.left) + seq[int]{n.value} + nodes(n.right)
+}
+
+def tree(t *Tree) seq[int] {
+    owns t
+    return nodes(t.root)
+}
+
+// Each value is smaller than the ones to its right. Gobra passes bounds for the
+// values of a subtree instead, as ghost parameters.
+def sorted(s seq[int]) bool {
+    return forall i in 0..len(s) { forall j in 0..i { s[j] < s[i] } }
+}
 
 func NewTree() (t *Tree) {
-    ensures (t.root == nil)
-    // gobra[permission]: ensures t.tree()
-    // gobra[predicate]: fold t.tree()
+    ensures write(tree(t)) && tree(t) == seq[int]{}
+    ensures t.root == nil
 }
 
 func (t *Tree) IsEmpty() (res bool) {
+    borrows read(tree(t))
     ensures res == (t.root == nil)
-    ensures res == (t.root == nil)
-    // gobra[permission]: requires t.tree()
+    ensures res == (len(tree(t)) == 0)
 }
 
 func (t *Tree) Contains(value int, dividend int) (res bool) {
     requires dividend > 0
-    // gobra[permission]: requires acc(t.tree(), 1 / dividend)
-    // gobra[permission]: ensures acc(t.tree(), 1 / dividend)
-    // gobra[sequence]: ensures res == t.pureContains(value)
-    // gobra[predicate]: fold acc(t.tree(), 1/dividend)
+    borrows read(tree(t)) && sorted(tree(t))
+    ensures res == (value in tree(t))
 }
 
 func (n *node) contains(value int, dividend int) (res bool) {
     requires dividend > 0
-    // gobra-note[ghost parameter]: lowerBound option[int]
-    // gobra-note[ghost parameter]: upperBound option[int]
-    // gobra[permission]: requires acc(n.tree(), 1 / dividend)
-    // gobra[recursive pure function]: requires n.sorted(lowerBound, upperBound)
-    // gobra[permission]: ensures acc(n.tree(), 1 / dividend)
-    // gobra[recursive pure function]: ensures n.sorted(lowerBound, upperBound)
-    // gobra[sequence]: ensures res == value elem n.sortedValues(lowerBound, upperBound)
-    // gobra[predicate]: fold acc(n.tree(), 1/dividend)
+    borrows n != nil && read(nodes(n)) && sorted(nodes(n))
+    ensures res == (value in nodes(n))
 }
 
 func (t *Tree) Insert(value int) {
-    // gobra[permission]: requires t.tree()
-    // gobra[permission]: ensures t.tree()
-    // gobra[sequence]: ensures value elem t.sortedValues()
-    // gobra[sequence]: ensures len(t.sortedValues()) == old(len(t.sortedValues())) + ((value elem old(t.sortedValues()) ? 0 : 1))
-    // gobra[quantifier]: ensures forall i int :: i elem old(t.sortedValues()) ==> i elem t.sortedValues()
-    // gobra[sequence]: ensures value elem old(t.sortedValues()) ==> old(t.sortedValues()) == t.sortedValues()
-    // gobra[predicate]: fold t.root.tree()
-    // gobra[predicate]: fold t.tree()
+    borrows write(tree(t)) && sorted(tree(t))
+    ensures set(tree(t)) == set(old(tree(t))) + set[int]{value}
 }
 
 func (n *node) insert(value int) {
-    // gobra-note[ghost parameter]: lowerBound option[int]
-    // gobra-note[ghost parameter]: upperBound option[int]
-    // gobra[permission]: requires n.tree()
-    // gobra[option]: requires lowerBound != none[int] ==> get(lowerBound) < value
-    // gobra[option]: requires upperBound != none[int] ==> get(upperBound) > value
-    // gobra[recursive pure function]: requires n.sorted(lowerBound, upperBound)
-    // gobra[permission]: ensures n.tree()
-    // gobra[recursive pure function]: ensures n.sorted(lowerBound, upperBound)
-    // gobra[sequence]: ensures value elem n.sortedValues(lowerBound, upperBound)
-    // gobra[sequence]: ensures len(n.sortedValues(lowerBound, upperBound)) == old(len(n.sortedValues(lowerBound, upperBound))) + ((value elem old(n.sortedValues(lowerBound, upperBound)) ? 0 : 1))
-    // gobra[quantifier]: ensures forall i int :: i elem old(n.sortedValues(lowerBound, upperBound)) ==> i elem n.sortedValues(lowerBound, upperBound)
-    // gobra[sequence]: ensures value elem old(n.sortedValues(lowerBound, upperBound)) ==> old(n.sortedValues(lowerBound, upperBound)) == n.sortedValues(lowerBound, upperBound)
-    // gobra[predicate]: fold n.left.tree()
-    // gobra[predicate]: fold n.right.tree()
-    // gobra[predicate]: fold n.tree()
+    borrows n != nil && write(nodes(n)) && sorted(nodes(n))
+    ensures set(nodes(n)) == set(old(nodes(n))) + set[int]{value}
 }
 
 func (t *Tree) Delete(value int) {
-    // gobra[permission]: requires t.tree()
-    // gobra[permission]: ensures t.tree()
-    // gobra[sequence]: ensures !(value elem t.sortedValues())
-    // gobra[predicate]: fold t.tree()
+    borrows write(tree(t)) && sorted(tree(t))
+    ensures set(tree(t)) <= set(old(tree(t))) - set[int]{value}
+    ensures value in old(tree(t)) implies set(tree(t)) == set(old(tree(t))) - set[int]{value}
 }
 
+// If value isn't in the tree, delete drops the subtree where the search for it
+// ends. Gobra doesn't notice, because the original contract only says that value
+// is gone. So this says what is left only if value was there.
 func (n *node) delete(value int) (res *node) {
-    // gobra-note[ghost parameter]: lowerBound option[int]
-    // gobra-note[ghost parameter]: upperBound option[int]
-    // gobra[permission]: requires n.tree()
-    // gobra[option]: requires lowerBound != none[int] ==> get(lowerBound) < value
-    // gobra[option]: requires upperBound != none[int] ==> get(upperBound) > value
-    // gobra[recursive pure function]: requires n.sorted(lowerBound, upperBound)
-    // gobra[permission]: ensures res != nil ==> res.tree()
-    // gobra[recursive pure function]: ensures res != nil ==> res.sorted(lowerBound, upperBound)
-    // gobra[sequence]: ensures res != nil ==> !(value elem res.sortedValues(lowerBound, upperBound))
-    // gobra[predicate]: fold n.tree()
-    // gobra[ghost function]: n.left.convert(lowerBound, some(n.value), lowerBound, some(minValue))
-    // gobra[ghost function]: res.convert(lowerBound, some(n.value), lowerBound, upperBound)
-    // gobra[ghost function]: res.convert(some(n.value), upperBound, lowerBound, upperBound)
+    requires n != nil && write(nodes(n)) && sorted(nodes(n))
+    ensures write(nodes(res)) && sorted(nodes(res))
+    ensures set(nodes(res)) <= set(old(nodes(n))) - set[int]{value}
+    ensures value in old(nodes(n)) implies set(nodes(res)) == set(old(nodes(n))) - set[int]{value}
 }
 
 func (n *node) deleteMinimum() (res *node, minimum int) {
-    // gobra-note[ghost parameter]: lowerBound option[int]
-    // gobra-note[ghost parameter]: upperBound option[int]
-    // gobra[permission]: requires n.tree()
-    // gobra[recursive pure function]: requires n.sorted(lowerBound, upperBound)
-    // gobra[permission]: ensures res != nil ==> res.tree()
-    // gobra[recursive pure function]: ensures res != nil ==> res.sorted(some(minimum), upperBound)
-    // gobra[sequence]: ensures res != nil ==> !(minimum elem res.sortedValues(some(minimum), upperBound))
-    // gobra[option]: ensures lowerBound != none[int] ==> get(lowerBound) < minimum
-    // gobra[option]: ensures upperBound != none[int] ==> get(upperBound) > minimum
-    // gobra[predicate]: fold n.tree()
+    requires n != nil && write(nodes(n))
+    ensures write(nodes(res))
+    ensures old(nodes(n)) == seq[int]{minimum} + nodes(res)
 }
 
 func (n *node) getMinimum() (res int) {
-    // gobra-note[ghost parameter]: lowerBound option[int]
-    // gobra-note[ghost parameter]: upperBound option[int]
-    // gobra[permission]: requires n.tree()
-    // gobra[recursive pure function]: requires n.sorted(lowerBound, upperBound)
-    // gobra[permission]: ensures n.tree()
-    // gobra[recursive pure function]: ensures n.sorted(lowerBound, upperBound)
-    // gobra[option]: ensures lowerBound != none[int] ==> res > get(lowerBound)
-    // gobra[option]: ensures upperBound != none[int] ==> res < get(upperBound)
-    // gobra[sequence]: ensures res == (n.sortedValues(lowerBound, upperBound))[0]
-    // gobra[predicate]: fold n.tree()
+    borrows n != nil && read(nodes(n))
+    ensures res == nodes(n)[0]
 }
 
 func main() {}
 
 func client0(value int) (t *Tree) {
-    // gobra[permission]: ensures t.tree()
-    // gobra[ghost function]: assert !t.pureContains(value)
-    // gobra[sequence]: assert t.sortedValues() == seq[int]{value}
+    ensures write(tree(t)) && !(value in tree(t))
 }
 
 func client1(t *Tree, value int) {
-    // gobra[permission]: requires t.tree()
-    // gobra[permission]: ensures t.tree()
-    // gobra[sequence]: oldValues = t.sortedValues()
-    // gobra[sequence]: newValues = t.sortedValues()
-    // gobra[sequence]: assert oldValues == newValues
+    borrows write(tree(t)) && sorted(tree(t))
+    ensures tree(t) == old(tree(t))
 }
 
 func client2(t *Tree, value int) {
-    // gobra[permission]: requires t.tree()
-    // gobra[permission]: ensures t.tree()
-    // gobra[sequence]: oldValues = t.sortedValues()
-    // gobra[sequence]: newValues = t.sortedValues()
-    // gobra[ghost function]: assert t.pureContains(value)
-    // gobra[sequence]: if (value elem oldValues) { assert oldValues == newValues } else { }
+    borrows write(tree(t)) && sorted(tree(t))
+    ensures value in tree(t)
 }

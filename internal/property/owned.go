@@ -3,6 +3,7 @@ package property
 import (
 	"go/ast"
 	"go/token"
+	"strconv"
 
 	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
@@ -19,24 +20,52 @@ func ownParameter() *ast.Field { return param("own", &ast.StarExpr{X: id("gvTrac
 // structure evaluates a call of a definition that owns memory, with the
 // locations.
 func (a *Adapter) structure(v ir.Value) ast.Expr {
+	actuals := structureArgs(v)
+	args := make([]ast.Expr, len(actuals))
+	for i, arg := range actuals {
+		args[i] = a.expression(arg)
+	}
+	return a.applyStructure(v, args)
+}
+
+func structureArgs(v ir.Value) []ir.Value {
+	if x, ok := v.Node.(ir.Recursion); ok {
+		return x.Args
+	}
+	return guard.As[ir.Invoke](v.Node).Args
+}
+
+// claimStructure prints a permission. Its arguments have to be defined, but it
+// is false if memory doesn't have the shape that the definition describes.
+func (a *Adapter) claimStructure(v ir.Value, write ast.Expr) ast.Expr {
+	var body []ast.Stmt
+	var args []ast.Expr
+	for i, arg := range structureArgs(v) {
+		name := id("gvArgument" + strconv.Itoa(i))
+		body = append(body, &ast.AssignStmt{Lhs: []ast.Expr{name}, Tok: token.DEFINE, Rhs: []ast.Expr{a.expression(arg)}})
+		args = append(args, name)
+	}
+	def := guard.As[ir.FunctionOf](guard.As[ir.Invoke](v.Node).Fn.Node).Def
+	find := returning(a.structureType(guard.Ptr(def)), a.applyStructure(v, args))
+	body = append(body, &ast.ReturnStmt{Results: []ast.Expr{invoke("gvClaimStructure", id(a.trace), write, find)}})
+	return call(&ast.FuncLit{Type: signature(id("bool")), Body: &ast.BlockStmt{List: body}})
+}
+
+func (a *Adapter) applyStructure(v ir.Value, actuals []ast.Expr) ast.Expr {
 	owner := ast.Expr(id("nil"))
 	if a.trace == "own" {
 		owner = id("own")
 	}
 	var fn ast.Expr
 	var def *ir.Definition
-	var actuals []ir.Value
 	switch x := v.Node.(type) {
 	case ir.Recursion:
-		def, actuals = guard.Ptr(x.Def), x.Args
+		def = guard.Ptr(x.Def)
 		fn = invoke(selfName(def))
 	case ir.Invoke:
-		def, actuals = guard.Ptr(guard.As[ir.FunctionOf](x.Fn.Node).Def), x.Args
+		def = guard.Ptr(guard.As[ir.FunctionOf](x.Fn.Node).Def)
 	}
-	args := []ast.Expr{owner}
-	for _, arg := range actuals {
-		args = append(args, a.expression(arg))
-	}
+	args := append([]ast.Expr{owner}, actuals...)
 	if fn != nil {
 		return invoke("gvCallSelf", id("gv"), returning(a.structureType(def), call(fn, args...)))
 	}

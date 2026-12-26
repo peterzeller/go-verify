@@ -2713,12 +2713,32 @@ theorem has_mem {l : List α} {d v : α} : (∃ i, i < l.length ∧ l.getD i d =
   · rintro ⟨i, h, e⟩; exact ⟨i, h, by simpa [List.getD, h] using e⟩
 theorem not_mem {l : List α} {d v : α} : (∀ i, i < l.length → ¬ l.getD i d = v) ↔ ¬ v ∈ l := by
   rw [← has_mem (d := d)]; simp
+theorem all_mem {l : List α} {d : α} {P : α → Prop} : (∀ i, i < l.length → P (l.getD i d)) ↔ ∀ x, x ∈ l → P x := by
+  constructor
+  · intro h x hx
+    obtain ⟨i, hi, e⟩ := has_mem (d := d) |>.2 hx
+    exact e ▸ h i hi
+  · exact fun h i hi => h _ (has_mem.1 ⟨i, hi, rfl⟩)
+theorem all_pairs {l : List α} {d : α} {R : α → α → Prop} :
+    (∀ i, i < l.length → ∀ j, j < i → R (l.getD j d) (l.getD i d)) ↔ l.Pairwise R := by
+  rw [List.pairwise_iff_getElem]
+  constructor
+  · intro h j i hj hi lt
+    simpa [List.getD, hj, hi] using h i hi j lt
+  · intro h i hi j lt
+    have hj : j < l.length := by omega
+    simpa [List.getD, hj, hi] using h j i hj hi lt
 theorem new_id {i : Nat} : (Ref.new α i).id = i := rfl
 theorem new_nil {i : Nat} : (Ref.new α i).nil = false := rfl
 theorem full_write {w : World} {k l : Loc} {v : Val} : (w.write k v).full l ↔ w.full l := Iff.rfl
 theorem frame_next {r m : Loc → Prop} {w w' : World} (f : Frame r m w w') : w.next ≤ w'.next := f.1
 theorem cells_at {init : List Val} {w : World} {i : Nat} : cells init w i = init.getD i .none := rfl
-grind_pattern region_at => p.region, p.at i
+grind_pattern region_at => p.at i
+theorem ordered (a b : BitVec n) : a = b ∨ a.toInt < b.toInt ∨ b.toInt < a.toInt := by
+  by_cases h : a = b
+  · exact .inl h
+  · have : a.toInt ≠ b.toInt := fun e => h (BitVec.eq_of_toInt_eq e)
+    omega
 theorem write_valid {w : World} {k : Loc} {v : Val} : (w.write k v).valid ↔ w.valid := Iff.rfl
 theorem alloc_valid {w : World} {init : Nat → Val} (h : w.valid) : (w.alloc init).valid := valid_alloc init h
 grind_pattern alloc_valid => w.alloc init, w.valid
@@ -3251,6 +3271,9 @@ initialize registerTraceClass `goverify.owned
 -- Equations between owned values that an earlier condition of the same function
 -- proved, as functions of the hypotheses they use.
 initialize ownedProofs : IO.Ref (Std.HashMap Lean.Expr (Array Lean.Expr × Lean.Expr)) ← IO.mkRef {}
+-- What a definition asks can rely on what it asked before.
+theorem and_then {a a' b b' : Prop} (h : a = a') (k : a' → b = b') : (a ∧ b) = (a' ∧ b') := by
+  subst h; exact propext ⟨fun x => ⟨x.1, k x.1 ▸ x.2⟩, fun x => ⟨x.1, k x.1 ▸ x.2⟩⟩
 theorem not_if {c : Prop} [Decidable c] {a b : α} (h : ¬ c) : (if c then a else b) = b := if_neg h
 
 -- The first choice that a definition makes: an `if` that no binder encloses.
@@ -3288,7 +3311,8 @@ elab "go_mem_owned " id:ident : command => do
           let mut t := sets[0]!
           for h in hs do t ← t.add (.fvar h.fvarId!) #[] h
           sets := sets.set! 0 t
-          let ctx ← Simp.mkContext (simpTheorems := sets) (congrTheorems := ← getSimpCongrTheorems)
+          let congr := addSimpCongrTheoremEntry (← getSimpCongrTheorems) (← mkSimpCongrTheorem ``and_then 1000)
+          let ctx ← Simp.mkContext { contextual := true } (simpTheorems := sets) (congrTheorems := congr)
           let (r, _) ← simp e ctx #[procs]
           let pf ← mkEqTrans pf (← r.getProof)
           match fuel, choice? r.expr with
@@ -3335,18 +3359,36 @@ elab "go_mem_owned " id:ident : command => do
   let r := mkIdent `r
   let holes ← xs.mapM fun _ => `(_)
   let run (c : TSyntax `command) := Lean.Elab.Command.elabCommand c
-  run (← `(theorem $(rule "frame") (h h' : Loc → Val) $bs* : ∀ x R n, ($d h $xs*).Is x R n → (∀ l, R l → h' l = h l) → ($d h' $xs*).Is x R n := by
+  -- Parts that another definition describes are framed by its own rule.
+  let others ← (ownedExt.getState (← getEnv)).filter (· != name) |>.mapM fun other => do
+    let info ← Lean.Elab.Command.liftCoreM (getConstInfo other)
+    let hs ← (List.range (info.type.getForallBinderNames.length - 1)).toArray.mapM fun _ => `(_)
+    let frame := mkIdent (`_root_ ++ other ++ `frame)
+    `(tactic| refine Owned.kept_sub (fun x R n i => $frame h h' $hs* x R n i) fun _ => ?_)
+  let steps ← `(tactic| repeat' first
+    | exact Owned.kept_done
+    | refine Owned.kept_if ?_ ?_
+    | refine Owned.kept_ask fun _ => ?_
+    | refine Owned.kept_owns ?_
+    $[| $others:tactic]*
+    | refine Owned.kept_sub (fun x R n i => $(mkIdent `ih) $holes* (x, R, n) i) fun _ => ?_)
+  -- Lean states this rule on demand.
+  let recursive ← try
+      discard <| Lean.Elab.Command.liftCoreM (realizeGlobalConstNoOverload (mkIdent (`_root_ ++ name ++ `partial_correctness)))
+      pure true
+    catch _ => pure false
+  if !recursive then
+    run (← `(theorem $(rule "frame") (h h' : Loc → Val) $bs* : ∀ x R n, ($d h $xs*).Is x R n → (∀ l, R l → h' l = h l) → ($d h' $xs*).Is x R n := by
+      unfold $d:ident
+      refine Owned.kept_start (h := h) (h' := h') ?_
+      $steps:tactic))
+  else run (← `(theorem $(rule "frame") (h h' : Loc → Val) $bs* : ∀ x R n, ($d h $xs*).Is x R n → (∀ l, R l → h' l = h l) → ($d h' $xs*).Is x R n := by
       have key := $(mkIdent (name ++ `partial_correctness)) h (fun $(xs.push p)* => (∀ l, ($p).2.1 l → h' l = h l) → ($d h' $xs*).Is ($p).1 ($p).2.1 ($p).2.2) (by
-        intro rec ih $(xs.push r)* i
+        intro rec $(mkIdent `ih) $(xs.push r)* i
         rw [$d:ident]
         revert i
         refine Owned.kept_start (h := h) (h' := h') ?_ ($r).1 ($r).2.1 ($r).2.2
-        repeat' first
-          | exact Owned.kept_done
-          | refine Owned.kept_if ?_ ?_
-          | refine Owned.kept_ask fun _ => ?_
-          | refine Owned.kept_owns ?_
-          | refine Owned.kept_sub (fun x R n i => ih $holes* (x, R, n) i) fun _ => ?_)
+        $steps:tactic)
       exact fun x R n i => key $xs* (x, R, n) i))
   run (← `(theorem $(rule "write") {w : World} $is* {l : Loc} {v : Val} (o : ($d w.heap $xs*).ok) (out : ¬ ($d w.heap $xs*).region l) :
       $d (w.write l v).heap $xs* = $d w.heap $xs* := Owned.keep_write (q := fun h => $d h $xs*) (fun h h' => $(rule "frame") h h' $xs*) o out))
@@ -3355,6 +3397,9 @@ elab "go_mem_owned " id:ident : command => do
   run (← `(theorem $(rule "moved") {r m : Loc → Prop} {w w' : World} $is* (fr : Frame r m w w') (v : w.valid) (o : ($d w.heap $xs*).ok) (held : ∀ l, ($d w.heap $xs*).region l → 0 < w.own l)
       (out : ∀ l, ($d w.heap $xs*).region l → ¬ r l) :
       $d w'.heap $xs* = $d w.heap $xs* := Owned.keep_frame (q := fun h => $d h $xs*) (fun h h' => $(rule "frame") h h' $xs*) fr v o held out))
+  -- A call that only reads. The search doesn't discharge the last condition above.
+  run (← `(theorem $(rule "same") {m : Loc → Prop} {w w' : World} $is* (fr : Frame (fun _ => False) m w w') (v : w.valid) (o : ($d w.heap $xs*).ok) (held : ∀ l, ($d w.heap $xs*).region l → 0 < w.own l) :
+      $d w'.heap $xs* = $d w.heap $xs* := $(rule "moved") fr v o held fun _ _ => id))
 
 -- `go_mem_unfold` replaces the folded definitions by their bodies.
 macro "go_mem_unfold" : tactic =>
@@ -5964,6 +6009,16 @@ def pointerOf (t : Lean.Expr) : Option Lean.Expr :=
     if t.appArg!.isAppOfArity ``Ref.at 3 then some (t.appArg!.getArg! 1) else none
   else none
 
+-- The world before a call that only read, if the last step to `w` was one.
+def unchanged (w : Lean.Expr) : MetaM (Option Lean.Expr) := do
+  let some x := (← before w)[0]? | return none
+  for d in ← getLCtx do
+    let t ← instantiateMVars d.type
+    if t.isAppOfArity ``Frame 4 && t.getArg! 3 == w && t.getArg! 2 == x then
+      if let .lam _ _ body _ := t.getArg! 0 then
+        if body.isConstOf ``False then return some x
+  return none
+
 -- The steps from the nearest earlier world that the context describes `t`, or
 -- the node it reads, in. The array starts with `w` and is empty if no world does.
 def stepsBack (t w : Lean.Expr) (all : Array Lean.Expr) : MetaM (Array Lean.Expr) := do
@@ -5971,6 +6026,9 @@ def stepsBack (t w : Lean.Expr) (all : Array Lean.Expr) : MetaM (Array Lean.Expr
     | some p => all.any fun s => worldOf s == some x &&
         (s == inWorld t x || (!s.isAppOfArity ``World.heap 2 && s.getAppArgs.contains p))
     | none => all.contains (inWorld t x)
+  -- A new object is described by its allocation.
+  let known (x : Lean.Expr) := known x || (t.isAppOfArity ``World.heap 2 && x.isAppOfArity ``World.alloc 2 &&
+    (t.appArg!.find? fun s => s.isAppOfArity ``Ref.new 2 && s.appArg! == mkApp (mkConst ``World.next) (x.getArg! 0)).isSome)
   let mut steps := #[w]
   for _ in [0:frameDepth] do
     let some x := (← before steps.back!)[0]? | return #[]
@@ -6029,10 +6087,18 @@ def recallOwned (t : Lean.Expr) : MetaM (Option Lean.Expr) := do
   for h in hyps do
     let some x := here[h]? | return none
     args := args.push x
-  let r := (mkAppN proof args).headBeta
-  return some r
+  return some (← mkAuxTheorem t (mkAppN proof args).headBeta)
+
+-- A search that is undone also takes the lemmas back that it split off.
+partial def inlineLemmas (env : Environment) (e : Lean.Expr) : Lean.Expr :=
+  e.replace fun
+    | .const n us => match env.find? n with
+      | some (.thmInfo i) => if n.isInternalDetail then some (inlineLemmas env (i.value.instantiateLevelParams i.levelParams us)) else none
+      | _ => none
+    | _ => none
 
 def rememberOwned (t proof : Lean.Expr) : MetaM Unit := do
+  let proof := inlineLemmas (← getEnv) proof
   let proof ← Core.betaReduce proof
   let mut hyps := #[]
   for d in ← getLCtx do
@@ -6081,9 +6147,9 @@ def openOwned (g : MVarId) (t : Lean.Expr) (wide : Bool) : TacticM (Option MVarI
 elab "go_mem_owned_close" : tactic => do
   let mut rules : Array (TSyntax ``Lean.Parser.Tactic.grindParam) := #[]
   for d in Vcs.ownedExt.getState (← getEnv) do
-    for s in ["write", "alloc", "moved"] do
+    for s in ["write", "alloc", "moved", "same"] do
       rules := rules.push (← `(Lean.Parser.Tactic.grindParam| $(mkIdent (d ++ Name.mkSimple s)):ident))
-  evalTactic (← `(tactic| grind (splits := 25) (ematch := 12) [World.full_pos, = Owned.at_eq, = Owned.at_id, = Owned.region_id, Owned.region_at, = Owned.heap_write, = Owned.own_write, = Owned.next_write, = Owned.full_iff,
+  evalTactic (← `(tactic| grind (splits := 25) (ematch := 12) [World.full_pos, = Owned.at_eq, = Owned.at_id, = Owned.region_id, = Owned.heap_write, = Owned.own_write, = Owned.next_write, = Owned.full_iff,
     = Owned.heap_alloc, = Owned.own_alloc, = Owned.next_alloc, = Mem.dec_enc, = Owned.new_id, = Owned.new_nil, = Owned.full_write, = Owned.write_valid, Owned.alloc_valid, Owned.frame_own, Owned.frame_heap, Owned.frame_next, $rules,*]))
 
 -- Rewrite the goal and the hypotheses about owned values with `e : a = b`.
@@ -6101,12 +6167,44 @@ def rewriteOwned (g : MVarId) (e : FVarId) : TacticM MVarId := g.withContext do
     return g'
   catch _ => return g
 
+def aboutValues (t : Lean.Expr) : Bool := (t.find? (·.isAppOf ``Owned.val)).isSome
+
+-- Who owns what doesn't depend on facts about values, such as that a list is
+-- sorted. They can contain quantifiers that make the search slow.
+def ownersOnly (g : MVarId) : MetaM MVarId := do
+  if ← g.withContext do return aboutValues (← instantiateMVars (← g.getType)) then return g
+  let mut g ← g.casesAnd
+  for d in ← g.withContext getLCtx do
+    if d.isImplementationDetail then continue
+    if ← g.withContext do return aboutValues (← instantiateMVars d.type) && (← isProp d.type) then
+      g ← g.tryClear d.fvarId
+  return g
+
+def closeOwned (g : MVarId) : TacticM Bool := g.withContext do
+  let t0 ← IO.monoMsNow
+  let saved ← saveState
+  let whole := g
+  let g := (← mkFreshExprSyntheticOpaqueMVar (← whole.getType)).mvarId!
+  let start := g
+  let g ← ownersOnly g
+  let state ← if ← isTracingEnabledFor `goverify.owned then g.withContext do addMessageContextFull m!"{g}" else pure m!""
+  let done ← closeWith g (← `(tactic| first | assumption | go_mem_owned_close))
+  if done then
+    -- One lemma per step. Otherwise each step copies the ones that it uses.
+    let proof ← instantiateMVars (mkMVar start)
+    let type ← instantiateMVars (← whole.getType)
+    whole.assign (← if proof.hasExprMVar then pure proof else mkAuxTheorem type proof)
+  else
+    saved.restore
+    trace[goverify.owned] "open: {state}"
+  trace[goverify.owned] "close: {done} {(← IO.monoMsNow) - t0} ms"
+  return done
+
 -- Prove `t` with the facts about the steps up to `w`, or recall a proof.
 def proveOwned (g : MVarId) (t w : Lean.Expr) : TacticM (Option Lean.Expr) := g.withContext do
   if let some p ← recallOwned t then return some p
   let m ← mkFreshExprSyntheticOpaqueMVar t
-  let small ← upTo m.mvarId! w
-  unless ← closeWith small (← `(tactic| go_mem_owned_close)) do return none
+  unless ← closeOwned (← upTo m.mvarId! w) do return none
   let proof ← instantiateMVars m
   rememberOwned t proof
   return some proof
@@ -6126,43 +6224,6 @@ def storedValue (g : MVarId) (t w : Lean.Expr) : TacticM (Option Lean.Expr) := g
   let m ← mkFreshExprSyntheticOpaqueMVar (← mkEq t r.expr)
   unless ← closeWith m.mvarId! (← `(tactic| (subst_vars; simp [GV.Mem.Owned.heap_write, GV.Mem.Owned.heap_alloc, GV.Mem.Owned.at_eq, GV.Mem.Owned.cells_at]))) do return none
   mkExpectedTypeHint (← instantiateMVars m) (← m.mvarId!.getType)
-
--- State owned values and reads in the earliest world that has them, and unfold
--- the values whose branch is known.
-partial def ownedFacts (g : MVarId) (wide : Bool) (seen : Lean.ExprSet := {}) (fuel : Nat := 80) : TacticM MVarId := g.withContext do
-  if fuel == 0 then return g
-  let all ← ownedTerms g
-  for t in all do
-    if seen.contains t then continue
-    let seen := seen.insert t
-    let some w := worldOf t | continue
-    if t.isAppOfArity ``World.heap 2 then
-      if let some e ← storedValue g t w then
-        let (e, g) ← g.note `same e
-        return ← ownedFacts (← rewriteOwned g e) wide seen (fuel - 1)
-    else if let some g ← openOwned g t wide then
-      return ← ownedFacts g wide seen (fuel - 1)
-    -- Carry the value forward from the world that knows it, one step at a time.
-    let mut steps ← stepsBack t w all
-    if t.isAppOfArity ``World.heap 2 then
-      for i in [1:steps.size] do
-        if (← storedValue g (inWorld t steps[i]!) steps[i]!).isSome then
-          steps := steps.extract 0 (i + 1)
-          break
-    let mut now := g
-    for i in (List.range (steps.size - 1)).reverse do
-      let next ← now.withContext do
-        let goal ← mkEq (inWorld t steps[i]!) (inWorld t steps[i+1]!)
-        let t0 ← IO.monoMsNow
-        let proof ← proveOwned now goal steps[i]!
-        trace[goverify.owned] "{proof.isSome} {(← IO.monoMsNow) - t0} ms {fuel}: {goal}"
-        let some proof := proof | return none
-        let (e, g) ← now.note `same proof goal
-        return some (← rewriteOwned g e)
-      let some g := next | break
-      now := g
-    return ← ownedFacts now wide seen (fuel - 1)
-  return g
 
 -- Once an unfolded value is known to be defined, its parts replace it.
 partial def useParts (g : MVarId) (tried : Array Lean.Expr := #[]) : TacticM MVarId := g.withContext do
@@ -6195,6 +6256,52 @@ partial def useParts (g : MVarId) (tried : Array Lean.Expr := #[]) : TacticM MVa
     return ← useParts g (tried.push ty)
   return g
 
+-- State owned values and reads in the earliest world that has them, and unfold
+-- the values whose branch is known.
+partial def ownedFacts (g : MVarId) (wide : Bool) (seen : Lean.ExprSet := {}) (fuel : Nat := 80) : TacticM MVarId := g.withContext do
+  if fuel == 0 then return g
+  let all ← ownedTerms g
+  for t in all do
+    if seen.contains t then continue
+    let seen := seen.insert t
+    let some w := worldOf t | continue
+    if t.isAppOfArity ``World.heap 2 then
+      if let some e ← storedValue g t w then
+        let (e, g) ← g.note `same e
+        return ← ownedFacts (← rewriteOwned g e) wide seen (fuel - 1)
+    else if let some x ← unchanged w then
+      -- Nothing was written since `x`, so the value needs no unfolding.
+      let goal ← mkEq t (inWorld t x)
+      if let some proof ← proveOwned g goal w then
+        let (e, g) ← g.note `same proof goal
+        return ← ownedFacts (← rewriteOwned g e) wide seen (fuel - 1)
+    if t.isAppOfArity ``World.heap 2 then pure ()
+    else if let some g ← openOwned g t wide then
+      -- What the function starts with is known to be defined.
+      let g ← if (← before w).isEmpty then useParts g else pure g
+      return ← ownedFacts g wide seen (fuel - 1)
+    -- Carry the value forward from the world that knows it, one step at a time.
+    let mut steps ← stepsBack t w all
+    if t.isAppOfArity ``World.heap 2 then
+      for i in [1:steps.size] do
+        if (← storedValue g (inWorld t steps[i]!) steps[i]!).isSome then
+          steps := steps.extract 0 (i + 1)
+          break
+    let mut now := g
+    for i in (List.range (steps.size - 1)).reverse do
+      let next ← now.withContext do
+        let goal ← mkEq (inWorld t steps[i]!) (inWorld t steps[i+1]!)
+        let t0 ← IO.monoMsNow
+        let proof ← proveOwned now goal steps[i]!
+        trace[goverify.owned] "{proof.isSome} {(← IO.monoMsNow) - t0} ms {fuel}: {goal}"
+        let some proof := proof | return none
+        let (e, g) ← now.note `same proof goal
+        return some (← rewriteOwned g e)
+      let some g := next | break
+      now := g
+    return ← ownedFacts now wide seen (fuel - 1)
+  return g
+
 def mentionsOwned (g : MVarId) : MetaM Bool := g.withContext do
   let owned := Vcs.ownedExt.getState (← getEnv)
   if owned.isEmpty then return false
@@ -6202,11 +6309,50 @@ def mentionsOwned (g : MVarId) : MetaM Bool := g.withContext do
   if hit (← instantiateMVars (← g.getType)) then return true
   (← getLCtx).anyM fun d => return hit (← instantiateMVars d.type)
 
+-- What the conditions of the program say about pointers and numbers: a branch
+-- `p.nil ∨ q.nil` once `p.nil` is known, and how two numbers that it compares are ordered.
+def useConditions (g : MVarId) : TacticM MVarId := do
+  let mut g ← g.casesAnd
+  let asksNil (t : Lean.Expr) : Bool := (t.find? (·.isAppOf ``Ref.nil)).isSome && !(t.find? (·.isAppOf ``World.own)).isSome
+  let decided (t : Lean.Expr) : Bool := t.isAppOfArity ``Eq 3 && (t.getArg! 1).isAppOf ``Ref.nil && (t.getArg! 2).isConst
+  let (facts, open_) ← g.withContext do
+    let mut facts := #[]
+    let mut open_ := #[]
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      let t ← instantiateMVars d.type
+      if decided t then facts := facts.push d.fvarId
+      else if t.isAppOfArity ``Or 2 && asksNil t then open_ := open_.push d.fvarId
+    return (facts, open_)
+  if !facts.isEmpty && !open_.isEmpty then
+    g ← g.withContext do
+      let mut thms ← getSimpTheorems
+      for f in facts do thms ← thms.add (.fvar f) #[] (.fvar f)
+      let ctx ← Simp.mkContext (simpTheorems := #[thms]) (congrTheorems := ← getSimpCongrTheorems)
+      try
+        let (some (_, g'), _) ← simpGoal g ctx (simplifyTarget := false) (fvarIdsToSimp := open_) | return g
+        return g'
+      catch _ => return g
+  let pairs ← g.withContext do
+    let mut pairs : Array (Lean.Expr × Lean.Expr) := #[]
+    for d in ← getLCtx do
+      if d.isImplementationDetail || !(← isProp d.type) then continue
+      let t ← instantiateMVars d.type
+      if aboutValues t then continue
+      let some lt := t.find? fun e => (e.isAppOfArity ``LT.lt 4 || e.isAppOfArity ``LE.le 4) && !e.hasLooseBVars &&
+        (e.getArg! 2).isAppOfArity ``BitVec.toInt 2 && (e.getArg! 3).isAppOfArity ``BitVec.toInt 2 | continue
+      let pair := ((lt.getArg! 2).appArg!, (lt.getArg! 3).appArg!)
+      unless pairs.contains pair || pairs.contains (pair.2, pair.1) do pairs := pairs.push pair
+    return pairs
+  for (a, b) in pairs do
+    g := (← g.withContext do g.note `ordered (← mkAppM ``Owned.ordered #[a, b])).2
+  return g
+
 -- State a condition about owned values in terms of their parts.
 def prepareOwned (g : MVarId) (wide : Bool) : TacticM (Option MVarId) := do
   let some gs ← runOn g (← `(tactic| try simp only [GV.Mem.Sep, not_false_eq_true, false_implies, implies_true, true_and, and_true] at *)) | return some g
   let some g := gs.head? | return none
-  useParts (← ownedFacts (← dropUnused g) wide)
+  useParts (← ownedFacts (← useConditions (← dropUnused g)) wide)
 
 elab "go_mem_unfold_owned" : tactic => do
   let rest := (← getGoals).tail
@@ -6948,6 +7094,39 @@ def replay (g : MVarId) (route : Replay.Route) : TacticM Bool := do
   Replay.resetSteps
   return false
 
+-- A statement about all positions of a sequence, or about each position and an
+-- earlier one, is one about its elements. Unlike a position, an element of a
+-- concatenation belongs to one of the parts.
+simproc_decl overElements (_) := fun e => do
+  let .forallE n nat (.forallE _ bound body _) _ := e | return .continue
+  unless nat.isConstOf ``Nat && bound.isAppOfArity ``LT.lt 4 && (bound.getArg! 2) == .bvar 0 do return .continue
+  let size := bound.getArg! 3
+  unless size.isAppOfArity ``List.length 2 && !size.hasLooseBVars && !body.hasLooseBVar 0 do return .continue
+  let l := size.appArg!
+  let body := body.lowerLooseBVars 1 1
+  let α ← instantiateMVars (size.getArg! 0)
+  -- `t` with an element in place of what it reads at position `i`.
+  let element (t : Lean.Expr) (i x : Lean.Expr) : Option (Lean.Expr × Lean.Expr) := do
+    let read ← t.find? fun s => s.isAppOfArity ``List.getD 4 && s.getArg! 1 == l && s.getArg! 2 == i && !(s.getArg! 3).hasLooseBVars
+    let t := t.replace fun s => if s == read then some x else none
+    if (t.find? (· == i)).isSome then none else some (t, read.getArg! 3)
+  withLocalDeclD n nat fun i => withLocalDeclD `x α fun x => do
+    let body := body.instantiate1 i
+    if let some (p, d) := element body i x then
+      let P ← mkLambdaFVars #[x] p
+      let proof ← mkAppOptM ``Owned.all_mem #[α, l, d, P]
+      let inside ← mkArrow (← mkAppM ``Membership.mem #[l, x]) p
+      return .visit { expr := ← mkForallFVars #[x] inside, proof? := ← mkPropExt proof }
+    let .forallE m nat (.forallE _ bound body _) _ := body | return .continue
+    unless nat.isConstOf ``Nat && bound.isAppOfArity ``LT.lt 4 && (bound.getArg! 2) == .bvar 0 && bound.getArg! 3 == i && !body.hasLooseBVar 0 do return .continue
+    withLocalDeclD m nat fun j => withLocalDeclD `y α fun y => do
+      let body := (body.lowerLooseBVars 1 1).instantiate1 j
+      let some (p, d) := element body i x | return .continue
+      let some (p, d') := element p j y | return .continue
+      unless d == d' do return .continue
+      let R ← mkLambdaFVars #[y, x] p
+      return .visit { expr := ← mkAppM ``List.Pairwise #[R, l], proof? := ← mkPropExt (← mkAppOptM ``Owned.all_pairs #[α, l, d, R]) }
+
 -- Close a goal about owned values that is stated in terms of their parts.
 partial def finishOwned (g : MVarId) : TacticM Bool := do
   let saved ← saveState
@@ -6956,7 +7135,7 @@ partial def finishOwned (g : MVarId) : TacticM Bool := do
   return false
 where
   attempt (g : MVarId) : TacticM Bool := do
-    let some gs ← runOn g (← `(tactic| try simp only [GV.Mem.Owned.has_mem, GV.Mem.Owned.not_mem, Bool.not_eq_true, decide_eq_true_eq, List.append_nil, List.nil_append] at *)) | return false
+    let some gs ← runOn g (← `(tactic| try simp only [GV.Mem.Owned.has_mem, GV.Mem.Owned.not_mem, overElements, List.pairwise_append, List.pairwise_cons, List.forall_mem_cons, List.Pairwise.nil, List.not_mem_nil, false_implies, implies_true, and_true, true_and, Bool.not_eq_true, decide_eq_true_eq, List.append_nil, List.nil_append] at *)) | return false
     gs.allM split
   split (g : MVarId) : TacticM Bool := do
     let t := (← g.withContext do instantiateMVars (← g.getType)).consumeMData
@@ -6964,7 +7143,33 @@ where
       let some gs ← runOn g (← `(tactic| constructor)) | return false
       return ← gs.allM split
     let gs := (← recursion g false).getD [g]
-    gs.allM fun g => do closeWith g (← `(tactic| go_mem_owned_close))
+    gs.allM closeOwned
+
+-- A goal or a condition of the program can ask whether a structure is empty.
+-- If that is open, it needs both cases.
+partial def splitOwned (g : MVarId) (wide : Bool) (fuel : Nat := 2) : TacticM Bool := g.withContext do
+  if fuel == 0 then return false
+  let all ← ownedTerms g
+  let mut known := #[]
+  for d in ← getLCtx do
+    let t ← instantiateMVars d.type
+    if t.isAppOfArity ``Eq 3 && (t.getArg! 2).isConst then known := known.push (t.getArg! 1)
+  let decided := known
+  let asked (t : Lean.Expr) : Option Lean.Expr := t.find? fun e =>
+    e.isAppOfArity ``Ref.nil 2 && !e.hasLooseBVars && !decided.contains e && all.any (·.getAppArgs.contains (e.getArg! 1))
+  let mut nil? := asked (← instantiateMVars (← g.getType))
+  for d in ← getLCtx do
+    if nil?.isSome then break
+    if d.isImplementationDetail || !(← isProp d.type) then continue
+    nil? := asked (← instantiateMVars d.type)
+  let some nil := nil? | return false
+  let saved ← saveState
+  let some gs ← runOn g (← `(tactic| cases $(mkIdent `isNil):ident : $(← Lean.Elab.Term.exprToSyntax nil))) | return false
+  let done ← gs.allM fun g => do
+    let some g ← prepareOwned g wide | return true
+    return (← finishOwned g) || (← splitOwned g wide (fuel - 1))
+  unless done do saved.restore
+  return done
 
 -- Try direct facts and arithmetic before following permissions and frames.
 -- Reserve case splits and unfolding for the conditions that stay open.
@@ -6989,12 +7194,15 @@ def closeCondition (tag : Name) : TacticM (List MVarId) := do
     if ← closes g (← `(tactic| go_mem_access)) then return ← success .access
   let mut g := g
   if ← mentionsOwned g then
-    if ← closeWith g (← `(tactic| go_mem_owned_close)) then return ← success .search
+    if !aboutValues (← instantiateMVars (← g.getType)) then
+      if ← closeOwned g then return ← success .search
     let some g' ← prepareOwned g false | return ← success .search
     if ← finishOwned g' then return ← success .search
+    if ← splitOwned g' false then return ← success .search
     let some g' ← prepareOwned g' true | return ← success .search
     g := g'
     if ← finishOwned g then return ← success .search
+    if ← splitOwned g true then return ← success .search
   lostValues.modify fun (known, _) => (known, false)
   let start ← saveState
   let mut left ← closeAll g
