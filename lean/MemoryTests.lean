@@ -192,7 +192,7 @@ def useAfterFree : Program (Ref (BitVec 64)) Unit where
   spec := { free with pre := fun _ p => .pure (!p.nil) }
   Vars := Ref (BitVec 64)
   vars := id
-  deps := fun o => Meets o 0 free
+  deps := fun _ _ o => Meets o 0 free
   body := fun _ _ =>
     .seq (.call 0 free (fun _ s => .pure s) fun _ => .skip) <|
     .seq (.store (fun _ s => s.slot 0) fun _ _ => .pure (Mem.enc (1 : BitVec 64))) <|
