@@ -198,7 +198,12 @@ func (a *Adapter) contents(v ir.Value) ast.Expr {
 		return fn
 	case ir.Lambda:
 		return a.function(x.Params, x.Body)
+	case ir.SizeOf:
+		return big(field(field(a.structure(x.X), "own"), "size"))
 	case ir.Invoke:
+		if ir.OwnedCall(v) {
+			return field(a.structure(v), "value")
+		}
 		var args []ast.Expr
 		for _, arg := range x.Args {
 			args = append(args, e(arg))

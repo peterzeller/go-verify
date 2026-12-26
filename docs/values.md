@@ -43,7 +43,7 @@ Use named structs declared in the package or [explicitly imported types](externa
 
 Structs can also contain slices, maps, pointers, [arrays](#arrays), [interfaces](#interfaces) and [handles](#functions-channels-and-unsafe-pointers). A [method or function](methods.md) can read these through separate borrow paths such as `borrows read(c.Tokens)`. Full receiver permission allows writing its own value fields. The nested reference fields and their targets stay read-only. An embedded field can be selected by its type name, and `n.ID` can select a field of an embedded struct or of the target of an embedded pointer. Calls of promoted methods are unsupported.
 
-A struct can refer to its own type through a pointer, as in `type List struct { Head int; Tail *List }`. A function can follow a fixed number of links, and its contract asks for permission for each object it visits. Contracts can't yet describe a whole list or tree, because that takes a recursive definition with permissions. [Recursion](goverify.md#recursive-definitions) works for sequences and integers only. The same holds for recursion through a slice or map, as in `type Menu struct { Items []Menu }`.
+A struct can refer to its own type through a pointer, as in `type List struct { Head int; Tail *List }`. A function can follow a fixed number of links, and its contract asks for permission for each object it visits. For a whole list or tree, write [a definition that owns its nodes](goverify.md#linked-data-structures). Structures that branch through a slice or map, as in `type Menu struct { Items []Menu }`, can't be described as a whole yet.
 
 ## Pointers
 

@@ -3,10 +3,16 @@
 package termination
 
 // gobra-note[ghost function]: decreases s func sum2(ghost s seq[int]) int { ghost res := 0 invariant i >= 0 invariant len(s) >= i decreases len(s)-i for i := 0; i < len(s); i++ { res += s[i] } }
-// gobra[predicate]: pred List(self *list) { acc(&self.value) && acc(&self.next) && (self.next != nil ==> List(self.next)) }
+
+def elements(self *list) seq[int] {
+    if self == nil { return seq[int]{} }
+    owns self
+    return seq[int]{self.value} + elements(self.next)
+}
 
 func factorial(n int) int {
     requires n >= 0
+    decreases n
 }
 
 func ack(m int, n int) int {
@@ -43,21 +49,29 @@ func sum(n int) (res int) {
     }
 }
 
-func test2(n int) int {}
+func test2(n int) int {
+    decreases n
+}
 
 func fib(n int) int {
     requires n >= 0
+    decreases n
 }
 
 func length(x *list) int {
-    // gobra[permission]: requires List(x)
-    // gobra[permission]: ensures List(x)
-    // gobra[predicate]: fold List(x)
+    borrows x != nil && read(elements(x))
+    ensures result == int(len(elements(x)))
+}
+
+def product(n int) int {
+    if n == 0 { return 1 }
+    return n * product(n - 1)
 }
 
 func factorialPure(n int) int {
     requires n >= 0
-    // gobra[recursive pure function]: pure body: return (n == 0 ? 1 : n * factorialPure(n - 1))
+    ensures result == product(n)
+    decreases n
 }
 
 func ackPure(m int, n int) int {
@@ -69,5 +83,6 @@ func ackPure(m int, n int) int {
 
 func SumPure(s []int) int {
     borrows read(s)
-    // gobra[recursive pure function]: pure body: return (len(s) == 0 ? 0 : 1 + SumPure(s[:len(s) - 1]))
+    ensures result == len(s)
+    decreases len(s)
 }

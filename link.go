@@ -103,8 +103,8 @@ func (s *source) keyFor(name string) string { return moduleKey(s.root, s.outputD
 
 func (s *source) dependencies(a artifact, includeAssumed bool) []target {
 	var out []target
-	for _, dep := range a.deps {
-		if a.binding.spec.imports.helpers[dep.name] == nil && (includeAssumed || !dep.assumed) {
+	for i, dep := range a.deps {
+		if !a.self(i) && a.binding.spec.imports.helpers[dep.name] == nil && (includeAssumed || !dep.assumed) {
 			out = append(out, s.target(dep.name))
 		}
 	}

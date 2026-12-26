@@ -18,6 +18,19 @@ var noAccess = atom("Access.none")
 // nil reference is allowed and covers nothing.
 func (p valuePrinter) reference(x ir.Permission) term {
 	a, b, c := atom("«$x»"), atom("«$y»"), atom("«$z»")
+	if ir.OwnedCall(x.X) {
+		// The structure is described by its permission.
+		out := pure(atom("true"))
+		args := ir.Operands(x.X)[1:]
+		for i := len(args) - 1; i >= 0; i-- {
+			if !isFunction(args[i].Type) {
+				if e := p.value(args[i]); e.head != "Expr.pure" {
+					out = app("Expr.bind", e, app("fun _ =>", out))
+				}
+			}
+		}
+		return out
+	}
 	root := p.value(x.X)
 	yes := pure(atom("true"))
 	discard := func(e term) term {
@@ -116,6 +129,12 @@ func (p valuePrinter) access(v ir.Value) term {
 	}
 	switch x := v.Node.(type) {
 	case ir.Permission:
+		if ir.OwnedCall(x.X) {
+			if x.Write {
+				return app("Owned.writes", p.structure(x.X))
+			}
+			return app("Owned.reads", p.structure(x.X))
+		}
 		if x.Write {
 			return app("Access.write", p.region(x))
 		}

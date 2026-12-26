@@ -1,6 +1,6 @@
 # A smaller contract language
 
-> **Status: approved in December 2026.** [Stages 1 to 3](#stages-) are implemented, and so is recursion over sequences and integers from stage 5. [The reference](../docs/goverify.md) describes what works today. Choices marked ✔ were made by the user, who also agreed to the recommendations in [the last section](#agreed-recommendations).
+> **Status: approved in December 2026.** [Stages 1 to 3](#stages-) are implemented, and so is recursion from stage 5. [The reference](../docs/goverify.md) describes what works today. Choices marked ✔ were made by the user, who also agreed to the recommendations in [the last section](#agreed-recommendations).
 
 A contract should say three things: what a function may touch, what must hold before it runs, and what holds afterwards. Today that takes about thirty constructs, many of which work only in certain places. This design uses four ideas that combine freely.
 
@@ -287,27 +287,27 @@ func Decode(dst, src []byte) (n int, err error) spec inPlace {
 
 ### Recursive structures
 
-An `assertion` may refer to itself. It then describes a finite structure, and no measure is needed.
+*Implemented in December 2026, in one definition instead of two. [The reference](../docs/goverify.md#linked-data-structures) describes it.*
+
+A definition with `owns` says which memory belongs to a structure and which value it stands for:
 
 ```text
-def list(n *Node) assertion {
-    return n != nil implies write(n) && list(n.next)
-}
-
-def values(n *Node) seq[int] {
-    decreases list(n)
+def list(n *Node) seq[int] {
     if n == nil { return seq[int]{} }
-    return seq[int]{n.val} + values(n.next)
+    owns n
+    return seq[int]{n.val} + list(n.next)
 }
 
 func Push(n *Node, v int) *Node {
-    requires list(n)
-    ensures  list(result)
-    ensures  values(result) == seq[int]{v} + old(values(n))
+    requires write(list(n))
+    ensures  write(list(result))
+    ensures  list(result) == seq[int]{v} + old(list(n))
 }
 ```
 
-`decreases list(n)` means that each call works on a smaller part of the list.
+`write(list(n))` is permission for every node, and `list(n)` is the sequence of values. Only a finite structure without sharing has a value, so no measure is needed for the definition. `decreases list(n)` on a recursive function means that each call works on a smaller structure.
+
+The first draft had two definitions for this: an `assertion` with the permissions, and a function `values` with `decreases list(n)`. Both walked through the structure in the same way, and proofs had to relate them. One definition avoids that. It also settles whether `list(n)` may be read: the value depends on exactly the memory that the definition owns.
 
 ### One restriction
 
@@ -446,7 +446,7 @@ The core is part of [Memory.lean](../lean/Memory.lean). Lean accepts it with onl
 | `call_frame`, `call_gains` | What a caller knows after a call follows from the shares that it lent and got back. |
 | the examples | `Swap`, `idOrNew` and a caller, an `if` followed by a loop, and a program that writes after giving its permission away, which Lean proves isn't correct. |
 
-Recursive structures belong to stage 5. An [earlier prototype](https://github.com/peterzeller/go-verify/blob/6e934b2/specs/contract-language.lean) shows on a simpler core that a recursive list survives writes elsewhere (`list_frame`) and can be extended (`list_push`). `decreases list(n)` hasn't been tried.
+Recursive structures came in stage 5. An [earlier prototype](https://github.com/peterzeller/go-verify/blob/6e934b2/specs/contract-language.lean) shows on a simpler core that a recursive list survives writes elsewhere (`list_frame`) and can be extended (`list_push`). `GV.Mem.Owned` in [the library](../lean/Memory.lean) now has both, and `GV.Mem.recursive` shows that recursion with `decreases list(n)` ends.
 
 ## Proofs
 
@@ -474,7 +474,7 @@ Each stage is one pull request that changes the language and converts every cont
 | **2** ✓ | One expression language | `def`, quantifiers, `in`, `..`, contents types with their operators, the rule for state | Done |
 | **3** ✓ | Counted permissions | `read` and `write` in formulas, the new core with [local variables](#local-variables) and sequencing | Done |
 | **4** | Bodies and trust | `at`, `requires false`, automatic `CONDITIONAL` | Low |
-| **5** | Recursion | Recursive functions (done for sequences and integers) and structures | Termination over heap structures isn't prototyped |
+| **5** ✓ | Recursion | Recursive functions and definitions, and data structures that own their memory | Done, except for structures with a part missing and those that branch through a slice or map |
 
 The new solver setup starts in stage 1 and grows with each stage.
 

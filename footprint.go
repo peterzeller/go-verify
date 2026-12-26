@@ -21,7 +21,14 @@ func (x *expr) permissions(out map[string]bool) {
 		if ref.form == unaryExpr && ref.arg(0).form == fieldExpr {
 			ref = ref.arg(0).arg(0)
 		}
-		out[ref.path()] = out[ref.path()] || x.text == "write"
+		refs := []*expr{ref}
+		if ref.form == callExpr && ref.callee == nil {
+			// The definition of a data structure covers what its pointers reach.
+			refs = ref.args
+		}
+		for _, ref := range refs {
+			out[ref.path()] = out[ref.path()] || x.text == "write"
+		}
 	}
 	for _, a := range x.args {
 		a.permissions(out)

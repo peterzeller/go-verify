@@ -84,6 +84,9 @@ routine goals with `simp only` sets, `omega` and named lemmas, under a
 small heartbeat limit. A goal it cannot close is reported and gets an
 explicit step in the saved proof instead of a `grind` fallback.
 
+*Changed in December 2026:* goals about [linked data structures](../docs/implementation.md#when-is-a-data-structure-unfolded)
+use `grind` at one place, with fixed limits. All other goals follow the rule above.
+
 ### Gap: permissions are not counted per contract
 
 *Closed in December 2026 by [stage 3 of the contract language](contract-language.md#stages-).*

@@ -83,6 +83,7 @@ const (
 	forallExpr
 	existsExpr
 	choiceExpr
+	ownsExpr
 	contentsExpr
 	functionExpr
 )
@@ -463,6 +464,7 @@ type declaration struct {
 	body                       *expr    // only for a definition
 	defResult                  *typeRef // only for a definition
 	borrows, requires, ensures clauseList
+	decreases                  clauseList // at most one
 	results                    []param
 	assumes                    map[string]token.Position
 	unreachable                map[string]token.Position
@@ -475,6 +477,7 @@ func (d *declaration) clauses() []clauseList {
 		{"borrows", d.borrows.exprs, d.borrows.text},
 		{"requires", d.requires.exprs, d.requires.text},
 		{"ensures", d.ensures.exprs, d.ensures.text},
+		{"decreases", d.decreases.exprs, d.decreases.text},
 	}
 }
 
@@ -726,6 +729,11 @@ func (p *parser) contract(d *declaration, data []byte) {
 			d.ensures.add(p.clause(data))
 		case "borrows":
 			d.borrows.add(p.clause(data))
+		case "decreases":
+			if len(d.decreases.exprs) > 0 {
+				fail(invalid, t.pos, "duplicate measure")
+			}
+			d.decreases.add(p.clause(data))
 		case "returns":
 			fail(invalid, t.pos, "returns was replaced by a permission in ensures, for example ensures write(result)")
 		case "uses":
@@ -809,7 +817,8 @@ var builtinNames = map[string]bool{
 }
 
 // A chain of guarded returns with a mandatory default. Only the selected
-// branch must be defined, just as for short-circuit contract operators.
+// branch must be defined, just as for short-circuit contract operators. A
+// definition can also claim memory with owns before it reads it.
 func (p *parser) definitionBody() *expr {
 	guard.Depth()
 	if p.cur().tok == token.IF {
@@ -820,6 +829,12 @@ func (p *parser) definitionBody() *expr {
 		p.want("}")
 		p.eat(";")
 		return &expr{lexeme: head, form: choiceExpr, args: []*expr{test, yes, p.definitionBody()}}
+	}
+	if head := p.cur(); head.text == "owns" {
+		p.pop()
+		x := p.expression(implicationLevel)
+		p.eat(";")
+		return &expr{lexeme: head, form: ownsExpr, args: []*expr{x, p.definitionBody()}}
 	}
 	p.want("return")
 	x := p.expression(implicationLevel)

@@ -18,6 +18,13 @@ func GoSizes() types.Sizes {
 // Program carries the checked Go types through to the Lean program. Each Go
 // variable of the body has its own entry in Vars. Arguments use signature
 // order.
+// A SelfCall says which helper is the function itself. Each call to it has
+// to make the integer Measure smaller, which is evaluated on entry.
+type SelfCall struct {
+	Helper  int
+	Measure Value
+}
+
 type Program struct {
 	*Contract
 	// Sentinels are explicit assumptions about stable package error values.
@@ -28,6 +35,8 @@ type Program struct {
 	// HelperNames gives the Go name of each helper for presentation only,
 	// such as naming verification conditions. Identity is the index.
 	HelperNames []string
+	// Recursion is set if the function calls itself.
+	Recursion *SelfCall
 	// LocalNames holds names for temporary values, also for presentation.
 	LocalNames map[Local]string
 }

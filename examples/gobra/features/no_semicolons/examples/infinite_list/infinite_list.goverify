@@ -6,6 +6,7 @@ package pkg
 
 func nth(ptr *node, n int) int {
     requires n >= 0
+    decreases n
     // gobra[permission]: requires infList(ptr)
     // gobra[permission]: ensures infList(ptr)
     // gobra[predicate]: fold infList(ptr)

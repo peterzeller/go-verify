@@ -168,6 +168,10 @@ type Definition struct {
 	// of a definition without a Recursion doesn't use it.
 	Shrinks   int
 	Recursive bool
+	// Owns is set if the body claims memory. The definition then describes a
+	// data structure: its value, and the memory that belongs to it. The body
+	// is a tree of Choice, Own, Part and Let above the values it returns.
+	Owns bool
 	// File is nil for a definition of a shipped contract, which each
 	// program states for itself.
 	File *DefinitionFile
@@ -201,9 +205,41 @@ type (
 	Choice struct{ Test, Yes, No Value }
 )
 
+type (
+	// Own claims what the Permission X covers and continues with Rest. The
+	// parts of X are variables or don't read memory.
+	Own struct{ X, Rest Value }
+	// Part claims what another structure owns and binds its value. Of is an
+	// Invoke or Recursion of a definition that owns memory.
+	Part struct {
+		Var      BoundVar
+		Of, Rest Value
+	}
+	// Let binds a value that is read at this point.
+	Let struct {
+		Var      BoundVar
+		Of, Rest Value
+	}
+	// SizeOf counts how often the structure X claims memory. It is a measure:
+	// a part is smaller than the whole.
+	SizeOf struct{ X Value }
+)
+
+// OwnedCall reports whether v calls a definition that owns memory.
+func OwnedCall(v Value) bool {
+	switch x := v.Node.(type) {
+	case Recursion:
+		return x.Def.Owns
+	case Invoke:
+		fn, ok := x.Fn.Node.(FunctionOf)
+		return ok && fn.Def.Owns
+	}
+	return false
+}
+
 // Permission is the right to read or write what the reference X covers: the
 // object of a pointer or its Field, the elements of a slice from Low to
-// High, one Element, or all entries of a map.
+// High, one Element, all entries of a map, or all that an OwnedCall owns.
 type Permission struct {
 	Write     bool
 	X         Value
@@ -272,6 +308,10 @@ func (Lambda) valueNode()        {}
 func (Invoke) valueNode()        {}
 func (Recursion) valueNode()     {}
 func (Choice) valueNode()        {}
+func (Own) valueNode()           {}
+func (Part) valueNode()          {}
+func (Let) valueNode()           {}
+func (SizeOf) valueNode()        {}
 func (SameElement) valueNode()   {}
 func (Quantifier) valueNode()    {}
 func (Member) valueNode()        {}
@@ -308,6 +348,14 @@ func Operands(v Value) []Value {
 		return x.Args
 	case Choice:
 		return []Value{x.Test, x.Yes, x.No}
+	case Own:
+		return []Value{x.X, x.Rest}
+	case Part:
+		return []Value{x.Of, x.Rest}
+	case Let:
+		return []Value{x.Of, x.Rest}
+	case SizeOf:
+		return []Value{x.X}
 	case Permission:
 		return opt([]Value{x.X}, x.Element, x.Low, x.High)
 	case SameElement:
@@ -414,7 +462,7 @@ func hasPermission(v Value, match func(Permission) bool) bool {
 		case Permission:
 			return match(x)
 		case FunctionOf:
-			return hasPermission(x.Def.Body, match)
+			return !x.Def.Owns && hasPermission(x.Def.Body, match)
 		}
 		return false
 	})
@@ -431,14 +479,15 @@ func DependsOnMemory(v Value) bool {
 
 // Executable reports whether the concrete Lean model can evaluate a
 // contract expression. Sets, multisets and dicts have no executable form,
-// and it expands definitions, which is impossible for a recursive one.
+// and it expands definitions, which is impossible for a recursive one or one
+// that owns memory.
 func Executable(v Value) bool {
 	if v.Type != nil {
 		if c, ok := ContentsOf(v.Type); ok && c.Kind != Seq {
 			return false
 		}
 	}
-	if fn, ok := v.Node.(FunctionOf); ok && (fn.Def.Recursive || !Executable(fn.Def.Body)) {
+	if fn, ok := v.Node.(FunctionOf); ok && (fn.Def.Recursive || fn.Def.Owns || !Executable(fn.Def.Body)) {
 		return false
 	}
 	return !slices.ContainsFunc(Operands(v), func(x Value) bool { return !Executable(x) })

@@ -2,37 +2,30 @@
 
 package tutorial
 
-// gobra[predicate]: pred list(ptr *node) { acc(&ptr.value) && acc(&ptr.next) && (ptr.next != nil ==> list(ptr.next)) }
+def list(ptr *node) seq[int] {
+    if ptr == nil { return seq[int]{} }
+    owns ptr
+    return seq[int]{ptr.value} + list(ptr.next)
+}
 
 func testPredFail(ptr *node) {
-    // gobra[permission]: requires list(ptr)
-    // gobra[permission]: ensures list(ptr)
-    // gobra[permission]: assert list(ptr)
+    borrows ptr != nil && write(list(ptr))
 }
 
 func testPred(ptr *node) {
-    // gobra[permission]: requires list(ptr)
-    // gobra[permission]: ensures list(ptr)
-    // gobra[permission]: assert list(ptr)
-    // gobra[permission]: assert acc(&ptr.value)
-    // gobra[permission]: assert acc(&ptr.next)
-    // gobra[predicate]: fold list(ptr)
+    borrows ptr != nil && write(list(ptr))
 }
 
 func head(ptr *node) int {
-    ensures result == ptr.value
-    // gobra[permission]: requires list(ptr)
+    borrows ptr != nil && read(list(ptr))
+    ensures result == list(ptr)[0]
 }
 
 func (ptr *node) sum() (res int) {
-    // gobra-note[ghost parameter]: p perm
-    // gobra[permission]: requires acc(list(ptr), p)
-    // gobra[permission amount]: requires p > 0
-    // gobra[permission]: ensures acc(list(ptr), p)
-    // gobra[predicate]: fold acc(list(ptr), p)
+    borrows ptr != nil && read(list(ptr))
 }
 
 func (ptr *node) contains(value int) bool {
-    // gobra[permission]: requires list(ptr)
-    // gobra[recursive pure function]: pure body: return ptr.value == value || (ptr.next != nil && ptr.next.contains(value))
+    borrows ptr != nil && read(list(ptr))
+    ensures result == (value in list(ptr))
 }

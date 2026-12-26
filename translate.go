@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
 	"slices"
 	"sort"
@@ -15,6 +16,13 @@ import (
 type dependency struct {
 	name    string
 	assumed bool
+}
+
+// self reports whether dependency i is the function itself. Its proof
+// covers these calls.
+func (a artifact) self(i int) bool {
+	r := guard.Ptr(a.program).Recursion
+	return r != nil && r.Helper == i
 }
 
 type artifact struct {
@@ -89,6 +97,7 @@ func (s *source) translate(name string) artifact {
 			fail(invalid, pos, "unused assumption %s", n)
 		}
 	}
+	t.recursion(s.keyFor(name))
 	contract := "contract " + b.d.name.pos.String()
 	if b.implicit {
 		contract = "implicit safety contract"
@@ -105,6 +114,51 @@ func (s *source) translate(name string) artifact {
 	}
 	sort.Strings(t.sites)
 	return artifact{s.keyFor(name), p, b, t.deps, t.sites}
+}
+
+// recursion states why the calls that the function makes to itself end.
+func (t *translation) recursion(key string) {
+	d := t.d
+	at := slices.IndexFunc(t.deps, func(dep dependency) bool {
+		if dep.assumed {
+			return false
+		}
+		callee := t.target(dep.name)
+		return callee.src.keyFor(callee.name) == key
+	})
+	if at < 0 {
+		if len(d.decreases.exprs) > 0 {
+			fail(invalid, guard.Ptr(d.decreases.exprs[0]).pos, "decreases has no effect, because %s doesn't call itself directly", t.name)
+		}
+		return
+	}
+	call := &ir.SelfCall{Helper: at}
+	t.program.Recursion = call
+	if len(d.decreases.exprs) > 0 {
+		call.Measure = newLogic(t.source, t.binding, false).measure(d.decreases.exprs[0])
+		return
+	}
+	// A function that works on one data structure recurses into its parts.
+	structures := append(ownedStructures(t.program.Borrows), ownedStructures(t.program.Pre)...)
+	if len(structures) != 1 {
+		fail(unsupported, d.name.pos, "%s calls itself and needs a measure, for example decreases n or decreases list(p)", t.name)
+	}
+	call.Measure = sizeOf(structures[0])
+}
+
+// ownedStructures lists the data structures that a formula always grants.
+func ownedStructures(v ir.Value) []ir.Value {
+	switch x := v.Node.(type) {
+	case ir.Binary:
+		if x.Op == token.LAND {
+			return append(ownedStructures(x.X), ownedStructures(x.Y)...)
+		}
+	case ir.Permission:
+		if ir.OwnedCall(x.X) {
+			return []ir.Value{x.X}
+		}
+	}
+	return nil
 }
 
 // steps collects the commands that run before the value of an expression is

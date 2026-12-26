@@ -2,17 +2,28 @@
 
 package list
 
-// gobra[predicate]: pred list(ptr *node) { ptr != nil ==> acc(&ptr.value) && acc(&ptr.next) && list(ptr.next) }
+// list is the list that starts at n: it owns every node, and stands for the
+// sequence of their values. A cyclic list has no value.
+def list(n *node) seq[int] {
+    if n == nil { return seq[int]{} }
+    owns n
+    return seq[int]{n.value} + list(n.next)
+}
+
+def reversed(s seq[int]) seq[int] {
+    if len(s) == 0 { return s }
+    return reversed(s[1:]) + s[:1]
+}
 
 func tail_reverse(ptr *node, rev *node) (res *node) {
-    // gobra[permission]: requires list(ptr)
-    // gobra[permission]: requires list(rev)
-    // gobra[permission]: ensures list(res)
-    // gobra[predicate]: fold list(tmp)
+    requires write(list(ptr)) && write(list(rev))
+    ensures write(list(res))
+    ensures list(res) == reversed(old(list(ptr))) + old(list(rev))
+    decreases list(ptr)
 }
 
 func reverse(ptr *node) (res *node) {
-    // gobra[permission]: requires list(ptr)
-    // gobra[permission]: ensures list(res)
-    // gobra[predicate]: fold list(nil)
+    requires write(list(ptr))
+    ensures write(list(res))
+    ensures list(res) == reversed(old(list(ptr)))
 }

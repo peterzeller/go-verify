@@ -4,6 +4,7 @@ package terminationSimple01
 
 func test(n int) (res int) {
     requires n >= 0
+    decreases n
     // gobra[hyperproperty]: requires low(n)
     // gobra[hyperproperty]: ensures low(res)
 }

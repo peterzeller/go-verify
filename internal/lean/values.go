@@ -598,7 +598,7 @@ func (p valuePrinter) value(e ir.Value) term {
 			out = app("Bool.not", out)
 		}
 		return bindValue(p.value(x.X), a, bindValue(p.value(x.Y), b, pure(out)))
-	case ir.Quantifier, ir.AnyFunction, ir.FunctionOf, ir.Lambda, ir.Invoke, ir.Recursion, ir.Member, ir.ContentsFrom, ir.ContentsLit,
+	case ir.Quantifier, ir.AnyFunction, ir.FunctionOf, ir.Lambda, ir.Invoke, ir.Recursion, ir.SizeOf, ir.Member, ir.ContentsFrom, ir.ContentsLit,
 		ir.ContentsOp, ir.ContentsSize, ir.ContentsAt, ir.ContentsSlice, ir.ContentsWith:
 		return p.contents(e)
 	default:

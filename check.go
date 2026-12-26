@@ -299,7 +299,7 @@ func (c *checker) check(name string) []string {
 	}
 	key := c.selected().keyFor(name)
 	if visiting[key] {
-		fail(unsupported, token.Position{}, "cyclic helper dependency at %s", name)
+		fail(unsupported, token.Position{}, "mutual recursion through %s; a function can only call itself directly", name)
 	}
 	if out, ok := checked[key]; ok {
 		return out
@@ -320,7 +320,10 @@ func (c *checker) check(name string) []string {
 	for _, name := range a.program.Sentinels {
 		open = append(open, name+" (assumed stable non-nil error sentinel, comparable and distinct from other modeled errors)")
 	}
-	for _, dep := range a.deps {
+	for i, dep := range a.deps {
+		if a.self(i) {
+			continue
+		}
 		if helpers[dep.name] != nil {
 			open = append(open, guard.Ptr(a.binding).spec.imports.describe(dep.name))
 			continue
