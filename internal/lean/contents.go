@@ -152,6 +152,13 @@ func names(file *ir.DefinitionFile) []string {
 
 // define returns the head of a call to a definition in the current world.
 func (p valuePrinter) define(def *ir.Definition) term {
+	if def.Owns {
+		return p.declare(def, "def.", func(body valuePrinter, b *strings.Builder) term {
+			b.WriteString("Owned ")
+			dataType(def.Body.Type).write(b, 4)
+			return app("Owned.start", body.steps(def.Body))
+		})
+	}
 	return p.declare(def, "def.", func(body valuePrinter, b *strings.Builder) term {
 		b.WriteString("Expr ")
 		dataType(def.Body.Type).write(b, 4)
@@ -196,7 +203,9 @@ func (p valuePrinter) declare(def *ir.Definition, kind string, body func(valuePr
 		value := body(valuePrinter{defs: d}, &typ)
 		b := d.out
 		b.WriteString("def " + name)
-		if def.Reads {
+		if def.Owns {
+			b.WriteString(" (heap : Loc → Val)")
+		} else if def.Reads {
 			b.WriteString(" (world : World)")
 		}
 		for _, v := range def.Params {
@@ -207,7 +216,12 @@ func (p valuePrinter) declare(def *ir.Definition, kind string, body func(valuePr
 		b.WriteString(" : " + typ.String() + " :=\n  ")
 		value.write(b, 2)
 		command := "\n\ngo_mem_define " + name
-		if def.Recursive {
+		if def.Owns {
+			if def.Recursive {
+				b.WriteString("\npartial_fixpoint")
+			}
+			command = "\n\ngo_mem_owned " + name
+		} else if def.Recursive {
 			p := guard.At(def.Params, def.Shrinks)
 			b.WriteString("\ntermination_by ")
 			size(bound(p.ID), p.Type).write(b, 2)
@@ -219,7 +233,7 @@ func (p valuePrinter) declare(def *ir.Definition, kind string, body func(valuePr
 		}
 		b.WriteString(command + "\n\n")
 	}
-	if def.Reads {
+	if def.Reads && !def.Owns {
 		return app(name, p.world())
 	}
 	return atom(name)
@@ -500,7 +514,12 @@ func (p valuePrinter) contents(e ir.Value) term {
 	switch x := e.Node.(type) {
 	case ir.Quantifier:
 		return p.quantifier(x)
+	case ir.SizeOf:
+		return p.ownedValue(x.X, "Owned.count")
 	case ir.Invoke:
+		if ir.OwnedCall(e) {
+			return p.ownedValue(e, "Owned.value")
+		}
 		return p.invoke(x)
 	case ir.Recursion:
 		return p.recursion(x, e.Type)

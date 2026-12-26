@@ -175,8 +175,8 @@ example (o : Calls) (h : Meets o 0 idOrNewSpec) (x : Scope) (d : Loc → Prop) (
   · rintro l (hl | hl) <;> exact False.elim hl
   · intro r w' _ _ post _ gains _ _
     have nil : r.nil = false := by simpa [GV.claim, GV.safe, GV.eval, idOrNewSpec] using post
-    refine ⟨by simp [Ref.slot, GV.safe, nil], trivial, gains.full _ (at_region nil 0), rfl, r.at 0, ?_, ?_⟩
-    · refine (gains.source (r.at 0) (.inr (at_region nil 0))).resolve_right ?_
+    refine ⟨by simp [Ref.slot, GV.safe, nil], trivial, gains.full _ (.inr (at_region nil 0)), rfl, r.at 0, ?_, ?_⟩
+    · refine (gains.source (r.at 0) (.inr (.inr (at_region nil 0)))).resolve_right ?_
       rintro ((hl | hl) | (hl | hl)) <;> first | exact False.elim hl | exact absurd hl.1 (by simp [GV.eval, default])
     · simp [World.write, Ref.slot, GV.eval]
 
@@ -255,6 +255,41 @@ example : ¬ TotalCorrect useAfterFree := by
             simp only [settle, w, if_true] at full
             grind
           · exact Option.noConfusion ho
+
+/-! ## Data structures
+
+`chain` is a linked list in the form that the translator prints: its values,
+the nodes that belong to it and how many there are. -/
+
+noncomputable def chain (heap : Loc → Val) (n : Ref Unit) : Owned (List (BitVec 64)) :=
+  Owned.start <| Owned.ask heap (fun _ => .pure n.nil) fun c =>
+    if c = true then Owned.ask heap (fun _ => .pure []) Owned.done
+    else Owned.owns n.region <| Owned.ask heap (fun w => loadField (Ref Unit) w n 1) fun next =>
+      Owned.sub (chain heap next) fun rest =>
+        Owned.ask heap (fun w => .bind (loadField (BitVec 64) w n 0) fun x => .pure (x :: rest)) Owned.done
+partial_fixpoint
+
+go_mem_owned chain
+
+-- The empty list owns nothing.
+example (h : Loc → Val) (n : Ref Unit) (nil : n.nil = true) :
+    (chain h n).ok ∧ (chain h n).val = [] ∧ (chain h n).size = 0 ∧ ∀ l, ¬ (chain h n).region l := by
+  have r := chain.path1 h n nil
+  exact ⟨r.1.2 trivial, (r.2 (r.1.2 trivial)).1, (r.2 (r.1.2 trivial)).2.2, fun l => ((r.2 (r.1.2 trivial)).2.1 l).1⟩
+
+-- A circular list has no value, so no contract can lend it.
+example (h : Loc → Val) (n : Ref Unit) (nil : n.nil = false) (loop : h (n.at 1) = Mem.enc n) :
+    ¬ (chain h n).ok := by
+  intro ok
+  have r := chain.path2 h n (by simp [nil])
+  rw [loop, Mem.dec_enc] at r
+  have own := ((r.2 ok).2.1 (n.at 0)).2 (.inl ⟨nil, rfl⟩)
+  exact (r.1.1 ok).2 _ ⟨nil, rfl⟩ own
+
+-- A write elsewhere keeps the list.
+example (w : World) (n : Ref Unit) (l : Loc) (v : Val) (ok : (chain w.heap n).ok)
+    (out : ¬ (chain w.heap n).region l) : chain (w.write l v).heap n = chain w.heap n := by
+  go_mem_owned_close
 
 end Examples
 

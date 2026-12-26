@@ -217,7 +217,7 @@ func (m memoryPrinter) memCommand(p *ir.Program, links Links, e ir.Cmd) term {
 	case ir.Call:
 		rest := lambda(m.local(x.Result), next(x.Next))
 		if links == nil {
-			return app("Cmd.call", nat(uint(x.ID)), helper(x.ID), m.at(x.Args), rest)
+			return app("Cmd.call", nat(uint(x.ID)), callee(p, x.ID, atom("initialWorld")), m.at(x.Args), rest)
 		}
 		target := guard.At(links, x.ID)
 		callee := guard.Ptr(target.Program)
@@ -532,6 +532,13 @@ func memProgram(p *ir.Program) (string, *module) {
 	memSignature(&b, contract)
 	b.WriteString(" := ")
 	m.memContract(&b, contract)
+	if r := p.Recursion; r != nil {
+		checkValue(r.Measure)
+		b.WriteString("\n\n@[go_helpers] def limit : World → ")
+		inputType(contract).write(&b, 4)
+		b.WriteString(" → Expr Int := fun world " + inputPattern(contract) + " =>\n  ")
+		m.value(r.Measure).write(&b, 2)
+	}
 	b.WriteString("\n\ndef program : Program ")
 	memSignature(&b, contract)
 	b.WriteString(" := {\n  spec := spec\n  Vars := Vars\n  vars := ")
@@ -557,15 +564,24 @@ func memProgram(p *ir.Program) (string, *module) {
 		names("helperNames", p.HelperNames)
 	}
 	if len(p.Helpers) > 0 {
-		b.WriteString("\n  deps := fun «$o» => ")
+		b.WriteString("\n  deps := fun initialWorld " + inputPattern(contract) + " «$o» => ")
 		deps := atom("True")
 		for i := len(p.Helpers) - 1; i >= 0; i-- {
-			deps = app("And", app("Meets", atom("«$o»"), nat(uint(i)), helper(i)), deps)
+			deps = app("And", app("Meets", atom("«$o»"), nat(uint(i)), callee(p, i, atom("initialWorld"))), deps)
 		}
 		deps.write(&b, 18)
 	}
 	b.WriteString("\n}\n")
 	return mod.aliases() + defs.String() + b.String(), mod
+}
+
+// callee is the contract that a call relies on. A recursive call must also
+// make the measure smaller than it is on entry.
+func callee(p *ir.Program, id int, entry term) term {
+	if p.Recursion == nil || p.Recursion.Helper != id {
+		return helper(id)
+	}
+	return app("Contract.below", helper(id), atom("limit"), app("eval", app("limit", entry, atom(inputPattern(p.Contract)))))
 }
 
 // sampled prints a contract formula. The concrete model can't evaluate a

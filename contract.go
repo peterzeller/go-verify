@@ -27,6 +27,7 @@ type logic struct {
 	terms   *terms
 	stack   map[*declaration]*ir.Definition
 	inside  *declaration // the definition that is being elaborated
+	parts   *ownedParts  // in a definition that owns memory
 }
 
 // terms holds the placeholders and definitions of one contract.
@@ -254,7 +255,16 @@ func (l *logic) value(x *expr, want types.Type) ir.Value {
 }
 
 // measure is computed exactly, so it can't wrap around.
-func (l *logic) measure(x *expr) ir.Value { return l.widen(l.elaborate(x), x.pos) }
+// A data structure stands for its size.
+func (l *logic) measure(x *expr) ir.Value {
+	e := l.elaborate(x)
+	if v, ok := l.held(e); ok && ir.OwnedCall(v) {
+		return sizeOf(v)
+	}
+	return l.widen(e, x.pos)
+}
+
+func sizeOf(v ir.Value) ir.Value { return ir.Value{Type: ir.Integer(), Node: ir.SizeOf{X: v}} }
 
 // hold replaces a value in a Go expression. The spelling is shown in type
 // errors.
@@ -298,14 +308,14 @@ func (l *logic) elaborate(x *expr) ast.Expr {
 		}
 		return &ast.UnaryExpr{Op: x.tok, X: l.elaborate(x.arg(0))}
 	case implicationExpr:
-		a, b := negate(l.formula(x.arg(0))), l.assertion(x.arg(1))
+		a, b := negate(l.formula(x.arg(0))), l.perhaps().assertion(x.arg(1))
 		return l.hold(ir.Value{Type: formulaType(b), Node: ir.Binary{Implication: x.pos, Op: token.LOR, X: a, Y: b}}, "implies")
 	case binaryExpr:
 		if x.tok == token.LAND {
-			return l.hold(conjoin(l.assertion(x.arg(0)), l.assertion(x.arg(1))), x.text)
+			return l.hold(conjoin(l.assertion(x.arg(0)), l.perhaps().assertion(x.arg(1))), x.text)
 		}
 		if x.tok == token.LOR {
-			return l.hold(boolNode(ir.Binary{Op: x.tok, X: l.formula(x.arg(0)), Y: l.formula(x.arg(1))}), x.text)
+			return l.hold(boolNode(ir.Binary{Op: x.tok, X: l.formula(x.arg(0)), Y: l.perhaps().formula(x.arg(1))}), x.text)
 		}
 		a, b := l.elaborate(x.arg(0)), l.elaborate(x.arg(1))
 		if precedence[x.tok] == comparisonLevel {
@@ -405,6 +415,9 @@ func (l *logic) name(x *expr) ast.Expr {
 	}
 	if d := l.binding.spec.decls[x.text]; d != nil && d.body != nil {
 		def := l.define(d)
+		if def.Owns {
+			fail(unsupported, x.pos, "%s owns memory, so it can only be called", x.text)
+		}
 		return l.hold(ir.Value{Type: signatureOf(def.Params, def.Body.Type), Node: ir.FunctionOf{Def: def}}, x.text)
 	}
 	if v, ok := l.src.pkg.Scope().Lookup(x.text).(*types.Var); ok && types.Universe.Lookup(x.text) == nil {
@@ -787,11 +800,11 @@ func (l *logic) call(x *expr) ast.Expr {
 	}
 	if d := l.binding.spec.decls[x.text]; d != nil && d.body != nil {
 		if call := l.recursion(d, x); call != nil {
-			return l.hold(*call, x.text+"(...)")
+			return l.hold(l.part(*call, x.pos), x.text+"(...)")
 		}
 		def := l.define(d)
 		fn := ir.Value{Type: signatureOf(def.Params, def.Body.Type), Node: ir.FunctionOf{Def: def}}
-		return l.hold(l.invoke(fn, x), x.text+"(...)")
+		return l.hold(l.part(l.invoke(fn, x), x.pos), x.text+"(...)")
 	}
 	if by, ok := replaced[x.text]; ok {
 		fail(invalid, x.pos, "%s was replaced by %s", x.text, by)
@@ -864,6 +877,9 @@ func (l *logic) permission(write bool, x *expr) ir.Value {
 	default:
 		p.X = l.value(x, nil)
 	}
+	if ir.OwnedCall(p.X) {
+		return ir.Value{Type: ir.Assertion(), Node: p}
+	}
 	kind := "no value"
 	if t := p.X.Type; t != nil && !isLogical(t) {
 		kind = ir.TypeString(t)
@@ -874,7 +890,7 @@ func (l *logic) permission(write bool, x *expr) ir.Value {
 			}
 		}
 	}
-	fail(invalid, x.pos, "expected a pointer, slice, map, &p.f or &xs[i], got %s", kind)
+	fail(invalid, x.pos, "expected a pointer, slice, map, call of a definition that owns memory, &p.f or &xs[i], got %s", kind)
 	return ir.Value{}
 }
 
@@ -1000,15 +1016,24 @@ func (l *logic) define(d *declaration) *ir.Definition {
 		fail(invalid, d.name.pos, "recursive definition %s can only call itself directly, not through another definition or as a value", d.name.text)
 	}
 	inner := *l
-	inner.names, inner.entry, inner.old, inner.inside = map[string]ir.Value{}, nil, false, d
-	def := &ir.Definition{Name: d.name.text, File: l.src.definitionFile(l.binding.spec)}
+	inner.names, inner.entry, inner.old, inner.inside, inner.parts = map[string]ir.Value{}, nil, false, d, nil
+	def := &ir.Definition{Name: d.name.text, File: l.src.definitionFile(l.binding.spec), Owns: claims(d.body)}
+	if def.Owns {
+		inner.parts = &ownedParts{}
+	}
 	def.Params = inner.bind(d.params, d.name.pos)
 	def.Body.Type = l.definitionType(d.defResult, d.name.pos)
 	l.stack[d] = def
 	defer delete(l.stack, d)
 	def.Body = inner.branches(d.body, def.Body.Type)
-	def.Reads = ir.DependsOnMemory(def.Body)
-	if def.Recursive {
+	def.Reads = def.Owns || ir.DependsOnMemory(def.Body)
+	if def.Owns && ir.IsAssertion(def.Body.Type) {
+		fail(invalid, d.name.pos, "%s owns memory, so it must return a value rather than an assertion", d.name.text)
+	}
+	if def.Owns && def.Recursive && len(def.Params) == 0 {
+		fail(invalid, d.name.pos, "%s calls itself without a parameter that could change", d.name.text)
+	}
+	if def.Recursive && !def.Owns {
 		def.Shrinks = shrinking(def, d.name.pos)
 	}
 	l.terms.defs[d] = def
@@ -1043,8 +1068,11 @@ func (l *logic) bind(params []param, pos token.Position) []ir.BoundVar {
 }
 
 func (l *logic) lambda(x *expr) ir.Value {
-	inner := *l
+	inner := *l.perhaps()
 	inner.names = maps.Clone(l.names)
+	if claims(x.arg(0)) {
+		fail(unsupported, x.pos, "owns can only stand in a named definition")
+	}
 	fn := ir.Lambda{Params: inner.bind(x.params, x.pos)}
 	fn.Body = inner.branches(x.arg(0), l.resultType(x.typ, x.pos))
 	return ir.Value{Type: signatureOf(fn.Params, fn.Body.Type), Node: fn}
@@ -1052,6 +1080,9 @@ func (l *logic) lambda(x *expr) ir.Value {
 
 func (l *logic) branches(x *expr, result types.Type) ir.Value {
 	guard.Depth()
+	if x.form == ownsExpr || l.parts != nil {
+		return l.ownedBranches(x, result)
+	}
 	if x.form != choiceExpr {
 		v := l.value(x, result)
 		v.Type = result
@@ -1080,7 +1111,7 @@ func (l *logic) invoke(fn ir.Value, x *expr) ir.Value {
 }
 
 func (l *logic) quantify(x *expr) ir.Value {
-	inner := *l
+	inner := *l.perhaps()
 	inner.names = maps.Clone(l.names)
 	q := ir.Quantifier{Name: x.binder.text, Pos: x.pos, All: x.form == forallExpr}
 	if x.typ != nil {

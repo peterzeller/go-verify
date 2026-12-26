@@ -43,6 +43,52 @@ type gvTrace struct {
 	denied    bool // two permissions overlap
 	triggered []int
 	depth     int // of recursive definitions
+	// For a data structure: how often it claims memory, and the structure
+	// that it is a part of.
+	size  int
+	owner *gvTrace
+}
+
+// A gvStructure is the value of a definition that owns memory, with the
+// locations that belong to it.
+type gvStructure[T any] struct {
+	value T
+	own   *gvTrace
+}
+
+const gvShared = gvProblem("a data structure contains the same location twice")
+
+// gvOwns evaluates a definition that owns memory.
+func gvOwns[T any](owner *gvTrace, body func(own *gvTrace) T) gvStructure[T] {
+	own := &gvTrace{owner: owner}
+	return gvStructure[T]{body(own), own}
+}
+
+// gvOwn counts a claim. A structure whose parts overlap has no value.
+func gvOwn(own *gvTrace, claimed bool) {
+	if !claimed {
+		panic(gvShared)
+	}
+	own.size++
+}
+
+// gvPart hands the locations of a part over to the whole.
+func gvPart[T any](own *gvTrace, part gvStructure[T]) T {
+	if !gvClaimStructure(own, true, part) {
+		panic(gvShared)
+	}
+	own.size += part.own.size
+	return part.value
+}
+
+func gvClaimStructure[T any](t *gvTrace, write bool, s gvStructure[T]) bool {
+	t = gvRequireTrace(t)
+	for c := range s.own.writes {
+		if !t.claim(write, c.at, c.field) {
+			return false
+		}
+	}
+	return true
 }
 
 // gvRecursive builds the function of a recursive definition. Its body calls
@@ -105,6 +151,11 @@ func (t *gvTrace) claim(write bool, at any, field int) bool {
 	c := gvCell{at, field}
 	if original, ok := gvOriginals[at]; ok {
 		c.at = original
+	}
+	for whole := t.owner; whole != nil; whole = whole.owner {
+		if whole.writes[c] {
+			return false // a cycle
+		}
 	}
 	if t.reads == nil {
 		t.reads, t.writes = map[gvCell]bool{}, map[gvCell]bool{}

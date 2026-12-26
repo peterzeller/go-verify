@@ -2452,8 +2452,6 @@ theorem Slice.sep_ref {s : Slice α} {p : Ref β} {a b : Int} (h : Sep (s.region
 
 end GV.Mem
 
-/-! ## Proof automation -/
-
 namespace GV.Mem
 
 /-! ## Owned values
@@ -2708,15 +2706,27 @@ theorem frame_heap {r m : Loc → Prop} {w w' : World} (f : Frame r m w w') {l :
 
 theorem held_old {w : World} {l : Loc} (v : w.valid) : 0 < w.own l → l.1 < w.next := fun h => World.held v h
 grind_pattern held_old => w.valid, w.own l
+theorem has_mem {l : List α} {d v : α} : (∃ i, i < l.length ∧ l.getD i d = v) ↔ v ∈ l := by
+  rw [List.mem_iff_getElem]
+  constructor
+  · rintro ⟨i, h, e⟩; exact ⟨i, h, by simpa [List.getD, h] using e⟩
+  · rintro ⟨i, h, e⟩; exact ⟨i, h, by simpa [List.getD, h] using e⟩
+theorem not_mem {l : List α} {d v : α} : (∀ i, i < l.length → ¬ l.getD i d = v) ↔ ¬ v ∈ l := by
+  rw [← has_mem (d := d)]; simp
 theorem new_id {i : Nat} : (Ref.new α i).id = i := rfl
 theorem new_nil {i : Nat} : (Ref.new α i).nil = false := rfl
 theorem full_write {w : World} {k l : Loc} {v : Val} : (w.write k v).full l ↔ w.full l := Iff.rfl
 theorem frame_next {r m : Loc → Prop} {w w' : World} (f : Frame r m w w') : w.next ≤ w'.next := f.1
 theorem cells_at {init : List Val} {w : World} {i : Nat} : cells init w i = init.getD i .none := rfl
 grind_pattern region_at => p.region, p.at i
+theorem write_valid {w : World} {k : Loc} {v : Val} : (w.write k v).valid ↔ w.valid := Iff.rfl
+theorem alloc_valid {w : World} {init : Nat → Val} (h : w.valid) : (w.alloc init).valid := valid_alloc init h
+grind_pattern alloc_valid => w.alloc init, w.valid
 
 end Owned
 end GV.Mem
+
+/-! ## Proof automation -/
 
 section
 open GV GV.Mem
@@ -5999,7 +6009,9 @@ def upTo (g : MVarId) (w : Lean.Expr) : MetaM MVarId := g.withContext do
   for d in ctx do
     if d.isImplementationDetail || !(← isProp d.type) then continue
     let t ← instantiateMVars d.type
-    let late := (Lean.collectFVars {} t).fvarIds.any fun x => (ctx.find? x).elim false (·.index > last)
+    -- The arguments of the function follow the world that it starts in.
+    let late := (Lean.collectFVars {} t).fvarIds.any fun x => (ctx.find? x).elim false fun x =>
+      x.index > last && x.type.isConstOf ``World
     let far := t.isAppOfArity ``Frame 4 && t.getArg! 3 == w && !sources.contains (t.getArg! 2)
     if late || far then g ← g.tryClear d.fvarId
   return g
@@ -6008,6 +6020,8 @@ def upTo (g : MVarId) (w : Lean.Expr) : MetaM MVarId := g.withContext do
 def recallOwned (t : Lean.Expr) : MetaM (Option Lean.Expr) := do
   let some (hyps, proof) := (← Vcs.ownedProofs.get)[t]? | trace[goverify.owned] "no entry of {(← Vcs.ownedProofs.get).size}"; return none
   let ctx ← getLCtx
+  -- It can instantiate a fact with a variable that only another condition has.
+  if (Lean.collectFVars {} proof).fvarIds.any (!ctx.contains ·) then return none
   let mut here : Std.HashMap Lean.Expr Lean.Expr := {}
   for d in ctx do
     unless d.isImplementationDetail do here := here.insert (← instantiateMVars d.type) d.toExpr
@@ -6060,13 +6074,17 @@ def openOwned (g : MVarId) (t : Lean.Expr) (wide : Bool) : TacticM (Option MVarI
     if good then return some (← g.note `unfolded (← instantiateMVars (mkAppN pf hs))).2
   return none
 
+-- Close a condition about owned values once their parts are stated. Regions are
+-- unions of parts, so this needs case splits and the framing rules of each
+-- definition. It is the only step of the automation that searches, within
+-- fixed limits. Everything else stays directed.
 elab "go_mem_owned_close" : tactic => do
   let mut rules : Array (TSyntax ``Lean.Parser.Tactic.grindParam) := #[]
   for d in Vcs.ownedExt.getState (← getEnv) do
     for s in ["write", "alloc", "moved"] do
       rules := rules.push (← `(Lean.Parser.Tactic.grindParam| $(mkIdent (d ++ Name.mkSimple s)):ident))
   evalTactic (← `(tactic| grind (splits := 25) (ematch := 12) [World.full_pos, = Owned.at_eq, = Owned.at_id, = Owned.region_id, Owned.region_at, = Owned.heap_write, = Owned.own_write, = Owned.next_write, = Owned.full_iff,
-    = Owned.heap_alloc, = Owned.own_alloc, = Owned.next_alloc, = Mem.dec_enc, = Owned.new_id, = Owned.new_nil, = Owned.full_write, Owned.frame_own, Owned.frame_heap, Owned.frame_next, $rules,*]))
+    = Owned.heap_alloc, = Owned.own_alloc, = Owned.next_alloc, = Mem.dec_enc, = Owned.new_id, = Owned.new_nil, = Owned.full_write, = Owned.write_valid, Owned.alloc_valid, Owned.frame_own, Owned.frame_heap, Owned.frame_next, $rules,*]))
 
 -- Rewrite the goal and the hypotheses about owned values with `e : a = b`.
 def rewriteOwned (g : MVarId) (e : FVarId) : TacticM MVarId := g.withContext do
@@ -6147,13 +6165,15 @@ partial def ownedFacts (g : MVarId) (wide : Bool) (seen : Lean.ExprSet := {}) (f
   return g
 
 -- Once an unfolded value is known to be defined, its parts replace it.
-def useParts (g : MVarId) : TacticM MVarId := do
-  let mut g := g
-  let facts ← g.withContext do
-    return (← getLCtx).decls.toList.filterMap id |>.filter (·.userName.eraseMacroScopes == `unfolded) |>.map (·.fvarId)
-  for h in facts.reverse do
+partial def useParts (g : MVarId) (tried : Array Lean.Expr := #[]) : TacticM MVarId := g.withContext do
+  -- Rewriting replaces the other facts, so look for the next one each time.
+  for d in (← getLCtx).decls.toList.filterMap id |>.reverse do
+    unless d.userName.eraseMacroScopes == `unfolded do continue
+    let h := d.fvarId
+    let ty ← instantiateMVars d.type
+    -- A fact can hold because of an earlier one.
+    unless ty.isAppOfArity ``And 2 && (ty.getArg! 0).isAppOfArity ``Iff 2 && !tried.contains ty do continue
     let next ← g.withContext do
-      let ty ← instantiateMVars (← h.getType)
       let ok := (ty.getArg! 0).getArg! 0
       let some w := worldOf ok.appArg! | return none
       let some proof ← proveOwned g ok w | return none
@@ -6171,7 +6191,8 @@ def useParts (g : MVarId) : TacticM MVarId := do
       let g ← g.clear h
       return some (#[e, r, n], g)
     if let some (es, g') := next then
-      g := ← es.foldlM rewriteOwned g'
+      return ← useParts (← es.foldlM rewriteOwned g') tried
+    return ← useParts g (tried.push ty)
   return g
 
 def mentionsOwned (g : MVarId) : MetaM Bool := g.withContext do
@@ -6927,6 +6948,24 @@ def replay (g : MVarId) (route : Replay.Route) : TacticM Bool := do
   Replay.resetSteps
   return false
 
+-- Close a goal about owned values that is stated in terms of their parts.
+partial def finishOwned (g : MVarId) : TacticM Bool := do
+  let saved ← saveState
+  if ← attempt g then return true
+  saved.restore
+  return false
+where
+  attempt (g : MVarId) : TacticM Bool := do
+    let some gs ← runOn g (← `(tactic| try simp only [GV.Mem.Owned.has_mem, GV.Mem.Owned.not_mem, Bool.not_eq_true, decide_eq_true_eq, List.append_nil, List.nil_append] at *)) | return false
+    gs.allM split
+  split (g : MVarId) : TacticM Bool := do
+    let t := (← g.withContext do instantiateMVars (← g.getType)).consumeMData
+    if t.isAppOfArity ``And 2 then
+      let some gs ← runOn g (← `(tactic| constructor)) | return false
+      return ← gs.allM split
+    let gs := (← recursion g false).getD [g]
+    gs.allM fun g => do closeWith g (← `(tactic| go_mem_owned_close))
+
 -- Try direct facts and arithmetic before following permissions and frames.
 -- Reserve case splits and unfolding for the conditions that stay open.
 def closeCondition (tag : Name) : TacticM (List MVarId) := do
@@ -6952,10 +6991,10 @@ def closeCondition (tag : Name) : TacticM (List MVarId) := do
   if ← mentionsOwned g then
     if ← closeWith g (← `(tactic| go_mem_owned_close)) then return ← success .search
     let some g' ← prepareOwned g false | return ← success .search
-    if ← closeWith g' (← `(tactic| go_mem_owned_close)) then return ← success .search
+    if ← finishOwned g' then return ← success .search
     let some g' ← prepareOwned g' true | return ← success .search
     g := g'
-    if ← closeWith g (← `(tactic| go_mem_owned_close)) then return ← success .search
+    if ← finishOwned g then return ← success .search
   lostValues.modify fun (known, _) => (known, false)
   let start ← saveState
   let mut left ← closeAll g

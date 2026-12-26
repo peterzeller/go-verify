@@ -31,6 +31,7 @@ type Adapter struct {
 	skip         bool // the current clause has a part that can't be executed
 	now          string
 	old          bool
+	trace        string // the variable that collects claims
 	imports      []*types.PkgName
 }
 
@@ -322,8 +323,12 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 // permission claims the locations of a reference. The worker checks that
 // claims of one state don't overlap and that nothing else changes.
 func (a *Adapter) permission(p ir.Permission) ast.Expr {
+	write := id(strconv.FormatBool(p.Write))
+	if ir.OwnedCall(p.X) {
+		return invoke("gvClaimStructure", id(a.trace), write, a.structure(p.X))
+	}
 	x := a.expression(p.X)
-	args := []ast.Expr{id("gv"), id(strconv.FormatBool(p.Write)), x}
+	args := []ast.Expr{id(a.trace), write, x}
 	bound := func(v *ir.Value, limit string) ast.Expr {
 		b := a.expression(*v)
 		if ir.IsInteger(v.Type) {
@@ -366,7 +371,7 @@ func (a *Adapter) Test(name string) *ast.FuncDecl {
 	}
 	checks := &ast.CompositeLit{Type: &ast.ArrayType{Elt: id("gvClause")}}
 	for i, c := range a.Clauses {
-		a.skip, a.old = false, false
+		a.skip, a.old, a.trace = false, false, "gv"
 		a.now = "final"
 		if c.Pre {
 			a.now = "inputs"
