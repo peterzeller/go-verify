@@ -2,10 +2,15 @@
 
 package trivial
 
-// gobra[predicate]: pred tree(self *Tree) { acc(&self.Left) && acc(&self.Value) && acc(&self.Right) && (self.Left != nil ==> tree(self.Left)) && (self.Right != nil ==> tree(self.Right)) }
+// tree is the tree below self: it owns every node, and stands for the
+// sequence of their values from left to right.
+def tree(self *Tree) seq[int] {
+    if self == nil { return seq[int]{} }
+    owns self
+    return tree(self.Left) + seq[int]{self.Value} + tree(self.Right)
+}
 
 func (self *Tree) Contains(v int) (res bool) {
-    // gobra[permission]: requires self != nil ==> tree(self)
-    // gobra[permission]: ensures self != nil ==> tree(self)
-    // gobra[predicate]: fold tree(self)
+    borrows read(tree(self))
+    ensures res == (v in tree(self))
 }

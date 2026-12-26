@@ -2,9 +2,15 @@
 
 package closuresRecursion1Simple
 
+def factorial(n int) int {
+    if n == 0 { return 1 }
+    return n * factorial(n - 1)
+}
+
 func fact(n int) int {
     requires n >= 0
-    // gobra[recursive pure function]: pure body: return (n == 0 ? 1 : n * fact(n - 1))
+    ensures result == factorial(n)
+    decreases n
 }
 
 func main() {

@@ -221,6 +221,22 @@ Lean 4.24 includes [`grind`](https://github.com/leanprover/lean4/blob/v4.24.0/sr
 
 Lean also has `bv_decide` for bit vectors. Its [SAT certificate path](https://github.com/leanprover/lean4/blob/v4.24.0/src/Lean/Elab/Tactic/BVDecide/Frontend/BVDecide.lean) uses `Lean.ofReduceBool`. That dependency is outside the project’s axiom allowlist. The automatic tactic avoids it and uses kernel-checked rewrites and ordinary `decide` for closed cases. The search needs only the pinned Lean distribution.
 
+### When is a data structure unfolded?
+
+A definition with [`owns`](goverify.md#linked-data-structures) becomes a value of `GV.Mem.Owned` with three parts: the value, the set of memory locations and the number of owned pieces. It is the least solution of its equation, so a cyclic structure has none. `go_mem_owned` derives what proofs need: one step of the definition, and that the structure stays the same if nothing in its memory changes.
+
+Unfolding too little leaves claims open, and unfolding without a limit never ends. The automation in [Memory.lean](../lean/Memory.lean) follows a rule from the literature on such predicates:
+
+1. **At a node that the program uses.** The definition is unfolded once at a pointer if the proof knows which branch applies, and the program reads or writes that node or the branch has no further parts. This is the unfolding "across the footprint" of [natural proofs](https://formal-systems-laboratory.github.io/fsl/papers/2013/qiu-garg-stefanescu-madhusudan-2013-pldi/qiu-garg-stefanescu-madhusudan-2013-pldi.pdf). [Smallfoot](https://jberdine.github.io/pub/2005_aplas_ext.pdf) and [RefinedC](https://pub.ista.ac.at/~msammler/paper/refinedc.pdf) also wait until a branch is known or a node is accessed.
+2. **At every node with a known branch**, if the goal is still open. This doesn't follow the parts that it finds.
+3. **After a case split on `nil`**, for at most two pointers that the goal or a condition of the program asks about.
+
+A part that the function doesn't touch keeps its value as a whole. Induction is never tried. A claim that needs it takes a [lemma](goverify.md#shared-lemmas).
+
+The remaining goals combine sequences, disjoint sets of locations and arithmetic. `go_mem_owned_close` gives them to `grind` with a fixed list of lemmas and fixed limits on case splits and instantiation rounds. It is the only place in the automation that uses `grind`, and [a test](../quick_automation_test.go) keeps it that way. Each step becomes a lemma of its own, because proof terms would otherwise repeat earlier steps.
+
+A function that calls itself is verified against its own contract with one more precondition: the measure is smaller than on entry. The theorem `GV.Mem.recursive` shows that this is enough for total correctness.
+
 ## Generated files and the proof audit
 
 - A [named contract](goverify.md#named-specifications) uses the proof key `Function@spec` or `Receiver.Method@spec`. The Go object still determines the callee. The caller's `uses` clause selects its contract. The qualified proof key follows that choice through generation, dependency traversal, proof checking and differential execution. The native worker calls the original Go function. Unnamed keys stay unchanged.

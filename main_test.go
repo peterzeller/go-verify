@@ -255,6 +255,20 @@ func TestPermissionLemmas(t *testing.T) {
 	})
 }
 
+// The examples of the heap model are proved by hand, without the automation
+// that the generated programs use.
+func TestMemoryModel(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Lean integration")
+	}
+	dir := t.TempDir()
+	write(filepath.Join(dir, "MemoryTests.lean"), contents(t, "lean/MemoryTests.lean"))
+	expect(t, verified, "", func() {
+		installLibrary(dir)
+		compile(dir, "MemoryTests", failure)
+	})
+}
+
 // The goal inspection tactics print and rename only. Their output is pinned
 // with #guard_msgs, so a change in format or a closed goal fails here.
 func TestInspectionTactics(t *testing.T) {

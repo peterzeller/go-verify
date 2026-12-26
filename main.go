@@ -335,7 +335,7 @@ func (s *source) showContract(binding *binding, open []string) {
 	for _, helper := range slices.Sorted(maps.Keys(binding.d.uses)) {
 		fmt.Printf("Uses %s.%s\n", helper, binding.d.uses[helper].text)
 	}
-	titles := map[string]string{"borrows": "Borrows", "requires": "Requires", "ensures": "Ensures"}
+	titles := map[string]string{"borrows": "Borrows", "requires": "Requires", "ensures": "Ensures", "decreases": "Decreases"}
 	for _, list := range binding.d.clauses() {
 		for _, text := range list.text {
 			fmt.Println(titles[list.keyword], oneLine(text))

@@ -2,20 +2,29 @@
 
 package list
 
-// gobra[predicate]: pred list(ptr *node) { acc(&ptr.value) && isComparable(ptr.value) && acc(&ptr.next) && (ptr.next != nil ==> list(ptr.next)) }
+// list is the list that starts at n: it owns every node, and stands for the
+// sequence of their values. Sequences of interface values can't be compared, so
+// the contracts below are about its length. Gobra also states that the values are comparable,
+// which only the functions below need.
+def list(n *node) seq[any] {
+    if n == nil { return seq[any]{} }
+    owns n
+    return seq[any]{n.value} + list(n.next)
+}
 
 func tail_reverse(ptr *node, rev *node) (res *node) {
+    requires write(list(ptr)) && write(list(rev))
+    ensures write(list(res))
+    ensures len(list(res)) == len(old(list(ptr))) + len(old(list(rev)))
     ensures ptr == nil implies res == rev
     ensures ptr != nil implies res != nil
-    // gobra[permission]: requires ptr != nil ==> list(ptr)
-    // gobra[permission]: requires rev != nil ==> list(rev)
-    // gobra[permission]: ensures res != nil ==> list(res)
-    // gobra[predicate]: fold list(tmp)
+    decreases list(ptr)
 }
 
 func reverse(ptr *node) (res *node) {
-    // gobra[permission]: requires list(ptr)
-    // gobra[permission]: ensures list(res)
+    requires write(list(ptr))
+    ensures write(list(res))
+    ensures len(list(res)) == len(old(list(ptr)))
 }
 
 // gobra[signature: interface]: a contract cannot name this function or one of its types yet.
