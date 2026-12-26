@@ -26,8 +26,12 @@ func TestMemoryPrograms(t *testing.T) {
 	batch := newFixtureBatch(t)
 	proveWith := func(t *testing.T, name, src, fn, body string) {
 		t.Helper()
-		module := lean.MemModule(load(src, "").translate(fn).program)
-		write(filepath.Join(dir, name+".lean"), module)
+		a := load(src, "").translate(fn)
+		for _, m := range a.definitions() {
+			write(modulePath(dir, m.name, ".lean"), m.text)
+			compileMemory(m.name)
+		}
+		write(filepath.Join(dir, name+".lean"), lean.MemModule(a.program))
 		compileMemory(name)
 		write(filepath.Join(dir, name+"Proof.lean"), "import "+name+"\n"+lean.MemOpen+"\n"+body)
 		compileMemory(name + "Proof")
