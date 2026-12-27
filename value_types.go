@@ -80,6 +80,11 @@ func scalar(t types.Type) bool {
 	return basicInfo(t)&(types.IsBoolean|types.IsNumeric|types.IsString) != 0
 }
 
+func isMap(t types.Type) bool {
+	_, ok := underlying(t).(*types.Map)
+	return ok
+}
+
 func isArray(t types.Type) bool {
 	_, ok := underlying(t).(*types.Array)
 	return ok

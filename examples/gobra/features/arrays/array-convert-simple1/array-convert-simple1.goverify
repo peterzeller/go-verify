@@ -3,45 +3,42 @@
 package pkg
 
 func test1() {
-    // gobra[sequence]: xs := seq(a)
-    // gobra[sequence]: assert xs == seq[int]{0, 0, 42, 0}
+    before return { assert seq(a) == seq[int]{0, 0, 42, 0} }
 }
 
-// gobra[signature: array]: a contract cannot name this function or one of its types yet.
-// func test2(a [64]int) {
-//     // gobra[sequence]: assert len(seq(a)) == 64
-// }
+func test2(a [64]int) {
+    before return { assert len(seq(a)) == 64 }
+}
 
-// gobra[signature: array]: a contract cannot name this function or one of its types yet.
-// func test3() (a [42]int) {
-//     // gobra[sequence]: ensures len(seq(a)) == 42
-// }
+func test3() (a [42]int) {
+    ensures len(seq(a)) == 42
+}
 
-// gobra[signature: array]: a contract cannot name this function or one of its types yet.
-// func test4(a [32]int) {
-//     // gobra[sequence]: requires len(seq(a)) == 23
-// }
+func test4(a [32]int) {
+    requires len(seq(a)) == 23
+}
 
-// gobra[signature: array]: a contract cannot name this function or one of its types yet.
-// func test5(a [12]int) {
-//     // gobra[sequence]: assert seq(seq(seq(seq(seq(seq(a)))))) == seq(a)
-// }
+func test5(a [12]int) {
+    before return { assert seq(seq(seq(seq(seq(seq(a)))))) == seq(a) }
+}
 
 func test6() {
-    // gobra[sequence]: assert seq(a1)[2] == 42
-    // gobra[sequence]: assert seq(a1)[2] == seq(a2)[2]
+    before return {
+        assert seq(a1)[2] == 42
+        assert seq(a1)[2] == seq(a2)[2]
+    }
 }
 
-// gobra[signature: array]: a contract cannot name this function or one of its types yet.
-// func test7(a [8]int) {
-//     // gobra[array]: ensures len(a) == len(seq(a))
-// }
+func test7(a [8]int) {
+    ensures len(a) == len(seq(a))
+}
 
-// gobra[signature: array]: a contract cannot name this function or one of its types yet.
-// func test8(a [12]int, b [12]int) {
-//     // gobra[sequence]: assert seq(a) == seq(b) ==> a == b
-//     // gobra[sequence]: assert a == b ==> seq(a) == seq(b)
-// }
+func test8(a [12]int, b [12]int) {
+    before return {
+        assert seq(a) == seq(b) implies a == b
+        assert a == b implies seq(a) == seq(b)
+    }
+}
 
 func assert(ok bool) {
     requires ok

@@ -3,6 +3,7 @@ package lean
 import (
 	"fmt"
 	"go/types"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -207,6 +208,8 @@ func (m memoryPrinter) memCommand(p *ir.Program, links Links, e ir.Cmd) term {
 		return m.memNew(x, next(x.Next))
 	case ir.Make:
 		return m.memMake(x, next(x.Next))
+	case ir.NewMap:
+		return m.memNewMap(x, next(x.Next))
 	case ir.Append:
 		s, v := atom("«$appended»"), atom("«$element»")
 		rest := lambda(m.local(x.ID), next(x.Next))
@@ -286,8 +289,26 @@ func (m memoryPrinter) memMake(x ir.Make, next term) term {
 	a, b, id := atom("«$x»"), atom("«$y»"), atom("«$obj»")
 	slice := app("freshSlice", elementType(elem), id, nat(x.Limit), asInt(a, x.Length.Type), asInt(b, x.Capacity.Type))
 	fresh := bindValue(m.value(x.Length), a, bindValue(m.value(x.Capacity), b, slice))
-	return app("Cmd.alloc", app("fun world _ =>", app("zeros", dataType(elem), zeroValue(elem), atom("world"))),
-		lambda(id, app("Cmd.bind", inBody(fresh), lambda(m.local(x.ID), next))))
+	bound := lambda(id, app("Cmd.bind", inBody(fresh), lambda(m.local(x.ID), next)))
+	if x.Elements == nil {
+		return app("Cmd.alloc", app("fun world _ =>", app("zeros", dataType(elem), zeroValue(elem), atom("world"))), bound)
+	}
+	items, list := atom("«$items»"), pure(app("[] :", app("List", dataType(elem))))
+	for _, e := range slices.Backward(x.Elements) {
+		checkValue(e)
+		list = app("lift2", atom("List.cons"), m.value(e), list)
+	}
+	return app("Cmd.bind", inBody(list), lambda(items,
+		app("Cmd.alloc", app("fun world _ =>", app("listed", zeroValue(elem), items, atom("world"))), bound)))
+}
+
+// memNewMap allocates an empty map.
+func (m memoryPrinter) memNewMap(x ir.NewMap, next term) term {
+	t := guard.Expect[types.Map](guard.Underlying(x.Type))
+	checkType(t)
+	id := atom("«$obj»")
+	return app("Cmd.alloc", atom("(fun world _ => noEntries world)"), lambda(id,
+		app("Cmd.bind", inBody(pure(app("Dict.new", dataType(t.Key()), elementType(t.Elem()), id))), lambda(m.local(x.ID), next))))
 }
 
 // memNew allocates an object and binds the pointer to it. The value is

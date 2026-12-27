@@ -82,10 +82,11 @@ func TestSelfVerification(t *testing.T) {
 		"/internal/lean.(memoryPrinter).postcondition", "/internal/lean.identStart",
 		"/internal/lean.identPart", "/internal/lean.atom", "/internal/property.index",
 		"/internal/property/worker.gvBool",
+		".newLibrary", "/internal/guard.(Problem).Error", "/internal/lean.(*module).definitions",
 	}
 	for _, node := range strings.Fields(`
 		Skip Reject Block Assign If Check Return Break Continue Loop
-		Range Store Bind Call New Make Append`) {
+		Range Store Bind Call New NewMap Make Append`) {
 		required = append(required, "/internal/ir.("+node+").command")
 	}
 	for _, node := range strings.Fields(`

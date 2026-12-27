@@ -28,7 +28,7 @@ func (v *valueBuilder) checkOrder(operands ...ast.Expr) {
 				}
 			}
 		}
-		children, ordered := operandsOf(x)
+		children, ordered := v.operandsOf(x)
 		if ordered {
 			for _, child := range children {
 				v.checkOrder(child)
@@ -41,7 +41,7 @@ func (v *valueBuilder) checkOrder(operands ...ast.Expr) {
 
 // operandsOf lists the direct operands of an expression, and whether Go
 // evaluates them in this order.
-func operandsOf(x ast.Expr) (operands []ast.Expr, ordered bool) {
+func (v *valueBuilder) operandsOf(x ast.Expr) (operands []ast.Expr, ordered bool) {
 	switch x := x.(type) {
 	case *ast.ParenExpr:
 		return []ast.Expr{x.X}, true
@@ -67,6 +67,9 @@ func operandsOf(x ast.Expr) (operands []ast.Expr, ordered bool) {
 	case *ast.CompositeLit:
 		for _, item := range x.Elts {
 			if kv, ok := item.(*ast.KeyValueExpr); ok {
+				if _, isMap := v.info.TypeOf(x).Underlying().(*types.Map); isMap {
+					operands = append(operands, kv.Key)
+				}
 				item = kv.Value
 			}
 			operands = append(operands, item)
@@ -161,6 +164,12 @@ func (v *valueBuilder) needsSteps(x ast.Expr) bool {
 			}
 			switch _, name := builtinCall(v.info, n); name {
 			case "new", "make", "append":
+				return true
+			}
+		case *ast.CompositeLit:
+			// A literal in an address, a slice or a map literal needs memory.
+			switch v.info.TypeOf(n).Underlying().(type) {
+			case *types.Slice, *types.Map, *types.Pointer:
 				return true
 			}
 		case *ast.UnaryExpr:

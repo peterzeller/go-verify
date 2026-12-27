@@ -120,7 +120,7 @@ func (s *source) resolveImports(sf *specFile) {
 		} else if imp.path == "math" {
 			// Contracts compare floats by their bits, even if the code
 			// doesn't use the package.
-			loaded, err := importer.ForCompiler(token.NewFileSet(), "source", nil).Import(imp.path)
+			loaded, err := importer.ForCompiler(s.fs, "source", nil).Import(imp.path)
 			must(err)
 			pkg = loaded
 		} else {
@@ -336,19 +336,6 @@ func (v *valueBuilder) opaqueInput(e ast.Expr) ir.Value {
 	}
 	v.reject(e, "expected a direct opaque input")
 	return ir.Value{}
-}
-
-func (x *externalScope) enumConstant(c *types.Const) bool {
-	t, ok := types.Unalias(c.Type()).(*types.Named)
-	if !ok || !c.Exported() || c.Pkg() != t.Obj().Pkg() || basicInfo(t)&types.IsInteger == 0 {
-		return false
-	}
-	for _, pkg := range x.packages {
-		if c.Pkg() == pkg {
-			return true
-		}
-	}
-	return false
 }
 
 // An opaque declaration models a borrowed handle, never a concrete

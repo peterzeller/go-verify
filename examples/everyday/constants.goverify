@@ -1,0 +1,28 @@
+package everyday
+
+import "math"
+import "time"
+
+func Timeout(slow bool) time.Duration {
+    ensures slow implies result == 3 * time.Minute
+    ensures !slow implies result == time.Second + 500 * time.Millisecond
+}
+
+func Escalate(l Level) Level {
+    ensures l == Low implies result == Medium
+    ensures result <= High
+}
+
+func Fits(n int) bool {
+    ensures result == (integer(n) >= -2147483648 && integer(n) <= math.MaxInt32)
+}
+
+func NameOf(s string) Name {
+    ensures result != ""
+    ensures s != "" implies result == Name(s)
+}
+
+func Slots(n int) int {
+    requires n < 1000
+    ensures result >= n && result >= 16
+}

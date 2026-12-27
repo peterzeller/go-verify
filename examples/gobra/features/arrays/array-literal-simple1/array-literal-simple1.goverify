@@ -8,39 +8,34 @@ func test2() {}
 
 func test3() {}
 
-// gobra[signature: array]: a contract cannot name this function or one of its types yet.
-// func test4(a [2]int) {
-//     // gobra[composite value]: requires a == [2]int{1, 2}
-// }
+func test4(a [2]int) {
+    requires a[0] == 1 && a[1] == 2
+}
 
-// gobra[signature: array]: a contract cannot name this function or one of its types yet.
-// func test5() (a [3]bool) {
-//     // gobra[composite value]: ensures a == [...]bool{true, false, false}
-// }
+func test5() (a [3]bool) {
+    ensures a[0] && !a[1] && !a[2]
+}
 
-// gobra[signature: array]: a contract cannot name this function or one of its types yet.
-// func test6(a [2]int) (b [2]int) {
-//     // gobra[composite value]: requires a == [...]int{42, 44}
-//     // gobra[composite value]: ensures b == [...]int{42, 44}
-// }
+func test6(a [2]int) (b [2]int) {
+    requires a[0] == 42 && a[1] == 44
+    ensures b[0] == 42 && b[1] == 44
+}
 
-// gobra[signature: array]: a contract cannot name this function or one of its types yet.
-// func test7(a [1][1][1]int) {
-//     // gobra[composite value]: requires a == [1][1][1]int{[1][1]int{[1]int{1}}}
-// }
+func test7(a [1][1][1]int) {
+    requires a[0][0][0] == 1
+}
 
 func test8() {}
 
 func test9() {}
 
 func test10() {
-    // gobra[quantifier]: assert forall i int :: 0 <= i && i < 4 ==> ([4]int{0, 2, 4, 6})[i] == i + i
+    before return { assert forall i in 0..4 { seq[int]{0, 2, 4, 6}[i] == i + i } }
 }
 
-// gobra[signature: array]: a contract cannot name this function or one of its types yet.
-// func test11() [3]int {
-//     // gobra[composite value]: pure body: return [3]int{}
-// }
+func test11() [3]int {
+    ensures forall i in 0..3 { result[i] == 0 }
+}
 
 func assert(ok bool) {
     requires ok

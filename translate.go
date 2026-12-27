@@ -76,7 +76,7 @@ func (s *source) translate(name string) artifact {
 	t := &translation{source: s, binding: b, program: p, annotations: map[ast.Node]*annotation{}, points: map[point][]*annotation{}, reached: map[*annotation]bool{}, ordinals: map[ast.Node]int{}, rejected: map[string]bool{}}
 	t.matchPlaces()
 	v := &valueBuilder{
-		translation: t, expressionBuilder: &expressionBuilder{info: &s.info, imports: &b.spec.imports, position: s.pos},
+		translation: t, expressionBuilder: &expressionBuilder{info: &s.info, src: s, position: s.pos},
 		vars: map[types.Object]ir.Var{}, names: map[string]bool{}, nils: map[ast.Expr]types.Type{},
 	}
 	v.body = v

@@ -658,6 +658,10 @@ theorem signedWordAdd {n c : Nat} (h : n + c < wordLimit) :
   have : word n + BitVec.ofNat 64 c = word (n + c) := by simp only [word, BitVec.ofNat_add_ofNat]
   rw [this, signed_word h]
 
+theorem signedLitAddWord {n c : Nat} (h : n + c < wordLimit) :
+    (BitVec.ofNat 64 c + word n).toInt = ((n + c : Nat) : Int) := by
+  rw [BitVec.add_comm, signedWordAdd h]
+
 -- A length minus a literal is negative for a short list, but never wraps.
 theorem signedWordSub {n c : Nat} (h : n < wordLimit) (hc : c < wordLimit) :
     (word n - BitVec.ofNat 64 c).toInt = (n : Int) - c := by

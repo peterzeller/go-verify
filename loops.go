@@ -68,6 +68,15 @@ func (v *valueBuilder) rangeLoop(x *ast.RangeStmt) ir.Cmd {
 	}
 	v.checkOrder(x.X)
 	var seq steps
+	if lit, ok := ast.Unparen(x.X).(*ast.CompositeLit); ok {
+		if sl, ok := underlying(v.info.TypeOf(lit)).(*types.Slice); ok {
+			// Nothing else refers to this slice, so it is a value.
+			n := int64(0)
+			v.indexed(lit, func(i int64, _ ast.Expr) { n = max(n, i+1) })
+			a := types.NewArray(sl.Elem(), n)
+			return seq.then(v.arrayRange(x, spec, v.arrayLiteral(lit, a, a, &seq), a))
+		}
+	}
 	src := v.expression(x.X, &seq)
 	body := guard.Ptr(x.Body)
 	if a, ok := guard.Underlying(src.Type).(*types.Array); ok {

@@ -337,7 +337,7 @@ func (p valuePrinter) builtin(t types.Type, x ir.ApplyBuiltin) term {
 	case ir.ByteString:
 		result = app("byteString", p.world(), a)
 	case ir.Convert:
-		if !ir.IsInteger(arg) && guard.Basic(arg).Kind() == guard.Basic(t).Kind() {
+		if !ir.IsInteger(arg) && types.IdenticalIgnoreTags(guard.Underlying(arg), guard.Underlying(t)) {
 			return p.value(args[0]) // from or to a named type
 		}
 		result = pure(app("BitVec.ofInt", nat(width(t)), asInt(a, arg)))

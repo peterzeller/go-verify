@@ -41,7 +41,7 @@ func TestTypeRejections(t *testing.T) {
 		{"function call", "func F(f func()) { f() }", ""},
 		{"function value", "func G() {}\nfunc F() func() { return G }", ""},
 		{"send", "func F(c chan int) { c <- 1 }", ""},
-		{"make of a channel", "func F() chan int { return make(chan int) }", "slice allocation"},
+		{"make of a channel", "func F() chan int { return make(chan int) }", "allocation of a channel"},
 		{"promoted method", "type B struct{}\nfunc (B) M() {}\ntype T struct{ B }\nfunc F(t T) { t.M() }", ""},
 		{"generic", "func F[T any](x T) {}", ""},
 	} {

@@ -136,10 +136,11 @@ A view can also be passed to a helper. `Encode(dst[9:13], id[4:6])` lends exactl
 ## Local byte arrays and strings
 
 If a function slices the local array of a declaration such as `var buf [36]byte`,
-the declaration creates a fresh zero-filled buffer. The elements can have any supported type. Take a slice (`buf[:]` or `buf[lo:hi]`) to lend it
+the declaration creates a fresh zero-filled buffer. A literal such as
+`primes := [3]int{2, 3, 5}` creates a buffer with these elements. The elements can have any supported type. Take a slice (`buf[:]` or `buf[lo:hi]`) to lend it
 to a helper, read it as a string or return it. The model uses the same
-allocation guard as `make` and supports up to 1 GiB. The function can't also copy such
-an array, take its address or initialize it with a literal. An array that isn't
+allocation guard as `make` and supports up to 1 GiB. The function can't also copy or assign such
+an array or take its address. An array that isn't
 sliced is [a plain value](#arrays).
 
 In a Go body or a contract, `string(xs)` copies the visible bytes of a
@@ -209,8 +210,9 @@ func Push(xs []int, x int) []int {
 
 The proof must work for any modeled growth policy. Avoid relying on doubling or an exact capacity after reallocation. The [worked examples](../examples/allocation/buffer.go) also show how to update a local buffer with `buf[i] = x` and `buf = append(buf, x)`. In [Collect](../examples/allocation/buffer.goverify) the invariant ties the buffer length to `done` and each written position to the same input position. The buffer starts with no spare capacity, so preservation has to cover both reuse and repeated reallocation. The range rule proves termination.
 
-- `make` and a single-element `append` can stand wherever an expression can, except in the right operand of `&&` or `||` and in loop conditions.
-- Elements can have any supported type of nonzero size. Zero-sized elements, slice literals, and appending several elements at once are unsupported.
+- A literal such as `[]int{3: 1, 0: 9}` allocates a slice whose length and capacity are the length of the literal. Positions without an element hold the zero value. `[]*Pair{{"a", n}, nil}` allocates each listed `Pair`. A literal can have up to 1024 elements. See the [examples](../examples/everyday/literals.go).
+- `make`, slice literals and a single-element `append` can stand wherever an expression can, except in loop conditions.
+- Elements can have any supported type of nonzero size. Zero-sized elements and appending several elements at once are unsupported.
 
 ## Maps
 
@@ -227,7 +229,24 @@ func Count(m map[string]uint64, key string) {
 }
 ```
 
-The [contracts](../examples/values/example.goverify) describe each example's guarantees. If preserving another key or index matters to a caller, include that property explicitly. Map construction with `make`, map literals, `delete` and map iteration are unsupported.
+The [contracts](../examples/values/example.goverify) describe each example's guarantees. If preserving another key or index matters to a caller, include that property explicitly. `delete` and map iteration are unsupported.
+
+`make(map[K]V)` and a literal such as `map[string]int{"ann": 41}` return a new map that the function owns. The optional size of `make` is evaluated and has no other effect. A literal stores its entries from left to right, so the last of two equal keys wins. `Registry.Register` in the [map examples](../examples/everyday/maps.go) allocates the map of a struct when it is first used:
+
+```text
+func (r *Registry) Register(name string, id int) {
+    requires r != nil
+    borrows write(r)
+    borrows r.byName != nil implies write(r.byName)
+    ensures r.byName != nil && r.byName[name] == id
+}
+```
+
+## Constants
+
+Go bodies and contracts can use named constants of the package, local constants, `iota` and constants of imported packages, such as `time.Second` and `math.MaxInt32`. A contract file must [import](external.md#binding-and-scope) the package it names. The translator uses the value that the Go type checker computes, so a constant expression such as `3 * time.Minute` is a single value. See the [examples](../examples/everyday/constants.go).
+
+A constant is rejected if its value may differ between platforms. That covers `unsafe.Sizeof`, `runtime.GOOS` and `runtime.GOARCH`, a constant declared in a file with a build constraint or a platform name such as `k_linux.go`, and every constant that depends on one of these. `strconv.IntSize` and `math.MaxInt` are accepted, because `int` always has 64 bits here.
 
 ## Basic types
 
@@ -244,7 +263,7 @@ See the [Go functions](../examples/values/primitives.go) and [matching contracts
 | `float32`, `float64` | `Scale32`, `Sum64` | Single and double precision operations |
 | `complex64`, `complex128` | `Imaginary`, `MakeComplex` | Component extraction and construction |
 
-Go and contract expressions use the same machine arithmetic. `int`, `uint` and `uintptr` are 64 bits on every host. Other integer widths follow the declared type. Addition, subtraction, multiplication and integer conversions wrap to the destination width. Integer division truncates toward zero. Division and remainder require a nonzero divisor. The signed minimum divided by −1 wraps to the signed minimum. Bitwise AND, OR, XOR, AND NOT and complement are available. Integer shifts accept variable counts. A negative count fails the safety check. At or beyond the operand width, left shifts and unsigned right shifts yield zero. Signed right shifts extend the sign bit. The translator also accepts package-level string and integer constants in Go bodies, using their type-checked values.
+Go and contract expressions use the same machine arithmetic. `int`, `uint` and `uintptr` are 64 bits on every host. Other integer widths follow the declared type. Addition, subtraction, multiplication and integer conversions wrap to the destination width. Integer division truncates toward zero. Division and remainder require a nonzero divisor. The signed minimum divided by −1 wraps to the signed minimum. Bitwise AND, OR, XOR, AND NOT and complement are available. Integer shifts accept variable counts. A negative count fails the safety check. At or beyond the operand width, left shifts and unsigned right shifts yield zero. Signed right shifts extend the sign bit.
 
 Strings are sequences of bytes, including invalid UTF-8. Indexes and two-index slices use byte offsets. `len` counts bytes. Concatenation requires the combined length to fit in a signed 64-bit integer.
 

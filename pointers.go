@@ -181,14 +181,21 @@ func (v *valueBuilder) typeNils(fn *ast.FuncDecl) {
 				}
 			}
 		case *ast.CompositeLit:
-			record, _ := underlying(v.info.TypeOf(x)).(*types.Struct)
-			array, _ := underlying(v.info.TypeOf(x)).(*types.Array)
+			t := underlying(v.info.TypeOf(x))
+			if ptr, ok := t.(*types.Pointer); ok {
+				t = underlying(ptr.Elem()) // {...} for &T{...}
+			}
+			record, _ := t.(*types.Struct)
 			for i, elt := range x.Elts {
-				if array != nil {
+				// Arrays, slices and maps have one element type.
+				if list, ok := t.(interface{ Elem() types.Type }); ok {
 					if kv, ok := elt.(*ast.KeyValueExpr); ok {
+						if m, ok := t.(*types.Map); ok {
+							note(kv.Key, m.Key())
+						}
 						elt = kv.Value
 					}
-					note(elt, array.Elem())
+					note(elt, list.Elem())
 				} else if kv, ok := elt.(*ast.KeyValueExpr); ok {
 					if key, ok := kv.Key.(*ast.Ident); ok && record != nil {
 						note(kv.Value, v.info.TypeOf(key))

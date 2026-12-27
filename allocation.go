@@ -2,7 +2,10 @@ package main
 
 import (
 	"go/ast"
+	"go/constant"
+	"go/token"
 	"go/types"
+	"strconv"
 
 	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
@@ -57,17 +60,24 @@ func (v *valueBuilder) allocation(c ast.Node, elem types.Type) ir.Allocation {
 	return ir.Allocation{Layout: layout, Limit: uint((1 << 30) / size)}
 }
 
-// newSlice translates make and an append of one element.
-func (v *valueBuilder) newSlice(c *ast.CallExpr, name string, seq *steps) ir.Value {
+// newStorage translates make and an append of one element.
+func (v *valueBuilder) newStorage(c *ast.CallExpr, name string, seq *steps) ir.Value {
 	if seq == nil {
 		v.reject(c, "allocation in a conditionally evaluated operand")
 	}
 	t := v.info.TypeOf(c)
+	checkDataType(t, v.position(c))
+	if isMap(t) {
+		if len(c.Args) == 2 {
+			// The size is a hint. Go evaluates it and accepts every value.
+			v.save(v.expression(c.Args[1], seq), seq)
+		}
+		return v.newMap(t, seq)
+	}
 	sl, ok := guard.Underlying(t).(*types.Slice)
 	if !ok {
-		v.reject(c, "only slice allocation is supported")
+		v.reject(c, "allocation of a channel")
 	}
-	checkDataType(t, v.position(c))
 	alloc := v.allocation(c, sl.Elem())
 	args := c.Args
 	id := v.fresh()
@@ -94,4 +104,90 @@ func (v *valueBuilder) newSlice(c *ast.CallExpr, name string, seq *steps) ir.Val
 		return ir.Append{Allocation: alloc, ID: id, Slice: slice, Element: element, Next: rest}
 	})
 	return ir.Value{Type: t, Node: id}
+}
+
+// newMap allocates an empty map.
+func (v *valueBuilder) newMap(t types.Type, seq *steps) ir.Value {
+	id := v.fresh()
+	seq.add(func(rest ir.Cmd) ir.Cmd { return ir.NewMap{ID: id, Type: t, Next: rest} })
+	return ir.Value{Type: t, Node: id}
+}
+
+// Go allows longer slice literals, but the generated program lists every
+// element.
+const maxLiteral = 1024
+
+// sliceLiteral evaluates the elements and allocates a slice that holds them.
+func (v *valueBuilder) sliceLiteral(x *ast.CompositeLit, t types.Type, seq *steps) ir.Value {
+	elem := guard.Expect[types.Slice](guard.Underlying(t)).Elem()
+	alloc := v.allocation(x, elem)
+	given := map[int64]ir.Value{}
+	n := int64(0)
+	v.indexed(x, func(i int64, item ast.Expr) {
+		given[i] = v.operand(item, elem, seq)
+		given[i] = ir.Value{Type: elem, Node: given[i].Node}
+		n = max(n, i+1)
+	})
+	kind := "slice"
+	if a, ok := v.info.TypeOf(x).Underlying().(*types.Array); ok {
+		kind, n = "array", a.Len()
+	}
+	if n > min(maxLiteral, int64(alloc.Limit)) {
+		v.reject(x, kind+" literal of length "+strconv.FormatInt(n, 10))
+	}
+	elements := make([]ir.Value, n)
+	for i := range elements {
+		var ok bool
+		if elements[i], ok = given[int64(i)]; !ok {
+			elements[i] = zero(elem)
+		}
+	}
+	size := ir.Value{Type: intType(), Node: ir.Const{V: constant.MakeInt64(n)}}
+	id := v.fresh()
+	seq.add(func(rest ir.Cmd) ir.Cmd {
+		return ir.Make{Allocation: alloc, ID: id, Type: t, Length: size, Capacity: size, Elements: elements, Next: rest}
+	})
+	return ir.Value{Type: t, Node: id}
+}
+
+// mapLiteral evaluates the keys and values and stores them into a new map
+// from left to right. The last of two equal keys wins, as in Go.
+func (v *valueBuilder) mapLiteral(x *ast.CompositeLit, t types.Type, seq *steps) ir.Value {
+	m := guard.Expect[types.Map](guard.Underlying(t))
+	stores := make([]ir.Store, len(x.Elts))
+	for i, item := range x.Elts {
+		kv := guard.Expect[ast.KeyValueExpr](item)
+		key := v.save(v.operand(kv.Key, m.Key(), seq), seq)
+		stores[i] = ir.Store{Index: &key, Value: v.save(v.operand(kv.Value, m.Elem(), seq), seq)}
+	}
+	out := v.newMap(t, seq)
+	for _, store := range stores {
+		store.Root = out
+		seq.add(func(rest ir.Cmd) ir.Cmd { return ir.Block{List: []ir.Cmd{store, rest}} })
+	}
+	return out
+}
+
+// shortCircuit evaluates a && b or a || b where b has calls or allocations.
+// They run only if a doesn't decide the result, so a variable holds it.
+func (v *valueBuilder) shortCircuit(x *ast.BinaryExpr, seq *steps) ir.Value {
+	name := map[token.Token]string{token.LAND: "and", token.LOR: "or"}[x.Op]
+	result := v.declare(name, v.info.TypeOf(x), zero(v.info.TypeOf(x)))
+	set := func(e ast.Expr) func() ir.Cmd {
+		return func() ir.Cmd {
+			var seq steps
+			value := v.expression(e, &seq)
+			return seq.then(ir.Assign{Var: result, Value: value})
+		}
+	}
+	decided := func() ir.Cmd {
+		return ir.Assign{Var: result, Value: ir.Value{Type: v.info.TypeOf(x), Node: boolLiteral(x.Op == token.LOR).Node}}
+	}
+	yes, no := set(x.Y), decided
+	if x.Op == token.LOR {
+		yes, no = no, yes
+	}
+	cmd := v.branch(x.X, yes, no)
+	seq.add(func(rest ir.Cmd) ir.Cmd { return ir.Block{List: []ir.Cmd{cmd, rest}} })
+	return v.varValue(result)
 }

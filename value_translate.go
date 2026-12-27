@@ -32,7 +32,7 @@ type expressionBuilder struct {
 	held     map[types.Object]ir.Value // placeholders of a contract expression
 	info     *types.Info
 	position func(ast.Node) token.Position
-	imports  *externalScope
+	src      *source
 }
 
 func boolLiteral(b bool) ir.Value {
@@ -153,53 +153,13 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 	}
 	checkDataType(t, v.position(e))
 	if tv.Value != nil {
-		// The length of an array is a constant even for a variable.
-		if call, name := builtinCall(v.info, e); (name == "len" || name == "cap") && basicInfo(v.info.TypeOf(call.Args[0]))&types.IsString == 0 {
-			return ir.Value{Type: t, Node: ir.Const{V: tv.Value}}
+		if reason := v.src.platformExpression(e, v.info); reason != "" {
+			v.reject(e, "constant "+reason+" may differ between platforms")
 		}
-		// Allow a directly selected typed enumeration constant from an
-		// explicit spec import. Continue to reject arbitrary folded terms.
-		if sel, ok := e.(*ast.SelectorExpr); ok && sel != nil && v.imports != nil {
-			obj, ok := v.info.Uses[sel.Sel].(*types.Const)
-			if ok && v.imports.enumConstant(obj) {
-				return ir.Value{Type: t, Node: ir.Const{V: tv.Value}}
-			}
-		}
-		ast.Inspect(e, func(n ast.Node) bool {
-			switch x := n.(type) {
-			case *ast.Ident:
-				o := v.info.ObjectOf(x)
-				if body != nil && o != nil && o.Parent() == body.pkg.Scope() {
-					switch o.(type) {
-					case *types.Const:
-						if basicInfo(o.Type())&(types.IsString|types.IsInteger) != 0 {
-							return true
-						}
-					case *types.TypeName:
-						// Constant conversions such as Code(0).
-						if basicInfo(o.Type())&types.IsInteger != 0 {
-							return true
-						}
-					}
-				}
-				if body == nil {
-					switch o.(type) {
-					case *types.Const, *types.TypeName:
-						return true // maxInt or a conversion such as Code(0)
-					}
-				}
-				if o == nil || o.Parent() != types.Universe {
-					v.reject(x, "expected portable literals")
-				}
-			case *ast.SelectorExpr:
-				v.reject(x, "expected portable literals")
-			}
-			return true
-		})
 		name := ""
 		if x, ok := ast.Unparen(e).(*ast.Ident); ok && basicInfo(t)&types.IsString != 0 {
 			// A local constant can have the same name as one of the package.
-			if c := v.info.Uses[x]; c != nil && c.Pkg() != nil && c.Parent() == c.Pkg().Scope() {
+			if c := v.info.Uses[x]; c != nil && c.Pkg() != nil && c.Parent() == c.Pkg().Scope() && c.Pkg().Path() == v.src.pkg.Path() {
 				name = x.Name
 			}
 		}
@@ -255,6 +215,12 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 				node = ir.Unary{Op: token.NOT, X: ir.Value{Type: t, Node: node}}
 			}
 			break
+		}
+		if body != nil && (x.Op == token.LAND || x.Op == token.LOR) && body.needsSteps(x.Y) {
+			if seq == nil {
+				v.reject(x.Y, "call or allocation in a conditionally evaluated operand")
+			}
+			return body.shortCircuit(x, seq)
 		}
 		a := sub(x.X)
 		// Never hoist a call out of the right side of a short circuit.
@@ -335,33 +301,14 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 		path := v.fieldPath(x)
 		node = fields(sub(guard.Ptr(x).X), path).Node
 	case *ast.CompositeLit:
-		if a, ok := guard.Underlying(t).(*types.Array); ok {
-			return v.arrayLiteral(x, t, a, seq)
-		}
-		st, ok := guard.Underlying(t).(*types.Struct)
-		if !ok {
-			v.reject(x, "expected a struct literal")
-		}
-		fields := make([]ir.Value, st.NumFields())
-		for i := range fields {
-			fields[i] = zero(st.Field(i).Type())
-		}
-		for i, item := range x.Elts {
-			if kv, ok := item.(*ast.KeyValueExpr); ok {
-				k := guard.Expect[ast.Ident](kv.Key)
-				_, path, _ := types.LookupFieldOrMethod(t, false, guard.Field(t, 0).Pkg(), k.Name)
-				if len(path) != 1 {
-					v.reject(k, "expected direct field")
-				}
-				i = path[0]
-				item = kv.Value
+		if ptr, ok := t.Underlying().(*types.Pointer); ok {
+			// []*T{{...}} stands for []*T{&T{...}}.
+			if body == nil {
+				v.reject(x, "allocation in a contract")
 			}
-			if i < 0 || i >= len(fields) {
-				v.reject(item, "invalid field in struct literal")
-			}
-			fields[i] = v.operand(item, st.Field(i).Type(), seq)
+			return body.allocate(x, v.composite(x, ptr.Elem(), seq), seq)
 		}
-		node = ir.Record{Fields: fields}
+		return v.composite(x, t, seq)
 	case *ast.CallExpr:
 		if v.info.Types[x.Fun].IsType() && len(x.Args) == 1 && (ir.IsInterface(t) || ir.IsError(t)) {
 			return v.operand(x.Args[0], t, seq)
@@ -375,7 +322,7 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 			if body == nil {
 				v.reject(x, "allocation in a contract")
 			}
-			return body.newSlice(x, b.Name(), seq)
+			return body.newStorage(x, b.Name(), seq)
 		}
 		if b, ok := obj.(*types.Builtin); ok && b.Name() == "new" && body != nil {
 			return body.allocate(x, zero(guard.Expect[types.Pointer](guard.Underlying(t)).Elem()), seq)
@@ -390,6 +337,9 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 					node = ir.ApplyBuiltin{Op: ir.ByteString, Args: args}
 					break
 				}
+			}
+			if len(args) == 1 && !ir.IsPointer(t) && types.IdenticalIgnoreTags(t.Underlying(), args[0].Type.Underlying()) {
+				return ir.Value{Type: t, Node: ir.ApplyBuiltin{Op: ir.Convert, Args: args}}
 			}
 			if len(args) != 1 || basicInfo(t)&types.IsInteger == 0 || basicInfo(args[0].Type)&types.IsInteger == 0 {
 				v.reject(x, "expected an integer conversion or byte slice to string")
@@ -410,9 +360,57 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 	return ir.Value{Type: t, Node: node}
 }
 
+// composite translates a literal of a struct, array, slice or map type.
+func (v *expressionBuilder) composite(x *ast.CompositeLit, t types.Type, seq *steps) ir.Value {
+	if a, ok := guard.Underlying(t).(*types.Array); ok {
+		return v.arrayLiteral(x, t, a, seq)
+	}
+	st, ok := guard.Underlying(t).(*types.Struct)
+	if !ok {
+		switch {
+		case v.body == nil:
+			v.reject(x, "allocation in a contract")
+		case seq == nil:
+			v.reject(x, "allocation in a conditionally evaluated operand")
+		case isMap(t):
+			return v.body.mapLiteral(x, t, seq)
+		}
+		return v.body.sliceLiteral(x, t, seq)
+	}
+	fields := make([]ir.Value, st.NumFields())
+	for i := range fields {
+		fields[i] = zero(st.Field(i).Type())
+	}
+	for i, item := range x.Elts {
+		if kv, ok := item.(*ast.KeyValueExpr); ok {
+			k := guard.Expect[ast.Ident](kv.Key)
+			_, path, _ := types.LookupFieldOrMethod(t, false, guard.Field(t, 0).Pkg(), k.Name)
+			if len(path) != 1 {
+				v.reject(k, "expected direct field")
+			}
+			i = path[0]
+			item = kv.Value
+		}
+		if i < 0 || i >= len(fields) {
+			v.reject(item, "invalid field in struct literal")
+		}
+		fields[i] = v.operand(item, st.Field(i).Type(), seq)
+	}
+	return ir.Value{Type: t, Node: ir.Record{Fields: fields}}
+}
+
 // arrayLiteral stores the elements into a zero array. An index is a constant.
 func (v *expressionBuilder) arrayLiteral(x *ast.CompositeLit, t types.Type, a *types.Array, seq *steps) ir.Value {
 	out := zero(t)
+	v.indexed(x, func(i int64, item ast.Expr) {
+		index := ir.Value{Type: intType(), Node: ir.Const{V: constant.MakeInt64(i)}}
+		out = ir.Value{Type: t, Node: ir.With{X: out, Index: index, Elem: v.operand(item, a.Elem(), seq)}}
+	})
+	return out
+}
+
+// indexed calls do for each element of an array or slice literal.
+func (v *expressionBuilder) indexed(x *ast.CompositeLit, do func(int64, ast.Expr)) {
 	next := int64(0)
 	for _, item := range x.Elts {
 		if kv, ok := item.(*ast.KeyValueExpr); ok {
@@ -426,11 +424,9 @@ func (v *expressionBuilder) arrayLiteral(x *ast.CompositeLit, t types.Type, a *t
 			}
 			next, item = n, kv.Value
 		}
-		index := ir.Value{Type: guard.Predeclared(types.Int), Node: ir.Const{V: constant.MakeInt64(next)}}
-		out = ir.Value{Type: t, Node: ir.With{X: out, Index: index, Elem: v.operand(item, a.Elem(), seq)}}
+		do(next, item)
 		next++
 	}
-	return out
 }
 
 // assertion translates x.(T) for a type T that is no interface. An assertion
