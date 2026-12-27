@@ -47,7 +47,7 @@ verify the same four functions with the same contracts. "go build" (1.4 s) is ne
 | empty cache | 78.4 | 2.1 |
 | no change | 0.21 | 0.10 |
 | comment in a proof | 3.7 | 0.17 |
-| edit in the `Count` proof | not measured | 0.20 |
+| edit in the `Count` proof | 4.0 | 0.20 |
 | changed Go body, proof now fails | 3.9 | 1.4 |
 | comment in the library | 74.2 | 0.15 |
 | new constructor of `Val` | 78.6 | 0.37 |
@@ -65,7 +65,7 @@ counterpart for. Compiled alone, in seconds:
 | `Memory.lean` up to `total`, about what is ported here | 5.7 |
 | + lemmas (to line 2768) | 9.6 |
 | + first part of the tactics (to line 4450) | 27.7 |
-| whole file, taken while another build ran | 57 |
+| whole file | 57.8 |
 
 So the comparable core is about 9.6 s in Lean and 0.5 s in antt (1.7 s with antt's libraries, without a cache). The Lean
 part still covers more of Go.
