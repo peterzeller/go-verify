@@ -6113,33 +6113,6 @@ macro "go_mem_order" : tactic => `(tactic| (
 
 def ownedArity (c : Name) : MetaM Nat := return (← getConstInfo c).type.getForallBinderNames.length
 
--- The owned values, and the reads `w.heap l`, that a goal mentions.
-def ownedTerms (g : MVarId) : MetaM (Array Lean.Expr) := g.withContext do
-  let owned := Vcs.ownedExt.getState (← getEnv)
-  let found ← IO.mkRef (#[] : Array Lean.Expr)
-  let visit (e : Lean.Expr) : MetaM Unit := do
-    let e ← instantiateMVars e
-    unless (e.find? fun t => t.isConst && owned.contains t.constName!).isSome do return
-    e.forEach fun t => do
-      if t.hasLooseBVars then return
-      let c := t.getAppFn
-      let hit ← if t.isAppOfArity ``World.heap 2 then pure true
-        else if c.isConst && owned.contains c.constName! then pure (t.getAppNumArgs == (← ownedArity c.constName!)) else pure false
-      if hit then unless (← found.get).contains t do found.modify (·.push t)
-  for d in ← getLCtx do unless d.isImplementationDetail do visit d.type
-  visit (← g.getType)
-  -- A condition can read a node of a structure without naming the structure.
-  let nodes := (← found.get).flatMap fun t => if t.isAppOfArity ``World.heap 2 then #[] else t.getAppArgs
-  for d in ← getLCtx do
-    if d.isImplementationDetail || !(← isProp d.type) then continue
-    let e ← instantiateMVars d.type
-    if e.getAppFn.isConstOf ``Frame then continue
-    e.forEach fun t => do
-      if t.hasLooseBVars || !t.isAppOfArity ``World.heap 2 || !t.appArg!.isAppOfArity ``Ref.at 3 then return
-      if nodes.contains (t.appArg!.getArg! 1) then
-        unless (← found.get).contains t do found.modify (·.push t)
-  found.get
-
 -- The world whose heap a term of `ownedTerms` reads.
 def worldOf (t : Lean.Expr) : Option Lean.Expr :=
   let h := if t.isAppOfArity ``World.heap 2 then t.appFn! else t.getArg! 0
@@ -6183,6 +6156,34 @@ def unchanged (w : Lean.Expr) : MetaM (Option Lean.Expr) := do
       if let .lam _ _ body _ := t.getArg! 0 then
         if body.isConstOf ``False then return some x
   return none
+
+-- The owned values, and the reads `w.heap l`, that a goal mentions.
+def ownedTerms (g : MVarId) : MetaM (Array Lean.Expr) := g.withContext do
+  let owned := Vcs.ownedExt.getState (← getEnv)
+  let found ← IO.mkRef (#[] : Array Lean.Expr)
+  let visit (e : Lean.Expr) : MetaM Unit := do
+    let e ← instantiateMVars e
+    unless (e.find? fun t => t.isConst && owned.contains t.constName!).isSome do return
+    e.forEach fun t => do
+      if t.hasLooseBVars then return
+      let c := t.getAppFn
+      let hit ← if t.isAppOfArity ``World.heap 2 then pure true
+        else if c.isConst && owned.contains c.constName! then pure (t.getAppNumArgs == (← ownedArity c.constName!)) else pure false
+      if hit then unless (← found.get).contains t do found.modify (·.push t)
+  for d in ← getLCtx do unless d.isImplementationDetail do visit d.type
+  visit (← g.getType)
+  -- A condition after a call that only read can read a node of a structure
+  -- without naming the structure.
+  let nodes := (← found.get).flatMap fun t => if t.isAppOfArity ``World.heap 2 then #[] else t.getAppArgs
+  for d in ← getLCtx do
+    if d.isImplementationDetail || !(← isProp d.type) then continue
+    let e ← instantiateMVars d.type
+    if e.getAppFn.isConstOf ``Frame then continue
+    e.forEach fun t => do
+      if t.hasLooseBVars || !t.isAppOfArity ``World.heap 2 || !t.appArg!.isAppOfArity ``Ref.at 3 then return
+      if nodes.contains (t.appArg!.getArg! 1) then
+        if !(← found.get).contains t && (← unchanged (t.getArg! 0)).isSome then found.modify (·.push t)
+  found.get
 
 -- The steps from the nearest earlier world that the context describes `t`, or
 -- the node it reads, in. The array starts with `w` and is empty if no world does.
