@@ -9,7 +9,7 @@ func contains(s []int, x int) (isContained bool, idx int) {
     ensures isContained implies 0 <= idx
     ensures isContained implies idx < len(s)
     ensures isContained implies s[idx] == x
-    loop 1 {
+    at loop {
         invariant 0 <= i
         invariant i <= len(s)
         decreases integer(len(s)) - i

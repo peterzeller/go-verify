@@ -11,7 +11,9 @@ func test2() {
 }
 
 func test3() {
-    // gobra[quantifier]: assert exists n int :: true
+    at return {
+        assert exists n int { true }
+    }
 }
 
 func test4() {

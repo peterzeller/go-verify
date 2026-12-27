@@ -4,7 +4,9 @@ package pkg
 
 func test1() {
     // gobra-note[ghost parameter]: xs seq[int]
-    // gobra[sequence]: assert xs == seq(xs)
+    at return {
+        assert forall xs seq[int] { xs == seq(xs) }
+    }
 }
 
 func test2() {
@@ -21,12 +23,16 @@ func test3() {
 
 func test4() {
     // gobra-note[ghost parameter]: xs seq[bool]
-    // gobra[sequence]: assert len(xs) == len(seq(xs))
+    at return {
+        assert forall xs seq[bool] { len(xs) == len(seq(xs)) }
+    }
 }
 
 func test5() {
     // gobra-note[ghost parameter]: xs seq[bool]
     // gobra-note[ghost parameter]: ys seq[bool]
     // gobra[sequence]: ensures len(xs ++ ys) == len(seq(xs ++ ys))
-    // gobra[sequence]: assert len(seq(xs ++ ys)) == len(seq(xs)) + len(seq(ys))
+    at return {
+        assert forall xs seq[bool] { forall ys seq[bool] { len(seq(xs + ys)) == len(seq(xs)) + len(seq(ys)) } }
+    }
 }

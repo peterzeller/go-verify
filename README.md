@@ -110,6 +110,7 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 | [Swap, Order, Counter and Boxed](examples/pointers/example.go) | Exchange the values of two separate pointers, allocate objects, take the address of a local variable and call a pointer method on it |
 | [Swap, Put, Append and Count](examples/contents/contents.goverify) | Describe the [contents](docs/goverify.md#contents) of a slice or map as a sequence, multiset, set or dict, and pass a function to a definition |
 | [Sum, Count and Triangle](examples/recursion/recursion.goverify) | Describe results with [recursive definitions](docs/goverify.md#recursive-definitions) and share an [induction lemma](docs/goverify.md#shared-lemmas) between proofs |
+| [Clamp, Twice, Ends and Second](examples/asserts/asserts.goverify) | State intermediate facts with [`assert`](docs/goverify.md#asserts) after an `if`, before a call or at a `return` |
 | [List reversal](examples/gobra/features/no_semicolons/examples/list/list.goverify) and [search tree](examples/gobra/examples/evaluation/binary_search_tree/binary_search_tree.goverify) | Describe [linked data structures](docs/goverify.md#linked-data-structures) by the memory they own and the value they stand for |
 | [Zeros, Pair and Singleton](examples/allocation/buffer.go) | Allocate zeroed slices, write a local element, reuse reserved capacity and append to nil |
 | [Push and Collect](examples/allocation/buffer.goverify) | Preserve the input prefix across either growth path and prove a range loop builds an equal slice |
@@ -243,7 +244,7 @@ func First(xs []int) int {
 
 Commit your proof and specification. Generated files are disposable.
 
-For indexed loops use a selector such as `loop 1`, `loop var i`, or `loop named scan` with `// goverify:loop scan` directly above the Go loop. Numbering starts at one in source order. Each indexed loop needs an invariant and a `decreases` measure. Range loops use `completed` in the invariant and get a checked count argument. See the [implemented language reference](docs/goverify.md) for all clauses, scope rules, operator precedence and examples.
+Write the contract of a loop as `at loop { … }`, or `at loop 2 { … }` if there are several. Numbering starts at one in source order. Each indexed loop needs an invariant and a `decreases` measure. For a range loop, `at loop as done { … }` names the number of finished iterations, and termination is proved for you. With `at if`, `at call F` and `at return`, you can [`assert` facts](docs/goverify.md#asserts) at other places. See the [implemented language reference](docs/goverify.md) for all clauses, scope rules, operator precedence and examples.
 
 ## Open the proofs in a Lean editor
 

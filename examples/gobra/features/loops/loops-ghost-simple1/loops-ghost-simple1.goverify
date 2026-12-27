@@ -3,7 +3,7 @@
 package pkg
 
 func foo() {
-    loop 1 {
+    at loop {
         invariant n == 0
         decreases 64 - integer(i)
     }

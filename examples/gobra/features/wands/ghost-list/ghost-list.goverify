@@ -7,7 +7,7 @@ package list
 
 func (l1 *List) Append(l2 *List) {
     requires l2 != nil
-    loop 1 {
+    at loop {
         invariant index >= 0
         decreases 0 // The Gobra test states no usable measure.
     }

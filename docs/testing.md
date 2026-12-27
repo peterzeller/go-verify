@@ -96,7 +96,7 @@ With Lean 4.24.0 on your PATH, add `--differential` to compare the native worker
 ./go-verify test --differential --func Push --case '{"xs":[3],"x":8}' examples/allocation
 ```
 
-Lean runs translated local helpers and checks executable clauses, loop invariants and progress along the trace. The comparison includes results and observable writes, including the backing array of a writable slice. When append grows, an independent Go allocation probe supplies a capacity and Lean replays the input. The probe never calls the target function again.
+Lean runs translated local helpers and checks executable clauses, loop invariants, [asserts](goverify.md#asserts) and progress along the trace. A false assert is a counterexample. If it is in the contract of a called function, the report says so. An assert that can't be executed, for example about a set, makes the candidate incomplete. The comparison includes results and observable writes, including the backing array of a writable slice. When append grows, an independent Go allocation probe supplies a capacity and Lean replays the input. The probe never calls the target function again.
 
 A disagreement reports `SEMANTIC MISMATCH`. Unsupported external bodies cannot be substituted with their contracts. Step limits, allocation probe limits and non-executable predicates can leave a test `INCONCLUSIVE`. Concrete execution uses full shares. Use `check` to prove the declared permissions and correctness for all admitted inputs.
 

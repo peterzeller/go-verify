@@ -86,7 +86,7 @@ func AddItem(m Menu, item Menu) Menu {
 func RenameItems(m Menu, name string) {
     borrows write(m.Items)
     ensures forall item in m.Items { item.Name == name }
-    loop 1 { invariant forall i in 0..completed { m.Items[i].Name == name } }
+    at loop as done { invariant forall i in 0..done { m.Items[i].Name == name } }
 }
 
 func InnerSize(s Scope, name string) int {

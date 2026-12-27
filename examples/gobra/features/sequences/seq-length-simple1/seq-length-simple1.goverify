@@ -18,8 +18,9 @@ func example2() {
 }
 
 func example3() {
-    // gobra[sequence]: xs := seq[int] { 1, 7, 32 }
-    // gobra[sequence]: assert len(xs) == 3
+    at return {
+        assert len(seq[int]{1, 7, 32}) == 3
+    }
 }
 
 func example4() {

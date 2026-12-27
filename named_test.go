@@ -166,7 +166,7 @@ func Min(xs []int) int spec safety {
 	write(path, base+header+"}\n")
 	containsAll(t, projectOutput(t, invalid, "generate", "--verbose", dir), "Min [spec functional]", "Min [spec safety]", "missing loop contract")
 	write(path, base+header+`
-    loop 1 {
+    at loop 1 {
         invariant 1 <= i && i <= len(xs)
         decreases integer(len(xs)) - i + 1
     }
@@ -174,7 +174,7 @@ func Min(xs []int) int spec safety {
 	s := load(dir, "")
 	safe := s.translate("Min@safety")
 	full := s.translate("Min@functional")
-	if len(safe.binding.d.loops[0].invariants) != 1 || len(full.binding.d.loops[0].invariants) != 2 {
+	if len(safe.binding.d.annotations[0].invariants) != 1 || len(full.binding.d.annotations[0].invariants) != 2 {
 		t.Fatal("loop invariants crossed spec boundaries")
 	}
 	containsAll(t, strings.Join(safe.sites, "\n"), "- i + 1")

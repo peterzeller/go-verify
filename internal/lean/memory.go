@@ -193,6 +193,8 @@ func (m memoryPrinter) memCommand(p *ir.Program, links Links, e ir.Cmd) term {
 	case ir.Assign:
 		checkValue(x.Value)
 		return m.set(x.Var, m.value(x.Value))
+	case ir.Check:
+		return m.check(x)
 	case ir.Return:
 		return app("Cmd.ret", m.at(x.Result))
 	case ir.Bind:
@@ -253,6 +255,24 @@ func (m memoryPrinter) invariant(v ir.Value) (term, term) {
 		facts = both(m.sampled(m.inputs.Borrows, m.value), facts)
 	}
 	return inBody(facts), inBody(holds)
+}
+
+// check prints an assert. The concrete model can't evaluate every formula.
+// The caller reports the asserts that it leaves out here.
+func (m memoryPrinter) check(x ir.Check) term {
+	checkValue(x.Formula)
+	id, holds := nat(uint(x.ID)), atom("none")
+	switch {
+	case !m.concrete:
+		if a := m.access(x.Formula); a.head != noAccess.head {
+			holds = app("some", inBody(a))
+		}
+	case !ir.Executable(x.Formula):
+		return atom("Cmd.skip")
+	case m.linked:
+		id = nat(uint(0)) // the number would refer to another contract
+	}
+	return app("Cmd.check", id, m.at(x.Formula), holds)
 }
 
 // memMake allocates the backing of make([]T, n, c) with every slot zero
@@ -594,8 +614,8 @@ func (m memoryPrinter) sampled(v ir.Value, print func(ir.Value) term) term {
 }
 
 // Each linked function has its own arguments and variables.
-func concreteBody(p *ir.Program, links Links) term {
-	m := memoryPrinter{valuePrinter{inputs: p.Contract, vars: p.Vars, locals: p.LocalNames, concrete: true}}
+func concreteBody(p *ir.Program, links Links, linked bool) term {
+	m := memoryPrinter{valuePrinter{inputs: p.Contract, vars: p.Vars, locals: p.LocalNames, concrete: true, linked: linked}}
 	if links == nil {
 		links = Links{}
 	}
@@ -619,7 +639,7 @@ func printLinks(b *strings.Builder, links Links, count *int) {
 		b.WriteString(" → Cmd Vars" + name + " ")
 		resultType(callee.Contract).write(b, 4)
 		b.WriteString(" :=\n  ")
-		concreteBody(callee, links[i].Helpers).write(b, 2)
+		concreteBody(callee, links[i].Helpers, true).write(b, 2)
 		b.WriteString("\n\n")
 	}
 }
@@ -684,7 +704,7 @@ func runnableCase(b *strings.Builder, p *ir.Program, links Links) {
 	b.WriteString(" := {\n  Vars := Vars\n  vars := ")
 	initialVars(p, "Vars").write(b, 10)
 	b.WriteString("\n  body := ")
-	concreteBody(p, links).write(b, 4)
+	concreteBody(p, links, false).write(b, 4)
 	b.WriteString("\n  spec := ")
 	m.memContract(b, p.Contract)
 	b.WriteString(" }\n\ndef observe : List Nat → GV.Concrete.Reply := GV.Concrete.observeCase concrete ")

@@ -3,7 +3,7 @@
 package pkg
 
 func foo() {
-    loop 1 {
+    at loop {
         invariant 0 <= i
         invariant i <= 10
         invariant i < 5 implies i == j

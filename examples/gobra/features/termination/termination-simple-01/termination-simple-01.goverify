@@ -42,7 +42,7 @@ func sign(x int) int {}
 func sum(n int) (res int) {
     requires 0 <= n
     ensures res == n * (n + 1) / 2
-    loop 1 {
+    at loop {
         invariant i <= n + 1
         invariant res == (i - 1) * i / 2
         decreases integer(n) - i

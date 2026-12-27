@@ -31,6 +31,7 @@ type Program struct {
 	Sentinels []string
 	Vars      []Variable
 	Body      Cmd
+	Asserts   []Value // the formulas of the checks in Body
 	Helpers   []*Contract
 	// HelperNames gives the Go name of each helper for presentation only,
 	// such as naming verification conditions. Identity is the index.

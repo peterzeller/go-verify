@@ -32,6 +32,7 @@ type testRun struct {
 	adapter    *property.Adapter
 	goWorker   *property.Process
 	leanWorker modelWorker
+	partial    bool // the model skips an assert
 }
 
 // A modelWorker answers concrete Lean runs: its own process, or one case of
@@ -45,6 +46,7 @@ type observation struct {
 	model      string
 	modelKind  string
 	loopIssue  bool
+	assertion  uint64 // the number of the false assert, 0 in a callee
 	incomplete string
 }
 
@@ -156,10 +158,10 @@ func (v *invocation) testProperties(name string) int {
 		fmt.Println("Testing actual helper bodies. Proof assumptions remain unchanged.")
 	}
 	if opts.differential {
-		run.leanWorker = v.startModel(name)
+		run.leanWorker, run.partial = v.startModel(name)
 		defer run.leanWorker.Close()
-	} else if len(b.d.loops) > 0 {
-		fmt.Println("Loop annotations require --differential.")
+	} else if len(b.d.annotations) > 0 {
+		fmt.Println("Checking at blocks requires --differential.")
 	}
 	if !opts.differential && len(b.d.unreachable) > 0 {
 		fmt.Println("Checking unreachable call sites requires --differential.")
@@ -351,10 +353,14 @@ func (t *testRun) report(c property.Case, o observation) {
 	if o.model != "" {
 		fmt.Println(o.model)
 		if o.loopIssue {
-			for _, spec := range t.src.bind(t.name).d.loops {
-				loop := guard.Ptr(spec)
-				fmt.Printf("Loop %s at %s\n", loop.selector, loop.pos)
+			for _, a := range t.src.bind(t.name).d.annotations {
+				if a = guard.Ptr(a); a.kind == "loop" {
+					fmt.Printf("Loop contract at %s\n", a.pos)
+				}
 			}
+		}
+		if o.modelKind == "assertion" {
+			t.printAssert(o.assertion)
 		}
 	}
 	fmt.Println("Input:", c)
@@ -374,3 +380,16 @@ func (t *testRun) report(c property.Case, o observation) {
 }
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
+
+// printAssert shows the assert that a run in the model found false.
+func (t *testRun) printAssert(id uint64) {
+	for _, a := range t.src.bind(t.name).d.annotations {
+		for _, c := range guard.Ptr(a).asserts {
+			if uint64(c.id) == id {
+				fmt.Println(c)
+				return
+			}
+		}
+	}
+	fmt.Println("The assert is in the contract of a called function.")
+}

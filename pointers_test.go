@@ -35,7 +35,7 @@ func TestPointerRejections(t *testing.T) {
 	for _, tc := range []struct{ name, body, spec, issue string }{
 		{"address of a field", "func F() int { var x T; p := &x.a; return *p }", "func F() int {}", "address"},
 		{"address of an element", "func F() int { x := make([]int, 1); p := &x[0]; return *p }", "func F() int {}", "address"},
-		{"address of a loop variable", "func F() { for i := 0; i < 3; i++ { p := &i; *p += 1 } }", "func F() { loop 1 { invariant 0 <= i decreases 3 - i } }", "loop"},
+		{"address of a loop variable", "func F() { for i := 0; i < 3; i++ { p := &i; *p += 1 } }", "func F() { at loop 1 { invariant 0 <= i decreases 3 - i } }", "loop"},
 		{"zero size", "func F() bool { return new(E) == new(E) }", "func F() bool {}", "zero"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -138,7 +138,7 @@ func Nil() {}
 func Forward(t *T) *T { requires write(t) ensures write(result) && result != nil && result.b == 3 }
 func Pair(p *T, q *T) (x *T, y *T) { requires p != nil && q != nil && write(p) && write(q) ensures write(x) && write(y) && x == q && y != nil && y.a == 4 }
 func UsePair(p *T, q *T) int { requires p != nil && q != nil && write(p) && write(q) ensures result == 4 }
-func Loop(t *T, n int) int { requires n >= 0 && write(t) ensures result == 7 loop 1 { invariant 0 <= i && i <= n && write(q) decreases n - i } }`
+func Loop(t *T, n int) int { requires n >= 0 && write(t) ensures result == 7 at loop 1 { invariant 0 <= i && i <= n && write(q) decreases n - i } }`
 
 func TestReturnedPermissions(t *testing.T) {
 	src := load(pointerFixture(t, grantBody, grantSpec), "")

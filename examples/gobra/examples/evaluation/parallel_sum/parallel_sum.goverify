@@ -23,13 +23,13 @@ func (c *Accum) Init(seenSlice []int) {
 
 func ParallelSum(s []int) (res int) {
     borrows write(s)
-    loop 1 {
+    at loop 1 {
         invariant 0 <= i
         invariant i <= n
         invariant forall j in 0..len(seenSlice) { i <= j && j < n implies seenSlice[j] == 0 }
         decreases integer(n) - i
     }
-    loop 2 {
+    at loop 2 {
         invariant 0 <= i
         invariant i <= n
         invariant forall j in 0..len(seenSlice) { j < n implies (j < i implies seenSlice[j] == s[j]) }

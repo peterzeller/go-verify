@@ -23,6 +23,11 @@ type (
 		Test       Value
 		Then, Else Cmd
 	}
+	// Check is an assert of the contract. ID counts the asserts from 1.
+	Check struct {
+		ID      int
+		Formula Value
+	}
 	Return   struct{ Result Value }
 	Break    struct{}
 	Continue struct{}
@@ -105,6 +110,7 @@ func (Reject) command()   {}
 func (Block) command()    {}
 func (Assign) command()   {}
 func (If) command()       {}
+func (Check) command()    {}
 func (Return) command()   {}
 func (Break) command()    {}
 func (Continue) command() {}

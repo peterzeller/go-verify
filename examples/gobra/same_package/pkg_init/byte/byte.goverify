@@ -6,7 +6,7 @@ package byte
 
 // gobra[signature: init function]: a contract cannot name this function or one of its types yet.
 // func init() {
-//     loop 1 {
+//     at loop {
 //         invariant 0 <= i
 //         invariant i <= 256
 //         decreases 256 - integer(i)

@@ -1,0 +1,79 @@
+package asserts
+
+def list(n *node) seq[int] {
+    if n == nil { return seq[int]{} }
+    owns n
+    return seq[int]{n.value} + list(n.next)
+}
+
+func Clamp(x, lo, hi int) int {
+    requires lo <= hi
+    ensures lo <= result && result <= hi
+    at if 1 {
+        assert lo <= x
+        assert x <= hi && (x == old(x) || x == lo || x == hi)
+    }
+}
+
+func (c *Counter) Add(n int) {
+    requires c != nil
+    borrows write(c)
+    ensures c.N == old(c.N) + n
+}
+
+func Twice(c *Counter) int {
+    requires c != nil
+    borrows write(c)
+    ensures result == 6
+    at call Counter.Add 1 { assert c.N == 1 && write(c) }
+    at call Counter.Add 2 { assert c.N == 3 }
+    at return { assert c.N == 6 }
+}
+
+func OrNew(c *Counter) *Counter {
+    requires write(c)
+    ensures result != nil && write(result)
+    at if { assert c != nil && write(c) }
+}
+
+// Without the asserts, the automatic proof doesn't find the steps between
+// the first and the last element.
+func Ends(xs []int) (first, last int) {
+    requires len(xs) == 4
+    requires forall i in 0..3 { xs[i] <= xs[i+1] }
+    borrows read(xs)
+    ensures first <= last
+    at return {
+        assert xs[0] <= xs[1]
+        assert xs[1] <= xs[2]
+        assert xs[2] <= xs[3]
+    }
+}
+
+// The assert makes the proof look at the first two nodes.
+func Second(p *node) int {
+    borrows read(list(p))
+    requires len(list(p)) >= 2
+    ensures result == list(p)[1]
+    at return { assert p != nil && p.next != nil }
+}
+
+func Max(xs []int) int {
+    requires len(xs) > 0
+    borrows read(xs)
+    ensures forall x in xs { x <= result }
+    at loop as done {
+        invariant done == 0 implies m == xs[0]
+        invariant forall x in xs[:done] { x <= m }
+    }
+    at if { assert x <= m }
+}
+
+// The end of a function without results counts as its last return.
+func Reset(xs []int) {
+    requires len(xs) > 0
+    borrows write(xs)
+    ensures xs[0] == 7
+    at return 1 { assert len(xs) > 1 }
+    at return 2 { assert seq(xs) == seq[int]{7} }
+}

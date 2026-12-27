@@ -3,17 +3,17 @@
 package pkg
 
 func foo() {
-    loop 1 {
+    at loop 1 {
         invariant 0 <= i
         invariant i <= 15
         decreases 15 - integer(i)
     }
-    loop 2 {
+    at loop 2 {
         invariant 0 <= j
         invariant j <= 15
         decreases 15 - integer(j)
     }
-    loop 3 {
+    at loop 3 {
         invariant 0 <= i
         invariant i <= 15
         invariant 0 <= k
@@ -22,7 +22,7 @@ func foo() {
         invariant l < 15
         decreases 15 - integer(i)
     }
-    loop 4 {
+    at loop 4 {
         invariant 0 <= j
         invariant j <= 15
         invariant 0 <= k

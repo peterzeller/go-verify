@@ -34,8 +34,8 @@ func SameArray(a [4]int, b [4]int) bool {
 
 func Sum(a [4]uint8) int {
     ensures 0 <= result && result <= 1020
-    loop 1 {
-        invariant 0 <= n && n <= 255 * integer(completed)
+    at loop as done {
+        invariant 0 <= n && n <= 255 * integer(done)
     }
 }
 

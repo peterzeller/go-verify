@@ -3,8 +3,9 @@
 package pkg
 
 func test1() {
-    // gobra[sequence]: xs := seq[int] { FORTYTWO }
-    // gobra[sequence]: assert xs == seq[int]{42}
+    at return {
+        assert seq[int]{FORTYTWO} == seq[int]{42}
+    }
 }
 
 func test2() {

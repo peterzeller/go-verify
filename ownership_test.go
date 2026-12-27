@@ -182,7 +182,7 @@ func Set(b *Box, xs, ys []int) {
 }
 func Count(b *Box) { b.N = b.N + 1 }`)
 	write(filepath.Join(dir, "lib.goverify"), `package example
-func Set(b *Box, xs, ys []int) { borrows read(ys) loop 1 { invariant true } }
+func Set(b *Box, xs, ys []int) { borrows read(ys) at loop 1 { invariant true } }
 func Count(b *Box) { borrows write(&b.N) }`)
 	s = load(dir, "")
 	sites = strings.Join(s.translate("Set").sites, "\n")

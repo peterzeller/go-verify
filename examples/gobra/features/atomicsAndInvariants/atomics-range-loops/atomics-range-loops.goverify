@@ -12,7 +12,7 @@ func Get(x *int) int {
 
 func rangeArrShort(x *int) {
     assumes Get
-    loop 1 {
+    at loop {
         invariant true
     }
     // gobra[permission]: requires Invariant(Own{x})
@@ -22,7 +22,7 @@ func rangeArrShort(x *int) {
 
 func rangeArrAssign(x *int) {
     assumes Get
-    loop 1 {
+    at loop {
         invariant true
     }
     // gobra[permission]: requires Invariant(Own{x})
@@ -33,7 +33,7 @@ func rangeArrAssign(x *int) {
 func rangeSliceShort(x *int, s []int) {
     assumes Get
     borrows write(s)
-    loop 1 {
+    at loop {
         invariant true
     }
     // gobra[permission]: requires Invariant(Own{x})
@@ -44,7 +44,7 @@ func rangeSliceShort(x *int, s []int) {
 func rangeSliceAssign(x *int, s []int) {
     assumes Get
     borrows write(s)
-    loop 1 {
+    at loop {
         invariant true
     }
     // gobra[permission]: requires Invariant(Own{x})
@@ -55,7 +55,7 @@ func rangeSliceAssign(x *int, s []int) {
 func rangeMapShort(x *int, m map[int]int) {
     assumes Get
     borrows write(m)
-    loop 1 {
+    at loop {
         invariant true
     }
     // gobra[permission]: requires Invariant(Own{x})
@@ -66,7 +66,7 @@ func rangeMapShort(x *int, m map[int]int) {
 func rangeMapAssign(x *int, m map[int]int) {
     assumes Get
     borrows write(m)
-    loop 1 {
+    at loop {
         invariant true
     }
     // gobra[permission]: requires Invariant(Own{x})

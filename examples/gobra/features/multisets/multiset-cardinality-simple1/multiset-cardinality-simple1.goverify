@@ -14,10 +14,12 @@ func example2() {
 }
 
 func example3() {
-    // gobra[multiset]: assert len(mset[int]{1, 2, 2}) == 3
-    // gobra[multiset]: assert len(mset[int]{1, 2, 2}) == len(mset[int]{2, 2, 3})
-    // gobra[multiset]: assert len(mset[int]{1, 2, 2}) != len(set[int]{1, 2, 2})
-    // gobra[multiset]: assert len(mset[int]{1, 2} union mset[int]{2, 3}) == 4
+    at return {
+        assert len(multiset[int]{1, 2, 2}) == 3
+        assert len(multiset[int]{1, 2, 2}) == len(multiset[int]{2, 2, 3})
+        assert len(multiset[int]{1, 2, 2}) != len(set[int]{1, 2, 2})
+        assert len(multiset[int]{1, 2} + multiset[int]{2, 3}) == 4
+    }
 }
 
 func example4() {

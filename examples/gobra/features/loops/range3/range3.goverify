@@ -3,7 +3,7 @@
 package pkg
 
 func foo() {
-    loop 1 {
+    at loop {
         invariant true
     }
     // gobra-note[permission]: invariant acc(&info)
@@ -11,7 +11,7 @@ func foo() {
 }
 
 func foo1() {
-    loop 1 {
+    at loop {
         invariant true
     }
     // gobra-note[permission]: invariant acc(&info)

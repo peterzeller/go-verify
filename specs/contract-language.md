@@ -336,7 +336,10 @@ func FirstPositive(xs []int) (position int, ok bool) {
 | `loop N` | the head of the loop, before its test |
 | `if N`, `switch N` | after the statement, where its branches meet |
 | `call f N` | just before the call |
+| `return N` ✔ | just before the statement. The end of a function without results counts as the last one. |
 | `label L` | the labelled statement |
+
+✔ `loop`, `if`, `call` and `return` exist now. `return` was added to the plan, because many functions have no other place, and Go rejects a label that nothing uses. `switch` and `label` have to wait until go-verify supports these Go statements.
 
 `N` counts in source order and can be left out if there is only one. `at loop 2 as k` also names the number of finished iterations, which replaces `completed`.
 
@@ -345,6 +348,8 @@ func FirstPositive(xs []int) (position int, ok bool) {
 | `assert A` | Prove `A` here and use it from here on. |
 | `invariant A` | Prove `A` on every path that arrives here. **Afterwards only `A` is known** about the variables and memory that those paths changed. |
 | `decreases e` | At a loop, `e` is never negative and gets smaller. |
+
+✔ `assert` works everywhere except at a loop, where `invariant` says the same. An `invariant` at an `if` is still to do. It needs a rule that forgets what the branches changed.
 
 A loop needs an `invariant`. At an `if` it is optional and useful when the two branches are complicated but what matters afterwards is simple.
 
@@ -374,7 +379,7 @@ clause     = ( "requires" | "ensures" | "borrows" ) expr
            | decreases
            | "uses" name { "." name }
            | "at" place "{" { fact } "}"
-place      = ( "loop" | "if" | "switch" ) [ number ] [ "as" name ]
+place      = ( "loop" | "if" | "switch" | "return" ) [ number ] [ "as" name ]
            | "call" name [ number ]
            | "label" name
 fact       = ( "invariant" | "assert" ) expr | decreases
@@ -473,7 +478,7 @@ Each stage is one pull request that changes the language and converts every cont
 | **1** ✓ | Small repairs | `implies` to the right, `integer`, shared code after an `if` | Done |
 | **2** ✓ | One expression language | `def`, quantifiers, `in`, `..`, contents types with their operators, the rule for state | Done |
 | **3** ✓ | Counted permissions | `read` and `write` in formulas, the new core with [local variables](#local-variables) and sequencing | Done |
-| **4** | Bodies and trust | `at`, `requires false`, automatic `CONDITIONAL` | Low |
+| **4** | Bodies and trust | `at` and `assert` ✓, `invariant` at an `if`, `requires false`, automatic `CONDITIONAL` | Low |
 | **5** ✓ | Recursion | Recursive functions and definitions, and data structures that own their memory | Done, except for structures with a part missing and those that branch through a slice or map |
 
 The new solver setup starts in stage 1 and grows with each stage.

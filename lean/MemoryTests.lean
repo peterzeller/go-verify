@@ -119,6 +119,19 @@ example : TotalCorrect pick := by
     · replace lt : i.toInt < 3 := lt; have := step i hi.1 lt; dsimp only [GV.eval]; omega
     · intro _ _; exact ⟨trivial, by simp [GV.eval]⟩
 
+/-! A false `check` never runs, so total correctness includes each `check`
+that a run meets. The permissions of a `check` must be held at that moment. -/
+
+example (o : Calls) (w : World) (s : σ) {r : End R} {w' : World} {s' : σ} :
+    ¬ Runs o (.check 1 (fun _ _ => .pure false) none) w s r w' s' := by
+  intro h; cases h with | check fact _ => cases fact.2
+
+example (o : Calls) (w : World) (s : σ) {r : End R} {w' : World} {s' : σ} {l : Loc} (h : w.own l < 1) :
+    ¬ Runs o (.check 1 (fun _ _ => .pure true) (some fun _ _ => .write (· = l))) w s r w' s' := by
+  intro run; cases run with | check _ held =>
+    have := (held _ rfl).2.1 l rfl
+    unfold World.full at this; grind
+
 /-! `idOrNew` from Gobra's tour: the result is `this`, or a new object if
 `this` is nil. It takes `write(this)` and gives `write(res)`. -/
 

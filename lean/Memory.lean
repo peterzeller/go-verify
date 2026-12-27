@@ -821,6 +821,9 @@ inductive Cmd : Type → Type → Type 1 where
   -- permissions of the invariant besides the borrowed ones.
   | loop {σ R} (test inv : World → σ → Expr Bool) (holds : World → σ → Access)
       (measure : World → σ → Expr Int) (body post : Cmd σ R) : Cmd σ R
+  -- An `assert` of the contract. It goes on only if `e` holds and the function
+  -- has the permissions `holds`, if there are any. `id` counts the asserts.
+  | check {σ R} (id : Nat) (e : World → σ → Expr Bool) (holds : Option (World → σ → Access)) : Cmd σ R
   | brk {σ R} : Cmd σ R
   | cont {σ R} : Cmd σ R
   | ret {σ R} (e : World → σ → Expr R) : Cmd σ R
@@ -847,7 +850,8 @@ structure Program (A B : Type) where
 -- `Runs o c w s e w' s'`: started with world `w` and variables `s`, the
 -- command ends as `e`. A store needs the full share at its location. A call
 -- runs the callee with the lent shares only and continues with what was kept
--- and what came back. A command that fails or diverges doesn't run.
+-- and what came back. A command that fails, diverges or meets a false `check`
+-- doesn't run, so total correctness includes every `check` on the way.
 inductive Runs (o : Calls) : {σ R : Type} → Cmd σ R → World → σ → End R → World → σ → Prop where
   | skip : Runs o .skip w s .next w s
   | assign : safe (e w s) → Runs o (.assign e) w s .next w (eval (e w s))
@@ -873,6 +877,8 @@ inductive Runs (o : Calls) : {σ R : Type} → Cmd σ R → World → σ → End
   | leave : claim (t w s) → Runs o b w s .brk w' s' → Runs o (.loop t i h m b p) w s .next w' s'
   | returned : claim (t w s) → Runs o b w s (.ret x) w' s' →
       Runs o (.loop t i h m b p) w s (.ret x) w' s'
+  | check : claim (e w s) → (∀ a, holds = some a → (a w s).Lent w) →
+      Runs o (.check n e holds) w s .next w s
   | brk : Runs o .brk w s .brk w s
   | cont : Runs o .cont w s .cont w s
   | ret : safe (e w s) → Runs o (.ret e) w s (.ret (eval (e w s))) w s
@@ -977,6 +983,7 @@ def vc (o : Calls) (x : Scope) : {σ R : Type} →
           | _ => vc o x p d w'' s'' fun r d w'' s'' =>
               r = .next ∧ Next x i h m keep (eval (m w' s')) d w'' s'') ∧
         (eval (t w' s') = false → q .next (x.moved w') w' s')
+  | _, _, .check _ e holds, d, w, s, q => claim (e w s) ∧ (∀ a, holds = some a → (a w s).Lent w) ∧ q .next d w s
   | _, _, .brk, d, w, s, q => q .brk d w s
   | _, _, .cont, d, w, s, q => q .cont d w s
   | _, _, .ret e, d, w, s, q => safe (e w s) ∧ q (.ret (eval (e w s))) d w s
@@ -1326,6 +1333,7 @@ theorem sound (o : Calls) (x : Scope) (hx : x.Entry) (c : Cmd σ R) :
   | reject => exact fun _ _ _ _ _ _ _ h => False.elim h
   | skip => exact fun d w s _ hE hF hV h => ⟨_, d, w, s, .skip, hE, hF, hV, h⟩
   | assign e => exact fun d w s _ hE hF hV h => ⟨_, d, w, _, .assign h.1, hE, hF, hV, h.2⟩
+  | check id e holds => exact fun d w s _ hE hF hV h => ⟨_, d, w, s, .check h.1 h.2.1, hE, hF, hV, h.2.2⟩
   | brk => exact fun d w s _ hE hF hV h => ⟨_, d, w, s, .brk, hE, hF, hV, h⟩
   | cont => exact fun d w s _ hE hF hV h => ⟨_, d, w, s, .cont, hE, hF, hV, h⟩
   | ret e => exact fun d w s _ hE hF hV h => ⟨_, d, w, s, .ret h.1, hE, hF, hV, h.2⟩
@@ -2325,6 +2333,18 @@ theorem vc_loop {t i : World → σ → Expr Bool} {h : World → σ → Access}
       (eval (t w' s') = false → q .next (x.moved w') w' s')) :
     vc o x (.loop t i h m b p) d w s q :=
   ⟨keep, kept, init, has, fun w' s' hk hF hV hH hI => step w' s' hk hF hV hH.1 hH.2.1 hH.2.2 hI⟩
+
+-- What an assert states is known from there on.
+theorem vc_check {id : Nat} {e : World → σ → Expr Bool} (fact : claim (e w s))
+    (next : claim (e w s) → q .next d w s) : vc o x (.check id e none) d w s q :=
+  ⟨fact, nofun, next fact⟩
+
+theorem vc_check_held {id : Nat} {e : World → σ → Expr Bool} {a : World → σ → Access}
+    (apart : (a w s).apart) (writes : ∀ l, (a w s).writes l → w.full l)
+    (reads : ∀ l, (a w s).reads l → 0 < w.own l) (fact : claim (e w s))
+    (next : claim (e w s) → (a w s).apart → (∀ l, (a w s).writes l → w.full l) →
+      (∀ l, (a w s).reads l → 0 < w.own l) → q .next d w s) : vc o x (.check id e (some a)) d w s q :=
+  ⟨fact, fun _ h => Option.some.inj h ▸ ⟨apart, writes, reads⟩, next fact apart writes reads⟩
 
 theorem vc_brk (next : q .brk d w s) : vc o x .brk d w s q := next
 theorem vc_cont (next : q .cont d w s) : vc o x .cont d w s q := next
@@ -3683,7 +3703,7 @@ def tagClauses (gs : List MVarId) (base : Name) (pfx : String) : MetaM Unit := d
 
 -- Split a hypothesis `claim c` into one hypothesis per clause, named
 -- `base_ens1`, ...
-partial def splitClaimHyp (g : MVarId) (h : FVarId) (base : String) : MetaM MVarId := g.withContext do
+partial def splitClaimHyp (g : MVarId) (h : FVarId) (base : String) (pfx := "ens") : MetaM MVarId := g.withContext do
   let rec parts (p : Lean.Expr) : MetaM (Array Lean.Expr) := do
     let t := (← instantiateMVars (← inferType p)).headBeta
     unless t.isAppOfArity ``GV.claim 1 do return #[p]
@@ -3698,7 +3718,7 @@ partial def splitClaimHyp (g : MVarId) (h : FVarId) (base : String) : MetaM MVar
   let mut i := 0
   for p in ps do
     i := i + 1
-    g := (← g.note (Name.mkSimple s!"{base}_ens{i}") p).2
+    g := (← g.note (Name.mkSimple s!"{base}_{pfx}{i}") p).2
   g.clear h
 
 -- The binder name of a continuation, if it is a lambda.
@@ -4186,6 +4206,33 @@ partial def walk (prog : Term) (helpers : Array String) (loop : List String) (g 
       | some g => walk prog helpers loop g
       | none => pure []
     return inits ++ has ++ test :: bs ++ es
+  | ``Cmd.check =>
+    -- Cmd.check {σ R} id e holds
+    let number := match ← whnf (c.getArg! 2) with
+      | .lit (.natVal n) => toString n
+      | n => (n.nat?.map toString).getD ""
+    let name ← unique s!"assert{number}"
+    let (held, fact, k) ← if (← whnf (c.getArg! 4)).isAppOf ``Option.some then do
+        let [ap, wr, rd, f, k] ← step g ``vc_check_held [`apart, `writes, `reads, `fact, `next] | return []
+        tag ap name "apart"; tag wr name "writes"; tag rd name "reads"
+        pure ([ap, wr, rd], f, k)
+      else do
+        let [f, k] ← step g ``vc_check [`fact, `next] | return []
+        pure ([], f, k)
+    let facts ← splitClaim fact
+    tagClauses facts (Name.mkSimple name) "holds"
+    let (h, k) ← introNamed k name
+    let mut k := k
+    unless held.isEmpty do
+      for part in ["apart", "full", "pos"] do k := (← introNamed k s!"{name}_{part}").2
+    k ← splitClaimHyp k h name "holds"
+    let known := k
+    let names ← known.withContext do
+      return (← getLCtx).decls.toList.filterMap (·) |>.filterMap fun (d : LocalDecl) =>
+        let n := d.userName.toString
+        if n == name || n.startsWith s!"{name}_" then some n else none
+    let some rest ← normHyps prog known names.toArray | return held ++ facts
+    return held ++ facts ++ (← walk prog helpers loop rest)
   | ``Cmd.brk =>
     let [k] ← step g ``vc_brk [`next] | return []
     walk prog helpers loop.tail k

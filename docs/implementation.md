@@ -36,7 +36,7 @@ All supported types use this path. The same loop rule applies when an iteration 
 | Bind written contracts or construct implicit safety contracts from Go objects | [source.go](../source.go), [safety.go](../safety.go), [value_types.go](../value_types.go) |
 | Scan the contract file and bind external operations and abstract state to checked Go symbols | [scan.go](../scan.go), [external.go](../external.go), [library.go](../library.go), [methods.go](../methods.go) |
 | Parse contract syntax, bind definitions and check expressions in the relevant scope | [parser.go](../parser.go), [contract.go](../contract.go), [contents.go](../contents.go) |
-| Translate statements, match loop annotations and link direct calls | [translate.go](../translate.go), [statements.go](../statements.go), [value_translate.go](../value_translate.go), [assignment.go](../assignment.go), [loops.go](../loops.go) |
+| Translate statements, match loop annotations and link direct calls | [translate.go](../translate.go), [statements.go](../statements.go), [value_translate.go](../value_translate.go), [assignment.go](../assignment.go), [loops.go](../loops.go), [places.go](../places.go) |
 | Translate pointers, allocation and growth | [pointers.go](../pointers.go), [allocation.go](../allocation.go) |
 | Reject statements whose result depends on an evaluation order that Go leaves open | [order.go](../order.go) |
 | Represent typed expressions separately from control flow | [values.go](../internal/ir/values.go), [contract.go](../internal/ir/contract.go), [command.go](../internal/ir/command.go) |
@@ -132,12 +132,13 @@ Consider `return xs[0]`. `eval` supplies a mathematical value even for an invali
 - **Frames.** `Frame` says that existing memory changes only where the function had write permission. Around a loop and after a call, the proof uses this instead of an extra invariant.
 - **Leaving a loop.** `break`, `continue` and `return` are ways for a command to end. After a `break`, the proof can't assume that the loop condition is false.
 - **Code after an `if`** appears once in the program. By default a proof visits each path. [Branch joining](projects.md#joining-branches) can share the continuation after a local assignment.
+- **[`assert`](goverify.md#asserts)** becomes `Cmd.check`. It only runs if the formula holds and the function has the permissions it names. So `TotalCorrect` includes every assert on the way, and `vc_check` makes the formula known to the commands that follow. [places.go](../places.go) finds the place in the Go body.
 - **[`unreachable`](goverify.md#unreachable-calls)** replaces each matched statement with `Cmd.reject`. It never runs and its condition is `False`. Matching a call to the right source line is part of the trusted translation.
 - **Calls** use a helper that satisfies `Meets`. The driver checks local helpers separately. An unresolved assumption, including an imported contract, yields `CONDITIONAL`.
 
 ### Follow a write through a loop
 
-In [MoveAll](../examples/values/example.go), `points[i].X += delta` stores one element with the updated X and the previous Y. The invariant describes two parts of the slice. Before `completed`, X has increased by the requested delta. From `completed` onward, X still has its entry value. Y is unchanged throughout. The proof splits on whether the observed index is the one written and derives the final property when the counter reaches the length.
+In [MoveAll](../examples/values/example.go), `points[i].X += delta` stores one element with the updated X and the previous Y. The invariant describes two parts of the slice. Before `done`, X has increased by the requested delta. From `done` onward, X still has its entry value. Y is unchanged throughout. The proof splits on whether the observed index is the one written and derives the final property when the counter reaches the length.
 
 ## Automatic proofs
 

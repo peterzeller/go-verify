@@ -3,11 +3,11 @@
 package pkg
 
 func foo() {
-    loop 1 {
+    at loop 1 {
         invariant x == false
         decreases 10 - integer(i)
     }
-    loop 2 {
+    at loop 2 {
         invariant x == false
         decreases 10 - integer(i)
     }

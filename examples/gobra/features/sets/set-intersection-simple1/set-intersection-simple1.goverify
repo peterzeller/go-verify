@@ -9,22 +9,28 @@ func example1() {
 }
 
 func example2() {
-    // gobra[set]: assert set[bool]{} intersection set[bool]{} == set[bool]{}
-    // gobra[set]: assert set[int]{1, 2} intersection set[int]{2, 3} == set[int]{2}
-    // gobra[set]: assert set[int]{1, 2} intersection set[int]{3, 4} == set[int]{}
+    at return {
+        assert set[bool]{} & set[bool]{} == set[bool]{}
+        assert set[int]{1, 2} & set[int]{2, 3} == set[int]{2}
+        assert set[int]{1, 2} & set[int]{3, 4} == set[int]{}
+    }
 }
 
 func example3() {
-    // gobra[set]: assert set[int]{1, 2, 3} intersection set[int]{1, 2} intersection set[int]{2} == set[int]{2}
+    at return {
+        assert set[int]{1, 2, 3} & set[int]{1, 2} & set[int]{2} == set[int]{2}
+    }
 }
 
 func example4() {
     // gobra-note[ghost parameter]: s set[int]
     // gobra-note[ghost parameter]: t set[int]
     // gobra-note[ghost parameter]: u set[int]
-    // gobra[set]: assert (s intersection t) intersection u == s intersection (t intersection u)
-    // gobra[set]: assert s union (t intersection u) == (s union t) intersection (s union u)
-    // gobra[set]: assert s intersection (t union u) == (s intersection t) union (s intersection u)
+    at return {
+        assert forall s set[int] { forall t set[int] { forall u set[int] { s & t & u == s & (t & u) } } }
+        assert forall s set[int] { forall t set[int] { forall u set[int] { s + t & u == (s + t) & (s + u) } } }
+        assert forall s set[int] { forall t set[int] { forall u set[int] { s & (t + u) == s & t + s & u } } }
+    }
 }
 
 func example5() {
@@ -36,12 +42,16 @@ func example5() {
 
 func example6() {
     // gobra-note[ghost parameter]: s set[int]
-    // gobra[set]: assert s intersection s == s
-    // gobra[set]: assert s intersection set[int]{} == set[int]{}
+    at return {
+        assert forall s set[int] { s & s == s }
+        assert forall s set[int] { s & set[int]{} == set[int]{} }
+    }
 }
 
 func example7() {
     // gobra-note[ghost parameter]: s set[int]
     // gobra-note[ghost parameter]: t set[int]
-    // gobra[set]: assert s intersection t == t intersection s
+    at return {
+        assert forall s set[int] { forall t set[int] { s & t == t & s } }
+    }
 }

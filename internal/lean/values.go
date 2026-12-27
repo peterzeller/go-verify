@@ -407,6 +407,7 @@ func (p valuePrinter) sliceTerm(x ir.Reslice, fn string) term {
 type valuePrinter struct {
 	defs     *definitions
 	concrete bool // for the test runner, which checks no permissions
+	linked   bool // the body of a callee in the test runner
 	inputs   *ir.Contract
 	vars     []ir.Variable
 	locals   map[ir.Local]string

@@ -36,10 +36,12 @@ func example5(x int) {
 func example6(x int) {
     // gobra-note[ghost parameter]: m1 mset[int]
     // gobra-note[ghost parameter]: m2 mset[int]
-    // gobra[multiset]: assert x # m1 <= x # m1 union m2
-    // gobra[multiset]: assert 0 < x # m1 ==> 0 < x # m1 union m2
-    // gobra[multiset]: assert x # m1 intersection m2 <= x # m1
-    // gobra[multiset]: assert 0 < x # m1 intersection m2 ==> 0 < x # m1
+    at return {
+        assert forall m1 multiset[int] { forall m2 multiset[int] { m1[x] <= (m1 + m2)[x] } }
+        assert forall m1 multiset[int] { forall m2 multiset[int] { 0 < m1[x] implies 0 < (m1 + m2)[x] } }
+        assert forall m1 multiset[int] { forall m2 multiset[int] { (m1 & m2)[x] <= m1[x] } }
+        assert forall m1 multiset[int] { forall m2 multiset[int] { 0 < (m1 & m2)[x] implies 0 < m1[x] } }
+    }
 }
 
 func example7(x int) {

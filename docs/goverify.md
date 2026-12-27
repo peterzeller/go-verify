@@ -31,7 +31,7 @@ func Min(xs []int) int {
     ensures isMin(xs, result)
     ensures forall P func(int) bool { all(xs, P) implies P(result) }
 
-    loop 1 {
+    at loop {
         invariant 1 <= i && i <= len(xs)
         invariant isMin(xs[:i], m)
         decreases integer(len(xs)) - i
@@ -82,7 +82,8 @@ When a body needs more than the contract grants, the check reports the clause to
 | `assumes smaller` | Permit a conditional proof under the matching contract of a directly called helper. |
 | `assumes ErrLength` | Allow returning the named package variable as a [stable non-nil error sentinel](values.md#error-results). The result remains conditional. |
 | `unreachable fail` | Prove that control never reaches a standalone call to this function. Use `T.Method` for a method. |
-| `loop selector { … }` | Attach proof obligations to one Go loop. |
+| `at loop N { … }` | Give one Go [loop](#loops) its invariant and measure. |
+| `at if N { … }`, `at call F N { … }`, `at return N { … }` | [Assert facts](#asserts) at a place in the body. |
 
 Clauses can be interleaved. Repeated preconditions, postconditions and invariants are conjoined in source order within each group. An empty group of preconditions or postconditions means `true`. Safety and termination remain mandatory. Put bounds before indexing so definedness follows from earlier clauses. A false precondition can make a theorem vacuous.
 
@@ -97,14 +98,14 @@ func Find(xs []int, target int) (index int, found bool) {
     ensures found implies forall x in xs[:index] { x != target }
     ensures !found implies index == -1
     ensures !found implies forall x in xs { x != target }
-    loop 1 {
+    at loop as done {
         invariant index == -1
-        invariant forall x in xs[:completed] { x != target }
+        invariant forall x in xs[:done] { x != target }
     }
 }
 ```
 
-Names bind by position and are in scope only in `ensures`. Use a distinct name for each result, even if the contract ignores one. Grouping like `(first, second int, found bool)` is allowed. Avoid receiver and parameter names, `_` and the reserved names `result` and `completed`. Omit the result list for a function returning no values.
+Names bind by position and are in scope only in `ensures`. Use a distinct name for each result, even if the contract ignores one. Grouping like `(first, second int, found bool)` is allowed. Avoid receiver and parameter names, `_` and the reserved name `result`. Omit the result list for a function returning no values.
 
 Go's own named result variables start at their zero values and can appear in loop invariants under their Go names. A bare `return` returns their current values. In [FirstPositive](../examples/flow/flow.goverify), the invariant mentions `index` and `found`, while the postcondition calls the same outputs `position` and `ok`.
 
@@ -246,25 +247,64 @@ def counter(c *Counter) assertion {
 }
 ```
 
+## Facts inside a body
+
+A contract can also say what holds inside the function. `at` names a place in the Go body, so the Go file needs no annotations. The [asserts examples](../examples/asserts) use every place.
+
+```text
+func Clamp(x, lo, hi int) int {
+    requires lo <= hi
+    ensures lo <= result && result <= hi
+    at if 1 {
+        assert lo <= x
+        assert x <= hi && (x == old(x) || x == lo || x == hi)
+    }
+}
+```
+
+| Place | Where it is |
+| --- | --- |
+| `loop N` | The head of the loop, before its test |
+| `if N` | After the whole `if` statement, where its branches meet |
+| `call F N` | Just before the call, when its arguments are known. Write a method as `T.M` and a function of another package as `pkg.F`. |
+| `return N` | Just before the `return` statement. In a function without results, the end of the body counts as the last return. |
+
+`N` counts the places of one kind in source order from 1. For a call it counts the calls of `F` only. An `else if` is an `if` of its own. Leave the number out if there is only one such place. A place that doesn't exist, or one that is named twice, is an error.
+
+### Asserts
+
+`assert A` states that `A` holds whenever execution gets to the place. It has to be proved there, and is known from there on. A block can have several asserts, and each can use those before it.
+
+- `A` can be any formula that a loop invariant allows. It uses the Go variables in scope at the place with their current values, and `old(e)` is `e` on function entry. The result has no name yet at a `return`.
+- `assert write(p)` states that the function has this permission at that moment, borrowed or not. As in every formula, [permissions add up](#permissions-are-counted).
+- Loops have no `assert`. An `invariant` already states what holds each time execution gets to the loop.
+- An assert where execution never arrives holds trivially, for example after an `if` whose branches both return.
+
+An assert can do two things for a proof: show which step fails, and supply a step that the automation doesn't find. In [`Ends`](../examples/asserts/asserts.goverify), the slice is sorted and has four elements. The proof of `xs[0] <= xs[3]` needs the elements in between:
+
+```text
+at return {
+    assert xs[0] <= xs[1]
+    assert xs[1] <= xs[2]
+    assert xs[2] <= xs[3]
+}
+```
+
+In `Second`, `assert p != nil && p.next != nil` makes the proof look at the first two nodes of a [list](#linked-data-structures).
+
+If an assert stays open, the message names it by its position in the contract. `if1_then.assert2.holds` is the second assert, on the path through the first branch. Asserts are part of what `VERIFIED` means: the theorem says that every execution passes each of them. `go-verify test` only checks them with [`--differential`](testing.md#compare-go-with-lean).
+
 ## Loops
 
-Each Go loop needs exactly one block. The selector must resolve uniquely within the function.
-
-| Selector | How it matches |
-| --- | --- |
-| `loop 1` | First loop by source position, starting at one and counting outer loops before their children |
-| `loop var i` | Variable in a loop initializer or a range binding. The blank identifier is excluded. |
-| `loop named scan` | The comment `// goverify:loop scan` immediately above the loop |
-
-Every block requires at least one `invariant`. Prove it at entry and on each back edge. Its expressions use the variables in scope at the loop head, including the initializer of an indexed loop. A variable introduced only inside the body is unavailable.
+Each Go loop needs exactly one `at loop` block with at least one `invariant`. Prove it at entry and on each back edge. Its expressions use the variables in scope at the loop head, including the initializer of an indexed loop. A variable introduced only inside the body is unavailable. Loops count by source position, outer loops before the loops inside them.
 
 An indexed loop needs one integer `decreases` expression. Its value must be nonnegative and strictly smaller after each completed iteration. The indexed example converts both operands before subtraction. The proof also establishes that the Go increment cannot wrap.
 
-Slice ranges support `for range xs`, `for i := range xs` and `for i, v := range xs`, including blank identifiers. Use a slice variable or a field such as `c.Tokens` as the range source. Reaching the field through a pointer must be safe even for an empty slice. An index-only range does not read the element. A value binding reads the element at the current backing location. In the invariant use the number of completed iterations, `completed`. The per-iteration bindings are unavailable at this loop's head. The [range example](../examples/ranged) initializes `m` with the first element before the loop and visits that element again.
+Slice ranges support `for range xs`, `for i := range xs` and `for i, v := range xs`, including blank identifiers. Use a slice variable or a field such as `c.Tokens` as the range source. Reaching the field through a pointer must be safe even for an empty slice. An index-only range does not read the element. A value binding reads the element at the current backing location. For the number of finished iterations, choose a name with `as`, for example `at loop as done` or `at loop 2 as k`. The per-iteration bindings are unavailable at this loop's head. The [range example](../examples/ranged) initializes `m` with the first element before the loop and visits that element again.
 
 ```text
-loop 1 {
-    invariant isMin(xs[:max(1, completed)], m)
+at loop as done {
+    invariant isMin(xs[:max(1, done)], m)
 }
 ```
 
@@ -282,15 +322,15 @@ In `Find`, the assignment to `index` invalidates `index == -1` immediately befor
 
 ### State in invariants
 
-An invariant reads memory as it is at the loop head, and `old(e)` is `e` on [function entry](#state). Loop locals and `completed` keep their current value inside `old`.
+An invariant reads memory as it is at the loop head, and `old(e)` is `e` on [function entry](#state). Loop locals and the number of finished iterations keep their current value inside `old`.
 
 The [MoveAll contract](../examples/values/example.goverify) specifies an update to every X coordinate while preserving every Y coordinate.
 
 ```text
-loop var i {
+at loop as done {
     invariant forall j in 0..len(points) {
-        (j < completed implies points[j].X == old(points[j].X) + delta) &&
-        (j >= completed implies points[j].X == old(points[j].X)) &&
+        (j < done implies points[j].X == old(points[j].X) + delta) &&
+        (j >= done implies points[j].X == old(points[j].X)) &&
         points[j].Y == old(points[j].Y)
     }
 }
@@ -555,7 +595,7 @@ Then add `import Lemmas.Recursion` to the saved proof of each function that need
 
 Quantifiers bind names only inside the braces. Parameters may be grouped as in `a, b int`.
 
-The scanner accepts Go identifiers, whitespace and Go comments. Newlines can split expressions. Optional explicit semicolons separate clauses and declarations. The names `_`, `true`, `false`, `forall`, `exists` and `implies` are reserved. Keep `result` and `completed` free for their special scopes. The built-in names `len`, `cap`, `max`, `integer`, `minInt`, `maxInt`, `old`, `seq`, `set`, `multiset` and `dict` cannot be redefined.
+The scanner accepts Go identifiers, whitespace and Go comments. Newlines can split expressions. Optional explicit semicolons separate clauses and declarations. The names `_`, `true`, `false`, `forall`, `exists` and `implies` are reserved. Keep `result` free for its special scope. The built-in names `len`, `cap`, `max`, `integer`, `minInt`, `maxInt`, `old`, `seq`, `set`, `multiset` and `dict` cannot be redefined.
 
 ### Replaced forms
 
@@ -572,3 +612,6 @@ Earlier versions had more constructs. Using one is an error that names its repla
 | `sameBits(x, y)` | `math.Float64bits(x) == math.Float64bits(y)` |
 | `mathInt(x)` | `integer(x)` |
 | `returns write(r)` | `ensures write(r)` |
+| `loop 1 { … }` | `at loop 1 { … }`, or `at loop { … }` if there is only one |
+| `loop var i`, `loop named scan` | The number of the loop |
+| `completed` | A name of your choice, as in `at loop as done { … }` |

@@ -13,8 +13,10 @@ func example2() {
 }
 
 func example3() {
-    // gobra[set]: assert len(set[int]{1, 2, 3}) == 3
-    // gobra[set]: assert len(set[int]{1}) == len(seq[int]{2})
+    at return {
+        assert len(set[int]{1, 2, 3}) == 3
+        assert len(set[int]{1}) == len(seq[int]{2})
+    }
 }
 
 func example4() (n int) {

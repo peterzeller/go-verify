@@ -19,7 +19,7 @@ const joinSpec = `func Clamp(x, lo, hi int) int { requires lo <= hi ensures lo <
 func Set(p *T, b bool) int { requires p != nil borrows write(p) ensures b implies result == 5 && p.b == 2 ensures !b implies result == 6 && p.b == 1 }
 func Sign(x int) int { ensures x < 0 implies result == -2 ensures x > 0 implies result == 2 ensures x == 0 implies result == 7 }
 func Swapped(x, y int) (a int, b int) { ensures a <= b }
-func Below(xs []int, m int) int { borrows read(xs) ensures 0 <= result && result <= len(xs) loop 1 { invariant 0 <= i && i <= len(xs) && 0 <= n && n <= i decreases integer(len(xs)) - i } }`
+func Below(xs []int, m int) int { borrows read(xs) ensures 0 <= result && result <= len(xs) at loop 1 { invariant 0 <= i && i <= len(xs) && 0 <= n && n <= i decreases integer(len(xs)) - i } }`
 
 func TestSequences(t *testing.T) {
 	src := load(pointerFixture(t, joinBody, joinSpec), "")

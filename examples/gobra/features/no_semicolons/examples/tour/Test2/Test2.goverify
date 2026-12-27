@@ -5,7 +5,7 @@ package trivial
 func sum(n int) (e int) {
     requires 0 <= n
     ensures 2 * e == (n + 1) * n
-    loop 1 {
+    at loop {
         invariant 0 <= i
         invariant i <= n + 1
         invariant 2 * e == i * (i - 1)
@@ -15,7 +15,7 @@ func sum(n int) (e int) {
 
 func infinite() {
     ensures false
-    loop 1 {
+    at loop {
         invariant true
         decreases 0 // The Gobra test states no usable measure.
     }

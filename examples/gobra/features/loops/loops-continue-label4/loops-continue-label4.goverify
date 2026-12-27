@@ -3,22 +3,22 @@
 package pkg
 
 func foo() {
-    loop 1 {
+    at loop 1 {
         invariant x == 1
         decreases 10 - integer(i)
     }
-    loop 2 {
+    at loop 2 {
         invariant true
         decreases 10 - integer(j)
     }
-    loop 3 {
+    at loop 3 {
         invariant x == 1
         decreases 10 - integer(i)
     }
 }
 
 func bar() {
-    loop 1 {
+    at loop {
         invariant true
         decreases 10 - integer(i)
     }

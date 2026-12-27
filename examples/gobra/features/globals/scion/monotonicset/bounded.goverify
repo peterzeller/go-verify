@@ -74,12 +74,12 @@ func (b BoundedMonotonicSet) ContainsImpliesFContains(i uint16) {
 }
 
 func Alloc() (res BoundedMonotonicSet) {
-    loop 1 {
+    at loop 1 {
         invariant 0 <= i
         invariant i <= 256
         decreases 256 - integer(i)
     }
-    loop 2 {
+    at loop 2 {
         invariant 0 <= i
         invariant i <= 256
         decreases 256 - integer(i)

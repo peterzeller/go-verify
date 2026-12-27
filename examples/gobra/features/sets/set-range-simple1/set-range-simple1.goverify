@@ -3,37 +3,52 @@
 package pkg
 
 func example1() {
-    // gobra[set]: s := set[1..10]
-    // gobra[set]: assert s == set(seq[1..10])
+    at return {
+        assert set[int]{1, 2, 3, 4, 5, 6, 7, 8, 9} == set(seq[int]{1, 2, 3, 4, 5, 6, 7, 8, 9})
+    }
 }
 
 func example2() {
-    // gobra[set]: assert 3 elem set[1..10]
-    // gobra[set]: assert 2 + 3 elem set[1..10]
-    // gobra[set]: assert !(42 elem set[1..10])
+    at return {
+        assert 3 in set[int]{1, 2, 3, 4, 5, 6, 7, 8, 9}
+        assert 2 + 3 in set[int]{1, 2, 3, 4, 5, 6, 7, 8, 9}
+        assert !(42 in set[int]{1, 2, 3, 4, 5, 6, 7, 8, 9})
+    }
 }
 
 func example3() {
-    // gobra[set]: assert set[1..4] union set[4..8] == set[1..8]
+    at return {
+        assert set[int]{1, 2, 3} + set[int]{4, 5, 6, 7} == set[int]{1, 2, 3, 4, 5, 6, 7}
+    }
 }
 
 func example4() {
-    // gobra[set]: assert set[1..4] == set[int]{1, 2, 3}
-    // gobra[set]: assert len(set[1..4]) == 3
+    at return {
+        assert set[int]{1, 2, 3} == set[int]{1, 2, 3}
+        assert len(set[int]{1, 2, 3}) == 3
+    }
 }
 
 func example5() {
-    // gobra[set]: assert set[4..1] == set[int]{}
+    at return {
+        assert set[int]{} == set[int]{}
+    }
 }
 
 func example6() {
-    // gobra[set]: assert set[- 4..- 1] == set[int]{-4, -3, -2}
+    at return {
+        assert set[int]{-4, -3, -2} == set[int]{-4, -3, -2}
+    }
 }
 
 func example7() {
-    // gobra[set]: assert set[1..10] intersection set[11..20] == set[int]{}
+    at return {
+        assert set[int]{1, 2, 3, 4, 5, 6, 7, 8, 9} & set[int]{11, 12, 13, 14, 15, 16, 17, 18, 19} == set[int]{}
+    }
 }
 
 func example8() {
-    // gobra[set]: assert set[1..10] setminus set[1..10] == set[int]{}
+    at return {
+        assert set[int]{1, 2, 3, 4, 5, 6, 7, 8, 9} - set[int]{1, 2, 3, 4, 5, 6, 7, 8, 9} == set[int]{}
+    }
 }

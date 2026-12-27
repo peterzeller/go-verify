@@ -12,7 +12,7 @@ func isLeapYear(year int) bool {
 
 func convertDaysFixed(totalDays int) (days int, year int) {
     ensures days <= 366
-    loop 1 {
+    at loop {
         invariant true
         decreases 0 // The Gobra test states no usable measure.
     }
@@ -22,7 +22,7 @@ func convertDaysFixedWithSomeInvariants(totalDays int) (days int, year int) {
     ensures days + (year - 1980) * 365 <= totalDays
     ensures totalDays <= days + (year - 1980) * 366
     ensures days <= 366
-    loop 1 {
+    at loop {
         invariant days + (year - 1980) * 365 <= totalDays
         invariant totalDays <= days + (year - 1980) * 366
         decreases 0 // The Gobra test states no usable measure.

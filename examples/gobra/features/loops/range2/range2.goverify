@@ -3,8 +3,8 @@
 package pkg
 
 func foo() {
-    loop 1 {
-        invariant forall k in 0..len(x) { k < completed implies max >= x[k] }
+    at loop as done {
+        invariant forall k in 0..len(x) { k < done implies max >= x[k] }
     }
     // gobra-note[permission]: invariant acc(x)
     // gobra-note[permission]: invariant acc(y)
@@ -12,19 +12,19 @@ func foo() {
 }
 
 func foo2() {
-    loop 1 {
+    at loop 1 {
         invariant true
     }
-    loop 2 {
+    at loop 2 {
         invariant true
     }
-    loop 3 {
+    at loop 3 {
         invariant true
     }
-    loop 4 {
+    at loop 4 {
         invariant true
     }
-    loop 5 {
+    at loop 5 {
         invariant true
     }
     // gobra-note[permission]: invariant acc(x)

@@ -83,6 +83,7 @@ func (v *valueBuilder) function(fn *ast.FuncDecl) ir.Cmd {
 	}
 	list := guard.Ptr(fn.Body).List
 	cmds = append(cmds, v.statements(list)...)
+	cmds = append(cmds, v.asserts(fn.Body, fn.Body.Rbrace)...)
 	if sig.Results().Len() == 0 {
 		cmds = append(cmds, ir.Return{Result: ir.Value{Type: sig.Results(), Node: ir.Record{}}})
 	} else if n := len(list); n == 0 || !isReturn(list[n-1]) {
@@ -151,11 +152,11 @@ func (v *valueBuilder) statement(st ast.Stmt) ir.Cmd {
 	case *ast.LabeledStmt:
 		v.reject(x, "labeled statements and branches are unsupported")
 	case *ast.ReturnStmt:
-		return v.returnValues(x)
+		return block(append(v.asserts(x, x.Pos()), v.returnValues(x)))
 	case *ast.BlockStmt:
 		return v.block(x)
 	case *ast.IfStmt:
-		return v.ifStatement(x)
+		return block(append([]ir.Cmd{v.ifStatement(x)}, v.asserts(x, x.End())...))
 	case *ast.DeclStmt:
 		return v.declaration(x)
 	case *ast.IncDecStmt:
