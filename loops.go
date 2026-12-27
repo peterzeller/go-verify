@@ -7,126 +7,24 @@ import (
 	"go/types"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
-// Exactly one field is set, so a comment name never collides with a variable.
-type loopSelector struct {
-	ordinal         int
-	label, variable string
-}
-
-func (s loopSelector) String() string {
-	if s.label != "" {
-		return "named " + s.label
-	}
-	if s.variable != "" {
-		return "var " + s.variable
-	}
-	return strconv.Itoa(s.ordinal)
-}
-
-func loopVars(n ast.Stmt) []string {
-	var exprs []ast.Expr
-	switch x := n.(type) {
-	case *ast.ForStmt:
-		if a, ok := x.Init.(*ast.AssignStmt); ok {
-			exprs = a.Lhs
-		}
-	case *ast.RangeStmt:
-		exprs = []ast.Expr{x.Key, x.Value}
-	}
-	var names []string
-	for _, e := range exprs {
-		if id, ok := e.(*ast.Ident); ok && id != nil && id.Name != "_" {
-			names = append(names, id.Name)
-		}
-	}
-	return names
-}
-
-func (t *translation) matchLoops() {
-	var loops []ast.Stmt
-	matches := map[loopSelector][]ast.Stmt{}
-	ast.Inspect(t.goFunction().Body, func(n ast.Node) bool {
-		switch x := n.(type) {
-		case *ast.FuncLit:
-			return false
-		case *ast.ForStmt, *ast.RangeStmt:
-			st := guard.As[ast.Stmt](x)
-			loops = append(loops, st)
-			add := func(key loopSelector) { matches[key] = append(matches[key], st) }
-			add(loopSelector{ordinal: len(loops)})
-			for _, v := range loopVars(st) {
-				add(loopSelector{variable: v})
-			}
-			for _, cg := range guard.Ptr(t.file).Comments {
-				for _, c := range guard.Ptr(cg).List {
-					if t.pos(c).Line+1 == t.pos(st).Line && strings.HasPrefix(c.Text, "// goverify:loop ") {
-						key := loopSelector{label: strings.TrimSpace(strings.TrimPrefix(c.Text, "// goverify:loop "))}
-						if len(matches[key]) > 0 {
-							fail(invalid, t.pos(c), "duplicate loop name %s", key)
-						}
-						add(key)
-					}
-				}
-			}
-		}
-		return true
-	})
-	for _, a := range t.d.loops {
-		a = guard.Ptr(a)
-		candidates := matches[a.selector]
-		if len(candidates) != 1 {
-			var positions []string
-			for _, st := range candidates {
-				positions = append(positions, t.pos(st).String())
-			}
-			fail(invalid, a.pos, "loop %s matched %d loops %s", a.selector, len(candidates), strings.Join(positions, ", "))
-		}
-		st := candidates[0]
-		if t.annotations[st] != nil {
-			fail(invalid, a.pos, "duplicate binding for %s", t.pos(st))
-		}
-		t.annotations[st] = a
-		t.sites = append(t.sites, "loop "+a.selector.String()+" at "+t.pos(st).String()+" contract "+a.pos.String())
-		for _, clause := range a.clauses {
-			t.sites = append(t.sites, strings.Join(strings.Fields(clause), " "))
-		}
-	}
-	for i, st := range loops {
-		t.ordinals[st] = i + 1
-		if t.annotations[st] != nil {
-			continue
-		}
-		if !t.implicit {
-			fail(invalid, t.pos(st), "missing loop contract")
-		}
-		if _, ok := st.(*ast.RangeStmt); !ok {
-			fail(unproved, t.pos(st), "supply a loop contract with decreases to prove termination")
-		}
-		// The range rule proves progress independently of the invariant.
-		t.annotations[st] = &loopSpec{pos: t.pos(st)}
-	}
-}
-
 // loopLogic gives names in a loop contract their current values. Only the
 // variables in scope at the loop are visible, not those of its body.
-func (v *valueBuilder) loopLogic(body *ast.BlockStmt) *logic {
-	l := newLogic(v.source, v.binding, false)
-	locals := map[string]ir.Value{}
-	l.entry, l.names = l.names, locals
-	scope := guard.Ptr(guard.Ptr(v.info.Scopes[v.goFunction().Type]).Innermost(body.Lbrace))
-	for obj := range v.vars {
-		_, visible := scope.LookupParent(obj.Name(), body.Lbrace)
-		if visible == obj {
-			locals[obj.Name()], _ = v.variable(obj)
-		}
+func (v *valueBuilder) loopLogic(body *ast.BlockStmt) *logic { return v.logicAt(body.Lbrace) }
+
+// countIterations gives the name after "as" the number of finished iterations.
+func (a *annotation) countIterations(l *logic, index ir.Value) {
+	if a.iterations == "" {
+		return
 	}
-	return l
+	if _, used := l.names[a.iterations]; used {
+		fail(invalid, a.pos, "%s is already a variable at this loop", a.iterations)
+	}
+	l.names[a.iterations] = index
 }
 
 func (v *valueBuilder) loopBody(prefix []ir.Cmd, body *ast.BlockStmt) ir.Cmd {
@@ -139,6 +37,9 @@ func (v *valueBuilder) forLoop(x *ast.ForStmt) ir.Cmd {
 	spec := guard.Ptr(v.annotations[x])
 	if spec.measure == nil {
 		fail(invalid, spec.pos, "indexed loop needs decreases")
+	}
+	if spec.iterations != "" {
+		fail(invalid, spec.pos, "as is only available for a range loop, use the variable of this loop")
 	}
 	body := guard.Ptr(x.Body)
 	logic := v.loopLogic(body)
@@ -179,7 +80,7 @@ func (v *valueBuilder) rangeLoop(x *ast.RangeStmt) ir.Cmd {
 	r := ir.Range{ID: v.fresh(), X: src, Counter: v.declare("loop"+strconv.Itoa(v.ordinals[x])+"_index", nil, ir.Value{Node: ir.Zero{}})}
 	index := ir.Value{Type: guard.Predeclared(types.Int), Node: ir.Counter(r.Counter)}
 	logic := v.loopLogic(body)
-	logic.names["completed"] = index
+	spec.countIterations(logic, index)
 	r.Invariant = logic.clauses(spec.invariants)
 	// Go evaluates the slice once and reads each element from memory.
 	element := ir.Value{Type: sl.Elem(), Node: ir.Access{X: ir.Value{Type: src.Type, Node: r.ID}, Index: index}}
@@ -202,14 +103,14 @@ func (v *valueBuilder) rangeVars(x *ast.RangeStmt, index, element ir.Value) []ir
 
 // arrayRange counts through a copy of the array, which Go takes at the start.
 // The bounds of the counter are part of the invariant.
-func (v *valueBuilder) arrayRange(x *ast.RangeStmt, spec *loopSpec, src ir.Value, a *types.Array) ir.Cmd {
+func (v *valueBuilder) arrayRange(x *ast.RangeStmt, spec *annotation, src ir.Value, a *types.Array) ir.Cmd {
 	integer := func(n ir.ValueNode) ir.Value { return ir.Value{Type: ir.Integer(), Node: n} }
 	constInt := func(n int64) ir.Value { return ir.Value{Type: intType(), Node: ir.Const{V: constant.MakeInt64(n)}} }
 	list := ir.Value{Type: src.Type, Node: v.fresh()}
 	counter := v.declare("loop"+strconv.Itoa(v.ordinals[x])+"_index", intType(), zero(intType()))
 	index, size := v.varValue(counter), constInt(a.Len())
 	logic := v.loopLogic(x.Body)
-	logic.names["completed"] = index
+	spec.countIterations(logic, index)
 	bounds := conjoin(boolNode(ir.Binary{Op: token.LEQ, X: constInt(0), Y: index}), boolNode(ir.Binary{Op: token.LEQ, X: index, Y: size}))
 	element := ir.Value{Type: a.Elem(), Node: ir.Access{X: list, Index: index}}
 	loop := ir.Loop{

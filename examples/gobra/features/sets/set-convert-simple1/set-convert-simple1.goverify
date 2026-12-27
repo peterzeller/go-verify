@@ -4,13 +4,16 @@ package pkg
 
 func example1() {
     // gobra-note[ghost parameter]: s set[int]
-    // gobra[set]: t := set(s)
-    // gobra[set]: assert s == t
+    before return {
+        assert forall s set[int] { s == set(s) }
+    }
 }
 
 func example2() {
     // gobra-note[ghost parameter]: s set[int]
-    // gobra[set]: assert set(set(set(s))) == s
+    before return {
+        assert forall s set[int] { set(set(set(s))) == s }
+    }
 }
 
 func example3() {
@@ -26,5 +29,7 @@ func example4(x int) {
 }
 
 func example5() {
-    // gobra[set]: assert set(set[bool] { true, false}) == set[bool]{true, false}
+    before return {
+        assert set(set[bool]{true, false}) == set[bool]{true, false}
+    }
 }

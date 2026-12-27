@@ -4,8 +4,6 @@ package mathmaps
 
 func test1() {
     // gobra[dictionary]: m1 := dict[string]int{ "hello": 5, "bye": 3 }
-    // gobra[dictionary]: assert m1["hello"] == 5
-    // gobra[dictionary]: assert m1["bye"] == 3
     // gobra[sequence]: m2 := m1["hello" = 1, "m" = 1]
     // gobra[sequence]: assert m2["bye"] == 3
     // gobra[sequence]: assert m2["hello"] == 1
@@ -18,6 +16,10 @@ func test1() {
     // gobra[dictionary]: m1["Y"] = 1
     // gobra[dictionary]: assert m1["Y"] == 1
     // gobra[dictionary]: assert m1 != m2
+    before return {
+        assert dict[string]int{"hello": 5, "bye": 3}["hello"] == 5
+        assert dict[string]int{"hello": 5, "bye": 3}["bye"] == 3
+    }
 }
 
 func test2(m map[int]int) {

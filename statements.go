@@ -83,6 +83,7 @@ func (v *valueBuilder) function(fn *ast.FuncDecl) ir.Cmd {
 	}
 	list := guard.Ptr(fn.Body).List
 	cmds = append(cmds, v.statements(list)...)
+	cmds = append(cmds, v.asserts("before", fn.Body, fn.Body.Rbrace)...)
 	if sig.Results().Len() == 0 {
 		cmds = append(cmds, ir.Return{Result: ir.Value{Type: sig.Results(), Node: ir.Record{}}})
 	} else if n := len(list); n == 0 || !isReturn(list[n-1]) {
@@ -122,10 +123,20 @@ func (v *valueBuilder) block(b *ast.BlockStmt) ir.Cmd {
 	return block(v.statements(guard.Ptr(b).List))
 }
 
+// statement translates a statement and the asserts before and after it.
 func (v *valueBuilder) statement(st ast.Stmt) ir.Cmd {
 	guard.Depth()
+	if st == nil {
+		return ir.Skip{}
+	}
+	cmds := v.asserts("before", st, st.Pos())
+	cmds = append(cmds, v.command(st))
+	return block(append(cmds, v.asserts("after", st, st.End())...))
+}
+
+func (v *valueBuilder) command(st ast.Stmt) ir.Cmd {
 	switch x := st.(type) {
-	case nil, *ast.EmptyStmt:
+	case *ast.EmptyStmt:
 		return ir.Skip{}
 	case *ast.ForStmt:
 		if x.Init != nil {

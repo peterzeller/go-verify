@@ -9,23 +9,31 @@ func example1() {
 }
 
 func example2() {
-    // gobra[set]: assert set[bool]{} union set[bool]{} == set[bool]{}
-    // gobra[set]: assert set[int]{1} union set[int]{2} == set[int]{1, 2}
+    before return {
+        assert set[bool]{} + set[bool]{} == set[bool]{}
+        assert set[int]{1} + set[int]{2} == set[int]{1, 2}
+    }
 }
 
 func example3() {
-    // gobra[set]: assert set[int]{1} union set[int]{2} union set[int]{3} == set[int]{1, 2, 3}
+    before return {
+        assert set[int]{1} + set[int]{2} + set[int]{3} == set[int]{1, 2, 3}
+    }
 }
 
 func example4() {
-    // gobra[set]: assert set[int]{1, 2} union set[int]{2, 3} == set[int]{1, 2, 3}
+    before return {
+        assert set[int]{1, 2} + set[int]{2, 3} == set[int]{1, 2, 3}
+    }
 }
 
 func example5() {
     // gobra-note[ghost parameter]: s set[int]
     // gobra-note[ghost parameter]: t set[int]
     // gobra-note[ghost parameter]: u set[int]
-    // gobra[set]: assert (s union t) union u == s union (t union u)
+    before return {
+        assert forall s set[int] { forall t set[int] { forall u set[int] { s + t + u == s + (t + u) } } }
+    }
 }
 
 func example6() {
@@ -37,21 +45,29 @@ func example6() {
 
 func example7() {
     // gobra-note[ghost parameter]: s set[int]
-    // gobra[set]: assert s union s == s
-    // gobra[set]: assert s == s union set[int]{}
-    // gobra[set]: assert s == set[int]{} union s
+    before return {
+        assert forall s set[int] { s + s == s }
+        assert forall s set[int] { s == s + set[int]{} }
+        assert forall s set[int] { s == set[int]{} + s }
+    }
 }
 
 func example8(b bool) {
-    // gobra[set]: assert set[bool]{true, false} == set[bool]{true, false} union set[bool]{b}
+    before return {
+        assert set[bool]{true, false} == set[bool]{true, false} + set[bool]{b}
+    }
 }
 
 func example9() (b bool) {
-    // gobra[set]: assert set[bool]{true, false} == set[bool]{true} union set[bool]{b}
+    before return {
+        assert set[bool]{true, false} == set[bool]{true} + set[bool]{b}
+    }
 }
 
 func example10() {
     // gobra-note[ghost parameter]: s set[int]
     // gobra-note[ghost parameter]: t set[int]
-    // gobra[set]: assert s union t == t union s
+    before return {
+        assert forall s set[int] { forall t set[int] { s + t == t + s } }
+    }
 }

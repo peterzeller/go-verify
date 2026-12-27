@@ -62,10 +62,10 @@ func MoveAll(points []Point, delta int32) {
         points[i].X == old(points[i].X) + delta &&
         points[i].Y == old(points[i].Y)
     }
-    loop var i {
+    loop as done {
         invariant forall j in 0..len(points) {
-            (j < completed implies points[j].X == old(points[j].X) + delta) &&
-            (j >= completed implies points[j].X == old(points[j].X)) &&
+            (j < done implies points[j].X == old(points[j].X) + delta) &&
+            (j >= done implies points[j].X == old(points[j].X)) &&
             points[j].Y == old(points[j].Y)
         }
     }
@@ -79,8 +79,8 @@ func FirstPoint(points []Point) Point {
     requires len(points) > 0
     borrows read(points)
     ensures forall P func(Point) bool { allPoints(points, P) implies P(result) }
-    loop 1 {
-        invariant completed == 0
+    loop as done {
+        invariant done == 0
     }
 }
 

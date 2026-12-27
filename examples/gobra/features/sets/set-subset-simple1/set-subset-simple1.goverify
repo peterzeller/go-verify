@@ -17,29 +17,37 @@ func example2() (b bool) {
 }
 
 func example3() {
-    // gobra[set]: assert set[int]{1, 2} subset set[int]{3, 2, 1}
+    before return {
+        assert set[int]{1, 2} <= set[int]{3, 2, 1}
+    }
 }
 
 func example4() {
     // gobra-note[ghost parameter]: s set[int]
-    // gobra[set]: assert set[int]{} subset s
-    // gobra[set]: assert s subset s
+    before return {
+        assert forall s set[int] { set[int]{} <= s }
+        assert forall s set[int] { s <= s }
+    }
 }
 
 func example5() {
     // gobra-note[ghost parameter]: s set[int]
     // gobra-note[ghost parameter]: t set[int]
-    // gobra[set]: assert s subset t && t subset s ==> s == t
-    // gobra[set]: assert s intersection t subset s
-    // gobra[set]: assert s subset s union t
+    before return {
+        assert forall s set[int] { forall t set[int] { s <= t && t <= s implies s == t } }
+        assert forall s set[int] { forall t set[int] { s & t <= s } }
+        assert forall s set[int] { forall t set[int] { s <= s + t } }
+    }
 }
 
 func example6() {
     // gobra-note[ghost parameter]: s set[int]
     // gobra-note[ghost parameter]: t set[int]
     // gobra-note[ghost parameter]: u set[int]
-    // gobra[set]: assert s subset t && t subset u ==> s subset u
-    // gobra[set]: assert s subset t && s subset u ==> s subset (t intersection u)
+    before return {
+        assert forall s set[int] { forall t set[int] { forall u set[int] { s <= t && t <= u implies s <= u } } }
+        assert forall s set[int] { forall t set[int] { forall u set[int] { s <= t && s <= u implies s <= t & u } } }
+    }
 }
 
 func example7() {

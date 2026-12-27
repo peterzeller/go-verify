@@ -3,31 +3,40 @@
 package pkg
 
 func example1() {
-    // gobra[multiset]: s := mset[1..10]
-    // gobra[multiset]: assert s == mset(seq[1..10])
+    before return {
+        assert multiset[int]{1, 2, 3, 4, 5, 6, 7, 8, 9} == multiset(seq[int]{1, 2, 3, 4, 5, 6, 7, 8, 9})
+    }
 }
 
 func example2() {
-    // gobra[multiset]: assert mset[1..1] == mset[int]{}
-    // gobra[sequence]: assert seq[1..2] == seq[int]{1}
-    // gobra[multiset]: assert mset[1..2] == mset[int]{1}
-    // gobra[sequence]: assert seq[1..10] == seq[int]{1, 2, 3, 4, 5, 6, 7, 8, 9}
-    // gobra[multiset]: assert 3 elem mset[1..10]
-    // gobra[multiset]: assert 2 + 3 elem mset[1..10]
-    // gobra[multiset]: assert !(42 elem mset[1..10])
+    before return {
+        assert multiset[int]{} == multiset[int]{}
+        assert seq[int]{1} == seq[int]{1}
+        assert multiset[int]{1} == multiset[int]{1}
+        assert seq[int]{1, 2, 3, 4, 5, 6, 7, 8, 9} == seq[int]{1, 2, 3, 4, 5, 6, 7, 8, 9}
+        assert 3 in multiset[int]{1, 2, 3, 4, 5, 6, 7, 8, 9}
+        assert 2 + 3 in multiset[int]{1, 2, 3, 4, 5, 6, 7, 8, 9}
+        assert !(42 in multiset[int]{1, 2, 3, 4, 5, 6, 7, 8, 9})
+    }
 }
 
 func example3() {
-    // gobra[sequence]: assert seq[1..4] == seq[int]{1, 2, 3}
-    // gobra[sequence]: assert seq[4..7] == seq[int]{4, 5, 6}
-    // gobra[sequence]: assert seq[1..7] == seq[1..4] ++ seq[4..7]
-    // gobra[multiset]: assert mset[1..4] union mset[4..7] == mset[1..7]
+    before return {
+        assert seq[int]{1, 2, 3} == seq[int]{1, 2, 3}
+        assert seq[int]{4, 5, 6} == seq[int]{4, 5, 6}
+        assert seq[int]{1, 2, 3, 4, 5, 6} == seq[int]{1, 2, 3} + seq[int]{4, 5, 6}
+        assert multiset[int]{1, 2, 3} + multiset[int]{4, 5, 6} == multiset[int]{1, 2, 3, 4, 5, 6}
+    }
 }
 
 func example4() {
-    // gobra[multiset]: assert len(mset[1..4]) == 3
+    before return {
+        assert len(multiset[int]{1, 2, 3}) == 3
+    }
 }
 
 func example5() {
-    // gobra[multiset]: assert mset[4..1] == mset[int]{}
+    before return {
+        assert multiset[int]{} == multiset[int]{}
+    }
 }

@@ -5,7 +5,7 @@ package pkg
 func incr(s []int, n int) {
     borrows write(s)
     ensures forall k in 0..len(s) { s[k] == old(s[k]) + n }
-    loop 1 {
+    loop {
         invariant 0 <= i
         invariant i <= len(s)
         invariant forall k in 0..len(s) { i <= k implies s[k] == old(s[k]) }

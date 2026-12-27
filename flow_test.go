@@ -85,7 +85,7 @@ func TestFlowDiagnostics(t *testing.T) {
 		{"result arity", "goverify", "(index int, found bool)", "int", "result type mismatch", invalid},
 		{"duplicate", "goverify", "(index int, found bool)", "(index int, index bool)", "duplicate result", invalid},
 		{"unnamed", "goverify", "(index int, found bool)", "(int, bool)", "expected a type after result name", invalid},
-		{"reserved", "goverify", "(index int, found bool)", "(completed int, found bool)", "reserved or duplicate result", invalid},
+		{"reserved", "goverify", "(index int, found bool)", "(result int, found bool)", "reserved or duplicate result", invalid},
 		{"input shadow", "goverify", "(index int, found bool)", "(target int, found bool)", "duplicate result", invalid},
 		{"result in precondition", "goverify", "ensures found implies 0", "requires found ensures found implies 0", "undefined: found", invalid},
 		{"label", "go", "for i, x := range xs {", "outer: for i, x := range xs {", "labeled", unsupported},

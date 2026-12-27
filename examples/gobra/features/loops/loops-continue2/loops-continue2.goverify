@@ -6,7 +6,7 @@ func count_even(n int) (res int) {
     requires n >= 0
     ensures n % 2 == 0 implies res == n / 2
     ensures n % 2 == 1 implies res == (n - 1) / 2
-    loop 1 {
+    loop {
         invariant 0 <= j
         invariant j <= n
         invariant j % 2 == 0 implies res == j / 2

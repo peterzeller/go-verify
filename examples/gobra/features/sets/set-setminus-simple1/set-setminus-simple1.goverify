@@ -9,14 +9,18 @@ func example1() {
 }
 
 func example2() {
-    // gobra[set]: assert set[bool]{} setminus set[bool]{} == set[bool]{}
-    // gobra[set]: assert set[int]{1, 2} setminus set[int]{1} == set[int]{2}
-    // gobra[set]: assert set[int]{1, 2} setminus set[int]{2, 3} == set[int]{1}
-    // gobra[set]: assert set[int]{1, 2} setminus set[int]{3, 4} == set[int]{1, 2}
+    before return {
+        assert set[bool]{} - set[bool]{} == set[bool]{}
+        assert set[int]{1, 2} - set[int]{1} == set[int]{2}
+        assert set[int]{1, 2} - set[int]{2, 3} == set[int]{1}
+        assert set[int]{1, 2} - set[int]{3, 4} == set[int]{1, 2}
+    }
 }
 
 func example3() {
-    // gobra[set]: assert set[int]{1, 2, 3} setminus set[int]{1} setminus set[int]{2} == set[int]{3}
+    before return {
+        assert set[int]{1, 2, 3} - set[int]{1} - set[int]{2} == set[int]{3}
+    }
 }
 
 func example4() {
@@ -36,14 +40,18 @@ func example5() {
 
 func example6() {
     // gobra-note[ghost parameter]: s set[int]
-    // gobra[set]: assert s setminus s == set[int]{}
-    // gobra[set]: assert s setminus set[int]{} == s
+    before return {
+        assert forall s set[int] { s - s == set[int]{} }
+        assert forall s set[int] { s - set[int]{} == s }
+    }
 }
 
 func example7() {
     // gobra-note[ghost parameter]: s set[int]
     // gobra-note[ghost parameter]: t set[int]
     // gobra-note[ghost parameter]: u set[int]
-    // gobra[set]: assert s setminus (t union u) == (s setminus t) intersection (s setminus u)
-    // gobra[set]: assert s setminus (t intersection u) == (s setminus t) union (s setminus u)
+    before return {
+        assert forall s set[int] { forall t set[int] { forall u set[int] { s - (t + u) == (s - t) & (s - u) } } }
+        assert forall s set[int] { forall t set[int] { forall u set[int] { s - t & u == s - t + (s - u) } } }
+    }
 }

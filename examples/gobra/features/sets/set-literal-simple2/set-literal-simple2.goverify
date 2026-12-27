@@ -8,6 +8,7 @@ func test1() {
 }
 
 func test2() {
-    // gobra[set]: s := set[int] { FORTYTWO, FORTYTWO }
-    // gobra[set]: assert s == set[int]{42}
+    before return {
+        assert set[int]{FORTYTWO, FORTYTWO} == set[int]{42}
+    }
 }

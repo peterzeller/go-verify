@@ -11,5 +11,7 @@ func test2() {
 }
 
 func test3() {
-    // gobra[quantifier]: assert forall n int :: true
+    before return {
+        assert forall n int { true }
+    }
 }

@@ -20,16 +20,16 @@ def upTo(n integer) integer {
 func Sum(xs []int) int {
     borrows read(xs)
     ensures result == sum(seq(xs))
-    loop 1 { invariant total == sum(seq(xs)[:completed]) }
+    loop as done { invariant total == sum(seq(xs)[:done]) }
 }
 
 func Count(xs []int, v int) int {
     borrows read(xs)
     ensures 0 <= result && result <= len(xs)
     ensures integer(result) == count(seq(xs), func(x int) bool { return x == v })
-    loop 1 {
-        invariant 0 <= n && n <= completed
-        invariant integer(n) == count(seq(xs)[:completed], func(x int) bool { return x == v })
+    loop as done {
+        invariant 0 <= n && n <= done
+        invariant integer(n) == count(seq(xs)[:done], func(x int) bool { return x == v })
     }
 }
 
@@ -42,7 +42,7 @@ func CountBoth(xs, ys []int, v int) int {
 func Triangle(n int) int {
     requires 0 <= n && n <= 1000
     ensures integer(result) == upTo(integer(n))
-    loop 1 {
+    loop {
         invariant 0 <= i && i <= n
         invariant 0 <= total && integer(total) <= 1000 * integer(i)
         invariant integer(total) == upTo(integer(i))

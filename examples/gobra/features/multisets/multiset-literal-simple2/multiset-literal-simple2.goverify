@@ -8,6 +8,7 @@ func test1() {
 }
 
 func test2() {
-    // gobra[multiset]: m := mset[int] { FORTYTWO, FORTYTWO }
-    // gobra[multiset]: assert 42 # m == 2
+    before return {
+        assert multiset[int]{FORTYTWO, FORTYTWO}[42] == 2
+    }
 }

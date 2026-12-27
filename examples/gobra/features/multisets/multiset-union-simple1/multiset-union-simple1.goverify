@@ -22,23 +22,31 @@ func example4() {
     // gobra-note[ghost parameter]: m1 mset[int]
     // gobra-note[ghost parameter]: m2 mset[int]
     // gobra-note[ghost parameter]: m3 mset[int]
-    // gobra[multiset]: assert (m1 union m2) union m3 == m1 union (m2 union m3)
+    before return {
+        assert forall m1 multiset[int] { forall m2 multiset[int] { forall m3 multiset[int] { m1 + m2 + m3 == m1 + (m2 + m3) } } }
+    }
 }
 
 func example5() {
     // gobra-note[ghost parameter]: m1 mset[int]
     // gobra-note[ghost parameter]: m2 mset[int]
-    // gobra[multiset]: assert m1 union m2 == m2 union m1
-    // gobra[multiset]: assert m1 != mset[int]{} ==> m2 != mset[int]{} ==> m1 union m2 != mset[int]{}
+    before return {
+        assert forall m1 multiset[int] { forall m2 multiset[int] { m1 + m2 == m2 + m1 } }
+        assert forall m1 multiset[int] { forall m2 multiset[int] { m1 != multiset[int]{} implies m2 != multiset[int]{} implies m1 + m2 != multiset[int]{} } }
+    }
 }
 
 func example6() {
-    // gobra[multiset]: assert mset[int]{1, 2} union mset[int]{3} == mset[int]{1, 2, 3}
-    // gobra[multiset]: assert mset[int]{1, 2} union mset[int]{2, 3} == mset[int]{1, 2, 2, 3}
+    before return {
+        assert multiset[int]{1, 2} + multiset[int]{3} == multiset[int]{1, 2, 3}
+        assert multiset[int]{1, 2} + multiset[int]{2, 3} == multiset[int]{1, 2, 2, 3}
+    }
 }
 
 func example7() {
     // gobra-note[ghost parameter]: m mset[int]
-    // gobra[multiset]: assert m == m union mset[int]{}
-    // gobra[multiset]: assert m union m == m ==> m == mset[int]{}
+    before return {
+        assert forall m multiset[int] { m == m + multiset[int]{} }
+        assert forall m multiset[int] { m + m == m implies m == multiset[int]{} }
+    }
 }

@@ -20,7 +20,7 @@ func (l1 *ListEntry) append(l2 *ListEntry) {
 func (l1 *ListEntry) appendSubroutine(tmp *ListEntry) (newTmp *ListEntry, newIndex int) {
     ensures 0 <= newIndex
     ensures newTmp.next == nil
-    loop 1 {
+    loop {
         invariant 0 <= index
         decreases 0 // The Gobra test states no usable measure.
     }

@@ -43,7 +43,7 @@ Each port names its original in the first line. The code is as close to the orig
 | `requires`, `ensures`, `preserves`, `invariant` | The same clause in the `.goverify` file |
 | `acc(x)` in `requires` and `ensures`, and fractions of it | `borrows write(x)` or `borrows read(x)` |
 | `ensures acc(r)` for a returned pointer `r` | `ensures write(r)` and `ensures r != nil` |
-| `assert E` | A call `assert(E)`, whose contract requires its argument. If Go cannot evaluate `E`, a call of an empty function `assertN` that requires `E` |
+| `assert E` | A call `assert(E)`, whose contract requires its argument. If Go cannot evaluate `E`, [`assert E`](../../docs/goverify.md#asserts) in the contract, or a call of an empty function `assertN` that requires `E`. For a ghost parameter `x` that `E` uses, the claim is `forall x T { E }`. |
 | Ghost code over ordinary Go types | Ordinary Go code |
 | `pure` functions | Go functions. Their result is also stated through a `def` with the suffix `_`, or directly |
 | Nonrecursive predicates | Expanded in place |

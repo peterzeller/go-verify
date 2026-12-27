@@ -1,6 +1,7 @@
 package property
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"go/constant"
@@ -249,6 +250,7 @@ func (g *Generator) bias(c Case, x, y ir.Value, op token.Token, n int) {
 	for i := range int(size) {
 		xs = append(xs, g.value(sl.Elem(), n+i))
 	}
+	order(xs, n)
 	obj[key] = xs
 }
 
@@ -260,6 +262,27 @@ func (g *Generator) enter(elem types.Type) (func(), bool) {
 	}
 	g.open[elem]++
 	return func() { g.open[elem]-- }, true
+}
+
+// order sorts some of the integer slices. A random slice is rarely sorted,
+// but many contracts ask for it.
+func order(xs []any, n int) {
+	if n <= 10 || n%4 != 1 {
+		return
+	}
+	slices.SortStableFunc(xs, func(x, y any) int {
+		if a, ok := x.(int64); ok {
+			if b, ok := y.(int64); ok {
+				return cmp.Compare(a, b)
+			}
+		}
+		if a, ok := x.(uint64); ok {
+			if b, ok := y.(uint64); ok {
+				return cmp.Compare(a, b)
+			}
+		}
+		return 0
+	})
 }
 
 func (g *Generator) value(t types.Type, n int) any {
@@ -319,6 +342,7 @@ func (g *Generator) value(t types.Type, n int) any {
 			}
 			xs = append(xs, g.value(u.Elem(), j))
 		}
+		order(xs, n)
 		if offset != 0 {
 			return map[string]any{"backing": xs, "offset": offset, "len": size, "cap": size + extra}
 		}

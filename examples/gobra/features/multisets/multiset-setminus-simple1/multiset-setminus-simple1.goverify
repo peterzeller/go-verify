@@ -19,15 +19,19 @@ func example3() {
 }
 
 func example4() {
-    // gobra[multiset]: assert mset[bool]{} setminus mset[bool]{} == mset[bool]{}
-    // gobra[multiset]: assert mset[int]{1, 2} setminus mset[int]{1} == mset[int]{2}
-    // gobra[multiset]: assert mset[int]{1, 2, 2} setminus mset[int]{1} == mset[int]{2, 2}
-    // gobra[multiset]: assert mset[int]{1, 2} setminus mset[int]{2, 3} == mset[int]{1}
-    // gobra[multiset]: assert mset[int]{1, 2} setminus mset[int]{3, 4} == mset[int]{1, 2}
+    before return {
+        assert multiset[bool]{} - multiset[bool]{} == multiset[bool]{}
+        assert multiset[int]{1, 2} - multiset[int]{1} == multiset[int]{2}
+        assert multiset[int]{1, 2, 2} - multiset[int]{1} == multiset[int]{2, 2}
+        assert multiset[int]{1, 2} - multiset[int]{2, 3} == multiset[int]{1}
+        assert multiset[int]{1, 2} - multiset[int]{3, 4} == multiset[int]{1, 2}
+    }
 }
 
 func example5() {
-    // gobra[multiset]: assert mset[int]{1, 2, 3} setminus mset[int]{1} setminus mset[int]{2} == mset[int]{3}
+    before return {
+        assert multiset[int]{1, 2, 3} - multiset[int]{1} - multiset[int]{2} == multiset[int]{3}
+    }
 }
 
 func example6() {
@@ -39,6 +43,8 @@ func example6() {
 
 func example7() {
     // gobra-note[ghost parameter]: m mset[int]
-    // gobra[multiset]: assert m setminus m == mset[int]{}
-    // gobra[multiset]: assert m setminus mset[int]{} == m
+    before return {
+        assert forall m multiset[int] { m - m == multiset[int]{} }
+        assert forall m multiset[int] { m - multiset[int]{} == m }
+    }
 }

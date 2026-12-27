@@ -174,7 +174,7 @@ func Min(xs []int) int spec safety {
 	s := load(dir, "")
 	safe := s.translate("Min@safety")
 	full := s.translate("Min@functional")
-	if len(safe.binding.d.loops[0].invariants) != 1 || len(full.binding.d.loops[0].invariants) != 2 {
+	if len(safe.binding.d.annotations[0].invariants) != 1 || len(full.binding.d.annotations[0].invariants) != 2 {
 		t.Fatal("loop invariants crossed spec boundaries")
 	}
 	containsAll(t, strings.Join(safe.sites, "\n"), "- i + 1")

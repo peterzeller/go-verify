@@ -5,7 +5,6 @@ import (
 	"go/types"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/peterzeller/go-verify/internal/guard"
@@ -185,7 +184,7 @@ func (p *parser) quantifier(head lexeme) *expr {
 	var names []lexeme
 	for {
 		n := p.name()
-		if n.text == "result" || n.text == "completed" {
+		if n.text == "result" {
 			fail(invalid, n.pos, "reserved binder %s", n.text)
 		}
 		names = append(names, n)
@@ -437,14 +436,6 @@ type param struct {
 	name string
 }
 
-type loopSpec struct {
-	selector   loopSelector
-	pos        token.Position
-	invariants []*expr
-	measure    *expr
-	clauses    []string // source spelling for diagnostics
-}
-
 // A clauseList holds the formulas of one kind with their source spelling.
 type clauseList struct {
 	keyword string
@@ -468,7 +459,8 @@ type declaration struct {
 	results                    []param
 	assumes                    map[string]token.Position
 	unreachable                map[string]token.Position
-	loops                      []*loopSpec
+	annotations                []*annotation // the loop, before and after blocks
+	asserts                    int           // in all of them
 }
 
 // clauses lists the formulas of a contract in the order of their meaning.
@@ -596,7 +588,7 @@ func parseContracts(path string, data []byte) *specFile {
 			p.contract(d, data)
 		}
 		if external {
-			if d.spec != "" || len(d.uses)+len(d.assumes)+len(d.unreachable)+len(d.loops) != 0 {
+			if d.spec != "" || len(d.uses)+len(d.assumes)+len(d.unreachable)+len(d.annotations) != 0 {
 				fail(invalid, d.name.pos, "external contracts allow only requires, ensures and borrows")
 			}
 			sf.imports.contracts = append(sf.imports.contracts, externalDecl{qualifier, len(recv) == 1, d})
@@ -656,7 +648,7 @@ func (p *parser) params(resultsOf *declaration) []param {
 		var last string
 		for {
 			n := p.name()
-			if names[n.text] || n.text == "result" || n.text == "completed" {
+			if names[n.text] || n.text == "result" {
 				fail(invalid, n.pos, "reserved or duplicate %s %s", role, n.text)
 			}
 			names[n.text] = true
@@ -754,8 +746,8 @@ func (p *parser) contract(d *declaration, data []byte) {
 				fail(invalid, a.pos, "duplicate assumption")
 			}
 			assumptions[a.text] = a.pos
-		case "loop":
-			d.loops = append(d.loops, p.loop(t.pos, data))
+		case "loop", "before", "after":
+			d.annotations = append(d.annotations, p.annotation(d, t, data))
 		default:
 			fail(invalid, t.pos, "unknown clause %s", t.text)
 		}
@@ -768,46 +760,6 @@ func (p *parser) contract(d *declaration, data []byte) {
 			fail(invalid, spec.pos, "uses conflicts with unreachable for %s", helper)
 		}
 	}
-}
-
-func (p *parser) loop(pos token.Position, data []byte) *loopSpec {
-	sel := p.pop()
-	l := &loopSpec{pos: pos}
-	switch sel.text {
-	case "named":
-		l.selector.label = p.name().text
-	case "var":
-		l.selector.variable = p.name().text
-	default:
-		n, err := strconv.Atoi(sel.text)
-		if sel.tok != token.INT || err != nil || n < 1 {
-			fail(invalid, sel.pos, "expected a positive loop number, named NAME or var NAME")
-		}
-		l.selector.ordinal = n
-	}
-	p.want("{")
-	for !p.eat("}") {
-		if p.eat(";") {
-			continue
-		}
-		if p.eat("invariant") {
-			inv, text := p.clause(data)
-			l.invariants = append(l.invariants, inv)
-			l.clauses = append(l.clauses, "invariant "+inv.pos.String()+" "+text)
-			continue
-		}
-		if l.measure != nil {
-			fail(invalid, p.cur().pos, "duplicate measure")
-		}
-		p.want("decreases")
-		measure, text := p.clause(data)
-		l.measure = measure
-		l.clauses = append(l.clauses, "decreases "+measure.pos.String()+" "+text)
-	}
-	if len(l.invariants) == 0 {
-		fail(invalid, pos, "missing loop invariant")
-	}
-	return l
 }
 
 // The names that contracts give a meaning of their own.

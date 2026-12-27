@@ -84,7 +84,7 @@ func TestSelfVerification(t *testing.T) {
 		"/internal/property/worker.gvBool",
 	}
 	for _, node := range strings.Fields(`
-		Skip Reject Block Assign If Return Break Continue Loop
+		Skip Reject Block Assign If Check Return Break Continue Loop
 		Range Store Bind Call New Make Append`) {
 		required = append(required, "/internal/ir.("+node+").command")
 	}

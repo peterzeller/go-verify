@@ -10,7 +10,7 @@ func Min(xs []int) int {
     borrows read(xs)
     ensures isMin(xs, result)
 
-    loop 1 {
-        invariant isMin(xs[:max(1, completed)], m)
+    loop as done {
+        invariant isMin(xs[:max(1, done)], m)
     }
 }

@@ -6,9 +6,9 @@ func Find(xs []int, target int) (index int, found bool) {
     ensures found implies forall x in xs[:index] { x != target }
     ensures !found implies index == -1
     ensures !found implies forall x in xs { x != target }
-    loop 1 {
+    loop as done {
         invariant index == -1
-        invariant forall x in xs[:completed] { x != target }
+        invariant forall x in xs[:done] { x != target }
     }
 }
 
@@ -23,7 +23,7 @@ func FirstPositive(xs []int) (position int, ok bool) {
     ensures ok implies 0 <= position && position < len(xs) && xs[position] > 0
     ensures !ok implies position == len(xs)
     ensures forall x in xs[:position] { x <= 0 }
-    loop 1 {
+    loop {
         invariant 0 <= index && index <= len(xs)
         invariant !found
         invariant forall x in xs[:index] { x <= 0 }

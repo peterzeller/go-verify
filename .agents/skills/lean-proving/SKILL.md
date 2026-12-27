@@ -107,9 +107,10 @@ Without the language server, elaborate the scratch file with `lake env lean FILE
 | `Push2.pre1`, `Push2.reads`, `Push2.writes` | the second call to `Push`: its precondition and the permissions to lend |
 | `loop1.init2`, `loop1.inv2`, `loop1.bound`, `loop1.decreases` | invariant clauses on entry and after a step |
 | `loop1.init_apart`, `loop1.inv_share` | the permissions that hold in every iteration |
+| `assert2.holds`, `assert2.holds1`, `assert2.writes` | the second `assert` of the contract: its formula or clauses, and the permissions it names |
 | `if1_then.…`, `if1_else.…`, `append1_room.…`, `append1_grow.…` | a goal inside a branch |
 
-Hypotheses: `requires`, `reads` and `writes` for the permissions at entry, `back_pos` for a share that must be returned, `Push2` with `Push2_world`, `Push2_ens1`…, `Push2_frame`, `Push2_valid` and `Push2_preserved` for a call, `loop1_index`, `loop1_state`, `loop1_world`, `loop1_inv1`… and `loop1_continue` or `loop1_exit` for a loop, `if1` for a branch condition, `store1_world` with `store1_world_def` for a store. Numbers count commands of one kind in program order, so the names stay put while the code before a command keeps its shape. Use `case` with these names in a script:
+Hypotheses: `requires`, `reads` and `writes` for the permissions at entry, `back_pos` for a share that must be returned, `Push2` with `Push2_world`, `Push2_ens1`…, `Push2_frame`, `Push2_valid` and `Push2_preserved` for a call, `loop1_index`, `loop1_state`, `loop1_world`, `loop1_inv1`… and `loop1_continue` or `loop1_exit` for a loop, `if1` for a branch condition, `assert2` or `assert2_holds1`… for an assert, `store1_world` with `store1_world_def` for a store. Numbers count commands of one kind in program order, so the names stay put while the code before a command keeps its shape. Use `case` with these names in a script:
 
 ```lean
 theorem verified : TotalCorrect program := by

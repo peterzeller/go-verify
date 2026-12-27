@@ -30,20 +30,26 @@ func example4() {
     // gobra-note[ghost parameter]: m1 mset[int]
     // gobra-note[ghost parameter]: m2 mset[int]
     // gobra-note[ghost parameter]: m3 mset[int]
-    // gobra[multiset]: assert m1 subset m2 intersection m3 ==> m1 subset m2
-    // gobra[multiset]: assert m1 subset m2 intersection m3 ==> m1 subset m3
-    // gobra[multiset]: assert m1 subset m2 ==> m2 subset m1 ==> m1 == m2
-    // gobra[multiset]: assert m1 subset m2 ==> m1 subset m2 union m3
-    // gobra[multiset]: assert m1 subset m2 ==> m1 union m3 subset m2 union m3
+    before return {
+        assert forall m1 multiset[int] { forall m2 multiset[int] { forall m3 multiset[int] { m1 <= m2 & m3 implies m1 <= m2 } } }
+        assert forall m1 multiset[int] { forall m2 multiset[int] { forall m3 multiset[int] { m1 <= m2 & m3 implies m1 <= m3 } } }
+        assert forall m1 multiset[int] { forall m2 multiset[int] { m1 <= m2 implies m2 <= m1 implies m1 == m2 } }
+        assert forall m1 multiset[int] { forall m2 multiset[int] { forall m3 multiset[int] { m1 <= m2 implies m1 <= m2 + m3 } } }
+        assert forall m1 multiset[int] { forall m2 multiset[int] { forall m3 multiset[int] { m1 <= m2 implies m1 + m3 <= m2 + m3 } } }
+    }
 }
 
 func example6() {
-    // gobra[multiset]: assert mset[int]{2, 2} subset mset[int]{1, 2, 3, 2}
-    // gobra[multiset]: assert mset[int]{} subset mset[int]{2, 2}
+    before return {
+        assert multiset[int]{2, 2} <= multiset[int]{1, 2, 3, 2}
+        assert multiset[int]{} <= multiset[int]{2, 2}
+    }
 }
 
 func example7() {
     // gobra-note[ghost parameter]: m mset[int]
-    // gobra[multiset]: assert mset[int]{} subset m
-    // gobra[multiset]: assert m subset m
+    before return {
+        assert forall m multiset[int] { multiset[int]{} <= m }
+        assert forall m multiset[int] { m <= m }
+    }
 }

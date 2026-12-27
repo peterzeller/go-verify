@@ -156,6 +156,7 @@ def observeCase [Codec A] [Codec B] (p : Program A B) (written : Output â†’ A â†
   | .error (.growth layout need) => return {kind := "growth", output := [layout, need]}
   | .error .guard => return {kind := "panic"}
   | .error .rejected => return {kind := "unreachable"}
+  | .error (.assertion id) => return {kind := "assertion", output := [id]}
   | .error .fuel => return {kind := "fuel"}
   | .error .unsupported => return {kind := "unsupported"}
   | .ok r =>

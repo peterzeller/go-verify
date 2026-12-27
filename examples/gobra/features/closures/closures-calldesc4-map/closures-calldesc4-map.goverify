@@ -18,7 +18,7 @@ package mapVec
 // func mapVec(v []int, inv Inv, f func(int) int) {
 //     borrows write(v)
 //     requires inv != nil
-//     loop 1 {
+//     loop {
 //         invariant i >= 0
 //         invariant i <= len(v)
 //         decreases integer(len(v)) - i

@@ -7,7 +7,7 @@ A contract should say three things: what a function may touch, what must hold be
 1. **One expression language.** Formulas are boolean expressions. Every definition is a `def`.
 2. **One rule for state.** Memory is read as it is now, and `old(e)` is `e` on entry.
 3. **Permissions are part of formulas.** `read(p)` and `write(p)` can appear in any contract clause, and `&&` adds them up.
-4. **One way to annotate a body.** `at` attaches facts to a place in the code.
+4. **One way to annotate a body.** `loop`, `before` and `after` attach facts to a place in the code.
 
 Here is the parser's `pop` in both languages, without its `spec` name and `uses` line.
 
@@ -127,7 +127,7 @@ Precisely, the operands of nested `+ - * / %` and comparisons form one arithmeti
 
 Memory reads are `*p`, `p.f`, `xs[i]`, `m[k]`, the contents functions, and any `def` that uses them. A name by itself reads no memory.
 
-- In `requires`, "now" is entry. In `ensures` it is exit. In `at`, it is that place in the code.
+- In `requires`, "now" is entry. In `ensures` it is exit. In `loop`, `before` and `after`, it is that place in the code.
 - In `requires` and `ensures`, a parameter is the argument that was passed, even if the body assigns to it.
 - Inside `old`, parameters have the values that were passed, and other names keep theirs. So `old(xs[i])` works for a loop variable or bound variable `i`.
 
@@ -315,7 +315,7 @@ Permissions can stand under `&&`, on the right of `implies`, in an `if` branch o
 
 ## Annotating a body
 
-Go files stay free of annotations. `at` names a place and attaches facts:
+Go files stay free of annotations. `loop` states the contract of a loop, and `before` and `after` attach facts to a statement:
 
 ```text
 func FirstPositive(xs []int) (position int, ok bool) {
@@ -323,7 +323,7 @@ func FirstPositive(xs []int) (position int, ok bool) {
     ensures ok implies position in 0..len(xs) && xs[position] > 0
     ensures !ok implies position == len(xs)
     ensures forall x in xs[:position] { x <= 0 }
-    at loop {
+    loop {
         invariant index in 0..len(xs)+1 && !found
         invariant forall x in xs[:index] { x <= 0 }
         decreases len(xs) - index
@@ -333,12 +333,16 @@ func FirstPositive(xs []int) (position int, ok bool) {
 
 | Place | Where it is |
 | --- | --- |
-| `loop N` | the head of the loop, before its test |
-| `if N`, `switch N` | after the statement, where its branches meet |
-| `call f N` | just before the call |
-| `label L` | the labelled statement |
+| `loop N` ✔ | the head of the loop, before its test |
+| `before if N`, `after if N` ✔, also `switch N` | around the statement. After it, its branches have met. |
+| `before call f N`, `after call f N` ✔ | just before the call, and after the statement that contains it |
+| `before loop N`, `after loop N` ✔ | around the loop |
+| `before return N` ✔ | just before the statement. The end of a function without results counts as the last one. |
+| `before label L` | the labelled statement |
 
-`N` counts in source order and can be left out if there is only one. `at loop 2 as k` also names the number of finished iterations, which replaces `completed`.
+✔ These exist now. An earlier version of this plan wrote `at` for all places, which didn't say on which side of an `if` or a call the fact is checked. `return` was added to the plan, because many functions have no other place, and Go rejects a label that nothing uses. `switch` and `label` have to wait until go-verify supports these Go statements.
+
+`N` counts in source order and can be left out if there is only one. `loop 2 as k` also names the number of finished iterations, which replaces `completed`.
 
 | Statement | Meaning |
 | --- | --- |
@@ -346,7 +350,9 @@ func FirstPositive(xs []int) (position int, ok bool) {
 | `invariant A` | Prove `A` on every path that arrives here. **Afterwards only `A` is known** about the variables and memory that those paths changed. |
 | `decreases e` | At a loop, `e` is never negative and gets smaller. |
 
-A loop needs an `invariant`. At an `if` it is optional and useful when the two branches are complicated but what matters afterwards is simple.
+✔ `assert` works in `before` and `after`, and `invariant` in `loop`. An `invariant` in `after if` is still to do. It needs a rule that forgets what the branches changed.
+
+A loop needs an `invariant`. After an `if` it is optional and useful when the two branches are complicated but what matters afterwards is simple.
 
 ## Calls and trust
 
@@ -373,11 +379,12 @@ extern     = "extern" ( func | "type" name "{" { field } "}" )
 clause     = ( "requires" | "ensures" | "borrows" ) expr
            | decreases
            | "uses" name { "." name }
-           | "at" place "{" { fact } "}"
-place      = ( "loop" | "if" | "switch" ) [ number ] [ "as" name ]
+           | "loop" [ number ] [ "as" name ] "{" { "invariant" expr | decreases } "}"
+           | ( "before" | "after" ) place "{" { fact } "}"
+place      = ( "loop" | "if" | "switch" | "return" ) [ number ]
            | "call" name [ number ]
            | "label" name
-fact       = ( "invariant" | "assert" ) expr | decreases
+fact       = ( "invariant" | "assert" ) expr
 decreases  = "decreases" expr
 
 body       = { "if" expr "{" body "}" } "return" expr
@@ -388,7 +395,7 @@ expr       = Go expression
            | ( "forall" | "exists" ) names ( "in" expr | type ) "{" expr "}"
 ```
 
-`as` is only for loops. `old`, `integer`, `read`, `write`, `seq`, `set`, `multiset` and `dict` look like calls and need no grammar of their own. Go's `min` and `max` work as usual.
+`old`, `integer`, `read`, `write`, `seq`, `set`, `multiset` and `dict` look like calls and need no grammar of their own. Go's `min` and `max` work as usual.
 
 **Removed:** `pred`, `pure`, `opaque`, type invariants, `returns`, `assumes`, `unreachable`, the loop selectors `var` and `named`, `indices`, `has`, `completed`, `mathInt`, `sameSlot`, `sameBits` and `isError`.
 
@@ -452,7 +459,7 @@ Recursive structures came in stage 5. An [earlier prototype](https://github.com/
 
 **Code after an `if` appears once.** Today it is copied into both branches. Eight `if`s in a row give 255 branches, and proof time grew from 5 s with four to 23 s with six. Stage 1 solved the first half with `Cmd.join`, a definition that names the shared code, so the trusted core didn't change. The program for eight `if`s shrank from 304 KB to 13 KB, and the proof with six took 13 s instead of 23 s.
 
-The proof still visits every path, so its time doubles with each `if`. An `invariant` at an `if` (stage 4) will let it continue once with what both branches established. The sequencing command `Cmd.seq` makes this possible. Assignments without other effects could be merged into a conditional value automatically. In an experiment that took 3 s for six `if`s, but the closing tactics don't handle the resulting goals yet.
+The proof still visits every path, so its time doubles with each `if`. An `invariant` after an `if` (stage 4) will let it continue once with what both branches established. The sequencing command `Cmd.seq` makes this possible. Assignments without other effects could be merged into a conditional value automatically. In an experiment that took 3 s for six `if`s, but the closing tactics don't handle the resulting goals yet.
 
 **One solver, extended by lemmas.** Today's 59 tactics mostly match particular goal shapes, and they miss simple goals. For a function that returns `l.p`, they don't prove `result == l.p`, while Lean's `grind` does once it is given three definitions. The proposal:
 
@@ -473,7 +480,7 @@ Each stage is one pull request that changes the language and converts every cont
 | **1** ✓ | Small repairs | `implies` to the right, `integer`, shared code after an `if` | Done |
 | **2** ✓ | One expression language | `def`, quantifiers, `in`, `..`, contents types with their operators, the rule for state | Done |
 | **3** ✓ | Counted permissions | `read` and `write` in formulas, the new core with [local variables](#local-variables) and sequencing | Done |
-| **4** | Bodies and trust | `at`, `requires false`, automatic `CONDITIONAL` | Low |
+| **4** | Bodies and trust | `before`, `after` and `assert` ✓, `invariant` after an `if`, `requires false`, automatic `CONDITIONAL` | Low |
 | **5** ✓ | Recursion | Recursive functions and definitions, and data structures that own their memory | Done, except for structures with a part missing and those that branch through a slice or map |
 
 The new solver setup starts in stage 1 and grows with each stage.

@@ -41,12 +41,14 @@ func example8() {
 }
 
 func example9() {
-    // gobra[sequence]: assert seq[int]{2, 3} == seq[int]{1 + 1, 1 + 1 + 1}
+    before return {
+        assert seq[int]{2, 3} == seq[int]{1 + 1, 1 + 1 + 1}
+    }
 }
 
 func example10() {
-    // gobra[sequence]: xs := seq[int] { 1 }
-    // gobra[sequence]: ys := seq[int] { 2 }
-    // gobra[sequence]: assert xs[0] != ys[0]
-    // gobra[sequence]: assert xs != ys
+    before return {
+        assert seq[int]{1}[0] != seq[int]{2}[0]
+        assert seq[int]{1} != seq[int]{2}
+    }
 }

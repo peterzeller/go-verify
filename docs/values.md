@@ -174,7 +174,7 @@ func Push(xs []int, x int) []int {
 A loop that uses such a buffer states its permission in the invariant, as in [Collect](../examples/ownership/ownership.goverify):
 
 ```text
-invariant write(b.Items[:cap(b.Items)]) && len(b.Items) == completed
+invariant write(b.Items[:cap(b.Items)]) && len(b.Items) == done
 ```
 
 The permissions of `borrows` clauses are invariants of every loop already, so they need no line of their own.
@@ -207,7 +207,7 @@ func Push(xs []int, x int) []int {
 | `len(xs) < cap(xs)` | Write the slot at `offset + len(xs)` and preserve the other slots | Same backing, offset and capacity |
 | `len(xs) == cap(xs)`, including nil | Leave every slot unchanged | Fresh storage with the visible prefix followed by `x`, offset zero and capacity at least the new length |
 
-The proof must work for any modeled growth policy. Avoid relying on doubling or an exact capacity after reallocation. The [worked examples](../examples/allocation/buffer.go) also show how to update a local buffer with `buf[i] = x` and `buf = append(buf, x)`. In [Collect](../examples/allocation/buffer.goverify) the invariant ties the buffer length to `completed` and each written position to the same input position. The buffer starts with no spare capacity, so preservation has to cover both reuse and repeated reallocation. The range rule proves termination.
+The proof must work for any modeled growth policy. Avoid relying on doubling or an exact capacity after reallocation. The [worked examples](../examples/allocation/buffer.go) also show how to update a local buffer with `buf[i] = x` and `buf = append(buf, x)`. In [Collect](../examples/allocation/buffer.goverify) the invariant ties the buffer length to `done` and each written position to the same input position. The buffer starts with no spare capacity, so preservation has to cover both reuse and repeated reallocation. The range rule proves termination.
 
 - `make` and a single-element `append` can stand wherever an expression can, except in the right operand of `&&` or `||` and in loop conditions.
 - Elements can have any supported type of nonzero size. Zero-sized elements, slice literals, and appending several elements at once are unsupported.

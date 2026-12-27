@@ -9,6 +9,7 @@ namespace GV.Concrete
 inductive Fault where
   | guard
   | rejected
+  | assertion (id : Nat)
   | unsupported
   | fuel
   | growth (layout need : Nat)
@@ -96,6 +97,15 @@ def run (fuel turn : Nat) (prev : Option Int) (w : World) (s : σ) (c : Cmd σ R
     | .reject => .error .rejected
     | .skip => .ok ⟨w, s, .next, none, fuel, fun _ => .skip⟩
     | .brk => .ok ⟨w, s, .brk, none, fuel, fun _ => .brk⟩
+    | .check id e none => match compute (e w s) with
+      | .error .guard => .error (.assertion id)
+      | .error fault => .error fault
+      | .ok v =>
+        if h : v.val = true then
+          .ok ⟨w, s, .next, none, fuel, fun _ => .check ⟨v.ok, v.agrees.trans h⟩ nofun⟩
+        else .error (.assertion id)
+    -- Shares are obligations of the original program.
+    | .check _ _ (some _) => .error .unsupported
     | .cont => .ok ⟨w, s, .cont, none, fuel, fun _ => .cont⟩
     | .ret e => do
       let v ← compute (e w s)

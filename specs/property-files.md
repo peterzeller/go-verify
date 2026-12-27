@@ -54,6 +54,8 @@ The proposed name `completed` counts iterations that have finished. The verifier
 
 ## Loop selectors
 
+**Replaced:** `loop N` counts loops in source order and is the only selector now. The [language reference](../docs/goverify.md#facts-inside-a-body) has the current form. The rest of this section is the earlier design.
+
 Confirmed — users can identify a loop by its position in source order, by an optional name in a Go comment, or by a loop variable. These choices identify the same kind of contract block. Only the comment option requires editing Go source.
 
 Proposed syntax for the indexed `Min` example:

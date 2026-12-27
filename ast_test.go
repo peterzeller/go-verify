@@ -170,7 +170,7 @@ func TestTypedIndexedLoopWithMapHelper(t *testing.T) {
  }
  func fill(m map[uint16]bool, n uint16) {
     borrows write(m) requires m != nil
-    loop var i { invariant i <= n decreases integer(n) - i }
+    loop 1 { invariant i <= n decreases integer(n) - i }
  }`)
 	p := load(path, "").translate("fill").program
 	loop := p.Body.(ir.Block).List[0].(ir.Block).List[1].(ir.Loop)
@@ -186,7 +186,7 @@ func TestTypedIndexedLoopWithMapHelper(t *testing.T) {
 func TestOldInInvariant(t *testing.T) {
 	path := fixture(t, "values")
 	file := filepath.Join(path, "example.goverify")
-	edit(t, file, "invariant forall j", "invariant old(completed) == completed invariant forall j")
+	edit(t, file, "invariant forall j", "invariant old(done) == done invariant forall j")
 	expect(t, invalid, "old has no effect", func() { load(path, "").translate("MoveAll") })
 }
 

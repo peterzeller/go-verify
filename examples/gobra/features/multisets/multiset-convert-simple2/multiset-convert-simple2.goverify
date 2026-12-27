@@ -4,46 +4,59 @@ package pkg
 
 func example1(x int) {
     // gobra-note[ghost parameter]: xs seq[int]
-    // gobra[multiset]: m := mset(xs)
-    // gobra[sequence]: assert x # xs == x # m
-    // gobra[sequence]: assert 0 < x # xs ==> x elem m
-    // gobra[multiset]: assert x elem m ==> 0 < x # xs
+    before return {
+        assert forall xs seq[int] { multiset(xs)[x] == multiset(xs)[x] }
+        assert forall xs seq[int] { 0 < multiset(xs)[x] implies x in multiset(xs) }
+        assert forall xs seq[int] { x in multiset(xs) implies 0 < multiset(xs)[x] }
+    }
 }
 
 func example2() {
     // gobra-note[ghost parameter]: xs seq[int]
     // gobra-note[ghost parameter]: ys seq[int]
-    // gobra[multiset]: assert mset(xs ++ ys) == mset(xs) union mset(ys)
+    before return {
+        assert forall xs seq[int] { forall ys seq[int] { multiset(xs + ys) == multiset(xs) + multiset(ys) } }
+    }
 }
 
 func example3() {
     // gobra-note[ghost parameter]: xs seq[int]
-    // gobra[multiset]: assert mset(mset(xs)) == mset(xs)
-    // gobra[multiset]: assert len(mset(xs)) == len(xs)
+    before return {
+        assert forall xs seq[int] { multiset(multiset(xs)) == multiset(xs) }
+        assert forall xs seq[int] { len(multiset(xs)) == len(xs) }
+    }
 }
 
 func example4() {
-    // gobra[multiset]: assert mset(seq[int] {}) == mset[int]{}
-    // gobra[multiset]: assert mset(seq[int] { 42}) == mset[int]{42}
-    // gobra[multiset]: assert mset(seq[int] { 1, 2, 2, 3}) == mset[int]{3, 2, 2, 1}
+    before return {
+        assert multiset(seq[int]{}) == multiset[int]{}
+        assert multiset(seq[int]{42}) == multiset[int]{42}
+        assert multiset(seq[int]{1, 2, 2, 3}) == multiset[int]{3, 2, 2, 1}
+    }
 }
 
 func example5(x int) {
     // gobra-note[ghost parameter]: xs seq[int]
-    // gobra[sequence]: assert x elem xs ==> x elem mset(xs)
-    // gobra[multiset]: assert x elem mset(xs) ==> x elem xs
+    before return {
+        assert forall xs seq[int] { x in xs implies x in multiset(xs) }
+        assert forall xs seq[int] { x in multiset(xs) implies x in xs }
+    }
 }
 
 func example6() {
-    // gobra[multiset]: assert mset(seq[int] { 1, 2}) intersection mset(seq[int] { 2, 3}) == mset[int]{2}
-    // gobra[multiset]: assert mset(seq[int] { 1, 2}) setminus mset(seq[int] { 2, 3}) == mset[int]{1}
+    before return {
+        assert multiset(seq[int]{1, 2}) & multiset(seq[int]{2, 3}) == multiset[int]{2}
+        assert multiset(seq[int]{1, 2}) - multiset(seq[int]{2, 3}) == multiset[int]{1}
+    }
 }
 
 func example7() {
     // gobra-note[ghost parameter]: xs seq[int]
     // gobra-note[ghost parameter]: ys seq[int]
-    // gobra[multiset]: assert mset(xs) subset mset(xs ++ ys)
-    // gobra[multiset]: assert mset(xs) intersection mset(xs ++ ys) == mset(xs)
+    before return {
+        assert forall xs seq[int] { forall ys seq[int] { multiset(xs) <= multiset(xs + ys) } }
+        assert forall xs seq[int] { forall ys seq[int] { multiset(xs) & multiset(xs + ys) == multiset(xs) } }
+    }
 }
 
 func example8(n int, i int) {

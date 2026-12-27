@@ -119,7 +119,7 @@ Generate both sides of the call before checking the [proofs](../examples/methods
 ./go-verify test --func Cursor.Take --case '{"c":{"Tokens":[3,5],"Pos":{"At":1}}}' examples/methods
 ```
 
-[Cursor.Count](../examples/methods/proofs/Cursor.Count.lean) ranges over `c.Tokens`. The invariant `0 <= n && n <= completed` proves that the count stays within the slice length and the increment cannot overflow. The range rule proves termination.
+[Cursor.Count](../examples/methods/proofs/Cursor.Count.lean) ranges over `c.Tokens`. The invariant `0 <= n && n <= done` proves that the count stays within the slice length and the increment cannot overflow. The range rule proves termination.
 
 [Table.Current and Bookmark.Current](../examples/methods/example.goverify) use the same method name on other types. They show how to read a nested map and guard a nullable pointer. A borrow of a nested resource is conditional on its containing pointers being present. It supplies no permission to dereference those pointers.
 

@@ -112,24 +112,6 @@ func TestHostConstants(t *testing.T) {
 	}
 }
 
-func TestSelectors(t *testing.T) {
-	path := fixture(t, "indexed")
-	gofile := filepath.Join(path, "example.go")
-	spec := filepath.Join(path, "example.goverify")
-	edit(t, gofile, "for i :=", "// goverify:loop scan\n for i :=")
-	m := load(path, "").translate("Min").module()
-	edit(t, spec, "loop 1", "loop named scan")
-	if load(path, "").translate("Min").module() != m {
-		t.Fatal("comment did not identify original loop")
-	}
-	edit(t, spec, "loop named scan", "loop var i")
-	if load(path, "").translate("Min").module() != m {
-		t.Fatal("variable did not identify original loop")
-	}
-	edit(t, gofile, "return m", "for i:=0;i<len(xs);i++{};return m")
-	expect(t, invalid, "matched 2 loops", func() { load(path, "").translate("Min") })
-}
-
 func TestDiscoveryAndRegeneration(t *testing.T) {
 	path := fixture(t, "first")
 	src := filepath.Join(path, "example.go")
@@ -223,10 +205,10 @@ func TestNestedSelectorAndIdentity(t *testing.T) {
 	gofile := filepath.Join(path, "example.go")
 	spec := filepath.Join(path, "example.goverify")
 	edit(t, gofile, "if xs[i] < m", "for j := 0; j < i; j++ {}\n if xs[i] < m")
-	edit(t, spec, "loop 1 {", "loop 2 { invariant 0 <= j decreases integer(i) - j }\n loop 1 {")
+	edit(t, spec, "loop {", "loop 2 { invariant 0 <= j decreases integer(i) - j }\n loop 1 {")
 	load(path, "").translate("Min")
-	edit(t, spec, "loop 2", "loop var i")
-	expect(t, invalid, "duplicate binding", func() { load(path, "").translate("Min") })
+	edit(t, spec, "loop 2", "loop 1")
+	expect(t, invalid, "names the same place", func() { load(path, "").translate("Min") })
 }
 
 func TestEditedGeneratedModule(t *testing.T) {

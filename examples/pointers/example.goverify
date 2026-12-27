@@ -45,7 +45,7 @@ func Both() int {
 func Count(n int) int {
     requires n >= 0
     ensures result == n
-    loop 1 {
+    loop {
         invariant 0 <= i && i <= n
         invariant write(&total) && total == i
         decreases n - i

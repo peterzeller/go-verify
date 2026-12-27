@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/peterzeller/go-verify/internal/guard"
+	"github.com/peterzeller/go-verify/internal/ir"
 	"github.com/peterzeller/go-verify/internal/lean"
 	"github.com/peterzeller/go-verify/internal/property"
 )
@@ -41,7 +42,8 @@ func compileRunner(dir string) {
 
 // Project tests are sequential. Each starts a fresh process for Main.lean
 // after closing the previous worker, sharing only the compiled evaluator.
-func (v *invocation) startModel(name string) *property.Process {
+// It also reports whether the model leaves out an assert.
+func (v *invocation) startModel(name string) (*property.Process, bool) {
 	s := v.selected()
 	a := s.translate(name)
 	links := s.linkHelpers(a, map[string]bool{})
@@ -51,7 +53,14 @@ func (v *invocation) startModel(name string) *property.Process {
 		v.runnerDir = dir
 		compileRunner(dir)
 	}
-	return startRunner(a, links, v.runnerDir)
+	return startRunner(a, links, v.runnerDir), skipsAsserts(a.program, links)
+}
+
+// skipsAsserts reports whether a program has an assert that can't be evaluated.
+func skipsAsserts(p *ir.Program, links lean.Links) bool {
+	guard.Depth()
+	return slices.ContainsFunc(guard.Ptr(p).Asserts, func(x ir.Value) bool { return !ir.Executable(x) }) ||
+		slices.ContainsFunc(links, func(l lean.Linked) bool { return skipsAsserts(l.Program, l.Helpers) })
 }
 
 func (s *source) linkHelpers(a artifact, path map[string]bool) lean.Links {
@@ -237,6 +246,9 @@ func (t *testRun) compare(o *observation) {
 		must(err)
 		if m.Kind != "growth" {
 			compareObservation(o, m)
+			if t.partial && o.incomplete == "" {
+				o.incomplete = "non-executable assert"
+			}
 			return
 		}
 		if len(m.Output) != 2 {
@@ -258,6 +270,13 @@ func compareObservation(o *observation, m modelReply) {
 	case "unreachable":
 		o.modelKind = "unreachable"
 		o.model = "COUNTEREXAMPLE reached a call marked unreachable (Lean trace)"
+		return
+	case "assertion":
+		if len(m.Output) != 1 {
+			fail(failure, token.Position{}, "invalid assertion report from Lean")
+		}
+		o.modelKind, o.assertion = "assertion", m.Output[0]
+		o.model = "COUNTEREXAMPLE reached a false assert (Lean trace)"
 		return
 	case "unsupported":
 		o.incomplete = "Lean execution reached an unsupported operation"

@@ -31,7 +31,7 @@ func Alloc() (m SLock) {
 
 func (m SLock) Lock() {
     assumes CompareAndSwapInt32
-    loop 1 {
+    loop {
         invariant true
         decreases 0 // The Gobra test states no usable measure.
     }

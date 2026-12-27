@@ -4,27 +4,34 @@ package pkg
 
 func example1() {
     // gobra-note[ghost parameter]: m mset[int]
-    // gobra[multiset]: n := mset(m)
-    // gobra[multiset]: assert n == m
+    before return {
+        assert forall m multiset[int] { multiset(m) == m }
+    }
 }
 
 func example2() {
     // gobra-note[ghost parameter]: m1 mset[int]
     // gobra-note[ghost parameter]: m2 mset[int]
-    // gobra[multiset]: assert mset(m1 union m2) == mset(m1) union mset(m2)
-    // gobra[multiset]: assert mset(m1 intersection m2) == mset(m1) intersection mset(m2)
-    // gobra[multiset]: assert mset(m1 setminus m2) == mset(m1) setminus mset(m2)
+    before return {
+        assert forall m1 multiset[int] { forall m2 multiset[int] { multiset(m1 + m2) == multiset(m1) + multiset(m2) } }
+        assert forall m1 multiset[int] { forall m2 multiset[int] { multiset(m1 & m2) == multiset(m1) & multiset(m2) } }
+        assert forall m1 multiset[int] { forall m2 multiset[int] { multiset(m1 - m2) == multiset(m1) - multiset(m2) } }
+    }
 }
 
 func example3() {
-    // gobra[multiset]: assert mset(mset[bool] { true, false, true}) == mset[bool]{true, false, true}
-    // gobra[multiset]: assert mset(mset[bool] {}) == mset[bool]{}
-    // gobra[multiset]: assert mset(mset[mset[int]] { mset[int] { 42}}) == mset[mset[int]]{mset[int]{42}}
+    before return {
+        assert multiset(multiset[bool]{true, false, true}) == multiset[bool]{true, false, true}
+        assert multiset(multiset[bool]{}) == multiset[bool]{}
+        assert multiset(multiset[multiset[int]]{multiset[int]{42}}) == multiset[multiset[int]]{multiset[int]{42}}
+    }
 }
 
 func example4(x int) {
     // gobra-note[ghost parameter]: m mset[int]
-    // gobra[multiset]: assert x elem mset(m) == x elem m
+    before return {
+        assert forall m multiset[int] { (x in multiset(m)) == (x in m) }
+    }
 }
 
 func example5() {
