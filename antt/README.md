@@ -29,13 +29,14 @@ documentation expects it to be consistent but doesn't prove that. No proof needs
 | `src/GV/Vc.antt`, `Sound.antt` | verification conditions and the soundness theorem `total`, with loops, calls and termination |
 | `src/GV/Solve.antt` | the solvers, as rulesets for antt's tactics: `words` for `omega`, `heap` and `auto` for `grind` |
 | `src/GV/Facts.antt`, `Proof.antt` | lemmas and vocabulary, such as ownership that moves through a call |
+| `src/GV/Append.antt`, `Maps.antt`, `Recursion.antt` | lemmas about `append`, about maps and about recursive contract definitions |
 | `internal/antt` | the printer |
 
 Lemmas shared by proofs go to `proofs/Lemmas/NAME.antt` at the module root, used as `goverify.Lemmas.NAME`.
 
-80 of the 178 contracts in this repository translate, and their modules type-check. 14 have a proof. The rest needs maps, strings
-beyond comparison, floats, arrays, interfaces, errors, `append`, general slicing, recursion, definitions over all values or other
-arithmetic than `+` and `-`.
+139 of the 178 contracts in this repository translate, and their modules type-check. 44 have an antt proof. The rest needs
+aliased permissions, general slicing, string concatenation, contents of maps, recursive definitions over pointers, interfaces,
+errors, floats, bit operations or division of small integers.
 
 Trusted, beyond what the Lean backend trusts: antt, its native numbers (`"native-extensions": ["nat"]`) and, without
 `--no-cache`, its cache.
@@ -53,6 +54,10 @@ A proof should read as an argument. Facts have names and stated types, and the l
   generated module. antt caches each declaration, so an edit in one leaves the others alone.
 - **An `if` in a loop.** Prove what comes after it once, as a declaration of type `Loop1_rest`. Both paths use it.
 - **Equations.** Write `a ≡⟨ why ⟩ b ≡⟨ why ⟩ c ∎` where the steps matter.
+- **Append.** `Append.antt` says what holds after `append`, whether it wrote in place or moved: the old elements, the new one
+  and what stays unchanged.
+- **Recursive definitions.** `Gives e v` says that a contract expression has the value `v`. Prove the steps of a definition with
+  `gives`, `if_true` and `if_false`, and go to an equation with `equals`.
 - **Vocabulary.** `Proof.antt` has `value w p` for `*p`, `store w p x` for `*p = x`, and `unchanged`, `after_store` and
   `owns_new` for permissions. Loops have names in the generated module: `loop1_invariant`, `loop1_test`, `loop1_measure`.
 

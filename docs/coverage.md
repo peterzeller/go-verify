@@ -12,7 +12,9 @@ The five parser primitives each have two independently checked specifications. T
 
 ## Proofs checked by antt
 
-[antt](../antt/README.md) instead of Lean checks the ten functions whose Lean proofs were the slowest: `scanTokens`, both contracts of `parser.eat` and `parser.pop`, and the examples `contents.Clamp`, `everyday.Rows`, `helper.Min`, `indexed.Min` and `values.MoveAll`. Their Lean proofs are gone, so the Lean tactics are no longer tested on them. `First`, `Next`, `Swap` and `Count` have a proof for each. [The antt tests](../antt_test.go) check every saved antt proof and that each one fails after a wrong edit. They are skipped without `ANTT_HOME`, and a CI job runs them. The self-verification job has no antt. It reports `scanTokens`, `pop`, `eat` and their caller `want` as unproved, and the test logs the last three.
+[antt](../antt/README.md) instead of Lean checks the 40 saved proofs that were the slowest in Lean: `scanTokens`, `appendToken`, both contracts of `parser.eat`, `parser.pop` and `parser.want`, and 32 examples, listed with their times [in the antt guide](../antt/README.md#the-ported-proofs). Their Lean proofs are gone, so the Lean tactics are no longer tested on them, apart from `ranged.Min`, `flow.FirstPositive` and `allocation.Collect`, which tests still prove with a script of their own. `First`, `Next`, `Swap` and `Count` have a proof for each. [The antt tests](../antt_test.go) check every saved antt proof and that each one fails after a wrong edit. They are skipped without `ANTT_HOME`, and a CI job runs them.
+
+Two Lean proofs, `flow.Contains` and `ownership.Reset`, call a function that antt checks, so `check` needs both provers for them. The self-verification job has no antt. It reports `scanTokens`, `pop`, `eat`, `want` and `appendToken` as unproved, and the test logs the last four.
 
 ## Comparison with Gobra
 
@@ -36,7 +38,7 @@ Close a proof with general automation steps over typed goals first. When a condi
 3. Bound the length of strings read from structs and returned by local helpers. Only string inputs and results of external contracts carry the bound now, so a caller cannot pass the others to a function or join them.
 4. Add type invariants to `GV.Mem`. They are parsed and type-checked now, but no proof uses them.
 5. Translate the claims about sequences, sets, multisets, dictionaries and [permissions](goverify.md#permissions) in the [Gobra ports](../examples/gobra) that the language can now express.
-6. Speed up proofs of functions with many calls, such as `hex.Decode`, `uuid.encodeHex` and `scanTokens`. They take minutes, because each fact about unchanged memory is derived again.
+6. Speed up proofs of functions with many calls, such as `hex.Decode` and `uuid.encodeHex`. They take minutes, because each fact about unchanged memory is derived again.
 7. Reduce the elaboration time of `lean/Memory.lean`. Each run compiles it once. Most of the time is elaborating the tactics themselves.
 8. Share one model process per run in `go-verify test --differential` too; only the native example tests use `lean.RunnableSet` now.
 9. Keep nested references across two or more stores. After `w.Xs[0] = 1` and `w.Ys[0] = 2`, the automatic proof does not find that `w.Xs` itself is unchanged. The same holds for two rows of a `[][]int`. One store works.

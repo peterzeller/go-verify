@@ -180,9 +180,6 @@ other_dict p d h k a = go (N.eqb p.id d.id) refl (rw (h, k, eqb_nat p.id) at (a 
     go true e c = absurd grind
     go false e c = refl
 
-pub same_bool_refl : (b : Bool) → same_bool b b ≡ true
-same_bool_refl b = grind_qf
-
 pub dec_nat : (n m : ℕ) → Dec (n ≡ m)
 dec_nat n m = go (N.eqb n m) refl
   where
