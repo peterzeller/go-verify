@@ -1,0 +1,160 @@
+-- Facts for proofs about generated programs.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌
+from goverify.GV.Access use Apart, writing
+from goverify.GV.Expr use if_
+use goverify.GV.Share as S
+from goverify.GV.World use
+    Bits, Loc, Mem, Ref, Shares, Slice, Word, add, at, bits_val, elem, enc, eqb, len, ref_region,
+    same, slice_region, to_int, word, word_limit
+use native.Bool as N
+use native.Int as Z
+from native.Int use up
+from native.Nat use mod-eq_of_lt
+from native.Rat use ℚ, 𝟘, 𝟙, ◌<◌ as ◌<ᵠ◌
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ── Words as integers
+
+to_int_go : (x v : ℕ)
+    → v ≡ x
+    → x < word_limit
+    → cond
+        (N.ltb (2 * v) 18446744073709551616)
+        (Z.of_nat v)
+        (Z.◌-◌ (Z.of_nat v) (Z.of_nat 18446744073709551616))
+      ≡ Z.of_nat x
+to_int_go x v e h = rw e (rw (less x h) refl)
+  where
+    less : (x : ℕ) → x < 9223372036854775808 → N.ltb (2 * x) 18446744073709551616 ≡ true
+    less x h = grind
+
+-- A small number is its own signed value.
+pub to_int_word : (x : ℕ) → x < word_limit → to_int (word x) ≡ Z.of_nat x
+unfolding to_int
+to_int_word x h = to_int_go x (x % 18446744073709551616) (mod-eq_of_lt (omega h)) h
+
+pub to_int_len : {A : Type 0} (s : Slice A) → to_int (len s) ≡ Z.of_nat s.size
+to_int_len s = to_int_word s.size (omega (s.fits, s.small))
+
+-- The position that an index names.
+pub index : (x : ℕ) → x < word_limit → up (to_int (word x)) ≡ x
+index x h = rw (to_int_word x h) (Z.up-of_nat x)
+
+pub ltb_nat : (a b : ℕ) → Z.ltb (Z.of_nat a) (Z.of_nat b) ≡ true → a < b
+ltb_nat a b e = omega (Z.linear, (Z.ltb-eq-true_iff _ _).0 e, Z.up-of_nat a, Z.up-of_nat b)
+
+pub eqb_refl : {n : ℕ} (x : Bits n) → eqb x x ≡ true
+eqb_refl x = grind
+
+-- ── Slices
+
+pub not_nil : {A : Type 0} (s : Slice A) {i : ℕ} → i < s.size → s.nil ≡ false
+not_nil s {i} h = go s.nil refl
+  where
+    go : (b : Bool) → s.nil ≡ b → b ≡ false
+    go true e = absurd (omega (h, s.fits, s.empty e))
+    go false e = refl
+
+-- A visible element lies in the region of its slice.
+pub in_region : {A : Type 0} (s : Slice A) (i : ℕ) → i < s.size → slice_region s (elem s i) ≡ true
+in_region s i h = rw (not_nil s h) grind
+
+-- Reading the element at a constant or computed index is safe.
+pub visible : {A : Type 0} (s : Slice A) (own : Shares) (x : ℕ)
+    → x < s.size
+    → 𝟘 <ᵠ own (elem s x)
+    → (Z.◌≤◌ Z.𝟘 (to_int (word x)))
+      × (up (to_int (word x)) < s.size)
+      × (𝟘 <ᵠ own (elem s (up (to_int (word x)))))
+visible s own x h p =
+    let small : x < word_limit = omega (h, s.fits, s.small) in
+    rw (index x small, to_int_word x small) (Z.of_nat_nonneg x, h, p)
+
+pub bits_of_eqb : (x : Word) (n : ℕ) → N.eqb x.val n ≡ true → x ≡ word n
+bits_of_eqb x n e = let h : x.val ≡ n = grind in sym (bits_val x) ∙ ap word h
+
+-- ── References
+
+pub in_object : {A : Type 0} (p : Ref A) (i : ℕ) → p.nil ≡ false → ref_region p (at p i) ≡ true
+in_object p i h = rw h grind
+
+-- Regions that are apart belong to different objects.
+pub other_object : {A B : Type 0} (p : Ref A) (q : Ref B)
+    → p.nil ≡ false
+    → q.nil ≡ false
+    → Apart (writing (ref_region p)) (writing (ref_region q))
+    → N.eqb p.id q.id ≡ false
+other_object p q h k a = go (N.eqb p.id q.id) refl (rw (h, k) at (a (at p 0)))
+  where
+    go : (b : Bool)
+        → N.eqb p.id q.id ≡ b
+        → (not (N.eqb p.id p.id && N.eqb p.id q.id) && not (N.eqb p.id q.id && N.eqb p.id p.id))
+          ≡ true
+        → b ≡ false
+    go true e c = absurd grind
+    go false e c = refl
+
+pub full_pos : {q : ℚ} → q ≡ 𝟙 → 𝟘 <ᵠ q
+full_pos e = rw e S.zero_one
+
+pub same_refl : (l : Loc) → same l l ≡ true
+same_refl l = grind
+
+pub same_other : (l m : Loc) → N.eqb l.0 m.0 ≡ false → same l m ≡ false
+same_other l m h = rw h refl
+
+pub dec_enc : {A : Type 0} (m : Mem A) (x : A) → m.dec (enc m x) ≡ x
+dec_enc m x = m.dec-enc x
+
+-- ── Contracts and counting loops
+
+pub both_true : (a b : Bool) → if_ a b false ≡ true → (a ≡ true) × (b ≡ true)
+both_true true b e = (refl, e)
+both_true false b e = absurd cc
+
+pub eq_of_eqb : {x y : Word} → eqb x y ≡ true → x ≡ y
+eq_of_eqb {x} {y} e = let h : x.val ≡ y.val = grind in sym (bits_val x) ∙ ap word h ∙ bits_val y
+
+-- A signed value that is not negative is the stored number.
+pub natural : (x : Word) → Z.◌≤◌ Z.𝟘 (to_int x) → (x.val < word_limit) × (to_int x ≡ Z.of_nat x.val)
+unfolding to_int
+natural x h = go (N.ltb (2 * x.val) 18446744073709551616) refl h
+  where
+    go : (b : Bool)
+        → N.ltb (2 * x.val) 18446744073709551616 ≡ b
+        → Z.◌≤◌ Z.𝟘
+            (cond b (Z.of_nat x.val) (Z.◌-◌ (Z.of_nat x.val) (Z.of_nat 18446744073709551616)))
+        → (x.val < 9223372036854775808)
+          × (cond b (Z.of_nat x.val) (Z.◌-◌ (Z.of_nat x.val) (Z.of_nat 18446744073709551616))
+              ≡ Z.of_nat x.val)
+    go true e k = (grind, refl)
+    go false e k = absurd (omega (Z.linear, k, x.fits))
+
+-- One more does not overflow below another int.
+pub to_int_succ : (x y : Word)
+    → Z.◌≤◌ Z.𝟘 (to_int x)
+    → Z.◌<◌ (to_int x) (to_int y)
+    → to_int (add x (word 1)) ≡ Z.◌+◌ (to_int x) Z.𝟙
+unfolding add
+to_int_succ x y h k =
+    let a : (x.val < word_limit) × (to_int x ≡ Z.of_nat x.val) = natural x h in
+    let b : (y.val < word_limit) × (to_int y ≡ Z.of_nat y.val) =
+      natural y (omega (Z.linear, h, k)) in
+    let c : x.val < y.val =
+      omega (Z.linear, rw (a.1, b.1) at k, Z.up-of_nat x.val, Z.up-of_nat y.val) in
+    to_int_word (x.val + 1) (omega (c, b.0)) ∙ Z.of_nat-add x.val 1 ∙ rw a.1 refl
+
+-- Two ints that are not negative are equal when their values are.
+pub to_int_inj : (x y : Word) → Z.◌≤◌ Z.𝟘 (to_int x) → to_int x ≡ to_int y → x ≡ y
+to_int_inj x y h e =
+    let a : (x.val < word_limit) × (to_int x ≡ Z.of_nat x.val) = natural x h in
+    let b : (y.val < word_limit) × (to_int y ≡ Z.of_nat y.val) = natural y (rw e at h) in
+    let v : x.val ≡ y.val = Z.of_nat_inj (sym a.1 ∙ e ∙ b.1) in
+    sym (bits_val x) ∙ ap word v ∙ bits_val y
+
+pub eqb_nat : (n : ℕ) → N.eqb n n ≡ true
+eqb_nat n = grind
+
+pub fresh_pos : (n : ℕ) (q : ℚ) → 𝟘 <ᵠ cond (N.eqb n n) 𝟙 q
+fresh_pos n q = rw (eqb_nat n) S.zero_one

@@ -1,0 +1,31 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Expr use eval
+from goverify.GV.Facts use in_region, ltb_nat, to_int_len, to_int_word, visible
+use goverify.GV.Share as S
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use World, elem, slice_region
+use goverify.Generated.examples_first_First as G
+from std.Bool use true
+from std.Path use refl, ◌≡◌
+
+nonempty : (w : World) (args : G.Args) → eval (G.spec_pre w args) ≡ true → 0 < args.xs.size
+nonempty w args e = ltb_nat 0 args.xs.size (rw (to_int_word 0 omega, to_int_len args.xs) at e)
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (((tt, tt), (tt, tt)),
+    λ e.
+      let h : 0 < args.xs.size = nonempty w args e in
+      let mine : slice_region args.xs (elem args.xs 0) ≡ true = in_region args.xs 0 h in
+      ((tt, (tt,
+          visible args.xs w.own 0 h (S.lt_le (start.part _).0 (start.reads _ (rw mine refl))))),
+        record {
+          has = λ frame valid. record {
+            apart = (tt, tt, λ l. refl);
+            full = λ l e. start.writes l e;
+            part = λ l e. start.reads l e;
+          };
+          post = λ back p. record {
+            ok = search (visible args.xs back 0 h (p _ (rw mine refl)));
+            holds = grind;
+          };
+        }))

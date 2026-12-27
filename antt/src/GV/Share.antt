@@ -1,0 +1,312 @@
+-- Shares are rationals. The arithmetic that the soundness proof needs of them.
+from Prim.Native.Nat use suc
+use native.Rat as Q
+from native.Rat use ltb, nat, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from solver.Algebra use Field, Ring, Semiring
+from solver.Linarith use Linear, found, linarith, of_field, over, ◌&◌
+from solver.Ordered use Ordered
+from solver.Records use field_of_dec
+from solver.Ring use atoms
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev ℚ_semiring : Semiring ℚ
+ℚ_semiring = record {
+  𝟘 = 𝟘;
+  𝟙 = 𝟙;
+  ◌+◌ = ◌+◌;
+  ◌*◌ = ◌*◌;
+  ◌^◌ = ◌^◌;
+  nat = nat;
+  recip = Q.inv;
+  add_assoc = Q.add_assoc;
+  add_comm = Q.add_comm;
+  add-zero = Q.add-zero;
+  mul_assoc = Q.mul_assoc;
+  mul_comm = Q.mul_comm;
+  mul-one = Q.mul-one;
+  mul-zero = Q.mul-zero;
+  mul-add = Q.mul-add;
+  pow-zero = λ x. refl;
+  pow-suc = λ x n. Q.mul_comm x (x ^ n);
+  nat-zero = refl;
+  nat-suc = λ n. ap nat omega ∙ Q.nat-add n 1;
+}
+
+abbrev ℚ_ring : Ring ℚ
+ℚ_ring = record {
+  semiring = ℚ_semiring;
+  neg = Q.neg;
+  ◌-◌ = ◌-◌;
+  add-neg = Q.add-neg;
+  sub-eq = λ x y. refl;
+}
+
+abbrev ℚ_field : Field ℚ
+ℚ_field = field_of_dec ℚ_ring ◌/◌ (λ x y. refl) (λ x. Q.ℚ_discrete x 𝟘) Q.mul-inv Q.inv-zero
+
+abbrev ℚ_ordered : Ordered ℚ_ring
+ℚ_ordered = record {
+  ◌≤◌ = ◌≤◌;
+  ◌<◌ = ◌<◌;
+  le_trans = Q.≤_trans;
+  le_antisymm = Q.≤_antisymm;
+  le_of_lt = λ x y h. Q.total y x h;
+  not_le_of_lt = λ x y h. h;
+  lt_of_not_le = λ x y h. h;
+  le_of_not_lt = λ x y h. Q.stable x y h;
+  add-le-add_right = Q.add_mono;
+  mul_nonneg = Q.mul_nonneg;
+  mul_pos = Q.mul-pos;
+  zero_lt_one = Q.unit_fraction-pos 0;
+}
+
+abbrev L : Linear ℚ
+L = of_field ℚ_field ℚ_ordered
+
+-- ── Order
+
+pub le_refl : (x : ℚ) → x ≤ x
+le_refl = Q.≤_refl
+
+pub le_of_eq : {x y : ℚ} → x ≡ y → x ≤ y
+le_of_eq {x} {y} e = linarith (over L & e) (reify atoms) found tt
+
+pub trans : {x y z : ℚ} → x ≤ y → y ≤ z → x ≤ z
+trans h k = Q.≤_trans _ _ _ h k
+
+pub lt_le : {x y z : ℚ} → x < y → y ≤ z → x < z
+lt_le h k m = h (trans k m)
+
+pub le_lt : {x y z : ℚ} → x ≤ y → y < z → x < z
+le_lt h k m = k (trans m h)
+
+pub weaken : {x y : ℚ} → x < y → x ≤ y
+weaken {x} {y} h = Q.total y x h
+
+-- A sum of what was kept and what came back.
+pub settle_low : (o m b : ℚ) → m ≤ o → 𝟘 ≤ b → 𝟘 ≤ o - m + b
+settle_low o m b h k = linarith (over L & h & k) (reify atoms) found tt
+
+pub settle_less : (o m b : ℚ) → b ≤ m → o - m + b ≤ o
+settle_less o m b h = linarith (over L & h) (reify atoms) found tt
+
+pub settle_same : (o m b : ℚ) → b ≡ m → o - m + b ≡ o
+settle_same o m b h = linarith (over L & h) (reify atoms) found tt
+
+pub settle_none : (o m b : ℚ) → o ≡ 𝟘 → m ≡ 𝟘 → o - m + b ≡ b
+settle_none o m b h k = linarith (over L & h & k) (reify atoms) found tt
+
+pub settle_back : (o m b : ℚ) → m ≤ o → b ≤ o - m + b
+settle_back o m b h = linarith (over L & h) (reify atoms) found tt
+
+pub zero_one : 𝟘 < 𝟙
+zero_one = Q.unit_fraction-pos 0
+
+-- ── What a caller lends
+
+not_T : (b : Bool) → std.Bool.not b ≡ true → ¬ Q.Dec.T b
+not_T true e t = absurd cc
+not_T false e t = t
+
+T_not : (b : Bool) → std.Bool.not b ≡ false → Q.Dec.T b
+T_not true e = tt
+T_not false e = absurd cc
+
+pub of_ltb : (x y : ℚ) → ltb x y ≡ true → x < y
+unfolding ◌≤◌
+of_ltb x y e = not_T (Q.leb y x) e
+
+pub of_not_ltb : (x y : ℚ) → ltb x y ≡ false → y ≤ x
+unfolding ◌≤◌
+of_not_ltb x y e = T_not (Q.leb y x) e
+
+-- For reading, a part of a partial share that leaves the lender some.
+pub lend : ℚ → ℚ → ℚ
+lend o q = cond (ltb 𝟘 o) (cond (ltb o 𝟙) (o / nat 2) q) q
+
+data Lend (o q : ℚ) : Type 0 where
+  half : 𝟘 < o → o < 𝟙 → lend o q ≡ o / nat 2 → Lend o q
+  above : 𝟙 ≤ o → lend o q ≡ q → Lend o q
+  below : o ≤ 𝟘 → lend o q ≡ q → Lend o q
+
+lend_view : (o q : ℚ) → Lend o q
+unfolding lend
+lend_view o q = go (ltb 𝟘 o) (ltb o 𝟙) refl refl
+  where
+    go : (a b : Bool) → ltb 𝟘 o ≡ a → ltb o 𝟙 ≡ b → Lend o q
+    go false b e f = below (of_not_ltb 𝟘 o e) (rw e refl)
+    go true false e f = above (of_not_ltb o 𝟙 f) (rw (e, f) refl)
+    go true true e f = half (of_ltb 𝟘 o e) (of_ltb o 𝟙 f) (rw (e, f) refl)
+
+half_none : (o l : ℚ) → l ≡ o / nat 2 → l ≤ 𝟘 → o ≤ 𝟘
+half_none o l e m = linarith (over L & e & m) (reify atoms) found tt
+
+half_pos : (o l : ℚ) → 𝟘 < o → l ≡ o / nat 2 → 𝟘 < l
+half_pos o l h e m = h (half_none o l e m)
+
+half_less : (o l : ℚ) → 𝟘 ≤ o → l ≡ o / nat 2 → l ≤ o
+half_less o l h e = linarith (over L & h & e) (reify atoms) found tt
+
+pub lend_pos : (o q : ℚ) → 𝟘 < q → 𝟘 < lend o q
+lend_pos o q h = go (lend_view o q)
+  where
+    go : Lend o q → 𝟘 < lend o q
+    go (half a b e) = half_pos o (lend o q) a e
+    go (above a e) = rw e h
+    go (below a e) = rw e h
+
+pub lend_part : (o q : ℚ) → q < 𝟙 → lend o q < 𝟙
+lend_part o q h = go (lend_view o q)
+  where
+    go : Lend o q → lend o q < 𝟙
+    go (half a b e) = le_lt (half_less o (lend o q) (weaken a) e) b
+    go (above a e) = rw e h
+    go (below a e) = rw e h
+
+pub lend_less : (o q : ℚ) → q < 𝟙 → 𝟘 < o → lend o q ≤ o
+lend_less o q h k = go (lend_view o q)
+  where
+    go : Lend o q → lend o q ≤ o
+    go (half a b e) = half_less o (lend o q) (weaken a) e
+    go (above a e) = rw e (weaken (lt_le h a))
+    go (below a e) = absurd (k a)
+
+pub lend_one : (o q : ℚ) → o ≡ 𝟙 → lend o q ≡ q
+lend_one o q h = go (lend_view o q)
+  where
+    go : Lend o q → lend o q ≡ q
+    go (half a b e) = absurd (b (le_of_eq (sym h)))
+    go (above a e) = e
+    go (below a e) = e
+
+pub lend_zero : (o q : ℚ) → o ≡ 𝟘 → lend o q ≡ q
+lend_zero o q h = go (lend_view o q)
+  where
+    go : Lend o q → lend o q ≡ q
+    go (half a b e) = absurd (a (le_of_eq h))
+    go (above a e) = e
+    go (below a e) = e
+
+-- ── One location: `w` and `r` say whether it is asked for to write or to read
+
+abbrev pub share : Bool → Bool → ℚ → ℚ
+share w r q = cond w 𝟙 (cond r q 𝟘)
+
+pub share_low : (w r : Bool) (q : ℚ) → 𝟘 < q → 𝟘 ≤ share w r q
+share_low true r q h = weaken zero_one
+share_low false true q h = weaken h
+share_low false false q h = le_refl 𝟘
+
+pub share_pos : (w r : Bool) (q : ℚ) → 𝟘 < q → (r std.Bool.|| w) ≡ true → 𝟘 < share w r q
+share_pos true r q h e = zero_one
+share_pos false true q h e = h
+share_pos false false q h e = absurd cc
+
+pub share_part : (r : Bool) (q : ℚ) → q < 𝟙 → share false r q < 𝟙
+share_part true q h = h
+share_part false q h = zero_one
+
+pub share_lent : (w r : Bool) (o q : ℚ)
+    → 𝟘 ≤ o
+    → q < 𝟙
+    → (w ≡ true → o ≡ 𝟙)
+    → (r ≡ true → 𝟘 < o)
+    → share w r (lend o q) ≤ o
+share_lent true r o q h k f g = le_of_eq (sym (f refl))
+share_lent false true o q h k f g = lend_less o q k (g refl)
+share_lent false false o q h k f g = h
+
+pub share_held :
+    (w r : Bool) (o q : ℚ) → 𝟘 ≤ o → (w ≡ true → o ≡ 𝟙) → (r ≡ true → q ≤ o) → share w r q ≤ o
+share_held true r o q h f g = le_of_eq (sym (f refl))
+share_held false true o q h f g = g refl
+share_held false false o q h f g = h
+
+pub antisymm : {x y : ℚ} → x ≤ y → y ≤ x → x ≡ y
+antisymm h k = Q.≤_antisymm _ _ h k
+
+-- ── Shares around a call: `n` was asked for, `g` is given back
+
+settle_more : (o m b : ℚ) → m ≤ b → o ≤ o - m + b
+settle_more o m b h = linarith (over L & h) (reify atoms) found tt
+
+pub gain_part : (nw nr gw : Bool) (o q : ℚ)
+    → 𝟘 ≤ o
+    → 𝟘 < q
+    → q < 𝟙
+    → (nw ≡ true → o ≡ 𝟙)
+    → (nr ≡ true → 𝟘 < o)
+    → (nr ≡ true → q ≤ o)
+    → (share gw true (lend o q) ≤ share nw nr (lend o q)) ⊎ (o ≡ 𝟘)
+    → q ≤ o - share nw nr (lend o q) + share gw true (lend o q)
+gain_part nw nr gw o q low pos part full some_ has old = go nw nr refl refl
+  where
+    b : ℚ
+    b = share gw true (lend o q)
+
+    least : lend o q ≤ b
+    least = elim gw as (λ g. lend o q ≤ share g true (lend o q)) [
+      | true ↦ weaken (lend_part o q part)
+      | false ↦ le_refl _
+    ]
+
+    lent : share nw nr (lend o q) ≤ o
+    lent = share_lent nw nr o q low part full some_
+
+    back : b ≤ o - share nw nr (lend o q) + b
+    back = settle_back o (share nw nr (lend o q)) b lent
+
+    go : (x y : Bool) → nw ≡ x → nr ≡ y → q ≤ o - share nw nr (lend o q) + b
+    go true y e f = trans (trans (le_of_eq (sym (lend_one o q (full e)))) least) back
+    go false true e f = rw (e, f) (trans (has f) (settle_more o (lend o q) b least))
+    go false false e f = elim old [
+      | inl h ↦ absurd (lend_pos o q pos (trans least (rw (e, f) at h)))
+      | inr z ↦ trans (trans (le_of_eq (sym (lend_zero o q z))) least) back
+    ]
+
+pub gain_source : (nw nr : Bool) (b p : ℚ) → 𝟘 < b → b ≤ share nw nr p → (nr std.Bool.|| nw) ≡ true
+gain_source true true b p h k = refl
+gain_source true false b p h k = refl
+gain_source false true b p h k = refl
+gain_source false false b p h k = absurd (h k)
+
+pub same_share : (nw nr gw gr : Bool) (p : ℚ)
+    → 𝟘 < p
+    → p < 𝟙
+    → (nw ≡ true → gw ≡ true)
+    → (nr ≡ true → gr ≡ true)
+    → share gw gr p ≤ share nw nr p
+    → share gw gr p ≡ share nw nr p
+same_share true nr gw gr p pos part f g h = rw (f refl) refl
+same_share false true true gr p pos part f g h = absurd (part h)
+same_share false true false gr p pos part f g h = rw (g refl) refl
+same_share false false true gr p pos part f g h = absurd (zero_one h)
+same_share false false false true p pos part f g h = absurd (pos h)
+same_share false false false false p pos part f g h = refl
+
+-- A share that fell only as far as it is still held did not change.
+pub same_held : (w r : Bool) (q o : ℚ)
+    → 𝟘 ≤ o
+    → (w ≡ true → o ≡ 𝟙)
+    → (r ≡ true → q ≤ o)
+    → o ≤ share w r q
+    → o ≡ share w r q
+same_held true r q o low f g h = f refl
+same_held false true q o low f g h = antisymm h (g refl)
+same_held false false q o low f g h = antisymm h low
+
+pub share_least : (w : Bool) (q : ℚ) → q < 𝟙 → q ≤ share w true q
+share_least true q h = weaken h
+share_least false q h = le_refl q
+
+-- ── Facts about tests
+
+pub or_left : (a b : Bool) → (a std.Bool.|| b) ≡ false → a ≡ false
+or_left true b e = e
+or_left false b e = refl
+
+pub or_right : (a b : Bool) → (a std.Bool.|| b) ≡ false → b ≡ false
+or_right true b e = absurd cc
+or_right false b e = e

@@ -78,6 +78,9 @@ func write(path, data string) {
 }
 
 func run(args []string) int {
+	if len(args) > 0 && args[0] == "antt" { // prototype, see antt/README.md
+		return runAntt(args[1:])
+	}
 	if len(args) == 0 || args[0] != "generate" && args[0] != "prove" && args[0] != "check" && args[0] != "test" {
 		fmt.Fprintln(os.Stderr, "usage: go-verify generate|prove|check|test [--func NAME] [--spec NAME | --all-specs] [--spec-dir DIR | --workspace DIR [--link IMPORT]] DIR[/...]")
 		return invalid

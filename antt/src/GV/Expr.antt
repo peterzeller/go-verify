@@ -1,0 +1,60 @@
+-- The typed expression language of contracts and bodies. An operation that can
+-- fail keeps its condition in `safe`, and `eval` is only meant where that holds.
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
+from std.Path use ◌≡◌
+
+pub data Expr : Type 0 → Type 1 where
+  pure : {A : Type 0} → A → Expr A
+  guard : {A : Type 0} (ok : Type 0) → A → Expr A
+  bind : {A B : Type 0} → Expr A → (A → Expr B) → Expr B
+  branch : {A : Type 0} → Bool → Expr A → Expr A → Expr A
+  -- `true` for all, `false` for some
+  bounded : Bool → ℕ → (ℕ → Expr Bool) → Expr Bool
+
+abbrev pub if_ : {A : Type 0} → Bool → A → A → A
+if_ true a b = a
+if_ false a b = b
+
+abbrev pub all_below : ℕ → (ℕ → Bool) → Bool
+all_below zero p = true
+all_below (suc n) p = all_below n p && p n
+
+abbrev pub any_below : ℕ → (ℕ → Bool) → Bool
+any_below zero p = false
+any_below (suc n) p = any_below n p || p n
+
+abbrev pub fold_below : Bool → ℕ → (ℕ → Bool) → Bool
+fold_below true n p = all_below n p
+fold_below false n p = any_below n p
+
+abbrev pub eval : {A : Type 0} → Expr A → A
+eval (pure x) = x
+eval (guard ok x) = x
+eval (bind e k) = eval (k (eval e))
+eval (branch b l r) = if_ b (eval l) (eval r)
+eval (bounded all n body) = fold_below all n λ i. eval (body i)
+
+abbrev pub safe : {A : Type 0} → Expr A → Type 0
+safe (pure x) = Unit
+safe (guard ok x) = ok
+safe (bind e k) = safe e × safe (k (eval e))
+safe (branch b l r) = (b ≡ true → safe l) × (b ≡ false → safe r)
+safe (bounded all n body) = (i : ℕ) → i < n → safe (body i)
+
+-- A record, so that a proof goes by its two parts and nothing computes it away.
+pub record Claim (e : Expr Bool) : Type 0 where
+  pub ok : safe e
+  pub holds : eval e ≡ true
+
+abbrev pub lift1 : {A B : Type 0} → (A → B) → Expr A → Expr B
+lift1 f a = bind a λ x. pure (f x)
+
+abbrev pub lift2 : {A B C : Type 0} → (A → B → C) → Expr A → Expr B → Expr C
+lift2 f a b = bind a λ x. bind b λ y. pure (f x y)
+
+abbrev pub both : Expr Bool → Expr Bool → Expr Bool
+both a b = bind a λ x. branch x b (pure false)
+
+abbrev pub either : Expr Bool → Expr Bool → Expr Bool
+either a b = bind a λ x. branch x (pure true) b

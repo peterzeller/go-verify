@@ -1,0 +1,49 @@
+from goverify.GV.Expr use eval
+from goverify.GV.Facts use
+    dec_enc, eqb_refl, full_pos, in_object, other_object, same_other, same_refl
+from goverify.GV.Sound use Conditions, Exit, scope
+from goverify.GV.World use Full, World, at, enc, mem_bits, write
+use goverify.Generated.examples_pointers_Swap as G
+use native.Bool as N
+from std.Bool use false, true
+from std.Path use refl, ◌≡◌
+
+not_nil : (w : World) (args : G.Args)
+    → eval (G.spec_pre w args) ≡ true
+    → (args.p.nil ≡ false) × (args.q.nil ≡ false)
+not_nil w args e = grind_qf
+
+-- The world after both stores.
+abbrev swapped : World → G.Args → World
+swapped w args =
+    write (write w (at args.p 0) (enc mem_bits ((mem_bits {n = 64}).dec (w.heap (at args.q 0)))))
+      (at args.q 0) (enc mem_bits ((mem_bits {n = 64}).dec (w.heap (at args.p 0))))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (search depth 12,
+    λ e.
+      let n : (args.p.nil ≡ false) × (args.q.nil ≡ false) = not_nil w args e in
+      let fp : Full w (at args.p 0) =
+        start.writes (at args.p 0) (rw (in_object args.p 0 n.0) refl) in
+      let fq : Full w (at args.q 0) =
+        start.writes (at args.q 0) (rw (in_object args.q 0 n.1) grind_qf) in
+      let apart : N.eqb args.p.id args.q.id ≡ false =
+        other_object args.p args.q n.0 n.1 start.apart.0.2 in
+      let exit : Exit G.spec (scope G.spec q w args) args tt (λ l. false) (swapped w args) =
+        record {
+          has = λ frame valid. record {
+            apart = start.apart;
+            full = start.writes;
+            part = start.reads;
+          };
+          post = λ back p. record {
+            ok =
+                search (p (at args.p 0) (rw (in_object args.p 0 n.0) refl),
+                    p (at args.q 0) (rw (in_object args.q 0 n.1) grind_qf), full_pos fp,
+                    full_pos fq, n.0, n.1)
+                  depth 20;
+            holds =
+                simp (same_refl, same_other (at args.p 0) (at args.q 0) apart, dec_enc, eqb_refl);
+          };
+        } in
+      search (full_pos fp, full_pos fq, fp, fq, n.0, n.1, exit) depth 20)

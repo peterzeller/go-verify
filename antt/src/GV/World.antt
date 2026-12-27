@@ -1,0 +1,261 @@
+-- Machine words, stored values, worlds and references.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from goverify.GV.Expr use Expr, guard
+use native.Bool as N
+from native.Bridge use le_prop
+use native.Int as Z
+from native.Int use ℤ
+from native.Nat use mod-eq_of_lt
+use native.Rat as Q
+from native.Rat use ℚ, 𝟘, 𝟙
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.HLevel use is_prop→PathP
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+-- ── Words
+
+-- An integer of `n` bits by its unsigned value.
+pub record Bits (n : ℕ) : Type 0 where
+  pub val : ℕ
+  pub fits : val < 2 ^ n
+
+pub bits_fits : (n x : ℕ) → x % 2 ^ n < 2 ^ n
+bits_fits n x = grind
+
+-- `x mod 2^n`
+abbrev pub bits : (n : ℕ) → ℕ → Bits n
+bits n x = record { val = x % 2 ^ n; fits = bits_fits n x }
+
+abbrev pub Word : Type 0
+Word = Bits 64
+
+abbrev pub word : ℕ → Word
+word x = bits 64 x
+
+abbrev pub word_limit : ℕ
+word_limit = 9223372036854775808
+
+-- The value of a signed type in two's complement.
+unfoldable pub to_int : {n : ℕ} → Bits n → ℤ
+to_int {n} x =
+    cond (N.ltb (2 * x.val) (2 ^ n)) (Z.of_nat x.val) (Z.◌-◌ (Z.of_nat x.val) (Z.of_nat (2 ^ n)))
+
+unfoldable pub add : {n : ℕ} → Bits n → Bits n → Bits n
+add {n} x y = bits n (x.val + y.val)
+
+abbrev pub eqb : {n : ℕ} → Bits n → Bits n → Bool
+eqb x y = N.eqb x.val y.val
+
+-- ── Stored values
+
+pub data Val : Type 0 where
+  none : Val
+  unit : Val
+  num : ℕ → ℕ → Val
+  bool : Bool → Val
+  pair : Val → Val → Val
+  ref : ℕ → Bool → Val
+  slice : ℕ → ℕ → ℕ → ℕ → Bool → Val
+
+-- Every stored Go type decodes what it encodes.
+pub record Mem (A : Type 0) : Type 0 where
+  pub enc : A → Val
+  pub dec : Val → A
+  pub dec-enc : (x : A) → dec (enc x) ≡ x
+
+abbrev pub enc : {A : Type 0} → Mem A → A → Val
+enc m x = m.enc x
+
+-- ── Worlds
+
+-- An object and a slot of it.
+abbrev pub Loc : Type 0
+Loc = ℕ × ℕ
+
+abbrev pub same : Loc → Loc → Bool
+same l m = N.eqb l.0 m.0 && N.eqb l.1 m.1
+
+abbrev pub Shares : Type 0
+Shares = Loc → ℚ
+
+pub record World : Type 0 where
+  pub own : Shares
+  pub heap : Loc → Val
+  pub next : ℕ
+  pub growth : ℕ → ℕ → ℕ
+
+abbrev pub Full : World → Loc → Type 0
+Full w l = w.own l ≡ 𝟙
+
+-- What holds of one location in a valid world.
+pub record Bounded (next : ℕ) (q : ℚ) (l : Loc) : Type 0 where
+  pub low : Q.◌≤◌ 𝟘 q
+  pub high : Q.◌≤◌ q 𝟙
+  pub fresh : next ≤ l.0 → q ≡ 𝟘
+
+abbrev pub Valid : World → Type 0
+Valid w = (l : Loc) → Bounded w.next (w.own l) l
+
+abbrev pub hold : World → Shares → World
+hold w m = record w { own = m }
+
+abbrev pub seen : World → World
+seen w = hold w λ _. 𝟙
+
+abbrev pub write : World → Loc → Val → World
+write w l v = record w { heap = λ x. cond (same x l) v (w.heap x) }
+
+abbrev pub alloc : World → (ℕ → Val) → World
+alloc w init = record w {
+  next = suc w.next;
+  own = λ l. cond (N.eqb l.0 w.next) 𝟙 (w.own l);
+  heap = λ l. cond (N.eqb l.0 w.next) (init l.1) (w.heap l);
+}
+
+-- ── References
+
+pub record Ref (A : Type 0) : Type 0 where
+  pub id : ℕ
+  pub nil : Bool
+
+abbrev pub at : {A : Type 0} → Ref A → ℕ → Loc
+at p i = (p.id, i)
+
+abbrev pub new : (A : Type 0) → ℕ → Ref A
+new A i = record { id = i; nil = false }
+
+abbrev pub cells : List Val → ℕ → Val
+cells [] i = none
+cells (v ∷ vs) zero = v
+cells (v ∷ vs) (suc i) = cells vs i
+
+abbrev pub load : {B : Type 0} (m : Mem B) {A : Type 0} → World → Ref A → ℕ → Expr B
+load m w p i = guard ((p.nil ≡ false) × (Q.◌<◌ 𝟘 (w.own (at p i)))) (m.dec (w.heap (at p i)))
+
+abbrev pub slot : {A : Type 0} → Ref A → ℕ → Expr Loc
+slot p i = guard (p.nil ≡ false) (at p i)
+
+pub record Slice (A : Type 0) : Type 0 where
+  pub id : ℕ
+  pub offset : ℕ
+  pub size : ℕ
+  pub capacity : ℕ
+  pub nil : Bool
+  pub fits : size ≤ capacity
+  pub small : capacity < word_limit
+  pub empty : nil ≡ true → capacity ≡ 0
+
+abbrev pub elem : {A : Type 0} → Slice A → ℕ → Loc
+elem s i = (s.id, s.offset + i)
+
+-- An index is an int. A negative one is not below any size.
+abbrev pub read : {A : Type 0} (m : Mem A) → World → Slice A → ℤ → Expr A
+read m w s i =
+    guard ((Z.◌≤◌ Z.𝟘 i) × (Z.up i < s.size) × (Q.◌<◌ 𝟘 (w.own (elem s (Z.up i)))))
+      (m.dec (w.heap (elem s (Z.up i))))
+
+abbrev pub element : {A : Type 0} → Slice A → ℤ → Expr Loc
+element s i = guard ((Z.◌≤◌ Z.𝟘 i) × (Z.up i < s.size)) (elem s (Z.up i))
+
+-- ── Regions
+
+abbrev pub ref_region : {A : Type 0} → Ref A → Loc → Bool
+ref_region p l = not p.nil && N.eqb l.0 p.id
+
+-- One field of an object.
+abbrev pub field_region : {A : Type 0} → Ref A → ℕ → Loc → Bool
+field_region p i l = not p.nil && N.eqb l.0 p.id && N.eqb l.1 i
+
+-- The visible elements.
+abbrev pub slice_region : {A : Type 0} → Slice A → Loc → Bool
+slice_region s l =
+    not s.nil && N.eqb l.0 s.id && N.leb s.offset l.1 && N.ltb l.1 (s.offset + s.size)
+
+abbrev pub len : {A : Type 0} → Slice A → Word
+len s = word s.size
+
+-- ── Values of generated programs
+
+abbrev pub One : Type 0
+One = Unit
+
+abbrev pub Pair : Type 0 → Type 0 → Type 0
+Pair A B = A × B
+
+abbrev pub cons : {A B : Type 0} → A → B → Pair A B
+cons a b = (a, b)
+
+abbrev pub first : {A B : Type 0} → Pair A B → A
+first p = p.0
+
+abbrev pub rest : {A B : Type 0} → Pair A B → B
+rest p = p.1
+
+abbrev pub nil_ref : {A : Type 0} → Ref A
+nil_ref = record { id = 0; nil = true }
+
+abbrev pub to_nat : {n : ℕ} → Bits n → ℤ
+to_nat x = Z.of_nat x.val
+
+abbrev pub same_bool : Bool → Bool → Bool
+same_bool a b = cond a b (not b)
+
+-- Nil references are equal whatever their object.
+abbrev pub same_ref : {A : Type 0} → Ref A → Ref A → Bool
+same_ref p q = cond p.nil q.nil (not q.nil && N.eqb p.id q.id)
+
+-- ── Encodings
+
+bits_ext : {n : ℕ} {x y : Bits n} → x.val ≡ y.val → x ≡ y
+bits_ext {n} {x} {y} e = λ i. record {
+  val = e i;
+  fits = is_prop→PathP (λ i. e i < 2 ^ n) (λ i. le_prop) x.fits y.fits i;
+}
+
+pub bits_val : {n : ℕ} (x : Bits n) → bits n x.val ≡ x
+bits_val {n} x = bits_ext (mod-eq_of_lt x.fits)
+
+-- A value of another shape does not occur, so any answer does.
+as_num : Val → ℕ
+as_num (num m v) = v
+as_num _ = 0
+
+as_bool : Val → Bool
+as_bool (bool b) = b
+as_bool _ = false
+
+as_ref : {A : Type 0} → Val → Ref A
+as_ref (ref i b) = record { id = i; nil = b }
+as_ref _ = nil_ref
+
+as_first : Val → Val
+as_first (pair a b) = a
+as_first _ = none
+
+as_rest : Val → Val
+as_rest (pair a b) = b
+as_rest _ = none
+
+pub mem_bits : {n : ℕ} → Mem (Bits n)
+unfolding as_num
+mem_bits {n} = record { enc = λ x. num n x.val; dec = λ v. bits n (as_num v); dec-enc = bits_val }
+
+pub mem_bool : Mem Bool
+unfolding as_bool
+mem_bool = record { enc = bool; dec = as_bool; dec-enc = λ x. refl }
+
+pub mem_ref : {A : Type 0} → Mem (Ref A)
+unfolding as_ref
+mem_ref = record { enc = λ x. ref x.id x.nil; dec = as_ref; dec-enc = λ x. refl }
+
+pub mem_unit : Mem Unit
+mem_unit = record { enc = λ x. unit; dec = λ v. tt; dec-enc = λ x. refl }
+
+pub mem_pair : {A B : Type 0} → Mem A → Mem B → Mem (Pair A B)
+unfolding as_first as_rest
+mem_pair a b = record {
+  enc = λ x. pair (a.enc x.0) (b.enc x.1);
+  dec = λ v. (a.dec (as_first v), b.dec (as_rest v));
+  dec-enc = λ x i. (a.dec-enc x.0 i, b.dec-enc x.1 i);
+}

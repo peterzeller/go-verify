@@ -1,0 +1,40 @@
+from goverify.GV.Expr use eval
+from goverify.GV.Facts use bits_of_eqb, eqb_refl
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use Bits, World, add, to_int, word
+use goverify.Generated.examples_overflow_Next as G
+use native.Bool as N
+use native.Int as Z
+from std.Bool use Bool, false, true
+from std.Path use refl, subst, sym, ◌≡◌
+
+-- The largest number wraps, by computation.
+wraps : (w : World)
+    → eval (
+        G.spec_post w
+          (record { x = word 9223372036854775807 })
+          (add (word 9223372036854775807) (word 1))
+          w)
+      ≡ true
+unfolding Z.computes add to_int
+wraps w = refl
+
+result : (w w' : World) (x : Bits 64) (b : Bool)
+    → N.eqb x.val 9223372036854775807 ≡ b
+    → eval (G.spec_post w (record { x = x }) (add x (word 1)) w') ≡ true
+result w w' x true e =
+    subst (λ y. eval (G.spec_post w (record { x = y }) (add y (word 1)) w') ≡ true)
+      (sym (bits_of_eqb x _ e)) (wraps w)
+result w w' x false e = rw (e, eqb_refl) refl
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ e. ((tt, (tt, tt)),
+      record {
+        has = λ frame valid. record {
+          apart = (tt, tt, λ l. refl);
+          full = λ l e. absurd cc;
+          part = λ l e. absurd cc;
+        };
+        post = λ back p. record { ok = search depth 20; holds = result w w args.x _ refl };
+      }))

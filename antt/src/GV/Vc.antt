@@ -1,0 +1,143 @@
+-- Verification conditions of commands.
+from Prim.Native.Nat use ◌<◌, ◌≤◌
+from goverify.GV.Access use Access, Held, Lent, Permits, any, both, lost
+use goverify.GV.Cmd as C
+from goverify.GV.Cmd use Calls, Cmd, End, Meets, moved, needs, returns
+from goverify.GV.Expr use Claim, Expr, eval, safe
+from goverify.GV.World use Full, Loc, Shares, Valid, World, alloc, hold, seen, write
+use native.Int as Z
+from native.Int use ℤ
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
+from std.Bool use Bool, false, true, ◌||◌
+from std.Logic use Empty, ◌⊎◌
+from std.Path use ◌≡◌
+
+-- Stored values of existing objects change only in `region`, and their
+-- shares only in `moved`. New objects are unconstrained.
+pub record Frame (region moved : Loc → Bool) (w w' : World) : Type 0 where
+  pub next : w.next ≤ w'.next
+  pub growth : w'.growth ≡ w.growth
+  pub own : (l : Loc) → l.0 < w.next → moved l ≡ false → w'.own l ≡ w.own l
+  pub heap : (l : Loc) → l.0 < w.next → region l ≡ false → w'.heap l ≡ w.heap l
+
+-- The function being checked: its amount for reads, its entry world, what it
+-- borrows in each world and what it took for good.
+pub record Scope : Type 1 where
+  pub part : Shares
+  pub start : World
+  pub keeps : World → Access
+  pub takes : Access
+
+abbrev pub wants : Scope → Access
+wants x = both (x.keeps (seen x.start)) x.takes
+
+abbrev pub shifted : Scope → World → Loc → Bool
+shifted x w l = any x.takes l || lost (x.keeps (seen x.start)) (x.keeps (seen w)) l
+
+abbrev pub Holds : Scope → World → Access → Type 0
+Holds x w a = Held (both (x.keeps (seen w)) a) x.part w
+
+-- The function has its borrows and `a`. The premises come for free.
+abbrev pub Has : Scope → (Loc → Bool) → World → Access → Type 0
+Has x d w a = Frame (wants x).writes d x.start w → Valid w → Holds x w a
+
+-- What a caller has after a call returns `gives` to it.
+pub record Gains (q : Shares) (needs gives : Access) (w w' : World) : Type 0 where
+  pub full : (l : Loc) → gives.writes l ≡ true → Full w' l
+  pub pos : (l : Loc) → gives.reads l ≡ true → 𝟘 <ᵠ w'.own l
+  pub part :
+      (l : Loc) → gives.reads l ≡ true → (needs.reads l ≡ true → q l ≤ᵠ w.own l) → q l ≤ᵠ w'.own l
+  pub source : (l : Loc) → any gives l ≡ true → (w.next ≤ l.0) ⊎ (any needs l ≡ true)
+
+pub record Inv (i : Expr Bool) (m : Expr ℤ) : Type 0 where
+  pub claim : Claim i
+  pub ok : safe m
+  pub low : Z.◌≤◌ Z.𝟘 (eval m)
+
+abbrev pub Post : Type 0 → Type 0 → Type 2
+Post σ R = End R → (Loc → Bool) → World → σ → Type 1
+
+-- What an iteration establishes for the next one.
+pub record Next {σ : Type 0} (x : Scope) (inv : World → σ → Expr Bool) (holds : World → σ → Access)
+    (measure : World → σ → Expr ℤ) (keep : World → σ → Type 0) (bound : ℤ) (d : Loc → Bool)
+    (w : World) (s : σ) : Type 1 where
+  pub kept : keep w s
+  pub facts : Inv (inv w s) (measure w s)
+  pub has : Has x d w (holds w s)
+  pub decreases : Z.◌<◌ (eval (measure w s)) bound
+
+abbrev pub IsNext : {R : Type 0} → End R → Type 1
+IsNext C.next = Unit
+IsNext _ = Empty
+
+mod _ {σ R : Type 0} where
+  -- What follows the first of two commands.
+  abbrev pub after : Post σ R → Post σ R → Post σ R
+  after rest q C.next d w s = rest C.next d w s
+  after rest q C.broke d w s = q C.broke d w s
+  after rest q C.continued d w s = q C.continued d w s
+  after rest q (C.gave r) d w s = q (C.gave r) d w s
+
+  -- What follows the body of a loop: `step` before another iteration.
+  abbrev pub ending : ((Loc → Bool) → World → σ → Type 1) → Post σ R → Post σ R
+  ending step q C.next d w s = step d w s
+  ending step q C.broke d w s = q C.next d w s
+  ending step q C.continued d w s = step d w s
+  ending step q (C.gave r) d w s = q (C.gave r) d w s
+
+-- `d` covers every location whose share may differ from the entry.
+abbrev pub vc :
+    (o : Calls) (x : Scope) {σ R : Type 0} → Cmd σ R → (Loc → Bool) → World → σ → Post σ R → Type 1
+vc o x C.reject d w s q = Empty
+vc o x C.skip d w s q = q C.next d w s
+vc o x (C.assign e) d w s q = safe (e w s) × q C.next d w (eval (e w s))
+vc o x (C.seq a b) d w s q = vc o x a d w s (after (λ r d w s. vc o x b d w s q) q)
+vc o x (C.bind e k) d w s q = safe (e w s) × vc o x (k (eval (e w s))) d w s q
+vc o x (C.branch e a b) d w s q =
+    safe (e w s)
+    × (eval (e w s) ≡ true → vc o x a d w s q)
+    × (eval (e w s) ≡ false → vc o x b d w s q)
+vc o x (C.store l v) d w s q =
+    safe (l w s)
+    × safe (v w s)
+    × Full w (eval (l w s))
+    × q C.next d (write w (eval (l w s)) (eval (v w s))) s
+vc o x (C.alloc init k) d w s q = vc o x (k w.next) d (alloc w (init w s)) s q
+vc o x (C.call {A} {B} id c a k) d w s q =
+    safe (a w s)
+    × Meets o id c
+    × Lent (needs c w (eval (a w s))) w
+    × ((lent : Shares)
+        → Permits (needs c w (eval (a w s))) lent
+        → Claim (c.pre (hold w lent) (eval (a w s))))
+    × ((r : B) (w' : World) (lent back : Shares)
+        → Claim (c.post (hold w lent) (eval (a w s)) r (hold w' back))
+        → (returns c w (eval (a w s)) r w').apart
+        → Gains x.part (needs c w (eval (a w s))) (returns c w (eval (a w s)) r w') w w'
+        → Frame (needs c w (eval (a w s))).writes (moved c w (eval (a w s)) w') w w'
+        → Valid w'
+        → vc o x (k r) (λ l. d l || moved c w (eval (a w s)) w' l) w' s q)
+-- The proof chooses `keep`, a fact that every iteration preserves.
+vc o x {σ} (C.loop t i h m b p) d w s q =
+    (keep : World → σ → Type 0) × keep w s
+    × Inv (i w s) (m w s)
+    × Has x d w (h w s)
+    × ((w' : World) (s' : σ)
+        → keep w' s'
+        → Frame (wants x).writes (shifted x w') x.start w'
+        → Valid w'
+        → Holds x w' (h w' s')
+        → Inv (i w' s') (m w' s')
+        → safe (t w' s')
+          × (eval (t w' s') ≡ true
+              → vc o x b (shifted x w') w' s' (
+                  ending
+                    (λ d w'' s''.
+                      vc o x p d w'' s''
+                        λ r d w'' s''. IsNext r × Next x i h m keep (eval (m w' s')) d w'' s'')
+                    q))
+          × (eval (t w' s') ≡ false → q C.next (shifted x w') w' s'))
+vc o x (C.check n e a) d w s q = Claim (e w s) × Lent (a w s) w × q C.next d w s
+vc o x C.brk d w s q = q C.broke d w s
+vc o x C.cont d w s q = q C.continued d w s
+vc o x (C.ret e) d w s q = safe (e w s) × q (C.gave (eval (e w s))) d w s

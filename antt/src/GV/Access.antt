@@ -1,0 +1,69 @@
+-- What a contract asks for: which locations it reads and writes.
+from goverify.GV.World use Full, Loc, Shares, World
+from native.Rat use 𝟘, 𝟙, ◌<◌, ◌≤◌
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.Path use ◌≡◌
+
+pub record Access : Type 1 where
+  pub reads : Loc → Bool
+  pub writes : Loc → Bool
+  pub apart : Type 0
+
+abbrev pub none : Access
+none = record { reads = λ _. false; writes = λ _. false; apart = Unit }
+
+abbrev pub reading : (Loc → Bool) → Access
+reading r = record { reads = r; writes = λ _. false; apart = Unit }
+
+abbrev pub writing : (Loc → Bool) → Access
+writing r = record { reads = λ _. false; writes = r; apart = Unit }
+
+abbrev pub any : Access → Loc → Bool
+any a l = a.reads l || a.writes l
+
+-- No location that one side writes is used by the other.
+abbrev pub clear : Access → Access → Loc → Bool
+clear a b l = not (a.writes l && any b l) && not (b.writes l && any a l)
+
+abbrev pub Apart : Access → Access → Type 0
+Apart a b = (l : Loc) → clear a b l ≡ true
+
+abbrev pub both : Access → Access → Access
+both a b = record {
+  reads = λ l. a.reads l || b.reads l;
+  writes = λ l. a.writes l || b.writes l;
+  apart = a.apart × b.apart × Apart a b;
+}
+
+abbrev pub when : Bool → Access → Access
+when c a = record {
+  reads = λ l. c && a.reads l;
+  writes = λ l. c && a.writes l;
+  apart = c ≡ true → a.apart;
+}
+
+-- `m` is exactly what `a` asks for when a read gets the amount `q`.
+abbrev pub amount : Access → Shares → Shares
+amount a q l = cond (a.writes l) 𝟙 (cond (a.reads l) (q l) 𝟘)
+
+pub record Is (a : Access) (q m : Shares) : Type 0 where
+  pub apart : a.apart
+  pub is : (l : Loc) → m l ≡ amount a q l
+
+-- `w` has what `a` asks for.
+pub record Held (a : Access) (q : Shares) (w : World) : Type 0 where
+  pub apart : a.apart
+  pub full : (l : Loc) → a.writes l ≡ true → Full w l
+  pub part : (l : Loc) → a.reads l ≡ true → q l ≤ w.own l
+
+pub record Lent (a : Access) (w : World) : Type 0 where
+  pub apart : a.apart
+  pub full : (l : Loc) → a.writes l ≡ true → Full w l
+  pub part : (l : Loc) → a.reads l ≡ true → 𝟘 < w.own l
+
+abbrev pub Permits : Access → Shares → Type 0
+Permits a m = (l : Loc) → any a l ≡ true → 𝟘 < m l
+
+-- Locations whose share may differ although `a` was borrowed.
+abbrev pub lost : Access → Access → Loc → Bool
+lost a b l = (a.writes l && not (b.writes l)) || (a.reads l && not (b.reads l))
