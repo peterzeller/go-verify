@@ -58,7 +58,7 @@ func TestAnttGenerate(t *testing.T) {
 		t.Fatalf("generation changed a proof: %q", data)
 	}
 	text, err := os.ReadFile(filepath.Join(dir, ".goverify", "antt", "src", "Generated", "first_First.antt"))
-	if err != nil || !strings.Contains(string(text), "W.read (W.mem_bits {n = 64}) now") {
+	if err != nil || !strings.Contains(string(text), "W.get (W.mem_bits {n = 64}) now") {
 		t.Fatalf("unexpected module (%v):\n%s", err, text)
 	}
 	// What the backend can't express is refused, never dropped.

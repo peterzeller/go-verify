@@ -1,0 +1,86 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from goverify.GV.Cmd use Calls
+from goverify.GV.Facts use in_region
+from goverify.GV.Proof use after_store, unchanged
+from goverify.GV.Solve use Is, auto, words, ◌&◌
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.World use Shares, World, Writable, add, elem, lit, to_int
+use goverify.Generated.examples_contents_Clamp as G
+from native.Int use up
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Path use refl, ◌≡◌
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args) where
+  -- `xs` can be read and written when the function starts.
+  owned : Writable w args.xs
+  owned j j<n = start.writes _ (rw (in_region args.xs j j<n))
+
+  body : G.Loop1_body q w args o
+  body now u here test =
+      let i<n : up (to_int u.i) < args.xs.size = omega words in
+      let own : Writable now args.xs = λ j j<n. here.owned.full _ (rw (in_region args.xs j j<n)) in
+      let old = here.invariant in
+      let next : Is (to_int (add u.i (lit 1))) (up (to_int u.i) + 1) = omega words in
+      (grind only (auto, old), i<n, grind only (auto, i<n, own)) & record {
+        then = λ neg. (grind only (auto, old), i<n) & record {
+          owned = own _ i<n;
+          then = record {
+            ready = record {
+              kept = refl;
+              invariant =
+                  grind only (auto, i<n, next, old)
+                  & grind only (auto, i<n, next, old)
+                  & (grind only (auto, i<n, next, args.xs.fits)
+                      & grind only (auto, i<n, next, own)
+                      & grind only (auto, i<n, next, old, own))
+                  & grind only (auto, i<n, next, neg, old, own, owned)
+                  & grind only (auto, i<n, next, old, own, owned)
+                  & grind only (auto, i<n, next, old);
+              bounded = grind only (auto, i<n, next, old);
+              owned = λ _ _. after_store here.owned;
+            };
+            decreases = grind only (auto, i<n, next, old);
+          };
+        };
+        otherwise = λ pos. record {
+          ready = record {
+            kept = refl;
+            invariant =
+                grind only (auto, i<n, next, old)
+                & grind only (auto, i<n, next, old)
+                & (grind only (auto, i<n, next, args.xs.fits)
+                    & grind only (auto, i<n, next, own)
+                    & grind only (auto, i<n, next, pos, old, own))
+                & grind only (auto, i<n, next, pos, old, own, owned)
+                & grind only (auto, i<n, next, old, own, owned)
+                & grind only (auto, i<n, next, old);
+            bounded = grind only (auto, i<n, next, old);
+            owned = λ _ _. here.owned;
+          };
+          decreases = grind only (auto, i<n, next, old);
+        };
+      }
+
+  exit : G.Loop1_exit q w args o
+  exit now u here i≥n = record {
+    owned = λ _ _. here.owned;
+    ensures = λ back lent.
+        let i=n : up (to_int u.i) ≡ args.xs.size = omega words in
+        let can_read : (j : ℕ) → j < args.xs.size → 𝟘 <ᵠ back (elem args.xs j) =
+          λ j j<n. lent _ (rw (in_region args.xs j j<n)) in
+        grind only (auto, i=n, here.invariant, can_read, owned);
+  }
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = (tt,
+    λ requires. record {
+      initially = record {
+        kept = refl;
+        invariant = grind only (auto, owned w q args o start);
+        bounded = grind only auto;
+        owned = λ _ _. unchanged start;
+      };
+      test = λ _ _ _. tt;
+      body = body w q args o start;
+      exit = exit w q args o start;
+    })

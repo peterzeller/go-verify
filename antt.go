@@ -40,6 +40,7 @@ type anttModule struct {
 	program artifact
 	needs   []string // modules of its dependencies
 	assumed []string // dependencies without a proof
+	lean    []string // dependencies whose proof is in Lean
 	ready   bool     // false while its dependencies are added
 }
 
@@ -129,6 +130,10 @@ func (p *anttProject) add(s *source, name string) string {
 			continue
 		}
 		t := s.target(dep.name)
+		if _, path := t.src.paths(t.name); proofBackend(path, "antt") == "lean" {
+			m.lean = append(m.lean, dep.name)
+			continue
+		}
 		m.needs = append(m.needs, p.add(t.src, t.name))
 	}
 	writeChanged(p.path("Generated", key), antt.Module(a.program))
@@ -138,8 +143,24 @@ func (p *anttProject) add(s *source, name string) string {
 
 func (m *anttModule) proof() string {
 	_, path := m.source.paths(m.target)
-	return strings.TrimSuffix(path, ".lean") + ".antt"
+	return anttPath(path)
 }
+
+// proofBackend tells which proof assistant checks a function: the one that its
+// proof file is written for. The default counts if there is none, or both.
+func proofBackend(leanPath, otherwise string) string {
+	_, lean := os.Stat(leanPath)
+	_, antt := os.Stat(anttPath(leanPath))
+	switch {
+	case lean == nil && antt != nil:
+		return "lean"
+	case antt == nil && lean != nil:
+		return "antt"
+	}
+	return otherwise
+}
+
+func anttPath(leanPath string) string { return strings.TrimSuffix(leanPath, ".lean") + ".antt" }
 
 func anttTemplate(key string) string {
 	return antt.ProofHeader(key) + `
@@ -185,7 +206,34 @@ func (p *anttProject) stage() {
 		}
 		writeChanged(filepath.Join(p.dir, "src", kind+".antt"), list.String())
 	}
-	writeChanged(filepath.Join(p.dir, "src", "Lib.antt"), "pub mod GV\npub mod Generated\npub mod Proof\npub mod Audit\n")
+	p.stageLemmas()
+	writeChanged(filepath.Join(p.dir, "src", "Lib.antt"), "pub mod GV\npub mod Lemmas\npub mod Generated\npub mod Proof\npub mod Audit\n")
+}
+
+// stageLemmas installs the files under proofs/Lemmas at the module root, which
+// belong to the user. A proof uses goverify.Lemmas.Cursor for Cursor.antt.
+func (p *anttProject) stageLemmas() {
+	root := filepath.Dir(filepath.Dir(p.dir))
+	files, err := filepath.Glob(filepath.Join(root, "proofs", "Lemmas", "*.antt"))
+	must(err)
+	known := map[string]bool{}
+	var list strings.Builder
+	for _, path := range files {
+		name := strings.TrimSuffix(filepath.Base(path), ".antt")
+		known[name] = true
+		text, err := os.ReadFile(path)
+		must(err)
+		writeChanged(p.path("Lemmas", name), string(text))
+		list.WriteString("pub mod " + name + "\n")
+	}
+	old, err := filepath.Glob(p.path("Lemmas", "*"))
+	must(err)
+	for _, path := range old {
+		if !known[strings.TrimSuffix(filepath.Base(path), ".antt")] {
+			must(os.Remove(path))
+		}
+	}
+	writeChanged(filepath.Join(p.dir, "src", "Lemmas.antt"), list.String())
 }
 
 // run checks a file or the whole project. A hole or an axiom is an error,

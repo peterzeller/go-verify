@@ -1,60 +1,41 @@
 -- `Swap` exchanges `*p` and `*q`. Both are borrowed for writing, so they are
 -- different variables, and the second store leaves the first one alone.
 from goverify.GV.Cmd use needs
-from goverify.GV.Facts use
-    dec_enc, eqb_refl, full_pos, in_object, other_object, same_other, same_refl
-from goverify.GV.Proof use Done, after_store, store, unchanged, value
+from goverify.GV.Facts use full_pos, in_object, or_true, other_object
+from goverify.GV.Proof use after_store, store, unchanged, value, value_elsewhere, value_stored
+from goverify.GV.Solve use ◌&◌
 from goverify.GV.Sound use Conditions
-from goverify.GV.World use Full, World, at
+from goverify.GV.World use Full, World, at, ref_region
 use goverify.Generated.examples_pointers_Swap as G
 use native.Bool as N
-from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
 from std.Bool use false, true
-from std.Path use ◌≡◌
+from std.Path use refl, ◌∙◌, ◌≡◌
 
 pub conditions : Conditions G.program
-conditions w q args _ start _ requires =
-    search (p_not_nil, q_not_nil, p_owned, q_owned, p_readable, q_readable, done) depth 20
-  where
-    p_not_nil : args.p.nil ≡ false
-    p_not_nil = grind_qf
-
-    q_not_nil : args.q.nil ≡ false
-    q_not_nil = grind_qf
-
-    p_borrowed : (needs G.spec w args).writes (at args.p 0) ≡ true
-    p_borrowed = rw (in_object args.p 0 p_not_nil)
-
-    q_borrowed : (needs G.spec w args).writes (at args.q 0) ≡ true
-    q_borrowed = rw (in_object args.q 0 q_not_nil) grind_qf
-
-    p_owned : Full w (at args.p 0)
-    p_owned = start.writes _ p_borrowed
-
-    q_owned : Full w (at args.q 0)
-    q_owned = start.writes _ q_borrowed
-
-    p_readable : 𝟘 <ᵠ w.own (at args.p 0)
-    p_readable = full_pos p_owned
-
-    q_readable : 𝟘 <ᵠ w.own (at args.q 0)
-    q_readable = full_pos q_owned
-
-    different : N.eqb args.p.id args.q.id ≡ false
-    different = other_object args.p args.q p_not_nil q_not_nil start.apart.0.2
-
-    swapped : World
-    swapped = store (store w args.p (value w args.q)) args.q (value w args.p)
-
-    done : Done G.program q w args tt swapped
-    done = record {
-      owned = λ _ _. after_store (after_store (unchanged start));
-      ensures = λ back lent. record {
-        ok =
-            search (lent (at args.p 0) p_borrowed, lent (at args.q 0) q_borrowed, p_readable,
-                q_readable, p_not_nil, q_not_nil)
-              depth 20;
-        holds =
-            simp (same_refl, same_other (at args.p 0) (at args.q 0) different, dec_enc, eqb_refl);
-      };
-    }
+conditions w q args o start _ = ((tt, λ _. tt),
+    λ (p_not_nil, q_not_nil).
+      let p_borrowed : (needs G.spec w args).writes (at args.p 0) ≡ true =
+        rw (in_object args.p 0 p_not_nil) refl in
+      let q_borrowed : (needs G.spec w args).writes (at args.q 0) ≡ true =
+        rw (in_object args.q 0 q_not_nil, or_true (ref_region args.p (at args.q 0))) refl in
+      let p_owned : Full w (at args.p 0) = start.writes _ p_borrowed in
+      let q_owned : Full w (at args.q 0) = start.writes _ q_borrowed in
+      let different : N.eqb args.p.id args.q.id ≡ false =
+        other_object args.p args.q p_not_nil q_not_nil start.apart.0.2 in
+      let once : World = store w args.p (value w args.q) in
+      let p_swapped : value (store once args.q (value w args.p)) args.p ≡ value w args.q =
+        value_elsewhere once args.q args.p _ different ∙ value_stored w args.p _ in
+      (q_not_nil, full_pos q_owned) & (p_not_nil, full_pos p_owned) & p_not_nil & record {
+        owned = p_owned;
+        then = q_not_nil & record {
+          owned = q_owned;
+          then = record {
+            owned = λ _ _. after_store (after_store (unchanged start));
+            ensures = λ back lent.
+                ((p_not_nil, lent _ p_borrowed) & (q_not_nil, full_pos q_owned) & p_swapped)
+                & (q_not_nil, lent _ q_borrowed)
+                & (p_not_nil, full_pos p_owned)
+                & value_stored once args.q (value w args.p);
+          };
+        };
+      })

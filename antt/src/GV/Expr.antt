@@ -28,7 +28,7 @@ abbrev pub fold_below : Bool → ℕ → (ℕ → Bool) → Bool
 fold_below true n p = all_below n p
 fold_below false n p = any_below n p
 
-and_true : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+pub and_true : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
 and_true true b h = (refl, h)
 and_true false b h = absurd cc
 
@@ -58,10 +58,6 @@ abbrev pub unless {ℓ} : Bool → Type 0 → Type ℓ → Type ℓ
 unless true p rest = rest
 unless false p rest = p × rest
 
--- `e` is safe and `rest` holds. The first part is left out where it is plain.
-abbrev pub checked {ℓ} : {A : Type 0} → Expr A → Type ℓ → Type ℓ
-checked e rest = unless (plain e) (safe e) rest
-
 plain_safe : {A : Type 0} (e : Expr A) → plain e ≡ true → safe e
 plain_safe (pure x) h = tt
 plain_safe (guard ok x) h = absurd cc
@@ -72,14 +68,91 @@ plain_safe (branch b l r) h =
     let (a, c) = and_true (plain l) (plain r) h in (λ _. plain_safe l a, λ _. plain_safe r c)
 plain_safe (bounded all n body) h = absurd cc
 
-pub both_parts {ℓ} : {A : Type 0} (e : Expr A) {rest : Type ℓ} → checked e rest → safe e × rest
-both_parts {A} e {rest} = go (plain e) refl
-  where
-    go : (b : Bool) → plain e ≡ b → unless b (safe e) rest → safe e × rest
-    go true h r = (plain_safe e h, r)
-    go false h r = r
+-- `e` is safe and `rest` holds, as one list of conditions. What is plain is
+-- left out.
+abbrev pub checked {ℓ} : {A : Type 0} → Expr A → Type ℓ → Type ℓ
+checked (pure x) rest = rest
+checked (guard ok x) rest = ok × rest
+checked (bind e k) rest = checked e (checked (k (eval e)) rest)
+checked (branch b l r) rest =
+    unless (plain l && plain r) ((b ≡ true → safe l) × (b ≡ false → safe r)) rest
+checked (bounded all n body) rest = ((i : ℕ) → i < n → safe (body i)) × rest
 
--- A record, so that a proof goes by its two parts and nothing computes it away.
+pub both_parts {ℓ} : {A : Type 0} (e : Expr A) {rest : Type ℓ} → checked e rest → safe e × rest
+both_parts (pure x) h = (tt, h)
+both_parts (guard ok x) h = h
+both_parts (bind e k) h =
+    let (a, h') = both_parts e h in let (b, r) = both_parts (k (eval e)) h' in ((a, b), r)
+both_parts (branch b l r) {rest} h = go (plain l && plain r) refl h
+  where
+    go : (c : Bool)
+        → plain l && plain r ≡ c
+        → unless c ((b ≡ true → safe l) × (b ≡ false → safe r)) rest
+        → ((b ≡ true → safe l) × (b ≡ false → safe r)) × rest
+    go true e h = (plain_safe (branch b l r) e, h)
+    go false e h = h
+both_parts (bounded all n body) h = h
+
+-- ── Facts
+
+-- What a contract states. A fact unfolds to a plain statement, so proofs never
+-- argue about the outcome of a test, and it may range over all functions.
+pub data Fact : Type 1 where
+  that : Type 0 → Fact
+  -- a fact about the value of an expression, which must be defined
+  need : {A : Type 0} → Expr A → (A → Fact) → Fact
+  also : Fact → Fact → Fact
+  implies : Fact → Fact → Fact
+  when : Bool → Fact → Fact
+  -- for all and for some numbers below a bound
+  each : ℕ → (ℕ → Fact) → Fact
+  some_ : ℕ → (ℕ → Fact) → Fact
+  -- the same for plain statements, which are always defined
+  all_ : ℕ → (ℕ → Type 0) → Fact
+  one_ : ℕ → (ℕ → Type 0) → Fact
+  every : (A : Type 0) → (A → Fact) → Fact
+
+-- `f` is defined, by its shape alone.
+abbrev pub sure : Fact → Bool
+sure (that p) = true
+sure (need e k) = plain e && sure (k (eval e))
+sure (also f g) = sure f && sure g
+sure (implies f g) = sure f && sure g
+sure (when b f) = sure f
+sure (each n f) = false
+sure (some_ n f) = false
+sure (all_ n p) = true
+sure (one_ n p) = true
+sure (every A f) = false
+
+-- `Says f` is what `f` states, and `Defined f` that its expressions are
+-- defined. A part may rely on those before it.
+abbrev mutual
+  pub Says : Fact → Type 0
+  Says (that p) = p
+  Says (need e k) = checked e (Says (k (eval e)))
+  Says (also f g) = Says f × Says g
+  Says (implies f g) = unless (sure f) (Defined f) (Says f → Says g)
+  Says (when b f) = b ≡ true → Says f
+  Says (each n f) = (i : ℕ) → i < n → Says (f i)
+  Says (some_ n f) = ((i : ℕ) → i < n → Defined (f i)) × ((i : ℕ) × (i < n) × Says (f i))
+  Says (all_ n p) = (i : ℕ) → i < n → p i
+  Says (one_ n p) = (i : ℕ) × (i < n) × p i
+  Says (every A f) = (x : A) → Says (f x)
+
+  pub Defined : Fact → Type 0
+  Defined (that p) = Unit
+  Defined (need e k) = checked e (Defined (k (eval e)))
+  Defined (also f g) = Defined f × (Says f → Defined g)
+  Defined (implies f g) = Defined f × (Says f → Defined g)
+  Defined (when b f) = b ≡ true → Defined f
+  Defined (each n f) = (i : ℕ) → i < n → Defined (f i)
+  Defined (some_ n f) = (i : ℕ) → i < n → Defined (f i)
+  Defined (all_ n p) = Unit
+  Defined (one_ n p) = Unit
+  Defined (every A f) = (x : A) → Defined (f x)
+
+-- A test of the program that came out true.
 pub record Claim (e : Expr Bool) : Type 0 where
   pub ok : safe e
   pub holds : eval e ≡ true

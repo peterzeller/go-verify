@@ -1,146 +1,71 @@
 -- `Count` moves `i` from 0 to `n` and adds one to `*p` each time. `p` points
 -- to `total`, so `total == i` before every test and `i == n` after the loop.
-from goverify.GV.Expr use Claim, eval
-from goverify.GV.Facts use eq_of_eqb, eqb_refl, full_pos, in_object, to_int_inj, to_int_succ
+from goverify.GV.Cmd use Calls
+from goverify.GV.Facts use full_pos, in_object, to_int_inj, to_int_succ
 from goverify.GV.Proof use
-    after_store, allocated, full_new, nothing, owns_new, store, value, value_new, value_stored,
-    zero_int
-from goverify.GV.Sound use Conditions
-from goverify.GV.World use Bits, Full, World, add, at, new, to_int, word
+    after_store, full_new, nothing, owns_new, store, value, value_new, value_stored
+from goverify.GV.Solve use auto, words, ◌&◌
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.World use Bits, Full, Ref, Shares, World, add, at, lit, new, to_int
 use goverify.Generated.examples_pointers_Count as G
-use native.Int as Z
-from native.Int use ◌+◌ as ◌+ᶻ◌, ◌≤◌ as ◌≤ᶻ◌
-from std.Bool use false, true
-from std.Path use ap, refl, ◌∎, ◌∙◌, ◌≡◌, ◌≡⟨◌⟩◌
+from native.Int use linear, 𝟙, ◌+◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
 
--- ── The argument
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args) where
+  -- The variable `total`, which `p` points to
+  abbrev total : Ref (Bits 64)
+  total = new (Bits 64) w.next
 
--- The loop invariant of the contract: `0 <= i && i <= n` and `total == i`.
-record Counted (now : World) (s : G.Vars) : Type 0 where
-  low : Z.𝟘 ≤ᶻ to_int s.i
-  high : to_int s.i ≤ᶻ to_int s.n
-  total : value now s.total'addr' ≡ s.i
+  abbrev before : G.Vars
+  before = record { n = args.n; total'addr' = total; p = total; i = lit 0 }
 
--- The variables when the loop starts.
-abbrev first_vars : World → G.Args → G.Vars
-first_vars w args =
-    let total = new (Bits 64) w.next in
-    record { n = args.n; total'addr' = total; p = total; i = word 0 }
-
--- The world after `*p += 1`, and the variables after `i++`.
-abbrev add_one : World → G.Vars → World
-add_one now s = store now s.p (add (value now s.p) (word 1))
-
-abbrev next_vars : G.Vars → G.Vars
-next_vars s = record s { i = add s.i (word 1) }
-
-starts : (w : World) (args : G.Args)
-    → Z.𝟘 ≤ᶻ to_int args.n
-    → Counted (allocated w (word 0)) (first_vars w args)
-starts w args n≥0 = record {
-  low = omega (Z.linear, zero_int);
-  high = rw zero_int n≥0;
-  total = value_new w (word 0);
-}
-
-mod _ (now : World) (s : G.Vars) (counted : Counted now s) where
-  i+1 : Z.ltb (to_int s.i) (to_int s.n) ≡ true → to_int (add s.i (word 1)) ≡ to_int s.i +ᶻ Z.𝟙
-  i+1 i<n = to_int_succ s.i s.n counted.low (omega (Z.linear, i<n))
-
-  step :
-      s.p ≡ s.total'addr'
-      → Z.ltb (to_int s.i) (to_int s.n) ≡ true
-      → Counted (add_one now s) (next_vars s)
-  step p_is_total i<n = record {
-    low = rw (i+1 i<n) (omega (Z.linear, counted.low));
-    high = rw (i+1 i<n) (omega (Z.linear, i<n));
-    total =
-        value (add_one now s) s.total'addr'
-        ≡⟨ rw p_is_total (value_stored now s.total'addr' _) ⟩ add (value now s.total'addr') (word 1)
-        ≡⟨ ap (λ x. add x (word 1)) counted.total ⟩ add s.i (word 1) ∎;
-  }
-
-  ends : Z.ltb (to_int s.i) (to_int s.n) ≡ false → value now s.total'addr' ≡ s.n
-  ends i≥n =
-      value now s.total'addr'
-      ≡⟨ counted.total ⟩ s.i
-      ≡⟨ to_int_inj s.i s.n counted.low (omega (Z.linear, counted.high, i≥n)) ⟩ s.n ∎
-
--- ── The invariant as the contract writes it
-
-mod _ (w : World) (args : G.Args) (now : World) (s : G.Vars) where
-  from_contract : Claim (G.loop1_invariant w args now s) → Counted now s
-  from_contract claim =
-      let holds : eval (G.loop1_invariant w args now s) ≡ true = claim.holds in
-      record {
-        low = grind (Z.linear, Z.leb-eq-true_iff, zero_int);
-        high = grind (Z.linear, Z.leb-eq-true_iff);
-        total = eq_of_eqb grind_qf;
+  body : G.Loop1_body q w args o before
+  body now u here i<n =
+      let (low, (high, (_, total_is_i))) = here.invariant in
+      let next : to_int (add u.i (lit 1)) ≡ to_int u.i + 𝟙 =
+        to_int_succ u.i args.n low (omega (linear, i<n)) in
+      let owned : Full now (at total 0) = here.owned.full _ (in_object total 0 refl) in
+      let counted : value (store now total (add (value now total) (lit 1))) total
+          ≡ add u.i (lit 1) =
+        value_stored now total _ ∙ ap (λ x. add x (lit 1)) total_is_i in
+      refl & (refl, full_pos owned) & record {
+        owned = owned;
+        then = record {
+          ready = record {
+            kept = refl;
+            invariant =
+                rw next (omega (words, low))
+                & rw next (omega (words, i<n))
+                & (refl, full_pos owned)
+                & counted;
+            bounded = rw next (omega (words, i<n));
+            owned = λ _ _. after_store here.owned;
+          };
+          decreases = rw next (omega words);
+        };
       }
 
-  to_contract :
-      s.total'addr'.nil ≡ false
-      → Full now (at s.total'addr' 0)
-      → Counted now s
-      → Claim (G.loop1_invariant w args now s)
-  to_contract not_nil owned counted =
-      let 0≤i : Z.leb (to_int (word 0)) (to_int s.i) ≡ true =
-        (Z.leb-eq-true_iff _ _).1 (rw zero_int counted.low) in
-      let i≤n : Z.leb (to_int s.i) (to_int s.n) ≡ true = (Z.leb-eq-true_iff _ _).1 counted.high in
-      record {
-        ok = search (not_nil, full_pos owned) depth 30;
-        holds = rw (0≤i, i≤n, counted.total) (eqb_refl s.i);
-      }
-
--- ── The proof
-
--- What the loop leaves alone: `n`, the new variable `total`, and `p = &total`.
-abbrev Kept : World → G.Args → G.Vars → Type 0
-Kept w args s = (s.n ≡ args.n) × (s.total'addr' ≡ new (Bits 64) w.next) × (s.p ≡ s.total'addr')
+  exit : G.Loop1_exit q w args o before
+  exit now u here i≥n =
+      let (low, (high, (readable, total_is_i))) = here.invariant in
+      let i_is_n : u.i ≡ args.n =
+        to_int_inj u.i args.n (omega (words, low)) (omega (words, high, i≥n)) in
+      readable & record { owned = λ _ _. nothing; ensures = λ _ _. total_is_i ∙ i_is_n }
 
 pub conditions : Conditions G.program
-conditions w q args _ _ _ requires = record {
-  keep = λ now s. Kept w args s;
-  initially =
-      let n≥0 : Z.𝟘 ≤ᶻ to_int args.n = omega (Z.linear, zero_int, requires) in
-      record {
-        kept = (refl, refl, refl);
-        invariant = to_contract w args _ _ refl (full_new w (word 0)) (starts w args n≥0);
-        bounded = omega (Z.linear, zero_int, n≥0);
-        owned = λ _ _. owns_new w (word 0);
+conditions w q args o start _ = (tt,
+    λ n≥0. record {
+      initially = record {
+        kept = refl;
+        invariant =
+            grind only (auto)
+            & grind only (auto, n≥0)
+            & (refl, full_pos (full_new w (lit 0)))
+            & value_new w (lit 0);
+        bounded = grind only (auto, n≥0);
+        owned = λ _ _. owns_new w (lit 0);
       };
-  test = λ now s here. search;
-  body = λ now s here i<n.
-      let (_, total_new, p_is_total) = here.kept in
-      let not_nil : s.total'addr'.nil ≡ false = rw total_new in
-      let owned : Full now (at s.total'addr' 0) =
-        here.owned.full _ (in_object s.total'addr' 0 not_nil) in
-      let counted : Counted now s = from_contract w args now s here.invariant in
-      let p_not_nil : s.p.nil ≡ false = rw p_is_total not_nil in
-      let p_owned : Full now (at s.p 0) = rw p_is_total owned in
-      (search p_not_nil, (search (p_not_nil, full_pos p_owned),
-        record {
-          owned = p_owned;
-          then = record {
-            ready = record {
-              kept = here.kept;
-              invariant = to_contract w args _ _ not_nil owned (step now s counted p_is_total i<n);
-              bounded = rw (i+1 now s counted i<n) (omega (Z.linear, i<n));
-              owned = λ _ _. after_store here.owned;
-            };
-            decreases = rw (i+1 now s counted i<n) (omega Z.linear);
-          };
-        }));
-  exit = λ now s here i≥n.
-      let (same_n, total_new, _) = here.kept in
-      let not_nil : s.total'addr'.nil ≡ false = rw total_new in
-      let owned : Full now (at s.total'addr' 0) =
-        here.owned.full _ (in_object s.total'addr' 0 not_nil) in
-      let counted : Counted now s = from_contract w args now s here.invariant in
-      let result : value now s.total'addr' ≡ args.n = ends now s counted i≥n ∙ same_n in
-      (search (not_nil, full_pos owned),
-        record {
-          owned = λ _ _. nothing;
-          ensures = λ _ _. record { ok = search; holds = rw result (eqb_refl args.n) };
-        });
-}
+      test = λ _ _ _. tt;
+      body = body w q args o start;
+      exit = exit w q args o start;
+    })

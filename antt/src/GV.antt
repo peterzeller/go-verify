@@ -7,3 +7,4 @@ pub mod Vc
 pub mod Sound
 pub mod Facts
 pub mod Proof
+pub mod Solve

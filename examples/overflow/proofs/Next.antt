@@ -1,33 +1,32 @@
 -- `Next` returns `x + 1`, which wraps to the smallest `int` at the largest one.
-from goverify.GV.Expr use eval
-from goverify.GV.Facts use bits_of_eqb, eqb_refl
 from goverify.GV.Proof use unchanged
+from goverify.GV.Solve use ◌&◌
 from goverify.GV.Sound use Conditions
-from goverify.GV.World use Bits, World, add, to_int, word
+from goverify.GV.World use Word, add, bits, lit, to_int
 use goverify.Generated.examples_overflow_Next as G
-use native.Bool as N
 use native.Int as Z
-from std.Bool use Bool, false, true
+from native.Int use of_nat, ◌+◌, ◌-◌
 from std.Path use refl, ◌≡◌
 
-abbrev max_int : Bits 64
-max_int = word 9223372036854775807
+abbrev largest : Word
+largest = lit 9223372036854775807
 
--- What the contract says about the result `x + 1`.
-abbrev Correct : World → Bits 64 → Type 0
-Correct w x = eval (G.spec_post w (record { x = x }) (add x (word 1)) w) ≡ true
+wraps : add largest (lit 1) ≡ bits 64 9223372036854775808
+unfolding add lit bits
+wraps = refl
 
-at_the_maximum : (w : World) → Correct w max_int
-unfolding Z.computes add to_int
-at_the_maximum w = refl
+smallest : to_int (add largest (lit 1)) ≡ of_nat 0 - of_nat 9223372036854775808
+unfolding Z.computes add lit to_int
+smallest = refl
 
-correct :
-    (w : World) (x : Bits 64) (largest : Bool) → N.eqb x.val max_int.val ≡ largest → Correct w x
-correct w x true is_max = rw (bits_of_eqb x _ is_max) (at_the_maximum w)
-correct w x false not_max = rw (not_max, eqb_refl) refl
+-- The mathematical sum doesn't wrap.
+integers : to_int largest + of_nat 1 ≡ of_nat 9223372036854775808
+unfolding Z.computes lit to_int
+integers = refl
 
 pub conditions : Conditions G.program
-conditions w q args _ start _ _ = record {
-  owned = λ _ _. unchanged start;
-  ensures = λ _ _. record { ok = search depth 20; holds = correct w args.x _ refl };
-}
+conditions w q args o start _ = (tt,
+    λ _. record {
+      owned = λ _ _. unchanged start;
+      ensures = λ _ _. refl & (λ e. rw e wraps) & (λ e. rw e integers) & λ e. rw e smallest;
+    })

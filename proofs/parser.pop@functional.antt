@@ -1,0 +1,105 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from goverify.GV.Facts use not_empty
+from goverify.GV.Proof use unchanged
+from goverify.GV.Solve use at_hold, auto, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use Mem, add, at_index, first, lit, rest, to_int
+use goverify.Generated.parser_2epop_40functional as G
+use goverify.Lemmas.Cursor as L
+from native.Int use up
+from std.Bool use false
+from std.List use []
+from std.Logic use ◌≢◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev m : Mem G.type_lexeme
+m = G.mem_lexeme
+
+pub conditions : Conditions G.program
+conditions w q args o start meets =
+    let p = args.p in
+    let owns_ : p.nil ≡ false → L.Owns m p w =
+      λ nonnil. L.owns m p nonnil start.part (unchanged start) in
+    (tt & λ nonnil. grind only (auto, nonnil, (owns_ nonnil).field_read, (owns_ nonnil).token),
+      λ requires.
+        let nonnil : p.nil ≡ false = requires.0 in
+        let before = owns_ nonnil in
+        let inside : up (to_int (L.pos m p w)) < (L.toks m p w).size =
+          grind only (auto, requires) in
+        record {
+          meets = meets;
+          lent = L.lend_look m p start.part (unchanged start);
+          requires = λ lent can.
+              let r = L.look_reads m p {w = w} nonnil can in
+              grind only (auto, nonnil, requires, r.field, r.token);
+          then = λ t now lent back said.
+              let (same, held) =
+                L.read_only m p nonnil start.part start.valid (unchanged start) said.frame
+                  (λ l. refl) λ e l. rw e grind_qf in
+              let own = L.owns m p nonnil start.part held in
+              let (_, (_, (_, (_, t_is)))) = said.ensures in
+              let there : t ≡ L.current m p w =
+                t_is ∙ at_hold m now back _ _ ∙ L.same_current m p same inside in
+              let text : first (rest t) ≢ [] = grind only (auto, there, requires) in
+              let room : up (to_int (L.pos m p now)) + 1 < (L.toks m p now).size =
+                grind only (auto, same.toks_same, same.pos_same, requires) in
+              grind only (auto, nonnil, own.field_read) & record {
+                then =
+                    λ stop. absurd (grind only (auto, stop, not_empty (first (rest t)) text, room));
+                otherwise = λ go. nonnil & (nonnil, own.field_read 1) & record {
+                  owned = own.field 1;
+                  then =
+                      let moved = L.moves m p (add (L.pos m p now) (lit 1)) own in
+                      record {
+                        owned = λ _ _. L.held_step m p _ moved held;
+                        ensures = λ back can.
+                            let r = L.borrow_reads m p {w = L.step m p now _} nonnil can in
+                            let after = L.step m p now (add (L.pos m p now) (lit 1)) in
+                            let toks_same : L.toks m p after ≡ L.toks m p w =
+                              moved.toks_same ∙ same.toks_same in
+                            let pos_next : L.pos m p after ≡ add (L.pos m p w) (lit 1) =
+                              moved.pos_new ∙ ap (λ x. add x (lit 1)) same.pos_same in
+                            let tokens : (j : ℕ)
+                                → j < (L.toks m p w).size
+                                → at_index m after (L.toks m p w) j
+                                  ≡ at_index m w (L.toks m p w) j =
+                              λ j l.
+                                subst (λ s. at_index m after s j ≡ at_index m now s j)
+                                  same.toks_same
+                                  (L.moved_token m p moved j
+                                    (subst (λ s. j < s.size) (sym same.toks_same) l))
+                                ∙ L.same_token m p same j l in
+                            grind only (auto, nonnil, r.field)
+                            & grind only (auto, nonnil, r.field, r.token, before.field_read,
+                                before.token, inside, there, toks_same, pos_next, room,
+                                same.toks_same, same.pos_same, requires, tokens)
+                            & grind only (auto, nonnil, r.field, r.token, before.field_read,
+                                before.token, inside, there, toks_same, pos_next, room,
+                                same.toks_same, same.pos_same, requires, tokens)
+                            & grind only (auto, nonnil, r.field, r.token, before.field_read,
+                                before.token, inside, there, toks_same, pos_next, room,
+                                same.toks_same, same.pos_same, requires, tokens)
+                            & nonnil
+                            & grind only (auto, nonnil, r.field, r.token, before.field_read,
+                                before.token, inside, there, toks_same, pos_next, room,
+                                same.toks_same, same.pos_same, requires, tokens)
+                            & grind only (auto, nonnil, r.field, r.token, before.field_read,
+                                before.token, inside, there, toks_same, pos_next, room,
+                                same.toks_same, same.pos_same, requires, tokens)
+                            & grind only (auto, nonnil, r.field, r.token, before.field_read,
+                                before.token, inside, there, toks_same, pos_next, room,
+                                same.toks_same, same.pos_same, requires, tokens)
+                            & grind only (auto, nonnil, r.field, r.token, before.field_read,
+                                before.token, inside, there, toks_same, pos_next, room,
+                                same.toks_same, same.pos_same, requires, tokens)
+                            & grind only (auto, nonnil, r.field, r.token, before.field_read,
+                                before.token, inside, there, toks_same, pos_next, room,
+                                same.toks_same, same.pos_same, requires, tokens)
+                            & ap (λ x. first (rest x))
+                                (at_hold m after back _ _
+                                  ∙ L.same_final m p {w = w} toks_same tokens (omega inside))
+                              ∙ grind only requires;
+                      };
+                };
+              };
+        })

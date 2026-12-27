@@ -1,19 +1,24 @@
 -- Words for proofs about generated programs: what a pointer holds, and who
 -- owns which location.
-from Prim.Native.Nat use ℕ
-from goverify.GV.Access use Held, both, none, writing
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from goverify.GV.Access use Access, Held, Lent, any, both, none, writing
 use goverify.GV.Cmd as C
-from goverify.GV.Facts use dec_enc, eqb_nat, same_refl, to_int_word
+from goverify.GV.Cmd use Part
+from goverify.GV.Facts use dec_enc, eqb_nat, same_other, same_refl, to_int_word
 use goverify.GV.Share as S
 from goverify.GV.Sound use Exit, Start, scope
+from goverify.GV.Vc use Frame
 from goverify.GV.World use
-    Bits, Full, Loc, Ref, Shares, Val, World, alloc, at, cells, enc, mem_bits, new, ref_region,
-    to_int, word, write
+    Bits, Full, Loc, Ref, Shares, Val, Valid, World, alloc, at, cells, enc, mem_bits, new,
+    ref_region, to_int, word, write
+use native.Bool as N
+use native.Decide as D
 use native.Int as Z
-from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
-from std.Bool use false, true
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
+from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
 from std.List use [], ◌∷◌
-from std.Path use refl, ◌≡◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- `*p` in the world `w`
 abbrev pub value : {n : ℕ} → World → Ref (Bits n) → Bits n
@@ -26,19 +31,17 @@ store {n} w p x = write w (at p 0) (enc (mem_bits {n = n}) x)
 pub value_stored : {n : ℕ} (w : World) (p : Ref (Bits n)) (x : Bits n) → value (store w p x) p ≡ x
 value_stored w p x = simp (same_refl, dec_enc)
 
+pub value_elsewhere : {n k : ℕ} (w : World) (p : Ref (Bits n)) (q : Ref (Bits k)) (x : Bits n)
+    → N.eqb q.id p.id ≡ false
+    → value (store w p x) q ≡ value w q
+value_elsewhere w p q x h = simp (same_other (at q 0) (at p 0) h)
+
 -- The world after `p := new(…)` with the value `x`. `p` is then `new _ w.next`.
 abbrev pub allocated : {n : ℕ} → World → Bits n → World
 allocated {n} w x = alloc w (cells [ enc (mem_bits {n = n}) x ])
 
 pub value_new : {n : ℕ} (w : World) (x : Bits n) → value (allocated w x) (new (Bits n) w.next) ≡ x
 value_new w x = simp (eqb_nat, dec_enc)
-
-pub zero_int : to_int (word 0) ≡ Z.𝟘
-zero_int = to_int_word 0 omega
-
--- The function may return `r` in the world `now`.
-abbrev pub Done : {A B : Type 0} (p : C.Program A B) → Shares → World → A → B → World → Type 1
-Done p q w a r now = Exit p.spec (scope p.spec q w a) a r (λ _. false) now
 
 -- ── Permissions
 
@@ -55,10 +58,67 @@ pub can_read : {A B : Type 0} {c : C.Contract A B} {q : Shares} {w : World} {a :
     → 𝟘 <ᵠ w.own l
 can_read start l e = S.lt_le (start.part l).0 (start.reads l e)
 
+-- What is held for reading can be read.
+pub held_read :
+    {A B : Type 0} {c : C.Contract A B} {q : Shares} {w : World} {a : A} {x : _} {now : World}
+    → Start c q w a
+    → Held x q now
+    → (l : Loc) → x.reads l ≡ true
+    → 𝟘 <ᵠ now.own l
+held_read start h l e = S.lt_le (start.part l).0 (h.part l e)
+
 -- A store keeps all permissions.
 pub after_store :
     {a : _} {q : Shares} {w : World} {l : Loc} {v : Val} → Held a q w → Held a q (write w l v)
 after_store h = record { apart = h.apart; full = h.full; part = h.part }
+
+-- A location with a positive share exists, so a call can't have allocated it.
+pub exists : {w : World} → Valid w → (l : Loc) → 𝟘 <ᵠ w.own l → l.0 < w.next
+exists {w} valid l pos = go (D.dec_lt l.0 w.next)
+  where
+    go : Dec (l.0 < w.next) → l.0 < w.next
+    go (yes h) = h
+    go (no h) = absurd (pos (subst (λ q. q ≤ᵠ 𝟘) (sym ((valid l).fresh (omega h))) (S.le_refl 𝟘)))
+
+-- What a call neither takes nor returns stays with the caller.
+pub after_call : {a : _} {q : Shares} {w now : World} {written moved : Loc → Bool}
+    → Part q
+    → Valid w
+    → Held a q w
+    → ((l : Loc) → any a l ≡ true → moved l ≡ false)
+    → Frame written moved w now
+    → Held a q now
+after_call {a} {q} {w} {now} part valid h kept frame = record {
+  apart = h.apart;
+  full = λ l e.
+      let pos : 𝟘 <ᵠ w.own l = subst (λ q. 𝟘 <ᵠ q) (sym (h.full l e)) S.zero_one in
+      frame.own l (exists {w = w} valid l pos) (kept l (rw e (either_true (a.reads l))))
+      ∙ h.full l e;
+  part = λ l e.
+      let pos : 𝟘 <ᵠ w.own l = S.lt_le (part l).0 (h.part l e) in
+      subst (λ o. q l ≤ᵠ o) (sym (frame.own l (exists {w = w} valid l pos) (kept l (rw e refl))))
+        (h.part l e);
+}
+  where
+    either_true : (b : Bool) → b || true ≡ true
+    either_true b = grind_qf
+
+-- A callee that borrows nothing asks for nothing.
+pub nothing_lent : {w : World} → Lent (both none none) w
+nothing_lent = record {
+  apart = (tt, tt, λ l. refl);
+  full = λ l e. absurd cc;
+  part = λ l e. absurd cc;
+}
+
+-- What a call doesn't write keeps its value.
+pub same_value : {w now : World} {written moved : Loc → Bool}
+    → Valid w
+    → Frame written moved w now
+    → (l : Loc) → 𝟘 <ᵠ w.own l
+    → written l ≡ false
+    → now.heap l ≡ w.heap l
+same_value {w} valid frame l pos e = frame.heap l (exists {w = w} valid l pos) e
 
 pub nothing : {q : Shares} {w : World} → Held (both none none) q w
 nothing = record { apart = (tt, tt, λ l. refl); full = λ l e. absurd cc; part = λ l e. absurd cc }
@@ -74,3 +134,77 @@ owns_new w x = record {
 
 pub full_new : {n : ℕ} (w : World) (x : Bits n) → Full (allocated w x) (at (new (Bits n) w.next) 0)
 full_new w x = rw (eqb_nat w.next)
+
+-- ── Ownership that moves through a call
+
+-- What the function keeps is apart from what it owns besides.
+pub apart_from : {k : Access} {mine : Loc → Bool} {q : Shares} {w : World}
+    → Held (both k (writing mine)) q w
+    → (l : Loc) → any k l ≡ true
+    → mine l ≡ false
+apart_from {k} {mine} h l e = go (k.reads l) (k.writes l) (mine l) (h.apart.2 l) e
+  where
+    go : (r v m : Bool)
+        → not (v && (false || m)) && not (m && (r || v)) ≡ true
+        → r || v ≡ true
+        → m ≡ false
+    go r v m = grind_qf
+
+-- The caller gives `mine` to a callee and gets `yours` back, which is new or a
+-- part of `mine`. What the caller keeps is untouched and stays apart from it.
+pub handed_over :
+    {k : Access} {mine yours : Loc → Bool} {q : Shares} {w now : World} {written moved : Loc → Bool}
+    → Part q
+    → Valid w
+    → Held (both k (writing mine)) q w
+    → ((l : Loc) → any k l ≡ true → mine l ≡ false → moved l ≡ false)
+    → Frame written moved w now
+    → ((l : Loc) → yours l ≡ true → Full now l)
+    → ((l : Loc) → yours l ≡ true → (w.next ≤ l.0) ⊎ (mine l ≡ true))
+    → Held (both k (writing yours)) q now
+handed_over {k} {mine} {yours} {q} {w} {now} {moved = moved} part valid h kept frame full source =
+    record {
+      apart = (h.apart.0, tt, λ l. disjoint (k.reads l) (k.writes l) (yours l) (apart l));
+      full = λ l e. go_full l (k.writes l) refl e;
+      part = λ l e.
+          let r : k.reads l ≡ true = grind_qf in
+          subst (λ o. q l ≤ᵠ o) (sym (same l (rw r refl))) (h.part l e);
+    }
+  where
+    -- What the caller keeps exists, is apart from `mine` and stays the same.
+    not_mine : (l : Loc) → any k l ≡ true → mine l ≡ false
+    not_mine = apart_from {k = k} {mine = mine} {q = q} {w = w} h
+
+    positive : (l : Loc) → any k l ≡ true → 𝟘 <ᵠ w.own l
+    positive l e = go (k.writes l) refl
+      where
+        go : (b : Bool) → k.writes l ≡ b → 𝟘 <ᵠ w.own l
+        go true v = subst (λ q. 𝟘 <ᵠ q) (sym (h.full l (rw v refl))) S.zero_one
+        go false v =
+            let r : k.reads l ≡ true = grind_qf in S.lt_le (part l).0 (h.part l (rw r refl))
+
+    same : (l : Loc) → any k l ≡ true → now.own l ≡ w.own l
+    same l e = frame.own l (exists {w = w} valid l (positive l e)) (kept l e (not_mine l e))
+
+    apart : (l : Loc) → yours l ≡ true → any k l ≡ false
+    apart l y = go (any k l) refl
+      where
+        go : (b : Bool) → any k l ≡ b → b ≡ false
+        go false e = refl
+        go true e = from (source l y)
+          where
+            from : (w.next ≤ l.0) ⊎ (mine l ≡ true) → true ≡ false
+            from (inl f) =
+                absurd
+                  let old : l.0 < w.next = exists {w = w} valid l (positive l e) in omega (f, old)
+            from (inr m) = sym m ∙ not_mine l e
+
+    disjoint : (r v y : Bool)
+        → (y ≡ true → r || v ≡ false)
+        → not (v && (false || y)) && not (y && (r || v)) ≡ true
+    disjoint r v false f = grind_qf
+    disjoint r v true f = let e : r || v ≡ false = f refl in grind_qf
+
+    go_full : (l : Loc) (b : Bool) → k.writes l ≡ b → k.writes l || yours l ≡ true → Full now l
+    go_full l true v e = same l (rw v grind_qf) ∙ h.full l (rw v refl)
+    go_full l false v e = full l grind_qf

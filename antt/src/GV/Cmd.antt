@@ -1,13 +1,15 @@
 -- Contracts, commands, their execution and total correctness.
-from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
 from goverify.GV.Access use Access, Is, Lent, any, both, lost
 use goverify.GV.Expr as E
-from goverify.GV.Expr use Claim, Expr, eval, safe
+from goverify.GV.Expr use Claim, Defined, Expr, Fact, Says, eval, safe
 use goverify.GV.World as W
 from goverify.GV.World use Full, Loc, Shares, Val, Valid, World, hold, seen, write
+use native.Bool as N
+use native.Int as Z
 from native.Int use ℤ
 from native.Rat use 𝟘, 𝟙, ◌+◌, ◌-◌, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
-from std.Bool use Bool, false, true, ◌||◌
+from std.Bool use Bool, false, ◌||◌
 from std.Logic use ◌≢◌, ◌⊎◌
 from std.Option use Option, some
 from std.Path use ◌≡◌
@@ -16,8 +18,8 @@ pub record Contract (A B : Type 0) : Type 1 where
   pub keeps : World → A → Access
   pub takes : World → A → Access
   pub gives : World → A → B → World → Access
-  pub pre : World → A → Expr Bool
-  pub post : World → A → B → World → Expr Bool
+  pub pre : World → A → Fact
+  pub post : World → A → B → World → Fact
 
 abbrev pub needs : {A B : Type 0} → Contract A B → World → A → Access
 needs c w a = both (c.keeps (seen w) a) (c.takes (seen w) a)
@@ -55,14 +57,14 @@ pub record Returns {A B : Type 0} (c : Contract A B) (q : Shares) (w : World) (a
   pub valid : Valid w'
   pub lends : Lends w' back
   pub is : Is (returns c w a r w') q back
-  pub post : Claim (c.post w a r (hold w' back))
+  pub post : Says (c.post w a r (hold w' back))
 
 pub record Meets {A B : Type 0} (o : Calls) (id : ℕ) (c : Contract A B) : Type 0 where
   pub meets : (w : World) (q : Shares) (a : A)
       → Part q
       → Valid w
       → Is (needs c w a) q w.own
-      → Claim (c.pre w a)
+      → Says (c.pre w a)
       → (r : B) × (w' : World) × (back : Shares) × (o A B id w a ≡ some (r, w'))
         × (Returns c q w a r w' back)
 
@@ -76,23 +78,48 @@ pub data Cmd (σ R : Type 0) : Type 1 where
   store : (World → σ → Expr Loc) → (World → σ → Expr Val) → Cmd σ R
   alloc : (World → σ → ℕ → Val) → (ℕ → Cmd σ R) → Cmd σ R
   call : {A B : Type 0} → ℕ → Contract A B → (World → σ → Expr A) → (B → Cmd σ R) → Cmd σ R
-  -- test, invariant, the permissions it adds, measure, body, post statement
+  -- which variables change, test, invariant, the permissions that it adds,
+  -- measure, body, post statement
   loop :
-      (World → σ → Expr Bool)
+      (σ → σ → σ)
       → (World → σ → Expr Bool)
+      → (World → σ → Fact)
       → (World → σ → Access)
       → (World → σ → Expr ℤ)
       → Cmd σ R
       → Cmd σ R
       → Cmd σ R
-  check : ℕ → (World → σ → Expr Bool) → (World → σ → Access) → Cmd σ R
+  check : ℕ → (World → σ → Fact) → (World → σ → Access) → Cmd σ R
   brk : Cmd σ R
   cont : Cmd σ R
   ret : (World → σ → Expr R) → Cmd σ R
 
+-- The statements of a sequence without the first `n`
+abbrev pub from : {σ R : Type 0} → ℕ → Cmd σ R → Cmd σ R
+from zero c = c
+from (suc n) (seq a b) = from n b
+from (suc n) _ = skip
+
 -- An assignment to one variable of the store.
 abbrev pub set : {σ R τ : Type 0} → (World → σ → Expr τ) → (σ → τ → σ) → Cmd σ R
 set e f = assign λ w s. E.lift1 (f s) (e w s)
+
+-- `for i := range xs`: a hidden counter goes from zero to the length that the
+-- slice had before the loop.
+abbrev pub range : {σ R : Type 0}
+    → (σ → σ → σ)
+    → ℕ
+    → (σ → ℕ)
+    → (σ → σ)
+    → (World → σ → Fact)
+    → (World → σ → Access)
+    → Cmd σ R
+    → Cmd σ R
+range change size count next inv holds body =
+    loop change (λ now s. E.pure (N.ltb (count s) size))
+      (λ now s. E.also (E.that (count s ≤ size)) (inv now s)) holds
+      (λ now s. E.pure (Z.◌-◌ (Z.of_nat size) (Z.of_nat (count s)))) body
+      (assign λ now s. E.pure (next s))
 
 pub data End (R : Type 0) : Type 0 where
   next : End R
@@ -145,34 +172,34 @@ pub data Runs (o : Calls) {σ R : Type 0} : Cmd σ R → World → σ → End R 
       → Runs o (k x) (hold w' (settle w.own lent back)) s r w'' s''
       → Runs o (call id c a k) w s r w'' s''
   run_exit :
-      {t i : World → σ → Expr Bool} {h : World → σ → Access} {m : World → σ → Expr ℤ}
-      {b p : Cmd σ R} {w : World} {s : σ}
+      {g : σ → σ → σ} {t : World → σ → Expr Bool} {i : World → σ → Fact} {h : World → σ → Access}
+      {m : World → σ → Expr ℤ} {b p : Cmd σ R} {w : World} {s : σ}
       → safe (t w s)
       → eval (t w s) ≡ false
-      → Runs o (loop t i h m b p) w s next w s
+      → Runs o (loop g t i h m b p) w s next w s
   run_again :
-      {t i : World → σ → Expr Bool} {h : World → σ → Access} {m : World → σ → Expr ℤ}
-      {b p : Cmd σ R} {w w₁ w₂ w' : World} {s s₁ s₂ s' : σ} {r₁ r : End R}
+      {g : σ → σ → σ} {t : World → σ → Expr Bool} {i : World → σ → Fact} {h : World → σ → Access}
+      {m : World → σ → Expr ℤ} {b p : Cmd σ R} {w w₁ w₂ w' : World} {s s₁ s₂ s' : σ} {r₁ r : End R}
       → Claim (t w s)
       → Runs o b w s r₁ w₁ s₁
       → (r₁ ≡ next) ⊎ (r₁ ≡ continued)
       → Runs o p w₁ s₁ next w₂ s₂
-      → Runs o (loop t i h m b p) w₂ s₂ r w' s'
-      → Runs o (loop t i h m b p) w s r w' s'
+      → Runs o (loop g t i h m b p) w₂ s₂ r w' s'
+      → Runs o (loop g t i h m b p) w s r w' s'
   run_leave :
-      {t i : World → σ → Expr Bool} {h : World → σ → Access} {m : World → σ → Expr ℤ}
-      {b p : Cmd σ R} {w w' : World} {s s' : σ}
+      {g : σ → σ → σ} {t : World → σ → Expr Bool} {i : World → σ → Fact} {h : World → σ → Access}
+      {m : World → σ → Expr ℤ} {b p : Cmd σ R} {w w' : World} {s s' : σ}
       → Claim (t w s)
       → Runs o b w s broke w' s'
-      → Runs o (loop t i h m b p) w s next w' s'
+      → Runs o (loop g t i h m b p) w s next w' s'
   run_returned :
-      {t i : World → σ → Expr Bool} {h : World → σ → Access} {m : World → σ → Expr ℤ}
-      {b p : Cmd σ R} {w w' : World} {s s' : σ} {x : R}
+      {g : σ → σ → σ} {t : World → σ → Expr Bool} {i : World → σ → Fact} {h : World → σ → Access}
+      {m : World → σ → Expr ℤ} {b p : Cmd σ R} {w w' : World} {s s' : σ} {x : R}
       → Claim (t w s)
       → Runs o b w s (gave x) w' s'
-      → Runs o (loop t i h m b p) w s (gave x) w' s'
-  run_check : {n : ℕ} {e : World → σ → Expr Bool} {a : World → σ → Access} {w : World} {s : σ}
-      → Claim (e w s)
+      → Runs o (loop g t i h m b p) w s (gave x) w' s'
+  run_check : {n : ℕ} {e : World → σ → Fact} {a : World → σ → Access} {w : World} {s : σ}
+      → Says (e w s)
       → Lent (a w s) w
       → Runs o (check n e a) w s next w s
   run_brk : {w : World} {s : σ} → Runs o brk w s broke w s
@@ -196,8 +223,8 @@ TotalCorrect {A} {B} p =
     → Valid w
     → Is (needs p.spec w a) q w.own
     → p.deps w a o
-    → safe (p.spec.pre w a)
-      × (eval (p.spec.pre w a) ≡ true
+    → Defined (p.spec.pre w a)
+      × (Says (p.spec.pre w a)
           → (r : B) × (w' : World) × (s' : p.Vars) × (back : Shares) × (Runs o (p.body w a) w
               (p.vars a) (gave r) w' s')
             × (Returns p.spec q w a r w' back))

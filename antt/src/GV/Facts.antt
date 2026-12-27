@@ -3,14 +3,16 @@ from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌
 from goverify.GV.Access use Apart, writing
 use goverify.GV.Share as S
 from goverify.GV.World use
-    Bits, Loc, Mem, Ref, Shares, Slice, Word, add, at, bits_val, elem, enc, eqb, len, ref_region,
-    same, slice_region, to_int, word, word_limit
+    Bits, Loc, Mem, Ref, Shares, Slice, Str, Word, add, at, bits_val, elem, enc, eq_bits, eqb, len,
+    lit, part_region, ref_region, same, same_text, slice_region, to_int, word, word_limit
 use native.Bool as N
 use native.Int as Z
 from native.Int use up
 from native.Nat use mod-eq_of_lt
 from native.Rat use ℚ, 𝟘, 𝟙, ◌<◌ as ◌<ᵠ◌
-from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use [], ◌∷◌
+from std.Logic use ◌≢◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 -- ── Words as integers
@@ -34,14 +36,12 @@ unfolding to_int
 to_int_word x h = to_int_go x (x % 18446744073709551616) (mod-eq_of_lt (omega h)) h
 
 pub to_int_len : {A : Type 0} (s : Slice A) → to_int (len s) ≡ Z.of_nat s.size
+unfolding len
 to_int_len s = to_int_word s.size (omega (s.fits, s.small))
 
 -- The position that an index names.
 pub index : (x : ℕ) → x < word_limit → up (to_int (word x)) ≡ x
 index x h = rw (to_int_word x h) (Z.up-of_nat x)
-
-pub ltb_nat : (a b : ℕ) → Z.ltb (Z.of_nat a) (Z.of_nat b) ≡ true → a < b
-ltb_nat a b e = omega (Z.linear, (Z.ltb-eq-true_iff _ _).0 e, Z.up-of_nat a, Z.up-of_nat b)
 
 pub eqb_refl : {n : ℕ} (x : Bits n) → eqb x x ≡ true
 eqb_refl x = grind
@@ -59,19 +59,11 @@ not_nil s {i} h = go s.nil refl
 pub in_region : {A : Type 0} (s : Slice A) (i : ℕ) → i < s.size → slice_region s (elem s i) ≡ true
 in_region s i h = rw (not_nil s h) grind
 
--- Reading the element at a constant or computed index is safe.
-pub visible : {A : Type 0} (s : Slice A) (own : Shares) (x : ℕ)
-    → x < s.size
-    → 𝟘 <ᵠ own (elem s x)
-    → (Z.◌≤◌ Z.𝟘 (to_int (word x)))
-      × (up (to_int (word x)) < s.size)
-      × (𝟘 <ᵠ own (elem s (up (to_int (word x)))))
-visible s own x h p =
-    let small : x < word_limit = omega (h, s.fits, s.small) in
-    rw (index x small, to_int_word x small) (Z.of_nat_nonneg x, h, p)
-
-pub bits_of_eqb : (x : Word) (n : ℕ) → N.eqb x.val n ≡ true → x ≡ word n
-bits_of_eqb x n e = let h : x.val ≡ n = grind in sym (bits_val x) ∙ ap word h
+pub in_capacity :
+    {A : Type 0} (s : Slice A) (i : ℕ) → i < s.size → part_region s s.capacity (elem s i) ≡ true
+in_capacity s i h =
+    let small : i < s.capacity = omega (h, s.fits) in
+    let here : s.nil ≡ false = not_nil s h in grind only (small, here)
 
 -- ── References
 
@@ -130,8 +122,8 @@ natural x h = go (N.ltb (2 * x.val) 18446744073709551616) refl h
 pub to_int_succ : (x y : Word)
     → Z.◌≤◌ Z.𝟘 (to_int x)
     → Z.◌<◌ (to_int x) (to_int y)
-    → to_int (add x (word 1)) ≡ Z.◌+◌ (to_int x) Z.𝟙
-unfolding add
+    → to_int (add x (lit 1)) ≡ Z.◌+◌ (to_int x) Z.𝟙
+unfolding add lit
 to_int_succ x y h k =
     let a : (x.val < word_limit) × (to_int x ≡ Z.of_nat x.val) = natural x h in
     let b : (y.val < word_limit) × (to_int y ≡ Z.of_nat y.val) =
@@ -150,3 +142,22 @@ to_int_inj x y h e =
 
 pub eqb_nat : (n : ℕ) → N.eqb n n ≡ true
 eqb_nat n = grind
+
+pub not_empty : (t : Str) → t ≢ [] → same_text t [] ≡ false
+not_empty [] h = absurd (h refl)
+not_empty (x ∷ xs) h = refl
+
+discr : true ≡ false → ⊥
+discr h = absurd cc
+
+pub dec_bits : {n : ℕ} (x y : Bits n) → Dec (x ≡ y)
+dec_bits x y = go (eqb x y) refl
+  where
+    go : (b : Bool) → eqb x y ≡ b → Dec (x ≡ y)
+    go true e = yes (eq_bits.sound x y e)
+    go false e = no λ h. discr (sym (eq_bits.refl x) ∙ ap (eqb x) h ∙ e)
+
+-- ── Truth values
+
+pub or_true : (b : Bool) → b || true ≡ true
+or_true b = grind_qf

@@ -1,0 +1,159 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from goverify.GV.Cmd use Calls
+from goverify.GV.Expr use Says
+from goverify.GV.Facts use in_region
+from goverify.GV.Proof use can_read, held_read, unchanged
+from goverify.GV.Solve use Is, auto, words, ◌&◌
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.World use
+    Bits, Readable, Shares, World, add, at_index, elem, hold, lit, mem_bits, to_int
+use goverify.Generated.examples_indexed_Min as G
+from native.Int use ltb, up, ◌≤◌ as ◌≤ᶻ◌
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Bool use Bool, false, true
+from std.Path use refl, sym, ◌≡◌
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args) where
+  abbrev x : World → ℕ → Bits 64
+  x now j = at_index mem_bits now args.xs j
+
+  -- `m` is the least of the first `i` elements.
+  record Least (now : World) (i : ℕ) (m : Bits 64) : Type 0 where
+    place : ℕ
+    inside : place < i
+    found : x now place ≡ m
+    least : (j : ℕ) → j < i → to_int m ≤ᶻ to_int (x now j)
+
+  first : Least w 1 (x w 0)
+  first = record {
+    place = 0;
+    inside = omega;
+    found = refl;
+    least = λ j j<1. grind only (words, j<1);
+  }
+
+  smaller : {now : World} {i : ℕ} {m : Bits 64}
+      → Least now i m
+      → ltb (to_int (x now i)) (to_int m) ≡ true
+      → Least now (i + 1) (x now i)
+  smaller {now} {i} old less = record {
+    place = i;
+    inside = omega;
+    found = refl;
+    least = λ j j≤i. grind only (words, j≤i, old.least, less);
+  }
+
+  as_before : {now : World} {i : ℕ} {m : Bits 64}
+      → Least now i m
+      → ltb (to_int (x now i)) (to_int m) ≡ false
+      → Least now (i + 1) m
+  as_before {now} {i} old more = record {
+    place = old.place;
+    inside = omega old.inside;
+    found = old.found;
+    least = λ j j≤i. grind only (words, j≤i, old.least, more);
+  }
+
+  -- What the contract says about the first `i` elements.
+  invariant : {now : World} (s : G.Vars) (i : ℕ)
+      → Is (to_int s.i) i
+      → 0 < i
+      → i < args.xs.size + 1
+      → Readable now args.xs
+      → Least now i s.m
+      → Says (G.loop1_invariant w args now record s { xs = args.xs })
+  invariant s i at_i i>0 i≤n readable m =
+      let place : m.place < i = m.inside in
+      grind only (auto, at_i, i>0)
+      & grind only (auto, at_i, i≤n)
+      & grind only (auto, at_i, i≤n, args.xs.fits)
+      & (grind only (auto, at_i, i≤n, args.xs.fits, readable) & (m.place,
+          grind only (auto, at_i, i≤n, args.xs.fits, place),
+          grind only (auto, at_i, i≤n, args.xs.fits, place, m.found)))
+      & grind only (auto, at_i, i≤n, args.xs.fits, readable)
+      & grind only (auto, at_i, i≤n, args.xs.fits, m.least)
+
+  so_far : {now : World} (s : G.Vars)
+      → up (to_int s.i) < args.xs.size + 1
+      → Says (G.loop1_invariant w args now record s { xs = args.xs })
+      → Least now (up (to_int s.i)) s.m
+  so_far s i≤n (_, (_, (_, ((_, (k, k<i, found)), (_, least))))) = record {
+    place = k;
+    inside = grind only (auto, k<i);
+    found = grind only (auto, found, k<i);
+    least = λ j j<i. grind only (auto, least j (grind only (auto, i≤n, args.xs.fits, j<i)));
+  }
+
+  body : G.Loop1_body q w args o
+  body now u here test =
+      let i : ℕ = up (to_int u.i) in
+      let i<n : i < args.xs.size = omega words in
+      let next : Is (to_int (add u.i (lit 1))) (i + 1) = omega words in
+      let readable : Readable now args.xs =
+        λ j j<n. held_read start here.owned _ (rw (in_region args.xs j j<n)) in
+      let old : Least now i u.m = so_far u (omega i<n) here.invariant in
+      (grind only (auto, here.invariant), i<n, readable _ i<n) & record {
+        then = λ less. (grind only (auto, here.invariant), i<n, readable _ i<n) & record {
+          ready = record {
+            kept = refl;
+            invariant =
+                invariant record { xs = args.xs; m = x now i; i = add u.i (lit 1) } (i + 1) next
+                  omega (omega i<n) readable (smaller old less);
+            bounded = grind only (auto, i<n, next);
+            owned = λ _ _. here.owned;
+          };
+          decreases = grind only (auto, i<n, next);
+        };
+        otherwise = λ more. record {
+          ready = record {
+            kept = refl;
+            invariant =
+                invariant record { xs = args.xs; m = u.m; i = add u.i (lit 1) } (i + 1) next omega
+                  (omega i<n) readable (as_before old more);
+            bounded = grind only (auto, i<n, next);
+            owned = λ _ _. here.owned;
+          };
+          decreases = grind only (auto, i<n, next);
+        };
+      }
+
+  exit : G.Loop1_exit q w args o
+  exit now u here i≥n = record {
+    owned = λ _ _. here.owned;
+    ensures = λ back lent.
+        let i=n : up (to_int u.i) ≡ args.xs.size = omega words in
+        let readable : (j : ℕ) → j < args.xs.size → 𝟘 <ᵠ back (elem args.xs j) =
+          λ j j<n. lent _ (rw (in_region args.xs j j<n)) in
+        let m : Least now (up (to_int u.i)) u.m = so_far u (omega i=n) here.invariant in
+        let place : m.place < args.xs.size = omega (i=n, m.inside) in
+        let found : x (hold now back) m.place ≡ u.m = grind only (auto, m.found) in
+        let least : (j : ℕ) → j < args.xs.size → to_int u.m ≤ᶻ to_int (x (hold now back) j) =
+          λ j j<n. grind only (auto, i=n, m.least, j<n) in
+        let P_of_m : (P : Bits 64 → Bool)
+            → ((j : ℕ) → j < args.xs.size → P (x (hold now back) j) ≡ true)
+            → P u.m ≡ true =
+          λ P all. rw (sym found) (all m.place place) in
+        ((readable & (m.place, place, found)) & readable & least) & λ P.
+        ((readable, λ _ _. tt), λ all. P_of_m P all.1);
+  }
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = (tt,
+    λ nonempty.
+      let readable : Readable w args.xs =
+        λ j j<n. can_read start _ (rw (in_region args.xs j j<n)) in
+      let n>0 : 0 < args.xs.size = omega words in
+      (n>0, readable 0 n>0) & record {
+        initially = record {
+          kept = refl;
+          invariant =
+              invariant w q args o start
+                record { xs = args.xs; m = x w q args o start w 0; i = lit 1 } 1 (omega words) omega
+                (omega n>0) readable (first w q args o start);
+          bounded = grind only (auto, n>0);
+          owned = λ _ _. unchanged start;
+        };
+        test = λ _ _ _. tt;
+        body = body w q args o start;
+        exit = exit w q args o start;
+      })

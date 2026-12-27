@@ -7,6 +7,7 @@ package antt
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"unicode/utf8"
 
@@ -34,26 +35,35 @@ func lambda(names string, body term) term { return app("λ "+names+".", body) }
 
 // Lines break at arguments. The layout rule of antt ends a declaration only
 // at its own column, so any deeper indentation continues it.
-func (t term) write(b *strings.Builder, indent int) {
+func (t term) write(b *strings.Builder, indent int) { t.print(b, indent, 100) }
+
+func (t term) print(b *strings.Builder, indent, limit int) {
 	guard.Depth()
 	if len(t.args) == 0 {
 		b.WriteString(t.head)
 		return
 	}
 	b.WriteString("(" + t.head)
-	if indent+t.width <= 100 {
+	if indent+t.width <= limit {
 		for _, a := range t.args {
 			b.WriteByte(' ')
-			a.write(b, indent)
+			a.print(b, indent, limit)
 		}
 	} else {
 		inner := min(indent+2, 60)
 		for _, a := range t.args {
 			b.WriteString("\n" + strings.Repeat(" ", inner))
-			a.write(b, inner)
+			a.print(b, inner, limit)
 		}
 	}
 	b.WriteByte(')')
+}
+
+// flat prints a term on one line.
+func flat(t term) string {
+	var b strings.Builder
+	t.print(&b, 0, math.MaxInt)
+	return b.String()
 }
 
 func unsupported(format string, args ...any) {

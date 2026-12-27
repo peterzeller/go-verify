@@ -1,30 +1,24 @@
 -- `First` returns `xs[0]`. The contract asks for a slice that isn't empty and
 -- borrows its elements, so the read is in bounds and allowed.
 from Prim.Native.Nat use ◌<◌
-from goverify.GV.Facts use in_region, ltb_nat, to_int_len, to_int_word, visible
+from goverify.GV.Facts use in_region
 from goverify.GV.Proof use can_read, unchanged
+from goverify.GV.Solve use at_hold, words, ◌&◌
 from goverify.GV.Sound use Conditions
-from goverify.GV.World use elem, slice_region
+from goverify.GV.World use elem, mem_bits, slice_region
 use goverify.Generated.examples_first_First as G
 from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
 from std.Bool use true
-from std.Path use ◌≡◌
+from std.Path use sym, ◌≡◌
 
 pub conditions : Conditions G.program
-conditions w q args _ start _ requires = (search (visible args.xs w.own 0 nonempty readable),
-    record {
-      owned = λ _ _. unchanged start;
-      ensures = λ back lent. record {
-        ok = search (visible args.xs back 0 nonempty (lent _ (rw borrowed)));
-        holds = grind;
-      };
-    })
-  where
-    nonempty : 0 < args.xs.size
-    nonempty = ltb_nat 0 args.xs.size (rw (to_int_word 0 omega, to_int_len args.xs) at requires)
-
-    borrowed : slice_region args.xs (elem args.xs 0) ≡ true
-    borrowed = in_region args.xs 0 nonempty
-
-    readable : 𝟘 <ᵠ w.own (elem args.xs 0)
-    readable = can_read start _ (rw borrowed)
+conditions w q args o start _ = (tt,
+    λ requires.
+      let nonempty : 0 < args.xs.size = omega (words, requires) in
+      let borrowed : slice_region args.xs (elem args.xs 0) ≡ true = in_region args.xs 0 nonempty in
+      let readable : 𝟘 <ᵠ w.own (elem args.xs 0) = can_read start _ (rw borrowed) in
+      (nonempty, readable) & record {
+        owned = λ _ _. unchanged start;
+        ensures =
+            λ back lent. (nonempty, lent _ (rw borrowed)) & sym (at_hold mem_bits w back args.xs 0);
+      })

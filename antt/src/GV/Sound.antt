@@ -5,11 +5,11 @@ use goverify.GV.Cmd as C
 from goverify.GV.Cmd use
     Calls, Cmd, Contract, End, Evolves, Lends, Part, Program, Returns, Runs, TotalCorrect, moved,
     needs, returns, settle
-from goverify.GV.Expr use Claim, Expr, both_parts, checked, eval, safe
+from goverify.GV.Expr use Claim, Defined, Expr, Fact, Says, both_parts, checked, eval, safe
 use goverify.GV.Share as S
 from goverify.GV.Vc use
-    Frame, Gains, Has, Holds, Iteration, Next, Post, Scope, after, ending, normally, shifted, vc,
-    wants
+    Call, Frame, Gains, Has, Holds, Iteration, Next, Post, Scope, after, ending, normally, shifted,
+    vc, wants
 from goverify.GV.World use
     Bounded, Full, Loc, Shares, Val, Valid, World, alloc, hold, same, seen, write
 use native.Bool as N
@@ -20,7 +20,7 @@ from native.Rat use 𝟘, 𝟙, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.Logic use Empty, inl, inr, ◌≢◌, ◌⊎◌
 from std.Option use some
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ── One step
 
@@ -443,10 +443,23 @@ mod _ {σ R : Type 0} {o : Calls} {x : Scope} (hx : Entry x) where
       → ((r : B) → Sound o x (k r))
       → Sound o x (C.call id c a k)
   sound_call {A} {B} id c a k hk d w s q hw h = go (
-      h.1.meets (hold w m) p v (part_lent w hx.part) (valid_hold {w = w} hw.valid lends_m)
-        (record { apart = h.2.apart; is = λ l. refl })
-        (h.3 m (lent_permits (needs c w v) (part_lent w hx.part))))
+      call.meets.meets (hold w m) p v (part_lent w hx.part) (valid_hold {w = w} hw.valid lends_m)
+        (record { apart = call.lent.apart; is = λ l. refl })
+        (call.requires m (lent_permits (needs c w v) (part_lent w hx.part))))
     where
+      parts :
+          safe (a w s)
+          × Call o x.part id c w
+              (eval (a w s))
+              λ r w'. vc o x (k r) (λ l. d l || moved c w (eval (a w s)) w' l) w' s q
+      parts = both_parts (a w s) h
+
+      call :
+          Call o x.part id c w
+            (eval (a w s))
+            λ r w'. vc o x (k r) (λ l. d l || moved c w (eval (a w s)) w' l) w' s q
+      call = parts.1
+
       v : A
       v = eval (a w s)
 
@@ -457,7 +470,7 @@ mod _ {σ R : Type 0} {o : Calls} {x : Scope} (hx : Entry x) where
       m = amount (needs c w v) p
 
       lends_m : Lends w m
-      lends_m = lends_amount hx.part hw.valid h.2
+      lends_m = lends_amount hx.part hw.valid call.lent
 
       go :
           (r : B) × (w' : World) × (back : Shares) × (o A B id (hold w m) v ≡ some (r, w'))
@@ -465,10 +478,11 @@ mod _ {σ R : Type 0} {o : Calls} {x : Scope} (hx : Entry x) where
           → Reached o x (C.call id c a k) w s q
       go (r, w', back, run, ret) =
           let e : Evolves x.start (hold w' (settle w.own m back)) =
-            evolves_trans hw.evolves (call_evolves hx.part hw.valid h.2 ret) in
+            evolves_trans hw.evolves (call_evolves hx.part hw.valid call.lent ret) in
           let f : Frame (needs c w v).writes (moved c w v w') w (hold w' (settle w.own m back)) =
-            call_frame hx.part hw.valid h.2 ret in
-          let good : Valid (hold w' (settle w.own m back)) = call_valid hx.part hw.valid h.2 ret in
+            call_frame hx.part hw.valid call.lent ret in
+          let good : Valid (hold w' (settle w.own m back)) =
+            call_valid hx.part hw.valid call.lent ret in
           under
             (hk r (λ l. d l || moved c w v w' l) (hold w' (settle w.own m back)) s q
               (record {
@@ -483,34 +497,39 @@ mod _ {σ R : Type 0} {o : Calls} {x : Scope} (hx : Entry x) where
                 };
                 valid = good;
               })
-              (h.4 r (hold w' (settle w.own m back)) m back ret.post ret.is.apart
-                (call_gains hx.part hw.valid h.2 ret) f good))
-            λ e' w'' s'' rk. C.run_call m back h.0 lends_m run ret.lends rk
+              (call.then r (hold w' (settle w.own m back)) m back (record {
+                ensures = ret.post;
+                apart = ret.is.apart;
+                gains = call_gains hx.part hw.valid call.lent ret;
+                frame = f;
+                valid = good;
+              })))
+            λ e' w'' s'' rk. C.run_call m back parts.0 lends_m run ret.lends rk
 
-  mod _ (t i : World → σ → Expr Bool) (h : World → σ → Access) (m : World → σ → Expr ℤ)
-      (b p : Cmd σ R) (hb : Sound o x b) (hp : Sound o x p) (q : Post σ R)
+  mod _ (g : σ → σ → σ) (t : World → σ → Expr Bool) (i : World → σ → Fact) (h : World → σ → Access)
+      (m : World → σ → Expr ℤ) (b p : Cmd σ R) (hb : Sound o x b) (hp : Sound o x p) (q : Post σ R)
       (loop : (d : Loc → Bool) × (w : World) × (s : σ) × (vc o x
-          (C.loop t i h m b p)
+          (C.loop g t i h m b p)
           d w s q)) where
-    abbrev keep : World → σ → Type 0
-    keep = loop.3.keep
+    abbrev base : σ
+    base = loop.2
 
     -- What an iteration starts from.
     record Start_ (w : World) (s : σ) (n : ℕ) : Type 0 where
       evolves : Evolves x.start w
       valid : Valid w
-      keeps : keep w s
+      keeps : g base s ≡ s
       holds : Holds x w (h w s)
-      invariant : Claim (i w s)
+      invariant : Says (i w s)
       bounded : checked (m w s) (Z.◌≤◌ Z.𝟘 (eval (m w s)))
       left : up (eval (m w s)) < n
 
     abbrev Goal : World → σ → Type 1
-    Goal w s = Reached o x (C.loop t i h m b p) w s q
+    Goal w s = Reached o x (C.loop g t i h m b p) w s q
 
     -- The post statement ends in another iteration.
     abbrev Again : World → σ → Post σ R
-    Again w s r d w'' s'' = normally r (Next x i h m keep (eval (m w s)) d w'' s'')
+    Again w s r d w'' s'' = normally r (Next x i h m (g base) (eval (m w s)) d w'' s'')
 
     posted : {v w' : World} {u s' : σ} {P : Type 1} (e : End R)
         → normally e P
@@ -597,9 +616,8 @@ mod _ {σ R : Type 0} {o : Calls} {x : Scope} (hx : Entry x) where
           post = z;
         }
 
-        here : Iteration x i h m keep w s
+        here : Iteration x i h m w s
         here = record {
-          kept = hs.keeps;
           invariant = hs.invariant;
           bounded = hs.bounded;
           owned = hs.holds;
@@ -607,14 +625,33 @@ mod _ {σ R : Type 0} {o : Calls} {x : Scope} (hx : Entry x) where
           valid = hs.valid;
         }
 
+        -- The conditions speak of a state `g base u`, and `s` is one.
+        test : safe (t w s)
+        test = subst (λ z. Iteration x i h m w z → safe (t w z)) hs.keeps (loop.3.test w s) here
+
+        exit : eval (t w s) ≡ false → q C.next (shifted x w) w s
+        exit =
+            subst (λ z. Iteration x i h m w z → eval (t w z) ≡ false → q C.next (shifted x w) w z)
+              hs.keeps (loop.3.exit w s) here
+
+        step :
+            eval (t w s) ≡ true
+            → vc o x b (shifted x w) w s (ending (λ d w'' s''. vc o x p d w'' s'' (Again w s)) q)
+        step =
+            subst
+              (λ z.
+                Iteration x i h m w z
+                → eval (t w z) ≡ true
+                → vc o x b (shifted x w) w z
+                    (ending (λ d w'' s''. vc o x p d w'' s'' (Again w z)) q))
+              hs.keeps (loop.3.body w s) here
+
         go : (g : Bool) → eval (t w s) ≡ g → Goal w s
-        go false e =
-            stay (shifted x w) C.next s now (C.run_exit (loop.3.test w s here) e)
-              (loop.3.exit w s here e)
+        go false e = stay (shifted x w) C.next s now (C.run_exit test e) (exit e)
         go true e =
             let v : Reached o x b w s (ending (λ d w'' s''. vc o x p d w'' s'' (Again w s)) q) =
-              hb (shifted x w) w s _ now (loop.3.body w s here e) in
-            body (record { ok = loop.3.test w s here; holds = e }) v v.end v.runs v.post
+              hb (shifted x w) w s _ now (step e) in
+            body (record { ok = test; holds = e }) v v.end v.runs v.post
 
     iterate : (n : ℕ) (w : World) (s : σ) → Start_ w s n → Goal w s
     iterate zero w s hs = absurd (omega hs.left)
@@ -651,8 +688,8 @@ mod _ {σ R : Type 0} {o : Calls} {x : Scope} (hx : Entry x) where
   sound (C.store l v) d w s q hw h = sound_store l v d w s q hw h
   sound (C.alloc init k) d w s q hw h = sound_alloc init k (λ n. sound (k n)) d w s q hw h
   sound (C.call id c a k) d w s q hw h = sound_call id c a k (λ r. sound (k r)) d w s q hw h
-  sound (C.loop t i a m b p) d w s q hw h =
-      iterate t i a m b p (sound b) (sound p) q (d, w, s, h) (suc (up (eval (m w s)))) w s
+  sound (C.loop g t i a m b p) d w s q hw h =
+      iterate g t i a m b p (sound b) (sound p) q (d, w, s, h) (suc (up (eval (m w s)))) w s
         (record {
           evolves = hw.evolves;
           valid = hw.valid;
@@ -677,7 +714,7 @@ pub record Exit {A B : Type 0} (c : Contract A B) (x : Scope) (a : A) (r : B) (d
   pub owned : Has x d w (c.gives (seen x.start) a r (seen w))
   pub ensures : (back : Shares)
       → Permits (returns c x.start a r w) back
-      → Claim (c.post x.start a r (hold w back))
+      → Says (c.post x.start a r (hold w back))
 
 abbrev pub scope : {A B : Type 0} → Contract A B → Shares → World → A → Scope
 scope c q w a = record {
@@ -695,9 +732,10 @@ pub record Start {A B : Type 0} (c : Contract A B) (q : Shares) (w : World) (a :
   pub writes : (l : Loc) → (needs c w a).writes l ≡ true → Full w l
   pub reads : (l : Loc) → (needs c w a).reads l ≡ true → q l ≤ᵠ w.own l
 
-abbrev pub Finished : {A B : Type 0} (p : Program A B) → Shares → World → A → Post p.Vars B
-Finished p q w a (C.gave r) d w' s = Exit p.spec (scope p.spec q w a) a r d w'
-Finished p q w a _ d w' s = Empty
+-- A function ends with a return.
+abbrev pub Returned : {A B S : Type 0} → Contract A B → Shares → World → A → Post S B
+Returned c q w a (C.gave r) d w' s = Exit c (scope c q w a) a r d w'
+Returned c q w a _ d w' s = Empty
 
 -- What a proof shows. TotalCorrect itself never mentions vc.
 abbrev pub Conditions : {A B : Type 0} → Program A B → Type 1
@@ -705,18 +743,25 @@ Conditions {A} p =
     (w : World) (q : Shares) (a : A) (o : Calls)
     → Start p.spec q w a
     → p.deps w a o
-    → checked (p.spec.pre w a) (
-        eval (p.spec.pre w a) ≡ true
-        → vc o (scope p.spec q w a) (p.body w a) (λ _. false) w (p.vars a) (Finished p q w a))
+    → Defined (p.spec.pre w a)
+      × (Says (p.spec.pre w a)
+          → vc o (scope p.spec q w a) (p.body w a) (λ _. false) w (p.vars a)
+              (Returned p.spec q w a))
 
 pub total : {A B : Type 0} (p : Program A B) → Conditions p → TotalCorrect p
 total {A} {B} p h w q a o hq hv his hd = (start.0, λ e. ending_ (start.1 e))
   where
     start :
-        safe (p.spec.pre w a)
-        × (eval (p.spec.pre w a) ≡ true
-            → vc o (scope p.spec q w a) (p.body w a) (λ _. false) w (p.vars a) (Finished p q w a))
-    start = both_parts (p.spec.pre w a) (
+        Defined (p.spec.pre w a)
+        × (Says (p.spec.pre w a)
+            → vc o
+                (scope p.spec q w a)
+                (p.body w a)
+                (λ _. false)
+                w
+                (p.vars a)
+                (Returned p.spec q w a))
+    start =
         h w q a o
           (record {
             part = hq;
@@ -726,7 +771,7 @@ total {A} {B} p h w q a o hq hv his hd = (start.0, λ e. ending_ (start.1 e))
             reads = λ l e.
                 rw (his.is l, e) (S.share_least ((needs p.spec w a).writes l) (q l) (hq l).1);
           })
-          hd)
+          hd
 
     Out : Type 1
     Out =
@@ -735,13 +780,14 @@ total {A} {B} p h w q a o hq hv his hd = (start.0, λ e. ending_ (start.1 e))
         × (Returns p.spec q w a r w' back)
 
     ending_ :
-        vc o (scope p.spec q w a) (p.body w a) (λ _. false) w (p.vars a) (Finished p q w a) → Out
+        vc o (scope p.spec q w a) (p.body w a) (λ _. false) w (p.vars a) (Returned p.spec q w a)
+        → Out
     ending_ k = go z.end z.runs z.post
       where
-        z : Reached o (scope p.spec q w a) (p.body w a) w (p.vars a) (Finished p q w a)
+        z : Reached o (scope p.spec q w a) (p.body w a) w (p.vars a) (Returned p.spec q w a)
         z =
             sound (record { part = hq; valid = hv; is = his }) (p.body w a) (λ _. false) w
-              (p.vars a) (Finished p q w a)
+              (p.vars a) (Returned p.spec q w a)
               (record {
                 evolves = evolves_refl w;
                 frame = record {
@@ -756,7 +802,7 @@ total {A} {B} p h w q a o hq hv his hd = (start.0, λ e. ending_ (start.1 e))
 
         go : (e : End B)
             → Runs o (p.body w a) w (p.vars a) e z.w' z.s'
-            → Finished p q w a e z.d z.w' z.s'
+            → Returned {S = p.Vars} p.spec q w a e z.d z.w' z.s'
             → Out
         go (C.gave r) runs e =
             let held : Holds (scope p.spec q w a) z.w' (p.spec.gives (seen w) a r (seen z.w')) =
