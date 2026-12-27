@@ -3,7 +3,7 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from goverify.GV.Facts use dec_enc, eqb_nat, full_pos, natural, same_refl, to_int_len, to_int_word
 from goverify.GV.World use
-    Bits, Loc, Mem, Shares, Slice, Val, Word, World, add, alloc, at_index, count, elem, hold,
+    Bits, Loc, Mem, Shares, Slice, Val, Word, World, add, alloc, at_index, capacity, count, elem, hold,
     larger, len, listed, lit, new_slice, nth, prefix, same, sub, tabulate, to_int, word, word_limit,
     write
 use native.Bool as N
@@ -14,7 +14,7 @@ from native.Rat use 𝟙 as 𝟙ᵠ
 from std.Bool use Bool, cond, false, true
 from std.List use List
 from std.Logic use ◌≢◌
-from std.Path use ap, refl, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 -- ── Words: `omega words`
 
@@ -88,6 +88,35 @@ word_is s n h =
 
 pub len_is : {A : Type 0} (s : Slice A) → Is (to_int (len s)) s.size
 len_is s = is_nat s.size (to_int_len s)
+
+pub len_word : {A : Type 0} (s : Slice A) → len s ≡ word s.size
+unfolding len
+len_word s = refl
+
+pub len_lit : {A : Type 0} {s : Slice A} {n : ℕ} → s.size ≡ n → len s ≡ lit n
+unfolding len lit
+len_lit e = ap word e
+
+pub capacity_lit : {A : Type 0} {s : Slice A} {n : ℕ} → s.capacity ≡ n → capacity s ≡ lit n
+unfolding capacity lit
+capacity_lit e = ap word e
+
+-- A length that is known as a word
+pub size_is : {A : Type 0} (s : Slice A) (n : ℕ) → n < word_limit → len s ≡ word n → s.size ≡ n
+size_is s n h e =
+    let a : to_int (word n) ≡ Z.of_nat s.size = ap to_int (sym e) ∙ to_int_len s in
+    Z.of_nat_inj (sym a ∙ to_int_word n h)
+
+-- `len(t) == len(s) + 1`
+pub one_longer : {A : Type 0} (s t : Slice A)
+    → len t ≡ add (len s) (lit 1)
+    → suc s.size < word_limit
+    → t.size ≡ suc s.size
+one_longer s t e small =
+    let one : Is (to_int (lit 1)) 1 = lit_is 1 omega in
+    let sum : Is (to_int (len t)) (up (to_int (len s)) + up (to_int (lit 1))) =
+      rw e (add_is (len s) (lit 1) (len_is s).1 one.1 (omega (len_is s, one, small))) in
+    omega (len_is t, len_is s, one, sum)
 
 -- `max(x, y)` is at least both.
 abbrev pub Tops : {n : ℕ} (x y m : Bits n) → Type 0
@@ -202,6 +231,18 @@ nth_tabulate z (suc n) f zero h = refl
 nth_tabulate z (suc n) f (suc i) h = nth_tabulate z n (λ i. f (suc i)) i (omega h)
 
 -- ── Loops over positions
+
+-- What holds below `n` and at `n` holds below `n + 1`.
+pub below_next : (P : ℕ → Type 0) (n : ℕ)
+    → ((j : ℕ) → j < n → P j)
+    → P n
+    → (j : ℕ) → j < suc n
+    → P j
+below_next P n below here j h = go (D.dec_lt j n)
+  where
+    go : Dec (j < n) → P j
+    go (yes less) = below j less
+    go (no more) = let e : j ≡ n = omega (h, more) in rw e here
 
 -- ── All of them: `grind auto` closes most conditions, given the invariant
 

@@ -65,6 +65,10 @@ in_capacity s i h =
     let small : i < s.capacity = omega (h, s.fits) in
     let here : s.nil ≡ false = not_nil s h in grind only (small, here)
 
+pub visible_owned :
+    {A : Type 0} (s : Slice A) (l : Loc) → slice_region s l ≡ true → part_region s s.capacity l ≡ true
+visible_owned s l e = let fits = s.fits in grind only (fits, e)
+
 -- ── References
 
 pub in_object : {A : Type 0} (p : Ref A) (i : ℕ) → p.nil ≡ false → ref_region p (at p i) ≡ true

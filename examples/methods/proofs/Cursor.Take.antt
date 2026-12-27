@@ -1,0 +1,63 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Facts use dec_enc, same_refl
+from goverify.GV.Proof use lend_reading, same_value, unchanged
+from goverify.GV.Solve use at_hold, at_kept, auto, numbers, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use add, at, cons, first, lit, mem_bits, to_int, write
+use goverify.Generated.examples_methods_Cursor_2eTake as G
+use goverify.Lemmas.Cursor as L
+from native.Int use up
+from std.Bool use false, true
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start meets =
+    let c = args.c in
+    let owns_ : c.nil ≡ false → L.Owns mem_bits c w =
+      λ nonnil. L.owns mem_bits c nonnil start.part (unchanged start) in
+    (tt & λ nonnil. let own = owns_ nonnil in grind only (auto, nonnil, own.field_read),
+      λ requires.
+        let (nonnil, (pos≥0, (pos<n, _))) = requires in
+        let own = owns_ nonnil in
+        let inside : up (to_int (first (G.mem_Position.dec (w.heap (at c 1)))))
+            < (L.toks mem_bits c w).size =
+          grind only (numbers, pos≥0, pos<n) in
+        let held = unchanged start in
+        (nonnil, own.field_read 0) & (nonnil, own.field_read 1) & record {
+          meets = meets;
+          lent = lend_reading start.part held λ l e. rw e refl;
+          requires = λ _ _. pos≥0.1 & pos<n.1.1;
+          then = λ v now _ back said.
+              let (same, held_now) =
+                L.read_only mem_bits c nonnil start.part start.valid held said.frame (λ l. refl)
+                  λ _ l. grind_qf in
+              let own_now = L.owns mem_bits c nonnil start.part held_now in
+              let pos_same : now.heap (at c 1) ≡ w.heap (at c 1) =
+                same_value start.valid said.frame _ (own.field_read 1) refl in
+              nonnil & (nonnil, own_now.field_read 1) & record {
+                owned = own_now.field 1;
+                then =
+                    let stored = L.stored mem_bits c _ own_now in
+                    record {
+                      owned = λ _ _. L.held_stored mem_bits c _ stored held_now;
+                      ensures = λ back can.
+                          let r = L.borrow_reads mem_bits c {w = write now (at c 1) _} nonnil can in
+                          ((nonnil, r.field 0) & tt)
+                          & ((nonnil, own.field_read 0)
+                              & (nonnil, own.field_read 1)
+                              & (pos≥0.1, inside, own.token _ inside)
+                              & (said.ensures.1
+                                  ∙ at_hold mem_bits now _ _ _
+                                  ∙ L.same_token mem_bits c same _ inside))
+                          & ((nonnil, r.field 1)
+                              & (nonnil, own.field_read 1)
+                              & rw (same_refl (at c 1),
+                                    dec_enc G.mem_Position (
+                                      cons
+                                        (add (first (G.mem_Position.dec (now.heap (at c 1))))
+                                          (lit 1))
+                                        tt))
+                                  (ap (λ v. add (first (G.mem_Position.dec v)) (lit 1)) pos_same));
+                    };
+              };
+        })

@@ -1,15 +1,16 @@
 -- Words for proofs about generated programs: what a pointer holds, and who
 -- owns which location.
 from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
-from goverify.GV.Access use Access, Held, Lent, any, both, none, writing
+from goverify.GV.Access use Access, Held, Lent, any, both, none, reading, writing
 use goverify.GV.Cmd as C
 from goverify.GV.Cmd use Part
-from goverify.GV.Facts use dec_enc, eqb_nat, same_other, same_refl, to_int_word
+from goverify.GV.Facts use dec_enc, eqb_nat, or_true, same_other, same_refl, to_int_word
 use goverify.GV.Share as S
+from goverify.GV.Solve use own_new, own_older
 from goverify.GV.Sound use Exit, Start, scope
 from goverify.GV.Vc use Frame
 from goverify.GV.World use
-    Bits, Full, Loc, Ref, Shares, Val, Valid, World, alloc, at, cells, enc, mem_bits, new,
+    Bits, Full, Loc, Ref, Shares, Val, Valid, World, alloc, at, cells, enc, mem_bits, new, part_region, Slice,
     ref_region, to_int, word, write
 use native.Bool as N
 use native.Decide as D
@@ -111,6 +112,19 @@ nothing_lent = record {
   part = λ l e. absurd cc;
 }
 
+-- A callee that only reads a part of what the caller holds for reading
+pub lend_reading : {a : _} {r : Loc → Bool} {q : Shares} {w : World}
+    → Part q
+    → Held a q w
+    → ((l : Loc) → r l ≡ true → a.reads l ≡ true)
+    → Lent (both (reading r) none) w
+lend_reading {r = r} part held within = record {
+  apart = (tt, tt, λ l. refl);
+  full = λ l e. absurd cc;
+  part =
+      λ l e. let mine : r l ≡ true = grind_qf in S.lt_le (part l).0 (held.part l (within l mine));
+}
+
 -- What a call doesn't write keeps its value.
 pub same_value : {w now : World} {written moved : Loc → Bool}
     → Valid w
@@ -119,6 +133,26 @@ pub same_value : {w now : World} {written moved : Loc → Bool}
     → written l ≡ false
     → now.heap l ≡ w.heap l
 same_value {w} valid frame l pos e = frame.heap l (exists {w = w} valid l pos) e
+
+-- A callee that borrows nothing leaves everything as it was.
+pub after_quiet_call : {a : _} {q : Shares} {w now : World} {written moved : Loc → Bool}
+    → Part q
+    → Valid w
+    → Held a q w
+    → ((l : Loc) → moved l ≡ false)
+    → ((l : Loc) → written l ≡ false)
+    → Frame written moved w now
+    → Held a q now × ((l : Loc) → any a l ≡ true → now.heap l ≡ w.heap l)
+after_quiet_call {a} {q} {w} part valid h still quiet frame =
+    (after_call part valid h (λ l _. still l) frame,
+      λ l e. same_value {w = w} valid frame l (positive l e) (quiet l))
+  where
+    positive : (l : Loc) → any a l ≡ true → 𝟘 <ᵠ w.own l
+    positive l e = go (a.writes l) refl
+      where
+        go : (b : Bool) → a.writes l ≡ b → 𝟘 <ᵠ w.own l
+        go true v = rw (h.full l v) S.zero_one
+        go false v = let r : a.reads l ≡ true = grind_qf in S.lt_le (part l).0 (h.part l r)
 
 pub nothing : {q : Shares} {w : World} → Held (both none none) q w
 nothing = record { apart = (tt, tt, λ l. refl); full = λ l e. absurd cc; part = λ l e. absurd cc }
@@ -208,3 +242,116 @@ handed_over {k} {mine} {yours} {q} {w} {now} {moved = moved} part valid h kept f
     go_full : (l : Loc) (b : Bool) → k.writes l ≡ b → k.writes l || yours l ≡ true → Full now l
     go_full l true v e = same l (rw v grind_qf) ∙ h.full l (rw v refl)
     go_full l false v e = full l grind_qf
+
+-- A callee that takes `mine` for good borrows nothing else.
+pub lend_all : {k : Access} {mine : Loc → Bool} {q : Shares} {w : World}
+    → Held (both k (writing mine)) q w
+    → Lent (both none (writing mine)) w
+lend_all {k} {mine} h = record {
+  apart = (tt, tt, λ l. untouched (mine l));
+  full = λ l e. h.full l (rw e (or_true (k.writes l)));
+  part = λ l e. absurd cc;
+}
+  where
+    untouched : (b : Bool) → not (b && false) ≡ true
+    untouched b = grind_qf
+
+-- What the function borrows for reading keeps its value when only `mine` is
+-- written.
+pub still_there : {r mine : Loc → Bool} {q : Shares} {w now : World} {written moved : Loc → Bool}
+    → Part q
+    → Valid w
+    → Held (both (reading r) (writing mine)) q w
+    → ((l : Loc) → mine l ≡ false → written l ≡ false)
+    → Frame written moved w now
+    → (l : Loc) → r l ≡ true
+    → now.heap l ≡ w.heap l
+still_there {r} {mine} {q} {w} part valid h only frame l e =
+    let any_ : r l || false ≡ true = rw e refl in
+    let apart : mine l ≡ false = apart_from {k = reading r} {mine = mine} {q = q} {w = w} h l any_ in
+    same_value {w = w} valid frame l (S.lt_le (part l).0 (h.part l any_)) (only l apart)
+
+-- The function keeps a part of what it owns.
+pub give_part : {k : Access} {all mine : Loc → Bool} {q : Shares} {w : World}
+    → Held (both k (writing all)) q w
+    → ((l : Loc) → mine l ≡ true → all l ≡ true)
+    → Held (both k (writing mine)) q w
+give_part {k} {all} {mine} h within = record {
+  apart = (h.apart.0, tt, λ l. apart (k.reads l) (k.writes l) (all l) (mine l) (within l) (h.apart.2 l));
+  full = λ l e. h.full l (wider (k.writes l) (all l) (mine l) (within l) e);
+  part = h.part;
+}
+  where
+    apart : (r v a m : Bool)
+        → (m ≡ true → a ≡ true)
+        → not (v && (false || a)) && not (a && (r || v)) ≡ true
+        → not (v && (false || m)) && not (m && (r || v)) ≡ true
+    apart r v a m f h = grind
+
+    wider : (v a m : Bool) → (m ≡ true → a ≡ true) → v || m ≡ true → v || a ≡ true
+    wider v a m f h = grind
+
+-- A slice that is nil has no elements to own.
+pub own_none : {k : Access} {mine : Loc → Bool} {q : Shares} {w : World}
+    → Held (both k none) q w
+    → ((l : Loc) → mine l ≡ false)
+    → Held (both k (writing mine)) q w
+own_none {k} {mine} h empty = record {
+  apart = (h.apart.0, tt, λ l. rw (empty l) (h.apart.2 l));
+  full = λ l e. h.full l (rw (empty l) at e);
+  part = h.part;
+}
+
+-- A new object belongs to the function, and what it kept stays the same.
+pub own_fresh : {k : Access} {mine : Loc → Bool} {q : Shares} {w : World}
+    → Part q
+    → Valid w
+    → Held (both k none) q w
+    → (init : ℕ → Val)
+    → ((l : Loc) → mine l ≡ true → l.0 ≡ w.next)
+    → Held (both k (writing mine)) q (alloc w init)
+own_fresh {k} {mine} {q} {w} part valid h init new_ = record {
+  apart = (h.apart.0, tt, λ l. go (k.reads l) (k.writes l) (mine l) (apart l));
+  full = λ l e. full l (mine l) refl e;
+  part = λ l e. subst (λ o. q l ≤ᵠ o) (sym (own_older w init l (old l (kept_read (k.reads l) (k.writes l) e)))) (h.part l e);
+}
+  where
+    kept_read : (r v : Bool) → r || false ≡ true → r || v ≡ true
+    kept_read r v e = grind_qf
+
+    old : (l : Loc) → any k l ≡ true → l.0 < w.next
+    old l e =
+        let used : any (both k none) l ≡ true = wide (k.reads l) (k.writes l) e in
+        exists {w = w} valid l (positive l (k.writes l) refl e)
+      where
+        wide : (r v : Bool) → r || v ≡ true → (r || false) || (v || false) ≡ true
+        wide r v e = grind_qf
+
+        positive : (l : Loc) (v : Bool) → k.writes l ≡ v → any k l ≡ true → 𝟘 <ᵠ w.own l
+        positive l true v e = rw (h.full l (rw v refl)) S.zero_one
+        positive l false v e = S.lt_le (part l).0 (h.part l (let r : k.reads l ≡ true = grind_qf in rw r refl))
+
+    apart : (l : Loc) → mine l ≡ true → any k l ≡ false
+    apart l m = go (any k l) refl
+      where
+        go : (b : Bool) → any k l ≡ b → b ≡ false
+        go false e = refl
+        go true e = absurd let less : l.0 < w.next = old l e in omega (less, new_ l m)
+
+    go : (r v m : Bool)
+        → (m ≡ true → r || v ≡ false)
+        → not (v && (false || m)) && not (m && (r || v)) ≡ true
+    go r v false f = grind_qf
+    go r v true f = let e : r || v ≡ false = f refl in grind_qf
+
+    full : (l : Loc) (m : Bool) → mine l ≡ m → k.writes l || mine l ≡ true → Full (alloc w init) l
+    full l true m e = own_new w init l (new_ l m)
+    full l false m e =
+        let v : k.writes l ≡ true = grind_qf in
+        own_older w init l (old l (rw v (or_true (k.reads l)))) ∙ h.full l (rw v refl)
+
+-- Every element of a new slice lies in the new object.
+pub region_object : {A : Type 0} (s : Slice A) (n : ℕ) (l : Loc)
+    → part_region s n l ≡ true
+    → l.0 ≡ s.id
+region_object s n l e = grind only e

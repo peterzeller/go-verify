@@ -1,0 +1,108 @@
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from goverify.GV.Cmd use Calls
+from goverify.GV.Facts use in_region
+from goverify.GV.Proof use can_read, exists, held_read, unchanged
+from goverify.GV.Solve use Is, auto, word_is, words, ◌&◌
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Vc use Frame
+from goverify.GV.World use
+    Bits, Loc, Mem, Readable, Shares, Slice, World, add, at, elem, lit, mem_bits, mem_slice, to_int,
+    word
+use goverify.Generated.examples_methods_Cursor_2eCount as G
+use goverify.Lemmas.Cursor as L
+use native.Int as Z
+from native.Int use up
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Bool use Bool, false
+from std.Path use ap, refl, subst, sym, ◌≡◌
+
+abbrev ints : Mem (Bits 64)
+ints = mem_bits
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (nonnil : args.c.nil ≡ false) where
+  -- `c.Tokens`
+  abbrev xs : Slice (Bits 64)
+  xs = L.toks ints args.c w
+
+  before : L.Reads ints args.c w w.own
+  before = L.looks ints args.c nonnil start.part (unchanged start)
+
+  -- The loop writes nothing, so `c.Tokens` stays the same slice.
+  same_tokens : {now : World} {moved : Loc → Bool}
+      → Frame (λ _. false) moved w now
+      → L.toks ints args.c now ≡ xs
+  same_tokens frame =
+      ap mem_slice.dec
+        (frame.heap (at args.c 0) (exists {w = w} start.valid _ (before.field 0)) refl)
+
+  body : G.Loop1_body q w args o xs
+  body now u here test =
+      let i : ℕ = u.loop1_index in
+      let i<n : i < xs.size = grind only test in
+      let at_i : Is (to_int (word i)) i = word_is xs i (omega i<n) in
+      let next : Is (to_int (word (suc i))) (suc i) = word_is xs (suc i) (omega i<n) in
+      let same = same_tokens here.frame in
+      let reads = L.looks ints args.c {w = now} nonnil start.part here.owned in
+      let readable : 𝟘 <ᵠ now.own (elem xs i) =
+        subst (λ s. (j : ℕ) → j < s.size → 𝟘 <ᵠ now.own (elem s j)) same reads.token i i<n in
+      let (_, (held, (n≥0, n≤i))) = here.invariant in
+      let more : Is (to_int (add u.n (lit 1))) (up (to_int u.n) + 1) =
+        grind only (auto, xs.fits, i<n, at_i, n≥0, n≤i) in
+      grind only (at_i, i<n, readable, Z.linear) & record {
+        then = λ _. record {
+          ready = record {
+            kept = refl;
+            invariant =
+                i<n
+                & held
+                & grind only (auto, i<n, next, more)
+                & grind only (auto, i<n, at_i, next, more, n≤i);
+            bounded = grind only (auto, i<n);
+            owned = λ _ _. here.owned;
+          };
+          decreases = grind only (auto, i<n);
+        };
+        otherwise = λ _. record {
+          ready = record {
+            kept = refl;
+            invariant = i<n & held & n≥0 & grind only (auto, i<n, at_i, next, n≤i);
+            bounded = grind only (auto, i<n);
+            owned = λ _ _. here.owned;
+          };
+          decreases = grind only (auto, i<n);
+        };
+      }
+
+  exit : G.Loop1_exit q w args o xs
+  exit now u here test = record {
+    owned = λ _ _. here.owned;
+    ensures = λ back can.
+        let r = L.look_reads ints args.c {w = now} nonnil can in
+        let (i≤n, (_, (n≥0, n≤i))) = here.invariant in
+        let at_i : Is (to_int (word u.loop1_index)) u.loop1_index = word_is xs u.loop1_index i≤n in
+        let bound : up (to_int u.n) ≤ xs.size = omega (words, at_i, i≤n, n≥0, n≤i) in
+        ((nonnil, r.field 0) & tt)
+        & n≥0
+        & (nonnil, r.field 0)
+        & rw (same_tokens here.frame) (omega (words, bound, n≥0));
+  }
+
+pub conditions : Conditions G.program
+conditions w q args o start _ =
+    (tt & λ nonnil. grind only (auto, nonnil, (before w q args o start nonnil).field),
+      λ requires.
+        let nonnil = requires.0 in
+        let own = before w q args o start nonnil in
+        (nonnil, own.field 0) & record {
+          initially = record {
+            kept = refl;
+            invariant =
+                grind only (auto, nonnil, own.field, word_is (xs w q args o start nonnil) 0 omega);
+            bounded = grind only auto;
+            owned = λ _ _. unchanged start;
+          };
+          test = λ _ _ _. tt;
+          body = body w q args o start nonnil;
+          exit = exit w q args o start nonnil;
+        })

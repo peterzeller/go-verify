@@ -1,0 +1,176 @@
+from Prim.Native.Nat use suc, ℕ, ◌-◌, ◌<◌, ◌≤◌
+from goverify.GV.Cmd use Calls
+from goverify.GV.Expr use Says
+from goverify.GV.Facts use in_region
+from goverify.GV.Proof use can_read, held_read, unchanged
+from goverify.GV.Solve use
+    Is, at_hold, at_prefix, auto, larger_first, larger_second, numbers, word_is, words, ◌&◌
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.World use
+    Bits, Readable, Shares, World, at_index, elem, larger, lit, mem_bits, to_int, word
+use goverify.Generated.examples_ranged_Min as G
+use native.Decide as D
+from native.Int use ltb, up, ◌≤◌ as ◌≤ᶻ◌
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Bool use false, true
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args) where
+  abbrev x : World → ℕ → Bits 64
+  x now j = at_index mem_bits now args.xs j
+
+  -- `m` is the least of the first `k` elements.
+  record Least (now : World) (k : ℕ) (m : Bits 64) : Type 0 where
+    place : ℕ
+    inside : place < k
+    found : x now place ≡ m
+    least : (j : ℕ) → j < k → to_int m ≤ᶻ to_int (x now j)
+
+  -- `max(1, i)`, which is `1 + (i - 1)` since `-` stops at 0
+  max_is : (i : ℕ) → i ≤ args.xs.size → Is (to_int (larger (lit 1) (word i))) (suc (i - 1))
+  max_is i i≤n =
+      let at_i : Is (to_int (word i)) i = word_is args.xs i i≤n in
+      let one : Is (to_int (lit 1)) 1 = omega words in go at_i one (D.dec_lt 1 i)
+    where
+      go :
+          Is (to_int (word i)) i
+          → Is (to_int (lit 1)) 1
+          → Dec (1 < i)
+          → Is (to_int (larger (lit 1) (word i))) (suc (i - 1))
+      go at_i one (yes more) =
+          let e : larger (lit 1) (word i) ≡ word i =
+            larger_second _ _ (omega (numbers, at_i, one, more)) in
+          rw e (omega (at_i, more))
+      go at_i one (no less) =
+          let e : larger (lit 1) (word i) ≡ lit 1 =
+            larger_first _ _ (omega (numbers, at_i, one, less)) in
+          rw e (omega (one, less))
+
+  invariant : {now : World} (s : G.Vars)
+      → s.loop1_index ≤ args.xs.size
+      → 0 < args.xs.size
+      → Readable now args.xs
+      → Least now (suc (s.loop1_index - 1)) s.m
+      → Says (G.loop1_invariant w args args.xs now record s { xs = args.xs })
+  invariant s i≤n some readable m =
+      let max : Is _ (suc (s.loop1_index - 1)) = max_is s.loop1_index i≤n in
+      let fits = args.xs.fits in
+      grind only (auto, max, i≤n, some, fits)
+      & (grind only (auto, max, i≤n, some, fits, readable) & (m.place,
+          grind only (auto, max, i≤n, some, fits, m.inside), at_prefix _ _ _ _ _ ∙ m.found))
+      & grind only (auto, max, i≤n, some, fits, readable)
+      & grind only (auto, max, i≤n, some, fits, m.least)
+
+  so_far : {now : World} (s : G.Vars)
+      → s.loop1_index ≤ args.xs.size
+      → 0 < args.xs.size
+      → Says (G.loop1_invariant w args args.xs now record s { xs = args.xs })
+      → Least now (suc (s.loop1_index - 1)) s.m
+  so_far s i≤n some (_, ((_, (place, inside, found)), (_, least))) =
+      let max : Is _ (suc (s.loop1_index - 1)) = max_is s.loop1_index i≤n in
+      let fits = args.xs.fits in
+      record {
+        place = place;
+        inside = grind only (auto, max, i≤n, some, fits, inside);
+        found = sym (at_prefix _ _ _ _ _) ∙ found;
+        least = λ j j<k. grind only (auto, least j (grind only (auto, max, i≤n, some, fits, j<k)));
+      }
+
+  smaller : {now : World} {i : ℕ} {m : Bits 64}
+      → Least now (suc (i - 1)) m
+      → ltb (to_int (x now i)) (to_int m) ≡ true
+      → Least now (suc (suc i - 1)) (x now i)
+  smaller {now} {i} old less = record {
+    place = i;
+    inside = omega;
+    found = refl;
+    least = λ j j≤i. grind only (words, j≤i, old.least, less);
+  }
+
+  as_before : {now : World} {i : ℕ} {m : Bits 64}
+      → Least now (suc (i - 1)) m
+      → ltb (to_int (x now i)) (to_int m) ≡ false
+      → Least now (suc (suc i - 1)) m
+  as_before {now} {i} old more = record {
+    place = old.place;
+    inside = omega old.inside;
+    found = old.found;
+    least = λ j j≤i. grind only (words, j≤i, old.least, more);
+  }
+
+  body : 0 < args.xs.size → G.Loop1_body q w args o args.xs
+  body some now u here test =
+      let i : ℕ = u.loop1_index in
+      let i<n : i < args.xs.size = grind only test in
+      let readable : Readable now args.xs =
+        λ j j<n. held_read start here.owned _ (rw (in_region args.xs j j<n)) in
+      let at_i : Is (to_int (word i)) i = word_is args.xs i (omega i<n) in
+      let old : Least now (suc (i - 1)) u.m = so_far u (omega i<n) some here.invariant.1 in
+      rw at_i.0 (
+        grind only (auto, at_i, i<n, readable) & record {
+          then = λ less. record {
+            ready = record {
+              kept = refl;
+              invariant =
+                  i<n
+                  & invariant record { xs = args.xs; m = x now i; loop1_index = suc i; v = x now i }
+                      i<n some readable (smaller old less);
+              bounded = grind only (auto, i<n);
+              owned = λ _ _. here.owned;
+            };
+            decreases = grind only (auto, i<n);
+          };
+          otherwise = λ more. record {
+            ready = record {
+              kept = refl;
+              invariant =
+                  i<n
+                  & invariant record { xs = args.xs; m = u.m; loop1_index = suc i; v = x now i } i<n
+                      some readable (as_before old more);
+              bounded = grind only (auto, i<n);
+              owned = λ _ _. here.owned;
+            };
+            decreases = grind only (auto, i<n);
+          };
+        })
+
+  exit : 0 < args.xs.size → G.Loop1_exit q w args o args.xs
+  exit some now u here test = record {
+    owned = λ _ _. here.owned;
+    ensures = λ back lent.
+        let i≤n : u.loop1_index ≤ args.xs.size = here.invariant.0 in
+        let i≥n : args.xs.size ≤ u.loop1_index = grind only test in
+        let readable : (j : ℕ) → j < args.xs.size → 𝟘 <ᵠ back (elem args.xs j) =
+          λ j j<n. lent _ (rw (in_region args.xs j j<n)) in
+        let m = so_far u i≤n some here.invariant.1 in
+        (readable & (m.place, omega (m.inside, i≤n, some), at_hold _ _ _ _ _ ∙ m.found))
+        & readable
+        & grind only (auto, i≥n, m.least);
+  }
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = (tt,
+    λ nonempty.
+      let readable : Readable w args.xs =
+        λ j j<n. can_read start _ (rw (in_region args.xs j j<n)) in
+      let some : 0 < args.xs.size = grind only (numbers, nonempty) in
+      (some, readable 0 some) & record {
+        initially = record {
+          kept = refl;
+          invariant =
+              omega
+              & invariant w q args o start (record (G.vars args) { m = x w q args o start w 0 })
+                  omega some readable
+                  record {
+                    place = 0;
+                    inside = omega;
+                    found = refl;
+                    least = λ j j<1. grind only (words, j<1);
+                  };
+          bounded = grind only auto;
+          owned = λ _ _. unchanged start;
+        };
+        test = λ _ _ _. tt;
+        body = body w q args o start some;
+        exit = exit w q args o start some;
+      })
