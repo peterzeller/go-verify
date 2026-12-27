@@ -1,9 +1,11 @@
 package property
 
 import (
+	"cmp"
 	"go/constant"
 	"go/token"
 	"go/types"
+	"slices"
 	"strings"
 	"testing"
 
@@ -86,6 +88,21 @@ func TestVisibleRange(t *testing.T) {
 		if got := g.visible(Case{"xs": bad}, xs); got != nil {
 			t.Errorf("%v returned %v", bad, got)
 		}
+	}
+}
+
+// A contract can ask for a sorted slice, so some samples must be sorted.
+func TestSortedSlices(t *testing.T) {
+	sig := types.NewSignatureType(nil, nil, nil, types.NewTuple(types.NewVar(0, nil, "xs", types.NewSlice(types.Typ[types.Int]))), nil, false)
+	g, sorted := NewGenerator(&ir.Contract{Signature: sig}, 1), 0
+	for i := range 100 {
+		xs, _ := g.Next(i)["xs"].([]any)
+		if len(xs) >= 4 && slices.IsSortedFunc(xs, func(x, y any) int { return cmp.Compare(x.(int64), y.(int64)) }) {
+			sorted++
+		}
+	}
+	if sorted < 10 {
+		t.Fatalf("%d of 100 slices are sorted and have 4 elements", sorted)
 	}
 }
 

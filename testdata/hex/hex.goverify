@@ -53,8 +53,8 @@ func Encode(dst, src []byte) int {
     borrows read(src) && write(dst[:len(src) * 2])
     ensures result == len(src) * 2
     ensures encoded(dst, seq(src))
-    loop 1 {
-        invariant j == 2 * completed && encoded(dst, seq(src[:completed]))
+    at loop as done {
+        invariant j == 2 * done && encoded(dst, seq(src[:done]))
     }
 }
 
@@ -66,7 +66,7 @@ func Decode(dst, src []byte) (n int, err error) {
     ensures err == nil implies n == len(src) / 2
     ensures decodedPrefix(dst, seq(src), n) && stopped(seq(src), 2 * n, err)
     ensures validHex(seq(src)) implies err == nil
-    loop 1 {
+    at loop {
         invariant 0 <= i && i <= len(src) / 2 && j == 2 * i + 1
         invariant decodedPrefix(dst, seq(src), i)
         decreases integer(len(src)) - 2 * i
