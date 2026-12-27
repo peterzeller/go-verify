@@ -121,7 +121,7 @@ instance [Codec κ] [Codec α] [Mem κ] [Mem α] : Codec (Dict κ α) where
     return ⟨i,nil⟩
   write out d :=
     let entries := d.entries out.final
-    d.id :: d.nil.toNat :: entries.length ::
+    (if out.input.next ≤ d.id then 0 else d.id) :: d.nil.toNat :: entries.length ::
       ((entries.map (write out)).mergeSort (fun a b => decide (a ≤ b))).flatten
 
 open Lean (ToJson toJson fromJson? Json)

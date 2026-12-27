@@ -6506,13 +6506,19 @@ macro "go_mem_new_map" : tactic => `(tactic| (
     GV.Mem.Dict.found_ite]
   try simp only [List.find?_nil, List.filter_cons, List.filter_nil]
   repeat' split
-  all_goals first | rfl | (simp_all; done)))
+  all_goals first
+    | rfl
+    | (simp only [beq_iff_eq, Bool.not_eq_true', beq_eq_false_iff_ne] at *
+       first
+         | contradiction
+         | (subst_vars; first | rfl | contradiction | (simp; done))
+         | (simp [*]; done))))
 
 -- A goal about a value that depends on conditions, such as an element of a
 -- literal at a variable position.
 macro "go_mem_conditions" : tactic => `(tactic| (
   repeat' split
-  all_goals first | rfl | (exfalso; omega) | (simp; done) | (simp_all; done)))
+  all_goals first | rfl | (exfalso; omega) | (simp; done) | (simp [*]; done)))
 
 -- An element of a slice literal, at a known position or one that the context
 -- bounds.
@@ -6527,7 +6533,7 @@ macro "go_mem_literal" : tactic => `(tactic| (
     | rfl
     | (simp only [List.getD, List.getElem?_cons]
        repeat' split
-       all_goals first | rfl | (exfalso; omega) | (simp_all; done))))
+       all_goals first | rfl | (exfalso; omega) | (simp [*]; done))))
 
 -- Each index selects from the built-in closers applicable to the current
 -- leaf. Abort a stale replay immediately and retry the whole condition.
@@ -6757,6 +6763,8 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
         let gs ← gs.mapM (unifyPointers · 4)
         if (← gs.mapM closeParts).flatten.isEmpty then return []
     saved.restore
+    if (t.find? fun e => e.isConstOf ``ite).isSome then
+      if ← closes g (← `(tactic| go_mem_conditions)) then return []
     return [g]
   -- A read after a write: the positions decide whether they are the same, or
   -- the permissions keep them apart.
@@ -6847,10 +6855,7 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
   -- A Boolean result that a branch has decided.
   if t.isAppOfArity ``Eq 3 && (t.getArg! 0).isConstOf ``Bool &&
       [t.getArg! 1, t.getArg! 2].any (fun b => b.isConstOf ``Bool.true || b.isConstOf ``Bool.false) then
-    if ← closes g (← `(tactic| (subst_vars; simp_all only [GV.word, List.length_nil, decide_true, decide_false,
-        Bool.true_or, Bool.or_true, Bool.false_or, Bool.or_false, Bool.true_and, Bool.and_true, Bool.false_and,
-        Bool.and_false, Bool.not_true, Bool.not_false, beq_self_eq_true, decide_eq_true_eq, decide_eq_false_iff_not,
-        not_false_eq_true]))) then return []
+    if ← closes g (← `(tactic| (try subst_vars; simp [*, GV.word]; done))) then return []
   -- A slice literal, whose elements the context knows.
   if (t.find? fun e => e.isConstOf ``World.heap).isSome then
     let types ← (← getLCtx).decls.toList.filterMapM fun d? => d?.mapM fun d => instantiateMVars d.type
