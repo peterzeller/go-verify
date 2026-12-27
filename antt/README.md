@@ -63,8 +63,9 @@ A proof should read as an argument. Facts have names and stated types, and the l
 
 ## The ported proofs
 
-The ten Lean proofs that took the longest are now antt proofs. Both columns are for the proof alone on an idle machine, with the
-libraries checked before, which takes 75 s for Lean and 2.2 s for antt. The antt times are the median of three. After an edit that
+The 40 Lean proofs that took the longest are now antt proofs, ported in two rounds. Both columns are for the proof alone on an idle
+machine, with the
+libraries checked before, which takes 75 s for Lean and about 2.8 s for antt. The antt times are the median of three. After an edit that
 changes only a comment, antt takes 0.1 s.
 
 | | Lean s | antt s | Lean lines | antt lines |
@@ -79,8 +80,39 @@ changes only a comment, antt takes 0.1 s.
 | `parser.eat@safety` | 24.9 | 0.42 | 7 | 116 |
 | `parser.pop@safety` | 18.8 | 0.33 | 7 | 60 |
 | `everyday.Rows` | 16.3 | 0.14 | 7 | 62 |
+| `ranged.Min` | 14.8 | 0.42 | 7 | 166 |
+| `allocation.Collect` | 13.0 | 0.32 | 7 | 142 |
+| `everyday.Search` | 12.0 | 0.45 | 7 | 110 |
+| `ownership.Collect` | 9.7 | 0.28 | 7 | 144 |
+| `parser.want@functional` | 9.6 | 0.32 | 7 | 61 |
+| `types.Named.Rename` | 9.5 | 0.17 | 7 | 74 |
+| `everyday.Between` | 9.2 | 0.22 | 7 | 77 |
+| `everyday.Registry.Register` | 8.9 | 0.21 | 7 | 115 |
+| `parser.want@safety` | 7.4 | 0.32 | 7 | 57 |
+| `pointers.Raise` | 7.2 | 0.16 | 7 | 48 |
+| `everyday.Max` | 6.9 | 0.61 | 7 | 108 |
+| `types.AddItem` | 6.9 | 0.24 | 7 | 35 |
+| `recursion.Count` | 6.4 | 0.40 | 8 | 133 |
+| `asserts.Max` | 6.4 | 0.42 | 7 | 97 |
+| `appendToken@functional` | 5.5 | 0.24 | 7 | 49 |
+| `recursion.CountBoth` | 5.3 | 0.18 | 8 | 89 |
+| `recursion.Triangle` | 4.9 | 0.41 | 7 | 106 |
+| `contents.IndexByte` | 4.5 | 0.34 | 8 | 99 |
+| `methods.Cursor.Count` | 4.5 | 0.63 | 7 | 101 |
+| `contents.Swap` | 4.5 | 0.21 | 8 | 64 |
+| `flow.FirstPositive` | 4.4 | 0.37 | 7 | 91 |
+| `types.SetCell` | 4.3 | 0.17 | 7 | 78 |
+| `everyday.Ages` | 4.3 | 0.17 | 7 | 44 |
+| `contents.Contains` | 4.3 | 0.32 | 8 | 75 |
+| `types.Find` | 4.3 | 0.16 | 7 | 35 |
+| `contents.Append` | 4.3 | 0.21 | 8 | 33 |
+| `ownership.Reuse` | 4.3 | 0.15 | 7 | 49 |
+| `methods.Cursor.Take` | 4.0 | 0.21 | 7 | 62 |
+| `flow.Find` | 4.0 | 0.34 | 11 | 99 |
+| `allocation.Push` | 3.9 | 0.22 | 7 | 33 |
 
-The lines are not blank. The five root proofs also share `proofs/Lemmas/Cursor.antt`, 215 lines. Lean searches for a proof with
+Lines count only those that aren't blank. The root proofs also share `proofs/Lemmas/Cursor.antt`, 254 lines, and the recursive
+examples `Recursion.antt`, 77 lines. These are checked before the clock starts. Lean searches for a proof with
 `go_mem_vcs` and `go_mem_close`, which takes the time. In antt the proof is written out, so it is long and quick to check. antt has
 no user-written tactics, so shorter proofs need stronger rulesets, or steps that Go prints.
 
