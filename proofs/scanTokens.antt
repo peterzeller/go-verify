@@ -1,0 +1,310 @@
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌
+from goverify.GV.Access use Held, any, both, none, writing
+from goverify.GV.Cmd use Calls, Part, from
+from goverify.GV.Expr use Says
+from goverify.GV.Facts use eq_of_eqb, eqb_refl, full_pos, in_capacity, in_object, or_true
+from goverify.GV.Proof use
+    after_call, apart_from, handed_over, held_read, nothing_lent, same_value, unchanged
+from goverify.GV.Solve use Is, at_hold, auto, numbers, ◌&◌
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Vc use Next
+from goverify.GV.World use
+    Bits, Loc, Shares, Slice, Str, Valid, World, at, at_index, cons, elem, eqb, first, hold, len,
+    lit, mem_bits, mem_bool, part_region, ref_region, rest, sub, to_int
+use goverify.Generated.scanTokens as G
+from native.Int use of_nat, ℤ, 𝟘 as 𝟘ᶻ, ◌+◌ as ◌+ᶻ◌, ◌<◌ as ◌<ᶻ◌, ◌≤◌ as ◌≤ᶻ◌
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Bool use Bool, cond, false, not, true, true≢false, ◌&&◌, ◌||◌
+from std.List use []
+from std.Logic use ◌≢◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev Tokens : Type 0
+Tokens = Slice G.type_lexeme
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (meets : G.deps w args o) (requires : Says (G.spec_pre w args)) where
+  -- The function has the scanner, the file and the tokens that it collected.
+  abbrev Has : World → Tokens → Type 0
+  Has now toks =
+      Held (both (G.spec_keeps now args) (writing (part_region toks toks.capacity))) q now
+
+  -- How much input is left
+  abbrev left : World → ℤ
+  left now = to_int ((mem_bits {n = 64}).dec (now.heap (at args.sc 1)))
+
+  record Ready (now : World) : Type 0 where
+    ready : mem_bool.dec (now.heap (at args.sc 0)) ≡ true
+    some : 𝟘ᶻ ≤ᶻ left now
+
+  abbrev state : G.Vars → Tokens → Bits 64 → Bits 64 → Str → G.Vars
+  state s toks n t text = record s {
+    sc = args.sc;
+    f = args.f;
+    p = cons toks (cons n tt);
+    t = t;
+    s = text;
+  }
+
+  scanner : args.sc.nil ≡ false
+  scanner = requires.0
+
+  in_scanner : (i : ℕ) → ref_region args.sc (at args.sc i) ≡ true
+  in_scanner i = in_object args.sc i scanner
+
+  can_scan : {now : World} (toks : Tokens) → Has now toks → (i : ℕ) → 𝟘 <ᵠ now.own (at args.sc i)
+  can_scan toks has i = full_pos (has.full _ (rw (in_scanner i) refl))
+
+  apart : {now : World} (toks : Tokens)
+      → Has now toks
+      → (i : ℕ) → part_region toks toks.capacity (at args.sc i) ≡ false
+  apart {now} toks has i =
+      apart_from {k = G.spec_keeps now args} {mine = part_region toks toks.capacity} {q = q}
+        {w = now} has (at args.sc i)
+        (rw (in_scanner i) (or_true (ref_region args.f (at args.sc i))))
+
+  -- Code that doesn't write the scanner leaves it ready.
+  still_ready : {now later : World}
+      → ((i : ℕ) → later.heap (at args.sc i) ≡ now.heap (at args.sc i))
+      → Ready now
+      → Ready later
+  still_ready same r = record { ready = rw (same 0) r.ready; some = rw (same 1) r.some }
+
+  is_ready :
+      {now : World} (toks : Tokens) → Has now toks → Ready now → Says (G.def_ready now args.sc)
+  is_ready toks has r =
+      scanner & ((scanner, can_scan toks has 0), r.ready) & (scanner, can_scan toks has 1) & r.some
+
+  -- Another iteration may start.
+  again :
+      (now0 : World) (s0 : G.Vars) (d : Loc → Bool) (now : World) (s : G.Vars) (toks : Tokens)
+      (n t : Bits 64) (text : Str)
+      → n ≡ lit 0
+      → Has now toks
+      → Ready now
+      → left now <ᶻ left now0
+      → of_nat toks.size +ᶻ left now <ᶻ of_nat 16777216
+      → Next
+          (G.scope q w args)
+          (G.loop1_invariant w args)
+          (G.loop1_holds w args)
+          (G.loop1_measure w args)
+          (λ u. record u { sc = args.sc; f = args.f })
+          (left now0)
+          d now
+          (state s toks n t text)
+  again now0 s0 d now s toks n t text zero has r less room = record {
+    ready = record {
+      kept = refl;
+      invariant = is_ready toks has r & zero & (scanner, can_scan toks has 1) & room;
+      bounded = (scanner, can_scan toks has 1) & r.some;
+      owned = λ _ _. has;
+    };
+    decreases = less;
+  }
+
+  settled : (b : Bool) → false || (b && not b) ≡ false
+  settled b = grind_qf
+
+  untouched : (b : Bool) → not (b && false) ≡ true
+  untouched b = grind_qf
+
+  eof_semicolon : eqb (lit 1) (lit 57) ≡ false
+  unfolding lit
+  eof_semicolon = refl
+
+  -- `t` isn't EOF where a test that fails for EOF succeeds.
+  not_first : (f : Bits 64 → Bool) (b : Bool) {t : Bits 64}
+      → cond (f t) b false ≡ true
+      → t ≡ lit 1
+      → f (lit 1) ≡ false
+      → ⊥
+  not_first f b {t} h e fails = go (f t) h (ap f e ∙ fails)
+    where
+      go : (a : Bool) → cond a b false ≡ true → a ≡ false → ⊥
+      go true h k = true≢false k
+      go false h k = true≢false (sym h)
+
+  settled_ : (b : Bool) → (b && not b) || false ≡ false
+  settled_ b = grind_qf
+
+  borrowed : (b : Bool) → not (b && false) && true ≡ true
+  borrowed b = grind_qf
+
+  widen : (a b : Bool) → a || false ≡ true → a || false || b ≡ true
+  widen a b e = grind_qf
+
+  different : (x y : Bits 64) → eqb x y ≡ false → x ≢ y
+  different x y e same = absurd (true≢false (sym (eqb_refl x) ∙ ap (eqb x) same ∙ e))
+
+  -- From `p.toks = appendToken(…)` on
+  finish :
+      (now0 : World) (s0 : G.Vars) (d : Loc → Bool) (now : World) (s : G.Vars) (toks : Tokens)
+      (n t : Bits 64) (text : Str)
+      → n ≡ lit 0
+      → Valid now
+      → Has now toks
+      → Ready now
+      → toks.size < 16777216
+      → (t ≢ lit 1
+          → (left now <ᶻ left now0) × (of_nat toks.size +ᶻ left now +ᶻ of_nat 1 <ᶻ of_nat 16777216))
+      → (t ≡ lit 1 → text ≡ [])
+      → G.Loop1_rest q w args o 3 now0
+          (record s0 { sc = args.sc; f = args.f })
+          d now
+          (state s toks n t text)
+  finish now0 s0 d now s toks n t text zero valid has ready room more last = record {
+    meets = meets.3;
+    lent = record {
+      apart = (tt, tt, λ l. refl);
+      full = λ l e. absurd cc;
+      part = λ l e. held_read start has l (rw e refl);
+    };
+    requires = λ _ _. requires.1.0;
+    then = λ place w3 l3 b3 said3.
+        let has3 : Has w3 toks =
+          after_call start.part valid has (λ l _. settled (ref_region args.f l)) said3.frame in
+        let same3 : (i : ℕ) → w3.heap (at args.sc i) ≡ now.heap (at args.sc i) =
+          λ i. same_value valid said3.frame (at args.sc i) (can_scan toks has i) refl in
+        let ready3 : Ready w3 = still_ready same3 ready in
+        record {
+          meets = meets.2;
+          lent = record {
+            apart = (tt, tt, λ l. untouched (part_region toks toks.capacity l));
+            full = λ l e. has3.full l (rw e (or_true (ref_region args.sc l || false)));
+            part = λ l e. absurd cc;
+          };
+          requires = λ _ _ full. absurd (grind only (auto, full, room));
+          then = λ toks4 w4 l4 b4 said4.
+              let has4 : Has w4 toks4 =
+                handed_over {k = G.spec_keeps w3 args} {mine = part_region toks toks.capacity}
+                  {yours = part_region toks4 toks4.capacity} start.part said3.valid has3
+                  (λ l _ m. rw m refl) said4.frame said4.gains.full said4.gains.source in
+              let same4 : (i : ℕ) → w4.heap (at args.sc i) ≡ w3.heap (at args.sc i) = λ i.
+                same_value said3.valid said4.frame (at args.sc i) (can_scan toks has3 i)
+                  (apart toks has3 i) in
+              let ready4 : Ready w4 = still_ready same4 ready3 in
+              let one_more : toks4.size ≡ suc toks.size =
+                grind only (auto, said4.ensures.0, room, toks4.fits, toks4.small) in
+              let same_left : left w4 ≡ left now =
+                ap (λ v. to_int ((mem_bits {n = 64}).dec v)) (same4 1 ∙ same3 1) in
+              record {
+                then = λ eof. record {
+                  owned = λ _ _. has4;
+                  ensures = λ back can.
+                      let token : G.type_lexeme = cons t (cons text (cons place tt)) in
+                      let index : Is (to_int (sub (len toks4) (lit 1))) toks.size =
+                        grind only (auto, one_more, toks4.fits, toks4.small) in
+                      let there : at_index G.mem_lexeme (hold w4 back) toks4 toks.size ≡ token =
+                        at_hold G.mem_lexeme w4 back toks4 toks.size
+                        ∙ sym (at_hold G.mem_lexeme w4 b4 toks4 toks.size)
+                        ∙ said4.ensures.1.0.1 in
+                      let can_last : 𝟘 <ᵠ back (elem toks4 toks.size) = can _ (
+                        rw (in_capacity toks4 toks.size (omega one_more)) (
+                          rw (or_true (ref_region args.sc (elem toks4 toks.size) || false))
+                            (or_true (ref_region args.f (elem toks4 toks.size) || false)))) in
+                      let text_ : first (rest
+                              (at_index G.mem_lexeme (hold w4 back) toks4 toks.size))
+                          ≡ [] =
+                        ap (λ x. first (rest x)) there ∙ last (eq_of_eqb eof) in
+                      let token_ : first (at_index G.mem_lexeme (hold w4 back) toks4 toks.size)
+                          ≡ lit 1 =
+                        ap first there ∙ eq_of_eqb eof in
+                      zero
+                      & grind only (auto, one_more, index, can_last, text_, token_)
+                      & grind only (auto, one_more, index, can_last, text_, token_)
+                      & grind only (auto, one_more, index, can_last, text_, token_);
+                };
+                otherwise = λ not_eof.
+                    let m = more λ e. different t (lit 1) not_eof e in
+                    again now0 s0 _ w4 s toks4 n t text zero has4 ready4 (rw same_left m.0)
+                      (rw same_left (grind only (auto, one_more, m.1)));
+              };
+        };
+  }
+
+  body : G.Loop1_body q w args o
+  body now u here test = record {
+    meets = meets.0;
+    lent = record {
+      apart = (tt, tt, λ l. borrowed (ref_region args.sc l));
+      full = λ l e. here.owned.full l (widen (ref_region args.sc l) _ e);
+      part = λ l e. absurd cc;
+    };
+    requires = λ lent can.
+        let can_ : (i : ℕ) → 𝟘 <ᵠ lent (at args.sc i) = λ i. can _ (rw (in_scanner i) refl) in
+        scanner
+        & ((scanner, can_ 0), here.invariant.0.1.0.1)
+        & (scanner, can_ 1)
+        & here.invariant.0.1.1.1;
+    then = λ v1 w1 l1 b1 said1.
+        let toks : Tokens = first u.p in
+        let n : Bits 64 = first (rest u.p) in
+        let t : Bits 64 = first (rest v1) in
+        let text : Str = first (rest (rest v1)) in
+        let (zero, (_, inside)) = here.invariant.1 in
+        let (_, (ready_, (less_, eof))) = said1.ensures in
+        let some0 : 𝟘ᶻ ≤ᶻ left now = here.invariant.0.1.1.1 in
+        let has1 : Has w1 toks =
+          after_call start.part here.valid here.owned (λ l _. settled_ (ref_region args.sc l))
+            said1.frame in
+        let ready1 : Ready w1 = record { ready = ready_.1.0.1; some = ready_.1.1.1 } in
+        let less : t ≢ lit 1 → left w1 <ᶻ left now = λ ne. (less_ ne).1.1 in
+        let room : toks.size < 16777216 = omega (numbers, inside, some0) in
+        let more : t ≢ lit 1
+            → (left w1 <ᶻ left now) × (of_nat toks.size +ᶻ left w1 +ᶻ of_nat 1 <ᶻ of_nat 16777216) =
+          λ ne. let l = less ne in (l, grind only (auto, inside, l)) in
+        record {
+          then = λ newline.
+              let l : left w1 <ᶻ left now =
+                less λ e. not_first (λ x. eqb x (lit 57)) _ newline e eof_semicolon in
+              again now u _ w1 (record u { pos = first v1 }) toks n t text zero has1 ready1 l
+                (grind only (auto, inside, l));
+          otherwise = λ _. record {
+            then = λ blank. record {
+              meets = meets.1;
+              lent = nothing_lent;
+              requires = λ _ _. tt;
+              then = λ name w2 l2 b2 said2.
+                  let has2 : Has w2 toks =
+                    after_call start.part said1.valid has1 (λ l _. refl) said2.frame in
+                  let same2 : (i : ℕ) → w2.heap (at args.sc i) ≡ w1.heap (at args.sc i) = λ i.
+                    same_value said1.valid said2.frame (at args.sc i) (can_scan toks has1 i) refl in
+                  let ready2 : Ready w2 = still_ready same2 ready1 in
+                  finish now u _ w2 (record u { pos = first v1 }) toks n t name zero said2.valid
+                    has2 ready2 room
+                    (λ ne. rw (ap (λ v. to_int ((mem_bits {n = 64}).dec v)) (same2 1)) (more ne))
+                    λ e.
+                      absurd (
+                        not_first (λ x. not (eqb x (lit 1))) _ blank e (ap not (eqb_refl (lit 1))));
+            };
+            otherwise = λ _.
+                finish now u _ w1 (record u { pos = first v1 }) toks n t text zero said1.valid has1
+                  ready1 room more eof;
+          };
+        };
+  }
+
+  exit : G.Loop1_exit q w args o
+  exit now u here test = absurd cc
+
+pub conditions : Conditions G.program
+conditions w q args o start meets =
+    let can : args.sc.nil ≡ false → (i : ℕ) → 𝟘 <ᵠ w.own (at args.sc i) =
+      λ sc i. full_pos (start.writes _ (rw (in_object args.sc i sc) refl)) in
+    (tt & λ sc. tt & λ _.
+    (tt & λ _. ((sc, can sc 0), tt) & λ _. ((sc, can sc 1), tt)) & λ _. ((sc, can sc 1), tt),
+      λ requires.
+        let (sc, (_, (ready, (_, inside)))) = requires in
+        let left_ = ready.1.1.1 in
+        record {
+          initially = record {
+            kept = refl;
+            invariant = ready & refl & (sc, can sc 1) & grind only (auto, inside);
+            bounded = (sc, can sc 1) & left_;
+            owned = λ _ _. unchanged start;
+          };
+          test = λ _ _ _. tt;
+          body = body w q args o start meets requires;
+          exit = exit w q args o start meets requires;
+        })

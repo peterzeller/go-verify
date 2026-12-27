@@ -99,6 +99,10 @@ func run(args []string) int {
 		flags.BoolVar(&noCache, "no-cache", false, "check in fresh private directories without Lake")
 		flags.BoolVar(&nativeTactics, "native-tactics", false, "use Lake to compile the bundled Lean tactics to native code")
 	}
+	backend := "lean"
+	if args[0] == "check" || args[0] == "generate" {
+		flags.StringVar(&backend, "backend", backend, "proof assistant, lean or antt, for functions with no saved proof or one for each")
+	}
 	var search searchOptions
 	if args[0] == "prove" {
 		flags.UintVar(&search.goalBudget, "goal-budget", 0, "Lean heartbeats per condition (0 uses only the theorem limit)")
@@ -167,12 +171,17 @@ func run(args []string) int {
 	if (links.dir != "" && (recursive || *override != "")) || (links.dir == "" && len(links.paths) > 0) {
 		fail(invalid, token.Position{}, "--link requires --workspace, which selects one package without --spec-dir")
 	}
+	if backend != "lean" && backend != "antt" {
+		fail(invalid, token.Position{}, "unknown --backend %s, expected lean or antt", backend)
+	}
+	links.backend = backend
 	v := invocation{spec: *spec, links: links, command: args[0], safety: safety, test: test, verbose: verbose}
 	v.automatic = v.command == "prove"
 	v.quiet = !verbose
 	v.nativeTactics = nativeTactics
 	v.search = search
-	if (v.command == "check" || v.automatic) && !noCache && os.Getenv("GOVERIFY_CACHE") != "off" {
+	v.clean = noCache || os.Getenv("GOVERIFY_CACHE") == "off"
+	if (v.command == "check" || v.automatic) && !v.clean {
 		v.projects = make(map[string]*lakeProject)
 	} else if nativeTactics {
 		fail(invalid, token.Position{}, "--native-tactics requires the Lake cache (remove --no-cache and unset GOVERIFY_CACHE=off)")
@@ -229,7 +238,10 @@ func run(args []string) int {
 	return code
 }
 
-const trust = "Lean checked total correctness of the model. Trusted: Go and .goverify translation and model fidelity."
+const (
+	trust     = "Lean checked total correctness of the model. Trusted: Go and .goverify translation and model fidelity."
+	anttTrust = "antt checked total correctness of the model. Trusted: antt with its native numbers, Go and .goverify translation and model fidelity."
+)
 
 type invocation struct {
 	spec, filter   string
@@ -247,7 +259,12 @@ type invocation struct {
 }
 
 func (v *invocation) reportTrust() {
-	fmt.Println(trust)
+	if c := v.checkedBy; c.lean || !c.antt {
+		fmt.Println(trust)
+	}
+	if v.checkedBy.antt {
+		fmt.Println(anttTrust)
+	}
 	for _, l := range v.projects {
 		if l != nil {
 			fmt.Println("Incremental checks also trust the private core and project caches. Use --no-cache for a clean check.")
@@ -262,6 +279,7 @@ func (v *invocation) close() {
 			l.lock.Unlock()
 		}
 	}
+	v.closeAntt()
 	if v.tmp != "" {
 		os.RemoveAll(v.tmp)
 	}

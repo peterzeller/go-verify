@@ -97,6 +97,9 @@ func TestParserAdvanceProofs(t *testing.T) {
 			t.Fatalf("%s dependencies: %v", tc.name, a.deps)
 		}
 		_, proof := s.paths(tc.name)
+		if strings.HasSuffix(proof, ".antt") {
+			continue // see TestAnttProofs
+		}
 		proves(t, "root/"+tc.name, func() { c.prove(a, proof, []byte(contents(t, proof))) })
 	}
 	t.Run("token stream", func(t *testing.T) {

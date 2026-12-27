@@ -1,6 +1,6 @@
 # Architecture and Lean semantics
 
-In functional verification, each contract has its own proof target, `theorem verified : TotalCorrect program`. **The property is defined in terms of execution.** For example, the proof of [MoveAll](../examples/values/proofs/MoveAll.lean) covers a terminating traversal of a slice, permission to read and write each element, and the final values of both fields of every point.
+In functional verification, each contract has its own proof target, `theorem verified : TotalCorrect program`. **The property is defined in terms of execution.** For example, the proof of [MoveAll](../examples/values/proofs/MoveAll.antt) covers a terminating traversal of a slice, permission to read and write each element, and the final values of both fields of every point.
 
 The theorem refers to the **translated** Go function. Lean checks the reasoning from the translation to the property. Faithful translation and the correspondence of the modeled operations to Go remain trusted.
 
@@ -208,10 +208,10 @@ The CI timings for `Proof.lean` include Lake's dependency checks and, on a rebui
 
 ```sh
 go build -o go-verify .
-./go-verify generate --func Min examples/indexed
-.agents/skills/lean-proving/scripts/probe.sh --profile examples/indexed/.goverify/Min \
-  < examples/indexed/proofs/Min.lean
-./go-verify check --func Min examples/indexed
+./go-verify generate --func Min examples/ranged
+.agents/skills/lean-proving/scripts/probe.sh --profile examples/ranged/.goverify/Min \
+  < examples/ranged/proofs/Min.lean
+./go-verify check --func Min examples/ranged
 ```
 
 The probe builds the library and generated program in a temporary directory, then enables Lean's profiler only for the proof. Look for `simp`, `tactic execution` and `type checking` in the cumulative report. Profiling adds overhead. Compare elapsed times with profiling disabled. The final `check` also validates the current translation and audits the theorem's dependencies.

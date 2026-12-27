@@ -1,0 +1,64 @@
+from Prim.Native.Nat use ℕ
+from goverify.GV.Facts use full_pos
+from goverify.GV.Proof use nothing
+from goverify.GV.Solve use at_elsewhere, at_listed, at_older, own_new, own_older, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use
+    Bits, Slice, Val, World, add, alloc, at_index, elem, enc, listed, lit, mem_bits, mem_slice,
+    new_slice, nil_slice, write
+use goverify.Generated.examples_everyday_Rows as G
+from native.Rat use 𝟙
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+abbrev Row : Type 0
+Row = Slice (Bits 64)
+
+pub conditions : Conditions G.program
+conditions w q args o start _ =
+    -- The literal makes three objects: the two rows, then the slice `m` of rows.
+    let ints : List (Bits 64) → ℕ → Val = listed mem_bits (lit 0) in
+    let items1 : List (Bits 64) = [ lit 2, add args.x (lit 1) ] in
+    let w1 : World = alloc w (ints [ args.x, lit 1 ]) in
+    let w2 : World = alloc w1 (ints items1) in
+    let row0 : Row = new_slice (Bits 64) w.next 2 2 in
+    let row1 : Row = new_slice (Bits 64) w1.next 2 2 in
+    let rows : List Row = [ row0, row1 ] in
+    let m : Slice Row = new_slice Row w2.next 2 2 in
+    let w3 : World = alloc w2 (listed mem_slice nil_slice rows) in
+    -- `m[0][1] = 5`
+    let w4 : World = write w3 (elem row0 1) (enc mem_bits (lit 5)) in
+    -- `m` holds the rows, and the write to the first row changes neither `m`
+    -- nor the second row.
+    let m0 : at_index mem_slice w3 m 0 ≡ row0 = at_listed mem_slice w2 nil_slice rows 2 2 0 in
+    let m1 : at_index mem_slice w4 m 1 ≡ row1 =
+      at_elsewhere mem_slice w3 row0 1 _ m 1 omega ∙ at_listed mem_slice w2 nil_slice rows 2 2 1 in
+    let last : at_index mem_bits w4 row1 1 ≡ add args.x (lit 1) =
+      at_elsewhere mem_bits w3 row0 1 _ row1 1 omega
+      ∙ at_older mem_bits w2 _ row1 1 omega
+      ∙ at_listed mem_bits w1 (lit 0) items1 2 2 1 in
+    -- All three objects belong to the function.
+    let own_m : (i : ℕ) → w3.own (elem m i) ≡ 𝟙 =
+      λ i. own_new w2 (listed mem_slice nil_slice rows) (elem m i) refl in
+    let own_row1 : w3.own (elem row1 1) ≡ 𝟙 =
+      own_older w2 (listed mem_slice nil_slice rows) (elem row1 1) omega
+      ∙ own_new w1 (ints items1) (elem row1 1) refl in
+    let own_row0 : w3.own (elem row0 1) ≡ 𝟙 =
+      own_older w2 (listed mem_slice nil_slice rows) (elem row0 1) omega
+      ∙ own_older w1 (ints items1) (elem row0 1) omega
+      ∙ own_new w (ints [ args.x, lit 1 ]) (elem row0 1) refl in
+    (tt,
+      λ _.
+        omega
+        & omega
+        & omega
+        & (omega, full_pos (own_m 0))
+        & rw m0 (
+            omega & record {
+              owned = own_row0;
+              then =
+                  (omega, full_pos (own_m 1))
+                  & rw m1 (
+                      (omega, full_pos own_row1)
+                      & record { owned = λ _ _. nothing; ensures = λ _ _. last });
+            }))

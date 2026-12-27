@@ -49,7 +49,6 @@ func TestMemoryPrograms(t *testing.T) {
 	}
 	for _, tc := range []struct{ name, fn string }{
 		{"first", "First"},
-		{"indexed", "Min"},
 		{"ranged", "Min"},
 		// Writes: a store, two stores and a read after them, a void
 		// function, and a write through an alias of a subslice.

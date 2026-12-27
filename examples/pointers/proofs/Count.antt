@@ -1,0 +1,71 @@
+-- `Count` moves `i` from 0 to `n` and adds one to `*p` each time. `p` points
+-- to `total`, so `total == i` before every test and `i == n` after the loop.
+from goverify.GV.Cmd use Calls
+from goverify.GV.Facts use full_pos, in_object, to_int_inj, to_int_succ
+from goverify.GV.Proof use
+    after_store, full_new, nothing, owns_new, store, value, value_new, value_stored
+from goverify.GV.Solve use auto, words, ◌&◌
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.World use Bits, Full, Ref, Shares, World, add, at, lit, new, to_int
+use goverify.Generated.examples_pointers_Count as G
+from native.Int use linear, 𝟙, ◌+◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args) where
+  -- The variable `total`, which `p` points to
+  abbrev total : Ref (Bits 64)
+  total = new (Bits 64) w.next
+
+  abbrev before : G.Vars
+  before = record { n = args.n; total'addr' = total; p = total; i = lit 0 }
+
+  body : G.Loop1_body q w args o before
+  body now u here i<n =
+      let (low, (high, (_, total_is_i))) = here.invariant in
+      let next : to_int (add u.i (lit 1)) ≡ to_int u.i + 𝟙 =
+        to_int_succ u.i args.n low (omega (linear, i<n)) in
+      let owned : Full now (at total 0) = here.owned.full _ (in_object total 0 refl) in
+      let counted : value (store now total (add (value now total) (lit 1))) total
+          ≡ add u.i (lit 1) =
+        value_stored now total _ ∙ ap (λ x. add x (lit 1)) total_is_i in
+      refl & (refl, full_pos owned) & record {
+        owned = owned;
+        then = record {
+          ready = record {
+            kept = refl;
+            invariant =
+                rw next (omega (words, low))
+                & rw next (omega (words, i<n))
+                & (refl, full_pos owned)
+                & counted;
+            bounded = rw next (omega (words, i<n));
+            owned = λ _ _. after_store here.owned;
+          };
+          decreases = rw next (omega words);
+        };
+      }
+
+  exit : G.Loop1_exit q w args o before
+  exit now u here i≥n =
+      let (low, (high, (readable, total_is_i))) = here.invariant in
+      let i_is_n : u.i ≡ args.n =
+        to_int_inj u.i args.n (omega (words, low)) (omega (words, high, i≥n)) in
+      readable & record { owned = λ _ _. nothing; ensures = λ _ _. total_is_i ∙ i_is_n }
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = (tt,
+    λ n≥0. record {
+      initially = record {
+        kept = refl;
+        invariant =
+            grind only (auto)
+            & grind only (auto, n≥0)
+            & (refl, full_pos (full_new w (lit 0)))
+            & value_new w (lit 0);
+        bounded = grind only (auto, n≥0);
+        owned = λ _ _. owns_new w (lit 0);
+      };
+      test = λ _ _ _. tt;
+      body = body w q args o start;
+      exit = exit w q args o start;
+    })

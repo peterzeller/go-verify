@@ -1,0 +1,215 @@
+-- A record behind a pointer `p` whose field 0 is a slice, here of tokens, and
+-- whose field 1 is a position in it. Who writes `p` and reads the slice?
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from goverify.GV.Access use Access, Held, Lent, Permits, any, both, lost, none, reading, writing
+from goverify.GV.Cmd use Part
+from goverify.GV.Facts use dec_enc, eqb_nat, in_region, same_refl
+from goverify.GV.Proof use after_call, after_store, same_value
+use goverify.GV.Share as S
+from goverify.GV.Solve use at_kept, words
+from goverify.GV.Vc use Frame
+from goverify.GV.World use
+    Bits, Full, Loc, Mem, Ref, Shares, Slice, Valid, World, at, at_index, elem, enc, len, lit,
+    mem_bits, mem_slice, ref_region, same, seen, slice_region, sub, to_int, write
+use native.Bool as N
+from native.Int use up
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {P A : Type 0} (m : Mem A) (p : Ref P) where
+  -- `p.toks` and `p.at` in the world `w`
+  abbrev pub toks : World → Slice A
+  toks w = mem_slice.dec (w.heap (at p 0))
+
+  abbrev pub pos : World → Bits 64
+  pos w = (mem_bits {n = 64}).dec (w.heap (at p 1))
+
+  -- write(p) && read(p.toks)
+  abbrev pub Borrows : World → Access
+  Borrows w = both (both (writing (ref_region p)) (reading (slice_region (toks (seen w))))) none
+
+  pub record Owns (w : World) : Type 0 where
+    pub field : (i : ℕ) → Full w (at p i)
+    pub field_read : (i : ℕ) → 𝟘 <ᵠ w.own (at p i)
+    pub token : (j : ℕ) → j < (toks w).size → 𝟘 <ᵠ w.own (elem (toks w) j)
+    pub outside : (i j : ℕ) → j < (toks w).size → same (elem (toks w) j) (at p i) ≡ false
+
+  pub in_ref : p.nil ≡ false → (i : ℕ) → ref_region p (at p i) ≡ true
+  in_ref h i = rw h (eqb_nat p.id)
+
+  pub owns : {q : Shares} {w : World} → p.nil ≡ false → Part q → Held (Borrows w) q w → Owns w
+  owns {q} {w} h part held = record {
+    field = full;
+    field_read = λ i. rw (full i) S.zero_one;
+    token = λ j l. S.lt_le (part _).0 (held.part _ (rw (in_region (toks w) j l)));
+    outside =
+        λ i j l. apart_at p.nil _ _ _ h (in_region (toks w) j l) (held.apart.0.2 (elem (toks w) j));
+  }
+    where
+      full : (i : ℕ) → Full w (at p i)
+      full i = held.full _ (rw (in_ref h i))
+
+      apart_at : (nil x here there : Bool)
+          → nil ≡ false
+          → here ≡ true
+          → not ((not nil && x) && (here || false)) && true ≡ true
+          → x && there ≡ false
+      apart_at nil x here there h r clear = grind_qf
+
+  -- read(p) && read(p.toks), which a function that only looks borrows
+  abbrev pub Looks : World → Access
+  Looks w = both (both (reading (ref_region p)) (reading (slice_region (toks (seen w))))) none
+
+  pub lend_look : {q : Shares} {w : World} → Part q → Held (Borrows w) q w → Lent (Looks w) w
+  lend_look {q} {w} part held = record {
+    apart = ((tt, tt, λ l. refl), tt, λ l. refl);
+    full = λ l e. absurd cc;
+    part = λ l e. go l (ref_region p l) refl e;
+  }
+    where
+      go : (l : Loc) (b : Bool)
+          → ref_region p l ≡ b
+          → (b || slice_region (toks w) l) || false ≡ true
+          → 𝟘 <ᵠ w.own l
+      go l true e h = rw (held.full l (rw e refl)) S.zero_one
+      go l false e h = S.lt_le (part l).0 (held.part l h)
+
+  pub lend_borrow : {q : Shares} {w : World} → Part q → Held (Borrows w) q w → Lent (Borrows w) w
+  lend_borrow part held = record {
+    apart = held.apart;
+    full = held.full;
+    part = λ l e. S.lt_le (part l).0 (held.part l e);
+  }
+
+  -- What the shares `lent` allow to read in the world `w`
+  pub record Reads (w : World) (lent : Shares) : Type 0 where
+    pub field : (i : ℕ) → 𝟘 <ᵠ lent (at p i)
+    pub token : (j : ℕ) → j < (toks w).size → 𝟘 <ᵠ lent (elem (toks w) j)
+
+  pub look_reads :
+      {w : World} {lent : Shares} → p.nil ≡ false → Permits (Looks w) lent → Reads w lent
+  look_reads {w} h can = record {
+    field = λ i. can _ (rw (in_ref h i) refl);
+    token = λ j l. can _ (rw (in_region (toks w) j l) grind_qf);
+  }
+
+  pub borrow_reads :
+      {w : World} {lent : Shares} → p.nil ≡ false → Permits (Borrows w) lent → Reads w lent
+  borrow_reads {w} h can = record {
+    field = λ i. can _ (rw (in_ref h i) grind_qf);
+    token = λ j l. can _ (rw (in_region (toks w) j l) refl);
+  }
+
+  -- `now` has the same cursor and tokens as `w`.
+  pub record Same (w now : World) : Type 0 where
+    pub toks_same : toks now ≡ toks w
+    pub pos_same : pos now ≡ pos w
+    pub heap_same :
+        (j : ℕ) → j < (toks w).size → now.heap (elem (toks w) j) ≡ w.heap (elem (toks w) j)
+
+  -- `p.toks[p.at]`
+  abbrev pub current : World → A
+  current w = at_index m w (toks w) (up (to_int (pos w)))
+
+  -- `p.toks[len(p.toks)-1]`
+  abbrev pub final_index : World → ℕ
+  final_index w = up (to_int (sub (len (toks w)) (lit 1)))
+
+  abbrev pub final : World → A
+  final w = at_index m w (toks w) (final_index w)
+
+  pub same_final : {w now : World}
+      → toks now ≡ toks w
+      → ((j : ℕ) → j < (toks w).size → at_index m now (toks w) j ≡ at_index m w (toks w) j)
+      → 0 < (toks w).size
+      → final now ≡ final w
+  same_final {w} {now} same tokens some =
+      ap (λ s. at_index m now s (up (to_int (sub (len s) (lit 1))))) same
+      ∙ tokens (final_index w) (grind only (words, some))
+
+  pub same_token : {w now : World}
+      → Same w now
+      → (j : ℕ) → j < (toks w).size
+      → at_index m now (toks w) j ≡ at_index m w (toks w) j
+  same_token {w} same j l = at_kept m (toks w) j (same.heap_same j l)
+
+  pub same_current :
+      {w now : World} → Same w now → up (to_int (pos w)) < (toks w).size → current now ≡ current w
+  same_current {w} {now} same inside =
+      ap (λ s. at_index m now s (up (to_int (pos now)))) same.toks_same
+      ∙ ap (λ x. at_index m now (toks w) (up (to_int x))) same.pos_same
+      ∙ at_kept m (toks w) _ (same.heap_same _ inside)
+
+  -- A call that writes nothing and returns what it borrowed
+  pub read_only : {q : Shares} {w now : World} {written moved : Loc → Bool}
+      → p.nil ≡ false
+      → Part q
+      → Valid w
+      → Held (Borrows w) q w
+      → Frame written moved w now
+      → ((l : Loc) → written l ≡ false)
+      → (toks now ≡ toks w → (l : Loc) → moved l ≡ false)
+      → Same w now × Held (Borrows now) q now
+  read_only {q} {w} {now} h part valid held frame quiet still = (same_,
+      subst (λ s. Held (both (both (writing (ref_region p)) (reading (slice_region s))) none) q now)
+        (sym same_.toks_same) kept)
+    where
+      own : Owns w
+      own = owns h part held
+
+      same_ : Same w now
+      same_ = record {
+        toks_same = ap mem_slice.dec (same_value valid frame _ (own.field_read 0) (quiet _));
+        pos_same = ap mem_bits.dec (same_value valid frame _ (own.field_read 1) (quiet _));
+        heap_same = λ j l. same_value valid frame _ (own.token j l) (quiet _);
+      }
+
+      kept : Held (Borrows w) q now
+      kept = after_call part valid held (λ l _. still same_.toks_same l) frame
+
+  -- p.at = x
+  abbrev pub step : World → Bits 64 → World
+  step w x = write w (at p 1) (enc mem_bits x)
+
+  pub record Moved (w : World) (x : Bits 64) : Type 0 where
+    pub toks_same : toks (step w x) ≡ toks w
+    pub pos_new : pos (step w x) ≡ x
+    pub heap_same :
+        (j : ℕ) → j < (toks w).size → (step w x).heap (elem (toks w) j) ≡ w.heap (elem (toks w) j)
+
+  pub moves : {w : World} (x : Bits 64) → Owns w → Moved w x
+  moves {w} x own = record {
+    toks_same = ap mem_slice.dec (rw (eqb_nat p.id) refl);
+    pos_new = rw (same_refl (at p 1)) (dec_enc mem_bits x);
+    heap_same = λ j l. rw (own.outside 1 j l) refl;
+  }
+
+  pub held_step : {q : Shares} {w : World} (x : Bits 64)
+      → Moved w x
+      → Held (Borrows w) q w
+      → Held (Borrows (step w x)) q (step w x)
+  held_step {q} {w} x moved held =
+      subst
+        (λ s.
+          Held (both (both (writing (ref_region p)) (reading (slice_region s))) none) q (step w x))
+        (sym moved.toks_same) (after_store held)
+
+  pub moved_token : {w : World} {x : Bits 64}
+      → Moved w x
+      → (j : ℕ) → j < (toks w).size
+      → at_index m (step w x) (toks w) j ≡ at_index m w (toks w) j
+  moved_token {w} moved j l = at_kept m (toks w) j (moved.heap_same j l)
+
+  -- A call that returned what it borrowed
+  pub returned : {q : Shares} {w now : World} {written moved : Loc → Bool}
+      → Part q
+      → Valid w
+      → Held (Borrows w) q w
+      → Frame written moved w now
+      → toks now ≡ toks w
+      → ((l : Loc) → moved l ≡ false)
+      → Held (Borrows now) q now
+  returned {q} {w} {now} part valid held frame same still =
+      subst (λ s. Held (both (both (writing (ref_region p)) (reading (slice_region s))) none) q now)
+        (sym same) (after_call part valid held (λ l _. still l) frame)

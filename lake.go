@@ -58,7 +58,7 @@ func openLake(root string, nativeTactics bool) (*lakeProject, error) {
 	// A new core gets a fresh project build, including its own audits.
 	core := embeddedCore(nativeTactics)
 	key := core.key()
-	dir := filepath.Join(base, "go-verify", cache, fmt.Sprintf("%x", sha256.Sum256([]byte(key+root))))
+	dir := filepath.Join(base, "go-verify", cache, hashed(key+root))
 	if err := privateDir(dir); err != nil {
 		return nil, err
 	}
@@ -71,6 +71,8 @@ func openLake(root string, nativeTactics bool) (*lakeProject, error) {
 		core: core, coreDir: filepath.Join(base, "go-verify", "core-v1", key),
 	}, nil
 }
+
+func hashed(text string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(text))) }
 
 func privateDir(dir string) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -305,10 +307,12 @@ func (c *checker) stageTargets(queue []target) {
 		seen[key] = true
 		diagnose(func() {
 			p := c.prepare(next)
-			if !p.legacy() {
+			if !p.legacy() && !p.antt {
 				l.stage(p)
 			}
-			l.pending[p.a.key] = p
+			if !p.antt {
+				l.pending[p.a.key] = p
+			}
 			queue = append(queue, c.src.dependencies(p.a, true)...)
 		})
 	}

@@ -39,7 +39,7 @@ Successful `check` and `prove` runs print only a `Summary:` line with verificati
 
 A filter applies to the starting functions. A proof still checks all its required helpers, even when they use other names. Generating a named contract or a caller with `uses` also generates its required helpers. A replay with `--case` selects one contract. Generated replay commands include the selected spec name.
 
-Each named target has its own proof, manifest, Lean module and cache identity. For example, `parser.pop@safety` uses `proofs/parser.pop@safety.lean` and `.goverify/parser.pop@safety/`. Unnamed contracts keep their existing paths. Changing a helper selection invalidates the caller's saved translation. Regeneration preserves edited proofs.
+Each named target has its own proof, manifest, Lean module and cache identity. For example, `parser.cur@safety` uses `proofs/parser.cur@safety.lean` and `.goverify/parser.cur@safety/`. Unnamed contracts keep their existing paths. Changing a helper selection invalidates the caller's saved translation. Regeneration preserves edited proofs.
 
 The summary counts Go declarations under `selected` and `unspecified`. Outcome counts such as `verified` refer to selected specifications. If a declaration contributes several results, the summary also shows `specifications`. Proof commands then count a function under `verified-functions` only if all its selected specifications verified. A run with no matching targets exits nonzero.
 
@@ -119,7 +119,7 @@ globs = ["Lemmas.+"]
 
 The last entry is for [lemma files](goverify.md#shared-lemmas) in `proofs/Lemmas/`. If a `lakefile.toml` from an older version lacks it, `generate` prints the lines to add.
 
-Each saved proof imports its own generated module. Package directories become components of the name. For example, `examples/indexed/proofs/Min.lean` imports `Generated.examples.indexed.Min`. Special characters, including the dot in a method name, use hexadecimal escapes. Generation reports the exact import and records it as `LeanModule` in the function manifest. To migrate an old proof, replace its initial `import Generated` with that import. The CLI can still check the original template header in a fresh directory. Migration enables shared editor support and incremental checking.
+Each saved proof imports its own generated module. Package directories become components of the name. For example, `examples/ranged/proofs/Min.lean` imports `Generated.examples.ranged.Min`. Special characters, including the dot in a method name, use hexadecimal escapes. Generation reports the exact import and records it as `LeanModule` in the function manifest. To migrate an old proof, replace its initial `import Generated` with that import. The CLI can still check the original template header in a fresh directory. Migration enables shared editor support and incremental checking.
 
 ## Incremental checks
 

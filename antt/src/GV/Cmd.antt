@@ -1,0 +1,230 @@
+-- Contracts, commands, their execution and total correctness.
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+from goverify.GV.Access use Access, Is, Lent, any, both, lost
+use goverify.GV.Expr as E
+from goverify.GV.Expr use Claim, Defined, Expr, Fact, Says, eval, safe
+use goverify.GV.World as W
+from goverify.GV.World use Full, Loc, Shares, Val, Valid, World, hold, seen, write
+use native.Bool as N
+use native.Int as Z
+from native.Int use ℤ
+from native.Rat use 𝟘, 𝟙, ◌+◌, ◌-◌, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
+from std.Bool use Bool, false, ◌||◌
+from std.Logic use ◌≢◌, ◌⊎◌
+from std.Option use Option, some
+from std.Path use ◌≡◌
+
+pub record Contract (A B : Type 0) : Type 1 where
+  pub keeps : World → A → Access
+  pub takes : World → A → Access
+  pub gives : World → A → B → World → Access
+  pub pre : World → A → Fact
+  pub post : World → A → B → World → Fact
+
+abbrev pub needs : {A B : Type 0} → Contract A B → World → A → Access
+needs c w a = both (c.keeps (seen w) a) (c.takes (seen w) a)
+
+abbrev pub returns : {A B : Type 0} → Contract A B → World → A → B → World → Access
+returns c w a r w' = both (c.keeps (seen w') a) (c.gives (seen w) a r (seen w'))
+
+-- Where a caller's share may differ after a call.
+abbrev pub moved : {A B : Type 0} → Contract A B → World → A → World → Loc → Bool
+moved c w a w' l = any (c.takes (seen w) a) l || lost (c.keeps (seen w) a) (c.keeps (seen w') a) l
+
+-- The amount of a read.
+abbrev pub Part : Shares → Type 0
+Part q = (l : Loc) → (𝟘 <ᵠ q l) × (q l <ᵠ 𝟙)
+
+-- What any code can do to the locations that exist when it starts.
+pub record Evolves (w w' : World) : Type 0 where
+  pub next : w.next ≤ w'.next
+  pub growth : w'.growth ≡ w.growth
+  pub less : (l : Loc) → l.0 < w.next → w'.own l ≤ᵠ w.own l
+  pub kept : (l : Loc) → l.0 < w.next → w.own l <ᵠ 𝟙 → w'.heap l ≡ w.heap l
+
+abbrev pub Lends : World → Shares → Type 0
+Lends w m = (l : Loc) → (𝟘 ≤ᵠ m l) × (m l ≤ᵠ w.own l)
+
+abbrev pub settle : Shares → Shares → Shares → Shares
+settle own lent back l = own l - lent l + back l
+
+abbrev pub Calls : Type 1
+Calls = (A B : Type 0) → ℕ → World → A → Option (B × World)
+
+pub record Returns {A B : Type 0} (c : Contract A B) (q : Shares) (w : World) (a : A) (r : B)
+    (w' : World) (back : Shares) : Type 0 where
+  pub evolves : Evolves w w'
+  pub valid : Valid w'
+  pub lends : Lends w' back
+  pub is : Is (returns c w a r w') q back
+  pub post : Says (c.post w a r (hold w' back))
+
+pub record Meets {A B : Type 0} (o : Calls) (id : ℕ) (c : Contract A B) : Type 0 where
+  pub meets : (w : World) (q : Shares) (a : A)
+      → Part q
+      → Valid w
+      → Is (needs c w a) q w.own
+      → Says (c.pre w a)
+      → (r : B) × (w' : World) × (back : Shares) × (o A B id w a ≡ some (r, w'))
+        × (Returns c q w a r w' back)
+
+pub data Cmd (σ R : Type 0) : Type 1 where
+  reject : Cmd σ R
+  skip : Cmd σ R
+  assign : (World → σ → Expr σ) → Cmd σ R
+  seq : Cmd σ R → Cmd σ R → Cmd σ R
+  bind : {τ : Type 0} → (World → σ → Expr τ) → (τ → Cmd σ R) → Cmd σ R
+  branch : (World → σ → Expr Bool) → Cmd σ R → Cmd σ R → Cmd σ R
+  store : (World → σ → Expr Loc) → (World → σ → Expr Val) → Cmd σ R
+  alloc : (World → σ → ℕ → Val) → (ℕ → Cmd σ R) → Cmd σ R
+  call : {A B : Type 0} → ℕ → Contract A B → (World → σ → Expr A) → (B → Cmd σ R) → Cmd σ R
+  -- which variables change, test, invariant, the permissions that it adds,
+  -- measure, body, post statement
+  loop :
+      (σ → σ → σ)
+      → (World → σ → Expr Bool)
+      → (World → σ → Fact)
+      → (World → σ → Access)
+      → (World → σ → Expr ℤ)
+      → Cmd σ R
+      → Cmd σ R
+      → Cmd σ R
+  check : ℕ → (World → σ → Fact) → (World → σ → Access) → Cmd σ R
+  brk : Cmd σ R
+  cont : Cmd σ R
+  ret : (World → σ → Expr R) → Cmd σ R
+
+-- The statements of a sequence without the first `n`
+abbrev pub from : {σ R : Type 0} → ℕ → Cmd σ R → Cmd σ R
+from zero c = c
+from (suc n) (seq a b) = from n b
+from (suc n) _ = skip
+
+-- An assignment to one variable of the store.
+abbrev pub set : {σ R τ : Type 0} → (World → σ → Expr τ) → (σ → τ → σ) → Cmd σ R
+set e f = assign λ w s. E.lift1 (f s) (e w s)
+
+-- `for i := range xs`: a hidden counter goes from zero to the length that the
+-- slice had before the loop.
+abbrev pub range : {σ R : Type 0}
+    → (σ → σ → σ)
+    → ℕ
+    → (σ → ℕ)
+    → (σ → σ)
+    → (World → σ → Fact)
+    → (World → σ → Access)
+    → Cmd σ R
+    → Cmd σ R
+range change size count next inv holds body =
+    loop change (λ now s. E.pure (N.ltb (count s) size))
+      (λ now s. E.also (E.that (count s ≤ size)) (inv now s)) holds
+      (λ now s. E.pure (Z.◌-◌ (Z.of_nat size) (Z.of_nat (count s)))) body
+      (assign λ now s. E.pure (next s))
+
+pub data End (R : Type 0) : Type 0 where
+  next : End R
+  broke : End R
+  continued : End R
+  gave : R → End R
+
+pub data Runs (o : Calls) {σ R : Type 0} : Cmd σ R → World → σ → End R → World → σ → Type 1 where
+  run_skip : {w : World} {s : σ} → Runs o skip w s next w s
+  run_assign : {w : World} {s : σ} {e : World → σ → Expr σ}
+      → safe (e w s)
+      → Runs o (assign e) w s next w (eval (e w s))
+  run_seq : {a b : Cmd σ R} {w w' w'' : World} {s s' s'' : σ} {r : End R}
+      → Runs o a w s next w' s'
+      → Runs o b w' s' r w'' s''
+      → Runs o (seq a b) w s r w'' s''
+  run_stop : {a b : Cmd σ R} {w w' : World} {s s' : σ} {r : End R}
+      → Runs o a w s r w' s'
+      → r ≢ next
+      → Runs o (seq a b) w s r w' s'
+  run_bind :
+      {τ : Type 0} {e : World → σ → Expr τ} {k : τ → Cmd σ R} {w w' : World} {s s' : σ} {r : End R}
+      → safe (e w s)
+      → Runs o (k (eval (e w s))) w s r w' s'
+      → Runs o (bind e k) w s r w' s'
+  run_yes : {e : World → σ → Expr Bool} {a b : Cmd σ R} {w w' : World} {s s' : σ} {r : End R}
+      → Claim (e w s)
+      → Runs o a w s r w' s'
+      → Runs o (branch e a b) w s r w' s'
+  run_no : {e : World → σ → Expr Bool} {a b : Cmd σ R} {w w' : World} {s s' : σ} {r : End R}
+      → safe (e w s)
+      → eval (e w s) ≡ false
+      → Runs o b w s r w' s'
+      → Runs o (branch e a b) w s r w' s'
+  run_store : {l : World → σ → Expr Loc} {v : World → σ → Expr Val} {w : World} {s : σ}
+      → safe (l w s)
+      → safe (v w s)
+      → Full w (eval (l w s))
+      → Runs o (store l v) w s next (write w (eval (l w s)) (eval (v w s))) s
+  run_alloc : {init : World → σ → ℕ → Val} {k : ℕ → Cmd σ R} {w w' : World} {s s' : σ} {r : End R}
+      → Runs o (k w.next) (W.alloc w (init w s)) s r w' s'
+      → Runs o (alloc init k) w s r w' s'
+  run_call :
+      {A B : Type 0} {id : ℕ} {c : Contract A B} {a : World → σ → Expr A} {k : B → Cmd σ R}
+      {w w' w'' : World} {s s'' : σ} {r : End R} {x : B} (lent back : Shares)
+      → safe (a w s)
+      → Lends w lent
+      → o A B id (hold w lent) (eval (a w s)) ≡ some (x, w')
+      → Lends w' back
+      → Runs o (k x) (hold w' (settle w.own lent back)) s r w'' s''
+      → Runs o (call id c a k) w s r w'' s''
+  run_exit :
+      {g : σ → σ → σ} {t : World → σ → Expr Bool} {i : World → σ → Fact} {h : World → σ → Access}
+      {m : World → σ → Expr ℤ} {b p : Cmd σ R} {w : World} {s : σ}
+      → safe (t w s)
+      → eval (t w s) ≡ false
+      → Runs o (loop g t i h m b p) w s next w s
+  run_again :
+      {g : σ → σ → σ} {t : World → σ → Expr Bool} {i : World → σ → Fact} {h : World → σ → Access}
+      {m : World → σ → Expr ℤ} {b p : Cmd σ R} {w w₁ w₂ w' : World} {s s₁ s₂ s' : σ} {r₁ r : End R}
+      → Claim (t w s)
+      → Runs o b w s r₁ w₁ s₁
+      → (r₁ ≡ next) ⊎ (r₁ ≡ continued)
+      → Runs o p w₁ s₁ next w₂ s₂
+      → Runs o (loop g t i h m b p) w₂ s₂ r w' s'
+      → Runs o (loop g t i h m b p) w s r w' s'
+  run_leave :
+      {g : σ → σ → σ} {t : World → σ → Expr Bool} {i : World → σ → Fact} {h : World → σ → Access}
+      {m : World → σ → Expr ℤ} {b p : Cmd σ R} {w w' : World} {s s' : σ}
+      → Claim (t w s)
+      → Runs o b w s broke w' s'
+      → Runs o (loop g t i h m b p) w s next w' s'
+  run_returned :
+      {g : σ → σ → σ} {t : World → σ → Expr Bool} {i : World → σ → Fact} {h : World → σ → Access}
+      {m : World → σ → Expr ℤ} {b p : Cmd σ R} {w w' : World} {s s' : σ} {x : R}
+      → Claim (t w s)
+      → Runs o b w s (gave x) w' s'
+      → Runs o (loop g t i h m b p) w s (gave x) w' s'
+  run_check : {n : ℕ} {e : World → σ → Fact} {a : World → σ → Access} {w : World} {s : σ}
+      → Says (e w s)
+      → Lent (a w s) w
+      → Runs o (check n e a) w s next w s
+  run_brk : {w : World} {s : σ} → Runs o brk w s broke w s
+  run_cont : {w : World} {s : σ} → Runs o cont w s continued w s
+  run_ret : {e : World → σ → Expr R} {w : World} {s : σ}
+      → safe (e w s)
+      → Runs o (ret e) w s (gave (eval (e w s))) w s
+
+pub record Program (A B : Type 0) : Type 1 where
+  pub spec : Contract A B
+  pub Vars : Type 0
+  pub vars : A → Vars
+  pub body : World → A → Cmd Vars B
+  pub deps : World → A → Calls → Type 0
+
+-- The semantic statement mentions no verification condition.
+abbrev pub TotalCorrect : {A B : Type 0} → Program A B → Type 1
+TotalCorrect {A} {B} p =
+    (w : World) (q : Shares) (a : A) (o : Calls)
+    → Part q
+    → Valid w
+    → Is (needs p.spec w a) q w.own
+    → p.deps w a o
+    → Defined (p.spec.pre w a)
+      × (Says (p.spec.pre w a)
+          → (r : B) × (w' : World) × (s' : p.Vars) × (back : Shares) × (Runs o (p.body w a) w
+              (p.vars a) (gave r) w' s')
+            × (Returns p.spec q w a r w' back))

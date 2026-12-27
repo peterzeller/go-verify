@@ -1,0 +1,255 @@
+-- Verification conditions of commands.
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from goverify.GV.Access use Access, Held, Lent, Permits, any, both, lost
+use goverify.GV.Cmd as C
+from goverify.GV.Cmd use Calls, Cmd, End, Meets, moved, needs, returns
+from goverify.GV.Expr use Expr, Fact, Says, checked, eval, safe
+from goverify.GV.World use Full, Loc, Shares, Valid, World, alloc, hold, seen, write
+use native.Int as Z
+from native.Int use ℤ
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
+from std.Bool use Bool, false, true, ◌||◌
+from std.Logic use Empty, ◌⊎◌
+from std.Path use ◌≡◌
+
+-- Stored values of existing objects change only in `region`, and their
+-- shares only in `moved`. New objects are unconstrained.
+pub record Frame (region moved : Loc → Bool) (w w' : World) : Type 0 where
+  pub next : w.next ≤ w'.next
+  pub growth : w'.growth ≡ w.growth
+  pub own : (l : Loc) → l.0 < w.next → moved l ≡ false → w'.own l ≡ w.own l
+  pub heap : (l : Loc) → l.0 < w.next → region l ≡ false → w'.heap l ≡ w.heap l
+
+-- The function being checked: its amount for reads, its entry world, what it
+-- borrows in each world and what it took for good.
+pub record Scope : Type 1 where
+  pub part : Shares
+  pub start : World
+  pub keeps : World → Access
+  pub takes : Access
+
+abbrev pub wants : Scope → Access
+wants x = both (x.keeps (seen x.start)) x.takes
+
+abbrev pub shifted : Scope → World → Loc → Bool
+shifted x w l = any x.takes l || lost (x.keeps (seen x.start)) (x.keeps (seen w)) l
+
+abbrev pub Holds : Scope → World → Access → Type 0
+Holds x w a = Held (both (x.keeps (seen w)) a) x.part w
+
+-- The function has its borrows and `a`. The premises come for free.
+abbrev pub Has : Scope → (Loc → Bool) → World → Access → Type 0
+Has x d w a = Frame (wants x).writes d x.start w → Valid w → Holds x w a
+
+-- What a caller has after a call returns `gives` to it.
+pub record Gains (q : Shares) (needs gives : Access) (w w' : World) : Type 0 where
+  pub full : (l : Loc) → gives.writes l ≡ true → Full w' l
+  pub pos : (l : Loc) → gives.reads l ≡ true → 𝟘 <ᵠ w'.own l
+  pub part :
+      (l : Loc) → gives.reads l ≡ true → (needs.reads l ≡ true → q l ≤ᵠ w.own l) → q l ≤ᵠ w'.own l
+  pub source : (l : Loc) → any gives l ≡ true → (w.next ≤ l.0) ⊎ (any needs l ≡ true)
+
+abbrev pub Post : Type 0 → Type 0 → Type 2
+Post σ R = End R → (Loc → Bool) → World → σ → Type 1
+
+-- A loop changes only the variables that `change` takes from its second
+-- argument. The others stay as they were in the state `base` before the loop.
+
+-- What a loop needs before each test.
+pub record Ready {σ : Type 0} (x : Scope) (inv : World → σ → Fact) (holds : World → σ → Access)
+    (measure : World → σ → Expr ℤ) (fixed : σ → σ) (d : Loc → Bool) (w : World) (s : σ)
+    : Type 0 where
+  pub kept : fixed s ≡ s
+  pub invariant : Says (inv w s)
+  pub bounded : checked (measure w s) (Z.◌≤◌ Z.𝟘 (eval (measure w s)))
+  pub owned : Has x d w (holds w s)
+
+-- What an iteration establishes for the next one.
+pub record Next {σ : Type 0} (x : Scope) (inv : World → σ → Fact) (holds : World → σ → Access)
+    (measure : World → σ → Expr ℤ) (fixed : σ → σ) (bound : ℤ) (d : Loc → Bool) (w : World) (s : σ)
+    : Type 1 where
+  pub ready : Ready x inv holds measure fixed d w s
+  pub decreases : Z.◌<◌ (eval (measure w s)) bound
+
+-- What the test, the body and the exit of a loop may assume.
+pub record Iteration {σ : Type 0} (x : Scope) (inv : World → σ → Fact) (holds : World → σ → Access)
+    (measure : World → σ → Expr ℤ) (w : World) (s : σ) : Type 0 where
+  pub invariant : Says (inv w s)
+  pub bounded : checked (measure w s) (Z.◌≤◌ Z.𝟘 (eval (measure w s)))
+  pub owned : Holds x w (holds w s)
+  pub frame : Frame (wants x).writes (shifted x w) x.start w
+  pub valid : Valid w
+
+-- The post statement of a loop ends normally, with `next`.
+abbrev pub normally : {R : Type 0} → End R → Type 1 → Type 1
+normally C.next next = next
+normally _ next = Empty
+
+mod _ {σ R : Type 0} where
+  -- What follows the first of two commands.
+  abbrev pub after : Post σ R → Post σ R → Post σ R
+  after rest q C.next d w s = rest C.next d w s
+  after rest q C.broke d w s = q C.broke d w s
+  after rest q C.continued d w s = q C.continued d w s
+  after rest q (C.gave r) d w s = q (C.gave r) d w s
+
+  -- What follows the body of a loop: `step` before another iteration.
+  abbrev pub ending : ((Loc → Bool) → World → σ → Type 1) → Post σ R → Post σ R
+  ending step q C.next d w s = step d w s
+  ending step q C.broke d w s = q C.next d w s
+  ending step q C.continued d w s = step d w s
+  ending step q (C.gave r) d w s = q (C.gave r) d w s
+
+-- ── The conditions of each command, with names
+
+pub record Branch (test : Bool) (yes no : Type 1) : Type 1 where
+  pub then : test ≡ true → yes
+  pub otherwise : test ≡ false → no
+
+pub record Store (w : World) (l : Expr Loc) (rest : Type 1) : Type 1 where
+  pub owned : Full w (eval l)
+  pub then : rest
+
+-- What the caller learns when a call with the arguments `a` returns `r` in
+-- the world `now`.
+pub record Return {A B : Type 0} (c : C.Contract A B) (q : Shares) (w : World) (a : A) (r : B)
+    (now : World) (lent back : Shares) : Type 0 where
+  pub ensures : Says (c.post (hold w lent) a r (hold now back))
+  pub apart : (returns c w a r now).apart
+  pub gains : Gains q (needs c w a) (returns c w a r now) w now
+  pub frame : Frame (needs c w a).writes (moved c w a now) w now
+  pub valid : Valid now
+
+-- A call with the arguments `a`.
+pub record Call {A B : Type 0} (o : Calls) (q : Shares) (id : ℕ) (c : C.Contract A B) (w : World)
+    (a : A) (rest : B → World → Type 1) : Type 1 where
+  pub meets : Meets o id c
+  pub lent : Lent (needs c w a) w
+  pub requires : (lent : Shares) → Permits (needs c w a) lent → Says (c.pre (hold w lent) a)
+  pub then :
+      (r : B) (now : World) (lent back : Shares) → Return c q w a r now lent back → rest r now
+
+-- The body and the exit are about any world `w'` and any values `u` of the
+-- variables that the loop changes.
+abbrev pub AtBody : {σ : Type 0}
+    → Scope
+    → (σ → σ → σ)
+    → (World → σ → Expr Bool)
+    → (World → σ → Fact)
+    → (World → σ → Access)
+    → (World → σ → Expr ℤ)
+    → (World → σ → Type 1)
+    → σ
+    → Type 1
+AtBody {σ} x change guard inv holds measure again s =
+    (w' : World) (u : σ)
+    → Iteration x inv holds measure w' (change s u)
+    → eval (guard w' (change s u)) ≡ true
+    → again w' (change s u)
+
+abbrev pub AtExit : {σ : Type 0}
+    → Scope
+    → (σ → σ → σ)
+    → (World → σ → Expr Bool)
+    → (World → σ → Fact)
+    → (World → σ → Access)
+    → (World → σ → Expr ℤ)
+    → (World → σ → Type 1)
+    → σ
+    → Type 1
+AtExit {σ} x change guard inv holds measure after_ s =
+    (w' : World) (u : σ)
+    → Iteration x inv holds measure w' (change s u)
+    → eval (guard w' (change s u)) ≡ false
+    → after_ w' (change s u)
+
+pub record Loop {σ : Type 0} (x : Scope) (change : σ → σ → σ) (guard : World → σ → Expr Bool)
+    (inv : World → σ → Fact) (holds : World → σ → Access) (measure : World → σ → Expr ℤ)
+    (again after_ : World → σ → Type 1) (d : Loc → Bool) (w : World) (s : σ) : Type 1 where
+  pub initially : Ready x inv holds measure (change s) d w s
+  pub test : (w' : World) (u : σ)
+      → Iteration x inv holds measure w' (change s u)
+      → safe (guard w' (change s u))
+  pub body : AtBody x change guard inv holds measure again s
+  pub exit : AtExit x change guard inv holds measure after_ s
+
+-- What the post statement of a loop has to reach.
+abbrev pub next_ : {σ R : Type 0}
+    → Scope
+    → (σ → σ)
+    → (World → σ → Fact)
+    → (World → σ → Access)
+    → (World → σ → Expr ℤ)
+    → ℤ
+    → Post σ R
+next_ x fixed i h m bound r d w'' s'' = normally r (Next x i h m fixed bound d w'' s'')
+
+-- `d` covers every location whose share may differ from the entry.
+abbrev pub vc :
+    (o : Calls) (x : Scope) {σ R : Type 0} → Cmd σ R → (Loc → Bool) → World → σ → Post σ R → Type 1
+vc o x C.reject d w s q = Empty
+vc o x C.skip d w s q = q C.next d w s
+vc o x (C.assign e) d w s q = checked (e w s) (q C.next d w (eval (e w s)))
+vc o x (C.seq a b) d w s q = vc o x a d w s (after (λ r d w s. vc o x b d w s q) q)
+vc o x (C.bind e k) d w s q = checked (e w s) (vc o x (k (eval (e w s))) d w s q)
+vc o x (C.branch e a b) d w s q =
+    checked (e w s) (Branch (eval (e w s)) (vc o x a d w s q) (vc o x b d w s q))
+vc o x (C.store l v) d w s q =
+    checked (l w s)
+      (checked (v w s) (Store w (l w s) (q C.next d (write w (eval (l w s)) (eval (v w s))) s)))
+vc o x (C.alloc init k) d w s q = vc o x (k w.next) d (alloc w (init w s)) s q
+vc o x (C.call {A} {B} id c a k) d w s q = checked (a w s) (
+    Call o x.part id c w (eval (a w s))
+      λ r w'. vc o x (k r) (λ l. d l || moved c w (eval (a w s)) w' l) w' s q)
+vc o x (C.loop g t i h m b p) d w s q =
+    Loop x g t i h m
+      (λ w' s'.
+        vc o x b (shifted x w') w' s'
+          (ending (λ d w'' s''. vc o x p d w'' s'' (next_ x (g s) i h m (eval (m w' s')))) q))
+      (λ w' s'. q C.next (shifted x w') w' s') d w s
+vc o x (C.check n e a) d w s q = Says (e w s) × Lent (a w s) w × q C.next d w s
+vc o x C.brk d w s q = q C.broke d w s
+vc o x C.cont d w s q = q C.continued d w s
+vc o x (C.ret e) d w s q = checked (e w s) (q (C.gave (eval (e w s))) d w s)
+
+-- ── The conditions of one loop, so that a proof can state them separately
+
+-- `q` is what follows the loop and `s` the state before it.
+abbrev pub BodyOf : {σ R : Type 0} → Calls → Scope → Cmd σ R → Post σ R → σ → Type 1
+BodyOf o x (C.loop g t i h m b p) q s =
+    AtBody x g t i h m
+      (λ w' s'.
+        vc o x b (shifted x w') w' s'
+          (ending (λ d w'' s''. vc o x p d w'' s'' (next_ x (g s) i h m (eval (m w' s')))) q))
+      s
+BodyOf _ _ _ _ _ = Empty
+
+abbrev pub ExitOf : {σ R : Type 0} → Scope → Cmd σ R → Post σ R → σ → Type 1
+ExitOf x (C.loop g t i h m b p) q s = AtExit x g t i h m (λ w' s'. q C.next (shifted x w') w' s') s
+ExitOf _ _ _ _ = Empty
+
+-- What is left of the body from its statement `n` on, in the iteration that
+-- started in `w'` with `s'`. The paths of an `if` meet again there, so a proof
+-- can show the rest once for all of them.
+abbrev pub RestOf : {σ R : Type 0}
+    → Calls
+    → Scope
+    → Cmd σ R
+    → Post σ R
+    → σ
+    → ℕ
+    → World
+    → σ
+    → (Loc → Bool)
+    → World
+    → σ
+    → Type 1
+RestOf o x (C.loop g t i h m b p) q s n w' s' d w'' s'' =
+    vc o x (C.from n b) d w'' s''
+      (ending (λ d w'' s''. vc o x p d w'' s'' (next_ x (g s) i h m (eval (m w' s')))) q)
+RestOf _ _ _ _ _ _ _ _ _ _ _ = Empty
+
+-- The start needs no premises about the locations that changed so far.
+abbrev pub StartOf : {σ R : Type 0} → Scope → Cmd σ R → (Loc → Bool) → World → σ → Type 0
+StartOf x (C.loop g t i h m b p) d w s = Ready x i h m (g s) d w s
+StartOf _ _ _ _ _ = Empty

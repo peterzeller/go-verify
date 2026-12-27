@@ -1,0 +1,214 @@
+-- The solvers: lists of lemmas that the tactics of antt use for words, for the
+-- heap and for permissions.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from goverify.GV.Facts use dec_enc, eqb_nat, full_pos, natural, same_refl, to_int_len, to_int_word
+from goverify.GV.World use
+    Bits, Loc, Mem, Shares, Slice, Val, Word, World, add, alloc, at_index, count, elem, hold,
+    larger, len, listed, lit, new_slice, nth, prefix, same, sub, tabulate, to_int, word, word_limit,
+    write
+use native.Bool as N
+use native.Decide as D
+use native.Int as Z
+from native.Int use up, ℤ
+from native.Rat use 𝟙 as 𝟙ᵠ
+from std.Bool use Bool, cond, false, true
+from std.List use List
+from std.Logic use ◌≢◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+-- ── Words: `omega words`
+
+pub ruleset numbers = (Z.linear, Z.up-of_nat, Z.down-of_nat, Z.one_part)
+
+-- A sum or difference of small ints does not overflow.
+pub to_int_add : (x y : Word)
+    → Z.◌≤◌ Z.𝟘 (to_int x)
+    → Z.◌≤◌ Z.𝟘 (to_int y)
+    → up (to_int x) + up (to_int y) < word_limit
+    → to_int (add x y) ≡ Z.◌+◌ (to_int x) (to_int y)
+unfolding add
+to_int_add x y h k l =
+    let (a, b) = natural x h in
+    let (c, d) = natural y k in
+    let small : x.val + y.val < word_limit =
+      rw (← Z.up-of_nat x.val, ← Z.up-of_nat y.val, ← b, ← d) l in
+    to_int_word (x.val + y.val) small ∙ Z.of_nat-add x.val y.val ∙ rw (b, d) refl
+
+pub to_int_lit : (n : ℕ) → n < word_limit → to_int (lit n) ≡ Z.of_nat n
+unfolding lit
+to_int_lit n h = to_int_word n h
+
+-- The same for `omega`, which reads natural numbers: an integer is `up - down`.
+abbrev pub Is : ℤ → ℕ → Type 0
+Is z n = (up z ≡ n) × (Z.down z ≡ 0)
+
+pub is_nat : {z : ℤ} (n : ℕ) → z ≡ Z.of_nat n → Is z n
+is_nat n e = rw e (Z.up-of_nat n, Z.down-of_nat n)
+
+pub add_is : (x y : Word)
+    → Z.down (to_int x) ≡ 0
+    → Z.down (to_int y) ≡ 0
+    → up (to_int x) + up (to_int y) < word_limit
+    → Is (to_int (add x y)) (up (to_int x) + up (to_int y))
+add_is x y h k l =
+    rw (to_int_add x y (omega (numbers, h)) (omega (numbers, k)) l) (omega (numbers, h, k))
+
+-- The difference of two natural numbers never overflows.
+pub sub_is : (x y : Word)
+    → Z.down (to_int x) ≡ 0
+    → Z.down (to_int y) ≡ 0
+    → up (to_int (sub x y)) + up (to_int y) ≡ up (to_int x) + Z.down (to_int (sub x y))
+unfolding to_int sub
+sub_is x y h k =
+    let (a, b) = natural x (omega (numbers, h)) in
+    let (c, d) = natural y (omega (numbers, k)) in rw (b, d) (go a c (D.dec_le y.val x.val))
+  where
+    go :
+        x.val < word_limit
+        → y.val < word_limit
+        → Dec (y.val ≤ x.val)
+        → up (to_int (sub x y)) + up (Z.of_nat y.val)
+          ≡ up (Z.of_nat x.val) + Z.down (to_int (sub x y))
+    go a c (yes less) =
+        let v : (sub x y).val ≡ x.val - y.val = omega (less, a, c) in
+        let small : N.ltb (2 * (sub x y).val) 18446744073709551616 ≡ true = grind in
+        rw small (omega (numbers, v, less))
+    go a c (no more) =
+        let v : (sub x y).val ≡ 18446744073709551616 - (y.val - x.val) = omega (more, a, c) in
+        let small : N.ltb (2 * (sub x y).val) 18446744073709551616 ≡ false = grind in
+        rw small (omega (numbers, v, more, a, c))
+
+pub lit_is : (n : ℕ) → n < word_limit → Is (to_int (lit n)) n
+lit_is n h = is_nat n (to_int_lit n h)
+
+-- The variable of a range loop, whose hidden counter is below a length
+pub word_is : {A : Type 0} (s : Slice A) (n : ℕ) → n ≤ s.size → Is (to_int (word n)) n
+word_is s n h =
+    let small : n < word_limit = omega (h, s.fits, s.small) in is_nat n (to_int_word n small)
+
+pub len_is : {A : Type 0} (s : Slice A) → Is (to_int (len s)) s.size
+len_is s = is_nat s.size (to_int_len s)
+
+-- `max(x, y)` is at least both.
+abbrev pub Tops : {n : ℕ} (x y m : Bits n) → Type 0
+Tops x y m =
+    (up (to_int x) + Z.down (to_int m) ≤ up (to_int m) + Z.down (to_int x))
+    × (up (to_int y) + Z.down (to_int m) ≤ up (to_int m) + Z.down (to_int y))
+
+pub larger_is : {n : ℕ} (x y : Bits n) → Tops x y (larger x y)
+unfolding larger
+larger_is x y = go (Z.ltb (to_int x) (to_int y)) refl
+  where
+    go : (b : Bool) → Z.ltb (to_int x) (to_int y) ≡ b → Tops x y (cond b y x)
+    go true e = (omega numbers, omega numbers)
+    go false e = (omega numbers, omega numbers)
+
+pub larger_first : {n : ℕ} (x y : Bits n) → Z.◌≤◌ (to_int y) (to_int x) → larger x y ≡ x
+unfolding larger
+larger_first x y h = rw ((Z.ltb-eq-false_iff _ _).1 h) refl
+
+pub larger_second : {n : ℕ} (x y : Bits n) → Z.◌<◌ (to_int x) (to_int y) → larger x y ≡ y
+unfolding larger
+larger_second x y h = rw ((Z.ltb-eq-true_iff _ _).1 h) refl
+
+-- The bounds of a slice
+pub sizes : {A : Type 0} (s : Slice A) → (s.size ≤ s.capacity) × (s.capacity < word_limit)
+sizes s = (s.fits, s.small)
+
+pub nil_empty : {A : Type 0} (s : Slice A) → s.nil ≡ true → s.size ≡ 0
+nil_empty s h = omega (s.fits, s.empty h)
+
+pub ruleset words = (numbers, add_is, sub_is, lit_is, len_is, larger_is, sizes, nil_empty)
+
+-- ── The heap
+
+pub at_same : {A : Type 0} (m : Mem A) (w : World) (s : Slice A) (i : ℕ) (x : A)
+    → at_index m (write w (elem s i) (m.enc x)) s i ≡ x
+unfolding at_index
+at_same m w s i x = simp (same_refl, dec_enc)
+
+pub at_other : {A : Type 0} (m : Mem A) (w : World) (s : Slice A) (i j : ℕ) (v : Val)
+    → j ≢ i
+    → at_index m (write w (elem s i) v) s j ≡ at_index m w s j
+unfolding at_index
+at_other m w s i j v h = rw (go (N.eqb (s.offset + j) (s.offset + i)) refl)
+  where
+    go : (b : Bool) → N.eqb (s.offset + j) (s.offset + i) ≡ b → same (elem s j) (elem s i) ≡ false
+    go true e = absurd (h grind)
+    go false e = rw e grind_qf
+
+-- A write to another object
+pub at_elsewhere :
+    {A B : Type 0} (m : Mem A) (w : World) (t : Slice B) (i : ℕ) (v : Val) (s : Slice A) (j : ℕ)
+    → s.id ≢ t.id
+    → at_index m (write w (elem t i) v) s j ≡ at_index m w s j
+unfolding at_index
+at_elsewhere m w t i v s j h =
+    let e : N.eqb s.id t.id ≡ false = (N.eqb-eq-false_iff s.id t.id).1 h in rw e refl
+
+-- A prefix `s[:n]` shares its elements with `s`.
+pub at_prefix : {A : Type 0} (m : Mem A) (w : World) (s : Slice A) (n i : ℕ)
+    → at_index m w (prefix s n) i ≡ at_index m w s i
+unfolding at_index
+at_prefix m w s n i = refl
+
+pub at_hold : {A : Type 0} (m : Mem A) (w : World) (q : Shares) (s : Slice A) (i : ℕ)
+    → at_index m (hold w q) s i ≡ at_index m w s i
+unfolding at_index
+at_hold m w q s i = refl
+
+pub at_kept : {A : Type 0} (m : Mem A) {w now : World} (s : Slice A) (i : ℕ)
+    → now.heap (elem s i) ≡ w.heap (elem s i)
+    → at_index m now s i ≡ at_index m w s i
+unfolding at_index
+at_kept m s i e = ap m.dec e
+
+-- A new object holds what it was made with, and the older ones are untouched.
+pub at_listed : {A : Type 0} (m : Mem A) (w : World) (z : A) (xs : List A) (n c i : ℕ)
+    → at_index m (alloc w (listed m z xs)) (new_slice A w.next n c) i ≡ nth z xs i
+unfolding at_index
+at_listed m w z xs n c i =
+    let e : 0 + i ≡ i = omega in rw (eqb_nat w.next, e) (dec_enc m (nth z xs i))
+
+pub at_older : {A : Type 0} (m : Mem A) (w : World) (init : ℕ → Val) (s : Slice A) (i : ℕ)
+    → s.id < w.next
+    → at_index m (alloc w init) s i ≡ at_index m w s i
+unfolding at_index
+at_older m w init s i h =
+    let e : N.eqb s.id w.next ≡ false = (N.eqb-eq-false_iff s.id w.next).1 (omega h) in rw e refl
+
+-- A new object is fully owned, and the permissions to the older ones stay.
+pub own_new : (w : World) (init : ℕ → Val) (l : Loc) → l.0 ≡ w.next → (alloc w init).own l ≡ 𝟙ᵠ
+own_new w init l h =
+    let e : N.eqb l.0 w.next ≡ true = (N.eqb-eq-true_iff l.0 w.next).1 h in rw e refl
+
+pub own_older :
+    (w : World) (init : ℕ → Val) (l : Loc) → l.0 < w.next → (alloc w init).own l ≡ w.own l
+own_older w init l h =
+    let e : N.eqb l.0 w.next ≡ false = (N.eqb-eq-false_iff l.0 w.next).1 (omega h) in rw e refl
+
+pub ruleset heap = (at_same, at_other, at_prefix, at_hold, at_listed, at_older)
+
+-- ── Sequences
+
+pub count_tabulate : {A : Type 0} (n : ℕ) (f : ℕ → A) → count (tabulate n f) ≡ n
+count_tabulate zero f = refl
+count_tabulate (suc n) f = ap suc (count_tabulate n λ i. f (suc i))
+
+pub nth_tabulate :
+    {A : Type 0} (z : A) (n : ℕ) (f : ℕ → A) (i : ℕ) → i < n → nth z (tabulate n f) i ≡ f i
+nth_tabulate z zero f i h = absurd (omega h)
+nth_tabulate z (suc n) f zero h = refl
+nth_tabulate z (suc n) f (suc i) h = nth_tabulate z n (λ i. f (suc i)) i (omega h)
+
+-- ── Loops over positions
+
+-- ── All of them: `grind auto` closes most conditions, given the invariant
+
+pub ruleset auto =
+    (words, heap, full_pos, larger_first, larger_second, count_tabulate, nth_tabulate)
+
+-- `p & q` proves the parts of a conjunction in the order of the contract.
+infixr 2 ◌&◌
+abbrev pub ◌&◌ {ℓ ℓ'} : {A : Type ℓ} {B : Type ℓ'} → A → B → A × B
+p & q = (p, q)

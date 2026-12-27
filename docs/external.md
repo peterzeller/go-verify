@@ -100,7 +100,7 @@ Reading an observation requires a positive share. A write call takes full permis
 
 ## The parser's scanner loop
 
-[scanTokens](../scan.go) is the token-building part of [parseSpec](../parser.go). Run the saved [structured proof](../proofs/scanTokens.lean) with its local dependency.
+[scanTokens](../scan.go) is the token-building part of [parseSpec](../parser.go). Run the saved [structured proof](../proofs/scanTokens.antt) with its local dependency.
 
 ```sh
 ./go-verify generate --func appendToken --spec functional .
@@ -108,7 +108,7 @@ Reading an observation requires a positive share. A write call takes full permis
 ./go-verify check --func scanTokens .
 ```
 
-Lean checks that the loop terminates, each append has permission and space, the returned cursor starts at zero and the nonempty token slice ends in `token.EOF` with empty text. These facts supply the data conditions used by [the cursor proofs](methods.md#advancing-the-parser). A subsequent call still has to establish the required receiver and slice borrows.
+antt checks that the loop terminates, each append has permission and space, the returned cursor starts at zero and the nonempty token slice ends in `token.EOF` with empty text. These facts supply the data conditions used by [the cursor proofs](methods.md#advancing-the-parser). A subsequent call still has to establish the required receiver and slice borrows.
 
 The caller supplies an initialized scanner, a non-nil file and the two borrows. The error handler must return normally. The remaining scan must take fewer than 16,777,216 non-EOF calls. The proof uses three shipped assumptions.
 

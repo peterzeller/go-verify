@@ -1,0 +1,32 @@
+-- `Next` returns `x + 1`, which wraps to the smallest `int` at the largest one.
+from goverify.GV.Proof use unchanged
+from goverify.GV.Solve use ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use Word, add, bits, lit, to_int
+use goverify.Generated.examples_overflow_Next as G
+use native.Int as Z
+from native.Int use of_nat, ◌+◌, ◌-◌
+from std.Path use refl, ◌≡◌
+
+abbrev largest : Word
+largest = lit 9223372036854775807
+
+wraps : add largest (lit 1) ≡ bits 64 9223372036854775808
+unfolding add lit bits
+wraps = refl
+
+smallest : to_int (add largest (lit 1)) ≡ of_nat 0 - of_nat 9223372036854775808
+unfolding Z.computes add lit to_int
+smallest = refl
+
+-- The mathematical sum doesn't wrap.
+integers : to_int largest + of_nat 1 ≡ of_nat 9223372036854775808
+unfolding Z.computes lit to_int
+integers = refl
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = (tt,
+    λ _. record {
+      owned = λ _ _. unchanged start;
+      ensures = λ _ _. refl & (λ e. rw e wraps) & (λ e. rw e integers) & λ e. rw e smallest;
+    })

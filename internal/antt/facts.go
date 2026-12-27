@@ -1,0 +1,470 @@
+package antt
+
+import (
+	"go/token"
+	"go/types"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/peterzeller/go-verify/internal/guard"
+	"github.com/peterzeller/go-verify/internal/ir"
+)
+
+// A formula of a contract is printed as an E.Fact. It unfolds to a plain
+// statement, such as `x < y` in place of a test that comes out true.
+
+var trivial = app("E.that", atom("W.One"))
+
+func isTrivial(f term) bool { return f.head == "E.that" && f.args[0].head == "W.One" }
+
+func that(p term) term { return app("E.that", p) }
+
+func also(a, b term) term {
+	switch {
+	case isTrivial(a):
+		return b
+	case isTrivial(b):
+		return a
+	case a.head == "E.also": // so that a proof is a flat tuple
+		return also(a.args[0], also(a.args[1], b))
+	}
+	return app("E.also", a, b)
+}
+
+func facts(parts ...term) term {
+	out := trivial
+	for _, f := range slices.Backward(parts) {
+		out = also(f, out)
+	}
+	return out
+}
+
+// need states a fact about the value of e.
+func (p printer) need(e term, body func(term) term) term {
+	if e.head == "E.pure" {
+		return body(e.args[0])
+	}
+	if e.head == "E.bind" {
+		return app("E.need", e.args[0], app(e.args[1].head, p.need(e.args[1].args[0], body)))
+	}
+	x := atom(p.name("x"))
+	return app("E.need", e, lambda(x.head, body(x)))
+}
+
+func (p printer) need2(a, b ir.Value, body func(a, b term) term) term {
+	return p.need(p.value(a), func(x term) term {
+		return p.need(p.value(b), func(y term) term { return body(x, y) })
+	})
+}
+
+func order(op token.Token, a, b term) term {
+	switch op {
+	case token.LSS:
+		return app("Z.◌<◌", a, b)
+	case token.LEQ:
+		return app("Z.◌≤◌", a, b)
+	case token.GTR:
+		return app("Z.◌<◌", b, a)
+	case token.GEQ:
+		return app("Z.◌≤◌", b, a)
+	}
+	unsupported("comparison %s", op)
+	return term{}
+}
+
+func same(a, b term) term { return app("◌≡◌", a, b) }
+
+// equalFact is `a ≡ b`, or its negation.
+func (d *definitions) equalFact(t types.Type, holds bool, a, b term) term {
+	d.equality(t) // rejects types without one
+	if !holds {
+		return that(app("◌≢◌", a, b))
+	}
+	return that(same(a, b))
+}
+
+func (p printer) fact(v ir.Value) term {
+	guard.Depth()
+	switch x := v.Node.(type) {
+	case ir.Permission:
+		return p.referenceFact(x)
+	case ir.Old:
+		p.old = true
+		return p.fact(x.X)
+	case ir.Const:
+		if e := p.value(v); isTrue(e) {
+			return trivial
+		}
+	case ir.Unary:
+		if x.Op == token.NOT {
+			return p.denial(x.X)
+		}
+	case ir.Binary:
+		switch x.Op {
+		case token.LAND:
+			return also(p.fact(x.X), p.fact(x.Y))
+		case token.LOR:
+			if premise, ok := x.X.Node.(ir.Unary); ok && x.Implication.IsValid() {
+				return app("E.implies", p.fact(premise.X), p.fact(x.Y))
+			}
+			return app("E.implies", p.denial(x.X), p.fact(x.Y))
+		case token.EQL, token.NEQ:
+			return p.need2(x.X, x.Y, func(a, b term) term { return p.defs.equalFact(x.X.Type, x.Op == token.EQL, a, b) })
+		}
+		if _, _, ok := integerWidth(x.X.Type); ok {
+			return p.need2(x.X, x.Y, func(a, b term) term {
+				return that(order(x.Op, p.number(a, x.X.Type), p.number(b, x.Y.Type)))
+			})
+		}
+	case ir.MathBinary:
+		return p.need2(x.X, x.Y, func(a, b term) term {
+			switch x.Op {
+			case token.EQL:
+				return that(same(a, b))
+			case token.NEQ:
+				return that(app("◌≢◌", a, b))
+			}
+			return that(order(x.Op, a, b))
+		})
+	case ir.ContentsOp:
+		if x.Op == token.EQL {
+			return p.need2(x.X, x.Y, func(a, b term) term { return that(same(a, b)) })
+		}
+	case ir.Choice:
+		return p.need(p.value(x.Test), func(a term) term {
+			return also(app("E.when", a, p.fact(x.Yes)), app("E.when", app("not", a), p.fact(x.No)))
+		})
+	case ir.ApplyBuiltin:
+		if x.Op == ir.SameSlice {
+			return p.need2(x.Args[0], x.Args[1], func(a, b term) term { return that(same(a, b)) })
+		}
+	case ir.Quantifier:
+		return p.quantifier(x)
+	case ir.Invoke:
+		return p.invoke(x)
+	}
+	return p.need(p.value(v), func(a term) term { return that(same(a, atom("true"))) })
+}
+
+// denial is the fact that v is false.
+func (p printer) denial(v ir.Value) term {
+	switch x := v.Node.(type) {
+	case ir.Unary:
+		if x.Op == token.NOT {
+			return p.fact(x.X)
+		}
+	case ir.Binary:
+		if x.Op == token.EQL || x.Op == token.NEQ {
+			return p.need2(x.X, x.Y, func(a, b term) term { return p.defs.equalFact(x.X.Type, x.Op == token.NEQ, a, b) })
+		}
+	}
+	return p.need(p.value(v), func(a term) term { return that(same(a, atom("false"))) })
+}
+
+func isZero(v ir.Value) bool {
+	switch x := v.Node.(type) {
+	case ir.Zero:
+		return true
+	case ir.Const:
+		return x.V != nil && x.V.ExactString() == "0"
+	case ir.Number:
+		return x.N != nil && x.N.ExactString() == "0"
+	case ir.Mathematical:
+		return isZero(x.X)
+	}
+	return false
+}
+
+// known is what the printer puts for a bound variable: its value and, for an
+// integer, the mathematical number that it stands for.
+type known struct{ value, number term }
+
+func (p printer) with(id ir.Local, k known) printer {
+	bound := make(map[ir.Local]known, len(p.bound)+1)
+	for i, x := range p.bound {
+		bound[i] = x
+	}
+	bound[id] = k
+	p.bound = bound
+	return p
+}
+
+func up(z term) term {
+	if z.head == "Z.of_nat" {
+		return z.args[0]
+	}
+	return app("Z.up", z)
+}
+
+func (p printer) quantifier(x ir.Quantifier) term {
+	d, id := x.Domain, x.Var.ID
+	name := "E.each"
+	if !x.All {
+		name = "E.some_"
+	}
+	i := atom(p.name("i"))
+	below := func(n term, k known) term {
+		body := p.with(id, k).fact(x.Body)
+		if body.head == "E.that" {
+			return app(map[bool]string{true: "E.all_", false: "E.one_"}[x.All], n, lambda(i.head, body.args[0]))
+		}
+		return app(name, n, lambda(i.head, body))
+	}
+	switch {
+	case d.Low != nil:
+		integer := ir.IsInteger(d.Type)
+		if w, _, ok := integerWidth(d.Type); !integer && (!ok || w != ir.WordBits) {
+			unsupported("a quantifier over %s", d.Type)
+		}
+		// A position below an int is its own value as an int.
+		value := func(z term) known {
+			if integer {
+				return known{z, z}
+			}
+			if z.head == "Z.of_nat" {
+				return known{app("W.word", z.args[0]), z}
+			}
+			return known{app("W.of_int", atom(strconv.Itoa(ir.WordBits)), z), z}
+		}
+		if isZero(*d.Low) {
+			return p.need(p.value(*d.High), func(b term) term {
+				return below(up(p.number(b, d.High.Type)), value(app("Z.of_nat", i)))
+			})
+		}
+		if !x.All {
+			unsupported("`exists` over a range that does not start at 0")
+		}
+		// The natural numbers and the negative ones are separate facts, since
+		// nearly all proofs are about the first and find the second absurd.
+		return p.need2(*d.Low, *d.High, func(a, b term) term {
+			low, high := p.number(a, d.Low.Type), p.number(b, d.High.Type)
+			at := func(z term, premise term) term {
+				return lambda(i.head, app("E.implies", that(premise), p.with(id, value(z)).fact(x.Body)))
+			}
+			from := app("E.each", up(high), at(app("Z.of_nat", i), app("Z.◌≤◌", low, app("Z.of_nat", i))))
+			if low.head == "Z.of_nat" {
+				return from
+			}
+			z := app("Z.neg_succ", i)
+			return also(from, app("E.each", app("Z.down", low), at(z, app("Z.◌<◌", z, high))))
+		})
+	case d.X == nil:
+		if !x.All {
+			unsupported("`exists` over all values of a type")
+		}
+		if sig, ok := ir.IsLogicalFunction(d.Type); ok {
+			return app("E.every", p.defs.functionType(sig, p.defs.dataType(sig.Results().At(0).Type())), lambda(i.head, p.with(id, known{value: i}).fact(x.Body)))
+		}
+		return app("E.every", p.defs.dataType(d.Type), lambda(i.head, p.with(id, known{value: i}).fact(x.Body)))
+	}
+	if d.Count != nil {
+		unsupported("a quantifier over a counted prefix")
+	}
+	if c, ok := ir.ContentsOf(d.X.Type); ok {
+		if c.Kind != ir.Seq {
+			unsupported("a quantifier over %s", ir.TypeString(d.X.Type))
+		}
+		return p.need(p.value(*d.X), func(a term) term {
+			return below(app("W.count", a), known{value: app("W.nth", zeroValue(d.Type), a, i)})
+		})
+	}
+	s, ok := guard.Underlying(d.X.Type).(*types.Slice)
+	if !ok {
+		unsupported("a quantifier over %s", d.X.Type)
+	}
+	return p.need(p.value(*d.X), func(a term) term {
+		each := below(app("W.Slice.size", a), known{value: app("W.at_index", p.defs.encoding(s.Elem()), p.world(), a, i)})
+		return app("E.need", app("W.all_readable", p.world(), a), lambda("_", each))
+	})
+}
+
+// functionType is the type of a function that returns result.
+func (d *definitions) functionType(sig *types.Signature, result term) term {
+	head := ""
+	for v := range sig.Params().Variables() {
+		head += flat(d.dataType(v.Type())) + " → "
+	}
+	return atom("(" + head + flat(result) + ")")
+}
+
+func isFunction(t types.Type) bool {
+	_, ok := ir.IsLogicalFunction(t)
+	return ok
+}
+
+// invoke states a fact that a definition or a function names.
+func (p printer) invoke(x ir.Invoke) term {
+	var actuals []term
+	var next func(i int) term
+	next = func(i int) term {
+		if i == len(x.Args) {
+			return p.apply(x.Fn, actuals)
+		}
+		if isFunction(x.Args[i].Type) {
+			actuals = append(actuals, p.function(x.Args[i]))
+			return next(i + 1)
+		}
+		return p.need(p.value(x.Args[i]), func(a term) term {
+			actuals = append(actuals, a)
+			return next(i + 1)
+		})
+	}
+	return next(0)
+}
+
+func (p printer) apply(fn ir.Value, args []term) term {
+	switch f := fn.Node.(type) {
+	case ir.FunctionOf:
+		head := p.define(guard.Ptr(f.Def))
+		return app(head.head, slices.Concat(head.args, args)...)
+	case ir.Lambda:
+		for i, v := range f.Params {
+			p = p.with(v.ID, known{value: args[i]})
+		}
+		return p.fact(f.Body)
+	case ir.AnyFunction:
+		return that(same(app(p.boundVar(ir.Local(f)).head, args...), atom("true")))
+	case ir.Bound:
+		return app(p.boundVar(ir.Local(f)).head, args...)
+	}
+	unsupported("a call of %T", fn.Node)
+	return term{}
+}
+
+// function prints an argument of a definition as a function to facts.
+func (p printer) function(v ir.Value) term {
+	sig, ok := ir.IsLogicalFunction(v.Type)
+	if !ok || !isBool(sig.Results().At(0).Type()) {
+		unsupported("a function that is no predicate")
+	}
+	if f, ok := v.Node.(ir.FunctionOf); ok {
+		return p.define(guard.Ptr(f.Def))
+	}
+	if f, ok := v.Node.(ir.Bound); ok {
+		return p.boundVar(ir.Local(f))
+	}
+	names := make([]string, sig.Params().Len())
+	args := make([]term, len(names))
+	for i := range names {
+		names[i] = p.name("a")
+		args[i] = atom(names[i])
+	}
+	return lambda(strings.Join(names, " "), p.apply(v, args))
+}
+
+func (p printer) boundVar(id ir.Local) term {
+	k, ok := p.bound[id]
+	if !ok {
+		guard.Reject("a quantified variable outside its scope")
+	}
+	return k.value
+}
+
+// definitions are those of contracts that a module needs, by their text.
+type definitions struct {
+	out   *strings.Builder
+	names map[string]string // from the text of a definition to its name
+	taken map[string]bool
+}
+
+// structure defines what belongs to a named struct type once, so that types
+// and conditions show its Go name.
+func (d *definitions) structure(t types.Type, prefix, typ string, body term) term {
+	named, ok := types.Unalias(t).(*types.Named)
+	if !ok {
+		return body
+	}
+	text := prefix + flat(body)
+	name, ok := d.names[text]
+	if !ok {
+		name = prefix + named.Obj().Name()
+		for d.taken[name] {
+			name += "'"
+		}
+		d.taken[name], d.names[text] = true, name
+		define(d.out, name, typ, body)
+	}
+	return atom(name)
+}
+
+// define returns the head of a call to a definition in the current world.
+func (p printer) define(def *ir.Definition) term {
+	if def.Owns || def.Recursive || !isBool(def.Body.Type) {
+		unsupported("the contract definition %s", def.Name)
+	}
+	fresh := 0
+	inner := printer{fresh: &fresh, defs: p.defs}
+	typ, params := "", ""
+	if def.Reads {
+		typ, params = "W.World → ", " now"
+	}
+	for _, v := range def.Params {
+		name := inner.name("q")
+		inner = inner.with(v.ID, known{value: atom(name)})
+		t := term{}
+		if sig, ok := ir.IsLogicalFunction(v.Type); ok {
+			t = p.defs.functionType(sig, atom("E.Fact"))
+		} else {
+			t = p.defs.dataType(v.Type)
+		}
+		typ += flat(t) + " → "
+		params += " " + name
+	}
+	var body strings.Builder
+	inner.fact(def.Body).write(&body, 2)
+	text := typ + "E.Fact\n" + def.Name + params + " = " + body.String()
+	name, ok := p.defs.names[text]
+	if !ok {
+		name = "def_" + def.Name
+		for p.defs.taken[name] {
+			name += "'"
+		}
+		p.defs.taken[name] = true
+		p.defs.names[text] = name
+		p.defs.out.WriteString("abbrev pub " + name + " : " + typ + "E.Fact\n" + name + params + " = " + body.String() + "\n\n")
+	}
+	if def.Reads {
+		return app(name, p.world())
+	}
+	return atom(name)
+}
+
+// referenceFact states that the reference of a permission can be evaluated.
+func (p printer) referenceFact(x ir.Permission) term {
+	if ir.OwnedCall(x.X) || x.Element != nil || x.Low != nil && !isZero(*x.Low) {
+		unsupported("this permission")
+	}
+	return p.need(p.value(x.X), func(a term) term {
+		if x.High == nil || isCapacity(x) {
+			return trivial
+		}
+		return p.need(p.value(*x.High), func(b term) term {
+			return app("E.need", app("W.first_part", a, p.number(b, x.High.Type)), lambda("_", trivial))
+		})
+	})
+}
+
+// isCapacity recognizes `s[:cap(s)]`, which is always in bounds.
+func isCapacity(x ir.Permission) bool {
+	if x.High == nil {
+		return false
+	}
+	f, ok := x.High.Node.(ir.ApplyBuiltin)
+	return ok && f.Op == ir.CapacityOf && sameValue(f.Args[0], x.X)
+}
+
+// sameValue compares paths from a variable. Others count as different.
+func sameValue(a, b ir.Value) bool {
+	switch x := a.Node.(type) {
+	case ir.Input, ir.Var, ir.Local, ir.Bound, ir.Result:
+		return a.Node == b.Node
+	case ir.Select:
+		y, ok := b.Node.(ir.Select)
+		return ok && x.Field == y.Field && sameValue(x.X, y.X)
+	case ir.Deref:
+		y, ok := b.Node.(ir.Deref)
+		return ok && sameValue(x.Root, y.Root)
+	}
+	return false
+}

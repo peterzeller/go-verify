@@ -27,15 +27,7 @@ jobs:
           go-version-file: go.mod
           cache: false
 
-      - name: Install Lean
-        run: |
-          version=$(sed -n 's|^leanprover/lean4:v||p' lean-toolchain)
-          archive="$RUNNER_TEMP/lean.tar.zst"
-          curl --fail --location --retry 3 --output "$archive" \
-            "https://github.com/leanprover/lean4/releases/download/v$version/lean-$version-linux.tar.zst"
-          echo "b14f5e5159219dd1a1956c3b806813319f5e94ccd5bdfd56f54520609a5bb5ec  $archive" | sha256sum --check
-          tar --zstd -xf "$archive" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/lean-$version-linux/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/install-lean
 
       # Keep .olean files and the traces Lake needs to validate their imports.
       # Restore earlier builds in this suite even when a source file changes.
@@ -97,6 +89,67 @@ jobs:
             sed -n 's/^.*self_verification_test.go:[0-9]*: check Summary: /    /p' "$RUNNER_TEMP/tests.log" >> "$GITHUB_STEP_SUMMARY"
           fi
 
+  # Functions with a .antt proof. The other suites skip or list them.
+  antt:
+    name: Tests (antt)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      ANTT_COMMIT: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # The build takes 15 to 20 minutes. Keep only what a check reads.
+      - name: Restore antt
+        id: antt
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/antt
+          key: antt-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.ANTT_COMMIT }}
+
+      # RATTLE_TOKEN is only needed if this repository's own token can't read
+      # anthropics/rattle.
+      - name: Check out antt
+        if: steps.antt.outputs.cache-hit != 'true'
+        uses: actions/checkout@v6
+        with:
+          repository: anthropics/rattle
+          ref: ${{ env.ANTT_COMMIT }}
+          path: .rattle
+          token: ${{ secrets.RATTLE_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Build antt
+        if: steps.antt.outputs.cache-hit != 'true'
+        working-directory: .rattle/antt
+        run: |
+          cargo build --release -p antt
+          mkdir -p ~/antt/target/release
+          cp target/release/antt ~/antt/target/release/
+          cp -rL lib ~/antt/ # it has links to other folders
+          rm -rf "$GITHUB_WORKSPACE/.rattle"
+
+      # Save before the tests, so that a failing proof doesn't cost a build.
+      - name: Save antt
+        if: steps.antt.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/antt
+          key: ${{ steps.antt.outputs.cache-primary-key }}
+
+      # Some antt functions call functions with a Lean proof, and the reverse.
+      - uses: ./.github/actions/install-lean
+
+      - name: Test
+        run: ANTT_HOME="$HOME/antt" go test -count=1 -timeout 20m -v -run '^TestAntt' .
+
   # Go's export data format can outgrow the pinned golang.org/x/tools. Then
   # no package loads. The other jobs use the oldest supported Go version.
   newest-go:
@@ -120,12 +173,13 @@ jobs:
   # Preserve the original check name for branch protection.
   test:
     name: Go and Lean tests
-    needs: [suites, newest-go]
+    needs: [suites, antt, newest-go]
     if: always()
     runs-on: ubuntu-24.04
     steps:
       - name: Require every test group
         env:
           SUITES: ${{ needs.suites.result }}
+          ANTT: ${{ needs.antt.result }}
           NEWEST: ${{ needs.newest-go.result }}
-        run: test "$SUITES" = success && test "$NEWEST" = success
+        run: test "$SUITES" = success && test "$ANTT" = success && test "$NEWEST" = success

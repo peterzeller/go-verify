@@ -47,8 +47,8 @@ The bounds imply the slice is nonempty before the final access. The last visible
 
 | Operation | Additional precondition | Result | Final cursor |
 | --- | --- | --- | --- |
-| [`pop()`](../proofs/parser.pop@functional.lean) | The current text is nonempty | The complete entry token | `old(p.at) + 1` |
-| [`eat(s)`](../proofs/parser.eat@functional.lean) on a match | `s != ""` | `true` | `old(p.at) + 1` |
+| [`pop()`](../proofs/parser.pop@functional.antt) | The current text is nonempty | The complete entry token | `old(p.at) + 1` |
+| [`eat(s)`](../proofs/parser.eat@functional.antt) on a match | `s != ""` | `true` | `old(p.at) + 1` |
 | `eat(s)` on a mismatch, including at EOF | `s != ""` | `false` | `old(p.at)` |
 
 The tokens are only borrowed for reading, so their contents stay the same. The caller concludes this without a clause of its own.
@@ -66,9 +66,9 @@ For `pop`, the postcondition of `cur` identifies the exact token. Its nonempty t
 
 ## Choosing a helper theorem
 
-The [safety contract for pop](../proofs/parser.pop@safety.lean) admits a token stream without an EOF sentinel if the current token has nonempty text and there is room to advance. The functional contract uses `validCursor` and guarantees the exact result and the next position. The tokens stay unchanged, because the contract only borrows them for reading. A caller must establish the entry conditions of the chosen theorem.
+The [safety contract for pop](../proofs/parser.pop@safety.antt) admits a token stream without an EOF sentinel if the current token has nonempty text and there is room to advance. The functional contract uses `validCursor` and guarantees the exact result and the next position. The tokens stay unchanged, because the contract only borrows them for reading. A caller must establish the entry conditions of the chosen theorem.
 
-The two `eat` contracts both use `parser.cur.functional` to identify the current token. The [safety proof](../proofs/parser.eat@safety.lean) calls `parser.pop.safety`. The [functional proof](../proofs/parser.eat@functional.lean) calls `parser.pop.functional` to establish cursor advancement and token preservation.
+The two `eat` contracts both use `parser.cur.functional` to identify the current token. The [safety proof](../proofs/parser.eat@safety.antt) calls `parser.pop.safety`. The [functional proof](../proofs/parser.eat@functional.antt) calls `parser.pop.functional` to establish cursor advancement and token preservation.
 
 Both contracts for `want` use `parser.eat.functional`. They require a nonempty expected string matching the current token. That guarantee makes the diagnostic in `if !p.eat(s)` unreachable. The [functional proof](../proofs/parser.want@functional.lean) also establishes that the cursor advances by one. Handling a mismatch remains outside these contracts.
 

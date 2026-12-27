@@ -1,0 +1,14 @@
+name: Install Lean
+description: Install the version in lean-toolchain and add it to PATH
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        version=$(sed -n 's|^leanprover/lean4:v||p' lean-toolchain)
+        archive="$RUNNER_TEMP/lean.tar.zst"
+        curl --fail --location --retry 3 --output "$archive" \
+          "https://github.com/leanprover/lean4/releases/download/v$version/lean-$version-linux.tar.zst"
+        echo "b14f5e5159219dd1a1956c3b806813319f5e94ccd5bdfd56f54520609a5bb5ec  $archive" | sha256sum --check
+        tar --zstd -xf "$archive" -C "$RUNNER_TEMP"
+        echo "$RUNNER_TEMP/lean-$version-linux/bin" >> "$GITHUB_PATH"

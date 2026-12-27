@@ -38,6 +38,9 @@ func exampleProofs(t *testing.T, dir string) {
 			if contents(t, proof) != before {
 				t.Fatal("modified user proof")
 			}
+			if strings.HasSuffix(proof, ".antt") {
+				return // see TestAnttProofs
+			}
 			verify := func() { proves(t, dir+"/"+name, checked(c, name)) }
 			if batch != nil {
 				batch.check(t, c.prepare(name), verify)

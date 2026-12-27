@@ -1,0 +1,119 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from goverify.GV.Expr use Says
+from goverify.GV.Facts use not_empty
+from goverify.GV.Proof use unchanged
+from goverify.GV.Solve use at_hold, auto, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use
+    Mem, Ref, Shares, World, add, at_index, first, hold, lit, rest, same_text, same_text_refl,
+    text_of_same, to_int
+use goverify.Generated.parser_2eeat_40safety as G
+use goverify.Lemmas.Cursor as L
+use native.Int as Z
+from native.Int use up
+from std.Bool use false, true
+from std.List use []
+from std.Logic use ◌≢◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev m : Mem G.type_lexeme
+m = G.mem_lexeme
+
+-- `p` is on a token and the last token is empty.
+record On (w : World) (p : Ref G.type_parser) : Type 0 where
+  start : Z.◌≤◌ Z.𝟘 (to_int (L.pos m p w))
+  inside : up (to_int (L.pos m p w)) < (L.toks m p w).size
+  end : first (rest (L.final m p w)) ≡ []
+
+pub conditions : Conditions G.program
+conditions w q args o start meets =
+    let p = args.p in
+    let owns_ : p.nil ≡ false → L.Owns m p w =
+      λ nonnil. L.owns m p nonnil start.part (unchanged start) in
+    (tt & λ _.
+    tt & λ nonnil. let own = owns_ nonnil in grind only (auto, nonnil, own.field_read, own.token),
+      λ requires.
+        let nonnil : p.nil ≡ false = requires.1.0 in
+        let before = owns_ nonnil in
+        let on : On w p = record {
+          start = grind only requires;
+          inside = grind only (auto, requires);
+          end = grind only requires;
+        } in
+        let inside = on.inside in
+        let requires_text : args.s ≢ [] = grind only requires in
+        record {
+          meets = meets.0;
+          lent = L.lend_look m p start.part (unchanged start);
+          requires = λ lent can.
+              let r = L.look_reads m p {w = w} nonnil can in
+              grind only (auto, nonnil, requires, r.field, r.token);
+          then = λ t now lent back said.
+              let (same, held) =
+                L.read_only m p nonnil start.part start.valid (unchanged start) said.frame
+                  (λ l. refl) λ e l. rw e grind_qf in
+              let own = L.owns m p nonnil start.part held in
+              let (_, (_, (_, (_, t_is)))) = said.ensures in
+              let there : t ≡ L.current m p w =
+                t_is ∙ at_hold m now back _ _ ∙ L.same_current m p same inside in
+              let tokens = L.same_token m p same in
+              let on_now : On now p = record {
+                start = rw same.pos_same on.start;
+                inside = rw (same.toks_same, same.pos_same) inside;
+                end =
+                    ap (λ x. first (rest x))
+                      (L.same_final m p {w = w} same.toks_same tokens (omega inside))
+                    ∙ on.end;
+              } in
+              record {
+                then = λ other. record {
+                  owned = λ _ _. held;
+                  ensures = λ back can.
+                      let r = L.borrow_reads m p {w = now} nonnil can in
+                      ((nonnil, r.field 0) & tt)
+                      & ((nonnil, r.field 0) & (nonnil, before.field_read 0) & same.toks_same);
+                };
+                otherwise = λ hit.
+                    let is_s : first (rest t) ≡ args.s = text_of_same _ _ (grind only hit) in
+                    record {
+                      meets = meets.1;
+                      lent = L.lend_borrow m p start.part held;
+                      requires = λ lent can.
+                          let r = L.borrow_reads m p {w = now} nonnil can in
+                          let nonempty : first (rest (L.current m p now)) ≢ [] = λ empty.
+                            requires_text (
+                              sym is_s
+                              ∙ ap (λ x. first (rest x))
+                                  (there ∙ sym (L.same_current m p same inside))
+                              ∙ empty) in
+                          let room : up (to_int (L.pos m p now)) + 1 < (L.toks m p now).size =
+                            grind only (auto, on_now.start, on_now.inside, on_now.end, nonempty) in
+                          nonnil
+                          & grind only (auto, nonnil, r.field, r.token, on_now.start, room)
+                          & grind only (auto, nonnil, r.field, r.token, on_now.start, room)
+                          & (grind only (auto, nonnil, r.field, r.token, on_now.start, room)
+                              & grind only (auto, nonnil, r.field, r.token, on_now.start, room)
+                              & grind only (auto, nonnil, r.field, r.token, on_now.start, room)
+                              & λ empty.
+                                  nonempty (
+                                    ap (λ x. first (rest x)) (sym (at_hold m now lent _ _))
+                                    ∙ empty))
+                          & (nonnil, r.field 0)
+                          & tt;
+                      then = λ _ after lent back popped.
+                          let toks_same : L.toks m p after ≡ L.toks m p now =
+                            grind only popped.ensures in
+                          record {
+                            owned = λ _ _.
+                                L.returned m p start.part said.valid held popped.frame toks_same
+                                  λ l. rw toks_same grind_qf;
+                            ensures = λ back can.
+                                let r = L.borrow_reads m p {w = after} nonnil can in
+                                ((nonnil, r.field 0) & tt)
+                                & ((nonnil, r.field 0)
+                                    & (nonnil, before.field_read 0)
+                                    & (toks_same ∙ same.toks_same));
+                          };
+                    };
+              };
+        })
