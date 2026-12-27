@@ -26,6 +26,7 @@ type source struct {
 	invariants           map[*types.TypeName]*resolvedInvariant
 	safety               bool
 	library              *contractLibrary
+	constants            constantIndex
 }
 
 func typeInfo() types.Info {

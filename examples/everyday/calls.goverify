@@ -1,0 +1,31 @@
+package everyday
+
+func positive(n int) bool { ensures result == (n > 0) }
+func digit(b byte) bool { ensures result == ('0' <= b && b <= '9') }
+func same(a bool, b bool) bool { ensures result == (a == b) }
+
+func Number(s string) bool {
+    ensures result == (len(s) != 0 && '0' <= s[0] && s[0] <= '9')
+}
+
+func Either(a int, b int) bool { ensures result == (a > 0 || b > 0) }
+
+func Between(xs []int, i int) bool {
+    borrows read(xs)
+    ensures result implies 0 <= i && i < len(xs)
+    ensures 0 <= i && i < len(xs) && xs[i] > 0 implies result
+}
+
+func Both(a int, b int) bool {
+    ensures a == 0 && b > 0 implies result
+}
+
+func Search(xs []int) bool {
+    borrows read(xs)
+    ensures result implies exists k in 1..len(xs) { xs[k] > 0 }
+    loop {
+        invariant 0 <= i && i <= len(xs)
+        invariant found implies exists k in 1..i { xs[k] > 0 }
+        decreases len(xs) - i
+    }
+}

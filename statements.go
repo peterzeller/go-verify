@@ -227,10 +227,21 @@ func (v *valueBuilder) branch(cond ast.Expr, yes, no func() ir.Cmd) ir.Cmd {
 
 func (v *valueBuilder) declaration(x *ast.DeclStmt) ir.Cmd {
 	decl, ok := x.Decl.(*ast.GenDecl)
-	if !ok || decl == nil || decl.Tok != token.VAR || len(decl.Specs) != 1 {
-		v.reject(x, "expected one variable declaration")
+	if !ok || decl == nil {
+		v.reject(x, "expected a declaration")
 	}
-	spec := guard.Expect[ast.ValueSpec](decl.Specs[0])
+	if decl.Tok != token.VAR {
+		return ir.Skip{} // the type checker resolves constants and types
+	}
+	var cmds []ir.Cmd
+	for _, spec := range decl.Specs {
+		cmds = append(cmds, v.variables(x, guard.Expect[ast.ValueSpec](spec)))
+	}
+	return block(cmds)
+}
+
+// variables declares the variables of one specification.
+func (v *valueBuilder) variables(x *ast.DeclStmt, spec *ast.ValueSpec) ir.Cmd {
 	if len(spec.Names) == 0 {
 		v.reject(x, "missing declaration name")
 	}

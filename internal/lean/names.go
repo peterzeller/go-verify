@@ -16,8 +16,8 @@ var reserved = nameSet(`
 	Membership Memory Multiset MultisetOf Nat Ne Neg Option Or Owned Prod Program Prop Ref Runner Seq Set SetOf Slice String True
 	Type UInt32 UInt64 UInt8 Unit Val Vars World
 	appendCmd between both byteAt byteSlice byteString cells checkRegion decide default dictContents either
-	element elements eval every false finalWorld freshSlice indices initialWorld integers items ite lift1 lift2 limit loadAll loadField lookup
-	max maxWord members min minWord naturals none pure rangeLoop read seqAt seqSlice seqWith smaller some subslice true word wordLimit world writes zeros`)
+	element elements eval every false finalWorld freshSlice indices initialWorld integers items ite lift1 lift2 limit listed loadAll loadField lookup
+	max maxWord members min minWord naturals noEntries none pure rangeLoop read seqAt seqSlice seqWith smaller some subslice true word wordLimit world writes zeros`)
 
 // Keywords, field labels and names that are only used where no parameter is
 // in scope.

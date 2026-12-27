@@ -1,0 +1,36 @@
+package everyday
+
+func Fresh() map[string]int {
+    ensures write(result)
+    ensures result != nil && len(result) == 0
+}
+
+func One(key string, n int) Index {
+    ensures write(result)
+    ensures result != nil && result[key] == n && len(result) == 1
+}
+
+func Ages(name string) (age int, ok bool) {
+    ensures name == "ann" implies ok && age == 41
+    ensures name == "carl" implies !ok && age == 0
+}
+
+func Swap(x int, y int) map[int]int {
+    ensures write(result)
+    ensures result != nil && result[y] == x
+    ensures x != y implies result[x] == y
+}
+
+func Count(xs []int) map[bool]int {
+    borrows read(xs)
+    ensures write(result)
+    ensures result != nil
+    loop { invariant write(counts) && counts != nil }
+}
+
+func (r *Registry) Register(name string, id int) {
+    requires r != nil
+    borrows write(r)
+    borrows r.byName != nil implies write(r.byName)
+    ensures r.byName != nil && r.byName[name] == id
+}

@@ -367,6 +367,10 @@ instance : Mem (Dict κ α) where
 
 def Dict.at (m : Dict κ α) : Loc := (m.id, 0)
 
+-- The map in a new object. Its entries start empty.
+def Dict.new (κ α : Type) (id : Nat) : Dict κ α := ⟨id, false⟩
+def noEntries : World → Nat → Val := cells [.entries []]
+
 -- A map whose values contain the type of the map, as for `Slice.as`.
 def Dict.as (β : Type) (m : Dict κ α) : Dict κ β := ⟨m.id, m.nil⟩
 
@@ -450,6 +454,9 @@ def checkRegion (s : Slice α) (lo hi : Int) : Expr Bool :=
 
 -- The backing of `make`: every slot holds the zero value.
 def zeros (α : Type) [Mem α] (z : α) : World → Nat → Val := fun _ _ => Mem.enc z
+
+-- The backing of a slice literal: its elements in order.
+def listed [Mem α] (z : α) (items : List α) : World → Nat → Val := fun _ i => Mem.enc (items.getD i z)
 
 -- The descriptor of a fresh backing object. `make` checks the sizes and
 -- the allocation budget.
@@ -548,6 +555,20 @@ theorem Dict.find_other [BEq κ] [LawfulBEq κ] {l : List (κ × α)} {k key : �
   · simp
   · have : p.1 = k := by simpa using same
     simp [this, h]
+
+-- What a lookup finds after a store, as a case distinction on the keys.
+theorem Dict.find_store [BEq κ] [LawfulBEq κ] {l : List (κ × α)} {k key : κ} {x : α} :
+    ((key, x) :: l.filter (fun p => !(p.1 == key))).find? (fun p => p.1 == k) =
+      if (key == k) = true then some (key, x) else l.find? (fun p => p.1 == k) := by
+  split <;> rename_i h
+  · cases eq_of_beq h; simp
+  · exact Dict.find_other (fun e => h (e ▸ beq_self_eq_true k))
+-- The match of `lookup`, by its own name, so that `simp` finds it.
+theorem Dict.found_ite {κ α : Type} {c : Prop} [Decidable c] {q : κ × α} {r : Option (κ × α)} {z : α} :
+    lookup.match_1 (fun _ => α × Bool) (if c then some q else r) (fun p => (p.2, true)) (fun _ => (z, false)) =
+      if c then (q.2, true)
+      else lookup.match_1 (fun _ => α × Bool) r (fun p => (p.2, true)) (fun _ => (z, false)) := by
+  by_cases h : c <;> simp [h]
 
 -- The entries of a map as a value. The first entry for a key counts.
 def Dict.value [Mem κ] [Mem α] [BEq κ] [LawfulBEq κ] (w : World) (m : Dict κ α) : GV.DictOf κ α where
@@ -1591,6 +1612,12 @@ theorem Dict.reads_at {m : Dict κ α} {P : Loc → Prop}
     (h : ∀ l, Dict.region m l → P l) : m.nil = false → P m.at :=
   fun hn => h _ ⟨hn, rfl⟩
 
+-- The location of a map by its object and position, as `Ref.field_iff` does.
+theorem Dict.region_iff {m : Dict κ α} {l : Loc} : m.region l ↔ m.nil = false ∧ l.1 = m.id ∧ l.2 = 0 := by
+  simp only [Dict.region, Dict.at, Prod.ext_iff]
+theorem Dict.region_elim {m : Dict κ α} {l : Loc} (h : Dict.region m l) :
+    l = m.at ∧ m.nil = false := ⟨h.2, h.1⟩
+
 theorem Dict.nil_or {m : Dict κ α} {P : Prop} (h : m.nil = false → P) : m.nil = true ∨ P := by
   cases hn : m.nil
   · exact .inr (h hn)
@@ -1705,6 +1732,17 @@ end
 @[simp] theorem Ref.new_nil (id : Nat) : (Ref.new α id).nil = false := rfl
 @[simp] theorem Ref.new_id (id : Nat) : (Ref.new α id).id = id := rfl
 @[simp] theorem Ref.new_at (id i : Nat) : (Ref.new α id).at i = (id, i) := rfl
+@[simp] theorem Dict.new_nil (id : Nat) : (Dict.new κ α id).nil = false := rfl
+@[simp] theorem Dict.new_id (id : Nat) : (Dict.new κ α id).id = id := rfl
+@[simp] theorem Dict.new_at (id : Nat) : (Dict.new κ α id).at = (id, 0) := rfl
+@[simp] theorem noEntries_apply (w : World) (i : Nat) : noEntries w i = ([.entries []] : List Val).getD i .none := rfl
+theorem Dict.entries_new [Mem κ] [Mem α] {w : World} :
+    (Dict.new κ α w.next).entries (w.alloc (noEntries w)) = [] := by
+  simp [Dict.entries, Dict.new, Dict.at, World.alloc, noEntries, cells]
+theorem Dict.entries_store_new [Mem κ] [Mem α] [BEq κ] {w : World} {id : Nat} {key : κ} {x : α} :
+    (Dict.new κ α id).entries (w.write (id, 0) ((Dict.new κ α id).update w key x)) =
+      (key, x) :: ((Dict.new κ α id).entries w).filter (fun p => !(p.1 == key)) :=
+  Dict.entries_update (m := Dict.new κ α id) rfl
 @[simp] theorem cells_apply (vs : List Val) (w : World) (i : Nat) : cells vs w i = vs.getD i .none := rfl
 
 -- Locations of two pointers, or of a pointer and a new object. Two pointers
@@ -1796,6 +1834,8 @@ theorem word_toInt_toNat {x : GV.Word} (h : 0 ≤ x.toInt) : GV.word x.toInt.toN
     (w.alloc init).full l ↔ if l.1 = w.next then True else w.full l := by
   unfold World.full; split <;> simp_all
 @[simp] theorem zeros_apply [Mem α] (z : α) (w : World) (i : Nat) : zeros α z w i = Mem.enc z := rfl
+@[simp] theorem listed_apply [Mem α] (z : α) (items : List α) (w : World) (i : Nat) :
+    listed z items w i = Mem.enc (items.getD i z) := rfl
 @[simp] theorem Slice.at_fst {s : Slice α} {i : Nat} : (s.at i).1 = s.id := rfl
 
 @[simp] theorem safe_checkRegion (s : Slice α) (lo hi : Int) :
@@ -3079,7 +3119,7 @@ attribute [go_mem_norm_simp]
   GV.Mem.Arr.at GV.Mem.Arr.put GV.Mem.Arr.length_items GV.Mem.Arr.getD_fill GV.Mem.Arr.getD_set
   GV.Mem.Iface.get GV.Mem.Iface.getD GV.Mem.Iface.is_of GV.Mem.Iface.isNone_of GV.Mem.Iface.dec_of GV.Mem.Iface.of_inj
   GV.Mem.Slice.as_id GV.Mem.Slice.as_offset GV.Mem.Slice.as_size GV.Mem.Slice.as_capacity GV.Mem.Slice.as_nil GV.Mem.Slice.as_at GV.Mem.Slice.as_region GV.Mem.Slice.as_as GV.Mem.Dict.as_nil GV.Mem.Dict.as_at GV.Mem.Dict.as_region
-  GV.Mem.Dict.slot GV.Mem.Dict.length Bool.or_eq_false_iff GV.Mem.Ref.new_nil
+  GV.Mem.Dict.slot GV.Mem.Dict.length Bool.or_eq_false_iff GV.Mem.Ref.new_nil GV.Mem.Dict.new_nil GV.Mem.Dict.new_id GV.Mem.Dict.new_at GV.Mem.noEntries_apply
   GV.Mem.World.hold_heap GV.Mem.World.hold_own GV.Mem.World.hold_next
   GV.Mem.Dict.entries_hold GV.Mem.Dict.value_hold GV.Mem.Slice.contents_hold
   GV.Mem.World.seen_heap GV.Mem.World.seen_own GV.Mem.World.seen_next GV.Mem.one_pos
@@ -4487,8 +4527,8 @@ attribute [go_mem_words_simp]
   GV.Mem.World.alloc_next GV.Mem.World.write_own
   GV.Mem.World.write_full GV.Mem.World.write_heap GV.Mem.World.write_next GV.Mem.World.hold_heap GV.Mem.World.hold_own
   GV.Mem.World.hold_next GV.Mem.World.seen_heap GV.Mem.World.seen_own GV.Mem.World.seen_next
-  GV.Mem.zeros_apply GV.Mem.copied_apply GV.Mem.Mem.dec_enc GV.Mem.Slice.at_eq_at
-  GV.Mem.Ref.at_eq_at GV.Mem.Ref.new_nil GV.Mem.Ref.new_id GV.Mem.Ref.new_at GV.Mem.cells_apply
+  GV.Mem.zeros_apply GV.Mem.listed_apply GV.Mem.copied_apply GV.Mem.Mem.dec_enc GV.Mem.Slice.at_eq_at
+  GV.Mem.Ref.at_eq_at GV.Mem.Ref.new_nil GV.Mem.Dict.new_nil GV.Mem.Dict.new_id GV.Mem.Dict.new_at GV.Mem.noEntries_apply GV.Mem.Ref.new_id GV.Mem.Ref.new_at GV.Mem.cells_apply
   List.getD_cons_zero List.getD_cons_succ eq_self and_self ite_true ite_false Prod.mk.injEq Nat.lt_irrefl Nat.add_sub_cancel BitVec.add_sub_cancel not_false_eq_true not_true_eq_false
   Bool.true_eq_false Bool.false_eq_true GV.Automation.trueEqBeq GV.Automation.falseEqBeq true_or or_true false_or or_false false_implies
   true_implies beq_self_eq_true beq_iff_eq beq_eq_false_iff_ne ne_eq
@@ -4525,8 +4565,8 @@ partial def factClose (g : MVarId) : TacticM Bool := g.withContext do
       unless sameHead ty.getForallBody t do continue
       let saved ← saveState
       try
-        -- Reduction would open a negation too.
-        let (xs, _, body) ← if t.isAppOfArity ``Not 1 then forallMetaTelescope ty
+        -- Reduction would open a negation or a separation too.
+        let (xs, _, body) ← if t.isAppOfArity ``Not 1 || t.isAppOfArity ``Sep 2 then forallMetaTelescope ty
           else forallMetaTelescopeReducing ty
         if ← withReducible (isDefEq body t) then
           g.assign (mkAppN p xs)
@@ -4590,8 +4630,8 @@ macro_rules | `(tactic| go_mem_side) => `(tactic| first
   | exact Or.inr (by with_reducible assumption)
   | exact Or.inr (Or.inl (by with_reducible assumption))
   | exact Or.inr (Or.inr (by with_reducible assumption))
-  | (simp only [GV.Mem.Ref.region_at, GV.Mem.Ref.region_pair, GV.Mem.Ref.field_at, GV.Mem.Ref.field_pair, GV.Mem.Ref.new_nil,
-      GV.Mem.Ref.new_id, GV.Mem.Slice.region_at_iff, GV.Mem.Dict.region, and_self, Int.toNat_natCast,
+  | (simp only [GV.Mem.Ref.region_at, GV.Mem.Ref.region_pair, GV.Mem.Ref.field_at, GV.Mem.Ref.field_pair, GV.Mem.Ref.new_nil, GV.Mem.Dict.new_nil, GV.Mem.Dict.new_id, GV.Mem.Dict.new_at, GV.Mem.noEntries_apply,
+      GV.Mem.Ref.new_id, GV.Mem.Slice.region_at_iff, GV.Mem.Dict.region, GV.Mem.Dict.new_at, and_self, Int.toNat_natCast,
       GV.Mem.Slice.at_eq_at, GV.Mem.Ref.at_eq_at, true_and, and_true]
      first
        | done
@@ -5264,8 +5304,8 @@ partial def clash (g : MVarId) (l : Lean.Expr) (fuel : Nat) : TacticM Bool := g.
   closes g (← `(tactic| (
     try go_mem_held
     simp only [GV.Mem.Slice.region, GV.Mem.Ref.region, GV.Mem.Ref.field_iff, GV.Mem.Slice.at, GV.Mem.Ref.at, GV.Mem.Ref.new_id,
-      GV.Mem.Ref.new_nil, GV.Mem.World.alloc_next, GV.Mem.World.write_next, GV.Mem.freshSlice_id,
-      GV.Mem.freshSlice_offset, GV.Mem.subslice_id, GV.Mem.Dict.region, GV.Mem.Dict.at] at *
+      GV.Mem.Ref.new_nil, GV.Mem.Dict.new_nil, GV.Mem.Dict.new_id, GV.Mem.Dict.new_at, GV.Mem.noEntries_apply, GV.Mem.World.alloc_next, GV.Mem.World.write_next, GV.Mem.freshSlice_id,
+      GV.Mem.freshSlice_offset, GV.Mem.subslice_id, GV.Mem.Dict.region_iff, GV.Mem.Dict.at] at *
     first | contradiction | omega | (simp only [Bool.false_eq_true, false_and, *] at *; done) | go_mem_arith)))
 
 elab_rules : tactic
@@ -5392,8 +5432,8 @@ elab "go_mem_heap" loc:(Parser.Tactic.location)? : tactic => do
     GV.Mem.World.hold_heap, GV.Mem.World.hold_own, GV.Mem.World.hold_next,
     GV.Mem.Slice.at_eq_at, GV.Mem.Ref.at_eq_at, GV.Mem.Slice.at_ne_at, GV.Mem.Slice.at_ne_ref,
     GV.Mem.Ref.at_ne_slice, GV.Mem.Slice.pair_ne_at, GV.Mem.Slice.at_ne_pair, GV.Mem.Ref.at_eq_iff, GV.Mem.Ref.pair_eq_at, GV.Mem.Ref.at_eq_pair,
-    GV.Mem.Slice.at_fst, GV.Mem.Slice.at_snd, GV.Mem.zeros_apply, GV.Mem.copied_apply,
-    GV.Mem.Ref.at_fst, GV.Mem.Ref.new_at, GV.Mem.Ref.new_id, GV.Mem.Mem.dec_enc,
+    GV.Mem.Slice.at_fst, GV.Mem.Slice.at_snd, GV.Mem.zeros_apply, GV.Mem.listed_apply, GV.Mem.copied_apply,
+    GV.Mem.Ref.at_fst, GV.Mem.Ref.new_at, GV.Mem.Ref.new_id, GV.Mem.Dict.new_at, GV.Mem.Dict.new_id, GV.Mem.noEntries_apply, GV.Mem.Mem.dec_enc,
     GV.Mem.cells_apply, List.getD_cons_zero, List.getD_cons_succ, Prod.mk.injEq, eq_self,
     and_self, and_true, true_and, and_false, false_and, ite_true, ite_false, ↓reduceIte,
     Nat.reduceEqDiff, Nat.zero_add, if_neg, if_pos, BitVec.reduceAdd, $rules,*] $[$loc]?))
@@ -5498,7 +5538,7 @@ theorem literal_dec {n k : Nat} {v : Val} :
 -- Discharge a side condition of `Frame.heap_outside`: the object is old, or
 -- the location belongs to none of the objects a call writes.
 macro "go_mem_old" : tactic => `(tactic| (
-  try simp only [GV.Mem.Ref.region, GV.Mem.Ref.at, GV.Mem.Ref.new_nil, GV.Mem.Ref.new_id,
+  try simp only [GV.Mem.Ref.region, GV.Mem.Ref.at, GV.Mem.Ref.new_nil, GV.Mem.Dict.new_nil, GV.Mem.Dict.new_id, GV.Mem.Dict.new_at, GV.Mem.noEntries_apply, GV.Mem.Ref.new_id,
     GV.Mem.World.alloc_next, GV.Mem.World.write_next, not_false_eq_true, not_or, not_and,
     and_true, true_and, forall_const, true_implies]
   try omega
@@ -5527,7 +5567,7 @@ elab "go_mem_frames" loc:(Parser.Tactic.location)? : tactic => do
 macro "go_mem_alias" : tactic => `(tactic| (
   try subst_vars
   try go_mem_held
-  try simp only [GV.Mem.Ref.new_at, GV.Mem.Ref.new_id, GV.Mem.Ref.new_nil,
+  try simp only [GV.Mem.Ref.new_at, GV.Mem.Ref.new_id, GV.Mem.Ref.new_nil, GV.Mem.Dict.new_nil, GV.Mem.Dict.new_id, GV.Mem.Dict.new_at, GV.Mem.noEntries_apply,
     GV.Mem.World.alloc_next, GV.Mem.World.write_next] at *
   go_mem_frames
   try go_mem_heap
@@ -6002,7 +6042,7 @@ elab "go_mem_branches" : tactic => do
 macro "go_mem_order" : tactic => `(tactic| (
   try subst_vars
   go_mem_held
-  try simp only [GV.Mem.Ref.new_id, GV.Mem.World.alloc_next, GV.Mem.World.write_next] at *
+  try simp only [GV.Mem.Ref.new_id, GV.Mem.Dict.new_id, GV.Mem.World.alloc_next, GV.Mem.World.write_next] at *
   go_mem_arith))
 
 /-! ### Owned values -/
@@ -6459,6 +6499,36 @@ macro "go_mem_dict" : tactic => `(tactic| (
        generalize List.find? _ _ = found at *
        cases found <;> (simp at *; try assumption); done)))
 
+-- What a map that the function allocated holds after a chain of stores.
+macro "go_mem_new_map" : tactic => `(tactic| (
+  try subst_vars
+  simp only [GV.Mem.Dict.entries_new, GV.Mem.Dict.entries_store_new, GV.Mem.Dict.find_store,
+    GV.Mem.Dict.found_ite]
+  try simp only [List.find?_nil, List.filter_cons, List.filter_nil]
+  repeat' split
+  all_goals first | rfl | (simp_all; done)))
+
+-- A goal about a value that depends on conditions, such as an element of a
+-- literal at a variable position.
+macro "go_mem_conditions" : tactic => `(tactic| (
+  repeat' split
+  all_goals first | rfl | (exfalso; omega) | (simp; done) | (simp_all; done)))
+
+-- An element of a slice literal, at a known position or one that the context
+-- bounds.
+macro "go_mem_literal" : tactic => `(tactic| (
+  try subst_vars
+  simp (disch := omega) only [GV.Mem.World.write_heap, GV.Mem.World.alloc_heap, GV.Mem.World.alloc_next,
+    GV.Mem.listed_apply, GV.Mem.Mem.dec_enc, List.getD_cons_zero, List.getD_cons_succ, GV.Mem.freshSlice_at,
+    GV.Mem.freshSlice_id, Prod.mk.injEq, if_neg, if_pos, ↓reduceIte, and_false, false_and, and_true, true_and,
+    Nat.reduceEqDiff]
+  first
+    | done
+    | rfl
+    | (simp only [List.getD, List.getElem?_cons]
+       repeat' split
+       all_goals first | rfl | (exfalso; omega) | (simp_all; done))))
+
 -- Each index selects from the built-in closers applicable to the current
 -- leaf. Abort a stale replay immediately and retry the whole condition.
 def tryClosers (g : MVarId) (steps : List (TSyntax `tactic)) : TacticM Bool := do
@@ -6486,6 +6556,11 @@ attribute [go_mem_lemmas] List.take_zero List.take_of_length_le
 -- all elements in the form of `List.take_of_length_le`.
 @[go_mem_lemmas] theorem take_next {l : List α} {i : Nat} (h : i < l.length) :
     l.take (i + 1) = l.take i ++ [l[i]] := by simp
+
+-- Whether a proposition places a location in a region.
+def region? (t : Lean.Expr) : Bool :=
+  t.isAppOfArity ``Slice.region 5 || t.isAppOfArity ``Ref.region 3 || t.isAppOfArity ``Ref.field 4 ||
+    t.isAppOfArity ``Dict.region 4
 
 mutual
 -- Split a goal into its conjuncts, the cases of a disjunction and the
@@ -6525,6 +6600,20 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
           clear $(mkIdent `inField)))) then
         return ← closeParts g''
       return ← closeParts g'
+    if t.bindingDomain!.consumeMData.isAppOfArity ``Dict.region 4 then
+      let (_, g') ← g.intro `inMap
+      let (at_, nil) := (mkIdent `at_map, mkIdent `nonnil)
+      if let some [g''] ← runOn g' (← `(tactic| (
+          obtain ⟨$at_, $nil⟩ := GV.Mem.Dict.region_elim $(mkIdent `inMap)
+          subst $at_
+          clear $(mkIdent `inMap)))) then
+        return ← closeParts g''
+      return ← closeParts g'
+    -- A borrow with a condition: the condition, then the region.
+    let dom := t.bindingDomain!.consumeMData
+    if dom.isAppOfArity ``And 2 && region? (dom.getArg! 1) then
+      if let some gs ← runOn g (← `(tactic| refine And.rec ?_)) then
+        return (← gs.mapM closeParts).flatten
     if t.bindingDomain!.consumeMData.isAppOfArity ``Or 2 then
       if let some gs ← runOn g (← `(tactic| refine Or.rec ?_ ?_)) then
         return (← gs.mapM closeParts).flatten
@@ -6589,6 +6678,14 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
     if let some [g'] ← runOn g' (← `(tactic| (intro inSecond; try dsimp only at *))) then
       if ← clash g' (.fvar l) 2 then return []
     saved.restore
+    -- The regions of stored pointers, read before stores to other locations.
+    if (t.find? (·.isConstOf ``World.heap)).isSome then
+      if let some [g'] ← runOn g (← `(tactic| go_mem_rebase)) then
+        let mut g' := g'
+        for _ in [0:4] do
+          if let some next ← readApart g' then g' := next
+        if ← closes g' (← `(tactic| go_mem_fact)) then return []
+      saved.restore
     return [g]
   if t.isAppOfArity ``Exists 2 then
     let p := t.getArg! 1
@@ -6631,6 +6728,8 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
   -- The contents of a map after a store.
   if (t.find? fun e => e.isAppOf ``Dict.value || e.isAppOf ``Dict.entries).isSome then
     if ← closes g (← `(tactic| go_mem_dict)) then return []
+    if (t.find? fun e => e.isConstOf ``Dict.new).isSome then
+      if ← closes g (← `(tactic| go_mem_new_map)) then return []
   if t.isAppOfArity ``Iff 2 then
     match ← runOn g (← `(tactic| constructor)) with
     | some gs => return (← gs.mapM closeParts).flatten
@@ -6745,6 +6844,20 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
   -- Objects behind pointers, which may be new or shared by two pointers.
   let memory := (t.find? fun e => e.isConstOf ``World.heap || e.isConstOf ``World.own ||
     e.isConstOf ``World.full || e.isConstOf ``Sep || e.isConstOf ``World.next || e.isConstOf ``Ref.id).isSome
+  -- A Boolean result that a branch has decided.
+  if t.isAppOfArity ``Eq 3 && (t.getArg! 0).isConstOf ``Bool &&
+      [t.getArg! 1, t.getArg! 2].any (fun b => b.isConstOf ``Bool.true || b.isConstOf ``Bool.false) then
+    if ← closes g (← `(tactic| (subst_vars; simp_all only [GV.word, List.length_nil, decide_true, decide_false,
+        Bool.true_or, Bool.or_true, Bool.false_or, Bool.or_false, Bool.true_and, Bool.and_true, Bool.false_and,
+        Bool.and_false, Bool.not_true, Bool.not_false, beq_self_eq_true, decide_eq_true_eq, decide_eq_false_iff_not,
+        not_false_eq_true]))) then return []
+  -- A slice literal, whose elements the context knows.
+  if (t.find? fun e => e.isConstOf ``World.heap).isSome then
+    let types ← (← getLCtx).decls.toList.filterMapM fun d? => d?.mapM fun d => instantiateMVars d.type
+    if (t :: types).any fun e => (e.find? (·.isConstOf ``listed)).isSome then
+      if ← closes g (← `(tactic| go_mem_literal)) then return []
+  if (t.find? fun e => e.isConstOf ``ite).isSome then
+    if ← closes g (← `(tactic| go_mem_conditions)) then return []
   -- A goal about results of calls can depend on a new object too.
   let object ← (← getLCtx).decls.toList.anyM fun d? => do
     let some d := d? | return false
