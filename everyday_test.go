@@ -91,7 +91,7 @@ func TestLiteralRejections(t *testing.T) {
 // counterexample.
 func TestEverydayWorkers(t *testing.T) {
 	names := []string{"Timeout", "Escalate", "Fits", "NameOf", "Slots", "Primes", "Third", "Sparse", "Empty", "Pairs", "Pointers",
-		"Max", "Rows", "Tail", "Fresh", "One", "Ages", "Swap", "Count", "Names", "Registry.Register", "Number", "Either", "Between", "Both", "Search"}
+		"Max", "Rows", "Tail", "Window", "Fresh", "One", "Ages", "Swap", "Count", "Names", "Registry.Register", "Number", "Either", "Between", "Both", "Search"}
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
 			tr := testWorkers(t, "", fixture(t, "everyday"), name, false)

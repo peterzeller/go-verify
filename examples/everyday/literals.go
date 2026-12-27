@@ -51,3 +51,10 @@ func Tail(x int) []int {
 	xs[1]++
 	return xs[1:]
 }
+
+// Window reads the same elements through an array and a slice of it.
+func Window() int {
+	powers := [6]int{1, 2, 4, 8, 16, 32}
+	window := powers[2:]
+	return window[1]
+}

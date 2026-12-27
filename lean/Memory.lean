@@ -3541,7 +3541,7 @@ elab "go_mem_slice_side" : tactic => do
   unless (← getUnsolvedGoals).isEmpty do evalTactic (← `(tactic| omega))
 
 attribute [go_mem_lengths_simp]
-  GV.signed_word GV.signed_ofInt GV.Automation.signedWordAdd GV.Automation.signedWordSub GV.Automation.wordMulLit GV.Automation.wordLitMul GV.Automation.natTmod GV.Automation.natTmodLit GV.Automation.addLitAdd GV.Automation.iteToInt GV.Automation.iteAdd GV.Automation.iteSub GV.Automation.wordDivLit GV.Automation.wordRemLit Int.toNat_sub Int.toNat_natCast Int.natCast_nonneg GV.Automation.wordInj GV.Automation.wordLit
+  GV.signed_word GV.signed_ofInt GV.Automation.signedWordAdd GV.Automation.signedLitAddWord GV.Automation.signedWordSub GV.Automation.wordMulLit GV.Automation.wordLitMul GV.Automation.natTmod GV.Automation.natTmodLit GV.Automation.addLitAdd GV.Automation.iteToInt GV.Automation.iteAdd GV.Automation.iteSub GV.Automation.wordDivLit GV.Automation.wordRemLit Int.toNat_sub Int.toNat_natCast Int.natCast_nonneg GV.Automation.wordInj GV.Automation.wordLit
   GV.Automation.wordAddLit Int.bmod_eq_of_le Int.toNat_zero GV.Automation.wordEqZero Nat.le_refl
   Nat.zero_le GV.Mem.freshSlice_size GV.Mem.freshSlice_capacity GV.Mem.freshSlice_nil
   GV.Mem.freshSlice_id GV.Mem.freshSlice_offset GV.Mem.Slice.extend_size
@@ -4516,7 +4516,7 @@ def sameHead (a b : Lean.Expr) : Bool :=
 
 
 attribute [go_mem_words_simp]
-  GV.signed_word GV.signed_ofInt GV.Automation.signedWordAdd GV.Automation.signedWordSub GV.Automation.wordMulLit GV.Automation.wordLitMul GV.Automation.natTmod GV.Automation.natTmodLit GV.Automation.addLitAdd GV.Automation.iteToInt GV.Automation.iteAdd GV.Automation.iteSub Nat.sub_zero Nat.mul_div_cancel Nat.mul_div_cancel_left GV.Automation.wordDivLit GV.Automation.wordRemLit Int.toNat_sub Int.toNat_natCast Int.natCast_nonneg GV.Automation.wordInj
+  GV.signed_word GV.signed_ofInt GV.Automation.signedWordAdd GV.Automation.signedLitAddWord GV.Automation.signedWordSub GV.Automation.wordMulLit GV.Automation.wordLitMul GV.Automation.natTmod GV.Automation.natTmodLit GV.Automation.addLitAdd GV.Automation.iteToInt GV.Automation.iteAdd GV.Automation.iteSub Nat.sub_zero Nat.mul_div_cancel Nat.mul_div_cancel_left GV.Automation.wordDivLit GV.Automation.wordRemLit Int.toNat_sub Int.toNat_natCast Int.natCast_nonneg GV.Automation.wordInj
   GV.Automation.wordLit GV.Automation.wordAddLit Int.bmod_eq_of_le Int.toNat_zero
   GV.Automation.signedIncLit GV.Automation.wordDecLit GV.Automation.wordToNat GV.Automation.toNatSucc GV.Automation.toNatMulCast GV.Automation.toNatAddCast Nat.max_eq_right
   Nat.max_eq_left Nat.max_le Nat.lt_min GV.Automation.wordEqZero Nat.le_refl Nat.zero_le
@@ -6595,6 +6595,9 @@ macro "go_mem_conditions" : tactic => `(tactic| (
   repeat' split
   all_goals first | rfl | (exfalso; omega) | (simp; done) | (simp [*]; done)))
 
+theorem _root_.GV.Mem.Mem.dec_position [Mem α] {w : World} {id i j : Nat} (h : i = j) :
+    (Mem.dec (w.heap (id, i)) : α) = Mem.dec (w.heap (id, j)) := h ▸ rfl
+
 -- An element of a slice literal, at a known position or one that the context
 -- bounds.
 macro "go_mem_literal" : tactic => `(tactic| (
@@ -6828,7 +6831,7 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
     if let some [g'] ← runOn g (← `(tactic| (
         refine (Classical.em _).elim Or.inl (fun $case_ => Or.inr ?_)
         -- A word that equals a literal is that literal in every fact.
-        try simp only [Classical.not_not, not_exists, not_and, Bool.not_eq_true, Bool.not_eq_false, Bool.and_eq_true, Bool.or_eq_true,
+        try simp only [Classical.not_not, not_exists, not_or, not_and, Bool.not_eq_true, Bool.not_eq_false, Bool.and_eq_true, Bool.or_eq_true,
           decide_eq_true_eq, beq_iff_eq] at $case_:ident
         try subst $case_:ident))) then
       let split ← saveState
@@ -6896,7 +6899,9 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
         ← `(tactic| go_mem_unframe)]
     else if heap && t.isAppOfArity ``Eq 3 then
       pure [← `(tactic| with_reducible assumption), ← `(tactic| go_mem_fact),
-        ← `(tactic| go_mem_value), ← `(tactic| go_mem_unframe), ← `(tactic| go_mem_bounded), reframed]
+        ← `(tactic| go_mem_value), ← `(tactic| go_mem_unframe), ← `(tactic| go_mem_bounded), reframed,
+        -- One element at two equal positions.
+        ← `(tactic| (with_reducible refine GV.Mem.Mem.dec_position ?_; go_mem_arith)), ← `(tactic| go_mem_arith)]
     else if heap then
       pure [← `(tactic| with_reducible assumption), ← `(tactic| go_mem_fact),
         ← `(tactic| go_mem_arith), ← `(tactic| go_mem_bounded), ← `(tactic| go_mem_unframe), ← `(tactic| go_mem_value),

@@ -49,3 +49,8 @@ func Tail(x int) []int {
     ensures write(result)
     ensures seq(result) == seq[int]{1, 0, 0, 7}
 }
+
+func Window() int {
+    before return { assert forall i in 0..len(window) { window[i] == powers[2 + i] } }
+    ensures result == 8
+}
