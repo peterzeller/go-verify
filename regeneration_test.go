@@ -14,6 +14,7 @@ func TestProofSurvivesGoEdits(t *testing.T) {
 	for _, name := range []string{"ranged"} {
 		t.Run(name, func(t *testing.T) {
 			path := fixture(t, name)
+			withoutAntt(t, path, "Min")
 			s := load(path, "")
 			s.generate("Min")
 			dir, proof := s.paths("Min")

@@ -3,18 +3,22 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
 from goverify.GV.Access use Access, Held, Lent, Permits, any, both, lost, none, reading, writing
 from goverify.GV.Cmd use Part
+from goverify.GV.Expr use Fact, Says, also, need, that
 from goverify.GV.Facts use dec_enc, eqb_nat, in_region, same_refl
 from goverify.GV.Proof use after_call, after_store, same_value
 use goverify.GV.Share as S
-from goverify.GV.Solve use at_kept, words
+from goverify.GV.Solve use at_hold, at_kept, auto, words, ◌&◌
 from goverify.GV.Vc use Frame
 from goverify.GV.World use
-    Bits, Full, Loc, Mem, Ref, Shares, Slice, Valid, World, at, at_index, elem, enc, len, lit,
-    mem_bits, mem_slice, ref_region, same, seen, slice_region, sub, to_int, write
+    Bits, Full, Loc, Mem, Ref, Shares, Slice, Str, Val, Valid, World, at, at_index, elem, enc, hold,
+    len, lit, load, mem_bits, mem_slice, read, ref_region, same, seen, slice_region, sub, to_int,
+    write
 use native.Bool as N
+use native.Int as Z
 from native.Int use up
 from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
 from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
+from std.List use []
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 mod _ {P A : Type 0} (m : Mem A) (p : Ref P) where
@@ -94,6 +98,14 @@ mod _ {P A : Type 0} (m : Mem A) (p : Ref P) where
     token = λ j l. can _ (rw (in_region (toks w) j l) grind_qf);
   }
 
+  pub looks : {q : Shares} {w : World} → p.nil ≡ false → Part q → Held (Looks w) q w → Reads w w.own
+  looks {w = w} h part held =
+      look_reads {w = w} h
+        λ l e. let r : (Looks w).reads l ≡ true = or_false _ e in S.lt_le (part l).0 (held.part l r)
+    where
+      or_false : (r : Bool) → r || false ≡ true → r ≡ true
+      or_false r e = grind_qf
+
   pub borrow_reads :
       {w : World} {lent : Shares} → p.nil ≡ false → Permits (Borrows w) lent → Reads w lent
   borrow_reads {w} h can = record {
@@ -168,6 +180,30 @@ mod _ {P A : Type 0} (m : Mem A) (p : Ref P) where
       kept : Held (Borrows w) q now
       kept = after_call part valid held (λ l _. still same_.toks_same l) frame
 
+  -- A store to the second field, whatever its type is
+  pub record Stored (w : World) (v : Val) : Type 0 where
+    pub toks_same : toks (write w (at p 1) v) ≡ toks w
+    pub heap_same : (j : ℕ)
+        → j < (toks w).size
+        → (write w (at p 1) v).heap (elem (toks w) j) ≡ w.heap (elem (toks w) j)
+
+  pub stored : {w : World} (v : Val) → Owns w → Stored w v
+  stored {w} v own = record {
+    toks_same = ap mem_slice.dec (rw (eqb_nat p.id) refl);
+    heap_same = λ j l. rw (own.outside 1 j l) refl;
+  }
+
+  pub held_stored : {q : Shares} {w : World} (v : Val)
+      → Stored w v
+      → Held (Borrows w) q w
+      → Held (Borrows (write w (at p 1) v)) q (write w (at p 1) v)
+  held_stored {q} {w} v same held =
+      subst
+        (λ s.
+          Held (both (both (writing (ref_region p)) (reading (slice_region s))) none) q
+            (write w (at p 1) v))
+        (sym same.toks_same) (after_store held)
+
   -- p.at = x
   abbrev pub step : World → Bits 64 → World
   step w x = write w (at p 1) (enc mem_bits x)
@@ -213,3 +249,44 @@ mod _ {P A : Type 0} (m : Mem A) (p : Ref P) where
   returned {q} {w} {now} part valid held frame same still =
       subst (λ s. Held (both (both (writing (ref_region p)) (reading (slice_region s))) none) q now)
         (sym same) (after_call part valid held (λ l _. still l) frame)
+
+  -- ── A cursor on a token of a list that ends in an empty text
+
+  mod _ (text : A → Str) where
+    pub record On (w : World) : Type 0 where
+      pub start : Z.◌≤◌ Z.𝟘 (to_int (pos w))
+      pub inside : up (to_int (pos w)) < (toks w).size
+      pub end : text (final w) ≡ []
+
+    -- What `validCursor(p)` says
+    abbrev pub Valid_cursor : World → Fact
+    Valid_cursor now = also (that (p.nil ≡ false)) (
+        also (need (load mem_bits now p 1) λ i. that (Z.◌≤◌ (Z.of_nat 0) (to_int {n = 64} i))) (
+          also
+            (need (load mem_bits now p 1) λ i.
+              need (load (mem_slice {A = A}) now p 0)
+                λ s. that (Z.◌<◌ (to_int {n = 64} i) (Z.of_nat s.size)))
+            (need (load (mem_slice {A = A}) now p 0) λ s.
+              need (load (mem_slice {A = A}) now p 0)
+                λ t. need (read m now s (to_int (sub (len t) (lit 1)))) λ x. that (text x ≡ []))))
+
+    pub valid_cursor : {w : World} {lent : Shares}
+        → p.nil ≡ false
+        → Reads w lent
+        → On w
+        → Says (Valid_cursor (hold w lent))
+    valid_cursor {w} {lent} nonnil r on =
+        nonnil
+        & grind only (auto, nonnil, r.field, on.start)
+        & grind only (auto, nonnil, r.field, on.start, on.inside)
+        & (nonnil, r.field 0)
+        & (nonnil, r.field 0)
+        & grind only (auto, r.token, on.start, on.inside)
+        & (ap text (at_hold m w lent _ _) ∙ on.end)
+
+    pub is_on : {w : World} {lent : Shares} → Says (Valid_cursor (hold w lent)) → On w
+    is_on {w} {lent} valid = record {
+      start = grind only valid;
+      inside = grind only (auto, valid);
+      end = ap text (sym (at_hold m w lent _ _)) ∙ grind only valid;
+    }

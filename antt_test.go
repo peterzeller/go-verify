@@ -53,7 +53,7 @@ func TestAnttProofs(t *testing.T) {
 			}
 		}
 	}
-	if len(files) < 14 {
+	if len(files) < 44 {
 		t.Fatalf("lost antt proofs: %v", files)
 	}
 	for _, file := range files {
@@ -93,6 +93,17 @@ func moduleCopy(t *testing.T) string {
 }
 
 // A proof must not survive a change that makes its claim false.
+// anttFixture also has the lemmas that proofs of several packages use.
+func anttFixture(t *testing.T, name string) string {
+	t.Helper()
+	dir := fixture(t, name)
+	for _, lemma := range []string{"Cursor.antt", "Recursion.antt"} {
+		path := filepath.Join("proofs", "Lemmas", lemma)
+		write(filepath.Join(moduleRoot(dir), path), contents(t, path))
+	}
+	return dir
+}
+
 func TestAnttRejects(t *testing.T) {
 	needsAntt(t)
 	root := moduleCopy(t)
@@ -111,11 +122,41 @@ func TestAnttRejects(t *testing.T) {
 		{"", "parser.eat@functional", "parser.go", "p.cur().text != s", "p.cur().text == s"},
 		{"", "parser.eat@safety", "parser.goverify", "requires s != \"\"\n    ensures p.toks == old(p.toks)\n}", "ensures p.toks == old(p.toks)\n}"},
 		{"", "scanTokens", "scan.go", "if t == token.EOF {\n\t\t\tbreak", "if t != token.EOF {\n\t\t\tbreak"},
+		{"ranged", "Min", "example.go", "if v < m", "if v > m"},
+		{"ownership", "Collect", "ownership.go", "Push(b.Items, x)", "Push(b.Items, x+1)"},
+		{"ownership", "Reuse", "ownership.go", "b.Items[0] = x", "b.Items[0] = y"},
+		{"everyday", "Between", "calls.go", "return i >= 0 && i < len(xs)", "return i >= 0 && i <= len(xs)"},
+		{"everyday", "Search", "calls.go", "found = i > 0 && ", "found = "},
+		{"everyday", "Max", "literals.go", "if x > best", "if x < best"},
+		{"everyday", "Ages", "maps.go", "\"ann\": 41", "\"ann\": 42"},
+		{"everyday", "Registry.Register", "maps.go", "if r.byName == nil", "if r.byName != nil"},
+		{"pointers", "Raise", "example.go", "d.limit = limit\n\treturn d", "d.limit = 0\n\treturn d"},
+		{"methods", "Cursor.Count", "example.goverify", "invariant 0 <= n && n <= done", "invariant 0 <= n && n < done"},
+		{"methods", "Cursor.Take", "example.go", "c.Pos.At++\n\treturn v", "c.Pos.At--\n\treturn v"},
+		{"contents", "Contains", "contents.go", "if xs[i] == x {\n\t\t\treturn true", "if xs[i] != x {\n\t\t\treturn true"},
+		{"contents", "IndexByte", "contents.go", "if s[i] == c {\n\t\t\treturn i\n", "if s[i] == c {\n\t\t\treturn 0\n"},
+		{"contents", "Append", "contents.goverify", "seq(result) == old(seq(xs)) + seq[int]{x}", "seq(result) == seq[int]{x} + old(seq(xs))"},
+		{"contents", "Swap", "contents.go", "xs[i], xs[j] = xs[j], xs[i]", "xs[i], xs[j] = xs[j], xs[j]"},
+		{"flow", "FirstPositive", "flow.go", "if xs[index] <= 0", "if xs[index] < 0"},
+		{"flow", "Find", "flow.goverify", "ensures found implies 0 <= index && index < len(xs)", "ensures found implies 0 < index && index < len(xs)"},
+		{"asserts", "Max", "asserts.goverify", "assert x <= m", "assert x < m"},
+		{"types", "SetCell", "arrays.go", "g.Rows[1][0] = 7", "g.Rows[0][0] = 7"},
+		{"types", "AddItem", "references.goverify", "result.Items[len(m.Items)].Items == item.Items", "result.Items[len(m.Items)].Items == m.Items"},
+		{"types", "Named.Rename", "references.go", "n.Head = id", "n.Head = 0"},
+		{"types", "Find", "references.go", "return kid, ok", "return t, ok || kid == nil"},
+		{"allocation", "Push", "buffer.goverify", "requires write(xs[:cap(xs)]) && len(xs) < 1024", "requires write(xs) && len(xs) < 1024"},
+		{"allocation", "Collect", "buffer.go", "buf = append(buf, x)", "buf = append(buf, x+1)"},
+		{"recursion", "Count", "recursion.go", "if x == v", "if x != v"},
+		{"recursion", "CountBoth", "recursion.go", "return Count(xs, v) + Count(ys, v)", "return Count(xs, v) + Count(xs, v)"},
+		{"recursion", "Triangle", "recursion.go", "total += i + 1", "total += i"},
+		{"", "parser.want@functional", "parser.go", "if !p.eat(s) {\n\t\tfail", "if p.eat(s) {\n\t\tfail"},
+		{"", "parser.want@safety", "parser.go", "if !p.eat(s) {\n\t\tfail", "if p.eat(s) {\n\t\tfail"},
+		{"", "appendToken@functional", "parser.goverify", "ensures result[len(tokens)] == next", "ensures result[0] == next"},
 	} {
 		t.Run(tc.pkg+"/"+tc.name, func(t *testing.T) {
 			dir := root
 			if tc.pkg != "" {
-				dir = fixture(t, tc.pkg)
+				dir = anttFixture(t, tc.pkg)
 			}
 			path := filepath.Join(dir, tc.file)
 			before := contents(t, path)
@@ -125,6 +166,114 @@ func TestAnttRejects(t *testing.T) {
 			}
 			write(path, before)
 		})
+	}
+}
+
+// edgesFixture is a module with testdata/antt and its proofs.
+func edgesFixture(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	write(filepath.Join(root, "go.mod"), "module test.local/edges\n\ngo 1.24.4\n")
+	if err := os.CopyFS(filepath.Join(root, "edges"), os.DirFS("testdata/antt")); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(root, "edges")
+}
+
+// The false neighbors of the functions in testdata/antt.
+var falseEdges = []struct{ name, fn, file, from, to string }{
+	// A store that kept the old entry would change the length and nothing else.
+	{"two entries", "Replaced", "edges.goverify", "size == 1", "size == 2"},
+	{"key is gone", "Replaced", "edges.goverify", "&& has", "&& !has"},
+	{"old value", "Replaced", "edges.goverify", "value == 0", "value == 1"},
+	{"absent key", "Replaced", "edges.goverify", "&& !found", "&& found"},
+	// With spare capacity append writes to a slice that may only be read.
+	{"spare capacity", "Copied", "edges.goverify", "len(xs) == cap(xs) &&", "len(xs) < cap(xs) &&"},
+	{"any capacity", "Copied", "edges.goverify", "len(xs) == cap(xs) && ", ""},
+}
+
+func TestAnttEdges(t *testing.T) {
+	needsAntt(t)
+	dir := edgesFixture(t)
+	// Length uses one of two definitions that share a module, count and
+	// count_is.
+	for _, name := range []string{"Length", "Replaced", "Copied"} {
+		t.Run(name, func(t *testing.T) {
+			if d := anttAlone(t, dir, name); d.status != verified {
+				t.Fatalf("%s: %s", statusName(d.status), d.text)
+			}
+		})
+	}
+	for _, tc := range falseEdges {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(dir, tc.file)
+			before := contents(t, path)
+			edit(t, path, tc.from, tc.to)
+			if d := anttAlone(t, dir, tc.fn); d.status != unproved || !strings.Contains(d.text, tc.fn+".antt:") {
+				t.Errorf("%s: %s", statusName(d.status), d.text)
+			}
+			write(path, before)
+		})
+	}
+}
+
+// Lean accepts and rejects the same contracts of testdata/antt as antt.
+func TestEdgesInLean(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Lean integration")
+	}
+	dir := edgesFixture(t)
+	c := fixtureChecker(t, load(dir, ""))
+	for _, name := range []string{"Replaced", "Copied"} {
+		t.Run(name, func(t *testing.T) { c.proveSteps(load(dir, "").translate(name)) })
+	}
+	for _, tc := range falseEdges {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(dir, tc.file)
+			before := contents(t, path)
+			edit(t, path, tc.from, tc.to)
+			expect(t, unproved, openCondition, func() { c.proveSteps(load(dir, "").translate(tc.fn)) })
+			write(path, before)
+		})
+	}
+}
+
+// A saved proof survives an edit that adds a local and reads the slice another
+// way. It names the variables of the invariant, as the contract does, so a
+// renamed accumulator needs the new name in both.
+func TestAnttProofSurvivesGoEdits(t *testing.T) {
+	needsAntt(t)
+	dir := anttFixture(t, "ranged")
+	goFile, spec := filepath.Join(dir, "example.go"), filepath.Join(dir, "example.goverify")
+	proof := filepath.Join(dir, "proofs", "Min.antt")
+	generated := filepath.Join(moduleRoot(dir), ".goverify", "antt", "src", "Generated", "examples_ranged_Min.antt")
+	check := func() diagnostic {
+		return diagnose(func() { run([]string{"check", "--func", "Min", dir}) })
+	}
+	projectOutput(t, verified, "generate", "--func", "Min", dir)
+	original, module := contents(t, proof), contents(t, generated)
+	edit(t, goFile, "m := xs[0]", "first := xs[0]\n\tm := first")
+	projectOutput(t, verified, "generate", "--func", "Min", dir)
+	if contents(t, proof) != original {
+		t.Fatal("generation edited a proof")
+	}
+	if contents(t, generated) == module {
+		t.Fatal("temporary variable missing from new model")
+	}
+	if d := check(); d.status != verified {
+		t.Fatalf("%s: %s", statusName(d.status), d.text)
+	}
+	for _, name := range [][2]string{{"m := first", "best := first"}, {"return m", "return best"}, {"< m {", "< best {"}, {"m = ", "best = "}} {
+		edit(t, goFile, name[0], name[1])
+	}
+	edit(t, spec, "], m)", "], best)")
+	projectOutput(t, verified, "generate", "--func", "Min", dir)
+	if d := check(); d.status != unproved || !strings.Contains(d.text, "Min.antt:") {
+		t.Fatalf("renamed accumulator: %s: %s", statusName(d.status), d.text)
+	}
+	write(proof, strings.NewReplacer("s.m", "s.best", "u.m", "u.best", "{ m = ", "{ best = ").Replace(original))
+	if d := check(); d.status != verified {
+		t.Fatalf("renamed proof: %s: %s", statusName(d.status), d.text)
 	}
 }
 
@@ -172,15 +321,17 @@ func TestAnttWithLean(t *testing.T) {
 	projectOutput(t, verified, "generate", dir)
 	edit(t, filepath.Join(dir, "proofs", "smaller.lean"), "go_mem", "sorry --")
 	expect(t, unproved, "dependency smaller", func() { run([]string{"check", "--func", "Min", dir}) })
+}
 
-	// Here Lean checks the caller.
-	root := moduleCopy(t)
-	projectOutput(t, verified, "generate", "--func", "parser.want", "--all-specs", root)
-	projectOutput(t, verified, "check", "--func", "parser.want", "--all-specs", root)
-	edit(t, filepath.Join(root, "proofs", "parser.pop@functional.antt"), "conditions w", "conditions v")
-	expect(t, unproved, "dependency parser.eat@functional", func() {
-		run([]string{"check", "--func", "parser.want", "--spec", "functional", root})
-	})
+// Here Lean checks the caller, and antt what it calls.
+func TestAnttBelowLean(t *testing.T) {
+	needsAntt(t)
+	dir := fixture(t, "ownership")
+	projectOutput(t, verified, "generate", dir)
+	log := projectOutput(t, verified, "check", "--verbose", "--func", "Reset", dir)
+	containsAll(t, log, trust, anttTrust)
+	edit(t, filepath.Join(dir, "proofs", "Collect.antt"), "conditions w", "conditions v")
+	expect(t, unproved, "dependency Collect", func() { run([]string{"check", "--func", "Reset", dir}) })
 }
 
 // The proof file decides. The option counts for a function without one.
@@ -224,7 +375,7 @@ func TestAnttBackendChoice(t *testing.T) {
 	expect(t, unproved, "set ANTT_HOME", func() { run([]string{"check", "--func", "First", dir}) })
 	expect(t, invalid, "unknown --backend", func() { run([]string{"check", "--backend", "coq", dir}) })
 	// What the backend can't express is refused, never dropped.
-	edit(t, filepath.Join(dir, "example.go"), "return xs[0]", "return xs[0] * 2")
+	edit(t, filepath.Join(dir, "example.go"), "return xs[0]", "return xs[0] / 2")
 	expect(t, unsupported, "not yet supported by the antt backend", func() { run([]string{"generate", "--func", "First", dir}) })
 	if err := os.Remove(antt); err != nil {
 		t.Fatal(err)

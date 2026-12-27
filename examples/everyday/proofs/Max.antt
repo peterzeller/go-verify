@@ -1,0 +1,117 @@
+from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+from goverify.GV.Cmd use Calls
+from goverify.GV.Expr use if_
+from goverify.GV.Facts use discr, eqb_refl
+from goverify.GV.Proof use unchanged
+from goverify.GV.Solve use Is, auto, int_is, next_is, numbers, ◌&◌
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.World use Arr, Bits, Shares, World, add, eqb, fill, item, lit, replace, to_int
+use goverify.Generated.examples_everyday_Max as G
+use native.Decide as D
+from native.Int use up
+from std.Bool use Bool, false, true
+from std.Path use refl, ◌≡◌
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args) where
+  -- `[]int{b, c}`
+  abbrev others : Arr 2 (Bits 64)
+  others = replace 2 (replace 2 (fill 2 (lit 0)) 0 args.b) 1 args.c
+
+  first : item 2 (lit 0) others 0 ≡ args.b
+  unfolding Arr fill item replace
+  first = refl
+
+  second : item 2 (lit 0) others 1 ≡ args.c
+  unfolding Arr fill item replace
+  second = refl
+
+  -- `m` is one of the arguments, as the contract says it.
+  abbrev Among : Bits 64 → Type 0
+  Among m = if_ (eqb m args.a) true (eqb m args.b) ≡ false → m ≡ args.c
+
+  is_a : Among args.a
+  is_a e = absurd (discr (rw (eqb_refl args.a) at e))
+
+  is_b : Among args.b
+  is_b e = go (eqb args.b args.a) (rw (eqb_refl args.b) at e)
+    where
+      go : (t : Bool) → if_ t true true ≡ false → args.b ≡ args.c
+      go true e = absurd (discr e)
+      go false e = absurd (discr e)
+
+  body : G.Loop1_body q w args o others
+  body now u here test =
+      let (i≥0, (_, (over_a, (over_b, (over_c, one))))) = here.invariant in
+      let i : ℕ = up (to_int u.loop1_index) in
+      let at_i : Is (to_int u.loop1_index) i = int_is u.loop1_index i≥0 in
+      let i<2 : i < 2 = grind (numbers, test, at_i) in
+      let next : Is (to_int (add u.loop1_index (lit 1))) (suc i) =
+        next_is u.loop1_index i at_i omega in
+      let x : Bits 64 = item 2 (lit 0) others i in
+      let x_b : i ≡ 0 → x ≡ args.b = λ e. rw e first in
+      let x_c : i ≡ 1 → x ≡ args.c = λ e. rw e second in
+      let x_among : Among x = go (D.dec_lt 0 i) i<2 x_b x_c in
+      (i≥0, i<2) & record {
+        then = λ bigger. record {
+          ready = record {
+            kept = refl;
+            invariant =
+                grind only (auto, next)
+                & grind only (auto, next, i<2)
+                & grind only (numbers, bigger, over_a)
+                & grind only (numbers, at_i, next, bigger, over_b, x_b, i<2)
+                & grind only (numbers, at_i, next, bigger, x_c, i<2)
+                & x_among;
+            bounded = grind only (auto, next, i<2);
+            owned = λ _ _. here.owned;
+          };
+          decreases = grind only (auto, next, at_i);
+        };
+        otherwise = λ smaller. record {
+          ready = record {
+            kept = refl;
+            invariant =
+                grind only (auto, next)
+                & grind only (auto, next, i<2)
+                & over_a
+                & grind only (numbers, at_i, next, smaller, over_b, x_b, i<2)
+                & grind only (numbers, at_i, next, smaller, x_c, i<2)
+                & one;
+            bounded = grind only (auto, next, i<2);
+            owned = λ _ _. here.owned;
+          };
+          decreases = grind only (auto, next, at_i);
+        };
+      }
+    where
+      go : {i : ℕ} {x : Bits 64}
+          → Dec (0 < i)
+          → i < 2
+          → (i ≡ 0 → x ≡ args.b)
+          → (i ≡ 1 → x ≡ args.c)
+          → Among x
+      go {x = x} (yes some) i<2 x_b x_c = let e : x ≡ args.c = x_c omega in rw e λ _. refl
+      go (no none) i<2 x_b x_c = rw (x_b omega) is_b
+
+  exit : G.Loop1_exit q w args o others
+  exit now u here test = record {
+    owned = λ _ _. here.owned;
+    ensures = λ back lent.
+        let (i≥0, (_, (over_a, (over_b, (over_c, one))))) = here.invariant in
+        let done : up (to_int u.loop1_index) ≡ 2 = grind (numbers, test) in
+        over_a & over_b (omega (numbers, done)) & over_c (omega (numbers, done)) & one;
+  }
+
+pub conditions : Conditions G.program
+conditions w q args o start meets = (tt,
+    λ _. omega & omega & record {
+      initially = record {
+        kept = refl;
+        invariant = grind only (auto, is_a w q args o start);
+        bounded = grind only auto;
+        owned = λ _ _. unchanged start;
+      };
+      test = λ _ _ _. tt;
+      body = body w q args o start;
+      exit = exit w q args o start;
+    })

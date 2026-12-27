@@ -1,0 +1,62 @@
+-- The second store replaces the first one, so the map has one entry.
+from goverify.GV.Facts use full_pos
+from goverify.GV.Maps use entries_new, entries_updated
+from goverify.GV.Proof use nothing
+from goverify.GV.Solve use own_new, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use
+    Bits, Dict, Pair, World, alloc, cells, count, dict_at, entries, eq_bits, found, lit, mem_bits,
+    new_dict, no_entry, present, updated, without, word, write
+use goverify.Generated.edges_Replaced as G
+from native.Rat use 𝟙
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+differs : {x y : Bits 64} → x ≢ y → eq_bits.same x y ≡ false
+differs {x} {y} h = go (eq_bits.same x y) refl
+  where
+    go : (b : Bool) → eq_bits.same x y ≡ b → b ≡ false
+    go true e = absurd (h (eq_bits.sound x y e))
+    go false _ = refl
+
+pub conditions : Conditions G.program
+unfolding found lit present without
+conditions w q args o start _ = (tt,
+    λ different.
+      let m : Dict (Bits 64) (Bits 64) = new_dict (Bits 64) (Bits 64) w.next in
+      let empty : World = alloc w (cells [ no_entry ]) in
+      let store = λ (now : World) (x : Bits 64).
+        write now (dict_at m) (updated eq_bits mem_bits mem_bits now m args.k x) in
+      let one : World = store empty (lit 1) in
+      let two : World = store one (lit 0) in
+      let has_one : entries mem_bits mem_bits one m ≡ [ (args.k, lit 1) ] =
+        entries_updated eq_bits mem_bits mem_bits empty m args.k (lit 1) refl
+        ∙ ap (λ xs. (args.k, lit 1) ∷ without eq_bits args.k xs)
+            (entries_new mem_bits mem_bits w) in
+      let has_two : entries mem_bits mem_bits two m ≡ [ (args.k, lit 0) ] =
+        entries_updated eq_bits mem_bits mem_bits one m args.k (lit 0) refl
+        ∙ ap (λ xs. (args.k, lit 0) ∷ without eq_bits args.k xs) has_one
+        ∙ rw (eq_bits.refl args.k) refl in
+      let owned : empty.own (dict_at m) ≡ 𝟙 = own_new w (cells [ no_entry ]) (dict_at m) refl in
+      let other : eq_bits.same args.k args.other ≡ false = differs different in
+      let readable = λ (_ : false ≡ false). full_pos owned in
+      refl & record {
+        owned = owned;
+        then = refl & record {
+          owned = owned;
+          then = readable & readable & readable & readable & readable & record {
+            owned = λ _ _. nothing;
+            ensures = λ back can.
+                let left : List (Pair (Bits 64) (Bits 64)) = [ (args.k, lit 0) ] in
+                let size : word (count left) ≡ lit 1 = refl in
+                rw has_two (
+                  size
+                  & rw (eq_bits.refl args.k) refl
+                  & rw (eq_bits.refl args.k) refl
+                  & rw other refl
+                  & rw other refl);
+          };
+        };
+      })

@@ -28,11 +28,14 @@ go build -o go-verify .
 work=$(mktemp -d)
 mkdir -p "$work/examples"
 cp -R examples/ranged "$work/examples/"
+# An antt proof has replaced the Lean proof measured here.
+rm "$work/examples/ranged/proofs/Min.antt"
+git show 0d53aa1:examples/ranged/proofs/Min.lean > "$work/Min.lean"
 printf 'module example.org/perf\n\ngo 1.24.4\n' > "$work/go.mod"
 dir="$work/examples/ranged"
 ./go-verify generate --func Min "$dir"
 for mode in default native; do
-    cp examples/ranged/proofs/Min.lean "$dir/proofs/Min.lean"
+    cp "$work/Min.lean" "$dir/proofs/Min.lean"
     set -- check --func Min "$dir"
     if [ "$mode" = native ]; then
         set -- check --native-tactics --func Min "$dir"

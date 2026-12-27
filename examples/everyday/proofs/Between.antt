@@ -1,0 +1,78 @@
+from Prim.Native.Nat use ℕ, ◌<◌
+from goverify.GV.Facts use in_region
+from goverify.GV.Proof use after_quiet_call, can_read, held_read, nothing_lent, unchanged
+from goverify.GV.Solve use at_hold, at_kept, auto, numbers, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use Readable, at_index, elem, mem_bits, to_int
+use goverify.Generated.examples_everyday_Between as G
+use native.Int as Z
+from native.Int use up
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start meets = (tt,
+    λ _.
+      let i = up (to_int args.i) in
+      let readable : Readable w args.xs =
+        λ j j<n. can_read start _ (rw (in_region args.xs j j<n)) in
+      record {
+        then = λ inside.
+            let i≥0 : Z.◌≤◌ Z.𝟘 (to_int args.i) = grind only (numbers, inside) in
+            let i<n : i < args.xs.size = grind only (numbers, inside) in
+            (i≥0, i<n, readable i i<n) & record {
+              meets = meets;
+              lent = nothing_lent;
+              requires = λ _ _. tt;
+              then = λ r now _ _ said.
+                  let (held, same) =
+                    after_quiet_call start.part start.valid (unchanged start) (λ l. refl)
+                      (λ l. refl) said.frame in
+                  let readable_now : Readable now args.xs =
+                    λ j j<n. held_read start held _ (rw (in_region args.xs j j<n)) in
+                  let positive_is = said.ensures in
+                  let x_same : at_index mem_bits now args.xs i ≡ at_index mem_bits w args.xs i =
+                    at_kept mem_bits args.xs i (same _ (rw (in_region args.xs i i<n) refl)) in
+                  record {
+                    then = λ yes. record {
+                      owned = λ _ _. held;
+                      ensures = λ back can.
+                          let ok = can (elem args.xs i) (rw (in_region args.xs i i<n) refl) in
+                          grind only (numbers, i≥0, i<n, ok);
+                    };
+                    otherwise = λ no. (i≥0, i<n, readable_now i i<n) & record {
+                      then = λ minus. record {
+                        meets = meets;
+                        lent = nothing_lent;
+                        requires = λ _ _. tt;
+                        then = λ r' after _ _ said'.
+                            let (held', same') =
+                              after_quiet_call start.part said.valid held (λ l. refl) (λ l. refl)
+                                said'.frame in
+                            let x_same' : at_index mem_bits after args.xs i
+                                ≡ at_index mem_bits w args.xs i =
+                              at_kept mem_bits args.xs i
+                                (same' _ (rw (in_region args.xs i i<n) refl))
+                              ∙ x_same in
+                            record {
+                              owned = λ _ _. held';
+                              ensures = λ back can.
+                                  let ok =
+                                    can (elem args.xs i) (rw (in_region args.xs i i<n) refl) in
+                                  grind only
+                                    (numbers, at_hold, i≥0, i<n, ok, x_same', positive_is, no);
+                            };
+                      };
+                      otherwise = λ other. record {
+                        owned = λ _ _. held;
+                        ensures = λ back can.
+                            let ok = can (elem args.xs i) (rw (in_region args.xs i i<n) refl) in
+                            grind only (numbers, at_hold, i≥0, i<n, ok, x_same, positive_is, no);
+                      };
+                    };
+                  };
+            };
+        otherwise = λ outside. record {
+          owned = λ _ _. unchanged start;
+          ensures = λ back can. grind only (numbers, outside);
+        };
+      })

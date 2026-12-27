@@ -62,7 +62,7 @@ For `pop`, the postcondition of `cur` identifies the exact token. Its nonempty t
 ./go-verify test --func parser.eat --spec functional --case '{"p":{"at":1,"toks":[{"text":"x"},{}]},"s":"x"}' .
 ```
 
-`parseSpec` calls [`appendToken`](../parser.go) before breaking on `token.EOF`. The [append proof](../proofs/appendToken@functional.lean) covers a single step under a size bound for reallocation and a [capacity borrow](values.md#slice-construction-and-growth). It preserves the prefix and shows that appending a token with empty text establishes the last-element condition. Proving that the scanner supplies this token and that the loop terminates remains open, as does verification of intentional diagnostics. Calling `pop` at EOF or asking `eat` to consume the empty string is outside the verified domain.
+`parseSpec` calls [`appendToken`](../parser.go) before breaking on `token.EOF`. The [append proof](../proofs/appendToken@functional.antt) covers a single step under a size bound for reallocation and a [capacity borrow](values.md#slice-construction-and-growth). It preserves the prefix and shows that appending a token with empty text establishes the last-element condition. Proving that the scanner supplies this token and that the loop terminates remains open, as does verification of intentional diagnostics. Calling `pop` at EOF or asking `eat` to consume the empty string is outside the verified domain.
 
 ## Choosing a helper theorem
 
@@ -70,7 +70,7 @@ The [safety contract for pop](../proofs/parser.pop@safety.antt) admits a token s
 
 The two `eat` contracts both use `parser.cur.functional` to identify the current token. The [safety proof](../proofs/parser.eat@safety.antt) calls `parser.pop.safety`. The [functional proof](../proofs/parser.eat@functional.antt) calls `parser.pop.functional` to establish cursor advancement and token preservation.
 
-Both contracts for `want` use `parser.eat.functional`. They require a nonempty expected string matching the current token. That guarantee makes the diagnostic in `if !p.eat(s)` unreachable. The [functional proof](../proofs/parser.want@functional.lean) also establishes that the cursor advances by one. Handling a mismatch remains outside these contracts.
+Both contracts for `want` use `parser.eat.functional`. They require a nonempty expected string matching the current token. That guarantee makes the diagnostic in `if !p.eat(s)` unreachable. The [functional proof](../proofs/parser.want@functional.antt) also establishes that the cursor advances by one. Handling a mismatch remains outside these contracts.
 
 ## Updating the receiver
 
@@ -119,7 +119,7 @@ Generate both sides of the call before checking the [proofs](../examples/methods
 ./go-verify test --func Cursor.Take --case '{"c":{"Tokens":[3,5],"Pos":{"At":1}}}' examples/methods
 ```
 
-[Cursor.Count](../examples/methods/proofs/Cursor.Count.lean) ranges over `c.Tokens`. The invariant `0 <= n && n <= done` proves that the count stays within the slice length and the increment cannot overflow. The range rule proves termination.
+[Cursor.Count](../examples/methods/proofs/Cursor.Count.antt) ranges over `c.Tokens`. The invariant `0 <= n && n <= done` proves that the count stays within the slice length and the increment cannot overflow. The range rule proves termination.
 
 [Table.Current and Bookmark.Current](../examples/methods/example.goverify) use the same method name on other types. They show how to read a nested map and guard a nullable pointer. A borrow of a nested resource is conditional on its containing pointers being present. It supplies no permission to dereference those pointers.
 

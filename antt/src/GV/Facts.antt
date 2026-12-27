@@ -3,8 +3,9 @@ from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌
 from goverify.GV.Access use Apart, writing
 use goverify.GV.Share as S
 from goverify.GV.World use
-    Bits, Loc, Mem, Ref, Shares, Slice, Str, Word, add, at, bits_val, elem, enc, eq_bits, eqb, len,
-    lit, part_region, ref_region, same, same_text, slice_region, to_int, word, word_limit
+    Bits, Dict, Loc, Mem, Ref, Shares, Slice, Str, Word, add, at, bits_val, dict_at, dict_region,
+    elem, enc, eq_bits, eqb, len, lit, part_region, ref_region, same, same_bool, same_ref,
+    same_text, slice_region, to_int, word, word_limit
 use native.Bool as N
 use native.Int as Z
 from native.Int use up
@@ -65,6 +66,11 @@ in_capacity s i h =
     let small : i < s.capacity = omega (h, s.fits) in
     let here : s.nil ≡ false = not_nil s h in grind only (small, here)
 
+pub visible_owned : {A : Type 0} (s : Slice A) (l : Loc)
+    → slice_region s l ≡ true
+    → part_region s s.capacity l ≡ true
+visible_owned s l e = let fits = s.fits in grind only (fits, e)
+
 -- ── References
 
 pub in_object : {A : Type 0} (p : Ref A) (i : ℕ) → p.nil ≡ false → ref_region p (at p i) ≡ true
@@ -100,8 +106,14 @@ dec_enc m x = m.dec-enc x
 
 -- ── Contracts and counting loops
 
-pub eq_of_eqb : {x y : Word} → eqb x y ≡ true → x ≡ y
-eq_of_eqb {x} {y} e = let h : x.val ≡ y.val = grind in sym (bits_val x) ∙ ap word h ∙ bits_val y
+pub discr : true ≡ false → ⊥
+discr h = absurd cc
+
+pub eq_of_eqb : {n : ℕ} {x y : Bits n} → eqb x y ≡ true → x ≡ y
+eq_of_eqb {n} {x} {y} e = eq_bits.sound x y e
+
+pub ne_of_eqb : {n : ℕ} {x y : Bits n} → eqb x y ≡ false → x ≢ y
+ne_of_eqb {n} {x} {y} e h = discr (sym (eqb_refl y) ∙ ap (λ z. eqb z y) (sym h) ∙ e)
 
 -- A signed value that is not negative is the stored number.
 pub natural : (x : Word) → Z.◌≤◌ Z.𝟘 (to_int x) → (x.val < word_limit) × (to_int x ≡ Z.of_nat x.val)
@@ -143,12 +155,41 @@ to_int_inj x y h e =
 pub eqb_nat : (n : ℕ) → N.eqb n n ≡ true
 eqb_nat n = grind
 
+pub same_ref_refl : {A : Type 0} (p : Ref A) → same_ref p p ≡ true
+same_ref_refl p = go p.nil
+  where
+    go : (b : Bool) → cond b b (not b && N.eqb p.id p.id) ≡ true
+    go true = refl
+    go false = eqb_nat p.id
+
+pub in_dict : {κ α : Type 0} (d : Dict κ α) → d.nil ≡ false → dict_region d (dict_at d) ≡ true
+in_dict d h = rw (h, eqb_nat d.id) refl
+
+-- A map and an object that are held apart are different.
+pub other_dict : {A κ α : Type 0} (p : Ref A) (d : Dict κ α)
+    → p.nil ≡ false
+    → d.nil ≡ false
+    → Apart (writing (ref_region p)) (writing (dict_region d))
+    → N.eqb p.id d.id ≡ false
+other_dict p d h k a = go (N.eqb p.id d.id) refl (rw (h, k, eqb_nat p.id) at (a (at p 0)))
+  where
+    go : (b : Bool)
+        → N.eqb p.id d.id ≡ b
+        → (not (N.eqb p.id d.id && true) && not ((N.eqb p.id d.id && true) && true)) ≡ true
+        → b ≡ false
+    go true e c = absurd grind
+    go false e c = refl
+
+pub dec_nat : (n m : ℕ) → Dec (n ≡ m)
+dec_nat n m = go (N.eqb n m) refl
+  where
+    go : (b : Bool) → N.eqb n m ≡ b → Dec (n ≡ m)
+    go true e = yes ((N.eqb-eq-true_iff n m).0 e)
+    go false e = no ((N.eqb-eq-false_iff n m).0 e)
+
 pub not_empty : (t : Str) → t ≢ [] → same_text t [] ≡ false
 not_empty [] h = absurd (h refl)
 not_empty (x ∷ xs) h = refl
-
-discr : true ≡ false → ⊥
-discr h = absurd cc
 
 pub dec_bits : {n : ℕ} (x y : Bits n) → Dec (x ≡ y)
 dec_bits x y = go (eqb x y) refl
@@ -158,6 +199,10 @@ dec_bits x y = go (eqb x y) refl
     go false e = no λ h. discr (sym (eq_bits.refl x) ∙ ap (eqb x) h ∙ e)
 
 -- ── Truth values
+
+-- `x != y` in Go is `not (eqb x y)`.
+pub opposite : {b c : Bool} → not b ≡ c → b ≡ not c
+opposite {b} {c} e = grind_qf
 
 pub or_true : (b : Bool) → b || true ≡ true
 or_true b = grind_qf

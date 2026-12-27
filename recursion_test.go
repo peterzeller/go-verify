@@ -198,6 +198,13 @@ func TestRecursionProofs(t *testing.T) {
 	write(lemmas, contents(t, "proofs/Lemmas/Recursion.lean"))
 	args := func(cmd string) []string { return []string{cmd, dir} }
 	original := contents(t, lemmas)
+	// antt checks these functions, but the test needs several Lean proofs
+	// that share a lemma file. Triangle doesn't import it.
+	for name, use := range map[string]string{"Count": "import Lemmas.Recursion\n", "CountBoth": "import Lemmas.Recursion\n", "Triangle": ""} {
+		withoutAntt(t, dir, name)
+		write(filepath.Join(dir, "proofs", name+".lean"), "import Generated.examples.recursion."+name+"\n"+use+lean.MemOpen+
+			"\n\nset_option maxHeartbeats 1500000\n\ntheorem verified : TotalCorrect program := by\n  go_mem_auto program\n")
+	}
 	projectOutput(t, verified, args("generate")...)
 	if contents(t, lemmas) != original {
 		t.Fatal("generate changed a lemma file")

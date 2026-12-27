@@ -1,0 +1,75 @@
+from Prim.Native.Nat use ℕ
+from goverify.GV.Facts use full_pos, in_object, other_object, same_ref_refl
+from goverify.GV.Proof use after_store, unchanged
+from goverify.GV.Solve use double, field, field_elsewhere, field_other, field_same, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use Mem, One, Ref, World, add, at, cons, enc, first, mem_bits, mem_ref, write
+use goverify.Generated.examples_types_Named_2eRename as G
+use native.Bool as N
+from std.Bool use false, true
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start meets = (
+  (tt,
+      λ nonnil. (tt,
+        λ _. (tt,
+          λ _.
+            let readable =
+              full_pos (start.writes (at args.n 1) (rw (in_object args.n 1 nonnil) refl)) in
+            (((nonnil, readable), tt), λ _. ((nonnil, readable), tt))))),
+  λ (nonnil, (id≥0, (small, requires))).
+      let n = args.n in
+      let list : Ref One = field mem_ref w n 1 in
+      let list_ok : list.nil ≡ false = requires.0.1 in
+      let apart : N.eqb n.id list.id ≡ false = other_object n list nonnil list_ok start.apart.0.2 in
+      -- `n.ID = id`, then `n.Head = id`
+      let base = cons args.id tt in
+      let w1 : World = write w (at n 0) (enc G.mem_Base base) in
+      let w2 : World = write w1 (at list 0) (enc mem_bits args.id) in
+      let list1 : field mem_ref w1 n 1 ≡ list = field_other mem_ref w n 0 1 _ refl in
+      let list2 : field mem_ref w2 n 1 ≡ list =
+        field_elsewhere mem_ref w1 list 0 _ n 1 apart ∙ list1 in
+      -- What the function reads at the end
+      let id2 : field G.mem_Base w2 n 0 ≡ base =
+        field_elsewhere G.mem_Base w1 list 0 _ n 0 apart ∙ field_same G.mem_Base w n 0 base in
+      let head2 : field mem_bits w2 list 0 ≡ args.id = field_same mem_bits w1 list 0 args.id in
+      let links : Mem (Ref One) = mem_ref in
+      let apart' : N.eqb list.id n.id ≡ false = grind apart in
+      let tail2 : field links w2 list 1 ≡ field links w list 1 =
+        field_other links w1 list 0 1 _ refl ∙ field_elsewhere links w n 0 _ list 1 apart' in
+      let full = λ (k : ℕ). start.writes (at n k) (rw (in_object n k nonnil) refl) in
+      let full' = λ (k : ℕ). start.writes (at list k) (rw (in_object list k list_ok) grind_qf) in
+      nonnil & record {
+        owned = full 0;
+        then =
+            (nonnil, full_pos (full 1))
+            & rw list1 (
+                list_ok & record {
+                  owned = full' 0;
+                  then =
+                      (nonnil, full_pos (full 0))
+                      & (nonnil, full_pos (full 1))
+                      & rw list2 (
+                          (list_ok, full_pos (full' 0)) & record {
+                            owned = λ _ _. rw list2 (after_store (after_store (unchanged start)));
+                            ensures = λ back can.
+                                let head_ok = can (at n 0) (rw (in_object n 0 nonnil) refl) in
+                                let link_ok = can (at n 1) (rw (in_object n 1 nonnil) refl) in
+                                let list_reads = λ (k : ℕ).
+                                  rw list2 at can (at list k)
+                                    (rw (in_object list k list_ok) grind_qf) in
+                                ((nonnil, link_ok), tt)
+                                & ((nonnil, head_ok), ap first id2)
+                                & ((nonnil, link_ok), rw list2 ((list_ok, list_reads 0), head2))
+                                & rw head2 (ap (λ b. add (first b) args.id) id2 ∙ double args.id)
+                                & (nonnil, link_ok)
+                                & rw list2 (
+                                    (list_ok, list_reads 1)
+                                    & (nonnil, full_pos (full 1))
+                                    & (list_ok, full_pos (full' 1))
+                                    & rw tail2 (same_ref_refl (field links w list 1)));
+                          });
+                });
+      },
+)

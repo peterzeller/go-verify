@@ -1,0 +1,47 @@
+from goverify.GV.Facts use full_pos
+from goverify.GV.Maps use entries_new, entries_updated
+from goverify.GV.Proof use nothing
+from goverify.GV.Solve use own_new, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use
+    Bits, Dict, Str, World, alloc, bits, cells, dict_at, entries, eq_text, found, lit, mem_bits,
+    mem_text, new_dict, no_entry, present, updated, without, write
+use goverify.Generated.examples_everyday_Ages as G
+from native.Rat use 𝟙
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+abbrev ann : Str
+ann = [ bits 8 97, bits 8 110, bits 8 110 ]
+
+abbrev bob : Str
+bob = [ bits 8 98, bits 8 111, bits 8 98 ]
+
+pub conditions : Conditions G.program
+unfolding found present without
+conditions w q args o start meets = (tt,
+    λ _.
+      let ages : Dict Str (Bits 64) = new_dict Str (Bits 64) w.next in
+      let empty : World = alloc w (cells [ no_entry ]) in
+      let store = λ (now : World) (key : Str) (x : Bits 64).
+        write now (dict_at ages) (updated eq_text mem_text mem_bits now ages key x) in
+      let one : World = store empty ann (lit 41) in
+      let two : World = store one bob (lit 7) in
+      let has_one : entries mem_text mem_bits one ages ≡ [ (ann, lit 41) ] =
+        entries_updated eq_text mem_text mem_bits empty ages ann (lit 41) refl
+        ∙ ap (λ xs. (ann, lit 41) ∷ without eq_text ann xs) (entries_new mem_text mem_bits w) in
+      let has_two : entries mem_text mem_bits two ages ≡ [ (bob, lit 7), (ann, lit 41) ] =
+        entries_updated eq_text mem_text mem_bits one ages bob (lit 7) refl
+        ∙ ap (λ xs. (bob, lit 7) ∷ without eq_text bob xs) has_one in
+      let owned : empty.own (dict_at ages) ≡ 𝟙 =
+        own_new w (cells [ no_entry ]) (dict_at ages) refl in
+      refl & record {
+        owned = owned;
+        then = refl & record {
+          owned = owned;
+          then = (λ _. full_pos owned) & (λ _. full_pos owned) & record {
+            owned = λ _ _. nothing;
+            ensures = λ back can. rw has_two ((λ e. rw e (refl, refl)) & λ e. rw e (refl, refl));
+          };
+        };
+      })

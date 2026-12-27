@@ -1,0 +1,106 @@
+from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+from goverify.GV.Cmd use Calls
+from goverify.GV.Facts use eq_of_eqb, ne_of_eqb, to_int_inj
+from goverify.GV.Proof use unchanged
+from goverify.GV.Solve use
+    Is, auto, below_next, count_take, int_is, lit_is, next_is, nth_take, text_len_is, ◌&◌
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.World use
+    Bits, Shares, World, add, bits, count, lit, nth, take, text_len, to_int, word_limit
+use goverify.Generated.examples_contents_IndexByte as G
+use native.Int as Z
+from native.Int use up, ℤ, 𝟘, ◌≤◌ as ◌≤ᶻ◌
+from std.Logic use ◌≢◌
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (small : count args.s < word_limit) where
+  -- `s[j]`
+  abbrev at : ℕ → Bits 8
+  at j = nth (bits 8 0) args.s j
+
+  size : Is (to_int (text_len args.s)) (count args.s)
+  size = text_len_is args.s small
+
+  -- `c` is not in `s[:n]`, stated for the elements of `s`.
+  abbrev Absent : ℕ → Type 0
+  Absent n = (j : ℕ) → j < n → at j ≢ args.c
+
+  -- The same as the contract says it
+  no_match : (z : ℤ) (n : ℕ)
+      → Is z n
+      → n ≤ count args.s
+      → Absent n
+      → (𝟘 ≤ᶻ z × up z ≤ count args.s)
+        × ((j : ℕ)
+            → j < count (take (up z) args.s)
+            → nth (bits 8 0) (take (up z) args.s) j ≢ args.c)
+  no_match z n at_n n≤ absent = (grind only (auto, at_n), omega (at_n, n≤)) & λ j j< found.
+      let j<n : j < n = omega (rw (count_take (up z) args.s (omega (at_n, n≤))) at j<, at_n) in
+      absent j j<n (sym (nth_take (bits 8 0) (up z) args.s j (omega (at_n, j<n))) ∙ found)
+
+  body : G.Loop1_body q w args o
+  body now u here test =
+      let (i≥0, (i≤n, (_, rest))) = here.invariant in
+      let i : ℕ = up (to_int u.i) in
+      let at_i : Is (to_int u.i) i = int_is u.i i≥0 in
+      let i<n : i < count args.s = grind (auto, test, at_i, size) in
+      let next : Is (to_int (add u.i (lit 1))) (suc i) = next_is u.i i at_i (omega (i<n, small)) in
+      let absent : Absent i = λ j j<i e.
+        rest j (rw (count_take i args.s (omega i<n)) j<i)
+          (nth_take (bits 8 0) i args.s j j<i ∙ e) in
+      (i≥0, i<n) & record {
+        then = λ found. record {
+          owned = λ _ _. here.owned;
+          ensures = λ back lent.
+              (λ _. i≥0 & grind only (auto, at_i, i<n, size) & (i≥0, i<n) & eq_of_eqb found)
+              & (λ all. absurd (all i i<n (eq_of_eqb found)))
+              & no_match _ i at_i (omega i<n) absent;
+        };
+        otherwise = λ other. record {
+          ready = record {
+            kept = refl;
+            invariant =
+                grind only (auto, next)
+                & grind only (auto, next, i<n, size)
+                & no_match _ (suc i) next i<n
+                    (below_next (λ j. at j ≢ args.c) i absent (ne_of_eqb other));
+            bounded = grind only (auto, next, i<n, size);
+            owned = λ _ _. here.owned;
+          };
+          decreases = grind only (auto, next, at_i);
+        };
+      }
+
+  exit : G.Loop1_exit q w args o
+  exit now u here test = record {
+    owned = λ _ _. here.owned;
+    ensures = λ back lent.
+        let (i≥0, (i≤n, (_, rest))) = here.invariant in
+        let i=n : up (to_int u.i) ≡ count args.s = grind only (auto, i≥0, i≤n, test, size) in
+        let absent : Absent (count args.s) = λ j j<n e.
+          rest j (rw (i=n, count_take (count args.s) args.s omega) j<n)
+            (rw i=n (nth_take (bits 8 0) (count args.s) args.s j j<n) ∙ e) in
+        (λ (j, j<n, found). absurd (absent j j<n found))
+        & (λ _. refl)
+        & no_match _ (count args.s) size omega absent;
+  }
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = (tt,
+    λ small. record {
+      initially = record {
+        kept = refl;
+        invariant =
+            let zero_ : Is (to_int (lit 0)) 0 = lit_is 0 omega in
+            omega Z.linear
+            & grind only (auto, text_len_is args.s small)
+            & no_match w q args o start small (to_int (lit 0)) 0 zero_ omega
+                λ j j<0. absurd (omega j<0);
+        bounded = grind only (auto, text_len_is args.s small);
+        owned = λ _ _. unchanged start;
+      };
+      test = λ _ _ _. tt;
+      body = body w q args o start small;
+      exit = exit w q args o start small;
+    })

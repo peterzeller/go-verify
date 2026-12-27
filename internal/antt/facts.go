@@ -110,6 +110,12 @@ func (p printer) fact(v ir.Value) term {
 			}
 			return app("E.implies", p.denial(x.X), p.fact(x.Y))
 		case token.EQL, token.NEQ:
+			if isStatement(x.X) || isStatement(x.Y) {
+				if x.Op == token.NEQ {
+					unsupported("`!=` between statements")
+				}
+				return also(app("E.implies", p.fact(x.X), p.fact(x.Y)), app("E.implies", p.fact(x.Y), p.fact(x.X)))
+			}
 			return p.need2(x.X, x.Y, func(a, b term) term { return p.defs.equalFact(x.X.Type, x.Op == token.EQL, a, b) })
 		}
 		if _, _, ok := integerWidth(x.X.Type); ok {
@@ -142,14 +148,36 @@ func (p printer) fact(v ir.Value) term {
 	case ir.Quantifier:
 		return p.quantifier(x)
 	case ir.Invoke:
-		return p.invoke(x)
+		if f, ok := x.Fn.Node.(ir.FunctionOf); !ok || !guard.Ptr(f.Def).Recursive {
+			return p.invoke(x)
+		}
 	}
 	return p.need(p.value(v), func(a term) term { return that(same(a, atom("true"))) })
+}
+
+// isStatement reports whether v has a truth value that no program can compute.
+func isStatement(v ir.Value) bool {
+	switch x := v.Node.(type) {
+	case ir.Quantifier, ir.Invoke:
+		return isBool(v.Type)
+	case ir.Old:
+		return isStatement(x.X)
+	case ir.Unary:
+		return isStatement(x.X)
+	case ir.Binary:
+		return x.Op == token.LAND && (isStatement(x.X) || isStatement(x.Y)) || x.Op == token.LOR && (isStatement(x.X) || isStatement(x.Y))
+	}
+	return false
 }
 
 // denial is the fact that v is false.
 func (p printer) denial(v ir.Value) term {
 	switch x := v.Node.(type) {
+	case ir.Quantifier:
+		// `!exists` is `forall` with the opposite body, and the other way round.
+		x.All = !x.All
+		x.Body = ir.Value{Type: x.Body.Type, Node: ir.Unary{Op: token.NOT, X: x.Body}}
+		return p.quantifier(x)
 	case ir.Unary:
 		if x.Op == token.NOT {
 			return p.fact(x.X)
@@ -232,13 +260,20 @@ func (p printer) quantifier(x ir.Quantifier) term {
 				return below(up(p.number(b, d.High.Type)), value(app("Z.of_nat", i)))
 			})
 		}
-		if !x.All {
-			unsupported("`exists` over a range that does not start at 0")
-		}
 		// The natural numbers and the negative ones are separate facts, since
 		// nearly all proofs are about the first and find the second absurd.
 		return p.need2(*d.Low, *d.High, func(a, b term) term {
 			low, high := p.number(a, d.Low.Type), p.number(b, d.High.Type)
+			if !x.All {
+				if low.head != "Z.of_nat" {
+					unsupported("`exists` over a range that may start below 0")
+				}
+				inside, body := app("◌≤◌", low.args[0], i), p.with(id, value(app("Z.of_nat", i))).fact(x.Body)
+				if body.head == "E.that" {
+					return app("E.one_", up(high), lambda(i.head, app("◌×◌", inside, body.args[0])))
+				}
+				return app("E.some_", up(high), lambda(i.head, also(that(inside), body)))
+			}
 			at := func(z term, premise term) term {
 				return lambda(i.head, app("E.implies", that(premise), p.with(id, value(z)).fact(x.Body)))
 			}
@@ -258,13 +293,15 @@ func (p printer) quantifier(x ir.Quantifier) term {
 		}
 		return app("E.every", p.defs.dataType(d.Type), lambda(i.head, p.with(id, known{value: i}).fact(x.Body)))
 	}
-	if d.Count != nil {
-		unsupported("a quantifier over a counted prefix")
-	}
 	if c, ok := ir.ContentsOf(d.X.Type); ok {
 		if c.Kind != ir.Seq {
 			unsupported("a quantifier over %s", ir.TypeString(d.X.Type))
 		}
+		return p.need(p.value(*d.X), func(a term) term {
+			return below(app("W.count", a), known{value: app("W.nth", zeroValue(d.Type), a, i)})
+		})
+	}
+	if isString(d.X.Type) {
 		return p.need(p.value(*d.X), func(a term) term {
 			return below(app("W.count", a), known{value: app("W.nth", zeroValue(d.Type), a, i)})
 		})
@@ -274,8 +311,19 @@ func (p printer) quantifier(x ir.Quantifier) term {
 		unsupported("a quantifier over %s", d.X.Type)
 	}
 	return p.need(p.value(*d.X), func(a term) term {
-		each := below(app("W.Slice.size", a), known{value: app("W.at_index", p.defs.encoding(s.Elem()), p.world(), a, i)})
-		return app("E.need", app("W.all_readable", p.world(), a), lambda("_", each))
+		each := func(n term) term {
+			return below(n, known{value: app("W.at_index", p.defs.encoding(s.Elem()), p.world(), p.defs.labelled(d.X.Type, a), i)})
+		}
+		if d.Count == nil {
+			return app("E.need", app("W.all_readable", p.world(), a), lambda("_", each(app("W.Slice.size", a))))
+		}
+		return p.need(p.value(*d.Count), func(b term) term {
+			n := p.number(b, d.Count.Type)
+			if n.head == "Z.of_nat" {
+				return app("E.need", app("W.first_readable", p.world(), a, n.args[0]), lambda("_", each(n.args[0])))
+			}
+			return app("E.need", app("W.part_readable", p.world(), a, n), lambda("_", each(up(n))))
+		})
 	})
 }
 
@@ -366,6 +414,10 @@ type definitions struct {
 	out   *strings.Builder
 	names map[string]string // from the text of a definition to its name
 	taken map[string]bool
+	// used are the files with recursive definitions that the module needs. If
+	// file is set, the module holds the definitions of that file.
+	used []*ir.DefinitionFile
+	file *ir.DefinitionFile
 }
 
 // structure defines what belongs to a named struct type once, so that types
@@ -390,7 +442,7 @@ func (d *definitions) structure(t types.Type, prefix, typ string, body term) ter
 
 // define returns the head of a call to a definition in the current world.
 func (p printer) define(def *ir.Definition) term {
-	if def.Owns || def.Recursive || !isBool(def.Body.Type) {
+	if def.Owns || !isBool(def.Body.Type) {
 		unsupported("the contract definition %s", def.Name)
 	}
 	fresh := 0

@@ -1,5 +1,5 @@
 -- Machine words, stored values, worlds and references.
-from Prim.Native.Nat use min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use max, min, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from goverify.GV.Expr use Expr, and_true, guard
 use native.Bool as N
 from native.Bridge use le_prop
@@ -49,6 +49,9 @@ lit n = bits 64 n
 unfoldable pub add : {n : ℕ} → Bits n → Bits n → Bits n
 add {n} x y = bits n (x.val + y.val)
 
+unfoldable pub mul : {n : ℕ} → Bits n → Bits n → Bits n
+mul {n} x y = bits n (x.val * y.val)
+
 unfoldable pub sub : {n : ℕ} → Bits n → Bits n → Bits n
 sub {n} x y = bits n (x.val + (2 ^ n - y.val))
 
@@ -81,6 +84,10 @@ pub data Val : Type 0 where
   pair : Val → Val → Val
   ref : ℕ → Bool → Val
   slice : ℕ → ℕ → ℕ → ℕ → Bool → Val
+  dict : ℕ → Bool → Val
+  -- What the object of a map holds: a key, its value and the other entries
+  no_entry : Val
+  entry : Val → Val → Val → Val
 
 -- Every stored Go type decodes what it encodes.
 pub record Mem (A : Type 0) : Type 0 where
@@ -172,6 +179,22 @@ pub record Slice (A : Type 0) : Type 0 where
   -- Nil has one address, so slices with the same address are the same value.
   pub address : nil ≡ true → (id ≡ 0) × (offset ≡ 0)
 
+-- The same slice with another element type. A type that contains itself, such as
+-- `type Menu struct { Items []Menu }`, has no name for its elements, so each
+-- access adds it.
+abbrev pub slice_of : {A : Type 0} (B : Type 0) → Slice A → Slice B
+slice_of B s = record {
+  id = s.id;
+  offset = s.offset;
+  size = s.size;
+  capacity = s.capacity;
+  nil = s.nil;
+  fits = s.fits;
+  small = s.small;
+  empty = s.empty;
+  address = s.address;
+}
+
 abbrev pub elem : {A : Type 0} → Slice A → ℕ → Loc
 elem s i = (s.id, s.offset + i)
 
@@ -261,6 +284,42 @@ Writable w s = (i : ℕ) → i < s.size → Full w (elem s i)
 abbrev pub all_readable : {A : Type 0} → World → Slice A → Expr Unit
 all_readable w s = guard (Readable w s) tt
 
+-- The same for the first `n` elements, where `n` is a number or an int
+abbrev pub ReadableTo : {A : Type 0} → World → Slice A → ℕ → Type 0
+ReadableTo w s n = (i : ℕ) → i < n → Q.◌<◌ 𝟘 (w.own (elem s i))
+
+abbrev pub first_readable : {A : Type 0} → World → Slice A → ℕ → Expr Unit
+first_readable w s n = guard ((n ≤ s.size) × ReadableTo w s n) tt
+
+abbrev pub part_readable : {A : Type 0} → World → Slice A → ℤ → Expr Unit
+part_readable w s n = guard ((Z.◌≤◌ Z.𝟘 n) × (up n ≤ s.size) × ReadableTo w s (up n)) tt
+
+-- ── `append(s, x)`
+
+-- `s` with the next element of its backing
+abbrev pub longer : {A : Type 0} → Slice A → Slice A
+longer s = record s { size = min (suc s.size) s.capacity; fits = omega }
+
+-- Appending reads every element and writes in place only if there is room. A
+-- longer copy must not exceed the largest object that go-verify allows.
+abbrev pub append_check : {A : Type 0} → World → ℕ → Slice A → Expr Unit
+append_check w limit s =
+    guard
+      (Readable w s
+        × (s.size < s.capacity → Full w (elem s s.size))
+        × (s.capacity ≤ s.size → suc s.size ≤ limit)
+        × (suc s.size < word_limit))
+      tt
+
+-- The runtime chooses the capacity of a copy, which is at least its length.
+abbrev pub grown : {A : Type 0} → World → ℕ → Slice A → ℕ
+grown w layout s = min 9223372036854775807 (max (suc s.size) (w.growth layout (suc s.size)))
+
+-- The old elements, then the new one, then zero values
+abbrev pub copied : {A : Type 0} → Mem A → World → Slice A → A → A → ℕ → Val
+copied m w s x z i =
+    cond (N.ltb i s.size) (w.heap (elem s i)) (cond (N.eqb i s.size) (m.enc x) (m.enc z))
+
 -- ── Regions
 
 abbrev pub ref_region : {A : Type 0} → Ref A → Loc → Bool
@@ -313,6 +372,73 @@ same_bool a b = cond a b (not b)
 abbrev pub same_ref : {A : Type 0} → Ref A → Ref A → Bool
 same_ref p q = cond p.nil q.nil (not q.nil && N.eqb p.id q.id)
 
+-- ── Maps
+
+-- A map is one object, which stores all entries in slot 0. So a lookup needs a
+-- share of that slot, and a store needs all of it.
+pub record Dict (κ α : Type 0) : Type 0 where
+  pub id : ℕ
+  pub nil : Bool
+
+abbrev pub nil_dict : {κ α : Type 0} → Dict κ α
+nil_dict = record { id = 0; nil = true }
+
+abbrev pub new_dict : (κ α : Type 0) → ℕ → Dict κ α
+new_dict κ α i = record { id = i; nil = false }
+
+-- The same map with another element type, as `slice_of`
+abbrev pub dict_of : {κ α : Type 0} (β : Type 0) → Dict κ α → Dict κ β
+dict_of β d = record { id = d.id; nil = d.nil }
+
+abbrev pub dict_at : {κ α : Type 0} → Dict κ α → Loc
+dict_at d = (d.id, 0)
+
+-- Storing into a nil map panics, so only the others have a place to store to.
+abbrev pub dict_slot : {κ α : Type 0} → Dict κ α → Expr Loc
+dict_slot d = guard (d.nil ≡ false) (dict_at d)
+
+abbrev pub dict_region : {κ α : Type 0} → Dict κ α → Loc → Bool
+dict_region d l = not d.nil && N.eqb l.0 d.id && N.eqb l.1 0
+
+-- ── Arrays
+
+-- `[n]A`, whose elements are part of the value. An index is checked against
+-- the length, so an array needs no share.
+unfoldable pub Arr : ℕ → Type 0 → Type 0
+Arr zero A = One
+Arr (suc n) A = Pair A (Arr n A)
+
+unfoldable pub fill : {A : Type 0} (n : ℕ) → A → Arr n A
+unfolding Arr
+fill zero z = tt
+fill (suc n) z = (z, fill n z)
+
+-- A position past the end holds `z`.
+unfoldable pub item : {A : Type 0} (n : ℕ) → A → Arr n A → ℕ → A
+unfolding Arr
+item zero z a i = z
+item (suc n) z a zero = a.0
+item (suc n) z a (suc i) = item n z a.1 i
+
+unfoldable pub replace : {A : Type 0} (n : ℕ) → Arr n A → ℕ → A → Arr n A
+unfolding Arr
+replace zero a i x = tt
+replace (suc n) a zero x = (x, a.1)
+replace (suc n) a (suc i) x = (a.0, replace n a.1 i x)
+
+abbrev pub item_at : {A : Type 0} (n : ℕ) → A → Arr n A → ℤ → Expr A
+item_at n z a i = guard ((Z.◌≤◌ Z.𝟘 i) × (up i < n)) (item n z a (up i))
+
+abbrev pub put : {A : Type 0} (n : ℕ) → Arr n A → ℤ → A → Expr (Arr n A)
+put n a i x = guard ((Z.◌≤◌ Z.𝟘 i) × (up i < n)) (replace n a (up i) x)
+
+-- The same for an index that is a number
+abbrev pub item_in : {A : Type 0} (n : ℕ) → A → Arr n A → ℕ → Expr A
+item_in n z a i = guard (i < n) (item n z a i)
+
+abbrev pub put_in : {A : Type 0} (n : ℕ) → Arr n A → ℕ → A → Expr (Arr n A)
+put_in n a i x = guard (i < n) (replace n a i x)
+
 -- ── Elements
 
 abbrev pub tabulate : {A : Type 0} → ℕ → (ℕ → A) → List A
@@ -328,6 +454,32 @@ nth z (x ∷ xs) (suc i) = nth z xs i
 abbrev pub count : {A : Type 0} → List A → ℕ
 count [] = 0
 count (x ∷ xs) = suc (count xs)
+
+-- `s[i]` of a string
+abbrev pub byte_at : Str → ℤ → Expr (Bits 8)
+byte_at s i = guard ((Z.◌≤◌ Z.𝟘 i) × (up i < count s)) (nth (bits 8 0) s (up i))
+
+abbrev pub take : {A : Type 0} → ℕ → List A → List A
+take zero xs = []
+take (suc n) [] = []
+take (suc n) (x ∷ xs) = x ∷ take n xs
+
+-- `s[:n]` of a string or a sequence
+abbrev pub first_items : {A : Type 0} → List A → ℤ → Expr (List A)
+first_items s n = guard ((Z.◌≤◌ Z.𝟘 n) × (up n ≤ count s)) (take (up n) s)
+
+unfoldable pub drop : {A : Type 0} → ℕ → List A → List A
+drop zero xs = xs
+drop (suc n) [] = []
+drop (suc n) (x ∷ xs) = drop n xs
+
+-- `s[m:n]` of a sequence
+abbrev pub items : {A : Type 0} → List A → ℤ → ℤ → Expr (List A)
+items s m n = guard ((Z.◌≤◌ Z.𝟘 m) × (Z.◌≤◌ m n) × (up n ≤ count s)) (drop (up m) (take (up n) s))
+
+-- `s[i]` of a sequence
+abbrev pub item_of : {A : Type 0} → A → List A → ℤ → Expr A
+item_of z s i = guard ((Z.◌≤◌ Z.𝟘 i) × (up i < count s)) (nth z s (up i))
 
 -- `len(s)` of a string
 unfoldable pub text_len : Str → Word
@@ -405,6 +557,11 @@ mem_pair a b = record {
   dec = λ v. (a.dec (as_first v), b.dec (as_rest v));
   dec-enc = λ x i. (a.dec-enc x.0 i, b.dec-enc x.1 i);
 }
+
+pub mem_array : {A : Type 0} (n : ℕ) → Mem A → Mem (Arr n A)
+unfolding Arr
+mem_array zero m = mem_unit
+mem_array (suc n) m = mem_pair m (mem_array n m)
 
 as_text : Val → Str
 as_text (text s) = s
@@ -486,6 +643,14 @@ mem_slice = record {
   dec-enc = λ s. as_slice_enc s _ refl;
 }
 
+as_dict : {κ α : Type 0} → Val → Dict κ α
+as_dict (dict i b) = record { id = i; nil = b }
+as_dict _ = nil_dict
+
+pub mem_dict : {κ α : Type 0} → Mem (Dict κ α)
+unfolding as_dict
+mem_dict = record { enc = λ x. dict x.id x.nil; dec = as_dict; dec-enc = λ x. refl }
+
 -- ── Equality at each type
 
 abbrev pub eq_bits : {n : ℕ} → Eq (Bits n)
@@ -536,3 +701,69 @@ eq_pair {A} {B} a b = record {
       λ i. (a.sound x.0 y.0 h i, b.sound x.1 y.1 t i);
   refl = λ x. rw (a.refl x.0, b.refl x.1) refl;
 }
+
+pub eq_array : {A : Type 0} (n : ℕ) → Eq A → Eq (Arr n A)
+unfolding Arr
+eq_array zero a = eq_unit
+eq_array (suc n) a = eq_pair a (eq_array n a)
+
+-- ── Collections of a contract
+
+-- `s + t` of sequences
+abbrev pub joined : {A : Type 0} → List A → List A → List A
+joined [] ys = ys
+joined (x ∷ xs) ys = x ∷ joined xs ys
+
+-- How often `x` is in a sequence
+unfoldable pub occurrences : {A : Type 0} → Eq A → A → List A → ℕ
+occurrences a x [] = 0
+occurrences a x (y ∷ ys) = cond (a.same x y) 1 0 + occurrences a x ys
+
+-- `multiset(s)` tells how often each value is in `s`, whatever the order.
+abbrev pub multiset : {A : Type 0} → Eq A → List A → A → ℕ
+multiset a xs x = occurrences a x xs
+
+-- ── The entries of a map
+
+unfoldable pub entries_in : {κ α : Type 0} → Mem κ → Mem α → Val → List (Pair κ α)
+entries_in k m (entry a b others) = (k.dec a, m.dec b) ∷ entries_in k m others
+entries_in k m _ = []
+
+unfoldable pub enc_entries : {κ α : Type 0} → Mem κ → Mem α → List (Pair κ α) → Val
+enc_entries k m [] = no_entry
+enc_entries k m (x ∷ xs) = entry (k.enc x.0) (m.enc x.1) (enc_entries k m xs)
+
+-- A nil map has no entries.
+unfoldable pub entries : {κ α : Type 0} → Mem κ → Mem α → World → Dict κ α → List (Pair κ α)
+entries k m w d = cond d.nil [] (entries_in k m (w.heap (dict_at d)))
+
+-- The first entry for a key counts.
+unfoldable pub found : {κ α : Type 0} → Eq κ → α → κ → List (Pair κ α) → α
+found a z key [] = z
+found a z key (x ∷ xs) = cond (a.same x.0 key) x.1 (found a z key xs)
+
+unfoldable pub present : {κ α : Type 0} → Eq κ → κ → List (Pair κ α) → Bool
+present a key [] = false
+present a key (x ∷ xs) = a.same x.0 key || present a key xs
+
+unfoldable pub without : {κ α : Type 0} → Eq κ → κ → List (Pair κ α) → List (Pair κ α)
+without a key [] = []
+without a key (x ∷ xs) = cond (a.same x.0 key) (without a key xs) (x ∷ without a key xs)
+
+-- A nil map can be read without a share.
+abbrev pub DictReadable : {κ α : Type 0} → World → Dict κ α → Type 0
+DictReadable w d = d.nil ≡ false → Q.◌<◌ 𝟘 (w.own (dict_at d))
+
+-- `d[key]`, `key in d` and `len(d)`
+abbrev pub at_key : {κ α : Type 0} → Eq κ → Mem κ → Mem α → α → World → Dict κ α → κ → Expr α
+at_key a k m z w d key = guard (DictReadable w d) (found a z key (entries k m w d))
+
+abbrev pub has_key : {κ α : Type 0} → Eq κ → Mem κ → Mem α → World → Dict κ α → κ → Expr Bool
+has_key a k m w d key = guard (DictReadable w d) (present a key (entries k m w d))
+
+abbrev pub dict_len : {κ α : Type 0} → Mem κ → Mem α → World → Dict κ α → Expr Word
+dict_len k m w d = guard (DictReadable w d) (word (count (entries k m w d)))
+
+-- What a store leaves in the object: the new entry replaces all others for the key.
+unfoldable pub updated : {κ α : Type 0} → Eq κ → Mem κ → Mem α → World → Dict κ α → κ → α → Val
+updated a k m w d key x = enc_entries k m ((key, x) ∷ without a key (entries k m w d))

@@ -145,7 +145,7 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatal("Lean 4.24 is required (or use -short)")
 	}
 	for _, tc := range []struct{ name, fn string }{
-		{"first", "First"}, {"ranged", "Min"}, {"higher", "First"}, {"overflow", "Next"},
+		{"first", "First"}, {"higher", "First"}, {"overflow", "Next"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := fixture(t, tc.name)

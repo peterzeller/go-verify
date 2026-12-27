@@ -15,10 +15,10 @@ import (
 
 // imports lists the names that a generated module may use.
 var imports = []struct{ module, names string }{
-	{"goverify.GV.Access", "A"}, {"goverify.GV.Cmd", "C"}, {"goverify.GV.Expr", "E"}, {"goverify.GV.Sound", "S"}, {"goverify.GV.Vc", "V"}, {"goverify.GV.World", "W"},
+	{"goverify.GV.Access", "A"}, {"goverify.GV.Cmd", "C"}, {"goverify.GV.Expr", "E"}, {"goverify.GV.Recursion", "R"}, {"goverify.GV.Sound", "S"}, {"goverify.GV.Vc", "V"}, {"goverify.GV.World", "W"},
 	{"native.Int", "Z"},
-	{"goverify.GV.World", "Shares"}, {"Prim.Native.Nat", "suc ℕ ◌<◌"}, {"native.Int", "ℤ"}, {"std.Bool", "Bool false not true"},
-	{"std.List", "List [] ◌∷◌"}, {"std.Logic", "◌≢◌"}, {"std.Path", "◌≡◌"},
+	{"goverify.GV.World", "Shares"}, {"Prim.Native.Nat", "suc ℕ ◌<◌ ◌≤◌"}, {"native.Int", "ℤ"}, {"std.Bool", "Bool false not true"},
+	{"std.List", "List [] ◌∷◌"}, {"std.Logic", "◌≢◌"}, {"std.Path", "ap ◌≡◌"},
 }
 
 // header imports what the text uses.
@@ -46,7 +46,7 @@ func header(text string) string {
 			out += "from " + x.module + " use " + strings.Join(names, ", ") + "\n"
 		}
 	}
-	return out + "\n"
+	return out
 }
 
 // Words of antt that a Go identifier can spell.
@@ -168,8 +168,9 @@ func contract(b *strings.Builder, defs *definitions, p *ir.Contract, name, args 
 		"_takes; gives = "+name+"_gives; pre = "+name+"_pre; post = "+name+"_post }"))
 }
 
-// Module prints a program over the heap model of antt/src/GV.
-func Module(p *ir.Program) string {
+// Module prints a program over the heap model of antt/src/GV. It also returns
+// the files whose Definitions the program uses.
+func Module(p *ir.Program) (string, []*ir.DefinitionFile) {
 	p = guard.Ptr(p)
 	if p.Recursion != nil || len(p.Sentinels) > 0 {
 		unsupported("recursion and error sentinels")
@@ -196,7 +197,7 @@ func Module(p *ir.Program) string {
 		initial[i] = fields[i].name + " = " + flat(zero)
 	}
 	result := flat(defs.resultType(p.Contract))
-	m := commands{printer: printer{inputs: p.Contract, vars: p.Vars, fresh: &fresh, defs: defs}, program: p, result: &b, before: map[ir.Var]bool{}, returns: result,
+	m := commands{printer: printer{inputs: p.Contract, vars: p.Vars, fresh: &fresh, defs: defs}, program: p, result: &b, before: map[ir.Var]bool{}, live: map[ir.Var]bool{}, returns: result,
 		follow: app("S.Returned {S = Vars}", atom("spec"), atom("q"), atom("entry"), atom("args"))}
 	if len(fields) == 0 {
 		define(&b, "Vars", "Type 0", atom("W.One"))
@@ -218,7 +219,7 @@ func Module(p *ir.Program) string {
 	define(&b, "deps", "W.World → Args → C.Calls → Type 0", atom("λ entry args o. "+strings.Join(deps, " × ")))
 	define(&b, "program", "C.Program Args "+result, atom("record {\n    spec = spec; Vars = Vars; vars = vars; body = body; deps = deps }"))
 	text := strings.TrimSuffix(b.String(), "\n")
-	return header(text) + text
+	return header(text) + defs.uses() + text, defs.used
 }
 
 type commands struct {
@@ -228,6 +229,7 @@ type commands struct {
 	loops   int              // the number of loops before this command
 	returns string           // the type of the result
 	before  map[ir.Var]bool  // the variables that commands before it assign
+	live    map[ir.Var]bool  // the variables that commands after it read
 	follow  term             // what follows the command, a V.Post; empty inside a loop
 	scope   []field          // the local values that the body has bound so far
 }
@@ -253,76 +255,123 @@ func (m commands) define(name, typ string, body term) term {
 	return atom("(" + name + " entry args" + locals + ")")
 }
 
-// assigned collects the variables that a command may change.
+// parts returns the values that a command itself computes and the commands
+// inside it.
+func parts(c ir.Cmd) ([]ir.Value, []ir.Cmd) {
+	switch x := c.(type) {
+	case ir.Block:
+		return nil, x.List
+	case ir.Assign:
+		return []ir.Value{x.Value}, nil
+	case ir.If:
+		return []ir.Value{x.Test}, []ir.Cmd{x.Then, x.Else}
+	case ir.Check:
+		return []ir.Value{x.Formula}, nil
+	case ir.Return:
+		return []ir.Value{x.Result}, nil
+	case ir.Loop:
+		return []ir.Value{x.Test, x.Invariant, x.Measure}, []ir.Cmd{x.Body, x.Post}
+	case ir.Range:
+		return []ir.Value{x.X, x.Invariant}, []ir.Cmd{x.Body}
+	case ir.Store:
+		values := []ir.Value{x.Root, x.Value}
+		if x.Index != nil {
+			values = append(values, *x.Index)
+		}
+		return values, nil
+	case ir.Bind:
+		return []ir.Value{x.RHS}, []ir.Cmd{x.Next}
+	case ir.Call:
+		return []ir.Value{x.Args}, []ir.Cmd{x.Next}
+	case ir.New:
+		return []ir.Value{x.Value}, []ir.Cmd{x.Next}
+	case ir.Make:
+		return append([]ir.Value{x.Length, x.Capacity}, x.Elements...), []ir.Cmd{x.Next}
+	case ir.NewMap:
+		return nil, []ir.Cmd{x.Next}
+	case ir.Append:
+		return []ir.Value{x.Slice, x.Element}, []ir.Cmd{x.Next}
+	case ir.Skip, ir.Reject, ir.Break, ir.Continue:
+		return nil, nil
+	}
+	unsupported("command %T", c)
+	return nil, nil
+}
+
+// assigned adds the variables that a command assigns.
 func assigned(c ir.Cmd, vars map[ir.Var]bool) {
 	guard.Depth()
 	switch x := c.(type) {
-	case ir.Block:
-		for _, c := range x.List {
-			assigned(c, vars)
-		}
 	case ir.Assign:
 		vars[x.Var] = true
-	case ir.If:
-		assigned(x.Then, vars)
-		assigned(x.Else, vars)
-	case ir.Bind:
-		assigned(x.Next, vars)
-	case ir.Call:
-		assigned(x.Next, vars)
-	case ir.New:
-		assigned(x.Next, vars)
-	case ir.Make:
-		assigned(x.Next, vars)
-	case ir.NewMap:
-		assigned(x.Next, vars)
-	case ir.Append:
-		assigned(x.Next, vars)
-	case ir.Loop:
-		assigned(x.Body, vars)
-		assigned(x.Post, vars)
 	case ir.Range:
 		vars[x.Counter] = true
-		assigned(x.Body, vars)
+	}
+	_, inside := parts(c)
+	for _, c := range inside {
+		assigned(c, vars)
+	}
+}
+
+// read adds the variables that a command reads.
+func read(c ir.Cmd, vars map[ir.Var]bool) {
+	guard.Depth()
+	var value func(ir.Value)
+	value = func(v ir.Value) {
+		guard.Depth()
+		switch x := v.Node.(type) {
+		case ir.Var:
+			vars[x] = true
+		case ir.Counter:
+			vars[ir.Var(x)] = true
+		}
+		for _, x := range ir.Operands(v) {
+			value(x)
+		}
+	}
+	values, inside := parts(c)
+	for _, v := range values {
+		value(v)
+	}
+	for _, c := range inside {
+		read(c, vars)
 	}
 }
 
 func countLoops(c ir.Cmd) int {
 	guard.Depth()
-	switch x := c.(type) {
-	case ir.Block:
-		n := 0
-		for _, c := range x.List {
-			n += countLoops(c)
-		}
-		return n
-	case ir.If:
-		return countLoops(x.Then) + countLoops(x.Else)
-	case ir.Bind:
-		return countLoops(x.Next)
-	case ir.Call:
-		return countLoops(x.Next)
-	case ir.New:
-		return countLoops(x.Next)
-	case ir.Make:
-		return countLoops(x.Next)
-	case ir.NewMap:
-		return countLoops(x.Next)
-	case ir.Append:
-		return countLoops(x.Next)
-	case ir.Loop:
-		return 1 + countLoops(x.Body) + countLoops(x.Post)
-	case ir.Range:
-		return 1 + countLoops(x.Body)
+	n := 0
+	switch c.(type) {
+	case ir.Loop, ir.Range:
+		n = 1
 	}
-	return 0
+	_, inside := parts(c)
+	for _, c := range inside {
+		n += countLoops(c)
+	}
+	return n
 }
 
-// change takes the variables that a loop changes from `new`, and the others
+// varies returns the variables that a loop gives any value: those that it
+// changes, and those that nothing reads from the loop on. Without the second
+// kind, a new temporary before a loop would change the statement of its
+// conditions and break the saved proof.
+func (m commands) varies(loop ir.Cmd) map[ir.Var]bool {
+	vars, live := map[ir.Var]bool{}, maps.Clone(m.live)
+	assigned(loop, vars)
+	read(loop, live)
+	for v := range m.before {
+		if !live[v] {
+			vars[v] = true
+		}
+	}
+	return vars
+}
+
+// change takes the variables that a loop varies from `new`, and the others
 // from `old`. The soundness theorem checks that nothing is missing here.
 func (m commands) change(loop ir.Cmd) term {
-	vars := map[ir.Var]bool{}
-	assigned(loop, vars)
+	vars := m.varies(loop)
 	var fields []string
 	for i, v := range m.vars {
 		if name := fieldName(v.Name); vars[ir.Var(i)] {
@@ -342,14 +391,14 @@ func (m commands) loop(c ir.Cmd, print func(m, body commands, name string) term)
 	m.loops++
 	name := "loop" + strconv.Itoa(m.loops)
 	body := m
-	body.follow = term{}
+	body.follow, body.live = term{}, maps.Clone(m.live)
+	read(c, body.live)
 	loop := m.define(name, "C.Cmd Vars "+m.returns, print(m, body, name))
 	if m.follow.head == "" {
 		return loop
 	}
 	// The variables that commands before the loop changed have any value.
-	changed, params, locals := map[ir.Var]bool{}, "", ""
-	assigned(c, changed)
+	changed, params, locals := m.varies(c), "", ""
 	var fields []string
 	for i, v := range m.vars {
 		if f := fieldName(v.Name); m.before[ir.Var(i)] && !changed[ir.Var(i)] {
@@ -402,6 +451,7 @@ func (m commands) command(c ir.Cmd) term {
 			return atom("C.skip")
 		}
 		// Print from the end, since a loop names what follows it.
+		live := maps.Clone(m.live)
 		steps := make([]commands, len(x.List))
 		for i, c := range x.List {
 			steps[i], m.before = m, maps.Clone(m.before)
@@ -410,6 +460,8 @@ func (m commands) command(c ir.Cmd) term {
 		}
 		var out term
 		for i, c := range slices.Backward(x.List) {
+			steps[i].live = maps.Clone(live)
+			read(c, live)
 			if i == len(x.List)-1 {
 				out = steps[i].command(c)
 				continue
@@ -455,7 +507,7 @@ func (m commands) command(c ir.Cmd) term {
 			unsupported("a range over %s", x.X.Type)
 		}
 		start := m.set(x.Counter, pure(atom("0")))
-		m.scope = append(slices.Clip(m.scope), field{local(x.ID), app("W.Slice", m.defs.dataType(s.Elem()))})
+		m.scope = append(slices.Clip(m.scope), field{local(x.ID), app("W.Slice", m.defs.elementType(s.Elem()))})
 		loop := m.loop(x, func(m, body commands, name string) term {
 			counter := fieldName(guard.At(m.vars, int(x.Counter)).Name)
 			return app("C.range", m.change(x), app("W.Slice.size", atom(local(x.ID))), atom("(λ s. s."+counter+")"),
@@ -467,6 +519,10 @@ func (m commands) command(c ir.Cmd) term {
 		return app("C.bind", m.at(x.X), lambda(local(x.ID), app("C.seq", start, loop)))
 	case ir.Make:
 		return m.make(x)
+	case ir.Append:
+		return m.append(x)
+	case ir.NewMap:
+		return m.newMap(x)
 	}
 	unsupported("command %T", c)
 	return term{}
@@ -499,6 +555,15 @@ func (m commands) store(x ir.Store) term {
 				return app("W.element", a, at)
 			})
 		})
+	case *types.Map:
+		// The whole map is one location. The store replaces its entries.
+		key := *guard.Ptr(x.Index)
+		d := guard.Expect[types.Map](guard.Underlying(x.Root.Type))
+		place = m.bind(m.value(x.Root), func(a term) term { return app("W.dict_slot", a) })
+		value = m.values([]ir.Value{x.Root, key, x.Value}, func(v []term) term {
+			return app("W.updated", m.defs.equality(d.Key()), m.defs.encoding(d.Key()), m.defs.encoding(d.Elem()),
+				atom("now"), m.defs.labelled(x.Root.Type, v[0]), v[1], v[2])
+		})
 	default:
 		unsupported("a store to %s", x.Root.Type)
 	}
@@ -518,10 +583,10 @@ func (m commands) allocate(x ir.New) term {
 	} else {
 		cells = app("◌∷◌", cells, atom("[]"))
 	}
-	ptr := app("W.new", m.defs.dataType(x.Value.Type), atom(id))
+	ptr := app("W.new", m.defs.targetType(x.Value.Type), atom(id))
 	return app("C.bind", m.at(x.Value), lambda(v,
 		app("C.alloc", lambda("now _", app("W.cells", cells)), lambda(id,
-			app("C.bind", inBody(pure(ptr)), lambda(local(x.ID), m.next(x.ID, app("W.Ref", m.defs.dataType(x.Value.Type)), x.Next)))))))
+			app("C.bind", inBody(pure(ptr)), lambda(local(x.ID), m.next(x.ID, app("W.Ref", m.defs.targetType(x.Value.Type)), x.Next)))))))
 }
 
 // make evaluates the elements and the sizes before it allocates the backing.
@@ -533,24 +598,39 @@ func (m commands) make(x ir.Make) term {
 			limit := atom(strconv.FormatUint(uint64(x.Limit), 10))
 			n, c := m.number(a, x.Length.Type), m.number(b, x.Capacity.Type)
 			if n.head == "Z.of_nat" && c.head == "Z.of_nat" {
-				return app("W.made", m.defs.dataType(elem), atom(id), limit, n.args[0], c.args[0])
+				return app("W.made", m.defs.elementType(elem), atom(id), limit, n.args[0], c.args[0])
 			}
-			return app("W.fresh", m.defs.dataType(elem), atom(id), limit, n, c)
+			return app("W.fresh", m.defs.elementType(elem), atom(id), limit, n, c)
 		})
 	})
 	rest := lambda(id, app("C.bind", inBody(slice), lambda(local(x.ID), m.next(x.ID, m.defs.dataType(x.Type), x.Next))))
 	if x.Elements == nil {
 		return app("C.alloc", lambda("now _", app("W.zeros", m.defs.encoding(elem), zeroValue(elem))), rest)
 	}
-	list := m.values(x.Elements, func(xs []term) term {
-		out := atom("[]")
-		for _, e := range slices.Backward(xs) {
-			out = app("◌∷◌", e, out)
-		}
-		return out
-	})
-	return app("C.bind", inBody(list), lambda(items,
+	return app("C.bind", inBody(m.values(x.Elements, list)), lambda(items,
 		app("C.alloc", lambda("now _", app("W.listed", m.defs.encoding(elem), zeroValue(elem), atom(items))), rest)))
+}
+
+// newMap allocates an empty map.
+func (m commands) newMap(x ir.NewMap) term {
+	d := guard.Expect[types.Map](guard.Underlying(x.Type))
+	id := m.name("obj")
+	empty := app("W.new_dict", m.defs.dataType(d.Key()), m.defs.elementType(d.Elem()), atom(id))
+	return app("C.alloc", lambda("now _", app("W.cells", app("◌∷◌", atom("W.no_entry"), atom("[]")))), lambda(id,
+		app("C.bind", inBody(pure(empty)), lambda(local(x.ID), m.next(x.ID, m.defs.dataType(x.Type), x.Next)))))
+}
+
+func (m commands) append(x ir.Append) term {
+	elem := guard.Expect[types.Slice](guard.Underlying(x.Slice.Type)).Elem()
+	items, last := m.name("items"), m.name("last")
+	rest := lambda(local(x.ID), m.next(x.ID, m.defs.dataType(x.Slice.Type), x.Next))
+	if ir.Endless(elem) {
+		longer := m.name("longer")
+		rest = lambda(longer, app("C.bind", inBody(pure(app("W.slice_of", atom("W.One"), atom(longer)))), rest))
+	}
+	return app("C.bind", m.at(x.Slice), lambda(items, app("C.bind", m.at(x.Element), lambda(last,
+		app("C.append", m.defs.encoding(elem), atom(strconv.FormatUint(uint64(x.Layout), 10)),
+			atom(strconv.FormatUint(uint64(x.Limit), 10)), zeroValue(elem), m.defs.labelled(x.Slice.Type, atom(items)), atom(last), rest)))))
 }
 
 func (m commands) call(x ir.Call) term {

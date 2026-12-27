@@ -97,10 +97,20 @@ func TestFieldsAcrossCalls(t *testing.T) {
 	expect(t, verified, "", func() { c.check("Drain") })
 }
 
+// withoutAntt removes the antt proof of fn, if there is one. Tests of the Lean
+// tactics then use the function with a Lean proof of their own.
+func withoutAntt(t *testing.T, dir, fn string) {
+	t.Helper()
+	if err := os.Remove(filepath.Join(dir, "proofs", fn+".antt")); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+}
+
 // withScript replaces the saved proof of fn with body and returns a checker.
 // The helpers that fn calls are generated with their saved proofs.
 func withScript(t *testing.T, dir, fn, body string, helpers ...string) *checker {
 	t.Helper()
+	withoutAntt(t, dir, fn)
 	src := load(dir, "")
 	for _, h := range append(helpers, fn) {
 		src.generate(h)

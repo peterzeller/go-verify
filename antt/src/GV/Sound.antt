@@ -72,7 +72,7 @@ evolves_alloc {w} init = record {
   kept = λ l old p. rw (other l.0 w.next old) refl;
 }
 
-valid_alloc : {w : World} (init : ℕ → Val) → Valid w → Valid (alloc w init)
+pub valid_alloc : {w : World} (init : ℕ → Val) → Valid w → Valid (alloc w init)
 valid_alloc {w} init h l = go (N.eqb l.0 w.next) refl
   where
     go : (b : Bool) → N.eqb l.0 w.next ≡ b → Bounded (suc w.next) (cond b 𝟙 (w.own l)) l

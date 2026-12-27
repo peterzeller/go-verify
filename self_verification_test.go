@@ -99,7 +99,7 @@ func TestSelfVerification(t *testing.T) {
 		required = append(required, "/internal/ir.("+node+").valueNode")
 	}
 	// These rest on antt proofs. The antt tests in CI check them.
-	needAntt := []string{".(*parser).pop", ".(*parser).eat", ".(*parser).want"}
+	needAntt := []string{".(*parser).pop", ".(*parser).eat", ".(*parser).want", ".appendToken"}
 	for _, command := range []string{"generate", "check"} {
 		if testing.Short() && command == "check" {
 			continue

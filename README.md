@@ -102,7 +102,7 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 | [Move, MoveCopy and NewPoint](examples/values/example.go) | Update a caller's field through a pointer, update just a local copy, and initialize a struct |
 | [MoveAll](examples/values/proofs/MoveAll.antt) | In-place field updates in a slice range loop with a quantified invariant |
 | [FirstPoint](examples/values/proofs/FirstPoint.lean) | An early loop return and a property quantified over structs |
-| [Cursor.Take](examples/methods/proofs/Cursor.Take.lean) | Call a value method, read a nested slice and update the caller’s position through a pointer receiver |
+| [Cursor.Take](examples/methods/proofs/Cursor.Take.antt) | Call a value method, read a nested slice and update the caller’s position through a pointer receiver |
 | [Table.Current and Bookmark.Current](examples/methods/example.goverify) | Read a nested map and a nullable pointer under distinct method contracts |
 | [MoveTwice](examples/values/proofs/MoveTwice.lean) | Two calls to the same writable helper with the updated state passed between them |
 | [Head, Tail and Replace](examples/values/example.goverify) | Read a typed slice, reslice it and update a backing element while returning the previous value |
@@ -118,7 +118,7 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 | [Reuse and ReadThenWrite](examples/ownership/ownership.goverify) | Preserve reserved capacity and alternate temporary read and write borrows |
 | [Reset](examples/ownership/ownership.go) | Keep the result of a helper call under a second name and reuse the first for a separate allocation |
 | [scanTokens](proofs/scanTokens.antt) | [Scanner loop](docs/external.md#the-parsers-scanner-loop) under three explicit library assumptions, including progress on skipped semicolons |
-| [appendToken](proofs/appendToken@functional.lean) | Put the parser's EOF sentinel last when the scanner supplies an empty-text token |
+| [appendToken](proofs/appendToken@functional.antt) | Put the parser's EOF sentinel last when the scanner supplies an empty-text token |
 | [Label, Put and Count](examples/values/example.goverify) | Distinguish missing keys from zero values, insert or replace entries, and increment a counter |
 | [SetCell, Days and Sum](examples/types/arrays.go) | Copy, update and range over [arrays](docs/values.md#arrays), also in fields behind a pointer |
 | [Timeout, Primes and Register](examples/everyday) | Use [constants](docs/values.md#constants), slice and map literals, new maps and calls after `&&` |
@@ -261,7 +261,7 @@ Open the folder containing `go.mod` in an editor with Lean 4 support. In this re
 ./go-verify generate ./...
 ```
 
-Open [a slice read](examples/first/proofs/First.lean) and [the range proof](examples/ranged/proofs/Min.lean) side by side. Both belong to **one Lake project**. They import `Generated.examples.first.First` and `Generated.examples.ranged.Min`. Use **Go to Definition** on `program` to see the translation for that proof. Edit the saved proof, then run `./go-verify check --func Min examples/ranged` to check the theorem, audit its dependencies and resolve helper assumptions.
+Open [a slice read](examples/first/proofs/First.lean) and [a proof with a call](examples/values/proofs/MoveTwice.lean) side by side. Both belong to **one Lake project**. They import `Generated.examples.first.First` and `Generated.examples.values.MoveTwice`. Use **Go to Definition** on `program` to see the translation for that proof. Edit the saved proof, then run `./go-verify check --func MoveTwice examples/values` to check the theorem, audit its dependencies and resolve helper assumptions.
 
 After a Go or contract edit, regenerate and refresh the file dependencies in your Lean editor. [Project setup and migration](docs/projects.md#lean-editor-setup) explains existing Lake projects and older proofs.
 

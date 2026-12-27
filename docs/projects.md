@@ -119,7 +119,7 @@ globs = ["Lemmas.+"]
 
 The last entry is for [lemma files](goverify.md#shared-lemmas) in `proofs/Lemmas/`. If a `lakefile.toml` from an older version lacks it, `generate` prints the lines to add.
 
-Each saved proof imports its own generated module. Package directories become components of the name. For example, `examples/ranged/proofs/Min.lean` imports `Generated.examples.ranged.Min`. Special characters, including the dot in a method name, use hexadecimal escapes. Generation reports the exact import and records it as `LeanModule` in the function manifest. To migrate an old proof, replace its initial `import Generated` with that import. The CLI can still check the original template header in a fresh directory. Migration enables shared editor support and incremental checking.
+Each saved proof imports its own generated module. Package directories become components of the name. For example, `examples/values/proofs/Move.lean` imports `Generated.examples.values.Move`. Special characters, including the dot in a method name, use hexadecimal escapes. Generation reports the exact import and records it as `LeanModule` in the function manifest. To migrate an old proof, replace its initial `import Generated` with that import. The CLI can still check the original template header in a fresh directory. Migration enables shared editor support and incremental checking.
 
 ## Incremental checks
 

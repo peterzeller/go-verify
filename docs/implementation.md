@@ -208,10 +208,10 @@ The CI timings for `Proof.lean` include Lake's dependency checks and, on a rebui
 
 ```sh
 go build -o go-verify .
-./go-verify generate --func Min examples/ranged
-.agents/skills/lean-proving/scripts/probe.sh --profile examples/ranged/.goverify/Min \
-  < examples/ranged/proofs/Min.lean
-./go-verify check --func Min examples/ranged
+./go-verify generate --func MoveTwice examples/values
+.agents/skills/lean-proving/scripts/probe.sh --profile examples/values/.goverify/MoveTwice \
+  < examples/values/proofs/MoveTwice.lean
+./go-verify check --func MoveTwice examples/values
 ```
 
 The probe builds the library and generated program in a temporary directory, then enables Lean's profiler only for the proof. Look for `simp`, `tactic execution` and `type checking` in the cumulative report. Profiling adds overhead. Compare elapsed times with profiling disabled. The final `check` also validates the current translation and audits the theorem's dependencies.

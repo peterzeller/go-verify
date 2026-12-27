@@ -1,0 +1,49 @@
+from Prim.Native.Nat use ℕ
+from goverify.GV.Access use none
+from goverify.GV.Facts use dec_enc, full_pos, in_object, same_refl
+from goverify.GV.Proof use after_store, handed_over, held_read, unchanged
+from goverify.GV.Solve use auto, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use Full, at, mem_bits, ref_region, write
+use goverify.Generated.examples_pointers_Raise as G
+use native.Bool as N
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Bool use false, true
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start meets = (tt,
+    λ _.
+      let c = args.c in
+      let held = unchanged start in
+      record {
+        meets = meets;
+        lent = record { apart = held.apart; full = held.full; part = λ l e. absurd cc };
+        requires = λ _ _. tt;
+        then = λ d now lent back said.
+            let (d_nonnil, (from_old, _)) = said.ensures in
+            let mine =
+              handed_over {k = none} {mine = ref_region c} {yours = ref_region d} start.part
+                start.valid held (λ l e _. absurd cc) said.frame said.gains.full
+                said.gains.source in
+            let full : (i : ℕ) → Full now (at d i) =
+              λ i. mine.full (at d i) (rw (in_object d i d_nonnil) refl) in
+            d_nonnil & record {
+              owned = full 1;
+              then = record {
+                owned = λ _ _. after_store mine;
+                ensures = λ back can.
+                    let r : (i : ℕ) → 𝟘 <ᵠ back (at d i) =
+                      λ i. can _ (rw (in_object d i d_nonnil) refl) in
+                    d_nonnil
+                    & ((d_nonnil, r 1), rw (same_refl (at d 1)) (dec_enc mem_bits args.limit))
+                    & λ c_nonnil.
+                        let (same, (_, (_, n_same))) = from_old c_nonnil in
+                        let e : c.id ≡ d.id = grind only (same, c_nonnil, d_nonnil) in
+                        same
+                        & (c_nonnil, rw e (r 0))
+                        & (c_nonnil, full_pos (start.writes (at c 0) (in_object c 0 c_nonnil)))
+                        & rw e (grind only (rw e at n_same));
+              };
+            };
+      })

@@ -1,0 +1,60 @@
+from goverify.GV.Proof use unchanged
+from goverify.GV.Solve use at_hold, auto, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use Mem, Str, add, first, lit, rest, same_text, same_text_refl
+use goverify.Generated.parser_2ewant_40safety as G
+use goverify.Lemmas.Cursor as L
+from std.Bool use false, true
+from std.Path use ap, ◌∙◌, ◌≡◌
+
+abbrev m : Mem G.type_lexeme
+m = G.mem_lexeme
+
+abbrev text : G.type_lexeme → Str
+text t = first (rest t)
+
+pub conditions : Conditions G.program
+conditions w q args o start meets =
+    let p = args.p in
+    let owns_ : p.nil ≡ false → L.Owns m p w =
+      λ nonnil. L.owns m p nonnil start.part (unchanged start) in
+    (tt & λ _.
+    tt & λ nonnil. let own = owns_ nonnil in grind only (auto, nonnil, own.field_read, own.token),
+      λ requires.
+        let (_, (nonnil, (valid, (nonempty, (current, _))))) = requires in
+        let before = owns_ nonnil in
+        let on : L.On m p text w = L.is_on m p text {w = w} {lent = w.own} valid in
+        let hit : text (L.current m p w) ≡ args.s = grind only current in
+        record {
+          meets = meets;
+          lent = L.lend_borrow m p start.part (unchanged start);
+          requires = λ lent can.
+              let r = L.borrow_reads m p {w = w} nonnil can in
+              requires.0
+              & nonnil
+              & L.valid_cursor m p text nonnil r on
+              & nonempty
+              & (nonnil, r.field 0)
+              & tt;
+          then = λ t now lent back said.
+              let (_, (t_is, (advanced, (_, (kept, valid_now))))) = said.ensures in
+              let found : t ≡ true =
+                grind only t_is
+                ∙ ap (λ x. same_text (text x) args.s) (at_hold m w lent _ _)
+                ∙ ap (λ x. same_text x args.s) hit
+                ∙ same_text_refl args.s in
+              let toks_same : L.toks m p now ≡ L.toks m p w = grind only kept in
+              let pos_next : L.pos m p now ≡ add (L.pos m p w) (lit 1) =
+                grind only (advanced, found) in
+              let on_now : L.On m p text now = L.is_on m p text {w = now} {lent = back} valid_now in
+              rw found record {
+                then = λ e. absurd cc;
+                otherwise = λ _. record {
+                  owned = λ _ _.
+                      L.returned m p start.part start.valid (unchanged start) said.frame toks_same
+                        λ l. rw toks_same grind_qf;
+                  ensures = λ back can.
+                      let r = L.borrow_reads m p {w = now} nonnil can in (nonnil, r.field 0) & tt;
+                };
+              };
+        })

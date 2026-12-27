@@ -1,0 +1,79 @@
+from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+from goverify.GV.Cmd use Calls
+from goverify.GV.Facts use eq_of_eqb, in_region, ne_of_eqb
+from goverify.GV.Proof use can_read, held_read, unchanged
+from goverify.GV.Solve use Is, at_hold, auto, below_next, int_is, next_is, sizes, ◌&◌
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.World use Bits, Readable, Shares, World, add, at_index, elem, lit, mem_bits, to_int
+use goverify.Generated.examples_contents_Contains as G
+from native.Int use up
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Logic use ◌≢◌
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args) where
+  abbrev x : World → ℕ → Bits 64
+  x now j = at_index mem_bits now args.xs j
+
+  body : G.Loop1_body q w args o
+  body now u here test =
+      let (i≥0, (i≤n, (_, absent))) = here.invariant in
+      let i : ℕ = up (to_int u.i) in
+      let at_i : Is (to_int u.i) i = int_is u.i i≥0 in
+      let i<n : i < args.xs.size = grind (auto, test, at_i) in
+      let next : Is (to_int (add u.i (lit 1))) (suc i) =
+        next_is u.i i at_i (omega (i<n, sizes args.xs)) in
+      let readable : Readable now args.xs =
+        λ j j<n. held_read start here.owned _ (rw (in_region args.xs j j<n)) in
+      (i≥0, i<n, readable i i<n) & record {
+        then = λ found. record {
+          owned = λ _ _. here.owned;
+          ensures = λ back lent.
+              let has : (j : ℕ) → j < args.xs.size → 𝟘 <ᵠ back (elem args.xs j) =
+                λ j j<n. lent _ (rw (in_region args.xs j j<n)) in
+              (λ _. has & (i, i<n, at_hold _ _ _ _ _ ∙ eq_of_eqb found)) & (has & tt) & λ _. refl;
+        };
+        otherwise = λ other. record {
+          ready = record {
+            kept = refl;
+            invariant =
+                let checked = below_next (λ j. x now j ≢ args.x) i absent (ne_of_eqb other) in
+                grind only (auto, next)
+                & grind only (auto, next, i<n)
+                & (grind only (auto, next), grind only (auto, next, i<n),
+                    grind only (next, i<n, readable))
+                & grind only (next, checked);
+            bounded = grind only (auto, next, i<n);
+            owned = λ _ _. here.owned;
+          };
+          decreases = grind only (auto, next, at_i);
+        };
+      }
+
+  exit : G.Loop1_exit q w args o
+  exit now u here test = record {
+    owned = λ _ _. here.owned;
+    ensures = λ back lent.
+        let has : (j : ℕ) → j < args.xs.size → 𝟘 <ᵠ back (elem args.xs j) =
+          λ j j<n. lent _ (rw (in_region args.xs j j<n)) in
+        let i≥n : args.xs.size ≤ up (to_int u.i) = grind only (auto, test) in
+        (λ e. absurd cc) & (has & tt) & λ (_, (j, j<n, found)).
+        absurd (here.invariant.1.1.1 j (omega (i≥n, j<n)) (sym (at_hold _ _ _ _ _) ∙ found));
+  }
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = (tt,
+    λ _. record {
+      initially = record {
+        kept = refl;
+        invariant =
+            let readable : Readable w args.xs =
+              λ j j<n. can_read start _ (rw (in_region args.xs j j<n)) in
+            grind only (auto, readable);
+        bounded = grind only auto;
+        owned = λ _ _. unchanged start;
+      };
+      test = λ _ _ _. tt;
+      body = body w q args o start;
+      exit = exit w q args o start;
+    })

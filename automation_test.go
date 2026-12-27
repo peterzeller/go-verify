@@ -20,6 +20,7 @@ func TestAutomaticProofs(t *testing.T) {
 	} {
 		t.Run(tc.pkg+"/"+tc.name, func(t *testing.T) {
 			path := fixture(t, tc.pkg)
+			withoutAntt(t, path, tc.name)
 			c.src = load(path, "")
 			c.checked = map[string][]string{}
 			_, proof := c.src.paths(tc.name)

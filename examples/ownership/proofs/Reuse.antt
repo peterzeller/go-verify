@@ -1,0 +1,50 @@
+from Prim.Native.Nat use ℕ, ◌<◌
+from goverify.GV.Access use none
+from goverify.GV.Facts use in_region, visible_owned
+from goverify.GV.Proof use
+    after_store, give_part, handed_over, lend_all, own_fresh, region_object, unchanged
+from goverify.GV.Solve use
+    at_hold, at_same, auto, capacity_lit, len_lit, one_longer, own_new, words, ◌&◌
+from goverify.GV.Sound use Conditions, valid_alloc
+from goverify.GV.World use
+    Bits, Slice, Val, World, alloc, elem, enc, lit, mem_bits, new_slice, part_region, write, zeros
+use goverify.Generated.examples_ownership_Reuse as G
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start meets = (tt,
+    λ _.
+      let b : Slice (Bits 64) = new_slice (Bits 64) w.next 1 2 in
+      let init : ℕ → Val = zeros mem_bits (lit 0) in
+      let w1 : World = alloc w (zeros (mem_bits {n = 64}) (lit 0)) in
+      let w2 : World = write w1 (elem b 0) (enc mem_bits args.x) in
+      let mine = after_store {l = elem b 0} {v = enc mem_bits args.x} (
+        own_fresh {k = none} {mine = part_region b b.capacity} start.part start.valid
+          (unchanged start) (zeros (mem_bits {n = 64}) (lit 0)) (region_object b b.capacity)) in
+      omega & omega & record {
+        owned = own_new w init (elem b 0) refl;
+        then = record {
+          meets = meets;
+          lent = lend_all {k = none} {q = q} mine;
+          requires = λ _ _. omega words;
+          then = λ r now lent back said.
+              let has =
+                handed_over {k = none} {mine = part_region b b.capacity}
+                  {yours = part_region r r.capacity} start.part
+                  (valid_alloc {w = w} init start.valid) mine (λ l _ m. rw m refl) said.frame
+                  said.gains.full said.gains.source in
+              let (length, (last, (room, others))) = said.ensures in
+              let two : r.size ≡ 2 = one_longer b r length omega in
+              record {
+                owned = λ _ _.
+                    give_part {k = none} {all = part_region r r.capacity} has (visible_owned r);
+                ensures = λ back can.
+                    let ok : (j : ℕ) → j < 2 → 𝟘 <ᵠ back (elem r j) =
+                      λ j j<2. can _ (in_region r j (omega (two, j<2))) in
+                    len_lit two
+                    & (room (omega words) ∙ capacity_lit {s = b} refl)
+                    & grind only (at_hold, at_same, two, ok, last, others);
+              };
+        };
+      })

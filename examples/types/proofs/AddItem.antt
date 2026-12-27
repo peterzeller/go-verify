@@ -1,0 +1,36 @@
+from Prim.Native.Nat use suc, ℕ, ◌<◌
+from goverify.GV.Access use none
+from goverify.GV.Append use appending, own_appended
+from goverify.GV.Facts use full_pos, in_capacity, in_region, visible_owned
+from goverify.GV.Proof use give_part, unchanged
+from goverify.GV.Solve use at_hold, longer_len, words, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use One, Slice, elem, first, part_region, rest, slice_of
+use goverify.Generated.examples_types_AddItem as G
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Path use ap, ◌∙◌
+
+pub conditions : Conditions G.program
+conditions w q args o start meets = (tt,
+    λ requires.
+      let items : Slice G.type_Menu = slice_of G.type_Menu (first (rest args.m)) in
+      let n : ℕ = items.size in
+      let small : n < 1000 = grind only (words, requires) in
+      appending G.mem_Menu 81 26843545 _ items args.item _ start.valid
+        record { fits = λ _. omega small; small = omega small; owned = start.writes }
+        λ r now new. record {
+          owned = λ _ _.
+              give_part {k = none} {all = part_region r r.capacity}
+                (own_appended {k = none} start.part start.valid (unchanged start) new)
+                (visible_owned r);
+          ensures = λ back can.
+              let ok : (j : ℕ) → j < suc n → 𝟘 <ᵠ back (elem r j) =
+                λ j j<n. can _ (in_region r j (omega (new.size, j<n))) in
+              longer_len (first (rest args.m)) (slice_of One r) new.size
+              & ((omega new.size, ok n omega)
+                  & ap (λ x. first (rest x)) (at_hold G.mem_Menu now back r n ∙ new.last))
+              & λ j j<n.
+                  (omega (new.size, j<n), ok j (omega j<n))
+                  & (j<n, full_pos (start.writes _ (in_capacity items j j<n)))
+                  & ap first (at_hold G.mem_Menu now back r j ∙ new.others j j<n);
+        })

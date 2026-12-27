@@ -1,0 +1,96 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from goverify.GV.Access use Access, any, both, reading
+from goverify.GV.Facts use full_pos, in_region
+from goverify.GV.Proof use after_quiet_call, lend_reading, unchanged
+from goverify.GV.Recursion use equals, equals_back
+from goverify.GV.Solve use
+    Is, add_is, at_kept, count_tabulate, is_nat, numbers, tabulate_same, to_int_is, words, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use
+    Bits, Loc, Slice, World, add, at_index, elem, eqb, hold, joined, mem_bits, slice_region,
+    tabulate, to_int
+use goverify.Generated.examples_recursion_CountBoth as G
+from goverify.Lemmas.Recursion use accepted, accepted_few, accepted_joined, count_is
+use native.Int as Z
+from native.Int use up
+from std.Bool use Bool, false, true, ◌||◌
+from std.List use List
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+mod _ (args : G.Args) where
+  -- `x == v`
+  abbrev found : Bits 64 → Bool
+  found x = eqb x args.v
+
+  abbrev all : World → Slice (Bits 64) → List (Bits 64)
+  all now s = tabulate s.size (at_index mem_bits now s)
+
+  abbrev times : World → Slice (Bits 64) → ℕ
+  times now s = accepted found (all now s)
+
+  few : (now : World) (s : Slice (Bits 64)) → times now s ≤ s.size
+  few now s = accepted_few found s.size (at_index mem_bits now s)
+
+  -- The function reads both slices.
+  abbrev xs_ys : Access
+  xs_ys = both (reading (slice_region args.xs)) (reading (slice_region args.ys))
+
+  same_all : {w now : World} (s : Slice (Bits 64))
+      → ((l : Loc) → slice_region s l ≡ true → now.heap l ≡ w.heap l)
+      → all now s ≡ all w s
+  same_all s same =
+      tabulate_same s.size _ _ λ j j<n. at_kept mem_bits s j (same _ (in_region s j j<n))
+
+pub conditions : Conditions G.program
+conditions w q args o start meets = ((tt, λ _. tt),
+    λ (small_xs, small_ys).
+      let own = unchanged start in
+      record {
+        meets = meets;
+        lent = lend_reading start.part own λ l e. rw e refl;
+        requires = λ _ _. tt;
+        then = λ n w1 lent1 back1 first.
+            let (own1, _) =
+              after_quiet_call {a = both (xs_ys args) _} start.part start.valid own (λ l. grind_qf)
+                (λ l. refl) first.frame in
+            record {
+              meets = meets;
+              lent = lend_reading start.part own1 λ l e. rw e grind_qf;
+              requires = λ _ _. tt;
+              then = λ m w2 lent2 back2 second.
+                  let (own2, same) =
+                    after_quiet_call {a = both (xs_ys args) _} start.part first.valid own1
+                      (λ l. grind_qf) (λ l. refl) second.frame in
+                  let one : World = hold w1 back1 in
+                  let two : World = hold w2 back2 in
+                  let count_xs : to_int n ≡ Z.of_nat (times args one args.xs) =
+                    equals_back (count_is (found args) _) first.ensures.1.1.1 in
+                  let count_ys : to_int m ≡ Z.of_nat (times args two args.ys) =
+                    equals_back (count_is (found args) _) second.ensures.1.1.1 in
+                  let in_xs = is_nat _ count_xs in
+                  let in_ys = is_nat _ count_ys in
+                  let sum : Is (to_int (add n m)) (up (to_int n) + up (to_int m)) =
+                    add_is n m in_xs.1 in_ys.1 (
+                      omega (numbers, in_xs, in_ys, few args one args.xs, few args two args.ys,
+                        small_xs, small_ys)) in
+                  record {
+                    owned = λ _ _. own2;
+                    ensures = λ back can.
+                        let last : World = hold w2 back in
+                        let xs_same : all args last args.xs ≡ all args one args.xs =
+                          same_all args {w = one} {now = last} args.xs λ l e. same l (rw e refl) in
+                        let ys_same : all args last args.ys ≡ all args two args.ys =
+                          same_all args {w = two} {now = last} args.ys λ l e. refl in
+                        let both_ : up (to_int n) + up (to_int m)
+                            ≡ accepted (found args)
+                                (joined (all args last args.xs) (all args last args.ys)) =
+                          rw (xs_same, ys_same,
+                              accepted_joined (found args) (all args one args.xs)
+                                (all args two args.ys))
+                            (omega (in_xs, in_ys)) in
+                        (λ j j<n. can _ (rw (in_region args.xs j j<n) refl))
+                        & (λ j j<n. can _ (rw (in_region args.ys j j<n) grind_qf))
+                        & equals (count_is (found args) _) (to_int_is sum ∙ ap Z.of_nat both_);
+                  };
+            };
+      })

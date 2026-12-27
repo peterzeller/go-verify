@@ -1,0 +1,81 @@
+from Prim.Native.Nat use ℕ, ◌<◌
+from goverify.GV.Facts use full_pos, in_object
+from goverify.GV.Proof use after_store, can_read, unchanged
+from goverify.GV.Solve use
+    field, field_other, field_same, item_other, item_same, numbers, word_up, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use
+    Arr, Bits, Mem, Val, World, at, bits, enc, fill, item, lit, mem_array, mem_bits, replace,
+    to_int, word, write
+use goverify.Generated.examples_types_SetCell as G
+from native.Int use up, 𝟘 as 𝟘ᶻ, ◌≤◌ as ◌≤ᶻ◌
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+abbrev cells : Mem (Arr 4 (Bits 64))
+cells = mem_array 4 mem_bits
+
+abbrev rows : Mem (Arr 2 (Arr 2 (Bits 8)))
+rows = mem_array 2 (mem_array 2 mem_bits)
+
+pub conditions : Conditions G.program
+conditions w q args o start meets = (
+  (tt, λ nonnil. (tt, λ _. tt)),
+  λ (nonnil, (i≥0, i<4)).
+      let full = λ (k : ℕ). start.writes (at args.g k) (rw (in_object args.g k nonnil)) in
+      let readable = λ (k : ℕ). full_pos (full k) in
+      let i : ℕ = up (to_int args.i) in
+      -- What the two stores write, and the world after each
+      let new_cells = replace 4 (field cells w args.g 0) i args.x in
+      let first : World = write w (at args.g 0) (enc cells new_cells) in
+      let row = replace 2 (item 2 (fill 2 (bits 8 0)) (field rows first args.g 1) 1) 0 (bits 8 7) in
+      let new_rows = replace 2 (field rows first args.g 1) 1 row in
+      let last : World = write first (at args.g 1) (enc rows new_rows) in
+      let cells_are : field cells last args.g 0 ≡ new_cells =
+        field_other cells first args.g 1 0 _ refl ∙ field_same cells w args.g 0 new_cells in
+      let rows_are : field rows last args.g 1 ≡ new_rows =
+        field_same rows first args.g 1 new_rows in
+      let rows_were : field rows first args.g 1 ≡ field rows w args.g 1 =
+        field_other rows w args.g 0 1 _ refl in
+      nonnil & (nonnil, readable 0) & (i≥0, grind only (numbers, i≥0, i<4)) & record {
+        owned = full 0;
+        then =
+            nonnil & (nonnil, readable 1) & (nonnil, readable 1) & omega & omega & omega & record {
+              owned = full 1;
+              then = record {
+                owned = λ _ _. after_store (after_store (unchanged start));
+                ensures = λ back can.
+                    let ok = λ (k : ℕ). can (at args.g k) (rw (in_object args.g k nonnil)) in
+                    let inside : (𝟘ᶻ ≤ᶻ to_int args.i) × (i < 4) =
+                      (i≥0, grind only (numbers, i≥0, i<4)) in
+                    ((nonnil, ok 0)
+                      & inside
+                      & rw cells_are (item_same 4 (lit 0) _ i args.x inside.1))
+                    & (λ j j<4 other.
+                        (nonnil, ok 0)
+                        & j<4
+                        & (nonnil, readable 0)
+                        & j<4
+                        & rw cells_are (
+                            item_other 4 (lit 0) (field cells w args.g 0) i j args.x
+                              λ e. other (ap word e ∙ word_up args.i i≥0)))
+                    & ((nonnil, ok 1)
+                        & omega
+                        & omega
+                        & rw rows_are (
+                            rw
+                              (item_same 2 (fill 2 (bits 8 0)) (field rows first args.g 1) 1 row
+                                omega)
+                              (item_same 2 (bits 8 0) _ 0 (bits 8 7) omega)))
+                    & (nonnil, ok 1)
+                    & omega
+                    & (nonnil, readable 1)
+                    & omega
+                    & rw rows_are (
+                        item_other 2 (fill 2 (bits 8 0)) (field rows first args.g 1) 1 0 row
+                          (λ e. absurd (omega e))
+                        ∙ ap (λ r. item 2 (fill 2 (bits 8 0)) r 0) rows_were);
+              };
+            };
+      },
+)

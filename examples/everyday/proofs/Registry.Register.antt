@@ -1,0 +1,120 @@
+-- The map is new or the one that was borrowed. Both cases end with the same
+-- store, so `finish` proves what holds after it once.
+from goverify.GV.Access use Held, both, none, writing
+from goverify.GV.Cmd use Calls
+from goverify.GV.Facts use full_pos, in_dict, in_object, other_dict
+from goverify.GV.Maps use entries_hold, entries_updated, found_first
+from goverify.GV.Proof use after_store, own_fresh
+from goverify.GV.Solve use field, field_same, ◌&◌
+from goverify.GV.Sound use Conditions, Exit, Start, scope
+from goverify.GV.World use
+    Bits, Dict, DictReadable, Mem, Shares, Str, World, alloc, at, cells, dict_at, dict_region, enc,
+    entries, eq_text, found, hold, lit, mem_bits, mem_dict, mem_text, new_dict, no_entry,
+    ref_region, updated, without, write
+use goverify.Generated.examples_everyday_Registry_2eRegister as G
+use native.Bool as N
+from std.Bool use false, true
+from std.List use [], ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev Names : Type 0
+Names = Dict Str (Bits 64)
+
+abbrev names : Mem Names
+names = mem_dict
+
+mod _ (w : World) (q : Shares) (args : G.Args) (start : Start G.spec q w args)
+    (nonnil : args.r.nil ≡ false) where
+  -- The registry `r` holds the map `d`, and the function owns both.
+  record Ready (now : World) (d : Names) : Type 0 where
+    owned : Held (both (writing (ref_region args.r)) (writing (dict_region d))) q now
+    by_name : field names now args.r 0 ≡ d
+    d_nonnil : d.nil ≡ false
+
+  finish : (now : World) (d : Names)
+      → Ready now d
+      → Exit G.spec
+          (scope G.spec q w args)
+          args tt
+          (λ _. false)
+          (write now (dict_at d) (updated eq_text mem_text mem_bits now d args.name args.id))
+  finish now d ready =
+      let last : World =
+        write now (dict_at d) (updated eq_text mem_text mem_bits now d args.name args.id) in
+      let different : N.eqb args.r.id d.id ≡ false =
+        other_dict args.r d nonnil ready.d_nonnil ready.owned.apart.2 in
+      let by_name : field names last args.r 0 ≡ d = rw different ready.by_name in
+      let stored : found eq_text (lit 0) args.name (entries mem_text mem_bits last d) ≡ args.id =
+        rw (entries_updated eq_text mem_text mem_bits now d args.name args.id ready.d_nonnil)
+          (found_first eq_text (lit 0) args.name args.id _) in
+      record {
+        owned = λ _ _.
+            rw (by_name, ready.d_nonnil)
+              record {
+                apart = ((tt, λ _. tt, λ l. rw ready.d_nonnil at (ready.owned.apart.2 l)), tt,
+                    λ l. grind_qf);
+                full = λ l e. ready.owned.full l (rw ready.d_nonnil grind_qf);
+                part = λ l e. absurd cc;
+              };
+        ensures = λ back can.
+            let field_kept = can (at args.r 0) (rw (in_object args.r 0 nonnil) grind_qf) in
+            let map_kept : DictReadable (hold last back) d = λ _.
+              rw by_name at can (dict_at d)
+                (rw (in_dict d ready.d_nonnil, ready.d_nonnil) grind_qf) in
+            (((nonnil, field_kept), tt) & λ _. ((nonnil, field_kept), tt))
+            & ((nonnil, field_kept), rw by_name ready.d_nonnil)
+            & (nonnil, field_kept)
+            & rw by_name (map_kept & rw (entries_hold mem_text mem_bits last back d) stored);
+      }
+
+pub conditions : Conditions G.program
+conditions w q args o start meets =
+    let r = args.r in
+    let index : Names = field names w r 0 in
+    let full = λ (nonnil : r.nil ≡ false). start.writes (at r 0) (rw (in_object r 0 nonnil) refl) in
+    ((tt,
+        λ _. (tt,
+          λ nonnil.
+            (((nonnil, full_pos (full nonnil)), tt), λ _. ((nonnil, full_pos (full nonnil)), tt)))),
+      λ (_, (nonnil, _)). (nonnil, full_pos (full nonnil)) & record {
+        then = λ is_nil.
+            let d : Names = new_dict Str (Bits 64) w.next in
+            let empty : World = alloc w (cells [ no_entry ]) in
+            let now : World = write empty (at r 0) (enc names d) in
+            let ready : Ready w q args start nonnil now d = record {
+              owned = after_store (
+                  own_fresh {k = writing (ref_region r)} start.part start.valid
+                    record {
+                      apart = (tt, tt, λ l. grind_qf);
+                      full = λ l e. start.writes l grind_qf;
+                      part = λ l e. absurd cc;
+                    }
+                    (cells [ no_entry ]) λ l e. grind only e);
+              by_name = field_same names empty r 0 d;
+              d_nonnil = refl;
+            } in
+            let r_owned = ready.owned.full (at r 0) (rw (in_object r 0 nonnil) refl) in
+            nonnil & record {
+              owned = r_owned;
+              then = rw ready.by_name (
+                  (nonnil, full_pos r_owned) & refl & (nonnil, full_pos r_owned) & record {
+                    owned = ready.owned.full (dict_at d) (rw (in_dict d refl) grind_qf);
+                    then = finish w q args start nonnil now d ready;
+                  });
+            };
+        otherwise = λ not_nil.
+            let ready : Ready w q args start nonnil w index = record {
+              owned = record {
+                apart = (tt, tt,
+                    λ l. let clear = start.apart.0.2 l in rw not_nil (rw not_nil at clear));
+                full = λ l e. start.writes l (rw not_nil grind_qf);
+                part = λ l e. absurd cc;
+              };
+              by_name = refl;
+              d_nonnil = not_nil;
+            } in
+            (nonnil, full_pos (full nonnil)) & not_nil & (nonnil, full_pos (full nonnil)) & record {
+              owned = ready.owned.full (dict_at index) (rw (in_dict index not_nil) grind_qf);
+              then = finish w q args start nonnil w index ready;
+            };
+      })
