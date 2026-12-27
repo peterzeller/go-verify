@@ -40,7 +40,7 @@ func example7() {
 }
 
 func example8() {
-    at return {
+    before return {
         assert set[int]{1, 2, 3} == set[int]{3, 2, 1}
         assert set[int]{1, 1, 1, 1, 1} == set[int]{1}
         assert set[bool]{true, true} == set[bool]{true}

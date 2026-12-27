@@ -5,7 +5,7 @@ package pkg
 func foo(x map[uint]int) (max uint) {
     borrows write(x)
     requires len(x) > 0
-    at loop {
+    loop {
         invariant true
     }
     // gobra[quantifier]: ensures forall k uint :: k elem domain(x) ==> max >= k
@@ -19,7 +19,7 @@ func bar() {
 func foo1(x map[int]uint) (max uint) {
     borrows write(x)
     requires len(x) > 0
-    at loop {
+    loop {
         invariant true
     }
     // gobra[quantifier]: ensures forall k int :: k elem domain(x) ==> max >= x[k]

@@ -4,7 +4,7 @@ package issue808
 
 func test(m map[int]int) {
     borrows write(m)
-    at loop {
+    loop {
         invariant true
     }
 }

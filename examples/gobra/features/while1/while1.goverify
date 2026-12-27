@@ -5,7 +5,7 @@ package pkg
 func test(x int, y int) (z int) {
     requires x >= 0
     ensures z == x * y
-    at loop {
+    loop {
         invariant z == i * y
         invariant i <= x
         decreases integer(x) - i

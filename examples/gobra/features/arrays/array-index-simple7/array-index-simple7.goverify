@@ -4,7 +4,7 @@ package pkg
 
 // gobra[signature: array]: a contract cannot name this function or one of its types yet.
 // func clear_addressable() (a [64]int) {
-//     at loop 1 {
+//     loop 1 {
 //         invariant 0 <= i
 //         decreases 0 // The Gobra test states no usable measure.
 //     }
@@ -16,7 +16,7 @@ package pkg
 
 // gobra[signature: array]: a contract cannot name this function or one of its types yet.
 // func clear_non_addressable(v int) (a [64]int) {
-//     at loop 1 {
+//     loop 1 {
 //         invariant 0 <= i
 //         decreases 0 // The Gobra test states no usable measure.
 //     }

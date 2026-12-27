@@ -188,8 +188,8 @@ func Use(x int) int { ensures result == x + 1 }
 func Values(x int) (n int, valid bool) { ensures n == x+2 }
 func Run(xs []int) (i,j int) {
     borrows read(xs)
-    at loop 1 { invariant true }
-    at loop 2 { invariant 0 <= j && j <= 2 decreases 2 - j }
+    loop 1 { invariant true }
+    loop 2 { invariant 0 <= j && j <= 2 decreases 2 - j }
 }
 func CallRun(xs []int) (j,i int) { borrows read(xs) }
 func Update(m map[int]int) (n int, present bool) {

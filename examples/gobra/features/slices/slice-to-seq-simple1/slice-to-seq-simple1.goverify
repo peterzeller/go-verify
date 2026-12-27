@@ -6,14 +6,14 @@ package pkg
 
 func test1(s []int) {
     borrows read(s)
-    at return {
+    before return {
         assert len(seq(s)) == len(s)
     }
 }
 
 func test2(s []int) {
     borrows write(s)
-    at return {
+    before return {
         assert forall i int { 0 <= i && i < len(s) implies seq(s)[i] == s[i] }
     }
 }
@@ -33,7 +33,7 @@ func test5() {
 
 func test6(s []int) {
     borrows read(s)
-    at return {
+    before return {
         assert seq(s) == seq(s)
         assert len(seq(s)) == len(s)
     }
@@ -43,7 +43,7 @@ func test7(s []int) {
     borrows write(s)
     requires len(s) == 1
     requires cap(s) == 3
-    at return {
+    before return {
         assert len(seq(s)) == 1
         assert seq(s) == seq[int]{s[0]}
     }
@@ -51,7 +51,7 @@ func test7(s []int) {
 
 func test8(s []int) {
     borrows write(s)
-    at return {
+    before return {
         assert len(seq(s)) == len(s)
     }
 }

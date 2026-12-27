@@ -80,7 +80,7 @@ func More(word, Slice, BitVec []int, subslice int, none, every bool) (int, bool)
 func Fill(s P, xs []int) {
     borrows write(xs)
     ensures forall k in 0..len(xs) { xs[k] == s.X }
-    at loop 1 {
+    loop 1 {
         invariant 0 <= i && i <= len(xs)
         invariant forall k in 0..i { xs[k] == s.X }
         decreases integer(len(xs)) - i
@@ -91,7 +91,7 @@ func More(word, Slice, BitVec []int, subslice int, none, every bool) (n int, ok 
     borrows read(word) && write(Slice)
     ensures Slice[0] == subslice
     ensures ok == every
-    at loop 1 {
+    loop 1 {
         invariant 0 <= i && i <= len(word) - 1
         decreases integer(len(word)) - i
     }
@@ -121,7 +121,7 @@ func Use(q P) P { return P{2, 5}.With(10) }
 	write(filepath.Join(root, "example.goverify"), `package example
 func Count() uint16 {
     ensures result == 256
-    at loop 1 {
+    loop 1 {
         invariant i <= 256
         decreases 256 - integer(i)
     }

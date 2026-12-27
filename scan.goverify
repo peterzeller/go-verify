@@ -18,7 +18,7 @@ func scanTokens(sc *scanner.Scanner, f *token.File) parser {
     ensures len(result.toks) > 0
     ensures result.toks[len(result.toks) - 1].text == ""
     ensures result.toks[len(result.toks) - 1].tok == token.EOF
-    at loop {
+    loop {
         invariant ready(sc)
         invariant write(p.toks[:cap(p.toks)]) && p.at == 0
         invariant integer(len(p.toks)) + sc.Remaining < 16777216

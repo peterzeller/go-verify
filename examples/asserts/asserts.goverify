@@ -9,7 +9,7 @@ def list(n *node) seq[int] {
 func Clamp(x, lo, hi int) int {
     requires lo <= hi
     ensures lo <= result && result <= hi
-    at if 1 {
+    after if 1 {
         assert lo <= x
         assert x <= hi && (x == old(x) || x == lo || x == hi)
     }
@@ -25,15 +25,15 @@ func Twice(c *Counter) int {
     requires c != nil
     borrows write(c)
     ensures result == 6
-    at call Counter.Add 1 { assert c.N == 1 && write(c) }
-    at call Counter.Add 2 { assert c.N == 3 }
-    at return { assert c.N == 6 }
+    before call Counter.Add 1 { assert c.N == 1 && write(c) }
+    after call Counter.Add 1 { assert c.N == 3 }
+    before return { assert c.N == 6 }
 }
 
 func OrNew(c *Counter) *Counter {
     requires write(c)
     ensures result != nil && write(result)
-    at if { assert c != nil && write(c) }
+    after if { assert c != nil && write(c) }
 }
 
 // Without the asserts, the automatic proof doesn't find the steps between
@@ -43,7 +43,7 @@ func Ends(xs []int) (first, last int) {
     requires forall i in 0..3 { xs[i] <= xs[i+1] }
     borrows read(xs)
     ensures first <= last
-    at return {
+    before return {
         assert xs[0] <= xs[1]
         assert xs[1] <= xs[2]
         assert xs[2] <= xs[3]
@@ -55,18 +55,19 @@ func Second(p *node) int {
     borrows read(list(p))
     requires len(list(p)) >= 2
     ensures result == list(p)[1]
-    at return { assert p != nil && p.next != nil }
+    before return { assert p != nil && p.next != nil }
 }
 
 func Max(xs []int) int {
     requires len(xs) > 0
     borrows read(xs)
     ensures forall x in xs { x <= result }
-    at loop as done {
+    loop as done {
         invariant done == 0 implies m == xs[0]
         invariant forall x in xs[:done] { x <= m }
     }
-    at if { assert x <= m }
+    after if { assert x <= m }
+    after loop { assert forall x in xs { x <= m } }
 }
 
 // The end of a function without results counts as its last return.
@@ -74,6 +75,6 @@ func Reset(xs []int) {
     requires len(xs) > 0
     borrows write(xs)
     ensures xs[0] == 7
-    at return 1 { assert len(xs) > 1 }
-    at return 2 { assert seq(xs) == seq[int]{7} }
+    before return 1 { assert len(xs) > 1 }
+    before return 2 { assert seq(xs) == seq[int]{7} }
 }

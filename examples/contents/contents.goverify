@@ -16,7 +16,7 @@ func Swap(xs []int, i, j int) {
 func Contains(xs []int, x int) bool {
     borrows read(xs)
     ensures result == (x in xs)
-    at loop {
+    loop {
         invariant 0 <= i && i <= len(xs)
         invariant !(x in xs[:i])
         decreases len(xs) - i
@@ -27,7 +27,7 @@ func IndexByte(s string, c byte) int {
     ensures c in s implies result in 0..len(s) && s[result] == c
     ensures !(c in s) implies result == len(s)
     ensures !(c in s[:result])
-    at loop {
+    loop {
         invariant 0 <= i && i <= len(s)
         invariant !(c in s[:i])
         decreases len(s) - i
@@ -62,7 +62,7 @@ func Clamp(xs []int) {
     borrows write(xs)
     ensures every(seq(xs), func(x int) bool { return x >= 0 })
     ensures forall k in 0..len(xs) { xs[k] == max(old(xs[k]), 0) }
-    at loop {
+    loop {
         invariant 0 <= i && i <= len(xs)
         invariant every(seq(xs[:i]), func(x int) bool { return x >= 0 })
         invariant forall k in 0..i { xs[k] == max(old(xs[k]), 0) }

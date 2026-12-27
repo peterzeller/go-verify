@@ -3,7 +3,7 @@
 package pkg
 
 func foo() {
-    at loop {
+    loop {
         invariant true
         decreases 0 // The Gobra test states no usable measure.
     }

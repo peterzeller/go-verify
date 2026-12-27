@@ -9,25 +9,25 @@ func example1() {
 }
 
 func example2() {
-    at return {
+    before return {
         assert seq[int]{1, 2, 3} == seq[int]{1, 2, 3}
     }
 }
 
 func example3() {
-    at return {
+    before return {
         assert seq[int]{} == seq[int]{}
     }
 }
 
 func example4() {
-    at return {
+    before return {
         assert seq[int]{-4, -3, -2} == seq[int]{-4, -3, -2}
     }
 }
 
 func example5() {
-    at return {
+    before return {
         assert len(seq[int]{1, 2, 3}) == 3
         assert seq[int]{1, 2, 3} + seq[int]{4, 5, 6, 7} == seq[int]{1, 2, 3, 4, 5, 6, 7}
     }

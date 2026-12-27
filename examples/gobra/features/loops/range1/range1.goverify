@@ -6,7 +6,7 @@ func foo(x []uint) (max uint) {
     borrows write(x)
     requires len(x) > 0
     ensures forall i in 0..len(x) { max >= x[i] }
-    at loop as done {
+    loop as done {
         invariant 0 <= done
         invariant done <= len(x)
         invariant forall k in 0..len(x) { k < done implies max >= x[k] }
@@ -14,7 +14,7 @@ func foo(x []uint) (max uint) {
 }
 
 func foo_arr() {
-    at loop as done {
+    loop as done {
         invariant 0 <= done
     }
     // gobra-note[array]: invariant i <= len(x)
@@ -25,36 +25,36 @@ func foo_arr() {
 func bar() {}
 
 func bar2() {
-    at loop as done {
+    loop as done {
         invariant sum == done * (done - 1) / 2
     }
     // gobra-note[permission]: invariant acc(x)
 }
 
 func foo2() {
-    at loop 1 {
+    loop 1 {
         invariant true
     }
-    at loop 2 {
+    loop 2 {
         invariant true
     }
-    at loop 3 {
+    loop 3 {
         invariant true
     }
-    at loop 4 {
+    loop 4 {
         invariant true
     }
     // gobra-note[permission]: invariant acc(x)
 }
 
 func foo3() {
-    at loop 1 {
+    loop 1 {
         invariant true
     }
-    at loop 2 {
+    loop 2 {
         invariant true
     }
-    at loop 3 {
+    loop 3 {
         invariant true
     }
 }

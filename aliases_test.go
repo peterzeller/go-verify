@@ -94,7 +94,7 @@ func Observe(xs []int) int {
     requires len(xs) == 2 && cap(xs) >= 3
     borrows write(xs) && write(xs[len(xs):3])
     ensures result == 10
-    at loop 1 { invariant len(view) == 2 && view[0] == 4 }
+    loop 1 { invariant len(view) == 2 && view[0] == 4 }
 }`)
 		tr := testWorkers(t, runner, dir, "Observe", true)
 		input, err := property.Replay(`{"xs":{"backing":[9,1,2,3,4],"offset":1,"len":2,"cap":4}}`)

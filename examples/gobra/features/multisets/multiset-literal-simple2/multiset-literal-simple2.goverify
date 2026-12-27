@@ -8,7 +8,7 @@ func test1() {
 }
 
 func test2() {
-    at return {
+    before return {
         assert multiset[int]{FORTYTWO, FORTYTWO}[42] == 2
     }
 }

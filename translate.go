@@ -36,8 +36,9 @@ type artifact struct {
 type translation struct {
 	*source
 	*binding
-	annotations map[ast.Node]*annotation
-	reached     map[*annotation]bool // asserts that the body passes
+	annotations map[ast.Node]*annotation // the contracts of loops
+	points      map[point][]*annotation  // the asserts
+	reached     map[*annotation]bool     // asserts that the body passes
 	ordinals    map[ast.Node]int
 	rejected    map[string]bool
 	program     *ir.Program
@@ -72,7 +73,7 @@ func (s *source) translate(name string) artifact {
 		fail(unsupported, s.pos(fn), "missing Go body")
 	}
 	p := &ir.Program{Contract: s.signature(b), LocalNames: make(map[ir.Local]string)}
-	t := &translation{source: s, binding: b, program: p, annotations: map[ast.Node]*annotation{}, reached: map[*annotation]bool{}, ordinals: map[ast.Node]int{}, rejected: map[string]bool{}}
+	t := &translation{source: s, binding: b, program: p, annotations: map[ast.Node]*annotation{}, points: map[point][]*annotation{}, reached: map[*annotation]bool{}, ordinals: map[ast.Node]int{}, rejected: map[string]bool{}}
 	t.matchPlaces()
 	v := &valueBuilder{
 		translation: t, expressionBuilder: &expressionBuilder{info: &s.info, imports: &b.spec.imports, position: s.pos},
@@ -279,7 +280,7 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, se
 		}
 	}
 	out := v.fresh()
-	checks := v.asserts(c, c.Pos())
+	checks := v.asserts("before", c, c.Pos())
 	seq.add(func(rest ir.Cmd) ir.Cmd {
 		return block(append(slices.Clone(checks), ir.Call{ID: n, Args: record(args), Result: out, Next: rest}))
 	})

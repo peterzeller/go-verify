@@ -78,7 +78,7 @@ func Drain(s *scanner.Scanner) int {
 	borrows write(s)
 	requires s != nil && s.Remaining >= 0
 	ensures s.Remaining >= 0
-	at loop 1 {
+	loop 1 {
 		invariant s != nil && s.Remaining >= 0
 		decreases s.Remaining
 	}

@@ -33,7 +33,7 @@ func example6() {
 }
 
 func example7() {
-    at return {
+    before return {
         assert multiset[int]{1, 2, 3} == multiset[int]{3, 2, 1}
         assert multiset[int]{1, 2, 2, 3} == multiset[int]{3, 2, 2, 1}
         assert multiset[bool]{true, false} == multiset[bool]{false, true}

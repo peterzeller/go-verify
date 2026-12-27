@@ -459,7 +459,7 @@ type declaration struct {
 	results                    []param
 	assumes                    map[string]token.Position
 	unreachable                map[string]token.Position
-	annotations                []*annotation // the at blocks
+	annotations                []*annotation // the loop, before and after blocks
 	asserts                    int           // in all of them
 }
 
@@ -746,10 +746,8 @@ func (p *parser) contract(d *declaration, data []byte) {
 				fail(invalid, a.pos, "duplicate assumption")
 			}
 			assumptions[a.text] = a.pos
-		case "loop":
-			fail(invalid, t.pos, "loop N was replaced by at loop N. Leave the number out if there is only one loop")
-		case "at":
-			d.annotations = append(d.annotations, p.annotation(d, t.pos, data))
+		case "loop", "before", "after":
+			d.annotations = append(d.annotations, p.annotation(d, t, data))
 		default:
 			fail(invalid, t.pos, "unknown clause %s", t.text)
 		}

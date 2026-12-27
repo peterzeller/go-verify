@@ -5,7 +5,7 @@ package pkg
 func test1(s []cell) {
     borrows write(s)
     requires len(s) > 0
-    at return {
+    before return {
         assert len(seq(s)) == len(s)
         assert seq(s)[0] == s[0]
     }
@@ -22,7 +22,7 @@ func test3(s [][]int) {
     requires len(s) > 0
     // gobra[sequence]: xs := seq(s)
     // gobra[sequence]: assert cap(xs[0]) == cap(s[0])
-    at return {
+    before return {
         assert len(seq(s)) == len(s)
         assert len(seq(s)[0]) == len(s[0])
     }
@@ -31,7 +31,7 @@ func test3(s [][]int) {
 func test4(s []*int) {
     borrows write(s)
     requires len(s) > 0
-    at return {
+    before return {
         assert seq(s)[0] == s[0]
     }
 }

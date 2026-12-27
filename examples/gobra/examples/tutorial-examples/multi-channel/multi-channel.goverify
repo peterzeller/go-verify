@@ -9,7 +9,7 @@ package pkg
 
 // gobra[signature: channel]: a contract cannot name this function or one of its types yet.
 // func slave(c <-chan query) {
-//     at loop 1 {
+//     loop 1 {
 //         invariant true
 //         decreases 0 // The Gobra test states no usable measure.
 //     }
@@ -54,7 +54,7 @@ package pkg
 // gobra[signature: channel]: a contract cannot name this function or one of its types yet.
 // func MakeServer(k int) (c chan<- query) {
 //     requires k > 0
-//     at loop 1 {
+//     loop 1 {
 //         invariant true
 //         decreases integer(k) - i
 //     }

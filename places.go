@@ -12,16 +12,18 @@ import (
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
-// A place names a point of the function body, as in "at call f 2". Places
-// of one kind count in source order. The number is 0 if it is left out.
+// A place names a loop, or a point of the function body as in "before call
+// f 2". Loops, ifs, returns and calls of one function count in source order.
+// The number is 0 if it is left out.
 type place struct {
+	when   string // before, after, or "" for the contract of a loop
 	kind   string // loop, if, call or return
 	callee string // for a call: F, T.M, pkg.F or pkg.T.M
 	number int
 }
 
 func (p place) String() string {
-	s := p.kind
+	s := strings.TrimSpace(p.when + " " + p.kind)
 	if p.callee != "" {
 		s += " " + p.callee
 	}
@@ -29,6 +31,39 @@ func (p place) String() string {
 		s += " " + strconv.Itoa(p.number)
 	}
 	return s
+}
+
+// A point is right before or after a node of the function body.
+type point struct {
+	when string
+	node ast.Node
+}
+
+// pointAt is where the asserts of an annotation go. The point after a call
+// is the end of its statement, when the results are stored.
+func (t *translation) pointAt(a *annotation, node ast.Node) point {
+	c, ok := node.(*ast.CallExpr)
+	if !ok || a.when != "after" {
+		return point{a.when, node}
+	}
+	var found ast.Stmt
+	ast.Inspect(t.goFunction().Body, func(n ast.Node) bool {
+		if b, ok := n.(*ast.BlockStmt); ok {
+			for _, st := range b.List {
+				switch st.(type) {
+				case *ast.ExprStmt, *ast.AssignStmt, *ast.DeclStmt, *ast.IncDecStmt:
+					if st.Pos() <= c.Pos() && c.End() <= st.End() {
+						found = st
+					}
+				}
+			}
+		}
+		return found == nil
+	})
+	if found == nil {
+		fail(invalid, a.pos, "%s has no place, because the call at %s is part of a return, an if or a loop", a.place, t.pos(c))
+	}
+	return point{a.when, found}
 }
 
 // placeNodes lists the nodes of the body for one kind of place. The end of
@@ -95,6 +130,7 @@ func (t *translation) calledName(c *ast.CallExpr) string {
 // matchPlaces finds the node for each annotation of the contract and checks
 // that each loop has one.
 func (t *translation) matchPlaces() {
+	seen := map[point]*annotation{}
 	for _, a := range t.d.annotations {
 		a = guard.Ptr(a)
 		nodes := t.placeNodes(a.kind, a.callee)
@@ -105,21 +141,27 @@ func (t *translation) matchPlaces() {
 				for _, node := range nodes {
 					positions = append(positions, t.pos(t.start(node)).String())
 				}
-				fail(invalid, a.pos, "at %s matches %d places, so add a number, for example at %s 1: %s",
+				fail(invalid, a.pos, "%s matches %d places, so add a number, for example %s 1: %s",
 					a.place, len(nodes), a.place, strings.Join(positions, ", "))
 			}
 			n = 1
 		}
 		if n > len(nodes) {
-			fail(invalid, a.pos, "at %s has no match, because the function has %d such places", a.place, len(nodes))
+			fail(invalid, a.pos, "%s has no match, because the function has %d such places", a.place, len(nodes))
 		}
 		node := nodes[n-1]
-		if old := t.annotations[node]; old != nil {
-			fail(invalid, a.pos, "at %s names the same place as %s", a.place, old.pos)
+		if old := seen[point{a.when, node}]; old != nil {
+			fail(invalid, a.pos, "%s names the same place as %s", a.place, old.pos)
 		}
-		t.annotations[node] = a
+		seen[point{a.when, node}] = a
+		if a.when == "" {
+			t.annotations[node] = a
+		} else {
+			at := t.pointAt(a, node)
+			t.points[at] = append(t.points[at], a)
+		}
 		a.number = n
-		t.sites = append(t.sites, "at "+a.place.String()+" at "+t.pos(t.start(node)).String()+" contract "+a.pos.String())
+		t.sites = append(t.sites, a.place.String()+" at "+t.pos(t.start(node)).String()+" contract "+a.pos.String())
 		for _, clause := range a.clauses {
 			t.sites = append(t.sites, strings.Join(strings.Fields(clause), " "))
 		}
@@ -164,20 +206,18 @@ func (v *valueBuilder) logicAt(pos token.Pos) *logic {
 	return l
 }
 
-// asserts returns the commands for the asserts at a node. They read the
-// variables in scope at pos.
-func (v *valueBuilder) asserts(node ast.Node, pos token.Pos) []ir.Cmd {
-	a := v.annotations[node]
-	if a == nil || len(a.asserts) == 0 {
-		return nil
-	}
-	v.reached[a] = true
+// asserts returns the commands for the asserts before or after a node. They
+// read the variables in scope at pos.
+func (v *valueBuilder) asserts(when string, node ast.Node, pos token.Pos) []ir.Cmd {
 	var cmds []ir.Cmd
-	logic := v.logicAt(pos)
-	for _, c := range a.asserts {
-		formula := logic.assertion(c.x)
-		v.program.Asserts = append(v.program.Asserts, formula)
-		cmds = append(cmds, ir.Check{ID: c.id, Formula: formula})
+	for _, a := range v.points[point{when, node}] {
+		v.reached[a] = true
+		logic := v.logicAt(pos)
+		for _, c := range a.asserts {
+			formula := logic.assertion(c.x)
+			v.program.Asserts = append(v.program.Asserts, formula)
+			cmds = append(cmds, ir.Check{ID: c.id, Formula: formula})
+		}
 	}
 	return cmds
 }
@@ -186,12 +226,12 @@ func (v *valueBuilder) asserts(node ast.Node, pos token.Pos) []ir.Cmd {
 func (v *valueBuilder) unreachedPlaces() {
 	for _, a := range v.d.annotations {
 		if len(a.asserts) > 0 && !v.reached[a] {
-			fail(invalid, a.pos, "at %s names a statement that the contract marks unreachable", a.place)
+			fail(invalid, a.pos, "%s names a statement that the contract marks unreachable", a.place)
 		}
 	}
 }
 
-// An annotation holds the facts of one "at PLACE { ... }" block.
+// An annotation holds the facts of one loop, before or after block.
 type annotation struct {
 	place
 	pos        token.Position
@@ -213,34 +253,51 @@ func (a assertion) String() string {
 	return fmt.Sprintf("assert %s %s", guard.Ptr(a.x).pos, oneLine(a.text))
 }
 
-// annotation parses at PLACE { invariant A; decreases e; assert A }
-func (p *parser) annotation(d *declaration, pos token.Position, data []byte) *annotation {
-	kind := p.pop()
-	a := &annotation{pos: pos, place: place{kind: kind.text}}
-	switch kind.text {
-	case "loop", "if", "return":
-	case "call":
-		a.callee = p.name().text
-		for p.eat(".") {
-			a.callee += "." + p.name().text
+// annotation parses one of
+//
+//	loop N as k { invariant A; decreases e }
+//	before PLACE { assert A }
+//	after PLACE { assert A }
+//
+// The first word is already read.
+func (p *parser) annotation(d *declaration, first lexeme, data []byte) *annotation {
+	a := &annotation{pos: first.pos, place: place{kind: "loop"}}
+	isLoop := first.text == "loop"
+	if !isLoop {
+		a.when = first.text
+		kind := p.pop()
+		a.kind = kind.text
+		switch kind.text {
+		case "loop", "if":
+		case "return":
+			if a.when == "after" {
+				fail(invalid, kind.pos, "nothing runs after a return, use before return or ensures")
+			}
+		case "call":
+			a.callee = p.name().text
+			for p.eat(".") {
+				a.callee += "." + p.name().text
+			}
+		case "switch", "label":
+			fail(unsupported, kind.pos, "%s is unsupported, because Go functions with a switch or a label are", a.place)
+		default:
+			fail(invalid, kind.pos, "expected loop, if, call or return after %s", a.when)
 		}
-	case "switch", "label":
-		fail(unsupported, kind.pos, "at %s is unsupported, because Go functions with a switch or a label are", kind.text)
-	default:
-		fail(invalid, kind.pos, "expected loop, if, call or return after at")
 	}
-	if num := p.cur(); num.tok == token.INT {
+	switch num := p.cur(); {
+	case num.tok == token.INT:
 		p.pop()
 		n, err := strconv.Atoi(num.text)
 		if err != nil || n < 1 {
 			fail(invalid, num.pos, "expected a positive number, places count from 1")
 		}
 		a.number = n
+	case isLoop && (num.text == "var" || num.text == "named"):
+		fail(invalid, num.pos, "loop %s was replaced by the number of the loop, for example loop 1", num.text)
 	}
-	isLoop := a.kind == "loop"
 	if as := p.cur(); as.text == "as" {
 		if !isLoop {
-			fail(invalid, as.pos, "as names the finished iterations of a loop")
+			fail(invalid, as.pos, "as names the finished iterations of a loop, as in loop as done { ... }")
 		}
 		p.pop()
 		a.iterations = p.name().text
@@ -254,17 +311,21 @@ func (p *parser) annotation(d *declaration, pos token.Position, data []byte) *an
 		switch t.text {
 		case "invariant", "decreases":
 			if !isLoop {
-				if t.text == "invariant" {
-					fail(unsupported, t.pos, "invariant is only supported at a loop, use assert at %s", a.place)
+				status := invalid
+				if t.text == "invariant" && a.when == "after" && a.kind == "if" {
+					status = unsupported // planned: forget what the branches did
 				}
-				fail(invalid, t.pos, "decreases is only available at a loop")
+				fail(status, t.pos, "%s belongs in loop { ... }, use assert %s", t.text, a.place)
 			}
 		case "assert":
 			if isLoop {
-				fail(invalid, t.pos, "use invariant at a loop, it states what holds whenever execution gets there")
+				fail(invalid, t.pos, "use invariant for every iteration, or assert in before loop or after loop")
 			}
 		default:
-			fail(invalid, t.pos, "expected assert, invariant or decreases")
+			if isLoop {
+				fail(invalid, t.pos, "expected invariant or decreases")
+			}
+			fail(invalid, t.pos, "expected assert")
 		}
 		x, text := p.clause(data)
 		switch t.text {
@@ -282,10 +343,10 @@ func (p *parser) annotation(d *declaration, pos token.Position, data []byte) *an
 		a.clauses = append(a.clauses, t.text+" "+guard.Ptr(x).pos.String()+" "+text)
 	}
 	if isLoop && len(a.invariants) == 0 {
-		fail(invalid, pos, "missing loop invariant")
+		fail(invalid, first.pos, "missing loop invariant")
 	}
 	if !isLoop && len(a.asserts) == 0 {
-		fail(invalid, pos, "expected an assert at %s", a.place)
+		fail(invalid, first.pos, "expected an assert %s", a.place)
 	}
 	return a
 }

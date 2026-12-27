@@ -4,7 +4,7 @@ package variadic
 
 // gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
 // func Print(a ...int) {
-//     at loop {
+//     loop {
 //         invariant true
 //         decreases integer(len(a)) - i
 //     }

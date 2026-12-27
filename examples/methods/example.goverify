@@ -30,7 +30,7 @@ func (c *Cursor) Count(token int) int {
     requires c != nil
     borrows read(c) && read(c.Tokens)
     ensures 0 <= result && result <= len(c.Tokens)
-    at loop as done {
+    loop as done {
         invariant 0 <= n && n <= done
     }
 }

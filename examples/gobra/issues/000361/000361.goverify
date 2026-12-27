@@ -7,7 +7,7 @@ package test
 func f(x *int) int {
     borrows write(x)
     requires x != nil
-    at loop {
+    loop {
         invariant true
         decreases 0 // The Gobra test states no usable measure.
     }

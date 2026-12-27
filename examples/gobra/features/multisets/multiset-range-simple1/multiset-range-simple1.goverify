@@ -3,13 +3,13 @@
 package pkg
 
 func example1() {
-    at return {
+    before return {
         assert multiset[int]{1, 2, 3, 4, 5, 6, 7, 8, 9} == multiset(seq[int]{1, 2, 3, 4, 5, 6, 7, 8, 9})
     }
 }
 
 func example2() {
-    at return {
+    before return {
         assert multiset[int]{} == multiset[int]{}
         assert seq[int]{1} == seq[int]{1}
         assert multiset[int]{1} == multiset[int]{1}
@@ -21,7 +21,7 @@ func example2() {
 }
 
 func example3() {
-    at return {
+    before return {
         assert seq[int]{1, 2, 3} == seq[int]{1, 2, 3}
         assert seq[int]{4, 5, 6} == seq[int]{4, 5, 6}
         assert seq[int]{1, 2, 3, 4, 5, 6} == seq[int]{1, 2, 3} + seq[int]{4, 5, 6}
@@ -30,13 +30,13 @@ func example3() {
 }
 
 func example4() {
-    at return {
+    before return {
         assert len(multiset[int]{1, 2, 3}) == 3
     }
 }
 
 func example5() {
-    at return {
+    before return {
         assert multiset[int]{} == multiset[int]{}
     }
 }

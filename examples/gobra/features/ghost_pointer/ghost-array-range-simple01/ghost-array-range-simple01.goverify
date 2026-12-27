@@ -10,7 +10,7 @@ package GhostArrayRangeSimple01
 
 // gobra[signature: array]: a contract cannot name this function or one of its types yet.
 // func GhostRangeOverActualPts(p [2]*int) {
-//     at loop as done {
+//     loop as done {
 //         invariant 0 <= done
 //     }
 //     // gobra[permission]: requires acc(p[0])
@@ -21,7 +21,7 @@ package GhostArrayRangeSimple01
 // }
 
 func GhostRangeOverGhostPts() {
-    at loop as done {
+    loop as done {
         invariant 0 <= done
     }
     // gobra-note[permission]: invariant acc(x[0])
@@ -30,13 +30,13 @@ func GhostRangeOverGhostPts() {
 }
 
 func GhostRangeOverGhostPtrToInts() {
-    at loop {
+    loop {
         invariant true
     }
 }
 
 func ActualRangeOverPtrToInts() {
-    at loop {
+    loop {
         invariant true
     }
 }

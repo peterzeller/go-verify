@@ -15,7 +15,7 @@ func example2(x int) {
 }
 
 func example3() {
-    at return {
+    before return {
         assert 2 in multiset[int]{1, 2, 3}
         assert !(2 in multiset[int]{1, 3})
         assert 2 in multiset[int]{1, 2, 2, 2, 3}
@@ -24,7 +24,7 @@ func example3() {
 }
 
 func example4(x int) {
-    at return {
+    before return {
         assert !((((x in multiset[int]{}) in multiset[bool]{}) in multiset[bool]{}) in multiset[bool]{})
     }
 }
@@ -32,7 +32,7 @@ func example4(x int) {
 func example5(x int) {
     // gobra-note[ghost parameter]: m1 mset[int]
     // gobra-note[ghost parameter]: m2 mset[int]
-    at return {
+    before return {
         assert forall m1 multiset[int] { forall m2 multiset[int] { x in m1 implies x in m1 + m2 } }
         assert forall m1 multiset[int] { forall m2 multiset[int] { x in m2 implies x in m1 + m2 } }
         assert forall m1 multiset[int] { forall m2 multiset[int] { x in m1 & m2 implies x in m1 } }

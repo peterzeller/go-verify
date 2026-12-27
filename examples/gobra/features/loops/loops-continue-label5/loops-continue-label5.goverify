@@ -3,19 +3,19 @@
 package pkg
 
 func count_even(n int) (res int) {
-    at loop 1 {
+    loop 1 {
         invariant true
         decreases 10 - integer(i)
     }
-    at loop 2 {
+    loop 2 {
         invariant true
         decreases 10 - integer(j)
     }
-    at loop 3 {
+    loop 3 {
         invariant true
         decreases 10 - integer(k)
     }
-    at loop 4 {
+    loop 4 {
         invariant true
         decreases 10 - integer(l)
     }

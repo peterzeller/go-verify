@@ -427,7 +427,7 @@ func (l *logic) name(x *expr) ast.Expr {
 		return l.hold(ir.Value{Type: v.Type(), Node: l.src.errorTag(x.text, nil)}, x.text)
 	}
 	if x.text == "completed" {
-		fail(invalid, x.pos, "completed was replaced by a name of your choice, for example at loop as done { ... }")
+		fail(invalid, x.pos, "completed was replaced by a name of your choice, for example loop as done { ... }")
 	}
 	return ast.NewIdent(x.text)
 }

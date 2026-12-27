@@ -17,7 +17,7 @@ func example2() {
 }
 
 func example3() {
-    at return {
+    before return {
         assert seq[int]{1, 2, 3, 4, 5, 6, 7, 8, 9}[4] == 5
     }
 }
@@ -28,7 +28,7 @@ func example4(n int) {
 }
 
 func example5() {
-    at return {
+    before return {
         assert seq[int]{1, 2, 3}[1] == 2
     }
 }

@@ -3,7 +3,7 @@
 package pkg
 
 func test1() {
-    at return {
+    before return {
         assert seq[int]{FORTYTWO} == seq[int]{42}
     }
 }

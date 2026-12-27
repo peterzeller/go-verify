@@ -3,11 +3,11 @@
 package pkg
 
 func foo() {
-    at loop 1 {
+    loop 1 {
         invariant x == false
         decreases 0 // The Gobra test states no usable measure.
     }
-    at loop 2 {
+    loop 2 {
         invariant true
         decreases 0 // The Gobra test states no usable measure.
     }

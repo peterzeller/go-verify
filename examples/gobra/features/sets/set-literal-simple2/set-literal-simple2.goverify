@@ -8,7 +8,7 @@ func test1() {
 }
 
 func test2() {
-    at return {
+    before return {
         assert set[int]{FORTYTWO, FORTYTWO} == set[int]{42}
     }
 }

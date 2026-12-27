@@ -41,13 +41,13 @@ func example8() {
 }
 
 func example9() {
-    at return {
+    before return {
         assert seq[int]{2, 3} == seq[int]{1 + 1, 1 + 1 + 1}
     }
 }
 
 func example10() {
-    at return {
+    before return {
         assert seq[int]{1}[0] != seq[int]{2}[0]
         assert seq[int]{1} != seq[int]{2}
     }

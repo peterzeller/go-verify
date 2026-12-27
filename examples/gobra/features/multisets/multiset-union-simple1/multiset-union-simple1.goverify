@@ -22,7 +22,7 @@ func example4() {
     // gobra-note[ghost parameter]: m1 mset[int]
     // gobra-note[ghost parameter]: m2 mset[int]
     // gobra-note[ghost parameter]: m3 mset[int]
-    at return {
+    before return {
         assert forall m1 multiset[int] { forall m2 multiset[int] { forall m3 multiset[int] { m1 + m2 + m3 == m1 + (m2 + m3) } } }
     }
 }
@@ -30,14 +30,14 @@ func example4() {
 func example5() {
     // gobra-note[ghost parameter]: m1 mset[int]
     // gobra-note[ghost parameter]: m2 mset[int]
-    at return {
+    before return {
         assert forall m1 multiset[int] { forall m2 multiset[int] { m1 + m2 == m2 + m1 } }
         assert forall m1 multiset[int] { forall m2 multiset[int] { m1 != multiset[int]{} implies m2 != multiset[int]{} implies m1 + m2 != multiset[int]{} } }
     }
 }
 
 func example6() {
-    at return {
+    before return {
         assert multiset[int]{1, 2} + multiset[int]{3} == multiset[int]{1, 2, 3}
         assert multiset[int]{1, 2} + multiset[int]{2, 3} == multiset[int]{1, 2, 2, 3}
     }
@@ -45,7 +45,7 @@ func example6() {
 
 func example7() {
     // gobra-note[ghost parameter]: m mset[int]
-    at return {
+    before return {
         assert forall m multiset[int] { m == m + multiset[int]{} }
         assert forall m multiset[int] { m + m == m implies m == multiset[int]{} }
     }

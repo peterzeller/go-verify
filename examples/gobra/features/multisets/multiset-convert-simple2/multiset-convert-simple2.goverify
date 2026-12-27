@@ -4,7 +4,7 @@ package pkg
 
 func example1(x int) {
     // gobra-note[ghost parameter]: xs seq[int]
-    at return {
+    before return {
         assert forall xs seq[int] { multiset(xs)[x] == multiset(xs)[x] }
         assert forall xs seq[int] { 0 < multiset(xs)[x] implies x in multiset(xs) }
         assert forall xs seq[int] { x in multiset(xs) implies 0 < multiset(xs)[x] }
@@ -14,21 +14,21 @@ func example1(x int) {
 func example2() {
     // gobra-note[ghost parameter]: xs seq[int]
     // gobra-note[ghost parameter]: ys seq[int]
-    at return {
+    before return {
         assert forall xs seq[int] { forall ys seq[int] { multiset(xs + ys) == multiset(xs) + multiset(ys) } }
     }
 }
 
 func example3() {
     // gobra-note[ghost parameter]: xs seq[int]
-    at return {
+    before return {
         assert forall xs seq[int] { multiset(multiset(xs)) == multiset(xs) }
         assert forall xs seq[int] { len(multiset(xs)) == len(xs) }
     }
 }
 
 func example4() {
-    at return {
+    before return {
         assert multiset(seq[int]{}) == multiset[int]{}
         assert multiset(seq[int]{42}) == multiset[int]{42}
         assert multiset(seq[int]{1, 2, 2, 3}) == multiset[int]{3, 2, 2, 1}
@@ -37,14 +37,14 @@ func example4() {
 
 func example5(x int) {
     // gobra-note[ghost parameter]: xs seq[int]
-    at return {
+    before return {
         assert forall xs seq[int] { x in xs implies x in multiset(xs) }
         assert forall xs seq[int] { x in multiset(xs) implies x in xs }
     }
 }
 
 func example6() {
-    at return {
+    before return {
         assert multiset(seq[int]{1, 2}) & multiset(seq[int]{2, 3}) == multiset[int]{2}
         assert multiset(seq[int]{1, 2}) - multiset(seq[int]{2, 3}) == multiset[int]{1}
     }
@@ -53,7 +53,7 @@ func example6() {
 func example7() {
     // gobra-note[ghost parameter]: xs seq[int]
     // gobra-note[ghost parameter]: ys seq[int]
-    at return {
+    before return {
         assert forall xs seq[int] { forall ys seq[int] { multiset(xs) <= multiset(xs + ys) } }
         assert forall xs seq[int] { forall ys seq[int] { multiset(xs) & multiset(xs + ys) == multiset(xs) } }
     }

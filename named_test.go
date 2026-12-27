@@ -166,7 +166,7 @@ func Min(xs []int) int spec safety {
 	write(path, base+header+"}\n")
 	containsAll(t, projectOutput(t, invalid, "generate", "--verbose", dir), "Min [spec functional]", "Min [spec safety]", "missing loop contract")
 	write(path, base+header+`
-    at loop 1 {
+    loop 1 {
         invariant 1 <= i && i <= len(xs)
         decreases integer(len(xs)) - i + 1
     }

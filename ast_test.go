@@ -170,7 +170,7 @@ func TestTypedIndexedLoopWithMapHelper(t *testing.T) {
  }
  func fill(m map[uint16]bool, n uint16) {
     borrows write(m) requires m != nil
-    at loop 1 { invariant i <= n decreases integer(n) - i }
+    loop 1 { invariant i <= n decreases integer(n) - i }
  }`)
 	p := load(path, "").translate("fill").program
 	loop := p.Body.(ir.Block).List[0].(ir.Block).List[1].(ir.Loop)

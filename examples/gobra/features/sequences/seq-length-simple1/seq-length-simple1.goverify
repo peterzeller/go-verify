@@ -18,7 +18,7 @@ func example2() {
 }
 
 func example3() {
-    at return {
+    before return {
         assert len(seq[int]{1, 7, 32}) == 3
     }
 }

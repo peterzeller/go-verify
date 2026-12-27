@@ -131,7 +131,7 @@ func Fill(xs []int, v int) {
     borrows write(xs)
     ensures forall x in xs { x == v }
 
-    at loop 1 {
+    loop 1 {
         invariant 0 <= i && i <= len(xs)
         `+invariant+`
         decreases integer(len(xs)) - i
@@ -143,7 +143,7 @@ func Clamp(xs []int) {
     ensures forall i in 0..len(xs) { xs[i] >= 0 }
     ensures forall i in 0..len(xs) { old(xs[i]) >= 0 implies xs[i] == old(xs[i]) }
 
-    at loop 1 {
+    loop 1 {
         invariant 0 <= i && i <= len(xs)
         invariant forall j in 0..len(xs) { j < i implies xs[j] >= 0 }
         invariant forall j in 0..len(xs) { j < i && old(xs[j]) >= 0 implies xs[j] == old(xs[j]) }

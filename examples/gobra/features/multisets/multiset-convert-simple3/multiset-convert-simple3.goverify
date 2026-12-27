@@ -4,7 +4,7 @@ package pkg
 
 func example1(x int) {
     // gobra-note[ghost parameter]: xs seq[int]
-    at return {
+    before return {
         assert forall xs seq[int] { x in set(xs) implies x in multiset(xs) }
         assert forall xs seq[int] { x in multiset(xs) implies x in set(xs) }
     }

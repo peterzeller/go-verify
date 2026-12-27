@@ -9,7 +9,7 @@ func getRandomBool() bool {}
 
 func plainLoop() (res int) {
     ensures res >= 10
-    at loop {
+    loop {
         invariant 0 <= i
         invariant i <= 10
         invariant res >= i
@@ -19,7 +19,7 @@ func plainLoop() (res int) {
 
 func loopThenCritical(x *int) {
     assumes getRandomBool
-    at loop {
+    loop {
         invariant true
         decreases 0 // The Gobra test states no usable measure.
     }

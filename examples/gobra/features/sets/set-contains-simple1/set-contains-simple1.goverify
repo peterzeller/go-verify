@@ -8,7 +8,7 @@ func example1() (b bool) {
 }
 
 func example2() {
-    at return {
+    before return {
         assert 2 in set[int]{1, 2, 3}
         assert !(2 in set[int]{1, 3})
         assert (2 in set[int]{2}) in set[bool]{true}
@@ -18,7 +18,7 @@ func example2() {
 func example3(x int) {
     // gobra-note[ghost parameter]: s set[int]
     // gobra-note[ghost parameter]: t set[int]
-    at return {
+    before return {
         assert forall s set[int] { forall t set[int] { x in s implies x in s + t } }
         assert forall s set[int] { forall t set[int] { x in s implies x in t implies x in s & t } }
         assert forall s set[int] { forall t set[int] { x in s implies s <= t implies x in t } }

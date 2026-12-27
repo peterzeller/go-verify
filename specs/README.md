@@ -17,7 +17,7 @@ This directory records the design decisions and proposed milestones. See the [MV
 - The Lean model uses `BitVec 64` for Go `int` in programs and contracts. Concrete tests run natively on 64-bit hosts. Contracts provide an explicit conversion to unbounded mathematical integers.
 - The first implementation milestone takes `First(xs []int) int` through the Go translator and Lean 4 proof checker using the Lean standard library. Mathlib may be considered later. Verify `Min(xs []int) int` with both an indexed loop and a range loop. Callers must establish `len(xs) > 0`.
 - The first version supports compact quantifiers, named predicates, passing predicates to helpers, and quantifying over predicates.
-- Select a loop, `if`, call or `return` [by source order](../docs/goverify.md#facts-inside-a-body), as in `at loop 2`.
+- Select a loop, `if`, call or `return` [by source order](../docs/goverify.md#facts-inside-a-body), as in `loop 2` or `before call F 1`.
 - Write `borrows read(xs)` once. The verifier checks access at entry and through every loop, and proves return of the exact positive fractional share borrowed. Writing requires full permission. A small Lean library proves the rules for splitting, recombining, and reading with exact rational shares per backing location.
 - Every supported function requires a termination proof under its stated preconditions and environment assumptions. For slice range loops, the verifier proves body termination and applies a Lean-checked rule for the fixed iteration count.
 - The verifier [attempts proofs automatically](verification-workflow.md#proof-automation) and lets users complete open goals in Lean. Automatic and handwritten proofs use the same audit.

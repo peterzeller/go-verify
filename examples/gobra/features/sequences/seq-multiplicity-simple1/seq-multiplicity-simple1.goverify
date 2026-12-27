@@ -14,20 +14,20 @@ func example1(b bool) {
 }
 
 func example2() {
-    at return {
+    before return {
         assert multiset(seq[int]{})[42] == 0
     }
 }
 
 func example3() {
-    at return {
+    before return {
         assert multiset(seq[int]{42})[42] == 1
         assert multiset(seq[int]{24})[42] == 0
     }
 }
 
 func example4() {
-    at return {
+    before return {
         assert multiset(seq[int]{1, 2, 3})[1] == 1
         assert multiset(seq[int]{1, 2, 3})[2] == 1
         assert multiset(seq[int]{1, 2, 3, 2})[2] == 2
@@ -37,7 +37,7 @@ func example4() {
 }
 
 func example5() {
-    at return {
+    before return {
         assert seq[int]{1, 2, 3, 4, 5, 6, 7, 8, 9} == seq[int]{1, 2, 3, 4, 5, 6, 7, 8, 9}
         assert multiset(seq[int]{1, 2, 3, 4, 5, 6, 7, 8, 9})[4] == 1
         assert multiset(seq[int]{1, 2, 3, 4, 5, 6, 7, 8, 9})[42] == 0
@@ -62,7 +62,7 @@ func example8(x int) {
 
 func example9(x int) {
     // gobra-note[ghost parameter]: xs seq[int]
-    at return {
+    before return {
         assert forall xs seq[int] { x in xs implies 0 < multiset(xs)[x] }
         assert forall xs seq[int] { 0 < multiset(xs)[x] implies x in xs }
     }
@@ -73,7 +73,7 @@ func example10() {
 }
 
 func example11() {
-    at return {
+    before return {
         assert multiset(seq[int]{1, 2} + seq[int]{2, 3})[2] == 2
     }
 }

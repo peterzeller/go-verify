@@ -16,7 +16,7 @@ func test1() {
     // gobra[dictionary]: m1["Y"] = 1
     // gobra[dictionary]: assert m1["Y"] == 1
     // gobra[dictionary]: assert m1 != m2
-    at return {
+    before return {
         assert dict[string]int{"hello": 5, "bye": 3}["hello"] == 5
         assert dict[string]int{"hello": 5, "bye": 3}["bye"] == 3
     }

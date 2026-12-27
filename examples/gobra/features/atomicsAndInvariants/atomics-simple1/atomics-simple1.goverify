@@ -36,7 +36,7 @@ func getRandomBool() bool {}
 
 func testLoops(x *int) {
     assumes getRandomBool
-    at loop {
+    loop {
         invariant true
         decreases 0 // The Gobra test states no usable measure.
     }

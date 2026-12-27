@@ -11,7 +11,7 @@ func is_relaxed_prefix(pat []int, s []int) (res bool, pivot int) {
     ensures pivot == -1 implies len(pat) <= len(s)
     ensures !res implies pivot != -1
     ensures (res && pivot != -1) && pivot < len(s) implies pat[pivot] != s[pivot]
-    at loop {
+    loop {
         invariant 0 <= i
         invariant i <= len(pat)
         invariant i <= len(s)

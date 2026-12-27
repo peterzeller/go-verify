@@ -133,7 +133,7 @@ func TestTypeClaims(t *testing.T) {
 		{"array store", "func F(a [3]int, i, j int) int { a[i], a[j] = 1, 2; return a[i] }",
 			"func F(a [3]int, i int, j int) int { requires 0 <= i && i < j && j < 3 ensures result == 1 }", "i < j", "i <= j", "ensures"},
 		{"array range", "func F(a [2]int) int { n := 0; for _, x := range a { a[0], a[1] = 5, 5; if x > n { n = x } }; return n }",
-			"func F(a [2]int) int { requires forall i in 0..2 { a[i] <= 2 } ensures result <= 2 at loop 1 { invariant n <= 2 } }", "result <= 2", "result <= 1", "ensures"},
+			"func F(a [2]int) int { requires forall i in 0..2 { a[i] <= 2 } ensures result <= 2 loop 1 { invariant n <= 2 } }", "result <= 2", "result <= 1", "ensures"},
 		{"array field share", "type A struct{ xs [2]int; n int }\nfunc F(p *A) { p.xs[1] = 3 }",
 			"func F(p *A) { requires p != nil borrows write(&p.xs) ensures p.xs[1] == 3 }", "&p.xs", "&p.n", "store1.share"},
 		{"embedded pointer", "type A struct{ *T }\nfunc F(x A) int { return x.a }",

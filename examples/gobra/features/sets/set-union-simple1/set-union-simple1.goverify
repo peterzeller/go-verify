@@ -9,20 +9,20 @@ func example1() {
 }
 
 func example2() {
-    at return {
+    before return {
         assert set[bool]{} + set[bool]{} == set[bool]{}
         assert set[int]{1} + set[int]{2} == set[int]{1, 2}
     }
 }
 
 func example3() {
-    at return {
+    before return {
         assert set[int]{1} + set[int]{2} + set[int]{3} == set[int]{1, 2, 3}
     }
 }
 
 func example4() {
-    at return {
+    before return {
         assert set[int]{1, 2} + set[int]{2, 3} == set[int]{1, 2, 3}
     }
 }
@@ -31,7 +31,7 @@ func example5() {
     // gobra-note[ghost parameter]: s set[int]
     // gobra-note[ghost parameter]: t set[int]
     // gobra-note[ghost parameter]: u set[int]
-    at return {
+    before return {
         assert forall s set[int] { forall t set[int] { forall u set[int] { s + t + u == s + (t + u) } } }
     }
 }
@@ -45,7 +45,7 @@ func example6() {
 
 func example7() {
     // gobra-note[ghost parameter]: s set[int]
-    at return {
+    before return {
         assert forall s set[int] { s + s == s }
         assert forall s set[int] { s == s + set[int]{} }
         assert forall s set[int] { s == set[int]{} + s }
@@ -53,13 +53,13 @@ func example7() {
 }
 
 func example8(b bool) {
-    at return {
+    before return {
         assert set[bool]{true, false} == set[bool]{true, false} + set[bool]{b}
     }
 }
 
 func example9() (b bool) {
-    at return {
+    before return {
         assert set[bool]{true, false} == set[bool]{true} + set[bool]{b}
     }
 }
@@ -67,7 +67,7 @@ func example9() (b bool) {
 func example10() {
     // gobra-note[ghost parameter]: s set[int]
     // gobra-note[ghost parameter]: t set[int]
-    at return {
+    before return {
         assert forall s set[int] { forall t set[int] { s + t == t + s } }
     }
 }

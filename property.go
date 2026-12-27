@@ -161,7 +161,7 @@ func (v *invocation) testProperties(name string) int {
 		run.leanWorker, run.partial = v.startModel(name)
 		defer run.leanWorker.Close()
 	} else if len(b.d.annotations) > 0 {
-		fmt.Println("Checking at blocks requires --differential.")
+		fmt.Println("Checking loop contracts and asserts requires --differential.")
 	}
 	if !opts.differential && len(b.d.unreachable) > 0 {
 		fmt.Println("Checking unreachable call sites requires --differential.")
@@ -354,7 +354,7 @@ func (t *testRun) report(c property.Case, o observation) {
 		fmt.Println(o.model)
 		if o.loopIssue {
 			for _, a := range t.src.bind(t.name).d.annotations {
-				if a = guard.Ptr(a); a.kind == "loop" {
+				if a = guard.Ptr(a); a.when == "" {
 					fmt.Printf("Loop contract at %s\n", a.pos)
 				}
 			}
