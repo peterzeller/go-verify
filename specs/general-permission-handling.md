@@ -22,7 +22,7 @@ permissions. Each verification still instantiates the general theorems with evid
 
 ## What the conditions cost today
 
-The [saved Collect proof](../examples/allocation/proofs/Collect.lean) is just
+The Lean proof of [Collect](../examples/allocation/buffer.go), which an antt proof has replaced since, was just
 `go_mem_vcs program` followed by `all_goals go_mem_close`, which closes all 23. So this
 work makes checks faster and manual proofs shorter. It is not needed to prove Collect.
 

@@ -6,7 +6,7 @@ This guide applies to the [Lean library](../lean), its tests and the saved proof
 
 ## Start with the theorem
 
-Every saved function proof has the same target. For example, [`parser.cur`](../proofs/parser.cur@functional.lean) and [ranged `Min`](../examples/ranged/proofs/Min.lean) both end with this declaration.
+Every saved Lean proof of a function has the same target. For example, [`parser.cur`](../proofs/parser.cur@functional.lean) and [`MoveTwice`](../examples/values/proofs/MoveTwice.lean) both end with this declaration.
 
 ```lean
 theorem verified : TotalCorrect program := by

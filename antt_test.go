@@ -218,18 +218,12 @@ func TestAnttWithLean(t *testing.T) {
 // Here Lean checks the caller, and antt what it calls.
 func TestAnttBelowLean(t *testing.T) {
 	needsAntt(t)
-	dir := fixture(t, "first")
-	if err := os.Remove(filepath.Join(dir, "proofs", "First.lean")); err != nil {
-		t.Fatal(err)
-	}
-	source, spec := filepath.Join(dir, "example.go"), filepath.Join(dir, "example.goverify")
-	write(source, contents(t, source)+"\nfunc Head(xs []int) int { return First(xs) }\n")
-	write(spec, contents(t, spec)+"\nfunc Head(xs []int) int {\n    requires len(xs) > 0\n    borrows read(xs)\n    ensures result == xs[0]\n}\n")
+	dir := fixture(t, "ownership")
 	projectOutput(t, verified, "generate", dir)
-	log := projectOutput(t, verified, "check", "--verbose", "--func", "Head", dir)
+	log := projectOutput(t, verified, "check", "--verbose", "--func", "Reset", dir)
 	containsAll(t, log, trust, anttTrust)
-	edit(t, filepath.Join(dir, "proofs", "First.antt"), "conditions w", "conditions v")
-	expect(t, unproved, "dependency First", func() { run([]string{"check", "--func", "Head", dir}) })
+	edit(t, filepath.Join(dir, "proofs", "Collect.antt"), "conditions w", "conditions v")
+	expect(t, unproved, "dependency Collect", func() { run([]string{"check", "--func", "Reset", dir}) })
 }
 
 // The proof file decides. The option counts for a function without one.

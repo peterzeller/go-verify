@@ -137,12 +137,11 @@ func TestOwnershipProofs(t *testing.T) {
 		t.Skip("Lean integration")
 	}
 	c := fixtureChecker(t, load(fixture(t, "ownership"), ""))
-	for _, name := range []string{"First", "SetFirst", "Push", "Collect", "Pair", "Reuse", "ReadThenWrite", "Reset"} {
-		c.src.generate(name)
-	}
+	// Reset calls Collect, which antt checks. TestAnttBelowLean checks both.
 	for _, name := range []string{"Push", "Pair", "ReadThenWrite", "Reset"} {
 		t.Run(name, func(t *testing.T) {
-			proves(t, "ownership/"+name, checked(c, name))
+			_, proof := c.src.paths(name)
+			proves(t, "ownership/"+name, func() { c.prove(c.src.translate(name), proof, []byte(contents(t, proof))) })
 		})
 	}
 }

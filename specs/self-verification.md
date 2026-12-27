@@ -78,7 +78,7 @@ Rerunning `./go-verify prove --safety .` and `./go-verify prove --safety ./inter
 
 ## Appending a token
 
-The scanner loop used by [`parseSpec`](../parser.go) calls `appendToken` for each retained token, including EOF. The [contract](../parser.goverify) and [proof](../proofs/appendToken@functional.lean) cover both reuse of spare capacity and growth onto fresh storage. The new length is one greater, every prefix element equals its entry value and the new final token equals the supplied token. In particular, if its text is empty, the result satisfies the final-element condition in `validCursor`.
+The scanner loop used by [`parseSpec`](../parser.go) calls `appendToken` for each retained token, including EOF. The [contract](../parser.goverify) and [proof](../proofs/appendToken@functional.antt) cover both reuse of spare capacity and growth onto fresh storage. The new length is one greater, every prefix element equals its entry value and the new final token equals the supplied token. In particular, if its text is empty, the result satisfies the final-element condition in `validCursor`.
 
 The caller supplies full permission through the slice capacity with `borrows write(tokens[:cap(tokens)])`. If there is no spare slot, the original length must be below 16,777,216. A `lexeme` occupies 64 bytes in the verifier’s 64-bit layout, so the requested new length then fits the [1 GiB allocation bound](../docs/values.md#slice-construction-and-growth). At this checkpoint the borrow and the length bound remained open at the call site. The [scanner proof](#external-contracts-and-the-scanner-loop) below addresses both.
 

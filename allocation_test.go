@@ -89,8 +89,7 @@ func TestAllocationProofs(t *testing.T) {
 	t.Run("grow from nil", func(t *testing.T) {
 		path := fixture(t, "allocation")
 		edit(t, filepath.Join(path, "buffer.go"), "buf := make([]int, 0)", "var buf []int")
-		c := withScript(t, path, "Collect", closeScript)
-		expect(t, verified, "", func() { c.check("Collect") })
+		c.proveSteps(load(path, "").translate("Collect"))
 	})
 }
 
