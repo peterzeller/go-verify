@@ -113,24 +113,6 @@ func TestEverydayWorkers(t *testing.T) {
 	}
 }
 
-// Nearby false contracts and programs stay unproved.
-func TestEverydayMutations(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean mutation tests")
-	}
-	for _, tc := range []struct{ name, file, from, to string }{
-		{"Sparse", "literals.goverify", "seq[int]{9, 0, 0, 1}", "seq[int]{9, 0, 1, 0}"},
-		{"Swap", "maps.goverify", "result[y] == x", "result[y] == y"},
-		{"Either", "calls.go", "positive(a) || positive(b)", "positive(a) && positive(b)"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			dir := fixture(t, "everyday")
-			edit(t, filepath.Join(dir, tc.file), tc.from, tc.to)
-			expect(t, unproved, "", func() { run([]string{"prove", "--func", tc.name, dir}) })
-		})
-	}
-}
-
 // The Lean model and Go agree on new maps, literals and short-circuit calls.
 func TestEverydayDifferential(t *testing.T) {
 	if testing.Short() {

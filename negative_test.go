@@ -65,6 +65,15 @@ func TestFalseClaims(t *testing.T) {
 		{"named result", "func F() (x int, p *int) { return 1, &x }",
 			"func F() (x int, p *int) { ensures write(p) && p != nil ensures x == 1 && *p == 1 }",
 			"*p == 1", "*p == 0", "ensures"},
+		{"equal keys", "func F(x, y int) map[int]int { return map[int]int{x: 1, y: 2} }",
+			"func F(x int, y int) map[int]int { requires x != y ensures write(result) ensures result[x] == 1 }",
+			"x != y", "x >= y", "ensures"},
+		{"array literal", "func F() []int { a := [3]int{1: 5}; return a[1:] }",
+			"func F() []int { ensures write(result) ensures seq(result) == seq[int]{5, 0} }",
+			"{5, 0}", "{0, 5}", "ensures"},
+		{"short-circuit call", "func G(n int) bool { return n > 1 }\nfunc F(n int) bool { return n != 0 && G(n) }",
+			"func G(n int) bool { requires n != 0 }\nfunc F(n int) bool {}",
+			"n != 0", "n != 1", "if1_then.G1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c.proveSteps(load(pointerFixture(t, tc.body, tc.spec), "").translate("F"))
@@ -97,6 +106,10 @@ func TestCounterexamples(t *testing.T) {
 		{"nil map", "func F(m map[string]int) { m[\"a\"] = 1 }", "func F(m map[string]int) { borrows write(m) }", `{"m":null}`, "panic"},
 		{"index", "func F(xs []int, i int) int { return xs[i] }", "func F(xs []int, i int) int { borrows read(xs) }", `{"xs":[1],"i":1}`, "panic"},
 		{"division", "func F(x, y int) int { return x / y }", "func F(x int, y int) int {}", `{"x":1,"y":0}`, "panic"},
+		{"equal keys", "func F(x, y int) map[int]int { return map[int]int{x: 1, y: 2} }",
+			"func F(x int, y int) map[int]int { ensures write(result) ensures result[x] == 1 }", `{"x":3,"y":3}`, "failed"},
+		{"short circuit", "func G(p *int) bool { *p = 1; return true }\nfunc F(b bool, p *int) bool { ok := b && G(p); return ok }",
+			"func G(p *int) bool { requires p != nil borrows write(p) }\nfunc F(b bool, p *int) bool { requires p != nil borrows write(p) ensures *p == 1 }", `{"b":false,"p":7}`, "failed"},
 		{"shift", "func F(x, n int) int { return x << n }", "func F(x int, n int) int {}", `{"x":1,"n":-1}`, "panic"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
