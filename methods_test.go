@@ -121,7 +121,10 @@ func TestMethodProjectProofs(t *testing.T) {
 	}
 	dir := fixture(t, "methods")
 	// Also exercise direct return of a writing method and omitted resource
-	// fields in a struct literal. These callers use fresh proof templates.
+	// fields in a struct literal. These callers and the methods that antt
+	// checks use fresh proof templates.
+	withoutAntt(t, dir, "Cursor.Take")
+	withoutAntt(t, dir, "Cursor.Count")
 	write(filepath.Join(dir, "caller.go"), `package methods
 func Advance(c *Cursor) int { return c.Take() }
 type State struct { Tokens []int; Table map[string]int; Position *Position }
