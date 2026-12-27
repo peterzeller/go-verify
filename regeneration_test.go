@@ -89,6 +89,10 @@ func TestProofCreatedOnlyOnce(t *testing.T) {
 	if err := os.Rename(proof, proof+".saved"); err != nil {
 		t.Fatal(err)
 	}
+	// The example also has an antt proof, which would decide on its own.
+	if err := os.Remove(filepath.Join(path, "proofs", "First.antt")); err != nil {
+		t.Fatal(err)
+	}
 	s.generate("First")
 	if contents(t, proof) != proofTemplate("examples.first.First") {
 		t.Fatal("missing initial proof template")
