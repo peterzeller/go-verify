@@ -53,7 +53,7 @@ func TestAnttProofs(t *testing.T) {
 			}
 		}
 	}
-	if len(files) < 14 {
+	if len(files) < 44 {
 		t.Fatalf("lost antt proofs: %v", files)
 	}
 	for _, file := range files {
@@ -93,6 +93,17 @@ func moduleCopy(t *testing.T) string {
 }
 
 // A proof must not survive a change that makes its claim false.
+// anttFixture also has the lemmas that proofs of several packages use.
+func anttFixture(t *testing.T, name string) string {
+	t.Helper()
+	dir := fixture(t, name)
+	for _, lemma := range []string{"Cursor.antt", "Recursion.antt"} {
+		path := filepath.Join("proofs", "Lemmas", lemma)
+		write(filepath.Join(moduleRoot(dir), path), contents(t, path))
+	}
+	return dir
+}
+
 func TestAnttRejects(t *testing.T) {
 	needsAntt(t)
 	root := moduleCopy(t)
@@ -111,11 +122,41 @@ func TestAnttRejects(t *testing.T) {
 		{"", "parser.eat@functional", "parser.go", "p.cur().text != s", "p.cur().text == s"},
 		{"", "parser.eat@safety", "parser.goverify", "requires s != \"\"\n    ensures p.toks == old(p.toks)\n}", "ensures p.toks == old(p.toks)\n}"},
 		{"", "scanTokens", "scan.go", "if t == token.EOF {\n\t\t\tbreak", "if t != token.EOF {\n\t\t\tbreak"},
+		{"ranged", "Min", "example.go", "if v < m", "if v > m"},
+		{"ownership", "Collect", "ownership.go", "Push(b.Items, x)", "Push(b.Items, x+1)"},
+		{"ownership", "Reuse", "ownership.go", "b.Items[0] = x", "b.Items[0] = y"},
+		{"everyday", "Between", "calls.go", "return i >= 0 && i < len(xs)", "return i >= 0 && i <= len(xs)"},
+		{"everyday", "Search", "calls.go", "found = i > 0 && ", "found = "},
+		{"everyday", "Max", "literals.go", "if x > best", "if x < best"},
+		{"everyday", "Ages", "maps.go", "\"ann\": 41", "\"ann\": 42"},
+		{"everyday", "Registry.Register", "maps.go", "if r.byName == nil", "if r.byName != nil"},
+		{"pointers", "Raise", "example.go", "d.limit = limit\n\treturn d", "d.limit = 0\n\treturn d"},
+		{"methods", "Cursor.Count", "example.goverify", "invariant 0 <= n && n <= done", "invariant 0 <= n && n < done"},
+		{"methods", "Cursor.Take", "example.go", "c.Pos.At++\n\treturn v", "c.Pos.At--\n\treturn v"},
+		{"contents", "Contains", "contents.go", "if xs[i] == x {\n\t\t\treturn true", "if xs[i] != x {\n\t\t\treturn true"},
+		{"contents", "IndexByte", "contents.go", "if s[i] == c {\n\t\t\treturn i\n", "if s[i] == c {\n\t\t\treturn 0\n"},
+		{"contents", "Append", "contents.goverify", "seq(result) == old(seq(xs)) + seq[int]{x}", "seq(result) == seq[int]{x} + old(seq(xs))"},
+		{"contents", "Swap", "contents.go", "xs[i], xs[j] = xs[j], xs[i]", "xs[i], xs[j] = xs[j], xs[j]"},
+		{"flow", "FirstPositive", "flow.go", "if xs[index] <= 0", "if xs[index] < 0"},
+		{"flow", "Find", "flow.goverify", "ensures found implies 0 <= index && index < len(xs)", "ensures found implies 0 < index && index < len(xs)"},
+		{"asserts", "Max", "asserts.goverify", "assert x <= m", "assert x < m"},
+		{"types", "SetCell", "arrays.go", "g.Rows[1][0] = 7", "g.Rows[0][0] = 7"},
+		{"types", "AddItem", "references.goverify", "result.Items[len(m.Items)].Items == item.Items", "result.Items[len(m.Items)].Items == m.Items"},
+		{"types", "Named.Rename", "references.go", "n.Head = id", "n.Head = 0"},
+		{"types", "Find", "references.go", "return kid, ok", "return t, ok || kid == nil"},
+		{"allocation", "Push", "buffer.goverify", "requires write(xs[:cap(xs)]) && len(xs) < 1024", "requires write(xs) && len(xs) < 1024"},
+		{"allocation", "Collect", "buffer.go", "buf = append(buf, x)", "buf = append(buf, x+1)"},
+		{"recursion", "Count", "recursion.go", "if x == v", "if x != v"},
+		{"recursion", "CountBoth", "recursion.go", "return Count(xs, v) + Count(ys, v)", "return Count(xs, v) + Count(xs, v)"},
+		{"recursion", "Triangle", "recursion.go", "total += i + 1", "total += i"},
+		{"", "parser.want@functional", "parser.go", "if !p.eat(s) {\n\t\tfail", "if p.eat(s) {\n\t\tfail"},
+		{"", "parser.want@safety", "parser.go", "if !p.eat(s) {\n\t\tfail", "if p.eat(s) {\n\t\tfail"},
+		{"", "appendToken@functional", "parser.goverify", "ensures result[len(tokens)] == next", "ensures result[0] == next"},
 	} {
 		t.Run(tc.pkg+"/"+tc.name, func(t *testing.T) {
 			dir := root
 			if tc.pkg != "" {
-				dir = fixture(t, tc.pkg)
+				dir = anttFixture(t, tc.pkg)
 			}
 			path := filepath.Join(dir, tc.file)
 			before := contents(t, path)
@@ -172,15 +213,23 @@ func TestAnttWithLean(t *testing.T) {
 	projectOutput(t, verified, "generate", dir)
 	edit(t, filepath.Join(dir, "proofs", "smaller.lean"), "go_mem", "sorry --")
 	expect(t, unproved, "dependency smaller", func() { run([]string{"check", "--func", "Min", dir}) })
+}
 
-	// Here Lean checks the caller.
-	root := moduleCopy(t)
-	projectOutput(t, verified, "generate", "--func", "parser.want", "--all-specs", root)
-	projectOutput(t, verified, "check", "--func", "parser.want", "--all-specs", root)
-	edit(t, filepath.Join(root, "proofs", "parser.pop@functional.antt"), "conditions w", "conditions v")
-	expect(t, unproved, "dependency parser.eat@functional", func() {
-		run([]string{"check", "--func", "parser.want", "--spec", "functional", root})
-	})
+// Here Lean checks the caller, and antt what it calls.
+func TestLeanWithAntt(t *testing.T) {
+	needsAntt(t)
+	dir := fixture(t, "first")
+	if err := os.Remove(filepath.Join(dir, "proofs", "First.lean")); err != nil {
+		t.Fatal(err)
+	}
+	source, spec := filepath.Join(dir, "example.go"), filepath.Join(dir, "example.goverify")
+	write(source, contents(t, source)+"\nfunc Head(xs []int) int { return First(xs) }\n")
+	write(spec, contents(t, spec)+"\nfunc Head(xs []int) int {\n    requires len(xs) > 0\n    borrows read(xs)\n    ensures result == xs[0]\n}\n")
+	projectOutput(t, verified, "generate", dir)
+	log := projectOutput(t, verified, "check", "--verbose", "--func", "Head", dir)
+	containsAll(t, log, trust, anttTrust)
+	edit(t, filepath.Join(dir, "proofs", "First.antt"), "conditions w", "conditions v")
+	expect(t, unproved, "dependency First", func() { run([]string{"check", "--func", "Head", dir}) })
 }
 
 // The proof file decides. The option counts for a function without one.
@@ -224,7 +273,7 @@ func TestAnttBackendChoice(t *testing.T) {
 	expect(t, unproved, "set ANTT_HOME", func() { run([]string{"check", "--func", "First", dir}) })
 	expect(t, invalid, "unknown --backend", func() { run([]string{"check", "--backend", "coq", dir}) })
 	// What the backend can't express is refused, never dropped.
-	edit(t, filepath.Join(dir, "example.go"), "return xs[0]", "return xs[0] * 2")
+	edit(t, filepath.Join(dir, "example.go"), "return xs[0]", "return xs[0] / 2")
 	expect(t, unsupported, "not yet supported by the antt backend", func() { run([]string{"generate", "--func", "First", dir}) })
 	if err := os.Remove(antt); err != nil {
 		t.Fatal(err)

@@ -1,0 +1,120 @@
+-- Recursive definitions of a contract. A call passes an argument with a smaller
+-- measure. Where the measure doesn't decrease, the definition is undefined.
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from goverify.GV.Expr use
+    Expr, bind, both_parts, branch, checked, eval, from_parts, guard, pure, safe
+from goverify.GV.Solve use numbers, take_all
+from goverify.GV.World use count, drop, item_of, items
+use native.Decide as D
+use native.Int as Z
+from std.Bool use Bool, false, true
+from std.List use List, ◌∷◌
+from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub choose : {A : Type 0} {a b : ℕ} → Dec (a < b) → A → (a < b → Expr A) → Expr A
+choose (yes h) zero_ k = k h
+choose (no h) zero_ k = guard ⊥ zero_
+
+unfoldable pub smaller : {A : Type 0} (a b : ℕ) → A → (a < b → Expr A) → Expr A
+smaller a b zero_ k = choose (D.dec_lt a b) zero_ k
+
+-- The guard of a call that does decrease goes away.
+pub smaller_is :
+    {A : Type 0} {a b : ℕ} (zero_ : A) (e : Expr A) → a < b → smaller a b zero_ (λ _. e) ≡ e
+unfolding smaller
+smaller_is {A} {a} {b} zero_ e h = go (D.dec_lt a b)
+  where
+    go : (d : Dec (a < b)) → choose d zero_ (λ _. e) ≡ e
+    go (yes _) = refl
+    go (no more) = absurd (more h)
+
+mod _ {A : Type 0} {C : Type 1} (measure : A → ℕ)
+    (step : (x : A) → ((y : A) → measure y < measure x → C) → C) where
+  -- `n` bounds the measure, which makes the recursion structural.
+  below : (n : ℕ) (x : A) → measure x < n → C
+  below zero x h = absurd (omega h)
+  below (suc n) x h = step x λ y k. below n y (omega (k, h))
+
+  pub recursive : A → C
+  recursive x = below (suc (measure x)) x omega
+
+  -- The bound doesn't matter.
+  below_same : (n m : ℕ) (x : A) (h : measure x < n) (k : measure x < m) → below n x h ≡ below m x k
+  unfolding below
+  below_same zero m x h k = absurd (omega h)
+  below_same (suc n) zero x h k = absurd (omega k)
+  below_same (suc n) (suc m) x h k = ap (step x) (fun_ext λ y. fun_ext λ l. below_same n m y _ _)
+
+  pub recursive_is : (x : A) → recursive x ≡ step x λ y _. recursive y
+  unfolding recursive below
+  recursive_is x =
+      ap (step x) (fun_ext λ y. fun_ext λ l. below_same (measure x) (suc (measure y)) y _ _)
+
+-- ── What an expression gives, step by step
+
+-- `e` is defined and has the value `v`.
+pub record Gives {A : Type 0} (e : Expr A) (v : A) : Type 0 where
+  pub defined : safe e
+  pub value : eval e ≡ v
+
+pub gives : {A : Type 0} (v : A) → Gives (pure v) v
+gives v = record { defined = tt; value = refl }
+
+pub gives_as : {A : Type 0} {x v : A} → x ≡ v → Gives (pure x) v
+gives_as e = record { defined = tt; value = e }
+
+pub if_defined : {A ok : Type 0} {x v : A} → ok → x ≡ v → Gives (guard ok x) v
+if_defined h e = record { defined = h; value = e }
+
+pub first_then : {A B : Type 0} {e : Expr A} {v : A} {k : A → Expr B} {u : B}
+    → Gives e v
+    → Gives (k v) u
+    → Gives (bind e k) u
+first_then {e = e} {k = k} {u = u} a b =
+    let c : Gives (k (eval e)) u = subst (λ x. Gives (k x) u) (sym a.value) b in
+    record { defined = (a.defined, c.defined); value = c.value }
+
+pub if_true :
+    {A : Type 0} {b : Bool} {l r : Expr A} {v : A} → b ≡ true → Gives l v → Gives (branch b l r) v
+if_true {l = l} {r = r} {v = v} e a =
+    subst (λ b. Gives (branch b l r) v) (sym e)
+      record { defined = (λ _. a.defined, λ e. absurd cc); value = a.value }
+
+pub if_false :
+    {A : Type 0} {b : Bool} {l r : Expr A} {v : A} → b ≡ false → Gives r v → Gives (branch b l r) v
+if_false {l = l} {r = r} {v = v} e a =
+    subst (λ b. Gives (branch b l r) v) (sym e)
+      record { defined = (λ e. absurd cc, λ _. a.defined); value = a.value }
+
+-- Both cases, where the value depends on the test
+pub if_either : {A : Type 0} {l r : Expr A} (v : Bool → A) (b : Bool)
+    → Gives l (v true)
+    → Gives r (v false)
+    → Gives (branch b l r) (v b)
+if_either v true a b = if_true refl a
+if_either v false a b = if_false refl b
+
+-- A recursive call with a smaller argument
+pub smaller_gives : {A : Type 0} {a b : ℕ} {z : A} {e : Expr A} {v : A}
+    → a < b
+    → Gives e v
+    → Gives (smaller a b z λ _. e) v
+smaller_gives {z = z} {e = e} {v = v} h a = subst (λ e. Gives e v) (sym (smaller_is z e h)) a
+
+-- `s[1:]` for a sequence that is not empty
+pub rest_of : {A : Type 0} (x : A) (xs : List A)
+    → Gives (items (x ∷ xs) (Z.of_nat 1) (Z.of_nat (suc (count xs)))) xs
+unfolding drop
+rest_of x xs =
+    if_defined (grind numbers) (rw (Z.up-of_nat 1, Z.up-of_nat (suc (count xs))) (take_all xs))
+
+-- `s[0]` for the same sequence
+pub first_of : {A : Type 0} (z x : A) (xs : List A) → Gives (item_of z (x ∷ xs) (Z.of_nat 0)) x
+first_of z x xs = if_defined (grind numbers) (rw (Z.up-of_nat 0) refl)
+
+-- A contract compares `x` with an expression of the value `v`.
+pub equals : {A : Type 0} {e : Expr A} {v x : A} → Gives e v → x ≡ v → checked e (x ≡ eval e)
+equals {e = e} a h = from_parts e a.defined (h ∙ sym a.value)
+
+pub equals_back : {A : Type 0} {e : Expr A} {v x : A} → Gives e v → checked e (x ≡ eval e) → x ≡ v
+equals_back {e = e} a h = (both_parts e h).1 ∙ a.value

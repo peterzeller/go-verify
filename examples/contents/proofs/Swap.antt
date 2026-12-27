@@ -1,0 +1,65 @@
+from Prim.Native.Nat use ℕ, ◌<◌
+from goverify.GV.Facts use dec_nat, full_pos, in_region
+from goverify.GV.Proof use after_store, unchanged
+from goverify.GV.Solve use at_hold, at_other, at_same, multiset_swapped, tabulate_same, words, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use
+    Bits, Full, World, at_index, elem, enc, eq_bits, hold, mem_bits, to_int, write
+use goverify.Generated.examples_contents_Swap as G
+from native.Int use up
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Logic use ◌≢◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start meets = ((tt, λ _. (tt, λ _. (tt, λ _. tt))),
+    λ (i≥0, (i<len, (j≥0, j<len))).
+      let xs = args.xs in
+      let i : ℕ = up (to_int args.i) in
+      let j : ℕ = up (to_int args.j) in
+      let i<n : i < xs.size = grind only (words, i≥0, i<len) in
+      let j<n : j < xs.size = grind only (words, j≥0, j<len) in
+      let owned : (k : ℕ) → k < xs.size → Full w (elem xs k) =
+        λ k k<n. start.writes (elem xs k) (rw (in_region xs k k<n) refl) in
+      let old : ℕ → Bits 64 = at_index mem_bits w xs in
+      let first : World = write w (elem xs i) (enc mem_bits (old j)) in
+      let last : World = write first (elem xs j) (enc mem_bits (old i)) in
+      (j≥0, j<n, full_pos (owned j j<n))
+      & (i≥0, i<n, full_pos (owned i i<n))
+      & (i≥0, i<n)
+      & record {
+        owned = owned i i<n;
+        then = (j≥0, j<n) & record {
+          owned = owned j j<n;
+          then = record {
+            owned = λ _ _. after_store (after_store (unchanged start));
+            ensures = λ back can.
+                let new : ℕ → Bits 64 = at_index mem_bits (hold last back) xs in
+                let ok : (k : ℕ) → k < xs.size → 𝟘 <ᵠ back (elem xs k) =
+                  λ k k<n. can _ (rw (in_region xs k k<n) refl) in
+                let others : (k : ℕ) → k < xs.size → k ≢ i → k ≢ j → new k ≡ old k = λ k _ h h'.
+                  at_hold mem_bits last back xs k
+                  ∙ at_other mem_bits first xs j k _ h'
+                  ∙ at_other mem_bits w xs i k _ h in
+                let at_j : new j ≡ old i =
+                  at_hold mem_bits last back xs j ∙ at_same mem_bits first xs j (old i) in
+                let at_i : new i ≡ old j = if_same new old (dec_nat i j) at_j λ i≢j.
+                  at_hold mem_bits last back xs i
+                  ∙ at_other mem_bits first xs j i _ i≢j
+                  ∙ at_same mem_bits w xs i (old j) in
+                ((i≥0, i<n, ok i i<n) & (j≥0, j<n, full_pos (owned j j<n)) & at_i)
+                & ((j≥0, j<n, ok j j<n) & (i≥0, i<n, full_pos (owned i i<n)) & at_j)
+                & ok
+                & (λ k k<n. full_pos (owned k k<n))
+                & multiset_swapped eq_bits xs.size i j old new i<n j<n at_i at_j others;
+          };
+        };
+      })
+  where
+    if_same : {i j : ℕ} (new old : ℕ → Bits 64)
+        → Dec (i ≡ j)
+        → new j ≡ old i
+        → (i ≢ j → new i ≡ old j)
+        → new i ≡ old j
+    if_same new old (yes e) at_j other = ap new e ∙ at_j ∙ ap old e
+    if_same new old (no h) at_j other = other h

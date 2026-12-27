@@ -104,6 +104,20 @@ from (suc n) _ = skip
 abbrev pub set : {σ R τ : Type 0} → (World → σ → Expr τ) → (σ → τ → σ) → Cmd σ R
 set e f = assign λ w s. E.lift1 (f s) (e w s)
 
+-- `append(s, x)` binds the longer slice. Proofs use `GV.Append`, which covers
+-- both cases with one condition.
+unfoldable pub append :
+    {σ R A : Type 0} → W.Mem A → ℕ → ℕ → A → W.Slice A → A → (W.Slice A → Cmd σ R) → Cmd σ R
+append {A = A} m layout limit z s x k =
+    bind (λ w _. W.append_check w limit s)
+      λ _.
+        branch (λ _ _. E.pure (N.ltb s.size s.capacity))
+          (seq (store (λ _ _. E.pure (W.elem s s.size)) λ _ _. E.pure (m.enc x)) (k (W.longer s)))
+          (bind (λ w _. E.pure (W.grown w layout s))
+            λ c.
+              alloc (λ w _. W.copied m w s x z)
+                λ id. bind (λ _ _. W.made A id W.word_limit (suc s.size) c) k)
+
 -- `for i := range xs`: a hidden counter goes from zero to the length that the
 -- slice had before the loop.
 abbrev pub range : {σ R : Type 0}

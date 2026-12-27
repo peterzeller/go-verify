@@ -80,18 +80,17 @@ func TestAllocationProofs(t *testing.T) {
 	}
 	c := fixtureChecker(t, load(fixture(t, "allocation"), ""))
 	testAliasProofs(t, c)
-	for _, name := range []string{"Zeros", "Pair", "Singleton", "Push", "Collect"} {
+	for _, name := range []string{"Zeros", "Pair", "Singleton"} {
 		t.Run(name, func(t *testing.T) {
 			_, proof := c.src.paths(name)
 			proves(t, "allocation/"+name, func() { c.prove(c.src.translate(name), proof, []byte(contents(t, proof))) })
 		})
 	}
-	t.Run("grow from nil without changing the proof", func(t *testing.T) {
+	t.Run("grow from nil", func(t *testing.T) {
 		path := fixture(t, "allocation")
 		edit(t, filepath.Join(path, "buffer.go"), "buf := make([]int, 0)", "var buf []int")
-		src := load(path, "")
-		_, proof := src.paths("Collect")
-		proves(t, "allocation/Collect", func() { c.prove(src.translate("Collect"), proof, []byte(contents(t, proof))) })
+		c := withScript(t, path, "Collect", closeScript)
+		expect(t, verified, "", func() { c.check("Collect") })
 	})
 }
 

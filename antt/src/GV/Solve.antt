@@ -1,20 +1,23 @@
 -- The solvers: lists of lemmas that the tactics of antt use for words, for the
 -- heap and for permissions.
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from goverify.GV.Facts use dec_enc, eqb_nat, full_pos, natural, same_refl, to_int_len, to_int_word
+from goverify.GV.Facts use
+    dec_enc, dec_nat, eqb_nat, full_pos, natural, same_refl, to_int_len, to_int_word
 from goverify.GV.World use
-    Bits, Loc, Mem, Shares, Slice, Val, Word, World, add, alloc, at_index, capacity, count, elem, hold,
-    larger, len, listed, lit, new_slice, nth, prefix, same, sub, tabulate, to_int, word, word_limit,
-    write
+    Arr, Bits, Eq, Loc, Mem, Ref, Shares, Slice, Str, Val, Word, World, add, alloc, at, at_index,
+    bits, bits_val, capacity, count, elem, fill, hold, item, joined, larger, len, listed, lit, mul,
+    multiset, new_slice, nth, occurrences, prefix, replace, same, sub, tabulate, take, text_len,
+    to_int, word, word_limit, write
 use native.Bool as N
 use native.Decide as D
 use native.Int as Z
 from native.Int use up, ℤ
+from native.Nat use mod-eq_of_lt
 from native.Rat use 𝟙 as 𝟙ᵠ
 from std.Bool use Bool, cond, false, true
-from std.List use List
+from std.List use List, [], ◌∷◌
 from std.Logic use ◌≢◌
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, fun_ext, refl, sym, ◌∙◌, ◌≡◌
 
 -- ── Words: `omega words`
 
@@ -44,6 +47,9 @@ Is z n = (up z ≡ n) × (Z.down z ≡ 0)
 
 pub is_nat : {z : ℤ} (n : ℕ) → z ≡ Z.of_nat n → Is z n
 is_nat n e = rw e (Z.up-of_nat n, Z.down-of_nat n)
+
+pub to_int_is : {z : ℤ} {n : ℕ} → Is z n → z ≡ Z.of_nat n
+to_int_is h = omega (numbers, h)
 
 pub add_is : (x y : Word)
     → Z.down (to_int x) ≡ 0
@@ -86,6 +92,24 @@ pub word_is : {A : Type 0} (s : Slice A) (n : ℕ) → n ≤ s.size → Is (to_i
 word_is s n h =
     let small : n < word_limit = omega (h, s.fits, s.small) in is_nat n (to_int_word n small)
 
+-- The variable of a `for` loop that is not negative, and one more than it
+pub int_is : (x : Word) → Z.◌≤◌ Z.𝟘 (to_int x) → Is (to_int x) (up (to_int x))
+int_is x h = (refl, omega (numbers, h))
+
+pub word_up : (x : Word) → Z.◌≤◌ Z.𝟘 (to_int x) → word (up (to_int x)) ≡ x
+word_up x h = ap word (ap up (natural x h).1 ∙ Z.up-of_nat x.val) ∙ bits_val x
+
+pub next_is :
+    (x : Word) (n : ℕ) → Is (to_int x) n → suc n < word_limit → Is (to_int (add x (lit 1))) (suc n)
+next_is x n at_n small =
+    let one : Is (to_int (lit 1)) 1 = lit_is 1 omega in
+    omega (at_n, one, add_is x (lit 1) at_n.1 one.1 (omega (at_n, one, small)))
+
+-- `x + x` is `2 * x`.
+pub double : (x : Word) → add x x ≡ mul (lit 2) x
+unfolding add mul lit
+double x = ap (bits 64) (omega (refl {a = x.val}))
+
 pub len_is : {A : Type 0} (s : Slice A) → Is (to_int (len s)) s.size
 len_is s = is_nat s.size (to_int_len s)
 
@@ -118,6 +142,20 @@ one_longer s t e small =
       rw e (add_is (len s) (lit 1) (len_is s).1 one.1 (omega (len_is s, one, small))) in
     omega (len_is t, len_is s, one, sum)
 
+-- The same the other way around: a slice that is one longer
+pub longer_len :
+    {A B : Type 0} (s : Slice A) (t : Slice B) → t.size ≡ suc s.size → len t ≡ add (len s) (lit 1)
+unfolding len add lit
+longer_len s t e =
+    let small : s.size < word_limit = omega (s.fits, s.small) in
+    let a : s.size % 18446744073709551616 ≡ s.size = mod-eq_of_lt (omega small) in
+    rw (e, a) (ap word omega)
+
+pub same_capacity :
+    {A B : Type 0} (s : Slice A) (t : Slice B) → t.capacity ≡ s.capacity → capacity t ≡ capacity s
+unfolding capacity
+same_capacity s t e = ap word e
+
 -- `max(x, y)` is at least both.
 abbrev pub Tops : {n : ℕ} (x y m : Bits n) → Type 0
 Tops x y m =
@@ -143,6 +181,14 @@ larger_second x y h = rw ((Z.ltb-eq-true_iff _ _).1 h) refl
 -- The bounds of a slice
 pub sizes : {A : Type 0} (s : Slice A) → (s.size ≤ s.capacity) × (s.capacity < word_limit)
 sizes s = (s.fits, s.small)
+
+-- The index of the last element
+pub last_is :
+    {A : Type 0} (s : Slice A) (n : ℕ) → s.size ≡ suc n → Is (to_int (sub (len s) (lit 1))) n
+last_is s n size =
+    let one : Is (to_int (lit 1)) 1 = lit_is 1 omega in
+    let length = len_is s in
+    let less = sub_is (len s) (lit 1) length.1 one.1 in omega (numbers, one, length, less, size)
 
 pub nil_empty : {A : Type 0} (s : Slice A) → s.nil ≡ true → s.size ≡ 0
 nil_empty s h = omega (s.fits, s.empty h)
@@ -192,6 +238,26 @@ pub at_kept : {A : Type 0} (m : Mem A) {w now : World} (s : Slice A) (i : ℕ)
 unfolding at_index
 at_kept m s i e = ap m.dec e
 
+-- The field of an object, after a store to it and to another one
+abbrev pub field : {A B : Type 0} → Mem B → World → Ref A → ℕ → B
+field m w p i = m.dec (w.heap (at p i))
+
+pub field_same : {A B : Type 0} (m : Mem B) (w : World) (p : Ref A) (i : ℕ) (x : B)
+    → field m (write w (at p i) (m.enc x)) p i ≡ x
+field_same m w p i x = rw (same_refl (at p i)) (dec_enc m x)
+
+pub field_other : {A B : Type 0} (m : Mem B) (w : World) (p : Ref A) (i j : ℕ) (v : Val)
+    → N.eqb j i ≡ false
+    → field m (write w (at p i) v) p j ≡ field m w p j
+field_other m w p i j v h = rw (eqb_nat p.id, h) refl
+
+-- A write to another object changes no field.
+pub field_elsewhere :
+    {A B C : Type 0} (m : Mem B) (w : World) (p : Ref A) (i : ℕ) (v : Val) (q : Ref C) (j : ℕ)
+    → N.eqb q.id p.id ≡ false
+    → field m (write w (at p i) v) q j ≡ field m w q j
+field_elsewhere m w p i v q j h = rw h refl
+
 -- A new object holds what it was made with, and the older ones are untouched.
 pub at_listed : {A : Type 0} (m : Mem A) (w : World) (z : A) (xs : List A) (n c i : ℕ)
     → at_index m (alloc w (listed m z xs)) (new_slice A w.next n c) i ≡ nth z xs i
@@ -230,14 +296,138 @@ nth_tabulate z zero f i h = absurd (omega h)
 nth_tabulate z (suc n) f zero h = refl
 nth_tabulate z (suc n) f (suc i) h = nth_tabulate z n (λ i. f (suc i)) i (omega h)
 
+pub count_take : {A : Type 0} (n : ℕ) (xs : List A) → n ≤ count xs → count (take n xs) ≡ n
+count_take zero xs h = refl
+count_take (suc n) [] h = absurd (omega h)
+count_take (suc n) (x ∷ xs) h = ap suc (count_take n xs (omega h))
+
+pub nth_take :
+    {A : Type 0} (z : A) (n : ℕ) (xs : List A) (i : ℕ) → i < n → nth z (take n xs) i ≡ nth z xs i
+nth_take z zero xs i h = absurd (omega h)
+nth_take z (suc n) [] i h = refl
+nth_take z (suc n) (x ∷ xs) zero h = refl
+nth_take z (suc n) (x ∷ xs) (suc i) h = nth_take z n xs i (omega h)
+
+pub text_len_is : (s : Str) → count s < word_limit → Is (to_int (text_len s)) (count s)
+unfolding text_len
+text_len_is s h = is_nat (count s) (to_int_word (count s) h)
+
+-- `append` as a sequence
+pub tabulate_last :
+    {A : Type 0} (n : ℕ) (f : ℕ → A) → tabulate (suc n) f ≡ joined (tabulate n f) [ f n ]
+tabulate_last zero f = refl
+tabulate_last (suc n) f = ap (λ xs. f 0 ∷ xs) (tabulate_last n λ i. f (suc i))
+
+pub tabulate_same :
+    {A : Type 0} (n : ℕ) (f g : ℕ → A) → ((i : ℕ) → i < n → f i ≡ g i) → tabulate n f ≡ tabulate n g
+tabulate_same zero f g h = refl
+tabulate_same (suc n) f g h = rw (h 0 omega) (
+    ap (λ xs. g 0 ∷ xs)
+      (tabulate_same n (λ i. f (suc i)) (λ i. g (suc i)) λ i k. h (suc i) (omega k)))
+
+pub take_tabulate :
+    {A : Type 0} (n m : ℕ) (f : ℕ → A) → n ≤ m → take n (tabulate m f) ≡ tabulate n f
+unfolding take
+take_tabulate zero m f h = refl
+take_tabulate (suc n) zero f h = absurd (omega h)
+take_tabulate (suc n) (suc m) f h =
+    ap (λ xs. f 0 ∷ xs) (take_tabulate n m (λ i. f (suc i)) (omega h))
+
+pub take_all : {A : Type 0} (xs : List A) → take (count xs) xs ≡ xs
+unfolding take
+take_all [] = refl
+take_all (x ∷ xs) = ap (λ ys. x ∷ ys) (take_all xs)
+
+-- A sequence that differs only at `i` differs in what is there.
+occurrences_changed : {A : Type 0} (a : Eq A) (x : A) (n i : ℕ) (f g : ℕ → A)
+    → i < n
+    → ((j : ℕ) → j < n → j ≢ i → f j ≡ g j)
+    → occurrences a x (tabulate n f) + cond (a.same x (g i)) 1 0
+      ≡ occurrences a x (tabulate n g) + cond (a.same x (f i)) 1 0
+unfolding occurrences
+occurrences_changed a x zero i f g i<n h = absurd (omega i<n)
+occurrences_changed a x (suc n) zero f g i<n h =
+    rw
+      (tabulate_same n (λ j. f (suc j)) (λ j. g (suc j))
+        λ j k. h (suc j) (omega k) λ e. absurd (omega e))
+      omega
+occurrences_changed a x (suc n) (suc i) f g i<n h =
+    let rest =
+      occurrences_changed a x n i (λ j. f (suc j)) (λ j. g (suc j)) (omega i<n)
+        λ j k d. h (suc j) (omega k) λ e. d (omega e) in
+    rw (h 0 omega λ e. absurd (omega e)) (omega rest)
+
+-- Swapping two elements keeps the multiset.
+pub multiset_swapped : {A : Type 0} (a : Eq A) (n i j : ℕ) (f g : ℕ → A)
+    → i < n
+    → j < n
+    → g i ≡ f j
+    → g j ≡ f i
+    → ((k : ℕ) → k < n → k ≢ i → k ≢ j → g k ≡ f k)
+    → multiset a (tabulate n g) ≡ multiset a (tabulate n f)
+multiset_swapped {A} a n i j f g i<n j<n gi gj others = fun_ext λ x. at_ x
+  where
+    -- `f` with `f j` at `i` as well
+    between : ℕ → A
+    between k = cond (N.eqb k i) (f j) (f k)
+
+    between_i : between i ≡ f j
+    between_i = rw (eqb_nat i) refl
+
+    between_other : (k : ℕ) → k ≢ i → between k ≡ f k
+    between_other k h = let e : N.eqb k i ≡ false = (N.eqb-eq-false_iff k i).1 h in rw e refl
+
+    between_j : between j ≡ f j
+    between_j = go (dec_nat j i)
+      where
+        go : Dec (j ≡ i) → between j ≡ f j
+        go (yes e) = ap between e ∙ between_i
+        go (no h) = between_other j h
+
+    same_g : (k : ℕ) → k < n → k ≢ j → between k ≡ g k
+    same_g k k<n h = go (dec_nat k i)
+      where
+        go : Dec (k ≡ i) → between k ≡ g k
+        go (yes e) = ap between e ∙ between_i ∙ sym gi ∙ ap g (sym e)
+        go (no d) = between_other k d ∙ sym (others k k<n d h)
+
+    at_ : (x : A) → multiset a (tabulate n g) x ≡ multiset a (tabulate n f) x
+    at_ x =
+        let first = occurrences_changed a x n i f between i<n λ k _ h. sym (between_other k h) in
+        let second = occurrences_changed a x n j between g j<n same_g in
+        omega (rw between_i at first, rw (between_j, gj) at second)
+
+-- ── Arrays
+
+pub item_fill : {A : Type 0} (n : ℕ) (z : A) (i : ℕ) → item n z (fill n z) i ≡ z
+unfolding item fill
+item_fill zero z i = refl
+item_fill (suc n) z zero = refl
+item_fill (suc n) z (suc i) = item_fill n z i
+
+pub item_same : {A : Type 0} (n : ℕ) (z : A) (a : Arr n A) (i : ℕ) (x : A)
+    → i < n
+    → item n z (replace n a i x) i ≡ x
+unfolding Arr item replace
+item_same zero z a i x h = absurd (omega h)
+item_same (suc n) z a zero x h = refl
+item_same (suc n) z a (suc i) x h = item_same n z a.1 i x (omega h)
+
+pub item_other : {A : Type 0} (n : ℕ) (z : A) (a : Arr n A) (i j : ℕ) (x : A)
+    → j ≢ i
+    → item n z (replace n a i x) j ≡ item n z a j
+unfolding Arr item replace
+item_other zero z a i j x h = refl
+item_other (suc n) z a zero zero x h = absurd (h refl)
+item_other (suc n) z a zero (suc j) x h = refl
+item_other (suc n) z a (suc i) zero x h = refl
+item_other (suc n) z a (suc i) (suc j) x h = item_other n z a.1 i j x λ e. h (ap suc e)
+
 -- ── Loops over positions
 
 -- What holds below `n` and at `n` holds below `n + 1`.
-pub below_next : (P : ℕ → Type 0) (n : ℕ)
-    → ((j : ℕ) → j < n → P j)
-    → P n
-    → (j : ℕ) → j < suc n
-    → P j
+pub below_next :
+    (P : ℕ → Type 0) (n : ℕ) → ((j : ℕ) → j < n → P j) → P n → (j : ℕ) → j < suc n → P j
 below_next P n below here j h = go (D.dec_lt j n)
   where
     go : Dec (j < n) → P j
@@ -246,8 +436,8 @@ below_next P n below here j h = go (D.dec_lt j n)
 
 -- ── All of them: `grind auto` closes most conditions, given the invariant
 
-pub ruleset auto =
-    (words, heap, full_pos, larger_first, larger_second, count_tabulate, nth_tabulate)
+pub ruleset auto = (words, heap, full_pos, larger_first, larger_second, count_tabulate,
+    nth_tabulate, item_same, item_fill)
 
 -- `p & q` proves the parts of a conjunction in the order of the contract.
 infixr 2 ◌&◌

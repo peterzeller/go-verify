@@ -10,8 +10,8 @@ from goverify.GV.Solve use own_new, own_older
 from goverify.GV.Sound use Exit, Start, scope
 from goverify.GV.Vc use Frame
 from goverify.GV.World use
-    Bits, Full, Loc, Ref, Shares, Val, Valid, World, alloc, at, cells, enc, mem_bits, new, part_region, Slice,
-    ref_region, to_int, word, write
+    Bits, Full, Loc, Ref, Shares, Slice, Val, Valid, World, alloc, at, cells, enc, mem_bits, new,
+    part_region, ref_region, to_int, word, write
 use native.Bool as N
 use native.Decide as D
 use native.Int as Z
@@ -111,6 +111,10 @@ nothing_lent = record {
   full = λ l e. absurd cc;
   part = λ l e. absurd cc;
 }
+
+-- Nor does an assert without permissions.
+pub nothing_asked : {w : World} → Lent none w
+nothing_asked = record { apart = tt; full = λ l e. absurd cc; part = λ l e. absurd cc }
 
 -- A callee that only reads a part of what the caller holds for reading
 pub lend_reading : {a : _} {r : Loc → Bool} {q : Shares} {w : World}
@@ -268,7 +272,8 @@ pub still_there : {r mine : Loc → Bool} {q : Shares} {w now : World} {written 
     → now.heap l ≡ w.heap l
 still_there {r} {mine} {q} {w} part valid h only frame l e =
     let any_ : r l || false ≡ true = rw e refl in
-    let apart : mine l ≡ false = apart_from {k = reading r} {mine = mine} {q = q} {w = w} h l any_ in
+    let apart : mine l ≡ false =
+      apart_from {k = reading r} {mine = mine} {q = q} {w = w} h l any_ in
     same_value {w = w} valid frame l (S.lt_le (part l).0 (h.part l any_)) (only l apart)
 
 -- The function keeps a part of what it owns.
@@ -277,7 +282,8 @@ pub give_part : {k : Access} {all mine : Loc → Bool} {q : Shares} {w : World}
     → ((l : Loc) → mine l ≡ true → all l ≡ true)
     → Held (both k (writing mine)) q w
 give_part {k} {all} {mine} h within = record {
-  apart = (h.apart.0, tt, λ l. apart (k.reads l) (k.writes l) (all l) (mine l) (within l) (h.apart.2 l));
+  apart = (h.apart.0, tt,
+      λ l. apart (k.reads l) (k.writes l) (all l) (mine l) (within l) (h.apart.2 l));
   full = λ l e. h.full l (wider (k.writes l) (all l) (mine l) (within l) e);
   part = h.part;
 }
@@ -307,13 +313,14 @@ pub own_fresh : {k : Access} {mine : Loc → Bool} {q : Shares} {w : World}
     → Part q
     → Valid w
     → Held (both k none) q w
-    → (init : ℕ → Val)
-    → ((l : Loc) → mine l ≡ true → l.0 ≡ w.next)
+    → (init : ℕ → Val) → ((l : Loc) → mine l ≡ true → l.0 ≡ w.next)
     → Held (both k (writing mine)) q (alloc w init)
 own_fresh {k} {mine} {q} {w} part valid h init new_ = record {
   apart = (h.apart.0, tt, λ l. go (k.reads l) (k.writes l) (mine l) (apart l));
   full = λ l e. full l (mine l) refl e;
-  part = λ l e. subst (λ o. q l ≤ᵠ o) (sym (own_older w init l (old l (kept_read (k.reads l) (k.writes l) e)))) (h.part l e);
+  part = λ l e.
+      subst (λ o. q l ≤ᵠ o)
+        (sym (own_older w init l (old l (kept_read (k.reads l) (k.writes l) e)))) (h.part l e);
 }
   where
     kept_read : (r v : Bool) → r || false ≡ true → r || v ≡ true
@@ -329,7 +336,8 @@ own_fresh {k} {mine} {q} {w} part valid h init new_ = record {
 
         positive : (l : Loc) (v : Bool) → k.writes l ≡ v → any k l ≡ true → 𝟘 <ᵠ w.own l
         positive l true v e = rw (h.full l (rw v refl)) S.zero_one
-        positive l false v e = S.lt_le (part l).0 (h.part l (let r : k.reads l ≡ true = grind_qf in rw r refl))
+        positive l false v e =
+            S.lt_le (part l).0 (h.part l let r : k.reads l ≡ true = grind_qf in rw r refl)
 
     apart : (l : Loc) → mine l ≡ true → any k l ≡ false
     apart l m = go (any k l) refl
@@ -351,7 +359,6 @@ own_fresh {k} {mine} {q} {w} part valid h init new_ = record {
         own_older w init l (old l (rw v (or_true (k.reads l)))) ∙ h.full l (rw v refl)
 
 -- Every element of a new slice lies in the new object.
-pub region_object : {A : Type 0} (s : Slice A) (n : ℕ) (l : Loc)
-    → part_region s n l ≡ true
-    → l.0 ≡ s.id
+pub region_object :
+    {A : Type 0} (s : Slice A) (n : ℕ) (l : Loc) → part_region s n l ≡ true → l.0 ≡ s.id
 region_object s n l e = grind only e

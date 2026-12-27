@@ -15,10 +15,10 @@ import (
 
 // imports lists the names that a generated module may use.
 var imports = []struct{ module, names string }{
-	{"goverify.GV.Access", "A"}, {"goverify.GV.Cmd", "C"}, {"goverify.GV.Expr", "E"}, {"goverify.GV.Sound", "S"}, {"goverify.GV.Vc", "V"}, {"goverify.GV.World", "W"},
+	{"goverify.GV.Access", "A"}, {"goverify.GV.Cmd", "C"}, {"goverify.GV.Expr", "E"}, {"goverify.GV.Recursion", "R"}, {"goverify.GV.Sound", "S"}, {"goverify.GV.Vc", "V"}, {"goverify.GV.World", "W"},
 	{"native.Int", "Z"},
-	{"goverify.GV.World", "Shares"}, {"Prim.Native.Nat", "suc ℕ ◌<◌"}, {"native.Int", "ℤ"}, {"std.Bool", "Bool false not true"},
-	{"std.List", "List [] ◌∷◌"}, {"std.Logic", "◌≢◌"}, {"std.Path", "◌≡◌"},
+	{"goverify.GV.World", "Shares"}, {"Prim.Native.Nat", "suc ℕ ◌<◌ ◌≤◌"}, {"native.Int", "ℤ"}, {"std.Bool", "Bool false not true"},
+	{"std.List", "List [] ◌∷◌"}, {"std.Logic", "◌≢◌"}, {"std.Path", "ap ◌≡◌"},
 }
 
 // header imports what the text uses.
@@ -46,7 +46,7 @@ func header(text string) string {
 			out += "from " + x.module + " use " + strings.Join(names, ", ") + "\n"
 		}
 	}
-	return out + "\n"
+	return out
 }
 
 // Words of antt that a Go identifier can spell.
@@ -168,8 +168,9 @@ func contract(b *strings.Builder, defs *definitions, p *ir.Contract, name, args 
 		"_takes; gives = "+name+"_gives; pre = "+name+"_pre; post = "+name+"_post }"))
 }
 
-// Module prints a program over the heap model of antt/src/GV.
-func Module(p *ir.Program) string {
+// Module prints a program over the heap model of antt/src/GV. It also returns
+// the files whose Definitions the program uses.
+func Module(p *ir.Program) (string, []*ir.DefinitionFile) {
 	p = guard.Ptr(p)
 	if p.Recursion != nil || len(p.Sentinels) > 0 {
 		unsupported("recursion and error sentinels")
@@ -218,7 +219,7 @@ func Module(p *ir.Program) string {
 	define(&b, "deps", "W.World → Args → C.Calls → Type 0", atom("λ entry args o. "+strings.Join(deps, " × ")))
 	define(&b, "program", "C.Program Args "+result, atom("record {\n    spec = spec; Vars = Vars; vars = vars; body = body; deps = deps }"))
 	text := strings.TrimSuffix(b.String(), "\n")
-	return header(text) + text
+	return header(text) + defs.uses() + text, defs.used
 }
 
 type commands struct {
@@ -455,7 +456,7 @@ func (m commands) command(c ir.Cmd) term {
 			unsupported("a range over %s", x.X.Type)
 		}
 		start := m.set(x.Counter, pure(atom("0")))
-		m.scope = append(slices.Clip(m.scope), field{local(x.ID), app("W.Slice", m.defs.dataType(s.Elem()))})
+		m.scope = append(slices.Clip(m.scope), field{local(x.ID), app("W.Slice", m.defs.elementType(s.Elem()))})
 		loop := m.loop(x, func(m, body commands, name string) term {
 			counter := fieldName(guard.At(m.vars, int(x.Counter)).Name)
 			return app("C.range", m.change(x), app("W.Slice.size", atom(local(x.ID))), atom("(λ s. s."+counter+")"),
@@ -467,6 +468,10 @@ func (m commands) command(c ir.Cmd) term {
 		return app("C.bind", m.at(x.X), lambda(local(x.ID), app("C.seq", start, loop)))
 	case ir.Make:
 		return m.make(x)
+	case ir.Append:
+		return m.append(x)
+	case ir.NewMap:
+		return m.newMap(x)
 	}
 	unsupported("command %T", c)
 	return term{}
@@ -499,6 +504,15 @@ func (m commands) store(x ir.Store) term {
 				return app("W.element", a, at)
 			})
 		})
+	case *types.Map:
+		// The whole map is one location. The store replaces its entries.
+		key := *guard.Ptr(x.Index)
+		d := guard.Expect[types.Map](guard.Underlying(x.Root.Type))
+		place = m.bind(m.value(x.Root), func(a term) term { return app("W.dict_slot", a) })
+		value = m.values([]ir.Value{x.Root, key, x.Value}, func(v []term) term {
+			return app("W.updated", m.defs.equality(d.Key()), m.defs.encoding(d.Key()), m.defs.encoding(d.Elem()),
+				atom("now"), m.defs.labelled(x.Root.Type, v[0]), v[1], v[2])
+		})
 	default:
 		unsupported("a store to %s", x.Root.Type)
 	}
@@ -518,10 +532,10 @@ func (m commands) allocate(x ir.New) term {
 	} else {
 		cells = app("◌∷◌", cells, atom("[]"))
 	}
-	ptr := app("W.new", m.defs.dataType(x.Value.Type), atom(id))
+	ptr := app("W.new", m.defs.targetType(x.Value.Type), atom(id))
 	return app("C.bind", m.at(x.Value), lambda(v,
 		app("C.alloc", lambda("now _", app("W.cells", cells)), lambda(id,
-			app("C.bind", inBody(pure(ptr)), lambda(local(x.ID), m.next(x.ID, app("W.Ref", m.defs.dataType(x.Value.Type)), x.Next)))))))
+			app("C.bind", inBody(pure(ptr)), lambda(local(x.ID), m.next(x.ID, app("W.Ref", m.defs.targetType(x.Value.Type)), x.Next)))))))
 }
 
 // make evaluates the elements and the sizes before it allocates the backing.
@@ -533,24 +547,39 @@ func (m commands) make(x ir.Make) term {
 			limit := atom(strconv.FormatUint(uint64(x.Limit), 10))
 			n, c := m.number(a, x.Length.Type), m.number(b, x.Capacity.Type)
 			if n.head == "Z.of_nat" && c.head == "Z.of_nat" {
-				return app("W.made", m.defs.dataType(elem), atom(id), limit, n.args[0], c.args[0])
+				return app("W.made", m.defs.elementType(elem), atom(id), limit, n.args[0], c.args[0])
 			}
-			return app("W.fresh", m.defs.dataType(elem), atom(id), limit, n, c)
+			return app("W.fresh", m.defs.elementType(elem), atom(id), limit, n, c)
 		})
 	})
 	rest := lambda(id, app("C.bind", inBody(slice), lambda(local(x.ID), m.next(x.ID, m.defs.dataType(x.Type), x.Next))))
 	if x.Elements == nil {
 		return app("C.alloc", lambda("now _", app("W.zeros", m.defs.encoding(elem), zeroValue(elem))), rest)
 	}
-	list := m.values(x.Elements, func(xs []term) term {
-		out := atom("[]")
-		for _, e := range slices.Backward(xs) {
-			out = app("◌∷◌", e, out)
-		}
-		return out
-	})
-	return app("C.bind", inBody(list), lambda(items,
+	return app("C.bind", inBody(m.values(x.Elements, list)), lambda(items,
 		app("C.alloc", lambda("now _", app("W.listed", m.defs.encoding(elem), zeroValue(elem), atom(items))), rest)))
+}
+
+// newMap allocates an empty map.
+func (m commands) newMap(x ir.NewMap) term {
+	d := guard.Expect[types.Map](guard.Underlying(x.Type))
+	id := m.name("obj")
+	empty := app("W.new_dict", m.defs.dataType(d.Key()), m.defs.elementType(d.Elem()), atom(id))
+	return app("C.alloc", lambda("now _", app("W.cells", app("◌∷◌", atom("W.no_entry"), atom("[]")))), lambda(id,
+		app("C.bind", inBody(pure(empty)), lambda(local(x.ID), m.next(x.ID, m.defs.dataType(x.Type), x.Next)))))
+}
+
+func (m commands) append(x ir.Append) term {
+	elem := guard.Expect[types.Slice](guard.Underlying(x.Slice.Type)).Elem()
+	items, last := m.name("items"), m.name("last")
+	rest := lambda(local(x.ID), m.next(x.ID, m.defs.dataType(x.Slice.Type), x.Next))
+	if ir.Endless(elem) {
+		longer := m.name("longer")
+		rest = lambda(longer, app("C.bind", inBody(pure(app("W.slice_of", atom("W.One"), atom(longer)))), rest))
+	}
+	return app("C.bind", m.at(x.Slice), lambda(items, app("C.bind", m.at(x.Element), lambda(last,
+		app("C.append", m.defs.encoding(elem), atom(strconv.FormatUint(uint64(x.Layout), 10)),
+			atom(strconv.FormatUint(uint64(x.Limit), 10)), zeroValue(elem), m.defs.labelled(x.Slice.Type, atom(items)), atom(last), rest)))))
 }
 
 func (m commands) call(x ir.Call) term {

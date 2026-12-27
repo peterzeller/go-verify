@@ -122,9 +122,9 @@ func TestContentsLaws(t *testing.T) {
 }
 
 func TestContentsProofs(t *testing.T) {
-	names := []string{"Put", "Swap", "Contains", "IndexByte", "Append", "Count", "Remember"}
+	names := []string{"Put", "Count", "Remember"}
 	src := load(fixture(t, "contents"), "")
-	for _, name := range names {
+	for _, name := range append([]string{"Swap", "Contains", "IndexByte", "Append"}, names...) {
 		src.translate(name)
 	}
 	if testing.Short() {

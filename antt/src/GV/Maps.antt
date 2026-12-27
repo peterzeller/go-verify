@@ -1,0 +1,64 @@
+-- What a map holds after a store, by its entries.
+from goverify.GV.Facts use eqb_nat, same_refl
+from goverify.GV.World use
+    Dict, Eq, Mem, Pair, Shares, World, alloc, cells, dict_at, enc_entries, entries, entries_in,
+    found, hold, new_dict, no_entry, present, updated, without, write
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+entries_enc : {κ α : Type 0} (k : Mem κ) (m : Mem α) (xs : List (Pair κ α))
+    → entries_in k m (enc_entries k m xs) ≡ xs
+unfolding entries_in enc_entries
+entries_enc k m [] = refl
+entries_enc k m (x ∷ xs) = λ i. (k.dec-enc x.0 i, m.dec-enc x.1 i) ∷ entries_enc k m xs i
+
+-- After `d[key] = x`
+pub entries_updated :
+    {κ α : Type 0} (a : Eq κ) (k : Mem κ) (m : Mem α) (w : World) (d : Dict κ α) (key : κ) (x : α)
+    → d.nil ≡ false
+    → entries k m (write w (dict_at d) (updated a k m w d key x)) d
+      ≡ (key, x) ∷ without a key (entries k m w d)
+unfolding entries updated
+entries_updated a k m w d key x h =
+    rw (h, same_refl (dict_at d)) (entries_enc k m ((key, x) ∷ without a key _))
+
+-- Entries depend only on the object of the map.
+pub entries_kept : {κ α : Type 0} (k : Mem κ) (m : Mem α) {w now : World} (d : Dict κ α)
+    → now.heap (dict_at d) ≡ w.heap (dict_at d)
+    → entries k m now d ≡ entries k m w d
+unfolding entries
+entries_kept k m d e = ap (λ v. cond d.nil [] (entries_in k m v)) e
+
+pub entries_new : {κ α : Type 0} (k : Mem κ) (m : Mem α) (w : World)
+    → entries k m (alloc w (cells [ no_entry ])) (new_dict κ α w.next) ≡ []
+unfolding entries entries_in
+entries_new k m w = rw (eqb_nat w.next) refl
+
+pub found_first : {κ α : Type 0} (a : Eq κ) (z : α) (key : κ) (x : α) (xs : List (Pair κ α))
+    → found a z key ((key, x) ∷ xs) ≡ x
+unfolding found
+found_first a z key x xs = rw (a.refl key) refl
+
+pub found_later : {κ α : Type 0} (a : Eq κ) (z : α) (other key : κ) (x : α) (xs : List (Pair κ α))
+    → a.same other key ≡ false
+    → found a z key ((other, x) ∷ xs) ≡ found a z key xs
+unfolding found
+found_later a z other key x xs h = rw h refl
+
+pub present_first : {κ α : Type 0} (a : Eq κ) (key : κ) (x : α) (xs : List (Pair κ α))
+    → present a key ((key, x) ∷ xs) ≡ true
+unfolding present
+present_first a key x xs = rw (a.refl key) refl
+
+pub present_later : {κ α : Type 0} (a : Eq κ) (other key : κ) (x : α) (xs : List (Pair κ α))
+    → a.same other key ≡ false
+    → present a key ((other, x) ∷ xs) ≡ present a key xs
+unfolding present
+present_later a other key x xs h = rw h refl
+
+-- Shares don't matter.
+pub entries_hold : {κ α : Type 0} (k : Mem κ) (m : Mem α) (w : World) (q : Shares) (d : Dict κ α)
+    → entries k m (hold w q) d ≡ entries k m w d
+unfolding entries
+entries_hold k m w q d = refl

@@ -140,7 +140,7 @@ func TestOwnershipProofs(t *testing.T) {
 	for _, name := range []string{"First", "SetFirst", "Push", "Collect", "Pair", "Reuse", "ReadThenWrite", "Reset"} {
 		c.src.generate(name)
 	}
-	for _, name := range []string{"Push", "Collect", "Pair", "Reuse", "ReadThenWrite", "Reset"} {
+	for _, name := range []string{"Push", "Pair", "ReadThenWrite", "Reset"} {
 		t.Run(name, func(t *testing.T) {
 			proves(t, "ownership/"+name, checked(c, name))
 		})

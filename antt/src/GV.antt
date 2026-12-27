@@ -8,3 +8,6 @@ pub mod Sound
 pub mod Facts
 pub mod Proof
 pub mod Solve
+pub mod Append
+pub mod Recursion
+pub mod Maps

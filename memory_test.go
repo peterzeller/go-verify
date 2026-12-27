@@ -49,7 +49,6 @@ func TestMemoryPrograms(t *testing.T) {
 	}
 	for _, tc := range []struct{ name, fn string }{
 		{"first", "First"},
-		{"ranged", "Min"},
 		// Writes: a store, two stores and a read after them, a void
 		// function, and a write through an alias of a subslice.
 		{"values", "Replace"},
@@ -60,12 +59,9 @@ func TestMemoryPrograms(t *testing.T) {
 		// Pointers: a field store, and two calls that write through one.
 		{"values", "Move"},
 		{"values", "MoveTwice"},
-		// Methods: a value receiver, a nested field store through a
-		// pointer receiver with a call, a loop, a map below a pointer, and
-		// a pointer field that may be nil.
+		// Methods: a value receiver, a map below a pointer, and a pointer
+		// field that may be nil.
 		{"methods", "Cursor.Current"},
-		{"methods", "Cursor.Take"},
-		{"methods", "Cursor.Count"},
 		{"methods", "Table.Current"},
 		{"methods", "Bookmark.Current"},
 		// Allocation: make returns a fresh slice the caller holds alone;
@@ -73,7 +69,6 @@ func TestMemoryPrograms(t *testing.T) {
 		{"allocation", "Zeros"},
 		{"allocation", "Pair"},
 		{"allocation", "Singleton"},
-		{"allocation", "Push"},
 		{"ownership", "Push"},
 		// Map stores.
 		{"values", "Put"},
@@ -85,7 +80,6 @@ func TestMemoryPrograms(t *testing.T) {
 		{"values", "IsASCII"},
 		{"values", "Label"},
 		{"overflow", "Next"},
-		{"flow", "FirstPositive"},
 	} {
 		t.Run(tc.name+"/"+tc.fn, func(t *testing.T) {
 			src := fixture(t, tc.name)

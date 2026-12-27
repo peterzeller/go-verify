@@ -1,0 +1,114 @@
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from goverify.GV.Cmd use Calls
+from goverify.GV.Expr use Says
+from goverify.GV.Proof use nothing
+from goverify.GV.Recursion use equals, equals_back
+from goverify.GV.Solve use
+    Is, add_is, auto, int_is, is_nat, lit_is, next_is, numbers, to_int_is, words, ◌&◌
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.World use Shares, Word, World, add, lit, to_int
+use goverify.Generated.examples_recursion_Triangle as G
+from goverify.Lemmas.Recursion use triangle, triangle_next, upTo_of
+use native.Int as Z
+from native.Int use up
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (small : Says (G.spec_pre w args)) where
+  abbrev n : ℕ
+  n = up (to_int args.n)
+
+  at_n : Is (to_int args.n) n
+  at_n = int_is args.n small.0
+
+  -- The invariant for natural numbers
+  record Sum (total i : Word) : Type 0 where
+    k : ℕ
+    at_i : Is (to_int i) k
+    at_total : Is (to_int total) (triangle k)
+    in_range : k ≤ n
+    few : triangle k ≤ 1000 * k
+
+  invariant : (now : World) (s : G.Vars)
+      → Sum s.total s.i
+      → Says (G.loop1_invariant w args now record s { n = args.n })
+  invariant now s h =
+      omega (numbers, h.at_i)
+      & omega (numbers, h.at_i, at_n, h.in_range)
+      & omega (numbers, h.at_total)
+      & omega (numbers, h.at_i, h.at_total, h.few)
+      & equals (upTo_of h.k (to_int_is h.at_i)) (to_int_is h.at_total)
+
+  so_far : (now : World) (s : G.Vars)
+      → Says (G.loop1_invariant w args now record s { n = args.n })
+      → Sum s.total s.i
+  so_far now s (i_pos, (i≤n, (_, (few, e)))) =
+      let at_i = int_is s.i i_pos in
+      let at_total = is_nat _ (equals_back (upTo_of (up (to_int s.i)) (to_int_is at_i)) e) in
+      record {
+        k = up (to_int s.i);
+        at_i = at_i;
+        at_total = at_total;
+        in_range = omega (numbers, i≤n, at_n, at_i);
+        few = omega (numbers, few, at_i, at_total);
+      }
+
+  body : G.Loop1_body q w args o
+  body now u here test =
+      let h = so_far now u here.invariant in
+      let k<n : h.k < n = grind (numbers, test, h.at_i, at_n) in
+      let k<1000 : h.k < 1000 = omega (numbers, k<n, at_n, small) in
+      let next : Is (to_int (add u.i (lit 1))) (suc h.k) =
+        next_is u.i h.k h.at_i (omega (words, k<1000)) in
+      let more =
+        add_is u.total (add u.i (lit 1)) h.at_total.1 next.1
+          (omega (words, h.at_total, next, h.few, k<1000)) in
+      record {
+        ready = record {
+          kept = refl;
+          invariant =
+              invariant now record u { total = add u.total (add u.i (lit 1)); i = add u.i (lit 1) }
+                record {
+                  k = suc h.k;
+                  at_i = next;
+                  at_total = rw (triangle_next h.k) (omega (more, h.at_total, next));
+                  in_range = k<n;
+                  few = rw (triangle_next h.k) (omega (h.few, k<1000));
+                };
+          bounded = omega (numbers, next, at_n, k<n);
+          owned = λ _ _. nothing;
+        };
+        decreases = omega (numbers, next, h.at_i);
+      }
+
+  exit : G.Loop1_exit q w args o
+  exit now u here test =
+      let h = so_far now u here.invariant in
+      let all : to_int args.n ≡ Z.of_nat h.k = grind (numbers, test, h.at_i, at_n, h.in_range) in
+      record {
+        owned = λ _ _. nothing;
+        ensures = λ _ _. equals (upTo_of h.k all) (to_int_is h.at_total);
+      }
+
+pub conditions : Conditions G.program
+unfolding triangle
+conditions w q args o start meets = ((tt, λ _. tt),
+    λ small. record {
+      initially = record {
+        kept = refl;
+        invariant =
+            invariant w q args o start small w record { n = args.n; total = lit 0; i = lit 0 }
+              record {
+                k = 0;
+                at_i = lit_is 0 omega;
+                at_total = lit_is 0 omega;
+                in_range = omega;
+                few = omega;
+              };
+        bounded = omega (numbers, lit_is 0 omega, small);
+        owned = λ _ _. nothing;
+      };
+      test = λ _ _ _. tt;
+      body = body w q args o start small;
+      exit = exit w q args o start small;
+    })

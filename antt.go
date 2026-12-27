@@ -69,23 +69,30 @@ func anttAudit(key string) string {
 		"pub audited : TotalCorrect G.program\naudited = total G.program P.conditions\n"
 }
 
-// anttModule prints the program of a function, or says what the backend lacks.
-func (a artifact) anttModule() string {
+// anttModules prints the program of a function, or says what the backend
+// lacks. The modules are named, that of the program is anttKey(a.key).
+func (a artifact) anttModules() map[string]string {
 	name := guard.Ptr(a.binding).name
 	for i := range a.deps {
 		if a.self(i) {
 			fail(unsupported, token.Position{}, "%s: not yet supported by the antt backend: recursion", name)
 		}
 	}
-	var text string
-	d := diagnose(func() { text = antt.Module(a.program) })
+	modules := map[string]string{}
+	d := diagnose(func() {
+		text, files := antt.Module(a.program)
+		modules[anttKey(a.key)] = text
+		for _, f := range files {
+			modules[antt.DefinitionModule(f)] = antt.Definitions(f)
+		}
+	})
 	if d.status != 0 {
 		if strings.Contains(d.text, "not yet supported by the antt backend") {
 			d.status = unsupported
 		}
 		fail(d.status, token.Position{}, "%s: %s", name, d.text)
 	}
-	return text
+	return modules
 }
 
 // anttHome is the antt folder of a checkout in which
@@ -205,7 +212,7 @@ func editorProject(root string) *anttProject {
 
 // writeAntt generates the module of a function and, once, its proof file.
 func (s *source) writeAntt(a artifact) bool {
-	module := a.anttModule()
+	modules := a.anttModules()
 	_, path := s.paths(guard.Ptr(a.binding).name)
 	proof, err := filepath.Abs(path)
 	must(err)
@@ -213,7 +220,9 @@ func (s *source) writeAntt(a artifact) bool {
 	p := editorProject(s.root)
 	p.install(anttHome())
 	key := anttKey(a.key)
-	writeChanged(p.path("Generated", key), module)
+	for name, text := range modules {
+		writeChanged(p.path("Generated", name), text)
+	}
 	writeChanged(p.path("Audit", key), anttAudit(key))
 	link(p.path("Proof", key), proof)
 	for _, file := range anttLemmas(s.root) {
@@ -305,10 +314,12 @@ var anttNoise = regexp.MustCompile(`(?m)^\S+\.antt: (note: |[0-9]+ declaration\(
 func (c *checker) verifyAntt(input *proofInput) {
 	root, err := filepath.Abs(c.selected().root)
 	must(err)
-	module := input.a.anttModule()
+	modules := input.a.anttModules()
 	p := c.openAntt(root)
 	key := anttKey(input.a.key)
-	writeChanged(p.path("Generated", key), module)
+	for name, text := range modules {
+		writeChanged(p.path("Generated", name), text)
+	}
 	writeChanged(p.path("Proof", key), input.user)
 	writeChanged(p.path("Audit", key), anttAudit(key))
 	for _, file := range anttLemmas(root) {

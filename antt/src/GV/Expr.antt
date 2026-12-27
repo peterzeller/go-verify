@@ -93,6 +93,17 @@ both_parts (branch b l r) {rest} h = go (plain l && plain r) refl h
     go false e h = h
 both_parts (bounded all n body) h = h
 
+pub from_parts {ℓ} : {A : Type 0} (e : Expr A) {rest : Type ℓ} → safe e → rest → checked e rest
+from_parts (pure x) h r = r
+from_parts (guard ok x) h r = (h, r)
+from_parts (bind e k) h r = from_parts e h.0 (from_parts (k (eval e)) h.1 r)
+from_parts (branch b l r_) {rest} h r = go (plain l && plain r_)
+  where
+    go : (c : Bool) → unless c ((b ≡ true → safe l) × (b ≡ false → safe r_)) rest
+    go true = r
+    go false = (h, r)
+from_parts (bounded all n body) h r = (h, r)
+
 -- ── Facts
 
 -- What a contract states. A fact unfolds to a plain statement, so proofs never

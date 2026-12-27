@@ -12,6 +12,9 @@ import (
 
 func TestMethodIdentity(t *testing.T) {
 	dir := fixture(t, "methods")
+	// The manifests below belong to Lean proofs.
+	withoutAntt(t, dir, "Cursor.Take")
+	withoutAntt(t, dir, "Cursor.Count")
 	s := load(dir, "")
 	take := s.translate("Cursor.Take")
 	sig := take.program.Signature

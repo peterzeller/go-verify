@@ -1,0 +1,50 @@
+from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+from goverify.GV.Access use none
+from goverify.GV.Append use appending, own_appended
+from goverify.GV.Facts use full_pos, in_capacity
+from goverify.GV.Proof use unchanged
+from goverify.GV.Solve use Is, at_hold, last_is, longer_len, numbers, words, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use at_index, elem, first, hold, len, lit, rest, sub, to_int
+use goverify.Generated.appendToken_40functional as G
+use native.Decide as D
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start meets = (grind,
+    λ requires.
+      let n : ℕ = args.tokens.size in
+      let room : args.tokens.capacity ≤ n → n < 16777216 = grind only (words, requires) in
+      let small : suc n < 9223372036854775808 =
+        fits (D.dec_lt n args.tokens.capacity) room args.tokens.small in
+      let owned = start.writes in
+      appending G.mem_lexeme 129 16777216 _ args.tokens args.next _ start.valid
+        record { fits = λ full. omega (room full); small = small; owned = owned }
+        λ r now new. record {
+          owned = λ _ _. own_appended {k = none} start.part start.valid (unchanged start) new;
+          ensures = λ back can.
+              let size : r.size ≡ suc n = new.size in
+              let ok : (j : ℕ) → j < suc n → 𝟘 <ᵠ back (elem r j) =
+                λ j j<n. can _ (in_capacity r j (omega (size, j<n))) in
+              let last : at_index G.mem_lexeme (hold now back) r n ≡ args.next =
+                at_hold G.mem_lexeme now back r n ∙ new.last in
+              let index : Is (to_int (sub (len r) (lit 1))) n = last_is r n size in
+              longer_len args.tokens r size
+              & ((omega size, ok n omega) & last)
+              & (λ empty.
+                  (omega (numbers, index), omega (index, size), rw index.0 (ok n omega))
+                  & rw index.0 (ap (λ x. first (rest x)) last ∙ empty))
+              & λ j j<n.
+                  (omega (size, j<n), ok j (omega j<n))
+                  & (j<n, full_pos (owned _ (in_capacity args.tokens j j<n)))
+                  & (at_hold G.mem_lexeme now back r j ∙ new.others j j<n);
+        })
+  where
+    fits : {n c : ℕ}
+        → Dec (n < c)
+        → (c ≤ n → n < 16777216)
+        → c < 9223372036854775808
+        → suc n < 9223372036854775808
+    fits (yes less) room small = omega (less, small)
+    fits (no more) room small = omega (more, room)

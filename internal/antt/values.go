@@ -35,6 +35,38 @@ func isString(t types.Type) bool {
 	return ok && b.Info()&types.IsString != 0
 }
 
+// targetType labels a pointer. A type that contains itself gets no label.
+func (d *definitions) targetType(elem types.Type) term {
+	if ir.Hidden(elem) {
+		return atom("W.One")
+	}
+	return d.dataType(elem)
+}
+
+// elementType labels a slice in the same way.
+func (d *definitions) elementType(elem types.Type) term {
+	if ir.Endless(elem) {
+		return atom("W.One")
+	}
+	return d.dataType(elem)
+}
+
+// labelled gives a slice or map of type t the type of its elements, if
+// elementType left it out.
+func (d *definitions) labelled(t types.Type, x term) term {
+	switch u := guard.Underlying(t).(type) {
+	case *types.Slice:
+		if ir.Endless(u.Elem()) {
+			return app("W.slice_of", d.dataType(u.Elem()), x)
+		}
+	case *types.Map:
+		if ir.Endless(u.Elem()) {
+			return app("W.dict_of", d.dataType(u.Elem()), x)
+		}
+	}
+	return x
+}
+
 func (d *definitions) dataType(t types.Type) term {
 	guard.Depth()
 	if ir.IsAssertion(t) {
@@ -60,13 +92,13 @@ func (d *definitions) dataType(t types.Type) term {
 			return atom("W.Str")
 		}
 	case *types.Pointer:
-		if !ir.Hidden(x.Elem()) {
-			return app("W.Ref", d.dataType(x.Elem()))
-		}
+		return app("W.Ref", d.targetType(x.Elem()))
 	case *types.Slice:
-		if !ir.Endless(x.Elem()) {
-			return app("W.Slice", d.dataType(x.Elem()))
-		}
+		return app("W.Slice", d.elementType(x.Elem()))
+	case *types.Map:
+		return app("W.Dict", d.dataType(x.Key()), d.elementType(x.Elem()))
+	case *types.Array:
+		return app("W.Arr", length(x), d.dataType(x.Elem()))
 	case *types.Struct:
 		out := atom("W.One")
 		for i := x.NumFields() - 1; i >= 0; i-- {
@@ -77,6 +109,8 @@ func (d *definitions) dataType(t types.Type) term {
 	unsupported("type %s", t)
 	return term{}
 }
+
+func length(a *types.Array) term { return atom(strconv.FormatInt(a.Len(), 10)) }
 
 // encoding names the instance of W.Mem for a stored type.
 func (d *definitions) encoding(t types.Type) term {
@@ -93,9 +127,13 @@ func (d *definitions) encoding(t types.Type) term {
 			return atom("W.mem_text")
 		}
 	case *types.Pointer:
-		return atom("(W.mem_ref {A = " + flat(d.dataType(x.Elem())) + "})")
+		return atom("(W.mem_ref {A = " + flat(d.targetType(x.Elem())) + "})")
 	case *types.Slice:
-		return atom("(W.mem_slice {A = " + flat(d.dataType(x.Elem())) + "})")
+		return atom("(W.mem_slice {A = " + flat(d.elementType(x.Elem())) + "})")
+	case *types.Map:
+		return atom("(W.mem_dict {κ = " + flat(d.dataType(x.Key())) + "} {α = " + flat(d.elementType(x.Elem())) + "})")
+	case *types.Array:
+		return app("W.mem_array", length(x), d.encoding(x.Elem()))
 	case *types.Struct:
 		out := atom("W.mem_unit")
 		for i := x.NumFields() - 1; i >= 0; i-- {
@@ -156,6 +194,10 @@ func zeroValue(t types.Type) term {
 		return atom("W.nil_ref")
 	case *types.Slice:
 		return atom("W.nil_slice")
+	case *types.Map:
+		return atom("W.nil_dict")
+	case *types.Array:
+		return app("W.fill", length(x), zeroValue(x.Elem()))
 	case *types.Struct:
 		out := atom("tt")
 		for i := x.NumFields() - 1; i >= 0; i-- {
@@ -213,6 +255,8 @@ type printer struct {
 	fresh  *int
 	bound  map[ir.Local]known // variables of quantifiers and definitions
 	defs   *definitions
+	// Inside a recursive definition, self is the name of a recursive call.
+	self string
 }
 
 func (p printer) name(prefix string) string {
@@ -308,6 +352,9 @@ func (d *definitions) equality(t types.Type) term {
 	if isString(t) {
 		return atom("W.eq_text")
 	}
+	if x, ok := guard.Underlying(t).(*types.Array); ok {
+		return app("W.eq_array", length(x), d.equality(x.Elem()))
+	}
 	if x, ok := guard.Underlying(t).(*types.Struct); ok {
 		out := atom("W.eq_unit")
 		for i := x.NumFields() - 1; i >= 0; i-- {
@@ -380,6 +427,8 @@ func (p printer) value(v ir.Value) term {
 					return pure(app("Z.◌+◌", a, b))
 				case token.SUB:
 					return pure(app("Z.◌-◌", a, b))
+				case token.MUL:
+					return pure(app("Z.◌*◌", a, b))
 				case token.EQL:
 					return pure(app("Z.eqb", a, b))
 				case token.NEQ:
@@ -416,6 +465,34 @@ func (p printer) value(v ir.Value) term {
 			return out
 		})
 	case ir.Access:
+		if isString(x.X.Type) {
+			return p.bind(p.value(x.X), func(a term) term {
+				return p.bind(p.value(x.Index), func(b term) term { return app("W.byte_at", a, p.number(b, x.Index.Type)) })
+			})
+		}
+		if a, ok := guard.Underlying(x.X.Type).(*types.Array); ok {
+			return p.bind(p.value(x.X), func(xs term) term {
+				return p.bind(p.value(x.Index), func(i term) term {
+					at := p.number(i, x.Index.Type)
+					if at.head == "Z.of_nat" {
+						return app("W.item_in", length(a), zeroValue(a.Elem()), xs, at.args[0])
+					}
+					return app("W.item_at", length(a), zeroValue(a.Elem()), xs, at)
+				})
+			})
+		}
+		if d, ok := guard.Underlying(x.X.Type).(*types.Map); ok {
+			return p.bind(p.value(x.X), func(a term) term {
+				return p.bind(p.value(x.Index), func(key term) term {
+					same, k, m := p.defs.equality(d.Key()), p.defs.encoding(d.Key()), p.defs.encoding(d.Elem())
+					a := p.defs.labelled(x.X.Type, a)
+					if x.Presence {
+						return app("W.has_key", same, k, m, p.world(), a, key)
+					}
+					return app("W.at_key", same, k, m, zeroValue(d.Elem()), p.world(), a, key)
+				})
+			})
+		}
 		s, ok := guard.Underlying(x.X.Type).(*types.Slice)
 		if !ok || x.Presence {
 			unsupported("indexing a value of type %s", x.X.Type)
@@ -424,27 +501,48 @@ func (p printer) value(v ir.Value) term {
 			return p.bind(p.value(x.Index), func(b term) term {
 				at := p.number(b, x.Index.Type)
 				if at.head == "Z.of_nat" {
-					return app("W.get", p.defs.encoding(s.Elem()), p.world(), a, at.args[0])
+					return app("W.get", p.defs.encoding(s.Elem()), p.world(), p.defs.labelled(x.X.Type, a), at.args[0])
 				}
-				return app("W.read", p.defs.encoding(s.Elem()), p.world(), a, at)
+				return app("W.read", p.defs.encoding(s.Elem()), p.world(), p.defs.labelled(x.X.Type, a), at)
+			})
+		})
+	case ir.With:
+		a := guard.Expect[types.Array](guard.Underlying(v.Type))
+		return p.bind(p.value(x.X), func(xs term) term {
+			return p.bind(p.value(x.Index), func(i term) term {
+				return p.bind(p.value(x.Elem), func(e term) term {
+					at := p.number(i, x.Index.Type)
+					if at.head == "Z.of_nat" {
+						return app("W.put_in", length(a), xs, at.args[0], e)
+					}
+					return app("W.put", length(a), xs, at, e)
+				})
 			})
 		})
 	case ir.ApplyBuiltin:
 		return p.builtin(x)
 	case ir.Reslice:
-		if _, ok := guard.Underlying(x.X.Type).(*types.Slice); !ok || !isZero(x.Low) {
+		_, ok := guard.Underlying(x.X.Type).(*types.Slice)
+		if !ok && !isString(x.X.Type) || !isZero(x.Low) {
 			unsupported("this slice expression")
+		}
+		prefix := "W.first_part"
+		if !ok {
+			prefix = "W.first_items"
 		}
 		return p.bind(p.value(x.X), func(a term) term {
 			if x.High == nil {
 				return pure(a)
 			}
 			return p.bind(p.value(*x.High), func(b term) term {
-				return app("W.first_part", a, p.number(b, x.High.Type))
+				return app(prefix, a, p.number(b, x.High.Type))
 			})
 		})
 	case ir.ContentsFrom:
-		if c, ok := ir.ContentsOf(v.Type); !ok || c.Kind != ir.Seq {
+		if c, ok := ir.ContentsOf(v.Type); ok && c.Kind == ir.Multiset {
+			seq := ir.Value{Type: ir.ContentsType(ir.Seq, nil, c.Range), Node: x}
+			return p.bind(p.value(seq), func(a term) term { return pure(app("W.multiset", p.defs.equality(c.Range), a)) })
+		} else if !ok || c.Kind != ir.Seq {
 			unsupported("contents of type %s", ir.TypeString(v.Type))
 		}
 		if _, ok := ir.ContentsOf(x.X.Type); ok || isString(x.X.Type) {
@@ -455,11 +553,66 @@ func (p printer) value(v ir.Value) term {
 			unsupported("contents of a value of type %s", x.X.Type)
 		}
 		return p.bind(p.value(x.X), func(a term) term {
-			return app("W.contents", p.defs.encoding(s.Elem()), p.world(), a)
+			return app("W.contents", p.defs.encoding(s.Elem()), p.world(), p.defs.labelled(x.X.Type, a))
 		})
+	case ir.ContentsLit:
+		if c, ok := ir.ContentsOf(v.Type); !ok || c.Kind != ir.Seq {
+			unsupported("a literal of type %s", ir.TypeString(v.Type))
+		}
+		return p.values(x.Elems, list)
+	case ir.ContentsOp:
+		if c, ok := ir.ContentsOf(x.X.Type); !ok || c.Kind != ir.Seq || x.Op != token.ADD {
+			unsupported("%s of %s", x.Op, ir.TypeString(x.X.Type))
+		}
+		return p.bind(p.value(x.X), func(a term) term {
+			return p.bind(p.value(x.Y), func(b term) term { return pure(app("W.joined", a, b)) })
+		})
+	case ir.ContentsSize:
+		return p.bind(p.value(x.X), func(a term) term {
+			if c, ok := ir.ContentsOf(x.X.Type); !ok || c.Kind != ir.Seq {
+				unsupported("the size of %s", ir.TypeString(x.X.Type))
+			}
+			return pure(app("Z.of_nat", app("W.count", a)))
+		})
+	case ir.ContentsAt:
+		c, ok := ir.ContentsOf(x.X.Type)
+		if !ok || c.Kind != ir.Seq {
+			unsupported("indexing %s", ir.TypeString(x.X.Type))
+		}
+		return p.bind(p.value(x.X), func(a term) term {
+			return p.bind(p.value(x.Index), func(i term) term {
+				return app("W.item_of", zeroValue(c.Elem), a, p.number(i, x.Index.Type))
+			})
+		})
+	case ir.ContentsSlice:
+		return p.bind(p.value(x.X), func(a term) term {
+			high := pure(app("Z.of_nat", app("W.count", a)))
+			if x.High != nil {
+				high = p.bind(p.value(*x.High), func(b term) term { return pure(p.number(b, x.High.Type)) })
+			}
+			if x.Low == nil || isZero(*x.Low) {
+				return p.bind(high, func(b term) term { return app("W.first_items", a, b) })
+			}
+			low := p.bind(p.value(*x.Low), func(b term) term { return pure(p.number(b, x.Low.Type)) })
+			return p.bind(low, func(m term) term {
+				return p.bind(high, func(n term) term { return app("W.items", a, m, n) })
+			})
+		})
+	case ir.Invoke:
+		return p.call(x)
+	case ir.Recursion:
+		return p.again(x)
 	}
 	unsupported("expression %T", v.Node)
 	return term{}
+}
+
+func list(xs []term) term {
+	out := atom("[]")
+	for _, x := range slices.Backward(xs) {
+		out = app("◌∷◌", x, out)
+	}
+	return out
 }
 
 // values evaluates a list from left to right.
@@ -509,6 +662,10 @@ func (p printer) binary(x ir.Binary) term {
 				if _, _, ok := integerWidth(t); ok {
 					return pure(app("W.sub", a, b))
 				}
+			case token.MUL:
+				if _, _, ok := integerWidth(t); ok {
+					return pure(app("W.mul", a, b))
+				}
 			}
 			unsupported("operator %s", x.Op)
 			return term{}
@@ -523,7 +680,14 @@ func (p printer) builtin(x ir.ApplyBuiltin) term {
 	t := x.Args[0].Type
 	_, slice := guard.Underlying(t).(*types.Slice)
 	_, pointer := guard.Underlying(t).(*types.Pointer)
+	dict, isMap := guard.Underlying(t).(*types.Map)
 	switch {
+	case x.Op == ir.LengthOf && isMap:
+		return p.bind(p.value(x.Args[0]), func(a term) term {
+			return app("W.dict_len", p.defs.encoding(dict.Key()), p.defs.encoding(dict.Elem()), p.world(), p.defs.labelled(t, a))
+		})
+	case x.Op == ir.IsNil && isMap:
+		return p.bind(p.value(x.Args[0]), func(a term) term { return pure(app("W.Dict.nil", a)) })
 	case x.Op == ir.LengthOf && slice:
 		return p.bind(p.value(x.Args[0]), func(a term) term { return pure(app("W.len", a)) })
 	case x.Op == ir.LengthOf && isString(t):
@@ -619,6 +783,8 @@ func (p printer) region(x ir.Permission) term {
 			return app("W.field_region", root, atom(strconv.Itoa(*x.Field)))
 		}
 		return app("W.ref_region", root)
+	case *types.Map:
+		return app("W.dict_region", root)
 	case *types.Slice:
 		switch {
 		case x.High == nil:
