@@ -6837,6 +6837,11 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
       let split ← saveState
       if (← closeParts g').isEmpty then return []
       split.restore
+      -- Its positions as natural numbers, also under a quantifier.
+      if let some [g'] ← runOn g' (← `(tactic|
+          simp +contextual (disch := omega) only [GV.signed_word, Int.toNat_natCast] at $case_:ident)) then
+        if (← closeParts g').isEmpty then return []
+      split.restore
       -- The case can settle a fact, such as `result == p` for a pointer.
       if let some gs ← runOn g' (← `(tactic| go_mem_branches)) then
         let gs ← gs.mapM (unifyPointers · 4)

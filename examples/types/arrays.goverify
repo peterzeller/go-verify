@@ -51,6 +51,6 @@ func Fields(rows [][2]int, i int) int {
 func Changed(x int) bool { ensures !result }
 
 func IsZero(a [3]int) bool {
-    requires forall i in 0..len(a) { a[i] == 0 }
-    ensures result
+    ensures result implies forall i in 0..len(a) { a[i] == 0 }
+    ensures (forall i in 0..len(a) { a[i] == 0 }) implies result
 }
