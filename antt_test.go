@@ -216,7 +216,7 @@ func TestAnttWithLean(t *testing.T) {
 }
 
 // Here Lean checks the caller, and antt what it calls.
-func TestLeanWithAntt(t *testing.T) {
+func TestAnttBelowLean(t *testing.T) {
 	needsAntt(t)
 	dir := fixture(t, "first")
 	if err := os.Remove(filepath.Join(dir, "proofs", "First.lean")); err != nil {
