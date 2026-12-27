@@ -138,7 +138,7 @@ func Module(p *ir.Program) string {
 	}
 	contract(&b, p.Contract, "spec", "Args")
 	fresh := 0
-	m := commands{printer{inputs: p.Contract, vars: p.Vars, fresh: &fresh}, p}
+	m := commands{printer: printer{inputs: p.Contract, vars: p.Vars, fresh: &fresh}, program: p, result: &b, loops: new(int)}
 	fields, initial := make([]field, len(p.Vars)), make([]string, len(p.Vars))
 	for i, v := range p.Vars {
 		typ, zero := atom("ℕ"), atom("0")
@@ -161,7 +161,8 @@ func Module(p *ir.Program) string {
 		record(&b, "Vars", fields)
 		define(&b, "vars", "Args → Vars", lambda("args", atom("record { "+strings.Join(initial, "; ")+" }")))
 	}
-	define(&b, "body", "W.World → Args → C.Cmd Vars "+result, lambda("entry args", m.command(p.Body)))
+	body := m.command(p.Body)
+	define(&b, "body", "W.World → Args → C.Cmd Vars "+result, lambda("entry args", body))
 	deps := make([]string, len(p.Helpers))
 	for i := range deps {
 		deps[i] = fmt.Sprintf("C.Meets o %d helper%d", i, i)
@@ -177,6 +178,24 @@ func Module(p *ir.Program) string {
 type commands struct {
 	printer
 	program *ir.Program
+	result  *strings.Builder // receives the definitions that the body uses
+	loops   *int
+	inner   bool // below a binder, whose name a definition would not see
+}
+
+// next prints the command after a binder.
+func (m commands) next(c ir.Cmd) term {
+	m.inner = true
+	return m.command(c)
+}
+
+// part defines a part of a loop, so that proofs can speak about it.
+func (m commands) part(name, typ string, body term) term {
+	if m.inner {
+		return body
+	}
+	define(m.result, name, "W.World → Args → W.World → Vars → "+typ, lambda("entry args", body))
+	return atom("(" + name + " entry args)")
 }
 
 // at prints a value as a function of the world and the variables.
@@ -214,7 +233,7 @@ func (m commands) command(c ir.Cmd) term {
 	case ir.Return:
 		return app("C.ret", m.at(x.Result))
 	case ir.Bind:
-		return app("C.bind", m.at(x.RHS), lambda(local(x.ID), m.command(x.Next)))
+		return app("C.bind", m.at(x.RHS), lambda(local(x.ID), m.next(x.Next)))
 	case ir.If:
 		return app("C.branch", m.at(x.Test), m.command(x.Then), m.command(x.Else))
 	case ir.Check:
@@ -230,7 +249,12 @@ func (m commands) command(c ir.Cmd) term {
 		if ir.DependsOnMemory(m.inputs.Borrows) {
 			facts = both(m.value(m.inputs.Borrows), facts)
 		}
-		return app("C.loop", m.at(x.Test), inBody(facts), inBody(m.access(x.Invariant)), m.at(x.Measure),
+		*m.loops++
+		name := "loop" + strconv.Itoa(*m.loops)
+		return app("C.loop", m.part(name+"_test", "E.Expr Bool", m.at(x.Test)),
+			m.part(name+"_invariant", "E.Expr Bool", inBody(facts)),
+			m.part(name+"_holds", "A.Access", inBody(m.access(x.Invariant))),
+			m.part(name+"_measure", "E.Expr ℤ", m.at(x.Measure)),
 			m.command(x.Body), m.command(x.Post))
 	}
 	unsupported("command %T", c)
@@ -270,7 +294,7 @@ func (m commands) allocate(x ir.New) term {
 	ptr := app("W.new", dataType(x.Value.Type), atom(id))
 	return app("C.bind", m.at(x.Value), lambda(v,
 		app("C.alloc", lambda("now _", app("W.cells", cells)), lambda(id,
-			app("C.bind", inBody(pure(ptr)), lambda(local(x.ID), m.command(x.Next)))))))
+			app("C.bind", inBody(pure(ptr)), lambda(local(x.ID), m.next(x.Next)))))))
 }
 
 func (m commands) call(x ir.Call) term {
@@ -292,12 +316,12 @@ func (m commands) call(x ir.Call) term {
 		})
 	}
 	return app("C.call", atom(strconv.Itoa(x.ID)), atom("helper"+strconv.Itoa(x.ID)), inBody(pack(0)),
-		lambda(local(x.Result), m.command(x.Next)))
+		lambda(local(x.Result), m.next(x.Next)))
 }
 
 // ProofHeader starts a user's proof file.
 func ProofHeader(key string) string {
-	return "use goverify.GV.Cmd as C\nfrom goverify.GV.Sound use Conditions\nuse goverify.Generated." + key + " as G\n"
+	return "from goverify.GV.Sound use Conditions\nuse goverify.Generated." + key + " as G\n"
 }
 
 func recordFields(v ir.Value) []ir.Value {

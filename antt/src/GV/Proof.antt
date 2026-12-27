@@ -1,0 +1,76 @@
+-- Words for proofs about generated programs: what a pointer holds, and who
+-- owns which location.
+from Prim.Native.Nat use ℕ
+from goverify.GV.Access use Held, both, none, writing
+use goverify.GV.Cmd as C
+from goverify.GV.Facts use dec_enc, eqb_nat, same_refl, to_int_word
+use goverify.GV.Share as S
+from goverify.GV.Sound use Exit, Start, scope
+from goverify.GV.World use
+    Bits, Full, Loc, Ref, Shares, Val, World, alloc, at, cells, enc, mem_bits, new, ref_region,
+    to_int, word, write
+use native.Int as Z
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Bool use false, true
+from std.List use [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+-- `*p` in the world `w`
+abbrev pub value : {n : ℕ} → World → Ref (Bits n) → Bits n
+value {n} w p = (mem_bits {n = n}).dec (w.heap (at p 0))
+
+-- The world after `*p = x`
+abbrev pub store : {n : ℕ} → World → Ref (Bits n) → Bits n → World
+store {n} w p x = write w (at p 0) (enc (mem_bits {n = n}) x)
+
+pub value_stored : {n : ℕ} (w : World) (p : Ref (Bits n)) (x : Bits n) → value (store w p x) p ≡ x
+value_stored w p x = simp (same_refl, dec_enc)
+
+-- The world after `p := new(…)` with the value `x`. `p` is then `new _ w.next`.
+abbrev pub allocated : {n : ℕ} → World → Bits n → World
+allocated {n} w x = alloc w (cells [ enc (mem_bits {n = n}) x ])
+
+pub value_new : {n : ℕ} (w : World) (x : Bits n) → value (allocated w x) (new (Bits n) w.next) ≡ x
+value_new w x = simp (eqb_nat, dec_enc)
+
+pub zero_int : to_int (word 0) ≡ Z.𝟘
+zero_int = to_int_word 0 omega
+
+-- The function may return `r` in the world `now`.
+abbrev pub Done : {A B : Type 0} (p : C.Program A B) → Shares → World → A → B → World → Type 1
+Done p q w a r now = Exit p.spec (scope p.spec q w a) a r (λ _. false) now
+
+-- ── Permissions
+
+-- The function still holds what it started with.
+pub unchanged : {A B : Type 0} {c : C.Contract A B} {q : Shares} {w : World} {a : A}
+    → Start c q w a
+    → Held (C.needs c w a) q w
+unchanged start = record { apart = start.apart; full = start.writes; part = start.reads }
+
+-- What the contract borrows for reading can be read.
+pub can_read : {A B : Type 0} {c : C.Contract A B} {q : Shares} {w : World} {a : A}
+    → Start c q w a
+    → (l : Loc) → (C.needs c w a).reads l ≡ true
+    → 𝟘 <ᵠ w.own l
+can_read start l e = S.lt_le (start.part l).0 (start.reads l e)
+
+-- A store keeps all permissions.
+pub after_store :
+    {a : _} {q : Shares} {w : World} {l : Loc} {v : Val} → Held a q w → Held a q (write w l v)
+after_store h = record { apart = h.apart; full = h.full; part = h.part }
+
+pub nothing : {q : Shares} {w : World} → Held (both none none) q w
+nothing = record { apart = (tt, tt, λ l. refl); full = λ l e. absurd cc; part = λ l e. absurd cc }
+
+-- The function owns a variable that it allocated.
+pub owns_new : {n : ℕ} {q : Shares} (w : World) (x : Bits n)
+    → Held (both none (writing (ref_region (new (Bits n) w.next)))) q (allocated w x)
+owns_new w x = record {
+  apart = (tt, tt, λ l. grind_qf);
+  full = λ l e. rw e refl;
+  part = λ l e. absurd cc;
+}
+
+pub full_new : {n : ℕ} (w : World) (x : Bits n) → Full (allocated w x) (at (new (Bits n) w.next) 0)
+full_new w x = rw (eqb_nat w.next)

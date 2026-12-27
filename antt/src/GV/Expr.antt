@@ -2,7 +2,7 @@
 -- fail keeps its condition in `safe`, and `eval` is only meant where that holds.
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
 from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
-from std.Path use ◌≡◌
+from std.Path use refl, ◌≡◌
 
 pub data Expr : Type 0 → Type 1 where
   pure : {A : Type 0} → A → Expr A
@@ -28,6 +28,10 @@ abbrev pub fold_below : Bool → ℕ → (ℕ → Bool) → Bool
 fold_below true n p = all_below n p
 fold_below false n p = any_below n p
 
+and_true : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+and_true true b h = (refl, h)
+and_true false b h = absurd cc
+
 abbrev pub eval : {A : Type 0} → Expr A → A
 eval (pure x) = x
 eval (guard ok x) = x
@@ -41,6 +45,39 @@ safe (guard ok x) = ok
 safe (bind e k) = safe e × safe (k (eval e))
 safe (branch b l r) = (b ≡ true → safe l) × (b ≡ false → safe r)
 safe (bounded all n body) = (i : ℕ) → i < n → safe (body i)
+
+-- `e` can't fail, by its shape alone.
+abbrev pub plain : {A : Type 0} → Expr A → Bool
+plain (pure x) = true
+plain (guard ok x) = false
+plain (bind e k) = plain e && plain (k (eval e))
+plain (branch b l r) = plain l && plain r
+plain (bounded all n body) = false
+
+abbrev pub unless {ℓ} : Bool → Type 0 → Type ℓ → Type ℓ
+unless true p rest = rest
+unless false p rest = p × rest
+
+-- `e` is safe and `rest` holds. The first part is left out where it is plain.
+abbrev pub checked {ℓ} : {A : Type 0} → Expr A → Type ℓ → Type ℓ
+checked e rest = unless (plain e) (safe e) rest
+
+plain_safe : {A : Type 0} (e : Expr A) → plain e ≡ true → safe e
+plain_safe (pure x) h = tt
+plain_safe (guard ok x) h = absurd cc
+plain_safe (bind e k) h =
+    let (a, b) = and_true (plain e) (plain (k (eval e))) h in
+    (plain_safe e a, plain_safe (k (eval e)) b)
+plain_safe (branch b l r) h =
+    let (a, c) = and_true (plain l) (plain r) h in (λ _. plain_safe l a, λ _. plain_safe r c)
+plain_safe (bounded all n body) h = absurd cc
+
+pub both_parts {ℓ} : {A : Type 0} (e : Expr A) {rest : Type ℓ} → checked e rest → safe e × rest
+both_parts {A} e {rest} = go (plain e) refl
+  where
+    go : (b : Bool) → plain e ≡ b → unless b (safe e) rest → safe e × rest
+    go true h r = (plain_safe e h, r)
+    go false h r = r
 
 -- A record, so that a proof goes by its two parts and nothing computes it away.
 pub record Claim (e : Expr Bool) : Type 0 where

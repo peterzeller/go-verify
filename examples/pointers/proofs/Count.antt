@@ -1,137 +1,146 @@
-from Prim.Native.Nat use ℕ
-from goverify.GV.Expr use if_
-from goverify.GV.Facts use
-    both_true, dec_enc, eq_of_eqb, eqb_nat, eqb_refl, fresh_pos, full_pos, same_refl, to_int_inj,
-    to_int_succ, to_int_word
+-- `Count` moves `i` from 0 to `n` and adds one to `*p` each time. `p` points
+-- to `total`, so `total == i` before every test and `i == n` after the loop.
+from goverify.GV.Expr use Claim, eval
+from goverify.GV.Facts use eq_of_eqb, eqb_refl, full_pos, in_object, to_int_inj, to_int_succ
+from goverify.GV.Proof use
+    after_store, allocated, full_new, nothing, owns_new, store, value, value_new, value_stored,
+    zero_int
 from goverify.GV.Sound use Conditions
-use goverify.GV.World as W
-from goverify.GV.World use Bits, Full, Ref, World, add, at, enc, eqb, mem_bits, new, to_int, word
+from goverify.GV.World use Bits, Full, World, add, at, new, to_int, word
 use goverify.Generated.examples_pointers_Count as G
-use native.Bool as N
 use native.Int as Z
-from native.Int use ℤ
-from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
-from std.Bool use Bool, cond, false, true
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from native.Int use ◌+◌ as ◌+ᶻ◌, ◌≤◌ as ◌≤ᶻ◌
+from std.Bool use false, true
+from std.Path use ap, refl, ◌∎, ◌∙◌, ◌≡◌, ◌≡⟨◌⟩◌
 
-abbrev dec : W.Val → Bits 64
-dec = (mem_bits {n = 64}).dec
+-- ── The argument
 
--- The local variables that the loop leaves alone.
-abbrev Keep : World → G.Args → World → G.Vars → Type 0
-Keep w args w' s =
-    (s.n ≡ args.n) × (s.total'addr' ≡ new (Bits 64) w.next) × (s.p ≡ new (Bits 64) w.next)
+-- The loop invariant of the contract: `0 <= i && i <= n` and `total == i`.
+record Counted (now : World) (s : G.Vars) : Type 0 where
+  low : Z.𝟘 ≤ᶻ to_int s.i
+  high : to_int s.i ≤ᶻ to_int s.n
+  total : value now s.total'addr' ≡ s.i
 
-tests : (a b c d : ℤ) (e : Bool)
-    → ◌≡◌ (if_ (if_ (Z.leb a b) (Z.leb c d) false) e false) true
-    → (Z.◌≤◌ a b) × (Z.◌≤◌ c d) × (e ≡ true)
-tests a b c d e h =
-    let p : (if_ (Z.leb a b) (Z.leb c d) false ≡ true) × (e ≡ true) = both_true _ _ h in
-    let q : (Z.leb a b ≡ true) × (Z.leb c d ≡ true) = both_true _ _ p.0 in
-    ((Z.leb-eq-true_iff _ _).0 q.0, (Z.leb-eq-true_iff _ _).0 q.1, p.1)
+-- The variables when the loop starts.
+abbrev first_vars : World → G.Args → G.Vars
+first_vars w args =
+    let total = new (Bits 64) w.next in
+    record { n = args.n; total'addr' = total; p = total; i = word 0 }
 
-tests_back : {a b c d : ℤ} {e : Bool}
-    → Z.◌≤◌ a b
-    → Z.◌≤◌ c d
-    → e ≡ true
-    → if_ (if_ (Z.leb a b) (Z.leb c d) false) e false ≡ true
-tests_back h k e = rw ((Z.leb-eq-true_iff _ _).1 h, (Z.leb-eq-true_iff _ _).1 k, e) refl
+-- The world after `*p += 1`, and the variables after `i++`.
+abbrev add_one : World → G.Vars → World
+add_one now s = store now s.p (add (value now s.p) (word 1))
 
-zero_int : to_int (word 0) ≡ Z.𝟘
-zero_int = to_int_word 0 omega
+abbrev next_vars : G.Vars → G.Vars
+next_vars s = record s { i = add s.i (word 1) }
 
-nil_of : (r : Ref (Bits 64)) (k : ℕ) → r ≡ new (Bits 64) k → r.nil ≡ false
-nil_of r k e = rw e refl
+starts : (w : World) (args : G.Args)
+    → Z.𝟘 ≤ᶻ to_int args.n
+    → Counted (allocated w (word 0)) (first_vars w args)
+starts w args n≥0 = record {
+  low = omega (Z.linear, zero_int);
+  high = rw zero_int n≥0;
+  total = value_new w (word 0);
+}
 
-new_writes : (l : W.Loc) (n : ℕ) → (false std.Bool.|| N.eqb l.0 n) ≡ true → N.eqb l.0 n ≡ true
-new_writes l n e = e
+mod _ (now : World) (s : G.Vars) (counted : Counted now s) where
+  i+1 : Z.ltb (to_int s.i) (to_int s.n) ≡ true → to_int (add s.i (word 1)) ≡ to_int s.i +ᶻ Z.𝟙
+  i+1 i<n = to_int_succ s.i s.n counted.low (omega (Z.linear, i<n))
 
--- The store adds one to the variable that `t` and `p` both point to.
-stored : (heap : W.Loc → W.Val) (t p : Ref (Bits 64)) (i : Bits 64) (k : ℕ)
-    → t ≡ new (Bits 64) k
-    → p ≡ new (Bits 64) k
-    → dec (heap (at t 0)) ≡ i
-    → eqb
-        (dec (
-          cond
-            (W.same (at t 0) (at p 0))
-            (enc (mem_bits {n = 64}) (add (dec (heap (at p 0))) (word 1)))
-            (heap (at t 0))))
-        (add i (word 1))
-      ≡ true
-stored heap t p i k a b v =
-    let u : dec (heap (at p 0)) ≡ i = ap (λ r. dec (heap (at r 0))) (b ∙ sym a) ∙ v in
-    rw u (rw (a, b) (simp (same_refl, dec_enc, eqb_refl)))
+  step :
+      s.p ≡ s.total'addr'
+      → Z.ltb (to_int s.i) (to_int s.n) ≡ true
+      → Counted (add_one now s) (next_vars s)
+  step p_is_total i<n = record {
+    low = rw (i+1 i<n) (omega (Z.linear, counted.low));
+    high = rw (i+1 i<n) (omega (Z.linear, i<n));
+    total =
+        value (add_one now s) s.total'addr'
+        ≡⟨ rw p_is_total (value_stored now s.total'addr' _) ⟩ add (value now s.total'addr') (word 1)
+        ≡⟨ ap (λ x. add x (word 1)) counted.total ⟩ add s.i (word 1) ∎;
+  }
+
+  ends : Z.ltb (to_int s.i) (to_int s.n) ≡ false → value now s.total'addr' ≡ s.n
+  ends i≥n =
+      value now s.total'addr'
+      ≡⟨ counted.total ⟩ s.i
+      ≡⟨ to_int_inj s.i s.n counted.low (omega (Z.linear, counted.high, i≥n)) ⟩ s.n ∎
+
+-- ── The invariant as the contract writes it
+
+mod _ (w : World) (args : G.Args) (now : World) (s : G.Vars) where
+  from_contract : Claim (G.loop1_invariant w args now s) → Counted now s
+  from_contract claim =
+      let holds : eval (G.loop1_invariant w args now s) ≡ true = claim.holds in
+      record {
+        low = grind (Z.linear, Z.leb-eq-true_iff, zero_int);
+        high = grind (Z.linear, Z.leb-eq-true_iff);
+        total = eq_of_eqb grind_qf;
+      }
+
+  to_contract :
+      s.total'addr'.nil ≡ false
+      → Full now (at s.total'addr' 0)
+      → Counted now s
+      → Claim (G.loop1_invariant w args now s)
+  to_contract not_nil owned counted =
+      let 0≤i : Z.leb (to_int (word 0)) (to_int s.i) ≡ true =
+        (Z.leb-eq-true_iff _ _).1 (rw zero_int counted.low) in
+      let i≤n : Z.leb (to_int s.i) (to_int s.n) ≡ true = (Z.leb-eq-true_iff _ _).1 counted.high in
+      record {
+        ok = search (not_nil, full_pos owned) depth 30;
+        holds = rw (0≤i, i≤n, counted.total) (eqb_refl s.i);
+      }
+
+-- ── The proof
+
+-- What the loop leaves alone: `n`, the new variable `total`, and `p = &total`.
+abbrev Kept : World → G.Args → G.Vars → Type 0
+Kept w args s = (s.n ≡ args.n) × (s.total'addr' ≡ new (Bits 64) w.next) × (s.p ≡ s.total'addr')
 
 pub conditions : Conditions G.program
-conditions w q args o start deps = (search depth 12,
-    λ e.
-      let positive : Z.◌≤◌ Z.𝟘 (to_int args.n) = (Z.leb-eq-true_iff _ _).0 (rw zero_int at e) in
-      (tt, (tt, ((tt, tt), ((tt, tt), ((tt, tt), (Keep w args, (refl, refl, refl),
+conditions w q args _ _ _ requires = record {
+  keep = λ now s. Kept w args s;
+  initially =
+      let n≥0 : Z.𝟘 ≤ᶻ to_int args.n = omega (Z.linear, zero_int, requires) in
+      record {
+        kept = (refl, refl, refl);
+        invariant = to_contract w args _ _ refl (full_new w (word 0)) (starts w args n≥0);
+        bounded = omega (Z.linear, zero_int, n≥0);
+        owned = λ _ _. owns_new w (word 0);
+      };
+  test = λ now s here. search;
+  body = λ now s here i<n.
+      let (_, total_new, p_is_total) = here.kept in
+      let not_nil : s.total'addr'.nil ≡ false = rw total_new in
+      let owned : Full now (at s.total'addr' 0) =
+        here.owned.full _ (in_object s.total'addr' 0 not_nil) in
+      let counted : Counted now s = from_contract w args now s here.invariant in
+      let p_not_nil : s.p.nil ≡ false = rw p_is_total not_nil in
+      let p_owned : Full now (at s.p 0) = rw p_is_total owned in
+      (search p_not_nil, (search (p_not_nil, full_pos p_owned),
         record {
-          claim = record {
-            ok = search (fresh_pos w.next (w.own (w.next, 0))) depth 30;
-            holds =
-                tests_back (omega Z.linear) (rw zero_int positive)
-                  (rw (eqb_nat w.next, dec_enc) refl);
+          owned = p_owned;
+          then = record {
+            ready = record {
+              kept = here.kept;
+              invariant = to_contract w args _ _ not_nil owned (step now s counted p_is_total i<n);
+              bounded = rw (i+1 now s counted i<n) (omega (Z.linear, i<n));
+              owned = λ _ _. after_store here.owned;
+            };
+            decreases = rw (i+1 now s counted i<n) (omega Z.linear);
           };
-          ok = search;
-          low = rw zero_int (omega (Z.linear, positive));
-        },
-        λ frame valid. record {
-          apart = (tt, tt, λ l. grind_qf);
-          full = λ l e. rw (new_writes l w.next e) refl;
-          part = λ l e. absurd cc;
-        },
-        λ w' s k frame valid held inv.
-          let f : (Z.◌≤◌ (to_int (word 0)) (to_int s.i))
-              × (Z.◌≤◌ (to_int s.i) (to_int s.n))
-              × (eqb (dec (w'.heap (at s.total'addr' 0))) s.i ≡ true) =
-            tests _ _ _ _ _ inv.claim.holds in
-          let low : Z.◌≤◌ Z.𝟘 (to_int s.i) = rw zero_int at f.0 in
-          let mine : Full w' (w.next, 0) = held.full (w.next, 0) (rw (k.1, eqb_nat w.next) refl) in
-          let total : 𝟘 <ᵠ w'.own (at s.total'addr' 0) = rw k.1 (full_pos mine) in
-          let v : dec (w'.heap (at s.total'addr' 0)) ≡ s.i = eq_of_eqb f.2 in
-          (search,
-            λ t.
-              let less : Z.◌<◌ (to_int s.i) (to_int s.n) = (Z.ltb-eq-true_iff _ _).0 t in
-              let more : to_int (add s.i (word 1)) ≡ Z.◌+◌ (to_int s.i) Z.𝟙 =
-                to_int_succ s.i s.n low less in
-              (tt, ((tt, rw k.2 refl), (((tt, (rw k.2 refl, rw k.2 (full_pos mine))), search), tt),
-                rw k.2 mine, (search, (tt,
-                record {
-                  kept = k;
-                  facts = record {
-                    claim = record {
-                      ok = search (total, nil_of s.total'addr' w.next k.1) depth 30;
-                      holds =
-                          tests_back (rw (zero_int, more) (omega (Z.linear, low)))
-                            (rw more (omega (Z.linear, less)))
-                            (stored w'.heap s.total'addr' s.p s.i w.next k.1 k.2 v);
-                    };
-                    ok = search;
-                    low = rw more (omega (Z.linear, less));
-                  };
-                  has = λ frame valid. record {
-                    apart = held.apart;
-                    full = held.full;
-                    part = held.part;
-                  };
-                  decreases = rw more (omega Z.linear);
-                })))),
-            λ t. ((tt, (rw k.1 refl, rw k.1 (full_pos mine))),
-              record {
-                has = λ frame valid. record {
-                  apart = (tt, tt, λ l. refl);
-                  full = λ l e. absurd cc;
-                  part = λ l e. absurd cc;
-                };
-                post = λ back p. record {
-                  ok = search;
-                  holds =
-                      let same : s.i ≡ s.n =
-                        to_int_inj s.i s.n low
-                          (omega (Z.linear, f.1, (Z.ltb-eq-false_iff _ _).0 t)) in
-                      rw (v ∙ same ∙ k.0) (eqb_refl args.n);
-                };
-              })))))))))
+        }));
+  exit = λ now s here i≥n.
+      let (same_n, total_new, _) = here.kept in
+      let not_nil : s.total'addr'.nil ≡ false = rw total_new in
+      let owned : Full now (at s.total'addr' 0) =
+        here.owned.full _ (in_object s.total'addr' 0 not_nil) in
+      let counted : Counted now s = from_contract w args now s here.invariant in
+      let result : value now s.total'addr' ≡ args.n = ends now s counted i≥n ∙ same_n in
+      (search (not_nil, full_pos owned),
+        record {
+          owned = λ _ _. nothing;
+          ensures = λ _ _. record { ok = search; holds = rw result (eqb_refl args.n) };
+        });
+}

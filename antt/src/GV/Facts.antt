@@ -1,7 +1,6 @@
 -- Facts for proofs about generated programs.
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌
 from goverify.GV.Access use Apart, writing
-from goverify.GV.Expr use if_
 use goverify.GV.Share as S
 from goverify.GV.World use
     Bits, Loc, Mem, Ref, Shares, Slice, Word, add, at, bits_val, elem, enc, eqb, len, ref_region,
@@ -109,10 +108,6 @@ dec_enc m x = m.dec-enc x
 
 -- ── Contracts and counting loops
 
-pub both_true : (a b : Bool) → if_ a b false ≡ true → (a ≡ true) × (b ≡ true)
-both_true true b e = (refl, e)
-both_true false b e = absurd cc
-
 pub eq_of_eqb : {x y : Word} → eqb x y ≡ true → x ≡ y
 eq_of_eqb {x} {y} e = let h : x.val ≡ y.val = grind in sym (bits_val x) ∙ ap word h ∙ bits_val y
 
@@ -155,6 +150,3 @@ to_int_inj x y h e =
 
 pub eqb_nat : (n : ℕ) → N.eqb n n ≡ true
 eqb_nat n = grind
-
-pub fresh_pos : (n : ℕ) (q : ℚ) → 𝟘 <ᵠ cond (N.eqb n n) 𝟙 q
-fresh_pos n q = rw (eqb_nat n) S.zero_one
