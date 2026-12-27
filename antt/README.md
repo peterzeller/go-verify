@@ -58,22 +58,22 @@ A proof should read as an argument. Facts have names and stated types, and the l
 
 ## The ported proofs
 
-The ten Lean proofs that took the longest are now antt proofs. Lean seconds are for the proof alone, with the library compiled.
-antt seconds are from one run of `TestAnttProofs`, with other tests running and the cache filled by the proofs above it, so they
-show the order of magnitude only.
+The ten Lean proofs that took the longest are now antt proofs. Both columns are for the proof alone on an idle machine, with the
+libraries checked before, which takes 75 s for Lean and 2.2 s for antt. The antt times are the median of three. After an edit that
+changes only a comment, antt takes 0.1 s.
 
 | | Lean s | antt s | Lean lines | antt lines |
 |---|---|---|---|---|
-| `scanTokens` | 46.5 | 0.6 | 7 | 286 |
-| `helper.Min` | 42.1 | 0.4 | 22 | 153 |
-| `parser.eat@functional` | 33.0 | 4.6, with antt's libraries | 7 | 154 |
+| `scanTokens` | 46.5 | 0.31 | 7 | 286 |
+| `helper.Min` | 42.1 | 0.35 | 22 | 153 |
+| `parser.eat@functional` | 33.0 | 0.44 | 7 | 154 |
 | `contents.Clamp` | 29.4 | 1.9 | 23 | 82 |
-| `indexed.Min` | 29.3 | 0.6 | 16 | 149 |
-| `values.MoveAll` | 27.3 | 0.9 | 32 | 70 |
-| `parser.pop@functional` | 25.6 | 0.8 | 7 | 103 |
-| `parser.eat@safety` | 24.9 | 0.6 | 7 | 116 |
-| `parser.pop@safety` | 18.8 | 0.5 | 7 | 60 |
-| `everyday.Rows` | 16.3 | 0.2 | 7 | 62 |
+| `indexed.Min` | 29.3 | 0.45 | 16 | 149 |
+| `values.MoveAll` | 27.3 | 0.92 | 32 | 70 |
+| `parser.pop@functional` | 25.6 | 0.63 | 7 | 103 |
+| `parser.eat@safety` | 24.9 | 0.42 | 7 | 116 |
+| `parser.pop@safety` | 18.8 | 0.33 | 7 | 60 |
+| `everyday.Rows` | 16.3 | 0.14 | 7 | 62 |
 
 The lines are not blank. The five root proofs also share `proofs/Lemmas/Cursor.antt`, 215 lines. Lean searches for a proof with
 `go_mem_vcs` and `go_mem_close`, which takes the time. In antt the proof is written out, so it is long and quick to check. antt has
