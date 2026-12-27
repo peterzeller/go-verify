@@ -1,0 +1,96 @@
+-- Common reasoning for indexed and ranged minimum. At step i the
+-- previous prefix may already include i (the range loop starts at 0).
+from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+from goverify.GV.Access use Permits
+from goverify.GV.Expr use Fact, Says, all_, also, need, one_
+use goverify.GV.Permission as P
+from goverify.GV.Solve use Is, at_hold, at_prefix, auto, words, ◌&◌
+from goverify.GV.World use
+    Readable, Shares, Slice, Word, World, all_readable, at_index, first_part, hold, mem_bits, to_int
+from native.Int use ltb, ◌≤◌ as ◌≤ᶻ◌
+from std.Bool use false, true
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub x : World → Slice Word → ℕ → Word
+x w xs j = at_index mem_bits w xs j
+
+pub record Least (w : World) (xs : Slice Word) (n : ℕ) (m : Word) : Type 0 where
+  pub place : ℕ
+  pub inside : place < n
+  pub found : x w xs place ≡ m
+  pub least : (j : ℕ) → j < n → to_int m ≤ᶻ to_int (x w xs j)
+
+abbrev minimum : World → Slice Word → Word → Fact
+minimum w xs m =
+    also (need (all_readable w xs) λ _. one_ xs.size λ j. x w xs j ≡ m)
+      (need (all_readable w xs) λ _. all_ xs.size λ j. to_int m ≤ᶻ to_int (x w xs j))
+
+abbrev on_prefix : World → Slice Word → Word → Word → Fact
+on_prefix w xs bound m = need (first_part xs (to_int bound)) λ s. minimum w s m
+
+mod _ (w : World) (xs : Slice Word) where
+  pub first : Least w xs 1 (x w xs 0)
+  first = record {
+    place = 0;
+    inside = omega;
+    found = refl;
+    least = λ j j<1. grind only (words, j<1);
+  }
+
+  pub smaller : (i : ℕ) {n : ℕ} {m : Word}
+      → Least w xs n m
+      → i ≤ n
+      → ltb (to_int (x w xs i)) (to_int m) ≡ true
+      → Least w xs (suc i) (x w xs i)
+  smaller i old covered less = record {
+    place = i;
+    inside = omega;
+    found = refl;
+    least = λ j j≤i. grind only (words, j≤i, old.least, covered, less);
+  }
+
+  pub as_before : (i : ℕ) {n : ℕ} {m : Word}
+      → Least w xs n m
+      → i ≤ n
+      → n ≤ suc i
+      → ltb (to_int (x w xs i)) (to_int m) ≡ false
+      → Least w xs (suc i) m
+  as_before i old covered bound more = record {
+    place = old.place;
+    inside = omega (bound, old.inside);
+    found = old.found;
+    least = λ j j≤i. grind only (words, j≤i, old.least, covered, more);
+  }
+
+  pub say : (bound : Word) (i : ℕ) {m : Word}
+      → Is (to_int bound) i
+      → i ≤ xs.size
+      → Readable w xs
+      → Least w xs i m
+      → Says (on_prefix w xs bound m)
+  say bound i at_i i≤n readable m =
+      grind only (auto, at_i, i≤n, xs.fits)
+      & (grind only (auto, at_i, i≤n, xs.fits, readable) & (m.place,
+          grind only (auto, at_i, i≤n, xs.fits, m.inside), at_prefix _ _ _ _ _ ∙ m.found))
+      & grind only (auto, at_i, i≤n, xs.fits, readable)
+      & grind only (auto, at_i, i≤n, xs.fits, m.least)
+
+  pub recover : (bound m : Word) (i : ℕ)
+      → Is (to_int bound) i
+      → i ≤ xs.size
+      → Says (on_prefix w xs bound m)
+      → Least w xs i m
+  recover bound m i at_i i≤n (_, ((_, (place, inside, found)), (_, least))) = record {
+    place = place;
+    inside = grind only (auto, at_i, i≤n, xs.fits, inside);
+    found = sym (at_prefix _ _ _ _ _) ∙ found;
+    least = λ j j<i. grind only (auto, least j (grind only (auto, at_i, i≤n, xs.fits, j<i)));
+  }
+
+  pub finish : {m : Word}
+      → Least w xs xs.size m
+      → (back : Shares) → Permits (P.access (P.borrow xs)) back
+      → Says (minimum (hold w back) xs m)
+  finish m back can =
+      let read = P.returned xs can in
+      (read & (m.place, m.inside, at_hold _ _ _ _ _ ∙ m.found)) & read & grind only (auto, m.least)

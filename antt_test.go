@@ -97,7 +97,7 @@ func moduleCopy(t *testing.T) string {
 func anttFixture(t *testing.T, name string) string {
 	t.Helper()
 	dir := fixture(t, name)
-	for _, lemma := range []string{"Cursor.antt", "Recursion.antt"} {
+	for _, lemma := range []string{"Cursor.antt", "Minimum.antt", "Recursion.antt"} {
 		path := filepath.Join("proofs", "Lemmas", lemma)
 		write(filepath.Join(moduleRoot(dir), path), contents(t, path))
 	}
@@ -274,6 +274,28 @@ func TestAnttProofSurvivesGoEdits(t *testing.T) {
 	write(proof, strings.NewReplacer("s.m", "s.best", "u.m", "u.best", "{ m = ", "{ best = ").Replace(original))
 	if d := check(); d.status != verified {
 		t.Fatalf("renamed proof: %s: %s", statusName(d.status), d.text)
+	}
+}
+
+func TestAnttPermissions(t *testing.T) {
+	needsAntt(t)
+	c := &checker{}
+	defer c.closeAntt()
+	p := c.openAntt(t.TempDir())
+	path := p.path("Proof", "Permissions")
+	good := contents(t, "testdata/antt/Permissions.antt")
+	write(path, good)
+	p.list()
+	if ok, log := p.run(path); !ok {
+		t.Fatal(log)
+	}
+	// A rejected query cannot be used to manufacture a proof of Apart.
+	write(path, good+`
+bad : A.Apart (P.access reader) (P.access writer)
+bad = P.sound (P.apart reader writer) refl
+`)
+	if ok, log := p.run(path); ok || !strings.Contains(log, "bad") {
+		t.Fatalf("overlapping read and write: %s", log)
 	}
 }
 
