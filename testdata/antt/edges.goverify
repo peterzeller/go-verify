@@ -1,0 +1,30 @@
+package edges
+
+def count(s seq[int]) integer {
+    if len(s) == 0 { return 0 }
+    return 1 + count(s[1:])
+}
+
+def count_is(s seq[int]) integer {
+    if len(s) == 0 { return 0 }
+    return count_is(s[1:]) + 1
+}
+
+func Length(xs []int) int {
+    borrows read(xs)
+    ensures integer(result) == count(seq(xs))
+}
+
+func Replaced(k, other int) (size int, value int, has bool, none int, found bool) {
+    requires k != other
+    ensures size == 1 && value == 0 && has
+    ensures none == 0 && !found
+}
+
+func Copied(xs []int, x int) []int {
+    borrows read(xs)
+    requires len(xs) == cap(xs) && len(xs) < 1024
+    ensures write(result) && len(result) == len(xs) + 1
+    ensures result[len(xs)] == x
+    ensures forall i in 0..len(xs) { result[i] == xs[i] }
+}

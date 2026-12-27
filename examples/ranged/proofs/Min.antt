@@ -113,8 +113,8 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
               kept = refl;
               invariant =
                   i<n
-                  & invariant record { xs = args.xs; m = x now i; loop1_index = suc i; v = x now i }
-                      i<n some readable (smaller old less);
+                  & invariant record u { m = x now i; loop1_index = suc i; v = x now i } i<n some
+                      readable (smaller old less);
               bounded = grind only (auto, i<n);
               owned = λ _ _. here.owned;
             };
@@ -125,8 +125,8 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
               kept = refl;
               invariant =
                   i<n
-                  & invariant record { xs = args.xs; m = u.m; loop1_index = suc i; v = x now i } i<n
-                      some readable (as_before old more);
+                  & invariant record u { loop1_index = suc i; v = x now i } i<n some readable
+                      (as_before old more);
               bounded = grind only (auto, i<n);
               owned = λ _ _. here.owned;
             };

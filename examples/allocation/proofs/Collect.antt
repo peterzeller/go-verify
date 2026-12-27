@@ -1,19 +1,19 @@
 from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
-from goverify.GV.Access use Held, both, reading, writing
+from goverify.GV.Access use reading
 from goverify.GV.Append use appending, own_appended
 from goverify.GV.Cmd use Calls
 from goverify.GV.Expr use Says
-from goverify.GV.Facts use full_pos, in_capacity, in_region, or_true, visible_owned
-from goverify.GV.Proof use give_part, held_read, own_fresh, region_object, still_there, unchanged
-from goverify.GV.Solve use
-    Is, at_hold, at_kept, auto, below_next, len_word, size_is, word_is, words, ◌&◌
+from goverify.GV.Facts use in_region, or_true, visible_owned
+from goverify.GV.Prefix use
+    Copied, Owns, backing_owned, buffer_read, copied_hold, is_copied, nothing_copied, one_more,
+    say_copied, source_kept, source_read
+from goverify.GV.Proof use give_part, own_fresh, region_object, unchanged
+from goverify.GV.Solve use Is, auto, len_word, word_is, words, ◌&◌
 from goverify.GV.Sound use Conditions, Start
 from goverify.GV.World use
-    Bits, Full, Shares, Slice, World, at_index, elem, len, lit, mem_bits, new_slice, part_region,
+    Bits, Readable, Shares, Slice, World, at_index, lit, mem_bits, new_slice, part_region,
     slice_region, to_int, word, zeros
 use goverify.Generated.examples_allocation_Collect as G
-from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
-from std.Bool use false, true, ◌||◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 abbrev Ints : Type 0
@@ -21,89 +21,52 @@ Ints = Slice (Bits 64)
 
 mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
     (small : args.xs.size ≤ 1024) where
-  abbrev x : World → Ints → ℕ → Bits 64
-  x now s j = at_index mem_bits now s j
-
-  -- The function has `xs` for reading and the whole buffer.
-  abbrev Has : World → Ints → Type 0
-  Has now buf =
-      Held (both (reading (slice_region args.xs)) (writing (part_region buf buf.capacity))) q now
-
-  -- `buf` holds the first `n` elements.
-  record Copied (now : World) (buf : Ints) (n : ℕ) : Type 0 where
-    size : buf.size ≡ n
-    copied : (j : ℕ) → j < n → x now buf j ≡ x now args.xs j
-
-  readable : {now : World} (buf : Ints)
-      → Has now buf
-      → (j : ℕ) → j < args.xs.size
-      → 𝟘 <ᵠ now.own (elem args.xs j)
-  readable buf has j j<n = held_read start has _ (rw (in_region args.xs j j<n) refl)
-
-  owned : {now : World} (buf : Ints)
-      → Has now buf
-      → (l : _) → part_region buf buf.capacity l ≡ true
-      → Full now l
-  owned buf has l e = has.full l (rw e (or_true false))
-
   invariant : {now : World} (s : G.Vars)
       → s.loop1_index ≤ args.xs.size
-      → Has now s.buf
-      → Copied now s.buf s.loop1_index
+      → Owns q now args.xs s.buf
+      → Copied mem_bits now args.xs s.buf s.loop1_index
       → Says (G.loop1_invariant w args args.xs now record s { xs = args.xs })
-  invariant s i≤n has c = (len_word s.buf ∙ ap word c.size) & λ j j<i.
-      let j<n : j < s.loop1_index = rw (sym c.size) j<i in
-      (j<i, full_pos (owned s.buf has _ (in_capacity s.buf j j<i)))
-      & (omega (j<n, i≤n), readable s.buf has j (omega (j<n, i≤n)))
-      & c.copied j j<n
-
-  so_far : {now : World} (s : G.Vars)
-      → s.loop1_index ≤ args.xs.size
-      → Says (G.loop1_invariant w args args.xs now record s { xs = args.xs })
-      → Copied now s.buf s.loop1_index
-  so_far s i≤n (length, same) =
-      let size : s.buf.size ≡ s.loop1_index = size_is _ _ (omega (i≤n, small)) length in
-      record { size = size; copied = λ j j<i. (same j (rw size j<i)).1.1 }
+  invariant s i≤n has c =
+      say_copied refl c.size i≤n (buffer_read {src = args.xs} {buf = s.buf} has)
+        (source_read {src = args.xs} {buf = s.buf} start has) c
 
   body : G.Loop1_body q w args o args.xs
   body now u here test =
       let i : ℕ = u.loop1_index in
       let i<n : i < args.xs.size = grind only test in
       let at_i : Is (to_int (word i)) i = word_is args.xs i (omega i<n) in
-      let old : Copied now u.buf i = so_far u (omega i<n) here.invariant.1 in
-      grind only (auto, at_i, i<n, readable u.buf here.owned)
+      let old : Copied mem_bits now args.xs u.buf i =
+        is_copied (omega (i<n, small)) here.invariant.1 in
+      let readable : Readable now args.xs =
+        source_read {src = args.xs} {buf = u.buf} start here.owned in
+      grind only (auto, at_i, i<n, readable)
       & appending mem_bits 16 134217728 (lit 0) u.buf _ _ here.valid
           record {
             fits = λ _. omega (old.size, i<n, small);
             small = omega (old.size, i<n, small);
-            owned = owned u.buf here.owned;
+            owned = backing_owned {src = args.xs} {buf = u.buf} here.owned;
           }
           λ r after new.
-            let has : Has after r =
+            let has : Owns q after args.xs r =
               own_appended {k = reading (slice_region args.xs)} start.part here.valid here.owned
                 new in
-            let same : (j : ℕ) → j < args.xs.size → x after args.xs j ≡ x now args.xs j = λ j j<n.
-              at_kept mem_bits args.xs j (
-                still_there {r = slice_region args.xs} {mine = part_region u.buf u.buf.capacity}
-                  {q = q} start.part here.valid here.owned (λ l m. m) new.frame _
-                  (in_region args.xs j j<n)) in
-            let longer : Copied after r (suc i) = record {
-              size = new.size ∙ ap suc old.size;
-              copied =
-                  below_next (λ j. x after r j ≡ x after args.xs j) i
-                    (λ j j<i.
-                      new.others j (rw old.size j<i)
-                      ∙ old.copied j j<i
-                      ∙ sym (same j (omega (j<i, i<n))))
-                    (rw (old.size, at_i.0) at new.last ∙ sym (same i i<n));
-            } in
+            let same =
+              source_kept mem_bits {src = args.xs} {buf = u.buf} start.part here.valid here.owned
+                new.frame in
+            let longer : Copied mem_bits after args.xs r (suc i) =
+              one_more old new.size new.others (rw at_i.0 at new.last) same i<n in
             record {
               ready = record {
                 kept = refl;
                 invariant =
                     i<n
-                    & invariant record u { buf = r; loop1_index = suc i; x = x now args.xs i } i<n
-                        has longer;
+                    & invariant
+                        record u {
+                          buf = r;
+                          loop1_index = suc i;
+                          x = at_index mem_bits now args.xs i;
+                        }
+                        i<n has longer;
                 bounded = grind only (auto, i<n);
                 owned = λ _ _. has;
               };
@@ -114,18 +77,16 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
   exit now u here test =
       let i≤n = here.invariant.0 in
       let all : u.loop1_index ≡ args.xs.size = grind only (test, i≤n) in
-      let done : Copied now u.buf u.loop1_index = so_far u i≤n here.invariant.1 in
+      let done : Copied mem_bits now args.xs u.buf u.loop1_index =
+        is_copied (omega (i≤n, small)) here.invariant.1 in
       record {
         owned = λ _ _.
             give_part {k = reading (slice_region args.xs)} {all = part_region u.buf u.buf.capacity}
               here.owned (visible_owned u.buf);
         ensures = λ back can.
-            let ok : (j : ℕ) → j < u.buf.size → 𝟘 <ᵠ back (elem u.buf j) =
-              λ j j<n. can _ (rw (in_region u.buf j j<n) (or_true _)) in
-            let ok_xs : (j : ℕ) → j < args.xs.size → 𝟘 <ᵠ back (elem args.xs j) =
-              λ j j<n. can _ (rw (in_region args.xs j j<n) refl) in
-            (len_word u.buf ∙ ap word (done.size ∙ all) ∙ sym (len_word args.xs)) & λ j j<n.
-            grind only (at_hold, j<n, all, ok, ok_xs, done.size, done.copied);
+            say_copied (len_word args.xs ∙ ap word (sym all)) (sym all) i≤n
+              (λ j j<n. can _ (rw (in_region u.buf j j<n) (or_true _)))
+              (λ j j<n. can _ (rw (in_region args.xs j j<n) refl)) (copied_hold back done);
       }
 
 pub conditions : Conditions G.program
@@ -143,7 +104,7 @@ conditions w q args o start meets = (tt,
           invariant =
               omega
               & invariant w q args o start small record (G.vars args) { buf = buf } omega mine
-                  record { size = refl; copied = λ j j<0. absurd (omega j<0) };
+                  (nothing_copied refl);
           bounded = grind only auto;
           owned = λ _ _. mine;
         };

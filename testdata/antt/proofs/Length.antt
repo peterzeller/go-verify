@@ -1,0 +1,37 @@
+from Prim.Native.Nat use suc
+from goverify.GV.Facts use in_region
+from goverify.GV.Proof use unchanged
+from goverify.GV.Recursion use
+    Gives, equals, first_then, gives, gives_as, if_defined, if_false, if_true, rest_of,
+    smaller_gives
+from goverify.GV.Solve use count_tabulate, len_word, numbers, to_int_is, word_is, words, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use Bits, at_index, count, hold, mem_bits, tabulate, to_int
+use goverify.Generated.edges_Definitions_edges as D
+use goverify.Generated.edges_Length as G
+use native.Int as Z
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+count_is : (xs : List (Bits 64)) → Gives (D.def_count xs) (Z.of_nat (count xs))
+count_is [] = rw (D.equation_count []) (if_true (omega Z.linear) (gives _))
+count_is (x ∷ xs) = rw (D.equation_count (x ∷ xs)) (
+    if_false (omega Z.linear) (
+      first_then (rest_of x xs) (
+        first_then (smaller_gives omega (count_is xs))
+          (gives_as (sym (Z.of_nat-add 1 (count xs)) ∙ ap Z.of_nat omega)))))
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = (tt,
+    λ _. record {
+      owned = λ _ _. unchanged start;
+      ensures = λ back can.
+          let all : List (Bits 64) =
+            tabulate args.xs.size (at_index mem_bits (hold w back) args.xs) in
+          let size : count all ≡ args.xs.size = count_tabulate args.xs.size _ in
+          (λ j j<n. can _ (rw (in_region args.xs j j<n) refl))
+          & equals (count_is all) (
+              ap to_int (len_word args.xs)
+              ∙ to_int_is (word_is args.xs args.xs.size omega)
+              ∙ ap Z.of_nat (sym size));
+    })

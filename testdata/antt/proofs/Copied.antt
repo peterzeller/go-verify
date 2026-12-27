@@ -1,0 +1,58 @@
+-- `xs` may only be read, so `appending` doesn't apply. Without room `append`
+-- copies, which is what `copying` covers.
+from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+from goverify.GV.Access use reading
+from goverify.GV.Append use copying, own_copied
+from goverify.GV.Facts use in_region, or_true, visible_owned
+from goverify.GV.Proof use can_read, exists, give_part, unchanged
+from goverify.GV.Solve use at_hold, at_kept, longer_len, size_is, words, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use
+    Bits, Readable, Slice, at_index, capacity, elem, len, lit, mem_bits, part_region, slice_region
+use goverify.Generated.edges_Copied as G
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+-- `len(s) == cap(s)`
+full_is : (s : Slice (Bits 64)) → len s ≡ capacity s → s.capacity ≤ s.size
+unfolding capacity
+full_is s e = omega (size_is s s.capacity s.small e)
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = ((tt, λ _. tt),
+    λ requires.
+      let full : args.xs.capacity ≤ args.xs.size = full_is args.xs requires.0 in
+      let small : args.xs.size < 1024 = omega (words, requires.1) in
+      let readable : Readable w args.xs =
+        λ j j<n. can_read start _ (rw (in_region args.xs j j<n) refl) in
+      copying mem_bits 16 134217728 (lit 0) args.xs args.x _ start.valid readable full (omega small)
+        (omega small)
+        λ r now new.
+          let has =
+            own_copied {k = reading (slice_region args.xs)} start.part start.valid (unchanged start)
+              new in
+          record {
+            owned = λ _ _.
+                give_part {k = reading (slice_region args.xs)} {all = part_region r r.capacity} has
+                  (visible_owned r);
+            ensures = λ back can.
+                let size = new.appended.size in
+                let ok : (j : ℕ) → j < suc args.xs.size → 𝟘 <ᵠ back (elem r j) =
+                  λ j j<n. can _ (rw (in_region r j (omega (size, j<n))) (or_true _)) in
+                let same : (j : ℕ)
+                    → j < args.xs.size
+                    → at_index mem_bits now args.xs j ≡ at_index mem_bits w args.xs j =
+                  λ j j<n.
+                    at_kept mem_bits args.xs j
+                      (new.frame.heap _ (exists {w = w} start.valid _ (readable j j<n)) refl) in
+                longer_len args.xs r size
+                & ((omega size, ok args.xs.size omega)
+                    & (at_hold mem_bits now back r args.xs.size ∙ new.appended.last))
+                & λ j j<n.
+                    (omega (size, j<n), ok j (omega j<n))
+                    & (j<n, can _ (rw (in_region args.xs j j<n) refl))
+                    & (at_hold mem_bits now back r j
+                        ∙ new.appended.others j j<n
+                        ∙ sym (same j j<n)
+                        ∙ sym (at_hold mem_bits now back args.xs j));
+          })

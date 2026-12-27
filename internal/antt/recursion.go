@@ -53,7 +53,9 @@ func (d *definitions) refer(def *ir.Definition) string {
 }
 
 // recursive prints a definition with its equation. A call goes through
-// R.smaller, with the measure of its argument and that on entry.
+// R.smaller, with the measure of its argument and that on entry. The names
+// def_f, step_f and equation_f differ in their prefix, so that no definition
+// takes a name that another one needs.
 func (d *definitions) recursive(def *ir.Definition) {
 	name := "def_" + def.Name
 	if d.taken[name] {
@@ -107,8 +109,8 @@ func (d *definitions) recursive(def *ir.Definition) {
 		}
 	}
 	rec := "(λ y _" + others + ". " + recall + ")"
-	fmt.Fprintf(b, "pub %s_is : %s→ (◌≡◌ (%s) (step_%s %s %s%s))\nunfolding %s\n", name, binders, call, def.Name, x, rec, others, name)
-	fmt.Fprintf(b, "%s_is %s = ap (λ f. f%s) (R.recursive_is (λ %s. %s) step_%s %s)\n\n", name, strings.Join(names, " "), others, x, size(x), def.Name, x)
+	fmt.Fprintf(b, "pub equation_%s : %s→ (◌≡◌ (%s) (step_%s %s %s%s))\nunfolding %s\n", def.Name, binders, call, def.Name, x, rec, others, name)
+	fmt.Fprintf(b, "equation_%s %s = ap (λ f. f%s) (R.recursive_is (λ %s. %s) step_%s %s)\n\n", def.Name, strings.Join(names, " "), others, x, size(x), def.Name, x)
 }
 
 // measure is the size that a recursion decreases.

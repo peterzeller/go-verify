@@ -197,7 +197,7 @@ func Module(p *ir.Program) (string, []*ir.DefinitionFile) {
 		initial[i] = fields[i].name + " = " + flat(zero)
 	}
 	result := flat(defs.resultType(p.Contract))
-	m := commands{printer: printer{inputs: p.Contract, vars: p.Vars, fresh: &fresh, defs: defs}, program: p, result: &b, before: map[ir.Var]bool{}, returns: result,
+	m := commands{printer: printer{inputs: p.Contract, vars: p.Vars, fresh: &fresh, defs: defs}, program: p, result: &b, before: map[ir.Var]bool{}, live: map[ir.Var]bool{}, returns: result,
 		follow: app("S.Returned {S = Vars}", atom("spec"), atom("q"), atom("entry"), atom("args"))}
 	if len(fields) == 0 {
 		define(&b, "Vars", "Type 0", atom("W.One"))
@@ -229,6 +229,7 @@ type commands struct {
 	loops   int              // the number of loops before this command
 	returns string           // the type of the result
 	before  map[ir.Var]bool  // the variables that commands before it assign
+	live    map[ir.Var]bool  // the variables that commands after it read
 	follow  term             // what follows the command, a V.Post; empty inside a loop
 	scope   []field          // the local values that the body has bound so far
 }
@@ -254,76 +255,123 @@ func (m commands) define(name, typ string, body term) term {
 	return atom("(" + name + " entry args" + locals + ")")
 }
 
-// assigned collects the variables that a command may change.
+// parts returns the values that a command itself computes and the commands
+// inside it.
+func parts(c ir.Cmd) ([]ir.Value, []ir.Cmd) {
+	switch x := c.(type) {
+	case ir.Block:
+		return nil, x.List
+	case ir.Assign:
+		return []ir.Value{x.Value}, nil
+	case ir.If:
+		return []ir.Value{x.Test}, []ir.Cmd{x.Then, x.Else}
+	case ir.Check:
+		return []ir.Value{x.Formula}, nil
+	case ir.Return:
+		return []ir.Value{x.Result}, nil
+	case ir.Loop:
+		return []ir.Value{x.Test, x.Invariant, x.Measure}, []ir.Cmd{x.Body, x.Post}
+	case ir.Range:
+		return []ir.Value{x.X, x.Invariant}, []ir.Cmd{x.Body}
+	case ir.Store:
+		values := []ir.Value{x.Root, x.Value}
+		if x.Index != nil {
+			values = append(values, *x.Index)
+		}
+		return values, nil
+	case ir.Bind:
+		return []ir.Value{x.RHS}, []ir.Cmd{x.Next}
+	case ir.Call:
+		return []ir.Value{x.Args}, []ir.Cmd{x.Next}
+	case ir.New:
+		return []ir.Value{x.Value}, []ir.Cmd{x.Next}
+	case ir.Make:
+		return append([]ir.Value{x.Length, x.Capacity}, x.Elements...), []ir.Cmd{x.Next}
+	case ir.NewMap:
+		return nil, []ir.Cmd{x.Next}
+	case ir.Append:
+		return []ir.Value{x.Slice, x.Element}, []ir.Cmd{x.Next}
+	case ir.Skip, ir.Reject, ir.Break, ir.Continue:
+		return nil, nil
+	}
+	unsupported("command %T", c)
+	return nil, nil
+}
+
+// assigned adds the variables that a command assigns.
 func assigned(c ir.Cmd, vars map[ir.Var]bool) {
 	guard.Depth()
 	switch x := c.(type) {
-	case ir.Block:
-		for _, c := range x.List {
-			assigned(c, vars)
-		}
 	case ir.Assign:
 		vars[x.Var] = true
-	case ir.If:
-		assigned(x.Then, vars)
-		assigned(x.Else, vars)
-	case ir.Bind:
-		assigned(x.Next, vars)
-	case ir.Call:
-		assigned(x.Next, vars)
-	case ir.New:
-		assigned(x.Next, vars)
-	case ir.Make:
-		assigned(x.Next, vars)
-	case ir.NewMap:
-		assigned(x.Next, vars)
-	case ir.Append:
-		assigned(x.Next, vars)
-	case ir.Loop:
-		assigned(x.Body, vars)
-		assigned(x.Post, vars)
 	case ir.Range:
 		vars[x.Counter] = true
-		assigned(x.Body, vars)
+	}
+	_, inside := parts(c)
+	for _, c := range inside {
+		assigned(c, vars)
+	}
+}
+
+// read adds the variables that a command reads.
+func read(c ir.Cmd, vars map[ir.Var]bool) {
+	guard.Depth()
+	var value func(ir.Value)
+	value = func(v ir.Value) {
+		guard.Depth()
+		switch x := v.Node.(type) {
+		case ir.Var:
+			vars[x] = true
+		case ir.Counter:
+			vars[ir.Var(x)] = true
+		}
+		for _, x := range ir.Operands(v) {
+			value(x)
+		}
+	}
+	values, inside := parts(c)
+	for _, v := range values {
+		value(v)
+	}
+	for _, c := range inside {
+		read(c, vars)
 	}
 }
 
 func countLoops(c ir.Cmd) int {
 	guard.Depth()
-	switch x := c.(type) {
-	case ir.Block:
-		n := 0
-		for _, c := range x.List {
-			n += countLoops(c)
-		}
-		return n
-	case ir.If:
-		return countLoops(x.Then) + countLoops(x.Else)
-	case ir.Bind:
-		return countLoops(x.Next)
-	case ir.Call:
-		return countLoops(x.Next)
-	case ir.New:
-		return countLoops(x.Next)
-	case ir.Make:
-		return countLoops(x.Next)
-	case ir.NewMap:
-		return countLoops(x.Next)
-	case ir.Append:
-		return countLoops(x.Next)
-	case ir.Loop:
-		return 1 + countLoops(x.Body) + countLoops(x.Post)
-	case ir.Range:
-		return 1 + countLoops(x.Body)
+	n := 0
+	switch c.(type) {
+	case ir.Loop, ir.Range:
+		n = 1
 	}
-	return 0
+	_, inside := parts(c)
+	for _, c := range inside {
+		n += countLoops(c)
+	}
+	return n
 }
 
-// change takes the variables that a loop changes from `new`, and the others
+// varies returns the variables that a loop gives any value: those that it
+// changes, and those that nothing reads from the loop on. Without the second
+// kind, a new temporary before a loop would change the statement of its
+// conditions and break the saved proof.
+func (m commands) varies(loop ir.Cmd) map[ir.Var]bool {
+	vars, live := map[ir.Var]bool{}, maps.Clone(m.live)
+	assigned(loop, vars)
+	read(loop, live)
+	for v := range m.before {
+		if !live[v] {
+			vars[v] = true
+		}
+	}
+	return vars
+}
+
+// change takes the variables that a loop varies from `new`, and the others
 // from `old`. The soundness theorem checks that nothing is missing here.
 func (m commands) change(loop ir.Cmd) term {
-	vars := map[ir.Var]bool{}
-	assigned(loop, vars)
+	vars := m.varies(loop)
 	var fields []string
 	for i, v := range m.vars {
 		if name := fieldName(v.Name); vars[ir.Var(i)] {
@@ -343,14 +391,14 @@ func (m commands) loop(c ir.Cmd, print func(m, body commands, name string) term)
 	m.loops++
 	name := "loop" + strconv.Itoa(m.loops)
 	body := m
-	body.follow = term{}
+	body.follow, body.live = term{}, maps.Clone(m.live)
+	read(c, body.live)
 	loop := m.define(name, "C.Cmd Vars "+m.returns, print(m, body, name))
 	if m.follow.head == "" {
 		return loop
 	}
 	// The variables that commands before the loop changed have any value.
-	changed, params, locals := map[ir.Var]bool{}, "", ""
-	assigned(c, changed)
+	changed, params, locals := m.varies(c), "", ""
 	var fields []string
 	for i, v := range m.vars {
 		if f := fieldName(v.Name); m.before[ir.Var(i)] && !changed[ir.Var(i)] {
@@ -403,6 +451,7 @@ func (m commands) command(c ir.Cmd) term {
 			return atom("C.skip")
 		}
 		// Print from the end, since a loop names what follows it.
+		live := maps.Clone(m.live)
 		steps := make([]commands, len(x.List))
 		for i, c := range x.List {
 			steps[i], m.before = m, maps.Clone(m.before)
@@ -411,6 +460,8 @@ func (m commands) command(c ir.Cmd) term {
 		}
 		var out term
 		for i, c := range slices.Backward(x.List) {
+			steps[i].live = maps.Clone(live)
+			read(c, live)
 			if i == len(x.List)-1 {
 				out = steps[i].command(c)
 				continue

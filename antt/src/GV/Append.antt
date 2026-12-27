@@ -1,16 +1,16 @@
 -- One condition for `append`, whether it writes in place or into a copy.
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
-from goverify.GV.Access use Access, Held, both, writing
+from goverify.GV.Access use Access, Held, both, none, writing
 use goverify.GV.Cmd as C
 from goverify.GV.Cmd use Calls, Cmd, Part
 from goverify.GV.Facts use dec_enc, eqb_nat, full_pos, in_capacity, same_refl
-from goverify.GV.Proof use handed_over
+from goverify.GV.Proof use handed_over, own_none
 from goverify.GV.Solve use at_other, at_same, own_new, own_older
 from goverify.GV.Sound use valid_alloc
 from goverify.GV.Vc use Frame, Post, Scope, vc
 from goverify.GV.World use
-    Full, Loc, Mem, Shares, Slice, Val, Valid, World, alloc, at_index, copied, elem, grown, longer,
-    new_slice, part_region, same, word_limit, write
+    Full, Loc, Mem, Readable, Shares, Slice, Val, Valid, World, alloc, at_index, copied, elem,
+    grown, longer, new_slice, part_region, same, word_limit, write
 use native.Bool as N
 use native.Decide as D
 from std.Bool use Bool, false, true
@@ -33,6 +33,13 @@ pub record Appended {A : Type 0} (m : Mem A) (s : Slice A) (x : A) (w : World) (
       → part_region r r.capacity l ≡ true
       → (w.next ≤ l.0) ⊎ (part_region s s.capacity l ≡ true)
   pub frame : Frame (part_region s s.capacity) (λ _. false) w now
+
+-- The same after a copy. All of `r` is new, and nothing that existed changed.
+pub record Moved {A : Type 0} (m : Mem A) (s : Slice A) (x : A) (w : World) (r : Slice A)
+    (now : World) : Type 0 where
+  pub appended : Appended m s x w r now
+  pub fresh : (l : Loc) → part_region r r.capacity l ≡ true → w.next ≤ l.0
+  pub frame : Frame (λ _. false) (λ _. false) w now
 
 -- The elements of the longer slice are those of the backing.
 at_longer : {A : Type 0} (m : Mem A) (w : World) (s : Slice A) (i : ℕ)
@@ -68,44 +75,50 @@ room_solid s room = go s.nil refl
 same_loc : (l m : Loc) → same l m ≡ true → l ≡ m
 same_loc l m h = grind
 
-mod _ {A : Type 0} (m : Mem A) (s : Slice A) (x : A) (w : World) (valid : Valid w)
-    (own : (l : Loc) → part_region s s.capacity l ≡ true → Full w l) where
-  in_place : s.size < s.capacity → Appended m s x w (longer s) (write w (elem s s.size) (m.enc x))
-  in_place room = record {
-    solid = room_solid s room;
-    size = omega room;
-    last = at_longer m _ s s.size ∙ at_same m w s s.size x;
-    others =
-        λ j h. at_longer m _ s j ∙ at_other m w s s.size j (m.enc x) λ e. absurd (omega (h, e));
-    room = λ _. refl;
-    valid = valid;
-    full = own;
-    source = λ l e. inr e;
-    frame = record {
-      next = omega;
-      growth = refl;
-      own = λ _ _ _. refl;
-      heap = λ l _ e. rw (outside l e) refl;
-    };
-  }
-    where
-      mine : part_region s s.capacity (elem s s.size) ≡ true
-      mine = rw (room_solid s room) (grind only room)
+mod _ {A : Type 0} (m : Mem A) (s : Slice A) (x : A) (w : World) (valid : Valid w) where
+  mod _ (own : (l : Loc) → part_region s s.capacity l ≡ true → Full w l) where
+    in_place : s.size < s.capacity → Appended m s x w (longer s) (write w (elem s s.size) (m.enc x))
+    in_place room = record {
+      solid = room_solid s room;
+      size = omega room;
+      last = at_longer m _ s s.size ∙ at_same m w s s.size x;
+      others =
+          λ j h. at_longer m _ s j ∙ at_other m w s s.size j (m.enc x) λ e. absurd (omega (h, e));
+      room = λ _. refl;
+      valid = valid;
+      full = own;
+      source = λ l e. inr e;
+      frame = record {
+        next = omega;
+        growth = refl;
+        own = λ _ _ _. refl;
+        heap = λ l _ e. rw (outside l e) refl;
+      };
+    }
+      where
+        mine : part_region s s.capacity (elem s s.size) ≡ true
+        mine = rw (room_solid s room) (grind only room)
 
-      outside : (l : Loc) → part_region s s.capacity l ≡ false → same l (elem s s.size) ≡ false
-      outside l e = go (same l (elem s s.size)) refl
-        where
-          go : (b : Bool) → same l (elem s s.size) ≡ b → b ≡ false
-          go true h = sym (rw (same_loc l (elem s s.size) h) mine) ∙ e
-          go false h = refl
+        outside : (l : Loc) → part_region s s.capacity l ≡ false → same l (elem s s.size) ≡ false
+        outside l e = go (same l (elem s s.size)) refl
+          where
+            go : (b : Bool) → same l (elem s s.size) ≡ b → b ≡ false
+            go true h = sym (rw (same_loc l (elem s s.size) h) mine) ∙ e
+            go false h = refl
 
   mod _ (z : A) (c : ℕ) (full : s.capacity ≤ s.size) (large : suc s.size ≤ c)
       (small : c < word_limit) where
     abbrev new : Slice A
     new = new_slice A w.next (suc s.size) c
 
-    copy : Appended m s x w new (alloc w (copied m w s x z))
-    copy = record {
+    at_new : (l : Loc) → part_region new new.capacity l ≡ true → l.0 ≡ w.next
+    at_new l e = grind
+
+    older : (l : Loc) → l.0 < w.next → N.eqb l.0 w.next ≡ false
+    older l h = (N.eqb-eq-false_iff l.0 w.next).1 (omega h)
+
+    as_appended : Appended m s x w new (alloc w (copied m w s x z))
+    as_appended = record {
       solid = refl;
       size = omega (large, small);
       last = at_copied m w s x z c s.size ∙ copied_last m w s x z;
@@ -121,15 +134,25 @@ mod _ {A : Type 0} (m : Mem A) (s : Slice A) (x : A) (w : World) (valid : Valid 
         heap = λ l h _. rw (older l h) refl;
       };
     }
-      where
-        at_new : (l : Loc) → part_region new new.capacity l ≡ true → l.0 ≡ w.next
-        at_new l e = grind
 
-        older : (l : Loc) → l.0 < w.next → N.eqb l.0 w.next ≡ false
-        older l h = (N.eqb-eq-false_iff l.0 w.next).1 (omega h)
+    copy : Moved m s x w new (alloc w (copied m w s x z))
+    copy = record {
+      appended = as_appended;
+      fresh = λ l e. omega (at_new l e);
+      frame = record {
+        next = omega;
+        growth = refl;
+        own = λ l h _. own_older w (copied m w s x z) l h;
+        heap = λ l h _. rw (older l h) refl;
+      };
+    }
 
--- What `append(s, x)` needs. The longer slice may not exceed the largest
--- object that go-verify allows, unless there is room.
+-- What `appending` needs. This is more than `append(s, x)` needs, which must
+-- read the elements and write the slot after them if there is one. `owned` asks
+-- for the whole backing, so that the function owns that of the result, whether
+-- it is the same or a copy. For a slice that the function may only read, use
+-- `copying`. The longer slice may not exceed the largest object that go-verify
+-- allows, unless there is room.
 pub record Can_append {A : Type 0} (limit : ℕ) (s : Slice A) (w : World) : Type 0 where
   pub fits : s.capacity ≤ s.size → suc s.size ≤ limit
   pub small : suc s.size < word_limit
@@ -155,12 +178,59 @@ appending m layout limit z s x k {w = w} valid can rest =
         };
         otherwise = λ e. ((omega can.small, omega, omega can.small),
             rest _ _ (
-              copy m s x w valid can.owned z (grown w layout s) grind (omega can.small)
-                (omega can.small)));
+              Moved.appended (
+                copy m s x w valid z (grown w layout s) grind (omega can.small)
+                  (omega can.small))));
       })
   where
     next : s.size < s.capacity → part_region s s.capacity (elem s s.size) ≡ true
     next h = rw (room_solid s h) (grind only h)
+
+-- Without room `append` only reads `s`, and the result is a copy.
+pub copying :
+    {o : Calls} {scope : Scope} {σ R A : Type 0} (m : Mem A) (layout limit : ℕ) (z : A)
+    (s : Slice A) (x : A) (k : Slice A → Cmd σ R) {d : Loc → Bool} {w : World} {vars : σ}
+    {q : Post σ R}
+    → Valid w
+    → Readable w s
+    → s.capacity ≤ s.size
+    → suc s.size ≤ limit
+    → suc s.size < word_limit
+    → ((r : Slice A) (now : World) → Moved m s x w r now → vc o scope (k r) d now vars q)
+    → vc o scope (C.append m layout limit z s x k) d w vars q
+unfolding C.append
+copying m layout limit z s x k {w = w} valid readable full fits small rest = ((readable,
+      λ h. absurd (omega (h, full)), λ _. fits, small),
+    record {
+      then = λ e. absurd grind;
+      otherwise = λ e. ((omega small, omega, omega small),
+          rest _ _ (copy m s x w valid z (grown w layout s) full (omega small) (omega small)));
+    })
+
+-- With room there is no way around the permission to write.
+pub append_writes :
+    {o : Calls} {scope : Scope} {σ R A : Type 0} (m : Mem A) (layout limit : ℕ) (z : A)
+    (s : Slice A) (x : A) (k : Slice A → Cmd σ R) {d : Loc → Bool} {w : World} {vars : σ}
+    {q : Post σ R}
+    → vc o scope (C.append m layout limit z s x k) d w vars q
+    → s.size < s.capacity
+    → Full w (elem s s.size)
+unfolding C.append
+append_writes m layout limit z s x k conditions room = conditions.0.1 room
+
+-- The function owns the copy too, and keeps what it had.
+pub own_copied :
+    {A : Type 0} {m : Mem A} {s : Slice A} {x : A} {k : Access} {q : Shares} {w : World}
+    {r : Slice A} {now : World}
+    → Part q
+    → Valid w
+    → Held (both k none) q w
+    → Moved m s x w r now
+    → Held (both k (writing (part_region r r.capacity))) q now
+own_copied {k = k} {r = r} part valid h new =
+    handed_over {k = k} {mine = λ _. false} {yours = part_region r r.capacity} part valid
+      (own_none {k = k} h λ l. refl) (λ _ _ _. refl) new.frame new.appended.full
+      λ l e. inl (new.fresh l e)
 
 -- The function owns the longer slice instead of `s`, and keeps the rest.
 pub own_appended :

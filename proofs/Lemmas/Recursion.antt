@@ -34,11 +34,11 @@ mod _ (f : Bits 64 → Bool) where
   test a = pure (f a)
 
   pub count_is : (xs : List (Bits 64)) → Gives (D.def_count xs test) (Z.of_nat (accepted f xs))
-  count_is [] = rw (D.def_count_is [] test) (if_true ((Z.eqb-eq-true_iff _ _).1 refl) (gives _))
+  count_is [] = rw (D.equation_count [] test) (if_true ((Z.eqb-eq-true_iff _ _).1 refl) (gives _))
   count_is (x ∷ xs) =
       let no_match : Gives (D.def_count xs test) (Z.of_nat (0 + accepted f xs)) =
         subst (λ n. Gives (D.def_count xs test) (Z.of_nat n)) omega (count_is xs) in
-      rw (D.def_count_is (x ∷ xs) test) (
+      rw (D.equation_count (x ∷ xs) test) (
         if_false ((Z.eqb-eq-false_iff _ _).1 λ e. absurd (omega (Z.of_nat_inj e))) (
           first_then (first_of _ x xs) (
             first_then (gives (f x)) (
@@ -76,10 +76,10 @@ triangle_next n = omega
 
 pub upTo_is : (n : ℕ) → Gives (D.def_upTo (Z.of_nat n)) (Z.of_nat (triangle n))
 unfolding triangle
-upTo_is zero = rw (D.def_upTo_is (Z.of_nat 0)) (if_true (omega Z.linear) (gives _))
+upTo_is zero = rw (D.equation_upTo (Z.of_nat 0)) (if_true (omega Z.linear) (gives _))
 upTo_is (suc n) =
     let before : Z.◌-◌ (Z.of_nat (suc n)) (Z.of_nat 1) ≡ Z.of_nat n = omega Z.linear in
-    rw (D.def_upTo_is (Z.of_nat (suc n))) (
+    rw (D.equation_upTo (Z.of_nat (suc n))) (
       if_false (omega Z.linear) (
         first_then (smaller_gives (rw before (omega numbers)) (rw before (upTo_is n)))
           (gives_as (sym (Z.of_nat-add (suc n) (triangle n))))))

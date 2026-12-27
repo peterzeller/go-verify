@@ -169,6 +169,114 @@ func TestAnttRejects(t *testing.T) {
 	}
 }
 
+// edgesFixture is a module with testdata/antt and its proofs.
+func edgesFixture(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	write(filepath.Join(root, "go.mod"), "module test.local/edges\n\ngo 1.24.4\n")
+	if err := os.CopyFS(filepath.Join(root, "edges"), os.DirFS("testdata/antt")); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(root, "edges")
+}
+
+// The false neighbors of the functions in testdata/antt.
+var falseEdges = []struct{ name, fn, file, from, to string }{
+	// A store that kept the old entry would change the length and nothing else.
+	{"two entries", "Replaced", "edges.goverify", "size == 1", "size == 2"},
+	{"key is gone", "Replaced", "edges.goverify", "&& has", "&& !has"},
+	{"old value", "Replaced", "edges.goverify", "value == 0", "value == 1"},
+	{"absent key", "Replaced", "edges.goverify", "&& !found", "&& found"},
+	// With spare capacity append writes to a slice that may only be read.
+	{"spare capacity", "Copied", "edges.goverify", "len(xs) == cap(xs) &&", "len(xs) < cap(xs) &&"},
+	{"any capacity", "Copied", "edges.goverify", "len(xs) == cap(xs) && ", ""},
+}
+
+func TestAnttEdges(t *testing.T) {
+	needsAntt(t)
+	dir := edgesFixture(t)
+	// Length uses one of two definitions that share a module, count and
+	// count_is.
+	for _, name := range []string{"Length", "Replaced", "Copied"} {
+		t.Run(name, func(t *testing.T) {
+			if d := anttAlone(t, dir, name); d.status != verified {
+				t.Fatalf("%s: %s", statusName(d.status), d.text)
+			}
+		})
+	}
+	for _, tc := range falseEdges {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(dir, tc.file)
+			before := contents(t, path)
+			edit(t, path, tc.from, tc.to)
+			if d := anttAlone(t, dir, tc.fn); d.status != unproved || !strings.Contains(d.text, tc.fn+".antt:") {
+				t.Errorf("%s: %s", statusName(d.status), d.text)
+			}
+			write(path, before)
+		})
+	}
+}
+
+// Lean accepts and rejects the same contracts of testdata/antt as antt.
+func TestEdgesInLean(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Lean integration")
+	}
+	dir := edgesFixture(t)
+	c := fixtureChecker(t, load(dir, ""))
+	for _, name := range []string{"Replaced", "Copied"} {
+		t.Run(name, func(t *testing.T) { c.proveSteps(load(dir, "").translate(name)) })
+	}
+	for _, tc := range falseEdges {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(dir, tc.file)
+			before := contents(t, path)
+			edit(t, path, tc.from, tc.to)
+			expect(t, unproved, openCondition, func() { c.proveSteps(load(dir, "").translate(tc.fn)) })
+			write(path, before)
+		})
+	}
+}
+
+// A saved proof survives an edit that adds a local and reads the slice another
+// way. It names the variables of the invariant, as the contract does, so a
+// renamed accumulator needs the new name in both.
+func TestAnttProofSurvivesGoEdits(t *testing.T) {
+	needsAntt(t)
+	dir := anttFixture(t, "ranged")
+	goFile, spec := filepath.Join(dir, "example.go"), filepath.Join(dir, "example.goverify")
+	proof := filepath.Join(dir, "proofs", "Min.antt")
+	generated := filepath.Join(moduleRoot(dir), ".goverify", "antt", "src", "Generated", "examples_ranged_Min.antt")
+	check := func() diagnostic {
+		return diagnose(func() { run([]string{"check", "--func", "Min", dir}) })
+	}
+	projectOutput(t, verified, "generate", "--func", "Min", dir)
+	original, module := contents(t, proof), contents(t, generated)
+	edit(t, goFile, "m := xs[0]", "first := xs[0]\n\tm := first")
+	projectOutput(t, verified, "generate", "--func", "Min", dir)
+	if contents(t, proof) != original {
+		t.Fatal("generation edited a proof")
+	}
+	if contents(t, generated) == module {
+		t.Fatal("temporary variable missing from new model")
+	}
+	if d := check(); d.status != verified {
+		t.Fatalf("%s: %s", statusName(d.status), d.text)
+	}
+	for _, name := range [][2]string{{"m := first", "best := first"}, {"return m", "return best"}, {"< m {", "< best {"}, {"m = ", "best = "}} {
+		edit(t, goFile, name[0], name[1])
+	}
+	edit(t, spec, "], m)", "], best)")
+	projectOutput(t, verified, "generate", "--func", "Min", dir)
+	if d := check(); d.status != unproved || !strings.Contains(d.text, "Min.antt:") {
+		t.Fatalf("renamed accumulator: %s: %s", statusName(d.status), d.text)
+	}
+	write(proof, strings.NewReplacer("s.m", "s.best", "u.m", "u.best", "{ m = ", "{ best = ").Replace(original))
+	if d := check(); d.status != verified {
+		t.Fatalf("renamed proof: %s: %s", statusName(d.status), d.text)
+	}
+}
+
 func TestAnttPolicy(t *testing.T) {
 	needsAntt(t)
 	dir := fixture(t, "first")

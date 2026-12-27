@@ -1,0 +1,123 @@
+-- A buffer that holds a copy of the first elements of a slice, as a loop
+-- builds it. How the loop gets its next buffer doesn't matter here.
+from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+from goverify.GV.Access use Held, both, reading, writing
+from goverify.GV.Cmd use Contract, Part
+from goverify.GV.Expr use Fact, Says, also, each, need, that
+from goverify.GV.Facts use full_pos, in_capacity, in_region, or_true
+from goverify.GV.Proof use held_read, still_there
+from goverify.GV.Solve use at_hold, at_kept, below_next, len_word, size_is, ◌&◌
+from goverify.GV.Sound use Start
+from goverify.GV.Vc use Frame
+from goverify.GV.World use
+    Full, Loc, Mem, Readable, Shares, Slice, Valid, Word, World, at_index, get, hold, len,
+    part_region, slice_region, word, word_limit
+from std.Bool use Bool, false, true
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- `buf` holds the first `n` elements of `src`.
+pub record Copied {A : Type 0} (m : Mem A) (now : World) (src buf : Slice A) (n : ℕ) : Type 0 where
+  pub size : buf.size ≡ n
+  pub copied : (j : ℕ) → j < n → at_index m now buf j ≡ at_index m now src j
+
+pub nothing_copied : {A : Type 0} {m : Mem A} {now : World} {src buf : Slice A}
+    → buf.size ≡ 0
+    → Copied m now src buf 0
+nothing_copied e = record { size = e; copied = λ j j<0. absurd (omega j<0) }
+
+-- One step of the loop from `w` to `now`, which goes from `buf` to `next`:
+-- the new buffer keeps the old elements, ends with element `i` of `src`, and
+-- the read elements of `src` are still the same.
+pub one_more : {A : Type 0} {m : Mem A} {w now : World} {src buf next : Slice A} {i : ℕ}
+    → Copied m w src buf i
+    → next.size ≡ suc buf.size
+    → ((j : ℕ) → j < buf.size → at_index m now next j ≡ at_index m w buf j)
+    → at_index m now next buf.size ≡ at_index m w src i
+    → ((j : ℕ) → j < src.size → at_index m now src j ≡ at_index m w src j)
+    → i < src.size
+    → Copied m now src next (suc i)
+one_more {m = m} {now = now} {src = src} {next = next} {i = i} old size kept last same i<n =
+    record {
+      size = size ∙ ap suc old.size;
+      copied =
+          below_next (λ j. at_index m now next j ≡ at_index m now src j) i
+            (λ j j<i. kept j (rw old.size j<i) ∙ old.copied j j<i ∙ sym (same j (omega (j<i, i<n))))
+            (rw old.size at last ∙ sym (same i i<n));
+    }
+
+-- The same with the shares that a caller gets back
+pub copied_hold : {A : Type 0} {m : Mem A} {now : World} {src buf : Slice A} {n : ℕ} (q : Shares)
+    → Copied m now src buf n
+    → Copied m (hold now q) src buf n
+copied_hold {m = m} {now = now} {src = src} {buf = buf} q c = record {
+  size = c.size;
+  copied = λ j h. at_hold m now q buf j ∙ c.copied j h ∙ sym (at_hold m now q src j);
+}
+
+-- The function may read `src` and owns the whole backing of `buf`.
+abbrev pub Owns : {A : Type 0} → Shares → World → Slice A → Slice A → Type 0
+Owns q now src buf =
+    Held (both (reading (slice_region src)) (writing (part_region buf buf.capacity))) q now
+
+pub source_read :
+    {A B C : Type 0} {c : Contract B C} {q : Shares} {w now : World} {b : B} {src buf : Slice A}
+    → Start c q w b
+    → Owns q now src buf
+    → Readable now src
+source_read {src = src} start has j j<n = held_read start has _ (rw (in_region src j j<n) refl)
+
+pub backing_owned : {A : Type 0} {q : Shares} {now : World} {src buf : Slice A}
+    → Owns q now src buf
+    → (l : Loc) → part_region buf buf.capacity l ≡ true
+    → Full now l
+backing_owned has l e = has.full l (rw e (or_true false))
+
+pub buffer_read : {A : Type 0} {q : Shares} {now : World} {src buf : Slice A}
+    → Owns q now src buf
+    → Readable now buf
+buffer_read {src = src} {buf = buf} has j j<n =
+    full_pos (backing_owned {src = src} {buf = buf} has _ (in_capacity buf j j<n))
+
+-- A step that writes no more than `buf` leaves `src` as it is.
+pub source_kept :
+    {A : Type 0} (m : Mem A) {q : Shares} {w now : World} {src buf : Slice A} {moved : Loc → Bool}
+    → Part q
+    → Valid w
+    → Owns q w src buf
+    → Frame (part_region buf buf.capacity) moved w now
+    → (j : ℕ) → j < src.size
+    → at_index m now src j ≡ at_index m w src j
+source_kept m {q = q} {src = src} {buf = buf} part valid has frame j j<n = at_kept m src j (
+    still_there {r = slice_region src} {mine = part_region buf buf.capacity} {q = q} part valid has
+      (λ l m. m) frame _ (in_region src j j<n))
+
+-- `len(buf) == n && forall i in 0..k { buf[i] == src[i] }`, as a contract
+-- says it in an invariant (`k` is `len(buf)`) or at the end (it is `len(src)`)
+abbrev pub says_copied : {A : Type 0} → Mem A → World → Slice A → Slice A → Word → ℕ → Fact
+says_copied m now src buf n k =
+    also (that (len buf ≡ n))
+      (each k λ i. need (get m now buf i) λ x. need (get m now src i) λ y. that (x ≡ y))
+
+pub say_copied :
+    {A : Type 0} {m : Mem A} {now : World} {src buf : Slice A} {n k : ℕ} {length : Word}
+    → length ≡ word n
+    → k ≡ n
+    → n ≤ src.size
+    → Readable now buf
+    → Readable now src
+    → Copied m now src buf n
+    → Says (says_copied m now src buf length k)
+say_copied {src = src} {buf = buf} {n = n} e k≡n n≤ mine theirs c =
+    (len_word buf ∙ ap word c.size ∙ sym e) & λ j j<k.
+    let j<n : j < n = omega (j<k, k≡n) in
+    let j<buf : j < buf.size = omega (j<n, c.size) in
+    let j<src : j < src.size = omega (j<n, n≤) in
+    (j<buf, mine j j<buf) & (j<src, theirs j j<src) & c.copied j j<n
+
+pub is_copied : {A : Type 0} {m : Mem A} {now : World} {src buf : Slice A} {n : ℕ}
+    → n < word_limit
+    → Says (says_copied m now src buf (word n) buf.size)
+    → Copied m now src buf n
+is_copied small (length, same) =
+    let size = size_is _ _ small length in
+    record { size = size; copied = λ j h. (same j (rw size h)).1.1 }
