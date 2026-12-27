@@ -8,8 +8,8 @@ package main
 func (t *T) foo() {
     borrows read(t)
     requires t != nil
-    // gobra[array]: requires t.f[0] == 0
-    // gobra[array]: ensures t.f[0] == 0
+    requires t.f[0] == 0
+    ensures t.f[0] == 0
 }
 
 func assert(ok bool) {

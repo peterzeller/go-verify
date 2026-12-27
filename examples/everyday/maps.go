@@ -31,7 +31,7 @@ func Count(xs []int) map[bool]int {
 	return counts
 }
 
-// Init allocates the map of a struct when it is first used.
+// Registry has a map that is allocated when it is first used.
 type Registry struct{ byName map[string]int }
 
 func (r *Registry) Register(name string, id int) {
@@ -39,4 +39,12 @@ func (r *Registry) Register(name string, id int) {
 		r.byName = make(map[string]int)
 	}
 	r.byName[name] = id
+}
+
+// Names calls a function that gets no permission for the map.
+func Names() (string, string, bool) {
+	names := map[int]string{1: "one"}
+	names[2] = "two"
+	some := positive(len(names))
+	return names[1], names[0], some
 }

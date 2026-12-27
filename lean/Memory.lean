@@ -389,6 +389,9 @@ def Dict.entries [Mem κ] [Mem α] (w : World) (m : Dict κ α) : List (κ × α
     | .entries kv => kv.map fun p => (Mem.dec p.1, Mem.dec p.2)
     | _ => []
 
+theorem Dict.entries_kept [Mem κ] [Mem α] {w v : World} {m : Dict κ α} (h : w.heap m.at = v.heap m.at) :
+    m.entries w = m.entries v := by simp only [Dict.entries, h]
+
 def Dict.region (m : Dict κ α) (l : Loc) : Prop := m.nil = false ∧ l = m.at
 
 -- Map length observes the same slot as lookup, including after a store.
@@ -5760,7 +5763,8 @@ partial def rebase (g : MVarId) (fuel : Nat) (changed := false) (failed : Lean.E
   -- Every value that is read, once.
   let reads ← IO.mkRef (#[] : Array Lean.Expr)
   let collect (t : Lean.Expr) : MetaM Unit := t.forEach fun e => do
-    if e.isAppOfArity ``World.heap 2 && !e.hasLooseBVars && !(← reads.get).contains e then
+    if (e.isAppOfArity ``World.heap 2 || e.isAppOfArity ``Dict.entries 6) && !e.hasLooseBVars &&
+        !(← reads.get).contains e then
       reads.modify (·.push e)
   collect (← instantiateMVars (← g.getType))
   for d in ← getLCtx do
@@ -5770,8 +5774,9 @@ partial def rebase (g : MVarId) (fuel : Nat) (changed := false) (failed : Lean.E
     if ← isProp ty then collect ty
   for (h, ty) in frames do
     for read in ← reads.get do
-      unless read.getArg! 0 == ty.getArg! 3 do continue
-      let l := read.getArg! 1
+      let entries := read.isAppOfArity ``Dict.entries 6
+      unless read.getArg! (if entries then 4 else 0) == ty.getArg! 3 do continue
+      let l ← if entries then mkAppM ``Dict.at #[read.getArg! 5] else pure (read.getArg! 1)
       -- Do not try a location again that this frame may have changed.
       let key := mkApp ty l
       if failed.contains key || names (ty.getArg! 0) l then continue
@@ -5786,6 +5791,7 @@ partial def rebase (g : MVarId) (fuel : Nat) (changed := false) (failed : Lean.E
         let (xs, _, _) ← forallMetaTelescopeReducing (← inferType p)
         if ← premises (xs.toList.map (·.mvarId!)) then
           let eq ← instantiateMVars (mkAppN p xs)
+          let eq ← if entries then mkAppOptM ``Dict.entries_kept #[none, none, none, none, none, none, some (read.getArg! 5), some eq] else pure eq
           let (e, g') ← g.note `kept_value eq
           if let some g'' ← rewriteAll g' e then
             return ← rebase (← g''.tryClear e) (fuel - 1) true failed
@@ -6064,6 +6070,16 @@ def ownedTerms (g : MVarId) : MetaM (Array Lean.Expr) := g.withContext do
       if hit then unless (← found.get).contains t do found.modify (·.push t)
   for d in ← getLCtx do unless d.isImplementationDetail do visit d.type
   visit (← g.getType)
+  -- A condition can read a node of a structure without naming the structure.
+  let nodes := (← found.get).flatMap fun t => if t.isAppOfArity ``World.heap 2 then #[] else t.getAppArgs
+  for d in ← getLCtx do
+    if d.isImplementationDetail || !(← isProp d.type) then continue
+    let e ← instantiateMVars d.type
+    if e.getAppFn.isConstOf ``Frame then continue
+    e.forEach fun t => do
+      if t.hasLooseBVars || !t.isAppOfArity ``World.heap 2 || !t.appArg!.isAppOfArity ``Ref.at 3 then return
+      if nodes.contains (t.appArg!.getArg! 1) then
+        unless (← found.get).contains t do found.modify (·.push t)
   found.get
 
 -- The world whose heap a term of `ownedTerms` reads.
@@ -6223,7 +6239,7 @@ def openOwned (g : MVarId) (t : Lean.Expr) (wide : Bool) : TacticM (Option MVarI
     let mut good := true
     for h in hs do
       if good && (← isProp (← inferType h)) then
-        good ← closeWith h.mvarId! (← `(tactic| first | assumption | (simp [*]; done)))
+        good ← closeWith h.mvarId! (← `(tactic| first | assumption | (simp only [Bool.not_eq_true]; assumption) | (simp [*]; done)))
     if good && !wide then
       let more := ((← instantiateMVars (← inferType (mkAppN pf hs))).find? fun s =>
         s.getAppFn.isConst && owned.contains s.getAppFn.constName! && s.getAppNumArgs == t.getAppNumArgs && s != t).isSome
@@ -6736,6 +6752,7 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
     if ← closes g (← `(tactic| go_mem_dict)) then return []
     if (t.find? fun e => e.isConstOf ``Dict.new).isSome then
       if ← closes g (← `(tactic| go_mem_new_map)) then return []
+      if ← closes g (← `(tactic| (go_mem_rebase; go_mem_new_map))) then return []
   if t.isAppOfArity ``Iff 2 then
     match ← runOn g (← `(tactic| constructor)) with
     | some gs => return (← gs.mapM closeParts).flatten

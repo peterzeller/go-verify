@@ -15,11 +15,9 @@ func foo(x []uint) (max uint) {
 
 func foo_arr() {
     loop as done {
-        invariant 0 <= done
+        invariant forall k in 0..done { max >= x[k] }
     }
-    // gobra-note[array]: invariant i <= len(x)
-    // gobra-note[quantifier]: invariant forall k int :: 0 <= k && k < i0 ==> max >= x[k]
-    // gobra[array]: assert forall i int :: 0 <= i && i < len(x) ==> max >= x[i]
+    before return { assert forall i in 0..len(x) { max >= x[i] } }
 }
 
 func bar() {}

@@ -44,3 +44,8 @@ func Max(a int, b int, c int) int {
 func Rows(x int) int {
     ensures result == x + 1
 }
+
+func Tail(x int) []int {
+    ensures write(result)
+    ensures seq(result) == seq[int]{1, 0, 0, 7}
+}

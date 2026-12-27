@@ -91,7 +91,7 @@ func TestLiteralRejections(t *testing.T) {
 // counterexample.
 func TestEverydayWorkers(t *testing.T) {
 	names := []string{"Timeout", "Escalate", "Fits", "NameOf", "Slots", "Primes", "Third", "Sparse", "Empty", "Pairs", "Pointers",
-		"Max", "Rows", "Fresh", "One", "Ages", "Swap", "Count", "Registry.Register", "Number", "Either", "Between", "Both", "Search"}
+		"Max", "Rows", "Tail", "Fresh", "One", "Ages", "Swap", "Count", "Names", "Registry.Register", "Number", "Either", "Between", "Both", "Search"}
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
 			tr := testWorkers(t, "", fixture(t, "everyday"), name, false)
@@ -127,6 +127,20 @@ func TestEverydayMutations(t *testing.T) {
 			dir := fixture(t, "everyday")
 			edit(t, filepath.Join(dir, tc.file), tc.from, tc.to)
 			expect(t, unproved, "", func() { run([]string{"prove", "--func", tc.name, dir}) })
+		})
+	}
+}
+
+// The Lean model and Go agree on new maps, literals and short-circuit calls.
+func TestEverydayDifferential(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Lean integration")
+	}
+	dir := fixture(t, "everyday")
+	for _, name := range []string{"Swap", "Registry.Register", "Pointers", "Sparse", "Between"} {
+		t.Run(name, func(t *testing.T) {
+			log := projectOutput(t, verified, "test", "--differential", "--cases", "8", "--func", name, dir)
+			containsAll(t, log, "comparison completed for 8 candidates (0 incomplete)")
 		})
 	}
 }

@@ -44,3 +44,10 @@ func Rows(x int) int {
 	m[0][1] = 5
 	return m[1][1]
 }
+
+// Tail slices an array that starts with a literal.
+func Tail(x int) []int {
+	xs := [...]int{4: 7, 0: x}
+	xs[1]++
+	return xs[1:]
+}

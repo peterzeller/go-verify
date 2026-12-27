@@ -19,6 +19,7 @@ type destination struct {
 	root   *ir.Value
 	index  *ir.Value
 	path   []step
+	view   bool // declares a local array whose elements get locations of their own
 }
 
 // A step selects a struct field, or an array element if index is set.
@@ -158,7 +159,7 @@ func (v *valueBuilder) store(d destination, rhs ir.Value) ir.Cmd {
 		if v.boxed[obj] {
 			return v.newCell(d.at, obj, rhs)
 		}
-		if v.views[obj] {
+		if v.views[obj] && !d.view {
 			v.reject(d.at, "copying a local array that is also sliced")
 		}
 		return ir.Assign{Var: x, Value: replacePart(v.whole(d), d.path, rhs)}
@@ -294,6 +295,11 @@ func (v *valueBuilder) assign(lhs, rhs []ast.Expr) ir.Cmd {
 		}
 	case len(lhs):
 		for i, x := range rhs {
+			if lit := v.viewLiteral(lhs[i], x); lit != nil {
+				t := types.NewSlice(guard.Expect[types.Array](guard.Underlying(wants[i])).Elem())
+				values[i], targets[i].view = v.sliceLiteral(lit, t, &seq), true
+				continue
+			}
 			values[i] = v.operand(x, wants[i], &seq)
 			if len(lhs) > 1 {
 				values[i] = v.save(values[i], &seq)
@@ -323,6 +329,17 @@ func (v *valueBuilder) assign(lhs, rhs []ast.Expr) ir.Cmd {
 		cmds[i] = v.store(d, values[i])
 	}
 	return seq.then(block(cmds))
+}
+
+// viewLiteral returns the literal that initializes a new local array that the
+// function also slices.
+func (v *valueBuilder) viewLiteral(lhs, rhs ast.Expr) *ast.CompositeLit {
+	id, ok := ast.Unparen(lhs).(*ast.Ident)
+	if !ok || v.info.Defs[id] == nil || !v.views[v.info.Defs[id]] {
+		return nil
+	}
+	lit, _ := ast.Unparen(rhs).(*ast.CompositeLit)
+	return lit
 }
 
 // commaOK gives the two results of a map lookup or type assertion.

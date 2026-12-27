@@ -34,3 +34,8 @@ func (r *Registry) Register(name string, id int) {
     borrows r.byName != nil implies write(r.byName)
     ensures r.byName != nil && r.byName[name] == id
 }
+
+func Names() (one, zero string, some bool) {
+    ensures one == "one"
+    ensures zero == "" && some
+}

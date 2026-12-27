@@ -11,11 +11,10 @@ func test1(s []cell) {
     }
 }
 
-// gobra[signature: array]: a contract cannot name this function or one of its types yet.
-// func test2(s [][3]int) {
-//     borrows write(s)
-//     // gobra[sequence]: assert len(seq(s)) == len(s)
-// }
+func test2(s [][3]int) {
+    borrows write(s)
+    // gobra[sequence]: assert len(seq(s)) == len(s)
+}
 
 func test3(s [][]int) {
     borrows write(s)

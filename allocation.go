@@ -128,8 +128,12 @@ func (v *valueBuilder) sliceLiteral(x *ast.CompositeLit, t types.Type, seq *step
 		given[i] = ir.Value{Type: elem, Node: given[i].Node}
 		n = max(n, i+1)
 	})
+	kind := "slice"
+	if a, ok := v.info.TypeOf(x).Underlying().(*types.Array); ok {
+		kind, n = "array", a.Len()
+	}
 	if n > min(maxLiteral, int64(alloc.Limit)) {
-		v.reject(x, "slice literal of length "+strconv.FormatInt(n, 10))
+		v.reject(x, kind+" literal of length "+strconv.FormatInt(n, 10))
 	}
 	elements := make([]ir.Value, n)
 	for i := range elements {

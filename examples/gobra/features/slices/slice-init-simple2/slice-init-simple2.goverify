@@ -3,7 +3,7 @@
 package pkg
 
 func test1() {
-    // gobra[array]: assert forall i int :: 0 <= i && i < len(s2) ==> s2[i] == a[i + 3]
+    before return { assert forall i in 0..len(s2) { s2[i] == a[i + 3] } }
 }
 
 func test2() {}
