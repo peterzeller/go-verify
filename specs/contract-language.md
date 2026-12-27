@@ -350,7 +350,7 @@ func FirstPositive(xs []int) (position int, ok bool) {
 | `invariant A` | Prove `A` on every path that arrives here. **Afterwards only `A` is known** about the variables and memory that those paths changed. |
 | `decreases e` | At a loop, `e` is never negative and gets smaller. |
 
-✔ `assert` works in `before` and `after`, and `invariant` in `loop`. An `invariant` in `after if` is still to do. It needs a rule that forgets what the branches changed.
+✔ `assert` works in `before` and `after`, and `invariant` in `loop`. An `invariant` in `after if` is still to do. It needs a rule that forgets what the branches changed. See the [proposal](branch-joining.md).
 
 A loop needs an `invariant`. After an `if` it is optional and useful when the two branches are complicated but what matters afterwards is simple.
 
