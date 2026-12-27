@@ -2,13 +2,11 @@
 
 package pkg
 
-// gobra[signature: array]: a contract cannot name this function or one of its types yet.
-// func foo1(a [6]int) {
-// }
+func foo1(a [6]int) {
+}
 
-// gobra[signature: array]: a contract cannot name this function or one of its types yet.
-// func foo2(a [6]int) {
-// }
+func foo2(a [6]int) {
+}
 
 func bar1() {}
 

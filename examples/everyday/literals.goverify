@@ -1,0 +1,56 @@
+package everyday
+
+func Primes() []int {
+    ensures write(result)
+    ensures seq(result) == seq[int]{2, 3, 5, 7}
+}
+
+func Third(a int, b int, c int) int {
+    ensures result == c
+}
+
+func Sparse() []int {
+    ensures write(result)
+    ensures seq(result) == seq[int]{9, 0, 0, 1}
+}
+
+func Empty() []string {
+    ensures result != nil && len(result) == 0
+}
+
+func Pairs(n int) []Pair {
+    ensures write(result)
+    ensures len(result) == 2 && result[0].Key == "zero" && result[1].Value == n
+}
+
+func Pointers(n int) []*Pair {
+    ensures write(result)
+    ensures write(result[0])
+    ensures len(result) == 2 && result[1] == nil
+    ensures result[0] != nil && result[0].Value == n
+}
+
+func Max(a int, b int, c int) int {
+    ensures result >= a && result >= b && result >= c
+    ensures result == a || result == b || result == c
+    loop as k {
+        invariant best >= a
+        invariant k > 0 implies best >= b
+        invariant k > 1 implies best >= c
+        invariant best == a || best == b || best == c
+    }
+}
+
+func Rows(x int) int {
+    ensures result == x + 1
+}
+
+func Tail(x int) []int {
+    ensures write(result)
+    ensures seq(result) == seq[int]{1, 0, 0, 7}
+}
+
+func Window() int {
+    before return { assert forall i in 0..len(window) { window[i] == powers[2 + i] } }
+    ensures result == 8
+}

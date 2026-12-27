@@ -3,7 +3,7 @@
 package pkg
 
 func test1() {
-    // gobra[sequence]: assert seq(a) == seq[int]{42}
+    before return { assert seq(a) == seq[int]{42} }
 }
 
 func test2() {}

@@ -543,7 +543,7 @@ func (l *logic) check(e ast.Expr, pos token.Position, want types.Type, info *typ
 		}
 		switch obj := l.src.pkg.Scope().Lookup(id.Name).(type) {
 		case *types.Const:
-			pkg.Scope().Insert(types.NewConst(token.NoPos, pkg, id.Name, obj.Type(), obj.Val()))
+			pkg.Scope().Insert(types.NewConst(obj.Pos(), pkg, id.Name, obj.Type(), obj.Val()))
 		case *types.TypeName:
 			pkg.Scope().Insert(obj)
 		}
@@ -566,7 +566,7 @@ func (l *logic) check(e ast.Expr, pos token.Position, want types.Type, info *typ
 	if err := checkExpression(pkg, e, info, want); err != nil {
 		fail(invalid, pos, "contract expression: %s", placeholderID.ReplaceAllString(err.Error(), ""))
 	}
-	return expressionBuilder{info: info, imports: &l.binding.spec.imports, position: func(ast.Node) token.Position { return pos }}
+	return expressionBuilder{info: info, src: l.src, position: func(ast.Node) token.Position { return pos }}
 }
 
 // Type-check a synthetic declaration to use the same machine sizes as

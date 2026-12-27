@@ -6,12 +6,11 @@ func (p packet) test1() {
     // gobra[permission]: requires acc(&p.buffer[0])
 }
 
-// gobra[signature: array]: a contract cannot name this function or one of its types yet.
-// func test2(p *[10]int) {
-//     borrows write(p)
-//     requires p != nil
-//     // gobra[array]: ensures p[0] == 0
-// }
+func test2(p *[10]int) {
+    borrows write(p)
+    requires p != nil
+    ensures p[0] == 0
+}
 
 func testArr() {}
 

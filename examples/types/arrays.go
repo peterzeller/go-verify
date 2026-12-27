@@ -50,3 +50,14 @@ func Fields(rows [][2]int, i int) int {
 	rows[i][1] = 5
 	return rows[i][1]
 }
+
+// Changed compares two arrays that differ in one element.
+func Changed(x int) bool {
+	var a, b [3]int
+	a[0], b[0] = x, x
+	b[1] = 12
+	return a == b
+}
+
+// IsZero compares an array with a literal.
+func IsZero(a [3]int) bool { return a == [3]int{} }

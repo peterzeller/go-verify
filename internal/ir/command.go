@@ -81,13 +81,21 @@ type (
 		Value Value
 		Next  Cmd
 	}
-	// Make allocates the zeroed backing of a slice and binds the slice.
+	// Make allocates the backing of a slice and binds the slice. It holds
+	// Elements, or zero values if there are none.
 	Make struct {
 		Allocation
 		ID               Local
 		Type             types.Type // the slice type
 		Length, Capacity Value
+		Elements         []Value
 		Next             Cmd
+	}
+	// NewMap allocates an empty map and binds it.
+	NewMap struct {
+		ID   Local
+		Type types.Type // the map type
+		Next Cmd
 	}
 	// Append writes Element behind Slice, or into a copy if there is no room,
 	// and binds the longer slice.
@@ -121,4 +129,5 @@ func (Bind) command()     {}
 func (Call) command()     {}
 func (New) command()      {}
 func (Make) command()     {}
+func (NewMap) command()   {}
 func (Append) command()   {}

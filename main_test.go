@@ -101,14 +101,14 @@ func TestFrontendRejections(t *testing.T) {
 
 func TestHostConstants(t *testing.T) {
 	for _, body := range []string{
-		"return strconv.IntSize",
-		"if strconv.IntSize == 64 { return 64 }; return 32",
+		"return len(runtime.GOOS)",
+		"if runtime.GOARCH == \"amd64\" { return 64 }; return 32",
 	} {
 		path := fixture(t, "first")
 		file := filepath.Join(path, "example.go")
-		edit(t, file, "package example", "package example\nimport \"strconv\"")
+		edit(t, file, "package example", "package example\nimport \"runtime\"")
 		edit(t, file, "return xs[0]", body)
-		expect(t, unsupported, "portable literals", func() { load(path, "").translate("First") })
+		expect(t, unsupported, "may differ between platforms", func() { load(path, "").translate("First") })
 	}
 }
 

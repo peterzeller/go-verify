@@ -19,16 +19,18 @@ func test2(s []int) {
 }
 
 func test3() {
-    // gobra[sequence]: assert seq(s) == seq[int]{0, 0, 0}
+    before return { assert seq(s) == seq[int]{0, 0, 0} }
 }
 
 func test4() {
-    // gobra[sequence]: assert len(seq(s)) == 0
-    // gobra[sequence]: assert seq(s) == seq[int]{}
+    before return {
+        assert len(seq(s)) == 0
+        assert seq(s) == seq[int]{}
+    }
 }
 
 func test5() {
-    // gobra[sequence]: assert seq(s) == seq[int]{4, 8}
+    before return { assert seq(s) == seq[int]{4, 8} }
 }
 
 func test6(s []int) {

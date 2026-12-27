@@ -146,7 +146,7 @@ Bind multiple results together with `index, found := Find(xs, target)` or assign
 
 Call a local function or method, a [linked package function](projects.md#verification-workspaces) or an [imported function with a contract](external.md) as a statement or inside an expression, for example `return p.cur()` or `if p.cur().text != s`. Each call must satisfy the callee's preconditions, including its [permissions](#permissions). Helpers use the same supported types and contracts as their callers.
 
-- In the condition of an `if`, a call may also stand on the right of `&&` or `||`. Elsewhere such a call is unsupported, because Go runs it only sometimes. Calls in the condition of a loop are unsupported too.
+- A call may stand on the right of `&&` or `||`, as in `return n != nil && n.contains(v)`. Its precondition only has to hold when Go runs it. Calls in the condition of a loop are unsupported.
 - Go doesn't fix whether an operand such as `x.n` is read before or after a call in the same statement. If the call may write memory, the verifier rejects the statement. Store one of the two in a variable first.
 
 [MoveTwice](../examples/values/example.go) passes the updated point from one call to the next. In the [helper example](../examples/helper), the caller assigns `m = smaller(m, xs[i])` and includes `assumes smaller`. The helper has its own contract.

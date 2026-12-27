@@ -49,7 +49,10 @@ func Active(b Box) int { unreachable Box.Get }
 		sum.Next.(ir.Return).Result.Node.(ir.Binary).X.Node != sum.Result {
 		t.Fatal("nested calls must bind one result per occurrence in evaluation order")
 	}
-	expect(t, unsupported, "conditionally evaluated", func() { s.translate("Guard") })
+	guarded, ok := s.translate("Guard").program.Body.(ir.Block).List[0].(ir.If)
+	if !ok || !isCall(guarded.Then) || isCall(guarded.Else) {
+		t.Fatal("the right side of && must run only if the left side holds")
+	}
 	s.translate("Nested")
 	expect(t, unsupported, "read before or after the call", func() { s.translate("Mixed") })
 	expect(t, unsupported, "standalone call", func() { s.translate("Active") })
@@ -202,3 +205,5 @@ func TestSentinelHint(t *testing.T) {
 		t.Fatalf("generated %d pop cases and %d views with offsets", useful, offset)
 	}
 }
+
+func isCall(c ir.Cmd) bool { _, ok := c.(ir.Call); return ok }
