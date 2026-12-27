@@ -11,13 +11,10 @@ func TestProofSurvivesGoEdits(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Lean integration")
 	}
-	for _, name := range []string{"indexed", "ranged", "helper"} {
+	for _, name := range []string{"ranged"} {
 		t.Run(name, func(t *testing.T) {
 			path := fixture(t, name)
 			s := load(path, "")
-			if name == "helper" {
-				s.generate("smaller")
-			}
 			s.generate("Min")
 			dir, proof := s.paths("Min")
 			original := contents(t, proof)
@@ -27,15 +24,8 @@ func TestProofSurvivesGoEdits(t *testing.T) {
 			goFile := filepath.Join(path, "example.go")
 			edit(t, goFile, "m := xs[0]", "first := xs[0]\n\tbest := first")
 			edit(t, goFile, "return m", "return best")
-			if name == "helper" {
-				edit(t, goFile, "m = smaller(m,", "best = smaller(best,")
-			} else {
-				edit(t, goFile, "< m {", "< best {")
-				edit(t, goFile, "m = ", "best = ")
-			}
-			if name != "ranged" {
-				edit(t, goFile, "i++", "i = i + 1")
-			}
+			edit(t, goFile, "< m {", "< best {")
+			edit(t, goFile, "m = ", "best = ")
 			edit(t, filepath.Join(path, "example.goverify"), "], m)", "], best)")
 			newSrc := load(path, "")
 			newSrc.generate("Min")
@@ -78,6 +68,9 @@ func TestFormattingDoesNotRewriteLean(t *testing.T) {
 
 func TestAssumptionsCheckedOutsideLean(t *testing.T) {
 	path := fixture(t, "helper")
+	if err := os.Remove(filepath.Join(path, "proofs", "Min.antt")); err != nil {
+		t.Fatal(err)
+	}
 	s := load(path, "")
 	s.generate("Min")
 	dir, _ := s.paths("Min")

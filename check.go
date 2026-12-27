@@ -82,6 +82,10 @@ type checker struct {
 	checked       map[string][]string
 	lake          *lakeProject
 	workspace     func(name string) *lakeProject
+	clean         bool                    // the --no-cache option
+	antt          map[string]*anttProject // by module root
+	anttTmp       string
+	checkedBy     struct{ lean, antt bool } // what accepted a proof so far
 }
 
 // A checker can be reused across package selections. Validate its state
@@ -174,6 +178,7 @@ type proofInput struct {
 	a            artifact
 	proof, user  string
 	modules      []leanModule // imported by the proof, see supports
+	antt         bool         // the proof is a .antt file
 	ready        bool
 	batchFailure string
 }
@@ -186,12 +191,19 @@ func (p *proofInput) legacy() bool {
 
 func (c *checker) verifyInput(p *proofInput) {
 	if p.ready {
+		c.checkedBy.lean = true
 		return
 	}
 	a := p.a
 	name := guard.Ptr(a.binding).name
 	staged := "Proof.lean"
 	d := diagnose(func() {
+		if p.antt {
+			staged = "src/Proof/" + anttKey(a.key) + ".antt"
+			c.verifyAntt(p)
+			c.checkedBy.antt = true
+			return
+		}
 		lake := c.lake
 		if lake == nil && c.workspace != nil && !p.legacy() {
 			lake = c.workspace(name)
@@ -264,6 +276,9 @@ func (c *checker) verifyInput(p *proofInput) {
 			detail += "\nTo continue manually, edit " + path + " and run\n" + command + " " + shellQuote(dir)
 		}
 		fail(d.status, token.Position{}, "%s\n%s", strings.Join(a.sites, "\n"), detail)
+	}
+	if !p.antt {
+		c.checkedBy.lean = true
 	}
 }
 
@@ -355,15 +370,27 @@ func (c *checker) check(name string) []string {
 func (c *checker) prepare(name string) *proofInput {
 	s := c.selected()
 	a := s.translate(name)
+	dir, proof := s.paths(name)
+	antt := strings.HasSuffix(proof, ".antt")
 	if c.automatic {
-		if c.quiet {
+		// The search uses Lean, whatever checks the saved proof.
+		if antt {
+			s.writeLean(a)
+		} else if c.quiet {
 			s.writeGenerated(a)
 		} else {
 			s.generateFiles(a)
 		}
 		return &proofInput{a: a, proof: "go_mem_auto (" + name + ")", user: c.search.proof(a.key)}
 	}
-	dir, proof := s.paths(name)
+	if antt {
+		// The check prints the module again, so no saved output can be stale.
+		user, err := os.ReadFile(proof)
+		if err != nil {
+			fail(unproved, token.Position{}, "%s: %v", proof, err)
+		}
+		return &proofInput{a: a, proof: proof, user: string(user), antt: true}
+	}
 	files := s.definitionCopies(a)
 	for _, file := range a.outputs() {
 		files[filepath.Join(dir, file.name)] = file.data

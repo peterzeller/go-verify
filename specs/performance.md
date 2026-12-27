@@ -27,12 +27,12 @@ Run from the repository root. This uses a disposable module so it preserves exis
 go build -o go-verify .
 work=$(mktemp -d)
 mkdir -p "$work/examples"
-cp -R examples/indexed "$work/examples/"
+cp -R examples/ranged "$work/examples/"
 printf 'module example.org/perf\n\ngo 1.24.4\n' > "$work/go.mod"
-dir="$work/examples/indexed"
+dir="$work/examples/ranged"
 ./go-verify generate --func Min "$dir"
 for mode in default native; do
-    cp examples/indexed/proofs/Min.lean "$dir/proofs/Min.lean"
+    cp examples/ranged/proofs/Min.lean "$dir/proofs/Min.lean"
     set -- check --func Min "$dir"
     if [ "$mode" = native ]; then
         set -- check --native-tactics --func Min "$dir"

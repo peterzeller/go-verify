@@ -27,8 +27,11 @@ var memoryLibrary string
 //go:embed lean/Proof.lean.tmpl
 var proofBody string
 
+// paths returns the directory of generated files and the saved proof, whose
+// extension tells which proof assistant checks it.
 func (s *source) paths(name string) (string, string) {
-	return filepath.Join(s.outputDir(), ".goverify", name), filepath.Join(s.outputDir(), "proofs", name+".lean")
+	proof := filepath.Join(s.outputDir(), "proofs", name)
+	return filepath.Join(s.outputDir(), ".goverify", name), proof + "." + proofBackend(proof, s.backend)
 }
 
 func (a artifact) module() string { return lean.MemModule(a.program) }
@@ -152,11 +155,26 @@ func (s *source) generateFiles(a artifact) {
 	if created {
 		action = "Created"
 	}
+	if strings.HasSuffix(proof, ".antt") {
+		key := anttKey(a.key)
+		fmt.Printf("Generated %s\n%s proof %s (use goverify.Generated.%s)\n", editorProject(s.root).path("Generated", key), action, proof, key)
+		return
+	}
 	fmt.Printf("Generated %s\n%s proof %s (import Generated.%s)\n", filepath.Join(dir, "Generated.lean"), action, proof, a.key)
 }
 
 func (s *source) writeGenerated(a artifact) bool {
-	dir, proof := s.paths(guard.Ptr(a.binding).name)
+	_, proof := s.paths(guard.Ptr(a.binding).name)
+	if strings.HasSuffix(proof, ".antt") {
+		return s.writeAntt(a)
+	}
+	s.writeLean(a)
+	return createOnce(proof, proofTemplate(a.key))
+}
+
+// writeLean leaves the user's proof alone.
+func (s *source) writeLean(a artifact) {
+	dir, _ := s.paths(guard.Ptr(a.binding).name)
 	for _, file := range a.outputs() {
 		writeChanged(filepath.Join(dir, file.name), file.data)
 	}
@@ -172,7 +190,6 @@ func (s *source) writeGenerated(a artifact) bool {
 			must(err)
 		}
 	}
-	return createOnce(proof, proofTemplate(a.key))
 }
 
 func writeChanged(path, data string) {

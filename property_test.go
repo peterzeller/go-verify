@@ -4,6 +4,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -91,7 +92,13 @@ func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 	testAliasWorkers(t, dir)
 	testPointerWorkers(t, dir)
 	testFlowWorkers(t, dir)
-	proofs, err := filepath.Glob("examples/*/proofs/*.lean")
+	// The Lean model runs every example, whatever checks its proof.
+	proofs, err := filepath.Glob("examples/*/proofs/*.*")
+	for i, proof := range proofs {
+		proofs[i] = strings.TrimSuffix(strings.TrimSuffix(proof, ".lean"), ".antt")
+	}
+	slices.Sort(proofs)
+	proofs = slices.Compact(proofs)
 	if err != nil || len(proofs) < 43 {
 		t.Fatal("missing example proofs", err)
 	}
@@ -101,7 +108,7 @@ func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 	nativeOnly := map[string]bool{} // the workers can't exchange an input or result
 	for _, proof := range proofs {
 		pkg := filepath.Dir(filepath.Dir(proof))
-		name := strings.TrimSuffix(filepath.Base(proof), ".lean")
+		name := filepath.Base(proof)
 		if pkg == filepath.Join("examples", "external") {
 			continue
 		}
@@ -118,7 +125,7 @@ func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 	defer pool.Close()
 	for _, proof := range proofs {
 		pkg := filepath.Dir(filepath.Dir(proof))
-		name := strings.TrimSuffix(filepath.Base(proof), ".lean")
+		name := filepath.Base(proof)
 		t.Run(filepath.Base(pkg)+"/"+name, func(t *testing.T) {
 			if filepath.Base(pkg) == "pointers" && name == "Swap" {
 				t.Skip("the worker supports one written parameter")

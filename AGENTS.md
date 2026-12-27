@@ -20,6 +20,12 @@ This repository verifies selected Go functions against external contracts using 
 - Use the [Lean proving skill](.agents/skills/lean-proving/SKILL.md) for Lean proof work and follow the [style guide](docs/lean-proof-style.md). Generation starts a proof with `go_mem_auto program`. For a saved proof, prefer `go_mem_vcs program` with named `case` steps for the conditions that need them and `all_goals go_mem_close` last: it checks several times faster and names what stays open. Preserve existing user edits unless the task includes refactoring them.
 - State substantive intermediate claims with typed `have` blocks. Use `calc` for chains and finish with `exact` and named facts. Let automation close local claims. Use `simp only` when later steps need a particular form. Keep backward refinements short. See `GV.sound` and the [worked slice update](docs/lean-proof-style.md#a-slice-update).
 
+## antt proofs
+
+- A function with a `proofs/NAME.antt` file is checked by antt instead of Lean. See [antt/README.md](antt/README.md) for the setup, the style guide and the limits. The library is `antt/src/GV`, the printer `internal/antt`.
+- Run `ANTT_HOME=… go test -run TestAntt .` after a change to either, to the IR or to an `.antt` proof. Without `ANTT_HOME` the tests are skipped. Add an entry to `TestAnttRejects` for each new proof.
+- The model must say the same as `lean/Memory.lean`. Change both together. The only axiom allowed is `Prim.Axiom.lem`, and the check reports its use.
+
 ## Proof automation
 
 - For [project checks](docs/projects.md), run `go-verify generate ./...` and `go-verify check ./...` to cover written contracts. Include `--safety` in both commands to attempt coverage of all declarations. Keep unsupported and conditional results visible. Track progress against the [self-verification plan](specs/self-verification.md).
@@ -29,7 +35,7 @@ This repository verifies selected Go functions against external contracts using 
 
 ## Coverage
 
-- Every verifier result uses the typed heap model `GV.Mem` in `lean/Memory.lean`. A function without a contract is checked against `requires true`, `ensures true` and no permissions. Run `go-verify check --safety ./...` to cover every declaration.
+- Every verifier result uses the typed heap model `GV.Mem` in `lean/Memory.lean`, or its port in `antt/src/GV`. A function without a contract is checked against `requires true`, `ensures true` and no permissions. Run `go-verify check --safety ./...` to cover every declaration.
 - [The coverage list](docs/coverage.md) names each saved proof that is still open, each disabled check and each follow-up. Tests assert that a listed proof stays unproved, so a proof that closes must leave the list in the same change. Never hide an open proof or add one without a reason.
 - Library calls use the `extern func` contracts under [library](docs/library-specs.md), which are unchecked assumptions that ship with the CLI. Keep them simple and honest: state each precondition, read and write, and add only the results a proof needs. Leave out functions that call back or keep an argument. `internal/libspec/specs` holds the older notes that are not converted yet. Keep functions that use `reflect` few and small.
 
@@ -39,5 +45,5 @@ This repository verifies selected Go functions against external contracts using 
 - Keep 64-bit Go `int`, `uint` and `uintptr` semantics on every host. Preserve signedness, explicit widths, evaluation order, short-circuiting, Go zero values, aliases and bounds. Reject constructs the model cannot faithfully express.
 - Extend the shared `ir.Cmd` and `ir.Value` trees and the single `GV.Mem` model in `lean/Memory.lean` when adding operations. Define execution first, then extend `vc` and its soundness theorem `total`. Keep `GV.Mem.TotalCorrect` independent of proof tactics and verification conditions. Test new features in combination, such as a write inside a loop.
 - Require total correctness, including termination, for every verified result. Put safety and permission rules in Lean. Check reads against positive shares and shared writes against full shares. Preserve the allocation identity and return the borrowed share. Model the pre-state separately when updating a caller's data.
-- Keep the theorem audit independent of the proof script. Only `propext`, `Classical.choice` and `Quot.sound` are allowed transitively. Never rely on `sorry`, new axioms or unchecked computation. Conditional assumptions must remain visible and exit nonzero. Disclose the trusted translator and model.
+- Keep the theorem audit independent of the proof script. Only `propext`, `Classical.choice` and `Quot.sound` are allowed transitively in Lean. Never rely on `sorry`, new axioms or unchecked computation. Conditional assumptions must remain visible and exit nonzero. Disclose the trusted translator and model.
 - For a new construct, add a small Go example, a matching contract and a kernel-checked proof. Exercise a nearby invalid program or false specification too. Prefer proof arguments inferred from hypotheses over numeric slot IDs. Update the implemented reference and support limits together.

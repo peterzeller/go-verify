@@ -21,6 +21,7 @@ type linkOptions struct {
 	paths   []string
 	sources map[*types.Package]*source
 	caller  string
+	backend string // see proofBackend
 }
 
 func (l *linkOptions) add(path string) error {
@@ -67,6 +68,7 @@ func (l *linkOptions) packages(dir string, recursive bool) []*packages.Package {
 }
 
 func (l *linkOptions) attach(s *source, dir string) {
+	s.backend = l.backend
 	if dir == "" {
 		return
 	}

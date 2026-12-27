@@ -25,6 +25,7 @@ type source struct {
 	contracts            map[string]*specFile
 	invariants           map[*types.TypeName]*resolvedInvariant
 	safety               bool
+	backend              string // the --backend option, see proofBackend
 	library              *contractLibrary
 	constants            constantIndex
 }

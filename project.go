@@ -325,9 +325,17 @@ func (v *invocation) showSummary(t coverage) {
 	}
 	if proofResult && !v.verbose {
 		fmt.Print(" (trusted: Go/.goverify translation and model fidelity")
+		if v.checkedBy.antt {
+			fmt.Print(", antt with its native numbers")
+		}
 		for _, l := range v.projects {
 			if l != nil {
-				fmt.Print(", private Lake cache")
+				if v.checkedBy.lean || !v.checkedBy.antt {
+					fmt.Print(", private Lake cache")
+				}
+				if v.checkedBy.antt {
+					fmt.Print(", private antt cache")
+				}
 				break
 			}
 		}

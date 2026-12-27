@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -64,7 +65,7 @@ func TestSelfVerification(t *testing.T) {
 		for _, file := range pkg.EmbedFiles {
 			copyFile(filepath.Join(dir, file))
 		}
-		for _, pattern := range []string{"?*.goverify", "proofs/*.lean"} {
+		for _, pattern := range []string{"?*.goverify", "proofs/*.*", "proofs/Lemmas/*"} {
 			files, err := filepath.Glob(filepath.Join(dir, pattern))
 			if err != nil {
 				t.Fatal(err)
@@ -97,6 +98,8 @@ func TestSelfVerification(t *testing.T) {
 		Unbox UnboxOr Var Counter Deref ApplyBuiltin`) {
 		required = append(required, "/internal/ir.("+node+").valueNode")
 	}
+	// These rest on antt proofs. The antt tests in CI check them.
+	needAntt := []string{".(*parser).pop", ".(*parser).eat", ".(*parser).want"}
 	for _, command := range []string{"generate", "check"} {
 		if testing.Short() && command == "check" {
 			continue
@@ -128,6 +131,10 @@ func TestSelfVerification(t *testing.T) {
 			}
 		}
 		for _, key := range required {
+			if !seen[key] && command == "check" && os.Getenv("ANTT_HOME") == "" && slices.Contains(needAntt, key) {
+				t.Log("not checked without antt:", key)
+				seen[key] = true
+			}
 			if !seen[key] {
 				t.Errorf("lost %s %s", status, key)
 			}

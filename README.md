@@ -100,7 +100,7 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 | [Higher-order First](examples/higher) | Inheritance of any property that holds for every entry value |
 | [Next](examples/overflow) | Signed wraparound and explicit conversion to mathematical integers |
 | [Move, MoveCopy and NewPoint](examples/values/example.go) | Update a caller's field through a pointer, update just a local copy, and initialize a struct |
-| [MoveAll](examples/values/proofs/MoveAll.lean) | In-place field updates in a slice range loop with a quantified invariant |
+| [MoveAll](examples/values/proofs/MoveAll.antt) | In-place field updates in a slice range loop with a quantified invariant |
 | [FirstPoint](examples/values/proofs/FirstPoint.lean) | An early loop return and a property quantified over structs |
 | [Cursor.Take](examples/methods/proofs/Cursor.Take.lean) | Call a value method, read a nested slice and update the caller’s position through a pointer receiver |
 | [Table.Current and Bookmark.Current](examples/methods/example.goverify) | Read a nested map and a nullable pointer under distinct method contracts |
@@ -117,7 +117,7 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 | [Collect and Pair](examples/ownership/ownership.go) | Grow a slice in a struct field through a helper that takes and returns its [permission](docs/goverify.md#contracts-move-permissions) |
 | [Reuse and ReadThenWrite](examples/ownership/ownership.goverify) | Preserve reserved capacity and alternate temporary read and write borrows |
 | [Reset](examples/ownership/ownership.go) | Keep the result of a helper call under a second name and reuse the first for a separate allocation |
-| [scanTokens](proofs/scanTokens.lean) | [Scanner loop](docs/external.md#the-parsers-scanner-loop) under three explicit library assumptions, including progress on skipped semicolons |
+| [scanTokens](proofs/scanTokens.antt) | [Scanner loop](docs/external.md#the-parsers-scanner-loop) under three explicit library assumptions, including progress on skipped semicolons |
 | [appendToken](proofs/appendToken@functional.lean) | Put the parser's EOF sentinel last when the scanner supplies an empty-text token |
 | [Label, Put and Count](examples/values/example.goverify) | Distinguish missing keys from zero values, insert or replace entries, and increment a counter |
 | [SetCell, Days and Sum](examples/types/arrays.go) | Copy, update and range over [arrays](docs/values.md#arrays), also in fields behind a pointer |
@@ -177,7 +177,7 @@ The replay replaces `30` with `7`. See [slice regions and aliases](docs/values.m
 ./go-verify check --func appendToken --spec functional .
 ```
 
-The replay appends `8` into the last slot of the backing array. Change `"cap":2` to `"cap":1` to force a new allocation. Both calls return `[3,8]`. Only the first overwrites `5`. See [slice construction and growth](docs/values.md#slice-construction-and-growth) for the permission and allocation bounds. The [parser contract](parser.goverify) verifies a single append. The [scanner loop](proofs/scanTokens.lean) is not yet proved on the typed heap model.
+The replay appends `8` into the last slot of the backing array. Change `"cap":2` to `"cap":1` to force a new allocation. Both calls return `[3,8]`. Only the first overwrites `5`. See [slice construction and growth](docs/values.md#slice-construction-and-growth) for the permission and allocation bounds. The [parser contract](parser.goverify) verifies a single append. The [scanner loop](proofs/scanTokens.antt) calls it for every token.
 
 ## Verify a field update
 
@@ -247,6 +247,12 @@ Commit your proof and specification. Generated files are disposable.
 
 Write the contract of a loop as `loop { … }`, or `loop 2 { … }` if there are several. Numbering starts at one in source order. Each indexed loop needs an invariant and a `decreases` measure. For a range loop, `loop as done { … }` names the number of finished iterations, and termination is proved for you. With `before` and `after`, you can [`assert` facts](docs/goverify.md#facts-inside-a-body) around an `if`, a call or a loop, and before a `return`. See the [implemented language reference](docs/goverify.md) for all clauses, scope rules, operator precedence and examples.
 
+### Lean or antt
+
+The saved proof decides which proof assistant checks a function: `proofs/Name.lean` belongs to Lean, `proofs/Name.antt` to [antt](antt/README.md). Without a saved proof, or with one of each, `generate` and `check` take `--backend lean` (the default) or `--backend antt`. A function can call one that the other proof assistant checks. `prove` always searches with Lean.
+
+antt covers fewer Go features and has no automatic proof. Its checks need `ANTT_HOME`, the `antt` folder of a built checkout. Without it, functions with an antt proof are reported as `UNPROVED`, not checked.
+
 ## Open the proofs in a Lean editor
 
 Open the folder containing `go.mod` in an editor with Lean 4 support. In this repository, build `go-verify` and run the following command at the root.
@@ -255,7 +261,7 @@ Open the folder containing `go.mod` in an editor with Lean 4 support. In this re
 ./go-verify generate ./...
 ```
 
-Open [the indexed proof](examples/indexed/proofs/Min.lean) and [the range proof](examples/ranged/proofs/Min.lean) side by side. Both belong to **one Lake project**. They import `Generated.examples.indexed.Min` and `Generated.examples.ranged.Min`. Use **Go to Definition** on `program` to see the translation for that proof. Edit the saved proof, then run `./go-verify check --func Min examples/indexed` to check the theorem, audit its dependencies and resolve helper assumptions.
+Open [a slice read](examples/first/proofs/First.lean) and [the range proof](examples/ranged/proofs/Min.lean) side by side. Both belong to **one Lake project**. They import `Generated.examples.first.First` and `Generated.examples.ranged.Min`. Use **Go to Definition** on `program` to see the translation for that proof. Edit the saved proof, then run `./go-verify check --func Min examples/ranged` to check the theorem, audit its dependencies and resolve helper assumptions.
 
 After a Go or contract edit, regenerate and refresh the file dependencies in your Lean editor. [Project setup and migration](docs/projects.md#lean-editor-setup) explains existing Lake projects and older proofs.
 

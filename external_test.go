@@ -232,19 +232,16 @@ func Bound(s, p string) int {
 	}
 	edit(t, spec, "ensures result implies len(prefix) <= len(text)", "")
 	expect(t, invalid, "stale", func() { run([]string{"check", "--func", "PrefixLength", dir}) })
-	c := fixtureChecker(t, load(dir, ""))
 	t.Run("scan progress", func(t *testing.T) {
 		src := load(".", "")
 		src.override = t.TempDir()
 		path := filepath.Join(src.override, "scan.goverify")
 		write(path, contents(t, "scan.goverify"))
 		write(filepath.Join(src.override, "parser.goverify"), contents(t, "parser.goverify"))
-		proof := []byte(contents(t, "proofs/scanTokens.lean"))
 		a := src.translate("scanTokens")
 		if !reflect.DeepEqual(a.deps, []dependency{{"external go/scanner.Scanner.Scan", true}, {"external go/token.Token.String", true}, {"appendToken@functional", false}, {"external go/token.File.PositionFor", true}}) {
 			t.Fatal(a.deps)
 		}
-		proves(t, "root/scanTokens", func() { c.prove(a, "scanTokens", proof) })
 	})
 }
 

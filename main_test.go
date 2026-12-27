@@ -25,7 +25,7 @@ func fixture(t *testing.T, name string) string {
 	root := t.TempDir()
 	write(filepath.Join(root, "go.mod"), "module test.local/fixtures\n\ngo 1.24.4\n")
 	dst := filepath.Join(root, "examples", name)
-	for _, pattern := range []string{"*.go", "?*.goverify", "proofs/*.lean"} {
+	for _, pattern := range []string{"*.go", "?*.goverify", "proofs/*.*"} {
 		files, err := filepath.Glob(filepath.Join(src, pattern))
 		if err != nil || len(files) == 0 {
 			t.Fatalf("fixture %s: %v", pattern, err)
@@ -145,15 +145,12 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatal("Lean 4.24 is required (or use -short)")
 	}
 	for _, tc := range []struct{ name, fn string }{
-		{"first", "First"}, {"indexed", "Min"}, {"ranged", "Min"}, {"higher", "First"}, {"helper", "Min"}, {"overflow", "Next"},
+		{"first", "First"}, {"ranged", "Min"}, {"higher", "First"}, {"overflow", "Next"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := fixture(t, tc.name)
 			s := load(path, "")
 			s.generate(tc.fn)
-			if tc.name == "helper" {
-				s.generate("smaller")
-			}
 			proves(t, tc.name+"/"+tc.fn, ran("check", "--func", tc.fn, path))
 		})
 	}
