@@ -47,3 +47,10 @@ func Fields(rows [][2]int, i int) int {
     ensures result == 5
     ensures rows[i][0] == old(rows[i][0])
 }
+
+func Changed(x int) bool { ensures !result }
+
+func IsZero(a [3]int) bool {
+    requires forall i in 0..len(a) { a[i] == 0 }
+    ensures result
+}

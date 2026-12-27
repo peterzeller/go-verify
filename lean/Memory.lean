@@ -4462,8 +4462,10 @@ elab "go_mem_vcs " prog:term : tactic => do
     let (s, rest) ← andSplit g
     s.setTag `requires_safe
     let (_, rest) ← introNamed rest "requires"
-    let some rest ← normHyps prog rest #["requires"] | setGoals [s]
-    let gs ← (walk prog helpers [] rest).run' {}
+    -- A precondition that never holds leaves only its own safety.
+    let gs ← match ← normHyps prog rest #["requires"] with
+      | some rest => (walk prog helpers [] rest).run' {}
+      | none => pure []
     -- Each condition once, without its hypotheses.
     let mut out := #[]
     for g in s :: gs do
@@ -5524,6 +5526,62 @@ macro "go_mem_parts" : tactic => `(tactic| (
     | go_mem_fact
     | go_mem_arith
     | (split <;> first | done | with_reducible rfl | go_mem_fact | go_mem_arith)))
+
+-- Whether two arrays are equal, by their elements. For equal ones the position
+-- stays a variable. Different ones have a position that shows it.
+elab "go_mem_arrays" : tactic => do
+  let rest := (← getGoals).tail
+  let g ← getMainGoal
+  g.withContext do
+    let t := (← instantiateMVars (← g.getType)).consumeMData
+    let differ := t.isAppOfArity ``Not 1
+    let some (ty, a, b) := (if differ then (t.getArg! 0).consumeMData else t).eq? | throwError "go_mem_arrays: no equation"
+    unless ty.isAppOfArity ``Arr 2 do throwError "go_mem_arrays: no arrays"
+    if !differ then
+      if let some [] ← runOn g (← `(tactic| (with_reducible apply GV.Mem.Arr.ext; go_mem_fact))) then
+        setGoals rest
+        return
+    -- The value of an element out of bounds, as the terms name it.
+    let α := ty.getArg! 1
+    let mut z? : Option Lean.Expr := none
+    let mut context := #[t]
+    for d in ← getLCtx do unless d.isImplementationDetail do context := context.push (← instantiateMVars d.type)
+    for u in context do
+      if z?.isSome then break
+      z? := (u.find? fun e => !e.hasLooseBVars && ((e.isAppOfArity ``Arr.fill 3 && e.getArg! 0 == α) ||
+        (e.isAppOfArity ``List.getD 4 && e.getArg! 0 == α))).map (·.appArg!)
+    let z ← match z? with
+      | some z => pure z
+      | none => mkAppOptM ``Inhabited.default #[α, none]
+    let same ← mkAppOptM ``Arr.eq_iff #[none, none, z, a, b]
+    let elements ← `(tactic| (
+      simp (disch := omega) only [GV.Mem.Arr.getD_set, GV.Mem.Arr.getD_fill, Bool.true_and, Bool.and_true, if_pos, if_neg, and_self, true_and, and_true]
+      try (repeat' split)
+      all_goals first | done | rfl | (exfalso; omega) | go_mem_decide | go_mem_fact | go_mem_arith))
+    if differ then
+      let (h, g) ← g.intro `same
+      let (h, g) ← g.withContext do g.note `each (← mkAppM ``Iff.mp #[same, .fvar h])
+      let some n := (← whnf (ty.getArg! 0)).nat? <|> (← whnf (ty.getArg! 0)).rawNatLit? | throwError "go_mem_arrays: unknown length"
+      for i in [0:min n 16] do
+        let saved ← saveState
+        let done ← g.withContext do
+          let i := mkNatLit i
+          let lt ← mkDecideProof (← mkAppM ``LT.lt #[i, ty.getArg! 0])
+          let here := mkApp2 (.fvar h) i lt
+          let no ← mkFreshExprSyntheticOpaqueMVar (mkNot (← instantiateMVars (← inferType here)).headBeta)
+          unless ← closes no.mvarId! elements do return false
+          g.assign (← mkFalseElim (← g.getType) (mkApp no here))
+          return true
+        if done then
+          setGoals rest
+          return
+        saved.restore
+      throwError "go_mem_arrays: no position shows a difference"
+    let gs ← g.apply (← mkAppM ``Iff.mpr #[same])
+    setGoals gs
+    evalTactic (← `(tactic| (intro i below; $elements)))
+    unless (← getGoals).isEmpty do throwError "go_mem_arrays: an element stays open"
+    setGoals rest
 
 -- An interface value whose dynamic type a test or an assertion has shown.
 macro "go_mem_dynamic" : tactic => `(tactic| (
@@ -6864,6 +6922,8 @@ partial def closeParts (g : MVarId) : TacticM (List MVarId) := g.withContext do
     if ← closes g (← `(tactic| (simp only [BitVec.ofInt_natCast]; go_mem_arith))) then return []
   if (t.find? fun e => e.isConstOf ``Arr.items || e.isConstOf ``Ref.same).isSome then
     if ← closes g (← `(tactic| go_mem_parts)) then return []
+  if (t.find? fun e => e.isAppOfArity ``Eq 3 && (e.getArg! 0).isAppOf ``Arr).isSome then
+    if ← closes g (← `(tactic| go_mem_arrays)) then return []
   if ← (← getLCtx).anyM fun d => return ((← instantiateMVars d.type).find? (·.isConstOf ``Iface.is)).isSome then
     if ← closes g (← `(tactic| go_mem_dynamic)) then return []
   -- Objects behind pointers, which may be new or shared by two pointers.
