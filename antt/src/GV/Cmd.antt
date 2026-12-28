@@ -68,6 +68,18 @@ pub record Meets {A B : Type 0} (o : Calls) (id : ℕ) (c : Contract A B) : Type
       → (r : B) × (w' : World) × (back : Shares) × (o A B id w a ≡ some (r, w'))
         × (Returns c q w a r w' back)
 
+-- The contract for a call that must also make the measure smaller.
+abbrev pub below : {A B : Type 0} → Contract A B → (World → A → Expr ℤ) → ℤ → Contract A B
+below c m bound = record {
+  keeps = c.keeps;
+  takes = c.takes;
+  gives = c.gives;
+  pre = λ w a.
+      E.also (c.pre w a)
+        (E.need (m w a) λ n. E.also (E.that (Z.◌≤◌ Z.𝟘 n)) (E.that (Z.◌<◌ n bound)));
+  post = c.post;
+}
+
 pub data Cmd (σ R : Type 0) : Type 1 where
   reject : Cmd σ R
   skip : Cmd σ R

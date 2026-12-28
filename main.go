@@ -107,6 +107,7 @@ func run(args []string) int {
 	if args[0] == "prove" {
 		flags.UintVar(&search.goalBudget, "goal-budget", 0, "Lean heartbeats per condition (0 uses only the theorem limit)")
 		flags.BoolVar(&search.joinBranches, "join-branches", false, "share proof work after branches assigning the same local")
+		flags.DurationVar(&search.time, "search-time", 3*time.Minute, "time limit of the search for an antt proof, per function")
 		flags.BoolVar(&search.deep, "deep", false, "quadruple the automatic proof's theorem heartbeat limit")
 	}
 	var safety bool
@@ -188,7 +189,7 @@ func run(args []string) int {
 	}
 	defer v.close()
 	if v.automatic && v.verbose {
-		fmt.Println("Automatic proof with go_mem_auto. Existing proof files are preserved and skipped.")
+		fmt.Println("Automatic proof. Existing proof files are preserved and skipped.")
 	}
 	if *name == "" || *all {
 		v.filter = *name

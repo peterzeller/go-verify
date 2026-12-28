@@ -1,0 +1,33 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read, reads_old, unchanged
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.Definitions_p as D1
+use goverify.Generated.F as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes. (grind only (routine, D1.close_list, yes),
+          record {
+            owned = grind only (routine, start.writes, start.apart, D1.open_list, yes);
+            then =
+                finishes
+                  (record {
+                    apart = grind only (routine, start.apart, reads_old start, D1.open_list,
+                        D1.close_list, D1.keep_list, yes);
+                    full = grind only (routine, start.writes, can_read start, start.apart,
+                        D1.open_list, D1.close_list, D1.keep_list);
+                    part = grind only routine;
+                  })
+                  λ back can.
+                    (grind only (routine, start.apart, reads_old start, D1.open_list, D1.close_list,
+                        D1.keep_list, yes, can),
+                      (grind only (routine, start.writes, start.apart),
+                      grind only (routine, start.apart, reads_old start, D1.open_list,
+                        D1.close_list, D1.keep_list)));
+          });
+      otherwise = λ no. finishes (unchanged start) λ back can.
+          (grind only (routine, D1.close_list, no),
+            (grind only (routine, start.writes, start.apart), grind only routine));
+    })

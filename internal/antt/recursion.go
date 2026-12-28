@@ -31,15 +31,19 @@ func (d *definitions) uses() string {
 }
 
 // Nonrecursive predicates use E.Fact in the program itself. Shared
-// values have no implicit world parameter and return E.Expr.
+// values have no implicit world parameter and return E.Expr. A definition that
+// owns memory is a T.Owned instead, for each world.
 func valueDefinitionSupported(def *ir.Definition) bool {
-	return !def.Reads && !def.Owns && (def.Recursive || !isBool(def.Body.Type))
+	return def.Owns || !def.Reads && (def.Recursive || !isBool(def.Body.Type))
 }
 
 // refer returns the name of a value definition in the module that is being
 // printed.
 func (d *definitions) refer(def *ir.Definition) string {
 	name := "def_" + def.Name
+	if def.Owns {
+		name = "own_" + def.Name
+	}
 	switch {
 	case !valueDefinitionSupported(def) || def.File == nil:
 		unsupported("the contract definition %s", def.Name)
@@ -55,7 +59,14 @@ func (d *definitions) refer(def *ir.Definition) string {
 		i = len(d.used)
 		d.used = append(d.used, def.File)
 	}
-	return "D" + strconv.Itoa(i+1) + "." + name
+	module := "D" + strconv.Itoa(i+1) + "."
+	switch equation := module + "equation_" + def.Name; {
+	case def.Owns:
+		d.structures(module, def)
+	case def.Recursive && !slices.Contains(d.equations, equation):
+		d.equations = append(d.equations, equation)
+	}
+	return module + name
 }
 
 // valueDefinition emits an equation for a recursive definition. A recursive call uses
@@ -63,6 +74,10 @@ func (d *definitions) refer(def *ir.Definition) string {
 // def_f, step_f and equation_f differ in their prefix, so that no definition
 // takes a name that another one needs.
 func (d *definitions) valueDefinition(def *ir.Definition) {
+	if def.Owns {
+		d.structureDefinition(def)
+		return
+	}
 	name := "def_" + def.Name
 	if d.taken[name] {
 		return
@@ -148,8 +163,12 @@ func (p printer) call(x ir.Invoke) term {
 		switch f := x.Fn.Node.(type) {
 		case ir.FunctionOf:
 			def := guard.Ptr(f.Def)
-			if valueDefinitionSupported(def) || def.Recursive || def.Owns {
-				return app(p.defs.refer(def), args...)
+			if valueDefinitionSupported(def) || def.Recursive {
+				out := app(p.defs.refer(def), args...)
+				if def.Recursive { // it doesn't unfold by itself
+					out = app("E.call", out)
+				}
+				return out
 			}
 			result := app("E.Expr", p.defs.dataType(def.Body.Type))
 			head := p.declare(def, "value_", result, func(p printer) term { return p.value(def.Body) })
@@ -187,7 +206,7 @@ func zeroOf(t types.Type) term {
 	if ir.IsInteger(t) {
 		return app("Z.of_nat", atom("0"))
 	}
-	if c, ok := ir.ContentsOf(t); ok && c.Kind == ir.Seq {
+	if _, ok := ir.ContentsOf(t); ok {
 		return atom("[]")
 	}
 	return zeroValue(t)

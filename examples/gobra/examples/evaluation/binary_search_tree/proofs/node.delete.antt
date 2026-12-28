@@ -1,0 +1,505 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Auto use routine
+from goverify.GV.Collect use collections, joined_assoc, joined_nil
+from goverify.GV.Expr use Says
+from goverify.GV.Proof use writes_old
+from goverify.GV.Solve use words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.GV.World as W
+from goverify.GV.World use Loc, at, enc, joined, mem_bits, mem_ref, ref_region, write
+use goverify.Generated.examples_evaluation_binary_5fsearch_5ftree_node_2edelete as G
+use goverify.Lemmas.Cut as C
+use goverify.Lemmas.SearchTree as N
+use goverify.Lemmas.Sorted as S
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Bool use Bool, false, true
+from std.List use [], ◌∷◌
+from std.Path use refl, subst, ◌∙◌, ◌≡◌
+
+abbrev Pos : W.Shares → (Loc → Bool) → Type 0
+Pos own nodes = (l : Loc) → nodes l ≡ true → 𝟘 <ᵠ own l
+
+-- What the function returns with
+final : (w now : W.World) (args : G.Args) (r : W.Ref W.One) (back : W.Shares)
+    → (N.tree w.heap args.n).ok
+    → Pos w.own (N.tree w.heap args.n).nodes
+    → (N.tree now.heap r).ok
+    → Pos back (N.tree now.heap r).nodes
+    → C.Cut (N.tree w.heap args.n).value (N.tree now.heap r).value args.value
+    → Says (G.spec_post w args r (W.hold now back))
+final w now args r back ok can ok' can' cut = (((ok', can'),
+      λ i h j k. (omega (words, h, k), (omega (words, h, k),
+        grind only (words, S.sorted _ cut.rising i h j k)))),
+    (((ok', can'), ((ok, can), C.subset cut)), (((ok, can), tt),
+    λ given. ((ok', can'), ((ok, can), C.same cut (C.member _ _ given.1))))))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given9. ((grind only start.apart, grind only (routine, start.writes)),
+        λ i21 i21<n i22 i22<n. (grind only (routine, words, i22<n, i21<n),
+          (grind only (routine, words, i22<n, i21<n), tt)))),
+    λ requires.
+      let self = args.n in
+      let here : args.n.nil ≡ false = requires.0 in
+      let solid : (N.tree w.heap self).ok = grind only start.apart in
+      let old : (l : Loc) → (N.tree w.heap self).nodes l ≡ true → l.0 < w.next =
+        λ l e. writes_old start l (grind only e) in
+      let n = N.node w.heap self here solid in
+      let nodes = N.nodes_are w.heap self here solid in
+      let size = N.size_is w.heap self here solid in
+      let was = N.value_is w.heap self here solid in
+      let A = (N.tree w.heap (N.left w.heap self)).value in
+      let B = (N.tree w.heap (N.right w.heap self)).value in
+      let x = N.value w.heap self in
+      let order : S.Sorted (N.tree w.heap self).value =
+        λ i h j k. grind only (routine, words, requires.1.1 i h j k) in
+      let around : S.Around A x B = S.around A x B (subst S.Sorted was order) in
+      (grind only (routine, here, start.apart, start.writes, solid, nodes, n.on_left, n.on_right,
+          n.not_left, n.not_right),
+        (grind only (routine, here, start.apart, start.writes, solid, nodes, n.on_left, n.on_right,
+          n.not_left, n.not_right),
+        record {
+          then = λ yes.
+              (grind only (routine, here, start.apart, start.writes, solid, nodes, n.on_left,
+                  n.on_right, n.not_left, n.not_right),
+                record {
+                  meets = deps.0;
+                  lent = record {
+                    apart = grind only (routine, here, start.apart, start.writes, solid, nodes,
+                        n.on_left, n.on_right, n.not_left, n.not_right, yes);
+                    full = grind only (routine, here, start.apart, start.writes, solid, nodes,
+                        n.on_left, n.on_right, n.not_left, n.not_right, yes);
+                    part = grind only (routine, here, start.apart, start.writes, solid, nodes,
+                        n.on_left, n.on_right, n.not_left, n.not_right, yes);
+                  };
+                  requires = λ lent can.
+                      ((grind only (routine, here, start.apart, start.writes, solid, nodes,
+                            n.on_left, n.on_right, n.not_left, n.not_right, yes, can),
+                          (grind only (routine, here, start.apart, start.writes, solid, nodes,
+                            n.on_left, n.on_right, n.not_left, n.not_right, yes, can),
+                          λ i i<n i2 i2<n. (omega (words, i<n, i2<n), (omega (words, i<n, i2<n),
+                            grind only
+                              (routine, words, S.sorted A around.on_left i i<n i2 i2<n))))),
+                        (grind only (routine, here, start.apart, start.writes, solid, nodes,
+                          n.on_left, n.on_right, n.not_left, n.not_right, yes, can),
+                        (grind only (routine, words, collections), omega (words, size))));
+                  then = λ r later _ _ returned.
+                      let last = write later (at self 1) (enc mem_ref r) in
+                      let swapped : N.Swapped w.heap later.heap w.next (N.left w.heap self) r =
+                        record {
+                          ok = returned.apart.1;
+                          source = grind only (routine, returned.gains.source);
+                          rest = grind only (routine, returned.frame.heap);
+                        } in
+                      let same : (l : Loc)
+                          → ref_region self l ≡ false
+                          → last.heap l ≡ later.heap l =
+                        grind only (routine, here) in
+                      let stays =
+                        N.node_left w.heap later.heap last.heap w.next self r here solid old same
+                          swapped in
+                      let built =
+                        N.swap_left w.heap later.heap last.heap w.next self r here solid old same
+                          swapped (grind only routine) (grind only routine) in
+                      let root : N.value last.heap self ≡ x = grind only (routine, stays 0) in
+                      let A' = (N.tree later.heap r).value in
+                      let after : (N.tree last.heap self).value ≡ joined (joined A' [ x ]) B =
+                        built.value ∙ rw root refl in
+                      let cut : C.Cut (N.tree w.heap self).value (N.tree last.heap self).value
+                          args.value =
+                        rw (was, after)
+                          (C.cut_left A A' x args.value B around (grind only (routine, words, yes))
+                            (C.told A _ args.value
+                              (λ i h j k. grind only (routine, words, returned.ensures.0.1 i h j k))
+                              returned.ensures.1.0.1.1
+                              λ given y.
+                                (returned.ensures.1.1.1 ((returned.ensures.1.0.1.0.0,
+                                      returned.ensures.1.0.1.0.1),
+                                    given)).1.1
+                                  y)) in
+                      (grind only (routine, here),
+                        record {
+                          owned = grind only (routine, here, nodes, old, start.writes,
+                              returned.frame.own, returned.gains.full, n.not_left, n.apart);
+                          then =
+                              finishes
+                                (record {
+                                  apart = (tt, built.ok, grind only routine);
+                                  full = grind only (routine, here, nodes, old, start.writes,
+                                      returned.frame.own, returned.gains.full, n.not_left, n.apart,
+                                      built.parts);
+                                  part = grind only (routine, here, nodes, old, start.writes,
+                                      returned.frame.own, returned.gains.full, n.not_left, n.apart,
+                                      built.parts);
+                                })
+                                λ back can.
+                                  final w last args self back solid
+                                    (grind only (routine, start.writes)) built.ok
+                                    (grind only (routine, can)) cut;
+                        });
+                });
+          otherwise = λ no.
+              (grind only (routine, here, start.apart, start.writes, solid, nodes, n.on_left,
+                  n.on_right, n.not_left, n.not_right),
+                (grind only (routine, here, start.apart, start.writes, solid, nodes, n.on_left,
+                  n.on_right, n.not_left, n.not_right),
+                record {
+                  then = λ yes2.
+                      (grind only (routine, here, start.apart, start.writes, solid, nodes,
+                          n.on_left, n.on_right, n.not_left, n.not_right),
+                        record {
+                          meets = deps.0;
+                          lent = record {
+                            apart = grind only (routine, here, start.apart, start.writes, solid,
+                                nodes, n.on_left, n.on_right, n.not_left, n.not_right, yes2);
+                            full = grind only (routine, here, start.apart, start.writes, solid,
+                                nodes, n.on_left, n.on_right, n.not_left, n.not_right, yes2);
+                            part = grind only (routine, here, start.apart, start.writes, solid,
+                                nodes, n.on_left, n.on_right, n.not_left, n.not_right, yes2);
+                          };
+                          requires = λ lent can.
+                              ((grind only (routine, here, start.apart, start.writes, solid, nodes,
+                                    n.on_left, n.on_right, n.not_left, n.not_right, yes2, can),
+                                  (grind only (routine, here, start.apart, start.writes, solid,
+                                    nodes, n.on_left, n.on_right, n.not_left, n.not_right, yes2,
+                                    can),
+                                  λ i5 i5<n i6 i6<n. (omega (words, i5<n, i6<n),
+                                    (omega (words, i5<n, i6<n),
+                                    grind only (routine, words,
+                                      S.sorted B around.on_right i5 i5<n i6 i6<n))))),
+                                (grind only (routine, here, start.apart, start.writes, solid, nodes,
+                                  n.on_left, n.on_right, n.not_left, n.not_right, yes2, can),
+                                (grind only (routine, words, collections), omega (words, size))));
+                          then = λ r2 later2 _ _ returned2.
+                              let last = write later2 (at self 2) (enc mem_ref r2) in
+                              let swapped : N.Swapped w.heap later2.heap w.next
+                                  (N.right w.heap self) r2 =
+                                record {
+                                  ok = returned2.apart.1;
+                                  source = grind only (routine, returned2.gains.source);
+                                  rest = grind only (routine, returned2.frame.heap);
+                                } in
+                              let same : (l : Loc)
+                                  → ref_region self l ≡ false
+                                  → last.heap l ≡ later2.heap l =
+                                grind only (routine, here) in
+                              let stays =
+                                N.node_right w.heap later2.heap last.heap w.next self r2 here solid
+                                  old same swapped in
+                              let built =
+                                N.swap_right w.heap later2.heap last.heap w.next self r2 here solid
+                                  old same swapped (grind only routine) (grind only routine) in
+                              let root : N.value last.heap self ≡ x =
+                                grind only (routine, stays 0) in
+                              let B' = (N.tree later2.heap r2).value in
+                              let after : (N.tree last.heap self).value
+                                  ≡ joined (joined A [ x ]) B' =
+                                built.value ∙ rw root refl in
+                              let cut : C.Cut (N.tree w.heap self).value
+                                  (N.tree last.heap self).value args.value =
+                                rw (was, after)
+                                  (C.cut_right A x args.value B B' around
+                                    (grind only (routine, words, yes2))
+                                    (C.told B _ args.value
+                                      (λ i h j k.
+                                        grind only (routine, words, returned2.ensures.0.1 i h j k))
+                                      returned2.ensures.1.0.1.1
+                                      λ given y.
+                                        (returned2.ensures.1.1.1 ((returned2.ensures.1.0.1.0.0,
+                                              returned2.ensures.1.0.1.0.1),
+                                            given)).1.1
+                                          y)) in
+                              (grind only (routine, here),
+                                record {
+                                  owned = grind only (routine, here, nodes, old, start.writes,
+                                      returned2.frame.own, returned2.gains.full, n.not_right,
+                                      n.apart);
+                                  then =
+                                      finishes
+                                        (record {
+                                          apart = (tt, built.ok, grind only routine);
+                                          full = grind only (routine, here, nodes, old,
+                                              start.writes, returned2.frame.own,
+                                              returned2.gains.full, n.not_right, n.apart,
+                                              built.parts);
+                                          part = grind only (routine, here, nodes, old,
+                                              start.writes, returned2.frame.own,
+                                              returned2.gains.full, n.not_right, n.apart,
+                                              built.parts);
+                                        })
+                                        λ back can.
+                                          final w last args self back solid
+                                            (grind only (routine, start.writes)) built.ok
+                                            (grind only (routine, can)) cut;
+                                });
+                        });
+                  otherwise = λ no2.
+                      (grind only (routine, here, start.apart, start.writes, solid, nodes,
+                          n.on_left, n.on_right, n.not_left, n.not_right),
+                        record {
+                          then = λ yes3.
+                              (grind only (routine, here, start.apart, start.writes, solid, nodes,
+                                  n.on_left, n.on_right, n.not_left, n.not_right),
+                                (grind only (routine, here, start.apart, start.writes, solid, nodes,
+                                  n.on_left, n.on_right, n.not_left, n.not_right),
+                                record {
+                                  then = λ yes4.
+                                      (grind only (routine, here, start.apart, start.writes, solid,
+                                          nodes, n.on_left, n.on_right, n.not_left, n.not_right),
+                                        record {
+                                          meets = deps.1;
+                                          lent = record {
+                                            apart = grind only (routine, here, start.apart,
+                                                start.writes, solid, nodes, n.on_left, n.on_right,
+                                                n.not_left, n.not_right, yes3, yes4);
+                                            full = grind only (routine, here, start.apart,
+                                                start.writes, solid, nodes, n.on_left, n.on_right,
+                                                n.not_left, n.not_right, yes3, yes4);
+                                            part = grind only (routine, here, start.apart,
+                                                start.writes, solid, nodes, n.on_left, n.on_right,
+                                                n.not_left, n.not_right, yes3, yes4);
+                                          };
+                                          requires = λ lent can. grind only (routine, here,
+                                              start.apart, start.writes, solid, nodes, n.on_left,
+                                              n.on_right, n.not_left, n.not_right, yes4);
+                                          then = λ r3 later3 _ _ returned3.
+                                              let last =
+                                                write later3 (at self 2)
+                                                  (enc mem_ref (W.first r3)) in
+                                              let new =
+                                                write last (at self 0)
+                                                  (enc mem_bits (W.first (W.rest r3))) in
+                                              let swapped : N.Swapped w.heap later3.heap w.next
+                                                  (N.right w.heap self) (W.first r3) =
+                                                record {
+                                                  ok = returned3.apart.1;
+                                                  source =
+                                                      grind only (routine, returned3.gains.source);
+                                                  rest = grind only (routine, returned3.frame.heap);
+                                                } in
+                                              let same : (l : Loc)
+                                                  → ref_region self l ≡ false
+                                                  → new.heap l ≡ later3.heap l =
+                                                grind only (routine, here) in
+                                              let stays =
+                                                N.node_right w.heap later3.heap new.heap w.next self
+                                                  (W.first r3) here solid old same swapped in
+                                              let built =
+                                                N.swap_right w.heap later3.heap new.heap w.next self
+                                                  (W.first r3) here solid old same swapped
+                                                  (grind only routine) (grind only routine) in
+                                              let m = W.first (W.rest r3) in
+                                              let B' = (N.tree later3.heap (W.first r3)).value in
+                                              let root : N.value new.heap self ≡ m =
+                                                grind only routine in
+                                              let split : B ≡ joined [ m ] B' =
+                                                grind only returned3.ensures in
+                                              let v : args.value ≡ x = W.eq_bits.sound _ _ yes3 in
+                                              let after : (N.tree new.heap self).value
+                                                  ≡ joined A B =
+                                                built.value
+                                                ∙ rw (root, split) (joined_assoc A [ m ] B') in
+                                              let cut : C.Cut (N.tree w.heap self).value
+                                                  (N.tree new.heap self).value args.value =
+                                                rw (was, after, v) (C.cut_here A x B around) in
+                                              (grind only (routine, here),
+                                                record {
+                                                  owned = grind only (routine, here, nodes, old,
+                                                      start.writes, returned3.frame.own,
+                                                      returned3.gains.full, n.not_right, n.apart);
+                                                  then =
+                                                      (grind only (routine, here, nodes, old,
+                                                          start.writes, returned3.frame.own,
+                                                          returned3.gains.full, n.not_right,
+                                                          n.apart),
+                                                        record {
+                                                          then = λ yes5.
+                                                            (grind only (routine, here),
+                                                            record {
+                                                            owned = grind only (routine, here,
+                                                            nodes, old, start.writes,
+                                                            returned3.frame.own,
+                                                            returned3.gains.full, n.not_right,
+                                                            n.apart);
+                                                            then =
+                                                            finishes
+                                                            (record {
+                                                            apart =
+                                                            (tt, built.ok, grind only routine);
+                                                            full = grind only (routine, here, nodes,
+                                                            old, start.writes, returned3.frame.own,
+                                                            returned3.gains.full, n.not_right,
+                                                            n.apart, built.parts);
+                                                            part = grind only (routine, here, nodes,
+                                                            old, start.writes, returned3.frame.own,
+                                                            returned3.gains.full, n.not_right,
+                                                            n.apart, built.parts);
+                                                            })
+                                                            λ back can.
+                                                            final w new args self back solid
+                                                            (grind only (routine, start.writes))
+                                                            built.ok (grind only (routine, can))
+                                                            cut;
+                                                            });
+                                                          otherwise = λ no5.
+                                                            (grind only (routine, here),
+                                                            record {
+                                                            owned = grind only (routine, here,
+                                                            nodes, old, start.writes,
+                                                            returned3.frame.own,
+                                                            returned3.gains.full, n.not_right,
+                                                            n.apart);
+                                                            then =
+                                                            finishes
+                                                            (record {
+                                                            apart =
+                                                            (tt, built.ok, grind only routine);
+                                                            full = grind only (routine, here, nodes,
+                                                            old, start.writes, returned3.frame.own,
+                                                            returned3.gains.full, n.not_right,
+                                                            n.apart, built.parts);
+                                                            part = grind only (routine, here, nodes,
+                                                            old, start.writes, returned3.frame.own,
+                                                            returned3.gains.full, n.not_right,
+                                                            n.apart, built.parts);
+                                                            })
+                                                            λ back can.
+                                                            final w new args self back solid
+                                                            (grind only (routine, start.writes))
+                                                            built.ok (grind only (routine, can))
+                                                            cut;
+                                                            });
+                                                        });
+                                                });
+                                        });
+                                  otherwise = λ no4.
+                                      (grind only (routine, here, start.apart, start.writes, solid,
+                                          nodes, n.on_left, n.on_right, n.not_left, n.not_right),
+                                        record {
+                                          then = λ yes6.
+                                              (grind only (routine, here, start.apart, start.writes,
+                                                  solid, nodes, n.on_left, n.on_right, n.not_left,
+                                                  n.not_right),
+                                                finishes
+                                                  (record {
+                                                    apart = (tt, n.on_left, grind only routine);
+                                                    full =
+                                                        grind only (routine, nodes, start.writes);
+                                                    part =
+                                                        grind only (routine, nodes, start.writes);
+                                                  })
+                                                  λ back can.
+                                                    final w w args (N.left w.heap self) back solid
+                                                      (grind only (routine, start.writes)) n.on_left
+                                                      (grind only (routine, can))
+                                                      (rw was
+                                                        let v : args.value ≡ x =
+                                                            W.eq_bits.sound _ _ yes3 in
+                                                          let none =
+                                                            N.nothing w.heap (N.right w.heap self)
+                                                            (grind only (routine, yes6, no4)) in
+                                                          rw (v, none.1)
+                                                            (subst
+                                                            (λ ys.
+                                                            C.Cut (joined (joined A [ x ]) []) ys x)
+                                                            (joined_nil A)
+                                                            (C.cut_here A x [] (
+                                                            subst (S.Around A x) none.1 around)))));
+                                          otherwise = λ no6.
+                                              (grind only (routine, here, start.apart, start.writes,
+                                                  solid, nodes, n.on_left, n.on_right, n.not_left,
+                                                  n.not_right),
+                                                record {
+                                                  then = λ yes7.
+                                                      (grind only (routine, here, start.apart,
+                                                          start.writes, solid, nodes, n.on_left,
+                                                          n.on_right, n.not_left, n.not_right),
+                                                        finishes
+                                                          (record {
+                                                            apart =
+                                                            (tt, n.on_right, grind only routine);
+                                                            full =
+                                                            grind only
+                                                            (routine, nodes, start.writes);
+                                                            part =
+                                                            grind only
+                                                            (routine, nodes, start.writes);
+                                                          })
+                                                          λ back can.
+                                                            final w w args (N.right w.heap self)
+                                                            back solid
+                                                            (grind only (routine, start.writes))
+                                                            n.on_right (grind only (routine, can))
+                                                            (rw was
+                                                            let v : args.value ≡ x =
+                                                            W.eq_bits.sound _ _ yes3 in
+                                                            let none =
+                                                            N.nothing w.heap (N.left w.heap self)
+                                                            (grind only (routine, no6)) in
+                                                            rw (v, none.1)
+                                                            (C.cut_here [] x B (
+                                                            subst (λ A. S.Around A x B) none.1
+                                                            around))));
+                                                  otherwise = λ no7.
+                                                      finishes
+                                                        (record {
+                                                          apart = (tt,
+                                                            (N.nothing w.heap W.nil_ref refl).0,
+                                                            grind only routine);
+                                                          full = grind only (routine, N.no_nodes);
+                                                          part = grind only (routine, N.no_nodes);
+                                                        })
+                                                        λ back can.
+                                                          final w w args W.nil_ref back solid
+                                                            (grind only (routine, start.writes))
+                                                            (N.nothing w.heap W.nil_ref refl).0
+                                                            (grind only (routine, can))
+                                                            (rw (was,
+                                                            (N.nothing w.heap W.nil_ref refl).1)
+                                                            let v : args.value ≡ x =
+                                                            W.eq_bits.sound _ _ yes3 in
+                                                            let none =
+                                                            N.nothing w.heap (N.left w.heap self)
+                                                            (grind only (routine, no6)) in
+                                                            let none2 =
+                                                            N.nothing w.heap (N.right w.heap self)
+                                                            (grind only (routine, no7)) in
+                                                            rw (v, none.1, none2.1)
+                                                            (C.cut_here [] x [] (
+                                                            subst (λ A. S.Around A x []) none.1
+                                                            (subst (S.Around A x) none2.1
+                                                            around))));
+                                                });
+                                        });
+                                }));
+                          otherwise = λ no3.
+                              finishes
+                                (record {
+                                  apart =
+                                      (tt, (N.nothing w.heap W.nil_ref refl).0, grind only routine);
+                                  full = grind only (routine, N.no_nodes);
+                                  part = grind only (routine, N.no_nodes);
+                                })
+                                λ back can.
+                                  final w w args W.nil_ref back solid
+                                    (grind only (routine, start.writes))
+                                    (N.nothing w.heap W.nil_ref refl).0 (grind only (routine, can))
+                                    (rw (was, (N.nothing w.heap W.nil_ref refl).1)
+                                      (C.cut_nothing A x args.value B
+                                        (λ h.
+                                          let small = around.below _ h in
+                                          let e : (N.left w.heap self).nil ≡ true =
+                                            grind only (routine, words, no, small) in
+                                          S.in_nothing _
+                                            (subst (S.In args.value) (N.nothing w.heap _ e).1 h))
+                                        (λ e. grind only (routine, no3, e))
+                                        λ h.
+                                          let large = around.above _ h in
+                                          let e : (N.right w.heap self).nil ≡ true =
+                                            grind only (routine, words, no2, large) in
+                                          S.in_nothing _
+                                            (subst (S.In args.value) (N.nothing w.heap _ e).1 h)));
+                        });
+                }));
+        })))

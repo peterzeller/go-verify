@@ -81,6 +81,20 @@ exists {w} valid l pos = go (D.dec_lt l.0 w.next)
     go (yes h) = h
     go (no h) = absurd (pos (subst (λ q. q ≤ᵠ 𝟘) (sym ((valid l).fresh (omega h))) (S.le_refl 𝟘)))
 
+-- What the function borrows or takes exists since the start.
+pub reads_old : {A B : Type 0} {c : C.Contract A B} {q : Shares} {w : World} {a : A}
+    → Start c q w a
+    → (l : Loc) → (C.needs c w a).reads l ≡ true
+    → l.0 < w.next
+reads_old {w = w} start l e = exists {w = w} start.valid l (can_read start l e)
+
+pub writes_old : {A B : Type 0} {c : C.Contract A B} {q : Shares} {w : World} {a : A}
+    → Start c q w a
+    → (l : Loc) → (C.needs c w a).writes l ≡ true
+    → l.0 < w.next
+writes_old {w = w} start l e =
+    exists {w = w} start.valid l (subst (λ q. 𝟘 <ᵠ q) (sym (start.writes l e)) S.zero_one)
+
 -- What a call neither takes nor returns stays with the caller.
 pub after_call : {a : _} {q : Shares} {w now : World} {written moved : Loc → Bool}
     → Part q

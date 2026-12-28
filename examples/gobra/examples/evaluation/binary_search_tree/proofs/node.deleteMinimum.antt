@@ -1,0 +1,129 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use writes_old
+from goverify.GV.Solve use words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use Loc, at, enc, mem_ref, ref_region, write
+use goverify.Generated.examples_evaluation_binary_5fsearch_5ftree_Definitions_binary_5fsearch_5ftree as D1
+use goverify.Generated.examples_evaluation_binary_5fsearch_5ftree_node_2edeleteMinimum as G
+use goverify.Lemmas.SearchTree as N
+from std.Bool use false, true
+from std.Path use ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      let self = args.n in
+      let here : args.n.nil ≡ false = requires in
+      let solid : (N.tree w.heap self).ok = grind only start.apart in
+      let old : (l : Loc) → (N.tree w.heap self).nodes l ≡ true → l.0 < w.next =
+        λ l e. writes_old start l (grind only e) in
+      let n = N.node w.heap self here solid in
+      let nodes = N.nodes_are w.heap self here solid in
+      let size = N.size_is w.heap self here solid in
+      let was = N.value_is w.heap self here solid in
+      (grind only (routine, here, start.apart, start.writes, solid, nodes, n.on_left, n.on_right,
+          n.not_left, n.not_right),
+        record {
+          then = λ yes.
+              (grind only (routine, here, start.apart, start.writes, solid, nodes, n.on_left,
+                  n.on_right, n.not_left, n.not_right, yes),
+                record {
+                  meets = deps;
+                  lent = record {
+                    apart = grind only (routine, here, start.apart, start.writes, solid, nodes,
+                        n.on_left, n.on_right, n.not_left, n.not_right, yes);
+                    full = grind only (routine, here, start.apart, start.writes, solid, nodes,
+                        n.on_left, n.on_right, n.not_left, n.not_right, yes);
+                    part = grind only (routine, here, start.apart, start.writes, solid, nodes,
+                        n.on_left, n.on_right, n.not_left, n.not_right, yes);
+                  };
+                  requires = λ lent can.
+                      (grind only (routine, here, start.apart, start.writes, solid, nodes,
+                          n.on_left, n.on_right, n.not_left, n.not_right, yes, can),
+                        (grind only (routine, here, start.apart, start.writes, solid, nodes,
+                          n.on_left, n.on_right, n.not_left, n.not_right, yes, can),
+                        (grind only (routine, here, start.apart, start.writes, solid, nodes,
+                          n.on_left, n.on_right, n.not_left, n.not_right, yes, can),
+                        omega (words, size))));
+                  then = λ r later _ _ returned.
+                      let last = write later (at self 1) (enc mem_ref r.0) in
+                      let swapped : N.Swapped w.heap later.heap w.next (N.left w.heap self) r.0 =
+                        record {
+                          ok = returned.apart.1;
+                          source = returned.gains.source;
+                          rest = returned.frame.heap;
+                        } in
+                      let same : (l : Loc)
+                          → ref_region self l ≡ false
+                          → last.heap l ≡ later.heap l =
+                        grind only (routine, here) in
+                      let kept =
+                        N.node_left w.heap later.heap last.heap w.next self r.0 here solid old same
+                          swapped in
+                      let built =
+                        N.swap_left w.heap later.heap last.heap w.next self r.0 here solid old same
+                          swapped (grind only routine) (grind only routine) in
+                      (grind only (routine, here, nodes, built.ok, built.parts, returned.gains.full,
+                          returned.frame.own, start.writes, old, n.not_left),
+                        record {
+                          owned = grind only (routine, here, nodes, built.ok, built.parts,
+                              returned.gains.full, returned.frame.own, start.writes, old,
+                              n.not_left);
+                          then =
+                              finishes
+                                (record {
+                                  apart = grind only (routine, here, nodes, built.ok, built.parts,
+                                      returned.gains.full, returned.frame.own, start.writes, old,
+                                      n.not_left);
+                                  full = grind only (routine, here, nodes, built.ok, built.parts,
+                                      returned.gains.full, returned.frame.own, start.writes, old,
+                                      n.not_left);
+                                  part = grind only (routine, here, nodes, built.ok, built.parts,
+                                      returned.gains.full, returned.frame.own, start.writes, old,
+                                      n.not_left);
+                                })
+                                λ back can. ((solid, grind only (routine, start.writes)),
+                                  ((built.ok, grind only (routine, can)),
+                                  grind only (routine, was, built.value, returned.ensures, kept)));
+                        });
+                });
+          otherwise = λ no.
+              (grind only (routine, here, start.apart, start.writes, solid, nodes, n.on_left,
+                  n.on_right, n.not_left, n.not_right),
+                record {
+                  then = λ yes2.
+                      (grind only (routine, here, start.apart, start.writes, solid, nodes,
+                          n.on_left, n.on_right, n.not_left, n.not_right, no, yes2),
+                        (grind only (routine, here, start.apart, start.writes, solid, nodes,
+                          n.on_left, n.on_right, n.not_left, n.not_right, no, yes2),
+                        finishes
+                          (record {
+                            apart = grind only (routine, here, start.apart, start.writes, solid,
+                                nodes, n.on_left, n.on_right, n.not_left, n.not_right, no, yes2);
+                            full = grind only (routine, here, start.apart, start.writes, solid,
+                                nodes, n.on_left, n.on_right, n.not_left, n.not_right, no, yes2);
+                            part = grind only (routine, here, start.apart, start.writes, solid,
+                                nodes, n.on_left, n.on_right, n.not_left, n.not_right, no, yes2);
+                          })
+                          λ back can.
+                            (grind only (routine, here, start.apart, start.writes, solid, nodes,
+                                n.on_left, n.on_right, n.not_left, n.not_right, no, yes2, can),
+                              (grind only (routine, here, start.apart, start.writes, solid, nodes,
+                                n.on_left, n.on_right, n.not_left, n.not_right, no, yes2, can),
+                              grind only (routine, was, N.nothing, no)))));
+                  otherwise = λ no2.
+                      (grind only (routine, here, start.apart, start.writes, solid, nodes,
+                          n.on_left, n.on_right, n.not_left, n.not_right),
+                        finishes
+                          (record {
+                            apart = grind only (routine, no, no2, D1.open_nodes, D1.close_nodes);
+                            full = grind only (routine, no, no2, D1.open_nodes, D1.close_nodes);
+                            part = grind only (routine, no, no2, D1.open_nodes, D1.close_nodes);
+                          })
+                          λ back can. ((solid, grind only (routine, start.writes)),
+                            (grind only (routine, no, no2, D1.open_nodes, D1.close_nodes, can),
+                            grind only (routine, was, N.nothing, no, no2))));
+                });
+        }))

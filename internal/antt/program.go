@@ -15,9 +15,9 @@ import (
 
 // imports lists the names that a generated module may use.
 var imports = []struct{ module, names string }{
-	{"goverify.GV.Access", "A"}, {"goverify.GV.Chain", "L"}, {"goverify.GV.Cmd", "C"}, {"goverify.GV.Expr", "E"}, {"goverify.GV.Interface", "I"}, {"goverify.GV.Contents", "K"}, {"goverify.GV.Operators", "O"}, {"goverify.GV.Recursion", "R"}, {"goverify.GV.Sound", "S"}, {"goverify.GV.Vc", "V"}, {"goverify.GV.World", "W"},
+	{"goverify.GV.Access", "A"}, {"goverify.GV.Cmd", "C"}, {"goverify.GV.Expr", "E"}, {"goverify.GV.Interface", "I"}, {"goverify.GV.Contents", "K"}, {"goverify.GV.Operators", "O"}, {"goverify.GV.Recursion", "R"}, {"goverify.GV.Sound", "S"}, {"goverify.GV.Owned", "T"}, {"goverify.GV.Vc", "V"}, {"goverify.GV.World", "W"},
 	{"native.Int", "Z"},
-	{"goverify.GV.World", "Shares"}, {"Prim.Native.Nat", "suc ℕ ◌<◌ ◌≤◌"}, {"native.Int", "ℤ"}, {"std.Bool", "Bool false not true ◌&&◌"},
+	{"goverify.GV.World", "Shares"}, {"Prim.Native.Nat", "suc ℕ ◌<◌ ◌≤◌"}, {"native.Int", "ℤ"}, {"std.Bool", "Bool cond false not true ◌&&◌"},
 	{"std.List", "List [] ◌∷◌"}, {"std.Logic", "◌≢◌ ◌×◌"}, {"std.Path", "ap ◌≡◌"},
 }
 
@@ -185,16 +185,21 @@ func Module(p *ir.Program) (string, []*ir.DefinitionFile) {
 
 func module(p *ir.Program) (string, *definitions) {
 	p = guard.Ptr(p)
-	if p.Recursion != nil || len(p.Sentinels) > 0 {
-		unsupported("recursion and error sentinels")
-	}
 	var b strings.Builder
-	defs := &definitions{out: &b, names: map[string]string{}, taken: map[string]bool{}, bodies: map[string]term{}, loops: map[string]loopInfo{}}
+	defs := &definitions{out: &b, names: map[string]string{}, taken: map[string]bool{}, bodies: map[string]term{}, loops: map[string]loopInfo{}, facts: map[string]term{}}
 	for id, c := range p.Helpers {
+		if callsItself(p, id) {
+			continue
+		}
 		contract(&b, defs, c, "helper"+strconv.Itoa(id), "Args"+strconv.Itoa(id))
 	}
 	contract(&b, defs, p.Contract, "spec", "Args")
 	fresh := 0
+	if p.Recursion != nil {
+		limit := printer{inputs: p.Contract, fresh: &fresh, defs: defs}.value(p.Recursion.Measure)
+		defs.bodies["limit"] = limit
+		define(&b, "limit", "W.World → Args → E.Expr ℤ", lambda("now args", limit))
+	}
 	fields, initial := make([]field, len(p.Vars)), make([]string, len(p.Vars))
 	for i, v := range p.Vars {
 		typ, zero := atom("ℕ"), atom("0")
@@ -226,7 +231,7 @@ func module(p *ir.Program) (string, *definitions) {
 	define(&b, "body", "W.World → Args → C.Cmd Vars "+result, lambda("entry args", body))
 	deps := make([]string, len(p.Helpers))
 	for i := range deps {
-		deps[i] = fmt.Sprintf("C.Meets o %d helper%d", i, i)
+		deps[i] = fmt.Sprintf("C.Meets o %d %s", i, flat(callee(p, i)))
 	}
 	if len(deps) == 0 {
 		deps = []string{"W.One"}
@@ -668,9 +673,12 @@ func (m commands) append(x ir.Append) term {
 }
 
 func (m commands) call(x ir.Call) term {
-	callee := guard.Ptr(guard.At(m.program.Helpers, x.ID))
+	target := guard.Ptr(guard.At(m.program.Helpers, x.ID))
 	args := recordFields(x.Args)
-	name := "Args" + strconv.Itoa(x.ID)
+	name := "Args"
+	if !callsItself(m.program, x.ID) {
+		name += strconv.Itoa(x.ID)
+	}
 	values := make([]string, len(args))
 	var pack func(i int) term
 	pack = func(i int) term {
@@ -681,12 +689,23 @@ func (m commands) call(x ir.Call) term {
 			return app("E.pure {A = "+name+"}", atom("(record { "+strings.Join(values, "; ")+" })"))
 		}
 		return m.bind(m.value(args[i]), func(a term) term {
-			values[i] = inputName(callee, i) + " = " + flat(a)
+			values[i] = inputName(target, i) + " = " + flat(a)
 			return pack(i + 1)
 		})
 	}
-	return app("C.call", atom(strconv.Itoa(x.ID)), atom("helper"+strconv.Itoa(x.ID)), inBody(pack(0)),
-		lambda(local(x.Result), m.next(x.Result, m.defs.resultType(callee), x.Next)))
+	return app("C.call", atom(strconv.Itoa(x.ID)), callee(m.program, x.ID), inBody(pack(0)),
+		lambda(local(x.Result), m.next(x.Result, m.defs.resultType(target), x.Next)))
+}
+
+func callsItself(p *ir.Program, id int) bool { return p.Recursion != nil && p.Recursion.Helper == id }
+
+// callee is the contract that a call relies on. A recursive call must also
+// make the measure smaller than it is on entry.
+func callee(p *ir.Program, id int) term {
+	if callsItself(p, id) {
+		return app("C.below", atom("spec"), atom("limit"), app("E.eval", app("limit", atom("entry"), atom("args"))))
+	}
+	return atom("helper" + strconv.Itoa(id))
 }
 
 func recordFields(v ir.Value) []ir.Value {

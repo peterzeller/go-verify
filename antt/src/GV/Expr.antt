@@ -9,6 +9,8 @@ pub data Expr : Type 0 → Type 1 where
   guard : {A : Type 0} (ok : Type 0) → A → Expr A
   bind : {A B : Type 0} → Expr A → (A → Expr B) → Expr B
   branch : {A : Type 0} → Bool → Expr A → Expr A → Expr A
+  -- a call of a recursive definition, which doesn't unfold by itself
+  call : {A : Type 0} → Expr A → Expr A
   -- `true` for all, `false` for some
   bounded : Bool → ℕ → (ℕ → Expr Bool) → Expr Bool
 
@@ -37,6 +39,7 @@ eval (pure x) = x
 eval (guard ok x) = x
 eval (bind e k) = eval (k (eval e))
 eval (branch b l r) = if_ b (eval l) (eval r)
+eval (call e) = eval e
 eval (bounded all n body) = fold_below all n λ i. eval (body i)
 
 abbrev pub safe : {A : Type 0} → Expr A → Type 0
@@ -44,6 +47,7 @@ safe (pure x) = Unit
 safe (guard ok x) = ok
 safe (bind e k) = safe e × safe (k (eval e))
 safe (branch b l r) = (b ≡ true → safe l) × (b ≡ false → safe r)
+safe (call e) = safe e
 safe (bounded all n body) = (i : ℕ) → i < n → safe (body i)
 
 -- `e` can't fail, by its shape alone.
@@ -52,6 +56,7 @@ plain (pure x) = true
 plain (guard ok x) = false
 plain (bind e k) = plain e && plain (k (eval e))
 plain (branch b l r) = plain l && plain r
+plain (call e) = false
 plain (bounded all n body) = false
 
 abbrev pub unless {ℓ} : Bool → Type 0 → Type ℓ → Type ℓ
@@ -66,6 +71,7 @@ plain_safe (bind e k) h =
     (plain_safe e a, plain_safe (k (eval e)) b)
 plain_safe (branch b l r) h =
     let (a, c) = and_true (plain l) (plain r) h in (λ _. plain_safe l a, λ _. plain_safe r c)
+plain_safe (call e) h = absurd cc
 plain_safe (bounded all n body) h = absurd cc
 
 -- `e` is safe and `rest` holds, as one list of conditions. What is plain is
@@ -76,6 +82,7 @@ checked (guard ok x) rest = ok × rest
 checked (bind e k) rest = checked e (checked (k (eval e)) rest)
 checked (branch b l r) rest =
     unless (plain l && plain r) ((b ≡ true → safe l) × (b ≡ false → safe r)) rest
+checked (call e) rest = safe e × rest
 checked (bounded all n body) rest = ((i : ℕ) → i < n → safe (body i)) × rest
 
 pub both_parts {ℓ} : {A : Type 0} (e : Expr A) {rest : Type ℓ} → checked e rest → safe e × rest
@@ -91,6 +98,7 @@ both_parts (branch b l r) {rest} h = go (plain l && plain r) refl h
         → ((b ≡ true → safe l) × (b ≡ false → safe r)) × rest
     go true e h = (plain_safe (branch b l r) e, h)
     go false e h = h
+both_parts (call e) h = h
 both_parts (bounded all n body) h = h
 
 pub from_parts {ℓ} : {A : Type 0} (e : Expr A) {rest : Type ℓ} → safe e → rest → checked e rest
@@ -102,6 +110,7 @@ from_parts (branch b l r_) {rest} h r = go (plain l && plain r_)
     go : (c : Bool) → unless c ((b ≡ true → safe l) × (b ≡ false → safe r_)) rest
     go true = r
     go false = (h, r)
+from_parts (call e) h r = (h, r)
 from_parts (bounded all n body) h r = (h, r)
 
 -- ── Facts

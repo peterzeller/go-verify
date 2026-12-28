@@ -778,9 +778,11 @@ func (p printer) value(v ir.Value) term {
 		})
 	case ir.Invoke:
 		if ir.OwnedCall(v) {
-			return p.bind(p.value(guard.At(x.Args, 0)), func(root term) term { return app("L.contents", p.world(), p.chain(x, root)) })
+			return p.ownedValue(v, "T.contents")
 		}
 		return p.call(x)
+	case ir.SizeOf:
+		return p.ownedValue(x.X, "T.count")
 	case ir.Recursion:
 		return p.again(x)
 	}
@@ -955,8 +957,7 @@ func (p printer) access(v ir.Value) term {
 	case ir.Permission:
 		p.referenceFact(x) // rejects what region does not cover
 		if ir.OwnedCall(x.X) {
-			call := guard.As[ir.Invoke](x.X.Node)
-			return app("L.access", atom(strconv.FormatBool(x.Write)), p.chain(call, p.result(guard.At(call.Args, 0))))
+			return p.ownedAccess(x)
 		}
 		mode := "A.reading"
 		if x.Write {

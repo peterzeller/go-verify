@@ -130,18 +130,20 @@ func TestValueRejections(t *testing.T) {
 }
 
 func TestMoveProofSurvivesEdits(t *testing.T) {
+	needsAntt(t)
 	path := fixture(t, "values")
-	src := load(path, "")
-	src.generate("Move")
-	dir, proof := src.paths("Move")
+	_, proof := load(path, "").paths("Move")
 	original := contents(t, proof)
-	module := contents(t, filepath.Join(dir, "Generated.lean"))
+	generate := func() string {
+		projectOutput(t, verified, "generate", "--func", "Move", path)
+		return contents(t, editorProject(moduleRoot(path)).path("Generated", "examples_values_Move"))
+	}
+	module := generate()
 	edit(t, filepath.Join(path, "example.go"), "p.X = p.X + delta", "step := delta; p.X += step")
-	load(path, "").generate("Move")
-	if contents(t, proof) != original || contents(t, filepath.Join(dir, "Generated.lean")) == module {
+	if generate() == module || contents(t, proof) != original {
 		t.Fatal("regeneration must preserve the proof and translate the new local")
 	}
-	if !testing.Short() && run([]string{"check", "--func", "Move", path}) != verified {
+	if run([]string{"check", "--func", "Move", path}) != verified {
 		t.Fatal("the original proof should verify after the edit")
 	}
 }

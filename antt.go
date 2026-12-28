@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/gofrs/flock"
 	"github.com/peterzeller/go-verify/internal/antt"
@@ -70,11 +72,6 @@ func anttAudit(key string) string {
 // lacks. The modules are named, that of the program is anttKey(a.key).
 func (a artifact) anttModules() map[string]string {
 	name := guard.Ptr(a.binding).name
-	for i := range a.deps {
-		if a.self(i) {
-			fail(unsupported, token.Position{}, "%s: not yet supported by the antt backend: recursion", name)
-		}
-	}
 	modules := map[string]string{}
 	d := diagnose(func() {
 		text, files := antt.Module(a.program)
@@ -282,13 +279,23 @@ func (c *checker) closeAntt() {
 // run checks one file and what it imports. A hole or an axiom that the
 // project doesn't admit is an error.
 func (p *anttProject) run(path string, options ...string) (bool, string) {
+	out, code := p.runFor(context.Background(), path, options...)
+	if code > 1 {
+		fail(failure, token.Position{}, "antt: exit status %d\n%s", code, out)
+	}
+	return code == 0, out
+}
+
+// runFor returns the output and the exit status of antt, or -1 if the
+// context ended the run.
+func (p *anttProject) runFor(ctx context.Context, path string, options ...string) (string, int) {
 	args := append([]string{"check"}, options...)
 	if p.noCache {
 		args = append(args, "--no-cache")
 	}
 	rel, err := filepath.Rel(p.dir, path)
 	must(err)
-	cmd := exec.Command(p.tool, append(args, rel)...)
+	cmd := exec.CommandContext(ctx, p.tool, append(args, rel)...)
 	cmd.Dir = p.dir
 	if os.Getenv("ANTT_CACHE_DIR") == "" {
 		cmd.Env = append(os.Environ(), "ANTT_CACHE_DIR="+filepath.Join(p.dir, "cache"))
@@ -296,11 +303,14 @@ func (p *anttProject) run(path string, options ...string) (bool, string) {
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err = cmd.Run()
+	if ctx.Err() != nil {
+		return out.String(), -1
+	}
 	var exit *exec.ExitError
-	if err != nil && (!errors.As(err, &exit) || exit == nil || exit.ExitCode() != 1) {
+	if err != nil && (!errors.As(err, &exit) || exit == nil || exit.ExitCode() < 0) {
 		fail(failure, token.Position{}, "antt: %v\n%s", err, out.String())
 	}
-	return err == nil, out.String()
+	return out.String(), cmd.ProcessState.ExitCode()
 }
 
 // format lays a proof out as antt fmt does.
@@ -346,10 +356,20 @@ func (c *checker) searchAntt(a artifact) *proofInput {
 	must(err)
 	name, key := guard.Ptr(a.binding).name, anttKey(a.key)
 	p := c.stageAntt(root, a, a.anttTemplate())
-	proof, left := antt.Search(a.program, key, func(candidate string) string {
+	deadline := time.Now().Add(c.search.time)
+	proof, left := antt.Search(a.program, key, deadline, func(candidate string) (string, bool) {
 		writeChanged(p.path("Proof", key), candidate)
-		_, out := p.run(p.path("Proof", key), "--no-advice", "--allow-holes")
-		return out
+		ctx, cancel := context.WithDeadline(context.Background(), deadline)
+		defer cancel()
+		if limit := c.search.time / 6; time.Until(deadline) > limit {
+			ctx, cancel = context.WithTimeout(ctx, limit)
+			defer cancel()
+		}
+		out, code := p.runFor(ctx, p.path("Proof", key), "--no-advice", "--allow-holes")
+		if code == 2 {
+			fail(failure, token.Position{}, "antt:\n%s", out)
+		}
+		return out, code >= 0
 	})
 	proof = p.format(p.path("Proof", key), proof)
 	if len(left) > 0 {

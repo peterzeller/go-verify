@@ -1,19 +1,90 @@
 -- Facts about the collections of a contract, for the solvers and for proofs.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
-from goverify.GV.Contents use Test, by, has, keys, put_at
+from goverify.GV.Contents use Test, by, has, keep, keys, put_at
 from goverify.GV.Facts use discr
 from goverify.GV.Solve use at_other, at_same, tabulate_same
 from goverify.GV.World use
     Eq, Mem, Pair, Shares, Slice, Str, World, at_index, count, elem, eq_text, hold, joined, nth,
     present, same_text, tabulate, without, write
-from std.Bool use Bool, cond, false, true, ◌||◌
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
-from std.Logic use ◌≢◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub joined_assoc : {A : Type 0} (xs ys zs : List A)
+    → joined (joined xs ys) zs ≡ joined xs (joined ys zs)
+joined_assoc [] ys zs = refl
+joined_assoc (x ∷ xs) ys zs = ap (λ ys. x ∷ ys) (joined_assoc xs ys zs)
+
+pub joined_nil : {A : Type 0} (xs : List A) → joined xs [] ≡ xs
+joined_nil [] = refl
+joined_nil (x ∷ xs) = ap (λ ys. x ∷ ys) (joined_nil xs)
 
 pub count_joined : {A : Type 0} (xs ys : List A) → count (joined xs ys) ≡ count xs + count ys
 count_joined [] ys = omega
 count_joined (x ∷ xs) ys = omega (count_joined xs ys)
+
+pub nth_first : {A : Type 0} (z : A) (xs ys : List A) (i : ℕ)
+    → i < count xs
+    → nth z (joined xs ys) i ≡ nth z xs i
+nth_first z [] ys i h = absurd (omega h)
+nth_first z (x ∷ xs) ys zero h = refl
+nth_first z (x ∷ xs) ys (suc i) h = nth_first z xs ys i (omega h)
+
+pub nth_last : {A : Type 0} (z : A) (xs ys : List A) (i j : ℕ)
+    → j ≡ count xs + i
+    → nth z (joined xs ys) j ≡ nth z ys i
+nth_last z [] ys i j e = ap (nth z ys) (omega e)
+nth_last z (x ∷ xs) ys i zero e = absurd (omega e)
+nth_last z (x ∷ xs) ys i (suc j) e = nth_last z xs ys i j (omega e)
+
+-- `x` in the sequence `xs`, as a contract says it
+abbrev pub Within : {A : Type 0} → A → A → List A → Type 0
+Within z x xs = (i : ℕ) × i < count xs × nth z xs i ≡ x
+
+pub in_first : {A : Type 0} (z x : A) (xs ys : List A) → Within z x xs → Within z x (joined xs ys)
+in_first z x [] ys (i, h, e) = absurd (omega h)
+in_first z x (y ∷ xs) ys (zero, h, e) = (0, omega, e)
+in_first z x (y ∷ xs) ys (suc i, h, e) =
+    let (j, k, f) = in_first z x xs ys (i, omega h, e) in
+    (suc j, omega k, f)
+
+pub in_last : {A : Type 0} (z x : A) (xs ys : List A) → Within z x ys → Within z x (joined xs ys)
+in_last z x [] ys h = h
+in_last z x (y ∷ xs) ys h =
+    let (j, k, f) = in_last z x xs ys h in
+    (suc j, omega k, f)
+
+pub in_one : {A : Type 0} (z x y : A) → y ≡ x → Within z x [ y ]
+in_one z x y e = (0, omega, e)
+
+pub in_either : {A : Type 0} (z x : A) (xs ys : List A)
+    → Within z x (joined xs ys)
+    → Within z x xs ⊎ Within z x ys
+in_either z x [] ys h = inr h
+in_either z x (y ∷ xs) ys (zero, h, e) = inl (0, omega, e)
+in_either z x (y ∷ xs) ys (suc i, h, e) = next (in_either z x xs ys (i, omega h, e))
+  where
+    next : Within z x xs ⊎ Within z x ys → Within z x (y ∷ xs) ⊎ Within z x ys
+    next (inl (j, k, f)) = inl (suc j, omega k, f)
+    next (inr k) = inr k
+
+abbrev pub Absent : {A : Type 0} → A → A → List A → Type 0
+Absent z x xs = Within z x xs → ⊥
+
+pub not_joined : {A : Type 0} (z x : A) (xs ys : List A)
+    → Absent z x xs
+    → Absent z x ys
+    → Absent z x (joined xs ys)
+not_joined z x xs ys a b h = go (in_either z x xs ys h)
+  where
+    go : Within z x xs ⊎ Within z x ys → ⊥
+    go (inl k) = a k
+    go (inr k) = b k
+
+pub not_one : {A : Type 0} (z x y : A) → y ≢ x → Absent z x [ y ]
+not_one z x y other (zero, h, e) = other e
+not_one z x y other (suc i, h, e) = omega h
 
 -- What a failed test says about two texts
 pub other_text : (s t : Str) → same_text s t ≡ false → s ≢ t
@@ -48,6 +119,26 @@ has_one a x y = go (a.same x y) (same_sym a x y)
     go : (b : Bool) → b ≡ a.same y x → b || false ≡ a.same y x
     go true h = h
     go false h = h
+
+-- The members that a test keeps, where the test depends on the member only
+pub has_keep : {A : Type 0} (a : Eq A) (p : A → Bool) (x : A) (xs : List A)
+    → has (by a) x (keep p xs) ≡ has (by a) x xs && p x
+unfolding has keep by
+has_keep a p x [] = refl
+has_keep a p x (y ∷ ys) = go (has_keep a p x ys) (p y) refl (a.same x y) refl
+  where
+    go : has (by a) x (keep p ys) ≡ has (by a) x ys && p x
+        → (b : Bool) → p y ≡ b
+        → (c : Bool) → a.same x y ≡ c
+        → has (by a) x (cond b (y ∷ keep p ys) (keep p ys)) ≡ (a.same x y || has (by a) x ys) && p x
+    go h true e true f = rw (f, a.sound x y f, e) refl
+    go h true e false f = rw f (h)
+    go h false e true f = rw (h, f, a.sound x y f, e) (nothing _)
+      where
+        nothing : (b : Bool) → b && false ≡ false
+        nothing true = refl
+        nothing false = refl
+    go h false e false f = rw f (h)
 
 pub or_comm : (a b : Bool) → a || b ≡ b || a
 or_comm true true = refl
@@ -129,5 +220,5 @@ pub put_held : {A : Type 0} (m : Mem A) (w : World) (q : Shares) (s : Slice A) (
 unfolding at_index
 put_held m w q s n i x h = put_contents m w s n i x h
 
-pub ruleset collections = (count_joined, other_text, has_joined, has_one, has_keys, keys_put,
+pub ruleset collections = (count_joined, other_text, has_joined, has_keep, has_one, has_keys, keys_put,
     present_same, put_contents, put_held)

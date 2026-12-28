@@ -7,12 +7,15 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
 // A closer is a term that may fill a hole. FACTS stands for what is known at
-// the hole, SIZES for the bounds of the slices among the inputs, and GIVEN for the last premise. The kinds are those of the holes that it is for, or none for all.
+// the hole, SIZES for the bounds of the slices among the inputs, EQUATIONS for
+// what recursive definitions unfold to, and GIVEN for the last premise. The
+// kinds are those of the holes that it is for, or none for all.
 type closer struct {
 	term  string
 	kinds string
@@ -23,6 +26,8 @@ type closer struct {
 var closers = []closer{
 	{"grind only (routine, FACTS)", ""},
 	{"omega (words, text_len_is, FACTS)", ""},
+	{"grind only (routine, words, smaller_is, EQUATIONS, FACTS)", ""},
+	{"omega (wrap, FACTS)", ""},
 	{"unfold machine in grind only (routine, FACTS)", "ensures assert requires"},
 	{"grind only (keyed, FACTS)", "ensures safe assert requires defined"},
 	{"grind only (words, text_len_is, collections, FACTS)", ""},
@@ -41,13 +46,22 @@ var closers = []closer{
 	{"grind (routine)", ""},
 }
 
+// tiers match the facts to leave out at first in proofs about owning
+// definitions. There, grind can stop early if it has many facts about memory:
+// it finds more with fewer of them.
+var tiers = []*regexp.Regexp{
+	regexp.MustCompile(`^(can_read|reads_old|writes_old|start\.reads|exists)\b|\.keep_|^returned`),
+	regexp.MustCompile(`^(can_read|reads_old|writes_old|start\.reads|exists)\b|\.keep_`),
+}
+
 // Search looks for a proof: it starts with the outline and tries the closers
 // on its holes. The function check runs antt on a candidate, where holes are
-// allowed, and returns its output. Nothing trusts the search: a proof that it
-// finds is checked like a saved one. It returns the best candidate and the
-// holes that are left.
-func Search(p *ir.Program, key string, check func(proof string) string) (string, []Hole) {
-	outline, holes := outlined(p)
+// allowed, and returns its output, or false if it didn't finish in the time
+// that it gives a run. No run starts after the deadline. Nothing trusts the
+// search: a proof that it finds is checked like a saved one. It returns the
+// best candidate and the holes that are left.
+func Search(p *ir.Program, key string, deadline time.Time, check func(proof string) (string, bool)) (string, []Hole) {
+	outline, holes, defs := outlined(p)
 	var sizes []string
 	for i := range p.Signature.Params().Len() {
 		if _, ok := p.Signature.Params().At(i).Type().Underlying().(*types.Slice); ok {
@@ -55,29 +69,91 @@ func Search(p *ir.Program, key string, check func(proof string) string) (string,
 			sizes = append(sizes, "sizes "+name, "nil_empty "+name)
 		}
 	}
-	s := &search{outline: outline, key: key, check: check, filled: map[string]filling{}}
-	for _, c := range closers {
+	s := &search{outline: outline, key: key, uses: defs.generated(key), check: check, deadline: deadline, filled: map[string]filling{}}
+	// attempts fills the open holes that pass the test with a closer.
+	attempts := func(c closer, test func(string) bool) map[string]filling {
 		attempt := map[string]filling{}
 		for _, h := range holes {
-			if _, ok := s.filled[h.Name]; ok || c.kinds != "" && !slices.Contains(strings.Fields(c.kinds), h.Kind) {
+			if _, ok := s.filled[h.Name]; ok || !test(h.Name) || c.kinds != "" && !slices.Contains(strings.Fields(c.kinds), h.Kind) {
 				continue
 			}
 			last := h.Facts[len(h.Facts)-1]
 			if strings.Contains(c.term, "GIVEN") && !strings.HasPrefix(last, "given") {
 				continue
 			}
-			facts, term := h.Facts, strings.ReplaceAll(c.term, "GIVEN", last)
+			if strings.Contains(c.term, "EQUATIONS") && len(defs.equations) == 0 || strings.Contains(c.term, "parts, FACTS, SIZES") && len(sizes) == 0 {
+				continue
+			}
+			facts, term := h.Facts, strings.NewReplacer("GIVEN", last, "EQUATIONS", strings.Join(defs.equations, ", ")).Replace(c.term)
 			if strings.Contains(term, "SIZES") {
 				facts, term = slices.Concat(facts, sizes), strings.ReplaceAll(term, ", SIZES", "")
 			}
 			attempt[h.Name] = filling{term, facts}
 		}
-		s.try(attempt)
+		return attempt
 	}
-	s.shorten()
+	all := func(string) bool { return true }
+	if len(defs.theorems) > 0 {
+		for _, distant := range tiers {
+			attempt := attempts(closers[0], all)
+			for name, f := range attempt {
+				f.facts = slices.DeleteFunc(slices.Clone(f.facts), distant.MatchString)
+				attempt[name] = f
+			}
+			s.try(attempt)
+		}
+	}
+	s.try(attempts(closers[0], all))
+	// Ask for all closers that first_of can hold in one run, and then which
+	// one it was. An accepted call takes much less time than a refused one.
+	calls := map[string][]string{}
+	for _, c := range closers[1:] {
+		if c.call() {
+			for name, f := range attempts(c, all) {
+				calls[name] = append(calls[name], f.String())
+			}
+		}
+	}
+	some := map[string]filling{}
+	for name, terms := range calls {
+		some[name] = filling{term: "first_of (" + strings.Join(terms, ", ") + ")"}
+	}
+	s.try(some)
+	found := map[string]filling{}
+	for name := range some {
+		if f, ok := s.filled[name]; ok {
+			found[name] = f
+			delete(s.filled, name)
+		}
+	}
+	for _, c := range closers[1:] {
+		if c.call() {
+			s.try(attempts(c, func(name string) bool { _, ok := found[name]; return ok }))
+		}
+	}
+	rest := map[string]filling{}
+	for name, f := range found {
+		if _, ok := s.filled[name]; !ok { // it needs what the calls share
+			rest[name] = f
+		}
+	}
+	s.try(rest)
+	for _, c := range closers[1:] {
+		if !c.call() {
+			s.try(attempts(c, all))
+		}
+	}
+	if len(s.filled) == len(holes) {
+		s.shorten()
+	}
 	s.try(nil)
-	proof, _ := fill(outline, key, s.filled)
+	proof, _ := fill(outline, s.uses, s.filled)
 	return proof, slices.DeleteFunc(slices.Clone(holes), func(h Hole) bool { _, ok := s.filled[h.Name]; return ok })
+}
+
+// call reports whether the term is the call of a tactic, as first_of asks.
+func (c closer) call() bool {
+	return !strings.HasPrefix(c.term, "λ") && !strings.HasPrefix(c.term, "unfold")
 }
 
 type filling struct {
@@ -94,9 +170,10 @@ func (f filling) String() string {
 }
 
 type search struct {
-	outline, key string
-	check        func(string) string
-	filled       map[string]filling
+	outline, key, uses string
+	check              func(string) (string, bool)
+	deadline           time.Time
+	filled             map[string]filling
 }
 
 // try keeps the terms of the attempt that antt accepts. An error can hide
@@ -106,10 +183,28 @@ func (s *search) try(attempt map[string]filling) {
 		return
 	}
 	for range maxRounds {
+		if time.Now().After(s.deadline) {
+			return
+		}
 		all := maps.Clone(s.filled)
 		maps.Copy(all, attempt)
-		text, spans := fill(s.outline, s.key, all)
-		refused, ok := refusals(s.check(text), s.key, text, spans)
+		text, spans := fill(s.outline, s.uses, all)
+		out, done := s.check(text)
+		if !done {
+			// One of the terms takes too long. Find the others.
+			if len(attempt) > 1 {
+				names := slices.Sorted(maps.Keys(attempt))
+				for half := range slices.Chunk(names, (len(names)+1)/2) {
+					part := map[string]filling{}
+					for _, name := range half {
+						part[name] = attempt[name]
+					}
+					s.try(part)
+				}
+			}
+			return
+		}
+		refused, ok := refusals(out, s.key, text, spans)
 		if !ok {
 			return
 		}
@@ -132,20 +227,32 @@ func (s *search) try(attempt map[string]filling) {
 const maxRounds = 30
 
 // shorten drops the facts that a term does not need, for a reader and for the
-// time that the proof takes from now on.
+// time that the proof takes from now on. It drops half of them, then
+// quarters and so on, for all holes at once.
 func (s *search) shorten() {
 	most := 0
 	for _, f := range s.filled {
 		most = max(most, len(f.facts))
 	}
-	for i := most - 1; i >= 0; i-- {
-		attempt := map[string]filling{}
-		for name, f := range s.filled {
-			if i < len(f.facts) && strings.Contains(f.term, "FACTS") {
-				attempt[name] = filling{f.term, slices.Delete(slices.Clone(f.facts), i, i+1)}
+	size := 1
+	for size < most {
+		size *= 2
+	}
+	for ; size > 0; size /= 2 {
+		for end := most; end > 0; end -= size {
+			attempt := map[string]filling{}
+			for name, f := range s.filled {
+				low, high := max(end-size, 0), min(end, len(f.facts))
+				if low < high && strings.Contains(f.term, "FACTS") {
+					attempt[name] = filling{f.term, slices.Delete(slices.Clone(f.facts), low, high)}
+				}
 			}
+			s.try(attempt)
 		}
-		s.try(attempt)
+		most = 0
+		for _, f := range s.filled {
+			most = max(most, len(f.facts))
+		}
 	}
 }
 
@@ -157,7 +264,7 @@ type span struct {
 	start, end int
 }
 
-func fill(outline, key string, fillings map[string]filling) (string, []span) {
+func fill(outline, uses string, fillings map[string]filling) (string, []span) {
 	var out strings.Builder
 	var spans []span
 	last := 0
@@ -175,7 +282,7 @@ func fill(outline, key string, fillings map[string]filling) (string, []span) {
 		out.WriteString(term)
 	}
 	out.WriteString(outline[last:])
-	head := importing(out.String(), key) + "\n"
+	head := importing(out.String(), uses) + "\n"
 	for i := range spans {
 		spans[i].start += len(head)
 		spans[i].end += len(head)

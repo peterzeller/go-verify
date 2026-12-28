@@ -168,7 +168,7 @@ func (p printer) fact(v ir.Value) term {
 	case ir.Quantifier:
 		return p.quantifier(x)
 	case ir.Invoke:
-		if f, ok := x.Fn.Node.(ir.FunctionOf); !ok || !guard.Ptr(f.Def).Recursive {
+		if f, ok := x.Fn.Node.(ir.FunctionOf); !ok || !guard.Ptr(f.Def).Recursive && !f.Def.Owns {
 			return p.invoke(x)
 		}
 	}
@@ -472,7 +472,12 @@ type definitions struct {
 	// about each loop, and the variables with their first values.
 	bodies map[string]term
 	loops  map[string]loopInfo
-	vars   []named
+	// facts are the bodies of the predicates that the contract defines,
+	// theorems the names of those about structures in memory, and equations
+	// those of what the recursive definitions unfold to.
+	facts               map[string]term
+	theorems, equations []string
+	vars                []named
 }
 
 // structure defines what belongs to a named struct type once, so that types
@@ -533,7 +538,8 @@ func (p printer) declare(def *ir.Definition, prefix string, result term, print f
 		params += " " + name
 	}
 	var body strings.Builder
-	print(inner).write(&body, 2)
+	printed := print(inner)
+	printed.write(&body, 2)
 	text := typ + flat(result) + "\n" + def.Name + params + " = " + body.String()
 	name, ok := p.defs.names[text]
 	if !ok {
@@ -543,6 +549,9 @@ func (p printer) declare(def *ir.Definition, prefix string, result term, print f
 		}
 		p.defs.taken[name] = true
 		p.defs.names[text] = name
+		if result.head == "E.Fact" && p.defs.facts != nil {
+			p.defs.facts[name] = printed
+		}
 		p.defs.out.WriteString("abbrev pub " + name + " : " + typ + flat(result) + "\n" + name + params + " = " + body.String() + "\n\n")
 	}
 	if def.Reads {
@@ -554,11 +563,8 @@ func (p printer) declare(def *ir.Definition, prefix string, result term, print f
 // referenceFact states that the reference of a permission can be evaluated.
 func (p printer) referenceFact(x ir.Permission) term {
 	if ir.OwnedCall(x.X) {
-		call := guard.As[ir.Invoke](x.X.Node)
-		if len(call.Args) != 1 || x.Low != nil || x.High != nil || x.Field != nil || x.Element != nil {
-			unsupported("this owning permission")
-		}
-		return p.need(p.value(call.Args[0]), func(term) term { return trivial })
+		_, args := ownedCall(x.X)
+		return p.need(p.actuals(args, func([]term) term { return app("E.pure", atom("tt")) }), func(term) term { return trivial })
 	}
 	return p.need(p.value(x.X), func(a term) term {
 		if x.Element != nil {

@@ -1,0 +1,271 @@
+-- A tree is a node, the tree on its left and the one on its right.
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from goverify.GV.Auto use routine
+from goverify.GV.Collect use Absent, collections, in_first, in_last, in_one
+from goverify.GV.Facts use in_object
+use goverify.GV.Owned as T
+from goverify.GV.Solve use words
+from goverify.GV.World use
+    Bits, Loc, One, Ref, Val, at, count, joined, lit, mem_bits, mem_ref, ref_region
+use goverify.Generated.examples_evaluation_binary_5fsearch_5ftree_Definitions_binary_5fsearch_5ftree as D
+use native.Int as Z
+from std.Bool use Bool, false, true, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, subst, ◌∙◌, ◌≡◌
+
+abbrev pub Heap : Type 0
+Heap = Loc → Val
+
+abbrev pub tree : Heap → Ref One → T.Owned (List (Bits 64))
+tree h p = T.owned D.body_nodes [] h p
+
+abbrev pub left : Heap → Ref One → Ref One
+left h p = mem_ref.dec (h (at p 1))
+
+abbrev pub value : Heap → Ref One → Bits 64
+value h p = mem_bits.dec (h (at p 0))
+
+abbrev pub right : Heap → Ref One → Ref One
+right h p = mem_ref.dec (h (at p 2))
+
+-- The three parts have no memory in common.
+pub record Node (h : Heap) (p : Ref One) : Type 0 where
+  pub on_left : (tree h (left h p)).ok
+  pub on_right : (tree h (right h p)).ok
+  pub not_left : (l : Loc) → ref_region p l ≡ true → (tree h (left h p)).nodes l ≡ false
+  pub not_right : (l : Loc) → ref_region p l ≡ true → (tree h (right h p)).nodes l ≡ false
+  pub apart : (l : Loc) → (tree h (left h p)).nodes l ≡ true → (tree h (right h p)).nodes l ≡ false
+
+pub node : (h : Heap) (p : Ref One) → p.nil ≡ false → (tree h p).ok → Node h p
+node h p here ok = record {
+  on_left = grind only (routine, D.open_nodes, here, ok);
+  on_right = grind only (routine, D.open_nodes, here, ok);
+  not_left = grind only (routine, D.open_nodes, here, ok);
+  not_right = grind only (routine, D.open_nodes, here, ok);
+  apart = grind only (routine, D.open_nodes, here, ok);
+}
+
+pub tree_of : (h : Heap) (p : Ref One) → p.nil ≡ false → Node h p → (tree h p).ok
+tree_of h p here n =
+    grind only
+      (routine, D.close_nodes, here, n.on_left, n.on_right, n.not_left, n.not_right, n.apart)
+
+pub nodes_are : (h : Heap) (p : Ref One)
+    → p.nil ≡ false
+    → (tree h p).ok
+    → (l : Loc)
+    → (tree h p).nodes l
+      ≡ (ref_region p l || (tree h (left h p)).nodes l) || (tree h (right h p)).nodes l
+nodes_are h p here ok l = grind only (routine, D.open_nodes, here, ok)
+
+pub value_is : (h : Heap) (p : Ref One)
+    → p.nil ≡ false
+    → (tree h p).ok
+    → (tree h p).value
+      ≡ joined (joined (tree h (left h p)).value [ value h p ]) (tree h (right h p)).value
+value_is h p here ok = grind only (routine, D.open_nodes, here, ok)
+
+pub nothing : (h : Heap) (p : Ref One) → p.nil ≡ true → (tree h p).ok × (tree h p).value ≡ []
+nothing h p none = grind only (routine, D.open_nodes, D.close_nodes, none)
+
+pub no_nodes : (h : Heap) (p : Ref One) → p.nil ≡ true → (l : Loc) → (tree h p).nodes l ≡ false
+no_nodes h p none l = grind only (routine, D.open_nodes, D.close_nodes, none)
+
+-- A node without subtrees
+pub record Leaf (h : Heap) (p : Ref One) : Type 0 where
+  pub ok : (tree h p).ok
+  pub nodes : (l : Loc) → (tree h p).nodes l ≡ ref_region p l
+  pub value : (tree h p).value ≡ [ value h p ]
+
+pub leaf : (h : Heap) (p : Ref One)
+    → p.nil ≡ false
+    → (left h p).nil ≡ true
+    → (right h p).nil ≡ true
+    → Leaf h p
+leaf h p here none none2 =
+    let l = nothing h _ none in
+    let r = nothing h _ none2 in
+    let empty = no_nodes h _ none in
+    let empty2 = no_nodes h _ none2 in
+    let ok : (tree h p).ok = tree_of h p here record {
+      on_left = l.0;
+      on_right = r.0;
+      not_left = λ x _. empty x;
+      not_right = λ x _. empty2 x;
+      apart = λ x _. empty2 x;
+    } in
+    record {
+      ok = ok;
+      nodes = grind only (routine, nodes_are h p here ok, empty, empty2);
+      value = grind only (routine, value_is h p here ok, l.1, r.1, joined);
+    }
+
+-- Only the empty tree has no values.
+pub empty_is : (h : Heap) (p : Ref One)
+    → (tree h p).ok
+    → p.nil ≡ Z.eqb (Z.of_nat (count (tree h p).value)) (Z.of_nat 0)
+empty_is h p ok = go p.nil refl
+  where
+    go : (b : Bool) → p.nil ≡ b → p.nil ≡ Z.eqb (Z.of_nat (count (tree h p).value)) (Z.of_nat 0)
+    go true e = grind only (routine, e, nothing h p e)
+    go false e = grind only (routine, words, collections, e, value_is h p e ok)
+
+pub size_is : (h : Heap) (p : Ref One)
+    → p.nil ≡ false
+    → (tree h p).ok
+    → (tree h p).size ≡ suc ((tree h (left h p)).size + (tree h (right h p)).size)
+size_is h p here ok = grind only (routine, D.open_nodes, here, ok)
+
+-- `p` with two subtrees that come from other heaps
+pub record Built (now : Heap) (p : Ref One) (a b : T.Owned (List (Bits 64))) : Type 0 where
+  pub ok : (tree now p).ok
+  pub nodes : (l : Loc) → (tree now p).nodes l ≡ (ref_region p l || a.nodes l) || b.nodes l
+  pub value : (tree now p).value ≡ joined (joined a.value [ value now p ]) b.value
+
+pub build : (h h' now : Heap) (p r s : Ref One)
+    → p.nil ≡ false
+    → left now p ≡ r
+    → right now p ≡ s
+    → T.Found (tree h r) (tree now r)
+    → T.Found (tree h' s) (tree now s)
+    → ((l : Loc) → ref_region p l ≡ true → (tree h r).nodes l ≡ false)
+    → ((l : Loc) → ref_region p l ≡ true → (tree h' s).nodes l ≡ false)
+    → ((l : Loc) → (tree h r).nodes l ≡ true → (tree h' s).nodes l ≡ false)
+    → Built now p (tree h r) (tree h' s)
+build h h' now p r s here is_left is_right a b not_a not_b apart =
+    let all : (tree now p).ok = tree_of now p here record {
+      on_left = rw is_left a.ok;
+      on_right = rw is_right b.ok;
+      not_left = grind only (is_left, a.same.nodes, not_a);
+      not_right = grind only (is_right, b.same.nodes, not_b);
+      apart = grind only (is_left, is_right, a.same.nodes, b.same.nodes, apart);
+    } in
+    record {
+      ok = all;
+      nodes = grind only (nodes_are now p here all, is_left, is_right, a.same.nodes, b.same.nodes);
+      value = value_is now p here all ∙ rw (is_left, is_right, a.same.value, b.same.value) refl;
+    }
+
+-- What isn't in the tree isn't in its parts.
+pub without : (h : Heap) (p : Ref One) (v : Bits 64)
+    → p.nil ≡ false
+    → (tree h p).ok
+    → Absent (lit 0) v (tree h p).value
+    → Absent (lit 0) v (tree h (left h p)).value
+      × (value h p ≢ v)
+      × Absent (lit 0) v (tree h (right h p)).value
+without h p v here ok no_v =
+    let xs = (tree h (left h p)).value in
+    let ys = (tree h (right h p)).value in
+    let x = value h p in
+    let absent : Absent (lit 0) v (joined (joined xs [ x ]) ys) =
+      subst (Absent (lit 0) v) (value_is h p here ok) no_v in
+    (λ k. absent (in_first _ v (joined xs [ x ]) ys (in_first _ v xs [ x ] k)),
+      λ e. absent (in_first _ v (joined xs [ x ]) ys (in_last _ v xs [ x ] (in_one _ v x e))),
+      λ k. absent (in_last _ v (joined xs [ x ]) ys k))
+
+-- A call took one of the trees below `p` and gave back `r`. All that `r` owns
+-- comes from that tree or is new since the world `w`.
+pub record Swapped (h later : Heap) (next : ℕ) (old r : Ref One) : Type 0 where
+  pub ok : (tree later r).ok
+  pub source : (l : Loc) → (tree later r).nodes l ≡ true → next ≤ l.0 ⊎ (tree h old).nodes l ≡ true
+  pub rest : (l : Loc) → l.0 < next → (tree h old).nodes l ≡ false → later l ≡ h l
+
+-- The tree `p` in the heap `now` has the values `xs`. It consists of `r` and of
+-- what it had before, except for the tree `old`.
+pub record Rebuilt (h later now : Heap) (next : ℕ) (p old r : Ref One) (xs : List (Bits 64))
+    : Type 0 where
+  pub ok : (tree now p).ok
+  pub parts : (l : Loc)
+      → (tree now p).nodes l ≡ true
+      → (tree later r).nodes l ≡ true
+        ⊎ (l.0 < next × ((tree h old).nodes l ≡ false × (tree h p).nodes l ≡ true))
+  pub value : (tree now p).value ≡ xs
+
+mod _ (h later now : Heap) (next : ℕ) (p r : Ref One) (here : p.nil ≡ false) (ok : (tree h p).ok)
+    (old : (l : Loc) → (tree h p).nodes l ≡ true → l.0 < next)
+    (same : (l : Loc) → ref_region p l ≡ false → now l ≡ later l) where
+  n : Node h p
+  n = node h p here ok
+
+  nodes : (l : Loc)
+      → (tree h p).nodes l
+        ≡ (ref_region p l || (tree h (left h p)).nodes l) || (tree h (right h p)).nodes l
+  nodes = nodes_are h p here ok
+
+  -- The call left the node alone.
+  pub node_left : Swapped h later next (left h p) r → (i : ℕ) → later (at p i) ≡ h (at p i)
+  node_left s i =
+      s.rest (at p i) (old (at p i) (grind only (nodes, in_object, here)))
+        (n.not_left _ (in_object p i here))
+
+  pub node_right : Swapped h later next (right h p) r → (i : ℕ) → later (at p i) ≡ h (at p i)
+  node_right s i =
+      s.rest (at p i) (old (at p i) (grind only (nodes, in_object, here)))
+        (n.not_right _ (in_object p i here))
+
+  pub swap_left :
+      Swapped h later next (left h p) r
+      → left now p ≡ r
+      → right now p ≡ right later p
+      → Rebuilt h later now next p
+          (left h p)
+          r
+          (joined (joined (tree later r).value [ value now p ]) (tree h (right h p)).value)
+  swap_left s is_left same_right =
+      let is_right : right now p ≡ right h p = same_right ∙ ap mem_ref.dec (node_left s 2) in
+      let new : T.Found (tree later r) (tree now r) =
+        D.keep_nodes later now r s.ok
+          (grind only (routine, n.not_left, old, nodes, s.source, same)) in
+      let kept : T.Found (tree h (right h p)) (tree now (right h p)) =
+        D.keep_nodes h now (right h p) n.on_right
+          (grind only (routine, n.not_right, n.apart, old, nodes, s.rest, same)) in
+      let all : (tree now p).ok = tree_of now p here record {
+        on_left = rw is_left new.ok;
+        on_right = rw is_right kept.ok;
+        not_left = grind only (routine, is_left, n.not_left, old, nodes, s.source, new.same.nodes);
+        not_right = grind only (routine, is_right, n.not_right, kept.same.nodes);
+        apart = grind only (routine, is_left, is_right, n.apart, old, nodes, s.source,
+            new.same.nodes, kept.same.nodes);
+      } in
+      record {
+        ok = all;
+        parts = grind only (routine, nodes_are now p here all, is_left, is_right, nodes, old,
+            n.not_left, n.apart, new.same.nodes, kept.same.nodes);
+        value =
+            value_is now p here all ∙ rw (is_left, is_right, new.same.value, kept.same.value) refl;
+      }
+
+  pub swap_right :
+      Swapped h later next (right h p) r
+      → left now p ≡ left later p
+      → right now p ≡ r
+      → Rebuilt h later now next p
+          (right h p)
+          r
+          (joined (joined (tree h (left h p)).value [ value now p ]) (tree later r).value)
+  swap_right s same_left is_right =
+      let is_left : left now p ≡ left h p = same_left ∙ ap mem_ref.dec (node_right s 1) in
+      let new : T.Found (tree later r) (tree now r) =
+        D.keep_nodes later now r s.ok
+          (grind only (routine, n.not_right, old, nodes, s.source, same)) in
+      let kept : T.Found (tree h (left h p)) (tree now (left h p)) =
+        D.keep_nodes h now (left h p) n.on_left
+          (grind only (routine, n.not_left, n.apart, old, nodes, s.rest, same)) in
+      let all : (tree now p).ok = tree_of now p here record {
+        on_left = rw is_left kept.ok;
+        on_right = rw is_right new.ok;
+        not_left = grind only (routine, is_left, n.not_left, kept.same.nodes);
+        not_right =
+            grind only (routine, is_right, n.not_right, old, nodes, s.source, new.same.nodes);
+        apart = grind only (routine, is_left, is_right, n.apart, old, nodes, s.source,
+            new.same.nodes, kept.same.nodes);
+      } in
+      record {
+        ok = all;
+        parts = grind only (routine, nodes_are now p here all, is_left, is_right, nodes, old,
+            n.not_right, n.apart, new.same.nodes, kept.same.nodes);
+        value =
+            value_is now p here all ∙ rw (is_left, is_right, new.same.value, kept.same.value) refl;
+      }

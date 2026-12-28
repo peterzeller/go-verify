@@ -1,0 +1,15 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.F as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      finishes
+        (record {
+          apart = grind only (routine, start.apart);
+          full = grind only (routine, start.writes);
+          part = grind only routine;
+        })
+        λ _ _. tt)

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/peterzeller/go-verify/internal/lean"
 )
@@ -63,6 +64,7 @@ type searchOptions struct {
 	goalBudget   uint
 	joinBranches bool
 	deep         bool
+	time         time.Duration // for a function in antt
 }
 
 func proofTemplate(key string) string {
