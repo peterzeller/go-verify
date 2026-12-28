@@ -1,0 +1,11 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use nothing
+from goverify.GV.Solve use text_len_is, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_values_FirstByte as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires. (omega (words, text_len_is),
+      finishes nothing λ back can. (omega (words, text_len_is), grind only routine)))

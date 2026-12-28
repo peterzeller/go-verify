@@ -115,6 +115,13 @@ eq_of_eqb {n} {x} {y} e = eq_bits.sound x y e
 pub ne_of_eqb : {n : ℕ} {x y : Bits n} → eqb x y ≡ false → x ≢ y
 ne_of_eqb {n} {x} {y} e h = discr (sym (eqb_refl y) ∙ ap (λ z. eqb z y) (sym h) ∙ e)
 
+pub eqb_ne : {n : ℕ} {x y : Bits n} → x ≢ y → eqb x y ≡ false
+eqb_ne {n} {x} {y} h = go (eqb x y) refl
+  where
+    go : (b : Bool) → eqb x y ≡ b → b ≡ false
+    go false e = refl
+    go true e = absurd (h (eq_of_eqb e))
+
 -- A signed value that is not negative is the stored number.
 pub natural : (x : Word) → Z.◌≤◌ Z.𝟘 (to_int x) → (x.val < word_limit) × (to_int x ≡ Z.of_nat x.val)
 unfolding to_int

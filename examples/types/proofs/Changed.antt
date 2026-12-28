@@ -1,0 +1,13 @@
+from goverify.GV.Auto use arrays, machine, routine
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use len, text_len, to_int
+use goverify.Generated.examples_types_Changed as G
+use native.Int as Z
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (grind only routine, (grind only routine, (grind only routine,
+      finishes nothing
+        λ back can. unfold machine len text_len to_int arrays in grind only Z.linear))))

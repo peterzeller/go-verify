@@ -1,0 +1,21 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use nothing, nothing_asked
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_asserts_Clamp as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes. (grind only routine, nothing_asked,
+          ((grind only (routine, requires), λ given. grind only (routine, given)), nothing_asked,
+          finishes nothing λ back can. (grind only routine, grind only (routine, requires))));
+      otherwise = λ no. record {
+        then = λ yes2. (grind only (routine, requires), nothing_asked,
+            ((grind only routine, λ given2. grind only routine), nothing_asked,
+            finishes nothing λ back can. (grind only (routine, requires), grind only routine)));
+        otherwise = λ no2. (grind only (routine, no), nothing_asked,
+            ((grind only (routine, no2), λ given3. grind only (routine, given3)), nothing_asked,
+            finishes nothing λ back can. (grind only (routine, no), grind only (routine, no2))));
+      };
+    })

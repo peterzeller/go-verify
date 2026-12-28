@@ -53,7 +53,7 @@ func TestAnttProofs(t *testing.T) {
 			}
 		}
 	}
-	if len(files) < 77 {
+	if len(files) < 163 {
 		t.Fatalf("lost antt proofs: %v", files)
 	}
 	for _, file := range files {
@@ -175,12 +175,12 @@ func TestAnttOutlineSteps(t *testing.T) {
 		"let at = index args.xs {i = u.loop1_index} test in\n",
 		"(reads at now (readable args.xs start.part here.owned)",
 		"goes_on at.inside here2.owned tt",
-		"finishes here2.owned λ back can. ?ensures",
+		"finishes here2.owned λ back can.\n",
 		"ranges (unchanged start) tt\n")
 	containsAll(t, outline("types", "RenameItems"),
 		"(places at, (reads_own at now (writable ",
-		"then = goes_on at.inside (after_store here.owned) ?invariant_next;")
-	containsAll(t, outline("pointers", "Count"), "continues ", "?decreases", "loops ?owned ?bounded_start ?invariant_start")
+		"then = goes_on at.inside (after_store here.owned) (λ i2 i2<n. (?defined2, ?invariant_next));")
+	containsAll(t, outline("pointers", "Count"), "continues ", "?decreases", "loops ?owned ?bounded_start (?invariant_start, ")
 	// Too long to be one readable proof
 	containsAll(t, outline("gobra/issues/000006", "foo"), "?rest")
 }
@@ -267,10 +267,75 @@ func TestAnttRejects(t *testing.T) {
 		{"", "parser.want@functional", "parser.go", "if !p.eat(s) {\n\t\tfail", "if p.eat(s) {\n\t\tfail"},
 		{"", "parser.want@safety", "parser.go", "if !p.eat(s) {\n\t\tfail", "if p.eat(s) {\n\t\tfail"},
 		{"", "appendToken@functional", "parser.goverify", "ensures result[len(tokens)] == next", "ensures result[0] == next"},
+		{"asserts", "Clamp", "asserts.go", "x = lo", "x = hi"},
+		{"asserts", "Counter.Add", "asserts.go", "c.N += n", "c.N -= n"},
+		{"asserts", "OrNew", "asserts.go", "if c == nil", "if c != nil"},
+		{"asserts", "Reset", "asserts.go", "xs[0] = 7", "xs[0] = 8"},
+		{"asserts", "Second", "asserts.go", "return p.next.value", "return p.value"},
+		{"asserts", "Twice", "asserts.go", "c.Add(3)", "c.Add(4)"},
+		{"everyday", "Either", "calls.go", "positive(a) || positive(b)", "positive(a) && positive(b)"},
+		{"everyday", "Empty", "literals.go", "[]string{}", "[]string{\"\"}"},
+		{"everyday", "Escalate", "constants.go", "const step = 1", "const step = 2"},
+		{"everyday", "Fits", "constants.go", "n <= math.MaxInt32", "n <= math.MaxInt16"},
+		{"everyday", "Fresh", "maps.go", "return make(map[string]int)", "return map[string]int{\"\": 1}"},
+		{"everyday", "One", "maps.go", "m[key] = n\n\treturn m", "m[key] = n + 1\n\treturn m"},
+		{"everyday", "Pairs", "literals.go", "Value: n", "Value: n + 1"},
+		{"everyday", "Slots", "constants.go", "return 2 * n", "return 3 * n"},
+		{"everyday", "Swap", "maps.go", "x: y, y: x", "x: x, y: x"},
+		{"everyday", "Third", "literals.go", "[]int{a, b, c}", "[]int{a, c, b}"},
+		{"everyday", "Timeout", "constants.go", "Retries * time.Minute", "Retries * time.Second"},
+		{"everyday", "digit", "calls.go", "b <= '9'", "b < '9'"},
+		{"everyday", "positive", "calls.go", "return n > 0", "return n >= 0"},
+		{"everyday", "same", "calls.go", "return a == b", "return a != b"},
+		{"external", "FirstPart", "prefix.go", "parts[0]", "parts[1]"},
+		{"external", "PrefixLength", "prefix.go", "return len(prefix)", "return len(text)"},
+		{"flow", "Swap", "flow.go", "= p.Y, p.X", "= p.X, p.Y"},
+		{"helper", "smaller", "example.go", "if a < b {\n\t\treturn a", "if a > b {\n\t\treturn a"},
+		{"methods", "Bookmark.Current", "example.go", "if b.Start == nil", "if b.Start != nil"},
+		{"methods", "Cursor.Current", "example.go", "return c.Tokens[c.Pos.At]", "return c.Tokens[0]"},
+		{"methods", "Table.Current", "example.go", "return t.Values[t.Key]", "return t.Values[\"\"]"},
+		{"pointers", "Both", "example.go", "n: 5, limit: 9", "n: 4, limit: 9"},
+		{"pointers", "Boxed", "example.go", "*p + 1", "*p + 2"},
+		{"pointers", "Counter.OrNew", "example.go", "\t}\n\treturn c\n}", "\t}\n\treturn NewCounter(limit)\n}"},
+		{"pointers", "Counter.Step", "example.go", "if c.n >= c.limit", "if c.n > c.limit"},
+		{"pointers", "NewCounter", "example.go", "return &Counter{limit: limit}", "return &Counter{n: limit}"},
+		{"types", "Bump", "arrays.go", "p[i] += 1", "p[i] += 2"},
+		{"types", "Changed", "arrays.go", "b[1] = 12", "b[1] = 0"},
+		{"types", "Clear", "references.go", "*p = nil", "*p = (*p)[:0]"},
+		{"types", "Days", "arrays.go", "31, 28, 31, 30", "31, 29, 31, 30"},
+		{"types", "FirstItem", "references.go", "m.Items[0].Name", "\"\""},
+		{"types", "FirstKid", "references.go", "return t.Kids[0]", "return t"},
+		{"types", "InnerSize", "references.go", "s.Inner[name].Size", "s.Size"},
+		{"types", "Push", "references.go", "Tail: l}", "Tail: nil}"},
+		{"types", "Row", "references.go", "return rows[i]", "return rows[0]"},
+		{"types", "SameArray", "arrays.go", "return a == b", "return a != b"},
+		{"types", "SetInner", "references.go", "s.Inner[name] = inner", "s.Inner[name] = s"},
+		{"types", "Square.Area", "interfaces.go", "s.Side * s.Side", "s.Side + s.Side"},
+		{"types", "Sum", "arrays.go", "n += int(x)", "n += 2 * int(x)"},
+		{"types", "Third", "arrays.go", "return a[2]", "return a[1]"},
+		{"values", "Count", "example.go", "m[key]++", "m[key] += 2"},
+		{"values", "Enabled", "primitives.go", "active && !disabled", "active && disabled"},
+		{"values", "FirstByte", "primitives.go", "return s[0]", "return s[1]"},
+		{"values", "IsASCII", "primitives.go", "r < 128", "r < 127"},
+		{"values", "Less32", "primitives.go", "bool { return x < y }", "bool { return x <= y }"},
+		{"values", "Move", "example.go", "p.X = p.X + delta", "p.X = p.X - delta"},
+		{"values", "MoveCopy", "example.go", "p.X = x\n", "p.X = 0\n"},
+		{"values", "MoveTwice", "example.go", "Move(p, delta)\n\tMove(p, delta)", "Move(p, delta)"},
+		{"values", "NewPoint", "example.go", "Point{X: x}", "Point{X: 0}"},
+		{"values", "Next8", "primitives.go", "func Next8(x int8) int8      { return x + 1 }", "func Next8(x int8) int8 { return x - 1 }"},
+		{"values", "NextU8", "primitives.go", "func NextU8(x uint8) uint8     { return x + 1 }", "func NextU8(x uint8) uint8 { return x - 1 }"},
+		{"values", "Offset", "primitives.go", "p + uintptr(n)", "p - uintptr(n)"},
+		{"values", "Put", "example.go", "m[key] = value", "m[\"\"] = value"},
+		{"values", "Smaller32", "primitives.go", "uint32 {\n\tif x < y", "uint32 {\n\tif x > y"},
+		{"values", "Twice64", "primitives.go", "return x * 2", "return x * 3"},
+		{"", "appendToken@safety", "parser.goverify", "    requires len(tokens) < 16777216 || len(tokens) < cap(tokens)\n}", "}"},
+		{"", "parser.cur@functional", "parser.go", "return p.toks[p.at]", "return p.toks[0]"},
+		{"", "parser.cur@safety", "parser.go", "p.at < 0 || p.at >= len(p.toks)", "p.at < 0 || p.at > len(p.toks)"},
 	} {
 		t.Run(tc.pkg+"/"+tc.name, func(t *testing.T) {
 			dir := root
 			if tc.pkg != "" {
+				t.Parallel()
 				dir = anttFixture(t, tc.pkg)
 			}
 			path := filepath.Join(dir, tc.file)

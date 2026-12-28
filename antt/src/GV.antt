@@ -15,3 +15,4 @@ pub mod Prefix
 pub mod Recursion
 pub mod Maps
 pub mod Chain
+pub mod Auto

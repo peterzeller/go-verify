@@ -372,6 +372,9 @@ func (c *checker) prepare(name string) *proofInput {
 	a := s.translate(name)
 	dir, proof := s.paths(name)
 	antt := strings.HasSuffix(proof, ".antt")
+	if c.automatic && s.backend == "antt" {
+		return c.searchAntt(a)
+	}
 	if c.automatic {
 		// The search uses Lean, whatever checks the saved proof.
 		if antt {

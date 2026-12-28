@@ -1,0 +1,27 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use nothing_lent
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_pointers_Counter_2eOrNew as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes. record {
+        meets = deps;
+        lent = nothing_lent;
+        requires = λ _ _. tt;
+        then = λ r later _ _ returned. finishes (grind routine) λ back can.
+            (grind only (routine, returned.ensures),
+              (λ given. (grind only (routine, yes, given),
+                (grind only (routine, returned.ensures, can),
+                (grind only (routine, start.writes, given), grind only (routine, yes, given)))),
+              λ given2. (grind only (routine, returned.ensures, can),
+                grind only (routine, returned.ensures))));
+      };
+      otherwise = λ no. finishes (grind only (routine, start.writes)) λ back can.
+          (grind only (routine, no),
+            (λ given3. (grind only routine, (grind only (routine, no, can),
+              (grind only (routine, start.writes, no), grind only routine))),
+            λ given4. (grind only (routine, no, can), grind only (routine, no, given4))));
+    })

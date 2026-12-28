@@ -1,0 +1,21 @@
+from goverify.GV.Auto use machine, maps, routine
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use bits_ext, without
+use goverify.Generated.examples_pointers_Both as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps.0;
+      lent = nothing_lent;
+      requires = λ _ _. tt;
+      then = λ r later _ _ returned. record {
+        meets = deps.1;
+        lent = grind routine;
+        requires = λ lent can. grind only (routine, returned.ensures);
+        then = λ r2 later2 _ _ returned2.
+            finishes nothing λ back can. unfold machine without in bits_ext (simp maps);
+      };
+    })

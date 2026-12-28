@@ -1,0 +1,19 @@
+from goverify.GV.Auto use arrays, machine, routine
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use bits_ext, len, text_len, to_int
+use goverify.Generated.examples_everyday_Escalate as G
+use native.Int as Z
+from std.Path use ap
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes.
+          finishes nothing
+            λ back can. (λ given. grind only (routine, yes, given), grind only routine);
+      otherwise = λ no. finishes nothing λ back can.
+          (λ given2. unfold machine in bits_ext (grind only (ap (λ x. x.val) given2)),
+            unfold machine len text_len to_int arrays in grind only (Z.linear, no));
+    })

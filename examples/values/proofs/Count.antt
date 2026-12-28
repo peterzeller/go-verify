@@ -1,0 +1,21 @@
+from goverify.GV.Auto use keyed, machine, routine
+from goverify.GV.Maps use entries_hold, entries_updated, found_first, found_none
+from goverify.GV.Proof use after_store, unchanged
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use eq_text, lit
+use goverify.Generated.examples_values_Count as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires. (grind only (routine, requires), (grind only (routine, start.writes),
+      record {
+        owned = grind only (routine, start.writes, requires);
+        then = finishes (after_store (unchanged start)) λ back can. ((grind only (routine, can),
+              (grind only (routine, start.writes), grind only (keyed, requires))),
+            ((grind only (routine, start.writes), tt),
+            λ given. (grind only (routine, can),
+              unfold machine in
+                simp (entries_updated, entries_hold, found_first,
+                  found_none eq_text (lit 0) _ _ given.1, requires.1))));
+      })))

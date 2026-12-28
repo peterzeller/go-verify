@@ -1,0 +1,20 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Solve use text_len_is, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_external_PrefixLength as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires. record {
+      meets = deps;
+      lent = nothing_lent;
+      requires = λ lent can. (grind only (routine, requires), grind only (routine, requires));
+      then = λ r later _ _ returned. record {
+        then = λ yes. finishes nothing λ back can. (omega (words, text_len_is),
+            (grind only (routine, returned.ensures, yes), λ given. grind only routine));
+        otherwise = λ no. finishes nothing λ back can. (grind only routine,
+            (omega (words, text_len_is), λ given2. grind only (routine, given2)));
+      };
+    })

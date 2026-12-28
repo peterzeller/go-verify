@@ -3,7 +3,7 @@ from goverify.GV.Facts use eqb_nat, same_refl
 from goverify.GV.World use
     Dict, Eq, Mem, Pair, Shares, World, alloc, cells, dict_at, enc_entries, entries, entries_in,
     found, hold, new_dict, no_entry, present, updated, without, write
-from std.Bool use Bool, cond, false, true, ◌||◌
+from std.Bool use Bool, cond, false, true, true≢false, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Path use ap, refl, ◌∙◌, ◌≡◌
 
@@ -62,3 +62,18 @@ pub entries_hold : {κ α : Type 0} (k : Mem κ) (m : Mem α) (w : World) (q : S
     → entries k m (hold w q) d ≡ entries k m w d
 unfolding entries
 entries_hold k m w q d = refl
+
+-- A key that is absent reads as the zero value.
+pub found_none : {κ α : Type 0} (a : Eq κ) (z : α) (key : κ) (xs : List (Pair κ α))
+    → present a key xs ≡ false
+    → found a z key xs ≡ z
+unfolding present found
+found_none a z key [] h = refl
+found_none a z key (x ∷ xs) h = go (a.same x.0 key) h (found_none a z key xs)
+  where
+    go : (b : Bool)
+        → b || present a key xs ≡ false
+        → (present a key xs ≡ false → found a z key xs ≡ z)
+        → cond b x.1 (found a z key xs) ≡ z
+    go false h ih = ih h
+    go true h ih = absurd (true≢false h)

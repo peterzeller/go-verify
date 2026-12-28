@@ -1,0 +1,34 @@
+from goverify.GV.Auto use machine, routine
+from goverify.GV.Proof use nothing_asked
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_asserts_Twice as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (grind only (routine, requires),
+      record {
+        owned = grind only (routine, start.writes, requires);
+        then = ((grind only (routine, start.writes, requires), grind only routine),
+            grind only (routine, start.writes),
+            record {
+              meets = deps;
+              lent = grind only (routine, start.writes);
+              requires = λ lent can. grind only (routine, requires);
+              then = λ r later _ _ returned. ((grind routine,
+                    unfold machine in grind only (routine, returned.ensures)),
+                  nothing_asked,
+                  record {
+                    meets = deps;
+                    lent = grind routine;
+                    requires = λ lent can. grind only (routine, requires);
+                    then = λ r2 later2 _ _ returned2. ((grind routine,
+                          unfold machine in
+                            grind only (routine, returned.ensures, returned2.ensures)),
+                        nothing_asked, (grind routine,
+                        finishes (grind routine) λ back can.
+                          unfold machine in
+                          grind only (routine, returned.ensures, returned2.ensures)));
+                  });
+            });
+      }))

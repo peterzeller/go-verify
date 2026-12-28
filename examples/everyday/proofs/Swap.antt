@@ -1,0 +1,22 @@
+from goverify.GV.Auto use keyed, maps, routine
+from goverify.GV.Facts use eqb_ne
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use found, without
+use goverify.Generated.examples_everyday_Swap as G
+from std.Path use sym
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (grind only routine,
+      record {
+        owned = grind only routine;
+        then = (grind only routine,
+            record {
+              owned = grind only routine;
+              then = finishes (grind only routine) λ back can. (grind only routine,
+                  ((grind only (routine, can), grind only keyed),
+                  λ given. (grind only (routine, can),
+                    unfold without found in simp (maps, eqb_ne given, eqb_ne λ e. given (sym e)))));
+            });
+      }))

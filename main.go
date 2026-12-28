@@ -100,7 +100,7 @@ func run(args []string) int {
 		flags.BoolVar(&nativeTactics, "native-tactics", false, "use Lake to compile the bundled Lean tactics to native code")
 	}
 	backend := "lean"
-	if args[0] == "check" || args[0] == "generate" {
+	if args[0] != "test" {
 		flags.StringVar(&backend, "backend", backend, "proof assistant, lean or antt, for functions with no saved proof or one for each")
 	}
 	var search searchOptions

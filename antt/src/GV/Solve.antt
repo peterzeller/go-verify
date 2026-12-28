@@ -2,11 +2,11 @@
 -- heap and for permissions.
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from goverify.GV.Facts use
-    dec_enc, dec_nat, eqb_nat, full_pos, natural, same_refl, to_int_len, to_int_word
+    dec_enc, dec_nat, eq_of_eqb, eqb_nat, full_pos, natural, ne_of_eqb, same_refl, to_int_len, to_int_word
 from goverify.GV.World use
     Arr, Bits, Eq, Loc, Mem, Ref, Shares, Slice, Str, Val, Word, World, add, alloc, at, at_index,
-    bits, bits_val, capacity, count, elem, fill, hold, item, joined, larger, len, listed, lit, mul,
-    multiset, new_slice, nth, occurrences, prefix, replace, same, sub, tabulate, take, text_len,
+    bits, bits_val, capacity, count, elem, eqb, fill, hold, item, joined, larger, len, listed, lit, mul,
+    multiset, new_slice, nth, occurrences, of_int, prefix, replace, same, sub, tabulate, take, text_len,
     to_int, word, word_limit, write
 use native.Bool as N
 use native.Decide as D
@@ -50,6 +50,14 @@ is_nat n e = rw e (Z.up-of_nat n, Z.down-of_nat n)
 
 pub to_int_is : {z : ℤ} {n : ℕ} → Is z n → z ≡ Z.of_nat n
 to_int_is h = omega (numbers, h)
+
+-- A conversion of a small unsigned number
+pub widen_is : (k : ℕ) → k < word_limit → Is (to_int (of_int 64 (Z.of_nat k))) k
+widen_is k h =
+    let small : k % 18446744073709551616 ≡ k = mod-eq_of_lt (omega h) in
+    let e : up (Z.◌%◌ (Z.of_nat k) (Z.of_nat 18446744073709551616)) ≡ k =
+      rw (← Z.of_nat-mod k 18446744073709551616) (Z.up-of_nat _ ∙ small) in
+    is_nat k (ap (λ n. to_int (word n)) e ∙ to_int_word k h)
 
 pub add_is : (x y : Word)
     → Z.down (to_int x) ≡ 0
@@ -192,6 +200,20 @@ last_is s n size =
 
 pub nil_empty : {A : Type 0} (s : Slice A) → s.nil ≡ true → s.size ≡ 0
 nil_empty s h = omega (s.fits, s.empty h)
+
+-- What a test for an empty slice says
+pub len_none : {A : Type 0} (s : Slice A) → eqb (len s) (lit 0) ≡ true → s.size ≡ 0
+len_none s h =
+    let e : to_int (len s) ≡ to_int (lit 0) = ap to_int (eq_of_eqb h) in
+    omega (numbers, len_is s, lit_is 0 omega, e)
+
+pub len_some : {A : Type 0} (s : Slice A) → eqb (len s) (lit 0) ≡ false → 0 < s.size
+len_some s h =
+    not_zero s.size λ e. ne_of_eqb h (len_lit {s = s} e)
+  where
+    not_zero : (n : ℕ) → (n ≡ 0 → ⊥) → 0 < n
+    not_zero zero f = absurd (f refl)
+    not_zero (suc n) f = omega
 
 pub ruleset words = (numbers, add_is, sub_is, lit_is, len_is, larger_is, sizes, nil_empty)
 

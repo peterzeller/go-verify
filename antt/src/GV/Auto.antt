@@ -1,0 +1,26 @@
+-- Lists of facts for the closers of routine holes. go-verify prove tries them
+-- on a new proof, and a saved proof can name them too.
+from goverify.GV.Facts use dec_enc, eqb_nat, eqb_refl, in_dict, in_object, in_region, same_refl
+from goverify.GV.Maps use
+    entries_hold, entries_kept, entries_new, entries_updated, found_first, found_later, found_none,
+    present_first, present_later
+from goverify.GV.Solve use auto, double, len_none, len_some, text_len_is, widen_is
+from goverify.GV.World use
+    Arr, add, capacity, fill, item, larger, len, lit, mul, replace, smaller, sub, text_len, to_int
+
+-- Numbers, the heap and permissions
+pub ruleset routine = (auto, in_object, in_region, same_refl, dec_enc, eqb_nat, len_none, len_some, widen_is)
+
+-- What a map holds
+pub ruleset maps = (entries_updated, entries_new, entries_hold, entries_kept, found_first,
+    present_first, found_none, eqb_refl)
+
+-- Maps, texts and permissions
+pub ruleset keyed = (auto, maps, in_object, in_dict, text_len_is, double, found_later,
+    present_later)
+
+-- What to unfold for values that wrap around
+pub unfolding machine = (add, mul, sub, lit)
+
+-- What to unfold for arrays of a constant length
+pub unfolding arrays = (Arr, fill, item, replace)

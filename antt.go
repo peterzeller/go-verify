@@ -303,21 +303,30 @@ func (p *anttProject) run(path string, options ...string) (bool, string) {
 	return err == nil, out.String()
 }
 
+// format lays a proof out as antt fmt does.
+func (p *anttProject) format(path, proof string) string {
+	writeChanged(path, proof)
+	cmd := exec.Command(p.tool, "fmt", "--stdout", path)
+	cmd.Dir = p.dir
+	out, err := cmd.Output()
+	if err != nil {
+		return proof
+	}
+	return string(out)
+}
+
 // anttNoise matches the counts and hints that antt prints beside errors.
 var anttNoise = regexp.MustCompile(`(?m)^\S+\.antt: (note: |[0-9]+ declaration\(s\) admitted).*\n`)
 
-// verifyAntt checks the saved proof of one function. The caller follows the
-// functions that it calls, whichever proof assistant checks those.
-func (c *checker) verifyAntt(input *proofInput) {
-	root, err := filepath.Abs(c.selected().root)
-	must(err)
-	modules := input.a.anttModules()
+// stageAntt puts a function and a proof into the private project.
+func (c *checker) stageAntt(root string, a artifact, proof string) *anttProject {
+	modules := a.anttModules()
 	p := c.openAntt(root)
-	key := anttKey(input.a.key)
+	key := anttKey(a.key)
 	for name, text := range modules {
 		writeChanged(p.path("Generated", name), text)
 	}
-	writeChanged(p.path("Proof", key), input.user)
+	writeChanged(p.path("Proof", key), proof)
 	writeChanged(p.path("Audit", key), anttAudit(key))
 	for _, file := range anttLemmas(root) {
 		text, err := os.ReadFile(file)
@@ -325,6 +334,43 @@ func (c *checker) verifyAntt(input *proofInput) {
 		writeChanged(p.path("Lemmas", strings.TrimSuffix(filepath.Base(file), ".antt")), string(text))
 	}
 	p.list()
+	return p
+}
+
+// searchAntt is the prove command: it fills in the holes of the outline. The
+// result becomes the user's proof only if there is none, and is checked like
+// any other.
+func (c *checker) searchAntt(a artifact) *proofInput {
+	s := c.selected()
+	root, err := filepath.Abs(s.root)
+	must(err)
+	name, key := guard.Ptr(a.binding).name, anttKey(a.key)
+	p := c.stageAntt(root, a, a.anttTemplate())
+	proof, left := antt.Search(a.program, key, func(candidate string) string {
+		writeChanged(p.path("Proof", key), candidate)
+		_, out := p.run(p.path("Proof", key), "--no-advice", "--allow-holes")
+		return out
+	})
+	proof = p.format(p.path("Proof", key), proof)
+	if len(left) > 0 {
+		proof = "-- go-verify prove left holes. antt info FILE:LINE:COLUMN shows what one asks for.\n" + proof
+	}
+	if _, path := s.paths(name); strings.HasSuffix(path, ".antt") {
+		if createOnce(path, proof) && !c.quiet {
+			fmt.Printf("Created proof %s\n", path)
+		}
+		s.writeAntt(a)
+	}
+	return &proofInput{a: a, proof: "search (" + name + ")", user: proof, antt: true}
+}
+
+// verifyAntt checks the saved proof of one function. The caller follows the
+// functions that it calls, whichever proof assistant checks those.
+func (c *checker) verifyAntt(input *proofInput) {
+	root, err := filepath.Abs(c.selected().root)
+	must(err)
+	p := c.stageAntt(root, input.a, input.user)
+	key := anttKey(input.a.key)
 	ok, out := p.run(p.path("Audit", key))
 	if ok {
 		if strings.Contains(out, "axiom: "+excludedMiddle+"\n") {
