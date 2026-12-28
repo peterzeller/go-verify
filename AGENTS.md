@@ -24,6 +24,7 @@ This repository verifies selected Go functions against external contracts using 
 
 - A function with a `proofs/NAME.antt` file is checked by antt instead of Lean. See [antt/README.md](antt/README.md) for the setup, the style guide and the limits. The library is `antt/src/GV`, the printer `internal/antt`.
 - Run `ANTT_HOME=… go test -run TestAntt .` after a change to either, to the IR or to an `.antt` proof. Without `ANTT_HOME` the tests are skipped. Add an entry to `TestAnttRejects` for each new proof.
+- Start a new proof with `go-verify generate --backend antt --func NAME DIR` and fill in its holes. `internal/antt/outline.go` writes the routine steps with the lemmas of `GV.Steps`. It is a convenience that nothing trusts. `TestAnttOutlines` checks each outline, so extend it with the printer.
 - The model must say the same as `lean/Memory.lean`. Change both together. The only axiom allowed is `Prim.Axiom.lem`, and the check reports its use.
 
 ## Proof automation

@@ -158,12 +158,20 @@ func contract(b *strings.Builder, defs *definitions, p *ir.Contract, name, args 
 	requires := also(facts(fits...), also(pre.fact(p.Pre), pre.fact(p.Borrows)))
 	ensures = also(facts(returned...), ensures)
 	result := flat(defs.resultType(p))
-	entry, exit := "W.World → "+args+" → ", "W.World → "+args+" → "+result+" → W.World → "
-	define(b, name+"_keeps", entry+"A.Access", lambda("now args", pre.access(p.Borrows)))
-	define(b, name+"_takes", entry+"A.Access", lambda("now args", pre.access(p.Pre)))
-	define(b, name+"_gives", exit+"A.Access", lambda("now args result final", post.access(p.Post)))
-	define(b, name+"_pre", entry+"E.Fact", lambda("now args", requires))
-	define(b, name+"_post", exit+"E.Fact", lambda("now args result final", ensures))
+	entry, exit := "now args", "now args result final"
+	part := func(suffix, params, typ string, body term) {
+		types := "W.World → " + args + " → "
+		if params == exit {
+			types += result + " → W.World → "
+		}
+		defs.bodies[name+suffix] = body
+		define(b, name+suffix, types+typ, lambda(params, body))
+	}
+	part("_keeps", entry, "A.Access", pre.access(p.Borrows))
+	part("_takes", entry, "A.Access", pre.access(p.Pre))
+	part("_gives", exit, "A.Access", post.access(p.Post))
+	part("_pre", entry, "E.Fact", requires)
+	part("_post", exit, "E.Fact", ensures)
 	define(b, name, "C.Contract "+args+" "+result, atom("record {\n    keeps = "+name+"_keeps; takes = "+name+
 		"_takes; gives = "+name+"_gives; pre = "+name+"_pre; post = "+name+"_post }"))
 }
@@ -171,12 +179,17 @@ func contract(b *strings.Builder, defs *definitions, p *ir.Contract, name, args 
 // Module prints a program over the heap model of antt/src/GV. It also returns
 // the files whose Definitions the program uses.
 func Module(p *ir.Program) (string, []*ir.DefinitionFile) {
+	text, defs := module(p)
+	return text, defs.used
+}
+
+func module(p *ir.Program) (string, *definitions) {
 	p = guard.Ptr(p)
 	if p.Recursion != nil || len(p.Sentinels) > 0 {
 		unsupported("recursion and error sentinels")
 	}
 	var b strings.Builder
-	defs := &definitions{out: &b, names: map[string]string{}, taken: map[string]bool{}}
+	defs := &definitions{out: &b, names: map[string]string{}, taken: map[string]bool{}, bodies: map[string]term{}, loops: map[string]loopInfo{}}
 	for id, c := range p.Helpers {
 		contract(&b, defs, c, "helper"+strconv.Itoa(id), "Args"+strconv.Itoa(id))
 	}
@@ -195,6 +208,7 @@ func Module(p *ir.Program) (string, []*ir.DefinitionFile) {
 		}
 		fields[i] = field{fieldName(v.Name), typ}
 		initial[i] = fields[i].name + " = " + flat(zero)
+		defs.vars = append(defs.vars, named{fields[i].name, zero})
 	}
 	result := flat(defs.resultType(p.Contract))
 	m := commands{printer: printer{inputs: p.Contract, vars: p.Vars, fresh: &fresh, defs: defs}, program: p, result: &b, before: map[ir.Var]bool{}, live: map[ir.Var]bool{}, returns: result,
@@ -208,6 +222,7 @@ func Module(p *ir.Program) (string, []*ir.DefinitionFile) {
 	}
 	define(&b, "scope", "Shares → W.World → Args → V.Scope", atom("S.scope spec"))
 	body := m.command(p.Body)
+	defs.bodies["body"] = body
 	define(&b, "body", "W.World → Args → C.Cmd Vars "+result, lambda("entry args", body))
 	deps := make([]string, len(p.Helpers))
 	for i := range deps {
@@ -219,7 +234,7 @@ func Module(p *ir.Program) (string, []*ir.DefinitionFile) {
 	define(&b, "deps", "W.World → Args → C.Calls → Type 0", atom("λ entry args o. "+strings.Join(deps, " × ")))
 	define(&b, "program", "C.Program Args "+result, atom("record {\n    spec = spec; Vars = Vars; vars = vars; body = body; deps = deps }"))
 	text := strings.TrimSuffix(b.String(), "\n")
-	return header(text) + defs.uses() + text, defs.used
+	return header(text) + defs.uses() + text, defs
 }
 
 type commands struct {
@@ -251,6 +266,7 @@ func (m commands) define(name, typ string, body term) term {
 		params += flat(f.typ) + " → "
 		locals += " " + f.name
 	}
+	m.defs.bodies[name] = body
 	define(m.result, name, "W.World → Args → "+params+typ, lambda("entry args"+locals, body))
 	return atom("(" + name + " entry args" + locals + ")")
 }
@@ -394,15 +410,30 @@ func (m commands) loop(c ir.Cmd, print func(m, body commands, name string) term)
 	body.follow, body.live = term{}, maps.Clone(m.live)
 	read(c, body.live)
 	loop := m.define(name, "C.Cmd Vars "+m.returns, print(m, body, name))
+	info := loopInfo{outer: m.follow.head != ""}
+	if x, ok := c.(ir.Range); ok {
+		info.counter = fieldName(guard.At(m.vars, int(x.Counter)).Name)
+	}
+	vars := m.varies(c)
+	for i, v := range m.vars {
+		if vars[ir.Var(i)] {
+			info.changed = append(info.changed, fieldName(v.Name))
+		}
+	}
+	for _, f := range m.scope {
+		info.locals = append(info.locals, f.name)
+	}
 	if m.follow.head == "" {
+		m.defs.loops[name] = info
 		return loop
 	}
 	// The variables that commands before the loop changed have any value.
-	changed, params, locals := m.varies(c), "", ""
+	params, locals := "", ""
 	var fields []string
 	for i, v := range m.vars {
-		if f := fieldName(v.Name); m.before[ir.Var(i)] && !changed[ir.Var(i)] {
+		if f := fieldName(v.Name); m.before[ir.Var(i)] && !vars[ir.Var(i)] {
 			fields = append(fields, f+" = before."+f)
+			info.before = append(info.before, f)
 		}
 	}
 	for _, f := range m.scope {
@@ -415,6 +446,7 @@ func (m commands) loop(c ir.Cmd, print func(m, body commands, name string) term)
 		locals += " before"
 		before = "(record (vars args) { " + strings.Join(fields, "; ") + " })"
 	}
+	m.defs.loops[name] = info
 	typ := "Shares → W.World → Args → C.Calls → " + params
 	scope := atom("(scope q entry args)")
 	names := "q entry args o" + locals
@@ -432,8 +464,10 @@ func inBody(e term) term { return lambda("now s", e) }
 
 func (m commands) set(x ir.Var, value term) term {
 	name := fieldName(guard.At(m.vars, int(x)).Name)
-	return app("C.set", inBody(value), lambda("s y", atom("record s { "+name+" = y }")))
+	return app("C.set", inBody(value), lambda("s y", setter(name)))
 }
+
+func setter(field string) term { return atom("record s { " + field + " = y }") }
 
 func (m commands) command(c ir.Cmd) term {
 	guard.Depth()
@@ -653,11 +687,6 @@ func (m commands) call(x ir.Call) term {
 	}
 	return app("C.call", atom(strconv.Itoa(x.ID)), atom("helper"+strconv.Itoa(x.ID)), inBody(pack(0)),
 		lambda(local(x.Result), m.next(x.Result, m.defs.resultType(callee), x.Next)))
-}
-
-// ProofHeader starts a user's proof file.
-func ProofHeader(key string) string {
-	return "from goverify.GV.Sound use Conditions\nuse goverify.Generated." + key + " as G\n"
 }
 
 func recordFields(v ir.Value) []ir.Value {

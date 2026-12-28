@@ -1,13 +1,13 @@
 from Prim.Native.Nat use suc, ℕ, ◌<◌
 from goverify.GV.Cmd use Calls
-from goverify.GV.Facts use full_pos
 from goverify.GV.Permission use returned_write, writable
 from goverify.GV.Proof use after_store, unchanged
-from goverify.GV.Solve use Is, at_hold, at_other, at_same, auto, below_next, numbers, word_is, ◌&◌
+from goverify.GV.Solve use at_hold, at_other, at_same, auto, below_next, ◌&◌
 from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use
+    at_end, at_start, computed, finishes, goes_on, index, places, ranges, reads_own, stores
 from goverify.GV.World use
-    Shares, Slice, World, Writable, at_index, cons, elem, enc, first, rest, slice_of, to_int, word,
-    write
+    Shares, Slice, Str, World, Writable, at_index, elem, first, rest, slice_of, write
 use goverify.Generated.examples_types_RenameItems as G
 from std.Path use ap, refl, ◌∙◌, ◌≡◌
 
@@ -15,62 +15,45 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
   abbrev items : Slice G.type_Menu
   items = slice_of G.type_Menu (first (rest args.m))
 
+  abbrev name : World → ℕ → Str
+  name now j = first (at_index G.mem_Menu now items j)
+
+  -- Renaming element `i` leaves the first `i` elements renamed.
+  renamed : (now : World) (i : ℕ) (new : G.type_Menu)
+      → first new ≡ args.name
+      → ((j : ℕ) → j < i → name now j ≡ args.name)
+      → (j : ℕ) → j < suc i
+      → name (write now (elem items i) (G.mem_Menu.enc new)) j ≡ args.name
+  renamed now i new e before =
+      below_next _ i
+        (λ j j<i.
+          ap first (at_other G.mem_Menu now items i j _ λ e. absurd (omega (e, j<i)))
+          ∙ before j j<i)
+        (ap first (at_same G.mem_Menu now items i new) ∙ e)
+
   body : G.Loop1_body q w args o (first (rest args.m))
   body now u here test =
-      let i : ℕ = u.loop1_index in
-      let i<n : i < items.size = grind only test in
-      let at_i : Is (to_int (word i)) i = word_is items i (omega i<n) in
+      let at = index items {i = u.loop1_index} test in
       let own : Writable now items = writable items here.owned in
-      let renamed = here.invariant.1 in
-      let next : Is (to_int (word (suc i))) (suc i) = word_is items (suc i) (omega i<n) in
-      let old = at_index G.mem_Menu now items i in
-      let new : G.type_Menu = cons args.name (cons (first (rest old)) tt) in
-      let last : World = write now (elem items i) (enc G.mem_Menu new) in
-      let earlier : (j : ℕ) → j < i → first (at_index G.mem_Menu last items j) ≡ args.name =
-        λ j j<i.
-          ap first
-            (at_other G.mem_Menu now items i j (enc G.mem_Menu new) λ e. absurd (omega (e, j<i)))
-          ∙ (renamed j (omega (at_i, j<i))).1 in
-      let all =
-        below_next (λ j. first (at_index G.mem_Menu last items j) ≡ args.name) i earlier
-          (ap first (at_same G.mem_Menu now items i new)) in
-      rw at_i.0 (
-        (omega (numbers, at_i), i<n) & (omega (numbers, at_i), i<n, full_pos (own i i<n)) & record {
-          owned = own i i<n;
-          then = record {
-            ready = record {
-              kept = refl;
-              invariant = i<n & λ j j<i.
-                  let j<next : j < suc i = omega (next, j<i) in
-                  (omega (i<n, j<next), full_pos (own j (omega (i<n, j<next)))) & all j j<next;
-              bounded = grind only (auto, i<n);
-              owned = λ _ _. after_store here.owned;
-            };
-            decreases = grind only (auto, i<n);
-          };
-        })
+      (places at, (reads_own at now own,
+        record {
+          owned = stores at now own;
+          then = goes_on at.inside (after_store here.owned) (
+              rw (at.now.0, at.next.0)
+                λ j j<next. (grind only (auto, at.inside, j<next, own),
+                  renamed now u.loop1_index _ refl
+                    (λ j j<i. (here.invariant.1 j (rw at.now.0 j<i)).1) j j<next));
+        }))
 
   exit : G.Loop1_exit q w args o (first (rest args.m))
-  exit now u here test = record {
-    owned = λ _ _. here.owned;
-    ensures = λ back lent.
-        let (i≤n, renamed) = here.invariant in
-        let i=n : u.loop1_index ≡ items.size = grind only (test, i≤n) in
-        let at_end : Is (to_int (word u.loop1_index)) u.loop1_index = word_is items _ i≤n in
-        returned_write items lent & λ j j<n.
-        ap first (at_hold G.mem_Menu now back items j) ∙ (renamed j (omega (at_end, i=n, j<n))).1;
-  }
+  exit now u here test = finishes here.owned λ back can.
+      let (i≤n, done) = here.invariant in
+      returned_write items can & λ j j<n.
+      ap first (at_hold G.mem_Menu now back items j)
+      ∙ (done j (omega (at_end items test i≤n, j<n))).1
 
 pub conditions : Conditions G.program
 conditions w q args o start _ = (tt,
-    λ _. record {
-      initially = record {
-        kept = refl;
-        invariant = (omega, λ j j<0. grind only (auto, word_is (first (rest args.m)) 0 omega, j<0));
-        bounded = grind only auto;
-        owned = λ _ _. unchanged start;
-      };
-      test = λ _ _ _. tt;
-      body = body w q args o start;
-      exit = exit w q args o start;
-    })
+    λ _.
+      ranges (unchanged start) (λ j j<0. absurd (omega (at_start, j<0))) (body w q args o start)
+        (exit w q args o start))

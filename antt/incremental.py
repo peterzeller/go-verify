@@ -30,7 +30,7 @@ EDITS = [
     ("nothing", None, None, "", ""),
     ("one loop body proof", LOOP, "Proof/examples_allocation_Collect.antt",
      "      let readable : Readable now args.xs =",
-     "      let again : i < args.xs.size = i<n in\n      let readable : Readable now args.xs ="),
+     "      let again : i ≡ u.loop1_index = refl in\n      let readable : Readable now args.xs ="),
     ("proof of the shared lemma `one_more`", PREFIX, "GV/Prefix.antt",
      "size = size ∙ ap suc old.size;", "size = omega (size, old.size);"),
     ("proof of `Permission.allowed`", PERMISSION, "GV/Permission.antt",

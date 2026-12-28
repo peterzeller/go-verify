@@ -58,7 +58,7 @@ abbrev pub unless {ℓ} : Bool → Type 0 → Type ℓ → Type ℓ
 unless true p rest = rest
 unless false p rest = p × rest
 
-plain_safe : {A : Type 0} (e : Expr A) → plain e ≡ true → safe e
+pub plain_safe : {A : Type 0} (e : Expr A) → plain e ≡ true → safe e
 plain_safe (pure x) h = tt
 plain_safe (guard ok x) h = absurd cc
 plain_safe (bind e k) h =

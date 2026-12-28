@@ -1,14 +1,14 @@
-from Prim.Native.Nat use suc, ℕ, ◌<◌
+from Prim.Native.Nat use ℕ, ◌<◌
 from goverify.GV.Cmd use Calls
-from goverify.GV.Expr use Says
 from goverify.GV.Facts use in_region
 from goverify.GV.Proof use after_store, unchanged
 from goverify.GV.Solve use Is, auto, word_is, ◌&◌
 from goverify.GV.Sound use Conditions, Start
-from goverify.GV.World use Shares, World, Writable, at_index, elem, to_int, word
+from goverify.GV.Steps use computed, finishes, goes_on, index, ranges
+from goverify.GV.World use Shares, World, Writable, elem, to_int, word
 use goverify.Generated.examples_values_MoveAll as G
 from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
-from std.Path use refl, subst, ◌≡◌
+from std.Path use subst, ◌≡◌
 
 mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args) where
   -- `points` can be read and written when the function starts.
@@ -18,57 +18,36 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
   body : G.Loop1_body q w args o args.points
   body now u here test =
       let done = u.loop1_index in
-      let i<n : done < args.points.size = grind only test in
-      let at_i : Is (to_int (word done)) done = word_is args.points done (omega i<n) in
-      let next : Is (to_int (word (suc done))) (suc done) =
-        word_is args.points (suc done) (omega i<n) in
+      let at = index args.points {i = done} test in
       let own : Writable now args.points =
         λ j j<n. here.owned.full _ (rw (in_region args.points j j<n)) in
       let old = here.invariant.1 in
-      grind only (auto, i<n, at_i)
-      & grind only (auto, i<n, at_i, own)
-      & grind only (auto, i<n, at_i, own)
+      grind only (auto, at.inside, at.now)
+      & grind only (auto, at.inside, at.now, own)
+      & grind only (auto, at.inside, at.now, own)
       & record {
-        owned = grind only (at_i, own, i<n);
-        then = record {
-          ready = record {
-            kept = refl;
-            invariant = i<n & λ j j<n.
-                grind only (auto, i<n, j<n, at_i, next, own, owned, old j j<n)
-                & grind only (auto, i<n, j<n, at_i, next, own, owned, old j j<n)
-                & grind only (auto, i<n, j<n, at_i, next, own, owned, old j j<n)
-                & grind only (auto, i<n, j<n, at_i, next, own, owned, old j j<n)
-                & grind only (auto, i<n, j<n, at_i, next, own, owned, old j j<n);
-            bounded = grind only (auto, i<n);
-            owned = λ _ _. after_store here.owned;
-          };
-          decreases = grind only (auto, i<n);
-        };
+        owned = grind only (at.now, own, at.inside);
+        then = goes_on at.inside (after_store here.owned) λ j j<n.
+            grind only (auto, at.inside, j<n, at.now, at.next, own, owned, old j j<n)
+            & grind only (auto, at.inside, j<n, at.now, at.next, own, owned, old j j<n)
+            & grind only (auto, at.inside, j<n, at.now, at.next, own, owned, old j j<n)
+            & grind only (auto, at.inside, j<n, at.now, at.next, own, owned, old j j<n)
+            & grind only (auto, at.inside, j<n, at.now, at.next, own, owned, old j j<n);
       }
 
   exit : G.Loop1_exit q w args o args.points
-  exit now u here test = record {
-    owned = λ _ _. here.owned;
-    ensures = λ back lent.
-        let all : u.loop1_index ≡ args.points.size = grind only (test, here.invariant.0) in
-        let at_end : Is (to_int (word u.loop1_index)) args.points.size =
-          subst (λ n. Is (to_int (word u.loop1_index)) n) all
-            (word_is args.points u.loop1_index here.invariant.0) in
-        let can_read : (j : ℕ) → j < args.points.size → 𝟘 <ᵠ back (elem args.points j) =
-          λ j j<n. lent _ (rw (in_region args.points j j<n)) in
-        λ j j<n. grind only (auto, j<n, at_end, can_read, owned, here.invariant.1 j j<n);
-  }
+  exit now u here test = finishes here.owned λ back lent.
+      let all : u.loop1_index ≡ args.points.size = grind only (test, here.invariant.0) in
+      let at_end : Is (to_int (word u.loop1_index)) args.points.size =
+        subst (λ n. Is (to_int (word u.loop1_index)) n) all
+          (word_is args.points u.loop1_index here.invariant.0) in
+      let can_read : (j : ℕ) → j < args.points.size → 𝟘 <ᵠ back (elem args.points j) =
+        λ j j<n. lent _ (rw (in_region args.points j j<n)) in
+      λ j j<n. grind only (auto, j<n, at_end, can_read, owned, here.invariant.1 j j<n)
 
 pub conditions : Conditions G.program
 conditions w q args o start _ = (tt,
-    λ _. record {
-      initially = record {
-        kept = refl;
-        invariant = grind only (auto, owned w q args o start, word_is args.points 0 omega);
-        bounded = grind only auto;
-        owned = λ _ _. unchanged start;
-      };
-      test = λ _ _ _. tt;
-      body = body w q args o start;
-      exit = exit w q args o start;
-    })
+    λ _.
+      ranges (unchanged start)
+        (grind only (auto, owned w q args o start, word_is args.points 0 omega))
+        (body w q args o start) (exit w q args o start))
