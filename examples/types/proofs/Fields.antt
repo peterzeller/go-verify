@@ -1,0 +1,41 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Facts use full_pos
+from goverify.GV.Permission use returned_write, writable
+from goverify.GV.Proof use after_store, unchanged
+from goverify.GV.Solve use at_hold, at_same, item_other, item_same, words, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use
+    Arr, Bits, Mem, World, at_index, elem, enc, item, lit, mem_array, mem_bits, replace, to_int,
+    write
+use goverify.Generated.examples_types_Fields as G
+from native.Int use up
+from std.Path use ap, ◌∙◌, ◌≡◌
+
+abbrev row : Mem (Arr 2 (Bits 64))
+row = mem_array 2 mem_bits
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = ((tt, λ _. tt),
+    λ (nonneg, bound).
+      let i = up (to_int args.i) in
+      let inside : i < args.rows.size = omega (words, nonneg, bound) in
+      let mine = writable args.rows (unchanged start) i inside in
+      let old : Arr 2 (Bits 64) = at_index row w args.rows i in
+      let new : Arr 2 (Bits 64) = replace 2 old 1 (lit 5) in
+      let last : World = write w (elem args.rows i) (enc row new) in
+      let written : at_index row last args.rows i ≡ new = at_same row w args.rows i new in
+      let five : item 2 (lit 0) new 1 ≡ lit 5 = item_same 2 (lit 0) old 1 (lit 5) omega in
+      (nonneg, inside) & (nonneg, inside, full_pos mine) & omega & record {
+        owned = mine;
+        then = (nonneg, inside, full_pos mine) & omega & record {
+          owned = λ _ _. after_store (unchanged start);
+          ensures = λ back can.
+              (ap (λ r. item 2 (lit 0) r 1) written ∙ five)
+              & (nonneg, inside, returned_write args.rows can i inside)
+              & omega
+              & (nonneg, inside, full_pos mine)
+              & omega
+              & (ap (λ r. item 2 (lit 0) r 0) (at_hold row last back args.rows i ∙ written)
+                  ∙ item_other 2 (lit 0) old 1 0 (lit 5) λ e. absurd (omega e));
+        };
+      })

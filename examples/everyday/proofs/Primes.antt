@@ -1,0 +1,22 @@
+from goverify.GV.Access use none
+from goverify.GV.Permission use output
+from goverify.GV.Proof use own_fresh, region_object, unchanged
+from goverify.GV.Solve use literal, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use Bits, Slice, listed, lit, mem_bits, new_slice, part_region
+use goverify.Generated.examples_everyday_Primes as G
+from std.List use List, [], ◌∷◌
+
+abbrev items : List (Bits 64)
+items = [ lit 2, lit 3, lit 5, lit 7 ]
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = (tt,
+    λ _.
+      let r : Slice (Bits 64) = new_slice (Bits 64) w.next 4 4 in
+      (omega, omega, omega) & record {
+        owned = λ _ _.
+            own_fresh {k = none} {mine = part_region r r.size} start.part start.valid
+              (unchanged start) (listed mem_bits (lit 0) items) (region_object r r.size);
+        ensures = λ back can. output r can & literal mem_bits w (lit 0) items 4 4 back;
+      })

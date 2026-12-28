@@ -1,0 +1,37 @@
+from goverify.GV.Permission use returned
+from goverify.GV.Proof use after_quiet_call, lend_reading, unchanged
+from goverify.GV.Solve use at_hold, numbers, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use first, mem_bits, to_int
+use goverify.Generated.examples_flow_Contains as G
+from native.Int use up
+from std.Path use refl, sym, ◌∙◌
+
+pub conditions : Conditions G.program
+conditions w q args o start find = (tt,
+    λ _. record {
+      meets = find;
+      lent = lend_reading start.part (unchanged start) λ l e. rw e refl;
+      requires = λ _ _. tt;
+      then = λ r now _ _ said.
+          let (held, same) =
+            after_quiet_call start.part start.valid (unchanged start) (λ l. grind_qf) (λ l. refl)
+              said.frame in
+          let (found, (_, (_, missing))) = said.ensures in
+          record {
+            owned = λ _ _. held;
+            ensures = λ back can.
+                let ok = returned args.xs can in
+                (λ yes.
+                  let (≥0, (inside, (_, hit))) = found yes in
+                  let i = up (to_int (first r)) in
+                  ok & (i, omega (numbers, ≥0, inside),
+                    at_hold mem_bits now back args.xs i
+                      ∙ sym (at_hold mem_bits now _ args.xs i)
+                      ∙ hit))
+                & λ no. ok & λ i i<n hit. (missing no).1 i i<n (
+                    at_hold mem_bits now _ args.xs i
+                    ∙ sym (at_hold mem_bits now back args.xs i)
+                    ∙ hit);
+          };
+    })

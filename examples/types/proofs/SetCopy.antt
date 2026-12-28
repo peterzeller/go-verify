@@ -1,0 +1,22 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Proof use nothing
+from goverify.GV.Solve use item_other, item_same, numbers, word_up, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use lit, to_int, word
+use goverify.Generated.examples_types_SetCopy as G
+from native.Int use up
+from std.Path use ap, ◌∙◌
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = ((tt, λ _. tt),
+    λ (nonneg, bound).
+      let i = up (to_int args.i) in
+      let inside : i < 4 = omega (numbers, nonneg, bound) in
+      (nonneg, inside) & record {
+        owned = λ _ _. nothing;
+        ensures = λ back can.
+            ((nonneg, inside) & item_same 4 (lit 0) args.a i args.x inside) & λ j j<4 other.
+            j<4
+            & j<4
+            & item_other 4 (lit 0) args.a i j args.x λ e. other (ap word e ∙ word_up args.i nonneg);
+      })

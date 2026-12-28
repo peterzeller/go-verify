@@ -132,20 +132,6 @@ func testOwnershipWorkers(t *testing.T, runner string) {
 	})
 }
 
-func TestOwnershipProofs(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	c := fixtureChecker(t, load(fixture(t, "ownership"), ""))
-	// Reset calls Collect, which antt checks. TestAnttBelowLean checks both.
-	for _, name := range []string{"Pair", "ReadThenWrite", "Reset"} {
-		t.Run(name, func(t *testing.T) {
-			_, proof := c.src.paths(name)
-			proves(t, "ownership/"+name, func() { c.prove(c.src.translate(name), proof, []byte(contents(t, proof))) })
-		})
-	}
-}
-
 // A missing borrow is reported with the read that needs it. Granted
 // paths and fresh local data produce no entry.
 func TestMissingBorrowNotes(t *testing.T) {

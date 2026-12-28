@@ -1,0 +1,45 @@
+from goverify.GV.Facts use in_object
+from goverify.GV.Proof use can_read, unchanged
+from goverify.GV.Solve use field, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use One, Ref, at, mem_ref
+use goverify.Generated.examples_types_Second as G
+from std.Bool use Bool, cond, false, true
+from std.Path use refl, ◌≡◌
+
+-- The function goes on only if both pointers lead somewhere.
+parts : (a b : Bool) → cond a true b ≡ false → (a ≡ false) × (b ≡ false)
+parts false b e = (refl, e)
+parts true b e = absurd cc
+
+pub conditions : Conditions G.program
+conditions w q args o start _ =
+    let l = args.l in
+    let next : Ref One = field mem_ref w l 1 in
+    let head = λ (some : l.nil ≡ false). can_read start (at l 1) (rw (in_object l 1 some) refl) in
+    let second = λ (some : l.nil ≡ false) (more : next.nil ≡ false).
+      can_read start (at next 0) (rw (some, in_object next 0 more) grind_qf) in
+    ((tt, λ some. ((some, head some), tt)),
+      λ _. ((λ _. tt) & λ some. ((some, head some), tt)) & record {
+        then = λ short. record {
+          owned = λ _ _. unchanged start;
+          ensures = λ back can.
+              let kept = λ (some : l.nil ≡ false). can (at l 1) (rw (in_object l 1 some) refl) in
+              (λ some. ((some, kept some), tt))
+              & (tt & λ some. ((some, kept some), tt))
+              & λ (some, (_, more)). absurd (grind only (short, some, more));
+        };
+        otherwise = λ long.
+            let some : l.nil ≡ false = (parts l.nil next.nil long).0 in
+            let more : next.nil ≡ false = (parts l.nil next.nil long).1 in
+            (some, head some) & (more, second some more) & record {
+              owned = λ _ _. unchanged start;
+              ensures = λ back can.
+                  let kept =
+                    λ (some : l.nil ≡ false). can (at l 1) (rw (in_object l 1 some) refl) in
+                  (λ some. ((some, kept some), tt)) & (tt & λ some. ((some, kept some), tt)) & λ _.
+                  (some, kept some)
+                  & (more, can (at next 0) (rw (some, in_object next 0 more) grind_qf))
+                  & refl;
+            };
+      })

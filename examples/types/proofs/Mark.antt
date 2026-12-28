@@ -1,0 +1,37 @@
+from goverify.GV.Facts use full_pos, in_dict
+from goverify.GV.Maps use entries_hold, entries_updated, found_first
+from goverify.GV.Proof use after_store, unchanged
+from goverify.GV.Solve use ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use
+    World, cons, dict_at, entries, first, found, mem_bool, rest, updated, without, write
+use goverify.Generated.examples_types_Mark as G
+from std.Bool use false, true
+from std.List use ◌∷◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = (tt,
+    λ solid.
+      let seen = args.seen in
+      let key : G.type_Point = cons args.x (cons (first (rest args.p)) tt) in
+      let mine = start.writes (dict_at seen) (rw (in_dict seen solid) refl) in
+      let last : World =
+        write w (dict_at seen) (updated G.eq_Point G.mem_Point mem_bool w seen key true) in
+      let others = without G.eq_Point key (entries G.mem_Point mem_bool w seen) in
+      (λ _. full_pos mine) & solid & record {
+        owned = mine;
+        then = record {
+          owned = λ _ _. after_store (unchanged start);
+          ensures = λ back can same_x.
+              let same : args.p ≡ key = λ i. (same_x i, (args.p.1.0, tt)) in
+              ((λ _. can (dict_at seen) (rw (in_dict seen solid) refl))
+                & (ap (found G.eq_Point false args.p) (
+                      entries_hold G.mem_Point mem_bool last back seen
+                      ∙ entries_updated G.eq_Point G.mem_Point mem_bool w seen key true solid)
+                    ∙ ap (λ p. found G.eq_Point false p ((key, true) ∷ others)) same
+                    ∙ found_first G.eq_Point false key true others))
+              & (λ _. full_pos mine)
+              & rw same refl;
+        };
+      })

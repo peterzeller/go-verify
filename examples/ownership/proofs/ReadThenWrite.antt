@@ -1,0 +1,64 @@
+from Prim.Native.Nat use ℕ
+from goverify.GV.Access use none
+from goverify.GV.Facts use full_pos, in_region
+from goverify.GV.Proof use
+    after_call, after_quiet_call, after_store, nothing, own_fresh, region_object, unchanged
+from goverify.GV.Solve use at_hold, at_kept, at_same, own_new, words, ◌&◌
+from goverify.GV.Sound use Conditions, valid_alloc
+from goverify.GV.World use
+    Bits, Slice, Val, World, alloc, elem, enc, lit, mem_bits, new_slice, slice_region, write, zeros
+use goverify.Generated.examples_ownership_ReadThenWrite as G
+from native.Rat use 𝟙
+from std.Bool use true
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start (first, set_first) = (tt,
+    λ _.
+      let b : Slice (Bits 64) = new_slice (Bits 64) w.next 1 2 in
+      let init : ℕ → Val = zeros mem_bits (lit 0) in
+      let w1 : World = alloc w init in
+      let w2 : World = write w1 (elem b 0) (enc mem_bits args.x) in
+      let owned : w1.own (elem b 0) ≡ 𝟙 = own_new w init (elem b 0) refl in
+      let mine = after_store {l = elem b 0} {v = enc mem_bits args.x} (
+        own_fresh {k = none} {mine = slice_region b} start.part start.valid (unchanged start) init
+          (region_object b b.size)) in
+      let here = in_region b 0 omega in
+      omega & omega & record {
+        owned = owned;
+        then = record {
+          meets = first;
+          lent = record {
+            apart = (tt, tt, λ l. refl);
+            full = λ l e. absurd cc;
+            part =
+                λ l e. let of_b : slice_region b l ≡ true = grind_qf in full_pos (mine.full l of_b);
+          };
+          requires = λ _ _. omega words;
+          then = λ r w3 _ _ said.
+              let (mine', same) =
+                after_quiet_call start.part (valid_alloc {w = w} init start.valid) mine
+                  (λ l. grind_qf) (λ l. refl) said.frame in
+              let read : r ≡ args.x =
+                said.ensures.1
+                ∙ at_kept mem_bits b 0 (same (elem b 0) here)
+                ∙ at_same mem_bits w1 b 0 args.x in
+              record {
+                meets = set_first;
+                lent = record {
+                  apart = (tt, tt, λ l. grind_qf);
+                  full = λ l e. let of_b : slice_region b l ≡ true = grind_qf in mine'.full l of_b;
+                  part = λ l e. absurd cc;
+                };
+                requires = λ _ _. omega words;
+                then = λ _ w4 _ _ said'.
+                    let mine'' =
+                      after_call start.part said.valid mine' (λ l _. grind_qf) said'.frame in
+                    ((omega, full_pos (mine''.full (elem b 0) here))) & record {
+                      owned = λ _ _. nothing;
+                      ensures =
+                          λ back can. read & (sym (at_hold mem_bits w4 _ b 0) ∙ said'.ensures.1);
+                    };
+              };
+        };
+      })

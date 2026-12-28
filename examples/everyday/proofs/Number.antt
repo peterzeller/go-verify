@@ -1,0 +1,40 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Facts use opposite
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Solve use numbers, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use Str, count, eqb, lit, text_len
+use goverify.Generated.examples_everyday_Number as G
+from native.Int use of_nat, up, 𝟘, ◌≤◌ as ◌≤ᶻ◌
+from std.Bool use false
+from std.List use [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+not_empty : (s : Str) → eqb (text_len s) (lit 0) ≡ false → 0 < count s
+unfolding text_len lit
+not_empty [] e = absurd cc
+not_empty (x ∷ s) _ = omega
+
+pub conditions : Conditions G.program
+conditions w q args o start meets = (tt,
+    λ _. record {
+      then = λ some.
+          let inside : (𝟘 ≤ᶻ of_nat 0) × (up (of_nat 0) < count args.s) =
+            (omega, omega (numbers, not_empty args.s (opposite some))) in
+          inside & record {
+            meets = meets;
+            lent = nothing_lent;
+            requires = λ _ _. tt;
+            then = λ r now _ _ said. record {
+              owned = λ _ _. nothing;
+              ensures = λ back can.
+                  rw (some, said.ensures)
+                    (((λ _. (inside, tt)) & λ _. tt) & ((λ _. (inside, tt)) & λ _. tt) & refl);
+            };
+          };
+      otherwise = λ empty. record {
+        owned = λ _ _. nothing;
+        ensures = λ back can.
+            rw empty (((λ e. absurd cc) & λ _. tt) & ((λ e. absurd cc) & λ _. tt) & refl);
+      };
+    })

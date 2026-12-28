@@ -312,6 +312,10 @@ pub text_len_is : (s : Str) → count s < word_limit → Is (to_int (text_len s)
 unfolding text_len
 text_len_is s h = is_nat (count s) (to_int_word (count s) h)
 
+pub tabulate_nth : {A : Type 0} (z : A) (xs : List A) → tabulate (count xs) (nth z xs) ≡ xs
+tabulate_nth z [] = refl
+tabulate_nth z (x ∷ xs) = ap (λ ys. x ∷ ys) (tabulate_nth z xs)
+
 -- `append` as a sequence
 pub tabulate_last :
     {A : Type 0} (n : ℕ) (f : ℕ → A) → tabulate (suc n) f ≡ joined (tabulate n f) [ f n ]
@@ -324,6 +328,16 @@ tabulate_same zero f g h = refl
 tabulate_same (suc n) f g h = rw (h 0 omega) (
     ap (λ xs. g 0 ∷ xs)
       (tabulate_same n (λ i. f (suc i)) (λ i. g (suc i)) λ i k. h (suc i) (omega k)))
+
+-- A new slice literal holds its elements, whatever shares the caller gets.
+pub literal : {A : Type 0} (m : Mem A) (w : World) (z : A) (xs : List A) (n c : ℕ) (q : Shares)
+    → tabulate (count xs) (at_index m (hold (alloc w (listed m z xs)) q) (new_slice A w.next n c))
+      ≡ xs
+literal m w z xs n c q =
+    let s = new_slice _ w.next n c in
+    tabulate_same (count xs) (at_index m (hold (alloc w (listed m z xs)) q) s) (nth z xs)
+      (λ i i<n. at_hold m (alloc w (listed m z xs)) q s i ∙ at_listed m w z xs n c i)
+    ∙ tabulate_nth z xs
 
 pub take_tabulate :
     {A : Type 0} (n m : ℕ) (f : ℕ → A) → n ≤ m → take n (tabulate m f) ≡ tabulate n f
@@ -404,6 +418,16 @@ unfolding item fill
 item_fill zero z i = refl
 item_fill (suc n) z zero = refl
 item_fill (suc n) z (suc i) = item_fill n z i
+
+-- Arrays with the same elements are equal.
+pub same_items : {A : Type 0} (n : ℕ) (z : A) (a b : Arr n A)
+    → ((i : ℕ) → i < n → item n z a i ≡ item n z b i)
+    → a ≡ b
+unfolding Arr item
+same_items zero z a b h = refl
+same_items (suc n) z a b h =
+    let e = h 0 omega in
+    let t : a.1 ≡ b.1 = same_items n z a.1 b.1 λ i i<n. h (suc i) (omega i<n) in λ k. (e k, t k)
 
 pub item_same : {A : Type 0} (n : ℕ) (z : A) (a : Arr n A) (i : ℕ) (x : A)
     → i < n

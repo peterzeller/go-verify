@@ -1,0 +1,36 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Facts use full_pos
+from goverify.GV.Permission use returned_write, writable
+from goverify.GV.Proof use after_store, unchanged
+from goverify.GV.Solve use at_hold, at_other, at_same, word_up, words, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use Bits, Mem, Slice, enc, mem_slice, to_int, word
+use goverify.Generated.examples_types_SetRow as G
+from native.Int use up
+from std.Path use ap, ◌∙◌
+
+abbrev rows : Mem (Slice (Bits 64))
+rows = mem_slice
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = ((tt, λ _. tt),
+    λ (nonneg, bound).
+      let i = up (to_int args.i) in
+      let inside : i < args.rows.size = omega (words, nonneg, bound) in
+      let mine = writable args.rows (unchanged start) in
+      (nonneg, inside) & record {
+        owned = mine i inside;
+        then = record {
+          owned = λ _ _. after_store (unchanged start);
+          ensures = λ back can.
+              let ok = returned_write args.rows can in
+              ((nonneg, inside, ok i inside)
+                & (at_hold rows _ back args.rows i ∙ at_same rows w args.rows i args.row))
+              & λ j j<n other.
+                  (j<n, ok j j<n)
+                  & (j<n, full_pos (mine j j<n))
+                  & (at_hold rows _ back args.rows j
+                      ∙ at_other rows w args.rows i j (enc rows args.row)
+                          λ e. other (ap word e ∙ word_up args.i nonneg));
+        };
+      })

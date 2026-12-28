@@ -1,0 +1,55 @@
+from Prim.Native.Nat use ℕ, ◌<◌
+from goverify.GV.Access use Held, both, none, writing
+from goverify.GV.Facts use dec_enc, eqb_nat, in_region
+from goverify.GV.Solve use at_hold, at_listed, len_lit, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use
+    Ref, Shares, Slice, Val, World, alloc, at, at_index, bits, cells, elem, enc, listed, mem_bits,
+    mem_ref, mem_text, new, new_slice, nil_ref, ref_region, slice_region
+use goverify.Generated.examples_everyday_Pointers as G
+use native.Bool as N
+from native.Rat use 𝟘, 𝟙, ◌<◌ as ◌<ᵠ◌
+from std.Bool use Bool, false
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+abbrev nil_of : Ref G.type_Pair → Bool
+nil_of p = p.nil
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = (
+  tt,
+  λ _.
+      -- The literal makes two objects: the pair `p`, then the slice `s`.
+      let pair : ℕ → Val = cells [ enc mem_text [ bits 8 97 ], enc mem_bits args.n ] in
+      let p : Ref G.type_Pair = new G.type_Pair w.next in
+      let w1 : World = alloc w pair in
+      let items : List (Ref G.type_Pair) = [ p, nil_ref ] in
+      let s : Slice (Ref G.type_Pair) = new_slice (Ref G.type_Pair) w1.next 2 2 in
+      let w2 : World = alloc w1 (listed mem_ref nil_ref items) in
+      let s0 : at_index mem_ref w2 s 0 ≡ p = at_listed mem_ref w1 nil_ref items 2 2 0 in
+      let s1 : at_index mem_ref w2 s 1 ≡ nil_ref = at_listed mem_ref w1 nil_ref items 2 2 1 in
+      let s0' = λ (shares : Shares). at_hold mem_ref w2 shares s 0 ∙ s0 in
+      let s1' = λ (shares : Shares). at_hold mem_ref w2 shares s 1 ∙ s1 in
+      let apart : N.eqb p.id s.id ≡ false =
+        (N.eqb-eq-false_iff _ _).1 (omega (refl {a = w.next})) in
+      let mine : Held (both none (both (writing (slice_region s)) (writing (ref_region p)))) q w2 =
+        record {
+          apart = (tt, (tt, tt, λ l. grind only apart), λ l. grind_qf);
+          full = λ l e. grind_qf;
+          part = λ l e. absurd cc;
+        } in
+      (omega, omega, omega) & record {
+        owned = λ _ _. rw (s0' λ _. 𝟙) mine;
+        ensures = λ back can.
+            let ok = λ (i : ℕ) (i<2 : i < 2). can (elem s i) (rw (in_region s i i<2) refl) in
+            let pair_ok : 𝟘 <ᵠ back (at p 1) =
+              rw (s0' λ _. 𝟙) at can (at p 1) (rw (eqb_nat p.id) grind_qf) in
+            ((omega, ok 0 omega), tt)
+            & len_lit refl
+            & ((omega, ok 1 omega), ap nil_of (s1' back))
+            & ((omega, ok 0 omega), ap nil_of (s0' back))
+            & (omega, ok 0 omega)
+            & rw (s0' back) ((refl, pair_ok) & rw (apart, eqb_nat p.id) (dec_enc mem_bits args.n));
+      },
+)
