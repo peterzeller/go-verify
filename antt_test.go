@@ -142,11 +142,11 @@ func unproven(t *testing.T) string {
 func TestAnttOutlines(t *testing.T) {
 	needsAntt(t)
 	root := unproven(t)
-	projectOutput(t, unsupported, "generate", "--backend", "antt", root+"/...")
+	projectOutput(t, verified, "generate", "--backend", "antt", root+"/...")
 	p := editorProject(root)
 	p.tool = anttTool(anttHome())
 	files, err := filepath.Glob(p.path("Proof", "*"))
-	if err != nil || len(files) < 142 {
+	if err != nil || len(files) < 178 {
 		t.Fatalf("only %d outlines: %v", len(files), err)
 	}
 	flow := filepath.Join(root, "examples", "flow")
@@ -328,9 +328,45 @@ func TestAnttRejects(t *testing.T) {
 		{"values", "Put", "example.go", "m[key] = value", "m[\"\"] = value"},
 		{"values", "Smaller32", "primitives.go", "uint32 {\n\tif x < y", "uint32 {\n\tif x > y"},
 		{"values", "Twice64", "primitives.go", "return x * 2", "return x * 3"},
+		{"", "specKey", "named.go", "return function + \"@\" + spec", "return spec + \"@\" + function"},
+		{"aliases", "AppendInPlace", "aliases.go", "return append(xs, v)", "return append(xs, v+1)"},
+		{"aliases", "Overlap", "aliases.go", "tail := xs[2:]\n\treturn middle", "tail := xs[1:]\n\treturn middle"},
+		{"aliases", "WriteThrough", "aliases.go", "middle[1] = v", "middle[0] = v"},
+		{"contents", "Count", "contents.go", "counts[word]++", "counts[word] += 2"},
+		{"contents", "Put", "contents.go", "xs[i] = v\n", "xs[i] = i\n"},
+		{"contents", "Remember", "contents.go", "counts[word] = 0", "counts[\"\"] = 0"},
+		{"everyday", "Count", "maps.go", "return counts\n", "return nil\n"},
+		{"everyday", "NameOf", "constants.go", "return Name(s)", "return Anonymous"},
+		{"everyday", "Tail", "literals.go", "return xs[1:]", "return xs[:4]"},
+		{"everyday", "Window", "literals.go", "return window[1]", "return window[0]"},
+		{"types", "AsShape", "interfaces.go", "var s Shape = sq", "var s Shape = Square{}"},
+		{"types", "Boxed", "interfaces.go", "func Boxed(p *Point) any { return p }", "func Boxed(p *Point) any { return nil }"},
+		{"types", "Check", "interfaces.go", "return err != nil", "return err == nil"},
+		{"types", "Collect", "interfaces.go", "return append(list, x)", "return append(list, x+1)"},
+		{"types", "Configure", "references.go", "if s.Handle == nil", "if s.Handle != nil"},
+		{"types", "Fail", "interfaces.go", "e.Err = code", "e.Err = nil"},
+		{"types", "Must", "interfaces.go", "return v.(string)", "return v.(string) + \"!\""},
+		{"types", "Owner", "references.go", "return m[p]", "return m[p] + 1"},
+		{"types", "Report", "interfaces.go", "if n == 0 {\n\t\terr", "if n != 0 {\n\t\terr"},
+		{"types", "Same", "interfaces.go", "AsShape(sq).(Square).Side", "AsShape(Square{}).(Square).Side"},
+		{"types", "Scratch", "arrays.go", "buf[3] + buf[0]", "buf[2] + buf[0]"},
+		{"types", "Side", "interfaces.go", "if !ok {\n\t\treturn 0", "if !ok {\n\t\treturn 1"},
+		{"types", "Store", "interfaces.go", "e.Value = x", "e.Value = nil"},
+		{"types", "Unpack", "interfaces.go", "return -1", "return 5"},
+		{"values", "Imaginary", "primitives.go", "return imag(z)", "return real(z)"},
+		{"values", "Invert16", "primitives.go", "return ^x", "return x"},
+		{"values", "Join", "primitives.go", "return a + b }", "return b + a }"},
+		{"values", "MakeComplex", "primitives.go", "return complex(x, y)", "return complex(y, x)"},
+		{"values", "Mask", "primitives.go", "return x & 255", "return x | 255"},
+		{"values", "Mix64", "primitives.go", "return x ^ y", "return x &^ y"},
+		{"values", "Negate16", "primitives.go", "{ return -x }", "{ return x }"},
+		{"values", "Quotient", "primitives.go", "return x / y", "return x % y"},
+		{"values", "Scale32", "primitives.go", "return x * y", "return x + y"},
+		{"values", "Sum64", "primitives.go", "y float64) float64          { return x + y }", "y float64) float64 { return x - y }"},
+		{"values", "Tail", "example.go", "return xs[1:]", "return xs[:1]"},
 		{"", "appendToken@safety", "parser.goverify", "    requires len(tokens) < 16777216 || len(tokens) < cap(tokens)\n}", "}"},
 		{"", "parser.cur@functional", "parser.go", "return p.toks[p.at]", "return p.toks[0]"},
-		{"", "parser.cur@safety", "parser.go", "p.at < 0 || p.at >= len(p.toks)", "p.at < 0 || p.at > len(p.toks)"},
+		{"", "parser.cur@safety", "parser.go", "return p.toks[p.at]", "return p.toks[p.at+1]"},
 	} {
 		t.Run(tc.pkg+"/"+tc.name, func(t *testing.T) {
 			dir := root

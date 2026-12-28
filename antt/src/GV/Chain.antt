@@ -43,18 +43,16 @@ mod _ {A B : Type 0} (m : Mem A) (field next : ℕ) (heap : Loc → Val) where
   abbrev walk : ℕ → Ref B → Bool → Chain A
   walk _ p true = record { ok = true; nodes = λ _. false; values = [] }
   walk zero p false = record { ok = false; nodes = λ _. false; values = [] }
-  walk (suc n) p false =
-      let q = link next heap p in prepend p (head p) (walk n q q.nil)
+  walk (suc n) p false = let q = link next heap p in prepend p (head p) (walk n q q.nil)
 
   -- Increasing the bound leaves a completed traversal unchanged.
-  more : (n : ℕ) (p : Ref B) (b : Bool)
-      → (walk n p b).ok ≡ true → walk n p b ≡ walk (suc n) p b
+  more : (n : ℕ) (p : Ref B) (b : Bool) → (walk n p b).ok ≡ true → walk n p b ≡ walk (suc n) p b
   more n p true h = refl
   more zero p false h = absurd cc
-  more (suc n) p false h =
-      let q = link next heap p in ap (prepend p (head p)) (more n q q.nil h)
+  more (suc n) p false h = let q = link next heap p in ap (prepend p (head p)) (more n q q.nil h)
 
-  step : (n : ℕ) (p : Ref B) → (walk n p false).ok ≡ true
+  step : (n : ℕ) (p : Ref B)
+      → (walk n p false).ok ≡ true
       → walk n p false ≡ prepend p (head p) (walk n (link next heap p) (link next heap p).nil)
   step zero p h = absurd cc
   step (suc n) p h = more (suc n) p false h
@@ -63,7 +61,8 @@ abbrev pub chain : {A B : Type 0} → Mem A → ℕ → ℕ → World → Ref B 
 chain m i j w p = walk m i j w.heap w.next p p.nil
 
 pub uncons : {A B : Type 0} (m : Mem A) (i j : ℕ) (w : World) (p : Ref B)
-    → p.nil ≡ false → (chain m i j w p).ok ≡ true
+    → p.nil ≡ false
+    → (chain m i j w p).ok ≡ true
     → chain m i j w p ≡ prepend p (m.dec (w.heap (at p i))) (chain m i j w (link j w.heap p))
 uncons m i j w p e h =
     let at_head = ap (walk m i j w.heap w.next p) e in

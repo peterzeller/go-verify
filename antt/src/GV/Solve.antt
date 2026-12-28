@@ -1,13 +1,15 @@
 -- The solvers: lists of lemmas that the tactics of antt use for words, for the
 -- heap and for permissions.
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from goverify.GV.Contents use SameMultiset, Test, times
 from goverify.GV.Facts use
-    dec_enc, dec_nat, eq_of_eqb, eqb_nat, full_pos, natural, ne_of_eqb, same_refl, to_int_len, to_int_word
+    dec_enc, dec_nat, eq_of_eqb, eqb_nat, full_pos, natural, ne_of_eqb, same_refl, to_int_len,
+    to_int_word
 from goverify.GV.World use
-    Arr, Bits, Eq, Loc, Mem, Ref, Shares, Slice, Str, Val, Word, World, add, alloc, at, at_index,
-    bits, bits_val, capacity, count, elem, eqb, fill, hold, item, joined, larger, len, listed, lit, mul,
-    multiset, new_slice, nth, occurrences, of_int, prefix, replace, same, sub, tabulate, take, text_len,
-    to_int, word, word_limit, write
+    Arr, Bits, Loc, Mem, Ref, Shares, Slice, Str, Val, Word, World, add, alloc, at, at_index, bits,
+    bits_val, capacity, count, elem, eqb, fill, hold, item, joined, larger, len, listed, lit, mul,
+    new_slice, nth, of_int, prefix, replace, same, sub, tabulate, take, text_len, to_int, word,
+    word_limit, write
 use native.Bool as N
 use native.Decide as D
 use native.Int as Z
@@ -17,7 +19,7 @@ from native.Rat use 𝟙 as 𝟙ᵠ
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌∷◌
 from std.Logic use ◌≢◌
-from std.Path use ap, fun_ext, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 -- ── Words: `omega words`
 
@@ -208,8 +210,7 @@ len_none s h =
     omega (numbers, len_is s, lit_is 0 omega, e)
 
 pub len_some : {A : Type 0} (s : Slice A) → eqb (len s) (lit 0) ≡ false → 0 < s.size
-len_some s h =
-    not_zero s.size λ e. ne_of_eqb h (len_lit {s = s} e)
+len_some s h = not_zero s.size λ e. ne_of_eqb h (len_lit {s = s} e)
   where
     not_zero : (n : ℕ) → (n ≡ 0 → ⊥) → 0 < n
     not_zero zero f = absurd (f refl)
@@ -375,33 +376,33 @@ take_all [] = refl
 take_all (x ∷ xs) = ap (λ ys. x ∷ ys) (take_all xs)
 
 -- A sequence that differs only at `i` differs in what is there.
-occurrences_changed : {A : Type 0} (a : Eq A) (x : A) (n i : ℕ) (f g : ℕ → A)
+times_changed : {A : Type 0} (same : Test A) (x : A) (n i : ℕ) (f g : ℕ → A)
     → i < n
     → ((j : ℕ) → j < n → j ≢ i → f j ≡ g j)
-    → occurrences a x (tabulate n f) + cond (a.same x (g i)) 1 0
-      ≡ occurrences a x (tabulate n g) + cond (a.same x (f i)) 1 0
-unfolding occurrences
-occurrences_changed a x zero i f g i<n h = absurd (omega i<n)
-occurrences_changed a x (suc n) zero f g i<n h =
+    → times same x (tabulate n f) + cond (same.same x (g i)) 1 0
+      ≡ times same x (tabulate n g) + cond (same.same x (f i)) 1 0
+unfolding times
+times_changed same x zero i f g i<n h = absurd (omega i<n)
+times_changed same x (suc n) zero f g i<n h =
     rw
       (tabulate_same n (λ j. f (suc j)) (λ j. g (suc j))
         λ j k. h (suc j) (omega k) λ e. absurd (omega e))
       omega
-occurrences_changed a x (suc n) (suc i) f g i<n h =
+times_changed same x (suc n) (suc i) f g i<n h =
     let rest =
-      occurrences_changed a x n i (λ j. f (suc j)) (λ j. g (suc j)) (omega i<n)
+      times_changed same x n i (λ j. f (suc j)) (λ j. g (suc j)) (omega i<n)
         λ j k d. h (suc j) (omega k) λ e. d (omega e) in
     rw (h 0 omega λ e. absurd (omega e)) (omega rest)
 
 -- Swapping two elements keeps the multiset.
-pub multiset_swapped : {A : Type 0} (a : Eq A) (n i j : ℕ) (f g : ℕ → A)
+pub multiset_swapped : {A : Type 0} (same : Test A) (n i j : ℕ) (f g : ℕ → A)
     → i < n
     → j < n
     → g i ≡ f j
     → g j ≡ f i
     → ((k : ℕ) → k < n → k ≢ i → k ≢ j → g k ≡ f k)
-    → multiset a (tabulate n g) ≡ multiset a (tabulate n f)
-multiset_swapped {A} a n i j f g i<n j<n gi gj others = fun_ext λ x. at_ x
+    → SameMultiset same (tabulate n g) (tabulate n f)
+multiset_swapped {A} same n i j f g i<n j<n gi gj others = at_
   where
     -- `f` with `f j` at `i` as well
     between : ℕ → A
@@ -427,10 +428,10 @@ multiset_swapped {A} a n i j f g i<n j<n gi gj others = fun_ext λ x. at_ x
         go (yes e) = ap between e ∙ between_i ∙ sym gi ∙ ap g (sym e)
         go (no d) = between_other k d ∙ sym (others k k<n d h)
 
-    at_ : (x : A) → multiset a (tabulate n g) x ≡ multiset a (tabulate n f) x
+    at_ : SameMultiset same (tabulate n g) (tabulate n f)
     at_ x =
-        let first = occurrences_changed a x n i f between i<n λ k _ h. sym (between_other k h) in
-        let second = occurrences_changed a x n j between g j<n same_g in
+        let first = times_changed same x n i f between i<n λ k _ h. sym (between_other k h) in
+        let second = times_changed same x n j between g j<n same_g in
         omega (rw between_i at first, rw (between_j, gj) at second)
 
 -- ── Arrays

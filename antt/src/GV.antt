@@ -13,6 +13,11 @@ pub mod Solve
 pub mod Append
 pub mod Prefix
 pub mod Recursion
+pub mod Interface
+pub mod Collect
+pub mod Contents
 pub mod Maps
+pub mod Parts
+pub mod Operators
 pub mod Chain
 pub mod Auto

@@ -1,0 +1,16 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Parts use placed
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use at_index
+use goverify.Generated.examples_types_Scratch as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (grind only routine, (grind only routine, (grind only routine,
+      record {
+        owned = grind only routine;
+        then = (grind only routine, (grind only routine,
+            finishes nothing λ back can. unfold at_index in simp placed));
+      }))))

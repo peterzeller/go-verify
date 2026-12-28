@@ -1,0 +1,112 @@
+-- Interface values and errors.
+from Prim.Native.Nat use ℕ
+from goverify.GV.Expr use Expr, and_true, guard
+from goverify.GV.World use Eq, Mem, Val, box, fault, none
+use native.Bool as N
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- Equal tests on numbers
+eq_of : (m n : ℕ) → N.eqb m n ≡ true → m ≡ n
+eq_of m n = (N.eqb-eq-true_iff m n).0
+
+eq_self : (n : ℕ) → N.eqb n n ≡ true
+eq_self n = (N.eqb-eq-true_iff n n).1 refl
+
+-- ── Interfaces
+
+-- An interface value is nil or a value with the name of its dynamic type. A
+-- name is a number whose base 256 digits are the bytes of the name.
+pub data Iface : Type 0 where
+  nil : Iface
+  holds : ℕ → Val → Iface
+
+abbrev pub of : {A : Type 0} → Mem A → ℕ → A → Iface
+of m t x = holds t (m.enc x)
+
+abbrev pub is_nil : Iface → Bool
+is_nil nil = true
+is_nil (holds t v) = false
+
+abbrev pub has_type : ℕ → Iface → Bool
+has_type t nil = false
+has_type t (holds u v) = N.eqb u t
+
+abbrev pub inside : Iface → Val
+inside nil = none
+inside (holds t v) = v
+
+-- `x.(T)`, which panics for another type
+abbrev pub get : {A : Type 0} → Mem A → ℕ → Iface → Expr A
+get m t x = guard (has_type t x ≡ true) (m.dec (inside x))
+
+-- The first result of `v, ok := x.(T)`
+abbrev pub get_or : {A : Type 0} → Mem A → ℕ → A → Iface → A
+get_or m t z x = cond (has_type t x) (m.dec (inside x)) z
+
+-- ── Errors
+
+-- An error is nil, or the name of a type or variable with a number.
+pub data Error : Type 0 where
+  ok : Error
+  error : ℕ → ℕ → Error
+
+abbrev pub is_ok : Error → Bool
+is_ok ok = true
+is_ok (error t n) = false
+
+-- ── Encodings
+
+as_iface : Val → Iface
+as_iface (box t v) = holds t v
+as_iface _ = nil
+
+enc_iface : Iface → Val
+enc_iface nil = none
+enc_iface (holds t v) = box t v
+
+iface_dec : (x : Iface) → as_iface (enc_iface x) ≡ x
+unfolding as_iface enc_iface
+iface_dec nil = refl
+iface_dec (holds t v) = refl
+
+pub mem_iface : Mem Iface
+mem_iface = record { enc = enc_iface; dec = as_iface; dec-enc = iface_dec }
+
+as_error : Val → Error
+as_error (fault t n) = error t n
+as_error _ = ok
+
+enc_error : Error → Val
+enc_error ok = none
+enc_error (error t n) = fault t n
+
+error_dec : (x : Error) → as_error (enc_error x) ≡ x
+unfolding as_error enc_error
+error_dec ok = refl
+error_dec (error t n) = refl
+
+pub mem_error : Mem Error
+mem_error = record { enc = enc_error; dec = as_error; dec-enc = error_dec }
+
+-- ── Equality
+
+abbrev pub same_error : Error → Error → Bool
+same_error ok ok = true
+same_error ok (error t n) = false
+same_error (error t n) ok = false
+same_error (error t n) (error u m) = N.eqb t u && N.eqb n m
+
+pub eq_error : Eq Error
+eq_error = record { same = same_error; sound = go; refl = again }
+  where
+    go : (x y : Error) → same_error x y ≡ true → x ≡ y
+    go ok ok e = refl
+    go ok (error t n) e = absurd cc
+    go (error t n) ok e = absurd cc
+    go (error t n) (error u m) e =
+        let (a, b) = and_true (N.eqb t u) (N.eqb n m) e in cc (eq_of t u a, eq_of n m b)
+
+    again : (x : Error) → same_error x x ≡ true
+    again ok = refl
+    again (error t n) = rw (eq_self t, eq_self n) refl

@@ -1,0 +1,133 @@
+-- Facts about the collections of a contract, for the solvers and for proofs.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
+from goverify.GV.Contents use Test, by, has, keys, put_at
+from goverify.GV.Facts use discr
+from goverify.GV.Solve use at_other, at_same, tabulate_same
+from goverify.GV.World use
+    Eq, Mem, Pair, Shares, Slice, Str, World, at_index, count, elem, eq_text, hold, joined, nth,
+    present, same_text, tabulate, without, write
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub count_joined : {A : Type 0} (xs ys : List A) → count (joined xs ys) ≡ count xs + count ys
+count_joined [] ys = omega
+count_joined (x ∷ xs) ys = omega (count_joined xs ys)
+
+-- What a failed test says about two texts
+pub other_text : (s t : Str) → same_text s t ≡ false → s ≢ t
+other_text s t h e = discr (sym (eq_text.refl t) ∙ ap (λ x. same_text x t) (sym e) ∙ h)
+
+-- A lawful test gives the same answer the other way around.
+pub same_sym : {A : Type 0} (a : Eq A) (x y : A) → a.same x y ≡ a.same y x
+same_sym a x y = go (a.same x y) (a.same y x) refl refl
+  where
+    turn : (x y : _) → a.same x y ≡ true → a.same y x ≡ true
+    turn x y h = rw (a.sound x y h) (a.refl y)
+
+    go : (b c : Bool) → a.same x y ≡ b → a.same y x ≡ c → a.same x y ≡ a.same y x
+    go true c h k = h ∙ sym (turn x y h)
+    go false true h k = cc (h, turn y x k)
+    go false false h k = h ∙ sym k
+
+or_assoc : (a b c : Bool) → a || (b || c) ≡ (a || b) || c
+or_assoc true b c = refl
+or_assoc false b c = refl
+
+pub has_joined : {A : Type 0} (same : Test A) (x : A) (xs ys : List A)
+    → has same x (joined xs ys) ≡ has same x xs || has same x ys
+unfolding has
+has_joined same x [] ys = refl
+has_joined same x (y ∷ xs) ys = rw (has_joined same x xs ys) (or_assoc (same.same x y) _ _)
+
+pub has_one : {A : Type 0} (a : Eq A) (x y : A) → has (by a) x [ y ] ≡ a.same y x
+unfolding has by
+has_one a x y = go (a.same x y) (same_sym a x y)
+  where
+    go : (b : Bool) → b ≡ a.same y x → b || false ≡ a.same y x
+    go true h = h
+    go false h = h
+
+pub or_comm : (a b : Bool) → a || b ≡ b || a
+or_comm true true = refl
+or_comm true false = refl
+or_comm false true = refl
+or_comm false false = refl
+
+-- The keys of a dict are what it has an entry for.
+pub has_keys :
+    {κ α : Type 0} (a : Eq κ) (x : κ) (d : List (Pair κ α)) → has (by a) x (keys d) ≡ present a x d
+unfolding has present by
+has_keys a x [] = refl
+has_keys a x (e ∷ d) = rw (same_sym a x e.0, has_keys a x d) refl
+
+-- Equal keys have the same entries.
+pub present_same : {κ α : Type 0} (a : Eq κ) (k x : κ) (d : List (Pair κ α))
+    → a.same k x ≡ true
+    → present a x d ≡ present a k d
+present_same a k x d h = ap (λ z. present a z d) (sym (a.sound k x h))
+
+pub present_without : {κ α : Type 0} (a : Eq κ) (k x : κ) (d : List (Pair κ α))
+    → a.same k x ≡ false
+    → present a x (without a k d) ≡ present a x d
+unfolding present without
+present_without a k x [] h = refl
+present_without a k x (e ∷ d) h = go (a.same e.0 k) refl (present_without a k x d h)
+  where
+    go : (b : Bool)
+        → a.same e.0 k ≡ b
+        → present a x (without a k d) ≡ present a x d
+        → present a x (cond b (without a k d) (e ∷ without a k d)) ≡ a.same e.0 x || present a x d
+    go true s rest = rw (ap (λ z. a.same z x) (a.sound e.0 k s), h) rest
+    go false s rest = rw rest refl
+
+-- The keys of a dict after a change. The key itself may have been there.
+pub keys_put : {κ α : Type 0} (a : Eq κ) (k x : κ) (v : α) (d : List (Pair κ α))
+    → has (by a) x (keys ((k, v) ∷ without a k d)) ≡ a.same k x || present a x d
+unfolding has by
+keys_put a k x v d = rw (same_sym a x k, has_keys a x (without a k d)) (go (a.same k x) refl)
+  where
+    go : (b : Bool) → a.same k x ≡ b → b || present a x (without a k d) ≡ b || present a x d
+    go true h = refl
+    go false h = present_without a k x d h
+
+-- ── Changing one element
+
+pub put_tabulate : {A : Type 0} (n i : ℕ) (f g : ℕ → A) (x : A)
+    → i < n
+    → g i ≡ x
+    → ((j : ℕ) → j < n → j ≢ i → g j ≡ f j)
+    → tabulate n g ≡ put_at (tabulate n f) i x
+unfolding put_at
+put_tabulate zero i f g x h e others = absurd (omega h)
+put_tabulate (suc n) zero f g x h e others =
+    rw (e,
+        tabulate_same n (λ j. g (suc j)) (λ j. f (suc j))
+          λ j k. others (suc j) (omega k) λ z. absurd (omega z))
+      refl
+put_tabulate (suc n) (suc i) f g x h e others =
+    rw (others 0 omega λ z. absurd (omega z),
+        put_tabulate n i (λ j. f (suc j)) (λ j. g (suc j)) x (omega h) e
+          λ j k d. others (suc j) (omega k) λ z. d (omega z))
+      refl
+
+-- The contents of a slice after a store
+pub put_contents : {A : Type 0} (m : Mem A) (w : World) (s : Slice A) (n i : ℕ) (x : A)
+    → i < n
+    → tabulate n (at_index m (write w (elem s i) (m.enc x)) s)
+      ≡ put_at (tabulate n (at_index m w s)) i x
+put_contents m w s n i x h =
+    put_tabulate n i (at_index m w s) (at_index m (write w (elem s i) (m.enc x)) s) x h
+      (at_same m w s i x) λ j _ d. at_other m w s i j (m.enc x) d
+
+-- The same with other shares, as at a return
+pub put_held : {A : Type 0} (m : Mem A) (w : World) (q : Shares) (s : Slice A) (n i : ℕ) (x : A)
+    → i < n
+    → tabulate n (at_index m (hold (write w (elem s i) (m.enc x)) q) s)
+      ≡ put_at (tabulate n (at_index m w s)) i x
+unfolding at_index
+put_held m w q s n i x h = put_contents m w s n i x h
+
+pub ruleset collections = (count_joined, other_text, has_joined, has_one, has_keys, keys_put,
+    present_same, put_contents, put_held)

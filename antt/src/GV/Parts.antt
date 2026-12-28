@@ -1,0 +1,75 @@
+-- Elements of a part `s[m:n]` of a slice, and of a new array.
+from Prim.Native.Nat use min, suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from goverify.GV.Facts use dec_enc, eqb_nat, to_int_word
+from goverify.GV.Operators use view, view_region
+from goverify.GV.Solve use Is, is_nat
+from goverify.GV.World use
+    Mem, Slice, Word, World, add, alloc, at_index, bits, bits_ext, capacity, elem, len, lit,
+    new_slice, sub, to_int, word, word_limit, zeros
+use native.Bool as N
+from std.Bool use false, true
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub elem_view :
+    {A : Type 0} (s : Slice A) (m n i : ℕ) → m ≤ s.capacity → elem (view s m n) i ≡ elem s (m + i)
+elem_view s m n i h = ap (λ k. (s.id, k)) (omega h)
+
+pub at_view : {A : Type 0} (a : Mem A) (w : World) (s : Slice A) (m n i : ℕ)
+    → m ≤ s.capacity
+    → at_index a w (view s m n) i ≡ at_index a w s (m + i)
+unfolding at_index
+at_view a w s m n i h = ap (λ l. a.dec (w.heap l)) (elem_view s m n i h)
+
+-- An element of the part is in the region that a permission for it names.
+pub in_view : {A : Type 0} (s : Slice A) (m n i : ℕ)
+    → s.nil ≡ false
+    → m ≤ i
+    → i < n
+    → view_region s m n (elem s i) ≡ true
+in_view s m n i solid low high =
+    let a : N.leb (s.offset + m) (s.offset + i) ≡ true = (N.leb-eq-true_iff _ _).1 (omega low) in
+    let b : N.ltb (s.offset + i) (s.offset + n) ≡ true = (N.ltb-eq-true_iff _ _).1 (omega high) in
+    rw (solid, eqb_nat s.id, a, b) refl
+
+pub at_zero : {A : Type 0} (a : Mem A) (w : World) (z : A) (n c i : ℕ)
+    → at_index a (alloc w (zeros a z)) (new_slice A w.next n c) i ≡ z
+unfolding at_index
+at_zero a w z n c i = rw (eqb_nat w.next) (dec_enc a z)
+
+-- `len(s[m:])` and `cap(s[m:])`
+small_sub : (a b : ℕ) → b ≤ a → a < 18446744073709551616 → word (a - b) ≡ sub (word a) (lit b)
+unfolding lit sub
+small_sub a b h k = bits_ext (omega (h, k))
+
+pub len_rest : {A : Type 0} (s : Slice A) (m n : ℕ)
+    → n ≡ s.size
+    → m ≤ s.size
+    → len (view s m n) ≡ sub (len s) (lit m)
+unfolding len
+len_rest s m n e h =
+    let small : min n s.capacity - m ≡ s.size - m = omega (e, s.fits) in
+    ap word small ∙ small_sub s.size m h (omega (s.fits, s.small))
+
+pub capacity_rest : {A : Type 0} (s : Slice A) (m n : ℕ)
+    → m ≤ s.capacity
+    → capacity (view s m n) ≡ sub (capacity s) (lit m)
+unfolding capacity
+capacity_rest s m n h = small_sub s.capacity m h (omega s.small)
+
+pub add_zero : (x : Word) → add x (lit 0) ≡ x
+unfolding add lit
+add_zero x = bits_ext (omega x.fits)
+
+pub zero_add : (x : Word) → add (lit 0) x ≡ x
+unfolding add lit
+zero_add x = bits_ext (omega x.fits)
+
+-- What an array of a constant length holds after stores to constant positions
+pub ruleset placed = (eqb_nat, dec_enc, add_zero, zero_add)
+
+-- A bound variable as an int
+pub word_small : (n : ℕ) → n < word_limit → Is (to_int (word n)) n
+word_small n h = is_nat n (to_int_word n h)
+
+pub ruleset parts = (word_small, elem_view, at_view, at_zero, len_rest, capacity_rest)

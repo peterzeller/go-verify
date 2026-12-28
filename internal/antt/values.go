@@ -5,6 +5,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"math"
 	"math/big"
 	"slices"
 	"strconv"
@@ -75,13 +76,28 @@ func (d *definitions) dataType(t types.Type) term {
 	if ir.IsInteger(t) {
 		return atom("ℤ")
 	}
-	if c, ok := ir.ContentsOf(t); ok && c.Kind == ir.Seq {
-		return app("List", d.dataType(c.Elem))
-	} else if ok || ir.IsError(t) || isFunction(t) {
+	if c, ok := ir.ContentsOf(t); ok {
+		return app("List", d.memberType(c))
+	}
+	switch {
+	case ir.IsError(t):
+		return atom("I.Error")
+	case ir.IsInterface(t):
+		return atom("I.Iface")
+	case isFunction(t):
 		unsupported("type %s", ir.TypeString(t))
+	case ir.IsHandle(t):
+		return handleType
 	}
 	if n, _, ok := integerWidth(t); ok {
 		return app("W.Bits", atom(strconv.Itoa(n)))
+	}
+	if n, ok := floatWidth(t); ok {
+		return app("W.Bits", atom(strconv.Itoa(n)))
+	}
+	if n, ok := complexWidth(t); ok {
+		part := app("W.Bits", atom(strconv.Itoa(n)))
+		return app("W.Pair", part, part)
 	}
 	switch x := guard.Underlying(t).(type) {
 	case *types.Basic:
@@ -110,6 +126,49 @@ func (d *definitions) dataType(t types.Type) term {
 	return term{}
 }
 
+// handleType is the type of a reference without a described target: a function,
+// a channel or an unsafe.Pointer.
+var handleType = app("W.Ref", atom("W.One"))
+
+// floatWidth is the size of a float type, whose values are bit patterns.
+func floatWidth(t types.Type) (int, bool) {
+	b, ok := guard.Underlying(t).(*types.Basic)
+	switch {
+	case !ok:
+	case b.Kind() == types.Float32:
+		return 32, true
+	case b.Kind() == types.Float64:
+		return 64, true
+	}
+	return 0, false
+}
+
+// complexWidth is the size of each part of a complex type.
+func complexWidth(t types.Type) (int, bool) {
+	b, ok := guard.Underlying(t).(*types.Basic)
+	switch {
+	case !ok:
+	case b.Kind() == types.Complex64:
+		return 32, true
+	case b.Kind() == types.Complex128:
+		return 64, true
+	}
+	return 0, false
+}
+
+// floatBits is the IEEE 754 pattern of a constant.
+func floatBits(n int, c constant.Value) term {
+	bits := uint64(0)
+	if n == 32 {
+		f, _ := constant.Float32Val(c)
+		bits = uint64(math.Float32bits(f))
+	} else {
+		f, _ := constant.Float64Val(c)
+		bits = math.Float64bits(f)
+	}
+	return app("W.bits", atom(strconv.Itoa(n)), atom(strconv.FormatUint(bits, 10)))
+}
+
 func length(a *types.Array) term { return atom(strconv.FormatInt(a.Len(), 10)) }
 
 // encoding names the instance of W.Mem for a stored type.
@@ -117,6 +176,21 @@ func (d *definitions) encoding(t types.Type) term {
 	guard.Depth()
 	if width, _, ok := integerWidth(t); ok {
 		return atom(fmt.Sprintf("(W.mem_bits {n = %d})", width))
+	}
+	if width, ok := floatWidth(t); ok {
+		return atom(fmt.Sprintf("(W.mem_bits {n = %d})", width))
+	}
+	if width, ok := complexWidth(t); ok {
+		part := atom(fmt.Sprintf("(W.mem_bits {n = %d})", width))
+		return app("W.mem_pair", part, part)
+	}
+	switch {
+	case ir.IsError(t):
+		return atom("I.mem_error")
+	case ir.IsInterface(t):
+		return atom("I.mem_iface")
+	case ir.IsHandle(t):
+		return atom("(W.mem_ref {A = W.One})")
 	}
 	switch x := guard.Underlying(t).(type) {
 	case *types.Basic:
@@ -155,6 +229,12 @@ func constantValue(t types.Type, c constant.Value) term {
 	if isString(t) {
 		return textLiteral(constant.StringVal(c))
 	}
+	if n, ok := floatWidth(t); ok {
+		return floatBits(n, constant.ToFloat(c))
+	}
+	if n, ok := complexWidth(t); ok {
+		return app("W.cons", floatBits(n, constant.Real(c)), floatBits(n, constant.Imag(c)))
+	}
 	n, _, ok := integerWidth(t)
 	if !ok {
 		unsupported("constant of type %s", t)
@@ -180,10 +260,28 @@ func textLiteral(s string) term {
 
 func zeroValue(t types.Type) term {
 	guard.Depth()
-	if isBool(t) {
+	if _, ok := ir.ContentsOf(t); ok {
+		return atom("[]")
+	}
+	switch {
+	case ir.IsInteger(t):
+		return app("Z.of_nat", atom("0"))
+	case ir.IsError(t):
+		return atom("I.ok")
+	case ir.IsInterface(t):
+		return atom("I.nil")
+	case ir.IsHandle(t):
+		return atom("W.nil_ref")
+	case isBool(t):
 		return atom("false")
 	}
 	if _, _, ok := integerWidth(t); ok {
+		return constantValue(t, constant.MakeInt64(0))
+	}
+	if _, ok := floatWidth(t); ok {
+		return constantValue(t, constant.MakeInt64(0))
+	}
+	if _, ok := complexWidth(t); ok {
 		return constantValue(t, constant.MakeInt64(0))
 	}
 	if isString(t) {
@@ -337,11 +435,50 @@ func compare(op token.Token, a, b term) term {
 	return term{}
 }
 
+// hasEquality reports whether values that Go calls equal are one value. This
+// fails for floats, and for collections, which are lists in some order.
+func hasEquality(t types.Type) bool {
+	guard.Depth()
+	if ir.IsInteger(t) || ir.IsError(t) {
+		return true
+	}
+	if _, ok := ir.ContentsOf(t); ok || ir.IsInterface(t) || isFunction(t) {
+		return false
+	}
+	switch x := guard.Underlying(t).(type) {
+	case *types.Basic:
+		return x.Info()&(types.IsFloat|types.IsComplex) == 0
+	case *types.Slice, *types.Map, *types.Signature, *types.Interface:
+		return false
+	case *types.Array:
+		return hasEquality(x.Elem())
+	case *types.Struct:
+		for f := range x.Fields() {
+			if !hasEquality(f.Type()) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // equality names the instance of W.Eq for a type.
 func (d *definitions) equality(t types.Type) term {
 	guard.Depth()
-	if ir.IsInteger(t) || ir.IsError(t) {
+	if !hasEquality(t) {
 		unsupported("equality at type %s", ir.TypeString(t))
+	}
+	if ir.IsInteger(t) {
+		return atom("W.eq_int")
+	}
+	if ir.IsError(t) {
+		return atom("I.eq_error")
+	}
+	if x, ok := guard.Underlying(t).(*types.Pointer); ok {
+		return atom("(W.eq_ref {A = " + flat(d.targetType(x.Elem())) + "})")
+	}
+	if ir.IsHandle(t) {
+		return atom("(W.eq_ref {A = W.One})")
 	}
 	if width, _, ok := integerWidth(t); ok {
 		return atom(fmt.Sprintf("(W.eq_bits {n = %d})", width))
@@ -376,6 +513,26 @@ func (d *definitions) equal(t types.Type, a, b term) term {
 	if isString(t) {
 		return app("W.same_text", a, b)
 	}
+	if ir.IsInteger(t) {
+		return app("Z.eqb", a, b)
+	}
+	if _, ok := floatWidth(t); ok {
+		return app("O.float_eq", a, b)
+	}
+	if n, ok := complexWidth(t); ok {
+		part := types.Typ[map[int]types.BasicKind{32: types.Float32, 64: types.Float64}[n]]
+		return app("◌&&◌", d.equal(part, app("W.first", a), app("W.first", b)), d.equal(part, app("W.rest", a), app("W.rest", b)))
+	}
+	if c, ok := ir.ContentsOf(t); ok {
+		return d.sameContents(c, a, b)
+	}
+	if x, ok := guard.Underlying(t).(*types.Struct); ok && !hasEquality(t) {
+		out := atom("true")
+		for i := x.NumFields() - 1; i >= 0; i-- {
+			out = app("◌&&◌", d.equal(x.Field(i).Type(), selectField(a, i), selectField(b, i)), out)
+		}
+		return out
+	}
 	return app("W.Eq.same", d.equality(t), a, b)
 }
 
@@ -402,8 +559,11 @@ func (p printer) value(v ir.Value) term {
 	case ir.Zero:
 		return pure(zeroValue(v.Type))
 	case ir.Number:
-		if x.N == nil || constant.Sign(x.N) < 0 {
-			unsupported("a negative number")
+		if x.N == nil {
+			guard.Reject("expected a number")
+		}
+		if constant.Sign(x.N) < 0 {
+			return pure(app("Z.neg_of_nat", atom(constant.UnaryOp(token.SUB, x.N, 0).ExactString())))
 		}
 		return pure(app("Z.of_nat", atom(x.N.ExactString())))
 	case ir.Mathematical:
@@ -413,10 +573,7 @@ func (p printer) value(v ir.Value) term {
 			return app("E.branch", a, p.value(x.Yes), p.value(x.No))
 		})
 	case ir.Unary:
-		if x.Op != token.NOT {
-			unsupported("operator %s", x.Op)
-		}
-		return p.bind(p.value(x.X), func(a term) term { return pure(app("not", a)) })
+		return p.bind(p.value(x.X), func(a term) term { return pure(unary(x.Op, v.Type, a)) })
 	case ir.Binary:
 		return p.binary(x)
 	case ir.MathBinary:
@@ -433,6 +590,10 @@ func (p printer) value(v ir.Value) term {
 					return pure(app("Z.eqb", a, b))
 				case token.NEQ:
 					return pure(app("not", app("Z.eqb", a, b)))
+				case token.QUO:
+					return app("O.int_div", a, b)
+				case token.REM:
+					return app("O.int_rem", a, b)
 				}
 				return pure(compare(x.Op, a, b))
 			})
@@ -521,11 +682,14 @@ func (p printer) value(v ir.Value) term {
 		})
 	case ir.ApplyBuiltin:
 		if x.Op == ir.Convert {
+			arg := guard.At(x.Args, 0)
+			if !ir.IsInteger(arg.Type) && types.IdenticalIgnoreTags(guard.Underlying(arg.Type), guard.Underlying(v.Type)) {
+				return p.value(arg) // from or to a named type
+			}
 			width, _, ok := integerWidth(v.Type)
 			if !ok || len(x.Args) != 1 {
 				unsupported("conversion to %s", v.Type)
 			}
-			arg := guard.At(x.Args, 0)
 			return p.bind(p.value(arg), func(a term) term {
 				return pure(app("W.of_int", atom(strconv.Itoa(width)), asInt(a, arg.Type)))
 			})
@@ -533,8 +697,8 @@ func (p printer) value(v ir.Value) term {
 		return p.builtin(x)
 	case ir.Reslice:
 		_, ok := guard.Underlying(x.X.Type).(*types.Slice)
-		if !ok && !isString(x.X.Type) || !isZero(x.Low) {
-			unsupported("this slice expression")
+		if !isZero(x.Low) {
+			return p.reslice(x)
 		}
 		prefix := "W.first_part"
 		if !ok {
@@ -549,50 +713,54 @@ func (p printer) value(v ir.Value) term {
 			})
 		})
 	case ir.ContentsFrom:
-		if c, ok := ir.ContentsOf(v.Type); ok && c.Kind == ir.Multiset {
-			seq := ir.Value{Type: ir.ContentsType(ir.Seq, nil, c.Range), Node: x}
-			return p.bind(p.value(seq), func(a term) term { return pure(app("W.multiset", p.defs.equality(c.Range), a)) })
-		} else if !ok || c.Kind != ir.Seq {
-			unsupported("contents of type %s", ir.TypeString(v.Type))
-		}
-		if _, ok := ir.ContentsOf(x.X.Type); ok || isString(x.X.Type) {
-			return p.value(x.X)
-		}
-		s, ok := guard.Underlying(x.X.Type).(*types.Slice)
-		if !ok {
-			unsupported("contents of a value of type %s", x.X.Type)
-		}
-		return p.bind(p.value(x.X), func(a term) term {
-			return app("W.contents", p.defs.encoding(s.Elem()), p.world(), p.defs.labelled(x.X.Type, a))
-		})
+		return p.contentsFrom(contentsOf(v.Type), x.X)
 	case ir.ContentsLit:
-		if c, ok := ir.ContentsOf(v.Type); !ok || c.Kind != ir.Seq {
-			unsupported("a literal of type %s", ir.TypeString(v.Type))
-		}
-		return p.values(x.Elems, list)
+		return p.contentsLiteral(contentsOf(v.Type), x)
 	case ir.ContentsOp:
-		if c, ok := ir.ContentsOf(x.X.Type); !ok || c.Kind != ir.Seq || x.Op != token.ADD {
-			unsupported("%s of %s", x.Op, ir.TypeString(x.X.Type))
-		}
-		return p.bind(p.value(x.X), func(a term) term {
-			return p.bind(p.value(x.Y), func(b term) term { return pure(app("W.joined", a, b)) })
-		})
+		return p.value2(x.X, x.Y, func(a, b term) term { return p.defs.contentsOp(contentsOf(x.X.Type), x.Op, a, b) })
 	case ir.ContentsSize:
-		return p.bind(p.value(x.X), func(a term) term {
-			if c, ok := ir.ContentsOf(x.X.Type); !ok || c.Kind != ir.Seq {
-				unsupported("the size of %s", ir.TypeString(x.X.Type))
-			}
-			return pure(app("Z.of_nat", app("W.count", a)))
-		})
+		return p.bind(p.value(x.X), func(a term) term { return pure(p.defs.contentsSize(contentsOf(x.X.Type), a)) })
 	case ir.ContentsAt:
-		c, ok := ir.ContentsOf(x.X.Type)
-		if !ok || c.Kind != ir.Seq {
-			unsupported("indexing %s", ir.TypeString(x.X.Type))
-		}
-		return p.bind(p.value(x.X), func(a term) term {
-			return p.bind(p.value(x.Index), func(i term) term {
-				return app("W.item_of", zeroValue(c.Elem), a, p.number(i, x.Index.Type))
+		return p.value2(x.X, x.Index, func(a, i term) term { return p.contentsAt(contentsOf(x.X.Type), a, i, x.Index.Type) })
+	case ir.ContentsWith:
+		return p.value2(x.X, x.Index, func(a, i term) term {
+			return p.bind(p.value(x.Elem), func(e term) term {
+				if c := contentsOf(x.X.Type); c.Kind == ir.Dict {
+					return pure(app("K.with_key", p.defs.equality(c.Range), a, i, e))
+				}
+				return app("K.with_item", a, p.number(i, x.Index.Type), e)
 			})
+		})
+	case ir.Member:
+		return p.value2(x.X, x.In, func(a, s term) term { return pure(p.defs.member(contentsOf(x.In.Type), a, s)) })
+	case ir.SameElement:
+		slot := func(s, i ir.Value) term {
+			return p.value2(s, i, func(a, b term) term { return app("W.element", a, p.number(b, i.Type)) })
+		}
+		return p.bind(slot(x.A, x.I), func(a term) term {
+			return p.bind(slot(x.B, x.J), func(b term) term { return pure(app("W.same", a, b)) })
+		})
+	case ir.ErrorValue:
+		// Local type and variable names share one Go package namespace.
+		name := x.Name
+		if x.Package != "" {
+			name = x.Package + "." + name
+		}
+		if x.Payload == nil {
+			return pure(app("I.error", p.defs.tag(name), atom("0")))
+		}
+		return p.bind(p.value(*x.Payload), func(a term) term { return pure(app("I.error", p.defs.tag(name), app("W.Bits.val", a))) })
+	case ir.Box:
+		return p.bind(p.value(x.X), func(a term) term {
+			return pure(app("I.of", p.defs.encoding(x.X.Type), p.defs.tag(x.Tag), a))
+		})
+	case ir.HasType:
+		return p.bind(p.value(x.X), func(a term) term { return pure(app("I.has_type", p.defs.tag(x.Tag), a)) })
+	case ir.Unbox:
+		return p.bind(p.value(x.X), func(a term) term { return app("I.get", p.defs.encoding(v.Type), p.defs.tag(x.Tag), a) })
+	case ir.UnboxOr:
+		return p.bind(p.value(x.X), func(a term) term {
+			return pure(app("I.get_or", p.defs.encoding(v.Type), p.defs.tag(x.Tag), zeroValue(v.Type), a))
 		})
 	case ir.ContentsSlice:
 		return p.bind(p.value(x.X), func(a term) term {
@@ -666,22 +834,14 @@ func (p printer) binary(x ir.Binary) term {
 			case token.NEQ:
 				return pure(app("not", p.defs.equal(t, a, b)))
 			case token.LSS, token.LEQ, token.GTR, token.GEQ:
-				return pure(compare(x.Op, p.number(a, t), p.number(b, t)))
-			case token.ADD:
 				if _, _, ok := integerWidth(t); ok {
-					return pure(app("W.add", a, b))
+					return pure(compare(x.Op, p.number(a, t), p.number(b, t)))
 				}
-			case token.SUB:
-				if _, _, ok := integerWidth(t); ok {
-					return pure(app("W.sub", a, b))
-				}
-			case token.MUL:
-				if _, _, ok := integerWidth(t); ok {
-					return pure(app("W.mul", a, b))
-				}
+				return pure(ordered(x.Op, t, a, b))
+			case token.SHL, token.SHR:
+				return app("O.shift", atom(shift(x.Op, t)), a, p.number(b, x.Y.Type))
 			}
-			unsupported("operator %s", x.Op)
-			return term{}
+			return arithmetic(x.Op, t, a, b)
 		})
 	})
 }
@@ -694,7 +854,28 @@ func (p printer) builtin(x ir.ApplyBuiltin) term {
 	_, slice := guard.Underlying(t).(*types.Slice)
 	_, pointer := guard.Underlying(t).(*types.Pointer)
 	dict, isMap := guard.Underlying(t).(*types.Map)
+	one := func(f func(term) term) term {
+		return p.bind(p.value(x.Args[0]), func(a term) term { return pure(f(a)) })
+	}
 	switch {
+	case x.Op == ir.RealPart:
+		return one(func(a term) term { return app("W.first", a) })
+	case x.Op == ir.ImagPart:
+		return one(func(a term) term { return app("W.rest", a) })
+	case x.Op == ir.FloatBits:
+		return p.value(x.Args[0])
+	case x.Op == ir.ComplexOf:
+		return p.values(x.Args, func(v []term) term { return app("W.cons", v...) })
+	case x.Op == ir.ByteString:
+		return p.bind(p.value(x.Args[0]), func(a term) term { return app("O.byte_string", p.world(), a) })
+	case x.Op == ir.IsNil && ir.IsError(t):
+		return one(func(a term) term { return app("I.is_ok", a) })
+	case x.Op == ir.IsNil && ir.IsInterface(t):
+		return one(func(a term) term { return app("I.is_nil", a) })
+	case x.Op == ir.IsNil && ir.IsHandle(t):
+		return one(func(a term) term { return app("W.Ref.nil", a) })
+	case x.Op == ir.SameValue && hasEquality(t):
+		return p.value2(x.Args[0], x.Args[1], func(a, b term) term { return pure(p.defs.equal(t, a, b)) })
 	case x.Op == ir.LengthOf && isMap:
 		return p.bind(p.value(x.Args[0]), func(a term) term {
 			return app("W.dict_len", p.defs.encoding(dict.Key()), p.defs.encoding(dict.Elem()), p.world(), p.defs.labelled(t, a))
@@ -710,12 +891,16 @@ func (p printer) builtin(x ir.ApplyBuiltin) term {
 	case x.Op == ir.IsNil && slice:
 		return p.bind(p.value(x.Args[0]), func(a term) term { return pure(app("W.Slice.nil", a)) })
 	case x.Op == ir.Maximum || x.Op == ir.Minimum:
-		if _, signed, ok := integerWidth(t); !ok || !signed {
+		_, signed, ok := integerWidth(t)
+		if !ok {
 			unsupported("builtin %d on %s", x.Op, t)
 		}
 		fn := "W.larger"
 		if x.Op == ir.Minimum {
 			fn = "W.smaller"
+		}
+		if !signed {
+			fn = "O" + fn[1:] + "_unsigned"
 		}
 		return p.bind(p.value(x.Args[0]), func(a term) term {
 			return p.bind(p.value(x.Args[1]), func(b term) term { return pure(app(fn, a, b)) })
@@ -788,6 +973,14 @@ func (p printer) access(v ir.Value) term {
 	case ir.Choice:
 		return join(when(x.Test, true, p.access(x.Yes)), when(x.Test, false, p.access(x.No)))
 	}
+	if x, ok := v.Node.(ir.Quantifier); ok {
+		return p.eachAccess(x)
+	}
+	if x, ok := v.Node.(ir.Invoke); ok {
+		if fn, ok := x.Fn.Node.(ir.FunctionOf); ok {
+			return p.definedAccess(guard.Ptr(fn.Def), x.Args)
+		}
+	}
 	unsupported("a permission in this place")
 	return term{}
 }
@@ -804,6 +997,9 @@ func (p printer) region(x ir.Permission) term {
 		return app("W.dict_region", root)
 	case *types.Slice:
 		switch {
+		case x.Element != nil || x.Low != nil && !isZero(*x.Low):
+			low, high := p.bounds(x, root)
+			return app("O.view_region", root, up(low), up(high))
 		case x.High == nil:
 			return app("W.slice_region", root)
 		case isCapacity(x):

@@ -1,0 +1,42 @@
+from Prim.Native.Nat use suc, ℕ, ◌<◌
+from goverify.GV.Append use at_longer, filling, room_solid
+from goverify.GV.Facts use in_region
+from goverify.GV.Operators use view_region
+from goverify.GV.Parts use in_view
+from goverify.GV.Proof use after_store, can_read, unchanged
+from goverify.GV.Solve use
+    Is, add_is, at_hold, at_same, len_is, lit_is, longer_len, numbers, same_capacity, sizes,
+    text_len_is, words, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use add, elem, enc, len, lit, longer, mem_bits, to_int, write
+use goverify.Generated.examples_aliases_AppendInPlace as G
+from std.Bool use true
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ given. (omega (words, text_len_is), tt)),
+    λ requires.
+      let xs = args.xs in
+      let room : xs.size < xs.capacity = omega (numbers, requires.0) in
+      let end : Is (to_int (add (len xs) (lit 1))) (suc xs.size) =
+        omega (len_is xs, lit_is 1 omega, sizes xs, add_is (len xs) (lit 1), room) in
+      let size : (longer xs).size ≡ suc xs.size = omega (room, sizes xs) in
+      let new : view_region (longer xs) xs.size (longer xs).size (elem (longer xs) xs.size) ≡ true =
+        in_view (longer xs) xs.size (longer xs).size xs.size (room_solid xs room) omega
+          (omega size) in
+      let slot = in_view xs xs.size _ xs.size (room_solid xs room) omega (omega end) in
+      filling mem_bits 16 134217728 (lit 0) xs args.v _ {w = w}
+        (λ i h. can_read start _ (rw (in_region xs i h) refl)) room (start.writes _ slot)
+        (omega (sizes xs, room))
+        record {
+          owned = λ _ _. after_store (rw (end.0, ← size) at (unchanged start));
+          ensures = λ back can.
+              ((omega numbers, omega (numbers, room)), tt)
+              & ((omega numbers, omega numbers, omega (numbers, room)), tt)
+              & longer_len xs (longer xs) size
+              & ((omega, can _ (grind only new))
+                  & (at_hold mem_bits _ back (longer xs) xs.size
+                      ∙ at_longer mem_bits _ xs xs.size
+                      ∙ at_same mem_bits w xs xs.size args.v))
+              & same_capacity xs (longer xs) refl;
+        })

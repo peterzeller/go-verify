@@ -15,10 +15,10 @@ import (
 
 // imports lists the names that a generated module may use.
 var imports = []struct{ module, names string }{
-	{"goverify.GV.Access", "A"}, {"goverify.GV.Chain", "L"}, {"goverify.GV.Cmd", "C"}, {"goverify.GV.Expr", "E"}, {"goverify.GV.Recursion", "R"}, {"goverify.GV.Sound", "S"}, {"goverify.GV.Vc", "V"}, {"goverify.GV.World", "W"},
+	{"goverify.GV.Access", "A"}, {"goverify.GV.Chain", "L"}, {"goverify.GV.Cmd", "C"}, {"goverify.GV.Expr", "E"}, {"goverify.GV.Interface", "I"}, {"goverify.GV.Contents", "K"}, {"goverify.GV.Operators", "O"}, {"goverify.GV.Recursion", "R"}, {"goverify.GV.Sound", "S"}, {"goverify.GV.Vc", "V"}, {"goverify.GV.World", "W"},
 	{"native.Int", "Z"},
-	{"goverify.GV.World", "Shares"}, {"Prim.Native.Nat", "suc ℕ ◌<◌ ◌≤◌"}, {"native.Int", "ℤ"}, {"std.Bool", "Bool false not true"},
-	{"std.List", "List [] ◌∷◌"}, {"std.Logic", "◌≢◌"}, {"std.Path", "ap ◌≡◌"},
+	{"goverify.GV.World", "Shares"}, {"Prim.Native.Nat", "suc ℕ ◌<◌ ◌≤◌"}, {"native.Int", "ℤ"}, {"std.Bool", "Bool false not true ◌&&◌"},
+	{"std.List", "List [] ◌∷◌"}, {"std.Logic", "◌≢◌ ◌×◌"}, {"std.Path", "ap ◌≡◌"},
 }
 
 // header imports what the text uses.

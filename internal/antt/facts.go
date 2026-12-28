@@ -77,6 +77,15 @@ func same(a, b term) term { return app("◌≡◌", a, b) }
 
 // equalFact is `a ≡ b`, or its negation.
 func (d *definitions) equalFact(t types.Type, holds bool, a, b term) term {
+	if c, ok := ir.ContentsOf(t); ok {
+		if !holds {
+			return that(same(d.sameContents(c, a, b), atom("false")))
+		}
+		return that(d.equalContents(c, a, b))
+	}
+	if !hasEquality(t) { // a float can differ from itself
+		return that(same(d.equal(t, a, b), atom(strconv.FormatBool(holds))))
+	}
 	d.equality(t) // rejects types without one
 	if !holds {
 		return that(app("◌≢◌", a, b))
@@ -135,14 +144,25 @@ func (p printer) fact(v ir.Value) term {
 		})
 	case ir.ContentsOp:
 		if x.Op == token.EQL {
-			return p.need2(x.X, x.Y, func(a, b term) term { return that(same(a, b)) })
+			return p.need2(x.X, x.Y, func(a, b term) term { return p.defs.equalFact(x.X.Type, true, a, b) })
 		}
+		if c := contentsOf(x.X.Type); x.Op == token.LEQ {
+			name := map[bool]string{false: "K.Submultiset", true: "K.Subset"}[c.Kind == ir.Set]
+			return p.need2(x.X, x.Y, func(a, b term) term { return that(app(name, p.defs.sameAt(c.Range), a, b)) })
+		}
+	case ir.SameElement:
+		slot := func(s, i ir.Value) term {
+			return p.value2(s, i, func(a, b term) term { return app("W.element", a, p.number(b, i.Type)) })
+		}
+		return p.need(slot(x.A, x.I), func(a term) term {
+			return p.need(slot(x.B, x.J), func(b term) term { return that(same(a, b)) })
+		})
 	case ir.Choice:
 		return p.need(p.value(x.Test), func(a term) term {
 			return also(app("E.when", a, p.fact(x.Yes)), app("E.when", app("not", a), p.fact(x.No)))
 		})
 	case ir.ApplyBuiltin:
-		if x.Op == ir.SameSlice {
+		if x.Op == ir.SameSlice || x.Op == ir.SameValue || x.Op == ir.SamePointer {
 			return p.need2(x.Args[0], x.Args[1], func(a, b term) term { return that(same(a, b)) })
 		}
 	case ir.Quantifier:
@@ -160,6 +180,8 @@ func isStatement(v ir.Value) bool {
 	switch x := v.Node.(type) {
 	case ir.Quantifier, ir.Invoke:
 		return isBool(v.Type)
+	case ir.ApplyBuiltin:
+		return x.Op == ir.SameSlice || x.Op == ir.SameValue && !hasEquality(x.Args[0].Type)
 	case ir.Old:
 		return isStatement(x.X)
 	case ir.Unary:
@@ -185,6 +207,16 @@ func (p printer) denial(v ir.Value) term {
 	case ir.Binary:
 		if x.Op == token.EQL || x.Op == token.NEQ {
 			return p.need2(x.X, x.Y, func(a, b term) term { return p.defs.equalFact(x.X.Type, x.Op == token.NEQ, a, b) })
+		}
+		if isStatement(v) && x.Op == token.LAND {
+			return app("E.implies", p.fact(x.X), p.denial(x.Y))
+		}
+		if isStatement(v) && x.Op == token.LOR {
+			return also(p.denial(x.X), p.denial(x.Y))
+		}
+	case ir.ApplyBuiltin:
+		if x.Op == ir.SameSlice || x.Op == ir.SameValue || x.Op == ir.SamePointer {
+			return p.need2(x.Args[0], x.Args[1], func(a, b term) term { return that(app("◌≢◌", a, b)) })
 		}
 	}
 	return p.need(p.value(v), func(a term) term { return that(same(a, atom("false"))) })
@@ -242,7 +274,8 @@ func (p printer) quantifier(x ir.Quantifier) term {
 	switch {
 	case d.Low != nil:
 		integer := ir.IsInteger(d.Type)
-		if w, _, ok := integerWidth(d.Type); !integer && (!ok || w != ir.WordBits) {
+		width, _, ok := integerWidth(d.Type)
+		if !integer && !ok {
 			unsupported("a quantifier over %s", d.Type)
 		}
 		// A position below an int is its own value as an int.
@@ -251,9 +284,12 @@ func (p printer) quantifier(x ir.Quantifier) term {
 				return known{z, z}
 			}
 			if z.head == "Z.of_nat" {
+				if width != ir.WordBits {
+					return known{app("W.bits", atom(strconv.Itoa(width)), z.args[0]), z}
+				}
 				return known{app("W.word", z.args[0]), z}
 			}
-			return known{app("W.of_int", atom(strconv.Itoa(ir.WordBits)), z), z}
+			return known{app("W.of_int", atom(strconv.Itoa(width)), z), z}
 		}
 		if isZero(*d.Low) {
 			return p.need(p.value(*d.High), func(b term) term {
@@ -266,7 +302,7 @@ func (p printer) quantifier(x ir.Quantifier) term {
 			low, high := p.number(a, d.Low.Type), p.number(b, d.High.Type)
 			if !x.All {
 				if low.head != "Z.of_nat" {
-					unsupported("`exists` over a range that may start below 0")
+					return below(app("Z.up", app("Z.◌-◌", high, low)), value(app("Z.◌+◌", low, app("Z.of_nat", i))))
 				}
 				inside, body := app("◌≤◌", low.args[0], i), p.with(id, value(app("Z.of_nat", i))).fact(x.Body)
 				if body.head == "E.that" {
@@ -285,25 +321,39 @@ func (p printer) quantifier(x ir.Quantifier) term {
 			return also(from, app("E.each", app("Z.down", low), at(z, app("Z.◌<◌", z, high))))
 		})
 	case d.X == nil:
+		every := "E.every"
 		if !x.All {
-			unsupported("`exists` over all values of a type")
+			every = "E.any_"
 		}
 		if sig, ok := ir.IsLogicalFunction(d.Type); ok {
-			return app("E.every", p.defs.functionType(sig, p.defs.dataType(sig.Results().At(0).Type())), lambda(i.head, p.with(id, known{value: i}).fact(x.Body)))
+			return app(every, p.defs.functionType(sig, p.defs.dataType(sig.Results().At(0).Type())), lambda(i.head, p.with(id, known{value: i}).fact(x.Body)))
 		}
-		return app("E.every", p.defs.dataType(d.Type), lambda(i.head, p.with(id, known{value: i}).fact(x.Body)))
+		return app(every, p.defs.dataType(d.Type), lambda(i.head, p.with(id, known{value: i}).fact(x.Body)))
 	}
 	if c, ok := ir.ContentsOf(d.X.Type); ok {
-		if c.Kind != ir.Seq {
-			unsupported("a quantifier over %s", ir.TypeString(d.X.Type))
-		}
 		return p.need(p.value(*d.X), func(a term) term {
+			if c.Kind == ir.Dict {
+				a = app("K.keys", a)
+			}
 			return below(app("W.count", a), known{value: app("W.nth", zeroValue(d.Type), a, i)})
 		})
 	}
 	if isString(d.X.Type) {
 		return p.need(p.value(*d.X), func(a term) term {
 			return below(app("W.count", a), known{value: app("W.nth", zeroValue(d.Type), a, i)})
+		})
+	}
+	switch t := guard.Underlying(d.X.Type).(type) {
+	case *types.Array:
+		return p.need(p.value(*d.X), func(a term) term {
+			return below(length(t), known{value: app("W.item", length(t), zeroValue(t.Elem()), a, i)})
+		})
+	case *types.Map:
+		return p.need(p.value(*d.X), func(a term) term {
+			return p.need(p.mapContents(d.X.Type, t, a), func(e term) term {
+				keys := app("K.keys", e)
+				return below(app("W.count", keys), known{value: app("W.nth", zeroValue(d.Type), keys, i)})
+			})
 		})
 	}
 	s, ok := guard.Underlying(d.X.Type).(*types.Slice)
@@ -450,6 +500,16 @@ func (p printer) define(def *ir.Definition) term {
 	if def.Owns || !isBool(def.Body.Type) {
 		unsupported("the contract definition %s", def.Name)
 	}
+	return p.declare(def, "def_", atom("E.Fact"), func(p printer) term { return p.fact(def.Body) })
+}
+
+// defineAccess does the same for the permissions that a definition names.
+func (p printer) defineAccess(def *ir.Definition) term {
+	return p.declare(def, "access_", atom("A.Access"), func(p printer) term { return p.access(def.Body) })
+}
+
+// declare emits a definition once. One that reads memory gets the world.
+func (p printer) declare(def *ir.Definition, prefix string, result term, print func(printer) term) term {
 	fresh := 0
 	inner := printer{fresh: &fresh, defs: p.defs}
 	typ, params := "", ""
@@ -461,7 +521,11 @@ func (p printer) define(def *ir.Definition) term {
 		inner = inner.with(v.ID, known{value: atom(name)})
 		t := term{}
 		if sig, ok := ir.IsLogicalFunction(v.Type); ok {
-			t = p.defs.functionType(sig, atom("E.Fact"))
+			predicate := atom("E.Fact")
+			if result.head == "E.Expr" {
+				predicate = app("E.Expr", p.defs.dataType(sig.Results().At(0).Type()))
+			}
+			t = p.defs.functionType(sig, predicate)
 		} else {
 			t = p.defs.dataType(v.Type)
 		}
@@ -469,17 +533,17 @@ func (p printer) define(def *ir.Definition) term {
 		params += " " + name
 	}
 	var body strings.Builder
-	inner.fact(def.Body).write(&body, 2)
-	text := typ + "E.Fact\n" + def.Name + params + " = " + body.String()
+	print(inner).write(&body, 2)
+	text := typ + flat(result) + "\n" + def.Name + params + " = " + body.String()
 	name, ok := p.defs.names[text]
 	if !ok {
-		name = "def_" + def.Name
+		name = prefix + def.Name
 		for p.defs.taken[name] {
 			name += "'"
 		}
 		p.defs.taken[name] = true
 		p.defs.names[text] = name
-		p.defs.out.WriteString("abbrev pub " + name + " : " + typ + "E.Fact\n" + name + params + " = " + body.String() + "\n\n")
+		p.defs.out.WriteString("abbrev pub " + name + " : " + typ + flat(result) + "\n" + name + params + " = " + body.String() + "\n\n")
 	}
 	if def.Reads {
 		return app(name, p.world())
@@ -496,10 +560,23 @@ func (p printer) referenceFact(x ir.Permission) term {
 		}
 		return p.need(p.value(call.Args[0]), func(term) term { return trivial })
 	}
-	if x.Element != nil || x.Low != nil && !isZero(*x.Low) {
-		unsupported("this permission")
-	}
 	return p.need(p.value(x.X), func(a term) term {
+		if x.Element != nil {
+			return p.need(p.value(*x.Element), func(b term) term {
+				return app("E.need", app("W.element", a, p.number(b, x.Element.Type)), lambda("_", trivial))
+			})
+		}
+		if x.Low != nil && !isZero(*x.Low) {
+			return p.need(p.value(*x.Low), func(m term) term {
+				inside := func(n term) term {
+					return app("E.need", app("O.in_part", a, p.number(m, x.Low.Type), n), lambda("_", trivial))
+				}
+				if x.High == nil {
+					return inside(app("Z.of_nat", app("W.Slice.size", a)))
+				}
+				return p.need(p.value(*x.High), func(n term) term { return inside(p.number(n, x.High.Type)) })
+			})
+		}
 		if x.High == nil || isCapacity(x) {
 			return trivial
 		}

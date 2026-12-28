@@ -1,10 +1,10 @@
-from goverify.GV.Facts use in_dict, in_object, same_ref_refl
+from goverify.GV.Facts use in_dict, in_object
 from goverify.GV.Maps use entries_hold
 from goverify.GV.Proof use can_read, unchanged
 from goverify.GV.Solve use field, ◌&◌
 from goverify.GV.Sound use Conditions
 from goverify.GV.World use
-    DictReadable, One, Ref, Str, at, dict_at, entries, eq_text, found, hold, mem_dict, mem_ref,
+    DictReadable, One, Ref, Str, at, dict_at, eq_text, found, hold, mem_dict, mem_ref,
     mem_text, nil_ref, present
 use goverify.Generated.examples_types_Find as G
 from std.Bool use false
@@ -28,9 +28,7 @@ conditions w q args o start meets =
               let index_kept : DictReadable (hold w back) index =
                 λ nonnil. can (dict_at index) (rw (in_dict index nonnil) grind_qf) in
               let same = entries_hold mem_text (mem_ref {A = One}) w back index in
-              let kid : Ref One =
-                found eq_text nil_ref args.name (entries mem_text mem_ref w index) in
               ((nonnil, tree_kept), tt)
               & ((nonnil, tree_kept) & index_kept & ap (present eq_text args.name) (sym same))
-              & λ _. (nonnil, tree_kept) & index_kept & rw same (same_ref_refl kid);
+              & λ _. (nonnil, tree_kept) & index_kept & ap (found eq_text nil_ref args.name) (sym same);
         })

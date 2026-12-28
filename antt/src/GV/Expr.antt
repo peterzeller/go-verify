@@ -122,6 +122,7 @@ pub data Fact : Type 1 where
   all_ : ℕ → (ℕ → Type 0) → Fact
   one_ : ℕ → (ℕ → Type 0) → Fact
   every : (A : Type 0) → (A → Fact) → Fact
+  any_ : (A : Type 0) → (A → Fact) → Fact
 
 -- `f` is defined, by its shape alone.
 abbrev pub sure : Fact → Bool
@@ -135,6 +136,7 @@ sure (some_ n f) = false
 sure (all_ n p) = true
 sure (one_ n p) = true
 sure (every A f) = false
+sure (any_ A f) = false
 
 -- `Says f` is what `f` states, and `Defined f` that its expressions are
 -- defined. A part may rely on those before it.
@@ -150,6 +152,7 @@ abbrev mutual
   Says (all_ n p) = (i : ℕ) → i < n → p i
   Says (one_ n p) = (i : ℕ) × (i < n) × p i
   Says (every A f) = (x : A) → Says (f x)
+  Says (any_ A f) = ((x : A) → Defined (f x)) × ((x : A) × Says (f x))
 
   pub Defined : Fact → Type 0
   Defined (that p) = Unit
@@ -162,6 +165,7 @@ abbrev mutual
   Defined (all_ n p) = Unit
   Defined (one_ n p) = Unit
   Defined (every A f) = (x : A) → Defined (f x)
+  Defined (any_ A f) = (x : A) → Defined (f x)
 
 -- A test of the program that came out true.
 pub record Claim (e : Expr Bool) : Type 0 where

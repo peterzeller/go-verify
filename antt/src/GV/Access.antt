@@ -1,6 +1,8 @@
 -- What a contract asks for: which locations it reads and writes.
+from Prim.Native.Nat use ℕ, ◌<◌
+from goverify.GV.Expr use any_below
 from goverify.GV.World use Full, Loc, Shares, World
-from native.Rat use 𝟘, 𝟙, ◌<◌, ◌≤◌
+from native.Rat use 𝟘, 𝟙, ◌<◌ as ◌<ᵠ◌, ◌≤◌
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.Path use ◌≡◌
 
@@ -42,6 +44,15 @@ when c a = record {
   apart = c ≡ true → a.apart;
 }
 
+-- One request for each number below `n`. No two of them share a location that
+-- one of them writes.
+abbrev pub each : ℕ → (ℕ → Access) → Access
+each n a = record {
+  reads = λ l. any_below n λ i. (a i).reads l;
+  writes = λ l. any_below n λ i. (a i).writes l;
+  apart = ((i : ℕ) → i < n → (a i).apart) × ((i j : ℕ) → i < j → j < n → Apart (a i) (a j));
+}
+
 -- `m` is exactly what `a` asks for when a read gets the amount `q`.
 abbrev pub amount : Access → Shares → Shares
 amount a q l = cond (a.writes l) 𝟙 (cond (a.reads l) (q l) 𝟘)
@@ -59,10 +70,10 @@ pub record Held (a : Access) (q : Shares) (w : World) : Type 0 where
 pub record Lent (a : Access) (w : World) : Type 0 where
   pub apart : a.apart
   pub full : (l : Loc) → a.writes l ≡ true → Full w l
-  pub part : (l : Loc) → a.reads l ≡ true → 𝟘 < w.own l
+  pub part : (l : Loc) → a.reads l ≡ true → 𝟘 <ᵠ w.own l
 
 abbrev pub Permits : Access → Shares → Type 0
-Permits a m = (l : Loc) → any a l ≡ true → 𝟘 < m l
+Permits a m = (l : Loc) → any a l ≡ true → 𝟘 <ᵠ m l
 
 -- Locations whose share may differ although `a` was borrowed.
 abbrev pub lost : Access → Access → Loc → Bool

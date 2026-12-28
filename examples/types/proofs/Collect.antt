@@ -1,0 +1,29 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Access use none
+from goverify.GV.Append use appending, own_appended
+from goverify.GV.Facts use in_region
+from goverify.GV.Interface use mem_iface, nil
+from goverify.GV.Proof use give_part, unchanged
+from goverify.GV.Solve use at_hold, longer_len, sizes, words, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use part_region
+use goverify.Generated.examples_types_Collect as G
+from std.Path use refl, ◌∙◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      let short : args.list.size < 1000 = grind only (words, requires) in
+      let held = unchanged start in
+      appending mem_iface _ _ nil args.list _ _ start.valid
+        record { fits = λ _. omega short; small = omega short; owned = start.writes }
+        λ r now new. record {
+          owned = λ _ _.
+              give_part {k = none} {all = part_region r r.capacity}
+                (own_appended {k = none} start.part start.valid held new)
+                λ l e. grind only (e, r.fits);
+          ensures = λ back can.
+              longer_len args.list r new.size
+              & (omega new.size, can _ (rw (in_region r args.list.size (omega new.size)) refl))
+              & (at_hold mem_iface now back r args.list.size ∙ new.last);
+        })

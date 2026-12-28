@@ -1,0 +1,25 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Parts use parts
+from goverify.GV.Proof use after_store, can_read, unchanged
+from goverify.GV.Solve use auto, text_len_is, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use at_index
+use goverify.Generated.examples_aliases_WriteThrough as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given. ((omega (words, text_len_is), tt), λ given2. (omega (words, text_len_is), tt))),
+    λ requires. (grind only (routine, requires), (omega (words, text_len_is),
+      (grind only (routine, requires),
+      record {
+        owned = grind only (routine, start.writes, can_read start, requires);
+        then = (grind only (routine, start.writes, can_read start, requires),
+            finishes (after_store (unchanged start)) λ back can.
+              (grind only (auto, parts, requires),
+                ((grind only (routine, requires, can),
+                  unfold at_index in grind only (routine, parts, requires)),
+                (grind only (routine, requires, can),
+                (grind only (routine, can_read start, requires),
+                unfold at_index in grind only (routine, parts))))));
+      }))))

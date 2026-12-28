@@ -147,7 +147,13 @@ func (p printer) call(x ir.Invoke) term {
 	return p.actuals(x.Args, func(args []term) term {
 		switch f := x.Fn.Node.(type) {
 		case ir.FunctionOf:
-			return app(p.defs.refer(guard.Ptr(f.Def)), args...)
+			def := guard.Ptr(f.Def)
+			if valueDefinitionSupported(def) || def.Recursive || def.Owns {
+				return app(p.defs.refer(def), args...)
+			}
+			result := app("E.Expr", p.defs.dataType(def.Body.Type))
+			head := p.declare(def, "value_", result, func(p printer) term { return p.value(def.Body) })
+			return app(head.head, slices.Concat(head.args, args)...)
 		case ir.Lambda:
 			return p.enter(f, args).value(f.Body)
 		case ir.Bound:

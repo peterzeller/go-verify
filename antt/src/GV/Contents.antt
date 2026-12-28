@@ -1,0 +1,141 @@
+-- The collections of a contract. All are lists: a set lists its members, a
+-- multiset repeats them, and a dict lists keys with values. The order, and for
+-- a set how often a member occurs, say nothing, so contracts compare two of
+-- them by what they hold and not as lists.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from goverify.GV.Expr use Expr, guard
+from goverify.GV.World use
+    Dict, DictReadable, Eq, Mem, Pair, World, count, entries, found, present, without
+use native.Bool as N
+use native.Int as Z
+from native.Int use up, ℤ
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- ── Tests for equality
+
+-- Which elements count as equal. A set can hold sets, which are the same when
+-- they have the same members, so the test need not be that of an `Eq`.
+pub record Test (A : Type 0) : Type 0 where
+  pub same : A → A → Bool
+
+unfoldable pub by : {A : Type 0} → Eq A → Test A
+by a = record { same = a.same }
+
+-- ── Membership
+
+unfoldable pub has : {A : Type 0} → Test A → A → List A → Bool
+has same x [] = false
+has same x (y ∷ ys) = same.same x y || has same x ys
+
+-- How often `x` is in a list
+unfoldable pub times : {A : Type 0} → Test A → A → List A → ℕ
+times same x [] = 0
+times same x (y ∷ ys) = cond (same.same x y) 1 0 + times same x ys
+
+unfoldable pub keep : {A : Type 0} → (A → Bool) → List A → List A
+keep p [] = []
+keep p (x ∷ xs) = cond (p x) (x ∷ keep p xs) (keep p xs)
+
+-- Without one `x`
+unfoldable pub drop_one : {A : Type 0} → Test A → A → List A → List A
+drop_one same x [] = []
+drop_one same x (y ∷ ys) = cond (same.same x y) ys (y ∷ drop_one same x ys)
+
+-- ── Sets
+
+abbrev pub common : {A : Type 0} → Test A → List A → List A → List A
+common same s t = keep (λ x. has same x t) s
+
+abbrev pub minus : {A : Type 0} → Test A → List A → List A → List A
+minus same s t = keep (λ x. not (has same x t)) s
+
+-- Each member once
+unfoldable pub distinct : {A : Type 0} → Test A → List A → List A
+distinct same [] = []
+distinct same (x ∷ xs) = cond (has same x xs) (distinct same xs) (x ∷ distinct same xs)
+
+abbrev pub SameSet : {A : Type 0} → Test A → List A → List A → Type 0
+SameSet {A} same s t = (x : A) → has same x s ≡ has same x t
+
+abbrev pub Subset : {A : Type 0} → Test A → List A → List A → Type 0
+Subset {A} same s t = (x : A) → has same x s ≡ true → has same x t ≡ true
+
+-- The same as tests, for sets as elements
+unfoldable pub all_in : {A : Type 0} → (A → Bool) → List A → Bool
+all_in p [] = true
+all_in p (x ∷ xs) = p x && all_in p xs
+
+abbrev pub subset : {A : Type 0} → Test A → List A → List A → Bool
+subset same s t = all_in (λ x. has same x t) s
+
+abbrev pub same_set : {A : Type 0} → Test A → List A → List A → Bool
+same_set same s t = subset same s t && subset same t s
+
+-- ── Multisets
+
+unfoldable pub fewer : {A : Type 0} → Test A → List A → List A → List A
+fewer same s [] = s
+fewer same s (y ∷ ys) = fewer same (drop_one same y s) ys
+
+unfoldable pub shared : {A : Type 0} → Test A → List A → List A → List A
+shared same [] t = []
+shared same (x ∷ xs) t =
+    cond (has same x t) (x ∷ shared same xs (drop_one same x t)) (shared same xs t)
+
+abbrev pub SameMultiset : {A : Type 0} → Test A → List A → List A → Type 0
+SameMultiset {A} same s t = (x : A) → times same x s ≡ times same x t
+
+abbrev pub Submultiset : {A : Type 0} → Test A → List A → List A → Type 0
+Submultiset {A} same s t = (x : A) → times same x s ≤ times same x t
+
+abbrev pub submultiset : {A : Type 0} → Test A → List A → List A → Bool
+submultiset same s t = all_in (λ x. N.leb (times same x s) (times same x t)) s
+
+abbrev pub same_multiset : {A : Type 0} → Test A → List A → List A → Bool
+same_multiset same s t = submultiset same s t && submultiset same t s
+
+-- ── Sequences
+
+unfoldable pub same_list : {A : Type 0} → Test A → List A → List A → Bool
+same_list same [] [] = true
+same_list same [] (y ∷ ys) = false
+same_list same (x ∷ xs) [] = false
+same_list same (x ∷ xs) (y ∷ ys) = same.same x y && same_list same xs ys
+
+unfoldable pub put_at : {A : Type 0} → List A → ℕ → A → List A
+put_at [] i x = []
+put_at (y ∷ ys) zero x = x ∷ ys
+put_at (y ∷ ys) (suc i) x = y ∷ put_at ys i x
+
+-- `s.with(i, x)`
+abbrev pub with_item : {A : Type 0} → List A → ℤ → A → Expr (List A)
+with_item s i x = guard ((Z.◌≤◌ Z.𝟘 i) × (up i < count s)) (put_at s (up i) x)
+
+-- ── Dicts. The first entry of a key counts, as in the object of a map.
+
+abbrev pub keys : {κ α : Type 0} → List (Pair κ α) → List κ
+keys [] = []
+keys (x ∷ xs) = x.0 ∷ keys xs
+
+-- `d.with(k, x)`
+abbrev pub with_key : {κ α : Type 0} → Eq κ → List (Pair κ α) → κ → α → List (Pair κ α)
+with_key a d k x = (k, x) ∷ without a k d
+
+-- The same keys with equal values. A missing key reads as `z` in both.
+abbrev pub SameDict :
+    {κ α : Type 0} → Eq κ → (α → α → Type 0) → α → List (Pair κ α) → List (Pair κ α) → Type 0
+SameDict {κ} a equal z d e =
+    (k : κ) → (present a k d ≡ present a k e) × equal (found a z k d) (found a z k e)
+
+abbrev pub same_dict : {κ α : Type 0} → Eq κ → Test α → α → List (Pair κ α) → List (Pair κ α) → Bool
+same_dict {κ} a same z d e =
+    let agree : κ → Bool = λ k.
+      N.eqb (cond (present a k d) 1 0) (cond (present a k e) 1 0)
+      && same.same (found a z k d) (found a z k e) in
+    all_in agree (keys d) && all_in agree (keys e)
+
+-- `dict(m)` of a map
+abbrev pub map_contents : {κ α : Type 0} → Mem κ → Mem α → World → Dict κ α → Expr (List (Pair κ α))
+map_contents k m w d = guard (DictReadable w d) (entries k m w d)

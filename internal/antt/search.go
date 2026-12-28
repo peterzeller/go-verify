@@ -1,6 +1,7 @@
 package antt
 
 import (
+	"go/types"
 	"maps"
 	"regexp"
 	"slices"
@@ -11,7 +12,7 @@ import (
 )
 
 // A closer is a term that may fill a hole. FACTS stands for what is known at
-// the hole, and GIVEN for the last premise. The kinds are those of the holes that it is for, or none for all.
+// the hole, SIZES for the bounds of the slices among the inputs, and GIVEN for the last premise. The kinds are those of the holes that it is for, or none for all.
 type closer struct {
 	term  string
 	kinds string
@@ -24,7 +25,13 @@ var closers = []closer{
 	{"omega (words, text_len_is, FACTS)", ""},
 	{"unfold machine in grind only (routine, FACTS)", "ensures assert requires"},
 	{"grind only (keyed, FACTS)", "ensures safe assert requires defined"},
+	{"grind only (words, text_len_is, collections, FACTS)", ""},
+	{"λ x. grind only (maps, collections, or_comm, FACTS)", "ensures assert"},
 	{"grind only (auto, maps, FACTS)", "ensures assert requires"},
+	{"grind only (auto, parts, FACTS)", ""},
+	{"grind only (routine, parts, FACTS, SIZES)", ""},
+	{"unfold at_index in grind only (routine, parts, FACTS, SIZES)", "ensures assert"},
+	{"unfold at_index in simp (placed)", "ensures assert"},
 	{"unfold machine without in bits_ext (simp maps)", "ensures assert"},
 	{"unfold machine in bits_ext (grind only (ap (λ x. x.val) GIVEN))", "ensures assert"},
 	{"unfold machine len text_len to_int arrays in grind only (Z.linear, FACTS)", ""},
@@ -41,6 +48,13 @@ var closers = []closer{
 // holes that are left.
 func Search(p *ir.Program, key string, check func(proof string) string) (string, []Hole) {
 	outline, holes := outlined(p)
+	var sizes []string
+	for i := range p.Signature.Params().Len() {
+		if _, ok := p.Signature.Params().At(i).Type().Underlying().(*types.Slice); ok {
+			name := "args." + inputName(p.Contract, i)
+			sizes = append(sizes, "sizes "+name, "nil_empty "+name)
+		}
+	}
 	s := &search{outline: outline, key: key, check: check, filled: map[string]filling{}}
 	for _, c := range closers {
 		attempt := map[string]filling{}
@@ -52,7 +66,11 @@ func Search(p *ir.Program, key string, check func(proof string) string) (string,
 			if strings.Contains(c.term, "GIVEN") && !strings.HasPrefix(last, "given") {
 				continue
 			}
-			attempt[h.Name] = filling{strings.ReplaceAll(c.term, "GIVEN", last), h.Facts}
+			facts, term := h.Facts, strings.ReplaceAll(c.term, "GIVEN", last)
+			if strings.Contains(term, "SIZES") {
+				facts, term = slices.Concat(facts, sizes), strings.ReplaceAll(term, ", SIZES", "")
+			}
+			attempt[h.Name] = filling{term, facts}
 		}
 		s.try(attempt)
 	}

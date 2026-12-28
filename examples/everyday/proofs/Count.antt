@@ -1,0 +1,39 @@
+from goverify.GV.Access use reading
+from goverify.GV.Cmd use Calls
+from goverify.GV.Facts use full_pos, in_dict, in_region
+from goverify.GV.Proof use after_store, held_read, own_fresh, unchanged
+from goverify.GV.Solve use ◌&◌
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, finishes, goes_on, index, ranges, reads
+from goverify.GV.World use
+    Bits, Dict, Full, Shares, World, cells, dict_at, dict_region, lit, new_dict, no_entry,
+    slice_region
+use goverify.Generated.examples_everyday_Count as G
+from std.Bool use Bool
+from std.List use [], ◌∷◌
+from std.Path use refl
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args) where
+  abbrev made : Dict Bool (Bits 64)
+  made = new_dict Bool (Bits 64) w.next
+
+  body : G.Loop1_body q w args o args.xs (record (G.vars args) { counts = made })
+  body now u here test =
+      let at = index args.xs {i = u.loop1_index} test in
+      let mine : Full now (dict_at made) = here.owned.full _ (in_dict made refl) in
+      reads at now (λ j j<n. held_read start here.owned _ (rw (in_region args.xs j j<n) refl))
+      & (unfold lit in grind)
+      & refl
+      & (λ _. full_pos mine)
+      & record { owned = mine; then = goes_on at.inside (after_store here.owned) refl }
+
+  exit : G.Loop1_exit q w args o args.xs (record (G.vars args) { counts = made })
+  exit now u here test = finishes here.owned λ back can. refl
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      ranges
+        (own_fresh {k = reading (slice_region args.xs)} {mine = dict_region (made w q args o start)}
+          start.part start.valid (unchanged start) (cells [ no_entry ]) λ l e. grind only e)
+        refl (body w q args o start) (exit w q args o start))

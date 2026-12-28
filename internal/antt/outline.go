@@ -771,15 +771,18 @@ func (o *outline) statement(name string, at place) (string, bool) {
 // vocabulary lists the names that an outline takes from the library.
 var vocabulary = []struct{ module, names string }{
 	{"goverify.GV.Auto", "arrays keyed machine maps routine"},
+	{"goverify.GV.Collect", "collections or_comm"},
+	{"goverify.GV.Parts", "parts placed"},
 	{"goverify.GV.Cmd", "Calls"},
 	{"goverify.GV.Expr", "Says"},
 	{"goverify.GV.Permission", "readable writable"},
 	{"goverify.GV.Proof", "after_store can_read held_read nothing nothing_asked nothing_lent unchanged"},
-	{"goverify.GV.Solve", "auto text_len_is words"},
+	{"goverify.GV.Solve", "auto nil_empty sizes text_len_is words"},
 	{"goverify.GV.Sound", "Conditions Start"},
 	{"goverify.GV.Steps", "below computed continues finishes goes_on index loops places ranges reads reads_own stores"},
+	{"std.Bool", "Bool false true"},
 	{"std.Path", "ap"},
-	{"goverify.GV.World", "Shares World bits_ext len text_len to_int without"},
+	{"goverify.GV.World", "at_index Shares World bits_ext len text_len to_int without"},
 }
 
 func importing(proof, key string) string {
