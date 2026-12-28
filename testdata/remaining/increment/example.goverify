@@ -1,0 +1,3 @@
+package example
+func Increment(x int) int { assumes next ensures result == x + 1 }
+func next(x int) int { ensures result == x + 1 }

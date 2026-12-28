@@ -30,15 +30,32 @@ documentation expects it to be consistent but doesn't prove that. No proof needs
 | `src/GV/Solve.antt` | the solvers, as rulesets for antt's tactics: `words` for `omega`, `heap` and `auto` for `grind` |
 | `src/GV/Facts.antt`, `Proof.antt` | lemmas and vocabulary, such as ownership that moves through a call |
 | `src/GV/Append.antt`, `Maps.antt`, `Recursion.antt` | lemmas about `append`, about maps and about recursive contract definitions |
+| `src/GV/Chain.antt` | ownership and contents of a nil-terminated linked list |
 | `src/GV/Permission.antt` | decidable slice permissions and their soundness proof |
 | `src/GV/Prefix.antt` | the invariant of a loop that copies a slice into a growing buffer |
 | `internal/antt` | the printer |
 
 Lemmas shared by proofs go to `proofs/Lemmas/NAME.antt` at the module root, used as `goverify.Lemmas.NAME`.
 
-139 of the 178 contracts in this repository translate, and their modules type-check. 76 have an antt proof. The rest needs
-aliased permissions, general slicing, string concatenation, contents of maps, recursive definitions over pointers, interfaces,
-errors, floats, bit operations or division of small integers.
+The backend translates 142 of the 178 contracts in the main project, and their modules type-check.
+There are 77 saved antt proofs, including [Sum](../examples/recursion/proofs/Sum.antt).
+The [ten integration cases](../testdata/remaining/README.md) include another 15 saved proofs in
+separate test projects. The incremental benchmark excludes `testdata`.
+
+The printer supports shared pure value definitions and integer conversions.
+For recursive ownership it recognizes a single chain in the typed IR.
+The empty case returns an empty sequence. Each other node owns the whole
+object, prepends one field and follows a single pointer field. The model
+traverses at most `World.next` nodes. Each owned object has a distinct
+allocation index below that bound, and revisiting an index would follow
+the same link forever. Exhausting the bound before nil invalidates the
+permission. A read of the sequence also needs a positive share at every
+location. The [tail proof](../testdata/remaining/owned/proofs/Next.antt)
+uses `uncons` to relate the traversal to the next node.
+
+Other recursive shapes, aliased permissions, general slicing, string concatenation,
+contents of maps, interfaces, errors, floats, bit operations and division of small
+integers remain outside this subset.
 
 Trusted, beyond what the Lean backend trusts: antt, its native numbers (`"native-extensions": ["nat"]`) and, without
 `--no-cache`, its cache.

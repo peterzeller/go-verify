@@ -1,0 +1,6 @@
+from goverify.GV.Sound use Conditions
+use goverify.Generated.examples_asserts_Twice as G
+
+-- Unfinished proof of the first store and the assertions around the calls.
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt, λ nonnil. ?first_assert)

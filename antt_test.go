@@ -53,7 +53,7 @@ func TestAnttProofs(t *testing.T) {
 			}
 		}
 	}
-	if len(files) < 76 {
+	if len(files) < 77 {
 		t.Fatalf("lost antt proofs: %v", files)
 	}
 	for _, file := range files {
@@ -106,6 +106,7 @@ func anttFixture(t *testing.T, name string) string {
 
 func TestAnttRejects(t *testing.T) {
 	needsAntt(t)
+	t.Run("projects", rejectProjectProofs)
 	root := moduleCopy(t)
 	for _, tc := range []struct{ pkg, name, file, from, to string }{
 		{"first", "First", "example.go", "xs[0]", "xs[1]"},
@@ -158,6 +159,7 @@ func TestAnttRejects(t *testing.T) {
 		{"types", "Find", "references.go", "return kid, ok", "return t, ok || kid == nil"},
 		{"allocation", "Push", "buffer.goverify", "requires write(xs[:cap(xs)]) && len(xs) < 1024", "requires write(xs) && len(xs) < 1024"},
 		{"allocation", "Collect", "buffer.go", "buf = append(buf, x)", "buf = append(buf, x+1)"},
+		{"recursion", "Sum", "recursion.go", "total += x", "total -= x"},
 		{"recursion", "Count", "recursion.go", "if x == v", "if x != v"},
 		{"recursion", "CountBoth", "recursion.go", "return Count(xs, v) + Count(ys, v)", "return Count(xs, v) + Count(xs, v)"},
 		{"recursion", "Triangle", "recursion.go", "total += i + 1", "total += i"},

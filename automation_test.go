@@ -54,26 +54,13 @@ func TestAutomaticProofs(t *testing.T) {
 
 func incrementFixture(t *testing.T) string {
 	t.Helper()
-	path := t.TempDir()
-	write(filepath.Join(path, "example.go"), `package example
-func Increment(x int) int {
-    y := next(x)
-    return y
-}
-func next(x int) int { return x }`)
-	write(filepath.Join(path, "example.goverify"), `package example
-func Increment(x int) int { assumes next ensures result == x + 1 }
-func next(x int) int { ensures result == x + 1 }`)
-	return path
+	return copyProject(t, "increment", false)
 }
 
-// Changing assumes affects dependency checking, not the caller's Lean theorem.
+// Changing assumes affects dependency checking, not the caller's theorem.
 // Exercise the two missing-helper outcomes without reproving the Min loop.
-func TestMissingHelper(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	path := incrementFixture(t)
+func missingHelper(t *testing.T) {
+	path := copyProject(t, "increment", true)
 	load(path, "").generate("Increment")
 	log := projectOutput(t, conditional, "check", "--func", "Increment", path)
 	containsAll(t, log, "CONDITIONAL", "Assumes next (assumed, no accepted proof)")

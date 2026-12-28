@@ -484,7 +484,14 @@ func (p printer) define(def *ir.Definition) term {
 
 // referenceFact states that the reference of a permission can be evaluated.
 func (p printer) referenceFact(x ir.Permission) term {
-	if ir.OwnedCall(x.X) || x.Element != nil || x.Low != nil && !isZero(*x.Low) {
+	if ir.OwnedCall(x.X) {
+		call := guard.As[ir.Invoke](x.X.Node)
+		if len(call.Args) != 1 || x.Low != nil || x.High != nil || x.Field != nil || x.Element != nil {
+			unsupported("this owning permission")
+		}
+		return p.need(p.value(call.Args[0]), func(term) term { return trivial })
+	}
+	if x.Element != nil || x.Low != nil && !isZero(*x.Low) {
 		unsupported("this permission")
 	}
 	return p.need(p.value(x.X), func(a term) term {

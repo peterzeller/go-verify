@@ -1,0 +1,46 @@
+-- Concrete reference computation for Encode and decodeOK. The digit
+-- functions come from the actual contract, translated by go-verify.
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
+from goverify.GV.Expr use eval, plain
+from goverify.GV.World use Bits, add, bits, count, drop, joined, sub
+use goverify.Generated.Definitions_hex as D
+from native.Bool use ltb
+use native.Int as Z
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+-- eval is only meaningful when the expression is safe.
+digits_plain : (x : Bits 8) → (plain (D.def_lower x) ≡ true) × (plain (D.def_digit x) ≡ true)
+digits_plain x = (refl, refl)
+
+abbrev lower : ℕ → ℕ
+lower n = (eval (D.def_lower (bits 8 n))).val
+
+abbrev digit : ℕ → ℕ
+digit c = (eval (D.def_digit (bits 8 c))).val
+
+abbrev encode : List ℕ → List ℕ
+encode [] = []
+encode (x ∷ xs) = lower (x / 16) ∷ lower (x % 16) ∷ encode xs
+
+-- The first invalid pair ends the output. An odd byte is never decoded.
+abbrev decode : List ℕ → List ℕ
+decode [] = []
+decode (x ∷ []) = []
+decode (x ∷ y ∷ xs) =
+    cond (ltb (digit x) 16 && ltb (digit y) 16)
+      ((16 * digit x + digit y) ∷ decode xs) []
+
+abbrev Run : Type 0
+Run = ℕ × Bool × List ℕ
+
+abbrev finish : Bool → List ℕ → List ℕ → Run
+finish ok dst out = (count out, ok, joined out (drop (count out) dst))
+
+abbrev Encode : List ℕ → List ℕ → Run
+Encode src dst = finish true dst (encode src)
+
+abbrev decodeOK : List ℕ → List ℕ → Run
+decodeOK src dst =
+    let out = decode src in finish (ltb (count src) (suc (2 * count out))) dst out

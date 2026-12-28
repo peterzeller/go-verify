@@ -1,0 +1,18 @@
+from goverify.GV.Sound use Conditions
+use goverify.Generated.links_example_2eorg_shared_b_Lower as G
+
+from goverify.GV.Proof use nothing
+from std.Path use refl
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = (tt,
+    λ _. record {
+      then = λ upper. record {
+        owned = λ _ _. nothing;
+        ensures = λ _ _. rw upper refl;
+      };
+      otherwise = λ other. record {
+        owned = λ _ _. nothing;
+        ensures = λ _ _. rw other refl;
+      };
+    })

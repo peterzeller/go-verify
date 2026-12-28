@@ -37,27 +37,7 @@ func containsAll(t *testing.T, log string, fragments ...string) {
 
 func projectFixture(t *testing.T) string {
 	t.Helper()
-	root := t.TempDir()
-	write(filepath.Join(root, "go.mod"), "module example.org/project\n\ngo 1.24.4\n")
-	write(filepath.Join(root, "internal/lib/lib.go"), `package lib
-type N = int
-func Same(x int) int { return x }`)
-	write(filepath.Join(root, "internal/lib/lib.goverify"), `package lib
-func Same(x int) int { ensures result == x }`)
-	write(filepath.Join(root, "main.go"), `package project
-import "example.org/project/internal/lib"
-func Same(x lib.N) int { return x }
-type T struct{}
-func (*T) Same() {}
-func Other(x int) int { return x }
-func init() {}`)
-	write(filepath.Join(root, "main.goverify"), `package project
-func Same(x int) int { ensures result == x }`)
-	write(filepath.Join(root, "main_test.go"), "package project\nfunc OnlyInTests() {}")
-	write(filepath.Join(root, "inactive.go"), "//go:build ignore\n\npackage project\nfunc Inactive() {}")
-	write(filepath.Join(root, "nested/go.mod"), "module example.org/nested\n")
-	write(filepath.Join(root, "nested/n.go"), "package nested\nfunc Separate() {}")
-	return root
+	return copyProject(t, "project", false)
 }
 
 func TestProjectDiscovery(t *testing.T) {
@@ -66,7 +46,7 @@ func TestProjectDiscovery(t *testing.T) {
 	log := projectOutput(t, verified, "generate", "--verbose", pattern)
 	containsAll(t, log, "GENERATED "+filepath.Join(root, "proofs/Same.lean")+" (example.org/project.Same)",
 		"GENERATED "+filepath.Join(root, "internal/lib/proofs/Same.lean")+" (example.org/project/internal/lib.Same)",
-		"UNSPECIFIED example.org/project.(*T).Same", "UNSPECIFIED example.org/project.init@main.go:7",
+		"UNSPECIFIED example.org/project.(*T).Same", "UNSPECIFIED example.org/project.init@main.go:11",
 		"packages=2 package-errors=0 declarations=5 selected=2 unspecified=3 generated=2")
 	if strings.Contains(log, "VERIFIED") {
 		t.Fatal("generation reported a proof")
@@ -156,37 +136,24 @@ func TestProjectDiagnostics(t *testing.T) {
 	containsAll(t, log, "undefined: bogus", "GENERATED "+filepath.Join(root, "internal/lib/proofs/Same.lean"))
 }
 
-func TestProofSummaryOutput(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	root := projectFixture(t)
-	t.Setenv("GOVERIFY_CACHE", t.TempDir())
-	for _, command := range []string{"prove", "check"} {
-		for _, selection := range [][]string{{root}, {"--func", "Same", root}, {filepath.Join(root, "...")}} {
-			args := append([]string{command}, selection...)
-			log := projectOutput(t, verified, args...)
-			containsAll(t, log, "Summary:", "verified=", "trusted: Go/.goverify translation and model fidelity, private Lake cache")
-			if !strings.HasPrefix(log, "Summary: ") || strings.Count(log, "\n") != 1 {
-				t.Fatalf("%v: expected only the summary, got %q", args, log)
-			}
+func proofSummaryOutput(t *testing.T) {
+	root := copyProject(t, "project", true)
+	for _, selection := range [][]string{{root}, {"--func", "Same", root}, {filepath.Join(root, "...")}} {
+		args := append([]string{"check"}, selection...)
+		log := projectOutput(t, verified, args...)
+		containsAll(t, log, "Summary:", "verified=", "antt with its native numbers, private antt cache")
+		if !strings.HasPrefix(log, "Summary: ") || strings.Count(log, "\n") != 1 {
+			t.Fatalf("%v: expected only the summary, got %q", args, log)
 		}
 	}
 	log := projectOutput(t, verified, "check", "--verbose", root)
 	containsAll(t, log, "Project check", "VERIFIED example.org/project.Same", "Ensures result == x", "Trusted:", "Summary:")
-	proof := filepath.Join(root, "proofs/Same.lean")
+	proof := filepath.Join(root, "proofs/Same.antt")
 	original := contents(t, proof)
-	write(proof, original+"\n#check noSuchSummaryProof\n")
+	write(proof, original+brokenDeclaration("noSuchSummaryProof"))
 	for _, selection := range [][]string{{root}, {"--func", "Same", "--all-specs", root}} {
 		log = projectOutput(t, unproved, append([]string{"check"}, selection...)...)
 		containsAll(t, log, "UNPROVED", "Same", "noSuchSummaryProof", "verified=0 unproved=1")
-	}
-	log = projectOutput(t, verified, "prove", "--func", "Same", root)
-	if !strings.HasPrefix(log, "Summary: ") || strings.Count(log, "\n") != 1 {
-		t.Fatal("automatic proof printed extra details", log)
-	}
-	if contents(t, proof) != original+"\n#check noSuchSummaryProof\n" {
-		t.Fatal("automatic proof overwrote the saved proof")
 	}
 }
 

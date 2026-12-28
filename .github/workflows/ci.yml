@@ -144,11 +144,17 @@ jobs:
           path: ~/antt
           key: ${{ steps.antt.outputs.cache-primary-key }}
 
-      # Some antt functions call functions with a Lean proof, and the reverse.
-      - uses: ./.github/actions/install-lean
+      - name: Test antt before installing Lean
+        env:
+          ANTT_CACHE_DIR: ${{ runner.temp }}/antt-cache
+        run: ANTT_HOME="$HOME/antt" go test -count=1 -timeout 20m -v -run '^TestAntt' -skip '^TestAntt(With|Below)Lean$' .
 
-      - name: Test
-        run: ANTT_HOME="$HOME/antt" go test -count=1 -timeout 20m -v -run '^TestAntt' .
+      # Only the two cross-backend tests need both proof assistants.
+      - uses: ./.github/actions/install-lean
+      - name: Test calls between antt and Lean
+        env:
+          ANTT_CACHE_DIR: ${{ runner.temp }}/antt-cache
+        run: ANTT_HOME="$HOME/antt" go test -count=1 -timeout 20m -v -run '^TestAntt(With|Below)Lean$' .
 
   # Go's export data format can outgrow the pinned golang.org/x/tools. Then
   # no package loads. The other jobs use the oldest supported Go version.

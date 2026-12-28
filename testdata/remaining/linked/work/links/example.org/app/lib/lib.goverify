@@ -1,0 +1,2 @@
+package lib
+func Id(x int) int { ensures result == x }

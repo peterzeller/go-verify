@@ -1,0 +1,23 @@
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Sound use Conditions
+use goverify.Generated.Sum as G
+from std.Path use refl
+
+-- Both files define the same lower function. The two calls return
+-- exactly the bytes used in the caller's postcondition.
+pub conditions : Conditions G.program
+conditions w q args o start meets = (tt,
+    λ _. record {
+      meets = meets;
+      lent = nothing_lent;
+      requires = λ _ _. tt;
+      then = λ a w1 _ _ first. record {
+        meets = meets;
+        lent = nothing_lent;
+        requires = λ _ _. tt;
+        then = λ b w2 _ _ second. record {
+          owned = λ _ _. nothing;
+          ensures = λ _ _. rw (first.ensures, second.ensures) refl;
+        };
+      };
+    })

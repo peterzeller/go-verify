@@ -1,0 +1,2 @@
+package project
+func Same(x int) int { ensures result == x }

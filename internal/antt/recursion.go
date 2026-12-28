@@ -11,11 +11,11 @@ import (
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
-// A recursive definition of a contract is a function to E.Expr. The generated
+// A value definition in a contract is a function to E.Expr. The generated
 // modules of all functions share those of one contract file, so that a lemma
 // about a definition is of use to all of them.
 
-// DefinitionModule names the module of a contract file with recursive
+// DefinitionModule names the module of a contract file with value
 // definitions.
 func DefinitionModule(f *ir.DefinitionFile) string {
 	return strings.NewReplacer("Generated.", "", ".", "_").Replace(guard.Ptr(f).Module)
@@ -30,20 +30,26 @@ func (d *definitions) uses() string {
 	return out + "\n"
 }
 
-// refer returns the name of a recursive definition in the module that is being
+// Nonrecursive predicates use E.Fact in the program itself. Shared
+// values have no implicit world parameter and return E.Expr.
+func valueDefinitionSupported(def *ir.Definition) bool {
+	return !def.Reads && !def.Owns && (def.Recursive || !isBool(def.Body.Type))
+}
+
+// refer returns the name of a value definition in the module that is being
 // printed.
 func (d *definitions) refer(def *ir.Definition) string {
 	name := "def_" + def.Name
 	switch {
-	case !def.Recursive || def.Reads || def.File == nil:
-		unsupported("the recursive definition %s", def.Name)
+	case !valueDefinitionSupported(def) || def.File == nil:
+		unsupported("the contract definition %s", def.Name)
 	case def.File == d.file:
-		d.recursive(def)
+		d.valueDefinition(def)
 		return name
 	}
 	// This rejects what its module leaves out.
 	var b strings.Builder
-	(&definitions{out: &b, names: map[string]string{}, taken: map[string]bool{}, file: def.File}).recursive(def)
+	(&definitions{out: &b, names: map[string]string{}, taken: map[string]bool{}, file: def.File}).valueDefinition(def)
 	i := slices.Index(d.used, def.File)
 	if i < 0 {
 		i = len(d.used)
@@ -52,11 +58,11 @@ func (d *definitions) refer(def *ir.Definition) string {
 	return "D" + strconv.Itoa(i+1) + "." + name
 }
 
-// recursive prints a definition with its equation. A call goes through
+// valueDefinition emits an equation for a recursive definition. A recursive call uses
 // R.smaller, with the measure of its argument and that on entry. The names
 // def_f, step_f and equation_f differ in their prefix, so that no definition
 // takes a name that another one needs.
-func (d *definitions) recursive(def *ir.Definition) {
+func (d *definitions) valueDefinition(def *ir.Definition) {
 	name := "def_" + def.Name
 	if d.taken[name] {
 		return
@@ -74,7 +80,16 @@ func (d *definitions) recursive(def *ir.Definition) {
 		}
 	}
 	body := p.value(def.Body)
+	result := "E.Expr " + flat(d.dataType(def.Body.Type))
 	d.taken[name] = true
+	if !def.Recursive {
+		typ := strings.Join(append(types, result), " → ")
+		// Keep the expression (including its definedness conditions) visible.
+		fmt.Fprintf(d.out, "abbrev pub %s : %s\n%s = ", name, typ, strings.Join(append([]string{name}, names...), " "))
+		body.write(d.out, 2)
+		d.out.WriteString("\n\n")
+		return
+	}
 
 	x, x_ := names[def.Shrinks], types[def.Shrinks]
 	others, rest := "", ""
@@ -84,10 +99,10 @@ func (d *definitions) recursive(def *ir.Definition) {
 			rest += types[i] + " → "
 		}
 	}
-	rest += "E.Expr " + flat(d.dataType(def.Body.Type))
+	rest += result
 	size := func(x string) string { return flat(measure(atom(x), def.Params[def.Shrinks].Type)) }
 	again := "((y : " + x_ + ") → (◌<◌ " + size("y") + " " + size(x) + ") → " + rest + ")"
-	all := strings.Join(types, " → ") + " → E.Expr " + flat(d.dataType(def.Body.Type))
+	all := strings.Join(types, " → ") + " → " + result
 	b := d.out
 	b.WriteString("abbrev pub step_" + def.Name + " : (" + x + " : " + x_ + ") → " + again + " → " + rest + "\n")
 	b.WriteString("step_" + def.Name + " " + x + " self" + others + " = ")
@@ -208,13 +223,13 @@ func (p printer) valueFunction(v ir.Value) term {
 	return term{}
 }
 
-// Definitions prints the recursive definitions of a contract file. It leaves
+// Definitions prints the value definitions of a contract file. It leaves
 // out those that antt can't express, which fail where a contract uses them.
 func Definitions(f *ir.DefinitionFile) string {
 	var b strings.Builder
 	defs := &definitions{out: &b, names: map[string]string{}, taken: map[string]bool{}, file: f}
 	for _, def := range guard.Ptr(f).Defs {
-		if def.Recursive {
+		if valueDefinitionSupported(def) {
 			defs.attempt(def)
 		}
 	}
@@ -230,5 +245,5 @@ func (d *definitions) attempt(def *ir.Definition) {
 			}
 		}
 	}()
-	d.recursive(def)
+	d.valueDefinition(def)
 }

@@ -8,20 +8,12 @@ import (
 
 // Use the same function name at both ends of a package boundary. A result
 // cache keyed only by local function name would miss the broken callee.
-func TestLinkedProofs(t *testing.T) {
-	dir, work := t.TempDir(), t.TempDir()
+func linkedProofs(t *testing.T) {
+	root := copyProject(t, "linked", true)
+	dir, work := filepath.Join(root, "src"), filepath.Join(root, "work")
 	const pkg = "example.org/app/lib"
-	write(filepath.Join(dir, "go.mod"), "module example.org/app\n\ngo 1.24.4\n")
-	write(filepath.Join(dir, "main.go"), `package app
-import other "example.org/app/lib"
-func Id(x int) int { return other.Id(x) }
-`)
 	lib := filepath.Join(dir, "lib", "lib.go")
-	write(lib, "package lib\nfunc Id(x int) int { return x }\n")
-	spec := "func Id(x int) int { ensures result == x }\n"
-	write(filepath.Join(work, "main.goverify"), "package app\n"+spec)
 	dep := filepath.Join(work, "links", pkg)
-	write(filepath.Join(dep, "lib.goverify"), "package lib\n"+spec)
 	args := func(cmd string) []string { return []string{cmd, "--workspace", work, "--link", pkg, dir} }
 	projectOutput(t, verified, args("generate")...)
 	for _, file := range []string{"proofs", ".goverify", "lib/proofs", "lib/.goverify", "lean-toolchain", "lakefile.toml"} {
@@ -29,22 +21,22 @@ func Id(x int) int { return other.Id(x) }
 			t.Fatalf("workspace generation touched upstream %s", file)
 		}
 	}
-	proof := filepath.Join(dep, "proofs", "Id.lean")
+	proof := filepath.Join(dep, "proofs", "Id.antt")
 	original := contents(t, proof)
-	containsAll(t, original, "import Generated.links.example_2eorg.app.lib.Id")
+	containsAll(t, original, "use goverify.Generated.links_example_2eorg_app_lib_Id")
 	expect(t, unsupported, "missing extern func", func() { run([]string{"generate", "--func", "Id", "--workspace", work, dir}) })
 	expect(t, invalid, "--link requires", func() { run([]string{"generate", "--link", pkg, dir}) })
-	if testing.Short() {
-		return
-	}
-	// Reuse the same Lake cache across all edits to exercise invalidation.
-	t.Setenv("GOVERIFY_CACHE", t.TempDir())
+	// Reuse the same cache across all edits to exercise invalidation.
 	containsAll(t, projectOutput(t, verified, args("check")...), "verified=1")
-	write(proof, original+"\n#check noSuchTheorem\n")
+	write(proof, original+brokenDeclaration("noSuchTheorem"))
 	containsAll(t, projectOutput(t, unproved, args("check")...), "dependency linked "+pkg+".Id", "noSuchTheorem")
 	write(proof, original)
+	main := filepath.Join(dir, "main.go")
+	edit(t, main, "return other.Id(x)", "return other.Id(x)+1")
+	containsAll(t, projectOutput(t, unproved, args("check")...), "main.go", "antt Proof or Audit")
+	edit(t, main, "return other.Id(x)+1", "return other.Id(x)")
 	edit(t, lib, "return x", "return x+1")
-	containsAll(t, projectOutput(t, unproved, args("check")...), "missing or stale")
+	containsAll(t, projectOutput(t, unproved, args("check")...), "dependency linked "+pkg+".Id", "antt Proof or Audit")
 	projectOutput(t, verified, args("generate")...)
 	containsAll(t, projectOutput(t, unproved, args("check")...), "dependency linked "+pkg+".Id")
 }

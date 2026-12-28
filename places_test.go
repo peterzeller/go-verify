@@ -192,20 +192,19 @@ func TestAssertRuns(t *testing.T) {
 }
 
 // Adding an assert keeps an unfinished proof and its goals get names.
-func TestAssertUnfinished(t *testing.T) {
-	dir := assertsWith(t, "before return { assert c.N == 6 }", "")
-	projectOutput(t, verified, "generate", dir)
-	proof := filepath.Join(dir, "proofs/Twice.lean")
-	text := strings.Replace(contents(t, proof), "go_mem_auto program", "go_mem_vcs program\n  case assert1.holds => sorry\n  all_goals go_mem_close", 1)
+func assertUnfinished(t *testing.T) {
+	dir := exampleFiles(t, "asserts", "*.go", "?*.goverify")
+	spec := filepath.Join(dir, "asserts.goverify")
+	edit(t, spec, "before return { assert c.N == 6 }", "")
+	proof := filepath.Join(dir, "proofs/Twice.antt")
+	text := contents(t, "testdata/remaining/asserts/Twice.antt.in")
 	write(proof, text)
-	edit(t, filepath.Join(dir, "asserts.goverify"), "assert c.N == 3", "assert c.N == 3 && c != nil")
-	projectOutput(t, verified, "generate", dir)
+	generate := func() { projectOutput(t, verified, "generate", "--func", "Twice", dir) }
+	generate()
+	edit(t, spec, "assert c.N == 3", "assert c.N == 3 && c != nil")
+	generate()
 	if contents(t, proof) != text {
 		t.Fatal("generate changed an unfinished proof")
 	}
-	if testing.Short() {
-		return
-	}
-	t.Setenv("GOVERIFY_CACHE", t.TempDir())
-	expect(t, unproved, "sorryAx", func() { run([]string{"check", "--func", "Twice", dir}) })
+	expect(t, unproved, "?first_assert", func() { run([]string{"check", "--func", "Twice", dir}) })
 }

@@ -1,0 +1,92 @@
+from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+from goverify.GV.Cmd use Calls
+from goverify.GV.Expr use Says
+from goverify.GV.Facts use in_region
+from goverify.GV.Proof use can_read, unchanged
+from goverify.GV.Recursion use equals, equals_back
+from goverify.GV.Solve use
+    Is, at_hold, auto, count_tabulate, numbers, tabulate_same, word_is, ◌&◌
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.World use
+    Word, Shares, World, add, at_index, elem, hold, mem_bits, tabulate, to_int, word
+use goverify.Generated.examples_recursion_Sum as G
+from goverify.Lemmas.Recursion use sum, sum_next, sum_is, sum_prefix
+from native.Int use up
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args) where
+  abbrev prefix : World → ℕ → Word
+  prefix now n = sum (tabulate n (at_index mem_bits now args.xs))
+
+  invariant : {now : World} (s : G.Vars)
+      → s.loop1_index ≤ args.xs.size
+      → ((j : ℕ) → j < args.xs.size → 𝟘 <ᵠ now.own (elem args.xs j))
+      → s.total ≡ prefix now s.loop1_index
+      → Says (G.loop1_invariant w args args.xs now record s { xs = args.xs })
+  invariant {now} s i≤n readable e =
+      let i : ℕ = s.loop1_index in
+      let at_i : Is (to_int (word i)) i = word_is args.xs i i≤n in
+      let length = count_tabulate args.xs.size (at_index mem_bits now args.xs) in
+      readable
+      & (omega (numbers, at_i), omega (at_i, i≤n, length))
+      & equals (sum_prefix i args.xs.size _ at_i.0 i≤n) e
+
+  so_far : {now : World} (s : G.Vars)
+      → s.loop1_index ≤ args.xs.size
+      → Says (G.loop1_invariant w args args.xs now record s { xs = args.xs })
+      → s.total ≡ prefix now s.loop1_index
+  so_far s i≤n (_, (_, e)) =
+      equals_back (sum_prefix s.loop1_index args.xs.size _
+        (word_is args.xs s.loop1_index i≤n).0 i≤n) e
+
+  body : G.Loop1_body q w args o args.xs
+  body now u here test =
+      let i : ℕ = u.loop1_index in
+      let i<n : i < args.xs.size = grind only test in
+      let at_i : Is (to_int (word i)) i = word_is args.xs i (omega i<n) in
+      let (readable, _) = here.invariant.1 in
+      let old = so_far u (omega i<n) here.invariant.1 in
+      let x : Word = at_index mem_bits now args.xs (up (to_int (word i))) in
+      let next : add u.total x ≡ prefix now (suc i) =
+        rw (old, at_i.0) (sym (sum_next i (at_index mem_bits now args.xs))) in
+      grind only (auto, at_i, i<n, readable) & record {
+        ready = record {
+          kept = refl;
+          invariant =
+              i<n & invariant record u { total = add u.total x; loop1_index = suc i; x = x }
+                i<n readable next;
+          bounded = grind only (auto, i<n);
+          owned = λ _ _. here.owned;
+        };
+        decreases = grind only (auto, i<n);
+      }
+
+  exit : G.Loop1_exit q w args o args.xs
+  exit now u here test =
+      let i≤n = here.invariant.0 in
+      let all : u.loop1_index ≡ args.xs.size = grind only (test, i≤n) in
+      let e = so_far u i≤n here.invariant.1 ∙ ap (prefix now) all in
+      record {
+        owned = λ _ _. here.owned;
+        ensures = λ back can.
+            (λ j j<n. can _ (rw (in_region args.xs j j<n) refl))
+            & equals (sum_is _) (e ∙ ap sum (tabulate_same args.xs.size _ _
+                λ j _. sym (at_hold mem_bits now back args.xs j)));
+      }
+
+pub conditions : Conditions G.program
+conditions w q args o start meets = (tt,
+    λ _. record {
+      initially = record {
+        kept = refl;
+        invariant =
+            omega & invariant w q args o start (G.vars args) omega
+                (λ j j<n. can_read start _ (rw (in_region args.xs j j<n) refl)) refl;
+        bounded = grind only auto;
+        owned = λ _ _. unchanged start;
+      };
+      test = λ _ _ _. tt;
+      body = body w q args o start;
+      exit = exit w q args o start;
+    })
