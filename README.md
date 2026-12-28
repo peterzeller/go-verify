@@ -251,7 +251,7 @@ Write the contract of a loop as `loop { … }`, or `loop 2 { … }` if there are
 
 The saved proof decides which proof assistant checks a function: `proofs/Name.lean` belongs to Lean, `proofs/Name.antt` to [antt](antt/README.md). Without a saved proof, or with one of each, `generate` and `check` take `--backend lean` (the default) or `--backend antt`. A function can call one that the other proof assistant checks. `prove` always searches with Lean.
 
-antt covers fewer Go features and has no automatic proof. Its checks need `ANTT_HOME`, the `antt` folder of a built checkout. Without it, functions with an antt proof are reported as `UNPROVED`, not checked.
+antt covers fewer Go features and has no automatic proof. A new proof starts with its [routine steps](antt/README.md#routine-steps) and named holes for the rest. Its checks need `ANTT_HOME`, the `antt` folder of a built checkout. Without it, functions with an antt proof are reported as `UNPROVED`, not checked.
 
 ## Open the proofs in a Lean editor
 

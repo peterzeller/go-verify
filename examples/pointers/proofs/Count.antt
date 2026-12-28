@@ -6,6 +6,7 @@ from goverify.GV.Proof use
     after_store, full_new, nothing, owns_new, store, value, value_new, value_stored
 from goverify.GV.Solve use auto, words, ◌&◌
 from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, continues, finishes, loops
 from goverify.GV.World use Bits, Full, Ref, Shares, World, add, at, lit, new, to_int
 use goverify.Generated.examples_pointers_Count as G
 from native.Int use linear, 𝟙, ◌+◌
@@ -30,19 +31,13 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
         value_stored now total _ ∙ ap (λ x. add x (lit 1)) total_is_i in
       refl & (refl, full_pos owned) & record {
         owned = owned;
-        then = record {
-          ready = record {
-            kept = refl;
-            invariant =
-                rw next (omega (words, low))
+        then =
+            continues (after_store here.owned) (rw next (omega (words, i<n)))
+              (rw next (omega words))
+              (rw next (omega (words, low))
                 & rw next (omega (words, i<n))
                 & (refl, full_pos owned)
-                & counted;
-            bounded = rw next (omega (words, i<n));
-            owned = λ _ _. after_store here.owned;
-          };
-          decreases = rw next (omega words);
-        };
+                & counted);
       }
 
   exit : G.Loop1_exit q w args o before
@@ -50,22 +45,14 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
       let (low, (high, (readable, total_is_i))) = here.invariant in
       let i_is_n : u.i ≡ args.n =
         to_int_inj u.i args.n (omega (words, low)) (omega (words, high, i≥n)) in
-      readable & record { owned = λ _ _. nothing; ensures = λ _ _. total_is_i ∙ i_is_n }
+      readable & finishes nothing λ _ _. total_is_i ∙ i_is_n
 
 pub conditions : Conditions G.program
 conditions w q args o start _ = (tt,
-    λ n≥0. record {
-      initially = record {
-        kept = refl;
-        invariant =
-            grind only (auto)
-            & grind only (auto, n≥0)
-            & (refl, full_pos (full_new w (lit 0)))
-            & value_new w (lit 0);
-        bounded = grind only (auto, n≥0);
-        owned = λ _ _. owns_new w (lit 0);
-      };
-      test = λ _ _ _. tt;
-      body = body w q args o start;
-      exit = exit w q args o start;
-    })
+    λ n≥0.
+      loops (owns_new w (lit 0)) (grind only (auto, n≥0))
+        (grind only (auto)
+          & grind only (auto, n≥0)
+          & (refl, full_pos (full_new w (lit 0)))
+          & value_new w (lit 0))
+        (body w q args o start) (exit w q args o start))

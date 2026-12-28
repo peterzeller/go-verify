@@ -5,6 +5,7 @@ pub mod Access
 pub mod Cmd
 pub mod Vc
 pub mod Sound
+pub mod Steps
 pub mod Facts
 pub mod Proof
 pub mod Permission

@@ -418,6 +418,11 @@ type definitions struct {
 	// file is set, the module holds the definitions of that file.
 	used []*ir.DefinitionFile
 	file *ir.DefinitionFile
+	// What the outline of a proof follows: the terms by name, what is known
+	// about each loop, and the variables with their first values.
+	bodies map[string]term
+	loops  map[string]loopInfo
+	vars   []named
 }
 
 // structure defines what belongs to a named struct type once, so that types

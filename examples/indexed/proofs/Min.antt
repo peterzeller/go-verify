@@ -4,11 +4,12 @@ use goverify.GV.Permission as P
 from goverify.GV.Proof use unchanged
 from goverify.GV.Solve use Is, auto, int_is, words, ◌&◌
 from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, continues, finishes, loops
 from goverify.GV.World use Shares, World, add, lit, to_int
 use goverify.Generated.examples_indexed_Min as G
 use goverify.Lemmas.Minimum as M
 from native.Int use up
-from std.Path use refl, sym
+from std.Path use sym
 
 mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args) where
   body : G.Loop1_body q w args o
@@ -20,60 +21,36 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
       let old =
         M.recover now args.xs u.i u.m i (int_is u.i (omega words)) (omega i<n) here.invariant.1.1 in
       (grind only (auto, here.invariant), i<n, read _ i<n) & record {
-        then = λ less. (grind only (auto, here.invariant), i<n, read _ i<n) & record {
-          ready = record {
-            kept = refl;
-            invariant =
+        then = λ less.
+            (grind only (auto, here.invariant), i<n, read _ i<n)
+            & continues here.owned (grind only (auto, i<n, next)) (grind only (auto, i<n, next)) (
                 grind only (auto, next)
                 & grind only (auto, next, i<n)
                 & M.say now args.xs (add u.i (lit 1)) (suc i) next i<n read
-                    (M.smaller now args.xs i old omega less);
-            bounded = grind only (auto, i<n, next);
-            owned = λ _ _. here.owned;
-          };
-          decreases = grind only (auto, i<n, next);
-        };
-        otherwise = λ more. record {
-          ready = record {
-            kept = refl;
-            invariant =
-                grind only (auto, next)
-                & grind only (auto, next, i<n)
-                & M.say now args.xs (add u.i (lit 1)) (suc i) next i<n read
-                    (M.as_before now args.xs i old omega omega more);
-            bounded = grind only (auto, i<n, next);
-            owned = λ _ _. here.owned;
-          };
-          decreases = grind only (auto, i<n, next);
-        };
+                    (M.smaller now args.xs i old omega less));
+        otherwise = λ more.
+            continues here.owned (grind only (auto, i<n, next)) (grind only (auto, i<n, next)) (
+              grind only (auto, next)
+              & grind only (auto, next, i<n)
+              & M.say now args.xs (add u.i (lit 1)) (suc i) next i<n read
+                  (M.as_before now args.xs i old omega omega more));
       }
 
   exit : G.Loop1_exit q w args o
-  exit now u here i≥n = record {
-    owned = λ _ _. here.owned;
-    ensures = λ back lent.
-        let m = M.recover now args.xs u.i u.m args.xs.size (omega words) omega here.invariant.1.1 in
-        let result = M.finish now args.xs m back lent in
-        let (_, (place, inside, found)) = result.0 in
-        result & λ _. ((result.0.0, λ _ _. tt), λ all. rw (sym found) (all.1 place inside));
-  }
+  exit now u here i≥n = finishes here.owned λ back lent.
+      let m = M.recover now args.xs u.i u.m args.xs.size (omega words) omega here.invariant.1.1 in
+      let result = M.finish now args.xs m back lent in
+      let (_, (place, inside, found)) = result.0 in
+      result & λ _. ((result.0.0, λ _ _. tt), λ all. rw (sym found) (all.1 place inside))
 
 pub conditions : Conditions G.program
 conditions w q args o start _ = (tt,
     λ nonempty.
       let read = P.readable args.xs start.part (unchanged start) in
       let n>0 : 0 < args.xs.size = omega words in
-      (n>0, read 0 n>0) & record {
-        initially = record {
-          kept = refl;
-          invariant =
-              omega words
-              & omega (words, n>0)
-              & M.say w args.xs (lit 1) 1 (omega words) n>0 read (M.first w args.xs);
-          bounded = grind only (auto, n>0);
-          owned = λ _ _. unchanged start;
-        };
-        test = λ _ _ _. tt;
-        body = body w q args o start;
-        exit = exit w q args o start;
-      })
+      (n>0, read 0 n>0)
+      & loops (unchanged start) (grind only (auto, n>0))
+          (omega words
+            & omega (words, n>0)
+            & M.say w args.xs (lit 1) 1 (omega words) n>0 read (M.first w args.xs))
+          (body w q args o start) (exit w q args o start))

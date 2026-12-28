@@ -1,10 +1,11 @@
-from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, ℕ, ◌<◌
 from goverify.GV.Cmd use Calls
 from goverify.GV.Expr use if_
 from goverify.GV.Facts use discr, eqb_refl
 from goverify.GV.Proof use unchanged
 from goverify.GV.Solve use Is, auto, int_is, next_is, numbers, ◌&◌
 from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, continues, finishes, loops
 from goverify.GV.World use Arr, Bits, Shares, World, add, eqb, fill, item, lit, replace, to_int
 use goverify.Generated.examples_everyday_Max as G
 use native.Decide as D
@@ -52,36 +53,22 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
       let x_c : i ≡ 1 → x ≡ args.c = λ e. rw e second in
       let x_among : Among x = go (D.dec_lt 0 i) i<2 x_b x_c in
       (i≥0, i<2) & record {
-        then = λ bigger. record {
-          ready = record {
-            kept = refl;
-            invariant =
-                grind only (auto, next)
-                & grind only (auto, next, i<2)
-                & grind only (numbers, bigger, over_a)
-                & grind only (numbers, at_i, next, bigger, over_b, x_b, i<2)
-                & grind only (numbers, at_i, next, bigger, x_c, i<2)
-                & x_among;
-            bounded = grind only (auto, next, i<2);
-            owned = λ _ _. here.owned;
-          };
-          decreases = grind only (auto, next, at_i);
-        };
-        otherwise = λ smaller. record {
-          ready = record {
-            kept = refl;
-            invariant =
-                grind only (auto, next)
-                & grind only (auto, next, i<2)
-                & over_a
-                & grind only (numbers, at_i, next, smaller, over_b, x_b, i<2)
-                & grind only (numbers, at_i, next, smaller, x_c, i<2)
-                & one;
-            bounded = grind only (auto, next, i<2);
-            owned = λ _ _. here.owned;
-          };
-          decreases = grind only (auto, next, at_i);
-        };
+        then = λ bigger.
+            continues here.owned (grind only (auto, next, i<2)) (grind only (auto, next, at_i)) (
+              grind only (auto, next)
+              & grind only (auto, next, i<2)
+              & grind only (numbers, bigger, over_a)
+              & grind only (numbers, at_i, next, bigger, over_b, x_b, i<2)
+              & grind only (numbers, at_i, next, bigger, x_c, i<2)
+              & x_among);
+        otherwise = λ smaller.
+            continues here.owned (grind only (auto, next, i<2)) (grind only (auto, next, at_i)) (
+              grind only (auto, next)
+              & grind only (auto, next, i<2)
+              & over_a
+              & grind only (numbers, at_i, next, smaller, over_b, x_b, i<2)
+              & grind only (numbers, at_i, next, smaller, x_c, i<2)
+              & one);
       }
     where
       go : {i : ℕ} {x : Bits 64}
@@ -94,24 +81,15 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
       go (no none) i<2 x_b x_c = rw (x_b omega) is_b
 
   exit : G.Loop1_exit q w args o others
-  exit now u here test = record {
-    owned = λ _ _. here.owned;
-    ensures = λ back lent.
-        let (i≥0, (_, (over_a, (over_b, (over_c, one))))) = here.invariant in
-        let done : up (to_int u.loop1_index) ≡ 2 = grind (numbers, test) in
-        over_a & over_b (omega (numbers, done)) & over_c (omega (numbers, done)) & one;
-  }
+  exit now u here test = finishes here.owned λ back lent.
+      let (i≥0, (_, (over_a, (over_b, (over_c, one))))) = here.invariant in
+      let done : up (to_int u.loop1_index) ≡ 2 = grind (numbers, test) in
+      over_a & over_b (omega (numbers, done)) & over_c (omega (numbers, done)) & one
 
 pub conditions : Conditions G.program
 conditions w q args o start meets = (tt,
-    λ _. omega & omega & record {
-      initially = record {
-        kept = refl;
-        invariant = grind only (auto, is_a w q args o start);
-        bounded = grind only auto;
-        owned = λ _ _. unchanged start;
-      };
-      test = λ _ _ _. tt;
-      body = body w q args o start;
-      exit = exit w q args o start;
-    })
+    λ _.
+      omega
+      & omega
+      & loops (unchanged start) (grind only auto) (grind only (auto, is_a w q args o start))
+          (body w q args o start) (exit w q args o start))

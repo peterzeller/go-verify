@@ -5,6 +5,7 @@ from goverify.GV.Facts use dec_bits, in_region
 from goverify.GV.Proof use after_call, can_read, held_read, nothing_lent, same_value, unchanged
 from goverify.GV.Solve use Is, at_kept, auto, words, ◌&◌
 from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, continues, finishes, loops
 from goverify.GV.World use
     Bits, Readable, Shares, World, add, at_index, elem, hold, lit, mem_bits, to_int
 use goverify.Generated.examples_helper_Min as G
@@ -112,35 +113,24 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
             let still : (j : ℕ) → j < args.xs.size → x after j ≡ x now j = λ j j<n.
               at_kept mem_bits args.xs j
                 (same_value here.valid said.frame _ (readable j j<n) refl) in
-            record {
-              ready = record {
-                kept = refl;
-                invariant =
-                    invariant record { xs = args.xs; m = r; i = add u.i (lit 1) } (i + 1) next omega
-                      (omega i<n) (λ j j<n. held_read start kept _ (rw (in_region args.xs j j<n)))
-                      (in_world (λ j j≤i. still j (omega (i<n, j≤i)))
-                        (extend old said.ensures.0 said.ensures.1.0 said.ensures.1.1));
-                bounded = grind only (auto, i<n, next);
-                owned = λ _ _. kept;
-              };
-              decreases = grind only (auto, i<n, next);
-            };
+            continues kept (grind only (auto, i<n, next)) (grind only (auto, i<n, next)) (
+              invariant record { xs = args.xs; m = r; i = add u.i (lit 1) } (i + 1) next omega
+                (omega i<n) (λ j j<n. held_read start kept _ (rw (in_region args.xs j j<n)))
+                (in_world (λ j j≤i. still j (omega (i<n, j≤i)))
+                  (extend old said.ensures.0 said.ensures.1.0 said.ensures.1.1)));
       }
 
   exit : G.Loop1_exit q w args o
-  exit now u here i≥n = record {
-    owned = λ _ _. here.owned;
-    ensures = λ back lent.
-        let i=n : up (to_int u.i) ≡ args.xs.size = omega words in
-        let readable : (j : ℕ) → j < args.xs.size → 𝟘 <ᵠ back (elem args.xs j) =
-          λ j j<n. lent _ (rw (in_region args.xs j j<n)) in
-        let m : Least now (up (to_int u.i)) u.m = so_far u (omega i=n) here.invariant in
-        let place : m.place < args.xs.size = omega (i=n, m.inside) in
-        let found : x (hold now back) m.place ≡ u.m = grind only (auto, m.found) in
-        let least : (j : ℕ) → j < args.xs.size → to_int u.m ≤ᶻ to_int (x (hold now back) j) =
-          λ j j<n. grind only (auto, i=n, m.least, j<n) in
-        (readable & (m.place, place, found)) & readable & least;
-  }
+  exit now u here i≥n = finishes here.owned λ back lent.
+      let i=n : up (to_int u.i) ≡ args.xs.size = omega words in
+      let readable : (j : ℕ) → j < args.xs.size → 𝟘 <ᵠ back (elem args.xs j) =
+        λ j j<n. lent _ (rw (in_region args.xs j j<n)) in
+      let m : Least now (up (to_int u.i)) u.m = so_far u (omega i=n) here.invariant in
+      let place : m.place < args.xs.size = omega (i=n, m.inside) in
+      let found : x (hold now back) m.place ≡ u.m = grind only (auto, m.found) in
+      let least : (j : ℕ) → j < args.xs.size → to_int u.m ≤ᶻ to_int (x (hold now back) j) =
+        λ j j<n. grind only (auto, i=n, m.least, j<n) in
+      (readable & (m.place, place, found)) & readable & least
 
 pub conditions : Conditions G.program
 conditions w q args o start meets = (tt,
@@ -148,17 +138,9 @@ conditions w q args o start meets = (tt,
       let readable : Readable w args.xs =
         λ j j<n. can_read start _ (rw (in_region args.xs j j<n)) in
       let n>0 : 0 < args.xs.size = omega words in
-      (n>0, readable 0 n>0) & record {
-        initially = record {
-          kept = refl;
-          invariant =
-              invariant w q args o start meets
-                record { xs = args.xs; m = x w q args o start meets w 0; i = lit 1 } 1 (omega words)
-                omega (omega n>0) readable (first w q args o start meets);
-          bounded = grind only (auto, n>0);
-          owned = λ _ _. unchanged start;
-        };
-        test = λ _ _ _. tt;
-        body = body w q args o start meets;
-        exit = exit w q args o start meets;
-      })
+      (n>0, readable 0 n>0)
+      & loops (unchanged start) (grind only (auto, n>0))
+          (invariant w q args o start meets
+            record { xs = args.xs; m = x w q args o start meets w 0; i = lit 1 } 1 (omega words)
+            omega (omega n>0) readable (first w q args o start meets))
+          (body w q args o start meets) (exit w q args o start meets))

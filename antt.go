@@ -54,12 +54,9 @@ func proofBackend(base, option string) string {
 // other character, so the names stay distinct up to the joined parts.
 func anttKey(key string) string { return strings.ReplaceAll(key, ".", "_") }
 
-func anttTemplate(key string) string {
-	return antt.ProofHeader(anttKey(key)) + `
--- Write the conditions of the program here. antt info FILE:LINE:COLUMN shows a goal.
-pub conditions : Conditions G.program
-conditions w q args o start deps = ?conditions
-`
+// anttTemplate starts a proof: the routine steps, and holes for the rest.
+func (a artifact) anttTemplate() string {
+	return "-- Fill in the holes. antt info FILE:LINE:COLUMN shows what one asks for.\n" + antt.Outline(a.program, anttKey(a.key))
 }
 
 func anttAudit(key string) string {
@@ -216,7 +213,7 @@ func (s *source) writeAntt(a artifact) bool {
 	_, path := s.paths(guard.Ptr(a.binding).name)
 	proof, err := filepath.Abs(path)
 	must(err)
-	created := createOnce(proof, anttTemplate(a.key))
+	created := createOnce(proof, a.anttTemplate())
 	p := editorProject(s.root)
 	p.install(anttHome())
 	key := anttKey(a.key)

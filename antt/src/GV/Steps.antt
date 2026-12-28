@@ -1,0 +1,206 @@
+-- The routine steps of a loop proof, so that a proof only states what is
+-- special about its loop.
+from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+from goverify.GV.Access use Access, Permits
+from goverify.GV.Cmd use Contract, returns
+use goverify.GV.Expr as E
+from goverify.GV.Expr use Expr, Fact, Says, also, checked, eval, plain, plain_safe, that
+from goverify.GV.Facts use full_pos
+from goverify.GV.Solve use Is, lit_is, numbers, word_is
+from goverify.GV.Sound use Exit
+from goverify.GV.Vc use AtBody, AtExit, Holds, Loop, Next, Ready, Scope
+from goverify.GV.World use
+    Full, Loc, Readable, Shares, Slice, World, Writable, elem, hold, seen, to_int, word
+use native.Bool as N
+use native.Int as Z
+from native.Int use up, ℤ
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Bool use Bool, false, true
+from std.Path use ap, refl, ◌≡◌
+
+-- `x` and `y` compute to the same value. antt finds the proof itself.
+pub record Same {ℓ} {A : Type ℓ} (x y : A) : Type ℓ where
+  pub same : x ≡ y
+
+instance abbrev pub computed {ℓ} : {A : Type ℓ} {x : A} → Same x x
+computed = record { same = refl }
+
+-- ── `for i := range s`, with the hidden counter `count`
+
+abbrev pub within : {σ : Type 0} → (σ → ℕ) → ℕ → (World → σ → Fact) → World → σ → Fact
+within count size inv now s = also (that (count s ≤ size)) (inv now s)
+
+abbrev pub left : {σ : Type 0} → (σ → ℕ) → ℕ → World → σ → Expr ℤ
+left count size now s = E.pure (Z.◌-◌ (Z.of_nat size) (Z.of_nat (count s)))
+
+-- The loop starts at zero.
+pub starts :
+    {σ : Type 0} {x : Scope} {inv : World → σ → Fact} {holds : World → σ → Access} {size : ℕ}
+    {count : σ → ℕ} {fixed : σ → σ} {d : Loc → Bool} {w : World} {s : σ}
+    → Holds x w (holds w s)
+    → ⦃z : Same (count s) 0⦄ ⦃k : Same (fixed s) s⦄ → Says (inv w s)
+    → Ready x (within count size inv) holds (left count size) fixed d w s
+starts {size = size} has ⦃z⦄ ⦃k⦄ inv = record {
+  kept = k.same;
+  invariant = (omega z.same, inv);
+  bounded = omega (Z.linear, numbers, z.same);
+  owned = λ _ _. has;
+}
+
+-- The loop goes on, with what it holds in the world `w` with the variables `s`.
+pub goes_on :
+    {σ : Type 0} {x : Scope} {inv : World → σ → Fact} {holds : World → σ → Access} {size n : ℕ}
+    {count : σ → ℕ} {fixed : σ → σ} {d : Loc → Bool} {w : World} {s : σ}
+    → n < size
+    → Holds x w (holds w s)
+    → ⦃e : Same (count s) (suc n)⦄ ⦃k : Same (fixed s) s⦄ → Says (inv w s)
+    → Next x
+        (within count size inv)
+        holds
+        (left count size)
+        fixed
+        (Z.◌-◌ (Z.of_nat size) (Z.of_nat n))
+        d w s
+goes_on n<size has ⦃e⦄ ⦃k⦄ inv = record {
+  ready = record {
+    kept = k.same;
+    invariant = (omega (n<size, e.same), inv);
+    bounded = omega (Z.linear, numbers, n<size, e.same);
+    owned = λ _ _. has;
+  };
+  decreases = omega (Z.linear, numbers, n<size, e.same);
+}
+
+-- All conditions of the loop: the invariant at the start, the body and the exit
+pub ranges :
+    {σ : Type 0} {x : Scope} {change : σ → σ → σ} {inv : World → σ → Fact}
+    {holds : World → σ → Access} {size : ℕ} {count : σ → ℕ} {again after_ : World → σ → Type 1}
+    {d : Loc → Bool} {w : World} {s : σ}
+    → Holds x w (holds w s)
+    → ⦃z : Same (count s) 0⦄ ⦃k : Same (change s s) s⦄ → Says (inv w s)
+    → AtBody x change
+        (λ now s. E.pure (N.ltb (count s) size))
+        (within count size inv)
+        holds
+        (left count size)
+        again s
+    → AtExit x change
+        (λ now s. E.pure (N.ltb (count s) size))
+        (within count size inv)
+        holds
+        (left count size)
+        after_ s
+    → Loop x change
+        (λ now s. E.pure (N.ltb (count s) size))
+        (within count size inv)
+        holds
+        (left count size)
+        again after_ d w s
+ranges has ⦃z⦄ ⦃k⦄ inv body exit = record {
+  initially = starts has ⦃z = z⦄ ⦃k = k⦄ inv;
+  test = λ _ _ _. tt;
+  body = body;
+  exit = exit;
+}
+
+-- ── Any other loop. Its measure needs a proof.
+
+-- The loop goes on, with a measure that is not negative and has decreased.
+pub continues :
+    {σ : Type 0} {x : Scope} {inv : World → σ → Fact} {holds : World → σ → Access}
+    {measure : World → σ → Expr ℤ} {fixed : σ → σ} {bound : ℤ} {d : Loc → Bool} {w : World} {s : σ}
+    → Holds x w (holds w s)
+    → checked (measure w s) (Z.◌≤◌ Z.𝟘 (eval (measure w s)))
+    → Z.◌<◌ (eval (measure w s)) bound
+    → ⦃k : Same (fixed s) s⦄ → Says (inv w s)
+    → Next x inv holds measure fixed bound d w s
+continues has bounded less ⦃k⦄ inv = record {
+  ready = record { kept = k.same; invariant = inv; bounded = bounded; owned = λ _ _. has };
+  decreases = less;
+}
+
+-- All conditions of a loop whose test can't fail
+pub loops :
+    {σ : Type 0} {x : Scope} {change : σ → σ → σ} {guard : World → σ → Expr Bool}
+    {inv : World → σ → Fact} {holds : World → σ → Access} {measure : World → σ → Expr ℤ}
+    {again after_ : World → σ → Type 1} {d : Loc → Bool} {w : World} {s : σ}
+    → Holds x w (holds w s)
+    → checked (measure w s) (Z.◌≤◌ Z.𝟘 (eval (measure w s)))
+    → ⦃k : Same (change s s) s⦄ → Says (inv w s)
+    → ⦃t : Same {A = World → σ → Bool} (λ now u. plain (guard now (change s u))) λ now u. true⦄
+    → AtBody x change guard inv holds measure again s
+    → AtExit x change guard inv holds measure after_ s
+    → Loop x change guard inv holds measure again after_ d w s
+loops {change = change} {guard = guard} {s = s} has bounded ⦃k⦄ inv ⦃t⦄ body exit = record {
+  initially = record { kept = k.same; invariant = inv; bounded = bounded; owned = λ _ _. has };
+  test = λ now u _. plain_safe (guard now (change s u)) (ap (λ f. f now u) t.same);
+  body = body;
+  exit = exit;
+}
+
+-- ── The end of the function, with what it still holds
+
+pub finishes :
+    {A B : Type 0} {c : Contract A B} {x : Scope} {a : A} {r : B} {d : Loc → Bool} {w : World}
+    → Holds x w (c.gives (seen x.start) a r (seen w))
+    → ((back : Shares)
+        → Permits (returns c x.start a r w) back
+        → Says (c.post x.start a r (hold w back)))
+    → Exit c x a r d w
+finishes has ensures = record { owned = λ _ _. has; ensures = ensures }
+
+-- The variable of the loop, in the body: the counter is below the length,
+-- and neither it nor the next one overflows.
+pub record Index {A : Type 0} (s : Slice A) (i : ℕ) : Type 0 where
+  pub inside : i < s.size
+  pub now : Is (to_int (word i)) i
+  pub next : Is (to_int (word (suc i))) (suc i)
+
+pub index : {A : Type 0} (s : Slice A) {i : ℕ} → N.ltb i s.size ≡ true → Index s i
+index s {i} test =
+    let i<n : i < s.size = grind only test in
+    record { inside = i<n; now = word_is s i (omega i<n); next = word_is s (suc i) (omega i<n) }
+
+-- The variable before the first round, and the counter after the last one
+pub at_start : Is (to_int (word 0)) 0
+unfolding goverify.GV.World.lit
+at_start = lit_is 0 omega
+
+pub at_end : {A : Type 0} (s : Slice A) {i : ℕ}
+    → N.ltb i s.size ≡ false
+    → i ≤ s.size
+    → Is (to_int (word i)) s.size
+at_end s {i} test i≤n =
+    let i=n : i ≡ s.size = grind only (test, i≤n) in rw (← i=n) (word_is s i i≤n)
+
+-- Reading the element of this round is safe in the world `w`.
+pub reads : {A : Type 0} {s : Slice A} {i : ℕ}
+    → Index s i
+    → (w : World) → Readable w s
+    → (Z.◌≤◌ Z.𝟘 (to_int (word i)))
+      × (up (to_int (word i)) < s.size)
+      × (𝟘 <ᵠ w.own (elem s (up (to_int (word i)))))
+reads {i = i} at w can = rw at.now.0 (omega (numbers, at.now), at.inside, can i at.inside)
+
+pub reads_own : {A : Type 0} {s : Slice A} {i : ℕ}
+    → Index s i
+    → (w : World) → Writable w s
+    → (Z.◌≤◌ Z.𝟘 (to_int (word i)))
+      × (up (to_int (word i)) < s.size)
+      × (𝟘 <ᵠ w.own (elem s (up (to_int (word i)))))
+reads_own at w own = reads at w λ j inside. full_pos (own j inside)
+
+-- So is naming the place to write to.
+pub places : {A : Type 0} {s : Slice A} {i : ℕ}
+    → Index s i
+    → (Z.◌≤◌ Z.𝟘 (to_int (word i))) × (up (to_int (word i)) < s.size)
+places {i = i} at = rw at.now.0 (omega (numbers, at.now), at.inside)
+
+pub stores : {A : Type 0} {s : Slice A} {i : ℕ}
+    → Index s i
+    → (w : World) → Writable w s
+    → Full w (elem s (up (to_int (word i))))
+stores {i = i} at w own = rw at.now.0 (own i at.inside)
+
+pub below : {i n : ℕ} → N.ltb i n ≡ true → i < n
+below test = grind only test

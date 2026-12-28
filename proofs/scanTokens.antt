@@ -1,12 +1,13 @@
-from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌
-from goverify.GV.Access use Held, any, both, none, writing
-from goverify.GV.Cmd use Calls, Part, from
+from Prim.Native.Nat use suc, ℕ, ◌<◌
+from goverify.GV.Access use Held, both, writing
+from goverify.GV.Cmd use Calls
 from goverify.GV.Expr use Says
 from goverify.GV.Facts use eq_of_eqb, eqb_refl, full_pos, in_capacity, in_object, or_true
 from goverify.GV.Proof use
     after_call, apart_from, handed_over, held_read, nothing_lent, same_value, unchanged
 from goverify.GV.Solve use Is, at_hold, auto, numbers, ◌&◌
 from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, continues, finishes, loops
 from goverify.GV.Vc use Next
 from goverify.GV.World use
     Bits, Loc, Shares, Slice, Str, Valid, World, at, at_index, cons, elem, eqb, first, hold, len,
@@ -93,15 +94,9 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
           (left now0)
           d now
           (state s toks n t text)
-  again now0 s0 d now s toks n t text zero has r less room = record {
-    ready = record {
-      kept = refl;
-      invariant = is_ready toks has r & zero & (scanner, can_scan toks has 1) & room;
-      bounded = (scanner, can_scan toks has 1) & r.some;
-      owned = λ _ _. has;
-    };
-    decreases = less;
-  }
+  again now0 s0 d now s toks n t text zero has r less room =
+      continues has ((scanner, can_scan toks has 1) & r.some) less
+        (is_ready toks has r & zero & (scanner, can_scan toks has 1) & room)
 
   settled : (b : Bool) → false || (b && not b) ≡ false
   settled b = grind_qf
@@ -189,32 +184,28 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
               let same_left : left w4 ≡ left now =
                 ap (λ v. to_int ((mem_bits {n = 64}).dec v)) (same4 1 ∙ same3 1) in
               record {
-                then = λ eof. record {
-                  owned = λ _ _. has4;
-                  ensures = λ back can.
-                      let token : G.type_lexeme = cons t (cons text (cons place tt)) in
-                      let index : Is (to_int (sub (len toks4) (lit 1))) toks.size =
-                        grind only (auto, one_more, toks4.fits, toks4.small) in
-                      let there : at_index G.mem_lexeme (hold w4 back) toks4 toks.size ≡ token =
-                        at_hold G.mem_lexeme w4 back toks4 toks.size
-                        ∙ sym (at_hold G.mem_lexeme w4 b4 toks4 toks.size)
-                        ∙ said4.ensures.1.0.1 in
-                      let can_last : 𝟘 <ᵠ back (elem toks4 toks.size) = can _ (
-                        rw (in_capacity toks4 toks.size (omega one_more)) (
-                          rw (or_true (ref_region args.sc (elem toks4 toks.size) || false))
-                            (or_true (ref_region args.f (elem toks4 toks.size) || false)))) in
-                      let text_ : first (rest
-                              (at_index G.mem_lexeme (hold w4 back) toks4 toks.size))
-                          ≡ [] =
-                        ap (λ x. first (rest x)) there ∙ last (eq_of_eqb eof) in
-                      let token_ : first (at_index G.mem_lexeme (hold w4 back) toks4 toks.size)
-                          ≡ lit 1 =
-                        ap first there ∙ eq_of_eqb eof in
-                      zero
-                      & grind only (auto, one_more, index, can_last, text_, token_)
-                      & grind only (auto, one_more, index, can_last, text_, token_)
-                      & grind only (auto, one_more, index, can_last, text_, token_);
-                };
+                then = λ eof. finishes has4 λ back can.
+                    let token : G.type_lexeme = cons t (cons text (cons place tt)) in
+                    let index : Is (to_int (sub (len toks4) (lit 1))) toks.size =
+                      grind only (auto, one_more, toks4.fits, toks4.small) in
+                    let there : at_index G.mem_lexeme (hold w4 back) toks4 toks.size ≡ token =
+                      at_hold G.mem_lexeme w4 back toks4 toks.size
+                      ∙ sym (at_hold G.mem_lexeme w4 b4 toks4 toks.size)
+                      ∙ said4.ensures.1.0.1 in
+                    let can_last : 𝟘 <ᵠ back (elem toks4 toks.size) = can _ (
+                      rw (in_capacity toks4 toks.size (omega one_more)) (
+                        rw (or_true (ref_region args.sc (elem toks4 toks.size) || false))
+                          (or_true (ref_region args.f (elem toks4 toks.size) || false)))) in
+                    let text_ : first (rest (at_index G.mem_lexeme (hold w4 back) toks4 toks.size))
+                        ≡ [] =
+                      ap (λ x. first (rest x)) there ∙ last (eq_of_eqb eof) in
+                    let token_ : first (at_index G.mem_lexeme (hold w4 back) toks4 toks.size)
+                        ≡ lit 1 =
+                      ap first there ∙ eq_of_eqb eof in
+                    zero
+                    & grind only (auto, one_more, index, can_last, text_, token_)
+                    & grind only (auto, one_more, index, can_last, text_, token_)
+                    & grind only (auto, one_more, index, can_last, text_, token_);
                 otherwise = λ not_eof.
                     let m = more λ e. different t (lit 1) not_eof e in
                     again now0 s0 _ w4 s toks4 n t text zero has4 ready4 (rw same_left m.0)
@@ -297,14 +288,6 @@ conditions w q args o start meets =
       λ requires.
         let (sc, (_, (ready, (_, inside)))) = requires in
         let left_ = ready.1.1.1 in
-        record {
-          initially = record {
-            kept = refl;
-            invariant = ready & refl & (sc, can sc 1) & grind only (auto, inside);
-            bounded = (sc, can sc 1) & left_;
-            owned = λ _ _. unchanged start;
-          };
-          test = λ _ _ _. tt;
-          body = body w q args o start meets requires;
-          exit = exit w q args o start meets requires;
-        })
+        loops (unchanged start) ((sc, can sc 1) & left_)
+          (ready & refl & (sc, can sc 1) & grind only (auto, inside))
+          (body w q args o start meets requires) (exit w q args o start meets requires))

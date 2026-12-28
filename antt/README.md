@@ -28,12 +28,13 @@ documentation expects it to be consistent but doesn't prove that. No proof needs
 | `src/GV/Expr.antt`, `World.antt`, `Access.antt`, `Cmd.antt` | the model: expressions, words, heap, permissions, commands, `TotalCorrect` |
 | `src/GV/Vc.antt`, `Sound.antt` | verification conditions and the soundness theorem `total`, with loops, calls and termination |
 | `src/GV/Solve.antt` | the solvers, as rulesets for antt's tactics: `words` for `omega`, `heap` and `auto` for `grind` |
+| `src/GV/Steps.antt` | the routine steps of a proof: rounds and ends of loops, elements of a range loop, returns |
 | `src/GV/Facts.antt`, `Proof.antt` | lemmas and vocabulary, such as ownership that moves through a call |
 | `src/GV/Append.antt`, `Maps.antt`, `Recursion.antt` | lemmas about `append`, about maps and about recursive contract definitions |
 | `src/GV/Chain.antt` | ownership and contents of a nil-terminated linked list |
 | `src/GV/Permission.antt` | decidable slice permissions and their soundness proof |
 | `src/GV/Prefix.antt` | the invariant of a loop that copies a slice into a growing buffer |
-| `internal/antt` | the printer |
+| `internal/antt` | the printer, and in `outline.go` the start of a new proof |
 
 Lemmas shared by proofs go to `proofs/Lemmas/NAME.antt` at the module root, used as `goverify.Lemmas.NAME`.
 
@@ -64,8 +65,10 @@ Trusted, beyond what the Lean backend trusts: antt, its native numbers (`"native
 
 A proof should read as an argument. Facts have names and stated types, and the last step puts them together.
 
+- **Start.** `generate --backend antt` writes the [routine steps](#routine-steps) of a new proof and leaves named holes. Fill them in
+  from the top.
 - **Conditions.** `vc` leaves out safety where an expression can't fail, so a plain assignment asks for nothing. A store asks
-  for `owned` and `then`, a branch for `then` and `otherwise`, a return for `owned` and `ensures`.
+  for `owned` and `then`, and a branch for `then` and `otherwise`.
 - **Order.** State facts with `let name : claim = why in` and end with the conclusion.
 - **Solvers.** `omega (words, facts)` proves claims about sizes and indices. `grind only (auto, facts)` also reads the heap.
   List the facts it needs. `omega` prints a counterexample if they don't suffice.
@@ -97,7 +100,7 @@ the whole invariant without saying which part is wrong.
 
 ## The ported proofs
 
-The 40 Lean proofs that took the longest are now antt proofs, ported in two rounds. The table records the original ports, before the permission solver.
+The 40 Lean proofs that took the longest are now antt proofs, ported in two rounds. The table records the original ports, before the permission solver and the routine steps.
 Both time columns are for the proof alone on an idle
 machine, with the libraries checked before, which takes 75 s for Lean and about 2.8 s for antt. The antt times are the median of
 three. After an edit that changes only a comment, antt takes 0.1 s.
@@ -157,6 +160,45 @@ the `go_mem_*` tactics have no direct counterpart. Three approaches are availabl
 1. **Rulesets** for the built-in tactics, such as `auto` in `Solve.antt`. These handle arithmetic and heap facts.
 2. **A decision procedure written in antt**, with a soundness proof. The first one handles slice permissions.
 3. **A tactic plug-in** in Rust. It needs a program of our own that links antt, since the `antt` command loads no plug-ins.
+
+### Routine steps
+
+A new proof is an outline. `generate --backend antt` walks through the program like `vc` and writes the steps that follow from its
+shape: the parts of each loop, the index of a range loop, permissions for slices, and what a store or a call keeps. The rest
+are holes named after what they ask for: `?invariant_start`, `?invariant_next`, `?decreases`, `?ensures`, `?safe`, `?writable`, `?lent`.
+
+This is what it writes for the loop of [`flow.Find`](../examples/flow/flow.go). The proof only has to say why the invariant holds in the
+next round and why the result is right.
+
+```antt
+body now u here test =
+    let at = index args.xs {i = u.loop1_index} test in
+    (reads at now (readable args.xs start.part here.owned), record {
+      then = λ yes. goes_on at.inside here.owned ?invariant_next;
+      otherwise = λ no. finishes here.owned λ back can. ?ensures;
+    })
+```
+
+The steps are lemmas of `Steps.antt`. In the last five, `held` proves what the function still owns.
+
+| Step | Use |
+|---|---|
+| `index xs {i = …} test` | the element of this round: `.inside` is `i < xs.size`, `.now` and `.next` say that `i` and `i + 1` fit a word |
+| `at_start`, `at_end xs test i≤n` | the counter is 0 before the first round and `xs.size` after the last |
+| `reads at now can`, `reads_own`, `places`, `stores` | reading or writing that element is safe |
+| `ranges held inv body exit` | a range loop |
+| `goes_on at.inside held inv` | the next round of a range loop |
+| `loops held bounded inv body exit` | another loop, whose condition can't fail |
+| `continues held bounded decreases inv` | the next round of that loop |
+| `finishes held λ back can. …` | the end of the function, with the shares `back` that it returns |
+
+Nothing trusts an outline. antt checks its steps like any others, and a proof with a hole is `UNPROVED`. The outline is written once, like every
+new proof, so `generate` never changes a proof you have worked on. After ten paths or 400 commands it leaves the remaining program as one hole.
+`append` is always one hole, since the author has to choose [how to treat it](#writing-a-proof).
+
+The 22 saved loop proofs of the main project use these steps. They shrank from 2,323 to 1,829 nonblank lines, `flow.Repeat` from 113 to 62 and
+`types.RenameItems` from 72 to 53. Checking all 22 takes 7.1 s instead of 7.9 s. `TestAnttOutlines` checks the outline of each of the 142
+contracts that the backend translates.
 
 ### Deciding slice permissions
 
@@ -220,7 +262,7 @@ Go implementations and contracts are unchanged.
 
 The next twenty ports cover calls, literals, maps, arrays and nested loops. Together they took 57 s
 in Lean and take 3.8 s in antt, measured like the first table on the same four-core machine. They grew from 146 to
-943 nonblank lines.
+943 nonblank lines, before the routine steps.
 
 | | Lean s | antt s | Lean lines | antt lines |
 |---|---|---|---|---|

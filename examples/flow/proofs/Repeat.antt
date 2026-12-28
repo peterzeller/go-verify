@@ -3,9 +3,10 @@ from goverify.GV.Cmd use Calls
 from goverify.GV.Facts use eq_of_eqb, in_region, opposite
 from goverify.GV.Permission use readable, returned
 from goverify.GV.Proof use can_read, exists, unchanged
-from goverify.GV.Solve use Is, at_hold, at_kept, auto, numbers, word_is, ◌&◌
+from goverify.GV.Solve use at_hold, at_kept, auto, numbers, ◌&◌
 from goverify.GV.Sound use Conditions, Start
-from goverify.GV.World use Bits, Shares, World, at_index, elem, mem_bits, to_int, word
+from goverify.GV.Steps use computed, finishes, goes_on, index, ranges, reads
+from goverify.GV.World use Bits, Shares, World, at_index, elem, mem_bits
 use goverify.Generated.examples_flow_Repeat as G
 from std.Path use refl, sym, ◌∙◌, ◌≡◌
 
@@ -27,92 +28,40 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
   body : G.Loop1_body q w args o args.xs
   body now u here test =
       let i : ℕ = u.loop1_index in
-      let i<n : i < args.xs.size = grind only test in
-      let at_i : Is (to_int (word i)) i = word_is args.xs i (omega i<n) in
-      let mine = readable args.xs start.part here.owned in
-      rw at_i.0 (
-        (grind only (auto, at_i), i<n, mine i i<n) & record {
-          initially = record {
-            kept = refl;
-            invariant = (omega, tt);
-            bounded = grind only auto;
-            owned = λ _ _. here.owned;
-          };
-          test = λ _ _ _. tt;
-          body = λ now' v at test'.
-              let j : ℕ = v.loop2_index in
-              let j<n : j < args.xs.size = grind only test' in
-              let at_j : Is (to_int (word j)) j = word_is args.xs j (omega j<n) in
-              let readable_now = readable args.xs start.part at.owned in
-              rw at_j.0 (
-                (grind only (auto, at_j), j<n, readable_now j j<n) & record {
-                  then = λ stop. record {
-                    ready = record {
-                      kept = refl;
-                      invariant = (i<n, tt);
-                      bounded = grind only (auto, i<n);
-                      owned = λ _ _. at.owned;
-                    };
-                    decreases = grind only (auto, i<n);
-                  };
-                  otherwise = λ before. record {
-                    then = λ other. record {
-                      ready = record {
-                        kept = refl;
-                        invariant = (j<n, tt);
-                        bounded = grind only (auto, j<n);
-                        owned = λ _ _. at.owned;
-                      };
-                      decreases = grind only (auto, j<n);
-                    };
-                    otherwise = λ same. record {
-                      owned = λ _ _. at.owned;
-                      ensures = λ back can.
-                          let ok = returned args.xs can in
-                          let equal : x now' j ≡ x now i = eq_of_eqb (opposite same) in
-                          let still : x now' i ≡ x now i =
-                            kept i i<n now' (λ old. at.frame.heap _ old refl)
-                            ∙ sym (kept i i<n now λ old. here.frame.heap _ old refl) in
-                          rw (at_i.0, at_j.0)
-                            ((λ _. grind only (auto, before, at_i, at_j, i<n))
-                              & (λ _.
-                                  (omega (numbers, at_j), j<n, ok j j<n)
-                                  & (omega (numbers, at_i), i<n, ok i i<n)
-                                  & (at_hold mem_bits now' back args.xs j
-                                      ∙ equal
-                                      ∙ sym still
-                                      ∙ sym (at_hold mem_bits now' back args.xs i)))
-                              & λ e. absurd cc);
-                    };
-                  };
-                });
-          exit = λ now' v at _. record {
-            ready = record {
-              kept = refl;
-              invariant = (i<n, tt);
-              bounded = grind only (auto, i<n);
-              owned = λ _ _. at.owned;
-            };
-            decreases = grind only (auto, i<n);
-          };
-        })
+      let at_i = index args.xs {i = i} test in
+      reads at_i now (readable args.xs start.part here.owned)
+      & ranges here.owned tt
+          (λ now' v at test'.
+            let j : ℕ = v.loop2_index in
+            let at_j = index args.xs {i = j} test' in
+            reads at_j now' (readable args.xs start.part at.owned) & record {
+              then = λ _. goes_on at_i.inside at.owned tt;
+              otherwise = λ before. record {
+                then = λ _. goes_on at_j.inside at.owned tt;
+                otherwise = λ same. finishes at.owned λ back can.
+                    let ok = returned args.xs can in
+                    let still : x now' i ≡ x now i =
+                      kept i at_i.inside now' (λ old. at.frame.heap _ old refl)
+                      ∙ sym (kept i at_i.inside now λ old. here.frame.heap _ old refl) in
+                    let same = rw (at_i.now.0, at_j.now.0) at same in
+                    let equal : x now' j ≡ x now' i = eq_of_eqb (opposite same) ∙ sym still in
+                    rw (at_i.now.0, at_j.now.0)
+                      ((λ _. grind only (auto, before, at_i, at_j))
+                        & (λ _.
+                            (omega (numbers, at_j.now), at_j.inside, ok j at_j.inside)
+                            & (omega (numbers, at_i.now), at_i.inside, ok i at_i.inside)
+                            & (at_hold mem_bits now' back args.xs j
+                                ∙ equal
+                                ∙ sym (at_hold mem_bits now' back args.xs i)))
+                        & λ e. absurd cc);
+              };
+            })
+          λ now' v at _. goes_on at_i.inside at.owned tt
 
   exit : G.Loop1_exit q w args o args.xs
-  exit now u here test = record {
-    owned = λ _ _. here.owned;
-    ensures = λ back can. (λ e. absurd cc) & (λ e. absurd cc) & λ _. refl & refl;
-  }
+  exit now u here test =
+      finishes here.owned λ back can. (λ e. absurd cc) & (λ e. absurd cc) & λ _. refl & refl
 
 pub conditions : Conditions G.program
-conditions w q args o start _ = (tt,
-    λ _. record {
-      initially = record {
-        kept = refl;
-        invariant = (omega, tt);
-        bounded = grind only auto;
-        owned = λ _ _. unchanged start;
-      };
-      test = λ _ _ _. tt;
-      body = body w q args o start;
-      exit = exit w q args o start;
-    })
+conditions w q args o start _ =
+    (tt, λ _. ranges (unchanged start) tt (body w q args o start) (exit w q args o start))

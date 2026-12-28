@@ -104,6 +104,87 @@ func anttFixture(t *testing.T, name string) string {
 	return dir
 }
 
+// unproven has the packages of the main project without their saved proofs.
+func unproven(t *testing.T) string {
+	t.Helper()
+	root := moduleCopy(t)
+	err := filepath.WalkDir("examples", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && (d.Name() == "proofs" || d.Name() == ".goverify") {
+			return filepath.SkipDir
+		}
+		if d.Type().IsRegular() {
+			write(filepath.Join(root, path), contents(t, path))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pattern := range []string{"*.lean", "*.antt"} {
+		saved, err := filepath.Glob(filepath.Join(root, "proofs", pattern))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range saved {
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	return root
+}
+
+// A new proof has the routine steps filled in. antt must accept them for each
+// contract that the backend prints, and must not take the holes for a proof.
+func TestAnttOutlines(t *testing.T) {
+	needsAntt(t)
+	root := unproven(t)
+	projectOutput(t, unsupported, "generate", "--backend", "antt", root+"/...")
+	p := editorProject(root)
+	p.tool = anttTool(anttHome())
+	files, err := filepath.Glob(p.path("Proof", "*"))
+	if err != nil || len(files) < 142 {
+		t.Fatalf("only %d outlines: %v", len(files), err)
+	}
+	flow := filepath.Join(root, "examples", "flow")
+	expect(t, unproved, "?ensures", func() { run([]string{"check", "--backend", "antt", "--func", "Repeat", flow}) })
+	for _, file := range files {
+		t.Run(strings.TrimSuffix(filepath.Base(file), ".antt"), func(t *testing.T) {
+			t.Parallel()
+			if ok, log := p.run(file, "--allow-holes", "--no-advice"); !ok {
+				t.Fatal(log)
+			}
+		})
+	}
+}
+
+// The steps of a few new proofs. This needs no antt.
+func TestAnttOutlineSteps(t *testing.T) {
+	root := unproven(t)
+	outline := func(pkg, name string) string {
+		t.Helper()
+		dir := filepath.Join(root, "examples", pkg)
+		projectOutput(t, verified, "generate", "--backend", "antt", "--func", name, dir)
+		return contents(t, filepath.Join(dir, "proofs", name+".antt"))
+	}
+	containsAll(t, outline("flow", "Repeat"),
+		"body : G.Loop1_body q w args o args.xs\n",
+		"let at = index args.xs {i = u.loop1_index} test in\n",
+		"(reads at now (readable args.xs start.part here.owned)",
+		"goes_on at.inside here2.owned tt",
+		"finishes here2.owned λ back can. ?ensures",
+		"ranges (unchanged start) tt\n")
+	containsAll(t, outline("types", "RenameItems"),
+		"(places at, (reads_own at now (writable ",
+		"then = goes_on at.inside (after_store here.owned) ?invariant_next;")
+	containsAll(t, outline("pointers", "Count"), "continues ", "?decreases", "loops ?owned ?bounded_start ?invariant_start")
+	// Too long to be one readable proof
+	containsAll(t, outline("gobra/issues/000006", "foo"), "?rest")
+}
+
 func TestAnttRejects(t *testing.T) {
 	needsAntt(t)
 	t.Run("projects", rejectProjectProofs)

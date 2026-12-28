@@ -4,6 +4,7 @@ use goverify.GV.Permission as P
 from goverify.GV.Proof use unchanged
 from goverify.GV.Solve use Is, auto, larger_first, larger_second, numbers, word_is, words, ◌&◌
 from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, finishes, goes_on, index, ranges
 from goverify.GV.World use Shares, World, larger, lit, to_int, word
 use goverify.Generated.examples_ranged_Min as G
 use goverify.Lemmas.Minimum as M
@@ -34,71 +35,41 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
   body : 0 < args.xs.size → G.Loop1_body q w args o args.xs
   body some now u here test =
       let i : ℕ = u.loop1_index in
-      let i<n : i < args.xs.size = grind only test in
+      let at = index args.xs {i = i} test in
       let readable = P.readable args.xs start.part here.owned in
-      let at_i : Is (to_int (word i)) i = word_is args.xs i (omega i<n) in
       let old =
-        M.recover now args.xs (larger (lit 1) (word i)) u.m (suc (i - 1)) (max_is i (omega i<n))
-          (omega (some, i<n)) here.invariant.1 in
-      let next : Is (to_int (larger (lit 1) (word (suc i)))) (suc i) = omega (max_is (suc i) i<n) in
-      rw at_i.0 (
-        grind only (auto, at_i, i<n, readable) & record {
-          then = λ less. record {
-            ready = record {
-              kept = refl;
-              invariant =
-                  i<n
-                  & M.say now args.xs (larger (lit 1) (word (suc i))) (suc i) next i<n readable
-                      (M.smaller now args.xs i old omega less);
-              bounded = grind only (auto, i<n);
-              owned = λ _ _. here.owned;
-            };
-            decreases = grind only (auto, i<n);
-          };
-          otherwise = λ more. record {
-            ready = record {
-              kept = refl;
-              invariant =
-                  i<n
-                  & M.say now args.xs (larger (lit 1) (word (suc i))) (suc i) next i<n readable
-                      (M.as_before now args.xs i old omega omega more);
-              bounded = grind only (auto, i<n);
-              owned = λ _ _. here.owned;
-            };
-            decreases = grind only (auto, i<n);
-          };
+        M.recover now args.xs (larger (lit 1) (word i)) u.m (suc (i - 1))
+          (max_is i (omega at.inside)) (omega (some, at.inside)) here.invariant.1 in
+      let next : Is (to_int (larger (lit 1) (word (suc i)))) (suc i) =
+        omega (max_is (suc i) at.inside) in
+      rw at.now.0 (
+        grind only (auto, at.now, at.inside, readable) & record {
+          then = λ less. goes_on at.inside here.owned (
+              M.say now args.xs (larger (lit 1) (word (suc i))) (suc i) next at.inside readable
+                (M.smaller now args.xs i old omega less));
+          otherwise = λ more. goes_on at.inside here.owned (
+              M.say now args.xs (larger (lit 1) (word (suc i))) (suc i) next at.inside readable
+                (M.as_before now args.xs i old omega omega more));
         })
 
   exit : 0 < args.xs.size → G.Loop1_exit q w args o args.xs
-  exit some now u here test = record {
-    owned = λ _ _. here.owned;
-    ensures = λ back lent.
-        let i≤n : u.loop1_index ≤ args.xs.size = here.invariant.0 in
-        let i≥n : args.xs.size ≤ u.loop1_index = grind only test in
-        let last : Is (to_int (larger (lit 1) (word u.loop1_index))) args.xs.size =
-          omega (max_is u.loop1_index i≤n, i≥n, i≤n, some) in
-        let m =
-          M.recover now args.xs (larger (lit 1) (word u.loop1_index)) u.m args.xs.size last omega
-            here.invariant.1 in
-        M.finish now args.xs m back lent;
-  }
+  exit some now u here test = finishes here.owned λ back lent.
+      let i≤n : u.loop1_index ≤ args.xs.size = here.invariant.0 in
+      let i≥n : args.xs.size ≤ u.loop1_index = grind only test in
+      let last : Is (to_int (larger (lit 1) (word u.loop1_index))) args.xs.size =
+        omega (max_is u.loop1_index i≤n, i≥n, i≤n, some) in
+      let m =
+        M.recover now args.xs (larger (lit 1) (word u.loop1_index)) u.m args.xs.size last omega
+          here.invariant.1 in
+      M.finish now args.xs m back lent
 
 pub conditions : Conditions G.program
 conditions w q args o start _ = (tt,
     λ nonempty.
       let readable = P.readable args.xs start.part (unchanged start) in
       let some : 0 < args.xs.size = grind only (numbers, nonempty) in
-      (some, readable 0 some) & record {
-        initially = record {
-          kept = refl;
-          invariant =
-              omega
-              & M.say w args.xs (larger (lit 1) (word 0)) 1 (max_is w q args o start 0 omega) some
-                  readable (M.first w args.xs);
-          bounded = grind only auto;
-          owned = λ _ _. unchanged start;
-        };
-        test = λ _ _ _. tt;
-        body = body w q args o start some;
-        exit = exit w q args o start some;
-      })
+      (some, readable 0 some)
+      & ranges (unchanged start)
+          (M.say w args.xs (larger (lit 1) (word 0)) 1 (max_is w q args o start 0 omega) some
+            readable (M.first w args.xs))
+          (body w q args o start some) (exit w q args o start some))
