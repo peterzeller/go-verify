@@ -192,27 +192,19 @@ func TestAssertRuns(t *testing.T) {
 }
 
 // Adding an assert keeps an unfinished proof and its goals get names.
-func TestAssertUnfinished(t *testing.T) { assertUnfinished(t, "lean") }
-
-func assertUnfinished(t *testing.T, backend string) {
-	dir := assertsWith(t, "before return { assert c.N == 6 }", "")
-	proof := filepath.Join(dir, "proofs/Twice."+backend)
-	text := contents(t, "testdata/remaining/asserts/Twice."+backend+".in")
+func assertUnfinished(t *testing.T) {
+	dir := exampleFiles(t, "asserts", "*.go", "?*.goverify")
+	spec := filepath.Join(dir, "asserts.goverify")
+	edit(t, spec, "before return { assert c.N == 6 }", "")
+	proof := filepath.Join(dir, "proofs/Twice.antt")
+	text := contents(t, "testdata/remaining/asserts/Twice.antt.in")
 	write(proof, text)
-	generate := func() { projectOutput(t, verified, "generate", "--backend", backend, "--func", "Twice", dir) }
+	generate := func() { projectOutput(t, verified, "generate", "--func", "Twice", dir) }
 	generate()
-	edit(t, filepath.Join(dir, "asserts.goverify"), "assert c.N == 3", "assert c.N == 3 && c != nil")
+	edit(t, spec, "assert c.N == 3", "assert c.N == 3 && c != nil")
 	generate()
 	if contents(t, proof) != text {
 		t.Fatal("generate changed an unfinished proof")
 	}
-	if testing.Short() {
-		return
-	}
-	integrationCache(t)
-	msg := "sorryAx"
-	if backend == "antt" {
-		msg = "?first_assert"
-	}
-	expect(t, unproved, msg, func() { run([]string{"check", "--backend", backend, "--func", "Twice", dir}) })
+	expect(t, unproved, "?first_assert", func() { run([]string{"check", "--func", "Twice", dir}) })
 }

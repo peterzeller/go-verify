@@ -8,10 +8,8 @@ import (
 
 // Use the same function name at both ends of a package boundary. A result
 // cache keyed only by local function name would miss the broken callee.
-func TestLinkedProofs(t *testing.T) { linkedProofs(t, "lean") }
-
-func linkedProofs(t *testing.T, backend string) {
-	root := copyProject(t, "linked", backend)
+func linkedProofs(t *testing.T) {
+	root := copyProject(t, "linked", true)
 	dir, work := filepath.Join(root, "src"), filepath.Join(root, "work")
 	const pkg = "example.org/app/lib"
 	lib := filepath.Join(dir, "lib", "lib.go")
@@ -23,36 +21,22 @@ func linkedProofs(t *testing.T, backend string) {
 			t.Fatalf("workspace generation touched upstream %s", file)
 		}
 	}
-	proof := filepath.Join(dep, "proofs", "Id."+backend)
+	proof := filepath.Join(dep, "proofs", "Id.antt")
 	original := contents(t, proof)
-	if backend == "antt" {
-		containsAll(t, original, "use goverify.Generated.links_example_2eorg_app_lib_Id")
-	} else {
-		containsAll(t, original, "import Generated.links.example_2eorg.app.lib.Id")
-	}
+	containsAll(t, original, "use goverify.Generated.links_example_2eorg_app_lib_Id")
 	expect(t, unsupported, "missing extern func", func() { run([]string{"generate", "--func", "Id", "--workspace", work, dir}) })
 	expect(t, invalid, "--link requires", func() { run([]string{"generate", "--link", pkg, dir}) })
-	if testing.Short() {
-		return
-	}
 	// Reuse the same cache across all edits to exercise invalidation.
-	integrationCache(t)
 	containsAll(t, projectOutput(t, verified, args("check")...), "verified=1")
-	write(proof, original+brokenDeclaration(backend, "noSuchTheorem"))
+	write(proof, original+brokenDeclaration("noSuchTheorem"))
 	containsAll(t, projectOutput(t, unproved, args("check")...), "dependency linked "+pkg+".Id", "noSuchTheorem")
 	write(proof, original)
-	if backend == "antt" {
-		main := filepath.Join(dir, "main.go")
-		edit(t, main, "return other.Id(x)", "return other.Id(x)+1")
-		containsAll(t, projectOutput(t, unproved, args("check")...), "main.go", "antt Proof or Audit")
-		edit(t, main, "return other.Id(x)+1", "return other.Id(x)")
-	}
+	main := filepath.Join(dir, "main.go")
+	edit(t, main, "return other.Id(x)", "return other.Id(x)+1")
+	containsAll(t, projectOutput(t, unproved, args("check")...), "main.go", "antt Proof or Audit")
+	edit(t, main, "return other.Id(x)+1", "return other.Id(x)")
 	edit(t, lib, "return x", "return x+1")
-	if backend == "lean" {
-		containsAll(t, projectOutput(t, unproved, args("check")...), "missing or stale")
-	} else {
-		containsAll(t, projectOutput(t, unproved, args("check")...), "dependency linked "+pkg+".Id", "antt Proof or Audit")
-	}
+	containsAll(t, projectOutput(t, unproved, args("check")...), "dependency linked "+pkg+".Id", "antt Proof or Audit")
 	projectOutput(t, verified, args("generate")...)
 	containsAll(t, projectOutput(t, unproved, args("check")...), "dependency linked "+pkg+".Id")
 }

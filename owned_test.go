@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -188,47 +187,34 @@ func TestOwnedContracts(t *testing.T) {
 
 // Generation keeps an unfinished proof about a data structure, and the check
 // reports it.
-func TestOwnedUnfinished(t *testing.T) { ownedUnfinished(t, "lean") }
-
-func ownedUnfinished(t *testing.T, backend string) {
-	root := copyProject(t, "owned", backend)
+func ownedUnfinished(t *testing.T) {
+	root := copyProject(t, "owned", true)
 	spec := filepath.Join(root, "a.goverify")
-	proof := filepath.Join(root, "proofs", "Next."+backend)
+	proof := filepath.Join(root, "proofs", "Next.antt")
 	const weak = "ensures write(list(result))"
 	const strong = weak + " && list(result) == old(list(p))[1:]"
 	edit(t, spec, strong, weak)
 	projectOutput(t, verified, "generate", root)
 	finished := contents(t, proof)
-	text := contents(t, filepath.Join(root, "Next."+backend+".in"))
+	text := contents(t, filepath.Join(root, "Next.antt.in"))
 	write(proof, text)
 	edit(t, spec, weak, strong)
 	projectOutput(t, verified, "generate", root)
 	if contents(t, proof) != text {
 		t.Fatal("generate changed an unfinished proof")
 	}
-	if testing.Short() {
-		return
-	}
-	integrationCache(t)
-	if backend == "antt" {
-		containsAll(t, projectOutput(t, unproved, "check", root), "?tail")
-		write(proof, finished)
-	} else {
-		containsAll(t, projectOutput(t, unproved, "check", root), "sorryAx")
-		must(os.Remove(proof))
-	}
+	containsAll(t, projectOutput(t, unproved, "check", root), "?tail")
+	write(proof, finished)
 	projectOutput(t, verified, "generate", root)
 	containsAll(t, projectOutput(t, verified, "check", root), "verified=1")
-	if backend == "antt" {
-		// Exercise the model directly, including an invalid cyclic heap.
-		p := editorProject(root)
-		p.tool = anttTool(anttHome())
-		cases := p.path("Proof", "ChainCases")
-		write(cases, contents(t, filepath.Join(root, "ChainCases.antt")))
-		p.list()
-		if ok, log := p.run(cases); !ok {
-			t.Fatal(log)
-		}
+	// Exercise the model directly, including an invalid cyclic heap.
+	p := editorProject(root)
+	p.tool = anttTool(anttHome())
+	cases := p.path("Proof", "ChainCases")
+	write(cases, contents(t, filepath.Join(root, "ChainCases.antt")))
+	p.list()
+	if ok, log := p.run(cases); !ok {
+		t.Fatal(log)
 	}
 }
 
@@ -241,7 +227,7 @@ func TestAnttChainShape(t *testing.T) {
 		{"list(n.next)", "list(n.next.next)"},
 		{"seq[int]{n.value} + list(n.next)", "list(n.next) + seq[int]{n.value}"},
 	} {
-		dir := copyProject(t, "owned", "antt")
+		dir := copyProject(t, "owned", true)
 		spec := filepath.Join(dir, "a.goverify")
 		edit(t, spec, " && list(result) == old(list(p))[1:]", "")
 		edit(t, spec, tc.from, tc.to)

@@ -564,35 +564,18 @@ func tail_reverse(ptr *node, rev *node) (res *node) {
 
 ### Shared lemmas
 
-Other facts need induction. A loop from left to right extends `xs[:i]` at the end, while `count` takes a sequence apart at the front. State such facts in Lean, in a file under `proofs/Lemmas/` at the module root. Generation never changes these files. [Recursion.lean](../proofs/Lemmas/Recursion.lean) has the one that `Count` and `CountBoth` need:
+A loop from left to right extends `xs[:i]` at the end, while `count` takes a sequence apart at the front. The [shared recursion lemmas](../proofs/Lemmas/Recursion.antt) connect the two. The function `accepted` counts the elements satisfying a predicate. The proof of `accepted_joined` proceeds by induction on the first list.
 
-```lean
-import Generated.examples.recursion.Definitions_recursion
-
-open GV
-open Generated.examples.recursion.Definitions_recursion
-
-namespace Lemmas
-
-@[go_mem_lemmas]
-theorem count_append (a b : List Word) (p : Word → Expr Bool) :
-    eval («def.count» (a ++ b) p) = eval («def.count» a p) + eval («def.count» b p) := by
-  induction a with
-  | nil => simp [«def.count».nil]
-  | cons x xs ih =>
-    simp only [List.cons_append, «def.count».cons, ih]
-    split <;> omega
-
-end Lemmas
+```antt
+pub accepted_joined : {A : Type 0} (f : A → Bool) (xs ys : List A)
+    → accepted f (joined xs ys) ≡ accepted f xs + accepted f ys
+accepted_joined f [] ys = omega
+accepted_joined f (x ∷ xs) ys = omega (accepted_joined f xs ys)
 ```
 
-Then add `import Lemmas.Recursion` to the saved proof of each function that needs it. The proof itself can stay `go_mem_auto program`.
+[CountBoth](../examples/recursion/proofs/CountBoth.antt) imports this fact with `from goverify.Lemmas.Recursion use accepted_joined`. [Count](../examples/recursion/proofs/Count.antt) uses its one-element consequence `accepted_next`. The lemma `count_is` relates `accepted` to the translated contract definition.
 
-- The definitions of `examples/recursion/recursion.goverify` are in `Generated.examples.recursion.Definitions_recursion`. The definition `count` is called `«def.count»` there. `eval` is its value, and `safe` says that it is defined.
-- For a recursive definition over a sequence or an `integer`, generation adds rules for one step: `«def.count».nil` and `«def.count».cons`, or `.zero` and `.succ`. The same names with `_safe` say when the result is defined. If induction shows that it always is, there is a rule `«def.count».safe` too.
-- The attribute `@[go_mem_lemmas]` lets `go_mem_auto` use a lemma as a rewrite rule from left to right. The tactic uses it in conditions about recursive definitions. Without the attribute, use the lemma by name.
-- Lemma files can import each other. A change to one rechecks the proofs that depend on it. The axiom audit covers lemmas as well, so a proof that uses one with `sorry` isn't verified.
-- `go-verify prove` ignores saved proofs and therefore lemma files. Use `check`.
+Keep shared lemmas under `proofs/Lemmas/` at the module root. Generation preserves these files. Use `go-verify check` to recheck the saved proofs and their imports. A missing import, a cycle or a hole in a shared lemma prevents verification of the proofs that depend on it. The Lean-only `prove` command ignores saved proofs and their imports.
 
 Quantifiers bind names only inside the braces. Parameters may be grouped as in `a, b int`.
 

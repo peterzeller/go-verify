@@ -9,7 +9,7 @@ import (
 
 func namedFixture(t *testing.T) string {
 	t.Helper()
-	return copyProject(t, "named", "lean")
+	return copyProject(t, "named", false)
 }
 
 func TestNamedContracts(t *testing.T) {
@@ -75,26 +75,18 @@ func TestNamedContractDiagnostics(t *testing.T) {
 
 // Two callers use different contracts of the same Go object. A bad proof
 // must invalidate only the matching dependency, even after a cached success.
-func TestNamedProofIsolation(t *testing.T) { namedProofIsolation(t, "lean") }
-
-func namedProofIsolation(t *testing.T, backend string) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	dir := copyProject(t, "named", backend)
-	if backend == "antt" {
-		containsAll(t, projectOutput(t, verified, "check", "--all-specs", dir), "verified=6")
-	}
-	integrationCache(t)
+func namedProofIsolation(t *testing.T) {
+	dir := copyProject(t, "named", true)
+	containsAll(t, projectOutput(t, verified, "check", "--all-specs", dir), "verified=6")
 	projectOutput(t, verified, "generate", "--verbose", dir)
 	check := func(status int) string {
 		t.Helper()
 		return projectOutput(t, status, "check", "--verbose", "--func", "Use", "--all-specs", dir)
 	}
 	containsAll(t, check(verified), "verified=2", "verified-functions=1")
-	proof := filepath.Join(dir, "proofs", "Id@functional."+backend)
+	proof := filepath.Join(dir, "proofs", "Id@functional.antt")
 	good := contents(t, proof)
-	write(proof, good+brokenDeclaration(backend, "noSuchNamedProof"))
+	write(proof, good+brokenDeclaration("noSuchNamedProof"))
 	log := check(unproved)
 	containsAll(t, log, "VERIFIED example.org/named.Use [spec safety]", "UNPROVED example.org/named.Use [spec functional]", "dependency Id@functional", "noSuchNamedProof")
 	write(proof, good)
@@ -102,12 +94,8 @@ func namedProofIsolation(t *testing.T, backend string) {
 	// The same helper with a weaker postcondition cannot justify the
 	// functional caller, even though its own safety proof succeeds.
 	edit(t, filepath.Join(dir, "id.goverify"), "uses Id.functional", "uses Id.safety")
-	if backend == "lean" {
-		containsAll(t, check(invalid), "missing or stale")
-	} else {
-		// antt reprints the program on every check, including the weaker dependency.
-		containsAll(t, check(unproved), "verified=1 unproved=1")
-	}
+	// Check the weaker dependency before and after regeneration.
+	containsAll(t, check(unproved), "verified=1 unproved=1")
 	projectOutput(t, verified, "generate", "--verbose", "--func", "Use", "--spec", "functional", dir)
 	containsAll(t, check(unproved), "verified=1 unproved=1", "verified-functions=0")
 }

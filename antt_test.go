@@ -18,7 +18,7 @@ func needsAntt(t *testing.T) {
 	if os.Getenv("ANTT_CACHE_DIR") == "" {
 		t.Setenv("ANTT_CACHE_DIR", t.TempDir())
 	}
-	integrationCache(t)
+	t.Setenv("GOVERIFY_CACHE", t.TempDir())
 }
 
 // anttAlone checks a saved antt proof, but not the functions that it calls.

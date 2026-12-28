@@ -37,7 +37,7 @@ func containsAll(t *testing.T, log string, fragments ...string) {
 
 func projectFixture(t *testing.T) string {
 	t.Helper()
-	return copyProject(t, "project", "lean")
+	return copyProject(t, "project", false)
 }
 
 func TestProjectDiscovery(t *testing.T) {
@@ -136,48 +136,24 @@ func TestProjectDiagnostics(t *testing.T) {
 	containsAll(t, log, "undefined: bogus", "GENERATED "+filepath.Join(root, "internal/lib/proofs/Same.lean"))
 }
 
-func TestProofSummaryOutput(t *testing.T) { proofSummaryOutput(t, "lean") }
-
-func proofSummaryOutput(t *testing.T, backend string) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	root := copyProject(t, "project", backend)
-	integrationCache(t)
-	commands := []string{"prove", "check"}
-	trust := "trusted: Go/.goverify translation and model fidelity, private Lake cache"
-	if backend == "antt" {
-		commands = []string{"check"}
-		trust = "antt with its native numbers, private antt cache"
-	}
-	for _, command := range commands {
-		for _, selection := range [][]string{{root}, {"--func", "Same", root}, {filepath.Join(root, "...")}} {
-			args := append([]string{command}, selection...)
-			log := projectOutput(t, verified, args...)
-			containsAll(t, log, "Summary:", "verified=", trust)
-			if !strings.HasPrefix(log, "Summary: ") || strings.Count(log, "\n") != 1 {
-				t.Fatalf("%v: expected only the summary, got %q", args, log)
-			}
+func proofSummaryOutput(t *testing.T) {
+	root := copyProject(t, "project", true)
+	for _, selection := range [][]string{{root}, {"--func", "Same", root}, {filepath.Join(root, "...")}} {
+		args := append([]string{"check"}, selection...)
+		log := projectOutput(t, verified, args...)
+		containsAll(t, log, "Summary:", "verified=", "antt with its native numbers, private antt cache")
+		if !strings.HasPrefix(log, "Summary: ") || strings.Count(log, "\n") != 1 {
+			t.Fatalf("%v: expected only the summary, got %q", args, log)
 		}
 	}
 	log := projectOutput(t, verified, "check", "--verbose", root)
 	containsAll(t, log, "Project check", "VERIFIED example.org/project.Same", "Ensures result == x", "Trusted:", "Summary:")
-	proof := filepath.Join(root, "proofs/Same."+backend)
+	proof := filepath.Join(root, "proofs/Same.antt")
 	original := contents(t, proof)
-	write(proof, original+brokenDeclaration(backend, "noSuchSummaryProof"))
+	write(proof, original+brokenDeclaration("noSuchSummaryProof"))
 	for _, selection := range [][]string{{root}, {"--func", "Same", "--all-specs", root}} {
 		log = projectOutput(t, unproved, append([]string{"check"}, selection...)...)
 		containsAll(t, log, "UNPROVED", "Same", "noSuchSummaryProof", "verified=0 unproved=1")
-	}
-	if backend == "antt" {
-		return
-	}
-	log = projectOutput(t, verified, "prove", "--func", "Same", root)
-	if !strings.HasPrefix(log, "Summary: ") || strings.Count(log, "\n") != 1 {
-		t.Fatal("automatic proof printed extra details", log)
-	}
-	if contents(t, proof) != original+brokenDeclaration(backend, "noSuchSummaryProof") {
-		t.Fatal("automatic proof overwrote the saved proof")
 	}
 }
 

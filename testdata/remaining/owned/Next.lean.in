@@ -1,7 +1,0 @@
-import Generated.Next
-open GV
-open GV.Mem
-
-theorem verified : TotalCorrect program := by
-  go_mem_vcs program
-  all_goals sorry

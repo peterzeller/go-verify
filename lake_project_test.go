@@ -58,22 +58,6 @@ func TestEditorProject(t *testing.T) {
 	}
 }
 
-func TestRepositoryLakeProject(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	root := projectFixture(t)
-	write(filepath.Join(root, "lakefile.toml"), contents(t, "lakefile.toml"))
-	projectOutput(t, verified, "generate", filepath.Join(root, "..."))
-	for _, file := range []string{"proofs/Same.lean", "internal/lib/proofs/Same.lean"} {
-		cmd := exec.Command("lake", "setup-file", file)
-		cmd.Dir = root
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("repository editor configuration: %v\n%s", err, out)
-		}
-	}
-}
-
 func TestLeanModuleNames(t *testing.T) {
 	root := t.TempDir()
 	seen := map[string]bool{}

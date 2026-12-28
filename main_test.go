@@ -21,11 +21,16 @@ func contents(t *testing.T, path string) string {
 
 func fixture(t *testing.T, name string) string {
 	t.Helper()
+	return exampleFiles(t, name, "*.go", "?*.goverify", "proofs/*.*")
+}
+
+func exampleFiles(t *testing.T, name string, patterns ...string) string {
+	t.Helper()
 	src := filepath.Join("examples", name)
 	root := t.TempDir()
 	write(filepath.Join(root, "go.mod"), "module test.local/fixtures\n\ngo 1.24.4\n")
 	dst := filepath.Join(root, "examples", name)
-	for _, pattern := range []string{"*.go", "?*.goverify", "proofs/*.*"} {
+	for _, pattern := range patterns {
 		files, err := filepath.Glob(filepath.Join(src, pattern))
 		if err != nil || len(files) == 0 {
 			t.Fatalf("fixture %s: %v", pattern, err)

@@ -15,6 +15,8 @@ lake -d testdata/lake/core --rehash build
 GOVERIFY_TEST_LAKE=1 go test -count=1 -timeout 30m -v -run '^TestHex' .
 ```
 
+For the [eight antt comparison cases](../testdata/hex/differential.json), run `ANTT_HOME=/path/to/rattle/antt go test -count=1 -run '^TestAnttRemaining$/^HexDifferential$' .`. The [reference computation](../testdata/hex/Differential.antt) uses the translated digit functions and models the loops over lists. The test compares return values and the complete destination buffer with the native Go worker.
+
 The test fails on a change to the pinned `hex.go`. Review the translation against [the upstream source](https://github.com/golang/go/blob/go1.24.4/src/encoding/hex/hex.go) before updating the pin.
 
 ### Use the CLI

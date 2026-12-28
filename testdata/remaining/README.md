@@ -3,9 +3,9 @@
 These projects reproduce the ten longest top-level tests in the
 [remaining job for be32b1d](https://github.com/peterzeller/go-verify/actions/runs/52251199493/job/161582644086).
 The times include setup and, for some tests, compiling Lean from scratch.
-They are useful for choosing tests, not for comparing proof assistants.
+They record how the tests were selected.
 
-| CI test | Seconds | Inputs and antt check |
+| Original CI test | Seconds | Inputs and antt check |
 |---|---:|---|
 | TestRecursionProofs | 93.59 | [Four recursive contracts](../../examples/recursion), [shared lemmas](../../proofs/Lemmas/Recursion.antt), missing and cyclic imports, an unfinished lemma and changed specifications |
 | TestNamedProofIsolation | 62.35 | [Named proofs](named), a broken functional proof leaves the safety proof usable |
@@ -35,13 +35,13 @@ go run . check --workspace testdata/remaining/shared/work \
   --link example.org/shared/b testdata/remaining/shared/src
 ```
 
-The original tests continue to exercise Lean. Only Lean runs automatic
-proof search, checks the Lake configuration and executes the translated
-Go bodies for the hex comparison. The antt hex check uses the translated
-`lower` and `digit` contract definitions with a list model of the two loops.
-The native worker uses the pinned standard library source and the actual
-`decodeOK` wrapper. Changing the alphabet to uppercase must fail the comparison.
+These ten cases run in the antt job and need no Lean or Lake installation.
+`RepositoryEditorProject` checks both generated audits and rejects a stale
+proof after an edit. `ProofSummaryOutput` exercises the `check` command.
 
-CI shares a private library cache within a job. Each edited project still
-has its own directory, and antt regenerates the module from the current
-inputs on every check. The original Lean tests also check stale-file errors.
+The hex case compares the Go worker with the translated `lower` and `digit`
+contract definitions and a list model of the two loops. The worker uses
+the pinned standard library source and the actual `decodeOK` wrapper.
+Changing the alphabet to uppercase must fail the comparison. This checks
+the reference model on the eight inputs. It does not execute the translated
+Go bodies in antt.

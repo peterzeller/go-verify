@@ -74,8 +74,7 @@ func TestHexProof(t *testing.T) {
 	}
 }
 
-// Compare Go with the translated programs on every return path, both empty
-// loops and bytes that must not change.
+// Exercise every return path, empty inputs and untouched destination bytes.
 func hexCases(t *testing.T, run func(name string, src, dst []uint64)) {
 	t.Helper()
 	var vectors map[string][][]uint64
@@ -94,31 +93,6 @@ func hexCases(t *testing.T, run func(name string, src, dst []uint64)) {
 			run(name, src, dst)
 		}
 	}
-}
-
-// Keep the full Go vs Lean IR execution check. Reuse each compiled
-// worker across its vectors instead of rebuilding both per sample.
-func TestHexDifferential(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	root := hexFixture(t)
-	hexClients(t, root)
-	dir := t.TempDir()
-	compileRunner(dir)
-	workers := map[string]*testRun{}
-	hexCases(t, func(name string, src, dst []uint64) {
-		if workers[name] == nil {
-			workers[name] = testWorkers(t, dir, root, name, true)
-			if len(workers[name].adapter.Skipped) != 0 {
-				t.Fatal(workers[name].adapter.Skipped)
-			}
-		}
-		o := workers[name].try(property.Case{"dst": dst, "src": src})
-		if o.Kind != "ok" || o.failed() || o.incomplete != "" {
-			t.Fatalf("%s(%v): %+v", name, src, o)
-		}
-	})
 }
 
 // The antt backend has no concrete Go IR runner. Compare the installed

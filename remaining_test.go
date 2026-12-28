@@ -10,8 +10,8 @@ import (
 
 // The checked-in projects can be opened directly. Only edit private copies,
 // and never import a developer's generated modules or local build products.
-// Lean generation tests start without the saved antt proofs.
-func copyProject(t *testing.T, name string, backend string) string {
+// Generation tests can start with just the sources and contracts.
+func copyProject(t *testing.T, name string, includeProofs bool) string {
 	t.Helper()
 	root := t.TempDir()
 	src := os.DirFS(filepath.Join("testdata", "remaining", name))
@@ -20,12 +20,9 @@ func copyProject(t *testing.T, name string, backend string) string {
 			return err
 		}
 		if d.IsDir() {
-			if d.Name() == ".goverify" || d.Name() == ".lake" {
+			if d.Name() == ".goverify" || d.Name() == ".lake" || (!includeProofs && d.Name() == "proofs") {
 				return fs.SkipDir
 			}
-			return nil
-		}
-		if isAntt(path) && backend != "antt" || filepath.Ext(path) == ".lean" && backend != "lean" {
 			return nil
 		}
 		data, err := fs.ReadFile(src, path)
@@ -41,37 +38,23 @@ func copyProject(t *testing.T, name string, backend string) string {
 }
 
 // A bad declaration must invalidate a previously successful check.
-func brokenDeclaration(backend, name string) string {
-	if backend == "antt" {
-		return "\nbroken : Unit\nbroken = " + name + "\n"
-	}
-	return "\n#check " + name + "\n"
-}
-
-// CI can share the immutable Lean core across independent test projects.
-// openLake still isolates all proofs and generated code by checkout path.
-func integrationCache(t *testing.T) {
-	t.Helper()
-	dir := os.Getenv("GOVERIFY_TEST_CACHE")
-	if dir == "" {
-		dir = t.TempDir()
-	}
-	t.Setenv("GOVERIFY_CACHE", dir)
+func brokenDeclaration(name string) string {
+	return "\nbroken : Unit\nbroken = " + name + "\n"
 }
 
 func TestAnttRemaining(t *testing.T) {
 	needsAntt(t)
 	t.Run("RecursionProofs", anttRecursionProofs)
-	t.Run("OwnedUnfinished", func(t *testing.T) { ownedUnfinished(t, "antt") })
-	t.Run("AssertUnfinished", func(t *testing.T) { assertUnfinished(t, "antt") })
-	t.Run("NamedProofIsolation", func(t *testing.T) { namedProofIsolation(t, "antt") })
-	t.Run("LinkedProofs", func(t *testing.T) { linkedProofs(t, "antt") })
-	t.Run("ProofSummaryOutput", func(t *testing.T) { proofSummaryOutput(t, "antt") })
-	t.Run("MissingHelper", func(t *testing.T) { missingHelper(t, "antt") })
-	t.Run("RepositoryLakeProject", func(t *testing.T) {
-		root := copyProject(t, "project", "antt")
+	t.Run("OwnedUnfinished", ownedUnfinished)
+	t.Run("AssertUnfinished", assertUnfinished)
+	t.Run("NamedProofIsolation", namedProofIsolation)
+	t.Run("LinkedProofs", linkedProofs)
+	t.Run("ProofSummaryOutput", proofSummaryOutput)
+	t.Run("MissingHelper", missingHelper)
+	t.Run("RepositoryEditorProject", func(t *testing.T) {
+		root := copyProject(t, "project", true)
 		projectOutput(t, verified, "generate", filepath.Join(root, "..."))
-		// As with Lake setup-file, exercise the editor project, not the private cache.
+		// Run both audits in the generated editor project.
 		p := editorProject(root)
 		p.tool = anttTool(anttHome())
 		for _, name := range []string{"Same", "internal_lib_Same"} {
@@ -86,7 +69,7 @@ func TestAnttRemaining(t *testing.T) {
 		}
 	})
 	t.Run("HexDifferential", anttHexDifferential)
-	t.Run("SharedDefinitions", func(t *testing.T) { sharedDefinitions(t, "antt") })
+	t.Run("SharedDefinitions", sharedDefinitions)
 }
 
 // Sum, Count and CountBoth import Recursion. Triangle is independent.
@@ -136,7 +119,7 @@ func rejectProjectProofs(t *testing.T) {
 		{"named", "", "Use@functional", "id.go", "return Id(x)", "return Id(x) + 1"},
 	} {
 		t.Run(filepath.Join(tc.project, tc.pkg, tc.name), func(t *testing.T) {
-			dir := filepath.Join(copyProject(t, tc.project, "antt"), tc.pkg)
+			dir := filepath.Join(copyProject(t, tc.project, true), tc.pkg)
 			edit(t, filepath.Join(dir, tc.file), tc.from, tc.to)
 			if d := anttAlone(t, dir, tc.name); d.status != unproved || !strings.Contains(d.text, tc.name+".antt:") {
 				t.Fatalf("expected a rejected proof, got %s: %s", statusName(d.status), d.text)

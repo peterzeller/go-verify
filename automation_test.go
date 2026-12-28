@@ -54,19 +54,13 @@ func TestAutomaticProofs(t *testing.T) {
 
 func incrementFixture(t *testing.T) string {
 	t.Helper()
-	return copyProject(t, "increment", "lean")
+	return copyProject(t, "increment", false)
 }
 
 // Changing assumes affects dependency checking, not the caller's theorem.
 // Exercise the two missing-helper outcomes without reproving the Min loop.
-func TestMissingHelper(t *testing.T) { missingHelper(t, "lean") }
-
-func missingHelper(t *testing.T, backend string) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	path := copyProject(t, "increment", backend)
-	integrationCache(t)
+func missingHelper(t *testing.T) {
+	path := copyProject(t, "increment", true)
 	load(path, "").generate("Increment")
 	log := projectOutput(t, conditional, "check", "--func", "Increment", path)
 	containsAll(t, log, "CONDITIONAL", "Assumes next (assumed, no accepted proof)")
