@@ -1,0 +1,38 @@
+from Prim.Native.Nat use ℕ, ◌≤◌
+from goverify.GV.Access use none
+from goverify.GV.Facts use dec_enc, eqb_nat
+from goverify.GV.Permission use output
+from goverify.GV.Proof use own_fresh, region_object, unchanged
+from goverify.GV.Solve use at_hold, word_up, words, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use
+    Word, World, alloc, at_index, capacity, len, lit, mem_bits, new_slice, slice_region, to_int,
+    word, zeros
+use goverify.Generated.examples_allocation_Zeros as G
+from native.Int use up
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+zero : (w : World) (n i : ℕ)
+    → at_index mem_bits (alloc w (zeros mem_bits (lit 0))) (new_slice Word w.next n n) i ≡ lit 0
+unfolding at_index
+zero w n i = rw (eqb_nat w.next) (dec_enc mem_bits (lit 0))
+
+pub conditions : Conditions G.program
+unfolding len capacity
+conditions w q args o start _ = ((tt, λ _. tt),
+    λ (lo, hi).
+      let n = up (to_int args.n) in
+      let small : n ≤ 1024 = omega (words, lo, hi) in
+      let r = new_slice Word w.next n n in
+      let init = zeros mem_bits (lit 0) in
+      let size : r.size ≡ n = omega small in
+      let cap : r.capacity ≡ n = omega small in
+      let same = word_up args.n lo in
+      (lo, omega words, omega small, omega small) & record {
+        owned = λ _ _.
+            own_fresh {k = none} {mine = slice_region r} start.part start.valid (unchanged start)
+              init (region_object r r.size);
+        ensures = λ back can.
+            refl & (ap word size ∙ same) & (ap word cap ∙ same) & output r can & λ i _.
+            at_hold mem_bits (alloc w init) back r i ∙ zero w n i;
+      })

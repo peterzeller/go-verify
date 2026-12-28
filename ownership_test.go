@@ -138,7 +138,7 @@ func TestOwnershipProofs(t *testing.T) {
 	}
 	c := fixtureChecker(t, load(fixture(t, "ownership"), ""))
 	// Reset calls Collect, which antt checks. TestAnttBelowLean checks both.
-	for _, name := range []string{"Push", "Pair", "ReadThenWrite", "Reset"} {
+	for _, name := range []string{"Pair", "ReadThenWrite", "Reset"} {
 		t.Run(name, func(t *testing.T) {
 			_, proof := c.src.paths(name)
 			proves(t, "ownership/"+name, func() { c.prove(c.src.translate(name), proof, []byte(contents(t, proof))) })

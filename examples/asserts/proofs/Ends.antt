@@ -1,0 +1,39 @@
+from Prim.Native.Nat use suc, ℕ, ◌<◌
+from goverify.GV.Permission use readable
+from goverify.GV.Proof use nothing_asked, unchanged
+from goverify.GV.Solve use Is, auto, next_is, word_is, words, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use Slice, Word, add, at_index, lit, mem_bits, to_int, word
+use goverify.Generated.examples_asserts_Ends as G
+use native.Int as Z
+from native.Int use ◌≤◌ as ◌≤ᶻ◌
+from std.Path use ◌≡◌
+
+-- The Go expression i+1 agrees with the next natural index.
+next : (xs : Slice Word) (i : ℕ) → i < xs.size → Is (to_int (add (word i) (lit 1))) (suc i)
+next xs i h = next_is _ i (word_is xs i (omega h)) (omega (h, xs.fits, xs.small))
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = ((tt,
+      λ length.
+        let read = readable args.xs start.part (unchanged start) in
+        λ i h.
+          let inside : i < args.xs.size = grind only (words, length, h) in
+          let next_i = next args.xs i inside in grind only (auto, length, h, read, next_i)),
+    λ (length, sorted).
+      let read = readable args.xs start.part (unchanged start) in
+      let four : args.xs.size ≡ 4 = grind only (words, length) in
+      let x : ℕ → Z.ℤ = λ i. to_int (at_index mem_bits w args.xs i) in
+      let a : x 0 ≤ᶻ x 1 = rw (next args.xs 0 (omega four)).0 at (sorted 0 omega).1.1 in
+      let b : x 1 ≤ᶻ x 2 = rw (next args.xs 1 (omega four)).0 at (sorted 1 omega).1.1 in
+      let c : x 2 ≤ᶻ x 3 = rw (next args.xs 2 (omega four)).0 at (sorted 2 omega).1.1 in
+      let safe = λ (i : ℕ) (h : i < args.xs.size). h & read i h in
+      let p = safe 0 (omega four) in
+      let q1 = safe 1 (omega four) in
+      let r = safe 2 (omega four) in
+      let s = safe 3 (omega four) in
+      (p & q1 & a, nothing_asked, (q1 & r & b, nothing_asked, (r & s & c, nothing_asked,
+        p & s & record {
+          owned = λ _ _. unchanged start;
+          ensures = λ _ _. omega (Z.linear, a, b, c);
+        }))))

@@ -12,9 +12,13 @@ The five parser primitives each have two independently checked specifications. T
 
 ## Proofs checked by antt
 
-[antt](../antt/README.md) instead of Lean checks the 40 saved proofs that were the slowest in Lean: `scanTokens`, `appendToken`, both contracts of `parser.eat`, `parser.pop` and `parser.want`, and 32 examples, listed with their times [in the antt guide](../antt/README.md#the-ported-proofs). Their Lean proofs are gone, so the Lean tactics are no longer tested on them, apart from `ranged.Min`, `flow.FirstPositive` and `allocation.Collect`, which tests still prove with a script of their own. `First`, `Next`, `Swap` and `Count` have a proof for each. [The antt tests](../antt_test.go) check every saved antt proof and that each one fails after a wrong edit. They are skipped without `ANTT_HOME`, and a CI job runs them.
+There are 56 saved [antt](../antt/README.md) proofs. The first 40 ports cover `scanTokens`, `appendToken`, both contracts of `parser.eat`, `parser.pop` and `parser.want`, and 32 examples. The next [12 slice examples](../antt/README.md#slice-examples) exercise the permission solver. Four examples have proofs in both backends (`first.First`, `overflow.Next`, `pointers.Swap` and `pointers.Count`).
 
-Two Lean proofs, `flow.Contains` and `ownership.Reset`, call a function that antt checks, so `check` needs both provers for them. The self-verification job has no antt. It reports `scanTokens`, `pop`, `eat`, `want` and `appendToken` as unproved, and the test logs the last four.
+[The antt tests](../antt_test.go) check every saved proof and reject a wrong edit for each one. They run in a separate CI job and require `ANTT_HOME`. Some Lean integration tests still run the directed closers on ported examples using temporary proofs.
+
+Four Lean callers need both provers for `check`. The caller `flow.Contains` uses `flow.Find`. In `ownership`, `Pair` uses `Push`, `ReadThenWrite` uses `First` and `SetFirst`, and `Reset` uses `Collect`, which calls `Push`.
+
+The self-verification job has no antt. It reports `scanTokens`, `pop`, `eat`, `want` and `appendToken` as unproved, and the test logs the last four.
 
 ## Comparison with Gobra
 

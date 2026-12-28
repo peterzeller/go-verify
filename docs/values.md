@@ -1,14 +1,15 @@
 # Typed data and updates
 
-This part of the [contract language](goverify.md) describes functions over basic types, structs, slices and maps. Try the examples from the repository root with Go and Lean on your PATH.
+This part of the [contract language](goverify.md) describes functions over basic types, structs, slices and maps. To try both proof workflows, put Go and Lean on your PATH and set [`ANTT_HOME`](../antt/README.md).
 
 ```sh
 go build -o go-verify .
 ./go-verify prove --func Replace examples/values
+./go-verify generate --func Replace examples/values
 ./go-verify check --func Replace examples/values
 ```
 
-Each example has a Go implementation, an adjacent contract, and a [proof with the function's name](../examples/values/proofs). The first command after the build tries `go_mem_auto program` for the bounds, permissions and postcondition. The second checks the [saved automatic proof](../examples/values/proofs/Replace.lean). Regenerating preserves this file. The [worked proof](lean-proof-style.md#a-slice-update) shows the same proof by hand.
+Each example has a Go implementation, an adjacent contract, and a [proof with the function's name](../examples/values/proofs). The `prove` command tries Lean's `go_mem_auto` on the bounds, permissions and postcondition. The next two commands generate the antt module and check the [saved proof](../examples/values/proofs/Replace.antt). Regeneration preserves the proof. The [worked Lean proof](lean-proof-style.md#a-slice-update) proves the same contract by hand.
 
 ## Permissions and entry values
 
@@ -330,4 +331,4 @@ Use a non-generic package function or method with named parameters. Match each [
 
 Use Go operator precedence and parentheses. The extra operator `implies` has lower precedence than logical OR. It guards its right operand, as in the `Count` example. Repeated `requires` or `ensures` clauses are short-circuit conjunctions in source order. The proof covers defined preconditions, safe termination when they hold, and defined, true postconditions. Contracts add [a few operations](goverify.md#expressions-and-types) such as `old`, `in` and quantifiers.
 
-Loops, calls and definitions can be combined with these types. [MoveAll](../examples/values/proofs/MoveAll.antt) writes a field through a slice index in a range loop. [FirstPoint](../examples/values/proofs/FirstPoint.lean) returns early and quantifies over predicates on points. [MoveTwice](../examples/values/proofs/MoveTwice.lean) uses two calls to a writing helper. See [loop invariants](goverify.md#loops) and [helper rules](goverify.md#helpers).
+Loops, calls and definitions can be combined with these types. [MoveAll](../examples/values/proofs/MoveAll.antt) writes a field through a slice index in a range loop. [FirstPoint](../examples/values/proofs/FirstPoint.antt) returns early and quantifies over predicates on points. [MoveTwice](../examples/values/proofs/MoveTwice.lean) uses two calls to a writing helper. See [loop invariants](goverify.md#loops) and [helper rules](goverify.md#helpers).

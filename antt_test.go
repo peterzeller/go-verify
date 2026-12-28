@@ -53,7 +53,7 @@ func TestAnttProofs(t *testing.T) {
 			}
 		}
 	}
-	if len(files) < 44 {
+	if len(files) < 56 {
 		t.Fatalf("lost antt proofs: %v", files)
 	}
 	for _, file := range files {
@@ -109,6 +109,18 @@ func TestAnttRejects(t *testing.T) {
 	root := moduleCopy(t)
 	for _, tc := range []struct{ pkg, name, file, from, to string }{
 		{"first", "First", "example.go", "xs[0]", "xs[1]"},
+		{"higher", "First", "example.go", "return xs[0]", "return xs[1]"},
+		{"ownership", "First", "ownership.go", "return xs[0]", "return xs[1]"},
+		{"ownership", "SetFirst", "ownership.go", "xs[0] = x", "xs[0] = x+1"},
+		{"ownership", "Push", "ownership.go", "return append(xs, x)", "return append(xs, x+1)"},
+		{"values", "Head", "example.go", "return xs[0]", "return xs[1]"},
+		{"values", "FirstPoint", "example.go", "range points {\n\t\treturn p", "range points {\n\t\treturn Point{X: p.X}"},
+		{"values", "Replace", "example.go", "xs[i] = value", "xs[i] = previous"},
+		{"flow", "Mark", "flow.go", "0, v, -1", "0, v, 1"},
+		{"asserts", "Ends", "asserts.goverify", "assert xs[1] <= xs[2]", "assert xs[1] < xs[2]"},
+		{"allocation", "Singleton", "buffer.go", "return append(buf, x)", "return append(buf, x+1)"},
+		{"allocation", "Pair", "buffer.go", "buf = append(buf, y)", "buf = append(buf, x)"},
+		{"allocation", "Zeros", "buffer.go", "return make([]int, n)", "return make([]int, n+1)"},
 		{"overflow", "Next", "example.goverify", "result == x + 1", "result == x + 2"},
 		{"pointers", "Swap", "example.go", "*p, *q = *q, *p", "*p, *q = *q, *q"},
 		{"pointers", "Count", "example.go", "*p += 1", "*p += 2"},
@@ -345,15 +357,19 @@ func TestAnttWithLean(t *testing.T) {
 	expect(t, unproved, "dependency smaller", func() { run([]string{"check", "--func", "Min", dir}) })
 }
 
-// Here Lean checks the caller, and antt what it calls.
+// Check all three Lean callers against their antt dependencies, including
+// the chain Reset → Collect → Push. A broken dependency must invalidate
+// its caller even if the caller's own proof is still cached.
 func TestAnttBelowLean(t *testing.T) {
 	needsAntt(t)
 	dir := fixture(t, "ownership")
 	projectOutput(t, verified, "generate", dir)
-	log := projectOutput(t, verified, "check", "--verbose", "--func", "Reset", dir)
-	containsAll(t, log, trust, anttTrust)
+	log := projectOutput(t, verified, "check", "--verbose", dir)
+	containsAll(t, log, "verified=8", trust, anttTrust)
 	edit(t, filepath.Join(dir, "proofs", "Collect.antt"), "conditions w", "conditions v")
 	expect(t, unproved, "dependency Collect", func() { run([]string{"check", "--func", "Reset", dir}) })
+	edit(t, filepath.Join(dir, "proofs", "SetFirst.antt"), "conditions w", "conditions v")
+	expect(t, unproved, "dependency SetFirst", func() { run([]string{"check", "--func", "ReadThenWrite", dir}) })
 }
 
 // The proof file decides. The option counts for a function without one.

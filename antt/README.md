@@ -36,7 +36,7 @@ documentation expects it to be consistent but doesn't prove that. No proof needs
 
 Lemmas shared by proofs go to `proofs/Lemmas/NAME.antt` at the module root, used as `goverify.Lemmas.NAME`.
 
-139 of the 178 contracts in this repository translate, and their modules type-check. 44 have an antt proof. The rest needs
+139 of the 178 contracts in this repository translate, and their modules type-check. 56 have an antt proof. The rest needs
 aliased permissions, general slicing, string concatenation, contents of maps, recursive definitions over pointers, interfaces,
 errors, floats, bit operations or division of small integers.
 
@@ -182,9 +182,26 @@ for the whole buffer backing. The returned grant covers only the visible element
 allocation, preservation across writes and calls, and termination remain separate obligations.
 The solver does not infer a grant from Go code or add support for aliased contracts.
 
+### Slice examples
+
+The next twelve ports cover different ways of using the same slice permissions.
+
+| Examples | What the proof needs |
+|---|---|
+| [`ownership.First`](../examples/ownership/proofs/First.antt), [`values.Head`](../examples/values/proofs/Head.antt), [`higher.First`](../examples/higher/proofs/First.antt) | `lookup` combines the safety of a read with equality after returning shares. It works for different element widths. The higher-order example also transfers a predicate from the slice to the result. |
+| [`values.FirstPoint`](../examples/values/proofs/FirstPoint.antt), [`asserts.Ends`](../examples/asserts/proofs/Ends.antt) | `readable` justifies the reads in an early return from a range loop and in a chain of assertions. |
+| [`ownership.SetFirst`](../examples/ownership/proofs/SetFirst.antt), [`values.Replace`](../examples/values/proofs/Replace.antt), [`flow.Mark`](../examples/flow/proofs/Mark.antt) | `writable` supplies the full share for the store. `returned_write` permits reading the result. `Mark` handles two stores whose indices may coincide. |
+| [`allocation.Zeros`](../examples/allocation/proofs/Zeros.antt), [`allocation.Singleton`](../examples/allocation/proofs/Singleton.antt), [`allocation.Pair`](../examples/allocation/proofs/Pair.antt) | `output` permits reading a returned slice. The proofs cover zero initialization, growth from nil and a reserved slot. |
+| [`ownership.Push`](../examples/ownership/proofs/Push.antt) | `GV.Append.returned_elements` proves the last element and preserved prefix for both this example and [`allocation.Push`](../examples/allocation/proofs/Push.antt). Both contracts transfer the entire backing. |
+
+The twelve saved proofs total 343 nonblank lines in antt and previously took 84 in Lean.
+The shared additions to `GV.Permission` and `GV.Append` cost another 57 lines, and the two
+existing proofs `first.First` and `allocation.Push` shrink by 17 lines together. The original
+Go implementations and contracts are unchanged.
+
 ### Size and edit times of the first five proofs
 
-The baseline is `1062fe9`. Lines count nonblank lines including imports and comments. Each
+This comparison is between `1062fe9` and `909ed4b`, before the twelve additional ports. Lines count nonblank lines including imports and comments. Each
 time is the median of three `antt check --no-advice src/Audit/…` runs in seconds on the
 two-CPU machine described below, restoring a warm cache before each run. Both versions
 received the same local edit. In each loop body, after establishing `i<n`, add
@@ -215,7 +232,28 @@ that the generated project includes every saved antt proof, and restores the sam
 cache before each edit. It measures the median of three runs. Cold start and each Go
 rebuild are single measurements.
 
-### Slice solver
+### With the twelve additional ports
+
+A single run of `python3 antt/incremental.py --runs 1` on the two-CPU setup described below
+checked 56 proofs and their audits. The empty cache took 101.13 s for 6,711 declarations,
+including antt's libraries. These are individual observations. The earlier warm measurements
+use three-run medians.
+
+The last two columns time `go-verify check --func` in seconds. Changes to the embedded
+library also require the Go rebuild shown separately.
+
+| Edit | Report (s) | Modules rechecked | Declarations reused | Go build (s) | `allocation.Collect` | `indexed.Min` |
+|---|---:|---:|---:|---:|---:|---:|
+| No edit | 0.20 | 0 | all | — | 0.34 | 0.40 |
+| Loop body of `allocation.Collect` | 1.58 | 1 | 3 of 4 | — | 1.49 | 0.35 |
+| Proof of `one_more` | 0.42 | 1 | 15 of 16 | 2.4 | 0.42 | 0.33 |
+| Proof of `Permission.allowed` | 0.46 | 1 | 28 of 29 | 1.9 | 0.46 | 0.43 |
+| Implementation of `Permission.allows` | 0.81 | 4 | 54 of 67 | 2.0 | 0.67 | 0.56 |
+| Member of `auto` | 63.37 | 31 | 182 of 245 | 2.0 | 1.93 | 4.54 |
+
+### First version of the slice solver
+
+These measurements are from `909ed4b`, with 44 saved proofs.
 
 The benchmark changes the order of the two induction hypotheses in the proof of `allowed`.
 The implementation edit replaces the Boolean expression for a shared grant in `allows`

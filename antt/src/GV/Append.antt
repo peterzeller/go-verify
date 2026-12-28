@@ -1,16 +1,18 @@
 -- One condition for `append`, whether it writes in place or into a copy.
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
-from goverify.GV.Access use Access, Held, both, none, writing
+from goverify.GV.Access use Access, Held, Permits, both, none, writing
 use goverify.GV.Cmd as C
 from goverify.GV.Cmd use Calls, Cmd, Part
+from goverify.GV.Expr use Says, each, need, that
 from goverify.GV.Facts use dec_enc, eqb_nat, full_pos, in_capacity, same_refl
+use goverify.GV.Permission as P
 from goverify.GV.Proof use handed_over, own_none
-from goverify.GV.Solve use at_other, at_same, own_new, own_older
+from goverify.GV.Solve use at_hold, at_other, at_same, own_new, own_older, ◌&◌
 from goverify.GV.Sound use valid_alloc
 from goverify.GV.Vc use Frame, Post, Scope, vc
 from goverify.GV.World use
-    Full, Loc, Mem, Readable, Shares, Slice, Val, Valid, World, alloc, at_index, copied, elem,
-    grown, longer, new_slice, part_region, same, word_limit, write
+    Full, Loc, Mem, Readable, Shares, Slice, Val, Valid, World, alloc, at_index, copied, elem, get,
+    grown, hold, longer, new_slice, part_region, same, word_limit, write
 use native.Bool as N
 use native.Decide as D
 from std.Bool use Bool, false, true
@@ -244,3 +246,26 @@ pub own_appended :
 own_appended {s = s} {k = k} {r = r} part valid h new =
     handed_over {k = k} {mine = part_region s s.capacity} {yours = part_region r r.capacity} part
       valid h (λ _ _ _. refl) new.frame new.full new.source
+
+-- Read back the last element and the preserved prefix after transferring
+-- both backings. The two Push contracts state these facts in different orders.
+pub returned_elements :
+    {A : Type 0} {m : Mem A} {s : Slice A} {x : A} {q : Shares} {w : World} {r : Slice A}
+    {now : World}
+    → Held (both none (writing (part_region s s.capacity))) q w
+    → Appended m s x w r now
+    → (back : Shares) → Permits (both none (writing (part_region r r.capacity))) back
+    → Says (need (get m (hold now back) r s.size) λ y. that (y ≡ x))
+      × Says (
+          each s.size
+            λ j. need (get m (hold now back) r j) λ y. need (get m w s j) λ z. that (y ≡ z))
+returned_elements {m = m} {s = s} {r = r} {now = now} held new back can =
+    let size = new.size in
+    let read = P.positive (P.union P.empty (P.exclusive (P.backing r))) can in
+    let old = P.full (P.union P.empty (P.exclusive (P.backing s))) held in
+    ((omega size, read _ (in_capacity r s.size (omega size)))
+      & (at_hold m now back r s.size ∙ new.last))
+    & λ j h.
+        (omega (size, h), read _ (in_capacity r j (omega (size, h))))
+        & (h, full_pos (old _ (in_capacity s j h)))
+        & (at_hold m now back r j ∙ new.others j h)

@@ -3,13 +3,16 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
 use goverify.GV.Access as A
 from goverify.GV.Cmd use Part
+from goverify.GV.Expr use Says, need, safe, that
 from goverify.GV.Facts use full_pos, in_region
 use goverify.GV.Share as S
-from goverify.GV.World use Full, Loc, Readable, Shares, Slice, World, elem, part_region
+from goverify.GV.Solve use at_hold
+from goverify.GV.World use
+    Full, Loc, Mem, Readable, Shares, Slice, World, Writable, at_index, elem, get, hold, part_region
 use native.Bool as N
 from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
 from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
-from std.Path use refl, ◌≡◌
+from std.Path use refl, sym, ◌≡◌
 
 -- The length here is the borrowed length, not necessarily the visible
 -- length. Safety of slicing and of an index is a separate VC.
@@ -158,3 +161,38 @@ pub readable : {T : Type 0} (s : Slice T) {q : Shares} {w : World}
     → A.Held (access (borrow s)) q w
     → Readable w s
 readable s part h = returned s (permits part h)
+
+-- Reading a borrowed element is safe and yields the same value after
+-- returning the shares. The caller supplies the index bound.
+pub lookup : {T : Type 0} (m : Mem T) (s : Slice T) {q : Shares} {w : World}
+    → Part q
+    → A.Held (access (borrow s)) q w
+    → (i : ℕ) → i < s.size
+    → safe (get m w s i)
+      × ((back : Shares)
+          → A.Permits (access (borrow s)) back
+          → Says (need (get m (hold w back) s i) λ x. that (at_index m w s i ≡ x)))
+lookup m s {w = w} part h i bound = ((bound, readable s part h i bound),
+    λ back can. ((bound, returned s can i bound), sym (at_hold m w back s i)))
+
+-- A write borrow keeps the slice in the first half of Cmd.needs.
+abbrev pub modify : {T : Type 0} → Slice T → Grant
+modify s = union (exclusive (visible s)) empty
+
+pub writable : {T : Type 0} (s : Slice T) {q : Shares} {w : World}
+    → A.Held (access (modify s)) q w
+    → Writable w s
+writable s h j inside = full (modify s) h _ (rw (in_region s j inside) refl)
+
+pub returned_write : {T : Type 0} (s : Slice T) {m : Shares}
+    → A.Permits (access (modify s)) m
+    → (j : ℕ) → j < s.size
+    → 𝟘 <ᵠ m (elem s j)
+returned_write s can j inside = positive (modify s) can _ (rw (in_region s j inside) refl)
+
+-- A newly returned slice. There is no borrow in the first half of returns.
+pub output : {T : Type 0} (s : Slice T) {m : Shares}
+    → A.Permits (access (union empty (exclusive (visible s)))) m
+    → (j : ℕ) → j < s.size
+    → 𝟘 <ᵠ m (elem s j)
+output s can j inside = positive (union empty (exclusive (visible s))) can _ (in_region s j inside)

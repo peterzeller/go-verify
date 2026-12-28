@@ -80,12 +80,7 @@ func TestAllocationProofs(t *testing.T) {
 	}
 	c := fixtureChecker(t, load(fixture(t, "allocation"), ""))
 	testAliasProofs(t, c)
-	for _, name := range []string{"Zeros", "Pair", "Singleton"} {
-		t.Run(name, func(t *testing.T) {
-			_, proof := c.src.paths(name)
-			proves(t, "allocation/"+name, func() { c.prove(c.src.translate(name), proof, []byte(contents(t, proof))) })
-		})
-	}
+	// TestAnttProofs checks the saved allocation proofs. Keep the Lean variant below.
 	t.Run("grow from nil", func(t *testing.T) {
 		path := fixture(t, "allocation")
 		edit(t, filepath.Join(path, "buffer.go"), "buf := make([]int, 0)", "var buf []int")

@@ -108,7 +108,7 @@ func TestFlowProofs(t *testing.T) {
 	}
 	src := load(fixture(t, "flow"), "")
 	c := fixtureChecker(t, src)
-	for _, fn := range []string{"Contains", "Swap", "Mark", "Repeat"} {
+	for _, fn := range []string{"Contains", "Swap", "Repeat"} {
 		t.Run(fn, func(t *testing.T) {
 			_, proof := src.paths(fn)
 			proves(t, "flow/"+fn, func() { c.prove(src.translate(fn), proof, []byte(contents(t, proof))) })

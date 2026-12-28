@@ -107,14 +107,16 @@ func withoutAntt(t *testing.T, dir, fn string) {
 }
 
 // withScript replaces the saved proof of fn with body and returns a checker.
-// The helpers that fn calls are generated with their saved proofs.
+// Use the directed closers for any helper already ported to antt.
 func withScript(t *testing.T, dir, fn, body string, helpers ...string) *checker {
 	t.Helper()
 	withoutAntt(t, dir, fn)
 	src := load(dir, "")
-	for _, h := range append(helpers, fn) {
+	for _, h := range helpers {
+		leanStepsForAntt(src, h)
 		src.generate(h)
 	}
+	src.generate(fn)
 	_, proof := src.paths(fn)
 	head := strings.SplitN(contents(t, proof), "theorem verified", 2)[0]
 	write(proof, head+"theorem verified : TotalCorrect program := by\n"+body)

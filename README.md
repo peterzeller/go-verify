@@ -101,7 +101,7 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 | [Next](examples/overflow) | Signed wraparound and explicit conversion to mathematical integers |
 | [Move, MoveCopy and NewPoint](examples/values/example.go) | Update a caller's field through a pointer, update just a local copy, and initialize a struct |
 | [MoveAll](examples/values/proofs/MoveAll.antt) | In-place field updates in a slice range loop with a quantified invariant |
-| [FirstPoint](examples/values/proofs/FirstPoint.lean) | An early loop return and a property quantified over structs |
+| [FirstPoint](examples/values/proofs/FirstPoint.antt) | An early loop return and a property quantified over structs |
 | [Cursor.Take](examples/methods/proofs/Cursor.Take.antt) | Call a value method, read a nested slice and update the caller’s position through a pointer receiver |
 | [Table.Current and Bookmark.Current](examples/methods/example.goverify) | Read a nested map and a nullable pointer under distinct method contracts |
 | [MoveTwice](examples/values/proofs/MoveTwice.lean) | Two calls to the same writable helper with the updated state passed between them |

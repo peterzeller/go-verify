@@ -1,0 +1,22 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Permission use returned_write, writable
+from goverify.GV.Proof use after_store, unchanged
+from goverify.GV.Solve use at_hold, at_same, words, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use mem_bits
+use goverify.Generated.examples_ownership_SetFirst as G
+from std.Path use ◌∙◌
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = (tt,
+    λ requires.
+      let h : 0 < args.xs.size = omega (words, requires) in
+      h & record {
+        owned = writable args.xs (unchanged start) 0 h;
+        then = record {
+          owned = λ _ _. after_store (unchanged start);
+          ensures = λ back can.
+              (h, returned_write args.xs can 0 h)
+              & (at_hold mem_bits _ back args.xs 0 ∙ at_same mem_bits w args.xs 0 args.x);
+        };
+      })

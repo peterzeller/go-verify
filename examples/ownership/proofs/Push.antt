@@ -1,0 +1,25 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Access use none
+from goverify.GV.Append use appending, own_appended, returned_elements
+from goverify.GV.Proof use unchanged
+from goverify.GV.Solve use longer_len, numbers, same_capacity, words, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use lit, mem_bits
+use goverify.Generated.examples_ownership_Push as G
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = (tt,
+    λ small.
+      let fits : args.xs.size < 1024 = omega (words, small) in
+      let held = unchanged start in
+      appending mem_bits 16 134217728 (lit 0) args.xs args.x _ start.valid
+        record { fits = λ _. omega fits; small = omega fits; owned = start.writes }
+        λ r now new. record {
+          owned = λ _ _. own_appended {k = none} start.part start.valid held new;
+          ensures = λ back can.
+              let (last, others) = returned_elements held new back can in
+              longer_len args.xs r new.size
+              & last
+              & (λ room. same_capacity args.xs r (new.room (omega (numbers, room))))
+              & others;
+        })
