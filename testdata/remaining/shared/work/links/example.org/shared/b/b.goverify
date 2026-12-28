@@ -1,0 +1,7 @@
+package b
+def lower(c byte) byte {
+    if 'A' <= c && c <= 'Z' { return c + 32 }
+    return c
+}
+def lowered(r, c byte) bool { return r == lower(c) }
+func Lower(c byte) byte { ensures lowered(result, c) }

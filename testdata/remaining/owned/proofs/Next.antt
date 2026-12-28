@@ -1,0 +1,39 @@
+from goverify.GV.Chain use Chain, chain, link, prepend, region, uncons
+from goverify.GV.Facts use full_pos, in_object
+from goverify.GV.Recursion use equals, rest_of
+from goverify.GV.Solve use ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use Full, Loc, Mem, Word, at, mem_bits, ref_region
+use goverify.Generated.Next as G
+from std.Bool use false, true, ◌||◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev ints : Mem Word
+ints = mem_bits
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = (tt,
+    λ live.
+      let p = args.p in
+      let whole = chain ints 0 1 w p in
+      let tail = chain ints 0 1 w (link 1 w.heap p) in
+      let x = ints.dec (w.heap (at p 0)) in
+      let valid : whole.ok ≡ true = start.apart.1 in
+      let split : whole ≡ prepend p x tail = uncons ints 0 1 w p live valid in
+      let ok : tail.ok ≡ true = sym (ap Chain.ok split) ∙ valid in
+      let full : (l : Loc) → region whole l ≡ true → Full w l = start.writes in
+      let slot : region whole (at p 1) ≡ true =
+        rw (split, ok, in_object p 1 live) refl in
+      let kept : (l : Loc) → region tail l ≡ true → Full w l = λ l h.
+        full l (rw (split, ok) (grind only (h, ok))) in
+      (live, full_pos (full _ slot)) & record {
+        owned = λ _ _. record {
+          apart = (tt, ok, λ l. grind_qf);
+          full = kept;
+          part = λ l e. absurd cc;
+        };
+        ensures = λ back can.
+            (ok, λ l h. can l h) &
+            (valid, λ l h. full_pos (full l h)) &
+            rw split (equals (rest_of x tail.values) refl);
+      })

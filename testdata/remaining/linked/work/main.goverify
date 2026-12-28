@@ -1,0 +1,2 @@
+package app
+func Id(x int) int { ensures result == x }

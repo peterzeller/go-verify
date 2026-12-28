@@ -1,0 +1,7 @@
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions
+use goverify.Generated.Id_40safety as G
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = (tt,
+    λ _. record { owned = λ _ _. nothing; ensures = λ _ _. tt })

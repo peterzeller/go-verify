@@ -520,6 +520,16 @@ func (p printer) value(v ir.Value) term {
 			})
 		})
 	case ir.ApplyBuiltin:
+		if x.Op == ir.Convert {
+			width, _, ok := integerWidth(v.Type)
+			if !ok || len(x.Args) != 1 {
+				unsupported("conversion to %s", v.Type)
+			}
+			arg := guard.At(x.Args, 0)
+			return p.bind(p.value(arg), func(a term) term {
+				return pure(app("W.of_int", atom(strconv.Itoa(width)), asInt(a, arg.Type)))
+			})
+		}
 		return p.builtin(x)
 	case ir.Reslice:
 		_, ok := guard.Underlying(x.X.Type).(*types.Slice)
@@ -599,6 +609,9 @@ func (p printer) value(v ir.Value) term {
 			})
 		})
 	case ir.Invoke:
+		if ir.OwnedCall(v) {
+			return p.bind(p.value(guard.At(x.Args, 0)), func(root term) term { return app("L.contents", p.world(), p.chain(x, root)) })
+		}
 		return p.call(x)
 	case ir.Recursion:
 		return p.again(x)
@@ -756,6 +769,10 @@ func (p printer) access(v ir.Value) term {
 	switch x := v.Node.(type) {
 	case ir.Permission:
 		p.referenceFact(x) // rejects what region does not cover
+		if ir.OwnedCall(x.X) {
+			call := guard.As[ir.Invoke](x.X.Node)
+			return app("L.access", atom(strconv.FormatBool(x.Write)), p.chain(call, p.result(guard.At(call.Args, 0))))
+		}
 		mode := "A.reading"
 		if x.Write {
 			mode = "A.writing"

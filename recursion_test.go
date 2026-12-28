@@ -65,24 +65,26 @@ func TestLeanImports(t *testing.T) {
 
 // All functions of a contract file refer to the same definitions, also from
 // another package.
-func TestSharedDefinitions(t *testing.T) {
-	dir, work := t.TempDir(), t.TempDir()
+func TestSharedDefinitions(t *testing.T) { sharedDefinitions(t, "lean") }
+
+func sharedDefinitions(t *testing.T, backend string) {
+	root := copyProject(t, "shared", backend)
+	dir, work := filepath.Join(root, "src"), filepath.Join(root, "work")
 	const pkg = "example.org/shared/b"
-	write(filepath.Join(dir, "go.mod"), "module example.org/shared\n\ngo 1.24.4\n")
-	const lower = `def lower(c byte) byte {
-    if 'A' <= c && c <= 'Z' { return c + 32 }
-    return c
-}
-`
-	body := "(c byte) byte {\n\tif 'A' <= c && c <= 'Z' {\n\t\treturn c + 32\n\t}\n\treturn c\n}\n"
-	write(filepath.Join(dir, "b", "b.go"), "package b\n\nfunc Lower"+body)
-	write(filepath.Join(work, "links", pkg, "b.goverify"), "package b\n"+lower+
-		"def lowered(r, c byte) bool { return r == lower(c) }\nfunc Lower(c byte) byte { ensures lowered(result, c) }\n")
-	write(filepath.Join(dir, "a.go"), "package a\n\nimport \"example.org/shared/b\"\n\nfunc Sum(x, y byte) int { return int(b.Lower(x)) + int(b.Lower(y)) }\nfunc Own"+body)
-	write(filepath.Join(work, "a.goverify"), "package a\n"+lower+
-		"func Sum(x, y byte) int { ensures result == int(lower(x)) + int(lower(y)) }\nfunc Own(c byte) byte { ensures result == lower(c) }\n")
 	args := func(cmd string) []string { return []string{cmd, "--workspace", work, "--link", pkg, dir} }
 	projectOutput(t, verified, args("generate")...)
+	if backend == "antt" {
+		generated := filepath.Join(work, ".goverify", "antt", "src", "Generated")
+		containsAll(t, contents(t, filepath.Join(generated, "Sum.antt")), "use goverify.Generated.Definitions_a ", "use goverify.Generated.links_example_2eorg_shared_b_Definitions_b ")
+		containsAll(t, projectOutput(t, verified, args("check")...), "verified=2")
+		lib := filepath.Join(dir, "b", "b.go")
+		edit(t, lib, "return c + 32", "return c + 31")
+		containsAll(t, projectOutput(t, unproved, args("check")...), "dependency linked "+pkg+".Lower", "verified=1 unproved=1")
+		edit(t, lib, "return c + 31", "return c + 32")
+		edit(t, filepath.Join(work, "a.goverify"), "c + 32", "c + 31")
+		containsAll(t, projectOutput(t, unproved, args("check")...), "unproved=2")
+		return
+	}
 	generated := func(name string) string { return contents(t, filepath.Join(work, ".goverify", name, "Generated.lean")) }
 	own, sum := generated("Own"), generated("Sum")
 	const linked = "Generated.links.example_2eorg.shared.b.Definitions_b"
@@ -94,7 +96,7 @@ func TestSharedDefinitions(t *testing.T) {
 	if testing.Short() {
 		return
 	}
-	t.Setenv("GOVERIFY_CACHE", t.TempDir())
+	integrationCache(t)
 	// The simplifier treats the equal definitions of both files as one. The
 	// contract of Lower reaches its definition only through another.
 	edit(t, filepath.Join(work, "proofs/Sum.lean"), "theorem verified", "example : «def.lower» = "+linked+".«def.lower» := by simp only [go_helpers]"+`
@@ -198,12 +200,10 @@ func TestRecursionProofs(t *testing.T) {
 	write(lemmas, contents(t, "proofs/Lemmas/Recursion.lean"))
 	args := func(cmd string) []string { return []string{cmd, dir} }
 	original := contents(t, lemmas)
-	// antt checks these functions, but the test needs several Lean proofs
-	// that share a lemma file. Triangle doesn't import it.
-	for name, use := range map[string]string{"Count": "import Lemmas.Recursion\n", "CountBoth": "import Lemmas.Recursion\n", "Triangle": ""} {
+	// The Lean-specific diagnostics use saved scripts with explicit imports.
+	for _, name := range []string{"Sum", "Count", "CountBoth", "Triangle"} {
 		withoutAntt(t, dir, name)
-		write(filepath.Join(dir, "proofs", name+".lean"), "import Generated.examples.recursion."+name+"\n"+use+lean.MemOpen+
-			"\n\nset_option maxHeartbeats 1500000\n\ntheorem verified : TotalCorrect program := by\n  go_mem_auto program\n")
+		write(filepath.Join(dir, "proofs", name+".lean"), contents(t, filepath.Join("testdata/remaining/recursion", name+".lean")))
 	}
 	projectOutput(t, verified, args("generate")...)
 	if contents(t, lemmas) != original {
@@ -223,7 +223,7 @@ func TestRecursionProofs(t *testing.T) {
 	if testing.Short() {
 		return
 	}
-	t.Setenv("GOVERIFY_CACHE", t.TempDir())
+	integrationCache(t)
 	missing := filepath.Join(root, "proofs", "Lemmas", "Missing.lean")
 	write(lemmas, "import Lemmas.Missing\n"+original)
 	containsAll(t, projectOutput(t, unproved, args("check")...), "verified=1", "unproved=3", missing+": no such file")

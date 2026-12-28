@@ -9,22 +9,7 @@ import (
 
 func namedFixture(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
-	write(filepath.Join(dir, "go.mod"), "module example.org/named\n\ngo 1.24.4\n")
-	write(filepath.Join(dir, "id.go"), `package named
-func Id(x int) int { return x }
-func Use(x int) int { return Id(x) }
-func Default(x int) int { return Id(x) }
-`)
-	write(filepath.Join(dir, "id.goverify"), `package named
-func Id(x int) int {}
-func Id(x int) int spec safety {}
-func Id(x int) int spec functional { ensures result == x }
-func Use(x int) int spec safety { uses Id.safety }
-func Use(x int) int spec functional { uses Id.functional ensures result == x }
-func Default(x int) int {}
-`)
-	return dir
+	return copyProject(t, "named", "lean")
 }
 
 func TestNamedContracts(t *testing.T) {
@@ -90,21 +75,26 @@ func TestNamedContractDiagnostics(t *testing.T) {
 
 // Two callers use different contracts of the same Go object. A bad proof
 // must invalidate only the matching dependency, even after a cached success.
-func TestNamedProofIsolation(t *testing.T) {
+func TestNamedProofIsolation(t *testing.T) { namedProofIsolation(t, "lean") }
+
+func namedProofIsolation(t *testing.T, backend string) {
 	if testing.Short() {
 		t.Skip("Lean integration")
 	}
-	dir := namedFixture(t)
-	t.Setenv("GOVERIFY_CACHE", t.TempDir())
+	dir := copyProject(t, "named", backend)
+	if backend == "antt" {
+		containsAll(t, projectOutput(t, verified, "check", "--all-specs", dir), "verified=6")
+	}
+	integrationCache(t)
 	projectOutput(t, verified, "generate", "--verbose", dir)
 	check := func(status int) string {
 		t.Helper()
 		return projectOutput(t, status, "check", "--verbose", "--func", "Use", "--all-specs", dir)
 	}
 	containsAll(t, check(verified), "verified=2", "verified-functions=1")
-	proof := filepath.Join(dir, "proofs", "Id@functional.lean")
+	proof := filepath.Join(dir, "proofs", "Id@functional."+backend)
 	good := contents(t, proof)
-	write(proof, good+"\n#check noSuchNamedProof\n")
+	write(proof, good+brokenDeclaration(backend, "noSuchNamedProof"))
 	log := check(unproved)
 	containsAll(t, log, "VERIFIED example.org/named.Use [spec safety]", "UNPROVED example.org/named.Use [spec functional]", "dependency Id@functional", "noSuchNamedProof")
 	write(proof, good)
@@ -112,7 +102,12 @@ func TestNamedProofIsolation(t *testing.T) {
 	// The same helper with a weaker postcondition cannot justify the
 	// functional caller, even though its own safety proof succeeds.
 	edit(t, filepath.Join(dir, "id.goverify"), "uses Id.functional", "uses Id.safety")
-	containsAll(t, check(invalid), "missing or stale")
+	if backend == "lean" {
+		containsAll(t, check(invalid), "missing or stale")
+	} else {
+		// antt reprints the program on every check, including the weaker dependency.
+		containsAll(t, check(unproved), "verified=1 unproved=1")
+	}
 	projectOutput(t, verified, "generate", "--verbose", "--func", "Use", "--spec", "functional", dir)
 	containsAll(t, check(unproved), "verified=1 unproved=1", "verified-functions=0")
 }

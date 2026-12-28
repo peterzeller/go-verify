@@ -1,0 +1,10 @@
+import Generated.examples.asserts.Twice
+open GV
+open GV.Mem
+
+set_option maxHeartbeats 1500000
+
+theorem verified : TotalCorrect program := by
+  go_mem_vcs program
+  case assert1.holds => sorry
+  all_goals go_mem_close

@@ -1,0 +1,2 @@
+package lib
+func Same(x int) int { ensures result == x }

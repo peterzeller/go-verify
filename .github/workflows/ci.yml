@@ -60,6 +60,7 @@ jobs:
         env:
           SUITE: ${{ matrix.suite }}
           GOVERIFY_TEST_LAKE: '1'
+          GOVERIFY_TEST_CACHE: ${{ runner.temp }}/go-verify-test-cache
           # Pull requests reuse unchanged UUID proofs. Pushes to main also
           # check them from scratch, independently of any restored build.
           GOVERIFY_UUID_CLEAN: ${{ github.event_name == 'push' && '1' || '0' }}
@@ -148,6 +149,9 @@ jobs:
       - uses: ./.github/actions/install-lean
 
       - name: Test
+        env:
+          ANTT_CACHE_DIR: ${{ runner.temp }}/antt-cache
+          GOVERIFY_TEST_CACHE: ${{ runner.temp }}/go-verify-test-cache
         run: ANTT_HOME="$HOME/antt" go test -count=1 -timeout 20m -v -run '^TestAntt' .
 
   # Go's export data format can outgrow the pinned golang.org/x/tools. Then

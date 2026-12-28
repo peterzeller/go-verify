@@ -188,17 +188,20 @@ func TestOwnedContracts(t *testing.T) {
 
 // Generation keeps an unfinished proof about a data structure, and the check
 // reports it.
-func TestOwnedUnfinished(t *testing.T) {
-	root := t.TempDir()
-	write(filepath.Join(root, "go.mod"), "module example.org/lists\n\ngo 1.24.4\n")
-	write(filepath.Join(root, "a.go"), "package a\n\n"+nodeCode+"func Next(p *node) *node { return p.next }\n")
+func TestOwnedUnfinished(t *testing.T) { ownedUnfinished(t, "lean") }
+
+func ownedUnfinished(t *testing.T, backend string) {
+	root := copyProject(t, "owned", backend)
 	spec := filepath.Join(root, "a.goverify")
-	write(spec, "package a\n\n"+listDef+"func Next(p *node) *node {\n    requires p != nil && write(list(p))\n    ensures write(list(result))\n}\n")
+	proof := filepath.Join(root, "proofs", "Next."+backend)
+	const weak = "ensures write(list(result))"
+	const strong = weak + " && list(result) == old(list(p))[1:]"
+	edit(t, spec, strong, weak)
 	projectOutput(t, verified, "generate", root)
-	proof := filepath.Join(root, "proofs/Next.lean")
-	text := strings.Replace(contents(t, proof), "go_mem_auto program", "go_mem_vcs program\n  all_goals sorry", 1)
+	finished := contents(t, proof)
+	text := contents(t, filepath.Join(root, "Next."+backend+".in"))
 	write(proof, text)
-	edit(t, spec, "ensures write(list(result))", "ensures write(list(result)) && list(result) == old(list(p))[1:]")
+	edit(t, spec, weak, strong)
 	projectOutput(t, verified, "generate", root)
 	if contents(t, proof) != text {
 		t.Fatal("generate changed an unfinished proof")
@@ -206,9 +209,42 @@ func TestOwnedUnfinished(t *testing.T) {
 	if testing.Short() {
 		return
 	}
-	t.Setenv("GOVERIFY_CACHE", t.TempDir())
-	containsAll(t, projectOutput(t, unproved, "check", root), "sorryAx")
-	must(os.Remove(proof))
+	integrationCache(t)
+	if backend == "antt" {
+		containsAll(t, projectOutput(t, unproved, "check", root), "?tail")
+		write(proof, finished)
+	} else {
+		containsAll(t, projectOutput(t, unproved, "check", root), "sorryAx")
+		must(os.Remove(proof))
+	}
 	projectOutput(t, verified, "generate", root)
 	containsAll(t, projectOutput(t, verified, "check", root), "verified=1")
+	if backend == "antt" {
+		// Exercise the model directly, including an invalid cyclic heap.
+		p := editorProject(root)
+		p.tool = anttTool(anttHome())
+		cases := p.path("Proof", "ChainCases")
+		write(cases, contents(t, filepath.Join(root, "ChainCases.antt")))
+		p.list()
+		if ok, log := p.run(cases); !ok {
+			t.Fatal(log)
+		}
+	}
+}
+
+// The chain model must reject other recursive definitions even when
+// the only use of the definition is in a permission.
+func TestAnttChainShape(t *testing.T) {
+	for _, tc := range []struct{ from, to string }{
+		{"seq[int]{}", "seq[int]{0}"},
+		{"seq[int]{n.value}", "seq[int]{n.value + 1}"},
+		{"list(n.next)", "list(n.next.next)"},
+		{"seq[int]{n.value} + list(n.next)", "list(n.next) + seq[int]{n.value}"},
+	} {
+		dir := copyProject(t, "owned", "antt")
+		spec := filepath.Join(dir, "a.goverify")
+		edit(t, spec, " && list(result) == old(list(p))[1:]", "")
+		edit(t, spec, tc.from, tc.to)
+		expect(t, unsupported, "owning definition", func() { load(dir, "").translate("Next").anttModules() })
+	}
 }

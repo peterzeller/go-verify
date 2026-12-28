@@ -1,0 +1,70 @@
+-- An owning definition with one recursive edge per node. A valid world
+-- gives positive shares only to objects below next. Following the same
+-- link twice would cycle forever, so a chain that we own reaches nil
+-- within next steps and all of its nodes are distinct.
+from Prim.Native.Nat use suc, zero, ℕ
+from goverify.GV.Access use Access
+from goverify.GV.Expr use Expr, guard
+from goverify.GV.World use Loc, Mem, Ref, Val, World, at, mem_ref, ref_region
+from native.Rat use 𝟘, ◌<◌
+from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub record Chain (A : Type 0) : Type 0 where
+  pub ok : Bool
+  pub nodes : Loc → Bool
+  pub values : List A
+
+abbrev pub region : {A : Type 0} → Chain A → Loc → Bool
+region c l = c.ok && c.nodes l
+
+abbrev pub access : {A : Type 0} → Bool → Chain A → Access
+access true c = record { reads = λ _. false; writes = region c; apart = c.ok ≡ true }
+access false c = record { reads = region c; writes = λ _. false; apart = c.ok ≡ true }
+
+abbrev pub contents : {A : Type 0} → World → Chain A → Expr (List A)
+contents w c = guard ((c.ok ≡ true) × ((l : Loc) → region c l ≡ true → 𝟘 < w.own l)) c.values
+
+abbrev pub link : {B : Type 0} → ℕ → (Loc → Val) → Ref B → Ref B
+link i heap p = mem_ref.dec (heap (at p i))
+
+abbrev pub prepend : {A B : Type 0} → Ref B → A → Chain A → Chain A
+prepend p x tail = record {
+  ok = tail.ok;
+  nodes = λ l. ref_region p l || tail.nodes l;
+  values = x ∷ tail.values;
+}
+
+mod _ {A B : Type 0} (m : Mem A) (field next : ℕ) (heap : Loc → Val) where
+  abbrev head : Ref B → A
+  head p = m.dec (heap (at p field))
+
+  abbrev walk : ℕ → Ref B → Bool → Chain A
+  walk _ p true = record { ok = true; nodes = λ _. false; values = [] }
+  walk zero p false = record { ok = false; nodes = λ _. false; values = [] }
+  walk (suc n) p false =
+      let q = link next heap p in prepend p (head p) (walk n q q.nil)
+
+  -- Increasing the bound leaves a completed traversal unchanged.
+  more : (n : ℕ) (p : Ref B) (b : Bool)
+      → (walk n p b).ok ≡ true → walk n p b ≡ walk (suc n) p b
+  more n p true h = refl
+  more zero p false h = absurd cc
+  more (suc n) p false h =
+      let q = link next heap p in ap (prepend p (head p)) (more n q q.nil h)
+
+  step : (n : ℕ) (p : Ref B) → (walk n p false).ok ≡ true
+      → walk n p false ≡ prepend p (head p) (walk n (link next heap p) (link next heap p).nil)
+  step zero p h = absurd cc
+  step (suc n) p h = more (suc n) p false h
+
+abbrev pub chain : {A B : Type 0} → Mem A → ℕ → ℕ → World → Ref B → Chain A
+chain m i j w p = walk m i j w.heap w.next p p.nil
+
+pub uncons : {A B : Type 0} (m : Mem A) (i j : ℕ) (w : World) (p : Ref B)
+    → p.nil ≡ false → (chain m i j w p).ok ≡ true
+    → chain m i j w p ≡ prepend p (m.dec (w.heap (at p i))) (chain m i j w (link j w.heap p))
+uncons m i j w p e h =
+    let at_head = ap (walk m i j w.heap w.next p) e in
+    at_head ∙ step m i j w.heap w.next p (sym (ap Chain.ok at_head) ∙ h)

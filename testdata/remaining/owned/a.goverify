@@ -1,0 +1,11 @@
+package a
+
+def list(n *node) seq[int] {
+    if n == nil { return seq[int]{} }
+    owns n
+    return seq[int]{n.value} + list(n.next)
+}
+func Next(p *node) *node {
+    requires p != nil && write(list(p))
+    ensures write(list(result)) && list(result) == old(list(p))[1:]
+}

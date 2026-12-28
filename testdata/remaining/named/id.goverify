@@ -1,0 +1,7 @@
+package named
+func Id(x int) int {}
+func Id(x int) int spec safety {}
+func Id(x int) int spec functional { ensures result == x }
+func Use(x int) int spec safety { uses Id.safety }
+func Use(x int) int spec functional { uses Id.functional ensures result == x }
+func Default(x int) int {}

@@ -1,0 +1,5 @@
+from goverify.GV.Sound use Conditions
+use goverify.Generated.Next as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt, λ live. ?tail)

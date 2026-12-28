@@ -1,0 +1,15 @@
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Sound use Conditions
+use goverify.Generated.Use_40functional as G
+
+pub conditions : Conditions G.program
+conditions w q args o start meets = (tt,
+    λ _. record {
+      meets = meets;
+      lent = nothing_lent;
+      requires = λ _ _. tt;
+      then = λ r now _ _ said. record {
+        owned = λ _ _. nothing;
+        ensures = λ _ _. said.ensures;
+      };
+    })
