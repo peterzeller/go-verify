@@ -1,0 +1,198 @@
+-- Decide permissions on finite unions of borrowed slice regions. A region
+-- is a prefix of a backing, so two slices of one object can be disjoint.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+use goverify.GV.Access as A
+from goverify.GV.Cmd use Part
+from goverify.GV.Expr use Says, need, safe, that
+from goverify.GV.Facts use full_pos, in_region
+use goverify.GV.Share as S
+from goverify.GV.Solve use at_hold
+from goverify.GV.World use
+    Full, Loc, Mem, Readable, Shares, Slice, World, Writable, at_index, elem, get, hold, part_region
+use native.Bool as N
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
+from std.Path use refl, sym, ◌≡◌
+
+-- The length here is the borrowed length, not necessarily the visible
+-- length. Safety of slicing and of an index is a separate VC.
+pub data Region : Type 1 where
+  span : {T : Type 0} → Slice T → ℕ → Region
+
+abbrev pub visible : {T : Type 0} → Slice T → Region
+visible s = span s s.size
+
+abbrev pub backing : {T : Type 0} → Slice T → Region
+backing s = span s s.capacity
+
+abbrev pub member : Region → Loc → Bool
+member (span s n) = part_region s n
+
+pub data Grant : Type 1 where
+  empty : Grant
+  shared : Region → Grant
+  exclusive : Region → Grant
+  union : Grant → Grant → Grant
+
+abbrev pub access : Grant → A.Access
+access empty = A.none
+access (shared r) = A.reading (member r)
+access (exclusive r) = A.writing (member r)
+access (union a b) = A.both (access a) (access b)
+
+-- One traversal suffices for a read, even when it uses a write grant.
+abbrev allows : Grant → Loc → Bool → Bool
+allows empty l w = false
+allows (shared r) l w = not w && member r l
+allows (exclusive r) l w = member r l
+allows (union a b) l w = allows a l w || allows b l w
+
+-- Half-open intervals. Neither nil nor an empty interval claims a slot.
+abbrev separate : Region → Region → Bool
+separate (span s n) (span t m) =
+    s.nil
+    || t.nil
+    || N.eqb n 0
+    || N.eqb m 0
+    || not (N.eqb s.id t.id)
+    || N.leb (s.offset + n) t.offset
+    || N.leb (t.offset + m) s.offset
+
+-- No write by the first grant may overlap a read or write by the second.
+abbrev outside : Region → Grant → Bool
+outside r empty = true
+outside r (shared s) = separate r s
+outside r (exclusive s) = separate r s
+outside r (union a b) = outside r a && outside r b
+
+abbrev avoids : Grant → Grant → Bool
+avoids empty b = true
+avoids (shared r) b = true
+avoids (exclusive r) b = outside r b
+avoids (union a b) c = avoids a c && avoids b c
+
+pub data Query : Type 1 where
+  contains : Region → Loc → Query
+  read : Grant → Loc → Query
+  write : Grant → Loc → Query
+  apart : Grant → Grant → Query
+
+abbrev pub solve : Query → Bool
+solve (contains r l) = member r l
+solve (read g l) = allows g l false
+solve (write g l) = allows g l true
+solve (apart a b) = avoids a b && avoids b a
+
+-- Interpret every query in terms of the existing Access model. The two
+-- grants of an Apart query keep their internal obligations in Held.apart.
+abbrev pub Means : Query → Type 0
+Means (contains r l) = member r l ≡ true
+Means (read g l) = A.any (access g) l ≡ true
+Means (write g l) = (access g).writes l ≡ true
+Means (apart a b) = A.Apart (access a) (access b)
+
+allowed : (g : Grant) (l : Loc)
+    → (allows g l false ≡ A.any (access g) l) × (allows g l true ≡ (access g).writes l)
+allowed empty l = (refl, refl)
+allowed (shared r) l = grind_qf
+allowed (exclusive r) l = grind_qf
+allowed (union a b) l = grind_qf (allowed a l, allowed b l)
+
+disjoint : (r s : Region) (l : Loc) → separate r s ≡ true → member r l ≡ true → member s l ≡ false
+disjoint (span s n) (span t m) l h e = grind_qf
+
+outside_sound : (r : Region) (g : Grant) (l : Loc)
+    → outside r g ≡ true
+    → member r l ≡ true
+    → A.any (access g) l ≡ false
+outside_sound r empty l h e = refl
+outside_sound r (shared s) l h e = rw (disjoint r s l h e) refl
+outside_sound r (exclusive s) l h e = disjoint r s l h e
+outside_sound r (union a b) l h e = grind_qf (outside_sound r a l, outside_sound r b l)
+
+avoids_sound : (a b : Grant) (l : Loc)
+    → avoids a b ≡ true
+    → (access a).writes l ≡ true
+    → A.any (access b) l ≡ false
+avoids_sound empty b l h e = absurd cc
+avoids_sound (shared r) b l h e = absurd cc
+avoids_sound (exclusive r) b l h e = outside_sound r b l h e
+avoids_sound (union a b) c l h e = grind_qf (avoids_sound a c l, avoids_sound b c l)
+
+pub sound : (q : Query) → solve q ≡ true → Means q
+sound (contains r l) ok = ok
+sound (read g l) ok = rw (allowed g l).0 at ok
+sound (write g l) ok = rw (allowed g l).1 at ok
+sound (apart a b) ok = λ l. grind_qf (avoids_sound a b l, avoids_sound b a l)
+
+-- Connect the computed answers to actual shares. A grant is a description
+-- of the contract, never evidence that the program holds it.
+pub permits : {a : A.Access} {q : Shares} {w : World} → Part q → A.Held a q w → A.Permits a w.own
+permits {a} {q} {w} part h l e = go (a.writes l) refl
+  where
+    go : (b : Bool) → a.writes l ≡ b → 𝟘 <ᵠ w.own l
+    go true v = full_pos (h.full l v)
+    go false v = S.lt_le (part l).0 (h.part l grind_qf)
+
+pub positive : (g : Grant) {m : Shares}
+    → A.Permits (access g) m
+    → (l : Loc) → solve (read g l) ≡ true
+    → 𝟘 <ᵠ m l
+positive g can l ok = can l (sound (read g l) ok)
+
+pub full : (g : Grant) {q : Shares} {w : World}
+    → A.Held (access g) q w
+    → (l : Loc) → solve (write g l) ≡ true
+    → Full w l
+full g h l ok = h.full l (sound (write g l) ok)
+
+-- A sole read borrow, including the empty second half of Cmd.needs.
+abbrev pub borrow : {T : Type 0} → Slice T → Grant
+borrow s = union (shared (visible s)) empty
+
+pub returned : {T : Type 0} (s : Slice T) {m : Shares}
+    → A.Permits (access (borrow s)) m
+    → (j : ℕ) → j < s.size
+    → 𝟘 <ᵠ m (elem s j)
+returned s can j inside = positive (borrow s) can _ (rw (in_region s j inside) refl)
+
+pub readable : {T : Type 0} (s : Slice T) {q : Shares} {w : World}
+    → Part q
+    → A.Held (access (borrow s)) q w
+    → Readable w s
+readable s part h = returned s (permits part h)
+
+-- Reading a borrowed element is safe and yields the same value after
+-- returning the shares. The caller supplies the index bound.
+pub lookup : {T : Type 0} (m : Mem T) (s : Slice T) {q : Shares} {w : World}
+    → Part q
+    → A.Held (access (borrow s)) q w
+    → (i : ℕ) → i < s.size
+    → safe (get m w s i)
+      × ((back : Shares)
+          → A.Permits (access (borrow s)) back
+          → Says (need (get m (hold w back) s i) λ x. that (at_index m w s i ≡ x)))
+lookup m s {w = w} part h i bound = ((bound, readable s part h i bound),
+    λ back can. ((bound, returned s can i bound), sym (at_hold m w back s i)))
+
+-- A write borrow keeps the slice in the first half of Cmd.needs.
+abbrev pub modify : {T : Type 0} → Slice T → Grant
+modify s = union (exclusive (visible s)) empty
+
+pub writable : {T : Type 0} (s : Slice T) {q : Shares} {w : World}
+    → A.Held (access (modify s)) q w
+    → Writable w s
+writable s h j inside = full (modify s) h _ (rw (in_region s j inside) refl)
+
+pub returned_write : {T : Type 0} (s : Slice T) {m : Shares}
+    → A.Permits (access (modify s)) m
+    → (j : ℕ) → j < s.size
+    → 𝟘 <ᵠ m (elem s j)
+returned_write s can j inside = positive (modify s) can _ (rw (in_region s j inside) refl)
+
+-- A newly returned slice. There is no borrow in the first half of returns.
+pub output : {T : Type 0} (s : Slice T) {m : Shares}
+    → A.Permits (access (union empty (exclusive (visible s)))) m
+    → (j : ℕ) → j < s.size
+    → 𝟘 <ᵠ m (elem s j)
+output s can j inside = positive (union empty (exclusive (visible s))) can _ (in_region s j inside)

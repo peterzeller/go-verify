@@ -1,0 +1,29 @@
+from goverify.GV.Access use none
+from goverify.GV.Append use appending, own_appended
+from goverify.GV.Facts use visible_owned
+from goverify.GV.Permission use output
+from goverify.GV.Proof use give_part, own_none, unchanged
+from goverify.GV.Solve use at_hold, len_lit, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use lit, mem_bits, nil_slice, part_region
+use goverify.Generated.examples_allocation_Singleton as G
+from std.Path use refl, ◌∙◌
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = (tt,
+    λ _.
+      appending mem_bits 16 134217728 (lit 0) nil_slice args.x _ start.valid
+        record { fits = λ _. omega; small = omega; owned = λ l e. absurd cc }
+        λ r now new.
+          let has =
+            own_appended {k = none} start.part start.valid
+              (own_none {k = none} (unchanged start) λ l. refl) new in
+          record {
+            owned =
+                λ _ _. give_part {k = none} {all = part_region r r.capacity} has (visible_owned r);
+            ensures = λ back can.
+                new.solid
+                & len_lit new.size
+                & (omega new.size, output r can 0 (omega new.size))
+                & (at_hold mem_bits now back r 0 ∙ new.last);
+          })

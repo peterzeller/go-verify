@@ -1,0 +1,27 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Facts use full_pos
+from goverify.GV.Permission use returned_write, writable
+from goverify.GV.Proof use after_store, unchanged
+from goverify.GV.Solve use at_hold, at_same, words, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use mem_bits, to_int
+use goverify.Generated.examples_values_Replace as G
+from native.Int use up
+from std.Path use refl, ◌∙◌
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = ((tt, λ _. tt),
+    λ (nonneg, bound).
+      let i = up (to_int args.i) in
+      let inside : i < args.xs.size = omega (words, nonneg, bound) in
+      let mine = writable args.xs (unchanged start) i inside in
+      (nonneg, inside, full_pos mine) & (nonneg, inside) & record {
+        owned = mine;
+        then = record {
+          owned = λ _ _. after_store (unchanged start);
+          ensures = λ back can.
+              ((nonneg, inside, full_pos mine) & refl)
+              & (nonneg, inside, returned_write args.xs can i inside)
+              & (at_hold mem_bits _ back args.xs i ∙ at_same mem_bits w args.xs i args.value);
+        };
+      })

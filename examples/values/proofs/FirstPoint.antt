@@ -1,0 +1,42 @@
+-- Every path through the body returns a point from the slice.
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Permission use readable, returned
+from goverify.GV.Proof use unchanged
+from goverify.GV.Solve use at_hold, auto, word_is, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use lit, word
+use goverify.Generated.examples_values_FirstPoint as G
+from std.Path use refl, sym, ◌≡◌
+
+initial : word 0 ≡ lit 0
+unfolding lit
+initial = refl
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = (tt,
+    λ requires.
+      let some : 0 < args.points.size = grind only (auto, requires) in
+      record {
+        initially = record {
+          kept = refl;
+          invariant = omega & initial;
+          bounded = grind only auto;
+          owned = λ _ _. unchanged start;
+        };
+        test = λ _ _ _. tt;
+        body = λ now u here test.
+            let i = u.loop1_index in
+            let inside : i < args.points.size = grind only test in
+            let at_i = word_is args.points i (omega inside) in
+            rw at_i.0 (
+              (grind only (auto, at_i), inside, readable args.points start.part here.owned i inside)
+              & record {
+                owned = λ _ _. here.owned;
+                ensures = λ back can P. ((returned args.points can, λ _ _. tt),
+                    λ all. rw (sym (at_hold G.mem_Point now back args.points i)) (all.1 i inside));
+              });
+        exit = λ now u here test.
+            absurd (
+              grind only
+                (auto, test, some, here.invariant, word_is args.points _ here.invariant.0));
+      })

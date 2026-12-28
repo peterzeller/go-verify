@@ -150,6 +150,7 @@ func TestEndToEnd(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			path := fixture(t, tc.name)
 			s := load(path, "")
+			leanStepsForAntt(s, tc.fn)
 			s.generate(tc.fn)
 			proves(t, tc.name+"/"+tc.fn, ran("check", "--func", tc.fn, path))
 		})

@@ -55,7 +55,7 @@ func exampleProofs(t *testing.T, dir string) {
 }
 
 // Check the worked example against the current translation, without changing
-// the saved automatic proof. Only the Markdown delimiters are interpreted here.
+// the saved antt proof. Only the Markdown delimiters are interpreted here.
 func TestStyleGuideReplace(t *testing.T) {
 	guide := contents(t, "docs/lean-proof-style.md")
 	_, block, found := strings.Cut(guide, "<!-- check: Replace -->\n```lean\n")
@@ -67,6 +67,7 @@ func TestStyleGuideReplace(t *testing.T) {
 		return
 	}
 	dir := fixture(t, "values")
+	withoutAntt(t, dir, "Replace")
 	src := load(dir, "")
 	src.generate("Replace")
 	_, path := src.paths("Replace")

@@ -1,0 +1,82 @@
+-- Object 7, visible at [2,4), with a spare slot at 4.
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+use goverify.GV.Access as A
+use goverify.GV.Permission as P
+from goverify.GV.World use Slice, new_slice, nil_slice, part_region
+from std.Bool use false, true
+from std.Path use refl, ◌≡◌
+
+abbrev xs : Slice Unit
+xs = record (new_slice Unit 7 2 3) { offset = 2; address = λ e. absurd cc }
+
+abbrev before : Slice Unit
+before = new_slice Unit 7 2 2
+
+abbrev middle : Slice Unit
+middle = record (new_slice Unit 7 0 1) { offset = 3; address = λ e. absurd cc }
+
+abbrev reader : P.Grant
+reader = P.shared (P.visible xs)
+
+abbrev writer : P.Grant
+writer = P.exclusive (P.backing xs)
+
+abbrev both : P.Grant
+both = P.union (P.borrow before) writer
+
+first : part_region xs xs.size (7, 2) ≡ true
+first = P.sound (P.contains (P.visible xs) (7, 2)) refl
+
+left : P.solve (P.contains (P.visible xs) (7, 1)) ≡ false
+left = refl
+
+last : P.solve (P.read reader (7, 3)) ≡ true
+last = refl
+
+spare : P.solve (P.read reader (7, 4)) ≡ false
+spare = refl
+
+other : P.solve (P.read both (8, 2)) ≡ false
+other = refl
+
+shared : P.solve (P.write both (7, 1)) ≡ false
+shared = refl
+
+read_write : A.any (P.access both) (7, 3) ≡ true
+read_write = P.sound (P.read both (7, 3)) refl
+
+reserved : (P.access both).writes (7, 4) ≡ true
+reserved = P.sound (P.write both (7, 4)) refl
+
+past : P.solve (P.write both (7, 5)) ≡ false
+past = refl
+
+adjacent : A.Apart (P.access (P.borrow before)) (P.access writer)
+adjacent = P.sound (P.apart (P.borrow before) writer) refl
+
+shared_overlap : P.solve (P.apart reader reader) ≡ true
+shared_overlap = refl
+
+overlap : P.solve (P.apart both reader) ≡ false
+overlap = refl
+
+reverse : P.solve (P.apart reader both) ≡ false
+reverse = refl
+
+empty : P.solve (P.apart both (P.exclusive (P.visible middle))) ≡ true
+empty = refl
+
+conflict : P.solve (P.apart both (P.exclusive (P.backing middle))) ≡ false
+conflict = refl
+
+different : P.solve (P.apart both (P.borrow (new_slice Unit 8 4 4))) ≡ true
+different = refl
+
+nil : P.solve (P.contains (P.span (nil_slice {A = Unit}) 1) (0, 0)) ≡ false
+nil = refl
+
+-- A symbolic boundary suffices even without knowing either object id.
+ordered : (a b : Slice Unit)
+    → a.offset + a.size ≤ b.offset
+    → A.Apart (A.reading (part_region a a.size)) (A.writing (part_region b b.capacity))
+ordered a b h = P.sound (P.apart (P.shared (P.visible a)) (P.exclusive (P.backing b))) grind_qf

@@ -1,0 +1,13 @@
+from goverify.GV.Permission use lookup
+from goverify.GV.Proof use unchanged
+from goverify.GV.Solve use words, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use mem_bits
+use goverify.Generated.examples_ownership_First as G
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = (tt,
+    λ requires.
+      let (safe, post) =
+        lookup mem_bits args.xs start.part (unchanged start) 0 (omega (words, requires)) in
+      safe & record { owned = λ _ _. unchanged start; ensures = post })

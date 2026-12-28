@@ -52,6 +52,17 @@ const stepsProof = "set_option maxHeartbeats 1500000\n\n" +
 
 const openCondition = "stays open:"
 
+// A Lean-only integration test can still exercise the directed closers
+// on a ported example. Install the same script in the temporary fixture.
+// When both proofs exist, these tests select Lean by default.
+func leanStepsForAntt(src *source, name string) {
+	_, path := src.paths(name)
+	if isAntt(path) {
+		a := src.translate(name)
+		write(strings.TrimSuffix(path, ".antt")+".lean", "import Generated."+a.key+"\n"+lean.MemOpen+"\n"+stepsProof)
+	}
+}
+
 // proveSteps proves a with stepsProof. Negative tests use it: a false
 // contract or an invalid program must leave a condition open.
 func (c *checker) proveSteps(a artifact) {

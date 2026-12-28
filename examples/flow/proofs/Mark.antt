@@ -1,0 +1,43 @@
+-- The second store wins if i is zero. Otherwise the first value survives.
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Permission use returned_write, writable
+from goverify.GV.Proof use after_store, unchanged
+from goverify.GV.Solve use at_hold, at_other, at_same, auto, word_up, words, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use World, bits, elem, enc, lit, mem_bits, to_int, write
+use goverify.Generated.examples_flow_Mark as G
+from native.Int use up
+from std.Path use refl, sym, ◌∙◌
+
+pub conditions : Conditions G.program
+unfolding lit
+conditions w q args o start _ = ((tt, λ _. tt),
+    λ (nonneg, bound).
+      let xs = args.xs in
+      let i = up (to_int args.i) in
+      let inside : i < xs.size = omega (words, nonneg, bound) in
+      let some : 0 < xs.size = omega inside in
+      let mine = writable xs (unchanged start) in
+      let minus = bits 64 18446744073709551615 in
+      let first : World = write w (elem xs i) (enc mem_bits args.v) in
+      let last : World = write first (elem xs 0) (enc mem_bits minus) in
+      let zero = at_same mem_bits first xs 0 minus in
+      (nonneg, inside) & record {
+        owned = mine i inside;
+        then = some & record {
+          owned = mine 0 some;
+          then = grind only (auto, some, mine) & record {
+            owned = λ _ _. after_store (after_store (unchanged start));
+            ensures = λ back can.
+                let ok = returned_write xs can in
+                ((some, ok 0 some) & (at_hold mem_bits last back xs 0 ∙ zero))
+                & grind only (auto, zero)
+                & λ neq.
+                    (nonneg, inside, ok i inside)
+                    & (at_hold mem_bits last back xs i
+                        ∙ at_other mem_bits first xs 0 i _
+                            (λ e. neq (sym (word_up args.i nonneg) ∙ rw e refl))
+                        ∙ at_same mem_bits w xs i args.v);
+          };
+        };
+      })

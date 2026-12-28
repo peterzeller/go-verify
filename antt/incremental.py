@@ -22,6 +22,7 @@ import time
 
 LOOP = "examples/allocation/proofs/Collect.antt"
 PREFIX = "antt/src/GV/Prefix.antt"
+PERMISSION = "antt/src/GV/Permission.antt"
 SOLVE = "antt/src/GV/Solve.antt"
 
 # name, file, its place in the antt project, old text, new text
@@ -32,6 +33,11 @@ EDITS = [
      "      let again : i < args.xs.size = i<n in\n      let readable : Readable now args.xs ="),
     ("proof of the shared lemma `one_more`", PREFIX, "GV/Prefix.antt",
      "size = size ∙ ap suc old.size;", "size = omega (size, old.size);"),
+    ("proof of `Permission.allowed`", PERMISSION, "GV/Permission.antt",
+     "grind_qf (allowed a l, allowed b l)", "grind_qf (allowed b l, allowed a l)"),
+    ("implementation of `Permission.allows`", PERMISSION, "GV/Permission.antt",
+     "allows (shared r) l w = not w && member r l",
+     "allows (shared r) l false = member r l\nallows (shared r) l true = false"),
     ("member of the ruleset `auto`", SOLVE, "GV/Solve.antt",
      "pub ruleset auto = (words, heap,", "pub ruleset auto = (heap, words,"),
 ]
@@ -77,8 +83,20 @@ def measure(repo, antt, tmp, runs):
     tool = tmp / "go-verify"
     build = ["go", "build", "-buildvcs=false", "-o", tool, "."]
     run(build, root, env)
-    for d in sorted({p.parent.parent for p in root.glob("**/proofs/*.antt") if "testdata" not in p.parts}):
+    proofs = {p for p in root.glob("**/proofs/*.antt") if "testdata" not in p.parts}
+    for d in sorted({p.parent.parent for p in proofs}):
         run([tool, "generate", "--all-specs", d], root, env)
+    # With proofs for both backends, generate defaults to Lean. Request
+    # antt for those functions only, so no new proof templates are made.
+    for p in sorted(proofs):
+        if p.with_suffix(".lean").exists():
+            name, _, spec = p.stem.partition("@")
+            opts = ["--spec", spec] if spec else []
+            run([tool, "generate", "--backend", "antt", "--func", name, *opts, p.parent.parent], root, env)
+    generated = list((root / ".goverify/antt/src/Proof").glob("*.antt"))
+    if sorted(p.read_bytes() for p in generated) != sorted(p.read_bytes() for p in proofs):
+        sys.exit(f"Generated project differs from saved proofs ({len(generated)} generated, {len(proofs)} saved)")
+    print(f"Checking {len(proofs)} saved proofs.")
 
     # One project with a header that names every part of it
     shutil.copytree(root / ".goverify/antt", project, symlinks=False,

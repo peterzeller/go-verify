@@ -1,0 +1,19 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Permission use lookup, returned
+from goverify.GV.Proof use unchanged
+from goverify.GV.Solve use words, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use mem_bits
+use goverify.Generated.examples_higher_First as G
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = (tt,
+    λ requires.
+      let h : 0 < args.xs.size = omega (words, requires) in
+      let (safe, post) = lookup mem_bits args.xs start.part (unchanged start) 0 h in
+      safe & record {
+        owned = λ _ _. unchanged start;
+        ensures = λ back lent.
+            let result = post back lent in
+            result & λ P. ((returned args.xs lent, λ _ _. tt), λ all. rw result.1 (all.1 0 h));
+      })

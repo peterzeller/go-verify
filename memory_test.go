@@ -10,8 +10,8 @@ import (
 )
 
 // Print examples that cover reads, writes, pointers, methods, maps and
-// allocation into GV.Mem modules. Prove each example with its saved proof,
-// and each program written here with the named conditions and closers.
+// allocation into GV.Mem modules. Use the saved Lean proof when available
+// and the directed closers for ported examples and programs written here.
 func TestMemoryPrograms(t *testing.T) {
 	if testing.Short() {
 		t.Skip("requires Lean")
@@ -83,6 +83,7 @@ func TestMemoryPrograms(t *testing.T) {
 	} {
 		t.Run(tc.name+"/"+tc.fn, func(t *testing.T) {
 			src := fixture(t, tc.name)
+			leanStepsForAntt(load(src, ""), tc.fn)
 			if batch != nil {
 				c := checker{src: load(src, ""), lake: batch.lake}
 				a := c.src.translate(tc.fn)

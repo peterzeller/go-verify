@@ -1,34 +1,23 @@
 from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
 from goverify.GV.Access use reading
 from goverify.GV.Cmd use Calls
-from goverify.GV.Expr use Says
-from goverify.GV.Facts use in_region, or_true, visible_owned
+from goverify.GV.Facts use visible_owned
 from goverify.GV.Prefix use
-    Copied, Owns, buffer_read, copied_hold, is_copied, nothing_copied, one_more, say_copied,
-    source_kept, source_read
+    Copied, Owns, finish, is_copied, nothing_copied, one_more, prefix, source_kept, source_read
 from goverify.GV.Proof use give_part, handed_over, lend_all, own_none, unchanged
-from goverify.GV.Solve use Is, at_hold, auto, len_word, one_longer, word_is, words, ◌&◌
+from goverify.GV.Solve use Is, at_hold, auto, one_longer, word_is, words, ◌&◌
 from goverify.GV.Sound use Conditions, Start
 from goverify.GV.World use
     Bits, Readable, Shares, Slice, World, at_index, first, mem_bits, nil_slice, part_region,
     slice_region, to_int, word
 use goverify.Generated.examples_ownership_Collect as G
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
 
 abbrev Ints : Type 0
 Ints = Slice (Bits 64)
 
 mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
     (meets : G.deps w args o) (small : args.xs.size ≤ 1024) where
-  invariant : {now : World} (s : G.Vars) (buf : Ints)
-      → s.loop1_index ≤ args.xs.size
-      → Owns q now args.xs buf
-      → Copied mem_bits now args.xs buf s.loop1_index
-      → Says (G.loop1_invariant w args args.xs now record s { xs = args.xs; b = (buf, tt) })
-  invariant s buf i≤n has c =
-      say_copied refl c.size i≤n (buffer_read {src = args.xs} {buf = buf} has)
-        (source_read {src = args.xs} {buf = buf} start has) c
-
   body : G.Loop1_body q w args o args.xs
   body now u here test =
       let i : ℕ = u.loop1_index in
@@ -38,7 +27,7 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
       let old : Copied mem_bits now args.xs buf i =
         is_copied (omega (i<n, small)) here.invariant.1 in
       let readable : Readable now args.xs =
-        source_read {src = args.xs} {buf = buf} start here.owned in
+        source_read {src = args.xs} {buf = buf} start.part here.owned in
       grind only (auto, at_i, i<n, readable) & record {
         meets = meets;
         lent = lend_all {k = reading (slice_region args.xs)} {q = q} here.owned;
@@ -67,11 +56,7 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
             record {
               ready = record {
                 kept = refl;
-                invariant =
-                    i<n
-                    & invariant
-                        record u { loop1_index = suc i; x = at_index mem_bits now args.xs i } r i<n
-                        has new;
+                invariant = i<n & prefix mem_bits args.xs r start.part i<n has new;
                 bounded = grind only (auto, i<n);
                 owned = λ _ _. has;
               };
@@ -90,10 +75,7 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
         owned = λ _ _.
             give_part {k = reading (slice_region args.xs)} {all = part_region buf buf.capacity}
               here.owned (visible_owned buf);
-        ensures = λ back can.
-            say_copied (len_word args.xs ∙ ap word (sym all)) (sym all) i≤n
-              (λ j j<n. can _ (rw (in_region buf j j<n) (or_true _)))
-              (λ j j<n. can _ (rw (in_region args.xs j j<n) refl)) (copied_hold back done);
+        ensures = finish mem_bits args.xs buf all done;
       }
 
 pub conditions : Conditions G.program
@@ -105,7 +87,7 @@ conditions w q args o start meets = (tt,
           kept = refl;
           invariant =
               omega
-              & invariant w q args o start meets small (G.vars args) nil_slice omega
+              & prefix mem_bits args.xs nil_slice start.part omega
                   (own_none {k = reading (slice_region args.xs)} (unchanged start) λ l. refl)
                   (nothing_copied refl);
           bounded = grind only auto;

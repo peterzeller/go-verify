@@ -56,7 +56,7 @@ example {l : Ledger} {p q r : Shares} (h : Join l p q r)
 
 ### A slice update
 
-[`Replace`](../examples/values/example.go) returns the old element and writes a new one. Its [saved proof](../examples/values/proofs/Replace.lean) is automatic. This alternative shows the same proof by hand. The test suite checks it against the real [contract](../examples/values/example.goverify).
+[`Replace`](../examples/values/example.go) returns the old element and writes a new one. Its [saved proof](../examples/values/proofs/Replace.antt) uses antt. Here is a manual Lean proof of the same specification. The test suite checks it against the real [contract](../examples/values/example.goverify).
 
 <!-- check: Replace -->
 ```lean

@@ -1,18 +1,18 @@
 -- A buffer that holds a copy of the first elements of a slice, as a loop
 -- builds it. How the loop gets its next buffer doesn't matter here.
 from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
-from goverify.GV.Access use Held, both, reading, writing
-from goverify.GV.Cmd use Contract, Part
+from goverify.GV.Access use Held, Permits
+from goverify.GV.Cmd use Part
 from goverify.GV.Expr use Fact, Says, also, each, need, that
 from goverify.GV.Facts use full_pos, in_capacity, in_region, or_true
-from goverify.GV.Proof use held_read, still_there
+use goverify.GV.Permission as P
+from goverify.GV.Proof use still_there
 from goverify.GV.Solve use at_hold, at_kept, below_next, len_word, size_is, ◌&◌
-from goverify.GV.Sound use Start
 from goverify.GV.Vc use Frame
 from goverify.GV.World use
     Full, Loc, Mem, Readable, Shares, Slice, Valid, Word, World, at_index, get, hold, len,
     part_region, slice_region, word, word_limit
-from std.Bool use Bool, false, true
+from std.Bool use Bool, true
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 -- `buf` holds the first `n` elements of `src`.
@@ -55,22 +55,24 @@ copied_hold {m = m} {now = now} {src = src} {buf = buf} q c = record {
 }
 
 -- The function may read `src` and owns the whole backing of `buf`.
-abbrev pub Owns : {A : Type 0} → Shares → World → Slice A → Slice A → Type 0
-Owns q now src buf =
-    Held (both (reading (slice_region src)) (writing (part_region buf buf.capacity))) q now
+abbrev copy_grant : {A : Type 0} → Slice A → Slice A → P.Grant
+copy_grant src buf = P.union (P.shared (P.visible src)) (P.exclusive (P.backing buf))
 
-pub source_read :
-    {A B C : Type 0} {c : Contract B C} {q : Shares} {w now : World} {b : B} {src buf : Slice A}
-    → Start c q w b
+abbrev pub Owns : {A : Type 0} → Shares → World → Slice A → Slice A → Type 0
+Owns q now src buf = Held (P.access (copy_grant src buf)) q now
+
+pub source_read : {A : Type 0} {q : Shares} {now : World} {src buf : Slice A}
+    → Part q
     → Owns q now src buf
     → Readable now src
-source_read {src = src} start has j j<n = held_read start has _ (rw (in_region src j j<n) refl)
+source_read {src = src} {buf = buf} part has j j<n =
+    P.positive (copy_grant src buf) (P.permits part has) _ (rw (in_region src j j<n) refl)
 
 pub backing_owned : {A : Type 0} {q : Shares} {now : World} {src buf : Slice A}
     → Owns q now src buf
     → (l : Loc) → part_region buf buf.capacity l ≡ true
     → Full now l
-backing_owned has l e = has.full l (rw e (or_true false))
+backing_owned {src = src} {buf = buf} has = P.full (copy_grant src buf) has
 
 pub buffer_read : {A : Type 0} {q : Shares} {now : World} {src buf : Slice A}
     → Owns q now src buf
@@ -121,3 +123,29 @@ pub is_copied : {A : Type 0} {m : Mem A} {now : World} {src buf : Slice A} {n : 
 is_copied small (length, same) =
     let size = size_is _ _ small length in
     record { size = size; copied = λ j h. (same j (rw size h)).1.1 }
+
+-- In the invariant we still own the backing. The postcondition only
+-- promises the visible region, and uses the caller's returned shares.
+pub prefix : {A : Type 0} (m : Mem A) (src buf : Slice A) {q : Shares} {now : World} {i : ℕ}
+    → Part q
+    → i ≤ src.size
+    → Owns q now src buf
+    → Copied m now src buf i
+    → Says (says_copied m now src buf (word i) buf.size)
+prefix m src buf part bound has c =
+    say_copied refl c.size bound (buffer_read {src = src} {buf = buf} has)
+      (source_read {src = src} {buf = buf} part has) c
+
+abbrev pub result_grant : {A : Type 0} → Slice A → Slice A → P.Grant
+result_grant src buf = P.union (P.shared (P.visible src)) (P.exclusive (P.visible buf))
+
+pub finish : {A : Type 0} (m : Mem A) (src buf : Slice A) {now : World} {i : ℕ}
+    → i ≡ src.size
+    → Copied m now src buf i
+    → (back : Shares) → Permits (P.access (result_grant src buf)) back
+    → Says (says_copied m (hold now back) src buf (len src) src.size)
+finish m src buf all done back can =
+    let read = P.positive (result_grant src buf) can in
+    say_copied (len_word src ∙ ap word (sym all)) (sym all) (omega all)
+      (λ j h. read _ (rw (in_region buf j h) (or_true _)))
+      (λ j h. read _ (rw (in_region src j h) refl)) (copied_hold back done)

@@ -30,12 +30,13 @@ documentation expects it to be consistent but doesn't prove that. No proof needs
 | `src/GV/Solve.antt` | the solvers, as rulesets for antt's tactics: `words` for `omega`, `heap` and `auto` for `grind` |
 | `src/GV/Facts.antt`, `Proof.antt` | lemmas and vocabulary, such as ownership that moves through a call |
 | `src/GV/Append.antt`, `Maps.antt`, `Recursion.antt` | lemmas about `append`, about maps and about recursive contract definitions |
+| `src/GV/Permission.antt` | decidable slice permissions and their soundness proof |
 | `src/GV/Prefix.antt` | the invariant of a loop that copies a slice into a growing buffer |
 | `internal/antt` | the printer |
 
 Lemmas shared by proofs go to `proofs/Lemmas/NAME.antt` at the module root, used as `goverify.Lemmas.NAME`.
 
-139 of the 178 contracts in this repository translate, and their modules type-check. 44 have an antt proof. The rest needs
+139 of the 178 contracts in this repository translate, and their modules type-check. 56 have an antt proof. The rest needs
 aliased permissions, general slicing, string concatenation, contents of maps, recursive definitions over pointers, interfaces,
 errors, floats, bit operations or division of small integers.
 
@@ -74,12 +75,13 @@ survives a new temporary before a loop. Changes to the invariant or to what the 
 variable, make the same change in the contract and the proof, for example `u.m` to `u.best`. `check` reports `UNPROVED` until
 then. `TestAnttProofSurvivesGoEdits` covers both cases.
 
-An invariant that no longer fits is reported at the declaration that states it, such as `Collect.antt:30:7 … in invariant`. The
-message shows the whole invariant and doesn't say which part is wrong.
+An invariant that no longer fits is reported at the declaration that uses it. The message may show
+the whole invariant without saying which part is wrong.
 
 ## The ported proofs
 
-The 40 Lean proofs that took the longest are now antt proofs, ported in two rounds. Both columns are for the proof alone on an idle
+The 40 Lean proofs that took the longest are now antt proofs, ported in two rounds. The table records the original ports, before the permission solver.
+Both time columns are for the proof alone on an idle
 machine, with the libraries checked before, which takes 75 s for Lean and about 2.8 s for antt. The antt times are the median of
 three. After an edit that changes only a comment, antt takes 0.1 s.
 
@@ -133,20 +135,156 @@ examples `Recursion.antt`, 77 lines. These are checked before the clock starts. 
 ## Automation
 
 antt checks a proof term against its expected type. There is no mutable goal state that a script could change, as in Lean, so
-the `go_mem_*` tactics have no direct counterpart. There are three ways to automate:
+the `go_mem_*` tactics have no direct counterpart. Three approaches are available.
 
-1. **Rulesets** for the built-in tactics, such as `auto` in `Solve.antt`. This is what the proofs use.
-2. **A decision procedure written in antt**, with a soundness proof, for an obligation that recurs. The saved proof applies it. If it
-   can't decide, a named obligation stays open. Nothing here does this yet. Membership in a borrowed slice region is a good first
-   case, since most proofs show it by hand with `in_region`.
+1. **Rulesets** for the built-in tactics, such as `auto` in `Solve.antt`. These handle arithmetic and heap facts.
+2. **A decision procedure written in antt**, with a soundness proof. The first one handles slice permissions.
 3. **A tactic plug-in** in Rust. It needs a program of our own that links antt, since the `antt` command loads no plug-ins.
+
+### Deciding slice permissions
+
+`GV.Permission` describes the part of a contract used for a query. A `Region` names a slice and the
+length borrowed from its offset. Use `visible s` for `len(s)` or `backing s` for `cap(s)`. A `Grant`
+combines shared and exclusive regions with `union`. Its interpretation `access` uses the ordinary
+`GV.Access` constructors, including the obligations to keep the parts of a union compatible.
+
+| Query | What `sound` proves when `solve` returns true |
+|---|---|
+| `contains r l` | `GV.World.part_region` includes the location |
+| `read g l` | A read or a write grant covers it (`Access.any`) |
+| `write g l` | A write grant covers it (`Access.writes`) |
+| `apart a b` | `Access.Apart` holds at every location |
+
+Membership uses the model's existing Boolean test. For disjointness the solver compares half-open
+intervals on the same object, in both directions. Two shared regions may overlap. Empty and nil
+regions never conflict. `apart` compares the two grants with each other. Each grant still needs
+its own internal compatibility proof when used in `Held`.
+
+For concrete inputs, `P.sound (P.apart a b) refl` checks the computed answer. With symbolic inputs
+the proof must supply evidence for `P.solve query ≡ true`. For example, `returned` uses `in_region`
+with an index bound to finish the read query. A false or unresolved answer leaves that obligation
+unproved. There is no fallback to an axiom or to a search in Go. See
+[`Permissions.antt`](../testdata/antt/Permissions.antt) for executable examples.
+
+A grant alone says nothing about the shares a function has. `positive` needs `Permits` and `full`
+needs `Held`. For a function borrowing just one slice, import `use goverify.GV.Permission as P`
+and use these terms with a proof `inside` of `j < args.xs.size`.
+
+```antt
+-- Entry, loop body, and postcondition respectively
+P.readable args.xs start.part (unchanged start) j inside
+P.readable args.xs start.part here.owned j inside
+P.returned args.xs lent j inside
+```
+
+The two `Collect` proofs use `GV.Prefix` to combine a read of the source with a write grant
+for the whole buffer backing. The returned grant covers only the visible elements. Bounds,
+allocation, preservation across writes and calls, and termination remain separate obligations.
+The solver does not infer a grant from Go code or add support for aliased contracts.
+
+### Slice examples
+
+The next twelve ports cover different ways of using the same slice permissions.
+
+| Examples | What the proof needs |
+|---|---|
+| [`ownership.First`](../examples/ownership/proofs/First.antt), [`values.Head`](../examples/values/proofs/Head.antt), [`higher.First`](../examples/higher/proofs/First.antt) | `lookup` combines the safety of a read with equality after returning shares. It works for different element widths. The higher-order example also transfers a predicate from the slice to the result. |
+| [`values.FirstPoint`](../examples/values/proofs/FirstPoint.antt), [`asserts.Ends`](../examples/asserts/proofs/Ends.antt) | `readable` justifies the reads in an early return from a range loop and in a chain of assertions. |
+| [`ownership.SetFirst`](../examples/ownership/proofs/SetFirst.antt), [`values.Replace`](../examples/values/proofs/Replace.antt), [`flow.Mark`](../examples/flow/proofs/Mark.antt) | `writable` supplies the full share for the store. `returned_write` permits reading the result. `Mark` handles two stores whose indices may coincide. |
+| [`allocation.Zeros`](../examples/allocation/proofs/Zeros.antt), [`allocation.Singleton`](../examples/allocation/proofs/Singleton.antt), [`allocation.Pair`](../examples/allocation/proofs/Pair.antt) | `output` permits reading a returned slice. The proofs cover zero initialization, growth from nil and a reserved slot. |
+| [`ownership.Push`](../examples/ownership/proofs/Push.antt) | `GV.Append.returned_elements` proves the last element and preserved prefix for both this example and [`allocation.Push`](../examples/allocation/proofs/Push.antt). Both contracts transfer the entire backing. |
+
+The twelve saved proofs total 343 nonblank lines in antt and previously took 84 in Lean.
+The shared additions to `GV.Permission` and `GV.Append` cost another 57 lines, and the two
+existing proofs `first.First` and `allocation.Push` shrink by 17 lines together. The original
+Go implementations and contracts are unchanged.
+
+### Size and edit times of the first five proofs
+
+This comparison is between `1062fe9` and `909ed4b`, before the twelve additional ports. Lines count nonblank lines including imports and comments. Each
+time is the median of three `antt check --no-advice src/Audit/…` runs in seconds on the
+two-CPU machine described below, restoring a warm cache before each run. Both versions
+received the same local edit. In each loop body, after establishing `i<n`, add
+`let again : i < args.xs.size = i<n in`. In `First` repeat the nonempty bound with
+`let again : 0 < args.xs.size = omega (words, requires) in`.
+
+| Saved proof | Lines before | Lines after | Seconds before | Seconds after |
+|---|---:|---:|---:|---:|
+| `first.First` | 23 | 18 | 0.30 | 0.28 |
+| `indexed.Min` | 149 | 76 | 2.94 | 3.23 |
+| `ranged.Min` | 166 | 100 | 2.29 | 2.13 |
+| `allocation.Collect` | 109 | 87 | 1.28 | 1.28 |
+| `ownership.Collect` | 112 | 95 | 1.40 | 1.29 |
+
+Only `First` met a one-second target in either version. The `indexed.Min` body became
+slower to check, even though its saved proof is about half as long.
+
+The five proofs shrink from 559 to 376 lines (33%). Most of that reduction comes from sharing the
+minimum argument in `proofs/Lemmas/Minimum.antt` (86 new lines). `GV.Prefix` grows by 24 lines,
+`GV.Permission` adds 136 and the module list adds one. Counting this shared code, the first
+five proofs cost 64 extra lines overall. Future users can reuse the solver independently of
+the loop lemmas.
 
 ## What an edit checks again
 
-`ANTT_HOME=… python3 antt/incremental.py` reproduces this in about 40 seconds. It copies the checkout, warms the cache and makes one
-edit at a time. Times are the median of three, on four cores.
+Run `ANTT_HOME=… python3 antt/incremental.py`. The script copies the checkout, checks
+that the generated project includes every saved antt proof, and restores the same warm
+cache before each edit. It measures the median of three runs. Cold start and each Go
+rebuild are single measurements.
 
-One `antt report` of the library and the 44 proofs. The last column counts the declarations in the affected modules:
+### With the twelve additional ports
+
+A single run of `python3 antt/incremental.py --runs 1` on the two-CPU setup described below
+checked 56 proofs and their audits. The empty cache took 101.13 s for 6,711 declarations,
+including antt's libraries. These are individual observations. The earlier warm measurements
+use three-run medians.
+
+The last two columns time `go-verify check --func` in seconds. Changes to the embedded
+library also require the Go rebuild shown separately.
+
+| Edit | Report (s) | Modules rechecked | Declarations reused | Go build (s) | `allocation.Collect` | `indexed.Min` |
+|---|---:|---:|---:|---:|---:|---:|
+| No edit | 0.20 | 0 | all | — | 0.34 | 0.40 |
+| Loop body of `allocation.Collect` | 1.58 | 1 | 3 of 4 | — | 1.49 | 0.35 |
+| Proof of `one_more` | 0.42 | 1 | 15 of 16 | 2.4 | 0.42 | 0.33 |
+| Proof of `Permission.allowed` | 0.46 | 1 | 28 of 29 | 1.9 | 0.46 | 0.43 |
+| Implementation of `Permission.allows` | 0.81 | 4 | 54 of 67 | 2.0 | 0.67 | 0.56 |
+| Member of `auto` | 63.37 | 31 | 182 of 245 | 2.0 | 1.93 | 4.54 |
+
+### First version of the slice solver
+
+These measurements are from `909ed4b`, with 44 saved proofs.
+
+The benchmark changes the order of the two induction hypotheses in the proof of `allowed`.
+The implementation edit replaces the Boolean expression for a shared grant in `allows`
+with two equations, one each for reads and writes. Both edits preserve the interface.
+
+These results use antt `3237c14` on a machine limited to two CPUs and 8 GiB. To fit the
+build, link-time optimization was disabled and the elaborator, tactics, refiner, CLI and
+language server were compiled at optimization level 0, the judge at level 1. Compare rows
+within this run. The older measurements below used a different machine and build.
+
+With an empty cache, `antt report` took 81.23 s for the library, 44 proofs and their audits
+(6,512 declarations including antt's libraries). The module and reuse counts refer to the
+whole project. The last two columns time separate `go-verify check --func` calls, in seconds.
+Editing an embedded library also requires the build shown separately.
+
+| Edit | Report (s) | Modules rechecked | Declarations reused | Go build (s) | `allocation.Collect` | `indexed.Min` |
+|---|---:|---:|---:|---:|---:|---:|
+| No edit | 0.16 | 0 | all | — | 0.26 | 0.29 |
+| Loop body of `allocation.Collect` | 1.36 | 1 | 3 of 4 | — | 1.34 | 0.30 |
+| Proof of `one_more` | 0.31 | 1 | 15 of 16 | 2.0 | 0.35 | 0.28 |
+| Proof of `Permission.allowed` | 0.36 | 1 | 23 of 24 | 1.7 | 0.41 | 0.40 |
+| Implementation of `Permission.allows` | 0.51 | 2 | 32 of 40 | 1.8 | 0.53 | 0.45 |
+| Member of `auto` | 53.14 | 28 | 180 of 240 | 1.8 | 1.76 | 4.13 |
+
+### Before the slice solver
+
+The following measurements used four cores and the previous version of the script. The earlier
+script selected 40 proofs when run on `1062fe9`. Four functions had both Lean and antt proofs, so `generate` selected
+Lean for them by default. The current benchmark explicitly selects antt for those functions.
+
+The last column counts the declarations in the affected modules of one `antt report` run.
 
 | edit of | s | modules checked again | declarations reused |
 |---|---|---|---|

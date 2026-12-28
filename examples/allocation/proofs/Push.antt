@@ -1,34 +1,23 @@
-from Prim.Native.Nat use suc, ℕ, ◌<◌
+from Prim.Native.Nat use ◌<◌
 from goverify.GV.Access use none
-from goverify.GV.Append use appending, own_appended
-from goverify.GV.Facts use full_pos, in_capacity
+from goverify.GV.Append use appending, own_appended, returned_elements
 from goverify.GV.Proof use unchanged
-from goverify.GV.Solve use at_hold, longer_len, numbers, same_capacity, words, ◌&◌
+from goverify.GV.Solve use longer_len, numbers, same_capacity, words, ◌&◌
 from goverify.GV.Sound use Conditions
-from goverify.GV.World use Shares, World, at_index, elem, lit, mem_bits, part_region
+from goverify.GV.World use lit, mem_bits
 use goverify.Generated.examples_allocation_Push as G
-from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
-from std.Path use refl, ◌∙◌
 
 pub conditions : Conditions G.program
-conditions w q args o start meets = (tt,
+conditions w q args o start _ = (tt,
     λ small.
       let fits : args.xs.size < 1024 = omega (words, small) in
-      let owned = start.writes in
+      let held = unchanged start in
       appending mem_bits 16 134217728 (lit 0) args.xs args.x _ start.valid
-        record { fits = λ _. omega fits; small = omega fits; owned = owned }
+        record { fits = λ _. omega fits; small = omega fits; owned = start.writes }
         λ r now new. record {
-          owned = λ _ _. own_appended {k = none} start.part start.valid (unchanged start) new;
+          owned = λ _ _. own_appended {k = none} start.part start.valid held new;
           ensures = λ back can.
-              let size = new.size in
-              let ok : (j : ℕ) → j < suc args.xs.size → 𝟘 <ᵠ back (elem r j) =
-                λ j j<n. can _ (in_capacity r j (omega (size, j<n))) in
-              longer_len args.xs r size
-              & ((omega size, ok args.xs.size omega)
-                  & (at_hold mem_bits now back r args.xs.size ∙ new.last))
-              & (λ j j<n.
-                  (omega (size, j<n), ok j (omega j<n))
-                  & (j<n, full_pos (owned _ (in_capacity args.xs j j<n)))
-                  & (at_hold mem_bits now back r j ∙ new.others j j<n))
-              & λ room. same_capacity args.xs r (new.room (omega (numbers, room)));
+              let (last, others) = returned_elements held new back can in
+              longer_len args.xs r new.size & last & others & λ room.
+              same_capacity args.xs r (new.room (omega (numbers, room)));
         })

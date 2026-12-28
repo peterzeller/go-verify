@@ -1,0 +1,48 @@
+from Prim.Native.Nat use ℕ
+from goverify.GV.Access use none
+from goverify.GV.Append use appending, own_appended
+from goverify.GV.Facts use visible_owned
+use goverify.GV.Permission as P
+from goverify.GV.Proof use after_store, give_part, own_fresh, region_object, unchanged
+from goverify.GV.Solve use at_hold, at_same, capacity_lit, len_lit, own_new, ◌&◌
+from goverify.GV.Sound use Conditions, valid_alloc
+from goverify.GV.World use Bits, Val, alloc, elem, enc, lit, mem_bits, new_slice, part_region, zeros
+use goverify.Generated.examples_allocation_Pair as G
+from std.Path use refl, ◌∙◌
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = (tt,
+    λ _.
+      let b = new_slice (Bits 64) w.next 1 2 in
+      let init : ℕ → Val = zeros mem_bits (lit 0) in
+      let w1 = alloc w init in
+      let mine = after_store {l = elem b 0} {v = enc mem_bits args.x} (
+        own_fresh {k = none} {mine = part_region b b.capacity} start.part start.valid
+          (unchanged start) init (region_object b b.capacity)) in
+      let valid = valid_alloc {w = w} init start.valid in
+      omega & omega & record {
+        owned = own_new w init (elem b 0) refl;
+        then =
+            appending mem_bits 16 134217728 (lit 0) b args.y _ valid
+              record {
+                fits = λ _. omega;
+                small = omega;
+                owned = P.full (P.union P.empty (P.exclusive (P.backing b))) mine;
+              }
+              λ r now new.
+                let has = own_appended {k = none} start.part valid mine new in
+                record {
+                  owned = λ _ _.
+                      give_part {k = none} {all = part_region r r.capacity} has (visible_owned r);
+                  ensures = λ back can.
+                      let ok = P.output r can in
+                      len_lit new.size
+                      & capacity_lit (new.room omega)
+                      & ((omega new.size, ok 0 (omega new.size))
+                          & (at_hold mem_bits now back r 0
+                              ∙ new.others 0 omega
+                              ∙ at_same mem_bits w1 b 0 args.x))
+                      & (omega new.size, ok 1 (omega new.size))
+                      & (at_hold mem_bits now back r 1 ∙ new.last);
+                };
+      })
