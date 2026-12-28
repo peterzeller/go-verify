@@ -53,7 +53,7 @@ func TestAnttProofs(t *testing.T) {
 			}
 		}
 	}
-	if len(files) < 56 {
+	if len(files) < 76 {
 		t.Fatalf("lost antt proofs: %v", files)
 	}
 	for _, file := range files {
@@ -161,6 +161,26 @@ func TestAnttRejects(t *testing.T) {
 		{"recursion", "Count", "recursion.go", "if x == v", "if x != v"},
 		{"recursion", "CountBoth", "recursion.go", "return Count(xs, v) + Count(ys, v)", "return Count(xs, v) + Count(xs, v)"},
 		{"recursion", "Triangle", "recursion.go", "total += i + 1", "total += i"},
+		{"everyday", "Both", "calls.go", "positive(b), !(a == 0", "positive(b), (a == 0"},
+		{"everyday", "Number", "calls.go", "return len(s) != 0 && digit(s[0])", "return len(s) != 0 && !digit(s[0])"},
+		{"everyday", "Names", "maps.go", "names[2] = \"two\"", "names[1] = \"two\""},
+		{"everyday", "Pointers", "literals.go", "return []*Pair{{\"a\", n}, nil}", "return []*Pair{{\"a\", 0}, nil}"},
+		{"everyday", "Primes", "literals.go", "return []int{2, 3, 5, 7}", "return []int{2, 3, 5, 9}"},
+		{"everyday", "Sparse", "literals.go", "return []int{3: 1, 0: 9}", "return []int{3: 9, 0: 1}"},
+		{"flow", "Contains", "flow.go", "return found\n", "return !found\n"},
+		{"flow", "Repeat", "flow.go", "if previous != current", "if previous == current"},
+		{"ownership", "Pair", "ownership.go", "items = Push(items, y)", "items = Push(items, x)"},
+		{"ownership", "ReadThenWrite", "ownership.go", "SetFirst(b.Items, y)", "SetFirst(b.Items, x)"},
+		{"ownership", "Reset", "ownership.go", "moved := items\n\titems = make([]int, 1)\n", "items = make([]int, 1)\n\tmoved := items\n"},
+		{"pointers", "Order", "example.go", "if a > b", "if a < b"},
+		{"types", "IsZero", "arrays.go", "return a == [3]int{}", "return a != [3]int{}"},
+		{"types", "SetCopy", "arrays.go", "a[i] = x\n\treturn a", "a[i] = 0\n\treturn a"},
+		{"types", "Fields", "arrays.go", "rows[i][1] = 5", "rows[i][0] = 5"},
+		{"types", "SetRow", "references.go", "rows[i] = row", "rows[0] = row"},
+		{"types", "Mark", "references.go", "seen[key] = true", "seen[key] = old"},
+		{"types", "Second", "references.go", "return l.Tail.Head", "return l.Head"},
+		{"types", "RenameItems", "references.go", "m.Items[i].Name = name", "m.Items[i].Name = \"\""},
+		{"values", "Label", "example.go", "if ok {\n\t\treturn v", "if !ok {\n\t\treturn v"},
 		{"", "parser.want@functional", "parser.go", "if !p.eat(s) {\n\t\tfail", "if p.eat(s) {\n\t\tfail"},
 		{"", "parser.want@safety", "parser.go", "if !p.eat(s) {\n\t\tfail", "if p.eat(s) {\n\t\tfail"},
 		{"", "appendToken@functional", "parser.goverify", "ensures result[len(tokens)] == next", "ensures result[0] == next"},
@@ -357,12 +377,18 @@ func TestAnttWithLean(t *testing.T) {
 	expect(t, unproved, "dependency smaller", func() { run([]string{"check", "--func", "Min", dir}) })
 }
 
-// Check all three Lean callers against their antt dependencies, including
-// the chain Reset → Collect → Push. A broken dependency must invalidate
+// Check Lean callers against their antt dependencies, including the chain
+// Reset → Collect → Push. The saved proofs of both callers use antt, so the
+// test gives them Lean proofs. A broken dependency must invalidate
 // its caller even if the caller's own proof is still cached.
 func TestAnttBelowLean(t *testing.T) {
 	needsAntt(t)
 	dir := fixture(t, "ownership")
+	src := load(dir, "")
+	for _, caller := range []string{"ReadThenWrite", "Reset"} {
+		leanStepsForAntt(src, caller)
+		withoutAntt(t, dir, caller)
+	}
 	projectOutput(t, verified, "generate", dir)
 	log := projectOutput(t, verified, "check", "--verbose", dir)
 	containsAll(t, log, "verified=8", trust, anttTrust)

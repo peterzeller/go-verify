@@ -1,0 +1,63 @@
+from goverify.GV.Facts use eq_of_eqb, ne_of_eqb
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Solve use words
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use lit
+use goverify.Generated.examples_everyday_Both as G
+from std.Path use ◌≡◌
+
+-- Both calls of `positive` happen only if `a` is not 0, where the contract
+-- says nothing. For 0 the last call compares false with false.
+pub conditions : Conditions G.program
+conditions w q args o start (same, positive) = (tt,
+    λ _. record {
+      then = λ large. record {
+        meets = positive;
+        lent = nothing_lent;
+        requires = λ _ _. tt;
+        then = λ and now _ _ _. record {
+          then = λ zero.
+              let is_zero : args.a ≡ lit 0 = eq_of_eqb zero in
+              absurd (grind only (words, rw is_zero at large));
+          otherwise = λ other. record {
+            meets = positive;
+            lent = nothing_lent;
+            requires = λ _ _. tt;
+            then = λ or now _ _ _. record {
+              meets = same;
+              lent = nothing_lent;
+              requires = λ _ _. tt;
+              then = λ r now _ _ _. record {
+                owned = λ _ _. nothing;
+                ensures = λ back can (is_zero, _). absurd (ne_of_eqb other is_zero);
+              };
+            };
+          };
+        };
+      };
+      otherwise = λ small. record {
+        then = λ zero. record {
+          meets = same;
+          lent = nothing_lent;
+          requires = λ _ _. tt;
+          then = λ r now _ _ said. record {
+            owned = λ _ _. nothing;
+            ensures = λ back can _. said.ensures;
+          };
+        };
+        otherwise = λ other. record {
+          meets = positive;
+          lent = nothing_lent;
+          requires = λ _ _. tt;
+          then = λ or now _ _ _. record {
+            meets = same;
+            lent = nothing_lent;
+            requires = λ _ _. tt;
+            then = λ r now _ _ _. record {
+              owned = λ _ _. nothing;
+              ensures = λ back can (is_zero, _). absurd (ne_of_eqb other is_zero);
+            };
+          };
+        };
+      };
+    })

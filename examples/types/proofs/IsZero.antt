@@ -1,0 +1,29 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Proof use nothing
+from goverify.GV.Solve use item_fill, same_items, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use Arr, Bits, Eq, eq_array, eq_bits, fill, lit
+use goverify.Generated.examples_types_IsZero as G
+from std.Path use sym, ◌∙◌, ◌≡◌
+
+abbrev zero : Arr 3 (Bits 64)
+zero = fill 3 (lit 0)
+
+abbrev equal : Eq (Arr 3 (Bits 64))
+equal = eq_array 3 eq_bits
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = (tt,
+    λ _. record {
+      owned = λ _ _. nothing;
+      ensures = λ back can.
+          (λ same i i<3.
+            let is_zero : args.a ≡ zero = equal.sound args.a zero same in
+            i<3 & rw is_zero (item_fill 3 (lit 0) i))
+          & (λ i i<3. (i<3, tt))
+          & λ all.
+              let is_zero : args.a ≡ zero =
+                same_items 3 (lit 0) args.a zero
+                  λ i i<3. (all i i<3).1 ∙ sym (item_fill 3 (lit 0) i) in
+              rw is_zero (equal.refl zero);
+    })

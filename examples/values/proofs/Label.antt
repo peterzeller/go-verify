@@ -1,0 +1,37 @@
+from goverify.GV.Facts use in_dict
+from goverify.GV.Maps use entries_hold
+from goverify.GV.Proof use can_read, unchanged
+from goverify.GV.Solve use ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use DictReadable, dict_at, eq_text, found, hold, mem_text
+use goverify.Generated.examples_values_Label as G
+from std.List use []
+from std.Path use ap, refl, sym
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = (tt,
+    λ _.
+      let m = args.m in
+      let readable : DictReadable w m =
+        λ solid. can_read start (dict_at m) (rw (in_dict m solid) refl) in
+      let same = entries_hold mem_text mem_text w in
+      readable & readable & record {
+        then = λ here. record {
+          owned = λ _ _. unchanged start;
+          ensures = λ back can.
+              let ok : DictReadable (hold w back) m =
+                λ solid. can (dict_at m) (rw (in_dict m solid) refl) in
+              ((ok, tt) & λ _. ok & ap (found eq_text [] args.k) (sym (same back m)))
+              & (ok, tt)
+              & λ (_, absent). absurd (grind only (rw (same back m) at absent, here));
+        };
+        otherwise = λ absent. record {
+          owned = λ _ _. unchanged start;
+          ensures = λ back can.
+              let ok : DictReadable (hold w back) m =
+                λ solid. can (dict_at m) (rw (in_dict m solid) refl) in
+              ((ok, tt) & λ (_, here). absurd (grind only (rw (same back m) at here, absent)))
+              & (ok, tt)
+              & λ _. refl;
+        };
+      })

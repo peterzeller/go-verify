@@ -1,0 +1,56 @@
+from goverify.GV.Facts use eqb_nat, eqb_refl, full_pos
+from goverify.GV.Proof use allocated, full_new, nothing, value, value_new
+from goverify.GV.Solve use numbers, own_older, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use Bits, Full, Ref, World, at, cells, enc, mem_bits, new
+use goverify.Generated.examples_pointers_Order as G
+use native.Bool as N
+from std.Bool use false
+from std.List use [], ◌∷◌
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start swap = (tt,
+    λ _.
+      let p : Ref (Bits 64) = new (Bits 64) w.next in
+      let w1 : World = allocated w args.a in
+      let q' : Ref (Bits 64) = new (Bits 64) w1.next in
+      let w2 : World = allocated w1 args.b in
+      let p_owned : Full w2 (at p 0) =
+        own_older w1 (cells [ enc mem_bits args.b ]) (at p 0) omega ∙ full_new w args.a in
+      let q_owned : Full w2 (at q' 0) = full_new w1 args.b in
+      let other : N.eqb p.id q'.id ≡ false =
+        (N.eqb-eq-false_iff _ _).1 (omega (refl {a = w.next})) in
+      let a_there : value w2 p ≡ args.a = rw other (value_new w args.a) in
+      let b_there : value w2 q' ≡ args.b = value_new w1 args.b in
+      (refl, full_pos p_owned) & (refl, full_pos q_owned) & record {
+        then = λ larger. record {
+          meets = swap;
+          lent = record {
+            apart = ((tt, tt, λ l. grind only other), tt, λ l. grind_qf);
+            full = λ l e. grind_qf;
+            part = λ l e. absurd cc;
+          };
+          requires = λ _ _. refl & refl;
+          then = λ _ w3 _ _ said.
+              let p_mine : Full w3 (at p 0) = said.gains.full (at p 0) (rw (eqb_nat p.id) refl) in
+              let q_mine : Full w3 (at q' 0) =
+                said.gains.full (at q' 0) (rw (eqb_nat q'.id) grind_qf) in
+              (refl, full_pos p_mine) & (refl, full_pos q_mine) & record {
+                owned = λ _ _. nothing;
+                ensures = λ back can.
+                    let p_new : value w3 p ≡ args.b = said.ensures.0.1.1 ∙ b_there in
+                    let q_new : value w3 q' ≡ args.a = said.ensures.1.1.1 ∙ a_there in
+                    let less = rw (a_there, b_there) at larger in
+                    rw (p_new, q_new) (grind only (numbers, less) & λ _. refl & refl);
+              };
+        };
+        otherwise = λ ordered. (refl, full_pos p_owned) & (refl, full_pos q_owned) & record {
+          owned = λ _ _. nothing;
+          ensures = λ back can.
+              let least = rw (a_there, b_there) at ordered in
+              rw (a_there, b_there)
+                (grind only (numbers, least) & λ e.
+                  absurd (grind only (eqb_refl args.a, eqb_refl args.b, e)));
+        };
+      })

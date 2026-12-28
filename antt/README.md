@@ -36,7 +36,7 @@ documentation expects it to be consistent but doesn't prove that. No proof needs
 
 Lemmas shared by proofs go to `proofs/Lemmas/NAME.antt` at the module root, used as `goverify.Lemmas.NAME`.
 
-139 of the 178 contracts in this repository translate, and their modules type-check. 56 have an antt proof. The rest needs
+139 of the 178 contracts in this repository translate, and their modules type-check. 76 have an antt proof. The rest needs
 aliased permissions, general slicing, string concatenation, contents of maps, recursive definitions over pointers, interfaces,
 errors, floats, bit operations or division of small integers.
 
@@ -198,6 +198,44 @@ The twelve saved proofs total 343 nonblank lines in antt and previously took 84 
 The shared additions to `GV.Permission` and `GV.Append` cost another 57 lines, and the two
 existing proofs `first.First` and `allocation.Push` shrink by 17 lines together. The original
 Go implementations and contracts are unchanged.
+
+### Twenty more examples
+
+The next twenty ports cover calls, literals, maps, arrays and nested loops. Together they took 57 s
+in Lean and take 3.8 s in antt, measured like the first table on the same four-core machine. They grew from 146 to
+943 nonblank lines.
+
+| | Lean s | antt s | Lean lines | antt lines |
+|---|---|---|---|---|
+| `flow.Repeat` | 3.6 | 0.55 | 7 | 113 |
+| `ownership.Pair` | 3.6 | 0.18 | 7 | 48 |
+| `values.Label` | 3.4 | 0.17 | 7 | 36 |
+| `types.RenameItems` | 3.3 | 0.29 | 7 | 72 |
+| `flow.Contains` | 3.2 | 0.18 | 13 | 36 |
+| `pointers.Order` | 3.1 | 0.20 | 7 | 55 |
+| `ownership.Reset` | 3.1 | 0.16 | 7 | 56 |
+| `everyday.Pointers` | 3.1 | 0.18 | 7 | 53 |
+| `types.Mark` | 3.0 | 0.17 | 7 | 36 |
+| `everyday.Sparse` | 2.9 | 0.14 | 7 | 20 |
+| `types.Second` | 2.8 | 0.14 | 7 | 43 |
+| `ownership.ReadThenWrite` | 2.8 | 0.19 | 7 | 63 |
+| `everyday.Both` | 2.6 | 0.15 | 7 | 62 |
+| `types.SetRow` | 2.5 | 0.15 | 7 | 34 |
+| `everyday.Names` | 2.4 | 0.18 | 7 | 72 |
+| `types.Fields` | 2.3 | 0.17 | 7 | 39 |
+| `everyday.Primes` | 2.3 | 0.14 | 7 | 20 |
+| `everyday.Number` | 2.2 | 0.19 | 7 | 38 |
+| `types.SetCopy` | 2.2 | 0.14 | 7 | 21 |
+| `types.IsZero` | 2.1 | 0.14 | 7 | 26 |
+
+`Solve.antt` gained two lemmas for them. `literal` says that a new slice literal holds its elements, and `same_items`
+that arrays with the same elements are equal. Templates for new proofs:
+
+- **Calls that write or keep memory:** `ownership.ReadThenWrite` lends a new slice twice, and `pointers.Order` lends two new objects.
+- **An `append` in a callee:** `ownership.Pair` passes a buffer through two calls of `Push`.
+- **Maps:** `everyday.Names` stores, calls and reads, and `types.Mark` has a struct as key.
+- **Pointers in a literal:** `everyday.Pointers` returns a slice and the object that its first element points to.
+- **A loop in a loop:** `flow.Repeat` has `break`, `continue` and a return in the inner one.
 
 ### Size and edit times of the first five proofs
 

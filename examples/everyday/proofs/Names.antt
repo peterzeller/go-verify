@@ -1,0 +1,77 @@
+from Prim.Native.Nat use ℕ
+from goverify.GV.Facts use full_pos, to_int_word
+from goverify.GV.Maps use entries_kept, entries_new, entries_updated
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Solve use numbers, own_new, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use
+    Bits, Dict, DictReadable, Str, World, alloc, bits, cells, count, dict_at, entries, eq_bits,
+    found, lit, mem_bits, mem_text, new_dict, no_entry, present, to_int, updated, without, word,
+    write
+use goverify.Generated.examples_everyday_Names as G
+from native.Int use ltb, ltb-eq-true_iff, of_nat
+from native.Rat use 𝟙
+from std.Bool use Bool, true
+from std.List use [], ◌∷◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+abbrev one : Str
+one = [ bits 8 111, bits 8 110, bits 8 101 ]
+
+abbrev two : Str
+two = [ bits 8 116, bits 8 119, bits 8 111 ]
+
+abbrev positive : ℕ → Bool
+positive n = ltb (of_nat 0) (to_int (word n))
+
+two_positive : positive 2 ≡ true
+two_positive = rw (to_int_word 2 omega) ((ltb-eq-true_iff _ _).1 (omega numbers))
+
+pub conditions : Conditions G.program
+unfolding found present without lit
+conditions w q args o start meets = (
+  tt,
+  λ _.
+      let names : Dict (Bits 64) Str = new_dict (Bits 64) Str w.next in
+      let empty : World = alloc w (cells [ no_entry ]) in
+      let store = λ (now : World) (key : Bits 64) (x : Str).
+        write now (dict_at names) (updated eq_bits mem_bits mem_text now names key x) in
+      let w1 : World = store empty (lit 1) one in
+      let w2 : World = store w1 (lit 2) two in
+      let has_one : entries mem_bits mem_text w1 names ≡ [ (lit 1, one) ] =
+        entries_updated eq_bits mem_bits mem_text empty names (lit 1) one refl
+        ∙ ap (λ xs. (lit 1, one) ∷ without eq_bits (lit 1) xs) (entries_new mem_bits mem_text w) in
+      let has_two : entries mem_bits mem_text w2 names ≡ [ (lit 2, two), (lit 1, one) ] =
+        entries_updated eq_bits mem_bits mem_text w1 names (lit 2) two refl
+        ∙ ap (λ xs. (lit 2, two) ∷ without eq_bits (lit 2) xs) has_one in
+      let owned : empty.own (dict_at names) ≡ 𝟙 =
+        own_new w (cells [ no_entry ]) (dict_at names) refl in
+      let readable : DictReadable w2 names = λ _. full_pos owned in
+      refl & record {
+        owned = owned;
+        then = refl & record {
+          owned = owned;
+          then = readable & record {
+            meets = meets;
+            lent = nothing_lent;
+            requires = λ _ _. tt;
+            then = λ r now _ _ said.
+                -- The call leaves the map alone.
+                let still : entries mem_bits mem_text now names ≡ [ (lit 2, two), (lit 1, one) ] =
+                  entries_kept mem_bits mem_text names (said.frame.heap (dict_at names) omega refl)
+                  ∙ has_two in
+                let readable_now : DictReadable now names =
+                  λ _. full_pos (said.frame.own (dict_at names) omega refl ∙ owned) in
+                let is_some : r ≡ true =
+                  said.ensures ∙ ap positive (ap count has_two) ∙ two_positive in
+                readable_now & readable_now & record {
+                  owned = λ _ _. nothing;
+                  ensures = λ back can.
+                      ap (found eq_bits [] (lit 1)) still
+                      & ap (found eq_bits [] (lit 0)) still
+                      & is_some;
+                };
+          };
+        };
+      },
+)

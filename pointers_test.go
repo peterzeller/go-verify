@@ -50,7 +50,7 @@ func TestPointerProofs(t *testing.T) {
 		t.Skip("Lean integration")
 	}
 	c := fixtureChecker(t, load(fixture(t, "pointers"), ""))
-	for _, name := range []string{"Swap", "Order", "NewCounter", "Counter.Step", "Counter.OrNew", "Both", "Count", "Boxed"} {
+	for _, name := range []string{"Swap", "NewCounter", "Counter.Step", "Counter.OrNew", "Both", "Count", "Boxed"} {
 		t.Run(name, func(t *testing.T) {
 			_, proof := c.src.paths(name)
 			proves(t, "pointers/"+name, func() { c.prove(c.src.translate(name), proof, []byte(contents(t, proof))) })

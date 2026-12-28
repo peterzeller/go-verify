@@ -167,7 +167,7 @@ After changing the library or its automation, run the [status script](scripts/st
 .agents/skills/lean-proving/scripts/status.sh --generate > /tmp/before.txt
 # edit lean/Memory.lean
 .agents/skills/lean-proving/scripts/status.sh --diff /tmp/before.txt
-.agents/skills/lean-proving/scripts/status.sh --diff /tmp/before.txt examples/ownership/proofs/Reset.lean
+.agents/skills/lean-proving/scripts/status.sh --diff /tmp/before.txt examples/pointers/proofs/Swap.lean
 ```
 
 Use `--generate` after editing Go sources, contracts or the translator. A library edit needs no regeneration. The script does not run the theorem audit or check callee proofs, and proofs that need `--safety` or a test overlay show as `missing`. Run the full Go suite once at the end, not after each step.

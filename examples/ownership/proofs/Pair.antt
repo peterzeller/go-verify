@@ -1,0 +1,49 @@
+from Prim.Native.Nat use suc
+from goverify.GV.Access use none
+from goverify.GV.Facts use visible_owned
+from goverify.GV.Permission use output
+from goverify.GV.Proof use give_part, handed_over, lend_all, own_none, unchanged
+from goverify.GV.Solve use at_hold, len_lit, one_longer, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use Bits, Slice, nil_slice, part_region
+use goverify.Generated.examples_ownership_Pair as G
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start push = (tt,
+    λ _.
+      let empty : Slice (Bits 64) = nil_slice in
+      let nothing_yet =
+        own_none {k = none} {mine = part_region empty empty.capacity} (unchanged start) λ l. refl in
+      record {
+        meets = push;
+        lent = lend_all {k = none} {q = q} nothing_yet;
+        requires = λ _ _. omega words;
+        then = λ r w1 _ _ said.
+            let has_r =
+              handed_over {k = none} {mine = part_region empty empty.capacity}
+                {yours = part_region r r.capacity} start.part start.valid nothing_yet
+                (λ l _ m. rw m refl) said.frame said.gains.full said.gains.source in
+            let (length, (x_there, _)) = said.ensures in
+            let one : r.size ≡ 1 = one_longer empty r length omega in
+            record {
+              meets = push;
+              lent = lend_all {k = none} {q = q} has_r;
+              requires = λ _ _. omega (words, one);
+              then = λ s w2 _ _ said'.
+                  let has_s =
+                    handed_over {k = none} {mine = part_region r r.capacity}
+                      {yours = part_region s s.capacity} start.part said.valid has_r
+                      (λ l _ m. rw m refl) said'.frame said'.gains.full said'.gains.source in
+                  let (length', (y_there, (_, x_kept))) = said'.ensures in
+                  let two : s.size ≡ 2 = one_longer r s length' (omega one) ∙ ap suc one in
+                  record {
+                    owned = λ _ _.
+                        give_part {k = none} {all = part_region s s.capacity} has_s
+                          (visible_owned s);
+                    ensures = λ back can.
+                        let ok = output s can in
+                        grind only (at_hold, len_lit, one, two, ok, x_there, y_there, x_kept);
+                  };
+            };
+      })

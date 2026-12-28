@@ -1,0 +1,57 @@
+from Prim.Native.Nat use ℕ, ◌<◌
+from goverify.GV.Access use reading
+from goverify.GV.Facts use full_pos, in_region
+from goverify.GV.Proof use after_quiet_call, after_store, exists, lend_reading, own_fresh, unchanged
+from goverify.GV.Solve use
+    at_elsewhere, at_same, len_word, numbers, own_new, own_older, size_is, sizes, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.World use
+    Bits, Full, Slice, Val, World, alloc, elem, enc, lit, mem_bits, new_slice, slice_region, write,
+    zeros
+use goverify.Generated.examples_ownership_Reset as G
+from native.Rat use 𝟙
+from std.Bool use false
+from std.Logic use ◌≢◌
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start collect = ((tt, λ _. tt),
+    λ (some, small). record {
+      meets = collect;
+      lent = lend_reading start.part (unchanged start) λ l e. rw e refl;
+      requires = λ _ _. small;
+      then = λ moved w1 _ _ said.
+          let (held, _) =
+            after_quiet_call start.part start.valid (unchanged start) (λ l. grind_qf) (λ l. refl)
+              said.frame in
+          let size : moved.size ≡ args.xs.size =
+            size_is moved args.xs.size (omega (sizes args.xs))
+              (said.ensures.0 ∙ len_word args.xs) in
+          let inside : 0 < moved.size = omega (numbers, some, size) in
+          let owned : Full w1 (elem moved 0) = said.gains.full _ (in_region moved 0 inside) in
+          let older : moved.id < w1.next =
+            exists {w = w1} said.valid (elem moved 0) (full_pos owned) in
+          let items : Slice (Bits 64) = new_slice (Bits 64) w1.next 1 1 in
+          let init : ℕ → Val = zeros mem_bits (lit 0) in
+          let w2 : World = alloc w1 init in
+          let w3 : World = write w2 (elem items 0) (enc mem_bits args.x) in
+          let new : w2.own (elem items 0) ≡ 𝟙 = own_new w1 init (elem items 0) refl in
+          let still : w2.own (elem moved 0) ≡ 𝟙 = own_older w1 init (elem moved 0) older ∙ owned in
+          let apart : items.id ≢ moved.id = λ e. absurd (omega (e, older)) in
+          let kept =
+            own_fresh {k = reading (slice_region args.xs)} {mine = λ _. false} start.part said.valid
+              held init λ l e. absurd cc in
+          omega & omega & record {
+            owned = new;
+            then = inside & record {
+              owned = still;
+              then = (inside, full_pos still) & (omega, full_pos new) & record {
+                owned = λ _ _. after_store (after_store kept);
+                ensures = λ back can.
+                    at_same mem_bits w3 moved 0 (lit 7)
+                    & (at_elsewhere mem_bits w3 moved 0 (enc mem_bits (lit 7)) items 0 apart
+                        ∙ at_same mem_bits w2 items 0 args.x);
+              };
+            };
+          };
+    })

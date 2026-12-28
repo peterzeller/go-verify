@@ -12,11 +12,11 @@ The five parser primitives each have two independently checked specifications. T
 
 ## Proofs checked by antt
 
-There are 56 saved [antt](../antt/README.md) proofs. The first 40 ports cover `scanTokens`, `appendToken`, both contracts of `parser.eat`, `parser.pop` and `parser.want`, and 32 examples. The next [12 slice examples](../antt/README.md#slice-examples) exercise the permission solver. Four examples have proofs in both backends (`first.First`, `overflow.Next`, `pointers.Swap` and `pointers.Count`).
+There are 76 saved [antt](../antt/README.md) proofs. The first 40 ports cover `scanTokens`, `appendToken`, both contracts of `parser.eat`, `parser.pop` and `parser.want`, and 32 examples. The next [12 slice examples](../antt/README.md#slice-examples) exercise the permission solver, and [20 more](../antt/README.md#twenty-more-examples) cover calls, literals, maps, arrays and nested loops. Four examples have proofs in both backends (`first.First`, `overflow.Next`, `pointers.Swap` and `pointers.Count`).
 
 [The antt tests](../antt_test.go) check every saved proof and reject a wrong edit for each one. They run in a separate CI job and require `ANTT_HOME`. Some Lean integration tests still run the directed closers on ported examples using temporary proofs.
 
-Four Lean callers need both provers for `check`. The caller `flow.Contains` uses `flow.Find`. In `ownership`, `Pair` uses `Push`, `ReadThenWrite` uses `First` and `SetFirst`, and `Reset` uses `Collect`, which calls `Push`.
+No saved Lean proof depends on a function that only antt proves. A few antt proofs call small helpers that Lean proves, so `check` needs both provers for them: `Between`, `Both`, `Names`, `Number` and `Search` in `everyday`, `helper.Min`, `pointers.Raise` and `methods.Cursor.Take`. [A test](../antt_test.go) also covers Lean callers of antt functions.
 
 The self-verification job has no antt. It reports `scanTokens`, `pop`, `eat`, `want` and `appendToken` as unproved, and the test logs the last four.
 
