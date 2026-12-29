@@ -8,7 +8,7 @@ from goverify.GV.Facts use dec_enc, eqb_nat, or_true, same_other, same_refl
 use goverify.GV.Share as S
 from goverify.GV.Solve use own_new, own_older
 from goverify.GV.Sound use Start
-from goverify.GV.Vc use Frame
+from goverify.GV.Vc use Frame, Gains
 from goverify.GV.World use
     Bits, Bounded, Full, Loc, Ref, Shares, Slice, Val, Valid, World, alloc, at, cells, enc,
     mem_bits, new, part_region, ref_region, write
@@ -95,6 +95,23 @@ pub writes_old : {A B : Type 0} {c : C.Contract A B} {q : Shares} {w : World} {a
     → l.0 < w.next
 writes_old {w = w} start l e =
     exists start.valid l (subst (λ q. 𝟘 <ᵠ q) (sym (start.writes l e)) S.zero_one)
+
+-- After a call, the caller still has its share of a place that the call gave
+-- back or did not move.
+pub still_held :
+    {q : Shares} {needs gives : Access} {region moved : Loc → Bool} {w w' : World}
+    → Gains q needs gives w w'
+    → Frame region moved w w'
+    → (l : Loc)
+    → l.0 < w.next
+    → (gives.reads l ≡ false → moved l ≡ false)
+    → q l ≤ᵠ w.own l
+    → q l ≤ᵠ w'.own l
+still_held {q} {gives = gives} {w' = w'} gains frame l old kept held = go (gives.reads l) refl
+  where
+    go : (b : Bool) → gives.reads l ≡ b → q l ≤ᵠ w'.own l
+    go true e = gains.part l e λ _. held
+    go false e = subst (λ x. q l ≤ᵠ x) (sym (frame.own l old (kept e))) held
 
 -- What a call neither takes nor returns stays with the caller.
 pub after_call : {a : _} {q : Shares} {w now : World} {written moved : Loc → Bool}

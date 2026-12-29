@@ -1,0 +1,40 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_evaluation_list_5fof_5finterfaces_Definitions_list_5fof_5finterfaces as D1
+use goverify.Generated.examples_evaluation_list_5fof_5finterfaces_reverse as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps;
+      lent = record {
+        apart = grind only (routine, start.writes, start.apart, D1.open_list, D1.close_list);
+        full = grind only (routine, start.writes, start.apart, D1.open_list, D1.close_list);
+        part = grind only (routine, start.writes, start.apart, D1.open_list, D1.close_list);
+      };
+      requires = λ _ _. tt;
+      then = λ r later _ _ returned.
+          finishes
+            (record {
+              apart = grind only (routine, start.writes, start.apart, D1.open_list, D1.close_list,
+                  returned.ensures, returned.frame.heap, returned.frame.own, returned.frame.next,
+                  returned.gains.full, returned.gains.part, returned.gains.pos,
+                  returned.gains.source, returned.apart);
+              full = grind only (routine, start.writes, start.apart, D1.open_list, D1.close_list,
+                  returned.ensures, returned.frame.heap, returned.frame.own, returned.frame.next,
+                  returned.gains.full, returned.gains.part, returned.gains.pos,
+                  returned.gains.source, returned.apart);
+              part = grind only (routine, start.writes, start.apart, D1.open_list, D1.close_list);
+            })
+            λ back can.
+              (grind only (routine, start.writes, start.apart, D1.open_list, D1.close_list,
+                  returned.ensures, returned.frame.heap, returned.frame.own, returned.frame.next,
+                  returned.gains.full, returned.gains.part, returned.gains.pos,
+                  returned.gains.source, returned.apart, can),
+                (grind only (routine, start.writes, start.apart, D1.open_list, D1.close_list, can),
+                grind only (routine, start.writes, start.apart, D1.open_list, D1.close_list,
+                  returned.ensures, returned.frame.heap, returned.frame.own, returned.frame.next,
+                  returned.gains.full, returned.gains.part, returned.gains.pos,
+                  returned.gains.source, returned.apart, can)));
+    })

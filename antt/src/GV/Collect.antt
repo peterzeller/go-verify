@@ -322,6 +322,20 @@ times_shared a x (y ∷ s) t = go (has (by a) y t) refl (a.same x y) refl (times
         rw f (omega (h t, none))
     go false e false f h = rw f (omega (h t))
 
+pub has_shared : {A : Type 0} (a : Eq A) (x : A) (s t : List A)
+    → has (by a) x (shared (by a) s t) ≡ true
+    → (has (by a) x s ≡ true) × (has (by a) x t ≡ true)
+has_shared a x s t h = (left (has (by a) x s) refl, right (has (by a) x t) refl)
+  where
+    left : (b : Bool) → has (by a) x s ≡ b → b ≡ true
+    left true e = refl
+    left false e =
+        absurd (omega (times_shared a x s t, times_none (by a) x s e, times_some (by a) x _ h))
+    right : (b : Bool) → has (by a) x t ≡ b → b ≡ true
+    right true e = refl
+    right false e =
+        absurd (omega (times_shared a x s t, times_none (by a) x t e, times_some (by a) x _ h))
+
 pub ruleset collections = (count_joined, other_text, has_joined, times_joined, has_keep, has_one,
     has_keys, keys_put, present_same, put_contents, put_held, times_none, times_some, times_fewer,
-    times_shared, joined_nil)
+    times_shared, has_shared, joined_nil)

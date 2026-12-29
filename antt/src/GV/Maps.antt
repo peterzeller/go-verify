@@ -1,5 +1,5 @@
 -- What a map holds after a store, by its entries.
-from goverify.GV.Facts use eqb_nat, same_refl
+from goverify.GV.Facts use eqb_nat, eqb_refl, same_refl
 from goverify.GV.World use
     Dict, Eq, Mem, Pair, Shares, World, alloc, cells, dict_at, enc_entries, entries, entries_in,
     found, hold, new_dict, nil_dict, no_entry, present, updated, without, write
@@ -30,8 +30,8 @@ pub entries_kept : {κ α : Type 0} (k : Mem κ) (m : Mem α) {w now : World} (d
 unfolding entries
 entries_kept k m d e = ap (λ v. cond d.nil [] (entries_in k m v)) e
 
-pub entries_nil :
-    {κ α : Type 0} (k : Mem κ) (m : Mem α) (w : World) → entries k m w (nil_dict {κ = κ} {α = α}) ≡ []
+pub entries_nil : {κ α : Type 0} (k : Mem κ) (m : Mem α) (w : World)
+    → entries k m w (nil_dict {κ = κ} {α = α}) ≡ []
 unfolding entries
 entries_nil k m w = refl
 
@@ -98,3 +98,53 @@ found_without a z k key (e ∷ d) h = go (a.same e.0 k) refl (found_without a z 
           ≡ cond (a.same e.0 key) e.1 (found a z key d)
     go true s rest = rw (ap (λ x. a.same x key) (a.sound e.0 k s), h) rest
     go false s rest = rw rest refl
+
+-- ── One step at a time
+
+pub found_nil : {κ α : Type 0} (a : Eq κ) (z : α) (key : κ) → found a z key [] ≡ z
+unfolding found
+found_nil a z key = refl
+
+pub found_step : {κ α : Type 0} (a : Eq κ) (z : α) (key : κ) (e : Pair κ α) (xs : List (Pair κ α))
+    → found a z key (e ∷ xs) ≡ cond (a.same e.0 key) e.1 (found a z key xs)
+unfolding found
+found_step a z key e xs = refl
+
+pub present_nil : {κ α : Type 0} (a : Eq κ) (key : κ) → present {α = α} a key [] ≡ false
+unfolding present
+present_nil a key = refl
+
+pub present_step : {κ α : Type 0} (a : Eq κ) (key : κ) (e : Pair κ α) (xs : List (Pair κ α))
+    → present a key (e ∷ xs) ≡ a.same e.0 key || present a key xs
+unfolding present
+present_step a key e xs = refl
+
+pub without_nil : {κ α : Type 0} (a : Eq κ) (key : κ) → without {α = α} a key [] ≡ []
+unfolding without
+without_nil a key = refl
+
+pub without_step : {κ α : Type 0} (a : Eq κ) (key : κ) (e : Pair κ α) (xs : List (Pair κ α))
+    → without a key (e ∷ xs) ≡ cond (a.same e.0 key) (without a key xs) (e ∷ without a key xs)
+unfolding without
+without_step a key e xs = refl
+
+-- A map that isn't nil holds what its object holds.
+pub entries_there : {κ α : Type 0} (k : Mem κ) (m : Mem α) (w : World) (d : Dict κ α)
+    → d.nil ≡ false
+    → entries k m w d ≡ entries_in k m (w.heap (dict_at d))
+unfolding entries
+entries_there k m w d h = rw h refl
+
+pub entries_none : {κ α : Type 0} (k : Mem κ) (m : Mem α) → entries_in k m no_entry ≡ []
+unfolding entries_in
+entries_none k m = refl
+
+pub entries_stored :
+    {κ α : Type 0} (a : Eq κ) (k : Mem κ) (m : Mem α) (w : World) (d : Dict κ α) (key : κ) (x : α)
+    → entries_in k m (updated a k m w d key x) ≡ (key, x) ∷ without a key (entries k m w d)
+unfolding updated
+entries_stored a k m w d key x = entries_enc k m _
+
+-- What a map holds, computed from what is in memory
+pub ruleset lookup = (found_nil, found_step, present_nil, present_step, without_nil, without_step,
+    entries_there, entries_none, entries_stored, eqb_nat, eqb_refl)

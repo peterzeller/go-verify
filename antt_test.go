@@ -573,6 +573,7 @@ func TestAnttPolicy(t *testing.T) {
 	for _, tc := range []struct{ name, text, msg string }{
 		{"axiom", head + "\naxiom cheat : Conditions G.program\n\npub conditions : Conditions G.program\nconditions = cheat\n", "cheat"},
 		{"hole", head + "\npub conditions : Conditions G.program\nconditions = ?later\n", "?later"},
+		{"indirect hole", head + "\nhidden : Conditions G.program\nhidden = ?later\n\npub conditions : Conditions G.program\nconditions = hidden\n", "?later"},
 		{"weaker", head + "\npub conditions : Type 1\nconditions = Type 0\n", "audited"},
 		{"missing", head, "conditions"},
 	} {

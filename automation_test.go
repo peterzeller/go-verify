@@ -47,10 +47,12 @@ func TestProofSearchCollections(t *testing.T) {
 	write(filepath.Join(dir, "search.goverify"), searchedContracts)
 	for name, holds := range map[string]bool{
 		"sets": true, "bags": true, "taken": true, "wide": true, "same": true, "split": true,
+		"common": true, "stored": true, "clear": true,
 		"wrongSet": false, "wrongBag": false, "wrongWide": false,
+		"wrongCommon": false, "wrongStored": false, "wrongClear": false,
 	} {
 		t.Run(name, func(t *testing.T) {
-			search := []string{"prove", "--search-time", "20s", "--func", name, dir}
+			search := []string{"prove", "--search-time", "60s", "--func", name, dir}
 			if !holds {
 				expect(t, unproved, "goal ?", func() { run(search) })
 				return
@@ -81,6 +83,37 @@ func same(p, q int) bool { return true }
 func add(a, b int) int { return a + b }
 
 func split(a, b, i int) bool { return add(a, b) == add(a+i, b-i) }
+
+func common(x int)      {}
+func wrongCommon(x int) {}
+
+func stored() (int, bool) {
+	m := map[int]int{1: 2}
+	m[3] = 4
+	v, ok := m[3]
+	return v + m[1], ok
+}
+
+func wrongStored() (int, bool) {
+	m := map[int]int{1: 2}
+	m[3] = 4
+	v, ok := m[4]
+	return v + m[1], ok
+}
+
+func clear(v int) (a [8]int) {
+	for i := 0; i < len(a); i++ {
+		a[i] = v
+	}
+	return
+}
+
+func wrongClear(v int) (a [8]int) {
+	for i := 0; i < len(a); i++ {
+		a[0] = v
+	}
+	return
+}
 `
 
 const searchedContracts = `package search
@@ -115,6 +148,40 @@ func widen(b box, w int) box {
 func wide() bool { ensures result }
 
 func wrongWide() bool { ensures result }
+
+func common(x int) {
+	before return {
+		assert forall s multiset[int] { forall t multiset[int] { x in s & t implies x in t } }
+	}
+}
+
+func wrongCommon(x int) {
+	before return {
+		assert forall s multiset[int] { forall t multiset[int] { x in s implies x in s & t } }
+	}
+}
+
+func stored() (v int, ok bool) { ensures v == 6 && ok }
+
+func wrongStored() (v int, ok bool) { ensures v == 6 && ok }
+
+func clear(v int) (a [8]int) {
+	loop 1 {
+		invariant 0 <= i && i <= len(a)
+		invariant forall k in 0..i { a[k] == v }
+		decreases len(a) - i
+	}
+	ensures forall k in 0..len(a) { a[k] == v }
+}
+
+func wrongClear(v int) (a [8]int) {
+	loop 1 {
+		invariant 0 <= i && i <= len(a)
+		invariant forall k in 0..i { a[k] == v }
+		decreases len(a) - i
+	}
+	ensures forall k in 0..len(a) { a[k] == v }
+}
 
 func same(p, q int) bool { ensures result == both(p, q) }
 

@@ -67,3 +67,27 @@ func TestProofCreatedOnlyOnce(t *testing.T) {
 		t.Fatal("lost proof edits")
 	}
 }
+
+// A check prints the program again and ignores the module that the editor
+// shows. So an edit of that module, or an outdated one, proves nothing about
+// the function.
+func TestEditedGeneratedModule(t *testing.T) {
+	needsAntt(t)
+	path := fixture(t, "first")
+	src := load(path, "")
+	src.generate("First")
+	files, err := filepath.Glob(filepath.Join(path, "..", "..", ".goverify", "antt", "src", "Generated", "*First.antt"))
+	if err != nil || len(files) != 1 {
+		t.Fatal(files, err)
+	}
+	old := contents(t, files[0])
+	check := []string{"check", "--func", "First", path}
+	projectOutput(t, verified, check...)
+	edit(t, filepath.Join(path, "example.go"), "xs[0]", "xs[1]")
+	load(path, "").generate("First")
+	if contents(t, files[0]) == old {
+		t.Fatal("the generated module misses the edit")
+	}
+	write(files[0], old)
+	expect(t, unproved, "", func() { run(check) })
+}

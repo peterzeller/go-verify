@@ -77,8 +77,13 @@ func TestOwnedProofs(t *testing.T) {
 	needsAntt(t)
 	for _, tc := range []struct{ dir, functions string }{
 		{"features/no_semicolons/examples/list", "tail_reverse reverse"},
-		{"examples/tour/Tree", "Tree.Insert Tree.DeleteAll Tree.deleteLeftMost"},
-		{"examples/tutorial-examples/predicate", "head node.sum"},
+		{"examples/tour/Tree", "Tree.Contains Tree.contains Tree.Insert Tree.DeleteAll Tree.deleteLeftMost"},
+		{"features/no_semicolons/examples/tour/Tree", "Tree.Contains"},
+		{"examples/evaluation/binary_tree", "Tree.Contains Tree.contains Tree.Insert Tree.DeleteAll Tree.deleteLeftMost"},
+		{"examples/evaluation/list_of_interfaces", "tail_reverse reverse"},
+		{"examples/tutorial-examples/predicate", "head node.sum node.contains"},
+		{"features/termination/termination-simple-01", "length"},
+		{"issues/000182", "NewTree"},
 		{"examples/evaluation/binary_search_tree", "Tree.IsEmpty node.getMinimum node.deleteMinimum node.insert node.delete"},
 	} {
 		for _, fn := range strings.Fields(tc.functions) {
