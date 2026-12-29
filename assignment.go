@@ -266,6 +266,16 @@ func (v *valueBuilder) fix(d destination, seq *steps) destination {
 // evaluates the operands of the targets and the values, and then stores
 // from left to right.
 func (v *valueBuilder) assign(lhs, rhs []ast.Expr) ir.Cmd {
+	if len(lhs) == len(rhs) {
+		// A variable that only names a function literal has no value.
+		silent := func(x ast.Expr) bool { return v.silent(x) }
+		for i := slices.IndexFunc(lhs, silent); i >= 0; i = slices.IndexFunc(lhs, silent) {
+			lhs, rhs = slices.Concat(lhs[:i], lhs[i+1:]), slices.Concat(rhs[:i], rhs[i+1:])
+		}
+		if len(lhs) == 0 {
+			return ir.Skip{}
+		}
+	}
 	var operands []ast.Expr
 	for _, x := range lhs {
 		operands = append(operands, v.targetOperands(x)...)

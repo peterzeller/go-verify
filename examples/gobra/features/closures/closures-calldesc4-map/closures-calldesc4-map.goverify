@@ -37,19 +37,25 @@ package mapVec
 // }
 
 func test1() {
-    // gobra-note[closure contract]: decreases pure for t3
+    func cl(x int) int { ensures result == 3 * x }
     // gobra[closure contract]: proof cl implements fspec{Times3{}} { unfold Times3{}.inv(prev_calls) y = cl(prev_calls, x) as t3 fold Times3{}.inv(prev_calls ++ seq[int]{x}) }
 }
 
 func test2() {
-    // gobra[closure contract]: preserves acc(&n) ensures y == old(n) && n == old(n) + 1 for ctr
+    func cl(x int) (y int) {
+        borrows write(&n)
+        ensures y == old(n) && n == old(n) + 1
+    }
     // gobra[closure contract]: proof cl implements fspec{CntFrom{&n, 7}} { unfold CntFrom{&n, 7}.inv(prev_calls) y = cl(prev_calls, x) as ctr fold CntFrom{&n, 7}.inv(prev_calls ++ seq[int]{x}) }
     // gobra[sequence]: assert *(CntFrom{&n, 7}).c == (CntFrom{&n, 7}).from + len((seq[int]{}))
     // gobra[sequence]: s := toSeq(v)
 }
 
 func test3() {
-    // gobra[closure contract]: preserves acc(&a) ensures y == a && a == old(a) + x for accumulate
+    func cl(x int) (y int) {
+        borrows write(&a)
+        ensures a == old(a) + x && y == a
+    }
     // gobra[closure contract]: proof cl implements fspec{Acc{&a, 2}} { unfold Acc{&a, 2}.inv(prev_calls) y = cl(prev_calls, x) as accumulate assert (prev_calls ++ seq[int]{x})[:(len(prev_calls))] == prev_calls fold Acc{&a, 2}.inv(prev_calls ++ seq[int]{x}) }
     // gobra[ghost function]: assert *(Acc{&a, 2}).s == seqSum((seq[int]{})) + (Acc{&a, 2}).from
     // gobra[sequence]: s := toSeq(v)

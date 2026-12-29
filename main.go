@@ -194,7 +194,7 @@ func run(args []string) int {
 	*name = specKey(src.canonical(*name), *spec)
 	if safety {
 		if fn := src.functions[*name]; fn != nil {
-			*name = src.specFor(src.goFile(fn)).safetyKey(*name)
+			*name = src.safetyKey(fn)
 		}
 	}
 	code, open := v.execute(*name)

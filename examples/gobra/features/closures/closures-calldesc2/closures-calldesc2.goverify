@@ -19,7 +19,10 @@ package closuresCallDesc2
 // }
 
 func main() {
-    // gobra[closure contract]: preserves acc(&accum) ensures accum == old(accum) + x && y == accum for accumulate
+    func cl(x int) (y int) {
+        borrows write(&accum)
+        ensures accum == old(accum) + x && y == accum
+    }
     // gobra[closure contract]: proof cl implements spec{Acc{&accum}} { unfold Acc{&accum}.inv(prev) res = cl(prev, x) as accumulate assert (prev ++ seq[int]{x})[:(len(prev))] == prev fold Acc{&accum}.inv(prev ++ seq[int]{x}) }
     // gobra[ghost function]: assert *(Acc{&accum}).accum == seqSum((seq[int]{}))
 }

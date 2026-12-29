@@ -1,0 +1,29 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read, exists, nothing, reads_old, writes_old
+from goverify.GV.Sound use Conditions, valid_new
+from goverify.GV.Steps use finishes
+from goverify.GV.Wrap use equal_words, wrap
+use goverify.Generated.examples_closures_Total as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps;
+      lent = record {
+        apart = grind only (exists (valid_new start.valid));
+        full = grind only (exists (valid_new start.valid));
+        part = grind only (exists (valid_new start.valid));
+      };
+      requires = λ lent can. grind only can;
+      then = λ r later _ _ returned. record {
+        meets = deps;
+        lent = record {
+          apart = grind only (exists returned.valid);
+          full = grind only returned.gains.full;
+          part = grind only (exists returned.valid);
+        };
+        requires = λ lent can. grind only can;
+        then = λ r2 later2 _ _ returned2.
+            finishes nothing λ back can. grind only (wrap, returned.ensures, returned2.ensures);
+      };
+    })

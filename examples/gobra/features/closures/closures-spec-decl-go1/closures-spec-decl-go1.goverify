@@ -11,7 +11,7 @@ package closuresSpecDeclGo1
 // }
 
 func client() {
-    // gobra[closure contract]: ensures r == x + 1 for f
+    func c(x int) (r int) { ensures r == x + 1 }
     // gobra[closure contract]: proof c implements greater { r = c(x) as f }
 }
 

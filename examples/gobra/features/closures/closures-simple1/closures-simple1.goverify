@@ -3,7 +3,10 @@
 package closuresSimple1
 
 func main() {
-    // gobra[closure contract]: preserves acc(&x) ensures x == old(x) + n && m == x for f
+    func c(n int) (m int) {
+        borrows write(&x)
+        ensures x == old(x) + n && m == x
+    }
 }
 
 func assert(ok bool) {

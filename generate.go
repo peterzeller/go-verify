@@ -91,6 +91,14 @@ func (s *source) generate(name string) {
 			queue = append(queue, t.src.dependencies(child, false)...)
 		}
 	}
+	for _, lit := range s.contracted(name) {
+		if s.generated != nil {
+			if _, done := s.generated.artifacts[target{s, lit}]; done {
+				continue
+			}
+		}
+		s.generate(lit)
+	}
 	if s.generated == nil || s.generated.verbose {
 		for _, site := range a.sites {
 			fmt.Println(" ", site)

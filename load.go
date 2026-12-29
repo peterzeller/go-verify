@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
@@ -100,7 +101,7 @@ func packageSource(p *packages.Package, override string) *source {
 	}
 	s := &source{
 		pkg: pkg, fs: fs, info: *info, files: files,
-		path: p.Dir, root: moduleRoot(p.Dir), override: override, functions: map[string]*ast.FuncDecl{},
+		path: p.Dir, root: moduleRoot(p.Dir), override: override, functions: map[string]*function{}, literals: map[*ast.FuncLit]*function{},
 		contracts:  map[string]*specFile{},
 		invariants: map[*types.TypeName]*resolvedInvariant{},
 		library:    newLibrary(),
@@ -111,7 +112,7 @@ func packageSource(p *packages.Package, override string) *source {
 		}
 		for _, decl := range f.Decls {
 			if fn, ok := decl.(*ast.FuncDecl); ok && ordinary(fn) {
-				s.functions[s.key(fn)] = fn
+				s.addFunction(&function{key: s.key(fn), decl: fn, Type: fn.Type, Body: fn.Body})
 			}
 		}
 	}
@@ -123,7 +124,11 @@ func ordinary(fn *ast.FuncDecl) bool {
 	return name != "_" && (fn.Recv != nil || name != "init")
 }
 
-func (s *source) displayName(fn *ast.FuncDecl) string {
+func (s *source) displayName(f *function) string {
+	if f.lit != nil {
+		return s.displayName(f.parent) + strings.TrimPrefix(f.key, f.parent.key)
+	}
+	fn := guard.Ptr(f.decl)
 	name := guard.Ptr(fn.Name).Name
 	if fn.Recv != nil {
 		sig := guard.Expect[types.Func](s.info.Defs[fn.Name]).Signature()

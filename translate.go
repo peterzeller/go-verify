@@ -61,6 +61,13 @@ func (s *source) signature(b *binding) *ir.Contract {
 	entry := newLogic(s, b, false)
 	p.Borrows = entry.clauses(d.borrows.exprs)
 	p.Pre = entry.clauses(d.requires.exprs)
+	for i, c := range slices.Backward(b.captured()) {
+		if c.ref {
+			// A captured variable exists. A contract has no way to say so.
+			ptr := ir.Value{Type: guard.Var(b.sig.Params(), i).Type(), Node: ir.Input(i)}
+			p.Pre = conjoin(negate(boolNode(ir.ApplyBuiltin{Op: ir.IsNil, Args: []ir.Value{ptr}})), p.Pre)
+		}
+	}
 	p.Post = newLogic(s, b, true).clauses(d.ensures.exprs)
 	return p
 }
@@ -96,7 +103,7 @@ func (s *source) translate(name string) artifact {
 		}
 	}
 	for n, pos := range b.d.assumes {
-		if !slices.Contains(p.Sentinels, n) && !slices.ContainsFunc(t.deps, func(d dependency) bool { return d.name == n }) {
+		if !slices.Contains(p.Sentinels, n) && !slices.ContainsFunc(t.deps, func(d dependency) bool { return t.spelled(d.name) == n }) {
 			fail(invalid, pos, "unused assumption %s", n)
 		}
 	}
@@ -108,6 +115,11 @@ func (s *source) translate(name string) artifact {
 	t.sites = append(t.sites, fmt.Sprintf("function %s %s %s", name, s.pos(fn), contract))
 	for _, sentinel := range p.Sentinels {
 		t.sites = append(t.sites, "assumes stable non-nil error sentinel "+sentinel+", comparable and distinct from other modeled errors")
+	}
+	for _, lit := range fn.literals {
+		if _, spec, _ := strings.Cut(name, "@"); b.spec.decls[specKey(lit.key, spec)] == nil {
+			t.sites = append(t.sites, fmt.Sprintf("function literal %s %s has no contract, so its body isn't checked here", lit.key, s.pos(lit)))
+		}
 	}
 	t.sites = append(t.sites, s.missingBorrows(b)...)
 	for _, list := range b.d.clauses() {
@@ -182,12 +194,12 @@ func (s steps) then(rest ir.Cmd) ir.Cmd {
 func (v *valueBuilder) callStatement(c *ast.CallExpr) ir.Cmd {
 	name, actuals := v.callee(c)
 	if name == "" {
-		v.reject(c, "unsupported call statement, expected a direct helper")
+		v.rejectCall(c)
 	}
-	if pos, ok := v.d.unreachable[name]; ok {
+	if pos, ok := v.d.unreachable[v.spelled(name)]; ok {
 		// Reject before evaluating even the receiver and arguments. Any
 		// execution reaching this statement violates total correctness.
-		v.rejected[name] = true
+		v.rejected[v.spelled(name)] = true
 		v.sites = append(v.sites, fmt.Sprintf("unreachable %s %s at %s", name, pos, v.position(c)))
 		return ir.Reject{}
 	}
@@ -197,21 +209,41 @@ func (v *valueBuilder) callStatement(c *ast.CallExpr) ir.Cmd {
 	return seq.then(ir.Skip{})
 }
 
+// rejectCall explains why a call that names no known function is unsupported.
+func (v *valueBuilder) rejectCall(c *ast.CallExpr) {
+	if x, ok := ast.Unparen(c.Fun).(*ast.SelectorExpr); ok {
+		if sel := v.info.Selections[x]; sel != nil && sel.Kind() == types.MethodVal && types.IsInterface(sel.Recv()) {
+			v.reject(c, "call of an interface method")
+		}
+	}
+	if sig, ok := underlying(v.info.TypeOf(c.Fun)).(*types.Signature); ok && sig != nil {
+		if _, builtin := builtinCall(v.info, c); builtin == "" {
+			v.reject(c, "call of a function value. Only a function literal can be called, directly or through a variable that is never set to another value")
+		}
+	}
+	v.reject(c, "unsupported call statement, expected a direct helper")
+}
+
 // helper returns the contract of a callee and its index in the program.
 func (v *valueBuilder) helper(c *ast.CallExpr, name string) (int, *ir.Contract) {
-	if spec, ok := v.d.uses[name]; ok {
+	called := v.spelled(name)
+	if fn := v.functions[name]; fn != nil && fn.lit != nil {
+		// The contract of a literal is part of the contract that calls it.
+		_, spec, _ := strings.Cut(v.name, "@")
+		name = specKey(name, spec)
+	} else if spec, ok := v.d.uses[name]; ok {
 		name = specKey(name, spec.text)
 	} else if v.implicit {
 		// Inferred callers have no uses clauses. Pick the same safety
 		// contract as the project traversal for each local helper.
 		if fn := v.functions[name]; fn != nil {
-			name = v.specFor(v.goFile(fn)).safetyKey(name)
+			name = v.safetyKey(fn)
 		}
 	}
 	n := slices.IndexFunc(v.deps, func(d dependency) bool { return d.name == name })
 	if n < 0 {
 		n = len(v.deps)
-		_, assumed := v.d.assumes[name]
+		_, assumed := v.d.assumes[called]
 		spec := v.spec.imports.helpers[name]
 		if spec != nil {
 			assumed = true
@@ -220,7 +252,7 @@ func (v *valueBuilder) helper(c *ast.CallExpr, name string) (int, *ir.Contract) 
 			target := v.source.target(name)
 			b := target.src.bind(target.name)
 			if assumed && b.implicit {
-				fail(invalid, v.d.assumes[name], "assumes %s requires an explicit helper contract", name)
+				fail(invalid, v.d.assumes[called], "assumes %s requires an explicit helper contract", name)
 			}
 			spec = target.src.signature(b)
 		}
@@ -235,12 +267,18 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, se
 	if seq == nil {
 		v.reject(c, "helper call in a conditionally evaluated operand")
 	}
-	if _, ok := v.d.unreachable[name]; ok {
+	if _, ok := v.d.unreachable[v.spelled(name)]; ok {
 		v.reject(c, "unreachable requires a standalone call statement")
 	}
 	n, spec := v.helper(c, name)
 	args := make([]ir.Value, 0, spec.Signature.Params().Len())
+	first := 0
+	if fn := v.functions[name]; fn != nil && fn.lit != nil {
+		args = append(args, v.captureArguments(c, fn)...)
+		first = len(args)
+	}
 	for i, x := range actuals {
+		i += first
 		var arg ir.Value
 		if model := v.spec.imports.model(v.info.TypeOf(x)); model != nil {
 			arg = v.opaqueInput(x)

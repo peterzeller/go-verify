@@ -1,0 +1,16 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use after_store, can_read, reads_old, unchanged, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_closures_Total_2eadd as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (grind only requires, (grind only (routine, start.writes, requires),
+      record {
+        owned = grind only (start.writes, requires);
+        then = (grind only (routine, start.writes, requires),
+            finishes (after_store (unchanged start)) λ back can. ((grind only (requires, can),
+                (grind only (routine, start.writes, requires), grind only can)),
+              (grind only (requires, can), grind only can)));
+      })))

@@ -96,6 +96,7 @@ func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 	if err != nil || len(proofs) < 43 {
 		t.Fatal("missing example proofs", err)
 	}
+	inner := map[string]bool{}      // function literals run as a part of their function
 	nativeOnly := map[string]bool{} // the workers can't exchange an input or result
 	for _, proof := range proofs {
 		pkg := filepath.Dir(filepath.Dir(proof))
@@ -104,12 +105,19 @@ func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 			continue
 		}
 		src := load(pkg, "")
+		if src.functions[name].lit != nil {
+			inner[proof] = true
+			continue
+		}
 		if unserializedIn(src.bind(name).sig) != nil {
 			nativeOnly[proof] = true
 			continue
 		}
 	}
 	for _, proof := range proofs {
+		if inner[proof] {
+			continue
+		}
 		pkg := filepath.Dir(filepath.Dir(proof))
 		name := filepath.Base(proof)
 		t.Run(filepath.Base(pkg)+"/"+name, func(t *testing.T) {
@@ -126,6 +134,15 @@ func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 				// refusal to substitute a contract for an executable body.
 				src := load(pkg, "")
 				expect(t, unsupported, "no concrete implementation", func() {
+					src.linkHelpers(src.translate(name), map[string]bool{})
+				})
+				compare = false
+			}
+			if name == "Factorial" {
+				// The model runs a program, and a call as the program of the
+				// callee. A recursive one has no end.
+				src := load(pkg, "")
+				expect(t, unsupported, "recursive helper Factorial.fact", func() {
 					src.linkHelpers(src.translate(name), map[string]bool{})
 				})
 				compare = false

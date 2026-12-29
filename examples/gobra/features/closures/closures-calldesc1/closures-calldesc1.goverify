@@ -30,7 +30,11 @@ func (self Acc) res(x int, y int) bool {
 }
 
 func main() {
-    // gobra[closure contract]: requires x >= 0 preserves acc(&accum) && accum >= 0 ensures accum == old(accum) + x && y == accum for accumulate
+    func cl(x int) (y int) {
+        requires x >= 0
+        borrows write(&accum) && accum >= 0
+        ensures accum == old(accum) + x && y == accum
+    }
     // gobra[closure contract]: proof cl implements spec{Acc{&accum}} { unfold Acc{&accum}.inv() res = cl(x) as accumulate fold Acc{&accum}.inv() }
 }
 

@@ -27,6 +27,11 @@ func (x *expr) permissions(out map[string]bool) {
 			refs = ref.args
 		}
 		for _, ref := range refs {
+			if ref.form == unaryExpr && ref.arg(0).form == nameExpr {
+				path := "&" + ref.arg(0).text // a captured variable
+				out[path] = out[path] || x.text == "write"
+				continue
+			}
 			out[ref.path()] = out[ref.path()] || x.text == "write"
 		}
 	}
@@ -121,8 +126,16 @@ func (s *source) missingBorrows(b *binding) []string {
 		}
 		return false
 	}
-	ast.Inspect(fn.Body, func(n ast.Node) bool {
+	shared := map[types.Object]bool{}
+	for _, c := range b.captured() {
+		shared[c.obj] = c.ref
+	}
+	for n := range inside(fn.Body) {
 		switch n := n.(type) {
+		case *ast.Ident:
+			if n != nil && shared[s.info.Uses[n]] {
+				need("&"+n.Name, n, targets[n])
+			}
 		case *ast.AssignStmt:
 			if n != nil && n.Tok != token.DEFINE {
 				for _, x := range n.Lhs {
@@ -151,8 +164,7 @@ func (s *source) missingBorrows(b *binding) []string {
 				readThrough(n.X, n.X, isContainer(n.X) && !(slice && n.Value == nil))
 			}
 		}
-		return true
-	})
+	}
 	var out []string
 	for path, at := range reads {
 		if writes[path] == "" {
@@ -167,11 +179,14 @@ func (s *source) missingBorrows(b *binding) []string {
 }
 
 // parameterObjects returns the objects of the receiver and parameters.
-func (s *source) parameterObjects(fn *ast.FuncDecl) map[types.Object]bool {
+func (s *source) parameterObjects(fn *function) map[types.Object]bool {
 	params := map[types.Object]bool{}
 	var lists []*ast.FieldList
-	if fn.Recv != nil {
-		lists = append(lists, fn.Recv)
+	for _, c := range fn.captures {
+		params[c.obj] = !c.ref
+	}
+	if fn.decl != nil && fn.decl.Recv != nil {
+		lists = append(lists, fn.decl.Recv)
 	}
 	if fn.Type != nil {
 		lists = append(lists, fn.Type.Params)

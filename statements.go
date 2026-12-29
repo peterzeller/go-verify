@@ -56,10 +56,14 @@ func (v *valueBuilder) variable(obj types.Object) (ir.Value, bool) {
 }
 
 // function translates the body. Parameters and named results come first.
-func (v *valueBuilder) function(fn *ast.FuncDecl) ir.Cmd {
+func (v *valueBuilder) function(fn *function) ir.Cmd {
 	var cmds []ir.Cmd
 	params, sig := v.concrete.Params(), v.program.Signature
-	for i := range params.Len() {
+	for i, c := range fn.captures {
+		param := guard.Var(sig.Params(), i)
+		v.vars[c.obj] = v.declare(guard.Var(params, i).Name(), param.Type(), ir.Value{Type: param.Type(), Node: ir.Input(i)})
+	}
+	for i := len(fn.captures); i < params.Len(); i++ {
 		obj := params.At(i)
 		if obj.Name() == "" || obj.Name() == "_" {
 			continue
@@ -254,7 +258,7 @@ func (v *valueBuilder) variables(x *ast.DeclStmt, spec *ast.ValueSpec) ir.Cmd {
 	}
 	var cmds []ir.Cmd
 	for _, name := range spec.Names {
-		if name.Name == "_" {
+		if name.Name == "_" || v.silent(name) {
 			continue
 		}
 		obj := v.declared(name)

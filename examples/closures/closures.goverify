@@ -1,0 +1,72 @@
+package closures
+
+func Total(a, b int) int {
+    ensures result == a + b
+    func add(x int) (now int) {
+        borrows write(&total)
+        ensures total == old(total) + x && now == total
+    }
+}
+
+func Bump(c *Counter, by int) {
+    requires c != nil
+    borrows write(c)
+    ensures c.N == old(c.N) + by + by && c.Calls == old(c.Calls) + 2
+    func bump() {
+        requires c != nil
+        borrows write(c)
+        ensures c.N == old(c.N) + by && c.Calls == old(c.Calls) + 1
+    }
+}
+
+def fact(n int) int {
+    if n <= 0 { return 1 }
+    return n * fact(n - 1)
+}
+
+func Factorial(n int) int {
+    requires n <= 20 // larger results overflow
+    ensures result == fact(n)
+    func fact(n int) int {
+        ensures result == fact(n)
+        decreases n
+    }
+}
+
+func Above(xs []int, limit int) (all bool) {
+    borrows read(xs)
+    ensures all implies forall i in 0..len(xs) { xs[i] > limit }
+    func check(x int) {
+        borrows write(&all)
+        ensures all == (old(all) && x > limit)
+    }
+    loop as done {
+        invariant write(&all)
+        invariant all implies forall i in 0..done { xs[i] > limit }
+    }
+}
+
+func Last(xs []int) int {
+    ensures result == len(xs) - 1
+    func get() int { ensures result == i }
+    loop {
+        invariant 0 <= i && i <= len(xs) && last == i - 1
+        decreases len(xs) - i
+    }
+}
+
+// The literals of one function are numbered. A literal inside another one
+// belongs to the contract of that literal.
+func Nested(a, b int) int {
+    ensures result == a - 3*b
+    func twice(x int) int {
+        ensures result == 2*x + b
+        func plus(y int) int { ensures result == x + y + b }
+    }
+    func 2(y int) int { ensures result == a - y }
+}
+
+func Adder(a int) func(int) int {
+    ensures result != nil
+    func (b int) int { ensures result == a + b }
+}

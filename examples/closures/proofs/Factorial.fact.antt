@@ -1,0 +1,24 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read, nothing, nothing_lent, reads_old, writes_old
+from goverify.GV.Recursion use smaller_is
+from goverify.GV.Solve use words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_closures_Definitions_closures as D1
+use goverify.Generated.examples_closures_Factorial_2efact as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes.
+          finishes nothing
+            λ back can. (grind only (D1.equation_fact, yes), grind only (D1.equation_fact, yes));
+      otherwise = λ no. record {
+        meets = deps;
+        lent = nothing_lent;
+        requires = λ lent can. (tt, (grind only (routine, no), grind only (routine, no)));
+        then = λ r later _ _ returned. finishes nothing λ back can.
+            (grind only (words, smaller_is, D1.equation_fact, returned.ensures),
+              grind only (words, smaller_is, D1.equation_fact, no, returned.ensures));
+      };
+    })

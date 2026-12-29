@@ -5,6 +5,6 @@ package issue000697
 // gobra-note[predicate]: pred (impl Impl) inv() { acc(impl.x) }
 
 func main() {
-    // gobra[closure contract]: preserves acc(&x) for closureImpl
+    func cl() int { borrows write(&x) }
     // gobra[closure contract]: proof cl implements pkg.ClosureSpec{Impl{&x}} { unfold Impl{&x}.inv() res = cl() as closureImpl fold Impl{&x}.inv() }
 }

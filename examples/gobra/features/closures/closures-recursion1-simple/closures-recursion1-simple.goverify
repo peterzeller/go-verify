@@ -14,7 +14,11 @@ func fact(n int) int {
 }
 
 func main() {
-    // gobra[closure contract]: requires n >= 0 preserves acc(&c, 1/2) && c === factorial ensures r == fact(n) decreases n for factorial
+    func c(n int) (r int) {
+        requires n >= 0
+        ensures r == factorial(n)
+        decreases n
+    }
 }
 
 func assert(ok bool) {

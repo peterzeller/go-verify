@@ -33,7 +33,7 @@ func functionKey(fn *types.Func) string {
 func (s *source) canonical(name string) string {
 	if s.functions[name] == nil {
 		for key, fn := range s.functions {
-			if fn != nil && fn.Recv != nil && s.displayName(fn) == s.pkg.Path()+"."+name {
+			if fn != nil && fn.root().decl.Recv != nil && s.displayName(fn) == s.pkg.Path()+"."+name {
 				return key
 			}
 		}
@@ -56,6 +56,9 @@ func withReceiver(sig *types.Signature) *types.Signature {
 func (v *valueBuilder) callee(c *ast.CallExpr) (string, []ast.Expr) {
 	var obj types.Object
 	args := c.Args
+	if lit := v.literalAt(v.fn, c.Fun); lit != nil {
+		return lit.key, args
+	}
 	switch f := ast.Unparen(c.Fun).(type) {
 	case *ast.Ident:
 		obj = v.info.Uses[f]
@@ -92,7 +95,7 @@ func (v *valueBuilder) callee(c *ast.CallExpr) (string, []ast.Expr) {
 			}
 			key := fn.Name()
 			decl := pkg.functions[key]
-			if decl == nil || pkg.info.Defs[decl.Name] != fn {
+			if decl == nil || pkg.info.Defs[decl.decl.Name] != fn {
 				v.reject(c, "linked calls require a direct package function")
 			}
 			if v.spec.imports.names[fn] != "" {
@@ -120,7 +123,7 @@ func (v *valueBuilder) callee(c *ast.CallExpr) (string, []ast.Expr) {
 		}
 	}
 	name := functionKey(fn)
-	if decl := v.functions[name]; decl != nil && v.info.Defs[decl.Name] == fn {
+	if decl := v.functions[name]; decl != nil && decl.decl != nil && v.info.Defs[decl.decl.Name] == fn {
 		return name, args
 	}
 	return "", nil

@@ -12,8 +12,8 @@ import (
 // requires true, ensures true and an empty footprint. Nothing is inferred
 // from the body, so a body that reads or writes memory reachable from its
 // inputs fails until a written contract lists the borrow it needs.
-func (s *source) safetyContract(fn *ast.FuncDecl, sig *types.Signature) *declaration {
-	d := &declaration{name: lexeme{token.IDENT, s.key(fn), s.pos(fn.Name)}}
+func (s *source) safetyContract(fn *function, sig *types.Signature) *declaration {
+	d := &declaration{name: lexeme{token.IDENT, fn.key, s.pos(fn)}}
 	for p := range sig.Params().Variables() {
 		if p.Name() == "" || p.Name() == "_" {
 			continue

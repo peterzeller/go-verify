@@ -66,11 +66,22 @@ func newLogic(s *source, b *binding, post bool) *logic {
 // memory they refer to differs.
 func (l *logic) inputs() map[string]ir.Value {
 	out := map[string]ir.Value{}
+	captured := l.binding.captured()
+	for i, c := range captured {
+		v := ir.Value{Type: guard.Var(l.binding.sig.Params(), i).Type(), Node: ir.Input(i)}
+		if c.ref {
+			v = ir.Value{Type: c.obj.Type(), Node: ir.Deref{Root: v}}
+		}
+		if c.visible {
+			out[c.obj.Name()] = v
+		}
+	}
+	first := len(captured)
 	for i, p := range l.binding.d.params {
-		out[p.name] = ir.Value{Type: guard.Var(l.binding.sig.Params(), i).Type(), Node: ir.Input(i)}
+		out[p.name] = ir.Value{Type: guard.Var(l.binding.sig.Params(), first+i).Type(), Node: ir.Input(first + i)}
 	}
 	if len(l.binding.d.params) == 0 {
-		for i := range l.binding.sig.Params().Len() {
+		for i := first; i < l.binding.sig.Params().Len(); i++ {
 			p := guard.Var(l.binding.sig.Params(), i)
 			out[p.Name()] = ir.Value{Type: p.Type(), Node: ir.Input(i)}
 		}
@@ -425,6 +436,14 @@ func (l *logic) name(x *expr) ast.Expr {
 			fail(invalid, x.pos, "a contract cannot read the package variable %s", x.text)
 		}
 		return l.hold(ir.Value{Type: v.Type(), Node: l.src.errorTag(x.text, nil)}, x.text)
+	}
+	if f := l.binding.fn; f != nil && f.lit != nil {
+		scope := guard.Ptr(l.src.info.Scopes[f.Type])
+		if _, obj := scope.LookupParent(x.text, f.Body.Lbrace); obj != nil && obj.Parent() != l.src.pkg.Scope() && obj.Parent() != types.Universe {
+			if _, ok := obj.(*types.Var); ok {
+				fail(invalid, x.pos, "the function literal %s doesn't use the variable %s, so its contract can't name it", f.key, x.text)
+			}
+		}
 	}
 	if x.text == "completed" {
 		fail(invalid, x.pos, "completed was replaced by a name of your choice, for example loop as done { ... }")

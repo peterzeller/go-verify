@@ -25,7 +25,7 @@ func test2() {
 }
 
 func test3() {
-    // gobra-note[closure contract]: decreases pure for ret5
+    func c(n int) int { ensures result == 5 }
     // gobra[closure contract]: proof c implements generic { return c(a) as ret5 }
     // gobra[closure]: assert c implements ret5
     // gobra[closure contract]: proof c implements pureGeneric { return c(a) as ret5 }

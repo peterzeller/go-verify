@@ -3,6 +3,7 @@ package main
 import (
 	"go/token"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -128,6 +129,26 @@ func (c *checker) check(name string) []string {
 				fail(unproved, token.Position{}, "dependency %s is conditional: %s", dep.name, strings.Join(rest, ", "))
 			}
 			open = append(open, dep.name+" via "+strings.Join(rest, ", "))
+		}
+	}
+	checked[key] = open
+	// The contract contains those of its function literals. Check them as
+	// well if the function doesn't call them.
+	delete(visiting, key)
+	inner := key + " literals"
+	visiting[inner] = true // a search is for the named function
+	defer delete(visiting, inner)
+	for _, lit := range c.selected().contracted(name) {
+		if slices.ContainsFunc(a.deps, func(d dependency) bool { return d.name == lit }) {
+			continue
+		}
+		var rest []string
+		if d := diagnose(func() { rest = c.check(lit) }); d.status != 0 {
+			delete(checked, key)
+			fail(d.status, token.Position{}, "function literal %s: %s", lit, d.text)
+		}
+		if len(rest) > 0 {
+			open = append(open, lit+" via "+strings.Join(rest, ", "))
 		}
 	}
 	checked[key] = open
