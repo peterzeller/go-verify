@@ -14,7 +14,7 @@ go run report.go features/slices issues/000019      # some tests
 go run report.go -logs /tmp/gobra-logs issues       # keep the output for each test
 ```
 
-A full run takes about half an hour on four cores, almost all of it for searches that fail. The program builds go-verify, compiles all ports and checks each package in a temporary copy. It uses a saved proof from `proofs/` if there is one and searches for a proof otherwise, for at most a minute per function. Set another limit with `-search-time`. The exit code is 0 when all selected tests were checked, whatever their outcome.
+A full run takes about 25 minutes on four cores, almost all of it for searches that fail. The program builds go-verify, compiles all ports and checks each package in a temporary copy. It uses a saved proof from `proofs/` if there is one and searches for a proof otherwise, for at most a minute per function. Set another limit with `-search-time`. The exit code is 0 when all selected tests were checked, whatever their outcome.
 
 To work on a single test, use go-verify in this directory.
 

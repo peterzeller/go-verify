@@ -382,6 +382,32 @@ func (c *checker) stageAntt(root string, a artifact, proof string) *anttProject 
 	return p
 }
 
+// addAttempts declares a module for each worker of the search. The function
+// that it returns takes them out again.
+func (p *anttProject) addAttempts(workers int) func() {
+	dir := filepath.Join(p.dir, "src", "Attempt")
+	var list strings.Builder
+	for worker := range workers {
+		name := fmt.Sprintf("worker%d", worker)
+		write(p.path("Attempt", name), "")
+		list.WriteString("pub mod " + name + "\n")
+	}
+	write(dir+".antt", list.String())
+	lib := filepath.Join(p.dir, "src", "Lib.antt")
+	text, err := os.ReadFile(lib)
+	must(err)
+	write(lib, string(text)+"pub mod Attempt\n")
+	return func() {
+		p.list()
+		must(os.Remove(dir + ".antt"))
+		must(os.RemoveAll(dir))
+	}
+}
+
+// maxWorkers bounds the runs of antt at the same time. Each needs some hundred
+// megabytes of memory.
+const maxWorkers = 8
+
 // searchAntt is the prove command: it fills in the holes of the outline. The
 // result becomes the user's proof only if there is none, or just the outline,
 // and is checked like any other.
@@ -392,15 +418,19 @@ func (c *checker) searchAntt(a artifact) *proofInput {
 	name, key := guard.Ptr(a.binding).name, anttKey(a.key)
 	p := c.stageAntt(root, a, a.anttTemplate())
 	deadline := time.Now().Add(c.searchTime)
-	proof, left := antt.Search(a.program, key, deadline, c.quick, func(candidate string) (string, bool) {
-		writeChanged(p.path("Proof", key), candidate)
+	workers := min(runtime.GOMAXPROCS(0), maxWorkers)
+	removeAttempts := p.addAttempts(workers)
+	defer removeAttempts()
+	proof, left := antt.Search(a.program, key, deadline, c.quick, workers, func(worker int, candidate string) (string, bool) {
+		module := fmt.Sprintf("worker%d", worker)
+		writeChanged(p.path("Attempt", module), candidate)
 		ctx, cancel := context.WithDeadline(context.Background(), deadline)
 		defer cancel()
 		if limit := c.searchTime / 6; time.Until(deadline) > limit {
 			ctx, cancel = context.WithTimeout(ctx, limit)
 			defer cancel()
 		}
-		out, code := p.runFor(ctx, p.path("Proof", key), "--no-advice", "--allow-holes")
+		out, code := p.runFor(ctx, p.path("Attempt", module), "--no-advice", "--allow-holes", "--allow-axioms", "goverify.Attempt."+module+"."+antt.Skipped)
 		if code == 2 {
 			fail(failure, token.Position{}, "antt:\n%s", out)
 		}
