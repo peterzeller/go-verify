@@ -114,9 +114,24 @@ For quick feedback, limit the search. For a harder proof, give it more time.
 
 - `--search-time D` is the limit for each function, three minutes by default. No run of antt starts after it, and one run gets at most a sixth of the time. At the limit, the proof keeps the terms that were found and a hole for the rest.
 - `--quick` saves the first proof that is found. Otherwise the search goes on to drop the facts that the proof doesn't need, which makes it shorter and faster to check.
+- `--thorough` goes on with more steps for the holes that are still open. It can double the time and seldom finds anything.
 - The search runs antt on up to eight processors at once. Set `GOMAXPROCS=1` to use only one.
 
-An open hole provides no counterexample. The [antt guide](../antt/README.md#the-search) explains how the search works. Its limits don't apply to `check`, which gives antt's [steps per task](https://github.com/anthropics/rattle/blob/main/antt/README.md) their default.
+### Why a hole is open
+
+If `prove` leaves holes, it lists them with a reason at the end of its output:
+
+| Reason | What to do |
+|---|---|
+| nothing that the search knows applies | Look at the goal. Add a missing clause to the contract, or prove a [lemma](goverify.md#shared-lemmas) |
+| some attempts hit the step limit | Try `--thorough`, or state a step in between by hand |
+| the time ran out | Raise `--search-time` |
+
+For arithmetic, it can also name values of the parameters at which the goal fails, such as `x = -2`. They come from antt's tactic `omega` and satisfy the facts that it knows. If it misses a fact, such as an invariant that is too weak, the values may be impossible in the program.
+
+To see if the contract itself is wrong, run the `go-verify test` command that `prove` prints. It [searches for a counterexample](testing.md) by running your Go code, including package initialization, so `prove` doesn't start it by itself. If it finds none, the contract can still be wrong.
+
+The [antt guide](../antt/README.md#the-search) explains how the search works. Its limits don't apply to `check`, which gives antt's [steps per task](https://github.com/anthropics/rattle/blob/main/antt/README.md) their default.
 
 ## Choose a scope
 

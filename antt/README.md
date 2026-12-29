@@ -136,17 +136,21 @@ file was edited. After ten paths or 400 commands it leaves the remaining program
 `FACTS` stands for the names in scope that can help. A closer that antt accepts stays. At the end the search drops the facts that a
 term doesn't need, which makes the proof shorter to read and faster to check.
 
-- **Effort.** A call that succeeds usually needs few steps, while one that fails uses all it may take. So each closer first gets
-  100,000 steps on every hole, then 1,000,000 on those that are left, and last antt's default. The saved proof has no
-  limits in it, unless the time ran out while the search still had to choose among several calls in a `first_of`.
+- **Effort.** A call that succeeds usually needs few steps, while one that fails can use all it may take. So each closer first gets
+  100,000 steps on every hole, then 1,000,000 on those that are left. `--thorough` goes on with antt's default, which takes as long
+  as both together and found 3 of 639 terms when we counted. The saved proof has no limits in it.
+- **No repetition.** antt says whether a call hit its limit or ran out of things to try. More steps rarely help the second kind, so
+  the search repeats it only for the first closer. `omega` can refuse a call over a fact that isn't about numbers. The search then
+  leaves that fact out.
 - **Several runs at once.** antt checks one file on one thread. The search divides the open holes among up to eight runs, or as many
-  as there are processors. `GOMAXPROCS=1` turns that off.
+  as there are processors. If few holes are left, it tries several closers for them at once. `GOMAXPROCS=1` turns that off.
 - **Only the holes of the run.** antt prints every open hole with its context, which can take longer than a check. A candidate
   therefore closes the other holes with an axiom, `skipped`. The last run checks the result without it, and `check` refuses it.
 - **Time.** No run starts after the limit, three minutes per function unless `--search-time` says otherwise, and one run gets at
   most a sixth of it. There is no recursion over proof states, so the search can't loop.
 - **What it writes.** The result is a normal proof file. `check` and CI check it and never search. If holes are left, the file has
-  what was found, and `prove` may replace it until you edit it.
+  what was found, and `prove` may replace it until you edit it. For each hole, `prove` tells you [why it is
+  open](../docs/projects.md#why-a-hole-is-open).
 - **Trust.** Nothing trusts the search. The proof is checked like one that you write.
 
 The closers are in `internal/antt/search.go`, their lists of lemmas in `Auto.antt`. A new closer should help more than one program:

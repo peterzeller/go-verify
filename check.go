@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/peterzeller/go-verify/internal/antt"
 	"github.com/peterzeller/go-verify/internal/guard"
 )
 
@@ -15,6 +16,7 @@ type checker struct {
 	quiet      bool
 	searchTime time.Duration // for each function
 	quick      bool          // keep facts that a found proof doesn't need
+	thorough   bool          // let the search try with more steps
 	visiting   map[string]bool
 	checked    map[string][]string
 	clean      bool                    // the --no-cache option
@@ -35,6 +37,7 @@ var recordTime = func(stage string, start time.Time) {}
 type proofInput struct {
 	a           artifact
 	path, proof string
+	open        []antt.Hole // what the search left
 }
 
 func (c *checker) verifyInput(p *proofInput) {
@@ -61,7 +64,17 @@ func (c *checker) verifyInput(p *proofInput) {
 		for _, flag := range s.replayFlags() {
 			command += " " + flag
 		}
+		if len(p.open) > 0 {
+			detail += "\nOpen holes:\n"
+			for _, h := range p.open {
+				detail += "  ?" + h.Name + ": " + h.Why + "\n"
+			}
+		}
 		detail += "\nTo continue manually, edit " + path + " and run\n" + command + " " + shellQuote(dir)
+		if !s.safety && !s.linked() { // there is a contract to test
+			test := "go-verify test " + strings.Join(append(functionFlags(name), s.replayFlags()...), " ")
+			detail += "\nIf the contract may be wrong, look for a counterexample. This runs the Go code:\n" + test + " " + shellQuote(dir)
+		}
 	}
 	fail(d.status, token.Position{}, "%s\n%s", strings.Join(a.sites, "\n"), detail)
 }
