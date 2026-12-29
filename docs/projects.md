@@ -114,6 +114,7 @@ For quick feedback, limit the search. For a harder proof, give it more time.
 
 - `--search-time D` is the limit for each function, three minutes by default. No run of antt starts after it, and one run gets at most a sixth of the time. At the limit, the proof keeps the terms that were found and a hole for the rest.
 - `--quick` saves the first proof that is found. Otherwise the search goes on to drop the facts that the proof doesn't need, which makes it shorter and faster to check.
+- The search runs antt on up to eight processors at once. Set `GOMAXPROCS=1` to use only one.
 
 An open hole provides no counterexample. The [antt guide](../antt/README.md#the-search) explains how the search works. Its limits don't apply to `check`, which gives antt's [steps per task](https://github.com/anthropics/rattle/blob/main/antt/README.md) their default.
 

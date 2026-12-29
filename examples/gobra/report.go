@@ -167,7 +167,11 @@ func run(ctx context.Context, workers int, tool, out, logs string, search, limit
 			defer wg.Done()
 			// go-verify locks its build directory for one process, so each
 			// worker has its own.
-			env := []string{"GOVERIFY_CACHE=" + filepath.Join(work, fmt.Sprintf("cache%d", i))}
+			env := []string{
+				"GOVERIFY_CACHE=" + filepath.Join(work, fmt.Sprintf("cache%d", i)),
+				// A search uses all processors that it may. Share them fairly.
+				fmt.Sprintf("GOMAXPROCS=%d", max(1, runtime.NumCPU()/workers)),
+			}
 			for dir := range jobs {
 				began := time.Now()
 				text, err := check(ctx, tool, tree, dir, env, search, limit)

@@ -133,9 +133,16 @@ file was edited. After ten paths or 400 commands it leaves the remaining program
 ### The search
 
 `go-verify prove` tries a fixed list of closers on each hole, such as `omega (words, FACTS)` and `grind only (routine, FACTS)`, where
-`FACTS` stands for the names in scope that can help. One run of antt tries a closer on all open holes. A closer that antt accepts
-stays. At the end the search drops the facts that a term doesn't need, which makes the proof shorter to read and faster to check.
+`FACTS` stands for the names in scope that can help. A closer that antt accepts stays. At the end the search drops the facts that a
+term doesn't need, which makes the proof shorter to read and faster to check.
 
+- **Effort.** A call that succeeds usually needs few steps, while one that fails uses all it may take. So each closer first gets
+  100,000 steps on every hole, then 1,000,000 on those that are left, and last antt's default. The saved proof has no
+  limits in it, unless the time ran out while the search still had to choose among several calls in a `first_of`.
+- **Several runs at once.** antt checks one file on one thread. The search divides the open holes among up to eight runs, or as many
+  as there are processors. `GOMAXPROCS=1` turns that off.
+- **Only the holes of the run.** antt prints every open hole with its context, which can take longer than a check. A candidate
+  therefore closes the other holes with an axiom, `skipped`. The last run checks the result without it, and `check` refuses it.
 - **Time.** No run starts after the limit, three minutes per function unless `--search-time` says otherwise, and one run gets at
   most a sixth of it. There is no recursion over proof states, so the search can't loop.
 - **What it writes.** The result is a normal proof file. `check` and CI check it and never search. If holes are left, the file has

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/peterzeller/go-verify/internal/antt"
 )
 
 // The prove command finds these proofs. The other tests check what it once
@@ -32,6 +34,10 @@ func TestProofSearch(t *testing.T) {
 			projectOutput(t, verified, "generate", "--func", tc.name, dir)
 			projectOutput(t, verified, "prove", "--func", tc.name, dir)
 			projectOutput(t, verified, "check", "--func", tc.name, dir)
+			// What the attempts use to be quick isn't for the reader.
+			if text := contents(t, proof); strings.Contains(text, antt.Skipped) || strings.Contains(text, " steps ") {
+				t.Fatalf("the saved proof has parts of an attempt:\n%s", text)
+			}
 		})
 	}
 }
