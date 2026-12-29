@@ -505,6 +505,7 @@ func TestAnttSoundness(t *testing.T) {
 	c := &checker{}
 	defer c.closeAntt()
 	p := c.openAntt(t.TempDir())
+	p.list()
 	ok, log := p.run(p.path("GV", "Sound"))
 	if !ok || strings.Contains(log, "axiom") {
 		t.Fatal(log)

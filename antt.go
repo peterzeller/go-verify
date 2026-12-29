@@ -239,13 +239,8 @@ func (c *checker) openAntt(root string) *anttProject {
 		return p
 	}
 	home := anttHome()
-	p := &anttProject{tool: anttTool(home), noCache: c.clean}
-	base := os.Getenv("GOVERIFY_CACHE")
-	if base == "" && !p.noCache {
-		var err error
-		base, err = os.UserCacheDir()
-		p.noCache = err != nil
-	}
+	base := cacheBase()
+	p := &anttProject{tool: anttTool(home), noCache: c.clean || base == ""}
 	if p.noCache {
 		if c.tmp == "" {
 			dir, err := os.MkdirTemp("", "go-verify-antt-")
@@ -269,6 +264,20 @@ func (c *checker) openAntt(root string) *anttProject {
 	}
 	c.projects[root] = p
 	return p
+}
+
+// cacheBase is the directory for everything that go-verify keeps between
+// runs, or empty if it keeps nothing.
+func cacheBase() string {
+	switch base := os.Getenv("GOVERIFY_CACHE"); base {
+	case "off":
+		return ""
+	case "":
+		base, _ = os.UserCacheDir() // empty on an error
+		return base
+	default:
+		return base
+	}
 }
 
 func privateDir(dir string) error {

@@ -18,9 +18,24 @@ func TestMain(m *testing.M) {
 	if err := os.Setenv("GOVERIFY_CACHE", "off"); err != nil {
 		panic(err)
 	}
+	// Models and single library files share one cache for the whole run.
+	runTests := m.Run
+	if os.Getenv("ANTT_CACHE_DIR") == "" {
+		dir, err := os.MkdirTemp("", "go-verify-tests-")
+		if err != nil {
+			panic(err)
+		}
+		if err := os.Setenv("ANTT_CACHE_DIR", dir); err != nil {
+			panic(err)
+		}
+		runTests = func() int {
+			defer os.RemoveAll(dir)
+			return m.Run()
+		}
+	}
 	path := os.Getenv("GOVERIFY_TIMINGS")
 	if path == "" {
-		os.Exit(m.Run())
+		os.Exit(runTests())
 	}
 	type stat struct {
 		count int
@@ -38,7 +53,7 @@ func TestMain(m *testing.M) {
 		stats[stage] = s
 	}
 	start := time.Now()
-	code := m.Run()
+	code := runTests()
 	elapsed := time.Since(start)
 
 	var report strings.Builder

@@ -1,10 +1,12 @@
 -- Machine integers for `omega`: one linear equation for each operation. They
 -- cover overflow, so nothing has to be small.
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from goverify.GV.Facts use eqb_refl
 from goverify.GV.Operators use invert, negate, quot, rem
 from goverify.GV.Solve use numbers, to_int_lit
 from goverify.GV.World use
-    Bits, Slice, add, bits, bits_ext, bits_fits, bits_val, eqb, len, lit, mul, of_int, sub, to_int
+    Bits, Slice, add, bits, bits_ext, bits_fits, bits_val, capacity, eqb, len, lit, mul, of_int,
+    sub, to_int, word
 use native.Bool as N
 use native.Int as Z
 from native.Int use up, ℤ
@@ -219,7 +221,13 @@ pub reached :
     (i n : Bits 64) → Z.◌≤◌ (to_int i) (to_int n) → Z.ltb (to_int i) (to_int n) ≡ false → i ≡ n
 reached i n low high = bits_ext (omega (wrap, low, high))
 
-pub ruleset products = (mul_over_add, next_product, zero_product, reached)
+pub full_slice : {A : Type 0} (s : Slice A) → s.capacity ≤ s.size → eqb (len s) (capacity s) ≡ true
+unfolding len capacity
+full_slice s h =
+    let e : s.size ≡ s.capacity = omega (s.fits, h) in
+    ap (λ n. eqb (word n) (word s.capacity)) e ∙ eqb_refl (word s.capacity)
+
+pub ruleset products = (mul_over_add, next_product, zero_product, reached, full_slice)
 
 -- ── Examples
 

@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -31,8 +30,8 @@ type anttModel struct {
 func modelProject(dir string) *anttProject {
 	home := anttHome()
 	p := &anttProject{dir: dir, tool: anttTool(home)}
-	if base, err := os.UserCacheDir(); os.Getenv("GOVERIFY_CACHE") != "" || err == nil {
-		p.cache = filepath.Join(cmp.Or(os.Getenv("GOVERIFY_CACHE"), base), "go-verify", "antt-v1", "models")
+	if base := cacheBase(); base != "" {
+		p.cache = filepath.Join(base, "go-verify", "antt-v1", "models")
 	}
 	p.install(home)
 	return p

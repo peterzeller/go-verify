@@ -170,7 +170,7 @@ func run(args []string) int {
 	v.automatic = v.command == "prove"
 	v.quiet = !verbose
 	v.searchTime, v.quick = searchTime, quick
-	v.clean = noCache || os.Getenv("GOVERIFY_CACHE") == "off"
+	v.clean = noCache || cacheBase() == ""
 	defer v.close()
 	if v.automatic && v.verbose {
 		fmt.Println("Automatic proof. Existing proof files are preserved and skipped.")
