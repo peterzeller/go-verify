@@ -30,11 +30,11 @@ func (d *definitions) uses() string {
 	return out + "\n"
 }
 
-// Nonrecursive predicates use E.Fact in the program itself. Shared
-// values have no implicit world parameter and return E.Expr. A definition that
-// owns memory is a T.Owned instead, for each world.
+// Nonrecursive predicates and values that read memory are part of the program
+// itself. The others return E.Expr, and take the world if they read memory. A
+// definition that owns memory is a T.Owned instead, for each world.
 func valueDefinitionSupported(def *ir.Definition) bool {
-	return def.Owns || !def.Reads && (def.Recursive || !isBool(def.Body.Type))
+	return def.Owns || def.Recursive || !def.Reads && !isBool(def.Body.Type)
 }
 
 // refer returns the name of a value definition in the module that is being
@@ -144,21 +144,22 @@ func (d *definitions) valueDefinition(def *ir.Definition) {
 	rest += result
 	size := func(x string) string { return flat(measure(atom(x), def.Params[def.Shrinks].Type)) }
 	again := "((y : " + x_ + ") → (◌<◌ " + size("y") + " " + size(x) + ") → " + rest + ")"
-	all := strings.Join(types, " → ") + " → " + result
+	// A definition that reads memory gets the world first.
+	step, world, binder, inWorld := "step_"+def.Name, "", "", ""
+	if def.Reads {
+		step, world, binder, inWorld = "(step_"+def.Name+" now)", " now", "(now : W.World) ", "W.World → "
+	}
 	b := d.out
-	b.WriteString("abbrev pub step_" + def.Name + " : (" + x + " : " + x_ + ") → " + again + " → " + rest + "\n")
-	b.WriteString("step_" + def.Name + " " + x + " self" + others + " = ")
+	fmt.Fprintf(b, "abbrev pub step_%s : %s(%s : %s) → %s → %s\n", def.Name, inWorld, x, x_, again, rest)
+	fmt.Fprintf(b, "step_%s%s %s self%s = ", def.Name, world, x, others)
 	body.write(b, 2)
-	fmt.Fprintf(b, "\n\npub %s : %s\n", name, all)
-	fmt.Fprintf(b, "%s %s = R.recursive (λ %s. %s) step_%s %s%s\n\n", name, strings.Join(names, " "), x, size(x), def.Name, x, others)
-	binders, call := "", name
+	fmt.Fprintf(b, "\n\npub %s : %s%s → %s\n", name, inWorld, strings.Join(types, " → "), result)
+	fmt.Fprintf(b, "%s%s %s = R.recursive (λ %s. %s) %s %s%s\n\n", name, world, strings.Join(names, " "), x, size(x), step, x, others)
+	// The recursive call has the arguments in the order of the definition.
+	binders, call, recall := binder, name+world, name+world
 	for i := range names {
 		binders += "(" + names[i] + " : " + types[i] + ") "
 		call += " " + names[i]
-	}
-	// The recursive call, with the arguments in the order of the definition
-	recall := name
-	for i := range names {
 		if i == def.Shrinks {
 			recall += " y"
 		} else {
@@ -166,8 +167,8 @@ func (d *definitions) valueDefinition(def *ir.Definition) {
 		}
 	}
 	rec := "(λ y _" + others + ". " + recall + ")"
-	fmt.Fprintf(b, "pub equation_%s : %s→ (◌≡◌ (%s) (step_%s %s %s%s))\nunfolding %s\n", def.Name, binders, call, def.Name, x, rec, others, name)
-	fmt.Fprintf(b, "equation_%s %s = ap (λ f. f%s) (R.recursive_is (λ %s. %s) step_%s %s)\n\n", def.Name, strings.Join(names, " "), others, x, size(x), def.Name, x)
+	fmt.Fprintf(b, "pub equation_%s : %s→ (◌≡◌ (%s) (%s %s %s%s))\nunfolding %s\n", def.Name, binders, call, step, x, rec, others, name)
+	fmt.Fprintf(b, "equation_%s%s %s = ap (λ f. f%s) (R.recursive_is (λ %s. %s) %s %s)\n\n", def.Name, world, strings.Join(names, " "), others, x, size(x), step, x)
 }
 
 // measure is the size that a recursion decreases.
@@ -190,8 +191,12 @@ func (p printer) call(x ir.Invoke) term {
 		switch f := x.Fn.Node.(type) {
 		case ir.FunctionOf:
 			def := guard.Ptr(f.Def)
-			if valueDefinitionSupported(def) || def.Recursive {
-				out := app(p.defs.refer(def), args...)
+			if valueDefinitionSupported(def) {
+				head := p.defs.refer(def)
+				if def.Reads {
+					args = slices.Concat([]term{p.world()}, args)
+				}
+				out := app(head, args...)
 				if def.Recursive { // it doesn't unfold by itself
 					out = app("E.call", out)
 				}

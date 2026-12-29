@@ -1,6 +1,6 @@
 -- Facts about the collections of a contract, for the solvers and for proofs.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
-from goverify.GV.Contents use Test, by, has, keep, keys, put_at
+from goverify.GV.Contents use Test, by, has, keep, keys, put_at, times
 from goverify.GV.Facts use discr
 from goverify.GV.Solve use at_other, at_same, tabulate_same
 from goverify.GV.World use
@@ -11,8 +11,8 @@ from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
-pub joined_assoc : {A : Type 0} (xs ys zs : List A)
-    → joined (joined xs ys) zs ≡ joined xs (joined ys zs)
+pub joined_assoc :
+    {A : Type 0} (xs ys zs : List A) → joined (joined xs ys) zs ≡ joined xs (joined ys zs)
 joined_assoc [] ys zs = refl
 joined_assoc (x ∷ xs) ys zs = ap (λ ys. x ∷ ys) (joined_assoc xs ys zs)
 
@@ -46,14 +46,11 @@ pub in_first : {A : Type 0} (z x : A) (xs ys : List A) → Within z x xs → Wit
 in_first z x [] ys (i, h, e) = absurd (omega h)
 in_first z x (y ∷ xs) ys (zero, h, e) = (0, omega, e)
 in_first z x (y ∷ xs) ys (suc i, h, e) =
-    let (j, k, f) = in_first z x xs ys (i, omega h, e) in
-    (suc j, omega k, f)
+    let (j, k, f) = in_first z x xs ys (i, omega h, e) in (suc j, omega k, f)
 
 pub in_last : {A : Type 0} (z x : A) (xs ys : List A) → Within z x ys → Within z x (joined xs ys)
 in_last z x [] ys h = h
-in_last z x (y ∷ xs) ys h =
-    let (j, k, f) = in_last z x xs ys h in
-    (suc j, omega k, f)
+in_last z x (y ∷ xs) ys h = let (j, k, f) = in_last z x xs ys h in (suc j, omega k, f)
 
 pub in_one : {A : Type 0} (z x y : A) → y ≡ x → Within z x [ y ]
 in_one z x y e = (0, omega, e)
@@ -112,6 +109,25 @@ unfolding has
 has_joined same x [] ys = refl
 has_joined same x (y ∷ xs) ys = rw (has_joined same x xs ys) (or_assoc (same.same x y) _ _)
 
+pub times_joined : {A : Type 0} (same : Test A) (x : A) (xs ys : List A)
+    → times same x (joined xs ys) ≡ times same x xs + times same x ys
+unfolding times
+times_joined same x [] ys = omega
+times_joined same x (y ∷ xs) ys = omega (times_joined same x xs ys)
+
+-- A sequence contains its elements.
+pub has_nth : {A : Type 0} (a : Eq A) (z : A) (xs : List A) (i : ℕ)
+    → i < count xs
+    → has (by a) (nth z xs i) xs ≡ true
+unfolding has by
+has_nth a z [] i h = absurd (omega h)
+has_nth a z (x ∷ xs) zero h = rw (a.refl x) refl
+has_nth a z (x ∷ xs) (suc i) h = rw (has_nth a z xs i (omega h)) (go (a.same (nth z xs i) x))
+  where
+    go : (b : Bool) → b || true ≡ true
+    go true = refl
+    go false = refl
+
 pub has_one : {A : Type 0} (a : Eq A) (x y : A) → has (by a) x [ y ] ≡ a.same y x
 unfolding has by
 has_one a x y = go (a.same x y) (same_sym a x y)
@@ -127,18 +143,19 @@ unfolding has keep by
 has_keep a p x [] = refl
 has_keep a p x (y ∷ ys) = go (has_keep a p x ys) (p y) refl (a.same x y) refl
   where
-    go : has (by a) x (keep p ys) ≡ has (by a) x ys && p x
+    go :
+        has (by a) x (keep p ys) ≡ has (by a) x ys && p x
         → (b : Bool) → p y ≡ b
         → (c : Bool) → a.same x y ≡ c
         → has (by a) x (cond b (y ∷ keep p ys) (keep p ys)) ≡ (a.same x y || has (by a) x ys) && p x
     go h true e true f = rw (f, a.sound x y f, e) refl
-    go h true e false f = rw f (h)
+    go h true e false f = rw f h
     go h false e true f = rw (h, f, a.sound x y f, e) (nothing _)
       where
         nothing : (b : Bool) → b && false ≡ false
         nothing true = refl
         nothing false = refl
-    go h false e false f = rw f (h)
+    go h false e false f = rw f h
 
 pub or_comm : (a b : Bool) → a || b ≡ b || a
 or_comm true true = refl
@@ -220,5 +237,5 @@ pub put_held : {A : Type 0} (m : Mem A) (w : World) (q : Shares) (s : Slice A) (
 unfolding at_index
 put_held m w q s n i x h = put_contents m w s n i x h
 
-pub ruleset collections = (count_joined, other_text, has_joined, has_keep, has_one, has_keys, keys_put,
-    present_same, put_contents, put_held)
+pub ruleset collections = (count_joined, other_text, has_joined, times_joined, has_keep, has_one,
+    has_keys, keys_put, present_same, put_contents, put_held)

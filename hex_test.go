@@ -112,7 +112,7 @@ func anttHexDifferential(t *testing.T) {
 			workers[name] = testWorkers(t, nil, dir, name, false)
 		}
 		tr := workers[name]
-		// Ask the native worker for precisely the words the Lean model
+		// Ask the native worker for precisely the words the model
 		// would have to reproduce, including the complete backing slice.
 		request := struct {
 			Case    property.Case

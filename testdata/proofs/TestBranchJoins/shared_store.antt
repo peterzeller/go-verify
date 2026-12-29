@@ -1,0 +1,78 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use after_store, unchanged
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.F as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes. record {
+        then = λ yes2. record {
+          then = λ yes3. (grind only (routine, requires),
+              record {
+                owned = grind only (routine, start.writes, requires);
+                then =
+                    finishes (after_store (unchanged start))
+                      λ back can. (grind only (routine, requires, can), grind only routine);
+              });
+          otherwise = λ no3. (grind only (routine, requires),
+              record {
+                owned = grind only (routine, start.writes, requires);
+                then =
+                    finishes (after_store (unchanged start))
+                      λ back can. (grind only (routine, requires, can), grind only routine);
+              });
+        };
+        otherwise = λ no2. record {
+          then = λ yes4. (grind only (routine, requires),
+              record {
+                owned = grind only (routine, start.writes, requires);
+                then =
+                    finishes (after_store (unchanged start))
+                      λ back can. (grind only (routine, requires, can), grind only routine);
+              });
+          otherwise = λ no4. (grind only (routine, requires),
+              record {
+                owned = grind only (routine, start.writes, requires);
+                then =
+                    finishes (after_store (unchanged start))
+                      λ back can. (grind only (routine, requires, can), grind only routine);
+              });
+        };
+      };
+      otherwise = λ no. record {
+        then = λ yes5. record {
+          then = λ yes6. (grind only (routine, requires),
+              record {
+                owned = grind only (routine, start.writes, requires);
+                then =
+                    finishes (after_store (unchanged start))
+                      λ back can. (grind only (routine, requires, can), grind only routine);
+              });
+          otherwise = λ no6. (grind only (routine, requires),
+              record {
+                owned = grind only (routine, start.writes, requires);
+                then =
+                    finishes (after_store (unchanged start))
+                      λ back can. (grind only (routine, requires, can), grind only routine);
+              });
+        };
+        otherwise = λ no5. record {
+          then = λ yes7. (grind only (routine, requires),
+              record {
+                owned = grind only (routine, start.writes, requires);
+                then =
+                    finishes (after_store (unchanged start))
+                      λ back can. (grind only (routine, requires, can), grind only routine);
+              });
+          otherwise = λ no7. (grind only (routine, requires),
+              record {
+                owned = grind only (routine, start.writes, requires);
+                then =
+                    finishes (after_store (unchanged start))
+                      λ back can. (grind only (routine, requires, can), grind only routine);
+              });
+        };
+      };
+    })

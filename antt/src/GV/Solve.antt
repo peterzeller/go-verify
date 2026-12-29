@@ -8,7 +8,7 @@ from goverify.GV.Facts use
 from goverify.GV.World use
     Arr, Bits, Loc, Mem, Ref, Shares, Slice, Str, Val, Word, World, add, alloc, at, at_index, bits,
     bits_val, capacity, count, elem, eqb, fill, hold, item, joined, larger, len, listed, lit, mul,
-    new_slice, nth, of_int, prefix, replace, same, sub, tabulate, take, text_len, to_int, word,
+    new_slice, nth, of_int, prefix, replace, same, seen, sub, tabulate, take, text_len, to_int, word,
     word_limit, write
 use native.Bool as N
 use native.Decide as D
@@ -123,6 +123,10 @@ double x = ap (bits 64) (omega (refl {a = x.val}))
 pub len_is : {A : Type 0} (s : Slice A) → Is (to_int (len s)) s.size
 len_is s = is_nat s.size (to_int_len s)
 
+pub capacity_is : {A : Type 0} (s : Slice A) → Is (to_int (capacity s)) s.capacity
+unfolding capacity
+capacity_is s = is_nat s.capacity (to_int_word s.capacity s.small)
+
 pub len_word : {A : Type 0} (s : Slice A) → len s ≡ word s.size
 unfolding len
 len_word s = refl
@@ -216,7 +220,7 @@ len_some s h = not_zero s.size λ e. ne_of_eqb h (len_lit {s = s} e)
     not_zero zero f = absurd (f refl)
     not_zero (suc n) f = omega
 
-pub ruleset words = (numbers, add_is, sub_is, lit_is, len_is, larger_is, sizes, nil_empty)
+pub ruleset words = (numbers, add_is, sub_is, lit_is, len_is, capacity_is, larger_is, sizes, nil_empty)
 
 -- ── The heap
 
@@ -234,6 +238,19 @@ at_other m w s i j v h = rw (go (N.eqb (s.offset + j) (s.offset + i)) refl)
     go : (b : Bool) → N.eqb (s.offset + j) (s.offset + i) ≡ b → same (elem s j) (elem s i) ≡ false
     go true e = absurd (h grind)
     go false e = rw e grind_qf
+
+-- The element is at another place than the write.
+pub at_untouched : {A : Type 0} (m : Mem A) (w : World) (l : Loc) (v : Val) (s : Slice A) (j : ℕ)
+    → same (elem s j) l ≡ false
+    → at_index m (write w l v) s j ≡ at_index m w s j
+unfolding at_index
+at_untouched m w l v s j h = rw h refl
+
+-- A borrow is worked out with the whole heap in view.
+pub at_seen : {A : Type 0} (m : Mem A) (w : World) (s : Slice A) (j : ℕ)
+    → at_index m (seen w) s j ≡ at_index m w s j
+unfolding at_index
+at_seen m w s j = refl
 
 -- A write to another object
 pub at_elsewhere :

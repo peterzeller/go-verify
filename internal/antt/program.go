@@ -58,6 +58,9 @@ var reserved = map[string]bool{
 	"unfoldable": true, "unfolding": true, "use": true, "where": true,
 }
 
+// Reserved reports whether a name is a word of antt.
+func Reserved(name string) bool { return reserved[name] }
+
 // fieldName spells a Go variable as a record field. Translator names use
 // dots and dollars, which a field cannot hold. The prime keeps them apart
 // from Go names.

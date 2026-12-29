@@ -1,0 +1,66 @@
+from Prim.Native.Nat use suc, ℕ, ◌≤◌
+from goverify.GV.Access use reading
+from goverify.GV.Append use appending, own_appended
+from goverify.GV.Cmd use Calls
+from goverify.GV.Facts use visible_owned
+from goverify.GV.Prefix use
+    Copied, Owns, backing_owned, finish, is_copied, nothing_copied, one_more, prefix, source_kept,
+    source_read
+from goverify.GV.Proof use give_part, own_none, unchanged
+from goverify.GV.Solve use auto, words, ◌&◌
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, finishes, goes_on, index, ranges
+from goverify.GV.World use Bits, Readable, Shares, Slice, World, lit, mem_bits, nil_slice, part_region, slice_region
+use goverify.Generated.examples_allocation_Collect as G
+from std.Path use refl, ◌≡◌
+
+abbrev Ints : Type 0
+Ints = Slice (Bits 64)
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (small : args.xs.size ≤ 1024) where
+  body : G.Loop1_body q w args o args.xs
+  body now u here test =
+      let i : ℕ = u.loop1_index in
+      let at = index args.xs {i = i} test in
+      let old : Copied mem_bits now args.xs u.buf i =
+        is_copied (omega (at.inside, small)) here.invariant.1 in
+      let readable : Readable now args.xs =
+        source_read {src = args.xs} {buf = u.buf} start.part here.owned in
+      grind only (auto, at.now, at.inside, readable)
+      & appending mem_bits 16 134217728 (lit 0) u.buf _ _ here.valid
+          record {
+            fits = λ _. omega (old.size, at.inside, small);
+            small = omega (old.size, at.inside, small);
+            owned = backing_owned {src = args.xs} {buf = u.buf} here.owned;
+          }
+          λ r after new.
+            let has : Owns q after args.xs r =
+              own_appended {k = reading (slice_region args.xs)} start.part here.valid here.owned
+                new in
+            let same =
+              source_kept mem_bits {src = args.xs} {buf = u.buf} start.part here.valid here.owned
+                new.frame in
+            let longer : Copied mem_bits after args.xs r (suc i) =
+              one_more old new.size new.others (rw at.now.0 at new.last) same at.inside in
+            goes_on at.inside has (prefix mem_bits args.xs r start.part at.inside has longer)
+
+  exit : G.Loop1_exit q w args o args.xs
+  exit now u here test =
+      let i≤n = here.invariant.0 in
+      let all : u.loop1_index ≡ args.xs.size = grind only (test, i≤n) in
+      let done : Copied mem_bits now args.xs u.buf u.loop1_index =
+        is_copied (omega (i≤n, small)) here.invariant.1 in
+      finishes
+        (give_part {k = reading (slice_region args.xs)} {all = part_region u.buf u.buf.capacity}
+          here.owned (visible_owned u.buf))
+        (finish mem_bits args.xs u.buf all done)
+
+pub conditions : Conditions G.program
+conditions w q args o start meets = (tt,
+    λ requires.
+      let small : args.xs.size ≤ 1024 = grind only (words, requires) in
+      let nothing_yet = own_none {k = reading (slice_region args.xs)} (unchanged start) λ l. refl in
+      ranges nothing_yet
+        (prefix mem_bits args.xs nil_slice start.part omega nothing_yet (nothing_copied refl))
+        (body w q args o start small) (exit w q args o start small))

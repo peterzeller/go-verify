@@ -2,12 +2,9 @@ package main
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/peterzeller/go-verify/internal/lean"
 )
 
 func contents(t *testing.T, path string) string {
@@ -60,14 +57,16 @@ func expect(t *testing.T, status int, fragment string, f func()) {
 	}
 }
 
+// The module of a function depends on nothing but the source. TestAnttProofs
+// shows what the modules mean.
 func TestTranslate(t *testing.T) {
 	for _, test := range []struct{ name, fn, fragment string }{
-		{"first", "First", "(read world «$x»"},
-		{"indexed", "Min", "(Cmd.loop"},
-		{"ranged", "Min", "(Cmd.range "},
-		{"helper", "Min", "(Cmd.call "},
-		{"higher", "First", "(elements "},
-		{"overflow", "Next", "(BitVec.ofNat 64 9223372036854775808)"},
+		{"first", "First", "(W.get (W.mem_bits {n = 64}) now s.xs 0)"},
+		{"indexed", "Min", "C.loop"},
+		{"ranged", "Min", "C.range"},
+		{"helper", "Min", "C.call"},
+		{"higher", "First", "(E.each "},
+		{"overflow", "Next", "9223372036854775808"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s := load(fixture(t, test.name), "")
@@ -117,6 +116,8 @@ func TestHostConstants(t *testing.T) {
 	}
 }
 
+// The check prints the program from the current source and contract. It takes
+// neither from the files that generate wrote.
 func TestDiscoveryAndRegeneration(t *testing.T) {
 	path := fixture(t, "first")
 	src := filepath.Join(path, "example.go")
@@ -126,68 +127,23 @@ func TestDiscoveryAndRegeneration(t *testing.T) {
 	write(filepath.Join(alt, "example.goverify"), contents(t, filepath.Join(path, "example.goverify")))
 	edit(t, filepath.Join(path, "example.goverify"), "result == xs[0]", "result == 0")
 	s := load(path, alt)
-	dir, proof := s.paths("First")
+	_, proof := s.paths("First")
 	before := contents(t, proof)
 	s.generate("First")
 	s.generate("First")
 	if before != contents(t, proof) {
 		t.Fatal("overwrote user proof")
 	}
-	if contents(t, filepath.Join(dir, "Generated.lean")) != s.translate("First").module() {
+	module := editorProject(moduleRoot(path)).path("Generated", "examples_first_First")
+	if contents(t, module) != s.translate("First").module() {
 		t.Fatal("wrong contract")
 	}
-	expect(t, invalid, "stale", func() { run([]string{"check", "--func", "First", path}) })
+	write(module, "damaged")
+	needsAntt(t)
+	expect(t, unproved, "First.antt:", func() { run([]string{"check", "--func", "First", path}) })
+	projectOutput(t, verified, "check", "--func", "First", "--spec-dir", alt, path)
 	edit(t, src, "xs[0]", "xs[1]")
-	expect(t, invalid, "stale", func() { run([]string{"check", "--func", "First", "--spec-dir", alt, path}) })
-}
-
-// These tests execute the real Lean kernel. Use go test -short for the frontend.
-func TestEndToEnd(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	if _, err := exec.LookPath("lean"); err != nil {
-		t.Fatal("Lean 4.24 is required (or use -short)")
-	}
-	for _, tc := range []struct{ name, fn string }{
-		{"first", "First"}, {"higher", "First"}, {"overflow", "Next"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			path := fixture(t, tc.name)
-			s := load(path, "")
-			leanStepsForAntt(s, tc.fn)
-			s.generate(tc.fn)
-			proves(t, tc.name+"/"+tc.fn, ran("check", "--func", tc.fn, path))
-		})
-	}
-}
-
-func TestProofPolicy(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	path := fixture(t, "first")
-	src := load(path, "")
-	src.generate("First")
-	c := checker{src: src, visiting: map[string]bool{}, checked: map[string][]string{}}
-	defer func() {
-		if c.tmp != "" {
-			os.RemoveAll(c.tmp)
-		}
-	}()
-	_, proof := src.paths("First")
-	valid := strings.Replace(strings.SplitN(contents(t, proof), lean.MemOpen, 2)[1], "theorem verified", "theorem good", 1)
-	for _, tc := range []struct{ name, body, msg string }{
-		{"weaker", "theorem verified : True := True.intro", "ype mismatch"},
-		{"indirect sorry", "theorem hidden : False := by sorry\ntheorem verified : TotalCorrect program := False.elim hidden", "sorryAx"},
-		{"axiom", "axiom bogus : TotalCorrect program\ntheorem verified : TotalCorrect program := bogus", "bogus"},
-		{"native", valid + "\ntheorem verified : TotalCorrect program := by\n  have bad : (1:Nat) = 1 := by native_decide\n  exact (congrArg (fun _ : Nat => TotalCorrect program) bad).mp good", "disallowed"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			write(proof, "import Generated\n"+lean.MemOpen+tc.body+"\n")
-			expect(t, unproved, tc.msg, func() { c.check("First") })
-		})
-	}
+	expect(t, unproved, "First.antt:", func() { run([]string{"check", "--func", "First", "--spec-dir", alt, path}) })
 }
 
 func TestAdditionalPredicates(t *testing.T) {
@@ -196,7 +152,7 @@ func TestAdditionalPredicates(t *testing.T) {
 	edit(t, file, "func First", "def positive(v int) bool { return 0 < v }\nfunc First")
 	edit(t, file, "requires len(xs) > 0", "requires len(xs) > 0 && all(xs, positive)")
 	m := definitionText(load(path, "").translate("First"))
-	if !strings.Contains(m, "(elements") || !strings.Contains(m, "«def.positive»") {
+	if !strings.Contains(m, "pub def_all :") || !strings.Contains(m, "pub def_positive :") {
 		t.Fatalf("missing higher order syntax: %s", m)
 	}
 	edit(t, file, "all(xs, positive)", "all(xs, 42)")
@@ -212,58 +168,4 @@ func TestNestedSelectorAndIdentity(t *testing.T) {
 	load(path, "").translate("Min")
 	edit(t, spec, "loop 2", "loop 1")
 	expect(t, invalid, "names the same place", func() { load(path, "").translate("Min") })
-}
-
-func TestEditedGeneratedModule(t *testing.T) {
-	path := fixture(t, "first")
-	src := load(path, "")
-	src.generate("First")
-	dir, _ := src.paths("First")
-	edit(t, filepath.Join(dir, "Generated.lean"), "(BitVec.ofNat 64 0)", "(BitVec.ofNat 64 7)")
-	expect(t, invalid, "stale", func() { run([]string{"check", "--func", "First", path}) })
-}
-
-func TestPermissionLemmas(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	// A damaged copy from an earlier traversal must not affect the next
-	// one. Keep the first directory alive so a shared link would be visible.
-	first := t.TempDir()
-	installLibrary(first)
-	write(filepath.Join(first, "GoVerify.olean"), "invalid module")
-	dir := t.TempDir()
-	write(filepath.Join(dir, "PermissionTests.lean"), contents(t, "lean/PermissionTests.lean"))
-	expect(t, verified, "", func() {
-		installLibrary(dir)
-		compile(dir, "PermissionTests", failure)
-	})
-}
-
-// The examples of the heap model are proved by hand, without the automation
-// that the generated programs use.
-func TestMemoryModel(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	dir := t.TempDir()
-	write(filepath.Join(dir, "MemoryTests.lean"), contents(t, "lean/MemoryTests.lean"))
-	expect(t, verified, "", func() {
-		installLibrary(dir)
-		compile(dir, "MemoryTests", failure)
-	})
-}
-
-// The goal inspection tactics print and rename only. Their output is pinned
-// with #guard_msgs, so a change in format or a closed goal fails here.
-func TestInspectionTactics(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	dir := t.TempDir()
-	write(filepath.Join(dir, "InspectTests.lean"), contents(t, "lean/InspectTests.lean"))
-	expect(t, verified, "", func() {
-		installLibrary(dir)
-		compile(dir, "InspectTests", failure)
-	})
 }

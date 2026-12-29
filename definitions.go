@@ -11,11 +11,10 @@ import (
 
 	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
-	"github.com/peterzeller/go-verify/internal/lean"
 )
 
 // Definitions are elaborated twice. Each contract elaborates those it uses,
-// which reports errors where they matter. A contract file also has one Lean
+// which reports errors where they matter. A contract file also has one
 // module with all of its definitions, so that proofs about different
 // functions, and the lemmas they import, refer to the same constants.
 
@@ -44,10 +43,7 @@ func (s *source) definitionFile(sf *specFile) *ir.DefinitionFile {
 	for _, d := range decls {
 		// A contract that uses an invalid definition reports it.
 		var def *ir.Definition
-		if diagnose(func() {
-			def = l.define(d)
-			lean.CheckDefinition(def)
-		}).status == 0 {
+		if diagnose(func() { def = l.define(d) }).status == 0 {
 			file.Defs = append(file.Defs, def)
 		}
 	}

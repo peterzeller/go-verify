@@ -806,6 +806,8 @@ func (p printer) value(v ir.Value) term {
 		return p.ownedValue(x.X, "T.count")
 	case ir.Recursion:
 		return p.again(x)
+	case ir.Quantifier:
+		return p.bounded(x)
 	}
 	unsupported("expression %T", v.Node)
 	return term{}

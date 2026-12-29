@@ -60,7 +60,7 @@ conditions w q args o start deps = (tt,
                         (grind only (returned.frame.heap, n.apart, nodes, old))) in
                   let new : (l : Loc) → (N.tree later.heap r).nodes l ≡ true → l.0 < later.next =
                     λ l e.
-                      exists {w = later} returned.valid l
+                      exists returned.valid l
                         (grind only (routine, returned.gains.full l e)) in
                   (grind only (routine, no, rest.ok, rest.same.nodes, returned.frame.own,
                       start.writes, n.not_left, n.apart, nodes, old),
@@ -89,7 +89,7 @@ conditions w q args o start deps = (tt,
                           let first : T.Found A (N.tree later2.heap r) =
                             D1.keep_tree later.heap later2.heap r returned.apart.1 still in
                           let new2 : (l : Loc) → B.nodes l ≡ true → l.0 < later2.next = λ l e.
-                            exists {w = later2} returned2.valid l
+                            exists returned2.valid l
                               (grind only (routine, returned2.gains.full l e)) in
                           let apart : (l : Loc) → A.nodes l ≡ true → B.nodes l ≡ false =
                             grind only (returned.gains.source, returned2.gains.source,

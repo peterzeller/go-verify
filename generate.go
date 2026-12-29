@@ -2,52 +2,23 @@ package main
 
 import (
 	"bytes"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"go/token"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/peterzeller/go-verify/internal/guard"
-	"github.com/peterzeller/go-verify/internal/lean"
 )
 
-//go:embed lean/GoVerify.lean
-var library string
-
-// memoryLibrary is the typed heap model GV.Mem. It imports library, the
-// shared core of words, shares and expressions.
-//
-//go:embed lean/Memory.lean
-var memoryLibrary string
-
-//go:embed lean/Proof.lean.tmpl
-var proofBody string
-
-// paths returns the directory of generated files and the saved proof, whose
-// extension tells which proof assistant checks it.
+// paths returns the directory of a function's manifest and the saved proof.
 func (s *source) paths(name string) (string, string) {
-	proof := filepath.Join(s.outputDir(), "proofs", name)
-	return filepath.Join(s.outputDir(), ".goverify", name), proof + "." + proofBackend(proof, s.backend)
+	return filepath.Join(s.outputDir(), ".goverify", name), filepath.Join(s.outputDir(), "proofs", name+".antt")
 }
 
-func (a artifact) module() string { return lean.MemModule(a.program) }
-
-// definitions lists the modules of contract files that the program imports.
-func (a artifact) definitions() []leanModule {
-	var out []leanModule
-	for _, file := range lean.Imports(a.program) {
-		out = append(out, leanModule{name: file.Module, text: lean.DefinitionModule(file)})
-	}
-	return out
-}
-
-// Keep source identity and trust decisions outside Lean. Rebuild locations
-// from the parsed sources for diagnostics, so moving a line cannot stale a
-// theorem. Helper order is significant as it determines the call IDs.
+// The manifest tells readers what a proof is about and what it assumes. No
+// check reads it.
 func (a artifact) manifest() string {
 	type helper struct {
 		Name    string
@@ -55,7 +26,7 @@ func (a artifact) manifest() string {
 	}
 	type inputs struct {
 		Package, Function, Contract string
-		LeanModule                  string
+		Module                      string
 		ImplicitSafety              bool          `json:",omitempty"`
 		OpaqueInputs                []opaqueInput `json:",omitempty"`
 		Sentinels                   []string      `json:",omitempty"`
@@ -64,7 +35,7 @@ func (a artifact) manifest() string {
 	b := guard.Ptr(a.binding)
 	path, err := filepath.Abs(b.d.name.pos.Filename)
 	must(err)
-	in := inputs{Package: guard.Ptr(guard.Ptr(b.file).Name).Name, Function: b.name, Contract: path, LeanModule: "Generated." + a.key, ImplicitSafety: b.implicit}
+	in := inputs{Package: guard.Ptr(guard.Ptr(b.file).Name).Name, Function: b.name, Contract: path, Module: "goverify.Generated." + anttKey(a.key), ImplicitSafety: b.implicit}
 	in.OpaqueInputs = b.opaqueInputs()
 	in.Sentinels = a.program.Sentinels
 	for _, d := range a.deps {
@@ -73,27 +44,6 @@ func (a artifact) manifest() string {
 	data, err := json.MarshalIndent(in, "", "  ")
 	must(err)
 	return string(data) + "\n"
-}
-
-// definitionCopies maps the shared definitions of the program to files next
-// to its generated module. A check compares them to find stale output. No
-// function has a directory with a hyphen.
-func (s *source) definitionCopies(a artifact) map[string]string {
-	out := map[string]string{}
-	for _, m := range a.definitions() {
-		dir := filepath.Join(s.outputDir(), ".goverify")
-		out[filepath.Join(dir, "shared-definitions", modulePath("", strings.TrimPrefix(m.name, "Generated."), ".lean"))] = m.text
-	}
-	return out
-}
-
-type outputFile struct{ name, data string }
-
-func (a artifact) outputs() []outputFile {
-	return []outputFile{
-		{"Generated.lean", a.module()},
-		{"manifest.json", a.manifest()},
-	}
 }
 
 // A project may reach the same contract from several roots. Reuse its
@@ -150,46 +100,13 @@ func (s *source) generate(name string) {
 
 func (s *source) generateFiles(a artifact) {
 	created := s.writeGenerated(a)
-	dir, proof := s.paths(guard.Ptr(a.binding).name)
+	_, proof := s.paths(guard.Ptr(a.binding).name)
 	action := "Preserved"
 	if created {
 		action = "Created"
 	}
-	if strings.HasSuffix(proof, ".antt") {
-		key := anttKey(a.key)
-		fmt.Printf("Generated %s\n%s proof %s (use goverify.Generated.%s)\n", editorProject(s.root).path("Generated", key), action, proof, key)
-		return
-	}
-	fmt.Printf("Generated %s\n%s proof %s (import Generated.%s)\n", filepath.Join(dir, "Generated.lean"), action, proof, a.key)
-}
-
-func (s *source) writeGenerated(a artifact) bool {
-	_, proof := s.paths(guard.Ptr(a.binding).name)
-	if strings.HasSuffix(proof, ".antt") {
-		return s.writeAntt(a)
-	}
-	s.writeLean(a)
-	return createOnce(proof, proofTemplate(a.key))
-}
-
-// writeLean leaves the user's proof alone.
-func (s *source) writeLean(a artifact) {
-	dir, _ := s.paths(guard.Ptr(a.binding).name)
-	for _, file := range a.outputs() {
-		writeChanged(filepath.Join(dir, file.name), file.data)
-	}
-	for path, text := range s.definitionCopies(a) {
-		writeChanged(path, text)
-	}
-	s.generateEditor(a)
-	// Older versions installed the library in each function directory.
-	// These disposable copies are superseded by the module's shared library.
-	for _, name := range []string{"GoVerify.lean", "Memory.lean"} {
-		err := os.Remove(filepath.Join(dir, name))
-		if !errors.Is(err, os.ErrNotExist) {
-			must(err)
-		}
-	}
+	key := anttKey(a.key)
+	fmt.Printf("Generated %s\n%s proof %s (use goverify.Generated.%s)\n", editorProject(s.root).path("Generated", key), action, proof, key)
 }
 
 func writeChanged(path, data string) {

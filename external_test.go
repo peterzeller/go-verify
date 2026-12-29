@@ -33,7 +33,7 @@ func TestExternalBinding(t *testing.T) {
 		t.Fatal(a.deps)
 	}
 	containsAll(t, a.manifest(), `"Name": "external strings.HasPrefix"`, `"Assumed": true`)
-	containsAll(t, a.module(), "Meets", "Cmd.call")
+	containsAll(t, a.module(), "C.call")
 
 	for _, tc := range []struct {
 		name, from, to, issue string
@@ -204,9 +204,7 @@ func TestScanSpecBoundaries(t *testing.T) {
 }
 
 func TestExternalProofs(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
+	needsAntt(t)
 	dir := fixture(t, "external")
 	write(filepath.Join(dir, "caller.go"), `package external
 func Bound(s, p string) int { return PrefixLength(s, p) }`)
@@ -217,8 +215,8 @@ func Bound(s, p string) int {
 }`)
 	src := load(dir, "")
 	src.generate("PrefixLength")
-	src.generate("Bound")
 	src.generate("FirstPart")
+	projectOutput(t, conditional, "prove", "--func", "Bound", dir)
 	log := projectOutput(t, conditional, "check", dir)
 	containsAll(t, log, "CONDITIONAL", "Assumes external strings.HasPrefix (library/strings.goverify)", "Assumes PrefixLength via external strings.HasPrefix", "verified=0 conditional=3")
 	spec := filepath.Join(dir, "prefix.goverify")
@@ -231,7 +229,7 @@ func Bound(s, p string) int {
 		t.Fatal("the shipped contract replaced the file's own")
 	}
 	edit(t, spec, "ensures result implies len(prefix) <= len(text)", "")
-	expect(t, invalid, "stale", func() { run([]string{"check", "--func", "PrefixLength", dir}) })
+	expect(t, unproved, "PrefixLength.antt:", func() { run([]string{"check", "--func", "PrefixLength", dir}) })
 	t.Run("scan progress", func(t *testing.T) {
 		src := load(".", "")
 		src.override = t.TempDir()

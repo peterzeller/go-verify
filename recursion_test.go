@@ -1,21 +1,26 @@
 package main
 
 import (
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
-	"github.com/peterzeller/go-verify/internal/lean"
 	"github.com/peterzeller/go-verify/internal/property"
 )
 
+// module returns the program of a function as an antt module.
+func (a artifact) module() string { return a.anttModules()[anttKey(a.key)] }
+
 // definitionText returns the program with the definition modules it imports.
 func definitionText(a artifact) string {
+	modules := a.anttModules()
 	var b strings.Builder
-	for _, m := range a.definitions() {
-		b.WriteString(m.text)
+	for _, name := range slices.Sorted(maps.Keys(modules)) {
+		b.WriteString(modules[name])
 	}
-	return b.String() + a.module()
+	return b.String()
 }
 
 func TestRecursionRejections(t *testing.T) {
@@ -45,21 +50,6 @@ func TestRecursionRejections(t *testing.T) {
 }
 func F(p *int) { requires f(p, 3) }`)
 	expect(t, unsupported, "of permissions", func() { load(dir, "").translate("F") })
-}
-
-func TestLeanImports(t *testing.T) {
-	for _, tc := range []struct{ src, want string }{
-		{"", ""},
-		{"import Lemmas.A\nimport Lemmas.B.C\n\ntheorem x : True := trivial\nimport Lemmas.D", "Lemmas.A Lemmas.B.C"},
-		{"-- import Lemmas.No\n/- import Lemmas.No /- nested -/ import Lemmas.No -/ import Lemmas.A -- import Lemmas.No", "Lemmas.A"},
-		{"module\npublic import Lemmas.A\npublic meta import all Lemmas.«my file»\n", "Lemmas.A Lemmas.my file"},
-		{"import Lemmas.A import Lemmas.B\nopen GV", "Lemmas.A Lemmas.B"},
-		{"import", ""},
-	} {
-		if got := strings.Join(leanImports(tc.src), " "); got != tc.want {
-			t.Errorf("imports of %q: %q, want %q", tc.src, got, tc.want)
-		}
-	}
 }
 
 // All functions of a contract file refer to the same definitions, also from
@@ -115,22 +105,15 @@ func G(xs []int) {
     requires len(xs) == 1
     ensures memory(xs) == memory(xs) && fib(1) == fib(1) && second(seq(xs)) == 0
 }`), "")
-	f, g := src.translate("F"), src.translate("G")
-	containsAll(t, definitionText(g), "go_mem_recursive «def.second» 0", "termination_by")
-	if testing.Short() {
-		return
-	}
-	c := fixtureChecker(t, src)
-	header := func(a artifact) string { return "import Generated." + a.key + "\n" + lean.MemOpen + "\n" }
-	expect(t, verified, "", func() {
-		c.prove(f, "F", []byte(header(f)+`example (s a) : safe («def.digits» s a) := «def.digits».safe s a
-example (s) : safe («def.nested» s) := «def.nested».safe s
-example (n : Int) (h : 0 ≤ n) : safe («def.literal» n) := «def.literal».safe n h
-example (x xs a) : eval («def.digits» (x :: xs) a) = eval («def.digits» xs (a * 10 + x.toNat)) := «def.digits».cons x xs a
-`+stepsProof))
-	})
+	definitionText(src.translate("F"))
+	g := src.translate("G")
+	containsAll(t, definitionText(g), "second")
+	needsAntt(t)
+	t.Run("F", func(t *testing.T) { proveSaved(t, src, "F") })
 	// The second element of a sequence with one element is undefined.
-	expect(t, unproved, openCondition, func() { c.proveSteps(g) })
+	edit(t, filepath.Join(src.path, "p.goverify"), " && second(seq(xs)) == 0", "")
+	defined := load(src.path, "")
+	t.Run("G", func(t *testing.T) { refuse(t, src, "G", proveSaved(t, defined, "G")) })
 }
 
 // Clauses with recursive definitions run as Go code. Where the measure

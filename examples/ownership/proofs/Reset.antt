@@ -30,7 +30,7 @@ conditions w q args o start collect = ((tt, λ _. tt),
           let inside : 0 < moved.size = omega (numbers, some, size) in
           let owned : Full w1 (elem moved 0) = said.gains.full _ (in_region moved 0 inside) in
           let older : moved.id < w1.next =
-            exists {w = w1} said.valid (elem moved 0) (full_pos owned) in
+            exists said.valid (elem moved 0) (full_pos owned) in
           let items : Slice (Bits 64) = new_slice (Bits 64) w1.next 1 1 in
           let init : ℕ → Val = zeros mem_bits (lit 0) in
           let w2 : World = alloc w1 init in

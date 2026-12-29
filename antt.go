@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -23,43 +24,46 @@ import (
 	"github.com/peterzeller/go-verify/internal/guard"
 )
 
-// antt is a second proof assistant. A function whose saved proof is a .antt
-// file is checked by antt, from the same contract and internal/ir program and
-// for the same statement, total correctness over the heap model.
-
-// anttLibrary is the port of the model and soundness theorem of lean/Memory.lean.
+// anttLibrary holds the heap model, the semantics of commands and the proof
+// that the generated conditions imply total correctness.
 //
 //go:embed antt/src
 var anttLibrary embed.FS
 
-// excludedMiddle is the one axiom that an antt proof may use, as a Lean proof
-// may use Classical.choice.
+// excludedMiddle is the one axiom that a proof may use.
 const excludedMiddle = "Prim.Axiom.lem"
 
-// proofBackend tells which proof assistant checks a function: the one that its
-// proof file is written for. The --backend option counts if there is no proof
-// file, or one for each.
-func proofBackend(base, option string) string {
-	_, lean := os.Stat(base + ".lean")
-	_, antt := os.Stat(base + ".antt")
-	switch {
-	case lean == nil && antt != nil:
-		return "lean"
-	case antt == nil && lean != nil:
-		return "antt"
-	case option != "":
-		return option
-	}
-	return "lean"
-}
-
 // anttKey names the modules of a function. The parts of the key escape every
-// other character, so the names stay distinct up to the joined parts.
-func anttKey(key string) string { return strings.ReplaceAll(key, ".", "_") }
+// other character, so the joined names stay distinct. None ends with '_',
+// which marks a reserved word of antt.
+func anttKey(key string) string {
+	if antt.Reserved(key) {
+		return key + "_"
+	}
+	return strings.ReplaceAll(key, ".", "_")
+}
 
 // anttTemplate starts a proof: the routine steps, and holes for the rest.
 func (a artifact) anttTemplate() string {
-	return "-- Fill in the holes. antt info FILE:LINE:COLUMN shows what one asks for.\n" + antt.Outline(a.program, anttKey(a.key))
+	return unfinished(antt.Outline(a.program, anttKey(a.key)))
+}
+
+// unfinished marks a proof that go-verify wrote and that has holes. The digest
+// tells whether somebody has edited it since.
+func unfinished(proof string) string {
+	if !strings.Contains(proof, "?") {
+		return proof
+	}
+	return "-- Unfinished proof " + hashed(proof)[:12] + ": go-verify prove replaces it until you edit it.\n" +
+		"-- antt info FILE:LINE:COLUMN shows what a hole asks for.\n" + proof
+}
+
+// untouched reports whether a proof is unfinished and nobody has edited it.
+func untouched(proof string) bool {
+	if lines := strings.SplitN(proof, "\n", 3); len(lines) == 3 {
+		return strings.Contains(lines[2], "?") && unfinished(lines[2]) == proof
+	}
+	return false
 }
 
 func anttAudit(key string) string {
@@ -69,8 +73,8 @@ func anttAudit(key string) string {
 		"pub audited : TotalCorrect G.program\naudited = total G.program P.conditions\n"
 }
 
-// anttModules prints the program of a function, or says what the backend
-// lacks. The modules are named, that of the program is anttKey(a.key).
+// anttModules prints the program of a function, or says what antt's
+// model lacks. The modules are named, that of the program is anttKey(a.key).
 func (a artifact) anttModules() map[string]string {
 	name := guard.Ptr(a.binding).name
 	modules := map[string]string{}
@@ -82,7 +86,7 @@ func (a artifact) anttModules() map[string]string {
 		}
 	})
 	if d.status != 0 {
-		if strings.Contains(d.text, "not yet supported by the antt backend") {
+		if strings.Contains(d.text, "not yet supported") {
 			d.status = unsupported
 		}
 		fail(d.status, token.Position{}, "%s: %s", name, d.text)
@@ -104,8 +108,7 @@ func anttHome() string {
 
 func anttTool(home string) string {
 	if home == "" {
-		// Lean's part of a project can still be checked.
-		fail(unproved, token.Position{}, "not checked: a .antt proof needs antt, set ANTT_HOME to the antt folder of a built checkout")
+		fail(failure, token.Position{}, "checking a proof needs antt, set ANTT_HOME to the antt folder of a built checkout")
 	}
 	tool := filepath.Join(home, "target", "release", "antt")
 	if _, err := os.Stat(tool); err != nil {
@@ -207,12 +210,13 @@ func editorProject(root string) *anttProject {
 	return &anttProject{dir: filepath.Join(root, ".goverify", "antt")}
 }
 
-// writeAntt generates the module of a function and, once, its proof file.
-func (s *source) writeAntt(a artifact) bool {
+// writeGenerated prints the module of a function and, once, its proof file.
+func (s *source) writeGenerated(a artifact) bool {
 	modules := a.anttModules()
-	_, path := s.paths(guard.Ptr(a.binding).name)
+	dir, path := s.paths(guard.Ptr(a.binding).name)
 	proof, err := filepath.Abs(path)
 	must(err)
+	writeChanged(filepath.Join(dir, "manifest.json"), a.manifest())
 	created := createOnce(proof, a.anttTemplate())
 	p := editorProject(s.root)
 	p.install(anttHome())
@@ -229,10 +233,9 @@ func (s *source) writeAntt(a artifact) bool {
 	return created
 }
 
-// openAntt prepares a private directory per checkout. Like the Lake project,
-// it never takes files from .goverify as evidence.
+// openAntt prepares a private directory per checkout. It never takes files from .goverify as evidence.
 func (c *checker) openAntt(root string) *anttProject {
-	if p := c.antt[root]; p != nil {
+	if p := c.projects[root]; p != nil {
 		return p
 	}
 	home := anttHome()
@@ -244,12 +247,12 @@ func (c *checker) openAntt(root string) *anttProject {
 		p.noCache = err != nil
 	}
 	if p.noCache {
-		if c.anttTmp == "" {
+		if c.tmp == "" {
 			dir, err := os.MkdirTemp("", "go-verify-antt-")
 			must(err)
-			c.anttTmp = dir
+			c.tmp = dir
 		}
-		dir, err := os.MkdirTemp(c.anttTmp, "project-")
+		dir, err := os.MkdirTemp(c.tmp, "project-")
 		must(err)
 		p.dir = dir
 	} else {
@@ -261,21 +264,35 @@ func (c *checker) openAntt(root string) *anttProject {
 		must(os.RemoveAll(filepath.Join(p.dir, "src")))
 	}
 	p.install(home)
-	if c.antt == nil {
-		c.antt = map[string]*anttProject{}
+	if c.projects == nil {
+		c.projects = map[string]*anttProject{}
 	}
-	c.antt[root] = p
+	c.projects[root] = p
 	return p
 }
 
+func privateDir(dir string) error {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0 {
+		return fmt.Errorf("expected a private directory at %s", dir)
+	}
+	return nil
+}
+
 func (c *checker) closeAntt() {
-	for _, p := range c.antt {
+	for _, p := range c.projects {
 		if p.lock != nil {
 			p.lock.Unlock()
 		}
 	}
-	if c.anttTmp != "" {
-		os.RemoveAll(c.anttTmp)
+	if c.tmp != "" {
+		os.RemoveAll(c.tmp)
 	}
 }
 
@@ -357,20 +374,20 @@ func (c *checker) stageAntt(root string, a artifact, proof string) *anttProject 
 }
 
 // searchAntt is the prove command: it fills in the holes of the outline. The
-// result becomes the user's proof only if there is none, and is checked like
-// any other.
+// result becomes the user's proof only if there is none, or just the outline,
+// and is checked like any other.
 func (c *checker) searchAntt(a artifact) *proofInput {
 	s := c.selected()
 	root, err := filepath.Abs(s.root)
 	must(err)
 	name, key := guard.Ptr(a.binding).name, anttKey(a.key)
 	p := c.stageAntt(root, a, a.anttTemplate())
-	deadline := time.Now().Add(c.search.time)
-	proof, left := antt.Search(a.program, key, deadline, func(candidate string) (string, bool) {
+	deadline := time.Now().Add(c.searchTime)
+	proof, left := antt.Search(a.program, key, deadline, c.quick, func(candidate string) (string, bool) {
 		writeChanged(p.path("Proof", key), candidate)
 		ctx, cancel := context.WithDeadline(context.Background(), deadline)
 		defer cancel()
-		if limit := c.search.time / 6; time.Until(deadline) > limit {
+		if limit := c.searchTime / 6; time.Until(deadline) > limit {
 			ctx, cancel = context.WithTimeout(ctx, limit)
 			defer cancel()
 		}
@@ -382,28 +399,34 @@ func (c *checker) searchAntt(a artifact) *proofInput {
 	})
 	proof = p.format(p.path("Proof", key), proof)
 	if len(left) > 0 {
-		proof = "-- go-verify prove left holes. antt info FILE:LINE:COLUMN shows what one asks for.\n" + proof
+		proof = unfinished(proof)
 	}
-	if _, path := s.paths(name); strings.HasSuffix(path, ".antt") {
-		if createOnce(path, proof) && !c.quiet {
-			fmt.Printf("Created proof %s\n", path)
-		}
-		s.writeAntt(a)
+	_, path := s.paths(name)
+	done := "Created"
+	if old, err := os.ReadFile(path); err == nil && untouched(string(old)) {
+		done = "Filled in"
+		write(path, proof)
+	} else if !createOnce(path, proof) {
+		done = "" // the user's own
 	}
-	return &proofInput{a: a, proof: "search (" + name + ")", user: proof, antt: true}
+	if done != "" && !c.quiet {
+		fmt.Printf("%s proof %s\n", done, path)
+	}
+	s.writeGenerated(a)
+	return &proofInput{a: a, path: "search (" + name + ")", proof: proof}
 }
 
 // verifyAntt checks the saved proof of one function. The caller follows the
-// functions that it calls, whichever proof assistant checks those.
+// functions that it calls.
 func (c *checker) verifyAntt(input *proofInput) {
 	root, err := filepath.Abs(c.selected().root)
 	must(err)
-	p := c.stageAntt(root, input.a, input.user)
+	p := c.stageAntt(root, input.a, input.proof)
 	key := anttKey(input.a.key)
 	ok, out := p.run(p.path("Audit", key))
 	if ok {
 		if strings.Contains(out, "axiom: "+excludedMiddle+"\n") {
-			fmt.Printf("%s uses excluded middle, antt's axiom %s\n", input.proof, excludedMiddle)
+			fmt.Printf("%s uses excluded middle, antt's axiom %s\n", input.path, excludedMiddle)
 		}
 		return
 	}

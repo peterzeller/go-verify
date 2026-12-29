@@ -4,14 +4,14 @@ from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
 from goverify.GV.Access use Access, Held, Lent, any, both, none, reading, writing
 use goverify.GV.Cmd as C
 from goverify.GV.Cmd use Part
-from goverify.GV.Facts use dec_enc, eqb_nat, or_true, same_other, same_refl, to_int_word
+from goverify.GV.Facts use dec_enc, eqb_nat, or_true, same_other, same_refl
 use goverify.GV.Share as S
 from goverify.GV.Solve use own_new, own_older
 from goverify.GV.Sound use Exit, Start, scope
 from goverify.GV.Vc use Frame
 from goverify.GV.World use
-    Bits, Full, Loc, Ref, Shares, Slice, Val, Valid, World, alloc, at, cells, enc, mem_bits, new,
-    part_region, ref_region, to_int, word, write
+    Bits, Bounded, Full, Loc, Ref, Shares, Slice, Val, Valid, World, alloc, at, cells, enc,
+    mem_bits, new, part_region, ref_region, to_int, word, write
 use native.Bool as N
 use native.Decide as D
 use native.Int as Z
@@ -74,10 +74,12 @@ pub after_store :
 after_store h = record { apart = h.apart; full = h.full; part = h.part }
 
 -- A location with a positive share exists, so a call can't have allocated it.
-pub exists : {w : World} → Valid w → (l : Loc) → 𝟘 <ᵠ w.own l → l.0 < w.next
-exists {w} valid l pos = go (D.dec_lt l.0 w.next)
+-- It says so without the world, for the same reason as `valid_new`.
+pub exists :
+    {n : ℕ} {own : Shares} → ((l : Loc) → Bounded n (own l) l) → (l : Loc) → 𝟘 <ᵠ own l → l.0 < n
+exists {n} valid l pos = go (D.dec_lt l.0 n)
   where
-    go : Dec (l.0 < w.next) → l.0 < w.next
+    go : Dec (l.0 < n) → l.0 < n
     go (yes h) = h
     go (no h) = absurd (pos (subst (λ q. q ≤ᵠ 𝟘) (sym ((valid l).fresh (omega h))) (S.le_refl 𝟘)))
 
@@ -86,14 +88,14 @@ pub reads_old : {A B : Type 0} {c : C.Contract A B} {q : Shares} {w : World} {a 
     → Start c q w a
     → (l : Loc) → (C.needs c w a).reads l ≡ true
     → l.0 < w.next
-reads_old {w = w} start l e = exists {w = w} start.valid l (can_read start l e)
+reads_old {w = w} start l e = exists start.valid l (can_read start l e)
 
 pub writes_old : {A B : Type 0} {c : C.Contract A B} {q : Shares} {w : World} {a : A}
     → Start c q w a
     → (l : Loc) → (C.needs c w a).writes l ≡ true
     → l.0 < w.next
 writes_old {w = w} start l e =
-    exists {w = w} start.valid l (subst (λ q. 𝟘 <ᵠ q) (sym (start.writes l e)) S.zero_one)
+    exists start.valid l (subst (λ q. 𝟘 <ᵠ q) (sym (start.writes l e)) S.zero_one)
 
 -- What a call neither takes nor returns stays with the caller.
 pub after_call : {a : _} {q : Shares} {w now : World} {written moved : Loc → Bool}
@@ -107,11 +109,10 @@ after_call {a} {q} {w} {now} part valid h kept frame = record {
   apart = h.apart;
   full = λ l e.
       let pos : 𝟘 <ᵠ w.own l = subst (λ q. 𝟘 <ᵠ q) (sym (h.full l e)) S.zero_one in
-      frame.own l (exists {w = w} valid l pos) (kept l (rw e (either_true (a.reads l))))
-      ∙ h.full l e;
+      frame.own l (exists valid l pos) (kept l (rw e (either_true (a.reads l)))) ∙ h.full l e;
   part = λ l e.
       let pos : 𝟘 <ᵠ w.own l = S.lt_le (part l).0 (h.part l e) in
-      subst (λ o. q l ≤ᵠ o) (sym (frame.own l (exists {w = w} valid l pos) (kept l (rw e refl))))
+      subst (λ o. q l ≤ᵠ o) (sym (frame.own l (exists valid l pos) (kept l (rw e refl))))
         (h.part l e);
 }
   where
@@ -150,7 +151,7 @@ pub same_value : {w now : World} {written moved : Loc → Bool}
     → (l : Loc) → 𝟘 <ᵠ w.own l
     → written l ≡ false
     → now.heap l ≡ w.heap l
-same_value {w} valid frame l pos e = frame.heap l (exists {w = w} valid l pos) e
+same_value {w} valid frame l pos e = frame.heap l (exists valid l pos) e
 
 -- A callee that borrows nothing leaves everything as it was.
 pub after_quiet_call : {a : _} {q : Shares} {w now : World} {written moved : Loc → Bool}
@@ -236,7 +237,7 @@ handed_over {k} {mine} {yours} {q} {w} {now} {moved = moved} part valid h kept f
             let r : k.reads l ≡ true = grind_qf in S.lt_le (part l).0 (h.part l (rw r refl))
 
     same : (l : Loc) → any k l ≡ true → now.own l ≡ w.own l
-    same l e = frame.own l (exists {w = w} valid l (positive l e)) (kept l e (not_mine l e))
+    same l e = frame.own l (exists valid l (positive l e)) (kept l e (not_mine l e))
 
     apart : (l : Loc) → yours l ≡ true → any k l ≡ false
     apart l y = go (any k l) refl
@@ -247,8 +248,7 @@ handed_over {k} {mine} {yours} {q} {w} {now} {moved = moved} part valid h kept f
           where
             from : (w.next ≤ l.0) ⊎ (mine l ≡ true) → true ≡ false
             from (inl f) =
-                absurd
-                  let old : l.0 < w.next = exists {w = w} valid l (positive l e) in omega (f, old)
+                absurd let old : l.0 < w.next = exists valid l (positive l e) in omega (f, old)
             from (inr m) = sym m ∙ not_mine l e
 
     disjoint : (r v y : Bool)
@@ -343,7 +343,7 @@ own_fresh {k} {mine} {q} {w} part valid h init new_ = record {
     old : (l : Loc) → any k l ≡ true → l.0 < w.next
     old l e =
         let used : any (both k none) l ≡ true = wide (k.reads l) (k.writes l) e in
-        exists {w = w} valid l (positive l (k.writes l) refl e)
+        exists valid l (positive l (k.writes l) refl e)
       where
         wide : (r v : Bool) → r || v ≡ true → (r || false) || (v || false) ≡ true
         wide r v e = grind_qf

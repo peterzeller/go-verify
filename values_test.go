@@ -5,7 +5,6 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/peterzeller/go-verify/internal/ir"
@@ -13,66 +12,20 @@ import (
 
 func TestValueExamples(t *testing.T) { exampleProofs(t, "values") }
 
-// exampleProofs translates every function of an example package and checks
-// its saved proof.
+// exampleProofs translates every function of an example package. Generation
+// keeps the saved proofs, which TestAnttProofs checks.
 func exampleProofs(t *testing.T, dir string) {
-	path := fixture(t, dir)
-	src := load(path, "")
-	c := fixtureChecker(t, src)
-	batch := newFixtureBatch(t)
-	if batch != nil {
-		c.lake = batch.lake
-	}
+	src := load(fixture(t, dir), "")
 	for _, name := range slices.Sorted(maps.Keys(src.functions)) {
 		t.Run(name, func(t *testing.T) {
 			_, proof := src.paths(name)
 			before := contents(t, proof)
-			a := src.translate(name)
-			if a.program == nil {
-				t.Fatal("missing translated program")
-			}
-			for _, d := range a.deps {
-				src.generate(d.name)
-			}
 			src.generate(name)
 			if contents(t, proof) != before {
 				t.Fatal("modified user proof")
 			}
-			if strings.HasSuffix(proof, ".antt") {
-				return // see TestAnttProofs
-			}
-			verify := func() { proves(t, dir+"/"+name, checked(c, name)) }
-			if batch != nil {
-				batch.check(t, c.prepare(name), verify)
-			} else if !testing.Short() {
-				verify()
-			}
 		})
 	}
-	if batch != nil {
-		batch.lake.buildPending()
-	}
-}
-
-// Check the worked example against the current translation, without changing
-// the saved antt proof. Only the Markdown delimiters are interpreted here.
-func TestStyleGuideReplace(t *testing.T) {
-	guide := contents(t, "docs/lean-proof-style.md")
-	_, block, found := strings.Cut(guide, "<!-- check: Replace -->\n```lean\n")
-	proof, _, closed := strings.Cut(block, "\n```")
-	if !found || !closed || proof == "" {
-		t.Fatal("missing Replace proof in the Lean style guide")
-	}
-	if testing.Short() {
-		return
-	}
-	dir := fixture(t, "values")
-	withoutAntt(t, dir, "Replace")
-	src := load(dir, "")
-	src.generate("Replace")
-	_, path := src.paths("Replace")
-	write(path, proof+"\n")
-	proves(t, "docs/Replace", ran("check", "--func", "Replace", dir))
 }
 
 func TestContractMultiplication(t *testing.T) {

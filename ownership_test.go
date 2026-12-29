@@ -70,13 +70,10 @@ func Set(xs []int, x int) {
 	for _, name := range names {
 		s.translate(name)
 	}
-	if testing.Short() {
-		return
-	}
-	c := fixtureChecker(t, s)
+	needsAntt(t)
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
-			c.proveSteps(s.translate(name))
+			proveSaved(t, s, name)
 		})
 	}
 }
@@ -111,12 +108,9 @@ func Twice() (a []int, b []int) { ensures write(a) && len(b) == 1 }
 	for _, name := range []string{"Good", "Whole", "Twice"} {
 		s.translate(name)
 	}
-	if testing.Short() {
-		return
-	}
-	c := fixtureChecker(t, s)
+	needsAntt(t)
 	for _, name := range []string{"Good", "Whole", "Twice"} {
-		t.Run(name, func(t *testing.T) { c.proveSteps(s.translate(name)) })
+		t.Run(name, func(t *testing.T) { proveSaved(t, s, name) })
 	}
 }
 

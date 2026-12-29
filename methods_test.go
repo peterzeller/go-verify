@@ -12,9 +12,6 @@ import (
 
 func TestMethodIdentity(t *testing.T) {
 	dir := fixture(t, "methods")
-	// The manifests below belong to Lean proofs.
-	withoutAntt(t, dir, "Cursor.Take")
-	withoutAntt(t, dir, "Cursor.Count")
 	s := load(dir, "")
 	take := s.translate("Cursor.Take")
 	sig := take.program.Signature
@@ -102,29 +99,11 @@ func Use(s *State) int { borrows write(s) assumes State.Step }`)
 	}
 	s.translate("Node.NextNode") // through a recursive type
 }
-
-func TestParserMethodProof(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	s := load(".", "")
-	c := fixtureChecker(t, s)
-	const name = "parser.cur@functional"
-	_, proof := s.paths(name)
-	user := []byte(contents(t, proof))
-	c.prove(s.translate(name), proof, user)
-}
-
 func TestMethodProjectProofs(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	dir := fixture(t, "methods")
+	needsAntt(t)
+	dir := anttFixture(t, "methods")
 	// Also exercise direct return of a writing method and omitted resource
-	// fields in a struct literal. These callers and the methods that antt
-	// checks use fresh proof templates.
-	withoutAntt(t, dir, "Cursor.Take")
-	withoutAntt(t, dir, "Cursor.Count")
+	// fields in a struct literal.
 	write(filepath.Join(dir, "caller.go"), `package methods
 func Advance(c *Cursor) int { return c.Take() }
 type State struct { Tokens []int; Table map[string]int; Position *Position }
@@ -140,7 +119,8 @@ func Advance(c *Cursor) int {
 func Zero() State {
     ensures result.Tokens == nil && result.Table == nil && result.Position == nil
 }`)
-	projectOutput(t, verified, "generate", dir)
+	projectOutput(t, verified, "prove", "--func", "Advance", dir)
+	projectOutput(t, verified, "prove", "--func", "Zero", dir)
 	log := projectOutput(t, verified, "check", "--verbose", dir)
 	containsAll(t, log, "verified=7", "Borrows write(c) && read(c.Tokens)")
 }
@@ -166,7 +146,7 @@ func testMethodWorkers(t *testing.T, runner *anttProject) {
 			t.Fatal(err)
 		}
 		if o := tr.try(c); o.Kind != "panic" {
-			t.Fatalf("expected the same failing guard in Go and Lean: %+v", o)
+			t.Fatalf("expected the same failing guard in Go and the model: %+v", o)
 		}
 	})
 	t.Run("nil range receiver", func(t *testing.T) {

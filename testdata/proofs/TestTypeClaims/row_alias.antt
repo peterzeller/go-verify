@@ -1,0 +1,58 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Access use both, reading, writing
+from goverify.GV.Auto use routine
+from goverify.GV.Facts use in_region, other_place
+from goverify.GV.Proof use after_store, can_read, unchanged
+from goverify.GV.Solve use at_seen, at_untouched, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use
+    Bits, Loc, Slice, Val, World, at_index, elem, enc, lit, mem_bits, mem_slice, same, seen,
+    slice_region, write
+use goverify.Generated.F as G
+from std.Bool use false, true, ◌||◌
+from std.Path use ◌≡◌
+
+-- `rows[1][0] = 2` changes neither the headers of the rows nor `rows[0][0]`.
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (
+  grind only (routine, can_read start),
+  λ requires.
+      let row0 : Slice (Bits 64) = at_index mem_slice w args.rows 0 in
+      let row1 : Slice (Bits 64) = at_index mem_slice w args.rows 1 in
+      let two : 1 < args.rows.size = omega (words, requires.0) in
+      let v : Val = enc mem_bits (lit 2) in
+      let now : World = write w (elem row1 0) v in
+      -- `rows[1]` is apart from `rows` and from `rows[0]`.
+      let written = in_region row1 0 (omega (words, requires)) in
+      let away : (l : Loc)
+          → slice_region args.rows l || slice_region row0 l ≡ true
+          → same l (elem row1 0) ≡ false =
+        λ l inside.
+          other_place {a = writing (slice_region row1)}
+            {b = both (reading (slice_region args.rows)) (reading (slice_region row0))}
+            (elem row1 0) l
+            (rw (← at_seen mem_slice w args.rows 0, ← at_seen mem_slice w args.rows 1)
+              λ l. grind only (start.apart.0.2 l))
+            written inside in
+      let apart0 = away (elem args.rows 0) (grind only (in_region args.rows 0 (omega two))) in
+      let apart1 = away (elem args.rows 1) (grind only (in_region args.rows 1 two)) in
+      let apart2 = away (elem row0 0) (grind only (in_region row0 0 (omega (words, requires)))) in
+      let kept0 : at_index mem_slice now args.rows 0 ≡ row0 =
+        at_untouched mem_slice w _ v args.rows 0 apart0 in
+      let first : at_index mem_bits now row0 0 ≡ at_index mem_bits w row0 0 =
+        at_untouched mem_bits w _ v row0 0 apart2 in
+      (grind only (routine, can_read start, requires),
+        (grind only (routine, can_read start, requires),
+        record {
+          owned = grind only (routine, can_read start, requires, start.writes);
+          then = rw kept0 (grind only (routine, can_read start, requires),
+              (grind only (routine, can_read start, requires),
+              finishes
+                (rw (at_untouched mem_slice (seen w) _ v args.rows 0 apart0,
+                    at_untouched mem_slice (seen w) _ v args.rows 1 apart1)
+                  (after_store (unchanged start)))
+                λ back can. grind only (routine, can_read start, requires, can, first, kept0)));
+        })),
+)

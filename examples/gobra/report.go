@@ -54,7 +54,7 @@ var outcomes = []struct{ name, meaning string }{
 	{"conditional", "As above, but the proof assumes the contract of another function: one that Gobra does not check either, one that is checked in another ported package, or one of the Go library."},
 	{"nothing to prove", "The contracts load, but the test has no function body to verify."},
 	{"incomplete", "No function fails, but some claims of the Gobra test have no translation. They are kept as `gobra[...]` comments."},
-	{"unproved", "go-verify accepts the functions, but the automatic proof of at least one stays open."},
+	{"unproved", "go-verify accepts the functions, but the search leaves the proof of at least one open."},
 	{"unsupported", "go-verify rejects at least one function or contract."},
 	{"error", "A contract is invalid, the tool failed or the time limit was reached."},
 }
@@ -88,18 +88,19 @@ func main() {
 	workers := flag.Int("j", runtime.NumCPU(), "number of tests to check in parallel")
 	tool := flag.String("goverify", "", "go-verify binary (default: build it from ../..)")
 	out := flag.String("o", "", "results file (default: RESULTS.md for a run over all tests)")
-	limit := flag.Duration("timeout", 10*time.Minute, "time limit for one test")
+	limit := flag.Duration("timeout", 20*time.Minute, "time limit for one test")
+	search := flag.Duration("search-time", time.Minute, "time limit for the search of one proof")
 	logs := flag.String("logs", "", "directory for the go-verify output of each test")
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *workers, *tool, *out, *logs, *limit, flag.Args()); err != nil {
+	if err := run(ctx, *workers, *tool, *out, *logs, *search, *limit, flag.Args()); err != nil {
 		fmt.Fprintln(os.Stderr, "report:", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, workers int, tool, out, logs string, limit time.Duration, args []string) error {
+func run(ctx context.Context, workers int, tool, out, logs string, search, limit time.Duration, args []string) error {
 	tests, err := readTests()
 	if err != nil {
 		return err
@@ -169,7 +170,7 @@ func run(ctx context.Context, workers int, tool, out, logs string, limit time.Du
 			env := []string{"GOVERIFY_CACHE=" + filepath.Join(work, fmt.Sprintf("cache%d", i))}
 			for dir := range jobs {
 				began := time.Now()
-				text, err := check(ctx, tool, tree, dir, env, limit)
+				text, err := check(ctx, tool, tree, dir, env, search, limit)
 				if err == nil && logs != "" {
 					err = os.WriteFile(filepath.Join(logs, strings.ReplaceAll(dir, "/", "__")+".log"), []byte(text), 0o644)
 				}
@@ -267,7 +268,7 @@ func copyTree(from, to string) error {
 			return err
 		}
 		if d.IsDir() {
-			if d.Name() == ".goverify" || d.Name() == ".lake" {
+			if d.Name() == ".goverify" {
 				return filepath.SkipDir
 			}
 			return os.MkdirAll(filepath.Join(to, p), 0o755)
@@ -295,25 +296,49 @@ func command(ctx context.Context, dir string, env []string, name string, args ..
 
 // check returns the go-verify output for one package. An unsuccessful
 // verification is a result and not an error. A saved proof under proofs/ is
-// used when there is one, and generate starts the automatic proof otherwise.
-func check(ctx context.Context, tool, tree, dir string, env []string, limit time.Duration) (string, error) {
+// used when there is one. Otherwise generate starts a proof, and prove
+// searches for what that leaves open.
+func check(ctx context.Context, tool, tree, dir string, env []string, search, limit time.Duration) (string, error) {
 	c, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	var text string
-	for _, verb := range []string{"generate", "check"} {
-		// The report reads each function's result, which the default output
-		// omits after a successful check.
-		b, err := command(c, tree, env, tool, verb, "--verbose", "./"+dir)
-		text = b
+	run := func(args ...string) (string, error) {
+		text, err := command(c, tree, env, tool, append(args, "./"+dir)...)
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
-		if c.Err() != nil {
-			return text + "\nTOOL FAILURE " + module + "/" + dir + " time limit reached\n", nil
-		}
-		if _, ok := err.(*exec.ExitError); err != nil && !ok {
+		if _, ok := err.(*exec.ExitError); err != nil && !ok && c.Err() == nil {
 			return "", err
 		}
+		return text, nil
+	}
+	if _, err := run("generate"); err != nil {
+		return "", err
+	}
+	// The report reads each function's result, which the default output
+	// omits after a successful check.
+	text, err := run("check", "--verbose")
+	if err != nil {
+		return "", err
+	}
+	searched := false
+	for line := range strings.Lines(text) {
+		m := statusLine.FindStringSubmatch(strings.TrimSuffix(line, "\n"))
+		if m == nil || m[1] != "UNPROVED" || !strings.Contains(text, "goal ?") {
+			continue
+		}
+		name := strings.NewReplacer("(", "", "*", "", ")", "").Replace(strings.TrimPrefix(m[2], module+"/"+dir+"."))
+		if _, err := run("prove", "--quick", "--search-time", search.String(), "--func", name); err != nil {
+			return "", err
+		}
+		searched = true
+	}
+	if searched {
+		if text, err = run("check", "--verbose"); err != nil {
+			return "", err
+		}
+	}
+	if c.Err() != nil {
+		return text + "\nTOOL FAILURE " + module + "/" + dir + " time limit reached\n", nil
 	}
 	if !strings.Contains(text, "Summary: ") && !statusLine.MatchString(text) {
 		return "", fmt.Errorf("unexpected go-verify output:\n%s", text)

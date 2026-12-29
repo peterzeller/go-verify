@@ -1,0 +1,23 @@
+from goverify.GV.Collect use has_nth, has_keys
+from std.Path use sym, ◌∙◌
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read, reads_old, unchanged, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.F as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. finishes (unchanged start) λ back can.
+      (grind only (routine, start.writes, can_read start, start.reads, start.apart, reads_old start,
+          writes_old start, requires, can),
+        λ i i<n.
+          ((grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, requires, can, i<n),
+              (sym (has_keys _ _ _) ∙ has_nth _ _ _ i i<n)),
+            (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, requires, can, i<n),
+            (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, requires, can, i<n),
+            grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, requires, can, i<n))))))

@@ -1,0 +1,20 @@
+from goverify.GV.Append use appending
+from goverify.GV.Auto use routine
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Wrap use wrap
+use goverify.Generated.Whole as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      appending _ _ _ _ _ _ _ start.valid
+        (record {
+          fits = grind only routine;
+          small = grind only routine;
+          owned = grind only routine;
+        })
+        λ r later longer.
+          finishes
+            (record { apart = grind only routine; full = grind routine; part = grind only routine })
+            λ back can. omega wrap)

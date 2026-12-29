@@ -6,7 +6,7 @@ from goverify.GV.World use Full, Loc, add, enc, lit, mem_bits, write, at, mem_re
 from Prim.Native.Nat use ◌<◌, ◌≤◌
 from std.Bool use ◌||◌, false, true
 from std.Path use ◌∙◌, refl, sym, ◌≡◌
-from std.Logic use ◌⊎◌, inl, inr
+from std.Logic use ◌⊎◌
 use goverify.Generated.Definitions_p as D1
 use goverify.Generated.F as G
 use goverify.GV.Owned as T

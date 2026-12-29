@@ -1,0 +1,36 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Facts use other_object
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.UsePair as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires. record {
+      meets = deps;
+      lent = record {
+        apart = grind only start.apart;
+        full = grind only start.writes;
+        part = grind only routine;
+      };
+      requires = λ lent can. (grind only requires, grind only requires);
+      then = λ r later _ _ returned. (grind only (requires, returned.ensures),
+          record {
+            owned = grind only (requires, returned.ensures, returned.gains.full);
+            then = (grind only returned.ensures,
+                (grind only (routine, returned.ensures, returned.gains.full),
+                record {
+                  owned = grind only (returned.ensures, returned.gains.full);
+                  then = (grind only (routine, returned.ensures, returned.gains.full),
+                      finishes
+                        (record {
+                          apart = grind only routine;
+                          full = grind only routine;
+                          part = grind only routine;
+                        })
+                        λ back can. grind only (returned.ensures,
+                          other_object r.0 r.1.0 (rw returned.ensures.0 requires.1)
+                            returned.ensures.1.0 returned.apart.1.2));
+                }));
+          });
+    })

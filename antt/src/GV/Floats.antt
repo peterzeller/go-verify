@@ -45,8 +45,7 @@ multiple : {n : ℕ} → Bits n → ℕ
 multiple {n} x =
     let low = 2 ^ fraction n in
     let exponent = size x / low in
-    let part = size x % low in
-    cond (N.eqb exponent 0) part ((low + part) * 2 ^ (exponent - 1))
+    let part = size x % low in cond (N.eqb exponent 0) part ((low + part) * 2 ^ (exponent - 1))
 
 signed : {n : ℕ} → Bool → ℕ → Bits n
 signed {n} s m = bits n (cond s (sign_bit n + m) m)
@@ -64,7 +63,7 @@ checked x y r = cond (nan x) (quiet x) (cond (nan y) (quiet y) r)
 
 -- The position of the highest bit of a number below 2 ^ 4096
 highest : ℕ → ℕ
-highest = from (11 ∷ 10 ∷ 9 ∷ 8 ∷ 7 ∷ 6 ∷ 5 ∷ 4 ∷ 3 ∷ 2 ∷ 1 ∷ 0 ∷ [])
+highest = from [ 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0 ]
   where
     from : List ℕ → ℕ → ℕ
     from [] q = 0
@@ -107,8 +106,10 @@ float_mul {n} x y = checked x y (cond (either (infinite x) (infinite y)) large s
   where
     s : Bool
     s = differ (negative x) (negative y)
+
     large : Bits n
     large = cond (either (N.eqb (size x) 0) (N.eqb (size y) 0)) invalid (signed s (infinity n))
+
     small : Bits n
     small = signed s (rounded n (multiple x * multiple y) (2 ^ unit n))
 
@@ -117,10 +118,13 @@ float_div {n} x y = checked x y (cond (infinite x) large (cond (N.eqb (size y) 0
   where
     s : Bool
     s = differ (negative x) (negative y)
+
     large : Bits n
     large = cond (infinite y) invalid (signed s (infinity n))
+
     by_zero : Bits n
     by_zero = cond (N.eqb (size x) 0) invalid (signed s (infinity n))
+
     small : Bits n
     small =
         cond (infinite y) (signed s 0) (signed s (rounded n (multiple x * 2 ^ unit n) (multiple y)))
@@ -133,11 +137,15 @@ numbers x y = not (either (nan x) (nan y))
 
 pub float_eq : {n : ℕ} → Bits n → Bits n → Bool
 float_eq x y =
-    numbers x y && N.eqb (size x) (size y) && either (N.eqb (size x) 0) (not (differ (negative x) (negative y)))
+    numbers x y
+    && N.eqb (size x) (size y)
+    && either (N.eqb (size x) 0) (not (differ (negative x) (negative y)))
 
 pub float_lt : {n : ℕ} → Bits n → Bits n → Bool
-float_lt x y = numbers x y && cond (negative x) (cond (negative y) (N.ltb (size y) (size x)) (N.ltb 0 (size x + size y)))
-    (not (negative y) && N.ltb (size x) (size y))
+float_lt x y =
+    numbers x y
+    && cond (negative x) (cond (negative y) (N.ltb (size y) (size x)) (N.ltb 0 (size x + size y)))
+        (not (negative y) && N.ltb (size x) (size y))
 
 pub float_le : {n : ℕ} → Bits n → Bits n → Bool
 float_le x y = either (float_lt x y) (float_eq x y)

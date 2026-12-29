@@ -23,7 +23,7 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
   kept j j<n now same =
       let l = elem args.xs j in
       at_kept mem_bits args.xs j
-        (same (exists {w = w} start.valid l (can_read start l (rw (in_region args.xs j j<n) refl))))
+        (same (exists start.valid l (can_read start l (rw (in_region args.xs j j<n) refl))))
 
   body : G.Loop1_body q w args o args.xs
   body now u here test =

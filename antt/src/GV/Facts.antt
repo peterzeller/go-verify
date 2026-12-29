@@ -1,10 +1,10 @@
 -- Facts for proofs about generated programs.
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌
-from goverify.GV.Access use Apart, writing
+from goverify.GV.Access use Access, Apart, writing
 use goverify.GV.Share as S
 from goverify.GV.Expr use all_below
 from goverify.GV.World use
-    Bits, Dict, Loc, Mem, Ref, Shares, Slice, Str, Word, add, at, bits, bits_ext, bits_val, dict_at, dict_region,
+    Bits, Dict, Eq, Loc, Mem, Ref, Shares, Slice, Str, Word, add, at, bits, bits_ext, bits_val, dict_at, dict_region,
     elem, enc, eq_bits, eqb, len, lit, part_region, ref_region, same, same_bool, same_ref,
     same_text, slice_region, to_int, word, word_limit
 use native.Bool as N
@@ -76,6 +76,32 @@ visible_owned s l e = let fits = s.fits in grind only (fits, e)
 
 pub in_object : {A : Type 0} (p : Ref A) (i : ℕ) → p.nil ≡ false → ref_region p (at p i) ≡ true
 in_object p i h = rw h grind
+
+same_loc : (l m : Loc) → same l m ≡ true → l ≡ m
+same_loc l m h = grind
+
+-- What one side writes is a different place from what the other reads.
+pub other_place : {a b : Access} (l m : Loc)
+    → Apart a b
+    → a.writes l ≡ true
+    → b.reads m ≡ true
+    → same m l ≡ false
+other_place {a} {b} l m apart wrote read = go (same m l) refl
+  where
+    go : (c : Bool) → same m l ≡ c → c ≡ false
+    go true e =
+        let here : b.reads l ≡ true =
+          subst (λ m. b.reads m ≡ true) (same_loc m l e) read in
+        absurd (grind only (apart l, wrote, here))
+    go false e = refl
+
+-- A lawful test tells unequal values apart.
+pub unequal : {A : Type 0} (a : Eq A) (x y : A) → x ≢ y → a.same x y ≡ false
+unequal a x y other = go (a.same x y) refl
+  where
+    go : (b : Bool) → a.same x y ≡ b → b ≡ false
+    go true e = absurd (other (a.sound x y e))
+    go false e = refl
 
 -- Regions that are apart belong to different objects.
 pub other_object : {A B : Type 0} (p : Ref A) (q : Ref B)

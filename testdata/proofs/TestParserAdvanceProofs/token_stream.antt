@@ -3,16 +3,12 @@ from goverify.GV.Access use writing
 from goverify.GV.Auto use routine
 from goverify.GV.Cmd use Calls
 from goverify.GV.Expr use Says
-from goverify.GV.Facts use full_pos, in_capacity
-from goverify.GV.Permission use readable
-from goverify.GV.Proof use can_read, exists, held_read
-from goverify.GV.Solve use Is, at_hold, at_kept, last_is, longer_len, numbers, word_is, words, ◌&◌
+from goverify.GV.Proof use exists, held_read
+from goverify.GV.Solve use at_hold, at_kept, last_is, numbers, word_is
 from goverify.GV.Sound use Conditions, Start
 from goverify.GV.Steps use computed, finishes, goes_on, index, ranges, reads
 from goverify.GV.Vc use Holds, Return
-from goverify.GV.World use
-    Loc, Shares, Slice, Valid, World, at_index, elem, first, hold, len, lit, part_region, rest,
-    slice_region, sub, to_int, word
+from goverify.GV.World use Loc, Shares, Slice, Valid, World, at_index, elem, first, len, part_region, rest, slice_region
 from goverify.GV.Wrap use wrap
 use goverify.Generated.assemble as G
 use native.Decide as D
@@ -85,7 +81,7 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
 
       older : (l : Loc) → slice_region args.tokens l ≡ true → later.own l ≡ now.own l
       older l e =
-          returned.frame.own l (exists {w = now} valid l (held l e))
+          returned.frame.own l (exists valid l (held l e))
             (grind only (routine, apart l e, e))
 
       new : (l : Loc) → slice_region args.tokens l ≡ true → part_region r r.capacity l ≡ false
@@ -98,7 +94,7 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
           let l = elem args.tokens i in
           let here : slice_region args.tokens l ≡ true = grind only (routine, i<n) in
           at_kept G.mem_lexeme args.tokens i
-            (returned.frame.heap l (exists {w = now} valid l (held l here)) (apart l here))
+            (returned.frame.heap l (exists valid l (held l here)) (apart l here))
 
   -- The tokens after a step: those from before and the one at `k`
   newer : {before now : World} {r : Slice G.type_lexeme} {x : G.type_lexeme} {k : ℕ}

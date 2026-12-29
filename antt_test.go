@@ -25,14 +25,9 @@ func needsAntt(t *testing.T) {
 func anttAlone(t *testing.T, dir, name string) diagnostic {
 	t.Helper()
 	c := &checker{src: load(dir, ""), visiting: map[string]bool{}, checked: map[string][]string{}}
-	c.src.backend = "antt"
 	defer c.closeAntt()
 	return diagnose(func() {
-		p := c.prepare(name)
-		if !p.antt {
-			t.Fatalf("%s has no antt proof", name)
-		}
-		c.verifyInput(p)
+		c.verifyInput(c.prepare(name))
 	})
 }
 
@@ -76,7 +71,7 @@ func moduleCopy(t *testing.T) string {
 		}
 		if d.IsDir() {
 			switch path {
-			case ".git", ".github", ".agents", ".lake", ".goverify", "docs", "examples", "specs", "testdata":
+			case ".git", ".github", ".agents", ".goverify", "docs", "examples", "specs", "testdata":
 				return filepath.SkipDir
 			}
 			return nil
@@ -92,7 +87,6 @@ func moduleCopy(t *testing.T) string {
 	return root
 }
 
-// A proof must not survive a change that makes its claim false.
 // anttFixture also has the lemmas that proofs of several packages use.
 func anttFixture(t *testing.T, name string) string {
 	t.Helper()
@@ -123,15 +117,13 @@ func unproven(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, pattern := range []string{"*.lean", "*.antt"} {
-		saved, err := filepath.Glob(filepath.Join(root, "proofs", pattern))
-		if err != nil {
+	saved, err := filepath.Glob(filepath.Join(root, "proofs", "*.antt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range saved {
+		if err := os.Remove(path); err != nil {
 			t.Fatal(err)
-		}
-		for _, path := range saved {
-			if err := os.Remove(path); err != nil {
-				t.Fatal(err)
-			}
 		}
 	}
 	return root
@@ -142,7 +134,7 @@ func unproven(t *testing.T) string {
 func TestAnttOutlines(t *testing.T) {
 	needsAntt(t)
 	root := unproven(t)
-	projectOutput(t, verified, "generate", "--backend", "antt", root+"/...")
+	projectOutput(t, verified, "generate", root+"/...")
 	p := editorProject(root)
 	p.tool = anttTool(anttHome())
 	files, err := filepath.Glob(p.path("Proof", "*"))
@@ -150,7 +142,7 @@ func TestAnttOutlines(t *testing.T) {
 		t.Fatalf("only %d outlines: %v", len(files), err)
 	}
 	flow := filepath.Join(root, "examples", "flow")
-	expect(t, unproved, "?ensures", func() { run([]string{"check", "--backend", "antt", "--func", "Repeat", flow}) })
+	expect(t, unproved, "?ensures", func() { run([]string{"check", "--func", "Repeat", flow}) })
 	for _, file := range files {
 		t.Run(strings.TrimSuffix(filepath.Base(file), ".antt"), func(t *testing.T) {
 			t.Parallel()
@@ -167,7 +159,7 @@ func TestAnttOutlineSteps(t *testing.T) {
 	outline := func(pkg, name string) string {
 		t.Helper()
 		dir := filepath.Join(root, "examples", pkg)
-		projectOutput(t, verified, "generate", "--backend", "antt", "--func", name, dir)
+		projectOutput(t, verified, "generate", "--func", name, dir)
 		return contents(t, filepath.Join(dir, "proofs", name+".antt"))
 	}
 	containsAll(t, outline("flow", "Repeat"),
@@ -433,27 +425,6 @@ func TestAnttEdges(t *testing.T) {
 	}
 }
 
-// Lean accepts and rejects the same contracts of testdata/antt as antt.
-func TestEdgesInLean(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	dir := edgesFixture(t)
-	c := fixtureChecker(t, load(dir, ""))
-	for _, name := range []string{"Replaced", "Copied"} {
-		t.Run(name, func(t *testing.T) { c.proveSteps(load(dir, "").translate(name)) })
-	}
-	for _, tc := range falseEdges {
-		t.Run(tc.name, func(t *testing.T) {
-			path := filepath.Join(dir, tc.file)
-			before := contents(t, path)
-			edit(t, path, tc.from, tc.to)
-			expect(t, unproved, openCondition, func() { c.proveSteps(load(dir, "").translate(tc.fn)) })
-			write(path, before)
-		})
-	}
-}
-
 // A saved proof survives an edit that adds a local and reads the slice another
 // way. It names the variables of the invariant, as the contract does, so a
 // renamed accumulator needs the new name in both.
@@ -493,25 +464,50 @@ func TestAnttProofSurvivesGoEdits(t *testing.T) {
 	}
 }
 
+// anttFile checks a file of testdata/antt, with text added at its end.
+func anttFile(t *testing.T, name, more string) (bool, string) {
+	t.Helper()
+	c := &checker{}
+	defer c.closeAntt()
+	p := c.openAntt(t.TempDir())
+	path := p.path("Proof", name)
+	write(path, contents(t, filepath.Join("testdata", "antt", name+".antt"))+more)
+	p.list()
+	return p.run(path)
+}
+
 func TestAnttPermissions(t *testing.T) {
+	needsAntt(t)
+	if ok, log := anttFile(t, "Permissions", ""); !ok {
+		t.Fatal(log)
+	}
+	// A rejected query cannot be used to manufacture a proof of Apart.
+	if ok, log := anttFile(t, "Permissions", `
+bad : A.Apart (P.access reader) (P.access writer)
+bad = P.sound (P.apart reader writer) refl
+`); ok || !strings.Contains(log, "bad") {
+		t.Fatalf("overlapping read and write: %s", log)
+	}
+}
+
+// Total correctness is a statement about runs, whatever the generated
+// conditions say. These are small programs with a proof or a refutation of it.
+func TestAnttModel(t *testing.T) {
+	needsAntt(t)
+	if ok, log := anttFile(t, "Model", ""); !ok {
+		t.Fatal(log)
+	}
+}
+
+// The proof that the conditions imply total correctness uses no axiom.
+func TestAnttSoundness(t *testing.T) {
 	needsAntt(t)
 	c := &checker{}
 	defer c.closeAntt()
 	p := c.openAntt(t.TempDir())
-	path := p.path("Proof", "Permissions")
-	good := contents(t, "testdata/antt/Permissions.antt")
-	write(path, good)
-	p.list()
-	if ok, log := p.run(path); !ok {
+	ok, log := p.run(p.path("GV", "Sound"))
+	if !ok || strings.Contains(log, "axiom") {
 		t.Fatal(log)
-	}
-	// A rejected query cannot be used to manufacture a proof of Apart.
-	write(path, good+`
-bad : A.Apart (P.access reader) (P.access writer)
-bad = P.sound (P.apart reader writer) refl
-`)
-	if ok, log := p.run(path); ok || !strings.Contains(log, "bad") {
-		t.Fatalf("overlapping read and write: %s", log)
 	}
 }
 
@@ -543,90 +539,38 @@ both = (λ P h. lem P h, direct)
 pub conditions : Conditions G.program
 conditions = both.1
 `)
-	log := projectOutput(t, verified, "check", "--backend", "antt", "--func", "First", dir)
+	log := projectOutput(t, verified, "check", "--func", "First", dir)
 	containsAll(t, log, "verified=1", "First.antt uses excluded middle", "antt with its native numbers")
 }
 
-// Each function is checked by its own proof assistant. A caller counts only
-// with every function that it calls.
-func TestAnttWithLean(t *testing.T) {
-	needsAntt(t)
-	dir := fixture(t, "helper")
-	projectOutput(t, verified, "generate", dir)
-	log := projectOutput(t, verified, "check", "--verbose", "--func", "Min", dir)
-	containsAll(t, log, trust, anttTrust)
-	edit(t, filepath.Join(dir, "example.goverify"), "assumes smaller", "")
-	projectOutput(t, verified, "generate", dir)
-	edit(t, filepath.Join(dir, "proofs", "smaller.lean"), "go_mem", "sorry --")
-	expect(t, unproved, "dependency smaller", func() { run([]string{"check", "--func", "Min", dir}) })
-}
-
-// Check Lean callers against their antt dependencies, including the chain
-// Reset → Collect → Push. The saved proofs of both callers use antt, so the
-// test gives them Lean proofs. A broken dependency must invalidate
-// its caller even if the caller's own proof is still cached.
-func TestAnttBelowLean(t *testing.T) {
+// A caller counts only with every function that it calls, including the chain
+// Reset → Collect → Push. A broken dependency invalidates its caller even if
+// the caller's own proof is still cached.
+func TestDependencies(t *testing.T) {
 	needsAntt(t)
 	dir := fixture(t, "ownership")
-	src := load(dir, "")
-	for _, caller := range []string{"ReadThenWrite", "Reset"} {
-		leanStepsForAntt(src, caller)
-		withoutAntt(t, dir, caller)
-	}
 	projectOutput(t, verified, "generate", dir)
 	log := projectOutput(t, verified, "check", "--verbose", dir)
-	containsAll(t, log, "verified=8", trust, anttTrust)
+	containsAll(t, log, "verified=8", trust)
 	edit(t, filepath.Join(dir, "proofs", "Collect.antt"), "conditions w", "conditions v")
 	expect(t, unproved, "dependency Collect", func() { run([]string{"check", "--func", "Reset", dir}) })
 	edit(t, filepath.Join(dir, "proofs", "SetFirst.antt"), "conditions w", "conditions v")
 	expect(t, unproved, "dependency SetFirst", func() { run([]string{"check", "--func", "ReadThenWrite", dir}) })
 }
 
-// The proof file decides. The option counts for a function without one.
-func TestAnttBackendChoice(t *testing.T) {
+// Without antt, generation works and a check fails. It never counts a proof.
+func TestWithoutAntt(t *testing.T) {
 	t.Setenv("ANTT_HOME", "")
 	dir := fixture(t, "first")
-	lean, antt := filepath.Join(dir, "proofs", "First.lean"), filepath.Join(dir, "proofs", "First.antt")
-	uses := func(want string, args ...string) {
-		t.Helper()
-		log := projectOutput(t, verified, append(append([]string{"generate", "--verbose"}, args...), "--func", "First", dir)...)
-		containsAll(t, log, "proof "+want+" ")
+	projectOutput(t, verified, "generate", "--func", "First", dir)
+	module := editorProject(moduleRoot(dir)).path("Generated", "examples_first_First")
+	containsAll(t, contents(t, module), "W.get (W.mem_bits {n = 64}) now")
+	for _, command := range []string{"check", "prove"} {
+		expect(t, failure, "set ANTT_HOME", func() { run([]string{command, "--func", "First", dir}) })
 	}
-	exists := func(path string, want bool) {
-		t.Helper()
-		if _, err := os.Stat(path); (err == nil) != want {
-			t.Fatalf("%s: %v, expected to exist: %v", path, err, want)
-		}
-	}
-	uses(lean)
-	uses(antt, "--backend", "antt")
-	// One proof decides, against the option.
-	if err := os.Remove(lean); err != nil {
+	proof := filepath.Join(dir, "proofs", "First")
+	if err := os.Rename(proof+".antt", proof+".lean"); err != nil {
 		t.Fatal(err)
 	}
-	uses(antt, "--backend", "lean")
-	exists(lean, false)
-	if err := os.Remove(antt); err != nil {
-		t.Fatal(err)
-	}
-	uses(antt, "--backend", "antt")
-	exists(lean, false)
-	const unfinished = "-- unfinished work\n"
-	write(antt, unfinished)
-	uses(antt)
-	if contents(t, antt) != unfinished {
-		t.Fatal("generation changed a proof")
-	}
-	key := editorProject(moduleRoot(dir)).path("Generated", "examples_first_First")
-	containsAll(t, contents(t, key), "W.get (W.mem_bits {n = 64}) now")
-	// Without antt, the function counts as unproved.
-	expect(t, unproved, "set ANTT_HOME", func() { run([]string{"check", "--func", "First", dir}) })
-	expect(t, invalid, "unknown --backend", func() { run([]string{"check", "--backend", "coq", dir}) })
-	// What the backend can't express is refused, never dropped.
-	edit(t, filepath.Join(dir, "example.go"), "return xs[0]", "return xs[0] / 2")
-	expect(t, unsupported, "not yet supported by the antt backend", func() { run([]string{"generate", "--func", "First", dir}) })
-	if err := os.Remove(antt); err != nil {
-		t.Fatal(err)
-	}
-	uses(lean)
+	expect(t, unproved, "no longer checked", func() { run([]string{"check", "--func", "First", dir}) })
 }

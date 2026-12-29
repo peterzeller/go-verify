@@ -75,7 +75,11 @@ same_array {n = zero} = same_unit
 same_array {n = suc n} = same_pair ⦃b = same_array {n = n}⦄
 
 instance pub same_slice : {A : Type 0} → Same (Slice A)
-same_slice {A} = record { dec = λ s t. go s t (D.ℕ_discrete s.id t.id) (D.ℕ_discrete s.offset t.offset) (D.ℕ_discrete s.size t.size) (D.ℕ_discrete s.capacity t.capacity) (same_bool.dec s.nil t.nil) }
+same_slice {A} = record {
+  dec = λ s t.
+      go s t (D.ℕ_discrete s.id t.id) (D.ℕ_discrete s.offset t.offset) (D.ℕ_discrete s.size t.size)
+        (D.ℕ_discrete s.capacity t.capacity) (same_bool.dec s.nil t.nil);
+}
   where
     go : (s t : Slice A)
         → Dec (s.id ≡ t.id)
@@ -92,7 +96,9 @@ same_slice {A} = record { dec = λ s t. go s t (D.ℕ_discrete s.id t.id) (D.ℕ
     go s t _ _ _ _ (no a) = no λ p. a λ i. (p i).nil
 
 instance pub same_dict : {κ α : Type 0} → Same (Dict κ α)
-same_dict {κ} {α} = record { dec = λ s t. go s t (D.ℕ_discrete s.id t.id) (same_bool.dec s.nil t.nil) }
+same_dict {κ} {α} = record {
+  dec = λ s t. go s t (D.ℕ_discrete s.id t.id) (same_bool.dec s.nil t.nil);
+}
   where
     go : (s t : Dict κ α) → Dec (s.id ≡ t.id) → Dec (s.nil ≡ t.nil) → Dec (s ≡ t)
     go s t (yes a) (yes b) = yes λ i. record { id = a i; nil = b i }
@@ -129,10 +135,11 @@ dec_pair ⦃a = yes _⦄ ⦃b = no b⦄ = no λ p. b p.1
 -- A tuple of more than two has instances of its own, each with all its parts.
 instance pub dec_three : {A B C : Type 0} ⦃a : Dec A⦄ ⦃b : Dec B⦄ ⦃c : Dec C⦄ → Dec (A × B × C)
 dec_three ⦃a⦄ ⦃b⦄ ⦃c⦄ =
-    map_dec (λ p. (p.0, p.1.0, p.1.1)) (λ p. (p.0, (p.1, p.2))) (dec_pair ⦃b = dec_pair ⦃a = b⦄ ⦃b = c⦄⦄)
+    map_dec (λ p. (p.0, p.1.0, p.1.1)) (λ p. (p.0, (p.1, p.2)))
+      (dec_pair ⦃b = dec_pair ⦃a = b⦄ ⦃b = c⦄⦄)
 
-instance pub dec_four : {A B C D : Type 0} ⦃a : Dec A⦄ ⦃b : Dec B⦄ ⦃c : Dec C⦄ ⦃d : Dec D⦄
-    → Dec (A × B × C × D)
+instance pub dec_four :
+    {A B C D : Type 0} ⦃a : Dec A⦄ ⦃b : Dec B⦄ ⦃c : Dec C⦄ ⦃d : Dec D⦄ → Dec (A × B × C × D)
 dec_four ⦃a⦄ ⦃b⦄ ⦃c⦄ ⦃d⦄ =
     map_dec (λ p. (p.0, p.1.0, p.1.1, p.1.2)) (λ p. (p.0, (p.1, p.2, p.3)))
       (dec_pair ⦃b = dec_three ⦃a = b⦄ ⦃b = c⦄ ⦃c = d⦄⦄)
@@ -142,7 +149,8 @@ dec_implies ⦃b = yes b⦄ = yes λ _. b
 dec_implies ⦃a = no a⦄ ⦃b = no _⦄ = yes λ x. absurd (a x)
 dec_implies ⦃a = yes a⦄ ⦃b = no b⦄ = no λ f. b (f a)
 
-instance pub dec_below : {n : ℕ} {P : ℕ → Type 0} ⦃p : (i : ℕ) → Dec (P i)⦄ → Dec ((i : ℕ) → i < n → P i)
+instance pub dec_below :
+    {n : ℕ} {P : ℕ → Type 0} ⦃p : (i : ℕ) → Dec (P i)⦄ → Dec ((i : ℕ) → i < n → P i)
 dec_below {n} {P} ⦃p⦄ = go n
   where
     go : (n : ℕ) → Dec ((i : ℕ) → i < n → P i)
@@ -189,11 +197,10 @@ can_call ⦃f⦄ = can f
 pub found : {A : Type 0} ⦃a : Can A⦄ → Can A
 found ⦃a⦄ = a
 
-pub instances ways = (
-  same_nat, same_bits, same_bool, same_int, same_rat, same_unit, same_ref, same_pair, same_list,
-  same_array, same_slice, same_dict, dec_same, dec_unit, dec_empty, dec_nat, dec_int, dec_rat,
-  dec_pair, dec_three, dec_four, dec_implies, dec_below, can_unit, can_pair, can_fun, can_dec,
-  can_free, can_call)
+pub instances ways = (same_nat, same_bits, same_bool, same_int, same_rat, same_unit, same_ref,
+    same_pair, same_list, same_array, same_slice, same_dict, dec_same, dec_unit, dec_empty, dec_nat,
+    dec_int, dec_rat, dec_pair, dec_three, dec_four, dec_implies, dec_below, can_unit, can_pair,
+    can_fun, can_dec, can_free, can_call)
 
 -- ── Values as numbers
 
@@ -251,10 +258,10 @@ abbrev pub unit : Codec Unit
 unit = record { read = always tt; write = λ i w x. [] }
 
 abbrev pub bool : Codec Bool
-bool = record { read = flag; write = λ i w b. number b ∷ [] }
+bool = record { read = flag; write = λ i w b. [ number b ] }
 
 abbrev pub integer : {n : ℕ} → Codec (Bits n)
-integer {n} = record { read = also word λ x. always (bits n x); write = λ i w b. b.val ∷ [] }
+integer {n} = record { read = also word λ x. always (bits n x); write = λ i w b. [ b.val ] }
 
 abbrev pub pair : {A B : Type 0} → Codec A → Codec B → Codec (Pair A B)
 pair a b = record {
@@ -293,7 +300,7 @@ abbrev pub no_slots : Slots Unit
 no_slots = record { pack = λ x. []; gather = λ h. tt }
 
 abbrev pub one_slot : {A : Type 0} → Mem A → Slots A
-one_slot m = record { pack = λ x. m.enc x ∷ []; gather = λ h. m.dec (h 0) }
+one_slot m = record { pack = λ x. [ m.enc x ]; gather = λ h. m.dec (h 0) }
 
 abbrev pub slots : {A B : Type 0} → Mem A → Slots B → Slots (Pair A B)
 slots m b = record {
@@ -307,16 +314,13 @@ known i id = if_ (N.leb i.next id) 0 id
 
 abbrev pub reference : {A : Type 0} → Slots A → Codec A → Codec (Ref A)
 reference {A} s a = record {
-  read =
-      also word
-        λ id.
-          also flag λ nil.
-            if_ nil (always W.nil_ref)
-              (also a.read λ x. also (register id (s.pack x)) λ _. always (W.new A id));
+  read = also word λ id. also flag λ nil.
+      if_ nil (always W.nil_ref)
+        (also a.read λ x. also (register id (s.pack x)) λ _. always (W.new A id));
   write = λ i w p.
       if_ p.nil 0 (known i p.id)
-        ∷ number p.nil
-        ∷ if_ p.nil [] (a.write i w (s.gather λ j. w.heap (W.at p j)));
+      ∷ number p.nil
+      ∷ if_ p.nil [] (a.write i w (s.gather λ j. w.heap (W.at p j)));
 }
 
 abbrev pub object : List (ℕ × List Val) → ℕ → List Val
@@ -337,29 +341,22 @@ mapped f (x ∷ xs) = f x ∷ mapped f xs
 -- A slice travels with its whole object, also what lies outside its view.
 abbrev pub slice : {A : Type 0} → Mem A → Codec A → Codec (Slice A)
 slice {A} m a = record {
-  read =
-      also word
-        λ id.
-          also flag λ nil.
-            also word λ offset.
-              also word λ size.
-                also word λ capacity.
-                  also (list a).read λ xs.
-                    if_ nil (always W.nil_slice)
-                      (if_ (N.leb size capacity && N.leb (offset + capacity) (W.count xs))
-                        (also (register id (mapped m.enc xs))
-                          λ _. always (W.mem_slice.dec (W.slice id offset size capacity false)))
-                        refuse);
+  read = also word λ id. also flag λ nil. also word λ offset. also word λ size.
+      also word λ capacity. also (list a).read λ xs. if_ nil (always W.nil_slice) (
+        if_ (N.leb size capacity && N.leb (offset + capacity) (W.count xs))
+          (also (register id (mapped m.enc xs))
+            λ _. always (W.mem_slice.dec (W.slice id offset size capacity false)))
+          refuse);
   write = λ i w s.
       let new = N.leb i.next s.id in
       let n = if_ new s.capacity (W.count (object i.objects s.id)) in
       let start = if_ new s.offset 0 in
       known i s.id
-        ∷ number s.nil
-        ∷ if_ new 0 s.offset
-        ∷ s.size
-        ∷ s.capacity
-        ∷ (list a).write i w (mapped (λ j. m.dec (w.heap (s.id, start + j))) (upto n));
+      ∷ number s.nil
+      ∷ if_ new 0 s.offset
+      ∷ s.size
+      ∷ s.capacity
+      ∷ (list a).write i w (mapped (λ j. m.dec (w.heap (s.id, start + j))) (upto n));
 }
 
 -- Go visits a map in any order, so both sides sort the entries.
@@ -369,7 +366,7 @@ before (x ∷ xs) [] = false
 before (x ∷ xs) (y ∷ ys) = if_ (N.eqb x y) (before xs ys) (N.ltb x y)
 
 abbrev pub insert : List ℕ → List (List ℕ) → List (List ℕ)
-insert x [] = x ∷ []
+insert x [] = [ x ]
 insert x (y ∷ ys) = if_ (before x y) (x ∷ y ∷ ys) (y ∷ insert x ys)
 
 abbrev pub sorted : List (List ℕ) → List (List ℕ)
@@ -378,19 +375,15 @@ sorted (x ∷ xs) = insert x (sorted xs)
 
 abbrev pub map : {κ α : Type 0} → Mem κ → Mem α → Codec κ → Codec α → Codec (Dict κ α)
 map k m key value = record {
-  read =
-      also word
-        λ id.
-          also flag λ nil.
-            also (list (pair key value)).read λ xs.
-              also (register id (W.enc_entries k m xs ∷ []))
-                λ _. always (record { id = id; nil = nil });
+  read = also word λ id. also flag λ nil.
+      also (list (pair key value)).read λ xs.
+        also (register id [ W.enc_entries k m xs ]) λ _. always (record { id = id; nil = nil });
   write = λ i w d.
       let xs = W.entries k m w d in
       known i d.id
-        ∷ number d.nil
-        ∷ W.count xs
-        ∷ flat (λ x. x) (sorted (mapped ((pair key value).write i w) xs));
+      ∷ number d.nil
+      ∷ W.count xs
+      ∷ flat (λ x. x) (sorted (mapped ((pair key value).write i w) xs));
 }
 
 -- ── Replies
@@ -420,11 +413,11 @@ initial growth i = record {
 -- The first number of a reply. The second and third are what is wrong with a
 -- loop contract and in which round, and then follows what Go observes too.
 abbrev pub why : X.Fault → List ℕ
-why X.panic = 5 ∷ 0 ∷ 0 ∷ []
-why X.rejected = 6 ∷ 0 ∷ 0 ∷ []
-why (X.asserted n) = 7 ∷ 0 ∷ 0 ∷ n ∷ []
-why X.fuel = 8 ∷ 0 ∷ 0 ∷ []
-why X.unsupported = 9 ∷ 0 ∷ 0 ∷ []
+why X.panic = [ 5, 0, 0 ]
+why X.rejected = [ 6, 0, 0 ]
+why (X.asserted n) = [ 7, 0, 0, n ]
+why X.fuel = [ 8, 0, 0 ]
+why X.unsupported = [ 9, 0, 0 ]
 
 abbrev pub outcome : Try Bool → ℕ
 outcome (got true) = 0
@@ -440,8 +433,8 @@ kind X.unsafe_measure = 4
 kind X.decreases = 5
 
 abbrev pub complaint : Issue → List ℕ
-complaint none = 0 ∷ 0 ∷ []
-complaint (some (k, n)) = kind k ∷ n ∷ []
+complaint none = [ 0, 0 ]
+complaint (some (k, n)) = [ kind k, n ]
 
 -- A statement that is not tested, since no program can decide it
 abbrev pub untested : Try Bool
@@ -461,7 +454,7 @@ pub record Harness {A B : Type 0} (p : Program A B) : Type 0 where
 -- A run may need a capacity that is missing. Then the reply depends on it,
 -- and Go has to send more.
 abbrev pub agreed : List ℕ → List ℕ → List ℕ
-agreed xs ys = if_ (before xs ys && before ys xs) xs (12 ∷ 0 ∷ 0 ∷ [])
+agreed xs ys = if_ (before xs ys && before ys xs) xs [ 12, 0, 0 ]
 
 abbrev pub observe : {A B : Type 0} {p : Program A B} → Harness p → List ℕ → List ℕ
 observe {A} {B} {p} h words = agreed (with_ λ n. n) (with_ λ n. 2 * n + 7)
@@ -470,22 +463,27 @@ observe {A} {B} {p} h words = agreed (with_ λ n. n) (with_ λ n. 2 * n + 7)
     finish i w a (failed f) = why f
     finish i w a (got (record { end = C.gave r; world = w'; issue = issue; .. })) =
         outcome (h.post w a r w')
-          ∷ W.joined (complaint issue) (W.joined (h.result.write i w' r) (h.written i w' a))
+        ∷ W.joined (complaint issue) (W.joined (h.result.write i w' r) (h.written i w' a))
     finish i w a (got _) = why X.rejected
+
     begin : Input → World → A → Try Bool → List ℕ
     begin i w a (got true) =
         finish i w a (X.run steps steps 0 none (p.body w a) (h.plan w a) w (p.vars a))
-    begin i w a (got false) = 4 ∷ 0 ∷ 0 ∷ []
+    begin i w a (got false) = [ 4, 0, 0 ]
     begin i w a (failed X.unsupported) = why X.unsupported
-    begin i w a (failed _) = 2 ∷ 0 ∷ 0 ∷ []
+    begin i w a (failed _) = [ 2, 0, 0 ]
+
     start : (ℕ → ℕ → ℕ) → A → Input → List ℕ → List ℕ
     start growth a i [] = let w = initial growth i in begin i w a (h.pre w a)
-    start growth a i _ = 11 ∷ 0 ∷ 0 ∷ []
+    start growth a i _ = [ 11, 0, 0 ]
+
     arguments : (ℕ → ℕ → ℕ) → Option (Pair A Input) → List ℕ
     arguments growth (some (a, i)) = start growth a i i.words
-    arguments growth none = 11 ∷ 0 ∷ 0 ∷ []
+    arguments growth none = [ 11, 0, 0 ]
+
     decode : (ℕ → ℕ) → Option (Pair (List (ℕ × ℕ × ℕ)) Input) → List ℕ
     decode other (some (table, i)) = arguments (chosen other table) (h.inputs.read i)
-    decode other none = 11 ∷ 0 ∷ 0 ∷ []
+    decode other none = [ 11, 0, 0 ]
+
     with_ : (ℕ → ℕ) → List ℕ
     with_ other = decode other (choices.read (record { words = words; objects = []; next = 1 }))

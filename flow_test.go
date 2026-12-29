@@ -102,17 +102,7 @@ func TestFlowDiagnostics(t *testing.T) {
 	}
 }
 
-func TestFlowProofs(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	src := load(fixture(t, "flow"), "")
-	c := fixtureChecker(t, src)
-	_, proof := src.paths("Swap")
-	proves(t, "flow/Swap", func() { c.prove(src.translate("Swap"), proof, []byte(contents(t, proof))) })
-}
-
-// Exercise the native adapter and the independently executed Lean program
+// Exercise the native adapter and the program that the model executes
 // on overlapping targets, nested control transfers and helper returns.
 func testFlowWorkers(t *testing.T, runner *anttProject) {
 	dir := t.TempDir()

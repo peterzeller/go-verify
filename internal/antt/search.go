@@ -35,7 +35,8 @@ var closers = []closer{
 	{"grind only (auto, maps, FACTS)", "ensures assert requires"},
 	{"grind only (auto, parts, FACTS)", ""},
 	{"grind only (routine, parts, FACTS, SIZES)", ""},
-	{"unfold at_index in grind only (routine, parts, FACTS, SIZES)", "ensures assert"},
+	{"unfold constants in refl", ""},
+	{"unfold at_index in grind only (routine, parts, FACTS)", "ensures assert requires"},
 	{"unfold at_index in simp (placed)", "ensures assert"},
 	{"unfold machine without in bits_ext (simp maps)", "ensures assert"},
 	{"unfold capacity lit in refl", "ensures assert requires"},
@@ -60,8 +61,9 @@ var tiers = []*regexp.Regexp{
 // allowed, and returns its output, or false if it didn't finish in the time
 // that it gives a run. No run starts after the deadline. Nothing trusts the
 // search: a proof that it finds is checked like a saved one. It returns the
-// best candidate and the holes that are left.
-func Search(p *ir.Program, key string, deadline time.Time, check func(proof string) (string, bool)) (string, []Hole) {
+// best candidate and the holes that are left. A quick search keeps facts that
+// the proof doesn't need.
+func Search(p *ir.Program, key string, deadline time.Time, quick bool, check func(proof string) (string, bool)) (string, []Hole) {
 	outline, holes, defs := outlined(p)
 	var sizes []string
 	for i := range p.Signature.Params().Len() {
@@ -144,7 +146,7 @@ func Search(p *ir.Program, key string, deadline time.Time, check func(proof stri
 			s.try(attempts(c, all))
 		}
 	}
-	if len(s.filled) == len(holes) {
+	if !quick && len(s.filled) == len(holes) {
 		s.shorten()
 	}
 	s.try(nil)

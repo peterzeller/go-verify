@@ -1,0 +1,20 @@
+from native.Int use computes
+from goverify.GV.World use to_int
+from goverify.GV.Operators use quot, size
+from std.Path use refl
+from goverify.GV.Auto use machine, routine
+from goverify.GV.Proof use can_read, nothing, reads_old, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Wrap use wrap
+use goverify.Generated.Zero as G
+
+pub conditions : Conditions G.program
+unfolding machine quot size to_int computes
+conditions w q args o start deps = (tt,
+    λ requires. finishes nothing λ back can.
+      (grind only (routine, start.writes, can_read start, start.reads, start.apart, reads_old start,
+          writes_old start, can),
+        (omega (wrap, start.writes, can_read start, start.reads, start.apart, reads_old start,
+          writes_old start, can),
+        refl)))

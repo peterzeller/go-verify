@@ -1,0 +1,35 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Facts use full_pos
+from goverify.GV.Proof use exists, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use at
+use goverify.Generated.F as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (grind only requires,
+      record {
+        owned = grind only (start.writes, requires);
+        then = record {
+          meets = deps;
+          lent = record {
+            apart = grind only routine;
+            full = grind only start.writes;
+            part = grind only routine;
+          };
+          requires = λ lent can. grind only requires;
+          then = λ r later _ _ returned. (grind routine,
+              finishes
+                (record {
+                  apart = grind only routine;
+                  full = grind only (start.writes, writes_old start, returned.frame.own);
+                  part = grind only routine;
+                })
+                λ back can. grind only (routine,
+                  returned.frame.heap (at args.t 1)
+                    (exists start.valid _
+                      (full_pos (start.writes (at args.t 1) (grind only requires))))
+                    (grind only routine)));
+        };
+      }))

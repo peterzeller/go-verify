@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/peterzeller/go-verify/internal/lean"
 	"github.com/peterzeller/go-verify/internal/property"
 )
 
@@ -62,7 +61,7 @@ func Read(xs []byte) int {
 `)
 	s := load(dir, "")
 	a := s.translate("Zero")
-	if strings.Count(definitionText(a), "def «def.ratio»") != 1 {
+	if strings.Count(definitionText(a), "pub def_ratio :") != 1 {
 		t.Fatal("expected one shared definition for ratio")
 	}
 	if testing.Short() {
@@ -82,18 +81,13 @@ func Read(xs []byte) int {
 	if o := tr.try(property.Case{"x": 17}); o.Kind != "ok" || len(tr.adapter.Skipped) != 0 {
 		t.Fatalf("guarded division: %+v", o)
 	}
-	c := fixtureChecker(t, s)
-	expect(t, verified, "", func() { c.proveAutomatic(a) })
+	needsAntt(t)
+	proveSaved(t, s, "Zero")
 }
 
-// A number that a definition computes from one byte stays folded in the
-// conditions, if the definition is safe for every byte. Otherwise, and when a
-// claim depends on its body, the proof unfolds it. Sum and its callee use the
-// same constant for `lower`.
-func TestFoldedDefinitions(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
+// Contracts can compute numbers with a definition. The proof unfolds it.
+func TestByteDefinitions(t *testing.T) {
+	needsAntt(t)
 	body := `func Lower(c byte) byte {
 	if 'A' <= c && c <= 'Z' { return c + 32 }
 	return c
@@ -112,17 +106,8 @@ def share(n byte) byte { return 100 / n }
 func Lower(c byte) byte { ensures result == lower(c) }
 func Sum(a, b byte) int { ensures result == int(lower(a)) + int(lower(b)) ensures integer(small(a)) + small(b) <= 4 }
 func Share(n byte) byte { requires n != 0 ensures result == share(n) }`
-	c := fixtureChecker(t, load(pointerFixture(t, body, spec), ""))
-	for _, tc := range []struct{ fn, claim string }{
-		{"Lower", "example := «def.lower».safe"},
-		{"Sum", "example := «def.lower».safe\nexample := «def.small».safe"},
-		{"Share", "example (b : BitVec 8) (h : b ≠ 0) : GV.safe («def.share» b) := by simpa only [go_helpers, go_mem_norm_simp] using h"},
-	} {
-		t.Run(tc.fn, func(t *testing.T) {
-			a := c.src.translate(tc.fn)
-			// The claim fixes which definitions stay folded.
-			proof := "import Generated." + a.key + "\n" + lean.MemOpen + "\n" + tc.claim + "\n" + stepsProof
-			expect(t, verified, "", func() { c.prove(a, a.binding.name, []byte(proof)) })
-		})
+	src := load(pointerFixture(t, body, spec), "")
+	for _, name := range []string{"Lower", "Sum", "Share"} {
+		t.Run(name, func(t *testing.T) { proveSaved(t, src, name) })
 	}
 }

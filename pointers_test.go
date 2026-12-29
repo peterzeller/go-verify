@@ -46,16 +46,7 @@ func TestPointerRejections(t *testing.T) {
 }
 
 func TestPointerProofs(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	c := fixtureChecker(t, load(fixture(t, "pointers"), ""))
-	for _, name := range []string{"Swap", "NewCounter", "Counter.Step", "Counter.OrNew", "Both", "Count", "Boxed"} {
-		t.Run(name, func(t *testing.T) {
-			_, proof := c.src.paths(name)
-			proves(t, "pointers/"+name, func() { c.prove(c.src.translate(name), proof, []byte(contents(t, proof))) })
-		})
-	}
+	needsAntt(t)
 	// A return sets the named results after it computed all operands.
 	for _, tc := range []struct{ name, body, spec string }{
 		{"return operands", "func F(a, b int) (x, y int, p, q *int) { x, y = a, b; return y, x, &x, &y }",
@@ -72,7 +63,7 @@ func F(b *B, a int) (x int, y int) {
     ensures *b.p == a && x == a && y == 2
 }`},
 	} {
-		t.Run(tc.name, func(t *testing.T) { c.proveSteps(load(pointerFixture(t, tc.body, tc.spec), "").translate("F")) })
+		t.Run(tc.name, func(t *testing.T) { proveSaved(t, load(pointerFixture(t, tc.body, tc.spec), ""), "F") })
 	}
 	// Two full permissions belong to two objects, so p and q differ. Equal
 	// pointers need a contract that asks for one permission in that case.
@@ -84,7 +75,7 @@ func F(b *B, a int) (x int, y int) {
     ensures p != q implies result == 1
     ensures p == q implies result == 2
 }`
-		c.proveSteps(load(pointerFixture(t, body, spec), "").translate("F"))
+		proveSaved(t, load(pointerFixture(t, body, spec), ""), "F")
 	})
 }
 
@@ -116,12 +107,9 @@ func TestPointerCalls(t *testing.T) {
 	expect(t, unsupported, "read before or after the call", func() {
 		load(pointerFixture(t, bad, callSpec), "").translate("Sum")
 	})
-	if testing.Short() {
-		return
-	}
-	c := fixtureChecker(t, src)
+	needsAntt(t)
 	for _, name := range names {
-		t.Run(name, func(t *testing.T) { c.proveSteps(src.translate(name)) })
+		t.Run(name, func(t *testing.T) { proveSaved(t, src, name) })
 	}
 }
 
@@ -155,12 +143,9 @@ func TestReturnedPermissions(t *testing.T) {
 			expect(t, invalid, tc.issue, func() { load(dir, "").translate("F") })
 		})
 	}
-	if testing.Short() {
-		return
-	}
-	c := fixtureChecker(t, src)
+	needsAntt(t)
 	for _, name := range []string{"T.OrNew", "Nil", "Forward", "Pair", "UsePair", "Loop"} {
-		t.Run(name, func(t *testing.T) { c.proveSteps(src.translate(name)) })
+		t.Run(name, func(t *testing.T) { proveSaved(t, src, name) })
 	}
 	// An imported function states the permission as an assumption.
 	t.Run("imported", func(t *testing.T) {
@@ -173,7 +158,7 @@ import "example.com/m/lib"
 func F() int { ensures result == 3 }
 extern func lib.Make() *lib.B { ensures write(result) && result != nil && result.N == 2 }`
 		write(filepath.Join(dir, "p.goverify"), spec)
-		c.proveSteps(load(dir, "").translate("F"))
+		proveSaved(t, load(dir, ""), "F")
 	})
 }
 

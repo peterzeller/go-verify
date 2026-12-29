@@ -377,6 +377,69 @@ func (p printer) quantifier(x ir.Quantifier) term {
 	})
 }
 
+// bounded prints a quantifier as a value, which a recursive definition needs.
+// Its domain must be finite.
+func (p printer) bounded(x ir.Quantifier) term {
+	d := x.Domain
+	i := atom(p.name("i"))
+	below := func(n, element, number term) term {
+		inner := p.with(x.Var.ID, known{element, number})
+		return app("E.bounded", atom(strconv.FormatBool(x.All)), n, lambda(i.head, inner.value(x.Body)))
+	}
+	if d.Low != nil {
+		return p.value2(*d.Low, *d.High, func(a, b term) term {
+			low, high := p.number(a, d.Low.Type), p.number(b, d.High.Type)
+			n, z := up(high), app("Z.of_nat", i)
+			if !isZero(*d.Low) {
+				n, z = app("Z.up", app("Z.◌-◌", high, low)), app("Z.◌+◌", low, z)
+			}
+			if ir.IsInteger(d.Type) {
+				return below(n, z, z)
+			}
+			width, _, ok := integerWidth(d.Type)
+			if !ok {
+				unsupported("a quantifier over %s", d.Type)
+			}
+			return below(n, app("W.of_int", atom(strconv.Itoa(width)), z), z)
+		})
+	}
+	if d.X == nil {
+		unsupported("a quantifier over all of %s in a recursive definition", d.Type)
+	}
+	items := func(a term) term {
+		return below(app("W.count", a), app("W.nth", zeroValue(d.Type), a, i), term{})
+	}
+	if c, ok := ir.ContentsOf(d.X.Type); ok || isString(d.X.Type) {
+		return p.bind(p.value(*d.X), func(a term) term {
+			if ok && c.Kind == ir.Dict {
+				a = app("K.keys", a)
+			}
+			return items(a)
+		})
+	}
+	return p.bind(p.value(*d.X), func(a term) term {
+		switch t := guard.Underlying(d.X.Type).(type) {
+		case *types.Array:
+			return below(length(t), app("W.item", length(t), zeroValue(t.Elem()), a, i), term{})
+		case *types.Map:
+			return p.bind(p.mapContents(d.X.Type, t, a), func(e term) term { return items(app("K.keys", e)) })
+		case *types.Slice:
+			each := func(n term) term {
+				return below(n, app("W.at_index", p.defs.encoding(t.Elem()), p.world(), p.defs.labelled(d.X.Type, a), i), term{})
+			}
+			if d.Count == nil {
+				return app("E.bind", app("W.all_readable", p.world(), a), lambda("_", each(app("W.Slice.size", a))))
+			}
+			return p.bind(p.value(*d.Count), func(b term) term {
+				n := p.number(b, d.Count.Type)
+				return app("E.bind", app("W.part_readable", p.world(), a, n), lambda("_", each(up(n))))
+			})
+		}
+		unsupported("a quantifier over %s", d.X.Type)
+		return term{}
+	})
+}
+
 // functionType is the type of a function that returns result.
 func (d *definitions) functionType(sig *types.Signature, result term) term {
 	head := ""

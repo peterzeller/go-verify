@@ -1,0 +1,11 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read, unchanged
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.F as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given. (grind only (routine, can_read start, given), tt)),
+    λ requires. (grind only (routine, requires),
+      finishes (unchanged start) λ back can. grind only (routine, requires)))

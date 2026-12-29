@@ -1,0 +1,15 @@
+from goverify.GV.Auto use keyed, routine
+from goverify.GV.Proof use after_store, unchanged
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.F as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires. (grind only requires,
+      record {
+        owned = grind only (start.writes, requires);
+        then = (grind only (routine, start.writes),
+            finishes (after_store (unchanged start))
+              λ back can. (grind only (routine, start.writes), grind only (keyed, requires)));
+      }))

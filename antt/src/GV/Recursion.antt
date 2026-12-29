@@ -2,7 +2,7 @@
 -- measure. Where the measure doesn't decrease, the definition is undefined.
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
 from goverify.GV.Expr use
-    Expr, bind, branch, eval, guard, pure, safe
+    Expr, all_below, bind, bounded, branch, eval, guard, pure, safe
 from goverify.GV.Solve use numbers, take_all
 from goverify.GV.World use count, drop, first_items, item_of, items, take
 use native.Decide as D
@@ -93,6 +93,18 @@ pub if_either : {A : Type 0} {l r : Expr A} (v : Bool → A) (b : Bool)
     → Gives (branch b l r) (v b)
 if_either v true a b = if_true refl a
 if_either v false a b = if_false refl b
+
+-- `forall i in 0..n { … }` where each instance is true
+pub gives_all : (n : ℕ) (body : ℕ → Expr Bool)
+    → ((i : ℕ) → i < n → Gives (body i) true)
+    → Gives (bounded true n body) true
+gives_all n body h =
+    record { defined = λ i i<n. (h i i<n).defined; value = all n λ i i<n. (h i i<n).value }
+  where
+    all : (n : ℕ) → ((i : ℕ) → i < n → eval (body i) ≡ true)
+        → all_below n (λ i. eval (body i)) ≡ true
+    all zero h = refl
+    all (suc n) h = rw (all n λ i i<n. h i (omega i<n), h n omega) refl
 
 -- A recursive call with a smaller argument
 pub smaller_gives : {A : Type 0} {a b : ℕ} {z : A} {e : Expr A} {v : A}

@@ -157,6 +157,20 @@ func (o *outline) fresh(name string) string {
 	return name
 }
 
+var paths = regexp.MustCompile(`[\pL_][\pL\pN_]*(\.[\pL\pN_]+)*`)
+
+// usesLocal reports whether a term names something that a step of the proof
+// binds, such as the result of a call. A declaration of its own can't use it.
+func (o *outline) usesLocal(term string) bool {
+	for _, path := range paths.FindAllString(term, -1) {
+		name, _, _ := strings.Cut(path, ".")
+		if o.names[name] > 0 || o.names[strings.TrimRight(name, "0123456789")] > 1 {
+			return true
+		}
+	}
+	return false
+}
+
 // indent shifts all lines but the first.
 func indent(s string, n int) string {
 	return strings.ReplaceAll(s, "\n", "\n"+strings.Repeat(" ", n))
@@ -553,7 +567,7 @@ func (o *outline) command(c term, at place, next after) string {
 		if at.world != "" {
 			at.set(id, at.world+".next")
 		}
-		at.world, at.held, at.valid = "", "", "(valid_alloc _ "+at.valid+")"
+		at.world, at.held, at.valid = "", "", "(valid_new "+at.valid+")"
 		return o.command(rest, at, next)
 	case "C.call":
 		return o.call(c, at, next)
@@ -790,13 +804,13 @@ func (o *outline) statement(name string, at place) (string, bool) {
 		}
 		out += " (record (G.vars args) { " + strings.Join(values, "; ") + " })"
 	}
-	return out, info.outer
+	return out, info.outer && !o.usesLocal(out)
 }
 
 // vocabulary lists the names that an outline takes from the library.
 var vocabulary = []struct{ module, names string }{
 	{"goverify.GV.Append", "appending"},
-	{"goverify.GV.Auto", "arrays keyed machine maps routine"},
+	{"goverify.GV.Auto", "arrays constants keyed machine maps routine"},
 	{"goverify.GV.Collect", "collections or_comm"},
 	{"goverify.GV.Parts", "parts placed"},
 	{"goverify.GV.Wrap", "wrap"},
@@ -806,7 +820,7 @@ var vocabulary = []struct{ module, names string }{
 	{"goverify.GV.Proof", "after_store can_read exists held_read nothing nothing_asked nothing_lent reads_old unchanged writes_old"},
 	{"goverify.GV.Recursion", "smaller_is"},
 	{"goverify.GV.Solve", "auto nil_empty sizes text_len_is words"},
-	{"goverify.GV.Sound", "Conditions Start valid_alloc"},
+	{"goverify.GV.Sound", "Conditions Start valid_new"},
 	{"goverify.GV.Steps", "below computed continues finishes goes_on index loops places ranges reads reads_own stores"},
 	{"std.Bool", "Bool false true"},
 	{"std.Path", "ap refl"},

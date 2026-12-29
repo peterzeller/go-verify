@@ -1,27 +1,22 @@
-from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌
 from goverify.GV.Access use Apart, Held, any, both, reading, writing
 from goverify.GV.Auto use routine
 use goverify.GV.Cmd as C
-from goverify.GV.Cmd use Calls
 from goverify.GV.Expr use Says, eval
-from goverify.GV.Facts use checked_below, every_byte, full_pos, same_bytes, same_refl, to_int_word
+from goverify.GV.Facts use every_byte, full_pos, same_bytes, to_int_word
 from goverify.GV.Operators use quot
 from goverify.GV.Proof use after_call, can_read, held_read, same_value, unchanged
-from goverify.GV.Solve use
-    Is, at_kept, at_prefix, count_tabulate, is_nat, nth_tabulate, numbers, tabulate_same, word_is
-from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Solve use Is, at_kept, at_prefix, count_tabulate, is_nat, nth_tabulate, numbers, tabulate_same
+from goverify.GV.Sound use Conditions
 from goverify.GV.Steps use finishes
 use goverify.GV.World as W
-from goverify.GV.World use
-    Bits, Loc, Shares, Slice, Word, World, add, at_index, bits, elem, hold, len, lit, mem_bits, mul,
-    nth, of_int, prefix, sub, tabulate, to_int, word
+from goverify.GV.World use Bits, Loc, Slice, Word, World, add, at_index, bits, elem, hold, len, lit, mem_bits, mul, nth, of_int, prefix, sub, tabulate, to_int, word
 from goverify.GV.Wrap use rem_parts, wrap
 use goverify.Generated.Definitions_hex as D1
 use goverify.Generated.roundTrip as G
 use native.Int as Z
 from native.Int use up, ℤ
-from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
-from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
+from std.Bool use Bool, not, true, ◌&&◌
 from std.Logic use ⊎_elim, ◌≢◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 

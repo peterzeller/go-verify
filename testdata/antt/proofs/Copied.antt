@@ -44,7 +44,7 @@ conditions w q args o start _ = ((tt, λ _. tt),
                     → at_index mem_bits now args.xs j ≡ at_index mem_bits w args.xs j =
                   λ j j<n.
                     at_kept mem_bits args.xs j
-                      (new.frame.heap _ (exists {w = w} start.valid _ (readable j j<n)) refl) in
+                      (new.frame.heap _ (exists start.valid _ (readable j j<n)) refl) in
                 longer_len args.xs r size
                 & ((omega size, ok args.xs.size omega)
                     & (at_hold mem_bits now back r args.xs.size ∙ new.appended.last))

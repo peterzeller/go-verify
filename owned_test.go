@@ -67,7 +67,7 @@ func F(n int) { borrows read(f(n)) }`, invalid, "call of a definition that owns 
 func TestMutualRecursion(t *testing.T) {
 	src := load(pointerFixture(t, "func F(n int) { if n > 0 { G(n - 1) } }\nfunc G(n int) { if n > 0 { F(n - 1) } }", "func F(n int) {}\nfunc G(n int) {}"), "")
 	src.translate("F")
-	c := fixtureChecker(t, src)
+	c := anttChecker(t, src)
 	c.visiting[src.keyFor("F")] = true
 	expect(t, unsupported, "mutual recursion", func() { c.check("F") })
 }

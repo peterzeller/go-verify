@@ -1,5 +1,0 @@
-name = "goVerifyChecks"
-
-[[lean_lib]]
-name = "Checks"
-roots = ["GoVerify", "Memory", "Generated", "Lemmas", "Proof", "Audit"]

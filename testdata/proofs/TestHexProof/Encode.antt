@@ -5,13 +5,10 @@ from goverify.GV.Expr use Says, eval
 from goverify.GV.Facts use every_byte, same_bytes
 from goverify.GV.Operators use and_bits, shifted_right
 from goverify.GV.Proof use after_store, held_read, unchanged
-from goverify.GV.Solve use Is, at_prefix, is_nat, nth_tabulate, numbers
+from goverify.GV.Solve use Is, at_prefix, nth_tabulate, numbers
 from goverify.GV.Sound use Conditions, Start
-from goverify.GV.Steps use
-    at_end, at_start, computed, finishes, goes_on, index, places, ranges, reads
-from goverify.GV.World use
-    Bits, Full, Shares, World, add, at_index, bits, elem, enc, len, lit, mem_bits, mul, nth,
-    part_region, same, sub, tabulate, to_int, to_nat, word, write
+from goverify.GV.Steps use at_end, at_start, computed, finishes, goes_on, index, ranges, reads
+from goverify.GV.World use Bits, Full, Shares, World, add, at_index, bits, elem, enc, len, lit, mem_bits, mul, nth, part_region, same, sub, tabulate, to_int, write
 from goverify.GV.Wrap use wrap
 use goverify.Generated.Definitions_hex as D1
 use goverify.Generated.Encode as G

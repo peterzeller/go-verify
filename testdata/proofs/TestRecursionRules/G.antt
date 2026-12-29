@@ -1,0 +1,44 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Facts use eqb_ne, eqb_refl
+from goverify.GV.Operators use view
+from goverify.GV.Proof use unchanged
+from goverify.GV.Recursion use
+    Gives, first_then, gives, if_defined, if_false, if_true, smaller_gives
+from goverify.GV.Solve use len_is, len_lit, lit_is, numbers, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use Bits, Readable, Slice, World, add, at_index, len, lit, mem_bits, to_int
+use goverify.Generated.Definitions_p as D
+use goverify.Generated.G as G
+from std.Path use ap, refl, ◌≡◌
+
+abbrev Ints : Type 0
+Ints = Slice (Bits 64)
+
+memory_end : (w : World) (xs : Ints) → xs.size ≡ 0 → Gives (D.def_memory w xs) (lit 0)
+memory_end w xs e =
+    rw (D.equation_memory w xs) (if_true (rw (len_lit e) (eqb_refl (lit 0))) (gives (lit 0)))
+
+memory_one : (w : World) (xs : Ints)
+    → Readable w xs
+    → xs.size ≡ 1
+    → Gives (D.def_memory w xs) (add (at_index mem_bits w xs 0) (lit 0))
+memory_one w xs can e = rw (D.equation_memory w xs) (
+    if_false
+      (eqb_ne {x = len xs} {y = lit 0}
+        λ same. omega (numbers, len_is xs, lit_is 0 omega, ap to_int same, e))
+      (first_then (if_defined ((omega e, can 0 (omega e))) refl) (
+        first_then (if_defined ((omega e, xs.fits)) refl) (
+          first_then (smaller_gives (omega e) (memory_end w (view xs 1 xs.size) (omega e)))
+            (gives _)))))
+
+fib_one : Gives (D.def_fib (lit 1)) (lit 1)
+fib_one = rw (D.equation_fib (lit 1)) (if_true (omega (numbers, lit_is 1 omega)) (gives (lit 1)))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ one. finishes (unchanged start) λ back can.
+      let memory =
+        memory_one _ args.xs (grind only (routine, can))
+          (omega (numbers, len_is args.xs, lit_is 1 omega, ap to_int one)) in
+      ((memory.defined, (memory.defined, refl)), (fib_one.defined, (fib_one.defined, refl))))

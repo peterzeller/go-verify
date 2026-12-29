@@ -1,0 +1,51 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Facts use full_pos
+from goverify.GV.Proof use exists, nothing_lent, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use at
+use goverify.Generated.F as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (grind only requires,
+      record {
+        owned = grind only (start.writes, requires);
+        then = record {
+          meets = deps;
+          lent = nothing_lent;
+          requires = λ _ _. tt;
+          then = λ r later _ _ returned. (grind only routine,
+              record {
+                owned = grind only returned.frame.own;
+                then =
+                    finishes
+                      (record {
+                        apart = grind only (writes_old start, returned.frame.heap);
+                        full = λ l e.
+                            let old =
+                              exists start.valid (at args.b 0)
+                                (full_pos (start.writes _ (grind only requires))) in
+                            grind only (old, start.writes l, returned.frame.own l,
+                              returned.frame.heap (at args.b 0), e);
+                        part = grind only routine;
+                      })
+                      λ back can. ((grind only (requires, can),
+                          let old =
+                              exists start.valid (at args.b 0)
+                                (full_pos (start.writes _ (grind only requires))) in
+                            grind only (old, returned.frame.heap)),
+                        ((grind only (requires, can), tt),
+                        ((grind only (requires, can),
+                          (let old =
+                              exists start.valid (at args.b 0)
+                                (full_pos (start.writes _ (grind only requires))) in
+                            grind only (old, returned.frame.heap (at args.b 0), can),
+                          let old =
+                              exists start.valid (at args.b 0)
+                                (full_pos (start.writes _ (grind only requires))) in
+                            grind only (old, returned.ensures, returned.frame.heap))),
+                        (grind only returned.ensures, grind only returned.ensures))));
+              });
+        };
+      }))

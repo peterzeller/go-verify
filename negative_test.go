@@ -2,7 +2,6 @@ package main
 
 import (
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/peterzeller/go-verify/internal/property"
@@ -18,73 +17,65 @@ import (
 // TestFalseClaims covers what no execution shows: permissions, termination
 // and claims about every input.
 func TestFalseClaims(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	c := fixtureChecker(t, load(pointerFixture(t, "func F() {}", "func F() {}"), ""))
-	for _, tc := range []struct{ name, body, spec, before, after, open string }{
+	needsAntt(t)
+	for _, tc := range []struct{ name, body, spec, before, after string }{
 		{"postcondition", "func F(p *int) { *p += 1 }",
 			"func F(p *int) { requires p != nil borrows write(p) ensures *p == old(*p) + 1 }",
-			"old(*p) + 1", "old(*p) + 2", "ensures"},
+			"old(*p) + 1", "old(*p) + 2"},
 		{"bounds", "func F(xs []int) int { return xs[0] }",
 			"func F(xs []int) int { requires len(xs) > 0 borrows read(xs) }",
-			"len(xs) > 0", "len(xs) >= 0", "return.safe"},
+			"len(xs) > 0", "len(xs) >= 0"},
 		{"read permission", "func F(p *int) { *p = 1 }",
 			"func F(p *int) { requires p != nil borrows write(p) }",
-			"write(p)", "read(p)", "store1.share"},
+			"write(p)", "read(p)"},
 		{"region", "func F(xs []int) { xs[0] = 1 }",
 			"func F(xs []int) { requires len(xs) > 1 borrows write(xs[:1]) }",
-			"xs[:1]", "xs[1:]", "store1.share"},
+			"xs[:1]", "xs[1:]"},
 		{"field", "func (t *T) Inc() { t.a++ }\nfunc F(t *T) int { t.b = 7; t.Inc(); return t.b }",
 			"func (t *T) Inc() { requires t != nil borrows write(&t.a) }\nfunc F(t *T) int { requires t != nil borrows write(t) ensures result == 7 }",
-			"write(&t.a)", "write(t)", "ensures"},
+			"write(&t.a)", "write(t)"},
 		{"possible alias", "func F(p, q *int) int { *p = 1; *q = 2; return *p }",
 			"func F(p *int, q *int) int { requires p != nil && q != nil borrows write(p) && write(q) ensures result == 1 }",
-			"&& write(q)", "&& (p != q implies write(q))", "ensures"},
+			"&& write(q)", "&& (p != q implies write(q))"},
 		{"lent twice", "func Two(p, q *int) {}\nfunc F(p, q *int) { Two(p, q) }",
 			"func Two(p *int, q *int) { borrows write(p) && write(q) }\nfunc F(p *int, q *int) { borrows write(p) && write(q) }",
-			"F(p *int, q *int) { borrows write(p) && write(q) }", "F(p *int, q *int) { borrows write(p) && read(q) }", "Two1"},
+			"F(p *int, q *int) { borrows write(p) && write(q) }", "F(p *int, q *int) { borrows write(p) && read(q) }"},
 		{"given away", "func Take(p *int) {}\nfunc F(p *int) { Take(p); *p = 1 }",
 			"func Take(p *int) { borrows write(p) }\nfunc F(p *int) { requires p != nil && write(p) }",
-			"borrows write(p)", "requires write(p)", "store1.share"},
+			"borrows write(p)", "requires write(p)"},
 		{"borrowed result", "func F(p *int) *int { return p }",
 			"func F(p *int) *int { requires write(p) ensures write(result) }",
-			"requires write(p)", "borrows write(p)", "ensures"},
+			"requires write(p)", "borrows write(p)"},
 		{"progress", "func F(n int) { for i := 0; i < n; i++ {} }",
 			"func F(n int) { requires n >= 0 loop 1 { invariant 0 <= i && i <= n decreases n - i } }",
-			"decreases n - i", "decreases n", "loop1.decreases"},
+			"decreases n - i", "decreases n"},
 		{"invariant", "func F(n int) { for i := 0; i < n; i++ {} }",
 			"func F(n int) { requires n >= 0 loop 1 { invariant 0 <= i && i <= n decreases n - i } }",
-			"i <= n", "i < n", "loop1"},
+			"i <= n", "i < n"},
 		{"borrowed fact", "func F(p *int) { *p = 1; for i := 0; i < 1; i++ {}; *p = 0 }",
 			"func F(p *int) { requires p != nil borrows write(p) && *p <= 1 loop 1 { invariant 0 <= i && i <= 1 decreases 1 - i } }",
-			"*p <= 1", "*p == 0", "loop1.init"},
+			"*p <= 1", "*p == 0"},
 		{"borrowed fact in a range", "func F(p *int, xs []int) { for range xs { *p = 1 }; *p = 0 }",
 			"func F(p *int, xs []int) { requires p != nil borrows write(p) && *p <= 1 loop 1 { invariant true } }",
-			"*p <= 1", "*p == 0", "loop1.inv"},
+			"*p <= 1", "*p == 0"},
 		{"named result", "func F() (x int, p *int) { return 1, &x }",
 			"func F() (x int, p *int) { ensures write(p) && p != nil ensures x == 1 && *p == 1 }",
-			"*p == 1", "*p == 0", "ensures"},
+			"*p == 1", "*p == 0"},
 		{"equal keys", "func F(x, y int) map[int]int { return map[int]int{x: 1, y: 2} }",
 			"func F(x int, y int) map[int]int { requires x != y ensures write(result) ensures result[x] == 1 }",
-			"x != y", "x >= y", "ensures"},
+			"x != y", "x >= y"},
 		{"array literal", "func F() []int { a := [3]int{1: 5}; return a[1:] }",
 			"func F() []int { ensures write(result) ensures seq(result) == seq[int]{5, 0} }",
-			"{5, 0}", "{0, 5}", "ensures"},
+			"{5, 0}", "{0, 5}"},
 		{"array equality", "func F(a [3]int) bool { return a == [3]int{} }",
 			"func F(a [3]int) bool { ensures (forall i in 0..3 { a[i] == 0 }) implies result }",
-			"0..3", "0..2", "ensures"},
+			"0..3", "0..2"},
 		{"short-circuit call", "func G(n int) bool { return n > 1 }\nfunc F(n int) bool { return n != 0 && G(n) }",
 			"func G(n int) bool { requires n != 0 }\nfunc F(n int) bool {}",
-			"n != 0", "n != 1", "if1_then.G1"},
+			"n != 0", "n != 1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c.proveSteps(load(pointerFixture(t, tc.body, tc.spec), "").translate("F"))
-			if strings.Count(tc.spec, tc.before) != 1 {
-				t.Fatalf("expected %q once", tc.before)
-			}
-			a := load(pointerFixture(t, tc.body, strings.Replace(tc.spec, tc.before, tc.after, 1)), "").translate("F")
-			expect(t, unproved, "a part of "+tc.open, func() { c.proveSteps(a) })
+			proveClaim(t, tc.body, tc.spec, tc.before, tc.after)
 		})
 	}
 }

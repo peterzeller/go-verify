@@ -1,4 +1,4 @@
-from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
 from goverify.GV.Access use Held, Permits
 from goverify.GV.Auto use routine
 use goverify.GV.Cmd as C
@@ -10,7 +10,7 @@ from goverify.GV.Operators use or_bits, quot, shifted_left
 from goverify.GV.Proof use after_store, held_read, unchanged
 from goverify.GV.Solve use Is, count_tabulate, nth_tabulate, numbers, word_is
 from goverify.GV.Sound use Conditions, Start
-from goverify.GV.Steps use at_start, computed, continues, finishes, loops
+from goverify.GV.Steps use computed, continues, finishes, loops
 use goverify.GV.World as W
 from goverify.GV.World use
     Bits, Full, Shares, Slice, Word, World, add, at_index, bits, bits_val, count, elem, enc, eqb,
@@ -22,9 +22,8 @@ use native.Int as Z
 from native.Int use up, ℤ
 from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
 from std.Bool use Bool, false, true
-from std.List use List
 from std.Logic use ⊎_elim, ◌≢◌, ◌⊎◌
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
 
 abbrev digit : Bits 8 → Bits 8
 digit x = eval (D1.def_digit x)
