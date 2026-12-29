@@ -1,24 +1,31 @@
-from goverify.GV.Auto use routine
-from goverify.GV.Proof use after_store, unchanged
+from goverify.GV.Fields use after_stores, borrow, fields, returned, store
+from goverify.GV.Proof use unchanged
+from goverify.GV.Solve use ◌&◌
 from goverify.GV.Sound use Conditions
-from goverify.GV.Steps use finishes
+from goverify.GV.Steps use computed, finishes
 use goverify.Generated.examples_flow_Swap as G
+from std.Path use refl
 
 pub conditions : Conditions G.program
-conditions w q args o start deps = (tt,
-    λ requires. (grind only (routine, start.writes, requires),
-      (grind only (routine, start.writes, requires), (grind only (routine, requires),
-      record {
-        owned = grind only (routine, start.writes, requires);
-        then = (grind only (routine, requires),
-            record {
-              owned = grind only (routine, start.writes, requires);
-              then = (grind only (routine, start.writes, requires),
-                  (grind only (routine, start.writes, requires),
-                  finishes (after_store (after_store (unchanged start))) λ back can.
-                    ((grind only (routine, start.writes, requires), grind only routine),
-                      ((grind only (routine, start.writes, requires), grind only routine),
-                      ((grind only (routine, requires, can), grind only routine),
-                      (grind only (routine, requires, can), grind only routine))))));
-            });
-      }))))
+conditions w q args o start _ = (
+  tt,
+  λ live.
+      let pair = borrow args.p live (unchanged start) in
+      let X = G.fields_p.X in
+      let Y = G.fields_p.Y in
+      -- Go evaluates both right-hand sides before either store.
+      pair.read Y
+      & pair.read X
+      & store pair X (
+          store pair Y (
+            pair.read X
+            & pair.read Y
+            & finishes (after_stores start) λ _ can.
+              let after = returned pair can in
+              -- The results are the old fields in reverse order.
+              (pair.read Y & simp fields)
+              & (pair.read X & simp fields)
+              -- The return statement reads the final fields directly.
+              & (after X & refl)
+              & (after Y & refl))),
+)
