@@ -116,6 +116,39 @@ func record(b *strings.Builder, name string, fields []field) {
 	b.WriteByte('\n')
 }
 
+// fieldSlots gives proofs a name for each slot of a struct passed by
+// pointer. Keep the names local to each argument: even distinct structs
+// with different field names can share the same translated representation.
+// A blank field still occupies its position in the heap.
+func fieldSlots(b *strings.Builder, c *ir.Contract) {
+	params := c.Signature.Params()
+	for i := range params.Len() {
+		ptr, ok := guard.Underlying(params.At(i).Type()).(*types.Pointer)
+		if !ok {
+			continue
+		}
+		st, ok := guard.Underlying(ptr.Elem()).(*types.Struct)
+		if !ok {
+			continue
+		}
+		var fields []field
+		var slots []string
+		for j := range st.NumFields() {
+			if st.Field(j).Name() == "_" {
+				continue
+			}
+			name := fieldName(st.Field(j).Name())
+			fields = append(fields, field{name, atom("ℕ")})
+			slots = append(slots, name+" = "+strconv.Itoa(j))
+		}
+		if len(fields) != 0 {
+			arg := inputName(c, i)
+			record(b, "Fields_"+arg, fields)
+			define(b, "fields_"+arg, "Fields_"+arg, atom("record { "+strings.Join(slots, "; ")+" }"))
+		}
+	}
+}
+
 func textFits(s term) term {
 	return that(app("◌<◌", app("W.count", s), atom("W.word_limit")))
 }
@@ -246,6 +279,9 @@ func moduleFor(p *ir.Program, testing, linked bool) (string, *definitions) {
 	}
 	define(&b, "deps", "W.World → Args → C.Calls → Type 0", atom("λ entry args o. "+strings.Join(deps, " × ")))
 	define(&b, "program", "C.Program Args "+result, atom("record {\n    spec = spec; Vars = Vars; vars = vars; body = body; deps = deps }"))
+	if !testing {
+		fieldSlots(&b, p.Contract)
+	}
 	text := strings.TrimSuffix(b.String(), "\n")
 	return header(text) + defs.uses() + text, defs
 }

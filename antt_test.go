@@ -428,6 +428,20 @@ func TestAnttEdges(t *testing.T) {
 	}
 }
 
+// Named slots follow the Go layout. Reading the pointer alone must not
+// suffice to justify a store, even with the field helpers.
+func TestAnttFieldSlots(t *testing.T) {
+	needsAntt(t)
+	dir := anttFixture(t, "values")
+	edit(t, filepath.Join(dir, "example.go"), "struct{ X, Y int32 }", "struct{ Y, X int32 }")
+	projectOutput(t, verified, "check", "--func", "Move", dir)
+
+	edit(t, filepath.Join(dir, "example.goverify"), "borrows write(p)", "borrows read(p)")
+	if d := anttAlone(t, dir, "Move"); d.status != unproved || !strings.Contains(d.text, "Move.antt:") {
+		t.Fatalf("read-only borrow: %s: %s", statusName(d.status), d.text)
+	}
+}
+
 // A saved proof survives an edit that adds a local and reads the slice another
 // way. It names the variables of the invariant, as the contract does, so a
 // renamed accumulator needs the new name in both.

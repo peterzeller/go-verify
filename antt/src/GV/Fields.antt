@@ -1,0 +1,75 @@
+-- Proof steps for a function borrowing one struct for writing.
+from Prim.Native.Nat use ℕ
+from goverify.GV.Access use Held, Permits, both, none, writing
+from goverify.GV.Cmd use Contract, needs
+from goverify.GV.Facts use dec_enc, eqb_nat, full_pos, in_object, same_refl
+from goverify.GV.Sound use Start
+from goverify.GV.Steps use Same
+from goverify.GV.Vc use Store
+from goverify.GV.World use Ref, Shares, World, at, ref_region, slot
+from native.Rat use 𝟘, 𝟙, ◌<◌
+from std.Bool use false
+from std.Path use refl, ◌≡◌
+
+abbrev Read : {A : Type 0} → Ref A → Shares → ℕ → Type 0
+Read p shares i = (p.nil ≡ false) × (𝟘 < shares (at p i))
+
+-- A store changes the heap but leaves these facts about shares intact.
+pub record Borrow {A : Type 0} (p : Ref A) (own : Shares) : Type 0 where
+  pub live : p.nil ≡ false
+  pub read : (i : ℕ) → Read p own i
+  pub write : (i : ℕ) → own (at p i) ≡ 𝟙
+
+pub borrow : {A : Type 0} {q : Shares} {w : World} (p : Ref A)
+    → p.nil ≡ false
+    → Held (both (writing (ref_region p)) none) q w
+    → Borrow p w.own
+borrow p live held = record {
+  live = live;
+  read = λ i. (live, full_pos (held.full (at p i) (rw (in_object p i live) refl)));
+  write = λ i. held.full (at p i) (rw (in_object p i live) refl);
+}
+
+-- Postconditions read through the shares returned to the caller.
+pub returned : {A : Type 0} {p : Ref A} {own back : Shares}
+    → Borrow p own
+    → Permits (both (writing (ref_region p)) none) back
+    → (i : ℕ) → Read p back i
+returned {p = p} b can i = (b.live, can (at p i) (rw (in_object p i b.live) refl))
+
+-- Compare a field at return with its old value. The remaining goal is
+-- the equation in the contract, with both reads already justified.
+pub comparing : {A : Type 0} {p : Ref A} {own back : Shares} {claim : Type 0}
+    → Borrow p own
+    → Permits (both (writing (ref_region p)) none) back
+    → (i : ℕ) → claim
+    → Read p back i × (Read p own i × claim)
+comparing b can i proof = (returned b can i, (b.read i, proof))
+
+-- Any number of stores preserves the original permissions. Require the
+-- shares to agree by computation, independently of the final heap.
+pub after_stores : {A B : Type 0} {c : Contract A B} {q : Shares} {w now : World} {a : A}
+    → Start c q w a
+    → ⦃kept : Same now.own w.own⦄ → Held (needs c w a) q now
+after_stores start ⦃kept⦄ = record {
+  apart = start.apart;
+  full = λ l h. rw kept.same (start.writes l h);
+  part = λ l h. rw kept.same (start.reads l h);
+}
+
+-- A store whose right-hand side has already been evaluated.
+pub store : {A : Type 0} {p : Ref A} {w : World} {rest : Type 1}
+    → Borrow p w.own
+    → (i : ℕ) → rest
+    → (p.nil ≡ false) × Store w (slot p i) rest
+store b i next = (b.live, record { owned = b.write i; then = next })
+
+-- A store that reads the same field on the right-hand side.
+pub update : {A : Type 0} {p : Ref A} {w : World} {rest : Type 1}
+    → Borrow p w.own
+    → (i : ℕ) → rest
+    → (p.nil ≡ false) × (Read p w.own i × Store w (slot p i) rest)
+update b i next = (b.live, (b.read i, record { owned = b.write i; then = next }))
+
+-- Reduce a read after a write to the same field or a distinct field.
+pub ruleset fields = (same_refl, dec_enc, eqb_nat)
