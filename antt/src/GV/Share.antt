@@ -98,6 +98,9 @@ settle_same o m b h = linarith (over L & h) (reify atoms) found tt
 pub settle_none : (o m b : ℚ) → o ≡ 𝟘 → m ≡ 𝟘 → o - m + b ≡ b
 settle_none o m b h k = linarith (over L & h & k) (reify atoms) found tt
 
+pub settle_all : (o b : ℚ) → o - o + b ≡ b
+settle_all o b = linarith (over L) (reify atoms) found tt
+
 pub settle_back : (o m b : ℚ) → m ≤ o → b ≤ o - m + b
 settle_back o m b h = linarith (over L & h) (reify atoms) found tt
 

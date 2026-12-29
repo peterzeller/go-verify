@@ -114,7 +114,7 @@ func TestFlowProofs(t *testing.T) {
 
 // Exercise the native adapter and the independently executed Lean program
 // on overlapping targets, nested control transfers and helper returns.
-func testFlowWorkers(t *testing.T, runner string) {
+func testFlowWorkers(t *testing.T, runner *anttProject) {
 	dir := t.TempDir()
 	write(filepath.Join(dir, "calls.go"), `package example
 type Point struct{ X, Y int }

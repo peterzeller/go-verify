@@ -94,7 +94,7 @@ func TestEverydayWorkers(t *testing.T) {
 		"Max", "Rows", "Tail", "Window", "Fresh", "One", "Ages", "Swap", "Count", "Names", "Registry.Register", "Number", "Either", "Between", "Both", "Search"}
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
-			tr := testWorkers(t, "", fixture(t, "everyday"), name, false)
+			tr := testWorkers(t, nil, fixture(t, "everyday"), name, false)
 			g := property.NewGenerator(tr.adapter.Contract, 1)
 			tested := 0
 			for i := range 20 {

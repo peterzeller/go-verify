@@ -119,7 +119,7 @@ func run(args []string) int {
 		flags.IntVar(&test.count, "cases", 100, "number of generated candidates")
 		flags.Int64Var(&test.seed, "seed", 1, "seed for random cases")
 		flags.StringVar(&test.replay, "case", "", "replay a JSON object of named arguments")
-		flags.BoolVar(&test.differential, "differential", false, "compare with bounded Lean execution")
+		flags.BoolVar(&test.differential, "differential", false, "compare with a bounded run of the model")
 		flags.BoolVar(&test.strength, "strength", false, "probe alternative results and unexercised implications")
 		flags.DurationVar(&test.timeout, "timeout", 2*time.Second, "time limit per execution")
 	}
@@ -255,8 +255,8 @@ type invocation struct {
 	safety         bool
 	test           testOptions
 	checker
-	projects  map[string]*lakeProject
-	runnerDir string
+	projects map[string]*lakeProject
+	models   *anttProject
 }
 
 func (v *invocation) reportTrust() {
@@ -284,8 +284,8 @@ func (v *invocation) close() {
 	if v.tmp != "" {
 		os.RemoveAll(v.tmp)
 	}
-	if v.runnerDir != "" {
-		os.RemoveAll(v.runnerDir)
+	if v.models != nil {
+		os.RemoveAll(v.models.dir)
 	}
 }
 

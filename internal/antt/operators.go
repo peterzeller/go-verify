@@ -29,9 +29,9 @@ func unary(op token.Token, t types.Type, a term) term {
 	case op == token.SUB && integer:
 		return app("O.negate", a)
 	case op == token.SUB && float:
-		return app("O.float_neg", a)
+		return app("F.float_neg", a)
 	case op == token.SUB && complexNumber:
-		return app("W.cons", app("O.float_neg", app("W.first", a)), app("O.float_neg", app("W.rest", a)))
+		return app("W.cons", app("F.float_neg", app("W.first", a)), app("F.float_neg", app("W.rest", a)))
 	case op == token.XOR && integer:
 		return app("O.invert", a)
 	}
@@ -45,7 +45,7 @@ var integerOperators = map[token.Token]string{
 }
 
 var floatOperators = map[token.Token]string{
-	token.ADD: "O.float_add", token.SUB: "O.float_sub", token.MUL: "O.float_mul", token.QUO: "O.float_div",
+	token.ADD: "F.float_add", token.SUB: "F.float_sub", token.MUL: "F.float_mul", token.QUO: "F.float_div",
 }
 
 // arithmetic applies an operator to two operands of the type t.
@@ -103,9 +103,9 @@ func ordered(op token.Token, t types.Type, a, b term) term {
 	_, float := floatWidth(t)
 	switch {
 	case float && strict:
-		return app("O.float_lt", a, b)
+		return app("F.float_lt", a, b)
 	case float:
-		return app("O.float_le", a, b)
+		return app("F.float_le", a, b)
 	case !isString(t):
 		unsupported("operator %s on %s", op, t)
 	case strict:

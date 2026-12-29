@@ -160,11 +160,8 @@ func TestAssertProofs(t *testing.T) {
 
 // The model stops at a false assert. The native worker doesn't see it.
 func TestAssertRuns(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	dir := t.TempDir()
-	compileRunner(dir)
+	needsAntt(t)
+	dir := modelProject(t.TempDir())
 	for _, tc := range []struct {
 		name, fn, from, to string
 		input              property.Case

@@ -27,16 +27,15 @@ type testOptions struct {
 
 type testRun struct {
 	testOptions
-	name       string
-	src        *source
-	adapter    *property.Adapter
-	goWorker   *property.Process
-	leanWorker modelWorker
-	partial    bool // the model skips an assert
+	name        string
+	src         *source
+	adapter     *property.Adapter
+	goWorker    *property.Process
+	modelWorker modelWorker
+	partial     bool // the model skips an assert
 }
 
-// A modelWorker answers concrete Lean runs: its own process, or one case of
-// a modelPool.
+// A modelWorker runs the model of a program on concrete inputs.
 type modelWorker interface {
 	Exchange(req, response any, timeout time.Duration) error
 	Close()
@@ -71,7 +70,7 @@ func (s *source) adapter(b *binding) *property.Adapter {
 	return a
 }
 
-// unserialized finds a part of a type that the Go and Lean workers can't
+// unserialized finds a part of a type that the worker and the model can't
 // exchange: a value known only by identity, an interface or a recursive type.
 func unserialized(t types.Type) types.Type {
 	guard.Depth()
@@ -158,8 +157,8 @@ func (v *invocation) testProperties(name string) int {
 		fmt.Println("Testing actual helper bodies. Proof assumptions remain unchanged.")
 	}
 	if opts.differential {
-		run.leanWorker, run.partial = v.startModel(name)
-		defer run.leanWorker.Close()
+		run.modelWorker, run.partial = v.startModel(name)
+		defer run.modelWorker.Close()
 	} else if len(b.d.annotations) > 0 {
 		fmt.Println("Checking loop contracts and asserts requires --differential.")
 	}
@@ -326,7 +325,7 @@ func (t *testRun) search() int {
 		fmt.Println("No inputs satisfied the preconditions.")
 	}
 	if t.differential {
-		fmt.Printf("Go–Lean comparison completed for %d candidates (%d incomplete).\n", total-incomplete, incomplete)
+		fmt.Printf("Comparison with the model completed for %d candidates (%d incomplete).\n", total-incomplete, incomplete)
 	}
 	fmt.Printf("%s %d cases, %d discarded, %d untested clauses. Testing does not prove correctness or permissions.\n", status, tested, rejected, len(a.Skipped))
 	return code

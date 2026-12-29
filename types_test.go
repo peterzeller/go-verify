@@ -176,7 +176,7 @@ func TestTypeClaims(t *testing.T) {
 func TestTypeWorkers(t *testing.T) {
 	for _, name := range []string{"SetCopy", "SetCell", "FirstKid", "Find", "AddItem", "SetInner", "Mark", "Owner", "Named.Rename", "Store", "Boxed", "Configure", "Collect", "Sum"} {
 		t.Run(name, func(t *testing.T) {
-			tr := testWorkers(t, "", fixture(t, "types"), name, false)
+			tr := testWorkers(t, nil, fixture(t, "types"), name, false)
 			g := property.NewGenerator(tr.adapter.Contract, 1)
 			tested := 0
 			for i := range 30 {

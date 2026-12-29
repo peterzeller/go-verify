@@ -369,6 +369,8 @@ type printer struct {
 	fresh  *int
 	bound  map[ir.Local]known // variables of quantifiers and definitions
 	defs   *definitions
+	// testing leaves out what a run can't test, and permissions.
+	testing bool
 	// Inside a recursive definition, self is the name of a recursive call.
 	self string
 }
@@ -533,7 +535,7 @@ func (d *definitions) equal(t types.Type, a, b term) term {
 		return app("Z.eqb", a, b)
 	}
 	if _, ok := floatWidth(t); ok {
-		return app("O.float_eq", a, b)
+		return app("F.float_eq", a, b)
 	}
 	if n, ok := complexWidth(t); ok {
 		part := types.Typ[map[int]types.BasicKind{32: types.Float32, 64: types.Float64}[n]]

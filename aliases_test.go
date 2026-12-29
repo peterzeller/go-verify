@@ -73,7 +73,7 @@ func testAliasProofs(t *testing.T, c *checker) {
 	}
 }
 
-func testAliasWorkers(t *testing.T, runner string) {
+func testAliasWorkers(t *testing.T, runner *anttProject) {
 	t.Run("range saved descriptor over updated backing", func(t *testing.T) {
 		dir := t.TempDir()
 		write(filepath.Join(dir, "view.go"), `package example

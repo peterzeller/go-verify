@@ -61,7 +61,7 @@ func TestContentsLaws(t *testing.T) {
 	}
 	// try reports whether every input satisfies the contract.
 	try := func(t *testing.T, dir string) (holds, complete bool) {
-		native := testWorkers(t, "", dir, "F", false)
+		native := testWorkers(t, nil, dir, "F", false)
 		for _, input := range inputs {
 			switch o := native.try(input); o.Kind {
 			case "ok":

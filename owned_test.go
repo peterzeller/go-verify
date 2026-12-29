@@ -135,7 +135,7 @@ func TestOwnedContracts(t *testing.T) {
 	}
 	try := func(body, spec, input string) observation {
 		t.Helper()
-		tr := testWorkers(t, "", pointerFixture(t, nodeCode+body, listDef+spec), "F", false)
+		tr := testWorkers(t, nil, pointerFixture(t, nodeCode+body, listDef+spec), "F", false)
 		c, err := property.Replay(input)
 		if err != nil {
 			t.Fatal(err)

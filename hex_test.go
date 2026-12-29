@@ -109,7 +109,7 @@ func anttHexDifferential(t *testing.T) {
 	i := 0
 	hexCases(t, func(name string, src, dst []uint64) {
 		if workers[name] == nil {
-			workers[name] = testWorkers(t, "", dir, name, false)
+			workers[name] = testWorkers(t, nil, dir, name, false)
 		}
 		tr := workers[name]
 		// Ask the native worker for precisely the words the Lean model
@@ -159,7 +159,7 @@ func TestHexContracts(t *testing.T) {
 	spec := filepath.Join(root, "hex.goverify")
 	check := func(name, want string, samples ...string) {
 		t.Helper()
-		tr := testWorkers(t, "", root, name, false)
+		tr := testWorkers(t, nil, root, name, false)
 		if len(tr.adapter.Skipped) != 0 {
 			t.Fatalf("%s skipped clauses %v", name, tr.adapter.Skipped)
 		}

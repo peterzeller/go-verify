@@ -177,7 +177,7 @@ extern func lib.Make() *lib.B { ensures write(result) && result != nil && result
 	})
 }
 
-func testPointerWorkers(t *testing.T, runner string) {
+func testPointerWorkers(t *testing.T, runner *anttProject) {
 	t.Run("pointer to a scalar", func(t *testing.T) {
 		dir := pointerFixture(t, "func F(p *int) int { q := p; *q += 2; x := *p; r := &x; *r *= 2; return x }",
 			"func F(p *int) int { requires p != nil borrows write(p) ensures *p == old(*p) + 2 ensures result == 2 * old(*p) + 4 }")

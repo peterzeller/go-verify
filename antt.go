@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"embed"
 	"encoding/json"
@@ -123,6 +124,8 @@ type anttProject struct {
 	dir     string
 	tool    string
 	noCache bool
+	cache   string // where antt keeps its results, if not below dir
+	models  int    // the number of programs that newAnttModel added
 	lock    *flock.Flock
 }
 
@@ -297,9 +300,7 @@ func (p *anttProject) runFor(ctx context.Context, path string, options ...string
 	must(err)
 	cmd := exec.CommandContext(ctx, p.tool, append(args, rel)...)
 	cmd.Dir = p.dir
-	if os.Getenv("ANTT_CACHE_DIR") == "" {
-		cmd.Env = append(os.Environ(), "ANTT_CACHE_DIR="+filepath.Join(p.dir, "cache"))
-	}
+	cmd.Env = p.env()
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err = cmd.Run()
@@ -311,6 +312,14 @@ func (p *anttProject) runFor(ctx context.Context, path string, options ...string
 		fail(failure, token.Position{}, "antt: %v\n%s", err, out.String())
 	}
 	return out.String(), cmd.ProcessState.ExitCode()
+}
+
+// env gives the project a cache of its own unless the user names one.
+func (p *anttProject) env() []string {
+	if os.Getenv("ANTT_CACHE_DIR") != "" {
+		return os.Environ()
+	}
+	return append(os.Environ(), "ANTT_CACHE_DIR="+cmp.Or(p.cache, filepath.Join(p.dir, "cache")))
 }
 
 // format lays a proof out as antt fmt does.

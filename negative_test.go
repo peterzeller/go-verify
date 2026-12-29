@@ -89,14 +89,11 @@ func TestFalseClaims(t *testing.T) {
 	}
 }
 
-// TestCounterexamples runs Go and the Lean model on an input that breaks a
+// TestCounterexamples runs Go and the model on an input that breaks a
 // contract or stops the program.
 func TestCounterexamples(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean and native Go")
-	}
-	dir := t.TempDir()
-	compileRunner(dir)
+	needsAntt(t)
+	dir := modelProject(t.TempDir())
 	for _, tc := range []struct{ name, body, spec, input, kind string }{
 		{"stale value", "func F(p, q *int) { *p = *q; *q = *p }",
 			"func F(p *int, q *int) { requires p != nil && q != nil borrows write(p) && write(q) ensures *p == old(*q) && *q == old(*p) }",
@@ -129,7 +126,7 @@ func TestCounterexamples(t *testing.T) {
 	t.Run("hex digit", func(t *testing.T) {
 		root := hexFixture(t)
 		edit(t, filepath.Join(root, "hex.goverify"), "return 'a' + (n - 10)", "return 'A' + (n - 10)")
-		tr := testWorkers(t, "", root, "Encode", false)
+		tr := testWorkers(t, nil, root, "Encode", false)
 		o := tr.try(property.Case{"dst": []any{0, 0}, "src": []any{171}})
 		if o.Kind != "failed" {
 			t.Fatalf("%+v", o)

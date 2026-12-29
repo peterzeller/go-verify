@@ -17,6 +17,7 @@ import (
 var imports = []struct{ module, names string }{
 	{"goverify.GV.Access", "A"}, {"goverify.GV.Cmd", "C"}, {"goverify.GV.Expr", "E"}, {"goverify.GV.Interface", "I"}, {"goverify.GV.Contents", "K"}, {"goverify.GV.Operators", "O"}, {"goverify.GV.Recursion", "R"}, {"goverify.GV.Sound", "S"}, {"goverify.GV.Owned", "T"}, {"goverify.GV.Vc", "V"}, {"goverify.GV.World", "W"},
 	{"native.Int", "Z"},
+	{"goverify.GV.Runner", "B"}, {"goverify.GV.Execute", "X"}, {"goverify.GV.Floats", "F"},
 	{"goverify.GV.World", "Shares"}, {"Prim.Native.Nat", "suc ℕ ◌<◌ ◌≤◌"}, {"native.Int", "ℤ"}, {"std.Bool", "Bool cond false not true ◌&&◌"},
 	{"std.List", "List [] ◌∷◌"}, {"std.Logic", "◌≢◌ ◌×◌"}, {"std.Path", "ap refl ◌≡◌"},
 }
@@ -130,12 +131,12 @@ func contract(b *strings.Builder, defs *definitions, p *ir.Contract, name, args 
 		}
 		record(b, args, fields)
 	}
-	pre := printer{inputs: p, fresh: &fresh, defs: defs}
+	pre := printer{inputs: p, fresh: &fresh, defs: defs, testing: defs.testing}
 	post := pre
 	post.post = true
-	ensures := post.fact(p.Post)
+	ensures := post.sampled(p.Post)
 	if ir.DependsOnMemory(p.Borrows) {
-		ensures = also(post.fact(p.Borrows), ensures)
+		ensures = also(post.sampled(p.Borrows), ensures)
 	}
 	// Go guarantees that the length of a string is an int.
 	var fits, returned []term
@@ -155,7 +156,7 @@ func contract(b *strings.Builder, defs *definitions, p *ir.Contract, name, args 
 			}
 		}
 	}
-	requires := also(facts(fits...), also(pre.fact(p.Pre), pre.fact(p.Borrows)))
+	requires := also(facts(fits...), also(pre.sampled(p.Pre), pre.sampled(p.Borrows)))
 	ensures = also(facts(returned...), ensures)
 	result := flat(defs.resultType(p))
 	entry, exit := "now args", "now args result final"
@@ -183,10 +184,14 @@ func Module(p *ir.Program) (string, []*ir.DefinitionFile) {
 	return text, defs.used
 }
 
-func module(p *ir.Program) (string, *definitions) {
+func module(p *ir.Program) (string, *definitions) { return moduleFor(p, false, false) }
+
+// moduleFor prints a program for proofs or, with testing, for runs on
+// concrete inputs. The asserts of a linked callee have the number 0.
+func moduleFor(p *ir.Program, testing, linked bool) (string, *definitions) {
 	p = guard.Ptr(p)
 	var b strings.Builder
-	defs := &definitions{out: &b, names: map[string]string{}, taken: map[string]bool{}, bodies: map[string]term{}, loops: map[string]loopInfo{}, facts: map[string]term{}, values: map[string]term{}}
+	defs := &definitions{out: &b, testing: testing, names: map[string]string{}, taken: map[string]bool{}, bodies: map[string]term{}, loops: map[string]loopInfo{}, facts: map[string]term{}, values: map[string]term{}}
 	for id, c := range p.Helpers {
 		if callsItself(p, id) {
 			continue
@@ -216,7 +221,7 @@ func module(p *ir.Program) (string, *definitions) {
 		defs.vars = append(defs.vars, named{fields[i].name, zero})
 	}
 	result := flat(defs.resultType(p.Contract))
-	m := commands{printer: printer{inputs: p.Contract, vars: p.Vars, fresh: &fresh, defs: defs}, program: p, result: &b, before: map[ir.Var]bool{}, live: map[ir.Var]bool{}, returns: result,
+	m := commands{printer: printer{inputs: p.Contract, vars: p.Vars, fresh: &fresh, defs: defs, testing: testing}, program: p, linked: linked, result: &b, before: map[ir.Var]bool{}, live: map[ir.Var]bool{}, returns: result,
 		follow: app("S.Returned {S = Vars}", atom("spec"), atom("q"), atom("entry"), atom("args"))}
 	if len(fields) == 0 {
 		define(&b, "Vars", "Type 0", atom("W.One"))
@@ -245,6 +250,7 @@ func module(p *ir.Program) (string, *definitions) {
 type commands struct {
 	printer
 	program *ir.Program
+	linked  bool             // the program is a callee in a test
 	result  *strings.Builder // receives the definitions that the body uses
 	loops   int              // the number of loops before this command
 	returns string           // the type of the result
@@ -523,6 +529,16 @@ func (m commands) command(c ir.Cmd) term {
 		other.loops += countLoops(x.Then)
 		return app("C.branch", m.at(x.Test), m.command(x.Then), other.command(x.Else))
 	case ir.Check:
+		if m.testing { // shares are the business of proofs
+			if !ir.Executable(x.Formula) {
+				return atom("C.skip")
+			}
+			id := x.ID
+			if m.linked {
+				id = 0
+			}
+			return app("C.check", atom(strconv.Itoa(id)), inBody(m.fact(x.Formula)), inBody(atom("A.none")))
+		}
 		return app("C.check", atom(strconv.Itoa(x.ID)), inBody(m.fact(x.Formula)), inBody(m.access(x.Formula)))
 	case ir.Store:
 		return m.store(x)
@@ -531,6 +547,9 @@ func (m commands) command(c ir.Cmd) term {
 	case ir.Call:
 		return m.call(x)
 	case ir.Loop:
+		if m.testing && !ir.Executable(x.Measure) {
+			guard.Reject("the model can't run a loop with a measure over sets, multisets or dicts")
+		}
 		return m.loop(x, func(m, body commands, name string) term {
 			post := body
 			post.loops += countLoops(x.Body)
@@ -570,9 +589,9 @@ func (m commands) command(c ir.Cmd) term {
 // invariant adds what a borrow says about memory. The loop rule keeps its
 // permissions by itself.
 func (m commands) invariant(v ir.Value) term {
-	out := m.fact(v)
+	out := m.sampled(v)
 	if ir.DependsOnMemory(m.inputs.Borrows) {
-		out = also(m.fact(m.inputs.Borrows), out)
+		out = also(m.sampled(m.inputs.Borrows), out)
 	}
 	return inBody(out)
 }

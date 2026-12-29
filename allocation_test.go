@@ -88,7 +88,7 @@ func TestAllocationProofs(t *testing.T) {
 	})
 }
 
-func testAllocationWorkers(t *testing.T, runner string) {
+func testAllocationWorkers(t *testing.T, runner *anttProject) {
 	t.Run("appendToken", func(t *testing.T) {
 		tr := testWorkers(t, runner, ".", "appendToken@functional", true)
 		for _, raw := range []string{

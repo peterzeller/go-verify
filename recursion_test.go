@@ -153,14 +153,14 @@ def halvings(n int) int {
 }
 func F(n int) int { ensures down(integer(n)) == integer(result) && halvings(8) == 3 }
 func G(s string) int { ensures size(s) == integer(result) }`)
-	f := testWorkers(t, "", dir, "F", false)
+	f := testWorkers(t, nil, dir, "F", false)
 	for n, kind := range map[int]string{0: "ok", 5: "ok", 90000: "ok", -1: "unsafe-post"} {
 		if o := f.try(property.Case{"n": n}); o.Kind != kind || len(f.adapter.Skipped) != 0 {
 			t.Errorf("F(%d): %+v, want %s", n, o, kind)
 		}
 	}
 	expect(t, inconclusive, "nested calls", func() { f.try(property.Case{"n": 1 << 40}) })
-	g := testWorkers(t, "", dir, "G", false)
+	g := testWorkers(t, nil, dir, "G", false)
 	if o := g.try(property.Case{"s": "abc"}); o.Kind != "ok" {
 		t.Errorf("G: %+v", o)
 	}

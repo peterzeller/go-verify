@@ -69,16 +69,16 @@ func Read(xs []byte) int {
 		return
 	}
 	input := property.Case{"xs": []int{1, 1}}
-	read := testWorkers(t, "", dir, "Read", false)
+	read := testWorkers(t, nil, dir, "Read", false)
 	if o := read.try(input); o.Kind != "ok" || len(read.adapter.Skipped) != 0 {
 		t.Fatalf("same location: %+v", o)
 	}
 	edit(t, spec, "&xs[i] == &xs[i]", "&xs[i] == &xs[0]")
-	other := testWorkers(t, "", dir, "Read", false)
+	other := testWorkers(t, nil, dir, "Read", false)
 	if o := other.try(input); o.Kind != "failed" {
 		t.Fatalf("equal elements in different locations: %+v", o)
 	}
-	tr := testWorkers(t, "", dir, "Zero", false)
+	tr := testWorkers(t, nil, dir, "Zero", false)
 	if o := tr.try(property.Case{"x": 17}); o.Kind != "ok" || len(tr.adapter.Skipped) != 0 {
 		t.Fatalf("guarded division: %+v", o)
 	}

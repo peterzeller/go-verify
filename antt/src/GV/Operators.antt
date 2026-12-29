@@ -1,5 +1,5 @@
 -- The operators of Go that need more than addition: division, bits, shifts,
--- strings, parts of slices, and floats.
+-- strings and parts of slices.
 from Prim.Native.Nat use bit_and, bit_or, bit_xor, min, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from goverify.GV.Expr use Expr, guard
 from goverify.GV.World use
@@ -139,33 +139,3 @@ in_part s m n = guard (InPart s m n) tt
 abbrev pub view_region : {A : Type 0} → Slice A → ℕ → ℕ → Loc → Bool
 view_region s m n l =
     not s.nil && N.eqb l.0 s.id && N.leb (s.offset + m) l.1 && N.ltb l.1 (s.offset + n)
-
--- ── Floats
-
--- A float is its IEEE 754 bit pattern. The operations are functions of the
--- patterns that no other module can look into, so a proof knows only that
--- equal operands give equal results. What they are defined as here says
--- nothing about Go.
-pub float_add : {n : ℕ} → Bits n → Bits n → Bits n
-float_add x y = x
-
-pub float_sub : {n : ℕ} → Bits n → Bits n → Bits n
-float_sub x y = x
-
-pub float_mul : {n : ℕ} → Bits n → Bits n → Bits n
-float_mul x y = x
-
-pub float_div : {n : ℕ} → Bits n → Bits n → Bits n
-float_div x y = x
-
-pub float_neg : {n : ℕ} → Bits n → Bits n
-float_neg x = x
-
-pub float_eq : {n : ℕ} → Bits n → Bits n → Bool
-float_eq x y = N.eqb x.val y.val
-
-pub float_lt : {n : ℕ} → Bits n → Bits n → Bool
-float_lt x y = N.ltb x.val y.val
-
-pub float_le : {n : ℕ} → Bits n → Bits n → Bool
-float_le x y = N.leb x.val y.val

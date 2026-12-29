@@ -120,7 +120,7 @@ func Twice() (a []int, b []int) { ensures write(a) && len(b) == 1 }
 	}
 }
 
-func testOwnershipWorkers(t *testing.T, runner string) {
+func testOwnershipWorkers(t *testing.T, runner *anttProject) {
 	t.Run("wrong owned write", func(t *testing.T) {
 		dir := fixture(t, "ownership")
 		edit(t, filepath.Join(dir, "ownership.go"), "SetFirst(b.Items, y)", "SetFirst(b.Items, x)")

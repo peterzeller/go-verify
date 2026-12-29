@@ -466,8 +466,9 @@ type definitions struct {
 	taken map[string]bool
 	// used are the files with recursive definitions that the module needs. If
 	// file is set, the module holds the definitions of that file.
-	used []*ir.DefinitionFile
-	file *ir.DefinitionFile
+	used    []*ir.DefinitionFile
+	file    *ir.DefinitionFile
+	testing bool // the module is for runs, not for proofs
 	// What the outline of a proof follows: the terms by name, what is known
 	// about each loop, and the variables with their first values.
 	bodies map[string]term

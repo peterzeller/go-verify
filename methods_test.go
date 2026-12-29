@@ -145,7 +145,7 @@ func Zero() State {
 	containsAll(t, log, "verified=7", "Borrows write(c) && read(c.Tokens)")
 }
 
-func testMethodWorkers(t *testing.T, runner string) {
+func testMethodWorkers(t *testing.T, runner *anttProject) {
 	t.Helper()
 	t.Run("parser.cur", func(t *testing.T) {
 		tr := testWorkers(t, runner, ".", "parser.cur@functional", true)
@@ -184,7 +184,7 @@ func testMethodWorkers(t *testing.T, runner string) {
 	t.Run("read-only child", func(t *testing.T) {
 		dir := fixture(t, "methods")
 		edit(t, filepath.Join(dir, "example.go"), "c.Pos.At++", "c.Tokens[c.Pos.At] = 3; c.Pos.At++")
-		tr := testWorkers(t, "", dir, "Cursor.Take", false)
+		tr := testWorkers(t, nil, dir, "Cursor.Take", false)
 		c, err := property.Replay(`{"c":{"Tokens":[42],"Pos":{"At":0}}}`)
 		if err != nil {
 			t.Fatal(err)

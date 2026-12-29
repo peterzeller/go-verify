@@ -68,7 +68,7 @@ func Alias(dst, src []byte) byte {
 	}
 	if !testing.Short() {
 		t.Run("native nil", func(t *testing.T) {
-			tr := testWorkers(t, "", dir, "Empty", false)
+			tr := testWorkers(t, nil, dir, "Empty", false)
 			if o := tr.try(nil); o.Kind != "ok" {
 				t.Fatalf("nil error result: %+v", o)
 			}

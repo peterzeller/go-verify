@@ -117,7 +117,7 @@ func TestParserAdvanceProofs(t *testing.T) {
 	})
 }
 
-func testAdvanceWorkers(t *testing.T, runner string) {
+func testAdvanceWorkers(t *testing.T, runner *anttProject) {
 	t.Helper()
 	for _, name := range []string{"parser.pop@functional", "parser.eat@functional", "parser.pop@safety", "parser.want@functional"} {
 		t.Run(name, func(t *testing.T) {
