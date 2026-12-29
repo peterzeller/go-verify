@@ -90,6 +90,7 @@ func (s *source) translate(name string) artifact {
 	v.typeNils(fn)
 	v.boxed = v.addressed(fn)
 	v.views = v.sliced(fn)
+	v.resolveCallees(fn)
 	p.Body = v.function(fn)
 	v.unreachedPlaces()
 	for n, pos := range b.d.unreachable {
@@ -103,7 +104,12 @@ func (s *source) translate(name string) artifact {
 		}
 	}
 	for n, pos := range b.d.assumes {
-		if !slices.Contains(p.Sentinels, n) && !slices.ContainsFunc(t.deps, func(d dependency) bool { return t.spelled(d.name) == n }) {
+		sentinel := slices.Contains(p.Sentinels, n)
+		callee := slices.ContainsFunc(t.deps, func(d dependency) bool { return t.spelled(d.name) == n })
+		if sentinel && callee {
+			fail(invalid, pos, "assumes %s matches a package variable and a function, so rename one of them", n)
+		}
+		if !sentinel && !callee {
 			fail(invalid, pos, "unused assumption %s", n)
 		}
 	}

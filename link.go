@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"golang.org/x/mod/module"
 	"golang.org/x/tools/go/packages"
 )
@@ -109,6 +110,13 @@ func (s *source) dependencies(a artifact, includeAssumed bool) []target {
 		}
 	}
 	return out
+}
+
+// related lists the functions whose proofs belong to that of a function: the
+// ones that it calls and the literals in it that have a contract. Generation
+// and the check both follow this list.
+func (s *source) related(a artifact) []target {
+	return append(s.dependencies(a, false), s.contracted(guard.Ptr(a.binding).name)...)
 }
 
 func (s *source) linkedPackage(pkg *types.Package) *source {

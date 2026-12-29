@@ -272,7 +272,7 @@ func (v *invocation) selectPackage(s *source) {
 	}
 	v.src = s
 	v.visiting = map[string]bool{}
-	v.checked = map[string][]string{}
+	v.checked = map[string]*proved{}
 }
 
 func (v *invocation) execute(name string) (int, []string) {

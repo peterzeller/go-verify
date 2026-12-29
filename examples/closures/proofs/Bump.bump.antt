@@ -1,21 +1,20 @@
-from goverify.GV.Auto use routine
-from goverify.GV.Proof use after_store, can_read, reads_old, unchanged, writes_old
+from goverify.GV.Fields use after_stores, borrow, comparing, fields, update
+from goverify.GV.Proof use unchanged
+from goverify.GV.Solve use ◌&◌
 from goverify.GV.Sound use Conditions
-from goverify.GV.Steps use finishes
+from goverify.GV.Steps use computed, finishes
 use goverify.Generated.examples_closures_Bump_2ebump as G
 
 pub conditions : Conditions G.program
-conditions w q args o start deps = (tt,
-    λ requires. (grind only requires, (grind only (routine, start.writes, requires),
-      record {
-        owned = grind only (start.writes, requires);
-        then = (grind only requires, (grind only (routine, start.writes, requires),
-            record {
-              owned = grind only (start.writes, requires);
-              then = finishes (after_store (after_store (unchanged start))) λ back can.
-                  ((grind only (requires, can), (grind only (routine, start.writes, requires),
-                      grind only can)),
-                    (grind only (requires, can), (grind only (routine, start.writes, requires),
-                    grind only can)));
-            }));
-      })))
+conditions w q args o start _ = (
+  tt,
+  λ live.
+    let counter = borrow args.c live (unchanged start) in
+    let N = G.fields_c.N in
+    let Calls = G.fields_c.Calls in
+    update counter N (
+      update counter Calls (
+        finishes (after_stores start) λ _ can.
+          comparing counter can N (simp fields)
+          & comparing counter can Calls (simp fields))),
+)

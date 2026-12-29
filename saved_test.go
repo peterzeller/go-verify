@@ -26,7 +26,7 @@ func savedProof(t *testing.T) string {
 
 func anttChecker(t *testing.T, src *source) *checker {
 	t.Helper()
-	c := &checker{src: src, visiting: map[string]bool{}, checked: map[string][]string{}, quiet: true}
+	c := &checker{src: src, visiting: map[string]bool{}, checked: map[string]*proved{}, quiet: true}
 	t.Cleanup(c.closeAntt)
 	return c
 }

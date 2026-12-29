@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -78,6 +79,15 @@ func TestFunctionLiteralRejections(t *testing.T) {
 		{"deferred", "func F() { defer func() {}() }", "func F() { func () {} }", unsupported, "defer"},
 		{"unused variable", "func F(a int) int { f := func() int { return 1 }; return f() + a }",
 			"func F(a int) int { func f() int { ensures a == a } }", invalid, "doesn't use the variable a"},
+		// One clause can't cover two functions of the same name.
+		{"ambiguous assumes", "func F() int { f := func() int { return 1 }; x := f(); { f := func() int { return 2 }; x += f() }; return x }",
+			"func F() int { assumes f func f 1() int {} func f 2() int {} }", invalid, "assumes f matches two functions, so rename one of them: F.1 called at"},
+		{"ambiguous unreachable", "func F(a int) { f := func() {}; if a != a { f(); { f := func() {}; f() } } }",
+			"func F(a int) { unreachable f func f 1() {} func f 2() {} }", invalid, "unreachable f matches two functions"},
+		{"hidden function", "func g() int { return 1 }\nfunc F() int { x := g(); g := func() int { return 2 }; return x + g() }",
+			"func g() int {}\nfunc F() int { assumes g func g() int {} }", invalid, "g called at"},
+		{"hidden error", "var Err error\nfunc F(a bool) error { if a { Err := func() {}; Err() }; return Err }",
+			"func F(a bool) error { assumes Err func Err() {} }", invalid, "matches a package variable and a function"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			expect(t, tc.status, tc.issue, func() {
@@ -157,6 +167,60 @@ func F() int spec rough { ensures result > 0 func f() int { ensures result > 0 }
 	}
 	src.generate("F.f@exact")
 	contents(t, filepath.Join(dir, "proofs", "F.f@exact.antt"))
+}
+
+// Two calls of the same literal are no ambiguity, and only that literal is
+// assumed.
+func TestFunctionLiteralAssumption(t *testing.T) {
+	src := load(pointerFixture(t, "func F() int { f := func() int { return 1 }; g := func() int { return 2 }; return f() + f() + g() }",
+		"func F() int { assumes f func f() int {} func g() int {} }"), "")
+	deps := src.translate("F").deps
+	if want := []dependency{{"F.f", true}, {"F.g", false}}; !slices.Equal(deps, want) {
+		t.Fatalf("expected %v, got %v", want, deps)
+	}
+}
+
+// The contract of F contains that of F.f, but F.f can call F as long as F
+// doesn't call it.
+func TestFunctionLiteralCalls(t *testing.T) {
+	needsAntt(t)
+	for _, tc := range []struct {
+		name, body string
+		status     int
+		issue      string
+	}{
+		{"back", "func F() int { f := func() int { return F() }; _ = f; return 7 }", verified, ""},
+		{"cycle", "func F() int { f := func() int { return F() }; return f() }", unsupported, "mutual recursion"},
+	} {
+		for _, fn := range []string{"F", "F.f"} {
+			t.Run(tc.name+"/"+fn, func(t *testing.T) {
+				dir := pointerFixture(t, tc.body, "func F() int { ensures result == 7 func f() int { ensures result == 7 } }")
+				for _, name := range []string{"F.antt", "F.f.antt"} {
+					write(filepath.Join(dir, "proofs", name), contents(t, filepath.Join("testdata/proofs/TestFunctionLiteralCalls", tc.name, name)))
+				}
+				expect(t, tc.status, tc.issue, func() { anttChecker(t, load(dir, "")).check(fn) })
+			})
+		}
+	}
+}
+
+// The command creates the proofs that the check of the same function needs,
+// also for a literal that only another literal contains.
+func TestFunctionLiteralGenerationIsComplete(t *testing.T) {
+	const body = "func F() int { f := func() int { g := func() int { return 1 }; _ = g; return 2 }; return f() }"
+	for _, spec := range []string{"", "exact"} {
+		t.Run("spec "+spec, func(t *testing.T) {
+			head, args := "", []string{"generate", "--func", "F"}
+			if spec != "" {
+				head, args = "spec "+spec, append(args, "--spec", spec)
+			}
+			dir := pointerFixture(t, body, "func F() int "+head+" { func f() int { func g() int {} } }")
+			projectOutput(t, verified, append(args, dir)...)
+			for _, fn := range []string{"F", "F.f", "F.f.g"} {
+				contents(t, filepath.Join(dir, "proofs", specKey(fn, spec)+".antt"))
+			}
+		})
+	}
 }
 
 // A new contract doesn't touch the proof that a user works on.

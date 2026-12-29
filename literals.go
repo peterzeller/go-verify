@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"go/types"
 	"iter"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -158,6 +159,12 @@ type changes struct {
 	address  map[types.Object]bool
 }
 
+// An initialization sets a variable to a literal.
+type initialization struct {
+	lit    *function
+	target *ast.Ident // the left side of f = func..., or nil in a declaration
+}
+
 func (s *source) analyse(root *function) *locals {
 	out := &locals{boxed: map[types.Object]bool{}, loop: map[types.Object]bool{}, static: map[types.Object]*function{}, silent: map[types.Object]bool{}}
 	if root.Body == nil {
@@ -165,7 +172,7 @@ func (s *source) analyse(root *function) *locals {
 	}
 	c := changes{assigned: map[types.Object]int{}, next: map[types.Object]*ast.ForStmt{}, address: map[types.Object]bool{}}
 	post := map[ast.Stmt]*ast.ForStmt{}
-	bound, called := map[types.Object]*function{}, map[*ast.Ident]bool{}
+	bound, called := map[types.Object]initialization{}, map[*ast.Ident]bool{}
 	// variable finds the variable that an assignment or & changes.
 	variable := func(x ast.Expr) types.Object {
 		for {
@@ -211,11 +218,13 @@ func (s *source) analyse(root *function) *locals {
 			assign(x, x.Lhs...)
 			literalPairs(x.Lhs, x.Rhs, func(id *ast.Ident, lit *ast.FuncLit) {
 				if obj := s.info.Defs[id]; obj != nil {
-					bound[obj] = s.literals[lit]
+					bound[obj] = initialization{lit: s.literals[lit]}
 				}
 			})
 		case *ast.ValueSpec:
-			literalPairs(exprs(x.Names), x.Values, func(id *ast.Ident, lit *ast.FuncLit) { bound[s.info.Defs[id]] = s.literals[lit] })
+			literalPairs(exprs(x.Names), x.Values, func(id *ast.Ident, lit *ast.FuncLit) {
+				bound[s.info.Defs[id]] = initialization{lit: s.literals[lit]}
+			})
 		case *ast.IncDecStmt:
 			assign(x, x.X)
 		case *ast.RangeStmt:
@@ -259,9 +268,7 @@ func (s *source) analyse(root *function) *locals {
 				called[id] = true
 			}
 		case *ast.BlockStmt:
-			for obj, lit := range s.recursive(x) {
-				bound[obj] = lit
-			}
+			maps.Copy(bound, s.recursive(x))
 		}
 	}
 	for obj := range c.address {
@@ -278,40 +285,28 @@ func (s *source) analyse(root *function) *locals {
 			}
 		}
 	}
-	for obj, lit := range bound {
-		first := s.defined(obj, lit)
-		if lit == nil || jumps && first > 0 || out.boxed[obj] || c.assigned[obj] != first || c.next[obj] != nil {
+	for obj, init := range bound {
+		assignments := 0
+		if init.target != nil {
+			assignments = 1
+		}
+		if init.lit == nil || jumps && init.target != nil || out.boxed[obj] || c.assigned[obj] != assignments || c.next[obj] != nil {
 			continue
 		}
 		early, value := false, false
 		for _, id := range uses[obj] {
-			if target := id.Pos() < lit.Pos(); target && first > 0 {
-				first-- // the left side of f = func...
-			} else {
-				early = early || target
-				value = value || !called[id]
+			if id == init.target {
+				continue
 			}
+			early = early || id.Pos() < init.lit.Pos()
+			value = value || !called[id]
 		}
 		if !early {
-			out.static[obj], out.silent[obj] = lit, !value
+			out.static[obj], out.silent[obj] = init.lit, !value
 		}
 	}
 	s.capture(root, out, c, uses, called)
 	return out
-}
-
-// defined counts the assignments that set a variable to its literal: none if
-// the declaration does.
-func (s *source) defined(obj types.Object, lit *function) int {
-	if lit == nil {
-		return 0
-	}
-	for n := range inside(lit.parent.Body) {
-		if x, ok := n.(*ast.AssignStmt); ok && x.Tok == token.ASSIGN && len(x.Rhs) == 1 && ast.Unparen(x.Rhs[0]) == lit.lit {
-			return 1
-		}
-	}
-	return 0
 }
 
 // recursive finds the variables that are declared first so that their literal
@@ -321,8 +316,8 @@ func (s *source) defined(obj types.Object, lit *function) int {
 //	f = func(n int) int { ... f(n-1) ... }
 //
 // Both statements are in the same list, so the second one always runs.
-func (s *source) recursive(b *ast.BlockStmt) map[types.Object]*function {
-	out, empty := map[types.Object]*function{}, map[types.Object]bool{}
+func (s *source) recursive(b *ast.BlockStmt) map[types.Object]initialization {
+	out, empty := map[types.Object]initialization{}, map[types.Object]bool{}
 	for _, st := range b.List {
 		switch x := st.(type) {
 		case *ast.DeclStmt:
@@ -341,7 +336,7 @@ func (s *source) recursive(b *ast.BlockStmt) map[types.Object]*function {
 			if x.Tok == token.ASSIGN && len(x.Rhs) == 1 {
 				literalPairs(x.Lhs, x.Rhs, func(id *ast.Ident, lit *ast.FuncLit) {
 					if obj := s.info.Uses[id]; empty[obj] {
-						out[obj] = s.literals[lit]
+						out[obj] = initialization{s.literals[lit], id}
 					}
 				})
 			}
@@ -516,6 +511,38 @@ func (t *translation) spelled(name string) string {
 	return name
 }
 
+// resolveCallees checks that each name in an assumes or unreachable clause
+// stands for one function. A variable can hide a function or another variable
+// of the same name, and both can be called.
+func (v *valueBuilder) resolveCallees(fn *function) {
+	type use struct {
+		callee string
+		pos    token.Position
+	}
+	uses := map[string]use{}
+	for n := range inside(fn.Body) {
+		c, ok := n.(*ast.CallExpr)
+		if !ok {
+			continue
+		}
+		callee, _ := v.callee(c)
+		name := v.spelled(callee)
+		clause, pos := "assumes", v.d.assumes[name]
+		if at, ok := v.d.unreachable[name]; ok {
+			clause, pos = "unreachable", at
+		} else if _, ok := v.d.assumes[name]; !ok {
+			continue
+		}
+		old, ok := uses[name]
+		if !ok {
+			uses[name] = use{callee, v.position(c)}
+		} else if old.callee != callee {
+			fail(invalid, pos, "%s %s matches two functions, so rename one of them: %s called at %s and %s called at %s",
+				clause, name, old.callee, old.pos, callee, v.position(c))
+		}
+	}
+}
+
 // A literalPlace says which literal of a function a nested contract is for.
 // The name and the number can be left out.
 type literalPlace struct {
@@ -601,16 +628,16 @@ func (s *source) resolveLiterals(sf *specFile, f *function, d *declaration) {
 
 // contracted lists the literals directly in a function that have a contract
 // within the given one.
-func (s *source) contracted(name string) []string {
+func (s *source) contracted(name string) []target {
 	f := s.functions[functionName(name)]
 	if f == nil {
 		return nil
 	}
 	_, spec, _ := strings.Cut(name, "@")
-	var out []string
+	var out []target
 	for _, lit := range f.literals {
 		if key := specKey(lit.key, spec); s.specFor(s.goFile(f)).decls[key] != nil {
-			out = append(out, key)
+			out = append(out, target{s, key})
 		}
 	}
 	return out

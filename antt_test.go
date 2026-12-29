@@ -24,7 +24,7 @@ func needsAntt(t *testing.T) {
 // anttAlone checks a saved antt proof, but not the functions that it calls.
 func anttAlone(t *testing.T, dir, name string) diagnostic {
 	t.Helper()
-	c := &checker{src: load(dir, ""), visiting: map[string]bool{}, checked: map[string][]string{}}
+	c := &checker{src: load(dir, ""), visiting: map[string]bool{}, checked: map[string]*proved{}}
 	defer c.closeAntt()
 	return diagnose(func() {
 		c.verifyInput(c.prepare(name))
