@@ -17,7 +17,7 @@ This repository verifies selected Go functions against external contracts using 
 
 ## Proofs
 
-- Follow the [style guide](antt/README.md#proof-style). Start with `go-verify prove --func NAME DIR`, or with `generate` for the routine steps alone, and fill in the holes. Preserve existing user edits unless the task includes refactoring them.
+- Use [the skill for antt proofs](.agents/skills/write-antt-proofs/SKILL.md) for the quick loop, finding lemmas and where to put them. Follow the [style guide](antt/README.md#proof-style). Start with `go-verify prove --func NAME DIR`, or with `generate` for the routine steps alone, and fill in the holes. Preserve existing user edits unless the task includes refactoring them.
 - `antt/src/GV` is the library, `internal/antt` the printer with the outlines and the search. Nothing trusts an outline or the search. Extend `TestAnttOutlines` with the printer.
 - Run `go test -run TestAntt .` after a change to the library, the printer, the IR or a saved proof. Add an entry to `TestAnttRejects` for each new proof of the main project.
 - The only axiom allowed is excluded middle, `Prim.Axiom.lem`, and the check reports its use. The soundness theorem must not use it.
