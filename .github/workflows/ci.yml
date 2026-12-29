@@ -63,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [GROUPS]
+        suite: [self, search, proofs, remaining]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -101,7 +101,15 @@ jobs:
           export ANTT_HOME="$HOME/antt"
           # Keep each top-level test and all its subtests together. The
           # complement includes new tests and packages automatically.
-SELECTORS
+          self='^(TestSelfVerification|TestSingleFunctionReportsTypeInvariants)$'
+          search='^(TestProofSearch.*|TestMethodProjectProofs|TestProjectSafetyProofs)$'
+          proofs='^(TestAntt.*|TestOwnedClaims|TestFalseClaims|TestTypeClaims)$'
+          case "$SUITE" in
+            self) filter=(-run "$self") ;;
+            search) filter=(-run "$search") ;;
+            proofs) filter=(-run "$proofs") ;;
+            remaining) filter=(-skip "$self|$search|$proofs") ;;
+          esac
           set -o pipefail
           GOVERIFY_TIMINGS="$GITHUB_STEP_SUMMARY" go test -count=1 -timeout 30m -json "${filter[@]}" ./... | python3 .github/test-times.py | tee "$RUNNER_TEMP/tests.log"
           if [[ "$SUITE" == self ]]; then
