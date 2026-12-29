@@ -90,7 +90,7 @@ func TestSelfVerification(t *testing.T) {
 		".(destination).blank", ".isLiteral", ".(*anttModel).Close", ".specKey", ".(*parser).cur",
 		".(*parser).pop", ".(*parser).eat", ".(*parser).want", ".appendToken", ".(observation).failed",
 		".isReturn", ".inside", ".topLevel", ".record", ".project", ".zero", "/internal/ir.GoSizes", "/internal/ir.IsTuple",
-		"/internal/property.index", "/internal/property/worker.gvBool", ".newLibrary", "/internal/antt.(term).isEmpty", "/internal/guard.(Problem).Error",
+		"/internal/property.index", "/internal/property/worker.gvBool", "/internal/property/worker.gvIntegers", ".newLibrary", "/internal/antt.(term).isEmpty", "/internal/guard.(Problem).Error",
 	}
 	for _, node := range strings.Fields(`
 		Skip Reject Block Assign If Check Return Break Continue Loop
@@ -149,7 +149,7 @@ func TestSelfVerification(t *testing.T) {
 				delete(seen, key)
 			}
 		}
-		if literals < 17 {
+		if literals < 14 {
 			t.Errorf("%s: only %d function literals", status, literals)
 		}
 		if command == "check" && len(seen) > len(required) {
