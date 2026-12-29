@@ -34,7 +34,7 @@ Trusted are the Go front end and printer, the match between the model and Go, an
 | `src/GV/Solve.antt` | the solvers, as rulesets for antt's tactics: `words` for `omega`, `heap` and `auto` for `grind` |
 | `src/GV/Steps.antt` | the routine steps of a proof: rounds and ends of loops, elements of a range loop, returns |
 | `src/GV/Auto.antt`, `Wrap.antt` | the lists that the search uses, and words that overflow |
-| `src/GV/Steps.antt` | the routine steps of a proof: rounds and ends of loops, elements of a range loop, returns |
+| `src/GV/Fields.antt` | [reading and updating fields](#updating-fields-through-a-pointer) of a borrowed struct |
 | `src/GV/Facts.antt`, `Proof.antt` | lemmas and vocabulary, such as ownership that moves through a call |
 | `src/GV/Append.antt`, `Maps.antt`, `Collect.antt`, `Parts.antt` | lemmas about `append`, maps, collections and parts of slices |
 | `src/GV/Permission.antt` | decidable slice permissions and their soundness proof |
@@ -72,6 +72,36 @@ A proof should read as an argument. Facts have names and stated types, and the l
   `gives`, `if_true` and `if_false`, and go to an equation with `equals`.
 - **Vocabulary.** `Proof.antt` has `value w p` for `*p`, `store w p x` for `*p = x`, and `unchanged`, `after_store` and
   `owns_new` for permissions. Loops have names in the generated module: `loop1_invariant`, `loop1_test`, `loop1_measure`.
+
+### Updating fields through a pointer
+
+For a pointer argument `p` to a struct, the generated module `G` gives each field a name such as `G.fields_p.X`.
+The name follows the Go declaration if the fields change order. Existing proofs can still use numeric slots.
+
+[Move](../examples/values/proofs/Move.antt) adds `delta` to `p.X` and leaves `p.Y` alone. Its contract requires
+`p != nil` and borrows `write(p)`. Given the non-nil proof `live`, the argument is
+
+```antt
+let point = borrow args.p live (unchanged start) in
+let X = G.fields_p.X in
+let Y = G.fields_p.Y in
+update point X (
+  finishes (after_stores start) λ _ can.
+    comparing point can X (simp fields)
+    & comparing point can Y (simp fields))
+```
+
+- `borrow` handles a single write borrow of the whole struct. It justifies reads and writes at any field.
+- `update point X` reads `X` and writes it back with a new value. The generated program supplies the expression.
+  Use `store` for a write whose right-hand side has already been evaluated.
+- `after_stores start` checks that the current permission shares still equal the initial ones. Import
+  `computed` from `GV.Steps` so antt can establish this by reduction.
+- `comparing` justifies the final and old reads in an equation such as `p.X == old(p.X) + delta`.
+  The local ruleset `simp fields` simplifies a load after a store, including a load of a different field.
+
+[Counter.Add](../examples/asserts/proofs/Counter.Add.antt) shows the same steps on a receiver.
+[Swap](../examples/flow/proofs/Swap.antt) reads both fields before either store, then uses `returned` to
+justify postconditions that read only the final fields.
 
 ## After an edit of the Go code
 
