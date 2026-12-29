@@ -76,7 +76,7 @@ func (d *definitions) structures(module string, def *ir.Definition) {
 		return
 	}
 	for _, name := range []string{"open_", "close_", "keep_"} {
-		d.theorems = append(d.theorems, module+name+def.Name)
+		d.theorems, d.owns = append(d.theorems, module+name+def.Name), true
 	}
 	var walk func(v ir.Value)
 	walk = func(v ir.Value) {

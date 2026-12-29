@@ -255,30 +255,36 @@ func (o *outline) value(e term, at place) string {
 }
 
 // plain mirrors E.plain: the expression can't fail, by its shape alone.
-func plain(e term) bool {
+func (d *definitions) plain(e term) bool {
 	if strings.HasPrefix(e.head, "E.pure") { // it may name its type
 		return true
+	}
+	if body, ok := d.values[e.head]; ok {
+		return d.plain(body)
 	}
 	switch e.head {
 	case "E.bind":
 		_, rest := open(e.args[1])
-		return plain(e.args[0]) && plain(rest)
+		return d.plain(e.args[0]) && d.plain(rest)
 	case "E.lift1":
-		return plain(e.args[1])
+		return d.plain(e.args[1])
 	case "E.lift2":
-		return plain(e.args[1]) && plain(e.args[2])
+		return d.plain(e.args[1]) && d.plain(e.args[2])
 	case "E.branch":
-		return plain(e.args[1]) && plain(e.args[2])
+		return d.plain(e.args[1]) && d.plain(e.args[2])
 	case "E.both", "E.either":
-		return plain(e.args[0]) && plain(e.args[1])
+		return d.plain(e.args[0]) && d.plain(e.args[1])
 	}
 	return false
 }
 
 // safety proves what V.vc asks of an expression, as E.checked lists it.
 func (o *outline) safety(e term, at place) []string {
+	if body, ok := o.defs.values[e.head]; ok {
+		return o.safety(body, at)
+	}
 	switch {
-	case plain(e):
+	case o.defs.plain(e):
 		return nil
 	case e.head == "E.lift1":
 		return o.safety(e.args[1], at)
@@ -286,7 +292,7 @@ func (o *outline) safety(e term, at place) []string {
 		return append(o.safety(e.args[1], at), o.safety(e.args[2], at)...)
 	case e.head == "E.both" || e.head == "E.either":
 		first := o.safety(e.args[0], at)
-		if plain(e.args[1]) {
+		if o.defs.plain(e.args[1]) {
 			return first
 		}
 		return append(first, o.unsafe(at)) // only if the first operand asks for it
@@ -407,7 +413,7 @@ func (o *outline) says(f term, at place, kind string) string {
 		return tuple(o.says(f.args[0], at, kind), o.says(f.args[1], at, kind))
 	case "E.implies":
 		defined := ""
-		if !sure(f.args[0]) {
+		if !o.defs.sure(f.args[0]) {
 			defined = o.defined(f.args[0], at, "defined")
 		}
 		given := o.fresh("given")
@@ -438,7 +444,7 @@ func (o *outline) says(f term, at place, kind string) string {
 
 // checks is safety for an expression of a contract.
 func (o *outline) checks(e term, at place, kind string) []string {
-	if plain(e) {
+	if o.defs.plain(e) {
 		return nil
 	}
 	return o.safety(e, place{facts: at.facts, safe: kind}) // no loop is known to be at the element
@@ -471,17 +477,17 @@ func (o *outline) every(f term, at place, prove func(term, place) string) string
 }
 
 // sure mirrors E.sure.
-func sure(f term) bool {
+func (d *definitions) sure(f term) bool {
 	switch f.head {
 	case "E.that", "E.all_", "E.one_":
 		return true
 	case "E.need":
 		_, body := open(f.args[1])
-		return plain(f.args[0]) && sure(body)
+		return d.plain(f.args[0]) && d.sure(body)
 	case "E.also", "E.implies":
-		return sure(f.args[0]) && sure(f.args[1])
+		return d.sure(f.args[0]) && d.sure(f.args[1])
 	case "E.when":
-		return sure(f.args[1])
+		return d.sure(f.args[1])
 	}
 	return false
 }
@@ -757,7 +763,7 @@ func (o *outline) loop(name string, at place, next after) string {
 	if isRange {
 		return "ranges " + first + " " + start + "\n  " + indent(body, 2) + "\n  " + indent(exit, 2)
 	}
-	if !plain(o.body(name + "_test")) {
+	if !o.defs.plain(o.body(name + "_test")) {
 		return fields("initially", o.hole("initially", at), "test", o.hole("test", at), "body", body, "exit", exit)
 	}
 	return "loops " + first + bounded + " " + start + "\n  " + indent(body, 2) + "\n  " + indent(exit, 2)
@@ -803,8 +809,8 @@ var vocabulary = []struct{ module, names string }{
 	{"goverify.GV.Sound", "Conditions Start valid_alloc"},
 	{"goverify.GV.Steps", "below computed continues finishes goes_on index loops places ranges reads reads_own stores"},
 	{"std.Bool", "Bool false true"},
-	{"std.Path", "ap"},
-	{"goverify.GV.World", "at_index Shares World bits_ext len text_len to_int without"},
+	{"std.Path", "ap refl"},
+	{"goverify.GV.World", "at_index Shares World bits_ext capacity len lit text_len to_int without"},
 }
 
 // generated imports the program and the definitions of its contract.

@@ -1,9 +1,10 @@
 -- Facts for proofs about generated programs.
-from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌
 from goverify.GV.Access use Apart, writing
 use goverify.GV.Share as S
+from goverify.GV.Expr use all_below
 from goverify.GV.World use
-    Bits, Dict, Loc, Mem, Ref, Shares, Slice, Str, Word, add, at, bits_ext, bits_val, dict_at, dict_region,
+    Bits, Dict, Loc, Mem, Ref, Shares, Slice, Str, Word, add, at, bits, bits_ext, bits_val, dict_at, dict_region,
     elem, enc, eq_bits, eqb, len, lit, part_region, ref_region, same, same_bool, same_ref,
     same_text, slice_region, to_int, word, word_limit
 use native.Bool as N
@@ -13,8 +14,8 @@ from native.Nat use mod-eq_of_lt
 from native.Rat use ℚ, 𝟘, 𝟙, ◌<◌ as ◌<ᵠ◌
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use [], ◌∷◌
-from std.Logic use ◌≢◌
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Logic use ⊎_elim, ◌≢◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ── Words as integers
 
@@ -227,3 +228,27 @@ opposite {b} {c} e = grind_qf
 
 pub or_true : (b : Bool) → b || true ≡ true
 or_true b = grind_qf
+
+-- ── Checking every byte
+
+-- A claim about each number below `n` can hold by computation.
+pub checked_below : (n : ℕ) (p : ℕ → Bool)
+    → all_below n p ≡ true
+    → (i : ℕ) → i < n → p i ≡ true
+checked_below zero p e i h = absurd (omega h)
+checked_below (suc n) p e i h =
+    ⊎_elim (λ (less : i < n). checked_below n p (grind only e) i less)
+      (λ (last : i ≡ n). rw last (grind only e)) (omega h)
+
+pub every_byte : (p : Bits 8 → Bool)
+    → all_below 256 (λ i. p (bits 8 i)) ≡ true
+    → (x : Bits 8) → p x ≡ true
+every_byte p e x =
+    let is : bits 8 x.val ≡ x = bits_val x in
+    subst (λ y. p y ≡ true) is (checked_below 256 (λ i. p (bits 8 i)) e x.val x.fits)
+
+-- Two functions of a byte are the same if they agree on all 256 values.
+pub same_bytes : {n : ℕ} (f g : Bits 8 → Bits n)
+    → all_below 256 (λ i. eqb (f (bits 8 i)) (g (bits 8 i))) ≡ true
+    → (x : Bits 8) → f x ≡ g x
+same_bytes f g e x = eq_of_eqb (every_byte (λ x. eqb (f x) (g x)) e x)

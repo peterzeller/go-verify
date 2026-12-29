@@ -473,11 +473,16 @@ type definitions struct {
 	bodies map[string]term
 	loops  map[string]loopInfo
 	// facts are the bodies of the predicates that the contract defines,
-	// theorems the names of those about structures in memory, and equations
+	// theorems the names of those about structures in memory (then owns is
+	// set) and about the length of constants, and equations
 	// those of what the recursive definitions unfold to.
 	facts               map[string]term
 	theorems, equations []string
-	vars                []named
+	owns                bool
+	// values are the shapes of the value definitions, for E.checked. Their
+	// parameters stay as they are.
+	values map[string]term
+	vars   []named
 }
 
 // structure defines what belongs to a named struct type once, so that types
@@ -551,6 +556,9 @@ func (p printer) declare(def *ir.Definition, prefix string, result term, print f
 		p.defs.names[text] = name
 		if result.head == "E.Fact" && p.defs.facts != nil {
 			p.defs.facts[name] = printed
+		}
+		if result.head == "E.Expr" {
+			p.defs.keep(name, printed)
 		}
 		p.defs.out.WriteString("abbrev pub " + name + " : " + typ + flat(result) + "\n" + name + params + " = " + body.String() + "\n\n")
 	}

@@ -77,11 +77,7 @@ func Active(b Box) int { unreachable Box.Get }
 }
 
 func TestParserAdvanceProofs(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
 	s := load(".", "")
-	c := fixtureChecker(t, s)
 	for _, tc := range []struct {
 		name string
 		deps []dependency
@@ -92,15 +88,10 @@ func TestParserAdvanceProofs(t *testing.T) {
 		{"parser.pop@functional", []dependency{{"parser.cur@functional", false}}},
 		{"parser.eat@functional", []dependency{{"parser.cur@functional", false}, {"parser.pop@functional", false}}},
 	} {
-		a := s.translate(tc.name)
-		if !reflect.DeepEqual(a.deps, tc.deps) {
+		// TestAnttProofs checks the saved proofs.
+		if a := s.translate(tc.name); !reflect.DeepEqual(a.deps, tc.deps) {
 			t.Fatalf("%s dependencies: %v", tc.name, a.deps)
 		}
-		_, proof := s.paths(tc.name)
-		if strings.HasSuffix(proof, ".antt") {
-			continue // see TestAnttProofs
-		}
-		proves(t, "root/"+tc.name, func() { c.prove(a, proof, []byte(contents(t, proof))) })
 	}
 	t.Run("token stream", func(t *testing.T) {
 		// Type-check the loop against the real parser and the appendToken
@@ -121,8 +112,8 @@ func TestParserAdvanceProofs(t *testing.T) {
 		if !reflect.DeepEqual(a.deps, []dependency{{"appendToken@functional", false}}) {
 			t.Fatalf("unexpected token stream dependencies: %v", a.deps)
 		}
-		const proof = dir + "proofs/assemble.lean"
-		proves(t, "tokenstream/assemble", func() { c.prove(a, proof, []byte(contents(t, proof))) })
+		needsAntt(t)
+		proveSaved(t, src, "assemble")
 	})
 }
 

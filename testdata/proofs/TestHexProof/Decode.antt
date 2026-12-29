@@ -1,0 +1,483 @@
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from goverify.GV.Access use Held, Permits
+from goverify.GV.Auto use routine
+use goverify.GV.Cmd as C
+from goverify.GV.Cmd use Calls
+from goverify.GV.Expr use Says, all_below, eval
+from goverify.GV.Facts use checked_below, eq_of_eqb, full_pos, same_bytes
+from goverify.GV.Interface use Error, error, is_ok
+from goverify.GV.Operators use or_bits, quot, shifted_left
+from goverify.GV.Proof use after_store, held_read, unchanged
+from goverify.GV.Solve use Is, count_tabulate, nth_tabulate, numbers, word_is
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use at_start, computed, continues, finishes, loops
+use goverify.GV.World as W
+from goverify.GV.World use
+    Bits, Full, Shares, Slice, Word, World, add, at_index, bits, bits_val, count, elem, enc, eqb,
+    hold, len, lit, mem_bits, mul, nth, of_int, same, sub, tabulate, to_int, to_nat, word, write
+from goverify.GV.Wrap use rem_parts, wrap
+use goverify.Generated.Decode as G
+use goverify.Generated.Definitions_hex as D1
+use native.Int as Z
+from native.Int use up, ℤ
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Bool use Bool, false, true
+from std.List use List
+from std.Logic use ⊎_elim, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev digit : Bits 8 → Bits 8
+digit x = eval (D1.def_digit x)
+
+-- The program looks a digit up in a table, the contract computes it.
+table_digit : (x : Bits 8) → nth (bits 8 0) G.const_reverseHexTable x.val ≡ digit x
+unfolding G.const_reverseHexTable Z.computes sub add
+table_digit = same_bytes (λ x. nth (bits 8 0) G.const_reverseHexTable x.val) digit refl
+
+-- Two digits make a byte.
+abbrev byte : Bits 8 → Bits 8 → Bits 8
+byte a b = add (mul (bits 8 16) a) b
+
+split : (a b : ℕ) → a ≤ b → (a ≡ b) ⊎ (a < b)
+split a b h = grind h
+
+from_or : (x : ℕ) → (16 ≤ x) ⊎ (x < 16)
+from_or x = grind
+
+in_table : (x : Bits 8) → (Z.◌≤◌ Z.𝟘 (to_nat x)) × (up (to_nat x) < count G.const_reverseHexTable)
+in_table x = rw G.const_reverseHexTable_length (omega (numbers, x.fits))
+
+big : (x : Bits 8) → Z.ltb (to_nat (bits 8 15)) (to_nat x) ≡ true → 16 ≤ x.val
+big x holds = omega (numbers, holds)
+
+small : (x : Bits 8) → Z.ltb (to_nat (bits 8 15)) (to_nat x) ≡ false → x.val < 16
+small x fails = omega (numbers, fails)
+
+no_way : false ≡ true → ⊥
+no_way e = grind only e
+
+two_nonzero : lit 2 ≢ bits 64 0
+two_nonzero e = absurd (omega (wrap, ap to_int e))
+
+pair : ℕ → ℕ → Bool
+pair i j = eqb (or_bits (shifted_left (bits 8 i) 4) (bits 8 j)) (byte (bits 8 i) (bits 8 j))
+
+all_pairs : all_below 16 (λ i. all_below 16 (pair i)) ≡ true
+unfolding pair or_bits shifted_left add mul
+all_pairs = refl
+
+combine : (a b : Bits 8) → a.val < 16 → b.val < 16 → or_bits (shifted_left a 4) b ≡ byte a b
+unfolding pair
+combine a b small_a small_b =
+    let row = checked_below 16 (λ i. all_below 16 (pair i)) all_pairs a.val small_a in
+    let here : or_bits (shifted_left (bits 8 a.val) 4) (bits 8 b.val)
+        ≡ byte (bits 8 a.val) (bits 8 b.val) =
+      eq_of_eqb (checked_below 16 (pair a.val) row b.val small_b) in
+    rw (bits_val a, bits_val b) at here
+
+half_is : {A : Type 0} (s : Slice A)
+    → Is (to_int (of_int 64 (quot (to_int (len s)) (to_int (lit 2))))) (s.size / 2)
+half_is s = omega wrap
+
+digit_below : (x : ℕ) → x < 16 → Z.◌<◌ (Z.of_nat x) (Z.of_nat 16)
+digit_below x h = omega (numbers, h)
+
+below_digit : (x : ℕ) → Z.◌<◌ (Z.of_nat x) (Z.of_nat 16) → x < 16
+below_digit x h = omega (numbers, h)
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (requires : Says (G.spec_pre w args)) where
+  -- Byte `k` of the source
+  abbrev char : World → ℕ → Bits 8
+  char v k = at_index mem_bits v args.src k
+
+  char_at : (v : World) (z : ℤ) (k : ℕ)
+      → Is z k
+      → k < args.src.size
+      → nth (bits 8 0) (tabulate args.src.size (char v)) (up z) ≡ char v k
+  char_at v z k is small = rw is.0 (nth_tabulate (bits 8 0) args.src.size (char v) k small)
+
+  inside : (v : World) (z : ℤ) (k : ℕ)
+      → Is z k
+      → k < args.src.size
+      → (Z.◌≤◌ Z.𝟘 z) × (up z < count (tabulate args.src.size (char v)))
+  inside v z k is small =
+      rw (count_tabulate args.src.size (char v)) (omega (numbers, is), rw is.0 small)
+
+  -- The digits `2 * k` and `2 * k + 1` are valid and make byte `k` of the result.
+  abbrev Pair : World → ℕ → Type 0
+  Pair v k =
+      ((digit (char v (2 * k))).val < 16)
+      × ((digit (char v (2 * k + 1))).val < 16)
+      × (at_index mem_bits v args.dst k
+          ≡ byte (digit (char v (2 * k))) (digit (char v (2 * k + 1))))
+
+  room : args.src.size / 2 ≤ args.dst.size
+  room = omega wrap
+
+  -- The position `2 * r` as the contract computes it
+  double : (r : Word) (m : ℕ)
+      → Is (to_int r) m
+      → 2 * m ≤ args.src.size
+      → Is (to_int (mul (lit 2) r)) (2 * m)
+  double r m is fits = omega (wrap, is, fits, args.src.fits, args.src.small)
+
+  next : (r : Word) (m : ℕ)
+      → Is (to_int r) m
+      → 2 * m < args.src.size
+      → Is (to_int (add (mul (lit 2) r) (lit 1))) (2 * m + 1)
+  next r m is fits = omega (wrap, is, fits, args.src.fits, args.src.small)
+
+  prefix_says : (v : World) (r : Word) (m : ℕ)
+      → Is (to_int r) m
+      → 2 * m ≤ args.src.size
+      → ((k : ℕ) → k < m → 𝟘 <ᵠ v.own (elem args.dst k))
+      → ((k : ℕ) → k < m → Pair v k)
+      → Says (G.def_decodedPrefix v args.dst (tabulate args.src.size (char v)) r)
+  prefix_says v r m is fits can pairs k k<r =
+      let k<m : k < m = omega (is, k<r) in
+      let at : Is (to_int (word k)) k = word_is args.src k (omega (k<m, fits)) in
+      let first = double (word k) k at (omega (k<m, fits)) in
+      let second = next (word k) k at (omega (k<m, fits)) in
+      let (a, b, c) = pairs k k<m in
+      let high = char_at v _ _ first (omega (k<m, fits)) in
+      let low = char_at v _ _ second (omega (k<m, fits)) in
+      (inside v _ _ first (omega (k<m, fits)), (inside v _ _ second (omega (k<m, fits)),
+        ((omega (k<m, fits, room), can k k<m),
+        rw (high, low) (digit_below _ a, (digit_below _ b, c)))))
+
+  prefix_known : (v : World) (r : Word) (m : ℕ)
+      → Is (to_int r) m
+      → 2 * m ≤ args.src.size
+      → Says (G.def_decodedPrefix v args.dst (tabulate args.src.size (char v)) r)
+      → (k : ℕ) → k < m
+      → Pair v k
+  prefix_known v r m is fits says k k<m =
+      let at : Is (to_int (word k)) k = word_is args.src k (omega (k<m, fits)) in
+      let high = char_at v _ _ (double (word k) k at (omega (k<m, fits))) (omega (k<m, fits)) in
+      let low = char_at v _ _ (next (word k) k at (omega (k<m, fits))) (omega (k<m, fits)) in
+      let (_, (_, (_, found))) = says k (omega (is, k<m)) in
+      let (a, (b, c)) = rw (high, low) at found in (below_digit _ a, below_digit _ b, c)
+
+  -- What the contract says about the error after `m` pairs
+  record Stop (v : World) (m : ℕ) (err : Error) : Type 0 where
+    all : 2 * m ≡ args.src.size → is_ok err ≡ true
+    bad_first :
+        2 * m < args.src.size
+        → 16 ≤ (digit (char v (2 * m))).val
+        → err ≡ error G.tag_InvalidByteError (char v (2 * m)).val
+    odd :
+        2 * m + 1 ≡ args.src.size
+        → (digit (char v (2 * m))).val < 16
+        → err ≡ error G.tag_ErrLength 0
+    bad_second :
+        2 * m + 1 < args.src.size
+        → (digit (char v (2 * m))).val < 16
+        → (16 ≤ (digit (char v (2 * m + 1))).val)
+          × (err ≡ error G.tag_InvalidByteError (char v (2 * m + 1)).val)
+
+  stopped_says : (v : World) (r : Word) (m : ℕ) (err : Error)
+      → Is (to_int r) m
+      → 2 * m ≤ args.src.size
+      → Stop v m err
+      → Says (G.def_stopped (tabulate args.src.size (char v)) (mul (lit 2) r) err)
+  stopped_says v r m err is fits stop =
+      let at = double r m is fits in
+      let size = count_tabulate args.src.size (char v) in
+      (λ end. stop.all (grind only (numbers, at, size, end)),
+        λ more.
+          let less : 2 * m < args.src.size = grind only (numbers, at, size, more) in
+          let here = inside v _ _ at less in
+          let first = char_at v _ _ at less in
+          (((here, tt),
+              λ (_, bad).
+                (here, rw first (stop.bad_first less (grind only (numbers, first, bad))))),
+            ((here, tt),
+            λ (_, good).
+              let small : (digit (char v (2 * m))).val < 16 = grind only (numbers, first, good) in
+              (λ last. stop.odd (grind only (numbers, at, size, last)) small,
+                λ further.
+                  let less2 : 2 * m + 1 < args.src.size = grind only (numbers, at, size, further) in
+                  let at2 = next r m is less in
+                  let there = inside v _ _ at2 less2 in
+                  let second = char_at v _ _ at2 less2 in
+                  let (bad, is_err) = stop.bad_second less2 small in
+                  ((there, rw second (omega (numbers, bad))), (there, rw second is_err))))))
+
+  valid_ok : (v : World) (m : ℕ) (err : Error)
+      → 2 * m ≤ args.src.size
+      → Stop v m err
+      → Says (G.def_validHex (tabulate args.src.size (char v)))
+      → is_ok err ≡ true
+  valid_ok v m err fits stop ((_, even), digits) =
+      let good : (k : ℕ) → k < args.src.size → (digit (char v k)).val < 16 = λ k small.
+        let here = digits k (rw (count_tabulate args.src.size (char v)) small) in
+        below_digit _ (rw (nth_tabulate (bits 8 0) args.src.size (char v) k small) at here) in
+      ⊎_elim (λ (end : 2 * m ≡ args.src.size). stop.all end)
+        (λ (more : 2 * m + 1 < args.src.size).
+          let (bad, _) = stop.bad_second more (good (2 * m) (omega more)) in
+          absurd (omega (bad, good (2 * m + 1) more)))
+        (grind only
+          (numbers, even, fits, count_tabulate args.src.size (char v), rem_parts, Z.division))
+
+  -- Without an error the program used every byte.
+  ok_all : (v : World) (m : ℕ) (err : Error)
+      → 2 * m ≤ args.src.size
+      → Stop v m err
+      → is_ok err ≡ true
+      → 2 * m ≡ args.src.size
+  ok_all v m err fits stop ok =
+      ⊎_elim (λ done. done) (λ more. absurd (no_way (failed more)))
+        (split (2 * m) args.src.size fits)
+    where
+      no : (t n : ℕ) → err ≡ error t n → false ≡ true
+      no t n e = rw e at ok
+
+      failed : 2 * m < args.src.size → false ≡ true
+      failed more =
+          ⊎_elim (λ bad. no _ _ (stop.bad_first more bad))
+            (λ good.
+              ⊎_elim (λ last. no _ _ (stop.odd last good))
+                (λ further. let (_, e) = stop.bad_second further good in no _ _ e)
+                (split (2 * m + 1) args.src.size (omega more)))
+            (from_or (digit (char v (2 * m))).val)
+
+  can_load : (now : World)
+      → Held (C.needs G.spec w args) q now
+      → (k : ℕ) → k < args.src.size
+      → 𝟘 <ᵠ now.own (elem args.src k)
+  can_load now owned k small =
+      held_read start owned _ (grind only (routine, small, args.src.empty, args.src.fits))
+
+  loads : (now : World) (z : ℤ) (k : ℕ)
+      → ((j : ℕ) → j < args.src.size → 𝟘 <ᵠ now.own (elem args.src j))
+      → Is z k
+      → k < args.src.size
+      → (Z.◌≤◌ Z.𝟘 z) × (up z < args.src.size) × (𝟘 <ᵠ now.own (elem args.src (up z)))
+  loads now z k can is small = rw is.0 (omega (numbers, is), small, can k small)
+
+  can_store : (now : World)
+      → Held (C.needs G.spec w args) q now
+      → (k : ℕ) → k < args.src.size / 2
+      → Full now (elem args.dst k)
+  can_store now owned k small =
+      owned.full _
+        (grind only (routine, small, half_is args.src, args.dst.empty, args.dst.fits, room))
+
+  -- What the program finds in the table for byte `k`
+  abbrev found : World → ℤ → Bits 8
+  found v z =
+      nth (bits 8 0) G.const_reverseHexTable (up (to_nat (at_index mem_bits v args.src (up z))))
+
+  found_is : (v : World) (z : ℤ) (k : ℕ) → Is z k → found v z ≡ digit (char v k)
+  found_is v z k is = rw (is.0, Z.up-of_nat) (table_digit (char v k))
+
+  too_big : (v : World) (z : ℤ) (k : ℕ)
+      → Is z k
+      → Z.ltb (to_nat (bits 8 15)) (to_nat (found v z)) ≡ true
+      → 16 ≤ (digit (char v k)).val
+  too_big v z k is holds = rw (found_is v z k is) at (big (found v z) holds)
+
+  fine : (v : World) (z : ℤ) (k : ℕ)
+      → Is z k
+      → Z.ltb (to_nat (bits 8 15)) (to_nat (found v z)) ≡ false
+      → (digit (char v k)).val < 16
+  fine v z k is fails = rw (found_is v z k is) at (small (found v z) fails)
+
+  names : (v : World) (z : ℤ) (k : ℕ)
+      → Is z k
+      → error G.tag_InvalidByteError (at_index mem_bits v args.src (up z)).val
+        ≡ error G.tag_InvalidByteError (char v k).val
+  names v z k is = rw is.0 refl
+
+  -- The world after storing byte `i` of the result
+  abbrev stored : World → ℕ → Bits 8 → World
+  stored v i x = write v (elem args.dst i) (enc mem_bits x)
+
+  apart : (i k : ℕ)
+      → i < args.src.size / 2
+      → k < args.src.size
+      → same (elem args.src k) (elem args.dst i) ≡ false
+  apart i k small inside = grind only (routine, start.apart.0.2 (elem args.dst i), small, inside,
+      args.src.fits, args.dst.fits, room, half_is args.src)
+
+  source : (v : World) (i k : ℕ) (x : Bits 8)
+      → i < args.src.size / 2
+      → k < args.src.size
+      → char (stored v i x) k ≡ char v k
+  source v i k x small inside =
+      let other = apart i k small inside in unfold at_index in grind only (routine, other)
+
+  round : (v : World) (i : ℕ) (x : Bits 8)
+      → 2 * i + 1 < args.src.size
+      → ((k : ℕ) → k < i → Pair v k)
+      → ((digit (char v (2 * i))).val < 16)
+      → ((digit (char v (2 * i + 1))).val < 16)
+      → x ≡ byte (digit (char v (2 * i))) (digit (char v (2 * i + 1)))
+      → (k : ℕ) → k < suc i
+      → Pair (stored v i x) k
+  round v i x more before a b new k k<i =
+      rw (source v i (2 * k) x (omega (small, more, k<i)) (omega (small, more, k<i)),
+          source v i (2 * k + 1) x (omega (small, more, k<i)) (omega (small, more, k<i)))
+        (⊎_elim
+          (λ (old : k < i). let (c, d, e) = before k old in (c, d, grind only (routine, old) ∙ e))
+          (λ (last : k ≡ i). rw last (a, b, grind only routine ∙ new)) (omega k<i))
+
+  pair_held : (now : World) (back : Shares) (k : ℕ) → Pair now k → Pair (hold now back) k
+  unfolding at_index
+  pair_held now back k pair = pair
+
+  stop_held : (now : World) (back : Shares) (m : ℕ) (err : Error)
+      → Stop now m err
+      → Stop (hold now back) m err
+  unfolding at_index
+  stop_held now back m err stop = record {
+    all = stop.all;
+    bad_first = stop.bad_first;
+    odd = stop.odd;
+    bad_second = stop.bad_second;
+  }
+
+  -- The contract holds for `m` pairs and an error that says why the program stopped.
+  returns : (now : World) (r : Word) (m : ℕ) (err : Error)
+      → Is (to_int r) m
+      → 2 * m ≤ args.src.size
+      → ((k : ℕ) → k < m → Pair now k)
+      → Stop now m err
+      → (back : Shares) → Permits (C.returns G.spec w args (W.cons r (W.cons err tt)) now) back
+      → Says (G.spec_post w args (W.cons r (W.cons err tt)) (hold now back))
+  returns now r m err is fits pairs stop back can =
+      let v = hold now back in
+      let half = half_is args.src in
+      let stop' = stop_held now back m err stop in
+      let owned : (k : ℕ) → k < args.src.size / 2 → 𝟘 <ᵠ back (elem args.dst k) =
+        λ k small. can _ (grind only (routine, small, half, args.dst.empty, args.dst.fits, room)) in
+      let reads : (k : ℕ) → k < args.src.size → 𝟘 <ᵠ back (elem args.src k) =
+        λ k small. can _ (grind only (routine, small, args.src.empty, args.src.fits)) in
+      (omega (numbers, is),
+        ((two_nonzero, omega (wrap, half, is, fits, args.src.fits, args.src.small)),
+        (λ ok. (two_nonzero, let all = ok_all v m err fits stop' ok in omega (wrap, half, all, is)),
+        ((reads,
+          prefix_says v r m is fits (λ k k<m. owned k (omega (k<m, fits)))
+            λ k k<m. pair_held now back k (pairs k k<m)),
+        ((reads, stopped_says v r m err is fits stop'),
+        ((reads, ((λ e. absurd (omega (numbers, e)), tt), λ _ i small. tt)),
+        λ (_, valid). valid_ok v m err fits stop' valid))))))
+
+  body : G.Loop1_body q w args o
+  body now u here test =
+      let m = up (to_int u.i) in
+      let half = half_is args.src in
+      let is : Is (to_int u.i) m = omega (numbers, here.invariant.0) in
+      let more : 2 * m + 1 < args.src.size =
+        omega
+          (wrap, here.invariant.1.1.0, test, here.invariant.1.0.1, args.src.fits, args.src.small) in
+      let first : Is (to_int (sub u.j (lit 1))) (2 * m) =
+        omega (wrap, here.invariant.1.1.0, more, is, args.src.fits, args.src.small) in
+      let second : Is (to_int u.j) (2 * m + 1) =
+        omega (wrap, here.invariant.1.1.0, more, is, args.src.fits, args.src.small) in
+      let pairs = prefix_known now u.i m is (omega more) here.invariant.1.1.1.1 in
+      let can = can_load now here.owned in
+      let hi = char now (2 * m) in
+      let lo = char now (2 * m + 1) in
+      (loads now _ _ can first (omega more), (loads now _ _ can second more,
+        (in_table (at_index mem_bits now args.src _), (in_table (at_index mem_bits now args.src _),
+        record {
+          then = λ yes. finishes here.owned (
+              returns now u.i m _ is (omega more) pairs (record {
+                all = λ e. absurd (omega (e, more));
+                bad_first = λ _ _. names now _ _ first;
+                odd = λ e _. absurd (omega (e, more));
+                bad_second = λ _ good. absurd (omega (too_big now _ _ first yes, good));
+              }));
+          otherwise = λ no. record {
+            then = λ yes2. finishes here.owned (
+                returns now u.i m _ is (omega more) pairs (record {
+                  all = λ e. absurd (omega (e, more));
+                  bad_first = λ _ bad. absurd (omega (fine now _ _ first no, bad));
+                  odd = λ e _. absurd (omega (e, more));
+                  bad_second = λ _ good. (too_big now _ _ second yes2, names now _ _ second);
+                }));
+            otherwise = λ no2. ((omega (numbers, is), omega (half, more, room, is)),
+                (omega (numbers, Z.up-of_nat 4),
+                record {
+                  owned = can_store now here.owned _ (omega (half, more, is));
+                  then =
+                      continues (after_store here.owned)
+                        (omega (wrap, is, more, args.src.fits, args.src.small))
+                        (omega (wrap, is, more, args.src.fits, args.src.small))
+                        (omega (wrap, is, more, args.src.fits, args.src.small),
+                          ((two_nonzero,
+                            omega (wrap, is, more, half, args.src.fits, args.src.small)),
+                          (omega (wrap, here.invariant.1.1.0), (can,
+                          prefix_says _ _ (suc m)
+                            (omega (wrap, is, more, args.src.fits, args.src.small)) (omega more)
+                            (λ k small. full_pos (can_store now here.owned k (omega (small, more))))
+                            (round now m _ more pairs (fine now _ _ first no)
+                              (fine now _ _ second no2)
+                              (rw (found_is now _ _ first, found_is now _ _ second, Z.up-of_nat 4)
+                                (combine _ _ (fine now _ _ first no)
+                                  (fine now _ _ second no2))))))));
+                }));
+          };
+        }))))
+
+  exit : G.Loop1_exit q w args o
+  exit now u here test =
+      let m = up (to_int u.i) in
+      let half = half_is args.src in
+      let is : Is (to_int u.i) m = omega (numbers, here.invariant.0) in
+      let last : args.src.size ≤ 2 * m + 1 = omega (wrap, here.invariant.1.1.0, test, half,
+        here.invariant.1.0.1, args.src.fits, args.src.small) in
+      let fits : 2 * m ≤ args.src.size = omega (wrap, here.invariant.1.1.0, test, half,
+        here.invariant.1.0.1, args.src.fits, args.src.small) in
+      let first : 2 * m < args.src.size → Is (to_int (sub u.j (lit 1))) (2 * m) =
+        λ less. omega (wrap, here.invariant.1.1.0, less, is, args.src.fits, args.src.small) in
+      let pairs = prefix_known now u.i m is fits here.invariant.1.1.1.1 in
+      let hi = char now (2 * m) in
+      (two_nonzero,
+        record {
+          then = λ yes3.
+              let odd : 2 * m < args.src.size =
+                omega (wrap, yes3, last, fits, args.src.fits, args.src.small) in
+              (loads now _ _ (can_load now here.owned) (first odd)
+                  (omega (wrap, yes3, last, fits, args.src.fits, args.src.small)),
+                (in_table (at_index mem_bits now args.src _),
+                record {
+                  then = λ yes4. (loads now _ _ (can_load now here.owned) (first odd) odd,
+                      finishes here.owned (
+                        returns now u.i m _ is fits pairs (record {
+                          all = λ e. absurd (omega (odd, e));
+                          bad_first = λ less _. names now _ _ (first less);
+                          odd = λ e good.
+                              absurd (omega (too_big now _ _ (first (omega (e, last))) yes4, good));
+                          bad_second = λ more _. absurd (omega (more, last));
+                        })));
+                  otherwise = λ no4. finishes here.owned (
+                      returns now u.i m _ is fits pairs (record {
+                        all = λ e. absurd (omega (odd, e));
+                        bad_first = λ less bad. absurd (omega (fine now _ _ (first less) no4, bad));
+                        odd = λ _ _. refl;
+                        bad_second = λ more _. absurd (omega (more, last));
+                      }));
+                }));
+          otherwise = λ no3.
+              let even : args.src.size ≤ 2 * m =
+                omega (wrap, no3, last, fits, args.src.fits, args.src.small) in
+              finishes here.owned (
+                returns now u.i m _ is fits pairs (record {
+                  all = λ _. refl;
+                  bad_first = λ less _. absurd (omega (even, less));
+                  odd = λ e _. absurd (omega (even, e));
+                  bad_second = λ more _. absurd (omega (more, last));
+                }));
+        })
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (((two_nonzero, tt),
+      λ given. (two_nonzero, (omega (wrap, given, args.dst.fits), tt))),
+    λ requires.
+      loops (unchanged start) (omega wrap) (omega wrap, ((two_nonzero, omega wrap), (omega wrap,
+          (can_load w q args o start requires w (unchanged start),
+          λ k small. absurd (omega (wrap, small))))))
+        (body w q args o start requires) (exit w q args o start requires))

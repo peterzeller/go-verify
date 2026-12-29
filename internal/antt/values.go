@@ -249,6 +249,22 @@ func constantValue(t types.Type, c constant.Value) term {
 	return app("W.bits", atom(strconv.Itoa(n)), atom(v.ExactString()))
 }
 
+// A named constant with more bytes than longText is a definition that proofs
+// don't look into, or a table would fill each condition that reads it.
+const longText = 32
+
+func (d *definitions) text(c ir.Const) term {
+	name, text := "const_"+c.Name, constant.StringVal(c.V)
+	if !d.taken[name] {
+		d.taken[name] = true
+		fmt.Fprintf(d.out, "unfoldable pub %s : W.Str\n%[1]s =\n    ", name)
+		textLiteral(text).write(d.out, 4)
+		fmt.Fprintf(d.out, "\n\npub %s_length : W.count %[1]s ≡ %d\nunfolding %[1]s\n%[1]s_length = refl\n\n", name, len(text))
+		d.theorems = append(d.theorems, "G."+name+"_length")
+	}
+	return atom(name)
+}
+
 // textLiteral lists the bytes of a string.
 func textLiteral(s string) term {
 	out := atom("[]")
@@ -555,6 +571,9 @@ func (p printer) value(v ir.Value) term {
 	case ir.Result:
 		return pure(atom("result"))
 	case ir.Const:
+		if x.Name != "" && isString(v.Type) && len(constant.StringVal(x.V)) > longText {
+			return pure(p.defs.text(x))
+		}
 		return pure(constantValue(v.Type, x.V))
 	case ir.Zero:
 		return pure(zeroValue(v.Type))

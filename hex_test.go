@@ -39,38 +39,25 @@ func hexClients(t *testing.T, root string) {
 	}
 }
 
-// Encode follows from its loop invariant alone. The other proofs name the
-// digits that decide a condition.
+// The proofs compare the program's tables with the digits of the contract.
 func TestHexProof(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
+	needsAntt(t)
 	root := hexFixture(t)
 	hexClients(t, root)
 	s := load(root, "")
-	c := fixtureChecker(t, s)
 	for name, want := range map[string]string{"Encode": "", "Decode": "ErrLength", "roundTrip": "", "decodeOK": ""} {
 		t.Run(name, func(t *testing.T) {
-			a := s.translate(name)
-			if got := strings.Join(a.program.Sentinels, ","); got != want {
+			if got := strings.Join(s.translate(name).program.Sentinels, ","); got != want {
 				t.Fatalf("%s assumes %q, want %q", name, got, want)
 			}
-			if name == "Encode" || name == "decodeOK" {
-				expect(t, verified, "", func() { c.proveAutomatic(a) })
-				return
-			}
-			proof := contents(t, "testdata/hex/proofs/"+name+".lean")
-			expect(t, verified, "", func() { c.prove(a, name, []byte(proof)) })
+			proveSaved(t, s, name)
 		})
 	}
 	// These declarations go through the ordinary translator and audit.
 	safe := load(root, "")
 	safe.safety = true
-	c = fixtureChecker(t, safe)
 	for _, name := range []string{"EncodedLen", "DecodedLen", "toChar"} {
-		t.Run(name, func(t *testing.T) {
-			expect(t, verified, "", func() { c.proveAutomatic(safe.translate(name)) })
-		})
+		t.Run(name, func(t *testing.T) { proveSaved(t, safe, name) })
 	}
 }
 

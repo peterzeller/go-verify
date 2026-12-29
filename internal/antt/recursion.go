@@ -53,13 +53,22 @@ func (d *definitions) refer(def *ir.Definition) string {
 	}
 	// This rejects what its module leaves out.
 	var b strings.Builder
-	(&definitions{out: &b, names: map[string]string{}, taken: map[string]bool{}, file: def.File}).valueDefinition(def)
+	inner := &definitions{out: &b, names: map[string]string{}, taken: map[string]bool{}, values: map[string]term{}, file: def.File}
+	inner.valueDefinition(def)
 	i := slices.Index(d.used, def.File)
 	if i < 0 {
 		i = len(d.used)
 		d.used = append(d.used, def.File)
 	}
 	module := "D" + strconv.Itoa(i+1) + "."
+	if body, ok := inner.values[name]; ok {
+		d.values[module+name] = body
+	}
+	for _, t := range inner.theorems {
+		if t, ok := strings.CutPrefix(t, "G."); ok && !slices.Contains(d.theorems, module+t) {
+			d.theorems = append(d.theorems, module+t)
+		}
+	}
 	switch equation := module + "equation_" + def.Name; {
 	case def.Owns:
 		d.structures(module, def)
@@ -67,6 +76,23 @@ func (d *definitions) refer(def *ir.Definition) string {
 		d.equations = append(d.equations, equation)
 	}
 	return module + name
+}
+
+// keep remembers the shape of a value definition, with those that it calls.
+func (d *definitions) keep(name string, body term) {
+	var inline func(t term) term
+	inline = func(t term) term {
+		if shape, ok := d.values[t.head]; ok {
+			return shape
+		}
+		args := make([]term, len(t.args))
+		for i, a := range t.args {
+			args[i] = inline(a)
+		}
+		t.args = args
+		return t
+	}
+	d.values[name] = inline(body)
 }
 
 // valueDefinition emits an equation for a recursive definition. A recursive call uses
@@ -99,6 +125,7 @@ func (d *definitions) valueDefinition(def *ir.Definition) {
 	d.taken[name] = true
 	if !def.Recursive {
 		typ := strings.Join(append(types, result), " → ")
+		d.keep(name, body)
 		// Keep the expression (including its definedness conditions) visible.
 		fmt.Fprintf(d.out, "abbrev pub %s : %s\n%s = ", name, typ, strings.Join(append([]string{name}, names...), " "))
 		body.write(d.out, 2)
@@ -252,7 +279,7 @@ func (p printer) valueFunction(v ir.Value) term {
 // out those that antt can't express, which fail where a contract uses them.
 func Definitions(f *ir.DefinitionFile) string {
 	var b strings.Builder
-	defs := &definitions{out: &b, names: map[string]string{}, taken: map[string]bool{}, file: f}
+	defs := &definitions{out: &b, names: map[string]string{}, taken: map[string]bool{}, values: map[string]term{}, file: f}
 	for _, def := range guard.Ptr(f).Defs {
 		if valueDefinitionSupported(def) {
 			defs.attempt(def)

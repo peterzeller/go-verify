@@ -38,6 +38,7 @@ var closers = []closer{
 	{"unfold at_index in grind only (routine, parts, FACTS, SIZES)", "ensures assert"},
 	{"unfold at_index in simp (placed)", "ensures assert"},
 	{"unfold machine without in bits_ext (simp maps)", "ensures assert"},
+	{"unfold capacity lit in refl", "ensures assert requires"},
 	{"unfold machine in bits_ext (grind only (ap (λ x. x.val) GIVEN))", "ensures assert"},
 	{"unfold machine len text_len to_int arrays in grind only (Z.linear, FACTS)", ""},
 	{"unfold machine len text_len to_int arrays in grind_qf only (FACTS)", ""},
@@ -93,7 +94,7 @@ func Search(p *ir.Program, key string, deadline time.Time, check func(proof stri
 		return attempt
 	}
 	all := func(string) bool { return true }
-	if len(defs.theorems) > 0 {
+	if defs.owns {
 		for _, distant := range tiers {
 			attempt := attempts(closers[0], all)
 			for name, f := range attempt {
