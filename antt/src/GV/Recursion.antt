@@ -1,8 +1,7 @@
 -- Recursive definitions of a contract. A call passes an argument with a smaller
 -- measure. Where the measure doesn't decrease, the definition is undefined.
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
-from goverify.GV.Expr use
-    Expr, all_below, bind, bounded, branch, eval, guard, pure, safe
+from goverify.GV.Expr use Expr, all_below, bind, bounded, branch, eval, guard, pure, safe
 from goverify.GV.Solve use numbers, take_all
 from goverify.GV.World use count, drop, first_items, item_of, items, take
 use native.Decide as D
@@ -98,11 +97,13 @@ if_either v false a b = if_false refl b
 pub gives_all : (n : ℕ) (body : ℕ → Expr Bool)
     → ((i : ℕ) → i < n → Gives (body i) true)
     → Gives (bounded true n body) true
-gives_all n body h =
-    record { defined = λ i i<n. (h i i<n).defined; value = all n λ i i<n. (h i i<n).value }
+gives_all n body h = record {
+  defined = λ i i<n. (h i i<n).defined;
+  value = all n λ i i<n. (h i i<n).value;
+}
   where
-    all : (n : ℕ) → ((i : ℕ) → i < n → eval (body i) ≡ true)
-        → all_below n (λ i. eval (body i)) ≡ true
+    all :
+        (n : ℕ) → ((i : ℕ) → i < n → eval (body i) ≡ true) → all_below n (λ i. eval (body i)) ≡ true
     all zero h = refl
     all (suc n) h = rw (all n λ i i<n. h i (omega i<n), h n omega) refl
 
@@ -121,8 +122,7 @@ rest_of x xs =
     if_defined (grind numbers) (rw (Z.up-of_nat 1, Z.up-of_nat (suc (count xs))) (take_all xs))
 
 -- `s[:1]` for the same sequence
-pub start_of : {A : Type 0} (x : A) (xs : List A)
-    → Gives (first_items (x ∷ xs) (Z.of_nat 1)) [ x ]
+pub start_of : {A : Type 0} (x : A) (xs : List A) → Gives (first_items (x ∷ xs) (Z.of_nat 1)) [ x ]
 unfolding take
 start_of x xs = if_defined (grind numbers) (rw (Z.up-of_nat 1) refl)
 

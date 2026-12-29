@@ -1,5 +1,7 @@
 # Go verification tool specification
 
+**These documents were written while go-verify used Lean 4.** The proof assistant [antt](../antt/README.md) has replaced Lean since then. The designs of contracts, permissions and the model still apply, with `antt/src/GV` in place of the Lean library. Statements about Lean tactics, Lake and Lean's axioms are history. The [architecture](../docs/implementation.md) describes the current state.
+
 This directory records the design decisions and proposed milestones. See the [MVP guide](../README.md) for the implemented subset, examples, and test commands.
 
 ## Confirmed requirements

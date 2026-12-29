@@ -3,14 +3,14 @@
 -- the value that it stands for, and its size. The body of a definition is
 -- data, so each theorem here holds for all definitions.
 from Prim.Axiom use lem
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
 from goverify.GV.Access use Access
 from goverify.GV.Expr use Expr, eval, guard, safe
 from goverify.GV.Facts use or_true
 from goverify.GV.World use Loc, Val, World
 use native.Int as Z
 from native.Int use ℤ
-from native.Rat use ℚ, 𝟘, 𝟙, ◌<◌ as ◌<ᵠ◌
+from native.Rat use 𝟘, 𝟙, ◌<◌ as ◌<ᵠ◌
 from std.Bool use Bool, cond, false, true, ◌||◌
 from std.HLevel use Σ_prop_path
 from std.Logic use inl, inr, ⊎_elim, ◌⊎◌
@@ -432,8 +432,7 @@ view_is h r (owns R k) K n = ap (also _) (view_is h r k (join K R) (suc n))
 view_is h r (again x k) K n =
     ap (also _) (view_is h r (k (r x).value) (join K (r x).nodes) (n + (r x).size))
 view_is h r (sub d b y k) K n =
-    let q = owned d b h y in
-    ap (also _) (view_is h r (k q.value) (join K q.nodes) (n + q.size))
+    let q = owned d b h y in ap (also _) (view_is h r (k q.value) (join K q.nodes) (n + q.size))
 
 abbrev pub step : {X A : Type 0} → Def X A → A → (Loc → Val) → X → Owned A
 step d blank h x = view h (owned d blank h) (d x) (λ _. false) 0

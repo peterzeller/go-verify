@@ -4,14 +4,15 @@ from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<�
 from goverify.GV.Operators use invert, negate, quot, rem
 from goverify.GV.Solve use numbers, to_int_lit
 from goverify.GV.World use
-    Bits, Slice, add, bits, bits_ext, bits_fits, eqb, len, lit, mul, of_int, sub, to_int
+    Bits, Slice, add, bits, bits_ext, bits_fits, bits_val, eqb, len, lit, mul, of_int, sub, to_int
 use native.Bool as N
 use native.Int as Z
 from native.Int use up, ℤ
+use native.Nat as M
 from native.Nat use mod-eq_of_lt
 from std.Bool use Bool, cond, false, true
 from std.Logic use ◌≢◌
-from std.Path use ap, refl, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 -- 1 if the sign bit is set
 pub minus : {n : ℕ} → Bits n → ℕ
@@ -178,6 +179,47 @@ rem_const a k h l = rw (lit_int k l) (rem_parts a k h)
 
 pub ruleset wrap = (numbers, Z.division, signed, add_val, sub_val, mul_const, const_mul, lit_val,
     negate_val, invert_val, len_val, quot_const, rem_const, same_val, other_val, equal_val, by_val)
+
+-- ── Products
+
+-- Words agree if their numbers differ by a multiple of 2^64.
+same_word : (a b k l : ℕ) → a + 2 ^ 64 * k ≡ b + 2 ^ 64 * l → bits 64 a ≡ bits 64 b
+same_word a b k l e = bits_ext (omega (bits_wrap 64 a, bits_wrap 64 b, e))
+
+pub mul_comm : (x y : Bits 64) → mul x y ≡ mul y x
+unfolding mul
+mul_comm x y = ap (bits 64) (M.mul_comm x.val y.val)
+
+pub mul_over_add : (x y z : Bits 64) → mul x (add y z) ≡ add (mul x y) (mul x z)
+unfolding mul add wraps
+mul_over_add x y z =
+    let product = x.val * wraps 64 (y.val + z.val) in
+    let carry = wraps 64 (x.val * y.val) + wraps 64 (x.val * z.val) in
+    let left : x.val * (add y z).val + 2 ^ 64 * product ≡ x.val * y.val + x.val * z.val =
+      omega (ap (λ n. x.val * n) (add_val y z).0) in
+    let right : (mul x y).val + (mul x z).val + 2 ^ 64 * carry ≡ x.val * y.val + x.val * z.val =
+      omega (add_val (mul x y) (mul x z), mul_val x y, mul_val x z) in
+    same_word _ _ product carry (left ∙ sym right)
+
+-- One more round of a loop that adds up `y`
+pub next_product : (x y : Bits 64) → mul (add x (lit 1)) y ≡ add (mul x y) y
+unfolding lit mul
+next_product x y =
+    mul_comm (add x (lit 1)) y
+    ∙ mul_over_add y x (lit 1)
+    ∙ ap (λ p. add p (mul y (lit 1))) (mul_comm y x)
+    ∙ ap (add (mul x y)) (ap (bits 64) (M.mul-one y.val) ∙ bits_val y)
+
+pub zero_product : (y : Bits 64) → mul (lit 0) y ≡ lit 0
+unfolding lit mul
+zero_product y = ap (bits 64) (M.zero-mul y.val)
+
+-- The counter after the last round
+pub reached :
+    (i n : Bits 64) → Z.◌≤◌ (to_int i) (to_int n) → Z.ltb (to_int i) (to_int n) ≡ false → i ≡ n
+reached i n low high = bits_ext (omega (wrap, low, high))
+
+pub ruleset products = (mul_over_add, next_product, zero_product, reached)
 
 -- ── Examples
 

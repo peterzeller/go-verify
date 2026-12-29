@@ -170,7 +170,7 @@ requires p.toks[p.at].text != ""
 unreachable fail
 ```
 
-The clause covers all standalone calls resolved to this same-package function in the selected body. Lean requires a contradiction on every path reaching a marked statement, before evaluating its receiver or arguments. This can rule out a call whose arguments or body are outside the supported subset. It adds no assumption about the callee. A reachable call prevents verification even if it would simply return. A duplicate or unused clause is an error. A call used as a value cannot be marked this way.
+The clause covers all standalone calls resolved to this same-package function in the selected body. The proof needs a contradiction on every path reaching a marked statement, before evaluating its receiver or arguments. This can rule out a call whose arguments or body are outside the supported subset. It adds no assumption about the callee. A reachable call prevents verification even if it would simply return. A duplicate or unused clause is an error. A call used as a value cannot be marked this way.
 
 The verifier never infers this clause. In particular, a function named `fail` has no special status. The native test worker executes ordinary Go and has no trace of the marked statements, so sampling cannot detect a reached site. See [the cursor argument](methods.md#advancing-the-parser) for the proof and its scope.
 
@@ -293,7 +293,7 @@ before return {
 
 In `Second`, `assert p != nil && p.next != nil` makes the proof look at the first two nodes of a [list](#linked-data-structures).
 
-If an assert stays open, the message names it by its position in the contract. `if1_then.assert2.holds` is the second assert, on the path through the first branch. Asserts are part of what `VERIFIED` means: the theorem says that every execution passes each of them. `go-verify test` only checks them with [`--differential`](testing.md#compare-go-with-lean).
+If an assert stays open, the report shows its hole `?assert` with the goal and the source line of the clause. Asserts are part of what `VERIFIED` means: the theorem says that every execution passes each of them. `go-verify test` only checks them with [`--differential`](testing.md#compare-go-with-the-model).
 
 ## Loops
 
@@ -309,7 +309,7 @@ loop as done {
 }
 ```
 
-Lean uses the fixed slice length and requires a terminating body. A user-supplied `decreases` clause on a range loop is an error.
+The model uses the fixed slice length, and the body has to terminate. A user-supplied `decreases` clause on a range loop is an error.
 
 Unlabeled `break` and `continue` target the innermost loop. Each path has its own obligations.
 
@@ -498,7 +498,7 @@ requires all(xs, func(x int) bool { return x < limit })
 ```
 
 - Definitions are local to the file. They can call one another, and a definition [can call itself](#recursive-definitions).
-- All definitions of a file are in one generated Lean module, so the proofs of its functions can [share lemmas](#shared-lemmas). The native worker can run them.
+- All definitions of a file are in one generated module, so the proofs of its functions can [share lemmas](#shared-lemmas). The native worker can run them.
 
 With `ensures forall P func(int) bool { all(xs, P) implies P(result) }`, a function promises that any property shared by all elements also holds for its result. For a definition over structs see [FirstPoint](../examples/values/example.goverify). The [hex contracts](../testdata/hex/hex.goverify) combine several definitions over bytes and sequences.
 
@@ -575,7 +575,7 @@ accepted_joined f (x ∷ xs) ys = omega (accepted_joined f xs ys)
 
 [CountBoth](../examples/recursion/proofs/CountBoth.antt) imports this fact with `from goverify.Lemmas.Recursion use accepted_joined`. [Count](../examples/recursion/proofs/Count.antt) uses its one-element consequence `accepted_next`. The lemma `count_is` relates `accepted` to the translated contract definition.
 
-Keep shared lemmas under `proofs/Lemmas/` at the module root. Generation preserves these files. Use `go-verify check` to recheck the saved proofs and their imports. A missing import, a cycle or a hole in a shared lemma prevents verification of the proofs that depend on it. The Lean-only `prove` command ignores saved proofs and their imports.
+Keep shared lemmas under `proofs/Lemmas/` at the module root. Generation preserves these files. Use `go-verify check` to recheck the saved proofs and their imports. A missing import, a cycle or a hole in a shared lemma prevents verification of the proofs that depend on it. The search of `prove` doesn't use shared lemmas.
 
 Quantifiers bind names only inside the braces. Parameters may be grouped as in `a, b int`.
 

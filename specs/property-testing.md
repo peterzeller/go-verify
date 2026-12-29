@@ -53,7 +53,7 @@ Report counts of tested, discarded and incomplete cases. A completed run can say
 
 ### Differential execution
 
-Add a bounded evaluator for the executable part of [the Lean model](../lean/GoVerify.lean). The existing `eval` is noncomputable and `Finishes` is a proposition. Prove that a successful evaluator run corresponds to `Finishes` with the observed result. Give explicit semantics to modeled panics before comparing them. Treat permission failures separately from Go panics. Exhausting the step budget is inconclusive.
+Add a bounded evaluator for the executable part of [the Lean model](https://github.com/peterzeller/go-verify/blob/52448e7/lean/GoVerify.lean). The existing `eval` is noncomputable and `Finishes` is a proposition. Prove that a successful evaluator run corresponds to `Finishes` with the observed result. Give explicit semantics to modeled panics before comparing them. Treat permission failures separately from Go panics. Exhausting the step budget is inconclusive.
 
 Compare returns, panics and changes to caller-visible state, including backing elements outside a subslice. Compare observable identities and contents across runs without relying on raw addresses or map iteration order. Evaluate the executable contract on both observations. Compare contract interpretations separately where possible, since a shared translation error can otherwise hide a mistake. Keep the trusted-translation disclosure.
 

@@ -359,7 +359,7 @@ func selectField(t term, i int) term {
 	return app("W.first", t)
 }
 
-// printer prints values. The worlds are those of package lean: `now` is the
+// printer prints values. It names two worlds: `now` is the
 // current world and `before` the one on entry.
 type printer struct {
 	inputs *ir.Contract

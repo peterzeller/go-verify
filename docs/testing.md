@@ -1,12 +1,12 @@
 # Test a contract before writing a proof
 
-Run `go-verify test` while editing the [contract](goverify.md). It generates arguments and calls the real Go function. You can start with just the signature, preconditions and postconditions. Leave the loop blocks out until you are ready to test the Lean model or generate a proof.
+Run `go-verify test` while editing the [contract](goverify.md). It generates arguments and calls the real Go function. You can start with just the signature, preconditions and postconditions. Leave the loop blocks out until you are ready to compare with the model or generate a proof.
 
 **Run this only on trusted packages.** The command runs package initialization and the selected Go code with your account's permissions. A timeout limits waiting for a worker. It provides no sandbox and cannot undo side effects. Use deterministic functions that do not depend on global state.
 
 ## Quick start
 
-Build with Go 1.26 or later on a 64-bit host. The worker runs natively and uses the same 64-bit `int`, `uint` and `uintptr` semantics as Lean. The default tests need no emulator, Lean installation, generated files or written proof.
+Build with Go 1.26 or later on a 64-bit host. The worker runs natively and uses the same 64-bit `int`, `uint` and `uintptr` semantics as the model. The default tests need no emulator, no antt, generated files or written proof.
 
 ```sh
 go build -o go-verify .
@@ -68,8 +68,8 @@ Go returned `0`. The tester kept the input and final state fixed and tried other
 - `--cases N` sets the number of candidate inputs, including discards. The default is 100. `--seed S` selects the deterministic random sequence after the initial boundary cases. The default seed is 1. Use a new seed to broaden the search.
 - The generator uses parameter types, boundary values and simple hints from `requires`, including exact constants, slice lengths, indices and comparisons such as `xs[len(xs)-1].text == ""`. These hints use the visible slice, including for a view with a nonzero offset. It includes nil and empty inputs, signed extremes, repeated values, maps with missing keys and slices with nonzero offsets. It evaluates the actual preconditions in source order. A false clause discards the case. An unsafe clause such as an unguarded `xs[0]` on a nil slice is a finding.
 - After the preconditions hold, Go evaluates each declared region. Out-of-bounds regions are reported as unsafe preconditions. Only admitted cases enter the function. A panic or a changed shared location outside the write regions is a finding. For a slice, this check includes spare capacity. The tester checks postconditions against the return value and the final writable argument. It retains a separate entry snapshot for `old`. Tests observe final contents and cannot detect a write that was undone.
-- Finite `forall` and `exists` visit every position for definedness, even after finding a witness. Definitions run as Go functions. One that needs more than 100,000 nested calls makes the run inconclusive. A clause that quantifies over a type, such as `forall P func(T) bool` or `forall x integer`, is reported as untested. The Lean comparison also skips clauses with sets, multisets, dicts or recursive definitions, which only the native tests cover. Such a precondition blocks execution. A permission for a [linked data structure](goverify.md#linked-data-structures) is false in the native tests if the structure is cyclic or shares memory. An untestable postcondition still lets the worker check independent clauses.
-- The per-case deadline is `--timeout 2s` by default for each worker. Compilation and Lean startup are separate. A timeout cannot establish divergence. The process is reused for a batch, so avoid package state that changes across calls.
+- Finite `forall` and `exists` visit every position for definedness, even after finding a witness. Definitions run as Go functions. One that needs more than 100,000 nested calls makes the run inconclusive. A clause that quantifies over a type, such as `forall P func(T) bool` or `forall x integer`, is reported as untested. The comparison with the model also skips clauses with sets, multisets, dicts or recursive definitions, which only the native tests cover. Such a precondition blocks execution. A permission for a [linked data structure](goverify.md#linked-data-structures) is false in the native tests if the structure is cyclic or shares memory. An untestable postcondition still lets the worker check independent clauses.
+- The per-case deadline is `--timeout 2s` by default for each worker. Compilation and the start of the model are separate. A timeout cannot establish divergence. The process is reused for a batch, so avoid package state that changes across calls.
 - Interface, error, function, channel and `unsafe.Pointer` inputs are always nil. The command prints a note about this. A contract that requires another value is inconclusive. `--differential` rejects functions whose inputs or results have these types or are recursive.
 
 ## Replay data
@@ -87,16 +87,16 @@ For a pointer, give the value of the object it points to, as in `{"p":5}` for `p
 
 A plain array like `[1,2]` represents a slice with length and capacity two and offset zero. The explicit view form also represents backing storage outside the visible slice. Supply all four fields as in the example. For a byte slice use an array of numbers.
 
-## Compare Go with Lean
+## Compare Go with the model
 
-With Lean 4.24.0 on your PATH, add `--differential` to compare the native worker with bounded execution on the typed heap. Supply loop contracts as for a proof. Try the same append with and without spare capacity.
+With [`ANTT_HOME`](../README.md#quick-start) set, add `--differential` to compare the native worker with bounded execution on the typed heap. Supply loop contracts as for a proof. Try the same append with and without spare capacity.
 
 ```sh
 ./go-verify test --differential --func Push --case '{"xs":{"backing":[9,3,5],"offset":1,"len":1,"cap":2},"x":8}' examples/allocation
 ./go-verify test --differential --func Push --case '{"xs":[3],"x":8}' examples/allocation
 ```
 
-Lean runs translated local helpers and checks executable clauses, loop invariants, [asserts](goverify.md#asserts) and progress along the trace. A false assert is a counterexample. If it is in the contract of a called function, the report says so. An assert that can't be executed, for example about a set, makes the candidate incomplete. The comparison includes results and observable writes, including the backing array of a writable slice. When append grows, an independent Go allocation probe supplies a capacity and Lean replays the input. The probe never calls the target function again.
+The [runner](../antt/src/GV/Runner.antt) executes the translated function and its local helpers in antt. It checks executable clauses, loop invariants, [asserts](goverify.md#asserts) and progress along the trace. A false assert is a counterexample. If it is in the contract of a called function, the report says so. An assert that can't be executed, for example about a set, makes the candidate incomplete. The comparison includes results and observable writes, including the backing array of a writable slice. When append grows, an independent Go allocation probe supplies a capacity and the model replays the input. The probe never calls the target function again.
 
 A disagreement reports `SEMANTIC MISMATCH`. Unsupported external bodies cannot be substituted with their contracts. Step limits, allocation probe limits and non-executable predicates can leave a test `INCONCLUSIVE`. Concrete execution uses full shares. Use `check` to prove the declared permissions and correctness for all admitted inputs.
 
@@ -141,7 +141,7 @@ COUNTEREXAMPLE unexpected mutation
 changed xs[2] outside the write borrow
 ```
 
-The concrete Lean runner uses full shares. The proof checks each access against arbitrary valid shares satisfying the contract, including writes that leave the same value.
+The runner uses full shares. The proof checks each access against arbitrary valid shares satisfying the contract, including writes that leave the same value.
 
 ## Reading the result
 
@@ -158,4 +158,4 @@ If no input qualified, check the per-clause discard counts. A narrow domain migh
 
 ## Negative tests of go-verify
 
-A proof that stays open says little by itself, because it can also mean weak automation. Lean proves that the verification conditions are sound, so [a few small negative tests](../negative_test.go) guard only the translation, which Lean does not see. `TestCounterexamples` runs Go and the Lean model on an input that breaks a contract. `TestFalseClaims` covers what no input shows, such as a missing permission. It pairs each false claim with a true one that verifies and names the condition that must stay open. When adding a construct, prefer a counterexample, and keep the program small.
+A proof that stays open says little by itself, because it can also mean weak automation. The library proves that the verification conditions are sound, so [a few small negative tests](../negative_test.go) guard only the translation, which that proof doesn't cover. `TestCounterexamples` runs Go and the model on an input that breaks a contract. `TestFalseClaims` covers what no input shows, such as a missing permission. It pairs each false claim with a true one that verifies and names the condition that must stay open. When adding a construct, prefer a counterexample, and keep the program small.

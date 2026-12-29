@@ -86,13 +86,6 @@ def measure(repo, antt, tmp, runs):
     proofs = {p for p in root.glob("**/proofs/*.antt") if "testdata" not in p.parts}
     for d in sorted({p.parent.parent for p in proofs}):
         run([tool, "generate", "--all-specs", d], root, env)
-    # With proofs for both backends, generate defaults to Lean. Request
-    # antt for those functions only, so no new proof templates are made.
-    for p in sorted(proofs):
-        if p.with_suffix(".lean").exists():
-            name, _, spec = p.stem.partition("@")
-            opts = ["--spec", spec] if spec else []
-            run([tool, "generate", "--backend", "antt", "--func", name, *opts, p.parent.parent], root, env)
     generated = list((root / ".goverify/antt/src/Proof").glob("*.antt"))
     if sorted(p.read_bytes() for p in generated) != sorted(p.read_bytes() for p in proofs):
         sys.exit(f"Generated project differs from saved proofs ({len(generated)} generated, {len(proofs)} saved)")

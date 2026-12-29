@@ -10,9 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/peterzeller/go-verify/internal/antt"
 	"github.com/peterzeller/go-verify/internal/property"
-	"github.com/peterzeller/go-verify/internal/property/worker"
 )
 
 // Use the original standard library source in a temporary module. Never
@@ -82,71 +80,21 @@ func hexCases(t *testing.T, run func(name string, src, dst []uint64)) {
 	}
 }
 
-// The antt backend has no concrete Go IR runner. Compare the installed
-// Go codec against the translated sidecar's digit functions on the same
-// inputs, including the bytes after the written prefix.
+// The translated program and the installed codec must agree on results and on
+// every byte of the destination.
 func anttHexDifferential(t *testing.T) {
 	dir := hexFixture(t)
 	hexClients(t, dir)
-	c := &checker{}
-	defer c.closeAntt()
-	p := c.openAntt(dir)
-	definitions := func() {
-		s := load(dir, "")
-		file := s.definitionFile(s.bind("Encode").spec)
-		write(p.path("Generated", antt.DefinitionModule(file)), antt.Definitions(file))
-	}
-	definitions()
-	var proof strings.Builder
-	proof.WriteString(contents(t, "testdata/hex/Differential.antt"))
-	list := func(bs []uint64) string {
-		if len(bs) == 0 {
-			return "[]"
-		}
-		return "[ " + strings.ReplaceAll(strings.Trim(fmt.Sprint(bs), "[]"), " ", ", ") + " ]"
-	}
+	project := modelProject(t.TempDir())
 	workers := map[string]*testRun{}
-	i := 0
 	hexCases(t, func(name string, src, dst []uint64) {
 		if workers[name] == nil {
-			workers[name] = testWorkers(t, nil, dir, name, false)
+			workers[name] = testWorkers(t, project, dir, name, true)
 		}
-		tr := workers[name]
-		// Ask the native worker for precisely the words the model
-		// would have to reproduce, including the complete backing slice.
-		request := struct {
-			Case    property.Case
-			Compare bool
-		}{property.Case{"src": src, "dst": dst}, true}
-		var reply worker.GVReply
-		if err := tr.goWorker.Exchange(request, &reply, tr.timeout); err != nil {
-			t.Fatal(err)
+		if o := workers[name].try(property.Case{"src": src, "dst": dst}); o.Kind != "ok" || o.failed() || o.incomplete != "" {
+			t.Fatalf("%s(%v): %+v", name, src, o)
 		}
-		tr.validate(reply)
-		results := 1
-		if name == "decodeOK" {
-			results = 2
-		}
-		// The six slice header words precede the backing bytes.
-		if reply.Kind != "ok" || len(reply.Output) != results+6+len(dst) {
-			t.Fatalf("%s(%v): %+v", name, src, reply)
-		}
-		out := reply.Output[results+6:]
-		ok := results == 1 || reply.Output[1] == 1
-		i++
-		fmt.Fprintf(&proof, "\nsample%d : %s %s %s ≡ (%d, %t, %s)\nunfolding Z.computes add sub drop\nsample%d = refl\n", i, name, list(src), list(dst), reply.Output[0], ok, list(out), i)
 	})
-	path := p.path("Proof", "Differential")
-	write(path, proof.String())
-	p.list()
-	if ok, log := p.run(path); !ok {
-		t.Fatal(log)
-	}
-	edit(t, filepath.Join(dir, "hex.goverify"), "return 'a' + (n - 10)", "return 'A' + (n - 10)")
-	definitions()
-	if ok, log := p.run(path); ok || !strings.Contains(log, "sample2") {
-		t.Fatal("missed uppercase encoding", log)
-	}
 }
 
 // Execute the actual sidecar via the independent native worker, including

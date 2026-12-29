@@ -15,7 +15,7 @@ func GoSizes() types.Sizes {
 	return &types.StdSizes{WordSize: WordBits / 8, MaxAlign: WordBits / 8}
 }
 
-// Program carries the checked Go types through to the Lean program. Each Go
+// Program carries the checked Go types through to the printed program. Each Go
 // variable of the body has its own entry in Vars. Arguments use signature
 // order.
 // A SelfCall says which helper is the function itself. Each call to it has

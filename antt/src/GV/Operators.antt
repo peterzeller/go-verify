@@ -3,17 +3,14 @@
 from Prim.Native.Nat use bit_and, bit_or, bit_xor, min, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from goverify.GV.Expr use Expr, guard
 from goverify.GV.World use
-    Bits, Loc, Readable, Slice, Str, World, at_index, bits, count, drop, items, joined, mem_bits,
-    of_int, same_bool, tabulate, take, to_int, word_limit
+    Bits, Loc, Readable, Slice, Str, World, at_index, bits, count, joined, mem_bits, of_int,
+    same_bool, tabulate, to_int, word_limit
 use native.Bool as N
 use native.Int as Z
 from native.Int use down, up, ℤ
-use native.Rat as Q
-from native.Rat use 𝟘
 from std.Bool use Bool, cond, false, not, true, ◌&&◌
 from std.List use [], ◌∷◌
 from std.Logic use ◌≢◌
-from std.Path use ◌≡◌
 
 -- ── Integers
 

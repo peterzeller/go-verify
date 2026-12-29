@@ -3,8 +3,8 @@
 from goverify.GV.Facts use
     dec_enc, eq_of_eqb, eqb_nat, eqb_refl, in_dict, in_object, in_region, ne_of_eqb, same_refl
 from goverify.GV.Maps use
-    entries_hold, entries_kept, entries_new, entries_updated, found_first, found_later, found_none, found_without,
-    present_first, present_later
+    entries_hold, entries_kept, entries_new, entries_updated, found_first, found_later, found_none,
+    found_without, present_first, present_later
 from goverify.GV.Solve use auto, double, len_none, len_some, text_len_is, widen_is
 from goverify.GV.World use
     Arr, add, at_index, capacity, fill, item, len, lit, mul, replace, sub, text_len, to_int

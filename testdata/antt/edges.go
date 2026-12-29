@@ -1,5 +1,5 @@
-// Package edges has small functions that show where the antt model could
-// differ from the Lean model.
+// Package edges has small functions that show where the model could
+// easily go wrong.
 package edges
 
 // Length uses one of two definitions whose names differ by a suffix.

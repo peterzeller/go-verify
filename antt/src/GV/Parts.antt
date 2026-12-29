@@ -1,15 +1,14 @@
 -- Elements of a part `s[m:n]` of a slice, and of a new array.
-from Prim.Native.Nat use min, suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use min, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from goverify.GV.Facts use dec_enc, eqb_nat, to_int_word
 from goverify.GV.Operators use view, view_region
 from goverify.GV.Solve use Is, is_nat
 from goverify.GV.World use
-    Mem, Slice, Word, World, add, alloc, at_index, bits, bits_ext, capacity, elem, len, lit,
-    new_slice, sub, to_int, word, word_limit, zeros
+    Mem, Slice, Word, World, add, alloc, at_index, bits_ext, capacity, elem, len, lit, new_slice,
+    sub, to_int, word, word_limit, zeros
 use native.Bool as N
 from std.Bool use false, true
-from std.List use List, [], ◌∷◌
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
 
 pub elem_view :
     {A : Type 0} (s : Slice A) (m n i : ℕ) → m ≤ s.capacity → elem (view s m n) i ≡ elem s (m + i)

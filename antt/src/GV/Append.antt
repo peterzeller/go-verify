@@ -4,20 +4,19 @@ from goverify.GV.Access use Access, Held, Permits, both, none, writing
 use goverify.GV.Cmd as C
 from goverify.GV.Cmd use Calls, Cmd, Part
 from goverify.GV.Expr use Says, each, need, that
-from goverify.GV.Facts use dec_enc, eqb_nat, full_pos, in_capacity, same_refl
+from goverify.GV.Facts use dec_enc, eqb_nat, full_pos, in_capacity
 use goverify.GV.Permission as P
 from goverify.GV.Proof use handed_over, own_none
 from goverify.GV.Solve use at_hold, at_other, at_same, own_new, own_older, ◌&◌
 from goverify.GV.Sound use valid_alloc
 from goverify.GV.Vc use Frame, Post, Scope, vc
 from goverify.GV.World use
-    Full, Loc, Mem, Readable, Shares, Slice, Val, Valid, World, alloc, at_index, copied, elem, get,
+    Full, Loc, Mem, Readable, Shares, Slice, Valid, World, alloc, at_index, copied, elem, get,
     grown, hold, longer, new_slice, part_region, same, word_limit, write
 use native.Bool as N
-use native.Decide as D
 from std.Bool use Bool, false, true
 from std.Logic use inl, inr, ◌⊎◌
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
 
 -- What the slice `r` in the world `now` is after `append(s, x)` in `w`.
 pub record Appended {A : Type 0} (m : Mem A) (s : Slice A) (x : A) (w : World) (r : Slice A)

@@ -49,7 +49,7 @@ func (x *expr) path() string {
 
 // missingBorrows lists the borrows the body needs but the contract does not
 // grant. The footprint is never widened: these lines only explain
-// a failed permission obligation, and Lean still decides the result. Each
+// a failed permission obligation, and the proof still decides the result. Each
 // entry names the clause to add and the first access that needs it.
 func (s *source) missingBorrows(b *binding) []string {
 	fn := b.fn

@@ -7,8 +7,8 @@ import (
 	"github.com/peterzeller/go-verify/internal/property"
 )
 
-// Lean proves that the verification conditions are sound, so these tests
-// guard the part it does not see: that the translation of a program or a
+// The library proves that the verification conditions are sound, so these tests
+// guard the part that it does not cover: that the translation of a program or a
 // contract keeps its meaning. A few small cases are enough. A proof that
 // stays open can also mean weak automation, so prefer a concrete input that
 // shows the mistake, and otherwise pair the false claim with a true one that

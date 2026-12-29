@@ -19,9 +19,9 @@ func (p *parser) cur() lexeme spec functional {
 }
 ```
 
-The first borrow supplies access to the cursor and the slice header. The second supplies access to the visible elements of the backing array. Each needs a positive share. Lean checks the nil guard, index bounds, both accesses, termination, the exact returned token and preservation of the shares. A caller must establish these conditions. This proof alone says nothing about whether the parser constructs a valid token stream.
+The first borrow supplies access to the cursor and the slice header. The second supplies access to the visible elements of the backing array. Each needs a positive share. The proof covers the nil guard, index bounds, both accesses, termination, the exact returned token and preservation of the shares. A caller must establish these conditions. This proof alone says nothing about whether the parser constructs a valid token stream.
 
-From the repository root, try the [saved proof](../proofs/parser.cur@functional.lean) and compare the actual Go method with the Lean model on one input.
+From the repository root, try the [saved proof](../proofs/parser.cur@functional.antt) and compare the actual Go method with the model on one input.
 
 ```sh
 go build -o go-verify .
@@ -30,7 +30,7 @@ go build -o go-verify .
 ./go-verify test --func parser.cur --spec functional --case '{"p":{"at":0,"toks":[{"text":"sample"}]}}' .
 ```
 
-In a [replay](testing.md), provide the receiver under its Go name, here `p`. Generation refreshes `.goverify/parser.cur@functional/` and preserves edits in `proofs/parser.cur@functional.lean`.
+In a [replay](testing.md), provide the receiver under its Go name, here `p`. Generation refreshes `.goverify/parser.cur@functional/` and preserves edits in `proofs/parser.cur@functional.antt`.
 
 ## Advancing the parser
 

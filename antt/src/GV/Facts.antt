@@ -1,11 +1,11 @@
 -- Facts for proofs about generated programs.
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌
 from goverify.GV.Access use Access, Apart, writing
-use goverify.GV.Share as S
 from goverify.GV.Expr use all_below
+use goverify.GV.Share as S
 from goverify.GV.World use
-    Bits, Dict, Eq, Loc, Mem, Ref, Shares, Slice, Str, Word, add, at, bits, bits_ext, bits_val, dict_at, dict_region,
-    elem, enc, eq_bits, eqb, len, lit, part_region, ref_region, same, same_bool, same_ref,
+    Bits, Dict, Eq, Loc, Mem, Ref, Slice, Str, Word, add, at, bits, bits_ext, bits_val, dict_at,
+    dict_region, elem, enc, eq_bits, eqb, len, lit, part_region, ref_region, same, same_ref,
     same_text, slice_region, to_int, word, word_limit
 use native.Bool as N
 use native.Int as Z
@@ -81,17 +81,13 @@ same_loc : (l m : Loc) → same l m ≡ true → l ≡ m
 same_loc l m h = grind
 
 -- What one side writes is a different place from what the other reads.
-pub other_place : {a b : Access} (l m : Loc)
-    → Apart a b
-    → a.writes l ≡ true
-    → b.reads m ≡ true
-    → same m l ≡ false
+pub other_place :
+    {a b : Access} (l m : Loc) → Apart a b → a.writes l ≡ true → b.reads m ≡ true → same m l ≡ false
 other_place {a} {b} l m apart wrote read = go (same m l) refl
   where
     go : (c : Bool) → same m l ≡ c → c ≡ false
     go true e =
-        let here : b.reads l ≡ true =
-          subst (λ m. b.reads m ≡ true) (same_loc m l e) read in
+        let here : b.reads l ≡ true = subst (λ m. b.reads m ≡ true) (same_loc m l e) read in
         absurd (grind only (apart l, wrote, here))
     go false e = refl
 
@@ -189,11 +185,12 @@ to_int_inj x y h e =
 -- The same for all ints
 pub to_int_same : (x y : Word) → to_int x ≡ to_int y → x ≡ y
 unfolding to_int
-to_int_same x y e = go (N.ltb (2 * x.val) (18446744073709551616)) (N.ltb (2 * y.val) (18446744073709551616)) e
+to_int_same x y e =
+    go (N.ltb (2 * x.val) 18446744073709551616) (N.ltb (2 * y.val) 18446744073709551616) e
   where
     go : (b c : Bool)
-        → cond b (Z.of_nat x.val) (Z.◌-◌ (Z.of_nat x.val) (Z.of_nat (18446744073709551616)))
-          ≡ cond c (Z.of_nat y.val) (Z.◌-◌ (Z.of_nat y.val) (Z.of_nat (18446744073709551616)))
+        → cond b (Z.of_nat x.val) (Z.◌-◌ (Z.of_nat x.val) (Z.of_nat 18446744073709551616))
+          ≡ cond c (Z.of_nat y.val) (Z.◌-◌ (Z.of_nat y.val) (Z.of_nat 18446744073709551616))
         → x ≡ y
     go true true e = bits_ext (Z.of_nat_inj e)
     go false false e = bits_ext (Z.of_nat_inj (omega (Z.linear, e)))
@@ -258,17 +255,14 @@ or_true b = grind_qf
 -- ── Checking every byte
 
 -- A claim about each number below `n` can hold by computation.
-pub checked_below : (n : ℕ) (p : ℕ → Bool)
-    → all_below n p ≡ true
-    → (i : ℕ) → i < n → p i ≡ true
+pub checked_below : (n : ℕ) (p : ℕ → Bool) → all_below n p ≡ true → (i : ℕ) → i < n → p i ≡ true
 checked_below zero p e i h = absurd (omega h)
 checked_below (suc n) p e i h =
     ⊎_elim (λ (less : i < n). checked_below n p (grind only e) i less)
       (λ (last : i ≡ n). rw last (grind only e)) (omega h)
 
-pub every_byte : (p : Bits 8 → Bool)
-    → all_below 256 (λ i. p (bits 8 i)) ≡ true
-    → (x : Bits 8) → p x ≡ true
+pub every_byte :
+    (p : Bits 8 → Bool) → all_below 256 (λ i. p (bits 8 i)) ≡ true → (x : Bits 8) → p x ≡ true
 every_byte p e x =
     let is : bits 8 x.val ≡ x = bits_val x in
     subst (λ y. p y ≡ true) is (checked_below 256 (λ i. p (bits 8 i)) e x.val x.fits)

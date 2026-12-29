@@ -7,14 +7,13 @@ from goverify.GV.Cmd use Part
 from goverify.GV.Facts use dec_enc, eqb_nat, or_true, same_other, same_refl
 use goverify.GV.Share as S
 from goverify.GV.Solve use own_new, own_older
-from goverify.GV.Sound use Exit, Start, scope
+from goverify.GV.Sound use Start
 from goverify.GV.Vc use Frame
 from goverify.GV.World use
     Bits, Bounded, Full, Loc, Ref, Shares, Slice, Val, Valid, World, alloc, at, cells, enc,
-    mem_bits, new, part_region, ref_region, to_int, word, write
+    mem_bits, new, part_region, ref_region, write
 use native.Bool as N
 use native.Decide as D
-use native.Int as Z
 from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
 from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
 from std.List use [], ◌∷◌

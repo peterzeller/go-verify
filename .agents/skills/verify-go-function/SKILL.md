@@ -1,11 +1,11 @@
 ---
 name: verify-go-function
-description: Write or repair a .goverify contract and a Lean proof for a Go function in this repository. Use when verifying examples, checking changed Go code or diagnosing a rejected proof.
+description: Write or repair a .goverify contract and an antt proof for a Go function in this repository. Use when verifying examples, checking changed Go code or diagnosing a rejected proof.
 ---
 
 # Verify one Go function
 
-Work from the repository root. Read `docs/goverify.md` and find an example with the same control flow and data types. Lean elaboration runs project code, so only check projects you trust.
+Work from the repository root. Read `docs/goverify.md` and find an example with the same control flow and data types. Set `ANTT_HOME` to the `antt` folder of a built checkout.
 
 For a [method](../../../docs/methods.md), include the named receiver in the contract. Select it with `--func T.Method` for both value and pointer receivers. Ask for each nested slice, map or pointer separately, as in `parser.goverify`.
 
@@ -30,8 +30,8 @@ go build -o go-verify .
 ./go-verify check --func Move examples/values
 ```
 
-For quick feedback on a trusted package, try `./go-verify test --func Move examples/values` before generation. This executes Go and package initialization. See [testing contracts](../../../docs/testing.md) for native 64-bit execution, replay, `--strength` and `--differential`. Report untested clauses. `prove` runs the built-in proof independently and preserves saved edits. `check` validates the saved proofs. Each uses the same audit.
+For quick feedback on a trusted package, try `./go-verify test --func Move examples/values` before generation. This executes Go and package initialization. See [testing contracts](../../../docs/testing.md) for native 64-bit execution, replay, `--strength` and `--differential`. Report untested clauses. `prove` searches for a proof for up to `--search-time` and preserves saved edits. `check` validates the saved proofs and never searches. Each uses the same audit.
 
-5. Inspect `.goverify/Move/Generated.lean` when debugging translation. Edit only `proofs/Move.lean` for proof work. Keep the theorem signature. Start with `go_mem_auto program` for automatic proof search, or use `go_mem_vcs program` for named goals. Use the [Lean proving skill](../lean-proving/SKILL.md) to inspect open goals. Follow the [proof style guide](../../../docs/lean-proof-style.md) for typed intermediate claims, checked lemmas and short conclusions. Rerun just `check` after a proof edit.
+5. Inspect `.goverify/antt/src/Generated` when debugging translation. Edit only `proofs/Move.antt` for proof work. `prove` or `generate` start it with the routine steps and named holes. Fill the holes from the top. `antt info FILE:LINE:COLUMN` shows the goal of a hole and the facts in scope. Follow the [proof style guide](../../../antt/README.md#proof-style): state facts with `let name : claim = why in`, name the facts that a tactic needs and end with the conclusion. Rerun just `check` after a proof edit.
 6. Regenerate after source or contract edits, then check the existing proof before changing it. Keep the requested postcondition intact. If it is false, report the counterexample or fix the implementation when authorized. Never silently narrow the input domain.
 7. Report the exact target, preconditions, permission assumptions and result. Exit 0 from `prove` or `check` means verified under the disclosed trust assumptions. Exit 2 means conditional. Name outstanding assumptions. Verify local helpers to discharge them. Imported contracts remain conditional. Other nonzero statuses are explained in the README.

@@ -24,7 +24,7 @@ The original loader could not resolve the verifier's own `internal/ir` import. A
 
 | First result for the verifier's Go code | Declarations |
 | --- | ---: |
-| Verified by Lean under the implicit safety contract, [`worker.gvBool`](../internal/property/worker/proofs/gvBool.lean) | 1 |
+| Verified by Lean under the implicit safety contract, [`worker.gvBool`](../internal/property/worker/proofs/gvBool.antt) | 1 |
 | Needs a loop contract with a termination measure, `inModule` | 1 |
 | Method receiver | 116 |
 | Unsupported data type or struct fields | 77 |
@@ -48,7 +48,7 @@ The [missing feature inventory](../docs/missing-features.md) separates gaps in G
 
 ## Methods and nested state
 
-The [method guide](../docs/methods.md) walks through the [contract](../parser.goverify) and [proof](../proofs/parser.cur@functional.lean) of the real [`(*parser).cur`](../parser.go). Under a non-nil receiver, two read borrows and `0 <= p.at && p.at < len(p.toks)`, Lean verifies termination, safe access and equality with the selected token. [Regression tests](../methods_test.go) remove each permission separately, weaken the upper bound and change the expected result. The examples also verify a [nested cursor update](../examples/methods/proofs/Cursor.Take.lean) and separate proofs for methods with the same name.
+The [method guide](../docs/methods.md) walks through the [contract](../parser.goverify) and [proof](../proofs/parser.cur@functional.antt) of the real [`(*parser).cur`](../parser.go). Under a non-nil receiver, two read borrows and `0 <= p.at && p.at < len(p.toks)`, Lean verifies termination, safe access and equality with the selected token. [Regression tests](../methods_test.go) remove each permission separately, weaken the upper bound and change the expected result. The examples also verify a [nested cursor update](../examples/methods/proofs/Cursor.Take.antt) and separate proofs for methods with the same name.
 
 Running `./go-verify prove --safety .` and `./go-verify prove --safety ./internal/...` at this checkpoint gives the following counts. Both commands exit 3 for incomplete coverage. Examples are excluded.
 
@@ -66,7 +66,7 @@ The [cursor contracts](../parser.goverify) and [proofs](../proofs) now cover `cu
 
 - `pop` requires nonempty current text. Because the last visible token has empty text, the current index must precede it. Lean proves the increment cannot wrap or leave the slice, and that reaching `fail` would contradict the contract.
 - `eat` requires a nonempty search string. Lean checks the call to `cur` inside the comparison. A mismatch preserves the cursor, including at EOF. A match establishes the preconditions of `pop` and advances once.
-- [Tests](../advance_test.go) remove the sentinel, permit a pop at EOF and permit an empty search. None of those variants verifies. Replay exercises both branches and a subslice with a nonzero offset. The [operational test](../lean/PermissionTests.lean) separately proves that no execution can finish from a rejected statement.
+- [Tests](../advance_test.go) remove the sentinel, permit a pop at EOF and permit an empty search. None of those variants verifies. Replay exercises both branches and a subslice with a nonzero offset. The [operational test](https://github.com/peterzeller/go-verify/blob/52448e7/lean/PermissionTests.lean) separately proves that no execution can finish from a rejected statement.
 
 Rerunning `./go-verify prove --safety .` and `./go-verify prove --safety ./internal/...` at this checkpoint gives the following counts. Both commands exit 3. The root proofs use the written contracts above. The eight internal proofs use implicit safety contracts and include the new empty `Reject.command` marker. The missing loop measure for `inModule` remains open.
 
@@ -108,7 +108,7 @@ At this checkpoint, `./go-verify prove --safety .` and `./go-verify prove --safe
 
 [Collect](../examples/ownership/ownership.go) now verifies the same field assignment pattern as the scanner loop. Its [contract](../examples/ownership/ownership.goverify) relies on the default read borrow of `xs`. `Push` explicitly requests write permission through capacity. Lean checks the returned ownership guarantee, the preserved prefix, and progress on every iteration. `Reuse` covers reserved storage and `Pair` moves a field into another local. The [ownership rules](../docs/values.md#ownership-and-moves) explain the restrictions on retaining aliases.
 
-The [token stream regression](../testdata/tokenstream/assemble.go) goes one step further. It uses the actual parser, lexeme type and `appendToken` helper with a supplied sequence of tokens and a final token whose text is empty. The [contract](../testdata/tokenstream/assemble.goverify) limits the input to fewer than 16,777,216 tokens so there is room for the sentinel under the model's allocation limit. The [structured proof](../testdata/tokenstream/proofs/assemble.lean) checks that the original tokens, including positions, form the result prefix and that the final token has empty text.
+The [token stream regression](../testdata/tokenstream/assemble.go) goes one step further. It uses the actual parser, lexeme type and `appendToken` helper with a supplied sequence of tokens and a final token whose text is empty. The [contract](../testdata/tokenstream/assemble.goverify) limits the input to fewer than 16,777,216 tokens so there is room for the sentinel under the model's allocation limit. The [structured proof](https://github.com/peterzeller/go-verify/blob/52448e7/testdata/tokenstream/proofs/assemble.lean) checks that the original tokens, including positions, form the result prefix and that the final token has empty text.
 
 Run `go test -count=1 -run '^TestParserAdvanceProofs$/^token_stream$' .` with Lean on `PATH`. The test adds the loop to the package through a Go source overlay. It checks the helper and loop without compiling a second parser into the CLI. This proof assumes the scanner has already supplied the tokens. It does not show that the scanner terminates or produces the right sequence.
 

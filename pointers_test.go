@@ -172,13 +172,13 @@ func testPointerWorkers(t *testing.T, runner *anttProject) {
 			t.Fatal(err)
 		}
 		if o := tr.try(input); o.Kind != "ok" || o.Result != "14" {
-			t.Fatalf("Go and Lean must agree on the value behind the pointer: %+v", o)
+			t.Fatalf("Go and the model must agree on the value behind the pointer: %+v", o)
 		}
 	})
 	t.Run("loop", func(t *testing.T) {
 		tr := testWorkers(t, runner, fixture(t, "pointers"), "Count", true)
 		if o := tr.try(property.Case{"n": 5}); o.failed() || o.Kind != "ok" || o.Result != "5" {
-			t.Fatalf("Go and Lean must agree on a loop over a boxed variable: %+v", o)
+			t.Fatalf("Go and the model must agree on a loop over a boxed variable: %+v", o)
 		}
 	})
 	t.Run("identity of results", func(t *testing.T) {
@@ -187,7 +187,7 @@ func testPointerWorkers(t *testing.T, runner *anttProject) {
 		tr := testWorkers(t, runner, dir, "Pick", true)
 		for _, b := range []bool{true, false} {
 			if o := tr.try(property.Case{"p": 5, "b": b}); o.failed() || o.Kind != "ok" {
-				t.Fatalf("Go and Lean must agree on the returned object: %+v", o)
+				t.Fatalf("Go and the model must agree on the returned object: %+v", o)
 			}
 		}
 	})
@@ -195,14 +195,14 @@ func testPointerWorkers(t *testing.T, runner *anttProject) {
 		t.Run(name, func(t *testing.T) {
 			tr := testWorkers(t, runner, pointerFixture(t, callBody, callSpec), name, true)
 			if o := tr.try(property.Case{}); o.Kind != "ok" || o.Result != want {
-				t.Fatalf("Go and Lean must agree on calls in operands: %+v", o)
+				t.Fatalf("Go and the model must agree on calls in operands: %+v", o)
 			}
 		})
 	}
 	t.Run("two written parameters", func(t *testing.T) {
 		tr := testWorkers(t, runner, fixture(t, "pointers"), "Swap", true)
 		if o := tr.try(property.Case{"p": 5, "q": 7}); o.failed() || o.Kind != "ok" {
-			t.Fatalf("Go and Lean must agree on both objects: %+v", o)
+			t.Fatalf("Go and the model must agree on both objects: %+v", o)
 		}
 	})
 }

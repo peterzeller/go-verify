@@ -1,6 +1,6 @@
 # go-verify
 
-Prove total correctness of small Go functions with Lean 4. The Go front end translates a type-checked function and an external `.goverify` contract to inspectable Lean source. The Lean library derives proof goals for the modeled program. Lean can prove the theorem automatically. For harder goals, you can finish the proof in one Lean file per contract.
+Prove total correctness of small Go functions with the proof assistant [antt](https://github.com/anthropics/rattle/blob/main/antt/README.md). The Go front end translates a type-checked function and an external `.goverify` contract to antt source that you can read. A library in antt derives the proof goals for the translated program. The `prove` command searches for a proof. For harder goals, you finish the proof in one `.antt` file per contract.
 
 Every result uses one model, the typed heap `GV.Mem`. A function without a contract is checked for safe execution and termination against `requires true`, `ensures true` and no permissions. [The coverage list](docs/coverage.md) names the proofs and checks that are still open.
 
@@ -30,19 +30,21 @@ go build -o go-verify .
 ./go-verify test --differential --func MoveAll examples/values
 ```
 
-The last command compares Go and Lean on the same inputs. It requires Lean 4.24.0. The second test shows why a lower bound alone is a weak specification of the minimum. See [testing contracts](docs/testing.md) for a failing example, replay data and exit codes. Use `prove` or `check` for a verified result.
+The last command compares Go with the model on the same inputs and needs [antt](#quick-start). The second test shows why a lower bound alone is a weak specification of the minimum. See [testing contracts](docs/testing.md) for a failing example, replay data and exit codes. Use `prove` or `check` for a verified result.
 
 ## Architecture
 
-Go source and contracts become one typed program over the heap model `GV.Mem` in [Memory.lean](lean/Memory.lean). Every function has the same proof target, `GV.Mem.TotalCorrect program`. Its definition requires a finite, safe execution that satisfies the contract and touches only memory that it has permission for. Lean separately proves that the generated proof obligations imply that property.
+Go source and contracts become one typed program over the heap model in [antt/src/GV](antt/README.md#the-parts). Every function has the same proof target, `TotalCorrect program`. Its definition requires a finite, safe execution that satisfies the contract and touches only memory that it has permission for. The library proves once that the generated conditions imply that property.
 
-See [the architecture overview and guide to the Lean code](docs/implementation.md), [the contract language](docs/goverify.md), [supported types and updates](docs/values.md) and [missing Go and verification features](docs/missing-features.md).
+See [the architecture overview](docs/implementation.md), [the antt library and its style guide](antt/README.md), [the contract language](docs/goverify.md), [supported types and updates](docs/values.md) and [missing Go and verification features](docs/missing-features.md).
 
 ## Quick start
 
-Use Go 1.26 or later and Lean 4.24.0 on your PATH, including the `lake` executable shipped with Lean. With [elan](https://github.com/leanprover/elan), the repository's `lean-toolchain` selects the Lean version. The build embeds the Lean library and checker. No Mathlib installation is needed.
+Use Go 1.26 or later and a built checkout of antt, whose folder `ANTT_HOME` names. The build needs Rust and takes about 15 minutes. [CI](.github/workflows/ci.yml) states the commit of antt that the tests use.
 
 ```sh
+(cd /path/to/rattle/antt && cargo build --release -p antt)
+export ANTT_HOME=/path/to/rattle/antt
 go build -o go-verify .
 ./go-verify prove --func First examples/first
 ./go-verify prove --func Min examples/indexed
@@ -56,17 +58,17 @@ A successful run prints one `Summary:` line with the verification counts and tru
 
 | Command | What it does |
 | --- | --- |
-| `prove` | Refresh generated files and try the built-in Lean proof on the function and its dependencies. |
-| `generate` | Refresh the selected function’s generated files without invoking Lean. |
+| `prove` | Refresh generated files and search for a proof of the function, and of each dependency without a saved proof. |
+| `generate` | Refresh the selected function’s generated files and start a missing proof. It doesn’t run antt. |
 | `check` | Check the saved proof and its dependencies against the current translation. Stale artifacts need regeneration. |
 
-`prove` and `generate` create a missing `proofs/Name.lean` once. **Existing proofs are preserved.** `prove` always tries a fresh copy of the built-in proof, even if your saved file has unfinished edits. Use `check` to validate your edits or to run CI on committed proofs. The [Lean proof style guide](docs/lean-proof-style.md) shows how to write a structured argument when goals remain. See the [Lean proving skill](.agents/skills/lean-proving/SKILL.md) for a scratch workflow.
+`prove` and `generate` create a missing `proofs/Name.antt` once. **Existing proofs are preserved.** A proof that `generate` starts has the [routine steps](antt/README.md#routine-steps) and a named hole for each fact that is left. `prove` fills the holes that it can, and replaces such a file only until you edit it. Use `check` to validate your edits or to run CI on committed proofs: it never searches. The [style guide](antt/README.md#proof-style) shows how to write what remains.
 
 Successful generation prints the absolute path of each `proofs` folder. Add `--verbose` to see individual generated files, contract details and project coverage.
 
 Successful `prove` and `check` runs print only the summary, including when selecting one function with `--func`. Add `--verbose` for per-function results and contract details. Conditional results, unsupported targets and failures still print diagnostics by default.
 
-The verifier combines arithmetic, simplification and [checked lemmas for Go](docs/implementation.md#automatic-proofs). No Z3 installation is required. Search can leave open goals even when a contract is true. For faster feedback, try `prove --goal-budget 20000`. For a larger theorem budget, use `prove --deep`. For chains of conditional assignments, try [`prove --join-branches`](docs/projects.md#joining-branches). See [automatic search limits](docs/projects.md#automatic-search-limits). Both proof commands enforce the same theorem and axiom audit.
+The [search](docs/implementation.md#automatic-proofs) tries a fixed list of terms on each hole. It can leave goals open even when a contract is true, and it stops after three minutes per function. `--search-time 30s` changes the limit. A proof that it finds is checked like one that you write, and loses the facts that it doesn't need. `--quick` skips that last step.
 
 ### Check a whole project
 
@@ -104,7 +106,7 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 | [FirstPoint](examples/values/proofs/FirstPoint.antt) | An early loop return and a property quantified over structs |
 | [Cursor.Take](examples/methods/proofs/Cursor.Take.antt) | Call a value method, read a nested slice and update the caller’s position through a pointer receiver |
 | [Table.Current and Bookmark.Current](examples/methods/example.goverify) | Read a nested map and a nullable pointer under distinct method contracts |
-| [MoveTwice](examples/values/proofs/MoveTwice.lean) | Two calls to the same writable helper with the updated state passed between them |
+| [MoveTwice](examples/values/proofs/MoveTwice.antt) | Two calls to the same writable helper with the updated state passed between them |
 | [Head, Tail and Replace](examples/values/example.goverify) | Read a typed slice, reslice it and update a backing element while returning the previous value |
 | [Overlap, WriteThrough and AppendInPlace](examples/aliases/aliases.go) | [Borrow a region](examples/aliases/aliases.goverify), observe a write through an overlapping view and lend one spare slot to append |
 | [Swap, Order, Counter and Boxed](examples/pointers/example.go) | Exchange the values of two separate pointers, allocate objects, take the address of a local variable and call a pointer method on it |
@@ -189,7 +191,7 @@ func Move(p *Point, delta int32) {
 }
 ```
 
-The [contract](examples/values/example.goverify) requires a non-nil pointer and full permission. The [proof](examples/values/proofs/Move.lean) checks that the update uses the declared `int32` arithmetic and preserves the other field. In a postcondition, `old(p.X)` reads the entry value.
+The [contract](examples/values/example.goverify) requires a non-nil pointer and full permission. The [proof](examples/values/proofs/Move.antt) checks that the update uses the declared `int32` arithmetic and preserves the other field. In a postcondition, `old(p.X)` reads the entry value.
 
 ```text
 func Move(p *Point, delta int32) {
@@ -239,59 +241,39 @@ func First(xs []int) int {
 }
 ```
 
-1. In the package directory run `go-verify prove --func First .`. Inspect the translated program in `.goverify/First/Generated.lean` if needed.
-2. An `UNPROVED` result includes source locations, contract clauses and Lean’s diagnostic. For example, removing `borrows read(xs)` leaves a permission goal for the first element. If you suspect a bug, try `go-verify test --func First .` on a trusted package.
-3. For a valid contract with open goals, edit `proofs/First.lean`. Add proof steps after `go_mem_auto program`, then run `go-verify check --func First .`. The automation uses only directed steps and leaves the goals it cannot close. The [saved proof](examples/first/proofs/First.lean) discharges both obligations automatically. See [finishing an open goal](docs/implementation.md#finishing-an-open-goal) for a one-line manual step after automation.
+1. In the package directory run `go-verify prove --func First .`. The translated program is in `.goverify/antt/src/Generated` at the module root.
+2. An `UNPROVED` result includes source locations, contract clauses and each open goal. For example, removing `borrows read(xs)` leaves a permission goal for the first element. If you suspect a bug, try `go-verify test --func First .` on a trusted package.
+3. For a valid contract with open goals, edit `proofs/First.antt`. Replace each hole such as `?ensures` with a proof, then run `go-verify check --func First .`. `antt info FILE:LINE:COLUMN` shows what a hole asks for. The [saved proof](examples/first/proofs/First.antt) is a small example. See [finishing an open goal](docs/implementation.md#finishing-an-open-goal).
 
 Commit your proof and specification. Generated files are disposable.
 
 Write the contract of a loop as `loop { … }`, or `loop 2 { … }` if there are several. Numbering starts at one in source order. Each indexed loop needs an invariant and a `decreases` measure. For a range loop, `loop as done { … }` names the number of finished iterations, and termination is proved for you. With `before` and `after`, you can [`assert` facts](docs/goverify.md#facts-inside-a-body) around an `if`, a call or a loop, and before a `return`. See the [implemented language reference](docs/goverify.md) for all clauses, scope rules, operator precedence and examples.
 
-### Lean or antt
+## Open the proofs in an editor
 
-The saved proof decides which proof assistant checks a function: `proofs/Name.lean` belongs to Lean, `proofs/Name.antt` to [antt](antt/README.md). Without a saved proof, or with one of each, `generate` and `check` take `--backend lean` (the default) or `--backend antt`. A function can call one that the other proof assistant checks. `prove` always searches with Lean.
-
-antt covers fewer Go features and has no automatic proof. A new proof starts with its [routine steps](antt/README.md#routine-steps) and named holes for the rest. Its checks need `ANTT_HOME`, the `antt` folder of a built checkout. Without it, functions with an antt proof are reported as `UNPROVED`, not checked.
-
-## Open the proofs in a Lean editor
-
-Open the folder containing `go.mod` in an editor with Lean 4 support. In this repository, build `go-verify` and run the following command at the root.
+Build `go-verify` and run the following command at the folder with `go.mod`.
 
 ```sh
 ./go-verify generate ./...
 ```
 
-Open [a slice read](examples/first/proofs/First.lean) and [a proof with a call](examples/values/proofs/MoveTwice.lean) side by side. Both belong to **one Lake project**. They import `Generated.examples.first.First` and `Generated.examples.values.MoveTwice`. Use **Go to Definition** on `program` to see the translation for that proof. Edit the saved proof, then run `./go-verify check --func MoveTwice examples/values` to check the theorem, audit its dependencies and resolve helper assumptions.
-
-After a Go or contract edit, regenerate and refresh the file dependencies in your Lean editor. [Project setup and migration](docs/projects.md#lean-editor-setup) explains existing Lake projects and older proofs.
+It writes one antt project to `.goverify/antt`. Its folders `src/Proof` and `src/Lemmas` link to your files, so an editor that runs `antt lsp` shows goals and definitions for [a slice read](examples/first/proofs/First.antt) and [a proof with a call](examples/values/proofs/MoveTwice.antt) side by side. Edit the saved proof, then run `./go-verify check --func MoveTwice examples/values` to check the theorem, its axioms and the functions that it calls. [Project setup](docs/projects.md#editor-setup) has the details.
 
 ## What changes when you regenerate?
 
-Run the same `generate` and `check` commands after a Go or contract edit. For a proof-only edit, run just `check`. Each proof imports its own generated module and targets `TotalCorrect program`.
+Run the same `generate` and `check` commands after a Go or contract edit. For a proof-only edit, run just `check`. Each proof imports its own generated program and proves its conditions.
 
-| Path relative to the Go package | Owner | On regeneration |
+| Path | Owner | On regeneration |
 | --- | --- | --- |
-| `proofs/Min.lean` | You | Created once, never overwritten. Commit this file. |
-| `.goverify/Min/Generated.lean` | Generator | Rebuilt from the typed function and contract when the model changes |
-| `.goverify/Min/manifest.json` | Generator | Records the contract path, target and ordered helper assumptions separately from Lean |
+| `proofs/Min.antt` in the package | You | Created once, never overwritten after an edit. Commit this file. |
+| `.goverify/Min/manifest.json` in the package | Generator | Records the contract path, target and ordered helper assumptions |
+| `.goverify/antt` at the module root | Generator | One antt project with the library and each translated program |
 
-The Go module root holds one shared Lean library in `.goverify/lean/GoVerify.lean` and `.goverify/lean/Memory.lean`. Every example imports that library through the root Lake project. Generation also exposes each translated program under `.goverify/lean/Generated/` for the editor; it removes older per-function library copies.
-
-Generated programs retain Go parameter and local names. Fresh assignments and loop states add unique suffixes to distinguish shadowed variables. Heap expressions use `world`, with `initialWorld` and `finalWorld` for snapshots. Open proof goals keep the Go input names too, such as `xs.size` instead of an anonymous tuple projection.
-
-Formatting, comments and consistent local renames normally require **zero proof edits**. Update any renamed variables in the contract. The [regeneration tests](regeneration_test.go) also introduce a temporary before each minimum loop and change `i++` to `i = i + 1` where applicable. Lean checks the original proofs byte for byte. For the field update, [a regression test](values_test.go) introduces a temporary and changes the assignment to `p.X += step`. The original proof checks without edits. The minimum examples reason from the invariant and guard. A local that never changes during the loop stays outside its state tuple.
-
-A new branch, a stronger postcondition or a different loop invariant can change the goals. Recheck and address the affected cases. Tactics that depend on the exact order or shape of goals may need edits even for equivalent code. If you rename the function or move a package, move the proof to the new filename before generation and update its import to the one printed by the generator.
-
-### Upgrading an existing proof
-
-After switching from the original 32-bit model, regenerate each function before checking. Review bounds and overflow assumptions in contracts and proofs that mention machine integer widths. The checker rejects stale artifacts.
-
-After upgrading from the initial MVP or the earlier typed data prototype, rebuild the CLI and regenerate the function. Use the import printed by the generator and `open GV` with `theorem verified : TotalCorrect program`. The updated [proofs](examples/values/proofs) use one library and one set of tactics. Existing hand-written proofs that depend on the old namespaces, store layout or goal order may need a one-time edit. Regeneration always preserves the original proof.
+Generated programs keep the names of Go parameters and locals, and a renamed local needs the same change in a proof that mentions it. Formatting and comments need no proof edits. A new branch, a stronger postcondition or a different loop invariant changes the conditions. Recheck and address the affected cases. If you rename the function or move a package, move the proof to the new filename before generation.
 
 ## Incremental checks
 
-`check` and `prove` run Lake internally. New checkouts [reuse the compiled core library](docs/projects.md#sharing-the-core-library) automatically. An unchanged project can reuse its compiled programs, proofs and audits across commands. After edits, Lean can [replay successful tactics](docs/projects.md#replaying-proof-strategies) on the current goals. For repeated edits, try [native tactics](docs/projects.md#native-tactics) with `--native-tactics`. See the [performance roadmap](specs/performance.md) for measurements and next steps. Go still validates the current translations, contracts and helper dependencies. Use `--no-cache` for a [clean check](docs/projects.md#incremental-checks), especially when proof elaboration reads external files or environment variables.
+`check` and `prove` use a private copy of the project with its own cache, and antt checks only the declarations that a change affects. Go still validates the current translations, contracts and helper dependencies on each run. The first check compiles the library, which takes a few seconds. `--no-cache` [checks everything afresh](docs/projects.md#incremental-checks).
 
 When using `prove`, the tool attempts to prove the helper automatically after proving the caller under its contract. A failed helper proof is reported as an outstanding assumption only if the caller explicitly allows it.
 
@@ -324,23 +306,19 @@ This is an experimental sequential verifier. A result concerns the selected func
 - Basic types, structs, [pointers](docs/values.md#pointers), slices and maps share the same semantics for branches, indexed loops, slice ranges, helper calls and higher-order contracts. Map iteration, mutual recursion, global state and concurrency are outside the current model.
 - The package loader uses `go/packages` to resolve modules and type-check active non-test Go files for one 64-bit build with cgo disabled. Use portable packages. Selected functions with build constraints and platform-specific filenames are unsupported. [Constants](docs/values.md#constants) can be named, local or imported, unless their value may differ between platforms. Imported calls require explicit contracts.
 - `int`, `uint` and `uintptr` are 64-bit words regardless of host. `integer(x) + 1` is exact. `integer(x + 1)` converts after machine addition. Explicit sizes such as `int32` remain unchanged.
-- [Lean semantics](lean/Memory.lean) use an inductive trace of control steps and pure expression evaluation with separate access and definedness checks. Reads require a positive fractional share. Writes require full permission. Floating-point and complex proofs rely on Lean's opaque float operations and the [rounding assumptions](docs/values.md#basic-types).
-- The translator, the match between the model and Go, helper linking, and the toolchain are trusted. [The audit](lean/Audit.lean) checks the required theorem and allows only `propext`, `Classical.choice`, and `Quot.sound` as transitive axioms. Lean proof files can execute code during elaboration. Only check trusted projects.
+- [The model](antt/README.md#the-parts) is an inductive trace of control steps with pure expression evaluation. Reads require a positive fractional share. Writes require full permission. Proofs treat floating-point operations as [unknown functions](docs/values.md#basic-types).
+- The translator, the match between the model and Go, helper linking, antt with its native numbers, and its cache are trusted. The check of a proof allows one axiom, excluded middle, and names each proof that uses it.
 
 ## Test
 
-GitHub Actions runs `go vet` and the full test suite on pull requests and pushes to `main`. The [workflow](.github/workflows/ci.yml) reads the Go and Lean versions from `go.mod` and `lean-toolchain`. When upgrading Lean, update the Linux archive checksum in the workflow too.
+GitHub Actions runs `go vet` and the full test suite on pull requests and pushes to `main`. The [workflow](.github/workflows/ci.yml) reads the Go version from `go.mod` and names the commit of antt. It builds antt once and then restores it from a cache.
 
-Seven jobs run concurrently. Five select groups of expensive top-level tests, one tracks [production coverage](docs/coverage.md#production-coverage), and the last runs `go vet` and every remaining test. The **Go and Lean tests** check requires all seven to pass. To rebalance the groups, use the elapsed times in the verbose test logs and keep the selectors disjoint. The same tests run locally with the commands below.
-
-CI uses [Lake for proof fixtures](docs/implementation.md#incremental-proof-builds-in-ci). GitHub Actions saves the compiled modules and Lake's build traces. Lake checks for changes to each module and its imports on the next run. The local tests below use clean builds and exercise incremental checking in a separate temporary cache.
-
-Each job summary ranks completed tests and subtests by duration and shows their pass, fail or skip status. Shared batch builds count toward the parent test. Expand the subtest table to see individual cases. The summary also shows the root package's test time and how much of it was spent waiting for Lean. This includes Lake build requests, failed proof attempts, model startup and model requests. The separate library build and cache transfer steps appear in the Actions log. Idle time between requests is excluded. To get the same Markdown report locally, run `GOVERIFY_TIMINGS=timings.md go test -count=1 -timeout 30m .`. The report replaces the specified file.
+One job checks the verifier's [own code](docs/coverage.md#production-coverage), and the others split the remaining tests. To rebalance the groups, use the durations in the job summaries and keep the selectors disjoint. The same tests run locally with the commands below.
 
 ```sh
 go vet ./...
 go test -short ./...
-go test -count=1 -timeout 30m ./...
+ANTT_HOME=/path/to/rattle/antt go test -count=1 -timeout 30m ./...
 ```
 
-The short suite runs the frontend and unit tests. The full suite needs a [64-bit Go host](docs/testing.md#quick-start) and Lean. It compares Go and Lean on generated cases for the examples and checks proofs, permission lemmas, broken programs and disallowed proof dependencies. See [how the translator works](docs/implementation.md) and [the design documents](specs/README.md) for later milestones.
+The short suite runs the frontend and unit tests. Without `ANTT_HOME`, the full suite skips every test that checks a proof. It also needs a [64-bit Go host](docs/testing.md#quick-start). It compares Go with the model on generated cases for the examples and checks proofs, broken programs and false claims. See [how the translator works](docs/implementation.md) and [the design documents](specs/README.md) for later milestones.

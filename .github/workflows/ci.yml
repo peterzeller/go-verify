@@ -8,13 +8,62 @@ on:
 permissions:
   contents: read
 
+env:
+  ANTT_COMMIT: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+
 jobs:
+  # The build takes 15 to 20 minutes, so all jobs share one result.
+  antt:
+    name: Build antt
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      key: ${{ steps.antt.outputs.cache-primary-key }}
+    steps:
+      - name: Look for a finished build
+        id: antt
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/antt
+          key: antt-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.ANTT_COMMIT }}
+          lookup-only: true
+
+      # RATTLE_TOKEN is only needed if this repository's own token can't read
+      # anthropics/rattle.
+      - name: Check out antt
+        if: steps.antt.outputs.cache-hit != 'true'
+        uses: actions/checkout@v6
+        with:
+          repository: anthropics/rattle
+          ref: ${{ env.ANTT_COMMIT }}
+          path: .rattle
+          token: ${{ secrets.RATTLE_TOKEN || github.token }}
+          persist-credentials: false
+
+      # Keep only what a check reads.
+      - name: Build antt
+        if: steps.antt.outputs.cache-hit != 'true'
+        working-directory: .rattle/antt
+        run: |
+          cargo build --release -p antt
+          mkdir -p ~/antt/target/release
+          cp target/release/antt ~/antt/target/release/
+          cp -rL lib ~/antt/ # it has links to other folders
+
+      - name: Save antt
+        if: steps.antt.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/antt
+          key: ${{ steps.antt.outputs.cache-primary-key }}
+
   suites:
     name: Tests (${{ matrix.suite }})
+    needs: antt
     strategy:
       fail-fast: false
       matrix:
-        suite: [buffers, execution, control, pointers, codecs, self, remaining]
+        suite: [GROUPS]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -27,24 +76,12 @@ jobs:
           go-version-file: go.mod
           cache: false
 
-      - uses: ./.github/actions/install-lean
-
-      # Keep .olean files and the traces Lake needs to validate their imports.
-      # Restore earlier builds in this suite even when a source file changes.
-      - name: Cache Lake builds
-        uses: actions/cache@v5
+      - name: Restore antt
+        uses: actions/cache/restore@v5
         with:
-          path: |
-            .lake/core/build
-            .lake/checks/*/.lake/build
-          key: lake-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ matrix.suite }}-${{ github.sha }}
-          restore-keys: |
-            lake-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ matrix.suite }}-
-
-      # The self-verification test always builds its own copy.
-      - name: Build Lean library
-        if: matrix.suite != 'self'
-        run: lake -d testdata/lake/core --rehash build
+          path: ~/antt
+          key: ${{ needs.antt.outputs.key }}
+          fail-on-cache-miss: true
 
       - name: Check Go code
         if: matrix.suite == 'remaining'
@@ -59,102 +96,18 @@ jobs:
       - name: Run test group
         env:
           SUITE: ${{ matrix.suite }}
-          GOVERIFY_TEST_LAKE: '1'
-          # Pull requests reuse unchanged UUID proofs. Pushes to main also
-          # check them from scratch, independently of any restored build.
-          GOVERIFY_UUID_CLEAN: ${{ github.event_name == 'push' && '1' || '0' }}
+          ANTT_CACHE_DIR: ${{ runner.temp }}/antt-cache
         run: |
-          lean --version
+          export ANTT_HOME="$HOME/antt"
           # Keep each top-level test and all its subtests together. The
           # complement includes new tests and packages automatically.
-          buffers='Test(AllocationProofs|ProofSurvivesGoEdits)'
-          execution='Test(NativeExamples|ValueExamples|TypeExamples|EverydayExamples|DiffFaults|NativeTactics)'
-          control='Test(ParserAdvanceProofs|FlowProofs|EndToEnd|ExternalProofs|LakeProject)'
-          pointers='Test(PointerProofs|PointerCalls|ReturnedPermissions|MemoryPrograms|ContentsLaws|ContentsProofs|FalseClaims|TypeClaims|NamedConditions)'
-          codecs='Test(HexProof|UUIDProof|LinkedReuse)'
-          case "$SUITE" in
-            buffers)   filter=(-run "^$buffers$") ;;
-            execution) filter=(-run "^$execution$") ;;
-            control)   filter=(-run "^$control$") ;;
-            pointers)  filter=(-run "^$pointers$") ;;
-            codecs)    filter=(-run "^$codecs$") ;;
-            self)      filter=(-run "^TestSelfVerification$") ;;
-            remaining) filter=(-skip "^($buffers|$execution|$control|$pointers|$codecs|TestSelfVerification)$") ;;
-            *) exit 1 ;;
-          esac
+SELECTORS
           set -o pipefail
           GOVERIFY_TIMINGS="$GITHUB_STEP_SUMMARY" go test -count=1 -timeout 30m -json "${filter[@]}" ./... | python3 .github/test-times.py | tee "$RUNNER_TEMP/tests.log"
           if [[ "$SUITE" == self ]]; then
             echo '### Production safety coverage' >> "$GITHUB_STEP_SUMMARY"
             sed -n 's/^.*self_verification_test.go:[0-9]*: check Summary: /    /p' "$RUNNER_TEMP/tests.log" >> "$GITHUB_STEP_SUMMARY"
           fi
-
-  # Functions with a .antt proof. The other suites skip or list them.
-  antt:
-    name: Tests (antt)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      ANTT_COMMIT: 3237c1496bb7566637d2bacf51c67d8c984d4e56
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-          cache: false
-
-      # The build takes 15 to 20 minutes. Keep only what a check reads.
-      - name: Restore antt
-        id: antt
-        uses: actions/cache/restore@v5
-        with:
-          path: ~/antt
-          key: antt-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.ANTT_COMMIT }}
-
-      # RATTLE_TOKEN is only needed if this repository's own token can't read
-      # anthropics/rattle.
-      - name: Check out antt
-        if: steps.antt.outputs.cache-hit != 'true'
-        uses: actions/checkout@v6
-        with:
-          repository: anthropics/rattle
-          ref: ${{ env.ANTT_COMMIT }}
-          path: .rattle
-          token: ${{ secrets.RATTLE_TOKEN || github.token }}
-          persist-credentials: false
-
-      - name: Build antt
-        if: steps.antt.outputs.cache-hit != 'true'
-        working-directory: .rattle/antt
-        run: |
-          cargo build --release -p antt
-          mkdir -p ~/antt/target/release
-          cp target/release/antt ~/antt/target/release/
-          cp -rL lib ~/antt/ # it has links to other folders
-          rm -rf "$GITHUB_WORKSPACE/.rattle"
-
-      # Save before the tests, so that a failing proof doesn't cost a build.
-      - name: Save antt
-        if: steps.antt.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: ~/antt
-          key: ${{ steps.antt.outputs.cache-primary-key }}
-
-      - name: Test antt before installing Lean
-        env:
-          ANTT_CACHE_DIR: ${{ runner.temp }}/antt-cache
-        run: ANTT_HOME="$HOME/antt" go test -count=1 -timeout 20m -v -run '^TestAntt' -skip '^TestAntt(With|Below)Lean$' .
-
-      # Only the two cross-backend tests need both proof assistants.
-      - uses: ./.github/actions/install-lean
-      - name: Test calls between antt and Lean
-        env:
-          ANTT_CACHE_DIR: ${{ runner.temp }}/antt-cache
-        run: ANTT_HOME="$HOME/antt" go test -count=1 -timeout 20m -v -run '^TestAntt(With|Below)Lean$' .
 
   # Go's export data format can outgrow the pinned golang.org/x/tools. Then
   # no package loads. The other jobs use the oldest supported Go version.
@@ -173,19 +126,17 @@ jobs:
           check-latest: true
           cache: false
 
-      - name: Test without Lean
+      - name: Run the short tests
         run: go test -short -count=1 ./...
 
-  # Preserve the original check name for branch protection.
   test:
-    name: Go and Lean tests
-    needs: [suites, antt, newest-go]
+    name: All tests
+    needs: [suites, newest-go]
     if: always()
     runs-on: ubuntu-24.04
     steps:
       - name: Require every test group
         env:
           SUITES: ${{ needs.suites.result }}
-          ANTT: ${{ needs.antt.result }}
           NEWEST: ${{ needs.newest-go.result }}
-        run: test "$SUITES" = success && test "$ANTT" = success && test "$NEWEST" = success
+        run: test "$SUITES" = success && test "$NEWEST" = success

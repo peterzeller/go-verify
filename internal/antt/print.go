@@ -1,8 +1,6 @@
 // Package antt serializes a typed verifier program as source for the antt
-// proof assistant. It is a prototype of a second backend next to package
-// lean: both print the same internal/ir tree. It covers a part of the
-// language and rejects everything else, so a printed program never drops a
-// part of the Go function.
+// proof assistant. What it can't print it rejects, so a printed program never
+// drops a part of the Go function.
 package antt
 
 import (
@@ -14,7 +12,7 @@ import (
 	"github.com/peterzeller/go-verify/internal/guard"
 )
 
-// term is a layout tree, as in package lean. A binder prints `λ x. body`.
+// term is a layout tree. A binder prints `λ x. body`.
 type term struct {
 	head  string
 	args  []term
@@ -67,5 +65,5 @@ func flat(t term) string {
 }
 
 func unsupported(format string, args ...any) {
-	guard.Reject("not yet supported by the antt backend: %s", fmt.Sprintf(format, args...))
+	guard.Reject("not yet supported: %s", fmt.Sprintf(format, args...))
 }

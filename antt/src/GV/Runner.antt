@@ -3,12 +3,11 @@
 -- `goverify.GV.Execute` has the runs. No proof uses this file.
 from Prim.Native.Nat use max, suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
 use goverify.GV.Access as A
-from goverify.GV.Access use Access
 use goverify.GV.Cmd as C
 from goverify.GV.Cmd use Program
 use goverify.GV.Execute as X
-from goverify.GV.Execute use Callee, Checks, Free, Issue, Ran, Steps, Tests, Try, failed, got
-from goverify.GV.Expr use Fact, if_
+from goverify.GV.Execute use Callee, Free, Issue, Ran, Steps, Try, failed, got
+from goverify.GV.Expr use if_
 use goverify.GV.World as W
 from goverify.GV.World use Arr, Bits, Dict, Eq, Mem, Pair, Ref, Slice, Val, World, bits
 use native.Bool as N
@@ -18,7 +17,7 @@ use native.Int as Z
 from native.Int use ℤ
 use native.Rat as Q
 from native.Rat use ℚ, ℚ_discrete, 𝟘, 𝟙
-from std.Bool use Bool, cond, false, true, true≢false, ◌&&◌
+from std.Bool use Bool, false, true, true≢false, ◌&&◌
 from std.List use List, List-discrete, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some

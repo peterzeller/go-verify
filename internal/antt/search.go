@@ -34,6 +34,7 @@ var closers = []closer{
 	{"λ x. grind only (maps, collections, or_comm, FACTS)", "ensures assert"},
 	{"grind only (auto, maps, FACTS)", "ensures assert requires"},
 	{"grind only (auto, parts, FACTS)", ""},
+	{"grind only (auto, products, FACTS)", ""},
 	{"grind only (routine, parts, FACTS, SIZES)", ""},
 	{"unfold constants in refl", ""},
 	{"unfold at_index in grind only (routine, parts, FACTS)", "ensures assert requires"},

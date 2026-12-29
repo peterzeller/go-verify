@@ -33,7 +33,7 @@ func TestExplicitPermissions(t *testing.T) {
 	}
 }
 
-// Go only translates aliases and moves. Lean decides from the permissions
+// Go only translates aliases and moves. The proofs decide from the permissions
 // that these functions are safe.
 func TestBufferMoves(t *testing.T) {
 	names := []string{}
@@ -121,7 +121,7 @@ func testOwnershipWorkers(t *testing.T, runner *anttProject) {
 		tr := testWorkers(t, runner, dir, "ReadThenWrite", true)
 		o := tr.try(property.Case{"x": 3, "y": 8})
 		if o.Kind != "failed" || o.Result != "(3, 3)" {
-			t.Fatalf("expected the same failing postcondition in Go and Lean: %+v", o)
+			t.Fatalf("expected the same failing postcondition in Go and the model: %+v", o)
 		}
 	})
 }

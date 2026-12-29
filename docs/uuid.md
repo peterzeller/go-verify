@@ -20,13 +20,13 @@ digits of every byte. Four explicit tests cover the hyphens.
 | [UUID.MarshalText](../testdata/uuid/marshal.goverify) | Returns the formatted bytes with length and capacity 36 for a 16-byte input. Other lengths return a nil slice. The error is always nil. |
 | [UUID.String](../testdata/uuid/uuid.goverify) | Returns the formatted string for a 16-byte input and the empty string for every other length. |
 
-Both methods only borrow the receiver for reading. They write to a local array, for which they hold the full permission. Their proofs are automatic.
+Both methods only borrow the receiver for reading. They write to a local array, for which they hold the full permission. Their proofs come from the [search](../antt/README.md#the-search).
 
-`encodeHex` composes five calls of `hex.Encode` with four single-byte writes. Each call borrows its own part of the destination, so the digits written earlier survive the later calls. The [saved proof](../testdata/uuid/encodeHex.lean) treats the five parts of the input separately. The checker also proves the linked [Encode contract](../testdata/hex/hex.goverify) against the imported implementation and audits all proofs. There is no assumed external contract or error sentinel on this path. The Go translation, helper linking and the heap model are trusted. See [the trust boundary](../README.md#scope-and-trust).
+`encodeHex` composes five calls of `hex.Encode` with four single-byte writes. Each call borrows its own part of the destination, so the digits written earlier survive the later calls. The [saved proof](../testdata/uuid/proofs/encodeHex.antt) treats the five parts of the input separately. The checker also proves the linked [Encode contract](../testdata/hex/hex.goverify) against the imported implementation and audits all proofs. There is no assumed external contract or error sentinel on this path. The Go translation, helper linking and the heap model are trusted. See [the trust boundary](../README.md#scope-and-trust).
 
 ## Reproduce the check
 
-From the repository root with [Go 1.26](encoding-hex.md) and Lean 4.24.0 on PATH, run
+From the repository root with [Go 1.26](encoding-hex.md) and [`ANTT_HOME`](../README.md#quick-start) set, run
 
 ```sh
 go test -count=1 -timeout 15m -v -run '^TestUUID' .
@@ -39,7 +39,7 @@ package. The native tests execute the
 pinned Go code. Only run them on trusted packages.
 
 To keep the verification files for editing, use a fresh workspace. The
-short test creates it and generates the models without running Lean.
+short test creates it and generates the models without running antt.
 It refuses to overwrite an existing workspace.
 
 ```sh
@@ -59,6 +59,6 @@ modify the contracts or saved proofs in the workspace, then run
 ./go-verify check --workspace "$work" --link encoding/hex --func UUID.String "$pkg"
 ```
 
-Use `check --no-cache` to rebuild without cached Lean artifacts.
+Use `check --no-cache` to check everything without a cache.
 [Verification workspaces](projects.md#verification-workspaces) explains
 how to set this up for other packages.

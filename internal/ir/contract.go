@@ -178,7 +178,7 @@ type Definition struct {
 }
 
 // A DefinitionFile holds the definitions of one contract file. They become
-// one Lean module, which proofs about different functions share.
+// one antt module, which proofs about different functions share.
 type DefinitionFile struct {
 	Module string
 	Defs   []*Definition
@@ -477,7 +477,7 @@ func DependsOnMemory(v Value) bool {
 	return Contains(v, readsMemory)
 }
 
-// Executable reports whether the concrete Lean model can evaluate a
+// Executable reports whether the comparison with Go can evaluate a
 // contract expression. Sets, multisets and dicts have no executable form,
 // and it expands definitions, which is impossible for a recursive one or one
 // that owns memory.

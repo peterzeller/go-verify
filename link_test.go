@@ -16,7 +16,7 @@ func linkedProofs(t *testing.T) {
 	dep := filepath.Join(work, "links", pkg)
 	args := func(cmd string) []string { return []string{cmd, "--workspace", work, "--link", pkg, dir} }
 	projectOutput(t, verified, args("generate")...)
-	for _, file := range []string{"proofs", ".goverify", "lib/proofs", "lib/.goverify", "lean-toolchain", "lakefile.toml"} {
+	for _, file := range []string{"proofs", ".goverify", "lib/proofs", "lib/.goverify"} {
 		if _, err := os.Stat(filepath.Join(dir, file)); !os.IsNotExist(err) {
 			t.Fatalf("workspace generation touched upstream %s", file)
 		}

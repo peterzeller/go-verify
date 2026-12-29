@@ -8,8 +8,8 @@ from goverify.GV.Facts use
 from goverify.GV.World use
     Arr, Bits, Loc, Mem, Ref, Shares, Slice, Str, Val, Word, World, add, alloc, at, at_index, bits,
     bits_val, capacity, count, elem, eqb, fill, hold, item, joined, larger, len, listed, lit, mul,
-    new_slice, nth, of_int, prefix, replace, same, seen, sub, tabulate, take, text_len, to_int, word,
-    word_limit, write
+    new_slice, nth, of_int, prefix, replace, same, seen, sub, tabulate, take, text_len, to_int,
+    word, word_limit, write
 use native.Bool as N
 use native.Decide as D
 use native.Int as Z
@@ -220,7 +220,8 @@ len_some s h = not_zero s.size λ e. ne_of_eqb h (len_lit {s = s} e)
     not_zero zero f = absurd (f refl)
     not_zero (suc n) f = omega
 
-pub ruleset words = (numbers, add_is, sub_is, lit_is, len_is, capacity_is, larger_is, sizes, nil_empty)
+pub ruleset words =
+    (numbers, add_is, sub_is, lit_is, len_is, capacity_is, larger_is, sizes, nil_empty)
 
 -- ── The heap
 

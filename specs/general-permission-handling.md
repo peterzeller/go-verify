@@ -63,7 +63,7 @@ but not exact.
 
 Keep `GV.Mem`, its execution semantics and `TotalCorrect` as the foundation.
 Derive stronger rules from the existing `vc` rules and soundness theorem in
-[Memory.lean](../lean/Memory.lean), then apply them before expanding operations into
+[Memory.lean](https://github.com/peterzeller/go-verify/blob/52448e7/lean/Memory.lean), then apply them before expanding operations into
 low-level cases. All applications must produce kernel-checked proof terms.
 
 1. **Frame stable borrows.** Use `Scope.has` with additional owned resources.
@@ -142,7 +142,7 @@ The prototype did not run the Go suite, the theorem audit or the mutation tests.
   world. Recording that origin with each owned region would make separation from the
   borrows follow from one lemma.
 - **Merge the paths before the loop invariant.** If the append summary comes too late,
-  a [branch join](../docs/projects.md#joining-branches) that accepts stores and allocations
+  a [branch join](https://github.com/peterzeller/go-verify/blob/52448e7/docs/projects.md#joining-branches) that accepts stores and allocations
   has a similar effect. The summary is more direct, so try it first.
 - **Report permissions by cause.** When a transfer fails, name the clause, the region and
   the operation that lost the share. Users see failed conditions, so this may help more
@@ -187,7 +187,7 @@ today. When a rule does not apply, fall back to the current conditions.
 Removing a condition breaks a saved proof that names it with `case`. No saved
 proof in this repository names one of these, but users may have such proofs. Keep the new
 rules behind an option first, as with `goverify.joinBranches`, and update the names in the
-[proving skill](../.agents/skills/lean-proving/SKILL.md) when the default changes.
+[proving skill](https://github.com/peterzeller/go-verify/blob/52448e7/.agents/skills/lean-proving/SKILL.md) when the default changes.
 All of this edits `lean/Memory.lean`, so coordinate it with other work on the automation.
 
 Require fewer structural Collect goals and a proof using abstract append facts.

@@ -7,7 +7,7 @@ func roundTrip(dst, tmp, src []byte) (int, error) {
 }
 
 // decodeOK reports success as a boolean, which the comparison of Go with
-// Lean can exchange.
+// the model can exchange.
 func decodeOK(dst, src []byte) (int, bool) {
 	n, err := Decode(dst, src)
 	return n, err == nil

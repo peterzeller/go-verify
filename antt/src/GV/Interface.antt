@@ -4,7 +4,7 @@ from goverify.GV.Expr use Expr, and_true, guard
 from goverify.GV.World use Eq, Mem, Val, box, fault, none
 use native.Bool as N
 from std.Bool use Bool, cond, false, true, ◌&&◌
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use refl, ◌≡◌
 
 -- Equal tests on numbers
 eq_of : (m n : ℕ) → N.eqb m n ≡ true → m ≡ n

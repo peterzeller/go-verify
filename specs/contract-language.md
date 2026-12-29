@@ -444,7 +444,7 @@ The translator still matches each use of a name to its variable, and it still tu
 
 ### What has been checked
 
-The core is part of [Memory.lean](../lean/Memory.lean). Lean accepts it with only the three permitted axioms, and [MemoryTests.lean](../lean/MemoryTests.lean) checks this on every run.
+The core is part of [Memory.lean](https://github.com/peterzeller/go-verify/blob/52448e7/lean/Memory.lean). Lean accepts it with only the three permitted axioms, and [MemoryTests.lean](https://github.com/peterzeller/go-verify/blob/52448e7/lean/MemoryTests.lean) checks this on every run.
 
 | Theorem | Shows |
 | --- | --- |
@@ -453,7 +453,7 @@ The core is part of [Memory.lean](../lean/Memory.lean). Lean accepts it with onl
 | `call_frame`, `call_gains` | What a caller knows after a call follows from the shares that it lent and got back. |
 | the examples | `Swap`, `idOrNew` and a caller, an `if` followed by a loop, and a program that writes after giving its permission away, which Lean proves isn't correct. |
 
-Recursive structures came in stage 5. An [earlier prototype](https://github.com/peterzeller/go-verify/blob/6e934b2/specs/contract-language.lean) shows on a simpler core that a recursive list survives writes elsewhere (`list_frame`) and can be extended (`list_push`). `GV.Mem.Owned` in [the library](../lean/Memory.lean) now has both, and `GV.Mem.recursive` shows that recursion with `decreases list(n)` ends.
+Recursive structures came in stage 5. An [earlier prototype](https://github.com/peterzeller/go-verify/blob/6e934b2/specs/contract-language.lean) shows on a simpler core that a recursive list survives writes elsewhere (`list_frame`) and can be extended (`list_push`). `GV.Mem.Owned` in [the library](https://github.com/peterzeller/go-verify/blob/52448e7/lean/Memory.lean) now has both, and `GV.Mem.recursive` shows that recursion with `decreases list(n)` ends.
 
 ## Proofs
 

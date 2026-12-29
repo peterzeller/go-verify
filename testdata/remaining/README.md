@@ -2,8 +2,8 @@
 
 These projects reproduce the ten longest top-level tests in the
 [remaining job for be32b1d](https://github.com/peterzeller/go-verify/actions/runs/52251199493/job/161582644086).
-The times include setup and, for some tests, compiling Lean from scratch.
-They record how the tests were selected.
+The times are those of the former Lean versions. They record how the tests
+were selected.
 
 | Original CI test | Seconds | Inputs and antt check |
 |---|---:|---|
@@ -16,7 +16,7 @@ They record how the tests were selected.
 | TestOwnedUnfinished | 55.72 | [Linked list](owned), preserve a hole, restore a proof of ownership and contents of the tail, reject returning the head |
 | TestAssertUnfinished | 55.62 | [Assertions](../../examples/asserts) and [unfinished proofs](asserts), preserve a named hole through a specification edit |
 | TestSharedDefinitions | 52.80 | [Two definitions of lower](shared), agree across packages until the caller changes one |
-| TestHexDifferential | 46.72 | [Eight inputs](../hex/differential.json) and [the antt computation](../hex/Differential.antt), compare counts, success and all destination bytes with the native Go worker |
+| TestHexDifferential | 46.72 | [Eight inputs](../hex/differential.json), compare counts, success and all destination bytes with the native Go worker |
 
 Run the group from the repository root with a built antt checkout.
 
@@ -35,13 +35,9 @@ go run . check --workspace testdata/remaining/shared/work \
   --link example.org/shared/b testdata/remaining/shared/src
 ```
 
-These ten cases run in the antt job and need no Lean or Lake installation.
 `RepositoryEditorProject` checks both generated audits and rejects a stale
 proof after an edit. `ProofSummaryOutput` exercises the `check` command.
 
-The hex case compares the Go worker with the translated `lower` and `digit`
-contract definitions and a list model of the two loops. The worker uses
-the pinned standard library source and the actual `decodeOK` wrapper.
-Changing the alphabet to uppercase must fail the comparison. This checks
-the reference model on the eight inputs. It does not execute the translated
-Go bodies in antt.
+The hex case runs the translated `Encode` and `decodeOK` with everything that
+they call, and compares each result and destination byte with the installed
+`encoding/hex` on the eight inputs.
