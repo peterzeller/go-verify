@@ -50,12 +50,16 @@ func header(text string) string {
 	return out
 }
 
-// Words of antt that a Go identifier can spell.
+// Words of antt that a Go identifier can spell. The first ones are its
+// keywords, as listed in tools/words/words.json of antt.
 var reserved = map[string]bool{
-	"abbrev": true, "as": true, "at": true, "axiom": true, "data": true, "do": true, "elim": true, "from": true,
-	"in": true, "infix": true, "infixl": true, "infixr": true, "instance": true, "instances": true, "let": true,
-	"mod": true, "mutual": true, "open": true, "pub": true, "record": true, "ruleset": true, "unfold": true,
+	"Type": true, "abbrev": true, "as": true, "axiom": true, "coe": true, "com": true, "data": true,
+	"deriving": true, "do": true, "elim": true, "fcoe": true, "hcom": true, "in": true, "infix": true,
+	"infixl": true, "infixr": true, "let": true, "mod": true, "module": true, "mutual": true, "open": true,
+	"package": true, "pub": true, "record": true, "ruleset": true, "tcoe": true, "unfold": true,
 	"unfoldable": true, "unfolding": true, "use": true, "where": true,
+
+	"at": true, "from": true, "instance": true, "instances": true,
 }
 
 // Reserved reports whether a name is a word of antt.

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -56,8 +57,18 @@ func TestSelfVerification(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, decl := range tree.Decls {
-				if _, ok := decl.(*ast.FuncDecl); ok {
-					declarations++
+				f, ok := decl.(*ast.FuncDecl)
+				if !ok {
+					continue
+				}
+				declarations++
+				if f.Name.Name == "init" || f.Name.Name == "_" {
+					continue
+				}
+				for node := range ast.Preorder(f) {
+					if _, ok := node.(*ast.FuncLit); ok {
+						declarations++
+					}
 				}
 			}
 		}
@@ -78,8 +89,8 @@ func TestSelfVerification(t *testing.T) {
 	required := []string{
 		".(destination).blank", ".isLiteral", ".(*anttModel).Close", ".specKey", ".(*parser).cur",
 		".(*parser).pop", ".(*parser).eat", ".(*parser).want", ".appendToken", ".(observation).failed",
-		".isReturn", ".record", ".project", ".zero", "/internal/ir.GoSizes", "/internal/ir.IsTuple",
-		"/internal/property.index", "/internal/property/worker.gvBool", ".newLibrary", "/internal/antt.(term).isEmpty", "/internal/guard.(Problem).Error",
+		".isReturn", ".inside", ".topLevel", ".record", ".project", ".zero", "/internal/ir.GoSizes", "/internal/ir.IsTuple",
+		"/internal/property.index", "/internal/property/worker.gvBool", "/internal/property/worker.gvIntegers", ".newLibrary", "/internal/antt.(term).isEmpty", "/internal/guard.(Problem).Error",
 	}
 	for _, node := range strings.Fields(`
 		Skip Reject Block Assign If Check Return Break Continue Loop
@@ -94,6 +105,7 @@ func TestSelfVerification(t *testing.T) {
 		Unbox UnboxOr Var Counter Deref ApplyBuiltin`) {
 		required = append(required, "/internal/ir.("+node+").valueNode")
 	}
+	declared := regexp.MustCompile(`^(/[^.]*)?\.(\([^)]*\)\.)?[^.]+$`)
 	for _, command := range []string{"generate", "check"} {
 		if command == "check" {
 			needsAntt(t)
@@ -128,6 +140,17 @@ func TestSelfVerification(t *testing.T) {
 			if !seen[key] {
 				t.Errorf("lost %s %s", status, key)
 			}
+		}
+		// The number of a literal shifts with an edit before it, so count them.
+		literals := 0
+		for key := range seen {
+			if !declared.MatchString(key) {
+				literals++
+				delete(seen, key)
+			}
+		}
+		if literals < 13 {
+			t.Errorf("%s: only %d function literals", status, literals)
 		}
 		if command == "check" && len(seen) > len(required) {
 			t.Errorf("promote new production proofs to the baseline: %v", seen)

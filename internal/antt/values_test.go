@@ -18,11 +18,11 @@ func TestFieldSlots(t *testing.T) {
 		return types.NewVar(0, nil, arg, types.NewPointer(types.NewStruct(fields, nil)))
 	}
 	// The two structs have the same heap layout but different field names.
-	params := types.NewTuple(pointer("p", "X", "where"), pointer("q", "A", "B"))
+	params := types.NewTuple(pointer("p", "Type", "where"), pointer("q", "A", "B"))
 	var b strings.Builder
 	fieldSlots(&b, &ir.Contract{Signature: types.NewSignatureType(nil, nil, nil, params, nil, false)})
 	for _, want := range []string{
-		"fields_p = record { X = 0; where' = 2 }",
+		"fields_p = record { Type' = 0; where' = 2 }",
 		"fields_q = record { A = 0; B = 2 }",
 	} {
 		if !strings.Contains(b.String(), want) {

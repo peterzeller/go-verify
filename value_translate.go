@@ -280,13 +280,13 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 		if _, array := v.info.TypeOf(x.X).Underlying().(*types.Array); array {
 			view, ok := v.view(x.X)
 			if !ok {
-				v.reject(x, "array slicing requires a local array whose address isn't taken")
+				v.reject(x, "array slicing requires a local array whose address isn't taken and that no function literal uses")
 			}
 			r.X = view
 		} else {
 			r.X = sub(x.X)
 			if isArray(pointed(r.X).Type) {
-				v.reject(x, "array slicing requires a local array whose address isn't taken")
+				v.reject(x, "array slicing requires a local array whose address isn't taken and that no function literal uses")
 			}
 		}
 		if x.Low != nil {
@@ -300,6 +300,11 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 	case *ast.SelectorExpr:
 		path := v.fieldPath(x)
 		node = fields(sub(guard.Ptr(x).X), path).Node
+	case *ast.FuncLit:
+		if body == nil {
+			v.reject(x, "Go function literal in a contract")
+		}
+		return body.functionValue(x, t, seq)
 	case *ast.CompositeLit:
 		if ptr, ok := t.Underlying().(*types.Pointer); ok {
 			// []*T{{...}} stands for []*T{&T{...}}.
@@ -314,6 +319,9 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 			return v.operand(x.Args[0], t, seq)
 		}
 		id, ok := ast.Unparen(x.Fun).(*ast.Ident)
+		if _, builtin := builtinCall(v.info, x); builtin == "" && !v.info.Types[x.Fun].IsType() && body != nil {
+			body.rejectCall(x)
+		}
 		if !ok || id == nil {
 			v.reject(x, "expected a builtin or conversion")
 		}

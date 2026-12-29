@@ -387,7 +387,7 @@ func (t *test) evaluate(text string) error {
 		}
 		seen[name] = true
 		assumed, known := contracts[name]
-		if !known {
+		if !known && !literalOf(contracts, name) {
 			return fmt.Errorf("a result for %s, which has no contract", name)
 		}
 		if assumed && (o <= unproved || reason == "unsupported call statement, expected a direct helper") {
@@ -437,6 +437,21 @@ func (t *test) evaluate(text string) error {
 		raise(noBody)
 	}
 	return nil
+}
+
+// literalOf reports whether a name such as T.M.add.2 is that of a function
+// literal in a function with a contract.
+func literalOf(contracts map[string]bool, name string) bool {
+	for {
+		i := strings.LastIndexByte(name, '.')
+		if i < 0 {
+			return false
+		}
+		name = name[:i]
+		if _, ok := contracts[name]; ok {
+			return true
+		}
+	}
 }
 
 // readPackage returns the functions of a package, with whether they have a

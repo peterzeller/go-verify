@@ -1,0 +1,20 @@
+from goverify.GV.Fields use after_stores, borrow, comparing, fields, update
+from goverify.GV.Proof use unchanged
+from goverify.GV.Solve use ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use computed, finishes
+use goverify.Generated.examples_closures_Bump_2ebump as G
+
+pub conditions : Conditions G.program
+conditions w q args o start _ = (
+  tt,
+  λ live.
+    let counter = borrow args.c live (unchanged start) in
+    let N = G.fields_c.N in
+    let Calls = G.fields_c.Calls in
+    update counter N (
+      update counter Calls (
+        finishes (after_stores start) λ _ can.
+          comparing counter can N (simp fields)
+          & comparing counter can Calls (simp fields))),
+)

@@ -24,7 +24,10 @@ func (self OnceID) res(n int) int {
 }
 
 func main() {
-    // gobra[closure contract]: preserves acc(&accum) ensures accum == old(accum) + x ensures y == accum for accumulate
+    func cl(x int) (y int) {
+        borrows write(&accum)
+        ensures accum == old(accum) + x && y == accum
+    }
     // gobra[closure contract]: proof cl implements onceGT{OnceID{&accum}} { unfold OnceID{&accum}.invBefore() res = cl(n) as accumulate fold OnceID{&accum}.invAfter(n) }
 }
 

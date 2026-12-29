@@ -461,6 +461,8 @@ type declaration struct {
 	unreachable                map[string]token.Position
 	annotations                []*annotation // the loop, before and after blocks
 	asserts                    int           // in all of them
+	literal                    literalPlace  // of a contract inside another one
+	literals                   []*declaration
 }
 
 // clauses lists the formulas of a contract in the order of their meaning.
@@ -588,7 +590,7 @@ func parseContracts(path string, data []byte) *specFile {
 			p.contract(d, data)
 		}
 		if external {
-			if d.spec != "" || len(d.uses)+len(d.assumes)+len(d.unreachable)+len(d.annotations) != 0 {
+			if d.spec != "" || len(d.uses)+len(d.assumes)+len(d.unreachable)+len(d.annotations)+len(d.literals) != 0 {
 				fail(invalid, d.name.pos, "external contracts allow only requires, ensures and borrows")
 			}
 			sf.imports.contracts = append(sf.imports.contracts, externalDecl{qualifier, len(recv) == 1, d})
@@ -746,6 +748,8 @@ func (p *parser) contract(d *declaration, data []byte) {
 				fail(invalid, a.pos, "duplicate assumption")
 			}
 			assumptions[a.text] = a.pos
+		case "func":
+			d.literals = append(d.literals, p.literal(t.pos, data))
 		case "loop", "before", "after":
 			d.annotations = append(d.annotations, p.annotation(d, t, data))
 		default:

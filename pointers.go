@@ -2,8 +2,8 @@ package main
 
 import (
 	"go/ast"
-	"go/token"
 	"go/types"
+	"slices"
 
 	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
@@ -14,56 +14,32 @@ import (
 // tracks no aliases. A local whose address is taken lives in a heap object
 // of its own from its declaration on, and the program holds a pointer to it.
 
-// addressed finds the locals and parameters whose address the body takes,
-// with & or by calling a pointer method on a variable.
-func (v *valueBuilder) addressed(fn *ast.FuncDecl) map[types.Object]bool {
-	out := map[types.Object]bool{}
-	add := func(x ast.Expr) {
-		if id, ok := ast.Unparen(x).(*ast.Ident); ok {
-			if obj, ok := v.info.Uses[id].(*types.Var); ok && obj.Parent() != v.pkg.Scope() {
-				out[obj] = true
-			}
+// addressed gives the locals and parameters whose address the declaration
+// takes, with & or by calling a pointer method on a variable, and those that
+// change and are captured by a function literal.
+func (v *valueBuilder) addressed(fn *function) map[types.Object]bool {
+	l := v.localsOf(fn)
+	for obj := range l.boxed {
+		if captured := slices.ContainsFunc(fn.captures, func(c capture) bool { return c.obj == obj }); !captured && (obj.Pos() < fn.Pos() || obj.Pos() >= fn.End()) {
+			continue
 		}
-	}
-	loopVariables := map[types.Object]bool{}
-	for n := range ast.Preorder(fn.Body) {
-		switch x := n.(type) {
-		case *ast.UnaryExpr:
-			if x.Op == token.AND {
-				add(x.X)
-			}
-		case *ast.CallExpr:
-			if recv := v.implicitAddress(x); recv != nil {
-				add(recv)
-			}
-		case *ast.ForStmt:
-			if init, ok := x.Init.(*ast.AssignStmt); ok && init.Tok == token.DEFINE {
-				for _, lhs := range init.Lhs {
-					if id, ok := lhs.(*ast.Ident); ok {
-						loopVariables[v.info.Defs[id]] = true
-					}
-				}
-			}
-		}
-	}
-	for obj := range out {
 		pos := v.fs.PositionFor(obj.Pos(), false)
-		if loopVariables[obj] {
+		if l.loop[obj] {
 			// Go copies it into a new variable for each iteration.
-			fail(unsupported, pos, "address of loop variable %s", obj.Name())
+			fail(unsupported, pos, "address of loop variable %s, or a function literal that uses it although the loop body changes it", obj.Name())
 		}
 		if v.spec.imports.model(obj.Type()) != nil {
-			fail(unsupported, pos, "address of borrowed parameter %s", obj.Name())
+			fail(unsupported, pos, "address of borrowed parameter %s, or a function literal that changes it", obj.Name())
 		}
 	}
-	return out
+	return l.boxed
 }
 
 // sliced finds the local arrays that the body slices. Their elements get
 // locations of their own. Every other array is a value.
-func (v *valueBuilder) sliced(fn *ast.FuncDecl) map[types.Object]bool {
+func (v *valueBuilder) sliced(fn *function) map[types.Object]bool {
 	out := map[types.Object]bool{}
-	for n := range ast.Preorder(fn.Body) {
+	for n := range inside(fn.Body) {
 		x, ok := n.(*ast.SliceExpr)
 		if !ok || !isArray(v.info.TypeOf(x.X)) {
 			continue
@@ -81,12 +57,12 @@ func (v *valueBuilder) sliced(fn *ast.FuncDecl) map[types.Object]bool {
 }
 
 // implicitAddress returns the operand x of a call x.M() that passes &x.
-func (v *valueBuilder) implicitAddress(c *ast.CallExpr) ast.Expr {
+func (s *source) implicitAddress(c *ast.CallExpr) ast.Expr {
 	f, ok := ast.Unparen(c.Fun).(*ast.SelectorExpr)
 	if !ok {
 		return nil
 	}
-	sel := v.info.Selections[f]
+	sel := s.info.Selections[f]
 	if sel == nil || sel.Kind() != types.MethodVal || len(sel.Index()) != 1 || ir.IsPointer(sel.Recv()) {
 		return nil
 	}
@@ -136,14 +112,14 @@ func (v *valueBuilder) newCell(at ast.Node, obj types.Object, init ir.Value) ir.
 
 // typeNils records the type that each nil operand takes from its context.
 // The Go type checker leaves such an operand untyped.
-func (v *valueBuilder) typeNils(fn *ast.FuncDecl) {
+func (v *valueBuilder) typeNils(fn *function) {
 	note := func(x ast.Expr, t types.Type) {
 		if x = ast.Unparen(x); t != nil && v.info.Types[x].IsNil() {
 			v.nils[x] = t
 		}
 	}
 	results := v.concrete.Results()
-	for n := range ast.Preorder(fn.Body) {
+	for n := range inside(fn.Body) {
 		switch x := n.(type) {
 		case *ast.AssignStmt:
 			if len(x.Lhs) == len(x.Rhs) {

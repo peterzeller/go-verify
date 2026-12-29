@@ -7,7 +7,7 @@ description: Write or repair a .goverify contract and an antt proof for a Go fun
 
 Work from the repository root. Read `docs/goverify.md` and find an example with the same control flow and data types. Set `ANTT_HOME` to the `antt` folder of a built checkout.
 
-For a [method](../../../docs/methods.md), include the named receiver in the contract. Select it with `--func T.Method` for both value and pointer receivers. Ask for each nested slice, map or pointer separately, as in `parser.goverify`.
+For a [method](../../../docs/methods.md), include the named receiver in the contract. Select it with `--func T.Method` for both value and pointer receivers. A [function literal](../../../docs/goverify.md#function-literals) has its contract inside that of the enclosing function, and is selected with `--func Outer.name`. Ask for each nested slice, map or pointer separately, as in `parser.goverify`.
 
 For [slice aliases](../../../docs/values.md#slice-regions-and-aliases), map each access back to a slot in the input. Request `read(xs[lo:hi])` or `write(xs[lo:hi])` and establish the bounds in `requires`. Include the spare slot for an in-place append. Replay an offset view and a full slice to exercise both growth paths where the contract permits them.
 

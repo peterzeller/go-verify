@@ -194,7 +194,7 @@ func run(args []string) int {
 	*name = specKey(src.canonical(*name), *spec)
 	if safety {
 		if fn := src.functions[*name]; fn != nil {
-			*name = src.specFor(src.goFile(fn)).safetyKey(*name)
+			*name = src.safetyKey(fn)
 		}
 	}
 	code, open := v.execute(*name)
@@ -272,7 +272,7 @@ func (v *invocation) selectPackage(s *source) {
 	}
 	v.src = s
 	v.visiting = map[string]bool{}
-	v.checked = map[string][]string{}
+	v.checked = map[string]*proved{}
 }
 
 func (v *invocation) execute(name string) (int, []string) {

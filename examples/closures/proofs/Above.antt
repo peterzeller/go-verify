@@ -1,0 +1,121 @@
+from Prim.Native.Nat use ℕ, ◌<◌
+from goverify.GV.Auto use routine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Expr use if_
+from goverify.GV.Facts use eqb_nat, full_pos, in_region
+from goverify.GV.Parts use parts
+from goverify.GV.Proof use can_read, exists, held_read, reads_old, same_value, writes_old
+from goverify.GV.Solve use at_kept, below_next, nil_empty, numbers, sizes
+from goverify.GV.Sound use Conditions, Start, valid_new
+from goverify.GV.Steps use at_end, computed, finishes, goes_on, index, ranges
+use goverify.GV.World as W
+from goverify.GV.World use Shares, World, at_index, elem, mem_bits, to_int
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_closures_Above as G
+use native.Bool as N
+from native.Int use ◌<◌ as ◌<ᶻ◌
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Bool use Bool, false, true
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (deps : G.deps w args o) where
+  -- The variable of the literal is new, so it isn't part of the slice.
+  older : (j : ℕ) → j < args.xs.size → args.xs.id < w.next
+  older j inside = reads_old start (elem args.xs j) (rw (in_region args.xs j inside) refl)
+
+  not_new : (j : ℕ) → j < args.xs.size → N.eqb args.xs.id w.next ≡ false
+  not_new j inside = (N.eqb-eq-false_iff args.xs.id w.next).1 (omega (older j inside))
+
+  -- The literal leaves `all` true only if it was true and `x` is large enough.
+  passed : {a b : Bool} → if_ a b false ≡ true → (a ≡ true) × (b ≡ true)
+  passed {a = true} h = (refl, h)
+  passed {a = false} h = absurd cc
+
+  body : G.Loop1_body q w args o args.xs (record (G.vars args) { all'addr' = W.new Bool w.next })
+  body now u here test =
+      let at = index args.xs {i = u.loop1_index} test in
+      let readable : (j : ℕ) → j < args.xs.size → 𝟘 <ᵠ now.own (elem args.xs j) = λ j inside.
+        held_read start here.owned (elem args.xs j) (rw (in_region args.xs j inside) refl) in
+      let held : 𝟘 <ᵠ now.own (w.next, 0) =
+        full_pos (here.owned.full (w.next, 0) (rw (eqb_nat w.next) refl)) in
+      (grind only (routine, parts, held_read start here.owned, test, sizes args.xs),
+        record {
+          meets = deps;
+          lent = record {
+            apart = grind only (exists here.valid);
+            full = grind only here.owned.full;
+            part = grind only (exists here.valid);
+          };
+          requires = λ lent can. grind only can;
+          then = λ r later _ _ returned.
+              let kept : (j : ℕ)
+                  → j < args.xs.size
+                  → at_index mem_bits later args.xs j ≡ at_index mem_bits now args.xs j =
+                λ j inside. at_kept mem_bits args.xs j (
+                  same_value here.valid returned.frame _ (readable j inside)
+                    (rw (not_new j inside) refl)) in
+              let readable_later : (j : ℕ) → j < args.xs.size → 𝟘 <ᵠ later.own (elem args.xs j) =
+                λ j inside.
+                  subst (λ q. 𝟘 <ᵠ q)
+                    (sym (
+                      returned.frame.own _ (exists here.valid _ (readable j inside))
+                        (rw (not_new j inside) refl)))
+                    (readable j inside) in
+              goes_on at.inside
+                (record {
+                  apart = grind only (reads_old start);
+                  full = grind only returned.gains.full;
+                  part = grind routine;
+                })
+                ((grind only (here.invariant, here.owned.full, returned.gains.full), tt),
+                  λ yes_later j j<next.
+                    let inside : j < args.xs.size = omega (at.next, at.inside, j<next, numbers) in
+                    let both = passed (sym returned.ensures.1.1 ∙ yes_later.1) in
+                    ((inside, readable_later j inside),
+                      rw (kept j inside) (
+                        below_next
+                          (λ k. to_int args.limit <ᶻ to_int (at_index mem_bits now args.xs k))
+                          u.loop1_index
+                          (λ k less.
+                            (here.invariant.1.1 ((refl, held), both.0) k
+                              (omega (at.now, less, numbers))).1)
+                          (grind only (both.1, at.now, numbers)) j
+                          (omega (at.next, j<next, numbers)))));
+        })
+
+  exit : G.Loop1_exit q w args o args.xs (record (G.vars args) { all'addr' = W.new Bool w.next })
+  exit now u here test =
+      let held : 𝟘 <ᵠ now.own (w.next, 0) =
+        full_pos (here.owned.full (w.next, 0) (rw (eqb_nat w.next) refl)) in
+      (grind only here.invariant, (grind only test,
+        record {
+          owned = grind only here.owned.full;
+          then =
+              finishes
+                (record {
+                  apart = grind only (exists here.valid);
+                  full = grind only (exists here.valid);
+                  part = grind routine;
+                })
+                λ back can given3 j inside. (grind only (routine, can, inside),
+                  rw (at_kept mem_bits {w = now} args.xs j (rw (not_new j inside) refl))
+                    (here.invariant.1.1 ((refl, held), given3) j
+                      (omega (at_end args.xs test here.invariant.0, inside))).1);
+        }))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (grind only (writes_old start),
+      record {
+        owned = grind only (writes_old start);
+        then =
+            ranges
+              (record {
+                apart = grind only (reads_old start);
+                full = grind only (exists (valid_new start.valid));
+                part = grind only (start.reads, reads_old start);
+              })
+              ((grind only routine, tt), λ given i i<n. (omega (wrap, i<n), omega (wrap, i<n)))
+              (body w q args o start deps) (exit w q args o start deps);
+      }))

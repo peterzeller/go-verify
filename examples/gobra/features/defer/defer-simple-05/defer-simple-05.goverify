@@ -14,14 +14,22 @@ func test1(x *int) {
     borrows write(x)
     requires x != nil
     ensures *x == 6
-    // gobra[closure contract]: requires acc(x) ensures acc(x) && *x == old(*x) + n for add
+    func c(x *int, n int) {
+        borrows write(x)
+        requires x != nil
+        ensures *x == old(*x) + n
+    }
 }
 
 func test2(x *int) {
     borrows write(x)
     requires x != nil
     ensures *x == 10
-    // gobra[closure contract]: requires acc(x) ensures acc(x) && *x == old(*x) * 2 for times2
+    func c(x *int) {
+        borrows write(x)
+        requires x != nil
+        ensures *x == old(*x) * 2
+    }
     // gobra[closure contract]: proof c implements multSpec{n: 2} { c(x) as times2 }
 }
 

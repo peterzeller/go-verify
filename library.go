@@ -2,7 +2,6 @@ package main
 
 import (
 	"embed"
-	"go/ast"
 	"go/token"
 	"go/types"
 	"io/fs"
@@ -59,7 +58,7 @@ func (l *contractLibrary) file(pkg *types.Package) *libraryFile {
 	sf.imports.library, sf.imports.shipped = l, true
 	f := &libraryFile{spec: sf, src: &source{
 		pkg: pkg, fs: token.NewFileSet(), info: typeInfo(), library: l,
-		functions: map[string]*ast.FuncDecl{}, contracts: map[string]*specFile{},
+		functions: map[string]*function{}, contracts: map[string]*specFile{},
 		invariants: map[*types.TypeName]*resolvedInvariant{},
 	}}
 	l.files[pkg] = f

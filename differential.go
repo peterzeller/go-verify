@@ -48,7 +48,7 @@ func (s *source) linkHelpers(a artifact, path map[string]bool) antt.Links {
 	b := guard.Ptr(a.binding)
 	name := a.key
 	if path[name] {
-		fail(unsupported, s.pos(b.goFunction()), "recursive helper %s in concrete execution", name)
+		fail(unsupported, s.pos(b.goFunction()), "recursive helper %s in concrete execution", b.name)
 	}
 	path[name] = true
 	defer delete(path, name)

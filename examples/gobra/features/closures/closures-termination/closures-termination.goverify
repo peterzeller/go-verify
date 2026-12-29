@@ -3,18 +3,30 @@
 package closuresTermination
 
 func test1() {
-    // gobra[closure contract]: requires n >= 0 preserves acc(&c, 1/2) && c === factorial decreases n for factorial
+    func c(n int) int {
+        requires n >= 0
+        decreases n
+    }
 }
 
 func test2() {
-    // gobra[closure contract]: requires m >= 0 requires n >= 0 preserves acc(&c, 1/2) && c === ack ensures result >= 0 decreases m, n for ack
+    func c(m int, n int) (res int) {
+        requires m >= 0
+        requires n >= 0
+        ensures res >= 0
+        // gobra[closure contract]: decreases m, n
+    }
 }
 
 func test3() {
-    // gobra-note[closure contract]: decreases for facade
-    // gobra-note[closure contract]: decreases for compute
+    func f(i int) int {
+        func c(i int, j int) int {}
+    }
 }
 
 func test4() {
-    // gobra[closure contract]: requires 1 <= n preserves acc(&c, 1/2) && c === collatz decreases _ for collatz
+    func c(n int) int {
+        requires 1 <= n
+        // gobra[closure contract]: decreases _
+    }
 }

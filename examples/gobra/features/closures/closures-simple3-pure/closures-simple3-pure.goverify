@@ -6,7 +6,10 @@ package closuresSimple3Pure
 // gobra-note[predicate]: pred (p proof1) inv() { acc(p.x, 1/2) && *p.x >= 0 }
 
 func main() {
-    // gobra[closure contract]: requires acc(&x) ensures m == x + n decreases pure for f
+    func c(n int) (m int) {
+        borrows read(&x)
+        ensures m == x + n
+    }
     // gobra[closure contract]: proof c implements pos{p: proof1{&x}} { return unfolding proof1{&x}.inv() in (c(a) as f) }
 }
 

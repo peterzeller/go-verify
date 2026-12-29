@@ -24,7 +24,7 @@ func needsAntt(t *testing.T) {
 // anttAlone checks a saved antt proof, but not the functions that it calls.
 func anttAlone(t *testing.T, dir, name string) diagnostic {
 	t.Helper()
-	c := &checker{src: load(dir, ""), visiting: map[string]bool{}, checked: map[string][]string{}}
+	c := &checker{src: load(dir, ""), visiting: map[string]bool{}, checked: map[string]*proved{}}
 	defer c.closeAntt()
 	return diagnose(func() {
 		c.verifyInput(c.prepare(name))
@@ -48,7 +48,7 @@ func TestAnttProofs(t *testing.T) {
 			}
 		}
 	}
-	if len(files) < 163 {
+	if len(files) < 179 {
 		t.Fatalf("lost antt proofs: %v", files)
 	}
 	for _, file := range files {
@@ -282,6 +282,22 @@ func TestAnttRejects(t *testing.T) {
 		{"everyday", "digit", "calls.go", "b <= '9'", "b < '9'"},
 		{"everyday", "positive", "calls.go", "return n > 0", "return n >= 0"},
 		{"everyday", "same", "calls.go", "return a == b", "return a != b"},
+		{"closures", "Total.add", "closures.go", "total += x", "total -= x"},
+		{"closures", "Total", "closures.go", "return add(b)", "return add(a)"},
+		{"closures", "Bump.bump", "closures.go", "c.Calls++", "c.Calls--"},
+		{"closures", "Bump", "closures.go", "\tbump()\n\tbump()", "\tbump()"},
+		{"closures", "Factorial.fact", "closures.go", "return n * fact(n-1)", "return fact(n-1)"},
+		{"closures", "Factorial", "closures.go", "return fact(n)", "return n * fact(n)"},
+		{"closures", "Above.check", "closures.go", "if x <= limit", "if x < limit"},
+		{"closures", "Above", "closures.goverify", "forall i in 0..len(xs) { xs[i] > limit }", "forall i in 0..len(xs) { xs[i] < limit }"},
+		{"closures", "Last.get", "closures.go", "return i }", "return i + 1 }"},
+		{"closures", "Last", "closures.goverify", "result == len(xs) - 1", "result == len(xs)"},
+		{"closures", "Nested.twice.plus", "closures.go", "return x + y + b", "return x - y + b"},
+		{"closures", "Nested.twice", "closures.go", "return plus(x)", "return plus(b)"},
+		{"closures", "Nested.2", "closures.go", "return a - y", "return y - a"},
+		{"closures", "Nested", "closures.go", "(twice(b))", "(twice(a))"},
+		{"closures", "Adder.1", "closures.go", "return a + b }", "return a - b }"},
+		{"closures", "Adder", "closures.goverify", "result != nil", "result == nil"},
 		{"external", "FirstPart", "prefix.go", "parts[0]", "parts[1]"},
 		{"external", "PrefixLength", "prefix.go", "return len(prefix)", "return len(text)"},
 		{"flow", "Swap", "flow.go", "= p.Y, p.X", "= p.X, p.Y"},

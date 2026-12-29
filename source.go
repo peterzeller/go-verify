@@ -4,9 +4,11 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/peterzeller/go-verify/internal/guard"
@@ -21,7 +23,8 @@ type source struct {
 	info                 types.Info
 	files                []*ast.File
 	path, root, override string
-	functions            map[string]*ast.FuncDecl
+	functions            map[string]*function
+	literals             map[*ast.FuncLit]*function
 	contracts            map[string]*specFile
 	invariants           map[*types.TypeName]*resolvedInvariant
 	safety               bool
@@ -53,7 +56,7 @@ type binding struct {
 	sig      *types.Signature // contract types, including opaque models
 	concrete *types.Signature // original Go objects, with receiver first
 	method   *types.Func
-	fn       *ast.FuncDecl
+	fn       *function
 	d        *declaration
 	spec     *specFile
 	file     *ast.File
@@ -62,7 +65,7 @@ type binding struct {
 
 // External contracts have no Go body in the package being translated.
 // Operations on a local declaration go through this checked boundary.
-func (b *binding) goFunction() *ast.FuncDecl {
+func (b *binding) goFunction() *function {
 	return guard.Ptr(b.fn)
 }
 
@@ -90,6 +93,12 @@ func (s *source) specFor(file *ast.File) *specFile {
 		sf.imports.library = s.library
 		s.resolveImports(sf)
 		s.contracts[path] = sf
+		for _, name := range slices.Sorted(maps.Keys(sf.decls)) {
+			d := guard.Ptr(sf.decls[name])
+			if f := s.functions[d.name.text]; f != nil && d.body == nil {
+				s.resolveLiterals(sf, f, d)
+			}
+		}
 		s.resolveInvariants(sf)
 	} else if s.override != "" && s.workspace == nil {
 		for _, decl := range file.Decls {
@@ -102,14 +111,14 @@ func (s *source) specFor(file *ast.File) *specFile {
 	return sf
 }
 
-func (s *source) goFile(fn *ast.FuncDecl) *ast.File {
+func (s *source) goFile(fn *function) *ast.File {
 	for _, file := range s.files {
 		file = guard.Ptr(file)
 		if file.Pos() <= fn.Pos() && fn.End() <= file.End() {
 			return file
 		}
 	}
-	fail(invalid, s.pos(fn), "no source file contains %s", fn.Name)
+	fail(invalid, s.pos(fn), "no source file contains %s", fn.key)
 	return nil
 }
 
@@ -134,8 +143,11 @@ func (s *source) bind(name string) *binding {
 	}
 	sf := s.specFor(file)
 	d := sf.decls[name]
-	obj := guard.Expect[types.Func](s.info.Defs[fn.Name])
+	obj := guard.Expect[types.Func](s.info.Defs[fn.root().decl.Name])
 	sig := obj.Signature()
+	if fn.lit != nil && sig.TypeParams().Len()+sig.RecvTypeParams().Len() == 0 {
+		sig = s.literalSignature(fn)
+	}
 	switch {
 	case sig.TypeParams().Len() != 0 || sig.RecvTypeParams().Len() != 0:
 		fail(unsupported, pos, "generic function")
@@ -148,7 +160,14 @@ func (s *source) bind(name string) *binding {
 		if len(sf.specKeys[name]) != 0 {
 			fail(invalid, pos, "select a named contract for %s with --spec or uses", name)
 		}
-		if !s.safety || name != functionName(name) {
+		if fn.lit != nil && !s.safety {
+			place := literalPlace{name: fn.name, number: fn.number}
+			if fn.name != "" {
+				place.number = 0
+			}
+			fail(invalid, pos, "no matching contract for the function literal %s; write one inside the contract of %s in %s, starting with %s(", name, fn.parent.key, s.contractPath(file), place)
+		}
+		if !s.safety || fn.lit == nil && name != functionName(name) {
 			fail(invalid, pos, "no matching contract for %s in %s", name, s.contractPath(file))
 		}
 		if len(sf.imports.opaqueInputs(sig)) != 0 {
@@ -157,7 +176,7 @@ func (s *source) bind(name string) *binding {
 		d = s.safetyContract(fn, sig)
 	}
 	b := &binding{name: name, sig: sig, concrete: sig, fn: fn, d: guard.Ptr(d), file: file, spec: sf, implicit: implicit}
-	if fn.Recv != nil {
+	if fn.decl != nil && fn.decl.Recv != nil {
 		b.method = obj
 	}
 	if !implicit {
@@ -167,8 +186,8 @@ func (s *source) bind(name string) *binding {
 }
 
 func (s *source) bindContract(b *binding, pos token.Position) {
-	d, sig, name := b.d, b.sig, b.name
-	if len(d.params) != sig.Params().Len() {
+	d, sig, name, first := b.d, b.sig, b.name, len(b.captured())
+	if first+len(d.params) != sig.Params().Len() {
 		fail(invalid, d.name.pos, "signature mismatch for %s at %s", name, pos)
 	}
 	if len(d.results) != sig.Results().Len() {
@@ -180,8 +199,9 @@ func (s *source) bindContract(b *binding, pos token.Position) {
 		}
 	}
 	for i, p := range d.params {
-		g := guard.Var(sig.Params(), i)
-		if (b.fn != nil && p.name != g.Name()) || !s.matches(b.spec, p.ref, g.Type()) {
+		g := guard.Var(sig.Params(), first+i)
+		unnamed := g.Name() == "" || g.Name() == "_" // the contract can choose a name
+		if (b.fn != nil && !unnamed && p.name != g.Name()) || !s.matches(b.spec, p.ref, g.Type()) {
 			fail(invalid, d.name.pos, "parameter %d type or name mismatch for %s", i+1, name)
 		}
 	}

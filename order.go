@@ -103,7 +103,7 @@ func (v *valueBuilder) targetOperands(x ast.Expr) []ast.Expr {
 // and whether a call in it may write memory that already existed.
 func (v *valueBuilder) effects(x ast.Expr) (reads, writes bool) {
 	addressed := map[ast.Expr]bool{}
-	for n := range ast.Preorder(x) {
+	for n := range inside(x) {
 		switch n := n.(type) {
 		case *ast.StarExpr:
 			if !v.info.Types[n].IsType() { // as in (*T).Method
@@ -142,7 +142,7 @@ func (v *valueBuilder) effects(x ast.Expr) (reads, writes bool) {
 				reads = reads || bytes
 			}
 			if name, _ := v.callee(n); name != "" {
-				if _, never := v.d.unreachable[name]; never {
+				if _, never := v.d.unreachable[v.spelled(name)]; never {
 					continue
 				}
 				_, spec := v.helper(n, name)
@@ -156,7 +156,7 @@ func (v *valueBuilder) effects(x ast.Expr) (reads, writes bool) {
 // needsSteps reports whether an operand has calls or allocations, which run
 // before the statement that contains it.
 func (v *valueBuilder) needsSteps(x ast.Expr) bool {
-	for n := range ast.Preorder(x) {
+	for n := range inside(x) {
 		switch n := n.(type) {
 		case *ast.CallExpr:
 			if name, _ := v.callee(n); name != "" {
@@ -166,6 +166,8 @@ func (v *valueBuilder) needsSteps(x ast.Expr) bool {
 			case "new", "make", "append":
 				return true
 			}
+		case *ast.FuncLit:
+			return true // its value
 		case *ast.CompositeLit:
 			// A literal in an address, a slice or a map literal needs memory.
 			switch v.info.TypeOf(n).Underlying().(type) {

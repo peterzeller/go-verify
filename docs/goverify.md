@@ -82,6 +82,7 @@ When a body needs more than the contract grants, the check reports the clause to
 | `assumes smaller` | Permit a conditional proof under the matching contract of a directly called helper. |
 | `assumes ErrLength` | Allow returning the named package variable as a [stable non-nil error sentinel](values.md#error-results). The result remains conditional. |
 | `unreachable fail` | Prove that control never reaches a standalone call to this function. Use `T.Method` for a method. |
+| `func NAME N(…) { … }` | Give a [function literal](#function-literals) of the body its own contract. |
 | `loop N { … }` | Give one Go [loop](#loops) its invariant and measure. |
 | `before PLACE { … }`, `after PLACE { … }` | [Assert facts](#facts-inside-a-body) before or after an `if`, a call or a loop, or before a `return`. |
 
@@ -123,6 +124,60 @@ func fib(n int) int {
 The measure is an integer that must be nonnegative at a recursive call and smaller there than on entry. It can also be a [data structure](#linked-data-structures), as in `decreases list(p)`. Then each call has to work on a smaller one. If the contract asks for permission for exactly one data structure, that is the measure and the clause can be left out.
 
 Functions that call each other in a circle are unsupported.
+
+### Function literals
+
+A function literal gets a contract like any other function. Write it inside the contract of the function that contains the literal. The [closure examples](../examples/closures/closures.go) include this one:
+
+```go
+func Total(a, b int) int {
+	total := 0
+	add := func(x int) (now int) {
+		total += x
+		return total
+	}
+	add(a)
+	return add(b)
+}
+```
+
+```text
+func Total(a, b int) int {
+    ensures result == a + b
+    func add(x int) (now int) {
+        borrows write(&total)
+        ensures total == old(total) + x && now == total
+    }
+}
+```
+
+**Which literal.** A contract names its literal by the variable that the literal is assigned to, by a number, or by both. Like the [places of asserts](#facts-inside-a-body), literals are numbered in source order from 1.
+
+| Contract | Literal |
+| --- | --- |
+| `func add(x int) int { … }` | The one assigned to `add` |
+| `func add 2(x int) int { … }` | The second one assigned to a variable `add` |
+| `func 3(x int) int { … }` | The third one in the function |
+| `func (x int) int { … }` | The only one in the function |
+
+- An address that fits no literal, or more than one, is an error. So are two contracts for the same literal.
+- Literals inside another literal don't count here. They belong to the contract of that literal, as in [Nested](../examples/closures/closures.goverify).
+- Names are more stable than numbers, because a new literal changes the numbers of those after it.
+- If Go leaves a parameter unnamed, the contract can give it any name.
+
+Reports, `--func` and proof files use a path such as `Total.add`, `Counter.Step.add` for a method or `Total.add.inner` for a nested literal. A literal without a name of its own, or with the same one as another literal, has its number there: `Total.2`. The proof of `Total.add` is in `proofs/Total.add.antt`.
+
+**Variables from outside.** The contract can use each variable that the literal uses, with its Go name.
+
+- If the program never changes the variable after its declaration, the variable is a plain value and needs no permission.
+- Any other variable is memory that both functions share. The literal needs [permission](#permissions) for it, written `read(&total)` or `write(&total)`. In `ensures`, `total` is the value at the return and `old(total)` the value at the call. The caller knows about the variable after the call only what the literal's `ensures` says.
+- A literal in a loop body can use the loop variable as long as only the loop's own post statement changes it, as in `Last`.
+
+**Calls.** A literal can be called where it stands, or through its variable if the program sets that variable only once. `var fact func(int) int` followed by `fact = func(n int) int { … }` counts as once, so a literal can call itself. It then needs a `decreases` measure like every [recursive function](#recursive-functions). To call a literal, it must have a contract. `assumes`, `unreachable` and `before call` refer to it by the name of the variable. If the function calls two different functions of that name, `assumes` and `unreachable` report an error, and you have to rename one.
+
+A literal can also be passed on, stored, returned or compared with `nil`. Such a value is an [opaque handle](values.md#functions-channels-and-unsafe-pointers), and the program can't call it through a parameter, a field or a variable that is set twice.
+
+A check of `Total` includes the contracts of all literals in it, also of those that it never calls. The body of a literal without a contract is not checked. A project run reports it as `UNSPECIFIED`, and with `--safety` it gets the [implicit contract](projects.md#what-an-implicit-contract-proves). All clauses can stand in the contract of a literal, except for the name of a specification: a literal belongs to the [specification](#named-specifications) that contains it. Literals in `init` functions and in the initializers of package variables can't have contracts.
 
 ### Imported functions and opaque state
 

@@ -110,6 +110,7 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 | [Head, Tail and Replace](examples/values/example.goverify) | Read a typed slice, reslice it and update a backing element while returning the previous value |
 | [Overlap, WriteThrough and AppendInPlace](examples/aliases/aliases.go) | [Borrow a region](examples/aliases/aliases.goverify), observe a write through an overlapping view and lend one spare slot to append |
 | [Swap, Order, Counter and Boxed](examples/pointers/example.go) | Exchange the values of two separate pointers, allocate objects, take the address of a local variable and call a pointer method on it |
+| [Total, Factorial and Above](examples/closures/closures.go) | Give [function literals](docs/goverify.md#function-literals) their own contracts, change captured variables, call a literal in a loop and from itself |
 | [Swap, Put, Append and Count](examples/contents/contents.goverify) | Describe the [contents](docs/goverify.md#contents) of a slice or map as a sequence, multiset, set or dict, and pass a function to a definition |
 | [Sum, Count and Triangle](examples/recursion/recursion.goverify) | Describe results with [recursive definitions](docs/goverify.md#recursive-definitions) and share an [induction lemma](docs/goverify.md#shared-lemmas) between proofs |
 | [Clamp, Twice, Ends and Second](examples/asserts/asserts.goverify) | State intermediate facts with [`assert`](docs/goverify.md#asserts) around an `if`, a call or a loop, or before a `return` |

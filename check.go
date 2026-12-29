@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"go/token"
 	"os"
 	"strings"
@@ -17,8 +18,9 @@ type checker struct {
 	searchTime time.Duration // for each function
 	quick      bool          // keep facts that a found proof doesn't need
 	thorough   bool          // let the search try with more steps
+	named      string        // the key of the function to check
 	visiting   map[string]bool
-	checked    map[string][]string
+	checked    map[string]*proved
 	clean      bool                    // the --no-cache option
 	projects   map[string]*anttProject // by module root
 	tmp        string                  // for projects without a cache
@@ -79,7 +81,53 @@ func (c *checker) verifyInput(p *proofInput) {
 	fail(d.status, token.Position{}, "%s\n%s", strings.Join(a.sites, "\n"), detail)
 }
 
+// check proves a function and what belongs to it: the functions that it calls
+// and the contracts of the function literals in all of these. A literal that
+// nothing calls is not on the chain of calls that leads to it.
 func (c *checker) check(name string) []string {
+	src := c.selected()
+	defer func() { c.src = src }()
+	root := target{src, name}
+	c.named = src.keyFor(name)
+	seen, queue := map[target]bool{root: true}, []target{root}
+	var open []string
+	for len(queue) > 0 {
+		t := queue[0]
+		queue = queue[1:]
+		c.src = t.src
+		var p *proved
+		if d := diagnose(func() { p = c.prove(t.name) }); d.status != 0 {
+			if t != root {
+				d.text = fmt.Sprintf("function literal %s: %s", t.name, d.text)
+			}
+			fail(d.status, token.Position{}, "%s", d.text)
+		}
+		for _, assumption := range p.open {
+			if t != root {
+				assumption = t.name + " via " + assumption
+			}
+			open = append(open, assumption)
+		}
+		for _, next := range p.related {
+			if !seen[next] {
+				seen[next] = true
+				queue = append(queue, next)
+			}
+		}
+	}
+	return open
+}
+
+// A proved function has an accepted proof, and so does each one that it calls
+// unless the contract assumes it.
+type proved struct {
+	open    []string // assumptions
+	related []target // see source.related
+}
+
+// prove follows the calls of a function. The functions on the way are in
+// c.visiting, so a cycle of calls is found from every function in it.
+func (c *checker) prove(name string) *proved {
 	guard.Depth()
 	visiting, checked := c.visiting, c.checked
 	if visiting == nil || checked == nil {
@@ -116,7 +164,7 @@ func (c *checker) check(name string) []string {
 			prev := c.src
 			defer func() { c.src = prev }()
 			c.src = t.src
-			rest = c.check(t.name)
+			rest = c.prove(t.name).open
 		})
 		if d.status != 0 {
 			if !dep.assumed || d.status == failure {
@@ -130,8 +178,9 @@ func (c *checker) check(name string) []string {
 			open = append(open, dep.name+" via "+strings.Join(rest, ", "))
 		}
 	}
-	checked[key] = open
-	return open
+	out := &proved{open, c.selected().related(a)}
+	checked[key] = out
+	return out
 }
 
 // prepare reads the saved proof or searches for one. The check prints the
@@ -143,7 +192,7 @@ func (c *checker) prepare(name string) *proofInput {
 	proof, err := os.ReadFile(path)
 	// The prove command searches for the function that it names, and for one
 	// that this calls unless somebody has worked on a proof.
-	if c.automatic && (len(c.visiting) == 1 || err != nil || untouched(string(proof))) {
+	if c.automatic && (s.keyFor(name) == c.named || err != nil || untouched(string(proof))) {
 		return c.searchAntt(a)
 	}
 	if err != nil {

@@ -126,6 +126,9 @@ func (v *invocation) testProperties(name string) int {
 		fail(invalid, token.Position{}, "--cases and --timeout must be positive")
 	}
 	b := s.bind(name)
+	if b.fn != nil && b.fn.lit != nil {
+		fail(unsupported, s.pos(b.fn), "a function literal can't be tested on its own, test %s", b.fn.root().key)
+	}
 	a := s.adapter(b)
 	if opts.differential {
 		if t := unserializedIn(b.sig); t != nil {

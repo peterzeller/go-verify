@@ -288,7 +288,10 @@ func (sf *specFile) modelSignature(b *binding) *types.Signature {
 			fail(unsupported, b.d.name.pos, "opaque types require a direct pointer input")
 		}
 		if t != p.Type() || b.fn == nil {
-			params[i] = types.NewVar(p.Pos(), p.Pkg(), guard.At(b.d.params, i).name, t)
+			params[i] = types.NewVar(p.Pos(), p.Pkg(), p.Name(), t)
+			if b.fn == nil {
+				params[i] = types.NewVar(p.Pos(), p.Pkg(), guard.At(b.d.params, i).name, t)
+			}
 		}
 	}
 	for r := range sig.Results().Variables() {

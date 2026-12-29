@@ -107,6 +107,9 @@ func (t *translation) calledName(c *ast.CallExpr) string {
 	}
 	fn, ok := t.info.Uses[id].(*types.Func)
 	if !ok || fn == nil {
+		if lit := t.literalAt(t.fn, c.Fun); lit != nil && ast.Unparen(c.Fun) != lit.lit {
+			return id.Name
+		}
 		return ""
 	}
 	name := fn.Name()
@@ -253,6 +256,16 @@ func (a assertion) String() string {
 	return fmt.Sprintf("assert %s %s", guard.Ptr(a.x).pos, oneLine(a.text))
 }
 
+// number parses the number of a place.
+func (p *parser) number() int {
+	num := p.pop()
+	n, err := strconv.Atoi(num.text)
+	if err != nil || n < 1 {
+		fail(invalid, num.pos, "expected a positive number, places count from 1")
+	}
+	return n
+}
+
 // annotation parses one of
 //
 //	loop N as k { invariant A; decreases e }
@@ -286,12 +299,7 @@ func (p *parser) annotation(d *declaration, first lexeme, data []byte) *annotati
 	}
 	switch num := p.cur(); {
 	case num.tok == token.INT:
-		p.pop()
-		n, err := strconv.Atoi(num.text)
-		if err != nil || n < 1 {
-			fail(invalid, num.pos, "expected a positive number, places count from 1")
-		}
-		a.number = n
+		a.number = p.number()
 	case isLoop && (num.text == "var" || num.text == "named"):
 		fail(invalid, num.pos, "loop %s was replaced by the number of the loop, for example loop 1", num.text)
 	}

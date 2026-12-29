@@ -5,6 +5,6 @@ package issue878
 // gobra-note[closure contract]: decreases spec NewPathSpec() (p Path)
 
 func test() {
-    // gobra-note[closure contract]: decreases for newPath
+    func () (p Path) {}
     // gobra[closure contract]: proof tmp.New implements NewPathSpec { return tmp.New() as newPath }
 }

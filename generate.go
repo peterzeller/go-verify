@@ -8,6 +8,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/peterzeller/go-verify/internal/guard"
 )
@@ -76,26 +77,40 @@ func (g *generation) emit(t target) artifact {
 
 func (s *source) generate(name string) {
 	root := target{s, name}
-	a := s.generated.emit(root)
-	if s.workspace != nil || a.binding.d.spec != "" || len(a.binding.d.uses) != 0 {
-		seen := map[target]bool{root: true}
-		queue := s.dependencies(a, false)
-		for len(queue) > 0 {
-			t := queue[0]
-			queue = queue[1:]
-			if seen[t] {
-				continue
+	seen, queue := map[target]bool{root: true}, []target{root}
+	calls := s.workspace != nil
+	for len(queue) > 0 {
+		t := queue[0]
+		queue = queue[1:]
+		a := s.generated.emit(t)
+		if t == root {
+			// The calls of a plain function are left to their own commands.
+			calls = calls || a.binding.d.selects()
+			if s.generated == nil || s.generated.verbose {
+				defer func() {
+					for _, site := range a.sites {
+						fmt.Println(" ", site)
+					}
+				}()
 			}
-			seen[t] = true
-			child := s.generated.emit(t)
-			queue = append(queue, t.src.dependencies(child, false)...)
+		}
+		next := t.src.contracted(t.name)
+		if calls {
+			next = t.src.related(a)
+		}
+		for _, t := range next {
+			if !seen[t] {
+				seen[t] = true
+				queue = append(queue, t)
+			}
 		}
 	}
-	if s.generated == nil || s.generated.verbose {
-		for _, site := range a.sites {
-			fmt.Println(" ", site)
-		}
-	}
+}
+
+// selects reports whether a contract or one inside it works with named
+// specifications.
+func (d *declaration) selects() bool {
+	return d.spec != "" || len(d.uses) != 0 || slices.ContainsFunc(d.literals, (*declaration).selects)
 }
 
 func (s *source) generateFiles(a artifact) {
