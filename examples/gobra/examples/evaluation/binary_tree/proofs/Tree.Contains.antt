@@ -1,0 +1,69 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read, exists, reads_old, unchanged, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_evaluation_binary_5ftree_Definitions_binary_5ftree as D1
+use goverify.Generated.examples_evaluation_binary_5ftree_Tree_2eContains as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes. record {
+        meets = deps;
+        lent = record {
+          apart = grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree, yes);
+          full = grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree, yes);
+          part = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, D1.open_tree, D1.close_tree, D1.keep_tree, yes);
+        };
+        requires = λ lent can.
+            grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree, yes, can);
+        then = λ r later _ _ returned.
+            finishes
+              (record {
+                apart = grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+                    yes, returned.ensures, returned.frame.heap, returned.frame.own,
+                    returned.frame.next, returned.gains.full, returned.gains.part,
+                    returned.gains.pos, returned.gains.source, returned.apart);
+                full =
+                    grind only
+                      (routine, start.writes, start.apart, D1.open_tree, D1.close_tree, yes);
+                part = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                    reads_old start, writes_old start, D1.open_tree, D1.close_tree, D1.keep_tree,
+                    yes, returned.ensures, returned.frame.heap, returned.frame.own,
+                    returned.frame.next, returned.gains.full, returned.gains.part,
+                    returned.gains.pos, returned.gains.source, returned.apart,
+                    exists returned.valid);
+              })
+              λ back can.
+                (λ given.
+                    (grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+                        yes, returned.ensures, returned.frame.heap, returned.frame.own,
+                        returned.frame.next, returned.gains.full, returned.gains.part,
+                        returned.gains.pos, returned.gains.source, returned.apart, can, given),
+                      grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+                        yes, returned.ensures, returned.frame.heap, returned.frame.own,
+                        returned.frame.next, returned.gains.full, returned.gains.part,
+                        returned.gains.pos, returned.gains.source, returned.apart, can, given)),
+                  ((grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+                      yes, returned.ensures, returned.frame.heap, returned.frame.own,
+                      returned.frame.next, returned.gains.full, returned.gains.part,
+                      returned.gains.pos, returned.gains.source, returned.apart, can),
+                    tt),
+                  λ given2. grind only (routine, start.writes, start.apart, D1.open_tree,
+                    D1.close_tree, yes, returned.ensures, returned.frame.heap, returned.frame.own,
+                    returned.frame.next, returned.gains.full, returned.gains.part,
+                    returned.gains.pos, returned.gains.source, returned.apart, can, given2)));
+      };
+      otherwise = λ no. finishes (unchanged start) λ back can.
+          (λ given3.
+              (grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree, no, can,
+                  given3),
+                grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree, no,
+                  can, given3)),
+            ((grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree, no, can),
+              tt),
+            λ given4.
+              grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree, no, can,
+                given4)));
+    })

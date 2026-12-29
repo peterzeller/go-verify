@@ -1,9 +1,11 @@
 package antt
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/peterzeller/go-verify/internal/guard"
@@ -38,6 +40,16 @@ type place struct {
 	extra string            // the loop whose own permissions held includes
 	known map[string]string // the values of variables `s.x` and locals `v1`
 	index []position        // the range loops around it
+	facts []string          // what is known, for the search
+	valid string            // proves W.Valid of the world, or ""
+	safe  string            // the kind of the holes for safety, or empty for safe
+}
+
+// Hole is what an outline leaves open: a kind, such as ensures, and the facts
+// that are in scope there.
+type Hole struct {
+	Name, Kind string
+	Facts      []string
 }
 
 // position is the element that a range loop is at.
@@ -49,11 +61,13 @@ type after func(end string, at place) string
 type outline struct {
 	defs   *definitions
 	holes  map[string]int
+	open   []Hole
 	names  map[string]int
 	paths  int
 	steps  int
 	calls  int
 	loops  int               // outer loops
+	part   bool              // inside the proof of a named loop
 	proved map[string]string // the statements of the named loops
 	parts  strings.Builder   // their proofs
 }
@@ -67,6 +81,11 @@ const (
 
 // Outline starts a user's proof file for the program with the given key.
 func Outline(p *ir.Program, key string) string {
+	proof, _, defs := outlined(p)
+	return importing(proof, defs.generated(key)) + "\n" + proof
+}
+
+func outlined(p *ir.Program) (string, []Hole, *definitions) {
 	_, defs := module(p)
 	o := &outline{defs: defs, holes: map[string]int{}, names: map[string]int{}, proved: map[string]string{}, calls: len(guard.Ptr(p).Helpers)}
 	for _, l := range defs.loops {
@@ -74,7 +93,8 @@ func Outline(p *ir.Program, key string) string {
 			o.loops++
 		}
 	}
-	start := place{world: "w", held: "(unchanged start)", known: map[string]string{}}
+	start := place{world: "w", held: "(unchanged start)", known: map[string]string{}, facts: []string{"start.writes", "can_read start", "start.reads", "start.apart", "reads_old start", "writes_old start"}, valid: "start.valid"}
+	start.learn(defs.theorems...)
 	if o.none("spec_keeps") && o.none("spec_takes") {
 		start.held = "nothing"
 	} else if !o.none("spec_takes") {
@@ -83,11 +103,12 @@ func Outline(p *ir.Program, key string) string {
 	for _, v := range defs.vars {
 		start.set("s."+v.name, o.text(v.value, start))
 	}
-	goal := o.command(defs.bodies["body"], start, func(end string, at place) string { return o.hole("unreachable") })
-	defined := o.defined(defs.bodies["spec_pre"])
-	if strings.Contains(defined, "?") {
-		defined = o.hole("defined")
+	known := start.facts
+	if !o.trivial("spec_pre") {
+		start.learn("requires")
 	}
+	goal := o.command(defs.bodies["body"], start, func(end string, at place) string { return o.hole("unreachable", at) })
+	defined := o.defined(defs.bodies["spec_pre"], place{facts: known}, "defined")
 	proof := ""
 	if o.parts.Len() > 0 {
 		params := "(w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)"
@@ -99,8 +120,8 @@ func Outline(p *ir.Program, key string) string {
 		}
 		proof = "mod _ " + params + " where\n" + shifted(o.parts.String()) + "\n"
 	}
-	proof += "pub conditions : Conditions G.program\nconditions w q args o start deps =\n    (" + defined + ", λ requires.\n      " + indent(goal, 6) + ")\n"
-	return importing(proof, key) + "\n" + proof
+	proof += "pub conditions : Conditions G.program\nconditions w q args o start deps =\n    (" + indent(defined, 5) + ", λ requires.\n      " + indent(goal, 6) + ")\n"
+	return proof, o.open, defs
 }
 
 // body is a definition without the state that the parts of a loop depend on.
@@ -115,13 +136,18 @@ func (o *outline) body(name string) term {
 func (o *outline) none(name string) bool    { return o.body(name).head == noAccess.head }
 func (o *outline) trivial(name string) bool { return isTrivial(o.body(name)) }
 
-func (o *outline) hole(name string) string {
-	o.holes[name]++
-	if n := o.holes[name]; n > 1 {
-		return fmt.Sprintf("?%s%d", name, n)
+func (o *outline) hole(kind string, at place) string {
+	o.holes[kind]++
+	name := kind
+	if n := o.holes[kind]; n > 1 {
+		name += strconv.Itoa(n)
 	}
+	o.open = append(o.open, Hole{name, kind, slices.Clone(at.facts)})
 	return "?" + name
 }
+
+// learn adds a fact on this path only.
+func (p *place) learn(facts ...string) { p.facts = append(slices.Clip(p.facts), facts...) }
 
 // fresh names something that the proof binds.
 func (o *outline) fresh(name string) string {
@@ -130,6 +156,20 @@ func (o *outline) fresh(name string) string {
 		return fmt.Sprintf("%s%d", name, n)
 	}
 	return name
+}
+
+var paths = regexp.MustCompile(`[\pL_][\pL\pN_]*(\.[\pL\pN_]+)*`)
+
+// usesLocal reports whether a term names something that a step of the proof
+// binds, such as the result of a call. A declaration of its own can't use it.
+func (o *outline) usesLocal(term string) bool {
+	for _, path := range paths.FindAllString(term, -1) {
+		name, _, _ := strings.Cut(path, ".")
+		if o.names[name] > 0 || o.names[strings.TrimRight(name, "0123456789")] > 1 {
+			return true
+		}
+	}
+	return false
 }
 
 // indent shifts all lines but the first.
@@ -230,30 +270,36 @@ func (o *outline) value(e term, at place) string {
 }
 
 // plain mirrors E.plain: the expression can't fail, by its shape alone.
-func plain(e term) bool {
+func (d *definitions) plain(e term) bool {
 	if strings.HasPrefix(e.head, "E.pure") { // it may name its type
 		return true
+	}
+	if body, ok := d.values[e.head]; ok {
+		return d.plain(body)
 	}
 	switch e.head {
 	case "E.bind":
 		_, rest := open(e.args[1])
-		return plain(e.args[0]) && plain(rest)
+		return d.plain(e.args[0]) && d.plain(rest)
 	case "E.lift1":
-		return plain(e.args[1])
+		return d.plain(e.args[1])
 	case "E.lift2":
-		return plain(e.args[1]) && plain(e.args[2])
+		return d.plain(e.args[1]) && d.plain(e.args[2])
 	case "E.branch":
-		return plain(e.args[1]) && plain(e.args[2])
+		return d.plain(e.args[1]) && d.plain(e.args[2])
 	case "E.both", "E.either":
-		return plain(e.args[0]) && plain(e.args[1])
+		return d.plain(e.args[0]) && d.plain(e.args[1])
 	}
 	return false
 }
 
 // safety proves what V.vc asks of an expression, as E.checked lists it.
 func (o *outline) safety(e term, at place) []string {
+	if body, ok := o.defs.values[e.head]; ok {
+		return o.safety(body, at)
+	}
 	switch {
-	case plain(e):
+	case o.defs.plain(e):
 		return nil
 	case e.head == "E.lift1":
 		return o.safety(e.args[1], at)
@@ -261,10 +307,10 @@ func (o *outline) safety(e term, at place) []string {
 		return append(o.safety(e.args[1], at), o.safety(e.args[2], at)...)
 	case e.head == "E.both" || e.head == "E.either":
 		first := o.safety(e.args[0], at)
-		if plain(e.args[1]) {
+		if o.defs.plain(e.args[1]) {
 			return first
 		}
-		return append(first, o.hole("safe")) // only if the first operand asks for it
+		return append(first, o.unsafe(at)) // only if the first operand asks for it
 	case e.head == "E.bind":
 		_, rest := open(e.args[1])
 		return append(o.safety(e.args[0], at), o.safety(rest, at)...)
@@ -282,8 +328,10 @@ func (o *outline) safety(e term, at place) []string {
 			}
 		}
 	}
-	return []string{o.hole("safe")}
+	return []string{o.unsafe(at)}
 }
+
+func (o *outline) unsafe(at place) string { return o.hole(cmp.Or(at.safe, "safe"), at) }
 
 // position finds the range loop that is at this element.
 func (o *outline) position(slice, index term, at place) (position, bool) {
@@ -321,7 +369,15 @@ func (o *outline) holds(name string, at place) string {
 	case at.held != "" && (at.extra == "" && o.none(name) || at.extra == name && o.text(o.body(name), place{}) != ""):
 		return at.held
 	}
-	return o.hole("owned")
+	return o.permission(at)
+}
+
+// permission proves an A.Held or A.Lent, one field at a time.
+func (o *outline) permission(at place) string {
+	if at.valid != "" && at.valid != "start.valid" {
+		at.learn("exists " + at.valid)
+	}
+	return "(record { apart = " + o.hole("apart", at) + "; full = " + o.hole("full", at) + "; part = " + o.hole("part", at) + " })"
 }
 
 // moves reports whether the borrows depend on the heap.
@@ -329,33 +385,147 @@ func (o *outline) moves() bool {
 	return slices.Contains(identifier.FindAllString(flat(o.defs.bodies["spec_keeps"]), -1), "now")
 }
 
-func (o *outline) defined(f term) string {
+// defined proves E.Defined of a fact, and says what E.Says asks for. Each
+// clause gets a hole of its own.
+func (o *outline) defined(f term, at place, kind string) string {
 	switch f.head {
 	case "E.that", "E.all_", "E.one_":
 		return "tt"
 	case "E.also", "E.implies":
-		return "(" + o.defined(f.args[0]) + ", λ _. " + o.defined(f.args[1]) + ")"
+		first := o.defined(f.args[0], at, kind)
+		given := o.fresh("given")
+		at.learn(given)
+		rest := o.defined(f.args[1], at, kind)
+		if !mentions(rest, given) && !strings.Contains(rest, "?") {
+			given = "_"
+		}
+		return "(" + first + ", λ " + given + ". " + rest + ")"
 	case "E.when":
-		return "λ _. " + o.defined(f.args[1])
-	case "E.each", "E.some_", "E.every":
-		_, body := open(f.args[1])
-		if f.head == "E.every" {
-			return "λ _. " + o.defined(body)
-		}
-		return "λ _ _. " + o.defined(body)
+		when := o.fresh("when")
+		at.learn(when)
+		return "λ " + when + ". " + o.defined(f.args[1], at, kind)
+	case "E.each", "E.some_":
+		return o.below(f, at, func(body term, at place) string { return o.defined(body, at, kind) })
+	case "E.every":
+		return o.every(f, at, func(body term, at place) string { return o.defined(body, at, kind) })
 	case "E.need":
-		if plain(f.args[0]) {
-			_, body := open(f.args[1])
-			return o.defined(body)
-		}
+		_, body := open(f.args[1])
+		rest := o.defined(body, at, kind)
+		return tuple(append(o.checks(f.args[0], at, kind), rest)...)
 	}
-	return "?"
+	if body, ok := o.defs.facts[f.head]; ok {
+		return o.defined(body, at, kind)
+	}
+	return o.hole(kind, at)
+}
+
+func (o *outline) says(f term, at place, kind string) string {
+	if isTrivial(f) {
+		return "tt"
+	}
+	switch f.head {
+	case "E.also":
+		return tuple(o.says(f.args[0], at, kind), o.says(f.args[1], at, kind))
+	case "E.implies":
+		defined := ""
+		if !o.defs.sure(f.args[0]) {
+			defined = o.defined(f.args[0], at, "defined")
+		}
+		given := o.fresh("given")
+		at.learn(given)
+		says := "λ " + given + ". " + o.says(f.args[1], at, kind)
+		if defined != "" {
+			return "(" + defined + ", " + says + ")"
+		}
+		return says
+	case "E.when":
+		when := o.fresh("when")
+		at.learn(when)
+		return "λ " + when + ". " + o.says(f.args[1], at, kind)
+	case "E.each":
+		return o.below(f, at, func(body term, at place) string { return o.says(body, at, kind) })
+	case "E.every":
+		return o.every(f, at, func(body term, at place) string { return o.says(body, at, kind) })
+	case "E.need":
+		_, body := open(f.args[1])
+		rest := o.says(body, at, kind)
+		return tuple(append(o.checks(f.args[0], at, "defined"), rest)...)
+	}
+	if body, ok := o.defs.facts[f.head]; ok {
+		return o.says(body, at, kind)
+	}
+	return o.hole(kind, at)
+}
+
+// checks is safety for an expression of a contract.
+func (o *outline) checks(e term, at place, kind string) []string {
+	if o.defs.plain(e) {
+		return nil
+	}
+	return o.safety(e, place{facts: at.facts, safe: kind}) // no loop is known to be at the element
+}
+
+// tuple nests pairs to the right and keeps short ones on a line.
+func tuple(parts ...string) string {
+	rest := parts[len(parts)-1]
+	for _, p := range slices.Backward(parts[:len(parts)-1]) {
+		pair := "(" + p + ", " + rest + ")"
+		if len(pair) > 70 || strings.Contains(pair, "\n") {
+			pair = "(" + p + ",\n" + rest + ")"
+		}
+		rest = pair
+	}
+	return rest
+}
+
+func (o *outline) below(f term, at place, prove func(term, place) string) string {
+	_, body := open(f.args[1])
+	i := o.fresh("i")
+	less := i + "<n"
+	at.learn(less)
+	return "λ " + i + " " + less + ". " + prove(body, at)
+}
+
+func (o *outline) every(f term, at place, prove func(term, place) string) string {
+	_, body := open(f.args[1])
+	return "λ " + o.fresh("x") + ". " + prove(body, at)
+}
+
+// sure mirrors E.sure.
+func (d *definitions) sure(f term) bool {
+	switch f.head {
+	case "E.that", "E.all_", "E.one_":
+		return true
+	case "E.need":
+		_, body := open(f.args[1])
+		return d.plain(f.args[0]) && d.sure(body)
+	case "E.also", "E.implies":
+		return d.sure(f.args[0]) && d.sure(f.args[1])
+	case "E.when":
+		return d.sure(f.args[1])
+	}
+	if body, ok := d.facts[f.head]; ok {
+		return d.sure(body)
+	}
+	return false
+}
+
+// argument puts a proof in parentheses where an application needs them.
+func argument(proof string) string {
+	if strings.HasPrefix(proof, "λ") {
+		return "(" + proof + ")"
+	}
+	return proof
+}
+
+func mentions(proof, name string) bool {
+	return slices.Contains(identifier.FindAllString(proof, -1), name)
 }
 
 // command proves V.vc of a command.
 func (o *outline) command(c term, at place, next after) string {
 	if o.steps++; o.steps > maxSteps {
-		return o.hole("rest")
+		return o.hole("rest", at)
 	}
 	switch c.head {
 	case "C.skip":
@@ -386,10 +556,13 @@ func (o *outline) command(c term, at place, next after) string {
 		_, e := open(c.args[0])
 		safe := o.safety(e, at)
 		if o.paths++; o.paths > maxPaths {
-			return join(o.hole("branch"), safe...)
+			return join(o.hole("branch", at), safe...)
 		}
 		yes, no := o.fresh("yes"), o.fresh("no")
-		return join(fields("then", "λ "+yes+". "+o.command(c.args[1], at, next), "otherwise", "λ "+no+". "+o.command(c.args[2], at, next)), safe...)
+		then, otherwise := at, at
+		then.learn(yes)
+		otherwise.learn(no)
+		return join(fields("then", "λ "+yes+". "+o.command(c.args[1], then, next), "otherwise", "λ "+no+". "+o.command(c.args[2], otherwise, next)), safe...)
 	case "C.store":
 		return o.store(c, at, next)
 	case "C.alloc":
@@ -398,7 +571,7 @@ func (o *outline) command(c term, at place, next after) string {
 		if at.world != "" {
 			at.set(id, at.world+".next")
 		}
-		at.world, at.held = "", ""
+		at.world, at.held, at.valid = "", "", "(valid_new "+at.valid+")"
 		return o.command(rest, at, next)
 	case "C.call":
 		return o.call(c, at, next)
@@ -407,28 +580,44 @@ func (o *outline) command(c term, at place, next after) string {
 		_, a := open(c.args[2])
 		says, lent := "tt", "nothing_asked"
 		if !isTrivial(e) {
-			says = o.hole("assert")
+			says = o.says(e, at, "assert")
 		}
 		if a.head != noAccess.head {
-			lent = o.hole("lent")
+			lent = o.permission(at)
 		}
 		return "(" + says + ", " + lent + ",\n" + next("C.next", at) + ")"
 	case "C.ret":
 		_, e := open(c.args[0])
 		safe, ensures := o.safety(e, at), "λ _ _. tt"
 		if !o.trivial("spec_post") {
-			ensures = "λ back can. " + o.hole("ensures")
+			after := at
+			after.learn("can")
+			ensures = "λ back can.\n    " + indent(o.says(o.body("spec_post"), after, "ensures"), 4)
 		}
 		return join("finishes "+o.holds("spec_gives", at)+" "+ensures, safe...)
 	case "C.append":
-		return o.hole("append")
+		return o.append(c, at, next)
 	case "C.reject":
-		return o.hole("unreachable")
+		return o.hole("unreachable", at)
 	}
 	if name, _, ok := strings.Cut(strings.TrimPrefix(c.head, "("), " "); ok && o.defs.bodies[name].head != "" {
 		return o.loop(name, at, next)
 	}
-	return o.hole("rest")
+	return o.hole("rest", at)
+}
+
+// append uses the theorem that covers both the copy and the write in place. It
+// asks for the whole backing of the slice.
+func (o *outline) append(c term, at place, next after) string {
+	v, rest := open(c.args[6])
+	can := "(record { fits = " + o.hole("safe", at) + "; small = " + o.hole("safe", at) + "; owned = " + o.hole("full", at) + " })"
+	result, now, longer := o.fresh("r"), o.fresh("later"), o.fresh("longer")
+	valid := at.valid
+	at.set(v, result)
+	at.world, at.held, at.valid = now, "", longer+".valid"
+	at.learn(longer+".size", longer+".last", longer+".others", longer+".room", longer+".solid", longer+".full", longer+".source",
+		longer+".frame.heap", longer+".frame.own", longer+".frame.next")
+	return "appending _ _ _ _ _ _ _ " + valid + " " + can + "\n  λ " + result + " " + now + " " + longer + ". " + indent(o.command(rest, at, next), 2)
 }
 
 func (o *outline) store(c term, at place, next after) string {
@@ -441,7 +630,7 @@ func (o *outline) store(c term, at place, next after) string {
 		}
 	}
 	if owned == "" {
-		owned = o.hole("writable")
+		owned = o.hole("writable", at)
 	}
 	at.world = ""
 	switch {
@@ -463,17 +652,32 @@ func (o *outline) call(c term, at place, next after) string {
 	if o.calls > 1 {
 		meets += "." + id
 	}
+	recursive := c.args[1].head == "C.below"
+	callee := "helper" + id
+	if recursive {
+		callee = "spec"
+	}
 	lent := "nothing_lent"
-	if !o.none("helper"+id+"_keeps") || !o.none("helper"+id+"_takes") {
-		lent = o.hole("lent")
+	if !o.none(callee+"_keeps") || !o.none(callee+"_takes") {
+		lent = o.permission(at)
 	}
 	requires := "λ _ _. tt"
-	if !o.trivial("helper" + id + "_pre") {
-		requires = "λ lent can. " + o.hole("requires")
+	if recursive || !o.trivial(callee+"_pre") {
+		before := at
+		before.learn("can")
+		pre := o.body(callee + "_pre")
+		if recursive { // the measure gets smaller
+			that := func(relation string, args ...term) term { return app("E.that", app(relation, args...)) }
+			pre = app("E.also", pre, app("E.need", o.body("limit"), lambda("next",
+				app("E.also", that("Z.◌≤◌", atom("Z.𝟘"), atom("next")), that("Z.◌<◌", atom("next"), atom("limit"))))))
+		}
+		requires = "λ lent can.\n    " + indent(o.says(pre, before, "requires"), 4)
 	}
 	result, now, returned := o.fresh("r"), o.fresh("later"), o.fresh("returned")
 	at.set(v, result)
-	at.world, at.held = now, ""
+	at.world, at.held, at.valid = now, "", returned+".valid"
+	at.learn(returned+".ensures", returned+".frame.heap", returned+".frame.own", returned+".frame.next", returned+".gains.full", returned+".gains.part",
+		returned+".gains.pos", returned+".gains.source", returned+".apart")
 	return join(fields("meets", meets, "lent", lent, "requires", requires,
 		"then", "λ "+result+" "+now+" _ _ "+returned+". "+o.command(rest, at, next)), safe...)
 }
@@ -483,13 +687,29 @@ func (o *outline) call(c term, at place, next after) string {
 func (o *outline) loop(name string, at place, next after) string {
 	info, c := o.defs.loops[name], o.defs.bodies[name]
 	statement, named := o.statement(name, at)
+	if named { // the declarations know nothing else of what comes before
+		at.facts = slices.DeleteFunc(slices.Clone(at.facts), func(f string) bool {
+			return f != "requires" && !slices.Contains(o.defs.theorems, f) && !strings.HasPrefix(f, "start.") && !strings.HasSuffix(f, " start")
+		})
+	}
 	if old, ok := o.proved[name]; ok && (!named || old != statement) {
-		return o.hole("loop") // the other path gets here with other values
+		return o.hole("loop", at) // the other path gets here with other values
+	}
+	// A later loop is part of the exit of this one, among the declarations.
+	extra := " w q args o start"
+	if o.calls > 0 {
+		extra += " deps"
+	}
+	if !o.trivial("spec_pre") {
+		extra += " requires"
+	}
+	if o.part {
+		extra = ""
 	}
 	isRange := c.head == "C.range"
 	now, u, here, test := o.fresh("now"), o.fresh("u"), o.fresh("here"), o.fresh("test")
 
-	inside := place{world: now, held: here + ".owned", known: at.known, index: at.index}
+	inside := place{valid: here + ".valid", world: now, held: here + ".owned", known: at.known, index: at.index, facts: slices.Concat(at.facts, []string{here + ".invariant", here + ".owned.full", "held_read start " + here + ".owned", test})}
 	if !o.none(name + "_holds") {
 		inside.extra = name + "_holds"
 	}
@@ -497,11 +717,11 @@ func (o *outline) loop(name string, at place, next after) string {
 		inside.set("s."+v, u+"."+v)
 	}
 	outside := inside
-	invariant := func(when string) string {
+	invariant := func(when string, at place) string {
 		if o.trivial(name + "_invariant") {
 			return "tt"
 		}
-		return o.hole("invariant_" + when)
+		return argument(o.says(o.body(name+"_invariant"), at, "invariant_"+when))
 	}
 	var statements, rest term
 	binding, less := "", "(below "+test+")"
@@ -518,16 +738,18 @@ func (o *outline) loop(name string, at place, next after) string {
 		}
 	} else {
 		statements, rest = c.args[5], c.args[6]
-		bounded = " " + o.hole("bounded_start")
+		bounded = " " + o.hole("bounded_start", at)
 	}
-	start := invariant("start")
+	start := invariant("start", at)
 	again := func(at place) string {
 		held := o.holds(name+"_holds", at)
 		if isRange {
-			return "goes_on " + less + " " + held + " " + invariant("next")
+			return "goes_on " + less + " " + held + " " + invariant("next", at)
 		}
-		return "continues " + held + " " + o.hole("bounded_next") + " " + o.hole("decreases") + " " + invariant("next")
+		return "continues " + held + " " + o.hole("bounded_next", at) + " " + o.hole("decreases", at) + " " + invariant("next", at)
 	}
+	part := o.part
+	o.part = part || named
 	body := o.command(statements, inside, func(end string, at place) string {
 		switch end {
 		case "C.brk":
@@ -541,6 +763,7 @@ func (o *outline) loop(name string, at place, next after) string {
 		return next(end, at)
 	})
 	exit := next("C.next", outside)
+	o.part = part
 	names := now + " " + u + " " + here + " " + test
 	body = binding + body
 	if named {
@@ -554,26 +777,21 @@ func (o *outline) loop(name string, at place, next after) string {
 				o.parts.WriteString(prefix + part.name + " : G.L" + name[1:] + "_" + part.name + statement + "\n" + prefix + part.name + " " + names + " =\n    " + indent(part.proof, 4) + "\n\n")
 			}
 		}
-		extra := " w q args o start"
-		if o.calls > 0 {
-			extra += " deps"
-		}
-		if !o.trivial("spec_pre") {
-			extra += " requires"
-		}
 		body, exit = name+"_body", name+"_exit"
 		if o.loops == 1 {
 			body, exit = "body", "exit"
 		}
-		body, exit = "("+body+extra+")", "("+exit+extra+")"
+		if extra != "" {
+			body, exit = "("+body+extra+")", "("+exit+extra+")"
+		}
 	} else {
 		body, exit = "(λ "+names+".\n    "+indent(body, 4)+")", "(λ "+names+".\n    "+indent(exit, 4)+")"
 	}
 	if isRange {
 		return "ranges " + first + " " + start + "\n  " + indent(body, 2) + "\n  " + indent(exit, 2)
 	}
-	if !plain(o.body(name + "_test")) {
-		return fields("initially", o.hole("initially"), "test", o.hole("test"), "body", body, "exit", exit)
+	if !o.defs.plain(o.body(name + "_test")) {
+		return fields("initially", o.hole("initially", at), "test", o.hole("test", at), "body", body, "exit", exit)
 	}
 	return "loops " + first + bounded + " " + start + "\n  " + indent(body, 2) + "\n  " + indent(exit, 2)
 }
@@ -599,21 +817,36 @@ func (o *outline) statement(name string, at place) (string, bool) {
 		}
 		out += " (record (G.vars args) { " + strings.Join(values, "; ") + " })"
 	}
-	return out, info.outer
+	return out, info.outer && !o.usesLocal(out)
 }
 
 // vocabulary lists the names that an outline takes from the library.
 var vocabulary = []struct{ module, names string }{
+	{"goverify.GV.Append", "appending"},
+	{"goverify.GV.Auto", "arrays constants keyed literals machine maps routine written"},
+	{"goverify.GV.Collect", "collections or_comm"},
+	{"goverify.GV.Maps", "lookup"},
+	{"goverify.GV.Parts", "parts placed"},
+	{"goverify.GV.Wrap", "equal_words products wrap"},
 	{"goverify.GV.Cmd", "Calls"},
 	{"goverify.GV.Expr", "Says"},
 	{"goverify.GV.Permission", "readable writable"},
-	{"goverify.GV.Proof", "after_store nothing nothing_asked nothing_lent unchanged"},
-	{"goverify.GV.Sound", "Conditions Start"},
+	{"goverify.GV.Proof", "after_store can_read exists held_read nothing nothing_asked nothing_lent reads_old unchanged writes_old"},
+	{"goverify.GV.Recursion", "smaller_is"},
+	{"goverify.GV.Solve", "auto item_other item_same nil_empty sizes text_len_is words"},
+	{"goverify.GV.Sound", "Conditions Start valid_new"},
 	{"goverify.GV.Steps", "below computed continues finishes goes_on index loops places ranges reads reads_own stores"},
-	{"goverify.GV.World", "Shares World"},
+	{"std.Bool", "Bool false true"},
+	{"std.Path", "ap refl"},
+	{"goverify.GV.World", "at_index Shares World bits_ext capacity len lit text_len to_int without"},
 }
 
-func importing(proof, key string) string {
+// generated imports the program and the definitions of its contract.
+func (d *definitions) generated(key string) string {
+	return strings.TrimSuffix(d.uses(), "\n") + "use goverify.Generated." + key + " as G\n"
+}
+
+func importing(proof, generated string) string {
 	used := map[string]bool{}
 	for _, id := range identifier.FindAllString(proof, -1) {
 		root, _, _ := strings.Cut(id, ".")
@@ -637,5 +870,10 @@ func importing(proof, key string) string {
 			out += "use " + x.module + " as " + x.names + "\n"
 		}
 	}
-	return out + "use goverify.Generated." + key + " as G\n"
+	for line := range strings.Lines(generated) {
+		if _, name, _ := strings.Cut(strings.TrimSpace(line), " as "); used[name] || name == "G" {
+			out += line
+		}
+	}
+	return out
 }

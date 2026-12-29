@@ -4,20 +4,19 @@ from goverify.GV.Access use Access, Held, Permits, both, none, writing
 use goverify.GV.Cmd as C
 from goverify.GV.Cmd use Calls, Cmd, Part
 from goverify.GV.Expr use Says, each, need, that
-from goverify.GV.Facts use dec_enc, eqb_nat, full_pos, in_capacity, same_refl
+from goverify.GV.Facts use dec_enc, eqb_nat, full_pos, in_capacity
 use goverify.GV.Permission as P
 from goverify.GV.Proof use handed_over, own_none
 from goverify.GV.Solve use at_hold, at_other, at_same, own_new, own_older, ◌&◌
 from goverify.GV.Sound use valid_alloc
 from goverify.GV.Vc use Frame, Post, Scope, vc
 from goverify.GV.World use
-    Full, Loc, Mem, Readable, Shares, Slice, Val, Valid, World, alloc, at_index, copied, elem, get,
+    Full, Loc, Mem, Readable, Shares, Slice, Valid, World, alloc, at_index, copied, elem, get,
     grown, hold, longer, new_slice, part_region, same, word_limit, write
 use native.Bool as N
-use native.Decide as D
 from std.Bool use Bool, false, true
 from std.Logic use inl, inr, ◌⊎◌
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
 
 -- What the slice `r` in the world `now` is after `append(s, x)` in `w`.
 pub record Appended {A : Type 0} (m : Mem A) (s : Slice A) (x : A) (w : World) (r : Slice A)
@@ -44,7 +43,7 @@ pub record Moved {A : Type 0} (m : Mem A) (s : Slice A) (x : A) (w : World) (r :
   pub frame : Frame (λ _. false) (λ _. false) w now
 
 -- The elements of the longer slice are those of the backing.
-at_longer : {A : Type 0} (m : Mem A) (w : World) (s : Slice A) (i : ℕ)
+pub at_longer : {A : Type 0} (m : Mem A) (w : World) (s : Slice A) (i : ℕ)
     → at_index m w (longer s) i ≡ at_index m w s i
 unfolding at_index
 at_longer m w s i = refl
@@ -67,7 +66,7 @@ copied_last : {A : Type 0} (m : Mem A) (w : World) (s : Slice A) (x z : A)
 copied_last m w s x z =
     let e : N.ltb s.size s.size ≡ false = grind in rw (e, eqb_nat s.size) (dec_enc m x)
 
-room_solid : {A : Type 0} (s : Slice A) → s.size < s.capacity → s.nil ≡ false
+pub room_solid : {A : Type 0} (s : Slice A) → s.size < s.capacity → s.nil ≡ false
 room_solid s room = go s.nil refl
   where
     go : (b : Bool) → s.nil ≡ b → b ≡ false
@@ -208,6 +207,23 @@ copying m layout limit z s x k {w = w} valid readable full fits small rest = ((r
       otherwise = λ e. ((omega small, omega, omega small),
           rest _ _ (copy m s x w valid z (grown w layout s) full (omega small) (omega small)));
     })
+
+-- With room `append` writes the slot after the last element, and needs no
+-- other permission to write.
+pub filling :
+    {o : Calls} {scope : Scope} {σ R A : Type 0} (m : Mem A) (layout limit : ℕ) (z : A)
+    (s : Slice A) (x : A) (k : Slice A → Cmd σ R) {d : Loc → Bool} {w : World} {vars : σ}
+    {q : Post σ R}
+    → Readable w s
+    → s.size < s.capacity
+    → Full w (elem s s.size)
+    → suc s.size < word_limit
+    → vc o scope (k (longer s)) d (write w (elem s s.size) (m.enc x)) vars q
+    → vc o scope (C.append m layout limit z s x k) d w vars q
+unfolding C.append
+filling m layout limit z s x k readable room owned small rest = ((readable, λ _. owned,
+      λ full. absurd (omega (room, full)), small),
+    record { then = λ e. record { owned = owned; then = rest }; otherwise = λ e. absurd grind })
 
 -- With room there is no way around the permission to write.
 pub append_writes :

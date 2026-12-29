@@ -1,0 +1,138 @@
+-- The operators of Go that need more than addition: division, bits, shifts,
+-- strings and parts of slices.
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, min, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from goverify.GV.Expr use Expr, guard
+from goverify.GV.World use
+    Bits, Loc, Readable, Slice, Str, World, at_index, bits, count, joined, mem_bits, of_int,
+    same_bool, tabulate, to_int, word_limit
+use native.Bool as N
+use native.Int as Z
+from native.Int use down, up, ℤ
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use [], ◌∷◌
+from std.Logic use ◌≢◌
+
+-- ── Integers
+
+unfoldable pub negate : {n : ℕ} → Bits n → Bits n
+negate {n} x = bits n (2 ^ n - x.val)
+
+unfoldable pub invert : {n : ℕ} → Bits n → Bits n
+invert {n} x = bits n (2 ^ n - 1 - x.val)
+
+unfoldable pub and_bits : {n : ℕ} → Bits n → Bits n → Bits n
+and_bits {n} x y = bits n (bit_and x.val y.val)
+
+unfoldable pub or_bits : {n : ℕ} → Bits n → Bits n → Bits n
+or_bits {n} x y = bits n (bit_or x.val y.val)
+
+unfoldable pub xor_bits : {n : ℕ} → Bits n → Bits n → Bits n
+xor_bits {n} x y = bits n (bit_xor x.val y.val)
+
+-- `x &^ y`
+abbrev pub clear_bits : {n : ℕ} → Bits n → Bits n → Bits n
+clear_bits x y = and_bits x (invert y)
+
+-- Go rounds a quotient toward zero, and a remainder has the sign of `a`.
+-- The size of an integer is `up + down`, of which one is zero.
+abbrev pub size : ℤ → ℕ
+size a = up a + down a
+
+unfoldable pub quot : ℤ → ℤ → ℤ
+quot a b =
+    let m = size a / size b in
+    cond (same_bool (Z.ltb a Z.𝟘) (Z.ltb b Z.𝟘)) (Z.of_nat m) (Z.neg_of_nat m)
+
+unfoldable pub rem : ℤ → ℤ → ℤ
+rem a b = let m = size a % size b in cond (Z.ltb a Z.𝟘) (Z.neg_of_nat m) (Z.of_nat m)
+
+-- Division by zero panics.
+abbrev pub int_div : ℤ → ℤ → Expr ℤ
+int_div a b = guard (b ≢ Z.𝟘) (quot a b)
+
+abbrev pub int_rem : ℤ → ℤ → Expr ℤ
+int_rem a b = guard (b ≢ Z.𝟘) (rem a b)
+
+abbrev pub signed_div : {n : ℕ} → Bits n → Bits n → Expr (Bits n)
+signed_div {n} x y = guard (y ≢ bits n 0) (of_int n (quot (to_int x) (to_int y)))
+
+abbrev pub signed_rem : {n : ℕ} → Bits n → Bits n → Expr (Bits n)
+signed_rem {n} x y = guard (y ≢ bits n 0) (of_int n (rem (to_int x) (to_int y)))
+
+abbrev pub unsigned_div : {n : ℕ} → Bits n → Bits n → Expr (Bits n)
+unsigned_div {n} x y = guard (y ≢ bits n 0) (bits n (x.val / y.val))
+
+abbrev pub unsigned_rem : {n : ℕ} → Bits n → Bits n → Expr (Bits n)
+unsigned_rem {n} x y = guard (y ≢ bits n 0) (bits n (x.val % y.val))
+
+-- A negative count panics. From the width of the operand on, all bits are
+-- shifted out, so a larger count does no more.
+unfoldable pub shifted_left : {n : ℕ} → Bits n → ℕ → Bits n
+shifted_left {n} x k = bits n (x.val * 2 ^ min n k)
+
+unfoldable pub shifted_right : {n : ℕ} → Bits n → ℕ → Bits n
+shifted_right {n} x k = bits n (x.val / 2 ^ min n k)
+
+-- The same for a signed operand, which rounds down
+unfoldable pub signed_right : {n : ℕ} → Bits n → ℕ → Bits n
+signed_right {n} x k = of_int n (Z.◌/◌ (to_int x) (Z.of_nat (2 ^ min n k)))
+
+abbrev pub shift : {n : ℕ} → (Bits n → ℕ → Bits n) → Bits n → ℤ → Expr (Bits n)
+shift f x c = guard (Z.◌≤◌ Z.𝟘 c) (f x (up c))
+
+-- `max` and `min` of an unsigned type
+unfoldable pub larger_unsigned : {n : ℕ} → Bits n → Bits n → Bits n
+larger_unsigned x y = cond (N.ltb x.val y.val) y x
+
+unfoldable pub smaller_unsigned : {n : ℕ} → Bits n → Bits n → Bits n
+smaller_unsigned x y = cond (N.ltb y.val x.val) y x
+
+-- ── Strings
+
+-- The length of a string is an int, so a longer result has no value here.
+abbrev pub concat : Str → Str → Expr Str
+concat a b = guard (count a + count b < word_limit) (joined a b)
+
+-- Strings are ordered by their first different byte.
+unfoldable pub text_lt : Str → Str → Bool
+text_lt x [] = false
+text_lt [] (b ∷ y) = true
+text_lt (a ∷ x) (b ∷ y) = cond (N.ltb a.val b.val) true (N.eqb a.val b.val && text_lt x y)
+
+-- `string(s)` copies the bytes.
+abbrev pub byte_string : World → Slice (Bits 8) → Expr Str
+byte_string w s = guard (Readable w s) (tabulate s.size (at_index mem_bits w s))
+
+-- ── Parts of a slice
+
+-- `s[m:n]` shares the elements of `s`. Its bounds are checked first.
+abbrev pub view : {A : Type 0} → Slice A → ℕ → ℕ → Slice A
+view s m n = record {
+  id = s.id;
+  offset = s.offset + min m s.capacity;
+  size = min n s.capacity - m;
+  capacity = s.capacity - m;
+  nil = s.nil;
+  fits = omega;
+  small = omega s.small;
+  empty = λ e. omega (s.empty e);
+  address = λ e. ((s.address e).0, omega (s.address e, s.empty e));
+}
+
+abbrev pub InPart : {A : Type 0} → Slice A → ℤ → ℤ → Type 0
+InPart s m n = (Z.◌≤◌ Z.𝟘 m) × (Z.◌≤◌ m n) × (up n ≤ s.capacity)
+
+abbrev pub part : {A : Type 0} → Slice A → ℤ → ℤ → Expr (Slice A)
+part s m n = guard (InPart s m n) (view s (up m) (up n))
+
+-- The same for bounds that are natural numbers
+abbrev pub piece : {A : Type 0} → Slice A → ℕ → ℕ → Expr (Slice A)
+piece s m n = guard ((m ≤ n) × (n ≤ s.capacity)) (view s m n)
+
+-- A permission for `s[m:n]` asks for the same bounds.
+abbrev pub in_part : {A : Type 0} → Slice A → ℤ → ℤ → Expr Unit
+in_part s m n = guard (InPart s m n) tt
+
+abbrev pub view_region : {A : Type 0} → Slice A → ℕ → ℕ → Loc → Bool
+view_region s m n l =
+    not s.nil && N.eqb l.0 s.id && N.leb (s.offset + m) l.1 && N.ltb l.1 (s.offset + n)

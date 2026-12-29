@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -77,13 +76,10 @@ func TestSelfVerification(t *testing.T) {
 	}
 	// Track identities so adding an easy proof cannot mask a regression.
 	required := []string{
-		".(destination).blank", ".isLiteral", ".newModelPool", ".specKey", ".(*parser).cur",
+		".(destination).blank", ".isLiteral", ".(*anttModel).Close", ".specKey", ".(*parser).cur",
 		".(*parser).pop", ".(*parser).eat", ".(*parser).want", ".appendToken", ".(observation).failed",
 		".isReturn", ".record", ".project", ".zero", "/internal/ir.GoSizes", "/internal/ir.IsTuple",
-		"/internal/lean.(memoryPrinter).postcondition", "/internal/lean.identStart",
-		"/internal/lean.identPart", "/internal/lean.atom", "/internal/property.index",
-		"/internal/property/worker.gvBool",
-		".newLibrary", "/internal/guard.(Problem).Error", "/internal/lean.(*module).definitions",
+		"/internal/property.index", "/internal/property/worker.gvBool", ".newLibrary", "/internal/antt.(term).isEmpty", "/internal/guard.(Problem).Error",
 	}
 	for _, node := range strings.Fields(`
 		Skip Reject Block Assign If Check Return Break Continue Loop
@@ -98,11 +94,9 @@ func TestSelfVerification(t *testing.T) {
 		Unbox UnboxOr Var Counter Deref ApplyBuiltin`) {
 		required = append(required, "/internal/ir.("+node+").valueNode")
 	}
-	// These rest on antt proofs. The antt tests in CI check them.
-	needAntt := []string{".(*parser).pop", ".(*parser).eat", ".(*parser).want", ".appendToken"}
 	for _, command := range []string{"generate", "check"} {
-		if testing.Short() && command == "check" {
-			continue
+		if command == "check" {
+			needsAntt(t)
 		}
 		args := []string{command, "--verbose"}
 		args = append(args, "--safety", filepath.Join(root, "..."))
@@ -131,10 +125,6 @@ func TestSelfVerification(t *testing.T) {
 			}
 		}
 		for _, key := range required {
-			if !seen[key] && command == "check" && os.Getenv("ANTT_HOME") == "" && slices.Contains(needAntt, key) {
-				t.Log("not checked without antt:", key)
-				seen[key] = true
-			}
 			if !seen[key] {
 				t.Errorf("lost %s %s", status, key)
 			}

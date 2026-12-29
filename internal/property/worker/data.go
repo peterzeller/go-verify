@@ -163,7 +163,7 @@ func gvBool(b bool) uint64 {
 	return 0
 }
 
-// A typed stream of unsigned words lets Lean read the exact Go bit
+// A typed stream of unsigned words lets the model read the exact Go bit
 // patterns without a decimal float conversion or UTF-8 normalization.
 func (m gvMemory) words(buf []uint64, v reflect.Value) []uint64 {
 	gvDepth()

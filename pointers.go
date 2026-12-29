@@ -10,7 +10,7 @@ import (
 )
 
 // A pointer is an ordinary value: copies refer to the same object and every
-// read or store goes to the heap. Lean checks the shares, so the translator
+// read or store goes to the heap. The proof checks the shares, so the translator
 // tracks no aliases. A local whose address is taken lives in a heap object
 // of its own from its declaration on, and the program holds a pointer to it.
 

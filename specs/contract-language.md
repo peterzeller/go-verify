@@ -163,7 +163,7 @@ def count(s seq[int], P func(int) bool) integer {
 ```
 
 - Parameters and results can have any type, including functions and contents types.
-- A definition may call itself if one parameter gets smaller in every call. ✔ The verifier finds the parameter, and Lean checks each call. `decreases` can be added later for recursion where that isn't enough.
+- A definition may call itself if one parameter gets smaller in every call. ✔ The verifier finds the parameter, and the proof covers each call. `decreases` can be added later for recursion where that isn't enough.
 - A definition that contains permissions has the result type `assertion`. It may also be recursive, as shown [below](#recursive-structures).
 
 ## Permissions
@@ -366,7 +366,7 @@ A loop needs an `invariant`. After an `if` it is optional and useful when the tw
 
 Named contracts (`func F(…) spec strong`) and `uses F.strong` stay as they are.
 
-✔ An earlier version of this plan had a `lemma` form for facts that need induction. Lean already has lemmas, so contracts don't need them. All proofs share the definitions of a contract file, and [Lean files of the user](../docs/goverify.md#shared-lemmas) can state lemmas about them for several proofs.
+✔ An earlier version of this plan had a `lemma` form for facts that need induction. antt already has lemmas, so contracts don't need them. All proofs share the definitions of a contract file, and [lemma files of the user](../docs/goverify.md#shared-lemmas) can state lemmas about them for several proofs.
 
 ## Grammar
 
@@ -399,77 +399,80 @@ expr       = Go expression
 
 **Removed:** `pred`, `pure`, `opaque`, type invariants, `returns`, `assumes`, `unreachable`, the loop selectors `var` and `named`, `indices`, `has`, `completed`, `mathInt`, `sameSlot`, `sameBits` and `isError`.
 
-## Meaning in Lean
+## Meaning in the model
 
 An assertion is a relation between a world and the amounts it asks for:
 
-```lean
-abbrev Assertion := World → Shares → Prop
+```text
+Assertion = World → Shares → Proposition
 
 -- `&&` adds the amounts.
-def both (A B : Assertion) : Assertion := fun w m =>
-  ∃ a b : Shares, (∀ l, 0 ≤ a l ∧ 0 ≤ b l ∧ m l = a l + b l) ∧ A w a ∧ B w b
+both A B w m = there are a and b with m l = a l + b l for each location l, and A w a and B w b
 ```
+
+The [library](../antt/src/GV/Access.antt) says the same with the locations that an assertion reads and writes, and the condition that its parts are apart.
 
 A contract is just a precondition and a postcondition. The separate read and write regions disappear. A call runs the function with the lent amounts only, and one rule describes what any code can do:
 
-```lean
--- It never gains a share, and it changes only locations that it held in full.
-def Frame (w w' : World) :=
-  w.next ≤ w'.next ∧ ∀ l : Loc, l.1 < w.next →
-    w'.own l ≤ w.own l ∧ (w.own l < 1 → w'.heap l = w.heap l)
+```antt
+-- What any code can do to the locations that exist when it starts. It never
+-- gains a share, and it changes only locations that it held in full.
+pub record Evolves (w w' : World) : Type 0 where
+  pub next : w.next ≤ w'.next
+  pub growth : w'.growth ≡ w.growth
+  pub less : (l : Loc) → l.0 < w.next → w'.own l ≤ᵠ w.own l
+  pub kept : (l : Loc) → l.0 < w.next → w.own l <ᵠ 𝟙 → w'.heap l ≡ w.heap l
 ```
 
 This replaced the write regions, the rules about allocation order and the ownership tracking in the Go translator.
 
 ### Local variables
 
-The Go side should only translate, one construct at a time. What a proof relies on beyond that belongs in Lean, where the soundness theorem covers it.
+The Go side should only translate, one construct at a time. What a proof relies on beyond that belongs in the library, where the soundness theorem covers it.
 
-Before stage 3 that wasn't quite so. Programs in Lean had no mutable variables, so each assignment made a new value, and the translator worked out which variables may have changed after an `if` and around a loop. Take `n := 1; if b { n = 2 }; return n`. If the translator had missed `n`, the code after the `if` would have used 1, and Lean would have accepted a proof that the function always returns 1.
+Before stage 3 that wasn't quite so. Programs in the model had no mutable variables, so each assignment made a new value, and the translator worked out which variables may have changed after an `if` and around a loop. Take `n := 1; if b { n = 2 }; return n`. If the translator had missed `n`, the code after the `if` would have used 1, and a proof would have been accepted that the function always returns 1.
 
 The core now has variables, assignment and sequencing, so each Go statement becomes one command:
 
-| Go | Lean |
+| Go | Model |
 | --- | --- |
 | `n = 2` | `assign n 2` |
 | `A; B` | `seq A B` |
 | `if c { A } else { B }` | `branch c A B` |
-| `for c { A }` | `loop c inv measure A` |
+| `for c { A }` | `loop`, with the test `c`, the invariant, the measure and the body `A` |
 | `return e`, `break`, `continue` | `ret e`, `brk`, `cont` |
 
-An invariant needn't mention variables that the loop leaves alone. For this, the rule for loops lets a proof add any fact `keep` about the variables, if it shows that every iteration preserves the fact. The proof tactic proposes that the variables without an assignment keep their values. A wrong proposal fails in Lean, so neither the translator nor the tactic has to be trusted. `join.go` and the search for changed variables in `loops.go` are gone.
+An invariant needn't mention variables that the loop leaves alone. For this, the generated loop says which variables it assigns. Each iteration has to show that the others keep their values, and the proof can then use that they do. A wrong list fails in the proof, so the translator doesn't have to be trusted. `join.go` and the search for changed variables in `loops.go` are gone.
 
-The translator still matches each use of a name to its variable, and it still turns Go expressions into Lean expressions. That part stays trusted.
+The translator still matches each use of a name to its variable, and it still turns Go expressions into expressions of the model. That part stays trusted.
 
 ### What has been checked
 
-The core is part of [Memory.lean](../lean/Memory.lean). Lean accepts it with only the three permitted axioms, and [MemoryTests.lean](../lean/MemoryTests.lean) checks this on every run.
+The core is in [antt/src/GV](../antt/README.md#the-parts). The soundness theorem uses no axiom, and [TestAnttSoundness](../antt_test.go) checks this on every run.
 
 | Theorem | Shows |
 | --- | --- |
-| `sound`, `total` | The verification conditions are enough for total correctness. |
-| `Access.Lent.split`, `Access.Lent.join` | `A && B` can be lent exactly when there are two separate parts, one for `A` and one for `B`. |
-| `call_frame`, `call_gains` | What a caller knows after a call follows from the shares that it lent and got back. |
-| the examples | `Swap`, `idOrNew` and a caller, an `if` followed by a loop, and a program that writes after giving its permission away, which Lean proves isn't correct. |
+| `total` | The verification conditions are enough for total correctness. This includes what a caller knows after a call, which follows from the shares that it lent and got back. |
+| `recursive` | A function that calls itself with a smaller measure ends. |
+| `given_away`, `unowned_assert` | The [rules of the model](../testdata/antt/Model.antt) allow no run that writes after giving its permission away, or that asserts a permission it doesn't have. |
 
-Recursive structures came in stage 5. An [earlier prototype](https://github.com/peterzeller/go-verify/blob/6e934b2/specs/contract-language.lean) shows on a simpler core that a recursive list survives writes elsewhere (`list_frame`) and can be extended (`list_push`). `GV.Mem.Owned` in [the library](../lean/Memory.lean) now has both, and `GV.Mem.recursive` shows that recursion with `decreases list(n)` ends.
+Recursive structures came in stage 5. In [Owned.antt](../antt/src/GV/Owned.antt), `kept` shows that a structure survives writes elsewhere, and `open_step` and `close_step` take one step of its definition apart and put it together again.
 
 ## Proofs
 
-**Code after an `if` appears once.** Today it is copied into both branches. Eight `if`s in a row give 255 branches, and proof time grew from 5 s with four to 23 s with six. Stage 1 solved the first half with `Cmd.join`, a definition that names the shared code, so the trusted core didn't change. The program for eight `if`s shrank from 304 KB to 13 KB, and the proof with six took 13 s instead of 23 s.
+**Code after an `if` appears once.** At first it was copied into both branches, so eight `if`s in a row gave 255 branches. Stage 1 named the shared code, and stage 3 made it the second part of a `seq`.
 
-The proof still visits every path, so its time doubles with each `if`. An `invariant` after an `if` (stage 4) will let it continue once with what both branches established. The sequencing command `Cmd.seq` makes this possible. Assignments without other effects could be merged into a conditional value automatically. In an experiment that took 3 s for six `if`s, but the closing tactics don't handle the resulting goals yet.
+A proof still visits every path, so its time doubles with each `if`, unless it proves what follows [once as a declaration of its own](../antt/README.md#proof-style). An `invariant` after an `if` (stage 4) will let it continue once with what both branches established. The sequencing command `seq` makes this possible. Assignments without other effects could be merged into a conditional value automatically.
 
-**One solver, extended by lemmas.** Today's 59 tactics mostly match particular goal shapes, and they miss simple goals. For a function that returns `l.p`, they don't prove `result == l.p`, while Lean's `grind` does once it is given three definitions. The proposal:
+**One solver, extended by lemmas.** Special solvers for particular goal shapes miss simple goals of other shapes. So:
 
-1. A directed step turns the program into named conditions, as `go_mem_vcs` does now.
-2. A permission step works out what to lend at each call. It is the only part that needs its own search.
-3. `grind` closes the rest, using lemmas registered with an attribute. Library lemmas and the user's lemma files are registered the same way.
+1. A directed step turns the program into named conditions. The [outline](../antt/README.md#routine-steps) does this.
+2. A permission step works out what to lend at each call.
+3. `grind` and `omega` close the rest, using [rulesets](../antt/README.md#automation) of lemmas.
 
-`grind` isn't a complete replacement: it also failed on a goal about a single slice write that `go_mem_auto` missed too. A special tactic can stay where it is clearly faster, but not as the only way to prove something.
+A [decision procedure](../antt/README.md#deciding-slice-permissions) can help where it is clearly faster, but not as the only way to prove something.
 
-The parts that make results trustworthy don't change: `TotalCorrect` never mentions tactics, and the axiom audit is independent of the proof script.
+The parts that make results trustworthy don't change: `TotalCorrect` never mentions a solver, and the axiom audit is independent of the proof script.
 
 ## Stages ✔
 
@@ -489,7 +492,7 @@ Three things came out of stage 2:
 
 - `parser.pop`, `eat` and `want` no longer state that the tokens stay unchanged. The old clause compared two reads of the entry state, so it said nothing. Since stage 3 it follows from the read permission.
 - `lo..hi` wraps like other Go arithmetic, so `i in 0..len(xs)+1` is not a safe way to write `0 <= i && i <= len(xs)`.
-- Sets, multisets and dicts have no executable form in Lean. The native Go tests cover them, and the comparison between Go and Lean skips the clauses that use them.
+- The native Go tests cover sets, multisets and dicts. The comparison between Go and the model skips the clauses that use them.
 
 A stage is done when:
 

@@ -1,0 +1,764 @@
+-- Runs programs on concrete inputs, so that Go can compare the model with real
+-- executions. `run_sound` proves that each run is one of those that `Runs`
+-- allows, which is what proofs are about.
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from goverify.GV.Access use Access, Lent
+use goverify.GV.Cmd as C
+from goverify.GV.Cmd use Cmd, End
+use goverify.GV.Expr as E
+from goverify.GV.Expr use Expr, Fact, if_
+use goverify.GV.Share as S
+use goverify.GV.World as W
+from goverify.GV.World use World
+use native.Bool as N
+from native.Decide use ℕ_discrete
+use native.Int as Z
+from native.Int use ℤ
+use native.Rat as Q
+from native.Rat use ℚ_discrete, 𝟘, 𝟙
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Why a run stops early. `unsupported` is a statement that no program decides.
+pub data Fault : Type 0 where
+  panic : Fault
+  rejected : Fault
+  asserted : ℕ → Fault
+  unsupported : Fault
+  fuel : Fault
+
+pub data Try (A : Type 0) : Type 0 where
+  got : A → Try A
+  failed : Fault → Try A
+
+abbrev pub then : {A B : Type 0} → Try A → (A → Try B) → Try B
+then (got x) k = k x
+then (failed f) k = failed f
+
+-- An assert that has no value is a false one.
+abbrev pub asserting : {A : Type 0} → ℕ → Try A → Try A
+asserting id (failed panic) = failed (asserted id)
+asserting id x = x
+
+-- ── Expressions
+
+-- How to decide each condition of an expression
+abbrev pub Checks : {A : Type 0} → Expr A → Type 0
+Checks (E.pure x) = Unit
+Checks (E.guard ok x) = Dec ok
+Checks (E.bind {A} e k) = Checks e × ((x : A) → Checks (k x))
+Checks (E.branch b l r) = Checks l × Checks r
+Checks (E.call e) = Checks e
+Checks (E.bounded all n body) = (i : ℕ) → Checks (body i)
+
+-- Every element is visited, since each has to be defined.
+abbrev pub fold : Bool → ℕ → (ℕ → Try Bool) → Try Bool
+fold all zero f = got all
+fold all (suc n) f =
+    then (fold all n f) λ a. then (f n) λ b. got (if_ all (if_ a b false) (if_ a true b))
+
+unfoldable pub compute : {A : Type 0} (e : Expr A) → Checks e → Try A
+compute (E.pure x) c = got x
+compute (E.guard ok x) (yes p) = got x
+compute (E.guard ok x) (no p) = failed panic
+compute (E.bind e k) c = then (compute e c.0) λ x. compute (k x) (c.1 x)
+compute (E.branch true l r) c = compute l c.0
+compute (E.branch false l r) c = compute r c.1
+compute (E.call e) c = compute e c
+compute (E.bounded all n body) c = fold all n λ i. compute (body i) (c i)
+
+-- ── Facts
+
+abbrev pub Tests : Fact → Type 0
+Tests (E.that p) = Dec p
+Tests (E.need {A} e k) = Checks e × ((x : A) → Tests (k x))
+Tests (E.also f g) = Tests f × Tests g
+Tests (E.implies f g) = Tests f × Tests g
+Tests (E.when b f) = Tests f
+Tests (E.each n f) = (i : ℕ) → Tests (f i)
+Tests (E.some_ n f) = (i : ℕ) → Tests (f i)
+Tests (E.all_ n p) = (i : ℕ) → Dec (p i)
+Tests (E.one_ n p) = (i : ℕ) → Dec (p i)
+Tests (E.every A f) = Unit
+Tests (E.any_ A f) = Unit
+
+abbrev pub decided : {p : Type 0} → Dec p → Bool
+decided (yes _) = true
+decided (no _) = false
+
+unfoldable pub test : (f : Fact) → Tests f → Try Bool
+test (E.that p) t = got (decided t)
+test (E.need e k) t = then (compute e t.0) λ x. test (k x) (t.1 x)
+test (E.also f g) t = then (test f t.0) λ a. if_ a (test g t.1) (got false)
+test (E.implies f g) t = then (test f t.0) λ a. if_ a (test g t.1) (got true)
+test (E.when b f) t = if_ b (test f t) (got true)
+test (E.each n f) t = fold true n λ i. test (f i) (t i)
+test (E.some_ n f) t = fold false n λ i. test (f i) (t i)
+test (E.all_ n p) t = fold true n λ i. got (decided (t i))
+test (E.one_ n p) t = fold false n λ i. got (decided (t i))
+test (E.every A f) t = failed unsupported
+test (E.any_ A f) t = failed unsupported
+
+-- ── Loop contracts
+
+-- What is wrong with a loop contract. It never changes the run.
+pub data Kind : Type 0 where
+  undecided : Kind
+  unsafe_invariant : Kind
+  invariant : Kind
+  unsafe_measure : Kind
+  decreases : Kind
+
+-- The first problem of a run, with the number of rounds before it
+abbrev pub Issue : Type 0
+Issue = Option (Kind × ℕ)
+
+abbrev pub first : Issue → Issue → Issue
+first none i = i
+first (some i) _ = some i
+
+abbrev pub holds : ℕ → Try Bool → Issue
+holds n (got true) = none
+holds n (got false) = some (invariant, n)
+holds n (failed unsupported) = some (undecided, n)
+holds n (failed _) = some (unsafe_invariant, n)
+
+abbrev pub smaller : ℕ → Option ℤ → Try ℤ → Issue
+smaller n _ (failed _) = some (unsafe_measure, n)
+smaller n none (got m) = if_ (Z.ltb m (Z.of_nat 0)) (some (decreases, n)) none
+smaller n (some before) (got m) =
+    if_ (Z.ltb m (Z.of_nat 0) || Z.leb before m) (some (decreases, n)) none
+
+abbrev pub measured : Try ℤ → Option ℤ
+measured (got m) = some m
+measured (failed _) = none
+
+-- ── Programs
+
+pub record Ran (σ R : Type 0) : Type 0 where
+  pub end : End R
+  pub world : World
+  pub vars : σ
+  pub issue : Issue
+  pub left : ℕ  -- steps
+
+pub record Called (B : Type 0) : Type 0 where
+  pub value : B
+  pub world : World
+  pub issue : Issue
+  pub left : ℕ
+
+-- The body of a function that a program calls
+pub record Callee (id : ℕ) (A B : Type 0) : Type 0 where
+  pub go : ℕ → ℕ → World → A → Try (Called B)
+
+-- An assert that lends nothing
+pub record Free {σ : Type 0} (a : World → σ → Access) : Type 0 where
+  pub free : (w : World) (s : σ) → Lent (a w s) w
+
+-- What a run needs to know about each command
+abbrev pub Steps : {σ R : Type 0} → Cmd σ R → Type 0
+Steps C.reject = Unit
+Steps C.skip = Unit
+Steps {σ} (C.assign e) = (w : World) (s : σ) → Checks (e w s)
+Steps (C.seq a b) = Steps a × Steps b
+Steps {σ} (C.bind {τ = τ} e k) = ((w : World) (s : σ) → Checks (e w s)) × ((x : τ) → Steps (k x))
+Steps {σ} (C.branch e a b) = ((w : World) (s : σ) → Checks (e w s)) × (Steps a × Steps b)
+Steps {σ} (C.store l v) = (w : World) (s : σ) → Checks (l w s) × Checks (v w s)
+Steps (C.alloc init k) = (i : ℕ) → Steps (k i)
+Steps {σ} (C.call {A = A} {B = B} id c a k) =
+    ((w : World) (s : σ) → Checks (a w s)) × (Callee id A B × ((x : B) → Steps (k x)))
+Steps {σ} (C.loop g t i h m b p) =
+    ((w : World) (s : σ) → Checks (t w s) × (Tests (i w s) × Checks (m w s))) × (Steps b × Steps p)
+Steps {σ} (C.check n e a) = ((w : World) (s : σ) → Tests (e w s)) × Free a
+Steps C.brk = Unit
+Steps C.cont = Unit
+Steps {σ} (C.ret e) = (w : World) (s : σ) → Checks (e w s)
+
+abbrev pub ended : {σ R : Type 0} → ℕ → End R → World → σ → Try (Ran σ R)
+ended b r w s = got (record { end = r; world = w; vars = s; issue = none; left = b })
+
+abbrev pub blame : {σ R : Type 0} → Issue → Ran σ R → Try (Ran σ R)
+blame i r = got (record r { issue = first i r.issue })
+
+abbrev pub Next : Type 0 → Type 0 → Type 0
+Next σ R = ℕ → World → σ → Try (Ran σ R)
+
+-- What follows runs only after a normal end.
+abbrev pub andThen : {σ R : Type 0} → Ran σ R → Next σ R → Try (Ran σ R)
+andThen (record { end = C.next; world = w; vars = s; issue = i; left = b }) k =
+    then (k b w s) (blame i)
+andThen r k = got r
+
+-- The same after the body of a loop
+abbrev pub round : {σ R : Type 0} → Ran σ R → Next σ R → Try (Ran σ R)
+round (record { end = C.next; world = w; vars = s; issue = i; left = b }) k =
+    then (k b w s) (blame i)
+round (record { end = C.continued; world = w; vars = s; issue = i; left = b }) k =
+    then (k b w s) (blame i)
+round (record { end = C.broke; world = w; vars = s; issue = i; left = b }) k =
+    got (record { end = C.next; world = w; vars = s; issue = i; left = b })
+round r k = got r
+
+-- The step after a round has to end normally.
+abbrev pub stepped : {σ R : Type 0} → Ran σ R → Next σ R → Try (Ran σ R)
+stepped (record { end = C.next; world = w; vars = s; issue = i; left = b }) k =
+    then (k b w s) (blame i)
+stepped r k = failed rejected
+
+abbrev pub stored :
+    {σ R : Type 0} {w : World} {l : W.Loc} → Dec (w.own l ≡ 𝟙) → ℕ → σ → W.Val → Try (Ran σ R)
+stored {w = w} {l = l} (yes _) b s v = ended b C.next (W.write w l v) s
+stored (no _) b s v = failed panic
+
+-- `depth` bounds the nesting and `b` the number of commands. `turn` and
+-- `before` count the rounds of a loop and hold its last measure.
+unfoldable pub run : {σ R : Type 0} (depth : ℕ)
+    → ℕ
+    → ℕ
+    → Option ℤ
+    → (c : Cmd σ R) → Steps c
+    → World
+    → σ
+    → Try (Ran σ R)
+run zero b turn before c t w s = failed fuel
+run (suc n) zero turn before c t w s = failed fuel
+run (suc n) (suc b) turn before C.reject t w s = failed rejected
+run (suc n) (suc b) turn before C.skip t w s = ended b C.next w s
+run (suc n) (suc b) turn before (C.assign e) t w s =
+    then (compute (e w s) (t w s)) λ y. ended b C.next w y
+run (suc n) (suc b) turn before (C.seq c d) t w s =
+    then (run n b 0 none c t.0 w s) λ r. andThen r λ b' w' s'. run n b' 0 none d t.1 w' s'
+run (suc n) (suc b) turn before (C.bind e k) t w s =
+    then (compute (e w s) (t.0 w s)) λ x. run n b 0 none (k x) (t.1 x) w s
+run (suc n) (suc b) turn before (C.branch e c d) t w s =
+    then (compute (e w s) (t.0 w s))
+      λ x. if_ x (run n b 0 none c t.1.0 w s) (run n b 0 none d t.1.1 w s)
+run (suc n) (suc b) turn before (C.store l v) t w s =
+    then (compute (l w s) (t w s).0) λ x.
+      then (compute (v w s) (t w s).1) λ y. stored {w = w} {l = x} (ℚ_discrete (w.own x) 𝟙) b s y
+run (suc n) (suc b) turn before (C.alloc init k) t w s =
+    run n b 0 none (k w.next) (t w.next) (W.alloc w (init w s)) s
+run (suc n) (suc b) turn before (C.call id c a k) t w s = then (compute (a w s) (t.0 w s)) λ x.
+    then (t.1.0.go n b w x)
+      λ y. then (run n y.left 0 none (k y.value) (t.1.1 y.value) y.world s) (blame y.issue)
+run (suc n) (suc b) turn before (C.loop g e i h m c p) t w s =
+    let last = compute (m w s) (t.0 w s).1.1 in
+    let issue = first (holds turn (test (i w s) (t.0 w s).1.0)) (smaller turn before last) in
+    then (compute (e w s) (t.0 w s).0) λ x.
+      if_ x
+        (then
+          (then (run n b 0 none c t.1.0 w s) λ r. round r λ b' w' s'.
+            then (run n b' 0 none p t.1.1 w' s') λ q.
+              stepped q λ b'' w'' s''.
+                run n b'' (suc turn) (measured last) (C.loop g e i h m c p) t w'' s'')
+          (blame issue))
+        (then (ended b C.next w s) (blame issue))
+run (suc n) (suc b) turn before (C.check id e a) t w s =
+    then (asserting id (test (e w s) (t.0 w s)))
+      λ x. if_ x (ended b C.next w s) (failed (asserted id))
+run (suc n) (suc b) turn before C.brk t w s = ended b C.broke w s
+run (suc n) (suc b) turn before C.cont t w s = ended b C.continued w s
+run (suc n) (suc b) turn before (C.ret e) t w s =
+    then (compute (e w s) (t w s)) λ x. ended b (C.gave x) w s
+
+-- The body of a callee, as an instance of `Callee`
+abbrev pub returned : {σ B : Type 0} → Try (Ran σ B) → Try (Called B)
+returned (got (record { end = C.gave x; world = w; vars = s; issue = i; left = b })) =
+    got (record { value = x; world = w; issue = i; left = b })
+returned (got _) = failed rejected
+returned (failed f) = failed f
+
+-- ── Soundness
+
+parts : {A B : Type 0} (x : Try A) {k : A → Try B} {b : B}
+    → then x k ≡ got b
+    → (a : A) × (x ≡ got a) × (k a ≡ got b)
+parts (got a) h = (a, refl, h)
+parts (failed f) h = absurd cc
+
+asserted_got : {A : Type 0} {id : ℕ} (x : Try A) {a : A} → asserting id x ≡ got a → x ≡ got a
+asserted_got (got x) h = h
+asserted_got (failed panic) h = absurd cc
+asserted_got (failed rejected) h = h
+asserted_got (failed (asserted n)) h = h
+asserted_got (failed unsupported) h = h
+asserted_got (failed fuel) h = h
+
+value : {A : Type 0} {a b : A} → got a ≡ got b → a ≡ b
+value h = cc
+
+abbrev Below : ℕ → (ℕ → Type 0) → Type 0
+Below n P = (i : ℕ) → i < n → P i
+
+snoc : {P : ℕ → Type 0} (n : ℕ) → Below n P → P n → Below (suc n) P
+snoc {P} n below last i h = go (ℕ_discrete i n)
+  where
+    go : Dec (i ≡ n) → P i
+    go (yes e) = subst P (sym e) last
+    go (no e) = below i omega
+
+fold_sound : (all : Bool) (n : ℕ) {f : ℕ → Try Bool} {p : ℕ → Bool} {P : ℕ → Type 0}
+    → ((i : ℕ) (b : Bool) → f i ≡ got b → P i × (p i ≡ b))
+    → {b : Bool} → fold all n f ≡ got b
+    → Below n P × (E.fold_below all n p ≡ b)
+fold_sound true zero each h = (λ i l. absurd omega, value h)
+fold_sound false zero each h = (λ i l. absurd omega, value h)
+fold_sound all (suc n) {f} {p} {P} each h =
+    let (a, ha, h1) = parts (fold all n f) h in
+    let (b, hb, h2) = parts (f n) h1 in
+    let (below, ea) = fold_sound all n {p = p} {P = P} each ha in
+    let (last, eb) = each n b hb in (snoc {P = P} n below last, go all a b ea eb (value h2))
+  where
+    go : (all a b : Bool) {c : Bool}
+        → E.fold_below all n p ≡ a
+        → p n ≡ b
+        → if_ all (if_ a b false) (if_ a true b) ≡ c
+        → E.fold_below all (suc n) p ≡ c
+    go true true b ea eb e = cc
+    go true false b ea eb e = cc
+    go false true b ea eb e = cc
+    go false false b ea eb e = cc
+
+pub compute_sound : {A : Type 0} (e : Expr A) (c : Checks e) {x : A}
+    → compute e c ≡ got x
+    → E.safe e × (E.eval e ≡ x)
+unfolding compute
+compute_sound (E.pure x) c h = (tt, value h)
+compute_sound (E.guard ok x) (yes p) h = (p, value h)
+compute_sound (E.guard ok x) (no p) h = absurd cc
+compute_sound (E.bind e k) c h =
+    let (a, ha, h1) = parts (compute e c.0) h in
+    let (sa, ea) = compute_sound e c.0 ha in
+    let (sb, eb) = compute_sound (k a) (c.1 a) h1 in
+    ((sa, subst (λ y. E.safe (k y)) (sym ea) sb), ap (λ y. E.eval (k y)) ea ∙ eb)
+compute_sound (E.branch true l r) c h =
+    let (s, e) = compute_sound l c.0 h in ((λ _. s, λ f. absurd cc), e)
+compute_sound (E.branch false l r) c h =
+    let (s, e) = compute_sound r c.1 h in ((λ f. absurd cc, λ _. s), e)
+compute_sound (E.call e) c h = compute_sound e c h
+compute_sound (E.bounded all n body) c h =
+    fold_sound all n {p = λ i. E.eval (body i)} {P = λ i. E.safe (body i)}
+      (λ i b. compute_sound (body i) (c i)) h
+
+abbrev Means : Bool → Type 0 → Type 0
+Means true P = P
+Means false P = P → ⊥
+
+switch : (b : Bool) {P Q : Type 0} → (P → Q) → (Q → P) → Means b P → Means b Q
+switch true to from_ m = to m
+switch false to from_ m = λ q. m (from_ q)
+
+decided_sound : {p : Type 0} (d : Dec p) {b : Bool} → decided d ≡ b → Means b p
+decided_sound {p} (yes x) h = subst (λ b. Means b p) h x
+decided_sound {p} (no f) h = subst (λ b. Means b p) h f
+
+unless_of : (b : Bool) {p q : Type 0} → p → q → E.unless b p q
+unless_of true x y = y
+unless_of false x y = (x, y)
+
+unless_to : (b : Bool) {p q : Type 0} → E.unless b p q → q
+unless_to true h = h
+unless_to false h = h.1
+
+-- A statement about all numbers below `n` is decided by a test of each.
+every_sound : (n : ℕ) {f : ℕ → Try Bool} {D P : ℕ → Type 0}
+    → ((i : ℕ) (b : Bool) → f i ≡ got b → D i × Means b (P i))
+    → (b : Bool) → fold true n f ≡ got b
+    → Below n D × Means b (Below n P)
+every_sound zero each true h = (λ i l. absurd omega, λ i l. absurd omega)
+every_sound zero each false h = absurd cc
+every_sound (suc n) {f} {D} {P} each b h =
+    let (x, hx, h1) = parts (fold true n f) h in
+    let (y, hy, h2) = parts (f n) h1 in
+    let (dx, mx) = every_sound n {D = D} {P = P} each x hx in
+    let (dy, my) = each n y hy in
+    (snoc {P = D} n dx dy, subst (λ b. Means b _) (value h2) (go x y mx my))
+  where
+    go :
+        (x y : Bool) → Means x (Below n P) → Means y (P n) → Means (if_ x y false) (Below (suc n) P)
+    go true true mx my = snoc {P = P} n mx my
+    go true false mx my = λ all. my (all n omega)
+    go false y mx my = λ all. mx λ i l. all i omega
+
+abbrev Some : ℕ → (ℕ → Type 0) → Type 0
+Some n P = (i : ℕ) × (i < n) × P i
+
+some_sound : (n : ℕ) {f : ℕ → Try Bool} {D P : ℕ → Type 0}
+    → ((i : ℕ) (b : Bool) → f i ≡ got b → D i × Means b (P i))
+    → (b : Bool) → fold false n f ≡ got b
+    → Below n D × Means b (Some n P)
+some_sound zero each true h = absurd cc
+some_sound zero each false h = (λ i l. absurd omega, λ (i, l, _). absurd omega)
+some_sound (suc n) {f} {D} {P} each b h =
+    let (x, hx, h1) = parts (fold false n f) h in
+    let (y, hy, h2) = parts (f n) h1 in
+    let (dx, mx) = some_sound n {D = D} {P = P} each x hx in
+    let (dy, my) = each n y hy in
+    (snoc {P = D} n dx dy, subst (λ b. Means b _) (value h2) (go x y mx my))
+  where
+    last : (i : ℕ) → i < suc n → P i → (Some n P → ⊥) → (P n → ⊥) → ⊥
+    last i l p before now = at_i (ℕ_discrete i n)
+      where
+        at_i : Dec (i ≡ n) → ⊥
+        at_i (yes e) = now (subst P e p)
+        at_i (no e) = before (i, omega, p)
+
+    go : (x y : Bool) → Means x (Some n P) → Means y (P n) → Means (if_ x true y) (Some (suc n) P)
+    go true y (i, l, p) my = (i, omega, p)
+    go false true mx my = (n, omega, my)
+    go false false mx my = λ (i, l, p). last i l p mx my
+
+pub test_sound :
+    (f : Fact) (t : Tests f) (b : Bool) → test f t ≡ got b → E.Defined f × Means b (E.Says f)
+unfolding test
+test_sound (E.that p) t b h = (tt, decided_sound t (value h))
+test_sound (E.need e k) t b h =
+    let (a, ha, h1) = parts (compute e t.0) h in
+    let (s, v) = compute_sound e t.0 ha in
+    let (d, m) = test_sound (k a) (t.1 a) b h1 in
+    (E.from_parts e s (subst (λ y. E.Defined (k y)) (sym v) d),
+      at_value b s (subst (λ y. Means b (E.Says (k y))) (sym v) m))
+  where
+    at_value : (b : Bool)
+        → E.safe e
+        → Means b (E.Says (k (E.eval e)))
+        → Means b (E.checked e (E.Says (k (E.eval e))))
+    at_value true s m = E.from_parts e s m
+    at_value false s m = λ h. m (E.both_parts e h).1
+test_sound (E.also f g) t b h =
+    let (a, ha, h1) = parts (test f t.0) h in go a (test_sound f t.0 a ha) (test_sound g t.1 b) h1
+  where
+    go : (a : Bool)
+        → E.Defined f × Means a (E.Says f)
+        → (test g t.1 ≡ got b → E.Defined g × Means b (E.Says g))
+        → if_ a (test g t.1) (got false) ≡ got b
+        → E.Defined (E.also f g) × Means b (E.Says (E.also f g))
+    go true (df, sf) then_ h1 =
+        let (dg, mg) = then_ h1 in ((df, λ _. dg), switch b (λ sg. (sf, sg)) (λ p. p.1) mg)
+    go false (df, nf) then_ h1 =
+        ((df, λ sf. absurd (nf sf)), subst (λ b. Means b _) (value h1) λ p. nf p.0)
+test_sound (E.implies f g) t b h =
+    let (a, ha, h1) = parts (test f t.0) h in go a (test_sound f t.0 a ha) (test_sound g t.1 b) h1
+  where
+    go : (a : Bool)
+        → E.Defined f × Means a (E.Says f)
+        → (test g t.1 ≡ got b → E.Defined g × Means b (E.Says g))
+        → if_ a (test g t.1) (got true) ≡ got b
+        → E.Defined (E.implies f g) × Means b (E.Says (E.implies f g))
+    go true (df, sf) then_ h1 =
+        let (dg, mg) = then_ h1 in
+        ((df, λ _. dg),
+          switch b (λ sg. unless_of (E.sure f) df λ _. sg) (λ p. unless_to (E.sure f) p sf) mg)
+    go false (df, nf) then_ h1 = ((df, λ sf. absurd (nf sf)),
+        subst (λ b. Means b _) (value h1) (unless_of (E.sure f) df λ sf. absurd (nf sf)))
+test_sound (E.when true f) t b h =
+    let (d, m) = test_sound f t b h in (λ _. d, switch b (λ s _. s) (λ p. p refl) m)
+test_sound (E.when false f) t b h =
+    (λ e. absurd cc, subst (λ b. Means b _) (value h) λ e. absurd cc)
+test_sound (E.each n f) t b h =
+    every_sound n {D = λ i. E.Defined (f i)} {P = λ i. E.Says (f i)} (λ i. test_sound (f i) (t i)) b
+      h
+test_sound (E.some_ n f) t b h =
+    let (d, m) =
+      some_sound n {D = λ i. E.Defined (f i)} {P = λ i. E.Says (f i)} (λ i. test_sound (f i) (t i))
+        b h in
+    (d, switch b (λ s. (d, s)) (λ p. p.1) m)
+test_sound (E.all_ n p) t b h = (tt,
+    (every_sound n {D = λ i. Unit} {P = p} (λ i b h. (tt, decided_sound (t i) (value h))) b h).1)
+test_sound (E.one_ n p) t b h = (tt,
+    (some_sound n {D = λ i. Unit} {P = p} (λ i b h. (tt, decided_sound (t i) (value h))) b h).1)
+test_sound (E.every A f) t b h = absurd cc
+test_sound (E.any_ A f) t b h = absurd cc
+
+-- ── Runs
+
+-- A run holds every share. A callee gets them all and returns them.
+abbrev pub Counted : World → Type 0
+Counted w = (l : W.Loc) → Q.◌≤◌ 𝟘 (w.own l)
+
+-- The oracle of the semantics gives what the callees of a run return.
+abbrev pub Answers : (o : C.Calls) {σ R : Type 0} (c : Cmd σ R) → Steps c → Type 0
+Answers o (C.seq a b) t = Answers o a t.0 × Answers o b t.1
+Answers o (C.bind {τ = τ} e k) t = (x : τ) → Answers o (k x) (t.1 x)
+Answers o (C.branch e a b) t = Answers o a t.1.0 × Answers o b t.1.1
+Answers o (C.alloc init k) t = (i : ℕ) → Answers o (k i) (t i)
+Answers o (C.call {A = A} {B = B} id c a k) t =
+    ((n b : ℕ) (w : World) (x : A) (y : Called B)
+      → t.1.0.go n b w x ≡ got y
+      → Counted w
+      → (o A B id w x ≡ some (y.value, y.world)) × Counted y.world)
+    × ((x : B) → Answers o (k x) (t.1.1 x))
+Answers o (C.loop g e i h m b p) t = Answers o b t.1.0 × Answers o p t.1.1
+Answers o _ t = Unit
+
+pub record Sound (o : C.Calls) {σ R : Type 0} (c : Cmd σ R) (w : World) (s : σ) (r : Ran σ R)
+    : Type 1 where
+  pub runs : C.Runs o c w s r.end r.world r.vars
+  pub counted : Counted r.world
+
+-- The issue of a run plays no role.
+blamed :
+    {o : C.Calls} {σ R : Type 0} {c : Cmd σ R} {w : World} {s : σ} {r : Ran σ R} (i : Issue)
+    (q : Ran σ R)
+    → Sound o c w s q
+    → blame i q ≡ got r
+    → Sound o c w s r
+blamed {o} {c = c} {w} {s} i q h e =
+    subst (Sound o c w s) (value e) (record { runs = h.runs; counted = h.counted })
+
+after_sound :
+    {o : C.Calls} {σ R : Type 0} {c d : Cmd σ R} {w : World} {s : σ} {r : Ran σ R} {k : Next σ R}
+    (x : Ran σ R)
+    → Sound o c w s x
+    → ((b : ℕ) (w : World) (s : σ) (r : Ran σ R) → Counted w → k b w s ≡ got r → Sound o d w s r)
+    → andThen x k ≡ got r
+    → Sound o (C.seq c d) w s r
+after_sound {k = k} (record { end = C.next; world = w'; vars = s'; issue = i; left = b }) h rest e =
+    let (y, hy, e1) = parts (k b w' s') e in
+    let done = rest b w' s' y h.counted hy in
+    blamed i y (record { runs = C.run_seq h.runs done.runs; counted = done.counted }) e1
+after_sound {o} {c = c} {d} {w} {s}
+      (record { end = C.broke; world = w'; vars = s'; issue = i; left = b }) h rest e =
+    subst (Sound o (C.seq c d) w s) (value e)
+      (record { runs = C.run_stop h.runs λ p. absurd cc; counted = h.counted })
+after_sound {o} {c = c} {d} {w} {s}
+      (record { end = C.continued; world = w'; vars = s'; issue = i; left = b }) h rest e =
+    subst (Sound o (C.seq c d) w s) (value e)
+      (record { runs = C.run_stop h.runs λ p. absurd cc; counted = h.counted })
+after_sound {o} {c = c} {d} {w} {s}
+      (record { end = C.gave x; world = w'; vars = s'; issue = i; left = b }) h rest e =
+    subst (Sound o (C.seq c d) w s) (value e)
+      (record { runs = C.run_stop h.runs λ p. absurd cc; counted = h.counted })
+
+branch_sound :
+    {o : C.Calls} {σ R : Type 0} {e : World → σ → Expr Bool} {c d : Cmd σ R} {w : World} {s : σ}
+    {r : Ran σ R} {X Y : Try (Ran σ R)} (x : Bool)
+    → E.safe (e w s)
+    → E.eval (e w s) ≡ x
+    → (X ≡ got r → Sound o c w s r)
+    → (Y ≡ got r → Sound o d w s r)
+    → if_ x X Y ≡ got r
+    → Sound o (C.branch e c d) w s r
+branch_sound true ok v left_ right_ h =
+    let done = left_ h in
+    record { runs = C.run_yes (record { ok = ok; holds = v }) done.runs; counted = done.counted }
+branch_sound false ok v left_ right_ h =
+    let done = right_ h in record { runs = C.run_no ok v done.runs; counted = done.counted }
+
+store_sound :
+    {o : C.Calls} {σ R : Type 0} {l : World → σ → Expr W.Loc} {v : World → σ → Expr W.Val}
+    {w : World} {s : σ} {r : Ran σ R} {x : W.Loc} {y : W.Val} (b : ℕ) (d : Dec (w.own x ≡ 𝟙))
+    → Counted w
+    → E.safe (l w s) × (E.eval (l w s) ≡ x)
+    → E.safe (v w s) × (E.eval (v w s) ≡ y)
+    → stored {w = w} {l = x} d b s y ≡ got r
+    → Sound o (C.store l v) w s r
+store_sound {o} {σ} {R} {l} {v} {w} {s} {x = x} {y} b (yes full) q (okl, el) (okv, ev) h =
+    subst (Sound o (C.store l v) w s) (value h) (record { runs = at_value; counted = q })
+  where
+    store :
+        C.Runs o {R = R} (C.store l v) w s C.next (W.write w (E.eval (l w s)) (E.eval (v w s))) s
+    store = C.run_store okl okv (subst (W.Full w) (sym el) full)
+
+    at_value : C.Runs o {R = R} (C.store l v) w s C.next (W.write w x y) s
+    at_value =
+        subst (λ a. C.Runs o (C.store l v) w s C.next (W.write w a y) s) el
+          (subst (λ a. C.Runs o (C.store l v) w s C.next (W.write w (E.eval (l w s)) a) s) ev store)
+store_sound b (no _) q l v h = absurd cc
+
+-- The world after a call in which the callee got every share
+restored : (own : W.Shares) (w : World) → w ≡ W.hold w (C.settle own own w.own)
+restored own w = ap (W.hold w) (fun_ext λ l. sym (S.settle_all (own l) (w.own l)))
+
+call_sound :
+    {o : C.Calls} {σ R A B : Type 0} {id : ℕ} {c : C.Contract A B} {e : World → σ → Expr A}
+    {k : B → Cmd σ R} {w : World} {s : σ} {r : Ran σ R} {x : A} (y : Called B)
+    → Counted w
+    → E.safe (e w s) × (E.eval (e w s) ≡ x)
+    → (o A B id w x ≡ some (y.value, y.world)) × Counted y.world
+    → Sound o (k y.value) y.world s r
+    → Sound o (C.call id c e k) w s r
+call_sound {o} {A = A} {B} {id} {k = k} {w} {s} {r} y q (ok, v) (same, back) done = record {
+  runs =
+      C.run_call w.own y.world.own ok (λ l. (q l, S.le_refl _))
+        (subst (λ a. o A B id w a ≡ some (y.value, y.world)) (sym v) same)
+        (λ l. (back l, S.le_refl _))
+        (subst (λ a. C.Runs o (k y.value) a s r.end r.world r.vars) (restored w.own y.world)
+          done.runs);
+  counted = done.counted;
+}
+
+check_sound :
+    {o : C.Calls} {σ R : Type 0} {id b : ℕ} {e : World → σ → Fact} {l : World → σ → Access}
+    {w : World} {s : σ} {r : Ran σ R} (x : Bool)
+    → Means x (E.Says (e w s))
+    → Free l
+    → Counted w
+    → if_ x (ended b C.next w s) (failed (asserted id)) ≡ got r
+    → Sound o (C.check id e l) w s r
+check_sound {o} {id = id} {e = e} {l} {w} {s} true says f q h =
+    subst (Sound o (C.check id e l) w s) (value h)
+      (record { runs = C.run_check says (f.free w s); counted = q })
+check_sound false says f q h = absurd cc
+
+counted_new : {w : World} {init : ℕ → W.Val} → Counted w → Counted (W.alloc w init)
+counted_new {w} q l = go (N.eqb l.0 w.next)
+  where
+    go : (b : Bool) → Q.◌≤◌ 𝟘 (cond b 𝟙 (w.own l))
+    go true = S.weaken S.zero_one
+    go false = q l
+
+loop_sound :
+    {o : C.Calls} {σ R : Type 0} {g : σ → σ → σ} {e : World → σ → Expr Bool} {i : World → σ → Fact}
+    {l : World → σ → Access} {m : World → σ → Expr ℤ} {c p : Cmd σ R} {w : World} {s : σ}
+    {r : Ran σ R} {body : Try (Ran σ R)} {post again : Next σ R} (b : ℕ) (x : Bool) (issue : Issue)
+    → E.safe (e w s) × (E.eval (e w s) ≡ x)
+    → Counted w
+    → ((y : Ran σ R) → body ≡ got y → Sound o c w s y)
+    → ((b : ℕ) (w : World) (s : σ) (y : Ran σ R) → Counted w → post b w s ≡ got y → Sound o p w s y)
+    → ((b : ℕ) (w : World) (s : σ) (y : Ran σ R)
+        → Counted w
+        → again b w s ≡ got y
+        → Sound o (C.loop g e i l m c p) w s y)
+    → if_ x
+        (then
+          (then body λ y. round y λ b w s. then (post b w s) λ y. stepped y again)
+          (blame issue))
+        (then (ended b C.next w s) (blame issue))
+      ≡ got r
+    → Sound o (C.loop g e i l m c p) w s r
+loop_sound {o} {w = w} {s} b false issue (ok, no_) q body_ post_ again_ h =
+    blamed issue _ (record { runs = C.run_exit ok no_; counted = q }) h
+loop_sound {o} {σ} {R} {g} {e} {i} {l} {m} {c} {p} {w} {s} {body = body} {post} {again} b true issue
+      (ok, yes_) q body_ post_ again_ h =
+    let (z, hz, h1) =
+      parts (then body λ y. round y λ b w s. then (post b w s) λ y. stepped y again) h in
+    let (y, hy, h2) = parts body hz in blamed issue z (go y (body_ y hy) h2) h1
+  where
+    Loop : Ran σ R → Type 1
+    Loop = Sound o (C.loop g e i l m c p) w s
+
+    claim : E.Claim (e w s)
+    claim = record { ok = ok; holds = yes_ }
+
+    after_ : {z : Ran σ R} (b : ℕ) (r₁ : End R) (w₁ : World) (s₁ : σ) (issue : Issue)
+        → C.Runs o c w s r₁ w₁ s₁
+        → (r₁ ≡ C.next) ⊎ (r₁ ≡ C.continued)
+        → Counted w₁
+        → then (then (post b w₁ s₁) λ y. stepped y again) (blame issue) ≡ got z
+        → Loop z
+    after_ {z} b r₁ w₁ s₁ issue runs goes_on q₁ h =
+        let (y, hy, h1) = parts (then (post b w₁ s₁) λ y. stepped y again) h in
+        let (x, hx, h2) = parts (post b w₁ s₁) hy in
+        blamed issue y (step x (post_ b w₁ s₁ x q₁ hx) h2) h1
+      where
+        step : {y : Ran σ R} (x : Ran σ R) → Sound o p w₁ s₁ x → stepped x again ≡ got y → Loop y
+        step (record { end = C.next; world = w₂; vars = s₂; issue = i₂; left = b₂ }) h e =
+            let (y, hy, e1) = parts (again b₂ w₂ s₂) e in
+            let rest = again_ b₂ w₂ s₂ y h.counted hy in
+            blamed i₂ y
+              (record {
+                runs = C.run_again claim runs goes_on h.runs rest.runs;
+                counted = rest.counted;
+              })
+              e1
+        step (record { end = C.broke; .. }) h e = absurd cc
+        step (record { end = C.continued; .. }) h e = absurd cc
+        step (record { end = C.gave x; .. }) h e = absurd cc
+
+    go : {z : Ran σ R} (y : Ran σ R)
+        → Sound o c w s y
+        → round y (λ b w s. then (post b w s) λ y. stepped y again) ≡ got z
+        → Loop z
+    go (record { end = C.next; world = w₁; vars = s₁; issue = i₁; left = b₁ }) h e =
+        after_ b₁ C.next w₁ s₁ i₁ h.runs (inl refl) h.counted e
+    go (record { end = C.continued; world = w₁; vars = s₁; issue = i₁; left = b₁ }) h e =
+        after_ b₁ C.continued w₁ s₁ i₁ h.runs (inr refl) h.counted e
+    go (record { end = C.broke; world = w₁; vars = s₁; issue = i₁; left = b₁ }) h e =
+        subst Loop (value e) (record { runs = C.run_leave claim h.runs; counted = h.counted })
+    go (record { end = C.gave x; world = w₁; vars = s₁; issue = i₁; left = b₁ }) h e =
+        subst Loop (value e) (record { runs = C.run_returned claim h.runs; counted = h.counted })
+
+pub run_sound :
+    (o : C.Calls) {σ R : Type 0} (depth b turn : ℕ) (before : Option ℤ) (c : Cmd σ R) (t : Steps c)
+    (w : World) (s : σ) {r : Ran σ R}
+    → Answers o c t
+    → Counted w
+    → run depth b turn before c t w s ≡ got r
+    → Sound o c w s r
+unfolding run
+run_sound o zero b turn before c t w s a q h = absurd cc
+run_sound o (suc n) zero turn before c t w s a q h = absurd cc
+run_sound o (suc n) (suc b) turn before C.reject t w s a q h = absurd cc
+run_sound o (suc n) (suc b) turn before C.skip t w s a q h =
+    subst (Sound o C.skip w s) (value h) (record { runs = C.run_skip; counted = q })
+run_sound o {R = R} (suc n) (suc b) turn before (C.assign e) t w s a q h =
+    let (x, hx, h1) = parts (compute (e w s) (t w s)) h in
+    let (ok, v) = compute_sound (e w s) (t w s) hx in
+    subst (Sound o (C.assign e) w s) (value h1) (record {
+      runs = subst (λ y. C.Runs o {R = R} (C.assign e) w s C.next w y) v (C.run_assign ok);
+      counted = q;
+    })
+run_sound o (suc n) (suc b) turn before (C.seq c d) t w s a q h =
+    let (x, hx, h1) = parts (run n b 0 none c t.0 w s) h in
+    after_sound x (run_sound o n b 0 none c t.0 w s a.0 q hx)
+      (λ b' w' s' r. run_sound o n b' 0 none d t.1 w' s' a.1) h1
+run_sound o (suc n) (suc b) turn before (C.bind e k) t w s {r} a q h =
+    let (x, hx, h1) = parts (compute (e w s) (t.0 w s)) h in
+    let (ok, v) = compute_sound (e w s) (t.0 w s) hx in
+    let rest = run_sound o n b 0 none (k x) (t.1 x) w s (a x) q h1 in
+    record {
+      runs = C.run_bind ok (subst (λ y. C.Runs o (k y) w s r.end r.world r.vars) (sym v) rest.runs);
+      counted = rest.counted;
+    }
+run_sound o (suc n) (suc b) turn before (C.branch e c d) t w s a q h =
+    let (x, hx, h1) = parts (compute (e w s) (t.0 w s)) h in
+    let (ok, v) = compute_sound (e w s) (t.0 w s) hx in
+    branch_sound x ok v (run_sound o n b 0 none c t.1.0 w s a.0 q)
+      (run_sound o n b 0 none d t.1.1 w s a.1 q) h1
+run_sound o (suc n) (suc b) turn before (C.store l v) t w s a q h =
+    let (x, hx, h1) = parts (compute (l w s) (t w s).0) h in
+    let (y, hy, h2) = parts (compute (v w s) (t w s).1) h1 in
+    store_sound b (ℚ_discrete (w.own x) 𝟙) q (compute_sound (l w s) (t w s).0 hx)
+      (compute_sound (v w s) (t w s).1 hy) h2
+run_sound o (suc n) (suc b) turn before (C.alloc init k) t w s a q h =
+    let rest =
+      run_sound o n b 0 none (k w.next) (t w.next) (W.alloc w (init w s)) s (a w.next)
+        (counted_new {w = w} {init = init w s} q) h in
+    record { runs = C.run_alloc rest.runs; counted = rest.counted }
+run_sound o (suc n) (suc b) turn before (C.call id c e k) t w s a q h =
+    let (x, hx, h1) = parts (compute (e w s) (t.0 w s)) h in
+    let (y, hy, h2) = parts (t.1.0.go n b w x) h1 in
+    let (z, hz, h3) = parts (run n y.left 0 none (k y.value) (t.1.1 y.value) y.world s) h2 in
+    let answer = a.0 n b w x y hy q in
+    let done =
+      run_sound o n y.left 0 none (k y.value) (t.1.1 y.value) y.world s (a.1 y.value) answer.1 hz in
+    blamed y.issue z (call_sound y q (compute_sound (e w s) (t.0 w s) hx) answer done) h3
+run_sound o (suc n) (suc b) turn before (C.loop g e i l m c p) t w s a q h =
+    let (x, hx, h1) = parts (compute (e w s) (t.0 w s).0) h in
+    loop_sound {g = g} {i = i} {l = l} {m = m} b x
+      (first (holds turn (test (i w s) (t.0 w s).1.0))
+        (smaller turn before (compute (m w s) (t.0 w s).1.1)))
+      (compute_sound (e w s) (t.0 w s).0 hx) q
+      (λ y. run_sound o n b 0 none c t.1.0 w s {r = y} a.0 q)
+      (λ b w s y. run_sound o n b 0 none p t.1.1 w s {r = y} a.1)
+      (λ b w s y.
+        run_sound o n b (suc turn) (measured (compute _ _)) (C.loop g e i l m c p) t w s {r = y} a)
+      h1
+run_sound o (suc n) (suc b) turn before (C.check id e l) t w s a q h =
+    let (x, hx, h1) = parts (asserting id (test (e w s) (t.0 w s))) h in
+    check_sound x (test_sound (e w s) (t.0 w s) x (asserted_got _ hx)).1 t.1 q h1
+run_sound o (suc n) (suc b) turn before C.brk t w s a q h =
+    subst (Sound o C.brk w s) (value h) (record { runs = C.run_brk; counted = q })
+run_sound o (suc n) (suc b) turn before C.cont t w s a q h =
+    subst (Sound o C.cont w s) (value h) (record { runs = C.run_cont; counted = q })
+run_sound o (suc n) (suc b) turn before (C.ret e) t w s a q h =
+    let (x, hx, h1) = parts (compute (e w s) (t w s)) h in
+    let (ok, v) = compute_sound (e w s) (t w s) hx in
+    subst (Sound o (C.ret e) w s) (value h1) (record {
+      runs = subst (λ y. C.Runs o (C.ret e) w s (C.gave y) w s) v (C.run_ret ok);
+      counted = q;
+    })

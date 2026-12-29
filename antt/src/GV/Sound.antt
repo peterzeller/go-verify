@@ -72,12 +72,19 @@ evolves_alloc {w} init = record {
   kept = λ l old p. rw (other l.0 w.next old) refl;
 }
 
-pub valid_alloc : {w : World} (init : ℕ → Val) → Valid w → Valid (alloc w init)
-valid_alloc {w} init h l = go (N.eqb l.0 w.next) refl
+-- The same without the world, as `Valid` says nothing about its heap: a proof
+-- that leaves the world out would leave it open.
+pub valid_new : {n : ℕ} {own : Shares}
+    → ((l : Loc) → Bounded n (own l) l)
+    → (l : Loc) → Bounded (suc n) (cond (N.eqb l.0 n) 𝟙 (own l)) l
+valid_new {n} {own} h l = go (N.eqb l.0 n) refl
   where
-    go : (b : Bool) → N.eqb l.0 w.next ≡ b → Bounded (suc w.next) (cond b 𝟙 (w.own l)) l
+    go : (b : Bool) → N.eqb l.0 n ≡ b → Bounded (suc n) (cond b 𝟙 (own l)) l
     go true e = record { low = S.weaken S.zero_one; high = S.le_refl 𝟙; fresh = λ f. absurd grind }
     go false e = record { low = (h l).low; high = (h l).high; fresh = λ f. (h l).fresh omega }
+
+pub valid_alloc : {w : World} (init : ℕ → Val) → Valid w → Valid (alloc w init)
+valid_alloc init h = valid_new h
 
 valid_hold : {w : World} {m : Shares} → Valid w → Lends w m → Valid (hold w m)
 valid_hold h hm l = record {

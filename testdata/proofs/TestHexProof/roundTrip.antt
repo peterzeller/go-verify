@@ -1,0 +1,259 @@
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌
+from goverify.GV.Access use Apart, Held, any, both, reading, writing
+from goverify.GV.Auto use routine
+use goverify.GV.Cmd as C
+from goverify.GV.Expr use Says, eval
+from goverify.GV.Facts use every_byte, full_pos, same_bytes, to_int_word
+from goverify.GV.Operators use quot
+from goverify.GV.Proof use after_call, can_read, held_read, same_value, unchanged
+from goverify.GV.Solve use Is, at_kept, at_prefix, count_tabulate, is_nat, nth_tabulate, numbers, tabulate_same
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.GV.World as W
+from goverify.GV.World use Bits, Loc, Slice, Word, World, add, at_index, bits, elem, hold, len, lit, mem_bits, mul, nth, of_int, prefix, sub, tabulate, to_int, word
+from goverify.GV.Wrap use rem_parts, wrap
+use goverify.Generated.Definitions_hex as D1
+use goverify.Generated.roundTrip as G
+use native.Int as Z
+from native.Int use up, ℤ
+from std.Bool use Bool, not, true, ◌&&◌
+from std.Logic use ⊎_elim, ◌≢◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev digit : Bits 8 → Bits 8
+digit x = eval (D1.def_digit x)
+
+-- The two characters for `x`
+abbrev high : Bits 8 → Bits 8
+high x = eval (D1.def_lower (bits 8 (x.val / 16)))
+
+abbrev low : Bits 8 → Bits 8
+low x = eval (D1.def_lower (bits 8 (x.val % 16)))
+
+abbrev byte : Bits 8 → Bits 8 → Bits 8
+byte a b = add (mul (bits 8 16) a) b
+
+valid_high : (x : Bits 8) → Z.ltb (Z.of_nat (digit (high x)).val) (Z.of_nat 16) ≡ true
+unfolding Z.computes sub add
+valid_high = every_byte (λ x. Z.ltb (Z.of_nat (digit (high x)).val) (Z.of_nat 16)) refl
+
+valid_low : (x : Bits 8) → Z.ltb (Z.of_nat (digit (low x)).val) (Z.of_nat 16) ≡ true
+unfolding Z.computes sub add
+valid_low = every_byte (λ x. Z.ltb (Z.of_nat (digit (low x)).val) (Z.of_nat 16)) refl
+
+-- Decoding undoes encoding.
+undone : (x : Bits 8) → byte (digit (high x)) (digit (low x)) ≡ x
+unfolding Z.computes sub add mul
+undone = same_bytes (λ x. byte (digit (high x)) (digit (low x))) (λ x. x) refl
+
+double_is : (i : ℕ) → Is (Z.◌*◌ (Z.of_nat 2) (Z.of_nat i)) (2 * i)
+double_is i = grind only numbers
+
+next_is : (i : ℕ) → Is (Z.◌+◌ (Z.◌*◌ (Z.of_nat 2) (Z.of_nat i)) (Z.of_nat 1)) (2 * i + 1)
+next_is i = grind only (numbers, double_is i)
+
+item_at : (n : ℕ) (c : ℕ → Bits 8) (z : ℤ) (k : ℕ)
+    → Is z k
+    → k < n
+    → nth (bits 8 0) (tabulate n c) (up z) ≡ c k
+item_at n c z k is small = rw is.0 (nth_tabulate (bits 8 0) n c k small)
+
+-- What `Encode` promises about the two characters for byte `i`
+encoded_at : (v : World) (s : Slice (Bits 8)) (m : ℕ) (f : ℕ → Bits 8)
+    → Says (G.def_encoded v s (tabulate m f))
+    → (i : ℕ) → i < m
+    → (at_index mem_bits v s (2 * i) ≡ high (f i)) × (at_index mem_bits v s (2 * i + 1) ≡ low (f i))
+encoded_at v s m f says i i<m =
+    let (first, second) = says i (grind only (routine, i<m)) in
+    (grind only (routine, double_is, next_is, nth_tabulate, i<m, first, second),
+      grind only (routine, double_is, next_is, nth_tabulate, i<m, first, second))
+
+-- What `Decode` promises about byte `i`
+decoded_at : (v : World) (s : Slice (Bits 8)) (n : ℕ) (c : ℕ → Bits 8) (r : Word) (m : ℕ)
+    → Is (to_int r) m
+    → n ≡ 2 * m
+    → n < 9223372036854775808
+    → Says (G.def_decodedPrefix v s (tabulate n c) r)
+    → (i : ℕ) → i < m
+    → at_index mem_bits v s i ≡ byte (digit (c (2 * i))) (digit (c (2 * i + 1)))
+decoded_at v s n c r m is even few says i i<m =
+    let at : Is (to_int (word i)) i = is_nat i (to_int_word i (omega (i<m, even, few))) in
+    let first : Is (to_int (mul (lit 2) (word i))) (2 * i) = omega (wrap, at, i<m, even, few) in
+    let second : Is (to_int (add (mul (lit 2) (word i)) (lit 1))) (2 * i + 1) =
+      omega (wrap, at, i<m, even, few) in
+    let (_, (_, (_, value))) = says i (omega (is, i<m)) in
+    rw (item_at n c _ _ first (omega (i<m, even, few)),
+        item_at n c _ _ second (omega (i<m, even, few)))
+      at value.1.1
+
+-- Text of valid digits is valid input for `Decode`.
+valid_text : (n m : ℕ) (c : ℕ → Bits 8)
+    → n ≡ 2 * m
+    → ((i : ℕ)
+        → i < m
+        → (Z.ltb (Z.of_nat (digit (c (2 * i))).val) (Z.of_nat 16) ≡ true)
+          × (Z.ltb (Z.of_nat (digit (c (2 * i + 1))).val) (Z.of_nat 16) ≡ true))
+    → Says (G.def_validHex (tabulate n c))
+valid_text n m c even good =
+    let size = count_tabulate n c in
+    ((λ e. absurd (omega (numbers, e)),
+        rw size let r = rem_parts (Z.of_nat n) 2 omega in grind only (numbers, r, even)),
+      λ k k<n.
+        let small : k < n = rw size at k<n in
+        let half : k / 2 < m = omega (small, even) in
+        rw (nth_tabulate (bits 8 0) n c k small) (one k (good (k / 2) half)))
+  where
+    fine : ℕ → Type 0
+    fine k = Z.◌<◌ (Z.of_nat (digit (c k)).val) (Z.of_nat 16)
+
+    one : (k : ℕ)
+        → (Z.ltb (Z.of_nat (digit (c (2 * (k / 2)))).val) (Z.of_nat 16) ≡ true)
+          × (Z.ltb (Z.of_nat (digit (c (2 * (k / 2) + 1))).val) (Z.of_nat 16) ≡ true)
+        → Z.◌<◌ (Z.of_nat (digit (c k)).val) (Z.of_nat 16)
+    one k (a, b) =
+        ⊎_elim (λ (e : k ≡ 2 * (k / 2)). subst fine (sym e) ((Z.ltb-eq-true_iff _ _).0 a))
+          (λ (e : k ≡ 2 * (k / 2) + 1). subst fine (sym e) ((Z.ltb-eq-true_iff _ _).0 b)) omega
+
+-- What is apart from a region is apart from each part of it.
+apart_within : {a t u s : Loc → Bool}
+    → Apart (both (reading s) (writing u)) (writing a)
+    → ((l : Loc) → t l ≡ true → u l ≡ true)
+    → (l : Loc) → not (a l && any (reading t) l) ≡ true
+apart_within apart inner l = grind only (apart l, inner l)
+
+tabulate_same_size : {m n : ℕ} {f g : ℕ → Bits 8}
+    → m ≡ n
+    → ((i : ℕ) → i < m → f i ≡ g i)
+    → tabulate m f ≡ tabulate n g
+tabulate_same_size {m} {n} {f} {g} e same = tabulate_same m f g same ∙ ap (λ k. tabulate k g) e
+
+two_nonzero : lit 2 ≢ bits 64 0
+two_nonzero e = absurd (omega (wrap, ap to_int e))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given. (tt,
+        λ given2. ((omega (wrap, given2, args.tmp.fits, args.tmp.small), tt),
+          λ given3. (omega (numbers, given3, args.dst.fits), tt)))),
+    λ requires.
+      let size = args.src.size in
+      let double : Is (to_int (mul (len args.src) (lit 2))) (2 * size) =
+        omega (wrap, requires, args.tmp.fits, args.tmp.small) in
+      record {
+        meets = deps.0;
+        lent = record {
+          apart = grind only (routine, start.writes, start.apart, double);
+          full = grind only (routine, start.writes, start.apart, double);
+          part = λ l e.
+              let mine : W.slice_region args.src l ≡ true = grind only e in
+              can_read start l (grind only mine);
+        };
+        requires =
+            λ lent can. (requires.0, (omega (numbers, double, requires.0, args.tmp.fits), tt));
+        then = λ r later lent1 back1 returned.
+            let is : Is (to_int r) (2 * size) = rw returned.ensures.0 double in
+            let half : Is
+                (to_int (
+                  of_int 64
+                    (quot (to_int (len (prefix args.tmp (up (to_int r))))) (to_int (lit 2)))))
+                size =
+              omega (wrap, is, requires.0, args.tmp.fits, args.tmp.small) in
+            let inner : (l : Loc)
+                → W.slice_region (prefix args.tmp (up (to_int r))) l ≡ true
+                → W.part_region args.tmp (up (to_int (mul (len args.src) (lit 2)))) l ≡ true =
+              λ l e. grind only (routine, is, double, e) in
+            let target : (l : Loc)
+                → W.part_region args.dst
+                    (up (to_int (
+                        of_int 64 (
+                          quot (to_int (len (prefix args.tmp (up (to_int r))))) (to_int (lit 2))))))
+                    l
+                  ≡ W.part_region args.dst size l =
+              λ l. rw half.0 refl in
+            let owned : Held (C.needs G.spec w args) q later =
+              after_call start.part start.valid (unchanged start) (λ _ _. grind_qf)
+                returned.frame in
+            ((omega (numbers, is), omega (numbers, is, requires.0, args.tmp.fits)),
+              record {
+                meets = deps.1;
+                lent = record {
+                  apart = ((tt, tt, λ l. rw (target l) (apart_within start.apart.0.2 inner l)), tt,
+                      λ l. rw (target l) (grind only));
+                  full = λ l e.
+                      owned.full l
+                        let mine : W.part_region args.dst size l ≡ true =
+                            grind only (e, target l) in
+                          grind only mine;
+                  part = λ l e. full_pos (owned.full l (rw (inner l (grind only e)) grind_qf));
+                };
+                requires = λ lent can. ((two_nonzero, omega (half, wrap, requires.1.0)),
+                    (two_nonzero,
+                    ((grind only (routine, half, is),
+                      grind only (routine, half, requires, args.dst.fits)),
+                    tt)));
+                then = λ r2 later2 _ back2 returned2.
+                    let owned2 =
+                      after_call start.part returned.valid owned (λ _ _. grind_qf)
+                        returned2.frame in
+                    let text = prefix args.tmp (up (to_int r)) in
+                    let v1 = hold later back1 in
+                    let v2 = hold later2 back2 in
+                    let x : ℕ → Bits 8 = at_index mem_bits v1 args.src in
+                    let even : text.size ≡ 2 * size =
+                      grind only (numbers, is, requires.0, args.tmp.fits) in
+                    let kept_text : (k : ℕ)
+                        → k < 2 * size
+                        → at_index mem_bits v2 text k ≡ at_index mem_bits v1 args.tmp k =
+                      λ k small.
+                        let at : Loc = elem args.tmp k in
+                        rw at_prefix (
+                          at_kept mem_bits args.tmp k (
+                            same_value returned.valid returned2.frame at
+                              (full_pos (
+                                owned.full at
+                                  (grind only (routine, small, double, requires.0, args.tmp.fits))))
+                              (grind only (routine, start.apart.0.2 at, small, half, double,
+                                requires.0, args.tmp.fits, args.dst.fits)))) in
+                    let kept_source : (i : ℕ) → i < size → at_index mem_bits v2 args.src i ≡ x i =
+                      λ i small.
+                        let at : Loc = elem args.src i in
+                        at_kept mem_bits args.src i (
+                          same_value returned.valid returned2.frame at
+                            (held_read start owned at (grind only (routine, small)))
+                            (grind only
+                              (routine, start.apart.0.2 at, small, half, args.dst.fits))) in
+                    let characters : (i : ℕ)
+                        → i < size
+                        → (at_index mem_bits v2 text (2 * i) ≡ high (x i))
+                          × (at_index mem_bits v2 text (2 * i + 1) ≡ low (x i)) =
+                      λ i small.
+                        let (a, b) = encoded_at v1 args.tmp size x returned.ensures.1.1 i small in
+                        (kept_text _ (omega small) ∙ a, kept_text _ (omega small) ∙ b) in
+                    let (_, (_, (count, ((_, pairs), (_, (_, valid)))))) = returned2.ensures in
+                    let ok = valid (returned2.ensures.1.1.1.0.0,
+                      valid_text text.size size (at_index mem_bits v2 text) even λ i small.
+                        let (a, b) = characters i small in
+                        (rw a (valid_high (x i)), rw b (valid_low (x i)))) in
+                    let all : W.first r2 ≡ len args.src =
+                      (count ok).1 ∙ omega (wrap, half, args.src.fits, args.src.small) in
+                    let bytes : (i : ℕ)
+                        → i < size
+                        → at_index mem_bits v2 args.dst i ≡ at_index mem_bits v2 args.src i =
+                      λ i small.
+                        let (a, b) = characters i small in
+                        decoded_at v2 args.dst text.size (at_index mem_bits v2 text) (W.first r2)
+                          size (rw all (omega (wrap, args.src.fits, args.src.small))) even
+                          (omega (even, requires.0, args.tmp.fits, args.tmp.small, numbers)) pairs i
+                          small
+                        ∙ ap (λ c. byte (digit c) (digit (at_index mem_bits v2 text (2 * i + 1)))) a
+                        ∙ ap (λ c. byte (digit (high (x i))) (digit c)) b
+                        ∙ undone (x i)
+                        ∙ sym (kept_source i small) in
+                    finishes owned2 λ back can. (all, (ok,
+                      ((omega numbers, omega (numbers, args.dst.fits, requires.1.0)),
+                      (grind only (routine, can, requires.1.0, args.dst.fits),
+                      (grind only (routine, can, requires.1.0, args.dst.fits),
+                      tabulate_same_size (grind only (numbers, args.dst.fits, requires.1.0))
+                        λ i small. unfold at_index in bytes i (grind only (numbers, small)))))));
+              });
+      })

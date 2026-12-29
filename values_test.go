@@ -5,7 +5,6 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/peterzeller/go-verify/internal/ir"
@@ -13,66 +12,20 @@ import (
 
 func TestValueExamples(t *testing.T) { exampleProofs(t, "values") }
 
-// exampleProofs translates every function of an example package and checks
-// its saved proof.
+// exampleProofs translates every function of an example package. Generation
+// keeps the saved proofs, which TestAnttProofs checks.
 func exampleProofs(t *testing.T, dir string) {
-	path := fixture(t, dir)
-	src := load(path, "")
-	c := fixtureChecker(t, src)
-	batch := newFixtureBatch(t)
-	if batch != nil {
-		c.lake = batch.lake
-	}
+	src := load(fixture(t, dir), "")
 	for _, name := range slices.Sorted(maps.Keys(src.functions)) {
 		t.Run(name, func(t *testing.T) {
 			_, proof := src.paths(name)
 			before := contents(t, proof)
-			a := src.translate(name)
-			if a.program == nil {
-				t.Fatal("missing translated program")
-			}
-			for _, d := range a.deps {
-				src.generate(d.name)
-			}
 			src.generate(name)
 			if contents(t, proof) != before {
 				t.Fatal("modified user proof")
 			}
-			if strings.HasSuffix(proof, ".antt") {
-				return // see TestAnttProofs
-			}
-			verify := func() { proves(t, dir+"/"+name, checked(c, name)) }
-			if batch != nil {
-				batch.check(t, c.prepare(name), verify)
-			} else if !testing.Short() {
-				verify()
-			}
 		})
 	}
-	if batch != nil {
-		batch.lake.buildPending()
-	}
-}
-
-// Check the worked example against the current translation, without changing
-// the saved antt proof. Only the Markdown delimiters are interpreted here.
-func TestStyleGuideReplace(t *testing.T) {
-	guide := contents(t, "docs/lean-proof-style.md")
-	_, block, found := strings.Cut(guide, "<!-- check: Replace -->\n```lean\n")
-	proof, _, closed := strings.Cut(block, "\n```")
-	if !found || !closed || proof == "" {
-		t.Fatal("missing Replace proof in the Lean style guide")
-	}
-	if testing.Short() {
-		return
-	}
-	dir := fixture(t, "values")
-	withoutAntt(t, dir, "Replace")
-	src := load(dir, "")
-	src.generate("Replace")
-	_, path := src.paths("Replace")
-	write(path, proof+"\n")
-	proves(t, "docs/Replace", ran("check", "--func", "Replace", dir))
 }
 
 func TestContractMultiplication(t *testing.T) {
@@ -130,18 +83,20 @@ func TestValueRejections(t *testing.T) {
 }
 
 func TestMoveProofSurvivesEdits(t *testing.T) {
+	needsAntt(t)
 	path := fixture(t, "values")
-	src := load(path, "")
-	src.generate("Move")
-	dir, proof := src.paths("Move")
+	_, proof := load(path, "").paths("Move")
 	original := contents(t, proof)
-	module := contents(t, filepath.Join(dir, "Generated.lean"))
+	generate := func() string {
+		projectOutput(t, verified, "generate", "--func", "Move", path)
+		return contents(t, editorProject(moduleRoot(path)).path("Generated", "examples_values_Move"))
+	}
+	module := generate()
 	edit(t, filepath.Join(path, "example.go"), "p.X = p.X + delta", "step := delta; p.X += step")
-	load(path, "").generate("Move")
-	if contents(t, proof) != original || contents(t, filepath.Join(dir, "Generated.lean")) == module {
+	if generate() == module || contents(t, proof) != original {
 		t.Fatal("regeneration must preserve the proof and translate the new local")
 	}
-	if !testing.Short() && run([]string{"check", "--func", "Move", path}) != verified {
+	if run([]string{"check", "--func", "Move", path}) != verified {
 		t.Fatal("the original proof should verify after the edit")
 	}
 }

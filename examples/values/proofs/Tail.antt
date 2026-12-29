@@ -1,0 +1,13 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Parts use parts
+from goverify.GV.Proof use unchanged
+from goverify.GV.Solve use auto, sizes, text_len_is, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_values_Tail as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (omega (words, text_len_is),
+      finishes (unchanged start) λ back can.
+        (grind only (auto, parts, requires), grind only (routine, parts, requires, sizes args.xs))))

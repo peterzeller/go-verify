@@ -1,4 +1,4 @@
-// Command go-verify tests Go contracts and checks Lean proofs.
+// Command go-verify tests Go contracts and checks proofs about Go functions.
 package main
 
 import (
@@ -94,20 +94,15 @@ func run(args []string) int {
 	var links linkOptions
 	flags.StringVar(&links.dir, "workspace", "", "separate directory for contracts and proofs of one Go package")
 	flags.Func("link", "check calls to this import path using workspace/links/PATH (repeatable)", links.add)
-	var noCache, nativeTactics bool
+	var noCache bool
 	if args[0] == "check" || args[0] == "prove" {
-		flags.BoolVar(&noCache, "no-cache", false, "check in fresh private directories without Lake")
-		flags.BoolVar(&nativeTactics, "native-tactics", false, "use Lake to compile the bundled Lean tactics to native code")
+		flags.BoolVar(&noCache, "no-cache", false, "check everything afresh in private directories")
 	}
-	backend := "lean"
-	if args[0] == "check" || args[0] == "generate" {
-		flags.StringVar(&backend, "backend", backend, "proof assistant, lean or antt, for functions with no saved proof or one for each")
-	}
-	var search searchOptions
+	var searchTime time.Duration
+	var quick bool
 	if args[0] == "prove" {
-		flags.UintVar(&search.goalBudget, "goal-budget", 0, "Lean heartbeats per condition (0 uses only the theorem limit)")
-		flags.BoolVar(&search.joinBranches, "join-branches", false, "share proof work after branches assigning the same local")
-		flags.BoolVar(&search.deep, "deep", false, "quadruple the automatic proof's theorem heartbeat limit")
+		flags.DurationVar(&searchTime, "search-time", 3*time.Minute, "time limit of the search for a proof, per function")
+		flags.BoolVar(&quick, "quick", false, "keep the facts that a found proof doesn't need, to finish sooner")
 	}
 	var safety bool
 	if args[0] != "test" {
@@ -118,7 +113,7 @@ func run(args []string) int {
 		flags.IntVar(&test.count, "cases", 100, "number of generated candidates")
 		flags.Int64Var(&test.seed, "seed", 1, "seed for random cases")
 		flags.StringVar(&test.replay, "case", "", "replay a JSON object of named arguments")
-		flags.BoolVar(&test.differential, "differential", false, "compare with bounded Lean execution")
+		flags.BoolVar(&test.differential, "differential", false, "compare with a bounded run of the model")
 		flags.BoolVar(&test.strength, "strength", false, "probe alternative results and unexercised implications")
 		flags.DurationVar(&test.timeout, "timeout", 2*time.Second, "time limit per execution")
 	}
@@ -171,24 +166,14 @@ func run(args []string) int {
 	if (links.dir != "" && (recursive || *override != "")) || (links.dir == "" && len(links.paths) > 0) {
 		fail(invalid, token.Position{}, "--link requires --workspace, which selects one package without --spec-dir")
 	}
-	if backend != "lean" && backend != "antt" {
-		fail(invalid, token.Position{}, "unknown --backend %s, expected lean or antt", backend)
-	}
-	links.backend = backend
 	v := invocation{spec: *spec, links: links, command: args[0], safety: safety, test: test, verbose: verbose}
 	v.automatic = v.command == "prove"
 	v.quiet = !verbose
-	v.nativeTactics = nativeTactics
-	v.search = search
-	v.clean = noCache || os.Getenv("GOVERIFY_CACHE") == "off"
-	if (v.command == "check" || v.automatic) && !v.clean {
-		v.projects = make(map[string]*lakeProject)
-	} else if nativeTactics {
-		fail(invalid, token.Position{}, "--native-tactics requires the Lake cache (remove --no-cache and unset GOVERIFY_CACHE=off)")
-	}
+	v.searchTime, v.quick = searchTime, quick
+	v.clean = noCache || cacheBase() == ""
 	defer v.close()
 	if v.automatic && v.verbose {
-		fmt.Println("Automatic proof with go_mem_auto. Existing proof files are preserved and skipped.")
+		fmt.Println("Automatic proof. Existing proof files are preserved and skipped.")
 	}
 	if *name == "" || *all {
 		v.filter = *name
@@ -210,9 +195,6 @@ func run(args []string) int {
 		if fn := src.functions[*name]; fn != nil {
 			*name = src.specFor(src.goFile(fn)).safetyKey(*name)
 		}
-	}
-	if v.command == "check" && v.lake != nil {
-		v.stageDependencies(*name)
 	}
 	code, open := v.execute(*name)
 	if v.command == "prove" || v.command == "check" {
@@ -238,10 +220,7 @@ func run(args []string) int {
 	return code
 }
 
-const (
-	trust     = "Lean checked total correctness of the model. Trusted: Go and .goverify translation and model fidelity."
-	anttTrust = "antt checked total correctness of the model. Trusted: antt with its native numbers, Go and .goverify translation and model fidelity."
-)
+const trust = "antt checked total correctness of the model. Trusted: antt with its native numbers, Go and .goverify translation and model fidelity."
 
 type invocation struct {
 	spec, filter   string
@@ -249,47 +228,38 @@ type invocation struct {
 	command        string
 	verbose        bool
 	proofFolders   map[string]bool
-	hintedLemmas   bool
 	typeInvariants int
 	safety         bool
 	test           testOptions
 	checker
-	projects  map[string]*lakeProject
-	runnerDir string
+	models *anttProject
 }
 
 func (v *invocation) reportTrust() {
-	if c := v.checkedBy; c.lean || !c.antt {
-		fmt.Println(trust)
+	fmt.Println(trust)
+	if v.cached() {
+		fmt.Println("Incremental checks also trust the private cache of antt. Use --no-cache for a clean check.")
 	}
-	if v.checkedBy.antt {
-		fmt.Println(anttTrust)
-	}
-	for _, l := range v.projects {
-		if l != nil {
-			fmt.Println("Incremental checks also trust the private core and project caches. Use --no-cache for a clean check.")
-			break
+}
+
+func (v *invocation) cached() bool {
+	for _, p := range v.projects {
+		if p != nil && !p.noCache {
+			return true
 		}
 	}
+	return false
 }
 
 func (v *invocation) close() {
-	for _, l := range v.projects {
-		if l != nil {
-			l.lock.Unlock()
-		}
-	}
 	v.closeAntt()
-	if v.tmp != "" {
-		os.RemoveAll(v.tmp)
-	}
-	if v.runnerDir != "" {
-		os.RemoveAll(v.runnerDir)
+	if v.models != nil {
+		os.RemoveAll(v.models.dir)
 	}
 }
 
-// A traversal can share compiled Lean code. Proof results and dependency
-// chains are keyed by the package-qualified Lean module name.
+// A traversal shares the projects. Proof results and dependency chains are
+// keyed by the package-qualified module name.
 func (v *invocation) selectPackage(s *source) {
 	s = guard.Ptr(s)
 	s.safety = v.safety
@@ -297,31 +267,9 @@ func (v *invocation) selectPackage(s *source) {
 		if v.proofFolders == nil {
 			v.proofFolders = make(map[string]bool)
 		}
-		if hint := lemmaLibraryHint(s.root); hint != "" && !v.hintedLemmas {
-			v.hintedLemmas = true
-			fmt.Print(hint)
-		}
 		s.generated = &generation{artifacts: make(map[target]artifact), folders: v.proofFolders, verbose: v.verbose}
 	}
 	v.src = s
-	if projects := v.projects; projects != nil {
-		l, seen := projects[s.root]
-		if !seen {
-			var err error
-			l, err = openLake(s.root, v.nativeTactics)
-			if err != nil {
-				if v.nativeTactics {
-					fail(failure, token.Position{}, "--native-tactics requires a private Lake cache: %v", err)
-				}
-				fmt.Fprintln(os.Stderr, "Using clean checks, Lake cache unavailable:", err)
-			}
-			projects[s.root] = l
-			if l != nil {
-				l.core.setup(l.dir)
-			}
-		}
-		v.lake = l
-	}
 	v.visiting = map[string]bool{}
 	v.checked = map[string][]string{}
 }

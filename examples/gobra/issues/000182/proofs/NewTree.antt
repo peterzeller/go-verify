@@ -1,0 +1,44 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use Loc, One, alloc, cells, count, enc, mem_ref, new, nil_ref, ref_region
+use goverify.Generated.issues__3000182_Definitions__3000182 as D1
+use goverify.Generated.issues__3000182_NewTree as G
+from std.Bool use false, ◌||◌
+from std.List use [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      finishes
+        (record {
+          apart = grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+              D1.open_nodes, D1.close_nodes);
+          full =
+              let now = alloc w (cells [ enc (mem_ref {A = One}) nil_ref ]) in
+              let mine : (l : Loc)
+                  → (D1.own_tree now (new One w.next)).nodes l
+                    ≡ ref_region (new One w.next) l || false =
+                grind only (routine, D1.open_tree, D1.close_tree, D1.open_nodes, D1.close_nodes) in
+              λ l e. grind only (routine, mine, e);
+          part = grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+              D1.open_nodes, D1.close_nodes);
+        })
+        λ back can.
+          ((grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+                D1.open_nodes, D1.close_nodes, can),
+              λ i i<n i2 i2<n.
+                (grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+                    D1.open_nodes, D1.close_nodes, can, i<n, i2<n),
+                  (grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+                    D1.open_nodes, D1.close_nodes, can, i<n, i2<n),
+                  let now = alloc w (cells [ enc (mem_ref {A = One}) nil_ref ]) in
+                    let empty : (D1.own_tree now (new One w.next)).value ≡ [] =
+                      grind only
+                        (routine, D1.open_tree, D1.close_tree, D1.open_nodes, D1.close_nodes) in
+                    grind only (routine, empty, i<n)))),
+            (grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+              D1.open_nodes, D1.close_nodes, can),
+            grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+              D1.open_nodes, D1.close_nodes, can))))

@@ -1,6 +1,6 @@
 # Typed data and updates
 
-This part of the [contract language](goverify.md) describes functions over basic types, structs, slices and maps. To try both proof workflows, put Go and Lean on your PATH and set [`ANTT_HOME`](../antt/README.md).
+This part of the [contract language](goverify.md) describes functions over basic types, structs, slices and maps. To try the commands, set [`ANTT_HOME`](../README.md#quick-start).
 
 ```sh
 go build -o go-verify .
@@ -9,7 +9,7 @@ go build -o go-verify .
 ./go-verify check --func Replace examples/values
 ```
 
-Each example has a Go implementation, an adjacent contract, and a [proof with the function's name](../examples/values/proofs). The `prove` command tries Lean's `go_mem_auto` on the bounds, permissions and postcondition. The next two commands generate the antt module and check the [saved proof](../examples/values/proofs/Replace.antt). Regeneration preserves the proof. The [worked Lean proof](lean-proof-style.md#a-slice-update) proves the same contract by hand.
+Each example has a Go implementation, an adjacent contract, and a [proof with the function's name](../examples/values/proofs). The `prove` command searches for a proof of the bounds, permissions and postcondition. The next two commands generate the program and check the [saved proof](../examples/values/proofs/Replace.antt). Regeneration preserves the proof.
 
 ## Permissions and entry values
 
@@ -183,7 +183,7 @@ The permissions of `borrows` clauses are invariants of every loop already, so th
 
 ## Slice construction and growth
 
-A local `var buf []T` starts nil. `make([]T, n)` returns a non-nil slice of length and capacity `n`, even for zero. `make([]T, n, c)` reserves `c` slots. All slots start at the Go zero value. Lean requires `0 <= n && n <= c` and a representable capacity. The verifier currently limits an explicit capacity or a requested growth length to `floor(1 GiB / sizeof(T))` elements. This conservative limit applies to the request, before any runtime rounding. It does not guarantee available memory. Out-of-memory failures remain outside the model.
+A local `var buf []T` starts nil. `make([]T, n)` returns a non-nil slice of length and capacity `n`, even for zero. `make([]T, n, c)` reserves `c` slots. All slots start at the Go zero value. The proof has to show `0 <= n && n <= c` and a representable capacity. The verifier currently limits an explicit capacity or a requested growth length to `floor(1 GiB / sizeof(T))` elements. This conservative limit applies to the request, before any runtime rounding. It does not guarantee available memory. Out-of-memory failures remain outside the model.
 
 ```go
 func Push(xs []int, x int) []int {
@@ -268,9 +268,9 @@ Go and contract expressions use the same machine arithmetic. `int`, `uint` and `
 
 Strings are sequences of bytes, including invalid UTF-8. Indexes and two-index slices use byte offsets. `len` counts bytes. Concatenation requires the combined length to fit in a signed 64-bit integer.
 
-Floating-point values use Lean's `Float32` and `Float`. Complex numbers are pairs of the corresponding components. Supported operations include float arithmetic and comparisons, complex addition, subtraction and equality, and `complex`, `real` and `imag`. In a contract `math.Float64bits(a) == math.Float64bits(b)` compares bit patterns, with `math.Float32bits` for `float32`. Ordinary `==` follows floating-point equality, so it is false for NaN and equates the two signed zeros.
+Floating-point values are IEEE 754 bit patterns. Complex numbers are pairs of the corresponding components. Supported operations include float arithmetic and comparisons, complex addition, subtraction and equality, and `complex`, `real` and `imag`. In a contract `math.Float64bits(a) == math.Float64bits(b)` compares bit patterns, with `math.Float32bits` for `float32`. Ordinary `==` follows floating-point equality, so it is false for NaN and equates the two signed zeros.
 
-Proofs rely on the interpretation of Lean's opaque float primitives and assume rounding at each operation. They do not establish equivalence to every Go compiler's fused arithmetic or NaN payload choices. Resource exhaustion, allocation failure and concurrent interference are outside the model.
+[GV.Floats](../antt/src/GV/Floats.antt) computes them with rounding to nearest, ties to even, at each operation, and with the NaN results of amd64. The comparison with Go runs this code. Proofs can't look into it: they know only that equal operands give equal results. The results may differ from a Go compiler that fuses operations or picks other NaN payloads. Resource exhaustion, allocation failure and concurrent interference are outside the model.
 
 ### Error results
 
@@ -331,4 +331,4 @@ Use a non-generic package function or method with named parameters. Match each [
 
 Use Go operator precedence and parentheses. The extra operator `implies` has lower precedence than logical OR. It guards its right operand, as in the `Count` example. Repeated `requires` or `ensures` clauses are short-circuit conjunctions in source order. The proof covers defined preconditions, safe termination when they hold, and defined, true postconditions. Contracts add [a few operations](goverify.md#expressions-and-types) such as `old`, `in` and quantifiers.
 
-Loops, calls and definitions can be combined with these types. [MoveAll](../examples/values/proofs/MoveAll.antt) writes a field through a slice index in a range loop. [FirstPoint](../examples/values/proofs/FirstPoint.antt) returns early and quantifies over predicates on points. [MoveTwice](../examples/values/proofs/MoveTwice.lean) uses two calls to a writing helper. See [loop invariants](goverify.md#loops) and [helper rules](goverify.md#helpers).
+Loops, calls and definitions can be combined with these types. [MoveAll](../examples/values/proofs/MoveAll.antt) writes a field through a slice index in a range loop. [FirstPoint](../examples/values/proofs/FirstPoint.antt) returns early and quantifies over predicates on points. [MoveTwice](../examples/values/proofs/MoveTwice.antt) uses two calls to a writing helper. See [loop invariants](goverify.md#loops) and [helper rules](goverify.md#helpers).

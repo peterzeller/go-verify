@@ -1,0 +1,184 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Auto use routine
+from goverify.GV.Collect use Within, in_first, in_last
+from goverify.GV.Proof use can_read, exists, reads_old, writes_old
+from goverify.GV.Sound use Conditions, valid_alloc
+from goverify.GV.Steps use finishes
+from goverify.GV.World use Loc, at, enc, mem_ref, write
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_tour_Tree_Definitions_Tree as D1
+use goverify.Generated.examples_tour_Tree_Tree_2eInsert as G
+use goverify.Lemmas.Tree as N
+from std.Bool use false, true
+from std.Path use refl, subst, sym, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes.
+          finishes
+            (record {
+              apart = grind only (routine, D1.close_tree);
+              full = grind only (routine, D1.close_tree, D1.open_tree);
+              part = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, D1.open_tree, D1.close_tree, D1.keep_tree, yes,
+                  exists (valid_alloc _ start.valid));
+            })
+            λ back can. (grind only (routine, D1.close_tree, D1.open_tree, can), (0,
+              grind only (routine, D1.close_tree, D1.open_tree),
+              grind only (routine, D1.close_tree, D1.open_tree)));
+      otherwise = λ no.
+          let solid : (N.tree w.heap args.self).ok = grind only start.apart in
+          let old : (l : Loc) → (N.tree w.heap args.self).nodes l ≡ true → l.0 < w.next =
+            λ l e. writes_old start l (grind only e) in
+          (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, D1.open_tree, D1.close_tree, D1.keep_tree, no),
+            (omega (wrap, start.writes, can_read start, start.reads, start.apart, reads_old start,
+              writes_old start, D1.open_tree, D1.close_tree, D1.keep_tree, no),
+            record {
+              then = λ yes2.
+                  (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                      reads_old start, writes_old start, D1.open_tree, D1.close_tree, D1.keep_tree,
+                      no, yes2),
+                    record {
+                      meets = deps;
+                      lent = record {
+                        apart = grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, D1.open_tree,
+                            D1.close_tree, D1.keep_tree, no, yes2);
+                        full = grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, D1.open_tree,
+                            D1.close_tree, D1.keep_tree, no, yes2);
+                        part = grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, D1.open_tree,
+                            D1.close_tree, D1.keep_tree, no, yes2);
+                      };
+                      requires = λ lent can. (tt,
+                          (grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, D1.open_tree,
+                            D1.close_tree, D1.keep_tree, no, yes2, can),
+                          (grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, D1.open_tree,
+                            D1.close_tree, D1.keep_tree, no, yes2, can),
+                          grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, D1.open_tree,
+                            D1.close_tree, D1.keep_tree, no, yes2, can))));
+                      then = λ r later _ _ returned.
+                          let new = write later (at args.self 0) (enc mem_ref r) in
+                          let built =
+                            N.swap_left w.heap later.heap new.heap w.next args.self r no solid old
+                              (grind only (routine, no))
+                              record {
+                                ok = returned.apart.1;
+                                source = returned.gains.source;
+                                rest = returned.frame.heap;
+                              }
+                              (grind only routine) (grind only routine) in
+                          (grind only (routine, start.writes, can_read start, start.reads,
+                              start.apart, reads_old start, writes_old start, D1.open_tree,
+                              D1.close_tree, D1.keep_tree, no, yes2, returned.ensures,
+                              returned.frame.heap, returned.frame.own, returned.frame.next,
+                              returned.gains.full, returned.gains.part, returned.gains.pos,
+                              returned.gains.source, returned.apart),
+                            record {
+                              owned = grind only (routine, start.writes, can_read start,
+                                  start.reads, start.apart, reads_old start, writes_old start,
+                                  D1.open_tree, D1.close_tree, D1.keep_tree, no, yes2,
+                                  returned.ensures, returned.frame.heap, returned.frame.own,
+                                  returned.frame.next, returned.gains.full, returned.gains.part,
+                                  returned.gains.pos, returned.gains.source, returned.apart);
+                              then =
+                                  finishes
+                                    (record {
+                                      apart = (tt, built.ok, grind only routine);
+                                      full = grind only (routine, built.parts, returned.gains.full,
+                                          returned.frame.own, start.writes);
+                                      part = grind only (routine, start.writes, can_read start,
+                                          start.reads, start.apart, reads_old start,
+                                          writes_old start, D1.open_tree, D1.close_tree,
+                                          D1.keep_tree, no, yes2, returned.ensures,
+                                          returned.frame.heap, returned.frame.own,
+                                          returned.frame.next, returned.gains.full,
+                                          returned.gains.part, returned.gains.pos,
+                                          returned.gains.source, returned.apart,
+                                          exists returned.valid);
+                                    })
+                                    λ back can. ((built.ok, grind only (routine, can)),
+                                      subst (Within _ _) (sym built.value)
+                                        (in_first _ _ _ _ (in_first _ _ _ _ returned.ensures.1)));
+                            });
+                    });
+              otherwise = λ no2.
+                  (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                      reads_old start, writes_old start, D1.open_tree, D1.close_tree, D1.keep_tree,
+                      no, no2),
+                    record {
+                      meets = deps;
+                      lent = record {
+                        apart = grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, D1.open_tree,
+                            D1.close_tree, D1.keep_tree, no, no2);
+                        full = grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, D1.open_tree,
+                            D1.close_tree, D1.keep_tree, no, no2);
+                        part = grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, D1.open_tree,
+                            D1.close_tree, D1.keep_tree, no, no2);
+                      };
+                      requires = λ lent can. (tt,
+                          (grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, D1.open_tree,
+                            D1.close_tree, D1.keep_tree, no, no2, can),
+                          (grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, D1.open_tree,
+                            D1.close_tree, D1.keep_tree, no, no2, can),
+                          grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, D1.open_tree,
+                            D1.close_tree, D1.keep_tree, no, no2, can))));
+                      then = λ r2 later2 _ _ returned2.
+                          let new = write later2 (at args.self 2) (enc mem_ref r2) in
+                          let built =
+                            N.swap_right w.heap later2.heap new.heap w.next args.self r2 no solid
+                              old (grind only (routine, no))
+                              record {
+                                ok = returned2.apart.1;
+                                source = returned2.gains.source;
+                                rest = returned2.frame.heap;
+                              }
+                              (grind only routine) (grind only routine) in
+                          (grind only (routine, start.writes, can_read start, start.reads,
+                              start.apart, reads_old start, writes_old start, D1.open_tree,
+                              D1.close_tree, D1.keep_tree, no, no2, returned2.ensures,
+                              returned2.frame.heap, returned2.frame.own, returned2.frame.next,
+                              returned2.gains.full, returned2.gains.part, returned2.gains.pos,
+                              returned2.gains.source, returned2.apart),
+                            record {
+                              owned = grind only (routine, start.writes, can_read start,
+                                  start.reads, start.apart, reads_old start, writes_old start,
+                                  D1.open_tree, D1.close_tree, D1.keep_tree, no, no2,
+                                  returned2.ensures, returned2.frame.heap, returned2.frame.own,
+                                  returned2.frame.next, returned2.gains.full, returned2.gains.part,
+                                  returned2.gains.pos, returned2.gains.source, returned2.apart);
+                              then =
+                                  finishes
+                                    (record {
+                                      apart = (tt, built.ok, grind only routine);
+                                      full = grind only (routine, built.parts, returned2.gains.full,
+                                          returned2.frame.own, start.writes);
+                                      part = grind only (routine, start.writes, can_read start,
+                                          start.reads, start.apart, reads_old start,
+                                          writes_old start, D1.open_tree, D1.close_tree,
+                                          D1.keep_tree, no, no2, returned2.ensures,
+                                          returned2.frame.heap, returned2.frame.own,
+                                          returned2.frame.next, returned2.gains.full,
+                                          returned2.gains.part, returned2.gains.pos,
+                                          returned2.gains.source, returned2.apart,
+                                          exists returned2.valid);
+                                    })
+                                    λ back can. ((built.ok, grind only (routine, can)),
+                                      subst (Within _ _) (sym built.value)
+                                        (in_last _ _ _ _ returned2.ensures.1));
+                            });
+                    });
+            }));
+    })

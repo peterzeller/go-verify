@@ -6,6 +6,7 @@ pub mod Cmd
 pub mod Vc
 pub mod Sound
 pub mod Steps
+pub mod Terminates
 pub mod Facts
 pub mod Proof
 pub mod Permission
@@ -13,5 +14,15 @@ pub mod Solve
 pub mod Append
 pub mod Prefix
 pub mod Recursion
+pub mod Interface
+pub mod Collect
+pub mod Contents
 pub mod Maps
-pub mod Chain
+pub mod Parts
+pub mod Wrap
+pub mod Operators
+pub mod Owned
+pub mod Auto
+pub mod Execute
+pub mod Runner
+pub mod Floats

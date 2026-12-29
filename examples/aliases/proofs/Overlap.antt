@@ -1,0 +1,17 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Parts use parts
+from goverify.GV.Proof use can_read, unchanged
+from goverify.GV.Solve use auto, nil_empty, text_len_is, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_aliases_Overlap as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ given. (omega (words, text_len_is), tt)),
+    λ requires. (grind only (routine, requires), (omega (words, text_len_is),
+      (grind only (routine, parts, can_read start, requires, nil_empty args.xs),
+      (grind only (routine, parts, can_read start, requires, nil_empty args.xs),
+      finishes (unchanged start) λ back can.
+        (grind only (routine, parts, requires, can, nil_empty args.xs),
+          (grind only (routine, parts, requires, can, nil_empty args.xs),
+          grind only (auto, parts, requires))))))))

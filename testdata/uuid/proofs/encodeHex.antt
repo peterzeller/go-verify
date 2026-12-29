@@ -1,0 +1,589 @@
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from goverify.GV.Access use Apart, Held, Lent, any, both, none, reading, writing
+from goverify.GV.Auto use routine
+use goverify.GV.Cmd as C
+from goverify.GV.Cmd use Calls
+from goverify.GV.Expr use Says, all_below, eval, if_
+from goverify.GV.Facts use checked_below, eq_of_eqb, full_pos, same_bytes
+from goverify.GV.Operators use view
+from goverify.GV.Proof use after_call, after_store, held_read, same_value, unchanged
+from goverify.GV.Solve use
+    Is, at_hold, at_kept, at_same, count_tabulate, nth_tabulate, numbers, word_is
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use finishes
+from goverify.GV.Vc use Return
+use goverify.GV.World as W
+from goverify.GV.World use
+    Bits, Full, Loc, Shares, Slice, Valid, Word, World, add, at_index, bits, elem, enc, eqb, hold,
+    len, lit, mem_bits, mul, nth, part_region, prefix, same, slice_region, sub, tabulate, to_int,
+    word, write
+from goverify.GV.Wrap use wrap
+use goverify.Generated.Definitions_uuid as D2
+use goverify.Generated.encodeHex as G
+use goverify.Generated.links_encoding_hex_Definitions_hex as D1
+use native.Bool as N
+use native.Int as Z
+from native.Int use up, ℤ
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
+from std.Logic use ⊎_elim, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The two characters for `x`
+
+abbrev high : Bits 8 → Bits 8
+high x = eval (D2.def_lower (bits 8 (x.val / 16)))
+
+abbrev low : Bits 8 → Bits 8
+low x = eval (D2.def_lower (bits 8 (x.val % 16)))
+
+-- `Encode` states its result with the same function.
+same_digit : (x : Bits 8) → eval (D1.def_lower x) ≡ eval (D2.def_lower x)
+same_digit x = refl
+
+-- Where the characters for byte `i` start, and where the separators are
+no_way : false ≡ true → ⊥
+no_way e = grind only e
+
+off : ℕ → ℕ
+off i = if_ (N.ltb i 4) (2 * i) (
+    if_ (N.ltb i 6) (2 * i + 1)
+      (if_ (N.ltb i 8) (2 * i + 2) (if_ (N.ltb i 10) (2 * i + 3) (2 * i + 4))))
+
+dash : ℕ → Bool
+dash k = N.eqb k 8 || N.eqb k 13 || N.eqb k 18 || N.eqb k 23
+
+offset_is : (i : ℕ) → i < 16 → eval (D2.def_offset (word i)) ≡ word (off i)
+unfolding Z.computes add mul lit off to_int
+offset_is i small =
+    eq_of_eqb
+      (checked_below 16 (λ i. eqb (eval (D2.def_offset (word i))) (word (off i))) refl i small)
+
+double_is : (i : ℕ) → Is (Z.◌*◌ (Z.of_nat 2) (Z.of_nat i)) (2 * i)
+double_is i = grind only numbers
+
+next_is : (i : ℕ) → Is (Z.◌+◌ (Z.◌*◌ (Z.of_nat 2) (Z.of_nat i)) (Z.of_nat 1)) (2 * i + 1)
+next_is i = grind only (numbers, double_is i)
+
+-- What `Encode` promises about the two characters for byte `i`
+encoded_at : (v : World) (s : Slice (Bits 8)) (m : ℕ) (f : ℕ → Bits 8)
+    → Says (G.def_encoded v s (tabulate m f))
+    → (i : ℕ) → i < m
+    → (at_index mem_bits v s (2 * i) ≡ high (f i)) × (at_index mem_bits v s (2 * i + 1) ≡ low (f i))
+encoded_at v s m f says i i<m =
+    let (first, second) = says i (grind only (routine, i<m)) in
+    (grind only (routine, double_is, next_is, nth_tabulate, i<m, first, second),
+      grind only (routine, double_is, next_is, nth_tabulate, i<m, first, second))
+
+-- A store elsewhere keeps an element.
+elsewhere : (now : World) (s : Slice (Bits 8)) (i : ℕ) {l : Loc} {v : _}
+    → same (elem s i) l ≡ false
+    → at_index mem_bits (write now l v) s i ≡ at_index mem_bits now s i
+unfolding at_index
+elsewhere now s i other = rw other refl
+
+asks : (v : World) (to src : Slice (Bits 8)) (n : ℕ)
+    → src.size ≡ n
+    → 2 * n ≤ to.size
+    → n ≤ 16
+    → Says (G.helper0_pre v record { dst = to; src = src })
+asks v to src n size room small =
+    let double : Is (to_int (mul (len src) (lit 2))) (2 * n) = omega (wrap, size, small) in
+    (omega (numbers, size, room),
+      ((omega (numbers, double), omega (numbers, double, room, to.fits)), tt))
+
+sixteen : bits 8 16 ≢ bits 8 0
+sixteen e = grind only e
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (requires : Says (G.spec_pre w args)) where
+  text : World → ℕ → Bits 8
+  text v k = at_index mem_bits v args.dst k
+
+  byte : World → ℕ → Bits 8
+  byte v i = at_index mem_bits v args.uuid i
+
+  length : args.uuid.size ≡ 16
+  length = omega (wrap, requires.0, args.uuid.fits, args.uuid.small)
+
+  room : 36 ≤ args.dst.size
+  room = omega (numbers, requires.1.0)
+
+  -- The characters before position `p` are written, those of `m` bytes.
+  record Done (now : World) (m p : ℕ) : Type 0 where
+    owned : Held (C.needs G.spec w args) q now
+    before : (i : ℕ) → i < m → off i + 1 < p
+    digits : (i : ℕ)
+        → i < m
+        → (text now (off i) ≡ high (byte w i)) × (text now (off i + 1) ≡ low (byte w i))
+    dashes : (k : ℕ) → k < p → dash k ≡ true → text now k ≡ bits 8 45
+    source : (i : ℕ) → i < 16 → byte now i ≡ byte w i
+
+  -- `s` is the part of `t` that starts at `d`.
+  record Part (s t : Slice (Bits 8)) (d : ℕ) : Type 0 where
+    id : s.id ≡ t.id
+    offset : s.offset ≡ t.offset + d
+    nil : s.nil ≡ t.nil
+
+  part_at : {s t : Slice (Bits 8)} {d : ℕ} (v : World)
+      → Part s t d
+      → (k : ℕ) → at_index mem_bits v s k ≡ at_index mem_bits v t (d + k)
+  unfolding at_index
+  part_at {t = t} {d = d} v part k =
+      rw (part.id, part.offset) (ap (λ k. mem_bits.dec (v.heap (t.id, k))) omega)
+
+  lends : (v : World) (to src : Slice (Bits 8)) (p m n : ℕ)
+      → Held (C.needs G.spec w args) q v
+      → Part to args.dst p
+      → Part src args.uuid m
+      → src.size ≡ n
+      → p + 2 * n ≤ 36
+      → m + n ≤ 16
+      → Lent (C.needs G.helper0 v record { dst = to; src = src }) v
+  lends v to src p m n owned at_to at_src size fits inside =
+      let double : Is (to_int (mul (len src) (lit 2))) (2 * n) = omega (wrap, size, inside) in
+      let target : (l : Loc)
+          → part_region to (up (to_int (mul (len src) (lit 2)))) l ≡ true
+          → part_region args.dst 36 l ≡ true =
+        λ l e. grind only (routine, double, e, at_to.id, at_to.offset, at_to.nil, fits) in
+      let origin : (l : Loc) → slice_region src l ≡ true → slice_region args.uuid l ≡ true = λ l e.
+        grind only (routine, e, at_src.id, at_src.offset, at_src.nil, size, inside, length) in
+      record {
+        apart = ((tt, tt, λ l. grind only (target l, origin l, start.apart.0.2 l)), tt,
+            λ l. grind only);
+        full = λ l e. owned.full l (grind only (e, target l));
+        part = λ l e. held_read start owned l (grind only (e, origin l));
+      }
+
+  -- A call writes the characters of its bytes.
+  after_encode :
+      {v now : World} (to src : Slice (Bits 8)) (p m n : ℕ) {r : Word} {lent back : Shares}
+      → Valid v
+      → Done v m p
+      → Part to args.dst p
+      → Part src args.uuid m
+      → src.size ≡ n
+      → p + 2 * n ≤ 36
+      → m + n ≤ 16
+      → ((j : ℕ) → j < n → off (m + j) ≡ p + 2 * j)
+      → ((j : ℕ) → j < 2 * n → dash (p + j) ≡ false)
+      → Return G.helper0 q v record { dst = to; src = src } r now lent back
+      → Done now (m + n) (p + 2 * n)
+  unfolding text byte
+  after_encode {v} {now} to src p m n {back = back} valid done at_to at_src size fits inside offs
+        plain returned =
+      let owned = after_call start.part valid done.owned (λ _ _. grind_qf) returned.frame in
+      let double : Is (to_int (mul (len src) (lit 2))) (2 * n) = omega (wrap, size, inside) in
+      let old : (k : ℕ) → k < p → text now k ≡ text v k = λ k small. at_kept mem_bits args.dst k (
+        same_value valid returned.frame (elem args.dst k)
+          (full_pos (
+            done.owned.full (elem args.dst k)
+              (grind only (routine, small, fits, room, args.dst.fits, args.dst.empty))))
+          (grind only (routine, small, at_to.offset, at_to.id, at_to.nil, double))) in
+      let kept : (i : ℕ) → i < 16 → byte now i ≡ byte v i = λ i small.
+        let apart = start.apart.0.2 (elem args.uuid i) in
+        at_kept mem_bits args.uuid i (
+          same_value valid returned.frame (elem args.uuid i)
+            (held_read start done.owned (elem args.uuid i)
+              (grind only (routine, small, length, args.uuid.empty, args.uuid.fits)))
+            (grind only
+              (routine, small, at_to.offset, at_to.id, at_to.nil, double, apart, length, fits))) in
+      let new : (j : ℕ)
+          → j < n
+          → (text now (p + 2 * j) ≡ high (byte w (m + j)))
+            × (text now (p + 2 * j + 1) ≡ low (byte w (m + j))) =
+        λ j small.
+          let said =
+            encoded_at (hold now back) to src.size (at_index mem_bits (hold now back) src)
+              returned.ensures.1.1 j (rw size small) in
+          let from : at_index mem_bits (hold now back) src j ≡ byte w (m + j) =
+            part_at (hold now back) at_src j
+            ∙ at_hold mem_bits now back args.uuid (m + j)
+            ∙ kept (m + j) (omega (small, inside))
+            ∙ done.source (m + j) (omega (small, inside)) in
+          (ap (text now) omega
+              ∙ sym (at_hold mem_bits now back args.dst (p + 2 * j))
+              ∙ sym (part_at (hold now back) at_to (2 * j))
+              ∙ said.0
+              ∙ ap high from,
+            ap (text now) omega
+              ∙ sym (at_hold mem_bits now back args.dst (p + (2 * j + 1)))
+              ∙ sym (part_at (hold now back) at_to (2 * j + 1))
+              ∙ said.1
+              ∙ ap low from) in
+      record {
+        owned = owned;
+        before = λ i i<m.
+            ⊎_elim (λ (a : i < m). omega (done.before i a))
+              (λ (b : m ≤ i).
+                let at : m + (i - m) ≡ i = omega b in
+                let is : off i ≡ p + 2 * (i - m) =
+                  ap off (sym at) ∙ offs (i - m) (omega (b, i<m)) in
+                omega (is, b, i<m))
+              omega;
+        digits = λ i i<m.
+            ⊎_elim
+              (λ (a : i < m).
+                let (x, y) = done.digits i a in
+                let small = done.before i a in
+                (old (off i) (omega small) ∙ x, old (off i + 1) small ∙ y))
+              (λ (b : m ≤ i).
+                let j : ℕ = i - m in
+                let at : m + j ≡ i = omega b in
+                let place : off i ≡ p + 2 * j = ap off (sym at) ∙ offs j (omega (b, i<m)) in
+                let (x, y) = new j (omega (b, i<m)) in
+                (ap (text now) place ∙ x ∙ ap (λ i. high (byte w i)) at,
+                  ap (λ k. text now (k + 1)) place ∙ y ∙ ap (λ i. low (byte w i)) at))
+              omega;
+        dashes = λ k k<p is.
+            ⊎_elim (λ (a : k < p). old k a ∙ done.dashes k a is)
+              (λ (b : p ≤ k).
+                let at : p + (k - p) ≡ k = omega b in
+                let not_here : dash k ≡ false = ap dash (sym at) ∙ plain (k - p) (omega (b, k<p)) in
+                absurd (no_way (sym not_here ∙ is)))
+              omega;
+        source = λ i small. kept i small ∙ done.source i small;
+      }
+
+  apart_from : (i k : ℕ) → i < 16 → k < 36 → same (elem args.uuid i) (elem args.dst k) ≡ false
+  apart_from i k small inside =
+      let apart = start.apart.0.2 (elem args.uuid i) in
+      grind only (routine, small, inside, start.apart.0.2 (elem args.uuid i), length, room,
+        args.uuid.fits, args.dst.fits, args.uuid.empty, args.dst.empty)
+
+  after_dash : {now : World} (m p : ℕ)
+      → Done now m p
+      → p < 36
+      → dash p ≡ true
+      → Done (write now (elem args.dst p) (enc mem_bits (bits 8 45))) m (p + 1)
+  unfolding text byte
+  after_dash {now} m p done inside is = record {
+    owned = after_store done.owned;
+    before = λ i i<m. omega (done.before i i<m);
+    digits = λ i i<m.
+        let (x, y) = done.digits i i<m in
+        let small = done.before i i<m in
+        (old (off i) (omega small) ∙ x, old (off i + 1) (omega small) ∙ y);
+    dashes = λ k k<p is.
+        ⊎_elim (λ (a : k < p). old k (omega a) ∙ done.dashes k a is)
+          (λ (b : k ≡ p).
+            subst (λ k. at_index mem_bits later args.dst k ≡ bits 8 45) (sym b)
+              (at_same mem_bits now args.dst p _))
+          (omega k<p);
+    source = λ i small.
+        let other = apart_from i p small inside in
+        elsewhere now args.uuid i other ∙ done.source i small;
+  }
+    where
+      later : World
+      later = write now (elem args.dst p) (enc mem_bits (bits 8 45))
+
+      old : (k : ℕ) → k ≢ p → at_index mem_bits later args.dst k ≡ at_index mem_bits now args.dst k
+      old k other = grind only (routine, other)
+
+  -- What the contract says about the 36 characters
+  formatted : (v : World) (chars : W.Str) (back : Shares)
+      → Done v 16 36
+      → W.count chars ≡ 36
+      → ((k : ℕ) → k < 36 → nth (bits 8 0) chars k ≡ text v k)
+      → ((i : ℕ) → i < 16 → 𝟘 <ᵠ back (elem args.uuid i))
+      → Says (G.def_formatted (hold v back) chars args.uuid)
+  unfolding text byte dash
+  formatted v chars back done size char reads = (unfold W.text_len lit in rw size refl,
+      (separator 8 omega refl, (separator 13 omega refl, (separator 18 omega refl,
+      (separator 23 omega refl,
+      λ i i<n.
+        let small : i < 16 = omega (length, i<n) in
+        let at = offset_is i small in
+        let first = done.before i small in
+        let is = word_is args.dst (off i) (omega (first, room)) in
+        let next = word_is args.dst (off i + 1) (omega (first, room)) in
+        let after : add (word (off i)) (lit 1) ≡ word (off i + 1) = omega (wrap, is, first) in
+        let (x, y) = done.digits i small in
+        let source = at_hold mem_bits v back args.uuid i ∙ done.source i small in
+        ((rw (at, is.0) (omega (numbers, is), rw size (omega first)), ((i<n, reads i small),
+            (sixteen, rw (at, is.0, source) (char _ (omega first) ∙ x)))),
+          (rw (at, after, next.0) (omega (numbers, next), rw size first), ((i<n, reads i small),
+          (sixteen, rw (at, after, next.0, source) (char _ first ∙ y))))))))))
+    where
+      separator : (k : ℕ)
+          → k < 36
+          → dash k ≡ true
+          → ((Z.◌≤◌ Z.𝟘 (Z.of_nat k)) × (up (Z.of_nat k) < W.count chars))
+            × (nth (bits 8 0) chars (up (Z.of_nat k)) ≡ bits 8 45)
+      separator k small is =
+          rw (Z.up-of_nat k, size) ((omega numbers, small), char k small ∙ done.dashes k small is)
+
+  -- Nothing is written at first.
+  begin : Done w 0 0
+  begin = record {
+    owned = unchanged start;
+    before = λ i none. absurd (omega none);
+    digits = λ i none. absurd (omega none);
+    dashes = λ k none. absurd (omega none);
+    source = λ i small. refl;
+  }
+
+  -- The part of the text or of the bytes that a call gets
+  piece_of : (t : Slice (Bits 8)) (m n : ℕ) → m ≤ t.capacity → Part (view t m n) t m
+  piece_of t m n inside = record { id = refl; offset = omega inside; nil = refl }
+
+  -- The positions of the bytes `m` to `m + n`, checked by computing them
+  abbrev Places : ℕ → ℕ → ℕ → Type 0
+  Places p m n =
+      ((j : ℕ) → j < n → off (m + j) ≡ p + 2 * j) × ((j : ℕ) → j < 2 * n → dash (p + j) ≡ false)
+
+  places : (p m n : ℕ)
+      → all_below n (λ j. N.eqb (off (m + j)) (p + 2 * j)) ≡ true
+      → all_below (2 * n) (λ j. not (dash (p + j))) ≡ true
+      → Places p m n
+  places p m n a b = (λ j small. (N.eqb-eq-true_iff _ _).0 (checked_below n _ a j small),
+      λ j small. grind only (checked_below (2 * n) _ b j small))
+
+pub conditions : Conditions G.program
+unfolding off dash text
+conditions w q args o start deps = ((tt,
+      λ given. (tt, λ given2. ((omega numbers, omega (numbers, given2, args.dst.fits)), tt))),
+    λ requires.
+      let bytes = length w q args o start requires in
+      let enough = room w q args o start requires in
+      let lend = lends w q args o start requires in
+      let place = places w q args o start requires in
+      let whole : Part w q args o start requires args.dst args.dst 0 = record {
+        id = refl;
+        offset = omega;
+        nil = refl;
+      } in
+      let first : Part w q args o start requires (prefix args.uuid (up (Z.of_nat 4))) args.uuid 0 =
+        record { id = refl; offset = omega; nil = refl } in
+      let p1 = place 0 0 4 refl refl in
+      let p2 = place 9 4 2 refl refl in
+      let p3 = place 14 6 2 refl refl in
+      let p4 = place 19 8 2 refl refl in
+      let p5 = place 24 10 6 refl refl in
+      ((omega numbers, omega (numbers, bytes, args.uuid.fits)),
+        record {
+          meets = deps;
+          lent =
+              lend w args.dst (prefix args.uuid (up (Z.of_nat 4))) 0 0 4 (unchanged start) whole
+                first (grind only (numbers, bytes, args.uuid.fits)) omega omega;
+          requires = λ lent1 can1.
+              asks w args.dst (prefix args.uuid (up (Z.of_nat 4))) 4
+                (grind only (numbers, bytes, args.uuid.fits))
+                (omega (enough, bytes, args.dst.fits, args.uuid.fits)) omega;
+          then = λ r1 now1 lent1 back1 returned1.
+              let d1 =
+                after_encode w q args o start requires args.dst (prefix args.uuid (up (Z.of_nat 4)))
+                  0 0 4 start.valid (begin w q args o start requires) whole first
+                  (grind only (numbers, bytes, args.uuid.fits)) omega omega p1.0 p1.1 returned1 in
+              let e1 = after_dash w q args o start requires 4 8 d1 omega refl in
+              (omega enough,
+                record {
+                  owned =
+                      d1.owned.full (elem args.dst 8)
+                        (grind only (routine, enough, args.dst.fits, args.dst.empty));
+                  then = (omega (enough, bytes, args.dst.fits, args.uuid.fits),
+                      (omega (enough, bytes, args.dst.fits, args.uuid.fits),
+                      record {
+                        meets = deps;
+                        lent =
+                            lend (write now1 (elem args.dst 8) (enc mem_bits (bits 8 45)))
+                              (view args.dst 9 13) (view args.uuid 4 6) 9 4 2 e1.owned
+                              (piece_of w q args o start requires args.dst 9 13
+                                (omega (enough, bytes, args.dst.fits, args.uuid.fits)))
+                              (piece_of w q args o start requires args.uuid 4 6
+                                (omega (enough, bytes, args.dst.fits, args.uuid.fits)))
+                              (grind only (numbers, bytes, args.uuid.fits)) omega omega;
+                        requires = λ lent2 can2.
+                            asks w (view args.dst 9 13) (view args.uuid 4 6) 2
+                              (grind only (numbers, bytes, args.uuid.fits))
+                              (omega (enough, bytes, args.dst.fits, args.uuid.fits)) omega;
+                        then = λ r2 now2 lent2 back2 returned2.
+                            let d2 =
+                              after_encode w q args o start requires (view args.dst 9 13)
+                                (view args.uuid 4 6) 9 4 2 returned1.valid e1
+                                (piece_of w q args o start requires args.dst 9 13
+                                  (omega (enough, bytes, args.dst.fits, args.uuid.fits)))
+                                (piece_of w q args o start requires args.uuid 4 6
+                                  (omega (enough, bytes, args.dst.fits, args.uuid.fits)))
+                                (grind only (numbers, bytes, args.uuid.fits)) omega omega p2.0 p2.1
+                                returned2 in
+                            let e2 = after_dash w q args o start requires 6 13 d2 omega refl in
+                            (omega enough,
+                              record {
+                                owned =
+                                    d2.owned.full (elem args.dst 13)
+                                      (grind only (routine, enough, args.dst.fits, args.dst.empty));
+                                then = (omega (enough, bytes, args.dst.fits, args.uuid.fits),
+                                    (omega (enough, bytes, args.dst.fits, args.uuid.fits),
+                                    record {
+                                      meets = deps;
+                                      lent =
+                                          lend
+                                            (write now2 (elem args.dst 13)
+                                              (enc mem_bits (bits 8 45)))
+                                            (view args.dst 14 18) (view args.uuid 6 8) 14 6 2
+                                            e2.owned
+                                            (piece_of w q args o start requires args.dst 14 18 (
+                                              omega (enough, bytes, args.dst.fits, args.uuid.fits)))
+                                            (piece_of w q args o start requires args.uuid 6 8 (
+                                              omega (enough, bytes, args.dst.fits, args.uuid.fits)))
+                                            (grind only (numbers, bytes, args.uuid.fits)) omega
+                                            omega;
+                                      requires = λ lent3 can3.
+                                          asks w (view args.dst 14 18) (view args.uuid 6 8) 2
+                                            (grind only (numbers, bytes, args.uuid.fits))
+                                            (omega (enough, bytes, args.dst.fits, args.uuid.fits))
+                                            omega;
+                                      then = λ r3 now3 lent3 back3 returned3.
+                                          let d3 =
+                                            after_encode w q args o start requires
+                                              (view args.dst 14 18) (view args.uuid 6 8) 14 6 2
+                                              returned2.valid e2
+                                              (piece_of w q args o start requires args.dst 14 18 (
+                                                omega
+                                                  (enough, bytes, args.dst.fits, args.uuid.fits)))
+                                              (piece_of w q args o start requires args.uuid 6 8 (
+                                                omega
+                                                  (enough, bytes, args.dst.fits, args.uuid.fits)))
+                                              (grind only (numbers, bytes, args.uuid.fits)) omega
+                                              omega p3.0 p3.1 returned3 in
+                                          let e3 =
+                                            after_dash w q args o start requires 8 18 d3 omega
+                                              refl in
+                                          (omega enough,
+                                            record {
+                                              owned = d3.owned.full (elem args.dst 18) (
+                                                  grind only (routine, enough, args.dst.fits,
+                                                    args.dst.empty));
+                                              then =
+                                                  (omega (enough, bytes, args.dst.fits,
+                                                      args.uuid.fits),
+                                                    (omega (enough, bytes, args.dst.fits,
+                                                      args.uuid.fits),
+                                                    record {
+                                                      meets = deps;
+                                                      lent =
+                                                          lend
+                                                            (write now3 (elem args.dst 18)
+                                                            (enc mem_bits (bits 8 45)))
+                                                            (view args.dst 19 23)
+                                                            (view args.uuid 8 10) 19 8 2 e3.owned
+                                                            (piece_of w q args o start requires
+                                                            args.dst 19 23
+                                                            (omega (enough, bytes, args.dst.fits,
+                                                            args.uuid.fits)))
+                                                            (piece_of w q args o start requires
+                                                            args.uuid 8 10
+                                                            (omega (enough, bytes, args.dst.fits,
+                                                            args.uuid.fits)))
+                                                            (grind only
+                                                            (numbers, bytes, args.uuid.fits))
+                                                            omega omega;
+                                                      requires = λ lent4 can4.
+                                                          asks w (view args.dst 19 23)
+                                                            (view args.uuid 8 10) 2
+                                                            (grind only
+                                                            (numbers, bytes, args.uuid.fits))
+                                                            (omega (enough, bytes, args.dst.fits,
+                                                            args.uuid.fits))
+                                                            omega;
+                                                      then = λ r4 now4 lent4 back4 returned4.
+                                                          let d4 =
+                                                            after_encode w q args o start requires
+                                                            (view args.dst 19 23)
+                                                            (view args.uuid 8 10) 19 8 2
+                                                            returned3.valid e3
+                                                            (piece_of w q args o start requires
+                                                            args.dst 19 23
+                                                            (omega (enough, bytes, args.dst.fits,
+                                                            args.uuid.fits)))
+                                                            (piece_of w q args o start requires
+                                                            args.uuid 8 10
+                                                            (omega (enough, bytes, args.dst.fits,
+                                                            args.uuid.fits)))
+                                                            (grind only
+                                                            (numbers, bytes, args.uuid.fits))
+                                                            omega omega p4.0 p4.1 returned4 in
+                                                          let e4 =
+                                                            after_dash w q args o start requires 10
+                                                            23 d4 omega refl in
+                                                          (omega enough,
+                                                            record {
+                                                            owned =
+                                                            d4.owned.full (elem args.dst 23) (
+                                                            grind only (routine, enough,
+                                                            args.dst.fits, args.dst.empty));
+                                                            then =
+                                                            (omega (enough, bytes, args.dst.fits,
+                                                            args.uuid.fits),
+                                                            (omega (enough, bytes, args.dst.fits,
+                                                            args.uuid.fits),
+                                                            record {
+                                                            meets = deps;
+                                                            lent =
+                                                            lend
+                                                            (write now4 (elem args.dst 23)
+                                                            (enc mem_bits (bits 8 45)))
+                                                            (view args.dst 24 args.dst.size)
+                                                            (view args.uuid 10 args.uuid.size) 24 10
+                                                            6 e4.owned
+                                                            (piece_of w q args o start requires
+                                                            args.dst 24 args.dst.size
+                                                            (omega (enough, bytes, args.dst.fits,
+                                                            args.uuid.fits)))
+                                                            (piece_of w q args o start requires
+                                                            args.uuid 10 args.uuid.size
+                                                            (omega (enough, bytes, args.dst.fits,
+                                                            args.uuid.fits)))
+                                                            (grind only
+                                                            (numbers, bytes, args.uuid.fits))
+                                                            omega omega;
+                                                            requires = λ lent5 can5.
+                                                            asks w (view args.dst 24 args.dst.size)
+                                                            (view args.uuid 10 args.uuid.size) 6
+                                                            (grind only
+                                                            (numbers, bytes, args.uuid.fits))
+                                                            (omega (enough, bytes, args.dst.fits,
+                                                            args.uuid.fits))
+                                                            omega;
+                                                            then = λ r5 now5 lent5 back5 returned5.
+                                                            let d5 =
+                                                            after_encode w q args o start requires
+                                                            (view args.dst 24 args.dst.size)
+                                                            (view args.uuid 10 args.uuid.size) 24 10
+                                                            6 returned4.valid e4
+                                                            (piece_of w q args o start requires
+                                                            args.dst 24 args.dst.size
+                                                            (omega (enough, bytes, args.dst.fits,
+                                                            args.uuid.fits)))
+                                                            (piece_of w q args o start requires
+                                                            args.uuid 10 args.uuid.size
+                                                            (omega (enough, bytes, args.dst.fits,
+                                                            args.uuid.fits)))
+                                                            (grind only
+                                                            (numbers, bytes, args.uuid.fits))
+                                                            omega omega p5.0 p5.1 returned5 in
+                                                            finishes d5.owned λ back can.
+                                                            ((omega numbers,
+                                                            omega (numbers, enough, args.dst.fits)),
+                                                            (grind only (routine, can, enough,
+                                                            args.dst.empty, args.dst.fits),
+                                                            formatted w q args o start requires now5
+                                                            _ back d5
+                                                            (count_tabulate _ _
+                                                            ∙ (grind only
+                                                            (numbers, enough, args.dst.fits)))
+                                                            (λ k small. grind only (routine, small,
+                                                            enough, args.dst.fits, nth_tabulate))
+                                                            (grind only (routine, can, bytes,
+                                                            args.uuid.empty, args.uuid.fits))));
+                                                            }));
+                                                            });
+                                                    }));
+                                            });
+                                    }));
+                              });
+                      }));
+                });
+        }))

@@ -1,0 +1,14 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.Render as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps;
+      lent = nothing_lent;
+      requires = λ lent can. (grind only (routine, requires), grind only (routine, requires));
+      then = λ r later _ _ returned. finishes nothing λ _ _. tt;
+    })

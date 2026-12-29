@@ -20,16 +20,16 @@ func TestNamedContracts(t *testing.T) {
 	}
 	log := projectOutput(t, verified, "generate", "--verbose", "--func", "Use", "--spec", "safety", dir)
 	containsAll(t, log, "Generated.Id_40safety", "Generated.Use_40safety", "Uses Id.safety")
-	if _, err := os.Stat(filepath.Join(dir, "proofs", "Id@functional.lean")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, "proofs", "Id@functional.antt")); !os.IsNotExist(err) {
 		t.Fatal("focused generation touched the other spec")
 	}
-	proof := filepath.Join(dir, "proofs", "Id@safety.lean")
+	proof := filepath.Join(dir, "proofs", "Id@safety.antt")
 	write(proof, "owned by user")
 	log = projectOutput(t, verified, "generate", "--verbose", "--all-specs", dir)
 	containsAll(t, log, "declarations=3 selected=3 unspecified=0 generated=6 specifications=6",
 		"GENERATED "+proof+" (example.org/named.Id [spec safety])",
-		"GENERATED "+filepath.Join(dir, "proofs", "Id@functional.lean")+" (example.org/named.Id [spec functional])")
-	if strings.Count(log, "Generated "+filepath.Join(dir, ".goverify", "Id@safety", "Generated.lean")) != 1 {
+		"GENERATED "+filepath.Join(dir, "proofs", "Id@functional.antt")+" (example.org/named.Id [spec functional])")
+	if strings.Count(log, "Generated "+editorProject(dir).path("Generated", "Id_40safety")) != 1 {
 		t.Fatal("regenerated a shared helper", log)
 	}
 	if contents(t, proof) != "owned by user" {
@@ -130,7 +130,7 @@ func Id(x int) int spec identity { ensures result == x }
 func Id(x int) int spec other {}
 `)
 	log := projectOutput(t, verified, "generate", "--verbose", "--workspace", work, "--link", "example.org/app/lib", "--spec", "resultOnly", dir)
-	containsAll(t, log, "Generated.links.example_2eorg.app.lib.Id_40identity")
+	containsAll(t, log, "Generated.links_example_2eorg_app_lib_Id_40identity")
 	manifest := contents(t, filepath.Join(work, ".goverify", "Id@resultOnly", "manifest.json"))
 	containsAll(t, manifest, `"Name": "linked example.org/app/lib.Id@identity"`, `"Assumed": false`)
 }

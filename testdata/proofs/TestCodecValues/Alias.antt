@@ -1,0 +1,25 @@
+from goverify.GV.Access use reading, writing
+from goverify.GV.Auto use routine
+from goverify.GV.Facts use in_region, other_place
+from goverify.GV.Proof use after_store, can_read, unchanged
+from goverify.GV.Solve use words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use at_index, elem, slice_region
+use goverify.Generated.Alias as G
+
+pub conditions : Conditions G.program
+unfolding at_index
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires. (grind only (routine, requires),
+      record {
+        owned = grind only (routine, start.writes, requires);
+        then = (grind only (routine, can_read start, requires),
+            finishes (after_store (unchanged start)) λ back can.
+              (grind only (routine, can_read start, requires),
+                grind only (routine,
+                  other_place {a = writing (slice_region args.dst)}
+                    {b = reading (slice_region args.src)} (elem args.dst 0) (elem args.src 0)
+                    start.apart.0.2 (in_region args.dst 0 (omega words))
+                    (in_region args.src 0 (omega words)))));
+      }))

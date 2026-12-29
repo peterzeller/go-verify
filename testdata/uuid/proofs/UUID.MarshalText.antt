@@ -1,0 +1,63 @@
+from goverify.GV.Auto use keyed, routine
+from goverify.GV.Parts use parts
+from goverify.GV.Proof use can_read, reads_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use at_index, capacity, lit
+use goverify.Generated.UUID_2eMarshalText as G
+from std.Path use refl
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes.
+          finishes
+            (record {
+              apart = grind only routine;
+              full = grind only routine;
+              part = grind only (routine, start.reads);
+            })
+            λ back can. (grind only routine, (λ given. grind only routine,
+              λ given2. (grind only (routine, yes, given2), (grind only routine,
+                (grind only (routine, yes, given2),
+                ((grind only (routine, yes, given2), grind only (routine, yes, given2)),
+                ((grind only (routine, yes, given2), grind only (routine, yes, given2)),
+                ((grind only (routine, yes, given2), grind only (routine, yes, given2)),
+                ((grind only (routine, yes, given2), grind only (routine, yes, given2)),
+                λ i i<n. ((grind only (routine, yes, given2), (grind only (routine, can, i<n),
+                    (grind only routine, grind only (routine, yes, given2)))),
+                  (grind only (routine, yes, given2), (grind only (routine, can, i<n),
+                  (grind only routine, grind only (routine, yes, given2))))))))))))));
+      otherwise = λ no. (grind only routine,
+          record {
+            meets = deps;
+            lent = record {
+              apart = grind only (routine, reads_old start);
+              full = grind only routine;
+              part = grind only (routine, can_read start);
+            };
+            requires = λ lent can.
+                (grind only (keyed, no), (grind only routine, (grind only routine, tt)));
+            then = λ r later _ _ returned.
+                finishes
+                  (record {
+                    apart = grind only (routine, reads_old start);
+                    full = grind only (routine, returned.frame.own);
+                    part = grind only (routine, start.reads, reads_old start, returned.frame.own);
+                  })
+                  λ back can. (grind only routine, (λ given3. grind only (keyed, no, given3),
+                    λ given4. (unfold capacity lit in refl, (grind only (routine, can),
+                      (unfold at_index in grind only (routine, parts, returned.ensures),
+                      ((grind only routine, grind only (routine, returned.ensures)),
+                      ((grind only routine, grind only (routine, returned.ensures)),
+                      ((grind only routine, grind only (routine, returned.ensures)),
+                      ((grind only routine, grind only (routine, returned.ensures)),
+                      λ i2 i2<n. ((grind only (routine, returned.ensures, i2<n),
+                          (grind only (routine, can, i2<n), (grind only routine,
+                          unfold at_index in grind only (routine, parts, returned.ensures, i2<n)))),
+                        (grind only (routine, returned.ensures, i2<n),
+                        (grind only (routine, can, i2<n), (grind only routine,
+                        unfold at_index in
+                          grind only (routine, parts, returned.ensures, i2<n))))))))))))));
+          });
+    })

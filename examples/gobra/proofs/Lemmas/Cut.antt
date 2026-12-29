@@ -1,0 +1,208 @@
+-- Sorted sequences that lose a value
+from Prim.Native.Nat use suc
+from goverify.GV.Collect use Within, has_keep, has_one
+from goverify.GV.Contents use SameSet, Subset, by, minus
+from goverify.GV.World use Bits, eq_bits, joined, lit, to_int
+use goverify.Lemmas.Sorted as S
+from goverify.Lemmas.Sorted use Around, In, Ints, Less, Rising, Sorted
+use native.Int as Z
+from std.Bool use Bool, false, true
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- `ys` are the values `zs` without `v`. Where `v` is missing from `zs`, there
+-- can be fewer.
+pub record Cut (zs ys : Ints) (v : Bits 64) : Type 0 where
+  pub rising : Rising ys
+  pub within : (y : Bits 64) → In y ys → In y zs × (y ≢ v)
+  pub rest : In v zs → (y : Bits 64) → In y zs → y ≢ v → In y ys
+
+abbrev pub around : Ints → Bits 64 → Ints → Ints
+around A x B = joined (joined A [ x ]) B
+
+parts : (A : Ints) (x : Bits 64) (B : Ints) (y : Bits 64)
+    → In y (around A x B)
+    → In y A ⊎ (y ≡ x ⊎ In y B)
+parts A x B y h = go (S.in_either y (joined A [ x ]) B h)
+  where
+    go : In y (joined A [ x ]) ⊎ In y B → In y A ⊎ (y ≡ x ⊎ In y B)
+    go (inr k) = inr (inr k)
+    go (inl k) = near (S.in_either y A [ x ] k)
+      where
+        near : In y A ⊎ In y [ x ] → In y A ⊎ (y ≡ x ⊎ In y B)
+        near (inl k) = inl k
+        near (inr k) =
+            inr (inl (S.in_cases y x [] (λ y. y ≡ x) refl (λ e. absurd (S.in_nothing y e)) k))
+
+on_left : (A : Ints) (x : Bits 64) (B : Ints) (y : Bits 64) → In y A → In y (around A x B)
+on_left A x B y h = S.in_joined y (joined A [ x ]) B (inl (S.in_joined y A [ x ] (inl h)))
+
+on_right : (A : Ints) (x : Bits 64) (B : Ints) (y : Bits 64) → In y B → In y (around A x B)
+on_right A x B y h = S.in_joined y (joined A [ x ]) B (inr h)
+
+apart : (x y : Bits 64) → Less x y → x ≢ y
+apart x y h e = absurd (omega (Z.linear, rw e at h))
+
+apart' : (x y : Bits 64) → Less x y → y ≢ x
+apart' x y h e = absurd (omega (Z.linear, rw e at h))
+
+order : (A : Ints) (x : Bits 64) (B : Ints) → Around A x B → Rising (around A x B)
+order A x B a = S.rising _ (S.ordered A x B a)
+
+pub cut_left : (A A' : Ints) (x v : Bits 64) (B : Ints)
+    → Around A x B
+    → Less v x
+    → Cut A A' v
+    → Cut (around A x B) (around A' x B) v
+cut_left A A' x v B a small c = record {
+  rising = order A' x B record {
+    on_left = c.rising;
+    on_right = a.on_right;
+    below = λ y h. a.below y (c.within y h).0;
+    above = a.above;
+  };
+  within = λ y h. inside y (parts A' x B y h);
+  rest = λ there y h other. keep (only (parts A x B v there)) y other (parts A x B y h);
+}
+  where
+    inside : (y : Bits 64) → In y A' ⊎ (y ≡ x ⊎ In y B) → In y (around A x B) × (y ≢ v)
+    inside y (inl h) = let (i, d) = c.within y h in (on_left A x B y i, d)
+    inside y (inr (inl e)) = rw e (S.in_middle A x B, apart' v x small)
+    inside y (inr (inr h)) =
+        (on_right A x B y h, apart' v y (S.less_trans v x y small (a.above y h)))
+
+    only : In v A ⊎ (v ≡ x ⊎ In v B) → In v A
+    only (inl h) = h
+    only (inr (inl e)) = absurd (apart v x small e)
+    only (inr (inr h)) = absurd (apart v v (S.less_trans v x v small (a.above v h)) refl)
+
+    keep : In v A → (y : Bits 64) → y ≢ v → In y A ⊎ (y ≡ x ⊎ In y B) → In y (around A' x B)
+    keep there y other (inl h) = on_left A' x B y (c.rest there y h other)
+    keep there y other (inr (inl e)) = rw e (S.in_middle A' x B)
+    keep there y other (inr (inr h)) = on_right A' x B y h
+
+pub cut_right : (A : Ints) (x v : Bits 64) (B B' : Ints)
+    → Around A x B
+    → Less x v
+    → Cut B B' v
+    → Cut (around A x B) (around A x B') v
+cut_right A x v B B' a large c = record {
+  rising = order A x B' record {
+    on_left = a.on_left;
+    on_right = c.rising;
+    below = a.below;
+    above = λ y h. a.above y (c.within y h).0;
+  };
+  within = λ y h. inside y (parts A x B' y h);
+  rest = λ there y h other. keep (only (parts A x B v there)) y other (parts A x B y h);
+}
+  where
+    inside : (y : Bits 64) → In y A ⊎ (y ≡ x ⊎ In y B') → In y (around A x B) × (y ≢ v)
+    inside y (inl h) = (on_left A x B y h, apart y v (S.less_trans y x v (a.below y h) large))
+    inside y (inr (inl e)) = rw e (S.in_middle A x B, apart x v large)
+    inside y (inr (inr h)) = let (i, d) = c.within y h in (on_right A x B y i, d)
+
+    only : In v A ⊎ (v ≡ x ⊎ In v B) → In v B
+    only (inl h) = absurd (apart v v (S.less_trans v x v (a.below v h) large) refl)
+    only (inr (inl e)) = absurd (apart' x v large e)
+    only (inr (inr h)) = h
+
+    keep : In v B → (y : Bits 64) → y ≢ v → In y A ⊎ (y ≡ x ⊎ In y B) → In y (around A x B')
+    keep there y other (inl h) = on_left A x B' y h
+    keep there y other (inr (inl e)) = rw e (S.in_middle A x B')
+    keep there y other (inr (inr h)) = on_right A x B' y (c.rest there y h other)
+
+-- Without the value in the middle
+pub cut_here :
+    (A : Ints) (x : Bits 64) (B : Ints) → Around A x B → Cut (around A x B) (joined A B) x
+cut_here A x B a = record {
+  rising = S.join A B record {
+    on_left = a.on_left;
+    on_right = a.on_right;
+    smaller = λ y z h k. S.less_trans y x z (a.below y h) (a.above z k);
+  };
+  within = λ y h. inside y (S.in_either y A B h);
+  rest = λ _ y h other. keep y other (parts A x B y h);
+}
+  where
+    inside : (y : Bits 64) → In y A ⊎ In y B → In y (around A x B) × (y ≢ x)
+    inside y (inl h) = (on_left A x B y h, apart y x (a.below y h))
+    inside y (inr h) = (on_right A x B y h, apart' x y (a.above y h))
+
+    keep : (y : Bits 64) → y ≢ x → In y A ⊎ (y ≡ x ⊎ In y B) → In y (joined A B)
+    keep y other (inl h) = S.in_joined y A B (inl h)
+    keep y other (inr (inl e)) = absurd (other e)
+    keep y other (inr (inr h)) = S.in_joined y A B (inr h)
+
+-- The value is missing.
+pub cut_nothing : (A : Ints) (x v : Bits 64) (B : Ints)
+    → (In v A → ⊥)
+    → v ≢ x
+    → (In v B → ⊥)
+    → Cut (around A x B) [] v
+cut_nothing A x v B no_left other no_right = record {
+  rising = tt;
+  within = λ y h. absurd (S.in_nothing y h);
+  rest = λ there. absurd (missing (parts A x B v there));
+}
+  where
+    missing : In v A ⊎ (v ≡ x ⊎ In v B) → ⊥
+    missing (inl h) = no_left h
+    missing (inr (inl e)) = other e
+    missing (inr (inr h)) = no_right h
+
+-- ── The words of the contract
+
+-- The set `zs` without `v`
+abbrev pub less : Ints → Bits 64 → Ints
+less zs v = minus (by eq_bits) zs [ v ]
+
+in_less : (zs : Ints) (v y : Bits 64) → In y zs × (y ≢ v) → In y (less zs v)
+in_less zs v y (h, d) = go (eq_bits.same v y) refl
+  where
+    go : (b : Bool) → eq_bits.same v y ≡ b → In y (less zs v)
+    go true e = absurd (d (sym (eq_bits.sound v y e)))
+    go false e = grind only (has_keep, has_one, h, e)
+
+from_less : (zs : Ints) (v y : Bits 64) → In y (less zs v) → In y zs × (y ≢ v)
+from_less zs v y h = (grind only (has_keep, has_one, h), λ e. absurd (gone (rw e at h)))
+  where
+    gone : In v (less zs v) → ⊥
+    gone h = grind only (has_keep, has_one, h, eq_bits.refl v)
+
+pub index : (xs : Ints) (v : Bits 64) → In v xs → Within (lit 0) v xs
+index [] v h = absurd (S.in_nothing v h)
+index (x ∷ xs) v h =
+    S.in_cases v x xs (λ v. Within (lit 0) v (x ∷ xs)) (0, omega, refl) (λ k. later (index xs v k))
+      h
+  where
+    later : Within (lit 0) v xs → Within (lit 0) v (x ∷ xs)
+    later (i, h, e) = (suc i, omega h, e)
+
+pub member : (xs : Ints) (v : Bits 64) → Within (lit 0) v xs → In v xs
+member xs v (i, h, e) = subst (λ v. In v xs) e (S.in_nth xs i h)
+
+pub subset : {zs ys : Ints} {v : Bits 64} → Cut zs ys v → Subset (by eq_bits) ys (less zs v)
+subset {zs} {ys} {v} c y h = in_less zs v y (c.within y h)
+
+same_truth : (b c : Bool) → (b ≡ true → c ≡ true) → (c ≡ true → b ≡ true) → b ≡ c
+same_truth true c f g = sym (f refl)
+same_truth false true f g = g refl
+same_truth false false f g = refl
+
+pub same :
+    {zs ys : Ints} {v : Bits 64} → Cut zs ys v → In v zs → SameSet (by eq_bits) ys (less zs v)
+same {zs} {ys} {v} c there y =
+    same_truth _ _ (subset c y) λ h. let (i, d) = from_less zs v y h in c.rest there y i d
+
+pub told : (zs ys : Ints) (v : Bits 64)
+    → Sorted ys
+    → Subset (by eq_bits) ys (less zs v)
+    → (Within (lit 0) v zs → SameSet (by eq_bits) ys (less zs v))
+    → Cut zs ys v
+told zs ys v s part all = record {
+  rising = S.rising ys s;
+  within = λ y h. from_less zs v y (part y h);
+  rest = λ there y i d. all (index zs v there) y ∙ in_less zs v y (i, d);
+}

@@ -1,0 +1,40 @@
+from Prim.Native.Nat use ◌*◌, ◌+◌
+from goverify.GV.Proof use nothing
+from goverify.GV.Recursion use
+    Gives, first_of, first_then, gives, gives_all, if_false, if_true, rest_of, smaller_gives
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use Bits, bits, lit, to_nat
+use goverify.Generated.Definitions_p as D
+use goverify.Generated.F as G
+use native.Int as Z
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Path use refl, sym, ◌∙◌
+
+digits_end : (n : Z.ℤ) → Gives (D.def_digits [] n) n
+digits_end n = rw (D.equation_digits [] n) (if_true (omega Z.linear) (gives n))
+
+digits_next : (x : Bits 8) (xs : List (Bits 8)) (acc n : Z.ℤ)
+    → Gives (D.def_digits xs (Z.◌+◌ (Z.◌*◌ acc (Z.of_nat 10)) (to_nat x))) n
+    → Gives (D.def_digits (x ∷ xs) acc) n
+digits_next x xs acc n h = rw (D.equation_digits (x ∷ xs) acc) (
+    if_false (omega Z.linear)
+      (first_then (rest_of x xs) (first_then (first_of _ x xs) (smaller_gives omega h))))
+
+nested_one : Gives (D.def_nested [ lit 1 ]) true
+nested_one = rw (D.equation_nested [ lit 1 ]) (
+    if_false (omega Z.linear)
+      (gives_all 3 _ λ i i<3. first_then (rest_of (lit 1) []) (smaller_gives omega nested_end)))
+  where
+    nested_end : Gives (D.def_nested []) true
+    nested_end = rw (D.equation_nested []) (if_true (omega Z.linear) (gives true))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ _.
+      let digits =
+        digits_next (bits 8 1) [ bits 8 2 ] (Z.of_nat 0) _
+          (digits_next (bits 8 2) [] _ _ (digits_end _)) in
+      finishes nothing λ _ _.
+        ((digits.defined, digits.value ∙ omega Z.linear), (nested_one.defined, nested_one.value)))

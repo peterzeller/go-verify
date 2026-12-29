@@ -1,0 +1,17 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Collect use collections
+from goverify.GV.Proof use after_store, unchanged
+from goverify.GV.Solve use text_len_is, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_contents_Put as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires. (grind only (routine, requires),
+      record {
+        owned = grind only (routine, start.writes, requires);
+        then = finishes (after_store (unchanged start)) λ back can. (grind only (routine, can),
+            (grind only (routine, start.writes), (grind only (routine, requires),
+            grind only (words, text_len_is, collections, requires))));
+      }))

@@ -30,16 +30,20 @@ func (d *definitions) uses() string {
 	return out + "\n"
 }
 
-// Nonrecursive predicates use E.Fact in the program itself. Shared
-// values have no implicit world parameter and return E.Expr.
+// Nonrecursive predicates and values that read memory are part of the program
+// itself. The others return E.Expr, and take the world if they read memory. A
+// definition that owns memory is a T.Owned instead, for each world.
 func valueDefinitionSupported(def *ir.Definition) bool {
-	return !def.Reads && !def.Owns && (def.Recursive || !isBool(def.Body.Type))
+	return def.Owns || def.Recursive || !def.Reads && !isBool(def.Body.Type)
 }
 
 // refer returns the name of a value definition in the module that is being
 // printed.
 func (d *definitions) refer(def *ir.Definition) string {
 	name := "def_" + def.Name
+	if def.Owns {
+		name = "own_" + def.Name
+	}
 	switch {
 	case !valueDefinitionSupported(def) || def.File == nil:
 		unsupported("the contract definition %s", def.Name)
@@ -49,13 +53,46 @@ func (d *definitions) refer(def *ir.Definition) string {
 	}
 	// This rejects what its module leaves out.
 	var b strings.Builder
-	(&definitions{out: &b, names: map[string]string{}, taken: map[string]bool{}, file: def.File}).valueDefinition(def)
+	inner := &definitions{out: &b, names: map[string]string{}, taken: map[string]bool{}, values: map[string]term{}, file: def.File}
+	inner.valueDefinition(def)
 	i := slices.Index(d.used, def.File)
 	if i < 0 {
 		i = len(d.used)
 		d.used = append(d.used, def.File)
 	}
-	return "D" + strconv.Itoa(i+1) + "." + name
+	module := "D" + strconv.Itoa(i+1) + "."
+	if body, ok := inner.values[name]; ok {
+		d.values[module+name] = body
+	}
+	for _, t := range inner.theorems {
+		if t, ok := strings.CutPrefix(t, "G."); ok && !slices.Contains(d.theorems, module+t) {
+			d.theorems = append(d.theorems, module+t)
+		}
+	}
+	switch equation := module + "equation_" + def.Name; {
+	case def.Owns:
+		d.structures(module, def)
+	case def.Recursive && !slices.Contains(d.equations, equation):
+		d.equations = append(d.equations, equation)
+	}
+	return module + name
+}
+
+// keep remembers the shape of a value definition, with those that it calls.
+func (d *definitions) keep(name string, body term) {
+	var inline func(t term) term
+	inline = func(t term) term {
+		if shape, ok := d.values[t.head]; ok {
+			return shape
+		}
+		args := make([]term, len(t.args))
+		for i, a := range t.args {
+			args[i] = inline(a)
+		}
+		t.args = args
+		return t
+	}
+	d.values[name] = inline(body)
 }
 
 // valueDefinition emits an equation for a recursive definition. A recursive call uses
@@ -63,6 +100,10 @@ func (d *definitions) refer(def *ir.Definition) string {
 // def_f, step_f and equation_f differ in their prefix, so that no definition
 // takes a name that another one needs.
 func (d *definitions) valueDefinition(def *ir.Definition) {
+	if def.Owns {
+		d.structureDefinition(def)
+		return
+	}
 	name := "def_" + def.Name
 	if d.taken[name] {
 		return
@@ -84,6 +125,7 @@ func (d *definitions) valueDefinition(def *ir.Definition) {
 	d.taken[name] = true
 	if !def.Recursive {
 		typ := strings.Join(append(types, result), " → ")
+		d.keep(name, body)
 		// Keep the expression (including its definedness conditions) visible.
 		fmt.Fprintf(d.out, "abbrev pub %s : %s\n%s = ", name, typ, strings.Join(append([]string{name}, names...), " "))
 		body.write(d.out, 2)
@@ -102,21 +144,22 @@ func (d *definitions) valueDefinition(def *ir.Definition) {
 	rest += result
 	size := func(x string) string { return flat(measure(atom(x), def.Params[def.Shrinks].Type)) }
 	again := "((y : " + x_ + ") → (◌<◌ " + size("y") + " " + size(x) + ") → " + rest + ")"
-	all := strings.Join(types, " → ") + " → " + result
+	// A definition that reads memory gets the world first.
+	step, world, binder, inWorld := "step_"+def.Name, "", "", ""
+	if def.Reads {
+		step, world, binder, inWorld = "(step_"+def.Name+" now)", " now", "(now : W.World) ", "W.World → "
+	}
 	b := d.out
-	b.WriteString("abbrev pub step_" + def.Name + " : (" + x + " : " + x_ + ") → " + again + " → " + rest + "\n")
-	b.WriteString("step_" + def.Name + " " + x + " self" + others + " = ")
+	fmt.Fprintf(b, "abbrev pub step_%s : %s(%s : %s) → %s → %s\n", def.Name, inWorld, x, x_, again, rest)
+	fmt.Fprintf(b, "step_%s%s %s self%s = ", def.Name, world, x, others)
 	body.write(b, 2)
-	fmt.Fprintf(b, "\n\npub %s : %s\n", name, all)
-	fmt.Fprintf(b, "%s %s = R.recursive (λ %s. %s) step_%s %s%s\n\n", name, strings.Join(names, " "), x, size(x), def.Name, x, others)
-	binders, call := "", name
+	fmt.Fprintf(b, "\n\npub %s : %s%s → %s\n", name, inWorld, strings.Join(types, " → "), result)
+	fmt.Fprintf(b, "%s%s %s = R.recursive (λ %s. %s) %s %s%s\n\n", name, world, strings.Join(names, " "), x, size(x), step, x, others)
+	// The recursive call has the arguments in the order of the definition.
+	binders, call, recall := binder, name+world, name+world
 	for i := range names {
 		binders += "(" + names[i] + " : " + types[i] + ") "
 		call += " " + names[i]
-	}
-	// The recursive call, with the arguments in the order of the definition
-	recall := name
-	for i := range names {
 		if i == def.Shrinks {
 			recall += " y"
 		} else {
@@ -124,8 +167,8 @@ func (d *definitions) valueDefinition(def *ir.Definition) {
 		}
 	}
 	rec := "(λ y _" + others + ". " + recall + ")"
-	fmt.Fprintf(b, "pub equation_%s : %s→ (◌≡◌ (%s) (step_%s %s %s%s))\nunfolding %s\n", def.Name, binders, call, def.Name, x, rec, others, name)
-	fmt.Fprintf(b, "equation_%s %s = ap (λ f. f%s) (R.recursive_is (λ %s. %s) step_%s %s)\n\n", def.Name, strings.Join(names, " "), others, x, size(x), def.Name, x)
+	fmt.Fprintf(b, "pub equation_%s : %s→ (◌≡◌ (%s) (%s %s %s%s))\nunfolding %s\n", def.Name, binders, call, step, x, rec, others, name)
+	fmt.Fprintf(b, "equation_%s%s %s = ap (λ f. f%s) (R.recursive_is (λ %s. %s) %s %s)\n\n", def.Name, world, strings.Join(names, " "), others, x, size(x), step, x)
 }
 
 // measure is the size that a recursion decreases.
@@ -147,7 +190,21 @@ func (p printer) call(x ir.Invoke) term {
 	return p.actuals(x.Args, func(args []term) term {
 		switch f := x.Fn.Node.(type) {
 		case ir.FunctionOf:
-			return app(p.defs.refer(guard.Ptr(f.Def)), args...)
+			def := guard.Ptr(f.Def)
+			if valueDefinitionSupported(def) {
+				head := p.defs.refer(def)
+				if def.Reads {
+					args = slices.Concat([]term{p.world()}, args)
+				}
+				out := app(head, args...)
+				if def.Recursive { // it doesn't unfold by itself
+					out = app("E.call", out)
+				}
+				return out
+			}
+			result := app("E.Expr", p.defs.dataType(def.Body.Type))
+			head := p.declare(def, "value_", result, func(p printer) term { return p.value(def.Body) })
+			return app(head.head, slices.Concat(head.args, args)...)
 		case ir.Lambda:
 			return p.enter(f, args).value(f.Body)
 		case ir.Bound:
@@ -181,7 +238,7 @@ func zeroOf(t types.Type) term {
 	if ir.IsInteger(t) {
 		return app("Z.of_nat", atom("0"))
 	}
-	if c, ok := ir.ContentsOf(t); ok && c.Kind == ir.Seq {
+	if _, ok := ir.ContentsOf(t); ok {
 		return atom("[]")
 	}
 	return zeroValue(t)
@@ -227,7 +284,7 @@ func (p printer) valueFunction(v ir.Value) term {
 // out those that antt can't express, which fail where a contract uses them.
 func Definitions(f *ir.DefinitionFile) string {
 	var b strings.Builder
-	defs := &definitions{out: &b, names: map[string]string{}, taken: map[string]bool{}, file: f}
+	defs := &definitions{out: &b, names: map[string]string{}, taken: map[string]bool{}, values: map[string]term{}, file: f}
 	for _, def := range guard.Ptr(f).Defs {
 		if valueDefinitionSupported(def) {
 			defs.attempt(def)

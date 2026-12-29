@@ -1,0 +1,75 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read, reads_old, unchanged, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use Full, Loc, add, enc, lit, mem_bits, write, at, mem_ref, ref_region
+from Prim.Native.Nat use ◌<◌, ◌≤◌
+from std.Bool use ◌||◌, false, true
+from std.Path use ◌∙◌, refl, sym, ◌≡◌
+from std.Logic use ◌⊎◌
+use goverify.Generated.Definitions_p as D1
+use goverify.Generated.F as G
+use goverify.GV.Owned as T
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes.
+          (grind only (routine, start.writes, start.apart, D1.open_list, D1.close_list, yes),
+            (grind only (routine, start.writes, start.apart, D1.open_list, D1.close_list, yes),
+            record {
+              owned =
+                  grind only (routine, start.writes, start.apart, D1.open_list, D1.close_list, yes);
+              then =
+                  (grind only
+                      (routine, start.writes, start.apart, D1.open_list, D1.close_list, yes),
+                    record {
+                      meets = deps;
+                      lent = record {
+                        apart = grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, D1.open_list,
+                            D1.close_list, D1.keep_list, yes);
+                        full = grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, D1.open_list,
+                            D1.close_list, D1.keep_list, yes);
+                        part =
+                            grind only (routine, start.writes, start.apart, D1.open_list,
+                              D1.close_list, yes);
+                      };
+                      requires = λ lent can. (tt,
+                          (grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, D1.open_list,
+                            D1.close_list, D1.keep_list, yes, can),
+                          (grind only (routine, start.writes, start.apart, D1.open_list,
+                            D1.close_list, yes, can),
+                          grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, D1.open_list,
+                            D1.close_list, D1.keep_list, yes, can))));
+                      then = λ r later _ _ returned.
+                          let next = mem_ref.dec (w.heap (at args.p 1)) in
+                          let here : args.p.nil ≡ false = grind only (routine, yes) in
+                          let own : (l : Loc) → (D1.own_list w args.p).nodes l ≡ true → Full w l = λ l e. start.writes l (rw e refl) in
+                          let whole = D1.open_list w.heap args.p start.apart.0 in
+                          let new = write w (at args.p 0) (enc mem_bits (add (mem_bits.dec (w.heap (at args.p 0))) (lit 1))) in
+                          let rest : (D1.own_list w next).ok = grind only (routine, here, whole) in
+                          let apart : (l : Loc) → ref_region args.p l ≡ true → (D1.own_list w next).nodes l ≡ false = grind only (routine, here, whole) in
+                          let parts : (l : Loc) → (D1.own_list w next).nodes l ≡ true → (D1.own_list w args.p).nodes l ≡ true = grind only (routine, here, whole) in
+                          let kept : T.Found (D1.own_list w next) (D1.own_list new next) = D1.keep_list w.heap new.heap next rest (grind only (routine, here, apart)) in
+                          let given : mem_ref.dec (new.heap (at args.p 1)) ≡ next = grind only (routine, here) in
+                          let same : (l : Loc) → (D1.own_list new (mem_ref.dec (new.heap (at args.p 1)))).nodes l ≡ (D1.own_list w next).nodes l = λ l. rw given (sym (kept.same.nodes l)) in
+                          let old : (l : Loc) → ref_region args.p l ≡ true → l.0 < w.next = λ l e. writes_old start l (grind only (routine, here, whole, e)) in
+                          let link : later.heap (at args.p 1) ≡ w.heap (at args.p 1) = returned.frame.heap (at args.p 1) (old (at args.p 1) (grind only (routine, here))) (grind only (routine, here, same (at args.p 1), apart (at args.p 1))) ∙ (grind only (routine, here)) in
+                          let more : (l : Loc) → (D1.own_list later next).nodes l ≡ true → (D1.own_list w args.p).nodes l ≡ true ⊎ w.next ≤ l.0 = grind only (routine, returned.gains.source, same, parts) in
+                          let away : (l : Loc) → ref_region args.p l ≡ true → (D1.own_list later next).nodes l ≡ false = λ l e. grind only (routine, e, apart l e, old l e, returned.gains.source l, same l) in
+                          finishes
+                            (record {
+                              apart = grind only (routine, here, D1.close_list, link, returned.apart, away);
+                              full = λ l h. let is : (D1.own_list later args.p).nodes l ≡ ref_region args.p l || (D1.own_list later next).nodes l = (let ok : (D1.own_list later args.p).ok = grind only (routine, here, D1.open_list, D1.close_list, link, returned.apart, away) in (D1.open_list later.heap args.p ok).same.nodes l ∙ (grind only (routine, here, link))) in (grind only (routine, h, is, own l, returned.gains.full l, returned.frame.own l, same l, apart l, old l, away l, whole));
+                              part = grind only (routine, start.writes, start.apart, D1.open_list,
+                                  D1.close_list, yes);
+                            })
+                            λ _ _. tt;
+                    });
+            }));
+      otherwise = λ no. finishes (unchanged start) λ _ _. tt;
+    })

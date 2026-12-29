@@ -1,0 +1,59 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read, exists, reads_old, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Collect use joined_nil
+from goverify.Lemmas.Reversed use value_is
+use goverify.Generated.features_no_5fsemicolons_examples_list_Definitions_list as D1
+use goverify.Generated.features_no_5fsemicolons_examples_list_reverse as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps;
+      lent = record {
+        apart = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, D1.open_list, D1.close_list, D1.keep_list);
+        full = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, D1.open_list, D1.close_list, D1.keep_list);
+        part = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, D1.open_list, D1.close_list, D1.keep_list);
+      };
+      requires = λ _ _. tt;
+      then = λ r later _ _ returned.
+          finishes
+            (record {
+              apart = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, D1.open_list, D1.close_list, D1.keep_list,
+                  returned.ensures, returned.frame.heap, returned.frame.own, returned.frame.next,
+                  returned.gains.full, returned.gains.part, returned.gains.pos,
+                  returned.gains.source, returned.apart, exists returned.valid);
+              full = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, D1.open_list, D1.close_list, D1.keep_list,
+                  returned.ensures, returned.frame.heap, returned.frame.own, returned.frame.next,
+                  returned.gains.full, returned.gains.part, returned.gains.pos,
+                  returned.gains.source, returned.apart, exists returned.valid);
+              part = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, D1.open_list, D1.close_list, D1.keep_list,
+                  returned.ensures, returned.frame.heap, returned.frame.own, returned.frame.next,
+                  returned.gains.full, returned.gains.part, returned.gains.pos,
+                  returned.gains.source, returned.apart, exists returned.valid);
+            })
+            λ back can.
+              (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, D1.open_list, D1.close_list, D1.keep_list,
+                  returned.ensures, returned.frame.heap, returned.frame.own, returned.frame.next,
+                  returned.gains.full, returned.gains.part, returned.gains.pos,
+                  returned.gains.source, returned.apart, can),
+                (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, D1.open_list, D1.close_list, D1.keep_list,
+                  returned.ensures, returned.frame.heap, returned.frame.own, returned.frame.next,
+                  returned.gains.full, returned.gains.part, returned.gains.pos,
+                  returned.gains.source, returned.apart, can),
+                (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, D1.open_list, D1.close_list, D1.keep_list,
+                  returned.ensures, returned.frame.heap, returned.frame.own, returned.frame.next,
+                  returned.gains.full, returned.gains.part, returned.gains.pos,
+                  returned.gains.source, returned.apart, can),
+                (grind only (routine, value_is, joined_nil, start.writes, can_read start, reads_old start, writes_old start, D1.open_list, D1.close_list, D1.keep_list, returned.ensures)))));
+    })

@@ -1,14 +1,13 @@
 -- Recursive definitions of a contract. A call passes an argument with a smaller
 -- measure. Where the measure doesn't decrease, the definition is undefined.
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
-from goverify.GV.Expr use
-    Expr, bind, both_parts, branch, checked, eval, from_parts, guard, pure, safe
+from goverify.GV.Expr use Expr, all_below, bind, bounded, branch, eval, guard, pure, safe
 from goverify.GV.Solve use numbers, take_all
-from goverify.GV.World use count, drop, item_of, items
+from goverify.GV.World use count, drop, first_items, item_of, items, take
 use native.Decide as D
 use native.Int as Z
 from std.Bool use Bool, false, true
-from std.List use List, ◌∷◌
+from std.List use List, [], ◌∷◌
 from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
 
 abbrev pub choose : {A : Type 0} {a b : ℕ} → Dec (a < b) → A → (a < b → Expr A) → Expr A
@@ -94,6 +93,20 @@ pub if_either : {A : Type 0} {l r : Expr A} (v : Bool → A) (b : Bool)
 if_either v true a b = if_true refl a
 if_either v false a b = if_false refl b
 
+-- `forall i in 0..n { … }` where each instance is true
+pub gives_all : (n : ℕ) (body : ℕ → Expr Bool)
+    → ((i : ℕ) → i < n → Gives (body i) true)
+    → Gives (bounded true n body) true
+gives_all n body h = record {
+  defined = λ i i<n. (h i i<n).defined;
+  value = all n λ i i<n. (h i i<n).value;
+}
+  where
+    all :
+        (n : ℕ) → ((i : ℕ) → i < n → eval (body i) ≡ true) → all_below n (λ i. eval (body i)) ≡ true
+    all zero h = refl
+    all (suc n) h = rw (all n λ i i<n. h i (omega i<n), h n omega) refl
+
 -- A recursive call with a smaller argument
 pub smaller_gives : {A : Type 0} {a b : ℕ} {z : A} {e : Expr A} {v : A}
     → a < b
@@ -108,13 +121,18 @@ unfolding drop
 rest_of x xs =
     if_defined (grind numbers) (rw (Z.up-of_nat 1, Z.up-of_nat (suc (count xs))) (take_all xs))
 
+-- `s[:1]` for the same sequence
+pub start_of : {A : Type 0} (x : A) (xs : List A) → Gives (first_items (x ∷ xs) (Z.of_nat 1)) [ x ]
+unfolding take
+start_of x xs = if_defined (grind numbers) (rw (Z.up-of_nat 1) refl)
+
 -- `s[0]` for the same sequence
 pub first_of : {A : Type 0} (z x : A) (xs : List A) → Gives (item_of z (x ∷ xs) (Z.of_nat 0)) x
 first_of z x xs = if_defined (grind numbers) (rw (Z.up-of_nat 0) refl)
 
--- A contract compares `x` with an expression of the value `v`.
-pub equals : {A : Type 0} {e : Expr A} {v x : A} → Gives e v → x ≡ v → checked e (x ≡ eval e)
-equals {e = e} a h = from_parts e a.defined (h ∙ sym a.value)
+-- A contract compares `x` with a call that has the value `v`.
+pub equals : {A : Type 0} {e : Expr A} {v x : A} → Gives e v → x ≡ v → safe e × (x ≡ eval e)
+equals a h = (a.defined, h ∙ sym a.value)
 
-pub equals_back : {A : Type 0} {e : Expr A} {v x : A} → Gives e v → checked e (x ≡ eval e) → x ≡ v
-equals_back {e = e} a h = (both_parts e h).1 ∙ a.value
+pub equals_back : {A : Type 0} {e : Expr A} {v x : A} → Gives e v → safe e × (x ≡ eval e) → x ≡ v
+equals_back a h = h.1 ∙ a.value

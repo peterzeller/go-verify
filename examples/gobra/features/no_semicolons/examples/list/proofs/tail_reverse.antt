@@ -1,0 +1,120 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read, exists, reads_old, writes_old
+from goverify.GV.Recursion use smaller_is
+from goverify.GV.Solve use words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Collect use joined_assoc
+from goverify.Lemmas.Reversed use reversed_is, value_is
+use goverify.Generated.features_no_5fsemicolons_examples_list_Definitions_list as D1
+use goverify.Generated.features_no_5fsemicolons_examples_list_tail_5freverse as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes.
+          finishes
+            (record {
+              apart = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, D1.open_list, D1.close_list, D1.keep_list,
+                  yes);
+              full = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, D1.open_list, D1.close_list, D1.keep_list,
+                  yes);
+              part = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, D1.open_list, D1.close_list, D1.keep_list,
+                  yes);
+            })
+            λ back can.
+              (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, D1.open_list, D1.close_list, D1.keep_list, yes,
+                  can),
+                (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, D1.open_list, D1.close_list, D1.keep_list, yes,
+                  can),
+                (grind only (routine, words, smaller_is, D1.equation_reversed, start.writes,
+                  can_read start, start.reads, start.apart, reads_old start, writes_old start,
+                  D1.open_list, D1.close_list, D1.keep_list, yes, can),
+                (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, D1.open_list, D1.close_list, D1.keep_list, yes,
+                  can),
+                grind only (routine, words, smaller_is, D1.equation_reversed, start.writes,
+                  can_read start, start.reads, start.apart, reads_old start, writes_old start,
+                  D1.open_list, D1.close_list, D1.keep_list, yes, can)))));
+      otherwise = λ no.
+          (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, D1.open_list, D1.close_list, D1.keep_list, no),
+            (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, D1.open_list, D1.close_list, D1.keep_list, no),
+            record {
+              owned = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, D1.open_list, D1.close_list, D1.keep_list, no);
+              then = record {
+                meets = deps;
+                lent = record {
+                  apart = grind only (routine, start.writes, can_read start, start.reads,
+                      start.apart, reads_old start, writes_old start, D1.open_list, D1.close_list,
+                      D1.keep_list, no);
+                  full = grind only (routine, start.writes, can_read start, start.reads,
+                      start.apart, reads_old start, writes_old start, D1.open_list, D1.close_list,
+                      D1.keep_list, no);
+                  part = grind only (routine, start.writes, can_read start, start.reads,
+                      start.apart, reads_old start, writes_old start, D1.open_list, D1.close_list,
+                      D1.keep_list, no);
+                };
+                requires = λ lent can. (tt,
+                    (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                      reads_old start, writes_old start, D1.open_list, D1.close_list, D1.keep_list,
+                      no, can),
+                    (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                      reads_old start, writes_old start, D1.open_list, D1.close_list, D1.keep_list,
+                      no, can),
+                    grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                      reads_old start, writes_old start, D1.open_list, D1.close_list, D1.keep_list,
+                      no, can))));
+                then = λ r later _ _ returned.
+                    finishes
+                      (record {
+                        apart = grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, D1.open_list,
+                            D1.close_list, D1.keep_list, no, returned.ensures, returned.frame.heap,
+                            returned.frame.own, returned.frame.next, returned.gains.full,
+                            returned.gains.part, returned.gains.pos, returned.gains.source,
+                            returned.apart, exists returned.valid);
+                        full = grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, D1.open_list,
+                            D1.close_list, D1.keep_list, no, returned.ensures, returned.frame.heap,
+                            returned.frame.own, returned.frame.next, returned.gains.full,
+                            returned.gains.part, returned.gains.pos, returned.gains.source,
+                            returned.apart, exists returned.valid);
+                        part = grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, D1.open_list,
+                            D1.close_list, D1.keep_list, no, returned.ensures, returned.frame.heap,
+                            returned.frame.own, returned.frame.next, returned.gains.full,
+                            returned.gains.part, returned.gains.pos, returned.gains.source,
+                            returned.apart, exists returned.valid);
+                      })
+                      λ back can.
+                        (grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, D1.open_list,
+                            D1.close_list, D1.keep_list, no, returned.ensures, returned.frame.heap,
+                            returned.frame.own, returned.frame.next, returned.gains.full,
+                            returned.gains.part, returned.gains.pos, returned.gains.source,
+                            returned.apart, can),
+                          (grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, D1.open_list,
+                            D1.close_list, D1.keep_list, no, returned.ensures, returned.frame.heap,
+                            returned.frame.own, returned.frame.next, returned.gains.full,
+                            returned.gains.part, returned.gains.pos, returned.gains.source,
+                            returned.apart, can),
+                          ((reversed_is _).defined,
+                          (grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, D1.open_list,
+                            D1.close_list, D1.keep_list, no, returned.ensures, returned.frame.heap,
+                            returned.frame.own, returned.frame.next, returned.gains.full,
+                            returned.gains.part, returned.gains.pos, returned.gains.source,
+                            returned.apart, can),
+                          (grind only (routine, value_is, joined_assoc, start.writes, can_read start, start.apart, reads_old start, writes_old start, D1.open_list, D1.close_list, D1.keep_list, no, returned.ensures))))));
+              };
+            }));
+    })

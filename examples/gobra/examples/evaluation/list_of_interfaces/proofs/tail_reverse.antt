@@ -1,0 +1,117 @@
+from Prim.Native.Nat use suc, ◌+◌
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read, exists, reads_old, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use at, count, enc, hold, mem_ref, seen, write
+use goverify.Generated.examples_evaluation_list_5fof_5finterfaces_Definitions_list_5fof_5finterfaces as D1
+use goverify.Generated.examples_evaluation_list_5fof_5finterfaces_tail_5freverse as G
+use native.Int as Z
+from std.List use [], ◌∷◌
+from std.Path use subst, sym, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes.
+          finishes
+            (record {
+              apart =
+                  grind only (routine, start.writes, start.apart, D1.open_list, D1.close_list, yes);
+              full =
+                  grind only (routine, start.writes, start.apart, D1.open_list, D1.close_list, yes);
+              part =
+                  grind only (routine, start.writes, start.apart, D1.open_list, D1.close_list, yes);
+            })
+            λ back can.
+              ((grind only
+                    (routine, start.writes, start.apart, D1.open_list, D1.close_list, yes, can),
+                  (grind only
+                    (routine, start.writes, start.apart, D1.open_list, D1.close_list, yes, can),
+                  (grind only
+                    (routine, start.writes, start.apart, D1.open_list, D1.close_list, yes, can),
+                  grind only
+                    (routine, start.writes, start.apart, D1.open_list, D1.close_list, yes, can)))),
+                (λ given. grind only (routine, start.writes, start.apart, D1.open_list,
+                  D1.close_list, yes, can, given),
+                λ given2. grind only (routine, start.writes, start.apart, D1.open_list,
+                  D1.close_list, yes, can, given2)));
+      otherwise = λ no.
+          (grind only (routine, start.writes, start.apart, D1.open_list, D1.close_list, no),
+            (grind only (routine, start.writes, start.apart, D1.open_list, D1.close_list, no),
+            record {
+              owned =
+                  grind only (routine, start.writes, start.apart, D1.open_list, D1.close_list, no);
+              then = record {
+                meets = deps;
+                lent = record {
+                  apart = grind only (routine, start.writes, can_read start, start.reads,
+                      start.apart, reads_old start, writes_old start, D1.open_list, D1.close_list,
+                      D1.keep_list, no);
+                  full = grind only (routine, start.writes, can_read start, start.reads,
+                      start.apart, reads_old start, writes_old start, D1.open_list, D1.close_list,
+                      D1.keep_list, no);
+                  part =
+                      grind only
+                        (routine, start.writes, start.apart, D1.open_list, D1.close_list, no);
+                };
+                requires = λ lent can. (tt,
+                    (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                      reads_old start, writes_old start, D1.open_list, D1.close_list, D1.keep_list,
+                      no, can),
+                    (grind only
+                      (routine, start.writes, start.apart, D1.open_list, D1.close_list, no, can),
+                    grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                      reads_old start, writes_old start, D1.open_list, D1.close_list, D1.keep_list,
+                      no, can))));
+                then = λ r later _ _ returned.
+                    finishes
+                      (record {
+                        apart = grind only (routine, start.writes, start.apart, D1.open_list,
+                            D1.close_list, no, returned.ensures, returned.frame.heap,
+                            returned.frame.own, returned.frame.next, returned.gains.full,
+                            returned.gains.part, returned.gains.pos, returned.gains.source,
+                            returned.apart);
+                        full = grind only (routine, start.writes, start.apart, D1.open_list,
+                            D1.close_list, no, returned.ensures, returned.frame.heap,
+                            returned.frame.own, returned.frame.next, returned.gains.full,
+                            returned.gains.part, returned.gains.pos, returned.gains.source,
+                            returned.apart);
+                        part =
+                            grind only
+                              (routine, start.writes, start.apart, D1.open_list, D1.close_list, no);
+                      })
+                      λ back can.
+                        ((grind only (routine, start.writes, start.apart, D1.open_list,
+                              D1.close_list, no, returned.ensures, returned.frame.heap,
+                              returned.frame.own, returned.frame.next, returned.gains.full,
+                              returned.gains.part, returned.gains.pos, returned.gains.source,
+                              returned.apart, can),
+                            (grind only (routine, start.writes, start.apart, D1.open_list,
+                              D1.close_list, no, can),
+                            (grind only (routine, start.writes, start.apart, D1.open_list,
+                              D1.close_list, no, can),
+                            let next = mem_ref.dec (w.heap (at args.ptr 1)) in
+                              let before = write w (at args.ptr 1) (enc mem_ref args.rev) in
+                              let node : count (D1.own_list w args.ptr).value
+                                  ≡ suc (count (D1.own_list w next).value) =
+                                grind only (routine, start.apart, D1.open_list, no) in
+                              let rest : count (D1.own_list before next).value
+                                  ≡ count (D1.own_list w next).value =
+                                grind only (routine, start.apart, writes_old start, D1.open_list,
+                                  D1.keep_list, no) in
+                              let turned : count (D1.own_list before args.ptr).value
+                                  ≡ suc (count (D1.own_list w args.rev).value) =
+                                grind only (routine, start.apart, writes_old start, D1.open_list,
+                                  D1.close_list, D1.keep_list, no) in
+                              grind only (Z.linear, node, rest, turned, returned.ensures)))),
+                          (λ given3. grind only (routine, start.writes, start.apart, D1.open_list,
+                            D1.close_list, no, can, given3),
+                          λ given4. grind only (routine, start.writes, start.apart, D1.open_list,
+                            D1.close_list, no, returned.ensures, returned.frame.heap,
+                            returned.frame.own, returned.frame.next, returned.gains.full,
+                            returned.gains.part, returned.gains.pos, returned.gains.source,
+                            returned.apart, can, given4)));
+              };
+            }));
+    })

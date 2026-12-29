@@ -1,5 +1,5 @@
 from Prim.Native.Nat use ℕ
-from goverify.GV.Facts use full_pos, in_object, other_object, same_ref_refl
+from goverify.GV.Facts use full_pos, in_object, other_object
 from goverify.GV.Proof use after_store, unchanged
 from goverify.GV.Solve use double, field, field_elsewhere, field_other, field_same, ◌&◌
 from goverify.GV.Sound use Conditions
@@ -68,7 +68,7 @@ conditions w q args o start meets = (
                                     (list_ok, list_reads 1)
                                     & (nonnil, full_pos (full 1))
                                     & (list_ok, full_pos (full' 1))
-                                    & rw tail2 (same_ref_refl (field links w list 1)));
+                                    & tail2);
                           });
                 });
       },

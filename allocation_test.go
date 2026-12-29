@@ -53,12 +53,9 @@ func Local(xs []int, x int) []int {
 			t.Fatal("a missing contract granted a permission")
 		}
 	}
-	if testing.Short() {
-		return
-	}
+	needsAntt(t)
 	// The append to the local buffer needs no permission.
-	c := fixtureChecker(t, s)
-	c.proveSteps(s.translate("Local"))
+	proveSaved(t, s, "Local")
 }
 
 func TestBufferRejections(t *testing.T) {
@@ -75,20 +72,15 @@ func TestBufferRejections(t *testing.T) {
 }
 
 func TestAllocationProofs(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	c := fixtureChecker(t, load(fixture(t, "allocation"), ""))
-	testAliasProofs(t, c)
-	// TestAnttProofs checks the saved allocation proofs. Keep the Lean variant below.
+	needsAntt(t)
 	t.Run("grow from nil", func(t *testing.T) {
 		path := fixture(t, "allocation")
 		edit(t, filepath.Join(path, "buffer.go"), "buf := make([]int, 0)", "var buf []int")
-		c.proveSteps(load(path, "").translate("Collect"))
+		proveSaved(t, load(path, ""), "Collect")
 	})
 }
 
-func testAllocationWorkers(t *testing.T, runner string) {
+func testAllocationWorkers(t *testing.T, runner *anttProject) {
 	t.Run("appendToken", func(t *testing.T) {
 		tr := testWorkers(t, runner, ".", "appendToken@functional", true)
 		for _, raw := range []string{

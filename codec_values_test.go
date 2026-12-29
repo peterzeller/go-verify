@@ -68,42 +68,19 @@ func Alias(dst, src []byte) byte {
 	}
 	if !testing.Short() {
 		t.Run("native nil", func(t *testing.T) {
-			tr := testWorkers(t, "", dir, "Empty", false)
+			tr := testWorkers(t, nil, dir, "Empty", false)
 			if o := tr.try(nil); o.Kind != "ok" {
 				t.Fatalf("nil error result: %+v", o)
 			}
 		})
 	}
-	c := fixtureChecker(t, s)
-	batch := newFixtureBatch(t)
-	if batch != nil {
-		c.lake = batch.lake
-	}
+	needsAntt(t)
 	for _, name := range []string{"Shift", "Wide", "Assumed", "Box", "Empty", "Forward", "Alias"} {
-		t.Run(name, func(t *testing.T) {
-			a := s.translate(name)
-			s.generateFiles(a)
-			if testing.Short() {
-				return
-			}
-			verify := func() {
-				if name == "Assumed" {
-					open := c.check(name)
-					if len(open) != 1 || !strings.Contains(open[0], "Sentinel") {
-						t.Fatalf("missing conditional result: %v", open)
-					}
-					return
-				}
-				expect(t, verified, "", checked(c, name))
-			}
-			if batch != nil {
-				batch.check(t, c.prepare(name), verify)
-			} else {
-				verify()
-			}
-		})
+		t.Run(name, func(t *testing.T) { proveSaved(t, s, name) })
 	}
-	if batch != nil {
-		batch.lake.buildPending()
+	_, path := s.paths("Assumed")
+	write(path, contents(t, "testdata/proofs/TestCodecValues/Assumed.antt"))
+	if open := anttChecker(t, s).check("Assumed"); len(open) != 1 || !strings.Contains(open[0], "Sentinel") {
+		t.Fatalf("missing conditional result: %v", open)
 	}
 }

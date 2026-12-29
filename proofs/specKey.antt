@@ -1,0 +1,20 @@
+from goverify.GV.Auto use keyed, routine
+from goverify.GV.Collect use collections
+from goverify.GV.Proof use nothing
+from goverify.GV.Solve use text_len_is, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.specKey as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. (tt, λ _. (tt, λ _. tt))),
+    λ requires. record {
+      then = λ yes. finishes nothing λ back can. (λ given. grind only routine,
+          λ given2. (grind only (routine, yes, given2), (grind only (routine, yes, given2),
+            grind only (routine, yes, given2))));
+      otherwise = λ no. (grind only (keyed, requires, no),
+          (grind only (words, text_len_is, collections, requires, no),
+          finishes nothing λ back can. (λ given3. grind only (routine, no, given3),
+            λ given4. (grind only (keyed, requires, no),
+              (grind only (words, text_len_is, collections, requires, no), grind only routine)))));
+    })

@@ -1,0 +1,29 @@
+from goverify.GV.World use entries, eq_text, hold, lit, mem_bits, mem_text, nth
+from goverify.GV.Contents use keys, with_key
+from std.Bool use Bool, false, true, ◌||◌
+from std.List use []
+from goverify.GV.Collect use has_nth, keys_put
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read, reads_old, unchanged, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.F as G
+
+-- A key of the new dict is `s`, or it was there before.
+first : (b c : Bool) → b || c ≡ true → c ≡ false → b ≡ true
+first true c h other = refl
+first false c h other = sym other ∙ h
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. finishes (unchanged start) λ back can.
+      (grind only (routine, start.writes, can_read start, start.reads, start.apart, reads_old start,
+          writes_old start, requires, can),
+        λ i i<n.
+          ((grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, requires, can, i<n),
+              tt),
+            λ given. sym (eq_text.sound args.s (nth [] (keys (with_key eq_text (entries mem_text mem_bits (hold w back) args.m) args.s (lit 1))) i)
+                (first _ _ (sym (keys_put eq_text args.s _ (lit 1) _) ∙ has_nth eq_text [] _ i i<n)
+                  given.1)))))

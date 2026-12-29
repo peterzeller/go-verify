@@ -1,0 +1,471 @@
+-- Structures in memory, such as lists and trees. An owning definition finds
+-- three things below a pointer: the locations that belong to the structure,
+-- the value that it stands for, and its size. The body of a definition is
+-- data, so each theorem here holds for all definitions.
+from Prim.Axiom use lem
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
+from goverify.GV.Access use Access
+from goverify.GV.Expr use Expr, eval, guard, safe
+from goverify.GV.Facts use or_true
+from goverify.GV.World use Loc, Val, World
+use native.Int as Z
+from native.Int use ℤ
+from native.Rat use 𝟘, 𝟙, ◌<◌ as ◌<ᵠ◌
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.HLevel use Σ_prop_path
+from std.Logic use inl, inr, ⊎_elim, ◌⊎◌
+from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub record Owned (A : Type 0) : Type 1 where
+  -- memory has the shape that the definition describes
+  pub ok : Type 0
+  pub nodes : Loc → Bool
+  pub value : A
+  pub size : ℕ
+
+-- `a` and `b` have found the same.
+pub record Same {A : Type 0} (a b : Owned A) : Type 0 where
+  pub nodes : (l : Loc) → a.nodes l ≡ b.nodes l
+  pub value : a.value ≡ b.value
+  pub size : a.size ≡ b.size
+
+-- The body of a definition with the parameters `X`. The last value is what the
+-- structure stands for.
+pub data Body : Type 0 → Type 0 → Type 1 where
+  done : {X A : Type 0} → A → Body X A
+  -- Read a value. This can read only what the definition owns so far.
+  ask : {X A B : Type 0} → (World → Expr B) → (B → Body X A) → Body X A
+  owns : {X A : Type 0} → (Loc → Bool) → Body X A → Body X A
+  -- A part that this definition describes.
+  again : {X A : Type 0} → X → (A → Body X A) → Body X A
+  -- A part that another definition describes. The value `B` serves where
+  -- memory has another shape.
+  sub : {X A Y B : Type 0} → (Y → Body Y B) → B → Y → (B → Body X A) → Body X A
+
+abbrev pub Def : Type 0 → Type 0 → Type 1
+Def X A = X → Body X A
+
+-- Several parameters are one tuple.
+abbrev pub pair : {A B : Type 0} → A → B → A × B
+pair a b = (a, b)
+
+-- The part of memory that a definition owns so far
+abbrev pub part : (Loc → Val) → (Loc → Bool) → World
+part h K = record {
+  own = λ l. cond (K l) 𝟙 𝟘;
+  heap = λ l. cond (K l) (h l) Val.none;
+  next = 0;
+  growth = λ _ n. n;
+}
+
+abbrev pub Sep : (Loc → Bool) → (Loc → Bool) → Type 0
+Sep K r = (l : Loc) → K l ≡ true → r l ≡ false
+
+abbrev pub join : (Loc → Bool) → (Loc → Bool) → Loc → Bool
+join K r l = K l || r l
+
+abbrev pub empty : {A : Type 0} → A → Owned A
+empty blank = record { ok = ⊥; nodes = λ _. false; value = blank; size = 0 }
+
+abbrev pub also : {A : Type 0} → Type 0 → Owned A → Owned A
+also P q = record { ok = P × q.ok; nodes = q.nodes; value = q.value; size = q.size }
+
+-- ── The least number with a property, or zero
+
+abbrev Least : (ℕ → Type 0) → ℕ → Type 0
+Least P n = P n × ((m : ℕ) → m < n → ¬ P m)
+
+abbrev First : (ℕ → Type 0) → Type 0
+First P = (n : ℕ) × Least P n
+
+first_prop : {P : ℕ → Type 0} → ((n : ℕ) → IsProp (P n)) → IsProp (First P)
+first_prop {P} prop x y =
+    let (n, (p, a)) = x in
+    let (m, (q, b)) = y in
+    let not_more : ¬ (m < n) = λ l. a m l q in
+    let not_less : ¬ (n < m) = λ l. b n l p in
+    Σ_prop_path {B = Least P} (λ k. hlevel (prop k)) {u = x} {v = y} (omega (not_more, not_less))
+
+search_first : {P : ℕ → Type 0} → ((n : ℕ) → IsProp (P n)) → (n : ℕ) → P n → First P
+search_first {P} prop n p = ⊎_elim (λ f. f) (λ none. (n, (p, none))) (below n)
+  where
+    below : (k : ℕ) → First P ⊎ ((m : ℕ) → m < k → ¬ P m)
+    below zero = inr λ m l. absurd omega
+    below (suc k) = ⊎_elim inl (λ none. here none (lem (P k) (prop k))) (below k)
+      where
+        here : ((m : ℕ) → m < k → ¬ P m) → Dec (P k) → First P ⊎ ((m : ℕ) → m < suc k → ¬ P m)
+        here none (yes q) = inl (k, (q, none))
+        here none (no q) = inr λ m l.
+            ⊎_elim (λ (less : m < k). none m less) (λ (e : m ≡ k). subst (λ i. ¬ P i) (sym e) q)
+              omega
+
+abbrev pick : {P : ℕ → Type 0} → Dec (First P) → ℕ
+pick (yes f) = f.0
+pick (no _) = 0
+
+pub chosen : (P : ℕ → Type 0) → ((n : ℕ) → IsProp (P n)) → ℕ
+chosen P prop = pick (lem (First P) (first_prop prop))
+
+chosen_holds : (P : ℕ → Type 0) (prop : (n : ℕ) → IsProp (P n)) (n : ℕ) → P n → P (chosen P prop)
+unfolding chosen
+chosen_holds P prop n p = go (lem (First P) (first_prop prop))
+  where
+    go : (d : Dec (First P)) → P (pick d)
+    go (yes f) = f.1.0
+    go (no f) = absurd (f (search_first prop n p))
+
+-- ── What a definition finds
+
+-- `n` levels of a recursion
+abbrev pub levels : {Y B : Type 0} → ((Y → Owned B) → Y → Owned B) → B → ℕ → Y → Owned B
+levels step blank zero y = empty blank
+levels step blank (suc n) y = step (levels step blank n) y
+
+pub enough : {Y B : Type 0} → ((Y → Owned B) → Y → Owned B) → B → Y → ℕ
+enough step blank y = chosen (λ n. ∥ (levels step blank n y).ok ∥₁) λ _. squash₁
+
+-- As many levels as it takes
+pub fixed : {Y B : Type 0} → ((Y → Owned B) → Y → Owned B) → B → Y → Owned B
+fixed step blank y = levels step blank (enough step blank y) y
+
+-- What the rest of a body finds after it has found the part `q`.
+abbrev pub using :
+    {A B : Type 0} → Owned B → (Loc → Bool) → ℕ → (B → (Loc → Bool) → ℕ → Owned A) → Owned A
+using q K n rest = also (q.ok × Sep K q.nodes) (rest q.value (join K q.nodes) (n + q.size))
+
+-- A body in the heap `h`, where `r` is what its recursive calls find, `K` what
+-- it owns so far and `n` how many claims it made.
+abbrev pub run :
+    {X A : Type 0} → (Loc → Val) → (X → Owned A) → Body X A → (Loc → Bool) → ℕ → Owned A
+run h r (done x) K n = record { ok = Unit; nodes = K; value = x; size = n }
+run h r (ask e k) K n = also ∥ safe (e (part h K)) ∥₁ (run h r (k (eval (e (part h K)))) K n)
+run h r (owns R k) K n = also (Sep K R) (run h r k (join K R) (suc n))
+run h r (again x k) K n = using (r x) K n λ v. run h r (k v)
+run h r (sub d b y k) K n =
+    using (fixed (λ s z. run h s (d z) (λ _. false) 0) b y) K n λ v. run h r (k v)
+
+-- One step of the definition `d`
+abbrev pub once : {X A : Type 0} → Def X A → (Loc → Val) → (X → Owned A) → X → Owned A
+once d h r x = run h r (d x) (λ _. false) 0
+
+-- The definition `d` in the heap `h`
+pub owned : {X A : Type 0} → Def X A → A → (Loc → Val) → X → Owned A
+owned d blank h = fixed (once d h) blank
+
+-- ── The shape of memory is a proposition
+
+levels_prop : {Y B : Type 0} (step : (Y → Owned B) → Y → Owned B) (blank : B)
+    → ((s : Y → Owned B) → ((z : Y) → IsProp (s z).ok) → (z : Y) → IsProp (step s z).ok)
+    → (n : ℕ) (y : Y) → IsProp (levels step blank n y).ok
+levels_prop step blank prop zero y = hlevel
+levels_prop step blank prop (suc n) y = prop (levels step blank n) (levels_prop step blank prop n) y
+
+run_prop : {X A : Type 0} (h : Loc → Val) (r : X → Owned A)
+    → ((x : X) → IsProp (r x).ok)
+    → (c : Body X A) (K : Loc → Bool) (n : ℕ) → IsProp (run h r c K n).ok
+unfolding fixed
+run_prop h r prop (done x) K n = hlevel
+run_prop h r prop (ask e k) K n = hlevel (run_prop h r prop (k (eval (e (part h K)))) K n)
+run_prop h r prop (owns R k) K n = hlevel (run_prop h r prop k (join K R) (suc n))
+run_prop h r prop (again x k) K n =
+    hlevel (prop x, run_prop h r prop (k (r x).value) (join K (r x).nodes) (n + (r x).size))
+run_prop h r prop (sub d b y k) K n =
+    let q = fixed (once d h) b y in
+    let here : IsProp q.ok =
+      levels_prop (once d h) b (λ s p z. run_prop h s p (d z) (λ _. false) 0)
+        (enough (once d h) b y) y in
+    hlevel (here, run_prop h r prop (k q.value) (join K q.nodes) (n + q.size))
+
+-- ── What a definition finds depends only on what it owns
+
+abbrev pub Agree : (Loc → Val) → (Loc → Val) → (Loc → Bool) → Type 0
+Agree h h' K = (l : Loc) → K l ≡ true → h l ≡ h' l
+
+-- `b` has found something, and it is the same as `a`.
+pub record Found {A : Type 0} (a b : Owned A) : Type 0 where
+  pub ok : b.ok
+  pub same : Same a b
+
+-- `a` in the heap `h` and `b` in the heap `h'`
+abbrev Moves : {A : Type 0} → (Loc → Val) → (Loc → Val) → Owned A → Owned A → Type 0
+Moves h h' a b = a.ok → Agree h h' a.nodes → Found a b
+
+same_trans : {A : Type 0} {a b c : Owned A} → Same a b → Same b c → Same a c
+same_trans s t = record {
+  nodes = λ l. s.nodes l ∙ t.nodes l;
+  value = s.value ∙ t.value;
+  size = s.size ∙ t.size;
+}
+
+same_sym : {A : Type 0} {a b : Owned A} → Same a b → Same b a
+same_sym s = record { nodes = λ l. sym (s.nodes l); value = sym s.value; size = sym s.size }
+
+found_also : {A P Q : Type 0} {a b : Owned A} → Q → Found a b → Found (also P a) (also Q b)
+found_also q f = record {
+  ok = (q, f.ok);
+  same = record { nodes = f.same.nodes; value = f.same.value; size = f.same.size };
+}
+
+using_found :
+    {A B : Type 0} {q q' : Owned B} (rest rest' : B → (Loc → Bool) → ℕ → Owned A) (K : Loc → Bool)
+    (n : ℕ)
+    → Found q q'
+    → Sep K q.nodes
+    → Found
+        (rest q.value (join K q.nodes) (n + q.size))
+        (rest' q.value (join K q.nodes) (n + q.size))
+    → Found (using q K n rest) (using q' K n rest')
+using_found {q = q} {q' = q'} rest rest' K n f sep g =
+    let nodes : q.nodes ≡ q'.nodes = fun_ext f.same.nodes in
+    found_also (f.ok, rw (← nodes) sep) (rw (← nodes, ← f.same.value, ← f.same.size) g)
+
+grows :
+    {X A : Type 0} (h : Loc → Val) (r : X → Owned A) (c : Body X A) (K : Loc → Bool) (n : ℕ)
+    (l : Loc)
+    → K l ≡ true
+    → (run h r c K n).nodes l ≡ true
+grows h r (done x) K n l e = e
+grows h r (ask f k) K n l e = grows h r (k (eval (f (part h K)))) K n l e
+grows h r (owns R k) K n l e = grows h r k (join K R) (suc n) l (rw e refl)
+grows h r (again x k) K n l e =
+    grows h r (k (r x).value) (join K (r x).nodes) (n + (r x).size) l (rw e refl)
+grows h r (sub d b y k) K n l e =
+    let q = fixed (once d h) b y in
+    grows h r (k q.value) (join K q.nodes) (n + q.size) l (rw e refl)
+
+part_same : (h h' : Loc → Val) (K : Loc → Bool) → Agree h h' K → part h K ≡ part h' K
+part_same h h' K agree =
+    ap
+      (λ (f : Loc → Val). record {
+        own = λ l. cond (K l) 𝟙 𝟘;
+        heap = f;
+        next = 0;
+        growth = λ _ n. n;
+      })
+      (fun_ext λ l. go l (K l) refl)
+  where
+    go : (l : Loc) (b : Bool) → K l ≡ b → cond b (h l) Val.none ≡ cond b (h' l) Val.none
+    go l true e = agree l e
+    go l false e = refl
+
+-- ── Levels of a recursion
+
+abbrev Step : Type 0 → Type 0 → Type 1
+Step Y B = (Y → Owned B) → Y → Owned B
+
+abbrev Steps : {Y B : Type 0} → (Loc → Val) → (Loc → Val) → Step Y B → Step Y B → Type 1
+Steps {Y} {B} h h' f g =
+    (r s : Y → Owned B) → ((z : Y) → Moves h h' (r z) (s z)) → (z : Y) → Moves h h' (f r z) (g s z)
+
+abbrev Props : {Y B : Type 0} → Step Y B → Type 1
+Props {Y} {B} f = (r : Y → Owned B) → ((z : Y) → IsProp (r z).ok) → (z : Y) → IsProp (f r z).ok
+
+levels_move : {Y B : Type 0} (h h' : Loc → Val) (f g : Step Y B) (blank : B)
+    → Steps h h' f g
+    → (n k : ℕ) (y : Y) → Moves h h' (levels f blank n y) (levels g blank (k + n) y)
+levels_move h h' f g blank step zero k y = λ o _. absurd o
+levels_move h h' f g blank step (suc n) k y =
+    let e : suc (k + n) ≡ k + suc n = omega in
+    subst (λ m. Moves h h' (levels f blank (suc n) y) (levels g blank m y)) e
+      (step (levels f blank n) (levels g blank (k + n)) (levels_move h h' f g blank step n k) y)
+
+levels_fixed : {Y B : Type 0} (h : Loc → Val) (f : Step Y B) (blank : B)
+    → Props f
+    → Steps h h f f
+    → (n : ℕ) (y : Y) → (levels f blank n y).ok
+    → Found (levels f blank n y) (fixed f blank y)
+unfolding fixed enough
+levels_fixed h f blank prop step n y o =
+    let N = enough f blank y in
+    let here : (levels f blank N y).ok =
+      ∥∥₁_rec (levels_prop f blank prop N y) (λ x. x)
+        (chosen_holds (λ m. ∥ (levels f blank m y).ok ∥₁) (λ _. squash₁) n ∣ o ∣₁) in
+    let a = levels_move h h f f blank step n N y o λ _ _. refl in
+    let b = levels_move h h f f blank step N n y here λ _ _. refl in
+    let c : Same (levels f blank N y) (levels f blank (N + n) y) =
+      subst (λ m. Same (levels f blank N y) (levels f blank m y)) omega b.same in
+    record { ok = here; same = same_trans a.same (same_sym c) }
+
+fixed_move : {Y B : Type 0} (h h' : Loc → Val) (f g : Step Y B) (blank : B)
+    → Props g
+    → Steps h h' f g
+    → Steps h' h' g g
+    → (y : Y) → Moves h h' (fixed f blank y) (fixed g blank y)
+unfolding fixed
+fixed_move h h' f g blank prop step again_ y o agree =
+    let N = enough f blank y in
+    let a = levels_move h h' f g blank step N 0 y o agree in
+    let b = levels_fixed h' g blank prop again_ (0 + N) y a.ok in
+    record { ok = b.ok; same = same_trans a.same b.same }
+
+run_moves : {X A : Type 0} (h h' : Loc → Val) (r r' : X → Owned A)
+    → ((x : X) → Moves h h' (r x) (r' x))
+    → (c : Body X A) (K : Loc → Bool) (n : ℕ) → Moves h h' (run h r c K n) (run h' r' c K n)
+run_moves h h' r r' e (done x) K n o agree = record {
+  ok = tt;
+  same = record { nodes = λ _. refl; value = refl; size = refl };
+}
+run_moves h h' r r' e (ask f k) K n (s, o) agree =
+    let p : part h K ≡ part h' K =
+      part_same h h' K λ l m. agree l (grows h r (k (eval (f (part h K)))) K n l m) in
+    rw (← p) (found_also s (run_moves h h' r r' e (k (eval (f (part h K)))) K n o agree))
+run_moves h h' r r' e (owns R k) K n (s, o) agree =
+    found_also s (run_moves h h' r r' e k (join K R) (suc n) o agree)
+run_moves h h' r r' e (again x k) K n ((q, sep), o) agree =
+    using_found (λ v. run h r (k v)) (λ v. run h' r' (k v)) K n
+      (e x q λ l m.
+        agree l (
+          grows h r (k (r x).value) (join K (r x).nodes) (n + (r x).size) l (rw m (or_true (K l)))))
+      sep (run_moves h h' r r' e (k (r x).value) (join K (r x).nodes) (n + (r x).size) o agree)
+run_moves h h' r r' e (sub d b y k) K n ((o, sep), rest) agree =
+    let q = fixed (once d h) b y in
+    let q' = fixed (once d h') b y in
+    let same_q : Found q q' =
+      fixed_move h h' (once d h) (once d h') b (λ s p z. run_prop h' s p (d z) (λ _. false) 0)
+        (λ s s' f z. run_moves h h' s s' f (d z) (λ _. false) 0)
+        (λ s s' f z. run_moves h' h' s s' f (d z) (λ _. false) 0) y o
+        λ l m.
+          agree l (grows h r (k q.value) (join K q.nodes) (n + q.size) l (rw m (or_true (K l)))) in
+    using_found (λ v. run h r (k v)) (λ v. run h' r' (k v)) K n same_q sep
+      (run_moves h h' r r' e (k q.value) (join K q.nodes) (n + q.size) rest agree)
+
+once_moves : {X A : Type 0} (d : Def X A) (h h' : Loc → Val) → Steps h h' (once d h) (once d h')
+once_moves d h h' r r' e x = run_moves h h' r r' e (d x) (λ _. false) 0
+
+once_props : {X A : Type 0} (d : Def X A) (h : Loc → Val) → Props (once d h)
+once_props d h r prop x = run_prop h r prop (d x) (λ _. false) 0
+
+-- ── The three theorems
+
+-- A structure stays the same if the memory that it owns does.
+pub kept : {X A : Type 0} (d : Def X A) (blank : A) (h h' : Loc → Val) (x : X)
+    → (owned d blank h x).ok
+    → Agree h h' (owned d blank h x).nodes
+    → Found (owned d blank h x) (owned d blank h' x)
+unfolding owned
+kept d blank h h' x =
+    fixed_move h h' (once d h) (once d h') blank (once_props d h') (once_moves d h h')
+      (once_moves d h' h') x
+
+levels_owned : {X A : Type 0} (d : Def X A) (blank : A) (h : Loc → Val) (n : ℕ) (x : X)
+    → (levels (once d h) blank n x).ok
+    → Found (levels (once d h) blank n x) (owned d blank h x)
+unfolding owned
+levels_owned d blank h = levels_fixed h (once d h) blank (once_props d h) (once_moves d h h)
+
+-- Look at one step of a structure.
+opened : {X A : Type 0} (d : Def X A) (blank : A) (h : Loc → Val) (x : X)
+    → (owned d blank h x).ok
+    → Found (owned d blank h x) (once d h (owned d blank h) x)
+unfolding owned fixed
+opened d blank h x o = go (enough (once d h) blank x) o
+  where
+    go : (n : ℕ)
+        → (levels (once d h) blank n x).ok
+        → Found (levels (once d h) blank n x) (once d h (owned d blank h) x)
+    go zero o = absurd o
+    go (suc n) o =
+        once_moves d h h (levels (once d h) blank n) (owned d blank h)
+          (λ z ok _. levels_owned d blank h n z ok) x o λ _ _. refl
+
+-- A finite number of levels is enough for one step.
+deep :
+    {X A : Type 0} (d : Def X A) (blank : A) (h : Loc → Val) (c : Body X A) (K : Loc → Bool) (n : ℕ)
+    → (run h (owned d blank h) c K n).ok
+    → (m : ℕ) × Found (run h (owned d blank h) c K n) (run h (levels (once d h) blank m) c K n)
+unfolding owned fixed
+deep d blank h (done x) K n o =
+    (0, record { ok = tt; same = record { nodes = λ _. refl; value = refl; size = refl } })
+deep d blank h (ask f k) K n (s, o) =
+    let (m, e) = deep d blank h (k (eval (f (part h K)))) K n o in (m, found_also s e)
+deep d blank h (owns R k) K n (s, o) =
+    let (m, e) = deep d blank h k (join K R) (suc n) o in (m, found_also s e)
+deep d blank h (again x k) K n ((q, sep), o) =
+    let f = once d h in
+    let a = owned d blank h x in
+    let N = enough f blank x in
+    let (m, e) = deep d blank h (k a.value) (join K a.nodes) (n + a.size) o in
+    let more =
+      run_moves h h (levels f blank m) (levels f blank (N + m))
+        (λ z ok _. levels_move h h f f blank (once_moves d h h) m N z ok λ _ _. refl) (k a.value)
+        (join K a.nodes) (n + a.size) e.ok λ _ _. refl in
+    (N + m,
+      using_found (λ v. run h (owned d blank h) (k v)) (λ v. run h (levels f blank (N + m)) (k v)) K
+        n
+        (subst (λ i. Found a (levels f blank i x)) omega
+          (levels_move h h f f blank (once_moves d h h) N m x q λ _ _. refl))
+        sep (record { ok = more.ok; same = same_trans e.same more.same }))
+deep d blank h (sub g b y k) K n ((q, sep), o) =
+    let a = owned g b h y in
+    let (m, e) = deep d blank h (k a.value) (join K a.nodes) (n + a.size) o in
+    (m,
+      using_found (λ v. run h (owned d blank h) (k v))
+        (λ v. run h (levels (once d h) blank m) (k v)) K n
+        (record { ok = q; same = record { nodes = λ _. refl; value = refl; size = refl } }) sep e)
+
+-- Put a structure together from its first step.
+closed : {X A : Type 0} (d : Def X A) (blank : A) (h : Loc → Val) (x : X)
+    → (once d h (owned d blank h) x).ok
+    → Found (once d h (owned d blank h) x) (owned d blank h x)
+closed d blank h x o =
+    let (m, e) = deep d blank h (d x) (λ _. false) 0 o in
+    let f = levels_owned d blank h (suc m) x e.ok in
+    record { ok = f.ok; same = same_trans e.same f.same }
+
+-- ── One step of a definition, for proofs
+
+-- `run`, where a part that another definition describes is an `owned` as well
+abbrev pub view :
+    {X A : Type 0} → (Loc → Val) → (X → Owned A) → Body X A → (Loc → Bool) → ℕ → Owned A
+view h r (done x) K n = record { ok = Unit; nodes = K; value = x; size = n }
+view h r (ask e k) K n = also ∥ safe (e (part h K)) ∥₁ (view h r (k (eval (e (part h K)))) K n)
+view h r (owns R k) K n = also (Sep K R) (view h r k (join K R) (suc n))
+view h r (again x k) K n = using (r x) K n λ v. view h r (k v)
+view h r (sub d b y k) K n = using (owned d b h y) K n λ v. view h r (k v)
+
+view_is : {X A : Type 0} (h : Loc → Val) (r : X → Owned A) (c : Body X A) (K : Loc → Bool) (n : ℕ)
+    → run h r c K n ≡ view h r c K n
+unfolding owned
+view_is h r (done x) K n = refl
+view_is h r (ask e k) K n = ap (also _) (view_is h r (k (eval (e (part h K)))) K n)
+view_is h r (owns R k) K n = ap (also _) (view_is h r k (join K R) (suc n))
+view_is h r (again x k) K n =
+    ap (also _) (view_is h r (k (r x).value) (join K (r x).nodes) (n + (r x).size))
+view_is h r (sub d b y k) K n =
+    let q = owned d b h y in ap (also _) (view_is h r (k q.value) (join K q.nodes) (n + q.size))
+
+abbrev pub step : {X A : Type 0} → Def X A → A → (Loc → Val) → X → Owned A
+step d blank h x = view h (owned d blank h) (d x) (λ _. false) 0
+
+pub open_step : {X A : Type 0} (d : Def X A) (blank : A) (h : Loc → Val) (x : X)
+    → (owned d blank h x).ok
+    → Found (owned d blank h x) (step d blank h x)
+open_step d blank h x o =
+    subst (Found (owned d blank h x)) (view_is h (owned d blank h) (d x) (λ _. false) 0)
+      (opened d blank h x o)
+
+pub close_step : {X A : Type 0} (d : Def X A) (blank : A) (h : Loc → Val) (x : X)
+    → (step d blank h x).ok
+    → Found (step d blank h x) (owned d blank h x)
+close_step d blank h x =
+    subst (λ q. q.ok → Found q (owned d blank h x))
+      (view_is h (owned d blank h) (d x) (λ _. false) 0) (closed d blank h x)
+
+-- ── What contracts say about a structure
+
+abbrev pub writes : {A : Type 0} → Owned A → Access
+writes q = record { reads = λ _. false; writes = q.nodes; apart = q.ok }
+
+abbrev pub reads : {A : Type 0} → Owned A → Access
+reads q = record { reads = q.nodes; writes = λ _. false; apart = q.ok }
+
+abbrev pub Holds : {A : Type 0} → World → Owned A → Type 0
+Holds w q = q.ok × ((l : Loc) → q.nodes l ≡ true → 𝟘 <ᵠ w.own l)
+
+-- Reading the value needs a share of everything that belongs to it.
+abbrev pub contents : {A : Type 0} → World → Owned A → Expr A
+contents w q = guard (Holds w q) q.value
+
+-- A measure for recursive calls: a part is smaller than the whole.
+abbrev pub count : {A : Type 0} → World → Owned A → Expr ℤ
+count w q = guard (Holds w q) (Z.of_nat q.size)

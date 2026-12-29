@@ -1,0 +1,80 @@
+-- What the semantics of commands rules out, apart from any verification
+-- condition.
+use goverify.GV.Access as A
+from goverify.GV.Cmd use
+    Calls, Cmd, Contract, End, Runs, call, check, next, run_call, run_check, run_seq, run_skip,
+    run_stop, run_store, seq, settle, skip, store
+use goverify.GV.Expr as E
+from goverify.GV.Facts use same_refl
+use goverify.GV.Share as S
+from goverify.GV.World use Full, Loc, Val, World, same
+from native.Rat use 𝟘, 𝟙, ◌<◌, ◌≤◌
+from std.Option use some
+from std.Path use refl, sym, ◌≡◌
+
+-- A false assert never runs, so total correctness includes each assert that a
+-- run meets.
+abbrev assertion : E.Fact → A.Access → Cmd Unit Unit
+assertion fact access = check 1 (λ _ _. fact) λ _ _. access
+
+false_assert : {o : Calls} {w w' : World} {r : End Unit}
+    → Runs o (assertion (E.that ⊥) A.none) w tt r w' tt
+    → ⊥
+false_assert (run_check says _) = says
+
+-- The permissions of an assert must be held at that moment.
+unowned_assert : {o : Calls} {w w' : World} {l : Loc} {r : End Unit}
+    → w.own l < 𝟙
+    → Runs o (assertion (E.that Unit) (A.writing (same l))) w tt r w' tt
+    → ⊥
+unowned_assert {l = l} less (run_check _ held) = less (S.le_of_eq (sym (held.full l (same_refl l))))
+
+-- A function that takes a permission and keeps it.
+abbrev free : Loc → Contract Unit Unit
+free l = record {
+  keeps = λ _ _. A.none;
+  takes = λ _ _. A.writing (same l);
+  gives = λ _ _ _ _. A.none;
+  pre = λ _ _. E.that Unit;
+  post = λ _ _ _ _. E.that Unit;
+}
+
+abbrev Keeps : Calls → Loc → Type 0
+Keeps o l =
+    (w w' : World) (r : Unit) → o Unit Unit 0 w tt ≡ some (r, w') → Full w l × (w'.own l ≡ 𝟘)
+
+abbrev give : Loc → Cmd Unit Unit
+give l = call 0 (free l) (λ _ _. E.pure tt) λ _. skip
+
+abbrev write_it : Loc → Val → Cmd Unit Unit
+write_it l v = store (λ _ _. E.pure l) λ _ _. E.pure v
+
+stored : {o : Calls} {w : World} (l : Loc) (v : Val) {w' : World} {r : End Unit}
+    → Runs o (write_it l v) w tt r w' tt
+    → w.own l ≡ 𝟙
+stored l v (run_store _ _ full) = full
+
+skipped : {o : Calls} {w w' : World} {r : End Unit} → Runs o skip w tt r w' tt → w'.own ≡ w.own
+skipped run_skip = refl
+
+given : {o : Calls} {w w' : World} {r : End Unit} (l : Loc)
+    → Keeps o l
+    → w.own l ≡ 𝟙
+    → Runs o (give l) w tt r w' tt
+    → w'.own l ≤ 𝟘
+given {w = w} l keeps valid (run_call lent back _ _ called returned rest) =
+    let (taken, kept) = keeps _ _ _ called in
+    let all_lent : settle w.own lent back l ≡ back l =
+      rw valid (rw taken (S.settle_all 𝟙 (back l))) in
+    let left : back l ≤ 𝟘 = rw (sym kept) (returned l).1 in rw (skipped rest) (rw all_lent left)
+
+-- No run gets past a store after the permission is gone.
+given_away : {o : Calls} {w w' : World} {r : End Unit} (l : Loc) (v : Val)
+    → Keeps o l
+    → w.own l ≡ 𝟙
+    → Runs o (seq (give l) (write_it l v)) w tt r w' tt
+    → r ≡ next
+    → ⊥
+given_away l v keeps valid (run_seq called rest) _ =
+    S.zero_one (rw (sym (stored l v rest)) (given l keeps valid called))
+given_away l v keeps valid (run_stop called stops) e = stops e

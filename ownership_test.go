@@ -33,7 +33,7 @@ func TestExplicitPermissions(t *testing.T) {
 	}
 }
 
-// Go only translates aliases and moves. Lean decides from the permissions
+// Go only translates aliases and moves. The proofs decide from the permissions
 // that these functions are safe.
 func TestBufferMoves(t *testing.T) {
 	names := []string{}
@@ -70,13 +70,10 @@ func Set(xs []int, x int) {
 	for _, name := range names {
 		s.translate(name)
 	}
-	if testing.Short() {
-		return
-	}
-	c := fixtureChecker(t, s)
+	needsAntt(t)
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
-			c.proveSteps(s.translate(name))
+			proveSaved(t, s, name)
 		})
 	}
 }
@@ -111,23 +108,20 @@ func Twice() (a []int, b []int) { ensures write(a) && len(b) == 1 }
 	for _, name := range []string{"Good", "Whole", "Twice"} {
 		s.translate(name)
 	}
-	if testing.Short() {
-		return
-	}
-	c := fixtureChecker(t, s)
+	needsAntt(t)
 	for _, name := range []string{"Good", "Whole", "Twice"} {
-		t.Run(name, func(t *testing.T) { c.proveSteps(s.translate(name)) })
+		t.Run(name, func(t *testing.T) { proveSaved(t, s, name) })
 	}
 }
 
-func testOwnershipWorkers(t *testing.T, runner string) {
+func testOwnershipWorkers(t *testing.T, runner *anttProject) {
 	t.Run("wrong owned write", func(t *testing.T) {
 		dir := fixture(t, "ownership")
 		edit(t, filepath.Join(dir, "ownership.go"), "SetFirst(b.Items, y)", "SetFirst(b.Items, x)")
 		tr := testWorkers(t, runner, dir, "ReadThenWrite", true)
 		o := tr.try(property.Case{"x": 3, "y": 8})
 		if o.Kind != "failed" || o.Result != "(3, 3)" {
-			t.Fatalf("expected the same failing postcondition in Go and Lean: %+v", o)
+			t.Fatalf("expected the same failing postcondition in Go and the model: %+v", o)
 		}
 	})
 }

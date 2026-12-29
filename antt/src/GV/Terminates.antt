@@ -1,0 +1,60 @@
+-- Why a function may use its own contract.
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from goverify.GV.Access use Is
+use goverify.GV.Cmd as C
+from goverify.GV.Cmd use Calls, Meets, Part, Program, Returns, Runs, TotalCorrect, below, needs
+from goverify.GV.Expr use Expr, Says, both_parts, eval
+from goverify.GV.World use Shares, Valid, World
+use native.Int as Z
+from native.Int use linear, up, ℤ
+from std.Option use some
+from std.Path use ◌≡◌
+
+up_less : (a b : ℤ) → Z.◌≤◌ Z.𝟘 a → Z.◌<◌ a b → up a < up b
+up_less a b h l =
+    let k : Z.◌≤◌ Z.𝟘 b = omega (linear, h, l) in omega (linear, l, Z.of_nat-up h, Z.of_nat-up k)
+
+-- Each call makes the measure smaller, so the calls end. `o` answers the calls
+-- of `p` with what its body returns.
+pub recursive : {A B : Type 0} (p : Program A B) (id : ℕ) (m : World → A → Expr ℤ) (o : Calls)
+    → ((w : World) (a : A) → Meets o id (below p.spec m (eval (m w a))) → p.deps w a o)
+    → ((w : World) (a : A) (r : B) (w' : World) (s' : p.Vars)
+        → Runs o (p.body w a) w (p.vars a) (C.gave r) w' s'
+        → o A B id w a ≡ some (r, w'))
+    → TotalCorrect p
+    → Meets o id p.spec
+recursive {A} {B} p id m o deps same h = record {
+  meets = λ w q a. all (suc (up (eval (m w a)))) w q a omega;
+}
+  where
+    Out : World → Shares → A → Type 0
+    Out w q a =
+        (r : B) × (w' : World) × (back : Shares) × (o A B id w a ≡ some (r, w'))
+        × (Returns p.spec q w a r w' back)
+
+    all : (n : ℕ) (w : World) (q : Shares) (a : A)
+        → up (eval (m w a)) < n
+        → Part q
+        → Valid w
+        → Is (needs p.spec w a) q w.own
+        → Says (p.spec.pre w a)
+        → Out w q a
+    all zero w q a less part valid is pre = absurd omega
+    all (suc n) w q a less part valid is pre =
+        let smaller : Meets o id (below p.spec m (eval (m w a))) = record {
+          meets = λ w₂ q₂ a₂ part₂ valid₂ is₂ (pre₂, rest).
+              let (_, (low, high)) = both_parts (m w₂ a₂) rest in
+              let next : up (eval (m w₂ a₂)) < n =
+                omega (up_less (eval (m w₂ a₂)) (eval (m w a)) low high, less) in
+              let (r, w', back, answer, x) = all n w₂ q₂ a₂ next part₂ valid₂ is₂ pre₂ in
+              (r, w', back, answer,
+                record {
+                  evolves = x.evolves;
+                  valid = x.valid;
+                  lends = x.lends;
+                  is = x.is;
+                  post = x.post;
+                });
+        } in
+        let (r, w', s', back, runs, returns) = (h w q a o part valid is (deps w a smaller)).1 pre in
+        (r, w', back, same w a r w' s' runs, returns)

@@ -1,0 +1,33 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Parts use parts
+from goverify.GV.Proof use after_store, unchanged
+from goverify.GV.Solve use sizes, text_len_is, words
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, continues, finishes, loops
+from goverify.GV.World use Shares, World
+use goverify.Generated.F as G
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args) where
+  body : G.Loop1_body q w args o
+  body now u here test = (grind only (routine, here.invariant, test),
+      record {
+        owned = grind only (routine, here.invariant, here.owned.full, test);
+        then =
+            continues (after_store here.owned) (omega (words, text_len_is))
+              (omega (words, text_len_is)) (omega (words, text_len_is), (omega (words, text_len_is),
+                (grind only (routine, parts, here.invariant, here.owned.full, test, sizes args.xs),
+                grind routine)));
+      })
+
+  exit : G.Loop1_exit q w args o
+  exit now u here test =
+      finishes here.owned
+        λ back can. (grind only (routine, can), grind only (routine, here.invariant, test))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      loops (unchanged start) (grind only routine)
+        (grind only routine, (grind only routine, (grind only routine, grind only routine)))
+        (body w q args o start) (exit w q args o start))

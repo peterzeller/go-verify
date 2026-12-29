@@ -6,9 +6,7 @@ import (
 )
 
 func TestHeapOperations(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
+	needsAntt(t)
 	dir := t.TempDir()
 	write(filepath.Join(dir, "go.mod"), "module example.org/heap\n\ngo 1.24.4\n")
 	write(filepath.Join(dir, "heap.go"), `package heap
@@ -26,8 +24,8 @@ func PushAndSet(x int) int {
 func Size(m map[string]int) int { borrows read(m) ensures result == len(m) }
 func PushAndSet(x int) int { ensures result == 42 }
 `)
-	c := fixtureChecker(t, load(dir, ""))
+	src := load(dir, "")
 	for _, name := range []string{"Size", "PushAndSet"} {
-		c.proveAutomatic(c.src.translate(name))
+		t.Run(name, func(t *testing.T) { proveSaved(t, src, name) })
 	}
 }

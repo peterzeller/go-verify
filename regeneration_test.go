@@ -7,46 +7,14 @@ import (
 	"time"
 )
 
-func TestProofSurvivesGoEdits(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	for _, name := range []string{"ranged"} {
-		t.Run(name, func(t *testing.T) {
-			path := fixture(t, name)
-			withoutAntt(t, path, "Min")
-			s := load(path, "")
-			s.generate("Min")
-			dir, proof := s.paths("Min")
-			original := contents(t, proof)
-			module := contents(t, filepath.Join(dir, "Generated.lean"))
-			// Shift the slots of every local, rename the accumulator, and
-			// spell the index update differently. Keep the same invariant.
-			goFile := filepath.Join(path, "example.go")
-			edit(t, goFile, "m := xs[0]", "first := xs[0]\n\tbest := first")
-			edit(t, goFile, "return m", "return best")
-			edit(t, goFile, "< m {", "< best {")
-			edit(t, goFile, "m = ", "best = ")
-			edit(t, filepath.Join(path, "example.goverify"), "], m)", "], best)")
-			newSrc := load(path, "")
-			newSrc.generate("Min")
-			if contents(t, proof) != original {
-				t.Fatal("generation edited a proof")
-			}
-			if contents(t, filepath.Join(dir, "Generated.lean")) == module {
-				t.Fatal("temporary variable missing from new model")
-			}
-			proves(t, name+"/Min", ran("check", "--func", "Min", path))
-		})
-	}
-}
-
-func TestFormattingDoesNotRewriteLean(t *testing.T) {
+// Editors keep their checked state if no file changes.
+func TestFormattingDoesNotRewrite(t *testing.T) {
 	path := fixture(t, "first")
 	s := load(path, "")
 	s.generate("First")
 	dir, proof := s.paths("First")
-	files := []string{proof, filepath.Join(dir, "Generated.lean"), filepath.Join(s.root, ".goverify/lean/GoVerify.lean"), filepath.Join(s.root, ".goverify/lean/Memory.lean")}
+	p := editorProject(s.root)
+	files := []string{proof, filepath.Join(dir, "manifest.json"), p.path("Generated", "examples_first_First"), p.path("Audit", "examples_first_First"), p.path("GV", "World")}
 	stamp := time.Unix(1000000000, 0)
 	for _, file := range files {
 		if err := os.Chtimes(file, stamp, stamp); err != nil {
@@ -67,44 +35,59 @@ func TestFormattingDoesNotRewriteLean(t *testing.T) {
 	}
 }
 
-func TestAssumptionsCheckedOutsideLean(t *testing.T) {
+// The caller's theorem always takes the helper's contract as a premise. An
+// assumption only changes what the check asks of the helper.
+func TestAssumptionsCheckedOutsideProof(t *testing.T) {
 	path := fixture(t, "helper")
-	if err := os.Remove(filepath.Join(path, "proofs", "Min.antt")); err != nil {
-		t.Fatal(err)
-	}
-	s := load(path, "")
-	s.generate("Min")
-	dir, _ := s.paths("Min")
-	module := contents(t, filepath.Join(dir, "Generated.lean"))
+	module := load(path, "").translate("Min").module()
 	edit(t, filepath.Join(path, "example.goverify"), "assumes smaller", "")
 	if load(path, "").translate("Min").module() != module {
-		t.Fatal("proof of the caller should always take the helper contract as a premise")
+		t.Fatal("the assumption changed the program")
 	}
-	expect(t, invalid, "manifest.json", func() { run([]string{"check", "--func", "Min", path}) })
 }
 
 func TestProofCreatedOnlyOnce(t *testing.T) {
 	path := fixture(t, "first")
 	s := load(path, "")
 	_, proof := s.paths("First")
-	if err := os.Rename(proof, proof+".saved"); err != nil {
-		t.Fatal(err)
-	}
-	// The example also has an antt proof, which would decide on its own.
-	if err := os.Remove(filepath.Join(path, "proofs", "First.antt")); err != nil {
+	if err := os.Remove(proof); err != nil {
 		t.Fatal(err)
 	}
 	s.generate("First")
-	if contents(t, proof) != proofTemplate("examples.first.First") {
-		t.Fatal("missing initial proof template")
+	if contents(t, proof) != s.translate("First").anttTemplate() {
+		t.Fatal("missing initial proof")
 	}
 	// In-progress work might not parse yet. Generating new obligations
 	// must be possible without reading or repairing the proof.
-	const unfinished = "import Generated\n-- work in progress\ntheorem verified :"
+	const unfinished = "-- work in progress\npub conditions :"
 	write(proof, unfinished)
 	edit(t, filepath.Join(path, "example.go"), "xs[0]", "xs[1]")
 	load(path, "").generate("First")
 	if contents(t, proof) != unfinished {
 		t.Fatal("lost proof edits")
 	}
+}
+
+// A check prints the program again and ignores the module that the editor
+// shows. So an edit of that module, or an outdated one, proves nothing about
+// the function.
+func TestEditedGeneratedModule(t *testing.T) {
+	needsAntt(t)
+	path := fixture(t, "first")
+	src := load(path, "")
+	src.generate("First")
+	files, err := filepath.Glob(filepath.Join(path, "..", "..", ".goverify", "antt", "src", "Generated", "*First.antt"))
+	if err != nil || len(files) != 1 {
+		t.Fatal(files, err)
+	}
+	old := contents(t, files[0])
+	check := []string{"check", "--func", "First", path}
+	projectOutput(t, verified, check...)
+	edit(t, filepath.Join(path, "example.go"), "xs[0]", "xs[1]")
+	load(path, "").generate("First")
+	if contents(t, files[0]) == old {
+		t.Fatal("the generated module misses the edit")
+	}
+	write(files[0], old)
+	expect(t, unproved, "", func() { run(check) })
 }

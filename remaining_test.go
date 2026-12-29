@@ -20,7 +20,7 @@ func copyProject(t *testing.T, name string, includeProofs bool) string {
 			return err
 		}
 		if d.IsDir() {
-			if d.Name() == ".goverify" || d.Name() == ".lake" || (!includeProofs && d.Name() == "proofs") {
+			if d.Name() == ".goverify" || (!includeProofs && d.Name() == "proofs") {
 				return fs.SkipDir
 			}
 			return nil

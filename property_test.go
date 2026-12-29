@@ -10,18 +10,17 @@ import (
 	"time"
 
 	"github.com/peterzeller/go-verify/internal/ir"
-	"github.com/peterzeller/go-verify/internal/lean"
 	"github.com/peterzeller/go-verify/internal/property"
 	"github.com/peterzeller/go-verify/internal/property/worker"
 )
 
-func testWorkers(t *testing.T, dir, path, fn string, compare bool) *testRun {
+func testWorkers(t *testing.T, dir *anttProject, path, fn string, compare bool) *testRun {
 	t.Helper()
 	return testWorkersWith(t, dir, path, fn, compare, nil)
 }
 
-// testWorkersWith uses model, if given, for the Lean side.
-func testWorkersWith(t *testing.T, dir, path, fn string, compare bool, model modelWorker) *testRun {
+// testWorkersWith uses model, if given, to compare with.
+func testWorkersWith(t *testing.T, dir *anttProject, path, fn string, compare bool, model modelWorker) *testRun {
 	t.Helper()
 	src := load(path, "")
 	adapter := src.adapter(src.bind(fn))
@@ -44,18 +43,15 @@ func testWorkersWith(t *testing.T, dir, path, fn string, compare bool, model mod
 			a := src.translate(fn)
 			model = startRunner(a, src.linkHelpers(a, map[string]bool{}), dir)
 		}
-		tr.leanWorker = model
-		t.Cleanup(tr.leanWorker.Close)
+		tr.modelWorker = model
+		t.Cleanup(tr.modelWorker.Close)
 	}
 	return tr
 }
 
 func TestNativeExamples(t *testing.T) {
-	if testing.Short() {
-		t.Skip("native Go and Lean integration")
-	}
-	dir := t.TempDir()
-	compileRunner(dir)
+	needsAntt(t)
+	dir := modelProject(t.TempDir())
 	t.Run("named inputs", func(t *testing.T) {
 		tr := testWorkers(t, dir, namesFixture(t), "Names", true)
 		input := property.Case{"world": 1, "initialWorld": 2, "finalWorld": 3, "match": 4, "x": 5, "y": 6, "α": 7}
@@ -82,7 +78,7 @@ func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 		edit(t, spec, "token.EOF", "token.SEMICOLON")
 		bad := testWorkers(t, dir, pkg, "End", true)
 		if o := bad.try(property.Case{"t": int(token.EOF)}); o.Kind != "failed" || o.modelKind != "" || o.incomplete != "" {
-			t.Fatalf("expected the same failing property in Go and Lean: %+v", o)
+			t.Fatalf("expected the same failing property in Go and the model: %+v", o)
 		}
 	})
 	testMethodWorkers(t, dir)
@@ -92,19 +88,14 @@ func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 	testAliasWorkers(t, dir)
 	testPointerWorkers(t, dir)
 	testFlowWorkers(t, dir)
-	// The Lean model runs every example, whatever checks its proof.
-	proofs, err := filepath.Glob("examples/*/proofs/*.*")
+	proofs, err := filepath.Glob("examples/*/proofs/*.antt")
 	for i, proof := range proofs {
-		proofs[i] = strings.TrimSuffix(strings.TrimSuffix(proof, ".lean"), ".antt")
+		proofs[i] = strings.TrimSuffix(proof, ".antt")
 	}
 	slices.Sort(proofs)
-	proofs = slices.Compact(proofs)
 	if err != nil || len(proofs) < 43 {
 		t.Fatal("missing example proofs", err)
 	}
-	// One Lean process runs every example's model.
-	var cases []lean.RunCase
-	index := map[string]int{}
 	nativeOnly := map[string]bool{} // the workers can't exchange an input or result
 	for _, proof := range proofs {
 		pkg := filepath.Dir(filepath.Dir(proof))
@@ -117,16 +108,12 @@ func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 			nativeOnly[proof] = true
 			continue
 		}
-		a := src.translate(name)
-		index[proof] = len(cases)
-		cases = append(cases, lean.RunCase{Program: a.program, Links: src.linkHelpers(a, map[string]bool{})})
 	}
-	pool := newModelPool(dir, cases)
-	defer pool.Close()
 	for _, proof := range proofs {
 		pkg := filepath.Dir(filepath.Dir(proof))
 		name := filepath.Base(proof)
 		t.Run(filepath.Base(pkg)+"/"+name, func(t *testing.T) {
+			t.Parallel()
 			if filepath.Base(pkg) == "pointers" && name == "Swap" {
 				t.Skip("the worker supports one written parameter")
 			}
@@ -134,20 +121,16 @@ func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 				t.Skip("generated bounds exceed the time limit, see testPointerWorkers")
 			}
 			compare := !nativeOnly[proof]
-			var model modelWorker
-			if i, ok := index[proof]; ok {
-				model = pool.worker(i)
-			}
 			if pkg == filepath.Join("examples", "external") {
 				// Exercise the real Go implementation and require a clear
 				// refusal to substitute a contract for an executable body.
 				src := load(pkg, "")
-				expect(t, unsupported, "no concrete Lean implementation", func() {
+				expect(t, unsupported, "no concrete implementation", func() {
 					src.linkHelpers(src.translate(name), map[string]bool{})
 				})
 				compare = false
 			}
-			tr := testWorkersWith(t, dir, pkg, name, compare, model)
+			tr := testWorkers(t, modelProject(t.TempDir()), pkg, name, compare)
 			generator := property.NewGenerator(tr.adapter.Contract, 42)
 			admitted := 0
 			for i := range 18 {
@@ -159,8 +142,8 @@ func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 				if o.failed() || o.Kind != "ok" {
 					t.Fatalf("case %s: %+v", c, o)
 				}
-				// Lean can't evaluate sets, multisets and dicts, only Go can.
-				if !nativeOnly[proof] && o.incomplete != "" && len(tr.adapter.Skipped) == 0 && ir.Executable(cases[index[proof]].Program.Contract.Post) {
+				// The model can't evaluate every contract, only Go can.
+				if !nativeOnly[proof] && o.incomplete != "" && len(tr.adapter.Skipped) == 0 && ir.Executable(tr.src.translate(name).program.Contract.Post) {
 					t.Fatalf("case %s: %s", c, o.incomplete)
 				}
 				admitted++
@@ -208,7 +191,7 @@ func TestPropertySpecEdits(t *testing.T) {
 	dir := fixture(t, "ranged")
 	spec := filepath.Join(dir, "example.goverify")
 	edit(t, spec, "m <= x", "m >= x")
-	tr := testWorkers(t, "", dir, "Min", false)
+	tr := testWorkers(t, nil, dir, "Min", false)
 	c := property.Case{"xs": []any{3, 5, 9, 1, 1}}
 	fails := func(c property.Case) bool { return tr.try(c).Kind == "failed" }
 	if !fails(c) {
@@ -245,7 +228,7 @@ func TestPropertyDiagnostics(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := fixture(t, "first")
 			write(filepath.Join(dir, "example.goverify"), "package example\nfunc First(xs []int) int { borrows read(xs) "+tc.pre+" ensures "+tc.post+" }")
-			tr := testWorkers(t, "", dir, "First", false)
+			tr := testWorkers(t, nil, dir, "First", false)
 			c, err := property.Replay(`{"xs":` + tc.input + "}")
 			if err != nil {
 				t.Fatal(err)
@@ -264,7 +247,7 @@ func Min(xs []int) int {
     ensures forall x in xs { result <= x }
     ensures len(xs)==42 implies result==0
 }`)
-		tr := testWorkers(t, "", dir, "Min", false)
+		tr := testWorkers(t, nil, dir, "Min", false)
 		tr.strength = true
 		o := tr.try(property.Case{"xs": []any{0}})
 		if o.Kind != "ok" || o.Alternative != "-1" || len(o.Triggered) != 0 || len(tr.adapter.Implications) != 1 {
@@ -274,7 +257,7 @@ func Min(xs []int) int {
 	t.Run("wrap", func(t *testing.T) {
 		dir := fixture(t, "overflow")
 		write(filepath.Join(dir, "example.goverify"), "package example\nfunc Next(x int) int { ensures result > x }")
-		tr := testWorkers(t, "", dir, "Next", false)
+		tr := testWorkers(t, nil, dir, "Next", false)
 		// The old 32-bit maximum is now an ordinary input.
 		if got := tr.try(property.Case{"x": 2147483647}); got.Kind != "ok" || got.Result != "2147483648" {
 			t.Fatalf("premature wrap: %+v", got)
@@ -306,11 +289,8 @@ func Min(xs []int) int {
 }
 
 func TestDiffFaults(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean and native Go")
-	}
-	dir := t.TempDir()
-	compileRunner(dir)
+	needsAntt(t)
+	dir := modelProject(t.TempDir())
 	t.Run("string snapshot", func(t *testing.T) {
 		pkg := t.TempDir()
 		write(filepath.Join(pkg, "view.go"), `package view
@@ -356,8 +336,8 @@ func Insert(m map[string]int, key string) int {
 		// Deliberately model a translator that drops the store. Both
 		// implementations satisfy the weakened property on this input.
 		a.program.Body = ir.Return{Result: record(nil)}
-		tr.leanWorker = startRunner(a, tr.src.linkHelpers(a, map[string]bool{}), dir)
-		t.Cleanup(tr.leanWorker.Close)
+		tr.modelWorker = startRunner(a, tr.src.linkHelpers(a, map[string]bool{}), dir)
+		t.Cleanup(tr.modelWorker.Close)
 		tr.differential = true
 		o := tr.try(property.Case{"p": map[string]any{"X": 10, "Y": 20}, "delta": 5})
 		if o.Kind != "ok" || !strings.Contains(o.model, "SEMANTIC MISMATCH") {

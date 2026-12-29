@@ -1,0 +1,24 @@
+from goverify.GV.Auto use routine
+use goverify.GV.Owned as T
+from goverify.GV.Proof use can_read, unchanged
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use at, mem_ref
+use goverify.Generated.examples_evaluation_binary_5fsearch_5ftree_Definitions_binary_5fsearch_5ftree as D1
+use goverify.Generated.examples_evaluation_binary_5fsearch_5ftree_Tree_2eIsEmpty as G
+use goverify.Lemmas.SearchTree as N
+from std.Bool use false
+from std.List use []
+from std.Path use ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (grind only (routine, start.apart, can_read start, D1.open_tree),
+      finishes (unchanged start) λ back can. ((grind only (routine, start.apart, D1.open_tree, can),
+          grind only (routine, start.apart, D1.open_tree, can)),
+        (grind only (routine, start.apart, D1.open_tree, can),
+        let ok : (T.owned D1.body_tree [] w.heap args.t).ok = grind only start.apart in
+          let there : args.t.nil ≡ false = grind only (routine, D1.open_tree, ok) in
+          let root = mem_ref.dec (w.heap (at args.t 0)) in
+          N.empty_is w.heap root (grind only (routine, D1.open_tree, ok, there))
+          ∙ grind only (routine, D1.open_tree, ok, there)))))

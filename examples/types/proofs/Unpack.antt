@@ -1,0 +1,15 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_types_Unpack as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes. finishes nothing λ back can.
+          (λ given. grind only (routine, given), λ given2. grind only (routine, yes, given2));
+      otherwise = λ no.
+          finishes nothing
+            λ back can. (λ given3. grind only (routine, no, given3), λ given4. grind only routine);
+    })

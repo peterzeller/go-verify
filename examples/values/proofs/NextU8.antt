@@ -1,0 +1,13 @@
+from goverify.GV.Auto use machine, routine
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use bits_ext
+use goverify.Generated.examples_values_NextU8 as G
+from std.Path use ap
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. finishes nothing λ back can.
+      (λ given. unfold machine in bits_ext (grind only (ap (λ x. x.val) given)),
+        grind only routine))

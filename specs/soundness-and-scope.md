@@ -4,7 +4,7 @@
 
 Confirmed: successful verification can establish absence of runtime errors and user-specified properties of Go functions.
 
-Confirmed: begin with a small sequential Go subset, and plan for a later permission/separation-logic approach to concurrency. The Go-like specification language includes higher-order logic. The tool translates it to Lean, where users prove the generated obligations.
+Confirmed: begin with a small sequential Go subset, and plan for a later permission/separation-logic approach to concurrency. The Go-like specification language includes higher-order logic. The tool translates it to antt, where users prove the generated obligations.
 
 The [first MVP](first-mvp.md) requires reasoning about a slice of signed Go integers. Some language constructs and runtime errors still need classification. The [proof policy](implementation-architecture.md#proof-dependencies) governs every accepted theorem. See [Permissions and concurrency](permissions-and-concurrency.md) for the future direction.
 
@@ -43,7 +43,7 @@ Confirmed — the MVP uses **64-bit Go `int` semantics without a platform requir
 
 Go `int` ranges from −9,223,372,036,854,775,808 through 9,223,372,036,854,775,807. Slice lengths and valid nonnegative indices must fit in this range. The source still uses `int` and `[]int`. Check constant representability, comparisons, and arithmetic using this width regardless of the host.
 
-Confirmed — use Lean's `BitVec 64` to represent Go `int` values during execution and in the contract interpreter. For a word with unsigned value `u`, its signed interpretation is `u` if `u < 2^63` and `u - 2^64` otherwise. Use signed comparisons. Plain unsigned word ordering would incorrectly put −1 above zero.
+Confirmed — use 64-bit words to represent Go `int` values during execution and in the contract interpreter. For a word with unsigned value `u`, its signed interpretation is `u` if `u < 2^63` and `u - 2^64` otherwise. Use signed comparisons. Plain unsigned word ordering would incorrectly put −1 above zero.
 
 - Model runtime addition, subtraction and increment modulo `2^64`. For example, incrementing a variable holding 9223372036854775807 produces −9223372036854775808. Overflow of these operations is defined Go behavior.
 - Keep Go's rules for constant expressions. Untyped integer constants retain exact values until type conversion or assignment requires representability. Assigning the constant `9223372036854775807 + 1` to an `int` is a type error. Never truncate this constant to make it fit.
@@ -88,12 +88,12 @@ Open decisions include:
 
 ## Trust model
 
-Confirmed for the MVP — trust the translator and disclose that dependency. Lean checks the total correctness theorem about the [translated program and contract](implementation-architecture.md#division-of-work). The claim about Go also relies on faithful translation of both inputs, including quantifier scopes, signed comparisons, and permission requirements. For example, losing a read or dropping the membership clause of the minimum contract can make an incorrect program appear proved.
+Confirmed for the MVP — trust the translator and disclose that dependency. antt checks the total correctness theorem about the [translated program and contract](implementation-architecture.md#division-of-work). The claim about Go also relies on faithful translation of both inputs, including quantifier scopes, signed comparisons, and permission requirements. For example, losing a read or dropping the membership clause of the minimum contract can make an incorrect program appear proved.
 
 ## Proposed plan for reducing trust
 
 1. Document the translation of each supported Go and specification construct and the reasoning rules used for safety, results, and termination. Exercise them with the [minimum example](first-mvp.md) and its negative cases. These tests provide evidence only.
-2. For the MVP, define the sequential model and prove the rules the tactic applies to establish total correctness. Start with indexing, branching, and loops. Extend the library with proved rules as the supported subset grows.
-3. Check the correspondence of Go and specification files to their Lean models using per-input certificates or a general translation proof. Track what remains trusted, including parsing, type information, and the adequacy of the Go semantics. Revise the disclosure only as each dependency is discharged.
+2. For the MVP, define the sequential model and prove the rules that proofs use to establish total correctness. Start with indexing, branching, and loops. Extend the library with proved rules as the supported subset grows.
+3. Check the correspondence of Go and specification files to their models using per-input certificates or a general translation proof. Track what remains trusted, including parsing, type information, and the adequacy of the Go semantics. Revise the disclosure only as each dependency is discharged.
 
-Confirmed — use [small-step semantics](implementation-architecture.md#small-step-execution) and interpret contract syntax in Lean. Check the theorem's transitive dependencies under the [proof policy](implementation-architecture.md#proof-dependencies). Only `propext`, `Classical.choice`, and `Quot.sound` are permitted axioms. Reject `sorry`, extra axioms, and unchecked computation. An explicit assumption about a helper must appear as a premise. The Lean toolchain version remains open.
+Confirmed — use [small-step semantics](implementation-architecture.md#small-step-execution) and interpret contract syntax in the library. Check the theorem's transitive dependencies under the [proof policy](implementation-architecture.md#proof-dependencies). Only excluded middle, `Prim.Axiom.lem`, is a permitted axiom. Reject holes, other axioms, and unchecked computation beyond antt's native numbers. An explicit assumption about a helper must appear as a premise.

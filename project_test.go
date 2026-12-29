@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// Capture a command without constraining Lean diagnostics to a pipe buffer.
+// Capture a command without constraining diagnostics to a pipe buffer.
 func projectOutput(t *testing.T, want int, args ...string) string {
 	t.Helper()
 	out, err := os.CreateTemp(t.TempDir(), "output")
@@ -44,24 +44,24 @@ func TestProjectDiscovery(t *testing.T) {
 	root := projectFixture(t)
 	pattern := filepath.Join(root, "...")
 	log := projectOutput(t, verified, "generate", "--verbose", pattern)
-	containsAll(t, log, "GENERATED "+filepath.Join(root, "proofs/Same.lean")+" (example.org/project.Same)",
-		"GENERATED "+filepath.Join(root, "internal/lib/proofs/Same.lean")+" (example.org/project/internal/lib.Same)",
+	containsAll(t, log, "GENERATED "+filepath.Join(root, "proofs/Same.antt")+" (example.org/project.Same)",
+		"GENERATED "+filepath.Join(root, "internal/lib/proofs/Same.antt")+" (example.org/project/internal/lib.Same)",
 		"UNSPECIFIED example.org/project.(*T).Same", "UNSPECIFIED example.org/project.init@main.go:11",
 		"packages=2 package-errors=0 declarations=5 selected=2 unspecified=3 generated=2")
 	if strings.Contains(log, "VERIFIED") {
 		t.Fatal("generation reported a proof")
 	}
-	proof := filepath.Join(root, "internal/lib/proofs/Same.lean")
+	proof := filepath.Join(root, "internal/lib/proofs/Same.antt")
 	write(proof, "unfinished")
 	log = projectOutput(t, unsupported, "generate", "--verbose", "--safety", pattern)
-	containsAll(t, log, "GENERATED "+filepath.Join(root, "proofs/T.Same.lean")+" (example.org/project.(*T).Same [implicit safety])",
-		"GENERATED "+filepath.Join(root, "proofs/Other.lean")+" (example.org/project.Other [implicit safety])",
+	containsAll(t, log, "GENERATED "+filepath.Join(root, "proofs/T.Same.antt")+" (example.org/project.(*T).Same [implicit safety])",
+		"GENERATED "+filepath.Join(root, "proofs/Other.antt")+" (example.org/project.Other [implicit safety])",
 		"declarations=5 selected=5 unspecified=0 generated=4 unsupported=1")
 	if contents(t, proof) != "unfinished" {
 		t.Fatal("overwrote a proof")
 	}
 	containsAll(t, contents(t, filepath.Join(root, ".goverify/Other/manifest.json")), `"ImplicitSafety": true`)
-	if _, err := os.Stat(filepath.Join(root, "proofs", "init.lean")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, "proofs", "init.antt")); !os.IsNotExist(err) {
 		t.Fatal("generated a proof for init")
 	}
 	log = projectOutput(t, verified, "generate", "--verbose", root)
@@ -93,7 +93,7 @@ func TestGenerateProofFolders(t *testing.T) {
 	if log := projectOutput(t, verified, "generate", pattern); log != want {
 		t.Fatalf("want %q, got %q", want, log)
 	}
-	proof := filepath.Join(root, "internal/lib/proofs/Same.lean")
+	proof := filepath.Join(root, "internal/lib/proofs/Same.antt")
 	write(proof, "unfinished")
 	if log := projectOutput(t, verified, "generate", pattern); log != want {
 		t.Fatalf("want %q, got %q", want, log)
@@ -123,17 +123,17 @@ func TestProjectDiagnostics(t *testing.T) {
 	containsAll(t, log, "missing contract file", filepath.Join(alt, "internal/lib/lib.goverify"))
 	write(filepath.Join(alt, "internal/lib/lib.goverify"), "package lib\nfunc Same(x int) int {}")
 	log = projectOutput(t, verified, "generate", "--verbose", "--spec-dir", alt, pattern)
-	containsAll(t, log, "UNSPECIFIED example.org/project.Same", "GENERATED "+filepath.Join(root, "proofs/Other.lean"),
-		"GENERATED "+filepath.Join(root, "internal/lib/proofs/Same.lean"), "selected=2")
+	containsAll(t, log, "UNSPECIFIED example.org/project.Same", "GENERATED "+filepath.Join(root, "proofs/Other.antt"),
+		"GENERATED "+filepath.Join(root, "internal/lib/proofs/Same.antt"), "selected=2")
 	write(filepath.Join(root, "main.goverify"), "package project\nfunc Missing() {}")
 	log = projectOutput(t, invalid, "generate", "--verbose", "--safety", pattern)
-	containsAll(t, log, "no matching Go function Missing", "package-errors=1", "GENERATED "+filepath.Join(root, "internal/lib/proofs/Same.lean"))
+	containsAll(t, log, "no matching Go function Missing", "package-errors=1", "GENERATED "+filepath.Join(root, "internal/lib/proofs/Same.antt"))
 	write(filepath.Join(root, "main.goverify"), "package project\nfunc Same(x bool) int {}")
 	log = projectOutput(t, invalid, "generate", "--verbose", root)
 	containsAll(t, log, "parameter 1 type or name mismatch")
 	write(filepath.Join(root, "main.go"), "package project\nfunc Same() { bogus() }")
 	log = projectOutput(t, invalid, "generate", "--verbose", pattern)
-	containsAll(t, log, "undefined: bogus", "GENERATED "+filepath.Join(root, "internal/lib/proofs/Same.lean"))
+	containsAll(t, log, "undefined: bogus", "GENERATED "+filepath.Join(root, "internal/lib/proofs/Same.antt"))
 }
 
 func proofSummaryOutput(t *testing.T) {
@@ -191,13 +191,13 @@ func Count(m map[int]int, k int) { borrows write(m) }`)
 
 func TestProjectProperties(t *testing.T) {
 	if testing.Short() {
-		t.Skip("native and Lean test workers")
+		t.Skip("native and model test workers")
 	}
 	root := projectFixture(t)
 	edit(t, filepath.Join(root, "main.goverify"), "result == x", "result != x")
 	log := projectOutput(t, unproved, "test", "--differential", "--cases", "3", filepath.Join(root, "..."))
 	containsAll(t, log, "COUNTEREXAMPLE example.org/project.Same", "TESTED example.org/project/internal/lib.Same",
-		"Go–Lean comparison completed for 3 candidates (0 incomplete)", "selected=2 unspecified=3 tested=1 counterexample=1")
+		"Comparison with the model completed for 3 candidates (0 incomplete)", "selected=2 unspecified=3 tested=1 counterexample=1")
 }
 
 func TestSafetyHelperContracts(t *testing.T) {
@@ -213,17 +213,17 @@ func helper(x int) int { return x }`)
 	write(spec, "package example\nfunc Caller(x int) int {}")
 	log := projectOutput(t, verified, "generate", "--verbose", "--safety", dir)
 	containsAll(t, log, "helper [implicit safety]", "generated=2")
-	// Even when the programs elaborate identically, the provenance changed.
+	manifest := filepath.Join(dir, ".goverify", "helper", "manifest.json")
+	containsAll(t, contents(t, manifest), "ImplicitSafety")
 	write(spec, contents(t, spec)+"\nfunc helper(x int) int {}")
-	expect(t, invalid, "manifest.json", func() {
-		run([]string{"check", "--safety", "--func", "helper", dir})
-	})
+	projectOutput(t, verified, "generate", "--safety", dir)
+	if strings.Contains(contents(t, manifest), "ImplicitSafety") {
+		t.Fatal("lost the origin of the contract")
+	}
 }
 
 func TestProjectSafetyProofs(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
+	needsAntt(t)
 	module := t.TempDir()
 	root := filepath.Join(module, "internal/property/worker")
 	write(filepath.Join(module, "go.mod"), "module example.org/safety\n\ngo 1.24.4\n")
@@ -231,7 +231,7 @@ func TestProjectSafetyProofs(t *testing.T) {
 	for _, name := range []string{"check.go", "contents.go", "data.go", "run.go"} {
 		write(filepath.Join(root, name), contents(t, filepath.Join("internal/property/worker", name)))
 	}
-	write(filepath.Join(root, "proofs/gvBool.lean"), contents(t, "internal/property/worker/proofs/gvBool.lean"))
+	write(filepath.Join(root, "proofs/gvBool.antt"), contents(t, "internal/property/worker/proofs/gvBool.antt"))
 	write(filepath.Join(root, "bad/bad.go"), `package bad
 func gvBool(xs []int) int { return xs[0] }
 func FirstOrZero(xs []int) int { if len(xs) == 0 { return 0 }; return xs[0] }

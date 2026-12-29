@@ -1,10 +1,11 @@
 -- Facts for proofs about generated programs.
-from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌
-from goverify.GV.Access use Apart, writing
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌
+from goverify.GV.Access use Access, Apart, writing
+from goverify.GV.Expr use all_below
 use goverify.GV.Share as S
 from goverify.GV.World use
-    Bits, Dict, Loc, Mem, Ref, Shares, Slice, Str, Word, add, at, bits_val, dict_at, dict_region,
-    elem, enc, eq_bits, eqb, len, lit, part_region, ref_region, same, same_bool, same_ref,
+    Bits, Dict, Eq, Loc, Mem, Ref, Slice, Str, Word, add, at, bits, bits_ext, bits_val, dict_at,
+    dict_region, elem, enc, eq_bits, eqb, len, lit, part_region, ref_region, same, same_ref,
     same_text, slice_region, to_int, word, word_limit
 use native.Bool as N
 use native.Int as Z
@@ -13,8 +14,8 @@ from native.Nat use mod-eq_of_lt
 from native.Rat use ℚ, 𝟘, 𝟙, ◌<◌ as ◌<ᵠ◌
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use [], ◌∷◌
-from std.Logic use ◌≢◌
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Logic use ⊎_elim, ◌≢◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ── Words as integers
 
@@ -76,6 +77,28 @@ visible_owned s l e = let fits = s.fits in grind only (fits, e)
 pub in_object : {A : Type 0} (p : Ref A) (i : ℕ) → p.nil ≡ false → ref_region p (at p i) ≡ true
 in_object p i h = rw h grind
 
+same_loc : (l m : Loc) → same l m ≡ true → l ≡ m
+same_loc l m h = grind
+
+-- What one side writes is a different place from what the other reads.
+pub other_place :
+    {a b : Access} (l m : Loc) → Apart a b → a.writes l ≡ true → b.reads m ≡ true → same m l ≡ false
+other_place {a} {b} l m apart wrote read = go (same m l) refl
+  where
+    go : (c : Bool) → same m l ≡ c → c ≡ false
+    go true e =
+        let here : b.reads l ≡ true = subst (λ m. b.reads m ≡ true) (same_loc m l e) read in
+        absurd (grind only (apart l, wrote, here))
+    go false e = refl
+
+-- A lawful test tells unequal values apart.
+pub unequal : {A : Type 0} (a : Eq A) (x y : A) → x ≢ y → a.same x y ≡ false
+unequal a x y other = go (a.same x y) refl
+  where
+    go : (b : Bool) → a.same x y ≡ b → b ≡ false
+    go true e = absurd (other (a.sound x y e))
+    go false e = refl
+
 -- Regions that are apart belong to different objects.
 pub other_object : {A B : Type 0} (p : Ref A) (q : Ref B)
     → p.nil ≡ false
@@ -115,6 +138,13 @@ eq_of_eqb {n} {x} {y} e = eq_bits.sound x y e
 pub ne_of_eqb : {n : ℕ} {x y : Bits n} → eqb x y ≡ false → x ≢ y
 ne_of_eqb {n} {x} {y} e h = discr (sym (eqb_refl y) ∙ ap (λ z. eqb z y) (sym h) ∙ e)
 
+pub eqb_ne : {n : ℕ} {x y : Bits n} → x ≢ y → eqb x y ≡ false
+eqb_ne {n} {x} {y} h = go (eqb x y) refl
+  where
+    go : (b : Bool) → eqb x y ≡ b → b ≡ false
+    go false e = refl
+    go true e = absurd (h (eq_of_eqb e))
+
 -- A signed value that is not negative is the stored number.
 pub natural : (x : Word) → Z.◌≤◌ Z.𝟘 (to_int x) → (x.val < word_limit) × (to_int x ≡ Z.of_nat x.val)
 unfolding to_int
@@ -151,6 +181,21 @@ to_int_inj x y h e =
     let b : (y.val < word_limit) × (to_int y ≡ Z.of_nat y.val) = natural y (rw e at h) in
     let v : x.val ≡ y.val = Z.of_nat_inj (sym a.1 ∙ e ∙ b.1) in
     sym (bits_val x) ∙ ap word v ∙ bits_val y
+
+-- The same for all ints
+pub to_int_same : (x y : Word) → to_int x ≡ to_int y → x ≡ y
+unfolding to_int
+to_int_same x y e =
+    go (N.ltb (2 * x.val) 18446744073709551616) (N.ltb (2 * y.val) 18446744073709551616) e
+  where
+    go : (b c : Bool)
+        → cond b (Z.of_nat x.val) (Z.◌-◌ (Z.of_nat x.val) (Z.of_nat 18446744073709551616))
+          ≡ cond c (Z.of_nat y.val) (Z.◌-◌ (Z.of_nat y.val) (Z.of_nat 18446744073709551616))
+        → x ≡ y
+    go true true e = bits_ext (Z.of_nat_inj e)
+    go false false e = bits_ext (Z.of_nat_inj (omega (Z.linear, e)))
+    go true false e = absurd (omega (Z.linear, e, x.fits, y.fits))
+    go false true e = absurd (omega (Z.linear, e, x.fits, y.fits))
 
 pub eqb_nat : (n : ℕ) → N.eqb n n ≡ true
 eqb_nat n = grind
@@ -206,3 +251,24 @@ opposite {b} {c} e = grind_qf
 
 pub or_true : (b : Bool) → b || true ≡ true
 or_true b = grind_qf
+
+-- ── Checking every byte
+
+-- A claim about each number below `n` can hold by computation.
+pub checked_below : (n : ℕ) (p : ℕ → Bool) → all_below n p ≡ true → (i : ℕ) → i < n → p i ≡ true
+checked_below zero p e i h = absurd (omega h)
+checked_below (suc n) p e i h =
+    ⊎_elim (λ (less : i < n). checked_below n p (grind only e) i less)
+      (λ (last : i ≡ n). rw last (grind only e)) (omega h)
+
+pub every_byte :
+    (p : Bits 8 → Bool) → all_below 256 (λ i. p (bits 8 i)) ≡ true → (x : Bits 8) → p x ≡ true
+every_byte p e x =
+    let is : bits 8 x.val ≡ x = bits_val x in
+    subst (λ y. p y ≡ true) is (checked_below 256 (λ i. p (bits 8 i)) e x.val x.fits)
+
+-- Two functions of a byte are the same if they agree on all 256 values.
+pub same_bytes : {n : ℕ} (f g : Bits 8 → Bits n)
+    → all_below 256 (λ i. eqb (f (bits 8 i)) (g (bits 8 i))) ≡ true
+    → (x : Bits 8) → f x ≡ g x
+same_bytes f g e x = eq_of_eqb (every_byte (λ x. eqb (f x) (g x)) e x)

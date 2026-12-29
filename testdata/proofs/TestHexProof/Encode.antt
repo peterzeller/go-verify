@@ -1,0 +1,223 @@
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from goverify.GV.Auto use routine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Expr use Says, eval
+from goverify.GV.Facts use every_byte, same_bytes
+from goverify.GV.Operators use and_bits, shifted_right
+from goverify.GV.Proof use after_store, held_read, unchanged
+from goverify.GV.Solve use Is, at_prefix, nth_tabulate, numbers
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use at_end, at_start, computed, finishes, goes_on, index, ranges, reads
+from goverify.GV.World use Bits, Full, Shares, World, add, at_index, bits, elem, enc, len, lit, mem_bits, mul, nth, part_region, same, sub, tabulate, to_int, write
+from goverify.GV.Wrap use wrap
+use goverify.Generated.Definitions_hex as D1
+use goverify.Generated.Encode as G
+use native.Bool as N
+use native.Int as Z
+from native.Int use up
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Bool use false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use ⊎_elim, ◌≢◌
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+-- The program looks a digit up in a table, the contract computes it.
+
+abbrev table : List (Bits 8)
+table = [ bits 8 48, bits 8 49, bits 8 50, bits 8 51, bits 8 52, bits 8 53, bits 8 54, bits 8 55,
+    bits 8 56, bits 8 57, bits 8 97, bits 8 98, bits 8 99, bits 8 100, bits 8 101, bits 8 102 ]
+
+high_digit : (x : Bits 8)
+    → nth (bits 8 0) table (shifted_right x 4).val ≡ eval (D1.def_lower (bits 8 (x.val / 16)))
+unfolding shifted_right add sub Z.computes
+high_digit =
+    same_bytes (λ x. nth (bits 8 0) table (shifted_right x 4).val)
+      (λ x. eval (D1.def_lower (bits 8 (x.val / 16)))) refl
+
+low_digit : (x : Bits 8)
+    → nth (bits 8 0) table (and_bits x (bits 8 15)).val ≡ eval (D1.def_lower (bits 8 (x.val % 16)))
+unfolding and_bits add sub Z.computes
+low_digit =
+    same_bytes (λ x. nth (bits 8 0) table (and_bits x (bits 8 15)).val)
+      (λ x. eval (D1.def_lower (bits 8 (x.val % 16)))) refl
+
+-- Both halves of a byte are below 16.
+high_small : (x : Bits 8) → N.ltb (shifted_right x 4).val 16 ≡ true
+unfolding shifted_right
+high_small = every_byte (λ x. N.ltb (shifted_right x 4).val 16) refl
+
+low_small : (x : Bits 8) → N.ltb (and_bits x (bits 8 15)).val 16 ≡ true
+unfolding and_bits
+low_small = every_byte (λ x. N.ltb (and_bits x (bits 8 15)).val 16) refl
+
+double_is : (i : ℕ) → Is (Z.◌*◌ (Z.of_nat 2) (Z.of_nat i)) (2 * i)
+double_is i = grind only numbers
+
+next_is : (i : ℕ) → Is (Z.◌+◌ (Z.◌*◌ (Z.of_nat 2) (Z.of_nat i)) (Z.of_nat 1)) (2 * i + 1)
+next_is i = grind only (numbers, double_is i)
+
+sixteen : bits 8 16 ≢ bits 8 0
+sixteen e = grind only e
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (requires : Says (G.spec_pre w args)) where
+  room : 2 * args.src.size < 9223372036854775808
+  room = grind only (numbers, requires.0, args.dst.fits, args.dst.small)
+
+  lent : Is (to_int (mul (len args.src) (lit 2))) (2 * args.src.size)
+  lent = omega (wrap, room)
+
+  -- The two digits of `x` at position `k` of the output
+  abbrev Digits : World → Bits 8 → ℕ → Type 0
+  Digits v x k =
+      (at_index mem_bits v args.dst (2 * k) ≡ eval (D1.def_lower (bits 8 (x.val / 16))))
+      × (at_index mem_bits v args.dst (2 * k + 1) ≡ eval (D1.def_lower (bits 8 (x.val % 16))))
+
+  -- The world after the two stores of round `i`
+  abbrev stored : World → ℕ → Bits 8 → Bits 8 → World
+  stored v i a b =
+      write (write v (elem args.dst (2 * i)) (enc mem_bits a)) (elem args.dst (2 * i + 1))
+        (enc mem_bits b)
+
+  new_pair : (v : World) (i : ℕ) (a b : Bits 8)
+      → (at_index mem_bits (stored v i a b) args.dst (2 * i) ≡ a)
+        × (at_index mem_bits (stored v i a b) args.dst (2 * i + 1) ≡ b)
+  new_pair v i a b = (grind only routine, grind only routine)
+
+  old_pair : (v : World) (i : ℕ) (a b : Bits 8) (k : ℕ)
+      → k < i
+      → (at_index mem_bits (stored v i a b) args.dst (2 * k) ≡ at_index mem_bits v args.dst (2 * k))
+        × (at_index mem_bits (stored v i a b) args.dst (2 * k + 1)
+            ≡ at_index mem_bits v args.dst (2 * k + 1))
+  old_pair v i a b k k<i = (grind only (routine, k<i), grind only (routine, k<i))
+
+  part : (k : ℕ)
+      → k < 2 * args.src.size
+      → part_region args.dst (up (to_int (mul (len args.src) (lit 2)))) (elem args.dst k) ≡ true
+  part k small = grind only (routine, requires.0, lent, small, args.dst.empty, args.dst.fits)
+
+  other : (j k : ℕ)
+      → j < 2 * args.src.size
+      → k < args.src.size
+      → same (elem args.src k) (elem args.dst j) ≡ false
+  other j k j<n k<n = grind only (routine, start.apart.0.2 (elem args.dst j), part j j<n, k<n)
+
+  source : (v : World) (i : ℕ) (a b : Bits 8) (k : ℕ)
+      → i < args.src.size
+      → k < args.src.size
+      → at_index mem_bits (stored v i a b) args.src k ≡ at_index mem_bits v args.src k
+  source v i a b k i<n k<n =
+      let first = other (2 * i) k (omega i<n) k<n in
+      let second = other (2 * i + 1) k (omega i<n) k<n in
+      unfold at_index in grind only (routine, first, second)
+
+  encoded : (v : World) (m : ℕ) (f : ℕ → Bits 8)
+      → 2 * m ≤ args.dst.size
+      → ((k : ℕ) → k < 2 * m → 𝟘 <ᵠ v.own (elem args.dst k))
+      → ((i : ℕ) → i < m → Digits v (f i) i)
+      → Says (G.def_encoded v args.dst (tabulate m f))
+  encoded v m f fits can digits i i<n =
+      let here = nth_tabulate (bits 8 0) m f i (grind only (routine, i<n)) in
+      ((grind only (routine, double_is, next_is, fits, i<n, can),
+          (grind only (routine, double_is, next_is, fits, i<n, can), (sixteen,
+          grind only (routine, double_is, next_is, here, i<n, digits)))),
+        (grind only (routine, double_is, next_is, fits, i<n, can),
+        (grind only (routine, double_is, next_is, fits, i<n, can), (sixteen,
+        grind only (routine, double_is, next_is, here, i<n, digits)))))
+
+  written : (v : World) (m : ℕ) (f : ℕ → Bits 8)
+      → Says (G.def_encoded v args.dst (tabulate m f))
+      → (i : ℕ) → i < m
+      → Digits v (f i) i
+  written v m f says i i<m =
+      let (first, second) = says i (grind only (routine, i<m)) in
+      (grind only (routine, double_is, next_is, nth_tabulate, i<m, first, second),
+        grind only (routine, double_is, next_is, nth_tabulate, i<m, first, second))
+
+  -- Round `i` adds the digits of byte `i`.
+  round : (v : World) (i : ℕ)
+      → i < args.src.size
+      → ((k : ℕ) → k < i → Digits v (at_index mem_bits v args.src k) k)
+      → let x = at_index mem_bits v args.src i in
+        let later =
+          stored v i
+            (nth (bits 8 0) table (shifted_right x 4).val)
+            (nth (bits 8 0) table (and_bits x (bits 8 15)).val) in
+        (k : ℕ) → k < suc i → Digits later (at_index mem_bits later args.src k) k
+  round v i i<n before k k<i =
+      let x = at_index mem_bits v args.src i in
+      let (high, low) =
+        new_pair v i (nth (bits 8 0) table (shifted_right x 4).val)
+          (nth (bits 8 0) table (and_bits x (bits 8 15)).val) in
+      rw (source v i _ _ k i<n (omega (i<n, k<i))) (
+        ⊎_elim
+          (λ (old : k < i).
+            let (e, f) = old_pair v i _ _ k old in let (b, c) = before k old in (e ∙ b, f ∙ c))
+          (λ (last : k ≡ i). rw last (high ∙ high_digit x, low ∙ low_digit x)) (omega k<i))
+
+  can_encode :
+      (Z.◌≤◌ Z.𝟘 (to_int (mul (len args.src) (lit 2))))
+      × (up (to_int (mul (len args.src) (lit 2))) ≤ args.dst.capacity)
+  can_encode = grind only (routine, lent, requires.0, args.dst.fits)
+
+  body : G.Loop1_body q w args o args.src
+  body now u here test =
+      let at = index args.src {i = u.loop1_index} test in
+      let i = u.loop1_index in
+      let first : Is (to_int u.j) (2 * i) = omega (wrap, room, at.inside, here.invariant.1.0) in
+      let second : Is (to_int (add u.j (lit 1))) (2 * i + 1) =
+        omega (wrap, room, at.inside, here.invariant.1.0) in
+      let few : 2 * suc i ≤ 2 * args.src.size = omega at.inside in
+      let own : (k : ℕ) → k < 2 * args.src.size → Full now (elem args.dst k) =
+        λ k small. here.owned.full _ (rw (part k small) refl) in
+      let before : (k : ℕ) → k < i → Digits now (at_index mem_bits now args.src k) k = λ k k<i.
+        let old =
+          written now _ _ here.invariant.1.1.1.1 k
+            (grind only (at.now, at.inside, k<i, args.src.fits)) in
+        grind only (routine, old) in
+      (reads at now λ k small.
+          held_read start here.owned _ (grind only (routine, small, args.src.empty, args.src.fits)),
+        (grind only (routine, first, second, requires, few, at.inside),
+        (omega (numbers, Z.up-of_nat 4), (grind only (numbers, high_small, low_small),
+        record {
+          owned = grind only (routine, first, second, own, at.inside, few);
+          then = (grind only (routine, first, second, requires, few, at.inside),
+              (grind only (numbers, high_small, low_small),
+              record {
+                owned = grind only (routine, first, second, own, at.inside, few);
+                then =
+                    goes_on at.inside (after_store (after_store here.owned))
+                      (omega (wrap, room, at.inside, here.invariant.1.0),
+                        (omega (numbers, at.next, at.inside, args.src.fits),
+                        (λ k small. held_read start here.owned _ (
+                          grind only
+                            (routine, small, at.next, at.inside, args.src.empty, args.src.fits)),
+                        encoded _ _ _ (grind only (routine, at.next, at.inside, requires, few))
+                          (grind only (routine, at.next, at.inside, own, few))
+                          λ k k<n.
+                            rw (at_prefix, first.0, second.0, at.now.0, Z.up-of_nat, Z.up-of_nat,
+                                Z.up-of_nat)
+                              (round now i at.inside before k
+                                (grind only (routine, at.next, at.inside, k<n))))));
+              }));
+        }))))
+
+  exit : G.Loop1_exit q w args o args.src
+  exit now u here test = finishes here.owned λ back can. (refl, (grind only (routine, can),
+      encoded _ _ _ (grind only (numbers, requires.0)) (grind only (routine, requires, lent, can))
+        λ k k<n.
+          let all =
+            written now _ _ here.invariant.1.1.1.1 k
+              (grind only (numbers, at_end args.src test here.invariant.0, k<n, args.src.fits)) in
+          grind only (routine, all)))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given. (omega (wrap, given, args.dst.fits, args.dst.small), tt)),
+    λ requires.
+      ranges (unchanged start) (omega wrap, (grind only (routine, at_start),
+          (grind only (routine, at_start),
+          encoded w q args o start requires _ _ _ (grind only (numbers, at_start))
+            (λ k small. grind only (routine, requires, start.writes, at_start, small))
+            λ k k<n. absurd (grind only (numbers, at_start, k<n)))))
+        (body w q args o start requires) (exit w q args o start requires))

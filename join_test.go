@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/peterzeller/go-verify/internal/ir"
-	"github.com/peterzeller/go-verify/internal/lean"
 )
 
 const joinBody = `func Clamp(x, lo, hi int) int { r := x; if r < lo { r = lo }; if r > hi { r = hi }; return r }
@@ -24,7 +23,7 @@ func Below(xs []int, m int) int { borrows read(xs) ensures 0 <= result && result
 func TestSequences(t *testing.T) {
 	src := load(pointerFixture(t, joinBody, joinSpec), "")
 	// Every Go statement becomes one command, so what follows a branch appears
-	// once. Lean works out which variables the branch changed.
+	// once. The conditions say which variables the branch changed.
 	clamp := src.translate("Clamp").program.Body.(ir.Block).List
 	if len(clamp) != 4 {
 		t.Fatalf("translated to %+v", clamp)
@@ -41,7 +40,7 @@ func TestSequences(t *testing.T) {
 			fmt.Fprintf(&body, "if x > %d { r = %d }; ", i, i)
 		}
 		src := pointerFixture(t, "func F(x int) int { r := 0; "+body.String()+"return r }", "func F(x int) int { ensures result >= 0 }")
-		return len(lean.MemModule(load(src, "").translate("F").program))
+		return len(load(src, "").translate("F").module())
 	}
 	if small, large := size(5), size(10); large > 3*small {
 		t.Fatalf("five branches take %d bytes and ten %d", small, large)
@@ -49,11 +48,40 @@ func TestSequences(t *testing.T) {
 	// Moving a buffer on one path needs no analysis in Go.
 	moved := `func F(b bool, n int) []int { xs := make([]int, 1); ys := make([]int, 2); if b { ys = xs }; xs[0] = n; return ys }`
 	load(pointerFixture(t, moved, "func F(b bool, n int) []int {}"), "").translate("F")
-	if testing.Short() {
-		return
-	}
-	c := fixtureChecker(t, src)
+	needsAntt(t)
 	for _, name := range []string{"Clamp", "Set", "Sign", "Swapped", "Below"} {
-		t.Run(name, func(t *testing.T) { c.proveSteps(src.translate(name)) })
+		t.Run(name, func(t *testing.T) { proveSaved(t, src, name) })
+	}
+}
+
+// The paths of a branch meet in what follows it. Every path must be safe and
+// reach the postcondition.
+func TestBranchJoins(t *testing.T) {
+	needsAntt(t)
+	for _, tc := range []struct{ name, body, spec, before, after string }{
+		{"shared store", `func F(a, b, c bool, p *int) int {
+			x := 0
+			if a { x = x + 1 }
+			if b {} else { x = x + 2 }
+			if c { x = x + 3 } else { x = x + 4 }
+			*p = x
+			return x
+		}`, "func F(a, b, c bool, p *int) int { requires p != nil borrows write(p) ensures result == *p }", "return x", "return 0"},
+		{"value", "func F(b bool) int { x := 0; if b { x = 1 } else { x = 2 }; return x }",
+			"func F(b bool) int { ensures b implies result == 1 ensures !b implies result == 2 }", "result == 2", "result == 1"},
+		{"guarded read", "func F(p *int) int { x := 0; if p != nil { x = *p }; return x }",
+			"func F(p *int) int { borrows read(p) }", "p != nil", "p == nil"},
+		{"condition", "func F(p *int) int { x := 0; if *p == 1 { x = 1 }; return x }",
+			"func F(p *int) int { requires p != nil borrows read(p) }", "requires p != nil ", ""},
+		{"different locals", "func F(b bool) int { x := 0; y := 0; if b { x = 1 } else { y = 1 }; return x+y }",
+			"func F(b bool) int { ensures result == 1 }", "result == 1", "result == 0"},
+		{"store", "func F(b bool, p *int) { if b { *p = 1 } }",
+			"func F(b bool, p *int) { requires p != nil borrows write(p) }", "write(p)", "read(p)"},
+		{"return", "func F(b bool) int { if b { return 1 }; return 0 }",
+			"func F(b bool) int { ensures !b implies result == 0 }", "!b implies ", ""},
+		{"permission transfer", "func Take(p *int) {}\nfunc F(b bool, p *int) { if b { Take(p) }; *p = 1 }",
+			"func Take(p *int) { borrows write(p) }\nfunc F(b bool, p *int) { requires p != nil && write(p) }", "borrows write(p)", "requires write(p)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) { proveClaim(t, tc.body, tc.spec, tc.before, tc.after) })
 	}
 }

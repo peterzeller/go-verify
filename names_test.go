@@ -36,32 +36,18 @@ func Collision(valid, program, share, whole, o, args int) int {
 	return root
 }
 
-func TestGeneratedGoNames(t *testing.T) {
-	s := load(namesFixture(t), "")
-	module := s.translate("Names").module()
-	containsAll(t, module, "«world.arg»", "«initialWorld.arg»", "«finalWorld.arg»", "«match»", "«α»",
-		"fun world ")
-	containsAll(t, s.translate("First").module(), "pre := fun world («xs», ())", "argNames := [\"xs\"]")
-	loop := load(fixture(t, "indexed"), "").translate("Min").module()
-	containsAll(t, loop, "«i» : (BitVec 64)", "«$s».«m»", "(Cmd.set")
-}
-
 func TestNamedProofs(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
+	needsAntt(t)
 	root := namesFixture(t)
-	projectOutput(t, verified, "prove", "--func", "Names", root)
-	projectOutput(t, verified, "check", "--no-cache", "--func", "Names", root)
-	projectOutput(t, verified, "prove", "--func", "Collision", root)
+	for _, name := range []string{"Names", "Collision"} {
+		t.Run(name, func(t *testing.T) { proveSaved(t, load(root, ""), name) })
+	}
 }
 
 // A parameter can have the name of a definition that the generated module
 // uses. It must neither hide that definition nor be hidden by it.
 func TestCapturedNames(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
+	needsAntt(t)
 	root := t.TempDir()
 	write(filepath.Join(root, "go.mod"), "module example.org/names\n\ngo 1.24.4\n")
 	write(filepath.Join(root, "example.go"), `package example
@@ -69,11 +55,11 @@ type P struct { X, Y int }
 func Fill(s P, xs []int) {
 	for i := 0; i < len(xs); i++ { xs[i] = s.X }
 }
-func More(word, Slice, BitVec []int, subslice int, none, every bool) (int, bool) {
+func More(word, Slice, Bits []int, subslice int, none, every bool) (int, bool) {
 	n := 0
 	for i := 0; i < len(word[1:]); i++ { n = i }
 	Slice[0] = subslice
-	return n + len(BitVec), every
+	return n + len(Bits), every
 }
 `)
 	write(filepath.Join(root, "example.goverify"), `package example
@@ -86,7 +72,7 @@ func Fill(s P, xs []int) {
         decreases integer(len(xs)) - i
     }
 }
-func More(word, Slice, BitVec []int, subslice int, none, every bool) (n int, ok bool) {
+func More(word, Slice, Bits []int, subslice int, none, every bool) (n int, ok bool) {
     requires len(word) > 0 && len(Slice) > 0
     borrows read(word) && write(Slice)
     ensures Slice[0] == subslice
@@ -97,15 +83,14 @@ func More(word, Slice, BitVec []int, subslice int, none, every bool) (n int, ok 
     }
 }
 `)
-	projectOutput(t, verified, "prove", "--func", "Fill", root)
-	projectOutput(t, verified, "prove", "--func", "More", root)
+	for _, name := range []string{"Fill", "More"} {
+		t.Run(name, func(t *testing.T) { proveSaved(t, load(root, ""), name) })
+	}
 }
 
 // Values of small unsigned types, and structs that are equal by their fields.
 func TestUnsignedAndFieldwise(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
+	needsAntt(t)
 	root := t.TempDir()
 	write(filepath.Join(root, "go.mod"), "module example.org/small\n\ngo 1.24.4\n")
 	write(filepath.Join(root, "example.go"), `package example
@@ -135,6 +120,7 @@ func Use(q P) P {
     ensures result == q
 }
 `)
-	projectOutput(t, verified, "prove", "--func", "Count", root)
-	projectOutput(t, verified, "prove", "--func", "Use", root)
+	for _, name := range []string{"Count", "Use"} {
+		t.Run(name, func(t *testing.T) { proveSaved(t, load(root, ""), name) })
+	}
 }

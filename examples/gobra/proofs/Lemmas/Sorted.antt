@@ -1,0 +1,285 @@
+-- Sorted sequences, and what happens to one when it grows or shrinks.
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from goverify.GV.Collect use collections, has_joined
+from goverify.GV.Contents use SameSet, Test, by, has
+from goverify.GV.Facts use to_int_same
+from goverify.GV.World use Bits, count, eq_bits, joined, lit, nth, to_int
+use native.Int as Z
+from std.Bool use Bool, false, true, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Ints : Type 0
+Ints = List (Bits 64)
+
+abbrev pub Less : Bits 64 → Bits 64 → Type 0
+Less x y = Z.◌≤◌ (Z.◌+◌ (to_int x) Z.𝟙) (to_int y)
+
+abbrev pub In : Bits 64 → Ints → Type 0
+In x xs = has (by eq_bits) x xs ≡ true
+
+in_head : (x : Bits 64) (xs : Ints) → In x (x ∷ xs)
+unfolding has by
+in_head x xs = rw (eq_bits.refl x) refl
+
+in_tail : (x y : Bits 64) (xs : Ints) → In x xs → In x (y ∷ xs)
+unfolding has by
+in_tail x y xs h = go (eq_bits.same x y)
+  where
+    go : (b : Bool) → b || has (by eq_bits) x xs ≡ true
+    go true = refl
+    go false = h
+
+pub in_cases :
+    (x y : Bits 64) (xs : Ints) (P : Bits 64 → Type 0) → P y → (In x xs → P x) → In x (y ∷ xs) → P x
+unfolding has by
+in_cases x y xs P here later h = go (eq_bits.same x y) refl
+  where
+    go : (b : Bool) → eq_bits.same x y ≡ b → P x
+    go true e = subst P (sym (eq_bits.sound x y e)) here
+    go false e = later (rw e at h)
+
+pub in_nth : (xs : Ints) (i : ℕ) → i < count xs → In (nth (lit 0) xs i) xs
+in_nth [] i h = absurd (omega h)
+in_nth (x ∷ xs) zero h = in_head x xs
+in_nth (x ∷ xs) (suc i) h = in_tail _ x xs (in_nth xs i (omega h))
+
+-- Each value is smaller than the ones to its right.
+abbrev pub Rising : Ints → Type 0
+Rising [] = Unit
+Rising (x ∷ xs) = ((y : Bits 64) → In y xs → Less x y) × Rising xs
+
+-- The same as a contract says it
+abbrev pub Sorted : Ints → Type 0
+Sorted xs = (i : ℕ) → i < count xs → (j : ℕ) → j < i → Less (nth (lit 0) xs j) (nth (lit 0) xs i)
+
+pub sorted : (xs : Ints) → Rising xs → Sorted xs
+sorted [] r i h j k = absurd (omega h)
+sorted (x ∷ xs) (a, r) zero h j k = absurd (omega k)
+sorted (x ∷ xs) (a, r) (suc i) h zero k = a _ (in_nth xs i (omega h))
+sorted (x ∷ xs) (a, r) (suc i) h (suc j) k = sorted xs r i (omega h) j (omega k)
+
+pub in_nothing : (y : Bits 64) → In y [] → ⊥
+unfolding has
+in_nothing y e = cc e
+
+find : (P : Bits 64 → Type 0) (xs : Ints)
+    → ((i : ℕ) → i < count xs → P (nth (lit 0) xs i))
+    → (y : Bits 64) → In y xs
+    → P y
+find P [] all y h = absurd (in_nothing y h)
+find P (x ∷ xs) all y h =
+    in_cases y x xs P (all 0 omega) (find P xs (λ i k. all (suc i) (omega k)) y) h
+
+pub rising : (xs : Ints) → Sorted xs → Rising xs
+rising [] s = tt
+rising (x ∷ xs) s = (find (Less x) xs λ i h. s (suc i) (omega h) 0 omega,
+    rising xs λ i h j k. s (suc i) (omega h) (suc j) (omega k))
+
+-- Two sorted parts, where all that is on the left is smaller
+pub record Halves (xs ys : Ints) : Type 0 where
+  pub on_left : Rising xs
+  pub on_right : Rising ys
+  pub smaller : (x y : Bits 64) → In x xs → In y ys → Less x y
+
+pub in_joined : (x : Bits 64) (xs ys : Ints) → In x xs ⊎ In x ys → In x (joined xs ys)
+in_joined x xs ys (inl h) = grind only (collections, h)
+in_joined x xs ys (inr h) = grind only (collections, h)
+
+pub in_either : (x : Bits 64) (xs ys : Ints) → In x (joined xs ys) → In x xs ⊎ In x ys
+in_either x xs ys h = go (has (by eq_bits) x xs) refl
+  where
+    go : (b : Bool) → has (by eq_bits) x xs ≡ b → In x xs ⊎ In x ys
+    go true e = inl e
+    go false e = inr (rw (has_joined (by eq_bits) x xs ys, e) at h)
+
+pub less_trans : (x y z : Bits 64) → Less x y → Less y z → Less x z
+less_trans x y z h k = omega (Z.linear, h, k)
+
+pub halves : (xs ys : Ints) → Rising (joined xs ys) → Halves xs ys
+halves [] ys r = record { on_left = tt; on_right = r; smaller = λ x y h _. absurd (in_nothing x h) }
+halves (x ∷ xs) ys (a, r) =
+    let rest = halves xs ys r in
+    record {
+      on_left = (λ y h. a y (in_joined y xs ys (inl h)), rest.on_left);
+      on_right = rest.on_right;
+      smaller = λ z y h k.
+          in_cases z x xs (λ z. Less z y) (a y (in_joined y xs ys (inr k)))
+            (λ h. rest.smaller z y h k) h;
+    }
+
+pub join : (xs ys : Ints) → Halves xs ys → Rising (joined xs ys)
+join [] ys h = h.on_right
+join (x ∷ xs) ys h = (λ y k. either y (has_joined (by eq_bits) y xs ys) k,
+    join xs ys record {
+      on_left = h.on_left.1;
+      on_right = h.on_right;
+      smaller = λ a b k l. h.smaller a b (in_tail a x xs k) l;
+    })
+  where
+    either : (y : Bits 64)
+        → has (by eq_bits) y (joined xs ys) ≡ has (by eq_bits) y xs || has (by eq_bits) y ys
+        → In y (joined xs ys)
+        → Less x y
+    either y e k = go (has (by eq_bits) y xs) refl
+      where
+        go : (b : Bool) → has (by eq_bits) y xs ≡ b → Less x y
+        go true l = h.on_left.0 y l
+        go false l = h.smaller x y (in_head x xs) (rw (e, l) at k)
+
+-- The values of a node lie between those on its left and on its right.
+pub record Around (xs : Ints) (x : Bits 64) (ys : Ints) : Type 0 where
+  pub on_left : Rising xs
+  pub on_right : Rising ys
+  pub below : (y : Bits 64) → In y xs → Less y x
+  pub above : (y : Bits 64) → In y ys → Less x y
+
+in_one : (x : Bits 64) → In x [ x ]
+in_one x = in_head x []
+
+in_last : (x : Bits 64) (xs : Ints) → In x (joined xs [ x ])
+in_last x xs = in_joined x xs [ x ] (inr (in_one x))
+
+pub around :
+    (xs : Ints) (x : Bits 64) (ys : Ints) → Sorted (joined (joined xs [ x ]) ys) → Around xs x ys
+around xs x ys s =
+    let h = halves (joined xs [ x ]) ys (rising _ s) in
+    let k = halves xs [ x ] h.on_left in
+    record {
+      on_left = k.on_left;
+      on_right = h.on_right;
+      below = λ y m. k.smaller y x m (in_one x);
+      above = λ y m. h.smaller x y (in_last x xs) m;
+    }
+
+pub ordered :
+    (xs : Ints) (x : Bits 64) (ys : Ints) → Around xs x ys → Sorted (joined (joined xs [ x ]) ys)
+ordered xs x ys a = sorted _ (
+    join (joined xs [ x ]) ys record {
+      on_left = join xs [ x ] record {
+        on_left = a.on_left;
+        on_right = (λ y h. absurd (in_nothing y h), tt);
+        smaller =
+            λ y z h k. in_cases z x [] (Less y) (a.below y h) (λ e. absurd (in_nothing z e)) k;
+      };
+      on_right = a.on_right;
+      smaller = λ y z h k. go y z k (in_either y xs [ x ] h);
+    })
+  where
+    go : (y z : Bits 64) → In z ys → In y xs ⊎ In y [ x ] → Less y z
+    go y z k (inl h) = less_trans y x z (a.below y h) (a.above z k)
+    go y z k (inr h) =
+        in_cases y x [] (λ y. Less y z) (a.above z k) (λ e. absurd (in_nothing y e)) h
+
+-- ── Insertion
+
+abbrev pub Same : Ints → Ints → Type 0
+Same = SameSet (by eq_bits)
+
+pub grown_left : (A A' : Ints) (x v : Bits 64) (B : Ints)
+    → Around A x B
+    → Less v x
+    → Rising A'
+    → Same A' (joined A [ v ])
+    → Around A' x B
+grown_left A A' x v B a small r same = record {
+  on_left = r;
+  on_right = a.on_right;
+  above = a.above;
+  below = λ y h. go y (in_either y A [ v ] (sym (same y) ∙ h));
+}
+  where
+    go : (y : Bits 64) → In y A ⊎ In y [ v ] → Less y x
+    go y (inl h) = a.below y h
+    go y (inr h) = in_cases y v [] (λ y. Less y x) small (λ e. absurd (in_nothing y e)) h
+
+pub grown_right : (A : Ints) (x v : Bits 64) (B B' : Ints)
+    → Around A x B
+    → Less x v
+    → Rising B'
+    → Same B' (joined B [ v ])
+    → Around A x B'
+grown_right A x v B B' a large r same = record {
+  on_left = a.on_left;
+  on_right = r;
+  below = a.below;
+  above = λ y h. go y (in_either y B [ v ] (sym (same y) ∙ h));
+}
+  where
+    go : (y : Bits 64) → In y B ⊎ In y [ v ] → Less x y
+    go y (inl h) = a.above y h
+    go y (inr h) = in_cases y v [] (Less x) large (λ e. absurd (in_nothing y e)) h
+
+swap : (a b c d : Bool) → ((a || d) || b) || c ≡ ((a || b) || c) || d
+swap true b c d = refl
+swap false true c true = refl
+swap false true c false = refl
+swap false false true true = refl
+swap false false true false = refl
+swap false false false true = refl
+swap false false false false = refl
+
+pub same_left : (A A' : Ints) (x v : Bits 64) (B : Ints)
+    → Same A' (joined A [ v ])
+    → Same (joined (joined A' [ x ]) B) (joined (joined (joined A [ x ]) B) [ v ])
+same_left A A' x v B same y = grind only (collections, same y, swap)
+
+or_swap : (a b c : Bool) → a || (b || c) ≡ (a || b) || c
+or_swap true b c = refl
+or_swap false b c = refl
+
+pub same_right : (A : Ints) (x v : Bits 64) (B B' : Ints)
+    → Same B' (joined B [ v ])
+    → Same (joined (joined A [ x ]) B') (joined (joined (joined A [ x ]) B) [ v ])
+same_right A x v B B' same y = grind only (collections, same y, or_swap)
+
+pub same_there : (A : Ints) (v : Bits 64) → In v A → Same A (joined A [ v ])
+same_there A v h y = go (has (by eq_bits) y A) refl (has (by eq_bits) y [ v ]) refl
+  where
+    go : (b : Bool)
+        → has (by eq_bits) y A ≡ b
+        → (c : Bool) → has (by eq_bits) y [ v ] ≡ c
+        → has (by eq_bits) y A ≡ has (by eq_bits) y (joined A [ v ])
+    go true e c f = grind only (has_joined, e)
+    go false e false f = grind only (has_joined, e, f)
+    go false e true f =
+        let k : In y A = in_cases y v [] (λ y. In y A) h (λ k. absurd (in_nothing y k)) f in
+        cc (e, k)
+
+-- The values `zs` of a tree become `ys` when `v` goes to the left of `x`.
+pub insert_left : (A A' : Ints) (x v : Bits 64) (B zs ys : Ints)
+    → zs ≡ joined (joined A [ x ]) B
+    → ys ≡ joined (joined A' [ x ]) B
+    → Around A x B
+    → Less v x
+    → Rising A'
+    → Same A' (joined A [ v ])
+    → Sorted ys × Same ys (joined zs [ v ])
+insert_left A A' x v B zs ys was is a small r same =
+    rw (was, is) (ordered A' x B (grown_left A A' x v B a small r same), same_left A A' x v B same)
+
+pub insert_right : (A : Ints) (x v : Bits 64) (B B' zs ys : Ints)
+    → zs ≡ joined (joined A [ x ]) B
+    → ys ≡ joined (joined A [ x ]) B'
+    → Around A x B
+    → Less x v
+    → Rising B'
+    → Same B' (joined B [ v ])
+    → Sorted ys × Same ys (joined zs [ v ])
+insert_right A x v B B' zs ys was is a large r same =
+    rw (was, is)
+      (ordered A x B' (grown_right A x v B B' a large r same), same_right A x v B B' same)
+
+pub alone : (x : Bits 64) → Rising [ x ]
+alone x = (λ y h. absurd (in_nothing y h), tt)
+
+pub in_middle : (xs : Ints) (x : Bits 64) (ys : Ints) → In x (joined (joined xs [ x ]) ys)
+in_middle xs x ys = in_joined x (joined xs [ x ]) ys (inl (in_last x xs))
+
+-- Of two numbers, one is smaller, or they are the same.
+pub equal : (x y : Bits 64)
+    → Z.ltb (to_int x) (to_int y) ≡ false
+    → Z.ltb (to_int y) (to_int x) ≡ false
+    → x ≡ y
+equal x y h k = to_int_same x y (omega (Z.linear, h, k, Z.ltb-eq-false_iff _ _))

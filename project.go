@@ -89,9 +89,6 @@ func (v *invocation) project(path string, recursive bool, override string) int {
 	if v.detailed() {
 		fmt.Printf("Project %s (%s, active non-test files, Go int = %d bits)\n", v.command, scope, ir.WordBits)
 	}
-	// Stage all proof inputs before invoking Lake so an unchanged multi-package
-	// project needs just one build. Report outcomes in package/source order.
-	var staged []*source
 	for _, p := range pkgs {
 		pkg := guard.Ptr(p)
 		path := pkg.PkgPath
@@ -106,27 +103,13 @@ func (v *invocation) project(path string, recursive bool, override string) int {
 			v.selectPackage(s)
 			s.validateSpecs()
 			v.typeInvariants += s.showInvariants(v.detailed() || v.command == "generate")
-			if v.lake != nil {
-				v.stagePackage()
-				staged = append(staged, s)
-			} else {
-				v.visitPackage(&totals)
-			}
+			v.visitPackage(&totals)
 		})
 		if d.status != 0 {
 			totals.packageErrors++
 			fmt.Println(statusName(d.status), path, d.text)
 			totals.errors.count(d.status)
 		}
-	}
-	for _, l := range v.projects {
-		if l != nil {
-			l.buildPending()
-		}
-	}
-	for _, s := range staged {
-		v.selectPackage(s)
-		v.visitPackage(&totals)
 	}
 	return v.summary(totals)
 }
@@ -141,7 +124,7 @@ func (sf *specFile) safetyKey(name string) string {
 	return name
 }
 
-// Use the same selection for staging and reporting. Project mode visits
+// Project mode visits
 // every written contract unless the caller asked for a specific name.
 func (v *invocation) eachDeclaration(visit func(*ast.FuncDecl, []string)) {
 	s := v.selected()
@@ -173,19 +156,6 @@ func (v *invocation) eachDeclaration(visit func(*ast.FuncDecl, []string)) {
 			visit(fn, keys)
 		}
 	}
-}
-
-func (v *invocation) stagePackage() {
-	s := v.selected()
-	var targets []target
-	v.eachDeclaration(func(fn *ast.FuncDecl, keys []string) {
-		if ordinary(fn) {
-			for _, key := range keys {
-				targets = append(targets, target{s, key})
-			}
-		}
-	})
-	v.stageTargets(targets)
 }
 
 func (v *invocation) visitPackage(totals *coverage) {
@@ -325,19 +295,9 @@ func (v *invocation) showSummary(t coverage) {
 	}
 	if proofResult && !v.verbose {
 		fmt.Print(" (trusted: Go/.goverify translation and model fidelity")
-		if v.checkedBy.antt {
-			fmt.Print(", antt with its native numbers")
-		}
-		for _, l := range v.projects {
-			if l != nil {
-				if v.checkedBy.lean || !v.checkedBy.antt {
-					fmt.Print(", private Lake cache")
-				}
-				if v.checkedBy.antt {
-					fmt.Print(", private antt cache")
-				}
-				break
-			}
+		fmt.Print(", antt with its native numbers")
+		if v.cached() {
+			fmt.Print(", private antt cache")
 		}
 		fmt.Print(")")
 	}

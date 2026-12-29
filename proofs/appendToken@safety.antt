@@ -1,0 +1,32 @@
+from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+from goverify.GV.Access use none
+from goverify.GV.Append use appending, own_appended
+from goverify.GV.Proof use unchanged
+from goverify.GV.Solve use words
+from goverify.GV.Sound use Conditions
+use goverify.Generated.appendToken_40safety as G
+use native.Decide as D
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires.
+      let room : args.tokens.capacity ≤ args.tokens.size → args.tokens.size < 16777216 =
+        grind only (words, requires) in
+      appending G.mem_lexeme 129 16777216 _ args.tokens args.next _ start.valid
+        record {
+          fits = λ full. omega (room full);
+          small = fits (D.dec_lt args.tokens.size args.tokens.capacity) room args.tokens.small;
+          owned = start.writes;
+        }
+        λ r now new. record {
+          owned = λ _ _. own_appended {k = none} start.part start.valid (unchanged start) new;
+          ensures = λ _ _. tt;
+        })
+  where
+    fits : {n c : ℕ}
+        → Dec (n < c)
+        → (c ≤ n → n < 16777216)
+        → c < 9223372036854775808
+        → suc n < 9223372036854775808
+    fits (yes less) room small = omega (less, small)
+    fits (no more) room small = omega (more, room)

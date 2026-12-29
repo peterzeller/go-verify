@@ -1,0 +1,25 @@
+-- What `reversed` says in plain words.
+from goverify.GV.Expr use eval
+from goverify.GV.Recursion use
+    Gives, first_then, gives, if_false, if_true, rest_of, smaller_gives, start_of
+from goverify.GV.World use Bits, joined
+use goverify.Generated.features_no_5fsemicolons_examples_list_Definitions_list as D
+use native.Int as Z
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+abbrev pub backwards : List (Bits 64) → List (Bits 64)
+backwards [] = []
+backwards (x ∷ xs) = joined (backwards xs) [ x ]
+
+pub reversed_is : (xs : List (Bits 64)) → Gives (D.def_reversed xs) (backwards xs)
+reversed_is [] = rw (D.equation_reversed []) (if_true ((Z.eqb-eq-true_iff _ _).1 refl) (gives _))
+reversed_is (x ∷ xs) =
+    rw (D.equation_reversed (x ∷ xs)) (
+      if_false ((Z.eqb-eq-false_iff _ _).1 λ e. absurd (omega (Z.of_nat_inj e))) (
+        first_then (rest_of x xs) (
+          first_then (smaller_gives omega (reversed_is xs)) (
+            first_then (start_of x xs) (gives _)))))
+
+pub value_is : (xs : List (Bits 64)) → eval (D.def_reversed xs) ≡ backwards xs
+value_is xs = (reversed_is xs).value

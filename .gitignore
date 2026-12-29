@@ -1,5 +1,2 @@
 /go-verify
 **/.goverify/
-*.olean
-*.ilean
-/.lake/

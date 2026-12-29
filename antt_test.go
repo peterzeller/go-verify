@@ -25,14 +25,9 @@ func needsAntt(t *testing.T) {
 func anttAlone(t *testing.T, dir, name string) diagnostic {
 	t.Helper()
 	c := &checker{src: load(dir, ""), visiting: map[string]bool{}, checked: map[string][]string{}}
-	c.src.backend = "antt"
 	defer c.closeAntt()
 	return diagnose(func() {
-		p := c.prepare(name)
-		if !p.antt {
-			t.Fatalf("%s has no antt proof", name)
-		}
-		c.verifyInput(p)
+		c.verifyInput(c.prepare(name))
 	})
 }
 
@@ -53,7 +48,7 @@ func TestAnttProofs(t *testing.T) {
 			}
 		}
 	}
-	if len(files) < 77 {
+	if len(files) < 163 {
 		t.Fatalf("lost antt proofs: %v", files)
 	}
 	for _, file := range files {
@@ -76,7 +71,7 @@ func moduleCopy(t *testing.T) string {
 		}
 		if d.IsDir() {
 			switch path {
-			case ".git", ".github", ".agents", ".lake", ".goverify", "docs", "examples", "specs", "testdata":
+			case ".git", ".github", ".agents", ".goverify", "docs", "examples", "specs", "testdata":
 				return filepath.SkipDir
 			}
 			return nil
@@ -92,7 +87,6 @@ func moduleCopy(t *testing.T) string {
 	return root
 }
 
-// A proof must not survive a change that makes its claim false.
 // anttFixture also has the lemmas that proofs of several packages use.
 func anttFixture(t *testing.T, name string) string {
 	t.Helper()
@@ -123,15 +117,13 @@ func unproven(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, pattern := range []string{"*.lean", "*.antt"} {
-		saved, err := filepath.Glob(filepath.Join(root, "proofs", pattern))
-		if err != nil {
+	saved, err := filepath.Glob(filepath.Join(root, "proofs", "*.antt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range saved {
+		if err := os.Remove(path); err != nil {
 			t.Fatal(err)
-		}
-		for _, path := range saved {
-			if err := os.Remove(path); err != nil {
-				t.Fatal(err)
-			}
 		}
 	}
 	return root
@@ -142,15 +134,18 @@ func unproven(t *testing.T) string {
 func TestAnttOutlines(t *testing.T) {
 	needsAntt(t)
 	root := unproven(t)
-	projectOutput(t, unsupported, "generate", "--backend", "antt", root+"/...")
+	// The examples have no function with one loop after another.
+	write(filepath.Join(root, "examples", "loops", "loops.go"), sequentialLoops)
+	write(filepath.Join(root, "examples", "loops", "loops.goverify"), sequentialContracts)
+	projectOutput(t, verified, "generate", root+"/...")
 	p := editorProject(root)
 	p.tool = anttTool(anttHome())
 	files, err := filepath.Glob(p.path("Proof", "*"))
-	if err != nil || len(files) < 142 {
+	if err != nil || len(files) < 178 {
 		t.Fatalf("only %d outlines: %v", len(files), err)
 	}
 	flow := filepath.Join(root, "examples", "flow")
-	expect(t, unproved, "?ensures", func() { run([]string{"check", "--backend", "antt", "--func", "Repeat", flow}) })
+	expect(t, unproved, "?ensures", func() { run([]string{"check", "--func", "Repeat", flow}) })
 	for _, file := range files {
 		t.Run(strings.TrimSuffix(filepath.Base(file), ".antt"), func(t *testing.T) {
 			t.Parallel()
@@ -167,7 +162,7 @@ func TestAnttOutlineSteps(t *testing.T) {
 	outline := func(pkg, name string) string {
 		t.Helper()
 		dir := filepath.Join(root, "examples", pkg)
-		projectOutput(t, verified, "generate", "--backend", "antt", "--func", name, dir)
+		projectOutput(t, verified, "generate", "--func", name, dir)
 		return contents(t, filepath.Join(dir, "proofs", name+".antt"))
 	}
 	containsAll(t, outline("flow", "Repeat"),
@@ -175,12 +170,12 @@ func TestAnttOutlineSteps(t *testing.T) {
 		"let at = index args.xs {i = u.loop1_index} test in\n",
 		"(reads at now (readable args.xs start.part here.owned)",
 		"goes_on at.inside here2.owned tt",
-		"finishes here2.owned λ back can. ?ensures",
+		"finishes here2.owned λ back can.\n",
 		"ranges (unchanged start) tt\n")
 	containsAll(t, outline("types", "RenameItems"),
 		"(places at, (reads_own at now (writable ",
-		"then = goes_on at.inside (after_store here.owned) ?invariant_next;")
-	containsAll(t, outline("pointers", "Count"), "continues ", "?decreases", "loops ?owned ?bounded_start ?invariant_start")
+		"then = goes_on at.inside (after_store here.owned) (λ i2 i2<n. (?defined2, ?invariant_next));")
+	containsAll(t, outline("pointers", "Count"), "continues ", "?decreases", "loops (record { apart = ?apart; full = ?full; part = ?part }) ?bounded_start (?invariant_start, ")
 	// Too long to be one readable proof
 	containsAll(t, outline("gobra/issues/000006", "foo"), "?rest")
 }
@@ -267,10 +262,111 @@ func TestAnttRejects(t *testing.T) {
 		{"", "parser.want@functional", "parser.go", "if !p.eat(s) {\n\t\tfail", "if p.eat(s) {\n\t\tfail"},
 		{"", "parser.want@safety", "parser.go", "if !p.eat(s) {\n\t\tfail", "if p.eat(s) {\n\t\tfail"},
 		{"", "appendToken@functional", "parser.goverify", "ensures result[len(tokens)] == next", "ensures result[0] == next"},
+		{"asserts", "Clamp", "asserts.go", "x = lo", "x = hi"},
+		{"asserts", "Counter.Add", "asserts.go", "c.N += n", "c.N -= n"},
+		{"asserts", "OrNew", "asserts.go", "if c == nil", "if c != nil"},
+		{"asserts", "Reset", "asserts.go", "xs[0] = 7", "xs[0] = 8"},
+		{"asserts", "Second", "asserts.go", "return p.next.value", "return p.value"},
+		{"asserts", "Twice", "asserts.go", "c.Add(3)", "c.Add(4)"},
+		{"everyday", "Either", "calls.go", "positive(a) || positive(b)", "positive(a) && positive(b)"},
+		{"everyday", "Empty", "literals.go", "[]string{}", "[]string{\"\"}"},
+		{"everyday", "Escalate", "constants.go", "const step = 1", "const step = 2"},
+		{"everyday", "Fits", "constants.go", "n <= math.MaxInt32", "n <= math.MaxInt16"},
+		{"everyday", "Fresh", "maps.go", "return make(map[string]int)", "return map[string]int{\"\": 1}"},
+		{"everyday", "One", "maps.go", "m[key] = n\n\treturn m", "m[key] = n + 1\n\treturn m"},
+		{"everyday", "Pairs", "literals.go", "Value: n", "Value: n + 1"},
+		{"everyday", "Slots", "constants.go", "return 2 * n", "return 3 * n"},
+		{"everyday", "Swap", "maps.go", "x: y, y: x", "x: x, y: x"},
+		{"everyday", "Third", "literals.go", "[]int{a, b, c}", "[]int{a, c, b}"},
+		{"everyday", "Timeout", "constants.go", "Retries * time.Minute", "Retries * time.Second"},
+		{"everyday", "digit", "calls.go", "b <= '9'", "b < '9'"},
+		{"everyday", "positive", "calls.go", "return n > 0", "return n >= 0"},
+		{"everyday", "same", "calls.go", "return a == b", "return a != b"},
+		{"external", "FirstPart", "prefix.go", "parts[0]", "parts[1]"},
+		{"external", "PrefixLength", "prefix.go", "return len(prefix)", "return len(text)"},
+		{"flow", "Swap", "flow.go", "= p.Y, p.X", "= p.X, p.Y"},
+		{"helper", "smaller", "example.go", "if a < b {\n\t\treturn a", "if a > b {\n\t\treturn a"},
+		{"methods", "Bookmark.Current", "example.go", "if b.Start == nil", "if b.Start != nil"},
+		{"methods", "Cursor.Current", "example.go", "return c.Tokens[c.Pos.At]", "return c.Tokens[0]"},
+		{"methods", "Table.Current", "example.go", "return t.Values[t.Key]", "return t.Values[\"\"]"},
+		{"pointers", "Both", "example.go", "n: 5, limit: 9", "n: 4, limit: 9"},
+		{"pointers", "Boxed", "example.go", "*p + 1", "*p + 2"},
+		{"pointers", "Counter.OrNew", "example.go", "\t}\n\treturn c\n}", "\t}\n\treturn NewCounter(limit)\n}"},
+		{"pointers", "Counter.Step", "example.go", "if c.n >= c.limit", "if c.n > c.limit"},
+		{"pointers", "NewCounter", "example.go", "return &Counter{limit: limit}", "return &Counter{n: limit}"},
+		{"types", "Bump", "arrays.go", "p[i] += 1", "p[i] += 2"},
+		{"types", "Changed", "arrays.go", "b[1] = 12", "b[1] = 0"},
+		{"types", "Clear", "references.go", "*p = nil", "*p = (*p)[:0]"},
+		{"types", "Days", "arrays.go", "31, 28, 31, 30", "31, 29, 31, 30"},
+		{"types", "FirstItem", "references.go", "m.Items[0].Name", "\"\""},
+		{"types", "FirstKid", "references.go", "return t.Kids[0]", "return t"},
+		{"types", "InnerSize", "references.go", "s.Inner[name].Size", "s.Size"},
+		{"types", "Push", "references.go", "Tail: l}", "Tail: nil}"},
+		{"types", "Row", "references.go", "return rows[i]", "return rows[0]"},
+		{"types", "SameArray", "arrays.go", "return a == b", "return a != b"},
+		{"types", "SetInner", "references.go", "s.Inner[name] = inner", "s.Inner[name] = s"},
+		{"types", "Square.Area", "interfaces.go", "s.Side * s.Side", "s.Side + s.Side"},
+		{"types", "Sum", "arrays.go", "n += int(x)", "n += 2 * int(x)"},
+		{"types", "Third", "arrays.go", "return a[2]", "return a[1]"},
+		{"values", "Count", "example.go", "m[key]++", "m[key] += 2"},
+		{"values", "Enabled", "primitives.go", "active && !disabled", "active && disabled"},
+		{"values", "FirstByte", "primitives.go", "return s[0]", "return s[1]"},
+		{"values", "IsASCII", "primitives.go", "r < 128", "r < 127"},
+		{"values", "Less32", "primitives.go", "bool { return x < y }", "bool { return x <= y }"},
+		{"values", "Move", "example.go", "p.X = p.X + delta", "p.X = p.X - delta"},
+		{"values", "MoveCopy", "example.go", "p.X = x\n", "p.X = 0\n"},
+		{"values", "MoveTwice", "example.go", "Move(p, delta)\n\tMove(p, delta)", "Move(p, delta)"},
+		{"values", "NewPoint", "example.go", "Point{X: x}", "Point{X: 0}"},
+		{"values", "Next8", "primitives.go", "func Next8(x int8) int8      { return x + 1 }", "func Next8(x int8) int8 { return x - 1 }"},
+		{"values", "NextU8", "primitives.go", "func NextU8(x uint8) uint8     { return x + 1 }", "func NextU8(x uint8) uint8 { return x - 1 }"},
+		{"values", "Offset", "primitives.go", "p + uintptr(n)", "p - uintptr(n)"},
+		{"values", "Put", "example.go", "m[key] = value", "m[\"\"] = value"},
+		{"values", "Smaller32", "primitives.go", "uint32 {\n\tif x < y", "uint32 {\n\tif x > y"},
+		{"values", "Twice64", "primitives.go", "return x * 2", "return x * 3"},
+		{"", "specKey", "named.go", "return function + \"@\" + spec", "return spec + \"@\" + function"},
+		{"aliases", "AppendInPlace", "aliases.go", "return append(xs, v)", "return append(xs, v+1)"},
+		{"aliases", "Overlap", "aliases.go", "tail := xs[2:]\n\treturn middle", "tail := xs[1:]\n\treturn middle"},
+		{"aliases", "WriteThrough", "aliases.go", "middle[1] = v", "middle[0] = v"},
+		{"contents", "Count", "contents.go", "counts[word]++", "counts[word] += 2"},
+		{"contents", "Put", "contents.go", "xs[i] = v\n", "xs[i] = i\n"},
+		{"contents", "Remember", "contents.go", "counts[word] = 0", "counts[\"\"] = 0"},
+		{"everyday", "Count", "maps.go", "return counts\n", "return nil\n"},
+		{"everyday", "NameOf", "constants.go", "return Name(s)", "return Anonymous"},
+		{"everyday", "Tail", "literals.go", "return xs[1:]", "return xs[:4]"},
+		{"everyday", "Window", "literals.go", "return window[1]", "return window[0]"},
+		{"types", "AsShape", "interfaces.go", "var s Shape = sq", "var s Shape = Square{}"},
+		{"types", "Boxed", "interfaces.go", "func Boxed(p *Point) any { return p }", "func Boxed(p *Point) any { return nil }"},
+		{"types", "Check", "interfaces.go", "return err != nil", "return err == nil"},
+		{"types", "Collect", "interfaces.go", "return append(list, x)", "return append(list, x+1)"},
+		{"types", "Configure", "references.go", "if s.Handle == nil", "if s.Handle != nil"},
+		{"types", "Fail", "interfaces.go", "e.Err = code", "e.Err = nil"},
+		{"types", "Must", "interfaces.go", "return v.(string)", "return v.(string) + \"!\""},
+		{"types", "Owner", "references.go", "return m[p]", "return m[p] + 1"},
+		{"types", "Report", "interfaces.go", "if n == 0 {\n\t\terr", "if n != 0 {\n\t\terr"},
+		{"types", "Same", "interfaces.go", "AsShape(sq).(Square).Side", "AsShape(Square{}).(Square).Side"},
+		{"types", "Scratch", "arrays.go", "buf[3] + buf[0]", "buf[2] + buf[0]"},
+		{"types", "Side", "interfaces.go", "if !ok {\n\t\treturn 0", "if !ok {\n\t\treturn 1"},
+		{"types", "Store", "interfaces.go", "e.Value = x", "e.Value = nil"},
+		{"types", "Unpack", "interfaces.go", "return -1", "return 5"},
+		{"values", "Imaginary", "primitives.go", "return imag(z)", "return real(z)"},
+		{"values", "Invert16", "primitives.go", "return ^x", "return x"},
+		{"values", "Join", "primitives.go", "return a + b }", "return b + a }"},
+		{"values", "MakeComplex", "primitives.go", "return complex(x, y)", "return complex(y, x)"},
+		{"values", "Mask", "primitives.go", "return x & 255", "return x | 255"},
+		{"values", "Mix64", "primitives.go", "return x ^ y", "return x &^ y"},
+		{"values", "Negate16", "primitives.go", "{ return -x }", "{ return x }"},
+		{"values", "Quotient", "primitives.go", "return x / y", "return x % y"},
+		{"values", "Scale32", "primitives.go", "return x * y", "return x + y"},
+		{"values", "Sum64", "primitives.go", "y float64) float64          { return x + y }", "y float64) float64 { return x - y }"},
+		{"values", "Tail", "example.go", "return xs[1:]", "return xs[:1]"},
+		{"", "appendToken@safety", "parser.goverify", "    requires len(tokens) < 16777216 || len(tokens) < cap(tokens)\n}", "}"},
+		{"", "parser.cur@functional", "parser.go", "return p.toks[p.at]", "return p.toks[0]"},
+		{"", "parser.cur@safety", "parser.go", "return p.toks[p.at]", "return p.toks[p.at+1]"},
 	} {
 		t.Run(tc.pkg+"/"+tc.name, func(t *testing.T) {
 			dir := root
 			if tc.pkg != "" {
+				t.Parallel()
 				dir = anttFixture(t, tc.pkg)
 			}
 			path := filepath.Join(dir, tc.file)
@@ -332,27 +428,6 @@ func TestAnttEdges(t *testing.T) {
 	}
 }
 
-// Lean accepts and rejects the same contracts of testdata/antt as antt.
-func TestEdgesInLean(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	dir := edgesFixture(t)
-	c := fixtureChecker(t, load(dir, ""))
-	for _, name := range []string{"Replaced", "Copied"} {
-		t.Run(name, func(t *testing.T) { c.proveSteps(load(dir, "").translate(name)) })
-	}
-	for _, tc := range falseEdges {
-		t.Run(tc.name, func(t *testing.T) {
-			path := filepath.Join(dir, tc.file)
-			before := contents(t, path)
-			edit(t, path, tc.from, tc.to)
-			expect(t, unproved, openCondition, func() { c.proveSteps(load(dir, "").translate(tc.fn)) })
-			write(path, before)
-		})
-	}
-}
-
 // A saved proof survives an edit that adds a local and reads the slice another
 // way. It names the variables of the invariant, as the contract does, so a
 // renamed accumulator needs the new name in both.
@@ -392,25 +467,100 @@ func TestAnttProofSurvivesGoEdits(t *testing.T) {
 	}
 }
 
+// anttFile checks a file of testdata/antt, with text added at its end.
+func anttFile(t *testing.T, name, more string) (bool, string) {
+	t.Helper()
+	c := &checker{}
+	defer c.closeAntt()
+	p := c.openAntt(t.TempDir())
+	path := p.path("Proof", name)
+	write(path, contents(t, filepath.Join("testdata", "antt", name+".antt"))+more)
+	p.list()
+	return p.run(path)
+}
+
 func TestAnttPermissions(t *testing.T) {
+	needsAntt(t)
+	if ok, log := anttFile(t, "Permissions", ""); !ok {
+		t.Fatal(log)
+	}
+	// A rejected query cannot be used to manufacture a proof of Apart.
+	if ok, log := anttFile(t, "Permissions", `
+bad : A.Apart (P.access reader) (P.access writer)
+bad = P.sound (P.apart reader writer) refl
+`); ok || !strings.Contains(log, "bad") {
+		t.Fatalf("overlapping read and write: %s", log)
+	}
+}
+
+const sequentialLoops = `package loops
+
+func Twice(n int) int {
+	x := 0
+	for i := 0; i < n; i++ {
+		x = i
+	}
+	for i := 0; i < n; i++ {
+		for j := 0; j < 3; j++ {
+			x = one(j)
+		}
+	}
+	return x
+}
+
+func Ranges(xs, ys []int) int {
+	x := 0
+	for i := range xs {
+		x = xs[i]
+	}
+	if x > 0 {
+		for _, y := range ys {
+			x = y
+		}
+	}
+	return x
+}
+
+func one(x int) int { return 1 }
+`
+
+const sequentialContracts = `package loops
+
+func Twice(n int) int {
+	requires 0 <= n
+	loop 1 { invariant 0 <= i && i <= n; decreases n - i }
+	loop 2 { invariant 0 <= i && i <= n; decreases n - i }
+	loop 3 { invariant 0 <= j && j <= 3; decreases 3 - j }
+}
+
+func Ranges(xs, ys []int) int {
+	borrows read(xs) && read(ys)
+	loop 1 { invariant true }
+	loop 2 { invariant true }
+}
+
+func one(x int) int { ensures result == 1 }
+`
+
+// Total correctness is a statement about runs, whatever the generated
+// conditions say. These are small programs with a proof or a refutation of it.
+func TestAnttModel(t *testing.T) {
+	needsAntt(t)
+	if ok, log := anttFile(t, "Model", ""); !ok {
+		t.Fatal(log)
+	}
+}
+
+// The proof that the conditions imply total correctness uses no axiom.
+func TestAnttSoundness(t *testing.T) {
 	needsAntt(t)
 	c := &checker{}
 	defer c.closeAntt()
 	p := c.openAntt(t.TempDir())
-	path := p.path("Proof", "Permissions")
-	good := contents(t, "testdata/antt/Permissions.antt")
-	write(path, good)
 	p.list()
-	if ok, log := p.run(path); !ok {
+	ok, log := p.run(p.path("GV", "Sound"))
+	if !ok || strings.Contains(log, "axiom") {
 		t.Fatal(log)
-	}
-	// A rejected query cannot be used to manufacture a proof of Apart.
-	write(path, good+`
-bad : A.Apart (P.access reader) (P.access writer)
-bad = P.sound (P.apart reader writer) refl
-`)
-	if ok, log := p.run(path); ok || !strings.Contains(log, "bad") {
-		t.Fatalf("overlapping read and write: %s", log)
 	}
 }
 
@@ -423,6 +573,7 @@ func TestAnttPolicy(t *testing.T) {
 	for _, tc := range []struct{ name, text, msg string }{
 		{"axiom", head + "\naxiom cheat : Conditions G.program\n\npub conditions : Conditions G.program\nconditions = cheat\n", "cheat"},
 		{"hole", head + "\npub conditions : Conditions G.program\nconditions = ?later\n", "?later"},
+		{"indirect hole", head + "\nhidden : Conditions G.program\nhidden = ?later\n\npub conditions : Conditions G.program\nconditions = hidden\n", "?later"},
 		{"weaker", head + "\npub conditions : Type 1\nconditions = Type 0\n", "audited"},
 		{"missing", head, "conditions"},
 	} {
@@ -442,90 +593,33 @@ both = (λ P h. lem P h, direct)
 pub conditions : Conditions G.program
 conditions = both.1
 `)
-	log := projectOutput(t, verified, "check", "--backend", "antt", "--func", "First", dir)
+	log := projectOutput(t, verified, "check", "--func", "First", dir)
 	containsAll(t, log, "verified=1", "First.antt uses excluded middle", "antt with its native numbers")
 }
 
-// Each function is checked by its own proof assistant. A caller counts only
-// with every function that it calls.
-func TestAnttWithLean(t *testing.T) {
-	needsAntt(t)
-	dir := fixture(t, "helper")
-	projectOutput(t, verified, "generate", dir)
-	log := projectOutput(t, verified, "check", "--verbose", "--func", "Min", dir)
-	containsAll(t, log, trust, anttTrust)
-	edit(t, filepath.Join(dir, "example.goverify"), "assumes smaller", "")
-	projectOutput(t, verified, "generate", dir)
-	edit(t, filepath.Join(dir, "proofs", "smaller.lean"), "go_mem", "sorry --")
-	expect(t, unproved, "dependency smaller", func() { run([]string{"check", "--func", "Min", dir}) })
-}
-
-// Check Lean callers against their antt dependencies, including the chain
-// Reset → Collect → Push. The saved proofs of both callers use antt, so the
-// test gives them Lean proofs. A broken dependency must invalidate
-// its caller even if the caller's own proof is still cached.
-func TestAnttBelowLean(t *testing.T) {
+// A caller counts only with every function that it calls, including the chain
+// Reset → Collect → Push. A broken dependency invalidates its caller even if
+// the caller's own proof is still cached.
+func TestDependencies(t *testing.T) {
 	needsAntt(t)
 	dir := fixture(t, "ownership")
-	src := load(dir, "")
-	for _, caller := range []string{"ReadThenWrite", "Reset"} {
-		leanStepsForAntt(src, caller)
-		withoutAntt(t, dir, caller)
-	}
 	projectOutput(t, verified, "generate", dir)
 	log := projectOutput(t, verified, "check", "--verbose", dir)
-	containsAll(t, log, "verified=8", trust, anttTrust)
+	containsAll(t, log, "verified=8", trust)
 	edit(t, filepath.Join(dir, "proofs", "Collect.antt"), "conditions w", "conditions v")
 	expect(t, unproved, "dependency Collect", func() { run([]string{"check", "--func", "Reset", dir}) })
 	edit(t, filepath.Join(dir, "proofs", "SetFirst.antt"), "conditions w", "conditions v")
 	expect(t, unproved, "dependency SetFirst", func() { run([]string{"check", "--func", "ReadThenWrite", dir}) })
 }
 
-// The proof file decides. The option counts for a function without one.
-func TestAnttBackendChoice(t *testing.T) {
+// Without antt, generation works and a check fails. It never counts a proof.
+func TestWithoutAntt(t *testing.T) {
 	t.Setenv("ANTT_HOME", "")
 	dir := fixture(t, "first")
-	lean, antt := filepath.Join(dir, "proofs", "First.lean"), filepath.Join(dir, "proofs", "First.antt")
-	uses := func(want string, args ...string) {
-		t.Helper()
-		log := projectOutput(t, verified, append(append([]string{"generate", "--verbose"}, args...), "--func", "First", dir)...)
-		containsAll(t, log, "proof "+want+" ")
+	projectOutput(t, verified, "generate", "--func", "First", dir)
+	module := editorProject(moduleRoot(dir)).path("Generated", "examples_first_First")
+	containsAll(t, contents(t, module), "W.get (W.mem_bits {n = 64}) now")
+	for _, command := range []string{"check", "prove"} {
+		expect(t, failure, "set ANTT_HOME", func() { run([]string{command, "--func", "First", dir}) })
 	}
-	exists := func(path string, want bool) {
-		t.Helper()
-		if _, err := os.Stat(path); (err == nil) != want {
-			t.Fatalf("%s: %v, expected to exist: %v", path, err, want)
-		}
-	}
-	uses(lean)
-	uses(antt, "--backend", "antt")
-	// One proof decides, against the option.
-	if err := os.Remove(lean); err != nil {
-		t.Fatal(err)
-	}
-	uses(antt, "--backend", "lean")
-	exists(lean, false)
-	if err := os.Remove(antt); err != nil {
-		t.Fatal(err)
-	}
-	uses(antt, "--backend", "antt")
-	exists(lean, false)
-	const unfinished = "-- unfinished work\n"
-	write(antt, unfinished)
-	uses(antt)
-	if contents(t, antt) != unfinished {
-		t.Fatal("generation changed a proof")
-	}
-	key := editorProject(moduleRoot(dir)).path("Generated", "examples_first_First")
-	containsAll(t, contents(t, key), "W.get (W.mem_bits {n = 64}) now")
-	// Without antt, the function counts as unproved.
-	expect(t, unproved, "set ANTT_HOME", func() { run([]string{"check", "--func", "First", dir}) })
-	expect(t, invalid, "unknown --backend", func() { run([]string{"check", "--backend", "coq", dir}) })
-	// What the backend can't express is refused, never dropped.
-	edit(t, filepath.Join(dir, "example.go"), "return xs[0]", "return xs[0] / 2")
-	expect(t, unsupported, "not yet supported by the antt backend", func() { run([]string{"generate", "--func", "First", dir}) })
-	if err := os.Remove(antt); err != nil {
-		t.Fatal(err)
-	}
-	uses(lean)
 }

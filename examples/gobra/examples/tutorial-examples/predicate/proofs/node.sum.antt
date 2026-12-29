@@ -1,0 +1,37 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read, reads_old, unchanged
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_tutorial_2dexamples_predicate_Definitions_predicate as D1
+use goverify.Generated.examples_tutorial_2dexamples_predicate_node_2esum as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (grind only (routine, can_read start, start.apart, D1.open_list, requires),
+      (grind only (routine, can_read start, start.apart, D1.open_list, requires),
+      record {
+        then = λ yes. (grind only (routine, can_read start, start.apart, D1.open_list, requires),
+            record {
+              meets = deps;
+              lent = record {
+                apart = grind only (routine, start.apart, D1.open_list, requires);
+                full = grind only routine;
+                part = grind only (routine, can_read start, start.apart, D1.open_list, requires);
+              };
+              requires = λ lent can. (grind only (routine, yes),
+                  (grind only (routine, start.apart, D1.open_list, requires, can),
+                  (grind only routine, grind only (routine, start.apart, D1.open_list, requires))));
+              then = λ r later _ _ returned.
+                  finishes
+                    (record {
+                      apart = grind only (routine, start.apart, reads_old start, D1.keep_list,
+                          returned.frame.heap);
+                      full = grind only routine;
+                      part = grind only (routine, start.reads, start.apart, reads_old start,
+                          D1.open_list, D1.keep_list, returned.frame.heap, returned.frame.own,
+                          returned.gains.part);
+                    })
+                    λ back can. grind only (routine, requires);
+            });
+        otherwise = λ no. finishes (unchanged start) λ back can. grind only (routine, requires);
+      })))

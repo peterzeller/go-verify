@@ -144,9 +144,7 @@ func Key(line string) string {}`), "")
 
 // A caller must establish the precondition of a shipped contract.
 func TestShippedProofs(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
+	needsAntt(t)
 	for _, tc := range []struct {
 		name, fn, spec string
 		status         int
@@ -161,12 +159,12 @@ func TestShippedProofs(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := load(shippedFixture(t, tc.spec), "")
 			s.safety = tc.spec == ""
-			c := fixtureChecker(t, s)
-			issue := ""
 			if tc.status == unproved {
-				issue = "lean Proof"
+				// A larger base is the only difference to the case before.
+				refuse(t, s, tc.fn, contents(t, "testdata/proofs/TestShippedProofs/valid_base.antt"))
+				return
 			}
-			expect(t, tc.status, issue, func() { c.proveAutomatic(s.translate(tc.fn)) })
+			proveSaved(t, s, tc.fn)
 		})
 	}
 }

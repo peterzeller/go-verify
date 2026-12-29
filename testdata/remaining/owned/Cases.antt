@@ -1,0 +1,30 @@
+-- A single allocation. Its link can end the list or point back to it.
+from goverify.GV.Auto use routine
+from goverify.GV.World use Loc, One, Ref, Val, Bits, at, cells, enc, mem_bits, mem_ref, new, nil_ref, word
+use goverify.GV.Owned as T
+use goverify.Generated.Definitions_a as D
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev p : Ref One
+p = new One 0
+
+abbrev node : Ref One → Loc → Val
+node tail l = cells [ enc mem_bits (word 42), enc mem_ref tail ] l.1
+
+abbrev list : (Loc → Val) → Ref One → T.Owned (List (Bits 64))
+list h q = T.owned D.body_list [] h q
+
+single_ok : (list (node nil_ref) p).ok
+single_ok = grind only (routine, D.close_list)
+
+single : (list (node nil_ref) p).value ≡ [ word 42 ]
+single = grind only (routine, D.close_list, D.open_list, single_ok)
+
+owns_link : (list (node nil_ref) p).nodes (at p 1) ≡ true
+owns_link = grind only (routine, D.close_list, D.open_list, single_ok)
+
+-- A cycle would own its node twice.
+cycle : (list (node p) p).ok → ⊥
+cycle ok = grind only (routine, D.open_list, ok)

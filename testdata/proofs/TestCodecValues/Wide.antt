@@ -1,0 +1,23 @@
+from native.Int use computes
+from goverify.GV.World use bits_ext, to_int
+from goverify.GV.Operators use quot, shifted_left, shifted_right, signed_right, size
+from std.Path use refl
+from goverify.GV.Auto use machine, routine
+from goverify.GV.Proof use can_read, nothing, reads_old, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.Wide as G
+
+pub conditions : Conditions G.program
+unfolding machine quot size shifted_left shifted_right signed_right to_int computes
+conditions w q args o start deps = (tt,
+    λ requires.
+      (grind only (routine, start.writes, can_read start, start.reads, start.apart, reads_old start,
+          writes_old start),
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start),
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start),
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start),
+        finishes nothing λ back can. (refl, (refl, bits_ext refl)))))))

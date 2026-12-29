@@ -1,0 +1,183 @@
+from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+from goverify.GV.Access use writing
+from goverify.GV.Auto use routine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Expr use Says
+from goverify.GV.Proof use exists, held_read
+from goverify.GV.Solve use at_hold, at_kept, last_is, numbers, word_is
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, finishes, goes_on, index, ranges, reads
+from goverify.GV.Vc use Holds, Return
+from goverify.GV.World use Loc, Shares, Slice, Valid, World, at_index, elem, first, len, part_region, rest, slice_region
+from goverify.GV.Wrap use wrap
+use goverify.Generated.assemble as G
+use native.Decide as D
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Bool use false, true
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (deps : G.deps w args o) (requires : Says (G.spec_pre w args)) where
+  abbrev token : World → Slice G.type_lexeme → ℕ → G.type_lexeme
+  token now s i = at_index G.mem_lexeme now s i
+
+  -- What the loop owns: the tokens that it has written
+  abbrev Owns : World → Slice G.type_lexeme → Type 0
+  Owns now p = Holds (G.scope q w args) now (writing (part_region p p.capacity))
+
+  abbrev Copied : World → Slice G.type_lexeme → ℕ → Type 0
+  Copied now p k = (j : ℕ) → j < k → token now p j ≡ token now args.tokens j
+
+  -- After `r := appendToken(p, x)`
+  record Added (before : World) (r : Slice G.type_lexeme) (now : World) (k : ℕ) (x : G.type_lexeme)
+      : Type 0 where
+    owned : Owns now r
+    size : r.size ≡ suc k
+    last : token now r k ≡ x
+    others : Copied now r k
+    tokens : (i : ℕ) → i < args.tokens.size → token now args.tokens i ≡ token before args.tokens i
+
+  added :
+      {now later : World} {p r : Slice G.type_lexeme} {x : G.type_lexeme} {lent back : Shares}
+      {k : ℕ}
+      → Valid now
+      → Owns now p
+      → p.size ≡ k
+      → k ≤ args.tokens.size
+      → Copied now p k
+      → Return G.helper0 q now record { tokens = p; next = x } r later lent back
+      → Added now r later k x
+  added {now} {later} {p} {r} {x} {lent} {back} {k} valid owned size few copied returned = record {
+    owned = record {
+      apart = grind only (routine, new);
+      full = returned.gains.full;
+      part = λ l e. rw (older l (grind only (routine, e))) (owned.part l e);
+    };
+    size = longer;
+    last = rw (sym size) stored;
+    others =
+        λ j j<k. kept j (omega (size, j<k)) ∙ copied j j<k ∙ sym (unchanged j (omega (j<k, few)));
+    tokens = unchanged;
+  }
+    where
+      stored : token later r p.size ≡ x
+      stored = sym (at_hold G.mem_lexeme later back r p.size) ∙ returned.ensures.1.0.1
+
+      kept : (j : ℕ) → j < p.size → token later r j ≡ token now p j
+      kept j j<n =
+          sym (at_hold G.mem_lexeme later back r j)
+          ∙ (returned.ensures.1.1.1 j j<n).1.1
+          ∙ at_hold G.mem_lexeme now lent p j
+
+      longer : r.size ≡ suc k
+      longer = omega (wrap, returned.ensures.0, size, few, requires.0, r.fits, r.small)
+
+      -- The call leaves the parameter alone.
+      apart : (l : Loc) → slice_region args.tokens l ≡ true → part_region p p.capacity l ≡ false
+      apart l e = grind only (routine, owned.apart, e)
+
+      held : (l : Loc) → slice_region args.tokens l ≡ true → 𝟘 <ᵠ now.own l
+      held l e = held_read start owned l (grind only (routine, e))
+
+      older : (l : Loc) → slice_region args.tokens l ≡ true → later.own l ≡ now.own l
+      older l e =
+          returned.frame.own l (exists valid l (held l e))
+            (grind only (routine, apart l e, e))
+
+      new : (l : Loc) → slice_region args.tokens l ≡ true → part_region r r.capacity l ≡ false
+      new l e =
+          grind only (routine, returned.gains.source l, apart l e, exists valid l (held l e), e)
+
+      unchanged :
+          (i : ℕ) → i < args.tokens.size → token later args.tokens i ≡ token now args.tokens i
+      unchanged i i<n =
+          let l = elem args.tokens i in
+          let here : slice_region args.tokens l ≡ true = grind only (routine, i<n) in
+          at_kept G.mem_lexeme args.tokens i
+            (returned.frame.heap l (exists valid l (held l here)) (apart l here))
+
+  -- The tokens after a step: those from before and the one at `k`
+  newer : {before now : World} {r : Slice G.type_lexeme} {x : G.type_lexeme} {k : ℕ}
+      → Added before r now k x
+      → k < args.tokens.size
+      → x ≡ token before args.tokens k
+      → (i : ℕ) → i ≤ k
+      → Dec (i < k)
+      → token now r i ≡ token now args.tokens i
+  newer next small is i i≤k (yes less) = next.others i less
+  newer {k = k} next small is i i≤k (no more) =
+      let last : i ≡ k = omega (i≤k, more) in rw last (next.last ∙ is ∙ sym (next.tokens k small))
+
+  body : G.Loop1_body q w args o args.tokens
+  body now u here test =
+      let at = index args.tokens {i = u.loop1_index} test in
+      let small = at.inside in
+      let size : (first u.p).size ≡ u.loop1_index =
+        omega (wrap, here.invariant.1.0, small, requires.0, (first u.p).fits, (first u.p).small) in
+      (reads at now λ i i<n. held_read start here.owned _ (grind only (routine, i<n)),
+        record {
+          meets = deps;
+          lent = record {
+            apart = grind only routine;
+            full = here.owned.full;
+            part = grind only (routine, here.owned.full);
+          };
+          requires = λ lent can given. grind only (numbers, given, size, small, requires.0);
+          then = λ r later _ _ returned.
+              let next =
+                added here.valid here.owned size (omega small)
+                  (λ j j<k. (here.invariant.1.1 j (omega (size, j<k))).1.1) returned in
+              goes_on small next.owned (omega (wrap, next.size),
+                λ i i<n. (grind only (routine, next.owned.full, i<n, r.fits, r.empty),
+                  ((omega (next.size, i<n, small),
+                    held_read start next.owned _ (grind only (routine, i<n, next.size, small))),
+                  newer next small
+                    (ap (λ k. token now args.tokens k)
+                      (word_is args.tokens u.loop1_index (omega small)).0)
+                    i (omega (next.size, i<n)) (D.dec_lt i u.loop1_index))));
+        })
+
+  exit : G.Loop1_exit q w args o args.tokens
+  exit now u here test =
+      let done : u.loop1_index ≡ args.tokens.size = grind only (numbers, here.invariant, test) in
+      let size : (first u.p).size ≡ args.tokens.size =
+        omega (wrap, here.invariant.1.0, done, requires.0, (first u.p).fits, (first u.p).small) in
+      record {
+        meets = deps;
+        lent = record {
+          apart = grind only routine;
+          full = here.owned.full;
+          part = grind only (routine, here.owned.full);
+        };
+        requires = λ lent can given. grind only (numbers, given, size, requires.0);
+        then = λ r later _ _ returned.
+            let all =
+              added here.valid here.owned size omega
+                (λ j j<k. (here.invariant.1.1 j (omega (size, j<k))).1.1) returned in
+            finishes all.owned λ back can. (omega (wrap, all.size, requires.0),
+              ((let last = last_is r _ all.size in
+                  (omega (numbers, last), omega (last, all.size),
+                    rw last.0 (can _ (grind only (routine, all.size, r.fits, r.empty)))),
+                let last = last_is r _ all.size in
+                  rw last.0 (
+                    ap (λ x. first (rest x)) (at_hold G.mem_lexeme later back r _ ∙ all.last)
+                    ∙ requires.1)),
+              λ i i<n. ((omega (all.size, i<n),
+                  can _ (grind only (routine, all.size, i<n, r.fits, r.empty))),
+                ((i<n, can _ (grind only (routine, i<n))),
+                at_hold G.mem_lexeme later back r i
+                  ∙ all.others i i<n
+                  ∙ sym (at_hold G.mem_lexeme later back args.tokens i)))));
+      }
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires.
+      ranges
+        (record {
+          apart = grind only (routine, start.reads);
+          full = grind only (routine, start.reads);
+          part = grind only (routine, start.reads);
+        })
+        (unfold len in refl, λ i i<n. absurd (omega i<n)) (body w q args o start deps requires)
+        (exit w q args o start deps requires))

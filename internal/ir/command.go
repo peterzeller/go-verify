@@ -3,7 +3,7 @@ package ir
 import "go/types"
 
 // Cmd is a statement of the function body. Each Go statement becomes one
-// command or a short sequence, and Lean gives each command its meaning.
+// command or a short sequence, and the model gives each command its meaning.
 // Commands with a Next bind a value for the rest of the same statement.
 type Cmd interface{ command() }
 

@@ -1,0 +1,49 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use computed, continues, finishes, loops
+from goverify.GV.Wrap use wrap
+use goverify.Generated.Loop as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps;
+      lent = record {
+        apart = grind only routine;
+        full = grind only (routine, start.writes);
+        part = grind only routine;
+      };
+      requires = λ _ _. tt;
+      then = λ r later _ _ returned.
+          loops
+            (record {
+              apart = grind only routine;
+              full = grind only (routine, returned.gains.full);
+              part = grind only routine;
+            })
+            (grind only (routine, requires)) (grind only routine, grind only (routine, requires))
+            (λ now u here test. (grind only (routine, returned.ensures),
+              record {
+                owned = grind only (routine, returned.ensures, here.owned.full);
+                then =
+                    continues
+                      (record {
+                        apart = grind only routine;
+                        full = grind only (routine, here.owned.full);
+                        part = grind only routine;
+                      })
+                      (omega wrap) (omega wrap) (omega wrap, omega wrap);
+              }))
+            λ now u here test. (grind only (routine, returned.ensures),
+              record {
+                owned = grind only (routine, returned.ensures, here.owned.full);
+                then = (grind only (routine, returned.ensures, here.owned.full),
+                    finishes
+                      (record {
+                        apart = grind only routine;
+                        full = grind only routine;
+                        part = grind only routine;
+                      })
+                      λ back can. grind only routine);
+              });
+    })

@@ -1,0 +1,16 @@
+from goverify.GV.Proof use nothing
+from goverify.GV.Solve use item_fill, same_items
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use eq_array, eq_bits, fill, lit
+use goverify.Generated.F as G
+from std.Path use sym, ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. finishes nothing λ back can. (λ i i<n. (grind only i<n, tt),
+      λ given.
+        let same : args.a ≡ fill 3 (lit 0) =
+          same_items 3 (lit 0) args.a (fill 3 (lit 0))
+            λ i i<3. (given i i<3).1 ∙ sym (item_fill 3 (lit 0) i) in
+        rw same ((eq_array 3 eq_bits).refl _)))

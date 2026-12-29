@@ -1,0 +1,22 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use after_store, nothing_asked, unchanged
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_asserts_Reset as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (grind only (routine, requires),
+      record {
+        owned = grind only (routine, start.writes, requires);
+        then = record {
+          then = λ yes. (grind only (routine, yes), nothing_asked,
+              finishes (after_store (unchanged start))
+                λ back can. (grind only (routine, requires, can), grind only routine));
+          otherwise = λ no. ((grind only (routine, start.writes),
+                grind only (routine, requires, no)),
+              nothing_asked,
+              finishes (after_store (unchanged start))
+                λ back can. (grind only (routine, requires, can), grind only routine));
+        };
+      }))

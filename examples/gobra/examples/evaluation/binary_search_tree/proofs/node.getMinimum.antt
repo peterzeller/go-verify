@@ -1,0 +1,81 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Auto use routine
+from goverify.GV.Collect use collections, nth_first
+use goverify.GV.Owned as T
+from goverify.GV.Proof use can_read, reads_old, unchanged
+from goverify.GV.Solve use words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use Loc
+use goverify.Generated.examples_evaluation_binary_5fsearch_5ftree_Definitions_binary_5fsearch_5ftree as D1
+use goverify.Generated.examples_evaluation_binary_5fsearch_5ftree_node_2egetMinimum as G
+use goverify.Lemmas.SearchTree as N
+from std.Bool use false, true
+from std.Path use ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      let self = args.n in
+      let here : args.n.nil ≡ false = requires in
+      let solid : (N.tree w.heap self).ok = grind only start.apart in
+      let old : (l : Loc) → (N.tree w.heap self).nodes l ≡ true → l.0 < w.next =
+        λ l e. reads_old start l (grind only e) in
+      let n = N.node w.heap self here solid in
+      let nodes = N.nodes_are w.heap self here solid in
+      let size = N.size_is w.heap self here solid in
+      let was = N.value_is w.heap self here solid in
+      (grind only (routine, here, solid, nodes, n.on_left, n.on_right, can_read start),
+        record {
+          then = λ yes.
+              (grind only (routine, here, solid, nodes, n.on_left, n.on_right, can_read start),
+                finishes (unchanged start) λ back can.
+                  (grind only (routine, here, solid, nodes, n.on_left, n.on_right, start.reads,
+                      start.part, start.apart, can_read start, no),
+                    (grind only (routine, here, solid, nodes, n.on_left, n.on_right, can),
+                    (grind only (routine, words, was, collections, N.nothing, yes),
+                    grind only (routine, words, was, collections, N.nothing, yes)))));
+          otherwise = λ no.
+              (grind only (routine, here, solid, nodes, n.on_left, n.on_right, can_read start),
+                record {
+                  meets = deps;
+                  lent = record {
+                    apart = grind only (routine, here, solid, nodes, n.on_left, n.on_right,
+                        start.reads, start.part, start.apart, can_read start, no);
+                    full = grind only (routine, here, solid, nodes, n.on_left, n.on_right,
+                        start.reads, start.part, start.apart, can_read start, no);
+                    part = grind only (routine, here, solid, nodes, n.on_left, n.on_right,
+                        start.reads, start.part, start.apart, can_read start, no);
+                  };
+                  requires = λ lent can. (grind only (routine, no),
+                      (grind only (routine, here, solid, nodes, n.on_left, n.on_right, can),
+                      (grind only (routine, here, solid, nodes, n.on_left, n.on_right, can),
+                      omega (words, size))));
+                  then = λ r later _ _ returned.
+                      let kept : T.Found (N.tree w.heap self) (N.tree later.heap self) =
+                        D1.keep_nodes w.heap later.heap self solid
+                          (grind only (routine, returned.frame.heap, old)) in
+                      let kept_left : T.Found (N.tree w.heap (N.left w.heap self))
+                          (N.tree later.heap (N.left w.heap self)) =
+                        D1.keep_nodes w.heap later.heap _ n.on_left
+                          (grind only (routine, returned.frame.heap, old, nodes)) in
+                      finishes
+                        (record {
+                          apart = grind only (routine, kept.ok, kept.same.nodes, returned.frame.own,
+                              can_read start, old);
+                          full = grind only (routine, here, solid, nodes, n.on_left, n.on_right,
+                              start.reads, start.part, start.apart, can_read start, no);
+                          part = grind only (routine, kept.same.nodes, kept_left.same.nodes, nodes,
+                              returned.frame.own, returned.gains.part, start.reads, can_read start,
+                              old);
+                        })
+                        λ back can.
+                          (grind only (routine, here, solid, nodes, n.on_left, n.on_right,
+                              start.reads, start.part, start.apart, can_read start, no),
+                            (grind only (routine, kept.ok, can),
+                            (grind only (routine, words, kept.same.value, was, collections,
+                              nth_first, returned.ensures),
+                            grind only (routine, words, kept.same.value, kept_left.same.value, was,
+                              collections, nth_first, returned.ensures))));
+                });
+        }))

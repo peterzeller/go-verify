@@ -42,7 +42,7 @@ func TestContentsDiagnostics(t *testing.T) {
 }
 
 // Laws of the contract expressions. The native tester evaluates each clause
-// with its own Go implementation, and Lean proves or rejects the same text.
+// with its own Go implementation, and antt proves or refuses the same text.
 func contentsLaws(t *testing.T, clauses ...string) string {
 	spec := "func F(xs, ys []int, s string, m map[string]int) int {\nborrows read(xs)\nborrows read(ys)\nborrows read(m)\n"
 	for _, clause := range clauses {
@@ -52,16 +52,14 @@ func contentsLaws(t *testing.T, clauses ...string) string {
 }
 
 func TestContentsLaws(t *testing.T) {
-	if testing.Short() {
-		t.Skip("native Go and Lean integration")
-	}
+	needsAntt(t)
 	inputs := []property.Case{
 		{"xs": []int{1, 1, 2}, "ys": []int{2, 3}, "s": "abca", "m": map[string]int{"a": 1, "b": 2}},
 		{"xs": []int{}, "ys": []int{5}, "s": "", "m": nil},
 	}
 	// try reports whether every input satisfies the contract.
 	try := func(t *testing.T, dir string) (holds, complete bool) {
-		native := testWorkers(t, "", dir, "F", false)
+		native := testWorkers(t, nil, dir, "F", false)
 		for _, input := range inputs {
 			switch o := native.try(input); o.Kind {
 			case "ok":
@@ -93,14 +91,13 @@ func TestContentsLaws(t *testing.T) {
 		"forall x integer { x <= 0 || x + x > x }",
 		"result == 0 || (exists x in xs { x < 0 })",
 	}
-	c := fixtureChecker(t, load(contentsLaws(t, laws...), ""))
 	if holds, _ := try(t, contentsLaws(t, laws...)); !holds {
 		t.Fatal("the native tester rejects a law")
 	}
 	for _, clause := range laws {
 		t.Run(clause, func(t *testing.T) {
 			dir := contentsLaws(t, clause)
-			expect(t, verified, "", func() { c.proveSteps(load(dir, "").translate("F")) })
+			proveSaved(t, load(dir, ""), "F")
 		})
 	}
 	for _, clause := range []string{
@@ -117,24 +114,6 @@ func TestContentsLaws(t *testing.T) {
 			if holds, complete := try(t, dir); holds && complete {
 				t.Fatal("the native tester accepts a false claim")
 			}
-		})
-	}
-}
-
-func TestContentsProofs(t *testing.T) {
-	names := []string{"Put", "Count", "Remember"}
-	src := load(fixture(t, "contents"), "")
-	for _, name := range append([]string{"Swap", "Contains", "IndexByte", "Append"}, names...) {
-		src.translate(name)
-	}
-	if testing.Short() {
-		return
-	}
-	c := fixtureChecker(t, src)
-	for _, name := range names {
-		t.Run(name, func(t *testing.T) {
-			_, proof := src.paths(name)
-			proves(t, "contents/"+name, func() { c.prove(src.translate(name), proof, []byte(contents(t, proof))) })
 		})
 	}
 }

@@ -11,7 +11,7 @@ import (
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
-// Verify meaning before printing. These checks do not depend on Lean's
+// Verify meaning before printing. These checks do not depend on antt's
 // concrete syntax, wrapping, or the choice of fresh slot numbers.
 func TestTypedFirst(t *testing.T) {
 	got := load(fixture(t, "first"), "").translate("First").program

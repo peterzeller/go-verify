@@ -1,0 +1,32 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use after_store, can_read, unchanged
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_pointers_Counter_2eStep as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (grind only (routine, start.writes, requires),
+      (grind only (routine, can_read start, requires),
+      record {
+        then = λ yes. finishes (unchanged start) λ back can.
+            ((grind only (routine, start.writes, requires), (grind only (routine, requires, can),
+                grind only (routine, yes))),
+              (λ given. (grind only (routine, requires, can),
+                (grind only (routine, start.writes, requires), grind only (routine, given))),
+              λ given2. (grind only (routine, requires, can),
+                (grind only (routine, start.writes, requires), grind only routine))));
+        otherwise = λ no. (grind only (routine, requires),
+            (grind only (routine, start.writes, requires),
+            record {
+              owned = grind only (routine, start.writes, requires);
+              then = finishes (after_store (unchanged start)) λ back can.
+                  ((grind only (routine, start.writes, requires),
+                      (grind only (routine, requires, can), grind only (routine, no))),
+                    (λ given3. (grind only (routine, requires, can),
+                      (grind only (routine, start.writes, requires), grind only routine)),
+                    λ given4. (grind only (routine, requires, can),
+                      (grind only (routine, start.writes, requires),
+                      grind only (routine, given4)))));
+            }));
+      })))

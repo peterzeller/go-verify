@@ -1,0 +1,16 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Parts use parts
+from goverify.GV.Proof use nothing, nothing_asked
+from goverify.GV.Solve use auto
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use at_index
+use goverify.Generated.examples_everyday_Window as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (grind only routine, (grind only routine,
+      (λ i i<n. (grind only (routine, i<n), (grind only (auto, parts, i<n),
+        unfold at_index in grind only (routine, parts, i<n))),
+      nothing_asked, (grind only routine,
+      finishes nothing λ back can. unfold at_index in grind only (routine, parts))))))

@@ -1,0 +1,341 @@
+-- Facts about the collections of a contract, for the solvers and for proofs.
+from Prim.Native.Nat use min, suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌
+from goverify.GV.Contents use Test, by, drop_one, fewer, has, keep, keys, put_at, shared, times
+from goverify.GV.Facts use discr
+from goverify.GV.Solve use at_other, at_same, tabulate_same
+from goverify.GV.World use
+    Eq, Mem, Pair, Shares, Slice, Str, World, at_index, count, elem, eq_text, hold, joined, nth,
+    present, same_text, tabulate, without, write
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub joined_assoc :
+    {A : Type 0} (xs ys zs : List A) → joined (joined xs ys) zs ≡ joined xs (joined ys zs)
+joined_assoc [] ys zs = refl
+joined_assoc (x ∷ xs) ys zs = ap (λ ys. x ∷ ys) (joined_assoc xs ys zs)
+
+pub joined_nil : {A : Type 0} (xs : List A) → joined xs [] ≡ xs
+joined_nil [] = refl
+joined_nil (x ∷ xs) = ap (λ ys. x ∷ ys) (joined_nil xs)
+
+pub count_joined : {A : Type 0} (xs ys : List A) → count (joined xs ys) ≡ count xs + count ys
+count_joined [] ys = omega
+count_joined (x ∷ xs) ys = omega (count_joined xs ys)
+
+pub nth_first : {A : Type 0} (z : A) (xs ys : List A) (i : ℕ)
+    → i < count xs
+    → nth z (joined xs ys) i ≡ nth z xs i
+nth_first z [] ys i h = absurd (omega h)
+nth_first z (x ∷ xs) ys zero h = refl
+nth_first z (x ∷ xs) ys (suc i) h = nth_first z xs ys i (omega h)
+
+pub nth_last : {A : Type 0} (z : A) (xs ys : List A) (i j : ℕ)
+    → j ≡ count xs + i
+    → nth z (joined xs ys) j ≡ nth z ys i
+nth_last z [] ys i j e = ap (nth z ys) (omega e)
+nth_last z (x ∷ xs) ys i zero e = absurd (omega e)
+nth_last z (x ∷ xs) ys i (suc j) e = nth_last z xs ys i j (omega e)
+
+-- `x` in the sequence `xs`, as a contract says it
+abbrev pub Within : {A : Type 0} → A → A → List A → Type 0
+Within z x xs = (i : ℕ) × i < count xs × nth z xs i ≡ x
+
+pub in_first : {A : Type 0} (z x : A) (xs ys : List A) → Within z x xs → Within z x (joined xs ys)
+in_first z x [] ys (i, h, e) = absurd (omega h)
+in_first z x (y ∷ xs) ys (zero, h, e) = (0, omega, e)
+in_first z x (y ∷ xs) ys (suc i, h, e) =
+    let (j, k, f) = in_first z x xs ys (i, omega h, e) in (suc j, omega k, f)
+
+pub in_last : {A : Type 0} (z x : A) (xs ys : List A) → Within z x ys → Within z x (joined xs ys)
+in_last z x [] ys h = h
+in_last z x (y ∷ xs) ys h = let (j, k, f) = in_last z x xs ys h in (suc j, omega k, f)
+
+pub in_one : {A : Type 0} (z x y : A) → y ≡ x → Within z x [ y ]
+in_one z x y e = (0, omega, e)
+
+pub in_either : {A : Type 0} (z x : A) (xs ys : List A)
+    → Within z x (joined xs ys)
+    → Within z x xs ⊎ Within z x ys
+in_either z x [] ys h = inr h
+in_either z x (y ∷ xs) ys (zero, h, e) = inl (0, omega, e)
+in_either z x (y ∷ xs) ys (suc i, h, e) = next (in_either z x xs ys (i, omega h, e))
+  where
+    next : Within z x xs ⊎ Within z x ys → Within z x (y ∷ xs) ⊎ Within z x ys
+    next (inl (j, k, f)) = inl (suc j, omega k, f)
+    next (inr k) = inr k
+
+abbrev pub Absent : {A : Type 0} → A → A → List A → Type 0
+Absent z x xs = Within z x xs → ⊥
+
+pub not_joined : {A : Type 0} (z x : A) (xs ys : List A)
+    → Absent z x xs
+    → Absent z x ys
+    → Absent z x (joined xs ys)
+not_joined z x xs ys a b h = go (in_either z x xs ys h)
+  where
+    go : Within z x xs ⊎ Within z x ys → ⊥
+    go (inl k) = a k
+    go (inr k) = b k
+
+pub not_one : {A : Type 0} (z x y : A) → y ≢ x → Absent z x [ y ]
+not_one z x y other (zero, h, e) = other e
+not_one z x y other (suc i, h, e) = omega h
+
+-- What a failed test says about two texts
+pub other_text : (s t : Str) → same_text s t ≡ false → s ≢ t
+other_text s t h e = discr (sym (eq_text.refl t) ∙ ap (λ x. same_text x t) (sym e) ∙ h)
+
+-- A lawful test gives the same answer the other way around.
+pub same_sym : {A : Type 0} (a : Eq A) (x y : A) → a.same x y ≡ a.same y x
+same_sym a x y = go (a.same x y) (a.same y x) refl refl
+  where
+    turn : (x y : _) → a.same x y ≡ true → a.same y x ≡ true
+    turn x y h = rw (a.sound x y h) (a.refl y)
+
+    go : (b c : Bool) → a.same x y ≡ b → a.same y x ≡ c → a.same x y ≡ a.same y x
+    go true c h k = h ∙ sym (turn x y h)
+    go false true h k = cc (h, turn y x k)
+    go false false h k = h ∙ sym k
+
+or_assoc : (a b c : Bool) → a || (b || c) ≡ (a || b) || c
+or_assoc true b c = refl
+or_assoc false b c = refl
+
+pub has_joined : {A : Type 0} (same : Test A) (x : A) (xs ys : List A)
+    → has same x (joined xs ys) ≡ has same x xs || has same x ys
+unfolding has
+has_joined same x [] ys = refl
+has_joined same x (y ∷ xs) ys = rw (has_joined same x xs ys) (or_assoc (same.same x y) _ _)
+
+pub times_joined : {A : Type 0} (same : Test A) (x : A) (xs ys : List A)
+    → times same x (joined xs ys) ≡ times same x xs + times same x ys
+unfolding times
+times_joined same x [] ys = omega
+times_joined same x (y ∷ xs) ys = omega (times_joined same x xs ys)
+
+-- A sequence contains its elements.
+pub has_nth : {A : Type 0} (a : Eq A) (z : A) (xs : List A) (i : ℕ)
+    → i < count xs
+    → has (by a) (nth z xs i) xs ≡ true
+unfolding has by
+has_nth a z [] i h = absurd (omega h)
+has_nth a z (x ∷ xs) zero h = rw (a.refl x) refl
+has_nth a z (x ∷ xs) (suc i) h = rw (has_nth a z xs i (omega h)) (go (a.same (nth z xs i) x))
+  where
+    go : (b : Bool) → b || true ≡ true
+    go true = refl
+    go false = refl
+
+pub has_one : {A : Type 0} (a : Eq A) (x y : A) → has (by a) x [ y ] ≡ a.same y x
+unfolding has by
+has_one a x y = go (a.same x y) (same_sym a x y)
+  where
+    go : (b : Bool) → b ≡ a.same y x → b || false ≡ a.same y x
+    go true h = h
+    go false h = h
+
+-- The members that a test keeps, where the test depends on the member only
+pub has_keep : {A : Type 0} (a : Eq A) (p : A → Bool) (x : A) (xs : List A)
+    → has (by a) x (keep p xs) ≡ has (by a) x xs && p x
+unfolding has keep by
+has_keep a p x [] = refl
+has_keep a p x (y ∷ ys) = go (has_keep a p x ys) (p y) refl (a.same x y) refl
+  where
+    go :
+        has (by a) x (keep p ys) ≡ has (by a) x ys && p x
+        → (b : Bool) → p y ≡ b
+        → (c : Bool) → a.same x y ≡ c
+        → has (by a) x (cond b (y ∷ keep p ys) (keep p ys)) ≡ (a.same x y || has (by a) x ys) && p x
+    go h true e true f = rw (f, a.sound x y f, e) refl
+    go h true e false f = rw f h
+    go h false e true f = rw (h, f, a.sound x y f, e) (nothing _)
+      where
+        nothing : (b : Bool) → b && false ≡ false
+        nothing true = refl
+        nothing false = refl
+    go h false e false f = rw f h
+
+pub or_comm : (a b : Bool) → a || b ≡ b || a
+or_comm true true = refl
+or_comm true false = refl
+or_comm false true = refl
+or_comm false false = refl
+
+-- The keys of a dict are what it has an entry for.
+pub has_keys :
+    {κ α : Type 0} (a : Eq κ) (x : κ) (d : List (Pair κ α)) → has (by a) x (keys d) ≡ present a x d
+unfolding has present by
+has_keys a x [] = refl
+has_keys a x (e ∷ d) = rw (same_sym a x e.0, has_keys a x d) refl
+
+-- Equal keys have the same entries.
+pub present_same : {κ α : Type 0} (a : Eq κ) (k x : κ) (d : List (Pair κ α))
+    → a.same k x ≡ true
+    → present a x d ≡ present a k d
+present_same a k x d h = ap (λ z. present a z d) (sym (a.sound k x h))
+
+pub present_without : {κ α : Type 0} (a : Eq κ) (k x : κ) (d : List (Pair κ α))
+    → a.same k x ≡ false
+    → present a x (without a k d) ≡ present a x d
+unfolding present without
+present_without a k x [] h = refl
+present_without a k x (e ∷ d) h = go (a.same e.0 k) refl (present_without a k x d h)
+  where
+    go : (b : Bool)
+        → a.same e.0 k ≡ b
+        → present a x (without a k d) ≡ present a x d
+        → present a x (cond b (without a k d) (e ∷ without a k d)) ≡ a.same e.0 x || present a x d
+    go true s rest = rw (ap (λ z. a.same z x) (a.sound e.0 k s), h) rest
+    go false s rest = rw rest refl
+
+-- The keys of a dict after a change. The key itself may have been there.
+pub keys_put : {κ α : Type 0} (a : Eq κ) (k x : κ) (v : α) (d : List (Pair κ α))
+    → has (by a) x (keys ((k, v) ∷ without a k d)) ≡ a.same k x || present a x d
+unfolding has by
+keys_put a k x v d = rw (same_sym a x k, has_keys a x (without a k d)) (go (a.same k x) refl)
+  where
+    go : (b : Bool) → a.same k x ≡ b → b || present a x (without a k d) ≡ b || present a x d
+    go true h = refl
+    go false h = present_without a k x d h
+
+-- ── Changing one element
+
+pub put_tabulate : {A : Type 0} (n i : ℕ) (f g : ℕ → A) (x : A)
+    → i < n
+    → g i ≡ x
+    → ((j : ℕ) → j < n → j ≢ i → g j ≡ f j)
+    → tabulate n g ≡ put_at (tabulate n f) i x
+unfolding put_at
+put_tabulate zero i f g x h e others = absurd (omega h)
+put_tabulate (suc n) zero f g x h e others =
+    rw (e,
+        tabulate_same n (λ j. g (suc j)) (λ j. f (suc j))
+          λ j k. others (suc j) (omega k) λ z. absurd (omega z))
+      refl
+put_tabulate (suc n) (suc i) f g x h e others =
+    rw (others 0 omega λ z. absurd (omega z),
+        put_tabulate n i (λ j. f (suc j)) (λ j. g (suc j)) x (omega h) e
+          λ j k d. others (suc j) (omega k) λ z. d (omega z))
+      refl
+
+-- The contents of a slice after a store
+pub put_contents : {A : Type 0} (m : Mem A) (w : World) (s : Slice A) (n i : ℕ) (x : A)
+    → i < n
+    → tabulate n (at_index m (write w (elem s i) (m.enc x)) s)
+      ≡ put_at (tabulate n (at_index m w s)) i x
+put_contents m w s n i x h =
+    put_tabulate n i (at_index m w s) (at_index m (write w (elem s i) (m.enc x)) s) x h
+      (at_same m w s i x) λ j _ d. at_other m w s i j (m.enc x) d
+
+-- The same with other shares, as at a return
+pub put_held : {A : Type 0} (m : Mem A) (w : World) (q : Shares) (s : Slice A) (n i : ℕ) (x : A)
+    → i < n
+    → tabulate n (at_index m (hold (write w (elem s i) (m.enc x)) q) s)
+      ≡ put_at (tabulate n (at_index m w s)) i x
+unfolding at_index
+put_held m w q s n i x h = put_contents m w s n i x h
+
+-- How often an element is in a list, for each operation on multisets
+pub times_none :
+    {A : Type 0} (a : Test A) (x : A) (s : List A) → has a x s ≡ false → times a x s ≡ 0
+unfolding has times
+times_none a x [] h = refl
+times_none a x (y ∷ s) h = go (a.same x y) h (times_none a x s)
+  where
+    go : (b : Bool)
+        → b || has a x s ≡ false
+        → (has a x s ≡ false → times a x s ≡ 0)
+        → cond b 1 0 + times a x s ≡ 0
+    go true h k = absurd (discr h)
+    go false h k = omega (k h)
+
+pub times_some : {A : Type 0} (a : Test A) (x : A) (s : List A) → has a x s ≡ true → 0 < times a x s
+unfolding has times
+times_some a x [] h = absurd (discr (sym h))
+times_some a x (y ∷ s) h = go (a.same x y) h (times_some a x s)
+  where
+    go : (b : Bool)
+        → b || has a x s ≡ true
+        → (has a x s ≡ true → 0 < times a x s)
+        → 0 < cond b 1 0 + times a x s
+    go true h k = omega
+    go false h k = omega (k h)
+
+pub times_drop : {A : Type 0} (a : Eq A) (x y : A) (s : List A)
+    → times (by a) x (drop_one (by a) y s) ≡ times (by a) x s - cond (a.same x y) 1 0
+unfolding times drop_one by
+times_drop a x y [] = omega
+times_drop a x y (z ∷ s) =
+    go (a.same y z) refl (a.same x z) refl (a.same x y) refl (times_drop a x y s)
+  where
+    go : (b : Bool)
+        → a.same y z ≡ b
+        → (c : Bool) → a.same x z ≡ c
+        → (d : Bool) → a.same x y ≡ d
+        → times (by a) x (drop_one (by a) y s) ≡ times (by a) x s - cond d 1 0
+        → times (by a) x (cond b s (z ∷ drop_one (by a) y s))
+          ≡ cond (a.same x z) 1 0 + times (by a) x s - cond d 1 0
+    go true e true f true g h = rw f omega
+    go true e false f false g h = rw f omega
+    go true e true f false g h = absurd (discr (sym f ∙ ap (a.same x) (sym (a.sound y z e)) ∙ g))
+    go true e false f true g h = absurd (discr (sym g ∙ ap (a.same x) (a.sound y z e) ∙ f))
+    go false e true f true g h =
+        absurd (discr (sym (a.refl y) ∙ ap (a.same y) (sym (a.sound x y g) ∙ a.sound x z f) ∙ e))
+    go false e true f false g h = rw f (omega h)
+    go false e false f true g h = rw f (omega h)
+    go false e false f false g h = rw f (omega h)
+
+pub times_fewer : {A : Type 0} (a : Eq A) (x : A) (s t : List A)
+    → times (by a) x (fewer (by a) s t) ≡ times (by a) x s - times (by a) x t
+unfolding times fewer by
+times_fewer a x s [] = omega
+times_fewer a x s (y ∷ t) = omega (times_fewer a x (drop_one (by a) y s) t, times_drop a x y s)
+
+pub times_shared : {A : Type 0} (a : Eq A) (x : A) (s t : List A)
+    → times (by a) x (shared (by a) s t) ≡ min (times (by a) x s) (times (by a) x t)
+unfolding times shared by
+times_shared a x [] t = omega
+times_shared a x (y ∷ s) t = go (has (by a) y t) refl (a.same x y) refl (times_shared a x s)
+  where
+    less : (c : Bool)
+        → a.same x y ≡ c
+        → times (by a) x (drop_one (by a) y t) ≡ times (by a) x t - cond c 1 0
+    less c f = subst (λ d. _ ≡ times (by a) x t - cond d 1 0) f (times_drop a x y t)
+
+    go : (b : Bool)
+        → has (by a) y t ≡ b
+        → (c : Bool) → a.same x y ≡ c
+        → ((t : List _)
+            → times (by a) x (shared (by a) s t) ≡ min (times (by a) x s) (times (by a) x t))
+        → times (by a) x (cond b (y ∷ shared (by a) s (drop_one (by a) y t)) (shared (by a) s t))
+          ≡ min (cond (a.same x y) 1 0 + times (by a) x s) (times (by a) x t)
+    go true e true f h =
+        let some : 0 < times (by a) x t =
+          subst (λ z. 0 < times (by a) z t) (sym (a.sound x y f)) (times_some (by a) y t e) in
+        rw f (omega (h (drop_one (by a) y t), less true f, some))
+    go true e false f h = rw f (omega (h (drop_one (by a) y t), less false f))
+    go false e true f h =
+        let none : times (by a) x t ≡ 0 =
+          subst (λ z. times (by a) z t ≡ 0) (sym (a.sound x y f)) (times_none (by a) y t e) in
+        rw f (omega (h t, none))
+    go false e false f h = rw f (omega (h t))
+
+pub has_shared : {A : Type 0} (a : Eq A) (x : A) (s t : List A)
+    → has (by a) x (shared (by a) s t) ≡ true
+    → (has (by a) x s ≡ true) × (has (by a) x t ≡ true)
+has_shared a x s t h = (left (has (by a) x s) refl, right (has (by a) x t) refl)
+  where
+    left : (b : Bool) → has (by a) x s ≡ b → b ≡ true
+    left true e = refl
+    left false e =
+        absurd (omega (times_shared a x s t, times_none (by a) x s e, times_some (by a) x _ h))
+    right : (b : Bool) → has (by a) x t ≡ b → b ≡ true
+    right true e = refl
+    right false e =
+        absurd (omega (times_shared a x s t, times_none (by a) x t e, times_some (by a) x _ h))
+
+pub ruleset collections = (count_joined, other_text, has_joined, times_joined, has_keep, has_one,
+    has_keys, keys_put, present_same, put_contents, put_held, times_none, times_some, times_fewer,
+    times_shared, has_shared, joined_nil)

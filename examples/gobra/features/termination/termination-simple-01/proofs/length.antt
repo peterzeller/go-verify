@@ -1,0 +1,95 @@
+from Prim.Native.Nat use suc
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read, exists, reads_old, unchanged, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use Loc, at, count, mem_ref
+from goverify.GV.Wrap use equal_words, wrap
+use goverify.Generated.features_termination_termination_2dsimple_2d01_Definitions_termination_2dsimple_2d01 as D1
+use goverify.Generated.features_termination_termination_2dsimple_2d01_length as G
+from std.Bool use false, true
+from std.Path use refl, sym, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      (grind only (routine, start.writes, can_read start, start.reads, start.apart, reads_old start,
+          writes_old start, D1.open_elements, D1.close_elements, D1.keep_elements, requires),
+        record {
+          then = λ yes. finishes (unchanged start) λ back can.
+              (grind only (routine, start.writes, start.apart, D1.open_elements, D1.close_elements,
+                  requires, yes, can),
+                (grind only (routine, start.writes, start.apart, D1.open_elements,
+                  D1.close_elements, requires, yes, can),
+                grind only (equal_words, wrap, start.writes, can_read start, start.reads,
+                  start.apart, reads_old start, writes_old start, D1.open_elements,
+                  D1.close_elements, D1.keep_elements, requires, yes, can)));
+          otherwise = λ no.
+              (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, D1.open_elements, D1.close_elements,
+                  D1.keep_elements, requires, no),
+                record {
+                  meets = deps;
+                  lent = record {
+                    apart = grind only (routine, start.writes, start.apart, D1.open_elements,
+                        D1.close_elements, requires, no);
+                    full = grind only (routine, start.writes, start.apart, D1.open_elements,
+                        D1.close_elements, requires, no);
+                    part = grind only (routine, start.writes, can_read start, start.reads,
+                        start.apart, reads_old start, writes_old start, D1.open_elements,
+                        D1.close_elements, D1.keep_elements, requires, no);
+                  };
+                  requires = λ lent can.
+                      (grind only (routine, start.writes, start.apart, D1.open_elements,
+                          D1.close_elements, requires, no, can),
+                        (grind only (routine, start.writes, start.apart, D1.open_elements,
+                          D1.close_elements, requires, no, can),
+                        (grind only (routine, start.writes, start.apart, D1.open_elements,
+                          D1.close_elements, requires, no, can),
+                        grind only (routine, start.writes, start.apart, D1.open_elements,
+                          D1.close_elements, requires, no, can))));
+                  then = λ r later _ _ returned.
+                      finishes
+                        (record {
+                          apart = grind only (routine, start.writes, can_read start, start.reads,
+                              start.apart, reads_old start, writes_old start, D1.open_elements,
+                              D1.close_elements, D1.keep_elements, requires, no, returned.ensures,
+                              returned.frame.heap, returned.frame.own, returned.frame.next,
+                              returned.gains.full, returned.gains.part, returned.gains.pos,
+                              returned.gains.source, returned.apart, exists returned.valid);
+                          full = grind only (routine, start.writes, start.apart, D1.open_elements,
+                              D1.close_elements, requires, no);
+                          part = grind only (routine, start.writes, can_read start, start.reads,
+                              start.apart, reads_old start, writes_old start, D1.open_elements,
+                              D1.close_elements, D1.keep_elements, requires, no, returned.ensures,
+                              returned.frame.heap, returned.frame.own, returned.frame.next,
+                              returned.gains.full, returned.gains.part, returned.gains.pos,
+                              returned.gains.source, returned.apart, exists returned.valid);
+                        })
+                        λ back can.
+                          (grind only (routine, start.writes, start.apart, D1.open_elements,
+                              D1.close_elements, requires, no, can),
+                            (grind only (routine, start.writes, can_read start, start.reads,
+                              start.apart, reads_old start, writes_old start, D1.open_elements,
+                              D1.close_elements, D1.keep_elements, requires, no, returned.ensures,
+                              returned.frame.heap, returned.frame.own, returned.frame.next,
+                              returned.gains.full, returned.gains.part, returned.gains.pos,
+                              returned.gains.source, returned.apart, can),
+                            let next = mem_ref.dec (w.heap (at args.x 0)) in
+                              let same : (l : Loc)
+                                  → (D1.own_elements w args.x).nodes l ≡ true
+                                  → later.heap l ≡ w.heap l =
+                                λ l e.
+                                  returned.frame.heap l (reads_old start l (grind only e)) refl in
+                              let link : later.heap (at args.x 0) ≡ w.heap (at args.x 0) =
+                                same _
+                                  (grind only (routine, start.apart, D1.open_elements, requires)) in
+                              let whole : (D1.own_elements later args.x).ok =
+                                (D1.keep_elements _ _ _ start.apart.0 λ l e. sym (same l e)).ok in
+                              let longer : count (D1.own_elements later args.x).value
+                                  ≡ suc (count (D1.own_elements later next).value) =
+                                grind only (routine, D1.open_elements later.heap args.x whole, link,
+                                  requires) in
+                              omega (wrap, longer, returned.ensures)));
+                });
+        }))

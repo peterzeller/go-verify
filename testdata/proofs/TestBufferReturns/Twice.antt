@@ -1,0 +1,16 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Wrap use wrap
+use goverify.Generated.Twice as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (grind only routine,
+      finishes
+        (record {
+          apart = grind only routine;
+          full = grind only routine;
+          part = grind only routine;
+        })
+        λ back can. omega wrap))

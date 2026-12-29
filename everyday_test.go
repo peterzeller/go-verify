@@ -94,7 +94,7 @@ func TestEverydayWorkers(t *testing.T) {
 		"Max", "Rows", "Tail", "Window", "Fresh", "One", "Ages", "Swap", "Count", "Names", "Registry.Register", "Number", "Either", "Between", "Both", "Search"}
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
-			tr := testWorkers(t, "", fixture(t, "everyday"), name, false)
+			tr := testWorkers(t, nil, fixture(t, "everyday"), name, false)
 			g := property.NewGenerator(tr.adapter.Contract, 1)
 			tested := 0
 			for i := range 20 {
@@ -113,16 +113,14 @@ func TestEverydayWorkers(t *testing.T) {
 	}
 }
 
-// The Lean model and Go agree on new maps, literals and short-circuit calls.
+// The model and Go agree on new maps, literals and short-circuit calls.
 func TestEverydayDifferential(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
+	needsAntt(t)
 	dir := fixture(t, "everyday")
 	for _, name := range []string{"Swap", "Registry.Register", "Pointers", "Sparse", "Between"} {
 		t.Run(name, func(t *testing.T) {
 			log := projectOutput(t, verified, "test", "--differential", "--cases", "8", "--func", name, dir)
-			containsAll(t, log, "comparison completed for 8 candidates (0 incomplete)")
+			containsAll(t, log, "Comparison with the model completed for 8 candidates (0 incomplete)")
 		})
 	}
 }

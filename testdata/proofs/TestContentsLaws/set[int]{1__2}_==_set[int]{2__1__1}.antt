@@ -1,0 +1,17 @@
+from goverify.GV.Contents use by, has
+from std.Bool use Bool, false, true, ◌||◌
+from std.Path use refl, ◌≡◌
+from goverify.GV.Proof use unchanged
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.F as G
+
+by_cases : (b c : Bool) → b || (c || false) ≡ c || (b || (b || false))
+by_cases true true = refl
+by_cases true false = refl
+by_cases false true = refl
+by_cases false false = refl
+
+pub conditions : Conditions G.program
+unfolding has by
+conditions w q args o start deps = (tt, λ requires. finishes (unchanged start) λ back can. (λ x. by_cases _ _))

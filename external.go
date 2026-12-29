@@ -299,7 +299,7 @@ func (sf *specFile) modelSignature(b *binding) *types.Signature {
 	return types.NewSignatureType(nil, nil, nil, types.NewTuple(params...), sig.Results(), false)
 }
 
-// Include the observations in the manifest. The Lean product by itself
+// Include the observations in the manifest. A product type by itself
 // forgets field names and the concrete imported type.
 type opaqueInput struct {
 	Parameter, Type string

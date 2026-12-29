@@ -1,6 +1,6 @@
 # Contracts for imported Go code
 
-Use [workspace links](projects.md#verification-workspaces) to verify imported package functions against their implementations. An `extern func` contract describes code that lives elsewhere and is not checked. go-verify comes with contracts for common [library functions](library-specs.md), which apply to every package without a declaration. Write your own when a function has none or a proof needs a stronger fact. The verifier checks each declaration against the imported Go signature. Lean checks the caller for any implementation that satisfies the stated contract, including termination and the declared effects. The library implementation remains an assumption. **A successful proof using it is `CONDITIONAL` and exits 2.**
+Use [workspace links](projects.md#verification-workspaces) to verify imported package functions against their implementations. An `extern func` contract describes code that lives elsewhere and is not checked. go-verify comes with contracts for common [library functions](library-specs.md), which apply to every package without a declaration. Write your own when a function has none or a proof needs a stronger fact. The verifier checks each declaration against the imported Go signature. The proof covers the caller for any implementation that satisfies the stated contract, including termination and the declared effects. The library implementation remains an assumption. **A successful proof using it is `CONDITIONAL` and exits 2.**
 
 ## A function from strings
 
@@ -34,7 +34,7 @@ go build -o go-verify .
 ./go-verify check examples/external
 ```
 
-The native test executes the real Go implementation. The [Lean proof](../examples/external/proofs/PrefixLength.lean) is automatic. In the true branch the assumed implication gives the upper bound. In the false branch zero is a valid length. The report names `Assumes external strings.HasPrefix (library/strings.goverify)`. The file is missing from the line when the assumption comes from your own contract.
+The native test executes the real Go implementation. The search found the [proof](../examples/external/proofs/PrefixLength.antt). In the true branch the assumed implication gives the upper bound. In the false branch zero is a valid length. The report names `Assumes external strings.HasPrefix (library/strings.goverify)`. The file is missing from the line when the assumption comes from your own contract.
 
 To replace the shipped contract, declare the function in the caller's file.
 
@@ -61,7 +61,7 @@ Removing the implication leaves the upper bound unproved. Adding `requires len(t
 - [FirstPart](../examples/external/prefix.go) reads an element of a slice that `strings.Split` returns. The [shipped contract](../library/strings.goverify) allows this with `ensures write(result)`.
 - The [call rules](goverify.md#helpers) apply to imported calls. Generic and variadic operations, dynamic dispatch, promoted methods, implicit address-taking and `unsafe` are unsupported. Library proofs in another package are never linked automatically, even in a project run.
 
-The Go front end resolves each declaration to a `go/types` function object in the loaded build. The generated manifest records the canonical path and symbol. The generated Lean module uses the same call rule as local calls. No extra Lean axiom is introduced. Reviewing the contract includes checking that it is consistent, that the library really terminates for the admitted arguments and that its observations and effects match the model.
+The Go front end resolves each declaration to a `go/types` function object in the loaded build. The generated manifest records the canonical path and symbol. The generated program uses the same call rule as local calls. The assumption is a premise of the theorem, not an axiom. Reviewing the contract includes checking that it is consistent, that the library really terminates for the admitted arguments and that its observations and effects match the model.
 
 A local caller of `PrefixLength` must either discharge that dependency or explicitly allow `assumes PrefixLength`. With the latter, the report includes `Assumes PrefixLength via external strings.HasPrefix`. Without it, an unresolved dependency blocks the caller. Regenerate after editing a contract. The checker compares the current translation and manifest with the saved artifacts.
 
@@ -122,4 +122,4 @@ The loop maintains `integer(len(p.toks)) + sc.Remaining < 16777216`. Skipping an
 
 [`scanSpec`](../scan.go) uses the source length for both the token file and scanner input. It rejects files larger than 16,777,214 bytes. This leaves space for one inserted semicolon at EOF and the EOF token itself, assuming the scanner emits at most one other token per byte. The error callback records the first error, including errors detected by `Init`. After scanning, `scanSpec` reports that error before any parser action. The `scanTokens` theorem alone does not check initialization, the callback, the initial count bound or exact token and position fidelity.
 
-Native property testing cannot synthesize opaque inputs. Differential testing needs executable Lean bodies for all calls, so it reports imported contracts as unsupported. [Regression tests](../external_test.go) also run the real Go scanner on empty input, punctuation, comments, explicit and inserted semicolons and a malformed file.
+Native property testing cannot synthesize opaque inputs. Differential testing needs translated bodies for all calls, so it reports imported contracts as unsupported. [Regression tests](../external_test.go) also run the real Go scanner on empty input, punctuation, comments, explicit and inserted semicolons and a malformed file.

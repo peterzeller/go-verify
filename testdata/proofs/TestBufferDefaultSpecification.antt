@@ -1,0 +1,20 @@
+from goverify.GV.Append use appending
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions, valid_new
+from goverify.GV.Steps use finishes
+use goverify.Generated.Local as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes. (grind only routine,
+          appending _ _ _ _ _ _ _ (valid_new start.valid)
+            (record {
+              fits = grind only routine;
+              small = grind only routine;
+              owned = grind only routine;
+            })
+            λ r later longer. finishes nothing λ _ _. tt);
+      otherwise = λ no. finishes nothing λ _ _. tt;
+    })

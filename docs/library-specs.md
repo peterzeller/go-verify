@@ -64,7 +64,7 @@ unchecked func NewIdent(name string) *Ident {   // in specs/go/ast.goverify
 
 | Clause | Meaning |
 | --- | --- |
-| `requires c` | Lean checks the condition at every call. Conditions compare arguments, lengths and fields, or state `initialized(x)`. |
+| `requires c` | The caller proves the condition at every call. Conditions compare arguments, lengths and fields, or state `initialized(x)`. |
 | `ensures c` | The translator adds the fact after the call. `ensures a implies b` adds `b` when `a` holds. Predicates include `initialized`, `comparable`, `iterator`, `reflects(result, x)` and `invokes(result, f)`. |
 | `calls f, Method` | The call may invoke the named function parameters, exported methods of reachable values, or reflected handles. |
 | `calls any` | The call may invoke every function argument, every exported method and function reachable from its arguments, and the callbacks its package retained earlier. |
@@ -81,7 +81,7 @@ These specifications are trusted, not proved. The review of a change to these fi
 
 ## Trusted local functions
 
-The model has no reflection. **A local function that calls into `reflect` is not verified.** It needs an unchecked specification, written in the same form as a library specification under the import path of its package, for example `specs/github.com/peterzeller/go-verify/internal/property/worker.goverify`. The body of such a function, and the closures inside it, are then trusted. Callers rely on the specification, and Lean checks its `requires` at each call.
+The model has no reflection. **A local function that calls into `reflect` is not verified.** It needs an unchecked specification, written in the same form as a library specification under the import path of its package, for example `specs/github.com/peterzeller/go-verify/internal/property/worker.goverify`. The body of such a function, and the closures inside it, are then trusted. Callers rely on the specification, and each caller proves its `requires`.
 
 A trusted body belongs to its package, so it may write and call unexported fields and methods of the types that package declares. `writes p` and `calls Method` cover those as well. Keep this core small. Give each trusted function a narrow signature, keep its body short, do the checks that need no reflection in a verified caller, and prefer rewriting without reflection. `guard` formats type names with `%T` of an empty array instead of `reflect.TypeFor`. The property worker keeps its reflective decoding and calls in about twenty small helpers, while the request handling around them is verified.
 

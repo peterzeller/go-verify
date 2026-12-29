@@ -1,0 +1,15 @@
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Solve use text_len_is, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.Label as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps;
+      lent = nothing_lent;
+      requires = λ _ _. tt;
+      then = λ r later _ _ returned.
+          (omega (words, text_len_is), finishes nothing λ back can. omega (words, text_len_is));
+    })

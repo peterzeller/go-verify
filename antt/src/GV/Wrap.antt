@@ -1,0 +1,266 @@
+-- Machine integers for `omega`: one linear equation for each operation. They
+-- cover overflow, so nothing has to be small.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from goverify.GV.Facts use eqb_refl
+from goverify.GV.Operators use invert, negate, quot, rem
+from goverify.GV.Solve use numbers, to_int_lit
+from goverify.GV.World use
+    Bits, Slice, add, bits, bits_ext, bits_fits, bits_val, capacity, eqb, len, lit, mul, of_int,
+    same_pair, same_unit, sub, to_int, word
+use native.Bool as N
+use native.Int as Z
+from native.Int use up, ℤ
+use native.Nat as M
+from native.Nat use mod-eq_of_lt
+from std.Bool use Bool, cond, false, true
+from std.Logic use ◌≢◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- 1 if the sign bit is set
+pub minus : {n : ℕ} → Bits n → ℕ
+minus {n} x = cond (N.ltb (2 * x.val) (2 ^ n)) 0 1
+
+-- The value of `x` as a signed integer. The equation comes first, because
+-- `omega` finds `x` in it.
+abbrev pub Signed : {n : ℕ} → Bits n → Type 0
+Signed {n} x =
+    (up (to_int x) + 2 ^ n * minus x ≡ x.val + Z.down (to_int x))
+    × (minus x ≤ 1)
+    × (2 * up (to_int x) < 2 ^ n)
+    × (2 * Z.down (to_int x) ≤ 2 ^ n)
+    × (x.val < 2 ^ n)
+
+pub signed : {n : ℕ} (x : Bits n) → Signed x
+unfolding to_int minus
+signed {n} x = go (N.ltb (2 * x.val) (2 ^ n)) refl
+  where
+    go : (b : Bool) → N.ltb (2 * x.val) (2 ^ n) ≡ b → Signed x
+    go true e =
+        let v : to_int x ≡ Z.of_nat x.val = rw e refl in
+        let m : minus x ≡ 0 = rw e refl in
+        let small : 2 * x.val < 2 ^ n = grind in
+        (rw (v, m) (omega numbers), omega m, rw v (omega (numbers, small)),
+          rw v (omega (numbers, small)), x.fits)
+    go false e =
+        let v : to_int x ≡ Z.◌-◌ (Z.of_nat x.val) (Z.of_nat (2 ^ n)) = rw e refl in
+        let m : minus x ≡ 1 = rw e refl in
+        let big : 2 ^ n ≤ 2 * x.val = grind in
+        (rw (v, m) (omega (numbers, x.fits)), omega m, rw v (omega (numbers, big, x.fits)),
+          rw v (omega (numbers, big, x.fits)), x.fits)
+
+-- How often a sum, a difference or a product wraps around
+pub wraps : (n k : ℕ) → ℕ
+wraps n k = k / 2 ^ n
+
+-- `x` is `k` modulo 2^n.
+abbrev pub Wraps : {n : ℕ} → Bits n → ℕ → Type 0
+Wraps {n} x k = (x.val + 2 ^ n * wraps n k ≡ k) × (x.val < 2 ^ n)
+
+pub bits_wrap : (n k : ℕ) → Wraps (bits n k) k
+unfolding wraps
+bits_wrap n k = (omega, (bits n k).fits)
+
+-- The operations. `lit` stands for a constant.
+pub add_val : {n : ℕ} (x y : Bits n) → Wraps (add x y) (x.val + y.val)
+unfolding add
+add_val {n} x y = bits_wrap n (x.val + y.val)
+
+pub sub_val : {n : ℕ} (x y : Bits n)
+    → ((sub x y).val + y.val + 2 ^ n * wraps n (x.val + (2 ^ n - y.val)) ≡ x.val + 2 ^ n)
+      × ((sub x y).val < 2 ^ n)
+unfolding sub
+sub_val {n} x y = (omega (bits_wrap n (x.val + (2 ^ n - y.val)), y.fits), bits_fits n _)
+
+pub mul_val : {n : ℕ} (x y : Bits n) → Wraps (mul x y) (x.val * y.val)
+unfolding mul
+mul_val {n} x y = bits_wrap n (x.val * y.val)
+
+pub mul_const : (x : Bits 64) (k : ℕ) → k < 2 ^ 64 → Wraps (mul x (lit k)) (x.val * k)
+unfolding mul lit
+mul_const x k h = let e : k % 2 ^ 64 ≡ k = mod-eq_of_lt h in rw e (bits_wrap 64 (x.val * k))
+
+pub const_mul : (x : Bits 64) (k : ℕ) → k < 2 ^ 64 → Wraps (mul (lit k) x) (k * x.val)
+unfolding mul lit
+const_mul x k h = let e : k % 2 ^ 64 ≡ k = mod-eq_of_lt h in rw e (bits_wrap 64 (k * x.val))
+
+pub lit_val : (k : ℕ) → k < 2 ^ 64 → (lit k).val ≡ k
+unfolding lit
+lit_val k h = mod-eq_of_lt h
+
+pub negate_val : {n : ℕ} (x : Bits n)
+    → ((negate x).val + x.val + 2 ^ n * wraps n (2 ^ n - x.val) ≡ 2 ^ n) × ((negate x).val < 2 ^ n)
+unfolding negate
+negate_val {n} x = (omega (bits_wrap n (2 ^ n - x.val), x.fits), bits_fits n _)
+
+pub invert_val : {n : ℕ} (x : Bits n) → (invert x).val + x.val + 1 ≡ 2 ^ n
+unfolding invert
+invert_val {n} x =
+    let e : (2 ^ n - 1 - x.val) % 2 ^ n ≡ 2 ^ n - 1 - x.val = mod-eq_of_lt (omega x.fits) in
+    rw e (omega x.fits)
+
+pub len_val : {A : Type 0} (s : Slice A) → ((len s).val ≡ s.size) × (s.size < 9223372036854775808)
+unfolding len
+len_val s = (mod-eq_of_lt (omega (s.fits, s.small)), omega (s.fits, s.small))
+
+-- ── Tests
+
+pub same_val : {n : ℕ} {x y : Bits n} → eqb x y ≡ true → x.val ≡ y.val
+same_val e = grind
+
+pub other_val : {n : ℕ} {x y : Bits n} → eqb x y ≡ false → x.val ≢ y.val
+other_val e = grind
+
+pub equal_val : {n : ℕ} {x y : Bits n} → x ≡ y → x.val ≡ y.val
+equal_val e = ap (λ z. z.val) e
+
+pub by_val : {n : ℕ} {x y : Bits n} → x.val ≡ y.val → x ≡ y
+by_val e = bits_ext e
+
+-- ── Division, which rounds toward zero
+
+pub quot_parts : (a : ℤ) (k : ℕ)
+    → 0 < k
+    → (up (quot a (Z.of_nat k)) ≡ up a / k) × (Z.down (quot a (Z.of_nat k)) ≡ Z.down a / k)
+unfolding quot
+quot_parts a k h = go (Z.ltb a Z.𝟘) refl
+  where
+    up_k : up (Z.of_nat k) + Z.down (Z.of_nat k) ≡ k
+    up_k = omega numbers
+
+    pos : Z.ltb (Z.of_nat k) Z.𝟘 ≡ false
+    pos = (Z.ltb-eq-false_iff _ _).1 (omega (numbers, h))
+
+    go : (b : Bool)
+        → Z.ltb a Z.𝟘 ≡ b
+        → (up (quot a (Z.of_nat k)) ≡ up a / k) × (Z.down (quot a (Z.of_nat k)) ≡ Z.down a / k)
+    go true e =
+        let u : up a ≡ 0 = omega (numbers, (Z.ltb-eq-true_iff _ _).0 e) in
+        let t : up a + Z.down a ≡ Z.down a = omega u in
+        rw (e, pos, up_k, t, u) (omega (numbers, h), omega (numbers, h))
+    go false e =
+        let u : Z.down a ≡ 0 = omega (numbers, (Z.ltb-eq-false_iff _ _).0 e) in
+        let t : up a + Z.down a ≡ up a = omega u in
+        rw (e, pos, up_k, t, u) (omega (numbers, h), omega (numbers, h))
+
+pub rem_parts : (a : ℤ) (k : ℕ)
+    → 0 < k
+    → (up (rem a (Z.of_nat k)) ≡ up a % k) × (Z.down (rem a (Z.of_nat k)) ≡ Z.down a % k)
+unfolding rem
+rem_parts a k h = go (Z.ltb a Z.𝟘) refl
+  where
+    up_k : up (Z.of_nat k) + Z.down (Z.of_nat k) ≡ k
+    up_k = omega numbers
+
+    go : (b : Bool)
+        → Z.ltb a Z.𝟘 ≡ b
+        → (up (rem a (Z.of_nat k)) ≡ up a % k) × (Z.down (rem a (Z.of_nat k)) ≡ Z.down a % k)
+    go true e =
+        let u : up a ≡ 0 = omega (numbers, (Z.ltb-eq-true_iff _ _).0 e) in
+        let t : up a + Z.down a ≡ Z.down a = omega u in
+        rw (e, up_k, t, u) (omega (numbers, h), omega (numbers, h))
+    go false e =
+        let u : Z.down a ≡ 0 = omega (numbers, (Z.ltb-eq-false_iff _ _).0 e) in
+        let t : up a + Z.down a ≡ up a = omega u in
+        rw (e, up_k, t, u) (omega (numbers, h), omega (numbers, h))
+
+lit_int : (k : ℕ) → k < 9223372036854775808 → to_int (lit k) ≡ Z.of_nat k
+lit_int k h = to_int_lit k h
+
+-- `x / k` and `x % k` for a constant
+pub quot_const : (a : ℤ) (k : ℕ)
+    → 0 < k
+    → k < 9223372036854775808
+    → (up (quot a (to_int (lit k))) ≡ up a / k) × (Z.down (quot a (to_int (lit k))) ≡ Z.down a / k)
+quot_const a k h l = rw (lit_int k l) (quot_parts a k h)
+
+pub rem_const : (a : ℤ) (k : ℕ)
+    → 0 < k
+    → k < 9223372036854775808
+    → (up (rem a (to_int (lit k))) ≡ up a % k) × (Z.down (rem a (to_int (lit k))) ≡ Z.down a % k)
+rem_const a k h l = rw (lit_int k l) (rem_parts a k h)
+
+pub ruleset wrap = (numbers, Z.division, signed, add_val, sub_val, mul_const, const_mul, lit_val,
+    negate_val, invert_val, len_val, quot_const, rem_const, same_val, other_val, equal_val, by_val)
+
+-- ── Products
+
+-- Words agree if their numbers differ by a multiple of 2^64.
+same_word : (a b k l : ℕ) → a + 2 ^ 64 * k ≡ b + 2 ^ 64 * l → bits 64 a ≡ bits 64 b
+same_word a b k l e = bits_ext (omega (bits_wrap 64 a, bits_wrap 64 b, e))
+
+pub mul_comm : (x y : Bits 64) → mul x y ≡ mul y x
+unfolding mul
+mul_comm x y = ap (bits 64) (M.mul_comm x.val y.val)
+
+pub mul_over_add : (x y z : Bits 64) → mul x (add y z) ≡ add (mul x y) (mul x z)
+unfolding mul add wraps
+mul_over_add x y z =
+    let product = x.val * wraps 64 (y.val + z.val) in
+    let carry = wraps 64 (x.val * y.val) + wraps 64 (x.val * z.val) in
+    let left : x.val * (add y z).val + 2 ^ 64 * product ≡ x.val * y.val + x.val * z.val =
+      omega (ap (λ n. x.val * n) (add_val y z).0) in
+    let right : (mul x y).val + (mul x z).val + 2 ^ 64 * carry ≡ x.val * y.val + x.val * z.val =
+      omega (add_val (mul x y) (mul x z), mul_val x y, mul_val x z) in
+    same_word _ _ product carry (left ∙ sym right)
+
+-- One more round of a loop that adds up `y`
+pub next_product : (x y : Bits 64) → mul (add x (lit 1)) y ≡ add (mul x y) y
+unfolding lit mul
+next_product x y =
+    mul_comm (add x (lit 1)) y
+    ∙ mul_over_add y x (lit 1)
+    ∙ ap (λ p. add p (mul y (lit 1))) (mul_comm y x)
+    ∙ ap (add (mul x y)) (ap (bits 64) (M.mul-one y.val) ∙ bits_val y)
+
+pub zero_product : (y : Bits 64) → mul (lit 0) y ≡ lit 0
+unfolding lit mul
+zero_product y = ap (bits 64) (M.zero-mul y.val)
+
+-- The counter after the last round
+pub reached :
+    (i n : Bits 64) → Z.◌≤◌ (to_int i) (to_int n) → Z.ltb (to_int i) (to_int n) ≡ false → i ≡ n
+reached i n low high = bits_ext (omega (wrap, low, high))
+
+pub full_slice : {A : Type 0} (s : Slice A) → s.capacity ≤ s.size → eqb (len s) (capacity s) ≡ true
+unfolding len capacity
+full_slice s h =
+    let e : s.size ≡ s.capacity = omega (s.fits, h) in
+    ap (λ n. eqb (word n) (word s.capacity)) e ∙ eqb_refl (word s.capacity)
+
+pub equal_words : {n : ℕ} {x y : Bits n} → x ≡ y → eqb x y ≡ true
+equal_words {n} {x} e = ap (eqb x) (sym e) ∙ eqb_refl x
+
+pub ruleset products =
+    (mul_over_add, next_product, zero_product, reached, full_slice, same_pair, same_unit)
+
+-- ── Examples
+
+before_zero : (x : Bits 64)
+    → eqb x (lit 0) ≡ false
+    → Z.◌≤◌ Z.𝟘 (to_int x)
+    → Z.◌≤◌ Z.𝟘 (to_int (sub x (lit 1)))
+before_zero x a b = omega wrap
+
+three : (x y : Bits 64)
+    → Z.◌≤◌ (to_int x) (Z.of_nat 100)
+    → Z.◌≤◌ (to_int y) (Z.of_nat 100)
+    → Z.◌≤◌ Z.𝟘 (Z.◌+◌ (to_int x) (to_int y))
+    → to_int (add (add x y) (lit 1)) ≡ Z.◌+◌ (to_int x) (Z.◌+◌ (to_int y) (Z.of_nat 1))
+three x y a b c = omega wrap
+
+swapped : (x y z : Bits 64) → add (add x y) z ≡ add (add z y) x
+swapped x y z = omega wrap
+
+wider : (x : Bits 32) → to_int (of_int 64 (to_int x)) ≡ to_int x
+wider x = omega wrap
+
+half : (x : Bits 64)
+    → Z.◌≤◌ Z.𝟘 (to_int x)
+    → Z.◌≤◌ (to_int (of_int 64 (quot (to_int x) (to_int (lit 2))))) (to_int x)
+half x h = omega wrap
+
+middle : (x y : Bits 64)
+    → Z.◌≤◌ Z.𝟘 (to_int x)
+    → Z.◌<◌ (to_int x) (to_int y)
+    → Z.◌<◌ (to_int (add x (of_int 64 (quot (to_int (sub y x)) (to_int (lit 2)))))) (to_int y)
+middle x y h k = omega wrap

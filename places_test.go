@@ -67,7 +67,7 @@ func TestAssertCommands(t *testing.T) {
 	if _, ok := list[0].(ir.If); !ok || len(list) != 3 || list[1].(ir.Check).ID != 1 || list[2].(ir.Check).ID != 2 || len(p.Asserts) != 2 {
 		t.Fatalf("expected both asserts after the whole statement: %#v", p.Body)
 	}
-	containsAll(t, load(fixture(t, "asserts"), "").translate("OrNew").module(), "Cmd.check", "some")
+	containsAll(t, load(fixture(t, "asserts"), "").translate("OrNew").module(), "C.check")
 	// The operands of || share the branch, so its call is translated twice.
 	dir := pointerFixture(t, "func G(n int) bool { return n > 0 }\nfunc H() {}\nfunc F(n int) { if G(n) || G(n+1) { H() } }",
 		"func G(n int) bool {} func H() {} func F(n int) { before call G 2 { assert n <= 0 } before call H { assert true } }")
@@ -130,41 +130,36 @@ func assertsWith(t *testing.T, changes ...string) string {
 	return dir
 }
 
-// Each false or missing assert leaves the condition open that states it.
+// The saved proof of a function fits no false or missing assert.
 func TestAssertProofs(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	for _, tc := range []struct{ name, fn, from, to, open string }{
-		{"after if", "Clamp", "assert lo <= x", "assert lo < x", "assert1.holds"},
-		{"conjunct", "Clamp", "x <= hi && (", "x < hi && (", "assert2.holds1"},
-		{"after call", "Twice", "assert c.N == 3", "assert c.N == 4", "assert2.holds"},
-		{"permission twice", "Twice", "c.N == 1 && write(c)", "c.N == 1 && write(c) && write(c)", "assert1.apart"},
-		{"missing permission", "Second", "p.next != nil", "p.next != nil && write(p)", "assert1.writes"},
-		{"in loop", "Max", "assert x <= m", "assert x < m", "assert1.holds"},
-		{"before call", "Twice", "assert c.N == 1", "assert c.N == 2", "assert1.holds"},
-		{"after loop", "Max", "assert forall x in xs { x <= m }", "assert forall x in xs { x < m }", "assert2.holds"},
-		{"end of function", "Reset", "seq[int]{7}", "seq[int]{8}", "if1_else.assert2.holds"},
-		{"contradiction", "OrNew", "assert c != nil", "assert false", "assert1.holds"},
-		{"without the steps", "Ends", "assert xs[1] <= xs[2]", "", "a part of"},
-		{"without the nodes", "Second", "before return { assert p != nil && p.next != nil }", "", "a part of ensures"},
+	needsAntt(t)
+	for _, tc := range []struct{ name, fn, from, to string }{
+		{"after if", "Clamp", "assert lo <= x", "assert lo < x"},
+		{"conjunct", "Clamp", "x <= hi && (", "x < hi && ("},
+		{"after call", "Twice", "assert c.N == 3", "assert c.N == 4"},
+		{"permission twice", "Twice", "c.N == 1 && write(c)", "c.N == 1 && write(c) && write(c)"},
+		{"missing permission", "Second", "p.next != nil", "p.next != nil && write(p)"},
+		{"in loop", "Max", "assert x <= m", "assert x < m"},
+		{"before call", "Twice", "assert c.N == 1", "assert c.N == 2"},
+		{"after loop", "Max", "assert forall x in xs { x <= m }", "assert forall x in xs { x < m }"},
+		{"end of function", "Reset", "seq[int]{7}", "seq[int]{8}"},
+		{"contradiction", "OrNew", "assert c != nil", "assert false"},
+		{"without the steps", "Ends", "assert xs[1] <= xs[2]", ""},
+		{"without the nodes", "Second", "before return { assert p != nil && p.next != nil }", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			dir := assertsWith(t, tc.from, tc.to)
 			src := load(dir, "")
-			expect(t, unproved, tc.open, func() { fixtureChecker(t, src).proveSteps(src.translate(tc.fn)) })
+			refuse(t, src, tc.fn, contents(t, filepath.Join(dir, "proofs", tc.fn+".antt")))
 		})
 	}
 }
 
 // The model stops at a false assert. The native worker doesn't see it.
 func TestAssertRuns(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Lean integration")
-	}
-	dir := t.TempDir()
-	compileRunner(dir)
+	needsAntt(t)
+	dir := modelProject(t.TempDir())
 	for _, tc := range []struct {
 		name, fn, from, to string
 		input              property.Case

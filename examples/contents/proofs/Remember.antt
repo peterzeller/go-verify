@@ -1,0 +1,21 @@
+from goverify.GV.Auto use maps, routine
+from goverify.GV.Collect use collections, or_comm
+from goverify.GV.Proof use after_store, unchanged
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_contents_Remember as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires. (grind only (routine, start.writes), (grind only (routine, start.writes),
+      record {
+        then = λ yes. (grind only (routine, requires),
+            record {
+              owned = grind only (routine, start.writes, requires);
+              then = finishes (after_store (unchanged start)) λ back can.
+                  (grind only (routine, can), (grind only (routine, start.writes),
+                    λ x. grind only (maps, collections, or_comm, requires)));
+            });
+        otherwise = λ no. finishes (unchanged start) λ back can. (grind only (routine, can),
+            (grind only (routine, start.writes), λ x. grind only (maps, collections, or_comm, no)));
+      })))

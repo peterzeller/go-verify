@@ -16,7 +16,7 @@ func TestAliasTranslation(t *testing.T) {
 		t.Fatal("lost distinct permissions")
 	}
 	// Each Go statement is one command. Aliases are ordinary variables: which
-	// memory they share is for Lean to find out.
+	// memory they share is for the proof to find out.
 	body := p.Body.(ir.Block).List
 	middle := body[1].(ir.Assign)
 	store := body[3].(ir.Store)
@@ -62,18 +62,7 @@ func TestRegionRejections(t *testing.T) {
 		})
 	}
 }
-
-func testAliasProofs(t *testing.T, c *checker) {
-	src := load(fixture(t, "aliases"), "")
-	for _, fn := range []string{"Overlap", "WriteThrough", "AppendInPlace"} {
-		t.Run(fn, func(t *testing.T) {
-			_, proof := src.paths(fn)
-			proves(t, "aliases/"+fn, func() { c.prove(src.translate(fn), proof, []byte(contents(t, proof))) })
-		})
-	}
-}
-
-func testAliasWorkers(t *testing.T, runner string) {
+func testAliasWorkers(t *testing.T, runner *anttProject) {
 	t.Run("range saved descriptor over updated backing", func(t *testing.T) {
 		dir := t.TempDir()
 		write(filepath.Join(dir, "view.go"), `package example

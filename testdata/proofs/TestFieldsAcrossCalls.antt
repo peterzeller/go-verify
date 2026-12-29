@@ -1,0 +1,67 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Expr use Says
+from goverify.GV.Facts use full_pos
+from goverify.GV.Proof use exists, nothing_lent, unchanged
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, continues, finishes, loops
+from goverify.GV.World use Shares, World, at
+use goverify.Generated.Drain as G
+from std.Path use refl, ◌∙◌
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (deps : G.deps w args o) (requires : Says (G.spec_pre w args)) where
+  body : G.Loop1_body q w args o
+  body now u here test = record {
+    meets = deps.0;
+    lent = record {
+      apart = grind only routine;
+      full = grind only here.owned.full;
+      part = grind only routine;
+    };
+    requires =
+        λ lent can. (grind only requires, (grind only (requires, can), grind only here.invariant));
+    then = λ r later _ _ returned. record {
+      then = λ yes.
+          finishes
+            (record {
+              apart = grind only routine;
+              full = grind only returned.gains.full;
+              part = grind only routine;
+            })
+            λ back can. (grind only (requires, can), grind only returned.ensures);
+      otherwise = λ no. record {
+        meets = deps.1;
+        lent = nothing_lent;
+        requires = λ _ _. tt;
+        then = λ r2 later2 _ _ returned2.
+            let mine = returned.gains.full (at args.s 0) (grind only requires) in
+            let old = exists returned.valid (at args.s 0) (full_pos mine) in
+            continues
+              (record {
+                apart = grind only routine;
+                full = λ l e.
+                    let full = returned.gains.full l e in
+                    returned2.frame.own l (exists returned.valid l (full_pos full)) refl ∙ full;
+                part = grind only routine;
+              })
+              (grind only (routine, returned.ensures, returned2.frame.heap (at args.s 0),
+                returned2.frame.own (at args.s 0), mine, old))
+              (grind only (returned.ensures, no, returned2.frame.heap (at args.s 0), old))
+              (grind only requires,
+                (grind only (routine, requires, returned2.frame.own (at args.s 0), mine, old),
+                grind only (returned.ensures, returned2.frame.heap (at args.s 0), old)));
+      };
+    };
+  }
+
+  exit : G.Loop1_exit q w args o
+  exit now u here test =
+      finishes here.owned λ back can. (grind only test, grind only here.invariant)
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ given. (grind only (routine, start.writes, given), tt)),
+    λ requires.
+      loops (unchanged start) (grind only requires)
+        (grind only requires, (grind only requires, grind only requires))
+        (body w q args o start deps requires) (exit w q args o start deps requires))

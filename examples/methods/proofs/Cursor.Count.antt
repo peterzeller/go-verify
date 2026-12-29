@@ -33,7 +33,7 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
       → L.toks ints args.c now ≡ xs
   same_tokens frame =
       ap mem_slice.dec
-        (frame.heap (at args.c 0) (exists {w = w} start.valid _ (before.field 0)) refl)
+        (frame.heap (at args.c 0) (exists start.valid _ (before.field 0)) refl)
 
   body : G.Loop1_body q w args o xs
   body now u here test =
