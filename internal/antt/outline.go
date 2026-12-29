@@ -67,6 +67,7 @@ type outline struct {
 	steps  int
 	calls  int
 	loops  int               // outer loops
+	part   bool              // inside the proof of a named loop
 	proved map[string]string // the statements of the named loops
 	parts  strings.Builder   // their proofs
 }
@@ -503,6 +504,9 @@ func (d *definitions) sure(f term) bool {
 	case "E.when":
 		return d.sure(f.args[1])
 	}
+	if body, ok := d.facts[f.head]; ok {
+		return d.sure(body)
+	}
 	return false
 }
 
@@ -691,6 +695,17 @@ func (o *outline) loop(name string, at place, next after) string {
 	if old, ok := o.proved[name]; ok && (!named || old != statement) {
 		return o.hole("loop", at) // the other path gets here with other values
 	}
+	// A later loop is part of the exit of this one, among the declarations.
+	extra := " w q args o start"
+	if o.calls > 0 {
+		extra += " deps"
+	}
+	if !o.trivial("spec_pre") {
+		extra += " requires"
+	}
+	if o.part {
+		extra = ""
+	}
 	isRange := c.head == "C.range"
 	now, u, here, test := o.fresh("now"), o.fresh("u"), o.fresh("here"), o.fresh("test")
 
@@ -733,6 +748,8 @@ func (o *outline) loop(name string, at place, next after) string {
 		}
 		return "continues " + held + " " + o.hole("bounded_next", at) + " " + o.hole("decreases", at) + " " + invariant("next", at)
 	}
+	part := o.part
+	o.part = part || named
 	body := o.command(statements, inside, func(end string, at place) string {
 		switch end {
 		case "C.brk":
@@ -746,6 +763,7 @@ func (o *outline) loop(name string, at place, next after) string {
 		return next(end, at)
 	})
 	exit := next("C.next", outside)
+	o.part = part
 	names := now + " " + u + " " + here + " " + test
 	body = binding + body
 	if named {
@@ -759,18 +777,13 @@ func (o *outline) loop(name string, at place, next after) string {
 				o.parts.WriteString(prefix + part.name + " : G.L" + name[1:] + "_" + part.name + statement + "\n" + prefix + part.name + " " + names + " =\n    " + indent(part.proof, 4) + "\n\n")
 			}
 		}
-		extra := " w q args o start"
-		if o.calls > 0 {
-			extra += " deps"
-		}
-		if !o.trivial("spec_pre") {
-			extra += " requires"
-		}
 		body, exit = name+"_body", name+"_exit"
 		if o.loops == 1 {
 			body, exit = "body", "exit"
 		}
-		body, exit = "("+body+extra+")", "("+exit+extra+")"
+		if extra != "" {
+			body, exit = "("+body+extra+")", "("+exit+extra+")"
+		}
 	} else {
 		body, exit = "(λ "+names+".\n    "+indent(body, 4)+")", "(λ "+names+".\n    "+indent(exit, 4)+")"
 	}
@@ -810,10 +823,10 @@ func (o *outline) statement(name string, at place) (string, bool) {
 // vocabulary lists the names that an outline takes from the library.
 var vocabulary = []struct{ module, names string }{
 	{"goverify.GV.Append", "appending"},
-	{"goverify.GV.Auto", "arrays constants keyed machine maps routine"},
+	{"goverify.GV.Auto", "arrays constants keyed literals machine maps routine written"},
 	{"goverify.GV.Collect", "collections or_comm"},
 	{"goverify.GV.Parts", "parts placed"},
-	{"goverify.GV.Wrap", "products wrap"},
+	{"goverify.GV.Wrap", "equal_words products wrap"},
 	{"goverify.GV.Cmd", "Calls"},
 	{"goverify.GV.Expr", "Says"},
 	{"goverify.GV.Permission", "readable writable"},

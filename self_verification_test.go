@@ -79,7 +79,7 @@ func TestSelfVerification(t *testing.T) {
 		".(destination).blank", ".isLiteral", ".(*anttModel).Close", ".specKey", ".(*parser).cur",
 		".(*parser).pop", ".(*parser).eat", ".(*parser).want", ".appendToken", ".(observation).failed",
 		".isReturn", ".record", ".project", ".zero", "/internal/ir.GoSizes", "/internal/ir.IsTuple",
-		"/internal/property.index", "/internal/property/worker.gvBool", ".newLibrary", "/internal/guard.(Problem).Error",
+		"/internal/property.index", "/internal/property/worker.gvBool", ".newLibrary", "/internal/antt.(term).isEmpty", "/internal/guard.(Problem).Error",
 	}
 	for _, node := range strings.Fields(`
 		Skip Reject Block Assign If Check Return Break Continue Loop

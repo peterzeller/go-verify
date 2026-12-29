@@ -134,6 +134,9 @@ func unproven(t *testing.T) string {
 func TestAnttOutlines(t *testing.T) {
 	needsAntt(t)
 	root := unproven(t)
+	// The examples have no function with one loop after another.
+	write(filepath.Join(root, "examples", "loops", "loops.go"), sequentialLoops)
+	write(filepath.Join(root, "examples", "loops", "loops.goverify"), sequentialContracts)
 	projectOutput(t, verified, "generate", root+"/...")
 	p := editorProject(root)
 	p.tool = anttTool(anttHome())
@@ -489,6 +492,55 @@ bad = P.sound (P.apart reader writer) refl
 		t.Fatalf("overlapping read and write: %s", log)
 	}
 }
+
+const sequentialLoops = `package loops
+
+func Twice(n int) int {
+	x := 0
+	for i := 0; i < n; i++ {
+		x = i
+	}
+	for i := 0; i < n; i++ {
+		for j := 0; j < 3; j++ {
+			x = one(j)
+		}
+	}
+	return x
+}
+
+func Ranges(xs, ys []int) int {
+	x := 0
+	for i := range xs {
+		x = xs[i]
+	}
+	if x > 0 {
+		for _, y := range ys {
+			x = y
+		}
+	}
+	return x
+}
+
+func one(x int) int { return 1 }
+`
+
+const sequentialContracts = `package loops
+
+func Twice(n int) int {
+	requires 0 <= n
+	loop 1 { invariant 0 <= i && i <= n; decreases n - i }
+	loop 2 { invariant 0 <= i && i <= n; decreases n - i }
+	loop 3 { invariant 0 <= j && j <= 3; decreases 3 - j }
+}
+
+func Ranges(xs, ys []int) int {
+	borrows read(xs) && read(ys)
+	loop 1 { invariant true }
+	loop 2 { invariant true }
+}
+
+func one(x int) int { ensures result == 1 }
+`
 
 // Total correctness is a statement about runs, whatever the generated
 // conditions say. These are small programs with a proof or a refutation of it.

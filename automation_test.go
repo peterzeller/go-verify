@@ -37,6 +37,92 @@ func TestProofSearch(t *testing.T) {
 }
 
 // The search leaves a hole for what it can't prove, and ends in time.
+// The search computes with collections that are written out, compares structs
+// and follows sums through calls. A slightly wrong claim stays open.
+func TestProofSearchCollections(t *testing.T) {
+	needsAntt(t)
+	dir := t.TempDir()
+	write(filepath.Join(dir, "go.mod"), "module test.local/search\n\ngo 1.24.4\n")
+	write(filepath.Join(dir, "search.go"), searchedProgram)
+	write(filepath.Join(dir, "search.goverify"), searchedContracts)
+	for name, holds := range map[string]bool{
+		"sets": true, "bags": true, "taken": true, "wide": true, "same": true, "split": true,
+		"wrongSet": false, "wrongBag": false, "wrongWide": false,
+	} {
+		t.Run(name, func(t *testing.T) {
+			search := []string{"prove", "--search-time", "20s", "--func", name, dir}
+			if !holds {
+				expect(t, unproved, "goal ?", func() { run(search) })
+				return
+			}
+			projectOutput(t, verified, search...)
+			projectOutput(t, verified, "check", "--func", name, dir)
+		})
+	}
+}
+
+const searchedProgram = `package search
+
+type box struct{ w, h int }
+
+func sets()     {}
+func bags()     {}
+func taken()    {}
+func wrongSet() {}
+func wrongBag() {}
+
+func widen(b box, w int) box { return box{w, b.h} }
+
+func wide() bool      { return widen(box{2, 5}, 10) == box{10, 5} }
+func wrongWide() bool { return widen(box{2, 5}, 10) == box{2, 5} }
+
+func same(p, q int) bool { return true }
+
+func add(a, b int) int { return a + b }
+
+func split(a, b, i int) bool { return add(a, b) == add(a+i, b-i) }
+`
+
+const searchedContracts = `package search
+
+def both(p int, q int) bool { return true }
+
+func sets() {
+	before return {
+		assert set[int]{1, 2} + set[int]{2, 3} == set[int]{3, 1, 2}
+		assert forall s set[int] { forall t set[int] { s + t == t + s } }
+	}
+}
+
+func bags() {
+	before return {
+		assert multiset[int]{1, 2} + multiset[int]{2} == multiset[int]{2, 1, 2}
+		assert forall s multiset[int] { forall t multiset[int] { s & t == t & s } }
+	}
+}
+
+func taken() { before return { assert seq[int]{1, 2, 3}[1:3] == seq[int]{2, 3} } }
+
+func wrongSet() { before return { assert set[int]{1, 2} + set[int]{2, 3} == set[int]{3, 1} } }
+
+func wrongBag() { before return { assert multiset[int]{1} + multiset[int]{1} == multiset[int]{1} } }
+
+func widen(b box, w int) box {
+	ensures result.w == w
+	ensures result.h == b.h
+}
+
+func wide() bool { ensures result }
+
+func wrongWide() bool { ensures result }
+
+func same(p, q int) bool { ensures result == both(p, q) }
+
+func add(a, b int) int { ensures result == a + b }
+
+func split(a, b, i int) bool { ensures result }
+`
+
 func TestProofSearchFails(t *testing.T) {
 	needsAntt(t)
 	open := func(dir, name, hole string, flags ...string) {

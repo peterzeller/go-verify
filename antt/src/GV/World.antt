@@ -767,6 +767,15 @@ eq_pair {A} {B} a b = record {
   refl = λ x. rw (a.refl x.0, b.refl x.1) refl;
 }
 
+pub same_pair : {A B : Type 0} (a : Eq A) (b : Eq B) (x y : Pair A B)
+    → (eq_pair a b).same x y ≡ a.same x.0 y.0 && b.same x.1 y.1
+unfolding eq_pair
+same_pair a b x y = refl
+
+pub same_unit : (x y : Unit) → eq_unit.same x y ≡ true
+unfolding eq_unit
+same_unit x y = refl
+
 pub eq_array : {A : Type 0} (n : ℕ) → Eq A → Eq (Arr n A)
 unfolding Arr
 eq_array zero a = eq_unit

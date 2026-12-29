@@ -1,21 +1,25 @@
 -- Lists of facts for the closers of routine holes. go-verify prove tries them
 -- on a new proof, and a saved proof can name them too.
+from goverify.GV.Contents use
+    all_in, by, distinct, drop_one, fewer, has, keep, put_at, same_list, shared, times
 from goverify.GV.Facts use
     dec_enc, eq_of_eqb, eqb_nat, eqb_refl, in_dict, in_object, in_region, ne_of_eqb, same_refl
 from goverify.GV.Maps use
-    entries_hold, entries_kept, entries_new, entries_updated, found_first, found_later, found_none,
-    found_without, present_first, present_later
-from goverify.GV.Solve use auto, double, len_none, len_some, text_len_is, widen_is
+    entries_hold, entries_kept, entries_new, entries_nil, entries_updated, found_first, found_later,
+    found_none, found_without, present_first, present_later
+from goverify.GV.Solve use auto, double, len_none, len_some, take_all, text_len_is, widen_is
 from goverify.GV.World use
-    Arr, add, at_index, capacity, fill, item, len, lit, mul, replace, sub, text_len, to_int
+    Arr, add, at_index, capacity, drop, fill, found, item, len, lit, mul, present, replace, sub,
+    text_len, to_int, without
+use native.Int as Z
 
 -- Numbers, the heap and permissions
 pub ruleset routine =
     (auto, in_object, in_region, same_refl, dec_enc, eqb_nat, len_none, len_some, widen_is)
 
 -- What a map holds
-pub ruleset maps = (entries_updated, entries_new, entries_hold, entries_kept, found_first,
-    present_first, found_none, found_without, eqb_refl)
+pub ruleset maps = (entries_updated, entries_new, entries_nil, entries_hold, entries_kept,
+    found_first, present_first, found_none, found_without, eqb_refl)
 
 -- Maps, texts and permissions
 pub ruleset keyed = (auto, maps, in_object, in_dict, text_len_is, double, found_later,
@@ -29,3 +33,11 @@ pub unfolding arrays = (Arr, fill, item, replace)
 
 -- What to unfold for a claim without variables
 pub unfolding constants = (machine, arrays, len, capacity, text_len, to_int, at_index)
+
+-- What to unfold for a claim about collections that are written out
+pub unfolding literals = (constants, has, times, keep, drop_one, fewer, shared, distinct, all_in,
+    same_list, put_at, by, drop, found, present, without)
+
+-- Rewriting that leaves such a claim to computation
+pub ruleset written = (Z.up-of_nat, take_all, entries_nil, entries_new, entries_updated,
+    entries_hold, eqb_nat, eqb_refl, same_refl, dec_enc)

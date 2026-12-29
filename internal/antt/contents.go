@@ -64,10 +64,11 @@ func (d *definitions) equalContents(c ir.Contents, a, b term) term {
 	case ir.Dict:
 		return app("K.SameDict", d.equality(c.Range), d.equalAt(c.Elem), zeroValue(c.Elem), a, b)
 	}
-	if hasEquality(c.Elem) {
-		return same(a, b)
-	}
-	if e, ok := ir.ContentsOf(c.Elem); ok && e.Kind == ir.Seq && hasEquality(e.Elem) {
+	e, nested := ir.ContentsOf(c.Elem)
+	if hasEquality(c.Elem) || nested && e.Kind == ir.Seq && hasEquality(e.Elem) {
+		if a.isEmpty() && b.isEmpty() { // nothing else tells the type
+			return app("◌≡◌ {A = "+flat(app("List", d.memberType(c)))+"}", a, b)
+		}
 		return same(a, b)
 	}
 	return same(d.sameContents(c, a, b), atom("true"))
@@ -107,8 +108,15 @@ func (d *definitions) contentsSize(c ir.Contents, a term) term {
 	case ir.Dict:
 		a = app("K.distinct", d.sameAt(c.Range), app("K.keys", a))
 	}
+	if a.isEmpty() {
+		return app("Z.of_nat", app("W.count {A = "+flat(d.memberType(c))+"}", a))
+	}
 	return app("Z.of_nat", app("W.count", a))
 }
+
+// isEmpty recognizes the literal of an empty list, which has no type of its
+// own.
+func (t term) isEmpty() bool { return t.head == "[]" && len(t.args) == 0 }
 
 func (p printer) contentsAt(c ir.Contents, a, i term, index types.Type) term {
 	switch c.Kind {

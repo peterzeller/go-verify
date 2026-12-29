@@ -2,7 +2,7 @@
 from goverify.GV.Facts use eqb_nat, same_refl
 from goverify.GV.World use
     Dict, Eq, Mem, Pair, Shares, World, alloc, cells, dict_at, enc_entries, entries, entries_in,
-    found, hold, new_dict, no_entry, present, updated, without, write
+    found, hold, new_dict, nil_dict, no_entry, present, updated, without, write
 from std.Bool use Bool, cond, false, true, true≢false, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Path use ap, refl, ◌≡◌
@@ -29,6 +29,11 @@ pub entries_kept : {κ α : Type 0} (k : Mem κ) (m : Mem α) {w now : World} (d
     → entries k m now d ≡ entries k m w d
 unfolding entries
 entries_kept k m d e = ap (λ v. cond d.nil [] (entries_in k m v)) e
+
+pub entries_nil :
+    {κ α : Type 0} (k : Mem κ) (m : Mem α) (w : World) → entries k m w (nil_dict {κ = κ} {α = α}) ≡ []
+unfolding entries
+entries_nil k m w = refl
 
 pub entries_new : {κ α : Type 0} (k : Mem κ) (m : Mem α) (w : World)
     → entries k m (alloc w (cells [ no_entry ])) (new_dict κ α w.next) ≡ []

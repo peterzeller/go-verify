@@ -6,7 +6,7 @@ from goverify.GV.Operators use invert, negate, quot, rem
 from goverify.GV.Solve use numbers, to_int_lit
 from goverify.GV.World use
     Bits, Slice, add, bits, bits_ext, bits_fits, bits_val, capacity, eqb, len, lit, mul, of_int,
-    sub, to_int, word
+    same_pair, same_unit, sub, to_int, word
 use native.Bool as N
 use native.Int as Z
 from native.Int use up, ℤ
@@ -227,7 +227,11 @@ full_slice s h =
     let e : s.size ≡ s.capacity = omega (s.fits, h) in
     ap (λ n. eqb (word n) (word s.capacity)) e ∙ eqb_refl (word s.capacity)
 
-pub ruleset products = (mul_over_add, next_product, zero_product, reached, full_slice)
+pub equal_words : {n : ℕ} {x y : Bits n} → x ≡ y → eqb x y ≡ true
+equal_words {n} {x} e = ap (eqb x) (sym e) ∙ eqb_refl x
+
+pub ruleset products =
+    (mul_over_add, next_product, zero_product, reached, full_slice, same_pair, same_unit)
 
 -- ── Examples
 

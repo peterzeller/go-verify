@@ -36,7 +36,6 @@ var closers = []closer{
 	{"grind only (auto, parts, FACTS)", ""},
 	{"grind only (auto, products, FACTS)", ""},
 	{"grind only (routine, parts, FACTS, SIZES)", ""},
-	{"unfold constants in refl", ""},
 	{"unfold at_index in grind only (routine, parts, FACTS)", "ensures assert requires"},
 	{"unfold at_index in simp (placed)", "ensures assert"},
 	{"unfold machine without in bits_ext (simp maps)", "ensures assert"},
@@ -46,7 +45,18 @@ var closers = []closer{
 	{"unfold machine len text_len to_int arrays in grind_qf only (FACTS)", ""},
 	{"unfold machine len text_len arrays in cc (FACTS)", "ensures assert"},
 	{"unfold arrays in grind only (routine, FACTS)", ""},
+	{"λ x. unfold literals in grind only (collections, or_comm)", "ensures assert"},
+	{"λ x. omega collections", "ensures assert"},
+	{"grind only (equal_words, wrap, FACTS)", "ensures assert requires"},
+	{"unfold literals in grind only (auto, maps, written, collections, FACTS)", "ensures assert requires"},
 	{"grind (routine)", ""},
+}
+
+// These only compute, so they fail at once. The others can take long to give
+// up on a claim about constants.
+var computing = []closer{
+	{"unfold constants in refl", ""},
+	{"unfold literals in simp written", ""},
 }
 
 // tiers match the facts to leave out at first in proofs about owning
@@ -108,6 +118,9 @@ func Search(p *ir.Program, key string, deadline time.Time, quick bool, check fun
 		}
 	}
 	s.try(attempts(closers[0], all))
+	for _, c := range computing {
+		s.try(attempts(c, all))
+	}
 	// Ask for all closers that first_of can hold in one run, and then which
 	// one it was. An accepted call takes much less time than a refused one.
 	calls := map[string][]string{}
@@ -157,7 +170,7 @@ func Search(p *ir.Program, key string, deadline time.Time, quick bool, check fun
 
 // call reports whether the term is the call of a tactic, as first_of asks.
 func (c closer) call() bool {
-	return !strings.HasPrefix(c.term, "λ") && !strings.HasPrefix(c.term, "unfold")
+	return strings.HasPrefix(c.term, "grind") || strings.HasPrefix(c.term, "omega")
 }
 
 type filling struct {
