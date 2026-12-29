@@ -360,8 +360,9 @@ func (p *anttProject) format(path, proof string) string {
 	return string(out)
 }
 
-// anttNoise matches the counts and hints that antt prints beside errors.
-var anttNoise = regexp.MustCompile(`(?m)^\S+\.antt: (note: |[0-9]+ declaration\(s\) admitted).*\n`)
+// anttNoise matches the counts and hints that antt prints beside errors. The
+// search gives omega facts that it may not read, which is no problem.
+var anttNoise = regexp.MustCompile("(?m)^\\S+\\.antt(: (note: |[0-9]+ declaration\\(s\\) admitted)|:[0-9]+:[0-9]+: note: `omega` does not read this entry, and went on without it).*\n")
 
 // stageAntt puts a function and a proof into the private project.
 func (c *checker) stageAntt(root string, a artifact, proof string) *anttProject {
@@ -421,7 +422,8 @@ func (c *checker) searchAntt(a artifact) *proofInput {
 	workers := min(runtime.GOMAXPROCS(0), maxWorkers)
 	removeAttempts := p.addAttempts(workers)
 	defer removeAttempts()
-	proof, left := antt.Search(a.program, key, deadline, c.quick, workers, func(worker int, candidate string) (string, bool) {
+	options := antt.Options{Deadline: deadline, Workers: workers, Quick: c.quick, Thorough: c.thorough}
+	proof, left := antt.Search(a.program, key, options, func(worker int, candidate string) (string, bool) {
 		module := fmt.Sprintf("worker%d", worker)
 		writeChanged(p.path("Attempt", module), candidate)
 		ctx, cancel := context.WithDeadline(context.Background(), deadline)
@@ -452,7 +454,7 @@ func (c *checker) searchAntt(a artifact) *proofInput {
 		fmt.Printf("%s proof %s\n", done, path)
 	}
 	s.writeGenerated(a)
-	return &proofInput{a: a, path: "search (" + name + ")", proof: proof}
+	return &proofInput{a: a, path: "search (" + name + ")", proof: proof, open: left}
 }
 
 // verifyAntt checks the saved proof of one function. The caller follows the

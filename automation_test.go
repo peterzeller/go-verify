@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -198,15 +199,20 @@ func split(a, b, i int) bool { ensures result }
 
 func TestProofSearchFails(t *testing.T) {
 	needsAntt(t)
-	open := func(dir, name, hole string, flags ...string) {
+	open := func(dir, name, hole, why string, flags ...string) {
 		t.Helper()
 		_, proof := load(dir, "").paths(name)
 		if err := os.Remove(proof); err != nil {
 			t.Fatal(err)
 		}
 		d := diagnose(func() { run(append(append([]string{"prove"}, flags...), "--func", name, dir)) })
-		if d.status != unproved || !strings.Contains(d.text, hole) || !strings.Contains(d.text, "go-verify check --func "+name) {
-			t.Fatalf("missing proof diagnostic (%s): %s", statusName(d.status), d.text)
+		if d.status != unproved {
+			t.Fatalf("status %s: %s", statusName(d.status), d.text)
+		}
+		containsAll(t, d.text, "goal "+hole, "go-verify check --func "+name, "go-verify test --func "+name)
+		_, reasons, _ := strings.Cut(d.text, "\nOpen holes:\n")
+		if !regexp.MustCompile(`(?m)^  ` + regexp.QuoteMeta(hole) + `[a-z0-9_]*: (.*\n    )?.*` + why).MatchString(reasons) {
+			t.Fatalf("missing reason %q: %s", why, reasons)
 		}
 		containsAll(t, contents(t, proof), hole, "-- Unfinished proof ")
 		expect(t, unproved, hole, func() { run([]string{"check", "--func", name, dir}) })
@@ -214,16 +220,16 @@ func TestProofSearchFails(t *testing.T) {
 	t.Run("missing permission", func(t *testing.T) {
 		dir := fixture(t, "first")
 		edit(t, filepath.Join(dir, "example.goverify"), "borrows read(xs)", "borrows read(xs[:0])")
-		open(dir, "First", "?safe", "--search-time", "20s")
+		open(dir, "First", "?safe", "nothing that the search knows applies|step limit", "--search-time", "20s", "--thorough")
 	})
 	t.Run("false postcondition", func(t *testing.T) {
 		dir := fixture(t, "overflow")
 		edit(t, filepath.Join(dir, "example.goverify"), "result == x + 1", "result == x + 2")
-		open(dir, "Next", "?ensures", "--search-time", "20s")
+		open(dir, "Next", "?ensures", "it fails for example at x = -?[0-9]+$", "--search-time", "20s")
 	})
 	t.Run("time limit", func(t *testing.T) {
 		start := time.Now()
-		open(fixture(t, "contents"), "Clamp", "?", "--search-time", "2s")
+		open(fixture(t, "contents"), "Clamp", "?", "the time ran out", "--search-time", "2s")
 		if d := time.Since(start); d > time.Minute {
 			t.Fatalf("a search of 2s took %v", d)
 		}

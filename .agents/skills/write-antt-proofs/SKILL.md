@@ -12,7 +12,7 @@ If you don't know antt, read `$ANTT_HOME/../skills/antt/SKILL.md` first. antt lo
 ## Before the proof
 
 1. Run `./go-verify test --func NAME DIR` on a trusted package. A wrong contract has no proof, and a counterexample shows it in seconds.
-2. Run `./go-verify prove --search-time 1m --func NAME DIR`. It saves what it finds and leaves named holes for the rest.
+2. Run `./go-verify prove --search-time 1m --func NAME DIR`. It saves what it finds and leaves named holes for the rest. It ends with [the reason for each hole](../../../docs/projects.md#why-a-hole-is-open).
 3. Write down in one sentence why each open invariant holds. If you can't, the invariant is probably too weak. Fix the contract, not the proof.
 
 ## The quick loop

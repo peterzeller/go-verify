@@ -28,6 +28,10 @@ type closer struct {
 // those that close most holes come first.
 var closers = []closer{
 	{"grind only (routine, FACTS) STEPS", ""},
+	// These only compute, so they fail at once. The others can take long to
+	// give up on a claim about constants.
+	{"unfold constants in refl", ""},
+	{"unfold literals in simp written STEPS", ""},
 	{"omega (words, text_len_is, FACTS) STEPS", ""},
 	{"grind only (routine, words, smaller_is, EQUATIONS, FACTS) STEPS", ""},
 	{"omega (wrap, FACTS) STEPS", ""},
@@ -58,16 +62,10 @@ var closers = []closer{
 	{"grind (routine) STEPS", ""},
 }
 
-// These only compute, so they fail at once. The others can take long to give
-// up on a claim about constants.
-var computing = []closer{
-	{"unfold constants in refl", ""},
-	{"unfold literals in simp written STEPS", ""},
-}
-
-// efforts are the steps that one call may take. A call that fails uses up its
-// steps, about 10 s for the default of antt, which is the last effort. Most
-// proofs need few, so all closers have a turn with few steps first.
+// efforts are the steps that one call may take. A call that fails can use up
+// its steps, about 10 s for the default of antt. Most proofs need few, so all
+// closers have a turn with few steps first. The default is for thorough
+// searches: it takes as long as the others together and hardly ever helps.
 var efforts = []string{"100000", "1000000", ""}
 
 // tiers match the facts to leave out at first in proofs about owning
@@ -78,36 +76,46 @@ var tiers = []*regexp.Regexp{
 	regexp.MustCompile(`^(can_read|reads_old|writes_old|start\.reads|exists)\b|\.keep_`),
 }
 
+// permissions matches facts about who may read and write what. They are never
+// about numbers.
+var permissions = regexp.MustCompile(`^(can_read|reads_old|writes_old|start\.(reads|writes|apart|part|valid))\b|^can[0-9]*$|\.(owned|gains)\.|\.apart$|\.frame\.(own|heap)$|\.keep_`)
+
+// Options are the limits of a search.
+type Options struct {
+	Deadline time.Time // no run starts after it
+	Workers  int       // runs of antt at the same time
+	Quick    bool      // keep facts that the proof doesn't need
+	Thorough bool      // go on to the last of the efforts
+}
+
 // Search looks for a proof: it starts with the outline and tries the closers
 // on its holes. The function check runs antt on a candidate, where holes are
 // allowed, and returns its output, or false if it didn't finish in the time
 // that it gives a run. It is called for several workers at once, and each has
-// a module of its own under Attempt. No run starts after the deadline. Nothing
-// trusts the search: a proof that it finds is checked like a saved one. It
-// returns the best candidate and the holes that are left. A quick search keeps
-// facts that the proof doesn't need.
-func Search(p *ir.Program, key string, deadline time.Time, quick bool, workers int, check func(worker int, proof string) (string, bool)) (string, []Hole) {
+// a module of its own under Attempt. Nothing trusts the search: a proof that
+// it finds is checked like a saved one. It returns the best candidate and the
+// holes that are left, with the reason for each.
+func Search(p *ir.Program, key string, options Options, check func(worker int, proof string) (string, bool)) (string, []Hole) {
 	outline, holes, defs := outlined(p)
+	s := newSearch(outline, defs.generated(key), options, check)
 	var sizes []string
 	for i := range p.Signature.Params().Len() {
-		if _, ok := p.Signature.Params().At(i).Type().Underlying().(*types.Slice); ok {
-			name := "args." + inputName(p.Contract, i)
+		input, name := p.Signature.Params().At(i), "args."+inputName(p.Contract, i)
+		if _, ok := input.Type().Underlying().(*types.Slice); ok {
 			sizes = append(sizes, "sizes "+name, "nil_empty "+name)
 		}
-	}
-	s := &search{outline: outline, uses: defs.generated(key), check: check, deadline: deadline, filled: map[string]filling{}, position: map[string]int{}, idle: make(chan int, workers)}
-	for i := range workers {
-		s.idle <- i
+		s.inputs[name] = input
 	}
 	for i, h := range holes {
 		s.position[h.Name] = i
+		s.notes[h.Name] = &note{exhausted: map[string]bool{}, unread: map[string]bool{}}
 	}
 	var steps string // of the current effort
-	// attempts fills the open holes that pass the test with a closer.
-	attempts := func(c closer, test func(string) bool) map[string]filling {
+	// attempts fills the open holes with a closer.
+	attempts := func(c closer) map[string]filling {
 		attempt := map[string]filling{}
 		for _, h := range holes {
-			if _, ok := s.filled[h.Name]; ok || !test(h.Name) || c.kinds != "" && !slices.Contains(strings.Fields(c.kinds), h.Kind) {
+			if _, ok := s.filled[h.Name]; ok || c.kinds != "" && !slices.Contains(strings.Fields(c.kinds), h.Kind) {
 				continue
 			}
 			last := h.Facts[len(h.Facts)-1]
@@ -120,89 +128,104 @@ func Search(p *ir.Program, key string, deadline time.Time, quick bool, workers i
 			if steps != efforts[0] && !strings.Contains(c.term, "STEPS") {
 				continue // it had its turn
 			}
+			// More steps don't help a call that ran out of things to try. The
+			// main closer is the exception, since few steps also cost it its
+			// last tries.
+			if s.notes[h.Name].exhausted[c.term] && c != closers[0] {
+				continue
+			}
 			facts, term := h.Facts, strings.NewReplacer("GIVEN", last, "EQUATIONS", strings.Join(defs.equations, ", ")).Replace(c.term)
 			if strings.Contains(term, "SIZES") {
 				facts, term = slices.Concat(facts, sizes), strings.ReplaceAll(term, ", SIZES", "")
 			}
-			attempt[h.Name] = filling{term, facts, steps}
+			if strings.HasPrefix(term, "omega") {
+				facts = slices.DeleteFunc(slices.Clone(facts), func(fact string) bool {
+					return permissions.MatchString(fact) || s.notes[h.Name].unread[fact]
+				})
+			}
+			attempt[h.Name] = filling{term, facts, steps, c.term}
 		}
 		return attempt
 	}
-	all := func(string) bool { return true }
-	for _, steps = range efforts {
-		if len(s.filled) == len(holes) {
-			break
+	last := len(efforts)
+	if !options.Thorough {
+		last--
+	}
+	for _, steps = range efforts[:last] {
+		for _, n := range s.notes {
+			n.limited = false
 		}
 		if defs.owns {
 			for _, distant := range tiers {
-				attempt := attempts(closers[0], all)
+				attempt := attempts(closers[0])
 				for name, f := range attempt {
 					f.facts = slices.DeleteFunc(slices.Clone(f.facts), distant.MatchString)
+					f.closer = "" // it says nothing about the closer with all facts
 					attempt[name] = f
 				}
 				s.try(attempt)
 			}
 		}
-		s.try(attempts(closers[0], all))
-		for _, c := range computing {
-			s.try(attempts(c, all))
-		}
-		// Ask for all closers that first_of can hold in one run, and then which
-		// one it was. An accepted call takes much less time than a refused one.
-		calls := map[string][]string{}
-		for _, c := range closers[1:] {
-			if c.call() {
-				for name, f := range attempts(c, all) {
-					calls[name] = append(calls[name], f.String())
+		for next := 0; next < len(closers) && len(s.filled) < len(holes); {
+			// If few holes are left, try several closers at once.
+			var some []map[string]filling
+			for tasks := 0; next < len(closers) && tasks < options.Workers; next++ {
+				if attempt := attempts(closers[next]); len(attempt) > 0 {
+					some = append(some, attempt)
+					tasks += len(attempt)
 				}
 			}
-		}
-		some := map[string]filling{}
-		for name, terms := range calls {
-			some[name] = filling{term: "first_of (" + strings.Join(terms, ", ") + ")"}
-		}
-		s.try(some)
-		found := map[string]filling{}
-		for name := range some {
-			if f, ok := s.filled[name]; ok {
-				found[name] = f
-				delete(s.filled, name)
-			}
-		}
-		for _, c := range closers[1:] {
-			if c.call() {
-				s.try(attempts(c, func(name string) bool { _, ok := found[name]; return ok }))
-			}
-		}
-		for name, f := range found {
-			// It needs what the calls share, or there was no time.
-			if _, ok := s.filled[name]; !ok {
-				s.filled[name] = f
-			}
-		}
-		for _, c := range closers[1:] {
-			if !c.call() {
-				s.try(attempts(c, all))
-			}
+			s.try(some...)
 		}
 	}
-	if !quick && len(s.filled) == len(holes) {
+	if !options.Quick && len(s.filled) == len(holes) {
 		s.shorten()
 	}
 	s.settle()
 	proof, _ := fill(outline, s.uses, s.filled)
-	return proof, slices.DeleteFunc(slices.Clone(holes), func(h Hole) bool { _, ok := s.filled[h.Name]; return ok })
+	var left []Hole
+	for _, h := range holes {
+		if _, ok := s.filled[h.Name]; !ok {
+			h.Why = s.notes[h.Name].why(options.Thorough)
+			left = append(left, h)
+		}
+	}
+	return proof, left
 }
 
-// call reports whether the term is the call of a tactic, as first_of asks.
-func (c closer) call() bool {
-	return strings.HasPrefix(c.term, "grind") || strings.HasPrefix(c.term, "omega")
+// A note is what the refusals say about an open hole.
+type note struct {
+	exhausted map[string]bool // closers that ran out of things to try
+	unread    map[string]bool // facts that omega doesn't read
+	limited   bool            // a call of the current effort hit a limit
+	late      bool            // some attempt had no time
+	values    string          // of the parameters where the goal fails, by what omega knows
+}
+
+func (n *note) why(thorough bool) string {
+	var why string
+	switch {
+	case n.late:
+		why = "the time ran out. --search-time gives the search more"
+	case n.limited && thorough:
+		why = "some attempts hit antt's step limit"
+	case n.limited:
+		why = "some attempts hit the step limit. --thorough raises it"
+	default:
+		why = "nothing that the search knows applies. The proof may need a lemma, or the contract another clause"
+	}
+	if n.values != "" {
+		why += ".\n    By the facts that omega knows, it fails for example at " + n.values
+	}
+	return why
 }
 
 type filling struct {
 	term  string
 	facts []string
 	steps string // the limit of each call, or none for the default
+	// closer is where the term comes from, or empty if it isn't one as such.
+	closer string
 }
 
 func (f filling) String() string {
@@ -224,79 +247,193 @@ type search struct {
 	filled        map[string]filling
 	position      map[string]int // of each hole in the outline
 	idle          chan int       // the workers without a task
+
+	inputs map[string]*types.Var // the parameters by their names in the proof
+
+	lock  sync.Mutex // for the notes
+	notes map[string]*note
 }
 
-// try keeps the terms of the attempt that antt accepts. It divides the holes
-// among the workers.
-func (s *search) try(attempt map[string]filling) {
-	names := slices.SortedFunc(maps.Keys(attempt), func(a, b string) int {
-		return cmp.Compare(s.position[a], s.position[b])
-	})
-	if len(names) == 0 {
-		return
+func newSearch(outline, uses string, options Options, check func(int, string) (string, bool)) *search {
+	s := &search{outline: outline, uses: uses, check: check, deadline: options.Deadline, filled: map[string]filling{}, position: map[string]int{}, idle: make(chan int, options.Workers), inputs: map[string]*types.Var{}, notes: map[string]*note{}}
+	for i := range options.Workers {
+		s.idle <- i
 	}
-	size := min(maxHoles, (len(names)+cap(s.idle)-1)/cap(s.idle))
+	return s
+}
+
+// try keeps the terms that antt accepts. It divides the holes of each attempt
+// among the workers. If two attempts close a hole, the first one counts.
+func (s *search) try(attempts ...map[string]filling) {
 	var wait sync.WaitGroup
 	var lock sync.Mutex
 	var failed any
-	for part := range slices.Chunk(names, size) {
-		wait.Go(func() {
-			worker := <-s.idle
-			defer func() { s.idle <- worker }()
-			defer func() { // the caller reports the error
-				if err := recover(); err != nil {
-					lock.Lock()
-					defer lock.Unlock()
-					failed = err
-				}
-			}()
-			accepted := s.accepted(worker, part, attempt)
-			lock.Lock()
-			defer lock.Unlock()
-			for _, name := range accepted {
-				s.filled[name] = attempt[name]
-			}
+	accepted := make([]map[string]filling, len(attempts))
+	for i, attempt := range attempts {
+		accepted[i] = map[string]filling{}
+		names := slices.SortedFunc(maps.Keys(attempt), func(a, b string) int {
+			return cmp.Compare(s.position[a], s.position[b])
 		})
+		if len(names) == 0 {
+			continue
+		}
+		size := min(maxHoles, (len(names)+cap(s.idle)-1)/cap(s.idle))
+		for part := range slices.Chunk(names, size) {
+			some := map[string]filling{}
+			for _, name := range part {
+				some[name] = attempt[name]
+			}
+			wait.Go(func() {
+				worker := <-s.idle
+				defer func() { s.idle <- worker }()
+				defer func() { // the caller reports the error
+					if err := recover(); err != nil {
+						lock.Lock()
+						defer lock.Unlock()
+						failed = err
+					}
+				}()
+				found := s.accepted(worker, part, some)
+				lock.Lock()
+				defer lock.Unlock()
+				maps.Copy(accepted[i], found)
+			})
+		}
 	}
 	wait.Wait()
 	if failed != nil {
 		panic(failed)
 	}
+	for _, found := range slices.Backward(accepted) {
+		maps.Copy(s.filled, found)
+	}
 }
 
-// accepted are the holes among names whose terms antt accepts. An error can
-// hide others, so the rest is checked again until antt has no complaint.
-func (s *search) accepted(worker int, names []string, attempt map[string]filling) []string {
-	names = slices.Clone(names)
+// accepted are the terms among those for the named holes that antt accepts.
+// An error can hide others, so the rest is checked again until antt has no
+// complaint.
+func (s *search) accepted(worker int, names []string, attempt map[string]filling) map[string]filling {
+	attempt = maps.Clone(attempt)
+	maps.DeleteFunc(attempt, func(name string, _ filling) bool { return !slices.Contains(names, name) })
 	for range maxRounds {
-		if len(names) == 0 || time.Now().After(s.deadline) {
+		if len(attempt) == 0 {
 			return nil
 		}
-		some := map[string]filling{}
-		for _, name := range names {
-			some[name] = attempt[name]
+		if time.Now().After(s.deadline) {
+			s.late(attempt)
+			return nil
 		}
-		text, spans := fill(s.outline, s.uses, some)
-		text, spans = skip(text, spans, some)
+		text, spans := fill(s.outline, s.uses, attempt)
+		text, spans = skip(text, spans, attempt)
 		out, done := s.check(worker, text)
 		if !done {
 			// One of the terms takes too long. Find the others.
-			if len(names) == 1 {
+			if len(attempt) == 1 {
+				s.late(attempt)
 				return nil
 			}
+			names = slices.DeleteFunc(slices.Clone(names), func(name string) bool { _, ok := attempt[name]; return !ok })
 			half := len(names) / 2
-			return append(s.accepted(worker, names[:half], attempt), s.accepted(worker, names[half:], attempt)...)
+			found := map[string]filling{}
+			maps.Copy(found, s.accepted(worker, names[:half], attempt))
+			maps.Copy(found, s.accepted(worker, names[half:], attempt))
+			return found
 		}
 		refused, ok := refusals(out, text, spans)
 		if !ok {
 			return nil
 		}
 		if len(refused) == 0 {
-			return names
+			return attempt
 		}
-		names = slices.DeleteFunc(names, func(name string) bool { return refused[name] })
+		for name, message := range refused {
+			f, tried := attempt[name]
+			if !tried {
+				return nil
+			}
+			if again, ok := s.learn(name, f, message); ok {
+				attempt[name] = again
+			} else {
+				delete(attempt, name)
+			}
+		}
 	}
 	return nil
+}
+
+func (s *search) late(attempt map[string]filling) {
+	s.lock.Lock()
+	defer s.lock.Unlock()
+	for name := range attempt {
+		if n := s.notes[name]; n != nil {
+			n.late = true
+		}
+	}
+}
+
+var (
+	unreadEntry = regexp.MustCompile("^`omega` does not read the entry `([^`]*)`")
+	limitMet    = regexp.MustCompile(`own limit of|broke off|breaks off|ran out of|gave up|bound of its own`)
+	failsAt     = regexp.MustCompile("^`omega`: .* and (?:the goal|the part|it) fails, at ")
+	valueOf     = regexp.MustCompile("`(args\\.[^`. ]+)\\.(val|size)` = ([0-9]+)")
+)
+
+// learn takes down why antt refuses a term. It returns the term to try
+// instead if omega only stumbled over a fact that isn't about numbers.
+func (s *search) learn(name string, f filling, message string) (filling, bool) {
+	s.lock.Lock()
+	defer s.lock.Unlock()
+	n := s.notes[name]
+	if n == nil {
+		return f, false
+	}
+	if m := unreadEntry.FindStringSubmatch(message); m != nil {
+		n.unread[m[1]] = true
+		if slices.Contains(f.facts, m[1]) {
+			f.facts = slices.DeleteFunc(slices.Clone(f.facts), func(fact string) bool { return fact == m[1] })
+			return f, true
+		}
+	}
+	if limitMet.MatchString(message) {
+		n.limited = true
+	} else if f.closer != "" {
+		n.exhausted[f.closer] = true
+	}
+	if n.values == "" {
+		n.values = s.values(message)
+	}
+	return f, false
+}
+
+// values reads from omega's refusal at which parameters the goal fails, by
+// the facts that omega has, and writes them as in Go.
+func (s *search) values(message string) string {
+	at := failsAt.FindStringIndex(message)
+	if at == nil || strings.Contains(message, "may be no real counterexample") {
+		return ""
+	}
+	var values []string
+	for _, m := range valueOf.FindAllStringSubmatch(message[at[1]:], -1) {
+		input, n := s.inputs[m[1]], m[3]
+		if input == nil {
+			continue
+		}
+		if m[2] == "size" {
+			values = append(values, "len("+input.Name()+") = "+n)
+			continue
+		}
+		basic, ok := input.Type().Underlying().(*types.Basic)
+		bits, err := strconv.ParseUint(n, 10, 64)
+		if !ok || basic.Info()&types.IsInteger == 0 || err != nil {
+			continue
+		}
+		if basic.Info()&types.IsUnsigned == 0 { // the proof has the bits
+			unused := 64 - 8*types.SizesFor("gc", "amd64").Sizeof(basic)
+			n = strconv.FormatInt(int64(bits<<unused)>>unused, 10)
+		}
+		values = append(values, input.Name()+" = "+n)
+	}
+	return strings.Join(values, ", ")
 }
 
 // settle checks the proof as it will be saved, with all terms together and the
@@ -316,7 +453,8 @@ func (s *search) settle() {
 		if !done || !ok || len(refused) == 0 {
 			return
 		}
-		for name := range refused {
+		for name, message := range refused {
+			s.learn(name, s.filled[name], message)
 			delete(s.filled, name)
 		}
 	}
@@ -377,7 +515,7 @@ func (s *search) shorten() {
 			for name, f := range s.filled {
 				low, high := max(end-size, 0), min(end, len(f.facts))
 				if low < high && strings.Contains(f.term, "FACTS") {
-					attempt[name] = filling{f.term, slices.Delete(slices.Clone(f.facts), low, high), f.steps}
+					attempt[name] = filling{f.term, slices.Delete(slices.Clone(f.facts), low, high), f.steps, ""}
 				}
 			}
 			s.try(attempt)
@@ -426,15 +564,15 @@ func fill(outline, uses string, fillings map[string]filling) (string, []span) {
 // complaint matches the class of an error: goals and warnings have none.
 var complaint = regexp.MustCompile(`(?m)^(\S+)\.antt:([0-9]+):([0-9]+): [A-Z][A-Za-z]*: `)
 
-// refusals are the holes for which antt refused the candidate's term. An
-// error elsewhere leaves open what it thinks of the holes.
-func refusals(output, text string, spans []span) (map[string]bool, bool) {
-	refused := map[string]bool{}
+// refusals are the holes for which antt refused the candidate's term, with its
+// reasons. An error elsewhere leaves open what it thinks of the holes.
+func refusals(output, text string, spans []span) (map[string]string, bool) {
+	refused := map[string]string{}
 	lines := strings.SplitAfter(text, "\n")
-	for _, m := range complaint.FindAllStringSubmatch(output, -1) {
-		line, _ := strconv.Atoi(m[2])
-		column, _ := strconv.Atoi(m[3])
-		if !strings.Contains(m[1], "Attempt/") || line < 1 || line > len(lines) {
+	for _, m := range complaint.FindAllStringSubmatchIndex(output, -1) {
+		line, _ := strconv.Atoi(output[m[4]:m[5]])
+		column, _ := strconv.Atoi(output[m[6]:m[7]])
+		if !strings.Contains(output[m[2]:m[3]], "Attempt/") || line < 1 || line > len(lines) {
 			return nil, false
 		}
 		at := 0
@@ -447,7 +585,18 @@ func refusals(output, text string, spans []span) (map[string]bool, bool) {
 		if i < 0 {
 			return nil, false
 		}
-		refused[spans[i].name] = true
+		message := output[m[1]:]
+		if end := messageEnd.FindStringIndex(message); end != nil {
+			message = message[:end[0]]
+		}
+		message = strings.Join(strings.Fields(message), " ")
+		refused[spans[i].name] = inDeclaration.ReplaceAllString(message, "")
 	}
 	return refused, true
 }
+
+// A message goes on in indented lines. It starts with the declaration.
+var (
+	messageEnd    = regexp.MustCompile(`\n\S`)
+	inDeclaration = regexp.MustCompile("^in `[^`]*`: ")
+)

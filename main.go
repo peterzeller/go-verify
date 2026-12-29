@@ -99,10 +99,11 @@ func run(args []string) int {
 		flags.BoolVar(&noCache, "no-cache", false, "check everything afresh in private directories")
 	}
 	var searchTime time.Duration
-	var quick bool
+	var quick, thorough bool
 	if args[0] == "prove" {
 		flags.DurationVar(&searchTime, "search-time", 3*time.Minute, "time limit of the search for a proof, per function")
 		flags.BoolVar(&quick, "quick", false, "keep the facts that a found proof doesn't need, to finish sooner")
+		flags.BoolVar(&thorough, "thorough", false, "go on with more steps when nothing is found, which takes long and seldom helps")
 	}
 	var safety bool
 	if args[0] != "test" {
@@ -169,7 +170,7 @@ func run(args []string) int {
 	v := invocation{spec: *spec, links: links, command: args[0], safety: safety, test: test, verbose: verbose}
 	v.automatic = v.command == "prove"
 	v.quiet = !verbose
-	v.searchTime, v.quick = searchTime, quick
+	v.searchTime, v.quick, v.thorough = searchTime, quick, thorough
 	v.clean = noCache || cacheBase() == ""
 	defer v.close()
 	if v.automatic && v.verbose {
