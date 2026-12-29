@@ -108,6 +108,9 @@ var literalProofs = []struct{ name, fn, body, spec, before, after string }{
 	// A change of a part is a change of the variable.
 	{"field", "F", "func F() int { t := T{a: 1}; f := func() int { return t.a }; t.a = 3; return f() }",
 		"func F() int { ensures result == 3 func f() int { borrows read(&t) ensures result == t.a } }", "result == 3", "result == 1"},
+	// Go names can be keywords of antt.
+	{"keyword", "F.module", "type P struct{ Type int }\nfunc F(p *P) int { module := func(com int) int { return p.Type + com }; return module(1) }",
+		"func F(p *P) int { requires p != nil borrows read(p) func module(com int) int { requires p != nil borrows read(p) ensures result == p.Type + com } }", "p.Type + com }; return", "p.Type - com }; return"},
 	{"named result", "F", "func F() (r int) { f := func() int { r = 7; return 1 }; return f() }",
 		"func F() (r int) { ensures r == 1 func f() int { borrows write(&r) ensures result == 1 } }", "ensures r == 1", "ensures r == 7"},
 	{"loop", "F", "func F(n int) int { x := 0; f := func() { x++ }; for i := 0; i < n; i++ { f() }; return x }",
