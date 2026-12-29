@@ -83,7 +83,10 @@ def measure(repo, antt, tmp, runs):
     tool = tmp / "go-verify"
     build = ["go", "build", "-buildvcs=false", "-o", tool, "."]
     run(build, root, env)
-    proofs = {p for p in root.glob("**/proofs/*.antt") if "testdata" not in p.parts}
+    # Leave out the separate module with the Gobra ports, and packages that
+    # only have the contracts of their tests.
+    proofs = {p for p in root.glob("**/proofs/*.antt")
+              if not {"testdata", "gobra", "internal"} & set(p.relative_to(root).parts)}
     for d in sorted({p.parent.parent for p in proofs}):
         run([tool, "generate", "--all-specs", d], root, env)
     generated = list((root / ".goverify/antt/src/Proof").glob("*.antt"))

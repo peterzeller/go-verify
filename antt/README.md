@@ -215,7 +215,18 @@ antt caches each declaration. The proof of a lemma is opaque, so its users stay 
 visible to its users, so the proofs that use it are checked again. `ANTT_HOME=… python3 antt/incremental.py` measures some edits on a
 copy of the checkout.
 
-INCREMENTAL
+On four cores, the project with the 178 saved proofs under `examples/` and `proofs/` takes 7.7 s with an empty cache, antt's own
+libraries included. After an edit:
+
+| Edit | Whole project | Modules checked again | `go-verify check` of `allocation.Collect` |
+| --- | ---: | ---: | ---: |
+| nothing | 0.05 s | 0 | 0.08 s |
+| the proof of one loop body | 0.10 s | 1 | 0.11 s |
+| the proof of the shared lemma `one_more` | 0.08 s | 1 | 0.10 s |
+| the implementation of `Permission.allows` | 0.15 s | 4 | 0.14 s |
+| a member of the ruleset `auto`, which most proofs use | 5.90 s | 130 | 0.15 s |
+
+An edit of the library also needs a `go build`, which takes 0.9 s.
 
 ## Compared with Lean
 
