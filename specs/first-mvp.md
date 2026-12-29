@@ -18,17 +18,19 @@ Let `n = len(xs)`. Let `s` be the sequence of signed integer values in the slice
 
 The two parts of the minimum property matter independently. Returning a value smaller than every element can satisfy the lower-bound test while failing membership.
 
-See the [proposed Go-like contract](property-files.md#minimum-example) for what the user writes. The following Lean predicates illustrate the interpreted model. They store Go values as words, use signed comparisons, and use natural numbers for checked prefix lengths.
+See the [proposed Go-like contract](property-files.md#minimum-example) for what the user writes. The following definitions illustrate the interpreted model. They store Go values as words, use signed comparisons, and use natural numbers for checked prefix lengths.
 
-```lean
-def IsMin (s : List (BitVec 64)) (m : BitVec 64) : Prop :=
-  (∃ x ∈ s, x = m) ∧ (∀ x ∈ s, m.toInt ≤ x.toInt)
+```antt
+abbrev IsMin : List Word → Word → Type 0
+IsMin s m = Within (lit 0) m s × ((x : Word) → Within (lit 0) x s → to_int m ≤ᶻ to_int x)
 
-def PrefixMin (s : List (BitVec 64)) (i : Nat) (m : BitVec 64) : Prop :=
-  1 ≤ i ∧ i ≤ s.length ∧ IsMin (s.take i) m
+abbrev PrefixMin : List Word → ℕ → Word → Type 0
+PrefixMin s i m = 1 ≤ i × i ≤ count s × IsMin (take i s) m
 ```
 
-The [higher-order contract](property-files.md#higher-order-properties) translates to `∀ P : BitVec 64 → Prop, (∀ x ∈ s, P x) → P r` in this model. It follows from membership and tests quantification over predicates.
+`Within z x s` says that `x` occurs in `s`. The word `z` only stands for elements past the end.
+
+The [higher-order contract](property-files.md#higher-order-properties) translates to `(P : Word → Type 0) → ((x : Word) → Within (lit 0) x s → P x) → P r` in this model. It follows from membership and tests quantification over predicates.
 
 ## Indexed loop
 
@@ -72,7 +74,7 @@ func Min(xs []int) int {
 }
 ```
 
-The verifier applies a Lean-checked rule for the fixed iteration count and proves that each iteration body terminates. Users supply no measure for this loop. A body with unresolved termination blocks verification even when the slice is finite.
+The verifier applies a proved rule for the fixed iteration count and proves that each iteration body terminates. Users supply no measure for this loop. A body with unresolved termination blocks verification even when the slice is finite.
 
 Model the range expression as evaluated once. Its initial length fixes the iteration count. Each iteration reads its value from the corresponding backing location at that iteration. The permission and unchanged contents justify identifying that value with the entry snapshot.
 
@@ -85,7 +87,7 @@ Let `k` count completed iterations, starting at zero. This is a proof variable, 
 
 ## Translation requirements
 
-- Use [signed 64-bit Go integers](soundness-and-scope.md#integer-model) for both examples. Relate values to Lean integers without changing signed comparisons. Establish bounds before converting a Go index to a natural number.
+- Use [signed 64-bit Go integers](soundness-and-scope.md#integer-model) for both examples. Relate values to mathematical integers without changing signed comparisons. Establish bounds before converting a Go index to a natural number.
 - Use slice length for indexing. Capacity, elements outside the slice, and a distinct slice descriptor do not grant any access.
 - Preserve the source location of implicit range reads and loop progress checks for diagnostics. Account for all paths through both branches.
 - Both implementations require a checked termination argument. The indexed proof uses the increment and the range proof uses the fixed iteration count.

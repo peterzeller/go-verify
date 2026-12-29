@@ -3,8 +3,8 @@
 ## Confirmed workflow
 
 1. The user selects a Go function in a package and supplies a Go-like contract with higher-order logic in an external `.goverify` file.
-2. Go emits readable Lean source that constructs the typed program and contract as data. Lean derives verification conditions for one total correctness theorem per function.
-3. The user writes a Lean proof using a tactic that exposes named goals. A separate check command checks it and reports the result in the terminal.
+2. Go emits a readable antt module that constructs the typed program and contract. The library derives verification conditions for one total correctness theorem per function.
+3. The user completes a proof that starts as an outline with named holes. A separate check command checks it and reports the result in the terminal.
 4. Every function requires a termination proof. The result discloses the initial trust in the translator and lists any unproved helper contracts as assumptions.
 
 ## Command-line example
@@ -23,7 +23,7 @@ go-verify generate --func Min --spec-dir ./contracts .
 go-verify check --func Min --spec-dir ./contracts .
 ```
 
-- **Generate** resolves the target and writes its current Lean proposition with source references. It preserves any existing user proof. Generation alone cannot establish verification.
+- **Generate** resolves the target and writes its current proposition with source references. It preserves any existing user proof. Generation alone cannot establish verification.
 - **Check** verifies that the generated proposition still corresponds to the current source, build, contract, and dependencies. If generation is stale, identify the changed input and request regeneration. Check the user theorem against the expected proposition and report its status in the terminal. Repeated proof edits need only another check.
 
 ## Proposed verification pipeline
@@ -31,12 +31,12 @@ go-verify check --func Min --spec-dir ./contracts .
 1. Resolve the Go source, dependencies, and build configuration.
 2. Parse and type-check the specification. Resolve its Go declaration, result, loop locals, and logical binders. Preserve the locations of both the Go and specification expressions.
 3. Check that the selected claims and their dependencies are within the supported semantics.
-4. Use the [Go front end](implementation-architecture.md#go-translation) to translate the type-checked Go syntax tree and contract into readable Lean source.
-5. In Lean, derive obligations for runtime safety, contract satisfaction, and termination. Expand `borrows read(xs)` into entry, loop, and return obligations. For slice range loops apply the Lean-checked iteration rule and prove termination of the body.
-6. Check the expected theorem and its transitive dependencies under the [Lean proof policy](implementation-architecture.md#proof-dependencies).
+4. Use the [Go front end](implementation-architecture.md#go-translation) to translate the type-checked Go syntax tree and contract into a readable antt module.
+5. In the library, derive obligations for runtime safety, contract satisfaction, and termination. Expand `borrows read(xs)` into entry, loop, and return obligations. For slice range loops apply the proved iteration rule and prove termination of the body.
+6. Check the expected theorem and its transitive dependencies under the [proof policy](implementation-architecture.md#proof-dependencies).
 7. Report the exact claims established, unresolved obligations, assumptions, and trusted components.
 
-The [architecture](implementation-architecture.md) describes the confirmed Go and Lean responsibilities. The order and implementation of these stages remain proposals.
+The [architecture](implementation-architecture.md) describes the confirmed responsibilities of Go and the proof library. The order and implementation of these stages remain proposals.
 
 ## Incremental verification
 
@@ -51,9 +51,9 @@ This workflow can regenerate and recheck everything relevant to the selection on
 
 ## Proof automation
 
-Implemented after the MVP. `go-verify prove --func NAME DIR` attempts a fresh Lean proof using the supplied contracts, loop invariants and measures. It reports any open goals alongside the source and contract locations. Both automatic and handwritten proofs pass through the same theorem and dependency audit.
+Implemented after the MVP. `go-verify prove --func NAME DIR` searches for a proof using the supplied contracts, loop invariants and measures. It reports any open goals alongside the source and contract locations. Both automatic and handwritten proofs pass through the same theorem and dependency audit.
 
-Search can fail even for a correct program. Users can extend `go_auto program` in the saved proof, then run `check`. See [the implementation guide](../docs/implementation.md#automatic-proofs) for the tactics and limits.
+Search can fail even for a correct program. Users can fill the holes that are left in the saved proof, then run `check`. See [the implementation guide](../docs/implementation.md#automatic-proofs) for an example and [the limits](../docs/projects.md#limits-of-the-search).
 
 ## Calls to unverified helpers
 
@@ -84,16 +84,16 @@ The caller still proves bounds and permission for `xs[i]`. The two helper clause
 CONDITIONAL  example.Min  (Go int = 64 bits)
   Requires len(xs) > 0 and borrows read(xs)
   Assumes example.smaller satisfies its contract and terminates safely
-  Trusted translation of Go and .goverify to Lean
+  Trusted translation of Go and .goverify to antt
 ```
 
 Once the matching helper theorem checks without open assumptions, check `Min` again. The result can now be verified under its stated input contract and translator trust. A change to the helper's contract requires rechecking the caller against the new premise. A change to the helper's body invalidates the old helper proof as evidence for the new body.
 
 ## Proof authoring and regeneration
 
-Confirmed — each function has **one Lean proof file and one theorem** covering the function contract. For `Min`, this theorem covers safety, permission preservation and return, functional correctness, and termination. The theorem states total correctness of the modeled program under its contract. A [Lean tactic](implementation-architecture.md#proof-author-experience) breaks it into named goals. A proof may use auxiliary lemmas. The user can work through individual goals inside the proof without maintaining separate public theorems for them.
+Confirmed — each function has **one proof file and one theorem** covering the function contract. For `Min`, this theorem covers safety, permission preservation and return, functional correctness, and termination. The theorem states total correctness of the modeled program under its contract. An [outline](implementation-architecture.md#proof-author-experience) breaks it into named goals. A proof may use auxiliary lemmas. The user can work through individual goals inside the proof without maintaining separate public theorems for them.
 
-Proposed layout — for `example.Min`, use a user-owned `proofs/Min.lean` inside the package. A helper such as `smaller` gets its own `proofs/smaller.lean`, even if both declarations share one Go source file. Create a proof skeleton only when the file is absent. Keep generated obligations in tool-managed build output. Regeneration must never overwrite user proofs. Changing the contract directory leaves proof ownership and location unchanged.
+Proposed layout — for `example.Min`, use a user-owned `proofs/Min.antt` inside the package. A helper such as `smaller` gets its own `proofs/smaller.antt`, even if both declarations share one Go source file. Create a proof skeleton only when the file is absent. Keep generated obligations in tool-managed build output. Regeneration must never overwrite user proofs. Changing the contract directory leaves proof ownership and location unchanged.
 
 Associate subgoals with Go and specification locations for diagnostics. Keep the theorem reference stable across edits that preserve the function identity. Always check against the current proposition, even if its name stays the same.
 
@@ -108,7 +108,7 @@ Proposed distinctions, with exact labels still open:
 - **Invalid input** means the source, specification, configuration, or proof input is malformed or inconsistent with the interface.
 - **Tool failure** means the verification process failed to complete reliably.
 
-Report one overall verdict per selected function. When checking fails, identify the relevant subgoal and source location where available. A proposed disclosure for a successful run is “Lean checked total correctness of the modeled program. The Go result assumes that the model and translation faithfully represent the Go source and .goverify contract.” Include the input domain, any memory assumptions, and the 64-bit integer model alongside it.
+Report one overall verdict per selected function. When checking fails, identify the relevant subgoal and source location where available. A proposed disclosure for a successful run is “antt checked total correctness of the modeled program. The Go result assumes that the model and translation faithfully represent the Go source and .goverify contract.” Include the input domain, any memory assumptions, and the 64-bit integer model alongside it.
 
 ## Check exit status
 
@@ -127,7 +127,7 @@ The specific nonzero numbers are proposed. A successful `generate` command only 
 
 ## Proposed checks for the first end-to-end example
 
-Start with `Min`, a matching external contract, and accepted Lean proofs. Run each variation independently from that baseline. The result names below use the proposed distinctions above.
+Start with `Min`, a matching external contract, and accepted proofs. Run each variation independently from that baseline. The result names below use the proposed distinctions above.
 
 | Change | Expected observation |
 | --- | --- |
@@ -136,12 +136,12 @@ Start with `Min`, a matching external contract, and accepted Lean proofs. Run ea
 | Remove `contracts/min.goverify` but leave the adjacent file in place. | With the directory option still set, both commands fail and name the missing path. |
 | Move the contract to `contracts/min.goverify` and select that directory for both commands. | Resolve the relocated contract and preserve the existing user proof file. |
 | Change the contract directory between generation and checking so that the helper assumptions differ. | Identify the changed contract input and require regeneration. Never report success based on the previous premises. |
-| Define two Go functions in `min.go` and give them both contracts in `min.goverify`. | Generate distinct Lean proof files. A missing proof for an unrelated function cannot block checking `Min`. |
+| Define two Go functions in `min.go` and give them both contracts in `min.goverify`. | Generate distinct proof files. A missing proof for an unrelated function cannot block checking `Min`. |
 | Leave the indexed decrease proof or the range body termination proof unresolved. | Report termination as unproved and identify the loop. Successful safety and postcondition proofs alone cannot yield a verified result. |
 | Supply a proof of a different theorem with a similar name. | The requested obligation remains unproved. Check the proposition required by the current inputs. |
-| Use `sorry` in a helper lemma used by the final proof. | Withhold verification even when Lean accepts the file with a warning. Check dependencies transitively. |
-| Use a new Lean axiom to bypass an unproved helper. | Reject the proof, even if the helper is listed as an assumption. A conditional proof must use an explicit premise. |
-| Use a predicate with an incompatible argument type in a quantifier. | Report invalid input at the offending `.goverify` expression before invoking Lean. |
+| Leave a hole in a helper lemma used by the final proof. | Withhold verification. Check dependencies transitively. |
+| Use a new axiom to bypass an unproved helper. | Reject the proof, even if the helper is listed as an assumption. A conditional proof must use an explicit premise. |
+| Use a predicate with an incompatible argument type in a quantifier. | Report invalid input at the offending `.goverify` expression before invoking antt. |
 | Rename the target function only in Go. | Report the unmatched contract as invalid input. An empty set of matches cannot count as success. |
 | Change an unrelated well-typed function to use unsupported Go features. | The selected function remains verifiable. Do not report the unrelated function as verified. |
 | Add an unsupported operation to the target on a reachable path. | Report unsupported behavior at that operation. Do not silently skip the path. |

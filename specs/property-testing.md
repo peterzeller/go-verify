@@ -15,7 +15,7 @@ pred isMin(xs []int, m int) {
 }
 ```
 
-The author should be able to run the test immediately, without a proof file, generated artifacts, Lean installation or handwritten generator. The following transcript illustrates the proposed output.
+The author should be able to run the test immediately, without a proof file, generated artifacts, a proof assistant or a handwritten generator. The following transcript illustrates the proposed output.
 
 ```console
 $ go-verify test --func Min examples/ranged
@@ -36,7 +36,7 @@ This shows a disagreement. Either the implementation or the contract might need 
 | Mode | Question | Compared observations |
 | --- | --- | --- |
 | `test` | Does the actual function meet its contract on this input? | Go result and final state against the executable clauses |
-| `test --differential` | Does Lean model the same execution? | The same Go run against execution of the translated program, in addition to the contract test |
+| `test --differential` | Does the model run the same way? | The same Go run against execution of the translated program, in addition to the contract test |
 
 Keep the two outcomes independent. If both executions return the same wrong answer, report the failed clause. If they return different answers that both satisfy a weak contract, report the model mismatch. Report both findings if both occur. The exact same input and entry state must reach both runners. Each gets its own copy.
 
@@ -53,7 +53,7 @@ Report counts of tested, discarded and incomplete cases. A completed run can say
 
 ### Differential execution
 
-Add a bounded evaluator for the executable part of [the Lean model](https://github.com/peterzeller/go-verify/blob/52448e7/lean/GoVerify.lean). The existing `eval` is noncomputable and `Finishes` is a proposition. Prove that a successful evaluator run corresponds to `Finishes` with the observed result. Give explicit semantics to modeled panics before comparing them. Treat permission failures separately from Go panics. Exhausting the step budget is inconclusive.
+Add a bounded evaluator for the executable part of [the model](../antt/src/GV/Cmd.antt). `Runs` is a proposition, so it can't be executed. Prove that a successful evaluator run corresponds to `Runs` with the observed result. [Execute.antt](../antt/src/GV/Execute.antt) does this with `run_sound`. Give explicit semantics to modeled panics before comparing them. Treat permission failures separately from Go panics. Exhausting the step budget is inconclusive.
 
 Compare returns, panics and changes to caller-visible state, including backing elements outside a subslice. Compare observable identities and contents across runs without relying on raw addresses or map iteration order. Evaluate the executable contract on both observations. Compare contract interpretations separately where possible, since a shared translation error can otherwise hide a mistake. Keep the trusted-translation disclosure.
 

@@ -134,15 +134,7 @@ func (c *checker) prepare(name string) *proofInput {
 		return c.searchAntt(a)
 	}
 	if err != nil {
-		if old := strings.TrimSuffix(path, ".antt") + ".lean"; isFile(old) {
-			fail(unproved, token.Position{}, "%s is a Lean proof, which is no longer checked. Start %s with go-verify generate", old, path)
-		}
 		fail(unproved, token.Position{}, "%s: %v", path, err)
 	}
 	return &proofInput{a: a, path: path, proof: string(proof)}
-}
-
-func isFile(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular()
 }

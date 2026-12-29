@@ -227,10 +227,3 @@ libraries included. After an edit:
 | a member of the ruleset `auto`, which most proofs use | 5.90 s | 130 | 0.15 s |
 
 An edit of the library also needs a `go build`, which takes 0.9 s.
-
-## Compared with Lean
-
-go-verify used Lean 4 until all proofs were ported. The [last version with both](https://github.com/peterzeller/go-verify/tree/52448e7/antt/README.md)
-has the measurements for each proof. For the 60 slowest ones, a check took 0.1 to 1.9 s in antt and 2 to 47 s in Lean, whose tactics
-searched on each check. An empty cache cost 75 s in Lean for the library and about 3 s in antt. The price is length: an antt proof
-writes down what the Lean tactics found, so most are several times as long.

@@ -622,9 +622,4 @@ func TestWithoutAntt(t *testing.T) {
 	for _, command := range []string{"check", "prove"} {
 		expect(t, failure, "set ANTT_HOME", func() { run([]string{command, "--func", "First", dir}) })
 	}
-	proof := filepath.Join(dir, "proofs", "First")
-	if err := os.Rename(proof+".antt", proof+".lean"); err != nil {
-		t.Fatal(err)
-	}
-	expect(t, unproved, "no longer checked", func() { run([]string{"check", "--func", "First", dir}) })
 }

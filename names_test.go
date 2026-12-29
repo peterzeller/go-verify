@@ -55,11 +55,11 @@ type P struct { X, Y int }
 func Fill(s P, xs []int) {
 	for i := 0; i < len(xs); i++ { xs[i] = s.X }
 }
-func More(word, Slice, BitVec []int, subslice int, none, every bool) (int, bool) {
+func More(word, Slice, Bits []int, subslice int, none, every bool) (int, bool) {
 	n := 0
 	for i := 0; i < len(word[1:]); i++ { n = i }
 	Slice[0] = subslice
-	return n + len(BitVec), every
+	return n + len(Bits), every
 }
 `)
 	write(filepath.Join(root, "example.goverify"), `package example
@@ -72,7 +72,7 @@ func Fill(s P, xs []int) {
         decreases integer(len(xs)) - i
     }
 }
-func More(word, Slice, BitVec []int, subslice int, none, every bool) (n int, ok bool) {
+func More(word, Slice, Bits []int, subslice int, none, every bool) (n int, ok bool) {
     requires len(word) > 0 && len(Slice) > 0
     borrows read(word) && write(Slice)
     ensures Slice[0] == subslice

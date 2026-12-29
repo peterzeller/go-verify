@@ -1,6 +1,6 @@
 # The .goverify specification language
 
-Go programmers write contracts in a Go-like domain-specific language with higher-order logic. The verifier translates those contracts to Lean, generates verification conditions, and checks user-written Lean proofs. Go source stays unchanged.
+Go programmers write contracts in a Go-like domain-specific language with higher-order logic. The verifier translates those contracts to antt, generates verification conditions, and checks user-written proofs. Go source stays unchanged.
 
 **Confirmed for the MVP** — compact quantifiers such as `forall x in xs { result <= x }`, one `borrows read(xs)` clause, named predicates, predicates passed to helpers, and quantification over predicates. The remaining syntax below is proposed. See the [implemented language reference](../docs/goverify.md) for current syntax and the [implementation guide](../README.md) for executable examples.
 
@@ -50,7 +50,7 @@ For the [range implementation](first-mvp.md#range-loop), replace only the `loop`
     }
 ```
 
-The proposed name `completed` counts iterations that have finished. The verifier supplies its bounds, proves the body terminates, and applies a Lean-checked rule for the fixed iteration count. The user supplies no `decreases` clause here. The first element already initialized `m` before the loop, so the prefix has length one even when `completed` is zero. The [range proof](first-mvp.md#range-loop) explains why the prefix length and iteration count differ.
+The proposed name `completed` counts iterations that have finished. The verifier supplies its bounds, proves the body terminates, and applies a proved rule for the fixed iteration count. The user supplies no `decreases` clause here. The first element already initialized `m` before the loop, so the prefix has length one even when `completed` is zero. The [range proof](first-mvp.md#range-loop) explains why the prefix length and iteration count differ.
 
 ## Loop selectors
 
@@ -146,28 +146,25 @@ One conversion makes the whole surrounding expression exact, so the indexed loop
 
 For these examples, logical slice expressions denote the values observed under the borrowed permission. The verifier relates them to the entry snapshot because the elements remain unchanged. `xs[:i]` denotes a prefix and requires `0 <= i && i <= len(xs)`. A logical predicate over a prefix acquires no extra permission. The use of a prefix in a specification does not require supporting arbitrary slice expressions in executable Go.
 
-## Translation to Lean
+## Translation to antt
 
-Go emits [typed syntax data](implementation-architecture.md#contracts-as-syntax) for the contract. Lean interprets each logical operation. The following definitions illustrate the meaning of the pure portion after interpretation. Use `BitVec 64` for each entry in the snapshot `s` and for the result `r`. The signed projection `.toInt` implements the signed comparison in the interpreted proposition. The interpreter retains the full word for equality, arithmetic, and predicate arguments.
+Go emits [typed syntax data](implementation-architecture.md#contracts-as-syntax) for the contract. The library interprets each logical operation. The following definitions illustrate the meaning of the pure portion after interpretation. Use a 64-bit `Word` for each entry in the snapshot `s` and for the result `r`. The signed projection `to_int` implements the signed comparison in the interpreted proposition. The interpreter retains the full word for equality, arithmetic, and predicate arguments.
 
-```lean
-def IsMin (s : List (BitVec 64)) (m : BitVec 64) : Prop :=
-  (∃ x ∈ s, x = m) ∧ (∀ x ∈ s, m.toInt ≤ x.toInt)
+```antt
+abbrev IsMin : List Word → Word → Type 0
+IsMin s m = Within (lit 0) m s × ((x : Word) → Within (lit 0) x s → to_int m ≤ᶻ to_int x)
 
-def AllValues (s : List (BitVec 64)) (P : BitVec 64 → Prop) : Prop :=
-  ∀ x ∈ s, P x
+abbrev AllValues : List Word → (Word → Type 0) → Type 0
+AllValues s P = (x : Word) → Within (lit 0) x s → P x
 
-theorem minInherits (s : List (BitVec 64)) (r : BitVec 64) (h : IsMin s r) :
-    ∀ P : BitVec 64 → Prop, AllValues s P → P r := by
-  intro P hAll
-  obtain ⟨x, hx, hxr⟩ := h.1
-  exact hxr ▸ hAll x hx
+min_inherits : (s : List Word) (r : Word) → IsMin s r → (P : Word → Type 0) → AllValues s P → P r
+min_inherits s r least P all = all r least.0
 ```
 
 This lemma illustrates how a user could prove the extra postcondition once the minimum property is established. Verifying a Go implementation still requires linking its execution to this model, checking every access, returning permissions, and proving termination.
 
-- Translate `len(xs) > 0` to `0 < s.length`. Represent a checked prefix as `s.take i` after establishing the Go index is nonnegative and within the slice length. Lean's total list operations must never hide an invalid access.
-- Preserve the scopes and types of quantifiers. In particular, the interpreter maps the bound predicate `P` to a Lean argument of type `BitVec 64 → Prop`. The user may instantiate it with a predicate defined later in a proof.
+- Translate `len(xs) > 0` to `0 < count s`. Represent a checked prefix as `take i s` after establishing the Go index is nonnegative and within the slice length. Total list operations must never hide an invalid access.
+- Preserve the scopes and types of quantifiers. In particular, the interpreter maps the bound predicate `P` to an argument of type `Word → Type 0`. The user may instantiate it with a predicate defined later in a proof.
 - Translate `borrows` separately from pure propositions. Bind the borrowed shares and underlying locations once and use those same bindings in the precondition, invariant, and postcondition.
 - Generate proof obligations for expression definedness and the arithmetic correspondence with the 64-bit integer model. To show that the remaining count decreases, prove that Go’s `i++` cannot overflow.
 
@@ -175,7 +172,7 @@ This lemma illustrates how a user could prove the extra postcondition once the m
 
 | Input or edit | Expected response |
 | --- | --- |
-| Check each example with its corresponding Go body | Bind the loop and locals, generate the permission obligations from one clause, and expose the matching Lean propositions. |
+| Check each example with its corresponding Go body | Bind the loop and locals, generate the permission obligations from one clause, and expose the matching propositions. |
 | Use `result` in a precondition or `completed` in an indexed loop | Report the out-of-scope name in the specification. |
 | Select the same indexed loop with `loop 1`, `loop named scan`, and `loop var i` in separate runs | With the matching comment in place, all three yield equivalent obligations for the same Go loop. |
 | Use `loop var i` when two loops bind `i` | Report ambiguous input and both candidate locations. |

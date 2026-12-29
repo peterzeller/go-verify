@@ -106,7 +106,7 @@ Take any valid world `w` that has exactly the permissions the contract asks for,
 
 `World.own` gives the share of the running function at each location, as a rational number. A store needs a share of one, a read a positive one.
 
-- **Separate parts.** `Access.both` is the meaning of `&&`. It requires that no location that one side writes is used by the other. The library proves that `A && B` can be lent exactly when there are two separate parts, one for each side.
+- **Separate parts.** `Access.both` is the meaning of `&&`. It requires that no location that one side writes is used by the other. `Held` and `Lent` say that a function has these permissions.
 - **Contracts.** `keeps` comes from `borrows` and is asked for at entry and exit. `takes` comes from `requires` and `gives` from `ensures`.
 - **Calls.** `Runs.call` lends shares to the callee. The callee runs with these alone, so it can't touch anything else. Afterwards the caller has what it kept plus what came back.
 - **New objects.** An allocation gets a fresh identity and full shares. A function passes them on with `ensures write(result)`.
