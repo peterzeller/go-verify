@@ -36,6 +36,8 @@ type terms struct {
 	held map[string]ir.Value
 	next ir.Local
 	defs map[*declaration]*ir.Definition
+	// conditions are the blocks whose condition is being elaborated.
+	conditions map[*implementation]bool
 }
 
 func (t *terms) fresh() ir.Local { t.next++; return t.next }

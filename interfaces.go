@@ -126,6 +126,11 @@ func (s *source) interfaces() *interfaces {
 			}
 			t.file.Blocks = append(t.file.Blocks, x)
 		}
+		for i, b := range t.blocks {
+			if c := t.file.Circular(t.file.Blocks[i]); c != nil {
+				b.circular(c)
+			}
+		}
 	}
 	done = true
 	return t
@@ -546,6 +551,12 @@ func (b *implementation) targets(s *source) []target {
 		out = append(out, target{s, specKey(b.name+"."+m, b.contract.name.text)})
 	}
 	return out
+}
+
+// circular rejects a block whose functions or laws depend on themselves.
+func (b *implementation) circular(c *ir.InterfaceContract) {
+	fail(unsupported, b.implementDecl.contract.pos, "the block of %s for %s uses %s for a value that isn't known to be a part of this one, so it may refer to itself",
+		b.contract.name.text, ir.TypeString(b.typ), c.Name)
 }
 
 // implementationIR elaborates a block for programs that rely on it.

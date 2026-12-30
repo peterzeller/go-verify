@@ -323,7 +323,7 @@ func TestAnttRejects(t *testing.T) {
 		{"interfaces", "counter@Stream", "stream.goverify", "requires 0 <= c.f && c.f <= c.max", "requires 0 <= c.f"},
 		{"interfaces", "counter.hasNext@Stream", "stream.go", "return c.f < c.max", "return c.f <= c.max"},
 		{"interfaces", "counter.next@Stream", "stream.go", "c.f++", "c.f += 2"},
-		{"interfaces", "limited@Stream", "stream.goverify", "    owns l\n    owns l.src\n", "    owns l\n"},
+		{"interfaces", "limited@Stream", "stream.goverify", "requires l.n >= 0 && l.src is Stream", "requires l.src is Stream"},
 		{"interfaces", "limited.hasNext@Stream", "stream.go", "l.n > 0 && l.src.hasNext()", "l.n > 0 || l.src.hasNext()"},
 		{"interfaces", "limited.next@Stream", "stream.goverify", "return l.src.depth() + 1", "return l.src.depth()"},
 		{"interfaces", "Skip", "stream.goverify", "borrows write(s) && write(t)", "borrows write(s) && read(t)"},

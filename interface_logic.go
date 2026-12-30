@@ -267,6 +267,14 @@ func (l *logic) within(b *implementation, spec *specFile, name string, v ir.Valu
 
 // condition says which values of its type a block is about.
 func (l *logic) condition(b *implementation, v ir.Value) ir.Value {
+	if l.terms.conditions[b] {
+		fail(unsupported, b.implementDecl.contract.pos, "the condition of %s for %s refers to itself", b.contract.name.text, ir.TypeString(b.typ))
+	}
+	if l.terms.conditions == nil {
+		l.terms.conditions = map[*implementation]bool{}
+	}
+	l.terms.conditions[b] = true
+	defer delete(l.terms.conditions, b)
 	inner := l.within(b, b.spec, b.self.name, v)
 	var out []ir.Value
 	if b.contract.owns && ir.IsPointer(b.typ) && l.src.interfaces().memoryOf(b).ownsItself() {

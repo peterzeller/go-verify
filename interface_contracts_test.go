@@ -3,6 +3,7 @@ package main
 import (
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/peterzeller/go-verify/internal/ir"
@@ -165,6 +166,108 @@ func TestInterfaceMemoryErrors(t *testing.T) {
 }
 
 // What a contract says can't be computed, so there is nothing to sample.
+func TestErrorsOfOtherPackages(t *testing.T) {
+	const code = `package p
+import ("bytes"; "errors"; "io")
+type T struct{ n int }
+func (r *T) Read(p []byte) (int, error) { return 0, io.EOF }
+type U struct{ n int }
+func (r U) Read(p []byte) (int, error) { return 0, io.EOF }
+func F(err error) bool { return err == io.EOF }
+func G(a, b error) bool { return a == b }
+func H() error { return errors.ErrUnsupported }
+var _ bytes.Buffer
+`
+	const contract = `contract R for io.Reader {
+    owns self
+    func Read(p []byte) (n int, err error) { borrows write(self) && write(p) }
+}
+`
+	for _, tc := range []struct {
+		name, fn, spec string
+		status         int
+		issue          string
+	}{
+		{"assumed", "F", "func F(err error) bool { assumes io.EOF ensures result == (err == io.EOF) }", verified, ""},
+		{"not assumed", "F", "func F(err error) bool {}", unsupported, "assumes io.EOF"},
+		{"not assumed in the contract", "F", "func F(err error) bool { ensures result == (err == io.EOF) }", invalid, "cannot read the package variable io.EOF"},
+		{"another error", "H", "func H() error { assumes io.EOF }", unsupported, "errors.ErrUnsupported"},
+		{"two errors", "G", "func G(a, b error) bool { assumes io.EOF }", unsupported, ""},
+		{"interface contract", "T.Read@R", strings.Replace(contract, "owns self", "owns self assumes io.EOF", 1) + "implement R for (r *T) { func Read(p []byte) (n int, err error) { assumes io.EOF } }", verified, ""},
+		{"type of another package", "", contract + "implement R for (b *bytes.Buffer) {}", unsupported, "Wrap it in a type of this package"},
+		{"pointer to a value type", "", contract + "implement R for (r U) {}\nimplement R for (r *U) {}", unsupported, "*p.U can't have a block of its own"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			write(filepath.Join(dir, "p.go"), code)
+			write(filepath.Join(dir, "p.goverify"), "package p\nimport \"io\"\nimport \"bytes\"\n"+tc.spec)
+			try := func() {
+				src := load(dir, "")
+				src.validateSpecs()
+				if tc.fn != "" {
+					src.translate(tc.fn)
+				}
+			}
+			if tc.status == verified {
+				try()
+				return
+			}
+			expect(t, tc.status, tc.issue, try)
+		})
+	}
+}
+
+// Programs assume the equations of all blocks. A function that is defined by
+// itself, such as f() = f() + 1, would make them contradict each other.
+func TestBlocksAreGrounded(t *testing.T) {
+	const values = `type S interface{ Next() int }
+type V int
+func (v V) Next() int { return 1 }
+type W struct{ s S }
+func (w W) Next() int { return 1 }
+type P struct{ s S; n int }
+func (p *P) Next() int { return 1 }`
+	const plain = "contract N for S { def f() integer func Next() int {} }\n"
+	const about = "contract N for S { def f(o S) integer func Next() int {} }\n"
+	const owned = "contract N for S { owns self def f() integer func Next() int { borrows read(self) } }\nmemory (p *P) { owns p if p.n > 0 { owns p.s } }\n"
+	const itself, part = "refers to itself", "isn't known to be a part"
+	for _, tc := range []struct {
+		name, spec string
+		issue      string // empty if the block is fine
+	}{
+		{"wrapper", plain + "implement N for (w W) { requires w.s is N def f() integer { return w.s.f() + 1 } }", ""},
+		{"itself", plain + "implement N for (v V) { def f() integer { return v.f() + 1 } }", "recursive function f"},
+		{"any value", plain + "implement N for (v V) { def f() integer { if forall s S { s.f() == 0 } { return 1 } return 0 } }", part},
+		{"argument", about + "implement N for (w W) { def f(o S) integer { return o.f(o) + 1 } }", part},
+		{"part of an argument", about + "implement N for (w W) { def f(o S) integer { return w.s.f(o) + 1 } }", ""},
+		{"definition", "def g(s S) integer { return s.f() + 1 }\n" + plain + "implement N for (v V) { def f() integer { return g(v) } }", part},
+		{"definition about a part", "def g(s S) integer { return s.f() + 1 }\n" + plain + "implement N for (w W) { def f() integer { return g(w.s) } }", ""},
+		{"condition", plain + "implement N for (v V) { requires !(v is N) def f() integer { return 0 } }", itself},
+		{"two conditions", plain + "contract M for S { func Next() int {} }\nimplement N for (v V) { requires !(v is M) def f() integer { return 0 } }\nimplement M for (v V) { requires v is N }", itself},
+		{"another contract", plain + "contract M for S { func Next() int {} }\nimplement N for (v V) { requires forall s S { s is M } def f() integer { return 0 } }", ""},
+		{"contracts about each other", plain + "contract M for S { func Next() int {} }\nimplement N for (v V) { requires forall s S { !(s is M) } def f() integer { return 0 } }\nimplement M for (w W) { requires w.s is N }", part},
+		{"memory", owned + "implement N for (p *P) { requires p.n > 0 implies p.s is N def f() integer { if p.n > 0 { return p.s.f() + 1 } return 0 } }", ""},
+		{"other memory", owned + "implement N for (p *P) { requires p.s is N def f() integer { return p.s.f() + 1 } }", part},
+		// A law may not use itself for a value of its own type either.
+		{"law", "contract N for S { def f() integer law forall x Self, s S { s is N implies s.f() == x.f() } func Next() int {} }\nimplement N for (v V) { def f() integer { return 0 } }", part},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			try := func() {
+				src := load(pointerFixture(t, values, tc.spec), "")
+				src.validateSpecs()
+				for _, b := range src.interfaces().blocks {
+					src.translateLaws(b)
+				}
+			}
+			if tc.issue == "" {
+				try()
+				return
+			}
+			expect(t, unsupported, tc.issue, try)
+		})
+	}
+}
+
 func TestInterfaceContractsAreNotSampled(t *testing.T) {
 	dir := filepath.Join("examples", "interfaces")
 	for _, args := range [][]string{{"Join3"}, {"Max"}, {"Max.Join", "--spec", "Semilattice"}, {"Total"}} {

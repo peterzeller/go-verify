@@ -319,6 +319,18 @@ func (s *source) translateLaws(b *implementation) artifact {
 		a.sites = append(a.sites, "law "+x.expr.pos.String()+" "+oneLine(x.text))
 	}
 	s.useInterfaces(&a, b)
+	file := s.interfaces().file
+	block := file.Blocks[slices.Index(s.interfaces().blocks, b)]
+	if c := file.CircularLaw(block, p.Pre, p.Post); c != nil {
+		b.circular(c)
+	}
+	if use := p.Interfaces; use != nil {
+		for _, x := range use.Blocks {
+			if file.Together(x.Contract, block.Contract) {
+				b.circular(x.Contract)
+			}
+		}
+	}
 	return a
 }
 
