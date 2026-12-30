@@ -1,0 +1,32 @@
+// The mathematics behind the Go code of this package. The other contract files
+// use these types and definitions, and the proofs use the lemmas about them in
+// proofs/Lemmas.
+
+package models
+
+// The last member of a stack is on top.
+type stack[T] = seq[T]
+
+def push[T](s stack[T], x T) stack[T] { return s + seq[T]{x} }
+
+type tree[T] = leaf | node(left tree[T], value T, right tree[T])
+
+def mirror[T](t tree[T]) tree[T] {
+    switch t {
+    case leaf: return leaf
+    case node(l, x, r): return node(mirror(r), x, mirror(l))
+    }
+}
+
+// The members from left to right.
+def members[T](t tree[T]) seq[T] {
+    if t is leaf { return seq[T]{} }
+    return members(t.left) + seq[T]{t.value} + members(t.right)
+}
+
+type option[T] = none | some(value T)
+
+def first[T](s seq[T]) option[T] {
+    if len(s) == 0 { return none }
+    return some(s[0])
+}

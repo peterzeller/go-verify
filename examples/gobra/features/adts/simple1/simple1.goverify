@@ -1,38 +1,53 @@
 // Ported from the Gobra test regressions/features/adts/simple1.gobra.
+// A match with nested patterns is a definition with one switch for each level.
+// The original leaves the value open where no pattern applies. Here it is 600.
 
 package pkg
 
-// gobra[algebraic data type]: tree adt{ leaf{ value int } node{ left, right tree } }
+type tree = leaf(value int) | node(left tree, right tree)
 
 func test1() {
-    // gobra[algebraic data type]: x tree
-    // gobra[algebraic data type]: y := leaf{value: 3}
-    // gobra[algebraic data type]: assert y == leaf{3}
-    // gobra[algebraic data type]: assert y.value == 3
-    // gobra[algebraic data type]: assert y.isleaf
+    ensures leaf(3) == leaf(3)
+    ensures leaf(3).value == 3
+    ensures leaf(3) is leaf
+}
+
+def firstIsFive(x tree) int {
+    if x is node && x.left == leaf(5) { return 4 }
+    return 3
 }
 
 func test2() {
-    // gobra-note[ghost parameter]: x tree
-    // gobra[algebraic data type]: match x { case node{leaf{5}, _}: y = 4 case _: y = 3 }
-    // gobra[algebraic data type]: assert y >= 3
+    ensures forall x tree { firstIsFive(x) >= 3 }
+}
+
+def middle(x tree) int {
+    switch x {
+    case leaf(_): return 600
+    case node(_, r):
+        switch r {
+        case leaf(_): return 600
+        case node(z, _):
+            if z is leaf { return z.value }
+            return 600
+        }
+    }
 }
 
 func test3() {
-    // gobra[algebraic data type]: x := node{leaf{3},node{leaf{4}, leaf{5}}}
-    // gobra[algebraic data type]: match x { case node{_, node{leaf{?z}, _}}: q = z }
-    // gobra[algebraic data type]: assert q == 4
+    ensures middle(node(leaf(3), node(leaf(4), leaf(5)))) == 4
 }
 
 func test4() {
-    // gobra[algebraic data type]: x := node{leaf{3},node{leaf{4}, leaf{5}}}
-    // gobra[algebraic data type]: assert 4 == match x { case node { _, node { leaf { ? z}, _}}: z}
-    // gobra[algebraic data type]: assert 4 == match x { case node { _, node { leaf { ? z}, _}}: z }
-    // gobra[algebraic data type]: assert 4 == match x { case node { _, node { leaf { ? z}, _}}: z case _: 600 }
+    ensures 4 == middle(node(leaf(3), node(leaf(4), leaf(5))))
+}
+
+def choose(n int) tree {
+    if n == 1 { return leaf(0) }
+    return node(leaf(0), leaf(0))
 }
 
 func test5(n int) {
     requires n == 1
-    // gobra[algebraic data type]: v := match n { case 1: leaf{} default: node{} }
-    // gobra[algebraic data type]: assert v == leaf{}
+    ensures choose(n) == leaf(0)
 }

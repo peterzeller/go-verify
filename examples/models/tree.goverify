@@ -1,0 +1,31 @@
+package models
+
+// shape is the tree that starts at n.
+def shape(n *Node) tree[int] {
+    if n == nil { return leaf }
+    owns n
+    return node(shape(n.Left), n.Value, shape(n.Right))
+}
+
+func Mirror(n *Node) {
+    borrows write(shape(n))
+    ensures shape(n) == mirror(old(shape(n)))
+    decreases shape(n)
+}
+
+func Twice(n *Node) {
+    borrows write(shape(n))
+    ensures shape(n) == old(shape(n))
+}
+
+func Root(n *Node) (value int, ok bool) {
+    borrows read(shape(n))
+    ensures ok == (shape(n) is node)
+    ensures ok implies value == shape(n).value
+}
+
+func First(xs []int) (value int, ok bool) {
+    borrows read(xs)
+    ensures first(seq(xs)) == none || first(seq(xs)) == some(value)
+    ensures ok == (first(seq(xs)) is some)
+}

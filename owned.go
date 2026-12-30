@@ -36,6 +36,8 @@ func claims(x *expr) bool {
 		return true
 	case choiceExpr:
 		return claims(x.arg(1)) || claims(x.arg(2))
+	case switchExpr:
+		return slices.ContainsFunc(x.args[1:], func(c *expr) bool { return claims(c.arg(0)) })
 	}
 	return false
 }
@@ -110,6 +112,8 @@ func (l *logic) ownedBranches(x *expr, result types.Type) ir.Value {
 		l.parts.known = known[:len(known):len(known)]
 		no := l.branches(x.arg(2), result)
 		return before(ir.Value{Type: result, Node: ir.Choice{Test: test, Yes: yes, No: no}})
+	case switchExpr:
+		return l.ownedMatch(x, result)
 	}
 	v := l.value(x, result)
 	v.Type = result

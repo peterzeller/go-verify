@@ -1,0 +1,35 @@
+package models
+
+contract Model for Stack {
+    owns self
+    def items() stack[int]
+    def room() natural
+
+    func Push(x int) {
+        borrows write(self)
+        requires self.room() > 0
+        ensures self.items() == push(old(self.items()), x)
+        ensures self.room() == old(self.room()) - 1
+    }
+    func Pop() int {
+        borrows write(self)
+        requires len(self.items()) > 0
+        ensures push(self.items(), result) == old(self.items())
+        ensures self.room() == old(self.room()) + 1
+    }
+}
+
+implement Model for (b *bounded) {
+    requires 0 <= b.size && b.size <= 8
+    def items() stack[int] { return seq(b.slots)[:b.size] }
+    def room() natural { return 8 - integer(b.size) }
+}
+
+func Swap(s Stack) {
+    borrows write(s)
+    requires s is Model && len(s.items()) > 1
+    ensures s is Model
+    ensures forall rest stack[int], x int, y int {
+        old(s.items()) == push(push(rest, x), y) implies s.items() == push(push(rest, y), x)
+    }
+}

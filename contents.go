@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 
 	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
@@ -31,6 +32,14 @@ func identified(t types.Type) bool {
 	if ir.IsInteger(t) || ir.IsNatural(t) {
 		return true
 	}
+	if p, ok := ir.ParameterOf(t); ok {
+		return p.Comparable
+	}
+	if in, ok := ir.InductiveOf(t); ok {
+		return !slices.ContainsFunc(in.Constructors, func(c ir.Constructor) bool {
+			return slices.ContainsFunc(c.Fields, func(f *types.Var) bool { return !types.Identical(f.Type(), t) && !oneForm(f.Type()) })
+		})
+	}
 	if c, ok := ir.ContentsOf(t); ok {
 		return identified(c.Range) && identified(c.Elem)
 	}
@@ -55,6 +64,15 @@ func identified(t types.Type) bool {
 		return true
 	}
 	return false
+}
+
+// oneForm reports whether equal values of a type are the same value in antt,
+// too. A set, multiset or dict is a list there, in some order.
+func oneForm(t types.Type) bool {
+	if c, ok := ir.ContentsOf(t); ok {
+		return c.Kind == ir.Seq && oneForm(c.Elem)
+	}
+	return identified(t)
 }
 
 func (l *logic) contentsFrom(kind ir.ContentsKind, x *expr) ir.Value {

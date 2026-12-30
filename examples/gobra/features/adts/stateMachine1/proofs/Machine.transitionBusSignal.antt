@@ -1,136 +1,127 @@
+from Prim.Native.Nat use ℕ, ◌<◌
 from goverify.GV.Auto use routine
+from goverify.GV.Expr use checked, eval
+from goverify.GV.Facts use eq_of_eqb, ne_of_eqb, to_int_inj
 from goverify.GV.Proof use nothing_lent, writes_old
+from goverify.GV.Solve use to_int_lit, words
 from goverify.GV.Sound use Conditions
 from goverify.GV.Steps use finishes
+from goverify.GV.World use Word, at, eqb, lit, mem_bits, to_int
+from goverify.Generated.features_adts_stateMachine1_Definitions_stateMachine1 use
+    BusRd, BusRdX, BusSignal, BusUpgr, Invalid, Modified, NoSig, Shared, State, def_afterBus
 use goverify.Generated.features_adts_stateMachine1_Machine_2etransitionBusSignal as G
+use native.Int as Z
+from std.Bool use Bool, false, true
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+after : State → BusSignal → State
+after Modified BusRdX = Invalid
+after Modified _ = Shared
+after Shared BusRd = Shared
+after Shared _ = Invalid
+after Invalid _ = Invalid
+
+is_after : (s : State) (b : BusSignal) (r : State)
+    → r ≡ after s b
+    → checked (def_afterBus s b) (r ≡ eval (def_afterBus s b))
+unfolding after
+is_after Modified BusRd r e = e
+is_after Modified BusRdX r e = e
+is_after Modified BusUpgr r e = e
+is_after Modified NoSig r e = e
+is_after Shared BusRd r e = e
+is_after Shared BusRdX r e = e
+is_after Shared BusUpgr r e = e
+is_after Shared NoSig r e = e
+is_after Invalid b r e = e
+
+-- Each number that occurs is one of three words.
+few : (x : Word)
+    → Z.𝟘 Z.≤ to_int x
+    → to_int x Z.≤ Z.of_nat 2
+    → (x ≡ lit 0) ⊎ ((x ≡ lit 1) ⊎ (x ≡ lit 2))
+few x low high = by_word (eqb x (lit 0)) (eqb x (lit 1)) refl refl
+  where
+    is : (n : ℕ) → (n < 3) → to_int x ≡ Z.of_nat n → x ≡ lit n
+    is n small e = to_int_inj x (lit n) low (e ∙ sym (to_int_lit n (omega small)))
+
+    by_word : (a b : Bool)
+        → eqb x (lit 0) ≡ a
+        → eqb x (lit 1) ≡ b
+        → (x ≡ lit 0) ⊎ ((x ≡ lit 1) ⊎ (x ≡ lit 2))
+    by_word true b e f = inl (eq_of_eqb e)
+    by_word false true e f = inr (inl (eq_of_eqb f))
+    by_word false false e f = inr (inr (is 2 grind (omega (Z.linear, low, high, not0, not1))))
+      where
+        not0 : to_int x ≢ Z.of_nat 0
+        not0 h = ne_of_eqb e (is 0 grind h)
+
+        not1 : to_int x ≢ Z.of_nat 1
+        not1 h = ne_of_eqb f (is 1 grind h)
 
 pub conditions : Conditions G.program
+unfolding after lit
 conditions w q args o start deps = ((tt,
       λ given. ((grind only (routine, start.writes, given), tt),
-        λ given2. ((grind only (routine, given2), tt), λ _. (tt, λ _. tt)))),
-    λ requires. (grind only (routine, requires),
-      record {
-        then = λ yes. (grind only (routine, requires),
-            record {
-              owned = grind only (routine, start.writes, requires);
-              then = (grind only (routine, requires),
-                  record {
-                    meets = deps;
-                    lent = nothing_lent;
-                    requires = λ lent can. grind only routine;
-                    then = λ r later _ _ returned. (grind routine,
-                        record {
-                          meets = deps;
-                          lent = nothing_lent;
-                          requires = λ lent can. grind routine;
-                          then = λ r2 later2 _ _ returned2.
-                              finishes
-                                (record {
-                                  apart = grind only routine;
-                                  full = grind only (routine, start.writes, writes_old start,
-                                      returned.frame.own, returned.frame.next, returned2.frame.own);
-                                  part = grind only routine;
-                                })
-                                λ back can. ((grind only (routine, requires, can), grind routine),
-                                  ((grind only (routine, requires, can), grind routine),
-                                  grind only (routine, requires)));
-                        });
-                  });
-            });
-        otherwise = λ no. (grind only (routine, requires),
-            record {
-              then = λ yes2. record {
-                then = λ yes3. (grind only (routine, requires),
+        λ given2. ((grind only (routine, given2), tt),
+          λ _. (tt, λ _. (tt, λ _. (grind only (routine, start.writes, given, given2), tt)))))),
+    λ requires.
+      let current : Word = mem_bits.dec (w.heap (at args.m 0)) in
+      let signal≥0 : Z.◌≤◌ Z.𝟘 (to_int args.signal) = grind only (routine, requires) in
+      let signal≤2 : Z.◌≤◌ (to_int args.signal) (Z.of_nat 2) = grind only (routine, requires) in
+      let current≥0 : Z.◌≤◌ Z.𝟘 (to_int current) = grind only (routine, requires) in
+      let current≤2 : Z.◌≤◌ (to_int current) (Z.of_nat 2) = omega (Z.linear, requires) in
+      (grind only (routine, requires),
+        record {
+          then = λ yes. (grind only (routine, requires),
+              record {
+                owned = grind only (routine, start.writes, requires);
+                then = (grind only (routine, requires),
                     record {
-                      owned = grind only (routine, start.writes, requires);
-                      then = (grind only (routine, requires),
+                      meets = deps;
+                      lent = nothing_lent;
+                      requires = λ lent can. grind only routine;
+                      then = λ r later _ _ returned. (grind routine,
                           record {
                             meets = deps;
                             lent = nothing_lent;
-                            requires = λ lent can. grind only routine;
-                            then = λ r3 later3 _ _ returned3. (grind routine,
-                                record {
-                                  meets = deps;
-                                  lent = nothing_lent;
-                                  requires = λ lent can. grind routine;
-                                  then = λ r4 later4 _ _ returned4.
-                                      finishes
-                                        (record {
-                                          apart = grind only routine;
-                                          full = grind only (routine, start.writes,
-                                              writes_old start, returned3.frame.own,
-                                              returned3.frame.next, returned4.frame.own);
-                                          part = grind only routine;
-                                        })
-                                        λ back can. ((grind only (routine, requires, can),
-                                            grind routine),
-                                          ((grind only (routine, requires, can), grind routine),
-                                          grind only (routine, requires)));
-                                });
+                            requires = λ lent can. grind routine;
+                            then = λ r2 later2 _ _ returned2.
+                                finishes
+                                  (record {
+                                    apart = grind only routine;
+                                    full = grind only (routine, start.writes, writes_old start,
+                                        returned.frame.own, returned.frame.next,
+                                        returned2.frame.own);
+                                    part = grind only routine;
+                                  })
+                                  λ back can. ((grind only (routine, requires, can), grind routine),
+                                    ((grind only (routine, requires, can), grind routine),
+                                    (grind only (routine, requires),
+                                    ((grind only (routine, start.writes, writes_old start, requires,
+                                        yes, can, returned.frame.heap, returned.frame.next,
+                                        returned2.frame.heap),
+                                      grind only (routine, words, start.writes, writes_old start,
+                                        requires, yes, can, returned.frame.heap,
+                                        returned.frame.next, returned2.frame.heap)),
+                                    (grind only (routine, start.writes, writes_old start, requires,
+                                      yes, can, returned.frame.heap, returned.frame.next,
+                                      returned2.frame.heap),
+                                    (grind only (routine, start.writes, writes_old start, requires,
+                                      yes, can, returned.frame.heap, returned.frame.next,
+                                      returned2.frame.heap),
+                                    is_after _ _ _ (
+                                      grind (routine, after, start.writes, writes_old start,
+                                        requires, yes, can, returned.frame.heap,
+                                        returned.frame.next, returned2.frame.heap))))))));
                           });
                     });
-                otherwise = λ no3. (grind only (routine, requires),
-                    record {
-                      owned = grind only (routine, start.writes, requires);
-                      then = (grind only (routine, requires),
-                          record {
-                            meets = deps;
-                            lent = nothing_lent;
-                            requires = λ lent can. grind only routine;
-                            then = λ r5 later5 _ _ returned5. (grind routine,
-                                record {
-                                  meets = deps;
-                                  lent = nothing_lent;
-                                  requires = λ lent can. grind routine;
-                                  then = λ r6 later6 _ _ returned6.
-                                      finishes
-                                        (record {
-                                          apart = grind only routine;
-                                          full = grind only (routine, start.writes,
-                                              writes_old start, returned5.frame.own,
-                                              returned5.frame.next, returned6.frame.own);
-                                          part = grind only routine;
-                                        })
-                                        λ back can. ((grind only (routine, requires, can),
-                                            grind routine),
-                                          ((grind only (routine, requires, can), grind routine),
-                                          grind only (routine, requires)));
-                                });
-                          });
-                    });
-              };
-              otherwise = λ no2. record {
-                then = λ yes4. (grind only (routine, requires),
-                    record {
-                      owned = grind only (routine, start.writes, requires);
-                      then = (grind only (routine, requires),
-                          record {
-                            meets = deps;
-                            lent = nothing_lent;
-                            requires = λ lent can. grind only routine;
-                            then = λ r7 later7 _ _ returned7. (grind routine,
-                                record {
-                                  meets = deps;
-                                  lent = nothing_lent;
-                                  requires = λ lent can. grind routine;
-                                  then = λ r8 later8 _ _ returned8.
-                                      finishes
-                                        (record {
-                                          apart = grind only routine;
-                                          full = grind only (routine, start.writes,
-                                              writes_old start, returned7.frame.own,
-                                              returned7.frame.next, returned8.frame.own);
-                                          part = grind only routine;
-                                        })
-                                        λ back can. ((grind only (routine, requires, can),
-                                            grind routine),
-                                          ((grind only (routine, requires, can), grind routine),
-                                          grind only (routine, requires)));
-                                });
-                          });
-                    });
-                otherwise = λ no4. record {
-                  then = λ yes5. (grind only (routine, requires),
+              });
+          otherwise = λ no. (grind only (routine, requires),
+              record {
+                then = λ yes2. record {
+                  then = λ yes3. (grind only (routine, requires),
                       record {
                         owned = grind only (routine, start.writes, requires);
                         then = (grind only (routine, requires),
@@ -138,53 +129,218 @@ conditions w q args o start deps = ((tt,
                               meets = deps;
                               lent = nothing_lent;
                               requires = λ lent can. grind only routine;
-                              then = λ r9 later9 _ _ returned9. (grind routine,
+                              then = λ r3 later3 _ _ returned3. (grind routine,
                                   record {
                                     meets = deps;
                                     lent = nothing_lent;
                                     requires = λ lent can. grind routine;
-                                    then = λ r10 later10 _ _ returned10.
+                                    then = λ r4 later4 _ _ returned4.
                                         finishes
                                           (record {
                                             apart = grind only routine;
                                             full = grind only (routine, start.writes,
-                                                writes_old start, returned9.frame.own,
-                                                returned9.frame.next, returned10.frame.own);
+                                                writes_old start, returned3.frame.own,
+                                                returned3.frame.next, returned4.frame.own);
                                             part = grind only routine;
                                           })
                                           λ back can. ((grind only (routine, requires, can),
                                               grind routine),
                                             ((grind only (routine, requires, can), grind routine),
-                                            grind only (routine, requires)));
+                                            (grind only (routine, requires),
+                                            ((grind only (routine, start.writes, requires, no, yes2,
+                                                yes3, can),
+                                              grind only (routine, words, start.writes,
+                                                writes_old start, requires, no, yes2, yes3, can,
+                                                returned3.frame.heap, returned3.frame.next,
+                                                returned4.frame.heap)),
+                                            (grind only (routine, start.writes, requires, no, yes2,
+                                              yes3, can),
+                                            (grind only (routine, start.writes, requires, no, yes2,
+                                              yes3, can),
+                                            is_after _ _ _ (
+                                              grind (routine, after, start.writes, writes_old start,
+                                                requires, no, yes2, yes3, can, returned3.frame.heap,
+                                                returned3.frame.next, returned4.frame.heap))))))));
                                   });
                             });
                       });
-                  otherwise = λ no5. (grind only (routine, requires),
+                  otherwise = λ no3. (grind only (routine, requires),
                       record {
-                        meets = deps;
-                        lent = nothing_lent;
-                        requires = λ lent can. grind only (routine, requires);
-                        then = λ r11 later11 _ _ returned11. (grind routine,
+                        owned = grind only (routine, start.writes, requires);
+                        then = (grind only (routine, requires),
                             record {
                               meets = deps;
                               lent = nothing_lent;
-                              requires = λ lent can. grind routine;
-                              then = λ r12 later12 _ _ returned12.
-                                  finishes
-                                    (record {
-                                      apart = grind only routine;
-                                      full = grind only (routine, start.writes, writes_old start,
-                                          returned11.frame.own, returned11.frame.next,
-                                          returned12.frame.own);
-                                      part = grind only routine;
-                                    })
-                                    λ back can. ((grind only (routine, requires, can),
-                                        grind routine),
-                                      ((grind only (routine, requires, can), grind routine),
-                                      grind only (routine, requires)));
+                              requires = λ lent can. grind only routine;
+                              then = λ r5 later5 _ _ returned5. (grind routine,
+                                  record {
+                                    meets = deps;
+                                    lent = nothing_lent;
+                                    requires = λ lent can. grind routine;
+                                    then = λ r6 later6 _ _ returned6.
+                                        finishes
+                                          (record {
+                                            apart = grind only routine;
+                                            full = grind only (routine, start.writes,
+                                                writes_old start, returned5.frame.own,
+                                                returned5.frame.next, returned6.frame.own);
+                                            part = grind only routine;
+                                          })
+                                          λ back can. ((grind only (routine, requires, can),
+                                              grind routine),
+                                            ((grind only (routine, requires, can), grind routine),
+                                            (grind only (routine, requires),
+                                            ((grind only (routine, start.writes, requires, no, yes2,
+                                                no3, can),
+                                              grind only (routine, words, start.writes,
+                                                writes_old start, requires, no, yes2, no3, can,
+                                                returned5.frame.heap, returned5.frame.next,
+                                                returned6.frame.heap)),
+                                            (grind only
+                                              (routine, start.writes, requires, no, yes2, no3, can),
+                                            (grind only
+                                              (routine, start.writes, requires, no, yes2, no3, can),
+                                            is_after _ _ _ (
+                                              grind (few args.signal signal≥0 signal≤2,
+                                                few current current≥0 current≤2, routine, after,
+                                                start.writes, writes_old start, requires, no, yes2,
+                                                no3, can, returned5.frame.heap,
+                                                returned5.frame.next, returned6.frame.heap))))))));
+                                  });
                             });
                       });
                 };
-              };
-            });
-      }))
+                otherwise = λ no2. record {
+                  then = λ yes4. (grind only (routine, requires),
+                      record {
+                        owned = grind only (routine, start.writes, requires);
+                        then = (grind only (routine, requires),
+                            record {
+                              meets = deps;
+                              lent = nothing_lent;
+                              requires = λ lent can. grind only routine;
+                              then = λ r7 later7 _ _ returned7. (grind routine,
+                                  record {
+                                    meets = deps;
+                                    lent = nothing_lent;
+                                    requires = λ lent can. grind routine;
+                                    then = λ r8 later8 _ _ returned8.
+                                        finishes
+                                          (record {
+                                            apart = grind only routine;
+                                            full = grind only (routine, start.writes,
+                                                writes_old start, returned7.frame.own,
+                                                returned7.frame.next, returned8.frame.own);
+                                            part = grind only routine;
+                                          })
+                                          λ back can. ((grind only (routine, requires, can),
+                                              grind routine),
+                                            ((grind only (routine, requires, can), grind routine),
+                                            (grind only (routine, requires),
+                                            ((grind only (routine, start.writes, requires, no, no2,
+                                                yes4, can),
+                                              grind only (routine, words, start.writes,
+                                                writes_old start, requires, no, no2, yes4, can,
+                                                returned7.frame.heap, returned7.frame.next,
+                                                returned8.frame.heap)),
+                                            (grind only
+                                              (routine, start.writes, requires, no, no2, yes4, can),
+                                            (grind only
+                                              (routine, start.writes, requires, no, no2, yes4, can),
+                                            is_after _ _ _ (
+                                              grind (routine, after, start.writes, writes_old start,
+                                                requires, no, no2, yes4, can, returned7.frame.heap,
+                                                returned7.frame.next, returned8.frame.heap))))))));
+                                  });
+                            });
+                      });
+                  otherwise = λ no4. record {
+                    then = λ yes5. (grind only (routine, requires),
+                        record {
+                          owned = grind only (routine, start.writes, requires);
+                          then = (grind only (routine, requires),
+                              record {
+                                meets = deps;
+                                lent = nothing_lent;
+                                requires = λ lent can. grind only routine;
+                                then = λ r9 later9 _ _ returned9. (grind routine,
+                                    record {
+                                      meets = deps;
+                                      lent = nothing_lent;
+                                      requires = λ lent can. grind routine;
+                                      then = λ r10 later10 _ _ returned10.
+                                          finishes
+                                            (record {
+                                              apart = grind only routine;
+                                              full = grind only (routine, start.writes,
+                                                  writes_old start, returned9.frame.own,
+                                                  returned9.frame.next, returned10.frame.own);
+                                              part = grind only routine;
+                                            })
+                                            λ back can. ((grind only (routine, requires, can),
+                                                grind routine),
+                                              ((grind only (routine, requires, can), grind routine),
+                                              (grind only (routine, requires),
+                                              ((grind only (routine, start.writes, requires, no,
+                                                  no2, no4, yes5, can),
+                                                grind only (routine, words, start.writes,
+                                                  writes_old start, requires, no, no2, no4, yes5,
+                                                  can, returned9.frame.heap, returned9.frame.next,
+                                                  returned10.frame.heap)),
+                                              (grind only (routine, start.writes, requires, no, no2,
+                                                no4, yes5, can),
+                                              (grind only (routine, start.writes, requires, no, no2,
+                                                no4, yes5, can),
+                                              is_after _ _ _ (
+                                                grind (routine, after, start.writes,
+                                                  writes_old start, requires, no, no2, no4, yes5,
+                                                  can, returned9.frame.heap, returned9.frame.next,
+                                                  returned10.frame.heap))))))));
+                                    });
+                              });
+                        });
+                    otherwise = λ no5. (grind only (routine, requires),
+                        record {
+                          meets = deps;
+                          lent = nothing_lent;
+                          requires = λ lent can. grind only (routine, requires);
+                          then = λ r11 later11 _ _ returned11. (grind routine,
+                              record {
+                                meets = deps;
+                                lent = nothing_lent;
+                                requires = λ lent can. grind routine;
+                                then = λ r12 later12 _ _ returned12.
+                                    finishes
+                                      (record {
+                                        apart = grind only routine;
+                                        full = grind only (routine, start.writes, writes_old start,
+                                            returned11.frame.own, returned11.frame.next,
+                                            returned12.frame.own);
+                                        part = grind only routine;
+                                      })
+                                      λ back can. ((grind only (routine, requires, can),
+                                          grind routine),
+                                        ((grind only (routine, requires, can), grind routine),
+                                        (grind only (routine, requires),
+                                        ((grind only (routine, start.writes, requires, no, no2, no4,
+                                            no5, can),
+                                          grind only (routine, words, start.writes,
+                                            writes_old start, requires, no, no2, no4, no5, can,
+                                            returned11.frame.heap, returned11.frame.next,
+                                            returned12.frame.heap)),
+                                        (grind only
+                                          (routine, start.writes, requires, no, no2, no4, no5, can),
+                                        (grind only
+                                          (routine, start.writes, requires, no, no2, no4, no5, can),
+                                        is_after _ _ _ (
+                                          grind (few args.signal signal≥0 signal≤2,
+                                            few current current≥0 current≤2, routine, after,
+                                            start.writes, writes_old start, requires, no, no2, no4,
+                                            no5, can, returned11.frame.heap, returned11.frame.next,
+                                            returned12.frame.heap))))))));
+                              });
+                        });
+                  };
+                };
+              });
+        }))

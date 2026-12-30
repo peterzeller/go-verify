@@ -3,7 +3,7 @@
 -- a set how often a member occurs, say nothing, so contracts compare two of
 -- them by what they hold and not as lists.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
-from goverify.GV.Expr use Expr, guard
+from goverify.GV.Expr use Expr, and_true, guard
 from goverify.GV.World use
     Dict, DictReadable, Eq, Mem, Pair, World, count, entries, found, present, without
 use native.Bool as N
@@ -11,7 +11,7 @@ use native.Int as Z
 from native.Int use up, ℤ
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
-from std.Path use ◌≡◌
+from std.Path use refl, ◌≡◌
 
 -- ── Tests for equality
 
@@ -103,6 +103,23 @@ same_list same [] [] = true
 same_list same [] (y ∷ ys) = false
 same_list same (x ∷ xs) [] = false
 same_list same (x ∷ xs) (y ∷ ys) = same.same x y && same_list same xs ys
+
+-- Sequences are lists with the same elements.
+pub eq_list : {A : Type 0} → Eq A → Eq (List A)
+unfolding same_list by
+eq_list {A} e = record { same = same_list (by e); sound = sound; refl = again }
+  where
+    sound : (xs ys : List A) → same_list (by e) xs ys ≡ true → xs ≡ ys
+    sound [] [] h = refl
+    sound [] (_ ∷ _) h = absurd cc
+    sound (_ ∷ _) [] h = absurd cc
+    sound (x ∷ xs) (y ∷ ys) h =
+        let (k, l) = and_true (e.same x y) (same_list (by e) xs ys) h in
+        λ i. e.sound x y k i ∷ sound xs ys l i
+
+    again : (xs : List A) → same_list (by e) xs xs ≡ true
+    again [] = refl
+    again (x ∷ xs) = rw (e.refl x, again xs) refl
 
 unfoldable pub put_at : {A : Type 0} → List A → ℕ → A → List A
 put_at [] i x = []

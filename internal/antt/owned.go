@@ -3,7 +3,6 @@ package antt
 import (
 	"fmt"
 	"slices"
-	"strconv"
 
 	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
@@ -49,7 +48,7 @@ func (d *definitions) structureDefinition(def *ir.Definition) {
 	steps := p.steps(def.Body)
 	d.taken[name] = true
 	value := d.dataType(def.Body.Type)
-	body, blank := "body_"+def.Name, flat(zeroOf(def.Body.Type))
+	body, blank := "body_"+def.Name, flat(d.zeroValue(def.Body.Type))
 	define(d.out, body, flat(app("T.Def", args, value)), lambda("q", steps))
 	define(d.out, name, "W.World → "+flat(args)+" → "+flat(app("T.Owned", value)),
 		lambda("now", app("T.owned", atom(body), atom(blank), atom("now.heap"))))
@@ -71,10 +70,11 @@ keep_%[1]s = T.kept %[6]s %[7]s
 
 // structures notes the theorems about a definition and about those that it
 // uses, which stand in the same file.
-func (d *definitions) structures(module string, def *ir.Definition) {
+func (d *definitions) structures(def *ir.Definition) {
 	if def.Region {
 		return
 	}
+	module := d.module(def.File)
 	if slices.Contains(d.theorems, module+"open_"+def.Name) {
 		return
 	}
@@ -84,7 +84,7 @@ func (d *definitions) structures(module string, def *ir.Definition) {
 	var walk func(v ir.Value)
 	walk = func(v ir.Value) {
 		if x, ok := v.Node.(ir.Invoke); ok && ir.OwnedCall(v) {
-			d.structures(module, guard.Ptr(guard.As[ir.FunctionOf](x.Fn.Node).Def))
+			d.structures(guard.Ptr(guard.As[ir.FunctionOf](x.Fn.Node).Def))
 		}
 		for _, o := range ir.Operands(v) {
 			walk(o)
@@ -125,7 +125,7 @@ func (p printer) structure(v ir.Value, args []term) term {
 		}
 		return app("objects.at", atom(flat(p.world())+".heap"), args[0])
 	}
-	return app(p.defs.refer(def), p.world(), tupleOf(args))
+	return app(p.defs.refer(def).head, p.world(), tupleOf(args))
 }
 
 // ownedValue evaluates the arguments of the call v and applies fn to what it
@@ -187,24 +187,14 @@ func (p printer) part(x ir.Part) term {
 			return app("T.Body.again", tupleOf(done), rest)
 		}
 		p.defs.refer(def)
-		return app("T.Body.sub", atom(p.defs.steps(def)), zeroOf(def.Body.Type), tupleOf(done), rest)
+		return app("T.Body.sub", atom(p.defs.steps(def)), p.defs.zeroValue(def.Body.Type), tupleOf(done), rest)
 	}
 	return next(0)
 }
 
 // steps names the steps of a definition that refer made available.
 func (d *definitions) steps(def *ir.Definition) string {
-	name := "body_" + def.Name
-	if def.File == d.file {
-		return name
-	}
-	for i, f := range d.used {
-		if f == def.File {
-			return "D" + strconv.Itoa(i+1) + "." + name
-		}
-	}
-	guard.Reject("a definition without its module")
-	return ""
+	return d.module(def.File) + "body_" + def.Name
 }
 
 // ownedAccess is the permission for all that a structure owns.

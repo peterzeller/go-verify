@@ -26,16 +26,19 @@ type logic struct {
 	old     bool
 	terms   *terms
 	stack   map[*declaration]*ir.Definition
-	inside  *declaration    // the definition that is being elaborated
-	parts   *ownedParts     // in a definition that owns memory
-	scope   *interfaceScope // in a part of an interface contract
+	types   map[string]types.Type // the type parameters in scope
+	inside  *declaration          // the definition that is being elaborated
+	parts   *ownedParts           // in a definition that owns memory
+	scope   *interfaceScope       // in a part of an interface contract
 }
 
 // terms holds the placeholders and definitions of one contract.
 type terms struct {
 	held map[string]ir.Value
 	next ir.Local
-	defs map[*declaration]*ir.Definition
+	defs map[*declaration][]*ir.Definition // a generic one has several instances
+	// pending are the placeholders of constructors without all type arguments.
+	pending map[string]*pendingConstructor
 	// conditions are the blocks whose condition is being elaborated.
 	conditions map[*implementation]bool
 }
@@ -47,7 +50,7 @@ var placeholderID = regexp.MustCompile(`·[0-9]+`)
 func newLogic(s *source, b *binding, post bool) *logic {
 	l := &logic{
 		src: s, binding: b, names: map[string]ir.Value{}, stack: map[*declaration]*ir.Definition{},
-		terms: &terms{held: map[string]ir.Value{}, defs: map[*declaration]*ir.Definition{}},
+		terms: &terms{held: map[string]ir.Value{}, defs: map[*declaration][]*ir.Definition{}, pending: map[string]*pendingConstructor{}},
 	}
 	params := l.inputs()
 	maps.Copy(l.names, params)
@@ -125,7 +128,7 @@ func isFunction(t types.Type) bool {
 
 // logical types have no counterpart in Go code.
 func isLogical(t types.Type) bool {
-	return ir.IsInteger(t) || ir.IsNatural(t) || ir.IsAssertion(t) || isContents(t) || isFunction(t) || ir.IsState(t)
+	return ir.IsInteger(t) || ir.IsNatural(t) || ir.IsAssertion(t) || isContents(t) || isFunction(t) || ir.IsState(t) || ir.IsInductive(t)
 }
 
 func (l *logic) resultType(ref *typeRef, pos token.Position) types.Type {
@@ -182,6 +185,9 @@ func (l *logic) typ(ref *typeRef, pos token.Position) types.Type {
 		}
 		return l.scope.contract.ir.Type
 	}
+	if t := l.types[ref.name]; t != nil && ref.qualifier == "" && len(ref.args) == 0 {
+		return t
+	}
 	if ref.name != "" {
 		obj := l.binding.spec.lookupType(l.src.pkg, ref)
 		if obj == nil && ref.name == "integer" && ref.qualifier == "" {
@@ -189,6 +195,16 @@ func (l *logic) typ(ref *typeRef, pos token.Position) types.Type {
 		}
 		if obj == nil && ref.name == "natural" && ref.qualifier == "" {
 			return ir.Natural()
+		}
+		if t := l.mathType(ref.name); t != nil && obj == nil && ref.qualifier == "" {
+			var args []types.Type
+			for _, a := range ref.args {
+				args = append(args, l.typ(a, pos))
+			}
+			return l.instance(t, args, pos)
+		}
+		if obj != nil && len(ref.args) > 0 {
+			fail(unsupported, pos, "type arguments for %s, which is no type of a contract", ref.name)
 		}
 		if tn, ok := obj.(*types.TypeName); ok {
 			checkDataType(tn.Type(), pos)
@@ -344,6 +360,7 @@ func (l *logic) elaborate(x *expr) ast.Expr {
 			return l.hold(boolNode(ir.Binary{Op: x.tok, X: l.formula(x.arg(0)), Y: l.perhaps().formula(x.arg(1))}), x.text)
 		}
 		a, b := l.elaborate(x.arg(0)), l.elaborate(x.arg(1))
+		a, b = l.settle(a, b, x.pos), l.settle(b, a, x.pos)
 		if precedence[x.tok] == comparisonLevel {
 			return l.hold(l.compare(x.tok, a, b, x.pos), x.text)
 		}
@@ -371,8 +388,17 @@ func (l *logic) elaborate(x *expr) ast.Expr {
 			}
 			return &ast.SelectorExpr{X: ast.NewIdent(pkg), Sel: ast.NewIdent(x.text)}
 		}
-		return &ast.SelectorExpr{X: l.elaborate(x.arg(0)), Sel: ast.NewIdent(x.text)}
+		base := l.elaborate(x.arg(0))
+		if v, ok := l.heldAs(base, ir.IsInductive); ok {
+			return l.hold(l.component(v, x), x.text)
+		}
+		return &ast.SelectorExpr{X: base, Sel: ast.NewIdent(x.text)}
+	case instanceExpr:
+		return l.generic(x)
 	case indexExpr:
+		if x.types != nil && l.isGeneric(x.arg(0).text) {
+			return l.generic(x)
+		}
 		base := l.elaborate(x.arg(0))
 		if v, ok := l.heldAs(base, isContents); ok {
 			return l.hold(l.contentsAt(v, x.arg(1)), "[...]")
@@ -451,12 +477,11 @@ func (l *logic) name(x *expr) ast.Expr {
 	if v, ok := l.names[x.text]; ok {
 		return l.hold(v, x.text)
 	}
-	if d := l.binding.spec.decls[x.text]; d != nil && d.body != nil {
-		def := l.define(d)
-		if def.Owns {
-			fail(unsupported, x.pos, "%s owns memory, so it can only be called", x.text)
-		}
-		return l.hold(ir.Value{Type: signatureOf(def.Params, def.Body.Type), Node: ir.FunctionOf{Def: def}}, x.text)
+	if d := l.definition(x.text); d != nil {
+		return l.definitionValue(d, nil, x.pos)
+	}
+	if c, ok := l.constructor(x.text); ok {
+		return l.construct(c, nil, x)
 	}
 	if v, ok := l.src.pkg.Scope().Lookup(x.text).(*types.Var); ok && types.Universe.Lookup(x.text) == nil {
 		if _, assumed := l.binding.d.assumes[x.text]; !assumed || !ir.IsError(v.Type()) {
@@ -489,6 +514,9 @@ func signatureOf(params []ir.BoundVar, result types.Type) types.Type {
 // eval gives a value to an elaborated expression.
 func (l *logic) eval(e ast.Expr, pos token.Position, want types.Type) ir.Value {
 	guard.Depth()
+	if id, ok := e.(*ast.Ident); ok && l.terms.pending[id.Name] != nil {
+		return l.complete(l.terms.pending[id.Name], want, pos)
+	}
 	if v, ok := l.held(e); ok && (want == nil || types.Identical(v.Type, want)) {
 		return v
 	}
@@ -535,6 +563,9 @@ func (l *logic) typeAssertion(x *expr) ir.Value {
 
 func (l *logic) typeOf(e ast.Expr, pos token.Position) types.Type {
 	if v, ok := l.held(e); ok {
+		if id := e.(*ast.Ident); l.terms.pending[id.Name] != nil {
+			return l.complete(l.terms.pending[id.Name], nil, pos).Type
+		}
 		return v.Type
 	}
 	info := typeInfo()
@@ -794,6 +825,14 @@ func (l *logic) compare(op token.Token, a, b ast.Expr, pos token.Position) ir.Va
 		case isFunction(s) || isFunction(t):
 			fail(invalid, pos, "functions can't be compared")
 		}
+		for _, t := range []types.Type{s, t} {
+			if p, ok := ir.ParameterOf(t); ok && !p.Comparable {
+				fail(invalid, pos, "values of type %[1]s can't be compared; declare %[1]s comparable", p.Name)
+			}
+		}
+		if ir.IsInductive(s) || ir.IsInductive(t) {
+			return test(l.sameInductive(l.eval(a, pos, s), l.eval(b, pos, s), pos).Node)
+		}
 		if _, ok := s.Underlying().(*types.Map); ok {
 			fail(invalid, pos, "maps can't be compared; compare their contents with dict(m)")
 		}
@@ -870,6 +909,9 @@ func (l *logic) call(x *expr) ast.Expr {
 		return x.arg(0)
 	}
 	if x.callee != nil {
+		if x.callee.types != nil {
+			return l.genericCall(x)
+		}
 		return l.methodCall(x)
 	}
 	if fn, ok := l.names[x.text]; ok {
@@ -878,13 +920,11 @@ func (l *logic) call(x *expr) ast.Expr {
 		}
 		return l.hold(l.invoke(fn, x), x.text+"(...)")
 	}
-	if d := l.binding.spec.decls[x.text]; d != nil && d.body != nil {
-		if call := l.recursion(d, x); call != nil {
-			return l.hold(l.part(*call, x.pos), x.text+"(...)")
-		}
-		def := l.define(d)
-		fn := ir.Value{Type: signatureOf(def.Params, def.Body.Type), Node: ir.FunctionOf{Def: def}}
-		return l.hold(l.part(l.invoke(fn, x), x.pos), x.text+"(...)")
+	if d := l.definition(x.text); d != nil {
+		return l.definitionCall(d, nil, x)
+	}
+	if c, ok := l.constructor(x.text); ok {
+		return l.construct(c, nil, x)
 	}
 	if by, ok := replaced[x.text]; ok {
 		fail(invalid, x.pos, "%s was replaced by %s", x.text, by)
@@ -1101,59 +1141,6 @@ func mentions(x *expr, name string) bool {
 	return mentions(x.callee, name)
 }
 
-// define elaborates a definition once per contract.
-func (l *logic) define(d *declaration) *ir.Definition {
-	if def := l.terms.defs[d]; def != nil {
-		return def
-	}
-	if l.stack[d] != nil {
-		fail(invalid, d.name.pos, "recursive definition %s can only call itself directly, not through another definition or as a value", d.name.text)
-	}
-	inner := *l
-	inner.names, inner.entry, inner.old, inner.inside, inner.parts, inner.scope = map[string]ir.Value{}, nil, false, d, nil, nil
-	def := &ir.Definition{Name: d.name.text, File: l.src.definitionFile(l.binding.spec), Owns: claims(d.body)}
-	if def.Owns {
-		inner.parts = &ownedParts{}
-	}
-	def.Params = inner.bind(d.params, d.name.pos)
-	def.Body.Type = l.definitionType(d.defResult, d.name.pos)
-	l.stack[d] = def
-	defer delete(l.stack, d)
-	def.Body = inner.branches(d.body, def.Body.Type)
-	def.Reads = def.Owns || ir.DependsOnMemory(def.Body)
-	if def.Owns && ir.IsAssertion(def.Body.Type) {
-		fail(invalid, d.name.pos, "%s owns memory, so it must return a value rather than an assertion", d.name.text)
-	}
-	if def.Owns && def.Recursive && len(def.Params) == 0 {
-		fail(invalid, d.name.pos, "%s calls itself without a parameter that could change", d.name.text)
-	}
-	if def.Recursive && !def.Owns {
-		def.Shrinks = shrinking(def, d.name.pos)
-	}
-	def.Inline = ir.UsesInterfaces(def.Body)
-	if def.Inline && def.Owns {
-		fail(unsupported, d.name.pos, "%s owns memory and uses an interface contract", d.name.text)
-	}
-	l.terms.defs[d] = def
-	return def
-}
-
-// recursion elaborates a call of the definition that contains it, or returns
-// nil for any other call.
-func (l *logic) recursion(d *declaration, x *expr) *ir.Value {
-	def := l.stack[d]
-	if def == nil || l.inside != d {
-		return nil
-	}
-	if ir.IsAssertion(def.Body.Type) {
-		fail(unsupported, x.pos, "recursive definition %s of permissions", d.name.text)
-	}
-	def.Recursive = true
-	call := l.invoke(ir.Value{Type: signatureOf(def.Params, def.Body.Type), Node: ir.FunctionOf{Def: def}}, x)
-	call.Node = ir.Recursion{Def: def, Args: guard.As[ir.Invoke](call.Node).Args}
-	return &call
-}
-
 // bind declares parameters as fresh variables.
 func (l *logic) bind(params []param, pos token.Position) []ir.BoundVar {
 	var out []ir.BoundVar
@@ -1181,6 +1168,9 @@ func (l *logic) branches(x *expr, result types.Type) ir.Value {
 	if x.form == ownsExpr || l.parts != nil {
 		return l.ownedBranches(x, result)
 	}
+	if x.form == switchExpr {
+		return l.match(x, result)
+	}
 	if x.form != choiceExpr {
 		v := l.value(x, result)
 		v.Type = result
@@ -1194,16 +1184,29 @@ func (l *logic) branches(x *expr, result types.Type) ir.Value {
 }
 
 func (l *logic) invoke(fn ir.Value, x *expr) ir.Value {
+	return l.apply(fn, x.text, l.elaborateAll(x.args), x)
+}
+
+func (l *logic) elaborateAll(list []*expr) []ast.Expr {
+	var out []ast.Expr
+	for _, x := range list {
+		out = append(out, l.elaborate(x))
+	}
+	return out
+}
+
+// apply calls fn with the elaborated arguments of x.
+func (l *logic) apply(fn ir.Value, name string, args []ast.Expr, x *expr) ir.Value {
 	sig, ok := ir.IsLogicalFunction(fn.Type)
 	if !ok {
 		guard.Reject("expected a contract function")
 	}
-	if len(x.args) != sig.Params().Len() {
-		fail(invalid, x.pos, "%s needs %d arguments", x.text, sig.Params().Len())
+	if len(args) != sig.Params().Len() {
+		fail(invalid, x.pos, "%s needs %d arguments", name, sig.Params().Len())
 	}
 	call := ir.Invoke{Fn: fn}
-	for i, a := range x.args {
-		call.Args = append(call.Args, l.value(a, guard.Var(sig.Params(), i).Type()))
+	for i, a := range args {
+		call.Args = append(call.Args, l.eval(a, x.args[i].pos, guard.Var(sig.Params(), i).Type()))
 	}
 	return ir.Value{Type: guard.Var(sig.Results(), 0).Type(), Node: call}
 }

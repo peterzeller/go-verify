@@ -163,6 +163,7 @@ def count(s seq[int], P func(int) bool) integer {
 ```
 
 - Parameters and results can have any type, including functions and contents types.
+- ✔ A `type` declares a [mathematical type](../docs/goverify.md#mathematical-types), such as `type tree[T] = leaf | node(left tree[T], value T, right tree[T])`. Types and definitions can have type parameters and are visible in the whole package.
 - A definition may call itself if one parameter gets smaller in every call. ✔ The verifier finds the parameter, and the proof covers each call. `decreases` can be added later for recursion where that isn't enough.
 - A definition that contains permissions has the result type `assertion`. It may also be recursive, as shown [below](#recursive-structures).
 
@@ -366,13 +367,15 @@ A loop needs an `invariant`. After an `if` it is optional and useful when the tw
 
 Named contracts (`func F(…) spec strong`) and `uses F.strong` stay as they are.
 
-✔ An earlier version of this plan had a `lemma` form for facts that need induction. antt already has lemmas, so contracts don't need them. All proofs share the definitions of a contract file, and [lemma files of the user](../docs/goverify.md#shared-lemmas) can state lemmas about them for several proofs.
+✔ An earlier version of this plan had a `lemma` form for facts that need induction. antt already has lemmas, so contracts don't need them. All proofs share the definitions of a package, and [lemma files of the user](../docs/goverify.md#shared-lemmas) can state lemmas about them for several proofs.
 
 ## Grammar
 
 ```text
-file       = { import | def | func | extern }
-def        = "def" name params type "{" [ decreases ] body "}"
+file       = { import | type | def | func | extern }
+type       = "type" name [ typeparams ] "=" ( expr | constructor { "|" constructor } )
+constructor = name [ params ]
+def        = "def" name [ typeparams ] params type "{" [ decreases ] body "}"
 func       = "func" [ receiver ] name params results [ "spec" name ] "{" { clause } "}"
 extern     = "extern" ( func | "type" name "{" { field } "}" )
 
@@ -387,10 +390,12 @@ place      = ( "loop" | "if" | "switch" | "return" ) [ number ]
 fact       = ( "invariant" | "assert" ) expr
 decreases  = "decreases" expr
 
-body       = { "if" expr "{" body "}" } "return" expr
+body       = { "if" expr "{" body "}" } ( "return" expr | switch )
+switch     = "switch" expr "{" { "case" name [ "(" names ")" ] ":" body } "}"
 expr       = Go expression
            | expr "implies" expr
            | expr "in" expr
+           | expr "is" name
            | expr ".." expr
            | ( "forall" | "exists" ) names ( "in" expr | type ) "{" expr "}"
 ```

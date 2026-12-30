@@ -1,3 +1,4 @@
+package uuid
 
 func encodeHex(dst []byte, uuid UUID) {
     requires len(uuid) == 16 && len(dst) >= 36

@@ -82,6 +82,12 @@ func (d *definitions) dataType(t types.Type) term {
 	if ir.IsState(t) {
 		return atom("objects.State")
 	}
+	if q, ok := ir.ParameterOf(t); ok {
+		return atom(parameterName(q))
+	}
+	if ir.IsInductive(t) {
+		return d.inductiveType(t)
+	}
 	if c, ok := ir.ContentsOf(t); ok {
 		return app("List", d.memberType(c))
 	}
@@ -180,6 +186,9 @@ func length(a *types.Array) term { return atom(strconv.FormatInt(a.Len(), 10)) }
 // encoding names the instance of W.Mem for a stored type.
 func (d *definitions) encoding(t types.Type) term {
 	guard.Depth()
+	if _, ok := ir.ParameterOf(t); ok || ir.IsInductive(t) {
+		unsupported("%s in memory", ir.TypeString(t))
+	}
 	if width, _, ok := integerWidth(t); ok {
 		return atom(fmt.Sprintf("(W.mem_bits {n = %d})", width))
 	}
@@ -280,8 +289,14 @@ func textLiteral(s string) term {
 	return out
 }
 
-func zeroValue(t types.Type) term {
+func (d *definitions) zeroValue(t types.Type) term {
 	guard.Depth()
+	if q, ok := ir.ParameterOf(t); ok {
+		return d.dictionary("zero_", q)
+	}
+	if ir.IsInductive(t) {
+		return d.zeroInductive(t)
+	}
 	if _, ok := ir.ContentsOf(t); ok {
 		return atom("[]")
 	}
@@ -319,11 +334,11 @@ func zeroValue(t types.Type) term {
 	case *types.Map:
 		return atom("W.nil_dict")
 	case *types.Array:
-		return app("W.fill", length(x), zeroValue(x.Elem()))
+		return app("W.fill", length(x), d.zeroValue(x.Elem()))
 	case *types.Struct:
 		out := atom("tt")
 		for i := x.NumFields() - 1; i >= 0; i-- {
-			out = app("W.cons", zeroValue(x.Field(i).Type()), out)
+			out = app("W.cons", d.zeroValue(x.Field(i).Type()), out)
 		}
 		return out
 	}
@@ -468,6 +483,12 @@ func compare(op token.Token, a, b term) term {
 // fails for floats, and for collections, which are lists in some order.
 func hasEquality(t types.Type) bool {
 	guard.Depth()
+	if q, ok := ir.ParameterOf(t); ok {
+		return q.Comparable
+	}
+	if in, ok := ir.InductiveOf(t); ok {
+		return hasFields(t, in, hasIdentity)
+	}
 	if ir.IsInteger(t) || ir.IsNatural(t) || ir.IsError(t) {
 		return true
 	}
@@ -494,8 +515,14 @@ func hasEquality(t types.Type) bool {
 // equality names the instance of W.Eq for a type.
 func (d *definitions) equality(t types.Type) term {
 	guard.Depth()
+	if q, ok := ir.ParameterOf(t); ok {
+		return d.dictionary("eq_", q)
+	}
 	if !hasEquality(t) {
 		unsupported("equality at type %s", ir.TypeString(t))
+	}
+	if ir.IsInductive(t) {
+		return d.equalInductive(t)
 	}
 	if ir.IsInteger(t) {
 		return atom("W.eq_int")
@@ -536,6 +563,9 @@ func (d *definitions) equality(t types.Type) term {
 }
 
 func (d *definitions) equal(t types.Type, a, b term) term {
+	if _, ok := ir.ParameterOf(t); ok || ir.IsInductive(t) {
+		return app("W.Eq.same", d.equality(t), a, b)
+	}
 	if _, _, ok := integerWidth(t); ok {
 		return app("W.eqb", a, b)
 	}
@@ -592,7 +622,7 @@ func (p printer) value(v ir.Value) term {
 		}
 		return pure(constantValue(v.Type, x.V))
 	case ir.Zero:
-		return pure(zeroValue(v.Type))
+		return pure(p.defs.zeroValue(v.Type))
 	case ir.Number:
 		if x.N == nil {
 			guard.Reject("expected a number")
@@ -678,9 +708,9 @@ func (p printer) value(v ir.Value) term {
 				return p.bind(p.value(x.Index), func(i term) term {
 					at := p.number(i, x.Index.Type)
 					if at.head == "Z.of_nat" {
-						return app("W.item_in", length(a), zeroValue(a.Elem()), xs, at.args[0])
+						return app("W.item_in", length(a), p.defs.zeroValue(a.Elem()), xs, at.args[0])
 					}
-					return app("W.item_at", length(a), zeroValue(a.Elem()), xs, at)
+					return app("W.item_at", length(a), p.defs.zeroValue(a.Elem()), xs, at)
 				})
 			})
 		}
@@ -692,7 +722,7 @@ func (p printer) value(v ir.Value) term {
 					if x.Presence {
 						return app("W.has_key", same, k, m, p.world(), a, key)
 					}
-					return app("W.at_key", same, k, m, zeroValue(d.Elem()), p.world(), a, key)
+					return app("W.at_key", same, k, m, p.defs.zeroValue(d.Elem()), p.world(), a, key)
 				})
 			})
 		}
@@ -782,6 +812,16 @@ func (p printer) value(v ir.Value) term {
 		return p.bind(slot(x.A, x.I), func(a term) term {
 			return p.bind(slot(x.B, x.J), func(b term) term { return pure(app("W.same", a, b)) })
 		})
+	case ir.Construct:
+		return p.values(x.Args, func(args []term) term { return p.defs.construct(v.Type, x.Constructor, args) })
+	case ir.BuiltBy:
+		in, prefix := p.defs.inductive(x.X.Type)
+		test := prefix + "is'" + guard.At(in.Constructors, x.Constructor).Name
+		return p.bind(p.value(x.X), func(a term) term { return pure(app(test, a)) })
+	case ir.Component:
+		return p.bind(p.value(x.X), func(a term) term { return p.component(x.X.Type, x.Name, a) })
+	case ir.Match:
+		return p.bind(p.value(x.X), func(a term) term { return p.match(x, a, printer.value) })
 	case ir.ErrorValue:
 		// Local type and variable names share one Go package namespace.
 		name := x.Name
@@ -808,7 +848,7 @@ func (p printer) value(v ir.Value) term {
 		return p.bind(p.value(x.X), func(a term) term { return app("I.get", p.defs.encoding(v.Type), p.defs.tag(x.Tag), a) })
 	case ir.UnboxOr:
 		return p.bind(p.value(x.X), func(a term) term {
-			return pure(app("I.get_or", p.defs.encoding(v.Type), p.defs.tag(x.Tag), zeroValue(v.Type), a))
+			return pure(app("I.get_or", p.defs.encoding(v.Type), p.defs.tag(x.Tag), p.defs.zeroValue(v.Type), a))
 		})
 	case ir.ContentsSlice:
 		return p.bind(p.value(x.X), func(a term) term {

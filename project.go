@@ -18,6 +18,8 @@ import (
 // replaced by an implicit one after a rename or a move between files.
 func (s *source) validateSpecs() {
 	s.interfaces()
+	shared := s.mathematics()
+	s.validateMathematics()
 	for _, file := range s.files {
 		file = guard.Ptr(file)
 		sf := s.specFor(file)
@@ -51,8 +53,12 @@ func (s *source) validateSpecs() {
 		}
 		// Inactive build variants and test files may have their own specs.
 		info, err := os.Stat(filepath.Join(s.path, base+".go"))
+		path := filepath.Join(dir, entry.Name())
+		if os.IsNotExist(err) && slices.ContainsFunc(shared.specs, func(sf *specFile) bool { return sf.path == path }) {
+			continue // only definitions and types
+		}
 		if os.IsNotExist(err) || (err == nil && info.IsDir()) {
-			fail(invalid, token.Position{}, "no matching Go file for %s", filepath.Join(dir, entry.Name()))
+			fail(invalid, token.Position{}, "no matching Go file for %s", path)
 		}
 		must(err)
 	}

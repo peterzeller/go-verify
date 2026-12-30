@@ -236,11 +236,15 @@ func (l *logic) region(v ir.Value, pos token.Position) ir.Value {
 
 // satisfies elaborates x is C.
 func (l *logic) satisfies(x *expr) ir.Value {
+	v := l.value(x.arg(0), nil)
+	if test, ok := l.builtBy(v, x); ok {
+		return test
+	}
 	c := l.src.interfaces().contracts[x.text]
 	if c == nil {
 		fail(invalid, x.pos, "unknown contract %s", x.text)
 	}
-	return l.satisfied(c, l.value(x.arg(0), nil), x.pos)
+	return l.satisfied(c, v, x.pos)
 }
 
 func (l *logic) satisfied(c *interfaceContract, v ir.Value, pos token.Position) ir.Value {
@@ -260,6 +264,7 @@ func (l *logic) within(b *implementation, spec *specFile, name string, v ir.Valu
 	bound.spec = spec
 	inner.binding = &bound
 	inner.names, inner.entry, inner.old, inner.inside = map[string]ir.Value{name: v}, nil, false, nil
+	inner.types = nil
 	inner.scope = &interfaceScope{contract: b.contract, block: b}
 	return &inner
 }
@@ -300,8 +305,8 @@ func (m *typeMemory) ownsItself() bool {
 // is being elaborated. The value of the type is the first parameter.
 func (l *logic) blockFunction(b *implementation, i int) *ir.Definition {
 	d := b.defs[b.contract.defs[i].name.text]
-	if def := l.terms.defs[d]; def != nil {
-		return def
+	if list := l.terms.defs[d]; len(list) > 0 {
+		return list[0]
 	}
 	if l.stack[d] != nil {
 		fail(unsupported, d.name.pos, "recursive function %s in an implement block", d.name.text)
@@ -319,7 +324,7 @@ func (l *logic) blockFunction(b *implementation, i int) *ir.Definition {
 	if def.Reads && !b.contract.owns {
 		fail(invalid, d.name.pos, "%s reads memory, so the contract %s needs owns self", d.name.text, b.contract.name.text)
 	}
-	l.terms.defs[d] = def
+	l.terms.defs[d] = append(l.terms.defs[d], def)
 	return def
 }
 

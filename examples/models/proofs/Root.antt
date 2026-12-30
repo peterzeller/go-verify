@@ -1,0 +1,21 @@
+from goverify.GV.Auto use keyed, routine
+from goverify.GV.Proof use can_read, unchanged
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_models_Definitions_tree as D2
+use goverify.Generated.examples_models_Root as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes. finishes (unchanged start) λ back can.
+          ((grind only (routine, D2.close_shape, yes), grind only (routine, D2.close_shape, yes)),
+            λ given. (grind only (routine, given), (grind only (routine, given),
+              grind only (routine, given))));
+      otherwise = λ no. (grind only (keyed, can_read start, start.apart, D2.open_shape, no),
+          finishes (unchanged start) λ back can. ((grind only (routine, start.apart, can),
+              grind only (routine, start.apart, D2.open_shape, no)),
+            λ given2. (grind only (routine, start.apart, can),
+              (grind only (routine, start.apart, D2.open_shape, no),
+              grind only (routine, start.apart, D2.open_shape, no)))));
+    })

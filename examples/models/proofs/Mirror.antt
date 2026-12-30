@@ -1,0 +1,120 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Auto use routine
+from goverify.GV.Cmd use below
+from goverify.GV.Proof use exists, unchanged, writes_old
+from goverify.GV.Recursion use smaller_is
+use goverify.GV.Share as S
+from goverify.GV.Solve use words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Vc use Return
+from goverify.GV.World use One, Ref, Shares, World
+use goverify.Generated.examples_models_Definitions_model as D2
+use goverify.Generated.examples_models_Definitions_tree as D1
+use goverify.Generated.examples_models_Mirror as G
+from goverify.Lemmas.Model use defined, mirror, mirror_node
+from goverify.Lemmas.Shape use
+    Changed, Node, Tree, close_node, exchange, left, left_changed, open_node, right, right_changed,
+    same_size, shape, smaller, value
+from native.Int use ℤ
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+ruleset tree_rules = (routine, D1.open_shape, D1.close_shape)
+
+-- What a recursive call does
+after_call : {limit : ℤ} {q : Shares} {w now : World} {p : Ref One} {r : One} {lent back : Shares}
+    → Return (below G.spec G.limit limit) q w (record { n = p }) r now lent back
+    → Changed w now p (mirror (shape w p).value)
+after_call {now = now} done =
+    let full = done.gains.full in
+    record {
+      on = record {
+        ok = done.apart.0;
+        value = grind only (routine, done.ensures);
+        mine = grind only (routine, full);
+        old = λ l e. exists done.valid l (grind only (routine, full l, e, S.zero_one));
+      };
+      next = done.frame.next;
+      heap = grind only (routine, done.frame.heap);
+      own = grind only (routine, done.frame.own);
+      source = grind only (routine, done.gains.source);
+    }
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes. finishes (unchanged start) λ back can.
+          (grind only (tree_rules, start.writes, start.apart, yes, can),
+            (grind only (tree_rules, start.writes, start.apart, yes, can), (defined _,
+            grind only (tree_rules, words, smaller_is, D2.equation_mirror, start.apart, yes))));
+      otherwise = λ here.
+          let p = args.n in
+          let whole : Tree w p (shape w p).value = record {
+            ok = start.apart.0;
+            value = refl;
+            mine = grind only (routine, start.writes);
+            old = λ l e. writes_old start l (grind only e);
+          } in
+          let before = open_node w p _ here whole in
+          let (left_smaller, right_smaller) = smaller w p _ here whole in
+          (grind only (routine, here, before.mine),
+            record {
+              meets = deps;
+              lent = record {
+                apart = grind only (routine, before.on_left.ok);
+                full = grind only (routine, before.on_left.mine);
+                part = grind only routine;
+              };
+              requires = λ lent can. (tt, (grind only (routine, before.on_left.ok, can),
+                  grind only (routine, words, left_smaller)));
+              then = λ r later _ _ first.
+                  let between = left_changed here before (after_call first) in
+                  (grind only (routine, here, between.mine),
+                    record {
+                      meets = deps;
+                      lent = record {
+                        apart = grind only (routine, between.is_right, between.on_right.ok);
+                        full = grind only (routine, between.is_right, between.on_right.mine);
+                        part = grind only routine;
+                      };
+                      requires = λ lent can. (tt,
+                          (grind only (routine, between.is_right, between.on_right.ok, can),
+                          grind only (routine, words, between.is_right, right_smaller,
+                            same_size before (after_call first))));
+                      then = λ r2 later2 _ _ second.
+                          let after : Node later2 p (left w p) (right w p)
+                              (mirror (shape w (left w p)).value) (value w p)
+                              (mirror (shape w (right w p)).value) =
+                            right_changed here between (
+                              subst (λ b. Changed later later2 (right w p) (mirror b))
+                                between.on_right.value
+                                (subst (λ r. Changed later later2 r (mirror (shape later r).value))
+                                  between.is_right (after_call second))) in
+                          (grind only (routine, here, after.mine),
+                            (grind only (routine, here, after.mine), (grind only (routine, here),
+                            record {
+                              owned = after.mine _ (grind only (routine, here));
+                              then = (grind only (routine, here),
+                                  record {
+                                    owned = after.mine _ (grind only (routine, here));
+                                    then =
+                                        let result = close_node here (exchange here after) in
+                                        finishes
+                                          (record {
+                                            apart = grind only (routine, result.ok);
+                                            full = grind only (routine, result.mine);
+                                            part = grind only routine;
+                                          })
+                                          λ back can. (grind only (routine, result.ok, can),
+                                            (grind only
+                                              (tree_rules, start.writes, start.apart, can),
+                                            (defined _,
+                                            result.value
+                                              ∙ sym (
+                                                  ap mirror (close_node here before).value
+                                                  ∙ mirror_node _ _ _))));
+                                  });
+                            })));
+                    });
+            });
+    })

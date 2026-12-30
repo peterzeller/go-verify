@@ -154,6 +154,9 @@ func hasEquality(t types.Type) bool {
 	if ir.IsError(t) {
 		return false
 	}
+	if ir.IsInductive(t) {
+		return identified(t)
+	}
 	switch u := guard.Underlying(t).(type) {
 	case *types.Basic:
 		return scalar(t) || u.Kind() == types.UnsafePointer

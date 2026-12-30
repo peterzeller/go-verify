@@ -48,7 +48,7 @@ func TestAnttProofs(t *testing.T) {
 			}
 		}
 	}
-	if len(files) < 224 {
+	if len(files) < 232 {
 		t.Fatalf("lost antt proofs: %v", files)
 	}
 	for _, file := range files {
@@ -143,7 +143,7 @@ func TestAnttOutlines(t *testing.T) {
 	p := editorProject(root)
 	p.tool = anttTool(anttHome())
 	files, err := filepath.Glob(p.path("Proof", "*"))
-	if err != nil || len(files) < 178 {
+	if err != nil || len(files) < 200 {
 		t.Fatalf("only %d outlines: %v", len(files), err)
 	}
 	flow := filepath.Join(root, "examples", "flow")
@@ -327,6 +327,14 @@ func TestAnttRejects(t *testing.T) {
 		{"interfaces", "Two", "stream.go", "return c.max - c.f", "return c.f - c.max"},
 		{"interfaces", "Drain", "stream.go", "s.next()\n\t\tn++", "n++"},
 		{"interfaces", "FirstTwo", "stream.go", "&limited{c, 2}", "&limited{c, 3}"},
+		{"models", "Mirror", "tree.go", "n.Right, n.Left\n", "n.Left, n.Right\n"},
+		{"models", "Twice", "tree.go", "\tMirror(n)\n\tMirror(n)\n", "\tMirror(n)\n"},
+		{"models", "Root", "tree.go", "return n.Value, true", "return n.Value, false"},
+		{"models", "First", "model.goverify", "return some(s[0])", "return none"},
+		{"models", "Swap", "stack.go", "s.Push(x)\n\ts.Push(y)", "s.Push(y)\n\ts.Push(x)"},
+		{"models", "bounded@Model", "stack.goverify", "b.size <= 8", "b.size <= 9"},
+		{"models", "bounded.Push@Model", "model.goverify", "return s + seq[T]{x}", "return seq[T]{x} + s"},
+		{"models", "bounded.Pop@Model", "stack.go", "b.size--", "b.size -= 2"},
 		{"readers", "source@Finite", "readers.goverify", " && s.pos <= len(s.data)", ""},
 		{"readers", "source.Read@Finite", "readers.go", "s.pos++", "s.pos += 2"},
 		{"readers", "Count", "readers.go", "n += k", "n -= k"},

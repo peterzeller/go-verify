@@ -230,6 +230,9 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 	case ir.Const:
 		return call(a.goType(v.Type), literal(v.Type, x.V))
 	case ir.Zero:
+		if ir.IsInductive(v.Type) {
+			a.skip = true
+		}
 		return &ast.StarExpr{X: invoke("new", a.goType(v.Type))}
 	case ir.Unary:
 		return &ast.UnaryExpr{Op: x.Op, X: e(x.X)}
@@ -241,6 +244,14 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 		}
 		if x.Op.Precedence() == token.EQL.Precedence() {
 			// Evaluate each operand exactly once, including nested comparisons.
+			if ir.IsInductive(x.X.Type) {
+				same := id("gvDataEqual")
+				if x.Op == token.EQL {
+					return invoke("gvCompare", g, left, lit(x.Op.String()), right, same)
+				}
+				other := predicate(&ast.UnaryExpr{Op: token.NOT, X: call(same, id("a"), id("b"))}, param("a", a.goType(x.X.Type)), param("b", a.goType(x.Y.Type)))
+				return invoke("gvCompare", g, left, lit(x.Op.String()), right, other)
+			}
 			compare := predicate(&ast.BinaryExpr{X: id("a"), Op: x.Op, Y: id("b")}, param("a", a.goType(x.X.Type)), param("b", a.goType(x.Y.Type)))
 			return invoke("gvCompare", g, left, lit(x.Op.String()), right, compare)
 		}

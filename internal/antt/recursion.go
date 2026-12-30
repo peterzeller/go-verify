@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"go/types"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/peterzeller/go-verify/internal/guard"
@@ -37,12 +36,19 @@ func valueDefinitionSupported(def *ir.Definition) bool {
 	return def.Recursive || !def.Inline && (def.Owns || !def.Reads && !isBool(def.Body.Type))
 }
 
-// refer returns the name of a value definition in the module that is being
-// printed.
-func (d *definitions) refer(def *ir.Definition) string {
+// refer returns the call of a value definition, without its arguments, in the
+// module that is being printed.
+func (d *definitions) refer(def *ir.Definition) term {
 	name := "def_" + def.Name
 	if def.Owns {
 		name = "own_" + def.Name
+	}
+	whole := def
+	if def.Generic != nil {
+		whole = def.Generic
+	}
+	head := func(prefix string, needs map[string]bool) term {
+		return app(prefix+name, d.actuals(whole.Formal, def.Actual, needs)...)
 	}
 	switch {
 	case def.Inline && def.Recursive:
@@ -58,23 +64,19 @@ func (d *definitions) refer(def *ir.Definition) string {
 			d.valueDefinition(def)
 			d.equations = append(d.equations, "G.equation_"+def.Name)
 		}
-		return name
+		return atom(name)
 	case !valueDefinitionSupported(def) || def.File == nil:
 		unsupported("the contract definition %s", def.Name)
 	case def.File == d.file:
-		d.valueDefinition(def)
-		return name
+		d.valueDefinition(whole)
+		return head("", d.generics[name])
 	}
 	// This rejects what its module leaves out.
 	var b strings.Builder
-	inner := &definitions{out: &b, names: map[string]string{}, taken: map[string]bool{}, values: map[string]term{}, file: def.File}
-	inner.valueDefinition(def)
-	i := slices.Index(d.used, def.File)
-	if i < 0 {
-		i = len(d.used)
-		d.used = append(d.used, def.File)
-	}
-	module := "D" + strconv.Itoa(i+1) + "."
+	inner := newDefinitions(&b)
+	inner.file = def.File
+	inner.valueDefinition(whole)
+	module := d.module(def.File)
 	if body, ok := inner.values[name]; ok {
 		d.values[module+name] = body
 	}
@@ -85,11 +87,15 @@ func (d *definitions) refer(def *ir.Definition) string {
 	}
 	switch equation := module + "equation_" + def.Name; {
 	case def.Owns:
-		d.structures(module, def)
+		d.structures(def)
 	case def.Recursive && !slices.Contains(d.equations, equation):
 		d.equations = append(d.equations, equation)
 	}
-	return module + name
+	return head(module, inner.generics[name])
+}
+
+func newDefinitions(out *strings.Builder) *definitions {
+	return &definitions{out: out, names: map[string]string{}, taken: map[string]bool{}, values: map[string]term{}, generics: map[string]map[string]bool{}}
 }
 
 // keep remembers the shape of a value definition, with those that it calls.
@@ -122,6 +128,14 @@ func (d *definitions) valueDefinition(def *ir.Definition) {
 	if d.taken[name] {
 		return
 	}
+	if len(def.Formal) == 0 {
+		d.printValue(def, name)
+		return
+	}
+	d.generic(func() { d.printValue(def, name) })
+}
+
+func (d *definitions) printValue(def *ir.Definition, name string) {
 	fresh := 0
 	p := printer{fresh: &fresh, defs: d, self: "self"}
 	names, types := make([]string, len(def.Params)), make([]string, len(def.Params))
@@ -137,11 +151,17 @@ func (d *definitions) valueDefinition(def *ir.Definition) {
 	body := p.value(def.Body)
 	result := "E.Expr " + flat(d.dataType(def.Body.Type))
 	d.taken[name] = true
+	size := ""
+	if def.Recursive {
+		size = flat(d.measure(atom("y"), def.Params[def.Shrinks].Type))
+	}
+	binders, given, patterns := telescope(def.Formal, d.needs)
+	d.generics[name] = d.needs
 	if !def.Recursive {
-		typ := strings.Join(append(types, result), " → ")
+		typ := binders + strings.Join(append(types, result), " → ")
 		d.keep(name, body)
 		// Keep the expression (including its definedness conditions) visible.
-		fmt.Fprintf(d.out, "abbrev pub %s : %s\n%s = ", name, typ, strings.Join(append([]string{name}, names...), " "))
+		fmt.Fprintf(d.out, "abbrev pub %s : %s\n%s = ", name, typ, strings.Join(append([]string{name + patterns}, names...), " "))
 		body.write(d.out, 2)
 		d.out.WriteString("\n\n")
 		return
@@ -156,23 +176,26 @@ func (d *definitions) valueDefinition(def *ir.Definition) {
 		}
 	}
 	rest += result
-	size := func(x string) string { return flat(measure(atom(x), def.Params[def.Shrinks].Type)) }
-	again := "((y : " + x_ + ") → (◌<◌ " + size("y") + " " + size(x) + ") → " + rest + ")"
+	measure := func(x string) string { return flat(d.measure(atom(x), def.Params[def.Shrinks].Type)) }
+	again := "((y : " + x_ + ") → (◌<◌ " + size + " " + measure(x) + ") → " + rest + ")"
 	// A definition that reads memory gets the world first.
 	step, world, binder, inWorld := "step_"+def.Name, "", "", ""
 	if def.Reads {
 		step, world, binder, inWorld = "(step_"+def.Name+" now)", " now", "(now : W.World) ", "W.World → "
 	}
+	if given != "" {
+		step = "(step_" + def.Name + given + ")"
+	}
 	b := d.out
-	fmt.Fprintf(b, "abbrev pub step_%s : %s(%s : %s) → %s → %s\n", def.Name, inWorld, x, x_, again, rest)
-	fmt.Fprintf(b, "step_%s%s %s self%s = ", def.Name, world, x, others)
+	fmt.Fprintf(b, "abbrev pub step_%s : %s%s(%s : %s) → %s → %s\n", def.Name, binders, inWorld, x, x_, again, rest)
+	fmt.Fprintf(b, "step_%s%s%s %s self%s = ", def.Name, patterns, world, x, others)
 	body.write(b, 2)
-	fmt.Fprintf(b, "\n\npub %s : %s%s → %s\n", name, inWorld, strings.Join(types, " → "), result)
-	fmt.Fprintf(b, "%s%s %s = R.recursive (λ %s. %s) %s %s%s\n\n", name, world, strings.Join(names, " "), x, size(x), step, x, others)
+	fmt.Fprintf(b, "\n\npub %s : %s%s%s → %s\n", name, binders, inWorld, strings.Join(types, " → "), result)
+	fmt.Fprintf(b, "%s%s%s %s = R.recursive (λ %s. %s) %s %s%s\n\n", name, patterns, world, strings.Join(names, " "), x, measure(x), step, x, others)
 	// The recursive call has the arguments in the order of the definition.
-	binders, call, recall := binder, name+world, name+world
+	all, call, recall := strings.TrimSuffix(binders, "→ ")+binder, name+given+world, name+given+world
 	for i := range names {
-		binders += "(" + names[i] + " : " + types[i] + ") "
+		all += "(" + names[i] + " : " + types[i] + ") "
 		call += " " + names[i]
 		if i == def.Shrinks {
 			recall += " y"
@@ -181,12 +204,16 @@ func (d *definitions) valueDefinition(def *ir.Definition) {
 		}
 	}
 	rec := "(λ y _" + others + ". " + recall + ")"
-	fmt.Fprintf(b, "pub equation_%s : %s→ (◌≡◌ (%s) (%s %s %s%s))\nunfolding %s\n", def.Name, binders, call, step, x, rec, others, name)
-	fmt.Fprintf(b, "equation_%s%s %s = ap (λ f. f%s) (R.recursive_is (λ %s. %s) %s %s)\n\n", def.Name, world, strings.Join(names, " "), others, x, size(x), step, x)
+	fmt.Fprintf(b, "pub equation_%s : %s→ (◌≡◌ (%s) (%s %s %s%s))\nunfolding %s\n", def.Name, all, call, step, x, rec, others, name)
+	fmt.Fprintf(b, "equation_%s%s%s %s = ap (λ f. f%s) (R.recursive_is (λ %s. %s) %s %s)\n\n", def.Name, patterns, world, strings.Join(names, " "), others, x, measure(x), step, x)
 }
 
 // measure is the size that a recursion decreases.
-func measure(x term, t types.Type) term {
+func (d *definitions) measure(x term, t types.Type) term {
+	if ir.IsInductive(t) {
+		in, prefix := d.inductive(t)
+		return app(prefix+"size'"+typeName(in), x)
+	}
 	if ir.IsInteger(t) {
 		return app("Z.up", x)
 	}
@@ -216,7 +243,7 @@ func (p printer) applyValue(fn ir.Value, args []term) term {
 			if def.Reads {
 				args = slices.Concat([]term{p.world()}, args)
 			}
-			out := app(head, args...)
+			out := app(head.head, slices.Concat(head.args, args)...)
 			if def.Recursive { // it doesn't unfold by itself
 				out = app("E.call", out)
 			}
@@ -250,19 +277,9 @@ func (p printer) again(x ir.Recursion) term {
 		s := def.Params[def.Shrinks]
 		others := slices.Delete(slices.Clone(args), def.Shrinks, def.Shrinks+1)
 		call := app(p.self, slices.Concat([]term{args[def.Shrinks], atom("h")}, others)...)
-		return app("R.smaller", measure(args[def.Shrinks], s.Type), measure(p.boundVar(ir.Local(s.ID)), s.Type),
-			zeroOf(def.Body.Type), lambda("h", call))
+		return app("R.smaller", p.defs.measure(args[def.Shrinks], s.Type), p.defs.measure(p.boundVar(ir.Local(s.ID)), s.Type),
+			p.defs.zeroValue(def.Body.Type), lambda("h", call))
 	})
-}
-
-func zeroOf(t types.Type) term {
-	if ir.IsInteger(t) {
-		return app("Z.of_nat", atom("0"))
-	}
-	if _, ok := ir.ContentsOf(t); ok {
-		return atom("[]")
-	}
-	return zeroValue(t)
 }
 
 // actuals evaluates arguments. A function stays a function to values.
@@ -299,21 +316,40 @@ func (p printer) valueFunction(v ir.Value) term {
 	return lambda(strings.Join(names, " "), p.applyValue(v, args))
 }
 
-// Definitions prints the value definitions of a contract file. It leaves
-// out those that antt can't express, which fail where a contract uses them.
-func Definitions(f *ir.DefinitionFile) string {
+// Definitions prints the types and value definitions of a contract file. It
+// leaves out those that antt can't express, which fail where a contract uses
+// them. It also returns the files that these use.
+func Definitions(f *ir.DefinitionFile) (string, []*ir.DefinitionFile) {
 	var b strings.Builder
-	defs := &definitions{out: &b, names: map[string]string{}, taken: map[string]bool{}, values: map[string]term{}, file: f}
-	for _, def := range guard.Ptr(f).Defs {
+	defs := newDefinitions(&b)
+	defs.file = f
+	for _, t := range guard.Ptr(f).Types {
+		defs.attempt(func() { defs.declareInductive(t) })
+	}
+	for _, def := range f.Defs {
 		if valueDefinitionSupported(def) {
-			defs.attempt(def)
+			defs.attempt(func() { defs.valueDefinition(def) })
 		}
 	}
 	text := strings.TrimSuffix(b.String(), "\n")
-	return header(text) + "\n" + text
+	return header(text) + strings.TrimSuffix(defs.uses(), "\n") + "\n" + text, defs.used
 }
 
-func (d *definitions) attempt(def *ir.Definition) {
+// Modules prints the modules of these files and of all that they use.
+func Modules(files []*ir.DefinitionFile) map[string]string {
+	out := map[string]string{}
+	for i := 0; i < len(files); i++ {
+		name := DefinitionModule(files[i])
+		if _, ok := out[name]; !ok {
+			text, more := Definitions(files[i])
+			out[name] = text
+			files = append(files[:len(files):len(files)], more...)
+		}
+	}
+	return out
+}
+
+func (d *definitions) attempt(print func()) {
 	defer func() {
 		if r := recover(); r != nil {
 			if _, ok := r.(guard.Problem); !ok {
@@ -321,5 +357,5 @@ func (d *definitions) attempt(def *ir.Definition) {
 			}
 		}
 	}()
-	d.valueDefinition(def)
+	print()
 }

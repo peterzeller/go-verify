@@ -1,0 +1,16 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Parts use add_zero, zero_add
+from goverify.GV.Proof use nothing
+from goverify.GV.Recursion use smaller_is
+from goverify.GV.Solve use words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.Build as G
+use goverify.Generated.Definitions_p as D1
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. finishes nothing λ back can.
+      ((grind only (routine, words, smaller_is, D1.equation_total, can),
+          grind only (routine, words, smaller_is, D1.equation_total, add_zero, zero_add)),
+        (grind only (routine, can), grind only (routine, can))))
