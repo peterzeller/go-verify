@@ -37,7 +37,7 @@ func TestRejectMalformedIR(t *testing.T) {
 	d := &definitions{}
 	integer := types.Typ[types.Int]
 	for name, run := range map[string]func(){
-		"missing program":  func() { Module(nil) },
+		"missing program":  func() { Module(nil, "") },
 		"missing type":     func() { d.dataType(nil) },
 		"empty path":       func() { printer{defs: d}.value(ir.Value{Type: integer, Node: ir.Select{X: ir.Value{Type: integer}}}) },
 		"missing node":     func() { printer{defs: d}.value(ir.Value{Type: integer}) },

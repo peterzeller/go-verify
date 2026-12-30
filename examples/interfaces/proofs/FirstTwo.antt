@@ -1,0 +1,29 @@
+-- Unfinished proof 996070ff23b1: go-verify prove replaces it until you edit it.
+-- antt info FILE:LINE:COLUMN shows what a hole asks for.
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_interfaces_Interface_contracts as N
+use goverify.GV.Objects as J
+use goverify.Generated.examples_interfaces_FirstTwo objects stream counter_memory limited_memory counter_Stream limited_Stream as G
+
+mod examples_interfaces_FirstTwo
+    (objects : J.Objects)
+    (stream : N.Stream objects)
+    (counter_memory : N.counter_memory objects)
+    (limited_memory : N.limited_memory objects)
+    (counter_Stream : N.counter_Stream objects stream)
+    (limited_Stream : N.limited_Stream objects stream)
+    where
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    (tt, λ requires.
+      record {
+        meets = deps;
+        lent = (record { apart = ?apart; full = ?full; part = ?part });
+        requires = λ lent can.
+            ((?defined, ?requires), (?defined2, ?requires2));
+        then = λ r later _ _ returned. finishes nothing λ back can.
+            ?ensures;
+      })

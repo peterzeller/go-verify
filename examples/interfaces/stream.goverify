@@ -1,0 +1,69 @@
+package interfaces
+
+contract Stream for stream {
+    owns self
+    def left() integer
+    def depth() integer
+    law forall s Self { s.left() >= 0 && s.depth() >= 0 }
+
+    func hasNext() bool {
+        decreases self.depth()
+        borrows read(self)
+        ensures result == (self.left() > 0)
+        ensures self.left() == old(self.left())
+    }
+    func next() int {
+        decreases self.depth()
+        borrows write(self)
+        requires self.left() > 0
+        ensures self.left() == old(self.left()) - 1
+        ensures self.depth() == old(self.depth())
+    }
+}
+
+implement Stream for (c *counter) {
+    requires 0 <= c.f && c.f <= c.max
+    def left() integer { return integer(c.max) - integer(c.f) }
+    def depth() integer { return 0 }
+}
+
+memory (l *limited) {
+    owns l
+    owns l.src
+}
+
+implement Stream for (l *limited) {
+    requires l.n >= 0 && l.src is Stream
+    def left() integer {
+        if l.src.left() < integer(l.n) { return l.src.left() }
+        return integer(l.n)
+    }
+    def depth() integer { return l.src.depth() + 1 }
+}
+
+func Skip(s, t stream) int {
+    borrows write(s) && write(t)
+    requires s is Stream && t is Stream && s.left() > 0
+    ensures s is Stream && t is Stream
+    ensures s.left() == old(s.left()) - 1
+    ensures old(t.left()) == 0 implies t.left() == 0
+}
+
+func Two() int { ensures result == 2 }
+
+func Drain(s stream) int {
+    borrows write(s)
+    requires s is Stream && s.left() <= 1000000
+    ensures s is Stream && s.left() == 0
+    ensures result == old(s.left())
+
+    loop {
+        invariant s is Stream
+        invariant s.depth() == old(s.depth())
+        invariant integer(n) + s.left() == old(s.left())
+        invariant n >= 0
+        decreases s.left()
+    }
+}
+
+func FirstTwo() int { ensures result == 2 }

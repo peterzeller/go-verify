@@ -16,7 +16,8 @@ import (
 
 // A closer is a term that may fill a hole. FACTS stands for what is known at
 // the hole, SIZES for the bounds of the slices among the inputs, EQUATIONS for
-// what recursive definitions unfold to, GIVEN for the last premise, and STEPS
+// what recursive definitions unfold to, LAWS for what interface contracts say,
+// GIVEN for the last premise, and STEPS
 // for the limit of a call. The kinds are those of the holes that it is for, or
 // none for all.
 type closer struct {
@@ -28,6 +29,8 @@ type closer struct {
 // those that close most holes come first.
 var closers = []closer{
 	{"grind only (routine, FACTS) STEPS", ""},
+	{"grind only (LAWS, FACTS) STEPS", ""},
+	{"grind only (routine, LAWS, FACTS) STEPS", ""},
 	// These only compute, so they fail at once. The others can take long to
 	// give up on a claim about constants.
 	{"unfold constants in refl", ""},
@@ -35,6 +38,7 @@ var closers = []closer{
 	{"omega (words, text_len_is, FACTS) STEPS", ""},
 	{"grind only (routine, words, smaller_is, EQUATIONS, FACTS) STEPS", ""},
 	{"omega (wrap, FACTS) STEPS", ""},
+	{"simp (eqb_nat, dec_enc) (omega (wrap, FACTS) STEPS)", "ensures assert"},
 	{"unfold machine in grind only (routine, FACTS) STEPS", "ensures assert requires"},
 	{"grind only (keyed, FACTS) STEPS", "ensures safe assert requires defined"},
 	{"grind only (words, text_len_is, collections, FACTS) STEPS", ""},
@@ -110,6 +114,7 @@ func Search(p *ir.Program, key string, options Options, check func(worker int, p
 		s.position[h.Name] = i
 		s.notes[h.Name] = &note{exhausted: map[string]bool{}, unread: map[string]bool{}}
 	}
+	laws := defs.given.laws()
 	var steps string // of the current effort
 	// attempts fills the open holes with a closer.
 	attempts := func(c closer) map[string]filling {
@@ -122,7 +127,7 @@ func Search(p *ir.Program, key string, options Options, check func(worker int, p
 			if strings.Contains(c.term, "GIVEN") && !strings.HasPrefix(last, "given") {
 				continue
 			}
-			if strings.Contains(c.term, "EQUATIONS") && len(defs.equations) == 0 || strings.Contains(c.term, "parts, FACTS, SIZES") && len(sizes) == 0 {
+			if strings.Contains(c.term, "EQUATIONS") && len(defs.equations) == 0 || strings.Contains(c.term, "parts, FACTS, SIZES") && len(sizes) == 0 || strings.Contains(c.term, "LAWS") && len(laws) == 0 {
 				continue
 			}
 			if steps != efforts[0] && !strings.Contains(c.term, "STEPS") {
@@ -134,7 +139,7 @@ func Search(p *ir.Program, key string, options Options, check func(worker int, p
 			if s.notes[h.Name].exhausted[c.term] && c != closers[0] {
 				continue
 			}
-			facts, term := h.Facts, strings.NewReplacer("GIVEN", last, "EQUATIONS", strings.Join(defs.equations, ", ")).Replace(c.term)
+			facts, term := h.Facts, strings.NewReplacer("GIVEN", last, "EQUATIONS", strings.Join(defs.equations, ", "), "LAWS", strings.Join(laws, ", ")).Replace(c.term)
 			if strings.Contains(term, "SIZES") {
 				facts, term = slices.Concat(facts, sizes), strings.ReplaceAll(term, ", SIZES", "")
 			}

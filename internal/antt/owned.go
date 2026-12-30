@@ -72,6 +72,9 @@ keep_%[1]s = T.kept %[6]s %[7]s
 // structures notes the theorems about a definition and about those that it
 // uses, which stand in the same file.
 func (d *definitions) structures(module string, def *ir.Definition) {
+	if def.Region {
+		return
+	}
 	if slices.Contains(d.theorems, module+"open_"+def.Name) {
 		return
 	}
@@ -116,6 +119,12 @@ func tupleOf(list []term) term {
 // structure is what the call v describes in the current world.
 func (p printer) structure(v ir.Value, args []term) term {
 	def, _ := ownedCall(v)
+	if def.Region {
+		if p.world().head == "" {
+			unsupported("the memory of an interface value here")
+		}
+		return app("objects.at", atom(flat(p.world())+".heap"), args[0])
+	}
 	return app(p.defs.refer(def), p.world(), tupleOf(args))
 }
 
@@ -152,6 +161,11 @@ func (p printer) steps(v ir.Value) term {
 	case ir.Part:
 		return p.part(x)
 	}
+	if ir.IsState(v.Type) {
+		if _, ok := v.Node.(ir.Zero); ok {
+			return app("T.Body.done", atom("objects.nothing"))
+		}
+	}
 	return p.ask(p.value(v), func(a term) term { return app("T.Body.done", a) })
 }
 
@@ -169,7 +183,7 @@ func (p printer) part(x ir.Part) term {
 		}
 		v := p.name("v")
 		rest := lambda(v, p.with(x.Var.ID, known{value: atom(v)}).steps(x.Rest))
-		if _, ok := x.Of.Node.(ir.Recursion); ok {
+		if _, ok := x.Of.Node.(ir.Recursion); ok || def.Region {
 			return app("T.Body.again", tupleOf(done), rest)
 		}
 		p.defs.refer(def)

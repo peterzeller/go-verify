@@ -50,6 +50,9 @@ type observation struct {
 }
 
 func (s *source) adapter(b *binding) *property.Adapter {
+	if b.d.block != nil || b.fn == nil {
+		fail(unsupported, b.d.name.pos, "native property testing can't sample what an interface contract says")
+	}
 	if len(b.opaqueInputs()) != 0 {
 		fail(unsupported, b.d.name.pos, "native property testing cannot construct opaque inputs")
 	}
@@ -57,7 +60,11 @@ func (s *source) adapter(b *binding) *property.Adapter {
 	add := func(pre bool, list clauseList) {
 		l := newLogic(s, b, !pre)
 		for i, x := range list.exprs {
-			a.Clauses = append(a.Clauses, property.Clause{Position: guard.Ptr(x).pos, Text: oneLine(guard.At(list.text, i)), Pre: pre, Value: l.assertion(x)})
+			v := l.assertion(x)
+			if ir.UsesInterfaces(v) {
+				fail(unsupported, x.pos, "native property testing can't sample what an interface contract says")
+			}
+			a.Clauses = append(a.Clauses, property.Clause{Position: guard.Ptr(x).pos, Text: oneLine(guard.At(list.text, i)), Pre: pre, Value: v})
 		}
 	}
 	add(true, b.d.requires)

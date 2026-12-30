@@ -34,7 +34,7 @@ func (d *definitions) uses() string {
 // itself. The others return E.Expr, and take the world if they read memory. A
 // definition that owns memory is a T.Owned instead, for each world.
 func valueDefinitionSupported(def *ir.Definition) bool {
-	return def.Owns || def.Recursive || !def.Reads && !isBool(def.Body.Type)
+	return def.Recursive || !def.Inline && (def.Owns || !def.Reads && !isBool(def.Body.Type))
 }
 
 // refer returns the name of a value definition in the module that is being
@@ -45,6 +45,20 @@ func (d *definitions) refer(def *ir.Definition) string {
 		name = "own_" + def.Name
 	}
 	switch {
+	case def.Inline && def.Recursive:
+		// It uses the parameters of this module, so it can't be shared.
+		if d.inline == nil {
+			d.inline = map[string]*ir.DefinitionFile{}
+		}
+		if file, ok := d.inline[name]; ok && file != def.File {
+			unsupported("two definitions named %s, since both use interface contracts", def.Name)
+		}
+		d.inline[name] = def.File
+		if !d.taken[name] {
+			d.valueDefinition(def)
+			d.equations = append(d.equations, "G.equation_"+def.Name)
+		}
+		return name
 	case !valueDefinitionSupported(def) || def.File == nil:
 		unsupported("the contract definition %s", def.Name)
 	case def.File == d.file:

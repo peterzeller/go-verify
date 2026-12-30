@@ -1,0 +1,12 @@
+from goverify.GV.Proof use nothing
+from goverify.GV.Solve use auto
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Wrap use products, wrap
+use goverify.Generated.examples_interfaces_product_40Monoid as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      finishes nothing
+        λ back can. (λ x. omega wrap, (λ x2. omega wrap, λ x3 x4 x5. grind only (auto, products))))

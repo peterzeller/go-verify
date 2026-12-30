@@ -1,0 +1,31 @@
+from goverify.GV.Auto use routine
+use goverify.GV.Objects as J
+from goverify.GV.Proof use can_read, unchanged
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_interfaces_Interface_contracts as N
+use goverify.Generated.examples_interfaces_limited_40Stream objects stream as G
+mod examples_interfaces_limited_40Stream (objects : J.Objects) (stream : N.Stream objects) where
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given. ((grind only (routine, can_read start, given), tt),
+        λ given2. ((grind only (routine, can_read start, given),
+            (grind only (routine, can_read start, start.apart), tt)),
+          λ given3. (grind only (routine, given3), tt)))),
+    λ requires. finishes (unchanged start) λ back can. ((grind only (routine, requires, can), tt),
+      ((grind only (routine, requires, can), (grind only (routine, requires, can),
+        (grind only (routine, requires, can),
+        (grind only (objects.kept, stream.law-1, requires, can),
+        (grind only (routine, requires, can), (grind only (routine, requires, can),
+        (grind only (routine, requires, can),
+        (grind only (objects.kept, stream.law-1, requires, can), grind only routine)))))))),
+      ((grind only (routine, requires, can), (grind only (routine, requires, can),
+        (grind only (routine, requires, can), (grind only (routine, requires, can),
+        grind only routine)))),
+      ((grind only (routine, requires, can), (grind only (routine, requires, can),
+        (grind only (routine, requires, can),
+        (grind only (objects.kept, stream.law-1, requires, can),
+        grind only (objects.kept, stream.law-1, requires))))),
+      (grind only (routine, requires, can), (grind only (routine, requires, can),
+      grind only (routine, objects.kept, stream.law-1, requires))))))))

@@ -125,6 +125,9 @@ func (p printer) fact(v ir.Value) term {
 				}
 				return also(app("E.implies", p.fact(x.X), p.fact(x.Y)), app("E.implies", p.fact(x.Y), p.fact(x.X)))
 			}
+			if a, b, ok := sameBox(x.X, x.Y); ok && x.Op == token.EQL {
+				return p.need2(a, b, func(a, b term) term { return that(same(a, b)) })
+			}
 			return p.need2(x.X, x.Y, func(a, b term) term { return p.defs.equalFact(x.X.Type, x.Op == token.EQL, a, b) })
 		}
 		if _, _, ok := integerWidth(x.X.Type); ok {
@@ -163,23 +166,41 @@ func (p printer) fact(v ir.Value) term {
 		})
 	case ir.ApplyBuiltin:
 		if x.Op == ir.SameSlice || x.Op == ir.SameValue || x.Op == ir.SamePointer {
-			return p.need2(x.Args[0], x.Args[1], func(a, b term) term { return that(same(a, b)) })
+			left, right := x.Args[0], x.Args[1]
+			if a, b, ok := sameBox(left, right); ok {
+				left, right = a, b
+			}
+			return p.need2(left, right, func(a, b term) term { return that(same(a, b)) })
 		}
+	case ir.Satisfies:
+		return p.satisfies(x)
+	case ir.Holding:
+		return p.holding(x)
 	case ir.Quantifier:
 		return p.quantifier(x)
 	case ir.Invoke:
-		if f, ok := x.Fn.Node.(ir.FunctionOf); !ok || !guard.Ptr(f.Def).Recursive && !f.Def.Owns {
+		if f, ok := x.Fn.Node.(ir.FunctionOf); !ok || !guard.Ptr(f.Def).Recursive && !f.Def.Owns && !f.Def.Inline {
 			return p.invoke(x)
 		}
 	}
 	return p.need(p.value(v), func(a term) term { return that(same(a, atom("true"))) })
 }
 
+// sameBox takes a comparison of interface values apart that hold the same type.
+func sameBox(x, y ir.Value) (a, b ir.Value, ok bool) {
+	p, first := x.Node.(ir.Box)
+	q, second := y.Node.(ir.Box)
+	return p.X, q.X, first && second && p.Tag == q.Tag
+}
+
 // isStatement reports whether v has a truth value that no program can compute.
 func isStatement(v ir.Value) bool {
 	switch x := v.Node.(type) {
-	case ir.Quantifier, ir.Invoke:
+	case ir.Quantifier, ir.Satisfies, ir.Holding:
 		return isBool(v.Type)
+	case ir.Invoke:
+		f, ok := x.Fn.Node.(ir.FunctionOf)
+		return isBool(v.Type) && !(ok && f.Def.Inline)
 	case ir.ApplyBuiltin:
 		return x.Op == ir.SameSlice || x.Op == ir.SameValue && !hasEquality(x.Args[0].Type)
 	case ir.Old:
@@ -200,6 +221,8 @@ func (p printer) denial(v ir.Value) term {
 		x.All = !x.All
 		x.Body = ir.Value{Type: x.Body.Type, Node: ir.Unary{Op: token.NOT, X: x.Body}}
 		return p.quantifier(x)
+	case ir.Satisfies, ir.Holding:
+		return app("E.implies", p.fact(v), that(atom("⊥")))
 	case ir.Unary:
 		if x.Op == token.NOT {
 			return p.fact(x.X)
@@ -547,6 +570,12 @@ type definitions struct {
 	// parameters stay as they are.
 	values map[string]term
 	vars   []named
+	// given are the interface contracts that the module takes as parameters,
+	// and contract is the one whose record is being printed.
+	given    *given
+	contract *ir.InterfaceContract
+	// inline holds the files of the recursive definitions that use these.
+	inline map[string]*ir.DefinitionFile
 }
 
 // structure defines what belongs to a named struct type once, so that types

@@ -17,6 +17,7 @@ import (
 // A stale contract must not silently disappear from the project or be
 // replaced by an implicit one after a rename or a move between files.
 func (s *source) validateSpecs() {
+	s.interfaces()
 	for _, file := range s.files {
 		file = guard.Ptr(file)
 		sf := s.specFor(file)
@@ -145,7 +146,7 @@ func (v *invocation) eachDeclaration(visit func(*function, []string)) {
 					keys = []string{key}
 				}
 			case ordinary:
-				keys = sf.specKeys[f.key]
+				keys = slices.Concat(sf.specKeys[f.key], sf.implemented[f.key])
 			}
 			if filter == "" || filter == f.key {
 				visit(f, keys)
@@ -165,6 +166,11 @@ func (v *invocation) eachDeclaration(visit func(*function, []string)) {
 			} else {
 				each(&function{key: key, decl: fn, Type: fn.Type, Body: fn.Body}, false)
 			}
+		}
+	}
+	for _, b := range s.interfaces().blocks {
+		if !v.safety && b.hasLaws() && (v.spec == "" || v.spec == b.contract.name.text) && (filter == "" || filter == b.name) {
+			visit(&function{key: b.name}, []string{b.key})
 		}
 	}
 }

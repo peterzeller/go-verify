@@ -1,0 +1,219 @@
+from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+from goverify.GV.Cmd use Calls
+from goverify.GV.Expr use Says
+from goverify.GV.Facts use discr, in_region
+use goverify.GV.Interface as I
+from goverify.GV.Interface use mem_iface, same_back, same_trans, same_type
+from goverify.GV.Permission use readable
+from goverify.GV.Proof use after_call, can_read, nothing_lent, reads_old, same_value, unchanged
+from goverify.GV.Solve use at_hold, at_kept, below_next, numbers
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, continues, finishes, loops
+from goverify.GV.Vc use Frame
+from goverify.GV.World use Loc, Shares, Word, World, add, at_index, elem, lit, slice_region, to_int
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_interfaces_Interface_contracts as N
+use goverify.Generated.examples_interfaces_Largest strictOrder as G
+use native.Int as Z
+from native.Int use up, 𝟘 as 𝟘ᶻ
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Bool use Bool, false, true, ◌||◌
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+mod examples_interfaces_Largest (strictOrder : N.StrictOrder) where
+
+-- Nothing among the first n values is larger than x.
+abbrev Top : (n : ℕ) → (ℕ → I.Iface) → I.Iface → Type 0
+Top n v x = (j : ℕ) → j < n → strictOrder.less x (v j) ≡ false
+
+never : {b : Bool} → (b ≡ true → ⊥) → b ≡ false
+never {b = true} h = absurd (h refl)
+never {b = false} h = refl
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (deps : G.deps w args o) (requires : Says (G.spec_pre w args)) where
+  abbrev value : World → ℕ → I.Iface
+  value now = at_index mem_iface now args.xs
+
+  ordered : (j : ℕ) → j < args.xs.size → strictOrder.is (value w j)
+  ordered j inside = (requires.1 j inside).0.1
+
+  alike : (j k : ℕ) → j < args.xs.size → k < args.xs.size → same_type (value w j) (value w k) ≡ true
+  alike j k j< k< =
+      same_trans (value w j) (value w 0) (value w k)
+        (same_back (value w 0) (value w j) (requires.1 j j<).1.1.1) (requires.1 k k<).1.1.1
+
+  -- A larger value than the best so far is larger than all before it.
+  better : (best i : ℕ)
+      → best < i
+      → i < args.xs.size
+      → Top i (value w) (value w best)
+      → strictOrder.less (value w best) (value w i) ≡ true
+      → Top (suc i) (value w) (value w i)
+  better best i best<i inside top larger =
+      let best_inside : best < args.xs.size = omega (best<i, inside) in
+      below_next (λ j. strictOrder.less (value w i) (value w j) ≡ false) i
+        (λ j j<i. never λ above.
+          let j_inside : j < args.xs.size = omega (j<i, inside) in
+          let e =
+            strictOrder.transitive (value w best) (ordered best best_inside) (value w i)
+              (ordered i inside, alike best i best_inside inside) (value w j)
+              (ordered j j_inside, alike best j best_inside j_inside) (larger, above) in
+          let impossible : true ≡ false = sym e ∙ top j j<i in absurd (discr impossible))
+        (strictOrder.irreflexive (value w i) (ordered i inside))
+
+  -- The loop only reads, so every world has the first values.
+  abbrev Same : World → Type 0
+  Same now = (j : ℕ) → j < args.xs.size → value now j ≡ value w j
+
+  kept : {now : World} {moved : Loc → Bool} → Frame (λ _. false) moved w now → Same now
+  kept frame j inside =
+      let here : slice_region args.xs (elem args.xs j) || false ≡ true =
+        rw (in_region args.xs j inside) refl in
+      at_kept mem_iface args.xs j (frame.heap _ (reads_old start _ here) refl)
+
+  abbrev Readable : World → Type 0
+  Readable now = (j : ℕ) → j < args.xs.size → 𝟘 <ᵠ now.own (elem args.xs j)
+
+  abbrev position : Word → ℕ
+  position i = up (to_int i)
+
+  -- The invariant in plain words
+  record Best (best i : Word) : Type 0 where
+    low : 1 ≤ position i
+    high : position i ≤ args.xs.size
+    before : position best < position i
+    from_zero : Z.◌≤◌ (Z.of_nat 0) (to_int best)
+    from_one : Z.◌≤◌ (Z.of_nat 1) (to_int i)
+    top : Top (position i) (value w) (value w (position best))
+
+  invariant : {now : World} (best i : Word)
+      → Same now
+      → Readable now
+      → Best best i
+      → Says (G.loop1_invariant w args now record { xs = args.xs; best = best; i = i })
+  invariant {now} best i same can h =
+      let best_inside : position best < args.xs.size = omega (h.before, h.high) in
+      (h.from_one, (grind only (numbers, h.high, h.from_one), (h.from_zero,
+        (grind only (numbers, h.before, h.from_one, h.from_zero),
+        λ j j<i.
+          let j_inside : j < args.xs.size = omega (j<i, h.high) in
+          ((h.from_zero, best_inside, can (position best) best_inside), ((j_inside, can j j_inside),
+            rw (same (position best) best_inside, same j j_inside) (h.top j j<i)))))))
+
+  so_far : {now : World} (best i : Word)
+      → Same now
+      → Says (G.loop1_invariant w args now record { xs = args.xs; best = best; i = i })
+      → Best best i
+  so_far {now} best i same (from_one, (high, (from_zero, (before, top)))) = record {
+    low = grind only (numbers, from_one);
+    high = grind only (numbers, from_one, high);
+    before = grind only (numbers, from_zero, before);
+    from_zero = from_zero;
+    from_one = from_one;
+    top = λ j j<i.
+        let j_inside : j < args.xs.size = grind only (numbers, j<i, from_one, high) in
+        let best_inside : position best < args.xs.size =
+          grind only (numbers, from_zero, before, high) in
+        sym (rw (same (position best) best_inside, same j j_inside) refl) ∙ (top j j<i).1.1;
+  }
+
+  body : G.Loop1_body q w args o
+  body now u here test =
+      let best = u.best in
+      let i = u.i in
+      let can = readable args.xs start.part here.owned in
+      let same = kept here.frame in
+      let h = so_far best i same here.invariant in
+      let i_inside : position i < args.xs.size = grind only (numbers, test, h.from_one) in
+      let best_inside : position best < args.xs.size = omega (h.before, i_inside) in
+      let next : position (add i (lit 1)) ≡ suc (position i) =
+        omega (wrap, numbers, test, h.from_one, args.xs.small) in
+      let bounded : Z.◌≤◌ 𝟘ᶻ (Z.◌-◌ (Z.of_nat args.xs.size) (to_int (add i (lit 1)))) =
+        omega (wrap, numbers, test, h.from_one, args.xs.small) in
+      let shorter : Z.◌<◌ (Z.◌-◌ (Z.of_nat args.xs.size) (to_int (add i (lit 1))))
+          (Z.◌-◌ (Z.of_nat args.xs.size) (to_int i)) =
+        omega (wrap, numbers, test, h.from_one, args.xs.small) in
+      let from_one : Z.◌≤◌ (Z.of_nat 1) (to_int (add i (lit 1))) =
+        omega (wrap, numbers, test, h.from_one, args.xs.small) in
+      ((h.from_zero, best_inside, can _ best_inside),
+        ((grind only (numbers, h.from_one), i_inside, can _ i_inside),
+        record {
+          meets = deps;
+          lent = nothing_lent;
+          requires = λ lent _.
+              rw (same _ best_inside, same _ i_inside)
+                (ordered _ best_inside, (ordered _ i_inside, alike _ _ best_inside i_inside));
+          then = λ larger later _ _ returned.
+              let owned =
+                after_call start.part here.valid here.owned (λ l _. refl) returned.frame in
+              let same_later : Same later = λ j inside.
+                at_kept mem_iface args.xs j
+                  (same_value here.valid returned.frame _ (can j inside) refl)
+                ∙ same j inside in
+              let can_later = readable args.xs start.part owned in
+              let answer : larger ≡ strictOrder.less (value w (position best))
+                    (value w (position i)) =
+                returned.ensures ∙ rw (same _ best_inside, same _ i_inside) refl in
+              record {
+                then = λ yes. continues owned bounded shorter (
+                    invariant i (add i (lit 1)) same_later can_later record {
+                      low = omega next;
+                      high = omega (next, i_inside);
+                      before = omega next;
+                      from_zero = grind only (numbers, h.from_one);
+                      from_one = from_one;
+                      top = rw next (better _ _ h.before i_inside h.top (sym answer ∙ yes));
+                    });
+                otherwise = λ no. continues owned bounded shorter (
+                    invariant best (add i (lit 1)) same_later can_later record {
+                      low = omega next;
+                      high = omega (next, i_inside);
+                      before = omega (next, h.before);
+                      from_zero = h.from_zero;
+                      from_one = from_one;
+                      top = rw next (
+                          below_next
+                            (λ j. strictOrder.less (value w (position best)) (value w j) ≡ false)
+                            (position i) h.top (sym answer ∙ no));
+                    });
+              };
+        }))
+
+  exit : G.Loop1_exit q w args o
+  exit now u here test =
+      let same = kept here.frame in
+      let h = so_far u.best u.i same here.invariant in
+      let all : args.xs.size ≤ position u.i = grind only (numbers, test, h.from_one) in
+      let best_inside : position u.best < args.xs.size = omega (h.before, h.high) in
+      finishes here.owned λ back can.
+        let read : (j : ℕ) → j < args.xs.size → 𝟘 <ᵠ back (elem args.xs j) =
+          λ j inside. can _ (rw (in_region args.xs j inside) refl) in
+        (h.from_zero, (grind only (numbers, best_inside, h.from_zero),
+          λ j inside. ((h.from_zero, best_inside, read _ best_inside), ((inside, read j inside),
+            rw (at_hold mem_iface now back args.xs (position u.best),
+                at_hold mem_iface now back args.xs j, same _ best_inside, same j inside)
+              (h.top j (omega (inside, all)))))))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ _ j inside. (((inside, can_read start _ (rw (in_region args.xs j inside) refl)), tt),
+        λ _. ((omega inside, can_read start _ (rw (in_region args.xs 0 (omega inside)) refl)),
+          ((inside, can_read start _ (rw (in_region args.xs j inside) refl)), tt)))),
+    λ requires.
+      loops (unchanged start) (omega (wrap, numbers, requires.0))
+        (invariant w q args o start deps requires (lit 0) (lit 1) (λ j _. refl)
+          (readable args.xs start.part (unchanged start))
+          record {
+            low = omega (wrap, numbers);
+            high = omega (wrap, numbers, requires.0);
+            before = omega (wrap, numbers);
+            from_zero = omega (wrap, numbers);
+            from_one = omega (wrap, numbers);
+            top = λ j j<1.
+                let zero_ : j ≡ 0 = omega (wrap, numbers, j<1) in
+                let first : up (to_int (lit 0)) ≡ 0 = omega (wrap, numbers) in
+                rw (zero_, first)
+                  (strictOrder.irreflexive _
+                    (ordered w q args o start deps requires 0 (omega (numbers, requires.0))));
+          })
+        (body w q args o start deps requires) (exit w q args o start deps requires))

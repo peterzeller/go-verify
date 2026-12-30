@@ -203,6 +203,18 @@ mul_over_add x y z =
       omega (add_val (mul x y) (mul x z), mul_val x y, mul_val x z) in
     same_word _ _ product carry (left ∙ sym right)
 
+pub mul_assoc : (x y z : Bits 64) → mul (mul x y) z ≡ mul x (mul y z)
+unfolding mul wraps
+mul_assoc x y z =
+    let a = wraps 64 (x.val * y.val) in
+    let b = wraps 64 (y.val * z.val) in
+    let left : (mul x y).val * z.val + 2 ^ 64 * (a * z.val) ≡ x.val * y.val * z.val =
+      omega (ap (λ n. n * z.val) (mul_val x y).0) in
+    let right : x.val * (mul y z).val + 2 ^ 64 * (x.val * b) ≡ x.val * (y.val * z.val) =
+      omega (ap (λ n. x.val * n) (mul_val y z).0) in
+    same_word _ _ (a * z.val) (x.val * b)
+      (left ∙ M.mul_assoc x.val y.val z.val ∙ sym right)
+
 -- One more round of a loop that adds up `y`
 pub next_product : (x y : Bits 64) → mul (add x (lit 1)) y ≡ add (mul x y) y
 unfolding lit mul
@@ -231,7 +243,7 @@ pub equal_words : {n : ℕ} {x y : Bits n} → x ≡ y → eqb x y ≡ true
 equal_words {n} {x} e = ap (eqb x) (sym e) ∙ eqb_refl x
 
 pub ruleset products =
-    (mul_over_add, next_product, zero_product, reached, full_slice, same_pair, same_unit)
+    (mul_assoc, mul_over_add, next_product, zero_product, reached, full_slice, same_pair, same_unit)
 
 -- ── Examples
 

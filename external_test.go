@@ -29,7 +29,7 @@ func TestExternalBinding(t *testing.T) {
 	dir := fixture(t, "external")
 	src := load(dir, "")
 	a := src.translate("PrefixLength")
-	if !reflect.DeepEqual(a.deps, []dependency{{"external strings.HasPrefix", true}}) {
+	if !reflect.DeepEqual(a.deps, []dependency{{name: "external strings.HasPrefix", assumed: true}}) {
 		t.Fatal(a.deps)
 	}
 	containsAll(t, a.manifest(), `"Name": "external strings.HasPrefix"`, `"Assumed": true`)
@@ -237,7 +237,7 @@ func Bound(s, p string) int {
 		write(path, contents(t, "scan.goverify"))
 		write(filepath.Join(src.override, "parser.goverify"), contents(t, "parser.goverify"))
 		a := src.translate("scanTokens")
-		if !reflect.DeepEqual(a.deps, []dependency{{"external go/scanner.Scanner.Scan", true}, {"external go/token.Token.String", true}, {"appendToken@functional", false}, {"external go/token.File.PositionFor", true}}) {
+		if !reflect.DeepEqual(a.deps, []dependency{{name: "external go/scanner.Scanner.Scan", assumed: true}, {name: "external go/token.Token.String", assumed: true}, {name: "appendToken@functional", assumed: false}, {name: "external go/token.File.PositionFor", assumed: true}}) {
 			t.Fatal(a.deps)
 		}
 	})
@@ -252,7 +252,7 @@ func HasPrefix(text,prefix string) bool { ensures !result }`)
 	file := filepath.Join(dir, "prefix.go")
 	write(file, strings.ReplaceAll(contents(t, file), "strings.HasPrefix", "HasPrefix"))
 	a := load(dir, "").translate("PrefixLength")
-	if !reflect.DeepEqual(a.deps, []dependency{{"HasPrefix", false}}) {
+	if !reflect.DeepEqual(a.deps, []dependency{{name: "HasPrefix", assumed: false}}) {
 		t.Fatal(a.deps)
 	}
 }

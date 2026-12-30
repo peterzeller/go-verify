@@ -38,6 +38,11 @@ type Program struct {
 	HelperNames []string
 	// Recursion is set if the function calls itself.
 	Recursion *SelfCall
+	// Limited lists the helpers that must have a smaller measure than the
+	// function has on entry, by their own Decreases.
+	Limited []int
+	// Interfaces is nil if the program doesn't use an interface contract.
+	Interfaces *InterfaceUse
 	// LocalNames holds names for temporary values, also for presentation.
 	LocalNames map[Local]string
 }
@@ -68,6 +73,8 @@ type Contract struct {
 	Method             *types.Func
 	Extern             bool // the implementation is elsewhere and assumed
 	Borrows, Pre, Post Value
+	// Decreases is the measure of a method in an interface contract, or nil.
+	Decreases *Value
 }
 
 // Writes reports whether a call can change memory that existed before.

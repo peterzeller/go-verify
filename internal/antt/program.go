@@ -17,7 +17,7 @@ import (
 var imports = []struct{ module, names string }{
 	{"goverify.GV.Access", "A"}, {"goverify.GV.Cmd", "C"}, {"goverify.GV.Expr", "E"}, {"goverify.GV.Interface", "I"}, {"goverify.GV.Contents", "K"}, {"goverify.GV.Operators", "O"}, {"goverify.GV.Recursion", "R"}, {"goverify.GV.Sound", "S"}, {"goverify.GV.Owned", "T"}, {"goverify.GV.Vc", "V"}, {"goverify.GV.World", "W"},
 	{"native.Int", "Z"},
-	{"goverify.GV.Runner", "B"}, {"goverify.GV.Execute", "X"}, {"goverify.GV.Floats", "F"},
+	{"goverify.GV.Objects", "J"}, {"goverify.GV.Runner", "B"}, {"goverify.GV.Execute", "X"}, {"goverify.GV.Floats", "F"},
 	{"goverify.GV.World", "Shares"}, {"Prim.Native.Nat", "suc ℕ ◌<◌ ◌≤◌"}, {"native.Int", "ℤ"}, {"std.Bool", "Bool cond false not true ◌&&◌"},
 	{"std.List", "List [] ◌∷◌"}, {"std.Logic", "◌≢◌ ◌×◌"}, {"std.Path", "ap refl ◌≡◌"},
 }
@@ -217,31 +217,42 @@ func contract(b *strings.Builder, defs *definitions, p *ir.Contract, name, args 
 		"_takes; gives = "+name+"_gives; pre = "+name+"_pre; post = "+name+"_post }"))
 }
 
-// Module prints a program over the heap model of antt/src/GV. It also returns
-// the files whose Definitions the program uses.
-func Module(p *ir.Program) (string, []*ir.DefinitionFile) {
-	text, defs := module(p)
+// Module prints a program over the heap model of antt/src/GV, as the module
+// with the given name. It also returns the files whose Definitions the
+// program uses.
+func Module(p *ir.Program, name string) (string, []*ir.DefinitionFile) {
+	text, defs := moduleFor(p, false, false, name)
 	return text, defs.used
 }
 
-func module(p *ir.Program) (string, *definitions) { return moduleFor(p, false, false) }
+func module(p *ir.Program) (string, *definitions) { return moduleFor(p, false, false, "") }
 
 // moduleFor prints a program for proofs or, with testing, for runs on
 // concrete inputs. The asserts of a linked callee have the number 0.
-func moduleFor(p *ir.Program, testing, linked bool) (string, *definitions) {
+func moduleFor(p *ir.Program, testing, linked bool, name string) (string, *definitions) {
 	p = guard.Ptr(p)
 	var b strings.Builder
-	defs := &definitions{out: &b, testing: testing, names: map[string]string{}, taken: map[string]bool{}, bodies: map[string]term{}, loops: map[string]loopInfo{}, facts: map[string]term{}, values: map[string]term{}}
+	defs := &definitions{out: &b, testing: testing, names: map[string]string{}, taken: map[string]bool{}, bodies: map[string]term{}, loops: map[string]loopInfo{}, facts: map[string]term{}, values: map[string]term{}, given: newGiven(p.Interfaces)}
 	for id, c := range p.Helpers {
 		if callsItself(p, id) {
 			continue
 		}
 		contract(&b, defs, c, "helper"+strconv.Itoa(id), "Args"+strconv.Itoa(id))
+		if slices.Contains(p.Limited, id) {
+			bound := printer{inputs: c, fresh: new(int), defs: defs}.value(*c.Decreases)
+			name := "helper" + strconv.Itoa(id) + "_measure"
+			defs.bodies[name] = bound
+			define(&b, name, "W.World → Args"+strconv.Itoa(id)+" → E.Expr ℤ", lambda("now args", bound))
+		}
 	}
 	contract(&b, defs, p.Contract, "spec", "Args")
 	fresh := 0
-	if p.Recursion != nil {
-		limit := printer{inputs: p.Contract, fresh: &fresh, defs: defs}.value(p.Recursion.Measure)
+	if p.Recursion != nil || len(p.Limited) > 0 {
+		own := p.Decreases
+		if p.Recursion != nil {
+			own = &p.Recursion.Measure
+		}
+		limit := printer{inputs: p.Contract, fresh: &fresh, defs: defs}.value(*own)
 		defs.bodies["limit"] = limit
 		define(&b, "limit", "W.World → Args → E.Expr ℤ", lambda("now args", limit))
 	}
@@ -287,7 +298,13 @@ func moduleFor(p *ir.Program, testing, linked bool) (string, *definitions) {
 		fieldSlots(&b, p.Contract)
 	}
 	text := strings.TrimSuffix(b.String(), "\n")
-	return header(text) + defs.uses() + text, defs
+	head := header(text)
+	if g := defs.given; g != nil {
+		head += g.importing() + strings.TrimSuffix(defs.uses(), "\n") + "\n" + g.section(name)
+	} else {
+		head += strings.TrimSuffix(defs.uses(), "\n")
+	}
+	return head + "\n" + text, defs
 }
 
 type commands struct {
@@ -325,49 +342,6 @@ func (m commands) define(name, typ string, body term) term {
 	return atom("(" + name + " entry args" + locals + ")")
 }
 
-// parts returns the values that a command itself computes and the commands
-// inside it.
-func parts(c ir.Cmd) ([]ir.Value, []ir.Cmd) {
-	switch x := c.(type) {
-	case ir.Block:
-		return nil, x.List
-	case ir.Assign:
-		return []ir.Value{x.Value}, nil
-	case ir.If:
-		return []ir.Value{x.Test}, []ir.Cmd{x.Then, x.Else}
-	case ir.Check:
-		return []ir.Value{x.Formula}, nil
-	case ir.Return:
-		return []ir.Value{x.Result}, nil
-	case ir.Loop:
-		return []ir.Value{x.Test, x.Invariant, x.Measure}, []ir.Cmd{x.Body, x.Post}
-	case ir.Range:
-		return []ir.Value{x.X, x.Invariant}, []ir.Cmd{x.Body}
-	case ir.Store:
-		values := []ir.Value{x.Root, x.Value}
-		if x.Index != nil {
-			values = append(values, *x.Index)
-		}
-		return values, nil
-	case ir.Bind:
-		return []ir.Value{x.RHS}, []ir.Cmd{x.Next}
-	case ir.Call:
-		return []ir.Value{x.Args}, []ir.Cmd{x.Next}
-	case ir.New:
-		return []ir.Value{x.Value}, []ir.Cmd{x.Next}
-	case ir.Make:
-		return append([]ir.Value{x.Length, x.Capacity}, x.Elements...), []ir.Cmd{x.Next}
-	case ir.NewMap:
-		return nil, []ir.Cmd{x.Next}
-	case ir.Append:
-		return []ir.Value{x.Slice, x.Element}, []ir.Cmd{x.Next}
-	case ir.Skip, ir.Reject, ir.Break, ir.Continue:
-		return nil, nil
-	}
-	unsupported("command %T", c)
-	return nil, nil
-}
-
 // assigned adds the variables that a command assigns.
 func assigned(c ir.Cmd, vars map[ir.Var]bool) {
 	guard.Depth()
@@ -377,7 +351,7 @@ func assigned(c ir.Cmd, vars map[ir.Var]bool) {
 	case ir.Range:
 		vars[x.Counter] = true
 	}
-	_, inside := parts(c)
+	_, inside := ir.Parts(c)
 	for _, c := range inside {
 		assigned(c, vars)
 	}
@@ -399,7 +373,7 @@ func read(c ir.Cmd, vars map[ir.Var]bool) {
 			value(x)
 		}
 	}
-	values, inside := parts(c)
+	values, inside := ir.Parts(c)
 	for _, v := range values {
 		value(v)
 	}
@@ -415,7 +389,7 @@ func countLoops(c ir.Cmd) int {
 	case ir.Loop, ir.Range:
 		n = 1
 	}
-	_, inside := parts(c)
+	_, inside := ir.Parts(c)
 	for _, c := range inside {
 		n += countLoops(c)
 	}
@@ -767,7 +741,11 @@ func callee(p *ir.Program, id int) term {
 	if callsItself(p, id) {
 		return app("C.below", atom("spec"), atom("limit"), app("E.eval", app("limit", atom("entry"), atom("args"))))
 	}
-	return atom("helper" + strconv.Itoa(id))
+	name := "helper" + strconv.Itoa(id)
+	if slices.Contains(p.Limited, id) {
+		return app("C.below", atom(name), atom(name+"_measure"), app("E.eval", app("limit", atom("entry"), atom("args"))))
+	}
+	return atom(name)
 }
 
 func recordFields(v ir.Value) []ir.Value {

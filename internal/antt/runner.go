@@ -43,7 +43,10 @@ func Runnable(p *ir.Program, links Links, name string) map[string]string {
 func runnable(modules map[string]string, p *ir.Program, links Links, name string, linked bool) {
 	guard.Depth()
 	p = guard.Ptr(p)
-	text, defs := moduleFor(p, true, linked)
+	if guard.Ptr(p).Interfaces != nil {
+		guard.Reject("the model can't run a program that relies on an interface contract")
+	}
+	text, defs := moduleFor(p, true, linked, "")
 	modules[name] = text
 	for _, f := range defs.used {
 		modules[DefinitionModule(f)] = Definitions(f)
@@ -193,7 +196,7 @@ func Layouts(p *ir.Program, links Links) []uint64 {
 		if x, ok := c.(ir.Append); ok && !slices.Contains(out, uint64(x.Layout)) {
 			out = append(out, uint64(x.Layout))
 		}
-		_, inner := parts(c)
+		_, inner := ir.Parts(c)
 		for _, c := range inner {
 			walk(c)
 		}

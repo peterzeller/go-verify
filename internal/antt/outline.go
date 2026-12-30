@@ -653,23 +653,23 @@ func (o *outline) call(c term, at place, next after) string {
 	if o.calls > 1 {
 		meets += "." + id
 	}
-	recursive := c.args[1].head == "C.below"
+	limited, measure := c.args[1].head == "C.below", ""
 	callee := "helper" + id
-	if recursive {
-		callee = "spec"
+	if limited {
+		callee, measure = c.args[1].args[0].head, c.args[1].args[1].head
 	}
 	lent := "nothing_lent"
 	if !o.none(callee+"_keeps") || !o.none(callee+"_takes") {
 		lent = o.permission(at)
 	}
 	requires := "λ _ _. tt"
-	if recursive || !o.trivial(callee+"_pre") {
+	if limited || !o.trivial(callee+"_pre") {
 		before := at
 		before.learn("can")
 		pre := o.body(callee + "_pre")
-		if recursive { // the measure gets smaller
+		if limited { // the measure gets smaller
 			that := func(relation string, args ...term) term { return app("E.that", app(relation, args...)) }
-			pre = app("E.also", pre, app("E.need", o.body("limit"), lambda("next",
+			pre = app("E.also", pre, app("E.need", o.body(measure), lambda("next",
 				app("E.also", that("Z.◌≤◌", atom("Z.𝟘"), atom("next")), that("Z.◌<◌", atom("next"), atom("limit"))))))
 		}
 		requires = "λ lent can.\n    " + indent(o.says(pre, before, "requires"), 4)
@@ -826,6 +826,7 @@ var vocabulary = []struct{ module, names string }{
 	{"goverify.GV.Append", "appending"},
 	{"goverify.GV.Auto", "arrays constants keyed literals machine maps routine written"},
 	{"goverify.GV.Collect", "collections or_comm"},
+	{"goverify.GV.Facts", "dec_enc eqb_nat"},
 	{"goverify.GV.Maps", "lookup"},
 	{"goverify.GV.Parts", "parts placed"},
 	{"goverify.GV.Wrap", "equal_words products wrap"},
@@ -844,6 +845,9 @@ var vocabulary = []struct{ module, names string }{
 
 // generated imports the program and the definitions of its contract.
 func (d *definitions) generated(key string) string {
+	if g := d.given; g != nil {
+		return g.importing() + strings.TrimSuffix(d.uses(), "\n") + "use goverify.Generated." + key + g.names() + " as G\n\n" + g.section(key)
+	}
 	return strings.TrimSuffix(d.uses(), "\n") + "use goverify.Generated." + key + " as G\n"
 }
 
@@ -871,10 +875,15 @@ func importing(proof, generated string) string {
 			out += "use " + x.module + " as " + x.names + "\n"
 		}
 	}
+	generated, section, _ := strings.Cut(generated, "\n\n")
+	if section != "" {
+		used["N"], used["J"] = true, strings.Contains(section, "J.")
+		generated, section = generated+"\n", "\n"+section
+	}
 	for line := range strings.Lines(generated) {
 		if _, name, _ := strings.Cut(strings.TrimSpace(line), " as "); used[name] || name == "G" {
 			out += line
 		}
 	}
-	return out
+	return out + section
 }

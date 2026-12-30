@@ -1,6 +1,10 @@
 package ir
 
-import "go/types"
+import (
+	"go/types"
+
+	"github.com/peterzeller/go-verify/internal/guard"
+)
 
 // Cmd is a statement of the function body. Each Go statement becomes one
 // command or a short sequence, and the model gives each command its meaning.
@@ -131,3 +135,46 @@ func (New) command()      {}
 func (Make) command()     {}
 func (NewMap) command()   {}
 func (Append) command()   {}
+
+// Parts returns the values that a command itself computes and the commands
+// inside it.
+func Parts(c Cmd) ([]Value, []Cmd) {
+	switch x := c.(type) {
+	case Block:
+		return nil, x.List
+	case Assign:
+		return []Value{x.Value}, nil
+	case If:
+		return []Value{x.Test}, []Cmd{x.Then, x.Else}
+	case Check:
+		return []Value{x.Formula}, nil
+	case Return:
+		return []Value{x.Result}, nil
+	case Loop:
+		return []Value{x.Test, x.Invariant, x.Measure}, []Cmd{x.Body, x.Post}
+	case Range:
+		return []Value{x.X, x.Invariant}, []Cmd{x.Body}
+	case Store:
+		values := []Value{x.Root, x.Value}
+		if x.Index != nil {
+			values = append(values, *x.Index)
+		}
+		return values, nil
+	case Bind:
+		return []Value{x.RHS}, []Cmd{x.Next}
+	case Call:
+		return []Value{x.Args}, []Cmd{x.Next}
+	case New:
+		return []Value{x.Value}, []Cmd{x.Next}
+	case Make:
+		return append([]Value{x.Length, x.Capacity}, x.Elements...), []Cmd{x.Next}
+	case NewMap:
+		return nil, []Cmd{x.Next}
+	case Append:
+		return []Value{x.Slice, x.Element}, []Cmd{x.Next}
+	case Skip, Reject, Break, Continue:
+		return nil, nil
+	}
+	guard.Reject("unknown command %T", c)
+	return nil, nil
+}

@@ -22,6 +22,7 @@ pub mod Maps
 pub mod Parts
 pub mod Wrap
 pub mod Operators
+pub mod Objects
 pub mod Owned
 pub mod Auto
 pub mod Execute

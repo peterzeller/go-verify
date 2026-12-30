@@ -1,0 +1,53 @@
+package interfaces
+
+contract Monoid for Operation {
+    def zero() int
+    def combine(a int, b int) int
+
+    law left   forall m Self { forall a int { m.combine(m.zero(), a) == a } }
+    law right  forall m Self { forall a int { m.combine(a, m.zero()) == a } }
+    law assoc  forall m Self { forall a int { forall b int { forall c int {
+        m.combine(m.combine(a, b), c) == m.combine(a, m.combine(b, c)) } } } }
+
+    func Zero() int { ensures result == self.zero() }
+    func Combine(a int, b int) int { ensures result == self.combine(a, b) }
+}
+
+contract CommutativeMonoid for Operation {
+    extends Monoid
+    law comm forall m Self { forall a int { forall b int { m.combine(a, b) == m.combine(b, a) } } }
+}
+
+implement Monoid for (s sum) {
+    def zero() int { return 0 }
+    def combine(a int, b int) int { return a + b }
+}
+implement CommutativeMonoid for (s sum) {}
+implement Monoid for (p product) {
+    def zero() int { return 1 }
+    def combine(a int, b int) int { return a * b }
+}
+
+def fold(m Operation, s seq[int]) int {
+    if len(s) == 0 { return m.zero() }
+    return m.combine(fold(m, s[:len(s)-1]), s[len(s)-1])
+}
+
+func Fold(m Operation, xs []int) int {
+    requires m is Monoid
+    borrows read(xs)
+    ensures result == fold(m, seq(xs))
+    loop as done {
+        invariant out == fold(m, seq(xs)[:done])
+    }
+}
+
+func Total(xs []int) int {
+    borrows read(xs)
+    ensures result == fold(sum(0), seq(xs))
+}
+
+func Flip(m Operation, a int, b int) int {
+    requires m is CommutativeMonoid
+    ensures result == m.combine(a, b)
+}

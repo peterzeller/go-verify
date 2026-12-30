@@ -4,7 +4,7 @@ from goverify.GV.Expr use Expr, and_true, guard
 from goverify.GV.World use Eq, Mem, Val, box, fault, none
 use native.Bool as N
 from std.Bool use Bool, cond, false, true, ◌&&◌
-from std.Path use refl, ◌≡◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 -- Equal tests on numbers
 eq_of : (m n : ℕ) → N.eqb m n ≡ true → m ≡ n
@@ -43,6 +43,49 @@ get m t x = guard (has_type t x ≡ true) (m.dec (inside x))
 -- The first result of `v, ok := x.(T)`
 abbrev pub get_or : {A : Type 0} → Mem A → ℕ → A → Iface → A
 get_or m t z x = cond (has_type t x) (m.dec (inside x)) z
+
+-- The interface value `x` holds a value of the type.
+pub record Holds {A : Type 0} (m : Mem A) (t : ℕ) (x : Iface) : Type 0 where
+  pub value : A
+  pub inside_is : x ≡ of m t value
+
+pub it_holds : {A : Type 0} {m : Mem A} {t : ℕ} {k : A} → Holds m t (of m t k)
+it_holds {k = k} = record { value = k; inside_is = refl }
+
+-- The value in `x`, if `x` holds one of the type
+abbrev pub payload : {A : Type 0} → Mem A → Iface → A
+payload m x = m.dec (inside x)
+
+pub holds_payload : {A : Type 0} {m : Mem A} {t : ℕ} {x : Iface}
+    → Holds m t x
+    → x ≡ of m t (payload m x)
+holds_payload {m = m} {t = t} h =
+    h.inside_is
+    ∙ ap (of m t) (sym (ap (λ x. m.dec (inside x)) h.inside_is ∙ m.dec-enc h.value))
+
+-- Both hold a value of the same type.
+abbrev pub same_type : Iface → Iface → Bool
+same_type nil y = false
+same_type (holds t v) y = has_type t y
+
+pub same_self : (x : Iface) → is_nil x ≡ false → same_type x x ≡ true
+same_self nil e = absurd cc
+same_self (holds t v) e = eq_self t
+
+pub same_back : (x y : Iface) → same_type x y ≡ true → same_type y x ≡ true
+same_back nil y e = absurd cc
+same_back (holds t v) nil e = absurd cc
+same_back (holds t v) (holds u w) e = rw (eq_of u t e) (eq_self t)
+
+pub same_trans :
+    (x y z : Iface) → same_type x y ≡ true → same_type y z ≡ true → same_type x z ≡ true
+same_trans nil y z e f = absurd cc
+same_trans (holds t v) nil z e f = absurd cc
+same_trans (holds t v) (holds u w) z e f = rw (← eq_of u t e) f
+
+-- A value that has the type of a value of `A`
+pub holds_type : {A : Type 0} {m : Mem A} {t : ℕ} {x : Iface} → Holds m t x → has_type t x ≡ true
+holds_type {t = t} h = rw h.inside_is (eq_self t)
 
 -- ── Errors
 

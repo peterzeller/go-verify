@@ -76,6 +76,9 @@ func (d *definitions) dataType(t types.Type) term {
 	if ir.IsInteger(t) {
 		return atom("ℤ")
 	}
+	if ir.IsState(t) {
+		return atom("objects.State")
+	}
 	if c, ok := ir.ContentsOf(t); ok {
 		return app("List", d.memberType(c))
 	}
@@ -777,6 +780,12 @@ func (p printer) value(v ir.Value) term {
 		})
 	case ir.HasType:
 		return p.bind(p.value(x.X), func(a term) term { return pure(app("I.has_type", p.defs.tag(x.Tag), a)) })
+	case ir.SameType:
+		return p.value2(x.X, x.Y, func(a, b term) term { return pure(app("I.same_type", a, b)) })
+	case ir.Payload:
+		return p.bind(p.value(x.X), func(a term) term { return pure(app("I.payload", p.defs.encoding(v.Type), a)) })
+	case ir.Abstract:
+		return p.abstract(x)
 	case ir.Unbox:
 		return p.bind(p.value(x.X), func(a term) term { return app("I.get", p.defs.encoding(v.Type), p.defs.tag(x.Tag), a) })
 	case ir.UnboxOr:

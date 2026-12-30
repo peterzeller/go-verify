@@ -130,6 +130,9 @@ func TypeString(t types.Type) string {
 	if IsAssertion(t) {
 		return "assertion"
 	}
+	if IsState(t) {
+		return "state"
+	}
 	if c, ok := ContentsOf(t); ok {
 		if c.Kind == Dict {
 			return "dict[" + TypeString(c.Range) + "]" + TypeString(c.Elem)
@@ -172,6 +175,11 @@ type Definition struct {
 	// data structure: its value, and the memory that belongs to it. The body
 	// is a tree of Choice, Own, Part and Let above the values it returns.
 	Owns bool
+	// Inline is set for a function of an implement block and for a definition
+	// that uses an interface contract. Each program states it for itself.
+	Inline bool
+	// Region is set for the memory of an interface value. The body is unknown.
+	Region bool
 	// File is nil for a definition of a shipped contract, which each
 	// program states for itself.
 	File *DefinitionFile
@@ -404,6 +412,16 @@ func Operands(v Value) []Value {
 		return []Value{x.X}
 	case UnboxOr:
 		return []Value{x.X}
+	case Satisfies:
+		return []Value{x.X}
+	case Abstract:
+		return append([]Value{x.X}, x.Args...)
+	case SameType:
+		return []Value{x.X, x.Y}
+	case Holding:
+		return []Value{x.X}
+	case Payload:
+		return []Value{x.X}
 	case Reslice:
 		return opt([]Value{x.X, x.Low}, x.High)
 	case ApplyBuiltin:
@@ -482,6 +500,10 @@ func DependsOnMemory(v Value) bool {
 // and it expands definitions, which is impossible for a recursive one or one
 // that owns memory.
 func Executable(v Value) bool {
+	switch v.Node.(type) {
+	case Satisfies, Abstract:
+		return false // unknown functions
+	}
 	if v.Type != nil {
 		if c, ok := ContentsOf(v.Type); ok && c.Kind != Seq {
 			return false
