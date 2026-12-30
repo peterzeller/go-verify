@@ -3,12 +3,13 @@
 
 package main
 
-// gobra[interface contract]: pred mem()
-// gobra[interface contract]: requires mem() decreases pure HasNext() bool
-// gobra[interface contract]: requires mem() && HasNext() ensures mem() Next() interface{}
+// TODO gobra[interface contract]: pred mem()
+// TODO gobra[interface contract]: requires mem() decreases pure HasNext() bool
+// TODO gobra[interface contract]: requires mem() && HasNext() ensures mem() Next() interface{}
 // gobra-note[predicate]: pred counterMem(x *counterImpl.Counter) { acc(x) }
-// gobra[implementation proof]: (*counterImpl.Counter) implements stream { pred mem := counterMem pure (x *counterImpl.Counter) HasNext() bool { return unfolding counterMem(x) in x.HasNext() } (x *counterImpl.Counter) Next() (res interface{}) { unfold counterMem(x) res = x.Next() fold counterMem(x) } }
+// TODO gobra[implementation proof]: (*counterImpl.Counter) implements stream { pred mem := counterMem pure (x *counterImpl.Counter) HasNext() bool { return unfolding counterMem(x) in x.HasNext() } (x *counterImpl.Counter) Next() (res interface{}) { unfold counterMem(x) res = x.Next() fold counterMem(x) } }
 
+// TODO calls an interface method that no contract describes yet.
 func client() {
-    // gobra[predicate]: fold y.mem()
+    // TODO gobra[predicate]: fold y.mem()
 }

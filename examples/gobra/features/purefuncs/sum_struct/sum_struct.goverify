@@ -7,7 +7,7 @@ func test(t tripleInt) (res int) {
 }
 
 func client(a int, b int, c int, i int) {
-    // gobra[quantifier]: ensures forall i int, a int, b int, c int :: test(tripleInt{a, b, c}) == test(tripleInt{a - i, b + i, c})
+    // TODO gobra[quantifier]: ensures forall i int, a int, b int, c int :: test(tripleInt{a, b, c}) == test(tripleInt{a - i, b + i, c})
 }
 
 func assert(ok bool) {

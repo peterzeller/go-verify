@@ -22,6 +22,7 @@ func getStr(s *string) (res string) {
 
 func comp(s1 string, s2 string) int {}
 
+// TODO go-verify does not support this line yet: `sl := []byte(s)`.
 func convStringBytesIndexing(s string) {
     requires 0 < len(s)
 }

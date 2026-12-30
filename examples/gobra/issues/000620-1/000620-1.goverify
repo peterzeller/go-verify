@@ -2,4 +2,5 @@
 
 package main
 
+// TODO go-verify does not support this line yet: `mySlice = append(mySlice, snd...)`.
 func main() {}

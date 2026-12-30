@@ -2,4 +2,5 @@
 
 package issue272
 
+// TODO needs an `extern func` contract for issues/000272/pkg.Area.
 func foo2() {}

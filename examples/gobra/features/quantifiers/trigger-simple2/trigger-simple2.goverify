@@ -3,6 +3,6 @@
 package pkg
 
 func example1() {
-    // gobra[quantifier]: requires forall p Point :: p.x < p.y
-    // gobra[quantifier]: requires exists p Point :: p.x < p.y
+    // TODO gobra[quantifier]: requires forall p Point :: p.x < p.y
+    // TODO gobra[quantifier]: requires exists p Point :: p.x < p.y
 }

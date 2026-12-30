@@ -6,17 +6,20 @@ import "sync"
 
 // gobra-note[predicate]: pred mutexInvariant(x *int) { acc(x) }
 
+// TODO needs an `extern func` contract for sync.Lock.
 func foo(pmutex *sync.Mutex, x *int) {
-    // gobra[permission]: requires acc(pmutex.LockP(), _)
-    // gobra[predicate value]: requires pmutex.LockInv() == mutexInvariant{x}
-    // gobra[permission]: ensures acc(pmutex.LockP(), _)
-    // gobra[predicate value]: ensures pmutex.LockInv() == mutexInvariant{x}
+    // TODO gobra[permission]: requires acc(pmutex.LockP(), _)
+    // TODO gobra[predicate value]: requires pmutex.LockInv() == mutexInvariant{x}
+    // TODO gobra[permission]: ensures acc(pmutex.LockP(), _)
+    // TODO gobra[predicate value]: ensures pmutex.LockInv() == mutexInvariant{x}
 }
 
+// TODO calls foo, which go-verify cannot check yet.
 func ex1() {
-    // gobra[permission]: pmutex.SetInv(mutexInvariant{px})
+    // TODO gobra[permission]: pmutex.SetInv(mutexInvariant{px})
 }
 
+// TODO go-verify does not support `go` yet.
 func ex2() {
-    // gobra[permission]: pmutex.SetInv(mutexInvariant{px})
+    // TODO gobra[permission]: pmutex.SetInv(mutexInvariant{px})
 }

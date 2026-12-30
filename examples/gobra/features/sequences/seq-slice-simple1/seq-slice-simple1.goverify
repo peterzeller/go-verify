@@ -4,7 +4,7 @@ package pkg
 
 func example1() {
     // gobra-note[ghost parameter]: xs seq[int]
-    // gobra[sequence]: ys := xs[1:14]
+    // TODO gobra[sequence]: ys := xs[1:14]
 }
 
 func example2() {
@@ -40,10 +40,10 @@ func example5() {
 }
 
 func example6() {
-    // gobra[sequence]: assert seq[0..9][-10:] == seq[0..9]
-    // gobra[sequence]: assert seq[0..9][:1000] == seq[0..9]
-    // gobra[sequence]: assert seq[0..9][-100:100] == seq[0..9]
-    // gobra[sequence]: assert seq[0..9][100:-100] == seq[int]{}
+    // TODO gobra[sequence]: assert seq[0..9][-10:] == seq[0..9]
+    // TODO gobra[sequence]: assert seq[0..9][:1000] == seq[0..9]
+    // TODO gobra[sequence]: assert seq[0..9][-100:100] == seq[0..9]
+    // TODO gobra[sequence]: assert seq[0..9][100:-100] == seq[int]{}
 }
 
 func example7() {
@@ -56,24 +56,24 @@ func example7() {
 
 func example8(x int) {
     // gobra-note[ghost parameter]: xs seq[int]
-    // gobra[sequence]: requires x elem xs[4:]
-    // gobra[sequence]: assert x elem xs
+    // TODO gobra[sequence]: requires x elem xs[4:]
+    // TODO gobra[sequence]: assert x elem xs
 }
 
 func example9(x int) {
     // gobra-note[ghost parameter]: xs seq[int]
-    // gobra[sequence]: requires x elem xs[:7]
-    // gobra[sequence]: assert x elem xs
+    // TODO gobra[sequence]: requires x elem xs[:7]
+    // TODO gobra[sequence]: assert x elem xs
 }
 
 func example10(x int) {
     // gobra-note[ghost parameter]: xs seq[int]
-    // gobra[sequence]: requires !(x elem xs[5:])
-    // gobra[sequence]: requires !(x elem xs[:5])
-    // gobra[sequence]: assert !(x elem xs)
+    // TODO gobra[sequence]: requires !(x elem xs[5:])
+    // TODO gobra[sequence]: requires !(x elem xs[:5])
+    // TODO gobra[sequence]: assert !(x elem xs)
 }
 
 func example11(n int) {
     // gobra-note[ghost parameter]: xs seq[int]
-    // gobra[sequence]: ensures xs == xs[:n] ++ xs[n:]
+    // TODO gobra[sequence]: ensures xs == xs[:n] ++ xs[n:]
 }

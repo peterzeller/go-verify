@@ -2,9 +2,10 @@
 
 package main
 
-// gobra[closure contract]: preserves acc(x, 1/2) spec spec(x *int) int
+// TODO gobra[closure contract]: preserves acc(x, 1/2) spec spec(x *int) int
 
+// TODO go-verify does not support `go` yet.
 func intSeq() {
     func tmp() int {}
-    // gobra[closure contract]: proof tmp implements spec{&i} { return tmp() as f{} }
+    // TODO gobra[closure contract]: proof tmp implements spec{&i} { return tmp() as f{} }
 }

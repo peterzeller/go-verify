@@ -4,7 +4,7 @@ package pkg
 
 func example1() (b bool) {
     // gobra-note[ghost parameter]: s set[int]
-    // gobra[set]: b = 42 elem s
+    // TODO gobra[set]: b = 42 elem s
 }
 
 func example2() {

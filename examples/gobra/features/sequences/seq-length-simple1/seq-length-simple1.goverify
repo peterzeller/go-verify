@@ -4,17 +4,17 @@ package pkg
 
 func example1() {
     // gobra-note[ghost parameter]: xs seq[int]
-    // gobra[sequence]: requires 0 < len(xs)
+    // TODO gobra[sequence]: requires 0 < len(xs)
 }
 
 func example2() {
     // gobra-note[ghost parameter]: xs seq[int]
     // gobra-note[ghost parameter]: ys seq[int]
     // gobra-note[ghost result]: zs seq[int]
-    // gobra[sequence]: requires 0 < len(xs)
-    // gobra[sequence]: requires 0 < len(ys)
-    // gobra[sequence]: ensures 0 < len(zs)
-    // gobra[sequence]: zs = xs ++ ys
+    // TODO gobra[sequence]: requires 0 < len(xs)
+    // TODO gobra[sequence]: requires 0 < len(ys)
+    // TODO gobra[sequence]: ensures 0 < len(zs)
+    // TODO gobra[sequence]: zs = xs ++ ys
 }
 
 func example3() {
@@ -24,8 +24,8 @@ func example3() {
 }
 
 func example4() {
-    // gobra[sequence]: assert len(seq[bool]{true, false}) == 2
-    // gobra[sequence]: assert len(seq[bool]{true}) == len(seq[int]{42})
-    // gobra[sequence]: assert len(seq[seq[int]]{seq[int]{1}, seq[int]{17, 142}}) == 2
-    // gobra[sequence]: assert seq[int]{len(seq[int]{1}), len(seq[int]{17, 142})} == seq[int]{1, 2}
+    // TODO gobra[sequence]: assert len(seq[bool]{true, false}) == 2
+    // TODO gobra[sequence]: assert len(seq[bool]{true}) == len(seq[int]{42})
+    // TODO gobra[sequence]: assert len(seq[seq[int]]{seq[int]{1}, seq[int]{17, 142}}) == 2
+    // TODO gobra[sequence]: assert seq[int]{len(seq[int]{1}), len(seq[int]{17, 142})} == seq[int]{1, 2}
 }

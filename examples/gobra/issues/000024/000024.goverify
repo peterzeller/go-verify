@@ -2,8 +2,10 @@
 
 package main
 
+// TODO go-verify does not support this line yet: `p := &(q.a)`.
 func test1(c Cell) {}
 
+// TODO go-verify does not support this line yet: `p := &(q.a)`.
 func test2() (c Cell) {}
 
 func assert(ok bool) {

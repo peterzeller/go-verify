@@ -1,0 +1,24 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.same_5fpackage_pkg_5finit_concfib_FibSpec as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes. finishes nothing λ _ _. tt;
+      otherwise = λ no. record {
+        meets = deps;
+        lent = nothing_lent;
+        requires = λ lent can. (grind only (routine, requires, no),
+            (grind only (routine, requires, no), grind only (routine, no, can)));
+        then = λ r later _ _ returned. record {
+          meets = deps;
+          lent = nothing_lent;
+          requires = λ lent can. (grind only (routine, requires, no),
+              (grind only (routine, requires, no), grind only (routine, no, returned.frame.heap)));
+          then = λ r2 later2 _ _ returned2. finishes nothing λ _ _. tt;
+        };
+      };
+    })

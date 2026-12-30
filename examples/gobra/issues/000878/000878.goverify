@@ -6,5 +6,5 @@ package issue878
 
 func test() {
     func () (p Path) {}
-    // gobra[closure contract]: proof tmp.New implements NewPathSpec { return tmp.New() as newPath }
+    // TODO gobra[closure contract]: proof tmp.New implements NewPathSpec { return tmp.New() as newPath }
 }

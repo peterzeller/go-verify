@@ -2,8 +2,10 @@
 
 package addr
 
+// TODO go-verify does not support `switch` yet.
 func (t HostAddrType) String() string {}
 
+// TODO calls HostAddrType.String, which go-verify cannot check yet.
 func test() {}
 
 func assert(ok bool) {

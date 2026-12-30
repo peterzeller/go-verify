@@ -6,7 +6,7 @@ package pkg
 // gobra-note[predicate]: pred Q(x int) { true }
 
 def f_(x int) int {
-    return (x + 1) + (x + 2)
+    return (x + 1 + x) + (x + 2)
 }
 
 func f(x int) int {
@@ -18,8 +18,8 @@ func g(x int) (res int) {
 }
 
 func (a *A) g(x int) {
-    borrows write(a)
-    requires a != nil
+    borrows a != nil && write(a)
+    borrows a.x != nil && write(a.x)
     ensures *a.x > 0 && *a.x < 4 && *a.x != 2
 }
 
@@ -27,6 +27,6 @@ func impureLets(x *int, y int) {
     borrows write(x)
     requires x != nil
     requires true
-    // gobra[permission]: assert let z := y in Q(z)
-    // gobra[permission]: assert let z := x in acc(z)
+    // TODO gobra[permission]: assert let z := y in Q(z)
+    // TODO gobra[permission]: assert let z := x in acc(z)
 }

@@ -2,41 +2,44 @@
 
 package concfib
 
-// gobra[package invariant]: dup pkgInvariant acc(StaticInv(), _)
+// TODO gobra[package invariant]: dup pkgInvariant acc(StaticInv(), _)
 
-// gobra[signature: init function]: a contract cannot name this function or one of its types yet.
+// TODO gobra[signature: init function]: a contract cannot name this function or one of its types yet.
 // func init() {
-//     // gobra[set]: assert 0 elem domain(cache)
-//     // gobra[set]: assert 1 elem domain(cache)
-//     // gobra[quantifier]: assert forall i int :: i elem domain(cache) ==> 0 <= i
-//     // gobra[quantifier]: assert forall i int :: i elem domain(cache) ==> cache[i] == FibSpec(i)
-//     // gobra[permission]: lock.SetInv(lockInv{})
-//     // gobra[predicate value]: assert lock.LockInv() == lockInv{}
+//     // TODO gobra[set]: assert 0 elem domain(cache)
+//     // TODO gobra[set]: assert 1 elem domain(cache)
+//     // TODO gobra[quantifier]: assert forall i int :: i elem domain(cache) ==> 0 <= i
+//     // TODO gobra[quantifier]: assert forall i int :: i elem domain(cache) ==> cache[i] == FibSpec(i)
+//     // TODO gobra[permission]: lock.SetInv(lockInv{})
+//     // TODO gobra[predicate value]: assert lock.LockInv() == lockInv{}
 // }
 
+// TODO needs an `extern func` contract for sync.Lock.
 func FibV1(n int) (res int) {
     requires 0 <= n
-    // gobra[recursive pure function]: ensures res == FibSpec(n)
-    // gobra[package invariant]: openDupPkgInv
-    // gobra[set]: assert 0 elem domain(cache)
-    // gobra[set]: assert 1 elem domain(cache)
-    // gobra[quantifier]: assert forall i int :: i elem domain(cache) ==> 0 <= i
-    // gobra[quantifier]: assert forall i int :: i elem domain(cache) ==> cache[i] == FibSpec(i)
+    // TODO gobra[recursive pure function]: ensures res == FibSpec(n)
+    // TODO gobra[package invariant]: openDupPkgInv
+    // TODO gobra[set]: assert 0 elem domain(cache)
+    // TODO gobra[set]: assert 1 elem domain(cache)
+    // TODO gobra[quantifier]: assert forall i int :: i elem domain(cache) ==> 0 <= i
+    // TODO gobra[quantifier]: assert forall i int :: i elem domain(cache) ==> cache[i] == FibSpec(i)
 }
 
+// TODO needs an `extern func` contract for sync.Lock.
 func FibV2(n int) (res int) {
     requires 0 <= n
-    // gobra[recursive pure function]: ensures res == FibSpec(n)
-    // gobra[package invariant]: openDupPkgInv
+    // TODO gobra[recursive pure function]: ensures res == FibSpec(n)
+    // TODO gobra[package invariant]: openDupPkgInv
 }
 
+// TODO go-verify does not support this line yet: `if v, ok := cache[n]; ok {`.
 func fibImpl(n int) (res int) {
     requires 0 <= n
-    // gobra[permission]: requires lockInv{}()
-    // gobra[permission]: ensures lockInv{}()
-    // gobra[recursive pure function]: ensures res == FibSpec(n)
-    // gobra[set]: assert 0 elem domain(cache)
-    // gobra[set]: assert 1 elem domain(cache)
-    // gobra[quantifier]: assert forall i int :: i elem domain(cache) ==> 0 <= i
-    // gobra[quantifier]: assert forall i int :: i elem domain(cache) ==> cache[i] == FibSpec(i)
+    // TODO gobra[permission]: requires lockInv{}()
+    // TODO gobra[permission]: ensures lockInv{}()
+    // TODO gobra[recursive pure function]: ensures res == FibSpec(n)
+    // TODO gobra[set]: assert 0 elem domain(cache)
+    // TODO gobra[set]: assert 1 elem domain(cache)
+    // TODO gobra[quantifier]: assert forall i int :: i elem domain(cache) ==> 0 <= i
+    // TODO gobra[quantifier]: assert forall i int :: i elem domain(cache) ==> cache[i] == FibSpec(i)
 }

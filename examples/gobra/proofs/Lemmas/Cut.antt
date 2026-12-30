@@ -2,7 +2,7 @@
 from Prim.Native.Nat use suc
 from goverify.GV.Collect use Within, has_keep, has_one
 from goverify.GV.Contents use SameSet, Subset, by, minus
-from goverify.GV.World use Bits, eq_bits, joined, lit, to_int
+from goverify.GV.World use Bits, eq_bits, joined, lit
 use goverify.Lemmas.Sorted as S
 from goverify.Lemmas.Sorted use Around, In, Ints, Less, Rising, Sorted
 use native.Int as Z
@@ -165,7 +165,7 @@ in_less zs v y (h, d) = go (eq_bits.same v y) refl
     go true e = absurd (d (sym (eq_bits.sound v y e)))
     go false e = grind only (has_keep, has_one, h, e)
 
-from_less : (zs : Ints) (v y : Bits 64) → In y (less zs v) → In y zs × (y ≢ v)
+pub from_less : (zs : Ints) (v y : Bits 64) → In y (less zs v) → In y zs × (y ≢ v)
 from_less zs v y h = (grind only (has_keep, has_one, h), λ e. absurd (gone (rw e at h)))
   where
     gone : In v (less zs v) → ⊥

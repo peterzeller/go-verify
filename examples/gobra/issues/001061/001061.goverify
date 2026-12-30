@@ -3,15 +3,15 @@
 package issue1061
 
 func appendOne(s []string, v string) []string {
-    borrows write(s)
-    ensures len(result) == len(s) + 1
+    // append can write to the spare capacity of s.
+    requires write(s[:cap(s)]) && len(s) < 67108864
+    ensures write(result) && len(result) == len(s) + 1
     ensures result[len(result) - 1] == v
-    // gobra[permission]: ensures acc(result)
 }
 
+// TODO go-verify does not support the call `copy(result, s)` yet.
 func myCopy(s []string) []string {
     borrows write(s)
-    ensures len(result) == len(s)
+    ensures write(result) && len(result) == len(s)
     ensures forall i in 0..len(result) { result[i] == s[i] }
-    // gobra[permission]: ensures acc(result)
 }

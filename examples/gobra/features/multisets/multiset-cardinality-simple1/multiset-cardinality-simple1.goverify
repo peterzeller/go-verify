@@ -4,13 +4,13 @@ package pkg
 
 func example1() (n int) {
     // gobra-note[ghost parameter]: m mset[int]
-    // gobra[multiset]: n = len(m)
+    // TODO gobra[multiset]: n = len(m)
 }
 
 func example2() {
     // gobra-note[ghost parameter]: m1 mset[int]
     // gobra-note[ghost parameter]: m2 mset[int]
-    // gobra[multiset]: n := len(m1 union m2)
+    // TODO gobra[multiset]: n := len(m1 union m2)
 }
 
 func example3() {
@@ -25,5 +25,5 @@ func example3() {
 func example4() {
     // gobra-note[ghost parameter]: m1 mset[int]
     // gobra-note[ghost parameter]: m2 mset[int]
-    // gobra[multiset]: ensures len(m1 union m2) == len(m1) + len(m2)
+    // TODO gobra[multiset]: ensures len(m1 union m2) == len(m1) + len(m2)
 }

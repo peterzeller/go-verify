@@ -2,6 +2,7 @@
 
 package pkg
 
+// TODO the loop never ends; go-verify always proves termination, and Gobra only if a measure is stated.
 func foo() {
     loop 1 {
         invariant true

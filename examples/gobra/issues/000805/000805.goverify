@@ -2,8 +2,9 @@
 
 package issue805
 
+// TODO go-verify does not support this line yet: `p.rawPacket = p.buffer[:]`.
 func (p packet) test1() {
-    // gobra[permission]: requires acc(&p.buffer[0])
+    // TODO gobra[permission]: requires acc(&p.buffer[0])
 }
 
 func test2(p *[10]int) {
@@ -12,6 +13,7 @@ func test2(p *[10]int) {
     ensures p[0] == 0
 }
 
+// TODO go-verify does not support this line yet: `sub := parr[:10]`.
 func testArr() {}
 
 func assert(ok bool) {

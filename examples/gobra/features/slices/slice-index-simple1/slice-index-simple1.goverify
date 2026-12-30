@@ -3,7 +3,7 @@
 package pkg
 
 func test1(s []int) {
-    // gobra[permission]: requires acc(&s[0])
+    requires len(s) > 0 && write(&s[0])
 }
 
 func test2(s []int) {
@@ -12,9 +12,9 @@ func test2(s []int) {
 }
 
 func test3(s [][]int) {
+    requires len(s) > 0 && write(&s[0])
+    requires len(s[0]) > 0 && write(&s[0][0])
     requires s[0][0] == 42
-    // gobra[permission]: requires acc(&s[0])
-    // gobra[permission]: requires acc(&s[0][0])
 }
 
 func assert(ok bool) {

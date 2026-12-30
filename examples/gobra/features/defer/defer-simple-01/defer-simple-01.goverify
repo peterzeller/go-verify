@@ -14,30 +14,35 @@ func mult(x *int, n int) {
     ensures *x == old(*x) * n
 }
 
+// TODO go-verify does not support `defer` yet.
 func test1(x *int) {
     borrows write(x)
     requires x != nil
     ensures *x == 6
 }
 
+// TODO go-verify does not support `defer` yet.
 func test2(x *int) {
     borrows write(x)
     requires x != nil
     ensures *x == 11
 }
 
+// TODO go-verify does not support `defer` yet.
 func test3(x *int) {
     borrows write(x)
     requires x != nil
     ensures *x == 6
 }
 
+// TODO go-verify does not support `defer` yet.
 func test4(x *int) {
     borrows write(x)
     requires x != nil
     ensures *x == 11
 }
 
+// TODO go-verify does not support `defer` yet.
 func test5(x *int) {
     borrows write(x)
     requires x != nil
@@ -45,6 +50,7 @@ func test5(x *int) {
     ensures old(*x) > 0 implies *x == 5
 }
 
+// TODO go-verify does not support `defer` yet.
 func test6(x *int) {
     borrows write(x)
     requires x != nil

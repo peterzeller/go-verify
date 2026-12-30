@@ -4,6 +4,7 @@ package pkg
 
 import "sync"
 
+// TODO needs an `extern func` contract for sync.Add.
 func spawnThreads(n int) {
     requires n >= 0
     loop {
@@ -11,19 +12,20 @@ func spawnThreads(n int) {
         invariant i <= n
         decreases integer(n) - i
     }
-    // gobra[permission]: wg.Init()
-    // gobra[permission]: wg.GenerateTokenAndDebt(PredTrue{})
-    // gobra[permission]: wg.Start(1/2, PredTrue{})
+    // TODO gobra[permission]: wg.Init()
+    // TODO gobra[permission]: wg.GenerateTokenAndDebt(PredTrue{})
+    // TODO gobra[permission]: wg.Start(1/2, PredTrue{})
     // gobra-note[permission]: invariant acc(wg.WaitGroupP(), 1 / 2)
     // gobra-note[permission]: invariant acc(wg.WaitGroupStarted(), 1 / 2)
     // gobra-note[permission]: invariant !wg.WaitMode()
     // gobra-note[permission]: invariant acc(wg.Token(PredTrue{}), (i + 1) / 1)
-    // gobra[permission]: wg.SetWaitMode(1/2, 1/2)
+    // TODO gobra[permission]: wg.SetWaitMode(1/2, 1/2)
 }
 
+// TODO needs an `extern func` contract for sync.Done.
 func worker(id int, wg *sync.WaitGroup) {
     // gobra-note[ghost parameter]: P pred
-    // gobra[permission]: requires P()
-    // gobra[permission]: requires wg.UnitDebt(P)
-    // gobra[permission]: wg.PayDebt(P)
+    // TODO gobra[permission]: requires P()
+    // TODO gobra[permission]: requires wg.UnitDebt(P)
+    // TODO gobra[permission]: wg.PayDebt(P)
 }

@@ -5,7 +5,7 @@ package pkg
 func example1() {
     // gobra-note[ghost parameter]: s set[int]
     // gobra-note[ghost parameter]: t set[int]
-    // gobra[set]: u := s setminus t
+    // TODO gobra[set]: u := s setminus t
 }
 
 func example2() {
@@ -27,15 +27,15 @@ func example4() {
     // gobra-note[ghost parameter]: s set[int]
     // gobra-note[ghost parameter]: t set[int]
     // gobra-note[ghost parameter]: u set[int]
-    // gobra[set]: requires s intersection u == set[int]{}
-    // gobra[set]: assert (s setminus t) setminus u == s setminus (t setminus u)
+    // TODO gobra[set]: requires s intersection u == set[int]{}
+    // TODO gobra[set]: assert (s setminus t) setminus u == s setminus (t setminus u)
 }
 
 func example5() {
     // gobra-note[ghost parameter]: s set[int]
     // gobra-note[ghost result]: t set[int]
-    // gobra[set]: ensures t == s setminus set[int]{2, 1}
-    // gobra[set]: t = s setminus set[int] { 1, 2 }
+    // TODO gobra[set]: ensures t == s setminus set[int]{2, 1}
+    // TODO gobra[set]: t = s setminus set[int] { 1, 2 }
 }
 
 func example6() {

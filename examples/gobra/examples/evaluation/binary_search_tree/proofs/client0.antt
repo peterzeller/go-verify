@@ -1,0 +1,169 @@
+from goverify.GV.Auto use routine
+use goverify.GV.Owned as T
+from goverify.GV.Proof use nothing_lent
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_evaluation_binary_5fsearch_5ftree_Definitions_binary_5fsearch_5ftree as D1
+use goverify.Generated.examples_evaluation_binary_5fsearch_5ftree_client0 as G
+use goverify.Lemmas.Cut as C
+use goverify.Lemmas.Lookup as F
+use goverify.Lemmas.Sorted as S
+from std.List use [], ◌∷◌
+from std.Logic use inr
+from std.Path use refl, sym, ◌∙◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps.0;
+      lent = nothing_lent;
+      requires = λ _ _. tt;
+      then = λ r later _ _ returned. record {
+        meets = deps.1;
+        lent = record {
+          apart = grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+              D1.open_nodes, D1.close_nodes, returned.ensures, returned.frame.heap,
+              returned.frame.own, returned.frame.next, returned.gains.full, returned.gains.part,
+              returned.gains.pos, returned.gains.source, returned.apart);
+          full = grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+              D1.open_nodes, D1.close_nodes, returned.ensures, returned.frame.heap,
+              returned.frame.own, returned.frame.next, returned.gains.full, returned.gains.part,
+              returned.gains.pos, returned.gains.source, returned.apart);
+          part = grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+              D1.open_nodes, D1.close_nodes);
+        };
+        requires = λ lent can.
+            (grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+                D1.open_nodes, D1.close_nodes, returned.ensures, returned.frame.heap,
+                returned.frame.own, returned.frame.next, returned.gains.full, returned.gains.part,
+                returned.gains.pos, returned.gains.source, returned.apart, can),
+              λ i i<n i2 i2<n.
+                (grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+                    D1.open_nodes, D1.close_nodes, can, i<n, i2<n),
+                  (grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+                    D1.open_nodes, D1.close_nodes, can, i<n, i2<n),
+                  grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+                    D1.open_nodes, D1.close_nodes, returned.ensures, returned.frame.heap,
+                    returned.frame.own, returned.frame.next, returned.gains.full,
+                    returned.gains.part, returned.gains.pos, returned.gains.source, returned.apart,
+                    can, i<n, i2<n))));
+        then = λ r2 later2 _ _ returned2. record {
+          meets = deps.2;
+          lent = record {
+            apart = grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+                D1.open_nodes, D1.close_nodes, returned.ensures, returned.frame.heap,
+                returned.frame.own, returned.frame.next, returned.gains.full, returned.gains.part,
+                returned.gains.pos, returned.gains.source, returned.apart, returned2.ensures,
+                returned2.frame.heap, returned2.frame.own, returned2.frame.next,
+                returned2.gains.full, returned2.gains.part, returned2.gains.pos,
+                returned2.gains.source, returned2.apart);
+            full = grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+                D1.open_nodes, D1.close_nodes, returned.ensures, returned.frame.heap,
+                returned.frame.own, returned.frame.next, returned.gains.full, returned.gains.part,
+                returned.gains.pos, returned.gains.source, returned.apart, returned2.ensures,
+                returned2.frame.heap, returned2.frame.own, returned2.frame.next,
+                returned2.gains.full, returned2.gains.part, returned2.gains.pos,
+                returned2.gains.source, returned2.apart);
+            part = grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+                D1.open_nodes, D1.close_nodes);
+          };
+          requires = λ lent can.
+              (grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+                  D1.open_nodes, D1.close_nodes, returned.ensures, returned.frame.heap,
+                  returned.frame.own, returned.frame.next, returned.gains.full, returned.gains.part,
+                  returned.gains.pos, returned.gains.source, returned.apart, returned2.ensures,
+                  returned2.frame.heap, returned2.frame.own, returned2.frame.next,
+                  returned2.gains.full, returned2.gains.part, returned2.gains.pos,
+                  returned2.gains.source, returned2.apart, can),
+                λ i3 i3<n i4 i4<n.
+                  (grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+                      D1.open_nodes, D1.close_nodes, can, i3<n, i4<n),
+                    (grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+                      D1.open_nodes, D1.close_nodes, can, i3<n, i4<n),
+                    grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+                      D1.open_nodes, D1.close_nodes, returned.ensures, returned.frame.heap,
+                      returned.frame.own, returned.frame.next, returned.gains.full,
+                      returned.gains.part, returned.gains.pos, returned.gains.source,
+                      returned.apart, returned2.ensures, returned2.frame.heap, returned2.frame.own,
+                      returned2.frame.next, returned2.gains.full, returned2.gains.part,
+                      returned2.gains.pos, returned2.gains.source, returned2.apart, can, i3<n,
+                      i4<n))));
+          then = λ r3 later3 _ _ returned3.
+              finishes
+                (record {
+                  apart = grind only (routine, start.writes, start.apart, D1.open_tree,
+                      D1.close_tree, D1.open_nodes, D1.close_nodes, returned.ensures,
+                      returned.frame.heap, returned.frame.own, returned.frame.next,
+                      returned.gains.full, returned.gains.part, returned.gains.pos,
+                      returned.gains.source, returned.apart, returned2.ensures,
+                      returned2.frame.heap, returned2.frame.own, returned2.frame.next,
+                      returned2.gains.full, returned2.gains.part, returned2.gains.pos,
+                      returned2.gains.source, returned2.apart, returned3.ensures,
+                      returned3.frame.heap, returned3.frame.own, returned3.frame.next,
+                      returned3.gains.full, returned3.gains.part, returned3.gains.pos,
+                      returned3.gains.source, returned3.apart);
+                  full = grind only (routine, start.writes, start.apart, D1.open_tree,
+                      D1.close_tree, D1.open_nodes, D1.close_nodes, returned.ensures,
+                      returned.frame.heap, returned.frame.own, returned.frame.next,
+                      returned.gains.full, returned.gains.part, returned.gains.pos,
+                      returned.gains.source, returned.apart, returned2.ensures,
+                      returned2.frame.heap, returned2.frame.own, returned2.frame.next,
+                      returned2.gains.full, returned2.gains.part, returned2.gains.pos,
+                      returned2.gains.source, returned2.apart, returned3.ensures,
+                      returned3.frame.heap, returned3.frame.own, returned3.frame.next,
+                      returned3.gains.full, returned3.gains.part, returned3.gains.pos,
+                      returned3.gains.source, returned3.apart);
+                  part = grind only (routine, start.writes, start.apart, D1.open_tree,
+                      D1.close_tree, D1.open_nodes, D1.close_nodes);
+                })
+                λ back can.
+                  ((grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+                        D1.open_nodes, D1.close_nodes, returned.ensures, returned.frame.heap,
+                        returned.frame.own, returned.frame.next, returned.gains.full,
+                        returned.gains.part, returned.gains.pos, returned.gains.source,
+                        returned.apart, returned2.ensures, returned2.frame.heap,
+                        returned2.frame.own, returned2.frame.next, returned2.gains.full,
+                        returned2.gains.part, returned2.gains.pos, returned2.gains.source,
+                        returned2.apart, returned3.ensures, returned3.frame.heap,
+                        returned3.frame.own, returned3.frame.next, returned3.gains.full,
+                        returned3.gains.part, returned3.gains.pos, returned3.gains.source,
+                        returned3.apart, can),
+                      λ i5 i5<n i6 i6<n.
+                        (grind only (routine, start.writes, start.apart, D1.open_tree,
+                            D1.close_tree, D1.open_nodes, D1.close_nodes, can, i5<n, i6<n),
+                          (grind only (routine, start.writes, start.apart, D1.open_tree,
+                            D1.close_tree, D1.open_nodes, D1.close_nodes, can, i5<n, i6<n),
+                          grind only (routine, start.writes, start.apart, D1.open_tree,
+                            D1.close_tree, D1.open_nodes, D1.close_nodes, returned.ensures,
+                            returned.frame.heap, returned.frame.own, returned.frame.next,
+                            returned.gains.full, returned.gains.part, returned.gains.pos,
+                            returned.gains.source, returned.apart, returned2.ensures,
+                            returned2.frame.heap, returned2.frame.own, returned2.frame.next,
+                            returned2.gains.full, returned2.gains.part, returned2.gains.pos,
+                            returned2.gains.source, returned2.apart, returned3.ensures,
+                            returned3.frame.heap, returned3.frame.own, returned3.frame.next,
+                            returned3.gains.full, returned3.gains.part, returned3.gains.pos,
+                            returned3.gains.source, returned3.apart, can, i5<n, i6<n)))),
+                    (grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+                      D1.open_nodes, D1.close_nodes, returned.ensures, returned.frame.heap,
+                      returned.frame.own, returned.frame.next, returned.gains.full,
+                      returned.gains.part, returned.gains.pos, returned.gains.source,
+                      returned.apart, returned2.ensures, returned2.frame.heap, returned2.frame.own,
+                      returned2.frame.next, returned2.gains.full, returned2.gains.part,
+                      returned2.gains.pos, returned2.gains.source, returned2.apart,
+                      returned3.ensures, returned3.frame.heap, returned3.frame.own,
+                      returned3.frame.next, returned3.gains.full, returned3.gains.part,
+                      returned3.gains.pos, returned3.gains.source, returned3.apart, can),
+                    λ i i<n here.
+                      let put : F.Has args.value (T.owned D1.body_tree [] later2.heap r).value =
+                        F.from_ args.value _ (
+                          returned2.ensures.1.1.1 args.value
+                          ∙ S.in_joined args.value _ [ args.value ]
+                              (inr (F.to args.value [ args.value ] (0, omega, refl)))) in
+                      let same =
+                        (returned3.ensures.1.1.1 (returned3.ensures.1.1.0.0, put)).1.1 args.value in
+                      let still = F.to args.value _ (i, i<n, here) in
+                      (C.from_less _ args.value args.value (sym same ∙ still)).1 refl));
+        };
+      };
+    })

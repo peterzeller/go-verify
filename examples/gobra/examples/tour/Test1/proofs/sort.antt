@@ -1,0 +1,40 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read, nothing, reads_old, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_tour_Test1_sort as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes. finishes nothing λ back can.
+          (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, yes, can),
+            (λ given. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, yes, can, given),
+            (λ given2. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, yes, can, given2),
+            (λ given3. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, yes, can, given3),
+            (λ given4. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, yes, can, given4),
+            (λ given5. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, yes, can, given5),
+            λ given6. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, yes, can, given6)))))));
+      otherwise = λ no. finishes nothing λ back can.
+          (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, no, can),
+            (λ given7. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, no, can, given7),
+            (λ given8. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, no, can, given8),
+            (λ given9. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, no, can, given9),
+            (λ given10. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, no, can, given10),
+            (λ given11. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, no, can, given11),
+            λ given12. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, no, can, given12)))))));
+    })

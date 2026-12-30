@@ -15,6 +15,7 @@ func factorial(n int) int {
     decreases n
 }
 
+// TODO the measure is the pair of m and n, and go-verify supports only one number.
 func ack(m int, n int) int {
     requires m >= 0
     requires n >= 0
@@ -25,27 +26,33 @@ func facade(i int) int {}
 
 func compute(i int, j int) int {}
 
+// TODO nobody knows whether this always ends; go-verify always proves termination.
 func collatz(n int) int {
     requires 1 <= n
 }
 
+// TODO go-verify does not support functions that call each other yet.
 func is_even(x int) bool {
     requires x >= 0
 }
 
+// TODO go-verify does not support functions that call each other yet.
 func is_odd(y int) bool {
     requires y >= 0
 }
 
+// TODO sign(0) never ends; go-verify always proves termination.
 func sign(x int) int {}
 
 func sum(n int) (res int) {
-    requires 0 <= n
-    ensures res == n * (n + 1) / 2
+    // Go integers can overflow, so this bounds n and computes exactly.
+    requires 0 <= n && n < 4294967296
+    ensures res == integer(n) * (integer(n) + 1) / 2
     loop {
+        invariant 0 <= i
         invariant i <= n + 1
-        invariant res == (i - 1) * i / 2
-        decreases integer(n) - i
+        invariant res == (integer(i) - 1) * i / 2
+        decreases integer(n) - i + 1
     }
 }
 
@@ -74,11 +81,12 @@ func factorialPure(n int) int {
     decreases n
 }
 
+// TODO the measure is the pair of m and n, and go-verify supports only one number.
 func ackPure(m int, n int) int {
     requires m >= 0
     requires n >= 0
     ensures result >= 0
-    // gobra[recursive pure function]: pure body: return (m == 0 ? n + 1 : (n == 0 ? ackPure(m - 1, 1) : ackPure(m - 1, ackPure(m, n - 1))))
+    // TODO gobra[recursive pure function]: pure body: return (m == 0 ? n + 1 : (n == 0 ? ackPure(m - 1, 1) : ackPure(m - 1, ackPure(m, n - 1))))
 }
 
 func SumPure(s []int) int {

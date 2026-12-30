@@ -2,19 +2,21 @@
 
 package pkg
 
-// gobra[interface contract]: ensures res.RecvChannel() && res.RecvGivenPerm()() getC() (res <-chan struct{})
+// TODO gobra[interface contract]: ensures res.RecvChannel() && res.RecvGivenPerm()() getC() (res <-chan struct{})
 
 // Assumed: the Gobra test gives this function no checked body.
-// gobra[signature: channel]: a contract cannot name this function or one of its types yet.
+// TODO gobra[signature: channel]: a contract cannot name this function or one of its types yet.
 // func c() (res <-chan struct{}) {
-//     // gobra[permission]: ensures res.RecvChannel()
-//     // gobra[permission]: ensures res.RecvGivenPerm()()
+//     // TODO gobra[permission]: ensures res.RecvChannel()
+//     // TODO gobra[permission]: ensures res.RecvGivenPerm()()
 // }
 
+// TODO go-verify does not support `<-c()` yet.
 func test1() {
     assumes c
 }
 
+// TODO go-verify does not support `<-t.getC()` yet.
 func test2(t T) {
     requires t != nil
 }

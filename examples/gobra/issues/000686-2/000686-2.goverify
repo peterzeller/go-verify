@@ -2,9 +2,9 @@
 
 package pkg
 
-// gobra[algebraic data type]: X adt { A { a int } B { b bool } }
+// TODO gobra[algebraic data type]: X adt { A { a int } B { b bool } }
 
 func client1() {
-    // gobra[predicate value]: x := X.A{}
-    // gobra[algebraic data type]: y := B{}
+    // TODO gobra[predicate value]: x := X.A{}
+    // TODO gobra[algebraic data type]: y := B{}
 }

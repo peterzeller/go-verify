@@ -3,6 +3,6 @@
 package main
 
 func typeSynonymsAreEqual() {
-    // gobra[dynamic type]: assert type[int32] == type[rune]
-    // gobra[dynamic type]: assert type[uint8] == type[byte]
+    // TODO gobra[dynamic type]: assert type[int32] == type[rune]
+    // TODO gobra[dynamic type]: assert type[uint8] == type[byte]
 }

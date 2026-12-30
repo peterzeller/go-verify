@@ -1,0 +1,14 @@
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Wrap use wrap
+use goverify.Generated.same_5fpackage_pkg_5finit_mayinit_5fimport_pkg_four as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps;
+      lent = nothing_lent;
+      requires = λ _ _. tt;
+      then = λ r later _ _ returned. finishes nothing λ back can. omega (wrap, returned.frame.next);
+    })

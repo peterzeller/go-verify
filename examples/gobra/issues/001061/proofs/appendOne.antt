@@ -1,0 +1,25 @@
+from goverify.GV.Append use appending
+from goverify.GV.Auto use arrays, machine, routine
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use len, text_len, to_int
+from goverify.GV.Wrap use wrap
+use goverify.Generated.issues__3001061_appendOne as G
+use native.Int as Z
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires.
+      appending _ _ _ _ _ _ _ start.valid
+        (record {
+          fits = grind only (routine, requires);
+          small = grind only (routine, requires);
+          owned = grind only (routine, start.writes);
+        })
+        λ r later longer.
+          finishes
+            (record { apart = grind only routine; full = grind routine; part = grind only routine })
+            λ back can. (omega wrap,
+              (unfold machine len text_len to_int arrays in
+                grind only (Z.linear, requires, longer.size, longer.solid, can),
+              grind only (routine, longer.size, longer.last, longer.others))))

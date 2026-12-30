@@ -1,0 +1,89 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Parts use parts
+from goverify.GV.Proof use after_store, can_read, held_read, reads_old, unchanged, writes_old
+from goverify.GV.Solve use nil_empty, sizes, text_len_is, words
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, continues, finishes, loops
+from goverify.GV.World use Shares, World
+use goverify.Generated.examples_tutorial_2dexamples_quantified_2dpermissions_addToSlice as G
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args) where
+  body : G.Loop1_body q w args o
+  body now u here test =
+      (grind only (routine, start.writes, can_read start, start.reads, start.apart, reads_old start,
+          writes_old start, here.invariant, here.owned.full, held_read start here.owned, test),
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, here.invariant, here.owned.full,
+          held_read start here.owned, test),
+        record {
+          owned = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, here.invariant, here.owned.full,
+              held_read start here.owned, test);
+          then =
+              continues (after_store here.owned)
+                (omega (words, text_len_is, here.invariant, held_read start here.owned, test))
+                (omega (words, text_len_is, here.invariant, held_read start here.owned, test))
+                (omega (words, text_len_is, here.invariant, held_read start here.owned, test),
+                  (omega (words, text_len_is, here.invariant, held_read start here.owned, test),
+                  (λ i3 i3<n given3.
+                    (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                        reads_old start, writes_old start, here.invariant, here.owned.full,
+                        held_read start here.owned, test, i3<n, given3),
+                      (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                        reads_old start, writes_old start, here.invariant, here.owned.full,
+                        held_read start here.owned, test, i3<n, given3),
+                      grind only (routine, parts, start.writes, can_read start, start.reads,
+                        start.apart, reads_old start, writes_old start, here.invariant,
+                        here.owned.full, held_read start here.owned, test, i3<n, given3,
+                        sizes args.s, nil_empty args.s))),
+                  λ i4 i4<n given4.
+                    (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                        reads_old start, writes_old start, here.invariant, here.owned.full,
+                        held_read start here.owned, test, i4<n, given4),
+                      (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                        reads_old start, writes_old start, here.invariant, here.owned.full,
+                        held_read start here.owned, test, i4<n, given4),
+                      grind only (routine, parts, start.writes, can_read start, start.reads,
+                        start.apart, reads_old start, writes_old start, here.invariant,
+                        here.owned.full, held_read start here.owned, test, i4<n, given4,
+                        sizes args.s, nil_empty args.s))))));
+        }))
+
+  exit : G.Loop1_exit q w args o
+  exit now u here test = finishes here.owned λ back can i5 i5<n.
+      (grind only (routine, parts, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, here.invariant, here.owned.full,
+          held_read start here.owned, test, can, i5<n, sizes args.s, nil_empty args.s),
+        (grind only (routine, parts, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, here.invariant, here.owned.full,
+          held_read start here.owned, test, can, i5<n, sizes args.s, nil_empty args.s),
+        grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, here.invariant, here.owned.full,
+          held_read start here.owned, test, can, i5<n)))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      loops (unchanged start)
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start))
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start),
+          (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start),
+          (λ i i<n given.
+            (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, i<n, given),
+              (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, i<n, given),
+              grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, i<n, given))),
+          λ i2 i2<n given2.
+            (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, i2<n, given2),
+              (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, i2<n, given2),
+              grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, i2<n, given2))))))
+        (body w q args o start) (exit w q args o start))

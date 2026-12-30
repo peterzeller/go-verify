@@ -4,7 +4,7 @@ package pkg
 
 func example1() (n int) {
     // gobra-note[ghost parameter]: s set[int]
-    // gobra[set]: n = len(s)
+    // TODO gobra[set]: n = len(s)
 }
 
 func example2() {
@@ -21,12 +21,12 @@ func example3() {
 
 func example4() (n int) {
     // gobra-note[ghost parameter]: s set[int]
-    // gobra[set]: ensures n == len(s union set[int]{42})
-    // gobra[set]: n = len(s union set[int] { 42 })
+    // TODO gobra[set]: ensures n == len(s union set[int]{42})
+    // TODO gobra[set]: n = len(s union set[int] { 42 })
 }
 
 func example5() {
     // gobra-note[ghost parameter]: s set[int]
     // gobra-note[ghost parameter]: t set[bool]
-    // gobra[set]: requires len(s) == len(t)
+    // TODO gobra[set]: requires len(s) == len(t)
 }

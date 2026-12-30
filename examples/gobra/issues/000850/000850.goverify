@@ -3,5 +3,5 @@
 package issue000850
 
 func test(x int) (res int) {
-    // gobra[hyperproperty]: ensures low(x) == low(res)
+    // TODO gobra[hyperproperty]: ensures low(x) == low(res)
 }

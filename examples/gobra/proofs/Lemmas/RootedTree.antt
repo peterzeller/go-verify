@@ -1,0 +1,41 @@
+-- A `Tree` holds a pointer to the root of a search tree.
+from goverify.GV.Auto use routine
+use goverify.GV.Owned as T
+from goverify.GV.World use Bits, Loc, One, Ref, at, mem_ref, ref_region
+use goverify.Generated.examples_evaluation_binary_5fsearch_5ftree_Definitions_binary_5fsearch_5ftree as D
+use goverify.Lemmas.SearchTree as N
+from std.Bool use false, true, ◌||◌
+from std.List use List, []
+from std.Path use ◌≡◌
+
+abbrev pub whole : N.Heap → Ref One → T.Owned (List (Bits 64))
+whole h t = T.owned D.body_tree [] h t
+
+abbrev pub root : N.Heap → Ref One → Ref One
+root h t = mem_ref.dec (h (at t 0))
+
+pub record Rooted (h : N.Heap) (t : Ref One) : Type 0 where
+  pub there : t.nil ≡ false
+  pub ok : (N.tree h (root h t)).ok
+  pub apart : (l : Loc) → ref_region t l ≡ true → (N.tree h (root h t)).nodes l ≡ false
+
+pub rooted : (h : N.Heap) (t : Ref One) → (whole h t).ok → Rooted h t
+rooted h t ok =
+    let there : t.nil ≡ false = grind only (routine, D.open_tree, ok) in
+    record {
+      there = there;
+      ok = grind only (routine, D.open_tree, ok, there);
+      apart = grind only (routine, D.open_tree, ok, there);
+    }
+
+pub record Is (h : N.Heap) (t : Ref One) : Type 0 where
+  pub ok : (whole h t).ok
+  pub nodes : (l : Loc) → (whole h t).nodes l ≡ ref_region t l || (N.tree h (root h t)).nodes l
+  pub value : (whole h t).value ≡ (N.tree h (root h t)).value
+
+pub is : (h : N.Heap) (t : Ref One) → Rooted h t → Is h t
+is h t r = record {
+  ok = grind only (routine, D.close_tree, r.there, r.ok, r.apart);
+  nodes = grind only (routine, D.close_tree, r.there, r.ok, r.apart);
+  value = grind only (routine, D.close_tree, r.there, r.ok, r.apart);
+}

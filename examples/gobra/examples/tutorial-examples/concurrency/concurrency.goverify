@@ -7,4 +7,5 @@ func inc(x *int) {
     requires x != nil
 }
 
+// TODO go-verify does not support `go` yet.
 func concurrentInc() {}

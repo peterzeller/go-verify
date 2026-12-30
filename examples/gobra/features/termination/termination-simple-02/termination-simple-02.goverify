@@ -34,7 +34,7 @@ contract IsOddEnds for IsOdd {
 }
 implement IsOddEnds for (x IsOddImpl) {}
 
-// gobra[implementation proof]: (InfiniteImpl) implements Infinite { (i InfiniteImpl) infinite(n int) int { return i.infinite(n) } }
+// TODO gobra[implementation proof]: (InfiniteImpl) implements Infinite { (i InfiniteImpl) infinite(n int) int { return i.infinite(n) } }
 
 func (x FactEvenImpl) factEven(v int) int {
     requires v >= 0
@@ -52,4 +52,5 @@ func (y IsOddImpl) isOdd(n int) bool {
     requires n >= 0
 }
 
+// TODO calls itself with the same argument, so it never ends; go-verify always proves termination.
 func (y InfiniteImpl) infinite(n int) int {}

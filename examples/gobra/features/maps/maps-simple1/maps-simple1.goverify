@@ -3,8 +3,8 @@
 package gomaps
 
 func test1() {
-    // gobra[set]: assert domain(m1) == set[string]{}
-    // gobra[set]: assert range(m1) == set[int]{}
+    // TODO gobra[set]: assert domain(m1) == set[string]{}
+    // TODO gobra[set]: assert range(m1) == set[int]{}
 }
 
 func test2(m map[int]int) int {
@@ -25,7 +25,7 @@ func test5(m map[int]int) int {
 }
 
 func test6() {
-    // gobra[permission]: assert acc(m)
+    // TODO gobra[permission]: assert acc(m)
 }
 
 func test7() {}
@@ -34,19 +34,20 @@ func test8() {}
 
 func test9() {}
 
+// TODO go-verify does not support this type of map key yet: interface{}.
 func test10() {}
 
 func test11() {}
 
 func test12(m map[string]string) (r string) {
     borrows read(m)
-    // gobra[set]: requires "key" elem domain(m)
+    // TODO gobra[set]: requires "key" elem domain(m)
 }
 
 func test13(m map[string]string) {
     borrows read(m)
-    // gobra[set]: requires "value" elem range(m)
-    // gobra[quantifier]: assert exists k string :: m[k] == "value"
+    // TODO gobra[set]: requires "value" elem range(m)
+    // TODO gobra[quantifier]: assert exists k string :: m[k] == "value"
 }
 
 func test14() (res map[int]int) {}
@@ -65,7 +66,7 @@ func test18(m map[string]*int) {
 
 func test19(m map[string]int) {
     borrows write(m)
-    // gobra[quantifier]: requires forall i int :: i elem range(m) ==> 0 < i
+    // TODO gobra[quantifier]: requires forall i int :: i elem range(m) ==> 0 < i
 }
 
 func test20() {}

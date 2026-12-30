@@ -5,12 +5,12 @@ package pkg
 func example1(b bool) {
     // gobra-note[ghost parameter]: xs seq[bool]
     // gobra-note[ghost parameter]: ys seq[int]
-    // gobra[sequence]: n1 := b # xs
-    // gobra[sequence]: n2 := b # xs # ys
-    // gobra[sequence]: assert 0 <= n1
-    // gobra[sequence]: assert n1 <= len(xs)
-    // gobra[sequence]: assert 0 <= n2
-    // gobra[sequence]: assert n2 <= len(ys)
+    // TODO gobra[sequence]: n1 := b # xs
+    // TODO gobra[sequence]: n2 := b # xs # ys
+    // TODO gobra[sequence]: assert 0 <= n1
+    // TODO gobra[sequence]: assert n1 <= len(xs)
+    // TODO gobra[sequence]: assert 0 <= n2
+    // TODO gobra[sequence]: assert n2 <= len(ys)
 }
 
 func example2() {
@@ -45,19 +45,19 @@ func example5() {
 }
 
 func example6(x int, y int) {
-    // gobra[sequence]: assert x # seq[int]{y} == ((x == y ? 1 : 0))
+    // TODO gobra[sequence]: assert x # seq[int]{y} == ((x == y ? 1 : 0))
 }
 
 func example7(x int) {
     // gobra-note[ghost parameter]: xs seq[int]
-    // gobra[sequence]: ensures 0 <= x # xs
-    // gobra[sequence]: ensures x # xs <= len(xs)
+    // TODO gobra[sequence]: ensures 0 <= x # xs
+    // TODO gobra[sequence]: ensures x # xs <= len(xs)
 }
 
 func example8(x int) {
     // gobra-note[ghost parameter]: xs seq[int]
     // gobra-note[ghost parameter]: ys seq[int]
-    // gobra[sequence]: ensures x # xs ++ ys == (x # xs) + (x # ys)
+    // TODO gobra[sequence]: ensures x # xs ++ ys == (x # xs) + (x # ys)
 }
 
 func example9(x int) {
@@ -69,7 +69,7 @@ func example9(x int) {
 }
 
 func example10() {
-    // gobra[sequence]: assert false # seq[bool]{false, true, false} # seq[int]{1, 2, 3} == 1
+    // TODO gobra[sequence]: assert false # seq[bool]{false, true, false} # seq[int]{1, 2, 3} == 1
 }
 
 func example11() {

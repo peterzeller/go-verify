@@ -5,17 +5,19 @@ package main
 
 import "github.com/peterzeller/go-verify/examples/gobra/stats_collector/pkg1"
 
+// TODO calls Area, which go-verify cannot check yet.
 func main() {
     assumes abstractFunction
     assumes trustedFunction
-    // gobra[predicate]: fold r.mem()
-    // gobra[predicate]: fold c.mem()
+    // TODO gobra[predicate]: fold r.mem()
+    // TODO gobra[predicate]: fold c.mem()
 }
 
+// TODO calls an interface method that no contract describes yet.
 func Area(s pkg1.Shape) (ret int) {
     ensures ret > 0
-    // gobra[permission]: requires acc(s.mem())
-    // gobra[pure function]: requires s.Size()
+    // TODO gobra[permission]: requires acc(s.mem())
+    // TODO gobra[pure function]: requires s.Size()
 }
 
 // Assumed: the Gobra test gives this function no checked body.
@@ -24,6 +26,7 @@ func abstractFunction(d int) (ret int) {
     ensures ret > 0
 }
 
+// TODO the function returns 0, so the contract is false; the Gobra test marks the function as trusted.
 // Assumed: the Gobra test gives this function no checked body.
 func trustedFunction(i int, j int) (ret int) {
     requires i > 0

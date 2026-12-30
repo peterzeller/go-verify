@@ -10,7 +10,7 @@ func Square(res int) (r Rectangle) {
 }
 
 func Square2(res int) (r Rectangle) {
-    // gobra[composite value]: pure body: return Rectangle{res, res}
+    // TODO gobra[composite value]: pure body: return Rectangle{res, res}
 }
 
 func assert(ok bool) {

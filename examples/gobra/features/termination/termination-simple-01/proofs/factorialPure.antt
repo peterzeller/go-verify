@@ -1,0 +1,55 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Auto use routine
+from goverify.GV.Expr use eval, safe
+from goverify.GV.Proof use can_read, nothing, nothing_lent, reads_old, writes_old
+use goverify.GV.Recursion as R
+from goverify.GV.Recursion use smaller_is
+from goverify.GV.Solve use text_len_is, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use Bits, eqb, lit, mul, sub, to_int
+from goverify.GV.Wrap use wrap
+use goverify.Generated.features_termination_termination_2dsimple_2d01_Definitions_termination_2dsimple_2d01 as D1
+use goverify.Generated.features_termination_termination_2dsimple_2d01_factorialPure as G
+use native.Int as Z
+from native.Int use up
+from std.Bool use false
+from std.Path use refl, sym, ◌≡◌
+
+-- The definition says the same for the next number.
+product_is : (n r : Bits 64)
+    → Z.◌≤◌ (Z.of_nat 0) (to_int n)
+    → eqb n (lit 0) ≡ false
+    → safe (D1.def_product (sub n (lit 1))) × (r ≡ eval (D1.def_product (sub n (lit 1))))
+    → safe (D1.def_product n) × (mul n r ≡ eval (D1.def_product n))
+product_is n r low more (defined, same) = R.equals next refl
+  where
+    smaller : up (to_int (sub n (lit 1))) < up (to_int n)
+    smaller = omega (wrap, low, more)
+
+    next : R.Gives (D1.def_product n) (mul n r)
+    next = rw (D1.equation_product n) (
+        R.if_false more (
+          R.first_then (R.smaller_gives smaller record { defined = defined; value = sym same })
+            (R.gives (mul n r))))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes. finishes nothing λ back can.
+          (grind only (routine, words, smaller_is, D1.equation_product, start.writes,
+              can_read start, start.reads, start.apart, reads_old start, writes_old start, requires,
+              yes, can),
+            grind only (routine, words, smaller_is, D1.equation_product, start.writes,
+              can_read start, start.reads, start.apart, reads_old start, writes_old start, requires,
+              yes, can));
+      otherwise = λ no. record {
+        meets = deps;
+        lent = nothing_lent;
+        requires = λ lent can. (omega (wrap, requires), (omega (wrap, requires),
+            omega (words, text_len_is, requires, no)));
+        then = λ r later _ _ returned. finishes nothing λ back can.
+            ((product_is args.n r requires no returned.ensures).0,
+              (product_is args.n r requires no returned.ensures).1);
+      };
+    })

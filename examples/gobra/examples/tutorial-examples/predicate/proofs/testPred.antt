@@ -1,0 +1,11 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use unchanged
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_tutorial_2dexamples_predicate_Definitions_predicate as D1
+use goverify.Generated.examples_tutorial_2dexamples_predicate_testPred as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. finishes (unchanged start) λ back can.
+      grind only (routine, start.writes, start.apart, D1.open_list, D1.close_list, requires, can))

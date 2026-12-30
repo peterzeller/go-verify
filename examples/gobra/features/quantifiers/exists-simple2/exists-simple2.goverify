@@ -3,11 +3,11 @@
 package pkg
 
 func test1() {
-    // gobra[quantifier]: requires exists p Point :: p.x < p.y
+    requires exists p Point { p.x < p.y }
 }
 
 func test2(p Point) {
-    // gobra[quantifier]: requires exists n int :: p.x <= n && n < p.y
+    requires exists n int { p.x <= n && n < p.y }
 }
 
 func assert(ok bool) {

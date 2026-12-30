@@ -3,16 +3,18 @@
 package trivial
 
 func sum(n int) (e int) {
-    requires 0 <= n
-    ensures 2 * e == (n + 1) * n
+    // Go integers can overflow, so this bounds n and computes exactly.
+    requires 0 <= n && n < 4294967296
+    ensures 2 * integer(e) == (integer(n) + 1) * n
     loop {
         invariant 0 <= i
         invariant i <= n + 1
-        invariant 2 * e == i * (i - 1)
+        invariant 2 * integer(e) == integer(i) * (integer(i) - 1)
         decreases integer(n) - i + 1
     }
 }
 
+// TODO the loop never ends; go-verify always proves termination, and Gobra only if a measure is stated.
 func infinite() {
     ensures false
     loop {

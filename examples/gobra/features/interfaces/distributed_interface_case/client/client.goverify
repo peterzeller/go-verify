@@ -3,8 +3,9 @@
 
 package pkg
 
+// TODO calls an interface method that no contract describes yet.
 func client() {
-    // gobra[predicate]: fold i.mem()
+    // TODO gobra[predicate]: fold i.mem()
 }
 
 func assert(ok bool) {

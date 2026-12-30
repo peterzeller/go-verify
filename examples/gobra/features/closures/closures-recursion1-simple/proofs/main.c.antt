@@ -1,0 +1,39 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read, nothing, nothing_lent, reads_old, writes_old
+use goverify.GV.Recursion as R
+from goverify.GV.Recursion use smaller_is
+from goverify.GV.Solve use text_len_is, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Wrap use wrap
+use goverify.Generated.features_closures_closures_2drecursion1_2dsimple_Definitions_closures_2drecursion1_2dsimple as D1
+use goverify.Generated.features_closures_closures_2drecursion1_2dsimple_main_2ec as G
+use goverify.Lemmas.Factorial as Factorial
+from std.Path use refl, sym
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes. finishes nothing λ back can.
+          (grind only (routine, words, smaller_is, D1.equation_factorial, start.writes,
+              can_read start, start.reads, start.apart, reads_old start, writes_old start, requires,
+              yes, can),
+            grind only (routine, words, smaller_is, D1.equation_factorial, start.writes,
+              can_read start, start.reads, start.apart, reads_old start, writes_old start, requires,
+              yes, can));
+      otherwise = λ no. record {
+        meets = deps;
+        lent = nothing_lent;
+        requires = λ lent can. (omega (wrap, requires), (omega (wrap, requires),
+            omega (words, text_len_is, requires, no)));
+        then = λ r later _ _ returned. finishes nothing λ back can.
+            ((R.equals
+                (Factorial.next args.n r requires no
+                  record { defined = returned.ensures.0; value = sym returned.ensures.1 })
+                refl).0,
+              (R.equals
+                (Factorial.next args.n r requires no
+                  record { defined = returned.ensures.0; value = sym returned.ensures.1 })
+                refl).1);
+      };
+    })

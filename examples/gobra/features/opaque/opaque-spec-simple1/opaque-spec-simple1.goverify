@@ -7,4 +7,5 @@ func foo(x int) (res bool) {
     ensures res == (x > 0)
 }
 
+// TODO calls foo, which go-verify cannot check yet.
 func bar() {}

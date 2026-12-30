@@ -2,6 +2,6 @@
 
 package pkg
 
-// gobra[predicate]: pred (m* M) Mem()
+// TODO gobra[predicate]: pred (m* M) Mem()
 
 

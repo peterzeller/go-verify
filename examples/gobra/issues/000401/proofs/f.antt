@@ -1,0 +1,11 @@
+from goverify.GV.Auto use literals, routine, written
+from goverify.GV.Proof use unchanged
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.issues__3000401_f as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (grind only (routine, start.writes),
+      finishes (unchanged start)
+        λ back can. (grind only (routine, can), unfold literals in simp written)))

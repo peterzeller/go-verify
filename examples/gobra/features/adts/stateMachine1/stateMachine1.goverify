@@ -83,6 +83,7 @@ func (m *Machine) transitionBusSignal(signal int) (res *Machine, flushed bool) {
     ensures state(res.current) == afterBus(old(state(m.current)), busSignal(signal))
 }
 
+// TODO the contract holds, but nobody has written the proof yet; every call doubles the number of paths, so the search runs out of time.
 func client() {
     before call Machine.transitionProcessorSignal 2 {
         assert state(p1.current) is Shared && state(p2.current) is Invalid

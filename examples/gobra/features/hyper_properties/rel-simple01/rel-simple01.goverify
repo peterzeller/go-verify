@@ -3,11 +3,11 @@
 package relsimple01
 
 func foo(i int) (res int) {
-    // gobra[hyperproperty]: requires rel(i, 0) == rel(i, 1)
-    // gobra[hyperproperty]: ensures low(res)
+    // TODO gobra[hyperproperty]: requires rel(i, 0) == rel(i, 1)
+    // TODO gobra[hyperproperty]: ensures low(res)
 }
 
 func bar(i int) (res int) {
-    // gobra[hyperproperty]: requires rel(i, 0) < rel(i, 1)
-    // gobra[hyperproperty]: ensures rel(res, 0) < rel(res, 1)
+    // TODO gobra[hyperproperty]: requires rel(i, 0) < rel(i, 1)
+    // TODO gobra[hyperproperty]: ensures rel(res, 0) < rel(res, 1)
 }

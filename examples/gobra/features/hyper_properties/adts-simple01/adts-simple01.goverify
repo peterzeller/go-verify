@@ -2,7 +2,7 @@
 
 package adtsSimple01
 
-// gobra[algebraic data type]: MyAdt adt { wrapper{ value int } }
+// TODO gobra[algebraic data type]: MyAdt adt { wrapper{ value int } }
 // gobra-note[ghost function]: decreases requires low(i) ensures low(res) func test(i int) (res MyAdt) { res = wrapper{ i + 42 } return }
 
 

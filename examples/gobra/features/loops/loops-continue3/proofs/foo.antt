@@ -1,0 +1,85 @@
+from goverify.GV.Cmd use Calls
+from goverify.GV.Execute use test
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Solve use words
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, continues, finishes, loops
+from goverify.GV.World use Shares, Word, World, add, bits_ext, lit, to_int
+from goverify.GV.Wrap use equal_words, wrap
+use goverify.Generated.features_loops_loops_2dcontinue3_foo as G
+use native.Int as Z
+from std.Bool use false
+from std.Path use ap, refl, ◌≡◌
+
+-- After ten steps with one left out, j is nine.
+last : (i j : Word)
+    → Z.◌≤◌ (to_int i) (Z.of_nat 10)
+    → Z.ltb (to_int i) (Z.of_nat 10) ≡ false
+    → (Z.◌<◌ (Z.of_nat 5) (to_int i) → i ≡ add j (lit 1))
+    → j ≡ lit 9
+last i j high done after =
+    let ten : i ≡ add j (lit 1) = after (omega (words, high, done)) in
+    bits_ext (omega (wrap, high, done, ap (λ x. x.val) ten, j.fits))
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (deps : G.deps w args o) where
+  body : G.Loop1_body q w args o
+  body now u here test = record {
+    then = λ yes.
+        continues nothing (omega (words, here.invariant, test))
+          (omega (words, here.invariant, test)) (omega (words, here.invariant, test),
+            (omega (words, here.invariant, test),
+            (λ given4. absurd (grind only (wrap, here.invariant, test, yes, given4)),
+            (λ given5. absurd (grind only (wrap, here.invariant, test, yes, given5)),
+            λ given6. grind only (wrap, here.invariant, test, yes, given6)))));
+    otherwise = λ no.
+        continues nothing (omega (words, here.invariant, test))
+          (omega (words, here.invariant, test)) (omega (words, here.invariant, test),
+            (omega (words, here.invariant, test),
+            (λ given7. grind only (wrap, here.invariant, test, no, given7),
+            (λ given8. grind only (wrap, here.invariant, test, no, given8),
+            λ given9. grind only (wrap, here.invariant, test, no, given9)))));
+  }
+
+  exit : G.Loop1_exit q w args o
+  exit now u here test = record {
+    meets = deps;
+    lent = nothing_lent;
+    requires = λ lent can.
+        let (low, (high, (_, (_, after)))) = here.invariant in
+        equal_words (last u.i u.j high test after);
+    then = λ r later _ _ returned. record {
+      meets = deps;
+      lent = nothing_lent;
+      requires = λ lent can. grind only (words, here.invariant, test);
+      then = λ r2 later2 _ _ returned2. record {
+        meets = deps;
+        lent = nothing_lent;
+        requires = λ lent can. grind only (words, here.invariant, test);
+        then = λ r3 later3 _ _ returned3. record {
+          meets = deps;
+          lent = nothing_lent;
+          requires = λ lent can. grind only (wrap, here.invariant, test);
+          then = λ r4 later4 _ _ returned4. record {
+            meets = deps;
+            lent = nothing_lent;
+            requires = λ lent can. grind only (wrap, here.invariant, test);
+            then = λ r5 later5 _ _ returned5. record {
+              meets = deps;
+              lent = nothing_lent;
+              requires = λ lent can. grind only (wrap, here.invariant, test);
+              then = λ r6 later6 _ _ returned6. finishes nothing λ _ _. tt;
+            };
+          };
+        };
+      };
+    };
+  }
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      loops nothing (omega words) (omega words, (omega words, (λ given. refl,
+          (λ given2. absurd (omega (wrap, ap (λ x. x.val) given2)),
+          λ given3. absurd (omega (words, given3))))))
+        (body w q args o start deps) (exit w q args o start deps))

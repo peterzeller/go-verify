@@ -2,6 +2,6 @@
 
 package defs
 
-// gobra[algebraic data type]: Tree adt { Leaf{ Value int } Node{ Left, Right Tree } }
+// TODO gobra[algebraic data type]: Tree adt { Leaf{ Value int } Node{ Left, Right Tree } }
 
 

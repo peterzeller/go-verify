@@ -2,7 +2,7 @@
 
 package issue001158
 
-// gobra[ghost function]: ensures a == 0 && p == 1/2 decreases func returnIntAndPerm() (a int, p perm) { return 1/2, 1/2 }
+// TODO gobra[ghost function]: ensures a == 0 && p == 1/2 decreases func returnIntAndPerm() (a int, p perm) { return 1/2, 1/2 }
 
 func returnSameConstants() (a int, b uint8) {
     ensures a == 1

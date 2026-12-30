@@ -3,19 +3,19 @@
 package pkg
 
 func test1() {
-    // gobra[permission]: assert acc(&a[2])
+    // TODO gobra[permission]: assert acc(&a[2])
 }
 
 func test2(a [4]int) {
-    // gobra[permission]: assert acc(&a[1])
+    // TODO gobra[permission]: assert acc(&a[1])
 }
 
 func test3(a [4]int) {
-    // gobra[permission]: assert acc(&a[2])
+    // TODO gobra[permission]: assert acc(&a[2])
 }
 
 func test5() (a [4]int) {
-    // gobra[permission]: assert acc(&a[2])
+    // TODO gobra[permission]: assert acc(&a[2])
 }
 
 func test6() (a [4]int) {

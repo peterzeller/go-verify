@@ -2,9 +2,9 @@
 
 package byte
 
-// gobra[package invariant]: dup pkgInvariant acc(StaticInv(), _)
+// TODO gobra[package invariant]: dup pkgInvariant acc(StaticInv(), _)
 
-// gobra[signature: init function]: a contract cannot name this function or one of its types yet.
+// TODO gobra[signature: init function]: a contract cannot name this function or one of its types yet.
 // func init() {
 //     loop {
 //         invariant 0 <= i
@@ -15,8 +15,8 @@ package byte
 //     // gobra-note[quantifier]: invariant forall j int, k int :: 0 <= j && j < k && k < i ==> byteCache[j] != byteCache[k]
 //     // gobra-note[permission]: invariant forall j int :: 0 <= j && j < i ==> acc(byteCache[j])
 //     // gobra-note[quantifier]: invariant forall j int :: 0 <= j && j < i ==> byteCache[j].value == byte(j) - 128
-//     // gobra[quantifier]: assert forall j uint16, k uint16 :: 0 <= j && j < k && k < 256 ==> byteCache[j] != byteCache[k]
-//     // gobra[quantifier]: assert forall i uint16 :: 0 <= i && i < 256 ==> byteCache[i].value == (byte)(i - 128)
+//     // TODO gobra[quantifier]: assert forall j uint16, k uint16 :: 0 <= j && j < k && k < 256 ==> byteCache[j] != byteCache[k]
+//     // TODO gobra[quantifier]: assert forall i uint16 :: 0 <= i && i < 256 ==> byteCache[i].value == (byte)(i - 128)
 // }
 
 func alloc(val byte) (res *Byte) {
@@ -31,9 +31,10 @@ func (b *Byte) ByteValue() byte {
     ensures result == b.value
 }
 
+// TODO go-verify does not support this line yet: `res = byteCache[val+128]`.
 func ToVal(val byte) (res *Byte) {
     ensures res.value == val
-    // gobra[permission]: ensures acc(res, _)
-    // gobra[assume]: assume -128 <= val && val <= 127
-    // gobra[package invariant]: openDupPkgInv
+    // TODO gobra[permission]: ensures acc(res, _)
+    // TODO gobra[assume]: assume -128 <= val && val <= 127
+    // TODO gobra[package invariant]: openDupPkgInv
 }

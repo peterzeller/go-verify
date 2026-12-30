@@ -4,4 +4,5 @@ package test
 
 func f(a A) {}
 
+// TODO go-verify does not support this line yet: `greeting += s`.
 func g(s Name) Name {}

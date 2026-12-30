@@ -3,5 +3,5 @@
 package main
 
 func test() {
-    // gobra[closure contract]: requires acc(&x, _) for g
+    // TODO gobra[closure contract]: requires acc(&x, _) for g
 }

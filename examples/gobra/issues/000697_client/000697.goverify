@@ -4,7 +4,8 @@ package issue000697
 
 // gobra-note[predicate]: pred (impl Impl) inv() { acc(impl.x) }
 
+// TODO needs an `extern func` contract for issues/000697/pkg.Invoke.
 func main() {
     func cl() int { borrows write(&x) }
-    // gobra[closure contract]: proof cl implements pkg.ClosureSpec{Impl{&x}} { unfold Impl{&x}.inv() res = cl() as closureImpl fold Impl{&x}.inv() }
+    // TODO gobra[closure contract]: proof cl implements pkg.ClosureSpec{Impl{&x}} { unfold Impl{&x}.inv() res = cl() as closureImpl fold Impl{&x}.inv() }
 }

@@ -1,0 +1,18 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read, nothing, nothing_asked, reads_old, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.features_multisets_multiset_2dconvert_2dsimple1_example2 as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      (λ x x2. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start),
+        nothing_asked,
+        (λ x3 x4. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start),
+        nothing_asked,
+        (λ x5 x6. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start),
+        nothing_asked, finishes nothing λ _ _. tt))))

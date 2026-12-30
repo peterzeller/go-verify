@@ -1,0 +1,14 @@
+from goverify.GV.Proof use nothing, nothing_asked
+from goverify.GV.Solve use words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use eq_bits, lit
+use goverify.Generated.features_sequences_seq_2dmultiplicity_2dsimple1_example9 as G
+use goverify.Lemmas.Members as Members
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (λ x given. omega (words, Members.counted eq_bits (lit 0) args.x x given),
+      nothing_asked,
+      (λ x2 given2. Members.place_of_counted eq_bits (lit 0) args.x x2 (omega (words, given2)),
+      nothing_asked, finishes nothing λ _ _. tt)))

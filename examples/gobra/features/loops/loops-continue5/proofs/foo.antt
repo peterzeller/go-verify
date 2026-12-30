@@ -1,0 +1,47 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Proof use can_read, held_read, nothing, nothing_lent, reads_old, writes_old
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, continues, finishes, loops
+from goverify.GV.World use Shares, World
+from goverify.GV.Wrap use wrap
+use goverify.Generated.features_loops_loops_2dcontinue5_foo as G
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (deps : G.deps w args o) where
+  loop2_body : G.Loop2_body q w args o
+  loop2_body now2 u2 here2 test2 = continues nothing (omega (wrap, test2)) (omega (wrap, test2)) (
+      grind only (routine, start.writes, can_read start, start.reads, start.apart, reads_old start,
+        writes_old start, here2.invariant, here2.owned.full, held_read start here2.owned, test2))
+
+  loop2_exit : G.Loop2_exit q w args o
+  loop2_exit now2 u2 here2 test2 = record {
+    meets = deps;
+    lent = nothing_lent;
+    requires = λ lent can. grind only (routine, start.writes, can_read start, start.reads,
+        start.apart, reads_old start, writes_old start, here2.invariant, here2.owned.full,
+        held_read start here2.owned, test2, can);
+    then = λ r later _ _ returned. finishes nothing λ _ _. tt;
+  }
+
+  loop1_body : G.Loop1_body q w args o
+  loop1_body now u here test = continues nothing (omega (wrap, test)) (omega (wrap, test)) (
+      grind only (routine, start.writes, can_read start, start.reads, start.apart, reads_old start,
+        writes_old start, here.invariant, here.owned.full, held_read start here.owned, test))
+
+  loop1_exit : G.Loop1_exit q w args o
+  loop1_exit now u here test =
+      loops nothing
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start))
+        (grind routine) loop2_body loop2_exit
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      loops nothing
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start))
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start))
+        (loop1_body w q args o start deps) (loop1_exit w q args o start deps))

@@ -43,6 +43,45 @@ func TestProofSearch(t *testing.T) {
 	}
 }
 
+// The search finds these proofs of ported Gobra tests from scratch, one or two
+// for each kind of value and statement. Each took it less than 20 seconds when
+// this was written. TestGobraProofs checks the saved proofs, so it doesn't
+// notice when the search gets worse. This does.
+func TestProofSearchSmoke(t *testing.T) {
+	needsAntt(t)
+	for _, tc := range []struct{ pkg, name string }{
+		{"features/loops/loops-ghost-simple1", "foo"},
+		{"features/slices/slice-nil-simple1", "test4"},
+		{"features/arrays/array-index-simple4", "test4"},
+		{"features/maps/maps-simple1", "test16"},
+		{"features/closures/closures-calldesc3", "hof"},
+		{"features/interfaces/multipleInterfaces2", "counter.hasNext"},
+		{"features/interfaces/multipleInterfaces3", "counter.setValue"},
+		{"features/adts/simple-match1", "max"},
+		{"features/options/options-simple2", "test7"},
+		{"features/sequences/seq-slice-simple1", "example3"},
+		{"features/sets/set-convert-simple2", "example7"},
+		{"features/multisets/multiset-range-simple1", "example2"},
+		{"features/termination/termination-simple-01", "factorial"},
+		{"same_package/pkg_init/fib", "FibSpec"},
+	} {
+		t.Run(tc.pkg+"/"+tc.name, func(t *testing.T) {
+			const module = "examples/gobra"
+			root := t.TempDir()
+			write(filepath.Join(root, "go.mod"), contents(t, module+"/go.mod"))
+			files, err := filepath.Glob(filepath.Join(module, tc.pkg, "?*.go*"))
+			if err != nil || len(files) == 0 {
+				t.Fatalf("no files: %v", err)
+			}
+			dir := filepath.Join(root, tc.pkg)
+			for _, f := range files { // without the saved proofs
+				write(filepath.Join(dir, filepath.Base(f)), contents(t, f))
+			}
+			projectOutput(t, verified, "prove", "--search-time", "60s", "--func", tc.name, dir)
+		})
+	}
+}
+
 // The search leaves a hole for what it can't prove, and ends in time.
 // The search computes with collections that are written out, compares structs
 // and follows sums through calls. A slightly wrong claim stays open.

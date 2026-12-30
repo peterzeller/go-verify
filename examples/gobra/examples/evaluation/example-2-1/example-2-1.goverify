@@ -14,6 +14,7 @@ func incr(s []int, n int) {
     }
 }
 
+// TODO go-verify does not support this line yet: `assert(a == [4]int{1, 2, 6, 10})`.
 func client() {}
 
 func assert(ok bool) {

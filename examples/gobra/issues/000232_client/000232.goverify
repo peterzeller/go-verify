@@ -5,6 +5,7 @@ package main
 
 import "github.com/peterzeller/go-verify/examples/gobra/issues/000232/bug"
 
+// TODO calls an interface method that no contract describes yet.
 func bar(x bug.I) (y int) {
     requires x != nil
     ensures y >= 0

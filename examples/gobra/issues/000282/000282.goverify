@@ -2,6 +2,6 @@
 
 package issue282
 
-// gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
+// TODO gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
 // func variadic_function(params ...int) {
 // }

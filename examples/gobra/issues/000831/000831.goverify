@@ -2,15 +2,17 @@
 
 package issue000883
 
+// TODO go-verify does not support this line yet: `res = []byte("test")`.
 func test1() (res []byte) {
-    // gobra[permission]: ensures acc(res)
-    // gobra[hyperproperty]: ensures low(len(res))
-    // gobra[quantifier]: ensures forall i int :: 0 <= i && i < rel(len(res), 0) && low(i) ==> low(res[i])
+    // TODO gobra[permission]: ensures acc(res)
+    // TODO gobra[hyperproperty]: ensures low(len(res))
+    // TODO gobra[quantifier]: ensures forall i int :: 0 <= i && i < rel(len(res), 0) && low(i) ==> low(res[i])
 }
 
+// TODO go-verify does not support this line yet: `res = []byte(s)`.
 func test2(s string) (res []byte) {
-    // gobra[hyperproperty]: requires low(s)
-    // gobra[permission]: ensures acc(res)
-    // gobra[hyperproperty]: ensures low(len(res))
-    // gobra[quantifier]: ensures forall i int :: 0 <= i && i < rel(len(res), 0) && low(i) ==> low(res[i])
+    // TODO gobra[hyperproperty]: requires low(s)
+    // TODO gobra[permission]: ensures acc(res)
+    // TODO gobra[hyperproperty]: ensures low(len(res))
+    // TODO gobra[quantifier]: ensures forall i int :: 0 <= i && i < rel(len(res), 0) && low(i) ==> low(res[i])
 }

@@ -3,5 +3,5 @@
 package pkg
 
 func foo() {
-    // gobra[set]: xs set[Point]
+    // TODO gobra[set]: xs set[Point]
 }

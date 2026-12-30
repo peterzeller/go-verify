@@ -2,7 +2,8 @@
 
 package issue001053
 
+// TODO go-verify does not support the call `s.M()` yet.
 func use(s S) {
     requires s.MyItf != nil
-    // gobra[permission]: requires s.MyItf.Mem()
+    // TODO gobra[permission]: requires s.MyItf.Mem()
 }

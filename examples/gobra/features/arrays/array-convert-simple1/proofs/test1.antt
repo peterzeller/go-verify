@@ -1,0 +1,13 @@
+from goverify.GV.Auto use constants, routine
+from goverify.GV.Proof use can_read, nothing, nothing_asked, reads_old, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.features_arrays_array_2dconvert_2dsimple1_test1 as G
+from std.Path use refl
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      (grind only (routine, start.writes, can_read start, start.reads, start.apart, reads_old start,
+          writes_old start),
+        (unfold constants in refl, nothing_asked, finishes nothing λ _ _. tt)))

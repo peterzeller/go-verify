@@ -1,0 +1,48 @@
+from goverify.GV.Auto use arrays, machine, routine
+from goverify.GV.Parts use parts
+from goverify.GV.Proof use after_store, can_read, reads_old, unchanged, writes_old
+from goverify.GV.Solve use text_len_is, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use at_index, len, text_len, to_int
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_evaluation_parallel_5fsum_update as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires. record {
+      then = λ yes. (grind only (routine, reads_old start, writes_old start, requires),
+          (grind only (routine, start.writes, can_read start, requires),
+          record {
+            owned = grind only (routine, start.writes, can_read start, requires);
+            then = finishes (after_store (unchanged start)) λ back can.
+                (grind only (routine, requires, yes, can),
+                  (grind only (routine, start.writes, can_read start, requires),
+                  grind only routine));
+          }));
+      otherwise = λ no. (omega (words, text_len_is),
+          record {
+            meets = deps;
+            lent = record {
+              apart = grind only routine;
+              full = grind only (routine, start.writes, can_read start);
+              part = grind only routine;
+            };
+            requires = λ lent can. ((grind only (routine, requires, no), omega wrap),
+                (grind only routine, omega (words, text_len_is)));
+            then = λ r later _ _ returned.
+                finishes
+                  (record {
+                    apart = grind only routine;
+                    full =
+                        unfold machine len text_len to_int arrays in
+                        grind_qf only (start.writes, can_read start, reads_old start,
+                          writes_old start, returned.frame.own);
+                    part = grind only routine;
+                  })
+                  λ back can. (grind only (routine, requires, no, returned.apart, can),
+                    (grind only (routine, start.writes, can_read start, requires),
+                    unfold at_index in
+                      grind only (routine, parts, returned.ensures, returned.frame.heap)));
+          });
+    })

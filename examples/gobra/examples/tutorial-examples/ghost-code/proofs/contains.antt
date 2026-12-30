@@ -1,0 +1,64 @@
+from goverify.GV.Auto use keyed, routine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Proof use can_read, held_read, reads_old, unchanged, writes_old
+from goverify.GV.Solve use text_len_is, words
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, continues, finishes, loops
+from goverify.GV.World use Shares, World
+use goverify.Generated.examples_tutorial_2dexamples_ghost_2dcode_contains as G
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args) where
+  body : G.Loop1_body q w args o
+  body now u here test =
+      (grind only (routine, start.writes, can_read start, start.reads, start.apart, reads_old start,
+          writes_old start, here.invariant, here.owned.full, held_read start here.owned, test),
+        record {
+          then = λ yes. finishes here.owned λ back can.
+              (λ given. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, here.invariant, here.owned.full,
+                  held_read start here.owned, test, yes, can, given),
+                (λ given2. grind only (routine, start.writes, can_read start, start.reads,
+                  start.apart, reads_old start, writes_old start, here.invariant, here.owned.full,
+                  held_read start here.owned, test, yes, can, given2),
+                λ given3.
+                  (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                      reads_old start, writes_old start, here.invariant, here.owned.full,
+                      held_read start here.owned, test, yes, can, given3),
+                    grind only (keyed, start.writes, can_read start, start.reads, start.apart,
+                      reads_old start, writes_old start, here.invariant, here.owned.full,
+                      held_read start here.owned, test, yes, can, given3))));
+          otherwise = λ no.
+              continues here.owned
+                (omega (words, text_len_is, here.invariant, held_read start here.owned, test, no))
+                (omega (words, text_len_is, here.invariant, held_read start here.owned, test, no))
+                (omega (words, text_len_is, here.invariant, held_read start here.owned, test, no),
+                  omega (words, text_len_is, here.invariant, held_read start here.owned, test, no));
+        })
+
+  exit : G.Loop1_exit q w args o
+  exit now u here test = finishes here.owned λ back can.
+      (λ given4. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, here.invariant, here.owned.full,
+          held_read start here.owned, test, can, given4),
+        (λ given5. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, here.invariant, here.owned.full,
+          held_read start here.owned, test, can, given5),
+        λ given6.
+          (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, here.invariant, here.owned.full,
+              held_read start here.owned, test, can, given6),
+            grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, here.invariant, here.owned.full,
+              held_read start here.owned, test, can, given6))))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      loops (unchanged start)
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start))
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start),
+          grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start))
+        (body w q args o start) (exit w q args o start))

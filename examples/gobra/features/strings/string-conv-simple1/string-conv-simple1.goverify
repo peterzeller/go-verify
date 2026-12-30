@@ -3,11 +3,12 @@
 package strings
 
 func TestSliceToString() {
-    // gobra[permission]: assert forall i int :: 0 <= i && i < len(s) ==> acc(&s[i])
+    // TODO gobra[permission]: assert forall i int :: 0 <= i && i < len(s) ==> acc(&s[i])
 }
 
+// TODO go-verify does not support this line yet: `s := []byte(str)`.
 func TestStringToSlice() {
-    // gobra[permission]: assert forall i int :: 0 <= i && i < len(s) ==> acc(&s[i])
+    // TODO gobra[permission]: assert forall i int :: 0 <= i && i < len(s) ==> acc(&s[i])
 }
 
 func TestPureConversion(x uint8) (res uint16) {

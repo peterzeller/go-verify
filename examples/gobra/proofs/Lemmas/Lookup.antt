@@ -1,0 +1,82 @@
+-- Where the search for a value goes on in a search tree
+from goverify.GV.Collect use Within
+from goverify.GV.Expr use if_
+from goverify.GV.Facts use discr
+from goverify.GV.World use Bits, eq_bits, joined, lit
+use goverify.Lemmas.Members as M
+use goverify.Lemmas.Sorted as S
+use native.Int as Z
+from std.Bool use Bool, false, not, true
+from std.List use [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, subst, sym, ◌≡◌
+
+-- The values of a node, from left to right
+abbrev pub all : S.Ints → Bits 64 → S.Ints → S.Ints
+all A x B = joined (joined A [ x ]) B
+
+abbrev pub Has : Bits 64 → S.Ints → Type 0
+Has v xs = Within (lit 0) v xs
+
+pub to : (v : Bits 64) (xs : S.Ints) → Has v xs → S.In v xs
+to v xs = M.is_member eq_bits (lit 0) v xs
+
+pub from_ : (v : Bits 64) (xs : S.Ints) → S.In v xs → Has v xs
+from_ v xs = M.place_of eq_bits (lit 0) v xs
+
+pub here : (A : S.Ints) (x : Bits 64) (B : S.Ints) → Has x (all A x B)
+here A x B = from_ x _ (
+    S.in_joined x (joined A [ x ]) B
+      (inl (S.in_joined x A [ x ] (inr (to x [ x ] (0, omega, refl))))))
+
+pub on_left : (v : Bits 64) (A : S.Ints) (x : Bits 64) (B : S.Ints) → Has v A → Has v (all A x B)
+on_left v A x B h =
+    from_ v _ (S.in_joined v (joined A [ x ]) B (inl (S.in_joined v A [ x ] (inl (to v A h)))))
+
+pub on_right : (v : Bits 64) (A : S.Ints) (x : Bits 64) (B : S.Ints) → Has v B → Has v (all A x B)
+on_right v A x B h = from_ v _ (S.in_joined v (joined A [ x ]) B (inr (to v B h)))
+
+-- A value is on the left, here, or on the right.
+pub cases : (v : Bits 64) (A : S.Ints) (x : Bits 64) (B : S.Ints) (P : Type 0)
+    → (Has v A → P)
+    → (v ≡ x → P)
+    → (Has v B → P)
+    → Has v (all A x B)
+    → P
+cases v A x B P left same right h = outer (S.in_either v (joined A [ x ]) B (to v _ h))
+  where
+    inner : S.In v A ⊎ S.In v [ x ] → P
+    inner (inl k) = left (from_ v A k)
+    inner (inr k) = same (S.in_cases v x [] (λ y. y ≡ x) refl (λ m. absurd (S.in_nothing v m)) k)
+
+    outer : S.In v (joined A [ x ]) ⊎ S.In v B → P
+    outer (inl k) = inner (S.in_either v A [ x ] k)
+    outer (inr k) = right (from_ v B k)
+
+pub only_left : (v : Bits 64) (A : S.Ints) (x : Bits 64) (B : S.Ints)
+    → S.Around A x B
+    → S.Less v x
+    → Has v (all A x B)
+    → Has v A
+only_left v A x B a small =
+    cases v A x B (Has v A) (λ h. h)
+      (λ e. absurd (omega (Z.linear, subst (λ y. S.Less y x) e small)))
+      λ h. absurd (omega (Z.linear, small, a.above v (to v B h)))
+
+pub only_right : (v : Bits 64) (A : S.Ints) (x : Bits 64) (B : S.Ints)
+    → S.Around A x B
+    → S.Less x v
+    → Has v (all A x B)
+    → Has v B
+only_right v A x B a large =
+    cases v A x B (Has v B) (λ h. absurd (omega (Z.linear, large, a.below v (to v A h))))
+      (λ e. absurd (omega (Z.linear, subst (λ y. S.Less x y) e large))) λ h. h
+
+pub nothing_there : (v : Bits 64) → Has v [] → ⊥
+nothing_there v h = S.in_nothing v (to v [] h)
+
+-- The search stops where a subtree is missing.
+pub missing : (b none : Bool) → b ≡ true → if_ b (not none) false ≡ false → none ≡ true
+missing true true e h = refl
+missing true false e h = absurd (discr h)
+missing false none e h = absurd (discr (sym e))

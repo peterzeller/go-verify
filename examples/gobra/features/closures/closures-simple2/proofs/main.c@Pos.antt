@@ -1,0 +1,44 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Collect use collections
+from goverify.GV.Facts use dec_enc, eqb_nat
+from goverify.GV.Proof use after_store, can_read, reads_old, unchanged, writes_old
+from goverify.GV.Solve use text_len_is, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Wrap use wrap
+use goverify.Generated.features_closures_closures_2dsimple2_main_2ec_40Pos as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given.
+        ((grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, given),
+            tt),
+          λ given2. (tt,
+            λ given3.
+              (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, given, given2, given3),
+                tt)))),
+    λ requires.
+      (grind only (routine, start.writes, can_read start, start.reads, start.apart, reads_old start,
+          writes_old start, requires),
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, requires),
+        record {
+          owned = grind only (words, text_len_is, collections, start.writes, can_read start,
+              start.reads, start.apart, reads_old start, writes_old start, requires);
+          then =
+              (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, requires),
+                finishes (after_store (unchanged start)) λ back can.
+                  (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                      reads_old start, writes_old start, requires, can),
+                    ((grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                        reads_old start, writes_old start, requires, can),
+                      simp (eqb_nat, dec_enc)
+                        (omega (wrap, start.writes, can_read start, start.reads, start.apart,
+                          reads_old start, writes_old start, requires, can))),
+                    simp (eqb_nat, dec_enc)
+                      (omega (wrap, start.writes, can_read start, start.reads, start.apart,
+                        reads_old start, writes_old start, requires, can)))));
+        })))

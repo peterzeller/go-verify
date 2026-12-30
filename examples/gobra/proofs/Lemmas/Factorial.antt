@@ -1,0 +1,60 @@
+-- The factorials that the test asserts
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Auto use constants
+use goverify.GV.Recursion as R
+from goverify.GV.World use Bits, bits_ext, eqb, lit, mul, sub, to_int
+from goverify.GV.Wrap use wrap
+use goverify.Generated.features_closures_closures_2drecursion1_2dsimple_Definitions_closures_2drecursion1_2dsimple as D
+use native.Int as Z
+from native.Int use up
+from std.Bool use false
+from std.Path use refl, subst, sym, ◌≡◌
+
+-- The factorial of the number before gives the one of the number.
+pub next : (n r : Bits 64)
+    → Z.◌≤◌ (Z.of_nat 0) (to_int n)
+    → eqb n (lit 0) ≡ false
+    → R.Gives (D.def_factorial (sub n (lit 1))) r
+    → R.Gives (D.def_factorial n) (mul n r)
+next n r low more before =
+    rw (D.equation_factorial n)
+      (R.if_false more (R.first_then (R.smaller_gives fewer before) (R.gives (mul n r))))
+  where
+    fewer : up (to_int (sub n (lit 1))) < up (to_int n)
+    fewer = omega (wrap, low, more)
+
+pub at_0 : R.Gives (D.def_factorial (lit 0)) (lit 1)
+unfolding constants
+at_0 = rw (D.equation_factorial (lit 0)) (R.if_true refl (R.gives (lit 1)))
+
+step : (n r v m : Bits 64)
+    → Z.◌≤◌ (Z.of_nat 0) (to_int n)
+    → eqb n (lit 0) ≡ false
+    → sub n (lit 1) ≡ m
+    → mul n r ≡ v
+    → R.Gives (D.def_factorial m) r
+    → R.Gives (D.def_factorial n) v
+step n r v m low more is_m is_v before =
+    subst (R.Gives (D.def_factorial n)) is_v
+      (next n r low more (subst (λ k. R.Gives (D.def_factorial k) r) (sym is_m) before))
+
+pub at_1 : R.Gives (D.def_factorial (lit 1)) (lit 1)
+unfolding constants
+at_1 = step (lit 1) (lit 1) (lit 1) (lit 0) (omega wrap) refl (bits_ext refl) (bits_ext refl) at_0
+
+pub at_2 : R.Gives (D.def_factorial (lit 2)) (lit 2)
+unfolding constants
+at_2 = step (lit 2) (lit 1) (lit 2) (lit 1) (omega wrap) refl (bits_ext refl) (bits_ext refl) at_1
+
+pub at_3 : R.Gives (D.def_factorial (lit 3)) (lit 6)
+unfolding constants
+at_3 = step (lit 3) (lit 2) (lit 6) (lit 2) (omega wrap) refl (bits_ext refl) (bits_ext refl) at_2
+
+pub at_4 : R.Gives (D.def_factorial (lit 4)) (lit 24)
+unfolding constants
+at_4 = step (lit 4) (lit 6) (lit 24) (lit 3) (omega wrap) refl (bits_ext refl) (bits_ext refl) at_3
+
+pub at_5 : R.Gives (D.def_factorial (lit 5)) (lit 120)
+unfolding constants
+at_5 =
+    step (lit 5) (lit 24) (lit 120) (lit 4) (omega wrap) refl (bits_ext refl) (bits_ext refl) at_4

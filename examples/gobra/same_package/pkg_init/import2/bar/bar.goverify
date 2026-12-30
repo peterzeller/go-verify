@@ -2,6 +2,6 @@
 
 package bar
 
-// gobra[package invariant]: friendPkg "pkg" acc(&A) && acc(&B) && acc(&C)
+// TODO gobra[package invariant]: friendPkg "pkg" acc(&A) && acc(&B) && acc(&C)
 
 

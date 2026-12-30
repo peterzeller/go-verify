@@ -1,0 +1,91 @@
+from goverify.GV.Access use Apart, writing
+from goverify.GV.Auto use routine
+from goverify.GV.Facts use other_object, same_other, same_refl
+from goverify.GV.Proof use can_read, reads_old, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use Bits, Ref, World, at, enc, lit, mem_bits, mem_ref, ref_region, same
+from goverify.GV.Wrap use wrap
+use goverify.Generated.features_let_let_5fsimple_A_2eg as G
+from std.Bool use Bool, cond, false, true
+from std.Path use ◌≡◌
+
+abbrev target : World → Ref G.type_A → Ref (Bits 64)
+target w a = (mem_ref {A = Bits 64}).dec (w.heap (at a 0))
+
+-- The structure and the integer that its field points to are apart.
+differ : (w : World) (a : Ref G.type_A)
+    → a.nil ≡ false
+    → (target w a).nil ≡ false
+    → Apart (writing (ref_region a)) (writing (ref_region (target w a)))
+    → same (at a 0) (at (target w a) 0) ≡ false
+differ w a here there apart =
+    same_other (at a 0) (at (target w a) 0) (other_object a (target w a) here there apart)
+
+-- The integer that the call leaves there
+is_three : (w : World) (p : Ref (Bits 64)) (b : Bool)
+    → b ≡ true
+    → mem_bits.dec (cond b (enc mem_bits (lit 3)) (w.heap (at p 0))) ≡ lit 3
+is_three w p b e = rw e (mem_bits.dec-enc (lit 3))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given.
+        ((grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, given),
+            tt),
+          λ given2.
+            (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, given, given2),
+              tt))),
+    λ requires.
+      (grind only (routine, start.writes, can_read start, start.reads, start.apart, reads_old start,
+          writes_old start, requires),
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, requires),
+        record {
+          owned = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, requires);
+          then =
+              finishes
+                (record {
+                  apart = grind only (routine, start.writes, can_read start, start.reads,
+                      start.apart, reads_old start, writes_old start, requires);
+                  full =
+                      rw (differ w args.a requires.0 requires.1.0.1 start.apart.0.2)
+                        (grind only (routine, start.writes, requires));
+                  part = grind only (routine, start.writes, can_read start, start.reads,
+                      start.apart, reads_old start, writes_old start, requires);
+                })
+                λ back can.
+                  (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                      reads_old start, writes_old start, requires, can),
+                    ((grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                        reads_old start, writes_old start, requires, can),
+                      rw (differ w args.a requires.0 requires.1.0.1 start.apart.0.2)
+                        requires.1.0.1),
+                    ((grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                        reads_old start, writes_old start, requires, can),
+                      tt),
+                    ((grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                        reads_old start, writes_old start, requires, can),
+                      (rw (differ w args.a requires.0 requires.1.0.1 start.apart.0.2)
+                        (requires.1.0.1, grind only (routine, start.writes, requires, can)),
+                      rw (differ w args.a requires.0 requires.1.0.1 start.apart.0.2,
+                          is_three w (target w args.a) _ (same_refl (at (target w args.a) 0)))
+                        (omega wrap))),
+                    ((grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                        reads_old start, writes_old start, requires, can),
+                      (rw (differ w args.a requires.0 requires.1.0.1 start.apart.0.2)
+                        (requires.1.0.1, grind only (routine, start.writes, requires, can)),
+                      rw (differ w args.a requires.0 requires.1.0.1 start.apart.0.2,
+                          is_three w (target w args.a) _ (same_refl (at (target w args.a) 0)))
+                        (omega wrap))),
+                    (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                      reads_old start, writes_old start, requires, can),
+                    (rw (differ w args.a requires.0 requires.1.0.1 start.apart.0.2)
+                      (requires.1.0.1, grind only (routine, start.writes, requires, can)),
+                    rw (differ w args.a requires.0 requires.1.0.1 start.apart.0.2,
+                        is_three w (target w args.a) _ (same_refl (at (target w args.a) 0)))
+                      (omega wrap))))))));
+        })))

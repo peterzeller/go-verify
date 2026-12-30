@@ -25,5 +25,5 @@ func test4(p *[4]int) {
 
 func test5() {
     before return { assert seq(a) == seq[int]{1, 2, 4} }
-    // gobra[sequence]: assert seq(a) == seq(a[:])
+    // TODO gobra[sequence]: assert seq(a) == seq(a[:])
 }

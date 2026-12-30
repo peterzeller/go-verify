@@ -24,11 +24,13 @@ func bar() {}
 
 func bar2() {
     loop as done {
+        invariant 0 <= done && done <= len(x)
         invariant sum == done * (done - 1) / 2
     }
     // gobra-note[permission]: invariant acc(x)
 }
 
+// TODO go-verify does not support this form of range yet.
 func foo2() {
     loop 1 {
         invariant true

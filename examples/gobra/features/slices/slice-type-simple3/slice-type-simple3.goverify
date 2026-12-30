@@ -6,10 +6,12 @@ func foo(s []int, t []int) {
     requires s == t
 }
 
+// TODO go-verify compares interfaces only with nil.
 func bar1(c1 Comp, c2 Comp) bool {
     requires c1 == c2
 }
 
+// TODO go-verify compares interfaces only with nil.
 func bar2(c1 Comp, c2 Comp) bool {
     requires c1 != c2
 }

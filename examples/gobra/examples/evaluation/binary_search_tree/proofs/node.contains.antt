@@ -1,0 +1,223 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Auto use routine
+from goverify.GV.Expr use Says
+from goverify.GV.Facts use discr
+use goverify.GV.Owned as T
+from goverify.GV.Proof use can_read, reads_old, unchanged
+from goverify.GV.Solve use words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.GV.World as W
+from goverify.GV.World use Loc, eq_bits, hold
+use goverify.Generated.examples_evaluation_binary_5fsearch_5ftree_Definitions_binary_5fsearch_5ftree as D1
+use goverify.Generated.examples_evaluation_binary_5fsearch_5ftree_node_2econtains as G
+use goverify.Lemmas.Lookup as F
+use goverify.Lemmas.SearchTree as N
+use goverify.Lemmas.Sorted as S
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Bool use Bool, false, true
+from std.List use []
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- What the function returns with
+final : (w : W.World) (args : G.Args) (now : W.World) (back : W.Shares) (r : Bool)
+    → args.n.nil ≡ false
+    → (N.tree now.heap args.n).ok
+    → ((l : Loc) → (N.tree now.heap args.n).nodes l ≡ true → 𝟘 <ᵠ back l)
+    → S.Sorted (N.tree now.heap args.n).value
+    → (r ≡ true → F.Has args.value (N.tree now.heap args.n).value)
+    → (F.Has args.value (N.tree now.heap args.n).value → r ≡ true)
+    → Says (G.spec_post w args r (hold now back))
+final w args now back r here ok can order found within = (here,
+    (((ok, can),
+      λ i h j k. (omega (words, h, k), (omega (words, h, k), grind only (words, order i h j k)))),
+    (λ given. ((ok, can), found given), (((ok, can), tt), λ claim. within claim.1))))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ _. (tt,
+        λ _. ((grind only start.apart, grind only (routine, can_read start)),
+          λ i h j k. (omega (words, h, k), (omega (words, h, k), tt))))),
+    λ requires.
+      let self = args.n in
+      let positive = requires.0 in
+      let here : args.n.nil ≡ false = requires.1.0 in
+      let solid : (N.tree w.heap self).ok = grind only start.apart in
+      let old : (l : Loc) → (N.tree w.heap self).nodes l ≡ true → l.0 < w.next =
+        λ l e. reads_old start l (grind only e) in
+      let n = N.node w.heap self here solid in
+      let nodes = N.nodes_are w.heap self here solid in
+      let size = N.size_is w.heap self here solid in
+      let was = N.value_is w.heap self here solid in
+      let A = (N.tree w.heap (N.left w.heap self)).value in
+      let B = (N.tree w.heap (N.right w.heap self)).value in
+      let x = N.value w.heap self in
+      let order : S.Sorted (N.tree w.heap self).value =
+        λ i h j k. grind only (routine, words, requires.1.1.1 i h j k) in
+      let around : S.Around A x B = S.around A x B (subst S.Sorted was order) in
+      (grind only (routine, here, solid, nodes, n.on_left, n.on_right, can_read start),
+        record {
+          then = λ yes. finishes (unchanged start) λ back can.
+              final w args w back true here solid (grind only (routine, can)) order
+                (λ _.
+                  subst (F.Has args.value) (sym was)
+                    (subst (λ y. F.Has y (F.all A x B)) (eq_bits.sound _ _ yes) (F.here A x B)))
+                λ _. refl;
+          otherwise = λ no.
+              (grind only (routine, here, solid, nodes, n.on_left, n.on_right, can_read start),
+                (grind only (routine, here, solid, nodes, n.on_left, n.on_right, can_read start),
+                record {
+                  then = λ yes2.
+                      let small : S.Less args.value x = grind only (words, yes2) in
+                      (grind only (routine, here, solid, nodes, n.on_left, n.on_right, start.reads,
+                          start.part, start.apart, can_read start, no, yes2),
+                        record {
+                          meets = deps;
+                          lent = record {
+                            apart = grind only (routine, here, solid, nodes, n.on_left, n.on_right,
+                                start.reads, start.part, start.apart, can_read start, no, yes2);
+                            full = grind only (routine, here, solid, nodes, n.on_left, n.on_right,
+                                start.reads, start.part, start.apart, can_read start, no, yes2);
+                            part = grind only (routine, here, solid, nodes, n.on_left, n.on_right,
+                                start.reads, start.part, start.apart, can_read start, no, yes2);
+                          };
+                          requires = λ lent can. ((positive, (grind only (routine, no, yes2),
+                                ((grind only (routine, here, solid, nodes, n.on_left, can),
+                                  grind only (routine, here, solid, nodes, n.on_left, can)),
+                                λ i h j k. (omega (words, h, k), (omega (words, h, k),
+                                  grind only (words, S.sorted _ around.on_left i h j k)))))),
+                              ((grind only (routine, here, solid, nodes, n.on_left, can),
+                                grind only (routine, here, solid, nodes, n.on_left, can)),
+                              (omega (words, size), omega (words, size))));
+                          then = λ r later _ _ returned.
+                              let kept : T.Found (N.tree w.heap self) (N.tree later.heap self) =
+                                D1.keep_nodes w.heap later.heap self solid
+                                  (grind only (routine, returned.frame.heap, old)) in
+                              let kept_left : T.Found (N.tree w.heap (N.left w.heap self))
+                                  (N.tree later.heap (N.left w.heap self)) =
+                                D1.keep_nodes w.heap later.heap _ n.on_left
+                                  (grind only (routine, returned.frame.heap, old, nodes)) in
+                              finishes
+                                (record {
+                                  apart = grind only (routine, kept.ok, kept.same.nodes,
+                                      returned.frame.own, can_read start, old);
+                                  full = grind only (routine, here, solid, nodes, n.on_left,
+                                      n.on_right, start.reads, start.part, start.apart,
+                                      can_read start, no, yes2);
+                                  part = grind only (routine, kept.same.nodes, kept_left.same.nodes,
+                                      nodes, returned.frame.own, returned.gains.part, start.reads,
+                                      can_read start, old);
+                                })
+                                λ back can.
+                                  final w args later back r here kept.ok (grind only (routine, can))
+                                    (subst S.Sorted kept.same.value order)
+                                    (λ found. subst (F.Has args.value) (sym was ∙ kept.same.value) (
+                                      F.on_left args.value A x B (
+                                        subst (F.Has args.value) (sym kept_left.same.value)
+                                          (returned.ensures.1.1.0 found).1)))
+                                    λ within. returned.ensures.1.1.1.1 (returned.ensures.1.1.1.0.0,
+                                      subst (F.Has args.value) kept_left.same.value (
+                                        F.only_left args.value A x B around small (
+                                          subst (F.Has args.value) (sym kept.same.value ∙ was)
+                                            within)));
+                        });
+                  otherwise = λ no2.
+                      (grind only (routine, here, solid, nodes, n.on_left, n.on_right, start.reads,
+                          start.part, start.apart, can_read start, no, no2),
+                        (grind only (routine, here, solid, nodes, n.on_left, n.on_right,
+                          start.reads, start.part, start.apart, can_read start, no, no2),
+                        record {
+                          then = λ yes3.
+                              let large : S.Less x args.value = grind only (words, yes3) in
+                              (grind only (routine, here, solid, nodes, n.on_left, n.on_right,
+                                  start.reads, start.part, start.apart, can_read start, no, no2,
+                                  yes3),
+                                record {
+                                  meets = deps;
+                                  lent = record {
+                                    apart = grind only (routine, here, solid, nodes, n.on_left,
+                                        n.on_right, start.reads, start.part, start.apart,
+                                        can_read start, no, no2, yes3);
+                                    full = grind only (routine, here, solid, nodes, n.on_left,
+                                        n.on_right, start.reads, start.part, start.apart,
+                                        can_read start, no, no2, yes3);
+                                    part = grind only (routine, here, solid, nodes, n.on_left,
+                                        n.on_right, start.reads, start.part, start.apart,
+                                        can_read start, no, no2, yes3);
+                                  };
+                                  requires = λ lent can. ((positive,
+                                        (grind only (routine, no, no2, yes3),
+                                        ((grind only (routine, here, solid, nodes, n.on_right, can),
+                                          grind only
+                                            (routine, here, solid, nodes, n.on_right, can)),
+                                        λ i h j k. (omega (words, h, k), (omega (words, h, k),
+                                          grind only
+                                            (words, S.sorted _ around.on_right i h j k)))))),
+                                      ((grind only (routine, here, solid, nodes, n.on_right, can),
+                                        grind only (routine, here, solid, nodes, n.on_right, can)),
+                                      (omega (words, size), omega (words, size))));
+                                  then = λ r2 later2 _ _ returned2.
+                                      let kept : T.Found (N.tree w.heap self)
+                                          (N.tree later2.heap self) =
+                                        D1.keep_nodes w.heap later2.heap self solid
+                                          (grind only (routine, returned2.frame.heap, old)) in
+                                      let kept_right : T.Found (N.tree w.heap (N.right w.heap self))
+                                          (N.tree later2.heap (N.right w.heap self)) =
+                                        D1.keep_nodes w.heap later2.heap _ n.on_right (
+                                          grind only (routine, returned2.frame.heap, old, nodes)) in
+                                      finishes
+                                        (record {
+                                          apart = grind only (routine, kept.ok, kept.same.nodes,
+                                              returned2.frame.own, can_read start, old);
+                                          full = grind only (routine, here, solid, nodes, n.on_left,
+                                              n.on_right, start.reads, start.part, start.apart,
+                                              can_read start, no, no2, yes3);
+                                          part = grind only (routine, kept.same.nodes,
+                                              kept_right.same.nodes, nodes, returned2.frame.own,
+                                              returned2.gains.part, start.reads, can_read start,
+                                              old);
+                                        })
+                                        λ back can.
+                                          final w args later2 back r2 here kept.ok
+                                            (grind only (routine, can))
+                                            (subst S.Sorted kept.same.value order)
+                                            (λ found.
+                                              subst (F.Has args.value) (sym was ∙ kept.same.value) (
+                                                F.on_right args.value A x B (
+                                                  subst (F.Has args.value)
+                                                    (sym kept_right.same.value)
+                                                    (returned2.ensures.1.1.0 found).1)))
+                                            λ within.
+                                              returned2.ensures.1.1.1.1
+                                                (returned2.ensures.1.1.1.0.0,
+                                                  subst (F.Has args.value) kept_right.same.value (
+                                                    F.only_right args.value A x B around large (
+                                                      subst (F.Has args.value)
+                                                        (sym kept.same.value ∙ was) within)));
+                                });
+                          otherwise = λ no3.
+                              let left_empty : S.Less args.value x → A ≡ [] = λ h.
+                                (N.nothing w.heap (N.left w.heap self)
+                                  (F.missing _ _ (grind only (words, h)) no2)).1 in
+                              let right_empty : S.Less x args.value → B ≡ [] = λ h.
+                                (N.nothing w.heap (N.right w.heap self)
+                                  (F.missing _ _ (grind only (words, h)) no3)).1 in
+                              finishes (unchanged start) λ back can.
+                                final w args w back false here solid (grind only (routine, can))
+                                  order (λ e. absurd (discr (sym e)))
+                                  λ within.
+                                    F.cases args.value A x B (false ≡ true)
+                                      (λ h. absurd (
+                                        F.nothing_there args.value (
+                                          subst (F.Has args.value)
+                                            (left_empty (around.below _ (F.to args.value A h))) h)))
+                                      (λ e. absurd (grind only (eq_bits.refl args.value, no, e)))
+                                      (λ h. absurd (
+                                        F.nothing_there args.value (
+                                          subst (F.Has args.value)
+                                            (right_empty (around.above _ (F.to args.value B h)))
+                                            h)))
+                                      (subst (F.Has args.value) was within);
+                        }));
+                }));
+        }))

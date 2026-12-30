@@ -6,5 +6,5 @@ package pkg
 func foo(n int) bool {}
 
 func bar() {
-    // gobra[quantifier]: requires exists k int :: foo(k)
+    // TODO gobra[quantifier]: requires exists k int :: foo(k)
 }

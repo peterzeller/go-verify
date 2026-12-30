@@ -13,10 +13,10 @@ func makeFoo() (res shadowed.Foo) {
 
 // Assumed: the Gobra test gives this function no checked body.
 func usesImportedPred() {
-    // gobra[permission]: requires shadowed.Bar{1}()
+    // TODO gobra[permission]: requires shadowed.Bar{1}()
 }
 
 // Assumed: the Gobra test gives this function no checked body.
 func usesLocalPred() {
-    // gobra[permission]: requires Foo{1}()
+    // TODO gobra[permission]: requires Foo{1}()
 }

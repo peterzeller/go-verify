@@ -2,7 +2,7 @@
 
 package pkg
 
-// gobra[ghost function]: requires acc(s) ensures len(res) == len(s) decreases pure func toSeq(s []int) (res seq[int]) { return seq(s) }
+// TODO gobra[ghost function]: requires acc(s) ensures len(res) == len(s) decreases pure func toSeq(s []int) (res seq[int]) { return seq(s) }
 
 func test1(s []int) {
     borrows read(s)
@@ -58,8 +58,8 @@ func test8(s []int) {
     }
 }
 
-// gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
+// TODO gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
 // func test9(xs ...int) {
-//     // gobra[permission]: requires forall i int :: 0 <= i && i < len(xs) ==> acc(&xs[i])
-//     // gobra[sequence]: assert len(seq(xs)) == len(xs)
+//     // TODO gobra[permission]: requires forall i int :: 0 <= i && i < len(xs) ==> acc(&xs[i])
+//     // TODO gobra[sequence]: assert len(seq(xs)) == len(xs)
 // }

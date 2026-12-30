@@ -5,6 +5,7 @@ package pkg
 
 import b "github.com/peterzeller/go-verify/examples/gobra/features/errors/bar"
 
+// TODO calls an interface method that no contract describes yet.
 func foo(e b.Error) int {
     requires e != nil
 }

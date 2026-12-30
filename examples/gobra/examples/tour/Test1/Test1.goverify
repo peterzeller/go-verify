@@ -24,7 +24,7 @@ func client2() {}
 
 func type1(a uint) {}
 
-// gobra[signature: init function]: a contract cannot name this function or one of its types yet.
+// TODO gobra[signature: init function]: a contract cannot name this function or one of its types yet.
 // func init() {
 // }
 

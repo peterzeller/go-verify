@@ -1,0 +1,17 @@
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Wrap use wrap
+use goverify.Generated.issues__3000777_2d2_test as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes. finishes nothing λ _ _. tt;
+      otherwise = λ no. record {
+        meets = deps;
+        lent = nothing_lent;
+        requires = λ lent can. omega (wrap, requires);
+        then = λ r later _ _ returned. finishes nothing λ _ _. tt;
+      };
+    })

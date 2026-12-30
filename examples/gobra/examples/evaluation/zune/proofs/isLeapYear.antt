@@ -1,0 +1,21 @@
+from goverify.GV.Auto use keyed
+from goverify.GV.Proof use can_read, nothing, reads_old, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Wrap use equal_words, wrap
+use goverify.Generated.examples_evaluation_zune_isLeapYear as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (omega wrap, (omega wrap,
+      finishes nothing λ back can.
+        (λ given. ((omega wrap,
+              grind only (keyed, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, can, given)),
+            ((omega wrap, tt),
+            λ given2. (omega wrap,
+              grind only (keyed, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, can, given, given2)))),
+          (((omega wrap, tt), λ given3. ((omega wrap, tt), λ given4. (omega wrap, tt))),
+          λ given5. grind only (equal_words, wrap, start.writes, can_read start, start.reads,
+            start.apart, reads_old start, writes_old start, can, given5))))))

@@ -7,5 +7,5 @@ func test() (res int) {
 }
 
 func client() {
-    // gobra[quantifier]: ensures forall i int :: i == 3 ==> i == test()
+    // TODO gobra[quantifier]: ensures forall i int :: i == 3 ==> i == test()
 }

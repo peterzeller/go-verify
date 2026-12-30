@@ -5,7 +5,7 @@ package pkg
 func example1() {
     // gobra-note[ghost parameter]: xs seq[int]
     // gobra-note[ghost parameter]: ys seq[int]
-    // gobra[sequence]: requires xs == ys
+    // TODO gobra[sequence]: requires xs == ys
 }
 
 func example2() {
@@ -35,5 +35,5 @@ func example5() {
 
 func example6(x int, y int) {
     requires x <= y
-    // gobra[sequence]: assert len(seq[x..y + 1]) == y - x + 1
+    // TODO gobra[sequence]: assert len(seq[x..y + 1]) == y - x + 1
 }

@@ -1,0 +1,41 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Facts use discr
+from goverify.GV.Proof use can_read, nothing, nothing_lent, reads_old, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use Bits, bits_ext, lit, to_int
+from goverify.GV.Wrap use equal_words, wrap
+use goverify.Generated.examples_tour_Test2_shortStatement as G
+use native.Int as Z
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- The sum up to four
+is_ten : (r : Bits 64)
+    → Z.◌*◌ (Z.of_nat 2) (to_int r) ≡ Z.◌*◌ (Z.◌+◌ (to_int (lit 4)) (Z.of_nat 1)) (to_int (lit 4))
+    → r ≡ lit 10
+is_ten r h =
+    let four : to_int (lit 4) ≡ Z.of_nat 4 = omega wrap in
+    let twice = h ∙ ap (λ x. Z.◌*◌ (Z.◌+◌ x (Z.of_nat 1)) x) four in
+    bits_ext (omega (wrap, twice, r.fits))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps.0;
+      lent = nothing_lent;
+      requires = λ lent can.
+          (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, can),
+            grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, can));
+      then = λ r later _ _ returned. record {
+        then = λ yes. finishes nothing λ _ _. tt;
+        otherwise = λ no. record {
+          meets = deps.1;
+          lent = nothing_lent;
+          requires =
+              λ lent can. absurd (discr (sym (equal_words (is_ten r returned.ensures)) ∙ no));
+          then = λ r2 later2 _ _ returned2. finishes nothing λ _ _. tt;
+        };
+      };
+    })

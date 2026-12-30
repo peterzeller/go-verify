@@ -2,10 +2,11 @@
 
 package builtin
 
+// TODO go-verify does not support this line yet: `n1 := copy(s, a[0:])`.
 func test1() {
-    // gobra[permission amount]: p := perm(1/2)
-    // gobra[permission]: assert forall i int :: 0 <= i && i < len(s) ==> acc(&s[i])
-    // gobra[permission]: assert forall i int :: 0 <= i && i < len(a) ==> acc(&a[i])
+    // TODO gobra[permission amount]: p := perm(1/2)
+    // TODO gobra[permission]: assert forall i int :: 0 <= i && i < len(s) ==> acc(&s[i])
+    // TODO gobra[permission]: assert forall i int :: 0 <= i && i < len(a) ==> acc(&a[i])
 }
 
 func assert(ok bool) {

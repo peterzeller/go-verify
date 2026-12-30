@@ -1,0 +1,40 @@
+-- What a slice holds after two of its elements were swapped
+from Prim.Native.Nat use ℕ
+from goverify.GV.Facts use dec_nat
+from goverify.GV.Solve use at_other, at_same
+from goverify.GV.World use Mem, Slice, World, at_index, elem, write
+from std.Path use subst, sym, ◌∙◌, ◌≡◌
+
+-- `s[i], s[j] = s[j], s[i]`
+abbrev pub swap : {A : Type 0} → Mem A → World → Slice A → ℕ → ℕ → World
+swap m w s i j =
+    write (write w (elem s i) (m.enc (at_index m w s j))) (elem s j) (m.enc (at_index m w s i))
+
+-- To show something of the element at `k`, look at the element that was moved there.
+pub after_swap : {A : Type 0} (m : Mem A) (w : World) (s : Slice A) (i j k : ℕ) (P : A → Type 0)
+    → (k ≡ j → P (at_index m w s i))
+    → (k ≡ i → P (at_index m w s j))
+    → ((k ≡ i → ⊥) → (k ≡ j → ⊥) → P (at_index m w s k))
+    → P (at_index m (swap m w s i j) s k)
+after_swap m w s i j k P at_j at_i others = go (dec_nat k j) (dec_nat k i)
+  where
+    half : World
+    half = write w (elem s i) (m.enc (at_index m w s j))
+
+    go : Dec (k ≡ j) → Dec (k ≡ i) → P (at_index m (swap m w s i j) s k)
+    go (yes e) _ =
+        subst (λ n. P (at_index m (swap m w s i j) s n)) (sym e)
+          (subst P (sym (at_same m half s j (at_index m w s i))) (at_j e))
+    go (no a) (yes e) =
+        subst (λ n. P (at_index m (swap m w s i j) s n)) (sym e)
+          (subst P
+            (sym (
+              at_other m half s j i (m.enc (at_index m w s i)) (λ i≡j. a (e ∙ i≡j))
+              ∙ at_same m w s i (at_index m w s j)))
+            (at_i e))
+    go (no a) (no b) =
+        subst P
+          (sym (
+            at_other m half s j k (m.enc (at_index m w s i)) a
+            ∙ at_other m w s i k (m.enc (at_index m w s j)) b))
+          (others b a)

@@ -3,11 +3,11 @@
 package pkg
 
 func test1() {
-    // gobra[quantifier]: requires forall m int :: true
+    // TODO gobra[quantifier]: requires forall m int :: true
 }
 
 func test2() {
-    // gobra[quantifier]: requires forall x int, y int :: x < y
+    // TODO gobra[quantifier]: requires forall x int, y int :: x < y
 }
 
 func test3() {

@@ -1,0 +1,10 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read, nothing, reads_old, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.features_interfaces_proofGenForImportPkg_SomeImplementation_2eSomeProperty as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. finishes nothing λ back can. grind only (routine, start.writes, can_read start,
+      start.reads, start.apart, reads_old start, writes_old start, can))

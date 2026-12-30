@@ -6,40 +6,48 @@ contract Node for Node {
     def pos_() int
     func Pos() int { ensures result == self.pos_() }
 }
-// gobra[ghost function]: requires acc(m) decreases pure func lookup3(m map[Node]*Metadata, b *BlockStmt) bool { return b elem m }
-// gobra[ghost function]: requires b elem domain(m) decreases pure func mathLookup(m dict[Node]*Metadata, b *BlockStmt) *Metadata { return m[b] }
+// TODO gobra[ghost function]: requires acc(m) decreases pure func lookup3(m map[Node]*Metadata, b *BlockStmt) bool { return b elem m }
+// TODO gobra[ghost function]: requires b elem domain(m) decreases pure func mathLookup(m dict[Node]*Metadata, b *BlockStmt) *Metadata { return m[b] }
 // gobra-note[ghost function]: decreases func mathLookup2(m dict[Node]*Metadata, b *BlockStmt) { var n Node = b assert (b elem domain(m)) == (n elem domain(m)) if b elem domain(m) { assert m[b] == m[n] } }
 
 func (b *BlockStmt) Pos() int {
     ensures result == 0
 }
 
+// TODO go-verify does not support this type of map key yet: issues/001081.Node.
 func lookup1(m map[Node]*Metadata, b *BlockStmt) (md *Metadata, ok bool) {
     borrows write(m)
 }
 
+// TODO go-verify does not support this type of map key yet: issues/001081.Node.
 func lookup2(m map[Node]*Metadata, b *BlockStmt) *Metadata {
     borrows write(m)
 }
 
+// TODO go-verify does not support this type of map key yet: issues/001081.Node.
 func lookup4(m map[Node]*Metadata, b *BlockStmt) {
     borrows write(m)
 }
 
+// TODO go-verify does not support this type of map key yet: issues/001081.Node.
 func update1(m map[Node]*Metadata, b *BlockStmt, md *Metadata) {
     borrows write(m)
     ensures b in m
     ensures m[b] == md
 }
 
+// TODO go-verify does not support this type of map key yet: issues/001081.Node.
 func update2(m map[Node]*Metadata, b *BlockStmt, md *Metadata) {
     borrows write(m)
 }
 
+// TODO go-verify does not support this type of map key yet: issues/001081.Node.
 func lit1() {}
 
+// TODO go-verify does not support this type of map key yet: issues/001081.Node.
 func lit2() {}
 
+// TODO go-verify does not support this type of map key yet: issues/001081.Node.
 func assert1(b *BlockStmt, m map[Node]*Metadata, n Node) {
     borrows read(b)
     borrows read(m)
@@ -47,6 +55,7 @@ func assert1(b *BlockStmt, m map[Node]*Metadata, n Node) {
     requires (b in m) == (n in m)
 }
 
+// TODO go-verify does not support this type of map key yet: issues/001081.Node.
 func assert2(b *BlockStmt, m map[Node]*Metadata) {
     borrows read(b)
     borrows read(m)
@@ -54,6 +63,7 @@ func assert2(b *BlockStmt, m map[Node]*Metadata) {
     requires b in m
 }
 
+// TODO go-verify does not support this type of map key yet: issues/001081.Node.
 func assert3(b *BlockStmt, m map[Node]*Metadata) {
     borrows read(b)
     borrows read(m)

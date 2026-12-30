@@ -1,0 +1,14 @@
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.issues__3000124_2d1_main as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    (tt, λ requires.
+      record {
+        meets = deps;
+        lent = nothing_lent;
+        requires = λ _ _. tt;
+        then = λ r later _ _ returned. finishes nothing λ _ _. tt;
+      })

@@ -2,6 +2,6 @@
 
 package pkg2
 
-// gobra[predicate]: pred (t *T) mpred(x int)
+// TODO gobra[predicate]: pred (t *T) mpred(x int)
 
 

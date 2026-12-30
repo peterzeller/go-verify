@@ -1,0 +1,52 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Collect use collections
+from goverify.GV.Proof use can_read, exists, reads_old, unchanged, writes_old
+from goverify.GV.Solve use text_len_is, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Wrap use wrap
+use goverify.Generated.features_termination_termination_2dsimple_2d01_SumPure as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes. finishes (unchanged start) λ back can. omega wrap;
+      otherwise = λ no. (omega wrap,
+          record {
+            meets = deps;
+            lent = record {
+              apart = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, no);
+              full = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, no);
+              part = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, no);
+            };
+            requires = λ lent can. (tt,
+                (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, no, can),
+                grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, no, can)));
+            then = λ r later _ _ returned.
+                finishes
+                  (record {
+                    apart = grind only (routine, start.writes, can_read start, start.reads,
+                        start.apart, reads_old start, writes_old start, no, returned.ensures,
+                        returned.frame.heap, returned.frame.own, returned.frame.next,
+                        returned.gains.full, returned.gains.part, returned.gains.pos,
+                        returned.gains.source, returned.apart, exists returned.valid);
+                    full = grind only (routine, start.writes, can_read start, start.reads,
+                        start.apart, reads_old start, writes_old start, no, returned.ensures,
+                        returned.frame.heap, returned.frame.own, returned.frame.next,
+                        returned.gains.full, returned.gains.part, returned.gains.pos,
+                        returned.gains.source, returned.apart, exists returned.valid);
+                    part = grind only (words, text_len_is, collections, start.writes,
+                        can_read start, start.reads, start.apart, reads_old start, writes_old start,
+                        no, returned.ensures, returned.frame.heap, returned.frame.own,
+                        returned.frame.next, returned.gains.full, returned.gains.part,
+                        returned.gains.pos, returned.gains.source, returned.apart,
+                        exists returned.valid);
+                  })
+                  λ back can. omega (wrap, returned.frame.next);
+          });
+    })

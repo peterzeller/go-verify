@@ -1,0 +1,40 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use One, alloc, cells, enc, mem_ref, new, nil_ref
+use goverify.Generated.examples_evaluation_binary_5fsearch_5ftree_Definitions_binary_5fsearch_5ftree as D1
+use goverify.Generated.examples_evaluation_binary_5fsearch_5ftree_NewTree as G
+use goverify.Lemmas.RootedTree as R
+use goverify.Lemmas.SearchTree as N
+from std.List use [], ◌∷◌
+from std.Path use refl
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      finishes
+        (record {
+          apart = grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+              D1.open_nodes, D1.close_nodes);
+          full =
+              let fresh = alloc w (cells [ enc (mem_ref {A = One}) nil_ref ]) in
+              let empty =
+                N.nothing fresh.heap (R.root fresh.heap (new One w.next)) (grind only routine) in
+              let no_nodes =
+                N.no_nodes fresh.heap (R.root fresh.heap (new One w.next)) (grind only routine) in
+              let tree =
+                R.is fresh.heap (new One w.next)
+                  record { there = refl; ok = empty.0; apart = λ l _. no_nodes l } in
+              grind only (routine, tree.nodes, no_nodes);
+          part = grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+              D1.open_nodes, D1.close_nodes);
+        })
+        λ back can.
+          ((grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+                D1.open_nodes, D1.close_nodes, can),
+              grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+                D1.open_nodes, D1.close_nodes, can)),
+            (grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+              D1.open_nodes, D1.close_nodes, can),
+            grind only (routine, start.writes, start.apart, D1.open_tree, D1.close_tree,
+              D1.open_nodes, D1.close_nodes, can))))

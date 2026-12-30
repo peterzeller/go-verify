@@ -3,5 +3,5 @@
 package main
 
 func test() {
-    // gobra[old state]: assert myInt == old(myInt)
+    // TODO gobra[old state]: assert myInt == old(myInt)
 }

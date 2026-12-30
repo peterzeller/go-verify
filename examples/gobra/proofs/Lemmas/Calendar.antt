@@ -1,0 +1,52 @@
+-- The steps of the loop that turns days into years
+from Prim.Native.Nat use ℕ, ◌<◌
+from goverify.GV.Expr use if_
+from goverify.GV.Facts use discr
+from goverify.GV.World use Bits, add, lit, sub, to_int
+from goverify.GV.Wrap use wrap
+use native.Int as Z
+from native.Int use up, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from std.Bool use Bool, false, true
+from std.Path use sym, ◌≡◌
+
+-- What the contract calls `left`
+abbrev pub left : Bits 64 → ℕ
+left d = if_ (Z.ltb (to_int d) (Z.of_nat 0)) 0 (up (to_int d))
+
+-- A year takes 365 or 366 days, and that many are there.
+pub enough : (b : Bool) (days : Bits 64) (year : ℕ)
+    → if_ b (Z.ltb (Z.of_nat year) (to_int days)) false ≡ true
+    → Z.◌<◌ (Z.of_nat year) (to_int days)
+enough true days year h = (Z.ltb-eq-true_iff _ _).0 h
+enough false days year h = absurd (discr (sym h))
+
+pub less : (days : Bits 64) (year : ℕ)
+    → 0 < year
+    → year < 1000
+    → Z.◌<◌ (Z.of_nat year) (to_int days)
+    → Z.of_nat (left (sub days (lit year))) + Z.𝟙 ≤ Z.of_nat (left days)
+less days year pos small more =
+    let rest =
+      (Z.ltb-eq-false_iff (to_int (sub days (lit year))) (Z.of_nat 0)).1
+        (omega (wrap, pos, small, more, days.fits)) in
+    let all = (Z.ltb-eq-false_iff (to_int days) (Z.of_nat 0)).1 (omega (wrap, more)) in
+    rw (rest, all) (omega (wrap, pos, small, more, days.fits))
+
+pub fewer_days : (days : Bits 64) (year : ℕ)
+    → 0 < year
+    → year < 1000
+    → Z.◌<◌ (Z.of_nat year) (to_int days)
+    → Z.ltb (to_int (sub days (lit year))) (to_int days) ≡ true
+fewer_days days year pos small more =
+    (Z.ltb-eq-true_iff _ _).1 (omega (wrap, pos, small, more, days.fits))
+
+-- The bounds hold after another year.
+pub at_least : (days year total : Bits 64) (length : ℕ)
+    → 364 < length
+    → length < 367
+    → Z.◌<◌ (Z.of_nat length) (to_int days)
+    → to_int days + (to_int year - Z.of_nat 1980) * Z.of_nat 365 ≤ to_int total
+    → to_int (sub days (lit length)) + (to_int (add year (lit 1)) - Z.of_nat 1980) * Z.of_nat 365
+      ≤ to_int total
+at_least days year total length low high more bound =
+    omega (wrap, low, high, more, bound, days.fits, year.fits, total.fits)

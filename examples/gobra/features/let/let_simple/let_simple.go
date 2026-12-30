@@ -3,7 +3,7 @@
 package pkg
 
 func f(x int) int {
-	return (x + 1) + (x + 2)
+	return (x + 1 + x) + (x + 2)
 }
 
 func g(x int) (res int) {

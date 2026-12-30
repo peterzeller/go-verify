@@ -14,7 +14,7 @@ func test2() {
         requires m >= 0
         requires n >= 0
         ensures res >= 0
-        // gobra[closure contract]: decreases m, n
+        // TODO gobra[closure contract]: decreases m, n
     }
 }
 
@@ -24,9 +24,11 @@ func test3() {
     }
 }
 
+// TODO nobody knows whether this always ends; go-verify always proves termination.
 func test4() {
+    // TODO nobody knows whether this always ends; go-verify always proves termination.
     func c(n int) int {
         requires 1 <= n
-        // gobra[closure contract]: decreases _
+        // TODO gobra[closure contract]: decreases _
     }
 }

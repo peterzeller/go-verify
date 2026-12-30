@@ -5,23 +5,25 @@ package pkg
 
 // gobra-note[predicate]: pred payloadIsOne(m *msg) { acc(m) && m.payload == 1 }
 
+// TODO go-verify does not support channels yet.
 func structChannel() {
-    // gobra[permission]: assert c.IsChannel()
-    // gobra[permission]: assert c.BufferSize() == 1
-    // gobra[permission]: c.Init(payloadIsOne{_}, PredTrue{})
+    // TODO gobra[permission]: assert c.IsChannel()
+    // TODO gobra[permission]: assert c.BufferSize() == 1
+    // TODO gobra[permission]: c.Init(payloadIsOne{_}, PredTrue{})
 }
 
-// gobra[signature: channel]: a contract cannot name this function or one of its types yet.
+// TODO gobra[signature: channel]: a contract cannot name this function or one of its types yet.
 // func sendMsg(c chan *msg) {
-//     // gobra[permission]: requires acc(c.SendChannel(), 1 / 2)
-//     // gobra[predicate value]: requires c.SendGivenPerm() == payloadIsOne{_}
-//     // gobra[predicate value]: requires c.SendGotPerm() == PredTrue{}
+//     // TODO gobra[permission]: requires acc(c.SendChannel(), 1 / 2)
+//     // TODO gobra[predicate value]: requires c.SendGivenPerm() == payloadIsOne{_}
+//     // TODO gobra[predicate value]: requires c.SendGotPerm() == PredTrue{}
 // }
 
+// TODO needs an `extern func` contract for features/channels/foo.Send1.
 func intChannel() {
-    // gobra[permission]: assert c.IsChannel()
-    // gobra[permission]: assert c.BufferSize() == 0
-    // gobra[permission]: c.Init(f.vIsOne{_}, PredTrue{})
+    // TODO gobra[permission]: assert c.IsChannel()
+    // TODO gobra[permission]: assert c.BufferSize() == 0
+    // TODO gobra[permission]: c.Init(f.vIsOne{_}, PredTrue{})
 }
 
 func assert(ok bool) {

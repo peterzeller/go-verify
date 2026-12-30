@@ -1,0 +1,8 @@
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Wrap use wrap
+use goverify.Generated.features_closures_closures_2dcalldesc4_2dmap_test1_2ecl as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt, λ requires. finishes nothing λ back can. omega wrap)

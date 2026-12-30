@@ -2,9 +2,10 @@
 
 package onehop
 
+// TODO needs an `extern func` contract for features/globals/scion/path.RegisterPath.
 func RegisterPath() {
-    // gobra[permission]: requires path.PkgInv()
-    // gobra[pure function]: requires path.RegisteredTypes().DoesNotContain(uint16(PathType))
-    // gobra[permission]: ensures path.PkgInv()
-    // gobra[pure function]: ensures path.RegisteredTypes().Contains(uint16(PathType))
+    // TODO gobra[permission]: requires path.PkgInv()
+    // TODO gobra[pure function]: requires path.RegisteredTypes().DoesNotContain(uint16(PathType))
+    // TODO gobra[permission]: ensures path.PkgInv()
+    // TODO gobra[pure function]: ensures path.RegisteredTypes().Contains(uint16(PathType))
 }

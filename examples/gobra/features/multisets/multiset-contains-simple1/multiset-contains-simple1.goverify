@@ -4,14 +4,14 @@ package pkg
 
 func example1(x int) {
     // gobra-note[ghost parameter]: m mset[int]
-    // gobra[multiset]: b = x elem m
+    // TODO gobra[multiset]: b = x elem m
 }
 
 func example2(x int) {
     // gobra-note[ghost parameter]: m1 mset[int]
     // gobra-note[ghost parameter]: m2 mset[bool]
-    // gobra[multiset]: b = x elem m1 elem m2
-    // gobra[multiset]: assert x elem m1 elem m2 == (x elem m1) elem m2
+    // TODO gobra[multiset]: b = x elem m1 elem m2
+    // TODO gobra[multiset]: assert x elem m1 elem m2 == (x elem m1) elem m2
 }
 
 func example3() {
@@ -43,12 +43,12 @@ func example5(x int) {
 func example6(x int) {
     // gobra-note[ghost parameter]: m1 mset[int]
     // gobra-note[ghost parameter]: m2 mset[int]
-    // gobra[multiset]: ensures x elem m1 union m2 ==> x elem m1 || x elem m2
+    // TODO gobra[multiset]: ensures x elem m1 union m2 ==> x elem m1 || x elem m2
 }
 
 func example7(x int) {
     // gobra-note[ghost parameter]: m1 mset[int]
     // gobra-note[ghost parameter]: m2 mset[int]
-    // gobra[multiset]: requires m1 subset m2
-    // gobra[multiset]: assert x elem m1 ==> x elem m2
+    // TODO gobra[multiset]: requires m1 subset m2
+    // TODO gobra[multiset]: assert x elem m1 ==> x elem m2
 }

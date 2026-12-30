@@ -1,0 +1,20 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Parts use parts
+from goverify.GV.Proof use can_read, nothing_asked, reads_old, unchanged, writes_old
+from goverify.GV.Solve use nil_empty, sizes
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.features_slices_slice_2dto_2dseq_2dsimple2_test4 as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      ((grind only (routine, parts, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, requires, sizes args.s, nil_empty args.s),
+          (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, requires),
+          (grind only (routine, parts, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, requires, sizes args.s, nil_empty args.s),
+          grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, requires)))),
+        nothing_asked, finishes (unchanged start) λ _ _. tt))

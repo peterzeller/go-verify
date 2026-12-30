@@ -6,20 +6,20 @@ package wands
 // gobra-note[predicate]: pred Q(x *int) { acc(x) }
 
 func ret() (res *int) {
-    // gobra[magic wand]: ensures P(res) --* Q(res)
+    // TODO gobra[magic wand]: ensures P(res) --* Q(res)
     ensures write(res)
     ensures res != nil
     ensures *res > 0
-    // gobra[magic wand]: package P(&x) --* Q(&x) { unfold P(&x) fold Q(&x) }
+    // TODO gobra[magic wand]: package P(&x) --* Q(&x) { unfold P(&x) fold Q(&x) }
 }
 
 func app(x *int) {
     borrows write(x)
     requires x != nil
-    // gobra[magic wand]: requires P(x) --* Q(x)
+    // TODO gobra[magic wand]: requires P(x) --* Q(x)
     requires *x > 0
-    // gobra[magic wand]: apply P(x) --* Q(x)
-    // gobra[permission]: assert acc(x)
+    // TODO gobra[magic wand]: apply P(x) --* Q(x)
+    // TODO gobra[permission]: assert acc(x)
 }
 
 func assert(ok bool) {

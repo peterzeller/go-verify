@@ -4,7 +4,8 @@ package issue001053
 
 import interfaces "github.com/peterzeller/go-verify/examples/gobra/issues/001053"
 
+// TODO calls an interface method that no contract describes yet.
 func use(x interfaces.Derived) {
     requires x != nil
-    // gobra[permission]: requires x.Mem()
+    // TODO gobra[permission]: requires x.Mem()
 }
