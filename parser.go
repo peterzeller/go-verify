@@ -724,6 +724,15 @@ func (p *parser) clause(data []byte) (*expr, string) {
 	return clause, string(data[start:stop])
 }
 
+// qualifiedName reads F, T.M or a name of an imported package.
+func (p *parser) qualifiedName() lexeme {
+	a := p.name()
+	if p.eat(".") {
+		a.text += "." + p.name().text
+	}
+	return a
+}
+
 func (p *parser) contract(d *declaration, data []byte) {
 	assumptions := make(map[string]token.Position)
 	unreachable := make(map[string]token.Position)
@@ -768,10 +777,7 @@ func (p *parser) contract(d *declaration, data []byte) {
 		case "uses":
 			p.use(d)
 		case "assumes", "unreachable":
-			a := p.name()
-			if p.eat(".") {
-				a.text += "." + p.name().text
-			}
+			a := p.qualifiedName()
 			if t.text == "unreachable" {
 				if _, ok := unreachable[a.text]; ok {
 					fail(invalid, a.pos, "duplicate unreachable %s", a.text)

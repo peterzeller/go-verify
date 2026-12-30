@@ -1,0 +1,44 @@
+package readers
+
+import "io"
+
+contract Finite for io.Reader {
+    owns self
+    def rest() seq[byte]
+    def calls() integer
+    law forall r Self { r.calls() >= 0 }
+    assumes io.EOF
+
+    func Read(p []byte) (n int, err error) {
+        borrows write(self) && write(p)
+        ensures 0 <= n && n <= len(p)
+        ensures old(self.rest()) == seq(p[:n]) + self.rest()
+        ensures err == io.EOF implies len(self.rest()) == 0
+        ensures err == nil && len(p) > 0 implies self.calls() < old(self.calls())
+    }
+}
+
+memory (s *source) {
+    owns s
+    owns s.data
+}
+
+implement Finite for (s *source) {
+    requires 0 <= s.pos && s.pos <= len(s.data)
+    def rest() seq[byte] { return seq(s.data[s.pos:]) }
+    def calls() integer { return integer(len(s.data)) - integer(s.pos) }
+}
+
+func Count(r io.Reader, buf []byte) (n int, err error) {
+    assumes io.EOF
+    borrows write(r) && write(buf)
+    requires r is Finite && len(buf) > 0 && len(r.rest()) <= 1000000
+    ensures r is Finite && integer(n) + len(r.rest()) == len(old(r.rest()))
+    ensures err == nil implies len(r.rest()) == 0
+
+    loop {
+        invariant r is Finite
+        invariant integer(n) + len(r.rest()) == len(old(r.rest())) && n >= 0
+        decreases r.calls()
+    }
+}

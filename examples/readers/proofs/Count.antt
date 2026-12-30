@@ -1,0 +1,101 @@
+-- Reads any finite reader to its end and adds up what each call returned.
+from Prim.Native.Nat use min, ℕ, ◌+◌
+from goverify.GV.Auto use literals
+from goverify.GV.Cmd use Calls
+from goverify.GV.Collect use count_joined
+from goverify.GV.Expr use Says
+use goverify.GV.Interface as I
+use goverify.GV.Objects as J
+from goverify.GV.Objects use Two, both_shown, hold_both, lend_two, region, shown, two
+from goverify.GV.Owned use Owned
+from goverify.GV.Solve use count_tabulate
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, continues, finishes, loops
+from goverify.GV.World use Shares, World, add, cons, count, slice_region, to_int
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_readers_Interface_contracts as N
+use native.Int as Z
+from native.Int use up
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+use goverify.Generated.examples_readers_Count objects finite as G
+mod examples_readers_Count (objects : J.Objects) (finite : N.Finite objects) where
+
+-- The function holds the reader and the buffer all the time.
+abbrev reader : World → G.Args → Owned objects.State
+reader w args = objects.at w.heap args.r
+
+abbrev buffer : G.Args → Owned Unit
+buffer args = region (slice_region args.buf)
+
+abbrev Has : World → G.Args → Type 0
+Has w args = Two w (reader w args) (buffer args)
+
+-- The number of bytes that are left
+abbrev left : World → G.Args → ℕ
+left w args = count (finite.rest (objects.at w.heap args.r).value)
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (deps : G.deps w args o) (requires : Says (G.spec_pre w args)) where
+  before : Has w args
+  before = two (reader w args) (buffer args) start.apart start.writes
+
+  body : G.Loop1_body q w args o
+  body now u here test =
+      let has : Has now args =
+        two (reader now args) (buffer args) here.owned.apart here.owned.full in
+      record {
+        meets = deps;
+        lent = lend_two has;
+        requires = λ lent can. ((has.first.ok, λ l m. can l (rw m refl)), here.invariant.0.1);
+        then = λ r later _ _ returned.
+            let has2 : Has later args =
+              two (reader later args) (buffer args) returned.apart returned.gains.full in
+            let counted : left now args
+                ≡ min (up (to_int r.0)) args.buf.capacity + left later args =
+              ap (λ xs. count xs) returned.ensures.1.1.1.0.1.1.1.1
+              ∙ simp (count_joined, count_tabulate) refl in
+            let read : Z.of_nat (left now args) ≡ Z.◌+◌ (to_int r.0) (Z.of_nat (left later args)) =
+              grind only (Z.linear, wrap, counted, returned.ensures.1.0, returned.ensures.1.1.0,
+                args.buf.fits) in
+            let is2 : finite.is (objects.at later.heap args.r).value = returned.ensures.0.1 in
+            let added : to_int (add u.n r.0) ≡ Z.◌+◌ (to_int u.n) (to_int r.0) =
+              grind only
+                (Z.linear, wrap, read, here.invariant.1, requires.1.1, returned.ensures.1.0) in
+            let total : Z.◌+◌ (to_int (add u.n r.0)) (Z.of_nat (left later args))
+                ≡ Z.of_nat (left w args) =
+              grind only (Z.linear, added, read, here.invariant.1) in
+            record {
+              then = λ yes. finishes (hold_both has2.first has2.second has2.apart) λ back can.
+                  let see = (both_shown (reader later args) (buffer args) has2.first.ok tt can).0 in
+                  ((see, is2), ((see, (shown before.first, total)),
+                    λ _. (see, (returned.ensures.1.1.1.1.0 (I.eq_error.sound _ _ yes)).1)));
+              otherwise = λ no. record {
+                then = λ yes. finishes (hold_both has2.first has2.second has2.apart) λ back can.
+                    let see =
+                      (both_shown (reader later args) (buffer args) has2.first.ok tt can).0 in
+                    ((see, is2), ((see, (shown before.first, total)),
+                      λ ok. absurd (grind only (yes, ok))));
+                otherwise = λ no2.
+                    continues (hold_both has2.first has2.second has2.apart)
+                      (shown has2.first, finite.law-1 _ is2)
+                      (grind only
+                        (Z.linear, (returned.ensures.1.1.1.1.1 (grind only no2, requires.1.0)).1.1))
+                      ((shown has2.first, is2), ((shown has2.first, (shown before.first, total)),
+                        grind only (Z.linear, added, here.invariant.1, returned.ensures.1.0)));
+              };
+            };
+      }
+
+  exit : G.Loop1_exit q w args o
+  exit now u here test = absurd cc
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    let has = two (reader w args) (buffer args) start.apart start.writes in
+    (((shown has.first, tt), λ given. (tt, λ given2. (shown has.first, tt))),
+      λ requires.
+        loops (hold_both has.first has.second has.apart)
+          (shown has.first, finite.law-1 _ requires.0.1) ((shown has.first, requires.0.1),
+            ((shown has.first, (shown has.first, unfold literals in grind only Z.linear)),
+            unfold literals in omega))
+          (body w q args o start deps requires) (exit w q args o start deps requires))

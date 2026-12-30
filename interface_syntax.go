@@ -2,6 +2,7 @@ package main
 
 import (
 	"go/token"
+	"slices"
 
 	"github.com/peterzeller/go-verify/internal/ir"
 )
@@ -32,6 +33,7 @@ type contractDecl struct {
 	defs    []*declaration // without a body
 	laws    []lawDecl
 	methods []*declaration
+	assumes map[string]token.Position // error sentinels that the contract names
 }
 
 type lawDecl struct {
@@ -45,6 +47,7 @@ type implementDecl struct {
 	self     param
 	requires clauseList
 	defs     []*declaration
+	methods  []*declaration // what the proofs of the bodies need, such as loops
 }
 
 type memoryDecl struct {
@@ -63,7 +66,7 @@ func (p *parser) receiver() param {
 }
 
 func (p *parser) contractDecl(data []byte) *contractDecl {
-	c := &contractDecl{name: p.name()}
+	c := &contractDecl{name: p.name(), assumes: map[string]token.Position{}}
 	p.want("for")
 	c.typ = p.typeRef()
 	p.want("{")
@@ -98,9 +101,16 @@ func (p *parser) contractDecl(data []byte) *contractDecl {
 			if d.spec != "" || len(d.uses)+len(d.assumes)+len(d.unreachable)+len(d.annotations)+len(d.literals) != 0 {
 				fail(invalid, d.name.pos, "the contract of an interface method allows only requires, ensures, borrows and decreases")
 			}
+			d.assumes = c.assumes
 			c.methods = append(c.methods, d)
+		case "assumes":
+			a := p.qualifiedName()
+			if _, ok := c.assumes[a.text]; ok {
+				fail(invalid, a.pos, "duplicate assumption")
+			}
+			c.assumes[a.text] = a.pos
 		default:
-			fail(invalid, t.pos, "expected extends, owns, def, law or func in a contract, got %q", t.text)
+			fail(invalid, t.pos, "expected extends, owns, def, law, assumes or func in a contract, got %q", t.text)
 		}
 	}
 	return c
@@ -143,8 +153,16 @@ func (p *parser) implementDecl(data []byte) *implementDecl {
 			d.body = p.definitionBody()
 			p.want("}")
 			b.defs = append(b.defs, d)
+		case "func":
+			d := &declaration{name: p.name()}
+			d.params = p.params(nil)
+			p.contract(d, data)
+			if d.spec != "" || slices.ContainsFunc(d.clauses(), func(c clauseList) bool { return len(c.exprs) > 0 }) {
+				fail(invalid, d.name.pos, "the contract of %s is in contract %s. A method in an implement block allows only loops, asserts, uses, assumes and unreachable", d.name.text, b.contract.text)
+			}
+			b.methods = append(b.methods, d)
 		default:
-			fail(invalid, t.pos, "expected requires or def in an implement block, got %q", t.text)
+			fail(invalid, t.pos, "expected requires, def or func in an implement block, got %q", t.text)
 		}
 	}
 	return b

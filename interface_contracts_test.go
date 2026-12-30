@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/peterzeller/go-verify/internal/ir"
 )
 
 const joiner = `type J interface{ Join(J) J; Size() int }
@@ -66,6 +68,84 @@ func TestInterfaceContractErrors(t *testing.T) {
 				}
 				src.translate(name)
 			})
+		})
+	}
+}
+
+const cursor = `type S interface{ Next() int }
+type C struct{ at int; data []int }
+func (c *C) Next() int { c.at++; return c.at }
+type W struct{ s S }
+func (w *W) Next() int { return w.s.Next() }
+`
+
+const counting = `contract N for S {
+    owns self
+    def at() int
+    func Next() int { borrows write(self) ensures self.at() == result }
+}
+`
+
+const counter = "implement N for (c *C) { def at() int { return c.at } }\n"
+
+const nested = `contract N for S {
+    owns self
+    def depth() integer
+    law forall s Self { s.depth() >= 0 }
+    func Next() int { borrows write(self) decreases self.depth() }
+}
+`
+
+// A block has to show that it reads nothing but the memory of its value, even
+// if the contract has no laws. Otherwise a caller could change what a function
+// returns with a write to other memory.
+func TestBlockReadsItsOwnMemory(t *testing.T) {
+	src := load(pointerFixture(t, cursor, counting+"implement N for (c *C) { requires len(c.data) > 0 def at() int { return c.data[0] } }"), "")
+	src.validateSpecs()
+	b := src.lawBlock("C@N")
+	if b == nil || !slices.ContainsFunc(b.targets(src), func(x target) bool { return x.name == "C@N" }) {
+		t.Fatal("nobody checks what the function at reads")
+	}
+	_, p := src.lawTarget(b)
+	if v, ok := p.Post.Node.(ir.Const); ok {
+		t.Fatalf("the obligation says nothing: %v", v)
+	}
+}
+
+func TestInterfaceMemoryErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, spec string
+		status           int
+		issue            string
+	}{
+		{"memory twice", cursor, "memory (c *C) { owns c }\nmemory (c *C) { owns c }\n" + counting + counter, invalid, "duplicate memory"},
+		{"Self as a result", cursor, "contract N for S { owns self def next() Self func Next() int {} }", unsupported, "can't return Self"},
+		{"a second Self", cursor, "contract N for S { owns self def same(x Self) bool func Next() int {} }", unsupported, "can't take a second value of type Self"},
+		{"a law about nothing", cursor, "contract N for S { owns other func Next() int {} }", invalid, "a contract can only say owns self"},
+		{"no measure", cursor, counting + "memory (w *W) { owns w; owns w.s }\nimplement N for (w *W) { requires w.s is N def at() int { return w.s.at() } }", unsupported, ""},
+		{"helper without a measure", cursor + "func F(s S) int { return G(s) }\nfunc G(s S) int { return s.Next() }", nested + "func F(s S) int { borrows write(s) requires s is N }\nfunc G(s S) int { borrows write(s) requires s is N }", verified, ""},
+		{"loop in a block", cursor, counting + "implement N for (c *C) { def at() int { return c.at } func Next() int { requires c.at > 0 } }", invalid, "A method in an implement block allows only loops"},
+		{"unknown method in a block", cursor, counting + "implement N for (c *C) { def at() int { return c.at } func Last() int {} }", invalid, "contract N has no method Last"},
+		{"method twice in a block", cursor, counting + "implement N for (c *C) { def at() int { return c.at } func Next() int {} func Next() int {} }", invalid, "duplicate method Next"},
+		{"own contract and block", cursor, counting + "implement N for (c *C) { def at() int { return c.at } func Next() int {} }\nfunc (c *C) Next() int {}", invalid, "has a contract of its own"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			try := func() {
+				src := load(pointerFixture(t, tc.body, tc.spec), "")
+				src.validateSpecs()
+				for _, name := range []string{"F", "W.Next@N"} {
+					if _, ok := src.functions[functionName(name)]; ok && (name != "F" || src.functions["F"] != nil) {
+						if src.specFor(src.goFile(src.functions[functionName(name)])).decls[name] != nil {
+							src.translate(name)
+						}
+					}
+				}
+			}
+			if tc.status == verified {
+				try()
+				return
+			}
+			expect(t, tc.status, tc.issue, try)
 		})
 	}
 }

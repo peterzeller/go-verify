@@ -48,7 +48,7 @@ func TestAnttProofs(t *testing.T) {
 			}
 		}
 	}
-	if len(files) < 179 {
+	if len(files) < 227 {
 		t.Fatalf("lost antt proofs: %v", files)
 	}
 	for _, file := range files {
@@ -318,6 +318,19 @@ func TestAnttRejects(t *testing.T) {
 		{"interfaces", "percent.Less@StrictOrder", "ordered.goverify", "    requires 0 <= p && p <= 100\n", ""},
 		{"interfaces", "percent@StrictOrder", "ordered.goverify", "return p < other", "return p <= other"},
 		{"interfaces", "Largest", "ordered.go", "best = i\n", "best = 0\n"},
+		{"interfaces", "counter@Stream", "stream.goverify", "requires 0 <= c.f && c.f <= c.max", "requires 0 <= c.f"},
+		{"interfaces", "counter.hasNext@Stream", "stream.go", "return c.f < c.max", "return c.f <= c.max"},
+		{"interfaces", "counter.next@Stream", "stream.go", "c.f++", "c.f += 2"},
+		{"interfaces", "limited@Stream", "stream.goverify", "    owns l\n    owns l.src\n", "    owns l\n"},
+		{"interfaces", "limited.hasNext@Stream", "stream.go", "l.n > 0 && l.src.hasNext()", "l.n > 0 || l.src.hasNext()"},
+		{"interfaces", "limited.next@Stream", "stream.goverify", "return l.src.depth() + 1", "return l.src.depth()"},
+		{"interfaces", "Skip", "stream.goverify", "borrows write(s) && write(t)", "borrows write(s) && read(t)"},
+		{"interfaces", "Two", "stream.go", "return c.max - c.f", "return c.f - c.max"},
+		{"interfaces", "Drain", "stream.go", "s.next()\n\t\tn++", "n++"},
+		{"interfaces", "FirstTwo", "stream.go", "&limited{c, 2}", "&limited{c, 3}"},
+		{"readers", "source@Finite", "readers.goverify", " && s.pos <= len(s.data)", ""},
+		{"readers", "source.Read@Finite", "readers.go", "s.pos++", "s.pos += 2"},
+		{"readers", "Count", "readers.go", "n += k", "n -= k"},
 		{"external", "FirstPart", "prefix.go", "parts[0]", "parts[1]"},
 		{"external", "PrefixLength", "prefix.go", "return len(prefix)", "return len(text)"},
 		{"flow", "Swap", "flow.go", "= p.Y, p.X", "= p.X, p.Y"},

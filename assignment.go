@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"go/ast"
 	"go/token"
 	"go/types"
@@ -434,6 +435,27 @@ func (v *valueBuilder) assignResults(x *ast.ReturnStmt, values []ir.Value, seq *
 	return stores
 }
 
+// importedSentinel is an error variable of another package, such as io.EOF.
+// It returns nil for any other selector.
+func (v *valueBuilder) importedSentinel(sel *ast.SelectorExpr) *ir.ErrorValue {
+	obj, ok := v.info.Uses[sel.Sel].(*types.Var)
+	if !ok || obj.IsField() || obj.Pkg() == v.pkg || !ir.IsError(obj.Type()) {
+		return nil
+	}
+	pkg := guard.Ptr(obj.Pkg())
+	name := pkg.Name() + "." + obj.Name()
+	for alias, imported := range v.spec.imports.packages {
+		if guard.Ptr(imported).Path() == pkg.Path() {
+			name = alias + "." + obj.Name()
+		}
+	}
+	if _, assumed := v.d.assumes[name]; !assumed {
+		v.reject(sel, fmt.Sprintf("package error sentinel requires import %q and assumes %s in the contract file", pkg.Path(), name))
+	}
+	v.program.AddSentinel(name)
+	return &ir.ErrorValue{Package: pkg.Path(), Name: obj.Name()}
+}
+
 // errorResult evaluates an operand of type error. No method is called when Go
 // boxes a named integer. Never treat a mutable global as a constant.
 func (v *valueBuilder) errorResult(e ast.Expr, seq *steps) ir.Value {
@@ -448,10 +470,13 @@ func (v *valueBuilder) errorResult(e ast.Expr, seq *steps) ir.Value {
 			if _, assumed := v.d.assumes[obj.Name()]; !assumed {
 				v.reject(id, "package error sentinel requires assumes "+obj.Name())
 			}
-			if !slices.Contains(v.program.Sentinels, obj.Name()) {
-				v.program.Sentinels = append(v.program.Sentinels, obj.Name())
-			}
+			v.program.AddSentinel(obj.Name())
 			return ir.Value{Type: typ, Node: v.errorTag(obj.Name(), nil)}
+		}
+	}
+	if sel, ok := e.(*ast.SelectorExpr); ok {
+		if tag := v.importedSentinel(sel); tag != nil {
+			return ir.Value{Type: typ, Node: *tag}
 		}
 	}
 	x := v.expression(e, seq)

@@ -1,6 +1,8 @@
+from Prim.Native.Nat use suc
 from goverify.GV.Auto use routine
 from goverify.GV.Facts use dec_enc, eqb_nat, to_int_inj
 use goverify.GV.Interface as I
+use goverify.GV.Objects as J
 from goverify.GV.Objects use Mine, in_parts, lend, shown, to_write
 from goverify.GV.Owned use view
 from goverify.GV.Proof use nothing
@@ -8,24 +10,18 @@ from goverify.GV.Solve use to_int_lit, words
 from goverify.GV.Sound use Conditions
 from goverify.GV.Steps use finishes
 use goverify.GV.World as W
-use native.Int as Z
-from Prim.Native.Nat use suc
+use goverify.Generated.examples_interfaces_Interface_contracts as N
 from native.Bool use eqb
+use native.Int as Z
 from std.Bool use false, true
 from std.List use [], ◌∷◌
-from std.Path use refl, sym, ◌≡◌, ◌∙◌
-use goverify.Generated.examples_interfaces_Interface_contracts as N
-use goverify.GV.Objects as J
-use goverify.Generated.examples_interfaces_FirstTwo objects stream counter_memory limited_memory counter_Stream limited_Stream as G
-
-mod examples_interfaces_FirstTwo
-    (objects : J.Objects)
-    (stream : N.Stream objects)
-    (counter_memory : N.counter_memory objects)
-    (limited_memory : N.limited_memory objects)
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+use goverify.Generated.examples_interfaces_FirstTwo objects stream counter_memory limited_memory
+    counter_Stream limited_Stream as G
+mod examples_interfaces_FirstTwo (objects : J.Objects) (stream : N.Stream objects)
+    (counter_memory : N.counter_memory objects) (limited_memory : N.limited_memory objects)
     (counter_Stream : N.counter_Stream objects stream)
-    (limited_Stream : N.limited_Stream objects stream)
-    where
+    (limited_Stream : N.limited_Stream objects stream) where
 
 pub conditions : Conditions G.program
 conditions w q args o start deps =
@@ -34,44 +30,52 @@ conditions w q args o start deps =
     let l = W.new N.type_limited (suc w.next) in
     let l' = I.of W.mem_ref N.tag__github_com_peterzeller_go_verify_examples_interfaces_limited l in
     let now =
-      W.alloc (W.alloc w (W.cells (W.enc W.mem_bits (W.lit 0) ∷ W.enc W.mem_bits (W.lit 10) ∷ [])))
-        (W.cells (W.enc I.mem_iface c' ∷ W.enc W.mem_bits (W.lit 2) ∷ [])) in
-    let older : eqb w.next (suc w.next) ≡ false = grind only (routine) in
-    let f_is : W.mem_bits.dec (now.heap (W.at c 0)) ≡ W.lit 0 = simp (eqb_nat, dec_enc, older) refl in
-    let max_is : W.mem_bits.dec (now.heap (W.at c 1)) ≡ W.lit 10 = simp (eqb_nat, dec_enc, older) refl in
+      W.alloc (W.alloc w (W.cells [ W.enc W.mem_bits (W.lit 0), W.enc W.mem_bits (W.lit 10) ]))
+        (W.cells [ W.enc I.mem_iface c', W.enc W.mem_bits (W.lit 2) ]) in
+    let older : eqb w.next (suc w.next) ≡ false = grind only routine in
+    let f_is : W.mem_bits.dec (now.heap (W.at c 0)) ≡ W.lit 0 =
+      simp (eqb_nat, dec_enc, older) refl in
+    let max_is : W.mem_bits.dec (now.heap (W.at c 1)) ≡ W.lit 10 =
+      simp (eqb_nat, dec_enc, older) refl in
     let n_is : W.mem_bits.dec (now.heap (W.at l 1)) ≡ W.lit 2 = simp (eqb_nat, dec_enc) refl in
     let shape_c = counter_memory.whole now.heap c (λ l e. absurd cc, tt) in
     let mine_c : Mine now (objects.at now.heap c') =
-      in_parts shape_c record { ok = (λ l e. absurd cc, tt); full = λ m e. grind only (routine, e) } in
+      in_parts shape_c
+        record { ok = (λ l e. absurd cc, tt); full = λ m e. grind only (routine, e) } in
     let source : I.mem_iface.dec (now.heap (W.at l 0)) ≡ c' = simp (eqb_nat, dec_enc) refl in
     let apart : (m : W.Loc) → W.ref_region l m ≡ true → (objects.at now.heap c').nodes m ≡ false =
       λ m e. grind only (routine, shape_c.nodes m, e) in
-    let in_place : (view now.heap (objects.at now.heap) (N.memory_limited objects l) (λ _. false) 0).ok = (λ m e. absurd cc, (∣ (refl, grind only (routine)) ∣₁,
+    let in_place : (view now.heap (objects.at now.heap) (N.memory_limited objects l) (λ _. false)
+        0).ok =
+      (λ m e. absurd cc, (∣ (refl, grind only routine) ∣₁,
         (simp (eqb_nat, dec_enc) (mine_c.ok, apart), tt))) in
     let shape_l = limited_memory.whole now.heap l in_place in
-    let mine_l : Mine now (objects.at now.heap l') =
-      in_parts shape_l record {
-        ok = in_place;
-        full = simp (eqb_nat, dec_enc) λ m e. grind only (routine, mine_c.full m, e);
-      } in
+    let mine_l : Mine now (objects.at now.heap l') = in_parts shape_l record {
+      ok = in_place;
+      full = simp (eqb_nat, dec_enc) λ m e. grind only (routine, mine_c.full m, e);
+    } in
     let is_c : stream.is (objects.at now.heap c').value =
-      counter_Stream.is now c (shown mine_c) (refl, (((refl, grind only (routine)), rw f_is (omega words)), ((refl, grind only (routine)), ((refl, grind only (routine)), rw (f_is, max_is) (omega words))))) in
+      counter_Stream.is now c (shown mine_c) (refl,
+        (((refl, grind only routine), rw f_is (omega words)), ((refl, grind only routine),
+        ((refl, grind only routine), rw (f_is, max_is) (omega words))))) in
     let is_l : stream.is (objects.at now.heap l').value =
-      limited_Stream.is now l (shown mine_l) (refl, (((refl, grind only (routine)), rw n_is (omega words)), ((refl, grind only (routine)), rw source (shown mine_c, is_c)))) in
+      limited_Stream.is now l (shown mine_l) (refl,
+        (((refl, grind only routine), rw n_is (omega words)), ((refl, grind only routine),
+        rw source (shown mine_c, is_c)))) in
     let left_c = counter_Stream.left now c (shown mine_c) in
     let ten : stream.left (objects.at now.heap c').value ≡ Z.of_nat 10 =
       left_c ∙ rw (f_is, max_is) (grind only (words, Z.linear)) in
     let two : stream.left (objects.at now.heap l').value ≡ Z.of_nat 2 =
-      limited_Stream.left now l (shown mine_l) ∙ rw (source, n_is, ten) (grind only (words, Z.linear)) in
-    (tt, λ requires.
-      record {
+      limited_Stream.left now l (shown mine_l)
+      ∙ rw (source, n_is, ten) (grind only (words, Z.linear)) in
+    (tt,
+      λ requires. record {
         meets = deps;
         lent = lend mine_l;
         requires = λ lent can.
             let see = to_write (objects.at now.heap l') mine_l.ok can in
             ((see, is_l), (see, rw two (omega Z.linear)));
         then = λ r later _ _ returned. finishes nothing λ back can.
-            
             let sum : W.to_int r ≡ Z.of_nat 2 = returned.ensures.1.1.1 ∙ two in
             to_int_inj r (W.lit 2) (rw sum (omega Z.linear)) (sum ∙ sym (to_int_lit 2 grind));
       })

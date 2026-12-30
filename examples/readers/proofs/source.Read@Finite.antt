@@ -1,0 +1,238 @@
+-- A reader over a byte slice. A call copies the next byte or nothing.
+from Prim.Native.Nat use min, suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from goverify.GV.Auto use routine
+from goverify.GV.Expr use Says
+from goverify.GV.Facts use dec_enc, eqb_nat, full_pos, in_region, same_refl
+use goverify.GV.Interface as I
+from goverify.GV.Operators use view
+from goverify.GV.Parts use elem_view, first_of_rest
+from goverify.GV.Proof use unchanged
+from goverify.GV.Solve use count_tabulate, len_none, sizes
+from goverify.GV.Sound use Conditions, Exit, Start
+from goverify.GV.Steps use finishes
+from goverify.GV.World use
+    Bits, Shares, Slice, World, add, at, at_index, cons, elem, hold, lit, mem_bits, mem_slice, same,
+    slice_region, to_int, write
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_readers_source_2eRead_40Finite as G
+use native.Int as Z
+from native.Int use up
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Bool use false, true
+from std.Path use ap, refl, ◌≡◌
+
+mod _ (w : World) (args : G.Args) where
+  abbrev bytes : Slice (Bits 8)
+  bytes = mem_slice.dec (w.heap (at args.s 0))
+
+  abbrev pos : Bits 64
+  pos = mem_bits.dec (w.heap (at args.s 1))
+
+  -- What the contract reads: both fields and the bytes from a position on
+  -- The world after one step
+  abbrev moved : World
+  moved =
+      write (write w (elem args.p 0) (mem_bits.enc (at_index mem_bits w bytes (up (to_int pos)))))
+        (at args.s 1) (mem_bits.enc (add pos (lit 1)))
+
+  abbrev Fields : World → Type 0
+  Fields v = (i : ℕ) → i < 2 → 𝟘 <ᵠ v.own (at args.s i)
+
+  abbrev Bytes : World → Type 0
+  Bytes v = (j : ℕ) → j < bytes.size → 𝟘 <ᵠ v.own (elem bytes j)
+
+  mod _ (requires : Says (G.spec_pre w args)) where
+    field :
+        (v : World) → Fields v → (i : ℕ) → i < 2 → (args.s.nil ≡ false) × (𝟘 <ᵠ v.own (at args.s i))
+    field v can i i<2 = (requires.0, can i i<2)
+
+    from_on : (v : World)
+        → Bytes v
+        → (k : ℕ) → k ≤ bytes.size
+        → (i : ℕ) → i < min bytes.size bytes.capacity - k
+        → 𝟘 <ᵠ v.own (elem (view bytes k bytes.size) i)
+    from_on v can k k≤n i inside =
+        rw (elem_view bytes k bytes.size i (omega (k≤n, sizes bytes)))
+          (can (k + i) (omega (inside, k≤n, sizes bytes)))
+
+    mod _ (had : Fields w) (had_bytes : Bytes w) where
+      -- The reader is at its end, or the buffer is empty.
+      copies_nothing : (e : I.Error) (back : Shares)
+          → Fields (hold w back)
+          → Bytes (hold w back)
+          → (e ≡ I.error G.tag_io_EOF 0 → bytes.size ≤ up (to_int pos))
+          → (I.is_ok e ≡ true → args.p.size ≡ 0)
+          → Says (G.spec_post w args (cons (lit 0) (cons e tt)) (hold w back))
+      unfolding at_index
+      copies_nothing e back can can_bytes at_end empty =
+          rw (Z.up-of_nat bytes.size)
+            let s0 = field (hold w back) can 0 omega in
+              let s1 = field (hold w back) can 1 omega in
+              let old0 = field w had 0 omega in
+              let old1 = field w had 1 omega in
+              let none : min (up (to_int {n = 64} (lit 0))) args.p.capacity ≡ 0 = omega wrap in
+              let old_rest = from_on w had_bytes (up (to_int pos)) (omega (wrap, requires)) in
+              let new_rest =
+                from_on (hold w back) can_bytes (up (to_int pos)) (omega (wrap, requires)) in
+              ((s0, tt), (requires.0, ((s1, omega (wrap, requires, sizes bytes)),
+                ((s1, (s0, omega (wrap, requires, sizes bytes))), (omega wrap, (omega wrap,
+                ((old0, (old1,
+                  ((omega (wrap, requires, sizes bytes), omega (wrap, requires, sizes bytes),
+                    omega (wrap, requires, sizes bytes)),
+                  (old_rest, ((omega wrap, omega wrap), (rw none λ i i<0. absurd (omega i<0), (s0,
+                  (s1,
+                  ((omega (wrap, requires, sizes bytes), omega (wrap, requires, sizes bytes),
+                    omega (wrap, requires, sizes bytes)),
+                  (new_rest, rw none refl)))))))))),
+                (λ over. (s0, (s1,
+                  ((omega (wrap, requires, sizes bytes), omega (wrap, requires, sizes bytes),
+                    omega (wrap, requires, sizes bytes)),
+                  (new_rest,
+                  rw (count_tabulate _ _) (ap Z.of_nat (omega (at_end over, sizes bytes))))))),
+                λ more. absurd (omega (wrap, empty more.0, more.1))))))))))
+
+      -- One byte moves from the rest to the buffer.
+      copies_one : (later : World)
+          → 0 < args.p.size
+          → up (to_int pos) < bytes.size
+          → mem_slice.dec (later.heap (at args.s 0)) ≡ bytes
+          → mem_bits.dec (later.heap (at args.s 1)) ≡ add pos (lit 1)
+          → at_index mem_bits later args.p 0 ≡ at_index mem_bits w bytes (up (to_int pos))
+          → ((j : ℕ) → j < bytes.size → later.heap (elem bytes j) ≡ w.heap (elem bytes j))
+          → Fields later
+          → Bytes later
+          → 𝟘 <ᵠ later.own (elem args.p 0)
+          → Says (G.spec_post w args (cons (lit 1) (cons I.ok tt)) later)
+      unfolding at_index
+      copies_one later copied more same_bytes next first kept can can_bytes can_copy =
+          rw (same_bytes, next, Z.up-of_nat bytes.size)
+            let s0 = field later can 0 omega in
+              let s1 = field later can 1 omega in
+              let old0 = field w had 0 omega in
+              let old1 = field w had 1 omega in
+              let step : up (to_int (add pos (lit 1))) ≡ suc (up (to_int pos)) =
+                omega (wrap, requires, more) in
+              let one : min (up (to_int {n = 64} (lit 1))) args.p.capacity ≡ 1 =
+                omega (wrap, copied, args.p.fits) in
+              let old_rest = from_on w had_bytes (up (to_int pos)) (omega (wrap, requires)) in
+              let new_rest =
+                from_on later can_bytes (up (to_int (add pos (lit 1)))) (omega (step, more)) in
+              ((s0, tt), (requires.0, ((s1, omega (wrap, requires, more, sizes bytes)),
+                ((s1, (s0, omega (wrap, requires, more, sizes bytes))), (omega wrap,
+                (omega (wrap, copied, sizes args.p),
+                ((old0, (old1,
+                  ((omega (wrap, requires, more, sizes bytes),
+                    omega (wrap, requires, more, sizes bytes),
+                    omega (wrap, requires, more, sizes bytes)),
+                  (old_rest, ((omega wrap, omega (wrap, copied, args.p.fits)),
+                  (rw one λ i i<1. let zero : i ≡ 0 = omega i<1 in rw zero can_copy, (s0, (s1,
+                  ((omega (wrap, requires, more, sizes bytes),
+                    omega (wrap, requires, more, sizes bytes),
+                    omega (wrap, requires, more, sizes bytes)),
+                  (new_rest,
+                  rw (step, one)
+                    (first_of_rest mem_bits w later bytes (up (to_int pos)) _ more first
+                      kept))))))))))),
+                (λ over. absurd cc,
+                λ _. (s0, (s1, (old0, (old1, omega (wrap, requires, more)))))))))))))
+
+mod _ {w : World} {q : Shares} {args : G.Args} (start : Start G.spec q w args) where
+  has : args.s.nil ≡ false → (i : ℕ) → i < 2 → 𝟘 <ᵠ w.own (at args.s i)
+  has there i i<2 = full_pos (start.writes (at args.s i) (grind only (routine, i<2, there)))
+
+  has_bytes : (j : ℕ) → j < (bytes w args).size → 𝟘 <ᵠ w.own (elem (bytes w args) j)
+  has_bytes j j<n =
+      full_pos (start.writes (elem (bytes w args) j) (grind only (in_region (bytes w args) j j<n)))
+
+  mod _ (requires : Says (G.spec_pre w args)) where
+    stop : (e : I.Error)
+        → (e ≡ I.error G.tag_io_EOF 0 → (bytes w args).size ≤ up (to_int (pos w args)))
+        → (I.is_ok e ≡ true → args.p.size ≡ 0)
+        → Exit G.spec (G.scope q w args) args (cons (lit 0) (cons e tt)) (λ _. false) w
+    stop e at_end empty = finishes (unchanged start) λ back can.
+        copies_nothing w args requires (has requires.0) has_bytes e back
+          (λ i i<2. can (at args.s i) (grind only (routine, i<2, requires.0)))
+          (λ j j<n. can (elem (bytes w args) j) (grind only (in_region (bytes w args) j j<n)))
+          at_end empty
+
+    -- The buffer overlaps neither the reader nor its bytes.
+    mod _ (some : 0 < args.p.size) where
+      in_buffer : slice_region args.p (elem args.p 0) ≡ true
+      in_buffer = in_region args.p 0 some
+
+      far : (i : ℕ) → same (at args.s i) (elem args.p 0) ≡ false
+      far i = grind only (start.apart.0.2 (elem args.p 0), in_buffer, routine, requires.0)
+
+      far_back : same (elem args.p 0) (at args.s 1) ≡ false
+      far_back = grind only (start.apart.0.2 (elem args.p 0), in_buffer, routine, requires.0)
+
+      far_bytes :
+          (j : ℕ) → j < (bytes w args).size → same (elem (bytes w args) j) (elem args.p 0) ≡ false
+      far_bytes j j<n = grind only (start.apart.0.2 (elem (bytes w args) j),
+          in_region (bytes w args) j j<n, in_buffer, routine)
+
+      far_pos :
+          (j : ℕ) → j < (bytes w args).size → same (elem (bytes w args) j) (at args.s 1) ≡ false
+      far_pos j j<n = grind only (start.apart.0.0.2 (elem (bytes w args) j),
+          in_region (bytes w args) j j<n, routine, requires.0)
+
+    copy :
+        0 < args.p.size
+        → up (to_int (pos w args)) < (bytes w args).size
+        → Exit G.spec
+            (G.scope q w args)
+            args
+            (cons (lit 1) (cons I.ok tt))
+            (λ _. false)
+            (moved w args)
+    copy some more =
+        let near = far some in
+        finishes
+          (record {
+            apart = simp (near 0, eqb_nat) (grind only (routine, start.apart));
+            full = simp (near 0, eqb_nat) (grind only (routine, start.writes));
+            part = grind only routine;
+          })
+          λ back can.
+            let there = requires.0 in
+            copies_one w args requires (has there) has_bytes (hold (moved w args) back) some more
+              (simp (near 0, eqb_nat) refl) (simp (near 1, same_refl, dec_enc) refl)
+              (unfold at_index in simp (far_back some, same_refl, dec_enc) refl)
+              (λ j j<n. simp (far_bytes some j j<n, far_pos some j j<n) refl)
+              (λ i i<2. can (at args.s i) (grind only (routine, i<2, there)))
+              (λ j j<n.
+                can (elem (bytes w args) j)
+                  (simp (near 0, eqb_nat) (grind only (in_region (bytes w args) j j<n))))
+              (can (elem args.p 0) (grind only (in_buffer some)))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ there. (((there, has start there 1 omega), tt),
+        λ low. (((there, has start there 1 omega), ((there, has start there 0 omega), tt)),
+          λ high. ((there, has start there 0 omega), tt)))),
+    λ requires.
+      let object : (i : ℕ) → i < 2 → (args.s.nil ≡ false) × (𝟘 <ᵠ w.own (at args.s i)) =
+        λ i i<2. (requires.0, has start requires.0 i i<2) in
+      (object 1 omega, (object 0 omega,
+        record {
+          then = λ over. stop start requires _ (λ _. omega (wrap, over, requires)) λ ok. absurd cc;
+          otherwise = λ more. record {
+            then = λ empty. stop start requires _ (λ e. absurd cc) λ _. len_none args.p empty;
+            otherwise = λ full.
+                let some : 0 < args.p.size = omega (wrap, full) in
+                (some, (object 0 omega, (object 1 omega,
+                  ((omega (wrap, more, requires), omega (wrap, more, requires),
+                    has_bytes start _ (omega (wrap, more, requires))),
+                  record {
+                    owned =
+                        start.writes (elem args.p 0) (grind only (in_buffer start requires some));
+                    then = (requires.0, (object 1 omega,
+                        record {
+                          owned = start.writes (at args.s 1) (grind only (routine, requires.0));
+                          then =
+                              simp (far start requires some 1)
+                                (copy start requires some (omega (wrap, more, requires)));
+                        }));
+                  }))));
+          };
+        })))

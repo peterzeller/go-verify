@@ -353,6 +353,14 @@ func (l *logic) elaborate(x *expr) ast.Expr {
 		fail(invalid, x.pos, "a range lo..hi can only follow in")
 	case fieldExpr:
 		if pkg := l.importedName(x.arg(0)); pkg != "" {
+			imported := guard.Ptr(l.binding.spec.imports.packages[pkg])
+			if v, ok := imported.Scope().Lookup(x.text).(*types.Var); ok {
+				name := pkg + "." + x.text
+				if _, assumed := l.binding.d.assumes[name]; !assumed || !ir.IsError(v.Type()) {
+					fail(invalid, x.pos, "a contract cannot read the package variable %s", name)
+				}
+				return l.hold(ir.Value{Type: v.Type(), Node: ir.ErrorValue{Package: imported.Path(), Name: x.text}}, x.text)
+			}
 			return &ast.SelectorExpr{X: ast.NewIdent(pkg), Sel: ast.NewIdent(x.text)}
 		}
 		return &ast.SelectorExpr{X: l.elaborate(x.arg(0)), Sel: ast.NewIdent(x.text)}

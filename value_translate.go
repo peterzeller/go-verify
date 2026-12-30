@@ -231,7 +231,13 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 			b = sub(x.Y)
 		}
 		if ir.IsError(a.Type) || ir.IsError(b.Type) {
-			v.reject(x, "error comparisons require nil")
+			// Two errors of one type that has no equality would panic. A sentinel
+			// is assumed to be comparable.
+			if !sentinel(a) && !sentinel(b) {
+				v.reject(x, "error comparisons require nil or a declared sentinel on one side")
+			}
+			node = ir.Binary{Op: x.Op, X: a, Y: b}
+			break
 		}
 		if (x.Op == token.SHL || x.Op == token.SHR) && basicInfo(b.Type)&types.IsInteger == 0 {
 			v.reject(x, "shift count must be an integer")
@@ -298,6 +304,12 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 		}
 		node = r
 	case *ast.SelectorExpr:
+		if body != nil {
+			if tag := body.importedSentinel(x); tag != nil {
+				node = *tag
+				break
+			}
+		}
 		path := v.fieldPath(x)
 		node = fields(sub(guard.Ptr(x).X), path).Node
 	case *ast.FuncLit:
@@ -448,4 +460,9 @@ func (v *expressionBuilder) assertion(at *ast.TypeAssertExpr, x ir.Value, t type
 		v.reject(at, "type assertion to "+t.String())
 	}
 	return ir.Value{Type: t, Node: ir.Unbox{Tag: tag, X: x}}
+}
+
+func sentinel(x ir.Value) bool {
+	e, ok := x.Node.(ir.ErrorValue)
+	return ok && e.Payload == nil
 }

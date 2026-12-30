@@ -2,18 +2,18 @@
 -- `Objects` as a parameter: the dynamic type of a value decides what belongs
 -- to the value, and nothing else is known about types that the program
 -- doesn't name.
+from Prim.Native.Nat use ◌<◌, ◌≤◌
 from goverify.GV.Access use Held, Lent, Permits, both, none
+from goverify.GV.Facts use same_loc
 from goverify.GV.Interface use Iface
 from goverify.GV.Owned use Agree, Found, Holds, Owned, reads, writes
 from goverify.GV.Proof use exists
 use goverify.GV.Share as S
 from goverify.GV.Vc use Frame
-from goverify.GV.Facts use same_loc
 from goverify.GV.World use Full, Loc, Shares, Val, Valid, World, same, write
-from Prim.Native.Nat use ◌<◌, ◌≤◌
 from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
-from std.Logic use inl, inr, ◌⊎◌
 from std.Bool use Bool, cond, false, not, true, true≢false, ◌&&◌, ◌||◌
+from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub record Objects : Type 1 where
@@ -23,8 +23,9 @@ pub record Objects : Type 1 where
   pub nothing : State
   pub at : (Loc → Val) → Iface → Owned State
   -- An object stays the same if the memory that it owns does.
-  pub kept :
-      (heap later : Loc → Val) (x : Iface) → (at heap x).ok → Agree heap later (at heap x).nodes
+  pub kept : (heap later : Loc → Val) (x : Iface)
+      → (at heap x).ok
+      → Agree heap later (at heap x).nodes
       → Found (at heap x) (at later x)
 
 -- The parts of the declared memory `a` are in place in `b`, and `b` owns the
@@ -64,16 +65,12 @@ shown m = (m.ok, λ l e. subst (λ q. 𝟘 <ᵠ q) (sym (m.full l e)) S.zero_one
 abbrev pub Shown : {A : Type 0} → Owned A → Shares → Type 0
 Shown d m = d.ok × ((l : Loc) → d.nodes l ≡ true → 𝟘 <ᵠ m l)
 
-pub to_write : {A : Type 0} (d : Owned A) {m : Shares}
-    → d.ok
-    → Permits (both (writes d) none) m
-    → Shown d m
+pub to_write :
+    {A : Type 0} (d : Owned A) {m : Shares} → d.ok → Permits (both (writes d) none) m → Shown d m
 to_write d ok can = (ok, λ l e. can l (rw e refl))
 
-pub to_read : {A : Type 0} (d : Owned A) {m : Shares}
-    → d.ok
-    → Permits (both (reads d) none) m
-    → Shown d m
+pub to_read :
+    {A : Type 0} (d : Owned A) {m : Shares} → d.ok → Permits (both (reads d) none) m → Shown d m
 to_read d ok can = (ok, λ l e. can l (rw e refl))
 
 pub both_shown : {A B : Type 0} (d : Owned A) (e : Owned B) {m : Shares}
@@ -142,7 +139,8 @@ hold_both {w = w} {d = d} {e = e} m n apart = record {
   part = λ l f. absurd cc;
 }
   where
-    clear : (l : Loc) (b : Bool) → d.nodes l ≡ b
+    clear : (l : Loc) (b : Bool)
+        → d.nodes l ≡ b
         → not (b && (false || e.nodes l)) && not (e.nodes l && (false || b)) ≡ true
     clear l false _ = grind_qf
     clear l true y = let away = apart.away l y in grind_qf
@@ -150,6 +148,30 @@ hold_both {w = w} {d = d} {e = e} m n apart = record {
     choose : (l : Loc) (b : Bool) → d.nodes l ≡ b → (b || e.nodes l) || false ≡ true → Full w l
     choose l true y _ = m.full l y
     choose l false _ f = n.full l grind_qf
+
+-- A function holds two objects, such as a reader and a buffer, and hands both
+-- to each call.
+pub record Two {A B : Type 0} (w : World) (d : Owned A) (e : Owned B) : Type 0 where
+  pub first : Mine w d
+  pub second : Mine w e
+  pub apart : Disjoint d e
+
+pub two : {A B : Type 0} {w : World} (d : Owned A) (e : Owned B)
+    → (both (both (writes d) (writes e)) none).apart
+    → ((l : Loc) → (d.nodes l || e.nodes l) || false ≡ true → Full w l)
+    → Two w d e
+two d e parts full = record {
+  first = record { ok = parts.0.0; full = λ l m. full l (rw m refl) };
+  second = record { ok = parts.0.1; full = λ l m. full l grind_qf };
+  apart = disjoint d e parts.0.2;
+}
+
+pub lend_two : {A B : Type 0} {w : World} {d : Owned A} {e : Owned B}
+    → Two w d e
+    → Lent (both (both (writes d) (writes e)) none) w
+lend_two {w = w} t =
+    let h = hold_both {q = w.own} t.first t.second t.apart in
+    record { apart = h.apart; full = h.full; part = λ l m. absurd cc }
 
 -- A call may write `e`, which is `e'` now, and leaves `d` alone.
 pub record Called {A B : Type 0} (w now : World) (e' : Owned B) (d d' : Owned A) : Type 0 where
@@ -170,15 +192,16 @@ pub called : {A B : Type 0} {w now : World} (e e' : Owned B) (d d' : Owned A)
     → (Agree w.heap now.heap d.nodes → Found d d')
     → Called w now e' d d'
 called {w = w} {now = now} e e' d d' valid mine apart ok full source frame kept =
-    let s = still {d' = d'} valid mine frame (λ l m. rw (apart.away l m) refl) (λ l m. rw (apart.away l m) refl) kept in
+    let s =
+      still {d' = d'} valid mine frame (λ l m. rw (apart.away l m) refl)
+        (λ l m. rw (apart.away l m) refl) kept in
     record {
       mine = back e' ok full;
       still = s.mine;
       found = s.found;
       apart = record { away = λ l m. go l (s.found.same.nodes l ∙ m) (e'.nodes l) refl };
       heap = λ l m.
-          frame.heap l
-            (exists valid l (subst (λ q. 𝟘 <ᵠ q) (sym (mine.full l m)) S.zero_one))
+          frame.heap l (exists valid l (subst (λ q. 𝟘 <ᵠ q) (sym (mine.full l m)) S.zero_one))
             (rw (apart.away l m) refl);
     }
   where
@@ -188,8 +211,10 @@ called {w = w} {now = now} e e' d d' valid mine apart ok full source frame kept 
       where
         from : (w.next ≤ l.0) ⊎ (e.nodes l || false ≡ true) → true ≡ false
         from (inl new) =
-            absurd let old : l.0 < w.next = exists valid l (subst (λ q. 𝟘 <ᵠ q) (sym (mine.full l was)) S.zero_one) in
-            omega (new, old)
+            absurd
+              let old : l.0 < w.next =
+                  exists valid l (subst (λ q. 𝟘 <ᵠ q) (sym (mine.full l was)) S.zero_one) in
+                omega (new, old)
         from (inr f) = let away = apart.away l was in absurd cc
 
 -- A call that only reads `e` changes neither `e` nor `d`.
@@ -217,14 +242,16 @@ asked {w = w} {now = now} e e' d d' valid asked_ mine apart frame kept_e kept_d 
       still {d = e} {d' = e'} valid asked_ frame (λ l m. refl)
         (λ l m. let here = first.same.nodes l in grind_qf) kept_e in
     let d_still =
-      still {d = d} {d' = d'} valid mine frame (λ l m. refl) (λ l m. rw (apart.away l m) refl) kept_d in
+      still {d = d} {d' = d'} valid mine frame (λ l m. refl) (λ l m. rw (apart.away l m) refl)
+        kept_d in
     record {
       mine = e_still.mine;
       same = e_still.found;
       still = d_still.mine;
       found = d_still.found;
       apart = record {
-        away = λ l m. sym (e_still.found.same.nodes l) ∙ apart.away l (d_still.found.same.nodes l ∙ m);
+        away =
+            λ l m. sym (e_still.found.same.nodes l) ∙ apart.away l (d_still.found.same.nodes l ∙ m);
       };
     }
 
@@ -237,11 +264,14 @@ pub asked_one : {A : Type 0} {w now : World} (e e' : Owned A)
     → Still now e e'
 asked_one {w = w} e e' valid mine frame kept =
     let first = kept λ l m.
-      sym (frame.heap l (exists valid l (subst (λ q. 𝟘 <ᵠ q) (sym (mine.full l m)) S.zero_one)) refl) in
+      sym (
+        frame.heap l (exists valid l (subst (λ q. 𝟘 <ᵠ q) (sym (mine.full l m)) S.zero_one))
+          refl) in
     still {d = e} {d' = e'} valid mine frame (λ l m. refl)
       (λ l m. let here = first.same.nodes l in grind_qf) kept
 
-pub hold : {A : Type 0} {w : World} {q : Shares} {d : Owned A} → Mine w d → Held (both (writes d) none) q w
+pub hold :
+    {A : Type 0} {w : World} {q : Shares} {d : Owned A} → Mine w d → Held (both (writes d) none) q w
 hold m = record {
   apart = (m.ok, tt, λ l. grind_qf);
   full = λ l e. m.full l grind_qf;
@@ -284,7 +314,9 @@ stored {w = w} l v d e e' own mine apart here kept =
       apart = record { away = λ m f. sym (found.same.nodes m) ∙ apart.away m f };
     }
   where
-    other : (m : Loc) → e.nodes m ≡ true → (b : Bool) → same m l ≡ b
+    other : (m : Loc)
+        → e.nodes m ≡ true
+        → (b : Bool) → same m l ≡ b
         → w.heap m ≡ cond (same m l) v (w.heap m)
     other m f false x = rw x refl
     other m f true x =
@@ -307,8 +339,7 @@ pub same_object : {A : Type 0} {w now : World} {moved : Loc → Bool} (d d' : Ow
     → Holds w d
     → (d.ok → Agree w.heap now.heap d.nodes → Found d d')
     → Found d d'
-same_object d d' valid frame can kept =
-    kept can.0 λ l m. sym (same_heap valid frame (can.1 l m))
+same_object d d' valid frame can kept = kept can.0 λ l m. sym (same_heap valid frame (can.1 l m))
 
 -- A call that reads an object gives back the share that it was lent.
 pub same_share : {A : Type 0} {w now : World} {d d' : Owned A} (l : Loc)
@@ -318,5 +349,4 @@ pub same_share : {A : Type 0} {w now : World} {d d' : Owned A} (l : Loc)
     → 𝟘 <ᵠ w.own l
     → now.own l ≡ w.own l
 same_share {d = d} l valid frame found can =
-    let here = found.same.nodes l in
-    frame.own l (exists valid l can) grind_qf
+    let here = found.same.nodes l in frame.own l (exists valid l can) grind_qf

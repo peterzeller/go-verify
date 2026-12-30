@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -380,6 +381,13 @@ func (s *source) useInterfaces(a *artifact, own *implementation) {
 	use := a.program.Interfaces
 	if use == nil {
 		return
+	}
+	for _, key := range slices.Sorted(maps.Keys(t.contracts)) {
+		if c := t.contracts[key]; slices.Contains(use.Contracts, c.ir) {
+			for _, name := range slices.Sorted(maps.Keys(c.assumes)) {
+				a.program.AddSentinel(name)
+			}
+		}
 	}
 	for i, x := range t.file.Blocks {
 		if b := t.blocks[i]; b != own && slices.Contains(use.Blocks, x) {

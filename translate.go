@@ -123,6 +123,9 @@ func (s *source) translate(name string) artifact {
 		if sentinel && callee {
 			fail(invalid, pos, "assumes %s matches a package variable and a function, so rename one of them", n)
 		}
+		if b.d.block != nil && b.d.block.contract.assumed(n) {
+			continue // the contract of the interface names it
+		}
 		if !sentinel && !callee {
 			fail(invalid, pos, "unused assumption %s", n)
 		}
@@ -134,9 +137,6 @@ func (s *source) translate(name string) artifact {
 		contract = "implicit safety contract"
 	}
 	t.sites = append(t.sites, fmt.Sprintf("function %s %s %s", name, s.pos(fn), contract))
-	for _, sentinel := range p.Sentinels {
-		t.sites = append(t.sites, "assumes stable non-nil error sentinel "+sentinel+", comparable and distinct from other modeled errors")
-	}
 	for _, lit := range fn.literals {
 		if _, spec, _ := strings.Cut(name, "@"); b.spec.decls[specKey(lit.key, spec)] == nil {
 			t.sites = append(t.sites, fmt.Sprintf("function literal %s %s has no contract, so its body isn't checked here", lit.key, s.pos(lit)))
@@ -152,6 +152,9 @@ func (s *source) translate(name string) artifact {
 	}
 	a := artifact{key: s.keyFor(name), program: p, binding: b, deps: t.deps, sites: t.sites}
 	s.useInterfaces(&a, nil)
+	for _, sentinel := range p.Sentinels {
+		a.sites = append(a.sites, "assumes stable non-nil error sentinel "+sentinel+", comparable and distinct from other modeled errors")
+	}
 	sort.Strings(a.sites)
 	return a
 }

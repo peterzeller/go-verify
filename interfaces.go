@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
@@ -389,6 +390,14 @@ func (s *source) implementation(t *interfaces, sf *specFile, d *implementDecl) {
 		}
 	}
 	t.blocks = append(t.blocks, b)
+	for i, m := range b.methods {
+		if c.methods[m.name.text] == nil {
+			fail(invalid, m.name.pos, "contract %s has no method %s", c.name.text, m.name.text)
+		}
+		if b.method(m.name.text) != b.methods[i] {
+			fail(invalid, m.name.pos, "duplicate method %s", m.name.text)
+		}
+	}
 	for name, m := range c.methods {
 		s.registerMethod(b, name, m)
 	}
@@ -417,6 +426,16 @@ func (b *implementation) checkFunction(s *source, want *declaration, sig ir.Abst
 	}
 }
 
+// method is what the block says about the body of a method, or nil.
+func (b *implementation) method(name string) *declaration {
+	for _, m := range b.methods {
+		if m.name.text == name {
+			return m
+		}
+	}
+	return nil
+}
+
 // registerMethod declares that the Go method of a type has to meet the
 // contract. The key has the form of a named specification.
 func (s *source) registerMethod(b *implementation, name string, m *declaration) {
@@ -441,10 +460,34 @@ func (s *source) registerMethod(b *implementation, name string, m *declaration) 
 	d.spec = b.contract.name.text
 	d.block = b
 	d.params = append([]param{{name: "self", ref: b.self.ref}}, m.params...)
-	if own := sf.decls[fn.key]; own != nil && s.reachesInterface(fn, map[*function]bool{}) {
+	own, inside := sf.decls[fn.key], b.method(name)
+	if own != nil && s.reachesInterface(fn, map[*function]bool{}) {
 		// Its own contract doesn't say why the calls end, so the body is checked
 		// against this one. The loops stay the same.
 		d.annotations, d.uses, d.literals, d.assumes = own.annotations, own.uses, own.literals, own.assumes
+	}
+	if inside != nil {
+		if own != nil {
+			fail(invalid, inside.name.pos, "%s has a contract of its own at %s, which has to contain this", fn.key, own.name.pos)
+		}
+		for i, list := range [][]param{inside.params, inside.results} {
+			names := func(list []param) (out []string) {
+				for _, p := range list {
+					out = append(out, p.name)
+				}
+				return out
+			}
+			if want := [][]param{m.params, m.results}[i]; !slices.Equal(names(list), names(want)) {
+				fail(invalid, inside.name.pos, "%s needs the names that contract %s gives its parameters and results", name, b.contract.name.text)
+			}
+		}
+		d.annotations, d.uses, d.literals = inside.annotations, inside.uses, inside.literals
+		d.assumes, d.unreachable, d.asserts = inside.assumes, inside.unreachable, inside.asserts
+	}
+	if len(m.assumes) > 0 {
+		assumes := maps.Clone(m.assumes)
+		maps.Copy(assumes, d.assumes)
+		d.assumes = assumes
 	}
 	sf.decls[key] = &d
 	if sf.implemented == nil {
@@ -476,10 +519,11 @@ func (s *source) lawBlock(name string) *implementation {
 	return nil
 }
 
-// hasLaws reports whether there is something to prove beside the methods.
+// hasLaws reports whether there is something to prove beside the methods. With
+// memory that is at least that the block only reads what the value owns.
 func (b *implementation) hasLaws() bool {
 	c := b.contract
-	return len(c.laws)+len(c.bases) > 0 || slices.ContainsFunc(c.defs, func(d *declaration) bool { return d.defResult.isSelf() })
+	return c.owns || len(c.laws)+len(c.bases) > 0 || slices.ContainsFunc(c.defs, func(d *declaration) bool { return d.defResult.isSelf() })
 }
 
 // targets lists what has to be proved about an implementation.
@@ -606,4 +650,12 @@ func (s *source) kindOf(name string) string {
 		return "implementation"
 	}
 	return "function literal"
+}
+
+// assumed tells whether the contract or one of its bases names the error.
+func (c *interfaceContract) assumed(name string) bool {
+	if _, ok := c.assumes[name]; ok {
+		return true
+	}
+	return slices.ContainsFunc(c.bases, func(b *interfaceContract) bool { return b.assumed(name) })
 }

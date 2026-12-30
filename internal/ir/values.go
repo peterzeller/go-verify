@@ -239,6 +239,13 @@ type ErrorValue struct {
 
 func (ErrorValue) valueNode() {}
 
+// AddSentinel records an error variable that the proof relies on.
+func (p *Program) AddSentinel(name string) {
+	if !slices.Contains(p.Sentinels, name) {
+		p.Sentinels = append(p.Sentinels, name)
+	}
+}
+
 func IsError(t types.Type) bool {
 	return t != nil && types.Identical(t, types.Universe.Lookup("error").Type())
 }
