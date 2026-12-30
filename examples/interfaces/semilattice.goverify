@@ -3,8 +3,8 @@ package interfaces
 contract Semilattice for Joiner {
     def join(other Self) Self
 
-    law assoc  forall x Self { forall y Self { forall z Self { x.join(y).join(z) == x.join(y.join(z)) } } }
-    law comm   forall x Self { forall y Self { x.join(y) == y.join(x) } }
+    law assoc  forall x, y, z Self { x.join(y).join(z) == x.join(y.join(z)) }
+    law comm   forall x, y Self { x.join(y) == y.join(x) }
     law idem   forall x Self { x.join(x) == x }
 
     func Join(other Self) Self {

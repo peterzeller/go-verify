@@ -180,7 +180,7 @@ func joinRanges(toks []lexeme) []lexeme {
 }
 
 // quantifier parses the binders, the domain and the body. Several binders
-// range over the same domain.
+// range over the same domain. After a type, a comma starts another group.
 func (p *parser) quantifier(head lexeme) *expr {
 	form := forallExpr
 	if head.text == "exists" {
@@ -204,9 +204,14 @@ func (p *parser) quantifier(head lexeme) *expr {
 	} else {
 		typ = p.typeRef()
 	}
-	p.want("{")
-	body := p.expression(implicationLevel)
-	p.want("}")
+	var body *expr
+	if typ != nil && p.eat(",") {
+		body = p.quantifier(head)
+	} else {
+		p.want("{")
+		body = p.expression(implicationLevel)
+		p.want("}")
+	}
 	for _, n := range slices.Backward(names) {
 		body = &expr{lexeme: head, form: form, binder: n, typ: typ, args: append([]*expr{body}, domain...)}
 	}

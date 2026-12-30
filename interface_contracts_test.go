@@ -24,6 +24,20 @@ implement C for (m M) { def size() int { return int(m) } }
 `
 
 func TestInterfaceContractErrors(t *testing.T) {
+	// Laws can be about all kinds of values and use predicates over functions.
+	const laws = `def twice(f func(int) int, x int) bool { return f(f(x)) == f(x) }
+contract Rounding for J {
+    def round(x int) int
+    law forall j, k Self, a, b int { a <= b implies j.round(a) <= k.round(b) }
+    law forall j Self, a int { twice(func(x int) int { return j.round(x) }, a) }
+    law forall a int { a == a }
+    func Join(o J) J {}
+    func Size() int { ensures result == self.round(result) }
+}
+func F(j J) int { requires j is Rounding ensures exists a int { result == j.round(a) } }`
+	rounding := load(pointerFixture(t, joiner, laws), "")
+	rounding.validateSpecs()
+	rounding.translate("F")
 	const call = "func F(j J) int { requires j is C ensures result == j.size() }"
 	src := load(pointerFixture(t, joiner, sized+call), "")
 	src.validateSpecs()

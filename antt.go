@@ -96,9 +96,6 @@ func (a artifact) anttModules() map[string]string {
 		}
 	})
 	if d.status != 0 {
-		if strings.Contains(d.text, "not yet supported") {
-			d.status = unsupported
-		}
 		fail(d.status, token.Position{}, "%s: %s", name, d.text)
 	}
 	return modules

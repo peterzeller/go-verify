@@ -516,11 +516,12 @@ func (p printer) apply(fn ir.Value, args []term) term {
 	return term{}
 }
 
-// function prints an argument of a definition as a function to facts.
+// function prints an argument of a definition as a function to facts, or to
+// values if it is no predicate.
 func (p printer) function(v ir.Value) term {
 	sig, ok := ir.IsLogicalFunction(v.Type)
 	if !ok || !isBool(sig.Results().At(0).Type()) {
-		unsupported("a function that is no predicate")
+		return p.valueFunction(v)
 	}
 	if f, ok := v.Node.(ir.FunctionOf); ok {
 		return p.define(guard.Ptr(f.Def))
@@ -624,9 +625,9 @@ func (p printer) declare(def *ir.Definition, prefix string, result term, print f
 		inner = inner.with(v.ID, known{value: atom(name)})
 		t := term{}
 		if sig, ok := ir.IsLogicalFunction(v.Type); ok {
-			predicate := atom("E.Fact")
-			if result.head == "E.Expr" {
-				predicate = app("E.Expr", p.defs.dataType(sig.Results().At(0).Type()))
+			predicate, to := atom("E.Fact"), sig.Results().At(0).Type()
+			if result.head == "E.Expr" || !isBool(to) {
+				predicate = app("E.Expr", p.defs.dataType(to))
 			}
 			t = p.defs.functionType(sig, predicate)
 		} else {

@@ -4,8 +4,7 @@ contract StrictOrder for Ordered {
     def less(other Self) bool
 
     law irreflexive  forall x Self { !x.less(x) }
-    law transitive   forall x Self { forall y Self { forall z Self {
-        x.less(y) && y.less(z) implies x.less(z) } } }
+    law transitive   forall x, y, z Self { x.less(y) && y.less(z) implies x.less(z) }
 
     func Less(other Self) bool { ensures result == self.less(other) }
 }

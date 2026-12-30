@@ -1,13 +1,19 @@
 package interfaces
 
+def associative(op func(int, int) int) bool {
+    return forall a, b, c int { op(op(a, b), c) == op(a, op(b, c)) }
+}
+def commutative(op func(int, int) int) bool {
+    return forall a, b int { op(a, b) == op(b, a) }
+}
+
 contract Monoid for Operation {
     def zero() int
     def combine(a int, b int) int
 
-    law left   forall m Self { forall a int { m.combine(m.zero(), a) == a } }
-    law right  forall m Self { forall a int { m.combine(a, m.zero()) == a } }
-    law assoc  forall m Self { forall a int { forall b int { forall c int {
-        m.combine(m.combine(a, b), c) == m.combine(a, m.combine(b, c)) } } } }
+    law left   forall m Self, a int { m.combine(m.zero(), a) == a }
+    law right  forall m Self, a int { m.combine(a, m.zero()) == a }
+    law assoc  forall m Self { associative(func(a int, b int) int { return m.combine(a, b) }) }
 
     func Zero() int { ensures result == self.zero() }
     func Combine(a int, b int) int { ensures result == self.combine(a, b) }
@@ -15,7 +21,7 @@ contract Monoid for Operation {
 
 contract CommutativeMonoid for Operation {
     extends Monoid
-    law comm forall m Self { forall a int { forall b int { m.combine(a, b) == m.combine(b, a) } } }
+    law comm   forall m Self { commutative(func(a int, b int) int { return m.combine(a, b) }) }
 }
 
 implement Monoid for (s sum) {

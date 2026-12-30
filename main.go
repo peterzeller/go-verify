@@ -57,6 +57,9 @@ func diagnose(fn func()) (d diagnostic) {
 				d = issue
 			case guard.Problem:
 				d = diagnostic{failure, issue.Error()}
+				if strings.Contains(d.text, "not yet supported") {
+					d.status = unsupported
+				}
 			default:
 				panic(r)
 			}
