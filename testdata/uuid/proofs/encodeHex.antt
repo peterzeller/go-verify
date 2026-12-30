@@ -18,7 +18,7 @@ from goverify.GV.World use
     len, lit, mem_bits, mul, nth, part_region, prefix, same, slice_region, sub, tabulate, to_int,
     word, write
 from goverify.GV.Wrap use wrap
-use goverify.Generated.Definitions_uuid as D2
+use goverify.Generated.Definitions_format as D2
 use goverify.Generated.encodeHex as G
 use goverify.Generated.links_encoding_hex_Definitions_hex as D1
 use native.Bool as N

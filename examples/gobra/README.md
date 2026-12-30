@@ -47,6 +47,7 @@ Each port names its original in the first line. The code is as close to the orig
 | Ghost code over ordinary Go types | Ordinary Go code |
 | `pure` functions | Go functions. Their result is also stated through a `def` with the suffix `_`, or directly |
 | Nonrecursive predicates | Expanded in place |
+| An algebraic data type (`adt`) and `match` | A [mathematical type](../../docs/goverify.md#mathematical-types) and a definition with `switch`. `t.isNode` becomes `t is Node`. |
 | `s === t` on slices | `s == t` |
 | Functions without a body and `trusted` functions | A contract marked `Assumed`, and `assumes` in each caller |
 | Contracts in a Go interface, and `implements` proofs | An [interface contract](../../docs/goverify.md#interface-contracts) and an `implement` block for each type. Predicates of the interface become `x is C`, and pure methods become functions of the contract. |
@@ -55,7 +56,7 @@ Each port names its original in the first line. The code is as close to the orig
 
 Whatever has no counterpart stays in the `.goverify` file as a comment.
 
-- `// gobra[feature]: ...` keeps a claim, such as a postcondition about a sequence. The report counts these claims, and the test cannot reach `verified`. The ports are older than the [contents types](../../docs/goverify.md#contents), so many claims about sequences, sets, multisets and dictionaries could now be written as clauses. The same holds for some permission claims, such as `requires acc(x)` without the matching `ensures`. Most of the others need recursive predicates, channels or global variables.
+- `// gobra[feature]: ...` keeps a claim, such as a postcondition about a sequence. The report counts these claims, and the test cannot reach `verified`. The ports are older than the [contents types](../../docs/goverify.md#contents), so many claims about sequences, sets, multisets and dictionaries could now be written as clauses. So could most claims about algebraic data types, which are ported in `fields1`, `simple1` and `stateMachine1` so far. The same holds for some permission claims, such as `requires acc(x)` without the matching `ensures`. Most of the others need recursive predicates, channels or global variables.
 - `// gobra[signature: feature]: ...` keeps a whole contract, because it cannot be declared.
 - `// gobra-note[feature]: ...` keeps a hint or declaration that is not a claim by itself, such as a loop invariant or a ghost parameter.
 

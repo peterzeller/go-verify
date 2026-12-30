@@ -1,0 +1,43 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_models_Definitions_tree as D1
+use goverify.Generated.examples_models_Twice as G
+from goverify.Lemmas.Model use mirror_twice
+
+ruleset tree_rules = (routine, D1.open_shape, D1.close_shape)
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps;
+      lent = record {
+        apart = grind only (tree_rules, start.apart);
+        full = grind only (tree_rules, start.writes);
+        part = grind only tree_rules;
+      };
+      requires = λ _ _. tt;
+      then = λ r later _ _ first. record {
+        meets = deps;
+        lent = record {
+          apart =
+              grind only (tree_rules, start.apart, first.frame.own, first.gains.pos, first.apart);
+          full = grind only (tree_rules, start.writes, first.ensures, first.gains.full);
+          part = grind only tree_rules;
+        };
+        requires = λ _ _. tt;
+        then = λ r2 later2 _ _ second.
+            finishes
+              (record {
+                apart =
+                    grind only
+                      (tree_rules, start.apart, second.frame.own, second.gains.pos, second.apart);
+                full = grind only (tree_rules, start.writes, second.ensures, second.gains.full);
+                part = grind only tree_rules;
+              })
+              λ back can.
+                (grind only (tree_rules, start.writes, first.ensures, second.ensures, can),
+                  (grind only (tree_rules, start.writes, start.apart, can),
+                  grind only (routine, mirror_twice, first.ensures, second.ensures)));
+      };
+    })

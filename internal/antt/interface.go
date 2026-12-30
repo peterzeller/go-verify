@@ -197,10 +197,10 @@ func (p printer) holding(x ir.Holding) term {
 }
 
 // Interfaces prints the module with the contracts of a package and their
-// implementations.
-func Interfaces(f *ir.InterfaceFile) string {
+// implementations. It also returns the files that these use.
+func Interfaces(f *ir.InterfaceFile) (string, []*ir.DefinitionFile) {
 	var b strings.Builder
-	defs := &definitions{out: &b, names: map[string]string{}, taken: map[string]bool{}, values: map[string]term{}}
+	defs := newDefinitions(&b)
 	for _, c := range f.Contracts {
 		defs.interfaceContract(c)
 	}
@@ -211,7 +211,7 @@ func Interfaces(f *ir.InterfaceFile) string {
 		defs.implementation(x)
 	}
 	text := strings.TrimSuffix(b.String(), "\n")
-	return header(text) + strings.TrimSuffix(defs.uses(), "\n") + "\n" + text
+	return header(text) + strings.TrimSuffix(defs.uses(), "\n") + "\n" + text, defs.used
 }
 
 func (d *definitions) subject(c *ir.InterfaceContract) term { return d.dataType(c.Subject()) }

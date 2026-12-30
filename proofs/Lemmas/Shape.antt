@@ -1,0 +1,293 @@
+-- The trees in memory of examples/models/tree.goverify.
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from goverify.GV.Auto use routine
+from goverify.GV.Facts use in_object
+use goverify.GV.Owned as T
+from goverify.GV.World use
+    Bits, Full, Loc, One, Ref, World, at, enc, mem_bits, mem_ref, ref_region, write
+from goverify.Generated.examples_models_Definitions_model use leaf, node, tree
+use goverify.Generated.examples_models_Definitions_tree as D
+from std.Bool use Bool, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub shape : World → Ref One → T.Owned (tree (Bits 64))
+shape w p = D.own_shape w p
+
+abbrev pub left : World → Ref One → Ref One
+left w p = mem_ref.dec (w.heap (at p 0))
+
+abbrev pub value : World → Ref One → Bits 64
+value w p = mem_bits.dec (w.heap (at p 1))
+
+abbrev pub right : World → Ref One → Ref One
+right w p = mem_ref.dec (w.heap (at p 2))
+
+-- `p` is a tree in the world `w` that nobody else uses. It has the value `t`.
+pub record Tree (w : World) (p : Ref One) (t : tree (Bits 64)) : Type 0 where
+  pub ok : (shape w p).ok
+  pub value : (shape w p).value ≡ t
+  pub mine : (l : Loc) → (shape w p).nodes l ≡ true → Full w l
+  pub old : (l : Loc) → (shape w p).nodes l ≡ true → l.0 < w.next
+
+-- `p` is a node with the trees `l` and `r`, which have no memory in common.
+pub record Node (w : World) (p l r : Ref One) (a : tree (Bits 64)) (x : Bits 64)
+    (b : tree (Bits 64)) : Type 0 where
+  pub is_left : left w p ≡ l
+  pub is_right : right w p ≡ r
+  pub is_value : value w p ≡ x
+  pub on_left : Tree w l a
+  pub on_right : Tree w r b
+  pub mine : (i : Loc) → ref_region p i ≡ true → Full w i
+  pub old : (i : Loc) → ref_region p i ≡ true → i.0 < w.next
+  pub not_left : (i : Loc) → ref_region p i ≡ true → (shape w l).nodes i ≡ false
+  pub not_right : (i : Loc) → ref_region p i ≡ true → (shape w r).nodes i ≡ false
+  pub apart : (i : Loc) → (shape w l).nodes i ≡ true → (shape w r).nodes i ≡ false
+
+pub open_node : (w : World) (p : Ref One) (t : tree (Bits 64))
+    → p.nil ≡ false
+    → Tree w p t
+    → Node w p
+        (left w p)
+        (right w p)
+        (shape w (left w p)).value
+        (value w p)
+        (shape w (right w p)).value
+open_node w p t here s = record {
+  is_left = refl;
+  is_right = refl;
+  is_value = refl;
+  on_left = record {
+    ok = grind only (routine, D.open_shape, here, s.ok);
+    value = refl;
+    mine = grind only (routine, D.open_shape, here, s.ok, s.mine);
+    old = grind only (routine, D.open_shape, here, s.ok, s.old);
+  };
+  on_right = record {
+    ok = grind only (routine, D.open_shape, here, s.ok);
+    value = refl;
+    mine = grind only (routine, D.open_shape, here, s.ok, s.mine);
+    old = grind only (routine, D.open_shape, here, s.ok, s.old);
+  };
+  mine = grind only (routine, D.open_shape, here, s.ok, s.mine);
+  old = grind only (routine, D.open_shape, here, s.ok, s.old);
+  not_left = grind only (routine, D.open_shape, here, s.ok);
+  not_right = grind only (routine, D.open_shape, here, s.ok);
+  apart = grind only (routine, D.open_shape, here, s.ok);
+}
+
+-- and the other way round
+pub close_node : {w : World} {p l r : Ref One} {a b : tree (Bits 64)} {x : Bits 64}
+    → p.nil ≡ false
+    → Node w p l r a x b
+    → Tree w p (node a x b)
+close_node {w} {p} {l} {r} here n = record {
+  ok = found.ok;
+  value = grind only (routine, D.open_shape, here, found.ok, n.is_left, n.is_right, n.is_value,
+      n.on_left.value, n.on_right.value);
+  mine = λ i e. all (λ i. Full w i) i n.mine n.on_left.mine n.on_right.mine e;
+  old = λ i e. all (λ i. i.0 < w.next) i n.old n.on_left.old n.on_right.old e;
+}
+  where
+    found : T.Found (T.step D.body_shape leaf w.heap p) (shape w p)
+    found = D.close_shape w.heap p (
+        grind only (routine, here, n.is_left, n.is_right, n.on_left.ok, n.on_right.ok, n.not_left,
+          n.not_right, n.apart))
+
+    all : (P : Loc → Type 0) (i : Loc)
+        → ((i : Loc) → ref_region p i ≡ true → P i)
+        → ((i : Loc) → (shape w l).nodes i ≡ true → P i)
+        → ((i : Loc) → (shape w r).nodes i ≡ true → P i)
+        → (shape w p).nodes i ≡ true
+        → P i
+    all P i at_node on_left on_right e = grind only (routine, D.open_shape, here, found.ok,
+        n.is_left, n.is_right, at_node, on_left, on_right, e)
+
+-- The recursion ends, since the subtrees have fewer nodes.
+pub smaller : (w : World) (p : Ref One) (t : tree (Bits 64))
+    → p.nil ≡ false
+    → Tree w p t
+    → ((shape w (left w p)).size < (shape w p).size)
+      × ((shape w (right w p)).size < (shape w p).size)
+smaller w p t here s =
+    let size : (shape w p).size ≡ suc ((shape w (left w p)).size + (shape w (right w p)).size) =
+      grind only (routine, D.open_shape, here, s.ok) in
+    (omega size, omega size)
+
+-- A call changed the tree `p` of the world `w` to one with the value `t`. All
+-- else that existed before is the same.
+pub record Changed (w now : World) (p : Ref One) (t : tree (Bits 64)) : Type 0 where
+  pub on : Tree now p t
+  pub next : w.next ≤ now.next
+  pub heap : (i : Loc) → i.0 < w.next → (shape w p).nodes i ≡ false → now.heap i ≡ w.heap i
+  pub own : (i : Loc) → i.0 < w.next → (shape w p).nodes i ≡ false → now.own i ≡ w.own i
+  pub source :
+      (i : Loc) → (shape now p).nodes i ≡ true → (w.next ≤ i.0) ⊎ ((shape w p).nodes i ≡ true)
+
+-- A tree that has no memory in common with the changed one is the same.
+pub kept : {w now : World} {p r : Ref One} {t b : tree (Bits 64)}
+    → Tree w r b
+    → Changed w now p t
+    → ((i : Loc) → (shape w r).nodes i ≡ true → (shape w p).nodes i ≡ false)
+    → T.Found (shape w r) (shape now r)
+kept {w} {now} {p} {r} s c apart =
+    D.keep_shape w.heap now.heap r s.ok λ i e. sym (c.heap i (s.old i e) (apart i e))
+
+pub still : {w now : World} {p r : Ref One} {t b : tree (Bits 64)}
+    → Tree w r b
+    → Changed w now p t
+    → ((i : Loc) → (shape w r).nodes i ≡ true → (shape w p).nodes i ≡ false)
+    → Tree now r b
+still {w} {now} s c apart =
+    let same = kept s c apart in
+    record {
+      ok = same.ok;
+      value = sym same.same.value ∙ s.value;
+      mine = grind only (same.same.nodes, s.mine, s.old, c.own, apart);
+      old = λ i e. omega (s.old i (same.same.nodes i ∙ e), c.next);
+    }
+
+-- What a call on one of the subtrees leaves of the node itself
+mod _ {w now : World} (p : Ref One) {q : Ref One} {t : tree (Bits 64)} (here : p.nil ≡ false)
+    (c : Changed w now q t) (mine : (i : Loc) → ref_region p i ≡ true → Full w i)
+    (old : (i : Loc) → ref_region p i ≡ true → i.0 < w.next)
+    (apart : (i : Loc) → ref_region p i ≡ true → (shape w q).nodes i ≡ false) where
+  field_kept : (k : ℕ) → now.heap (at p k) ≡ w.heap (at p k)
+  field_kept k =
+      let inside = in_object p k here in
+      c.heap (at p k) (old (at p k) inside) (apart (at p k) inside)
+
+  mine_kept : (i : Loc) → ref_region p i ≡ true → Full now i
+  mine_kept i e = c.own i (old i e) (apart i e) ∙ mine i e
+
+  old_kept : (i : Loc) → ref_region p i ≡ true → i.0 < now.next
+  old_kept i e = omega (old i e, c.next)
+
+  -- New nodes are new, so they are no part of what existed before.
+  apart_kept : (K : Loc → Bool)
+      → ((i : Loc) → K i ≡ true → i.0 < w.next)
+      → ((i : Loc) → K i ≡ true → (shape w q).nodes i ≡ false)
+      → (i : Loc) → K i ≡ true
+      → (shape now q).nodes i ≡ false
+  apart_kept K before not_q i e = go ((shape now q).nodes i) refl
+    where
+      go : (b : Bool) → (shape now q).nodes i ≡ b → b ≡ false
+      go false _ = refl
+      go true found = either (c.source i found)
+        where
+          either : (w.next ≤ i.0) ⊎ ((shape w q).nodes i ≡ true) → true ≡ false
+          either (inl new) = absurd (omega (new, before i e))
+          either (inr was) = sym was ∙ not_q i e
+
+pub left_changed : {w now : World} {p l r : Ref One} {a b t : tree (Bits 64)} {x : Bits 64}
+    → p.nil ≡ false
+    → Node w p l r a x b
+    → Changed w now l t
+    → Node now p l r t x b
+left_changed {w} {now} {p} {l} {r} here n c =
+    let field = field_kept p here c n.mine n.old n.not_left in
+    let not_l : (i : Loc) → (shape w r).nodes i ≡ true → (shape w l).nodes i ≡ false =
+      grind only n.apart in
+    let same = kept n.on_right c not_l in
+    record {
+      is_left = ap mem_ref.dec (field 0) ∙ n.is_left;
+      is_right = ap mem_ref.dec (field 2) ∙ n.is_right;
+      is_value = ap mem_bits.dec (field 1) ∙ n.is_value;
+      on_left = c.on;
+      on_right = still n.on_right c not_l;
+      mine = mine_kept p here c n.mine n.old n.not_left;
+      old = old_kept p here c n.mine n.old n.not_left;
+      not_left = apart_kept p here c n.mine n.old n.not_left (ref_region p) n.old n.not_left;
+      not_right = λ i e. sym (same.same.nodes i) ∙ n.not_right i e;
+      apart =
+          let other =
+            apart_kept p here c n.mine n.old n.not_left (shape w r).nodes n.on_right.old not_l in
+          grind only (other, same.same.nodes);
+    }
+
+pub right_changed : {w now : World} {p l r : Ref One} {a b t : tree (Bits 64)} {x : Bits 64}
+    → p.nil ≡ false
+    → Node w p l r a x b
+    → Changed w now r t
+    → Node now p l r a x t
+right_changed {w} {now} {p} {l} {r} here n c =
+    let field = field_kept p here c n.mine n.old n.not_right in
+    let same = kept n.on_left c n.apart in
+    record {
+      is_left = ap mem_ref.dec (field 0) ∙ n.is_left;
+      is_right = ap mem_ref.dec (field 2) ∙ n.is_right;
+      is_value = ap mem_bits.dec (field 1) ∙ n.is_value;
+      on_left = still n.on_left c n.apart;
+      on_right = c.on;
+      mine = mine_kept p here c n.mine n.old n.not_right;
+      old = old_kept p here c n.mine n.old n.not_right;
+      not_left = λ i e. sym (same.same.nodes i) ∙ n.not_left i e;
+      not_right = apart_kept p here c n.mine n.old n.not_right (ref_region p) n.old n.not_right;
+      apart = λ i e.
+          apart_kept p here c n.mine n.old n.not_right (shape w l).nodes n.on_left.old n.apart i
+            (same.same.nodes i ∙ e);
+    }
+
+-- The assignment `p.Left, p.Right = p.Right, p.Left`
+pub swapped : {w now : World} {p l r : Ref One} {a b : tree (Bits 64)} {x : Bits 64}
+    → Node w p l r a x b
+    → left now p ≡ r
+    → right now p ≡ l
+    → value now p ≡ value w p
+    → ((i : Loc) → ref_region p i ≡ false → now.heap i ≡ w.heap i)
+    → ((i : Loc) → now.own i ≡ w.own i)
+    → now.next ≡ w.next
+    → Node now p r l b x a
+swapped {w} {now} {p} {l} {r} {a} {b} n is_left is_right is_value heap own next =
+    let new_left : Tree now r b = moved n.on_right n.not_right in
+    let new_right : Tree now l a = moved n.on_left n.not_left in
+    record {
+      is_left = is_left;
+      is_right = is_right;
+      is_value = is_value ∙ n.is_value;
+      on_left = new_left;
+      on_right = new_right;
+      mine = λ i e. own i ∙ n.mine i e;
+      old = λ i e. omega (n.old i e, next);
+      not_left = λ i e. sym ((same n.on_right n.not_right).same.nodes i) ∙ n.not_right i e;
+      not_right = λ i e. sym ((same n.on_left n.not_left).same.nodes i) ∙ n.not_left i e;
+      apart = grind only ((same n.on_right n.not_right).same.nodes,
+          (same n.on_left n.not_left).same.nodes, n.apart);
+    }
+  where
+    same : {q : Ref One} {t : tree (Bits 64)}
+        → Tree w q t
+        → ((i : Loc) → ref_region p i ≡ true → (shape w q).nodes i ≡ false)
+        → T.Found (shape w q) (shape now q)
+    same {q} s not_q = D.keep_shape w.heap now.heap q s.ok (grind only (heap, not_q))
+
+    moved : {q : Ref One} {t : tree (Bits 64)}
+        → Tree w q t
+        → ((i : Loc) → ref_region p i ≡ true → (shape w q).nodes i ≡ false)
+        → Tree now q t
+    moved s not_q =
+        let found = same s not_q in
+        record {
+          ok = found.ok;
+          value = sym found.same.value ∙ s.value;
+          mine = λ i e. own i ∙ s.mine i (found.same.nodes i ∙ e);
+          old = λ i e. omega (s.old i (found.same.nodes i ∙ e), next);
+        }
+
+abbrev pub exchanged : World → Ref One → World
+exchanged w p = write (write w (at p 0) (enc mem_ref (right w p))) (at p 2) (enc mem_ref (left w p))
+
+pub exchange : {w : World} {p l r : Ref One} {a b : tree (Bits 64)} {x : Bits 64}
+    → p.nil ≡ false
+    → Node w p l r a x b
+    → Node (exchanged w p) p r l b x a
+exchange here n =
+    swapped n (grind only (routine, n.is_right)) (grind only (routine, n.is_left))
+      (grind only routine) (grind only (routine, here)) (λ _. refl) refl
+
+-- The size of the other subtree, for the second recursive call
+pub same_size : {w now : World} {p l r : Ref One} {a b t : tree (Bits 64)} {x : Bits 64}
+    → Node w p l r a x b
+    → Changed w now l t
+    → (shape now r).size ≡ (shape w r).size
+same_size n c = sym (kept n.on_right c (grind only n.apart)).same.size

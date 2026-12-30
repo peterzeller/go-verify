@@ -139,8 +139,12 @@ func gvSmaller[T any](x, param T) T {
 	return x
 }
 
-// gvMeasure is a length, or a number with 0 for all negative ones.
+// gvMeasure is a length, the size of a declared type, or a number with 0 for
+// all negative ones.
 func gvMeasure(x any) *big.Int {
+	if d, ok := x.(*gvData); ok {
+		return big.NewInt(int64(d.size))
+	}
 	switch v := reflect.ValueOf(x); v.Kind() {
 	case reflect.Slice, reflect.String:
 		return big.NewInt(int64(v.Len()))

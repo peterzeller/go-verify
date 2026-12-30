@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
+	"strings"
 )
 
 // Contracts add a few types to those of Go. They are encoded as structs
@@ -154,6 +155,13 @@ func TypeString(t types.Type) string {
 	if sig, ok := IsLogicalFunction(t); ok {
 		t = sig
 	}
+	if named, ok := t.(*types.Named); ok && IsInductive(t) && named.TypeArgs().Len() > 0 {
+		var args []string
+		for a := range named.TypeArgs().Types() {
+			args = append(args, TypeString(a))
+		}
+		return named.Obj().Name() + "[" + strings.Join(args, ", ") + "]"
+	}
 	return types.TypeString(t, func(p *types.Package) string { return p.Name() })
 }
 
@@ -195,12 +203,19 @@ type Definition struct {
 	// File is nil for a definition of a shipped contract, which each
 	// program states for itself.
 	File *DefinitionFile
+	// Formal are the type parameters of a generic definition, as they stand in
+	// Params and Body. An instance of it has these types replaced by Actual.
+	Formal  []types.Type
+	Generic *Definition
+	Actual  []types.Type
 }
 
-// A DefinitionFile holds the definitions of one contract file. They become
-// one antt module, which proofs about different functions share.
+// A DefinitionFile holds the definitions and types of one contract file. They
+// become one antt module, which proofs about different functions share.
+// Generic types stand for themselves.
 type DefinitionFile struct {
 	Module string
+	Types  []types.Type
 	Defs   []*Definition
 }
 
@@ -446,6 +461,18 @@ func Operands(v Value) []Value {
 		return x.Args
 	case Deref:
 		return []Value{x.Root}
+	case Construct:
+		return x.Args
+	case BuiltBy:
+		return []Value{x.X}
+	case Component:
+		return []Value{x.X}
+	case Match:
+		out := []Value{x.X}
+		for _, c := range x.Cases {
+			out = append(out, c.Body)
+		}
+		return out
 	}
 	return nil
 }
@@ -521,6 +548,8 @@ func Executable(v Value) bool {
 	switch v.Node.(type) {
 	case Satisfies, Abstract:
 		return false // unknown functions
+	case Construct, BuiltBy, Component, Match:
+		return false
 	}
 	if v.Type != nil {
 		if c, ok := ContentsOf(v.Type); ok && c.Kind != Seq {

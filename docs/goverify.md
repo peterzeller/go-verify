@@ -569,10 +569,59 @@ def all(xs []int, P func(int) bool) bool {
 requires all(xs, func(x int) bool { return x < limit })
 ```
 
-- Definitions are local to the file. They can call one another, and a definition [can call itself](#recursive-definitions).
-- All definitions of a file are in one generated module, so the proofs of its functions can [share lemmas](#shared-lemmas). The native worker can run them.
+- All contract files of a package share their definitions, so a name can be defined only once per package. A `.goverify` file without a matching Go file can hold definitions and [types](#mathematical-types) for the others, as [model.goverify](../examples/models/model.goverify) does. Two files can't use each other's definitions in a circle.
+- Definitions can call one another, and a definition [can call itself](#recursive-definitions).
+- All definitions of a file are in one generated module, so proofs can [share lemmas](#shared-lemmas) about them. The native worker can run them.
 
 With `ensures forall P func(int) bool { all(xs, P) implies P(result) }`, a function promises that any property shared by all elements also holds for its result. For a definition over structs see [FirstPoint](../examples/values/example.goverify). The [hex contracts](../testdata/hex/hex.goverify) combine several definitions over bytes and sequences.
+
+### Mathematical types
+
+A contract file can declare types of its own, to describe what a program computes without its data structures:
+
+```text
+type stack[T] = seq[T]
+type tree[T] = leaf | node(left tree[T], value T, right tree[T])
+type option[T] = none | some(value T)
+```
+
+`stack[int]` is another name for `seq[int]`. A `tree[int]` is a `leaf`, or a `node` with two trees and a number. Its values are always finite and never change. These types exist only in contracts.
+
+| In a contract | Meaning |
+| --- | --- |
+| `node(leaf, 3, leaf)`, `none` | A value. The type arguments follow from the arguments or from the place. If they don't, write `none[int]`. |
+| `t is node` | Whether `t` was built with `node` |
+| `t.value` | A field. A proof has to show that `t` has it, so ask first: `t is node && t.value > 0`. |
+| `t == mirror(u)` | The same constructor with the same fields |
+
+A definition can end with a `switch` in place of a `return`, also inside an `if`. It needs a case for every constructor. The names in a case stand for the fields, and `_` skips one.
+
+```text
+def mirror[T](t tree[T]) tree[T] {
+    switch t {
+    case leaf: return leaf
+    case node(l, x, r): return node(mirror(r), x, mirror(l))
+    }
+}
+```
+
+- **Fields** can have any contract type except a function. Constructors can share a field name if it has the same type in both.
+- **Recursion.** Only a field can have the declared type, directly and with the same type parameters. So `kids seq[tree[T]]` and two types that contain each other are unsupported. One constructor must do without the type, because it would have no values otherwise.
+- **Equality** needs fields that `==` can tell apart in a contract. A type with a `float64` or a slice as a field can't be compared.
+- **Names.** A constructor can't have the name of a definition or of another constructor in the package, and a type can't have the name of a Go declaration in it.
+
+The [models example](../examples/models/tree.goverify) proves that a function that exchanges pointers computes `mirror`, where [`shape`](#linked-data-structures) relates the memory to a tree. Its [stack](../examples/models/stack.goverify) gives an interface a model with [`Model`](#interface-contracts).
+
+### Type parameters
+
+A definition can have type parameters, as `mirror` does. One without a constraint can stand for any contract type. `[K comparable, V any]` allows `==` on values of type `K`, which must then be a type whose values equality can tell apart.
+
+- The type arguments usually follow from the call. Otherwise write them, as in `empty[int]()`. To pass such a definition as a value, always write them: `all(xs, positive[int])`.
+- A recursive call has the same type arguments.
+- A definition with type parameters can't own memory. If it calls itself, it can't read memory or use an interface contract either.
+- The generated module has one definition for all types, so one lemma covers them all. [mirror_twice](../proofs/Lemmas/Model.antt) is an example.
+
+Interface contracts and specifications of functions have no type parameters yet.
 
 ### Recursive definitions
 
@@ -592,6 +641,7 @@ The verifier has to see that the recursion ends. One parameter must get smaller 
 | --- | --- |
 | Sequence, slice or string `s` | A part of it, such as `s[1:]` or `s[:len(s)-1]` |
 | `integer` or Go integer `n` | `n` minus a positive constant, or `n` divided by a constant above 1 |
+| Value `t` of a [declared type](#mathematical-types) | A part of it: a field such as `t.left`, or a name from a `case` |
 
 The other parameters can change freely, as an accumulator does. There is no syntax for a measure yet, so `gcd(b, a % b)` or a search between `lo` and `hi` is rejected. So are definitions that call each other in a circle and recursion through a function value. A definition with the result type `assertion` can't call itself. Linked lists and trees have [their own form](#linked-data-structures), which needs no measure.
 
@@ -647,7 +697,7 @@ accepted_joined f (x ∷ xs) ys = omega (accepted_joined f xs ys)
 
 [CountBoth](../examples/recursion/proofs/CountBoth.antt) imports this fact with `from goverify.Lemmas.Recursion use accepted_joined`. [Count](../examples/recursion/proofs/Count.antt) uses its one-element consequence `accepted_next`. The lemma `count_is` relates `accepted` to the translated contract definition.
 
-Keep shared lemmas under `proofs/Lemmas/` at the module root. Generation preserves these files. Use `go-verify check` to recheck the saved proofs and their imports. A missing import, a cycle or a hole in a shared lemma prevents verification of the proofs that depend on it. The search of `prove` doesn't use shared lemmas.
+Contracts have no syntax for lemmas. Write them in antt, where every lemma has a proof. Keep shared lemmas under `proofs/Lemmas/` at the module root. Generation preserves these files. Use `go-verify check` to recheck the saved proofs and their imports. A missing import, a cycle or a hole in a shared lemma prevents verification of the proofs that depend on it. The search of `prove` doesn't use shared lemmas.
 
 Quantifiers bind names only inside the braces. Parameters may be grouped as in `a, b int`.
 
@@ -794,7 +844,7 @@ implement Stream for (c *counter) {
 }
 ```
 
-- **Memory of a type.** A pointer to a struct owns that struct, and any other type owns nothing. A type can declare something else, once for all its contracts: `memory (s *source) { owns s; owns s.data }`. Put the parts on separate lines or separate them with `;`. An `if` can make a part depend on a value.
+- **Memory of a type.** A pointer to a struct owns that struct, and any other type owns nothing. A type can declare something else, once for all its contracts: `memory (s *source) { owns s; owns s.data }`. Put the parts on separate lines or separate them with `;`. An `if` can make a part depend on a value. A part can't be a whole [linked data structure](#linked-data-structures) yet.
 - **Permissions.** `read(x)` and `write(x)` for an interface value `x` cover what its dynamic type declares. For `s := stream(c)`, `write(s)` and `write(c)` are the same if `c` owns only its struct.
 - **Two values.** With `borrows write(s) && write(t)`, the two values can't overlap. A call of `s.next()` therefore leaves `t` as it was, without a clause about it. [Skip](../examples/interfaces/stream.goverify) shows this.
 - `x is C` and the functions of `C` read the memory of `x`, so they need `read(x)`.

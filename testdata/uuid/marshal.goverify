@@ -1,3 +1,4 @@
+package uuid
 
 func (u UUID) MarshalText() (text []byte, err error) {
     borrows read(u)

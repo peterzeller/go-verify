@@ -88,10 +88,14 @@ const (
 	satisfiesExpr // x is C, where the text is C
 	assertExpr    // x.(T)
 	nothingExpr   // the end of a memory declaration
+	switchExpr    // args are the value and the cases, whose text is a constructor
+	caseExpr      // the params are the fields and the only arg is the body
+	instanceExpr  // f[int], where the only arg is f
 )
 
 // A call of a name keeps it as the text. Other calls have a callee. A
-// literal or a quantifier over a type refers to that type.
+// literal or a quantifier over a type refers to that type. An index such as
+// f[t] can be a type argument too, and then has types.
 type expr struct {
 	lexeme
 	form   exprKind
@@ -100,6 +104,7 @@ type expr struct {
 	binder lexeme
 	typ    *typeRef
 	params []param
+	types  []*typeRef
 }
 
 // A required operand is always present. A subslice may also have
@@ -291,7 +296,7 @@ func (p *parser) expression(minPrec int) *expr {
 	default:
 		fail(invalid, t.pos, "expected expression, got %q", t.text)
 	}
-	for p.cur().tok == token.LBRACK || p.cur().tok == token.PERIOD || p.cur().tok == token.LPAREN && x.form == fieldExpr {
+	for p.cur().tok == token.LBRACK || p.cur().tok == token.PERIOD || p.cur().tok == token.LPAREN && (x.form == fieldExpr || x.types != nil) {
 		if p.cur().tok == token.LPAREN {
 			open := p.pop()
 			x = &expr{lexeme: lexeme{open.tok, x.text, x.pos}, form: callExpr, callee: x, args: p.arguments()}
@@ -305,6 +310,14 @@ func (p *parser) expression(minPrec int) *expr {
 			}
 			x = &expr{lexeme: p.name(), form: fieldExpr, args: []*expr{x}}
 			continue
+		}
+		var args []*typeRef
+		if x.form == nameExpr {
+			var only bool
+			if args, only = p.typeArguments(); only {
+				x = &expr{lexeme: x.lexeme, form: instanceExpr, args: []*expr{x}, types: args}
+				continue
+			}
 		}
 		op := p.pop()
 		var lo, hi *expr
@@ -321,7 +334,7 @@ func (p *parser) expression(minPrec int) *expr {
 				x = &expr{lexeme: op, form: subSliceExpr, args: []*expr{x, lo, hi}}
 			}
 		} else {
-			x = &expr{lexeme: op, form: indexExpr, args: []*expr{x, lo}}
+			x = &expr{lexeme: op, form: indexExpr, args: []*expr{x, lo}, types: args}
 		}
 		p.want("]")
 	}
@@ -343,12 +356,42 @@ func (p *parser) expression(minPrec int) *expr {
 	}
 }
 
+// typeArguments reads [int, string] after a name. Only is set if this can't
+// be an index. Otherwise it leaves the tokens to the caller.
+func (p *parser) typeArguments() (args []*typeRef, only bool) {
+	start := p.at
+	attempt := func(parse func()) bool {
+		p.at = start + 1
+		return diagnose(parse).status == 0
+	}
+	if !attempt(func() {
+		for {
+			args = append(args, p.typeRef())
+			if p.eat("]") {
+				return
+			}
+			p.want(",")
+		}
+	}) {
+		p.at = start
+		return nil, false
+	}
+	end := p.at
+	if attempt(func() { p.expression(implicationLevel); p.want("]") }) {
+		p.at = start
+		return args, false
+	}
+	p.at = end
+	return args, true
+}
+
 // A typeRef with a contents name has a member type. For a dict that is
 // the key.
 type typeRef struct {
 	kind            refKind
 	name            string
 	qualifier       string
+	args            []*typeRef // of a type with parameters
 	key, elem       *typeRef
 	length          string        // of an array, a literal or a constant
 	dir             types.ChanDir // of a channel
@@ -446,6 +489,15 @@ func (p *parser) typeRef() *typeRef {
 		if p.eat(".") {
 			ref.qualifier, ref.name = ref.name, p.name().text
 		}
+		if p.eat("[") {
+			for {
+				ref.args = append(ref.args, p.typeRef())
+				if p.eat("]") {
+					break
+				}
+				p.want(",")
+			}
+		}
 		return ref
 	}
 }
@@ -471,6 +523,8 @@ type declaration struct {
 	spec                       string
 	uses                       map[string]lexeme
 	params                     []param
+	typeParams                 []typeParam // only for a definition
+	formal                     []types.Type
 	body                       *expr    // only for a definition
 	defResult                  *typeRef // only for a definition
 	borrows, requires, ensures clauseList
@@ -502,7 +556,9 @@ type specFile struct {
 	path       string
 	specKeys   map[string][]string // Go function to proof keys in declaration order
 	shared     *ir.DefinitionFile  // see definitionFile
+	elaborated bool                // whether shared is complete
 	invariants []*typeInvariant
+	types      []*mathType
 	contracts  []*contractDecl // of interfaces
 	blocks     []*implementDecl
 	memories   []*memoryDecl
@@ -553,6 +609,10 @@ func parseContracts(path string, data []byte) *specFile {
 			continue
 		}
 		if p.eat("type") {
+			if next := p.toks[min(p.at+1, len(p.toks)-1)].text; next == "=" || next == "[" {
+				sf.types = append(sf.types, p.mathType())
+				continue
+			}
 			sf.invariants = append(sf.invariants, p.typeSpec(sf, data))
 			continue
 		}
@@ -611,6 +671,9 @@ func parseContracts(path string, data []byte) *specFile {
 		}
 		if _, contents := ir.ContentsKindOf(d.name.text); isDef && (contents || builtinNames[d.name.text]) {
 			fail(invalid, d.name.pos, "reserved builtin %s", d.name.text)
+		}
+		if isDef && p.cur().text == "[" {
+			d.typeParams = p.typeParams()
 		}
 		d.params = p.params(nil)
 		if len(recv) == 1 {
@@ -838,8 +901,39 @@ func (p *parser) definitionBody() *expr {
 		p.eat(";")
 		return &expr{lexeme: head, form: ownsExpr, args: []*expr{x, p.definitionBody()}}
 	}
+	if head := p.cur(); head.tok == token.SWITCH {
+		p.pop()
+		out := &expr{lexeme: head, form: switchExpr, args: []*expr{p.expression(implicationLevel)}}
+		p.want("{")
+		for !p.eat("}") {
+			p.want("case")
+			out.args = append(out.args, p.switchCase())
+		}
+		p.eat(";")
+		return out
+	}
 	p.want("return")
 	x := p.expression(implicationLevel)
 	p.eat(";")
 	return x
+}
+
+// switchCase reads NODE(l, v, r): return ... after case.
+func (p *parser) switchCase() *expr {
+	out := &expr{lexeme: p.name(), form: caseExpr}
+	seen := map[string]bool{"_": true}
+	for open := p.eat("("); open && !p.eat(")"); {
+		n := p.pop()
+		if n.text != "_" && (n.tok != token.IDENT || reserved[n.text] || seen[n.text] || n.text == "result") {
+			fail(invalid, n.pos, "expected a new name, got %q", n.text)
+		}
+		seen[n.text] = true
+		out.params = append(out.params, param{name: n.text})
+		if p.cur().text != ")" {
+			p.want(",")
+		}
+	}
+	p.want(":")
+	out.args = []*expr{p.definitionBody()}
+	return out
 }

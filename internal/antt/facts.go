@@ -136,6 +136,8 @@ func (p printer) fact(v ir.Value) term {
 				return that(order(x.Op, p.number(a, x.X.Type), p.number(b, x.Y.Type)))
 			})
 		}
+	case ir.Match:
+		return p.need(p.value(x.X), func(a term) term { return p.match(x, a, printer.fact) })
 	case ir.MathBinary:
 		return p.need2(x.X, x.Y, func(a, b term) term {
 			switch x.Op {
@@ -372,24 +374,24 @@ func (p printer) quantifier(x ir.Quantifier) term {
 			if c.Kind == ir.Dict {
 				a = app("K.keys", a)
 			}
-			return below(app("W.count", a), known{value: app("W.nth", zeroValue(d.Type), a, i)})
+			return below(app("W.count", a), known{value: app("W.nth", p.defs.zeroValue(d.Type), a, i)})
 		})
 	}
 	if isString(d.X.Type) {
 		return p.need(p.value(*d.X), func(a term) term {
-			return below(app("W.count", a), known{value: app("W.nth", zeroValue(d.Type), a, i)})
+			return below(app("W.count", a), known{value: app("W.nth", p.defs.zeroValue(d.Type), a, i)})
 		})
 	}
 	switch t := guard.Underlying(d.X.Type).(type) {
 	case *types.Array:
 		return p.need(p.value(*d.X), func(a term) term {
-			return below(length(t), known{value: app("W.item", length(t), zeroValue(t.Elem()), a, i)})
+			return below(length(t), known{value: app("W.item", length(t), p.defs.zeroValue(t.Elem()), a, i)})
 		})
 	case *types.Map:
 		return p.need(p.value(*d.X), func(a term) term {
 			return p.need(p.mapContents(d.X.Type, t, a), func(e term) term {
 				keys := app("K.keys", e)
-				return below(app("W.count", keys), known{value: app("W.nth", zeroValue(d.Type), keys, i)})
+				return below(app("W.count", keys), known{value: app("W.nth", p.defs.zeroValue(d.Type), keys, i)})
 			})
 		})
 	}
@@ -444,7 +446,7 @@ func (p printer) bounded(x ir.Quantifier) term {
 		unsupported("a quantifier over all of %s in a recursive definition", d.Type)
 	}
 	items := func(a term) term {
-		return below(app("W.count", a), app("W.nth", zeroValue(d.Type), a, i), term{})
+		return below(app("W.count", a), app("W.nth", p.defs.zeroValue(d.Type), a, i), term{})
 	}
 	if c, ok := ir.ContentsOf(d.X.Type); ok || isString(d.X.Type) {
 		return p.bind(p.value(*d.X), func(a term) term {
@@ -457,7 +459,7 @@ func (p printer) bounded(x ir.Quantifier) term {
 	return p.bind(p.value(*d.X), func(a term) term {
 		switch t := guard.Underlying(d.X.Type).(type) {
 		case *types.Array:
-			return below(length(t), app("W.item", length(t), zeroValue(t.Elem()), a, i), term{})
+			return below(length(t), app("W.item", length(t), p.defs.zeroValue(t.Elem()), a, i), term{})
 		case *types.Map:
 			return p.bind(p.mapContents(d.X.Type, t, a), func(e term) term { return items(app("K.keys", e)) })
 		case *types.Slice:
@@ -589,6 +591,10 @@ type definitions struct {
 	// and contract is the one whose record is being printed.
 	given    *given
 	contract *ir.InterfaceContract
+	// needs is what the generic definition that is being printed has to know
+	// about its type parameters, and generics that of the finished ones.
+	needs    map[string]bool
+	generics map[string]map[string]bool
 	// inline holds the files of the recursive definitions that use these.
 	inline map[string]*ir.DefinitionFile
 }

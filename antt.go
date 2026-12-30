@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -88,12 +89,12 @@ func (a artifact) anttModules() map[string]string {
 	d := diagnose(func() {
 		text, files := antt.Module(a.program, anttKey(a.key))
 		modules[anttKey(a.key)] = text
-		for _, f := range files {
-			modules[antt.DefinitionModule(f)] = antt.Definitions(f)
-		}
 		if use := a.program.Interfaces; use != nil {
-			modules[antt.InterfaceModule(use.File)] = antt.Interfaces(use.File)
+			records, more := antt.Interfaces(use.File)
+			modules[antt.InterfaceModule(use.File)] = records
+			files = append(files, more...)
 		}
+		maps.Copy(modules, antt.Modules(files))
 	})
 	if d.status != 0 {
 		fail(d.status, token.Position{}, "%s: %s", name, d.text)

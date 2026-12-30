@@ -1,0 +1,45 @@
+-- Facts about the types in examples/models/model.goverify.
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from goverify.GV.Auto use routine
+from goverify.GV.Expr use eval, safe
+from goverify.GV.Recursion use smaller_is
+from goverify.GV.Solve use words
+from goverify.GV.World use count, joined, take
+from goverify.Generated.examples_models_Definitions_model use
+    def_mirror, equation_mirror, leaf, node, tree
+use native.Int as Z
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- mirror always has a value.
+pub defined : {T : Type 0} (t : tree T) → safe (def_mirror t)
+defined leaf = grind only (routine, words, smaller_is, equation_mirror)
+defined (node l x r) =
+    grind only (routine, words, smaller_is, equation_mirror, defined l, defined r)
+
+abbrev pub mirror : {T : Type 0} → tree T → tree T
+mirror t = eval (def_mirror t)
+
+pub mirror_node : {T : Type 0} (l : tree T) (x : T) (r : tree T)
+    → mirror (node l x r) ≡ node (mirror r) x (mirror l)
+mirror_node l x r = grind only (routine, words, smaller_is, equation_mirror, defined l, defined r)
+
+pub mirror_twice : {T : Type 0} (t : tree T) → mirror (mirror t) ≡ t
+mirror_twice leaf = grind only (routine, words, smaller_is, equation_mirror)
+mirror_twice (node l x r) = grind only (mirror_node, mirror_twice l, mirror_twice r)
+
+-- A stack tells what was pushed last, and on which stack.
+pub pushed :
+    {T : Type 0} (s t : List T) (x y : T) → joined s [ x ] ≡ joined t [ y ] → (s ≡ t) × (x ≡ y)
+pushed [] [] x y e = grind only e
+pushed [] [ b ] x y e = absurd (grind only e)
+pushed [] (b ∷ c ∷ t) x y e = absurd (grind only e)
+pushed [ a ] [] x y e = absurd (grind only e)
+pushed (a ∷ c ∷ s) [] x y e = absurd (grind only e)
+pushed (a ∷ s) (b ∷ t) x y e =
+    let rest : joined s [ x ] ≡ joined t [ y ] = grind only e in grind only (e, pushed s t x y rest)
+
+pub take_some :
+    {T : Type 0} (n : ℕ) (s : List T) → Z.◌<◌ (Z.of_nat 0) (Z.of_nat (count (take n s))) → 0 < n
+take_some zero s h = absurd (omega (Z.linear, h))
+take_some (suc n) s h = omega

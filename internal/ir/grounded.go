@@ -324,7 +324,7 @@ func (f *InterfaceFile) circular(c *InterfaceContract, list []reference) *Interf
 // shows. It may be false for such a value.
 func Total(v Value) bool {
 	switch x := v.Node.(type) {
-	case Bound, Input, Const, Number, Zero, Mathematical, Unary, Choice, Select, Record, Lambda, Satisfies, Abstract, SameType, Holding, Invoke:
+	case Bound, Input, Const, Number, Zero, Mathematical, Unary, Choice, Select, Record, Lambda, Satisfies, Abstract, SameType, Holding, Invoke, Construct, BuiltBy, Match:
 	case FunctionOf:
 		return !x.Def.Recursive && Total(x.Def.Body)
 	case Binary:

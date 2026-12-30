@@ -27,7 +27,9 @@ func header(text string) string {
 	used := map[string]bool{}
 	for _, word := range strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune(" \n(){},;", r) }) {
 		used[word] = true
-		used["◌≡◌"] = used["◌≡◌"] || word == "≡"
+		if word == "≡" || word == "+" || word == "&&" {
+			used["◌"+word+"◌"] = true
+		}
 		if module, _, ok := strings.Cut(word, "."); ok {
 			used[module] = true
 		}
@@ -233,7 +235,7 @@ func module(p *ir.Program) (string, *definitions) { return moduleFor(p, false, f
 func moduleFor(p *ir.Program, testing, linked bool, name string) (string, *definitions) {
 	p = guard.Ptr(p)
 	var b strings.Builder
-	defs := &definitions{out: &b, testing: testing, names: map[string]string{}, taken: map[string]bool{}, bodies: map[string]term{}, loops: map[string]loopInfo{}, facts: map[string]predicate{}, values: map[string]term{}, given: newGiven(p.Interfaces)}
+	defs := &definitions{out: &b, testing: testing, names: map[string]string{}, taken: map[string]bool{}, bodies: map[string]term{}, loops: map[string]loopInfo{}, facts: map[string]predicate{}, values: map[string]term{}, generics: map[string]map[string]bool{}, given: newGiven(p.Interfaces)}
 	for id, c := range p.Helpers {
 		if callsItself(p, id) {
 			continue
@@ -265,7 +267,7 @@ func moduleFor(p *ir.Program, testing, linked bool, name string) (string, *defin
 			if x, ok := v.Init.Node.(ir.Input); ok {
 				zero = printer{inputs: p.Contract}.input(int(x))
 			} else {
-				zero = zeroValue(v.Type)
+				zero = defs.zeroValue(v.Type)
 			}
 		}
 		fields[i] = field{fieldName(v.Name), typ}
@@ -681,10 +683,10 @@ func (m commands) make(x ir.Make) term {
 	})
 	rest := lambda(id, app("C.bind", inBody(slice), lambda(local(x.ID), m.next(x.ID, m.defs.dataType(x.Type), x.Next))))
 	if x.Elements == nil {
-		return app("C.alloc", lambda("now _", app("W.zeros", m.defs.encoding(elem), zeroValue(elem))), rest)
+		return app("C.alloc", lambda("now _", app("W.zeros", m.defs.encoding(elem), m.defs.zeroValue(elem))), rest)
 	}
 	return app("C.bind", inBody(m.values(x.Elements, list)), lambda(items,
-		app("C.alloc", lambda("now _", app("W.listed", m.defs.encoding(elem), zeroValue(elem), atom(items))), rest)))
+		app("C.alloc", lambda("now _", app("W.listed", m.defs.encoding(elem), m.defs.zeroValue(elem), atom(items))), rest)))
 }
 
 // newMap allocates an empty map.
@@ -706,7 +708,7 @@ func (m commands) append(x ir.Append) term {
 	}
 	return app("C.bind", m.at(x.Slice), lambda(items, app("C.bind", m.at(x.Element), lambda(last,
 		app("C.append", m.defs.encoding(elem), atom(strconv.FormatUint(uint64(x.Layout), 10)),
-			atom(strconv.FormatUint(uint64(x.Limit), 10)), zeroValue(elem), m.defs.labelled(x.Slice.Type, atom(items)), atom(last), rest)))))
+			atom(strconv.FormatUint(uint64(x.Limit), 10)), m.defs.zeroValue(elem), m.defs.labelled(x.Slice.Type, atom(items)), atom(last), rest)))))
 }
 
 func (m commands) call(x ir.Call) term {

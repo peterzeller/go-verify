@@ -42,9 +42,8 @@ func TestUUIDNative(t *testing.T) {
 func uuidWorkspace(t *testing.T, dir string) {
 	t.Helper()
 	root := "testdata/uuid/"
-	common := contents(t, root+"format.goverify")
-	for _, file := range []string{"uuid.goverify", "marshal.goverify"} {
-		write(filepath.Join(dir, file), common+contents(t, root+file))
+	for _, file := range []string{"format.goverify", "uuid.goverify", "marshal.goverify"} {
+		write(filepath.Join(dir, file), contents(t, root+file))
 	}
 	for _, name := range []string{"encodeHex", "UUID.MarshalText", "UUID.String"} {
 		write(filepath.Join(dir, "proofs", name+".antt"), contents(t, root+"proofs/"+name+".antt"))

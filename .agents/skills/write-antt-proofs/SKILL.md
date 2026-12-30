@@ -132,7 +132,7 @@ Clean up when the proof checks: remove facts that a solver doesn't need, inline 
 | The lemma | Place |
 |---|---|
 | helps one proof | above it in the same file, without `pub` |
-| is about a contract's definitions or helps several proofs | `proofs/Lemmas/NAME.antt` at the module root, used as `goverify.Lemmas.NAME` |
+| is about a contract's definitions or helps several proofs | `proofs/Lemmas/NAME.antt` at the module root, used as `goverify.Lemmas.NAME`. State it for any type `T` if the definition has type parameters, as [Model.antt](../../../proofs/Lemmas/Model.antt) does |
 | is about the model, for any program | the file of `antt/src/GV` from the table above |
 | is general mathematics | check antt's libraries first, then `antt/src/GV` |
 

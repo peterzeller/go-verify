@@ -30,7 +30,9 @@ type source struct {
 	safety               bool
 	library              *contractLibrary
 	constants            constantIndex
-	abstract             *interfaces // see the method interfaces
+	abstract             *interfaces  // see the method interfaces
+	math                 *mathematics // see the method mathematics
+	declaring            int          // types whose declaration is being resolved
 }
 
 func typeInfo() types.Info {
@@ -85,8 +87,25 @@ func (s *source) specFor(file *ast.File) *specFile {
 	if sf := s.contracts[path]; sf != nil {
 		return sf
 	}
-	sf := &specFile{pkg: s.pkg.Name(), imports: externalScope{library: s.library}}
 	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		return s.specAt(path)
+	}
+	if s.override != "" && s.workspace == nil {
+		for _, decl := range file.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok && ordinary(fn) {
+				fail(invalid, s.pos(fn), "missing contract file %s", path)
+			}
+		}
+	}
+	sf := &specFile{pkg: s.pkg.Name(), imports: externalScope{library: s.library}}
+	s.contracts[path] = sf
+	return sf
+}
+
+// specAt reads the contract file with this path.
+func (s *source) specAt(path string) *specFile {
+	sf := s.contracts[path]
+	if sf == nil {
 		sf = parseSpec(path)
 		if sf.pkg != s.pkg.Name() {
 			fail(invalid, token.Position{}, "package mismatch in %s, expected %s", path, s.pkg.Name())
@@ -101,14 +120,7 @@ func (s *source) specFor(file *ast.File) *specFile {
 			}
 		}
 		s.resolveInvariants(sf)
-	} else if s.override != "" && s.workspace == nil {
-		for _, decl := range file.Decls {
-			if fn, ok := decl.(*ast.FuncDecl); ok && ordinary(fn) {
-				fail(invalid, s.pos(fn), "missing contract file %s", path)
-			}
-		}
 	}
-	s.contracts[path] = sf
 	return sf
 }
 

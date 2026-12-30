@@ -100,9 +100,8 @@ The verifier therefore rejects a block that uses its own contract for a value th
 
 ## Left to do
 
-- **Lemmas (next).** A top-level `lemma`, such as `lemma reverse_twice(s seq[int]) { ensures reverse(reverse(s)) == s }`, with an antt proof that other proofs and the search can use. ✔ Every lemma is proved. There are no axioms, because one wrong axiom would make every proof worthless.
-- **Mathematical types (next).** Names such as `type stack = seq[int]` and inductive types such as trees. ✔ They are always defined and never just declared.
-- **Parameters.** `contract Semilattice[T](op func(T, T) T)` could leave the model open. An implementation would choose it, as in `implement Semilattice[set[int]](union) for (s Set)`.
+- **Memory with linked structures.** A `memory` declaration can't own a whole list or tree, so a type that keeps its data in one can't have a contract with `owns self`.
+- **Parameters.** [Mathematical types](../docs/goverify.md#mathematical-types) and definitions have type parameters, but contracts don't. `contract Semilattice[T](op func(T, T) T)` could leave the model open. An implementation would choose it, as in `implement Semilattice[set[int]](union) for (s Set)`.
 - **Tests on concrete values.** `go-verify test` rejects contracts that use an interface contract, so it can't find a counterexample.
 - **More freedom for wrappers.** A call through a helper function has no measure yet, and a contract with `owns self` can't have functions about two values of type `Self`.
 - **Reuse.** A contract can't be imported from another package's `.goverify` file, and a type of another package can't have a block.

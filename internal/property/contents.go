@@ -42,6 +42,16 @@ func references(t types.Type) bool {
 	if c, ok := ir.ContentsOf(t); ok {
 		return references(c.Range) || references(c.Elem)
 	}
+	if in, ok := ir.InductiveOf(t); ok {
+		for _, c := range in.Constructors {
+			for _, f := range c.Fields {
+				if !types.Identical(f.Type(), t) && references(f.Type()) {
+					return true
+				}
+			}
+		}
+		return false
+	}
 	switch u := guard.Underlying(t).(type) {
 	case *types.Pointer, *types.Slice, *types.Map, *types.Interface, *types.Signature, *types.Chan:
 		return true
@@ -93,6 +103,9 @@ func (a *Adapter) logicalType(t types.Type) ast.Expr {
 	if ir.IsError(t) {
 		return id("error")
 	}
+	if ir.IsInductive(t) {
+		return &ast.StarExpr{X: id("gvData")}
+	}
 	if c, ok := ir.ContentsOf(t); ok {
 		if !native(c.Range) || c.Kind == ir.Dict && !native(c.Elem) {
 			a.skip = true
@@ -121,7 +134,7 @@ func (a *Adapter) logicalType(t types.Type) ast.Expr {
 
 // native reports whether Go can compare members like the contract does.
 func native(t types.Type) bool {
-	if ir.IsInteger(t) || ir.IsNatural(t) || ir.IsError(t) {
+	if ir.IsInteger(t) || ir.IsNatural(t) || ir.IsError(t) || ir.IsInductive(t) {
 		return false
 	}
 	if _, ok := ir.ContentsOf(t); ok {
@@ -258,7 +271,7 @@ func (a *Adapter) contents(v ir.Value) ast.Expr {
 		}
 		return invoke(name, e(x.X), e(x.Index), e(x.Elem))
 	}
-	return nil
+	return a.inductive(v)
 }
 
 // selfName names the function that returns a recursive definition.

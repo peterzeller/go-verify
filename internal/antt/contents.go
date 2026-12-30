@@ -51,7 +51,7 @@ func (d *definitions) sameContents(c ir.Contents, a, b term) term {
 	case ir.Multiset:
 		return app("K.same_multiset", d.sameAt(c.Range), a, b)
 	}
-	return app("K.same_dict", d.equality(c.Range), d.sameAt(c.Elem), zeroValue(c.Elem), a, b)
+	return app("K.same_dict", d.equality(c.Range), d.sameAt(c.Elem), d.zeroValue(c.Elem), a, b)
 }
 
 // equalContents states that two collections hold the same.
@@ -62,7 +62,7 @@ func (d *definitions) equalContents(c ir.Contents, a, b term) term {
 	case ir.Multiset:
 		return app("K.SameMultiset", d.sameAt(c.Range), a, b)
 	case ir.Dict:
-		return app("K.SameDict", d.equality(c.Range), d.equalAt(c.Elem), zeroValue(c.Elem), a, b)
+		return app("K.SameDict", d.equality(c.Range), d.equalAt(c.Elem), d.zeroValue(c.Elem), a, b)
 	}
 	e, nested := ir.ContentsOf(c.Elem)
 	if hasEquality(c.Elem) || nested && e.Kind == ir.Seq && hasEquality(e.Elem) {
@@ -121,9 +121,9 @@ func (t term) isEmpty() bool { return t.head == "[]" && len(t.args) == 0 }
 func (p printer) contentsAt(c ir.Contents, a, i term, index types.Type) term {
 	switch c.Kind {
 	case ir.Seq:
-		return app("W.item_of", zeroValue(c.Elem), a, p.number(i, index))
+		return app("W.item_of", p.defs.zeroValue(c.Elem), a, p.number(i, index))
 	case ir.Dict:
-		return pure(app("W.found", p.defs.equality(c.Range), zeroValue(c.Elem), i, a))
+		return pure(app("W.found", p.defs.equality(c.Range), p.defs.zeroValue(c.Elem), i, a))
 	case ir.Multiset:
 		return pure(app("Z.of_nat", app("K.times", p.defs.sameAt(c.Range), i, a)))
 	}
@@ -173,7 +173,7 @@ func (p printer) contentsFrom(c ir.Contents, x ir.Value) term {
 }
 
 func (p printer) arrayItems(a *types.Array, x term) term {
-	return app("W.tabulate", length(a), app("W.item", length(a), zeroValue(a.Elem()), x))
+	return app("W.tabulate", length(a), app("W.item", length(a), p.defs.zeroValue(a.Elem()), x))
 }
 
 func (p printer) mapContents(t types.Type, m *types.Map, a term) term {

@@ -1,0 +1,106 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Collect use count_joined
+use goverify.GV.Objects as J
+from goverify.GV.Solve use words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use Bits, World, joined
+use goverify.Generated.examples_models_Interface_contracts as N
+from goverify.Lemmas.Model use pushed
+use goverify.Generated.examples_models_Swap objects model as G
+use native.Int as Z
+from native.Int use ℤ
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+mod examples_models_Swap (objects : J.Objects) (model : N.Model objects) where
+
+-- Popping `a` and `b` and pushing them in the same order exchanges them.
+exchanged : {T : Type 0} {full less rest more last under : List T} {a b x y : T}
+    → joined less [ a ] ≡ full
+    → joined rest [ b ] ≡ less
+    → more ≡ joined rest (a ∷ [])
+    → last ≡ joined more (b ∷ [])
+    → full ≡ joined (joined under [ x ]) (y ∷ [])
+    → last ≡ joined (joined under [ y ]) [ x ]
+exchanged {less = less} {rest = rest} {under = under} {a = a} {b = b} {x = x} {y = y} pop1 pop2
+      push1 push2 before =
+    let (below, top) = pushed less (joined under [ x ]) a y (grind only (pop1, before)) in
+    let (bottom, second) = pushed rest under b x (grind only (pop2, below)) in
+    grind only (push1, push2, bottom, top, second)
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (((grind only (routine, start.apart, start.writes), tt),
+      λ _. (grind only (routine, start.apart, start.writes), tt)),
+    λ requires.
+      let items : World → List (Bits 64) = λ now. model.items (objects.at now.heap args.s).value in
+      let room : World → ℤ = λ now. Z.of_nat (model.room (objects.at now.heap args.s).value) in
+      record {
+        meets = deps.0;
+        lent = record {
+          apart = grind only (routine, start.apart);
+          full = grind only (routine, start.writes);
+          part = grind only routine;
+        };
+        requires = λ lent can. grind only (routine, start.apart, requires, can);
+        then = λ a later1 _ _ pop1.
+            let took_a : joined (items later1) [ a ] ≡ items w =
+              grind only (routine, pop1.ensures) in
+            let room1 : room later1 ≡ Z.◌+◌ (room w) (Z.of_nat 1) =
+              grind only (routine, pop1.ensures) in
+            record {
+              meets = deps.0;
+              lent = record {
+                apart = grind only (routine, pop1.apart);
+                full = grind only (routine, pop1.gains.full);
+                part = grind only routine;
+              };
+              requires = λ lent can.
+                  grind only
+                    (routine, words, count_joined, pop1.apart, pop1.ensures, requires, can);
+              then = λ b later2 _ _ pop2.
+                  let took_b : joined (items later2) [ b ] ≡ items later1 =
+                    grind only (routine, pop2.ensures) in
+                  let room2 : room later2 ≡ Z.◌+◌ (room later1) (Z.of_nat 1) =
+                    grind only (routine, pop2.ensures) in
+                  record {
+                    meets = deps.1;
+                    lent = record {
+                      apart = grind only (routine, pop2.apart);
+                      full = grind only (routine, pop2.gains.full);
+                      part = grind only routine;
+                    };
+                    requires =
+                        λ lent can. grind only (routine, words, pop2.apart, pop2.ensures, can);
+                    then = λ _ later3 _ _ push1.
+                        let put_a : items later3 ≡ joined (items later2) [ a ] =
+                          grind only (routine, push1.ensures) in
+                        let room3 : room later3 ≡ Z.◌-◌ (room later2) (Z.of_nat 1) =
+                          grind only (routine, push1.ensures) in
+                        record {
+                          meets = deps.1;
+                          lent = record {
+                            apart = grind only (routine, push1.apart);
+                            full = grind only (routine, push1.gains.full);
+                            part = grind only routine;
+                          };
+                          requires = λ lent can. ((grind only (routine, push1.apart, can),
+                                grind only (routine, push1.ensures)),
+                              (grind only (routine, push1.apart, can),
+                              omega (Z.linear, room1, room2, room3)));
+                          then = λ _ later4 _ _ push2.
+                              finishes
+                                (record {
+                                  apart = grind only (routine, push2.apart);
+                                  full = grind only (routine, push2.gains.full);
+                                  part = grind only routine;
+                                })
+                                λ back can. (grind only (routine, push2.apart, push2.ensures, can),
+                                  λ rest x y. ((grind only (routine, start.apart, start.writes),
+                                      tt),
+                                    λ before. (grind only (routine, push2.apart, can),
+                                      exchanged took_a took_b put_a
+                                        (grind only (routine, push2.ensures)) before.1)));
+                        };
+                  };
+            };
+      })

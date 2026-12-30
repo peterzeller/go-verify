@@ -32,8 +32,8 @@ From the repository root with [Go 1.26](encoding-hex.md) and [`ANTT_HOME`](../RE
 go test -count=1 -timeout 15m -v -run '^TestUUID' .
 ```
 
-The test dependency is pinned by `go.mod` and `go.sum`. The test assembles
-the shared format definitions with each file's contracts, adds the
+The test dependency is pinned by `go.mod` and `go.sum`. The test copies
+the contract files, which share the definitions in `format.goverify`, adds the
 contract of `hex.Encode`, and runs the ordinary CLI code on the original
 package. The native tests execute the
 pinned Go code. Only run them on trusted packages.

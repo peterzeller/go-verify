@@ -1,0 +1,55 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Auto use arrays, machine, routine
+from goverify.GV.Facts use dec_enc, eqb_nat
+from goverify.GV.Proof use after_store, unchanged
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use at, item, len, lit, mem_array, mem_bits, tabulate, text_len, to_int
+from goverify.GV.Wrap use equal_words, wrap
+use goverify.Generated.examples_models_bounded_2ePop_40Model as G
+from goverify.Lemmas.Model use take_some
+use native.Int as Z
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given. ((grind only (routine, start.writes, given), tt),
+        λ given2. ((grind only (routine, start.writes, given, given2), tt),
+          λ given3. (grind only (routine, start.writes, given, given2, given3),
+            (grind only (routine, start.writes, given, given2, given3),
+            (grind only (routine, start.writes, given, given2, given3), tt)))))),
+    λ requires.
+      let size = mem_bits.dec (w.heap (at args.b 1)) in
+      let filled : 0 < Z.up (to_int {n = 64} size) =
+        take_some (Z.up (to_int {n = 64} size))
+          (tabulate 8
+            (item 8 (lit 0) ((mem_array 8 (mem_bits {n = 64})).dec (w.heap (at args.b 0)))))
+          requires.1.1.1.1.1.1 in
+      (grind only (routine, start.writes, requires), (grind only (routine, start.writes, requires),
+        (omega (wrap, requires, filled), (grind only (routine, start.writes, requires),
+        (grind only (routine, start.writes, requires),
+        record {
+          owned = grind only (routine, start.writes, requires);
+          then = finishes (after_store (unchanged start)) λ back can.
+              (grind only (routine, start.writes, requires, can),
+                ((unfold machine len text_len to_int arrays in
+                    grind only (Z.linear, start.writes, requires, can),
+                  grind only (equal_words, wrap, start.writes, requires, can)),
+                ((unfold machine len text_len to_int arrays in
+                    grind only (Z.linear, start.writes, requires, can),
+                  simp (eqb_nat, dec_enc) (omega (wrap, start.writes, requires, can))),
+                ((unfold machine len text_len to_int arrays in
+                    grind only (Z.linear, start.writes, requires, can),
+                  (unfold machine len text_len to_int arrays in
+                    grind only (Z.linear, start.writes, requires, can),
+                  (simp (eqb_nat, dec_enc) (omega (wrap, requires, filled)),
+                  (grind only (routine, start.writes, requires, can),
+                  (grind only (routine, start.writes, requires, can),
+                  (grind only (routine, start.writes, requires, can),
+                  grind only (equal_words, wrap, start.writes, requires, can))))))),
+                (unfold machine len text_len to_int arrays in
+                  grind only (Z.linear, start.writes, requires, can),
+                (simp (eqb_nat, dec_enc) (omega (wrap, requires, filled)),
+                (grind only (routine, start.writes, requires, can),
+                (grind only (routine, start.writes, requires, can),
+                simp (eqb_nat, dec_enc) (omega (wrap, start.writes, requires, can))))))))));
+        }))))))

@@ -1,0 +1,33 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use unchanged
+from goverify.GV.Recursion use
+    Gives, first_then, gives, gives_as, if_false, if_true, rest_of, smaller_gives
+from goverify.GV.Solve use count_tabulate, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.GV.World as W
+use goverify.Generated.Definitions_p as D1
+use goverify.Generated.Length as G
+use native.Int as Z
+from native.Int use ℤ
+from std.List use List, [], ◌∷◌
+from std.Path use subst, sym, ◌∙◌
+
+by_step : {T : Type 0} (xs : List T) (n : ℤ)
+    → Gives (D1.step_count xs λ y _. D1.def_count y) n
+    → Gives (D1.def_count xs) n
+by_step {T} xs n = subst (λ e. Gives e n) (sym (D1.equation_count {T' = T} xs))
+
+counted : {T : Type 0} (xs : List T) → Gives (D1.def_count xs) (Z.of_nat (W.count xs))
+counted {T} [] = by_step {T = T} [] (Z.of_nat 0) (if_true (grind only words) (gives (Z.of_nat 0)))
+counted {T} (x ∷ xs) = by_step (x ∷ xs) (Z.of_nat (W.count (x ∷ xs))) (
+    if_false (grind only words) (
+      first_then (rest_of x xs)
+        (first_then (smaller_gives omega (counted xs)) (gives_as (omega Z.linear)))))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. finishes (unchanged start) λ back can one.
+      let all = counted (W.tabulate args.xs.size (W.at_index W.mem_text (W.hold w back) args.xs)) in
+      (grind only (routine, can), (all.defined,
+        all.value ∙ grind only (words, count_tabulate, one))))

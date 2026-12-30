@@ -3,6 +3,7 @@ package antt
 import (
 	"fmt"
 	"go/types"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -48,9 +49,7 @@ func runnable(modules map[string]string, p *ir.Program, links Links, name string
 	}
 	text, defs := moduleFor(p, true, linked, "")
 	modules[name] = text
-	for _, f := range defs.used {
-		modules[DefinitionModule(f)] = Definitions(f)
-	}
+	maps.Copy(modules, Modules(defs.used))
 	var b strings.Builder
 	fresh := &definitions{out: &b, names: map[string]string{}, taken: map[string]bool{}}
 	uses := ""

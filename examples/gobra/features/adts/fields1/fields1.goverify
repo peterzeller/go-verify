@@ -2,49 +2,54 @@
 
 package adts
 
-// gobra[algebraic data type]: tree adt { Node { val int left, right tree } Leaf { leafVal int } EmptyLeaf { } }
-// gobra[algebraic data type]: list adt { Cons { head int tail list } Nil { } }
-// gobra[algebraic data type]: expression adt { Add { lA, rA expression } Mul { lM, rM expression } Lit { val int } }
+type tree = Node(val int, left tree, right tree) | Leaf(leafVal int) | EmptyLeaf
+type list = Cons(head int, tail list) | Nil
+type expression = Add(lA expression, rA expression) | Mul(lM expression, rM expression) | Lit(val int)
+
+def t() tree {
+    return Node(1, Node(2, EmptyLeaf, EmptyLeaf), Node(3, Leaf(4), EmptyLeaf))
+}
 
 func testTree() {
-    // gobra[algebraic data type]: t tree = Node{1, Node{2, EmptyLeaf{}, EmptyLeaf{}}, Node{3, Leaf{4}, EmptyLeaf{}}}
-    // gobra[algebraic data type]: assert t.val == 1
-    // gobra[algebraic data type]: assert t.isNode
-    // gobra[algebraic data type]: assert t.left.isNode
-    // gobra[algebraic data type]: assert t.left.val == 2
-    // gobra[algebraic data type]: assert t.left.left.isEmptyLeaf
-    // gobra[algebraic data type]: assert t.left.right.isEmptyLeaf
-    // gobra[algebraic data type]: assert t.right.isNode
-    // gobra[algebraic data type]: assert t.right.val == 3
-    // gobra[algebraic data type]: assert t.right.left.isLeaf
-    // gobra[algebraic data type]: assert t.right.left.leafVal == 4
+    ensures t().val == 1
+    ensures t() is Node
+    ensures t().left is Node
+    ensures t().left.val == 2
+    ensures t().left.left is EmptyLeaf
+    ensures t().left.right is EmptyLeaf
+    ensures t().right is Node
+    ensures t().right.val == 3
+    ensures t().right.left is Leaf
+    ensures t().right.left.leafVal == 4
 }
+
+def l() list { return Cons(1, Cons(2, Cons(3, Cons(4, Nil)))) }
 
 func testList() {
-    // gobra[algebraic data type]: l list = Cons{1, Cons{2, Cons{3, Cons{4, Nil{}}}}}
-    // gobra[algebraic data type]: assert l.head == 1
-    // gobra[algebraic data type]: assert l.isCons
-    // gobra[algebraic data type]: assert l.tail.head == 2
-    // gobra[algebraic data type]: assert l.tail.isCons
-    // gobra[algebraic data type]: assert l.tail.tail.head == 3
-    // gobra[algebraic data type]: assert l.tail.tail.isCons
-    // gobra[algebraic data type]: assert l.tail.tail.tail.head == 4
-    // gobra[algebraic data type]: assert l.tail.tail.tail.isCons
-    // gobra[algebraic data type]: assert l.tail.tail.tail.tail.isNil
-    // gobra[algebraic data type]: assert !l.isNil
-    // gobra[algebraic data type]: assert !l.tail.tail.tail.tail.isCons
+    ensures l().head == 1
+    ensures l() is Cons
+    ensures l().tail.head == 2
+    ensures l().tail is Cons
+    ensures l().tail.tail.head == 3
+    ensures l().tail.tail is Cons
+    ensures l().tail.tail.tail.head == 4
+    ensures l().tail.tail.tail is Cons
+    ensures l().tail.tail.tail.tail is Nil
+    ensures !(l() is Nil)
+    ensures !(l().tail.tail.tail.tail is Cons)
 }
 
+def e() expression { return Add(Mul(Lit(2), Lit(3)), Add(Lit(4), Lit(20))) }
+
 func testExpression() {
-    // gobra[algebraic data type]: e expression = Add{Mul{Lit{2}, Lit{3}}, Add{Lit{4}, Lit{20}}}
-    // gobra[algebraic data type]: assert e.lA.lM.val == 2
-    // gobra[algebraic data type]: assert e.isAdd
-    // gobra[algebraic data type]: assert !e.isMul
-    // gobra[algebraic data type]: assert !e.isLit
-    // gobra[algebraic data type]: assert e.lA.rM.isLit
-    // gobra[algebraic data type]: assert !e.lA.rM.isAdd
-    // gobra[algebraic data type]: assert e.lA.rM.val == 3
-    // gobra[algebraic data type]: assert e.rA.lA.val == 4
-    // gobra[algebraic data type]: assert !e.rA.lA.isMul
-    // gobra[algebraic data type]: assert e.rA.rA.val != 21
+    ensures e().lA.lM.val == 2
+    ensures e() is Add
+    ensures !(e() is Mul)
+    ensures !(e() is Lit)
+    ensures e().lA.rM is Lit
+    ensures !(e().lA.rM is Add)
+    ensures e().lA.rM.val == 3
+    ensures e().rA.lA.val == 4
+    ensures !(e().rA.lA is Mul)
+    ensures e().rA.rA.val != 21
 }
