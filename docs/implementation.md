@@ -39,6 +39,7 @@ All supported types use this path. The same loop rule applies when an iteration 
 | Translate statements, match loop annotations and link direct calls | [translate.go](../translate.go), [statements.go](../statements.go), [value_translate.go](../value_translate.go), [assignment.go](../assignment.go), [loops.go](../loops.go), [places.go](../places.go) |
 | Translate pointers, allocation and growth | [pointers.go](../pointers.go), [allocation.go](../allocation.go) |
 | Find function literals, their contracts and the variables they capture | [literals.go](../literals.go) |
+| Read interface contracts, implement blocks and memory declarations, and check methods against them | [interfaces.go](../interfaces.go), [interface_logic.go](../interface_logic.go), [interface_targets.go](../interface_targets.go) |
 | Reject statements whose result depends on an evaluation order that Go leaves open | [order.go](../order.go) |
 | Represent typed expressions separately from control flow | [values.go](../internal/ir/values.go), [contract.go](../internal/ir/contract.go), [command.go](../internal/ir/command.go) |
 | Map nodes to antt terms and wrap long ones | [antt printer](../internal/antt/values.go), [programs](../internal/antt/program.go), [term layout](../internal/antt/print.go) |
@@ -68,6 +69,38 @@ The permissions of a contract are [IR nodes](../internal/ir/contract.go) that na
 For a [project run](projects.md), `go/packages` supplies typed syntax trees for the selected packages. The driver visits declarations in package and file order. It resets the helper proof cache at each package boundary. For [incremental checks](projects.md#incremental-checks), the driver writes the current inputs to a private antt project and checks one generated audit for each function. A finished audit never replaces the check of the functions that it calls.
 
 An implicit contract enters the same translation at signature checking. Empty logical clauses become `true`.
+
+## Interface contracts
+
+[Interface contracts](goverify.md#interface-contracts) need no change to the model of commands. The contract and its functions become unknown values, and each program that mentions them takes them as parameters. Its proof then covers every implementation.
+
+The module `…_Interface_contracts` of a package contains these records:
+
+| Record | Contains |
+| --- | --- |
+| `Semilattice` for a contract | The predicate `is`, the functions such as `join`, the laws, and for each base that `is` implies the `is` of the base |
+| `Max_Semilattice` for an implement block | Equations: `is` of a boxed `Max` is the condition of the block, and each function equals its definition |
+| `limited_memory` for a type with memory | What an interface value with this dynamic type owns |
+| `Objects`, from [Objects.antt](../antt/src/GV/Objects.antt) | The memory and state of any interface value. The state stays the same if the memory that the value owns does. |
+
+`Join3` takes just `Semilattice`. `FirstTwo` stores a `counter` in an interface, so it also takes the equations of that block. A program gets the equations of a type only if it puts a value of the type into an interface or takes one out.
+
+**Calls.** `x.M(…)` is an `ir.Call` to a helper whose contract comes from the interface contract. The helper stands for the method of whatever type `x` has. If several contracts apply, there is one helper contract for all of them.
+
+**Checks of a block.** [interface_targets.go](../interface_targets.go) makes one program for the laws, which has parameters but does nothing, and one for each method. The postcondition of the law program lists the laws about the definitions of the block. If the contract has `owns self`, it also states that each function can be evaluated with read permission for the value alone.
+
+**Termination.** The body of such a method can call interface methods only if the contract gives it a measure. `limits` marks these calls. The premise about a marked helper covers only calls with a measure that isn't negative and is smaller than the one on entry. By induction on the measure, all methods of all types meet their contracts together.
+
+### Why can a proof assume the equations of all blocks?
+
+Contradictory equations would prove anything, so there must be functions that satisfy all of them at once. This argument isn't checked by antt. It is part of what you trust.
+
+1. **Different types don't interfere.** An interface value has one dynamic type, and there is one block for each contract and type. Each function can therefore be defined by cases on the dynamic type. For a type without a block, `is` is false.
+2. **Definitions end.** [grounded.go](../internal/ir/grounded.go) rejects a block that uses its own contract for anything but a part of its value. That is a field or array element of the value or, with `owns self`, an interface value whose memory the value owns. The memory of a value is finite and its parts don't overlap, so this recursion ends. Contracts whose blocks use each other are treated as one.
+3. **The laws hold.** Each block proves its laws for its own values. Such a proof may use the laws of the record too. It works for any predicate `is` with these laws, so also if only smaller values satisfied the contract. Induction on the size then gives the laws for all values. `translateLaws` rejects a law whose proof could use the block that it belongs to.
+4. **States depend only on the memory of the value.** Each block with `owns self` proves this, as described above.
+
+An unproved block leaves every program that uses its equations unproved or conditional.
 
 ## How to read the model
 

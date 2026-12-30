@@ -105,6 +105,7 @@ rg -L -n '^\s*((instance|unfoldable|abbrev|pub) )*\S*mod\S*lt\S*( \{[^}]*\})? :'
 | slice permissions that can be decided | `Permission.antt` |
 | maps, sequences, sets, parts of slices | `Maps.antt`, `Collect.antt`, `Contents.antt`, `Parts.antt` |
 | lists and trees that own memory | `Owned.antt` |
+| objects behind interface values: what the program holds, calls of their methods | `Objects.antt` |
 
 For numbers, use the lemmas of `native`, not those of `std.Nat`. The two kinds of ℕ don't mix.
 
@@ -119,6 +120,8 @@ The [style guide](../../../antt/README.md#proof-style) has the rules. The proof 
 - Hand a solver the few facts that matter. The list then says why the step holds.
 - Write a chain of equations as `a ≡⟨ why ⟩ b ≡⟨ why ⟩ c ∎`.
 - Comment on the idea of a lemma where its type doesn't show it. Don't describe the syntax.
+
+With an interface contract, the laws are fields of a parameter such as `semilattice.assoc`, and the definitions of a block are fields such as `sum_Monoid.combine`. Start from [`Join3`](../../../examples/interfaces/proofs/Join3.antt) for a law, [`Skip`](../../../examples/interfaces/proofs/Skip.antt) for objects and [`limited.next@Stream`](../../../examples/interfaces/proofs/limited.next@Stream.antt) for a wrapper.
 
 Good models are [`flow.Find`](../../../examples/flow/proofs/Find.antt) for a loop with a case split, [`recursion.Count`](../../../examples/recursion/proofs/Count.antt), which takes its mathematics from [`Lemmas/Recursion.antt`](../../../proofs/Lemmas/Recursion.antt), and [`Lemmas/Minimum.antt`](../../../proofs/Lemmas/Minimum.antt) for vocabulary that two proofs share.
 

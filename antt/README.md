@@ -27,7 +27,7 @@ Trusted are the Go front end and printer, the match between the model and Go, an
 |---|---|
 | `src/GV/World.antt`, `Share.antt`, `Expr.antt`, `Operators.antt` | words, stored values, the heap and its shares, expressions |
 | `src/GV/Access.antt`, `Contents.antt`, `Owned.antt`, `Recursion.antt` | permissions, collections, owned structures and recursive definitions of a contract |
-| `src/GV/Interface.antt`, `Floats.antt` | interface values with errors, and IEEE 754 arithmetic |
+| `src/GV/Interface.antt`, `Objects.antt`, `Floats.antt` | interface values with errors, the memory that belongs to them, and IEEE 754 arithmetic |
 | `src/GV/Cmd.antt` | commands, their execution and `TotalCorrect` |
 | `src/GV/Vc.antt`, `Terminates.antt`, `Sound.antt` | verification conditions and the proof that they imply `TotalCorrect` |
 | `src/GV/Execute.antt`, `Runner.antt` | run a program on inputs, to compare the model with Go. `run_sound` proves that a run is one that the model allows |
