@@ -26,7 +26,7 @@ mod examples_interfaces_Two
 pub conditions : Conditions G.program
 conditions w q args o start deps =
     let c = W.new N.type_counter w.next in
-    let s = I.of W.mem_ref N.tag__example_org_app_str_counter c in
+    let s = I.of W.mem_ref N.tag__github_com_peterzeller_go_verify_examples_interfaces_counter c in
     let made = W.alloc w (W.cells (W.enc W.mem_bits (W.lit 0) ∷ W.enc W.mem_bits (W.lit 3) ∷ [])) in
     let shape = counter_memory.whole made.heap c (λ l e. absurd cc, tt) in
     let mine : Mine made (objects.at made.heap s) = record {
