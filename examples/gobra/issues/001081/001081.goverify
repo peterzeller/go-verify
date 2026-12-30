@@ -2,7 +2,10 @@
 
 package mapsinterfacekey
 
-// gobra[interface contract]: pure decreases Pos() int
+contract Node for Node {
+    def pos_() int
+    func Pos() int { ensures result == self.pos_() }
+}
 // gobra[ghost function]: requires acc(m) decreases pure func lookup3(m map[Node]*Metadata, b *BlockStmt) bool { return b elem m }
 // gobra[ghost function]: requires b elem domain(m) decreases pure func mathLookup(m dict[Node]*Metadata, b *BlockStmt) *Metadata { return m[b] }
 // gobra-note[ghost function]: decreases func mathLookup2(m dict[Node]*Metadata, b *BlockStmt) { var n Node = b assert (b elem domain(m)) == (n elem domain(m)) if b elem domain(m) { assert m[b] == m[n] } }

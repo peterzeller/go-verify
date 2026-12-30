@@ -2,10 +2,11 @@
 -- measure. Where the measure doesn't decrease, the definition is undefined.
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
 from goverify.GV.Expr use Expr, all_below, bind, bounded, branch, eval, guard, pure, safe
-from goverify.GV.Solve use numbers, take_all
-from goverify.GV.World use count, drop, first_items, item_of, items, take
+from goverify.GV.Solve use count_tabulate, nth_tabulate, numbers, take_all, take_tabulate
+from goverify.GV.World use count, drop, first_items, item_of, items, tabulate, take
 use native.Decide as D
 use native.Int as Z
+from native.Int use up
 from std.Bool use Bool, false, true
 from std.List use List, [], ◌∷◌
 from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -129,6 +130,30 @@ start_of x xs = if_defined (grind numbers) (rw (Z.up-of_nat 1) refl)
 -- `s[0]` for the same sequence
 pub first_of : {A : Type 0} (z x : A) (xs : List A) → Gives (item_of z (x ∷ xs) (Z.of_nat 0)) x
 first_of z x xs = if_defined (grind numbers) (rw (Z.up-of_nat 0) refl)
+
+-- `s[:len(s)-1]` and `s[len(s)-1]` for a sequence of n + 1 elements
+pub before_last : {A : Type 0} (n : ℕ) (g : ℕ → A)
+    → Gives
+        (first_items
+          (tabulate (suc n) g)
+          (Z.◌-◌ (Z.of_nat (count (tabulate (suc n) g))) (Z.of_nat 1)))
+        (tabulate n g)
+before_last n g =
+    let k : up (Z.◌-◌ (Z.of_nat (suc n)) (Z.of_nat 1)) ≡ n = grind numbers in
+    rw (count_tabulate (suc n) g) (
+      if_defined (grind numbers) (rw k (take_tabulate n (suc n) g omega)))
+
+pub last_item : {A : Type 0} (z : A) (n : ℕ) (g : ℕ → A)
+    → Gives
+        (item_of
+          z
+          (tabulate (suc n) g)
+          (Z.◌-◌ (Z.of_nat (count (tabulate (suc n) g))) (Z.of_nat 1)))
+        (g n)
+last_item z n g =
+    let k : up (Z.◌-◌ (Z.of_nat (suc n)) (Z.of_nat 1)) ≡ n = grind numbers in
+    rw (count_tabulate (suc n) g) (
+      if_defined (grind numbers) (rw k (nth_tabulate z (suc n) g n omega)))
 
 -- A contract compares `x` with a call that has the value `v`.
 pub equals : {A : Type 0} {e : Expr A} {v x : A} → Gives e v → x ≡ v → safe e × (x ≡ eval e)

@@ -25,7 +25,7 @@ func (a *Adapter) world() string {
 // references reports whether a value can lead to memory.
 func references(t types.Type) bool {
 	guard.Depth()
-	if t == nil || ir.IsError(t) || ir.IsInteger(t) {
+	if t == nil || ir.IsError(t) || ir.IsInteger(t) || ir.IsNatural(t) {
 		return false
 	}
 	if _, ok := ir.IsLogicalFunction(t); ok {
@@ -87,7 +87,7 @@ func (a *Adapter) entryValue(v ir.Value) ast.Expr {
 }
 
 func (a *Adapter) logicalType(t types.Type) ast.Expr {
-	if ir.IsInteger(t) {
+	if ir.IsInteger(t) || ir.IsNatural(t) {
 		return id("gvInteger")
 	}
 	if ir.IsError(t) {
@@ -121,7 +121,7 @@ func (a *Adapter) logicalType(t types.Type) ast.Expr {
 
 // native reports whether Go can compare members like the contract does.
 func native(t types.Type) bool {
-	if ir.IsInteger(t) || ir.IsError(t) {
+	if ir.IsInteger(t) || ir.IsNatural(t) || ir.IsError(t) {
 		return false
 	}
 	if _, ok := ir.ContentsOf(t); ok {

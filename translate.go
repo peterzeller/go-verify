@@ -14,8 +14,9 @@ import (
 )
 
 type dependency struct {
-	name    string
-	assumed bool
+	name     string
+	assumed  bool
+	abstract bool // a method of an interface, which has no body
 }
 
 // self reports whether dependency i is the function itself. Its proof
@@ -31,6 +32,9 @@ type artifact struct {
 	binding *binding
 	deps    []dependency
 	sites   []string
+	// implemented are the obligations of the implement blocks that the program
+	// relies on.
+	implemented []target
 }
 
 type translation struct {
@@ -48,6 +52,9 @@ type translation struct {
 
 func (s *source) signature(b *binding) *ir.Contract {
 	d := b.d
+	if d.block != nil {
+		return s.methodSignature(b, d.block.contract, d.block)
+	}
 	p := &ir.Contract{Signature: b.sig, Method: b.method, Definitions: s.definitionFile(b.spec)}
 	for param := range b.concrete.Params().Variables() {
 		p.InputNames = append(p.InputNames, param.Name())
@@ -73,6 +80,9 @@ func (s *source) signature(b *binding) *ir.Contract {
 }
 
 func (s *source) translate(name string) artifact {
+	if b := s.blockNamed(name); b != nil {
+		return s.translateBlock(b)
+	}
 	b := s.bind(name)
 	fn := b.goFunction()
 	body := fn.Body
@@ -87,11 +97,15 @@ func (s *source) translate(name string) artifact {
 		vars: map[types.Object]ir.Var{}, names: map[string]bool{}, nils: map[ast.Expr]types.Type{},
 	}
 	v.body = v
-	v.typeNils(fn)
-	v.boxed = v.addressed(fn)
-	v.views = v.sliced(fn)
-	v.resolveCallees(fn)
-	p.Body = v.function(fn)
+	if own := b.spec.decls[fn.key]; b.d.block != nil && own != nil && own.body == nil && !s.reachesInterface(fn, map[*function]bool{}) {
+		p.Body = t.delegated(fn)
+	} else {
+		v.typeNils(fn)
+		v.boxed = v.addressed(fn)
+		v.views = v.sliced(fn)
+		v.resolveCallees(fn)
+		p.Body = v.function(fn)
+	}
 	v.unreachedPlaces()
 	for n, pos := range b.d.unreachable {
 		if !t.rejected[n] {
@@ -109,52 +123,64 @@ func (s *source) translate(name string) artifact {
 		if sentinel && callee {
 			fail(invalid, pos, "assumes %s matches a package variable and a function, so rename one of them", n)
 		}
+		if b.d.block != nil && b.d.block.contract.assumed(n) {
+			continue // the contract of the interface names it
+		}
 		if !sentinel && !callee {
 			fail(invalid, pos, "unused assumption %s", n)
 		}
 	}
 	t.recursion(s.keyFor(name))
+	t.limits(fn)
 	contract := "contract " + b.d.name.pos.String()
 	if b.implicit {
 		contract = "implicit safety contract"
 	}
 	t.sites = append(t.sites, fmt.Sprintf("function %s %s %s", name, s.pos(fn), contract))
-	for _, sentinel := range p.Sentinels {
-		t.sites = append(t.sites, "assumes stable non-nil error sentinel "+sentinel+", comparable and distinct from other modeled errors")
-	}
 	for _, lit := range fn.literals {
 		if _, spec, _ := strings.Cut(name, "@"); b.spec.decls[specKey(lit.key, spec)] == nil {
 			t.sites = append(t.sites, fmt.Sprintf("function literal %s %s has no contract, so its body isn't checked here", lit.key, s.pos(lit)))
 		}
 	}
-	t.sites = append(t.sites, s.missingBorrows(b)...)
+	if b.d.block == nil {
+		t.sites = append(t.sites, s.missingBorrows(b)...)
+	}
 	for _, list := range b.d.clauses() {
 		for i, clause := range list.exprs {
 			t.sites = append(t.sites, list.keyword+" "+guard.Ptr(clause).pos.String()+" "+oneLine(guard.At(list.text, i)))
 		}
 	}
-	sort.Strings(t.sites)
-	return artifact{s.keyFor(name), p, b, t.deps, t.sites}
+	a := artifact{key: s.keyFor(name), program: p, binding: b, deps: t.deps, sites: t.sites}
+	s.useInterfaces(&a, nil)
+	for _, sentinel := range p.Sentinels {
+		a.sites = append(a.sites, "assumes stable non-nil error sentinel "+sentinel+", comparable and distinct from other modeled errors")
+	}
+	sort.Strings(a.sites)
+	return a
 }
 
 // recursion states why the calls that the function makes to itself end.
 func (t *translation) recursion(key string) {
 	d := t.d
 	at := slices.IndexFunc(t.deps, func(dep dependency) bool {
-		if dep.assumed {
+		if dep.assumed || dep.abstract {
 			return false
 		}
 		callee := t.target(dep.name)
 		return callee.src.keyFor(callee.name) == key
 	})
 	if at < 0 {
-		if len(d.decreases.exprs) > 0 {
+		if d.block == nil && len(d.decreases.exprs) > 0 {
 			fail(invalid, guard.Ptr(d.decreases.exprs[0]).pos, "decreases has no effect, because %s doesn't call itself directly", t.name)
 		}
 		return
 	}
 	call := &ir.SelfCall{Helper: at}
 	t.program.Recursion = call
+	if t.program.Decreases != nil {
+		call.Measure = *t.program.Decreases
+		return
+	}
 	if len(d.decreases.exprs) > 0 {
 		call.Measure = newLogic(t.source, t.binding, false).measure(d.decreases.exprs[0])
 		return
@@ -219,7 +245,7 @@ func (v *valueBuilder) callStatement(c *ast.CallExpr) ir.Cmd {
 func (v *valueBuilder) rejectCall(c *ast.CallExpr) {
 	if x, ok := ast.Unparen(c.Fun).(*ast.SelectorExpr); ok {
 		if sel := v.info.Selections[x]; sel != nil && sel.Kind() == types.MethodVal && types.IsInterface(sel.Recv()) {
-			v.reject(c, "call of an interface method")
+			v.reject(c, "call of an interface method of an embedded or generic interface, or of an error")
 		}
 	}
 	if sig, ok := underlying(v.info.TypeOf(c.Fun)).(*types.Signature); ok && sig != nil {
@@ -232,6 +258,9 @@ func (v *valueBuilder) rejectCall(c *ast.CallExpr) {
 
 // helper returns the contract of a callee and its index in the program.
 func (v *valueBuilder) helper(c *ast.CallExpr, name string) (int, *ir.Contract) {
+	if m := v.dispatched(c); m != nil {
+		return v.dispatchedHelper(c, m)
+	}
 	called := v.spelled(name)
 	if fn := v.functions[name]; fn != nil && fn.lit != nil {
 		// The contract of a literal is part of the contract that calls it.
@@ -262,7 +291,7 @@ func (v *valueBuilder) helper(c *ast.CallExpr, name string) (int, *ir.Contract) 
 			}
 			spec = target.src.signature(b)
 		}
-		v.deps = append(v.deps, dependency{name, assumed})
+		v.deps = append(v.deps, dependency{name: name, assumed: assumed})
 		v.program.Helpers = append(v.program.Helpers, spec)
 		v.program.HelperNames = append(v.program.HelperNames, name)
 	}

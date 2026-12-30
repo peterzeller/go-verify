@@ -10,12 +10,10 @@ func (x *Counter) HasNext() (res bool) {
     ensures res == (x.F < x.Max)
 }
 
-// gobra[signature: interface]: a contract cannot name this function or one of its types yet.
-// func (x *Counter) Next() (y interface{}) {
-//     borrows write(x)
-//     requires x != nil
-//     requires (x.F < x.Max)
-//     ensures x.F == old(x.F) + 1
-//     // gobra[dynamic type]: ensures typeOf(y) == type[int]
-//     // gobra[dynamic type]: ensures y.(int) == old(x.F)
-// }
+func (x *Counter) Next() (y interface{}) {
+    borrows write(x)
+    requires x != nil
+    requires (x.F < x.Max)
+    ensures x.F == old(x.F) + 1
+    ensures y == any(old(x.F))
+}

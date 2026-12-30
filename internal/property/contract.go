@@ -298,6 +298,8 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 			name = "gvFloat32bits"
 		}
 		return invoke(name, args...)
+	case ir.ToNatural:
+		return invoke("gvNatural", e(x.X))
 	case ir.Mathematical:
 		return invoke("gvBig", e(x.X))
 	case ir.Number:

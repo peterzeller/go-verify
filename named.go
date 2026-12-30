@@ -45,7 +45,7 @@ func (p *parser) use(d *declaration) {
 		p.want(".")
 	}
 	spec := p.name()
-	if p.eat(".") {
+	for p.eat(".") {
 		helper += "." + spec.text
 		spec = p.name()
 	}

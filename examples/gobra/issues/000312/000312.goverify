@@ -2,7 +2,10 @@
 
 package pkg
 
-// gobra[interface contract]: ensures res == 42 C() (res int)
+contract I for I {
+    func C() (res int) { ensures res == 42 }
+}
+implement I for (a *A) {}
 
 func (a *A) C() (res int) {
     ensures res == 42

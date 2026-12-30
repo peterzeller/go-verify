@@ -26,8 +26,9 @@ type logic struct {
 	old     bool
 	terms   *terms
 	stack   map[*declaration]*ir.Definition
-	inside  *declaration // the definition that is being elaborated
-	parts   *ownedParts  // in a definition that owns memory
+	inside  *declaration    // the definition that is being elaborated
+	parts   *ownedParts     // in a definition that owns memory
+	scope   *interfaceScope // in a part of an interface contract
 }
 
 // terms holds the placeholders and definitions of one contract.
@@ -35,6 +36,8 @@ type terms struct {
 	held map[string]ir.Value
 	next ir.Local
 	defs map[*declaration]*ir.Definition
+	// conditions are the blocks whose condition is being elaborated.
+	conditions map[*implementation]bool
 }
 
 func (t *terms) fresh() ir.Local { t.next++; return t.next }
@@ -122,7 +125,7 @@ func isFunction(t types.Type) bool {
 
 // logical types have no counterpart in Go code.
 func isLogical(t types.Type) bool {
-	return ir.IsInteger(t) || ir.IsAssertion(t) || isContents(t) || isFunction(t)
+	return ir.IsInteger(t) || ir.IsNatural(t) || ir.IsAssertion(t) || isContents(t) || isFunction(t) || ir.IsState(t)
 }
 
 func (l *logic) resultType(ref *typeRef, pos token.Position) types.Type {
@@ -173,10 +176,19 @@ func (l *logic) typ(ref *typeRef, pos token.Position) types.Type {
 		elem := l.typ(ref.key, pos)
 		return l.contentsType(kind, elem, elem, pos)
 	}
+	if ref.isSelf() && l.scope != nil {
+		if l.scope.block != nil {
+			return l.scope.block.typ
+		}
+		return l.scope.contract.ir.Type
+	}
 	if ref.name != "" {
 		obj := l.binding.spec.lookupType(l.src.pkg, ref)
 		if obj == nil && ref.name == "integer" && ref.qualifier == "" {
 			return ir.Integer()
+		}
+		if obj == nil && ref.name == "natural" && ref.qualifier == "" {
+			return ir.Natural()
 		}
 		if tn, ok := obj.(*types.TypeName); ok {
 			checkDataType(tn.Type(), pos)
@@ -278,8 +290,11 @@ func (l *logic) measure(x *expr) ir.Value {
 func sizeOf(v ir.Value) ir.Value { return ir.Value{Type: ir.Integer(), Node: ir.SizeOf{X: v}} }
 
 // hold replaces a value in a Go expression. The spelling is shown in type
-// errors.
+// errors. A natural number is an integer from here on.
 func (l *logic) hold(v ir.Value, spelling string) ast.Expr {
+	if v.Type != nil && ir.IsNatural(v.Type) {
+		v = ir.Value{Type: ir.Integer(), Node: ir.Mathematical{X: v}}
+	}
 	name := spelling + "·" + constant.MakeInt64(int64(len(l.terms.held))).ExactString()
 	l.terms.held[name] = v
 	return ast.NewIdent(name)
@@ -338,10 +353,22 @@ func (l *logic) elaborate(x *expr) ast.Expr {
 		return &ast.BinaryExpr{X: a, Op: x.tok, Y: b}
 	case memberExpr:
 		return l.hold(l.member(x), "in")
+	case satisfiesExpr:
+		return l.hold(l.satisfies(x), "is")
+	case assertExpr:
+		return l.hold(l.typeAssertion(x), x.text)
 	case rangeExpr:
 		fail(invalid, x.pos, "a range lo..hi can only follow in")
 	case fieldExpr:
 		if pkg := l.importedName(x.arg(0)); pkg != "" {
+			imported := guard.Ptr(l.binding.spec.imports.packages[pkg])
+			if v, ok := imported.Scope().Lookup(x.text).(*types.Var); ok {
+				name := pkg + "." + x.text
+				if _, assumed := l.binding.d.assumes[name]; !assumed || !ir.IsError(v.Type()) {
+					fail(invalid, x.pos, "a contract cannot read the package variable %s", name)
+				}
+				return l.hold(ir.Value{Type: v.Type(), Node: ir.ErrorValue{Package: imported.Path(), Name: x.text}}, x.text)
+			}
 			return &ast.SelectorExpr{X: ast.NewIdent(pkg), Sel: ast.NewIdent(x.text)}
 		}
 		return &ast.SelectorExpr{X: l.elaborate(x.arg(0)), Sel: ast.NewIdent(x.text)}
@@ -468,6 +495,9 @@ func (l *logic) eval(e ast.Expr, pos token.Position, want types.Type) ir.Value {
 	if want != nil && ir.IsInteger(want) || want == nil && l.isExact(e) {
 		return l.exact(e, pos)
 	}
+	if want != nil && ir.IsNatural(want) {
+		return natural(l.exact(e, pos), pos)
+	}
 	if want != nil && ir.IsAssertion(want) {
 		v := l.eval(e, pos, nil)
 		if !isBool(v.Type) {
@@ -493,6 +523,16 @@ func (l *logic) eval(e ast.Expr, pos token.Position, want types.Type) ir.Value {
 }
 
 // typeOf gives the Go type of an operand. An untyped constant keeps it.
+// typeAssertion elaborates x.(T). It has no value unless x holds a T.
+func (l *logic) typeAssertion(x *expr) ir.Value {
+	v, t := l.value(x.arg(0), nil), l.typ(x.typ, x.pos)
+	tag, ok := typeTag(t)
+	if v.Type == nil || !ir.IsInterface(v.Type) || ir.IsError(v.Type) || ir.IsInterface(t) || isLogical(t) || !ok {
+		fail(unsupported, x.pos, "type assertion from %s to %s", ir.TypeString(v.Type), ir.TypeString(t))
+	}
+	return ir.Value{Type: t, Node: ir.Unbox{Tag: tag, X: v}}
+}
+
 func (l *logic) typeOf(e ast.Expr, pos token.Position) types.Type {
 	if v, ok := l.held(e); ok {
 		return v.Type
@@ -664,6 +704,24 @@ func (l *logic) exact(e ast.Expr, pos token.Position) ir.Value {
 		fail(invalid, pos, "expected integer, got %s", ir.TypeString(v.Type))
 	}
 	return integer(ir.Mathematical{X: v})
+}
+
+// natural turns an integer into a natural number, or takes back that hold
+// widened one.
+func natural(v ir.Value, pos token.Position) ir.Value {
+	switch x := v.Node.(type) {
+	case ir.Mathematical:
+		if ir.IsNatural(x.X.Type) {
+			return x.X
+		}
+	case ir.MathBinary: // -1 is 0 - 1
+		a, ok := x.X.Node.(ir.Number)
+		b, ok2 := x.Y.Node.(ir.Number)
+		if ok && ok2 && x.Op == token.SUB && constant.Compare(a.N, token.LSS, b.N) {
+			fail(invalid, pos, "%s is not a natural number", constant.BinaryOp(a.N, token.SUB, b.N).ExactString())
+		}
+	}
+	return ir.Value{Type: ir.Natural(), Node: ir.ToNatural{X: v}}
 }
 
 func isLiteral(e ast.Expr) bool {
@@ -839,9 +897,13 @@ func (l *logic) call(x *expr) ast.Expr {
 		return l.hold(l.entryValue(arg("old")), "old(...)")
 	case "read", "write":
 		return l.hold(l.permission(x.text == "write", arg(x.text)), x.text+"(...)")
+	case "sametype":
+		return l.hold(l.sameType(x), "sametype(...)")
 	case "integer":
 		a := arg("integer")
 		return l.hold(l.exact(l.elaborate(a), a.pos), "integer(...)")
+	case "natural":
+		return l.hold(l.value(arg("natural"), ir.Natural()), "natural(...)")
 	}
 	out := &ast.CallExpr{Fun: ast.NewIdent(x.text)}
 	for _, a := range x.args {
@@ -906,6 +968,9 @@ func (l *logic) permission(write bool, x *expr) ir.Value {
 	if t := p.X.Type; t != nil {
 		kind = ir.TypeString(t)
 	}
+	if t := p.X.Type; t != nil && ir.IsInterface(t) && p.Field == nil && p.Element == nil && p.Low == nil && p.High == nil {
+		return l.memoryPermission(write, p.X, x.pos)
+	}
 	if t := p.X.Type; t != nil && !isLogical(t) {
 		switch t.Underlying().(type) {
 		case *types.Slice, *types.Map, *types.Pointer:
@@ -914,7 +979,7 @@ func (l *logic) permission(write bool, x *expr) ir.Value {
 			}
 		}
 	}
-	fail(invalid, x.pos, "expected a pointer, slice, map, call of a definition that owns memory, &p.f or &xs[i], got %s", kind)
+	fail(invalid, x.pos, "expected a pointer, slice, map, call of a definition that owns memory, &p.f, &xs[i] or an interface value with a contract, got %s", kind)
 	return ir.Value{}
 }
 
@@ -976,10 +1041,15 @@ func (l *logic) methodCall(x *expr) ast.Expr {
 		}
 		return out
 	}
+	if callee.text != "with" {
+		if v, ok := l.contractFunction(x); ok {
+			return l.hold(v, callee.text+"(...)")
+		}
+	}
 	base := l.elaborate(callee.arg(0))
 	v, ok := l.heldAs(base, isContents)
 	if !ok || callee.text != "with" {
-		fail(invalid, x.pos, "a contract can't call the method %s; only with is defined, on seq and dict", callee.text)
+		fail(invalid, x.pos, "a contract can't call the method %s; only with on seq and dict, and the functions of interface contracts are defined", callee.text)
 	}
 	return l.hold(l.contentsWith(v, x), "with(...)")
 }
@@ -1040,7 +1110,7 @@ func (l *logic) define(d *declaration) *ir.Definition {
 		fail(invalid, d.name.pos, "recursive definition %s can only call itself directly, not through another definition or as a value", d.name.text)
 	}
 	inner := *l
-	inner.names, inner.entry, inner.old, inner.inside, inner.parts = map[string]ir.Value{}, nil, false, d, nil
+	inner.names, inner.entry, inner.old, inner.inside, inner.parts, inner.scope = map[string]ir.Value{}, nil, false, d, nil, nil
 	def := &ir.Definition{Name: d.name.text, File: l.src.definitionFile(l.binding.spec), Owns: claims(d.body)}
 	if def.Owns {
 		inner.parts = &ownedParts{}
@@ -1059,6 +1129,10 @@ func (l *logic) define(d *declaration) *ir.Definition {
 	}
 	if def.Recursive && !def.Owns {
 		def.Shrinks = shrinking(def, d.name.pos)
+	}
+	def.Inline = ir.UsesInterfaces(def.Body)
+	if def.Inline && def.Owns {
+		fail(unsupported, d.name.pos, "%s owns memory and uses an interface contract", d.name.text)
 	}
 	l.terms.defs[d] = def
 	return def

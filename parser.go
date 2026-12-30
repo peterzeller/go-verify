@@ -85,6 +85,9 @@ const (
 	ownsExpr
 	contentsExpr
 	functionExpr
+	satisfiesExpr // x is C, where the text is C
+	assertExpr    // x.(T)
+	nothingExpr   // the end of a memory declaration
 )
 
 // A call of a name keeps it as the text. Other calls have a callee. A
@@ -134,6 +137,8 @@ func (t lexeme) operator() (int, exprKind) {
 		return implicationLevel, implicationExpr
 	case t.tok == token.IDENT && t.text == "in":
 		return comparisonLevel, memberExpr
+	case t.tok == token.IDENT && t.text == "is":
+		return comparisonLevel, satisfiesExpr
 	case t.tok == token.ELLIPSIS && t.text == "..":
 		return rangeLevel, rangeExpr
 	}
@@ -175,7 +180,7 @@ func joinRanges(toks []lexeme) []lexeme {
 }
 
 // quantifier parses the binders, the domain and the body. Several binders
-// range over the same domain.
+// range over the same domain. After a type, a comma starts another group.
 func (p *parser) quantifier(head lexeme) *expr {
 	form := forallExpr
 	if head.text == "exists" {
@@ -199,9 +204,14 @@ func (p *parser) quantifier(head lexeme) *expr {
 	} else {
 		typ = p.typeRef()
 	}
-	p.want("{")
-	body := p.expression(implicationLevel)
-	p.want("}")
+	var body *expr
+	if typ != nil && p.eat(",") {
+		body = p.quantifier(head)
+	} else {
+		p.want("{")
+		body = p.expression(implicationLevel)
+		p.want("}")
+	}
 	for _, n := range slices.Backward(names) {
 		body = &expr{lexeme: head, form: form, binder: n, typ: typ, args: append([]*expr{body}, domain...)}
 	}
@@ -287,7 +297,12 @@ func (p *parser) expression(minPrec int) *expr {
 			x = &expr{lexeme: lexeme{open.tok, x.text, x.pos}, form: callExpr, callee: x, args: p.arguments()}
 			continue
 		}
-		if p.eat(".") {
+		if at := p.cur(); p.eat(".") {
+			if p.eat("(") {
+				x = &expr{lexeme: lexeme{at.tok, ".(...)", at.pos}, form: assertExpr, args: []*expr{x}, typ: p.typeRef()}
+				p.want(")")
+				continue
+			}
 			x = &expr{lexeme: p.name(), form: fieldExpr, args: []*expr{x}}
 			continue
 		}
@@ -317,6 +332,10 @@ func (p *parser) expression(minPrec int) *expr {
 			return x
 		}
 		p.pop()
+		if form == satisfiesExpr {
+			x = &expr{lexeme: p.name(), form: form, args: []*expr{x}}
+			continue
+		}
 		if form != implicationExpr {
 			level++
 		}
@@ -463,6 +482,7 @@ type declaration struct {
 	asserts                    int           // in all of them
 	literal                    literalPlace  // of a contract inside another one
 	literals                   []*declaration
+	block                      *implementation // set if a method has to meet the contract of an interface
 }
 
 // clauses lists the formulas of a contract in the order of their meaning.
@@ -483,6 +503,12 @@ type specFile struct {
 	specKeys   map[string][]string // Go function to proof keys in declaration order
 	shared     *ir.DefinitionFile  // see definitionFile
 	invariants []*typeInvariant
+	contracts  []*contractDecl // of interfaces
+	blocks     []*implementDecl
+	memories   []*memoryDecl
+	// implemented lists, for a method, the interface contracts that it has to
+	// meet, as keys of decls.
+	implemented map[string][]string
 }
 
 // typeInvariant is a type declaration with invariant clauses. Field names
@@ -528,6 +554,20 @@ func parseContracts(path string, data []byte) *specFile {
 		}
 		if p.eat("type") {
 			sf.invariants = append(sf.invariants, p.typeSpec(sf, data))
+			continue
+		}
+		switch p.cur().text {
+		case "contract":
+			p.pop()
+			sf.contracts = append(sf.contracts, p.contractDecl(data))
+			continue
+		case "implement":
+			p.pop()
+			sf.blocks = append(sf.blocks, p.implementDecl(data))
+			continue
+		case "memory":
+			p.pop()
+			sf.memories = append(sf.memories, p.memoryDecl())
 			continue
 		}
 		external := p.eat("extern")
@@ -689,6 +729,15 @@ func (p *parser) clause(data []byte) (*expr, string) {
 	return clause, string(data[start:stop])
 }
 
+// qualifiedName reads F, T.M or a name of an imported package.
+func (p *parser) qualifiedName() lexeme {
+	a := p.name()
+	if p.eat(".") {
+		a.text += "." + p.name().text
+	}
+	return a
+}
+
 func (p *parser) contract(d *declaration, data []byte) {
 	assumptions := make(map[string]token.Position)
 	unreachable := make(map[string]token.Position)
@@ -733,10 +782,7 @@ func (p *parser) contract(d *declaration, data []byte) {
 		case "uses":
 			p.use(d)
 		case "assumes", "unreachable":
-			a := p.name()
-			if p.eat(".") {
-				a.text += "." + p.name().text
-			}
+			a := p.qualifiedName()
 			if t.text == "unreachable" {
 				if _, ok := unreachable[a.text]; ok {
 					fail(invalid, a.pos, "duplicate unreachable %s", a.text)
@@ -769,7 +815,7 @@ func (p *parser) contract(d *declaration, data []byte) {
 // The names that contracts give a meaning of their own.
 var builtinNames = map[string]bool{
 	"len": true, "cap": true, "min": true, "max": true, "real": true, "imag": true, "complex": true,
-	"old": true, "integer": true, "minInt": true, "maxInt": true, "read": true, "write": true,
+	"old": true, "integer": true, "natural": true, "minInt": true, "maxInt": true, "read": true, "write": true, "sametype": true,
 }
 
 // A chain of guarded returns with a mandatory default. Only the selected

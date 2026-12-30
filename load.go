@@ -128,6 +128,9 @@ func (s *source) displayName(f *function) string {
 	if f.lit != nil {
 		return s.displayName(f.parent) + strings.TrimPrefix(f.key, f.parent.key)
 	}
+	if f.decl == nil { // the functions of an implement block
+		return s.pkg.Path() + "." + f.key
+	}
 	fn := guard.Ptr(f.decl)
 	name := guard.Ptr(fn.Name).Name
 	if fn.Recv != nil {

@@ -2,8 +2,21 @@
 
 package pkg
 
-// gobra[interface contract]: ensures 0 <= res h() (res int)
-// gobra[interface contract]: ensures res == 5 decreases pure g() (res int)
+contract Bar for bar { func g() (res int) { ensures res == 5 } }
+contract Foo for foo { extends Bar func f() {} }
+contract Foo1 for foo1 { extends Foo func h() (res int) { ensures 0 <= res } }
+contract Foo2 for foo2 { func h1() {} }
+contract Foo3 for foo3 { extends Foo2 extends Foo1 }
+implement Bar for (x test) {}
+implement Foo for (x test) {}
+implement Bar for (x test1) {}
+implement Foo for (x test1) {}
+implement Foo1 for (x test1) {}
+implement Bar for (x test2) {}
+implement Foo for (x test2) {}
+implement Foo1 for (x test2) {}
+implement Foo2 for (x test2) {}
+implement Foo3 for (x test2) {}
 
 // Assumed: the Gobra test gives this function no checked body.
 func (x test) f() {}

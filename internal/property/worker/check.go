@@ -387,6 +387,15 @@ func gvBig(x any) *big.Int {
 	}
 	return n
 }
+
+// gvNatural is x as a natural number.
+func gvNatural(x gvInteger) gvInteger {
+	if x == nil || x.Sign() < 0 {
+		panic(gvProblem("a natural number can't be negative"))
+	}
+	return x
+}
+
 func gvMath(x *big.Int, op string, y *big.Int) *big.Int {
 	if x == nil || y == nil {
 		panic(gvProblem("missing mathematical operand"))

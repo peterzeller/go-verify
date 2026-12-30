@@ -91,6 +91,7 @@ func TestSelfVerification(t *testing.T) {
 		".(*parser).pop", ".(*parser).eat", ".(*parser).want", ".appendToken", ".(observation).failed",
 		".isReturn", ".inside", ".topLevel", ".record", ".project", ".zero", "/internal/ir.GoSizes", "/internal/ir.IsTuple",
 		"/internal/property.index", "/internal/property/worker.gvBool", "/internal/property/worker.gvIntegers", ".newLibrary", "/internal/antt.(term).isEmpty", "/internal/guard.(Problem).Error",
+		".(param).lexeme", ".sentinel", "/internal/antt.sameBox", "/internal/ir.newFinder",
 	}
 	for _, node := range strings.Fields(`
 		Skip Reject Block Assign If Check Return Break Continue Loop
@@ -99,10 +100,11 @@ func TestSelfVerification(t *testing.T) {
 	}
 	for _, node := range strings.Fields(`
 		Old Bound AnyFunction FunctionOf Lambda Invoke Recursion Choice Own Part Let SizeOf SameElement Quantifier
-		Member ContentsFrom ContentsLit ContentsOp ContentsSize ContentsAt ContentsSlice ContentsWith Mathematical
+		Member ToNatural ContentsFrom ContentsLit ContentsOp ContentsSize ContentsAt ContentsSlice ContentsWith Mathematical
 		MathBinary Number Permission ErrorValue Input Result Local Const Zero
 		Unary Binary Select Record Access Reslice With Box HasType
-		Unbox UnboxOr Var Counter Deref ApplyBuiltin`) {
+		Unbox UnboxOr Var Counter Deref ApplyBuiltin
+		Abstract Holding Payload SameType Satisfies`) {
 		required = append(required, "/internal/ir.("+node+").valueNode")
 	}
 	declared := regexp.MustCompile(`^(/[^.]*)?\.(\([^)]*\)\.)?[^.]+$`)

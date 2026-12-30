@@ -1,0 +1,17 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_interfaces_Interface_contracts as N
+use goverify.Generated.examples_interfaces_Flip operator as G
+mod examples_interfaces_Flip (operator : N.Operator) where
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _ x x2. tt),
+    λ requires. record {
+      meets = deps;
+      lent = nothing_lent;
+      requires = λ lent can. grind only (routine, requires);
+      then = λ r later _ _ returned.
+          finishes nothing λ back can. grind only (routine, requires, returned.ensures);
+    })

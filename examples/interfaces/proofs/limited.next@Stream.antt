@@ -1,0 +1,124 @@
+from Prim.Native.Nat use ℕ
+from goverify.GV.Auto use routine
+from goverify.GV.Expr use if_
+from goverify.GV.Facts use dec_enc
+use goverify.GV.Interface as I
+use goverify.GV.Objects as J
+from goverify.GV.Objects use Mine, called, disjoint, hold_both, lend, shown, stored, to_write
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.GV.World as W
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_interfaces_Interface_contracts as N
+use goverify.Generated.examples_interfaces_limited_2enext_40Stream objects stream as G
+use native.Int as Z
+from native.Rat use 𝟘, ◌<◌
+from std.Bool use Bool, false, true
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+mod examples_interfaces_limited_2enext_40Stream (objects : J.Objects)
+    (stream : N.Stream objects) where
+
+-- The smaller of two numbers goes down by one if both do.
+fewer : (a a' : ℕ) (n n' : Z.ℤ)
+    → Z.of_nat a' ≡ Z.◌-◌ (Z.of_nat a) (Z.of_nat 1)
+    → n' ≡ Z.◌-◌ n (Z.of_nat 1)
+    → Z.◌≤◌ (Z.of_nat 0) n'
+    → Z.of_nat (if_ (Z.ltb (Z.of_nat a') n') a' (Z.up n'))
+      ≡ Z.◌-◌ (Z.of_nat (if_ (Z.ltb (Z.of_nat a) n) a (Z.up n))) (Z.of_nat 1)
+fewer a a' n n' one other low =
+    let same : Z.ltb (Z.of_nat a') n' ≡ Z.ltb (Z.of_nat a) n = grind only (Z.linear, one, other) in
+    rw same (go (Z.ltb (Z.of_nat a) n))
+  where
+    go : (b : Bool)
+        → Z.of_nat (if_ b a' (Z.up n')) ≡ Z.◌-◌ (Z.of_nat (if_ b a (Z.up n))) (Z.of_nat 1)
+    go true = one
+    go false =
+        omega (Z.linear, other, low, Z.of_nat-up low,
+          Z.of_nat-up {a = n} (omega (Z.linear, other, low)))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    let x : I.Iface = I.mem_iface.dec (w.heap (W.at args.l 0)) in
+    let own = J.region (W.ref_region args.l) in
+    let src = objects.at w.heap x in
+    let has_own : Mine w own = record { ok = tt; full = λ l m. start.writes l (rw m refl) } in
+    let has_src : Mine w src = record {
+      ok = start.apart.0.1;
+      full = λ l m. start.writes l grind_qf;
+    } in
+    let field : (i : _) → args.l.nil ≡ false → 𝟘 < w.own (W.at args.l i) =
+      λ i p. (shown has_own).1 (W.at args.l i) (grind only (routine, p)) in
+    ((tt,
+        λ p. (((p, field 1 p), tt),
+          λ low. (((p, field 0 p), (shown has_src, tt)),
+            λ _. (((p, field 0 p), (shown has_src, ((p, field 1 p),
+                ((λ _. ((p, field 0 p), (shown has_src, tt)), λ _. ((p, field 1 p), low.1)), tt)))),
+              λ _. ((p, field 0 p), tt))))),
+      λ requires.
+        let p : args.l.nil ≡ false = requires.0 in
+        let low = requires.1.0.1 in
+        let n = (W.mem_bits {n = 64}).dec (w.heap (W.at args.l 1)) in
+        let n1 = W.sub n (W.lit 1) in
+        let v = W.enc (W.mem_bits {n = 64}) n1 in
+        let now = W.write w (W.at args.l 1) v in
+        let src1 = objects.at now.heap x in
+        let one =
+          stored (W.at args.l 1) v own src src1 has_own has_src (disjoint own src start.apart.0.2)
+            (grind only (routine, p)) (objects.kept w.heap now.heap x) in
+        let is_src : stream.is src.value = requires.1.1.0.1.1 in
+        let is_src1 = subst stream.is one.found.same.value is_src in
+        let ptr1 : now.heap (W.at args.l 0) ≡ w.heap (W.at args.l 0) = grind only routine in
+        let some : (Z.◌<◌ (Z.of_nat 0) (Z.of_nat (stream.left src.value)))
+            × (Z.◌<◌ (Z.of_nat 0) (W.to_int n)) =
+          grind only (Z.linear, requires) in
+        let less : W.to_int n1 ≡ Z.◌-◌ (W.to_int n) (Z.of_nat 1) = omega (wrap, some.1) in
+        let enough : Z.◌≤◌ (Z.of_nat 0) (W.to_int n1) = grind only (Z.linear, less, some.1) in
+        (p, ((p, field 1 p),
+          record {
+            owned = has_own.full (W.at args.l 1) (grind only (routine, p));
+            then = ((p, field 0 p),
+                record {
+                  meets = deps;
+                  lent = rw ptr1 (lend one.mine);
+                  requires = λ lent can.
+                      rw ptr1
+                        let see = to_write src1 one.mine.ok (rw ptr1 at can) in
+                          (((see, is_src1), (see, rw (sym one.found.same.value) some.0)), (see,
+                            (omega Z.linear, rw (sym one.found.same.value) (omega Z.linear))));
+                  then = λ r later _ _ returned.
+                      let src2 = objects.at later.heap x in
+                      let done = rw ptr1 at returned in
+                      let two =
+                        called src1 src2 own own start.valid one.own one.apart done.apart.0
+                          done.gains.full done.gains.source done.frame
+                          λ _. record {
+                            ok = tt;
+                            same = record { nodes = λ l. refl; value = refl; size = refl };
+                          } in
+                      let left_down : Z.of_nat (stream.left src2.value)
+                          ≡ Z.◌-◌ (Z.of_nat (stream.left src.value)) (Z.of_nat 1) =
+                        grind only (done.ensures, one.found.same.value) in
+                      let depth_same : Z.of_nat (stream.depth src2.value)
+                          ≡ Z.of_nat (stream.depth src.value) =
+                        grind only (done.ensures, one.found.same.value) in
+                      let ptr2 = two.heap (W.at args.l 0) (grind only (routine, p)) ∙ ptr1 in
+                      let num2 : W.mem_bits.dec (later.heap (W.at args.l 1)) ≡ n1 =
+                        ap W.mem_bits.dec {y = v}
+                          (two.heap (W.at args.l 1) (grind only (routine, p)) ∙ grind only routine)
+                        ∙ dec_enc W.mem_bits n1 in
+                      finishes (rw ptr2 (hold_both two.still two.mine two.apart)) λ back can.
+                        let see : (i : _) → 𝟘 < back (W.at args.l i) =
+                          λ i. can (W.at args.l i) (grind only (routine, p)) in
+                        let see_src = to_write src2 two.mine.ok λ l m. can l (rw ptr2 grind_qf) in
+                        rw (ptr2, num2) (((p, see 0), tt), (p, (((p, see 1), enough),
+                            (((p, see 0), (see_src, done.ensures.0.1)),
+                            (((p, see 0), (see_src, ((p, see 1),
+                              ((λ _. ((p, see 0), (see_src, tt)), λ _. ((p, see 1), enough)),
+                              ((p, field 0 p), (shown has_src, ((p, field 1 p),
+                              ((λ _. ((p, field 0 p), (shown has_src, tt)),
+                                λ _. ((p, field 1 p), low)),
+                              fewer _ _ _ _ left_down less enough)))))))),
+                            ((p, see 0), (see_src, ((p, field 0 p), (shown has_src,
+                            omega (Z.linear, depth_same))))))))));
+                });
+          })))

@@ -414,8 +414,9 @@ func (o *outline) defined(f term, at place, kind string) string {
 		rest := o.defined(body, at, kind)
 		return tuple(append(o.checks(f.args[0], at, kind), rest)...)
 	}
-	if body, ok := o.defs.facts[f.head]; ok {
-		return o.defined(body, at, kind)
+	out := ""
+	if o.defs.unfold(f, func(body term) { out = o.defined(body, at, kind) }) {
+		return out
 	}
 	return o.hole(kind, at)
 }
@@ -452,8 +453,9 @@ func (o *outline) says(f term, at place, kind string) string {
 		rest := o.says(body, at, kind)
 		return tuple(append(o.checks(f.args[0], at, "defined"), rest)...)
 	}
-	if body, ok := o.defs.facts[f.head]; ok {
-		return o.says(body, at, kind)
+	out := ""
+	if o.defs.unfold(f, func(body term) { out = o.says(body, at, kind) }) {
+		return out
 	}
 	return o.hole(kind, at)
 }
@@ -505,10 +507,9 @@ func (d *definitions) sure(f term) bool {
 	case "E.when":
 		return d.sure(f.args[1])
 	}
-	if body, ok := d.facts[f.head]; ok {
-		return d.sure(body)
-	}
-	return false
+	out := false
+	d.unfold(f, func(body term) { out = d.sure(body) })
+	return out
 }
 
 // argument puts a proof in parentheses where an application needs them.
@@ -653,23 +654,23 @@ func (o *outline) call(c term, at place, next after) string {
 	if o.calls > 1 {
 		meets += "." + id
 	}
-	recursive := c.args[1].head == "C.below"
+	limited, measure := c.args[1].head == "C.below", ""
 	callee := "helper" + id
-	if recursive {
-		callee = "spec"
+	if limited {
+		callee, measure = c.args[1].args[0].head, c.args[1].args[1].head
 	}
 	lent := "nothing_lent"
 	if !o.none(callee+"_keeps") || !o.none(callee+"_takes") {
 		lent = o.permission(at)
 	}
 	requires := "λ _ _. tt"
-	if recursive || !o.trivial(callee+"_pre") {
+	if limited || !o.trivial(callee+"_pre") {
 		before := at
 		before.learn("can")
 		pre := o.body(callee + "_pre")
-		if recursive { // the measure gets smaller
+		if limited { // the measure gets smaller
 			that := func(relation string, args ...term) term { return app("E.that", app(relation, args...)) }
-			pre = app("E.also", pre, app("E.need", o.body("limit"), lambda("next",
+			pre = app("E.also", pre, app("E.need", o.body(measure), lambda("next",
 				app("E.also", that("Z.◌≤◌", atom("Z.𝟘"), atom("next")), that("Z.◌<◌", atom("next"), atom("limit"))))))
 		}
 		requires = "λ lent can.\n    " + indent(o.says(pre, before, "requires"), 4)
@@ -826,6 +827,8 @@ var vocabulary = []struct{ module, names string }{
 	{"goverify.GV.Append", "appending"},
 	{"goverify.GV.Auto", "arrays constants keyed literals machine maps routine written"},
 	{"goverify.GV.Collect", "collections or_comm"},
+	{"goverify.GV.Facts", "dec_enc eqb_nat"},
+	{"goverify.GV.Interface", "it_holds"},
 	{"goverify.GV.Maps", "lookup"},
 	{"goverify.GV.Parts", "parts placed"},
 	{"goverify.GV.Wrap", "equal_words products wrap"},
@@ -844,6 +847,9 @@ var vocabulary = []struct{ module, names string }{
 
 // generated imports the program and the definitions of its contract.
 func (d *definitions) generated(key string) string {
+	if g := d.given; g != nil {
+		return g.importing() + strings.TrimSuffix(d.uses(), "\n") + "use goverify.Generated." + key + g.names() + " as G\n\n" + g.section(key)
+	}
 	return strings.TrimSuffix(d.uses(), "\n") + "use goverify.Generated." + key + " as G\n"
 }
 
@@ -871,10 +877,15 @@ func importing(proof, generated string) string {
 			out += "use " + x.module + " as " + x.names + "\n"
 		}
 	}
+	generated, section, _ := strings.Cut(generated, "\n\n")
+	if section != "" {
+		used["N"], used["J"] = true, strings.Contains(section, "J.")
+		generated, section = generated+"\n", "\n"+section
+	}
 	for line := range strings.Lines(generated) {
 		if _, name, _ := strings.Cut(strings.TrimSpace(line), " as "); used[name] || name == "G" {
 			out += line
 		}
 	}
-	return out
+	return out + section
 }

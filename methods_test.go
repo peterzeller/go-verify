@@ -22,7 +22,7 @@ func TestMethodIdentity(t *testing.T) {
 	if !take.program.WritesInput(0) || values.Write || values.X.Node.(ir.Select).X.Node.(ir.Deref).Root.Node != ir.Input(0) {
 		t.Fatal("unexpected borrow paths")
 	}
-	if !reflect.DeepEqual(take.deps, []dependency{{"Cursor.Current", false}}) {
+	if !reflect.DeepEqual(take.deps, []dependency{{name: "Cursor.Current", assumed: false}}) {
 		t.Fatalf("method linked to %v", take.deps)
 	}
 	call := take.program.Body.(ir.Block).List[0].(ir.Call)
@@ -90,11 +90,11 @@ func Use(s *State) int { borrows write(s) assumes State.Step }`)
 	if inner := read.Borrows.Node.(ir.Binary).Y.Node.(ir.Permission).X.Node.(ir.Select); read.Writes() || inner.Field != 0 || inner.X.Node.(ir.Select).Field != 0 {
 		t.Fatal(read.Borrows)
 	}
-	if got := s.translate("Use").deps; !reflect.DeepEqual(got, []dependency{{"State.Step", true}, {"State.Read", false}}) {
+	if got := s.translate("Use").deps; !reflect.DeepEqual(got, []dependency{{name: "State.Step", assumed: true}, {name: "State.Read", assumed: false}}) {
 		t.Fatal(got)
 	}
 	// The parameter is copied to a heap object whose address the call takes.
-	if got := s.translate("Local").deps; !reflect.DeepEqual(got, []dependency{{"State.Step", false}}) {
+	if got := s.translate("Local").deps; !reflect.DeepEqual(got, []dependency{{name: "State.Step", assumed: false}}) {
 		t.Fatal(got)
 	}
 	s.translate("Node.NextNode") // through a recursive type

@@ -77,7 +77,7 @@ visible_owned s l e = let fits = s.fits in grind only (fits, e)
 pub in_object : {A : Type 0} (p : Ref A) (i : ℕ) → p.nil ≡ false → ref_region p (at p i) ≡ true
 in_object p i h = rw h grind
 
-same_loc : (l m : Loc) → same l m ≡ true → l ≡ m
+pub same_loc : (l m : Loc) → same l m ≡ true → l ≡ m
 same_loc l m h = grind
 
 -- What one side writes is a different place from what the other reads.

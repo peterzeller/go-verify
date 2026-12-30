@@ -97,6 +97,15 @@ func IsInteger(t types.Type) bool {
 	return ok && st.NumFields() == 1 && st.Field(0).Name() == "$integer"
 }
 
+// Natural is the type of integers that are not negative. An expression widens
+// a value of this type at once, so all arithmetic is on Integer.
+func Natural() types.Type { return reserved("natural", types.Typ[types.Bool]) }
+
+func IsNatural(t types.Type) bool {
+	st, ok := t.(*types.Struct)
+	return ok && st.NumFields() == 1 && st.Field(0).Name() == "$natural"
+}
+
 // Assertion is the type of a formula that contains permissions. A bool can
 // be used as an assertion, but not the other way round.
 func Assertion() types.Type { return reserved("assertion", types.Typ[types.Bool]) }
@@ -127,8 +136,14 @@ func TypeString(t types.Type) string {
 	if IsInteger(t) {
 		return "integer"
 	}
+	if IsNatural(t) {
+		return "natural"
+	}
 	if IsAssertion(t) {
 		return "assertion"
+	}
+	if IsState(t) {
+		return "state"
 	}
 	if c, ok := ContentsOf(t); ok {
 		if c.Kind == Dict {
@@ -172,6 +187,11 @@ type Definition struct {
 	// data structure: its value, and the memory that belongs to it. The body
 	// is a tree of Choice, Own, Part and Let above the values it returns.
 	Owns bool
+	// Inline is set for a function of an implement block and for a definition
+	// that uses an interface contract. Each program states it for itself.
+	Inline bool
+	// Region is set for the memory of an interface value. The body is unknown.
+	Region bool
 	// File is nil for a definition of a shipped contract, which each
 	// program states for itself.
 	File *DefinitionFile
@@ -294,6 +314,9 @@ type (
 )
 
 type Mathematical struct{ X Value }
+
+// ToNatural is the integer X as a natural number. It must not be negative.
+type ToNatural struct{ X Value }
 type MathBinary struct {
 	Op   token.Token
 	X, Y Value
@@ -323,6 +346,7 @@ func (ContentsAt) valueNode()    {}
 func (ContentsSlice) valueNode() {}
 func (ContentsWith) valueNode()  {}
 func (Mathematical) valueNode()  {}
+func (ToNatural) valueNode()     {}
 func (MathBinary) valueNode()    {}
 func (Number) valueNode()        {}
 func (Permission) valueNode()    {}
@@ -380,6 +404,8 @@ func Operands(v Value) []Value {
 		return []Value{x.X, x.Index, x.Elem}
 	case Mathematical:
 		return []Value{x.X}
+	case ToNatural:
+		return []Value{x.X}
 	case MathBinary:
 		return []Value{x.X, x.Y}
 	case ErrorValue:
@@ -403,6 +429,16 @@ func Operands(v Value) []Value {
 	case Unbox:
 		return []Value{x.X}
 	case UnboxOr:
+		return []Value{x.X}
+	case Satisfies:
+		return []Value{x.X}
+	case Abstract:
+		return append([]Value{x.X}, x.Args...)
+	case SameType:
+		return []Value{x.X, x.Y}
+	case Holding:
+		return []Value{x.X}
+	case Payload:
 		return []Value{x.X}
 	case Reslice:
 		return opt([]Value{x.X, x.Low}, x.High)
@@ -482,6 +518,10 @@ func DependsOnMemory(v Value) bool {
 // and it expands definitions, which is impossible for a recursive one or one
 // that owns memory.
 func Executable(v Value) bool {
+	switch v.Node.(type) {
+	case Satisfies, Abstract:
+		return false // unknown functions
+	}
 	if v.Type != nil {
 		if c, ok := ContentsOf(v.Type); ok && c.Kind != Seq {
 			return false

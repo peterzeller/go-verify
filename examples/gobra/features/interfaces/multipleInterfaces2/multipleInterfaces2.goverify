@@ -2,14 +2,40 @@
 
 package pkg
 
-// gobra[interface contract]: pred mem()
-// gobra[interface contract]: requires mem() decreases pure hasNext() bool
-// gobra[interface contract]: requires mem() && hasNext() ensures mem() next() interface{}
-// gobra[interface contract]: requires acc(mem()) decreases pure safe() bool
-// gobra[interface contract]: requires acc(mem()) && safe() decreases pure hasNext() bool
-// gobra-note[predicate]: pred (x *counter) mem() { acc(x) }
-// gobra[implementation proof]: (*counter) implements stream { pure (x *counter) hasNext() bool { return unfolding x.mem() in x.hasNext() } (x *counter) next() (res interface{}) { unfold x.mem() res = x.next() fold x.mem() } }
-// gobra[implementation proof]: (*counter) implements safeStream { pure (x *counter) hasNext() bool { return unfolding x.mem() in x.hasNext() } pure (x *counter) safe() bool { return unfolding x.mem() in x.safe() } }
+contract Stream for stream {
+    owns self
+    def hasNext_() bool
+    func hasNext() bool {
+        borrows read(self)
+        ensures result == self.hasNext_()
+    }
+    func next() interface{} {
+        borrows write(self)
+        requires self.hasNext_()
+    }
+}
+implement Stream for (x *counter) {
+    def hasNext_() bool { return x.f < x.max }
+}
+
+contract SafeStream for safeStream {
+    owns self
+    def safe_() bool
+    def hasNext_() bool
+    func safe() bool {
+        borrows read(self)
+        ensures result == self.safe_()
+    }
+    func hasNext() bool {
+        borrows read(self)
+        requires self.safe_()
+        ensures result == self.hasNext_()
+    }
+}
+implement SafeStream for (x *counter) {
+    def safe_() bool { return true }
+    def hasNext_() bool { return x.f < x.max }
+}
 
 func (x *counter) hasNext() bool {
     borrows read(x)
@@ -23,12 +49,10 @@ func (x *counter) safe() bool {
     ensures result == true
 }
 
-// gobra[signature: interface]: a contract cannot name this function or one of its types yet.
-// func (x *counter) next() (y interface{}) {
-//     borrows write(x)
-//     requires x != nil
-//     requires (x.f < x.max)
-//     ensures x.f == old(x.f) + 1
-//     // gobra[dynamic type]: ensures typeOf(y) == type[int]
-//     // gobra[dynamic type]: ensures y.(int) == old(x.f)
-// }
+func (x *counter) next() (y interface{}) {
+    borrows write(x)
+    requires x != nil
+    requires (x.f < x.max)
+    ensures x.f == old(x.f) + 1
+    ensures y == any(old(x.f))
+}

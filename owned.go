@@ -92,9 +92,14 @@ func (p *ownedParts) take() func(ir.Value) ir.Value {
 
 func (l *logic) ownedBranches(x *expr, result types.Type) ir.Value {
 	switch x.form {
+	case nothingExpr:
+		return ir.Value{Type: result, Node: ir.Zero{}}
 	case ownsExpr:
 		claim := l.claim(x.arg(0))
 		before := l.parts.take()
+		if p, ok := claim.Node.(ir.Permission); ok && p.X.Type != nil && ir.IsState(p.X.Type) {
+			return before(l.branches(x.arg(1), result)) // the part owns its memory
+		}
 		return before(ir.Value{Type: result, Node: ir.Own{X: claim, Rest: l.branches(x.arg(1), result)}})
 	case choiceExpr:
 		test := l.formula(x.arg(0))
@@ -116,6 +121,9 @@ func (l *logic) ownedBranches(x *expr, result types.Type) ir.Value {
 func (l *logic) claim(x *expr) ir.Value {
 	v := l.permission(true, x)
 	p, ok := v.Node.(ir.Permission)
+	if ok && ir.IsState(p.X.Type) {
+		return v
+	}
 	if !ok || ir.OwnedCall(p.X) {
 		fail(invalid, x.pos, "owns expects a pointer, slice, map, &p.f or &xs[i]")
 	}

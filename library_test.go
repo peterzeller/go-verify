@@ -113,7 +113,7 @@ func TestShippedBinding(t *testing.T) {
 		s := load(shippedFixture(t, ""), "")
 		s.safety = true
 		a := s.translate("Key")
-		if len(a.deps) != 2 || a.deps[0] != (dependency{"external strings.Cut", true}) || a.deps[1] != (dependency{"external strings.TrimSpace", true}) {
+		if len(a.deps) != 2 || a.deps[0] != (dependency{name: "external strings.Cut", assumed: true}) || a.deps[1] != (dependency{name: "external strings.TrimSpace", assumed: true}) {
 			t.Fatal(a.deps)
 		}
 		containsAll(t, strings.Join(a.sites, "\n"), "assumes external strings.Cut (library/strings.goverify) at ")

@@ -59,6 +59,9 @@ func (v *valueBuilder) callee(c *ast.CallExpr) (string, []ast.Expr) {
 	if lit := v.literalAt(v.fn, c.Fun); lit != nil {
 		return lit.key, args
 	}
+	if m := v.dispatched(c); m != nil {
+		return m.name, slices.Concat([]ast.Expr{guard.As[*ast.SelectorExpr](ast.Unparen(c.Fun)).X}, args)
+	}
 	switch f := ast.Unparen(c.Fun).(type) {
 	case *ast.Ident:
 		obj = v.info.Uses[f]
@@ -116,7 +119,7 @@ func (v *valueBuilder) callee(c *ast.CallExpr) (string, []ast.Expr) {
 		}
 		return "", nil
 	}
-	// Interface selections have no concrete implementation to link.
+	// The other calls of an interface method were found above.
 	if recv := fn.Signature().Recv(); recv != nil {
 		if _, ok := recv.Type().Underlying().(*types.Interface); ok {
 			return "", nil

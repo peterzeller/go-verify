@@ -48,7 +48,7 @@ func TestAnttProofs(t *testing.T) {
 			}
 		}
 	}
-	if len(files) < 179 {
+	if len(files) < 224 {
 		t.Fatalf("lost antt proofs: %v", files)
 	}
 	for _, file := range files {
@@ -137,6 +137,8 @@ func TestAnttOutlines(t *testing.T) {
 	// The examples have no function with one loop after another.
 	write(filepath.Join(root, "examples", "loops", "loops.go"), sequentialLoops)
 	write(filepath.Join(root, "examples", "loops", "loops.goverify"), sequentialContracts)
+	write(filepath.Join(root, "examples", "names", "names.go"), clashingNames)
+	write(filepath.Join(root, "examples", "names", "names.goverify"), clashingContracts)
 	projectOutput(t, verified, "generate", root+"/...")
 	p := editorProject(root)
 	p.tool = anttTool(anttHome())
@@ -298,6 +300,36 @@ func TestAnttRejects(t *testing.T) {
 		{"closures", "Nested", "closures.go", "(twice(b))", "(twice(a))"},
 		{"closures", "Adder.1", "closures.go", "return a + b }", "return a - b }"},
 		{"closures", "Adder", "closures.goverify", "result != nil", "result == nil"},
+		{"interfaces", "Max.Join@Maximum", "joiner.go", "if m < o", "if m > o"},
+		{"interfaces", "Join3", "joiner.goverify", " && sametype(x, z)", ""},
+		{"interfaces", "sum.Zero@Operator", "monoid.go", "return 0", "return 1"},
+		{"interfaces", "sum.Combine@Operator", "monoid.go", "return a + b", "return a - b"},
+		{"interfaces", "sum@Adding", "monoid.goverify", "implement Operator for (s sum) {\n", "implement Operator for (s sum) {\n    requires s > 0\n"},
+		{"interfaces", "sum.Zero@Adding", "monoid.goverify", "ensures result == 0", "ensures result == 1"},
+		{"interfaces", "sum.Combine@Adding", "monoid.goverify", "result == a + b }\n}", "result == a - b }\n}"},
+		{"interfaces", "product.Zero@Operator", "monoid.go", "return 1", "return 0"},
+		{"interfaces", "product.Combine@Operator", "monoid.go", "return a * b", "return a + b"},
+		{"interfaces", "Fold", "monoid.go", "m.Combine(out, x)", "m.Combine(x, out)"},
+		{"interfaces", "Total", "monoid.go", "Fold(sum(0), xs)", "Fold(product(0), xs)"},
+		{"interfaces", "Flip", "monoid.goverify", " && commutative(func(x int, y int) int { return m.combine(x, y) })", ""},
+		{"interfaces", "Double", "monoid.goverify", "requires m is Adding", "requires m is Operator"},
+		{"interfaces", "Added", "monoid.goverify", "return a + b", "return a - b"},
+		{"interfaces", "number.Less@Keyed", "ordered.go", "return n < other", "return n <= other"},
+		{"interfaces", "percent.Less@Keyed", "ordered.goverify", "    requires 0 <= p && p <= 100\n", ""},
+		{"interfaces", "Largest", "ordered.go", "best = i\n", "best = 0\n"},
+		{"interfaces", "counter@Stream", "stream.goverify", "requires 0 <= c.f && c.f <= c.max", "requires 0 <= c.f"},
+		{"interfaces", "counter.hasNext@Stream", "stream.go", "return c.f < c.max", "return c.f <= c.max"},
+		{"interfaces", "counter.next@Stream", "stream.go", "c.f++", "c.f += 2"},
+		{"interfaces", "limited@Stream", "stream.goverify", "requires l.n >= 0 && l.src is Stream", "requires l.src is Stream"},
+		{"interfaces", "limited.hasNext@Stream", "stream.go", "l.n > 0 && l.src.hasNext()", "l.n > 0 || l.src.hasNext()"},
+		{"interfaces", "limited.next@Stream", "stream.goverify", "return l.src.depth() + 1", "return l.src.depth()"},
+		{"interfaces", "Skip", "stream.goverify", "borrows write(s) && write(t)", "borrows write(s) && read(t)"},
+		{"interfaces", "Two", "stream.go", "return c.max - c.f", "return c.f - c.max"},
+		{"interfaces", "Drain", "stream.go", "s.next()\n\t\tn++", "n++"},
+		{"interfaces", "FirstTwo", "stream.go", "&limited{c, 2}", "&limited{c, 3}"},
+		{"readers", "source@Finite", "readers.goverify", " && s.pos <= len(s.data)", ""},
+		{"readers", "source.Read@Finite", "readers.go", "s.pos++", "s.pos += 2"},
+		{"readers", "Count", "readers.go", "n += k", "n -= k"},
 		{"external", "FirstPart", "prefix.go", "parts[0]", "parts[1]"},
 		{"external", "PrefixLength", "prefix.go", "return len(prefix)", "return len(text)"},
 		{"flow", "Swap", "flow.go", "= p.Y, p.X", "= p.X, p.Y"},

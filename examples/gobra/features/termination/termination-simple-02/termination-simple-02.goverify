@@ -2,10 +2,38 @@
 
 package termination
 
-// gobra[interface contract]: requires n >= 0 decreases n factEven(n int) int
-// gobra[interface contract]: requires n >= 0 decreases n factOdd(n int) int
-// gobra[interface contract]: requires n >= 0 decreases n isEven(n int) bool
-// gobra[interface contract]: requires n >= 0 decreases n isOdd(n int) bool
+contract FactEvenEnds for FactEven {
+    func factEven(n int) int {
+        requires n >= 0
+        decreases n
+    }
+}
+implement FactEvenEnds for (x FactEvenImpl) {}
+
+contract FactOddEnds for FactOdd {
+    func factOdd(n int) int {
+        requires n >= 0
+        decreases n
+    }
+}
+implement FactOddEnds for (x FactOddImpl) {}
+
+contract IsEvenEnds for IsEven {
+    func isEven(n int) bool {
+        requires n >= 0
+        decreases n
+    }
+}
+implement IsEvenEnds for (x IsEvenImpl) {}
+
+contract IsOddEnds for IsOdd {
+    func isOdd(n int) bool {
+        requires n >= 0
+        decreases n
+    }
+}
+implement IsOddEnds for (x IsOddImpl) {}
+
 // gobra[implementation proof]: (InfiniteImpl) implements Infinite { (i InfiniteImpl) infinite(n int) int { return i.infinite(n) } }
 
 func (x FactEvenImpl) factEven(v int) int {

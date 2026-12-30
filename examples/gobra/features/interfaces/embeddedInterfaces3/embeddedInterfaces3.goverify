@@ -2,10 +2,11 @@
 
 package pkg
 
-// gobra[interface contract]: requires acc(Mem(), 1/2) ensures acc(Mem(), 1/2) f() int
-// gobra[interface contract]: pred Mem()
-// gobra-note[predicate]: pred (x *test) Mem() { acc(x) }
-// gobra[implementation proof]: (*test) implements foo { (x *test) f() int { return x.f() } }
+contract Foo for foo {
+    owns self
+    func f() int { borrows read(self) }
+}
+implement Foo for (x *test) {}
 
 func (x *test) f() (res int) {
     borrows read(x)

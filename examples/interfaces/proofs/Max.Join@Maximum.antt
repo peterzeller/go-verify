@@ -1,0 +1,18 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Interface use it_holds
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_interfaces_Max_2eJoin_40Maximum as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (grind only (routine, start.writes, requires),
+      record {
+        then = λ yes. finishes nothing λ back can.
+            (grind only (routine, start.writes, requires, yes, can),
+              grind only (routine, start.writes, requires, yes, can));
+        otherwise = λ no.
+            finishes nothing
+              λ back can. (it_holds, grind only (routine, start.writes, requires, no, can));
+      }))

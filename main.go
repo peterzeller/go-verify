@@ -57,6 +57,9 @@ func diagnose(fn func()) (d diagnostic) {
 				d = issue
 			case guard.Problem:
 				d = diagnostic{failure, issue.Error()}
+				if strings.Contains(d.text, "not yet supported") {
+					d.status = unsupported
+				}
 			default:
 				panic(r)
 			}
@@ -191,7 +194,7 @@ func run(args []string) int {
 		src.validateSpecs()
 	}
 	v.typeInvariants += src.showInvariants(v.detailed() || v.command == "generate")
-	*name = specKey(src.canonical(*name), *spec)
+	*name = src.blockTarget(specKey(src.canonical(*name), *spec))
 	if safety {
 		if fn := src.functions[*name]; fn != nil {
 			*name = src.safetyKey(fn)

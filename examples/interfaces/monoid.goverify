@@ -1,0 +1,63 @@
+package interfaces
+
+def commutative(op func(int, int) int) bool {
+    return forall a, b int { op(a, b) == op(b, a) }
+}
+
+// The model of an Operation is a number and a function on numbers.
+contract Operator for Operation {
+    def zero() int
+    def combine(a int, b int) int
+
+    func Zero() int { ensures result == self.zero() }
+    func Combine(a int, b int) int { ensures result == self.combine(a, b) }
+}
+
+implement Operator for (s sum) {
+    def zero() int { return 0 }
+    def combine(a int, b int) int { return a + b }
+}
+implement Operator for (p product) {
+    def zero() int { return 1 }
+    def combine(a int, b int) int { return a * b }
+}
+
+// Adding says more than Operator about the same interface. sum satisfies both.
+contract Adding for Operation {
+    extends Operator
+    func Zero() int { ensures result == 0 }
+    func Combine(a int, b int) int { ensures result == a + b }
+}
+
+implement Adding for (s sum) {}
+
+def fold(m Operation, s seq[int]) int {
+    if len(s) == 0 { return m.zero() }
+    return m.combine(fold(m, s[:len(s)-1]), s[len(s)-1])
+}
+
+func Fold(m Operation, xs []int) int {
+    requires m is Operator
+    borrows read(xs)
+    ensures result == fold(m, seq(xs))
+    loop as done {
+        invariant out == fold(m, seq(xs)[:done])
+    }
+}
+
+func Total(xs []int) int {
+    borrows read(xs)
+    ensures result == fold(sum(0), seq(xs))
+}
+
+func Flip(m Operation, a int, b int) int {
+    requires m is Operator && commutative(func(x int, y int) int { return m.combine(x, y) })
+    ensures result == m.combine(a, b)
+}
+
+func Double(m Operation, a int) int {
+    requires m is Adding
+    ensures m is Operator && result == 2*a
+}
+
+func Added(a int, b int) int { ensures result == a + b }

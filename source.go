@@ -30,6 +30,7 @@ type source struct {
 	safety               bool
 	library              *contractLibrary
 	constants            constantIndex
+	abstract             *interfaces // see the method interfaces
 }
 
 func typeInfo() types.Info {
@@ -123,6 +124,13 @@ func (s *source) goFile(fn *function) *ast.File {
 }
 
 func (s *source) bind(name string) *binding {
+	if strings.Contains(name, "@") { // the name can be that of an interface contract
+		if b := s.blockNamed(name); b != nil {
+			bound, _ := s.blockProgram(b)
+			return bound
+		}
+		s.interfaces()
+	}
 	fn := s.functions[functionName(name)]
 	if fn == nil {
 		fail(invalid, token.Position{}, "missing function %q", name)
@@ -179,7 +187,7 @@ func (s *source) bind(name string) *binding {
 	if fn.decl != nil && fn.decl.Recv != nil {
 		b.method = obj
 	}
-	if !implicit {
+	if !implicit && d.block == nil {
 		s.bindContract(b, pos)
 	}
 	return b

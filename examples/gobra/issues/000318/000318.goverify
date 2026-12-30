@@ -2,7 +2,9 @@
 
 package issues
 
-// gobra[interface contract]: pred Mem()
-// gobra[interface contract]: requires Mem() requires t.Mem() cmp(t T) bool
+contract T for T {
+    owns self
+    func cmp(t T) bool { requires t is T && write(self) && write(t) }
+}
 
 

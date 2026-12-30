@@ -1,0 +1,99 @@
+from goverify.GV.Auto use routine
+use goverify.GV.Interface as I
+use goverify.GV.Objects as J
+from goverify.GV.Objects use same_heap, same_object, same_share, to_read
+from goverify.GV.Owned use Holds
+from goverify.GV.Proof use can_read, unchanged
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.GV.World as W
+use goverify.Generated.examples_interfaces_Interface_contracts as N
+use goverify.Generated.examples_interfaces_limited_2ehasNext_40Stream objects stream as G
+use native.Int as Z
+from native.Rat use 𝟘, ◌<◌, ◌≤◌
+from std.Bool use false
+from std.Path use refl, subst, sym, ◌≡◌
+mod examples_interfaces_limited_2ehasNext_40Stream (objects : J.Objects)
+    (stream : N.Stream objects) where
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    let x : I.Iface = I.mem_iface.dec (w.heap (W.at args.l 0)) in
+    let src = objects.at w.heap x in
+    let has_src : args.l.nil ≡ false → Holds w src =
+      λ p. (start.apart.0.1, λ l m. can_read start l (grind only (routine, m))) in
+    let field : (i : _) → args.l.nil ≡ false → 𝟘 < w.own (W.at args.l i) =
+      λ i p. can_read start (W.at args.l i) (grind only (routine, p)) in
+    ((tt,
+        λ p. (((p, field 1 p), tt),
+          λ _. (((p, field 0 p), (has_src p, tt)), λ _. ((p, field 0 p), tt)))),
+      λ requires.
+        let p : args.l.nil ≡ false = requires.0 in
+        let is_src : stream.is src.value = requires.1.1.0.1.1 in
+        ((p, field 1 p),
+          record {
+            then = λ yes. ((p, field 0 p),
+                record {
+                  meets = deps;
+                  lent = record {
+                    apart = (start.apart.0.1, tt, λ l. refl);
+                    full = λ l e. absurd cc;
+                    part = λ l m. (has_src p).1 l grind_qf;
+                  };
+                  requires = λ lent can.
+                      let see = to_read src (has_src p).0 can in
+                      ((see, is_src), (see, (omega Z.linear, omega Z.linear)));
+                  then = λ r later _ _ returned.
+                      let src' = objects.at later.heap x in
+                      let ptr = same_heap start.valid returned.frame (field 0 p) in
+                      let num = same_heap start.valid returned.frame (field 1 p) in
+                      let found =
+                        same_object src src' start.valid returned.frame (has_src p)
+                          (objects.kept w.heap later.heap x) in
+                      finishes
+                        (record {
+                          apart = rw ptr ((tt, found.ok, λ l. refl), tt, λ l. refl);
+                          full = λ l e. absurd cc;
+                          part = λ l m.
+                              let mine =
+                                start.reads l (grind only (routine, m, ptr, found.same.nodes l)) in
+                              subst (λ s. q l ≤ s)
+                                (sym (
+                                  same_share l start.valid returned.frame found (
+                                    can_read start l
+                                      (grind only (routine, m, ptr, found.same.nodes l)))))
+                                mine;
+                        })
+                        λ back can.
+                          let see : (i : _) → 𝟘 < back (W.at args.l i) =
+                            λ i. can (W.at args.l i) (grind only (routine, p)) in
+                          let low = requires.1.0.1 in
+                          let see_src : Holds (W.hold later back) src' =
+                            (found.ok, λ l m. can l (rw ptr grind_qf)) in
+                          rw (ptr, num) (((p, see 0), tt), (p, (((p, see 1), requires.1.0.1),
+                              (((p, see 0), (see_src, returned.ensures.0.1)),
+                              (((p, see 0), (see_src, ((p, see 1),
+                                ((λ _. ((p, see 0), (see_src, tt)), λ _. ((p, see 1), low)),
+                                grind only (Z.linear, returned.ensures, yes))))),
+                              ((p, see 0), (see_src, ((p, see 1),
+                              ((λ _. ((p, see 0), (see_src, tt)), λ _. ((p, see 1), low)),
+                              ((p, field 0 p), (has_src p, ((p, field 1 p),
+                              ((λ _. ((p, field 0 p), (has_src p, tt)), λ _. ((p, field 1 p), low)),
+                              rw found.same.value refl)))))))))))));
+                });
+            otherwise = λ no. finishes (unchanged start) λ back can.
+                let see : (i : _) → 𝟘 < back (W.at args.l i) =
+                  λ i. can (W.at args.l i) (grind only (routine, p)) in
+                let low = requires.1.0.1 in
+                let see_src : Holds (W.hold w back) src = ((has_src p).0, λ l m. can l grind_qf) in
+                (((p, see 0), tt), (p, (((p, see 1), requires.1.0.1),
+                  (((p, see 0), (see_src, is_src)),
+                  (((p, see 0), (see_src, ((p, see 1),
+                    ((λ _. ((p, see 0), (see_src, tt)), λ _. ((p, see 1), low)),
+                    grind only (Z.linear, no))))),
+                  ((p, see 0), (see_src, ((p, see 1),
+                  ((λ _. ((p, see 0), (see_src, tt)), λ _. ((p, see 1), low)), ((p, field 0 p),
+                  (has_src p, ((p, field 1 p),
+                  ((λ _. ((p, field 0 p), (has_src p, tt)), λ _. ((p, field 1 p), low)),
+                  refl)))))))))))));
+          }))

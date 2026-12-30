@@ -1,0 +1,22 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read, unchanged
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_interfaces_counter_2ehasNext_40Stream as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given. ((grind only (routine, can_read start, given), tt),
+        λ given2.
+          (grind only (routine, given2), (grind only (routine, can_read start, given), tt)))),
+    λ requires. (grind only (routine, requires), (grind only (routine, requires),
+      finishes (unchanged start) λ back can. (grind only (routine, requires),
+        ((grind only (routine, requires, can), grind only (routine, requires)),
+        ((grind only (routine, requires, can), (grind only (routine, requires, can),
+          grind only (routine, requires))),
+        ((grind only (routine, requires, can), (grind only (routine, requires, can),
+          (grind only (routine, requires), grind only routine))),
+        (grind only (routine, requires, can), (grind only (routine, requires, can),
+        (grind only (routine, requires), (grind only (routine, requires),
+        (grind only (routine, requires), (grind only (routine, requires),
+        grind only routine)))))))))))))

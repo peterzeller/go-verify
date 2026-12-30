@@ -274,7 +274,7 @@ Floating-point values are IEEE 754 bit patterns. Complex numbers are pairs of th
 
 ### Error results
 
-A value of the predeclared `error` type can be a parameter, a result, a variable, a field or an element. A program can use `nil`, a package-local named integer implementing `error`, or a package variable of type `error` named in an explicit `assumes` clause wherever an `error` is expected. Contracts can compare an error with `nil` using `==` or `!=`. A boxed zero integer is non-nil. The model records the type name and integer bit pattern, or the name of the assumed sentinel. The sentinel must remain stable, non-nil, comparable and distinct from other modeled errors. Compare with `err == ErrLength` for a sentinel and `err == InvalidByteError(c)` for an [exact payload](goverify.md#equality). The CLI reports this assumption even when the proof checks. Other dynamic types, calls of `Error`, type assertions on an `error`, conversions between `error` and another interface, and comparisons between two errors remain unsupported. The native test worker supports nil checks. The generic `--differential` worker cannot serialize errors. The hex case study compares the generated programs with Go directly, including error payloads.
+A value of the predeclared `error` type can be a parameter, a result, a variable, a field or an element. A program can use `nil`, a package-local named integer implementing `error`, or a package variable of type `error` named in an explicit `assumes` clause, such as `assumes ErrLength` or `assumes io.EOF`, wherever an `error` is expected. Contracts can compare an error with `nil` using `==` or `!=`. A boxed zero integer is non-nil. The model records the type name and integer bit pattern, or the name of the assumed sentinel. The sentinel must remain stable, non-nil, comparable and distinct from other modeled errors. Compare with `err == ErrLength` for a sentinel and `err == InvalidByteError(c)` for an [exact payload](goverify.md#equality). The CLI reports this assumption even when the proof checks. Other dynamic types, calls of `Error`, type assertions on an `error`, conversions between `error` and another interface, and comparisons between two errors remain unsupported. The native test worker supports nil checks. The generic `--differential` worker cannot serialize errors. The hex case study compares the generated programs with Go directly, including error payloads.
 
 ## Arrays
 
@@ -303,7 +303,7 @@ The [interface examples](../examples/types/interfaces.go) store values in `any` 
 
 A contract can also state `v == x` for a value `x` of a concrete type. This is true if `v` has the type of `x` and the same value.
 
-A dynamic type must be a predeclared type, a non-generic type declared at package level, or a pointer, slice, array or map built from these. In Go code an interface can only be compared with `nil`. Method calls through an interface, type switches and assertions to another interface are unsupported.
+A dynamic type must be a predeclared type, a non-generic type declared at package level, or a pointer, slice, array or map built from these. In Go code an interface can only be compared with `nil`. A method call through an interface needs an [interface contract](goverify.md#interface-contracts). Type switches and assertions to another interface are unsupported.
 
 ## Functions, channels and unsafe pointers
 

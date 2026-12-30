@@ -2,7 +2,13 @@
 
 package pkg
 
-// gobra[interface contract]: ghost decreases pure getValue() int
+contract SomeInterface for someInterface {
+    def getValue_() int
+    func getValue() int { ensures result == self.getValue_() }
+}
+implement SomeInterface for (impl someImplementation) {
+    def getValue_() int { return impl.value }
+}
 
 func (impl someImplementation) getValue() int {
     ensures result == impl.value

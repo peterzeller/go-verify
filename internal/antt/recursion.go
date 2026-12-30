@@ -34,7 +34,7 @@ func (d *definitions) uses() string {
 // itself. The others return E.Expr, and take the world if they read memory. A
 // definition that owns memory is a T.Owned instead, for each world.
 func valueDefinitionSupported(def *ir.Definition) bool {
-	return def.Owns || def.Recursive || !def.Reads && !isBool(def.Body.Type)
+	return def.Recursive || !def.Inline && (def.Owns || !def.Reads && !isBool(def.Body.Type))
 }
 
 // refer returns the name of a value definition in the module that is being
@@ -45,6 +45,20 @@ func (d *definitions) refer(def *ir.Definition) string {
 		name = "own_" + def.Name
 	}
 	switch {
+	case def.Inline && def.Recursive:
+		// It uses the parameters of this module, so it can't be shared.
+		if d.inline == nil {
+			d.inline = map[string]*ir.DefinitionFile{}
+		}
+		if file, ok := d.inline[name]; ok && file != def.File {
+			unsupported("two definitions named %s, since both use interface contracts", def.Name)
+		}
+		d.inline[name] = def.File
+		if !d.taken[name] {
+			d.valueDefinition(def)
+			d.equations = append(d.equations, "G.equation_"+def.Name)
+		}
+		return name
 	case !valueDefinitionSupported(def) || def.File == nil:
 		unsupported("the contract definition %s", def.Name)
 	case def.File == d.file:
@@ -176,6 +190,9 @@ func measure(x term, t types.Type) term {
 	if ir.IsInteger(t) {
 		return app("Z.up", x)
 	}
+	if ir.IsNatural(t) {
+		return x
+	}
 	if _, ok := ir.ContentsOf(t); ok || isString(t) {
 		return app("W.count", x)
 	}
@@ -187,32 +204,36 @@ func measure(x term, t types.Type) term {
 
 // call prints the value of a definition or function.
 func (p printer) call(x ir.Invoke) term {
-	return p.actuals(x.Args, func(args []term) term {
-		switch f := x.Fn.Node.(type) {
-		case ir.FunctionOf:
-			def := guard.Ptr(f.Def)
-			if valueDefinitionSupported(def) {
-				head := p.defs.refer(def)
-				if def.Reads {
-					args = slices.Concat([]term{p.world()}, args)
-				}
-				out := app(head, args...)
-				if def.Recursive { // it doesn't unfold by itself
-					out = app("E.call", out)
-				}
-				return out
+	return p.actuals(x.Args, func(args []term) term { return p.applyValue(x.Fn, args) })
+}
+
+func (p printer) applyValue(fn ir.Value, args []term) term {
+	switch f := fn.Node.(type) {
+	case ir.FunctionOf:
+		def := guard.Ptr(f.Def)
+		if valueDefinitionSupported(def) {
+			head := p.defs.refer(def)
+			if def.Reads {
+				args = slices.Concat([]term{p.world()}, args)
 			}
-			result := app("E.Expr", p.defs.dataType(def.Body.Type))
-			head := p.declare(def, "value_", result, func(p printer) term { return p.value(def.Body) })
-			return app(head.head, slices.Concat(head.args, args)...)
-		case ir.Lambda:
-			return p.enter(f, args).value(f.Body)
-		case ir.Bound:
-			return app(p.boundVar(ir.Local(f)).head, args...)
+			out := app(head, args...)
+			if def.Recursive { // it doesn't unfold by itself
+				out = app("E.call", out)
+			}
+			return out
 		}
-		unsupported("the value of a call of %T", x.Fn.Node)
-		return term{}
-	})
+		result := app("E.Expr", p.defs.dataType(def.Body.Type))
+		head := p.declare(def, "value_", result, func(p printer) term { return p.value(def.Body) })
+		return app(head.head, slices.Concat(head.args, args)...)
+	case ir.Lambda:
+		return p.enter(f, args).value(f.Body)
+	case ir.Bound:
+		return app(p.boundVar(ir.Local(f)).head, args...)
+	case ir.AnyFunction:
+		return app("E.pure", app(p.boundVar(ir.Local(f)).head, args...))
+	}
+	unsupported("the value of a call of %T", fn.Node)
+	return term{}
 }
 
 func (p printer) enter(f ir.Lambda, args []term) printer {
@@ -265,19 +286,17 @@ func (p printer) actuals(list []ir.Value, body func([]term) term) term {
 }
 
 func (p printer) valueFunction(v ir.Value) term {
-	switch f := v.Node.(type) {
-	case ir.Bound:
+	if f, ok := v.Node.(ir.Bound); ok {
 		return p.boundVar(ir.Local(f))
-	case ir.Lambda:
-		names, args := make([]string, len(f.Params)), make([]term, len(f.Params))
-		for i := range names {
-			names[i] = p.name("a")
-			args[i] = atom(names[i])
-		}
-		return lambda(strings.Join(names, " "), p.enter(f, args).value(f.Body))
 	}
-	unsupported("%T as an argument of a definition with values", v.Node)
-	return term{}
+	sig, _ := ir.IsLogicalFunction(v.Type)
+	names := make([]string, guard.Ptr(sig).Params().Len())
+	args := make([]term, len(names))
+	for i := range names {
+		names[i] = p.name("a")
+		args[i] = atom(names[i])
+	}
+	return lambda(strings.Join(names, " "), p.applyValue(v, args))
 }
 
 // Definitions prints the value definitions of a contract file. It leaves

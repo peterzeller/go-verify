@@ -127,6 +127,8 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 | [Timeout, Primes and Register](examples/everyday) | Use [constants](docs/values.md#constants), slice and map literals, new maps and calls after `&&` |
 | [Push, FirstKid and Rename](examples/types/references.go) | Work with types that refer to themselves, nested slices, embedded fields and pointer keys |
 | [Unpack, Must and Side](examples/types/interfaces.go) | Store a value in an [interface](docs/values.md#interfaces) and assert its dynamic type |
+| [Join3, Fold and Drain](examples/interfaces) | Call methods under [interface contracts](docs/goverify.md#interface-contracts) that link each value to a mathematical model, for plain values, objects and wrappers |
+| [Count](examples/readers/readers.goverify) | Read any `io.Reader` that ends, with a [measure](docs/goverify.md#a-reader-that-ends) that its contract provides |
 | [Basic types](examples/values/primitives.go) | All Go basic types, including both aliases, with [contracts](examples/values/primitives.goverify) and [proofs](examples/values/proofs) |
 
 The [ported Gobra tests](examples/gobra) show where go-verify stands compared to [Gobra](https://github.com/viperproject/gobra). They form a separate Go module with a [report program](examples/gobra/README.md#run-the-tests), and [the results](examples/gobra/RESULTS.md) list each test. Most of them do not verify yet.

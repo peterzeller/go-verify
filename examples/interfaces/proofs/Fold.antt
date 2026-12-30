@@ -1,0 +1,135 @@
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+from goverify.GV.Auto use routine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Expr use Says
+from goverify.GV.Facts use in_region
+use goverify.GV.Interface as I
+from goverify.GV.Permission use readable
+from goverify.GV.Proof use
+    after_call, can_read, exists, held_read, nothing_lent, same_value, unchanged
+from goverify.GV.Recursion use
+    Gives, before_last, equals, equals_back, first_then, gives, if_false, if_true, last_item,
+    smaller_gives
+from goverify.GV.Solve use
+    Is, at_hold, at_kept, count_tabulate, numbers, tabulate_same, take_tabulate, word_is, ◌&◌
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, finishes, goes_on, index, ranges, reads
+from goverify.GV.World use
+    Shares, Word, World, at_index, count, elem, lit, mem_bits, tabulate, take, to_int, word
+use goverify.Generated.examples_interfaces_Interface_contracts as N
+use goverify.Generated.examples_interfaces_Fold operator as G
+use native.Int as Z
+from native.Int use up
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Bool use false
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+mod examples_interfaces_Fold (operator : N.Operator) where
+
+-- What `fold` says about the first n elements
+abbrev folded : I.Iface → (ℕ → Word) → ℕ → Word
+folded m g zero = operator.zero m
+folded m g (suc n) = operator.combine m (folded m g n) (g n)
+
+fold_is : (m : I.Iface) (g : ℕ → Word) (n : ℕ) → Gives (G.def_fold m (tabulate n g)) (folded m g n)
+fold_is m g zero =
+    rw (G.equation_fold m (tabulate 0 g)) (if_true ((Z.eqb-eq-true_iff _ _).1 refl) (gives _))
+fold_is m g (suc n) =
+    let some : Z.eqb (Z.of_nat (count (tabulate (suc n) g))) (Z.of_nat 0) ≡ false =
+      (Z.eqb-eq-false_iff _ _).1 λ e. absurd (omega (Z.of_nat_inj e)) in
+    let shorter : count (tabulate n g) < count (tabulate (suc n) g) =
+      rw (count_tabulate n g, count_tabulate (suc n) g) omega in
+    rw (G.equation_fold m (tabulate (suc n) g)) (
+      if_false some (
+        first_then (before_last n g) (
+          first_then (smaller_gives shorter (fold_is m g n))
+            (first_then (last_item (lit 0) n g) (gives _)))))
+
+fold_same : (m : I.Iface) (f g : ℕ → Word) (n : ℕ)
+    → ((j : ℕ) → j < n → f j ≡ g j)
+    → folded m f n ≡ folded m g n
+fold_same m f g zero e = refl
+fold_same m f g (suc n) e = rw (fold_same m f g n λ j j<n. e j (omega j<n), e n omega) refl
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (deps : G.deps w args o) (is_operator : Says (G.spec_pre w args)) where
+  abbrev at_ : World → ℕ → Word
+  at_ now = at_index mem_bits now args.xs
+
+  prefix_is : (now : World) (i : ℕ)
+      → i ≤ args.xs.size
+      → Gives
+          (G.def_fold args.m (take (up (to_int (word i))) (tabulate args.xs.size (at_ now))))
+          (folded args.m (at_ now) i)
+  prefix_is now i i≤n =
+      rw ((word_is args.xs i i≤n).0, take_tabulate i args.xs.size (at_ now) i≤n)
+        (fold_is args.m (at_ now) i)
+
+  invariant : {now : World} (s : G.Vars)
+      → s.loop1_index ≤ args.xs.size
+      → ((j : ℕ) → j < args.xs.size → 𝟘 <ᵠ now.own (elem args.xs j))
+      → s.out ≡ folded args.m (at_ now) s.loop1_index
+      → Says (G.loop1_invariant w args args.xs now record s { m = args.m; xs = args.xs })
+  invariant {now} s i≤n readable e =
+      let at_i : Is (to_int (word s.loop1_index)) s.loop1_index = word_is args.xs _ i≤n in
+      readable
+      & (omega (numbers, at_i), omega (at_i, i≤n, count_tabulate args.xs.size (at_ now)))
+      & equals (prefix_is now s.loop1_index i≤n) e
+
+  body : G.Loop1_body q w args o args.xs
+  body now u here test =
+      let i : ℕ = u.loop1_index in
+      let at = index args.xs {i = i} test in
+      let i≤n : i ≤ args.xs.size = omega at.inside in
+      let can = readable args.xs start.part here.owned in
+      let so_far : u.out ≡ folded args.m (at_ now) i =
+        equals_back (prefix_is now i i≤n) here.invariant.1.1.1 in
+      (reads at now can,
+        record {
+          meets = deps.1;
+          lent = nothing_lent;
+          requires = λ lent can. is_operator;
+          then = λ out later _ _ returned.
+              let owned =
+                after_call start.part here.valid here.owned (λ l _. refl) returned.frame in
+              let same : (j : ℕ) → j < args.xs.size → at_ later j ≡ at_ now j = λ j j<n.
+                at_kept mem_bits args.xs j
+                  (same_value here.valid returned.frame _ (can j j<n) refl) in
+              let next : out ≡ folded args.m (at_ later) (suc i) =
+                returned.ensures
+                ∙ rw (so_far, at.now.0) refl
+                ∙ sym (
+                    fold_same args.m (at_ later) (at_ now) (suc i)
+                      λ j j<. same j (omega (j<, at.inside))) in
+              goes_on at.inside owned (
+                invariant
+                  record u { out = out; loop1_index = suc i; x = at_ now (up (to_int (word i))) }
+                  at.inside (readable args.xs start.part owned) next);
+        })
+
+  exit : G.Loop1_exit q w args o args.xs
+  exit now u here test =
+      let i≤n = here.invariant.0 in
+      let all : u.loop1_index ≡ args.xs.size = grind only (test, i≤n) in
+      let e = equals_back (prefix_is now u.loop1_index i≤n) here.invariant.1.1.1 in
+      finishes here.owned λ back can.
+        (λ j j<n. can _ (rw (in_region args.xs j j<n) refl))
+        & equals (fold_is args.m _ args.xs.size) (
+            e
+            ∙ ap (folded args.m (at_ now)) all
+            ∙ fold_same args.m _ _ args.xs.size λ j _. sym (at_hold mem_bits now back args.xs j))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ is_operator. record {
+      meets = deps.0;
+      lent = nothing_lent;
+      requires = λ lent can. is_operator;
+      then = λ zero later _ _ returned.
+          let owned =
+            after_call start.part start.valid (unchanged start) (λ l _. refl) returned.frame in
+          ranges owned
+            (invariant w q args o start deps is_operator
+              record { m = args.m; xs = args.xs; out = zero; loop1_index = 0; x = lit 0 } omega
+              (readable args.xs start.part owned) returned.ensures)
+            (body w q args o start deps is_operator) (exit w q args o start deps is_operator);
+    })

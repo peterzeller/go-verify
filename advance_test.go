@@ -83,10 +83,10 @@ func TestParserAdvanceProofs(t *testing.T) {
 		deps []dependency
 	}{
 		{"appendToken@functional", nil},
-		{"parser.want@functional", []dependency{{"parser.eat@functional", false}}},
-		{"parser.eat@safety", []dependency{{"parser.cur@functional", false}, {"parser.pop@safety", false}}},
-		{"parser.pop@functional", []dependency{{"parser.cur@functional", false}}},
-		{"parser.eat@functional", []dependency{{"parser.cur@functional", false}, {"parser.pop@functional", false}}},
+		{"parser.want@functional", []dependency{{name: "parser.eat@functional"}}},
+		{"parser.eat@safety", []dependency{{name: "parser.cur@functional", assumed: false}, {name: "parser.pop@safety", assumed: false}}},
+		{"parser.pop@functional", []dependency{{name: "parser.cur@functional", assumed: false}}},
+		{"parser.eat@functional", []dependency{{name: "parser.cur@functional", assumed: false}, {name: "parser.pop@functional", assumed: false}}},
 	} {
 		// TestAnttProofs checks the saved proofs.
 		if a := s.translate(tc.name); !reflect.DeepEqual(a.deps, tc.deps) {
@@ -109,7 +109,7 @@ func TestParserAdvanceProofs(t *testing.T) {
 		src := packageSource(pkgs[0], "")
 		src.contracts[filepath.Join(s.path, "assemble.goverify")] = parseSpec(dir + "assemble.goverify")
 		a := src.translate("assemble")
-		if !reflect.DeepEqual(a.deps, []dependency{{"appendToken@functional", false}}) {
+		if !reflect.DeepEqual(a.deps, []dependency{{name: "appendToken@functional", assumed: false}}) {
 			t.Fatalf("unexpected token stream dependencies: %v", a.deps)
 		}
 		needsAntt(t)

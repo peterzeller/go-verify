@@ -2,8 +2,14 @@
 
 package proofGenForImportPkg
 
-// gobra[interface contract]: ensures SomeProperty(res) GetValue() (res int)
-// gobra[interface contract]: ghost decreases pure SomeProperty(val int) bool
+contract SomeInterface for SomeInterface {
+    def SomeProperty_(val int) bool
+    func GetValue() (res int) { ensures self.SomeProperty_(res) }
+    func SomeProperty(val int) bool { ensures result == self.SomeProperty_(val) }
+}
+implement SomeInterface for (impl *SomeImplementation) {
+    def SomeProperty_(val int) bool { return val == 42 }
+}
 
 func (impl *SomeImplementation) GetValue() (res int) {
     ensures (res == 42)
@@ -18,5 +24,7 @@ func (s *ImplPkgState) LibraryFn() (res int) {
     requires s != nil
     requires s.Itf != nil
     ensures s.Itf != nil
-    // gobra[pure function]: ensures s.Itf.SomeProperty(res)
+    requires s.Itf is SomeInterface
+    ensures s.Itf is SomeInterface
+    ensures s.Itf.SomeProperty_(res)
 }

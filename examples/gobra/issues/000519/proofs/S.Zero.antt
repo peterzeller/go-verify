@@ -1,0 +1,30 @@
+from goverify.GV.Auto use routine
+use goverify.GV.Interface as I
+use goverify.GV.Objects as J
+use goverify.GV.Owned as T
+
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.GV.World as W
+from std.List use [], ◌∷◌
+from std.Path use refl, ◌∙◌
+use goverify.Generated.issues__3000519_Interface_contracts as N
+use goverify.Generated.issues__3000519_S_2eZero objects the_i s_memory s_I as G
+mod issues__3000519_S_2eZero (objects : J.Objects) (the_i : N.I' objects)
+    (s_memory : N.S_memory objects) (s_I : N.S_I objects the_i) where
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    let zero = W.enc W.mem_bits (W.lit 0) in
+    let made = W.write (W.alloc w (W.cells [ zero ])) (w.next, 0) zero in
+    let s = W.new N.type_S w.next in
+    let i = I.of W.mem_ref N.tag__github_com_peterzeller_go_verify_examples_gobra_issues_000519_S s in
+    let shape = s_memory.whole made.heap s (λ l e. absurd cc, tt) in
+    (tt,
+      λ requires.
+        (refl, record {
+          owned = grind only routine;
+          then = finishes (record { apart = (tt, shape.ok, λ l. grind_qf); full = λ l e. grind (shape.nodes l, e); part = λ l e. absurd cc }) λ back can.
+              let holds : T.Holds (W.hold made back) (objects.at made.heap i) = (shape.ok, λ l e. can l (grind only (e))) in
+              (grind only routine, ((holds, s_I.is (W.hold made back) s holds refl), (holds, s_I.value_ (W.hold made back) s holds ∙ grind only routine)));
+        }))

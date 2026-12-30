@@ -1,14 +1,15 @@
 -- Elements of a part `s[m:n]` of a slice, and of a new array.
-from Prim.Native.Nat use min, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use min, suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from goverify.GV.Facts use dec_enc, eqb_nat, to_int_word
 from goverify.GV.Operators use view, view_region
-from goverify.GV.Solve use Is, is_nat
+from goverify.GV.Solve use Is, at_kept, is_nat, tabulate_same
 from goverify.GV.World use
     Mem, Slice, Word, World, add, alloc, at_index, bits_ext, capacity, elem, len, lit, new_slice,
-    sub, to_int, word, word_limit, zeros
+    sub, tabulate, to_int, word, word_limit, zeros
 use native.Bool as N
 from std.Bool use false, true
-from std.Path use ap, refl, ◌∙◌, ◌≡◌
+from std.List use ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 pub elem_view :
     {A : Type 0} (s : Slice A) (m n i : ℕ) → m ≤ s.capacity → elem (view s m n) i ≡ elem s (m + i)
@@ -35,6 +36,31 @@ pub at_zero : {A : Type 0} (a : Mem A) (w : World) (z : A) (n c i : ℕ)
     → at_index a (alloc w (zeros a z)) (new_slice A w.next n c) i ≡ z
 unfolding at_index
 at_zero a w z n c i = rw (eqb_nat w.next) (dec_enc a z)
+
+-- `s[k:]` is `s[k]` followed by `s[k+1:]`. The rest may be read in a later world
+-- `now`, and the first element where a loop or a method copied it to.
+pub first_of_rest : {A : Type 0} (a : Mem A) (w now : World) (s : Slice A) (k : ℕ) (x : A)
+    → k < s.size
+    → x ≡ at_index a w s k
+    → ((j : ℕ) → j < s.size → now.heap (elem s j) ≡ w.heap (elem s j))
+    → tabulate (min s.size s.capacity - k) (at_index a w (view s k s.size))
+      ≡ x ∷ tabulate (min s.size s.capacity - suc k) (at_index a now (view s (suc k) s.size))
+first_of_rest a w now s k x k<n first kept =
+    let shorter : min s.size s.capacity - k ≡ suc (min s.size s.capacity - suc k) =
+      omega (k<n, s.fits) in
+    let same_place : k + 0 ≡ k = omega in
+    let here : at_index a w (view s k s.size) 0 ≡ x =
+      at_view a w s k s.size 0 (omega (k<n, s.fits)) ∙ ap (at_index a w s) same_place ∙ sym first in
+    let rest =
+      tabulate_same (min s.size s.capacity - suc k) (λ i. at_index a w (view s k s.size) (suc i))
+        (at_index a now (view s (suc k) s.size))
+        λ i i<n.
+          let moved : k + suc i ≡ suc k + i = omega in
+          at_view a w s k s.size (suc i) (omega (k<n, s.fits))
+          ∙ ap (at_index a w s) moved
+          ∙ sym (at_kept a s (suc k + i) (kept (suc k + i) (omega (i<n, k<n))))
+          ∙ sym (at_view a now s (suc k) s.size i (omega (k<n, s.fits))) in
+    rw shorter (ap (λ y. y ∷ _) here ∙ ap (λ ys. x ∷ ys) rest)
 
 -- `len(s[m:])` and `cap(s[m:])`
 small_sub : (a b : ℕ) → b ≤ a → a < 18446744073709551616 → word (a - b) ≡ sub (word a) (lit b)

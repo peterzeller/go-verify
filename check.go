@@ -98,7 +98,7 @@ func (c *checker) check(name string) []string {
 		var p *proved
 		if d := diagnose(func() { p = c.prove(t.name) }); d.status != 0 {
 			if t != root {
-				d.text = fmt.Sprintf("function literal %s: %s", t.name, d.text)
+				d.text = fmt.Sprintf("%s %s: %s", c.selected().kindOf(t.name), t.name, d.text)
 			}
 			fail(d.status, token.Position{}, "%s", d.text)
 		}
@@ -151,7 +151,7 @@ func (c *checker) prove(name string) *proved {
 		open = append(open, name+" (assumed stable non-nil error sentinel, comparable and distinct from other modeled errors)")
 	}
 	for i, dep := range a.deps {
-		if a.self(i) {
+		if a.self(i) || dep.abstract {
 			continue
 		}
 		if helpers[dep.name] != nil {

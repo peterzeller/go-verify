@@ -1,0 +1,66 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Facts use to_int_inj
+use goverify.GV.Interface as I
+use goverify.GV.Objects as J
+from goverify.GV.Objects use Mine, back, lend, shown, to_write
+use goverify.GV.Owned as T
+from goverify.GV.Proof use nothing
+from goverify.GV.Solve use words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.GV.World as W
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_interfaces_Interface_contracts as N
+use native.Int as Z
+from std.Bool use true
+from std.List use [], ◌∷◌
+from std.Path use ◌∙◌, ◌≡◌
+use goverify.Generated.examples_interfaces_Two objects stream counter_memory counter_Stream as G
+mod examples_interfaces_Two (objects : J.Objects) (stream : N.Stream objects)
+    (counter_memory : N.counter_memory objects)
+    (counter_Stream : N.counter_Stream objects stream) where
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    let c = W.new N.type_counter w.next in
+    let s = I.of W.mem_ref N.tag__github_com_peterzeller_go_verify_examples_interfaces_counter c in
+    let made = W.alloc w (W.cells [ W.enc W.mem_bits (W.lit 0), W.enc W.mem_bits (W.lit 3) ]) in
+    let shape = counter_memory.whole made.heap c (λ l e. absurd cc, tt) in
+    let mine : Mine made (objects.at made.heap s) = record {
+      ok = shape.ok;
+      full = λ l e. grind (shape.nodes l, e);
+    } in
+    let holds : T.Holds made (objects.at made.heap s) = shown mine in
+    let is_stream : stream.is (objects.at made.heap s).value =
+      counter_Stream.is made c holds
+        (grind only (routine, holds), grind only (routine, Z.linear)) in
+    let left_is = counter_Stream.left made c holds in
+    (tt,
+      λ requires. record {
+        meets = deps;
+        lent = lend mine;
+        requires = λ lent can.
+            let seen = to_write (objects.at made.heap s) shape.ok can in
+            ((seen, is_stream), (seen, grind only (routine, Z.linear, left_is)));
+        then = λ r later _ _ returned.
+            let again : Mine later (objects.at later.heap s) =
+              back (objects.at later.heap s) returned.apart.0 returned.gains.full in
+            let later_holds : T.Holds later (objects.at later.heap s) = shown again in
+            let place = counter_memory.parts later.heap c returned.apart.0 in
+            let own_c : (l : W.Loc) → W.ref_region c l ≡ true → W.Full later l =
+              λ l e. again.full l (place.nodes l ∙ e) in
+            let still = counter_Stream.has later c later_holds returned.ensures.0.1 in
+            let left_later = counter_Stream.left later c later_holds in
+            let in_order : Z.◌≤◌ Z.𝟘 (
+                Z.◌-◌ (W.to_int {n = 64} (W.mem_bits.dec (later.heap (W.at c 1))))
+                  (W.to_int {n = 64} (W.mem_bits.dec (later.heap (W.at c 0))))) =
+              omega (Z.linear, still.1.1) in
+            let had : stream.left (objects.at made.heap s).value ≡ 3 =
+              left_is ∙ grind only (routine, words, Z.linear) in
+            let has_left = rw (left_later, had, Z.of_nat-up in_order) at returned.ensures.1 in
+            let gap : W.to_int {n = 64} (W.mem_bits.dec (later.heap (W.at c 1)))
+                ≡ Z.◌+◌ (W.to_int {n = 64} (W.mem_bits.dec (later.heap (W.at c 0)))) (Z.of_nat 2) =
+              grind only (Z.linear, has_left) in
+            (grind only (routine, own_c), (grind only (routine, own_c),
+              finishes nothing λ back can. to_int_inj _ _ (omega (wrap, gap)) (omega (wrap, gap))));
+      })

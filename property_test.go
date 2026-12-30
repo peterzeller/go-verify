@@ -97,6 +97,7 @@ func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 		t.Fatal("missing example proofs", err)
 	}
 	inner := map[string]bool{}      // function literals run as a part of their function
+	abstract := map[string]bool{}   // about an interface contract, which nothing can sample
 	nativeOnly := map[string]bool{} // the workers can't exchange an input or result
 	for _, proof := range proofs {
 		pkg := filepath.Dir(filepath.Dir(proof))
@@ -105,8 +106,15 @@ func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 			continue
 		}
 		src := load(pkg, "")
-		if src.functions[name].lit != nil {
+		if fn := src.functions[name]; fn == nil && len(src.interfaces().order) > 0 {
+			abstract[proof] = true
+			continue
+		} else if fn.lit != nil {
 			inner[proof] = true
+			continue
+		}
+		if c := src.translate(name).program.Contract; ir.UsesInterfaces(c.Pre) || ir.UsesInterfaces(c.Post) {
+			abstract[proof] = true
 			continue
 		}
 		if unserializedIn(src.bind(name).sig) != nil {
@@ -122,6 +130,14 @@ func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 		name := filepath.Base(proof)
 		t.Run(filepath.Base(pkg)+"/"+name, func(t *testing.T) {
 			t.Parallel()
+			if abstract[proof] {
+				expect(t, unsupported, "what an interface contract says", func() {
+					src := load(pkg, "")
+					b := src.bind(name)
+					src.adapter(b)
+				})
+				return
+			}
 			if filepath.Base(pkg) == "pointers" && name == "Swap" {
 				t.Skip("the worker supports one written parameter")
 			}
@@ -134,6 +150,12 @@ func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 				// refusal to substitute a contract for an executable body.
 				src := load(pkg, "")
 				expect(t, unsupported, "no concrete implementation", func() {
+					src.linkHelpers(src.translate(name), map[string]bool{})
+				})
+				compare = false
+			}
+			if src := load(pkg, ""); src.reachesInterface(src.functions[name], map[*function]bool{}) {
+				expect(t, unsupported, "can't run the interface method", func() {
 					src.linkHelpers(src.translate(name), map[string]bool{})
 				})
 				compare = false

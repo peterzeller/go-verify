@@ -105,7 +105,7 @@ func (s *source) keyFor(name string) string { return moduleKey(s.root, s.outputD
 func (s *source) dependencies(a artifact, includeAssumed bool) []target {
 	var out []target
 	for i, dep := range a.deps {
-		if !a.self(i) && a.binding.spec.imports.helpers[dep.name] == nil && (includeAssumed || !dep.assumed) {
+		if !a.self(i) && !dep.abstract && a.binding.spec.imports.helpers[dep.name] == nil && (includeAssumed || !dep.assumed) {
 			out = append(out, s.target(dep.name))
 		}
 	}
@@ -113,10 +113,11 @@ func (s *source) dependencies(a artifact, includeAssumed bool) []target {
 }
 
 // related lists the functions whose proofs belong to that of a function: the
-// ones that it calls and the literals in it that have a contract. Generation
+// ones that it calls, the literals in it that have a contract and the
+// implementations of interface contracts that it relies on. Generation
 // and the check both follow this list.
 func (s *source) related(a artifact) []target {
-	return append(s.dependencies(a, false), s.contracted(guard.Ptr(a.binding).name)...)
+	return slices.Concat(s.dependencies(a, false), a.implemented, s.contracted(guard.Ptr(a.binding).name))
 }
 
 func (s *source) linkedPackage(pkg *types.Package) *source {

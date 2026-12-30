@@ -3,6 +3,8 @@
 
 package bug
 
-// gobra[interface contract]: ensures y > 0 Foo() (y int)
+contract I for I {
+    func Foo() (y int) { ensures y > 0 }
+}
 
 

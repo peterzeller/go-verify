@@ -175,7 +175,7 @@ func TestFunctionLiteralAssumption(t *testing.T) {
 	src := load(pointerFixture(t, "func F() int { f := func() int { return 1 }; g := func() int { return 2 }; return f() + f() + g() }",
 		"func F() int { assumes f func f() int {} func g() int {} }"), "")
 	deps := src.translate("F").deps
-	if want := []dependency{{"F.f", true}, {"F.g", false}}; !slices.Equal(deps, want) {
+	if want := []dependency{{name: "F.f", assumed: true}, {name: "F.g", assumed: false}}; !slices.Equal(deps, want) {
 		t.Fatalf("expected %v, got %v", want, deps)
 	}
 }

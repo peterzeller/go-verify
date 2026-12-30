@@ -1,0 +1,10 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_interfaces_percent_2eLess_40Keyed as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. (tt, λ _. (tt, λ _. (tt, λ _. tt)))),
+    λ requires.
+      (grind only (routine, requires), finishes nothing λ back can. grind only (routine, requires)))

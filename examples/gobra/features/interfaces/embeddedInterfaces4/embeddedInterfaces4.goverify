@@ -2,8 +2,18 @@
 
 package pkg
 
-// gobra-note[interface contract]: decreases pure f() int
-// gobra-note[interface contract]: decreases pure g() int
+contract A for A {
+    def f_() int
+    func f() int { ensures result == self.f_() }
+}
+contract B for B {
+    extends A
+    def g_() int
+    func g() int { ensures result == self.g_() }
+}
+implement A for (self *X) { def f_() int { return 0 } }
+implement A for (self *Y) { def f_() int { return 1 } }
+implement B for (self *Y) { def g_() int { return 2 } }
 
 func (self *X) f() int {
     ensures result == 0

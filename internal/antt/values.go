@@ -76,6 +76,12 @@ func (d *definitions) dataType(t types.Type) term {
 	if ir.IsInteger(t) {
 		return atom("ℤ")
 	}
+	if ir.IsNatural(t) {
+		return atom("ℕ")
+	}
+	if ir.IsState(t) {
+		return atom("objects.State")
+	}
 	if c, ok := ir.ContentsOf(t); ok {
 		return app("List", d.memberType(c))
 	}
@@ -282,6 +288,8 @@ func zeroValue(t types.Type) term {
 	switch {
 	case ir.IsInteger(t):
 		return app("Z.of_nat", atom("0"))
+	case ir.IsNatural(t):
+		return atom("0")
 	case ir.IsError(t):
 		return atom("I.ok")
 	case ir.IsInterface(t):
@@ -327,6 +335,9 @@ func zeroValue(t types.Type) term {
 func asInt(x term, t types.Type) term {
 	if ir.IsInteger(t) {
 		return x
+	}
+	if ir.IsNatural(t) {
+		return app("Z.of_nat", x)
 	}
 	_, signed, ok := integerWidth(t)
 	if !ok {
@@ -457,7 +468,7 @@ func compare(op token.Token, a, b term) term {
 // fails for floats, and for collections, which are lists in some order.
 func hasEquality(t types.Type) bool {
 	guard.Depth()
-	if ir.IsInteger(t) || ir.IsError(t) {
+	if ir.IsInteger(t) || ir.IsNatural(t) || ir.IsError(t) {
 		return true
 	}
 	if _, ok := ir.ContentsOf(t); ok || ir.IsInterface(t) || isFunction(t) {
@@ -488,6 +499,9 @@ func (d *definitions) equality(t types.Type) term {
 	}
 	if ir.IsInteger(t) {
 		return atom("W.eq_int")
+	}
+	if ir.IsNatural(t) {
+		return atom("W.eq_nat")
 	}
 	if ir.IsError(t) {
 		return atom("I.eq_error")
@@ -587,6 +601,13 @@ func (p printer) value(v ir.Value) term {
 			return pure(app("Z.neg_of_nat", atom(constant.UnaryOp(token.SUB, x.N, 0).ExactString())))
 		}
 		return pure(app("Z.of_nat", atom(x.N.ExactString())))
+	case ir.ToNatural:
+		return p.bind(p.value(x.X), func(z term) term {
+			if n, ok := naturalOf(z); ok {
+				return pure(n)
+			}
+			return app("O.natural", z)
+		})
 	case ir.Mathematical:
 		return p.bind(p.value(x.X), func(a term) term { return pure(p.number(a, x.X.Type)) })
 	case ir.Choice:
@@ -777,6 +798,12 @@ func (p printer) value(v ir.Value) term {
 		})
 	case ir.HasType:
 		return p.bind(p.value(x.X), func(a term) term { return pure(app("I.has_type", p.defs.tag(x.Tag), a)) })
+	case ir.SameType:
+		return p.value2(x.X, x.Y, func(a, b term) term { return pure(app("I.same_type", a, b)) })
+	case ir.Payload:
+		return p.bind(p.value(x.X), func(a term) term { return pure(app("I.payload", p.defs.encoding(v.Type), a)) })
+	case ir.Abstract:
+		return p.abstract(x)
 	case ir.Unbox:
 		return p.bind(p.value(x.X), func(a term) term { return app("I.get", p.defs.encoding(v.Type), p.defs.tag(x.Tag), a) })
 	case ir.UnboxOr:

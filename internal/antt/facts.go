@@ -3,6 +3,7 @@ package antt
 import (
 	"go/token"
 	"go/types"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -125,6 +126,9 @@ func (p printer) fact(v ir.Value) term {
 				}
 				return also(app("E.implies", p.fact(x.X), p.fact(x.Y)), app("E.implies", p.fact(x.Y), p.fact(x.X)))
 			}
+			if a, b, ok := sameBox(x.X, x.Y); ok && x.Op == token.EQL {
+				return p.need2(a, b, func(a, b term) term { return that(same(a, b)) })
+			}
 			return p.need2(x.X, x.Y, func(a, b term) term { return p.defs.equalFact(x.X.Type, x.Op == token.EQL, a, b) })
 		}
 		if _, _, ok := integerWidth(x.X.Type); ok {
@@ -163,23 +167,41 @@ func (p printer) fact(v ir.Value) term {
 		})
 	case ir.ApplyBuiltin:
 		if x.Op == ir.SameSlice || x.Op == ir.SameValue || x.Op == ir.SamePointer {
-			return p.need2(x.Args[0], x.Args[1], func(a, b term) term { return that(same(a, b)) })
+			left, right := x.Args[0], x.Args[1]
+			if a, b, ok := sameBox(left, right); ok {
+				left, right = a, b
+			}
+			return p.need2(left, right, func(a, b term) term { return that(same(a, b)) })
 		}
+	case ir.Satisfies:
+		return p.satisfies(x)
+	case ir.Holding:
+		return p.holding(x)
 	case ir.Quantifier:
 		return p.quantifier(x)
 	case ir.Invoke:
-		if f, ok := x.Fn.Node.(ir.FunctionOf); !ok || !guard.Ptr(f.Def).Recursive && !f.Def.Owns {
+		if f, ok := x.Fn.Node.(ir.FunctionOf); !ok || !guard.Ptr(f.Def).Recursive && !f.Def.Owns && !f.Def.Inline {
 			return p.invoke(x)
 		}
 	}
 	return p.need(p.value(v), func(a term) term { return that(same(a, atom("true"))) })
 }
 
+// sameBox takes a comparison of interface values apart that hold the same type.
+func sameBox(x, y ir.Value) (a, b ir.Value, ok bool) {
+	p, first := x.Node.(ir.Box)
+	q, second := y.Node.(ir.Box)
+	return p.X, q.X, first && second && p.Tag == q.Tag
+}
+
 // isStatement reports whether v has a truth value that no program can compute.
 func isStatement(v ir.Value) bool {
 	switch x := v.Node.(type) {
-	case ir.Quantifier, ir.Invoke:
+	case ir.Quantifier, ir.Satisfies, ir.Holding:
 		return isBool(v.Type)
+	case ir.Invoke:
+		f, ok := x.Fn.Node.(ir.FunctionOf)
+		return isBool(v.Type) && !(ok && f.Def.Inline)
 	case ir.ApplyBuiltin:
 		return x.Op == ir.SameSlice || x.Op == ir.SameValue && !hasEquality(x.Args[0].Type)
 	case ir.Old:
@@ -200,6 +222,8 @@ func (p printer) denial(v ir.Value) term {
 		x.All = !x.All
 		x.Body = ir.Value{Type: x.Body.Type, Node: ir.Unary{Op: token.NOT, X: x.Body}}
 		return p.quantifier(x)
+	case ir.Satisfies, ir.Holding:
+		return app("E.implies", p.fact(v), that(atom("⊥")))
 	case ir.Unary:
 		if x.Op == token.NOT {
 			return p.fact(x.X)
@@ -255,6 +279,19 @@ func up(z term) term {
 		return z.args[0]
 	}
 	return app("Z.up", z)
+}
+
+// naturalOf finds the natural number that an integer is by its shape.
+func naturalOf(z term) (term, bool) {
+	switch z.head {
+	case "Z.of_nat":
+		return z.args[0], true
+	case "Z.◌+◌", "Z.◌*◌":
+		a, first := naturalOf(z.args[0])
+		b, second := naturalOf(z.args[1])
+		return app(strings.TrimPrefix(z.head, "Z."), a, b), first && second
+	}
+	return term{}, false
 }
 
 func (p printer) quantifier(x ir.Quantifier) term {
@@ -493,11 +530,12 @@ func (p printer) apply(fn ir.Value, args []term) term {
 	return term{}
 }
 
-// function prints an argument of a definition as a function to facts.
+// function prints an argument of a definition as a function to facts, or to
+// values if it is no predicate.
 func (p printer) function(v ir.Value) term {
 	sig, ok := ir.IsLogicalFunction(v.Type)
 	if !ok || !isBool(sig.Results().At(0).Type()) {
-		unsupported("a function that is no predicate")
+		return p.valueFunction(v)
 	}
 	if f, ok := v.Node.(ir.FunctionOf); ok {
 		return p.define(guard.Ptr(f.Def))
@@ -540,13 +578,45 @@ type definitions struct {
 	// theorems the names of those about structures in memory (then owns is
 	// set) and about the length of constants, and equations
 	// those of what the recursive definitions unfold to.
-	facts               map[string]term
+	facts               map[string]predicate
 	theorems, equations []string
 	owns                bool
 	// values are the shapes of the value definitions, for E.checked. Their
 	// parameters stay as they are.
 	values map[string]term
 	vars   []named
+	// given are the interface contracts that the module takes as parameters,
+	// and contract is the one whose record is being printed.
+	given    *given
+	contract *ir.InterfaceContract
+	// inline holds the files of the recursive definitions that use these.
+	inline map[string]*ir.DefinitionFile
+}
+
+// A predicate is a definition of a contract that returns a fact.
+type predicate struct {
+	params []string
+	body   term
+}
+
+// unfold passes the body of the predicate that f applies to use. Meanwhile, it
+// knows the shapes of the functions among the arguments.
+func (d *definitions) unfold(f term, use func(body term)) bool {
+	def, ok := d.facts[f.head]
+	if !ok {
+		return false
+	}
+	shapes := maps.Clone(d.values)
+	for i, name := range def.params {
+		delete(d.values, name) // of a predicate around this one
+		if i < len(f.args) && strings.HasPrefix(f.args[i].head, "λ ") {
+			_, body := open(f.args[i])
+			d.keep(name, body)
+		}
+	}
+	use(def.body)
+	d.values = shapes
+	return true
 }
 
 // structure defines what belongs to a named struct type once, so that types
@@ -595,9 +665,9 @@ func (p printer) declare(def *ir.Definition, prefix string, result term, print f
 		inner = inner.with(v.ID, known{value: atom(name)})
 		t := term{}
 		if sig, ok := ir.IsLogicalFunction(v.Type); ok {
-			predicate := atom("E.Fact")
-			if result.head == "E.Expr" {
-				predicate = app("E.Expr", p.defs.dataType(sig.Results().At(0).Type()))
+			predicate, to := atom("E.Fact"), sig.Results().At(0).Type()
+			if result.head == "E.Expr" || !isBool(to) {
+				predicate = app("E.Expr", p.defs.dataType(to))
 			}
 			t = p.defs.functionType(sig, predicate)
 		} else {
@@ -619,7 +689,7 @@ func (p printer) declare(def *ir.Definition, prefix string, result term, print f
 		p.defs.taken[name] = true
 		p.defs.names[text] = name
 		if result.head == "E.Fact" && p.defs.facts != nil {
-			p.defs.facts[name] = printed
+			p.defs.facts[name] = predicate{strings.Fields(params), printed}
 		}
 		if result.head == "E.Expr" {
 			p.defs.keep(name, printed)
