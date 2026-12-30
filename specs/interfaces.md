@@ -144,6 +144,64 @@ func Skip(s, t stream) int {
 - `x is C` and the functions of `C` read the memory of `x`, so they need `read(x)`. They read nothing else, and each block proves this. In `Skip`, `write(s) && read(t)` keeps the two streams apart. Changing `s` therefore leaves `t` as it was, without a clause about it.
 - After a change through the concrete pointer, such as `c.f++`, the proof has to show again that `s is Stream`.
 
+## Example: a finite reader
+
+A loop that reads until `io.EOF` ends only if the source is finite. The Go interface doesn't say so, but a contract can. Its abstract state has two parts: the bytes that are left, and a number that gets smaller with each successful read.
+
+```text
+contract FiniteReader for io.Reader {
+    owns self
+    def rest() seq[byte]     // the bytes that Read will still return
+    def calls() integer      // how many more reads can return err == nil
+    law forall r Self { r.calls() >= 0 }
+
+    func Read(p []byte) (n int, err error) {
+        borrows write(self) && write(p)
+        ensures 0 <= n && n <= len(p)
+        ensures old(self.rest()) == seq(p[:n]) + self.rest()
+        ensures err == io.EOF implies len(self.rest()) == 0
+        ensures err == nil && len(p) > 0 implies self.calls() < old(self.calls())
+    }
+}
+
+func ReadAll(r io.Reader) (data []byte, err error) {
+    borrows write(r)
+    requires r is FiniteReader
+    ensures write(data) && r is FiniteReader
+    ensures seq(data) + r.rest() == old(r.rest())
+    ensures err == nil implies len(r.rest()) == 0
+    loop {
+        invariant r is FiniteReader && len(buf) == 512
+        invariant write(buf) && write(data[:cap(data)])
+        invariant seq(data) + r.rest() == old(r.rest())
+        decreases r.calls()
+    }
+}
+```
+
+**Why `len(self.rest())` isn't enough.** Go allows `Read` to return `0, nil`, which means that nothing happened. The rest then stays the same, and a loop could wait forever. `calls()` covers this case too, and each type chooses its own number:
+
+| Type | `rest()` | `calls()` |
+| --- | --- | --- |
+| A reader over `data` at `pos` | `data[pos:]` | `len(data) - pos`, because each successful read returns at least one byte |
+| One that may return `0, nil` up to `k` times | The same | The length of the rest plus the empty reads that remain |
+| `io.LimitReader(src, n)` | The first `n` bytes of `src.rest()`, or fewer | `src.calls()` |
+
+```text
+memory (s *source) { owns s; owns s.data }
+
+implement FiniteReader for (s *source) {
+    requires 0 <= s.pos && s.pos <= len(s.data)
+    def rest() seq[byte] { return seq(s.data[s.pos:]) }
+    def calls() integer { return len(s.data) - s.pos }
+}
+```
+
+- **This is a different measure than the one of a wrapper.** The loop in `ReadAll` ends because `calls()` gets smaller from one call to the next. The `decreases` clause [of a method](#termination) shows that a single call ends when a wrapper calls its source.
+- **Endless sources** get a contract without `rest()` and `calls()`. `ReadAll` rejects them. A function such as `io.ReadFull` needs less than `FiniteReader`: each successful read must return at least one byte, and the function stops when the buffer is full.
+- **Files and network connections** can't be proved finite. A contract for an external function such as `os.Open` can assume it. That is a real assumption: `/dev/zero` never ends, and a file can grow while it is read.
+- `io.EOF` needs new support. Today, an error variable from another package can't be compared or returned.
+
 ## Calls
 
 A call `x.M(…)` needs at least one contract `C` for which the caller can show `x is C` and the precondition of `M` in `C`. The caller then gets the postcondition of `C`, and `x is C` still holds.
@@ -203,8 +261,9 @@ For a contract with `owns self`, the functions also take the heap. The record th
 | `Max.Join` | A body with `other.(Max)` meets the contract, and the assertion can't panic |
 | A record for `Max` | The contract with its laws for associativity and commutativity can be satisfied, so the first two proofs aren't empty |
 | One call of `next` with two streams | The other stream still satisfies its contract and has the same value |
+| A loop that reads to the end | The loop ends because `calls()` gets smaller. If the contract only says that `calls()` doesn't grow, the proof fails. This version has no buffer and no contents. |
 
-It doesn't cover termination, several contracts for one call, or a type whose memory contains another interface value.
+It doesn't cover the termination of wrappers, several contracts for one call, or a type whose memory contains another interface value.
 
 **What has to be trusted.** A call `x.M(…)` runs the method of the dynamic type of `x`. The verifier links the two, as it links direct calls today. `check` also has to prove that one record satisfies the equations of all blocks together, because contradictory equations would prove anything. The definition of a wrapper refers to the same functions of its parts, so this proof uses that memory is finite.
 
@@ -225,7 +284,7 @@ It doesn't cover termination, several contracts for one call, or a type whose me
 Each stage comes with Go examples, saved proofs, a wrong implementation or law that must be rejected, and updated documentation.
 
 1. **Values.** `contract`, `implement`, `law`, `is`, `Self`, `sametype`, boxing and calls, without memory. The examples are a semilattice and an ordering with `Less`.
-2. **Objects.** `owns self`, `memory`, conditions on a value, several contracts at one call and `extends`. The streams and cells from the Gobra tests become examples.
+2. **Objects.** `owns self`, `memory`, conditions on a value, several contracts at one call and `extends`. The finite reader, with support for `io.EOF`, and the streams and cells from the Gobra tests become examples.
 3. **Wrappers.** `decreases` in interface contracts and memory that contains other interface values.
 4. **Breadth.** Port the 48 Gobra files with interface contracts, generate the routine steps of the proofs, test laws and contracts on concrete values, and add type switches.
 
