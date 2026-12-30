@@ -12,14 +12,13 @@ import (
 //	contract Stream for stream {
 //	    extends Closer
 //	    owns self
-//	    def left() integer
-//	    law forall s Self { s.left() >= 0 }
+//	    def left() natural
 //	    func next() int { ... }
 //	}
 //	memory (c *counter) { owns c; owns c.data }
 //	implement Stream for (c *counter) {
 //	    requires c.f <= c.max
-//	    def left() integer { return c.max - c.f }
+//	    def left() natural { return c.max - c.f }
 //	}
 //
 // Each of the words has this meaning only in its place.
@@ -31,15 +30,8 @@ type contractDecl struct {
 	extends []lexeme
 	owns    bool
 	defs    []*declaration // without a body
-	laws    []lawDecl
 	methods []*declaration
 	assumes map[string]token.Position // error sentinels that the contract names
-}
-
-type lawDecl struct {
-	name lexeme
-	expr *expr
-	text string
 }
 
 type implementDecl struct {
@@ -92,8 +84,6 @@ func (p *parser) contractDecl(data []byte) *contractDecl {
 				fail(invalid, p.cur().pos, "a function of a contract has no body; each implement block defines it. Put a definition with a body outside of the contract")
 			}
 			c.defs = append(c.defs, d)
-		case "law":
-			c.laws = append(c.laws, p.law(data))
 		case "func":
 			d := &declaration{name: p.name()}
 			d.params = p.params(nil)
@@ -110,28 +100,10 @@ func (p *parser) contractDecl(data []byte) *contractDecl {
 			}
 			c.assumes[a.text] = a.pos
 		default:
-			fail(invalid, t.pos, "expected extends, owns, def, law, assumes or func in a contract, got %q", t.text)
+			fail(invalid, t.pos, "expected extends, owns, def, assumes or func in a contract, got %q", t.text)
 		}
 	}
 	return c
-}
-
-// law parses the rest of law NAME formula. The name can be left out.
-func (p *parser) law(data []byte) lawDecl {
-	l := lawDecl{name: p.cur()}
-	named := false
-	if first := l.name; first.tok == token.IDENT && !reserved[first.text] && p.at+1 < len(p.toks) {
-		next := p.toks[p.at+1]
-		level, _ := next.operator()
-		named = next.tok == token.IDENT && level == 0
-	}
-	if named {
-		p.pop()
-	} else {
-		l.name.text = ""
-	}
-	l.expr, l.text = p.clause(data)
-	return l
 }
 
 func (p *parser) implementDecl(data []byte) *implementDecl {
@@ -199,7 +171,7 @@ func (p *parser) memoryBody() *expr {
 	return &expr{lexeme: head, form: nothingExpr}
 }
 
-// isContents reports whether a name can't be used by a contract function.
+// reservedFunction reports whether a name can't be used by a contract function.
 func reservedFunction(name string) bool {
 	_, contents := ir.ContentsKindOf(name)
 	return contents || builtinNames[name] || name == "with" || name == "is" || name == "self"

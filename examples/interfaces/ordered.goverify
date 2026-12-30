@@ -1,33 +1,31 @@
 package interfaces
 
-contract StrictOrder for Ordered {
-    def less(other Self) bool
+// The model of an Ordered value is its place on the number line.
+contract Keyed for Ordered {
+    def key() integer
 
-    law irreflexive  forall x Self { !x.less(x) }
-    law transitive   forall x, y, z Self { x.less(y) && y.less(z) implies x.less(z) }
-
-    func Less(other Self) bool { ensures result == self.less(other) }
+    func Less(other Self) bool { ensures result == (self.key() < other.key()) }
 }
 
-implement StrictOrder for (n number) {
-    def less(other number) bool { return n < other }
+implement Keyed for (n number) {
+    def key() integer { return integer(n) }
 }
 
-implement StrictOrder for (p percent) {
+implement Keyed for (p percent) {
     requires 0 <= p && p <= 100
-    def less(other percent) bool { return p < other }
+    def key() integer { return integer(p) }
 }
 
 func Largest(xs []Ordered) int {
     requires 0 < len(xs)
-    requires forall i in 0..len(xs) { xs[i] is StrictOrder && sametype(xs[0], xs[i]) }
+    requires forall i in 0..len(xs) { xs[i] is Keyed && sametype(xs[0], xs[i]) }
     borrows read(xs)
     ensures 0 <= result && result < len(xs)
-    ensures forall i in 0..len(xs) { !xs[result].less(xs[i]) }
+    ensures forall i in 0..len(xs) { xs[i].key() <= xs[result].key() }
     loop 1 {
         invariant 1 <= i && i <= len(xs)
         invariant 0 <= best && best < i
-        invariant forall j in 0..i { !xs[best].less(xs[j]) }
+        invariant forall j in 0..i { xs[j].key() <= xs[best].key() }
         decreases len(xs) - i
     }
 }

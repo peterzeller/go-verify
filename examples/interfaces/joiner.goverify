@@ -1,0 +1,23 @@
+package interfaces
+
+def larger(a, b integer) integer { if a < b { return b } return a }
+
+// The model of a Joiner is an integer, and Join takes the larger one.
+contract Maximum for Joiner {
+    def value() integer
+
+    func Join(other Self) Self {
+        ensures result.value() == larger(self.value(), other.value())
+    }
+}
+
+implement Maximum for (m Max) {
+    def value() integer { return integer(m) }
+}
+
+func Join3(x Joiner, y Joiner, z Joiner) Joiner {
+    requires x is Maximum && y is Maximum && z is Maximum
+    requires sametype(x, y) && sametype(x, z)
+    ensures result is Maximum
+    ensures result.value() == larger(x.value(), larger(y.value(), z.value()))
+}

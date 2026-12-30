@@ -2,6 +2,7 @@ package ir
 
 import (
 	"fmt"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"slices"
@@ -15,8 +16,9 @@ import (
 // so the definitions come to an end. The same holds for contracts whose blocks
 // use each other.
 //
-// Laws are proved for one type at a time. Such a proof may rely on the law for
-// a part of the value, but not for the value itself.
+// A function that returns Self has to return a value that satisfies the contract
+// again. This is proved for one type at a time. Such a proof may rely on the
+// contract for a part of the value, but not for the value itself.
 
 // A place is a value that starts at one of the variables. Its text identifies
 // it.
@@ -107,6 +109,8 @@ func (env places) place(v Value) (place, bool) {
 		return place{text: "zero"}, true
 	case Mathematical:
 		return all("integer", x.X)
+	case ToNatural:
+		return all("natural", x.X)
 	case MathBinary:
 		return all(x.Op.String(), x.X, x.Y)
 	case Unary:
@@ -259,9 +263,6 @@ func (b *Implementation) references() []reference {
 func (f *InterfaceFile) uses(c *InterfaceContract) []*InterfaceContract {
 	out := slices.Clone(c.Extends)
 	g := &grounding{}
-	for _, law := range c.Laws {
-		g.visit(law.Formula, places{}, nil)
-	}
 	for _, b := range f.Blocks {
 		if b.Contract == c {
 			g.found = append(g.found, b.references()...)
@@ -297,9 +298,9 @@ func (f *InterfaceFile) Circular(b *Implementation) *InterfaceContract {
 	return f.circular(b.Contract, b.references())
 }
 
-// CircularLaw does the same for the laws of a block, as the formulas state
-// them about the inputs.
-func (f *InterfaceFile) CircularLaw(b *Implementation, formulas ...Value) *InterfaceContract {
+// CircularCheck does the same for what has to be proved about the functions of
+// a block, as the formulas state it about the input.
+func (f *InterfaceFile) CircularCheck(b *Implementation, formulas ...Value) *InterfaceContract {
 	g := &grounding{}
 	if m := b.Memory; m != nil {
 		g.memory(m.Body, places{m.Self.ID: {text: "value0"}}, nil)
@@ -317,4 +318,56 @@ func (f *InterfaceFile) circular(c *InterfaceContract, list []reference) *Interf
 		}
 	}
 	return nil
+}
+
+// Total reports whether v has a value for all variables, as far as its shape
+// shows. It may be false for such a value.
+func Total(v Value) bool {
+	switch x := v.Node.(type) {
+	case Bound, Input, Const, Number, Zero, Mathematical, Unary, Choice, Select, Record, Lambda, Satisfies, Abstract, SameType, Holding, Invoke:
+	case FunctionOf:
+		return !x.Def.Recursive && Total(x.Def.Body)
+	case Binary:
+		if x.Op == token.QUO || x.Op == token.REM || x.Op == token.SHL || x.Op == token.SHR || x.Op == token.ADD && isText(v.Type) {
+			return false
+		}
+	case MathBinary:
+		if x.Op == token.QUO || x.Op == token.REM {
+			return false
+		}
+	case ToNatural:
+		if !isNatural(x.X) {
+			return false
+		}
+	case Quantifier:
+		if x.Domain.X != nil {
+			return false
+		}
+	case ApplyBuiltin:
+		if x.Op != Convert && x.Op != Maximum && x.Op != Minimum && x.Op != LengthOf {
+			return false
+		}
+	default:
+		return false
+	}
+	return !slices.ContainsFunc(Operands(v), func(x Value) bool { return !Total(x) })
+}
+
+func isText(t types.Type) bool {
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Info()&types.IsString != 0
+}
+
+// isNatural recognizes an integer that can't be negative.
+func isNatural(v Value) bool {
+	switch x := v.Node.(type) {
+	case Number:
+		return constant.Sign(x.N) >= 0
+	case Mathematical:
+		b, ok := x.X.Type.Underlying().(*types.Basic)
+		return IsNatural(x.X.Type) || ok && b.Info()&types.IsUnsigned != 0
+	case MathBinary:
+		return (x.Op == token.ADD || x.Op == token.MUL) && isNatural(x.X) && isNatural(x.Y)
+	}
+	return false
 }

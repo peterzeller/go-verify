@@ -194,7 +194,7 @@ func run(args []string) int {
 		src.validateSpecs()
 	}
 	v.typeInvariants += src.showInvariants(v.detailed() || v.command == "generate")
-	*name = src.lawTargetName(specKey(src.canonical(*name), *spec))
+	*name = src.blockTarget(specKey(src.canonical(*name), *spec))
 	if safety {
 		if fn := src.functions[*name]; fn != nil {
 			*name = src.safetyKey(fn)

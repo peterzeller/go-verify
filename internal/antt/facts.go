@@ -281,6 +281,19 @@ func up(z term) term {
 	return app("Z.up", z)
 }
 
+// naturalOf finds the natural number that an integer is by its shape.
+func naturalOf(z term) (term, bool) {
+	switch z.head {
+	case "Z.of_nat":
+		return z.args[0], true
+	case "Z.◌+◌", "Z.◌*◌":
+		a, first := naturalOf(z.args[0])
+		b, second := naturalOf(z.args[1])
+		return app(strings.TrimPrefix(z.head, "Z."), a, b), first && second
+	}
+	return term{}, false
+}
+
 func (p printer) quantifier(x ir.Quantifier) term {
 	d, id := x.Domain, x.Var.ID
 	name := "E.each"

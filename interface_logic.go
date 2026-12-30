@@ -5,7 +5,6 @@ import (
 	"go/types"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/peterzeller/go-verify/internal/guard"
@@ -412,96 +411,57 @@ func implies(pos token.Position, x, y ir.Value) ir.Value {
 	return ir.Value{Type: formulaType(y), Node: ir.Binary{Implication: pos, Op: token.LOR, X: negate(x), Y: y}}
 }
 
-// A lawForm is a law with its values of type Self in front.
-type lawForm struct {
-	name  string
-	pos   token.Position
-	selfs []string
-	body  *expr
+// selfCall is the call self.f(...) of function i, with a new variable for each
+// parameter.
+func (l *logic) selfCall(c *interfaceContract, i int, self ir.Value) (call ir.Value, vars []ir.BoundVar) {
+	d := c.defs[i]
+	bind := func(name string, v ir.Value) *expr {
+		l.names[name] = v
+		return &expr{lexeme: lexeme{text: name, tok: token.IDENT, pos: d.name.pos}, form: nameExpr}
+	}
+	x := &expr{lexeme: lexeme{text: d.name.text, pos: d.name.pos}, form: callExpr}
+	x.callee = &expr{lexeme: x.lexeme, form: fieldExpr, args: []*expr{bind("self", self)}}
+	for j, p := range d.params {
+		t := c.ir.Functions[i].Params[j]
+		if p.ref.isSelf() {
+			t = self.Type
+		}
+		v := ir.BoundVar{ID: l.terms.fresh(), Type: t}
+		vars = append(vars, v)
+		x.args = append(x.args, bind(p.name, ir.Value{Type: t, Node: ir.Bound(v.ID)}))
+	}
+	call, _ = l.contractFunction(x)
+	return call, vars
 }
 
-// lawForms lists the laws of a contract, and for each function that returns
-// Self that the result satisfies the contract again.
-func (c *interfaceContract) lawForms() []lawForm {
-	var out []lawForm
-	for _, d := range c.defs {
+// closed says about each function that returns Self that the result satisfies
+// the contract again.
+func (c *interfaceContract) closed() []ir.Fact {
+	var out []ir.Fact
+	for i, d := range c.defs {
 		if !d.defResult.isSelf() {
 			continue
 		}
-		at := func(x expr) *expr { x.pos = d.name.pos; return &x }
-		name := func(s string) *expr { return at(expr{lexeme: lexeme{text: s, tok: token.IDENT}, form: nameExpr}) }
-		call := at(expr{lexeme: lexeme{text: d.name.text}, form: callExpr, callee: at(expr{lexeme: lexeme{text: d.name.text}, form: fieldExpr, args: []*expr{name("self")}})})
-		selfs := []string{"self"}
-		body := func() *expr {
-			for _, p := range d.params {
-				call.args = append(call.args, name(p.name))
-			}
-			is := at(expr{lexeme: lexeme{text: c.name.text}, form: satisfiesExpr, args: []*expr{call}})
-			same := at(expr{lexeme: lexeme{text: "sametype"}, form: callExpr, args: []*expr{name("self"), call}})
-			return at(expr{lexeme: lexeme{text: "&&", tok: token.LAND}, form: binaryExpr, args: []*expr{is, same}})
-		}()
-		for _, p := range slices.Backward(d.params) {
-			if p.ref.isSelf() {
-				continue
-			}
-			body = at(expr{lexeme: lexeme{text: "forall"}, form: forallExpr, binder: lexeme{text: p.name}, typ: p.ref, args: []*expr{body}})
-		}
-		for _, p := range d.params {
-			if p.ref.isSelf() {
-				selfs = append(selfs, p.name)
-			}
-		}
-		out = append(out, lawForm{d.name.text + "-self", d.name.pos, selfs, body})
-	}
-	for i, law := range c.laws {
-		f := lawForm{name: law.name.text, pos: law.expr.pos}
-		if f.name == "" {
-			f.name = "law-" + strconv.Itoa(i+1)
-		}
-		var others []*expr
-		x := law.expr
-		for ; x.form == forallExpr && x.typ != nil; x = x.arg(0) {
-			if x.typ.isSelf() {
-				f.selfs = append(f.selfs, x.binder.text)
-			} else {
-				others = append(others, x)
-			}
-		}
-		for _, q := range slices.Backward(others) {
-			outer := *q
-			outer.args = append([]*expr{x}, q.args[1:]...)
-			x = &outer
-		}
-		f.body = x
-		if c.owns && len(f.selfs) > 1 {
-			fail(unsupported, f.pos, "a law about two values in a contract with owns self")
-		}
-		out = append(out, f)
-	}
-	return out
-}
-
-// abstractLaws states the laws about the unknown functions of the contract.
-func (c *interfaceContract) abstractLaws() []ir.Law {
-	var out []ir.Law
-	for _, f := range c.lawForms() {
-		l := newLogic(c.src, emptyBinding(c.spec, lexeme{text: c.name.text, pos: f.pos}), false)
+		pos := d.name.pos
+		l := newLogic(c.src, emptyBinding(c.spec, d.name), false)
 		l.scope = &interfaceScope{contract: c}
-		vars := make([]ir.BoundVar, len(f.selfs))
-		for i, name := range f.selfs {
-			vars[i] = ir.BoundVar{ID: l.terms.fresh(), Type: c.ir.Subject()}
-			l.names[name] = ir.Value{Type: vars[i].Type, Node: ir.Bound(vars[i].ID)}
+		it := ir.BoundVar{ID: l.terms.fresh(), Type: c.ir.Subject()}
+		self := ir.Value{Type: it.Type, Node: ir.Bound(it.ID)}
+		call, vars := l.selfCall(c, i, self)
+		body := conjoin(l.satisfied(c, call, pos), l.sameTypes(self, call))
+		every := func(name string, v ir.BoundVar) {
+			body = boolNode(ir.Quantifier{Name: name, Pos: pos, All: true, Var: v, Domain: ir.Domain{Type: v.Type}, Body: body})
 		}
-		body := l.formula(f.body)
-		for i, v := range slices.Backward(vars) {
-			x := l.names[f.selfs[i]]
-			premise := l.satisfied(c, x, f.pos)
-			if i > 0 {
-				premise = conjoin(premise, l.sameTypes(l.names[f.selfs[0]], x))
+		for j, v := range slices.Backward(vars) {
+			if d.params[j].ref.isSelf() {
+				x := ir.Value{Type: v.Type, Node: ir.Bound(v.ID)}
+				body = implies(pos, conjoin(l.satisfied(c, x, pos), l.sameTypes(self, x)), body)
 			}
-			body = boolNode(ir.Quantifier{Name: f.selfs[i], Pos: f.pos, All: true, Var: v, Domain: ir.Domain{Type: v.Type}, Body: implies(f.pos, premise, body)})
+			every(d.params[j].name, v)
 		}
-		out = append(out, ir.Law{Name: f.name, Formula: body})
+		body = implies(pos, l.satisfied(c, self, pos), body)
+		every("self", it)
+		out = append(out, ir.Fact{Name: d.name.text + "-self", Formula: body})
 	}
 	return out
 }

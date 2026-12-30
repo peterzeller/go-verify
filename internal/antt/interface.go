@@ -15,10 +15,11 @@ import (
 )
 
 // An interface contract becomes a record: a predicate `is`, functions that
-// nothing is known about, and the laws. Another record for each implement
+// nothing is known about, and that a function that returns Self returns a value
+// of the contract. Another record for each implement
 // block relates them to the definitions of the block. A program that uses
 // contracts takes these records as parameters of its module, and so does its
-// proof. It can then rely on nothing but the laws.
+// proof. It can then rely on nothing else.
 
 // InterfaceModule names the module with the contracts of a package.
 func InterfaceModule(f *ir.InterfaceFile) string {
@@ -168,7 +169,7 @@ func (g *given) section(key string) string {
 	return out + "\n    where\n"
 }
 
-// contractField names a function, law or predicate of a contract. In the
+// contractField names a function, fact or predicate of a contract. In the
 // record of the contract itself it is another field.
 func (d *definitions) contractField(c *ir.InterfaceContract, name string) string {
 	if d.contract == c {
@@ -267,9 +268,9 @@ func (d *definitions) interfaceContract(c *ir.InterfaceContract) {
 		}
 		fields = append(fields, field{functionField(f.Name), arrow(d.dataType(f.Result), params...)})
 	}
-	for _, law := range c.Laws {
+	for _, x := range c.Closed {
 		fresh := 0
-		fields = append(fields, field{lawField(law), app("E.Says", printer{fresh: &fresh, defs: d}.fact(law.Formula))})
+		fields = append(fields, field{x.Name, app("E.Says", printer{fresh: &fresh, defs: d}.fact(x.Formula))})
 	}
 	d.recordOf(contractRecord(c), binders, fields)
 }
@@ -372,8 +373,8 @@ func (d *definitions) memory(m *ir.Memory) {
 	})
 }
 
-// laws lists what the records say, for the search.
-func (g *given) laws() []string {
+// records lists what the records say, for the search.
+func (g *given) records() []string {
 	if g == nil {
 		return nil
 	}
@@ -393,8 +394,8 @@ func (g *given) laws() []string {
 		for _, base := range c.Extends {
 			out = append(out, name+".is-"+lowerFirst(base.Name))
 		}
-		for _, law := range c.Laws {
-			out = append(out, name+"."+lawField(law))
+		for _, x := range c.Closed {
+			out = append(out, name+"."+x.Name)
 		}
 	}
 	for _, p := range g.params {
@@ -408,11 +409,4 @@ func (g *given) laws() []string {
 		}
 	}
 	return out
-}
-
-func lawField(law ir.Law) string {
-	if strings.Contains(law.Name, "-") { // no Go name
-		return law.Name
-	}
-	return functionField(law.Name)
 }

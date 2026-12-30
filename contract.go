@@ -125,7 +125,7 @@ func isFunction(t types.Type) bool {
 
 // logical types have no counterpart in Go code.
 func isLogical(t types.Type) bool {
-	return ir.IsInteger(t) || ir.IsAssertion(t) || isContents(t) || isFunction(t) || ir.IsState(t)
+	return ir.IsInteger(t) || ir.IsNatural(t) || ir.IsAssertion(t) || isContents(t) || isFunction(t) || ir.IsState(t)
 }
 
 func (l *logic) resultType(ref *typeRef, pos token.Position) types.Type {
@@ -186,6 +186,9 @@ func (l *logic) typ(ref *typeRef, pos token.Position) types.Type {
 		obj := l.binding.spec.lookupType(l.src.pkg, ref)
 		if obj == nil && ref.name == "integer" && ref.qualifier == "" {
 			return ir.Integer()
+		}
+		if obj == nil && ref.name == "natural" && ref.qualifier == "" {
+			return ir.Natural()
 		}
 		if tn, ok := obj.(*types.TypeName); ok {
 			checkDataType(tn.Type(), pos)
@@ -287,8 +290,11 @@ func (l *logic) measure(x *expr) ir.Value {
 func sizeOf(v ir.Value) ir.Value { return ir.Value{Type: ir.Integer(), Node: ir.SizeOf{X: v}} }
 
 // hold replaces a value in a Go expression. The spelling is shown in type
-// errors.
+// errors. A natural number is an integer from here on.
 func (l *logic) hold(v ir.Value, spelling string) ast.Expr {
+	if v.Type != nil && ir.IsNatural(v.Type) {
+		v = ir.Value{Type: ir.Integer(), Node: ir.Mathematical{X: v}}
+	}
 	name := spelling + "·" + constant.MakeInt64(int64(len(l.terms.held))).ExactString()
 	l.terms.held[name] = v
 	return ast.NewIdent(name)
@@ -488,6 +494,9 @@ func (l *logic) eval(e ast.Expr, pos token.Position, want types.Type) ir.Value {
 	}
 	if want != nil && ir.IsInteger(want) || want == nil && l.isExact(e) {
 		return l.exact(e, pos)
+	}
+	if want != nil && ir.IsNatural(want) {
+		return natural(l.exact(e, pos), pos)
 	}
 	if want != nil && ir.IsAssertion(want) {
 		v := l.eval(e, pos, nil)
@@ -697,6 +706,24 @@ func (l *logic) exact(e ast.Expr, pos token.Position) ir.Value {
 	return integer(ir.Mathematical{X: v})
 }
 
+// natural turns an integer into a natural number, or takes back that hold
+// widened one.
+func natural(v ir.Value, pos token.Position) ir.Value {
+	switch x := v.Node.(type) {
+	case ir.Mathematical:
+		if ir.IsNatural(x.X.Type) {
+			return x.X
+		}
+	case ir.MathBinary: // -1 is 0 - 1
+		a, ok := x.X.Node.(ir.Number)
+		b, ok2 := x.Y.Node.(ir.Number)
+		if ok && ok2 && x.Op == token.SUB && constant.Compare(a.N, token.LSS, b.N) {
+			fail(invalid, pos, "%s is not a natural number", constant.BinaryOp(a.N, token.SUB, b.N).ExactString())
+		}
+	}
+	return ir.Value{Type: ir.Natural(), Node: ir.ToNatural{X: v}}
+}
+
 func isLiteral(e ast.Expr) bool {
 	_, ok := e.(*ast.BasicLit)
 	return ok
@@ -875,6 +902,8 @@ func (l *logic) call(x *expr) ast.Expr {
 	case "integer":
 		a := arg("integer")
 		return l.hold(l.exact(l.elaborate(a), a.pos), "integer(...)")
+	case "natural":
+		return l.hold(l.value(arg("natural"), ir.Natural()), "natural(...)")
 	}
 	out := &ast.CallExpr{Fun: ast.NewIdent(x.text)}
 	for _, a := range x.args {

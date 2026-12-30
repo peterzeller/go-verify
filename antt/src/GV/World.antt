@@ -711,6 +711,13 @@ eq_int = record {
   refl = λ x. (Z.eqb-eq-true_iff x x).1 refl;
 }
 
+pub eq_nat : Eq ℕ
+eq_nat = record {
+  same = N.eqb;
+  sound = λ x y. (N.eqb-eq-true_iff x y).0;
+  refl = λ x. (N.eqb-eq-true_iff x x).1 refl;
+}
+
 pub eq_unit : Eq Unit
 eq_unit = record { same = λ x y. true; sound = λ x y e. refl; refl = λ x. refl }
 

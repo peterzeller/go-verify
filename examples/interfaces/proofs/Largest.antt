@@ -13,28 +13,24 @@ from goverify.GV.Vc use Frame
 from goverify.GV.World use Loc, Shares, Word, World, add, at_index, elem, lit, slice_region, to_int
 from goverify.GV.Wrap use wrap
 use goverify.Generated.examples_interfaces_Interface_contracts as N
-use goverify.Generated.examples_interfaces_Largest strictOrder as G
+use goverify.Generated.examples_interfaces_Largest keyed as G
 use native.Int as Z
 from native.Int use up, 𝟘 as 𝟘ᶻ
 from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
 from std.Bool use Bool, false, true, ◌||◌
 from std.Path use refl, sym, ◌∙◌, ◌≡◌
-mod examples_interfaces_Largest (strictOrder : N.StrictOrder) where
+mod examples_interfaces_Largest (keyed : N.Keyed) where
 
 -- Nothing among the first n values is larger than x.
 abbrev Top : (n : ℕ) → (ℕ → I.Iface) → I.Iface → Type 0
-Top n v x = (j : ℕ) → j < n → strictOrder.less x (v j) ≡ false
-
-never : {b : Bool} → (b ≡ true → ⊥) → b ≡ false
-never {b = true} h = absurd (h refl)
-never {b = false} h = refl
+Top n v x = (j : ℕ) → j < n → Z.◌≤◌ (keyed.key (v j)) (keyed.key x)
 
 mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
     (deps : G.deps w args o) (requires : Says (G.spec_pre w args)) where
   abbrev value : World → ℕ → I.Iface
   value now = at_index mem_iface now args.xs
 
-  ordered : (j : ℕ) → j < args.xs.size → strictOrder.is (value w j)
+  ordered : (j : ℕ) → j < args.xs.size → keyed.is (value w j)
   ordered j inside = (requires.1 j inside).0.1
 
   alike : (j k : ℕ) → j < args.xs.size → k < args.xs.size → same_type (value w j) (value w k) ≡ true
@@ -47,19 +43,11 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
       → best < i
       → i < args.xs.size
       → Top i (value w) (value w best)
-      → strictOrder.less (value w best) (value w i) ≡ true
+      → Z.◌<◌ (keyed.key (value w best)) (keyed.key (value w i))
       → Top (suc i) (value w) (value w i)
   better best i best<i inside top larger =
-      let best_inside : best < args.xs.size = omega (best<i, inside) in
-      below_next (λ j. strictOrder.less (value w i) (value w j) ≡ false) i
-        (λ j j<i. never λ above.
-          let j_inside : j < args.xs.size = omega (j<i, inside) in
-          let e =
-            strictOrder.transitive (value w best) (ordered best best_inside) (value w i)
-              (ordered i inside, alike best i best_inside inside) (value w j)
-              (ordered j j_inside, alike best j best_inside j_inside) (larger, above) in
-          let impossible : true ≡ false = sym e ∙ top j j<i in absurd (discr impossible))
-        (strictOrder.irreflexive (value w i) (ordered i inside))
+      below_next (λ j. Z.◌≤◌ (keyed.key (value w j)) (keyed.key (value w i))) i
+        (λ j j<i. omega (Z.linear, top j j<i, larger)) (omega Z.linear)
 
   -- The loop only reads, so every world has the first values.
   abbrev Same : World → Type 0
@@ -97,7 +85,7 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
         (grind only (numbers, h.before, h.from_one, h.from_zero),
         λ j j<i.
           let j_inside : j < args.xs.size = omega (j<i, h.high) in
-          ((h.from_zero, best_inside, can (position best) best_inside), ((j_inside, can j j_inside),
+          ((j_inside, can j j_inside), ((h.from_zero, best_inside, can (position best) best_inside),
             rw (same (position best) best_inside, same j j_inside) (h.top j j<i)))))))
 
   so_far : {now : World} (best i : Word)
@@ -114,7 +102,7 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
         let j_inside : j < args.xs.size = grind only (numbers, j<i, from_one, high) in
         let best_inside : position best < args.xs.size =
           grind only (numbers, from_zero, before, high) in
-        sym (rw (same (position best) best_inside, same j j_inside) refl) ∙ (top j j<i).1.1;
+        rw (sym (same (position best) best_inside), sym (same j j_inside)) (top j j<i).1.1;
   }
 
   body : G.Loop1_body q w args o
@@ -151,8 +139,8 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
                   (same_value here.valid returned.frame _ (can j inside) refl)
                 ∙ same j inside in
               let can_later = readable args.xs start.part owned in
-              let answer : larger ≡ strictOrder.less (value w (position best))
-                    (value w (position i)) =
+              let answer : larger ≡ Z.ltb (keyed.key (value w (position best)))
+                    (keyed.key (value w (position i))) =
                 returned.ensures ∙ rw (same _ best_inside, same _ i_inside) refl in
               record {
                 then = λ yes. continues owned bounded shorter (
@@ -162,7 +150,9 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
                       before = omega next;
                       from_zero = grind only (numbers, h.from_one);
                       from_one = from_one;
-                      top = rw next (better _ _ h.before i_inside h.top (sym answer ∙ yes));
+                      top = rw next (
+                          better _ _ h.before i_inside h.top
+                            (grind only (Z.linear, sym answer ∙ yes)));
                     });
                 otherwise = λ no. continues owned bounded shorter (
                     invariant best (add i (lit 1)) same_later can_later record {
@@ -173,8 +163,9 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
                       from_one = from_one;
                       top = rw next (
                           below_next
-                            (λ j. strictOrder.less (value w (position best)) (value w j) ≡ false)
-                            (position i) h.top (sym answer ∙ no));
+                            (λ j.
+                              Z.◌≤◌ (keyed.key (value w j)) (keyed.key (value w (position best))))
+                            (position i) h.top (grind only (Z.linear, sym answer ∙ no)));
                     });
               };
         }))
@@ -189,7 +180,7 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
         let read : (j : ℕ) → j < args.xs.size → 𝟘 <ᵠ back (elem args.xs j) =
           λ j inside. can _ (rw (in_region args.xs j inside) refl) in
         (h.from_zero, (grind only (numbers, best_inside, h.from_zero),
-          λ j inside. ((h.from_zero, best_inside, read _ best_inside), ((inside, read j inside),
+          λ j inside. ((inside, read j inside), ((h.from_zero, best_inside, read _ best_inside),
             rw (at_hold mem_iface now back args.xs (position u.best),
                 at_hold mem_iface now back args.xs j, same _ best_inside, same j inside)
               (h.top j (omega (inside, all)))))))
@@ -212,8 +203,6 @@ conditions w q args o start deps = ((tt,
             top = λ j j<1.
                 let zero_ : j ≡ 0 = omega (wrap, numbers, j<1) in
                 let first : up (to_int (lit 0)) ≡ 0 = omega (wrap, numbers) in
-                rw (zero_, first)
-                  (strictOrder.irreflexive _
-                    (ordered w q args o start deps requires 0 (omega (numbers, requires.0))));
+                rw (zero_, first) (omega Z.linear);
           })
         (body w q args o start deps requires) (exit w q args o start deps requires))

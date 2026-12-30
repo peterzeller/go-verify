@@ -125,8 +125,8 @@ func (s *source) goFile(fn *function) *ast.File {
 
 func (s *source) bind(name string) *binding {
 	if strings.Contains(name, "@") { // the name can be that of an interface contract
-		if b := s.lawBlock(name); b != nil {
-			bound, _ := s.lawTarget(b)
+		if b := s.blockNamed(name); b != nil {
+			bound, _ := s.blockProgram(b)
 			return bound
 		}
 		s.interfaces()

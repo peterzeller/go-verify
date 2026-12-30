@@ -1,8 +1,0 @@
-from goverify.GV.Proof use nothing
-from goverify.GV.Sound use Conditions
-from goverify.GV.Steps use finishes
-from goverify.GV.Wrap use wrap
-use goverify.Generated.examples_interfaces_sum_40CommutativeMonoid as G
-
-pub conditions : Conditions G.program
-conditions w q args o start deps = (tt, λ requires. finishes nothing λ back can x x2. omega wrap)

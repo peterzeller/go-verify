@@ -47,9 +47,10 @@ conditions w q args o start deps =
                       (objects.kept later.heap later2.heap args.s one.mine.ok) in
                   let s_is : stream.is s2.value =
                     subst stream.is two.found.same.value returned.ensures.0.1 in
-                  let s_left : stream.left s2.value ≡ Z.◌-◌ (stream.left s.value) (Z.of_nat 1) =
+                  let s_left : Z.of_nat (stream.left s2.value)
+                      ≡ Z.◌-◌ (Z.of_nat (stream.left s.value)) (Z.of_nat 1) =
                     grind only (returned.ensures, two.found.same.value) in
-                  let t_left : stream.left t2.value ≡ stream.left t.value =
+                  let t_left : Z.of_nat (stream.left t2.value) ≡ Z.of_nat (stream.left t.value) =
                     grind only (returned2.ensures, one.found.same.value) in
                   record {
                     then = λ yes. record {
@@ -72,7 +73,8 @@ conditions w q args o start deps =
                             ((see_s, subst stream.is three.found.same.value s_is),
                               ((see_t, returned3.ensures.0.1),
                               ((see_s, (shown has_s,
-                                ap stream.left (sym three.found.same.value) ∙ s_left)),
+                                ap (λ v. Z.of_nat (stream.left v)) (sym three.found.same.value)
+                                  ∙ s_left)),
                               ((shown has_t, tt),
                               λ given. (see_t,
                                 absurd (

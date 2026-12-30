@@ -17,18 +17,18 @@ from goverify.GV.Steps use computed, finishes, goes_on, index, ranges, reads
 from goverify.GV.World use
     Shares, Word, World, at_index, count, elem, lit, mem_bits, tabulate, take, to_int, word
 use goverify.Generated.examples_interfaces_Interface_contracts as N
-use goverify.Generated.examples_interfaces_Fold monoid as G
+use goverify.Generated.examples_interfaces_Fold operator as G
 use native.Int as Z
 from native.Int use up
 from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
 from std.Bool use false
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
-mod examples_interfaces_Fold (monoid : N.Monoid) where
+mod examples_interfaces_Fold (operator : N.Operator) where
 
 -- What `fold` says about the first n elements
 abbrev folded : I.Iface → (ℕ → Word) → ℕ → Word
-folded m g zero = monoid.zero m
-folded m g (suc n) = monoid.combine m (folded m g n) (g n)
+folded m g zero = operator.zero m
+folded m g (suc n) = operator.combine m (folded m g n) (g n)
 
 fold_is : (m : I.Iface) (g : ℕ → Word) (n : ℕ) → Gives (G.def_fold m (tabulate n g)) (folded m g n)
 fold_is m g zero =
@@ -51,7 +51,7 @@ fold_same m f g zero e = refl
 fold_same m f g (suc n) e = rw (fold_same m f g n λ j j<n. e j (omega j<n), e n omega) refl
 
 mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
-    (deps : G.deps w args o) (is_monoid : Says (G.spec_pre w args)) where
+    (deps : G.deps w args o) (is_operator : Says (G.spec_pre w args)) where
   abbrev at_ : World → ℕ → Word
   at_ now = at_index mem_bits now args.xs
 
@@ -87,7 +87,7 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
         record {
           meets = deps.1;
           lent = nothing_lent;
-          requires = λ lent can. is_monoid;
+          requires = λ lent can. is_operator;
           then = λ out later _ _ returned.
               let owned =
                 after_call start.part here.valid here.owned (λ l _. refl) returned.frame in
@@ -120,16 +120,16 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
 
 pub conditions : Conditions G.program
 conditions w q args o start deps = (tt,
-    λ is_monoid. record {
+    λ is_operator. record {
       meets = deps.0;
       lent = nothing_lent;
-      requires = λ lent can. is_monoid;
+      requires = λ lent can. is_operator;
       then = λ zero later _ _ returned.
           let owned =
             after_call start.part start.valid (unchanged start) (λ l _. refl) returned.frame in
           ranges owned
-            (invariant w q args o start deps is_monoid
+            (invariant w q args o start deps is_operator
               record { m = args.m; xs = args.xs; out = zero; loop1_index = 0; x = lit 0 } omega
               (readable args.xs start.part owned) returned.ensures)
-            (body w q args o start deps is_monoid) (exit w q args o start deps is_monoid);
+            (body w q args o start deps is_operator) (exit w q args o start deps is_operator);
     })

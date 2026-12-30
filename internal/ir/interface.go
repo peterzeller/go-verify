@@ -16,7 +16,7 @@ type InterfaceContract struct {
 	// Owns is set if the functions read the memory of the value.
 	Owns      bool
 	Functions []AbstractFunction
-	Laws      []Law
+	Closed    []Fact // about the functions that return a value of the same type
 	File      *InterfaceFile
 }
 
@@ -55,8 +55,8 @@ type AbstractFunction struct {
 	Result types.Type
 }
 
-// A Law is a formula about any values that satisfy the contract.
-type Law struct {
+// A Fact is a formula that callers can rely on.
+type Fact struct {
 	Name    string
 	Formula Value
 }

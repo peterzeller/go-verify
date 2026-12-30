@@ -190,6 +190,9 @@ func measure(x term, t types.Type) term {
 	if ir.IsInteger(t) {
 		return app("Z.up", x)
 	}
+	if ir.IsNatural(t) {
+		return x
+	}
 	if _, ok := ir.ContentsOf(t); ok || isString(t) {
 		return app("W.count", x)
 	}

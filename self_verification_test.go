@@ -100,7 +100,7 @@ func TestSelfVerification(t *testing.T) {
 	}
 	for _, node := range strings.Fields(`
 		Old Bound AnyFunction FunctionOf Lambda Invoke Recursion Choice Own Part Let SizeOf SameElement Quantifier
-		Member ContentsFrom ContentsLit ContentsOp ContentsSize ContentsAt ContentsSlice ContentsWith Mathematical
+		Member ToNatural ContentsFrom ContentsLit ContentsOp ContentsSize ContentsAt ContentsSlice ContentsWith Mathematical
 		MathBinary Number Permission ErrorValue Input Result Local Const Zero
 		Unary Binary Select Record Access Reslice With Box HasType
 		Unbox UnboxOr Var Counter Deref ApplyBuiltin

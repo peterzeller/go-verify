@@ -5,8 +5,7 @@ import "io"
 contract Finite for io.Reader {
     owns self
     def rest() seq[byte]
-    def calls() integer
-    law forall r Self { r.calls() >= 0 }
+    def calls() natural
     assumes io.EOF
 
     func Read(p []byte) (n int, err error) {
@@ -26,7 +25,7 @@ memory (s *source) {
 implement Finite for (s *source) {
     requires 0 <= s.pos && s.pos <= len(s.data)
     def rest() seq[byte] { return seq(s.data[s.pos:]) }
-    def calls() integer { return integer(len(s.data)) - integer(s.pos) }
+    def calls() natural { return integer(len(s.data)) - integer(s.pos) }
 }
 
 func Count(r io.Reader, buf []byte) (n int, err error) {

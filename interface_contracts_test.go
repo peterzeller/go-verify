@@ -25,18 +25,16 @@ implement C for (m M) { def size() int { return int(m) } }
 `
 
 func TestInterfaceContractErrors(t *testing.T) {
-	// Laws can be about all kinds of values and use predicates over functions.
-	const laws = `def twice(f func(int) int, x int) bool { return f(f(x)) == f(x) }
+	// Clauses can pass a function of the contract to a predicate over functions.
+	const model = `def twice(f func(int) int, x int) bool { return f(f(x)) == f(x) }
 contract Rounding for J {
     def round(x int) int
-    law forall j, k Self, a, b int { a <= b implies j.round(a) <= k.round(b) }
-    law forall j Self, a int { twice(func(x int) int { return j.round(x) }, a) }
-    law forall a int { a == a }
-    func Join(o J) J {}
+    def digits() natural
+    func Join(o J) J { ensures forall a int { twice(func(x int) int { return self.round(x) }, a) } }
     func Size() int { ensures result == self.round(result) }
 }
 func F(j J) int { requires j is Rounding ensures exists a int { result == j.round(a) } }`
-	rounding := load(pointerFixture(t, joiner, laws), "")
+	rounding := load(pointerFixture(t, joiner, model), "")
 	rounding.validateSpecs()
 	rounding.translate("F")
 	const call = "func F(j J) int { requires j is C ensures result == j.size() }"
@@ -54,6 +52,7 @@ func F(j J) int { requires j is Rounding ensures exists a int { result == j.roun
 		{"unknown method", joiner, "contract C for J { func Join(o J) J {} func Size() int {} func Len() int {} }", invalid, "has no method Len"},
 		{"method type", joiner, "contract C for J { func Join(o J) J {} func Size() bool {} }", invalid, "result result of Size has type int"},
 		{"no interface", joiner, "contract C for M { func Size() int {} }", invalid, "contract C needs an interface type"},
+		{"law", joiner, "contract C for J { def size() int law forall j Self { j.size() >= 0 } func Join(o J) J {} func Size() int {} }", invalid, "expected extends, owns, def, assumes or func in a contract"},
 		{"no methods", "type X interface{}", "contract C for X {}", invalid, "has no methods"},
 		{"twice", joiner, sized + "contract C for J { func Join(o J) J {} func Size() int {} }", invalid, "duplicate contract C"},
 		{"extends itself", joiner, "contract C for J { extends C func Join(o J) J {} func Size() int {} }", invalid, "extends itself"},
@@ -105,23 +104,22 @@ const counter = "implement N for (c *C) { def at() int { return c.at } }\n"
 
 const nested = `contract N for S {
     owns self
-    def depth() integer
-    law forall s Self { s.depth() >= 0 }
+    def depth() natural
     func Next() int { borrows write(self) decreases self.depth() }
 }
 `
 
 // A block has to show that it reads nothing but the memory of its value, even
-// if the contract has no laws. Otherwise a caller could change what a function
+// if its methods never use them. Otherwise a caller could change what a function
 // returns with a write to other memory.
 func TestBlockReadsItsOwnMemory(t *testing.T) {
 	src := load(pointerFixture(t, cursor, counting+"implement N for (c *C) { requires len(c.data) > 0 def at() int { return c.data[0] } }"), "")
 	src.validateSpecs()
-	b := src.lawBlock("C@N")
+	b := src.blockNamed("C@N")
 	if b == nil || !slices.ContainsFunc(b.targets(src), func(x target) bool { return x.name == "C@N" }) {
 		t.Fatal("nobody checks what the function at reads")
 	}
-	_, p := src.lawTarget(b)
+	_, p := src.blockProgram(b)
 	if v, ok := p.Post.Node.(ir.Const); ok {
 		t.Fatalf("the obligation says nothing: %v", v)
 	}
@@ -136,7 +134,7 @@ func TestInterfaceMemoryErrors(t *testing.T) {
 		{"memory twice", cursor, "memory (c *C) { owns c }\nmemory (c *C) { owns c }\n" + counting + counter, invalid, "duplicate memory"},
 		{"Self as a result", cursor, "contract N for S { owns self def next() Self func Next() int {} }", unsupported, "can't return Self"},
 		{"a second Self", cursor, "contract N for S { owns self def same(x Self) bool func Next() int {} }", unsupported, "can't take a second value of type Self"},
-		{"a law about nothing", cursor, "contract N for S { owns other func Next() int {} }", invalid, "a contract can only say owns self"},
+		{"something else owned", cursor, "contract N for S { owns other func Next() int {} }", invalid, "a contract can only say owns self"},
 		{"no measure", cursor, counting + "memory (w *W) { owns w; owns w.s }\nimplement N for (w *W) { requires w.s is N def at() int { return w.s.at() } }", unsupported, ""},
 		{"helper without a measure", cursor + "func F(s S) int { return G(s) }\nfunc G(s S) int { return s.Next() }", nested + "func F(s S) int { borrows write(s) requires s is N }\nfunc G(s S) int { borrows write(s) requires s is N }", verified, ""},
 		{"loop in a block", cursor, counting + "implement N for (c *C) { def at() int { return c.at } func Next() int { requires c.at > 0 } }", invalid, "A method in an implement block allows only loops"},
@@ -248,15 +246,13 @@ func (p *P) Next() int { return 1 }`
 		{"contracts about each other", plain + "contract M for S { func Next() int {} }\nimplement N for (v V) { requires forall s S { !(s is M) } def f() integer { return 0 } }\nimplement M for (w W) { requires w.s is N }", part},
 		{"memory", owned + "implement N for (p *P) { requires p.n > 0 implies p.s is N def f() integer { if p.n > 0 { return p.s.f() + 1 } return 0 } }", ""},
 		{"other memory", owned + "implement N for (p *P) { requires p.s is N def f() integer { return p.s.f() + 1 } }", part},
-		// A law may not use itself for a value of its own type either.
-		{"law", "contract N for S { def f() integer law forall x Self, s S { s is N implies s.f() == x.f() } func Next() int {} }\nimplement N for (v V) { def f() integer { return 0 } }", part},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			try := func() {
 				src := load(pointerFixture(t, values, tc.spec), "")
 				src.validateSpecs()
 				for _, b := range src.interfaces().blocks {
-					src.translateLaws(b)
+					src.translateBlock(b)
 				}
 			}
 			if tc.issue == "" {
@@ -270,17 +266,46 @@ func (p *P) Next() int { return 1 }`
 
 func TestInterfaceContractsAreNotSampled(t *testing.T) {
 	dir := filepath.Join("examples", "interfaces")
-	for _, args := range [][]string{{"Join3"}, {"Max"}, {"Max.Join", "--spec", "Semilattice"}, {"Total"}} {
+	for _, args := range [][]string{{"Join3"}, {"counter"}, {"Max.Join", "--spec", "Maximum"}, {"Total"}} {
 		expect(t, unsupported, "what an interface contract says", func() {
 			run(slices.Concat([]string{"test", "--func"}, args, []string{dir}))
 		})
 	}
-	expect(t, invalid, "sum satisfies several contracts; choose one with --spec: Monoid, CommutativeMonoid", func() {
-		run([]string{"check", "--func", "sum", dir})
+	two := pointerFixture(t, cursor, counting+counter+strings.ReplaceAll(counting+counter, " N ", " M "))
+	expect(t, invalid, "C satisfies several contracts; choose one with --spec: N, M", func() {
+		run([]string{"check", "--func", "C", two})
 	})
 }
 
-// Contracts, functions and laws with names that the generated modules use as
+// A function can return another value of the same type. The block proves that
+// this value satisfies the contract again, and callers rely on it.
+func TestFunctionsThatReturnSelf(t *testing.T) {
+	needsAntt(t)
+	const body = `type J interface{ Next() J }
+type M int
+func (m M) Next() J { return m / 2 }
+func F(j J) J { return j.Next().Next() }`
+	const spec = `contract C for J {
+    def next() Self
+    func Next() Self { ensures result == self.next() }
+}
+implement C for (m M) {
+    requires m >= 0
+    def next() M { return m / 2 }
+}
+func F(j J) J { requires j is C ensures result is C && result == j.next().next() }`
+	src := load(pointerFixture(t, body, spec), "")
+	proofs := map[string]string{}
+	for _, name := range []string{"M", "M.Next@C", "F"} {
+		t.Run(name, func(t *testing.T) { proofs[name] = proveSaved(t, src, src.blockTarget(name)) })
+	}
+	t.Run("another condition", func(t *testing.T) {
+		src := load(pointerFixture(t, body, strings.Replace(spec, "m >= 0", "m > 0", 1)), "")
+		refuse(t, src, src.blockTarget("M"), proofs["M"])
+	})
+}
+
+// Contracts and functions with names that the generated modules use as
 // well. TestAnttOutlines checks that antt accepts the result.
 const clashingNames = `package names
 
@@ -307,13 +332,11 @@ contract Value for J {
     def yes() bool
     def own() int
     def has(x int) int
-    law forall s Self { s.yes() }
     func Size() int { ensures result == self.own() }
 }
 contract I for J {
     extends Value
     def objects() bool
-    law data forall s Self { s.yes() || s.objects() }
     func Size() int { ensures result == self.own() }
 }
 contract List for J {

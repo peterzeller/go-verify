@@ -28,7 +28,7 @@ func (l *logic) contentsType(kind ir.ContentsKind, key, elem types.Type, pos tok
 // That fails for floats, and an interface can hold one.
 func identified(t types.Type) bool {
 	guard.Depth()
-	if ir.IsInteger(t) {
+	if ir.IsInteger(t) || ir.IsNatural(t) {
 		return true
 	}
 	if c, ok := ir.ContentsOf(t); ok {

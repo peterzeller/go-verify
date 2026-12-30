@@ -30,7 +30,6 @@ conditions w q args o start deps =
       λ requires.
         let p : args.l.nil ≡ false = requires.0 in
         let is_src : stream.is src.value = requires.1.1.0.1.1 in
-        let laws = stream.law-1 src.value is_src in
         ((p, field 1 p),
           record {
             then = λ yes. ((p, field 0 p),
@@ -43,7 +42,7 @@ conditions w q args o start deps =
                   };
                   requires = λ lent can.
                       let see = to_read src (has_src p).0 can in
-                      ((see, is_src), (see, (laws.1, omega Z.linear)));
+                      ((see, is_src), (see, (omega Z.linear, omega Z.linear)));
                   then = λ r later _ _ returned.
                       let src' = objects.at later.heap x in
                       let ptr = same_heap start.valid returned.frame (field 0 p) in
@@ -68,31 +67,33 @@ conditions w q args o start deps =
                         λ back can.
                           let see : (i : _) → 𝟘 < back (W.at args.l i) =
                             λ i. can (W.at args.l i) (grind only (routine, p)) in
+                          let low = requires.1.0.1 in
                           let see_src : Holds (W.hold later back) src' =
                             (found.ok, λ l m. can l (rw ptr grind_qf)) in
                           rw (ptr, num) (((p, see 0), tt), (p, (((p, see 1), requires.1.0.1),
                               (((p, see 0), (see_src, returned.ensures.0.1)),
                               (((p, see 0), (see_src, ((p, see 1),
-                                ((λ _. ((p, see 0), (see_src, tt)), λ _. ((p, see 1), tt)),
+                                ((λ _. ((p, see 0), (see_src, tt)), λ _. ((p, see 1), low)),
                                 grind only (Z.linear, returned.ensures, yes))))),
                               ((p, see 0), (see_src, ((p, see 1),
-                              ((λ _. ((p, see 0), (see_src, tt)), λ _. ((p, see 1), tt)),
+                              ((λ _. ((p, see 0), (see_src, tt)), λ _. ((p, see 1), low)),
                               ((p, field 0 p), (has_src p, ((p, field 1 p),
-                              ((λ _. ((p, field 0 p), (has_src p, tt)), λ _. ((p, field 1 p), tt)),
+                              ((λ _. ((p, field 0 p), (has_src p, tt)), λ _. ((p, field 1 p), low)),
                               rw found.same.value refl)))))))))))));
                 });
             otherwise = λ no. finishes (unchanged start) λ back can.
                 let see : (i : _) → 𝟘 < back (W.at args.l i) =
                   λ i. can (W.at args.l i) (grind only (routine, p)) in
+                let low = requires.1.0.1 in
                 let see_src : Holds (W.hold w back) src = ((has_src p).0, λ l m. can l grind_qf) in
                 (((p, see 0), tt), (p, (((p, see 1), requires.1.0.1),
                   (((p, see 0), (see_src, is_src)),
                   (((p, see 0), (see_src, ((p, see 1),
-                    ((λ _. ((p, see 0), (see_src, tt)), λ _. ((p, see 1), tt)),
+                    ((λ _. ((p, see 0), (see_src, tt)), λ _. ((p, see 1), low)),
                     grind only (Z.linear, no))))),
                   ((p, see 0), (see_src, ((p, see 1),
-                  ((λ _. ((p, see 0), (see_src, tt)), λ _. ((p, see 1), tt)), ((p, field 0 p),
+                  ((λ _. ((p, see 0), (see_src, tt)), λ _. ((p, see 1), low)), ((p, field 0 p),
                   (has_src p, ((p, field 1 p),
-                  ((λ _. ((p, field 0 p), (has_src p, tt)), λ _. ((p, field 1 p), tt)),
+                  ((λ _. ((p, field 0 p), (has_src p, tt)), λ _. ((p, field 1 p), low)),
                   refl)))))))))))));
           }))

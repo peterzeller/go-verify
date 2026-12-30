@@ -226,102 +226,70 @@ func conjoinAll(list []ir.Value, last ir.Value) ir.Value {
 	return out
 }
 
-// lawTarget is the program whose contract says that the functions of a block
-// satisfy the laws. It has no body: its parameters are the values that the
-// laws are about.
-func (s *source) lawTarget(b *implementation) (*binding, *ir.Program) {
+// blockProgram is the program whose contract says that a block defines what
+// callers rely on. It has no body, and its parameter is a value that satisfies
+// the contract.
+func (s *source) blockProgram(b *implementation) (*binding, *ir.Program) {
 	c := b.contract
-	laws := c.lawForms()
-	names := []string{"self"}
-	for _, law := range laws {
-		for i := len(names); i < len(law.selfs); i++ {
-			name := law.selfs[i]
-			for slices.Contains(names, name) {
-				name += "2"
-			}
-			names = append(names, name)
-		}
-	}
-	params := make([]*types.Var, len(names))
-	for i, name := range names {
-		params[i] = types.NewVar(token.NoPos, s.pkg, name, b.typ)
-	}
-	sig := types.NewSignatureType(nil, nil, nil, types.NewTuple(params...), nil, false)
+	params := types.NewTuple(types.NewVar(token.NoPos, s.pkg, "self", b.typ))
+	sig := types.NewSignatureType(nil, nil, nil, params, nil, false)
 	pos := b.implementDecl.contract.pos
 	bound := &binding{name: b.key, sig: sig, concrete: sig, spec: b.spec, file: s.files[0], d: &declaration{name: lexeme{tok: token.IDENT, text: b.key, pos: pos}}}
-	p := &ir.Program{Contract: &ir.Contract{Signature: sig, InputNames: names, Definitions: s.definitionFile(b.spec)}, LocalNames: map[ir.Local]string{}}
+	p := &ir.Program{Contract: &ir.Contract{Signature: sig, InputNames: []string{"self"}, Definitions: s.definitionFile(b.spec)}, LocalNames: map[ir.Local]string{}}
 	p.Body = ir.Return{Result: ir.Value{Type: sig.Results(), Node: ir.Record{}}}
-	input := func(i int) ir.Value { return ir.Value{Type: b.typ, Node: ir.Input(i)} }
-	begin := func() *logic {
-		l := newLogic(s, bound, false)
-		l.names, l.scope = map[string]ir.Value{}, &interfaceScope{contract: c, block: b}
-		return l
-	}
-	l := begin()
+	self := ir.Value{Type: b.typ, Node: ir.Input(0)}
+	l := newLogic(s, bound, false)
+	l.scope = &interfaceScope{contract: c, block: b}
 	p.Borrows = boolLiteral(true)
 	if c.owns {
-		p.Borrows = l.memoryPermission(false, input(0), pos)
+		p.Borrows = l.memoryPermission(false, self, pos)
 	}
-	p.Pre = l.satisfied(c, input(0), pos)
-	for i := 1; i < len(names); i++ {
-		p.Pre = conjoin(p.Pre, l.satisfied(c, input(i), pos))
-	}
+	p.Pre = l.satisfied(c, self, pos)
 	var post []ir.Value
-	if c.owns {
-		// The functions may only read what belongs to the value. The formula
-		// f(...) == f(...) says that they can be evaluated.
-		for i := range c.defs {
-			post = append(post, l.evaluated(b, i, input(0)))
-		}
-	}
 	for _, base := range c.ir.Extends {
 		i := slices.IndexFunc(c.bases, func(d *interfaceContract) bool { return d.ir == base })
-		post = append(post, l.satisfied(c.bases[i], input(0), pos))
+		post = append(post, l.satisfied(c.bases[i], self, pos))
 	}
-	for _, law := range laws {
-		l := begin()
-		for i, name := range law.selfs {
-			l.names[name] = l.box(input(i), c.ir.Type)
-		}
-		post = append(post, l.formula(law.body))
+	for i := range c.defs {
+		post = append(post, l.checked(b, i, self)...)
 	}
 	p.Post = conjoinAll(post, boolLiteral(true))
-	if len(post) == 0 {
-		p.Post = boolLiteral(true)
-	}
 	return bound, p
 }
 
-// evaluated states that function i of a block has a value for all arguments.
-func (l *logic) evaluated(b *implementation, i int, self ir.Value) ir.Value {
+// checked states what has to be proved about function i of a block for all
+// arguments: that it has a value and only reads what belongs to self, and that
+// a result of type Self satisfies the contract.
+func (l *logic) checked(b *implementation, i int, self ir.Value) []ir.Value {
+	c, d := b.contract, b.contract.defs[i]
 	def := l.blockFunction(b, i)
-	args := []ir.Value{self}
-	var vars []ir.BoundVar
-	for _, p := range def.Params[1:] {
-		v := ir.BoundVar{ID: l.terms.fresh(), Type: p.Type}
-		vars = append(vars, v)
-		args = append(args, ir.Value{Type: v.Type, Node: ir.Bound(v.ID)})
+	if closed := d.defResult.isSelf(); !closed && !c.owns && ir.Total(def.Body) {
+		return nil
 	}
-	call := ir.Value{Type: def.Body.Type, Node: ir.Invoke{Fn: ir.Value{Type: signatureOf(def.Params, def.Body.Type), Node: ir.FunctionOf{Def: def}}, Args: args}}
+	call, vars := l.selfCall(c, i, self)
+	// The formula f(...) == f(...) says that f(...) can be evaluated.
 	out := boolNode(ir.ApplyBuiltin{Op: ir.SameValue, Args: []ir.Value{call, call}})
-	for _, v := range slices.Backward(vars) {
-		out = boolNode(ir.Quantifier{Name: "x", Pos: b.implementDecl.contract.pos, All: true, Var: v, Domain: ir.Domain{Type: v.Type}, Body: out})
+	if d.defResult.isSelf() {
+		out = conjoin(out, l.satisfied(c, call, d.name.pos))
 	}
-	return out
+	for j, v := range slices.Backward(vars) {
+		if d.params[j].ref.isSelf() {
+			out = implies(d.name.pos, l.satisfied(c, ir.Value{Type: v.Type, Node: ir.Bound(v.ID)}, d.name.pos), out)
+		}
+		out = boolNode(ir.Quantifier{Name: d.params[j].name, Pos: d.name.pos, All: true, Var: v, Domain: ir.Domain{Type: v.Type}, Body: out})
+	}
+	return []ir.Value{out}
 }
 
-// translateLaws is translate for the laws of an implement block.
-func (s *source) translateLaws(b *implementation) artifact {
-	bound, p := s.lawTarget(b)
+// translateBlock is translate for the functions of an implement block.
+func (s *source) translateBlock(b *implementation) artifact {
+	bound, p := s.blockProgram(b)
 	a := artifact{key: s.keyFor(b.key), program: p, binding: bound}
 	a.sites = append(a.sites, "implement "+b.contract.name.text+" for "+ir.TypeString(b.typ)+" "+b.implementDecl.contract.pos.String())
-	for _, x := range b.contract.laws {
-		a.sites = append(a.sites, "law "+x.expr.pos.String()+" "+oneLine(x.text))
-	}
 	s.useInterfaces(&a, b)
 	file := s.interfaces().file
 	block := file.Blocks[slices.Index(s.interfaces().blocks, b)]
-	if c := file.CircularLaw(block, p.Pre, p.Post); c != nil {
+	if c := file.CircularCheck(block, p.Pre, p.Post); c != nil {
 		b.circular(c)
 	}
 	if use := p.Interfaces; use != nil {

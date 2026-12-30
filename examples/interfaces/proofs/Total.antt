@@ -3,8 +3,8 @@ from goverify.GV.Proof use can_read
 from goverify.GV.Sound use Conditions
 from goverify.GV.Steps use finishes
 use goverify.Generated.examples_interfaces_Interface_contracts as N
-use goverify.Generated.examples_interfaces_Total monoid sum_Monoid as G
-mod examples_interfaces_Total (monoid : N.Monoid) (sum_Monoid : N.sum_Monoid monoid) where
+use goverify.Generated.examples_interfaces_Total operator sum_Operator as G
+mod examples_interfaces_Total (operator : N.Operator) (sum_Operator : N.sum_Operator operator) where
 
 pub conditions : Conditions G.program
 conditions w q args o start deps = (tt,

@@ -18,7 +18,7 @@ var imports = []struct{ module, names string }{
 	{"goverify.GV.Access", "A"}, {"goverify.GV.Cmd", "C"}, {"goverify.GV.Expr", "E"}, {"goverify.GV.Interface", "I"}, {"goverify.GV.Contents", "K"}, {"goverify.GV.Operators", "O"}, {"goverify.GV.Recursion", "R"}, {"goverify.GV.Sound", "S"}, {"goverify.GV.Owned", "T"}, {"goverify.GV.Vc", "V"}, {"goverify.GV.World", "W"},
 	{"native.Int", "Z"},
 	{"goverify.GV.Objects", "J"}, {"goverify.GV.Runner", "B"}, {"goverify.GV.Execute", "X"}, {"goverify.GV.Floats", "F"},
-	{"goverify.GV.World", "Shares"}, {"Prim.Native.Nat", "suc ℕ ◌<◌ ◌≤◌"}, {"native.Int", "ℤ"}, {"std.Bool", "Bool cond false not true ◌&&◌"},
+	{"goverify.GV.World", "Shares"}, {"Prim.Native.Nat", "suc ℕ ◌*◌ ◌+◌ ◌<◌ ◌≤◌"}, {"native.Int", "ℤ"}, {"std.Bool", "Bool cond false not true ◌&&◌"},
 	{"std.List", "List [] ◌∷◌"}, {"std.Logic", "◌≢◌ ◌×◌"}, {"std.Path", "ap refl ◌≡◌"},
 }
 

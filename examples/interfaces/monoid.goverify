@@ -1,38 +1,35 @@
 package interfaces
 
-def associative(op func(int, int) int) bool {
-    return forall a, b, c int { op(op(a, b), c) == op(a, op(b, c)) }
-}
 def commutative(op func(int, int) int) bool {
     return forall a, b int { op(a, b) == op(b, a) }
 }
 
-contract Monoid for Operation {
+// The model of an Operation is a number and a function on numbers.
+contract Operator for Operation {
     def zero() int
     def combine(a int, b int) int
-
-    law left   forall m Self, a int { m.combine(m.zero(), a) == a }
-    law right  forall m Self, a int { m.combine(a, m.zero()) == a }
-    law assoc  forall m Self { associative(func(a int, b int) int { return m.combine(a, b) }) }
 
     func Zero() int { ensures result == self.zero() }
     func Combine(a int, b int) int { ensures result == self.combine(a, b) }
 }
 
-contract CommutativeMonoid for Operation {
-    extends Monoid
-    law comm   forall m Self { commutative(func(a int, b int) int { return m.combine(a, b) }) }
-}
-
-implement Monoid for (s sum) {
+implement Operator for (s sum) {
     def zero() int { return 0 }
     def combine(a int, b int) int { return a + b }
 }
-implement CommutativeMonoid for (s sum) {}
-implement Monoid for (p product) {
+implement Operator for (p product) {
     def zero() int { return 1 }
     def combine(a int, b int) int { return a * b }
 }
+
+// Adding says more than Operator about the same interface. sum satisfies both.
+contract Adding for Operation {
+    extends Operator
+    func Zero() int { ensures result == 0 }
+    func Combine(a int, b int) int { ensures result == a + b }
+}
+
+implement Adding for (s sum) {}
 
 def fold(m Operation, s seq[int]) int {
     if len(s) == 0 { return m.zero() }
@@ -40,7 +37,7 @@ def fold(m Operation, s seq[int]) int {
 }
 
 func Fold(m Operation, xs []int) int {
-    requires m is Monoid
+    requires m is Operator
     borrows read(xs)
     ensures result == fold(m, seq(xs))
     loop as done {
@@ -54,6 +51,13 @@ func Total(xs []int) int {
 }
 
 func Flip(m Operation, a int, b int) int {
-    requires m is CommutativeMonoid
+    requires m is Operator && commutative(func(x int, y int) int { return m.combine(x, y) })
     ensures result == m.combine(a, b)
 }
+
+func Double(m Operation, a int) int {
+    requires m is Adding
+    ensures m is Operator && result == 2*a
+}
+
+func Added(a int, b int) int { ensures result == a + b }

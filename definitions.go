@@ -74,6 +74,9 @@ func shrinking(def *ir.Definition, pos token.Position) int {
 // smaller recognizes s[a:b], n-1 and n/2, also when they are nested.
 func smaller(v ir.Value, param ir.Bound) bool {
 	is := func(x ir.Value) bool {
+		if m, ok := x.Node.(ir.Mathematical); ok && ir.IsNatural(m.X.Type) {
+			x = m.X
+		}
 		p, ok := x.Node.(ir.Bound)
 		return ok && p == param || smaller(x, param)
 	}
@@ -83,6 +86,8 @@ func smaller(v ir.Value, param ir.Bound) bool {
 	case ir.Reslice:
 		return is(x.X)
 	case ir.Mathematical:
+		return smaller(x.X, param)
+	case ir.ToNatural:
 		return smaller(x.X, param)
 	case ir.Binary:
 		return reduces(x.Op, x.Y) && is(x.X)

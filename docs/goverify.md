@@ -426,12 +426,13 @@ A contract expression is a Go expression without side effects, plus the addition
 | `a implies b` | Implication |
 | `x in D` | `x` is an element of the [collection](#collections) `D` |
 | `forall x in D { p }`, `exists x in D { p }` | Quantify over a collection. On an empty one these yield true and false respectively. |
-| `forall x T { p }`, `exists x T { p }` | Quantify over all values of a type, including `integer` and function types such as `func(int) bool` |
+| `forall x T { p }`, `exists x T { p }` | Quantify over all values of a type, including `integer`, `natural` and function types such as `func(int) bool` |
 | `forall x, y T, z U { p }` | Several variables at once |
 | `x is C`, `sametype(x, y)` | An interface value satisfies an [interface contract](#interface-contracts), or two of them have the same dynamic type |
 | `x.(T)` | The value of type `T` in the interface value `x` |
 | `old(e)` | The value of `e` on entry |
 | `integer(x)` | `x` as an unbounded mathematical integer, using its signedness. Makes the [whole surrounding expression](#exact-arithmetic) exact. |
+| `natural(x)` | The same for an `x` that [isn't negative](#exact-arithmetic) |
 | `minInt`, `maxInt` | The bounds of `int` |
 | `seq(xs)`, `set(xs)`, `multiset(xs)`, `dict(m)` | The [contents](#contents) of a slice, string or map as a value |
 | `func(x int) bool { return p }` | A function, as an argument of a [definition](#definitions) |
@@ -513,6 +514,19 @@ The operands of nested `+`, `-`, `*`, `/` and `%` and of a comparison belong to 
 
 `integer(x)` is allowed in arithmetic, comparisons and `decreases`. It isn't a Go value, so it can't be an index. A definition can have parameters and results of type `integer`.
 
+`natural` is the type of the integers from 0 on. Use it for a parameter or result that is never negative, such as a length or a measure:
+
+```text
+def upto(n natural) natural {
+    if n == 0 { return 0 }
+    return n + upto(n - 1)
+}
+```
+
+- A natural number becomes an `integer` in arithmetic and comparisons, so `n - 1` can be negative.
+- An integer becomes a natural number where one is expected, or with `natural(x)`. The proof has to show that it isn't negative.
+- `x >= 0` needs no proof for a natural `x`, and `forall n natural { … }` covers all of them.
+
 `make` and `append` occur in Go bodies only. In a postcondition for `return append(xs, x)`, `xs[i]` is the final value of the caller's slice, `old(xs[i])` the entry value and `result` the returned slice. The [buffer examples](../examples/allocation/buffer.goverify) show how to state prefix preservation and zero initialization.
 
 Operators from strongest to weakest follow the table below. Binary operators associate to the left, except `implies`: `a implies b implies c` means `a implies (b implies c)`.
@@ -547,7 +561,7 @@ def all(xs []int, P func(int) bool) bool {
 ```
 
 - `ensures result == ratio(sum, count)` permits a zero count without dividing by zero, because only the selected branch is evaluated. Arguments are evaluated once, including unused ones, and each must be safe.
-- Parameters can have any supported type, including slices, contents types, `integer` and functions. The result can be any of these except a function, or `assertion` for a formula with [permissions](#permissions).
+- Parameters can have any supported type, including slices, contents types, `integer`, `natural` and functions. The result can be any of these except a function, or `assertion` for a formula with [permissions](#permissions).
 - A definition that reads memory reads it as it is where the definition is used. So `old(all(xs, P))` is about the elements on entry. `old` isn't available inside a definition.
 - For a function parameter, pass another definition, a quantified function, or a function literal. The literal can use names from around it:
 
@@ -637,7 +651,7 @@ Keep shared lemmas under `proofs/Lemmas/` at the module root. Generation preserv
 
 Quantifiers bind names only inside the braces. Parameters may be grouped as in `a, b int`.
 
-The scanner accepts Go identifiers, whitespace and Go comments. Newlines can split expressions. Optional explicit semicolons separate clauses and declarations. The names `_`, `true`, `false`, `forall`, `exists` and `implies` are reserved. Keep `result` free for its special scope. The built-in names `len`, `cap`, `max`, `integer`, `minInt`, `maxInt`, `old`, `seq`, `set`, `multiset` and `dict` cannot be redefined.
+The scanner accepts Go identifiers, whitespace and Go comments. Newlines can split expressions. Optional explicit semicolons separate clauses and declarations. The names `_`, `true`, `false`, `forall`, `exists` and `implies` are reserved. Keep `result` free for its special scope. The built-in names `len`, `cap`, `max`, `integer`, `natural`, `minInt`, `maxInt`, `old`, `seq`, `set`, `multiset` and `dict` cannot be redefined.
 
 ### Replaced forms
 
@@ -678,37 +692,37 @@ func Join3(x, y, z Joiner) Joiner { return x.Join(y).Join(z) }
 ```
 
 ```text
-contract Semilattice for Joiner {
-    def join(other Self) Self
+def larger(a, b integer) integer { if a < b { return b } return a }
 
-    law assoc  forall x, y, z Self { x.join(y).join(z) == x.join(y.join(z)) }
-    law comm   forall x, y Self { x.join(y) == y.join(x) }
-    law idem   forall x Self { x.join(x) == x }
+contract Maximum for Joiner {
+    def value() integer
 
     func Join(other Self) Self {
-        ensures result == self.join(other)
+        ensures result.value() == larger(self.value(), other.value())
     }
 }
 
-implement Semilattice for (m Max) {
-    def join(other Max) Max { if m < other { return other } return m }
+implement Maximum for (m Max) {
+    def value() integer { return integer(m) }
 }
 
 func Join3(x Joiner, y Joiner, z Joiner) Joiner {
-    requires x is Semilattice && y is Semilattice && z is Semilattice
+    requires x is Maximum && y is Maximum && z is Maximum
     requires sametype(x, y) && sametype(x, z)
-    ensures result == x.join(y.join(z))
+    ensures result is Maximum
+    ensures result.value() == larger(x.value(), larger(y.value(), z.value()))
 }
 ```
 
-The proof of `Join3` uses only the contract, here its law `assoc`. It holds for each type that satisfies `Semilattice`, also for types that you add later.
+The contract links each value to a mathematical model, here the integer `value()`, and says what each method does to the model. The proof of `Join3` uses only that. It holds for each type that satisfies `Maximum`, also for types that you add later.
+
+That `larger` is associative is a fact about integers, not about `Joiner`. A contract therefore has no laws of its own.
 
 ### What a contract contains
 
 | Part | Meaning |
 | --- | --- |
-| `def join(other Self) Self` | A mathematical function that each type defines for itself. Laws and clauses speak about these functions, not about Go methods. |
-| `law NAME forall … { … }` | A fact that each type proves about its functions. The name is optional. A law can range over `Self`, over `int` and over any other type that a contract can name. |
+| `def value() integer` | A mathematical function that each type defines for itself, such as the model of the value. The result can also be `Self`. Clauses speak about these functions, not about Go methods. |
 | `func Join(other Self) Self { … }` | The contract of a method. `self` is the value that the method is called on. |
 | `Self` | A value with the same dynamic type as `self` that satisfies the contract too |
 | `extends D` | Takes over everything in the contract `D`, so `x is C` implies `x is D` |
@@ -716,9 +730,9 @@ The proof of `Join3` uses only the contract, here its law `assoc`. It holds for 
 | `assumes io.EOF` | The contract can name this [error variable](values.md#error-results). Results that rely on it are conditional. |
 
 - A contract lists every method of the interface, itself or through `extends`. A call of any other method could break `x is C`.
-- `x.join(y)` is the function of the contract that has one with this name. If there are several, write `x.Semilattice.join(y)`.
+- `x.value()` is the function of the contract that has one with this name. If there are several, write `x.Maximum.value()`.
 - Methods keep `self is C` true without a clause about it. A parameter or result of type `Self` satisfies the contract as well.
-- An ordinary [definition](#definitions) can name a property, such as `def commutative(op func(int, int) int) bool { … }`. A law then passes the operator with `func(a int, b int) int { return m.combine(a, b) }`. [Monoid](../examples/interfaces/monoid.goverify) states its laws this way.
+- An ordinary [definition](#definitions) can name a property of an operator, such as `def commutative(op func(int, int) int) bool { … }`. A function that needs it asks for it: `requires m is Operator && commutative(func(x int, y int) int { return m.combine(x, y) })`. [Flip](../examples/interfaces/monoid.goverify) does this, and its caller `Added` proves it for the sum.
 - The interface can come from another package, as in `contract Finite for io.Reader`. A contract itself can't be imported, so each package states the ones that it needs.
 
 ### Implement a contract
@@ -726,13 +740,13 @@ The proof of `Join3` uses only the contract, here its law `assoc`. It holds for 
 `implement C for (m T)` defines the functions of `C` for the type `T` of this package, or for `*T`. A type without a block satisfies no contract. Between the braces, `Self` is the type.
 
 - **Condition.** `requires 0 <= p && p <= 100` limits which values satisfy the contract. `x is C` then includes the condition, and each method has to preserve it.
-- **Laws.** All laws of a block are one proof, for example in `proofs/Max@Semilattice.antt`. For a contract with `owns self`, it also shows that the functions read only the memory of the value.
-- **Methods.** Each method body is checked against the contract of the interface, in a proof such as `proofs/Max.Join@Semilattice.antt`. A method can have a contract of its own too. That is a separate proof about the same body.
+- **Functions.** A block needs a proof of its own if it `extends` another contract, if a function returns `Self` or might have no value, such as a [natural number](#exact-arithmetic) that could be negative, or if the contract has `owns self`. The proof then shows that the functions read only the memory of the value. An example is `proofs/counter@Stream.antt`.
+- **Methods.** Each method body is checked against the contract of the interface, in a proof such as `proofs/Max.Join@Maximum.antt`. A method can have a contract of its own too. That is a separate proof about the same body.
 - **Loops and asserts.** `func Join(other Joiner) Joiner { loop { … } }` inside the block contains what the body needs: loops, asserts, `uses`, `assumes` and `unreachable`. If the method has a contract of its own, these come from there.
 - **`extends`.** The type needs a block for `D` as well. The block for `C` defines only the functions that `C` adds.
 - **No circles.** A block may use its own contract only for a part of its value, such as the source of a wrapper. Otherwise its functions could be defined by themselves, and `f() == f() + 1` would prove anything. The verifier rejects what it can't recognize as a part.
 
-To check a block, use names like those of the proofs: `--func Max --spec Semilattice` for the laws, and `--func Max.Join --spec Semilattice` for a method.
+To check a block, use names like those of the proofs: `--func counter --spec Stream` for the functions, and `--func Max.Join --spec Maximum` for a method.
 
 ### Values of different types
 
@@ -741,7 +755,7 @@ In `x.Join(y)`, the dynamic type of `y` can differ from that of `x`. The contrac
 - **`other Self`** takes only values with the same dynamic type. A method can therefore assert `other.(Max)` without a panic.
 - **`other Shape` with `requires other is Sized`** takes a value of any type that satisfies the contract.
 
-Outside of a contract, `sametype(x, y)` says that two interface values have the same dynamic type. For a slice, write `forall i in 0..len(xs) { xs[i] is StrictOrder && sametype(xs[0], xs[i]) }`, as [Largest](../examples/interfaces/ordered.goverify) does.
+Outside of a contract, `sametype(x, y)` says that two interface values have the same dynamic type. For a slice, write `forall i in 0..len(xs) { xs[i] is Keyed && sametype(xs[0], xs[i]) }`, as [Largest](../examples/interfaces/ordered.goverify) does.
 
 `x.(T)` in a contract is the value in `x`, which must have the type `T`.
 
@@ -749,9 +763,9 @@ Outside of a contract, `sametype(x, y)` says that two interface values have the 
 
 A call `x.M(…)` needs a contract `C` for which the caller can prove `x is C` and the precondition of `M`. The caller gets the postcondition, and `x is C` still holds afterwards.
 
-If several contracts qualify, the caller gets the postconditions of all of them and all stay true. They must ask for the same permissions. Otherwise select one with `uses Joiner.Join.Semilattice`. A call on a variable with a concrete type uses the contract of that method, not the one of the interface.
+If several contracts qualify, the caller gets the postconditions of all of them and all stay true. They must ask for the same permissions. Otherwise select one with `uses Joiner.Join.Maximum`. A call on a variable with a concrete type uses the contract of that method, not the one of the interface.
 
-After `var j Joiner = Max(3)`, the proof of `j is Semilattice` needs the condition of the block. It relies on the proofs of the block, so `check` includes them.
+After `var j Joiner = Max(3)`, the proof of `j is Maximum` needs the condition of the block. It relies on the proofs of the block, so `check` includes them.
 
 ### Values with memory
 
@@ -760,9 +774,8 @@ A contract without `owns self` is about plain values. Its functions can't read m
 ```text
 contract Stream for stream {
     owns self
-    def left() integer
-    def depth() integer
-    law forall s Self { s.left() >= 0 && s.depth() >= 0 }
+    def left() natural
+    def depth() natural
 
     func next() int {
         decreases self.depth()
@@ -776,8 +789,8 @@ contract Stream for stream {
 
 implement Stream for (c *counter) {
     requires 0 <= c.f && c.f <= c.max
-    def left() integer { return integer(c.max) - integer(c.f) }
-    def depth() integer { return 0 }
+    def left() natural { return integer(c.max) - integer(c.f) }
+    def depth() natural { return 0 }
 }
 ```
 
@@ -785,7 +798,7 @@ implement Stream for (c *counter) {
 - **Permissions.** `read(x)` and `write(x)` for an interface value `x` cover what its dynamic type declares. For `s := stream(c)`, `write(s)` and `write(c)` are the same if `c` owns only its struct.
 - **Two values.** With `borrows write(s) && write(t)`, the two values can't overlap. A call of `s.next()` therefore leaves `t` as it was, without a clause about it. [Skip](../examples/interfaces/stream.goverify) shows this.
 - `x is C` and the functions of `C` read the memory of `x`, so they need `read(x)`.
-- Functions of such a contract can't take or return another `Self`, and a law is about one value of type `Self`.
+- Functions of such a contract can't take or return another `Self`.
 
 ### Wrappers
 
@@ -799,11 +812,11 @@ memory (l *limited) {
 
 implement Stream for (l *limited) {
     requires l.n >= 0 && l.src is Stream
-    def left() integer {
+    def left() natural {
         if l.src.left() < integer(l.n) { return l.src.left() }
         return integer(l.n)
     }
-    def depth() integer { return l.src.depth() + 1 }
+    def depth() natural { return l.src.depth() + 1 }
 }
 ```
 

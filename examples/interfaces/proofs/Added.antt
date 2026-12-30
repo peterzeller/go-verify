@@ -1,0 +1,30 @@
+from goverify.GV.Auto use routine
+use goverify.GV.Interface as I
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.GV.World as W
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_interfaces_Interface_contracts as N
+use goverify.Generated.examples_interfaces_Added operator sum_Operator as G
+from std.Path use sym, ◌∙◌, ◌≡◌
+mod examples_interfaces_Added (operator : N.Operator) (sum_Operator : N.sum_Operator operator) where
+
+abbrev plus : I.Iface
+plus = I.of W.mem_bits G.tag_github_com_peterzeller_go_verify_examples_interfaces_sum (W.lit 0)
+
+-- Flip asks for this.
+commutes : (x y : W.Word) → operator.combine plus x y ≡ operator.combine plus y x
+commutes x y =
+    let sums : W.add x y ≡ W.add y x = omega wrap in
+    sum_Operator.combine _ x y ∙ sums ∙ sym (sum_Operator.combine _ y x)
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps;
+      lent = nothing_lent;
+      requires = λ lent can. (grind only (routine, sum_Operator.is), commutes);
+      then = λ r later _ _ returned.
+          finishes nothing λ back can. grind only (sum_Operator.combine, returned.ensures);
+    })

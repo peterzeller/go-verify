@@ -80,8 +80,8 @@ func (s *source) signature(b *binding) *ir.Contract {
 }
 
 func (s *source) translate(name string) artifact {
-	if b := s.lawBlock(name); b != nil {
-		return s.translateLaws(b)
+	if b := s.blockNamed(name); b != nil {
+		return s.translateBlock(b)
 	}
 	b := s.bind(name)
 	fn := b.goFunction()

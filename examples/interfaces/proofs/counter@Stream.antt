@@ -10,9 +10,7 @@ conditions w q args o start deps = ((tt,
         λ given2.
           (grind only (routine, given2), (grind only (routine, can_read start, given), tt)))),
     λ requires. finishes (unchanged start) λ back can. ((grind only (routine, requires, can),
+        (grind only (routine, requires, can), (grind only (routine, requires),
         (grind only (routine, requires, can), (grind only (routine, requires, can),
-        (grind only (routine, requires, can), grind only routine)))),
-      (grind only routine,
-      ((grind only (routine, requires, can), (grind only (routine, requires, can),
-        grind only (routine, requires))),
-      grind only routine))))
+        (grind only (routine, requires), grind only routine)))))),
+      grind only routine))

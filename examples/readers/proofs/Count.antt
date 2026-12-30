@@ -77,7 +77,7 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
                       λ ok. absurd (grind only (yes, ok))));
                 otherwise = λ no2.
                     continues (hold_both has2.first has2.second has2.apart)
-                      (shown has2.first, finite.law-1 _ is2)
+                      (shown has2.first, omega Z.linear)
                       (grind only
                         (Z.linear, (returned.ensures.1.1.1.1.1 (grind only no2, requires.1.0)).1.1))
                       ((shown has2.first, is2), ((shown has2.first, (shown before.first, total)),
@@ -94,8 +94,8 @@ conditions w q args o start deps =
     let has = two (reader w args) (buffer args) start.apart start.writes in
     (((shown has.first, tt), λ given. (tt, λ given2. (shown has.first, tt))),
       λ requires.
-        loops (hold_both has.first has.second has.apart)
-          (shown has.first, finite.law-1 _ requires.0.1) ((shown has.first, requires.0.1),
+        loops (hold_both has.first has.second has.apart) (shown has.first, omega Z.linear)
+          ((shown has.first, requires.0.1),
             ((shown has.first, (shown has.first, unfold literals in grind only Z.linear)),
             unfold literals in omega))
           (body w q args o start deps requires) (exit w q args o start deps requires))

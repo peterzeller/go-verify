@@ -15,8 +15,7 @@ conditions w q args o start deps = ((tt,
         (grind only (routine, requires), (grind only (routine, can),
         (grind only (routine, requires, can), (grind only (routine, requires, can),
         (grind only (routine, requires), (grind only (routine, can), grind only routine)))))))),
-      ((grind only (routine, requires, can), (grind only (routine, requires, can),
-        (grind only (routine, requires, can), (grind only (routine, requires, can),
-        grind only routine)))),
       (grind only (routine, requires, can), (grind only (routine, requires, can),
-      grind only (routine, requires)))))))
+      (grind only (routine, requires), (grind only (routine, requires, can),
+      (grind only (routine, requires, can), (grind only (routine, requires),
+      grind only routine)))))))))

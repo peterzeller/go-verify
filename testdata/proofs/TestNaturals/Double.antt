@@ -1,10 +1,11 @@
 from goverify.GV.Auto use routine
-from goverify.GV.Proof use nothing
+from goverify.GV.Proof use unchanged
 from goverify.GV.Sound use Conditions
 from goverify.GV.Steps use finishes
-use goverify.Generated.examples_interfaces_number_40StrictOrder as G
+use goverify.Generated.F as G
 
 pub conditions : Conditions G.program
 conditions w q args o start deps = (tt,
     λ requires.
-      finishes nothing λ back can. (grind only routine, λ given. grind only (routine, given)))
+      finishes (unchanged start)
+        λ back can. (grind only (routine, requires), grind only (routine, requires)))

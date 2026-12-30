@@ -828,6 +828,7 @@ var vocabulary = []struct{ module, names string }{
 	{"goverify.GV.Auto", "arrays constants keyed literals machine maps routine written"},
 	{"goverify.GV.Collect", "collections or_comm"},
 	{"goverify.GV.Facts", "dec_enc eqb_nat"},
+	{"goverify.GV.Interface", "it_holds"},
 	{"goverify.GV.Maps", "lookup"},
 	{"goverify.GV.Parts", "parts placed"},
 	{"goverify.GV.Wrap", "equal_words products wrap"},

@@ -134,7 +134,9 @@ mod _ (w : World) (args : G.Args) where
                     (first_of_rest mem_bits w later bytes (up (to_int pos)) _ more first
                       kept))))))))))),
                 (λ over. absurd cc,
-                λ _. (s0, (s1, (old0, (old1, omega (wrap, requires, more)))))))))))))
+                λ _. (s0, (s1, (omega (wrap, requires, more, sizes bytes), (old0, (old1,
+                  (omega (wrap, requires, more, sizes bytes),
+                  omega (wrap, requires, more)))))))))))))))
 
 mod _ {w : World} {q : Shares} {args : G.Args} (start : Start G.spec q w args) where
   has : args.s.nil ≡ false → (i : ℕ) → i < 2 → 𝟘 <ᵠ w.own (at args.s i)

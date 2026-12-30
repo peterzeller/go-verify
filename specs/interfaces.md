@@ -4,13 +4,20 @@
 
 A contract says how the methods of an interface behave. It has a name and stands apart from the Go interface, so one interface can have several contracts and one type can satisfy several of them. `x is C` says that the value `x` satisfies the contract `C`. It can be used wherever a fact can, for example in `requires` and `ensures`.
 
-The [reference](../docs/goverify.md#interface-contracts) starts with an example, a semilattice with three laws.
+The [reference](../docs/goverify.md#interface-contracts) starts with an example whose model is an integer.
 
-## Functions and laws
+## A model instead of laws
 
-✔ A contract declares mathematical functions with `def`, and each type defines them for itself. Laws and clauses speak about these functions and never about Go methods. A Go method can change memory, panic or run forever, so `x.Join(y) == y.Join(x)` has no clear meaning as a law.
+✔ A contract declares mathematical functions with `def`, and each type defines them for itself. Clauses speak about these functions and never about Go methods. A Go method can change memory, panic or run forever, so `x.Join(y) == y.Join(x)` has no clear meaning in a contract.
 
-✔ **A law can range over anything:** values of type `Self`, Go integers, sequences and other types. It is proved once for each implementing type, so `Self` always means that type. A law about another interface value `s Shape` is possible too, as long as it doesn't use the [contract that it belongs to](#one-definition-for-everything) for `s`. Such a law would need a proof for each pair of types, also for types that don't exist yet.
+✔ **A contract has no laws.** The first version let a contract state facts about its functions, such as `x.join(y) == y.join(x)`, and each type had to prove them. Now the contract links the methods to a mathematical model, and facts about the model stand on their own:
+
+- **The facts already hold.** With `result.value() == larger(self.value(), other.value())`, associativity is a property of `larger` on integers. It is proved once and not for each type.
+- **The model says more.** `ensures self.items() == seq[int]{x} + old(self.items())` describes a push completely. Laws would have to relate each pair of methods.
+- **There is less to trust.** The [argument about all blocks](#one-definition-for-everything) no longer has to cover laws.
+- **`natural` replaces the most common law.** A measure such as `left()` has a type that excludes negative numbers.
+
+The price is that a contract has to name its model. A single contract for every semilattice, with integers for one type and sets for another, isn't possible yet. [Parameters](#left-to-do) would allow it. An operator without a fixed meaning can still be the model itself: [`Operator`](../examples/interfaces/monoid.goverify) has a function `combine(a, b)`, and `Flip` asks for `commutative(…)` where it needs that.
 
 ✔ **A contract lists every method of the interface**, itself or through `extends`. A call of an unlisted method could break `x is C`.
 
@@ -30,7 +37,7 @@ Outside of a contract, `sametype(x, y)` says that two interface values have the 
 `implement C for (m T)` defines the functions of `C` for the type `T`. A type without a block doesn't satisfy the contract, even if its methods would.
 
 - **One block for each pair of contract and type.** `x.join(y)` therefore has one meaning. Two different operators need two Go types anyway, because a method has one body.
-- **Boxing is always allowed.** After `var j Joiner = Max(3)`, only the proof of `j is Semilattice` needs the block.
+- **Boxing is always allowed.** After `var j Joiner = Max(3)`, only the proof of `j is Maximum` needs the block.
 - **A method body is checked against each contract that it implements.** The first design wanted to derive this from the method's own contract if it has one. Checking the body again is simpler and never asks for more than the interface contract does.
 
 ## Values with memory
@@ -75,7 +82,7 @@ A call `x.M(…)` needs at least one contract `C` for which the caller can show 
 
 ## One definition for everything
 
-A proof takes the contract as a record of unknown functions with laws, and the blocks as equations about them. The model of Go in antt stays as it is. This needs functions that satisfy the equations of all blocks at once, because contradictory equations would prove anything. With `def f() integer { return self.f() + 1 }`, a block could prove `0 == 1`.
+A proof takes the contract as a record of unknown functions, and the blocks as equations about them. The model of Go in antt stays as it is. This needs functions that satisfy the equations of all blocks at once, because contradictory equations would prove anything. With `def f() integer { return self.f() + 1 }`, a block could prove `0 == 1`.
 
 The verifier therefore rejects a block that uses its own contract for a value that isn't a part of the one it describes. [The implementation guide](../docs/implementation.md#why-can-a-proof-assume-the-equations-of-all-blocks) gives the argument. antt doesn't check it, so it is part of what has to be trusted. It would be better to construct one record for all blocks of a program in antt and prove the equations.
 
@@ -83,7 +90,7 @@ The verifier therefore rejects a block that uses its own contract for a value th
 
 | | Contract | Contracts per interface | Laws |
 | --- | --- | --- | --- |
-| This design | Separate and named | Several | `law` |
+| This design | Separate and named | Several | None. The contract names a model, and facts about the model belong to mathematics. |
 | [Gobra](https://viperproject.github.io/gobra-book/04/implements.html) | In the Go interface | One | [Ghost methods](https://viperproject.github.io/gobra-book/04/sort.html) |
 | [Verus](https://verus-lang.github.io/verus/guide/traits.html) | In the trait | One | Proof functions |
 | [Stainless](https://epfl-lara.github.io/stainless/laws.html) | In an abstract class | One | `@law` |
@@ -93,8 +100,11 @@ The verifier therefore rejects a block that uses its own contract for a value th
 
 ## Left to do
 
-- **Tests on concrete values.** `go-verify test` rejects contracts that use an interface contract, so it can't find a counterexample to a law.
-- **More freedom for wrappers.** A call through a helper function has no measure yet, and a contract with `owns self` can't have laws or functions about two values of type `Self`.
+- **Lemmas (next).** A top-level `lemma`, such as `lemma reverse_twice(s seq[int]) { ensures reverse(reverse(s)) == s }`, with an antt proof that other proofs and the search can use. ✔ Every lemma is proved. There are no axioms, because one wrong axiom would make every proof worthless.
+- **Mathematical types (next).** Names such as `type stack = seq[int]` and inductive types such as trees. ✔ They are always defined and never just declared.
+- **Parameters.** `contract Semilattice[T](op func(T, T) T)` could leave the model open. An implementation would choose it, as in `implement Semilattice[set[int]](union) for (s Set)`.
+- **Tests on concrete values.** `go-verify test` rejects contracts that use an interface contract, so it can't find a counterexample.
+- **More freedom for wrappers.** A call through a helper function has no measure yet, and a contract with `owns self` can't have functions about two values of type `Self`.
 - **Reuse.** A contract can't be imported from another package's `.goverify` file, and a type of another package can't have a block.
 - **More of Go.** Type switches, assertions to another interface type, method values such as `x.Join`, generic interfaces and methods of `error` are unsupported.
 - **Function parameters.** A contract for a parameter such as `f func(int) int` could use the same kind of record.

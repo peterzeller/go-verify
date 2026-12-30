@@ -15,8 +15,8 @@ import (
 )
 
 // interfaces are the interface contracts of a package and the types that
-// implement them. A contract is stated twice. A caller sees unknown functions
-// and laws about them. An implementation sees the definitions of its own
+// implement them. A contract is stated twice. A caller sees unknown functions.
+// An implementation sees the definitions of its own
 // block instead, so its proofs are about ordinary code.
 type interfaces struct {
 	file      *ir.InterfaceFile
@@ -43,8 +43,9 @@ type implementation struct {
 	typ      types.Type
 	name     string // of the type, without *
 	tag      string
-	key      string // of the target that proves the laws
+	key      string // of the target that checks the functions
 	defs     map[string]*declaration
+	partial  bool // a function may have no value, such as a quotient
 }
 
 type typeMemory struct {
@@ -110,12 +111,13 @@ func (s *source) interfaces() *interfaces {
 			Region: &ir.Definition{Name: "memory", Params: []ir.BoundVar{value}, Body: ir.Value{Type: ir.State()}, Reads: true, Owns: true, Region: true}}
 		for _, c := range t.order {
 			c.ir.File = t.file
-			c.ir.Laws = c.abstractLaws()
+			c.ir.Closed = c.closed()
 			t.file.Contracts = append(t.file.Contracts, c.ir)
 		}
 		memories := map[*typeMemory]*ir.Memory{}
 		for _, b := range t.blocks {
 			x := s.implementationIR(b)
+			b.partial = slices.ContainsFunc(x.Functions, func(d *ir.Definition) bool { return !ir.Total(d.Body) })
 			if b.contract.owns {
 				m := t.memoryOf(b)
 				if memories[m] == nil {
@@ -174,12 +176,6 @@ func (s *source) interfaceContract(sf *specFile, d *contractDecl) *interfaceCont
 		}
 		fn.Result = l.resultType(f.defResult, f.name.pos)
 		c.ir.Functions = append(c.ir.Functions, fn)
-	}
-	for _, law := range d.laws {
-		if law.name.text != "" && (seen[law.name.text] || law.name.text == "is") {
-			fail(invalid, law.name.pos, "reserved or duplicate name %s", law.name.text)
-		}
-		seen[law.name.text] = true
 	}
 	for _, m := range d.methods {
 		if c.methods[m.name.text] != nil {
@@ -521,8 +517,8 @@ func (t *interfaces) blockFor(c *interfaceContract, tag string) *implementation 
 	return nil
 }
 
-// block finds the implementation whose laws a target name stands for.
-func (s *source) lawBlock(name string) *implementation {
+// blockNamed finds the implementation that a target name stands for.
+func (s *source) blockNamed(name string) *implementation {
 	if !strings.Contains(name, "@") || s.functions[functionName(name)] != nil {
 		return nil
 	}
@@ -534,17 +530,19 @@ func (s *source) lawBlock(name string) *implementation {
 	return nil
 }
 
-// hasLaws reports whether there is something to prove beside the methods. With
-// memory that is at least that the block only reads what the value owns.
-func (b *implementation) hasLaws() bool {
+// hasChecks reports whether there is something to prove beside the methods:
+// that the functions read only what the value owns, that they have a value,
+// that a result of type Self satisfies the contract, or that the value
+// satisfies the contracts that this one extends.
+func (b *implementation) hasChecks() bool {
 	c := b.contract
-	return c.owns || len(c.laws)+len(c.bases) > 0 || slices.ContainsFunc(c.defs, func(d *declaration) bool { return d.defResult.isSelf() })
+	return c.owns || b.partial || len(c.bases) > 0 || slices.ContainsFunc(c.defs, func(d *declaration) bool { return d.defResult.isSelf() })
 }
 
 // targets lists what has to be proved about an implementation.
 func (b *implementation) targets(s *source) []target {
 	var out []target
-	if b.hasLaws() {
+	if b.hasChecks() {
 		out = append(out, target{s, b.key})
 	}
 	for _, m := range b.contract.methodNames() {
@@ -553,7 +551,7 @@ func (b *implementation) targets(s *source) []target {
 	return out
 }
 
-// circular rejects a block whose functions or laws depend on themselves.
+// circular rejects a block whose functions depend on themselves.
 func (b *implementation) circular(c *ir.InterfaceContract) {
 	fail(unsupported, b.implementDecl.contract.pos, "the block of %s for %s uses %s for a value that isn't known to be a part of this one, so it may refer to itself",
 		b.contract.name.text, ir.TypeString(b.typ), c.Name)
@@ -644,15 +642,15 @@ func (s *source) reachesInterface(f *function, seen map[*function]bool) bool {
 	return found
 }
 
-// lawTargetName completes the name of a type to that of its only implement
+// blockTarget completes the name of a type to that of its only implement
 // block with something to prove.
-func (s *source) lawTargetName(name string) string {
+func (s *source) blockTarget(name string) string {
 	if strings.Contains(name, "@") || s.functions[name] != nil {
 		return name
 	}
 	var keys, contracts []string
 	for _, b := range s.interfaces().blocks {
-		if b.name == name && b.hasLaws() {
+		if b.name == name && b.hasChecks() {
 			keys, contracts = append(keys, b.key), append(contracts, b.contract.name.text)
 		}
 	}
@@ -667,7 +665,7 @@ func (s *source) lawTargetName(name string) string {
 
 // kindOf says what an error about a function that another one needs is about.
 func (s *source) kindOf(name string) string {
-	if f := s.functions[functionName(name)]; s.lawBlock(name) != nil || f != nil && f.lit == nil {
+	if f := s.functions[functionName(name)]; s.blockNamed(name) != nil || f != nil && f.lit == nil {
 		return "implementation"
 	}
 	return "function literal"

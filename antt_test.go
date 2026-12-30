@@ -48,7 +48,7 @@ func TestAnttProofs(t *testing.T) {
 			}
 		}
 	}
-	if len(files) < 227 {
+	if len(files) < 224 {
 		t.Fatalf("lost antt proofs: %v", files)
 	}
 	for _, file := range files {
@@ -300,25 +300,22 @@ func TestAnttRejects(t *testing.T) {
 		{"closures", "Nested", "closures.go", "(twice(b))", "(twice(a))"},
 		{"closures", "Adder.1", "closures.go", "return a + b }", "return a - b }"},
 		{"closures", "Adder", "closures.goverify", "result != nil", "result == nil"},
-		{"interfaces", "Max.Join@Semilattice", "semilattice.go", "if m < o", "if m > o"},
-		{"interfaces", "Max@Semilattice", "semilattice.goverify", "if m < other { return other } return m", "return other"},
-		{"interfaces", "Join3", "semilattice.goverify", " && sametype(x, z)", ""},
-		{"interfaces", "sum.Zero@Monoid", "monoid.go", "return 0", "return 1"},
-		{"interfaces", "sum.Combine@Monoid", "monoid.go", "return a + b", "return a - b"},
-		{"interfaces", "sum@Monoid", "monoid.goverify", "return a + b", "return a - b"},
-		{"interfaces", "sum.Zero@CommutativeMonoid", "monoid.go", "return 0", "return 1"},
-		{"interfaces", "sum.Combine@CommutativeMonoid", "monoid.go", "return a + b", "return b - a"},
-		{"interfaces", "sum@CommutativeMonoid", "monoid.goverify", "return a + b", "return a - b"},
-		{"interfaces", "product.Zero@Monoid", "monoid.go", "return 1", "return 0"},
-		{"interfaces", "product.Combine@Monoid", "monoid.go", "return a * b", "return a + b"},
-		{"interfaces", "product@Monoid", "monoid.goverify", "return 1", "return 0"},
+		{"interfaces", "Max.Join@Maximum", "joiner.go", "if m < o", "if m > o"},
+		{"interfaces", "Join3", "joiner.goverify", " && sametype(x, z)", ""},
+		{"interfaces", "sum.Zero@Operator", "monoid.go", "return 0", "return 1"},
+		{"interfaces", "sum.Combine@Operator", "monoid.go", "return a + b", "return a - b"},
+		{"interfaces", "sum@Adding", "monoid.goverify", "implement Operator for (s sum) {\n", "implement Operator for (s sum) {\n    requires s > 0\n"},
+		{"interfaces", "sum.Zero@Adding", "monoid.goverify", "ensures result == 0", "ensures result == 1"},
+		{"interfaces", "sum.Combine@Adding", "monoid.goverify", "result == a + b }\n}", "result == a - b }\n}"},
+		{"interfaces", "product.Zero@Operator", "monoid.go", "return 1", "return 0"},
+		{"interfaces", "product.Combine@Operator", "monoid.go", "return a * b", "return a + b"},
 		{"interfaces", "Fold", "monoid.go", "m.Combine(out, x)", "m.Combine(x, out)"},
 		{"interfaces", "Total", "monoid.go", "Fold(sum(0), xs)", "Fold(product(0), xs)"},
-		{"interfaces", "Flip", "monoid.goverify", "requires m is CommutativeMonoid", "requires m is Monoid"},
-		{"interfaces", "number.Less@StrictOrder", "ordered.go", "return n < other", "return n <= other"},
-		{"interfaces", "number@StrictOrder", "ordered.goverify", "return n < other", "return n <= other"},
-		{"interfaces", "percent.Less@StrictOrder", "ordered.goverify", "    requires 0 <= p && p <= 100\n", ""},
-		{"interfaces", "percent@StrictOrder", "ordered.goverify", "return p < other", "return p <= other"},
+		{"interfaces", "Flip", "monoid.goverify", " && commutative(func(x int, y int) int { return m.combine(x, y) })", ""},
+		{"interfaces", "Double", "monoid.goverify", "requires m is Adding", "requires m is Operator"},
+		{"interfaces", "Added", "monoid.goverify", "return a + b", "return a - b"},
+		{"interfaces", "number.Less@Keyed", "ordered.go", "return n < other", "return n <= other"},
+		{"interfaces", "percent.Less@Keyed", "ordered.goverify", "    requires 0 <= p && p <= 100\n", ""},
 		{"interfaces", "Largest", "ordered.go", "best = i\n", "best = 0\n"},
 		{"interfaces", "counter@Stream", "stream.goverify", "requires 0 <= c.f && c.f <= c.max", "requires 0 <= c.f"},
 		{"interfaces", "counter.hasNext@Stream", "stream.go", "return c.f < c.max", "return c.f <= c.max"},

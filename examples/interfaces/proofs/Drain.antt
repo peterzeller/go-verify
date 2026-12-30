@@ -49,13 +49,13 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
                 then = λ r2 later2 _ _ returned2.
                     let s2 = objects.at later2.heap args.s in
                     let has_s2 : Mine later2 s2 = back s2 returned2.apart.0 returned2.gains.full in
-                    let left2 : stream.left s2.value ≡ Z.◌-◌ (stream.left s.value) (Z.of_nat 1) =
+                    let left2 : Z.of_nat (stream.left s2.value)
+                        ≡ Z.◌-◌ (Z.of_nat (stream.left s.value)) (Z.of_nat 1) =
                       grind only (returned2.ensures, one.found.same.value) in
-                    let low = stream.law-1 s2.value returned2.ensures.0.1 in
                     let more : W.to_int (W.add u.n (W.lit 1)) ≡ Z.◌+◌ (W.to_int u.n) (Z.of_nat 1) =
-                      grind only (Z.linear, wrap, here.invariant, requires, low.0, left2) in
-                    continues (hold has_s2) (shown has_s2, low.0) (grind only (Z.linear, left2))
-                      ((shown has_s2, returned2.ensures.0.1),
+                      grind only (Z.linear, wrap, here.invariant, requires, left2) in
+                    continues (hold has_s2) (shown has_s2, omega Z.linear)
+                      (grind only (Z.linear, left2)) ((shown has_s2, returned2.ensures.0.1),
                         ((shown has_s2, (shown (has_before start),
                           grind only (returned2.ensures, one.found.same.value, here.invariant))),
                         ((shown has_s2, (shown (has_before start),
@@ -63,8 +63,8 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
                         grind only (Z.linear, more, here.invariant))));
               };
               otherwise = λ no.
-                  let empty : stream.left s1.value ≡ Z.of_nat 0 = grind only (Z.linear,
-                    returned.ensures, (stream.law-1 s1.value returned.ensures.0.1).0, no) in
+                  let empty : Z.of_nat (stream.left s1.value) ≡ Z.of_nat 0 =
+                    grind only (Z.linear, returned.ensures, no) in
                   finishes (hold one.mine) λ back can.
                     let see = to_write s1 one.mine.ok can in
                     ((see, returned.ensures.0.1), ((see, empty), (shown (has_before start),
@@ -80,7 +80,7 @@ conditions w q args o start deps =
     let has : Mine w (objects.at w.heap args.s) = has_before start in
     (((shown has, tt), λ given. (shown has, tt)),
       λ requires.
-        loops (hold has) (shown has, (stream.law-1 _ requires.0.1).0) ((shown has, requires.0.1),
+        loops (hold has) (shown has, omega Z.linear) ((shown has, requires.0.1),
             ((shown has, (shown has, refl)),
             ((shown has, (shown has, unfold literals in grind only Z.linear)),
             unfold literals in omega)))

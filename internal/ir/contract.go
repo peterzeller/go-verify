@@ -97,6 +97,15 @@ func IsInteger(t types.Type) bool {
 	return ok && st.NumFields() == 1 && st.Field(0).Name() == "$integer"
 }
 
+// Natural is the type of integers that are not negative. An expression widens
+// a value of this type at once, so all arithmetic is on Integer.
+func Natural() types.Type { return reserved("natural", types.Typ[types.Bool]) }
+
+func IsNatural(t types.Type) bool {
+	st, ok := t.(*types.Struct)
+	return ok && st.NumFields() == 1 && st.Field(0).Name() == "$natural"
+}
+
 // Assertion is the type of a formula that contains permissions. A bool can
 // be used as an assertion, but not the other way round.
 func Assertion() types.Type { return reserved("assertion", types.Typ[types.Bool]) }
@@ -126,6 +135,9 @@ func TypeString(t types.Type) string {
 	}
 	if IsInteger(t) {
 		return "integer"
+	}
+	if IsNatural(t) {
+		return "natural"
 	}
 	if IsAssertion(t) {
 		return "assertion"
@@ -302,6 +314,9 @@ type (
 )
 
 type Mathematical struct{ X Value }
+
+// ToNatural is the integer X as a natural number. It must not be negative.
+type ToNatural struct{ X Value }
 type MathBinary struct {
 	Op   token.Token
 	X, Y Value
@@ -331,6 +346,7 @@ func (ContentsAt) valueNode()    {}
 func (ContentsSlice) valueNode() {}
 func (ContentsWith) valueNode()  {}
 func (Mathematical) valueNode()  {}
+func (ToNatural) valueNode()     {}
 func (MathBinary) valueNode()    {}
 func (Number) valueNode()        {}
 func (Permission) valueNode()    {}
@@ -387,6 +403,8 @@ func Operands(v Value) []Value {
 	case ContentsWith:
 		return []Value{x.X, x.Index, x.Elem}
 	case Mathematical:
+		return []Value{x.X}
+	case ToNatural:
 		return []Value{x.X}
 	case MathBinary:
 		return []Value{x.X, x.Y}

@@ -5,6 +5,7 @@ use goverify.GV.Objects as J
 from goverify.GV.Objects use Mine, back, lend, shown, to_write
 use goverify.GV.Owned as T
 from goverify.GV.Proof use nothing
+from goverify.GV.Solve use words
 from goverify.GV.Sound use Conditions
 from goverify.GV.Steps use finishes
 use goverify.GV.World as W
@@ -50,9 +51,16 @@ conditions w q args o start deps =
               λ l e. again.full l (place.nodes l ∙ e) in
             let still = counter_Stream.has later c later_holds returned.ensures.0.1 in
             let left_later = counter_Stream.left later c later_holds in
+            let in_order : Z.◌≤◌ Z.𝟘 (
+                Z.◌-◌ (W.to_int {n = 64} (W.mem_bits.dec (later.heap (W.at c 1))))
+                  (W.to_int {n = 64} (W.mem_bits.dec (later.heap (W.at c 0))))) =
+              omega (Z.linear, still.1.1) in
+            let had : stream.left (objects.at made.heap s).value ≡ 3 =
+              left_is ∙ grind only (routine, words, Z.linear) in
+            let has_left = rw (left_later, had, Z.of_nat-up in_order) at returned.ensures.1 in
             let gap : W.to_int {n = 64} (W.mem_bits.dec (later.heap (W.at c 1)))
                 ≡ Z.◌+◌ (W.to_int {n = 64} (W.mem_bits.dec (later.heap (W.at c 0)))) (Z.of_nat 2) =
-              grind only (routine, Z.linear, left_later, left_is, returned.ensures.1) in
+              grind only (Z.linear, has_left) in
             (grind only (routine, own_c), (grind only (routine, own_c),
               finishes nothing λ back can. to_int_inj _ _ (omega (wrap, gap)) (omega (wrap, gap))));
       })

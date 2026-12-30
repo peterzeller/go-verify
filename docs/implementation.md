@@ -78,16 +78,16 @@ The module `…_Interface_contracts` of a package contains these records:
 
 | Record | Contains |
 | --- | --- |
-| `Semilattice` for a contract | The predicate `is`, the functions such as `join`, the laws, and for each base that `is` implies the `is` of the base |
-| `Max_Semilattice` for an implement block | Equations: `is` of a boxed `Max` is the condition of the block, and each function equals its definition |
+| `Maximum` for a contract | The predicate `is`, the functions such as `value`, that `is` holds for each `Self` that a function returns, and that `is` implies the `is` of each base |
+| `Max_Maximum` for an implement block | Equations: `is` of a boxed `Max` is the condition of the block, and each function equals its definition |
 | `limited_memory` for a type with memory | What an interface value with this dynamic type owns |
 | `Objects`, from [Objects.antt](../antt/src/GV/Objects.antt) | The memory and state of any interface value. The state stays the same if the memory that the value owns does. |
 
-`Join3` takes just `Semilattice`. `FirstTwo` stores a `counter` in an interface, so it also takes the equations of that block. A program gets the equations of a type only if it puts a value of the type into an interface or takes one out.
+`Join3` takes just `Maximum`. `FirstTwo` stores a `counter` in an interface, so it also takes the equations of that block. A program gets the equations of a type only if it puts a value of the type into an interface or takes one out.
 
 **Calls.** `x.M(…)` is an `ir.Call` to a helper whose contract comes from the interface contract. The helper stands for the method of whatever type `x` has. If several contracts apply, there is one helper contract for all of them.
 
-**Checks of a block.** [interface_targets.go](../interface_targets.go) makes one program for the laws, which has parameters but does nothing, and one for each method. The postcondition of the law program lists the laws about the definitions of the block. If the contract has `owns self`, it also states that each function can be evaluated with read permission for the value alone.
+**Checks of a block.** [interface_targets.go](../interface_targets.go) makes one program for each method, and one for the functions of the block if there is something to show about them. That program has the value as its parameter and does nothing. Its postcondition says that each function has a value, that a returned `Self` satisfies the contract, and that the condition of the block implies those of the contracts that it extends. If the contract has `owns self`, it also states that each function can be evaluated with read permission for the value alone.
 
 **Termination.** The body of such a method can call interface methods only if the contract gives it a measure. `limits` marks these calls. The premise about a marked helper covers only calls with a measure that isn't negative and is smaller than the one on entry. By induction on the measure, all methods of all types meet their contracts together.
 
@@ -97,7 +97,7 @@ Contradictory equations would prove anything, so there must be functions that sa
 
 1. **Different types don't interfere.** An interface value has one dynamic type, and there is one block for each contract and type. Each function can therefore be defined by cases on the dynamic type. For a type without a block, `is` is false.
 2. **Definitions end.** [grounded.go](../internal/ir/grounded.go) rejects a block that uses its own contract for anything but a part of its value. That is a field or array element of the value or, with `owns self`, an interface value whose memory the value owns. The memory of a value is finite and its parts don't overlap, so this recursion ends. Contracts whose blocks use each other are treated as one.
-3. **The laws hold.** Each block proves its laws for its own values. Such a proof may use the laws of the record too. It works for any predicate `is` with these laws, so also if only smaller values satisfied the contract. Induction on the size then gives the laws for all values. `translateLaws` rejects a law whose proof could use the block that it belongs to.
+3. **The other fields hold.** Besides equations, the record of a contract says that a function that returns `Self` keeps `is`, and that `is` implies the `is` of each base. Each block proves this for its own values. The proof may use the same fields for other values. It works for any predicate `is` with these fields, so also if only smaller values satisfied the contract. Induction on the size then gives them for all values. `translateBlock` rejects a block whose proof could use the block itself.
 4. **States depend only on the memory of the value.** Each block with `owns self` proves this, as described above.
 
 An unproved block leaves every program that uses its equations unproved or conditional.

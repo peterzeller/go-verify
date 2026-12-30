@@ -2,9 +2,8 @@ package interfaces
 
 contract Stream for stream {
     owns self
-    def left() integer
-    def depth() integer
-    law forall s Self { s.left() >= 0 && s.depth() >= 0 }
+    def left() natural
+    def depth() natural
 
     func hasNext() bool {
         decreases self.depth()
@@ -23,8 +22,8 @@ contract Stream for stream {
 
 implement Stream for (c *counter) {
     requires 0 <= c.f && c.f <= c.max
-    def left() integer { return integer(c.max) - integer(c.f) }
-    def depth() integer { return 0 }
+    def left() natural { return integer(c.max) - integer(c.f) }
+    def depth() natural { return 0 }
 }
 
 memory (l *limited) {
@@ -34,11 +33,11 @@ memory (l *limited) {
 
 implement Stream for (l *limited) {
     requires l.n >= 0 && l.src is Stream
-    def left() integer {
+    def left() natural {
         if l.src.left() < integer(l.n) { return l.src.left() }
         return integer(l.n)
     }
-    def depth() integer { return l.src.depth() + 1 }
+    def depth() natural { return l.src.depth() + 1 }
 }
 
 func Skip(s, t stream) int {

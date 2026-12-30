@@ -815,7 +815,7 @@ func (p *parser) contract(d *declaration, data []byte) {
 // The names that contracts give a meaning of their own.
 var builtinNames = map[string]bool{
 	"len": true, "cap": true, "min": true, "max": true, "real": true, "imag": true, "complex": true,
-	"old": true, "integer": true, "minInt": true, "maxInt": true, "read": true, "write": true, "sametype": true,
+	"old": true, "integer": true, "natural": true, "minInt": true, "maxInt": true, "read": true, "write": true, "sametype": true,
 }
 
 // A chain of guarded returns with a mandatory default. Only the selected

@@ -15,7 +15,7 @@ from native.Bool use eqb
 use native.Int as Z
 from std.Bool use false, true
 from std.List use [], ◌∷◌
-from std.Path use refl, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 use goverify.Generated.examples_interfaces_FirstTwo objects stream counter_memory limited_memory
     counter_Stream limited_Stream as G
 mod examples_interfaces_FirstTwo (objects : J.Objects) (stream : N.Stream objects)
@@ -63,9 +63,9 @@ conditions w q args o start deps =
         (((refl, grind only routine), rw n_is (omega words)), ((refl, grind only routine),
         rw source (shown mine_c, is_c)))) in
     let left_c = counter_Stream.left now c (shown mine_c) in
-    let ten : stream.left (objects.at now.heap c').value ≡ Z.of_nat 10 =
+    let ten : stream.left (objects.at now.heap c').value ≡ 10 =
       left_c ∙ rw (f_is, max_is) (grind only (words, Z.linear)) in
-    let two : stream.left (objects.at now.heap l').value ≡ Z.of_nat 2 =
+    let two : stream.left (objects.at now.heap l').value ≡ 2 =
       limited_Stream.left now l (shown mine_l)
       ∙ rw (source, n_is, ten) (grind only (words, Z.linear)) in
     (tt,
@@ -76,6 +76,6 @@ conditions w q args o start deps =
             let see = to_write (objects.at now.heap l') mine_l.ok can in
             ((see, is_l), (see, rw two (omega Z.linear)));
         then = λ r later _ _ returned. finishes nothing λ back can.
-            let sum : W.to_int r ≡ Z.of_nat 2 = returned.ensures.1.1.1 ∙ two in
+            let sum : W.to_int r ≡ Z.of_nat 2 = returned.ensures.1.1.1 ∙ ap Z.of_nat two in
             to_int_inj r (W.lit 2) (rw sum (omega Z.linear)) (sum ∙ sym (to_int_lit 2 grind));
       })

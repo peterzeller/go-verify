@@ -46,6 +46,10 @@ quot a b =
 unfoldable pub rem : ℤ → ℤ → ℤ
 rem a b = let m = size a % size b in cond (Z.ltb a Z.𝟘) (Z.neg_of_nat m) (Z.of_nat m)
 
+-- An integer as a natural number
+abbrev pub natural : ℤ → Expr ℕ
+natural z = guard (Z.◌≤◌ Z.𝟘 z) (up z)
+
 -- Division by zero panics.
 abbrev pub int_div : ℤ → ℤ → Expr ℤ
 int_div a b = guard (b ≢ Z.𝟘) (quot a b)
