@@ -1,0 +1,46 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Operators use rem
+from goverify.GV.Proof use can_read, nothing, nothing_lent, reads_old, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.GV.World as W
+from goverify.GV.Wrap use wrap
+use goverify.Generated.features_closures_closures_2drefine_2dinterface_Interface_contracts as N
+from native.Int use computes
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+use goverify.Generated.features_closures_closures_2drefine_2dinterface_main more s1_More as G
+mod features_closures_closures_2drefine_2dinterface_main (more : N.More)
+    (s1_More : N.S1_More more) where
+
+pub conditions : Conditions G.program
+unfolding W.lit W.add W.mul W.to_int rem computes
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps.0;
+      lent = nothing_lent;
+      requires = λ lent can.
+          (grind only (routine, s1_More.is, s1_More.has, s1_More.own, s1_More.f_, start.writes,
+              can_read start, start.reads, start.apart, reads_old start, writes_old start, can),
+            (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, can),
+            grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, can)));
+      then = λ r later _ _ returned.
+          let sum : r ≡ W.add (W.add (W.mul (W.lit 2) (W.lit 4)) (W.mul (W.lit 2) (W.lit 10)))
+                (W.lit 2) =
+            returned.ensures
+            ∙ ap (λ x. W.add x (W.lit 2)) (s1_More.f_ (W.cons (W.lit 10) tt) (W.lit 4)) in
+          record {
+            meets = deps.1;
+            lent = nothing_lent;
+            requires = λ lent can. rw sum refl;
+            then = λ r2 later2 _ _ returned2.
+                (omega (wrap, returned.frame.next, returned2.frame.next),
+                  record {
+                    meets = deps.1;
+                    lent = nothing_lent;
+                    requires = λ lent can. rw sum refl;
+                    then = λ r3 later3 _ _ returned3. finishes nothing λ _ _. tt;
+                  });
+          };
+    })

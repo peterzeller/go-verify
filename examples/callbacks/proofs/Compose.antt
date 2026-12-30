@@ -1,0 +1,15 @@
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_callbacks_Interface_contracts as N
+use goverify.Generated.examples_callbacks_Compose pure compose'1_Pure as G
+mod examples_callbacks_Compose (pure : N.Pure) (compose'1_Pure : N.Compose'1_Pure pure) where
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires. finishes nothing λ back can.
+      (grind only (compose'1_Pure.is, compose'1_Pure.has, compose'1_Pure.own, compose'1_Pure.value,
+          requires),
+        λ x.
+          grind only
+            (compose'1_Pure.is, compose'1_Pure.has, compose'1_Pure.own, compose'1_Pure.value)))

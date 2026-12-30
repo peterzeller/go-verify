@@ -2,27 +2,28 @@
 
 package closuresCallDesc1
 
-// gobra[interface contract]: pred inv()
-// gobra[interface contract]: ghost requires inv() decreases pure called(x int)bool
-// gobra[interface contract]: ghost decreases pure res(x int, res int)bool
-// gobra[closure contract]: requires x >= 0 && cs != nil && cs.inv() ensures cs.inv() && cs.called(x) && cs.res(x, res) ensures forall x int :: old(cs.called(x)) ==> cs.called(x) spec spec(ghost cs Calls, x int) (res int)
-// gobra-note[predicate]: pred (self Acc) inv() { acc(self.accum) && *self.accum >= 0 }
+// A call adds its argument to a total, which the caller of hof can see. The
+// value cs of the Gobra test, which only describes the calls, isn't needed.
+contract Accumulate for func(int) int {
+    owns self
+    def total() int
+    func (x int) (res int) {
+        borrows write(self)
+        ensures self.total() == old(self.total()) + x && res == self.total()
+    }
+}
 
-// gobra[signature: function value]: a contract cannot name this function or one of its types yet.
-// func hof(cs Calls, f func(int) int, choice bool) (res int) {
-//     requires cs != nil
-//     // gobra[permission]: requires cs.inv()
-//     // gobra[closure]: requires f implements spec { cs}
-//     // gobra[permission]: ensures cs.inv()
-//     // gobra[quantifier]: ensures exists a int, b int :: cs.res(2, a) && cs.res(3, b) && res == a + b
-//     // gobra[pure function]: ensures cs.called(2)
-//     // gobra[pure function]: ensures cs.called(3)
-// }
+func hof(cs Calls, f func(int) int, choice bool) (res int) {
+    borrows write(f)
+    requires f is Accumulate && f.total() == 0
+    ensures f is Accumulate && f.total() == 10
+    ensures res == 7 || res == 8
+}
 
 func (self Acc) called(x int) bool {
-    // gobra[permission]: requires acc(self.accum)
-    // gobra[pointer dereference]: requires *self.accum >= 0
-    // gobra[pointer dereference]: pure body: return (*self.accum >= x)
+    borrows read(self.accum)
+    requires self.accum != nil && *self.accum >= 0
+    ensures result == (*self.accum >= x)
 }
 
 func (self Acc) res(x int, y int) bool {
@@ -31,11 +32,8 @@ func (self Acc) res(x int, y int) bool {
 
 func main() {
     func cl(x int) (y int) {
-        requires x >= 0
-        borrows write(&accum) && accum >= 0
-        ensures accum == old(accum) + x && y == accum
+        implement Accumulate { def total() int { return accum } }
     }
-    // gobra[closure contract]: proof cl implements spec{Acc{&accum}} { unfold Acc{&accum}.inv() res = cl(x) as accumulate fold Acc{&accum}.inv() }
 }
 
 func assert(ok bool) {

@@ -1,5 +1,5 @@
 -- Elements of a part `s[m:n]` of a slice, and of a new array.
-from Prim.Native.Nat use min, suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use min, suc, ℕ, ◌%◌, ◌^◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from goverify.GV.Facts use dec_enc, eqb_nat, to_int_word
 from goverify.GV.Operators use view, view_region
 from goverify.GV.Solve use Is, at_kept, is_nat, tabulate_same
@@ -7,6 +7,7 @@ from goverify.GV.World use
     Mem, Slice, Word, World, add, alloc, at_index, bits_ext, capacity, elem, len, lit, new_slice,
     sub, tabulate, to_int, word, word_limit, zeros
 use native.Bool as N
+from native.Nat use add-mod-mod, add_assoc, mod-add-mod
 from std.Bool use false, true
 from std.List use ◌∷◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
@@ -89,6 +90,14 @@ add_zero x = bits_ext (omega x.fits)
 pub zero_add : (x : Word) → add (lit 0) x ≡ x
 unfolding add lit
 zero_add x = bits_ext (omega x.fits)
+
+-- Both additions wrap, including when a partial sum overflows.
+pub add_right : (x y z : Word) → add x (add y z) ≡ add (add x y) z
+unfolding add
+add_right x y z = bits_ext (
+    add-mod-mod x.val (y.val + z.val) (2 ^ 64)
+    ∙ ap (λ n. n % (2 ^ 64)) (sym (add_assoc x.val y.val z.val))
+    ∙ sym (mod-add-mod (x.val + y.val) (2 ^ 64) z.val))
 
 -- What an array of a constant length holds after stores to constant positions
 pub ruleset placed = (eqb_nat, dec_enc, add_zero, zero_add)

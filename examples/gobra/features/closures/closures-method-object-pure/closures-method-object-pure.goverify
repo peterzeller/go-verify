@@ -6,13 +6,11 @@ package closuresMethodObjectPure
 
 func (t T) m() int {}
 
-// gobra[signature: function value]: a contract cannot name this function or one of its types yet.
-// func asClosure(t T) func() int {
-//     ensures result == t.m
-// }
+func asClosure(t T) func() int {
+    // gobra[method value]: ensures result == t.m
+}
 
-// gobra[signature: function value]: a contract cannot name this function or one of its types yet.
-// func itfAsClosure(i I) func() int {
-//     requires i != nil
-//     ensures result == i.m
-// }
+func itfAsClosure(i I) func() int {
+    requires i != nil
+    // gobra[method value]: ensures result == i.m
+}

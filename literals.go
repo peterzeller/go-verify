@@ -33,7 +33,8 @@ type function struct {
 	number   int         // among the literals of the parent, from 1
 	literals []*function // directly in this body, in source order
 	captures []capture
-	locals   *locals // set on the declaration, see localsOf
+	locals   *locals      // set on the declaration, see localsOf
+	closure  *types.Named // see the method closure
 }
 
 func (f *function) Pos() token.Pos { return f.node().Pos() }
@@ -471,7 +472,7 @@ func (s *source) literalAt(in *function, x ast.Expr) *function {
 }
 
 // captureArguments passes the captured variables of a called literal.
-func (v *valueBuilder) captureArguments(c *ast.CallExpr, f *function) []ir.Value {
+func (v *valueBuilder) captureArguments(c ast.Expr, f *function) []ir.Value {
 	var args []ir.Value
 	for _, x := range f.captures {
 		cell, ok := v.vars[x.obj]
@@ -481,18 +482,6 @@ func (v *valueBuilder) captureArguments(c *ast.CallExpr, f *function) []ir.Value
 		args = append(args, v.varValue(cell)) // a pointer to a boxed variable
 	}
 	return args
-}
-
-// functionValue gives a literal an identity of its own each time Go evaluates
-// it. Nothing else is known about the value.
-func (v *valueBuilder) functionValue(x *ast.FuncLit, t types.Type, seq *steps) ir.Value {
-	if seq == nil {
-		v.reject(x, "function literal in a conditionally evaluated operand")
-	}
-	id := v.fresh()
-	object := ir.Value{Type: types.NewStruct(nil, nil), Node: ir.Record{}}
-	seq.add(func(rest ir.Cmd) ir.Cmd { return ir.New{ID: id, Value: object, Next: rest} })
-	return ir.Value{Type: t, Node: id}
 }
 
 // silent reports whether a variable only names a literal for its calls. The
@@ -633,11 +622,17 @@ func (s *source) contracted(name string) []target {
 	if f == nil {
 		return nil
 	}
-	_, spec, _ := strings.Cut(name, "@")
+	sf := s.specFor(s.goFile(f))
 	var out []target
 	for _, lit := range f.literals {
-		if key := specKey(lit.key, spec); s.specFor(s.goFile(f)).decls[key] != nil {
+		key := s.literalKey(name, lit)
+		if sf.decls[key] != nil {
 			out = append(out, target{s, key})
+		}
+		if key == lit.key && lit.implementing(sf) {
+			for _, key := range sf.implemented[lit.key] {
+				out = append(out, target{s, key})
+			}
 		}
 	}
 	return out

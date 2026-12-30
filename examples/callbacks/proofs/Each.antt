@@ -1,0 +1,135 @@
+from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+from goverify.GV.Cmd use Calls
+from goverify.GV.Expr use Says
+from goverify.GV.Facts use in_region
+use goverify.GV.Objects as J
+from goverify.GV.Objects use Mine, away_after, back, hold_beside, lend, shown, to_write
+from goverify.GV.Owned use Owned
+from goverify.GV.Parts use add_right, add_zero
+from goverify.GV.Proof use can_read, exists, held_read, unchanged
+from goverify.GV.Solve use Is, at_kept, count_tabulate, numbers, word_is
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, finishes, goes_on, index, ranges
+from goverify.GV.World use
+    Loc, Shares, Word, World, add, at_index, elem, mem_bits, slice_region, to_int, word
+use goverify.Generated.examples_callbacks_Interface_contracts as N
+use goverify.Generated.examples_callbacks_Each objects adder as G
+from goverify.Lemmas.Callbacks use sum, sum_is, sum_prefix, sum_same
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Bool use false, true
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+mod examples_callbacks_Each (objects : J.Objects) (adder : N.Adder objects) where
+
+before : {w : World} {q : Shares} {args : G.Args}
+    → Start G.spec q w args
+    → Mine w (objects.at w.heap args.visit)
+before start = record { ok = start.apart.0.1; full = λ l e. start.writes l grind_qf }
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (deps : G.deps w args o) (requires : Says (G.spec_pre w args)) where
+  abbrev visit : World → Owned objects.State
+  visit now = objects.at now.heap args.visit
+
+  abbrev item : World → ℕ → Word
+  item now j = at_index mem_bits now args.xs j
+
+  -- The loop has passed the first `i` elements to `visit`.
+  invariant : {now : World} (s : G.Vars) (i : ℕ)
+      → s.loop1_index ≡ i
+      → i ≤ args.xs.size
+      → ((j : ℕ) → j < args.xs.size → 𝟘 <ᵠ now.own (elem args.xs j))
+      → Mine now (visit now)
+      → adder.is (visit now).value
+      → adder.total (visit now).value ≡ add (adder.total (visit w).value) (sum (item now) i)
+      → Says (G.loop1_invariant w args args.xs now record s { xs = args.xs; visit = args.visit })
+  invariant {now} s i e i≤n can has is t =
+      let at_i : Is (to_int (word i)) i = word_is args.xs i i≤n in
+      let length = count_tabulate args.xs.size (item now) in
+      let total = sum_prefix (item now) i args.xs.size at_i.0 i≤n in
+      rw e ((shown has, is), (shown has, (shown (before start), (λ j j<n. can j j<n,
+        ((omega (numbers, at_i), omega (at_i, i≤n, length)), (total.defined,
+        t ∙ ap (add _) (sym total.value)))))))
+
+  total_of : {now : World} (s : G.Vars)
+      → s.loop1_index ≤ args.xs.size
+      → Says (G.loop1_invariant w args args.xs now record s { xs = args.xs; visit = args.visit })
+      → adder.total (visit now).value
+        ≡ add (adder.total (visit w).value) (sum (item now) s.loop1_index)
+  total_of {now} s i≤n (_, (_, (_, (_, (_, (_, e)))))) =
+      let i : ℕ = s.loop1_index in
+      e ∙ ap (add _) (sum_prefix (item now) i args.xs.size (word_is args.xs i i≤n).0 i≤n).value
+
+  body : G.Loop1_body q w args o args.xs
+  body now u here test =
+      let i : ℕ = u.loop1_index in
+      let at = index args.xs {i = i} test in
+      let held = here.owned in
+      let has : Mine now (visit now) = record {
+        ok = held.apart.0.1;
+        full = λ l e. held.full l grind_qf;
+      } in
+      let away : (l : Loc) → slice_region args.xs l ≡ true → (visit now).nodes l ≡ false =
+        λ l e. let no = held.apart.0.2 l in grind_qf in
+      let can : (l : Loc) → slice_region args.xs l ≡ true → 𝟘 <ᵠ now.own l =
+        λ l e. held_read start held l (rw e refl) in
+      let same : (j : ℕ) → j < args.xs.size → slice_region args.xs (elem args.xs j) ≡ true =
+        λ j j<n. in_region args.xs j j<n in
+      let so_far = total_of u here.invariant.0 here.invariant.1 in
+      ((omega at.now, omega (at.now, at.inside), can _ (same _ (omega (at.now, at.inside)))),
+        record {
+          meets = deps;
+          lent = lend has;
+          requires = λ lent can. (to_write (visit now) has.ok can, here.invariant.1.0.1);
+          then = λ r later _ _ returned.
+              let after : Mine later (visit later) =
+                back (visit later) returned.apart.0 returned.gains.full in
+              let kept : (l : Loc) → slice_region args.xs l ≡ true → later.heap l ≡ now.heap l =
+                λ l e. returned.frame.heap l (exists here.valid l (can l e)) (rw (away l e) refl) in
+              let own : (l : Loc) → slice_region args.xs l ≡ true → later.own l ≡ now.own l =
+                λ l e. returned.frame.own l (exists here.valid l (can l e)) (rw (away l e) refl) in
+              let away' : (l : Loc)
+                  → slice_region args.xs l ≡ true
+                  → (visit later).nodes l ≡ false =
+                λ l e.
+                  away_after {w = now} (visit now) (visit later) l (exists here.valid l (can l e))
+                    (away l e) (returned.gains.source l) in
+              let kept_items : (j : ℕ) → j < suc i → item later j ≡ item now j = λ j j<next.
+                let j<n : j < args.xs.size = omega (j<next, at.inside) in
+                at_kept mem_bits args.xs j (kept _ (same j j<n)) in
+              goes_on at.inside
+                (hold_beside after (λ l e. rw (own l e) (held.part l (rw e refl))) away')
+                (invariant record u { loop1_index = suc i } (suc i) refl at.inside
+                  (λ j j<n. rw (own _ (same j j<n)) (can _ (same j j<n))) after returned.ensures.0.1
+                  (returned.ensures.1.1.1
+                    ∙ rw (so_far, at.now.0) (sym (add_right _ _ _))
+                    ∙ ap (add _) (sym (sum_same (item later) (item now) (suc i) kept_items))));
+        })
+
+  exit : G.Loop1_exit q w args o args.xs
+  unfolding at_index
+  exit now u here test =
+      let i : ℕ = u.loop1_index in
+      let i≤n = here.invariant.0 in
+      let all : i ≡ args.xs.size = grind only (test, i≤n) in
+      let has : Mine now (visit now) = record {
+        ok = here.owned.apart.0.1;
+        full = λ l e. here.owned.full l grind_qf;
+      } in
+      finishes here.owned λ back can.
+        let see = to_write (visit now) has.ok λ l e. can l grind_qf in
+        let total = sum_is (item now) args.xs.size in
+        ((see, here.invariant.1.0.1), (see, (shown (before start),
+          (λ j j<n. can _ (rw (in_region args.xs j j<n) refl), (total.defined,
+          total_of {now = now} u i≤n here.invariant.1
+            ∙ ap (λ n. add (adder.total (visit w).value) (sum (item now) n)) all
+            ∙ ap (add _) (sym total.value))))))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((shown (before start), tt),
+    λ requires.
+      let has = before start in
+      ranges (unchanged start)
+        (invariant w q args o start deps requires (G.vars args) 0 refl omega
+          (λ j j<n. can_read start _ (rw (in_region args.xs j j<n) refl)) has requires.1
+          (sym (add_zero _)))
+        (body w q args o start deps requires) (exit w q args o start deps requires))

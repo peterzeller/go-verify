@@ -105,14 +105,32 @@ func IsPointer(t types.Type) bool {
 	return ok
 }
 
+// IsFunctionValue reports whether t is a Go function type. Like an interface
+// value, a function value is nil or a tag with data: the tag names a function,
+// and the data are the variables that it captures.
+func IsFunctionValue(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	_, ok := t.Underlying().(*types.Signature)
+	return ok
+}
+
+// ClosurePrefix starts the name of the struct type for the variables that a
+// function captures. No type of a Go program has such a name.
+const ClosurePrefix = "func "
+
+// IsDynamic reports whether a value of type t is nil or a tag with data.
+func IsDynamic(t types.Type) bool { return IsInterface(t) || IsFunctionValue(t) }
+
 // IsHandle reports whether values of a type are only known by identity:
-// functions, channels and unsafe pointers.
+// channels and unsafe pointers.
 func IsHandle(t types.Type) bool {
 	if t == nil {
 		return false
 	}
 	switch u := t.Underlying().(type) {
-	case *types.Signature, *types.Chan:
+	case *types.Chan:
 		return true
 	case *types.Basic:
 		return u.Kind() == types.UnsafePointer

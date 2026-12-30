@@ -81,7 +81,7 @@ func (s *source) adapter(b *binding) *property.Adapter {
 // exchange: a value known only by identity, an interface or a recursive type.
 func unserialized(t types.Type) types.Type {
 	guard.Depth()
-	if ir.IsHandle(t) || ir.IsInterface(t) || ir.IsError(t) {
+	if ir.IsHandle(t) || ir.IsDynamic(t) || ir.IsError(t) {
 		return t
 	}
 	switch u := guard.Underlying(t).(type) {

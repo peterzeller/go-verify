@@ -226,6 +226,11 @@ func (p printer) denial(v ir.Value) term {
 		return p.quantifier(x)
 	case ir.Satisfies, ir.Holding:
 		return app("E.implies", p.fact(v), that(atom("⊥")))
+	case ir.Invoke:
+		// A parameter of a definition of a fact stands for a fact.
+		if _, ok := x.Fn.Node.(ir.Bound); ok {
+			return app("E.implies", p.fact(v), that(atom("⊥")))
+		}
 	case ir.Unary:
 		if x.Op == token.NOT {
 			return p.fact(x.X)
@@ -612,16 +617,27 @@ func (d *definitions) unfold(f term, use func(body term)) bool {
 	if !ok {
 		return false
 	}
-	shapes := maps.Clone(d.values)
+	shapes, facts := maps.Clone(d.values), maps.Clone(d.facts)
 	for i, name := range def.params {
 		delete(d.values, name) // of a predicate around this one
-		if i < len(f.args) && strings.HasPrefix(f.args[i].head, "λ ") {
-			_, body := open(f.args[i])
+		delete(d.facts, name)
+		if i >= len(f.args) {
+			continue
+		}
+		if strings.HasPrefix(f.args[i].head, "λ ") {
+			params, body := open(f.args[i])
 			d.keep(name, body)
+			// The body of this predicate can use the parameters of the definition
+			// around it, which have the same names.
+			if !slices.ContainsFunc(def.params, func(p string) bool { return mentions(flat(body), p) }) {
+				d.facts[name] = predicate{strings.Fields(params), body}
+			}
+		} else if p, ok := facts[f.args[i].head]; ok && len(f.args[i].args) == 0 {
+			d.facts[name] = p
 		}
 	}
 	use(def.body)
-	d.values = shapes
+	d.values, d.facts = shapes, facts
 	return true
 }
 
@@ -633,9 +649,12 @@ func (d *definitions) structure(t types.Type, prefix, typ string, body term) ter
 		return body
 	}
 	text := prefix + flat(body)
+	if strings.HasPrefix(named.Obj().Name(), ir.ClosurePrefix) {
+		text = named.Obj().Name() + " " + text // each function has a name of its own
+	}
 	name, ok := d.names[text]
 	if !ok {
-		name = prefix + named.Obj().Name()
+		name = prefix + strings.ReplaceAll(strings.TrimPrefix(named.Obj().Name(), ir.ClosurePrefix), ".", "'")
 		for d.taken[name] {
 			name += "'"
 		}

@@ -51,7 +51,7 @@ func TestRegionRejections(t *testing.T) {
 		name, replacement, issue string
 	}{
 		{"old spelling", "grow(xs)", "undefined: grow"},
-		{"index", "read(xs[1])", "&xs[i] or an interface value with a contract, got int"},
+		{"index", "read(xs[1])", "&xs[i], or an interface or function value with a contract, got int"},
 		{"unknown bound", "read(xs[:missing])", "contract expression"},
 		{"type", "read(xs[:true])", "expected an integer"},
 	} {

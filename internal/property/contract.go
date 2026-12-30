@@ -51,7 +51,7 @@ func (a *Adapter) assertValue(value ast.Expr, t types.Type) ast.Expr {
 	if ir.IsError(t) {
 		return invoke("gvError", value)
 	}
-	if ir.IsInterface(t) {
+	if ir.IsDynamic(t) {
 		return call(index(id("gvNilable"), a.goType(t)), value)
 	}
 	return &ast.TypeAssertExpr{X: value, Type: a.goType(t)}

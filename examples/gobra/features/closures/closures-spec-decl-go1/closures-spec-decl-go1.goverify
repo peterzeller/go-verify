@@ -2,17 +2,20 @@
 
 package closuresSpecDeclGo1
 
-// gobra[closure contract]: requires x >= 0 ensures r > x spec greater(x int) (r int)
+contract Greater for func(int) int {
+    func (x int) (r int) {
+        requires 0 <= x && x <= 1000000
+        ensures r > x
+    }
+}
 
-// gobra[signature: function value]: a contract cannot name this function or one of its types yet.
-// func hof(c func(int) int) (r int) {
-//     ensures r > 1
-//     // gobra[closure]: requires c implements greater
-// }
+func hof(c func(int) int) (r int) {
+    requires c is Greater
+    ensures r > 1
+}
 
 func client() {
-    func c(x int) (r int) { ensures r == x + 1 }
-    // gobra[closure contract]: proof c implements greater { r = c(x) as f }
+    func c(x int) (r int) { implement Greater {} }
 }
 
 func assert(ok bool) {

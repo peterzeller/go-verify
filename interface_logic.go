@@ -3,6 +3,7 @@ package main
 import (
 	"go/token"
 	"go/types"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -31,7 +32,7 @@ func (l *logic) concrete(v ir.Value) (ir.Value, bool) {
 			return ir.Value{Type: s.block.typ, Node: ir.Payload{X: v}}, true
 		}
 	}
-	if v.Type == nil || ir.IsInterface(v.Type) || isLogical(v.Type) {
+	if v.Type == nil || ir.IsDynamic(v.Type) || isLogical(v.Type) {
 		return ir.Value{}, false
 	}
 	return v, true
@@ -47,18 +48,40 @@ func (l *logic) box(v ir.Value, t types.Type) ir.Value {
 
 // implements reports whether a contract can be about values of a type.
 func (c *interfaceContract) implements(t types.Type) bool {
-	return t != nil && types.Implements(t, c.ir.Type.Underlying().(*types.Interface))
+	if t == nil {
+		return false
+	}
+	switch want := c.ir.Type.Underlying().(type) {
+	case *types.Interface:
+		return types.Implements(t, want)
+	case *types.Signature:
+		if f := c.src.closureFunction(t); f != nil {
+			t = c.src.signatureOfFunction(f)
+		}
+		return types.Identical(t.Underlying(), want)
+	}
+	return false
 }
 
 // mentioned lists the contracts that a declaration names with is.
 func (b *binding) mentioned() map[string]bool {
+	out := b.statedAbout("")
+	if b.d.block != nil {
+		out[b.d.block.contract.name.text] = true
+	}
+	return out
+}
+
+// statedAbout lists the contracts that a declaration names for a value whose
+// expression ends with the given name, or for any value.
+func (b *binding) statedAbout(name string) map[string]bool {
 	out := map[string]bool{}
 	var visit func(x *expr)
 	visit = func(x *expr) {
 		if x == nil {
 			return
 		}
-		if x.form == satisfiesExpr {
+		if x.form == satisfiesExpr && (name == "" || (x.arg(0).form == nameExpr || x.arg(0).form == fieldExpr) && x.arg(0).text == name) {
 			out[x.text] = true
 		}
 		visit(x.callee)
@@ -83,7 +106,6 @@ func (b *binding) mentioned() map[string]bool {
 		}
 	}
 	if d.block != nil {
-		out[d.block.contract.name.text] = true
 		list(d.block.requires.exprs)
 	}
 	return out
@@ -249,6 +271,9 @@ func (l *logic) satisfies(x *expr) ir.Value {
 
 func (l *logic) satisfied(c *interfaceContract, v ir.Value, pos token.Position) ir.Value {
 	if v.Type == nil || isLogical(v.Type) && !ir.IsState(v.Type) || !ir.IsState(v.Type) && !c.implements(v.Type) {
+		if ir.IsFunctionValue(c.ir.Type) {
+			fail(invalid, pos, "%s isn't %s, which the contract %s is for", ir.TypeString(v.Type), ir.TypeString(c.ir.Type), c.name.text)
+		}
 		fail(invalid, pos, "%s doesn't have the methods of %s, which the contract %s is for", ir.TypeString(v.Type), ir.TypeString(c.ir.Type), c.name.text)
 	}
 	if in, ok := l.concrete(v); ok {
@@ -257,13 +282,17 @@ func (l *logic) satisfied(c *interfaceContract, v ir.Value, pos token.Position) 
 	return boolNode(ir.Satisfies{Contract: c.ir, X: l.subject(c, v, pos)})
 }
 
-// within elaborates a part of a block for the value v of its type.
+// within elaborates a part of a block for the value v of its type. The block
+// of a function can use the variables that this captures.
 func (l *logic) within(b *implementation, spec *specFile, name string, v ir.Value) *logic {
 	inner := *l
 	bound := *l.binding
 	bound.spec = spec
 	inner.binding = &bound
 	inner.names, inner.entry, inner.old, inner.inside = map[string]ir.Value{name: v}, nil, false, nil
+	if b.fn != nil {
+		inner.names = l.src.captureNames(b.fn, v)
+	}
 	inner.types = nil
 	inner.scope = &interfaceScope{contract: b.contract, block: b}
 	return &inner
@@ -281,6 +310,13 @@ func (l *logic) condition(b *implementation, v ir.Value) ir.Value {
 	defer delete(l.terms.conditions, b)
 	inner := l.within(b, b.spec, b.self.name, v)
 	var out []ir.Value
+	if b.fn != nil {
+		for _, c := range slices.Sorted(maps.Keys(inner.names)) {
+			if x, ok := inner.names[c].Node.(ir.Deref); ok {
+				out = append(out, negate(boolNode(ir.ApplyBuiltin{Op: ir.IsNil, Args: []ir.Value{x.Root}})))
+			}
+		}
+	}
 	if b.contract.owns && ir.IsPointer(b.typ) && l.src.interfaces().memoryOf(b).ownsItself() {
 		out = append(out, negate(boolNode(ir.ApplyBuiltin{Op: ir.IsNil, Args: []ir.Value{v}})))
 	}
@@ -311,11 +347,10 @@ func (l *logic) blockFunction(b *implementation, i int) *ir.Definition {
 	if l.stack[d] != nil {
 		fail(unsupported, d.name.pos, "recursive function %s in an implement block", d.name.text)
 	}
-	inner := l.within(b, b.spec, "", ir.Value{})
-	inner.names, inner.parts = map[string]ir.Value{}, nil
-	def := &ir.Definition{Name: b.name + "_" + d.name.text, Inline: true}
 	self := ir.BoundVar{ID: l.terms.fresh(), Type: b.typ}
-	inner.names[b.self.name] = ir.Value{Type: b.typ, Node: ir.Bound(self.ID)}
+	inner := l.within(b, b.spec, b.self.name, ir.Value{Type: b.typ, Node: ir.Bound(self.ID)})
+	inner.parts = nil
+	def := &ir.Definition{Name: b.name + "_" + d.name.text, Inline: true}
 	def.Params = append([]ir.BoundVar{self}, inner.bind(d.params, d.name.pos)...)
 	l.stack[d] = def
 	defer delete(l.stack, d)
@@ -402,7 +437,11 @@ func (l *logic) claims(x *expr, write bool) ir.Value {
 func (s *source) memoryBody(m *typeMemory) *ir.Memory {
 	l := newLogic(s, emptyBinding(m.spec, lexeme{pos: m.pos}), false)
 	out := &ir.Memory{Name: m.name, Type: m.typ, Tag: m.tag, Self: ir.BoundVar{ID: l.terms.fresh(), Type: m.typ}}
-	l.names = map[string]ir.Value{m.self.name: {Type: m.typ, Node: ir.Bound(out.Self.ID)}}
+	self := ir.Value{Type: m.typ, Node: ir.Bound(out.Self.ID)}
+	l.names = map[string]ir.Value{m.self.name: self}
+	if m.fn != nil {
+		l.names = s.captureNames(m.fn, self)
+	}
 	l.parts = &ownedParts{}
 	out.Body = l.ownedBranches(m.body, ir.State())
 	return out

@@ -134,6 +134,11 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 			return zero(t)
 		}
 	}
+	if body != nil {
+		if f, ok := body.functionNamed(e, tv.Type); ok {
+			return f
+		}
+	}
 	// A helper's complete result tuple is validated at its signature.
 	if call, ok := e.(*ast.CallExpr); ok && body != nil {
 		if name, actuals := body.callee(call); name != "" {
@@ -316,7 +321,7 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 		if body == nil {
 			v.reject(x, "Go function literal in a contract")
 		}
-		return body.functionValue(x, t, seq)
+		return body.functionValue(x, body.literals[x], t)
 	case *ast.CompositeLit:
 		if ptr, ok := t.Underlying().(*types.Pointer); ok {
 			// []*T{{...}} stands for []*T{&T{...}}.

@@ -117,6 +117,9 @@ func (s *source) specAt(path string) *specFile {
 			d := guard.Ptr(sf.decls[name])
 			if f := s.functions[d.name.text]; f != nil && d.body == nil {
 				s.resolveLiterals(sf, f, d)
+				if d.spec == "" || len(d.implements) > 0 {
+					s.valueContracts(sf, f, d, name)
+				}
 			}
 		}
 		s.resolveInvariants(sf)

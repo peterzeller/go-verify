@@ -21,6 +21,17 @@ import (
 //	    def left() natural { return c.max - c.f }
 //	}
 //
+// A contract can also be for a function type. A function meets it with a block
+// in its own contract, which can use the variables that a literal captures:
+//
+//	contract Pure for func(int) int {
+//	    def value(x int) int
+//	    func(x int) int { ensures result == self.value(x) }
+//	}
+//	func add(x int) int {
+//	    implement Pure { def value(x int) int { return x + n } }
+//	}
+//
 // Each of the words has this meaning only in its place.
 
 // A contractDecl is an interface contract.
@@ -41,6 +52,9 @@ type implementDecl struct {
 	defs     []*declaration
 	methods  []*declaration // what the proofs of the bodies need, such as loops
 }
+
+// functionMethod stands for the call in a contract for a function type.
+const functionMethod = "func"
 
 type memoryDecl struct {
 	pos  token.Position
@@ -85,11 +99,14 @@ func (p *parser) contractDecl(data []byte) *contractDecl {
 			}
 			c.defs = append(c.defs, d)
 		case "func":
-			d := &declaration{name: p.name()}
+			d := &declaration{name: lexeme{tok: token.IDENT, text: functionMethod, pos: t.pos}}
+			if p.cur().text != "(" {
+				d.name = p.name()
+			}
 			d.params = p.params(nil)
 			p.contract(d, data)
-			if d.spec != "" || len(d.uses)+len(d.assumes)+len(d.unreachable)+len(d.annotations)+len(d.literals) != 0 {
-				fail(invalid, d.name.pos, "the contract of an interface method allows only requires, ensures, borrows and decreases")
+			if d.spec != "" || d.memory != nil || len(d.uses)+len(d.assumes)+len(d.unreachable)+len(d.annotations)+len(d.literals)+len(d.implements) != 0 {
+				fail(invalid, d.name.pos, "a function in a contract allows only requires, ensures, borrows and decreases")
 			}
 			d.assumes = c.assumes
 			c.methods = append(c.methods, d)
@@ -110,6 +127,24 @@ func (p *parser) implementDecl(data []byte) *implementDecl {
 	b := &implementDecl{contract: p.name(), requires: clauseList{keyword: "requires"}}
 	p.want("for")
 	b.self = p.receiver()
+	p.blockBody(b, data)
+	return b
+}
+
+// functionBlock parses an implement block inside the contract of a function.
+func (p *parser) functionBlock(data []byte) *implementDecl {
+	b := &implementDecl{contract: p.name(), requires: clauseList{keyword: "requires"}}
+	if p.cur().text == "for" {
+		fail(invalid, p.cur().pos, "an implement block inside a contract is always for that function, so leave out for")
+	}
+	p.blockBody(b, data)
+	if len(b.methods) > 0 {
+		fail(invalid, b.methods[0].name.pos, "write loops, asserts and nested function literals in the contract of the function, outside of implement")
+	}
+	return b
+}
+
+func (p *parser) blockBody(b *implementDecl, data []byte) {
 	p.want("{")
 	for !p.eat("}") {
 		if p.eat(";") {
@@ -137,7 +172,6 @@ func (p *parser) implementDecl(data []byte) *implementDecl {
 			fail(invalid, t.pos, "expected requires, def or func in an implement block, got %q", t.text)
 		}
 	}
-	return b
 }
 
 func (p *parser) memoryDecl() *memoryDecl {

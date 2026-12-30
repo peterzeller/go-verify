@@ -3,7 +3,7 @@
 -- to the value, and nothing else is known about types that the program
 -- doesn't name.
 from Prim.Native.Nat use ◌<◌, ◌≤◌
-from goverify.GV.Access use Held, Lent, Permits, both, none
+from goverify.GV.Access use Held, Lent, Permits, both, none, reading
 from goverify.GV.Facts use same_loc
 from goverify.GV.Interface use Iface
 from goverify.GV.Owned use Agree, Found, Holds, Owned, reads, writes
@@ -11,7 +11,7 @@ from goverify.GV.Proof use exists
 use goverify.GV.Share as S
 from goverify.GV.Vc use Frame
 from goverify.GV.World use Full, Loc, Shares, Val, Valid, World, same, write
-from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
 from std.Bool use Bool, cond, false, not, true, true≢false, ◌&&◌, ◌||◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -350,3 +350,46 @@ pub same_share : {A : Type 0} {w now : World} {d d' : Owned A} (l : Loc)
     → now.own l ≡ w.own l
 same_share {d = d} l valid frame found can =
     let here = found.same.nodes l in frame.own l (exists valid l can) grind_qf
+
+-- ── An object next to memory that the function only reads
+
+pub hold_beside : {A : Type 0} {r : Loc → Bool} {w : World} {q : Shares} {d : Owned A}
+    → Mine w d
+    → ((l : Loc) → r l ≡ true → q l ≤ᵠ w.own l)
+    → ((l : Loc) → r l ≡ true → d.nodes l ≡ false)
+    → Held (both (both (reading r) (writes d)) none) q w
+hold_beside {r = r} {d = d} m readable away = record {
+  apart = ((tt, m.ok, λ l. clear l (r l) refl), tt, λ l. grind_qf);
+  full = λ l e. m.full l grind_qf;
+  part = λ l e. readable l grind_qf;
+}
+  where
+    clear : (l : Loc) (b : Bool) → r l ≡ b → not (d.nodes l && (b || false)) ≡ true
+    clear l true e = let other = away l e in grind_qf
+    clear l false _ = grind_qf
+
+pub lend_beside : {A : Type 0} {r : Loc → Bool} {w : World} {d : Owned A}
+    → Mine w d
+    → ((l : Loc) → r l ≡ true → 𝟘 <ᵠ w.own l)
+    → ((l : Loc) → r l ≡ true → d.nodes l ≡ false)
+    → Lent (both (both (reading r) (writes d)) none) w
+lend_beside {w = w} m readable away =
+    let h = hold_beside {q = w.own} m (λ l _. S.le_refl (w.own l)) away in
+    record { apart = h.apart; full = h.full; part = λ l e. readable l grind_qf }
+
+-- What the caller reads stays apart from an object that a call changes: the
+-- object only gains memory that is new.
+pub away_after : {A : Type 0} {w : World} (d d' : Owned A) (l : Loc)
+    → l.0 < w.next
+    → d.nodes l ≡ false
+    → (d'.nodes l || false ≡ true → w.next ≤ l.0 ⊎ (d.nodes l || false ≡ true))
+    → d'.nodes l ≡ false
+away_after {w = w} d d' l old apart source = go (d'.nodes l) refl
+  where
+    go : (b : Bool) → d'.nodes l ≡ b → b ≡ false
+    go false _ = refl
+    go true e = absurd (split (source (rw e refl)))
+      where
+        split : (w.next ≤ l.0 ⊎ (d.nodes l || false ≡ true)) → ⊥
+        split (inl new) = omega (new, old)
+        split (inr e) = grind_qf

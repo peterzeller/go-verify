@@ -2,24 +2,34 @@
 
 package closuresSimple3Pure
 
-// gobra[closure contract]: requires p.inv() && a >= 0 ensures r >= 0 decreases pure spec pos(ghost p interface{pred inv();}, a int) (r int)
-// gobra-note[predicate]: pred (p proof1) inv() { acc(p.x, 1/2) && *p.x >= 0 }
+// Go integers can overflow, so the contract also says how large the argument
+// can be.
+contract Pos for func(int) int {
+    owns self
+    def room() int
+    func (a int) (r int) {
+        borrows read(self)
+        requires 0 <= a && a <= self.room()
+        ensures r >= 0
+    }
+}
 
 func main() {
     func c(n int) (m int) {
         borrows read(&x)
         ensures m == x + n
+        implement Pos {
+            requires x >= 0
+            def room() int { return 9223372036854775807 - x }
+        }
     }
-    // gobra[closure contract]: proof c implements pos{p: proof1{&x}} { return unfolding proof1{&x}.inv() in (c(a) as f) }
 }
 
-// gobra[signature: function value]: a contract cannot name this function or one of its types yet.
-// func hof(c func(int) int, p interface{}) (r int) {
-//     // gobra[permission]: requires p.inv()
-//     // gobra[closure]: requires c implements pos { p}
-//     // gobra[pure function]: pure body: return c(42)
-//     // gobra[interface contract]: pred inv()
-// }
+func hof(c func(int) int, p interface{}) (r int) {
+    borrows read(c)
+    requires c is Pos && c.room() >= 42
+    ensures r >= 0
+}
 
 func assert(ok bool) {
     requires ok

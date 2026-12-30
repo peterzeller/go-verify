@@ -175,7 +175,7 @@ Reports, `--func` and proof files use a path such as `Total.add`, `Counter.Step.
 
 **Calls.** A literal can be called where it stands, or through its variable if the program sets that variable only once. `var fact func(int) int` followed by `fact = func(n int) int { … }` counts as once, so a literal can call itself. It then needs a `decreases` measure like every [recursive function](#recursive-functions). To call a literal, it must have a contract. `assumes`, `unreachable` and `before call` refer to it by the name of the variable. If the function calls two different functions of that name, `assumes` and `unreachable` report an error, and you have to rename one.
 
-A literal can also be passed on, stored, returned or compared with `nil`. Such a value is an [opaque handle](values.md#functions-channels-and-unsafe-pointers), and the program can't call it through a parameter, a field or a variable that is set twice.
+A literal can also be passed on, stored, returned or compared with `nil`. To call it through a parameter, a field or a variable that is set twice, you need a [contract for function values](#contracts-for-function-values).
 
 A check of `Total` includes the contracts of all literals in it, also of those that it never calls. The body of a literal without a contract is not checked. A project run reports it as `UNSPECIFIED`, and with `--safety` it gets the [implicit contract](projects.md#what-an-implicit-contract-proves). All clauses can stand in the contract of a literal, except for the name of a specification: a literal belongs to the [specification](#named-specifications) that contains it. Literals in `init` functions and in the initializers of package variables can't have contracts.
 
@@ -884,3 +884,108 @@ A loop that reads until `io.EOF` ends only if the source does. The contract [Fin
 - `calls()` limits how many reads can still succeed. The length of the rest isn't enough, because Go allows `Read` to return `0, nil`.
 
 [Count](../examples/readers/readers.go) works for every reader with this contract. Its loop has the measure `decreases r.calls()`. An endless source can't satisfy `Finite`. That a file or connection ends can only be assumed.
+
+## Contracts for function values
+
+A parameter such as `f func(int) int` can stand for any function. To call it, state what every such function does. That is an [interface contract](#interface-contracts) for the function type, with a single `func` that has no name. The [callback examples](../examples/callbacks) include this one:
+
+```go
+func Map(xs []int, f func(int) int) {
+	for i := range xs {
+		xs[i] = f(xs[i])
+	}
+}
+
+func Shift(xs []int, n int) {
+	Map(xs, func(x int) int { return x + n })
+}
+```
+
+```text
+contract Pure for func(int) int {
+    def value(x int) int
+
+    func (x int) int { ensures result == self.value(x) }
+}
+
+func Map(xs []int, f func(int) int) {
+    borrows write(xs)
+    requires f is Pure
+    ensures forall i in 0..len(xs) { xs[i] == f.value(old(xs[i])) }
+    …
+}
+
+func Shift(xs []int, n int) {
+    borrows write(xs)
+    ensures forall i in 0..len(xs) { xs[i] == old(xs[i]) + n }
+
+    func (x int) int {
+        implement Pure { def value(x int) int { return x + n } }
+    }
+}
+```
+
+`f is Pure` says that `f` isn't `nil` and satisfies the contract. `f.value(x)` is the mathematical function that the contract declares. The proof of `Map` uses only these, so it holds for every function that satisfies `Pure`.
+
+Most of what the section about interface contracts says applies here too: several contracts for one type, `extends`, `assumes`, `natural` and `f.Pure.value(1)` if two contracts have a function `value`. `Self` has no meaning for a function type.
+
+### Implement a function contract
+
+An `implement` block stands in the contract of the function that satisfies it. That can be a function literal, as above, or a declared function:
+
+```text
+func double(x int) int {
+    ensures result == 2 * x
+    implement Pure { def value(x int) int { return 2 * x } }
+}
+```
+
+- **Captured variables.** The block can use the variables that the literal captures, such as `n`. A `requires` clause limits them, as `requires f is Pure && g is Pure` does in [Compose](../examples/callbacks/callbacks.goverify).
+- **Checks.** The body is checked against the contract of each block, in a proof such as `proofs/Shift.1@Pure.antt`. If the function also has clauses of its own, like `double`, that is a separate proof about the same body. `--func Shift.1 --spec Pure` selects the first one.
+- **Direct calls.** A direct call of a function that has only a block uses the contract of this block. If there are several blocks, choose one with `uses f.Pure`.
+- **Passing it on.** A function without a block can still be passed on, but no contract holds for it.
+
+### Functions that change variables
+
+A function that captures a variable which the program changes shares this variable with others. Its contract needs [`owns self`](#values-with-memory):
+
+```text
+contract Adder for func(int) {
+    owns self
+    def total() int
+
+    func (x int) {
+        borrows write(self)
+        ensures self.total() == old(self.total()) + x
+    }
+}
+
+func Sum(xs []int) int {
+    borrows read(xs)
+    ensures result == sum(seq(xs))
+
+    func (x int) {
+        implement Adder { def total() int { return total } }
+    }
+}
+```
+
+The function value owns all variables that it shares. `write(visit)` stands for the permission to all of them, so nobody else can change `total` during a call of `visit`. Once the call is over, `Sum` can read `total` again. `ensures write(result) && result is Next` hands a new function together with its variables to the caller, as [Counter](../examples/callbacks/callbacks.goverify) does.
+
+If a function has to own something else, such as a slice that it captures, write `memory { owns &total; owns xs }` next to the block. This replaces the default.
+
+### Calls through function values have to end
+
+A function that satisfies a contract can call other function values, as `Compose` does. There are two ways to show that this ends:
+
+- **Without a measure**, it may call only variables that it captures and that the program never changes, under contracts that have no measure either. Such a function existed before the one that calls it, so there is no circle.
+- **With a measure** in the contract, such as `func (x int) int { decreases self.depth() }`, each call of a function value whose contract has a measure needs a smaller one.
+
+Functions that implement no contract can call function values freely.
+
+### What is unsupported
+
+- Methods, generic functions and functions of other packages as values, and contracts for variadic function types
+- A function value stored in an interface such as `any`, a call through a package variable, and `defer` or `go` with a function value
+- `implement` in the contract of a method or in a [named specification](#named-specifications)
+- Passing a function to a library function such as `sort.Slice`, because a contract can't be imported

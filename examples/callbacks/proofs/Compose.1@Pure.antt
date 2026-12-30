@@ -1,0 +1,22 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_callbacks_Interface_contracts as N
+use goverify.Generated.examples_callbacks_Compose_2e1_40Pure pure as G
+mod examples_callbacks_Compose_2e1_40Pure (pure : N.Pure) where
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires. record {
+      meets = deps.1;
+      lent = nothing_lent;
+      requires = λ lent can. grind only (routine, requires);
+      then = λ r later _ _ returned. record {
+        meets = deps.0;
+        lent = nothing_lent;
+        requires = λ lent can. grind only (routine, requires);
+        then = λ r2 later2 _ _ returned2.
+            finishes nothing λ back can. grind only (routine, returned.ensures, returned2.ensures);
+      };
+    })

@@ -39,7 +39,7 @@ func TestTypeRejections(t *testing.T) {
 		{"error to any", "func F(err error) any { return err }", "conversion between error"},
 		{"literal dynamic type", "func F() any { return struct{ X int }{1} }", "to an interface"},
 		{"function call", "func F(f func()) { f() }", ""},
-		{"function value", "func G() {}\nfunc F() func() { return G }", ""},
+		{"method value", "type T int\nfunc (T) G() {}\nfunc F(t T) func() { return t.G }", ""},
 		{"send", "func F(c chan int) { c <- 1 }", ""},
 		{"make of a channel", "func F() chan int { return make(chan int) }", "allocation of a channel"},
 		{"promoted method", "type B struct{}\nfunc (B) M() {}\ntype T struct{ B }\nfunc F(t T) { t.M() }", ""},

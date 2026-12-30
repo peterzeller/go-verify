@@ -449,7 +449,7 @@ func (g *Generator) NilOnly() types.Type {
 			return nil
 		}
 		seen[t] = true
-		if ir.IsHandle(t) || ir.IsInterface(t) || ir.IsError(t) {
+		if ir.IsHandle(t) || ir.IsDynamic(t) || ir.IsError(t) {
 			return t
 		}
 		switch u := guard.Underlying(t).(type) {

@@ -837,7 +837,7 @@ func (l *logic) compare(op token.Token, a, b ast.Expr, pos token.Position) ir.Va
 			fail(invalid, pos, "maps can't be compared; compare their contents with dict(m)")
 		}
 		if _, ok := s.Underlying().(*types.Signature); ok && types.Identical(s.Underlying(), t.Underlying()) {
-			return test(ir.ApplyBuiltin{Op: ir.SamePointer, Args: []ir.Value{l.eval(a, pos, nil), l.eval(b, pos, nil)}})
+			return test(ir.ApplyBuiltin{Op: ir.SameValue, Args: []ir.Value{l.eval(a, pos, nil), l.eval(b, pos, nil)}})
 		}
 		if _, ok := s.Underlying().(*types.Slice); ok {
 			if !types.Identical(s.Underlying(), t.Underlying()) {
@@ -1008,7 +1008,7 @@ func (l *logic) permission(write bool, x *expr) ir.Value {
 	if t := p.X.Type; t != nil {
 		kind = ir.TypeString(t)
 	}
-	if t := p.X.Type; t != nil && ir.IsInterface(t) && p.Field == nil && p.Element == nil && p.Low == nil && p.High == nil {
+	if t := p.X.Type; t != nil && ir.IsDynamic(t) && p.Field == nil && p.Element == nil && p.Low == nil && p.High == nil {
 		return l.memoryPermission(write, p.X, x.pos)
 	}
 	if t := p.X.Type; t != nil && !isLogical(t) {
@@ -1019,7 +1019,7 @@ func (l *logic) permission(write bool, x *expr) ir.Value {
 			}
 		}
 	}
-	fail(invalid, x.pos, "expected a pointer, slice, map, call of a definition that owns memory, &p.f, &xs[i] or an interface value with a contract, got %s", kind)
+	fail(invalid, x.pos, "expected a pointer, slice, map, call of a definition that owns memory, &p.f, &xs[i], or an interface or function value with a contract, got %s", kind)
 	return ir.Value{}
 }
 

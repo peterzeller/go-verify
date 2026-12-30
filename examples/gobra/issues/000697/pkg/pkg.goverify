@@ -2,13 +2,13 @@
 
 package pkg
 
-// gobra[interface contract]: pred inv()
-// gobra[closure contract]: requires cs != nil preserves cs.inv() spec ClosureSpec(ghost cs Calls) (res int)
+contract ClosureSpec for func() int {
+    owns self
+    func () (res int) { borrows write(self) }
+}
 
-// gobra[signature: function value]: a contract cannot name this function or one of its types yet.
-// func Invoke(fn func() int, cs Calls) int {
-//     requires cs != nil
-//     // gobra[permission]: requires cs.inv()
-//     // gobra[closure]: requires fn implements ClosureSpec { cs}
-//     // gobra[permission]: ensures cs.inv()
-// }
+func Invoke(fn func() int, cs Calls) int {
+    borrows write(fn)
+    requires fn is ClosureSpec && cs != nil
+    ensures fn is ClosureSpec
+}

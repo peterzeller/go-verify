@@ -105,7 +105,7 @@ rg -L -n '^\s*((instance|unfoldable|abbrev|pub) )*\S*mod\S*lt\S*( \{[^}]*\})? :'
 | slice permissions that can be decided | `Permission.antt` |
 | maps, sequences, sets, parts of slices | `Maps.antt`, `Collect.antt`, `Contents.antt`, `Parts.antt` |
 | lists and trees that own memory | `Owned.antt` |
-| objects behind interface values: what the program holds, calls of their methods | `Objects.antt` |
+| objects behind interface and function values: what the program holds, calls of their methods | `Objects.antt` |
 
 For numbers, use the lemmas of `native`, not those of `std.Nat`. The two kinds of ℕ don't mix.
 

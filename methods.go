@@ -59,8 +59,12 @@ func (v *valueBuilder) callee(c *ast.CallExpr) (string, []ast.Expr) {
 	if lit := v.literalAt(v.fn, c.Fun); lit != nil {
 		return lit.key, args
 	}
-	if m := v.dispatched(c); m != nil {
-		return m.name, slices.Concat([]ast.Expr{guard.As[*ast.SelectorExpr](ast.Unparen(c.Fun)).X}, args)
+	if m := v.abstractCall(c); m != nil {
+		value := m.value
+		if value == nil {
+			value = guard.As[*ast.SelectorExpr](ast.Unparen(c.Fun)).X
+		}
+		return m.name, slices.Concat([]ast.Expr{value}, args)
 	}
 	switch f := ast.Unparen(c.Fun).(type) {
 	case *ast.Ident:

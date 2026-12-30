@@ -536,7 +536,10 @@ type declaration struct {
 	asserts                    int           // in all of them
 	literal                    literalPlace  // of a contract inside another one
 	literals                   []*declaration
-	block                      *implementation // set if a method has to meet the contract of an interface
+	block                      *implementation  // set if the body has to meet an interface contract
+	implements                 []*implementDecl // of the function as a value
+	memory                     *memoryDecl      // of the function as a value
+	literalSpec                string           // with a block: the specification of the literals inside
 }
 
 // clauses lists the formulas of a contract in the order of their meaning.
@@ -562,9 +565,10 @@ type specFile struct {
 	contracts  []*contractDecl // of interfaces
 	blocks     []*implementDecl
 	memories   []*memoryDecl
-	// implemented lists, for a method, the interface contracts that it has to
-	// meet, as keys of decls.
-	implemented map[string][]string
+	// implemented lists, for a function, the interface contracts that its body
+	// has to meet, as keys of decls.
+	implemented  map[string][]string
+	implementing []*declaration // with implement blocks for a function value
 }
 
 // typeInvariant is a type declaration with invariant clauses. Field names
@@ -693,7 +697,7 @@ func parseContracts(path string, data []byte) *specFile {
 			p.contract(d, data)
 		}
 		if external {
-			if d.spec != "" || len(d.uses)+len(d.assumes)+len(d.unreachable)+len(d.annotations)+len(d.literals) != 0 {
+			if d.spec != "" || len(d.uses)+len(d.assumes)+len(d.unreachable)+len(d.annotations)+len(d.literals)+len(d.implements) != 0 || d.memory != nil {
 				fail(invalid, d.name.pos, "external contracts allow only requires, ensures and borrows")
 			}
 			sf.imports.contracts = append(sf.imports.contracts, externalDecl{qualifier, len(recv) == 1, d})
@@ -859,6 +863,16 @@ func (p *parser) contract(d *declaration, data []byte) {
 			assumptions[a.text] = a.pos
 		case "func":
 			d.literals = append(d.literals, p.literal(t.pos, data))
+		case "implement":
+			d.implements = append(d.implements, p.functionBlock(data))
+		case "memory":
+			if d.memory != nil {
+				fail(invalid, t.pos, "duplicate memory, also at %s", d.memory.pos)
+			}
+			d.memory = &memoryDecl{pos: t.pos}
+			p.want("{")
+			d.memory.body = p.memoryBody()
+			p.want("}")
 		case "loop", "before", "after":
 			d.annotations = append(d.annotations, p.annotation(d, t, data))
 		default:

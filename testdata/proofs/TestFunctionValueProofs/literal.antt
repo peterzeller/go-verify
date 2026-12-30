@@ -1,0 +1,16 @@
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.Interface_contracts as N
+use goverify.Generated.F pure f'1_Pure as G
+mod F (pure : N.Pure) (f'1_Pure : N.F'1_Pure pure) where
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps;
+      lent = nothing_lent;
+      requires = λ lent can. grind only (f'1_Pure.is, f'1_Pure.has, f'1_Pure.own, f'1_Pure.value);
+      then = λ r later _ _ returned. finishes nothing λ back can.
+          grind only (f'1_Pure.is, f'1_Pure.has, f'1_Pure.own, f'1_Pure.value, returned.ensures);
+    })

@@ -514,7 +514,7 @@ Permissions block claims in 97 of the 550 Gobra ports, more than any other missi
 
 - **Written fractions** such as `read(p, 1/2)`. The hidden amount covers borrowing, and fractions can be added later.
 - **Go functions in contracts.** Write a `def` and prove that the Go function returns the same value.
-- **Algebraic data types, ghost variables, interfaces and goroutines.** This design should make them easier but doesn't define them. [Function literals](../docs/goverify.md#function-literals) have shipped. Contracts for function values that a caller passes in are still open.
+- **Algebraic data types, ghost variables, interfaces and goroutines.** This design should make them easier but doesn't define them. [Function literals](../docs/goverify.md#function-literals) have shipped. So have [contracts for function values](../docs/goverify.md#contracts-for-function-values) that a caller passes in.
 - **Deliberate failure.** `requires false` proves that `fail` is never reached. Saying that a program may stop with an error is a separate change.
 
 ## Agreed recommendations
