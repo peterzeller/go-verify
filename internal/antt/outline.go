@@ -414,8 +414,9 @@ func (o *outline) defined(f term, at place, kind string) string {
 		rest := o.defined(body, at, kind)
 		return tuple(append(o.checks(f.args[0], at, kind), rest)...)
 	}
-	if body, ok := o.defs.facts[f.head]; ok {
-		return o.defined(body, at, kind)
+	out := ""
+	if o.defs.unfold(f, func(body term) { out = o.defined(body, at, kind) }) {
+		return out
 	}
 	return o.hole(kind, at)
 }
@@ -452,8 +453,9 @@ func (o *outline) says(f term, at place, kind string) string {
 		rest := o.says(body, at, kind)
 		return tuple(append(o.checks(f.args[0], at, "defined"), rest)...)
 	}
-	if body, ok := o.defs.facts[f.head]; ok {
-		return o.says(body, at, kind)
+	out := ""
+	if o.defs.unfold(f, func(body term) { out = o.says(body, at, kind) }) {
+		return out
 	}
 	return o.hole(kind, at)
 }
@@ -505,10 +507,9 @@ func (d *definitions) sure(f term) bool {
 	case "E.when":
 		return d.sure(f.args[1])
 	}
-	if body, ok := d.facts[f.head]; ok {
-		return d.sure(body)
-	}
-	return false
+	out := false
+	d.unfold(f, func(body term) { out = d.sure(body) })
+	return out
 }
 
 // argument puts a proof in parentheses where an application needs them.

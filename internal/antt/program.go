@@ -233,7 +233,7 @@ func module(p *ir.Program) (string, *definitions) { return moduleFor(p, false, f
 func moduleFor(p *ir.Program, testing, linked bool, name string) (string, *definitions) {
 	p = guard.Ptr(p)
 	var b strings.Builder
-	defs := &definitions{out: &b, testing: testing, names: map[string]string{}, taken: map[string]bool{}, bodies: map[string]term{}, loops: map[string]loopInfo{}, facts: map[string]term{}, values: map[string]term{}, given: newGiven(p.Interfaces)}
+	defs := &definitions{out: &b, testing: testing, names: map[string]string{}, taken: map[string]bool{}, bodies: map[string]term{}, loops: map[string]loopInfo{}, facts: map[string]predicate{}, values: map[string]term{}, given: newGiven(p.Interfaces)}
 	for id, c := range p.Helpers {
 		if callsItself(p, id) {
 			continue

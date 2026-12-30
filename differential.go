@@ -57,6 +57,9 @@ func (s *source) linkHelpers(a artifact, path map[string]bool) antt.Links {
 		if b.spec.imports.helpers[d.name] != nil {
 			fail(unsupported, s.pos(b.goFunction()), "no concrete implementation for %s", d.name)
 		}
+		if d.abstract {
+			fail(unsupported, s.pos(b.goFunction()), "the model can't run the interface method %s", d.name)
+		}
 		t := s.target(d.name)
 		helper := t.src.translate(t.name)
 		links = append(links, antt.Linked{Program: helper.program, Helpers: t.src.linkHelpers(helper, path)})

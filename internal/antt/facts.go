@@ -3,6 +3,7 @@ package antt
 import (
 	"go/token"
 	"go/types"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -564,7 +565,7 @@ type definitions struct {
 	// theorems the names of those about structures in memory (then owns is
 	// set) and about the length of constants, and equations
 	// those of what the recursive definitions unfold to.
-	facts               map[string]term
+	facts               map[string]predicate
 	theorems, equations []string
 	owns                bool
 	// values are the shapes of the value definitions, for E.checked. Their
@@ -577,6 +578,32 @@ type definitions struct {
 	contract *ir.InterfaceContract
 	// inline holds the files of the recursive definitions that use these.
 	inline map[string]*ir.DefinitionFile
+}
+
+// A predicate is a definition of a contract that returns a fact.
+type predicate struct {
+	params []string
+	body   term
+}
+
+// unfold passes the body of the predicate that f applies to use. Meanwhile, it
+// knows the shapes of the functions among the arguments.
+func (d *definitions) unfold(f term, use func(body term)) bool {
+	def, ok := d.facts[f.head]
+	if !ok {
+		return false
+	}
+	shapes := maps.Clone(d.values)
+	for i, name := range def.params {
+		delete(d.values, name) // of a predicate around this one
+		if i < len(f.args) && strings.HasPrefix(f.args[i].head, "λ ") {
+			_, body := open(f.args[i])
+			d.keep(name, body)
+		}
+	}
+	use(def.body)
+	d.values = shapes
+	return true
 }
 
 // structure defines what belongs to a named struct type once, so that types
@@ -649,7 +676,7 @@ func (p printer) declare(def *ir.Definition, prefix string, result term, print f
 		p.defs.taken[name] = true
 		p.defs.names[text] = name
 		if result.head == "E.Fact" && p.defs.facts != nil {
-			p.defs.facts[name] = printed
+			p.defs.facts[name] = predicate{strings.Fields(params), printed}
 		}
 		if result.head == "E.Expr" {
 			p.defs.keep(name, printed)
