@@ -69,9 +69,12 @@ var (
 	lostClaim  = regexp.MustCompile(`// gobra\[([^\]]+)\]`)
 	contractOf = regexp.MustCompile(`(?m)^(// Assumed: .*\n)?func (?:\(\w+ (\*?)(\w+)\) )?(\w+)\(`)
 	noContract = regexp.MustCompile(`(?m)^// gobra\[signature: ([^\]]+)\]: .*\n// func (?:\(\w+ (\*?)(\w+)\) )?(\w+)\(`)
-	position   = regexp.MustCompile(`\S+\.(?:go|goverify):\d+:\d+:?\s*`)
-	typeName   = regexp.MustCompile(regexp.QuoteMeta(module) + `/\S*\.`)
-	workDir    = regexp.MustCompile(`\S*/gobra-report-\d+/gobra/`) // the temporary copy differs in each run
+	// A result can be about a method or type that satisfies an interface
+	// contract, which stands behind its name.
+	specName = regexp.MustCompile(`^ \[spec (\S+)\]`)
+	position = regexp.MustCompile(`\S+\.(?:go|goverify):\d+:\d+:?\s*`)
+	typeName = regexp.MustCompile(regexp.QuoteMeta(module) + `/\S*\.`)
+	workDir  = regexp.MustCompile(`\S*/gobra-report-\d+/gobra/`) // the temporary copy differs in each run
 )
 
 type test struct {
@@ -331,7 +334,11 @@ func check(ctx context.Context, tool, tree, dir string, env []string, search, li
 			continue
 		}
 		name := strings.NewReplacer("(", "", "*", "", ")", "").Replace(strings.TrimPrefix(m[2], module+"/"+dir+"."))
-		if _, err := run("prove", "--quick", "--search-time", search.String(), "--func", name); err != nil {
+		args := []string{"prove", "--quick", "--search-time", search.String(), "--func", name}
+		if spec := specName.FindStringSubmatch(m[3]); spec != nil {
+			args = append(args, "--spec", spec[1])
+		}
+		if _, err := run(args...); err != nil {
 			return "", err
 		}
 		searched = true
@@ -359,7 +366,8 @@ func (t *test) evaluate(text string) error {
 	raise := func(o int) { t.outcome = max(t.outcome, o) }
 	prefix := module + "/" + t.dir
 	seen := map[string]bool{}
-	checked, whole := 0, false // whole: the package itself is rejected
+	implements := map[string]bool{} // methods and types with an interface contract
+	checked, whole := 0, false      // whole: the package itself is rejected
 	for line := range strings.Lines(text) {
 		m := statusLine.FindStringSubmatch(strings.TrimSuffix(line, "\n"))
 		if m == nil {
@@ -382,11 +390,16 @@ func (t *test) evaluate(text string) error {
 			t.reasons = append(t.reasons, reason)
 			continue
 		}
+		assumed, known := contracts[name]
+		if spec := specName.FindStringSubmatch(m[3]); spec != nil {
+			implements[name], known = true, true
+			name += " as " + spec[1]
+			reason = strings.TrimSpace(strings.TrimPrefix(reason, strings.TrimSpace(spec[0])))
+		}
 		if seen[name] {
 			return fmt.Errorf("two results for %s", name)
 		}
 		seen[name] = true
-		assumed, known := contracts[name]
 		if !known && !literalOf(contracts, name) {
 			return fmt.Errorf("a result for %s, which has no contract", name)
 		}
@@ -416,7 +429,7 @@ func (t *test) evaluate(text string) error {
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(bodies)) {
-		if _, ok := contracts[name]; ok || !bodies[name] {
+		if _, ok := contracts[name]; ok || !bodies[name] || implements[name] {
 			continue
 		}
 		kind, ok := missing[name]
@@ -605,6 +618,7 @@ var messages = []struct{ text, feature string }{
 }
 
 func cause(reason string) string {
+	reason, _, _ = strings.Cut(reason, "; write contract NAME for ") // names the interface
 	if _, r, ok := strings.Cut(reason, ": "); ok {
 		reason = r
 	}

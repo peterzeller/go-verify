@@ -1,0 +1,43 @@
+from goverify.GV.Auto use routine
+use goverify.GV.Interface as I
+use goverify.GV.Objects as J
+from goverify.GV.Objects use Mine, lend, shown, to_write
+use goverify.GV.Owned as T
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.GV.World as W
+use goverify.Generated.examples_tutorial_2dexamples_interfaces_Interface_contracts as N
+use native.Int as Z
+from std.List use [], ◌∷◌
+use goverify.Generated.examples_tutorial_2dexamples_interfaces_client objects stream counter_memory
+    counter_Stream as G
+mod examples_tutorial_2dexamples_interfaces_client (objects : J.Objects) (stream : N.Stream objects)
+    (counter_memory : N.counter_memory objects)
+    (counter_Stream : N.counter_Stream objects stream) where
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    let c = W.new N.type_counter w.next in
+    let s =
+      I.of W.mem_ref
+        N.tag__github_com_peterzeller_go_verify_examples_gobra_examples_tutorial_examples_interfaces_counter
+        c in
+    let made = W.alloc w (W.cells [ W.enc W.mem_bits (W.lit 0), W.enc W.mem_bits (W.lit 50) ]) in
+    let shape = counter_memory.whole made.heap c (λ l e. absurd cc, tt) in
+    let mine : Mine made (objects.at made.heap s) = record {
+      ok = shape.ok;
+      full = λ l e. grind (shape.nodes l, e);
+    } in
+    let holds : T.Holds made (objects.at made.heap s) = shown mine in
+    let is_stream : stream.is (objects.at made.heap s).value = counter_Stream.is made c holds cc in
+    let has_next = counter_Stream.hasNext_ made c holds in
+    (tt,
+      λ requires. record {
+        meets = deps;
+        lent = lend mine;
+        requires = λ lent can.
+            let seen = to_write (objects.at made.heap s) shape.ok can in
+            ((seen, is_stream), (seen, grind only (routine, Z.linear, has_next)));
+        then = λ r later _ _ returned. finishes nothing λ _ _. tt;
+      })
