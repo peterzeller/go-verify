@@ -2,7 +2,13 @@
 
 package interfaces
 
-// gobra[interface contract]: pred Mem()
-// gobra[interface contract]: requires Mem() M()
+contract Base for Base {
+    owns self
+    func M() { requires write(self) }
+}
+contract Derived for Derived {
+    owns self
+    extends Base
+}
 
 

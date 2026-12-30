@@ -137,6 +137,8 @@ func TestAnttOutlines(t *testing.T) {
 	// The examples have no function with one loop after another.
 	write(filepath.Join(root, "examples", "loops", "loops.go"), sequentialLoops)
 	write(filepath.Join(root, "examples", "loops", "loops.goverify"), sequentialContracts)
+	write(filepath.Join(root, "examples", "names", "names.go"), clashingNames)
+	write(filepath.Join(root, "examples", "names", "names.goverify"), clashingContracts)
 	projectOutput(t, verified, "generate", root+"/...")
 	p := editorProject(root)
 	p.tool = anttTool(anttHome())

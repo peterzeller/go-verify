@@ -2,7 +2,9 @@
 
 package pkg
 
-// gobra[interface contract]: pred mem()
-// gobra[interface contract]: requires mem() f()
+contract B for B {
+    owns self
+    func f() { requires write(self) }
+}
 
 

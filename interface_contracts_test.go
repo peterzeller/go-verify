@@ -162,3 +162,54 @@ func TestInterfaceContractsAreNotSampled(t *testing.T) {
 		run([]string{"check", "--func", "sum", dir})
 	})
 }
+
+// Contracts, functions and laws with names that the generated modules use as
+// well. TestAnttOutlines checks that antt accepts the result.
+const clashingNames = `package names
+
+type J interface{ Size() int }
+
+type M int
+
+func (m M) Size() int { return int(m) }
+
+type P struct{ n int }
+
+func (p *P) Size() int { return p.n }
+
+type W struct{ s, t J }
+
+func (w W) Size() int { return 1 }
+
+func F(j J) int { return j.Size() }
+func G(m M) int { return F(m) }
+`
+
+const clashingContracts = `package names
+contract Value for J {
+    def yes() bool
+    def own() int
+    def has(x int) int
+    law forall s Self { s.yes() }
+    func Size() int { ensures result == self.own() }
+}
+contract I for J {
+    extends Value
+    def objects() bool
+    law data forall s Self { s.yes() || s.objects() }
+    func Size() int { ensures result == self.own() }
+}
+contract List for J {
+    owns self
+    def size() int
+    func Size() int { borrows read(self) ensures result == self.size() }
+}
+implement Value for (m M) { def yes() bool { return true } def own() int { return int(m) } def has(x int) int { return x } }
+implement I for (m M) { def objects() bool { return false } }
+implement List for (p *P) { def size() int { return p.n } }
+memory (w W) { owns w.s }
+memory (w *W) { owns w owns w.s }
+implement List for (w W) { requires w.s is List def size() int { return 1 } }
+func F(j J) int { requires j is I ensures result == j.own() }
+func G(m M) int { ensures result == int(m) }
+`

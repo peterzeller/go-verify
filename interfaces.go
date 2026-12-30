@@ -309,6 +309,13 @@ func (c *interfaceContract) checkMethods() {
 
 // ownType resolves the type of an implement block or memory declaration.
 func (s *source) ownType(sf *specFile, p param, pos token.Position) (t types.Type, name, tag string) {
+	ref := p.ref
+	if ref.kind == pointerRef {
+		ref = ref.elem
+	}
+	if ref.qualifier != "" {
+		fail(unsupported, pos, "%s.%s is a type of another package. Wrap it in a type of this package", ref.qualifier, ref.name)
+	}
 	t = newLogic(s, emptyBinding(sf, lexeme{pos: pos}), false).typ(p.ref, pos)
 	base := types.Unalias(t)
 	if ptr, ok := base.(*types.Pointer); ok {
@@ -366,6 +373,9 @@ func (s *source) implementation(t *interfaces, sf *specFile, d *implementDecl) {
 		fail(invalid, pos, "%s doesn't implement %s", ir.TypeString(b.typ), ir.TypeString(c.ir.Type))
 	}
 	for _, old := range t.blocks {
+		if old.key == b.key && old.tag != b.tag {
+			fail(unsupported, pos, "%s is implemented for %s at %s, and %s can't have a block of its own", c.name.text, ir.TypeString(old.typ), old.implementDecl.contract.pos, ir.TypeString(b.typ))
+		}
 		if old.key == b.key {
 			fail(invalid, pos, "duplicate implementation of %s for %s, also at %s", c.name.text, b.name, old.implementDecl.contract.pos)
 		}

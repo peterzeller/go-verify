@@ -2,10 +2,19 @@
 
 package main
 
-// gobra[interface contract]: pred Mem()
-// gobra[interface contract]: requires Mem() decreases pure Value() int
-// gobra[interface contract]: ensures i != nil ensures i.Mem() ensures i.Value() == 0 Zero() (i I)
-// gobra-note[predicate]: pred (s *S) Mem() { acc(&s.value) }
+contract I for I {
+    owns self
+    def value_() int
+    func Value() int {
+        borrows read(self)
+        ensures result == self.value_()
+    }
+    func Zero() (i I) {
+        ensures i != nil && i is I && write(i)
+        ensures i.value_() == 0
+    }
+}
+implement I for (s *S) { def value_() int { return s.value } }
 
 func (s *S) Value() int {
     borrows read(s)
@@ -15,6 +24,6 @@ func (s *S) Value() int {
 
 func (s *S) Zero() (i I) {
     ensures i != nil
-    // gobra[permission]: ensures i.Mem()
-    // gobra[pure function]: ensures i.Value() == 0
+    ensures i is I && write(i)
+    ensures i.value_() == 0
 }

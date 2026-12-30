@@ -2,9 +2,18 @@
 
 package pkg1
 
-// gobra[interface contract]: pred mem()
-// gobra[interface contract]: requires mem() decreases pure Size() bool
-// gobra[interface contract]: requires mem() && Size() ensures ret > 0 Area() (ret int)
+contract Shape for Shape {
+    owns self
+    def size_() bool
+    func Size() bool {
+        borrows read(self)
+        ensures result == self.size_()
+    }
+    func Area() (ret int) {
+        requires write(self) && self.size_()
+        ensures ret > 0
+    }
+}
 
 // Assumed: the Gobra test gives this function no checked body.
 func abstractFunction(d int) int {}

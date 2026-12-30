@@ -2,8 +2,17 @@
 
 package getterSetter
 
-// gobra[interface contract]: pred mem()
-// gobra[interface contract]: requires mem() decreases pure GetVal() int
-// gobra[interface contract]: requires mem() ensures mem() && GetVal() == v SetVal(v int)
+contract GetterSetter for GetterSetter {
+    owns self
+    def getVal_() int
+    func GetVal() int {
+        borrows read(self)
+        ensures result == self.getVal_()
+    }
+    func SetVal(v int) {
+        borrows write(self)
+        ensures self.getVal_() == v
+    }
+}
 
 

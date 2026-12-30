@@ -27,6 +27,7 @@ func header(text string) string {
 	used := map[string]bool{}
 	for _, word := range strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune(" \n(){},;", r) }) {
 		used[word] = true
+		used["◌≡◌"] = used["◌≡◌"] || word == "≡"
 		if module, _, ok := strings.Cut(word, "."); ok {
 			used[module] = true
 		}

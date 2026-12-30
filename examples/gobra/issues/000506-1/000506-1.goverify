@@ -2,7 +2,10 @@
 
 package main
 
-// gobra[interface contract]: pure ensures n >= 0 decreases f() (n int)
+contract ItfcT for ItfcT {
+    func f() (n int) { ensures n >= 0 }
+}
+implement ItfcT for (i ImplT) {}
 
 func (i ImplT) f() (n int) {
     ensures n >= 0

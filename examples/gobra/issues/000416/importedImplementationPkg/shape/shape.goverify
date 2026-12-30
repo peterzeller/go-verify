@@ -2,8 +2,14 @@
 
 package shape
 
-// gobra[interface contract]: pred mem()
-// gobra[interface contract]: requires mem() decreases pure Size() bool
-// gobra[interface contract]: requires mem() ensures mem() Area() (ret int)
+contract Shape for Shape {
+    owns self
+    def size_() bool
+    func Size() bool {
+        borrows read(self)
+        ensures result == self.size_()
+    }
+    func Area() (ret int) { borrows write(self) }
+}
 
 
