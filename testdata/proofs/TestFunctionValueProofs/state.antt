@@ -1,0 +1,39 @@
+from goverify.GV.Auto use routine
+use goverify.GV.Objects as J
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.Interface_contracts as N
+use goverify.Generated.F objects cell as G
+mod F (objects : J.Objects) (cell : N.Cell objects) where
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps.0;
+      lent = nothing_lent;
+      requires = λ _ _. tt;
+      then = λ r later _ _ returned. record {
+        meets = deps.1;
+        lent = record {
+          apart = grind only (routine, returned.ensures);
+          full = grind only (routine, returned.gains.full);
+          part = grind only routine;
+        };
+        requires = λ lent can.
+            (grind only (routine, returned.apart, can), grind only (routine, returned.ensures));
+        then = λ r2 later2 _ _ returned2. record {
+          meets = deps.1;
+          lent = record {
+            apart = grind only (routine, returned2.ensures);
+            full = grind only (routine, returned2.gains.full);
+            part = grind only routine;
+          };
+          requires = λ lent can.
+              (grind only (routine, returned2.apart, can), grind only (routine, returned2.ensures));
+          then = λ r3 later3 _ _ returned3.
+              finishes nothing
+                λ back can. grind only (routine, returned2.ensures, returned3.ensures);
+        };
+      };
+    })

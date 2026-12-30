@@ -1,14 +1,15 @@
 -- What the recursive definitions of examples/recursion say in plain words.
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌^◌, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
 from goverify.GV.Expr use Expr, eval, pure, safe
+from goverify.GV.Parts use add_right
 from goverify.GV.Recursion use
     Gives, first_of, first_then, gives, gives_as, if_either, if_false, if_true, rest_of,
     smaller_gives
 from goverify.GV.Solve use numbers, tabulate_last, take_all, take_tabulate
-from goverify.GV.World use Bits, Word, add, bits_ext, lit, count, drop, items, joined, tabulate, take
+from goverify.GV.World use
+    Bits, Word, add, bits_ext, count, drop, items, joined, lit, tabulate, take
 use goverify.Generated.examples_recursion_Definitions_recursion as D
 use native.Int as Z
-from native.Nat use add-mod-mod, mod-add-mod, add_assoc
 from native.Int use ℤ
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌∷◌
@@ -67,14 +68,6 @@ pub count_prefix : (f : Bits 64 → Bool) (n m : ℕ) (g : ℕ → Bits 64) {k :
 count_prefix f n m g e h = rw (e, take_tabulate n m g h) (count_is f (tabulate n g))
 
 -- The contract folds from the right and the loop adds on the left.
--- Both additions wrap, including when a partial sum overflows.
-add_right : (x y z : Word) → add x (add y z) ≡ add (add x y) z
-unfolding add
-add_right x y z = bits_ext (
-    add-mod-mod x.val (y.val + z.val) (2 ^ 64)
-    ∙ ap (λ n. n % (2 ^ 64)) (sym (add_assoc x.val y.val z.val))
-    ∙ sym (mod-add-mod (x.val + y.val) (2 ^ 64) z.val))
-
 abbrev pub sum : List Word → Word
 sum [] = lit 0
 sum (x ∷ xs) = add x (sum xs)
@@ -84,19 +77,18 @@ unfolding add lit
 sum_last [] x = bits_ext (ap (λ n. n % (2 ^ 64)) omega)
 sum_last (y ∷ ys) x = ap (add y) (sum_last ys x) ∙ add_right y (sum ys) x
 
-pub sum_next : (n : ℕ) (g : ℕ → Word)
-    → sum (tabulate (suc n) g) ≡ add (sum (tabulate n g)) (g n)
+pub sum_next : (n : ℕ) (g : ℕ → Word) → sum (tabulate (suc n) g) ≡ add (sum (tabulate n g)) (g n)
 sum_next n g = ap sum (tabulate_last n g) ∙ sum_last (tabulate n g) (g n)
 
 pub sum_is : (xs : List Word) → Gives (D.def_sum xs) (sum xs)
 sum_is [] = rw (D.equation_sum []) (if_true ((Z.eqb-eq-true_iff _ _).1 refl) (gives _))
-sum_is (x ∷ xs) =
-    rw (D.equation_sum (x ∷ xs)) (
-      if_false ((Z.eqb-eq-false_iff _ _).1 λ e. absurd (omega (Z.of_nat_inj e))) (
-        first_then (first_of _ x xs) (
-          first_then (rest_of x xs) (
-            first_then (smaller_gives omega (sum_is xs)) (gives _)))))
+sum_is (x ∷ xs) = rw (D.equation_sum (x ∷ xs)) (
+    if_false ((Z.eqb-eq-false_iff _ _).1 λ e. absurd (omega (Z.of_nat_inj e))) (
+      first_then (first_of _ x xs)
+        (first_then (rest_of x xs) (first_then (smaller_gives omega (sum_is xs)) (gives _)))))
 
 pub sum_prefix : (n m : ℕ) (g : ℕ → Word) {k : ℕ}
-    → k ≡ n → n ≤ m → Gives (D.def_sum (take k (tabulate m g))) (sum (tabulate n g))
+    → k ≡ n
+    → n ≤ m
+    → Gives (D.def_sum (take k (tabulate m g))) (sum (tabulate n g))
 sum_prefix n m g e h = rw (e, take_tabulate n m g h) (sum_is (tabulate n g))

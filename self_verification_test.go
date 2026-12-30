@@ -152,7 +152,7 @@ func TestSelfVerification(t *testing.T) {
 				delete(seen, key)
 			}
 		}
-		if literals < 21 {
+		if literals < 22 {
 			t.Errorf("%s: only %d function literals", status, literals)
 		}
 		if command == "check" && len(seen) > len(required) {

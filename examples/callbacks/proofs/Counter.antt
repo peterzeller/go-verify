@@ -1,0 +1,43 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Facts use dec_enc, eqb_nat
+use goverify.GV.Interface as I
+use goverify.GV.Objects as J
+from goverify.GV.Objects use Mine, shown, to_write
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.GV.World as W
+use goverify.Generated.examples_callbacks_Interface_contracts as N
+use goverify.Generated.examples_callbacks_Counter objects next counter'1_value_memory
+    counter'1_Next as G
+from std.List use [], ◌∷◌
+from std.Path use refl, ◌∙◌
+mod examples_callbacks_Counter (objects : J.Objects) (next : N.Next objects)
+    (counter'1_value_memory : N.Counter'1_value_memory objects)
+    (counter'1_Next : N.Counter'1_Next objects next) where
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    let n = W.new (W.Bits 64) w.next in
+    let captured : N.type_Counter'1 = W.cons n tt in
+    let f =
+      I.of N.mem_Counter'1 N.tag_func_github_com_peterzeller_go_verify_examples_callbacks_Counter_1
+        captured in
+    let now = W.alloc w (W.cells [ W.enc W.mem_bits args.start ]) in
+    let shape = counter'1_value_memory.whole now.heap captured (λ l e. absurd cc, tt) in
+    let mine : Mine now (objects.at now.heap f) = record {
+      ok = shape.ok;
+      full = λ l e. grind (shape.nodes l, e);
+    } in
+    let holds = shown mine in
+    (tt,
+      λ requires.
+        finishes
+          (record {
+            apart = grind only (routine, shape.ok);
+            full = λ l e. mine.full l grind_qf;
+            part = grind only routine;
+          })
+          λ back can.
+            let see = to_write (objects.at now.heap f) mine.ok λ l e. can l grind_qf in
+            ((see, counter'1_Next.is now captured holds refl), (see,
+              counter'1_Next.last now captured holds ∙ simp (eqb_nat, dec_enc) refl)))

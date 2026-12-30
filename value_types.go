@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"go/types"
 	"strconv"
+	"strings"
 
 	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
@@ -112,7 +113,7 @@ func checkType(t types.Type, pos token.Position, seen map[types.Type]bool) {
 		return
 	}
 	seen[u] = true
-	if ir.IsHandle(t) || ir.IsInterface(t) || ir.IsError(t) {
+	if ir.IsHandle(t) || ir.IsDynamic(t) || ir.IsError(t) {
 		if _, param := types.Unalias(t).(*types.TypeParam); !param {
 			return
 		}
@@ -210,6 +211,9 @@ func typeTag(t types.Type) (string, bool) {
 		pkg := obj.Pkg()
 		if pkg == nil {
 			return obj.Name(), true
+		}
+		if key, ok := strings.CutPrefix(obj.Name(), ir.ClosurePrefix); ok {
+			return ir.ClosurePrefix + pkg.Path() + "." + key, true
 		}
 		return pkg.Path() + "." + obj.Name(), obj.Parent() == pkg.Scope() && t.TypeArgs().Len() == 0
 	case *types.Pointer:

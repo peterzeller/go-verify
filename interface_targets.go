@@ -28,7 +28,11 @@ func (v *valueBuilder) dispatchedHelper(c *ast.CallExpr, m *interfaceMethod) (in
 		}
 	}
 	if len(found) == 0 {
-		v.reject(c, "call of an interface method that no contract describes; write contract NAME for "+types.TypeString(m.recv, types.RelativeTo(v.pkg))+" { ... }")
+		what := "an interface method"
+		if m.value != nil {
+			what = "a function value"
+		}
+		v.reject(c, "call of "+what+" that no contract describes; write contract NAME for "+types.TypeString(m.recv, types.RelativeTo(v.pkg))+" { ... }")
 	}
 	if use, ok := v.d.uses[m.name]; ok {
 		i := slices.IndexFunc(found, func(x *interfaceContract) bool { return x.name.text == use.text })
@@ -44,6 +48,11 @@ func (v *valueBuilder) dispatchedHelper(c *ast.CallExpr, m *interfaceMethod) (in
 				found = some
 			}
 			return len(some) > 0
+		}
+		if m.value != nil {
+			// Two parameters of the same type can have different contracts.
+			about := v.binding.statedAbout(m.name)
+			pick(func(x *interfaceContract) bool { return about[x.name.text] })
 		}
 		if !pick(func(x *interfaceContract) bool { return named[x.name.text] }) {
 			pick(func(x *interfaceContract) bool {
@@ -67,17 +76,18 @@ func (v *valueBuilder) dispatchedHelper(c *ast.CallExpr, m *interfaceMethod) (in
 		names = append(names, x.name.text)
 	}
 	name := specKey(m.name, strings.Join(names, "+"))
-	n := slices.IndexFunc(v.deps, func(d dependency) bool { return d.name == name })
+	n := slices.IndexFunc(v.deps, func(d dependency) bool { return d.name == name && d.abstract })
 	if n < 0 {
 		n = len(v.deps)
 		specs := make([]*ir.Contract, len(found))
 		for i, x := range found {
 			specs[i] = v.interfaceSignature(x, m)
 		}
-		v.deps = append(v.deps, dependency{name: name, abstract: true})
+		v.deps = append(v.deps, dependency{name: name, abstract: true, part: true})
 		v.program.Helpers = append(v.program.Helpers, v.combined(c, specs))
 		v.program.HelperNames = append(v.program.HelperNames, name)
 	}
+	v.deps[n].part = v.deps[n].part && m.value != nil && v.capturedValue(m.value)
 	return n, guard.At(v.program.Helpers, n)
 }
 
@@ -168,8 +178,8 @@ func (s *source) methodSignature(b *binding, c *interfaceContract, block *implem
 	scope := &interfaceScope{contract: c, block: block}
 	begin := func(post bool) *logic {
 		l := newLogic(s, b, post)
-		if self := l.names["self"]; block != nil {
-			l.names["self"] = l.box(self, c.ir.Type)
+		if block != nil {
+			l.names["self"] = l.box(block.receiver(s, b.sig.Params()), c.ir.Type)
 			if post {
 				l.entry["self"] = l.names["self"]
 			}
@@ -190,8 +200,8 @@ func (s *source) methodSignature(b *binding, c *interfaceContract, block *implem
 		return list
 	}
 	pre := []ir.Value{entry.satisfied(c, self, pos)}
-	for _, x := range b.d.params[1:] {
-		if x.ref.isSelf() {
+	for _, x := range b.d.params {
+		if x.ref.isSelf() && x.name != "self" {
 			pre = add(pre, entry.names[x.name], entry)
 		}
 	}
@@ -304,7 +314,11 @@ func (s *source) translateBlock(b *implementation) artifact {
 
 // limits makes sure that the calls of interface methods in a method that
 // implements a contract come to an end. Each of them has a smaller measure.
-// A method without a measure makes no such call, so it needs no limit.
+//
+// A method without a measure can only call function values that it contains and
+// that have no measure either. A value has finitely many parts, so these calls
+// end as well. A method with a measure can therefore call any value whose
+// contract has none.
 func (t *translation) limits(fn *function) {
 	if t.d.block == nil {
 		return
@@ -314,6 +328,12 @@ func (t *translation) limits(fn *function) {
 	c := t.d.block.contract.name.text
 	for i, d := range t.deps {
 		if d.abstract {
+			if !own && d.part && t.program.Helpers[i].Decreases == nil {
+				continue
+			}
+			if !own && t.program.Helpers[i].Signature != nil && ir.IsFunctionValue(guard.Var(t.program.Helpers[i].Signature.Params(), 0).Type()) {
+				fail(unsupported, t.pos(fn), "%s calls the function value %s, so the contract %s needs a decreases clause. It can do without one only for a captured variable that never changes, if the contract of that function has none either", fn.key, functionName(d.name), c)
+			}
 			if !own {
 				fail(unsupported, t.pos(fn), "%s calls the interface method %s, so the contract %s needs a decreases clause for %s", fn.key, d.name, c, m)
 			}
@@ -326,7 +346,7 @@ func (t *translation) limits(fn *function) {
 			continue
 		}
 		if callee := t.target(d.name); callee.src.reachesInterface(callee.src.functions[functionName(callee.name)], map[*function]bool{}) {
-			fail(unsupported, t.pos(fn), "%s implements the contract %s and calls %s, which calls an interface method. It has to call that method itself, so that its measure can show that the calls end", fn.key, c, d.name)
+			fail(unsupported, t.pos(fn), "%s implements the contract %s and calls %s, which calls an interface method or a function value. It has to do that itself, so that its measure can show that the calls end", fn.key, c, d.name)
 		}
 	}
 }

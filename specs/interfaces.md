@@ -40,6 +40,15 @@ Outside of a contract, `sametype(x, y)` says that two interface values have the 
 - **Boxing is always allowed.** After `var j Joiner = Max(3)`, only the proof of `j is Maximum` needs the block.
 - **A method body is checked against each contract that it implements.** The first design wanted to derive this from the method's own contract if it has one. Checking the body again is simpler and never asks for more than the interface contract does.
 
+## Function values
+
+A contract for a function type such as `func(int) int` is the same thing with a single method, the call. [The reference](../docs/goverify.md#contracts-for-function-values) has examples.
+
+- **The block stands with the function.** `implement Pure { … }` is a part of the contract of a function literal or declared function, not a declaration of its own. A literal has no name, and only there are its captured variables in scope.
+- **The function is the dynamic type.** A function value holds the function and its captured variables, as an interface value holds a type and a value of it. The rules for blocks and memory therefore carry over.
+- **Shared variables belong to the function value.** `write(f)` covers each variable that `f` captures and the program changes.
+- **A wrapper needs no measure** if it calls only what it captured by value. `Compose(f, g)` was made after `f` and `g`, so no chain of such calls can come back to its start.
+
 ## Values with memory
 
 A contract without `owns self` is about plain values, so `x is C` stays true whatever the program does. A contract with `owns self` is about objects.
@@ -104,7 +113,6 @@ The verifier therefore rejects a block that uses its own contract for a value th
 - **Parameters.** [Mathematical types](../docs/goverify.md#mathematical-types) and definitions have type parameters, but contracts don't. `contract Semilattice[T](op func(T, T) T)` could leave the model open. An implementation would choose it, as in `implement Semilattice[set[int]](union) for (s Set)`.
 - **Tests on concrete values.** `go-verify test` rejects contracts that use an interface contract, so it can't find a counterexample.
 - **More freedom for wrappers.** A call through a helper function has no measure yet, and a contract with `owns self` can't have functions about two values of type `Self`.
-- **Reuse.** A contract can't be imported from another package's `.goverify` file, and a type of another package can't have a block.
+- **Reuse.** A contract can't be imported from another package's `.goverify` file, and a type of another package can't have a block. For the same reason, a function can't be passed to a library function such as `sort.Slice`.
 - **More of Go.** Type switches, assertions to another interface type, method values such as `x.Join`, generic interfaces and methods of `error` are unsupported.
-- **Function parameters.** A contract for a parameter such as `f func(int) int` could use the same kind of record.
 - **A checked argument** that the equations of all blocks are consistent, as described [above](#one-definition-for-everything).

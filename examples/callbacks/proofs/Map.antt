@@ -1,0 +1,97 @@
+from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+from goverify.GV.Cmd use Calls
+from goverify.GV.Expr use Says
+from goverify.GV.Facts use full_pos, in_region
+from goverify.GV.Permission use returned_write, writable
+from goverify.GV.Proof use after_quiet_call, after_store, nothing_lent, unchanged
+from goverify.GV.Solve use at_hold, at_kept, at_other, at_same, below_next, numbers
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use
+    at_end, at_start, computed, finishes, goes_on, index, places, ranges, reads_own, stores
+from goverify.GV.World use Bits, Shares, World, Writable, at_index, elem, mem_bits, write
+use goverify.Generated.examples_callbacks_Interface_contracts as N
+use goverify.Generated.examples_callbacks_Map pure as G
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+mod examples_callbacks_Map (pure : N.Pure) where
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (deps : G.deps w args o) (requires : Says (G.spec_pre w args)) where
+  abbrev item : World → ℕ → Bits 64
+  item now j = at_index mem_bits now args.xs j
+
+  -- What the loop has done after `i` rounds
+  abbrev Done : World → ℕ → Type 0
+  Done now i =
+      ((j : ℕ) → j < i → item now j ≡ pure.value args.f (item w j))
+      × ((j : ℕ) → i ≤ j → j < args.xs.size → item now j ≡ item w j)
+
+  -- Storing `f` of element `i` is one more round.
+  round : (now : World) (i : ℕ) (r : Bits 64)
+      → i < args.xs.size
+      → Done now i
+      → r ≡ pure.value args.f (item now i)
+      → Done (write now (elem args.xs i) (mem_bits.enc r)) (suc i)
+  round now i r i<n (before, after) is =
+      (below_next _ i
+          (λ j j<i.
+            at_other mem_bits now args.xs i j _ (λ e. absurd (omega (e, j<i))) ∙ before j j<i)
+          (at_same mem_bits now args.xs i r ∙ is ∙ ap (pure.value args.f) (after i omega i<n)),
+        λ j i<j j<n.
+          at_other mem_bits now args.xs i j _ (λ e. absurd (omega (e, i<j)))
+          ∙ after j (omega i<j) j<n)
+
+  body : G.Loop1_body q w args o args.xs
+  body now u here test =
+      let i : ℕ = u.loop1_index in
+      let at = index args.xs {i = i} test in
+      let own : Writable now args.xs = writable args.xs here.owned in
+      let was : Writable w args.xs = writable args.xs (unchanged start) in
+      (reads_own at now own,
+        record {
+          meets = deps;
+          lent = nothing_lent;
+          requires = λ lent can. requires;
+          then = λ r later _ _ returned.
+              let (held, same) =
+                after_quiet_call start.part here.valid here.owned (λ _. refl) (λ _. refl)
+                  returned.frame in
+              let owned : Writable later args.xs = writable args.xs held in
+              let kept : (j : ℕ) → j < args.xs.size → item later j ≡ item now j =
+                λ j j<n. at_kept mem_bits args.xs j (same _ (rw (in_region args.xs j j<n) refl)) in
+              let (before, after) = here.invariant.1 in
+              let done : Done later i =
+                (λ j j<i. kept j (omega (j<i, at.inside)) ∙ (before j (rw at.now.0 j<i)).1.1,
+                  λ j i≤j j<n. kept j j<n ∙ (after j j<n (omega (numbers, at.now, i≤j))).1.1) in
+              let result : r ≡ pure.value args.f (item later i) =
+                rw (kept i at.inside) (rw at.now.0 at returned.ensures) in
+              let (before', after') = round later i r at.inside done result in
+              (places at,
+                record {
+                  owned = stores at later owned;
+                  then =
+                      goes_on at.inside (after_store held)
+                        (λ j j<next.
+                            let inside : j < args.xs.size = omega (at.next, j<next, at.inside) in
+                            ((inside, full_pos (owned j inside)),
+                              ((inside, full_pos (was j inside)),
+                              rw at.now.0 (before' j (omega (at.next, j<next))))),
+                          λ j j<n next≤j. ((j<n, full_pos (owned j j<n)),
+                            ((j<n, full_pos (was j j<n)),
+                            rw at.now.0 (after' j (omega (numbers, at.next, next≤j)) j<n))));
+                });
+        })
+
+  exit : G.Loop1_exit q w args o args.xs
+  exit now u here test = finishes here.owned λ back can.
+      let (i≤n, (done, _)) = here.invariant in
+      λ j j<n. ((j<n, returned_write args.xs can j j<n),
+        ((j<n, full_pos (writable args.xs (unchanged start) j j<n)),
+        at_hold mem_bits now back args.xs j ∙ (done j (omega (at_end args.xs test i≤n, j<n))).1.1))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      ranges (unchanged start) (λ j j<0. absurd (omega (at_start, j<0)),
+          λ j j<n _. ((j<n, full_pos (writable args.xs (unchanged start) j j<n)),
+            ((j<n, full_pos (writable args.xs (unchanged start) j j<n)), refl)))
+        (body w q args o start deps requires) (exit w q args o start deps requires))

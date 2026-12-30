@@ -54,7 +54,7 @@ A multi-result call binds one local with type `*types.Tuple`. Its consumers use 
 
 For [methods](methods.md), [receiver binding](../methods.go) puts the original receiver variable first in the typed input tuple. Direct calls resolve through Go selections and function identities. The driver uses `T.Method` within the package for artifacts and dependency lookup. Calling a value method through a pointer adds a checked dereference. The resulting program uses the same call and return rules as a package function.
 
-A [function literal](goverify.md#function-literals) becomes a function of its own. [literals.go](../literals.go) finds the variables that it captures and adds them to its parameters, before the written ones. A variable that never changes is passed by value. Every other one lives in a heap object from its declaration on, like a variable whose address is taken, and the literal gets a pointer that isn't nil. The contract's `total` then means `*p` for that pointer `p`. A call passes the pointers along, so the model has no closures and needs no rule for them. Which literal a variable holds is known when the program is translated: the variable is set once, before any use. Any other use of a literal allocates a new object as its handle.
+A [function literal](goverify.md#function-literals) becomes a function of its own. [literals.go](../literals.go) finds the variables that it captures and adds them to its parameters, before the written ones. A variable that never changes is passed by value. Every other one lives in a heap object from its declaration on, like a variable whose address is taken, and the literal gets a pointer that isn't nil. The contract's `total` then means `*p` for that pointer `p`. A call passes the pointers along, so the model has no closures and needs no rule for them. Which literal a variable holds is known when the program is translated: the variable is set once, before any use. Any other use of a literal makes a [function value](#function-values).
 
 For [external operations](external.md), the Go front end resolves each imported name and method to the exact `*types.Func` in the selected build. It checks the concrete signature first. In the model signature it replaces each opaque pointer input with a pointer to a record of typed observations plus a hidden state component. This component can distinguish states with identical observations. A symbol without a declaration in the file falls back to the [shipped contracts](library-specs.md), which are resolved on use through the same path. The printer adds the length bound of string results to the postcondition of an external contract.
 
@@ -101,6 +101,14 @@ Contradictory equations would prove anything, so there must be functions that sa
 4. **States depend only on the memory of the value.** Each block with `owns self` proves this, as described above.
 
 An unproved block leaves every program that uses its equations unproved or conditional.
+
+### Function values
+
+A function value has the same representation as an interface value: `nil`, or a name and an encoded value. [function_values.go](../function_values.go) gives each function a type of its own, a struct with a field for each captured variable. A variable that never changes is stored as its value and any other as a pointer. The struct is empty for a declared function. It is also empty for a function without an implement block, since nothing can be said about what such a function captures.
+
+A contract for a function type is an interface contract whose only method is the call. The implement blocks are about the struct types, so everything above applies. The memory of a struct is by default the captured variables that are stored as pointers.
+
+**Termination.** The rules for methods apply to a contract with a measure. A body whose contract has no measure may call a function value if this is a field of its own struct, thus captured by value, and the contract of that call has no measure either. The struct is finite and its fields existed before it, so each such call goes to a smaller value. A body with a measure may call any value whose contract has none. This doesn't lead back to a body with a measure, so a chain of calls first makes the measure smaller and then the value. As for methods, a helper that calls function values is unsupported in both kinds of body.
 
 ## How to read the model
 

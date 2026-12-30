@@ -1,0 +1,36 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_callbacks_Interface_contracts as N
+use goverify.Generated.examples_callbacks_Largest order largest'1_Order as G
+mod examples_callbacks_Largest (order : N.Order) (largest'1_Order : N.Largest'1_Order order) where
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    let before = largest'1_Order.before tt in
+    (tt,
+      λ requires. record {
+        meets = deps;
+        lent = record {
+          apart = grind only routine;
+          full = grind only routine;
+          part = grind only (routine, can_read start);
+        };
+        requires = λ lent can. (requires, (grind only largest'1_Order.is,
+            (λ x given. grind only (routine, before x x, given),
+            (λ x y z given given2.
+              grind only (routine, before y x, before z y, before z x, given, given2),
+            λ x y given given2. grind only (routine, before x y, before y x, given, given2)))));
+        then = λ r later _ _ returned.
+            let (from, (below, least)) = returned.ensures in
+            finishes
+              (record {
+                apart = grind only routine;
+                full = grind only routine;
+                part = grind only (routine, start.reads, returned.gains.part);
+              })
+              λ back can. (from, (below,
+                λ i i<n. (grind only (routine, can, i<n), (grind only (routine, can, from, below),
+                  grind only (routine, least i i<n, before)))));
+      })

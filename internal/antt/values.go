@@ -94,7 +94,7 @@ func (d *definitions) dataType(t types.Type) term {
 	switch {
 	case ir.IsError(t):
 		return atom("I.Error")
-	case ir.IsInterface(t):
+	case ir.IsDynamic(t):
 		return atom("I.Iface")
 	case isFunction(t):
 		unsupported("type %s", ir.TypeString(t))
@@ -138,8 +138,8 @@ func (d *definitions) dataType(t types.Type) term {
 	return term{}
 }
 
-// handleType is the type of a reference without a described target: a function,
-// a channel or an unsafe.Pointer.
+// handleType is the type of a reference without a described target: a channel
+// or an unsafe.Pointer.
 var handleType = app("W.Ref", atom("W.One"))
 
 // floatWidth is the size of a float type, whose values are bit patterns.
@@ -202,7 +202,7 @@ func (d *definitions) encoding(t types.Type) term {
 	switch {
 	case ir.IsError(t):
 		return atom("I.mem_error")
-	case ir.IsInterface(t):
+	case ir.IsDynamic(t):
 		return atom("I.mem_iface")
 	case ir.IsHandle(t):
 		return atom("(W.mem_ref {A = W.One})")
@@ -307,7 +307,7 @@ func (d *definitions) zeroValue(t types.Type) term {
 		return atom("0")
 	case ir.IsError(t):
 		return atom("I.ok")
-	case ir.IsInterface(t):
+	case ir.IsDynamic(t):
 		return atom("I.nil")
 	case ir.IsHandle(t):
 		return atom("W.nil_ref")
@@ -492,7 +492,7 @@ func hasEquality(t types.Type) bool {
 	if ir.IsInteger(t) || ir.IsNatural(t) || ir.IsError(t) {
 		return true
 	}
-	if _, ok := ir.ContentsOf(t); ok || ir.IsInterface(t) || isFunction(t) {
+	if _, ok := ir.ContentsOf(t); ok || ir.IsDynamic(t) || isFunction(t) {
 		return false
 	}
 	switch x := guard.Underlying(t).(type) {
@@ -962,7 +962,7 @@ func (p printer) builtin(x ir.ApplyBuiltin) term {
 		return p.bind(p.value(x.Args[0]), func(a term) term { return app("O.byte_string", p.world(), a) })
 	case x.Op == ir.IsNil && ir.IsError(t):
 		return one(func(a term) term { return app("I.is_ok", a) })
-	case x.Op == ir.IsNil && ir.IsInterface(t):
+	case x.Op == ir.IsNil && ir.IsDynamic(t):
 		return one(func(a term) term { return app("I.is_nil", a) })
 	case x.Op == ir.IsNil && ir.IsHandle(t):
 		return one(func(a term) term { return app("W.Ref.nil", a) })

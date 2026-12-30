@@ -307,7 +307,9 @@ A dynamic type must be a predeclared type, a non-generic type declared at packag
 
 ## Functions, channels and unsafe pointers
 
-A function value, a channel or an `unsafe.Pointer` is an opaque handle. A program can pass it on, store it and compare it with `nil`. It can also compare two channels or two unsafe pointers. `Configure` in the [reference examples](../examples/types/references.go) does this for a struct with all three kinds of field. A [function literal](goverify.md#function-literals) gives a new handle that isn't `nil`. The program can call a literal that it knows, and no other function value. Using a declared function or a method as a value, creating a channel, sending, receiving and unsafe conversions are unsupported.
+A channel or an `unsafe.Pointer` is an opaque handle. A program can pass it on, store it and compare it with `nil`. It can also compare two channels or two unsafe pointers. `Configure` in the [reference examples](../examples/types/references.go) does this for a struct with all three kinds of field. Creating a channel, sending, receiving and unsafe conversions are unsupported.
+
+A function value can be passed on, stored and compared with `nil` too. It comes from a [function literal](goverify.md#function-literals) or a declared function of the same package, and isn't `nil` then. A call needs a literal that is known or a [contract for function values](goverify.md#contracts-for-function-values). Methods, generic functions and functions of other packages can't be used as values.
 
 ## Multiple assignment
 

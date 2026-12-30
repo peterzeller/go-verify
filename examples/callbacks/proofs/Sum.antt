@@ -1,0 +1,75 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Auto use routine
+from goverify.GV.Facts use dec_enc, eqb_nat, full_pos
+use goverify.GV.Interface as I
+use goverify.GV.Objects as J
+from goverify.GV.Objects use Mine, lend_beside, shown
+from goverify.GV.Parts use zero_add
+from goverify.GV.Permission use returned as returned_read
+from goverify.GV.Proof use can_read, reads_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.GV.World as W
+use goverify.Generated.examples_callbacks_Interface_contracts as N
+use goverify.Generated.examples_callbacks_Sum objects adder sum'1_value_memory sum'1_Adder as G
+from std.Bool use false, true
+from std.List use [], ◌∷◌
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+mod examples_callbacks_Sum (objects : J.Objects) (adder : N.Adder objects)
+    (sum'1_value_memory : N.Sum'1_value_memory objects)
+    (sum'1_Adder : N.Sum'1_Adder objects adder) where
+
+pub conditions : Conditions G.program
+unfolding W.at_index
+conditions w q args o start deps =
+    let total = W.new (W.Bits 64) w.next in
+    let captured : N.type_Sum'1 = W.cons total tt in
+    let add =
+      I.of N.mem_Sum'1 N.tag_func_github_com_peterzeller_go_verify_examples_callbacks_Sum_1
+        captured in
+    let now = W.alloc w (W.cells [ W.enc W.mem_bits (W.lit 0) ]) in
+    let shape = sum'1_value_memory.whole now.heap captured (λ l e. absurd cc, tt) in
+    let mine : Mine now (objects.at now.heap add) = record {
+      ok = shape.ok;
+      full = λ l e. grind (shape.nodes l, e);
+    } in
+    let older : (l : W.Loc) → W.slice_region args.xs l ≡ true → l.0 < w.next =
+      λ l e. reads_old start l (rw e refl) in
+    let apart : (l : W.Loc)
+        → W.slice_region args.xs l ≡ true
+        → (objects.at now.heap add).nodes l ≡ false =
+      λ l e. let old = older l e in grind (shape.nodes l, old) in
+    let zero : adder.total (objects.at now.heap add).value ≡ W.lit 0 =
+      sum'1_Adder.total now captured (shown mine) ∙ simp (eqb_nat, dec_enc) refl in
+    (tt,
+      λ requires. record {
+        meets = deps;
+        lent =
+            lend_beside mine
+              (λ l e.
+                let old = older l e in grind only (routine, old, can_read start l (rw e refl)))
+              apart;
+        requires = λ lent can.
+            ((mine.ok, λ l e. can l grind_qf), sum'1_Adder.is now captured (shown mine) refl);
+        then = λ r later _ _ returned.
+            let again : Mine later (objects.at later.heap add) = record {
+              ok = returned.apart.0.1;
+              full = λ l e. returned.gains.full l grind_qf;
+            } in
+            let place = sum'1_value_memory.parts later.heap captured returned.apart.0.1 in
+            let own : W.Full later (W.at total 0) =
+              again.full _ (place.nodes _ ∙ grind only routine) in
+            let (_, (_, (_, (_, (safe, is))))) = returned.ensures in
+            let holds = sum'1_Adder.total later captured (shown again) in
+            ((refl, full_pos own),
+              finishes
+                (record {
+                  apart = grind only routine;
+                  full = grind only routine;
+                  part = λ l e.
+                      returned.gains.part l grind_qf λ _.
+                        let old = older l grind_qf in grind only (routine, old, start.reads l e);
+                })
+                λ back can.
+                  (returned_read args.xs can, (safe, sym holds ∙ is ∙ rw zero (zero_add _))));
+      })

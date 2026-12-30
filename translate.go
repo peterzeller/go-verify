@@ -16,7 +16,8 @@ import (
 type dependency struct {
 	name     string
 	assumed  bool
-	abstract bool // a method of an interface, which has no body
+	abstract bool // a method of an interface or function value, which has no body
+	part     bool // an abstract function that is a part of the one that calls it
 }
 
 // self reports whether dependency i is the function itself. Its proof
@@ -113,7 +114,10 @@ func (s *source) translate(name string) artifact {
 		}
 	}
 	for helper, spec := range b.d.uses {
-		if !slices.ContainsFunc(t.deps, func(d dependency) bool { return d.name == specKey(helper, spec.text) }) {
+		if !slices.ContainsFunc(t.deps, func(d dependency) bool {
+			called, name, _ := strings.Cut(d.name, "@")
+			return name == spec.text && (called == helper || t.spelled(called) == helper)
+		}) {
 			fail(invalid, spec.pos, "unused uses %s.%s", helper, spec.text)
 		}
 	}
@@ -138,7 +142,7 @@ func (s *source) translate(name string) artifact {
 	}
 	t.sites = append(t.sites, fmt.Sprintf("function %s %s %s", name, s.pos(fn), contract))
 	for _, lit := range fn.literals {
-		if _, spec, _ := strings.Cut(name, "@"); b.spec.decls[specKey(lit.key, spec)] == nil {
+		if b.spec.decls[s.literalKey(name, lit)] == nil && !lit.implementing(b.spec) {
 			t.sites = append(t.sites, fmt.Sprintf("function literal %s %s has no contract, so its body isn't checked here", lit.key, s.pos(lit)))
 		}
 	}
@@ -248,24 +252,22 @@ func (v *valueBuilder) rejectCall(c *ast.CallExpr) {
 			v.reject(c, "call of an interface method of an embedded or generic interface, or of an error")
 		}
 	}
-	if sig, ok := underlying(v.info.TypeOf(c.Fun)).(*types.Signature); ok && sig != nil {
-		if _, builtin := builtinCall(v.info, c); builtin == "" {
-			v.reject(c, "call of a function value. Only a function literal can be called, directly or through a variable that is never set to another value")
-		}
-	}
 	v.reject(c, "unsupported call statement, expected a direct helper")
 }
 
 // helper returns the contract of a callee and its index in the program.
 func (v *valueBuilder) helper(c *ast.CallExpr, name string) (int, *ir.Contract) {
-	if m := v.dispatched(c); m != nil {
+	if m := v.abstractCall(c); m != nil {
 		return v.dispatchedHelper(c, m)
 	}
 	called := v.spelled(name)
 	if fn := v.functions[name]; fn != nil && fn.lit != nil {
 		// The contract of a literal is part of the contract that calls it.
-		_, spec, _ := strings.Cut(v.name, "@")
-		name = specKey(name, spec)
+		if use, ok := v.d.uses[called]; ok {
+			name = specKey(name, use.text)
+		} else {
+			name = v.callKey(fn, v.literalKey(v.name, fn))
+		}
 	} else if spec, ok := v.d.uses[name]; ok {
 		name = specKey(name, spec.text)
 	} else if v.implicit {
@@ -274,8 +276,10 @@ func (v *valueBuilder) helper(c *ast.CallExpr, name string) (int, *ir.Contract) 
 		if fn := v.functions[name]; fn != nil {
 			name = v.safetyKey(fn)
 		}
+	} else if fn != nil {
+		name = v.callKey(fn, name)
 	}
-	n := slices.IndexFunc(v.deps, func(d dependency) bool { return d.name == name })
+	n := slices.IndexFunc(v.deps, func(d dependency) bool { return d.name == name && !d.abstract })
 	if n < 0 {
 		n = len(v.deps)
 		_, assumed := v.d.assumes[called]

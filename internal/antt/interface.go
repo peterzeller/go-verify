@@ -74,12 +74,38 @@ func functionField(name string) string {
 	return fieldName(name)
 }
 
-func newGiven(use *ir.InterfaceUse) *given {
+// givenFor makes the parameters for a program. No field of the records in its
+// module can have the same name.
+func givenFor(p *ir.Program) *given {
+	var names []string
+	for _, v := range p.Vars {
+		names = append(names, fieldName(v.Name))
+	}
+	for _, c := range append(slices.Clone(p.Helpers), p.Contract) {
+		if c == nil || c.Signature == nil {
+			continue
+		}
+		for v := range c.Signature.Params().Variables() {
+			names = append(names, fieldName(v.Name()))
+		}
+	}
+	return newGiven(p.Interfaces, names...)
+}
+
+func newGiven(use *ir.InterfaceUse, others ...string) *given {
 	if use == nil {
 		return nil
 	}
 	g := &given{contracts: map[*ir.InterfaceContract]string{}, use: use}
 	taken := map[string]bool{}
+	for _, name := range others {
+		taken[name] = true
+	}
+	for _, c := range use.Contracts {
+		for _, f := range c.Functions {
+			taken[functionField(f.Name)] = true // a field of the records about the contract
+		}
+	}
 	add := func(name string, typ term) string {
 		name = lowerFirst(name)
 		if generatedName.MatchString(name) && name != "objects" {
@@ -347,7 +373,7 @@ var indented = regexp.MustCompile(`(?m)^.`)
 // import of the records, their binders and their names. All are empty for a
 // program without interface contracts.
 func Given(p *ir.Program) (uses, params, args string) {
-	g := newGiven(guard.Ptr(p).Interfaces)
+	g := givenFor(guard.Ptr(p))
 	if g == nil {
 		return "", "", ""
 	}

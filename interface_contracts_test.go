@@ -51,7 +51,7 @@ func F(j J) int { requires j is Rounding ensures exists a int { result == j.roun
 		{"unlisted method", joiner, "contract C for J { func Size() int {} }", invalid, "contract C doesn't list the method Join of p.J"},
 		{"unknown method", joiner, "contract C for J { func Join(o J) J {} func Size() int {} func Len() int {} }", invalid, "has no method Len"},
 		{"method type", joiner, "contract C for J { func Join(o J) J {} func Size() bool {} }", invalid, "result result of Size has type int"},
-		{"no interface", joiner, "contract C for M { func Size() int {} }", invalid, "contract C needs an interface type"},
+		{"no interface", joiner, "contract C for M { func Size() int {} }", invalid, "contract C needs an interface or function type"},
 		{"law", joiner, "contract C for J { def size() int law forall j Self { j.size() >= 0 } func Join(o J) J {} func Size() int {} }", invalid, "expected extends, owns, def, assumes or func in a contract"},
 		{"no methods", "type X interface{}", "contract C for X {}", invalid, "has no methods"},
 		{"twice", joiner, sized + "contract C for J { func Join(o J) J {} func Size() int {} }", invalid, "duplicate contract C"},
@@ -325,6 +325,11 @@ func (w W) Size() int { return 1 }
 
 func F(j J) int { return j.Size() }
 func G(m M) int { return F(m) }
+
+func H(value, next, order func(int) int) func(int) int {
+	own := 1
+	return func(is int) int { own += value(next(is)); return own }
+}
 `
 
 const clashingContracts = `package names
@@ -352,4 +357,21 @@ memory (w *W) { owns w owns w.s }
 implement List for (w W) { requires w.s is List def size() int { return 1 } }
 func F(j J) int { requires j is I ensures result == j.own() }
 func G(m M) int { ensures result == int(m) }
+contract next for func(int) int {
+    def next(x int) int
+    func (is int) int { ensures result == self.next(is) }
+}
+contract order for func(int) int {
+    owns self
+    def order() int
+    func (is int) int { borrows write(self) ensures result == self.order() }
+}
+def below(before func(int, int) bool, is int) bool { return !before(is, is) }
+func H(value func(int) int, next func(int) int, order func(int) int) func(int) int {
+    borrows read(order)
+    requires value is next && next is next && order is order
+    requires below(func(a int, b int) bool { return value.next(a) == next.next(b) }, 1)
+    ensures write(result) && result is order
+    func (is int) int { implement order { requires value is next && next is next def order() int { return own } } }
+}
 `

@@ -1,0 +1,29 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_callbacks_Interface_contracts as N
+use goverify.Generated.examples_callbacks_Shift pure shift'1_Pure as G
+mod examples_callbacks_Shift (pure : N.Pure) (shift'1_Pure : N.Shift'1_Pure pure) where
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps;
+      lent = record {
+        apart = grind only routine;
+        full = grind only (routine, start.writes);
+        part = grind only (routine, can_read start);
+      };
+      requires = λ lent can. grind only shift'1_Pure.is;
+      then = λ r later _ _ returned.
+          finishes
+            (record {
+              apart = grind only routine;
+              full = grind only (routine, returned.gains.full);
+              part = grind only (routine, returned.gains.part);
+            })
+            λ back can i i<n. (grind only (routine, can, i<n),
+              (grind only (routine, start.writes, i<n),
+              grind only (routine, (returned.ensures i i<n).1.1, shift'1_Pure.value)));
+    })

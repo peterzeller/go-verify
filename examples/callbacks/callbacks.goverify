@@ -1,0 +1,140 @@
+package callbacks
+
+// A function that always returns the same result for the same argument.
+contract Pure for func(int) int {
+    def value(x int) int
+
+    func (x int) int { ensures result == self.value(x) }
+}
+
+func Map(xs []int, f func(int) int) {
+    borrows write(xs)
+    requires f is Pure
+    ensures forall i in 0..len(xs) { xs[i] == f.value(old(xs[i])) }
+    loop as done {
+        invariant forall j in 0..done { xs[j] == f.value(old(xs[j])) }
+        invariant forall j in 0..len(xs) { done <= j implies xs[j] == old(xs[j]) }
+    }
+}
+
+func Shift(xs []int, n int) {
+    borrows write(xs)
+    ensures forall i in 0..len(xs) { xs[i] == old(xs[i]) + n }
+
+    func (x int) int {
+        implement Pure { def value(x int) int { return x + n } }
+    }
+}
+
+func double(x int) int {
+    ensures result == 2 * x
+    implement Pure { def value(x int) int { return 2 * x } }
+}
+
+func Double(xs []int) {
+    borrows write(xs)
+    ensures forall i in 0..len(xs) { xs[i] == 2 * old(xs[i]) }
+}
+
+func Compose(f func(int) int, g func(int) int) func(int) int {
+    requires f is Pure && g is Pure
+    ensures result is Pure
+    ensures forall x int { result.value(x) == g.value(f.value(x)) }
+
+    func (x int) int {
+        implement Pure {
+            requires f is Pure && g is Pure
+            def value(x int) int { return g.value(f.value(x)) }
+        }
+    }
+}
+
+contract Order for func(int, int) bool {
+    def before(a int, b int) bool
+
+    func (a int, b int) bool { ensures result == self.before(a, b) }
+}
+
+// If a isn't before b, and b not before c, then a isn't before c.
+def ordered(before func(int, int) bool) bool {
+    return forall a int { !before(a, a) }
+        && forall a int, b int, c int { !before(b, a) && !before(c, b) implies !before(c, a) }
+        && forall a int, b int { before(a, b) implies !before(b, a) }
+}
+
+func Least(xs []int, less func(int, int) bool) int {
+    borrows read(xs)
+    requires len(xs) > 0
+    requires less is Order && ordered(func(a int, b int) bool { return less.before(a, b) })
+    ensures 0 <= result && result < len(xs)
+    ensures forall i in 0..len(xs) { !less.before(xs[i], xs[result]) }
+    loop as done {
+        invariant 0 <= m && m < len(xs)
+        invariant forall j in 0..done { !less.before(xs[j], xs[m]) }
+    }
+}
+
+func Largest(xs []int) int {
+    borrows read(xs)
+    requires len(xs) > 0
+    ensures 0 <= result && result < len(xs)
+    ensures forall i in 0..len(xs) { xs[i] <= xs[result] }
+
+    func (a int, b int) bool {
+        implement Order { def before(a int, b int) bool { return a > b } }
+    }
+}
+
+def sum(xs seq[int]) int {
+    if len(xs) == 0 { return 0 }
+    return sum(xs[:len(xs)-1]) + xs[len(xs)-1]
+}
+
+// A function that changes a number.
+contract Adder for func(int) {
+    owns self
+    def total() int
+
+    func (x int) {
+        borrows write(self)
+        ensures self.total() == old(self.total()) + x
+    }
+}
+
+func Each(xs []int, visit func(int)) {
+    borrows read(xs) && write(visit)
+    requires visit is Adder
+    ensures visit is Adder && visit.total() == old(visit.total()) + sum(seq(xs))
+    loop as done {
+        invariant visit is Adder && visit.total() == old(visit.total()) + sum(seq(xs)[:done])
+    }
+}
+
+func Sum(xs []int) int {
+    borrows read(xs)
+    ensures result == sum(seq(xs))
+
+    func (x int) {
+        implement Adder { def total() int { return total } }
+    }
+}
+
+contract Next for func() int {
+    owns self
+    def last() int
+
+    func () int {
+        borrows write(self)
+        ensures result == old(self.last()) + 1 && self.last() == result
+    }
+}
+
+func Counter(start int) func() int {
+    ensures write(result) && result is Next && result.last() == start
+
+    func () int {
+        implement Next { def last() int { return n } }
+    }
+}
+
+func Three() int { ensures result == 3 }

@@ -14,30 +14,41 @@ package mapVec
 // gobra-note[predicate]: pred (self Acc) inv(ghost calls seq[int]) { acc(self.s) && *self.s == seqSum(calls) + self.from }
 // gobra[ghost function]: requires len(calls) > 0 decreases pure func (self Acc) res(ghost calls seq[int]) int { return self.from + seqSum(calls) }
 
-// gobra[signature: function value]: a contract cannot name this function or one of its types yet.
-// func mapVec(v []int, inv Inv, f func(int) int) {
-//     borrows write(v)
-//     requires inv != nil
-//     loop {
-//         invariant i >= 0
-//         invariant i <= len(v)
-//         decreases integer(len(v)) - i
-//     }
-//     // gobra[permission]: requires inv.inv(seq[int]{})
-//     // gobra[closure]: requires f implements fspec { inv}
-//     // gobra[permission]: ensures inv.inv(old(toSeq(v)))
-//     // gobra[pure function]: ensures forall i int :: i >= 0 && i < len(v) ==> v[i] == inv.res(old(toSeq(v))[:(i + 1)])
-//     // gobra[sequence]: s := toSeq(v)
-//     // gobra-note[permission]: invariant inv.inv(s[:i])
-//     // gobra-note[pure function]: invariant forall j int :: j >= 0 && j < i ==> v[j] == inv.res(s[:(j + 1)])
-//     // gobra-note[sequence]: invariant forall j int :: j >= i && j < len(v) ==> v[j] == s[j]
-//     // gobra[sequence]: assert v[i] == s[i]
-//     // gobra[sequence]: assert s[:(i + 1)] == s[:i] ++ seq[int]{s[i]}
-//     // gobra[sequence]: assert v[i] == inv.res(s[:(i + 1)])
-// }
+// What a call returns can depend on all calls before it. The Gobra contract
+// keeps them as ghost state, which has no counterpart.
+contract Step for func(int) int {
+    owns self
+    func (x int) (y int) { borrows write(self) }
+}
+
+func mapVec(v []int, inv Inv, f func(int) int) {
+    borrows write(v) && write(f)
+    requires inv != nil && f is Step
+    ensures f is Step
+    loop {
+        invariant i >= 0
+        invariant i <= len(v)
+        invariant f is Step
+        decreases integer(len(v)) - i
+    }
+    // gobra[permission]: requires inv.inv(seq[int]{})
+    // gobra[closure]: requires f implements fspec { inv}
+    // gobra[permission]: ensures inv.inv(old(toSeq(v)))
+    // gobra[pure function]: ensures forall i int :: i >= 0 && i < len(v) ==> v[i] == inv.res(old(toSeq(v))[:(i + 1)])
+    // gobra[sequence]: s := toSeq(v)
+    // gobra-note[permission]: invariant inv.inv(s[:i])
+    // gobra-note[pure function]: invariant forall j int :: j >= 0 && j < i ==> v[j] == inv.res(s[:(j + 1)])
+    // gobra-note[sequence]: invariant forall j int :: j >= i && j < len(v) ==> v[j] == s[j]
+    // gobra[sequence]: assert v[i] == s[i]
+    // gobra[sequence]: assert s[:(i + 1)] == s[:i] ++ seq[int]{s[i]}
+    // gobra[sequence]: assert v[i] == inv.res(s[:(i + 1)])
+}
 
 func test1() {
-    func cl(x int) int { ensures result == 3 * x }
+    func cl(x int) int {
+        implement Step {}
+        ensures result == 3 * x
+    }
     // gobra[closure contract]: proof cl implements fspec{Times3{}} { unfold Times3{}.inv(prev_calls) y = cl(prev_calls, x) as t3 fold Times3{}.inv(prev_calls ++ seq[int]{x}) }
 }
 
@@ -45,6 +56,7 @@ func test2() {
     func cl(x int) (y int) {
         borrows write(&n)
         ensures y == old(n) && n == old(n) + 1
+        implement Step {}
     }
     // gobra[closure contract]: proof cl implements fspec{CntFrom{&n, 7}} { unfold CntFrom{&n, 7}.inv(prev_calls) y = cl(prev_calls, x) as ctr fold CntFrom{&n, 7}.inv(prev_calls ++ seq[int]{x}) }
     // gobra[sequence]: assert *(CntFrom{&n, 7}).c == (CntFrom{&n, 7}).from + len((seq[int]{}))
@@ -55,6 +67,7 @@ func test3() {
     func cl(x int) (y int) {
         borrows write(&a)
         ensures a == old(a) + x && y == a
+        implement Step {}
     }
     // gobra[closure contract]: proof cl implements fspec{Acc{&a, 2}} { unfold Acc{&a, 2}.inv(prev_calls) y = cl(prev_calls, x) as accumulate assert (prev_calls ++ seq[int]{x})[:(len(prev_calls))] == prev_calls fold Acc{&a, 2}.inv(prev_calls ++ seq[int]{x}) }
     // gobra[ghost function]: assert *(Acc{&a, 2}).s == seqSum((seq[int]{})) + (Acc{&a, 2}).from

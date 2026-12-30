@@ -1,0 +1,118 @@
+from Prim.Native.Nat use suc, ℕ, ◌<◌
+from goverify.GV.Cmd use Calls
+from goverify.GV.Expr use Says
+from goverify.GV.Facts use in_region
+from goverify.GV.Permission use readable, returned
+from goverify.GV.Proof use after_quiet_call, nothing_lent, unchanged
+from goverify.GV.Solve use at_kept, below_next, numbers, words
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use at_end, at_start, computed, finishes, goes_on, index, ranges, reads
+from goverify.GV.World use Bits, Shares, World, at_index, mem_bits, to_int, word
+use goverify.Generated.examples_callbacks_Interface_contracts as N
+use goverify.Generated.examples_callbacks_Least order as G
+use native.Int as Z
+from native.Int use up
+from std.Bool use Bool, false, true
+from std.Path use refl, ◌≡◌
+mod examples_callbacks_Least (order : N.Order) where
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (deps : G.deps w args o) (requires : Says (G.spec_pre w args)) where
+  abbrev item : World → ℕ → Bits 64
+  item now j = at_index mem_bits now args.xs j
+
+  abbrev before : Bits 64 → Bits 64 → Bool
+  before = order.before args.less
+
+  -- No earlier element is less than `x`.
+  abbrev Least : World → ℕ → Bits 64 → Type 0
+  Least now i x = (j : ℕ) → j < i → before (item now j) x ≡ false
+
+  not_itself : (x : Bits 64) → before x x ≡ false
+  not_itself x = let no = requires.1.1.0 x in grind_qf
+
+  -- An element that is less than the least one so far is the least one now.
+  better : (now : World) (i : ℕ) (x : Bits 64)
+      → Least now i x
+      → before (item now i) x ≡ true
+      → Least now (suc i) (item now i)
+  better now i x least less =
+      below_next _ i
+        (λ j j<i.
+          let not_x : before x (item now i) ≡ false =
+            let no = requires.1.1.1.1 (item now i) x less in grind_qf in
+          let not_j = least j j<i in
+          let no =
+            requires.1.1.1.0 (item now i) x (item now j)
+              (λ e. absurd (grind_qf (e, not_x)), λ e. absurd (grind_qf (e, not_j))) in
+          grind_qf)
+        (not_itself (item now i))
+
+  body : G.Loop1_body q w args o args.xs
+  body now u here test =
+      let i : ℕ = u.loop1_index in
+      let at = index args.xs {i = i} test in
+      let can = readable args.xs start.part here.owned in
+      let (_, (from, (below, least))) = here.invariant in
+      let m : ℕ = up (to_int u.m) in
+      let inside : m < args.xs.size = omega (numbers, from, below) in
+      (reads at now can, ((from, inside, can m inside),
+        record {
+          meets = deps;
+          lent = nothing_lent;
+          requires = λ lent can. requires.1.0;
+          then = λ r later _ _ said.
+              let (held, same) =
+                after_quiet_call start.part here.valid here.owned (λ _. refl) (λ _. refl)
+                  said.frame in
+              let can_now = readable args.xs start.part held in
+              let kept : (j : ℕ) → j < args.xs.size → item later j ≡ item now j =
+                λ j j<n. at_kept mem_bits args.xs j (same _ (rw (in_region args.xs j j<n) refl)) in
+              let so_far : Least later i (item later m) = λ j j<i.
+                rw (kept j (omega (j<i, at.inside)), kept m inside)
+                  ((least j (rw at.now.0 j<i)).1.1) in
+              let is : r ≡ before (item later i) (item later m) =
+                rw (kept i at.inside, kept m inside) (rw at.now.0 at said.ensures) in
+              record {
+                then = λ yes.
+                    let from_i : Z.◌≤◌ (Z.of_nat 0) (to_int (word i)) = omega (numbers, at.now) in
+                    let below_i : Z.◌<◌ (to_int (word i)) (Z.of_nat args.xs.size) =
+                      omega (numbers, at.now, at.inside) in
+                    let next = better later i (item later m) so_far (grind_qf (yes, is)) in
+                    goes_on at.inside held (from_i, (below_i,
+                      λ j j<next.
+                        let j<n : j < args.xs.size = omega (at.next, j<next, at.inside) in
+                        ((j<n, can_now j j<n), (reads at later can_now,
+                          rw at.now.0 (next j (omega (at.next, j<next)))))));
+                otherwise = λ no.
+                    let next = below_next _ i so_far (grind_qf (no, is)) in
+                    goes_on at.inside held (from, (below,
+                      λ j j<next.
+                        let j<n : j < args.xs.size = omega (at.next, j<next, at.inside) in
+                        ((j<n, can_now j j<n), ((from, inside, can_now m inside),
+                          next j (omega (at.next, j<next))))));
+              };
+        }))
+
+  exit : G.Loop1_exit q w args o args.xs
+  unfolding at_index
+  exit now u here test = finishes here.owned λ back can.
+      let (i≤n, (from, (below, least))) = here.invariant in
+      let inside : up (to_int u.m) < args.xs.size = omega (numbers, from, below) in
+      let ok = returned args.xs can in
+      let last : Least now args.xs.size (item now (up (to_int u.m))) =
+        λ j j<n. (least j (omega (at_end args.xs test i≤n, j<n))).1.1 in
+      (from, (below, λ j j<n. ((j<n, ok j j<n), ((from, inside, ok _ inside), last j j<n))))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ _. (tt,
+        λ _. (λ x. (tt, λ _. tt),
+          λ _. (λ x2 x3 x4. (((tt, λ _. tt), λ _. (tt, λ _. tt)), λ _. (tt, λ _. tt)),
+            λ _ x5 x6. (tt, λ _. (tt, λ _. tt)))))),
+    λ requires.
+      let can = readable args.xs start.part (unchanged start) in
+      let some : 0 < args.xs.size = omega (numbers, requires.0) in
+      ranges (unchanged start)
+        (omega words, (omega (words, some), λ j j<0. absurd (omega (at_start, j<0))))
+        (body w q args o start deps requires) (exit w q args o start deps requires))

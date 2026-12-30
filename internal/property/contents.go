@@ -79,7 +79,7 @@ func (a *Adapter) entryValue(v ir.Value) ast.Expr {
 	a.old = true
 	out := a.expression(v)
 	a.old = false
-	if !references(v.Type) || ir.IsHandle(v.Type) || ir.IsInterface(v.Type) {
+	if !references(v.Type) || ir.IsHandle(v.Type) || ir.IsDynamic(v.Type) {
 		return out // such an input is always nil
 	}
 	if _, contents := ir.ContentsOf(v.Type); !contents {

@@ -162,6 +162,9 @@ func TypeString(t types.Type) string {
 		}
 		return named.Obj().Name() + "[" + strings.Join(args, ", ") + "]"
 	}
+	if named, ok := t.(*types.Named); ok && strings.HasPrefix(named.Obj().Name(), ClosurePrefix) {
+		return named.Obj().Name()
+	}
 	return types.TypeString(t, func(p *types.Package) string { return p.Name() })
 }
 

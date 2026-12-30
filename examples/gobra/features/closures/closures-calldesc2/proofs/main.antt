@@ -1,0 +1,93 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Facts use dec_enc, eqb_nat
+use goverify.GV.Interface as I
+use goverify.GV.Objects as J
+from goverify.GV.Objects use Mine, shown
+from goverify.GV.Proof use can_read, exists, nothing, nothing_lent, reads_old, writes_old
+from goverify.GV.Sound use Conditions, valid_new
+from goverify.GV.Steps use finishes
+use goverify.GV.World as W
+use goverify.Generated.features_closures_closures_2dcalldesc2_Interface_contracts as N
+from std.List use [], ◌∷◌
+from std.Path use refl, ◌∙◌, ◌≡◌
+use goverify.Generated.features_closures_closures_2dcalldesc2_main objects accumulate
+    main'cl_value_memory main'cl_Accumulate as G
+mod features_closures_closures_2dcalldesc2_main (objects : J.Objects)
+    (accumulate : N.Accumulate objects) (main'cl_value_memory : N.main'cl_value_memory objects)
+    (main'cl_Accumulate : N.main'cl_Accumulate objects accumulate) where
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    let captured : N.type_main'cl = W.cons (W.new (W.Bits 64) w.next) tt in
+    let cl =
+      I.of N.mem_main'cl
+        N.tag_func_github_com_peterzeller_go_verify_examples_gobra_features_closures_closures_calldesc2_main_cl
+        captured in
+    let now = W.alloc w (W.cells [ W.enc W.mem_bits (W.lit 0) ]) in
+    let shape = main'cl_value_memory.whole now.heap captured (λ l e. absurd cc, tt) in
+    let mine : Mine now (objects.at now.heap cl) = record {
+      ok = shape.ok;
+      full = λ l e. grind (shape.nodes l, e);
+    } in
+    let zero : accumulate.total (objects.at now.heap cl).value ≡ W.lit 0 =
+      main'cl_Accumulate.total now captured (shown mine) ∙ simp (eqb_nat, dec_enc) refl in
+    (tt,
+      λ requires. record {
+        meets = deps.0;
+        lent = record {
+          apart = grind only (objects.kept, main'cl_value_memory.parts, main'cl_value_memory.whole,
+              main'cl_Accumulate.is, main'cl_Accumulate.has, main'cl_Accumulate.own,
+              main'cl_Accumulate.total, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, exists (valid_new start.valid));
+          full = grind only (objects.kept, main'cl_value_memory.parts, main'cl_value_memory.whole,
+              main'cl_Accumulate.is, main'cl_Accumulate.has, main'cl_Accumulate.own,
+              main'cl_Accumulate.total, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, exists (valid_new start.valid));
+          part = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, exists (valid_new start.valid));
+        };
+        requires = λ lent can.
+            ((grind only (objects.kept, main'cl_value_memory.parts, main'cl_value_memory.whole,
+                  main'cl_Accumulate.is, main'cl_Accumulate.has, main'cl_Accumulate.own,
+                  main'cl_Accumulate.total, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, can),
+                main'cl_Accumulate.is now captured (shown mine) refl),
+              (grind only (objects.kept, main'cl_value_memory.parts, main'cl_value_memory.whole,
+                main'cl_Accumulate.is, main'cl_Accumulate.has, main'cl_Accumulate.own,
+                main'cl_Accumulate.total, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, can),
+              zero));
+        then = λ r later _ _ returned. record {
+          meets = deps.1;
+          lent = nothing_lent;
+          requires = λ lent can. grind only (routine, start.writes, can_read start, start.reads,
+              start.apart, reads_old start, writes_old start, returned.ensures, returned.frame.heap,
+              returned.frame.own, returned.frame.next, returned.gains.full, returned.gains.part,
+              returned.gains.pos, returned.gains.source, returned.apart, can);
+          then = λ r2 later2 _ _ returned2.
+              (grind only (routine, objects.kept, main'cl_value_memory.parts,
+                  main'cl_value_memory.whole, main'cl_Accumulate.is, main'cl_Accumulate.has,
+                  main'cl_Accumulate.own, main'cl_Accumulate.total, start.writes, can_read start,
+                  start.reads, start.apart, reads_old start, writes_old start, returned.ensures,
+                  returned.frame.heap, returned.frame.own, returned.frame.next, returned.gains.full,
+                  returned.gains.part, returned.gains.pos, returned.gains.source, returned.apart,
+                  returned2.ensures, returned2.frame.heap, returned2.frame.own,
+                  returned2.frame.next, returned2.gains.full, returned2.gains.part,
+                  returned2.gains.pos, returned2.gains.source, returned2.apart),
+                record {
+                  meets = deps.1;
+                  lent = nothing_lent;
+                  requires = λ lent can. grind only (routine, objects.kept,
+                      main'cl_value_memory.parts, main'cl_value_memory.whole, main'cl_Accumulate.is,
+                      main'cl_Accumulate.has, main'cl_Accumulate.own, main'cl_Accumulate.total,
+                      start.writes, can_read start, start.reads, start.apart, reads_old start,
+                      writes_old start, returned.ensures, returned.frame.heap, returned.frame.own,
+                      returned.frame.next, returned.gains.full, returned.gains.part,
+                      returned.gains.pos, returned.gains.source, returned.apart, returned2.ensures,
+                      returned2.frame.heap, returned2.frame.own, returned2.frame.next,
+                      returned2.gains.full, returned2.gains.part, returned2.gains.pos,
+                      returned2.gains.source, returned2.apart, can);
+                  then = λ r3 later3 _ _ returned3. finishes nothing λ _ _. tt;
+                });
+        };
+      })
