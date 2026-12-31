@@ -1053,7 +1053,7 @@ A package has at most one, in any of its contract files. It always describes the
 
 Each step has to be safe and each call has to meet the precondition of the `init` function. Therefore:
 
-- An `init` contract with `requires` or `borrows` needs a package contract. A `main` contract needs one too, unless it is only about [other packages](#initialization-with-other-packages).
+- An `init` contract with `requires` or `borrows` needs a package contract. A `main` contract with one of these needs a package contract too, in its own package or in one that it [imports](#initialization-with-other-packages).
 - With a package contract, each `init` function needs a contract too.
 - A clause about a value needs the permission for its variable. State it first, as `ensures write(&next)` does above.
 - `ensures`, `assumes`, `uses` and contracts of function literals in the initial values can stand in it. It can only [require](#initialization-with-other-packages) something about variables of imported packages. The numbers of these literals follow the source: file by file in the order of their names, and from top to bottom. The order in which Go runs them doesn't matter.
