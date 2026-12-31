@@ -1,8 +1,8 @@
 # Contracts across packages
 
-Status: design under review. The implementation follows the [stages](#stages) and assumes the [recommended answers](#questions) for now.
+Status: implemented as described, with the [recommended answers](#questions). [The language reference](../docs/goverify.md#contracts-across-packages) has the details. The questions are still open for review.
 
-Today a contract ends at the package boundary. A call of a function in another package of the same module needs an `extern func` contract, which is an unchecked assumption, or a [workspace](../docs/projects.md#verification-workspaces) with `--link`. Definitions, types and interface contracts can't be imported at all, and nothing can use the variables of another package.
+Before this change, a contract ended at the package boundary. A call of a function in another package of the same module needed an `extern func` contract, which is an unchecked assumption, or a [workspace](../docs/projects.md#verification-workspaces) with `--link`. Definitions, types and interface contracts couldn't be imported at all, and nothing could use the variables of another package.
 
 ## What you can write
 

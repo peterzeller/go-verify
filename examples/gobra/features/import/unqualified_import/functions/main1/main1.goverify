@@ -3,9 +3,4 @@
 
 package main1
 
-import "github.com/peterzeller/go-verify/examples/gobra/features/import/unqualified_import/functions/bar1"
-
 func foo() {}
-
-// This contract is checked in features/import/unqualified_import/functions/bar1.
-extern func bar1.Bar() {}

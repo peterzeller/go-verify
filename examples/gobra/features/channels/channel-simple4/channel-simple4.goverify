@@ -3,7 +3,7 @@
 
 package pkg
 
-// TODO needs an `extern func` contract for features/channels/bar.UseChannel.
+// TODO bar.UseChannel uses a channel, and channels aren't supported.
 func main() {
     // TODO gobra[permission]: assert c.IsChannel()
     // TODO gobra[permission]: assert c.BufferSize() == 0

@@ -1,5 +1,6 @@
 -- A map that remembers Fibonacci numbers, for same_package/pkg_init/fib
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from goverify.GV.Auto use constants
 from goverify.GV.Collect use has_keys
 from goverify.GV.Contents use keys, map_contents
 from goverify.GV.Expr use Fact, Says, also, call, each, eval, need, that
@@ -7,7 +8,7 @@ from goverify.GV.Facts use discr
 from goverify.GV.Maps use found_first, found_later, found_without, present_first
 from goverify.GV.Recursion use Gives, first_then, gives, if_false, if_true, smaller_gives
 from goverify.GV.World use
-    Dict, DictReadable, Shares, World, add, at_key, count, entries, eq_bits, found, has_key, hold,
+    Dict, DictReadable, Shares, World, add, at_key, bits_ext, count, entries, eq_bits, found, has_key, hold,
     lit, mem_bits, nth, present, sub, to_int, without
 from goverify.GV.Wrap use wrap
 use goverify.Generated.same_5fpackage_pkg_5finit_fib_Definitions_fib_5fspec as D
@@ -64,6 +65,39 @@ fib_small n h = sym (small n h).value
 pub fib_next :
     (n : W) → of_nat 2 ≤ to_int n → add (fib (sub n (lit 1))) (fib (sub n (lit 2))) ≡ fib n
 fib_next n h = sym (large n _ _ h (fib_is _) (fib_is _)).value
+
+-- The values that the tests assert
+pub fib_0 : fib (lit 0) ≡ lit 1
+unfolding constants
+fib_0 = (small (lit 0) (omega wrap)).value
+
+pub fib_1 : fib (lit 1) ≡ lit 1
+unfolding constants
+fib_1 = (small (lit 1) (omega wrap)).value
+
+-- `n` has the value `v` if the two numbers below it have the values `x` and `y`.
+sum : (n x y a b v : W)
+    → of_nat 2 ≤ to_int n
+    → sub n (lit 1) ≡ a
+    → sub n (lit 2) ≡ b
+    → add x y ≡ v
+    → fib a ≡ x
+    → fib b ≡ y
+    → fib n ≡ v
+sum n x y a b v h one two is first second =
+    sym (fib_next n h) ∙ simp (one, two, first, second, is)
+
+pub fib_2 : fib (lit 2) ≡ lit 2
+unfolding constants
+fib_2 =
+    sum (lit 2) (lit 1) (lit 1) (lit 1) (lit 0) (lit 2) (omega wrap) (bits_ext refl) (bits_ext refl)
+      (bits_ext refl) fib_1 fib_0
+
+pub fib_3 : fib (lit 3) ≡ lit 3
+unfolding constants
+fib_3 =
+    sum (lit 3) (lit 2) (lit 1) (lit 2) (lit 1) (lit 3) (omega wrap) (bits_ext refl) (bits_ext refl)
+      (bits_ext refl) fib_2 fib_1
 
 -- ── The map
 

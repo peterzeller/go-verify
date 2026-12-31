@@ -2,8 +2,6 @@
 
 package main
 
-import b "github.com/peterzeller/go-verify/examples/gobra/features/import/namespace_import/bar"
-
 func (r *Rectangle) Area() (res int) {
     borrows write(r)
     requires r != nil
@@ -16,13 +14,4 @@ func foo() {}
 func assert(ok bool) {
     requires ok
     unreachable assertionFailed
-}
-
-// This contract is checked in features/import/namespace_import/bar.
-extern func (r *b.Rectangle) Area() (res int) {
-    borrows write(r)
-    requires r != nil
-    ensures res == r.Width * r.Height
-    ensures old(r.Width) == r.Width
-    ensures old(r.Height) == r.Height
 }

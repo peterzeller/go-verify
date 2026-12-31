@@ -1,0 +1,24 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.issues__3000697_5fclient_main_2ecl_40pkg_2eClosureSpec as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps;
+      lent = record {
+        apart = grind only routine;
+        full = grind only (routine, start.writes);
+        part = grind only routine;
+      };
+      requires = λ lent can. grind only (routine, requires);
+      then = λ r later _ _ returned.
+          finishes
+            (record {
+              apart = grind only routine;
+              full = grind only (routine, returned.gains.full);
+              part = grind only routine;
+            })
+            λ back can. grind only (routine, requires);
+    })

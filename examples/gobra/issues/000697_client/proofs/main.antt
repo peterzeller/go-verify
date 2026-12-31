@@ -1,0 +1,56 @@
+from goverify.GV.Auto use routine
+use goverify.GV.Interface as I
+use goverify.GV.Objects as J
+from goverify.GV.Objects use Mine, shown
+from goverify.GV.Proof use can_read, exists, nothing, reads_old, writes_old
+from goverify.GV.Sound use Conditions, valid_new
+from goverify.GV.Steps use finishes
+use goverify.GV.World as W
+use goverify.Generated.issues__3000697_5fclient_Interface_contracts as N
+use goverify.Generated.issues__3000697_pkg_Interface_contracts as N_pkg
+use goverify.Generated.issues__3000697_5fclient_main objects closureSpec main'cl_value_memory
+    main'cl_pkg_ClosureSpec as G
+from std.List use [], ◌∷◌
+from std.Path use refl
+mod issues__3000697_5fclient_main (objects : J.Objects) (closureSpec : N_pkg.ClosureSpec objects)
+    (main'cl_value_memory : N.main'cl_value_memory objects)
+    (main'cl_pkg_ClosureSpec : N.main'cl_pkg_ClosureSpec objects closureSpec) where
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps;
+      lent = record {
+        apart = grind only (objects.kept, main'cl_value_memory.parts, main'cl_value_memory.whole,
+            main'cl_pkg_ClosureSpec.is, main'cl_pkg_ClosureSpec.has, main'cl_pkg_ClosureSpec.own,
+            start.writes, can_read start, start.reads, start.apart, reads_old start,
+            writes_old start, exists (valid_new start.valid));
+        full = grind only (objects.kept, main'cl_value_memory.parts, main'cl_value_memory.whole,
+            main'cl_pkg_ClosureSpec.is, main'cl_pkg_ClosureSpec.has, main'cl_pkg_ClosureSpec.own,
+            start.writes, can_read start, start.reads, start.apart, reads_old start,
+            writes_old start, exists (valid_new start.valid));
+        part = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, exists (valid_new start.valid));
+      };
+      requires = λ lent can.
+          ((grind only (objects.kept, main'cl_value_memory.parts, main'cl_value_memory.whole,
+                main'cl_pkg_ClosureSpec.is, main'cl_pkg_ClosureSpec.has,
+                main'cl_pkg_ClosureSpec.own, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, can),
+              let x = W.new (W.Bits 64) w.next in
+              let captured : N.type_main'cl = W.cons x tt in
+              let f =
+                I.of N.mem_main'cl
+                  N.tag_func_github_com_peterzeller_go_verify_examples_gobra_issues_000697_client_main_cl
+                  captured in
+              let now = W.alloc w (W.cells [ W.enc W.mem_bits (W.lit 0) ]) in
+              let shape = main'cl_value_memory.whole now.heap captured (λ l e. absurd cc, tt) in
+              let mine : Mine now (objects.at now.heap f) = record {
+                ok = shape.ok;
+                full = λ l e. grind (shape.nodes l, e);
+              } in
+              main'cl_pkg_ClosureSpec.is now captured (shown mine) refl),
+            grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, can));
+      then = λ r later _ _ returned. finishes nothing λ _ _. tt;
+    })

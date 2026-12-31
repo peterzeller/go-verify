@@ -53,7 +53,7 @@ const (
 
 var outcomes = []struct{ name, meaning string }{
 	{"verified", "Every function verifies and every claim of the Gobra test is translated."},
-	{"conditional", "As above, but the proof assumes the contract of another function: one that Gobra does not check either, one that is checked in another ported package, or one of the Go library."},
+	{"conditional", "As above, but the proof assumes the contract of another function: one that Gobra does not check either, or one of the Go library."},
 	{"nothing to prove", "The contracts load, but the test has no function body to verify."},
 	{"incomplete", "No function fails, but some claims of the Gobra test have no translation. They are kept as `TODO gobra[...]` comments."},
 	{"unproved", "go-verify accepts the functions, but the search leaves the proof of at least one open."},

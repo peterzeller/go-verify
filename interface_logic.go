@@ -55,8 +55,13 @@ func (c *interfaceContract) implements(t types.Type) bool {
 	case *types.Interface:
 		return types.Implements(t, want)
 	case *types.Signature:
-		if f := c.src.closureFunction(t); f != nil {
-			t = c.src.signatureOfFunction(f)
+		if named, ok := t.(*types.Named); ok {
+			// The function can belong to another package than the contract.
+			if src := c.src.sourceOf(named.Obj().Pkg()); src != nil {
+				if f := src.closureFunction(named); f != nil {
+					t = src.signatureOfFunction(f)
+				}
+			}
 		}
 		return types.Identical(t.Underlying(), want)
 	}

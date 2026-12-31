@@ -3,7 +3,6 @@
 
 package main
 
-import pkg "github.com/peterzeller/go-verify/examples/gobra/issues/000416/importedImplementationPkg"
 import "github.com/peterzeller/go-verify/examples/gobra/issues/000416/importedImplementationPkg/shape"
 
 // TODO calls Area, which go-verify cannot check yet.
@@ -17,10 +16,4 @@ func Area(s shape.Shape) (ret int) {
     ensures s != nil
     // TODO gobra[permission]: requires s.mem()
     // TODO gobra[permission]: ensures s.mem()
-}
-
-// This contract is checked in issues/000416/importedImplementationPkg.
-extern func (r *pkg.Rect) Area() (ret int) {
-    borrows read(r)
-    requires r != nil
 }

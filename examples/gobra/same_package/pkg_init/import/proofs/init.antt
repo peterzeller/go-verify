@@ -1,0 +1,229 @@
+from goverify.GV.Access use Held, both, none
+from goverify.GV.Auto use routine
+from goverify.GV.Facts use full_pos, in_dict, in_object, or_true, other_dict, same_loc
+from goverify.GV.Proof use can_read, nothing_lent
+from goverify.GV.Solve use words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use at, dict_at, entries, hold
+use goverify.Generated.same_5fpackage_pkg_5finit_import_init as G
+use goverify.Lemmas.Cache as C
+use goverify.Lemmas.Memo as M
+from native.Rat use ≤_trans, 𝟘, ◌≤◌
+from std.Bool use false
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+unfolding entries
+conditions w q args o start deps =
+    let p = args.fib'cache'addr' in
+    let x = args.x'addr' in
+    let variable =
+      λ (live : p.nil ≡ false). can_read start (at p 0) (rw (in_object p 0 live) grind) in
+    let borrowed : Held (both (C.region w p) none) q w = record {
+      apart = grind only (routine, start.apart);
+      full = λ l e. start.writes l (grind only (routine, e));
+      part = λ l e. start.reads l (grind only (routine, e));
+    } in
+    let read_x = λ (live : x.nil ≡ false). can_read start (at x 0) (rw (in_object x 0 live) refl) in
+    let contents = λ (live : p.nil ≡ false) (made : (C.map w p).nil ≡ false).
+      full_pos (C.borrows {p = p} borrowed live made).full in
+    ((tt,
+        λ live. (tt,
+          λ live_x. (((live_x, read_x live_x), tt),
+            λ _. (((live, variable live), tt),
+              λ made. (((live, variable live), ((λ _. contents live made.1, tt),
+                  λ _. ((λ _. contents live made.1, tt),
+                    λ _. (λ _. contents live made.1,
+                      λ i i<n.
+                        (tt, λ _. (λ _. contents live made.1, ((M.fib_is _).defined, tt))))))),
+                λ _. ((live, variable live), tt)))))),
+      λ requires.
+        let (live, (live_x, (is_ten, ((_, made), ((_, says), _))))) = requires in
+        let here = in_object p 0 live in
+        let here_x = in_object x 0 live_x in
+        let cached : M.Cached (C.listing w p) = M.from_contract w (C.map w p) says in
+        let ready0 : C.Ready q p x (C.listing w p) (w.heap (at x 0)) w = record {
+          mine = C.borrows borrowed live made;
+          other = other_dict x (C.map w p) live_x made λ l. grind only (routine, start.apart);
+          live_x = live_x;
+          readable = λ l e. start.reads l (rw e refl);
+          entries = refl;
+          value = refl;
+        } in
+        record {
+          meets = deps.0;
+          lent = nothing_lent;
+          requires = λ _ _. tt;
+          then = λ r1 now1 _ own1 back1.
+              let ready1 =
+                C.still_ready start.part start.valid ready0 back1.frame (λ _. refl) λ _. refl in
+              record {
+                meets = deps.1;
+                lent = C.lend start.part ready1.mine;
+                requires = λ lent can.
+                    let can_p = can (at p 0) (rw here refl) in
+                    let made1 = ready1.mine.made in
+                    let can_map =
+                      can (dict_at (C.map now1 p))
+                        (rw (in_dict (C.map now1 p) made1) (or_true _)) in
+                    (live, (grind only (routine, words), (((live, can_p), made1),
+                      (((live, can_p),
+                        M.to_contract now1 lent (C.map now1 p) (λ _. can_map)
+                          (rw ready1.entries cached)),
+                      ((live, can_p), tt)))));
+                then = λ r2 now2 _ own2 back2.
+                    let same = C.same_variable start.part back1.valid ready1.mine back2.frame in
+                    let kept_x =
+                      C.beside {x = x} start.part back1.valid ready1.readable back2.frame
+                        (λ l e. grind only (routine, e, ready1.other))
+                        λ l e. rw same (grind only (routine, e, ready1.other)) in
+                    let ready2 : C.Ready q p x (C.listing now2 p) (w.heap (at x 0)) now2 = record {
+                      mine = C.returned start.part back1.valid ready1.mine back2.frame;
+                      other = rw same ready1.other;
+                      live_x = live_x;
+                      readable = λ l e. (kept_x l e).1;
+                      entries = refl;
+                      value = (kept_x (at x 0) here_x).0 ∙ ready1.value;
+                    } in
+                    record {
+                      meets = deps.3;
+                      lent = nothing_lent;
+                      requires = λ _ _. grind only (routine, words);
+                      then = λ r3 now3 _ own3 back3.
+                          let ready3 =
+                            C.still_ready start.part back2.valid ready2 back3.frame (λ _. refl)
+                              λ _. refl in
+                          record {
+                            meets = deps.2;
+                            lent = nothing_lent;
+                            requires = λ _ _. grind only (routine, words, back3.ensures, M.fib_0);
+                            then = λ r4 now4 _ own4 back4.
+                                let ready4 =
+                                  C.still_ready start.part back3.valid ready3 back4.frame
+                                    (λ _. refl) λ _. refl in
+                                record {
+                                  meets = deps.3;
+                                  lent = nothing_lent;
+                                  requires = λ _ _. grind only (routine, words);
+                                  then = λ r5 now5 _ own5 back5.
+                                      let ready5 =
+                                        C.still_ready start.part back4.valid ready4 back5.frame
+                                          (λ _. refl) λ _. refl in
+                                      record {
+                                        meets = deps.2;
+                                        lent = nothing_lent;
+                                        requires = λ _ _.
+                                            grind only (routine, words, back5.ensures, M.fib_1);
+                                        then = λ r6 now6 _ own6 back6.
+                                            let ready6 =
+                                              C.still_ready start.part back5.valid ready5
+                                                back6.frame (λ _. refl) λ _. refl in
+                                            record {
+                                              meets = deps.3;
+                                              lent = nothing_lent;
+                                              requires = λ _ _. grind only (routine, words);
+                                              then = λ r7 now7 _ own7 back7.
+                                                  let ready7 =
+                                                    C.still_ready start.part back6.valid ready6
+                                                      back7.frame (λ _. refl) λ _. refl in
+                                                  record {
+                                                    meets = deps.2;
+                                                    lent = nothing_lent;
+                                                    requires = λ _ _.
+                                                        grind only
+                                                          (routine, words, back7.ensures, M.fib_2);
+                                                    then = λ r8 now8 _ own8 back8.
+                                                        let ready8 =
+                                                          C.still_ready start.part back7.valid
+                                                            ready7 back8.frame (λ _. refl)
+                                                            λ _. refl in
+                                                        record {
+                                                          meets = deps.3;
+                                                          lent = nothing_lent;
+                                                          requires =
+                                                            λ _ _. grind only (routine, words);
+                                                          then = λ r9 now9 _ own9 back9.
+                                                            let ready9 =
+                                                            C.still_ready start.part back8.valid
+                                                            ready8 back9.frame (λ _. refl)
+                                                            λ _. refl in
+                                                            record {
+                                                            meets = deps.2;
+                                                            lent = nothing_lent;
+                                                            requires = λ _ _. grind only (routine,
+                                                            words, back9.ensures, M.fib_3);
+                                                            then = λ r10 now10 _ own10 back10.
+                                                            let ready10 =
+                                                            C.still_ready start.part back9.valid
+                                                            ready9 back10.frame (λ _. refl)
+                                                            λ _. refl in
+                                                            record {
+                                                            meets = deps.2;
+                                                            lent = nothing_lent;
+                                                            requires = λ _ _. grind only (routine,
+                                                            words, back2.ensures, M.fib_3);
+                                                            then = λ r11 now11 _ own11 back11.
+                                                            let ready11 =
+                                                            C.still_ready start.part back10.valid
+                                                            ready10 back11.frame (λ _. refl)
+                                                            λ _. refl in
+                                                            let can_x =
+                                                            λ (h : now11.own (at x 0) ≤ 𝟘).
+                                                            (start.part (at x 0)).0 (
+                                                            ≤_trans (q (at x 0))
+                                                            (now11.own (at x 0)) 𝟘
+                                                            (ready11.readable (at x 0) here_x) h) in
+                                                            ((live_x, can_x),
+                                                            record {
+                                                            meets = deps.2;
+                                                            lent = nothing_lent;
+                                                            requires = λ _ _.
+                                                            grind only
+                                                            (routine, words, ready11.value, is_ten);
+                                                            then = λ r12 now12 _ own12 back12.
+                                                            let ready12 =
+                                                            C.still_ready start.part back11.valid
+                                                            ready11 back12.frame (λ _. refl)
+                                                            λ _. refl in
+                                                            finishes
+                                                            (record {
+                                                            apart = grind only (routine,
+                                                            ready12.mine.apart, ready12.other);
+                                                            full = λ l e.
+                                                            rw
+                                                            (same_loc l (dict_at (C.map now12 p))
+                                                            (grind only (routine, e)))
+                                                            ready12.mine.full;
+                                                            part = λ l e. grind only (routine, e,
+                                                            ready12.readable l,
+                                                            ready12.mine.part l);
+                                                            })
+                                                            λ back can.
+                                                            let here_can =
+                                                            can (at p 0)
+                                                            (grind only (routine, here)) in
+                                                            let made12 = ready12.mine.made in
+                                                            let can_map =
+                                                            can (dict_at (C.map now12 p)) (
+                                                            grind only (routine,
+                                                            in_dict (C.map now12 p) made12)) in
+                                                            (((live, here_can), tt),
+                                                            ((live, here_can),
+                                                            M.to_contract now12 back (C.map now12 p)
+                                                            (λ _. can_map)
+                                                            (rw ready12.entries (
+                                                            M.from_contract (hold now2 own2)
+                                                            (C.map now2 p) back2.ensures.1.0.1))));
+                                                            });
+                                                            };
+                                                            };
+                                                        };
+                                                  };
+                                            };
+                                      };
+                                };
+                          };
+                    };
+              };
+        })

@@ -3,11 +3,13 @@
 package main
 
 import "github.com/peterzeller/go-verify/examples/gobra/same_package/pkg_init/fib"
-import "github.com/peterzeller/go-verify/examples/gobra/same_package/pkg_init/concfib"
 
 // gobra-diff[contract]: Gobra has `dup pkgInvariant acc(DupPkgInv(), _)`, a predicate for `x`.
-// TODO the steps are safe, but it relies on `init`, which can't be verified yet.
+// gobra-diff[added]: the permissions of `fib`. In Gobra, `init` gets them from the package invariant of the import.
 package {
+    borrows read(&fib.cache) && write(fib.cache)
+    requires fib.cache != nil && fib.cached(fib.cache)
+    ensures fib.cache != nil && fib.cached(fib.cache)
     ensures read(&x)
     ensures x == 10
 }
@@ -15,13 +17,14 @@ package {
 // gobra-note[interface contract]: decreases m()
 
 // gobra-diff[added]: Gobra checks `init` without a contract.
-// TODO the contracts of the imported functions do not say what they return; that needs contracts with recursive definitions in the imported package.
 func init() {
-    borrows read(&x)
+    borrows read(&x) && read(&fib.cache) && write(fib.cache)
     requires x == 10
+    requires fib.cache != nil && fib.cached(fib.cache)
+    ensures fib.cached(fib.cache)
 }
 
-// TODO the contracts of the imported functions do not say what they return; that needs contracts with recursive definitions in the imported package.
+// TODO the contracts in concfib don't say what its functions return, because the invariant of its lock can't be stated.
 func Test() {}
 
 func TestOpenDupInv() {
@@ -35,52 +38,13 @@ func valX() (r int) {
 
 func foo() {}
 
-// TODO the contracts of the imported functions do not say what they return; that needs contracts with recursive definitions in the imported package.
+// gobra-diff[contract]: Gobra has `requires fib.StaticInv()`, a predicate for these clauses.
 func main() {
-    // TODO gobra[permission]: requires fib.StaticInv()
+    borrows read(&fib.cache) && write(fib.cache)
+    requires fib.cache != nil && fib.cached(fib.cache)
 }
 
 func assert(ok bool) {
     requires ok
     unreachable assertionFailed
-}
-
-// This contract is checked in same_package/pkg_init/concfib.
-extern func concfib.FibV1(n int) (res int) {
-    requires 0 <= n
-    // gobra-note[recursive pure function]: ensures res == FibSpec(n)
-}
-
-// This contract is checked in same_package/pkg_init/concfib.
-extern func concfib.FibSpec(n int) int {
-    requires 0 <= n
-}
-
-// This contract is checked in same_package/pkg_init/concfib.
-extern func concfib.AcquireDupPkgInv() {
-    // gobra-note[permission]: ensures acc(lock.LockP(), _)
-    // gobra-note[predicate value]: ensures lock.LockInv() == lockInv{}
-}
-
-// This contract is checked in same_package/pkg_init/fib.
-extern func fib.Fib(n int) (res int) {
-    requires 0 <= n
-    // TODO gobra[permission]: requires acc(&cache, _)
-    // TODO gobra[permission]: requires acc(cache)
-    // TODO gobra[set]: requires 0 elem domain(cache)
-    // TODO gobra[set]: requires 1 elem domain(cache)
-    // TODO gobra[quantifier]: requires forall i int :: i elem domain(cache) ==> 0 <= i
-    // TODO gobra[quantifier]: requires forall i int :: i elem domain(cache) ==> cache[i] == FibSpec(i)
-    // gobra-note[permission]: ensures acc(&cache, _)
-    // gobra-note[permission]: ensures acc(cache)
-    // gobra-note[set]: ensures 0 elem domain(cache)
-    // gobra-note[set]: ensures 1 elem domain(cache)
-    // gobra-note[quantifier]: ensures forall i int :: i elem domain(cache) ==> 0 <= i
-    // gobra-note[quantifier]: ensures forall i int :: i elem domain(cache) ==> cache[i] == FibSpec(i)
-    // gobra-note[recursive pure function]: ensures res == FibSpec(n)
-}
-
-// This contract is checked in same_package/pkg_init/fib.
-extern func fib.FibSpec(n int) int {
-    requires 0 <= n
 }

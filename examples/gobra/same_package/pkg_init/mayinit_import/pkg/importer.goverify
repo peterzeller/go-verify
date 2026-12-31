@@ -2,13 +2,6 @@
 
 package pkg
 
-import "github.com/peterzeller/go-verify/examples/gobra/same_package/pkg_init/mayinit_import/bar"
-
 func four() (res int) {
     ensures res == 4
-}
-
-// This contract is checked in same_package/pkg_init/mayinit_import/bar.
-extern func bar.Double(x int) (res int) {
-    ensures res == 2 * x
 }

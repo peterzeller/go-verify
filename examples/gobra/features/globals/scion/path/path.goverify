@@ -19,7 +19,7 @@ func init() {
 
 // gobra-diff[added]: `requires 0 <= pathMeta.Type`.
 // gobra-diff[added]: `requires integer(pathMeta.Type) < 256`.
-// TODO needs an `extern func` contract for features/globals/scion/monotonicset.Add.
+// TODO `panic` isn't supported, and the contracts of monotonicset don't say yet what a set contains.
 func RegisterPath(pathMeta Metadata) {
     requires 0 <= pathMeta.Type
     requires integer(pathMeta.Type) < 256
@@ -49,25 +49,4 @@ func (t Type) String() string {
 func assert(ok bool) {
     requires ok
     unreachable assertionFailed
-}
-
-// This contract is checked in features/globals/scion/monotonicset.
-extern func (b monotonicset.BoundedMonotonicSet) DoesNotContainImpliesNotFContains(i uint16) {
-    requires 0 <= i
-    requires i < 256
-    ensures 0 <= i
-    ensures i < 256
-    ensures 0 <= i
-    ensures i < 256
-    // TODO gobra[permission]: requires forall i uint16 :: 0 <= i && i < 256 ==> acc(b.valuesMap[i], 1 / 2)
-    // TODO gobra[permission]: requires acc(b.valuesMap[i], 1 / 4)
-    // TODO gobra[quantifier]: requires forall i uint16 :: 0 <= i && i < 256 ==> i elem domain(b.valuesMap)
-    // TODO gobra[set]: requires i elem domain(b.valuesMap)
-    // TODO gobra[pointer dereference]: requires !(*b.valuesMap[i])
-    // gobra-note[quantifier]: ensures forall i uint16 :: 0 <= i && i < 256 ==> i elem domain(b.valuesMap)
-    // gobra-note[permission]: ensures forall i uint16 :: 0 <= i && i < 256 ==> acc(b.valuesMap[i], 1 / 2)
-    // gobra-note[set]: ensures i elem domain(b.valuesMap)
-    // gobra-note[permission]: ensures acc(b.valuesMap[i], 1 / 4)
-    // gobra-note[pointer dereference]: ensures !(*b.valuesMap[i])
-    // gobra-note[pointer dereference]: ensures !b.FContains(i)
 }

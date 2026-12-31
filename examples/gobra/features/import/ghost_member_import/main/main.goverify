@@ -2,7 +2,6 @@
 
 package main
 
-// TODO needs an `extern func` contract for features/import/ghost_member_import/bar.Area.
 func foo() {
     // TODO gobra[predicate]: fold b.RectMem(&r)
 }

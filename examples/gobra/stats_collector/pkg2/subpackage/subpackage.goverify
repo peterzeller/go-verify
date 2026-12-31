@@ -3,13 +3,6 @@
 
 package subpackage
 
-import s "github.com/peterzeller/go-verify/examples/gobra/stats_collector/pkg1/subpackage"
-
 func Test(d int) (ret int) {
-    ensures ret < 0
-}
-
-// This contract is checked in stats_collector/pkg1/subpackage.
-extern func s.Test(d int) (ret int) {
     ensures ret < 0
 }

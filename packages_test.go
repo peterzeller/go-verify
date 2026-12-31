@@ -214,6 +214,13 @@ func TestPackageInterfaces(t *testing.T) {
 		"same contract for a part": {"type wrap struct{ r stream.Reader }\n\nfunc (w *wrap) Next() int { return w.r.Next() }\n", imports +
 			"memory (w *wrap) { owns w owns w.r }\n" +
 			"implement stream.Finite for (w *wrap) { requires w.r is stream.Finite def left() natural { return w.r.left() } }\n", "", unsupported, "needs a decreases clause for Next"},
+		"function literal": {"func Three() func() int { return func() int { return 3 } }\n", imports +
+			"func Three() func() int { ensures result is stream.Constant && result.value() == 3 " +
+			"func 1() int { implement stream.Constant { def value() int { return 3 } } } }\n",
+			"\ncontract Constant for func() int { def value() int func() int { ensures result == self.value() } }\n", verified, ""},
+		"literal of another type": {"func Three() func() int { return func() int { return 3 } }\n", imports +
+			"func Three() func() int { func 1() int { implement stream.Constant { def value() int { return 3 } } } }\n",
+			"\ncontract Constant for func(int) int { def value() int func(x int) int { ensures result == self.value() } }\n", invalid, "doesn't implement func(int) int"},
 		"names of the declaring file": {"", imports + fileBlock, "\ndef some(n natural) bool { return n > 0 }\n", verified, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
