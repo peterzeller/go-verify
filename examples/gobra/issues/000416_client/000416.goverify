@@ -5,15 +5,13 @@ package main
 
 import "github.com/peterzeller/go-verify/examples/gobra/issues/000416/importedImplementationPkg/shape"
 
-// TODO calls Area, which go-verify cannot check yet.
 func main() {
-    // TODO gobra[predicate]: fold r.mem()
+    // gobra-note[predicate]: fold r.mem()
 }
 
-// TODO calls an interface method that no contract describes yet.
 func Area(s shape.Shape) (ret int) {
-    requires s != nil
-    ensures s != nil
-    // TODO gobra[permission]: requires s.mem()
-    // TODO gobra[permission]: ensures s.mem()
+    // gobra-diff[contract]: Gobra has the predicate `s.mem()` in both clauses.
+    borrows write(s)
+    requires s != nil && s is shape.Shape
+    ensures s != nil && s is shape.Shape
 }

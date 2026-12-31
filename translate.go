@@ -243,10 +243,10 @@ func (v *valueBuilder) callStatement(c *ast.CallExpr) ir.Cmd {
 	if name == "" {
 		v.rejectCall(c)
 	}
-	if pos, ok := v.d.unreachable[v.spelled(name)]; ok {
+	if clause, pos, ok := v.named(v.d.unreachable, name); ok {
 		// Reject before evaluating even the receiver and arguments. Any
 		// execution reaching this statement violates total correctness.
-		v.rejected[v.spelled(name)] = true
+		v.rejected[clause] = true
 		v.sites = append(v.sites, fmt.Sprintf("unreachable %s %s at %s", name, pos, v.position(c)))
 		return ir.Reject{}
 	}
@@ -271,7 +271,7 @@ func (v *valueBuilder) helper(c *ast.CallExpr, name string) (int, *ir.Contract) 
 	if m := v.abstractCall(c); m != nil {
 		return v.dispatchedHelper(c, m)
 	}
-	called := v.spelled(name)
+	called := name
 	if fn := v.called(name); fn != nil {
 		d := v.d
 		if v.implicit {
@@ -291,7 +291,7 @@ func (v *valueBuilder) helper(c *ast.CallExpr, name string) (int, *ir.Contract) 
 	n := slices.IndexFunc(v.deps, func(d dependency) bool { return d.name == name && !d.abstract })
 	if n < 0 {
 		n = len(v.deps)
-		_, assumed := v.d.assumes[called]
+		_, at, assumed := v.named(v.d.assumes, called)
 		spec := v.spec.imports.helpers[name]
 		if spec != nil {
 			assumed = true
@@ -300,7 +300,7 @@ func (v *valueBuilder) helper(c *ast.CallExpr, name string) (int, *ir.Contract) 
 			target := v.source.target(name)
 			b := target.src.bind(target.name)
 			if assumed && b.implicit {
-				fail(invalid, v.d.assumes[called], "assumes %s requires an explicit helper contract", name)
+				fail(invalid, at, "assumes %s requires an explicit helper contract", name)
 			}
 			spec = target.src.signature(b)
 		}
@@ -315,7 +315,7 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, se
 	if seq == nil {
 		v.reject(c, "helper call in a conditionally evaluated operand")
 	}
-	if _, ok := v.d.unreachable[v.spelled(name)]; ok {
+	if _, _, ok := v.named(v.d.unreachable, name); ok {
 		v.reject(c, "unreachable requires a standalone call statement")
 	}
 	n, spec := v.helper(c, name)

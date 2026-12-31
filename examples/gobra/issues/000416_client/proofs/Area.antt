@@ -1,0 +1,29 @@
+from goverify.GV.Auto use routine
+use goverify.GV.Objects as J
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.issues__3000416_importedImplementationPkg_shape_Interface_contracts as N_shape
+use goverify.Generated.issues__3000416_5fclient_Area objects shape as G
+mod issues__3000416_5fclient_Area (objects : J.Objects) (shape : N_shape.Shape objects) where
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given. (grind only (routine, start.writes, start.apart), tt)),
+    λ requires. record {
+      meets = deps;
+      lent = record {
+        apart = grind only (routine, start.apart);
+        full = grind only (routine, start.writes);
+        part = grind only routine;
+      };
+      requires = λ lent can. (grind only (routine, requires, can), grind only (routine, requires));
+      then = λ r later _ _ returned.
+          finishes
+            (record {
+              apart = grind only (routine, returned.ensures);
+              full = grind only (routine, returned.gains.full);
+              part = grind only routine;
+            })
+            λ back can. (grind only (routine, requires), (grind only (routine, returned.apart, can),
+              grind only (routine, returned.ensures)));
+    })

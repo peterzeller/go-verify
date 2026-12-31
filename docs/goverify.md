@@ -1091,7 +1091,7 @@ func Twice() int {
 ### Calls
 
 - **A call uses the contract that the other package gives the function.** This needs no import in the contract file. It works for functions and for methods, such as `u.ID()` for a `*users.User`.
-- **The other function has to be verified too.** `check` follows the call and checks its proof. Without one, the caller is `UNPROVED`. `assumes counter.Next` in the contract of the caller makes the result `CONDITIONAL` instead.
+- **The other function has to be verified too.** `check` follows the call and checks its proof. Without one, the caller is `UNPROVED`. `assumes counter.Next` in the contract of the caller makes the result `CONDITIONAL` instead, and `assumes users.User.ID` does so for a method. `unreachable` takes the same names.
 - **A choice between contracts** works as in one package: `uses counter.Next.fast` for a [named specification](#named-specifications), and `uses files.file.Next.stream.Finite` for a method that only has the contract of an [implement block](#implement-a-contract).
 - **An `extern func` for the function takes precedence** in the file that declares it. The result is then conditional.
 

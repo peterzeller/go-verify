@@ -819,6 +819,15 @@ func (p *parser) qualifiedName() lexeme {
 	return a
 }
 
+// calleeName is the name of a function or method, maybe of another package.
+func (p *parser) calleeName() lexeme {
+	a := p.qualifiedName()
+	if p.eat(".") {
+		a.text += "." + p.name().text
+	}
+	return a
+}
+
 func (p *parser) contract(d *declaration, data []byte) {
 	assumptions := make(map[string]token.Position)
 	unreachable := make(map[string]token.Position)
@@ -863,7 +872,7 @@ func (p *parser) contract(d *declaration, data []byte) {
 		case "uses":
 			p.use(d)
 		case "assumes", "unreachable":
-			a := p.qualifiedName()
+			a := p.calleeName()
 			if t.text == "unreachable" {
 				if _, ok := unreachable[a.text]; ok {
 					fail(invalid, a.pos, "duplicate unreachable %s", a.text)

@@ -3,4 +3,11 @@
 
 package termination
 
-func test() {}
+// The four functions never end, so go-verify rejects them. Gobra also reports
+// that, but only in their package.
+func test() {
+    assumes foo.Pure_foo_function
+    assumes foo.Foo.Pure_foo_method
+    assumes foo.Foo_function
+    assumes foo.Foo.Foo_method
+}

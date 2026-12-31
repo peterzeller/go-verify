@@ -3,8 +3,14 @@
 
 package pkg
 
+import "github.com/peterzeller/go-verify/examples/gobra/issues/000416/importedImplementationPkg/shape"
+
 // gobra-note[predicate]: pred (r *Rect) mem() { acc(r, 1/2) }
-// TODO gobra[implementation proof]: (*Rect) implements shape.Shape { pure (r *Rect) Size() bool { return unfolding r.mem() in r.Size() } (r *Rect) Area() (ret int) { unfold r.mem() ret = r.Area() fold r.mem() } }
+// gobra-note[implementation proof]: (*Rect) implements shape.Shape { pure (r *Rect) Size() bool { return unfolding r.mem() in r.Size() } (r *Rect) Area() (ret int) { unfold r.mem() ret = r.Area() fold r.mem() } }
+
+implement shape.Shape for (r *Rect) {
+    def size_() bool { return r.Width >= 0 && r.Height >= 0 }
+}
 
 func (r *Rect) Size() bool {
     borrows read(r)

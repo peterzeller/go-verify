@@ -525,6 +525,17 @@ func (t *translation) allSpellings(name string) []string {
 	return []string{name}
 }
 
+// named finds the clause about a called function. The clause can use any name
+// that the contract file has for the package of the function.
+func (t *translation) named(clauses map[string]token.Position, name string) (spelling string, pos token.Position, ok bool) {
+	for _, spelling := range t.allSpellings(name) {
+		if pos, ok := clauses[spelling]; ok {
+			return spelling, pos, true
+		}
+	}
+	return name, token.Position{}, false
+}
+
 // called finds the function for the name of a dependency.
 func (s *source) called(name string) *function {
 	t := s.target(functionName(name))
@@ -546,12 +557,13 @@ func (v *valueBuilder) resolveCallees(fn *function) {
 			continue
 		}
 		callee, _ := v.callee(c)
-		name := v.spelled(callee)
-		clause, pos := "assumes", v.d.assumes[name]
-		if at, ok := v.d.unreachable[name]; ok {
-			clause, pos = "unreachable", at
-		} else if _, ok := v.d.assumes[name]; !ok {
-			continue
+		clause := "unreachable"
+		name, pos, ok := v.named(v.d.unreachable, callee)
+		if !ok {
+			clause = "assumes"
+			if name, pos, ok = v.named(v.d.assumes, callee); !ok {
+				continue
+			}
 		}
 		old, ok := uses[name]
 		if !ok {

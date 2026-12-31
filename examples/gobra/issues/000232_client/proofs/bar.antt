@@ -1,0 +1,17 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.issues__3000232_bug_Interface_contracts as N_bug
+use goverify.Generated.issues__3000232_5fclient_bar the_i as G
+mod issues__3000232_5fclient_bar (the_i : N_bug.I') where
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires. record {
+      meets = deps;
+      lent = nothing_lent;
+      requires = λ lent can. grind only (routine, requires);
+      then = λ r later _ _ returned.
+          finishes nothing λ back can. grind only (routine, returned.ensures);
+    })

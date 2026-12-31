@@ -4,5 +4,6 @@
 package subpackage
 
 func Test(d int) (ret int) {
+    assumes subpackage.Test
     ensures ret < 0
 }
