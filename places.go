@@ -98,6 +98,9 @@ func (t *translation) placeNodes(kind, callee string) []ast.Node {
 
 // calledName is the name of a called function in a contract, or "".
 func (t *translation) calledName(c *ast.CallExpr) string {
+	if t.panics(c) {
+		return "panic"
+	}
 	var id *ast.Ident
 	switch f := ast.Unparen(c.Fun).(type) {
 	case *ast.Ident:
@@ -229,7 +232,7 @@ func (v *valueBuilder) asserts(when string, node ast.Node, pos token.Pos) []ir.C
 func (v *valueBuilder) unreachedPlaces() {
 	for _, a := range v.d.annotations {
 		if len(a.asserts) > 0 && !v.reached[a] {
-			fail(invalid, a.pos, "%s names a statement that the contract marks unreachable", a.place)
+			fail(invalid, a.pos, "%s names a statement inside a call that has to be unreachable", a.place)
 		}
 	}
 }

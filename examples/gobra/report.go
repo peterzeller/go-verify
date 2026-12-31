@@ -462,7 +462,7 @@ func (t *test) evaluate(text string) error {
 		}
 		assumed, known := contracts[name]
 		if spec := specName.FindStringSubmatch(m[3]); spec != nil {
-			implements[name], known = true, true
+			implements[name], known, assumed = true, true, false
 			name += " as " + spec[1]
 			reason = strings.TrimSpace(strings.TrimPrefix(reason, strings.TrimSpace(spec[0])))
 		}
@@ -473,9 +473,10 @@ func (t *test) evaluate(text string) error {
 		if !known && !literalOf(contracts, name) {
 			return fmt.Errorf("a result for %s, which has no contract", name)
 		}
-		if assumed && (o <= unproved || reason == "unsupported call statement, expected a direct helper") {
+		if assumed && o <= unproved {
 			// The Gobra test does not verify the body, which is often just a
-			// panic. Callers assume the contract.
+			// panic. Callers assume the contract. That a method satisfies an
+			// interface contract is a claim of its own.
 			continue
 		}
 		raise(o)

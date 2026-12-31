@@ -129,6 +129,7 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 | [Push, FirstKid and Rename](examples/types/references.go) | Work with types that refer to themselves, nested slices, embedded fields and pointer keys |
 | [Unpack, Must and Side](examples/types/interfaces.go) | Store a value in an [interface](docs/values.md#interfaces) and assert its dynamic type |
 | [Next, Square and init](examples/state/state.goverify) | Read and change [package variables](docs/goverify.md#package-variables-and-initialization), and prove what holds after the `init` functions. [program](examples/program) does the same for `main` |
+| [Register and Index](examples/panics/panics.goverify) | Prove that a [`panic`](docs/goverify.md#panics) is never reached |
 | [Join3, Fold and Drain](examples/interfaces) | Call methods under [interface contracts](docs/goverify.md#interface-contracts) that link each value to a mathematical model, for plain values, objects and wrappers |
 | [Mirror and Swap](examples/models) | Describe a tree of pointers and a stack behind an interface with [mathematical types](docs/goverify.md#mathematical-types) and definitions that work for every element type |
 | [Count](examples/readers/readers.goverify) | Read any `io.Reader` that ends, with a [measure](docs/goverify.md#a-reader-that-ends) that its contract provides |

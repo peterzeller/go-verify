@@ -1,15 +1,29 @@
 from goverify.GV.Auto use routine
-from goverify.GV.Proof use nothing, nothing_lent
 from goverify.GV.Sound use Conditions
 from goverify.GV.Steps use finishes
 use goverify.Generated.features_globals_scion_path_scion_base_RegisterPath as G
 
 pub conditions : Conditions G.program
-conditions w q args o start deps = ((tt, λ _. tt),
+conditions w q args o start deps = ((tt,
+      λ given.
+        (tt, λ given2. (grind only (routine, start.writes, given), (grind only routine, tt)))),
     λ requires. record {
       meets = deps;
-      lent = nothing_lent;
+      lent = record {
+        apart = grind only routine;
+        full = grind only (routine, start.writes);
+        part = grind only routine;
+      };
       requires = λ lent can. (grind only (routine, requires), (grind only (routine, requires),
-          (grind only routine, grind only routine)));
-      then = λ r later _ _ returned. finishes nothing λ _ _. tt;
+          (grind only routine, (grind only routine, (grind only (routine, requires, can),
+          (grind only routine, grind only (routine, requires)))))));
+      then = λ r later _ _ returned.
+          finishes
+            (record {
+              apart = grind only routine;
+              full = grind only (routine, returned.gains.full);
+              part = grind only routine;
+            })
+            λ back can. (grind only (routine, requires, can), (grind only routine,
+              grind only (routine, returned.ensures)));
     })

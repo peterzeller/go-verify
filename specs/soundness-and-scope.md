@@ -65,7 +65,7 @@ The following are questions to classify, not a list of approved first-version fe
 | Bounds violations | Included operations and supported container types |
 | Nil dereferences | Supported pointer operations and aliasing model |
 | Invalid arithmetic operations | Exact operations and target-dependent semantics |
-| Explicit panics and panic propagation | Whether all panics are excluded or specified panic behavior is allowed |
+| Explicit panics and panic propagation | [Excluded](../docs/goverify.md#panics): a proof shows that no `panic` is reached. Whether contracts can specify panics is open. |
 | Failed type assertions and invalid interface operations | Whether interfaces are supported |
 | Invalid channel or map operations | Whether these types and concurrent access are supported |
 | Recovery | Whether `recover` is supported and what counts as an error |
@@ -83,7 +83,7 @@ Open decisions include:
 - Supported values, heap allocation, mutation, and aliasing.
 - Integer, floating-point, string, and conversion semantics.
 - Loops, recursion, function values, closures, interfaces, and generics.
-- Deferred calls, panic, and recovery. [Package variables and initialization](package-state.md) are supported.
+- Deferred calls, functions that may panic, and recovery. [Package variables and initialization](package-state.md) are supported.
 - Standard library, external dependencies, operating-system interaction, and nondeterminism.
 
 ## Trust model

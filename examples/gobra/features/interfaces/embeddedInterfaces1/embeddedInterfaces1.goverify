@@ -55,7 +55,7 @@ func (x test2) h() (res int) {
 // Assumed: the Gobra test gives this function no checked body.
 func (x test2) h1() {}
 
-// TODO calls test.g, which go-verify cannot check yet.
+// TODO needs the implement blocks of test1 and test2, whose methods have no checked body.
 func main() {}
 
 func assert(ok bool) {

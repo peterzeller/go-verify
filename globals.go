@@ -136,7 +136,7 @@ func (s *source) usesOf(f *function) *uses {
 	}
 	s.localsOf(f)
 	called := map[*ast.Ident]bool{}
-	for n := range inside(f.Body) {
+	for n := range s.evaluated(f.Body) {
 		switch x := n.(type) {
 		case *ast.CallExpr:
 			if lit := s.literalAt(f, x.Fun); lit != nil {

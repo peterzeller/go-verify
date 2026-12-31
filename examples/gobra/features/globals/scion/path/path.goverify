@@ -19,10 +19,14 @@ func init() {
 
 // gobra-diff[added]: `requires 0 <= pathMeta.Type`.
 // gobra-diff[added]: `requires integer(pathMeta.Type) < 256`.
-// TODO `panic` isn't supported, and the contracts of monotonicset don't say yet what a set contains.
+// gobra-diff[added]: `requires !registeredPaths[pathMeta.Type].inUse`. Gobra says this about the set of registered types.
+// gobra-diff[added]: `ensures registeredPaths[pathMeta.Type].inUse`.
 func RegisterPath(pathMeta Metadata) {
     requires 0 <= pathMeta.Type
     requires integer(pathMeta.Type) < 256
+    borrows write(&registeredPaths)
+    requires !registeredPaths[pathMeta.Type].inUse
+    ensures registeredPaths[pathMeta.Type].inUse
     // TODO gobra[permission]: requires acc(&registeredPaths)
     // TODO gobra[permission]: requires registeredKeys.Inv()
     // TODO gobra[pure function]: requires RegisteredTypes().DoesNotContain(uint16(pathMeta.Type))

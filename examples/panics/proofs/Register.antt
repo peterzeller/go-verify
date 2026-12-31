@@ -1,0 +1,45 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use after_store, unchanged
+from goverify.GV.Solve use item_other, word_up
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use at, cons, mem_array, to_int, word
+use goverify.Generated.examples_panics_Register as G
+use native.Int as Z
+from std.Bool use false, true
+from std.List use []
+from std.Path use ap, ◌∙◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given2. (tt,
+        λ given3. (tt,
+          λ given4. (tt,
+            λ given5. (grind only (routine, start.writes, given2, given3, given4, given5),
+              (grind only (routine, start.writes, given2, given3, given4, given5), tt)))))),
+    λ requires. (grind only (routine, start.writes, requires),
+      (grind only (routine, start.writes, requires),
+      record {
+        then = λ yes. grind only (routine, start.writes, requires, yes);
+        otherwise = λ no. (grind only (routine, start.writes, requires, no),
+            (grind only (routine, start.writes, requires, no),
+            (grind only (routine, start.writes, requires, no),
+            record {
+              owned = grind only (routine, start.writes, requires, no);
+              then = finishes (after_store (unchanged start)) λ back can.
+                  ((grind only (routine, start.writes, requires, no, can),
+                      (grind only (routine, start.writes, requires, no, can),
+                      grind only (routine, start.writes, requires, no, can))),
+                    λ i i<n given.
+                      (grind only (routine, start.writes, requires, no, can, i<n, given),
+                        (grind only (routine, start.writes, requires, no, can, i<n, given),
+                        (grind only (routine, start.writes, requires, no, can, i<n, given),
+                        (grind only (routine, start.writes, requires, no, can, i<n, given),
+                        let kept =
+                            item_other 16 (cons false (cons [] tt))
+                              ((mem_array 16 G.mem_handler).dec (w.heap (at args.handlers'addr' 0)))
+                              (Z.up (to_int args.slot)) i (cons true (cons args.name tt))
+                              λ same. given (ap word same ∙ word_up args.slot requires.1.1.0) in
+                          grind only (routine, kept))))));
+            })));
+      })))
