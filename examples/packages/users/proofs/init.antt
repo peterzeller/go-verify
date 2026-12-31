@@ -1,0 +1,120 @@
+from goverify.GV.Auto use arrays, machine, routine
+from goverify.GV.Expr use Says
+from goverify.GV.Facts use other_object
+from goverify.GV.Proof use can_read, exists, reads_old, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use at, len, text_len, to_int
+use goverify.Generated.examples_packages_users_init as G
+use native.Bool as N
+use native.Int as Z
+from std.Bool use false
+from std.Path use ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given. (tt,
+        λ given2.
+          (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, given, given2),
+            (tt, λ _. tt)))),
+    λ requires. record {
+      meets = deps;
+      lent = record {
+        apart = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, requires);
+        full = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, requires);
+        part = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, requires);
+      };
+      requires = λ lent can.
+          (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, requires, can),
+            (unfold machine len text_len to_int arrays in
+              grind only (Z.linear, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, requires, can),
+            (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, requires, can),
+            grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, requires, can))));
+      then = λ r later _ _ returned.
+          (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, requires, returned.ensures, returned.frame.heap,
+              returned.frame.own, returned.frame.next, returned.gains.full, returned.gains.part,
+              returned.gains.pos, returned.gains.source, returned.apart),
+            record {
+              owned =
+                  let mine =
+                    start.writes (at args.admin'addr' 0) (grind only (routine, requires)) in
+                  let old =
+                    writes_old start (at args.admin'addr' 0) (grind only (routine, requires)) in
+                  let apart = different requires in
+                  let kept =
+                    returned.frame.own (at args.admin'addr' 0) old (grind only (routine, apart)) in
+                  kept ∙ mine;
+              then =
+                  finishes
+                    (record {
+                      apart = grind only (routine, start.writes, can_read start, start.reads,
+                          start.apart, reads_old start, writes_old start, requires,
+                          returned.ensures, returned.frame.heap, returned.frame.own,
+                          returned.frame.next, returned.gains.full, returned.gains.part,
+                          returned.gains.pos, returned.gains.source, returned.apart,
+                          exists returned.valid);
+                      full =
+                          unfold machine len text_len to_int arrays in
+                          grind_qf only (start.writes, can_read start, start.reads, start.apart,
+                            reads_old start, writes_old start, requires, returned.ensures,
+                            returned.frame.heap, returned.frame.own, returned.frame.next,
+                            returned.gains.full, returned.gains.part, returned.gains.pos,
+                            returned.gains.source, returned.apart, exists returned.valid);
+                      part = grind only (routine, start.writes, can_read start, start.reads,
+                          start.apart, reads_old start, writes_old start, requires,
+                          returned.ensures, returned.frame.heap, returned.frame.own,
+                          returned.frame.next, returned.gains.full, returned.gains.part,
+                          returned.gains.pos, returned.gains.source, returned.apart,
+                          exists returned.valid);
+                    })
+                    λ back can.
+                      ((unfold machine len text_len to_int arrays in
+                            grind only (Z.linear, start.writes, can_read start, start.reads,
+                              start.apart, reads_old start, writes_old start, requires,
+                              returned.ensures, returned.frame.heap, returned.frame.own,
+                              returned.frame.next, returned.gains.full, returned.gains.part,
+                              returned.gains.pos, returned.gains.source, returned.apart, can),
+                          (grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, requires,
+                            returned.ensures, returned.frame.heap, returned.frame.own,
+                            returned.frame.next, returned.gains.full, returned.gains.part,
+                            returned.gains.pos, returned.gains.source, returned.apart, can),
+                          grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, requires,
+                            returned.ensures, returned.frame.heap, returned.frame.own,
+                            returned.frame.next, returned.gains.full, returned.gains.part,
+                            returned.gains.pos, returned.gains.source, returned.apart, can))),
+                        (unfold machine len text_len to_int arrays in
+                          grind only (Z.linear, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, requires,
+                            returned.ensures, returned.frame.heap, returned.frame.own,
+                            returned.frame.next, returned.gains.full, returned.gains.part,
+                            returned.gains.pos, returned.gains.source, returned.apart, can),
+                        (unfold machine len text_len to_int arrays in
+                          grind only (Z.linear, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, requires,
+                            returned.ensures, returned.frame.heap, returned.frame.own,
+                            returned.frame.next, returned.gains.full, returned.gains.part,
+                            returned.gains.pos, returned.gains.source, returned.apart, can),
+                        let apart = different requires in
+                          unfold machine len text_len to_int arrays in
+                          grind only (Z.linear, apart, requires, returned.ensures,
+                            returned.frame.heap, writes_old start, start.writes))));
+            });
+    })
+  where
+    different :
+        Says ((G.program).spec.pre w args)
+        → N.eqb args.ids'next'addr'.id args.admin'addr'.id ≡ false
+    different requires =
+        other_object args.ids'next'addr' args.admin'addr' (grind only (routine, requires))
+          (grind only (routine, requires)) (grind only (routine, start.apart))

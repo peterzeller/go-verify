@@ -1,0 +1,17 @@
+package source
+
+contract Finite for Source {
+    owns self
+    def left() natural
+    func Next() int {
+        borrows write(self)
+        requires self.left() > 0
+        ensures self.left() == old(self.left()) - 1
+    }
+}
+
+func Skip(s Source) {
+    borrows write(s)
+    requires s is Finite && s.left() > 0
+    ensures s is Finite && s.left() == old(s.left()) - 1
+}

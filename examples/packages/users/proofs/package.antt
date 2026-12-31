@@ -1,0 +1,44 @@
+from goverify.GV.Auto use arrays, machine, routine
+from goverify.GV.Proof use can_read, reads_old, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use len, text_len, to_int
+use goverify.Generated.examples_packages_users_package as G
+use native.Int as Z
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given. (tt,
+        λ given2. ((grind only (routine, start.writes, can_read start, given, given2), tt),
+          λ given3. (grind only (routine, start.writes, can_read start, given), (tt, λ _. tt))))),
+    λ requires. record {
+      meets = deps;
+      lent = record {
+        apart = grind only (routine, start.apart, reads_old start);
+        full = grind only (routine, start.writes);
+        part = grind only routine;
+      };
+      requires = λ lent can. (grind only (routine, writes_old start, requires),
+          (grind only (routine, writes_old start, requires),
+          (unfold machine len text_len to_int arrays in
+            grind only (Z.linear, writes_old start, requires, can),
+          (grind only (routine, writes_old start, requires),
+          grind only (routine, writes_old start, requires)))));
+      then = λ r later _ _ returned.
+          finishes
+            (record {
+              apart = grind only (routine, start.apart, reads_old start);
+              full = grind only (routine, returned.gains.full, returned.gains.part);
+              part = grind only routine;
+            })
+            λ back can.
+              ((unfold machine len text_len to_int arrays in
+                    grind only (Z.linear, writes_old start, requires, returned.apart, can),
+                  (grind only (routine, writes_old start, requires),
+                  grind only (routine, returned.ensures, returned.frame.heap))),
+                (unfold machine len text_len to_int arrays in
+                  grind only (Z.linear, writes_old start, requires, returned.apart, can),
+                (unfold machine len text_len to_int arrays in
+                  grind only (Z.linear, writes_old start, requires, returned.apart, can),
+                grind only (routine, returned.ensures, returned.frame.heap))));
+    })

@@ -1,0 +1,8 @@
+package option
+
+type option[T] = none | some(value T)
+
+def of[T](x T, ok bool) option[T] {
+    if ok { return some(x) }
+    return none
+}

@@ -1,0 +1,34 @@
+package users
+
+import "github.com/peterzeller/go-verify/examples/packages/ids"
+
+// The initialization of this package needs a number, so ids has to come first.
+package {
+    borrows write(&ids.next)
+    requires ids.available(ids.next)
+    ensures write(&admin) && admin == old(ids.next) && ids.next == admin + 1
+}
+
+func init() {
+    borrows write(&ids.next) && write(&admin)
+    requires ids.available(ids.next)
+    ensures admin == old(ids.next) && ids.next == admin + 1
+}
+
+func Admin() int {
+    borrows read(&admin)
+    ensures result == admin
+}
+
+func New(name string) *User {
+    borrows write(&ids.next)
+    requires ids.available(ids.next)
+    ensures result != nil && write(result) && result.Name == name && result.id == old(ids.next)
+    ensures ids.next == old(ids.next) + 1
+}
+
+func (u *User) ID() int {
+    requires u != nil
+    borrows read(u)
+    ensures result == u.id
+}

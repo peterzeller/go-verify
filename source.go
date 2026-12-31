@@ -173,7 +173,7 @@ func (s *source) bind(name string) *binding {
 		}
 		s.interfaces()
 	}
-	if key, _, _ := strings.Cut(functionName(name), "."); key == startKey && s.packageStart() == nil {
+	if key, _, _ := strings.Cut(functionName(name), "."); key == startKey && s.packageStart() == nil && name != programKey {
 		fail(invalid, token.Position{}, "no package contract, expected package { ensures ... } in a contract file")
 	}
 	fn := s.functions[functionName(name)]

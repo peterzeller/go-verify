@@ -1,0 +1,15 @@
+package lists
+
+import "github.com/peterzeller/go-verify/examples/packages/source"
+
+memory (c *cursor) { owns c; owns c.data }
+
+implement source.Finite for (c *cursor) {
+    requires 0 <= c.pos && c.pos <= len(c.data)
+    def left() natural { return natural(len(c.data) - integer(c.pos)) }
+}
+
+func Read(data []int) source.Source {
+    requires write(data)
+    ensures write(result) && result is source.Finite && result.left() == len(data)
+}
