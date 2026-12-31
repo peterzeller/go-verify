@@ -99,24 +99,12 @@ func (v *valueBuilder) callee(c *ast.CallExpr) (string, []ast.Expr) {
 		return "", nil
 	}
 	if fn.Pkg() != v.pkg {
-		if pkg := v.linkedPackage(fn.Pkg()); pkg != nil {
-			if fn.Signature().Recv() != nil {
-				v.reject(c, "linked calls require a direct package function")
-			}
-			key := fn.Name()
-			decl := pkg.functions[key]
-			if decl == nil || pkg.info.Defs[decl.decl.Name] != fn {
-				v.reject(c, "linked calls require a direct package function")
-			}
-			if v.spec.imports.names[fn] != "" {
+		extern := v.spec.imports.names[fn]
+		if f := v.functionOf(fn); f != nil && f.contracted() && (extern == "" || v.workspace != nil) {
+			if extern != "" {
 				v.reject(c, "ambiguous linked and extern contract")
 			}
-			if used := pkg.globals(decl); len(used) > 0 {
-				v.reject(c, "call of "+fn.FullName()+", which uses the package variable "+used[0].Name()+" of another package")
-			}
-			name := "linked " + fn.Pkg().Path() + "." + key
-			v.targets[name] = target{pkg, key}
-			return name, args
+			return v.refer(f, f.key), args
 		}
 		if name := v.spec.imports.names[fn]; name != "" {
 			return name, args
@@ -125,7 +113,11 @@ func (v *valueBuilder) callee(c *ast.CallExpr) (string, []ast.Expr) {
 			return name, args
 		}
 		if fn.Pkg() != nil {
-			v.reject(c, "missing extern func contract for "+fn.Pkg().Path()+"."+fn.Name())
+			where := ""
+			if f := v.functionOf(fn); f != nil {
+				where = ". Write one in " + f.src.contractPath(f.src.goFile(f)) + ", or an extern func here"
+			}
+			v.reject(c, "missing extern func contract for "+fn.Pkg().Path()+"."+fn.Name()+where)
 		}
 		return "", nil
 	}

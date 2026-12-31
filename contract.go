@@ -82,7 +82,9 @@ func (l *logic) inputs() map[string]ir.Value {
 			out[c.obj.Name()] = v
 		}
 		if l.src.packageVariable(c.obj) {
-			out[l.src.pkg.Name()+"."+c.obj.Name()] = v
+			for _, name := range l.variableNames(c.obj) {
+				out[name] = v
+			}
 		}
 	}
 	first := len(captured)
@@ -93,6 +95,20 @@ func (l *logic) inputs() map[string]ir.Value {
 		for i := first; i < l.binding.sig.Params().Len(); i++ {
 			p := guard.Var(l.binding.sig.Params(), i)
 			out[p.Name()] = ir.Value{Type: p.Type(), Node: ir.Input(i)}
+		}
+	}
+	return out
+}
+
+// variableNames are the qualified names of a package variable.
+func (l *logic) variableNames(v *types.Var) []string {
+	if v.Pkg() == l.src.pkg {
+		return []string{v.Pkg().Name() + "." + v.Name()}
+	}
+	var out []string
+	for alias, pkg := range l.binding.spec.imports.packages {
+		if pkg == v.Pkg() {
+			out = append(out, alias+"."+v.Name())
 		}
 	}
 	return out
@@ -384,6 +400,12 @@ func (l *logic) elaborate(x *expr) ast.Expr {
 			imported := guard.Ptr(l.binding.spec.imports.packages[pkg])
 			if v, ok := imported.Scope().Lookup(x.text).(*types.Var); ok {
 				name := pkg + "." + x.text
+				if v, ok := l.names[name]; ok {
+					return l.hold(v, name)
+				}
+				if l.src.packageVariable(v) {
+					l.unavailable(name, v, x.pos)
+				}
 				if _, assumed := l.binding.d.assumes[name]; !assumed || !ir.IsError(v.Type()) {
 					fail(invalid, x.pos, "a contract cannot read the package variable %s", name)
 				}
@@ -454,6 +476,11 @@ func (l *logic) cell(x *expr) (ir.Value, bool) {
 	name := x.arg(0).text
 	if l.qualified(x.arg(0)) {
 		name = l.src.pkg.Name() + "." + name
+	} else if y := x.arg(0); y.form == fieldExpr && l.importedName(y.arg(0)) != "" {
+		name = y.arg(0).text + "." + name
+		if v, ok := l.binding.spec.imports.packages[y.arg(0).text].Scope().Lookup(y.text).(*types.Var); ok && l.names[name].Type == nil {
+			l.unavailable(name, v, x.pos)
+		}
 	} else if x.arg(0).form != nameExpr {
 		return ir.Value{}, false
 	}
@@ -916,14 +943,10 @@ func (l *logic) errorValue(e ast.Expr, pos token.Position) ir.Value {
 	return ir.Value{Type: universe, Node: l.src.errorTag(named.Obj().Name(), &v)}
 }
 
-// A named error or sentinel in a linked package must not compare equal to
-// a different error with the same spelling in its caller.
+// A named error or sentinel must not compare equal to a different one with the
+// same spelling in another package.
 func (s *source) errorTag(name string, payload *ir.Value) ir.ErrorValue {
-	tag := ir.ErrorValue{Name: name, Payload: payload}
-	if s.linked() {
-		tag.Package = s.pkg.Path()
-	}
-	return tag
+	return ir.ErrorValue{Package: s.pkg.Path(), Name: name, Payload: payload}
 }
 
 // replaced names today's spelling of removed functions.

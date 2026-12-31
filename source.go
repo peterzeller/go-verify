@@ -17,6 +17,7 @@ import (
 type source struct {
 	generated            *generation
 	workspace            *linkOptions
+	build                *build
 	targets              map[string]target
 	pkg                  *types.Package
 	fs                   *token.FileSet

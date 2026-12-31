@@ -35,10 +35,8 @@ func (l *linkOptions) add(path string) error {
 	return nil
 }
 
-func (l *linkOptions) packages(dir string, recursive bool) []*packages.Package {
-	if l.dir == "" {
-		return loadPackages(dir, recursive)
-	}
+// packages loads a workspace: the caller and the linked packages.
+func (l *linkOptions) packages(dir string) []*packages.Package {
 	root, err := filepath.Abs(dir)
 	must(err)
 	l.caller = root
@@ -74,7 +72,6 @@ func (l *linkOptions) attach(s *source, dir string) {
 	s.workspace = l
 	s.override = dir
 	s.root = l.dir
-	s.targets = make(map[string]target)
 }
 
 type target struct {
@@ -118,13 +115,6 @@ func (s *source) dependencies(a artifact, includeAssumed bool) []target {
 // and the check both follow this list.
 func (s *source) related(a artifact) []target {
 	return slices.Concat(s.dependencies(a, false), a.implemented, s.contracted(guard.Ptr(a.binding).name))
-}
-
-func (s *source) linkedPackage(pkg *types.Package) *source {
-	if s.workspace == nil {
-		return nil
-	}
-	return s.workspace.sources[pkg]
 }
 
 // Keep the original loader selection in replay instructions. A standalone

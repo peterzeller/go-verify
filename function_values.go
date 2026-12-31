@@ -152,13 +152,11 @@ func (s *source) literalKey(name string, lit *function) string {
 // has the contract d with the given name, or none. A function with several
 // implement blocks and nothing else needs a choice.
 func (s *source) calledContract(caller *function, name string, d *declaration, f *function) (key string, several bool) {
-	called := f.key
-	if f.lit != nil {
-		called = f.name // contracts name a literal by its variable
-	}
-	if d != nil {
-		if use, ok := d.uses[called]; ok {
-			return specKey(f.key, use.text), false
+	if d != nil && len(d.uses) > 0 {
+		for _, spelling := range s.spellings(s.specFor(s.goFile(caller)), f) {
+			if use, ok := d.uses[spelling]; ok {
+				return specKey(f.key, use.text), false
+			}
 		}
 	}
 	switch {
@@ -168,11 +166,11 @@ func (s *source) calledContract(caller *function, name string, d *declaration, f
 		// Inferred callers have no uses clauses. Pick the same safety contract
 		// as the project traversal for each local helper. A package contract in
 		// safety mode starts what this traversal checks.
-		return s.safetyKey(f), false
+		return f.src.safetyKey(f), false
 	default:
 		key = f.key
 	}
-	sf := s.specFor(s.goFile(f))
+	sf := f.src.specFor(f.src.goFile(f))
 	if list := sf.implemented[f.key]; sf.decls[key] == nil && key == f.key && len(list) > 0 && f.implementing(sf) {
 		return list[0], len(list) > 1
 	}

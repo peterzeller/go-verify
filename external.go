@@ -123,8 +123,8 @@ func (s *source) resolveImports(sf *specFile) {
 			loaded, err := importer.ForCompiler(s.fs, "source", nil).Import(imp.path)
 			must(err)
 			pkg = loaded
-		} else {
-			fail(invalid, imp.pos, "expected a direct Go import of %q", imp.path)
+		} else if pkg = s.contractImport(imp); pkg == nil {
+			fail(invalid, imp.pos, "expected a direct Go import of %q or a package of this module", imp.path)
 		}
 		name := imp.alias
 		if name == "" {

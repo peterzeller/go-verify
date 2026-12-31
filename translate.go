@@ -120,14 +120,14 @@ func (s *source) translate(name string) artifact {
 	for helper, spec := range b.d.uses {
 		if !slices.ContainsFunc(t.deps, func(d dependency) bool {
 			called, name, _ := strings.Cut(d.name, "@")
-			return name == spec.text && (called == helper || t.spelled(called) == helper)
+			return name == spec.text && (called == helper || slices.Contains(t.allSpellings(called), helper))
 		}) {
 			fail(invalid, spec.pos, "unused uses %s.%s", helper, spec.text)
 		}
 	}
 	for n, pos := range b.d.assumes {
 		sentinel := slices.Contains(p.Sentinels, n)
-		callee := slices.ContainsFunc(t.deps, func(d dependency) bool { return t.spelled(d.name) == n })
+		callee := slices.ContainsFunc(t.deps, func(d dependency) bool { return slices.Contains(t.allSpellings(d.name), n) })
 		if sentinel && callee {
 			fail(invalid, pos, "assumes %s matches a package variable and a function, so rename one of them", n)
 		}
@@ -265,7 +265,7 @@ func (v *valueBuilder) helper(c *ast.CallExpr, name string) (int, *ir.Contract) 
 		return v.dispatchedHelper(c, m)
 	}
 	called := v.spelled(name)
-	if fn := v.functions[name]; fn != nil {
+	if fn := v.called(name); fn != nil {
 		d := v.d
 		if v.implicit {
 			d = nil
@@ -274,7 +274,7 @@ func (v *valueBuilder) helper(c *ast.CallExpr, name string) (int, *ir.Contract) 
 		if several {
 			fail(invalid, v.d.name.pos, "%s has several implement blocks and no contract of its own. Choose one for the call with uses, or add requires and ensures", fn.key)
 		}
-		name = key
+		name = v.refer(fn, key)
 	} else if spec, ok := v.d.uses[name]; ok {
 		name = specKey(name, spec.text)
 	}
@@ -311,8 +311,8 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, se
 	n, spec := v.helper(c, name)
 	args := make([]ir.Value, 0, spec.Signature.Params().Len())
 	first := 0
-	if fn := v.functions[name]; fn != nil {
-		args = append(args, v.captureArguments(c, v.capturesOf(fn, guard.At(v.deps, n).name))...)
+	if fn := v.called(name); fn != nil {
+		args = append(args, v.captureArguments(c, v.capturesOf(fn, v.source.target(guard.At(v.deps, n).name).name))...)
 		first = len(args)
 	}
 	for i, x := range actuals {

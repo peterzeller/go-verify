@@ -21,6 +21,7 @@ type checker struct {
 	named      string        // the key of the function to check
 	visiting   map[string]bool
 	checked    map[string]*proved
+	failed     map[string]diagnostic // searches without a result
 	clean      bool                    // the --no-cache option
 	projects   map[string]*anttProject // by module root
 	tmp        string                  // for projects without a cache
@@ -142,8 +143,19 @@ func (c *checker) prove(name string) *proved {
 	}
 	visiting[key] = true
 	defer delete(visiting, key)
-	p := c.prepare(name)
-	c.verifyInput(p)
+	if d, ok := c.failed[key]; ok {
+		panic(d)
+	}
+	var p *proofInput
+	if d := diagnose(func() { p = c.prepare(name); c.verifyInput(p) }); d.status != 0 {
+		if c.automatic && d.status == unproved { // another caller would search again
+			if c.failed == nil {
+				c.failed = map[string]diagnostic{}
+			}
+			c.failed[key] = d
+		}
+		panic(d)
+	}
 	a := p.a
 	helpers := guard.Ptr(a.binding).spec.imports.helpers
 	var open []string

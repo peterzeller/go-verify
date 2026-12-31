@@ -38,6 +38,7 @@ type uses struct {
 }
 
 func (s *source) references(f *function) *references {
+	s = f.src
 	if f.references == nil {
 		out := &references{vars: s.stated(f), functions: slices.Clone(f.literals)}
 		f.references = out
@@ -54,7 +55,7 @@ func (s *source) references(f *function) *references {
 							out.vars = append(out.vars, obj)
 						}
 					case *types.Func:
-						if g := s.byObject[obj.Origin()]; g != nil {
+						if g := s.followed(f, obj); g != nil {
 							out.functions = append(out.functions, g)
 						}
 					}
@@ -69,7 +70,7 @@ func (s *source) references(f *function) *references {
 // error variables with assumes instead, and a function that uses a variable of
 // an unsupported type is rejected there.
 func (s *source) packageVariable(v *types.Var) bool {
-	return v.Pkg() == s.pkg && v.Parent() == s.pkg.Scope() && !ir.IsError(v.Type()) &&
+	return v.Pkg() != nil && v.Parent() == v.Pkg().Scope() && s.sourceOf(v.Pkg()) != nil && !ir.IsError(v.Type()) &&
 		diagnose(func() { checkDataType(v.Type(), token.Position{}) }).status == 0
 }
 
@@ -94,8 +95,23 @@ func (s *source) globals(f *function) []*types.Var {
 			}
 		}
 	}
-	slices.SortFunc(out, func(a, b *types.Var) int { return s.sourceOrder(a.Pos(), b.Pos()) })
+	slices.SortFunc(out, func(a, b *types.Var) int {
+		if a.Pkg() != b.Pkg() {
+			return cmp.Compare(a.Pkg().Path(), b.Pkg().Path())
+		}
+		return s.sourceOf(a.Pkg()).sourceOrder(a.Pos(), b.Pos())
+	})
 	return out
+}
+
+// followed finds the function that a body refers to, unless the contracts in
+// its file replace the one of another package.
+func (s *source) followed(f *function, obj *types.Func) *function {
+	g := s.functionOf(obj)
+	if g != nil && g.src != s && s.workspace == nil && s.specFor(s.goFile(f)).imports.names[obj.Origin()] != "" {
+		return nil
+	}
+	return g
 }
 
 // sourceOrder compares two places in the package. The files are parsed in
@@ -109,6 +125,7 @@ func (s *source) sourceOrder(a, b token.Pos) int {
 
 // usesOf lists what a body names itself.
 func (s *source) usesOf(f *function) *uses {
+	s = f.src
 	if f.uses != nil {
 		return f.uses
 	}
@@ -138,7 +155,7 @@ func (s *source) usesOf(f *function) *uses {
 					out.vars = append(out.vars, obj)
 				}
 			case *types.Func:
-				if g := s.byObject[obj.Origin()]; g != nil && called[x] {
+				if g := s.followed(f, obj); g != nil && called[x] {
 					out.calls = append(out.calls, g)
 				} else if g != nil {
 					out.values = append(out.values, g)
@@ -156,6 +173,7 @@ func (s *source) usesOf(f *function) *uses {
 // the function makes no difference. The value of a function has room for the
 // variables of all contracts, and so does the check of an implement block.
 func (s *source) capturesOf(f *function, name string) []capture {
+	s = f.src
 	s.localsOf(f)
 	if !slices.ContainsFunc(f.captures, func(c capture) bool { return s.packageVariable(c.obj) }) {
 		return f.captures
@@ -181,6 +199,7 @@ func (s *source) capturesOf(f *function, name string) []capture {
 	for len(queue) > 0 {
 		f, name := queue[0].f, queue[0].name
 		queue = queue[1:]
+		s := f.src
 		sf := s.specFor(s.goFile(f))
 		d := sf.decls[name]
 		if d == nil && slices.Contains(sf.implemented[f.key], name) || d != nil && d.block != nil && d.block.fn != nil {
@@ -206,7 +225,7 @@ func (s *source) capturesOf(f *function, name string) []capture {
 			}
 		}
 		for _, g := range slices.Concat(s.usesOf(f).values, f.literals) {
-			switch gf := s.specFor(s.goFile(g)); {
+			switch gf := g.src.specFor(g.src.goFile(g)); {
 			case g.implementing(gf):
 				all(g) // its value holds them
 			case g.lit != nil:
@@ -224,7 +243,7 @@ func (s *source) captureGlobals(f *function, l *locals) {
 	for _, v := range s.globals(f) {
 		l.boxed[v] = true
 		obj := s.visibleIn(f, v.Name())
-		out = append(out, capture{v, true, obj == nil || obj == v})
+		out = append(out, capture{v, true, v.Pkg() == s.pkg && (obj == nil || obj == v)})
 	}
 	f.captures = append(out, f.captures...)
 	for _, lit := range f.literals {
@@ -525,6 +544,7 @@ func (s *source) packageStart() *function {
 // &x, which is how they ask for permission. The function needs these even if
 // its body doesn't use them. The package contract can name all variables.
 func (s *source) stated(f *function) []*types.Var {
+	s = f.src
 	if f == s.program {
 		return nil
 	}
@@ -576,7 +596,7 @@ func (s *source) statedBy(f *function, d *declaration) []*types.Var {
 }
 
 // variableNamed finds the package variable that x or p.x means in a contract of
-// the function, where p is the name of the package.
+// the function, where p is the name of the package or of an imported one.
 func (s *source) variableNamed(f *function, d *declaration, x *expr) *types.Var {
 	hidden := func(name string) bool {
 		is := func(p param) bool { return p.name == name }
@@ -586,16 +606,23 @@ func (s *source) variableNamed(f *function, d *declaration, x *expr) *types.Var 
 		obj := s.visibleIn(f, name)
 		return obj != nil && obj.Parent() != s.pkg.Scope() && obj.Parent() != types.Universe
 	}
-	switch {
-	case x.form == nameExpr:
-		if hidden(x.text) {
-			return nil
+	if x.form == nameExpr {
+		if v, ok := s.pkg.Scope().Lookup(x.text).(*types.Var); ok && !hidden(x.text) && s.packageVariable(v) {
+			return v
 		}
-	case x.form != fieldExpr || x.arg(0).form != nameExpr || x.arg(0).text != s.pkg.Name() || hidden(s.pkg.Name()):
 		return nil
 	}
-	if v, ok := s.pkg.Scope().Lookup(x.text).(*types.Var); ok && s.packageVariable(v) {
-		return v
+	if x.form != fieldExpr || x.arg(0).form != nameExpr || hidden(x.arg(0).text) {
+		return nil
+	}
+	pkg := s.specFor(s.goFile(f)).imports.packages[x.arg(0).text]
+	if pkg == nil && x.arg(0).text == s.pkg.Name() {
+		pkg = s.pkg
+	}
+	if pkg != nil {
+		if v, ok := pkg.Scope().Lookup(x.text).(*types.Var); ok && s.packageVariable(v) {
+			return v
+		}
 	}
 	return nil
 }

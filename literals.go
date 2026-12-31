@@ -22,6 +22,7 @@ import (
 // value. Every other one lives in a heap object, and the literal takes a
 // pointer to it, so the ordinary rules for permissions apply.
 type function struct {
+	src  *source
 	key  string
 	decl *ast.FuncDecl // nil for a literal
 	lit  *ast.FuncLit  // nil for a declaration
@@ -119,7 +120,7 @@ func exprs(names []*ast.Ident) []ast.Expr {
 // literal that is assigned to a variable add, and Outer.2 for the second
 // literal of the function otherwise.
 func (s *source) addFunction(f *function) {
-	s.functions[f.key] = f
+	s.functions[f.key], f.src = f, s
 	if f.Body == nil {
 		return
 	}
@@ -156,6 +157,7 @@ func (s *source) addFunction(f *function) {
 // localsOf analyses a declaration once, for its body and all literals. It also
 // sets their captured variables.
 func (s *source) localsOf(f *function) *locals {
+	s = f.src
 	root := f.root()
 	if root.locals == nil {
 		root.locals = s.analyse(root)
@@ -433,6 +435,7 @@ func (s *source) capture(root *function, l *locals, c changes, uses map[types.Ob
 // fullSignature puts the captured variables in front of the parameters, which
 // include the receiver.
 func (s *source) fullSignature(f *function, captures []capture) *types.Signature {
+	s = f.src
 	sig := withReceiver(s.signatureOfFunction(f))
 	if len(captures) == 0 {
 		return sig
@@ -451,8 +454,12 @@ func (s *source) fullSignature(f *function, captures []capture) *types.Signature
 	}
 	for _, c := range captures {
 		name, t := c.obj.Name(), c.obj.Type()
+		if c.obj.Pkg() != s.pkg {
+			name = c.obj.Pkg().Name() + "." + name
+		}
+		base := name
 		for i := 2; !c.visible && taken[name]; i++ {
-			name = fmt.Sprintf("%s_%d", c.obj.Name(), i)
+			name = fmt.Sprintf("%s_%d", base, i)
 		}
 		taken[name] = true
 		if c.ref {
@@ -505,10 +512,23 @@ func (v *valueBuilder) silent(x ast.Expr) bool {
 // spelled is how the contract refers to a called function. Contracts name a
 // literal by its variable.
 func (t *translation) spelled(name string) string {
-	if f := t.functions[functionName(name)]; f != nil && f.lit != nil {
-		return f.name
+	if f := t.called(name); f != nil && (f.lit != nil || f.src != t.source) {
+		return t.spellings(t.spec, f)[0]
 	}
 	return name
+}
+
+func (t *translation) allSpellings(name string) []string {
+	if f := t.called(name); f != nil {
+		return append(t.spellings(t.spec, f), name)
+	}
+	return []string{name}
+}
+
+// called finds the function for the name of a dependency.
+func (s *source) called(name string) *function {
+	t := s.target(functionName(name))
+	return t.src.functions[t.name]
 }
 
 // resolveCallees checks that each name in an assumes or unreachable clause

@@ -709,7 +709,7 @@ func (s *source) reachesInterface(f *function, seen map[*function]bool) bool {
 		if fn, ok := s.info.Uses[id].(*types.Func); ok {
 			src, key := s, ""
 			if fn.Pkg() != s.pkg {
-				if src = s.linkedPackage(fn.Pkg()); src == nil {
+				if src = s.sourceOf(fn.Pkg()); src == nil {
 					return true
 				}
 			}
