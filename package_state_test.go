@@ -81,6 +81,7 @@ func packageFixture(t *testing.T, files map[string]string) string {
 	dir := t.TempDir()
 	write(filepath.Join(dir, "go.mod"), "module example.com/fixture\n\ngo 1.25\n")
 	for name, text := range files {
+		must(os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755))
 		write(filepath.Join(dir, name), text)
 	}
 	return dir
@@ -147,6 +148,19 @@ func TestStartInSafetyMode(t *testing.T) {
 			containsAll(t, projectOutput(t, tc.status, "generate", "--verbose", "--safety", dir), tc.want)
 		})
 	}
+}
+
+// A proof of init shows nothing about its precondition, so a safety run must
+// not succeed without a proof for the start.
+func TestSafetyNeedsStart(t *testing.T) {
+	needsAntt(t)
+	dir := packageFixture(t, map[string]string{
+		"p.go":             "package p\n\nvar x int\n\nfunc init() { x = 1 / x }\n",
+		"p.goverify":       "package p\n\npackage { }\n\nfunc init() { borrows write(&x) requires x != 0 }\n",
+		"proofs/init.antt": contents(t, filepath.Join("testdata", "proofs", "TestSafetyNeedsStart.antt")),
+	})
+	log := projectOutput(t, unproved, "check", "--safety", "--verbose", dir)
+	containsAll(t, log, "\nVERIFIED example.com/fixture.init", "UNPROVED example.com/fixture.package", "verified=1 unproved=1")
 }
 
 // The package contract always holds before main. Another function shows that
