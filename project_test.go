@@ -221,6 +221,31 @@ func helper(x int) int { return x }`)
 	}
 }
 
+// Printing the goals of a proof that nobody has edited can take minutes, so a
+// check of a project only says how to see them.
+func TestProjectSkipsGoals(t *testing.T) {
+	needsAntt(t)
+	root := t.TempDir()
+	write(filepath.Join(root, "go.mod"), "module example.org/open\n\ngo 1.24.4\n")
+	write(filepath.Join(root, "open.go"), "package open\nfunc Next(x int) int { return x + 1 }")
+	write(filepath.Join(root, "open.goverify"), "package open\nfunc Next(x int) int { ensures result == x }")
+	projectOutput(t, 0, "generate", root)
+	hint := "go-verify check --func Next shows their goals"
+	check := func(goals bool, args ...string) {
+		t.Helper()
+		log := projectOutput(t, unproved, append([]string{"check", "--verbose"}, args...)...)
+		containsAll(t, log, "UNPROVED")
+		if strings.Contains(log, "goal ?") != goals || strings.Contains(log, hint) == goals {
+			t.Fatalf("goals shown: want %t\n%s", goals, log)
+		}
+	}
+	check(false, root)
+	// Somebody works on an edited proof and wants to see its goals.
+	proof := filepath.Join(root, "proofs/Next.antt")
+	write(proof, contents(t, proof)+"\n-- edited\n")
+	check(true, root)
+}
+
 func TestProjectSafetyProofs(t *testing.T) {
 	needsAntt(t)
 	module := t.TempDir()

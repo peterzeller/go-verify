@@ -10,7 +10,7 @@ go build -o go-verify .
 ./go-verify check ./examples/...
 ```
 
-`prove` searches for a proof of each selected function, for up to [three minutes](#limits-of-the-search) each. For CI with saved proofs, use `generate` followed by `check`, which never searches. Both apply the same audit. Both `generate` and `prove` refresh disposable files and create missing proofs under each package. They preserve every proof that you edited, including unfinished ones. Only run `test` on trusted projects, since it runs actual Go code, including initialization.
+`prove` searches for a proof of each selected function, for up to [three minutes](#limits-of-the-search) each. For CI with saved proofs, use `generate` followed by `check`, which never searches. For a proof that nobody has edited since `generate` started it, a project check reports `UNPROVED` without its goals; `check --func NAME` shows them. Both apply the same audit. Both `generate` and `prove` refresh disposable files and create missing proofs under each package. They preserve every proof that you edited, including unfinished ones. Only run `test` on trusted projects, since it runs actual Go code, including initialization.
 
 In this repository the recursive example run includes [PrefixLength](../examples/external), whose proof depends on `strings.HasPrefix`. Adding the root package also includes the [scanner loop](external.md#the-parsers-scanner-loop). A successful check of either proof reports `CONDITIONAL` and returns 2 unless another failure takes priority.
 

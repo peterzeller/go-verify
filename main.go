@@ -180,7 +180,7 @@ func run(args []string) int {
 		fmt.Println("Automatic proof. Existing proof files are preserved and skipped.")
 	}
 	if *name == "" || *all {
-		v.filter = *name
+		v.filter, v.checker.project = *name, true
 		return v.project(path, recursive, *override)
 	}
 	selected := v.open(path, false, *override)

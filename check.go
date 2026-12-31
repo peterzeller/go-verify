@@ -15,6 +15,7 @@ type checker struct {
 	src        *source
 	automatic  bool
 	quiet      bool
+	project    bool          // check several functions, without the goals of untouched proofs
 	searchTime time.Duration // for each function
 	quick      bool          // keep facts that a found proof doesn't need
 	thorough   bool          // let the search try with more steps
@@ -43,6 +44,25 @@ type proofInput struct {
 	open        []antt.Hole // what the search left
 }
 
+// checkCommand returns the command that checks one function, and the directory
+// to pass to it.
+func (c *checker) checkCommand(name string) (command, dir string) {
+	s := c.selected()
+	command, dir = "go-verify check", s.path
+	if s.safety && name == functionName(name) {
+		command += " --safety"
+	}
+	if s.linked() {
+		dir = s.workspace.caller
+	} else {
+		command += " " + strings.Join(functionFlags(name), " ")
+	}
+	for _, flag := range s.replayFlags() {
+		command += " " + flag
+	}
+	return command, dir
+}
+
 func (c *checker) verifyInput(p *proofInput) {
 	a := p.a
 	name := guard.Ptr(a.binding).name
@@ -54,19 +74,7 @@ func (c *checker) verifyInput(p *proofInput) {
 	if c.automatic && d.status == unproved {
 		s := c.selected()
 		_, path := s.paths(name)
-		command := "go-verify check"
-		if s.safety && name == functionName(name) {
-			command += " --safety"
-		}
-		dir := s.path
-		if s.linked() {
-			dir = s.workspace.caller
-		} else {
-			command += " " + strings.Join(functionFlags(name), " ")
-		}
-		for _, flag := range s.replayFlags() {
-			command += " " + flag
-		}
+		command, dir := c.checkCommand(name)
 		if len(p.open) > 0 {
 			detail += "\nOpen holes:\n"
 			for _, h := range p.open {

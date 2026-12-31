@@ -486,6 +486,18 @@ func (c *checker) verifyAntt(input *proofInput) {
 	must(err)
 	p := c.stageAntt(root, input.a, input.proof)
 	key := anttKey(input.a.key)
+	generated := func() {
+		if ok, log := p.run(p.path("Generated", key), "--no-advice"); !ok {
+			fail(failure, token.Position{}, "antt Generated:\n%s", log)
+		}
+	}
+	if c.project && untouched(input.proof) {
+		// It has holes. Printing their goals can take antt longer than the
+		// check of a whole package.
+		generated()
+		command, _ := c.checkCommand(guard.Ptr(input.a.binding).name)
+		fail(unproved, token.Position{}, "The proof still has the holes of go-verify generate. %s shows their goals.", command)
+	}
 	ok, out := p.run(p.path("Audit", key))
 	if ok {
 		if strings.Contains(out, "axiom: "+excludedMiddle+"\n") {
@@ -494,9 +506,7 @@ func (c *checker) verifyAntt(input *proofInput) {
 		return
 	}
 	// A broken translator or library is no failure of the proof.
-	if ok, log := p.run(p.path("Generated", key), "--no-advice"); !ok {
-		fail(failure, token.Position{}, "antt Generated:\n%s", log)
-	}
+	generated()
 	if ok, log := p.run(p.path("Proof", key), "--no-advice"); !ok {
 		out = log
 	}
