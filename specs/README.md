@@ -31,6 +31,7 @@ This directory records the design decisions and proposed milestones. Some of the
 - [A smaller contract language](contract-language.md) is the approved redesign of the contract language and its permissions, implemented in stages.
 - [Interface contracts](interfaces.md) explains the design behind the implemented [interface contracts](../docs/goverify.md#interface-contracts), why they are sound and what is left to do.
 - [Package variables and init functions](package-state.md) is the design for state that functions of a package share, and for what holds after the package is initialized.
+- [Contracts across packages](packages.md) is the design for calls, definitions, package state and interface contracts of other packages in a module.
 - [Project verification and self-verification](self-verification.md) gives the milestones from a package coverage report to checking the verifier's own source.
 - [Testing contracts on concrete inputs](property-testing.md) describes quick property tests and an optional comparison of Go with the model that reuses the same cases.
 - [First end-to-end milestone](implementation-architecture.md#first-end-to-end-milestone) traces `First` through translation, proof, and checking.
