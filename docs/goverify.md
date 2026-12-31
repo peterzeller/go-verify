@@ -1013,7 +1013,7 @@ func Next() int {
 
 - **Permission.** `read(&next)` allows reading the variable, `write(&next)` also changing it. `next` is its value and `old(next)` the one at the call.
 - **Calls.** A caller needs the permissions of the functions that it calls, even if it doesn't use the variable itself. After the call, it knows about the variable what the callee ensures.
-- **Names.** A contract can name the package variables that the function uses, itself or through a function that it refers to. To name another one, ask for its permission. A setter can keep `low <= high` this way with `borrows write(&low) && read(&high)`, although its body never reads `high`. Its callers then need that permission too.
+- **Names.** A contract can name the package variables that the function uses, itself or through a function that it refers to. To name another one, ask for its permission. A setter can keep `low <= high` this way with `borrows write(&low) && read(&high)`, although its body never reads `high`. Its callers then need that permission too. This is separate for each [named specification](#named-specifications): if another one asks for more variables, nothing changes for this one and its callers.
 - **Hidden names.** If a parameter or local variable has the same name, put the name of the package in front, as in `borrows read(&state.next)`.
 - **Definitions** can't read package variables. Pass the value or the address: `Square` requires `table(squares)`.
 - **Error variables** such as `var ErrLength = errors.New("…")` work differently: they need an [`assumes`](values.md#error-results) clause and no permission.
@@ -1032,7 +1032,7 @@ func init 1() {
 }
 ```
 
-Reports, `--func` and proof files call it `init` if the package has only one. Otherwise, they add the number, as in `init.2`. If several files have `init` functions, they also add the name of the file: `init.cache` for `cache.go`, or `init.cache.2`.
+Reports, `--func` and proof files call it `init` if the package has only one. Otherwise, they add the number, as in `init.2`. If several files have `init` functions, they also add the name of the file: `init.cache` for `cache.go`, or `init.cache.2`. The clauses `uses` and `assumes` take the same names, for example `uses init.2.fast` in the package contract for `func init 2() spec fast { … }`.
 
 ### The package contract
 
@@ -1058,9 +1058,9 @@ Each step has to be safe and each call has to meet the precondition of the `init
 - A clause about a value needs the permission for its variable. State it first, as `ensures write(&next)` does above.
 - `ensures`, `assumes`, `uses` and contracts of function literals in the initial values can stand in it. There is nothing to require. The numbers of these literals follow the source: file by file in the order of their names, and from top to bottom. The order in which Go runs them doesn't matter.
 
-Its name for `--func` is `package`, and its proof is in `proofs/package.antt`. Without a package contract, initialization is only checked with `--safety`. That mode checks every package that sets variables or has an `init` function, if need be with an implicit contract that promises nothing.
+Its name for `--func` is `package`, and its proof is in `proofs/package.antt`. Without a package contract, initialization is only checked with `--safety`. That mode checks every package that sets variables or has an `init` function, if need be with an implicit contract that promises nothing. There, the start uses the contract of each `init` function that `--safety` selects, unless a `uses` clause chooses another one.
 
-**In a program,** Go calls `main` next. If the contract of `main` has a precondition, go-verify also checks `package.main`: the package contract has to give what `main` requires, including the permissions. This has a proof of its own, and what holds at the end belongs to the `ensures` of `main`. The [program example](../examples/program/program.goverify) shows it. `uses main.NAME` and `assumes main` in the package contract apply to this step.
+**In a program,** Go calls `main` next. If the contract of `main` has a precondition or an `implement` block, go-verify also checks `package.main`: the package contract has to give what `main` requires, including the permissions. This has a proof of its own, and what holds at the end belongs to the `ensures` of `main`. The [program example](../examples/program/program.goverify) shows it. `uses main.NAME` and `assumes main` in the package contract apply to this step.
 
 **A function doesn't know the package contract.** `Square` states with `requires table(squares)` what it needs, and its callers have to show it. A function that changes the variable ensures it again.
 

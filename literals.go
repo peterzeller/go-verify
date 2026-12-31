@@ -38,6 +38,7 @@ type function struct {
 	closure  *types.Named       // see the method closure
 
 	references *references // see the method references
+	uses       *uses       // see the method usesOf
 }
 
 func (f *function) Pos() token.Pos { return f.node().Pos() }
@@ -431,10 +432,9 @@ func (s *source) capture(root *function, l *locals, c changes, uses map[types.Ob
 
 // fullSignature puts the captured variables in front of the parameters, which
 // include the receiver.
-func (s *source) fullSignature(f *function) *types.Signature {
-	s.localsOf(f)
+func (s *source) fullSignature(f *function, captures []capture) *types.Signature {
 	sig := withReceiver(s.signatureOfFunction(f))
-	if len(f.captures) == 0 {
+	if len(captures) == 0 {
 		return sig
 	}
 	taken := map[string]bool{}
@@ -444,12 +444,12 @@ func (s *source) fullSignature(f *function) *types.Signature {
 		}
 	}
 	var params []*types.Var
-	for _, c := range f.captures {
+	for _, c := range captures {
 		if c.visible {
 			taken[c.obj.Name()] = true
 		}
 	}
-	for _, c := range f.captures {
+	for _, c := range captures {
 		name, t := c.obj.Name(), c.obj.Type()
 		for i := 2; !c.visible && taken[name]; i++ {
 			name = fmt.Sprintf("%s_%d", c.obj.Name(), i)
@@ -464,14 +464,9 @@ func (s *source) fullSignature(f *function) *types.Signature {
 	return types.NewSignatureType(nil, nil, nil, types.NewTuple(params...), sig.Results(), sig.Variadic())
 }
 
-// captured lists the captured variables of a function, which are the first
-// parameters of the binding.
-func (b *binding) captured() []capture {
-	if b.fn == nil {
-		return nil
-	}
-	return b.fn.captures
-}
+// captured lists the captured variables that are the first parameters of the
+// binding.
+func (b *binding) captured() []capture { return b.captures }
 
 // literalAt finds the literal that an expression always calls: the literal
 // itself or a variable that is never set to anything else.
@@ -487,10 +482,10 @@ func (s *source) literalAt(in *function, x ast.Expr) *function {
 	return nil
 }
 
-// captureArguments passes the captured variables of a called function.
-func (v *valueBuilder) captureArguments(c ast.Expr, f *function) []ir.Value {
+// captureArguments passes captured variables to a function that needs them.
+func (v *valueBuilder) captureArguments(c ast.Expr, captures []capture) []ir.Value {
 	var args []ir.Value
-	for _, x := range f.captures {
+	for _, x := range captures {
 		cell, ok := v.vars[x.obj]
 		if !ok || v.views[x.obj] {
 			v.reject(c, "function literal that uses the sliced local array "+x.obj.Name())

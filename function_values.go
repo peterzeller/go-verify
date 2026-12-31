@@ -21,7 +21,8 @@ import (
 func (s *source) closure(f *function) *types.Named {
 	if f.closure == nil {
 		var fields []*types.Var
-		params := s.fullSignature(f).Params()
+		s.localsOf(f)
+		params := s.fullSignature(f, f.captures).Params()
 		for i := range f.captures {
 			p := guard.Var(params, i)
 			fields = append(fields, types.NewField(p.Pos(), s.pkg, strings.TrimSuffix(p.Name(), ".addr"), p.Type(), false))
@@ -147,17 +148,35 @@ func (s *source) literalKey(name string, lit *function) string {
 	return specKey(lit.key, spec)
 }
 
-// callKey picks the contract for a direct call of a function that has only
-// implement blocks.
-func (v *valueBuilder) callKey(f *function, key string) string {
-	sf := v.specFor(v.goFile(f))
-	if list := sf.implemented[f.key]; sf.decls[key] == nil && key == f.key && len(list) > 0 && f.implementing(sf) {
-		if len(list) > 1 {
-			fail(invalid, v.d.name.pos, "%s has several implement blocks and no contract of its own. Choose one for the call with uses, or add requires and ensures", f.key)
-		}
-		return list[0]
+// calledContract picks the contract for a direct call of a function. The caller
+// has the contract d with the given name, or none. A function with several
+// implement blocks and nothing else needs a choice.
+func (s *source) calledContract(caller *function, name string, d *declaration, f *function) (key string, several bool) {
+	called := f.key
+	if f.lit != nil {
+		called = f.name // contracts name a literal by its variable
 	}
-	return key
+	if d != nil {
+		if use, ok := d.uses[called]; ok {
+			return specKey(f.key, use.text), false
+		}
+	}
+	switch {
+	case f.lit != nil: // the contract of a literal is part of the contract that calls it
+		key = s.literalKey(name, f)
+	case d == nil || s.safety && s.starts(caller):
+		// Inferred callers have no uses clauses. Pick the same safety contract
+		// as the project traversal for each local helper. A package contract in
+		// safety mode starts what this traversal checks.
+		return s.safetyKey(f), false
+	default:
+		key = f.key
+	}
+	sf := s.specFor(s.goFile(f))
+	if list := sf.implemented[f.key]; sf.decls[key] == nil && key == f.key && len(list) > 0 && f.implementing(sf) {
+		return list[0], len(list) > 1
+	}
+	return key, false
 }
 
 func (f *function) implementing(sf *specFile) bool {
@@ -236,7 +255,7 @@ func (v *valueBuilder) functionValue(x ast.Expr, f *function, t types.Type) ir.V
 	tag, _ := typeTag(c)
 	inside := ir.Value{Type: types.NewStruct(nil, nil), Node: ir.Record{}}
 	if slices.ContainsFunc(v.interfaces().blocks, func(b *implementation) bool { return b.fn == f }) {
-		inside = ir.Value{Type: c, Node: ir.Record{Fields: v.captureArguments(x, f)}}
+		inside = ir.Value{Type: c, Node: ir.Record{Fields: v.captureArguments(x, f.captures)}}
 	}
 	return ir.Value{Type: t, Node: ir.Box{Tag: tag, X: inside}}
 }

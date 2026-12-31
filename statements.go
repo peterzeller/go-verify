@@ -59,11 +59,11 @@ func (v *valueBuilder) variable(obj types.Object) (ir.Value, bool) {
 func (v *valueBuilder) function(fn *function) ir.Cmd {
 	var cmds []ir.Cmd
 	params, sig := v.concrete.Params(), v.program.Signature
-	for i, c := range fn.captures {
+	for i, c := range v.captured() {
 		param := guard.Var(sig.Params(), i)
 		v.vars[c.obj] = v.declare(guard.Var(params, i).Name(), param.Type(), ir.Value{Type: param.Type(), Node: ir.Input(i)})
 	}
-	for i := len(fn.captures); i < params.Len(); i++ {
+	for i := len(v.captured()); i < params.Len(); i++ {
 		obj := params.At(i)
 		if obj.Name() == "" || obj.Name() == "_" {
 			continue

@@ -42,7 +42,7 @@ func Fib(n int) int {
 ## Package variables
 
 - **Permission.** A package variable is memory that all functions share. A contract needs `read(&x)` or `write(&x)` for it, just as the contract of a function literal does for a captured variable that changes. `x` is the value at that point and `old(x)` the one at the call.
-- **Names.** A contract can name each package variable that the function uses itself or through a function that it calls. A permission such as `read(&high)` adds another one, which callers then need too. This lets a setter keep a relation between two variables. `state.next` names the variable `next` of package `state` if a parameter hides it.
+- **Names.** A contract can name each package variable that the function uses itself or through a function that it calls. A permission such as `read(&high)` adds another one, which callers then need too. Each named specification has its own list. This lets a setter keep a relation between two variables. `state.next` names the variable `next` of package `state` if a parameter hides it.
 - **Definitions** don't read package variables. They take the value or the address as a parameter, as in `correct(cache)`. This keeps visible what a clause depends on.
 - **Calls.** A caller needs the permission that the callee asks for, and knows about the variable afterwards what the callee ensures.
 

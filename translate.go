@@ -265,23 +265,18 @@ func (v *valueBuilder) helper(c *ast.CallExpr, name string) (int, *ir.Contract) 
 		return v.dispatchedHelper(c, m)
 	}
 	called := v.spelled(name)
-	if fn := v.functions[name]; fn != nil && fn.lit != nil {
-		// The contract of a literal is part of the contract that calls it.
-		if use, ok := v.d.uses[called]; ok {
-			name = specKey(name, use.text)
-		} else {
-			name = v.callKey(fn, v.literalKey(v.name, fn))
+	if fn := v.functions[name]; fn != nil {
+		d := v.d
+		if v.implicit {
+			d = nil
 		}
+		key, several := v.calledContract(v.fn, v.name, d, fn)
+		if several {
+			fail(invalid, v.d.name.pos, "%s has several implement blocks and no contract of its own. Choose one for the call with uses, or add requires and ensures", fn.key)
+		}
+		name = key
 	} else if spec, ok := v.d.uses[name]; ok {
 		name = specKey(name, spec.text)
-	} else if v.implicit {
-		// Inferred callers have no uses clauses. Pick the same safety
-		// contract as the project traversal for each local helper.
-		if fn := v.functions[name]; fn != nil {
-			name = v.safetyKey(fn)
-		}
-	} else if fn != nil {
-		name = v.callKey(fn, name)
 	}
 	n := slices.IndexFunc(v.deps, func(d dependency) bool { return d.name == name && !d.abstract })
 	if n < 0 {
@@ -317,7 +312,7 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, se
 	args := make([]ir.Value, 0, spec.Signature.Params().Len())
 	first := 0
 	if fn := v.functions[name]; fn != nil {
-		args = append(args, v.captureArguments(c, fn)...)
+		args = append(args, v.captureArguments(c, v.capturesOf(fn, guard.At(v.deps, n).name))...)
 		first = len(args)
 	}
 	for i, x := range actuals {

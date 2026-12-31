@@ -200,6 +200,118 @@ func TestProgramStart(t *testing.T) {
 	}
 }
 
+// Go enters a program at main, whatever contract the project selects for it. So
+// something has to show the precondition of an implement block, too.
+func TestEntryWithImplementBlock(t *testing.T) {
+	needsAntt(t)
+	const code = "package main\n\nfunc main() {\n\tvar x int\n\t_ = 1 / x\n}\n"
+	const contract = "package main\n\ncontract NAME for func() { func () { requires false } }\n\nfunc main() { implement NAME {} }\n"
+	fixture := func(t *testing.T, name, spec string) string {
+		proof := contents(t, "testdata/proofs/TestEntryWithImplementBlock.antt") // holds, because nothing satisfies the precondition
+		return packageFixture(t, map[string]string{
+			"main.go": code, "main.goverify": spec, "proofs/main@" + name + ".antt": strings.ReplaceAll(proof, "main_40safety", "main_40"+name),
+		})
+	}
+	for _, name := range []string{"safety", "Impossible"} {
+		t.Run(name, func(t *testing.T) {
+			dir := fixture(t, name, strings.ReplaceAll(contract, "NAME", name)+"\npackage { }\n")
+			log := projectOutput(t, unproved, "check", "--verbose", dir)
+			containsAll(t, log, "\nVERIFIED example.com/fixture.main [spec "+name+"]", "UNPROVED example.com/fixture.package.main")
+			// The body has to be safe without the precondition of the block.
+			log = projectOutput(t, unproved, "check", "--safety", "--verbose", dir)
+			containsAll(t, log, "UNPROVED example.com/fixture.main [implicit safety]", "UNPROVED example.com/fixture.package.main")
+		})
+	}
+	t.Run("no package contract", func(t *testing.T) {
+		dir := packageFixture(t, map[string]string{"main.go": code, "main.goverify": strings.ReplaceAll(contract, "NAME", "Impossible")})
+		containsAll(t, projectOutput(t, invalid, "generate", dir), "Add a package contract")
+	})
+	t.Run("written safety contract", func(t *testing.T) {
+		dir := fixture(t, "safety", "package main\n\npackage { }\n\nfunc main() spec safety { requires false }\n")
+		log := projectOutput(t, unproved, "check", "--safety", "--verbose", dir)
+		containsAll(t, log, "\nVERIFIED example.com/fixture.main [spec safety]", "UNPROVED example.com/fixture.package.main")
+	})
+}
+
+// The start calls each init function with the contract that is checked for it.
+func TestNamedInitContracts(t *testing.T) {
+	const code = "package p\n\nvar n int\n\nfunc init() { n = 1 }\n\nfunc init() { n = 2 }\n"
+	const spec = "package p\n\nfunc init 1() spec safety { borrows write(&n) }\nfunc init 1() spec exact { borrows write(&n) ensures n == 1 }\n" +
+		"func init 2() spec safety { borrows write(&n) }\nfunc init 2() spec exact { borrows write(&n) ensures n == 2 }\n"
+	calls := func(dir string, safety bool) []string {
+		src := load(dir, "")
+		src.safety = safety
+		return src.translate(startKey).program.HelperNames
+	}
+	fixture := func(start string) string {
+		return packageFixture(t, map[string]string{"p.go": code, "p.goverify": spec + start})
+	}
+	plain := fixture("package { }\n")
+	projectOutput(t, verified, "generate", "--safety", plain)
+	if got := calls(plain, true); !slices.Equal(got, []string{"init.1@safety", "init.2@safety"}) {
+		t.Errorf("safety mode calls %v", got)
+	}
+	expect(t, invalid, "select a named contract for init.1", func() { calls(plain, false) })
+	chosen := fixture("package { ensures write(&n) ensures n == 2 uses init.1.safety uses init.2.exact }\n")
+	for _, safety := range []bool{false, true} {
+		if got := calls(chosen, safety); !slices.Equal(got, []string{"init.1@safety", "init.2@exact"}) {
+			t.Errorf("safety=%v: uses selects %v", safety, got)
+		}
+	}
+	expect(t, invalid, "unused uses init.3.safety", func() {
+		calls(fixture("package { uses init.1.safety uses init.2.safety uses init.3.safety }\n"), false)
+	})
+	expect(t, invalid, "", func() { calls(fixture("package { uses init.1 }\n"), false) })
+
+	several := packageFixture(t, map[string]string{
+		"a.go": "package p\n\nvar n int\n\nfunc init() { n = 1 }\n", "a.goverify": "package p\n\nfunc init() { borrows write(&n) }\n",
+		"b.go":       "package p\n\nfunc init() { n = 2 }\n\nfunc init() { n = 3 }\n",
+		"b.goverify": "package p\n\nfunc init 1() { borrows write(&n) }\nfunc init 2() spec exact { borrows write(&n) ensures n == 3 }\n\npackage { uses init.b.2.exact assumes init.a assumes init.b.1 }\n",
+	})
+	if got := calls(several, false); !slices.Equal(got, []string{"init.a", "init.b.1", "init.b.2@exact"}) {
+		t.Errorf("several files: %v", got)
+	}
+}
+
+// A function in assembly has a contract but no body.
+func TestPackageVariablesWithoutBody(t *testing.T) {
+	const code = "package p\n\nvar n int\n\nfunc External(x int)\n\nfunc Call() { External(1) }\n"
+	fixture := func(external, call string) string {
+		return packageFixture(t, map[string]string{"p.go": code, "p.s": "", "p.goverify": "package p\n\nfunc External(x int) { " + external + " }\n\nfunc Call() { " + call + " }\n"})
+	}
+	dir := fixture("borrows write(&n) ensures n == x", "borrows write(&n) assumes External ensures n == 1")
+	projectOutput(t, verified, "generate", "--func", "Call", dir)
+	containsAll(t, projectOutput(t, unsupported, "generate", dir), "UNSUPPORTED example.com/fixture.External", "missing Go body")
+	expect(t, invalid, "G doesn't use", func() { // a parameter hides the variable here
+		load(packageFixture(t, map[string]string{"p.go": "package p\n\nvar n int\n\nfunc G(n int)\n\nfunc Call() { G(1) }\n", "p.s": "",
+			"p.goverify": "package p\n\nfunc G(n int) { requires p.n == n }\n\nfunc Call() { assumes G }\n"}), "").translate("Call")
+	})
+}
+
+// A specification that asks for more variables doesn't change the proofs and
+// tests of the others.
+func TestIndependentSpecifications(t *testing.T) {
+	const code = "package p\n\nvar n int\n\nfunc Id(x int) int { return x }\n\nfunc Caller(x int) int { return Id(x) }\n\nfunc Strong(x int) int { return Id(x) }\n\n" +
+		"func Lit(x int) int {\n\tadd := func(y int) int { return y + 1 }\n\treturn add(x)\n}\n"
+	const other = "func Id(x int) int spec other { borrows read(&n) ensures result == x }\n" +
+		"func Strong(x int) int { borrows read(&n) ensures result == x uses Id.other }\n" +
+		"func Lit(x int) int spec other { borrows read(&n) func add(y int) int { borrows read(&n) } }\n"
+	dir := packageFixture(t, map[string]string{"p.go": code, "p.goverify": "package p\n\nfunc Id(x int) int spec pure { ensures result == x }\n" +
+		"func Caller(x int) int { ensures result == x uses Id.pure }\nfunc Lit(x int) int { ensures result == x + 1 func add(y int) int { ensures result == y + 1 } }\n" + other})
+	src := load(dir, "")
+	for name, hidden := range map[string]int{
+		"Id@pure": 0, "Caller": 0, "Lit": 0, "Lit.add": 0, "Id@other": 1, "Strong": 1, "Lit@other": 1, "Lit.add@other": 1,
+	} {
+		if a := src.translate(name); len(a.binding.captured()) != hidden || a.program.Signature.Params().Len() != hidden+1 {
+			t.Errorf("%s has the hidden inputs %v", name, a.binding.captured())
+		}
+	}
+	for _, args := range [][]string{{"--func", "Id", "--spec", "pure"}, {"--func", "Caller"}, {"--func", "Lit"}} {
+		projectOutput(t, verified, append(append([]string{"test"}, args...), dir)...)
+	}
+	expect(t, unsupported, "can't choose the package variable n", func() { run([]string{"test", "--func", "Strong", dir}) })
+}
+
 // The numbers of init functions are per file, and so are their names.
 func TestInitNames(t *testing.T) {
 	dir := packageFixture(t, map[string]string{
@@ -257,6 +369,10 @@ var packageStateProofs = []struct{ name, fn, body, spec, before, after string }{
 		"package { ensures write(&start) ensures start == 5 func 1(x int) int { ensures result == x + 1 } }", "start == 5", "start == 6"},
 	{"function value", "F", "var n int\nfunc apply(f func(int) int) int { return f(1) }\nfunc F() int { return apply(func(x int) int { n++; return x }) }",
 		"contract Any for func(int) int { owns self func (x int) int { borrows write(self) } }\nfunc apply(f func(int) int) int { borrows write(f) requires f is Any }\nfunc F() int { borrows write(&n) func 1(x int) int { memory { owns &n } implement Any {} } }", "apply(f func(int) int) int { borrows write(f) ", "apply(f func(int) int) int { "},
+	// The value of add has room for both variables, and its own contract needs one.
+	{"block beside another specification", "add@Any", "var n, m int\nfunc add(x int) int { return x + m }\nfunc G() int { return add(1) }",
+		"contract Any for func(int) int { owns self func (x int) int { borrows write(self) ensures true } }\n" +
+			"func add(x int) int { borrows read(&m) ensures result == x + m implement Any {} }\nfunc add(x int) int spec other { borrows read(&n) && read(&m) }", "ensures true", "ensures result == x"},
 }
 
 // A test process has initialized its packages already.

@@ -29,6 +29,14 @@ type references struct {
 	functions []*function
 }
 
+// uses are the package variables and functions that a body names, without the
+// literals in it.
+type uses struct {
+	vars   []*types.Var
+	calls  []*function
+	values []*function // used as function values
+}
+
 func (s *source) references(f *function) *references {
 	if f.references == nil {
 		out := &references{vars: s.stated(f), functions: slices.Clone(f.literals)}
@@ -99,24 +107,144 @@ func (s *source) sourceOrder(a, b token.Pos) int {
 	return cmp.Or(cmp.Compare(file(a), file(b)), cmp.Compare(a, b))
 }
 
+// usesOf lists what a body names itself.
+func (s *source) usesOf(f *function) *uses {
+	if f.uses != nil {
+		return f.uses
+	}
+	out := &uses{}
+	f.uses = out
+	if f.Body == nil {
+		return out
+	}
+	s.localsOf(f)
+	called := map[*ast.Ident]bool{}
+	for n := range inside(f.Body) {
+		switch x := n.(type) {
+		case *ast.CallExpr:
+			if lit := s.literalAt(f, x.Fun); lit != nil {
+				out.calls = append(out.calls, lit)
+			}
+			switch fun := ast.Unparen(x.Fun).(type) {
+			case *ast.Ident:
+				called[fun] = true
+			case *ast.SelectorExpr:
+				called[fun.Sel] = true
+			}
+		case *ast.Ident:
+			switch obj := s.info.Uses[x].(type) {
+			case *types.Var:
+				if s.packageVariable(obj) {
+					out.vars = append(out.vars, obj)
+				}
+			case *types.Func:
+				if g := s.byObject[obj.Origin()]; g != nil && called[x] {
+					out.calls = append(out.calls, g)
+				} else if g != nil {
+					out.values = append(out.values, g)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// capturesOf lists the captured variables that are parameters of a function
+// when it is checked or called with one contract. The package variables among
+// them are those that the Go code uses, that this contract names, or that the
+// contracts need which it selects for the calls. So another specification of
+// the function makes no difference. The value of a function has room for the
+// variables of all contracts, and so does the check of an implement block.
+func (s *source) capturesOf(f *function, name string) []capture {
+	s.localsOf(f)
+	if !slices.ContainsFunc(f.captures, func(c capture) bool { return s.packageVariable(c.obj) }) {
+		return f.captures
+	}
+	needed := map[types.Object]bool{}
+	all := func(g *function) {
+		for _, v := range s.globals(g) {
+			needed[v] = true
+		}
+	}
+	type use struct {
+		f    *function
+		name string
+	}
+	seen, queue := map[use]bool{}, []use{}
+	add := func(f *function, name string) {
+		if u := (use{f, name}); !seen[u] {
+			seen[u] = true
+			queue = append(queue, u)
+		}
+	}
+	add(f, name)
+	for len(queue) > 0 {
+		f, name := queue[0].f, queue[0].name
+		queue = queue[1:]
+		sf := s.specFor(s.goFile(f))
+		d := sf.decls[name]
+		if d == nil && slices.Contains(sf.implemented[f.key], name) || d != nil && d.block != nil && d.block.fn != nil {
+			all(f)
+			continue
+		}
+		if d != nil && d.body != nil {
+			d = nil
+		}
+		for _, v := range s.usesOf(f).vars {
+			needed[v] = true
+		}
+		if d != nil {
+			for _, v := range s.statedBy(f, d) {
+				needed[v] = true
+			}
+		}
+		for _, g := range s.usesOf(f).calls {
+			if called, several := s.calledContract(f, name, d, g); several {
+				all(g)
+			} else {
+				add(g, called)
+			}
+		}
+		for _, g := range slices.Concat(s.usesOf(f).values, f.literals) {
+			switch gf := s.specFor(s.goFile(g)); {
+			case g.implementing(gf):
+				all(g) // its value holds them
+			case g.lit != nil:
+				add(g, s.literalKey(name, g))
+			}
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(f.captures), func(c capture) bool { return s.packageVariable(c.obj) && !needed[c.obj] })
+}
+
 // captureGlobals adds the package variables to the captured ones of a
 // declaration and the literals in it.
 func (s *source) captureGlobals(f *function, l *locals) {
 	var out []capture
-	scope := s.info.Scopes[f.Type]
 	for _, v := range s.globals(f) {
 		l.boxed[v] = true
-		visible := true
-		if scope != nil {
-			_, obj := scope.LookupParent(v.Name(), f.Body.Lbrace)
-			visible = obj == v
-		}
-		out = append(out, capture{v, true, visible})
+		obj := s.visibleIn(f, v.Name())
+		out = append(out, capture{v, true, obj == nil || obj == v})
 	}
 	f.captures = append(out, f.captures...)
 	for _, lit := range f.literals {
 		s.captureGlobals(lit, l)
 	}
+}
+
+// visibleIn finds what a name means at the start of a function. The result is
+// nil for a function that has no scope because it isn't in the Go code.
+func (s *source) visibleIn(f *function, name string) types.Object {
+	scope := s.info.Scopes[f.Type]
+	if scope == nil {
+		return nil
+	}
+	pos := token.NoPos // without a body, the scope has only the parameters
+	if f.Body != nil {
+		pos = f.Body.Lbrace
+	}
+	_, obj := scope.LookupParent(name, pos)
+	return obj
 }
 
 // initKeys names the init functions. The name of the file is part of the key if
@@ -326,7 +454,9 @@ func (s *source) starts(f *function) bool {
 	return f != nil && (f == s.start || f == s.program)
 }
 
-// demanding reports whether a contract of the function has a precondition.
+// demanding reports whether a contract of the function can have a precondition.
+// An implement block takes over that of an interface contract, which isn't known
+// yet, so the function always counts if it has one.
 func (s *source) demanding(f *function) bool {
 	path := s.contractPath(s.goFile(f))
 	sf := s.contracts[path]
@@ -336,7 +466,10 @@ func (s *source) demanding(f *function) bool {
 		}
 		sf = parseSpec(path)
 	}
-	return slices.ContainsFunc(sf.specKeys[f.key], func(key string) bool { return sf.decls[key].demands() })
+	return len(sf.implemented[f.key]) > 0 || slices.ContainsFunc(sf.specKeys[f.key], func(key string) bool {
+		d := sf.decls[key]
+		return d.demands() || len(d.implements) > 0
+	})
 }
 
 func (d *declaration) demands() bool { return len(d.requires.exprs)+len(d.borrows.exprs) > 0 }
@@ -404,30 +537,39 @@ func (s *source) stated(f *function) []*types.Var {
 	sf := s.specAt(path)
 	var out []*types.Var
 	for _, key := range sf.specKeys[f.key] {
-		d := sf.decls[key]
-		var visit func(x *expr)
-		visit = func(x *expr) {
-			if x == nil {
-				return
-			}
-			name := x
-			if x.form == unaryExpr && x.tok == token.AND {
-				name = x.arg(0)
-			}
-			if f == s.start || name != x {
-				if v := s.variableNamed(f, d, name); v != nil {
-					out = append(out, v)
-				}
-			}
-			for _, a := range x.args {
-				visit(a)
-			}
-			visit(x.callee)
+		out = append(out, s.statedBy(f, sf.decls[key])...)
+	}
+	return out
+}
+
+// statedBy lists the package variables that one contract names in this way.
+func (s *source) statedBy(f *function, d *declaration) []*types.Var {
+	var out []*types.Var
+	if f == s.program {
+		return nil
+	}
+	var visit func(x *expr)
+	visit = func(x *expr) {
+		if x == nil {
+			return
 		}
-		for _, list := range d.clauses() {
-			for _, x := range list.exprs {
-				visit(x)
+		name := x
+		if x.form == unaryExpr && x.tok == token.AND {
+			name = x.arg(0)
+		}
+		if f == s.start || name != x {
+			if v := s.variableNamed(f, d, name); v != nil {
+				out = append(out, v)
 			}
+		}
+		for _, a := range x.args {
+			visit(a)
+		}
+		visit(x.callee)
+	}
+	for _, list := range d.clauses() {
+		for _, x := range list.exprs {
+			visit(x)
 		}
 	}
 	return out
@@ -441,11 +583,7 @@ func (s *source) variableNamed(f *function, d *declaration, x *expr) *types.Var 
 		if slices.ContainsFunc(d.params, is) || slices.ContainsFunc(d.results, is) {
 			return true
 		}
-		scope := s.info.Scopes[f.Type]
-		if scope == nil {
-			return false
-		}
-		_, obj := scope.LookupParent(name, f.Body.Lbrace)
+		obj := s.visibleIn(f, name)
 		return obj != nil && obj.Parent() != s.pkg.Scope() && obj.Parent() != types.Universe
 	}
 	switch {

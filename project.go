@@ -123,9 +123,11 @@ func (v *invocation) project(path string, recursive bool, override string) int {
 
 // Safety mode measures functions once. Prefer a written safety spec over
 // the unnamed contract. Only functions with no contracts get implicit ones.
-// The contract of a literal belongs to that of its declaration.
+// The contract of a literal belongs to that of its declaration. An interface
+// contract with the name safety is something else: its precondition is for
+// those who call the value.
 func (s *source) safetyKey(f *function) string {
-	if s.specFor(s.goFile(f)).decls[specKey(f.root().key, "safety")] != nil {
+	if d := s.specFor(s.goFile(f)).decls[specKey(f.root().key, "safety")]; d != nil && d.block == nil {
 		return specKey(f.key, "safety")
 	}
 	return f.key

@@ -68,6 +68,7 @@ type binding struct {
 	spec     *specFile
 	file     *ast.File
 	implicit bool
+	captures []capture // see the method captured
 }
 
 // External contracts have no Go body in the package being translated.
@@ -193,7 +194,8 @@ func (s *source) bind(name string) *binding {
 	case sig.Variadic():
 		fail(unsupported, pos, "variadic function")
 	}
-	sig = s.fullSignature(fn)
+	captures := s.capturesOf(fn, name)
+	sig = s.fullSignature(fn, captures)
 	implicit := d == nil || d.body != nil
 	if implicit {
 		if len(sf.specKeys[name]) != 0 {
@@ -214,10 +216,10 @@ func (s *source) bind(name string) *binding {
 		}
 		d = s.safetyContract(fn, sig)
 	}
-	if d.block != nil && d.block.fn == nil && len(fn.captures) > 0 {
-		fail(unsupported, pos, "%s uses the package variable %s. A method that implements an interface contract can only use memory that belongs to its receiver", fn.key, fn.captures[0].obj.Name())
+	if d.block != nil && d.block.fn == nil && len(captures) > 0 {
+		fail(unsupported, pos, "%s uses the package variable %s. A method that implements an interface contract can only use memory that belongs to its receiver", fn.key, captures[0].obj.Name())
 	}
-	b := &binding{name: name, sig: sig, concrete: sig, fn: fn, d: guard.Ptr(d), file: file, spec: sf, implicit: implicit}
+	b := &binding{name: name, sig: sig, concrete: sig, fn: fn, d: guard.Ptr(d), file: file, spec: sf, implicit: implicit, captures: captures}
 	if fn.decl != nil && fn.decl.Recv != nil {
 		b.method = obj
 	}

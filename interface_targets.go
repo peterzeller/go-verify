@@ -360,8 +360,13 @@ func (t *translation) delegated(fn *function) ir.Cmd {
 	t.program.Helpers = append(t.program.Helpers, spec)
 	t.program.HelperNames = append(t.program.HelperNames, fn.key)
 	var args []ir.Value
+	own, all := b.captured(), t.captured() // the contract may need fewer variables
 	for i := range spec.Signature.Params().Len() {
-		args = append(args, ir.Value{Type: guard.Var(spec.Signature.Params(), i).Type(), Node: ir.Input(i)})
+		at := i - len(own) + len(all)
+		if i < len(own) {
+			at = slices.IndexFunc(all, func(c capture) bool { return c.obj == guard.At(own, i).obj })
+		}
+		args = append(args, ir.Value{Type: guard.Var(spec.Signature.Params(), i).Type(), Node: ir.Input(at)})
 	}
 	result := ir.Value{Type: resultType(spec.Signature), Node: ir.Local(1)}
 	if spec.Signature.Results().Len() == 0 {

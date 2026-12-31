@@ -808,11 +808,12 @@ func (p *parser) clause(data []byte) (*expr, string) {
 	return clause, string(data[start:stop])
 }
 
-// qualifiedName reads F, T.M or a name of an imported package.
+// qualifiedName reads F, T.M, init.2 or a name of an imported package.
 func (p *parser) qualifiedName() lexeme {
 	a := p.name()
+	a.text += p.initNumber()
 	if p.eat(".") {
-		a.text += "." + p.name().text
+		a.text += "." + p.name().text + p.initNumber()
 	}
 	return a
 }
