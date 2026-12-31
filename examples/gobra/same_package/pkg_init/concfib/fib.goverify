@@ -3,8 +3,12 @@
 package concfib
 
 // TODO gobra[package invariant]: dup pkgInvariant acc(StaticInv(), _)
+// TODO gobra[predicate value]: the invariant belongs to a sync.Mutex, which go-verify can't create or lock, so the package has no contract here.
 
-// TODO gobra[signature: init function]: a contract cannot name this function or one of its types yet.
+// The keys that stop the recursion.
+def started(c map[int]int) bool { return 0 in c && 1 in c }
+
+// TODO gobra[package invariant]: a contract for `init` needs a package contract, which has to cover the sync.Mutex too.
 // func init() {
 //     // TODO gobra[set]: assert 0 elem domain(cache)
 //     // TODO gobra[set]: assert 1 elem domain(cache)
@@ -34,15 +38,16 @@ func FibV2(n int) (res int) {
     // TODO gobra[package invariant]: openDupPkgInv
 }
 
-// gobra-diff[added]: `requires 0 <= n`.
-// TODO go-verify does not support this line yet: `if v, ok := cache[n]; ok {`.
+// gobra-diff[contract]: Gobra owns the map through the invariant of the lock, `preserves lockInv{}()`. The result isn't stated here; pkg_init/fib proves it for the same function.
+// gobra-diff[added]: `cache != nil`, since a write to a nil map panics.
 func fibImpl(n int) (res int) {
+    borrows read(&cache) && write(cache)
     requires 0 <= n
-    // TODO gobra[permission]: requires lockInv{}()
-    // TODO gobra[permission]: ensures lockInv{}()
+    requires cache != nil && started(cache)
+    ensures started(cache)
+    // gobra-diff[measure]: the original doesn't show that fibImpl terminates.
+    decreases n
     // TODO gobra[recursive pure function]: ensures res == FibSpec(n)
-    // TODO gobra[set]: assert 0 elem domain(cache)
-    // TODO gobra[set]: assert 1 elem domain(cache)
     // TODO gobra[quantifier]: assert forall i int :: i elem domain(cache) ==> 0 <= i
     // TODO gobra[quantifier]: assert forall i int :: i elem domain(cache) ==> cache[i] == FibSpec(i)
 }

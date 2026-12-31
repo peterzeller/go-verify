@@ -17,16 +17,14 @@ import (
 // the implement blocks stand in the contracts of the functions.
 
 // closure is the type of what a function value holds: a struct with a field
-// for each captured variable. A declared function captures nothing.
+// for each captured variable.
 func (s *source) closure(f *function) *types.Named {
 	if f.closure == nil {
 		var fields []*types.Var
-		if f.lit != nil {
-			params := s.literalSignature(f).Params()
-			for i := range f.captures {
-				p := guard.Var(params, i)
-				fields = append(fields, types.NewField(p.Pos(), s.pkg, strings.TrimSuffix(p.Name(), ".addr"), p.Type(), false))
-			}
+		params := s.fullSignature(f).Params()
+		for i := range f.captures {
+			p := guard.Var(params, i)
+			fields = append(fields, types.NewField(p.Pos(), s.pkg, strings.TrimSuffix(p.Name(), ".addr"), p.Type(), false))
 		}
 		name := types.NewTypeName(f.Pos(), s.pkg, ir.ClosurePrefix+f.key, nil)
 		f.closure = types.NewNamed(name, types.NewStruct(fields, nil), nil)
@@ -259,7 +257,7 @@ func (v *valueBuilder) functionNamed(x ast.Expr, t types.Type) (ir.Value, bool) 
 		return ir.Value{}, false
 	}
 	sig := fn.Signature()
-	switch f := v.functions[functionKey(fn)]; {
+	switch f := v.byObject[fn]; {
 	case sig.Recv() != nil:
 		v.reject(x, "method used as a function value; write a function literal that calls it")
 	case fn.Pkg() != v.pkg:

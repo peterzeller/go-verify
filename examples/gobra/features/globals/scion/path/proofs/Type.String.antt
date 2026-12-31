@@ -1,0 +1,13 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read, unchanged
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.features_globals_scion_path_Type_2eString as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. (tt, λ _. tt)),
+    λ requires. (grind only (routine, can_read start, requires), (grind only (routine, requires),
+      record {
+        then = λ yes. finishes (unchanged start) λ _ _. tt;
+        otherwise = λ no. finishes (unchanged start) λ _ _. tt;
+      })))

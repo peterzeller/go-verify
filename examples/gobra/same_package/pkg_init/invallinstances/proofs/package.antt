@@ -1,0 +1,21 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use nothing_lent, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.same_5fpackage_pkg_5finit_invallinstances_package as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ given. (grind only (routine, start.writes, given), tt)),
+    λ requires. record {
+      meets = deps;
+      lent = nothing_lent;
+      requires = λ _ _. tt;
+      then = λ r later _ _ returned.
+          finishes
+            (record {
+              apart = grind only routine;
+              full = grind only (routine, start.writes, writes_old start, returned.frame.own);
+              part = grind only routine;
+            })
+            λ back can. (grind only (routine, requires, can), grind routine);
+    })

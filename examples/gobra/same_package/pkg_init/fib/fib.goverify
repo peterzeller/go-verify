@@ -2,35 +2,30 @@
 
 package fib
 
-// TODO gobra[package invariant]: pkgInvariant StaticInv()
+// gobra-diff[contract]: Gobra states this as `pkgInvariant StaticInv()`, a predicate that also owns the map.
+def cached(c map[int]int) bool {
+    return 0 in c && 1 in c && forall i in c { 0 <= i && c[i] == FibSpec_(i) }
+}
 
-// TODO gobra[signature: init function]: a contract cannot name this function or one of its types yet.
-// func init() {
-//     // TODO gobra[set]: assert 0 elem domain(cache)
-//     // TODO gobra[set]: assert 1 elem domain(cache)
-//     // TODO gobra[quantifier]: assert forall i int :: i elem domain(cache) ==> 0 <= i
-//     // TODO gobra[quantifier]: assert forall i int :: i elem domain(cache) ==> cache[i] == FibSpec(i)
-// }
+package {
+    ensures write(&cache) && write(cache)
+    ensures cache != nil && cached(cache)
+}
 
-// gobra-diff[added]: `requires 0 <= n`.
-// TODO go-verify does not support this line yet: `if v, ok := cache[n]; ok {`.
+// gobra-diff[added]: Gobra checks `init` without a contract, as a part of the package invariant.
+func init() {
+    borrows read(&cache) && write(cache)
+    requires cache != nil && dict(cache) == dict[int]int{}
+    ensures cached(cache)
+}
+
+// gobra-diff[added]: `cache != nil`, since a write to a nil map panics.
 func Fib(n int) (res int) {
+    borrows read(&cache) && write(cache)
     requires 0 <= n
-    // TODO gobra[permission]: requires acc(&cache, _)
-    // TODO gobra[permission]: requires acc(cache)
-    // TODO gobra[set]: requires 0 elem domain(cache)
-    // TODO gobra[set]: requires 1 elem domain(cache)
-    // TODO gobra[quantifier]: requires forall i int :: i elem domain(cache) ==> 0 <= i
-    // TODO gobra[quantifier]: requires forall i int :: i elem domain(cache) ==> cache[i] == FibSpec(i)
-    // TODO gobra[permission]: ensures acc(&cache, _)
-    // TODO gobra[permission]: ensures acc(cache)
-    // TODO gobra[set]: ensures 0 elem domain(cache)
-    // TODO gobra[set]: ensures 1 elem domain(cache)
-    // TODO gobra[quantifier]: ensures forall i int :: i elem domain(cache) ==> 0 <= i
-    // TODO gobra[quantifier]: ensures forall i int :: i elem domain(cache) ==> cache[i] == FibSpec(i)
-    // TODO gobra[recursive pure function]: ensures res == FibSpec(n)
-    // TODO gobra[set]: assert 0 elem domain(cache)
-    // TODO gobra[set]: assert 1 elem domain(cache)
-    // TODO gobra[quantifier]: assert forall i int :: i elem domain(cache) ==> 0 <= i
-    // TODO gobra[quantifier]: assert forall i int :: i elem domain(cache) ==> cache[i] == FibSpec(i)
+    requires cache != nil && cached(cache)
+    ensures cached(cache)
+    ensures res == FibSpec_(n)
+    // gobra-diff[measure]: the original doesn't show that Fib terminates.
+    decreases n
 }

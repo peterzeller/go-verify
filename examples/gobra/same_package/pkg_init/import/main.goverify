@@ -5,14 +5,21 @@ package main
 import "github.com/peterzeller/go-verify/examples/gobra/same_package/pkg_init/fib"
 import "github.com/peterzeller/go-verify/examples/gobra/same_package/pkg_init/concfib"
 
-// TODO gobra[package invariant]: pkgInvariant true
-// TODO gobra[package invariant]: dup pkgInvariant acc(DupPkgInv(), _)
-// gobra-note[predicate]: pred DupPkgInv() { acc(&x) && x == 10 }
+// gobra-diff[contract]: Gobra has `dup pkgInvariant acc(DupPkgInv(), _)`, a predicate for `x`.
+// TODO the steps are safe, but it relies on `init`, which can't be verified yet.
+package {
+    ensures read(&x)
+    ensures x == 10
+}
+
 // gobra-note[interface contract]: decreases m()
 
-// TODO gobra[signature: init function]: a contract cannot name this function or one of its types yet.
-// func init() {
-// }
+// gobra-diff[added]: Gobra checks `init` without a contract.
+// TODO the contracts of the imported functions do not say what they return; that needs contracts with recursive definitions in the imported package.
+func init() {
+    borrows read(&x)
+    requires x == 10
+}
 
 // TODO the contracts of the imported functions do not say what they return; that needs contracts with recursive definitions in the imported package.
 func Test() {}

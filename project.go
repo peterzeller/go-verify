@@ -174,6 +174,9 @@ func (v *invocation) eachDeclaration(visit func(*function, []string)) {
 			}
 		}
 	}
+	if start := s.packageStart(); start != nil && !v.safety && v.spec == "" && (filter == "" || filter == startKey) {
+		visit(start, []string{startKey})
+	}
 	for _, b := range s.interfaces().blocks {
 		if !v.safety && b.hasChecks() && (v.spec == "" || v.spec == b.contract.name.text) && (filter == "" || filter == b.target()) {
 			visit(&function{key: b.target()}, []string{b.key})
@@ -209,11 +212,7 @@ func (v *invocation) visitPackage(totals *coverage) {
 func (v *invocation) target(fn *function, label, name string) int {
 	s := v.selected()
 	if fn.decl != nil && !ordinary(fn.decl) {
-		kind := "blank function"
-		if guard.Ptr(fn.decl.Name).Name == "init" {
-			kind = "package initializer"
-		}
-		fmt.Printf("UNSUPPORTED %s %s: %s\n", label, s.pos(fn), kind)
+		fmt.Printf("UNSUPPORTED %s %s: blank function\n", label, s.pos(fn))
 		return unsupported
 	}
 	if _, spec, named := strings.Cut(name, "@"); named {

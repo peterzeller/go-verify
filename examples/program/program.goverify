@@ -1,0 +1,26 @@
+package main
+
+// Go runs the initializers, then init, then main. The proof of this contract
+// follows them, and so it shows what init and main require.
+package {
+    ensures write(&total) && write(&half)
+    ensures total == 10 && half == 50
+}
+
+func init() {
+    borrows read(&weights) && write(&total)
+    requires weights[0] == 2 && weights[1] == 3 && weights[2] == 5
+    ensures total == 10
+}
+
+func share(x int) int {
+    borrows read(&total)
+    requires total == 10
+    ensures result == x * 10
+}
+
+func main() {
+    borrows read(&total) && write(&half)
+    requires total == 10
+    ensures half == 50
+}

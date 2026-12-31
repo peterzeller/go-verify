@@ -26,6 +26,17 @@ const apply = "func apply(f func(int) int, x int) int { return f(x) }\n"
 
 const applies = "func apply(f func(int) int, x int) int { requires f is Pure ensures result == f.value(x) }\n"
 
+// translateAll translates all contracts and implement blocks of the functions.
+func translateAll(src *source) {
+	src.validateSpecs()
+	for _, name := range slices.Sorted(maps.Keys(src.functions)) {
+		sf := src.specFor(src.goFile(src.functions[name]))
+		for _, key := range slices.Concat(sf.specKeys[name], sf.implemented[name]) {
+			src.translate(key)
+		}
+	}
+}
+
 func TestFunctionValueErrors(t *testing.T) {
 	const id = "func F(x int) int { return x }"
 	const implements = " implement Pure { def value(x int) int { return x } } "
@@ -76,14 +87,7 @@ func TestFunctionValueErrors(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			try := func() {
-				src := load(pointerFixture(t, tc.body, tc.spec), "")
-				src.validateSpecs()
-				for _, name := range slices.Sorted(maps.Keys(src.functions)) {
-					sf := src.specFor(src.goFile(src.functions[name]))
-					for _, key := range slices.Concat(sf.specKeys[name], sf.implemented[name]) {
-						src.translate(key)
-					}
-				}
+				translateAll(load(pointerFixture(t, tc.body, tc.spec), ""))
 			}
 			if tc.status == verified {
 				try()

@@ -83,7 +83,7 @@ Open decisions include:
 - Supported values, heap allocation, mutation, and aliasing.
 - Integer, floating-point, string, and conversion semantics.
 - Loops, recursion, function values, closures, interfaces, and generics.
-- Global state, package initialization, deferred calls, panic, and recovery.
+- Deferred calls, panic, and recovery. [Package variables and initialization](package-state.md) are supported.
 - Standard library, external dependencies, operating-system interaction, and nondeterminism.
 
 ## Trust model

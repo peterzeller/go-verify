@@ -5,20 +5,18 @@ package names
 
 import "github.com/peterzeller/go-verify/examples/gobra/same_package/pkg_init/names_sequential/names/name"
 
-// TODO gobra[package invariant]: pkgInvariant NamesInv()
+// gobra-diff[contract]: Gobra has `pkgInvariant NamesInv()`, a predicate that owns `chrs`. It also states `len(chrs) == 131072`, which holds for every array of this type.
+package {
+    ensures write(&chrs)
+}
 
-// TODO gobra[signature: init function]: a contract cannot name this function or one of its types yet.
-// func init() {
-// }
+func init() {}
 
 // gobra-diff[added]: `ensures res.Start_ == 0`.
-// TODO go-verify does not support this line yet: `chrs[0] = "a"`.
 func Name(s string) (res *name.Name) {
+    // gobra-diff[contract]: Gobra also has `preserves len(chrs) == 131072`, which holds for every array of this type.
+    borrows write(&chrs)
     ensures res.Start_ == 0
-    // TODO gobra[permission]: requires acc(&chrs)
-    // TODO gobra[array]: requires len(chrs) == 131072
-    // TODO gobra[permission]: ensures acc(&chrs)
-    // TODO gobra[array]: ensures len(chrs) == 131072
     ensures write(res)
     ensures res != nil
 }

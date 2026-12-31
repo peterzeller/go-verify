@@ -25,6 +25,10 @@ type source struct {
 	path, root, override string
 	functions            map[string]*function
 	literals             map[*ast.FuncLit]*function
+	byObject             map[*types.Func]*function
+	inits                map[*ast.FuncDecl]string // see initKeys
+	start                *function                // see addStart
+	startPos             token.Position
 	contracts            map[string]*specFile
 	invariants           map[*types.TypeName]*resolvedInvariant
 	safety               bool
@@ -113,6 +117,10 @@ func (s *source) specAt(path string) *specFile {
 		sf.imports.library = s.library
 		s.resolveImports(sf)
 		s.contracts[path] = sf
+		s.resolveInits(sf)
+		if d := sf.decls[startKey]; d != nil {
+			s.addStart(sf, d)
+		}
 		for _, name := range slices.Sorted(maps.Keys(sf.decls)) {
 			d := guard.Ptr(sf.decls[name])
 			if f := s.functions[d.name.text]; f != nil && d.body == nil {
@@ -146,38 +154,32 @@ func (s *source) bind(name string) *binding {
 		}
 		s.interfaces()
 	}
+	if functionName(name) == startKey && s.packageStart() == nil {
+		fail(invalid, token.Position{}, "no package contract, expected package { ensures ... } in a contract file")
+	}
 	fn := s.functions[functionName(name)]
 	if fn == nil {
 		fail(invalid, token.Position{}, "missing function %q", name)
 	}
 	pos := s.pos(fn)
 	file := s.goFile(fn)
-	if platformFile.MatchString(pos.Filename) {
-		fail(unsupported, pos, "platform-dependent declaration")
-	}
-	for _, cg := range file.Comments {
-		if cg != nil && cg.Pos() < file.Package {
-			for _, c := range cg.List {
-				if strings.HasPrefix(c.Text, "//go:build") || strings.HasPrefix(c.Text, "// +build") {
-					fail(unsupported, pos, "build constraint")
-				}
-			}
+	s.portable(file, pos)
+	if fn == s.start {
+		for _, file := range s.files { // each of them can set variables
+			s.portable(file, s.pos(file))
 		}
 	}
 	sf := s.specFor(file)
 	d := sf.decls[name]
 	obj := guard.Expect[types.Func](s.info.Defs[fn.root().decl.Name])
 	sig := obj.Signature()
-	if fn.lit != nil && sig.TypeParams().Len()+sig.RecvTypeParams().Len() == 0 {
-		sig = s.literalSignature(fn)
-	}
 	switch {
 	case sig.TypeParams().Len() != 0 || sig.RecvTypeParams().Len() != 0:
 		fail(unsupported, pos, "generic function")
 	case sig.Variadic():
 		fail(unsupported, pos, "variadic function")
 	}
-	sig = withReceiver(sig)
+	sig = s.fullSignature(fn)
 	implicit := d == nil || d.body != nil
 	if implicit {
 		if len(sf.specKeys[name]) != 0 {
@@ -198,6 +200,9 @@ func (s *source) bind(name string) *binding {
 		}
 		d = s.safetyContract(fn, sig)
 	}
+	if d.block != nil && d.block.fn == nil && len(fn.captures) > 0 {
+		fail(unsupported, pos, "%s uses the package variable %s. A method that implements an interface contract can only use memory that belongs to its receiver", fn.key, fn.captures[0].obj.Name())
+	}
 	b := &binding{name: name, sig: sig, concrete: sig, fn: fn, d: guard.Ptr(d), file: file, spec: sf, implicit: implicit}
 	if fn.decl != nil && fn.decl.Recv != nil {
 		b.method = obj
@@ -206,6 +211,22 @@ func (s *source) bind(name string) *binding {
 		s.bindContract(b, pos)
 	}
 	return b
+}
+
+// portable rejects a file that Go only compiles on some platforms.
+func (s *source) portable(file *ast.File, pos token.Position) {
+	if platformFile.MatchString(s.pos(file).Filename) {
+		fail(unsupported, pos, "platform-dependent declaration")
+	}
+	for _, cg := range file.Comments {
+		if cg != nil && cg.Pos() < file.Package {
+			for _, c := range cg.List {
+				if strings.HasPrefix(c.Text, "//go:build") || strings.HasPrefix(c.Text, "// +build") {
+					fail(unsupported, pos, "build constraint")
+				}
+			}
+		}
+	}
 }
 
 func (s *source) bindContract(b *binding, pos token.Position) {

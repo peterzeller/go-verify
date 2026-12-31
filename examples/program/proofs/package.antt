@@ -1,0 +1,177 @@
+from goverify.GV.Auto use literals, routine, written
+from goverify.GV.Collect use collections
+from goverify.GV.Proof use can_read, exists, reads_old, writes_old
+from goverify.GV.Solve use text_len_is, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use at, mem_bits
+use goverify.Generated.examples_program_package as G
+from std.Path use ap, ◌∙◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given. (tt,
+        λ given2. (tt,
+          λ given3.
+            ((grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, given, given2, given3),
+                tt),
+              λ given4.
+                ((grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                      reads_old start, writes_old start, given, given2, given3, given4),
+                    tt),
+                  λ given5.
+                    (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                        reads_old start, writes_old start, given, given2, given3, given4, given5),
+                      tt)))))),
+    λ requires.
+      (grind only (routine, start.writes, can_read start, start.reads, start.apart, reads_old start,
+          writes_old start, requires),
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, requires),
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, requires),
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, requires),
+        record {
+          owned = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, requires);
+          then = record {
+            meets = deps.0;
+            lent = record {
+              apart = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, requires);
+              full = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, requires);
+              part = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, requires);
+            };
+            requires = λ lent can.
+                (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                    reads_old start, writes_old start, requires, can),
+                  (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                    reads_old start, writes_old start, requires, can),
+                  ((grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                      reads_old start, writes_old start, requires, can),
+                    (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                      reads_old start, writes_old start, requires, can),
+                    unfold literals in simp written)),
+                  ((grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                      reads_old start, writes_old start, requires, can),
+                    (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                      reads_old start, writes_old start, requires, can),
+                    unfold literals in simp written)),
+                  (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                    reads_old start, writes_old start, requires, can),
+                  (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                    reads_old start, writes_old start, requires, can),
+                  grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                    reads_old start, writes_old start, requires, can)))))));
+            then = λ r later _ _ returned. record {
+              meets = deps.1;
+              lent = record {
+                apart = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                    reads_old start, writes_old start, requires, returned.ensures,
+                    returned.frame.heap, returned.frame.own, returned.frame.next,
+                    returned.gains.full, returned.gains.part, returned.gains.pos,
+                    returned.gains.source, returned.apart, exists returned.valid);
+                full = grind only (words, text_len_is, collections, start.writes, can_read start,
+                    start.reads, start.apart, reads_old start, writes_old start, requires,
+                    returned.ensures, returned.frame.heap, returned.frame.own, returned.frame.next,
+                    returned.gains.full, returned.gains.part, returned.gains.pos,
+                    returned.gains.source, returned.apart, exists returned.valid);
+                part = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                    reads_old start, writes_old start, requires, returned.ensures,
+                    returned.frame.heap, returned.frame.own, returned.frame.next,
+                    returned.gains.full, returned.gains.part, returned.gains.pos,
+                    returned.gains.source, returned.apart, exists returned.valid);
+              };
+              requires = λ lent can.
+                  (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                      reads_old start, writes_old start, requires, returned.ensures,
+                      returned.frame.heap, returned.frame.own, returned.frame.next,
+                      returned.gains.full, returned.gains.part, returned.gains.pos,
+                      returned.gains.source, returned.apart, can),
+                    (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                      reads_old start, writes_old start, requires, returned.ensures,
+                      returned.frame.heap, returned.frame.own, returned.frame.next,
+                      returned.gains.full, returned.gains.part, returned.gains.pos,
+                      returned.gains.source, returned.apart, can),
+                    (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                      reads_old start, writes_old start, requires, returned.ensures,
+                      returned.frame.heap, returned.frame.own, returned.frame.next,
+                      returned.gains.full, returned.gains.part, returned.gains.pos,
+                      returned.gains.source, returned.apart, can),
+                    grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                      reads_old start, writes_old start, requires, returned.ensures,
+                      returned.frame.heap, returned.frame.own, returned.frame.next,
+                      returned.gains.full, returned.gains.part, returned.gains.pos,
+                      returned.gains.source, returned.apart, can))));
+              then = λ r2 later2 _ _ returned2.
+                  finishes
+                    (record {
+                      apart = grind only (routine, start.writes, can_read start, start.reads,
+                          start.apart, reads_old start, writes_old start, requires,
+                          returned.ensures, returned.frame.heap, returned.frame.own,
+                          returned.frame.next, returned.gains.full, returned.gains.part,
+                          returned.gains.pos, returned.gains.source, returned.apart,
+                          returned2.ensures, returned2.frame.heap, returned2.frame.own,
+                          returned2.frame.next, returned2.gains.full, returned2.gains.part,
+                          returned2.gains.pos, returned2.gains.source, returned2.apart,
+                          exists returned2.valid);
+                      full = grind only (routine, start.writes, can_read start, start.reads,
+                          start.apart, reads_old start, writes_old start, requires,
+                          returned.ensures, returned.frame.heap, returned.frame.own,
+                          returned.frame.next, returned.gains.full, returned.gains.part,
+                          returned.gains.pos, returned.gains.source, returned.apart,
+                          returned2.ensures, returned2.frame.heap, returned2.frame.own,
+                          returned2.frame.next, returned2.gains.full, returned2.gains.part,
+                          returned2.gains.pos, returned2.gains.source, returned2.apart,
+                          exists returned2.valid);
+                      part = grind only (routine, start.writes, can_read start, start.reads,
+                          start.apart, reads_old start, writes_old start, requires,
+                          returned.ensures, returned.frame.heap, returned.frame.own,
+                          returned.frame.next, returned.gains.full, returned.gains.part,
+                          returned.gains.pos, returned.gains.source, returned.apart,
+                          returned2.ensures, returned2.frame.heap, returned2.frame.own,
+                          returned2.frame.next, returned2.gains.full, returned2.gains.part,
+                          returned2.gains.pos, returned2.gains.source, returned2.apart,
+                          exists returned2.valid);
+                    })
+                    λ back can.
+                      ((grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                            reads_old start, writes_old start, requires, returned.ensures,
+                            returned.frame.heap, returned.frame.own, returned.frame.next,
+                            returned.gains.full, returned.gains.part, returned.gains.pos,
+                            returned.gains.source, returned.apart, returned2.ensures,
+                            returned2.frame.heap, returned2.frame.own, returned2.frame.next,
+                            returned2.gains.full, returned2.gains.part, returned2.gains.pos,
+                            returned2.gains.source, returned2.apart, can),
+                          ap (mem_bits {n = 64}).dec (
+                              returned2.frame.heap (at args.total'addr' 0)
+                                (omega
+                                  (writes_old start (at args.total'addr' 0)
+                                      (grind only (routine, requires)),
+                                    returned.frame.next))
+                                (grind only
+                                  (routine, requires, start.apart.1.2 (at args.total'addr' 0))))
+                            ∙ returned.ensures.1),
+                        (grind only (routine, start.writes, can_read start, start.reads,
+                          start.apart, reads_old start, writes_old start, requires,
+                          returned.ensures, returned.frame.heap, returned.frame.own,
+                          returned.frame.next, returned.gains.full, returned.gains.part,
+                          returned.gains.pos, returned.gains.source, returned.apart,
+                          returned2.ensures, returned2.frame.heap, returned2.frame.own,
+                          returned2.frame.next, returned2.gains.full, returned2.gains.part,
+                          returned2.gains.pos, returned2.gains.source, returned2.apart, can),
+                        grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                          reads_old start, writes_old start, requires, returned.ensures,
+                          returned.frame.heap, returned.frame.own, returned.frame.next,
+                          returned.gains.full, returned.gains.part, returned.gains.pos,
+                          returned.gains.source, returned.apart, returned2.ensures,
+                          returned2.frame.heap, returned2.frame.own, returned2.frame.next,
+                          returned2.gains.full, returned2.gains.part, returned2.gains.pos,
+                          returned2.gains.source, returned2.apart, can)));
+            };
+          };
+        })))))

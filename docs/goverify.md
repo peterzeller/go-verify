@@ -177,7 +177,7 @@ Reports, `--func` and proof files use a path such as `Total.add`, `Counter.Step.
 
 A literal can also be passed on, stored, returned or compared with `nil`. To call it through a parameter, a field or a variable that is set twice, you need a [contract for function values](#contracts-for-function-values).
 
-A check of `Total` includes the contracts of all literals in it, also of those that it never calls. The body of a literal without a contract is not checked. A project run reports it as `UNSPECIFIED`, and with `--safety` it gets the [implicit contract](projects.md#what-an-implicit-contract-proves). All clauses can stand in the contract of a literal, except for the name of a specification: a literal belongs to the [specification](#named-specifications) that contains it. Literals in `init` functions and in the initializers of package variables can't have contracts.
+A check of `Total` includes the contracts of all literals in it, also of those that it never calls. The body of a literal without a contract is not checked. A project run reports it as `UNSPECIFIED`, and with `--safety` it gets the [implicit contract](projects.md#what-an-implicit-contract-proves). All clauses can stand in the contract of a literal, except for the name of a specification: a literal belongs to the [specification](#named-specifications) that contains it. A literal in the initial value of a package variable has its contract in the [package contract](#the-package-contract).
 
 ### Imported functions and opaque state
 
@@ -986,6 +986,85 @@ Functions that implement no contract can call function values freely.
 ### What is unsupported
 
 - Methods, generic functions and functions of other packages as values, and contracts for variadic function types
-- A function value stored in an interface such as `any`, a call through a package variable, and `defer` or `go` with a function value
+- A function value stored in an interface such as `any`, and `defer` or `go` with a function value
 - `implement` in the contract of a method or in a [named specification](#named-specifications)
 - Passing a function to a library function such as `sort.Slice`, because a contract can't be imported
+
+## Package variables and initialization
+
+A package variable is memory that all functions of the package share. A contract needs permission for it, as for a variable that a [function literal](#function-literals) shares. The [state example](../examples/state/state.go) has a function that hands out numbers:
+
+```go
+var next = reserved + 1
+
+func Next() int {
+	n := next
+	next++
+	return n
+}
+```
+
+```text
+func Next() int {
+    borrows write(&next)
+    ensures result == old(next) && next == old(next) + 1
+}
+```
+
+- **Permission.** `read(&next)` allows reading the variable, `write(&next)` also changing it. `next` is its value and `old(next)` the one at the call.
+- **Calls.** A caller needs the permissions of the functions that it calls, even if it doesn't use the variable itself. After the call, it knows about the variable what the callee ensures.
+- **Names.** A contract can name the package variables that the function uses, itself or through a function that it refers to. Naming another one is an error.
+- **Definitions** can't read package variables. Pass the value or the address: `Square` requires `table(squares)`.
+- **Error variables** such as `var ErrLength = errors.New("…")` work differently: they need an [`assumes`](values.md#error-results) clause and no permission.
+
+Two variables never overlap. If a contract borrows `write(&a) && write(&b)`, a call that changes only `a` leaves `b` as it was.
+
+### Init functions
+
+`func init() { … }` is the contract of the `init` function in the Go file next to the contract file. If that file has several, add a number: `func init 2()` is the second one in the file.
+
+```text
+func init 1() {
+    borrows write(&squares)
+    ensures table(squares)
+    loop { … }
+}
+```
+
+Reports, `--func` and proof files call it `init` if the package has only one. Otherwise, they add the number, as in `init.2`. If several files have `init` functions, they also add the name of the file: `init.cache` for `cache.go`, or `init.cache.2`.
+
+### The package contract
+
+Go calls `init` itself, so no caller could show what it requires. The package contract does. It says what holds after Go has initialized the package:
+
+```text
+package {
+    ensures write(&next) && write(&reserved) && write(&squares)
+    ensures reserved == 10 && next == 12 && table(squares)
+}
+```
+
+A package has at most one, in any of its contract files. go-verify checks it against what Go does:
+
+1. All package variables exist, are distinct and hold zero.
+2. Go sets the variables that have an initial value, in the order of their dependencies. `reserved` comes before `next` here, although it stands below.
+3. Go calls the `init` functions, file by file, and the ones of a file from top to bottom.
+4. In package `main`, Go calls `main` if that has a contract. The [program example](../examples/program/program.goverify) shows this.
+
+Each step has to be safe and each call has to meet the precondition of the `init` function. Therefore:
+
+- An `init` or `main` contract with `requires` or `borrows` needs a package contract.
+- With a package contract, each `init` function needs a contract too.
+- A clause about a value needs the permission for its variable. State it first, as `ensures write(&next)` does above.
+- `ensures`, `assumes`, `uses` and contracts of function literals in the initial values can stand in it. There is nothing to require.
+
+Its name for `--func` is `package`, and its proof is in `proofs/package.antt`. Without a package contract, initialization isn't checked.
+
+**A function doesn't know the package contract.** `Square` states with `requires table(squares)` what it needs, and its callers have to show it. A function that changes the variable ensures it again.
+
+### What isn't supported
+
+- Variables of other packages, and calls of [linked](projects.md#verification-workspaces) functions that use package variables
+- Package variables of [unsupported types](missing-features.md), for example with a `sync.Mutex`
+- Methods with an [interface contract](#interface-contracts) that use package variables. The function of a [function contract](#functions-that-change-variables) can own them.
+- `go-verify test` for functions that use package variables, and for initialization

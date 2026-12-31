@@ -12,17 +12,15 @@ func f() (r0 int, r1 bool) {}
 // func g() interface{} {
 // }
 
-// TODO go-verify does not support this line yet: `var v1 int = A`.
 func testRead() {
-    // TODO gobra[permission]: requires acc(&A, 1 / 2)
-    // TODO gobra[global variable]: requires A == 1
-    // TODO gobra[permission]: ensures acc(&A, 1 / 2)
+    borrows read(&A)
+    requires A == 1
 }
 
-// TODO go-verify does not support this line yet: `C = false`.
 func testWrite() {
-    // TODO gobra[permission]: requires acc(&C)
-    // TODO gobra[global variable]: requires C
+    // gobra-diff[permission]: Gobra has `requires acc(&C)` and doesn't return it.
+    borrows write(&C)
+    requires C
 }
 
 func tesVarHiding() {}

@@ -3,11 +3,10 @@
 
 package name
 
-// TODO gobra[package invariant]: pkgInvariant NameInv()
+// gobra-diff[contract]: Gobra has `pkgInvariant NameInv()`, which is `true`.
+package {}
 
-// TODO gobra[signature: init function]: a contract cannot name this function or one of its types yet.
-// func init() {
-// }
+func init() {}
 
 // gobra-diff[added]: `ensures res.Length_ == length`.
 // gobra-diff[added]: `ensures res.Start_ == start`.

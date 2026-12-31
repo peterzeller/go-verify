@@ -69,6 +69,9 @@ func (s *source) signature(b *binding) *ir.Contract {
 	entry := newLogic(s, b, false)
 	p.Borrows = entry.clauses(d.borrows.exprs)
 	p.Pre = entry.clauses(d.requires.exprs)
+	if b.fn != nil && b.fn == s.start {
+		p.Pre = s.startCondition(b, entry)
+	}
 	for i, c := range slices.Backward(b.captured()) {
 		if c.ref {
 			// A captured variable exists. A contract has no way to say so.
@@ -90,6 +93,7 @@ func (s *source) translate(name string) artifact {
 	if body == nil {
 		fail(unsupported, s.pos(fn), "missing Go body")
 	}
+	s.needsStart(b)
 	p := &ir.Program{Contract: s.signature(b), LocalNames: make(map[ir.Local]string)}
 	t := &translation{source: s, binding: b, program: p, annotations: map[ast.Node]*annotation{}, points: map[point][]*annotation{}, reached: map[*annotation]bool{}, ordinals: map[ast.Node]int{}, rejected: map[string]bool{}}
 	t.matchPlaces()
@@ -146,7 +150,7 @@ func (s *source) translate(name string) artifact {
 			t.sites = append(t.sites, fmt.Sprintf("function literal %s %s has no contract, so its body isn't checked here", lit.key, s.pos(lit)))
 		}
 	}
-	if b.d.block == nil {
+	if b.d.block == nil && fn != s.start {
 		t.sites = append(t.sites, s.missingBorrows(b)...)
 	}
 	for _, list := range b.d.clauses() {
@@ -312,11 +316,12 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, se
 	n, spec := v.helper(c, name)
 	args := make([]ir.Value, 0, spec.Signature.Params().Len())
 	first := 0
-	if fn := v.functions[name]; fn != nil && fn.lit != nil {
+	if fn := v.functions[name]; fn != nil {
 		args = append(args, v.captureArguments(c, fn)...)
 		first = len(args)
 	}
 	for i, x := range actuals {
+		receiver := i == 0 && spec.Method != nil
 		i += first
 		var arg ir.Value
 		if model := v.spec.imports.model(v.info.TypeOf(x)); model != nil {
@@ -324,15 +329,15 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, se
 			if i >= spec.Signature.Params().Len() || !types.Identical(arg.Type, guard.Var(spec.Signature.Params(), i).Type()) {
 				v.reject(x, "incompatible opaque argument model")
 			}
-		} else if i == 0 && spec.Method != nil && v.implicitAddress(c) != nil {
+		} else if receiver && v.implicitAddress(c) != nil {
 			arg = v.address(x)
 		} else if i < spec.Signature.Params().Len() && !ir.IsTuple(v.info.TypeOf(x)) {
 			arg = v.operand(x, guard.Var(spec.Signature.Params(), i).Type(), seq)
 		} else {
 			arg = v.expression(x, seq)
 		}
-		if i == 0 && spec.Method != nil {
-			want := guard.Var(spec.Signature.Params(), 0).Type()
+		if receiver {
+			want := guard.Var(spec.Signature.Params(), i).Type()
 			if !types.Identical(arg.Type, want) {
 				ptr, ok := guard.Underlying(arg.Type).(*types.Pointer)
 				if !ok || !types.Identical(ptr.Elem(), want) {

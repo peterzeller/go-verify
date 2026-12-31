@@ -35,6 +35,8 @@ type function struct {
 	captures []capture
 	locals   *locals      // set on the declaration, see localsOf
 	closure  *types.Named // see the method closure
+
+	references *references // see the method references
 }
 
 func (f *function) Pos() token.Pos { return f.node().Pos() }
@@ -56,7 +58,8 @@ func (f *function) root() *function {
 }
 
 // A capture is a variable of an enclosing function that a literal uses, or
-// that another literal needs which it calls.
+// that another literal needs which it calls. A package variable is one for
+// every function that needs it.
 type capture struct {
 	obj     *types.Var
 	ref     bool // the parameter points to the variable
@@ -142,11 +145,14 @@ func (s *source) addFunction(f *function) {
 	}
 }
 
-// localsOf analyses a declaration once, for its body and all literals.
+// localsOf analyses a declaration once, for its body and all literals. It also
+// sets their captured variables.
 func (s *source) localsOf(f *function) *locals {
 	root := f.root()
 	if root.locals == nil {
-		root.locals = s.analyse(root)
+		l := s.analyse(root)
+		s.captureGlobals(root, l)
+		root.locals = l
 	}
 	return root.locals
 }
@@ -417,10 +423,14 @@ func (s *source) capture(root *function, l *locals, c changes, uses map[types.Ob
 	}
 }
 
-// literalSignature puts the captured variables in front of the parameters.
-func (s *source) literalSignature(f *function) *types.Signature {
+// fullSignature puts the captured variables in front of the parameters, which
+// include the receiver.
+func (s *source) fullSignature(f *function) *types.Signature {
 	s.localsOf(f)
-	sig := guard.Expect[types.Signature](s.info.TypeOf(f.lit))
+	sig := withReceiver(s.signatureOfFunction(f))
+	if len(f.captures) == 0 {
+		return sig
+	}
 	taken := map[string]bool{}
 	for _, tuple := range []*types.Tuple{sig.Params(), sig.Results()} {
 		for x := range tuple.Variables() {
@@ -448,7 +458,7 @@ func (s *source) literalSignature(f *function) *types.Signature {
 	return types.NewSignatureType(nil, nil, nil, types.NewTuple(params...), sig.Results(), sig.Variadic())
 }
 
-// captured lists the captured variables of a literal, which are the first
+// captured lists the captured variables of a function, which are the first
 // parameters of the binding.
 func (b *binding) captured() []capture {
 	if b.fn == nil {
@@ -471,7 +481,7 @@ func (s *source) literalAt(in *function, x ast.Expr) *function {
 	return nil
 }
 
-// captureArguments passes the captured variables of a called literal.
+// captureArguments passes the captured variables of a called function.
 func (v *valueBuilder) captureArguments(c ast.Expr, f *function) []ir.Value {
 	var args []ir.Value
 	for _, x := range f.captures {

@@ -1,0 +1,67 @@
+package state
+
+def table(s [8]int) bool {
+    return forall i in 0..8 { s[i] == i * i }
+}
+
+// What holds before anybody can use the package.
+package {
+    ensures write(&next) && write(&reserved) && write(&squares)
+    ensures reserved == 10 && next == 12 && table(squares)
+}
+
+func twice(x int) int {
+    ensures result == x + x
+}
+
+func init 1() {
+    borrows write(&squares)
+    ensures table(squares)
+    loop {
+        invariant 0 <= i && i <= 8
+        invariant forall k in 0..i { squares[k] == k * k }
+        decreases 8 - i
+    }
+}
+
+func init 2() {
+    borrows write(&next)
+    ensures next == old(next) + 1
+}
+
+func Next() int {
+    borrows write(&next)
+    ensures result == old(next) && next == old(next) + 1
+}
+
+func Pair() (a, b int) {
+    borrows write(&next)
+    requires next < maxInt
+    ensures a < b && next == b + 1
+}
+
+func Square(x int) int {
+    borrows read(&squares)
+    requires 0 <= x && x < 8 && table(squares)
+    ensures result == x * x
+}
+
+func Skip(n int) {
+    borrows write(&next)
+    ensures next == old(next) + n
+}
+
+func advance(p *int, n int) {
+    borrows write(p)
+    requires p != nil
+    ensures *p == old(*p) + n
+}
+
+func Issue() int {
+    borrows write(&next)
+    ensures result == old(next) + 1
+    func take() int {
+        borrows write(&next)
+        ensures result == old(next) && next == old(next) + 1
+    }
+}

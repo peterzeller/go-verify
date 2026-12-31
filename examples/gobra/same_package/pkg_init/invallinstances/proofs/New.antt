@@ -1,0 +1,70 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read, exists, reads_old, writes_old
+from goverify.GV.Share use zero_one
+from goverify.GV.Sound use Conditions, valid_new
+from goverify.GV.Steps use finishes
+from goverify.GV.World use at
+use goverify.Generated.same_5fpackage_pkg_5finit_invallinstances_New as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires.
+      let old : args.ids'addr'.id < w.next =
+        exists start.valid (at args.ids'addr' 0)
+          (grind only (routine, requires, start.writes, zero_one)) in
+      (grind only (routine, start.writes, can_read start, start.reads, start.apart, reads_old start,
+          writes_old start, requires),
+        record {
+          owned = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, requires);
+          then =
+              (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, requires),
+                (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, requires),
+                record {
+                  owned = grind only (routine, start.writes, can_read start, start.reads,
+                      start.apart, reads_old start, writes_old start, requires);
+                  then =
+                      (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                          reads_old start, writes_old start, requires),
+                        (grind only (routine, start.writes, can_read start, start.reads,
+                          start.apart, reads_old start, writes_old start, requires),
+                        record {
+                          owned = grind only (routine, start.writes, can_read start, start.reads,
+                              start.apart, reads_old start, writes_old start, requires);
+                          then =
+                              finishes
+                                (record {
+                                  apart = grind only (routine, start.writes, can_read start,
+                                      start.reads, start.apart, reads_old start, writes_old start,
+                                      requires, exists (valid_new start.valid));
+                                  full = grind only (routine, start.writes, can_read start,
+                                      start.reads, start.apart, reads_old start, writes_old start,
+                                      requires, exists (valid_new start.valid));
+                                  part = grind only (routine, start.writes, can_read start,
+                                      start.reads, start.apart, reads_old start, writes_old start,
+                                      requires, exists (valid_new start.valid));
+                                })
+                                λ back can.
+                                  ((grind only (routine, start.writes, can_read start, start.reads,
+                                        start.apart, reads_old start, writes_old start, requires,
+                                        can),
+                                      (grind only (routine, start.writes, can_read start,
+                                        start.reads, start.apart, reads_old start, writes_old start,
+                                        requires, can),
+                                      grind only (routine, old))),
+                                    ((grind only (routine, start.writes, can_read start,
+                                        start.reads, start.apart, reads_old start, writes_old start,
+                                        requires, can),
+                                      (grind only (routine, start.writes, can_read start,
+                                        start.reads, start.apart, reads_old start, writes_old start,
+                                        requires, can),
+                                      grind only (routine, old))),
+                                    grind only (routine, start.writes, can_read start, start.reads,
+                                      start.apart, reads_old start, writes_old start, requires,
+                                      can)));
+                        }));
+                }));
+        }))

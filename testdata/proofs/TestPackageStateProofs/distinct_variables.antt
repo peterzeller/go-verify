@@ -1,0 +1,30 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Facts use other_object
+from goverify.GV.Proof use can_read, reads_old, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.package_ as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given. (tt,
+        λ given2.
+          ((grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, given, given2),
+              tt),
+            λ given3.
+              (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, given, given2, given3),
+                tt)))),
+    λ requires.
+      finishes
+        (record {
+          apart = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, requires);
+          full = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, requires);
+          part = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, requires);
+        })
+        λ back can. λ same.
+          let other = other_object args.a'addr' args.b'addr' (grind only (routine, requires)) (grind only (routine, requires)) start.apart.1.2 in grind only (routine, same, other))

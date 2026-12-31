@@ -1,0 +1,134 @@
+from Prim.Native.Nat use suc, ℕ, ◌<◌
+from goverify.GV.Auto use routine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Expr use Says
+from goverify.GV.Proof use
+    can_read, exists, held_read, nothing_lent, reads_old, unchanged, writes_old
+from goverify.GV.Share use zero_one
+from goverify.GV.Solve use below_next, item_other, item_same, text_len_is, words
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, continues, finishes, loops
+from goverify.GV.World use
+    Arr, Ref, Shares, World, at, item, mem_array, mem_ref, nil_ref, replace, to_int
+use goverify.Generated.same_5fpackage_pkg_5finit_byte_init as G
+from native.Int use up
+from std.Bool use false
+from std.Path use refl, ◌≡◌
+
+-- A new entry joins the others.
+more : (a : Arr 256 (Ref G.type_Byte)) (r : Ref G.type_Byte) (k i : ℕ)
+    → k < 256
+    → r.nil ≡ false
+    → ((j : ℕ) → j < k → (item 256 nil_ref a j).nil ≡ false)
+    → i < suc k
+    → (item 256 nil_ref (replace 256 a k r) i).nil ≡ false
+more a r k i k<256 new before =
+    below_next (λ j. (item 256 nil_ref (replace 256 a k r) j).nil ≡ false) k
+      (λ j j<k. rw (item_other 256 nil_ref a k j r (omega j<k)) (before j j<k))
+      (rw (item_same 256 nil_ref a k r k<256) new) i
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (deps : G.deps w args o) (requires : Says (G.spec_pre w args)) where
+  body : G.Loop1_body q w args o
+  body now u here test =
+      let p = args.byteCache'addr' in
+      let k = up (to_int u.i) in
+      record {
+        meets = deps;
+        lent = nothing_lent;
+        requires = λ _ _. tt;
+        then = λ r later _ _ returned.
+            (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, requires, here.invariant, here.owned.full,
+                held_read start here.owned, test, returned.ensures, returned.frame.heap,
+                returned.frame.own, returned.frame.next, returned.gains.full, returned.gains.part,
+                returned.gains.pos, returned.gains.source, returned.apart),
+              (grind routine,
+              (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, requires, here.invariant, here.owned.full,
+                held_read start here.owned, test, returned.ensures, returned.frame.heap,
+                returned.frame.own, returned.frame.next, returned.gains.full, returned.gains.part,
+                returned.gains.pos, returned.gains.source, returned.apart),
+              record {
+                owned = grind routine;
+                then =
+                    continues
+                      (record {
+                        apart = grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, requires,
+                            here.invariant, here.owned.full, held_read start here.owned, test,
+                            returned.ensures, returned.frame.heap, returned.frame.own,
+                            returned.frame.next, returned.gains.full, returned.gains.part,
+                            returned.gains.pos, returned.gains.source, returned.apart,
+                            exists returned.valid);
+                        full = grind routine;
+                        part = grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, requires,
+                            here.invariant, here.owned.full, held_read start here.owned, test,
+                            returned.ensures, returned.frame.heap, returned.frame.own,
+                            returned.frame.next, returned.gains.full, returned.gains.part,
+                            returned.gains.pos, returned.gains.source, returned.apart,
+                            exists returned.valid);
+                      })
+                      (omega (words, text_len_is, requires, here.invariant,
+                        held_read start here.owned, test, returned.ensures, returned.frame.next))
+                      (omega (words, text_len_is, requires, here.invariant,
+                        held_read start here.owned, test, returned.ensures, returned.frame.next))
+                      (omega (words, text_len_is, requires, here.invariant,
+                          held_read start here.owned, test, returned.ensures, returned.frame.next),
+                        (omega (words, text_len_is, requires, here.invariant,
+                          held_read start here.owned, test, returned.ensures, returned.frame.next),
+                        λ i2 i2<n. (grind routine,
+                          (grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, requires,
+                            here.invariant, here.owned.full, held_read start here.owned, test,
+                            returned.ensures, returned.frame.heap, returned.frame.own,
+                            returned.frame.next, returned.gains.full, returned.gains.part,
+                            returned.gains.pos, returned.gains.source, returned.apart, i2<n),
+                          let old : p.id < now.next =
+                              exists here.valid (at p 0)
+                                (grind only (routine, requires, here.owned.full, zero_one)) in
+                            let still : later.heap (at p 0) ≡ now.heap (at p 0) =
+                              returned.frame.heap (at p 0) old refl in
+                            let entries =
+                              (mem_array 256 (mem_ref {A = G.type_Byte})).dec
+                                (later.heap (at p 0)) in
+                            let all : (item 256 nil_ref (replace 256 entries k r) i2).nil ≡ false =
+                              more entries r k i2 (omega (words, test, here.invariant))
+                                returned.ensures.1
+                                (λ j j<k. rw still (here.invariant.1.1 j j<k).1.1)
+                                (omega (words, test, here.invariant, i2<n)) in
+                            grind only (routine, all)))));
+              })));
+      }
+
+  exit : G.Loop1_exit q w args o
+  exit now u here test = finishes here.owned λ back can i3 i3<n.
+      (grind only (routine, start.writes, can_read start, start.reads, start.apart, reads_old start,
+          writes_old start, requires, here.invariant, here.owned.full, held_read start here.owned,
+          test, can, i3<n),
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, requires, here.invariant, here.owned.full,
+          held_read start here.owned, test, can, i3<n),
+        grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, requires, here.invariant, here.owned.full,
+          held_read start here.owned, test, can, i3<n)))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      loops (unchanged start)
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, requires))
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, requires),
+          (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, requires),
+          λ i i<n.
+            (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, requires, i<n),
+              (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, requires, i<n),
+              grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, requires, i<n)))))
+        (body w q args o start deps requires) (exit w q args o start deps requires))

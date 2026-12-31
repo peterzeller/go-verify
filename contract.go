@@ -485,6 +485,9 @@ func (l *logic) name(x *expr) ast.Expr {
 	}
 	if v, ok := l.src.pkg.Scope().Lookup(x.text).(*types.Var); ok && types.Universe.Lookup(x.text) == nil {
 		if _, assumed := l.binding.d.assumes[x.text]; !assumed || !ir.IsError(v.Type()) {
+			if f := l.binding.fn; f != nil && l.scope == nil && l.src.packageVariable(v) {
+				fail(invalid, x.pos, "%s doesn't use the package variable %s, so its contract can't name it", f.key, x.text)
+			}
 			fail(invalid, x.pos, "a contract cannot read the package variable %s", x.text)
 		}
 		return l.hold(ir.Value{Type: v.Type(), Node: l.src.errorTag(x.text, nil)}, x.text)
@@ -990,6 +993,7 @@ func (l *logic) permission(write bool, x *expr) ir.Value {
 			}
 			p.Element = l.bound(at.arg(1))
 		default:
+			l.value(at, nil) // may say why the variable can't be named
 			fail(unsupported, x.pos, "expected the address of a field or slice element")
 		}
 	case x.form == prefixExpr || x.form == subSliceExpr:

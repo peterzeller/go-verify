@@ -46,8 +46,8 @@ func TestProjectDiscovery(t *testing.T) {
 	log := projectOutput(t, verified, "generate", "--verbose", pattern)
 	containsAll(t, log, "GENERATED "+filepath.Join(root, "proofs/Same.antt")+" (example.org/project.Same)",
 		"GENERATED "+filepath.Join(root, "internal/lib/proofs/Same.antt")+" (example.org/project/internal/lib.Same)",
-		"UNSPECIFIED example.org/project.(*T).Same", "UNSPECIFIED example.org/project.init@main.go:11",
-		"packages=2 package-errors=0 declarations=5 selected=2 unspecified=3 generated=2")
+		"UNSPECIFIED example.org/project.(*T).Same", "UNSPECIFIED example.org/project.init", "UNSPECIFIED example.org/project._@main.go:12",
+		"packages=2 package-errors=0 declarations=6 selected=2 unspecified=4 generated=2")
 	if strings.Contains(log, "VERIFIED") {
 		t.Fatal("generation reported a proof")
 	}
@@ -56,16 +56,14 @@ func TestProjectDiscovery(t *testing.T) {
 	log = projectOutput(t, unsupported, "generate", "--verbose", "--safety", pattern)
 	containsAll(t, log, "GENERATED "+filepath.Join(root, "proofs/T.Same.antt")+" (example.org/project.(*T).Same [implicit safety])",
 		"GENERATED "+filepath.Join(root, "proofs/Other.antt")+" (example.org/project.Other [implicit safety])",
-		"declarations=5 selected=5 unspecified=0 generated=4 unsupported=1")
+		"GENERATED "+filepath.Join(root, "proofs/init.antt")+" (example.org/project.init [implicit safety])",
+		"declarations=6 selected=6 unspecified=0 generated=5 unsupported=1")
 	if contents(t, proof) != "unfinished" {
 		t.Fatal("overwrote a proof")
 	}
 	containsAll(t, contents(t, filepath.Join(root, ".goverify/Other/manifest.json")), `"ImplicitSafety": true`)
-	if _, err := os.Stat(filepath.Join(root, "proofs", "init.antt")); !os.IsNotExist(err) {
-		t.Fatal("generated a proof for init")
-	}
 	log = projectOutput(t, verified, "generate", "--verbose", root)
-	containsAll(t, log, "packages=1", "selected=1 unspecified=3")
+	containsAll(t, log, "packages=1", "selected=1 unspecified=4")
 	expect(t, invalid, "single package", func() { run([]string{"prove", "--func", "Same", pattern}) })
 	expect(t, invalid, "--func", func() { run([]string{"test", "--case", "{}", pattern}) })
 	expect(t, invalid, "--func", func() { run([]string{"test", "--func=", pattern}) })
@@ -102,7 +100,7 @@ func TestGenerateProofFolders(t *testing.T) {
 		t.Fatal("concise generation overwrote a proof")
 	}
 	log := projectOutput(t, unsupported, "generate", "--safety", pattern)
-	containsAll(t, log, "UNSUPPORTED", "package initializer")
+	containsAll(t, log, "UNSUPPORTED", "blank function")
 	if strings.Contains(log, "Generated proofs in ") {
 		t.Fatal("reported success for incomplete generation", log)
 	}

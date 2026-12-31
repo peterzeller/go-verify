@@ -73,7 +73,7 @@ Both checkers move to a single Gobra-style permission model, checked by the proo
   - A pointer result names library memory that the caller may read but not write. `fresh result` would transfer full permission instead.
 
   Library package initializers remain listed assumptions.
-- **Globals.** Package initialization holds full permission to its globals. After initialization a global and the memory it reaches are frozen: any function may read them and writes are rejected. A global written after initialization needs an explicit contract.
+- **Globals.** Package initialization holds full permission to its globals. After initialization a global and the memory it reaches are frozen: any function may read them and writes are rejected. A global written after initialization needs an explicit contract. The implemented [package variables](package-state.md) need an explicit permission instead, also for reading.
 
 
 #### Proof automation for `GV.Mem`

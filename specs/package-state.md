@@ -1,6 +1,6 @@
 # Package variables and init functions
 
-Status: design under review, implementation in progress.
+Status: implemented. The [language reference](../docs/goverify.md#package-variables-and-initialization) describes it.
 
 An `init` function is only useful together with package variables, so this design covers both. The example is a cached Fibonacci function:
 
@@ -27,7 +27,7 @@ package {
 
 func init() {
     borrows read(&cache) && write(cache)
-    requires cache != nil && len(cache) == 0
+    requires cache != nil && dict(cache) == dict[int]int{}
     ensures correct(cache)
 }
 
