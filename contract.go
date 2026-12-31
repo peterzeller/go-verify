@@ -584,6 +584,12 @@ func (l *logic) importedName(x *expr) string {
 	return x.text
 }
 
+// undefined reports whether an elaborated name stands for nothing.
+func (l *logic) undefined(name string) bool {
+	_, held := l.terms.held[name]
+	return !held && l.terms.objects[name] == nil && l.src.pkg.Scope().Lookup(name) == nil && types.Universe.Lookup(name) == nil
+}
+
 func (l *logic) name(x *expr) ast.Expr {
 	if v, ok := l.names[x.text]; ok {
 		return l.hold(v, x.text)
@@ -1213,6 +1219,9 @@ func (l *logic) methodCall(x *expr) ast.Expr {
 	}
 	base := l.elaborate(callee.arg(0))
 	v, ok := l.heldAs(base, isContents)
+	if id, plain := base.(*ast.Ident); plain && !ok && l.undefined(id.Name) {
+		fail(invalid, x.pos, "undefined: %s. A contract file needs its own import of each package that it names", id.Name)
+	}
 	if !ok || callee.text != "with" {
 		fail(invalid, x.pos, "a contract can't call the method %s; only with on seq and dict, and the functions of interface contracts are defined", callee.text)
 	}

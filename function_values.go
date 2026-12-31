@@ -1,9 +1,11 @@
 package main
 
 import (
+	"cmp"
 	"go/ast"
 	"go/token"
 	"go/types"
+	"maps"
 	"slices"
 	"strings"
 
@@ -148,16 +150,54 @@ func (s *source) literalKey(name string, lit *function) string {
 	return specKey(lit.key, spec)
 }
 
+// usedContract finds the uses clause of a caller that chooses the contract of
+// f. The clause is d.uses[clause]. The name of an interface contract of another
+// package has two parts, so uses T.M.lib.C is d.uses["T.M.lib"].
+func (s *source) usedContract(caller *function, d *declaration, f *function) (clause, key string, ok bool) {
+	if d == nil || len(d.uses) == 0 {
+		return "", "", false
+	}
+	sf := s.specFor(s.goFile(caller))
+	called := f.src.specFor(f.src.goFile(f))
+	implemented := func(name string) string {
+		c := s.contractNamed(sf, name)
+		if c == nil {
+			return ""
+		}
+		for _, key := range called.implemented[f.key] {
+			_, spelled, _ := strings.Cut(key, "@")
+			if m := called.decls[key]; m != nil && m.block != nil && m.block.contract == c || f.src.contractNamed(called, spelled) == c {
+				return key
+			}
+		}
+		return ""
+	}
+	for _, spelling := range s.spellings(sf, f) {
+		if use, found := d.uses[spelling]; found {
+			key := specKey(f.key, use.text)
+			if called.decls[key] == nil {
+				key = cmp.Or(implemented(use.text), key)
+			}
+			return spelling, key, true
+		}
+		for _, alias := range slices.Sorted(maps.Keys(sf.imports.packages)) {
+			clause := spelling + "." + alias
+			if use, found := d.uses[clause]; found {
+				if key := implemented(alias + "." + use.text); key != "" {
+					return clause, key, true
+				}
+			}
+		}
+	}
+	return "", "", false
+}
+
 // calledContract picks the contract for a direct call of a function. The caller
 // has the contract d with the given name, or none. A function with several
 // implement blocks and nothing else needs a choice.
 func (s *source) calledContract(caller *function, name string, d *declaration, f *function) (key string, several bool) {
-	if d != nil && len(d.uses) > 0 {
-		for _, spelling := range s.spellings(s.specFor(s.goFile(caller)), f) {
-			if use, ok := d.uses[spelling]; ok {
-				return specKey(f.key, use.text), false
-			}
-		}
+	if _, key, ok := s.usedContract(caller, d, f); ok {
+		return key, false
 	}
 	switch {
 	case f.lit != nil: // the contract of a literal is part of the contract that calls it

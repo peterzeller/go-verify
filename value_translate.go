@@ -16,13 +16,14 @@ import (
 type valueBuilder struct {
 	*translation
 	*expressionBuilder
-	vars  map[types.Object]ir.Var // the cell of a variable that is boxed
-	names map[string]bool         // of the program's variables
-	boxed map[types.Object]bool   // variables that live in a heap object
-	views map[types.Object]bool   // local arrays that the body slices
-	nils  map[ast.Expr]types.Type // the type that each nil operand takes
-	next  ir.Local
-	loops int // that enclose the current statement
+	vars   map[types.Object]ir.Var // the cell of a variable that is boxed
+	names  map[string]bool         // of the program's variables
+	boxed  map[types.Object]bool   // variables that live in a heap object
+	views  map[types.Object]bool   // local arrays that the body slices
+	nils   map[ast.Expr]types.Type // the type that each nil operand takes
+	next   ir.Local
+	chosen map[string]bool // the uses clauses that a direct call needed
+	loops  int             // that enclose the current statement
 }
 
 // Both contracts and executable code contain Go expressions. Only an

@@ -37,7 +37,7 @@ func isAntt(path string) bool { return filepath.Ext(path) == ".antt" }
 func TestAnttProofs(t *testing.T) {
 	needsAntt(t)
 	var files []string
-	for _, pattern := range []string{"proofs/*", "examples/*/proofs/*"} {
+	for _, pattern := range []string{"proofs/*", "examples/*/proofs/*", "examples/packages/*/proofs/*"} {
 		found, err := filepath.Glob(pattern)
 		if err != nil {
 			t.Fatal(err)
@@ -48,7 +48,7 @@ func TestAnttProofs(t *testing.T) {
 			}
 		}
 	}
-	if len(files) < 232 {
+	if len(files) < 248 {
 		t.Fatalf("lost antt proofs: %v", files)
 	}
 	for _, file := range files {

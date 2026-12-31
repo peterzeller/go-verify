@@ -213,6 +213,9 @@ func (s *source) bind(name string) *binding {
 			}
 			fail(invalid, pos, "no matching contract for the function literal %s; write one inside the contract of %s in %s, starting with %s(", name, fn.parent.key, s.contractPath(file), place)
 		}
+		if list := sf.implemented[name]; !s.safety && len(list) > 0 {
+			fail(invalid, pos, "%s has only the contracts of implement blocks. Choose one with uses %s", name, strings.ReplaceAll(list[0], "@", "."))
+		}
 		if !s.safety || fn.lit == nil && name != functionName(name) {
 			fail(invalid, pos, "no matching contract for %s in %s", name, s.contractPath(file))
 		}

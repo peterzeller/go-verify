@@ -1,6 +1,7 @@
 package main
 
 import (
+	"go/ast"
 	goparser "go/parser"
 	"go/token"
 	"go/types"
@@ -13,7 +14,9 @@ import (
 	"strings"
 
 	"github.com/peterzeller/go-verify/internal/guard"
+	"github.com/peterzeller/go-verify/internal/ir"
 	"golang.org/x/mod/modfile"
+	"golang.org/x/tools/go/ast/astutil"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -71,7 +74,29 @@ func (b *build) source(pkg *types.Package) *source {
 	s := packageSource(p, b.overrides(p.Dir))
 	s.build, s.safety, s.generated = b, b.safety, b.generated
 	b.sources[pkg] = s
+	b.unqualify(s)
 	return s
+}
+
+// unqualify writes a variable of another package in the module as its plain
+// identifier. The type information says which one it is, so the rest treats it
+// like a variable of the same package. An error variable keeps its qualifier,
+// which names the assumption about it.
+func (b *build) unqualify(s *source) {
+	for _, file := range s.files {
+		astutil.Apply(file, func(c *astutil.Cursor) bool {
+			sel, ok := c.Node().(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			v, ok := s.info.Uses[sel.Sel].(*types.Var)
+			if ok && !v.IsField() && b.loaded[v.Pkg()] != nil && !ir.IsError(v.Type()) {
+				s.info.Types[sel.Sel] = s.info.Types[sel]
+				c.Replace(sel.Sel)
+			}
+			return true
+		}, nil)
+	}
 }
 
 // open is like source for a package that may be broken.
@@ -314,5 +339,6 @@ func (f *function) contracted() bool {
 		return true
 	}
 	sf := s.specFor(s.goFile(f))
+	s.interfaces() // finds the methods that implement blocks describe
 	return len(sf.specKeys[f.key])+len(sf.implemented[f.key]) > 0
 }

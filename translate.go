@@ -103,7 +103,7 @@ func (s *source) translate(name string) artifact {
 	t.matchPlaces()
 	v := &valueBuilder{
 		translation: t, expressionBuilder: &expressionBuilder{info: &s.info, src: s, position: s.pos},
-		vars: map[types.Object]ir.Var{}, names: map[string]bool{}, nils: map[ast.Expr]types.Type{},
+		vars: map[types.Object]ir.Var{}, names: map[string]bool{}, chosen: map[string]bool{}, nils: map[ast.Expr]types.Type{},
 	}
 	v.body = v
 	if own := b.spec.decls[fn.key]; b.d.block != nil && own != nil && own.body == nil && !s.reachesInterface(fn, map[*function]bool{}) {
@@ -128,7 +128,7 @@ func (s *source) translate(name string) artifact {
 				return called+"."+name == helper+"."+spec.text
 			}
 			return name == spec.text && (called == helper || slices.Contains(t.allSpellings(called), helper))
-		}) {
+		}) && !v.chosen[helper] {
 			fail(invalid, spec.pos, "unused uses %s.%s", helper, spec.text)
 		}
 	}
@@ -276,6 +276,9 @@ func (v *valueBuilder) helper(c *ast.CallExpr, name string) (int, *ir.Contract) 
 		d := v.d
 		if v.implicit {
 			d = nil
+		}
+		if clause, _, ok := v.usedContract(v.fn, d, fn); ok {
+			v.chosen[clause] = true
 		}
 		key, several := v.calledContract(v.fn, v.name, d, fn)
 		if several {
