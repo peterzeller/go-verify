@@ -879,7 +879,10 @@ func importing(proof, generated string) string {
 	}
 	generated, section, _ := strings.Cut(generated, "\n\n")
 	if section != "" {
-		used["N"], used["J"] = true, strings.Contains(section, "J.")
+		for _, id := range identifier.FindAllString(section, -1) {
+			root, _, _ := strings.Cut(id, ".")
+			used[root] = true
+		}
 		generated, section = generated+"\n", "\n"+section
 	}
 	for line := range strings.Lines(generated) {

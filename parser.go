@@ -537,10 +537,11 @@ type declaration struct {
 	literal                    literalPlace  // of a contract inside another one
 	number                     int           // of an init function in its file, or 0
 	literals                   []*declaration
-	block                      *implementation  // set if the body has to meet an interface contract
-	implements                 []*implementDecl // of the function as a value
-	memory                     *memoryDecl      // of the function as a value
-	literalSpec                string           // with a block: the specification of the literals inside
+	block                      *implementation    // set if the body has to meet an interface contract
+	home                       *interfaceContract // whose file says what the clauses mean, or nil
+	implements                 []*implementDecl   // of the function as a value
+	memory                     *memoryDecl        // of the function as a value
+	literalSpec                string             // with a block: the specification of the literals inside
 }
 
 // clauses lists the formulas of a contract in the order of their meaning.

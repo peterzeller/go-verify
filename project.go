@@ -176,7 +176,7 @@ func (v *invocation) eachDeclaration(visit func(*function, []string)) {
 		each(s.program, true)
 	}
 	for _, b := range s.interfaces().blocks {
-		if !v.safety && b.hasChecks() && (v.spec == "" || v.spec == b.contract.name.text) && (filter == "" || filter == b.target()) {
+		if !v.safety && b.hasChecks() && (v.spec == "" || v.spec == b.spelled()) && (filter == "" || filter == b.target()) {
 			visit(&function{key: b.target()}, []string{b.key})
 		}
 	}

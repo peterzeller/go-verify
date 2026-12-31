@@ -90,22 +90,7 @@ func (l *logic) define(name *definedName, args []types.Type) *ir.Definition {
 // assumedIn gives the errors that a contract assumes the names that they have
 // in the file of a definition from another package.
 func (l *logic) assumedIn(name *definedName) map[string]token.Position {
-	out := map[string]token.Position{}
-	for spelling, pos := range l.binding.d.assumes {
-		pkg, v := l.src.pkg, spelling
-		if alias, rest, ok := strings.Cut(spelling, "."); ok {
-			pkg, v = l.binding.spec.imports.packages[alias], rest
-		}
-		if pkg == name.src.pkg {
-			out[v] = pos
-		}
-		for alias, other := range name.spec.imports.packages {
-			if other == pkg {
-				out[alias+"."+v] = pos
-			}
-		}
-	}
-	return out
+	return l.src.respell(l.binding.spec, l.binding.d.assumes, name.src, name.spec)
 }
 
 // definitionValue uses a definition as a function.

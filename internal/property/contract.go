@@ -216,7 +216,7 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 		return invoke("gvSamePointer", slot(x.A, x.I), slot(x.B, x.J))
 	case ir.ErrorValue:
 		// Errors of a linked package keep its path and can't be named here.
-		if x.Package != "" {
+		if x.Package != a.Package.Path() {
 			a.skip = true
 			return id("nil")
 		}

@@ -116,7 +116,7 @@ func TestBlockReadsItsOwnMemory(t *testing.T) {
 	src := load(pointerFixture(t, cursor, counting+"implement N for (c *C) { requires len(c.data) > 0 def at() int { return c.data[0] } }"), "")
 	src.validateSpecs()
 	b := src.blockNamed("C@N")
-	if b == nil || !slices.ContainsFunc(b.targets(src), func(x target) bool { return x.name == "C@N" }) {
+	if b == nil || !slices.ContainsFunc(b.targets(), func(x target) bool { return x.name == "C@N" }) {
 		t.Fatal("nobody checks what the function at reads")
 	}
 	_, p := src.blockProgram(b)

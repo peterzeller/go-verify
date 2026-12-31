@@ -54,7 +54,7 @@ type translation struct {
 func (s *source) signature(b *binding) *ir.Contract {
 	d := b.d
 	if d.block != nil {
-		return s.methodSignature(b, d.block.contract, d.block)
+		return methodSignature(b, d.block.contract, d.block)
 	}
 	p := &ir.Contract{Signature: b.sig, Method: b.method, Definitions: s.definitionFile(b.spec)}
 	for param := range b.concrete.Params().Variables() {
@@ -124,6 +124,9 @@ func (s *source) translate(name string) artifact {
 	for helper, spec := range b.d.uses {
 		if !slices.ContainsFunc(t.deps, func(d dependency) bool {
 			called, name, _ := strings.Cut(d.name, "@")
+			if d.abstract {
+				return called+"."+name == helper+"."+spec.text
+			}
 			return name == spec.text && (called == helper || slices.Contains(t.allSpellings(called), helper))
 		}) {
 			fail(invalid, spec.pos, "unused uses %s.%s", helper, spec.text)
@@ -135,7 +138,7 @@ func (s *source) translate(name string) artifact {
 		if sentinel && callee {
 			fail(invalid, pos, "assumes %s matches a package variable and a function, so rename one of them", n)
 		}
-		if b.d.block != nil && b.d.block.contract.assumed(n) {
+		if b.d.block != nil && b.d.block.assumed(n) {
 			continue // the contract of the interface names it
 		}
 		if !sentinel && !callee {

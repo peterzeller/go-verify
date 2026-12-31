@@ -23,6 +23,7 @@ import (
 	"github.com/gofrs/flock"
 	"github.com/peterzeller/go-verify/internal/antt"
 	"github.com/peterzeller/go-verify/internal/guard"
+	"github.com/peterzeller/go-verify/internal/ir"
 )
 
 // anttLibrary holds the heap model, the semantics of commands and the proof
@@ -90,9 +91,20 @@ func (a artifact) anttModules() map[string]string {
 		text, files := antt.Module(a.program, anttKey(a.key))
 		modules[anttKey(a.key)] = text
 		if use := a.program.Interfaces; use != nil {
-			records, more := antt.Interfaces(use.File)
-			modules[antt.InterfaceModule(use.File)] = records
-			files = append(files, more...)
+			var needed []*ir.InterfaceFile
+			for _, c := range use.Contracts {
+				needed = append(needed, c.File)
+			}
+			for _, b := range use.Blocks {
+				needed = append(needed, b.File)
+			}
+			for ; len(needed) > 0; needed = needed[1:] {
+				if key := antt.InterfaceModule(needed[0]); modules[key] == "" {
+					records, more, others := antt.Interfaces(needed[0])
+					modules[key] = records
+					files, needed = append(files, more...), append(needed, others...)
+				}
+			}
 		}
 		maps.Copy(modules, antt.Modules(files))
 	})

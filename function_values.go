@@ -72,7 +72,7 @@ func (s *source) captureNames(f *function, v ir.Value) map[string]ir.Value {
 }
 
 // receiver is the value that a method or function with a block is called on.
-func (b *implementation) receiver(s *source, params *types.Tuple) ir.Value {
+func (b *implementation) receiver(params *types.Tuple) ir.Value {
 	if b.fn == nil {
 		return ir.Value{Type: b.typ, Node: ir.Input(0)}
 	}
@@ -94,7 +94,7 @@ func (s *source) functionBlocks(t *interfaces, sf *specFile) {
 			t.memories[tag] = &typeMemory{d.memory, sf, c, name, tag, f}
 		}
 		for _, block := range d.implements {
-			b := &implementation{implementDecl: block, contract: t.contracts[block.contract.text], spec: sf, fn: f, own: d, typ: c, name: name, tag: tag}
+			b := &implementation{implementDecl: block, src: s, contract: s.contractNamed(sf, block.contract.text), spec: sf, fn: f, own: d, typ: c, name: name, tag: tag}
 			b.key = specKey(f.key+"."+functionMethod, block.contract.text)
 			s.addBlock(t, b)
 		}
@@ -233,6 +233,7 @@ func (s *source) instance(x ast.Expr) bool {
 // method or of a function value.
 func (v *valueBuilder) abstractCall(c *ast.CallExpr) *interfaceMethod {
 	if m := v.dispatched(c); m != nil {
+		m.name = v.typeName(v.spec, m.recv) + "." + m.fn.Name()
 		return m
 	}
 	return v.functionCall(c)

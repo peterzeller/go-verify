@@ -72,6 +72,8 @@ type binding struct {
 	file     *ast.File
 	implicit bool
 	captures []capture // see the method captured
+	// named are the contracts that d mentions, if spec isn't the file of d.
+	named map[*interfaceContract]bool
 }
 
 // External contracts have no Go body in the package being translated.
