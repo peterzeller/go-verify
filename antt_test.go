@@ -334,6 +334,7 @@ func TestAnttRejects(t *testing.T) {
 		{"program", "share", "program.goverify", "    requires total == 10\n    ensures result", "    ensures result"},
 		{"program", "main", "program.go", "share(5)", "share(6)"},
 		{"program", "package", "program.go", "int{2, 3, 5}", "int{2, 3, 4}"},
+		{"program", "package.main", "program.goverify", "write(&half)\n    ensures total == 10", "write(&half)"},
 		{"interfaces", "Max.Join@Maximum", "joiner.go", "if m < o", "if m > o"},
 		{"interfaces", "Join3", "joiner.goverify", " && sametype(x, z)", ""},
 		{"interfaces", "sum.Zero@Operator", "monoid.go", "return 0", "return 1"},

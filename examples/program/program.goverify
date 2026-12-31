@@ -1,10 +1,11 @@
 package main
 
-// Go runs the initializers, then init, then main. The proof of this contract
-// follows them, and so it shows what init and main require.
+// Go runs the initializers, then init. The proof of this contract follows them,
+// and so it shows what init requires. Go then calls main, and package.main shows
+// that main gets what it requires from here.
 package {
     ensures write(&total) && write(&half)
-    ensures total == 10 && half == 50
+    ensures total == 10
 }
 
 func init() {

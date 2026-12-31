@@ -33,8 +33,9 @@ type function struct {
 	number   int         // among the literals of the parent, from 1
 	literals []*function // directly in this body, in source order
 	captures []capture
-	locals   *locals      // set on the declaration, see localsOf
-	closure  *types.Named // see the method closure
+	calls    map[*function]bool // of a literal: the literals that it calls by name
+	locals   *locals            // set on the declaration, see localsOf
+	closure  *types.Named       // see the method closure
 
 	references *references // see the method references
 }
@@ -121,6 +122,7 @@ func (s *source) addFunction(f *function) {
 	if f.Body == nil {
 		return
 	}
+	var found []*ast.FuncLit
 	names, count := map[*ast.FuncLit]string{}, map[string]int{}
 	note := func(id *ast.Ident, lit *ast.FuncLit) { names[lit] = id.Name; count[id.Name]++ }
 	for n := range inside(f.Body) {
@@ -130,10 +132,15 @@ func (s *source) addFunction(f *function) {
 		case *ast.ValueSpec:
 			literalPairs(exprs(x.Names), x.Values, note)
 		case *ast.FuncLit:
-			lit := &function{lit: x, Type: x.Type, Body: x.Body, parent: f, name: names[x], number: len(f.literals) + 1}
-			f.literals = append(f.literals, lit)
-			s.literals[x] = lit
+			found = append(found, x)
 		}
+	}
+	// Go can compute the initial values of a package in another order.
+	slices.SortFunc(found, func(a, b *ast.FuncLit) int { return s.sourceOrder(a.Pos(), b.Pos()) })
+	for i, x := range found {
+		lit := &function{lit: x, Type: x.Type, Body: x.Body, parent: f, name: names[x], number: i + 1}
+		f.literals = append(f.literals, lit)
+		s.literals[x] = lit
 	}
 	for _, lit := range f.literals {
 		last := lit.name
@@ -150,9 +157,8 @@ func (s *source) addFunction(f *function) {
 func (s *source) localsOf(f *function) *locals {
 	root := f.root()
 	if root.locals == nil {
-		l := s.analyse(root)
-		s.captureGlobals(root, l)
-		root.locals = l
+		root.locals = s.analyse(root)
+		s.captureGlobals(root, root.locals)
 	}
 	return root.locals
 }
@@ -364,16 +370,16 @@ func (s *source) capture(root *function, l *locals, c changes, uses map[types.Ob
 	}
 	visit(root)
 	within := func(f ast.Node, pos token.Pos) bool { return f.Pos() <= pos && pos < f.End() }
-	free, calls := map[*function]map[types.Object]bool{}, map[*function]map[*function]bool{}
+	free := map[*function]map[types.Object]bool{}
 	for _, f := range literals {
-		free[f], calls[f] = map[types.Object]bool{}, map[*function]bool{}
+		free[f], f.calls = map[types.Object]bool{}, map[*function]bool{}
 		for obj, ids := range uses {
 			for _, id := range ids {
 				if !within(f, id.Pos()) {
 					continue
 				}
 				if lit := l.static[obj]; lit != nil && called[id] {
-					calls[f][lit] = true
+					f.calls[lit] = true
 				} else if !within(f, obj.Pos()) {
 					free[f][obj] = true
 				}
@@ -385,7 +391,7 @@ func (s *source) capture(root *function, l *locals, c changes, uses map[types.Ob
 	for again := true; again; {
 		again = false
 		for _, f := range literals {
-			for callee := range calls[f] {
+			for callee := range f.calls {
 				for obj := range free[callee] {
 					if !free[f][obj] && !within(f, obj.Pos()) {
 						free[f][obj], again = true, true

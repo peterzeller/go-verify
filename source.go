@@ -27,7 +27,7 @@ type source struct {
 	literals             map[*ast.FuncLit]*function
 	byObject             map[*types.Func]*function
 	inits                map[*ast.FuncDecl]string // see initKeys
-	start                *function                // see addStart
+	start, program       *function                // see addStart
 	startPos             token.Position
 	contracts            map[string]*specFile
 	invariants           map[*types.TypeName]*resolvedInvariant
@@ -119,12 +119,21 @@ func (s *source) specAt(path string) *specFile {
 		s.contracts[path] = sf
 		s.resolveInits(sf)
 		if d := sf.decls[startKey]; d != nil {
-			s.addStart(sf, d)
+			if file := s.fileOf(sf.path); file != nil { // a missing one is reported elsewhere
+				s.addStart(file, sf, d)
+			}
 		}
-		for _, name := range slices.Sorted(maps.Keys(sf.decls)) {
+		// The variables that a function needs depend on all contracts.
+		names := slices.Sorted(maps.Keys(sf.decls))
+		for _, name := range names {
 			d := guard.Ptr(sf.decls[name])
 			if f := s.functions[d.name.text]; f != nil && d.body == nil {
 				s.resolveLiterals(sf, f, d)
+			}
+		}
+		for _, name := range names {
+			d := guard.Ptr(sf.decls[name])
+			if f := s.functions[d.name.text]; f != nil && d.body == nil {
 				if d.spec == "" || len(d.implements) > 0 {
 					s.valueContracts(sf, f, d, name)
 				}
@@ -135,7 +144,11 @@ func (s *source) specAt(path string) *specFile {
 	return sf
 }
 
+// goFile finds the file whose contract file describes a function. The contract
+// of a literal is part of that for the enclosing declaration. An initial value
+// can stand in another file than the one that belongs to the package contract.
 func (s *source) goFile(fn *function) *ast.File {
+	fn = fn.root()
 	for _, file := range s.files {
 		file = guard.Ptr(file)
 		if file.Pos() <= fn.Pos() && fn.End() <= file.End() {
@@ -154,20 +167,21 @@ func (s *source) bind(name string) *binding {
 		}
 		s.interfaces()
 	}
-	if functionName(name) == startKey && s.packageStart() == nil {
+	if key, _, _ := strings.Cut(functionName(name), "."); key == startKey && s.packageStart() == nil {
 		fail(invalid, token.Position{}, "no package contract, expected package { ensures ... } in a contract file")
 	}
 	fn := s.functions[functionName(name)]
+	if fn == nil && name == programKey {
+		fail(invalid, token.Position{}, "%s needs a function main whose contract has requires or borrows", name)
+	}
 	if fn == nil {
 		fail(invalid, token.Position{}, "missing function %q", name)
 	}
 	pos := s.pos(fn)
 	file := s.goFile(fn)
 	s.portable(file, pos)
-	if fn == s.start {
-		for _, file := range s.files { // each of them can set variables
-			s.portable(file, s.pos(file))
-		}
+	if s.starts(fn.root()) {
+		s.modeledStart()
 	}
 	sf := s.specFor(file)
 	d := sf.decls[name]

@@ -1013,7 +1013,8 @@ func Next() int {
 
 - **Permission.** `read(&next)` allows reading the variable, `write(&next)` also changing it. `next` is its value and `old(next)` the one at the call.
 - **Calls.** A caller needs the permissions of the functions that it calls, even if it doesn't use the variable itself. After the call, it knows about the variable what the callee ensures.
-- **Names.** A contract can name the package variables that the function uses, itself or through a function that it refers to. Naming another one is an error.
+- **Names.** A contract can name the package variables that the function uses, itself or through a function that it refers to. To name another one, ask for its permission. A setter can keep `low <= high` this way with `borrows write(&low) && read(&high)`, although its body never reads `high`. Its callers then need that permission too.
+- **Hidden names.** If a parameter or local variable has the same name, put the name of the package in front, as in `borrows read(&state.next)`.
 - **Definitions** can't read package variables. Pass the value or the address: `Square` requires `table(squares)`.
 - **Error variables** such as `var ErrLength = errors.New("…")` work differently: they need an [`assumes`](values.md#error-results) clause and no permission.
 
@@ -1044,21 +1045,22 @@ package {
 }
 ```
 
-A package has at most one, in any of its contract files. go-verify checks it against what Go does:
+A package has at most one, in any of its contract files. It always describes the moment after the last `init` function, also in a program. go-verify checks it against what Go does:
 
 1. All package variables exist, are distinct and hold zero.
 2. Go sets the variables that have an initial value, in the order of their dependencies. `reserved` comes before `next` here, although it stands below.
 3. Go calls the `init` functions, file by file, and the ones of a file from top to bottom.
-4. In package `main`, Go calls `main` if that has a contract. The [program example](../examples/program/program.goverify) shows this.
 
 Each step has to be safe and each call has to meet the precondition of the `init` function. Therefore:
 
 - An `init` or `main` contract with `requires` or `borrows` needs a package contract.
 - With a package contract, each `init` function needs a contract too.
 - A clause about a value needs the permission for its variable. State it first, as `ensures write(&next)` does above.
-- `ensures`, `assumes`, `uses` and contracts of function literals in the initial values can stand in it. There is nothing to require.
+- `ensures`, `assumes`, `uses` and contracts of function literals in the initial values can stand in it. There is nothing to require. The numbers of these literals follow the source: file by file in the order of their names, and from top to bottom. The order in which Go runs them doesn't matter.
 
-Its name for `--func` is `package`, and its proof is in `proofs/package.antt`. Without a package contract, initialization isn't checked.
+Its name for `--func` is `package`, and its proof is in `proofs/package.antt`. Without a package contract, initialization is only checked with `--safety`. That mode checks every package that sets variables or has an `init` function, if need be with an implicit contract that promises nothing.
+
+**In a program,** Go calls `main` next. If the contract of `main` has a precondition, go-verify also checks `package.main`: the package contract has to give what `main` requires, including the permissions. This has a proof of its own, and what holds at the end belongs to the `ensures` of `main`. The [program example](../examples/program/program.goverify) shows it. `uses main.NAME` and `assumes main` in the package contract apply to this step.
 
 **A function doesn't know the package contract.** `Square` states with `requires table(squares)` what it needs, and its callers have to show it. A function that changes the variable ensures it again.
 
@@ -1068,3 +1070,4 @@ Its name for `--func` is `package`, and its proof is in `proofs/package.antt`. W
 - Package variables of [unsupported types](missing-features.md), for example with a `sync.Mutex`
 - Methods with an [interface contract](#interface-contracts) that use package variables. The function of a [function contract](#functions-that-change-variables) can own them.
 - `go-verify test` for functions that use package variables, and for initialization
+- The initialization of a package with a `//go:embed` or `//go:linkname` directive, because these can set variables outside of the Go code. The same goes for the linker flag `-X`, which go-verify can't see: it sets string variables, so don't rely on the package contract for them if your build uses it.

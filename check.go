@@ -73,7 +73,7 @@ func (c *checker) verifyInput(p *proofInput) {
 			}
 		}
 		detail += "\nTo continue manually, edit " + path + " and run\n" + command + " " + shellQuote(dir)
-		if !s.safety && !s.linked() { // there is a contract to test
+		if fn := a.binding.fn; !s.safety && !s.linked() && (fn == nil || fn.lit == nil && len(fn.captures) == 0 && !s.starts(fn) && s.inits[fn.decl] == "") { // there is a contract that it can test
 			test := "go-verify test " + strings.Join(append(functionFlags(name), s.replayFlags()...), " ")
 			detail += "\nIf the contract may be wrong, look for a counterexample. This runs the Go code:\n" + test + " " + shellQuote(dir)
 		}

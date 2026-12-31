@@ -81,6 +81,9 @@ func (l *logic) inputs() map[string]ir.Value {
 		if c.visible {
 			out[c.obj.Name()] = v
 		}
+		if l.src.packageVariable(c.obj) {
+			out[l.src.pkg.Name()+"."+c.obj.Name()] = v
+		}
 	}
 	first := len(captured)
 	for i, p := range l.binding.d.params {
@@ -388,6 +391,13 @@ func (l *logic) elaborate(x *expr) ast.Expr {
 			}
 			return &ast.SelectorExpr{X: ast.NewIdent(pkg), Sel: ast.NewIdent(x.text)}
 		}
+		if l.qualified(x) {
+			name := l.src.pkg.Name() + "." + x.text
+			if v, ok := l.names[name]; ok {
+				return l.hold(v, name)
+			}
+			l.unavailable(name, guard.Expect[types.Var](l.src.pkg.Scope().Lookup(x.text)), x.pos)
+		}
 		base := l.elaborate(x.arg(0))
 		if v, ok := l.heldAs(base, ir.IsInductive); ok {
 			return l.hold(l.component(v, x), x.text)
@@ -438,11 +448,36 @@ func (l *logic) elaborate(x *expr) ast.Expr {
 // cell matches &x for a variable x whose address the function takes. Such a
 // variable lives in a heap object, and the result points to it.
 func (l *logic) cell(x *expr) (ir.Value, bool) {
-	if x.form != unaryExpr || x.tok != token.AND || x.arg(0).form != nameExpr {
+	if x.form != unaryExpr || x.tok != token.AND {
 		return ir.Value{}, false
 	}
-	v, ok := l.names[x.arg(0).text].Node.(ir.Deref)
+	name := x.arg(0).text
+	if l.qualified(x.arg(0)) {
+		name = l.src.pkg.Name() + "." + name
+	} else if x.arg(0).form != nameExpr {
+		return ir.Value{}, false
+	}
+	v, ok := l.names[name].Node.(ir.Deref)
 	return v.Root, ok
+}
+
+// qualified matches p.x for a variable x of this package p. A contract can use
+// this name if a parameter or local variable hides x.
+func (l *logic) qualified(x *expr) bool {
+	if x.form != fieldExpr || x.arg(0).form != nameExpr || x.arg(0).text != l.src.pkg.Name() || l.importedName(x.arg(0)) != "" {
+		return false
+	}
+	_, shadowed := l.names[x.arg(0).text]
+	_, ok := l.src.pkg.Scope().Lookup(x.text).(*types.Var)
+	return ok && !shadowed && l.definition(x.arg(0).text) == nil
+}
+
+// unavailable explains why a contract can't read a package variable.
+func (l *logic) unavailable(name string, v *types.Var, pos token.Position) {
+	if f := l.binding.fn; f != nil && l.scope == nil && l.inside == nil && l.src.packageVariable(v) {
+		fail(invalid, pos, "%s doesn't use the package variable %s, so its contract has to ask for permission before it can name it, for example with borrows read(&%s)", f.key, name, name)
+	}
+	fail(invalid, pos, "a contract cannot read the package variable %s", name)
 }
 
 // exactAccess indexes a slice or string with an integer.
@@ -485,10 +520,7 @@ func (l *logic) name(x *expr) ast.Expr {
 	}
 	if v, ok := l.src.pkg.Scope().Lookup(x.text).(*types.Var); ok && types.Universe.Lookup(x.text) == nil {
 		if _, assumed := l.binding.d.assumes[x.text]; !assumed || !ir.IsError(v.Type()) {
-			if f := l.binding.fn; f != nil && l.scope == nil && l.src.packageVariable(v) {
-				fail(invalid, x.pos, "%s doesn't use the package variable %s, so its contract can't name it", f.key, x.text)
-			}
-			fail(invalid, x.pos, "a contract cannot read the package variable %s", x.text)
+			l.unavailable(x.text, v, x.pos)
 		}
 		return l.hold(ir.Value{Type: v.Type(), Node: l.src.errorTag(x.text, nil)}, x.text)
 	}

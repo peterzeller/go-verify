@@ -42,7 +42,7 @@ func Fib(n int) int {
 ## Package variables
 
 - **Permission.** A package variable is memory that all functions share. A contract needs `read(&x)` or `write(&x)` for it, just as the contract of a function literal does for a captured variable that changes. `x` is the value at that point and `old(x)` the one at the call.
-- **Names.** A contract can name each package variable that the function uses itself or through a function that it calls.
+- **Names.** A contract can name each package variable that the function uses itself or through a function that it calls. A permission such as `read(&high)` adds another one, which callers then need too. This lets a setter keep a relation between two variables. `state.next` names the variable `next` of package `state` if a parameter hides it.
 - **Definitions** don't read package variables. They take the value or the address as a parameter, as in `correct(cache)`. This keeps visible what a clause depends on.
 - **Calls.** A caller needs the permission that the callee asks for, and knows about the variable afterwards what the callee ensures.
 
@@ -59,16 +59,20 @@ func Fib(n int) int {
 1. All package variables exist, are distinct and hold zero.
 2. Go sets the variables that have an initial value, in the order of their dependencies.
 3. It calls the `init` functions in the order of the files.
-4. In package `main`, it calls `main` if that has a contract.
 
-Each step has to be safe, and each call has to meet the precondition of the `init` function. At the end, the `ensures` clauses must hold. In a program with a contract for `main`, that is when `main` returns. So the `requires` of an `init` function isn't an assumption: an `init` or `main` contract with `requires` or `borrows` is an error if the package has no package contract.
+Each step has to be safe, and each call has to meet the precondition of the `init` function. At the end, the `ensures` clauses must hold. This is always the moment after the last `init`, whatever the package contains. So the `requires` of an `init` function isn't an assumption: an `init` or `main` contract with `requires` or `borrows` is an error if the package has no package contract.
 
 The clauses are `ensures`, `assumes`, `uses` and contracts for function literals in the initial values. The name for `--func` is `package`, and the proof is in `proofs/package.antt`. Neither can clash with a Go function, since `package` is a keyword.
+
+**The start of `main`** is a separate obligation, `package.main`. It takes what the package contract ensures, including the permissions, and shows what `main` requires. Statements about the end of the program belong to the `ensures` of `main`.
+
+**Without a package contract,** `--safety` still checks that the initialization can't fail.
 
 ## How it is checked
 
 - A function takes a hidden pointer to each package variable that it needs, and a caller passes its own. This is what function literals do already, so the antt model and its soundness proof don't change. The proof holds for any pointers, and therefore for the ones to the real variables.
-- The package contract is checked as a function whose body consists of the steps above. Its precondition is full permission for the variables, which hold zero. It is the only place that assumes this.
+- The package contract is checked as a function whose body consists of the steps above. Its precondition is full permission for the variables, which hold zero. Only this function and the one for the start of `main`, which begins with a call of it, assume this.
+- The compiler fills a variable with `//go:embed`, and `//go:linkname` can make another package set it. Such packages are rejected here, since the variables don't start with zero.
 
 ## Compared with Gobra
 
@@ -88,10 +92,8 @@ The package contract depends on all files of the package, so a change to one ini
 - **Error variables** keep their `assumes ErrX`. Setting them with `errors.New("…")` is skipped, since it always succeeds.
 - **Methods that implement an interface contract** can't use package variables, since their callers don't know about these. A function value can own the variables that it uses, as for function literals.
 
-## Questions
+## Decisions
 
-1. Is `package { ensures … }` the right word and place, or would you prefer something like `initialized { … }`?
-2. Should contracts have to pass package variables to definitions (`correct(cache)`), or should definitions be able to read them directly?
-3. Should an importer be able to rely on the package contract, as in Gobra? That would be a next step.
-
-The implementation assumes these answers for now: `package { … }`, pass them, and not yet.
+- The word `package { ensures … }` stays, with one fixed meaning: the state after the last `init`.
+- Definitions take package variables as parameters, as in `correct(cache)`, so that their dependencies stay visible.
+- **An importer can't rely on the package contract yet.** When it can, initialization supplies the permissions once. Each later call has to preserve them or pass them on. So importing a package can neither duplicate a write permission nor bring back an initial value after a change.

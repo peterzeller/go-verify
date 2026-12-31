@@ -29,7 +29,7 @@ func (s *source) validateSpecs() {
 				continue
 			}
 			fn := s.functions[d.name.text]
-			if fn == nil || fn.Pos() < file.Pos() || fn.End() > file.End() {
+			if fn == nil || s.goFile(fn) != file {
 				fail(invalid, d.name.pos, "no matching Go function %s in %s", name, s.pos(file).Filename)
 			}
 		}
@@ -136,31 +136,30 @@ func (s *source) safetyKey(f *function) string {
 func (v *invocation) eachDeclaration(visit func(*function, []string)) {
 	s := v.selected()
 	filter := s.canonical(v.filter)
-	for _, file := range s.files {
-		file = guard.Ptr(file)
-		sf := s.specFor(file)
-		var each func(f *function, ordinary bool)
-		each = func(f *function, ordinary bool) {
-			var keys []string
-			switch {
-			case v.safety && ordinary:
-				keys = []string{s.safetyKey(f)}
-			case v.safety:
-				keys = []string{f.key}
-			case v.spec != "":
-				if key := specKey(f.key, v.spec); ordinary && sf.decls[key] != nil {
-					keys = []string{key}
-				}
-			case ordinary:
-				keys = slices.Concat(sf.specKeys[f.key], sf.implemented[f.key])
+	var each func(f *function, ordinary bool)
+	each = func(f *function, ordinary bool) {
+		sf := s.specFor(s.goFile(f))
+		var keys []string
+		switch {
+		case v.safety && ordinary:
+			keys = []string{s.safetyKey(f)}
+		case v.safety:
+			keys = []string{f.key}
+		case v.spec != "":
+			if key := specKey(f.key, v.spec); ordinary && sf.decls[key] != nil {
+				keys = []string{key}
 			}
-			if filter == "" || filter == f.key {
-				visit(f, keys)
-			}
-			for _, lit := range f.literals {
-				each(lit, ordinary)
-			}
+		case ordinary:
+			keys = slices.Concat(sf.specKeys[f.key], sf.implemented[f.key])
 		}
+		if filter == "" || filter == f.key {
+			visit(f, keys)
+		}
+		for _, lit := range f.literals {
+			each(lit, ordinary)
+		}
+	}
+	for _, file := range s.files {
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
 			if !ok {
@@ -174,8 +173,11 @@ func (v *invocation) eachDeclaration(visit func(*function, []string)) {
 			}
 		}
 	}
-	if start := s.packageStart(); start != nil && !v.safety && v.spec == "" && (filter == "" || filter == startKey) {
-		visit(start, []string{startKey})
+	if start := s.packageStart(); start != nil && v.spec == "" {
+		each(start, true)
+		if s.program != nil {
+			each(s.program, true)
+		}
 	}
 	for _, b := range s.interfaces().blocks {
 		if !v.safety && b.hasChecks() && (v.spec == "" || v.spec == b.contract.name.text) && (filter == "" || filter == b.target()) {

@@ -69,7 +69,7 @@ func (s *source) signature(b *binding) *ir.Contract {
 	entry := newLogic(s, b, false)
 	p.Borrows = entry.clauses(d.borrows.exprs)
 	p.Pre = entry.clauses(d.requires.exprs)
-	if b.fn != nil && b.fn == s.start {
+	if s.starts(b.fn) {
 		p.Pre = s.startCondition(b, entry)
 	}
 	for i, c := range slices.Backward(b.captured()) {
@@ -150,7 +150,7 @@ func (s *source) translate(name string) artifact {
 			t.sites = append(t.sites, fmt.Sprintf("function literal %s %s has no contract, so its body isn't checked here", lit.key, s.pos(lit)))
 		}
 	}
-	if b.d.block == nil && fn != s.start {
+	if b.d.block == nil && !s.starts(fn) {
 		t.sites = append(t.sites, s.missingBorrows(b)...)
 	}
 	for _, list := range b.d.clauses() {

@@ -12,14 +12,20 @@ import (
 // permissions collects the references named in read and write, without
 // slice bounds. The value is true for write. A contract that names one field
 // of an object gets no hint about the object's other fields.
-func (x *expr) permissions(out map[string]bool) {
+func (x *expr) permissions(out map[string]bool, pkg string) {
 	if x == nil {
 		return
 	}
 	if x.form == callExpr && x.callee == nil && (x.text == "read" || x.text == "write") && len(x.args) == 1 {
 		ref := x.arg(0)
 		if ref.form == unaryExpr && ref.arg(0).form == fieldExpr {
-			ref = ref.arg(0).arg(0)
+			field := ref.arg(0)
+			ref = field.arg(0)
+			if ref.form == nameExpr && ref.text == pkg { // a package variable
+				path := "&" + field.text
+				out[path] = out[path] || x.text == "write"
+				return
+			}
 		}
 		refs := []*expr{ref}
 		if ref.form == callExpr && ref.callee == nil {
@@ -36,7 +42,7 @@ func (x *expr) permissions(out map[string]bool) {
 		}
 	}
 	for _, a := range x.args {
-		a.permissions(out)
+		a.permissions(out, pkg)
 	}
 }
 
@@ -65,7 +71,7 @@ func (s *source) missingBorrows(b *binding) []string {
 	granted := map[string]bool{}
 	for _, list := range b.d.clauses()[:2] {
 		for _, x := range list.exprs {
-			x.permissions(granted)
+			x.permissions(granted, s.pkg.Name())
 		}
 	}
 	reads, writes := map[string]string{}, map[string]string{}

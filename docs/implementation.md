@@ -112,9 +112,11 @@ A contract for a function type is an interface contract whose only method is the
 
 ## Package variables
 
-[globals.go](../globals.go) treats a package variable like a variable that a function literal shares. Each function takes a hidden pointer to every package variable that it uses, or that a function needs which it refers to, and a caller passes its own pointers. The model has no notion of a package variable. A proof holds for all non-nil pointers and all heaps, therefore also for the real variables.
+[globals.go](../globals.go) treats a package variable like a variable that a function literal shares. Each function takes a hidden pointer to every package variable that it uses, that its contract asks permission for, or that a function needs which it refers to. A caller passes its own pointers. The model has no notion of a package variable. A proof holds for all non-nil pointers and all heaps, therefore also for the real variables.
 
-A function never assumes that two of these pointers differ, or that a variable has a certain value. Its contract states that as a permission or a precondition. The one exception is the [package contract](goverify.md#the-package-contract). `addStart` turns it into a function that runs the initial values in the order that `go/types` computes, then the `init` functions and in some programs `main`. Its precondition says that all variables exist, are distinct and hold zero, which Go guarantees before it initializes a package. This order and this precondition are part of the trusted translation.
+A function never assumes that two of these pointers differ, or that a variable has a certain value. Its contract states that as a permission or a precondition. The one exception is the [package contract](goverify.md#the-package-contract). `addStart` turns it into a function that runs the initial values in the order that `go/types` computes, then the `init` functions. Its precondition says that all variables exist, are distinct and hold zero, which Go guarantees before it initializes a package. This order and this precondition are part of the trusted translation. `modeledStart` rejects packages with directives that let the compiler or linker set a variable.
+
+A program whose `main` has a precondition gets a second function, `package.main`. It has the same precondition and calls the first one, then `main`. So the proof only knows what the package contract says, and `main` gets its permissions from there.
 
 ## How to read the model
 
