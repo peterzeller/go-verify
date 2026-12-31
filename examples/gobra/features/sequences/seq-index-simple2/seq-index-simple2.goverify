@@ -4,7 +4,7 @@ package pkg
 
 func foo() {
     // gobra-note[ghost parameter]: xs seq[int]
-    // gobra[sequence]: requires 0 < len(xs)
-    // gobra[sequence]: xs[0] = 12
-    // gobra[sequence]: assert xs[0] == 12
+    // TODO gobra[sequence]: requires 0 < len(xs)
+    // TODO gobra[sequence]: xs[0] = 12
+    // TODO gobra[sequence]: assert xs[0] == 12
 }

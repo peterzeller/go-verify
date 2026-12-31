@@ -1,16 +1,20 @@
 // Ported from the Gobra test regressions/features/termination/termination-import-members/foo/foo.gobra.
-// Go only lets other packages use exported names, so pure_foo_function, pure_foo_method, foo_function, foo_method are capitalized here.
+// gobra-diff[reason]: Go only lets other packages use exported names, so pure_foo_function, pure_foo_method, foo_function, foo_method are capitalized here.
 
 package foo
 
+// TODO calls itself with the same argument, so it never ends; go-verify always proves termination.
 func Pure_foo_function() bool {
-    // gobra[recursive pure function]: pure body: return Pure_foo_function()
+    // TODO gobra[recursive pure function]: pure body: return Pure_foo_function()
 }
 
+// TODO calls itself with the same argument, so it never ends; go-verify always proves termination.
 func (foo Foo) Pure_foo_method() bool {
-    // gobra[recursive pure function]: pure body: return foo.Pure_foo_method()
+    // TODO gobra[recursive pure function]: pure body: return foo.Pure_foo_method()
 }
 
+// TODO calls itself with the same argument, so it never ends; go-verify always proves termination.
 func Foo_function() bool {}
 
+// TODO calls itself with the same argument, so it never ends; go-verify always proves termination.
 func (foo Foo) Foo_method() bool {}

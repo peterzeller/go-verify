@@ -2,6 +2,7 @@
 
 package trivial
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func sum(n int) (e int) {
 	assert(e == 0)
 	for i := 1; i <= n; i++ {

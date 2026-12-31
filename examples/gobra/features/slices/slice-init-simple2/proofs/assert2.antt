@@ -1,0 +1,13 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Parts use parts
+from goverify.GV.Proof use can_read, unchanged
+from goverify.GV.Solve use sizes
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.features_slices_slice_2dinit_2dsimple2_assert2 as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given i i<n. (grind only (routine, can_read start, i<n),
+        (grind only (routine, parts, can_read start, given, i<n, sizes args.s2), tt))),
+    λ requires. finishes (unchanged start) λ _ _. tt)

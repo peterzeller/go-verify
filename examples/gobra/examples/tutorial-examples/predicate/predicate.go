@@ -19,6 +19,8 @@ func head(ptr *node) int {
 	return ptr.value
 }
 
+// gobra-diff[code]: Gobra declares `func (ptr *node) sum(ghost p perm) (res int)`.
+// gobra-diff[code]: Gobra has `res += ptr.next.sum(p)`.
 func (ptr *node) sum() (res int) {
 	res = ptr.value
 	if ptr.next != nil {

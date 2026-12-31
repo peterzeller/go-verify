@@ -1,0 +1,15 @@
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.features_strings_strings0_comp as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    ((tt, λ _. tt), λ requires.
+      record {
+        then = λ yes. finishes nothing λ _ _. tt;
+        otherwise = λ no. record {
+          then = λ yes2. finishes nothing λ _ _. tt;
+          otherwise = λ no2. finishes nothing λ _ _. tt;
+        };
+      })

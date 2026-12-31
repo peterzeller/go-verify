@@ -2,4 +2,5 @@
 
 package pkg
 
+// TODO calls itself with the same argument, so it never ends; go-verify always proves termination.
 func recursive() {}

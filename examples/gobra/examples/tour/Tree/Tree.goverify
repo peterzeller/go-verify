@@ -2,7 +2,7 @@
 
 package trivial
 
-// tree is the tree below self: it owns every node, and stands for the
+// gobra-diff[reason]: tree is the tree below self: it owns every node, and stands for the
 // sequence of their values from left to right.
 def tree(self *Tree) seq[int] {
     if self == nil { return seq[int]{} }
@@ -20,18 +20,23 @@ func (self *Tree) contains(v int) bool {
     ensures result == (v in tree(self))
 }
 
+// gobra-diff[contract]: Gobra has `ensures tree(res) && res.Contains(v)`.
 func (self *Tree) Insert(v int) (res *Tree) {
     requires write(tree(self))
     ensures write(tree(res))
     ensures v in tree(res)
 }
 
+// gobra-diff[contract]: Gobra has `ensures (res != nil ==> tree(res)) && !res.Contains(v)`.
 func (self *Tree) DeleteAll(v int) (res *Tree) {
     requires write(tree(self))
     ensures write(tree(res))
     ensures !(v in tree(res))
 }
 
+// gobra-diff[contract]: Gobra has `requires tree(self) && !self.Contains(v)`.
+// gobra-diff[contract]: Gobra has `ensures (res != nil ==> tree(res)) && !res.Contains(v) && v != leftMost`.
+// gobra-diff[added]: `requires !(v in tree(self))`.
 func (self *Tree) deleteLeftMost(v int) (res *Tree, leftMost int) {
     requires self != nil && write(tree(self))
     requires !(v in tree(self))

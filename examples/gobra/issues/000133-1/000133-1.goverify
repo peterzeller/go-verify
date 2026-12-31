@@ -2,4 +2,5 @@
 
 package pkg
 
+// TODO go-verify does not support this line yet: `var z T1 = (struct {`.
 func m() {}

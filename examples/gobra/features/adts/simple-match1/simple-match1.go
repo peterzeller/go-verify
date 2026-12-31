@@ -2,6 +2,7 @@
 
 package adts
 
+// gobra-diff[code]: Gobra has `return a > b ? a : b`; Go has no `? :`.
 func max(a int, b int) (res int) {
 	if a > b {
 		return a

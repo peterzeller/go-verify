@@ -2,6 +2,7 @@
 
 package pkg
 
+// TODO go-verify does not support this form of range yet.
 func foo() {
     loop as done {
         invariant forall k in 0..len(x) { k < done implies max >= x[k] }
@@ -11,6 +12,7 @@ func foo() {
     // gobra-note[permission]: invariant acc(z)
 }
 
+// TODO go-verify does not support this form of range yet.
 func foo2() {
     loop 1 {
         invariant true

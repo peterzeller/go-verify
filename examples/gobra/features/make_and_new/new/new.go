@@ -7,6 +7,7 @@ type T struct {
 }
 
 // new successfully allocates the default value for the type passed as an argument
+// gobra-diff[code]: `_ = newArr` is added, because Go rejects unused variables.
 func main() {
 	newInt := new(int)
 	assert((*newInt) == 0)

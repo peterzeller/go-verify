@@ -4,7 +4,7 @@ package pkg
 
 // Assumed: the Gobra test gives this function no checked body.
 func m() {
-    // gobra[permission]: requires preds.PredExample{1}()
-    // gobra[permission]: requires preds.PredExample{_}(2)
-    // gobra[permission]: requires preds.PredExample(3)
+    // TODO gobra[permission]: requires preds.PredExample{1}()
+    // TODO gobra[permission]: requires preds.PredExample{_}(2)
+    // TODO gobra[permission]: requires preds.PredExample(3)
 }

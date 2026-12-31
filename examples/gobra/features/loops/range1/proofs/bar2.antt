@@ -1,0 +1,62 @@
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from goverify.GV.Auto use arrays, constants, machine, routine
+from goverify.GV.Operators use quot
+from goverify.GV.Parts use parts
+from goverify.GV.Proof use can_read, held_read, nothing, nothing_lent, reads_old, writes_old
+from goverify.GV.Solve use auto
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use below, computed, finishes, goes_on, ranges
+from goverify.GV.World use Bits, add, bits_ext, len, lit, mul, of_int, sub, text_len, to_int, word
+from goverify.GV.Wrap use wrap
+use goverify.Generated.features_loops_range1_bar2 as G
+use native.Bool as Tests
+use native.Int as Z
+from native.Int use computes
+from std.Path use refl, ◌≡◌
+
+-- The sum of the numbers below `k`, as the contract computes it
+abbrev sum_below : ℕ → Bits 64
+sum_below k = of_int 64 (quot (to_int (mul (word k) (sub (word k) (lit 1)))) (to_int (lit 2)))
+
+next_sum : (k : ℕ) → k < 5 → (s : Bits 64) → s ≡ sum_below k → add s (word k) ≡ sum_below (suc k)
+unfolding constants quot computes word
+next_sum zero h s e = rw e (bits_ext refl)
+next_sum (suc zero) h s e = rw e (bits_ext refl)
+next_sum (suc (suc zero)) h s e = rw e (bits_ext refl)
+next_sum (suc (suc (suc zero))) h s e = rw e (bits_ext refl)
+next_sum (suc (suc (suc (suc zero)))) h s e = rw e (bits_ext refl)
+next_sum (suc (suc (suc (suc (suc k))))) h s e = absurd (omega h)
+
+start_sum : lit 0 ≡ sum_below 0
+unfolding constants quot computes word
+start_sum = bits_ext refl
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      (grind only (routine, start.writes, can_read start, start.reads, start.apart, reads_old start,
+          writes_old start),
+        ranges nothing (omega wrap, (omega wrap, (omega wrap, start_sum)))
+          (λ now u here test. goes_on (below test) nothing (omega (wrap, here.invariant),
+            (grind only (auto, parts, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, here.invariant, here.owned.full,
+              held_read start here.owned, test),
+            (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, here.invariant, here.owned.full,
+              held_read start here.owned, test),
+            next_sum u.loop1_index ((Tests.ltb-eq-true_iff u.loop1_index 5).0 test) u.sum
+              here.invariant.1.1.1.1))))
+          λ now u here test.
+            (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, here.invariant, here.owned.full,
+                held_read start here.owned, test),
+              record {
+                meets = deps;
+                lent = nothing_lent;
+                requires = λ lent can.
+                    unfold machine len text_len to_int arrays in
+                    grind only (Z.linear, start.writes, can_read start, start.reads, start.apart,
+                      reads_old start, writes_old start, here.invariant, here.owned.full,
+                      held_read start here.owned, test, can);
+                then = λ r later _ _ returned. finishes nothing λ _ _. tt;
+              })))

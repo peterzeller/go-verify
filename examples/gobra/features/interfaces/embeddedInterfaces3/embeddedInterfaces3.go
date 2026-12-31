@@ -13,6 +13,7 @@ type test struct {
 	n int
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func (x *test) f() (res int) {
 	res = x.n
 	return

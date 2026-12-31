@@ -18,6 +18,7 @@ func test3() {
 	assert(len(s) == cap(s))
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func test4() (s []int) {
 
 	return

@@ -3,34 +3,36 @@
 package pkg
 
 func test1() {
-    // gobra[permission]: requires forall p *Point :: acc(&p.x)
-    // gobra[permission]: requires forall p *Point :: acc(&p.y)
+    // TODO gobra[permission]: requires forall p *Point :: acc(&p.x)
+    // TODO gobra[permission]: requires forall p *Point :: acc(&p.y)
 }
 
 func test2(p *Point) {
-    // gobra[permission]: requires forall q *Point :: q == p ==> acc(&q.x)
+    // gobra-diff[reason]: The original quantifies over all pointers q with q == p.
+    requires p != nil && write(&p.x)
 }
 
 func test3(p *Point) {
-    // gobra[permission]: requires forall q *Point :: acc(&q.x)
-    // gobra[permission]: assert acc(&p.x)
+    // TODO gobra[permission]: requires forall q *Point :: acc(&q.x)
+    // TODO gobra[permission]: assert acc(&p.x)
 }
 
 func test4(p *Point) {
-    // gobra[permission]: requires forall q *Point :: acc(&q.x)
-    // gobra[permission]: assert acc(&p.x)
+    // TODO gobra[permission]: requires forall q *Point :: acc(&q.x)
+    // TODO gobra[permission]: assert acc(&p.x)
 }
 
 func test5() {
-    // gobra[permission]: requires forall p *Point :: acc(&p.x)
+    // TODO gobra[permission]: requires forall p *Point :: acc(&p.x)
 }
 
+// gobra-diff[permission]: Gobra has `requires acc(&p.x)`.
 func test6(p *Point) {
     borrows write(p)
     requires p != nil
-    // gobra[permission]: assert forall q *Point :: q == p ==> acc(&q.x)
+    // TODO gobra[permission]: assert forall q *Point :: q == p ==> acc(&q.x)
 }
 
 func test7() {
-    // gobra[permission]: requires forall p *Point :: acc(&p.x)
+    // TODO gobra[permission]: requires forall p *Point :: acc(&p.x)
 }

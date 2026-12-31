@@ -2,6 +2,7 @@
 
 package pkg
 
+// TODO go-verify does not support pointers to values without a size yet.
 func zeroLengthArray() {}
 
 func assert(ok bool) {

@@ -2,6 +2,7 @@
 
 package pkg
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func example1(x int) (n int) {
 
 	return

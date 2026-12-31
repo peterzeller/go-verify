@@ -9,4 +9,5 @@ func client2() {}
 // Assumed: the Gobra test gives this function no checked body.
 func (x X) m() int {}
 
+// TODO calls an interface method that no contract describes yet.
 func client3() {}

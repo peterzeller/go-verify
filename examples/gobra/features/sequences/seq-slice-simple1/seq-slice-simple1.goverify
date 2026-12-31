@@ -4,9 +4,10 @@ package pkg
 
 func example1() {
     // gobra-note[ghost parameter]: xs seq[int]
-    // gobra[sequence]: ys := xs[1:14]
+    // TODO gobra[sequence]: ys := xs[1:14]
 }
 
+// gobra-diff[contract]: Gobra writes ranges of numbers as `seq[0..10]`; they are written out here.
 func example2() {
     before return {
         assert seq[int]{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}[5:] == seq[int]{5, 6, 7, 8, 9}
@@ -14,6 +15,7 @@ func example2() {
     }
 }
 
+// gobra-diff[contract]: Gobra writes ranges of numbers as `seq[0..10]`; they are written out here.
 func example3() {
     before return {
         assert seq[int]{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}[1:][2:][3:] == seq[int]{6, 7, 8, 9}
@@ -40,12 +42,13 @@ func example5() {
 }
 
 func example6() {
-    // gobra[sequence]: assert seq[0..9][-10:] == seq[0..9]
-    // gobra[sequence]: assert seq[0..9][:1000] == seq[0..9]
-    // gobra[sequence]: assert seq[0..9][-100:100] == seq[0..9]
-    // gobra[sequence]: assert seq[0..9][100:-100] == seq[int]{}
+    // TODO gobra[sequence]: assert seq[0..9][-10:] == seq[0..9]
+    // TODO gobra[sequence]: assert seq[0..9][:1000] == seq[0..9]
+    // TODO gobra[sequence]: assert seq[0..9][-100:100] == seq[0..9]
+    // TODO gobra[sequence]: assert seq[0..9][100:-100] == seq[int]{}
 }
 
+// gobra-diff[contract]: Gobra writes ranges of numbers as `seq[0..9]`; they are written out here.
 func example7() {
     before return {
         assert len(seq[int]{0, 1, 2, 3, 4, 5, 6, 7, 8}[5:]) == 4
@@ -56,24 +59,24 @@ func example7() {
 
 func example8(x int) {
     // gobra-note[ghost parameter]: xs seq[int]
-    // gobra[sequence]: requires x elem xs[4:]
-    // gobra[sequence]: assert x elem xs
+    // TODO gobra[sequence]: requires x elem xs[4:]
+    // TODO gobra[sequence]: assert x elem xs
 }
 
 func example9(x int) {
     // gobra-note[ghost parameter]: xs seq[int]
-    // gobra[sequence]: requires x elem xs[:7]
-    // gobra[sequence]: assert x elem xs
+    // TODO gobra[sequence]: requires x elem xs[:7]
+    // TODO gobra[sequence]: assert x elem xs
 }
 
 func example10(x int) {
     // gobra-note[ghost parameter]: xs seq[int]
-    // gobra[sequence]: requires !(x elem xs[5:])
-    // gobra[sequence]: requires !(x elem xs[:5])
-    // gobra[sequence]: assert !(x elem xs)
+    // TODO gobra[sequence]: requires !(x elem xs[5:])
+    // TODO gobra[sequence]: requires !(x elem xs[:5])
+    // TODO gobra[sequence]: assert !(x elem xs)
 }
 
 func example11(n int) {
     // gobra-note[ghost parameter]: xs seq[int]
-    // gobra[sequence]: ensures xs == xs[:n] ++ xs[n:]
+    // TODO gobra[sequence]: ensures xs == xs[:n] ++ xs[n:]
 }

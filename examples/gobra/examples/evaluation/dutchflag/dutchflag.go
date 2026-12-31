@@ -2,6 +2,7 @@
 
 package pkg
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func dutchflag(s []int, mid int) (a int, b int) {
 	i := 0
 	j := 0

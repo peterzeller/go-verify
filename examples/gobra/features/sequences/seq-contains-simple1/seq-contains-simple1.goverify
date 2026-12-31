@@ -4,30 +4,31 @@ package pkg
 
 func example1() {
     // gobra-note[ghost parameter]: xs seq[int]
-    // gobra[sequence]: b := 2 elem xs
+    // TODO gobra[sequence]: b := 2 elem xs
 }
 
 func example2() {
-    // gobra[sequence]: assert 42 elem seq[1..100]
+    // TODO gobra[sequence]: assert 42 elem seq[1..100]
     before return {
         assert 2 in seq[int]{1, 2, 3}
         assert !(false in seq[bool]{true})
     }
 }
 
+// gobra-diff[contract]: Gobra has `requires x elem xs && !(y elem xs)`.
+// gobra-diff[added]: `requires exists xs seq[int] { x in xs && !(y in xs) }`.
 func example3(x int, y int) {
-    // gobra-note[ghost parameter]: xs seq[int]
-    // gobra[sequence]: requires x elem xs
-    // gobra[sequence]: requires !(y elem xs)
+    // gobra-diff[reason]: The ghost parameter xs of the original occurs only here.
+    requires exists xs seq[int] { x in xs && !(y in xs) }
 }
 
 func example4(x int, y int) {
     // gobra-note[ghost parameter]: xs seq[int]
     // gobra-note[ghost parameter]: ys seq[int]
-    // gobra[sequence]: requires x elem xs
-    // gobra[sequence]: requires y elem ys
-    // gobra[sequence]: ensures x elem xs ++ ys
-    // gobra[sequence]: ensures y elem xs ++ ys
+    // TODO gobra[sequence]: requires x elem xs
+    // TODO gobra[sequence]: requires y elem ys
+    // TODO gobra[sequence]: ensures x elem xs ++ ys
+    // TODO gobra[sequence]: ensures y elem xs ++ ys
 }
 
 func example5() {
@@ -46,12 +47,12 @@ func example6(x int) {
 
 func example7(n int) {
     requires 0 <= n
-    // gobra[sequence]: ensures !(n elem seq[0..n])
+    // TODO gobra[sequence]: ensures !(n elem seq[0..n])
 }
 
 func example8(n int) {
     requires 0 < n
-    // gobra[sequence]: ensures n - 1 elem seq[0..n]
+    // TODO gobra[sequence]: ensures n - 1 elem seq[0..n]
 }
 
 func assert(ok bool) {

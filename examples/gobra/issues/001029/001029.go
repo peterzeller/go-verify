@@ -21,6 +21,7 @@ func foo2() (r *int) {
 
 // A closure literal declared inside a function may reference the outer
 // function's named output parameter in its precondition.
+// gobra-diff[code]: `_ = c` is added, because Go rejects unused variables.
 func foo3() (r *int) {
 	i := 42
 	r = &i

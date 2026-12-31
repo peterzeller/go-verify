@@ -1,0 +1,29 @@
+from goverify.GV.Proof use can_read, nothing, nothing_lent, reads_old, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Wrap use wrap
+use goverify.Generated.features_termination_termination_2dsimple_2d02_Interface_contracts as N
+use goverify.Generated.features_termination_termination_2dsimple_2d02_FactOddImpl_2efactOdd
+    factEvenEnds factEvenImpl_FactEvenEnds as G
+mod features_termination_termination_2dsimple_2d02_FactOddImpl_2efactOdd
+    (factEvenEnds : N.FactEvenEnds)
+    (factEvenImpl_FactEvenEnds : N.FactEvenImpl_FactEvenEnds factEvenEnds) where
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes. finishes nothing λ _ _. tt;
+      otherwise = λ no. record {
+        then = λ yes2. finishes nothing λ _ _. tt;
+        otherwise = λ no2. record {
+          meets = deps;
+          lent = nothing_lent;
+          requires = λ lent can.
+              (grind only (factEvenImpl_FactEvenEnds.is, factEvenImpl_FactEvenEnds.has,
+                  factEvenImpl_FactEvenEnds.own, start.writes, can_read start, start.reads,
+                  start.apart, reads_old start, writes_old start, requires, no, no2, can),
+                omega (wrap, requires));
+          then = λ r later _ _ returned. finishes nothing λ _ _. tt;
+        };
+      };
+    })

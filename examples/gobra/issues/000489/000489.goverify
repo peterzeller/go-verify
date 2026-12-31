@@ -5,6 +5,8 @@ package main
 // gobra-note[predicate]: pred (t *T) Mem() { acc(t) && t.Cons() }
 // gobra-note[predicate]: pred (t T) Cons() { t.f[0] == 0 }
 
+// gobra-diff[added]: `requires t.f[0] == 0`.
+// gobra-diff[added]: `ensures t.f[0] == 0`.
 func (t *T) foo() {
     borrows read(t)
     requires t != nil

@@ -1,11 +1,14 @@
 // Ported from the Gobra test regressions/features/adts/simple1.gobra.
-// A match with nested patterns is a definition with one switch for each level.
-// The original leaves the value open where no pattern applies. Here it is 600.
+// gobra-diff[reason]: A match with nested patterns is a definition with one switch for each level.
+// gobra-diff[reason]: The original leaves the value open where no pattern applies. Here it is 600.
 
 package pkg
 
 type tree = leaf(value int) | node(left tree, right tree)
 
+// gobra-diff[contract]: Gobra has `assert y == leaf{3}`.
+// gobra-diff[contract]: Gobra has `assert y.value == 3`.
+// gobra-diff[contract]: Gobra has `assert y.isleaf`.
 func test1() {
     ensures leaf(3) == leaf(3)
     ensures leaf(3).value == 3
@@ -17,6 +20,7 @@ def firstIsFive(x tree) int {
     return 3
 }
 
+// gobra-diff[contract]: Gobra has `assert y >= 3`.
 func test2() {
     ensures forall x tree { firstIsFive(x) >= 3 }
 }
@@ -34,10 +38,13 @@ def middle(x tree) int {
     }
 }
 
+// gobra-diff[contract]: Gobra has `assert q == 4`.
 func test3() {
     ensures middle(node(leaf(3), node(leaf(4), leaf(5)))) == 4
 }
 
+// gobra-diff[contract]: Gobra has `assert 4 == match x { case node{_, node{leaf{?z}, _}}: z }`.
+// gobra-diff[contract]: Gobra has `assert 4 == match x {`.
 func test4() {
     ensures 4 == middle(node(leaf(3), node(leaf(4), leaf(5))))
 }
@@ -47,6 +54,7 @@ def choose(n int) tree {
     return node(leaf(0), leaf(0))
 }
 
+// gobra-diff[contract]: Gobra has `assert v == leaf{}`.
 func test5(n int) {
     requires n == 1
     ensures choose(n) == leaf(0)

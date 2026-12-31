@@ -15,6 +15,7 @@ func foo() {
 	assert1(x, max)
 }
 
+// gobra-diff[code]: `_ = i`, `_ = j` are added, because Go rejects unused variables.
 func foo2() {
 	x := []uint{1, 2, 3}
 	var i uint

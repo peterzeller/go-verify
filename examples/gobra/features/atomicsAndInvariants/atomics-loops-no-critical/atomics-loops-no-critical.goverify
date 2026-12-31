@@ -7,23 +7,28 @@ package pkg
 // Assumed: the Gobra test gives this function no checked body.
 func getRandomBool() bool {}
 
+// gobra-diff[added]: `invariant res <= i`.
+// gobra-diff[measure]: `decreases 10 - integer(i)`.
 func plainLoop() (res int) {
     ensures res >= 10
     loop {
         invariant 0 <= i
         invariant i <= 10
         invariant res >= i
+        invariant res <= i // gobra-diff[reason]: Go integers can overflow.
         decreases 10 - integer(i)
     }
 }
 
+// gobra-diff[measure]: `decreases 0`.
+// TODO nothing bounds how often the loop repeats; go-verify always proves termination, and Gobra only if a measure is stated.
 func loopThenCritical(x *int) {
     assumes getRandomBool
     loop {
         invariant true
-        decreases 0 // The Gobra test states no usable measure.
+        decreases 0 // gobra-diff[measure]: The Gobra test states no usable measure.
     }
-    // gobra[permission]: requires Invariant(Own{x})
-    // gobra[invariant]: critical Own{x}
-    // gobra[permission]: assert acc(x)
+    // TODO gobra[permission]: requires Invariant(Own{x})
+    // TODO gobra[invariant]: critical Own{x}
+    // TODO gobra[permission]: assert acc(x)
 }

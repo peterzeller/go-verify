@@ -2,30 +2,34 @@
 
 package pkg
 
+// TODO go-verify supports range only over slices, arrays and integers here.
 func foo(x map[uint]int) (max uint) {
     borrows write(x)
     requires len(x) > 0
     loop {
         invariant true
     }
-    // gobra[quantifier]: ensures forall k uint :: k elem domain(x) ==> max >= k
+    // TODO gobra[quantifier]: ensures forall k uint :: k elem domain(x) ==> max >= k
     // gobra-note[quantifier]: invariant forall i uint :: i elem visited ==> max >= i
 }
 
+// TODO calls foo, which go-verify cannot check yet.
 func bar() {
-    // gobra[quantifier]: assert forall i uint :: i elem domain(x) ==> m >= i
+    // TODO gobra[quantifier]: assert forall i uint :: i elem domain(x) ==> m >= i
 }
 
+// TODO go-verify does not support this form of range yet.
 func foo1(x map[int]uint) (max uint) {
     borrows write(x)
     requires len(x) > 0
     loop {
         invariant true
     }
-    // gobra[quantifier]: ensures forall k int :: k elem domain(x) ==> max >= x[k]
+    // TODO gobra[quantifier]: ensures forall k int :: k elem domain(x) ==> max >= x[k]
     // gobra-note[quantifier]: invariant forall i int :: i elem visited ==> max >= x[i]
 }
 
+// TODO calls foo1, which go-verify cannot check yet.
 func bar1() {
-    // gobra[quantifier]: assert forall i int :: i elem domain(x) ==> m >= x[i]
+    // TODO gobra[quantifier]: assert forall i int :: i elem domain(x) ==> m >= x[i]
 }

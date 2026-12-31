@@ -8,6 +8,10 @@ func adtLiteralIsNotRewritten() {
 
 }
 
+// gobra-diff[code]: Gobra declares `func mpredConstructorStillWorks() (ghost res pred())`.
+// gobra-diff[code]: `_ = t` is added, because Go rejects unused variables.
+// gobra-diff[code]: the last `return` is added, because Go requires it.
+// gobra-diff[code]: Gobra has `return T.Leaf{t}`.
 func mpredConstructorStillWorks() {
 	t := T{}
 	_ = t

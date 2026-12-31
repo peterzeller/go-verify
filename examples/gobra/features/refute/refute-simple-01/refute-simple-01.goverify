@@ -3,20 +3,20 @@
 package refutation
 
 func f() {
-    // gobra[refute]: refute false
+    // TODO gobra[refute]: refute false
 }
 
 func g(x int) {
     requires x > 0
-    // gobra[refute]: refute x < 0
+    // TODO gobra[refute]: refute x < 0
 }
 
 func h(x *int) {
-    // gobra[refute]: refute acc(x)
+    // TODO gobra[refute]: refute acc(x)
 }
 
 func i(cond bool) {
-    // gobra[refute]: refute x == 1
+    // TODO gobra[refute]: refute x == 1
 }
 
 func falseFunc() bool {
@@ -24,7 +24,7 @@ func falseFunc() bool {
 }
 
 func clientFalseFunc() {
-    // gobra[refute]: refute falseFunc()
+    // TODO gobra[refute]: refute falseFunc()
 }
 
 def inc_(x int) int {
@@ -37,5 +37,5 @@ func inc(x int) (res int) {
 }
 
 func clientInc() {
-    // gobra[refute]: refute y != 1
+    // TODO gobra[refute]: refute y != 1
 }

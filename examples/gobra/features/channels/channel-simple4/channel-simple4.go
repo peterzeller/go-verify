@@ -1,5 +1,5 @@
 // Ported from the Gobra test regressions/features/channels/channel-simple4.gobra.
-// Go only lets other packages use exported names, so useChannel is capitalized here.
+// gobra-diff[reason]: Go only lets other packages use exported names, so useChannel is capitalized here.
 
 package pkg
 

@@ -5,29 +5,32 @@ package main
 import "github.com/peterzeller/go-verify/examples/gobra/same_package/pkg_init/fib"
 import "github.com/peterzeller/go-verify/examples/gobra/same_package/pkg_init/concfib"
 
-// gobra[package invariant]: pkgInvariant true
-// gobra[package invariant]: dup pkgInvariant acc(DupPkgInv(), _)
+// TODO gobra[package invariant]: pkgInvariant true
+// TODO gobra[package invariant]: dup pkgInvariant acc(DupPkgInv(), _)
 // gobra-note[predicate]: pred DupPkgInv() { acc(&x) && x == 10 }
 // gobra-note[interface contract]: decreases m()
 
-// gobra[signature: init function]: a contract cannot name this function or one of its types yet.
+// TODO gobra[signature: init function]: a contract cannot name this function or one of its types yet.
 // func init() {
 // }
 
+// TODO the contracts of the imported functions do not say what they return; that needs contracts with recursive definitions in the imported package.
 func Test() {}
 
 func TestOpenDupInv() {
-    // gobra[permission]: assert acc(concfib.StaticInv(), _)
+    // TODO gobra[permission]: assert acc(concfib.StaticInv(), _)
 }
 
+// gobra-diff[added]: `ensures r == 10`.
 func valX() (r int) {
     ensures r == 10
 }
 
 func foo() {}
 
+// TODO the contracts of the imported functions do not say what they return; that needs contracts with recursive definitions in the imported package.
 func main() {
-    // gobra[permission]: requires fib.StaticInv()
+    // TODO gobra[permission]: requires fib.StaticInv()
 }
 
 func assert(ok bool) {
@@ -55,12 +58,12 @@ extern func concfib.AcquireDupPkgInv() {
 // This contract is checked in same_package/pkg_init/fib.
 extern func fib.Fib(n int) (res int) {
     requires 0 <= n
-    // gobra[permission]: requires acc(&cache, _)
-    // gobra[permission]: requires acc(cache)
-    // gobra[set]: requires 0 elem domain(cache)
-    // gobra[set]: requires 1 elem domain(cache)
-    // gobra[quantifier]: requires forall i int :: i elem domain(cache) ==> 0 <= i
-    // gobra[quantifier]: requires forall i int :: i elem domain(cache) ==> cache[i] == FibSpec(i)
+    // TODO gobra[permission]: requires acc(&cache, _)
+    // TODO gobra[permission]: requires acc(cache)
+    // TODO gobra[set]: requires 0 elem domain(cache)
+    // TODO gobra[set]: requires 1 elem domain(cache)
+    // TODO gobra[quantifier]: requires forall i int :: i elem domain(cache) ==> 0 <= i
+    // TODO gobra[quantifier]: requires forall i int :: i elem domain(cache) ==> cache[i] == FibSpec(i)
     // gobra-note[permission]: ensures acc(&cache, _)
     // gobra-note[permission]: ensures acc(cache)
     // gobra-note[set]: ensures 0 elem domain(cache)

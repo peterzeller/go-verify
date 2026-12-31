@@ -1,22 +1,24 @@
 // Ported from the Gobra test same_package/pkg_init/names_sequential/names/names.go.
-// Go only lets other packages use exported names, so the fields _start and _length are called Start_ and Length_ here.
+// gobra-diff[reason]: Go only lets other packages use exported names, so the fields _start and _length are called Start_ and Length_ here.
 
 package names
 
 import "github.com/peterzeller/go-verify/examples/gobra/same_package/pkg_init/names_sequential/names/name"
 
-// gobra[package invariant]: pkgInvariant NamesInv()
+// TODO gobra[package invariant]: pkgInvariant NamesInv()
 
-// gobra[signature: init function]: a contract cannot name this function or one of its types yet.
+// TODO gobra[signature: init function]: a contract cannot name this function or one of its types yet.
 // func init() {
 // }
 
+// gobra-diff[added]: `ensures res.Start_ == 0`.
+// TODO go-verify does not support this line yet: `chrs[0] = "a"`.
 func Name(s string) (res *name.Name) {
     ensures res.Start_ == 0
-    // gobra[permission]: requires acc(&chrs)
-    // gobra[array]: requires len(chrs) == 131072
-    // gobra[permission]: ensures acc(&chrs)
-    // gobra[array]: ensures len(chrs) == 131072
+    // TODO gobra[permission]: requires acc(&chrs)
+    // TODO gobra[array]: requires len(chrs) == 131072
+    // TODO gobra[permission]: ensures acc(&chrs)
+    // TODO gobra[array]: ensures len(chrs) == 131072
     ensures write(res)
     ensures res != nil
 }

@@ -3,6 +3,6 @@
 package main
 
 func test(l *List) {
-    borrows write(l)
-    requires l != nil
+    requires l != nil && write(l)
+    requires l.next != nil && write(&l.next.val)
 }

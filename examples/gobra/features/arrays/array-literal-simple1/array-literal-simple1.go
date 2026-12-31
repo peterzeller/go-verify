@@ -13,6 +13,7 @@ func test2() {
 	assert(len(a) == 3)
 }
 
+// gobra-diff[code]: `_ = a` is added, because Go rejects unused variables.
 func test3() {
 	a := [2][2]int{[2]int{1, 2}, [2]int{3, 4}}
 	_ = a
@@ -23,6 +24,7 @@ func test4(a [2]int) {
 	assert(a[1] == 2)
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func test5() (a [3]bool) {
 	a[0] = true
 	a[1] = false
@@ -30,6 +32,7 @@ func test5() (a [3]bool) {
 	return
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func test6(a [2]int) (b [2]int) {
 	b = a
 	return

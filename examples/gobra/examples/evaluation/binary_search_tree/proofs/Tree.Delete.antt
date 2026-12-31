@@ -1,0 +1,379 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Auto use routine
+from goverify.GV.Facts use in_object
+use goverify.GV.Owned as T
+from goverify.GV.Proof use unchanged, writes_old
+from goverify.GV.Solve use words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use
+    Loc, One, alloc, at, cells, enc, joined, mem_bits, mem_ref, new, ref_region, write
+use goverify.Generated.examples_evaluation_binary_5fsearch_5ftree_Definitions_binary_5fsearch_5ftree as D1
+use goverify.Generated.examples_evaluation_binary_5fsearch_5ftree_Tree_2eDelete as G
+use goverify.Lemmas.Lookup as F
+use goverify.Lemmas.RootedTree as R
+use goverify.Lemmas.SearchTree as N
+use goverify.Lemmas.Sorted as S
+from std.Bool use false, true
+from std.List use []
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    ((grind only (routine, start.writes, start.apart, D1.open_nodes, D1.close_nodes, D1.open_tree,
+          D1.close_tree),
+        λ i7 i7<n i8 i8<n.
+          (grind only (routine, start.writes, start.apart, D1.open_nodes, D1.close_nodes,
+              D1.open_tree, D1.close_tree, i7<n, i8<n),
+            (grind only (routine, start.writes, start.apart, D1.open_nodes, D1.close_nodes,
+              D1.open_tree, D1.close_tree, i7<n, i8<n),
+            tt))),
+      λ requires.
+        let there = R.rooted w.heap args.t (grind only start.apart) in
+        let tree = R.is w.heap args.t there in
+        let old : (l : Loc) → (R.whole w.heap args.t).nodes l ≡ true → l.0 < w.next =
+          λ l e. writes_old start l (grind only e) in
+        let order : S.Sorted (R.whole w.heap args.t).value =
+          λ i h j k. grind only (routine, words, requires.1 i h j k) in
+        (grind only (routine, start.writes, start.apart, D1.open_nodes, D1.close_nodes,
+            D1.open_tree, D1.close_tree, requires),
+          record {
+            then = λ yes.
+                (grind only (routine, start.writes, start.apart, D1.open_nodes, D1.close_nodes,
+                    D1.open_tree, D1.close_tree, requires, yes),
+                  record {
+                    meets = deps;
+                    lent = record {
+                      apart = grind only (routine, start.writes, start.apart, D1.open_nodes,
+                          D1.close_nodes, D1.open_tree, D1.close_tree, requires, yes);
+                      full = grind only (routine, start.writes, start.apart, D1.open_nodes,
+                          D1.close_nodes, D1.open_tree, D1.close_tree, requires, yes);
+                      part = grind only (routine, start.writes, start.apart, D1.open_nodes,
+                          D1.close_nodes, D1.open_tree, D1.close_tree, requires, yes);
+                    };
+                    requires = λ lent can.
+                        (grind only (routine, start.writes, start.apart, D1.open_nodes,
+                            D1.close_nodes, D1.open_tree, D1.close_tree, requires, yes, can),
+                          (grind only (routine, start.writes, start.apart, D1.open_nodes,
+                            D1.close_nodes, D1.open_tree, D1.close_tree, requires, yes, can),
+                          λ i i<n i2 i2<n.
+                            (grind only (routine, start.writes, start.apart, D1.open_nodes,
+                                D1.close_nodes, D1.open_tree, D1.close_tree, requires, yes, can,
+                                i<n, i2<n),
+                              (grind only (routine, start.writes, start.apart, D1.open_nodes,
+                                D1.close_nodes, D1.open_tree, D1.close_tree, requires, yes, can,
+                                i<n, i2<n),
+                              grind only (words, subst S.Sorted tree.value order i i<n i2 i2<n)))));
+                    then = λ r later _ _ returned.
+                        (grind only (routine, start.writes, start.apart, D1.open_nodes,
+                            D1.close_nodes, D1.open_tree, D1.close_tree, requires, yes),
+                          record {
+                            owned = grind only (routine, returned.frame.own, start.writes,
+                                tree.nodes, in_object, there.there, there.apart, old);
+                            then =
+                                finishes
+                                  (record {
+                                    apart =
+                                        let now = write later (at args.t 0) (enc mem_ref r) in
+                                        let mine : args.t.id < w.next =
+                                          old (at args.t 0)
+                                            (grind only (tree.nodes, in_object, there.there)) in
+                                        let off : (l : Loc)
+                                            → (N.tree later.heap r).nodes l ≡ true
+                                            → ref_region args.t l ≡ false =
+                                          grind only (routine, returned.gains.source, there.apart,
+                                            old, tree.nodes, mine) in
+                                        let moved : T.Found (N.tree later.heap r)
+                                            (N.tree now.heap r) =
+                                          D1.keep_nodes later.heap now.heap r returned.ensures.0.0.0
+                                            (grind only (routine, off, in_object, there.there)) in
+                                        let root : R.root now.heap args.t ≡ r =
+                                          grind only routine in
+                                        let there2 : R.Rooted now.heap args.t = record {
+                                          there = there.there;
+                                          ok = rw root moved.ok;
+                                          apart = grind only (routine, root, moved.same.nodes, off);
+                                        } in
+                                        let tree2 = R.is now.heap args.t there2 in
+                                        let value2 : (R.whole now.heap args.t).value
+                                            ≡ (N.tree later.heap r).value =
+                                          tree2.value
+                                          ∙ ap (λ p. (N.tree now.heap p).value) root
+                                          ∙ sym moved.same.value in
+                                        (tree2.ok, tt, grind only routine);
+                                    full =
+                                        let now = write later (at args.t 0) (enc mem_ref r) in
+                                        let mine : args.t.id < w.next =
+                                          old (at args.t 0)
+                                            (grind only (tree.nodes, in_object, there.there)) in
+                                        let off : (l : Loc)
+                                            → (N.tree later.heap r).nodes l ≡ true
+                                            → ref_region args.t l ≡ false =
+                                          grind only (routine, returned.gains.source, there.apart,
+                                            old, tree.nodes, mine) in
+                                        let moved : T.Found (N.tree later.heap r)
+                                            (N.tree now.heap r) =
+                                          D1.keep_nodes later.heap now.heap r returned.ensures.0.0.0
+                                            (grind only (routine, off, in_object, there.there)) in
+                                        let root : R.root now.heap args.t ≡ r =
+                                          grind only routine in
+                                        let there2 : R.Rooted now.heap args.t = record {
+                                          there = there.there;
+                                          ok = rw root moved.ok;
+                                          apart = grind only (routine, root, moved.same.nodes, off);
+                                        } in
+                                        let tree2 = R.is now.heap args.t there2 in
+                                        let value2 : (R.whole now.heap args.t).value
+                                            ≡ (N.tree later.heap r).value =
+                                          tree2.value
+                                          ∙ ap (λ p. (N.tree now.heap p).value) root
+                                          ∙ sym moved.same.value in
+                                        grind only (routine, tree2.nodes, root, moved.same.nodes,
+                                          returned.gains.full, returned.frame.own, start.writes,
+                                          tree.nodes, there.apart, old);
+                                    part = grind only (routine, start.writes, start.apart,
+                                        D1.open_nodes, D1.close_nodes, D1.open_tree, D1.close_tree,
+                                        requires, yes);
+                                  })
+                                  λ back can.
+                                    ((let now = write later (at args.t 0) (enc mem_ref r) in
+                                          let mine : args.t.id < w.next =
+                                            old (at args.t 0)
+                                              (grind only (tree.nodes, in_object, there.there)) in
+                                          let off : (l : Loc)
+                                              → (N.tree later.heap r).nodes l ≡ true
+                                              → ref_region args.t l ≡ false =
+                                            grind only (routine, returned.gains.source, there.apart,
+                                              old, tree.nodes, mine) in
+                                          let moved : T.Found (N.tree later.heap r)
+                                              (N.tree now.heap r) =
+                                            D1.keep_nodes later.heap now.heap r
+                                              returned.ensures.0.0.0
+                                              (grind only (routine, off, in_object, there.there)) in
+                                          let root : R.root now.heap args.t ≡ r =
+                                            grind only routine in
+                                          let there2 : R.Rooted now.heap args.t = record {
+                                            there = there.there;
+                                            ok = rw root moved.ok;
+                                            apart =
+                                                grind only (routine, root, moved.same.nodes, off);
+                                          } in
+                                          let tree2 = R.is now.heap args.t there2 in
+                                          let value2 : (R.whole now.heap args.t).value
+                                              ≡ (N.tree later.heap r).value =
+                                            tree2.value
+                                            ∙ ap (λ p. (N.tree now.heap p).value) root
+                                            ∙ sym moved.same.value in
+                                          (tree2.ok, grind only (routine, can)),
+                                        λ i3 i3<n i4 i4<n.
+                                          (grind only (routine, start.writes, start.apart,
+                                              D1.open_nodes, D1.close_nodes, D1.open_tree,
+                                              D1.close_tree, requires, yes, can, i3<n, i4<n),
+                                            (grind only (routine, start.writes, start.apart,
+                                              D1.open_nodes, D1.close_nodes, D1.open_tree,
+                                              D1.close_tree, requires, yes, can, i3<n, i4<n),
+                                            let now = write later (at args.t 0) (enc mem_ref r) in
+                                              let mine : args.t.id < w.next =
+                                                old (at args.t 0) (
+                                                  grind only
+                                                    (tree.nodes, in_object, there.there)) in
+                                              let off : (l : Loc)
+                                                  → (N.tree later.heap r).nodes l ≡ true
+                                                  → ref_region args.t l ≡ false =
+                                                grind only (routine, returned.gains.source,
+                                                  there.apart, old, tree.nodes, mine) in
+                                              let moved : T.Found (N.tree later.heap r)
+                                                  (N.tree now.heap r) =
+                                                D1.keep_nodes later.heap now.heap r
+                                                  returned.ensures.0.0.0
+                                                  (grind only
+                                                    (routine, off, in_object, there.there)) in
+                                              let root : R.root now.heap args.t ≡ r =
+                                                grind only routine in
+                                              let there2 : R.Rooted now.heap args.t = record {
+                                                there = there.there;
+                                                ok = rw root moved.ok;
+                                                apart =
+                                                    grind only
+                                                      (routine, root, moved.same.nodes, off);
+                                              } in
+                                              let tree2 = R.is now.heap args.t there2 in
+                                              let value2 : (R.whole now.heap args.t).value
+                                                  ≡ (N.tree later.heap r).value =
+                                                tree2.value
+                                                ∙ ap (λ p. (N.tree now.heap p).value) root
+                                                ∙ sym moved.same.value in
+                                              let order2 : S.Sorted (N.tree later.heap r).value =
+                                                λ i h j k.
+                                                  grind only (routine, words,
+                                                    returned.ensures.0.1 i h j k) in
+                                              grind only (words,
+                                                subst S.Sorted (sym value2) order2 i3 i3<n i4
+                                                  i4<n)))),
+                                      ((let now = write later (at args.t 0) (enc mem_ref r) in
+                                          let mine : args.t.id < w.next =
+                                            old (at args.t 0)
+                                              (grind only (tree.nodes, in_object, there.there)) in
+                                          let off : (l : Loc)
+                                              → (N.tree later.heap r).nodes l ≡ true
+                                              → ref_region args.t l ≡ false =
+                                            grind only (routine, returned.gains.source, there.apart,
+                                              old, tree.nodes, mine) in
+                                          let moved : T.Found (N.tree later.heap r)
+                                              (N.tree now.heap r) =
+                                            D1.keep_nodes later.heap now.heap r
+                                              returned.ensures.0.0.0
+                                              (grind only (routine, off, in_object, there.there)) in
+                                          let root : R.root now.heap args.t ≡ r =
+                                            grind only routine in
+                                          let there2 : R.Rooted now.heap args.t = record {
+                                            there = there.there;
+                                            ok = rw root moved.ok;
+                                            apart =
+                                                grind only (routine, root, moved.same.nodes, off);
+                                          } in
+                                          let tree2 = R.is now.heap args.t there2 in
+                                          let value2 : (R.whole now.heap args.t).value
+                                              ≡ (N.tree later.heap r).value =
+                                            tree2.value
+                                            ∙ ap (λ p. (N.tree now.heap p).value) root
+                                            ∙ sym moved.same.value in
+                                          (tree2.ok, grind only (routine, can)),
+                                        (grind only (routine, start.writes, start.apart,
+                                          D1.open_nodes, D1.close_nodes, D1.open_tree,
+                                          D1.close_tree, requires, yes, can),
+                                        let now = write later (at args.t 0) (enc mem_ref r) in
+                                          let mine : args.t.id < w.next =
+                                            old (at args.t 0)
+                                              (grind only (tree.nodes, in_object, there.there)) in
+                                          let off : (l : Loc)
+                                              → (N.tree later.heap r).nodes l ≡ true
+                                              → ref_region args.t l ≡ false =
+                                            grind only (routine, returned.gains.source, there.apart,
+                                              old, tree.nodes, mine) in
+                                          let moved : T.Found (N.tree later.heap r)
+                                              (N.tree now.heap r) =
+                                            D1.keep_nodes later.heap now.heap r
+                                              returned.ensures.0.0.0
+                                              (grind only (routine, off, in_object, there.there)) in
+                                          let root : R.root now.heap args.t ≡ r =
+                                            grind only routine in
+                                          let there2 : R.Rooted now.heap args.t = record {
+                                            there = there.there;
+                                            ok = rw root moved.ok;
+                                            apart =
+                                                grind only (routine, root, moved.same.nodes, off);
+                                          } in
+                                          let tree2 = R.is now.heap args.t there2 in
+                                          let value2 : (R.whole now.heap args.t).value
+                                              ≡ (N.tree later.heap r).value =
+                                            tree2.value
+                                            ∙ ap (λ p. (N.tree now.heap p).value) root
+                                            ∙ sym moved.same.value in
+                                          rw (value2, tree.value) returned.ensures.1.0.1.1)),
+                                      ((grind only (routine, start.writes, start.apart,
+                                          D1.open_nodes, D1.close_nodes, D1.open_tree,
+                                          D1.close_tree, requires, yes, can),
+                                        tt),
+                                      λ given.
+                                        (let now = write later (at args.t 0) (enc mem_ref r) in
+                                            let mine : args.t.id < w.next =
+                                              old (at args.t 0)
+                                                (grind only (tree.nodes, in_object, there.there)) in
+                                            let off : (l : Loc)
+                                                → (N.tree later.heap r).nodes l ≡ true
+                                                → ref_region args.t l ≡ false =
+                                              grind only (routine, returned.gains.source,
+                                                there.apart, old, tree.nodes, mine) in
+                                            let moved : T.Found (N.tree later.heap r)
+                                                (N.tree now.heap r) =
+                                              D1.keep_nodes later.heap now.heap r
+                                                returned.ensures.0.0.0
+                                                (grind only
+                                                  (routine, off, in_object, there.there)) in
+                                            let root : R.root now.heap args.t ≡ r =
+                                              grind only routine in
+                                            let there2 : R.Rooted now.heap args.t = record {
+                                              there = there.there;
+                                              ok = rw root moved.ok;
+                                              apart =
+                                                  grind only (routine, root, moved.same.nodes, off);
+                                            } in
+                                            let tree2 = R.is now.heap args.t there2 in
+                                            let value2 : (R.whole now.heap args.t).value
+                                                ≡ (N.tree later.heap r).value =
+                                              tree2.value
+                                              ∙ ap (λ p. (N.tree now.heap p).value) root
+                                              ∙ sym moved.same.value in
+                                            (tree2.ok, grind only (routine, can)),
+                                          (grind only (routine, start.writes, start.apart,
+                                            D1.open_nodes, D1.close_nodes, D1.open_tree,
+                                            D1.close_tree, requires, yes, can, given),
+                                          let now = write later (at args.t 0) (enc mem_ref r) in
+                                            let mine : args.t.id < w.next =
+                                              old (at args.t 0)
+                                                (grind only (tree.nodes, in_object, there.there)) in
+                                            let off : (l : Loc)
+                                                → (N.tree later.heap r).nodes l ≡ true
+                                                → ref_region args.t l ≡ false =
+                                              grind only (routine, returned.gains.source,
+                                                there.apart, old, tree.nodes, mine) in
+                                            let moved : T.Found (N.tree later.heap r)
+                                                (N.tree now.heap r) =
+                                              D1.keep_nodes later.heap now.heap r
+                                                returned.ensures.0.0.0
+                                                (grind only
+                                                  (routine, off, in_object, there.there)) in
+                                            let root : R.root now.heap args.t ≡ r =
+                                              grind only routine in
+                                            let there2 : R.Rooted now.heap args.t = record {
+                                              there = there.there;
+                                              ok = rw root moved.ok;
+                                              apart =
+                                                  grind only (routine, root, moved.same.nodes, off);
+                                            } in
+                                            let tree2 = R.is now.heap args.t there2 in
+                                            let value2 : (R.whole now.heap args.t).value
+                                                ≡ (N.tree later.heap r).value =
+                                              tree2.value
+                                              ∙ ap (λ p. (N.tree now.heap p).value) root
+                                              ∙ sym moved.same.value in
+                                            let within : F.Has args.value
+                                                (N.tree w.heap (R.root w.heap args.t)).value =
+                                              subst (F.Has args.value) tree.value given.1 in
+                                            rw (value2, tree.value)
+                                              (returned.ensures.1.1.1
+                                                (returned.ensures.1.1.0.0, within)).1.1)))));
+                          });
+                  });
+            otherwise = λ no. finishes (unchanged start) λ back can.
+                ((grind only (routine, start.writes, start.apart, D1.open_nodes, D1.close_nodes,
+                      D1.open_tree, D1.close_tree, requires, no, can),
+                    λ i5 i5<n i6 i6<n.
+                      (grind only (routine, start.writes, start.apart, D1.open_nodes,
+                          D1.close_nodes, D1.open_tree, D1.close_tree, requires, no, can, i5<n,
+                          i6<n),
+                        (grind only (routine, start.writes, start.apart, D1.open_nodes,
+                          D1.close_nodes, D1.open_tree, D1.close_tree, requires, no, can, i5<n,
+                          i6<n),
+                        grind only (routine, start.writes, start.apart, D1.open_nodes,
+                          D1.close_nodes, D1.open_tree, D1.close_tree, requires, no, can, i5<n,
+                          i6<n)))),
+                  ((grind only (routine, start.writes, start.apart, D1.open_nodes, D1.close_nodes,
+                      D1.open_tree, D1.close_tree, requires, no, can),
+                    (grind only (routine, start.writes, start.apart, D1.open_nodes, D1.close_nodes,
+                      D1.open_tree, D1.close_tree, requires, no, can),
+                    let empty : (R.whole w.heap args.t).value ≡ [] =
+                        tree.value ∙ (N.nothing w.heap (R.root w.heap args.t) (grind only no)).1 in
+                      rw empty λ x h. absurd (S.in_nothing x h))),
+                  ((grind only (routine, start.writes, start.apart, D1.open_nodes, D1.close_nodes,
+                      D1.open_tree, D1.close_tree, requires, no, can),
+                    tt),
+                  λ given2.
+                    (grind only (routine, start.writes, start.apart, D1.open_nodes, D1.close_nodes,
+                        D1.open_tree, D1.close_tree, requires, no, can, given2),
+                      (grind only (routine, start.writes, start.apart, D1.open_nodes,
+                        D1.close_nodes, D1.open_tree, D1.close_tree, requires, no, can, given2),
+                      grind only (routine, start.writes, start.apart, D1.open_nodes, D1.close_nodes,
+                        D1.open_tree, D1.close_tree, requires, no, can, given2))))));
+          }))

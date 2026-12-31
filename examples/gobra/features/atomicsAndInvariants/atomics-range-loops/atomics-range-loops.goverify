@@ -10,66 +10,72 @@ func Get(x *int) int {
     requires x != nil
 }
 
+// TODO needs the permission from an invariant that threads share, and go-verify has no such invariants.
 func rangeArrShort(x *int) {
     assumes Get
     loop {
         invariant true
     }
-    // gobra[permission]: requires Invariant(Own{x})
+    // TODO gobra[permission]: requires Invariant(Own{x})
     // gobra-note[permission]: invariant Invariant(Own{x})
-    // gobra[invariant]: critical Own{x}
+    // TODO gobra[invariant]: critical Own{x}
 }
 
+// TODO go-verify does not support this form of range yet.
 func rangeArrAssign(x *int) {
     assumes Get
     loop {
         invariant true
     }
-    // gobra[permission]: requires Invariant(Own{x})
+    // TODO gobra[permission]: requires Invariant(Own{x})
     // gobra-note[permission]: invariant Invariant(Own{x})
-    // gobra[invariant]: critical Own{x}
+    // TODO gobra[invariant]: critical Own{x}
 }
 
+// TODO needs the permission from an invariant that threads share, and go-verify has no such invariants.
 func rangeSliceShort(x *int, s []int) {
     assumes Get
     borrows write(s)
     loop {
         invariant true
     }
-    // gobra[permission]: requires Invariant(Own{x})
+    // TODO gobra[permission]: requires Invariant(Own{x})
     // gobra-note[permission]: invariant Invariant(Own{x})
-    // gobra[invariant]: critical Own{x}
+    // TODO gobra[invariant]: critical Own{x}
 }
 
+// TODO go-verify does not support this form of range yet.
 func rangeSliceAssign(x *int, s []int) {
     assumes Get
     borrows write(s)
     loop {
         invariant true
     }
-    // gobra[permission]: requires Invariant(Own{x})
+    // TODO gobra[permission]: requires Invariant(Own{x})
     // gobra-note[permission]: invariant Invariant(Own{x})
-    // gobra[invariant]: critical Own{x}
+    // TODO gobra[invariant]: critical Own{x}
 }
 
+// TODO go-verify supports range only over slices, arrays and integers here.
 func rangeMapShort(x *int, m map[int]int) {
     assumes Get
     borrows write(m)
     loop {
         invariant true
     }
-    // gobra[permission]: requires Invariant(Own{x})
+    // TODO gobra[permission]: requires Invariant(Own{x})
     // gobra-note[permission]: invariant Invariant(Own{x})
-    // gobra[invariant]: critical Own{x}
+    // TODO gobra[invariant]: critical Own{x}
 }
 
+// TODO go-verify does not support this form of range yet.
 func rangeMapAssign(x *int, m map[int]int) {
     assumes Get
     borrows write(m)
     loop {
         invariant true
     }
-    // gobra[permission]: requires Invariant(Own{x})
+    // TODO gobra[permission]: requires Invariant(Own{x})
     // gobra-note[permission]: invariant Invariant(Own{x})
-    // gobra[invariant]: critical Own{x}
+    // TODO gobra[invariant]: critical Own{x}
 }

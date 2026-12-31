@@ -2,6 +2,7 @@
 
 package main
 
+// gobra-diff[permission]: Gobra has `requires acc(&r.Height)`.
 func GetHeight(r *Rectangle) (res int) {
     borrows read(r)
     requires r != nil

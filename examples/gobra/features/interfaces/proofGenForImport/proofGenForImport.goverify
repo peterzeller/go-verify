@@ -4,6 +4,7 @@ package client
 
 import pkg "github.com/peterzeller/go-verify/examples/gobra/features/interfaces/proofGenForImportPkg"
 
+// TODO needs an `extern func` contract for features/interfaces/proofGenForImportPkg.LibraryFn.
 func client() {
     assumes getImpl
 }

@@ -3,12 +3,12 @@
 package pkg
 
 func issue() {
-    // gobra[sequence]: assert seq[int]{4: 20, 1: 10}[2] == 0
+    // TODO gobra[sequence]: assert seq[int]{4: 20, 1: 10}[2] == 0
 }
 
 func extra1() {
-    // gobra[sequence]: xs := seq[int]{4: 20, 1: 10}
-    // gobra[sequence]: assert xs[0] == 0
-    // gobra[sequence]: assert xs[1] == 10
-    // gobra[sequence]: assert xs[4] == 20
+    // TODO gobra[sequence]: xs := seq[int]{4: 20, 1: 10}
+    // TODO gobra[sequence]: assert xs[0] == 0
+    // TODO gobra[sequence]: assert xs[1] == 10
+    // TODO gobra[sequence]: assert xs[4] == 20
 }

@@ -7,18 +7,21 @@ import "net"
 // Assumed: the Gobra test gives this function no checked body.
 func ipLen(ip net.IP) int {}
 
+// TODO calls an interface method that no contract describes yet.
 func closePacketConn(conn net.PacketConn) error {
     requires conn != nil
-    // gobra[permission]: requires conn.Mem()
+    // TODO gobra[permission]: requires conn.Mem()
 }
 
+// TODO needs an `extern func` contract for net.Timeout.
 func addrErrorTimeout(ae *net.AddrError) bool {
-    // gobra[permission]: requires ae.Mem()
+    // TODO gobra[permission]: requires ae.Mem()
 }
 
+// TODO calls an interface method that no contract describes yet.
 func addrErrorTimeoutInterface(ae net.Error) bool {
     requires ae != nil
-    // gobra[permission]: requires ae.Mem()
+    // TODO gobra[permission]: requires ae.Mem()
 }
 
 func assert(ok bool) {

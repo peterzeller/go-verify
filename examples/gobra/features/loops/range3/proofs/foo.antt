@@ -1,0 +1,37 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Parts use parts
+from goverify.GV.Proof use nothing
+from goverify.GV.Solve use auto
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use below, computed, finishes, goes_on, ranges
+use goverify.Generated.features_loops_range3_foo as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (grind only routine,
+      ranges
+        (record {
+          apart = grind only routine;
+          full = grind only routine;
+          part = grind only routine;
+        })
+        tt
+        (λ now u here test. (grind only (auto, parts, here.owned.full, test),
+          record {
+            meets = deps;
+            lent = record {
+              apart = grind only routine;
+              full = grind only routine;
+              part = grind only routine;
+            };
+            requires = λ lent can. grind only routine;
+            then = λ r later _ _ returned.
+                goes_on (below test)
+                  (record {
+                    apart = grind only routine;
+                    full = grind routine;
+                    part = grind only routine;
+                  })
+                  tt;
+          }))
+        λ now u here test. finishes nothing λ _ _. tt))

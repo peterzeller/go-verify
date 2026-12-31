@@ -5,22 +5,28 @@ package main
 import "net"
 import "time"
 
+// TODO needs an `extern func` contract for encoding/binary.PutUint16.
 func testEncodingBinary() {}
 
+// TODO needs an `extern func` contract for net.MarshalText.
 func testNet1(ip net.IP) {
-    // gobra[permission]: requires forall i int :: 0 <= i && i < len(ip) ==> acc(&ip[i])
+    // TODO gobra[permission]: requires forall i int :: 0 <= i && i < len(ip) ==> acc(&ip[i])
 }
 
+// TODO needs an `extern func` contract for net.Unwrap.
 func testNet2(opErr *net.OpError) error {
-    // gobra[permission]: requires opErr.Mem()
+    // TODO gobra[permission]: requires opErr.Mem()
 }
 
+// TODO needs an `extern func` contract for strconv.ParseUint.
 func testStrconv() {}
 
 func testStrings(s string) bool {}
 
+// TODO needs an `extern func` contract for time.String.
 func testTime1(d time.Weekday) {}
 
+// TODO needs an `extern func` contract for time.FixedZone.
 func testTime2(name string) (res *time.Location) {}
 
 func assert(ok bool) {

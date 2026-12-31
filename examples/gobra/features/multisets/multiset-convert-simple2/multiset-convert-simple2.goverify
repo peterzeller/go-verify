@@ -61,8 +61,8 @@ func example7() {
 
 func example8(n int, i int) {
     // gobra-note[ghost parameter]: xs seq[int]
-    // gobra[sequence]: assert xs == xs[:i] ++ xs[i:]
-    // gobra[sequence]: assert n elem xs[:i] ==> n elem mset(xs)
-    // gobra[sequence]: assert n elem xs[i:] ==> n elem mset(xs)
-    // gobra[sequence]: assert n elem xs[i:] ==> n elem mset(xs[i:])
+    // TODO gobra[sequence]: assert xs == xs[:i] ++ xs[i:]
+    // TODO gobra[sequence]: assert n elem xs[:i] ==> n elem mset(xs)
+    // TODO gobra[sequence]: assert n elem xs[i:] ==> n elem mset(xs)
+    // TODO gobra[sequence]: assert n elem xs[i:] ==> n elem mset(xs[i:])
 }

@@ -6,6 +6,7 @@ func example1() {
 
 }
 
+// gobra-diff[code]: Gobra has `ghost var m mset[int]`.
 func example2() {
 
 }

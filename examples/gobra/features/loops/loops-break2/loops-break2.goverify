@@ -2,6 +2,8 @@
 
 package pkg
 
+// gobra-diff[contract]: Gobra has `invariant contains5 == (exists j int :: { a[j] } 0 <= j && j < i && a[j] == 5)`.
+// gobra-diff[contract]: Gobra has `assert contains5 == (exists i int :: { a[i] } 0 <= i && i < cap(a) && a[i] == 5)`.
 func foo() {
     loop 1 {
         invariant 0 <= i && i <= cap(a)

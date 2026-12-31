@@ -7,6 +7,7 @@ type List struct {
 	next *List
 }
 
+// gobra-diff[code]: `_ = x` is added, because Go rejects unused variables.
 func test(l *List) {
 	x := l.next.val
 	_ = x

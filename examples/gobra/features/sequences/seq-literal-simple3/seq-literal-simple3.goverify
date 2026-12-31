@@ -9,6 +9,6 @@ func test1() {
 }
 
 func test2() {
-    // gobra[sequence]: xs := seq[int] { ONE : 12, ZERO : 24 }
-    // gobra[sequence]: assert xs == seq[int]{24, 12}
+    // TODO gobra[sequence]: xs := seq[int] { ONE : 12, ZERO : 24 }
+    // TODO gobra[sequence]: assert xs == seq[int]{24, 12}
 }

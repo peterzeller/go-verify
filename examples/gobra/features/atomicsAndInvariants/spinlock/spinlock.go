@@ -7,11 +7,14 @@ func CompareAndSwapInt32(addr *int32, oldv int32, newv int32) (swapped bool) {
 	panic("abstract: the Gobra test assumes this contract")
 }
 
+// gobra-diff[code]: Gobra has `ghost inv pred()` and `ghost locked gpointer[bool]`; the ghost field locked is an ordinary field.
 type SLock struct {
 	state  *int32
 	locked *bool
 }
 
+// gobra-diff[code]: Gobra declares `func Alloc(ghost inv pred()) (m SLock)`.
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func Alloc() (m SLock) {
 	m.state = new(int32)
 	m.locked = new(bool)

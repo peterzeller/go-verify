@@ -2,7 +2,7 @@
 
 package pkg
 
-// gobra[algebraic data type]: List adt { Cons { head int tail List } Nil {} }
-// gobra[algebraic data type]: Tree adt { Leaf{} Branch{ Left, Right Tree } }
+// TODO gobra[algebraic data type]: List adt { Cons { head int tail List } Nil {} }
+// TODO gobra[algebraic data type]: Tree adt { Leaf{} Branch{ Left, Right Tree } }
 
 func Leaf() {}

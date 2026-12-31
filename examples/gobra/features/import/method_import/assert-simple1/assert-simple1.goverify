@@ -2,4 +2,5 @@
 
 package pkg
 
+// TODO needs an `extern func` contract for features/import/method_import/assertPkg.Must.
 func foo() {}

@@ -10,7 +10,7 @@ func (x Rectangle) NewWithWidth(res int) (r Rectangle) {
 }
 
 func (x Rectangle) NewWithWidth2(res int) (r Rectangle) {
-    // gobra[composite value]: pure body: return Rectangle{res, x.Height}
+    // TODO gobra[composite value]: pure body: return Rectangle{res, x.Height}
 }
 
 func assert(ok bool) {

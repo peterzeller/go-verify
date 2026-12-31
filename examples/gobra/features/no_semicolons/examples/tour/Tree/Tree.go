@@ -8,6 +8,7 @@ type Tree struct {
 	Right *Tree
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func (self *Tree) Contains(v int) (res bool) {
 	if self == nil {
 		res = false

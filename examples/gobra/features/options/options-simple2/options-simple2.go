@@ -18,6 +18,7 @@ func test5() {
 
 }
 
+// gobra-diff[code]: Gobra has `test3(l)`, `test3(r)`, `test4(l, v)`, `test4(r, v)`.
 func test6(v int) {
 	test3()
 	test3()
@@ -25,6 +26,7 @@ func test6(v int) {
 	test4(v)
 }
 
+// gobra-diff[code]: Gobra has `test3(o)`.
 func test7(v int) {
 	test3()
 }

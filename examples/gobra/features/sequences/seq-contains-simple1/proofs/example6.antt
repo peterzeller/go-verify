@@ -1,0 +1,16 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read, nothing, nothing_asked, reads_old, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.features_sequences_seq_2dcontains_2dsimple1_example6 as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      (λ x x2. ((λ i i<n. ((tt, λ _. tt), λ _. (tt, λ _. tt)),
+            λ given4. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, given4)),
+          (λ i2 i2<n. ((tt, λ _. tt), λ _. (tt, λ _. tt)),
+          λ given8. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, given8))),
+        nothing_asked, finishes nothing λ _ _. tt))

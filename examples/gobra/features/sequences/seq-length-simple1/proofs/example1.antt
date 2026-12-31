@@ -1,0 +1,9 @@
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.features_sequences_seq_2dlength_2dsimple1_example1 as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    (tt, λ requires.
+      finishes nothing λ _ _. tt)

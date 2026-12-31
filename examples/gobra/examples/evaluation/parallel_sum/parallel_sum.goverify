@@ -7,20 +7,23 @@ import "sync"
 // gobra-note[predicate]: pred AccInv(x *int, ghost seenSlice ghost []int) { acc(x) && (forall i int :: 0 <= i && i < len(seenSlice) ==> (acc(&seenSlice[i], 1/2))) && GhostSum(seenSlice) == *x }
 // gobra-note[predicate]: pred locHasVal(loc gpointer[int], val int) { acc(loc, 1/2) && *loc == val }
 
+// TODO the assertion needs GhostSum(seenSlice) == 0, which the Gobra test assumes; it would follow from a contract that says what GhostSum returns.
 func (c *Accum) Init(seenSlice []int) {
     borrows write(c)
     borrows read(seenSlice)
     requires c != nil
-    // gobra[private field]: requires c.m.state == 0
-    // gobra[private field]: requires c.m.stema == 0
+    // TODO gobra[private field]: requires c.m.state == 0
+    // TODO gobra[private field]: requires c.m.stema == 0
     requires forall i in 0..len(seenSlice) { seenSlice[i] == 0 }
     requires *c.sum == 0
-    // gobra[permission]: ensures c.m.LockP()
-    // gobra[predicate value]: ensures c.m.LockInv() == (AccInv{c.sum, seenSlice})
-    // gobra[assume]: assume GhostSum(seenSlice) == 0
-    // gobra[permission]: c.m.SetInv(AccInv{c.sum, seenSlice})
+    // TODO gobra[permission]: ensures c.m.LockP()
+    // TODO gobra[predicate value]: ensures c.m.LockInv() == (AccInv{c.sum, seenSlice})
+    // TODO gobra[assume]: assume GhostSum(seenSlice) == 0
+    // TODO gobra[permission]: c.m.SetInv(AccInv{c.sum, seenSlice})
 }
 
+// gobra-diff[permission]: Gobra has `requires forall i int :: 0 <= i && i < len(s) ==> acc(&s[i])`.
+// TODO needs an `extern func` contract for sync.Add.
 func ParallelSum(s []int) (res int) {
     borrows write(s)
     loop 1 {
@@ -35,9 +38,9 @@ func ParallelSum(s []int) (res int) {
         invariant forall j in 0..len(seenSlice) { j < n implies (j < i implies seenSlice[j] == s[j]) }
         decreases integer(n) - i
     }
-    // gobra[recursive pure function]: ensures res == old(Sum(s))
-    // gobra[permission]: w.Init()
-    // gobra[sequence]: tokens := seq[pred()]{}
+    // TODO gobra[recursive pure function]: ensures res == old(Sum(s))
+    // TODO gobra[permission]: w.Init()
+    // TODO gobra[sequence]: tokens := seq[pred()]{}
     // gobra-note[sequence]: invariant len(tokens) == i
     // gobra-note[permission]: invariant i == 0 ==> w.WaitGroupP()
     // gobra-note[permission]: invariant i > 0 ==> acc(w.WaitGroupP(), 1 / 2)
@@ -49,11 +52,11 @@ func ParallelSum(s []int) (res int) {
     // gobra-note[permission]: invariant acc(c.m.LockP(), _)
     // gobra-note[predicate value]: invariant c.m.LockInv() == AccInv{c.sum, seenSlice}
     // gobra-note[permission]: invariant forall j int :: i <= j && j < n ==> acc(&seenSlice[j], 1 / 2)
-    // gobra[permission]: w.Start(1/2, PredTrue{})
-    // gobra[sequence]: tokens = tokens ++ seq[pred()]{ locHasVal{&seenSlice[i], s[i]} }
-    // gobra[permission]: w.GenerateTokenAndDebt(tokens[i])
-    // gobra[predicate]: fold w.TokenById(tokens[i], i)
-    // gobra[permission]: w.SetWaitMode(1/2, 1/2)
+    // TODO gobra[permission]: w.Start(1/2, PredTrue{})
+    // TODO gobra[sequence]: tokens = tokens ++ seq[pred()]{ locHasVal{&seenSlice[i], s[i]} }
+    // TODO gobra[permission]: w.GenerateTokenAndDebt(tokens[i])
+    // TODO gobra[predicate]: fold w.TokenById(tokens[i], i)
+    // TODO gobra[permission]: w.SetWaitMode(1/2, 1/2)
     // gobra-note[sequence]: invariant forall j int :: 0 <= j && j < n ==> tokens[j] == locHasVal{&seenSlice[j], s[j]}
     // gobra-note[permission]: invariant forall j int :: 0 <= j && j < n ==> j < i ==> acc(&seenSlice[j], 1 / 2)
     // gobra-note[permission]: invariant forall j int :: 0 <= j && j < n ==> !(j < i) ==> sync.InjEval(tokens[j], j)
@@ -64,39 +67,48 @@ func sumExtensional(a []int, b []int) {
     borrows read(b)
     requires len(a) == len(b)
     requires forall j in 0..len(b) { b[j] == a[j] }
-    // gobra[recursive pure function]: ensures old(Sum(a) - GhostSum(b)) == 0
+    decreases len(a)
+    // TODO gobra[recursive pure function]: ensures old(Sum(a) - GhostSum(b)) == 0
 }
 
+// gobra-diff[permission]: Gobra has `requires forall i int :: 0 <= i && i < len(s) ==> acc(&s[i])`.
 func Sum(s []int) int {
     borrows read(s)
-    // gobra[recursive pure function]: pure body: return (len(s) == 0 ? 0 : s[len(s) - 1] + Sum(s[:len(s) - 1]))
+    decreases len(s)
+    // TODO gobra[recursive pure function]: pure body: return (len(s) == 0 ? 0 : s[len(s) - 1] + Sum(s[:len(s) - 1]))
 }
 
+// gobra-diff[permission]: Gobra has `requires forall i int :: 0 <= i && i < len(s) ==> acc(&s[i])`.
 func GhostSum(s []int) int {
     borrows read(s)
-    // gobra[recursive pure function]: pure body: return (len(s) == 0 ? 0 : s[len(s) - 1] + GhostSum(s[:len(s) - 1]))
+    decreases len(s)
+    // TODO gobra[recursive pure function]: pure body: return (len(s) == 0 ? 0 : s[len(s) - 1] + GhostSum(s[:len(s) - 1]))
 }
 
+// gobra-diff[permission]: Gobra has `requires forall i int :: 0 <= i && i < len(s) ==> acc(&s[i], 1/4)`.
+// gobra-diff[permission]: Gobra has `ensures forall i int :: 0 <= i && i < len(s) ==> acc(&s[i], 1/4)`.
 func update(s []int, pos int, val int) {
     borrows write(s)
     requires 0 <= pos
     requires pos < len(s)
     ensures s[pos] == old(s[pos]) + val
-    // gobra[permission]: requires acc(&s[pos], 3 / 4)
-    // gobra[recursive pure function]: ensures GhostSum(s) == old(GhostSum(s)) + val
+    decreases len(s)
+    // TODO gobra[permission]: requires acc(&s[pos], 3 / 4)
+    // TODO gobra[recursive pure function]: ensures GhostSum(s) == old(GhostSum(s)) + val
 }
 
+// TODO needs an `extern func` contract for sync.Lock.
 func worker(w *sync.WaitGroup, accum *Accum, val int, seenSlice []int, pos int) {
     borrows write(accum)
     requires accum != nil
     requires seenSlice[pos] == 0
     requires 0 <= pos
     requires pos < len(seenSlice)
-    // gobra[permission]: requires acc(&seenSlice[pos], 1 / 2)
-    // gobra[permission]: requires acc(accum.m.LockP(), _)
-    // gobra[permission]: requires w.UnitDebt(locHasVal{&seenSlice[pos], val})
-    // gobra[predicate value]: requires accum.m.LockInv() == AccInv{accum.sum, seenSlice}
-    // gobra[permission]: w.PayDebt(locHasVal{&seenSlice[pos],val})
+    // TODO gobra[permission]: requires acc(&seenSlice[pos], 1 / 2)
+    // TODO gobra[permission]: requires acc(accum.m.LockP(), _)
+    // TODO gobra[permission]: requires w.UnitDebt(locHasVal{&seenSlice[pos], val})
+    // TODO gobra[predicate value]: requires accum.m.LockInv() == AccInv{accum.sum, seenSlice}
+    // TODO gobra[permission]: w.PayDebt(locHasVal{&seenSlice[pos],val})
 }
 
 func assert(ok bool) {

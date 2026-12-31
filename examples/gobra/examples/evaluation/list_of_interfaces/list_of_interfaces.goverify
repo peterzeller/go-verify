@@ -2,7 +2,7 @@
 
 package list
 
-// list is the list that starts at n: it owns every node, and stands for the
+// gobra-diff[reason]: list is the list that starts at n: it owns every node, and stands for the
 // sequence of their values. Sequences of interface values can't be compared, so
 // the contracts below are about its length. Gobra also states that the values are comparable,
 // which only the functions below need.
@@ -12,6 +12,8 @@ def list(n *node) seq[any] {
     return seq[any]{n.value} + list(n.next)
 }
 
+// gobra-diff[added]: `ensures len(list(res)) == len(old(list(ptr))) + len(old(list(rev)))`.
+// gobra-diff[measure]: `decreases list(ptr)`.
 func tail_reverse(ptr *node, rev *node) (res *node) {
     requires write(list(ptr)) && write(list(rev))
     ensures write(list(res))
@@ -21,33 +23,34 @@ func tail_reverse(ptr *node, rev *node) (res *node) {
     decreases list(ptr)
 }
 
+// gobra-diff[added]: `ensures len(list(res)) == len(old(list(ptr)))`.
 func reverse(ptr *node) (res *node) {
     requires write(list(ptr))
     ensures write(list(res))
     ensures len(list(res)) == len(old(list(ptr)))
 }
 
-// gobra[signature: interface]: a contract cannot name this function or one of its types yet.
+// TODO gobra[signature: interface]: a contract cannot name this function or one of its types yet.
 // func contains(ptr *node, value interface{}) bool {
-//     // gobra[permission]: requires list(ptr)
-//     // gobra[recursive pure function]: pure body: return ptr.value == value || (ptr.next != nil && contains(ptr.next, value))
+//     // TODO gobra[permission]: requires list(ptr)
+//     // TODO gobra[recursive pure function]: pure body: return ptr.value == value || (ptr.next != nil && contains(ptr.next, value))
 // }
 
-// gobra[signature: interface]: a contract cannot name this function or one of its types yet.
+// TODO gobra[signature: interface]: a contract cannot name this function or one of its types yet.
 // func insert(ptr *node, value interface{}) (idx int) {
 //     ensures idx >= 0
-//     // gobra[permission]: requires list(ptr)
-//     // gobra[comparability]: requires isComparable(value)
-//     // gobra[permission]: ensures list(ptr)
-//     // gobra[recursive pure function]: ensures contains(ptr, value)
-//     // gobra[predicate]: fold list(newNode)
-//     // gobra[predicate]: fold list(ptr)
+//     // TODO gobra[permission]: requires list(ptr)
+//     // TODO gobra[comparability]: requires isComparable(value)
+//     // TODO gobra[permission]: ensures list(ptr)
+//     // TODO gobra[recursive pure function]: ensures contains(ptr, value)
+//     // TODO gobra[predicate]: fold list(newNode)
+//     // TODO gobra[predicate]: fold list(ptr)
 // }
 
-// gobra[signature: interface]: a contract cannot name this function or one of its types yet.
+// TODO gobra[signature: interface]: a contract cannot name this function or one of its types yet.
 // func removeAllOccurrances(ptr *node, value interface{}) (rPtr *node) {
-//     // gobra[permission]: requires list(ptr)
-//     // gobra[permission]: ensures rPtr != nil ==> list(rPtr)
-//     // gobra[recursive pure function]: ensures rPtr != nil ==> !contains(rPtr, value)
-//     // gobra[predicate]: fold list(ptr)
+//     // TODO gobra[permission]: requires list(ptr)
+//     // TODO gobra[permission]: ensures rPtr != nil ==> list(rPtr)
+//     // TODO gobra[recursive pure function]: ensures rPtr != nil ==> !contains(rPtr, value)
+//     // TODO gobra[predicate]: fold list(ptr)
 // }

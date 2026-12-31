@@ -2,6 +2,7 @@
 
 package main
 
+// gobra-diff[code]: `_ = y`, `_ = z` are added, because Go rejects unused variables.
 func test1() {
 	x := "hello"[0:3]
 	assert(len(x) == 3)
@@ -14,6 +15,7 @@ func test1() {
 	_ = z
 }
 
+// gobra-diff[code]: `_ = strSlice` is added, because Go rejects unused variables.
 func test2() {
 	l := 0
 	h := f()

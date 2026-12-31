@@ -7,7 +7,7 @@ func example1() {
 }
 
 func example2() {
-    // gobra[set]: s set[int]
+    // TODO gobra[set]: s set[int]
 }
 
 func example3() {
@@ -17,13 +17,13 @@ func example3() {
 func example4() {
     // gobra-note[ghost parameter]: s1 set[int]
     // gobra-note[ghost result]: s2 set[int]
-    // gobra[set]: ensures s1 == s2
-    // gobra[set]: s2 = s1
+    // TODO gobra[set]: ensures s1 == s2
+    // TODO gobra[set]: s2 = s1
 }
 
 func example5() {
     // gobra-note[ghost parameter]: s set[bool]
-    // gobra[set]: t := s
+    // TODO gobra[set]: t := s
 }
 
 func example6() {

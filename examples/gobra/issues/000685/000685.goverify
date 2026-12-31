@@ -2,13 +2,13 @@
 
 package pkg
 
-// gobra[algebraic data type]: X adt { C{ c any } }
+// TODO gobra[algebraic data type]: X adt { C{ c any } }
 
 func foo() {
-    // gobra[algebraic data type]: x := C{5}
-    // gobra[algebraic data type]: i any = x
-    // gobra[dynamic type]: assert typeOf(i) == type[X]
-    // gobra[algebraic data type]: assert i.(X).c == 5
-    // gobra[algebraic data type]: assert i == C{5}
-    // gobra[algebraic data type]: i = C{5}
+    // TODO gobra[algebraic data type]: x := C{5}
+    // TODO gobra[algebraic data type]: i any = x
+    // TODO gobra[dynamic type]: assert typeOf(i) == type[X]
+    // TODO gobra[algebraic data type]: assert i.(X).c == 5
+    // TODO gobra[algebraic data type]: assert i == C{5}
+    // TODO gobra[algebraic data type]: i = C{5}
 }

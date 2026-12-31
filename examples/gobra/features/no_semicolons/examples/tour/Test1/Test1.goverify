@@ -16,7 +16,7 @@ func sort(x int, y int) (s int, l int) {
 
 func client1() {}
 
-// gobra[signature: init function]: a contract cannot name this function or one of its types yet.
+// TODO gobra[signature: init function]: a contract cannot name this function or one of its types yet.
 // func init() {
 // }
 

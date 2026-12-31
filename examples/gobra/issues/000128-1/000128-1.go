@@ -2,6 +2,7 @@
 
 package main
 
+// gobra-diff[code]: `_ = x` is added, because Go rejects unused variables.
 func main() {
 	var y uint16 = 1
 	var x int32 = int32(y)

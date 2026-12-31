@@ -26,6 +26,7 @@ func test4(s []*int) {
 
 }
 
+// gobra-diff[code]: Gobra declares `func test5(ghost s ghost []seq[int])`.
 func test5() {
 
 }

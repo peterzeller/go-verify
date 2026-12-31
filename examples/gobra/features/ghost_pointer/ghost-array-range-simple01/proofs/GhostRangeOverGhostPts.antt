@@ -1,0 +1,83 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use exists, held_read, nothing, nothing_lent, writes_old
+from goverify.GV.Solve use text_len_is, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use computed, continues, finishes, loops
+use goverify.Generated.features_ghost_5fpointer_ghost_2darray_2drange_2dsimple01_GhostRangeOverGhostPts as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps.0;
+      lent = nothing_lent;
+      requires = λ _ _. tt;
+      then = λ r later _ _ returned.
+          loops
+            (record {
+              apart =
+                  grind only
+                    (routine, returned.gains.source, returned.apart, exists returned.valid);
+              full = grind only (routine, writes_old start, returned.ensures, returned.frame.heap,
+                  returned.frame.own, returned.frame.next, returned.gains.full, returned.gains.part,
+                  returned.gains.pos);
+              part = grind only routine;
+            })
+            (grind only routine) (grind only routine, (grind only routine,
+              ((grind only routine,
+                grind only (routine, writes_old start, returned.ensures, returned.frame.heap,
+                  returned.frame.own, returned.frame.next)),
+              ((grind only routine, tt),
+              ((grind only routine,
+                grind only (routine, writes_old start, returned.ensures, returned.frame.heap,
+                  returned.frame.own, returned.frame.next)),
+              ((grind only routine, tt), (grind only routine, grind only routine)))))))
+            (λ now u here test.
+              (grind only (routine, returned.gains.source, returned.apart, here.invariant,
+                  here.owned.full, held_read start here.owned, test),
+                record {
+                  meets = deps.1;
+                  lent = nothing_lent;
+                  requires = λ lent can. grind only (routine, returned.gains.source, returned.apart,
+                      here.invariant, here.owned.full, held_read start here.owned, test, can);
+                  then = λ r2 later2 _ _ returned2. (grind routine,
+                      (grind only (routine, returned.gains.source, returned.apart, here.invariant,
+                        here.owned.full, held_read start here.owned, test, returned2.ensures,
+                        returned2.frame.heap, returned2.frame.own),
+                      (grind routine,
+                      (grind only (routine, returned.gains.source, returned.apart, here.invariant,
+                        here.owned.full, held_read start here.owned, test, returned2.ensures,
+                        returned2.frame.heap, returned2.frame.own),
+                      record {
+                        owned = grind routine;
+                        then =
+                            continues
+                              (record {
+                                apart = grind only (routine, returned.gains.source, returned.apart,
+                                    here.invariant, here.owned.full, held_read start here.owned);
+                                full = grind routine;
+                                part = grind only routine;
+                              })
+                              (omega (words, text_len_is)) (omega (words, text_len_is))
+                              (grind only (routine, returned.gains.source, returned.apart,
+                                  here.invariant, here.owned.full, held_read start here.owned),
+                                (grind only (routine, returned.gains.source, returned.apart,
+                                  here.invariant, here.owned.full, held_read start here.owned, test,
+                                  returned2.ensures, returned2.frame.heap, returned2.frame.own),
+                                ((grind only routine,
+                                  grind only (routine, writes_old start, returned.ensures,
+                                    returned.frame.heap, returned.frame.own, returned.frame.next)),
+                                ((grind only routine, tt),
+                                ((grind only routine,
+                                  grind only (routine, writes_old start, returned.ensures,
+                                    returned.frame.heap, returned.frame.own, returned.frame.next)),
+                                ((grind only routine, tt),
+                                (grind only (routine, returned.gains.source, returned.apart,
+                                  here.invariant, here.owned.full, held_read start here.owned),
+                                grind only (routine, returned.gains.source, returned.apart,
+                                  here.invariant, here.owned.full, held_read start here.owned, test,
+                                  returned2.ensures, returned2.frame.heap,
+                                  returned2.frame.own))))))));
+                      }))));
+                }))
+            λ now u here test. finishes nothing λ _ _. tt;
+    })

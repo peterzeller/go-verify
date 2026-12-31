@@ -2,13 +2,16 @@
 
 package tutorial
 
+// gobra-diff[contract]: Gobra has `decreases n - i`.
+// gobra-diff[added]: `requires 0 <= n && n < 4294967296`.
 func sum(n int) (sum int) {
-    requires 0 <= n
-    ensures sum == n * (n + 1) / 2
+    // gobra-diff[reason]: Go integers can overflow, so this bounds n and computes exactly.
+    requires 0 <= n && n < 4294967296
+    ensures sum == integer(n) * (integer(n) + 1) / 2
     loop {
         invariant 0 <= i
         invariant i <= n + 1
-        invariant sum == i * (i - 1) / 2
-        decreases integer(n) - i
+        invariant sum == integer(i) * (integer(i) - 1) / 2
+        decreases integer(n) - i + 1
     }
 }

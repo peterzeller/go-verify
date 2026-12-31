@@ -1,0 +1,12 @@
+from goverify.GV.Auto use literals
+from goverify.GV.Collect use collections, or_comm
+from goverify.GV.Proof use nothing, nothing_asked
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.features_multisets_multiset_2dsubset_2dsimple1_example6 as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (λ x. unfold literals in grind only (collections, or_comm), nothing_asked,
+      (λ x. unfold literals in grind only (collections, or_comm), nothing_asked,
+      finishes nothing λ _ _. tt)))

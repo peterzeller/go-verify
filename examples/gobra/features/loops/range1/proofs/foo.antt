@@ -1,0 +1,70 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Expr use Says
+from goverify.GV.Parts use parts
+from goverify.GV.Permission use writable
+from goverify.GV.Proof use can_read, held_read, reads_old, unchanged, writes_old
+from goverify.GV.Solve use nil_empty, sizes, text_len_is, words
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, finishes, goes_on, index, ranges, reads_own
+from goverify.GV.World use Shares, World
+from goverify.GV.Wrap use wrap
+use goverify.Generated.features_loops_range1_foo as G
+use native.Bool as Tests
+from goverify.GV.Execute use test
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (requires : Says (G.spec_pre w args)) where
+  body : G.Loop1_body q w args o args.x
+  body now u here test =
+      let at = index args.x {i = u.loop1_index} test in
+      (reads_own at now (writable args.x here.owned),
+        record {
+          then = λ yes.
+              goes_on at.inside here.owned
+                (omega (words, text_len_is, requires, here.invariant, held_read start here.owned,
+                    test, yes),
+                  (omega (words, text_len_is, requires, here.invariant, held_read start here.owned,
+                    test, yes),
+                  λ i2 i2<n given2.
+                    (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                        reads_old start, writes_old start, requires, here.invariant,
+                        here.owned.full, held_read start here.owned, test, yes, i2<n, given2),
+                      grind only (routine, parts, start.writes, can_read start, start.reads,
+                        start.apart, reads_old start, writes_old start, requires, here.invariant,
+                        here.owned.full, held_read start here.owned, test, yes, i2<n, given2,
+                        sizes args.x, nil_empty args.x))));
+          otherwise = λ no.
+              goes_on at.inside here.owned
+                (omega (words, text_len_is, requires, here.invariant, held_read start here.owned,
+                    test, no),
+                  (omega (words, text_len_is, requires, here.invariant, held_read start here.owned,
+                    test, no),
+                  λ i3 i3<n given3.
+                    (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                        reads_old start, writes_old start, requires, here.invariant,
+                        here.owned.full, held_read start here.owned, test, no, i3<n, given3),
+                      grind only (routine, parts, start.writes, can_read start, start.reads,
+                        start.apart, reads_old start, writes_old start, requires, here.invariant,
+                        here.owned.full, held_read start here.owned, test, no, i3<n, given3,
+                        sizes args.x, nil_empty args.x))));
+        })
+
+  exit : G.Loop1_exit q w args o args.x
+  exit now u here test = finishes here.owned λ back can i4 i4<n.
+      (grind only (routine, start.writes, can_read start, start.reads, start.apart, reads_old start,
+          writes_old start, requires, here.invariant, here.owned.full, held_read start here.owned,
+          test, can, i4<n),
+        (let done = (Tests.ltb-eq-false_iff u.loop1_index args.x.size).0 test in
+            let largest = here.invariant.1.1.1 i4 i4<n (omega (wrap, sizes args.x, done, i4<n)) in
+            grind only (routine, largest.1)))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      (grind only (routine, parts, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, requires, sizes args.x, nil_empty args.x),
+        ranges (unchanged start) (omega (wrap, requires), (omega (wrap, requires),
+            λ i i<n given.
+              (omega (wrap, requires, i<n, given), omega (wrap, requires, i<n, given))))
+          (body w q args o start requires) (exit w q args o start requires)))

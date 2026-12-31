@@ -2,6 +2,7 @@
 
 package pkg
 
+// gobra-diff[code]: Gobra has `var i any = x`.
 func foo() {
 
 }

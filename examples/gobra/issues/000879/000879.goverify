@@ -7,7 +7,7 @@ package issue000879
 func test(x *int) {
     borrows write(x)
     requires x != nil
-    // gobra[hyperproperty]: requires low(* x)
+    // TODO gobra[hyperproperty]: requires low(* x)
     requires *x == 0
-    // gobra[hyperproperty]: assert low(* x)
+    // TODO gobra[hyperproperty]: assert low(* x)
 }

@@ -24,6 +24,7 @@ func main() {
 	}
 }
 
+// gobra-diff[code]: Gobra has `close(c, 1, 2 , someLocation{p})`.
 func foo(v int, c chan int, p *int) {
 	// send something to main:
 	assert(v == 1)

@@ -2,6 +2,7 @@
 
 package pkg
 
+// gobra-diff[code]: Gobra has `ghost s := set[1..10]`.
 func example1() {
 
 }

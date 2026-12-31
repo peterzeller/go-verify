@@ -9,6 +9,6 @@ func foo(n int) bool {}
 func bar(n int) bool {}
 
 func example() {
-    // gobra[quantifier]: requires forall i int :: 0 < i ==> 0 <= i
-    // gobra[quantifier]: requires exists i int :: 0 < i ==> 0 <= i
+    // TODO gobra[quantifier]: requires forall i int :: 0 < i ==> 0 <= i
+    // TODO gobra[quantifier]: requires exists i int :: 0 < i ==> 0 <= i
 }

@@ -7,11 +7,13 @@ type Element struct {
 	Value any
 }
 
+// gobra-diff[code]: `_ = e` is added, because Go rejects unused variables.
 func client1() {
 	e := &Element{Value: (interface{})(1)}
 	_ = e
 }
 
+// gobra-diff[code]: `_ = e` is added, because Go rejects unused variables.
 func client2() {
 	e := &Element{Value: 1}
 	_ = e

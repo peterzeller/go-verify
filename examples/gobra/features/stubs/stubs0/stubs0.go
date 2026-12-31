@@ -18,6 +18,7 @@ func testEncodingBinary() {
 
 // Checks that files from package "net" are correctly parsed
 // 1: file net/ip.gobra
+// gobra-diff[code]: `_ = s`, `_ = e` are added, because Go rejects unused variables.
 func testNet1(ip net.IP) {
 	s, e := ip.MarshalText()
 	_ = s
@@ -30,6 +31,7 @@ func testNet2(opErr *net.OpError) error {
 }
 
 // Checks that files from package "strconv" are correctly parsed
+// gobra-diff[code]: `_ = i` is added, because Go rejects unused variables.
 func testStrconv() {
 	i, _ := strconv.ParseUint("10", 10, 64)
 	_ = i

@@ -9,6 +9,7 @@ type Calls interface {
 	res(x int, res int) bool
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func hof(cs Calls, f func(int) int, choice bool) (res int) {
 	if choice {
 		res = (f(2)) + (f(3))

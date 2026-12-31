@@ -1,5 +1,5 @@
 // Ported from the Gobra test regressions/features/import/function_import/main.gobra.
-// Go only lets other packages use exported names, so bar is capitalized here.
+// gobra-diff[reason]: Go only lets other packages use exported names, so bar is capitalized here.
 
 package main
 
@@ -7,6 +7,7 @@ import b "github.com/peterzeller/go-verify/examples/gobra/features/import/functi
 
 func foo() {}
 
+// TODO go-verify does not support `go` yet.
 func foo2() {}
 
 // This contract is checked in features/import/function_import/bar.

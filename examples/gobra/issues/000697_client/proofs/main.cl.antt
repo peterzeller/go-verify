@@ -1,0 +1,21 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use after_store, can_read, reads_old, unchanged, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.issues__3000697_5fclient_main_2ecl as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      (grind only (routine, start.writes, can_read start, start.reads, start.apart, reads_old start,
+          writes_old start, requires),
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, requires),
+        record {
+          owned = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, requires);
+          then =
+              (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, requires),
+                finishes (after_store (unchanged start)) λ _ _. tt);
+        })))

@@ -7,13 +7,13 @@ func example1() {
 }
 
 func example2() {
-    // gobra[multiset]: m mset[int]
+    // TODO gobra[multiset]: m mset[int]
 }
 
 func example3() {
     // gobra-note[ghost parameter]: m mset[int]
     // gobra-note[ghost result]: n mset[int]
-    // gobra[multiset]: n = m
+    // TODO gobra[multiset]: n = m
 }
 
 func example4() {
@@ -22,5 +22,5 @@ func example4() {
 
 func example5() {
     // gobra-note[ghost parameter]: m mset[int]
-    // gobra[multiset]: n := m
+    // TODO gobra[multiset]: n := m
 }

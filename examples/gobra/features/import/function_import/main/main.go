@@ -1,5 +1,5 @@
 // Ported from the Gobra test regressions/features/import/function_import/main.gobra.
-// Go only lets other packages use exported names, so bar is capitalized here.
+// gobra-diff[reason]: Go only lets other packages use exported names, so bar is capitalized here.
 
 package main
 

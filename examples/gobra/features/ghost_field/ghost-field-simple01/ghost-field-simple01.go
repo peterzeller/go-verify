@@ -2,6 +2,7 @@
 
 package GhostFieldSimple01
 
+// gobra-diff[code]: Gobra has `ghost ghostField int`; the ghost field is an ordinary field.
 type Test struct {
 	actualField int
 	ghostField  int

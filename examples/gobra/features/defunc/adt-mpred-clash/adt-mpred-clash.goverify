@@ -2,14 +2,14 @@
 
 package main
 
-// gobra[algebraic data type]: Tree adt { Leaf { } Branch { value int } }
+// TODO gobra[algebraic data type]: Tree adt { Leaf { } Branch { value int } }
 // gobra-note[predicate]: pred (t T) Leaf() { true }
 
 func adtLiteralIsNotRewritten() {
-    // gobra[predicate value]: x := Tree.Leaf{}
-    // gobra[predicate value]: y := Tree.Branch{42}
-    // gobra[predicate value]: assert x == Tree.Leaf{}
-    // gobra[predicate value]: assert y == Tree.Branch{42}
+    // TODO gobra[predicate value]: x := Tree.Leaf{}
+    // TODO gobra[predicate value]: y := Tree.Branch{42}
+    // TODO gobra[predicate value]: assert x == Tree.Leaf{}
+    // TODO gobra[predicate value]: assert y == Tree.Branch{42}
 }
 
 func mpredConstructorStillWorks() {

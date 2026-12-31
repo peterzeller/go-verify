@@ -2,6 +2,8 @@
 
 package main
 
+// gobra-diff[added]: `requires x > (-9223372036854775808)`.
+// gobra-diff[added]: `ensures res >= 0`.
 func abs(x int64) (res int64) {
     requires x > (-9223372036854775808)
     ensures res >= 0

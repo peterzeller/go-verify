@@ -1,0 +1,119 @@
+from goverify.GV.Auto use keyed, routine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Proof use can_read, held_read, nothing, nothing_asked, reads_old, writes_old
+from goverify.GV.Solve use text_len_is, words
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, continues, finishes, loops
+from goverify.GV.World use Shares, World
+use goverify.Generated.features_loops_loops_2dbreak2_foo as G
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args) where
+  loop1_body : G.Loop1_body q w args o
+  loop1_body now u here test =
+      (grind only (routine, start.writes, can_read start, start.reads, start.apart, reads_old start,
+          writes_old start, here.invariant, here.owned.full, held_read start here.owned, test),
+        continues nothing
+          (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, here.invariant, here.owned.full,
+            held_read start here.owned, test))
+          (omega (words, text_len_is, here.invariant, held_read start here.owned, test))
+          (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, here.invariant, here.owned.full,
+              held_read start here.owned, test),
+            grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, here.invariant, here.owned.full,
+              held_read start here.owned, test)))
+
+  loop1_exit : G.Loop1_exit q w args o
+  loop1_exit now u here test =
+      loops nothing
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, here.invariant, here.owned.full,
+          held_read start here.owned, test))
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, here.invariant, here.owned.full,
+            held_read start here.owned, test),
+          (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, here.invariant, here.owned.full,
+            held_read start here.owned, test),
+          (λ given. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, here.invariant, here.owned.full,
+            held_read start here.owned, test, given),
+          (λ i i<n.
+            (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, here.invariant, here.owned.full,
+                held_read start here.owned, test, i<n),
+              tt),
+          λ given2. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, here.invariant, here.owned.full,
+            held_read start here.owned, test, given2)))))
+        (λ now2 u2 here2 test2.
+          (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, here.invariant, here.owned.full,
+              held_read start here.owned, test, here2.invariant, here2.owned.full,
+              held_read start here2.owned, test2),
+            record {
+              then = λ yes.
+                  ((λ given3. grind only (keyed, start.writes, can_read start, start.reads,
+                        start.apart, reads_old start, writes_old start, here.invariant,
+                        here.owned.full, held_read start here.owned, test, here2.invariant,
+                        here2.owned.full, held_read start here2.owned, test2, yes, given3),
+                      (λ i2 i2<n.
+                        (grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, here.invariant,
+                            here.owned.full, held_read start here.owned, test, here2.invariant,
+                            here2.owned.full, held_read start here2.owned, test2, yes, i2<n),
+                          tt),
+                      λ given4. grind only (routine, start.writes, can_read start, start.reads,
+                        start.apart, reads_old start, writes_old start, here.invariant,
+                        here.owned.full, held_read start here.owned, test, here2.invariant,
+                        here2.owned.full, held_read start here2.owned, test2, yes, given4))),
+                    nothing_asked, finishes nothing λ _ _. tt);
+              otherwise = λ no.
+                  continues nothing
+                    (omega (words, text_len_is, here.invariant, held_read start here.owned, test,
+                      here2.invariant, held_read start here2.owned, test2, no))
+                    (omega (words, text_len_is, here.invariant, held_read start here.owned, test,
+                      here2.invariant, held_read start here2.owned, test2, no))
+                    (omega (words, text_len_is, here.invariant, held_read start here.owned, test,
+                        here2.invariant, held_read start here2.owned, test2, no),
+                      (omega (words, text_len_is, here.invariant, held_read start here.owned, test,
+                        here2.invariant, held_read start here2.owned, test2, no),
+                      (λ given5. grind routine,
+                      (λ i3 i3<n.
+                        (omega (words, text_len_is, here.invariant, held_read start here.owned,
+                            test, here2.invariant, held_read start here2.owned, test2, no, i3<n),
+                          tt),
+                      λ given6. grind only (routine, start.writes, can_read start, start.reads,
+                        start.apart, reads_old start, writes_old start, here.invariant,
+                        here.owned.full, held_read start here.owned, test, here2.invariant,
+                        here2.owned.full, held_read start here2.owned, test2, no, given6)))));
+            }))
+        λ now2 u2 here2 test2.
+          ((λ given7. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, here.invariant, here.owned.full,
+                held_read start here.owned, test, here2.invariant, here2.owned.full,
+                held_read start here2.owned, test2, given7),
+              (λ i4 i4<n.
+                (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                    reads_old start, writes_old start, here.invariant, here.owned.full,
+                    held_read start here.owned, test, here2.invariant, here2.owned.full,
+                    held_read start here2.owned, test2, i4<n),
+                  tt),
+              λ given8. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, here.invariant, here.owned.full,
+                held_read start here.owned, test, here2.invariant, here2.owned.full,
+                held_read start here2.owned, test2, given8))),
+            nothing_asked, finishes nothing λ _ _. tt)
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      loops nothing
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start))
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start),
+          grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start))
+        (loop1_body w q args o start) (loop1_exit w q args o start))

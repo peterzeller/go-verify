@@ -2,7 +2,7 @@
 
 package closuresSimple2
 
-// Go integers can overflow, so the contract also says how much the total can
+// gobra-diff[reason]: Go integers can overflow, so the contract also says how much the total can
 // still grow.
 contract Pos for func(int) int {
     owns self
@@ -14,6 +14,8 @@ contract Pos for func(int) int {
     }
 }
 
+// gobra-diff[contract]: Gobra has `ensures x == old(x) + n && m == x`.
+// gobra-diff[added]: `requires x >= 0`.
 func main() {
     func c(n int) (m int) {
         implement Pos {
@@ -23,6 +25,9 @@ func main() {
     }
 }
 
+// gobra-diff[contract]: Gobra has `preserves p.inv() && c implements pos{p}`.
+// gobra-diff[added]: `requires c is Pos && c.room() >= 42`.
+// gobra-diff[added]: `ensures c is Pos`.
 func hof(c func(int) int, p interface{}) {
     borrows write(c)
     requires c is Pos && c.room() >= 42

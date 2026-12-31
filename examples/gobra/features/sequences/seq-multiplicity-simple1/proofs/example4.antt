@@ -1,0 +1,15 @@
+from goverify.GV.Auto use literals, written
+from goverify.GV.Proof use nothing, nothing_asked
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.features_sequences_seq_2dmultiplicity_2dsimple1_example4 as G
+use native.Int as Z
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (unfold literals in grind only (written, Z.linear), nothing_asked,
+      (unfold literals in grind only (written, Z.linear), nothing_asked,
+      (unfold literals in grind only (written, Z.linear), nothing_asked,
+      (unfold literals in grind only (written, Z.linear), nothing_asked,
+      (unfold literals in grind only (written, Z.linear), nothing_asked,
+      finishes nothing λ _ _. tt))))))

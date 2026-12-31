@@ -10,6 +10,7 @@ func factorial(n int) int {
 	}
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func ack(m int, n int) (result int) {
 	if m == 0 {
 		return n + 1
@@ -111,6 +112,7 @@ func length(x *list) int {
 	}
 }
 
+// gobra-diff[code]: Gobra has `return n == 0? 1 : n * factorialPure(n-1)`; Go has no `? :`.
 func factorialPure(n int) int {
 	if n == 0 {
 		return 1
@@ -118,6 +120,7 @@ func factorialPure(n int) int {
 	return n * factorialPure(n-1)
 }
 
+// gobra-diff[code]: Gobra has `return m == 0? n + 1: n == 0 ? ackPure(m-1, 1) : ackPure(m-1, ackPure(m, n-1))`; Go has no `? :`.
 func ackPure(m int, n int) (result int) {
 	if m == 0 {
 		return n + 1
@@ -128,6 +131,7 @@ func ackPure(m int, n int) (result int) {
 	return ackPure(m-1, ackPure(m, n-1))
 }
 
+// gobra-diff[code]: Gobra has `return len(s) == 0? 0 : 1 + SumPure(s[:len(s)-1])`; Go has no `? :`.
 func SumPure(s []int) int {
 	if len(s) == 0 {
 		return 0

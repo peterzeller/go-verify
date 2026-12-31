@@ -1,0 +1,52 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Execute use test
+from goverify.GV.Expr use Says
+from goverify.GV.Operators use quot
+from goverify.GV.Proof use can_read, held_read, nothing, reads_old, writes_old
+from goverify.GV.Solve use text_len_is, words
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, continues, finishes, loops
+from goverify.GV.World use Shares, World, to_int
+use goverify.Generated.examples_tutorial_2dexamples_basic_2dannotations_sum as G
+use goverify.Lemmas.Sums as Sums
+use native.Int as Z
+from std.Path use ap, ◌∙◌
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (requires : Says (G.spec_pre w args)) where
+  body : G.Loop1_body q w args o
+  body now u here test =
+      continues nothing
+        (omega (words, text_len_is, requires, here.invariant, held_read start here.owned, test))
+        (omega (words, text_len_is, requires, here.invariant, held_read start here.owned, test))
+        (omega (words, text_len_is, requires, here.invariant, held_read start here.owned, test),
+          (omega (words, text_len_is, requires, here.invariant, held_read start here.owned, test),
+          (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, requires, here.invariant, here.owned.full,
+            held_read start here.owned, test),
+          let (low, (high, (defined, so_far))) = here.invariant in
+            Sums.next_half u.sum u.i low (omega (words, requires, test)) so_far)))
+
+  exit : G.Loop1_exit q w args o
+  exit now u here test = finishes nothing λ back can.
+      (grind only (routine, start.writes, can_read start, start.reads, start.apart, reads_old start,
+          writes_old start, requires, here.invariant, here.owned.full, held_read start here.owned,
+          test, can),
+        let (low, (high, (defined, so_far))) = here.invariant in
+          so_far
+          ∙ ap (λ y. quot y (Z.of_nat 2))
+              (Sums.last (to_int args.n) (to_int u.i) (omega (words, requires, high, test))
+                ∙ Z.mul_comm (Z.◌+◌ (to_int args.n) (Z.of_nat 1)) (to_int args.n)))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires.
+      loops nothing (omega (words, text_len_is, requires))
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, requires),
+          (omega (words, text_len_is, requires),
+          (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, requires),
+          Sums.start_half)))
+        (body w q args o start requires) (exit w q args o start requires))

@@ -2,14 +2,16 @@
 
 package pkg
 
+// gobra-diff[measure]: `decreases 0`.
+// TODO the loop never ends; go-verify always proves termination, and Gobra only if a measure is stated.
 func foo() {
     loop 1 {
         invariant true
-        decreases 0 // The Gobra test states no usable measure.
+        decreases 0 // gobra-diff[measure]: The Gobra test states no usable measure.
     }
     loop 2 {
         invariant true
-        decreases 0 // The Gobra test states no usable measure.
+        decreases 0 // gobra-diff[measure]: The Gobra test states no usable measure.
     }
 }
 

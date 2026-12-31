@@ -2,6 +2,6 @@
 
 package test
 
-// gobra[predicate]: pred (t T) Mem() { (&t[0]).Mem() }
+// TODO gobra[predicate]: pred (t T) Mem() { (&t[0]).Mem() }
 
 

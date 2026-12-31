@@ -10,6 +10,7 @@ const TWO = 2
 
 const FORTYTWO = 42
 
+// gobra-diff[code]: `_ = a` is added, because Go rejects unused variables.
 func test1() {
 	a := [ONE]int{FORTYTWO}
 	_ = a

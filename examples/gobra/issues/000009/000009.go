@@ -2,6 +2,7 @@
 
 package main
 
+// gobra-diff[code]: `_ = p` is added, because Go rejects unused variables.
 func test(n int) {
 	var p *int = &n
 	_ = p

@@ -6,6 +6,7 @@ type Mutex struct {
 	state int
 }
 
+// gobra-diff[code]: `_ = q` is added, because Go rejects unused variables.
 func test2() {
 	// `q` is a local variable here, not the import alias from main1.gobra. `q.isZero{}` is a
 	// (receiver-value) predicate constructor. With package-wide qualifier collection, `q` was

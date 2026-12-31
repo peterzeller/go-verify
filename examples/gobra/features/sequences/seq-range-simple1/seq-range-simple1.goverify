@@ -5,27 +5,31 @@ package pkg
 func example1() {
     // gobra-note[ghost parameter]: xs seq[int]
     // gobra-note[ghost parameter]: ys seq[int]
-    // gobra[sequence]: requires xs == ys
+    // TODO gobra[sequence]: requires xs == ys
 }
 
+// gobra-diff[contract]: Gobra writes ranges of numbers as `seq[1..4]`; they are written out here.
 func example2() {
     before return {
         assert seq[int]{1, 2, 3} == seq[int]{1, 2, 3}
     }
 }
 
+// gobra-diff[contract]: Gobra writes ranges of numbers as `seq[4..1]`; they are written out here.
 func example3() {
     before return {
         assert seq[int]{} == seq[int]{}
     }
 }
 
+// gobra-diff[contract]: Gobra writes ranges of numbers as `seq[-4 .. -1]`; they are written out here.
 func example4() {
     before return {
         assert seq[int]{-4, -3, -2} == seq[int]{-4, -3, -2}
     }
 }
 
+// gobra-diff[contract]: Gobra writes ranges of numbers as `seq[1..4]`; they are written out here.
 func example5() {
     before return {
         assert len(seq[int]{1, 2, 3}) == 3
@@ -35,5 +39,5 @@ func example5() {
 
 func example6(x int, y int) {
     requires x <= y
-    // gobra[sequence]: assert len(seq[x..y + 1]) == y - x + 1
+    // TODO gobra[sequence]: assert len(seq[x..y + 1]) == y - x + 1
 }

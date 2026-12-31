@@ -2,21 +2,21 @@
 
 package commitment
 
-// gobra[domain]: HashFunction domain { func hashFn(int) int func invFn(int) int axiom { forall v int :: { hashFn(v) } invFn(hashFn(v)) == v } }
+// TODO gobra[domain]: HashFunction domain { func hashFn(int) int func invFn(int) int axiom { forall v int :: { hashFn(v) } invFn(hashFn(v)) == v } }
 
 func verify(hash int, value int) (res bool) {
     assumes computeHash
-    // gobra[hyperproperty]: requires low(hash)
-    // gobra[hyperproperty]: ensures res ==> low(value)
+    // TODO gobra[hyperproperty]: requires low(hash)
+    // TODO gobra[hyperproperty]: ensures res ==> low(value)
 }
 
 func verifyWithBranching(hash int, value int) (res bool) {
     assumes computeHash
-    // gobra[hyperproperty]: requires low(hash)
-    // gobra[hyperproperty]: ensures res ==> low(value)
+    // TODO gobra[hyperproperty]: requires low(hash)
+    // TODO gobra[hyperproperty]: ensures res ==> low(value)
 }
 
 // Assumed: the Gobra test gives this function no checked body.
 func computeHash(input int) (res int) {
-    // gobra[ghost value]: ensures res == hashFn(input)
+    // TODO gobra[ghost value]: ensures res == hashFn(input)
 }

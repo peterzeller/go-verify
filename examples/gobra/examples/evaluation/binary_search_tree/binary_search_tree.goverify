@@ -1,8 +1,9 @@
 // Ported from the Gobra test regressions/examples/evaluation/binary_search_tree.gobra.
 
+// gobra-diff[function]: the ghost method `convert` and the pure methods `sortedValues` and `pureContains` are left out. `tree(t)` and `nodes(n)` give the values.
 package main
 
-// nodes is the tree below n: it owns every node, and stands for the sequence
+// gobra-diff[reason]: nodes is the tree below n: it owns every node, and stands for the sequence
 // of their values from left to right.
 def nodes(n *node) seq[int] {
     if n == nil { return seq[int]{} }
@@ -15,12 +16,13 @@ def tree(t *Tree) seq[int] {
     return nodes(t.root)
 }
 
-// Each value is smaller than the ones to its right. Gobra passes bounds for the
+// gobra-diff[reason]: Each value is smaller than the ones to its right. Gobra passes bounds for the
 // values of a subtree instead, as ghost parameters.
 def sorted(s seq[int]) bool {
     return forall i in 0..len(s) { forall j in 0..i { s[j] < s[i] } }
 }
 
+// gobra-diff[contract]: Gobra has `ensures t.tree() && t.IsEmpty()`.
 func NewTree() (t *Tree) {
     ensures write(tree(t)) && tree(t) == seq[int]{}
     ensures t.root == nil
@@ -32,37 +34,65 @@ func (t *Tree) IsEmpty() (res bool) {
     ensures res == (len(tree(t)) == 0)
 }
 
+// gobra-diff[contract]: Gobra has `ensures res == t.pureContains(value)`.
+// gobra-diff[added]: `borrows read(tree(t)) && sorted(tree(t))`.
 func (t *Tree) Contains(value int, dividend int) (res bool) {
     requires dividend > 0
     borrows read(tree(t)) && sorted(tree(t))
     ensures res == (value in tree(t))
 }
 
+// gobra-diff[contract]: Gobra has `requires acc(n.tree(), 1/dividend) && n.sorted(lowerBound, upperBound)`.
+// gobra-diff[contract]: Gobra has `ensures acc(n.tree(), 1/dividend) && n.sorted(lowerBound, upperBound)`.
+// gobra-diff[contract]: Gobra has `ensures res == value elem n.sortedValues(lowerBound, upperBound)`.
+// gobra-diff[added]: `borrows n != nil && read(nodes(n)) && sorted(nodes(n))`.
 func (n *node) contains(value int, dividend int) (res bool) {
     requires dividend > 0
     borrows n != nil && read(nodes(n)) && sorted(nodes(n))
     ensures res == (value in nodes(n))
 }
 
+// gobra-diff[contract]: Gobra has `ensures value elem t.sortedValues()`.
+// gobra-diff[contract]: Gobra has `ensures len(t.sortedValues()) == old(len(t.sortedValues())) + (value elem old(t.sortedValues()) ? 0 : 1)`.
+// gobra-diff[contract]: Gobra has `ensures forall i int :: (i elem old(t.sortedValues()) ==> i elem t.sortedValues())`.
+// gobra-diff[contract]: Gobra has `ensures value elem old(t.sortedValues()) ==> old(t.sortedValues()) == t.sortedValues()`.
+// gobra-diff[added]: `borrows write(tree(t)) && sorted(tree(t))`.
 func (t *Tree) Insert(value int) {
     borrows write(tree(t)) && sorted(tree(t))
     ensures set(tree(t)) == set(old(tree(t))) + set[int]{value}
 }
 
+// gobra-diff[contract]: Gobra has `requires lowerBound != none[int] ==> get(lowerBound) < value`.
+// gobra-diff[contract]: Gobra has `requires upperBound != none[int] ==> get(upperBound) > value`.
+// gobra-diff[contract]: Gobra has `requires n.tree() && n.sorted(lowerBound, upperBound)`.
+// gobra-diff[contract]: Gobra has `ensures n.tree() && n.sorted(lowerBound, upperBound)`.
+// gobra-diff[contract]: Gobra has `ensures value elem n.sortedValues(lowerBound, upperBound)`.
+// gobra-diff[contract]: Gobra has `ensures len(n.sortedValues(lowerBound, upperBound)) == old(len(n.sortedValues(lowerBound, upperBound))) + (value elem old(n.sortedValues(lowerBound, upperBound)) ? 0 : 1)`.
+// gobra-diff[contract]: Gobra has `ensures forall i int :: (i elem old(n.sortedValues(lowerBound, upperBound)) ==> i elem n.sortedValues(lowerBound, upperBound))`.
+// gobra-diff[contract]: Gobra has `ensures value elem old(n.sortedValues(lowerBound, upperBound)) ==> old(n.sortedValues(lowerBound, upperBound)) == n.sortedValues(lowerBound, upperBound)`.
+// gobra-diff[added]: `borrows n != nil && write(nodes(n)) && sorted(nodes(n))`.
 func (n *node) insert(value int) {
     borrows n != nil && write(nodes(n)) && sorted(nodes(n))
     ensures set(nodes(n)) == set(old(nodes(n))) + set[int]{value}
 }
 
+// gobra-diff[contract]: Gobra has `ensures !(value elem t.sortedValues())`.
+// gobra-diff[added]: `borrows write(tree(t)) && sorted(tree(t))`.
 func (t *Tree) Delete(value int) {
     borrows write(tree(t)) && sorted(tree(t))
     ensures set(tree(t)) <= set(old(tree(t))) - set[int]{value}
     ensures value in old(tree(t)) implies set(tree(t)) == set(old(tree(t))) - set[int]{value}
 }
 
-// If value isn't in the tree, delete drops the subtree where the search for it
+// gobra-diff[reason]: If value isn't in the tree, delete drops the subtree where the search for it
 // ends. Gobra doesn't notice, because the original contract only says that value
 // is gone. So this says what is left only if value was there.
+// gobra-diff[contract]: Gobra has `requires lowerBound != none[int] ==> get(lowerBound) < value`.
+// gobra-diff[contract]: Gobra has `requires upperBound != none[int] ==> get(upperBound) > value`.
+// gobra-diff[contract]: Gobra has `requires n.tree() && n.sorted(lowerBound, upperBound)`.
+// gobra-diff[contract]: Gobra has `ensures res != nil ==> res.tree() && res.sorted(lowerBound, upperBound)`.
+// gobra-diff[contract]: Gobra has `ensures res != nil ==> !(value elem res.sortedValues(lowerBound, upperBound))`.
+// gobra-diff[added]: `requires n != nil && write(nodes(n)) && sorted(nodes(n))`.
 func (n *node) delete(value int) (res *node) {
     requires n != nil && write(nodes(n)) && sorted(nodes(n))
     ensures write(nodes(res)) && sorted(nodes(res))
@@ -70,12 +100,22 @@ func (n *node) delete(value int) (res *node) {
     ensures value in old(nodes(n)) implies set(nodes(res)) == set(old(nodes(n))) - set[int]{value}
 }
 
+// gobra-diff[contract]: Gobra has `requires n.tree() && n.sorted(lowerBound, upperBound)`.
+// gobra-diff[contract]: Gobra has `ensures res != nil ==> res.tree() && res.sorted(some(minimum), upperBound)`.
+// gobra-diff[contract]: Gobra has `ensures res != nil ==> !(minimum elem res.sortedValues(some(minimum), upperBound))`.
+// gobra-diff[contract]: Gobra has `ensures lowerBound != none[int] ==> get(lowerBound) < minimum`.
+// gobra-diff[contract]: Gobra has `ensures upperBound != none[int] ==> get(upperBound) > minimum`.
 func (n *node) deleteMinimum() (res *node, minimum int) {
     requires n != nil && write(nodes(n))
     ensures write(nodes(res))
     ensures old(nodes(n)) == seq[int]{minimum} + nodes(res)
 }
 
+// gobra-diff[contract]: Gobra has `requires n.tree() && n.sorted(lowerBound, upperBound)`.
+// gobra-diff[contract]: Gobra has `ensures n.tree() && n.sorted(lowerBound, upperBound)`.
+// gobra-diff[contract]: Gobra has `ensures lowerBound != none[int] ==> res > get(lowerBound)`.
+// gobra-diff[contract]: Gobra has `ensures upperBound != none[int] ==> res < get(upperBound)`.
+// gobra-diff[contract]: Gobra has `ensures res == (n.sortedValues(lowerBound, upperBound))[0]`.
 func (n *node) getMinimum() (res int) {
     borrows n != nil && read(nodes(n))
     ensures res == nodes(n)[0]
@@ -83,15 +123,22 @@ func (n *node) getMinimum() (res int) {
 
 func main() {}
 
+// gobra-diff[contract]: Gobra has `assert !t.pureContains(value)`.
+// gobra-diff[contract]: Gobra has `assert t.sortedValues() == seq[int]{ value }`.
 func client0(value int) (t *Tree) {
     ensures write(tree(t)) && sorted(tree(t)) && !(value in tree(t))
 }
 
+// gobra-diff[contract]: Gobra has `assert oldValues == newValues`.
+// gobra-diff[added]: `borrows write(tree(t)) && sorted(tree(t))`.
 func client1(t *Tree, value int) {
     borrows write(tree(t)) && sorted(tree(t))
     ensures tree(t) == old(tree(t))
 }
 
+// gobra-diff[contract]: Gobra has `assert t.pureContains(value)`.
+// gobra-diff[contract]: Gobra has `assert oldValues == newValues`.
+// gobra-diff[added]: `borrows write(tree(t)) && sorted(tree(t))`.
 func client2(t *Tree, value int) {
     borrows write(tree(t)) && sorted(tree(t))
     ensures value in tree(t)

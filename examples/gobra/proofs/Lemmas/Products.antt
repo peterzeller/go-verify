@@ -1,0 +1,81 @@
+-- Products and quotients of Go integers
+use Prim.Native.Nat as A
+from Prim.Native.Nat use ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from goverify.GV.Operators use quot, rem
+from goverify.GV.World use Bits, add, bits_ext, mul, of_int, to_int
+from goverify.GV.Wrap use bits_wrap, quot_parts, rem_parts, wrap
+use native.Int as Z
+from native.Int use up
+use native.Nat as N
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- A product that fits is exact.
+pub product : (x y : Bits 64) → x.val * y.val < 2 ^ 64 → (mul x y).val ≡ x.val * y.val
+unfolding mul
+product x y fits = omega (wrap, bits_wrap 64 (x.val * y.val), fits)
+
+-- Two numbers from 0 to 10
+pub within : (x y : Bits 64)
+    → Z.◌≤◌ (Z.of_nat 0) (to_int x)
+    → Z.◌≤◌ (to_int x) (Z.of_nat 10)
+    → Z.◌≤◌ (Z.of_nat 0) (to_int y)
+    → Z.◌≤◌ (to_int y) (Z.of_nat 10)
+    → (mul x y).val ≤ 100
+within x y x0 x10 y0 y10 = subst (λ v. v ≤ 100) (sym (product x y (omega most))) most
+  where
+    small_x : x.val ≤ 10
+    small_x = omega (wrap, x0, x10)
+
+    small_y : y.val ≤ 10
+    small_y = omega (wrap, y0, y10)
+
+    most : x.val * y.val ≤ 100
+    most = N.mul-le-mul small_x small_y
+
+-- Go's quotient and remainder of positive numbers give the number back.
+pub divided : (x y : Bits 64)
+    → Z.◌<◌ (Z.of_nat 0) (to_int x)
+    → Z.◌<◌ (Z.of_nat 0) (to_int y)
+    → add (mul (of_int 64 (quot (to_int x) (to_int y))) y) (of_int 64 (rem (to_int x) (to_int y)))
+      ≡ x
+divided x y x0 y0 = bits_ext (omega (wrap, x.fits, multiple, rest, together))
+  where
+    is_x : to_int x ≡ Z.of_nat x.val
+    is_x = omega (wrap, x0)
+
+    is_y : to_int y ≡ Z.of_nat y.val
+    is_y = omega (wrap, y0)
+
+    positive : 0 < y.val
+    positive = omega (wrap, y0)
+
+    together : x.val / y.val * y.val + x.val % y.val ≡ x.val
+    together = N.div-add-mod' x.val y.val
+
+    parts_up : up (Z.of_nat x.val) ≡ x.val
+    parts_up = omega wrap
+
+    parts_down : Z.down (Z.of_nat x.val) ≡ 0
+    parts_down = omega wrap
+
+    quotient : (of_int 64 (quot (to_int x) (to_int y))).val ≡ x.val / y.val
+    quotient =
+        let (above, under) = quot_parts (Z.of_nat x.val) y.val positive in
+        rw (is_x, is_y)
+          (omega (wrap, above ∙ ap (λ v. v / y.val) parts_up,
+            under ∙ ap (λ v. v / y.val) parts_down ∙ N.zero-div y.val, N.div-le_self x.val y.val,
+            x.fits))
+
+    rest : (of_int 64 (rem (to_int x) (to_int y))).val ≡ x.val % y.val
+    rest =
+        let (above, under) = rem_parts (Z.of_nat x.val) y.val positive in
+        rw (is_x, is_y)
+          (omega (wrap, above ∙ ap (λ v. v % y.val) parts_up,
+            under ∙ ap (λ v. v % y.val) parts_down ∙ N.zero-mod y.val, N.mod-lt x.val positive,
+            y.fits))
+
+    multiple : (mul (of_int 64 (quot (to_int x) (to_int y))) y).val ≡ x.val / y.val * y.val
+    multiple =
+        product (of_int 64 (quot (to_int x) (to_int y))) y
+          (subst (λ q. q * y.val < 2 ^ 64) (sym quotient) (omega (together, x.fits)))
+        ∙ ap (λ q. q * y.val) quotient

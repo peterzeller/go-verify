@@ -7,6 +7,7 @@ type List struct {
 	next *List
 }
 
+// gobra-diff[code]: `_ = prev` is added, because Go rejects unused variables.
 func (l1 *List) Append(l2 *List) {
 	if l1.next == nil {
 		l1.next = l2

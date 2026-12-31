@@ -11,6 +11,7 @@ implement SomeInterface for (impl *SomeImplementation) {
     def SomeProperty_(val int) bool { return val == 42 }
 }
 
+// gobra-diff[contract]: Gobra has `ensures impl.SomeProperty(res)`.
 func (impl *SomeImplementation) GetValue() (res int) {
     ensures (res == 42)
 }
@@ -19,6 +20,8 @@ func (impl *SomeImplementation) SomeProperty(val int) bool {
     ensures result == (val == 42)
 }
 
+// gobra-diff[added]: `requires s.Itf is SomeInterface`.
+// gobra-diff[added]: `ensures s.Itf is SomeInterface`.
 func (s *ImplPkgState) LibraryFn() (res int) {
     borrows write(s)
     requires s != nil

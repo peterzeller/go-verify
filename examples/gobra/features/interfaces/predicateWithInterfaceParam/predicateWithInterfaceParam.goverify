@@ -9,6 +9,7 @@ func (impl *AnImplementation) getVal() int {
     ensures result == 42
 }
 
+// TODO go-verify does not support pointers to values without a size yet.
 func client() {}
 
 func assert(ok bool) {

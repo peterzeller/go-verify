@@ -11,6 +11,7 @@ func (p *Point) getX1() int {
 	return p.x
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func (p *Point) getX2() (res int) {
 	res = p.x
 	return
@@ -49,6 +50,7 @@ func client(p *Pair) {
 
 }
 */
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func (this *Point) idOrNew() (res *Point) {
 	if this == nil {
 		res = &Point{0, 0}

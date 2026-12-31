@@ -1,5 +1,5 @@
 // Ported from the Gobra test regressions/examples/switch.gobra.
-// Go rejects duplicate constant cases, so the repeated cases compare with a variable.
+// gobra-diff[reason]: Go rejects duplicate constant cases, so the repeated cases compare with a variable.
 
 package pkg
 
@@ -21,6 +21,7 @@ func absValSwitch(i int) (ret int) {
 	return
 }
 
+// gobra-diff[code]: Gobra has `case 2:`.
 func switchTest(i int) (ret int) {
 	two := 2
 	switch i {
@@ -78,6 +79,8 @@ func testDefaultNotLast(i int) (ret int) {
 	return
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
+// gobra-diff[code]: Gobra has `case 0:`, `case 0:`, `case 0:`.
 func testMultipleMatch(i int) (ret int) {
 	zero := 0
 	switch i {

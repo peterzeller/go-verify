@@ -1,0 +1,9 @@
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.features_closures_closures_2dtermination_test3 as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    (tt, λ requires.
+      finishes nothing λ _ _. tt)

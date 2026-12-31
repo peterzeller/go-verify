@@ -1,0 +1,25 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Proof use nothing
+from goverify.GV.Solve use text_len_is, words
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, continues, finishes, loops
+from goverify.GV.World use Shares, World
+use goverify.Generated.features_atomicsAndInvariants_atomics_2dloops_2dno_2dcritical_plainLoop as G
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args) where
+  body : G.Loop1_body q w args o
+  body now u here test =
+      continues nothing (omega (words, text_len_is)) (omega (words, text_len_is))
+        (omega (words, text_len_is), (omega (words, text_len_is), (omega (words, text_len_is),
+          omega (words, text_len_is))))
+
+  exit : G.Loop1_exit q w args o
+  exit now u here test = finishes nothing λ back can. grind only (routine, here.invariant, test)
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      loops nothing (grind only routine)
+        (grind only routine, (grind only routine, (grind only routine, grind only routine)))
+        (body w q args o start) (exit w q args o start))

@@ -1,0 +1,46 @@
+from goverify.GV.Auto use literals, routine, written
+from goverify.GV.Proof use can_read, nothing, nothing_lent, reads_old, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.issues__3000228_2d1_testMap2 as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      (grind only (routine, start.writes, can_read start, start.reads, start.apart, reads_old start,
+          writes_old start),
+        record {
+          owned = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start);
+          then =
+              (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start),
+                record {
+                  owned = grind only (routine, start.writes, can_read start, start.reads,
+                      start.apart, reads_old start, writes_old start);
+                  then =
+                      (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                          reads_old start, writes_old start),
+                        record {
+                          owned = grind only (routine, start.writes, can_read start, start.reads,
+                              start.apart, reads_old start, writes_old start);
+                          then =
+                              (grind only (routine, start.writes, can_read start, start.reads,
+                                  start.apart, reads_old start, writes_old start),
+                                record {
+                                  owned = grind only (routine, start.writes, can_read start,
+                                      start.reads, start.apart, reads_old start, writes_old start);
+                                  then =
+                                      (grind only (routine, start.writes, can_read start,
+                                          start.reads, start.apart, reads_old start,
+                                          writes_old start),
+                                        record {
+                                          meets = deps;
+                                          lent = nothing_lent;
+                                          requires = λ lent can. unfold literals in simp written;
+                                          then = λ r later _ _ returned. finishes nothing λ _ _. tt;
+                                        });
+                                });
+                        });
+                });
+        }))

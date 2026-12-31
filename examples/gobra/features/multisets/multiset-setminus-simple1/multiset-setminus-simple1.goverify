@@ -7,15 +7,15 @@ package pkg
 func example1() {
     // gobra-note[ghost parameter]: m1 mset[int]
     // gobra-note[ghost parameter]: m2 mset[int]
-    // gobra[multiset]: m := m1 setminus m2
+    // TODO gobra[multiset]: m := m1 setminus m2
 }
 
 func example3() {
     // gobra-note[ghost parameter]: m1 mset[int]
     // gobra-note[ghost parameter]: m2 mset[int]
     // gobra-note[ghost result]: m mset[int]
-    // gobra[multiset]: ensures m == m1 setminus m2
-    // gobra[multiset]: m = m1 setminus m2
+    // TODO gobra[multiset]: ensures m == m1 setminus m2
+    // TODO gobra[multiset]: m = m1 setminus m2
 }
 
 func example4() {
@@ -37,8 +37,8 @@ func example5() {
 func example6() {
     // gobra-note[ghost parameter]: m1 mset[int]
     // gobra-note[ghost result]: m2 mset[int]
-    // gobra[multiset]: ensures m2 == m1 setminus mset[int]{2, 1}
-    // gobra[multiset]: m2 = m1 setminus mset[int] { 1, 2 }
+    // TODO gobra[multiset]: ensures m2 == m1 setminus mset[int]{2, 1}
+    // TODO gobra[multiset]: m2 = m1 setminus mset[int] { 1, 2 }
 }
 
 func example7() {

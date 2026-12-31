@@ -38,6 +38,7 @@ func g() {
 	assert(k == 1)
 }
 
+// gobra-diff[code]: `_ = x` is added, because Go rejects unused variables.
 func h() {
 	k := 0
 	x := 1
@@ -52,6 +53,7 @@ func h() {
 	assert(k == 1)
 }
 
+// gobra-diff[code]: `_ = x` is added, because Go rejects unused variables.
 func l() {
 	k := 0
 	x := 1
@@ -72,6 +74,7 @@ func (t T) m() {
 
 }
 
+// gobra-diff[code]: `_ = c` is added, because Go rejects unused variables.
 func k(i interface {
 	m()
 }) {

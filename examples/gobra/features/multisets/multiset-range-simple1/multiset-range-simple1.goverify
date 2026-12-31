@@ -8,6 +8,7 @@ func example1() {
     }
 }
 
+// gobra-diff[contract]: Gobra writes ranges of numbers as `mset[1..1]`; they are written out here.
 func example2() {
     before return {
         assert multiset[int]{} == multiset[int]{}
@@ -20,6 +21,7 @@ func example2() {
     }
 }
 
+// gobra-diff[contract]: Gobra writes ranges of numbers as `seq[1..4]`; they are written out here.
 func example3() {
     before return {
         assert seq[int]{1, 2, 3} == seq[int]{1, 2, 3}
@@ -29,12 +31,14 @@ func example3() {
     }
 }
 
+// gobra-diff[contract]: Gobra writes ranges of numbers as `mset[1..4]`; they are written out here.
 func example4() {
     before return {
         assert len(multiset[int]{1, 2, 3}) == 3
     }
 }
 
+// gobra-diff[contract]: Gobra writes ranges of numbers as `mset[4..1]`; they are written out here.
 func example5() {
     before return {
         assert multiset[int]{} == multiset[int]{}

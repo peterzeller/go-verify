@@ -3,11 +3,11 @@
 package pkg
 
 func test1() {
-    // gobra[quantifier]: requires exists m int :: true
+    // TODO gobra[quantifier]: requires exists m int :: true
 }
 
 func test2() {
-    // gobra[quantifier]: requires exists x int, y int :: x < y
+    // TODO gobra[quantifier]: requires exists x int, y int :: x < y
 }
 
 func test3() {
@@ -17,5 +17,5 @@ func test3() {
 }
 
 func test4() {
-    // gobra[quantifier]: requires exists x int, y int :: x < y
+    // TODO gobra[quantifier]: requires exists x int, y int :: x < y
 }

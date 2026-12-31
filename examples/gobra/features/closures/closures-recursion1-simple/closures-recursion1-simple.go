@@ -2,6 +2,7 @@
 
 package closuresRecursion1Simple
 
+// gobra-diff[code]: Gobra has `return n == 0 ? 1 : n * fact(n-1)`; Go has no `? :`.
 func fact(n int) int {
 	if n == 0 {
 		return 1

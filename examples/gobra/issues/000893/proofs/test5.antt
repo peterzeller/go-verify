@@ -1,0 +1,100 @@
+from goverify.GV.Auto use keyed, routine
+from goverify.GV.Maps use entries_kept
+from goverify.GV.Proof use can_read, exists, nothing_lent, reads_old, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use Bits, Dict, World, dict_at, entries, eq_bits, found, lit, mem_bits
+from goverify.GV.Wrap use equal_words
+use goverify.Generated.issues__3000893_test5 as G
+from std.Bool use Bool, false, true
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+-- A map keeps its entries where its object stays the same.
+same_entries : (now later : World) (d : Dict (Bits 64) (Bits 64))
+    → (d.nil ≡ false → later.heap (dict_at d) ≡ now.heap (dict_at d))
+    → entries mem_bits mem_bits later d ≡ entries mem_bits mem_bits now d
+unfolding entries
+same_entries now later d h = go d.nil refl
+  where
+    go :
+        (b : Bool) → d.nil ≡ b → entries mem_bits mem_bits later d ≡ entries mem_bits mem_bits now d
+    go true e = rw e refl
+    go false e = entries_kept mem_bits mem_bits {w = now} {now = later} d (h e)
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    (((grind only (routine, start.writes, can_read start, start.reads, start.apart, reads_old start,
+            writes_old start),
+          tt),
+        λ given.
+          (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, given),
+            tt)),
+      λ requires. record {
+        meets = deps.0;
+        lent = record {
+          apart = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, requires);
+          full = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, requires);
+          part = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, requires);
+        };
+        requires = λ lent can.
+            (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, requires, can),
+              grind only (keyed, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, requires, can));
+        then = λ r later _ _ returned.
+            (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, requires, returned.ensures, returned.frame.heap,
+                returned.frame.own, returned.frame.next, returned.gains.full, returned.gains.part,
+                returned.gains.pos, returned.gains.source, returned.apart),
+              record {
+                meets = deps.1;
+                lent = nothing_lent;
+                requires = λ lent can.
+                    let same_object : args.m.nil ≡ false
+                        → later.heap (dict_at args.m) ≡ w.heap (dict_at args.m) =
+                      λ here.
+                        returned.frame.heap (dict_at args.m)
+                          (exists start.valid (dict_at args.m)
+                            (grind only (keyed, here, start.writes, can_read start, start.reads)))
+                          refl in
+                    equal_words (
+                      ap (found eq_bits (lit 0) (lit 0)) (same_entries w later args.m same_object)
+                      ∙ requires.1.1);
+                then = λ r2 later2 _ _ returned2.
+                    finishes
+                      (record {
+                        apart = grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, requires,
+                            returned.ensures, returned.frame.heap, returned.frame.own,
+                            returned.frame.next, returned.gains.full, returned.gains.part,
+                            returned.gains.pos, returned.gains.source, returned.apart,
+                            returned2.ensures, returned2.frame.heap, returned2.frame.own,
+                            returned2.frame.next, returned2.gains.full, returned2.gains.part,
+                            returned2.gains.pos, returned2.gains.source, returned2.apart,
+                            exists returned2.valid);
+                        full = grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, requires,
+                            returned.ensures, returned.frame.heap, returned.frame.own,
+                            returned.frame.next, returned.gains.full, returned.gains.part,
+                            returned.gains.pos, returned.gains.source, returned.apart,
+                            returned2.ensures, returned2.frame.heap, returned2.frame.own,
+                            returned2.frame.next, returned2.gains.full, returned2.gains.part,
+                            returned2.gains.pos, returned2.gains.source, returned2.apart,
+                            exists returned2.valid);
+                        part = grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, requires,
+                            returned.ensures, returned.frame.heap, returned.frame.own,
+                            returned.frame.next, returned.gains.full, returned.gains.part,
+                            returned.gains.pos, returned.gains.source, returned.apart,
+                            returned2.ensures, returned2.frame.heap, returned2.frame.own,
+                            returned2.frame.next, returned2.gains.full, returned2.gains.part,
+                            returned2.gains.pos, returned2.gains.source, returned2.apart,
+                            exists returned2.valid);
+                      })
+                      λ _ _. tt;
+              });
+      })

@@ -2,11 +2,13 @@
 
 package pkg
 
+// gobra-diff[code]: `_ = n` is added, because Go rejects unused variables.
 func test1(s []int) {
 	n := s[0]
 	_ = n
 }
 
+// gobra-diff[code]: `_ = a`, `_ = b` are added, because Go rejects unused variables.
 func test2(s []int) {
 	a := s[0]
 	_ = a

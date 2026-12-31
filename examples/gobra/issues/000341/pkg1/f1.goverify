@@ -3,7 +3,7 @@
 package pkg1
 
 // gobra-note[predicate]: pred (h HostSVC) Mem() { true }
-// gobra[implementation proof]: (HostSVC) implements net.Addr { (e HostSVC) Network() string { return e.Network() } (e HostSVC) String() string { return e.String() } }
+// TODO gobra[implementation proof]: (HostSVC) implements net.Addr { (e HostSVC) Network() string { return e.Network() } (e HostSVC) String() string { return e.String() } }
 
 // Assumed: the Gobra test gives this function no checked body.
 func (h HostSVC) String() string {}

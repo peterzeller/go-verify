@@ -5,8 +5,10 @@
 //
 //	go run report.go                     # all tests, writes RESULTS.md
 //	go run report.go features/slices     # tests below a directory
+//	go run report.go -save               # also saves the proofs it finds
 //
-// It works on a temporary copy, so the ported sources stay clean. The exit
+// It works on a temporary copy, so it only writes the results and, with -save,
+// the proofs. The exit
 // code is 0 when every selected test was checked, whatever the outcome.
 package main
 
@@ -53,7 +55,7 @@ var outcomes = []struct{ name, meaning string }{
 	{"verified", "Every function verifies and every claim of the Gobra test is translated."},
 	{"conditional", "As above, but the proof assumes the contract of another function: one that Gobra does not check either, one that is checked in another ported package, or one of the Go library."},
 	{"nothing to prove", "The contracts load, but the test has no function body to verify."},
-	{"incomplete", "No function fails, but some claims of the Gobra test have no translation. They are kept as `gobra[...]` comments."},
+	{"incomplete", "No function fails, but some claims of the Gobra test have no translation. They are kept as `TODO gobra[...]` comments."},
 	{"unproved", "go-verify accepts the functions, but the search leaves the proof of at least one open."},
 	{"unsupported", "go-verify rejects at least one function or contract."},
 	{"error", "A contract is invalid, the tool failed or the time limit was reached."},
@@ -66,15 +68,17 @@ var statusOutcome = map[string]int{
 
 var (
 	statusLine = regexp.MustCompile(`^(VERIFIED|CONDITIONAL|UNPROVED|UNSUPPORTED|INVALID INPUT|TOOL FAILURE) (\S+)(.*)$`)
-	lostClaim  = regexp.MustCompile(`// gobra\[([^\]]+)\]`)
+	lostClaim  = regexp.MustCompile(`// TODO gobra\[([^\]]+)\]`)
 	contractOf = regexp.MustCompile(`(?m)^(// Assumed: .*\n)?func (?:\(\w+ (\*?)(\w+)\) )?(\w+)\(`)
-	noContract = regexp.MustCompile(`(?m)^// gobra\[signature: ([^\]]+)\]: .*\n// func (?:\(\w+ (\*?)(\w+)\) )?(\w+)\(`)
+	noContract = regexp.MustCompile(`(?m)^// TODO gobra\[signature: ([^\]]+)\]: .*\n// func (?:\(\w+ (\*?)(\w+)\) )?(\w+)\(`)
 	// A result can be about a method or type that satisfies an interface
 	// contract, which stands behind its name.
 	specName = regexp.MustCompile(`^ \[spec (\S+)\]`)
-	position = regexp.MustCompile(`\S+\.(?:go|goverify):\d+:\d+:?\s*`)
-	typeName = regexp.MustCompile(regexp.QuoteMeta(module) + `/\S*\.`)
-	workDir  = regexp.MustCompile(`\S*/gobra-report-\d+/gobra/`) // the temporary copy differs in each run
+	// An unproved result that is about another proof.
+	elsewhere = regexp.MustCompile(`^(?: \[spec \S+\])? (?:dependency|implementation) `)
+	position  = regexp.MustCompile(`\S+\.(?:go|goverify):\d+:\d+:?\s*`)
+	typeName  = regexp.MustCompile(regexp.QuoteMeta(module) + `/\S*\.`)
+	workDir   = regexp.MustCompile(`\S*/gobra-report-\d+/gobra/`) // the temporary copy differs in each run
 )
 
 type test struct {
@@ -94,16 +98,17 @@ func main() {
 	limit := flag.Duration("timeout", 20*time.Minute, "time limit for one test")
 	search := flag.Duration("search-time", time.Minute, "time limit for the search of one proof")
 	logs := flag.String("logs", "", "directory for the go-verify output of each test")
+	save := flag.Bool("save", false, "save the proofs that the search finds, and search again for saved proofs that fail")
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *workers, *tool, *out, *logs, *search, *limit, flag.Args()); err != nil {
+	if err := run(ctx, *workers, *tool, *out, *logs, *search, *limit, *save, flag.Args()); err != nil {
 		fmt.Fprintln(os.Stderr, "report:", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, workers int, tool, out, logs string, search, limit time.Duration, args []string) error {
+func run(ctx context.Context, workers int, tool, out, logs string, search, limit time.Duration, save bool, args []string) error {
 	tests, err := readTests()
 	if err != nil {
 		return err
@@ -177,13 +182,16 @@ func run(ctx context.Context, workers int, tool, out, logs string, search, limit
 			}
 			for dir := range jobs {
 				began := time.Now()
-				text, err := check(ctx, tool, tree, dir, env, search, limit)
+				text, err := check(ctx, tool, tree, dir, env, search, limit, save)
 				if err == nil && logs != "" {
 					err = os.WriteFile(filepath.Join(logs, strings.ReplaceAll(dir, "/", "__")+".log"), []byte(text), 0o644)
 				}
 				r := &test{dir: dir}
 				if err == nil {
 					err = r.evaluate(text)
+				}
+				if err == nil && save {
+					err = saveProofs(tree, dir, text)
 				}
 				r.elapsed = time.Since(began)
 				mu.Lock()
@@ -304,8 +312,9 @@ func command(ctx context.Context, dir string, env []string, name string, args ..
 // check returns the go-verify output for one package. An unsuccessful
 // verification is a result and not an error. A saved proof under proofs/ is
 // used when there is one. Otherwise generate starts a proof, and prove
-// searches for what that leaves open.
-func check(ctx context.Context, tool, tree, dir string, env []string, search, limit time.Duration) (string, error) {
+// searches for what that leaves open. With renew, the search also replaces
+// saved proofs that fail.
+func check(ctx context.Context, tool, tree, dir string, env []string, search, limit time.Duration, renew bool) (string, error) {
 	c, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	run := func(args ...string) (string, error) {
@@ -327,23 +336,39 @@ func check(ctx context.Context, tool, tree, dir string, env []string, search, li
 	if err != nil {
 		return "", err
 	}
-	searched := false
-	for line := range strings.Lines(text) {
-		m := statusLine.FindStringSubmatch(strings.TrimSuffix(line, "\n"))
-		if m == nil || m[1] != "UNPROVED" || !strings.Contains(text, "goal ?") {
-			continue
+	tried := map[string]bool{}
+	for {
+		searched := false
+		for line := range strings.Lines(text) {
+			m := statusLine.FindStringSubmatch(strings.TrimSuffix(line, "\n"))
+			if m == nil || m[1] != "UNPROVED" {
+				continue
+			}
+			name, spec := selection(dir, m)
+			if tried[name+"@"+spec] {
+				continue
+			}
+			if _, err := os.Stat(proofPath(".", dir, name, spec)); err == nil {
+				// A proof doesn't fail because of an open proof elsewhere.
+				if !renew || elsewhere.MatchString(m[3]) {
+					continue
+				}
+				if err := os.Remove(proofPath(tree, dir, name, spec)); err != nil {
+					return "", err
+				}
+			}
+			args := []string{"prove", "--quick", "--search-time", search.String(), "--func", name}
+			if spec != "" {
+				args = append(args, "--spec", spec)
+			}
+			if _, err := run(args...); err != nil {
+				return "", err
+			}
+			tried[name+"@"+spec], searched = true, true
 		}
-		name := strings.NewReplacer("(", "", "*", "", ")", "").Replace(strings.TrimPrefix(m[2], module+"/"+dir+"."))
-		args := []string{"prove", "--quick", "--search-time", search.String(), "--func", name}
-		if spec := specName.FindStringSubmatch(m[3]); spec != nil {
-			args = append(args, "--spec", spec[1])
+		if !searched {
+			break
 		}
-		if _, err := run(args...); err != nil {
-			return "", err
-		}
-		searched = true
-	}
-	if searched {
 		if text, err = run("check", "--verbose"); err != nil {
 			return "", err
 		}
@@ -355,6 +380,50 @@ func check(ctx context.Context, tool, tree, dir string, env []string, search, li
 		return "", fmt.Errorf("unexpected go-verify output:\n%s", text)
 	}
 	return text, nil
+}
+
+// selection returns the function and the specification that a result is
+// about, as the flags --func and --spec take them.
+func selection(dir string, status []string) (name, spec string) {
+	name = strings.NewReplacer("(", "", "*", "", ")", "").Replace(strings.TrimPrefix(status[2], module+"/"+dir+"."))
+	if m := specName.FindStringSubmatch(status[3]); m != nil {
+		spec = m[1]
+	}
+	return name, spec
+}
+
+func proofPath(root, dir, name, spec string) string {
+	if spec != "" {
+		name += "@" + spec
+	}
+	return filepath.Join(root, filepath.FromSlash(dir), "proofs", name+".antt")
+}
+
+// saveProofs copies the proofs that hold from the temporary copy to the ported
+// tests. The test TestGobraProofs then checks them.
+func saveProofs(tree, dir, text string) error {
+	for line := range strings.Lines(text) {
+		m := statusLine.FindStringSubmatch(strings.TrimSuffix(line, "\n"))
+		if m == nil || statusOutcome[m[1]] > conditional {
+			continue
+		}
+		name, spec := selection(dir, m)
+		proof, err := os.ReadFile(proofPath(tree, dir, name, spec))
+		if err != nil {
+			return err
+		}
+		to := proofPath(".", dir, name, spec)
+		if old, err := os.ReadFile(to); err == nil && bytes.Equal(old, proof) {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(to, proof, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // evaluate combines the outcomes of the functions of a package.

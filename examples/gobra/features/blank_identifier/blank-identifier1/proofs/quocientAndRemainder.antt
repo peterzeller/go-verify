@@ -1,0 +1,18 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read, nothing, reads_old, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Wrap use wrap
+use goverify.Generated.features_blank_5fidentifier_blank_2didentifier1_quocientAndRemainder as G
+use goverify.Lemmas.Products as Products
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires. (omega (wrap, requires), (omega (wrap, requires),
+      finishes nothing λ back can. ((Products.divided args.x args.y requires.0 requires.1),
+        ((omega (wrap, requires),
+          grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, requires, can)),
+        (omega (wrap, requires),
+        grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, requires, can)))))))

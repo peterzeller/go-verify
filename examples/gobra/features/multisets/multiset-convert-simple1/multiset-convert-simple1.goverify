@@ -36,5 +36,5 @@ func example4(x int) {
 
 func example5() {
     // gobra-note[ghost parameter]: m mset[int]
-    // gobra[multiset]: ensures mset(mset(m)) == m
+    // TODO gobra[multiset]: ensures mset(mset(m)) == m
 }

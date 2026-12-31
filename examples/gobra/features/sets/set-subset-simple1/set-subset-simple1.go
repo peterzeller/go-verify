@@ -6,6 +6,7 @@ func example1() {
 
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func example2() (b bool) {
 
 	return

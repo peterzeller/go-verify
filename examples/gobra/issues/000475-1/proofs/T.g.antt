@@ -1,0 +1,22 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read, exists, nothing, reads_old, writes_old
+from goverify.GV.Sound use Conditions, valid_new
+from goverify.GV.Steps use finishes
+use goverify.Generated.issues__3000475_2d1_T_2eg as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps;
+      lent = record {
+        apart = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, exists (valid_new start.valid));
+        full = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, exists (valid_new start.valid));
+        part = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, exists (valid_new start.valid));
+      };
+      requires = λ lent can. grind only (routine, start.writes, can_read start, start.reads,
+          start.apart, reads_old start, writes_old start, can);
+      then = λ r later _ _ returned. finishes nothing λ _ _. tt;
+    })

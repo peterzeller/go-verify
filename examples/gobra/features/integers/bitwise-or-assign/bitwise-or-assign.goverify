@@ -2,4 +2,5 @@
 
 package integers
 
+// TODO go-verify does not support this line yet: `x |= 2`.
 func bitwiseOrAssign() {}

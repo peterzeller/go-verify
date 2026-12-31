@@ -4,6 +4,7 @@ package main
 
 func (s *Base) IncPath() int {}
 
+// TODO go-verify does not support the call `x.IncPath()` yet.
 func foo() {}
 
 func assert(ok bool) {

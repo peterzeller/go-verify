@@ -9,14 +9,15 @@ package issue000883
 
 func test1(x int) {
     requires x >= 0
-    // gobra[hyperproperty]: requires low(x)
+    // TODO gobra[hyperproperty]: requires low(x)
 }
 
+// gobra-diff[contract]: Gobra has `requires Mem(x)`.
 // Assumed: the Gobra test gives this function no checked body.
 func test2(x *int) {
     borrows write(x)
     requires x != nil
-    // gobra[hyperproperty]: requires low(* x)
+    // TODO gobra[hyperproperty]: requires low(* x)
 }
 
 func assert(ok bool) {

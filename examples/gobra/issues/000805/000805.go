@@ -9,6 +9,7 @@ type packet struct {
 	buffer    *[bufSize]byte
 }
 
+// gobra-diff[code]: `_ = y` is added, because Go rejects unused variables.
 func (p packet) test1() {
 	p.rawPacket = p.buffer[:]
 	y := p.rawPacket[0]

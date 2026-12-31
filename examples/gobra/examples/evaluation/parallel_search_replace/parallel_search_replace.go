@@ -15,6 +15,7 @@ func worker(c <-chan []int, wg *sync.WaitGroup, x int, y int) {
 	}
 }
 
+// gobra-diff[code]: Gobra has `wg.Add(1,1/2,PredTrue{})`, `wg.Wait(1/2,pseqs)`.
 func SearchReplace(s []int, x int, y int) {
 	if len(s) == 0 {
 		return

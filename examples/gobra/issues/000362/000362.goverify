@@ -3,7 +3,7 @@
 package test
 
 func foo(x []int) {
-    // gobra[slice identity]: assert x === z
+    // TODO gobra[slice identity]: assert x === z
 }
 
 func bar(s []int, t []int) {
@@ -12,5 +12,5 @@ func bar(s []int, t []int) {
 
 func foobar(s []int) {
     requires s == nil
-    // gobra[slice identity]: assert s[:] !== a[:]
+    // TODO gobra[slice identity]: assert s[:] !== a[:]
 }

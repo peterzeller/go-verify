@@ -4,16 +4,17 @@ package pkg
 
 // gobra-note[predicate]: pred vIsOne(v int) { v == 1 }
 
+// TODO go-verify does not support channels yet.
 func main() {
-    // gobra[permission]: c.Init(vIsOne{_}, PredTrue{})
+    // TODO gobra[permission]: c.Init(vIsOne{_}, PredTrue{})
 }
 
-// gobra[signature: channel]: a contract cannot name this function or one of its types yet.
+// TODO gobra[signature: channel]: a contract cannot name this function or one of its types yet.
 // func foo(v int, c chan int) {
 //     requires v == 1
-//     // gobra[permission]: requires acc(c.SendChannel(), 1 / 2)
-//     // gobra[predicate value]: requires c.SendGivenPerm() == vIsOne{_}
-//     // gobra[predicate value]: requires c.SendGotPerm() == PredTrue{}
+//     // TODO gobra[permission]: requires acc(c.SendChannel(), 1 / 2)
+//     // TODO gobra[predicate value]: requires c.SendGivenPerm() == vIsOne{_}
+//     // TODO gobra[predicate value]: requires c.SendGotPerm() == PredTrue{}
 // }
 
 func assert(ok bool) {

@@ -4,18 +4,19 @@ package tutorial
 
 // gobra-note[predicate]: pred sendInvariant(v *int) { acc(v) && *v > 0 }
 
-// gobra[signature: channel]: a contract cannot name this function or one of its types yet.
+// TODO gobra[signature: channel]: a contract cannot name this function or one of its types yet.
 // func incChannel(c chan *int) {
-//     // gobra[permission]: requires acc(c.SendChannel(), 1 / 2)
-//     // gobra[permission]: requires acc(c.RecvChannel(), 1 / 2)
-//     // gobra[predicate value]: requires c.SendGivenPerm() == sendInvariant{_}
-//     // gobra[predicate value]: requires c.SendGotPerm() == PredTrue{}
-//     // gobra[predicate value]: requires c.RecvGivenPerm() == PredTrue{}
-//     // gobra[predicate value]: requires c.RecvGotPerm() == sendInvariant{_}
+//     // TODO gobra[permission]: requires acc(c.SendChannel(), 1 / 2)
+//     // TODO gobra[permission]: requires acc(c.RecvChannel(), 1 / 2)
+//     // TODO gobra[predicate value]: requires c.SendGivenPerm() == sendInvariant{_}
+//     // TODO gobra[predicate value]: requires c.SendGotPerm() == PredTrue{}
+//     // TODO gobra[predicate value]: requires c.RecvGivenPerm() == PredTrue{}
+//     // TODO gobra[predicate value]: requires c.RecvGotPerm() == sendInvariant{_}
 // }
 
+// TODO go-verify does not support channels yet.
 func clientChannel() {
-    // gobra[permission]: c.Init(sendInvariant{_}, PredTrue{})
+    // TODO gobra[permission]: c.Init(sendInvariant{_}, PredTrue{})
 }
 
 func assert(ok bool) {

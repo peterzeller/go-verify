@@ -1,0 +1,9 @@
+from goverify.GV.Proof use unchanged
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.features_closures_closures_2dcalldesc4_2dmap_test3_2ecl_2efunc_40Step as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    (tt, λ requires.
+      finishes (unchanged start) λ _ _. tt)

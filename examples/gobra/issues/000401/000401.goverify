@@ -3,6 +3,6 @@
 package pkg
 
 func f(s S) int {
+    borrows write(s.m)
     ensures result == s.m[0]
-    // gobra[permission]: requires acc(s.m)
 }

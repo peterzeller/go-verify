@@ -1,14 +1,16 @@
 // Ported from the Gobra test same_package/pkg_init/names_sequential/names/name/name.go.
-// Go only lets other packages use exported names, so the fields _start and _length are called Start_ and Length_ here.
+// gobra-diff[reason]: Go only lets other packages use exported names, so the fields _start and _length are called Start_ and Length_ here.
 
 package name
 
-// gobra[package invariant]: pkgInvariant NameInv()
+// TODO gobra[package invariant]: pkgInvariant NameInv()
 
-// gobra[signature: init function]: a contract cannot name this function or one of its types yet.
+// TODO gobra[signature: init function]: a contract cannot name this function or one of its types yet.
 // func init() {
 // }
 
+// gobra-diff[added]: `ensures res.Length_ == length`.
+// gobra-diff[added]: `ensures res.Start_ == start`.
 func New(start int, length int) (res *Name) {
     ensures res.Length_ == length
     ensures res.Start_ == start
@@ -16,12 +18,14 @@ func New(start int, length int) (res *Name) {
     ensures res != nil
 }
 
+// gobra-diff[added]: `ensures result == n.Start_`.
 func (n *Name) start() int {
     borrows read(n)
     requires n != nil
     ensures result == n.Start_
 }
 
+// gobra-diff[added]: `ensures result == n.Length_`.
 func (n *Name) length() int {
     borrows read(n)
     requires n != nil

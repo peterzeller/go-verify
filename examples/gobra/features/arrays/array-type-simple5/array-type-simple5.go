@@ -7,6 +7,7 @@ type Point struct {
 	y int
 }
 
+// gobra-diff[code]: `_ = a` is added, because Go rejects unused variables.
 func foo() {
 	var a [2]Point
 	_ = a

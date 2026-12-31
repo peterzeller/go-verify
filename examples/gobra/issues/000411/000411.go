@@ -11,6 +11,7 @@ func abstractFunction(d int) int {
 	panic("abstract: the Gobra test assumes this contract")
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func trustedFunction(d int) (ret int) {
 
 	return

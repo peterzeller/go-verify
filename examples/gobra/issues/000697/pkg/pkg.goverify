@@ -7,6 +7,8 @@ contract ClosureSpec for func() int {
     func () (res int) { borrows write(self) }
 }
 
+// gobra-diff[added]: `requires fn is ClosureSpec && cs != nil`.
+// gobra-diff[added]: `ensures fn is ClosureSpec`.
 func Invoke(fn func() int, cs Calls) int {
     borrows write(fn)
     requires fn is ClosureSpec && cs != nil

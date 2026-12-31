@@ -14,6 +14,7 @@ func (c *Accum) Init(seenSlice []int) {
 }
 
 /* Creates a worker thread per element in the slice and concurrently computes the sum of all the elements */
+// gobra-diff[code]: Gobra has `ghost seenSlice := make(ghost []int, len(s))`, `w.Add(1, 1/2, PredTrue{})`, `w.Wait(1/1, tokens)`.
 func ParallelSum(s []int) (res int) {
 	if len(s) == 0 {
 		return 0
@@ -52,6 +53,7 @@ func sumExtensional(a []int, b []int) {
 	}
 }
 
+// gobra-diff[code]: Gobra has `return len(s) == 0? 0 : s[len(s) - 1] + Sum(s[:len(s)-1])`; Go has no `? :`.
 func Sum(s []int) int {
 	if len(s) == 0 {
 		return 0
@@ -59,6 +61,7 @@ func Sum(s []int) int {
 	return s[len(s)-1] + Sum(s[:len(s)-1])
 }
 
+// gobra-diff[code]: Gobra has `return len(s) == 0? 0 : s[len(s) - 1] + GhostSum(s[:len(s)-1])`; Go has no `? :`.
 func GhostSum(s []int) int {
 	if len(s) == 0 {
 		return 0

@@ -14,6 +14,7 @@ func h(x *int) {
 
 }
 
+// gobra-diff[code]: `_ = x`, `_ = x` are added, because Go rejects unused variables.
 func i(cond bool) {
 	x := 0
 	_ = x
@@ -35,6 +36,7 @@ func inc(x int) (res int) {
 	return x + 1
 }
 
+// gobra-diff[code]: `_ = y` is added, because Go rejects unused variables.
 func clientInc() {
 	x := 0
 	y := inc(x)

@@ -2,6 +2,7 @@
 
 package pkg
 
+// gobra-diff[measure]: `decreases integer(len(s)) - i`.
 func incr(s []int, n int) {
     borrows write(s)
     ensures forall k in 0..len(s) { s[k] == old(s[k]) + n }
@@ -14,6 +15,7 @@ func incr(s []int, n int) {
     }
 }
 
+// TODO go-verify does not support this line yet: `assert(a == [4]int{1, 2, 6, 10})`.
 func client() {}
 
 func assert(ok bool) {

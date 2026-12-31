@@ -12,6 +12,7 @@ func test2() {
 	assert(len(s) == 0)
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func test3() (s []int) {
 
 	return

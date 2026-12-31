@@ -1,0 +1,27 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Expr use Says
+from goverify.GV.Proof use can_read, reads_old, writes_old
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use finishes
+from goverify.GV.World use Shares, World
+use goverify.Generated.issues__3000361_f as G
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (requires : Says (G.spec_pre w args)) where
+  body : G.Loop1_body q w args o
+  body now u here test = finishes here.owned λ _ _. tt
+
+  exit : G.Loop1_exit q w args o
+  exit now u here test = finishes here.owned λ _ _. tt
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      initially = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, requires);
+      test = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, requires);
+      body = body w q args o start requires;
+      exit = exit w q args o start requires;
+    })

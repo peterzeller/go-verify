@@ -36,6 +36,7 @@ func Test() {
 	_ = x
 }
 
+// gobra-diff[code]: added: `concfib.AcquireDupPkgInv()`.
 func TestOpenDupInv() {
 	concfib.AcquireDupPkgInv()
 }

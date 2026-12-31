@@ -2,7 +2,7 @@
 
 package proofsWithTermination
 
-// gobra[closure contract]: spec generic(a int)int
+// TODO gobra[closure contract]: spec generic(a int)int
 // gobra-note[closure contract]: decreases pure spec pureGeneric(a int)int
 // gobra-note[interface contract]: decreases pure res(int)int
 
@@ -11,8 +11,8 @@ func pos(arg1 int) (res int) {
 }
 
 func test1() {
-    // gobra[closure contract]: proof pos implements generic { return pos(a) }
-    // gobra[closure]: assert pos implements generic
+    // TODO gobra[closure contract]: proof pos implements generic { return pos(a) }
+    // TODO gobra[closure]: assert pos implements generic
 }
 
 func purePos(arg1 int) int {
@@ -20,16 +20,16 @@ func purePos(arg1 int) int {
 }
 
 func test2() {
-    // gobra[closure contract]: proof purePos implements pureGeneric { return purePos(a) }
-    // gobra[closure]: assert purePos implements pureGeneric
+    // TODO gobra[closure contract]: proof purePos implements pureGeneric { return purePos(a) }
+    // TODO gobra[closure]: assert purePos implements pureGeneric
 }
 
 func test3() {
     func c(n int) int { ensures result == 5 }
-    // gobra[closure contract]: proof c implements generic { return c(a) as ret5 }
-    // gobra[closure]: assert c implements ret5
-    // gobra[closure contract]: proof c implements pureGeneric { return c(a) as ret5 }
-    // gobra[closure]: assert c implements pureGeneric
+    // TODO gobra[closure contract]: proof c implements generic { return c(a) as ret5 }
+    // TODO gobra[closure]: assert c implements ret5
+    // TODO gobra[closure contract]: proof c implements pureGeneric { return c(a) as ret5 }
+    // TODO gobra[closure]: assert c implements pureGeneric
 }
 
 func (self S) res(arg1 int) int {
@@ -37,6 +37,6 @@ func (self S) res(arg1 int) int {
 }
 
 func test4() {
-    // gobra[closure contract]: proof S{}.res implements generic { return S{}.res(a) }
-    // gobra[closure]: assert i.res implements generic
+    // TODO gobra[closure contract]: proof S{}.res implements generic { return S{}.res(a) }
+    // TODO gobra[closure]: assert i.res implements generic
 }

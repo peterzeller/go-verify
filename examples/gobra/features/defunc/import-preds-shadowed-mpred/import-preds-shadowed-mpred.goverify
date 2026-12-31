@@ -1,5 +1,5 @@
 // Ported from the Gobra test regressions/features/defunc/import-preds-shadowed-mpred.gobra.
-// Go only lets other packages use exported names, so x is capitalized here.
+// gobra-diff[reason]: Go only lets other packages use exported names, so x is capitalized here.
 
 package pkg
 

@@ -1,10 +1,11 @@
 // Ported from the Gobra test regressions/features/interfaces/distributed_interface_case/client.gobra.
-// Go only lets other packages use exported names, so cell.cell is capitalized here.
+// gobra-diff[reason]: Go only lets other packages use exported names, so cell.cell is capitalized here.
 
 package pkg
 
+// TODO calls an interface method that no contract describes yet.
 func client() {
-    // gobra[predicate]: fold i.mem()
+    // TODO gobra[predicate]: fold i.mem()
 }
 
 func assert(ok bool) {

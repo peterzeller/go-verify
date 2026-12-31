@@ -7,7 +7,8 @@ func foo() {
     requires false
 }
 
+// TODO the Gobra test assumes false, and go-verify has no such statement.
 func main() {
     assumes foo
-    // gobra[assume]: assume false
+    // TODO gobra[assume]: assume false
 }

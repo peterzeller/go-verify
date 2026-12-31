@@ -1,0 +1,11 @@
+from goverify.GV.Proof use nothing, nothing_asked
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.features_sets_set_2dconvert_2dsimple2_example3 as G
+use goverify.Lemmas.Members as Members
+from goverify.GV.World use eq_bits
+from goverify.GV.Solve use words
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    (tt, λ requires. (λ x. (omega (words, Members.no_more eq_bits x)), nothing_asked, finishes nothing λ _ _. tt))

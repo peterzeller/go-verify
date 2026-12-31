@@ -1,0 +1,50 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Execute use test
+from goverify.GV.Expr use Says
+from goverify.GV.Proof use can_read, held_read, nothing, nothing_lent, reads_old, writes_old
+from goverify.GV.Solve use text_len_is, words
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, continues, finishes, loops
+from goverify.GV.World use Shares, World, lit, to_int
+use goverify.Generated.examples_tour_Test2_sum as G
+use goverify.Lemmas.Sums as Sums
+use native.Int as Z
+from std.Path use ap, ◌∙◌, ◌≡◌
+
+zero_left : Z.◌-◌ (to_int (lit 1)) (Z.of_nat 1) ≡ Z.𝟘
+zero_left = omega words
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (deps : G.deps w args o) (requires : Says (G.spec_pre w args)) where
+  body : G.Loop1_body q w args o
+  body now u here test =
+      continues nothing
+        (omega (words, text_len_is, requires, here.invariant, held_read start here.owned, test))
+        (omega (words, text_len_is, requires, here.invariant, held_read start here.owned, test))
+        (omega (words, text_len_is, requires, here.invariant, held_read start here.owned, test),
+          (omega (words, text_len_is, requires, here.invariant, held_read start here.owned, test),
+          let (low, (high, so_far)) = here.invariant in
+            Sums.next u.e u.i low (omega (words, requires, test)) so_far))
+
+  exit : G.Loop1_exit q w args o
+  exit now u here test = finishes nothing λ back can.
+      let (low, (high, so_far)) = here.invariant in
+      so_far ∙ Sums.last (to_int args.n) (to_int u.i) (omega (words, requires, high, test))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires. record {
+      meets = deps;
+      lent = nothing_lent;
+      requires = λ lent can. grind only (routine, start.writes, can_read start, start.reads,
+          start.apart, reads_old start, writes_old start, requires, can);
+      then = λ r later _ _ returned.
+          loops nothing (omega (words, text_len_is, requires))
+            (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, requires),
+              (omega (words, text_len_is, requires),
+              omega (words, Z.zero-mul Z.𝟘, ap (λ y. Z.◌*◌ (to_int (lit 1)) y) zero_left,
+                Z.mul-zero (to_int (lit 1)))))
+            (body w q args o start deps requires) (exit w q args o start deps requires);
+    })

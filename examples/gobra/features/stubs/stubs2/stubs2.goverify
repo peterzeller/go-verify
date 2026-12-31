@@ -2,4 +2,5 @@
 
 package main
 
+// TODO needs an `extern func` contract for encoding/binary.Uint16.
 func main() {}

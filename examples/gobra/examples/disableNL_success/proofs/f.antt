@@ -1,0 +1,10 @@
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_disableNL_5fsuccess_f as G
+use goverify.Lemmas.Products as Products
+from goverify.GV.Wrap use wrap
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. (tt, λ _. (tt, λ _. tt))),
+    λ requires. finishes nothing λ back can. ((omega (wrap, Products.within args.x args.y requires.0 requires.1.0 requires.1.1.0 requires.1.1.1)), (omega (wrap, Products.within args.x args.y requires.0 requires.1.0 requires.1.1.0 requires.1.1.1))))

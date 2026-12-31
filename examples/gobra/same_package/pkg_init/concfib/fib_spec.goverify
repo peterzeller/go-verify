@@ -7,11 +7,12 @@ package concfib
 
 func FibSpec(n int) int {
     requires 0 <= n
-    // gobra[recursive pure function]: pure body: return (n <= 1 ? 1 : FibSpec(n - 1) + FibSpec(n - 2))
+    decreases n
+    // TODO gobra[recursive pure function]: pure body: return (n <= 1 ? 1 : FibSpec(n - 1) + FibSpec(n - 2))
 }
 
 func AcquireDupPkgInv() {
-    // gobra[permission]: ensures acc(lock.LockP(), _)
-    // gobra[predicate value]: ensures lock.LockInv() == lockInv{}
-    // gobra[package invariant]: openDupPkgInv
+    // TODO gobra[permission]: ensures acc(lock.LockP(), _)
+    // TODO gobra[predicate value]: ensures lock.LockInv() == lockInv{}
+    // TODO gobra[package invariant]: openDupPkgInv
 }

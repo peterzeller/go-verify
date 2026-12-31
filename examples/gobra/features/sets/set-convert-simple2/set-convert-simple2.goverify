@@ -12,7 +12,7 @@ func example1() {
 func example2() {
     // gobra-note[ghost parameter]: xs seq[int]
     // gobra-note[ghost parameter]: ys seq[int]
-    // gobra[set]: s := set(xs ++ ys)
+    // TODO gobra[set]: s := set(xs ++ ys)
 }
 
 func example3() {
@@ -22,8 +22,9 @@ func example3() {
     }
 }
 
+// gobra-diff[contract]: Gobra writes ranges of numbers as `seq[1..12]`; they are written out here.
 func example4() {
-    // gobra[set]: assert 42 elem set(seq[1..100])
+    // TODO gobra[set]: assert 42 elem set(seq[1..100])
     before return {
         assert 3 in seq[int]{1, 2, 3}
         assert 3 in set(seq[int]{1, 2, 3})
@@ -39,6 +40,7 @@ func example5() {
     }
 }
 
+// gobra-diff[contract]: Gobra writes ranges of numbers as `seq[1..4]`; they are written out here.
 func example6() {
     before return {
         assert set(seq[int]{}) == set[int]{}
@@ -48,6 +50,7 @@ func example6() {
     }
 }
 
+// gobra-diff[contract]: Gobra writes ranges of numbers as `seq[0..10]`; they are written out here.
 func example7() {
     before return {
         assert seq[int]{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}[5:] == seq[int]{5, 6, 7, 8, 9}
@@ -77,7 +80,7 @@ func example9() {
 
 func example10(n int, i int) {
     // gobra-note[ghost parameter]: xs seq[int]
-    // gobra[sequence]: assert n elem xs[:i] ==> n elem set(xs)
-    // gobra[sequence]: assert n elem xs[i:] ==> n elem set(xs)
-    // gobra[sequence]: assert n elem xs[i:] ==> n elem set(xs[i:])
+    // TODO gobra[sequence]: assert n elem xs[:i] ==> n elem set(xs)
+    // TODO gobra[sequence]: assert n elem xs[i:] ==> n elem set(xs)
+    // TODO gobra[sequence]: assert n elem xs[i:] ==> n elem set(xs[i:])
 }

@@ -2,25 +2,27 @@
 
 package pkg
 
-// gobra[package invariant]: pkgInvariant acc(&A) && acc(&B) && acc(&C, 1/2)
+// TODO gobra[package invariant]: pkgInvariant acc(&A) && acc(&B) && acc(&C, 1/2)
 
 // Assumed: the Gobra test gives this function no checked body.
 func f() (r0 int, r1 bool) {}
 
 // Assumed: the Gobra test gives this function no checked body.
-// gobra[signature: interface]: a contract cannot name this function or one of its types yet.
+// TODO gobra[signature: interface]: a contract cannot name this function or one of its types yet.
 // func g() interface{} {
 // }
 
+// TODO go-verify does not support this line yet: `var v1 int = A`.
 func testRead() {
-    // gobra[permission]: requires acc(&A, 1 / 2)
-    // gobra[global variable]: requires A == 1
-    // gobra[permission]: ensures acc(&A, 1 / 2)
+    // TODO gobra[permission]: requires acc(&A, 1 / 2)
+    // TODO gobra[global variable]: requires A == 1
+    // TODO gobra[permission]: ensures acc(&A, 1 / 2)
 }
 
+// TODO go-verify does not support this line yet: `C = false`.
 func testWrite() {
-    // gobra[permission]: requires acc(&C)
-    // gobra[global variable]: requires C
+    // TODO gobra[permission]: requires acc(&C)
+    // TODO gobra[global variable]: requires C
 }
 
 func tesVarHiding() {}

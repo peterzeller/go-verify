@@ -3,8 +3,8 @@
 package pkg
 
 func test1() {
-    // gobra[set]: s := set[seq[int]] { { 1 : 12, 0 : 24 }, { } }
-    // gobra[set]: assert s == set[seq[int]]{{}, {24, 12}}
+    // TODO gobra[set]: s := set[seq[int]] { { 1 : 12, 0 : 24 }, { } }
+    // TODO gobra[set]: assert s == set[seq[int]]{{}, {24, 12}}
 }
 
 func test2() {

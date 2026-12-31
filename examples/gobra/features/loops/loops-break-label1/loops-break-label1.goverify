@@ -2,14 +2,16 @@
 
 package pkg
 
+// gobra-diff[measure]: `decreases 0`.
+// TODO go-verify does not support labels yet.
 func foo() {
     loop 1 {
         invariant true
-        decreases 0 // The Gobra test states no usable measure.
+        decreases 0 // gobra-diff[measure]: The Gobra test states no usable measure.
     }
     loop 2 {
         invariant true
-        decreases 0 // The Gobra test states no usable measure.
+        decreases 0 // gobra-diff[measure]: The Gobra test states no usable measure.
     }
 }
 

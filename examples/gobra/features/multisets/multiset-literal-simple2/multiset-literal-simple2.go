@@ -8,6 +8,7 @@ func test1() {
 
 }
 
+// gobra-diff[code]: Gobra has `ghost m := mset[int] { FORTYTWO, FORTYTWO }`.
 func test2() {
 
 }

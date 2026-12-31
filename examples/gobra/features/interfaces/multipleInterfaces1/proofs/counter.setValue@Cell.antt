@@ -1,0 +1,56 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read, exists, reads_old, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.features_interfaces_multipleInterfaces1_counter_2esetValue_40Cell as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps;
+      lent = record {
+        apart = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, requires);
+        full = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, requires);
+        part = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, requires);
+      };
+      requires = λ lent can. grind only (routine, start.writes, can_read start, start.reads,
+          start.apart, reads_old start, writes_old start, requires, can);
+      then = λ r later _ _ returned.
+          finishes
+            (record {
+              apart = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, requires, returned.ensures,
+                  returned.frame.heap, returned.frame.own, returned.frame.next, returned.gains.full,
+                  returned.gains.part, returned.gains.pos, returned.gains.source, returned.apart,
+                  exists returned.valid);
+              full = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, requires, returned.ensures,
+                  returned.frame.heap, returned.frame.own, returned.frame.next, returned.gains.full,
+                  returned.gains.part, returned.gains.pos, returned.gains.source, returned.apart,
+                  exists returned.valid);
+              part = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, requires, returned.ensures,
+                  returned.frame.heap, returned.frame.own, returned.frame.next, returned.gains.full,
+                  returned.gains.part, returned.gains.pos, returned.gains.source, returned.apart,
+                  exists returned.valid);
+            })
+            λ back can.
+              (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, requires, returned.ensures,
+                  returned.frame.heap, returned.frame.own, returned.frame.next, returned.gains.full,
+                  returned.gains.part, returned.gains.pos, returned.gains.source, returned.apart,
+                  can),
+                (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, requires, returned.ensures,
+                  returned.frame.heap, returned.frame.own, returned.frame.next, returned.gains.full,
+                  returned.gains.part, returned.gains.pos, returned.gains.source, returned.apart,
+                  can),
+                grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, requires, returned.ensures,
+                  returned.frame.heap, returned.frame.own, returned.frame.next, returned.gains.full,
+                  returned.gains.part, returned.gains.pos, returned.gains.source, returned.apart,
+                  can)));
+    })

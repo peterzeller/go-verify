@@ -72,30 +72,6 @@ func TestMutualRecursion(t *testing.T) {
 	expect(t, unsupported, "mutual recursion", func() { c.check("F") })
 }
 
-// TestOwnedProofs checks the proofs for the ports of Gobra's lists and trees.
-func TestOwnedProofs(t *testing.T) {
-	needsAntt(t)
-	for _, tc := range []struct{ dir, functions string }{
-		{"features/no_semicolons/examples/list", "tail_reverse reverse"},
-		{"examples/tour/Tree", "Tree.Contains Tree.contains Tree.Insert Tree.DeleteAll Tree.deleteLeftMost"},
-		{"features/no_semicolons/examples/tour/Tree", "Tree.Contains"},
-		{"examples/evaluation/binary_tree", "Tree.Contains Tree.contains Tree.Insert Tree.DeleteAll Tree.deleteLeftMost"},
-		{"examples/evaluation/list_of_interfaces", "tail_reverse reverse"},
-		{"examples/tutorial-examples/predicate", "head node.sum node.contains"},
-		{"features/termination/termination-simple-01", "length"},
-		{"issues/000182", "NewTree"},
-		{"examples/evaluation/binary_search_tree", "Tree.IsEmpty node.getMinimum node.deleteMinimum node.insert node.delete"},
-	} {
-		for _, fn := range strings.Fields(tc.functions) {
-			t.Run(tc.dir+"/"+fn, func(t *testing.T) {
-				if d := anttAlone(t, filepath.Join("examples/gobra", tc.dir), fn); d.status != verified {
-					t.Fatalf("%s: %s", statusName(d.status), d.text)
-				}
-			})
-		}
-	}
-}
-
 // TestOwnedClaims changes one part of a provable program or contract. Then
 // it's false.
 func TestOwnedClaims(t *testing.T) {

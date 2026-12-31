@@ -7,23 +7,23 @@ package pkg
 func example1() (b bool) {
     // gobra-note[ghost parameter]: m1 mset[int]
     // gobra-note[ghost parameter]: m2 mset[int]
-    // gobra[multiset]: b = m1 subset m2
+    // TODO gobra[multiset]: b = m1 subset m2
 }
 
 func example2() (b bool) {
     ensures b
     // gobra-note[ghost parameter]: m1 mset[int]
     // gobra-note[ghost parameter]: m2 mset[int]
-    // gobra[multiset]: requires m1 subset m2
+    // TODO gobra[multiset]: requires m1 subset m2
 }
 
 func example3() {
     // gobra-note[ghost parameter]: m1 mset[int]
     // gobra-note[ghost parameter]: m2 mset[int]
     // gobra-note[ghost parameter]: m3 mset[int]
-    // gobra[multiset]: requires m1 subset m2
-    // gobra[multiset]: requires m2 subset m3
-    // gobra[multiset]: ensures m1 subset m3
+    // TODO gobra[multiset]: requires m1 subset m2
+    // TODO gobra[multiset]: requires m2 subset m3
+    // TODO gobra[multiset]: ensures m1 subset m3
 }
 
 func example4() {

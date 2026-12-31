@@ -11,5 +11,5 @@ func test(a int) (res int) {
 }
 
 func client() {
-    // gobra[quantifier]: ensures forall i int :: i == test(i) - 1
+    // TODO gobra[quantifier]: ensures forall i int :: i == test(i) - 1
 }

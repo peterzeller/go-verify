@@ -2,6 +2,7 @@
 
 package issue808
 
+// gobra-diff[code]: `_ = k`, `_ = v` are added, because Go rejects unused variables.
 func test(m map[int]int) {
 	for k, v := range m {
 		_ = k

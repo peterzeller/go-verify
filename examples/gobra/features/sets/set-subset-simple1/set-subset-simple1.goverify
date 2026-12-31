@@ -7,13 +7,13 @@ package pkg
 func example1() {
     // gobra-note[ghost parameter]: s set[int]
     // gobra-note[ghost parameter]: t set[int]
-    // gobra[set]: u := s subset t
+    // TODO gobra[set]: u := s subset t
 }
 
 func example2() (b bool) {
     // gobra-note[ghost parameter]: s set[int]
     // gobra-note[ghost parameter]: t set[int]
-    // gobra[set]: b = s subset t
+    // TODO gobra[set]: b = s subset t
 }
 
 func example3() {
@@ -54,6 +54,6 @@ func example7() {
     // gobra-note[ghost parameter]: s set[int]
     // gobra-note[ghost parameter]: t set[int]
     // gobra-note[ghost result]: u set[int]
-    // gobra[set]: ensures u subset s
-    // gobra[set]: u = s intersection t
+    // TODO gobra[set]: ensures u subset s
+    // TODO gobra[set]: u = s intersection t
 }

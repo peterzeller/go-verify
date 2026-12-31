@@ -1,36 +1,44 @@
 // Ported from the Gobra test regressions/examples/switch.gobra.
-// Go rejects duplicate constant cases, so the repeated cases compare with a variable.
+// gobra-diff[reason]: Go rejects duplicate constant cases, so the repeated cases compare with a variable.
 
 package pkg
 
+// TODO calls absValSwitch, which go-verify cannot check yet.
 func main() {}
 
+// TODO go-verify does not support `switch` yet.
 func absValSwitch(i int) (ret int) {
     ensures ret >= 0
     ensures i < 0 implies ret == -1 * i
 }
 
+// TODO go-verify does not support `switch` yet.
 func switchTest(i int) (ret int) {
     ensures ((i == 0 || i == 1) || i == 2) implies ret == 0
     ensures (i == 3) implies ret == 2
     ensures i > 3 implies ret == 3
 }
 
+// TODO go-verify does not support `switch` yet.
 func isOdd(i int) (ret bool) {
     ensures i % 2 == 1 implies ret == true
     ensures i % 2 == 0 implies ret == false
 }
 
+// TODO go-verify does not support `switch` yet.
 func emptySwitch() {}
 
+// TODO go-verify does not support `switch` yet.
 func onlyDefault(i int) (ret int) {}
 
+// TODO go-verify does not support `switch` yet.
 func testDefaultNotLast(i int) (ret int) {
     ensures i == 0 implies ret == 0
     ensures i == 1 implies ret == 2
     ensures i != 0 && i != 1 implies ret == 1
 }
 
+// TODO go-verify does not support `switch` yet.
 func testMultipleMatch(i int) (ret int) {
     ensures i == 0 implies ret == 0
 }

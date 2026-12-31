@@ -4,12 +4,12 @@ package pkg
 
 func foo() {
     loop {
-        invariant true
+        invariant write(x)
     }
     // gobra-note[permission]: invariant acc(&info)
-    // gobra-note[permission]: invariant acc(x)
 }
 
+// TODO go-verify does not support this form of range yet.
 func foo1() {
     loop {
         invariant true

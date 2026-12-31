@@ -11,6 +11,7 @@ func Get(x *int) int {
 	panic("abstract: the Gobra test assumes this contract")
 }
 
+// gobra-diff[code]: `_ = b` is added, because Go rejects unused variables.
 func tryCAS(x *int) {
 	var v int
 	var b bool

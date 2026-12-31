@@ -2,6 +2,7 @@
 
 package main
 
+// gobra-diff[code]: `_ = k`, `_ = y`, `_ = l`, `_ = z`, `_ = m` are added, because Go rejects unused variables.
 func main() {
 	// Previous versions would cause the following declaration and assignments to crash Gobra
 	var k int64 = 64

@@ -19,13 +19,13 @@ func example2() {
 func example3() {
     // gobra-note[ghost parameter]: s set[int]
     // gobra-note[ghost parameter]: t set[int]
-    // gobra[set]: ensures set(s union t) == set(s) union set(t)
+    // TODO gobra[set]: ensures set(s union t) == set(s) union set(t)
 }
 
 func example4(x int) {
     // gobra-note[ghost parameter]: s set[int]
-    // gobra[set]: requires x elem s
-    // gobra[set]: ensures x elem set(s)
+    // TODO gobra[set]: requires x elem s
+    // TODO gobra[set]: ensures x elem set(s)
 }
 
 func example5() {

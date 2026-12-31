@@ -2,6 +2,7 @@
 
 package pkg
 
+// TODO calls an interface method that no contract describes yet.
 func foo(e error) int {
     requires e != nil
 }

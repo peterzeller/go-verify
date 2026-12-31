@@ -5,7 +5,7 @@ package pkg
 func example1() {
     // gobra-note[ghost parameter]: s set[int]
     // gobra-note[ghost parameter]: t set[int]
-    // gobra[set]: u := s union t
+    // TODO gobra[set]: u := s union t
 }
 
 func example2() {
@@ -39,8 +39,8 @@ func example5() {
 func example6() {
     // gobra-note[ghost parameter]: s set[int]
     // gobra-note[ghost result]: t set[int]
-    // gobra[set]: ensures t == s union set[int]{2, 1}
-    // gobra[set]: t = s union set[int] { 1, 2 }
+    // TODO gobra[set]: ensures t == s union set[int]{2, 1}
+    // TODO gobra[set]: t = s union set[int] { 1, 2 }
 }
 
 func example7() {

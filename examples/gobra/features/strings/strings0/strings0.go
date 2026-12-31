@@ -2,6 +2,7 @@
 
 package main
 
+// gobra-diff[code]: `_ = s0`, `_ = s1`, `_ = s3`, `_ = s4` are added, because Go rejects unused variables.
 func test() {
 	s0 := "test0"
 	_ = s0

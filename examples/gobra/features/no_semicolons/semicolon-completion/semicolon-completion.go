@@ -2,6 +2,7 @@
 
 package main
 
+// gobra-diff[code]: `_ = d`, `_ = e`, `_ = f`, `_ = g`, `_ = h`, `_ = i`, `_ = j`, `_ = k`, `_ = l`, `_ = m` are added, because Go rejects unused variables.
 func test() {
 	a := 1
 	b := 2

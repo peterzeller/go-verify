@@ -4,7 +4,7 @@ package assignsuchthatsetelem
 
 func f() {
     // gobra-note[ghost parameter]: s set[int]
-    // gobra[set]: requires len(s) > 0
-    // gobra[assign such that]: var e int :| e elem s
-    // gobra[assign such that]: assert e elem s
+    // TODO gobra[set]: requires len(s) > 0
+    // TODO gobra[assign such that]: var e int :| e elem s
+    // TODO gobra[assign such that]: assert e elem s
 }

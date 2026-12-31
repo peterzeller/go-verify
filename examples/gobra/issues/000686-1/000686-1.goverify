@@ -2,14 +2,14 @@
 
 package pkg
 
-// gobra[algebraic data type]: X adt { A { a int } B { b bool } }
+// TODO gobra[algebraic data type]: X adt { A { a int } B { b bool } }
 
 func foo1(c *int) {
     // gobra-note[ghost parameter]: x X
-    // gobra[algebraic data type]: requires match x { case A { 5}: acc(c) case _: acc(c) }
+    // TODO gobra[algebraic data type]: requires match x { case A { 5}: acc(c) case _: acc(c) }
 }
 
 func foo2(c *int) {
     // gobra-note[ghost parameter]: x X
-    // gobra[algebraic data type]: requires match x { case A { 5}: acc(c) case _: true }
+    // TODO gobra[algebraic data type]: requires match x { case A { 5}: acc(c) case _: true }
 }

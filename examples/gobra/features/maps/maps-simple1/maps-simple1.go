@@ -82,6 +82,7 @@ func test9() {
 
 type T2 int
 
+// gobra-diff[code]: `_ = m1`, `_ = m2`, `_ = m3`, `_ = m4`, `_ = m` are added, because Go rejects unused variables.
 func test10() {
 	var m1 map[*T2]struct {
 		x, y int64
@@ -102,6 +103,7 @@ type Vertex struct {
 	Lat, Long int
 }
 
+// gobra-diff[code]: `_ = m` is added, because Go rejects unused variables.
 func test11() {
 	var m = map[string]Vertex{"Bell Labs": Vertex{4068433, -7439967}, "Google": Vertex{3742202, -12208408}}
 	_ = m

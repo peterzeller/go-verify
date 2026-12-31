@@ -9,12 +9,12 @@ func example1() {
 }
 
 func example3() {
-    // gobra[sequence]: xs seq[int]
+    // TODO gobra[sequence]: xs seq[int]
 }
 
 func example4() {
     // gobra-note[ghost parameter]: xs seq[int]
-    // gobra[sequence]: ys := xs
+    // TODO gobra[sequence]: ys := xs
 }
 
 func example5(n int) {

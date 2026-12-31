@@ -10,21 +10,24 @@ func doInt(i int) (r int) {
 // Assumed: the Gobra test gives this function no checked body.
 func do() {}
 
-// gobra[signature: interface]: a contract cannot name this function or one of its types yet.
+// TODO gobra[signature: interface]: a contract cannot name this function or one of its types yet.
 // func f(x interface{}) {
 //     assumes do
 //     assumes doInt
 // }
 
+// TODO go-verify does not support type switches yet.
 func g() {}
 
+// TODO go-verify does not support type switches yet.
 func h() {}
 
+// TODO go-verify does not support type switches yet.
 func l() {}
 
 func (t T) m() {}
 
-// gobra[signature: interface]: a contract cannot name this function or one of its types yet.
+// TODO gobra[signature: interface]: a contract cannot name this function or one of its types yet.
 // func k(i interface { m() }) {
 // }
 

@@ -1,9 +1,10 @@
 // Ported from the Gobra test regressions/features/channels/channel-simple4.gobra.
-// Go only lets other packages use exported names, so useChannel is capitalized here.
+// gobra-diff[reason]: Go only lets other packages use exported names, so useChannel is capitalized here.
 
 package pkg
 
+// TODO needs an `extern func` contract for features/channels/bar.UseChannel.
 func main() {
-    // gobra[permission]: assert c.IsChannel()
-    // gobra[permission]: assert c.BufferSize() == 0
+    // TODO gobra[permission]: assert c.IsChannel()
+    // TODO gobra[permission]: assert c.BufferSize() == 0
 }

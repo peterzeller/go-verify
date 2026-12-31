@@ -6,30 +6,30 @@ package pkg
 // gobra-note[ghost function]: decreases requires set(opt) == set[int] { } ensures opt == none[int] func lemma_set_empty(ghost opt option[int]) { if (opt != none[int]) { lemma_set_some(opt) } }
 
 func test1(v int) {
-    // gobra[set]: assert set(none[int]) == set[int]{}
-    // gobra[set]: assert set(some(v)) == set[int]{v}
+    // TODO gobra[set]: assert set(none[int]) == set[int]{}
+    // TODO gobra[set]: assert set(some(v)) == set[int]{v}
 }
 
 func test2(b bool) {
-    // gobra[multiset]: assert mset(none[bool]) == mset[bool]{}
-    // gobra[multiset]: assert mset(some(b)) == mset[bool]{b}
+    // TODO gobra[multiset]: assert mset(none[bool]) == mset[bool]{}
+    // TODO gobra[multiset]: assert mset(some(b)) == mset[bool]{b}
 }
 
 func lemma_option_inj() {
     // gobra-note[ghost parameter]: left option[int]
     // gobra-note[ghost parameter]: right option[int]
-    // gobra[option]: requires left != none[int]
-    // gobra[option]: requires right != none[int]
-    // gobra[option]: requires get(left) == get(right)
-    // gobra[option]: ensures left == right
+    // TODO gobra[option]: requires left != none[int]
+    // TODO gobra[option]: requires right != none[int]
+    // TODO gobra[option]: requires get(left) == get(right)
+    // TODO gobra[option]: ensures left == right
 }
 
 func test3() {
     // gobra-note[ghost parameter]: left option[int]
     // gobra-note[ghost parameter]: right option[int]
-    // gobra[option]: requires left != none[int]
-    // gobra[option]: requires right != none[int]
-    // gobra[set]: requires set(left) == set(right)
-    // gobra[option]: ensures left == right
-    // gobra[option]: if (left == none[int]) { lemma_set_empty(left) lemma_set_empty(right) } else { lemma_set_some(left) lemma_set_some(right) }
+    // TODO gobra[option]: requires left != none[int]
+    // TODO gobra[option]: requires right != none[int]
+    // TODO gobra[set]: requires set(left) == set(right)
+    // TODO gobra[option]: ensures left == right
+    // TODO gobra[option]: if (left == none[int]) { lemma_set_empty(left) lemma_set_empty(right) } else { lemma_set_some(left) lemma_set_some(right) }
 }

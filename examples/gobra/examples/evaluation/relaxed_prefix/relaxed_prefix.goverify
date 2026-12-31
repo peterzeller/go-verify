@@ -2,10 +2,11 @@
 
 package pkg
 
-// gobra[ghost function]: requires forall i int :: 0 <= i && i < len(s) ==> acc(&s[i]) ensures len(s) == len(xs) ensures forall i int :: 0 <= i && i < len(s) ==> s[i] == xs[i] decreases pure func toseq (s []int) (xs seq[int])
+// TODO gobra[ghost function]: requires forall i int :: 0 <= i && i < len(s) ==> acc(&s[i]) ensures len(s) == len(xs) ensures forall i int :: 0 <= i && i < len(s) ==> s[i] == xs[i] decreases pure func toseq (s []int) (xs seq[int])
 
+// gobra-diff[measure]: `decreases integer(len(s)) - i`.
 func is_relaxed_prefix(pat []int, s []int) (res bool, pivot int) {
-    borrows write(pat)
+    borrows write(pat) && write(s)
     requires len(pat) <= len(s) + 1
     ensures pivot == -1 || ((0 <= pivot && pivot <= len(s)) && pivot < len(pat))
     ensures pivot == -1 implies len(pat) <= len(s)
@@ -31,10 +32,9 @@ func is_relaxed_prefix(pat []int, s []int) (res bool, pivot int) {
         invariant shift == 1 && !res implies pat[i - 1] != s[i - 2]
         decreases integer(len(s)) - i
     }
-    // gobra[second writable parameter]: borrows write(s)
-    // gobra[sequence]: ensures res && pivot == -1 ==> toseq(pat) == (toseq(s))[:len(pat)]
-    // gobra[sequence]: ensures res && pivot != -1 ==> (toseq(pat))[:pivot] == (toseq(s))[:pivot]
-    // gobra[sequence]: ensures res && pivot != -1 ==> (toseq(pat))[pivot + 1:] == (toseq(s))[pivot:len(pat) - 1]
-    // gobra[sequence]: ensures toseq(pat) == (toseq(s))[:len(pat)] ==> res
-    // gobra[sequence]: ensures toseq(pat) == (toseq(s))[:len(pat)] ==> pivot == -1
+    // TODO gobra[sequence]: ensures res && pivot == -1 ==> toseq(pat) == (toseq(s))[:len(pat)]
+    // TODO gobra[sequence]: ensures res && pivot != -1 ==> (toseq(pat))[:pivot] == (toseq(s))[:pivot]
+    // TODO gobra[sequence]: ensures res && pivot != -1 ==> (toseq(pat))[pivot + 1:] == (toseq(s))[pivot:len(pat) - 1]
+    // TODO gobra[sequence]: ensures toseq(pat) == (toseq(s))[:len(pat)] ==> res
+    // TODO gobra[sequence]: ensures toseq(pat) == (toseq(s))[:len(pat)] ==> pivot == -1
 }

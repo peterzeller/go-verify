@@ -1,0 +1,22 @@
+from goverify.GV.Auto use literals, routine, written
+from goverify.GV.Proof use can_read, nothing, nothing_asked, reads_old, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.features_sequences_seq_2dslice_2dsimple1_example5 as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      ((grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start),
+          unfold literals in simp written),
+        nothing_asked,
+        ((grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start),
+          grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start)),
+        nothing_asked,
+        ((grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start),
+          unfold literals in simp written),
+        nothing_asked, finishes nothing λ _ _. tt))))

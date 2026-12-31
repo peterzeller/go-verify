@@ -1,0 +1,655 @@
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from goverify.GV.Access use none
+from goverify.GV.Auto use routine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Execute use test
+from goverify.GV.Expr use Says
+from goverify.GV.Facts use dec_bits, dec_nat, full_pos, in_region
+from goverify.GV.Proof use can_read, held_read, reads_old, unchanged, writes_old
+from goverify.GV.Solve use at_hold, numbers, sizes, text_len_is, words
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, continues, finishes, loops
+from goverify.GV.World use
+    Bits, Loc, Shares, Slice, World, add, at_index, bits, bits_ext, elem, eq_bits, lit, mem_bits,
+    slice_region, sub, to_int, word
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_evaluation_relaxed_5fprefix_is_5frelaxed_5fprefix as G
+use native.Int as Z
+from native.Int use up
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Bool use true
+from std.Logic use ◌≢◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- An element in the slice can be read.
+spot : (s : Slice (Bits 64)) (own : Shares)
+    → ((l : Loc) → slice_region s l ≡ true → 𝟘 <ᵠ own l)
+    → (k : ℕ) → k < s.size
+    → k < s.size × 𝟘 <ᵠ own (elem s k)
+spot s own can k k<n = (k<n, can _ (in_region s k k<n))
+
+-- The shift is 0 or 1, and it is not larger than the index.
+shifted : (d i : Bits 64)
+    → (d ≢ lit 0 → d ≡ lit 1)
+    → (d ≡ lit 1 → Z.◌<◌ (Z.of_nat 0) (to_int i))
+    → Z.◌≤◌ (Z.of_nat 0) (to_int i)
+    → (Z.◌≤◌ (Z.of_nat 0) (to_int d) × Z.◌≤◌ (to_int d) (Z.of_nat 1)) × Z.◌≤◌ (to_int d) (to_int i)
+shifted d i other pos low = go (dec_bits d (lit 0))
+  where
+    go :
+        Dec (d ≡ lit 0)
+        → (Z.◌≤◌ (Z.of_nat 0) (to_int d) × Z.◌≤◌ (to_int d) (Z.of_nat 1))
+          × Z.◌≤◌ (to_int d) (to_int i)
+    go (yes e) = rw e ((omega words, omega words), omega (words, low))
+    go (no h) = let one = other h in rw one ((omega words, omega words), omega (words, pos one))
+
+-- -1 is no position.
+minus_one : Z.◌≤◌ (Z.of_nat 0) (to_int (bits 64 18446744073709551615)) → ⊥
+minus_one h = omega (wrap, h)
+
+-- One more element
+upto : (P : ℕ → Type 0) (n i : ℕ) → P n → (i < n → P i) → i ≤ n → P i
+upto P n i last before i≤n = go (dec_nat i n)
+  where
+    go : Dec (i ≡ n) → P i
+    go (yes e) = subst P (sym e) last
+    go (no h) = before (omega (h, i≤n))
+
+spot_at : (s : Slice (Bits 64)) (own : Shares)
+    → ((l : Loc) → slice_region s l ≡ true → 𝟘 <ᵠ own l)
+    → (x : Bits 64) → Z.◌≤◌ Z.𝟘 (to_int x)
+    → up (to_int x) < s.size
+    → Z.◌≤◌ Z.𝟘 (to_int x) × up (to_int x) < s.size × 𝟘 <ᵠ own (elem s (up (to_int x)))
+spot_at s own can x low high = (low, high, (spot s own can (up (to_int x)) high).1)
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (requires : Says (G.spec_pre w args)) where
+  body : G.Loop1_body q w args o
+  body now u here test =
+      let in_s : Z.◌<◌ (to_int u.i) (Z.of_nat args.s.size) = grind only (numbers, words, test) in
+      let in_pat : Z.◌<◌ (to_int u.i) (Z.of_nat args.pat.size) =
+        grind only (numbers, words, test) in
+      let so_far : u.res ≡ true = grind only (numbers, words, test) in
+      let (_, (_, (_, (sh, (_, (pos, (_, (_, (_, (_, (_, (_, (_, (_, (_, (_, _)))))))))))))))) =
+        here.invariant in
+      let (small, room) = shifted u.shift u.i sh pos (omega (words, here.invariant)) in
+      (spot_at args.pat now.own (λ l e. full_pos (here.owned.full l (grind only (routine, e)))) u.i
+          (omega (words, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat, small, room))
+          (omega (words, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat, small, room)),
+        (spot_at args.s now.own (λ l e. full_pos (here.owned.full l (grind only (routine, e))))
+          (sub u.i u.shift)
+          (omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat, small, room,
+            u.i.fits))
+          (omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat, small, room,
+            u.i.fits)),
+        record {
+          then = λ yes. record {
+            then = λ yes2.
+                continues here.owned
+                  (omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat, small,
+                    room, u.i.fits))
+                  (omega (wrap, requires, here.invariant)) (omega (wrap, requires, here.invariant),
+                    (omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat, small,
+                      room, u.i.fits),
+                    (omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat, small,
+                      room, u.i.fits),
+                    (λ given19. grind only (routine, start.writes, can_read start, start.reads,
+                      start.apart, reads_old start, writes_old start, requires, here.invariant,
+                      here.owned.full, held_read start here.owned, test, yes, yes2, given19),
+                    (λ given20. omega (wrap, requires, here.invariant),
+                    (λ given21. omega (wrap, requires, here.invariant),
+                    (λ given22. grind only (routine, start.writes, can_read start, start.reads,
+                      start.apart, reads_old start, writes_old start, requires, here.invariant,
+                      here.owned.full, held_read start here.owned, test, yes, yes2, given22),
+                    (λ given23. grind only (routine, start.writes, can_read start, start.reads,
+                      start.apart, reads_old start, writes_old start, requires, here.invariant,
+                      here.owned.full, held_read start here.owned, test, yes, yes2, given23),
+                    (λ given24 i5 i5<n given25.
+                      (omega (wrap, requires, here.invariant, i5<n, given25),
+                        (omega (wrap, requires, here.invariant, i5<n, given25),
+                        omega (wrap, requires, here.invariant, i5<n, given25))),
+                    (λ given26. omega (wrap, requires, here.invariant),
+                    (λ given27. grind only (routine, start.writes, can_read start, start.reads,
+                      start.apart, reads_old start, writes_old start, requires, here.invariant,
+                      here.owned.full, held_read start here.owned, test, yes, yes2, given27),
+                    (λ given28. omega (wrap, requires, here.invariant),
+                    (λ given29 i6 i6<n given30.
+                      (spot args.pat now.own
+                          (λ l e. full_pos (here.owned.full l (grind only (routine, e)))) i6 i6<n,
+                        (spot args.s now.own
+                          (λ l e. full_pos (here.owned.full l (grind only (routine, e)))) i6
+                          (omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat,
+                            small, room, u.i.fits, given30)),
+                        let (_, (_, (_, (_, (_, (_, (_, (_, (eq0, (_, (_, (_, (_, (_, (_, (_,
+                              _)))))))))))))))) =
+                            here.invariant in
+                          (eq0 (eq_bits.sound _ _ yes2) i6 i6<n given30).1.1)),
+                    (λ given31.
+                      (spot_at args.pat now.own
+                          (λ l e. full_pos (here.owned.full l (grind only (routine, e)))) u.i
+                          (omega (words, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat,
+                            small, room))
+                          (omega (words, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat,
+                            small, room)),
+                        (spot_at args.s now.own
+                          (λ l e. full_pos (here.owned.full l (grind only (routine, e)))) u.i
+                          (omega (words, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat,
+                            small, room))
+                          (omega (words, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat,
+                            small, room)),
+                        let differ : at_index mem_bits now args.pat (up (to_int u.i))
+                              ≢ at_index mem_bits now args.s (up (to_int (sub u.i u.shift))) =
+                            λ e. absurd (grind only (words, eq_bits.refl, yes, e)) in
+                          let none_yet : sub u.i (lit 0) ≡ u.i = bits_ext (omega wrap) in
+                          λ e. differ (rw (eq_bits.sound u.shift (lit 0) yes2, none_yet) e))),
+                    (λ given32 i7 i7<n given33.
+                      (omega (words, text_len_is, requires, here.invariant,
+                          held_read start here.owned, test, yes, yes2, given32, i7<n, given33),
+                        (omega (words, text_len_is, requires, here.invariant,
+                          held_read start here.owned, test, yes, yes2, given32, i7<n, given33),
+                        omega (wrap, requires, here.invariant, i7<n, given33))),
+                    (λ given34 i8 i8<n given35.
+                      (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                          reads_old start, writes_old start, requires, here.invariant,
+                          here.owned.full, held_read start here.owned, test, yes, yes2, given34,
+                          i8<n, given35),
+                        (grind only (routine, start.writes, can_read start, start.reads,
+                          start.apart, reads_old start, writes_old start, requires, here.invariant,
+                          here.owned.full, held_read start here.owned, test, yes, yes2, given34,
+                          i8<n, given35),
+                        grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                          reads_old start, writes_old start, requires, here.invariant,
+                          here.owned.full, held_read start here.owned, test, yes, yes2, given34,
+                          i8<n, given35))),
+                    λ given36.
+                      (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                          reads_old start, writes_old start, requires, here.invariant,
+                          here.owned.full, held_read start here.owned, test, yes, yes2, given36),
+                        (grind only (routine, start.writes, can_read start, start.reads,
+                          start.apart, reads_old start, writes_old start, requires, here.invariant,
+                          here.owned.full, held_read start here.owned, test, yes, yes2, given36),
+                        grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                          reads_old start, writes_old start, requires, here.invariant,
+                          here.owned.full, held_read start here.owned, test, yes, yes2,
+                          given36)))))))))))))))))));
+            otherwise = λ no2.
+                continues here.owned
+                  (omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat, small,
+                    room, u.i.fits))
+                  (omega (wrap, requires, here.invariant)) (omega (wrap, requires, here.invariant),
+                    (omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat, small,
+                      room, u.i.fits),
+                    (omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat, small,
+                      room, u.i.fits),
+                    (λ given37. grind only (routine, start.writes, can_read start, start.reads,
+                      start.apart, reads_old start, writes_old start, requires, here.invariant,
+                      here.owned.full, held_read start here.owned, test, yes, no2, given37),
+                    (λ given38. omega (wrap, requires, here.invariant),
+                    (λ given39. omega (wrap, requires, here.invariant),
+                    (λ given40. grind only (routine, start.writes, can_read start, start.reads,
+                      start.apart, reads_old start, writes_old start, requires, here.invariant,
+                      here.owned.full, held_read start here.owned, test, yes, no2, given40),
+                    (λ given41.
+                      let (_, (_, (_, (sh, (_, (pos, (_, (_, (_, (_, (_, (_, (_, (_, (_, (_,
+                          _)))))))))))))))) =
+                        here.invariant in
+                      let one : u.shift ≡ lit 1 =
+                        sh λ e. absurd (grind only (numbers, words, no2, e)) in
+                      let below = pos one in
+                      omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat,
+                        small, room, u.i.fits, below),
+                    (λ given42 i9 i9<n given43.
+                      (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                          reads_old start, writes_old start, requires, here.invariant,
+                          here.owned.full, held_read start here.owned, test, yes, no2, given42,
+                          i9<n, given43),
+                        (grind only (routine, start.writes, can_read start, start.reads,
+                          start.apart, reads_old start, writes_old start, requires, here.invariant,
+                          here.owned.full, held_read start here.owned, test, yes, no2, given42,
+                          i9<n, given43),
+                        grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                          reads_old start, writes_old start, requires, here.invariant,
+                          here.owned.full, held_read start here.owned, test, yes, no2, given42,
+                          i9<n, given43))),
+                    (λ given44. grind only (routine, start.writes, can_read start, start.reads,
+                      start.apart, reads_old start, writes_old start, requires, here.invariant,
+                      here.owned.full, held_read start here.owned, test, yes, no2, given44),
+                    (λ given45. grind only (routine, start.writes, can_read start, start.reads,
+                      start.apart, reads_old start, writes_old start, requires, here.invariant,
+                      here.owned.full, held_read start here.owned, test, yes, no2, given45),
+                    (λ given46.
+                      let (_, (_, (_, (_, (_, (_, (_, (_, (_, (_, (_, (piv1, (_, (_, (_, (_,
+                          _)))))))))))))))) =
+                        here.invariant in
+                      let below = piv1 given46 in
+                      omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat,
+                        small, room, u.i.fits, below),
+                    (λ given47 i10 i10<n given48.
+                      (spot args.pat now.own
+                          (λ l e. full_pos (here.owned.full l (grind only (routine, e)))) i10 i10<n,
+                        (let (_, (_, (_, (_, (_, (_, (_, (_, (_, (_, (_, (piv1, (_, (_, (_, (_,
+                              _)))))))))))))))) =
+                            here.invariant in
+                          let below = piv1 given47 in
+                          spot args.s now.own
+                            (λ l e. full_pos (here.owned.full l (grind only (routine, e)))) i10
+                            (omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s,
+                              in_pat, small, room, u.i.fits, given48, below)),
+                        grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                          reads_old start, writes_old start, requires, here.invariant,
+                          here.owned.full, held_read start here.owned, test, yes, no2, given47,
+                          i10<n, given48))),
+                    (λ given49.
+                      (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                          reads_old start, writes_old start, requires, here.invariant,
+                          here.owned.full, held_read start here.owned, test, yes, no2, given49),
+                        (grind only (routine, start.writes, can_read start, start.reads,
+                          start.apart, reads_old start, writes_old start, requires, here.invariant,
+                          here.owned.full, held_read start here.owned, test, yes, no2, given49),
+                        grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                          reads_old start, writes_old start, requires, here.invariant,
+                          here.owned.full, held_read start here.owned, test, yes, no2, given49))),
+                    (λ given50 i11 i11<n given51.
+                      (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                          reads_old start, writes_old start, requires, here.invariant,
+                          here.owned.full, held_read start here.owned, test, yes, no2, given50,
+                          i11<n, given51),
+                        (grind only (routine, start.writes, can_read start, start.reads,
+                          start.apart, reads_old start, writes_old start, requires, here.invariant,
+                          here.owned.full, held_read start here.owned, test, yes, no2, given50,
+                          i11<n, given51),
+                        grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                          reads_old start, writes_old start, requires, here.invariant,
+                          here.owned.full, held_read start here.owned, test, yes, no2, given50,
+                          i11<n, given51))),
+                    (λ given52 i12 i12<n given53.
+                      (spot args.pat now.own
+                          (λ l e. full_pos (here.owned.full l (grind only (routine, e)))) i12 i12<n,
+                        (let (_, (_, (_, (_, (_, (_, (_, (_, (_, (_, (piv0, (_, (_, (_, (_, (_,
+                              _)))))))))))))))) =
+                            here.invariant in
+                          let above = piv0 given52.0 in
+                          spot_at args.s now.own
+                            (λ l e. full_pos (here.owned.full l (grind only (routine, e))))
+                            (sub (word i12) (lit 1))
+                            (omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s,
+                              in_pat, small, room, u.i.fits, given53.0, given53.1, above))
+                            (omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s,
+                              in_pat, small, room, u.i.fits, given53.0, given53.1, above)),
+                        let (_, (_, (_, (_, (_, (_, (_, (_, (_, (_, (_, (_, (_, (_, (eq2, (_,
+                              _)))))))))))))))) =
+                            here.invariant in
+                          (eq2 (given52.0, so_far) i12 i12<n (given53.0,
+                              omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s,
+                                in_pat, small, room, u.i.fits, given53.1))).1.1)),
+                    λ given54.
+                      (spot_at args.pat now.own
+                          (λ l e. full_pos (here.owned.full l (grind only (routine, e))))
+                          (sub (add u.i (lit 1)) (lit 1))
+                          (omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat,
+                            small, room, u.i.fits))
+                          (omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat,
+                            small, room, u.i.fits)),
+                        (let (_, (_, (_, (_, (_, (pos, (_, (_, (_, (_, (_, (_, (_, (_, (_, (_,
+                              _)))))))))))))))) =
+                            here.invariant in
+                          let below = pos given54.0 in
+                          spot_at args.s now.own
+                            (λ l e. full_pos (here.owned.full l (grind only (routine, e))))
+                            (sub (add u.i (lit 1)) (lit 2))
+                            (omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s,
+                              in_pat, small, room, u.i.fits, below))
+                            (omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s,
+                              in_pat, small, room, u.i.fits, below)),
+                        let (_, (_, (_, (_, (_, (pos, (_, (_, (_, (_, (_, (_, (_, (_, (_, (_,
+                              _)))))))))))))))) =
+                            here.invariant in
+                          let below = pos given54.0 in
+                          let differ : at_index mem_bits now args.pat (up (to_int u.i))
+                              ≢ at_index mem_bits now args.s (up (to_int (sub u.i u.shift))) =
+                            λ e. absurd (grind only (words, eq_bits.refl, yes, e)) in
+                          let first_at : sub (add u.i (lit 1)) (lit 1) ≡ u.i = bits_ext (
+                            omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat,
+                              small, room, u.i.fits)) in
+                          let second_at : sub (add u.i (lit 1)) (lit 2) ≡ sub u.i (lit 1) =
+                            bits_ext (
+                              omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s,
+                                in_pat, small, room, u.i.fits, below)) in
+                          λ e. differ (
+                            rw given54.0 (
+                              (ap (λ x. at_index mem_bits now args.pat (up (to_int x)))
+                                (sym first_at))
+                              ∙ e
+                              ∙ ap (λ x. at_index mem_bits now args.s (up (to_int x)))
+                                  second_at))))))))))))))))))));
+          };
+          otherwise = λ no.
+              continues here.owned
+                (omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat, small,
+                  room, u.i.fits))
+                (omega (wrap, requires, here.invariant)) (omega (wrap, requires, here.invariant),
+                  (omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat, small,
+                    room, u.i.fits),
+                  (omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat, small,
+                    room, u.i.fits),
+                  (λ given55. grind only (routine, start.writes, can_read start, start.reads,
+                    start.apart, reads_old start, writes_old start, requires, here.invariant,
+                    here.owned.full, held_read start here.owned, test, no, given55),
+                  (λ given56. omega (wrap, requires, here.invariant),
+                  (λ given57. omega (wrap, requires, here.invariant),
+                  (λ given58. grind only (routine, start.writes, can_read start, start.reads,
+                    start.apart, reads_old start, writes_old start, requires, here.invariant,
+                    here.owned.full, held_read start here.owned, test, no, given58),
+                  (λ given59. grind only (routine, start.writes, can_read start, start.reads,
+                    start.apart, reads_old start, writes_old start, requires, here.invariant,
+                    here.owned.full, held_read start here.owned, test, no, given59),
+                  (λ given60 i13 i13<n given61.
+                    (spot args.pat now.own
+                        (λ l e. full_pos (here.owned.full l (grind only (routine, e)))) i13 i13<n,
+                      (spot args.s now.own
+                        (λ l e. full_pos (here.owned.full l (grind only (routine, e)))) i13
+                        (omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat,
+                          small, room, u.i.fits, given61)),
+                      let (_, (_, (_, (_, (_, (_, (_, (_, (eq0, (_, (_, (_, (_, (_, (_, (_,
+                            _)))))))))))))))) =
+                          here.invariant in
+                        let equal : at_index mem_bits now args.pat (up (to_int u.i))
+                            ≡ at_index mem_bits now args.s (up (to_int (sub u.i u.shift))) =
+                          eq_bits.sound _ _ (grind only (words, no)) in
+                        let none_yet : sub u.i (lit 0) ≡ u.i = bits_ext (omega wrap) in
+                        upto
+                          (λ k. at_index mem_bits now args.pat k ≡ at_index mem_bits now args.s k)
+                          (up (to_int u.i)) i13 (rw (given60, none_yet) at equal)
+                          (λ h. (eq0 given60 i13 i13<n (omega (words, here.invariant, h))).1.1)
+                          (omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat,
+                            small, room, u.i.fits, given61)))),
+                  (λ given62. grind only (routine, start.writes, can_read start, start.reads,
+                    start.apart, reads_old start, writes_old start, requires, here.invariant,
+                    here.owned.full, held_read start here.owned, test, no, given62),
+                  (λ given63. grind only (routine, start.writes, can_read start, start.reads,
+                    start.apart, reads_old start, writes_old start, requires, here.invariant,
+                    here.owned.full, held_read start here.owned, test, no, given63),
+                  (λ given64.
+                    let (_, (_, (_, (_, (_, (_, (_, (_, (_, (_, (_, (piv1, (_, (_, (_, (_,
+                        _)))))))))))))))) =
+                      here.invariant in
+                    let below = piv1 given64 in
+                    omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat, small,
+                      room, u.i.fits, below),
+                  (λ given65 i14 i14<n given66.
+                    (spot args.pat now.own
+                        (λ l e. full_pos (here.owned.full l (grind only (routine, e)))) i14 i14<n,
+                      (let (_, (_, (_, (_, (_, (_, (_, (_, (_, (_, (_, (piv1, (_, (_, (_, (_,
+                            _)))))))))))))))) =
+                          here.invariant in
+                        let below = piv1 given65 in
+                        spot args.s now.own
+                          (λ l e. full_pos (here.owned.full l (grind only (routine, e)))) i14
+                          (omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat,
+                            small, room, u.i.fits, given66, below)),
+                      grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                        reads_old start, writes_old start, requires, here.invariant,
+                        here.owned.full, held_read start here.owned, test, no, given65, i14<n,
+                        given66))),
+                  (λ given67.
+                    (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                        reads_old start, writes_old start, requires, here.invariant,
+                        here.owned.full, held_read start here.owned, test, no, given67),
+                      (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                        reads_old start, writes_old start, requires, here.invariant,
+                        here.owned.full, held_read start here.owned, test, no, given67),
+                      grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                        reads_old start, writes_old start, requires, here.invariant,
+                        here.owned.full, held_read start here.owned, test, no, given67))),
+                  (λ given68 i15 i15<n given69.
+                    (spot args.pat now.own
+                        (λ l e. full_pos (here.owned.full l (grind only (routine, e)))) i15 i15<n,
+                      (let (_, (_, (_, (_, (_, (_, (_, (_, (_, (_, (piv0, (_, (_, (_, (_, (_,
+                            _)))))))))))))))) =
+                          here.invariant in
+                        let above = piv0 given68.0 in
+                        spot_at args.s now.own
+                          (λ l e. full_pos (here.owned.full l (grind only (routine, e))))
+                          (sub (word i15) (lit 1))
+                          (omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat,
+                            small, room, u.i.fits, given69.0, given69.1, above))
+                          (omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat,
+                            small, room, u.i.fits, given69.0, given69.1, above)),
+                      let (_, (_, (_, (_, (_, (_, (_, (_, (_, (_, (_, (_, (_, (_, (eq2, (_,
+                            _)))))))))))))))) =
+                          here.invariant in
+                        let equal : at_index mem_bits now args.pat (up (to_int u.i))
+                            ≡ at_index mem_bits now args.s (up (to_int (sub u.i u.shift))) =
+                          eq_bits.sound _ _ (grind only (words, no)) in
+                        upto
+                          (λ k.
+                            at_index mem_bits now args.pat k
+                            ≡ at_index mem_bits now args.s (up (to_int (sub (word k) (lit 1)))))
+                          (up (to_int u.i)) i15
+                          (let same : word (up (to_int u.i)) ≡ u.i = bits_ext (
+                              omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s,
+                                in_pat, small, room, u.i.fits)) in
+                            rw same (rw given68.0 at equal))
+                          (λ h.
+                            (eq2 given68 i15 i15<n
+                              (given69.0, omega (words, here.invariant, h))).1.1)
+                          (omega (wrap, sizes args.pat, sizes args.s, here.invariant, in_s, in_pat,
+                            small, room, u.i.fits, given69.1)))),
+                  (λ given70 i16 i16<n given71.
+                    (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                        reads_old start, writes_old start, requires, here.invariant,
+                        here.owned.full, held_read start here.owned, test, no, given70, i16<n,
+                        given71),
+                      (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                        reads_old start, writes_old start, requires, here.invariant,
+                        here.owned.full, held_read start here.owned, test, no, given70, i16<n,
+                        given71),
+                      grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                        reads_old start, writes_old start, requires, here.invariant,
+                        here.owned.full, held_read start here.owned, test, no, given70, i16<n,
+                        given71))),
+                  λ given72.
+                    (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                        reads_old start, writes_old start, requires, here.invariant,
+                        here.owned.full, held_read start here.owned, test, no, given72),
+                      (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                        reads_old start, writes_old start, requires, here.invariant,
+                        here.owned.full, held_read start here.owned, test, no, given72),
+                      grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                        reads_old start, writes_old start, requires, here.invariant,
+                        here.owned.full, held_read start here.owned, test, no,
+                        given72)))))))))))))))))));
+        }))
+
+  exit : G.Loop1_exit q w args o
+  exit now u here test = record {
+    then = λ yes3. record {
+      then = λ yes4. record {
+        then = λ yes5. finishes here.owned λ back can.
+            (λ given73.
+                (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                    reads_old start, writes_old start, requires, here.invariant, here.owned.full,
+                    held_read start here.owned, test, yes3, yes4, yes5, can, given73),
+                  (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                    reads_old start, writes_old start, requires, here.invariant, here.owned.full,
+                    held_read start here.owned, test, yes3, yes4, yes5, can, given73),
+                  omega (words, text_len_is, requires, here.invariant, held_read start here.owned,
+                    test, yes3, yes4, yes5, given73))),
+              (λ given74. omega (wrap, requires, here.invariant, yes4),
+              (λ given75. grind only (routine, start.writes, can_read start, start.reads,
+                start.apart, reads_old start, writes_old start, requires, here.invariant,
+                here.owned.full, held_read start here.owned, test, yes3, yes4, yes5, can, given75),
+              λ given76. (absurd (grind only (numbers, words, test, yes3, yes4, given76.1.1)),
+                (absurd (grind only (numbers, words, test, yes3, yes4, given76.1.1)),
+                absurd (grind only (numbers, words, test, yes3, yes4, given76.1.1)))))));
+        otherwise = λ no5. finishes here.owned λ back can.
+            (λ given77.
+                (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                    reads_old start, writes_old start, requires, here.invariant, here.owned.full,
+                    held_read start here.owned, test, yes3, yes4, no5, can, given77),
+                  (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                    reads_old start, writes_old start, requires, here.invariant, here.owned.full,
+                    held_read start here.owned, test, yes3, yes4, no5, can, given77),
+                  grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                    reads_old start, writes_old start, requires, here.invariant, here.owned.full,
+                    held_read start here.owned, test, yes3, yes4, no5, can, given77))),
+              (λ given78.
+                let (_, (_, (_, (sh, (_, (_, (_, (_, (_, (_, (piv0, (_, (_, (_, (_, (_,
+                    _)))))))))))))))) =
+                  here.invariant in
+                let one : u.shift ≡ lit 1 = sh λ e. absurd (grind only (numbers, words, no5, e)) in
+                let above = subst (λ x. Z.◌≤◌ (Z.of_nat 0) (to_int x)) given78 (piv0 one) in
+                absurd (minus_one above),
+              (λ given79.
+                let (_, (_, (_, (sh, (_, (_, (_, (_, (_, (_, (piv0, (_, (_, (_, (_, (_,
+                    _)))))))))))))))) =
+                  here.invariant in
+                let one : u.shift ≡ lit 1 = sh λ e. absurd (grind only (numbers, words, no5, e)) in
+                λ e.
+                  let above = subst (λ x. Z.◌≤◌ (Z.of_nat 0) (to_int x)) e (piv0 one) in
+                  absurd (minus_one above),
+              λ given80.
+                (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                    reads_old start, writes_old start, requires, here.invariant, here.owned.full,
+                    held_read start here.owned, test, yes3, yes4, no5, can, given80),
+                  (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                    reads_old start, writes_old start, requires, here.invariant, here.owned.full,
+                    held_read start here.owned, test, yes3, yes4, no5, can, given80),
+                  grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                    reads_old start, writes_old start, requires, here.invariant, here.owned.full,
+                    held_read start here.owned, test, yes3, yes4, no5, can, given80))))));
+      };
+      otherwise = λ no4. finishes here.owned λ back can.
+          (λ given81.
+              (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, requires, here.invariant, here.owned.full,
+                  held_read start here.owned, test, yes3, no4, can, given81),
+                (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, requires, here.invariant, here.owned.full,
+                  held_read start here.owned, test, yes3, no4, can, given81),
+                grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, requires, here.invariant, here.owned.full,
+                  held_read start here.owned, test, yes3, no4, can, given81))),
+            (λ given82. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, requires, here.invariant, here.owned.full,
+              held_read start here.owned, test, yes3, no4, can, given82),
+            (λ given83. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, requires, here.invariant, here.owned.full,
+              held_read start here.owned, test, yes3, no4, can, given83),
+            λ given84.
+              (let (_, (le_pat, (_, (sh, (_, (_, (_, (_, (_, (none, (piv0, (piv1, (_, (differs, (_,
+                      (_, _)))))))))))))))) =
+                    here.invariant in
+                  let one : u.shift ≡ lit 1 = sh λ e. absurd (given84.1.0 (none e)) in
+                  let above = piv0 one in
+                  let below = piv1 one in
+                  spot_at args.pat back (λ l e. can l (grind only (routine, e))) u.pivot above
+                    (omega (words, le_pat, above, below)),
+                (let (_, (le_pat, (_, (sh, (_, (_, (_, (_, (_, (none, (piv0, (piv1, (_, (differs,
+                      (_, (_, _)))))))))))))))) =
+                    here.invariant in
+                  let one : u.shift ≡ lit 1 = sh λ e. absurd (given84.1.0 (none e)) in
+                  let above = piv0 one in
+                  let below = piv1 one in
+                  spot_at args.s back (λ l e. can l (grind only (routine, e))) u.pivot above
+                    (omega (words, given84.1.1, above)),
+                let (_, (le_pat, (_, (sh, (_, (_, (_, (_, (_, (none, (piv0, (piv1, (_, (differs, (_,
+                      (_, _)))))))))))))))) =
+                    here.invariant in
+                  let one : u.shift ≡ lit 1 = sh λ e. absurd (given84.1.0 (none e)) in
+                  let above = piv0 one in
+                  let below = piv1 one in
+                  λ e. (differs one).1.1 (
+                    sym (at_hold mem_bits now back args.pat _)
+                    ∙ e
+                    ∙ at_hold mem_bits now back args.s _))))));
+    };
+    otherwise = λ no3. finishes here.owned λ back can.
+        (λ given85.
+            (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, requires, here.invariant, here.owned.full,
+                held_read start here.owned, test, no3, can, given85),
+              (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, requires, here.invariant, here.owned.full,
+                held_read start here.owned, test, no3, can, given85),
+              grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, requires, here.invariant, here.owned.full,
+                held_read start here.owned, test, no3, can, given85))),
+          (λ given86.
+            let (_, (_, (_, (_, (_, (_, (bad1, (_, (_, (_, (piv0, (_, (_, (_, (_, (_,
+                _)))))))))))))))) =
+              here.invariant in
+            let one : u.shift ≡ lit 1 = bad1 no3 in
+            let above = subst (λ x. Z.◌≤◌ (Z.of_nat 0) (to_int x)) given86 (piv0 one) in
+            absurd (minus_one above),
+          (λ given87.
+            let (_, (_, (_, (_, (_, (_, (bad1, (_, (_, (_, (piv0, (_, (_, (_, (_, (_,
+                _)))))))))))))))) =
+              here.invariant in
+            let one : u.shift ≡ lit 1 = bad1 no3 in
+            λ e.
+              let above = subst (λ x. Z.◌≤◌ (Z.of_nat 0) (to_int x)) e (piv0 one) in
+              absurd (minus_one above),
+          λ given88.
+            (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, requires, here.invariant, here.owned.full,
+                held_read start here.owned, test, no3, can, given88),
+              (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, requires, here.invariant, here.owned.full,
+                held_read start here.owned, test, no3, can, given88),
+              grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, requires, here.invariant, here.owned.full,
+                held_read start here.owned, test, no3, can, given88))))));
+  }
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      loops (unchanged start) (omega (words, text_len_is, requires))
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, requires),
+          (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, requires),
+          (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, requires),
+          (λ given. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, requires, given),
+          (λ given2. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, requires, given2),
+          (λ given3. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, requires, given3),
+          (λ given4. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, requires, given4),
+          (λ given5. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, requires, given5),
+          (λ given6 i i<n given7. (omega (words, text_len_is, requires, given6, i<n, given7),
+            (omega (words, text_len_is, requires, given6, i<n, given7),
+            omega (wrap, requires, i<n, given7))),
+          (λ given8. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, requires, given8),
+          (λ given9. omega (wrap, requires),
+          (λ given10. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, requires, given10),
+          (λ given11 i2 i2<n given12. (omega (wrap, requires, i2<n, given12),
+            (omega (wrap, requires, i2<n, given12), omega (wrap, requires, i2<n, given12))),
+          (λ given13. (omega (wrap, requires), (omega (wrap, requires),
+            grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, requires, given13))),
+          (λ given14 i3 i3<n given15. (omega (words, text_len_is, requires, given14, i3<n, given15),
+            (omega (words, text_len_is, requires, given14, i3<n, given15),
+            omega (wrap, requires, i3<n, given15))),
+          (λ given16 i4 i4<n given17.
+            (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, requires, given16, i4<n, given17),
+              (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, requires, given16, i4<n, given17),
+              grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, requires, given16, i4<n, given17))),
+          λ given18.
+            (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, requires, given18),
+              (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, requires, given18),
+              grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, requires, given18)))))))))))))))))))
+        (body w q args o start requires) (exit w q args o start requires))

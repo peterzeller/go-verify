@@ -21,6 +21,7 @@ func head(ptr *node) int {
     ensures result == list(ptr)[0]
 }
 
+// gobra-diff[contract]: Gobra has `requires p > 0`.
 func (ptr *node) sum() (res int) {
     borrows ptr != nil && read(list(ptr))
 }

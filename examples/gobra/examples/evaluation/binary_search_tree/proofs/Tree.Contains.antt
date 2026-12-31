@@ -1,0 +1,157 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Auto use routine
+from goverify.GV.Facts use in_object
+use goverify.GV.Owned as T
+from goverify.GV.Proof use can_read, reads_old, unchanged
+from goverify.GV.Solve use words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use Loc
+use goverify.Generated.examples_evaluation_binary_5fsearch_5ftree_Definitions_binary_5fsearch_5ftree as D1
+use goverify.Generated.examples_evaluation_binary_5fsearch_5ftree_Tree_2eContains as G
+use goverify.Lemmas.Lookup as F
+use goverify.Lemmas.RootedTree as R
+use goverify.Lemmas.SearchTree as N
+use goverify.Lemmas.Sorted as S
+from std.Bool use true
+from std.Path use subst, sym, ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given5. ((grind only start.apart, grind only (routine, can_read start)),
+        λ i7 i7<n i8 i8<n.
+          (grind only (routine, start.writes, start.apart, D1.open_nodes, D1.close_nodes,
+              D1.open_tree, D1.close_tree, given5, i7<n, i8<n),
+            (grind only (routine, start.writes, start.apart, D1.open_nodes, D1.close_nodes,
+              D1.open_tree, D1.close_tree, given5, i7<n, i8<n),
+            tt)))),
+    λ requires.
+      let there = R.rooted w.heap args.t (grind only start.apart) in
+      let tree = R.is w.heap args.t there in
+      let old : (l : Loc) → (R.whole w.heap args.t).nodes l ≡ true → l.0 < w.next =
+        λ l e. reads_old start l (grind only e) in
+      let order : S.Sorted (R.whole w.heap args.t).value =
+        λ i h j k. grind only (routine, words, requires.1.1 i h j k) in
+      (grind only (routine, there.there, tree.nodes, in_object, can_read start),
+        record {
+          then = λ yes. finishes (unchanged start) λ back can. (((tree.ok,
+                  grind only (routine, can)),
+                λ i i<n i2 i2<n.
+                  (grind only (routine, start.writes, start.apart, D1.open_nodes, D1.close_nodes,
+                      D1.open_tree, D1.close_tree, requires, yes, can, i<n, i2<n),
+                    (grind only (routine, start.writes, start.apart, D1.open_nodes, D1.close_nodes,
+                      D1.open_tree, D1.close_tree, requires, yes, can, i<n, i2<n),
+                    grind only (words, order i i<n i2 i2<n)))),
+              (λ given.
+                (grind only (routine, start.writes, start.apart, D1.open_nodes, D1.close_nodes,
+                    D1.open_tree, D1.close_tree, requires, yes, can, given),
+                  grind only (routine, start.writes, start.apart, D1.open_nodes, D1.close_nodes,
+                    D1.open_tree, D1.close_tree, requires, yes, can, given)),
+              (((tree.ok, grind only (routine, can)), tt),
+              λ given2. grind only (routine, start.writes, start.apart, D1.open_nodes,
+                D1.close_nodes, D1.open_tree, D1.close_tree, requires, yes, can, given2))));
+          otherwise = λ no.
+              (grind only (routine, there.there, tree.nodes, in_object, can_read start),
+                record {
+                  meets = deps;
+                  lent = record {
+                    apart = grind only (routine, there.ok);
+                    full = grind only (routine, start.writes, start.apart, D1.open_nodes,
+                        D1.close_nodes, D1.open_tree, D1.close_tree, requires, no);
+                    part = grind only (routine, tree.nodes, can_read start);
+                  };
+                  requires = λ lent can.
+                      (grind only (routine, start.writes, start.apart, D1.open_nodes,
+                          D1.close_nodes, D1.open_tree, D1.close_tree, requires, no, can),
+                        (grind only (routine, start.writes, start.apart, D1.open_nodes,
+                          D1.close_nodes, D1.open_tree, D1.close_tree, requires, no, can),
+                        ((there.ok, grind only (routine, can)),
+                        λ i3 i3<n i4 i4<n.
+                          (grind only (routine, start.writes, start.apart, D1.open_nodes,
+                              D1.close_nodes, D1.open_tree, D1.close_tree, requires, no, can, i3<n,
+                              i4<n),
+                            (grind only (routine, start.writes, start.apart, D1.open_nodes,
+                              D1.close_nodes, D1.open_tree, D1.close_tree, requires, no, can, i3<n,
+                              i4<n),
+                            grind only
+                              (words, subst S.Sorted tree.value order i3 i3<n i4 i4<n))))));
+                  then = λ r later _ _ returned.
+                      finishes
+                        (record {
+                          apart =
+                              let kept : T.Found (R.whole w.heap args.t)
+                                  (R.whole later.heap args.t) =
+                                D1.keep_tree w.heap later.heap args.t tree.ok
+                                  (grind only (routine, returned.frame.heap, old)) in
+                              grind only (routine, kept.ok);
+                          full = grind only (routine, start.writes, start.apart, D1.open_nodes,
+                              D1.close_nodes, D1.open_tree, D1.close_tree, requires, no);
+                          part =
+                              let kept : T.Found (R.whole w.heap args.t)
+                                  (R.whole later.heap args.t) =
+                                D1.keep_tree w.heap later.heap args.t tree.ok
+                                  (grind only (routine, returned.frame.heap, old)) in
+                              let kept_root : T.Found (N.tree w.heap (R.root w.heap args.t))
+                                  (N.tree later.heap (R.root w.heap args.t)) =
+                                D1.keep_nodes w.heap later.heap _ there.ok
+                                  (grind only (routine, returned.frame.heap, old, tree.nodes)) in
+                              grind only (routine, kept.same.nodes, kept_root.same.nodes,
+                                tree.nodes, returned.frame.own, returned.gains.part, start.reads,
+                                can_read start, old);
+                        })
+                        λ back can.
+                          ((let kept : T.Found (R.whole w.heap args.t) (R.whole later.heap args.t) =
+                                  D1.keep_tree w.heap later.heap args.t tree.ok
+                                    (grind only (routine, returned.frame.heap, old)) in
+                                (kept.ok, grind only (routine, can)),
+                              λ i5 i5<n i6 i6<n.
+                                (grind only (routine, start.writes, start.apart, D1.open_nodes,
+                                    D1.close_nodes, D1.open_tree, D1.close_tree, requires, no, can,
+                                    i5<n, i6<n),
+                                  (grind only (routine, start.writes, start.apart, D1.open_nodes,
+                                    D1.close_nodes, D1.open_tree, D1.close_tree, requires, no, can,
+                                    i5<n, i6<n),
+                                  let kept : T.Found (R.whole w.heap args.t)
+                                        (R.whole later.heap args.t) =
+                                      D1.keep_tree w.heap later.heap args.t tree.ok
+                                        (grind only (routine, returned.frame.heap, old)) in
+                                    grind only (words,
+                                      subst S.Sorted kept.same.value order i5 i5<n i6 i6<n)))),
+                            (λ given3.
+                              (let kept : T.Found (R.whole w.heap args.t)
+                                      (R.whole later.heap args.t) =
+                                    D1.keep_tree w.heap later.heap args.t tree.ok
+                                      (grind only (routine, returned.frame.heap, old)) in
+                                  (kept.ok, grind only (routine, can)),
+                                let kept : T.Found (R.whole w.heap args.t)
+                                      (R.whole later.heap args.t) =
+                                    D1.keep_tree w.heap later.heap args.t tree.ok
+                                      (grind only (routine, returned.frame.heap, old)) in
+                                  let kept_root : T.Found (N.tree w.heap (R.root w.heap args.t))
+                                      (N.tree later.heap (R.root w.heap args.t)) =
+                                    D1.keep_nodes w.heap later.heap _ there.ok (
+                                      grind only (routine, returned.frame.heap, old, tree.nodes)) in
+                                  subst (F.Has args.value)
+                                    (sym kept_root.same.value ∙ sym tree.value ∙ kept.same.value)
+                                    (returned.ensures.1.1.0 given3).1),
+                            ((let kept : T.Found (R.whole w.heap args.t)
+                                    (R.whole later.heap args.t) =
+                                  D1.keep_tree w.heap later.heap args.t tree.ok
+                                    (grind only (routine, returned.frame.heap, old)) in
+                                (kept.ok, grind only (routine, can)),
+                              tt),
+                            λ given4.
+                              let kept : T.Found (R.whole w.heap args.t)
+                                  (R.whole later.heap args.t) =
+                                D1.keep_tree w.heap later.heap args.t tree.ok
+                                  (grind only (routine, returned.frame.heap, old)) in
+                              let kept_root : T.Found (N.tree w.heap (R.root w.heap args.t))
+                                  (N.tree later.heap (R.root w.heap args.t)) =
+                                D1.keep_nodes w.heap later.heap _ there.ok
+                                  (grind only (routine, returned.frame.heap, old, tree.nodes)) in
+                              returned.ensures.1.1.1.1 (returned.ensures.1.1.1.0.0,
+                                subst (F.Has args.value)
+                                  (sym kept.same.value ∙ tree.value ∙ kept_root.same.value)
+                                  given4.1))));
+                });
+        }))

@@ -1,0 +1,28 @@
+from goverify.GV.Auto use arrays, machine, routine
+from goverify.GV.Proof use can_read, nothing, nothing_lent, reads_old, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use len, text_len, to_int
+use goverify.Generated.features_arrays_array_2dliteral_2dsimple3_test3 as G
+use native.Int as Z
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      (grind only (routine, start.writes, can_read start, start.reads, start.apart, reads_old start,
+          writes_old start),
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start),
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start),
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start),
+        record {
+          meets = deps;
+          lent = nothing_lent;
+          requires = λ lent can.
+              unfold machine len text_len to_int arrays in
+              grind only (Z.linear, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, can);
+          then = λ r later _ _ returned. finishes nothing λ _ _. tt;
+        })))))

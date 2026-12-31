@@ -2,6 +2,7 @@
 
 package pkg
 
+// gobra-diff[permission]: Gobra has `requires acc(&x.val, dividend/2) && x.val == 42`.
 func constPerm(x *cell) {
     borrows read(x)
     requires x != nil

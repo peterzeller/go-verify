@@ -2,6 +2,7 @@
 
 package pkg
 
+// gobra-diff[code]: `_ = n` is added, because Go rejects unused variables.
 func foo() {
 	var n int
 	_ = n

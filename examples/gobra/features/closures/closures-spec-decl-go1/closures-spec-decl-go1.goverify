@@ -9,6 +9,8 @@ contract Greater for func(int) int {
     }
 }
 
+// gobra-diff[added]: `requires c is Greater`.
+// gobra-diff[added]: `ensures r > 1`.
 func hof(c func(int) int) (r int) {
     requires c is Greater
     ensures r > 1

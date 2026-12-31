@@ -1,0 +1,19 @@
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.features_arrays_array_2dtype_2dsimple4_bar2 as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    (tt, λ requires.
+      record {
+        meets = deps.0;
+        lent = nothing_lent;
+        requires = λ _ _. tt;
+        then = λ r later _ _ returned. record {
+          meets = deps.1;
+          lent = nothing_lent;
+          requires = λ _ _. tt;
+          then = λ r2 later2 _ _ returned2. finishes nothing λ _ _. tt;
+        };
+      })

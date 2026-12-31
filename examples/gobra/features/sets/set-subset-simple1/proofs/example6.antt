@@ -1,0 +1,17 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Collect use collections
+from goverify.GV.Proof use can_read, nothing, nothing_asked, reads_old, writes_old
+from goverify.GV.Solve use text_len_is, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.features_sets_set_2dsubset_2dsimple1_example6 as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      (λ x x2 x3 given. grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, given),
+        nothing_asked,
+        (λ x4 x5 x6 given2. grind only (words, text_len_is, collections, start.writes,
+          can_read start, start.reads, start.apart, reads_old start, writes_old start, given2),
+        nothing_asked, finishes nothing λ _ _. tt)))

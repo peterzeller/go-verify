@@ -8,5 +8,5 @@ import B "github.com/peterzeller/go-verify/examples/gobra/issues/000190/pkg"
 func nonInitialized(t *B.T) {
     borrows write(t)
     requires t != nil
-    // gobra[pointer dereference]: requires *t == B.T{}
+    // TODO gobra[pointer dereference]: requires *t == B.T{}
 }

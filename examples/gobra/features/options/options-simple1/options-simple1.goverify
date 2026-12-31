@@ -3,62 +3,62 @@
 package pkg
 
 func test1() {
-    // gobra[option]: o1 option[int]
-    // gobra[option]: o2 option[option[option[bool]]]
+    // TODO gobra[option]: o1 option[int]
+    // TODO gobra[option]: o2 option[option[option[bool]]]
 }
 
 func test2() {
-    // gobra[option]: opt option[bool]
-    // gobra[option]: opt = none[bool]
+    // TODO gobra[option]: opt option[bool]
+    // TODO gobra[option]: opt = none[bool]
 }
 
 func test3() {
-    // gobra[option]: opt option[int]
-    // gobra[option]: opt = some(34)
+    // TODO gobra[option]: opt option[int]
+    // TODO gobra[option]: opt = some(34)
 }
 
 func test4(b bool) {
-    // gobra[option]: opt option[bool]
-    // gobra[option]: opt = some(false || b)
-    // gobra[option]: assert get(opt) == b
+    // TODO gobra[option]: opt option[bool]
+    // TODO gobra[option]: opt = some(false || b)
+    // TODO gobra[option]: assert get(opt) == b
 }
 
 func test5(val int) {
-    // gobra[option]: assert get(some(val)) == val
+    // TODO gobra[option]: assert get(some(val)) == val
 }
 
 func test6() {
     // gobra-note[ghost parameter]: o option[int]
-    // gobra[option]: requires o != none[int]
-    // gobra[option]: assert some(get(o)) == o
+    // TODO gobra[option]: requires o != none[int]
+    // TODO gobra[option]: assert some(get(o)) == o
 }
 
 func test7() {
     // gobra-note[ghost result]: opt option[int]
-    // gobra[option]: ensures opt != none[int]
-    // gobra[option]: ensures get(opt) == 23
-    // gobra[option]: opt = some(23)
+    // TODO gobra[option]: ensures opt != none[int]
+    // TODO gobra[option]: ensures get(opt) == 23
+    // TODO gobra[option]: opt = some(23)
 }
 
 func test8() {
-    // gobra[option]: assert get(none[int]) == get(none[int])
+    // TODO gobra[option]: assert get(none[int]) == get(none[int])
 }
 
 func test9() {
-    // gobra[option]: assert none[int] != some(get(none[int]))
+    // TODO gobra[option]: assert none[int] != some(get(none[int]))
 }
 
 func test10() {
-    // gobra[option]: o option[int]
-    // gobra[option]: o = some(12)
-    // gobra[option]: assert o != none[int]
-    // gobra[option]: assert get(o) == 12
+    // TODO gobra[option]: o option[int]
+    // TODO gobra[option]: o = some(12)
+    // TODO gobra[option]: assert o != none[int]
+    // TODO gobra[option]: assert get(o) == 12
 }
 
 func test11() {
     // gobra-note[ghost parameter]: o option[int]
-    // gobra[option]: requires o != none[int]
-    // gobra[option]: assert o == some(get(o))
-    // gobra[option]: assert exists v int :: o == some(v)
-    // gobra[sequence]: assert 0 < len(seq(o))
+    // TODO gobra[option]: requires o != none[int]
+    // TODO gobra[option]: assert o == some(get(o))
+    // TODO gobra[option]: assert exists v int :: o == some(v)
+    // TODO gobra[sequence]: assert 0 < len(seq(o))
 }

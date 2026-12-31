@@ -1,5 +1,5 @@
 // Ported from the Gobra test stats_collector/pkg2/pkg2.gobra.
-// Go only lets other packages use exported names, so width, height, radius are capitalized here.
+// gobra-diff[reason]: Go only lets other packages use exported names, so width, height, radius are capitalized here.
 
 package pkg2
 

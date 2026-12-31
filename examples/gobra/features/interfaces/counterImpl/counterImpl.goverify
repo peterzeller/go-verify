@@ -1,5 +1,5 @@
 // Ported from the Gobra test regressions/features/interfaces/counterImpl/counterImpl.gobra.
-// Go only lets other packages use exported names, so counter, hasNext, next, f, max are capitalized here.
+// gobra-diff[reason]: Go only lets other packages use exported names, so counter, hasNext, next, f, max are capitalized here.
 
 package counterImpl
 
@@ -10,6 +10,10 @@ func (x *Counter) HasNext() (res bool) {
     ensures res == (x.F < x.Max)
 }
 
+// gobra-diff[contract]: Gobra has `requires acc(&x.f) && acc(&x.max, 1/2) && x.hasNext()`.
+// gobra-diff[contract]: Gobra has `ensures y.(int) == old(x.f)`.
+// gobra-diff[added]: `requires (x.F < x.Max)`.
+// gobra-diff[permission]: Gobra has `ensures acc(&x.f) && acc(&x.max, 1/2) && x.f == old(x.f)+1 && typeOf(y) == type[int]`.
 func (x *Counter) Next() (y interface{}) {
     borrows write(x)
     requires x != nil

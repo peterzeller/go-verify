@@ -1,0 +1,18 @@
+from goverify.GV.Auto use literals, maps, routine, written
+from goverify.GV.Collect use collections
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Solve use auto
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.features_options_options_2dsimple2_test7 as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (grind only routine,
+    λ requires. record {
+      meets = deps;
+      lent = nothing_lent;
+      requires = λ _ _. tt;
+      then = λ r later _ _ returned.
+          finishes nothing
+            λ back can. unfold literals in grind only (auto, maps, written, collections, requires);
+    })

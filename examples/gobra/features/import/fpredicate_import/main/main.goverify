@@ -5,7 +5,7 @@ package main
 import b "github.com/peterzeller/go-verify/examples/gobra/features/import/fpredicate_import/bar"
 
 func foo() {
-    // gobra[predicate]: fold b.RectMem(&r)
+    // TODO gobra[predicate]: fold b.RectMem(&r)
 }
 
 func assert(ok bool) {

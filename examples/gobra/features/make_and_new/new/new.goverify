@@ -2,6 +2,7 @@
 
 package main
 
+// gobra-diff[contract]: Gobra has `assert forall i int :: (0 <= i && i < 5) ==> (*newArr)[i] == 0`.
 func main() {
     before return { assert forall i in 0..5 { newArr[i] == 0 } }
 }

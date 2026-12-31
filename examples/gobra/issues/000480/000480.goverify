@@ -3,7 +3,7 @@
 package test
 
 func f() {
-    // gobra[permission]: assert acc(&sharedArray)
-    // gobra[permission]: assert acc(&sharedArray[0])
-    // gobra[permission]: assert acc(&sharedArray[0].i)
+    // TODO gobra[permission]: assert acc(&sharedArray)
+    // TODO gobra[permission]: assert acc(&sharedArray[0])
+    // TODO gobra[permission]: assert acc(&sharedArray[0].i)
 }

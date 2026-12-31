@@ -18,10 +18,12 @@ func example4(x int, y int) {
 
 }
 
+// gobra-diff[code]: Gobra has `ghost xs := seq[1..10]`, `ghost ys := seq[bool] { false, false }`.
 func example5() {
 
 }
 
+// gobra-diff[code]: Gobra has `ghost b1 := x elem xs elem ys`, `ghost b2 := (x elem xs) elem ys`.
 func example6(x int) {
 
 }

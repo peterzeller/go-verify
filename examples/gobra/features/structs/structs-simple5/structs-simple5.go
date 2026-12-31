@@ -17,6 +17,7 @@ func (t *Test) B() (res int) {
 	return
 }
 
+// gobra-diff[code]: Gobra has `res := t.B(1/2)`.
 func main() {
 	t := &Test{0, 42}
 	res := t.B()

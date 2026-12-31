@@ -3,9 +3,9 @@
 package pkg
 
 func test1() {
-    // gobra[quantifier]: requires forall p Point :: p.x < p.y
+    // TODO gobra[quantifier]: requires forall p Point :: p.x < p.y
 }
 
 func test2(p Point) {
-    // gobra[quantifier]: assert forall n int :: p.x <= n && n < p.y ==> p.x < p.y
+    // TODO gobra[quantifier]: assert forall n int :: p.x <= n && n < p.y ==> p.x < p.y
 }

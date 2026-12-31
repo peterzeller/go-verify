@@ -2,10 +2,12 @@
 
 package floats
 
+// TODO the contract is false if the result is NaN, because NaN == NaN is false.
 func f(x float32, y float32) (res float32) {
     ensures res == x + y
 }
 
+// TODO the contract is false if the result is NaN, because NaN == NaN is false.
 func g(x float64, y float64) (res float64) {
     ensures res == x * y
 }

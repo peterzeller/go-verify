@@ -1,0 +1,63 @@
+-- A value of a sequence is in the set and in the multiset of its values.
+from Prim.Native.Nat use suc, ◌<◌, ◌≤◌
+from goverify.GV.Collect use Within, has_joined, has_nth, times_none, times_some
+from goverify.GV.Contents use by, distinct, has, times
+from goverify.GV.Facts use discr
+from goverify.GV.World use Eq, count, joined
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub is_member :
+    {A : Type 0} (a : Eq A) (z x : A) (xs : List A) → Within z x xs → has (by a) x xs ≡ true
+is_member a z x xs (i, inside, same) =
+    subst (λ y. has (by a) y xs ≡ true) same (has_nth a z xs i inside)
+
+pub place_of :
+    {A : Type 0} (a : Eq A) (z x : A) (xs : List A) → has (by a) x xs ≡ true → Within z x xs
+unfolding has by
+place_of a z x [] h = absurd (discr (sym h))
+place_of a z x (y ∷ xs) h = go (a.same x y) refl h (place_of a z x xs)
+  where
+    go : (b : Bool)
+        → a.same x y ≡ b
+        → b || has (by a) x xs ≡ true
+        → (has (by a) x xs ≡ true → Within z x xs)
+        → Within z x (y ∷ xs)
+    go true same h rest = (0, omega, sym (a.sound x y same))
+    go false _ h rest = let (i, inside, same) = rest h in (suc i, omega inside, same)
+
+pub counted :
+    {A : Type 0} (a : Eq A) (z x : A) (xs : List A) → Within z x xs → 0 < times (by a) x xs
+counted a z x xs h = times_some (by a) x xs (is_member a z x xs h)
+
+pub place_of_counted :
+    {A : Type 0} (a : Eq A) (z x : A) (xs : List A) → 0 < times (by a) x xs → Within z x xs
+place_of_counted a z x xs h = go (has (by a) x xs) refl
+  where
+    go : (b : Bool) → has (by a) x xs ≡ b → Within z x xs
+    go true e = place_of a z x xs e
+    go false e = absurd (omega (h, times_none (by a) x xs e))
+
+-- A set has at most as many values as the sequence.
+pub no_more : {A : Type 0} (a : Eq A) (xs : List A) → count (distinct (by a) xs) ≤ count xs
+unfolding distinct
+no_more a [] = omega
+no_more a (x ∷ xs) = go (has (by a) x xs) (no_more a xs)
+  where
+    go : (b : Bool)
+        → count (distinct (by a) xs) ≤ count xs
+        → count (cond b (distinct (by a) xs) (x ∷ distinct (by a) xs)) ≤ suc (count xs)
+    go true h = omega h
+    go false h = omega h
+
+pub in_either_part : {A : Type 0} (a : Eq A) (z x : A) (xs ys : List A)
+    → Within z x ys
+    → has (by a) x (joined xs ys) ≡ true
+in_either_part a z x xs ys h =
+    has_joined (by a) x xs ys
+    ∙ subst (λ b. has (by a) x xs || b ≡ true) (sym (is_member a z x ys h)) (go (has (by a) x xs))
+  where
+    go : (b : Bool) → b || true ≡ true
+    go true = refl
+    go false = refl

@@ -2,8 +2,8 @@
 
 package pkg1
 
-// gobra[interface contract]: pred mem()
-// gobra[interface contract]: requires mem() decreases pure Size() bool
-// gobra[interface contract]: requires mem() && Size() ensures ret > 0 Area() (ret int)
+// TODO gobra[interface contract]: pred mem()
+// TODO gobra[interface contract]: requires mem() decreases pure Size() bool
+// TODO gobra[interface contract]: requires mem() && Size() ensures ret > 0 Area() (ret int)
 
 

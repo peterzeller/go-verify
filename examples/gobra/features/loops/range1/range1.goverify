@@ -2,6 +2,7 @@
 
 package pkg
 
+// gobra-diff[contract]: Gobra has `invariant 0 <= i && i <= len(x)`.
 func foo(x []uint) (max uint) {
     borrows write(x)
     requires len(x) > 0
@@ -13,6 +14,7 @@ func foo(x []uint) (max uint) {
     }
 }
 
+// gobra-diff[contract]: Gobra has `invariant 0 <= i && i <= len(x)`.
 func foo_arr() {
     loop as done {
         invariant forall k in 0..done { max >= x[k] }
@@ -24,11 +26,13 @@ func bar() {}
 
 func bar2() {
     loop as done {
+        invariant 0 <= done && done <= len(x)
         invariant sum == done * (done - 1) / 2
     }
     // gobra-note[permission]: invariant acc(x)
 }
 
+// TODO go-verify does not support this form of range yet.
 func foo2() {
     loop 1 {
         invariant true

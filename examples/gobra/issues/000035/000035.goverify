@@ -3,11 +3,13 @@
 package main
 
 // Assumed: the Gobra test gives this function no checked body.
-// gobra[signature: anonymous struct]: a contract cannot name this function or one of its types yet.
+// TODO gobra[signature: anonymous struct]: a contract cannot name this function or one of its types yet.
 // func foo() (res struct { Number int }) {
-//     // gobra[composite value]: ensures res == struct { Number int }{Number: 42}
+//     // TODO gobra[composite value]: ensures res == struct { Number int }{Number: 42}
 // }
 
+// gobra-diff[contract]: Gobra has `assert res2 == struct {Number int;}{42}`.
+// TODO calls foo, whose contract cannot be declared yet.
 func main() {
     assumes foo
 }

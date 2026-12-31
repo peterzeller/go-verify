@@ -6,6 +6,7 @@ func Get(x *int) int {
 	panic("abstract: the Gobra test assumes this contract")
 }
 
+// gobra-diff[code]: `_ = v`, `_ = i` are added, because Go rejects unused variables.
 func rangeArrShort(x *int) {
 	arr := [3]int{1, 2, 3}
 	var v int
@@ -17,6 +18,7 @@ func rangeArrShort(x *int) {
 	v = Get(x)
 }
 
+// gobra-diff[code]: `_ = v` is added, because Go rejects unused variables.
 func rangeArrAssign(x *int) {
 	arr := [3]int{1, 2, 3}
 	var v int
@@ -29,6 +31,7 @@ func rangeArrAssign(x *int) {
 	v = Get(x)
 }
 
+// gobra-diff[code]: `_ = v` is added, because Go rejects unused variables.
 func rangeSliceShort(x *int, s []int) {
 	var v int
 	_ = v
@@ -39,6 +42,7 @@ func rangeSliceShort(x *int, s []int) {
 	v = Get(x)
 }
 
+// gobra-diff[code]: `_ = v` is added, because Go rejects unused variables.
 func rangeSliceAssign(x *int, s []int) {
 	var v int
 	_ = v
@@ -50,6 +54,7 @@ func rangeSliceAssign(x *int, s []int) {
 	v = Get(x)
 }
 
+// gobra-diff[code]: `_ = v` is added, because Go rejects unused variables.
 func rangeMapShort(x *int, m map[int]int) {
 	var v int
 	_ = v
@@ -60,6 +65,7 @@ func rangeMapShort(x *int, m map[int]int) {
 	v = Get(x)
 }
 
+// gobra-diff[code]: `_ = v` is added, because Go rejects unused variables.
 func rangeMapAssign(x *int, m map[int]int) {
 	var v int
 	_ = v
