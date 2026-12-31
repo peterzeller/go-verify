@@ -136,7 +136,7 @@ func (s *source) missingBorrows(b *binding) []string {
 	for _, c := range b.captured() {
 		shared[c.obj] = c.ref
 	}
-	for n := range inside(fn.Body) {
+	for n := range s.evaluated(fn.Body) {
 		switch n := n.(type) {
 		case *ast.Ident:
 			if n != nil && shared[s.info.Uses[n]] {

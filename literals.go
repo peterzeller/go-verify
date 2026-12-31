@@ -80,6 +80,26 @@ type locals struct {
 // inside visits the nodes of a function body, but not the bodies of the
 // literals in it.
 func inside(root ast.Node) iter.Seq[ast.Node] {
+	return visit(root, func(ast.Node) bool { return false })
+}
+
+// evaluated is like inside, but leaves out the argument of a panic. The proof
+// shows that the panic is never reached, so the argument is never evaluated.
+func (s *source) evaluated(root ast.Node) iter.Seq[ast.Node] {
+	return visit(root, s.panics)
+}
+
+// panics reports whether a node is a call of the predeclared function panic.
+func (s *source) panics(n ast.Node) bool {
+	c, ok := n.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	_, name := builtinCall(&s.info, c)
+	return name == "panic"
+}
+
+func visit(root ast.Node, leaf func(ast.Node) bool) iter.Seq[ast.Node] {
 	return func(yield func(ast.Node) bool) {
 		more := true
 		ast.Inspect(root, func(n ast.Node) bool {
@@ -88,7 +108,7 @@ func inside(root ast.Node) iter.Seq[ast.Node] {
 			}
 			more = yield(n)
 			_, literal := n.(*ast.FuncLit)
-			return more && !literal
+			return more && !literal && !leaf(n)
 		})
 	}
 }
@@ -551,7 +571,7 @@ func (v *valueBuilder) resolveCallees(fn *function) {
 		pos    token.Position
 	}
 	uses := map[string]use{}
-	for n := range inside(fn.Body) {
+	for n := range v.source.evaluated(fn.Body) {
 		c, ok := n.(*ast.CallExpr)
 		if !ok {
 			continue

@@ -92,7 +92,7 @@ func TestFrontendRejections(t *testing.T) {
 		{"duplicate", "goverify", "package example", "package example\nfunc First(xs []int) int {}", invalid, "duplicate"},
 		{"global", "go", "func First", "var g int\nfunc First", verified, ""},
 		{"int width", "go", "xs[0]", "9223372036854775808", invalid, "overflows"},
-		{"unsupported", "go", "return xs[0]", "panic(0)", unsupported, "unsupported"},
+		{"unsupported", "go", "return xs[0]", "defer panic(0); return xs[0]", unsupported, "unsupported"},
 		{"borrow", "goverify", "read(xs)", "read(ys)", invalid, "undefined: ys"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

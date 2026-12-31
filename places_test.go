@@ -38,7 +38,7 @@ func TestPlaces(t *testing.T) {
 		{"unknown place", branch, "func F(n int) int { before line 3 { assert true } }", invalid, "expected loop, if, call or return"},
 		{"ambiguous call", calls, "func G(n int) {} func F(n int) { before call G { assert true } }", invalid, "before call G matches 2 places"},
 		{"other call", calls, "func G(n int) {} func F(n int) { before call H { assert true } }", invalid, "has no match"},
-		{"unreachable call", calls, "func G(n int) {} func F(n int) { unreachable G before call G 1 { assert true } }", invalid, "marks unreachable"},
+		{"unreachable call", calls, "func G(n int) {} func F(n int) { unreachable G before call G 1 { assert true } }", invalid, "inside a call that has to be unreachable"},
 		{"variable of a branch", "func F(n int) { if n > 0 { m := n; _ = m } }", "func F(n int) { after if { assert m == n } }", invalid, "m"},
 		{"variable declared later", "func G(n int) int { return n }\nfunc F(n int) { m := G(n); _ = m }", "func G(n int) int {} func F(n int) { before call G { assert m == n } }", invalid, "m"},
 		{"after a return", branch, "func F(n int) int { after return 1 { assert true } }", invalid, "nothing runs after a return"},

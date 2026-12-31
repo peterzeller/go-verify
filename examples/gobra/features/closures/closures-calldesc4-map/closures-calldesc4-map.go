@@ -30,7 +30,7 @@ type CntFrom struct {
 	from int
 }
 
-// gobra-diff[code]: the `panic` is added, because the Gobra test has no `return`.
+// gobra-diff[code]: the `return` is added, because Go requires one.
 // gobra-diff[code]: Gobra has `cl := func(ghost seq[int], int)(y int) {`.
 func test2() {
 	v := []int{1, 2, 3}
@@ -38,7 +38,7 @@ func test2() {
 	cl := func(int) (y int) {
 		y = n
 		n += 1
-		panic("no return in the Gobra test")
+		return
 	}
 	mapVec(v, CntFrom{&n, 7}, cl)
 	assert(v[0] == 7)

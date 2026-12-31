@@ -179,7 +179,7 @@ The element type of a `Ref`, `Slice` or `Dict` is only a label. An antt record c
 
 ### Why does this rule out panics and divergence?
 
-`Runs` is inductive, so every run is finite. A command that panics, lacks a permission or diverges has no run. For example, a binding may proceed only if its right-hand side is safe. Even a discarded read needs this evidence.
+`Runs` is inductive, so every run is finite. A command that panics, lacks a permission or diverges has no run. For example, a binding may proceed only if its right-hand side is safe. Even a discarded read needs this evidence. A `panic` statement becomes `reject`, which has no run at all, so its condition is false and the proof needs a contradiction. The translator leaves out its argument, because Go would only evaluate it on such a path.
 
 Consider `return xs[0]`. `eval` supplies a mathematical value even for an invalid read. `Runs.ret` also requires `safe` for that expression. The [First proof](../examples/first/proofs/First.antt) uses the length precondition and the read permission to discharge this obligation. [Model.antt](../testdata/antt/Model.antt) exercises the rules directly.
 

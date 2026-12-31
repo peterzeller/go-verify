@@ -7,5 +7,7 @@ func foo(x int) (res bool) {
     ensures res == (x > 0)
 }
 
-// TODO calls foo, which go-verify cannot check yet.
-func bar() {}
+// gobra-diff[added]: `assumes foo`, because foo has no checked body.
+func bar() {
+    assumes foo
+}

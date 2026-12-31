@@ -13,7 +13,7 @@ func test1() {
 	}
 }
 
-// gobra-diff[code]: the `panic` is added, because the Gobra test has no `return`.
+// gobra-diff[code]: the `return` is added, because Go requires one.
 func test2() {
 	var c func(int, int) int
 	c = func(m int, n int) (result int) {
@@ -26,7 +26,7 @@ func test2() {
 				c(m-1, c(m, n-1))
 			}
 		}
-		panic("no return in the Gobra test")
+		return
 	}
 }
 

@@ -1,0 +1,34 @@
+package panics
+
+func At(xs []int, i int) int {
+    borrows read(xs)
+    requires i in 0..len(xs)
+    ensures result == xs[i]
+}
+
+func (l Light) Next() Light {
+    requires l <= Yellow
+    ensures result <= Yellow && result != l
+}
+
+func Index(xs []int, x int) int {
+    borrows read(xs)
+    requires exists i in 0..len(xs) { xs[i] == x }
+    ensures result in 0..len(xs) && xs[result] == x
+    loop as i {
+        invariant forall j in 0..i { xs[j] != x }
+    }
+}
+
+func Register(slot int, name string) {
+    borrows write(&handlers)
+    requires slot in 0..16 && !handlers[slot].used
+    ensures handlers[slot].used
+    ensures forall i in 0..16 { i != slot implies handlers[i] == old(handlers[i]) }
+}
+
+func registerAll() {
+    borrows write(&handlers)
+    requires !handlers[0].used && !handlers[1].used
+    ensures handlers[0].used && handlers[1].used
+}

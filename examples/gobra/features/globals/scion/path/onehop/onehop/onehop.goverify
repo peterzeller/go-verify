@@ -2,9 +2,15 @@
 
 package onehop
 
-// gobra-diff[added]: `assumes path.RegisterPath`, because go-verify doesn't support its body yet.
+import "github.com/peterzeller/go-verify/examples/gobra/features/globals/scion/path"
+
+// gobra-diff[permission]: `borrows write(&path.registeredPaths)`, a part of Gobra's `path.PkgInv()`.
+// gobra-diff[added]: `requires !path.registeredPaths[PathType].inUse`. Gobra says this about the set of registered types.
+// gobra-diff[added]: `ensures path.registeredPaths[PathType].inUse`.
 func RegisterPath() {
-    assumes path.RegisterPath
+    borrows write(&path.registeredPaths)
+    requires !path.registeredPaths[PathType].inUse
+    ensures path.registeredPaths[PathType].inUse
     // TODO gobra[permission]: requires path.PkgInv()
     // TODO gobra[pure function]: requires path.RegisteredTypes().DoesNotContain(uint16(PathType))
     // TODO gobra[permission]: ensures path.PkgInv()

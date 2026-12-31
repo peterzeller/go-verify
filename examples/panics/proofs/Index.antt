@@ -1,0 +1,66 @@
+from goverify.GV.Auto use keyed, routine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Expr use Says
+from goverify.GV.Facts use in_region
+from goverify.GV.Parts use parts
+from goverify.GV.Permission use readable
+from goverify.GV.Proof use can_read, held_read, reads_old, unchanged, writes_old
+from goverify.GV.Solve use Is, at_kept, nil_empty, numbers, sizes, text_len_is, word_is, words
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, finishes, goes_on, index, ranges, reads
+from goverify.GV.World use Shares, World, elem, mem_bits, to_int, word
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_panics_Index as G
+from native.Int use of_nat
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (requires : Says (G.spec_pre w args)) where
+  body : G.Loop1_body q w args o args.xs
+  body now u here test =
+      let at = index args.xs {i = u.loop1_index} test in
+      (reads at now (readable args.xs start.part here.owned),
+        record {
+          then = λ yes. finishes here.owned λ back can.
+              (omega (words, text_len_is, requires, here.invariant, held_read start here.owned,
+                  test, yes),
+                (omega (words, text_len_is, requires, here.invariant, held_read start here.owned,
+                  test, yes),
+                (grind only (routine, parts, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, requires, here.invariant, here.owned.full,
+                  held_read start here.owned, test, yes, can, sizes args.xs, nil_empty args.xs),
+                grind only (keyed, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, requires, here.invariant, here.owned.full,
+                  held_read start here.owned, test, yes, can))));
+          otherwise = λ no. goes_on at.inside here.owned λ i2 i2<n.
+              (grind only (routine, parts, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, requires, here.invariant, here.owned.full,
+                  held_read start here.owned, test, no, i2<n, sizes args.xs, nil_empty args.xs),
+                grind only (routine, parts, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, requires, here.invariant, here.owned.full,
+                  held_read start here.owned, test, no, i2<n, sizes args.xs, nil_empty args.xs));
+        })
+
+  exit : G.Loop1_exit q w args o args.xs
+  exit now u here test =
+      let (_, (k, k<n, here_x)) = requires in
+      let i=n : u.loop1_index ≡ args.xs.size = grind only (test, here.invariant.0) in
+      let at_end : Is (to_int (word u.loop1_index)) u.loop1_index =
+        word_is args.xs _ here.invariant.0 in
+      let absent = here.invariant.1 k (omega (numbers, at_end, i=n, k<n)) in
+      absurd (absent.1 (
+        at_kept mem_bits args.xs k (
+          here.frame.heap (elem args.xs k)
+            (reads_old start (elem args.xs k) (rw (in_region args.xs k k<n))) refl)
+        ∙ here_x.1))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    (λ i3 i3<n.
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, i3<n),
+          tt),
+      λ requires.
+        ranges (unchanged start)
+          (λ i i<n. (omega (wrap, requires, i<n), omega (wrap, requires, i<n)))
+          (body w q args o start requires) (exit w q args o start requires))

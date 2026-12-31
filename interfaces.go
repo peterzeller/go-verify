@@ -707,6 +707,9 @@ func (s *source) reachesInterface(f *function, seen map[*function]bool) bool {
 		if !ok || found {
 			return !found
 		}
+		if s.panics(c) {
+			return false
+		}
 		if s.dispatched(c) != nil || s.unknownCall(f, c) != nil {
 			found = true
 			return false

@@ -126,7 +126,7 @@ func compareObservation(o *observation, m modelReply) {
 	switch m.Kind {
 	case "unreachable":
 		o.modelKind = "unreachable"
-		o.model = "COUNTEREXAMPLE reached a call marked unreachable (model trace)"
+		o.model = "COUNTEREXAMPLE reached a panic or a call marked unreachable (model trace)"
 		return
 	case "assertion":
 		if len(m.Output) != 1 {

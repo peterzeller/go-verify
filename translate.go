@@ -239,6 +239,11 @@ func (s steps) then(rest ir.Cmd) ir.Cmd {
 }
 
 func (v *valueBuilder) callStatement(c *ast.CallExpr) ir.Cmd {
+	if v.source.panics(c) {
+		// Like an index out of range, a panic must never happen. So the
+		// argument doesn't matter and can use unsupported Go.
+		return block(append(v.asserts("before", c, c.Pos()), ir.Reject{}))
+	}
 	name, actuals := v.callee(c)
 	if name == "" {
 		v.rejectCall(c)

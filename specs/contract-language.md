@@ -359,7 +359,7 @@ A loop needs an `invariant`. After an `if` it is optional and useful when the tw
 
 | Today | Proposed |
 | --- | --- |
-| `unreachable fail` in every caller | `fail` has the contract `requires false`. The shipped contract of `panic` says the same. |
+| `unreachable fail` in every caller | `fail` has the contract `requires false`. A call of [`panic`](../docs/goverify.md#panics) already works this way. |
 | `assumes f` in the caller | Nothing to write. A result that depends on an unproved contract is `CONDITIONAL` and lists it. |
 | `opaque T { … }` | `extern type T { … }`, next to `extern func`. |
 | `type T struct { invariant … }`, parsed but never enforced | A `def`, such as `ready` above. |

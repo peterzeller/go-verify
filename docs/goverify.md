@@ -215,6 +215,27 @@ func smaller(a, b int) int {
 
 The caller still proves argument safety and all helper preconditions. An assumed helper without an accepted proof yields `CONDITIONAL` (exit 2) once the caller proof checks. Without `assumes`, the missing proof blocks verification. Generate and prove the helper, then check the caller again. A cycle cannot discharge itself.
 
+### Panics
+
+`panic` is supported as a statement. Like an index out of range, it must never happen, so the proof has to show that no path reaches it. No clause is needed. Usually the contract gets a precondition, as in the [panics example](../examples/panics):
+
+```text
+func Register(slot int, name string) {
+    borrows write(&handlers)
+    requires slot in 0..16 && !handlers[slot].used
+    ensures handlers[slot].used
+}
+```
+
+Without `!handlers[slot].used`, the proof stops at the `panic` for a slot that is taken. With it, every caller has to show that the slot is free.
+
+- The argument is never evaluated, so it can use Go that is otherwise unsupported, such as `fmt.Sprintf`.
+- A function can end in a `panic` instead of a `return`.
+- `before call panic { assert … }` checks a fact right before it. See [facts inside a body](#facts-inside-a-body).
+- A contract can't say that a function panics. `defer`, `go panic(…)` and `recover` are unsupported.
+
+`go-verify test` runs the real function and reports an input that panics as a counterexample.
+
 ### Unreachable calls
 
 A contract may rule out a diagnostic path, as in [`parser.pop`](../parser.goverify).
@@ -227,7 +248,7 @@ unreachable fail
 
 The clause covers all standalone calls resolved to this same-package function in the selected body. The proof needs a contradiction on every path reaching a marked statement, before evaluating its receiver or arguments. This can rule out a call whose arguments or body are outside the supported subset. It adds no assumption about the callee. A reachable call prevents verification even if it would simply return. A duplicate or unused clause is an error. A call used as a value cannot be marked this way.
 
-The verifier never infers this clause. In particular, a function named `fail` has no special status. The native test worker executes ordinary Go and has no trace of the marked statements, so sampling cannot detect a reached site. See [the cursor argument](methods.md#advancing-the-parser) for the proof and its scope.
+The verifier never infers this clause. In particular, a function named `fail` has no special status. Only the predeclared [`panic`](#panics) must always be unreachable. The native test worker executes ordinary Go and has no trace of the marked statements, so sampling cannot detect a reached site. See [the cursor argument](methods.md#advancing-the-parser) for the proof and its scope.
 
 ## Permissions
 
