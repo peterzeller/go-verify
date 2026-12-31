@@ -57,7 +57,8 @@ func TestProjectDiscovery(t *testing.T) {
 	containsAll(t, log, "GENERATED "+filepath.Join(root, "proofs/T.Same.antt")+" (example.org/project.(*T).Same [implicit safety])",
 		"GENERATED "+filepath.Join(root, "proofs/Other.antt")+" (example.org/project.Other [implicit safety])",
 		"GENERATED "+filepath.Join(root, "proofs/init.antt")+" (example.org/project.init [implicit safety])",
-		"declarations=6 selected=6 unspecified=0 generated=5 unsupported=1")
+		"GENERATED "+filepath.Join(root, "proofs/package.antt")+" (example.org/project.package [implicit safety])", // the package has an init
+		"declarations=7 selected=7 unspecified=0 generated=6 unsupported=1")
 	if contents(t, proof) != "unfinished" {
 		t.Fatal("overwrote a proof")
 	}
