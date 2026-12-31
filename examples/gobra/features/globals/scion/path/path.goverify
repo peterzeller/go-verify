@@ -19,6 +19,8 @@ func RegisteredTypes() monotonicset.BoundedMonotonicSet {
 //     // TODO gobra[quantifier]: assert forall i uint16 :: 0 <= i && i < maxPathType ==> registeredPaths[i].inUse == registeredKeys.FContains(i)
 // }
 
+// gobra-diff[added]: `requires 0 <= pathMeta.Type`.
+// gobra-diff[added]: `requires integer(pathMeta.Type) < 256`.
 // TODO needs an `extern func` contract for features/globals/scion/monotonicset.Add.
 func RegisterPath(pathMeta Metadata) {
     requires 0 <= pathMeta.Type
@@ -34,6 +36,8 @@ func RegisterPath(pathMeta Metadata) {
     // TODO gobra[ghost function]: RegisteredTypes().DoesNotContainsImpliesAbstractDoesNotContain(uint16(pathMeta.Type), 1/4)
 }
 
+// gobra-diff[added]: `requires 0 <= t`.
+// gobra-diff[added]: `requires integer(t) < 256`.
 // TODO go-verify does not support this line yet: `pm := registeredPaths[t]`.
 func (t Type) String() string {
     requires 0 <= t

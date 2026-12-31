@@ -71,6 +71,7 @@ func (x test2) h1() {
 	panic("abstract: the Gobra test assumes this contract")
 }
 
+// gobra-diff[code]: `_ = y2`, `_ = y3`, `_ = y5` are added, because Go rejects unused variables.
 func main() {
 	y := test(0)
 	assert(y.g() == 5)

@@ -6,7 +6,7 @@ def isLeapYear_(year int) bool {
     return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
 }
 
-// The Gobra test states no measure, but asserts that days gets smaller.
+// gobra-diff[measure]: The Gobra test states no measure, but asserts that days gets smaller.
 def left(days int) natural {
     if days < 0 { return 0 }
     return integer(days)
@@ -16,6 +16,7 @@ func isLeapYear(year int) bool {
     ensures result == isLeapYear_(year)
 }
 
+// gobra-diff[measure]: `decreases left(days)`.
 func convertDaysFixed(totalDays int) (days int, year int) {
     ensures days <= 366
     loop {
@@ -24,8 +25,13 @@ func convertDaysFixed(totalDays int) (days int, year int) {
     }
 }
 
+// gobra-diff[contract]: Gobra has `ensures days + (year - originYear) * 365 <= totalDays`.
+// gobra-diff[contract]: Gobra has `ensures totalDays <= days + (year - originYear) * 366`.
+// gobra-diff[contract]: Gobra has `invariant days + (year - originYear) * 365 <= totalDays`.
+// gobra-diff[contract]: Gobra has `invariant totalDays <= days + (year - originYear) * 366`.
+// gobra-diff[measure]: `decreases left(days)`.
 func convertDaysFixedWithSomeInvariants(totalDays int) (days int, year int) {
-    // Go integers can overflow, so the bounds are exact.
+    // gobra-diff[reason]: Go integers can overflow, so the bounds are exact.
     ensures integer(days) + (integer(year) - 1980) * 365 <= totalDays
     ensures totalDays <= integer(days) + (integer(year) - 1980) * 366
     ensures days <= 366

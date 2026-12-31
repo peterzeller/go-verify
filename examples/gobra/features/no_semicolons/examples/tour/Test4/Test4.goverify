@@ -2,6 +2,7 @@
 
 package trivial
 
+// gobra-diff[permission]: Gobra has `requires acc(&p.x)`.
 func (p *Point) getX1() int {
     borrows read(p)
     requires p != nil

@@ -2,6 +2,7 @@
 
 package main
 
+// gobra-diff[permission]: Gobra has `requires acc(&g.i)`.
 func changeI(g G, i int) {
     borrows write(g)
     requires g != nil

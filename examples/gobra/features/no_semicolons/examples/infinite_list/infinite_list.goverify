@@ -4,6 +4,7 @@ package pkg
 
 // TODO gobra[predicate]: pred infList(headPtr *node) { headPtr != nil && acc(&headPtr.value) && acc(&headPtr.next) && infList(headPtr.next) }
 
+// gobra-diff[measure]: `decreases n`.
 // TODO the list never ends, which a recursive definition cannot say; it needs a coinductive predicate.
 func nth(ptr *node, n int) int {
     requires n >= 0

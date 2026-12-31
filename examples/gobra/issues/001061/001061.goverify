@@ -2,8 +2,9 @@
 
 package issue1061
 
+// gobra-diff[added]: `requires write(s[:cap(s)]) && len(s) < 67108864`.
 func appendOne(s []string, v string) []string {
-    // append can write to the spare capacity of s.
+    // gobra-diff[reason]: append can write to the spare capacity of s.
     requires write(s[:cap(s)]) && len(s) < 67108864
     ensures write(result) && len(result) == len(s) + 1
     ensures result[len(result) - 1] == v

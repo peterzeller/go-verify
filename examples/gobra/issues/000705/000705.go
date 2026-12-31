@@ -8,6 +8,8 @@ type ListEntry struct {
 	value int
 }
 
+// gobra-diff[code]: `_ = index`, `_ = newIndex` are added, because Go rejects unused variables.
+// gobra-diff[code]: Gobra has `newTmp, newIndex := l1.appendSubroutine(tmp, old(l1.Elems()))`.
 func (l1 *ListEntry) append(l2 *ListEntry) {
 	if l1.next == nil {
 		l1.next = l2
@@ -21,6 +23,7 @@ func (l1 *ListEntry) append(l2 *ListEntry) {
 	}
 }
 
+// gobra-diff[code]: `_ = prev` is added, because Go rejects unused variables.
 func (l1 *ListEntry) appendSubroutine(tmp *ListEntry) (newTmp *ListEntry, newIndex int) {
 	index := 1
 	for tmp.next != nil {

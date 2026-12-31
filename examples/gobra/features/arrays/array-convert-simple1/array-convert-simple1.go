@@ -2,6 +2,7 @@
 
 package pkg
 
+// gobra-diff[code]: Gobra has `ghost xs := seq(a)`.
 func test1() {
 	var a [4]int
 	a[2] = 42
@@ -11,6 +12,7 @@ func test2(a [64]int) {
 
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func test3() (a [42]int) {
 
 	return

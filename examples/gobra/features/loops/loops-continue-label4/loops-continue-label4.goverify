@@ -2,6 +2,8 @@
 
 package pkg
 
+// gobra-diff[measure]: `decreases 10 - integer(i)`.
+// gobra-diff[measure]: `decreases 10 - integer(j)`.
 // TODO go-verify does not support labels yet.
 func foo() {
     loop 1 {
@@ -18,6 +20,7 @@ func foo() {
     }
 }
 
+// gobra-diff[measure]: `decreases 10 - integer(i)`.
 func bar() {
     loop {
         invariant true

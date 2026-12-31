@@ -12,6 +12,7 @@ package fib
 //     // TODO gobra[quantifier]: assert forall i int :: i elem domain(cache) ==> cache[i] == FibSpec(i)
 // }
 
+// gobra-diff[added]: `requires 0 <= n`.
 // TODO go-verify does not support this line yet: `if v, ok := cache[n]; ok {`.
 func Fib(n int) (res int) {
     requires 0 <= n

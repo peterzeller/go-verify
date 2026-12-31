@@ -43,8 +43,10 @@ func test6(v int) {
     // TODO gobra[option]: ensures r == some(v)
 }
 
+// gobra-diff[contract]: Gobra has `requires v # seq(o) == 2`.
+// gobra-diff[added]: `requires exists o option { multiset(contents(o))[v] == 2 }`.
 func test7(v int) {
-    // The ghost parameter o of the original occurs only here.
+    // gobra-diff[reason]: The ghost parameter o of the original occurs only here.
     requires exists o option { multiset(contents(o))[v] == 2 }
     ensures false
 }

@@ -2,6 +2,8 @@
 
 package pkg
 
+// gobra-diff[code]: `_ = v` is added, because Go rejects unused variables.
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func foo(x map[uint]int) (max uint) {
 	max = 0
 	for k, v := range x {
@@ -13,12 +15,15 @@ func foo(x map[uint]int) (max uint) {
 	return
 }
 
+// gobra-diff[code]: `_ = m` is added, because Go rejects unused variables.
 func bar() {
 	x := map[uint]int{1: 1, 2: 2, 3: 3}
 	m := foo(x)
 	_ = m
 }
 
+// gobra-diff[code]: `_ = k` is added, because Go rejects unused variables.
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func foo1(x map[int]uint) (max uint) {
 	max = 0
 	var k int
@@ -32,6 +37,7 @@ func foo1(x map[int]uint) (max uint) {
 	return
 }
 
+// gobra-diff[code]: `_ = m` is added, because Go rejects unused variables.
 func bar1() {
 	x := map[int]uint{1: 1, 2: 2, 3: 3}
 	m := foo1(x)

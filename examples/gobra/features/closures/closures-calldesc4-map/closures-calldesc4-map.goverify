@@ -14,13 +14,17 @@ package mapVec
 // gobra-note[predicate]: pred (self Acc) inv(ghost calls seq[int]) { acc(self.s) && *self.s == seqSum(calls) + self.from }
 // TODO gobra[ghost function]: requires len(calls) > 0 decreases pure func (self Acc) res(ghost calls seq[int]) int { return self.from + seqSum(calls) }
 
-// What a call returns can depend on all calls before it. The Gobra contract
+// gobra-diff[reason]: What a call returns can depend on all calls before it. The Gobra contract
 // keeps them as ghost state, which has no counterpart.
 contract Step for func(int) int {
     owns self
     func (x int) (y int) { borrows write(self) }
 }
 
+// gobra-diff[added]: `requires inv != nil && f is Step`.
+// gobra-diff[added]: `ensures f is Step`.
+// gobra-diff[added]: `invariant f is Step`.
+// gobra-diff[measure]: `decreases integer(len(v)) - i`.
 // TODO the result of a call depends on all earlier calls; that needs ghost state in the contract of a function value.
 func mapVec(v []int, inv Inv, f func(int) int) {
     borrows write(v) && write(f)
@@ -45,6 +49,7 @@ func mapVec(v []int, inv Inv, f func(int) int) {
     // TODO gobra[sequence]: assert v[i] == inv.res(s[:(i + 1)])
 }
 
+// gobra-diff[added]: `ensures result == 3 * x`.
 // TODO the contract of mapVec does not say what the calls return, see there.
 func test1() {
     func cl(x int) int {

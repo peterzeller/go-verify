@@ -18,6 +18,7 @@ func slave(c <-chan query) {
 	}
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func MakeQuery(c chan<- query, x *int) (handler <-chan int) {
 	h0 := make(chan int)
 	handler = h0
@@ -26,6 +27,8 @@ func MakeQuery(c chan<- query, x *int) (handler <-chan int) {
 	return
 }
 
+// gobra-diff[code]: `_ = ok` is added, because Go rejects unused variables.
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func GetResult(handler <-chan int, x int, y *int) (r int) {
 	r0, ok := <-handler
 	_ = ok
@@ -33,6 +36,7 @@ func GetResult(handler <-chan int, x int, y *int) (r int) {
 	return
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func MakeServer(k int) (c chan<- query) {
 	c0 := make(chan query)
 	for i := 0; i != k; i++ {

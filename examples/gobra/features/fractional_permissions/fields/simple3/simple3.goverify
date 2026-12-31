@@ -2,6 +2,8 @@
 
 package pkg
 
+// gobra-diff[permission]: Gobra has `requires acc(&x.val, dividend/divisor) && x.val == 42`.
+// gobra-diff[permission]: Gobra has `ensures acc(&x.val, dividend/divisor) && x.val == 0`.
 func exprPerm(x *cell) {
     borrows write(x)
     requires x != nil

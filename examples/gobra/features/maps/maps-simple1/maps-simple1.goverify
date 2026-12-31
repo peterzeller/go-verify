@@ -7,19 +7,23 @@ func test1() {
     // TODO gobra[set]: assert range(m1) == set[int]{}
 }
 
+// gobra-diff[permission]: Gobra has `requires acc(m)`.
 func test2(m map[int]int) int {
     borrows write(m)
 }
 
+// gobra-diff[permission]: Gobra has `requires acc(m)`.
 func test3(m map[int]int) int {
     borrows read(m)
     ensures result == len(m)
 }
 
+// gobra-diff[permission]: Gobra has `requires acc(m)`.
 func test4(m map[int]int) int {
     borrows write(m)
 }
 
+// gobra-diff[permission]: Gobra has `requires acc(m, _)`.
 func test5(m map[int]int) int {
     borrows read(m)
 }
@@ -56,10 +60,14 @@ func test15() (res map[int]int) {}
 
 func test16() {}
 
+// gobra-diff[permission]: Gobra has `requires m != nil ==> acc(m)`.
+// gobra-diff[permission]: Gobra has `requires forall s string :: { s elem domain(m) } s elem domain(m) ==> acc(m[s])`.
 func test17(m map[string]*int) {
     borrows write(m)
 }
 
+// gobra-diff[permission]: Gobra has `requires m != nil ==> acc(m)`.
+// gobra-diff[permission]: Gobra has `requires forall s string :: { s elem m } s elem m ==> acc(m[s])`.
 func test18(m map[string]*int) {
     borrows write(m)
 }

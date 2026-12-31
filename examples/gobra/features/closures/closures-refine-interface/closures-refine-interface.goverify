@@ -2,7 +2,7 @@
 
 package closureRefineInterface
 
-// The bounds keep Go integers from overflowing.
+// gobra-diff[reason]: The bounds keep Go integers from overflowing.
 contract More for I1 {
     def f_(n int) int
     func f(n int) (r int) {
@@ -16,6 +16,11 @@ implement More for (self S1) {
     def f_(n int) int { return 2 * n + 2 * self.x }
 }
 
+// gobra-diff[contract]: Gobra has `ensures r >= 2*n && r % 2 == 0`.
+// gobra-diff[contract]: Gobra has `requires i != nil && i.f implements more`.
+// gobra-diff[contract]: Gobra has `ensures r == i.f(a) as more + 2`.
+// gobra-diff[added]: `requires i is More`.
+// gobra-diff[added]: `requires 0 <= a && a <= 1000000`.
 func hof(i I1, a int) (r int) {
     requires i is More
     requires 0 <= a && a <= 1000000

@@ -18,6 +18,7 @@ func test2() {
 
 }
 
+// gobra-diff[code]: `_ = c` is added, because Go rejects unused variables.
 func test3() {
 	c := func(int) int {
 		return 5
@@ -35,6 +36,7 @@ func (self S) res(arg1 int) int {
 	return 10
 }
 
+// gobra-diff[code]: `_ = i` is added, because Go rejects unused variables.
 func test4() {
 	var i I = S{}
 	_ = i

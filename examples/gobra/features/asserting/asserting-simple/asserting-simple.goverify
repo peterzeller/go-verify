@@ -11,6 +11,7 @@ func identity(x int) (res int) {
     ensures res == identity_(x)
 }
 
+// gobra-diff[contract]: Gobra has `assert asserting x == 5 in x > 0`.
 func simple() {}
 
 def nested_(x int) int {

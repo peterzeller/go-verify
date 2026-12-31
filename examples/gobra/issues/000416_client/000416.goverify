@@ -1,5 +1,5 @@
 // Ported from the Gobra test regressions/issues/000416.gobra.
-// Go only lets other packages use exported names, so width, height are capitalized here.
+// gobra-diff[reason]: Go only lets other packages use exported names, so width, height are capitalized here.
 
 package main
 

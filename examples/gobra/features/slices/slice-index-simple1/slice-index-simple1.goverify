@@ -2,15 +2,19 @@
 
 package pkg
 
+// gobra-diff[added]: `requires len(s) > 0 && write(&s[0])`.
 func test1(s []int) {
     requires len(s) > 0 && write(&s[0])
 }
 
+// gobra-diff[permission]: Gobra has `requires forall i int :: 0 <= i && i < cap(s) ==> acc(&s[i])`.
 func test2(s []int) {
     borrows write(s[:cap(s)])
     requires len(s) == 2
 }
 
+// gobra-diff[added]: `requires len(s) > 0 && write(&s[0])`.
+// gobra-diff[added]: `requires len(s[0]) > 0 && write(&s[0][0])`.
 func test3(s [][]int) {
     requires len(s) > 0 && write(&s[0])
     requires len(s[0]) > 0 && write(&s[0][0])

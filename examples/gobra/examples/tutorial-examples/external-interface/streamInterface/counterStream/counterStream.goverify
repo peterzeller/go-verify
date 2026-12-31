@@ -1,5 +1,5 @@
 // Ported from the Gobra test regressions/examples/tutorial-examples/external-interface/streamInterface/counterStream.gobra.
-// Go only lets other packages use exported names, so counter, hasNext, next are capitalized here.
+// gobra-diff[reason]: Go only lets other packages use exported names, so counter, hasNext, next are capitalized here.
 
 package main
 

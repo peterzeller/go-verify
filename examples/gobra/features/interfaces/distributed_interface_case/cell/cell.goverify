@@ -1,5 +1,5 @@
 // Ported from the Gobra test regressions/features/interfaces/distributed_interface_case/cell/cell.gobra.
-// Go only lets other packages use exported names, so cell is capitalized here.
+// gobra-diff[reason]: Go only lets other packages use exported names, so cell is capitalized here.
 
 package cell
 

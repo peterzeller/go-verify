@@ -40,6 +40,7 @@ type Point struct {
 /*
 	bug reported
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func Origin() (r Point) {
 r = Point{0, 0};
 };

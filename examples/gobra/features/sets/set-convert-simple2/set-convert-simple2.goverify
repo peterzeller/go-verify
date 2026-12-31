@@ -22,6 +22,7 @@ func example3() {
     }
 }
 
+// gobra-diff[contract]: Gobra writes ranges of numbers as `seq[1..12]`; they are written out here.
 func example4() {
     // TODO gobra[set]: assert 42 elem set(seq[1..100])
     before return {
@@ -39,6 +40,7 @@ func example5() {
     }
 }
 
+// gobra-diff[contract]: Gobra writes ranges of numbers as `seq[1..4]`; they are written out here.
 func example6() {
     before return {
         assert set(seq[int]{}) == set[int]{}
@@ -48,6 +50,7 @@ func example6() {
     }
 }
 
+// gobra-diff[contract]: Gobra writes ranges of numbers as `seq[0..10]`; they are written out here.
 func example7() {
     before return {
         assert seq[int]{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}[5:] == seq[int]{5, 6, 7, 8, 9}

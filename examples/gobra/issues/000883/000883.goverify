@@ -12,6 +12,7 @@ func test1(x int) {
     // TODO gobra[hyperproperty]: requires low(x)
 }
 
+// gobra-diff[contract]: Gobra has `requires Mem(x)`.
 // Assumed: the Gobra test gives this function no checked body.
 func test2(x *int) {
     borrows write(x)

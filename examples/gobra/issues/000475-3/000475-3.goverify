@@ -7,6 +7,8 @@ func (a *A) get_f() int {
     requires a != nil
 }
 
+// gobra-diff[permission]: Gobra has `requires acc(b)`.
+// gobra-diff[permission]: Gobra has `requires acc(b.As)`.
 func (b *B) sum() int {
     borrows write(b)
     borrows read(b.As)

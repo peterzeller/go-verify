@@ -10,6 +10,7 @@ type Struct struct {
 	New func() Path
 }
 
+// gobra-diff[code]: `_ = tmp` is added, because Go rejects unused variables.
 func test() {
 	tmp := Struct{New: func() (p Path) {
 		return Path{}

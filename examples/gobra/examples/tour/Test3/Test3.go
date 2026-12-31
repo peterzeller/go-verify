@@ -37,6 +37,7 @@ type Point struct {
 	y int
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func OriginV() (r Point) {
 	r = Point{0, 0}
 	return
@@ -51,6 +52,7 @@ func mirror() {
 	assert(p.x == 7)
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func Origin() (r *Point) {
 	r = &Point{0, 0}
 	return

@@ -7,6 +7,7 @@ type Point struct {
 	y int
 }
 
+// gobra-diff[code]: Gobra has `ghost var xs seq[Point]`.
 func foo() {
 
 }

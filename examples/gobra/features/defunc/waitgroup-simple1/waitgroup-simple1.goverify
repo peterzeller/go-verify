@@ -4,6 +4,7 @@ package pkg
 
 import "sync"
 
+// gobra-diff[measure]: `decreases integer(n) - i`.
 // TODO needs an `extern func` contract for sync.Add.
 func spawnThreads(n int) {
     requires n >= 0

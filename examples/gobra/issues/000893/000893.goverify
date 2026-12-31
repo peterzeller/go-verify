@@ -12,6 +12,7 @@ func test1(m map[int]int) (res bool) {
     ensures res == (0 in m)
 }
 
+// gobra-diff[permission]: Gobra has `requires acc(m)`.
 func test2(m map[int]int) (res int) {
     borrows read(m)
     requires 0 in m
@@ -19,6 +20,7 @@ func test2(m map[int]int) (res int) {
     ensures res == m[0]
 }
 
+// gobra-diff[permission]: Gobra has `requires acc(m)`.
 func test3(m map[int]int) (res bool) {
     borrows read(m)
     ensures res == (0 in m && m[0] == 42)
@@ -27,27 +29,35 @@ func test3(m map[int]int) (res bool) {
 
 func test4() {}
 
+// gobra-diff[contract]: Gobra has `requires let v, ok := m[0] in ok && v == 42`.
+// gobra-diff[permission]: Gobra has `requires acc(m)`.
 func test5(m map[int]int) {
     borrows write(m)
     requires 0 in m && m[0] == 42
 }
 
+// gobra-diff[contract]: Gobra has `requires let x, ok := m[0] in ok`.
+// gobra-diff[added]: `requires 0 in m`.
+// gobra-diff[permission]: Gobra has `requires acc(m)`.
 func test6(m map[int]int) (res bool) {
     borrows write(m)
     requires 0 in m
     ensures res
 }
 
+// gobra-diff[permission]: Gobra has `requires acc(m)`.
 func test9(m map[int]*int) {
     borrows write(m)
     requires 0 in m implies m[0] != nil
 }
 
+// gobra-diff[permission]: Gobra has `requires acc(m)`.
 func test10(m map[int]*int) {
     borrows write(m)
     requires 0 in m implies nil == m[0]
 }
 
+// gobra-diff[permission]: Gobra has `requires acc(m)`.
 func test11(m map[int][]int) {
     borrows write(m)
     requires 0 in m implies m[0] != nil

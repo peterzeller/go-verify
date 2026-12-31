@@ -26,6 +26,7 @@ func contains(ptr *node, value interface{}) bool {
 	return ptr.value == value || (ptr.next != nil && contains(ptr.next, value))
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func insert(ptr *node, value interface{}) (idx int) {
 	if ptr.next == nil {
 		newNode := &node{value: value}

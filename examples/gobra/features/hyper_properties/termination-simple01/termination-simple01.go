@@ -2,6 +2,7 @@
 
 package terminationSimple01
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func test(n int) (res int) {
 	if n == 0 {
 		return 42

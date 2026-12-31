@@ -2,6 +2,7 @@
 
 package tutorial
 
+// gobra-diff[measure]: `decreases integer(len(s)) - i`.
 func addToSlice(s []int, n int) {
     borrows write(s)
     ensures forall k in 0..len(s) { s[k] == old(s[k]) + n }

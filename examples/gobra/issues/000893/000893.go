@@ -2,18 +2,23 @@
 
 package issue000893
 
+// gobra-diff[code]: `_ = v` is added, because Go rejects unused variables.
+// gobra-diff[code]: Gobra has `return let v, ok := m[0] in ok`.
 func test1(m map[int]int) (res bool) {
 	v, ok := m[0]
 	_ = v
 	return ok
 }
 
+// gobra-diff[code]: `_ = ok` is added, because Go rejects unused variables.
+// gobra-diff[code]: Gobra has `return let v, ok := m[0] in v`.
 func test2(m map[int]int) (res int) {
 	v, ok := m[0]
 	_ = ok
 	return v
 }
 
+// gobra-diff[code]: Gobra has `return let v, ok := m[0] in ok && v == 42`.
 func test3(m map[int]int) (res bool) {
 	v, ok := m[0]
 	return ok && v == 42

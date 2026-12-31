@@ -27,6 +27,7 @@ func convStringBytesIndexing(s string) {
     requires 0 < len(s)
 }
 
+// gobra-diff[permission]: Gobra has `requires acc(s)`.
 func convBytesStringIndexing(s []byte) {
     borrows write(s)
     requires 0 < len(s)

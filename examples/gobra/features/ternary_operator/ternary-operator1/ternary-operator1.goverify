@@ -2,6 +2,7 @@
 
 package pkg
 
+// gobra-diff[contract]: Gobra has `assert 1 == 1 ? true : false`.
 func test() {}
 
 func assert(ok bool) {

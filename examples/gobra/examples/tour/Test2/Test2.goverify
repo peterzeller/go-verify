@@ -2,8 +2,10 @@
 
 package trivial
 
+// gobra-diff[added]: `requires 0 <= n && n < 4294967296`.
+// gobra-diff[measure]: `decreases integer(n) - i + 1`.
 func sum(n int) (e int) {
-    // Go integers can overflow, so this bounds n and computes exactly.
+    // gobra-diff[reason]: Go integers can overflow, so this bounds n and computes exactly.
     requires 0 <= n && n < 4294967296
     ensures 2 * integer(e) == (integer(n) + 1) * n
     loop {
@@ -14,12 +16,13 @@ func sum(n int) (e int) {
     }
 }
 
+// gobra-diff[measure]: `decreases 0`.
 // TODO the loop never ends; go-verify always proves termination, and Gobra only if a measure is stated.
 func infinite() {
     ensures false
     loop {
         invariant true
-        decreases 0 // The Gobra test states no usable measure.
+        decreases 0 // gobra-diff[measure]: The Gobra test states no usable measure.
     }
 }
 

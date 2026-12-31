@@ -13,6 +13,7 @@ func test1() {
 	}
 }
 
+// gobra-diff[code]: the `panic` is added, because the Gobra test has no `return`.
 func test2() {
 	var c func(int, int) int
 	c = func(m int, n int) (result int) {
@@ -29,6 +30,7 @@ func test2() {
 	}
 }
 
+// gobra-diff[code]: `_ = f` is added, because Go rejects unused variables.
 func test3() {
 	f := func(i int) int {
 		c := func(i int, j int) int {

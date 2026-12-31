@@ -2,6 +2,7 @@
 
 package pkg
 
+// gobra-diff[code]: Gobra has `return let y,z := x + 1,x+2 in let y := y + x in y + z`.
 func f(x int) int {
 	return (x + 1 + x) + (x + 2)
 }

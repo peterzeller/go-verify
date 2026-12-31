@@ -1,5 +1,5 @@
 // Ported from the Gobra test regressions/examples/switch.gobra.
-// Go rejects duplicate constant cases, so the repeated cases compare with a variable.
+// gobra-diff[reason]: Go rejects duplicate constant cases, so the repeated cases compare with a variable.
 
 package pkg
 

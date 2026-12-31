@@ -2,6 +2,7 @@
 
 package test
 
+// gobra-diff[code]: Gobra has `var x pkg.Tree = pkg.Branch{}`.
 func foo2() {
 
 }

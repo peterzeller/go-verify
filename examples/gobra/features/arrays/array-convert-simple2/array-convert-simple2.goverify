@@ -10,12 +10,14 @@ func test2(a [4]int) {
     before return { assert len(seq(a)) == 4 }
 }
 
+// gobra-diff[permission]: Gobra has `requires acc(p)`.
 func test3(p *[4]int) {
     borrows write(p)
     requires p != nil
     before return { assert len(seq(*p)) == 4 }
 }
 
+// gobra-diff[permission]: Gobra has `requires acc(p, _)`.
 func test4(p *[4]int) {
     borrows read(p)
     requires p != nil

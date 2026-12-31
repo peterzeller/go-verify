@@ -2,6 +2,7 @@
 
 package mathmaps
 
+// gobra-diff[contract]: Gobra has `assert len(dict[int]int{}) == 0`.
 func test1() {
     // TODO gobra[dictionary]: m1 := dict[string]int{ "hello": 5, "bye": 3 }
     // TODO gobra[sequence]: m2 := m1["hello" = 1, "m" = 1]

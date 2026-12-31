@@ -1,5 +1,5 @@
 // Ported from the Gobra test regressions/features/interfaces/counterImpl/counterImpl.gobra.
-// Go only lets other packages use exported names, so counter, hasNext, next, f, max are capitalized here.
+// gobra-diff[reason]: Go only lets other packages use exported names, so counter, hasNext, next, f, max are capitalized here.
 
 package counterImpl
 

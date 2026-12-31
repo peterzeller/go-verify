@@ -1,5 +1,5 @@
 // Ported from the Gobra test regressions/features/errors/error-simple3.gobra.
-// Go only lets other packages use exported names, so error is capitalized here.
+// gobra-diff[reason]: Go only lets other packages use exported names, so error is capitalized here.
 
 package pkg
 

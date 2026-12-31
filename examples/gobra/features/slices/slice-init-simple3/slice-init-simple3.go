@@ -30,6 +30,7 @@ func test2() {
 	assert2(s2, s1)
 }
 
+// gobra-diff[code]: `_ = s1` is added, because Go rejects unused variables.
 func test3() {
 	var a [0]int
 	s1 := a[0:0]

@@ -2,7 +2,7 @@
 
 package list
 
-// list is the list that starts at n: it owns every node, and stands for the
+// gobra-diff[reason]: list is the list that starts at n: it owns every node, and stands for the
 // sequence of their values. A cyclic list has no value.
 def list(n *node) seq[int] {
     if n == nil { return seq[int]{} }
@@ -15,6 +15,7 @@ def reversed(s seq[int]) seq[int] {
     return reversed(s[1:]) + s[:1]
 }
 
+// gobra-diff[added]: `ensures list(res) == reversed(old(list(ptr))) + old(list(rev))`.
 func tail_reverse(ptr *node, rev *node) (res *node) {
     requires write(list(ptr)) && write(list(rev))
     ensures write(list(res))
@@ -22,6 +23,7 @@ func tail_reverse(ptr *node, rev *node) (res *node) {
     decreases list(ptr)
 }
 
+// gobra-diff[added]: `ensures list(res) == reversed(old(list(ptr)))`.
 func reverse(ptr *node) (res *node) {
     requires write(list(ptr))
     ensures write(list(res))

@@ -12,6 +12,7 @@ const maxPathType = 256
 
 var registeredPaths [maxPathType]metadata
 
+// gobra-diff[code]: this variable is added.
 var registeredKeys = monotonicset.Alloc()
 
 // Type indicates the type of the path contained in the SCION header.
@@ -35,6 +36,7 @@ type Metadata struct {
 	Desc string
 }
 
+// gobra-diff[code]: added: `RegisteredTypes().DoesNotContainImpliesNotFContains(uint16(pathMeta.Type))`, `RegisteredTypes().Add(uint16(pathMeta.Type))`, `RegisteredTypes().ContainsImpliesFContains(uint16(pathMeta.Type))`.
 func RegisterPath(pathMeta Metadata) {
 	RegisteredTypes().DoesNotContainImpliesNotFContains(uint16(pathMeta.Type))
 	pm := registeredPaths[pathMeta.Type]

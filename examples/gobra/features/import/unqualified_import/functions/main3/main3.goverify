@@ -1,6 +1,6 @@
 // Ported from the Gobra test regressions/features/import/unqualified_import/functions/main3.gobra.
-// Go only lets other packages use exported names, so bar is capitalized here.
-// Go rejects a declaration that also arrives through a dot import, so bar3 is imported without a name.
+// gobra-diff[reason]: Go only lets other packages use exported names, so bar is capitalized here.
+// gobra-diff[reason]: Go rejects a declaration that also arrives through a dot import, so bar3 is imported without a name.
 
 package main3
 

@@ -22,27 +22,32 @@ func test5(n int, a [128]int) {
 	assert(n == len(a))
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func test6() (a [4]int) {
 
 	return
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func test7() (b [4]int) {
 	var a [4]int
 	assert(a == b)
 	return
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func test8(a [4]int) (b [4]int) {
 	b = a
 	return
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func test9(a [2]int) (b [3][2]int) {
 	b[1] = a
 	return
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func test10() (res [2]bool) {
 	res[0] = true
 	res[1] = false

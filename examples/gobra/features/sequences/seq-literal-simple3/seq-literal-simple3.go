@@ -8,6 +8,7 @@ const ONE = 1
 
 const FORTYTWO = 42
 
+// gobra-diff[code]: Gobra has `ghost xs := seq[int] { FORTYTWO }`.
 func test1() {
 
 }

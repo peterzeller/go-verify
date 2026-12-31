@@ -10,7 +10,7 @@ func (l1 *List) Append(l2 *List) {
     requires l2 != nil
     loop {
         invariant index >= 0
-        decreases 0 // The Gobra test states no usable measure.
+        decreases 0 // gobra-diff[measure]: The Gobra test states no usable measure.
     }
     // TODO gobra[permission]: requires l1.Mem()
     // TODO gobra[permission]: requires l2.Mem()

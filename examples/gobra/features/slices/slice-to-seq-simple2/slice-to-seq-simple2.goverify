@@ -27,6 +27,7 @@ func test3(s [][]int) {
     }
 }
 
+// gobra-diff[permission]: Gobra has `requires acc(s)`.
 func test4(s []*int) {
     borrows write(s)
     requires len(s) > 0

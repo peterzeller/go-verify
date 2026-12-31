@@ -2,7 +2,7 @@
 
 package closuresCallDesc1
 
-// A call adds its argument to a total, which the caller of hof can see. The
+// gobra-diff[reason]: A call adds its argument to a total, which the caller of hof can see. The
 // value cs of the Gobra test, which only describes the calls, isn't needed.
 contract Accumulate for func(int) int {
     owns self
@@ -13,6 +13,10 @@ contract Accumulate for func(int) int {
     }
 }
 
+// gobra-diff[contract]: Gobra has `requires cs != nil && cs.inv()`.
+// gobra-diff[contract]: Gobra has `ensures cs.inv() && exists a int, b int :: cs.res(2, a) && cs.res(3, b) && res == a + b`.
+// gobra-diff[contract]: Gobra has `ensures cs.called(2) && cs.called(3)`.
+// gobra-diff[added]: `requires f is Accumulate && f.total() == 0`.
 func hof(cs Calls, f func(int) int, choice bool) (res int) {
     borrows write(f)
     requires f is Accumulate && f.total() == 0
@@ -20,6 +24,7 @@ func hof(cs Calls, f func(int) int, choice bool) (res int) {
     ensures res == 7 || res == 8
 }
 
+// gobra-diff[added]: `requires self.accum != nil && *self.accum >= 0`.
 func (self Acc) called(x int) bool {
     borrows read(self.accum)
     requires self.accum != nil && *self.accum >= 0
@@ -30,6 +35,8 @@ func (self Acc) res(x int, y int) bool {
     ensures result == (y >= x)
 }
 
+// gobra-diff[contract]: Gobra has `preserves acc(&accum) && accum >= 0`.
+// gobra-diff[contract]: Gobra has `ensures accum == old(accum) + x && y == accum`.
 func main() {
     func cl(x int) (y int) {
         implement Accumulate { def total() int { return accum } }

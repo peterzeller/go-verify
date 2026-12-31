@@ -1,5 +1,5 @@
 // Ported from the Gobra test regressions/features/channels/foo/foo.gobra.
-// Go only lets other packages use exported names, so send1 is capitalized here.
+// gobra-diff[reason]: Go only lets other packages use exported names, so send1 is capitalized here.
 
 package bar
 

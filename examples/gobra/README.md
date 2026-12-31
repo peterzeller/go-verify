@@ -55,6 +55,7 @@ Each port names its original in the first line. The code is as close to the orig
 | Ghost code over ordinary Go types | Ordinary Go code |
 | `pure` functions | Go functions. Their result is also stated through a `def` with the suffix `_`, or directly |
 | Nonrecursive predicates | Expanded in place |
+| Recursive predicates, such as `list(p)` | A [definition that owns memory](../../docs/goverify.md#linked-data-structures), as in `write(list(p))`. It stands for the values in the list. |
 | An algebraic data type (`adt`) and `match` | A [mathematical type](../../docs/goverify.md#mathematical-types) and a definition with `switch`. `t.isNode` becomes `t is Node`. |
 | `s === t` on slices | `s == t` |
 | Functions without a body and `trusted` functions | A contract marked `Assumed`, and `assumes` in each caller |
@@ -70,7 +71,32 @@ Whatever has no counterpart stays in the `.goverify` file as a comment.
 - `// gobra-note[feature]: ...` keeps a hint or declaration that is not a claim by itself, such as a loop invariant or a ghost parameter.
 - `// TODO reason.` above a function says why go-verify cannot verify it yet: a Go feature that is not supported, a contract that needs more, or a claim that is false for Go. Functions without a body, marked `Assumed`, have no such comment. Remove the comment once the function verifies. The Go tests fail otherwise.
 
-A few ports differ because the Go compiler is stricter than Gobra. For example, names used by another package had to be exported, and unused variables are assigned to `_`. The first lines of the file describe larger changes.
+## Differences
+
+A comment marks each other difference in code or contract. `grep -rn 'gobra-diff' --include='*.go*' .` lists them all. The comment stands above the function or type, in the `.go` file for code and in the `.goverify` file for contracts. It quotes the original.
+
+| Marker | Meaning |
+| --- | --- |
+| `gobra-diff[code]` | The Go code or the signature differs. Often Go is stricter: it rejects unused variables and a missing last `return`, and it has no `? :`. |
+| `gobra-diff[contract]` | The quoted clause of the original isn't in the port as such. The port states it in another way or leaves it out. |
+| `gobra-diff[added]` | The original doesn't have the quoted clause. An added precondition makes the port weaker than the original. |
+| `gobra-diff[permission]` | The port asks for other permissions than the original, or returns them where the original keeps them. |
+| `gobra-diff[measure]` | The original doesn't have this `decreases` clause. |
+| `gobra-diff[function]` | A function or type of the original is left out. |
+| `gobra-diff[reason]` | Why the port differs. |
+
+These differences are the same everywhere and have no comment, in addition to the table above:
+
+- The notation for contents: `mset` is `multiset`, `union` and `++` are `+`, `setminus` is `-`, `intersection` is `&`, `subset` is `<=`, `elem` is `in`, and `x # m` is `m[x]`.
+- Bounds of a quantifier are a range, as in `forall i in 0..n`. The hidden counter `i0` of a `range` loop is `done`.
+- `x != nil` is stated next to a permission for `x`.
+- Assertions use the value of a ghost variable where Gobra uses its name.
+- The names of another package's functions and fields are capitalized. The first lines of the file list them.
+- `var _ I = *new(T)` stands for `T implements I`.
+- The result of a `pure` function is also an `ensures` clause.
+- `atomic`, `opaque`, `mayInit` and `@` are left out.
+
+Add such a comment when you change a port. If you port a claim that a comment quotes, remove the comment.
 
 ## Origin and limits
 

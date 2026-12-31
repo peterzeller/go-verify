@@ -14,6 +14,10 @@ package monotonicset
 // TODO gobra[ghost function]: requires 0 < p requires acc(b.Inv(), p) requires b.Contains(v) ensures acc(b.Inv(), p) ensures v elem b.ToSet() decreases func (b BoundedMonotonicSet) ContainsImpliesAbstractContains(v uint16, p perm) { found := false i := uint16(0) part1 := set[uint16]{} part2 := reveal b.ToSet() assert unfolding b.Contains(v) in 0 <= v && v < 256 invariant acc(b.Inv(), p/2) invariant b.Contains(v) invariant 0 <= i && i <= 256 invariant v < i ==> found invariant found ==> v elem b.ToSet() invariant part1 union part2 == b.ToSet() invariant i < 256 ==> part2 == unfolding acc(b.Inv(), _) in ((*b.valuesMap[i] ? set[uint16]{i} : set[uint16]{}) union (i < 255 ? b.toSetAux(i+1) : set[uint16]{})) decreases 256 - i for i = 0; i < 256; i += 1 { newpart1 := part1 union unfolding acc(b.Inv(), _) in (*b.valuesMap[i] ? set[uint16]{i} : set[uint16]{}) newpart2 := i < 255 ? b.toSetAux(i+1) : set[uint16]{} if i == v { unfold b.Contains(v) found = true assert *b.valuesMap[i] assert newpart1 union newpart2 == b.ToSet() assert v elem (unfolding acc(b.Inv(), _) in (*b.valuesMap[i] ? set[uint16]{i} : set[uint16]{})) assert v elem newpart1 fold b.Contains(v) } part1 = newpart1 part2 = newpart2 } }
 // TODO gobra[ghost function]: requires 0 < p preserves acc(b.Inv(), p) preserves b.DoesNotContain(v) ensures !(v elem b.ToSet()) decreases func (b BoundedMonotonicSet) DoesNotContainsImpliesAbstractDoesNotContain(v uint16, p perm) { found := false i := uint16(0) part1 := set[uint16]{} part2 := reveal b.ToSet() assert unfolding b.DoesNotContain(v) in 0 <= v && v < 256 invariant acc(b.Inv(), p/2) invariant b.DoesNotContain(v) invariant 0 <= i && i <= 256 invariant !found invariant found == v elem part1 invariant part1 union part2 == b.ToSet() invariant i < 256 ==> part2 == unfolding acc(b.Inv(), _) in ((*b.valuesMap[i] ? set[uint16]{i} : set[uint16]{}) union (i < 255 ? b.toSetAux(i+1) : set[uint16]{})) invariant i == 256 ==> part2 == set[uint16]{} decreases 256 - i for i = 0; i < 256; i += 1 { newpart1 := part1 union unfolding acc(b.Inv(), _) in (*b.valuesMap[i] ? set[uint16]{i} : set[uint16]{}) newpart2 := i < 255 ? b.toSetAux(i+1) : set[uint16]{} if i == v { unfold b.DoesNotContain(v) assert !(*b.valuesMap[i]) assert newpart1 union newpart2 == b.ToSet() assert !(v elem (unfolding acc(b.Inv(), _) in (*b.valuesMap[i] ? set[uint16]{i} : set[uint16]{}))) assert !(v elem newpart1) fold b.DoesNotContain(v) } part1 = newpart1 part2 = newpart2 } }
 
+// gobra-diff[contract]: Gobra has `requires b.Contains(i)`.
+// gobra-diff[contract]: Gobra has `ensures b.Contains(i) && b.Contains(i)`.
+// gobra-diff[added]: `requires 0 <= i`.
+// gobra-diff[added]: `requires i < 256`.
 func (b BoundedMonotonicSet) ContainsIsDup(i uint16) {
     requires 0 <= i
     requires i < 256
@@ -52,6 +56,7 @@ func (b BoundedMonotonicSet) DoesNotContainImpliesNotFContains(i uint16) {
     // TODO gobra[ghost function]: assert !b.fcontainshelper(i)
 }
 
+// gobra-diff[contract]: Gobra has `preserves b.Contains(i)`.
 func (b BoundedMonotonicSet) ContainsImpliesFContains(i uint16) {
     requires 0 <= i
     requires i < 256
@@ -73,6 +78,10 @@ func (b BoundedMonotonicSet) ContainsImpliesFContains(i uint16) {
     // TODO gobra[ghost function]: assert b.fcontainshelper(i)
 }
 
+// gobra-diff[contract]: Gobra has `ensures res.Inv()`.
+// gobra-diff[contract]: Gobra has `ensures forall i uint16 :: 0 <= i && i < 256 ==> res.DoesNotContain(i)`.
+// gobra-diff[contract]: Gobra has `assert reveal b.fnotcontainshelperUpTo(0)`.
+// gobra-diff[contract]: Gobra has `invariant forall j uint16 :: { b.DoesNotContain(j) } 0 <= j && j < i ==> b.DoesNotContain(j)`.
 func Alloc() (res BoundedMonotonicSet) {
     loop 1 {
         invariant 0 <= i
@@ -109,6 +118,10 @@ func Alloc() (res BoundedMonotonicSet) {
     // TODO gobra[quantifier]: assert forall i uint16 :: 0 <= i && i < 256 ==> i elem domain(b.valuesMap)
 }
 
+// gobra-diff[added]: `requires 0 <= v`.
+// gobra-diff[added]: `requires v < 256`.
+// gobra-diff[added]: `ensures 0 <= v`.
+// gobra-diff[added]: `ensures v < 256`.
 func (b BoundedMonotonicSet) Add(v uint16) {
     requires 0 <= v
     requires v < 256

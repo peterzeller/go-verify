@@ -5,6 +5,7 @@ package pkg
 import "sync"
 
 /* Generates n + 1 threads that execute the `worker` function */
+// gobra-diff[code]: Gobra has `wg.Add(1, 1/1, PredTrue{})`, `go worker(-1, wg, PredTrue{})`, `wg.Add(1, 1/2, PredTrue{})`, `go worker(i, wg, PredTrue{})`, `wg.Wait(1/1, seq[pred()]{ })`.
 func spawnThreads(n int) {
 	// {}
 	var wg *sync.WaitGroup = &sync.WaitGroup{}
@@ -29,6 +30,7 @@ func spawnThreads(n int) {
 	wg.Wait()
 }
 
+// gobra-diff[code]: Gobra declares `func worker(id int, wg *sync.WaitGroup, ghost P pred())`.
 func worker(id int, wg *sync.WaitGroup) {
 	// { wg.UnitDebt(PredTrue{}) }
 	wg.Done()

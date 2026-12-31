@@ -4,6 +4,7 @@ package mapVec
 
 type Inv interface{}
 
+// gobra-diff[code]: Gobra has `v[i] = f(s[:i], v[i])`.
 func mapVec(v []int, inv Inv, f func(int) int) {
 	for i := 0; i < len(v); i += 1 {
 		v[i] = f(v[i])
@@ -12,6 +13,7 @@ func mapVec(v []int, inv Inv, f func(int) int) {
 
 type Times3 struct{}
 
+// gobra-diff[code]: Gobra has `cl := func(ghost seq[int], x int)int {`.
 func test1() {
 	v := []int{1, 2, 3}
 	cl := func(x int) int {
@@ -28,6 +30,8 @@ type CntFrom struct {
 	from int
 }
 
+// gobra-diff[code]: the `panic` is added, because the Gobra test has no `return`.
+// gobra-diff[code]: Gobra has `cl := func(ghost seq[int], int)(y int) {`.
 func test2() {
 	v := []int{1, 2, 3}
 	n := 7
@@ -48,6 +52,7 @@ type Acc struct {
 	from int
 }
 
+// gobra-diff[code]: Gobra has `cl := func(ghost seq[int], x int)(y int) {`.
 func test3() {
 	v := []int{1, 2, 3}
 	a := 2

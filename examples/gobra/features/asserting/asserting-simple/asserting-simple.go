@@ -2,6 +2,7 @@
 
 package pkg
 
+// gobra-diff[code]: Gobra has `return asserting x == x in x`.
 func identity(x int) (res int) {
 	return x
 }
@@ -12,6 +13,7 @@ func simple() {
 	assert(x > 0)
 }
 
+// gobra-diff[code]: Gobra has `return asserting 0 <= x in (asserting x < 10 in x)`.
 func nested(x int) (res int) {
 	return x
 }

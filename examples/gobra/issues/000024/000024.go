@@ -16,6 +16,7 @@ func test1(c Cell) {
 	assert(x != y)
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func test2() (c Cell) {
 	q := c
 	x := q.a

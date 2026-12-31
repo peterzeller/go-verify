@@ -4,6 +4,7 @@ package main
 
 var x int = 1
 
+// gobra-diff[code]: `_ = f` is added, because Go rejects unused variables.
 func test() {
 	f := func() int {
 		return x

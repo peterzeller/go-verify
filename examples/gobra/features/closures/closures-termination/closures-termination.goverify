@@ -2,6 +2,8 @@
 
 package closuresTermination
 
+// gobra-diff[contract]: Gobra has `preserves acc(&c, 1/2) && c === factorial`.
+// gobra-diff[added]: `requires n >= 0`.
 func test1() {
     func c(n int) int {
         requires n >= 0
@@ -9,6 +11,9 @@ func test1() {
     }
 }
 
+// gobra-diff[contract]: Gobra has `preserves acc(&c, 1/2) && c === ack`.
+// gobra-diff[contract]: Gobra has `ensures result >= 0`.
+// gobra-diff[added]: `requires m >= 0`.
 func test2() {
     func c(m int, n int) (res int) {
         requires m >= 0
@@ -24,6 +29,8 @@ func test3() {
     }
 }
 
+// gobra-diff[contract]: Gobra has `preserves acc(&c, 1/2) && c === collatz`.
+// gobra-diff[added]: `requires 1 <= n`.
 // TODO nobody knows whether this always ends; go-verify always proves termination.
 func test4() {
     // TODO nobody knows whether this always ends; go-verify always proves termination.

@@ -2,6 +2,7 @@
 
 package monotonicset
 
+// gobra-diff[code]: Gobra has the field `ghost valuesMap dict[uint16](gpointer[bool])`.
 type BoundedMonotonicSet struct{}
 
 func (b BoundedMonotonicSet) ContainsIsDup(i uint16) {
@@ -32,6 +33,7 @@ func Alloc() (res BoundedMonotonicSet) {
 	return b
 }
 
+// gobra-diff[code]: Gobra has `ghost var ptr gpointer[bool] = b.valuesMap[v]`.
 func (b BoundedMonotonicSet) Add(v uint16) {
 	assert(0 <= v)
 	assert(v < 256)

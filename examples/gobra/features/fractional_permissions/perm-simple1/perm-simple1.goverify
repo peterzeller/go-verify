@@ -30,6 +30,8 @@ func test4(i *int, v int) {
     // TODO gobra[permission amount]: requires p == 1
 }
 
+// gobra-diff[permission]: Gobra has `requires acc(i, writePerm)`.
+// gobra-diff[permission]: Gobra has `ensures acc(i, writePerm)`.
 func test5(i *int, v int) {
     borrows write(i)
     requires i != nil

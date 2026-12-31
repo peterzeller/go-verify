@@ -2,6 +2,7 @@
 
 package pkg
 
+// gobra-diff[measure]: `decreases integer(x) - i`.
 func test(x int, y int) (z int) {
     requires x >= 0
     ensures z == x * y

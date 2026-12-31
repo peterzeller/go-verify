@@ -18,6 +18,7 @@ func CompareAndSwapInt32(addr *int32, oldv int32, newv int32) (swapped bool) {
     ensures !swapped implies old(*addr) == *addr
 }
 
+// gobra-diff[contract]: Gobra has `ensures m.LockP() && m.LockInv() == inv`.
 func Alloc() (m SLock) {
     // gobra-note[ghost parameter]: inv pred
     // TODO gobra[permission]: requires inv()
@@ -29,12 +30,15 @@ func Alloc() (m SLock) {
     // TODO gobra[permission]: fold: Invariant(ownInv{m})
 }
 
+// gobra-diff[contract]: Gobra has `ensures m.LockP() && m.UnlockP() && m.LockInv()()`.
+// gobra-diff[contract]: Gobra has `invariant locked ==> m.UnlockP() && m.LockInv()()`.
+// gobra-diff[measure]: `decreases 0`.
 // TODO nothing bounds how often the loop has to try, so it may not end; go-verify always proves termination.
 func (m SLock) Lock() {
     assumes CompareAndSwapInt32
     loop {
         invariant true
-        decreases 0 // The Gobra test states no usable measure.
+        decreases 0 // gobra-diff[measure]: The Gobra test states no usable measure.
     }
     // TODO gobra[permission]: requires Invariant(ownInv{m})
     // TODO gobra[permission]: ensures Invariant(ownInv{m})
@@ -50,6 +54,7 @@ func (m SLock) Lock() {
     // TODO gobra[permission]: fold: *m.state == 0 ==> m.inv()
 }
 
+// gobra-diff[contract]: Gobra has `requires acc(m.LockP(), _) && m.UnlockP() && m.LockInv()()`.
 // TODO needs the permission from an invariant that threads share, and go-verify has no such invariants.
 func (m SLock) Unlock() {
     assumes CompareAndSwapInt32

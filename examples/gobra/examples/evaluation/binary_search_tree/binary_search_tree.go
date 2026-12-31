@@ -22,6 +22,7 @@ func (t *Tree) IsEmpty() (res bool) {
 	return t.root == nil
 }
 
+// gobra-diff[code]: Gobra has `res = t.root.contains(value, dividend, none[int], none[int])`.
 func (t *Tree) Contains(value int, dividend int) (res bool) {
 	if t.root == nil {
 		res = false
@@ -31,6 +32,8 @@ func (t *Tree) Contains(value int, dividend int) (res bool) {
 	return res
 }
 
+// gobra-diff[code]: Gobra declares `func (n *node) contains(value int, ghost dividend int, ghost lowerBound, upperBound option[int]) (res bool)`.
+// gobra-diff[code]: Gobra has `res = n.left.contains(value, dividend, lowerBound, some(n.value))`, `res = n.right.contains(value, dividend, some(n.value), upperBound)`.
 func (n *node) contains(value int, dividend int) (res bool) {
 	if n.value == value {
 		res = true
@@ -44,6 +47,7 @@ func (n *node) contains(value int, dividend int) (res bool) {
 	return res
 }
 
+// gobra-diff[code]: Gobra has `t.root.insert(value, none[int], none[int])`.
 func (t *Tree) Insert(value int) {
 	if t.root == nil {
 		t.root = &node{value: value}
@@ -52,6 +56,8 @@ func (t *Tree) Insert(value int) {
 	}
 }
 
+// gobra-diff[code]: Gobra declares `func (n *node) insert(value int, ghost lowerBound, upperBound option[int])`.
+// gobra-diff[code]: Gobra has `n.left.insert(value, lowerBound, some(n.value))`, `n.right.insert(value, some(n.value), upperBound)`.
 func (n *node) insert(value int) {
 	if value < n.value {
 		if n.left == nil {
@@ -68,12 +74,15 @@ func (n *node) insert(value int) {
 	}
 }
 
+// gobra-diff[code]: Gobra has `t.root = t.root.delete(value, none[int], none[int])`.
 func (t *Tree) Delete(value int) {
 	if t.root != nil {
 		t.root = t.root.delete(value)
 	}
 }
 
+// gobra-diff[code]: Gobra declares `func (n *node) delete(value int, ghost lowerBound, upperBound option[int]) (res *node)`.
+// gobra-diff[code]: Gobra has `n.left = n.left.delete(value, lowerBound, some(n.value))`, `n.right = n.right.delete(value, some(n.value), upperBound)`, `n.right, minValue = n.right.deleteMinimum(some(n.value), upperBound)`, `n.left.convert(lowerBound, some(n.value), lowerBound, some(minValue))`, `ghost res.convert(lowerBound, some(n.value), lowerBound, upperBound)`, `ghost res.convert(some(n.value), upperBound, lowerBound, upperBound)`.
 func (n *node) delete(value int) (res *node) {
 	if value < n.value && n.left != nil {
 		n.left = n.left.delete(value)
@@ -110,6 +119,8 @@ func (n *node) delete(value int) (res *node) {
 	return res
 }
 
+// gobra-diff[code]: Gobra declares `func (n *node) deleteMinimum(ghost lowerBound, upperBound option[int]) (res *node, minimum int)`.
+// gobra-diff[code]: Gobra has `n.left, minimum = n.left.deleteMinimum(lowerBound, some(n.value))`.
 func (n *node) deleteMinimum() (res *node, minimum int) {
 	if n.left != nil {
 		// follow into left subtree as the minimum is the left most node
@@ -127,6 +138,8 @@ func (n *node) deleteMinimum() (res *node, minimum int) {
 	return res, minimum
 }
 
+// gobra-diff[code]: Gobra declares `func (n *node) getMinimum(ghost lowerBound, upperBound option[int]) (res int)`.
+// gobra-diff[code]: Gobra has `res = n.left.getMinimum(lowerBound, some(n.value))`.
 func (n *node) getMinimum() (res int) {
 	if n.left == nil {
 		res = n.value
@@ -152,10 +165,12 @@ func client0(value int) (t *Tree) {
 	return t
 }
 
+// gobra-diff[code]: Gobra has `var oldValues = t.sortedValues()`, `var newValues = t.sortedValues()`.
 func client1(t *Tree, value int) {
 	t.Contains(value, 2)
 }
 
+// gobra-diff[code]: Gobra has `var oldValues = t.sortedValues()`, `var newValues = t.sortedValues()`, `ghost if (value elem oldValues) {`, `else {`.
 func client2(t *Tree, value int) {
 	// insert a new value
 	t.Insert(value)

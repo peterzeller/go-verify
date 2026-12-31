@@ -7,6 +7,7 @@ type node struct {
 	next  *node
 }
 
+// gobra-diff[code]: Gobra has `return unfolding list(ptr) in (ptr == nil ? -1 : ptr.value);`; Go has no `? :`.
 func first(ptr *node) (res int) {
 	if ptr == nil {
 		return -1

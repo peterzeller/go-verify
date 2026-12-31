@@ -1,5 +1,6 @@
 // Ported from the Gobra test regressions/issues/000182.gobra.
 
+// gobra-diff[function]: the pure method `orderedValues` is left out. `tree(t)` gives the values.
 package pkg
 
 def nodes(n *node) seq[int] {
@@ -17,6 +18,8 @@ def sorted(s seq[int]) bool {
     return forall i in 0..len(s) { forall j in 0..i { s[j] < s[i] } }
 }
 
+// gobra-diff[added]: `ensures write(tree(t)) && sorted(tree(t))`.
+// gobra-diff[added]: `ensures tree(t) == seq[int]{}`.
 func NewTree() (t *Tree) {
     ensures write(tree(t)) && sorted(tree(t))
     ensures tree(t) == seq[int]{}

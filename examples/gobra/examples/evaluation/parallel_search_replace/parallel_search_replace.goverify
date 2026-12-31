@@ -6,11 +6,12 @@ package pkg
 // gobra-note[predicate]: pred replacedPerm(ghost s0 seq[int], ghost s [] int, ghost x, y int) { len(s0) == len(s) && (forall i int :: 0 <= i && i < len(s) ==> acc(&s[i])) && forall i int :: {s[i]} 0 <= i && i < len(s) ==> s[i] == (s0[i] == x ? y : s0[i]) }
 // gobra-note[predicate]: pred messagePerm(ghost wg *sync.WaitGroup, s []int, ghost x, y int) { (forall i int :: 0 <= i && i < len(s) ==> acc(&s[i])) && wg.UnitDebt(replacedPerm{toSeq(s),s,x,y}) }
 
+// gobra-diff[contract]: Gobra has `invariant c.RecvGotPerm() == messagePerm{wg,_,x,y,}`.
 // TODO gobra[signature: channel]: a contract cannot name this function or one of its types yet.
 // func worker(c <-chan []int, wg *sync.WaitGroup, x int, y int) {
 //     loop 1 {
 //         invariant true
-//         decreases 0 // The Gobra test states no usable measure.
+//         decreases 0 // gobra-diff[measure]: The Gobra test states no usable measure.
 //     }
 //     loop 2 {
 //         invariant 0 <= i
@@ -33,6 +34,10 @@ package pkg
 //     // TODO gobra[permission]: wg.PayDebt(replacedPerm{s0,s,x,y})
 // }
 
+// gobra-diff[contract]: Gobra has `ensures forall i int :: {s[i]} 0 <= i && i < len(s) ==> s[i] == (old(s[i]) == x ? y : old(s[i]))`.
+// gobra-diff[contract]: Gobra has `invariant (offset == 0 ? acc(wg.WaitGroupP(),1/2) : acc(wg.WaitGroupStarted(),1/2))`.
+// gobra-diff[measure]: `decreases integer(workers) - i`.
+// gobra-diff[measure]: `decreases integer(len(s)) - offset`.
 // TODO needs an `extern func` contract for sync.Add.
 func SearchReplace(s []int, x int, y int) {
     borrows write(s)

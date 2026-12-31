@@ -2,6 +2,7 @@
 
 package pkg
 
+// gobra-diff[code]: `_ = z` is added, because Go rejects unused variables.
 func m() {
 	var w T1 = T1{x: 1, y: 2}
 	var z T1 = (struct {

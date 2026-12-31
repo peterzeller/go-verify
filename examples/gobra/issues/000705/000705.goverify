@@ -18,13 +18,16 @@ func (l1 *ListEntry) append(l2 *ListEntry) {
     // TODO gobra[magic wand]: apply newTmp.List() --* (l1.List() && l1.Elems() == old(l1.Elems()[:newIndex]) ++ old[#lhs](newTmp.Elems()))
 }
 
+// gobra-diff[contract]: Gobra has `requires tmp.List() --* (l1.List() && l1.Elems() == elems[:1] ++ old[#lhs](tmp.Elems()))`.
+// gobra-diff[contract]: Gobra has `ensures newTmp.List() --* (l1.List() && l1.Elems() == elems[:newIndex] ++ old[#lhs](newTmp.Elems()))`.
+// gobra-diff[measure]: `decreases 0`.
 // TODO the contract has to describe the list; that is possible with definitions that own memory, one for the whole list and one for the part before tmp, but nobody has written the contract and the proof yet.
 func (l1 *ListEntry) appendSubroutine(tmp *ListEntry) (newTmp *ListEntry, newIndex int) {
     ensures 0 <= newIndex
     ensures newTmp.next == nil
     loop {
         invariant 0 <= index
-        decreases 0 // The Gobra test states no usable measure.
+        decreases 0 // gobra-diff[measure]: The Gobra test states no usable measure.
     }
     // gobra-note[ghost parameter]: elems seq[int]
     // TODO gobra[permission]: requires tmp.List()

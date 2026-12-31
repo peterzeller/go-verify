@@ -2,6 +2,7 @@
 
 package concfib
 
+// gobra-diff[code]: Gobra has `return n <= 1 ? 1 : FibSpec(n-1) + FibSpec(n-2)`; Go has no `? :`.
 func FibSpec(n int) int {
 	if n <= 1 {
 		return 1

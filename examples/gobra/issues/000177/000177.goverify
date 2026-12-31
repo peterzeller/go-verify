@@ -10,6 +10,7 @@ func f(p int, q int) bool {
     ensures result == f_(p, q)
 }
 
+// gobra-diff[permission]: Gobra has `requires forall i int :: 0 <= i && i < len(s) ==> acc(&s[i])`.
 func test(p int, s []int) {
     borrows write(s)
 }

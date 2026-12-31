@@ -2,6 +2,7 @@
 
 package trivial
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func max(x int, y int) (r int) {
 	if x < y {
 		r = y
@@ -11,6 +12,7 @@ func max(x int, y int) (r int) {
 	return
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func sort(x int, y int) (s int, l int) {
 	if x < y {
 		s = x

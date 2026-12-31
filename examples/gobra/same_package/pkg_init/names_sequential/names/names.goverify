@@ -1,5 +1,5 @@
 // Ported from the Gobra test same_package/pkg_init/names_sequential/names/names.go.
-// Go only lets other packages use exported names, so the fields _start and _length are called Start_ and Length_ here.
+// gobra-diff[reason]: Go only lets other packages use exported names, so the fields _start and _length are called Start_ and Length_ here.
 
 package names
 
@@ -11,6 +11,7 @@ import "github.com/peterzeller/go-verify/examples/gobra/same_package/pkg_init/na
 // func init() {
 // }
 
+// gobra-diff[added]: `ensures res.Start_ == 0`.
 // TODO go-verify does not support this line yet: `chrs[0] = "a"`.
 func Name(s string) (res *name.Name) {
     ensures res.Start_ == 0

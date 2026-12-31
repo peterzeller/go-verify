@@ -11,7 +11,7 @@ package pkg
 // func slave(c <-chan query) {
 //     loop 1 {
 //         invariant true
-//         decreases 0 // The Gobra test states no usable measure.
+//         decreases 0 // gobra-diff[measure]: The Gobra test states no usable measure.
 //     }
 //     // TODO gobra[permission]: requires acc(c.RecvChannel(), _)
 //     // TODO gobra[predicate value]: requires c.RecvGivenPerm() == PredTrue{}
@@ -23,6 +23,7 @@ package pkg
 //     // gobra-note[permission]: invariant ok ==> isQuery{_}(q)
 // }
 
+// gobra-diff[contract]: Gobra has `ensures ResultHandler(handler,old(*x),x)`.
 // TODO gobra[signature: channel]: a contract cannot name this function or one of its types yet.
 // func MakeQuery(c chan<- query, x *int) (handler <-chan int) {
 //     borrows write(x)
@@ -40,6 +41,7 @@ package pkg
 //     // TODO gobra[predicate value]: assert h0.RecvGotPerm() == answer{(old(*x)), x, _}
 // }
 
+// gobra-diff[contract]: Gobra has `requires ResultHandler(handler,x,y)`.
 // TODO gobra[signature: channel]: a contract cannot name this function or one of its types yet.
 // func GetResult(handler <-chan int, x int, y *int) (r int) {
 //     ensures r == x * x
@@ -51,6 +53,7 @@ package pkg
 //     // TODO gobra[assume]: assume ok
 // }
 
+// gobra-diff[contract]: Gobra has `ensures QueryHandler(c)`.
 // TODO gobra[signature: channel]: a contract cannot name this function or one of its types yet.
 // func MakeServer(k int) (c chan<- query) {
 //     requires k > 0

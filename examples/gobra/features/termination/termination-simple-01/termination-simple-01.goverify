@@ -41,11 +41,16 @@ func is_odd(y int) bool {
     requires y >= 0
 }
 
+// gobra-diff[contract]: Gobra has `decreases x if 1 <= x`.
+// gobra-diff[contract]: Gobra has `decreases _ if x <= -1`.
 // TODO sign(0) never ends; go-verify always proves termination.
 func sign(x int) int {}
 
+// gobra-diff[contract]: Gobra has `decreases n-i`.
+// gobra-diff[added]: `requires 0 <= n && n < 4294967296`.
+// gobra-diff[added]: `invariant 0 <= i`.
 func sum(n int) (res int) {
-    // Go integers can overflow, so this bounds n and computes exactly.
+    // gobra-diff[reason]: Go integers can overflow, so this bounds n and computes exactly.
     requires 0 <= n && n < 4294967296
     ensures res == integer(n) * (integer(n) + 1) / 2
     loop {
@@ -56,6 +61,8 @@ func sum(n int) (res int) {
     }
 }
 
+// gobra-diff[contract]: Gobra has `decreases n if n >= 0`.
+// gobra-diff[contract]: Gobra has `decreases _ if n < 0`.
 func test2(n int) int {
     decreases n
 }
@@ -65,6 +72,7 @@ func fib(n int) int {
     decreases n
 }
 
+// gobra-diff[added]: `ensures result == int(len(elements(x)))`.
 func length(x *list) int {
     borrows x != nil && read(elements(x))
     ensures result == int(len(elements(x)))
@@ -89,6 +97,7 @@ func ackPure(m int, n int) int {
     // TODO gobra[recursive pure function]: pure body: return (m == 0 ? n + 1 : (n == 0 ? ackPure(m - 1, 1) : ackPure(m - 1, ackPure(m, n - 1))))
 }
 
+// gobra-diff[permission]: Gobra has `requires forall i int :: 0 <= i && i < len(s) ==> acc(&s[i])`.
 func SumPure(s []int) int {
     borrows read(s)
     ensures result == len(s)

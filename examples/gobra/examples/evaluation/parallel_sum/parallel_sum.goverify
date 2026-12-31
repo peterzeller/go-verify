@@ -22,6 +22,7 @@ func (c *Accum) Init(seenSlice []int) {
     // TODO gobra[permission]: c.m.SetInv(AccInv{c.sum, seenSlice})
 }
 
+// gobra-diff[permission]: Gobra has `requires forall i int :: 0 <= i && i < len(s) ==> acc(&s[i])`.
 // TODO needs an `extern func` contract for sync.Add.
 func ParallelSum(s []int) (res int) {
     borrows write(s)
@@ -70,18 +71,22 @@ func sumExtensional(a []int, b []int) {
     // TODO gobra[recursive pure function]: ensures old(Sum(a) - GhostSum(b)) == 0
 }
 
+// gobra-diff[permission]: Gobra has `requires forall i int :: 0 <= i && i < len(s) ==> acc(&s[i])`.
 func Sum(s []int) int {
     borrows read(s)
     decreases len(s)
     // TODO gobra[recursive pure function]: pure body: return (len(s) == 0 ? 0 : s[len(s) - 1] + Sum(s[:len(s) - 1]))
 }
 
+// gobra-diff[permission]: Gobra has `requires forall i int :: 0 <= i && i < len(s) ==> acc(&s[i])`.
 func GhostSum(s []int) int {
     borrows read(s)
     decreases len(s)
     // TODO gobra[recursive pure function]: pure body: return (len(s) == 0 ? 0 : s[len(s) - 1] + GhostSum(s[:len(s) - 1]))
 }
 
+// gobra-diff[permission]: Gobra has `requires forall i int :: 0 <= i && i < len(s) ==> acc(&s[i], 1/4)`.
+// gobra-diff[permission]: Gobra has `ensures forall i int :: 0 <= i && i < len(s) ==> acc(&s[i], 1/4)`.
 func update(s []int, pos int, val int) {
     borrows write(s)
     requires 0 <= pos

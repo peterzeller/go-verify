@@ -15,8 +15,10 @@ func example2() {
     }
 }
 
+// gobra-diff[contract]: Gobra has `requires x elem xs && !(y elem xs)`.
+// gobra-diff[added]: `requires exists xs seq[int] { x in xs && !(y in xs) }`.
 func example3(x int, y int) {
-    // The ghost parameter xs of the original occurs only here.
+    // gobra-diff[reason]: The ghost parameter xs of the original occurs only here.
     requires exists xs seq[int] { x in xs && !(y in xs) }
 }
 

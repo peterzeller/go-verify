@@ -6,6 +6,7 @@ type Machine struct {
 	current int
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func (m *Machine) transitionProcessorSignal(signal int) (res *Machine, addtionalSignal int) {
 	addtionalSignal = -1
 	if m.current == 0 {
@@ -32,6 +33,7 @@ func (m *Machine) transitionProcessorSignal(signal int) (res *Machine, addtional
 	return
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func (m *Machine) transitionBusSignal(signal int) (res *Machine, flushed bool) {
 	flushed = false
 	if m.current == 0 {

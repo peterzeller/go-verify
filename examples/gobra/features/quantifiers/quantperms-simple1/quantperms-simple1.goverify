@@ -8,7 +8,7 @@ func test1() {
 }
 
 func test2(p *Point) {
-    // The original quantifies over all pointers q with q == p.
+    // gobra-diff[reason]: The original quantifies over all pointers q with q == p.
     requires p != nil && write(&p.x)
 }
 
@@ -26,6 +26,7 @@ func test5() {
     // TODO gobra[permission]: requires forall p *Point :: acc(&p.x)
 }
 
+// gobra-diff[permission]: Gobra has `requires acc(&p.x)`.
 func test6(p *Point) {
     borrows write(p)
     requires p != nil

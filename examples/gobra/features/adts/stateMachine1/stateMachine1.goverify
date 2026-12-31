@@ -6,7 +6,8 @@ type State = Modified | Shared | Invalid
 type ProcessorSignal = PrWr | PrRd
 type BusSignal = BusRd | BusRdX | BusUpgr | NoSig
 
-// The original defines these only for the numbers that occur.
+// gobra-diff[function]: the type `BusOpt` and the functions `stateOfMachine`, `busSigToAdt` and `prSigToAdt` are left out. The definitions here replace them.
+// gobra-diff[reason]: The original defines these only for the numbers that occur.
 def state(current int) State {
     if current == 0 { return Invalid }
     if current == 1 { return Shared }
@@ -51,6 +52,11 @@ def afterBus(s State, signal BusSignal) State {
     }
 }
 
+// gobra-diff[contract]: Gobra has `ensures (old((m.stateOfMachine())) == Invalid{}) ==> (match prSigToAdt(signal) { case PrWr{}: ((res.stateOfMachine()).isModified && (busSigToAdt(addtionalSignal)).isBusRdX) case PrRd{}: ((res.stateOfMachine()).isShared && (busSigToAdt(addtionalSignal)).isBusRd)})`.
+// gobra-diff[contract]: Gobra has `ensures (old((m.stateOfMachine())) == Modified{}) ==> (res.stateOfMachine()).isModified && (busSigToAdt(addtionalSignal)).isNoSig`.
+// gobra-diff[contract]: Gobra has `ensures (old((m.stateOfMachine())) == Shared{}) ==> (match prSigToAdt(signal) { case PrWr{}: ((res.stateOfMachine()).isModified && (busSigToAdt(addtionalSignal)).isBusUpgr) case PrRd{}: ((res.stateOfMachine()).isShared && (busSigToAdt(addtionalSignal)).isNoSig)})`.
+// gobra-diff[added]: `requires m.current >= 0`.
+// gobra-diff[added]: `requires m.current < 3`.
 func (m *Machine) transitionProcessorSignal(signal int) (res *Machine, addtionalSignal int) {
     requires write(m)
     requires m != nil
@@ -67,6 +73,15 @@ func (m *Machine) transitionProcessorSignal(signal int) (res *Machine, addtional
     ensures next(old(state(m.current)), processorSignal(signal), state(res.current), busSignal(addtionalSignal))
 }
 
+// gobra-diff[added]: `requires m.current >= 0`.
+// gobra-diff[added]: `requires m.current < 3`.
+// gobra-diff[added]: `requires signal >= 0`.
+// gobra-diff[added]: `requires signal <= 2`.
+// gobra-diff[added]: `ensures res.current >= 0`.
+// gobra-diff[added]: `ensures res.current < 3`.
+// gobra-diff[added]: `requires !(state(m.current) is Modified && busSignal(signal) is BusUpgr)`.
+// gobra-diff[added]: `ensures flushed == old(state(m.current) is Modified)`.
+// gobra-diff[added]: `ensures state(res.current) == afterBus(old(state(m.current)), busSignal(signal))`.
 func (m *Machine) transitionBusSignal(signal int) (res *Machine, flushed bool) {
     requires write(m)
     requires m != nil
@@ -83,6 +98,10 @@ func (m *Machine) transitionBusSignal(signal int) (res *Machine, flushed bool) {
     ensures state(res.current) == afterBus(old(state(m.current)), busSignal(signal))
 }
 
+// gobra-diff[contract]: Gobra has `assert (p1.stateOfMachine()).isShared && (p2.stateOfMachine()).isInvalid && !flushed`.
+// gobra-diff[contract]: Gobra has `assert (p1.stateOfMachine()).isShared && (p2.stateOfMachine()).isShared && !flushed`.
+// gobra-diff[contract]: Gobra has `assert (p1.stateOfMachine()).isModified && (p2.stateOfMachine()).isInvalid && !flushed`.
+// gobra-diff[contract]: Gobra has `assert (p1.stateOfMachine()).isInvalid && (p2.stateOfMachine()).isModified && flushed`.
 // TODO the contract holds, but nobody has written the proof yet; every call doubles the number of paths, so the search runs out of time.
 func client() {
     before call Machine.transitionProcessorSignal 2 {

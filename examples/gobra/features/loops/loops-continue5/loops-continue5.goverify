@@ -2,6 +2,7 @@
 
 package pkg
 
+// gobra-diff[measure]: `decreases 10 - integer(i)`.
 func foo() {
     loop 1 {
         invariant x == false

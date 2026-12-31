@@ -24,6 +24,10 @@ func (x *counter) hasNext() bool {
     ensures result == (x.f < x.max)
 }
 
+// gobra-diff[contract]: Gobra has `requires acc(&x.f) && acc(&x.max, 1/2) && x.hasNext()`.
+// gobra-diff[contract]: Gobra has `ensures y.(int) == old(x.f)`.
+// gobra-diff[added]: `requires (x.f < x.max)`.
+// gobra-diff[permission]: Gobra has `ensures acc(&x.f) && acc(&x.max, 1/2) && x.f == old(x.f)+1 && typeOf(y) == type[int]`.
 func (x *counter) next() (y interface{}) {
     borrows write(x)
     requires x != nil

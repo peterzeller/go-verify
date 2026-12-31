@@ -18,6 +18,7 @@ func test5() (a [4]int) {
     // TODO gobra[permission]: assert acc(&a[2])
 }
 
+// gobra-diff[contract]: Gobra has `ensures a == [4]int { 0, 0, 12, 0 }`.
 func test6() (a [4]int) {
     ensures seq(a) == seq[int]{0, 0, 12, 0}
 }

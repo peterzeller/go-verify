@@ -7,6 +7,7 @@ func GhostFunc() (x [2]*int) {
     ensures x[1] != nil && write(x[1])
 }
 
+// gobra-diff[contract]: Gobra has `invariant 0 <= i && i <= len(p)`.
 func GhostRangeOverActualPts(p [2]*int) {
     requires p[0] != nil && write(p[0])
     requires p[1] != nil && write(p[1])
@@ -17,6 +18,7 @@ func GhostRangeOverActualPts(p [2]*int) {
     }
 }
 
+// gobra-diff[contract]: Gobra has `invariant 0 <= i && i <= len(x)`.
 func GhostRangeOverGhostPts() {
     loop as done {
         invariant x[0] != nil && write(x[0])

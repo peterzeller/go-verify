@@ -13,6 +13,9 @@ func fact(n int) int {
     decreases n
 }
 
+// gobra-diff[contract]: Gobra has `preserves acc(&c, 1/2) && c === factorial`.
+// gobra-diff[contract]: Gobra has `ensures r == fact(n)`.
+// gobra-diff[added]: `requires n >= 0`.
 func main() {
     func c(n int) (r int) {
         requires n >= 0

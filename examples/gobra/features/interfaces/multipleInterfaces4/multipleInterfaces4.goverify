@@ -34,12 +34,14 @@ implement Cell for (x *counter) {
     def value_() int { return x.f }
 }
 
+// gobra-diff[permission]: Gobra has `requires acc(x)`.
 func (x *counter) hasNext() bool {
     borrows read(x)
     requires x != nil
     ensures result == (x.f < x.max)
 }
 
+// gobra-diff[permission]: Gobra has `requires acc(x)`.
 func (x *counter) value() int {
     borrows read(x)
     requires x != nil
@@ -52,6 +54,10 @@ func (x *counter) setValue(i int) {
     ensures x.f == i
 }
 
+// gobra-diff[contract]: Gobra has `requires acc(&x.f) && acc(&x.max, 1/2) && x.hasNext()`.
+// gobra-diff[contract]: Gobra has `ensures y.(int) == old(x.f)`.
+// gobra-diff[added]: `requires (x.f < x.max)`.
+// gobra-diff[permission]: Gobra has `ensures acc(&x.f) && acc(&x.max, 1/2) && x.f == old(x.f)+1 && typeOf(y) == type[int]`.
 func (x *counter) next() (y interface{}) {
     borrows write(x)
     requires x != nil

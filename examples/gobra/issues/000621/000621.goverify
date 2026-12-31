@@ -2,6 +2,7 @@
 
 package pkg
 
+// gobra-diff[permission]: Gobra has `requires acc(&a.x)`.
 func f(a *A) int {
     borrows read(a)
     requires a != nil

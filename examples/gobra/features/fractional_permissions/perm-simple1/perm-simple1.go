@@ -22,6 +22,8 @@ func test5(i *int, v int) {
 	*i = v
 }
 
+// gobra-diff[code]: `_ = m4` is added, because Go rejects unused variables.
+// gobra-diff[code]: Gobra has `ghost var m5 perm = 1/2`.
 func test6() {
 	// the following is interpreted as an int expression (the default type when no type is provided).
 	// as such, it yields the value `0`

@@ -36,6 +36,7 @@ func example4() {
     }
 }
 
+// gobra-diff[contract]: Gobra writes ranges of numbers as `seq[1..10]`; they are written out here.
 func example5() {
     before return {
         assert seq[int]{1, 2, 3, 4, 5, 6, 7, 8, 9} == seq[int]{1, 2, 3, 4, 5, 6, 7, 8, 9}

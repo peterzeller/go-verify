@@ -21,6 +21,7 @@ func TestOpenDupInv() {
     // TODO gobra[permission]: assert acc(concfib.StaticInv(), _)
 }
 
+// gobra-diff[added]: `ensures r == 10`.
 func valX() (r int) {
     ensures r == 10
 }

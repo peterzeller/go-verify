@@ -2,11 +2,13 @@
 
 package pkg
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func example1() (b bool) {
 
 	return
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func example2() (b bool) {
 	b = true
 	return

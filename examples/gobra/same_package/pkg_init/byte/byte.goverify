@@ -19,18 +19,21 @@ package byte
 //     // TODO gobra[quantifier]: assert forall i uint16 :: 0 <= i && i < 256 ==> byteCache[i].value == (byte)(i - 128)
 // }
 
+// gobra-diff[added]: `ensures res.value == val`.
 func alloc(val byte) (res *Byte) {
     ensures res.value == val
     ensures write(res)
     ensures res != nil
 }
 
+// gobra-diff[added]: `ensures result == b.value`.
 func (b *Byte) ByteValue() byte {
     borrows read(b)
     requires b != nil
     ensures result == b.value
 }
 
+// gobra-diff[added]: `ensures res.value == val`.
 // TODO go-verify does not support this line yet: `res = byteCache[val+128]`.
 func ToVal(val byte) (res *Byte) {
     ensures res.value == val

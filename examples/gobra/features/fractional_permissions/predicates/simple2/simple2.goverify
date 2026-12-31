@@ -4,6 +4,7 @@ package pkg
 
 // gobra-note[predicate]: pred myPred(x *int) { acc(x) && *x == 42 }
 
+// gobra-diff[added]: `requires *x == 42`.
 func constPerm(x *int) {
     borrows read(x)
     requires x != nil

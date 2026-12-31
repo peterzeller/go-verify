@@ -2,6 +2,7 @@
 
 package importedAdt
 
+// gobra-diff[contract]: Gobra has `assert y == defs.Leaf{3}`.
 func test1() {
     // TODO gobra[algebraic data type]: y := defs.Leaf{Value: 3}
     // TODO gobra[algebraic data type]: assert y == Leaf{3}

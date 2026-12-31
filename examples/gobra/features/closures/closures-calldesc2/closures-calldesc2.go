@@ -6,6 +6,8 @@ package closuresCallDesc2
 // that some calls happened in a specific order
 type Calls interface{}
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
+// gobra-diff[code]: Gobra has `res = f(seq[int]{}, 2)`, `res += f(seq[int]{2}, 3)`, `res += f(seq[int]{2, 3}, 5)`.
 func hof(cs Calls, f func(int) int) (res int) {
 	res = f(2)
 	res += f(3)
@@ -17,6 +19,7 @@ type Acc struct {
 	accum *int
 }
 
+// gobra-diff[code]: Gobra has `cl := func(ghost seq[int], x int)(y int) {`.
 func main() {
 	accum := 0
 	cl := func(x int) (y int) {

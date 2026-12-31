@@ -2,6 +2,7 @@
 
 package pkg
 
+// gobra-diff[code]: `_ = contains5` is added, because Go rejects unused variables.
 func foo() {
 	var a [15]int
 	for i := 0; i < cap(a); i++ {

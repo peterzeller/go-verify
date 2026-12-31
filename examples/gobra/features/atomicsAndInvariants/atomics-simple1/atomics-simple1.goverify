@@ -36,12 +36,13 @@ func callTryCAS() {
 // Assumed: the Gobra test gives this function no checked body.
 func getRandomBool() bool {}
 
+// gobra-diff[measure]: `decreases 0`.
 // TODO nothing bounds how often the loop repeats; go-verify always proves termination, and Gobra only if a measure is stated.
 func testLoops(x *int) {
     assumes getRandomBool
     loop {
         invariant true
-        decreases 0 // The Gobra test states no usable measure.
+        decreases 0 // gobra-diff[measure]: The Gobra test states no usable measure.
     }
     // TODO gobra[permission]: requires Invariant(Own{x})
     // gobra-note[permission]: invariant Invariant(Own{x})

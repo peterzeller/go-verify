@@ -2,6 +2,7 @@
 
 package pkg
 
+// gobra-diff[measure]: `decreases 64 - integer(i)`.
 func foo() {
     loop {
         invariant n == 0

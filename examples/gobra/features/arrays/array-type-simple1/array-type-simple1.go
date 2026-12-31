@@ -6,11 +6,13 @@ func test1(a [12]int) {
 
 }
 
+// gobra-diff[code]: `_ = a` is added, because Go rejects unused variables.
 func test2() {
 	var a [42]bool
 	_ = a
 }
 
+// gobra-diff[code]: `_ = b` is added, because Go rejects unused variables.
 func test3(a [12]int) {
 	var b [12]int
 	_ = b

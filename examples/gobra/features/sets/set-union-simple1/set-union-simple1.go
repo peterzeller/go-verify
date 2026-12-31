@@ -34,6 +34,7 @@ func example8(b bool) {
 
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func example9() (b bool) {
 
 	return

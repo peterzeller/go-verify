@@ -2,6 +2,7 @@
 
 package pkg
 
+// gobra-diff[measure]: `decreases len(a) - i`.
 func clear_addressable() (a [64]int) {
     loop 1 {
         invariant 0 <= i
@@ -12,6 +13,7 @@ func clear_addressable() (a [64]int) {
     ensures forall i in 0..len(a) { a[i] == 0 }
 }
 
+// gobra-diff[measure]: `decreases len(a) - i`.
 func clear_non_addressable(v int) (a [64]int) {
     loop 1 {
         invariant 0 <= i

@@ -1,5 +1,5 @@
 // Ported from the Gobra test regressions/features/integers/int-lit-bases-simple.gobra.
-// Go limits untyped constants to 512 bits, so C1 is shortened to that size.
+// gobra-diff[reason]: Go limits untyped constants to 512 bits, so C1 is shortened to that size.
 
 package integers
 

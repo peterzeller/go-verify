@@ -17,12 +17,14 @@ func g(x int) (res int) {
     ensures res == 3 * x + 3
 }
 
+// gobra-diff[contract]: Gobra has `ensures let y := unfolding a.Mem() in *(a.x) in y > 0 && y < 4 && y != 2`.
 func (a *A) g(x int) {
     borrows a != nil && write(a)
     borrows a.x != nil && write(a.x)
     ensures *a.x > 0 && *a.x < 4 && *a.x != 2
 }
 
+// gobra-diff[contract]: Gobra has `requires Q(y)`.
 func impureLets(x *int, y int) {
     borrows write(x)
     requires x != nil

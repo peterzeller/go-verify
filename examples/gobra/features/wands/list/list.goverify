@@ -5,12 +5,13 @@ package list
 // TODO gobra[predicate]: pred (start *List) Mem() { acc(&start.val) && acc(&start.next) && (start.next != nil ==> start.next.Mem()) }
 // TODO gobra[ghost function]: requires start.Mem() decreases start.Mem() pure func elems(start *List) (res seq[int]) { return unfolding start.Mem() in (start.next == nil? seq[int]{start.val} : (seq[int]{start.val} ++ elems(start.next))) }
 
+// gobra-diff[measure]: `decreases 0`.
 // TODO the contract has to describe the list; that is possible with definitions that own memory, one for the whole list and one for the part before tmp, but nobody has written the contract and the proof yet.
 func (l1 *List) Append(l2 *List) {
     requires l2 != nil
     loop {
         invariant index >= 0
-        decreases 0 // The Gobra test states no usable measure.
+        decreases 0 // gobra-diff[measure]: The Gobra test states no usable measure.
     }
     // TODO gobra[permission]: requires l1.Mem()
     // TODO gobra[permission]: requires l2.Mem()

@@ -2,6 +2,7 @@
 
 package builtin
 
+// gobra-diff[code]: Gobra has `s3 := append(perm(1)/2, s1, s2...)`.
 func test1() {
 	s1 := []int{1, 2}
 	s2 := []int{3, 4}
@@ -13,6 +14,7 @@ func test1() {
 	assert(len(s3) == 4)
 }
 
+// gobra-diff[code]: Gobra has `s3 := append(perm(1)/2, s1, 3, 4)`.
 func test2() {
 	s1 := []int{1, 2}
 	s3 := append(s1, 3, 4)

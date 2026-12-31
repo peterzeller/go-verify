@@ -2,6 +2,7 @@
 
 package pkg
 
+// gobra-diff[code]: `_ = a`, `_ = b`, `_ = c`, `_ = d` are added, because Go rejects unused variables.
 func test1() {
 	var a [2][]int
 	_ = a

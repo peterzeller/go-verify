@@ -7,6 +7,7 @@ const _ = false
 
 const const1, _ = 2, 1
 
+// gobra-diff[code]: `_ = u` is added, because Go rejects unused variables.
 func main() {
 	var u bool
 	_ = u

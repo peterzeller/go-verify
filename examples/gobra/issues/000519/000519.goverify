@@ -22,6 +22,7 @@ func (s *S) Value() int {
     ensures result == s.value
 }
 
+// gobra-diff[added]: `ensures i is I && write(i)`.
 func (s *S) Zero() (i I) {
     ensures i != nil
     ensures i is I && write(i)

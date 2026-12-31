@@ -2,6 +2,7 @@
 
 package main
 
+// gobra-diff[code]: Gobra has `ghost defer fold Mem(&x)`.
 func f() (r *int) {
 	x := 2
 	return &x

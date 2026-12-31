@@ -2,6 +2,7 @@
 
 package pkg
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func test1() (a [2]int) {
 	a[0] = 1
 	a[1] = 2
@@ -14,6 +15,7 @@ func test2() {
 	assert(a[1] == 2)
 }
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func test3(a [3]int) (r [1][3]int) {
 	r[0] = a
 	return

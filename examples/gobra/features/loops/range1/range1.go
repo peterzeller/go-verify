@@ -2,6 +2,8 @@
 
 package pkg
 
+// gobra-diff[code]: `_ = i` is added, because Go rejects unused variables.
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func foo(x []uint) (max uint) {
 	max = x[0]
 	for i, j := range x {
@@ -13,6 +15,7 @@ func foo(x []uint) (max uint) {
 	return
 }
 
+// gobra-diff[code]: `_ = i` is added, because Go rejects unused variables.
 func foo_arr() {
 	x := [4]uint{1, 2, 3, 4}
 	max := x[0]
@@ -39,6 +42,7 @@ func bar2() {
 	assert(sum == len(x)*(len(x)-1)/2)
 }
 
+// gobra-diff[code]: `_ = j`, `_ = i` are added, because Go rejects unused variables.
 func foo2() {
 	x := []int{1, 2, 3, 4, 5}
 	for _, j := range x {
@@ -57,6 +61,7 @@ func foo2() {
 	}
 }
 
+// gobra-diff[code]: `_ = i`, `_ = j`, `_ = y`, `_ = i`, `_ = j`, `_ = i`, `_ = j` are added, because Go rejects unused variables.
 func foo3() {
 	x := [0]int{}
 	for i, j := range x {

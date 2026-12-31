@@ -2,6 +2,7 @@
 
 package pkg
 
+// gobra-diff[code]: the last `return` is added, because Go requires it.
 func count_even(n int) (res int) {
 	res = 0
 	var j int = 0

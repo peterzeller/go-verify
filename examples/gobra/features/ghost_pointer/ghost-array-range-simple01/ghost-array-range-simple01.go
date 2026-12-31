@@ -2,11 +2,14 @@
 
 package GhostArrayRangeSimple01
 
+// gobra-diff[code]: Gobra declares `func GhostFunc() (x [2]gpointer[int])`.
+// gobra-diff[code]: Gobra has `arr@ := [2]gpointer[int]{ new(int), new(int) }`.
 func GhostFunc() (x [2]*int) {
 	arr := [2]*int{new(int), new(int)}
 	return arr
 }
 
+// gobra-diff[code]: `_ = v` is added, because Go rejects unused variables.
 func GhostRangeOverActualPts(p [2]*int) {
 	for i, j := range p {
 		assert(j != nil)
@@ -16,6 +19,7 @@ func GhostRangeOverActualPts(p [2]*int) {
 	}
 }
 
+// gobra-diff[code]: `_ = v` is added, because Go rejects unused variables.
 func GhostRangeOverGhostPts() {
 	x := GhostFunc()
 	for i, j := range x {
@@ -28,6 +32,7 @@ func GhostRangeOverGhostPts() {
 	}
 }
 
+// gobra-diff[code]: `_ = element` is added, because Go rejects unused variables.
 func GhostRangeOverGhostPtrToInts() {
 	arr := [2]int{0, 1}
 	p := &arr
@@ -38,6 +43,7 @@ func GhostRangeOverGhostPtrToInts() {
 	}
 }
 
+// gobra-diff[code]: `_ = element` is added, because Go rejects unused variables.
 func ActualRangeOverPtrToInts() {
 	arr := [2]int{0, 1}
 	p := &arr

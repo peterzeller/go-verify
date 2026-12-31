@@ -6,6 +6,7 @@ func example1() {
 
 }
 
+// gobra-diff[code]: Gobra has `ghost var xs seq[int]`.
 func example3() {
 
 }

@@ -1,5 +1,5 @@
 // Ported from the Gobra test same_package/pkg_init/names_sequential/names/names.go.
-// Go only lets other packages use exported names, so the fields _start and _length are called Start_ and Length_ here.
+// gobra-diff[reason]: Go only lets other packages use exported names, so the fields _start and _length are called Start_ and Length_ here.
 
 package names
 

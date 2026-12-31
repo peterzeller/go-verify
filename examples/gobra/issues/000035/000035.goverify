@@ -8,6 +8,7 @@ package main
 //     // TODO gobra[composite value]: ensures res == struct { Number int }{Number: 42}
 // }
 
+// gobra-diff[contract]: Gobra has `assert res2 == struct {Number int;}{42}`.
 // TODO calls foo, whose contract cannot be declared yet.
 func main() {
     assumes foo

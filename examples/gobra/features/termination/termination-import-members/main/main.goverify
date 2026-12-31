@@ -1,5 +1,5 @@
 // Ported from the Gobra test regressions/features/termination/termination-import-members/main.gobra.
-// Go only lets other packages use exported names, so pure_foo_function, pure_foo_method, foo_function, foo_method are capitalized here.
+// gobra-diff[reason]: Go only lets other packages use exported names, so pure_foo_function, pure_foo_method, foo_function, foo_method are capitalized here.
 
 package termination
 
