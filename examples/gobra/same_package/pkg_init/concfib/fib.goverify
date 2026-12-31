@@ -8,7 +8,7 @@ package concfib
 // The keys that stop the recursion.
 def started(c map[int]int) bool { return 0 in c && 1 in c }
 
-// TODO gobra[package invariant]: a contract for `init` needs a package contract, which has to cover the sync.Mutex too.
+// TODO gobra[signature: init function of a package with a mutex]: a contract for `init` needs a package contract, which has to cover the sync.Mutex too.
 // func init() {
 //     // TODO gobra[set]: assert 0 elem domain(cache)
 //     // TODO gobra[set]: assert 1 elem domain(cache)
