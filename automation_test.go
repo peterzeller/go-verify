@@ -63,7 +63,8 @@ func TestProofSearchSmoke(t *testing.T) {
 		{"features/sets/set-convert-simple2", "example7"},
 		{"features/multisets/multiset-range-simple1", "example2"},
 		{"features/termination/termination-simple-01", "factorial"},
-		{"same_package/pkg_init/fib", "FibSpec"},
+		{"same_package/pkg_init/concfib", "FibSpec"},
+		{"features/globals/globals-simple01", "testWrite"},
 	} {
 		t.Run(tc.pkg+"/"+tc.name, func(t *testing.T) {
 			const module = "examples/gobra"

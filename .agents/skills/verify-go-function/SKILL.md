@@ -17,6 +17,8 @@ For [imported operations](../../../docs/external.md), start from the [shipped co
 
 For [multiple results](../../../docs/goverify.md#result-names), give each component a name in the contract and check its meaning on every return path. Use the actual Go variables in loop invariants. Test both outcomes of a success flag. For an indexed `continue`, prove progress after the post statement. For `break`, prove the code after the loop directly from the state at the branch. See [the search examples](../../../examples/flow).
 
+For [package variables](../../../docs/goverify.md#package-variables-and-initialization), ask for `read(&x)` or `write(&x)` and state in `requires` what the function needs to know about the value. If an `init` function has a precondition, the package needs a `package { ensures ... }` contract, with the name `package` for `--func`.
+
 For a safety-only check of a function without a written contract, use `go-verify prove --safety --func NAME DIR` and keep `--safety` when checking the saved proof. Review any open goals. The [project guide](../../../docs/projects.md) explains implicit contracts and coverage.
 
 1. Inspect the Go declaration and body. Identify the inputs, result, mutable state, reads that need bounds and permission, and how each loop terminates. Check the supported operations in the reference.

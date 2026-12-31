@@ -195,7 +195,7 @@ func TestProjectProperties(t *testing.T) {
 	edit(t, filepath.Join(root, "main.goverify"), "result == x", "result != x")
 	log := projectOutput(t, unproved, "test", "--differential", "--cases", "3", filepath.Join(root, "..."))
 	containsAll(t, log, "COUNTEREXAMPLE example.org/project.Same", "TESTED example.org/project/internal/lib.Same",
-		"Comparison with the model completed for 3 candidates (0 incomplete)", "selected=2 unspecified=3 tested=1 counterexample=1")
+		"Comparison with the model completed for 3 candidates (0 incomplete)", "selected=2 unspecified=4 tested=1 counterexample=1")
 }
 
 func TestSafetyHelperContracts(t *testing.T) {
