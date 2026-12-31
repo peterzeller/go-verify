@@ -33,8 +33,12 @@ type function struct {
 	number   int         // among the literals of the parent, from 1
 	literals []*function // directly in this body, in source order
 	captures []capture
-	locals   *locals      // set on the declaration, see localsOf
-	closure  *types.Named // see the method closure
+	calls    map[*function]bool // of a literal: the literals that it calls by name
+	locals   *locals            // set on the declaration, see localsOf
+	closure  *types.Named       // see the method closure
+
+	references *references // see the method references
+	uses       *uses       // see the method usesOf
 }
 
 func (f *function) Pos() token.Pos { return f.node().Pos() }
@@ -56,7 +60,8 @@ func (f *function) root() *function {
 }
 
 // A capture is a variable of an enclosing function that a literal uses, or
-// that another literal needs which it calls.
+// that another literal needs which it calls. A package variable is one for
+// every function that needs it.
 type capture struct {
 	obj     *types.Var
 	ref     bool // the parameter points to the variable
@@ -118,6 +123,7 @@ func (s *source) addFunction(f *function) {
 	if f.Body == nil {
 		return
 	}
+	var found []*ast.FuncLit
 	names, count := map[*ast.FuncLit]string{}, map[string]int{}
 	note := func(id *ast.Ident, lit *ast.FuncLit) { names[lit] = id.Name; count[id.Name]++ }
 	for n := range inside(f.Body) {
@@ -127,10 +133,15 @@ func (s *source) addFunction(f *function) {
 		case *ast.ValueSpec:
 			literalPairs(exprs(x.Names), x.Values, note)
 		case *ast.FuncLit:
-			lit := &function{lit: x, Type: x.Type, Body: x.Body, parent: f, name: names[x], number: len(f.literals) + 1}
-			f.literals = append(f.literals, lit)
-			s.literals[x] = lit
+			found = append(found, x)
 		}
+	}
+	// Go can compute the initial values of a package in another order.
+	slices.SortFunc(found, func(a, b *ast.FuncLit) int { return s.sourceOrder(a.Pos(), b.Pos()) })
+	for i, x := range found {
+		lit := &function{lit: x, Type: x.Type, Body: x.Body, parent: f, name: names[x], number: i + 1}
+		f.literals = append(f.literals, lit)
+		s.literals[x] = lit
 	}
 	for _, lit := range f.literals {
 		last := lit.name
@@ -142,11 +153,13 @@ func (s *source) addFunction(f *function) {
 	}
 }
 
-// localsOf analyses a declaration once, for its body and all literals.
+// localsOf analyses a declaration once, for its body and all literals. It also
+// sets their captured variables.
 func (s *source) localsOf(f *function) *locals {
 	root := f.root()
 	if root.locals == nil {
 		root.locals = s.analyse(root)
+		s.captureGlobals(root, root.locals)
 	}
 	return root.locals
 }
@@ -358,16 +371,16 @@ func (s *source) capture(root *function, l *locals, c changes, uses map[types.Ob
 	}
 	visit(root)
 	within := func(f ast.Node, pos token.Pos) bool { return f.Pos() <= pos && pos < f.End() }
-	free, calls := map[*function]map[types.Object]bool{}, map[*function]map[*function]bool{}
+	free := map[*function]map[types.Object]bool{}
 	for _, f := range literals {
-		free[f], calls[f] = map[types.Object]bool{}, map[*function]bool{}
+		free[f], f.calls = map[types.Object]bool{}, map[*function]bool{}
 		for obj, ids := range uses {
 			for _, id := range ids {
 				if !within(f, id.Pos()) {
 					continue
 				}
 				if lit := l.static[obj]; lit != nil && called[id] {
-					calls[f][lit] = true
+					f.calls[lit] = true
 				} else if !within(f, obj.Pos()) {
 					free[f][obj] = true
 				}
@@ -379,7 +392,7 @@ func (s *source) capture(root *function, l *locals, c changes, uses map[types.Ob
 	for again := true; again; {
 		again = false
 		for _, f := range literals {
-			for callee := range calls[f] {
+			for callee := range f.calls {
 				for obj := range free[callee] {
 					if !free[f][obj] && !within(f, obj.Pos()) {
 						free[f][obj], again = true, true
@@ -417,10 +430,13 @@ func (s *source) capture(root *function, l *locals, c changes, uses map[types.Ob
 	}
 }
 
-// literalSignature puts the captured variables in front of the parameters.
-func (s *source) literalSignature(f *function) *types.Signature {
-	s.localsOf(f)
-	sig := guard.Expect[types.Signature](s.info.TypeOf(f.lit))
+// fullSignature puts the captured variables in front of the parameters, which
+// include the receiver.
+func (s *source) fullSignature(f *function, captures []capture) *types.Signature {
+	sig := withReceiver(s.signatureOfFunction(f))
+	if len(captures) == 0 {
+		return sig
+	}
 	taken := map[string]bool{}
 	for _, tuple := range []*types.Tuple{sig.Params(), sig.Results()} {
 		for x := range tuple.Variables() {
@@ -428,12 +444,12 @@ func (s *source) literalSignature(f *function) *types.Signature {
 		}
 	}
 	var params []*types.Var
-	for _, c := range f.captures {
+	for _, c := range captures {
 		if c.visible {
 			taken[c.obj.Name()] = true
 		}
 	}
-	for _, c := range f.captures {
+	for _, c := range captures {
 		name, t := c.obj.Name(), c.obj.Type()
 		for i := 2; !c.visible && taken[name]; i++ {
 			name = fmt.Sprintf("%s_%d", c.obj.Name(), i)
@@ -448,14 +464,9 @@ func (s *source) literalSignature(f *function) *types.Signature {
 	return types.NewSignatureType(nil, nil, nil, types.NewTuple(params...), sig.Results(), sig.Variadic())
 }
 
-// captured lists the captured variables of a literal, which are the first
-// parameters of the binding.
-func (b *binding) captured() []capture {
-	if b.fn == nil {
-		return nil
-	}
-	return b.fn.captures
-}
+// captured lists the captured variables that are the first parameters of the
+// binding.
+func (b *binding) captured() []capture { return b.captures }
 
 // literalAt finds the literal that an expression always calls: the literal
 // itself or a variable that is never set to anything else.
@@ -471,10 +482,10 @@ func (s *source) literalAt(in *function, x ast.Expr) *function {
 	return nil
 }
 
-// captureArguments passes the captured variables of a called literal.
-func (v *valueBuilder) captureArguments(c ast.Expr, f *function) []ir.Value {
+// captureArguments passes captured variables to a function that needs them.
+func (v *valueBuilder) captureArguments(c ast.Expr, captures []capture) []ir.Value {
 	var args []ir.Value
-	for _, x := range f.captures {
+	for _, x := range captures {
 		cell, ok := v.vars[x.obj]
 		if !ok || v.views[x.obj] {
 			v.reject(c, "function literal that uses the sliced local array "+x.obj.Name())

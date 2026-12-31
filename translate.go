@@ -69,6 +69,9 @@ func (s *source) signature(b *binding) *ir.Contract {
 	entry := newLogic(s, b, false)
 	p.Borrows = entry.clauses(d.borrows.exprs)
 	p.Pre = entry.clauses(d.requires.exprs)
+	if s.starts(b.fn) {
+		p.Pre = s.startCondition(b, entry)
+	}
 	for i, c := range slices.Backward(b.captured()) {
 		if c.ref {
 			// A captured variable exists. A contract has no way to say so.
@@ -90,6 +93,7 @@ func (s *source) translate(name string) artifact {
 	if body == nil {
 		fail(unsupported, s.pos(fn), "missing Go body")
 	}
+	s.needsStart(b)
 	p := &ir.Program{Contract: s.signature(b), LocalNames: make(map[ir.Local]string)}
 	t := &translation{source: s, binding: b, program: p, annotations: map[ast.Node]*annotation{}, points: map[point][]*annotation{}, reached: map[*annotation]bool{}, ordinals: map[ast.Node]int{}, rejected: map[string]bool{}}
 	t.matchPlaces()
@@ -146,7 +150,7 @@ func (s *source) translate(name string) artifact {
 			t.sites = append(t.sites, fmt.Sprintf("function literal %s %s has no contract, so its body isn't checked here", lit.key, s.pos(lit)))
 		}
 	}
-	if b.d.block == nil {
+	if b.d.block == nil && !s.starts(fn) {
 		t.sites = append(t.sites, s.missingBorrows(b)...)
 	}
 	for _, list := range b.d.clauses() {
@@ -261,23 +265,18 @@ func (v *valueBuilder) helper(c *ast.CallExpr, name string) (int, *ir.Contract) 
 		return v.dispatchedHelper(c, m)
 	}
 	called := v.spelled(name)
-	if fn := v.functions[name]; fn != nil && fn.lit != nil {
-		// The contract of a literal is part of the contract that calls it.
-		if use, ok := v.d.uses[called]; ok {
-			name = specKey(name, use.text)
-		} else {
-			name = v.callKey(fn, v.literalKey(v.name, fn))
+	if fn := v.functions[name]; fn != nil {
+		d := v.d
+		if v.implicit {
+			d = nil
 		}
+		key, several := v.calledContract(v.fn, v.name, d, fn)
+		if several {
+			fail(invalid, v.d.name.pos, "%s has several implement blocks and no contract of its own. Choose one for the call with uses, or add requires and ensures", fn.key)
+		}
+		name = key
 	} else if spec, ok := v.d.uses[name]; ok {
 		name = specKey(name, spec.text)
-	} else if v.implicit {
-		// Inferred callers have no uses clauses. Pick the same safety
-		// contract as the project traversal for each local helper.
-		if fn := v.functions[name]; fn != nil {
-			name = v.safetyKey(fn)
-		}
-	} else if fn != nil {
-		name = v.callKey(fn, name)
 	}
 	n := slices.IndexFunc(v.deps, func(d dependency) bool { return d.name == name && !d.abstract })
 	if n < 0 {
@@ -312,11 +311,12 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, se
 	n, spec := v.helper(c, name)
 	args := make([]ir.Value, 0, spec.Signature.Params().Len())
 	first := 0
-	if fn := v.functions[name]; fn != nil && fn.lit != nil {
-		args = append(args, v.captureArguments(c, fn)...)
+	if fn := v.functions[name]; fn != nil {
+		args = append(args, v.captureArguments(c, v.capturesOf(fn, guard.At(v.deps, n).name))...)
 		first = len(args)
 	}
 	for i, x := range actuals {
+		receiver := i == 0 && spec.Method != nil
 		i += first
 		var arg ir.Value
 		if model := v.spec.imports.model(v.info.TypeOf(x)); model != nil {
@@ -324,15 +324,15 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, se
 			if i >= spec.Signature.Params().Len() || !types.Identical(arg.Type, guard.Var(spec.Signature.Params(), i).Type()) {
 				v.reject(x, "incompatible opaque argument model")
 			}
-		} else if i == 0 && spec.Method != nil && v.implicitAddress(c) != nil {
+		} else if receiver && v.implicitAddress(c) != nil {
 			arg = v.address(x)
 		} else if i < spec.Signature.Params().Len() && !ir.IsTuple(v.info.TypeOf(x)) {
 			arg = v.operand(x, guard.Var(spec.Signature.Params(), i).Type(), seq)
 		} else {
 			arg = v.expression(x, seq)
 		}
-		if i == 0 && spec.Method != nil {
-			want := guard.Var(spec.Signature.Params(), 0).Type()
+		if receiver {
+			want := guard.Var(spec.Signature.Params(), i).Type()
 			if !types.Identical(arg.Type, want) {
 				ptr, ok := guard.Underlying(arg.Type).(*types.Pointer)
 				if !ok || !types.Identical(ptr.Elem(), want) {

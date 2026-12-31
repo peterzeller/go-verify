@@ -1,0 +1,157 @@
+from goverify.GV.Access use Held, Lent, both, clear, none, writing
+from goverify.GV.Auto use machine, routine
+from goverify.GV.Cmd use needs
+from goverify.GV.Facts use other_object
+from goverify.GV.Proof use after_call, after_store, nothing_lent, same_value, unchanged, value
+from goverify.GV.Share use zero_one
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use Full, Loc, Shares, World, add, at, lit, mem_bits, ref_region
+use goverify.Generated.examples_state_package as G
+use native.Bool as N
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+-- A helper gives back what it borrowed.
+returned_all : (b : Bool) → b && not b || false ≡ false
+returned_all b = grind_qf
+
+lend : (r : Loc → Bool) {w : World}
+    → ((l : Loc) → r l ≡ true → Full w l)
+    → Lent (both (writing r) none) w
+lend r full = record {
+  apart = (tt, tt, λ l. untouched (r l));
+  full = λ l e. full l grind_qf;
+  part = λ l e. absurd grind_qf;
+}
+  where
+    untouched : (b : Bool) → clear (writing λ _. b) none (0, 0) ≡ true
+    untouched b = grind_qf
+
+ten_is : add (lit 5) (lit 5) ≡ lit 10
+unfolding machine
+ten_is = refl
+
+twelve_is : add (add (lit 10) (lit 1)) (lit 1) ≡ lit 12
+unfolding machine
+twelve_is = refl
+
+mod _ (w : World) (q : Shares) (args : G.Args) (next_ok : args.next'addr'.nil ≡ false)
+    (reserved_ok : args.reserved'addr'.nil ≡ false)
+    (squares_ok : args.squares'addr'.nil ≡ false) where
+  -- The package still owns its three variables.
+  abbrev Owns : World → Type 0
+  Owns now = Held (needs G.spec w args) q now
+
+  full_next : (now : World) → Owns now → Full now (at args.next'addr' 0)
+  full_next now mine = mine.full (at args.next'addr' 0) (grind only (routine, next_ok))
+
+  full_reserved : (now : World) → Owns now → Full now (at args.reserved'addr' 0)
+  full_reserved now mine = mine.full (at args.reserved'addr' 0) (grind only (routine, reserved_ok))
+
+  full_squares : (now : World) → Owns now → Full now (at args.squares'addr' 0)
+  full_squares now mine = mine.full (at args.squares'addr' 0) (grind only (routine, squares_ok))
+
+readable : (now : World) (l : Loc) → Full now l → 𝟘 <ᵠ now.own l
+readable now l full = rw full zero_one
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    let next = args.next'addr' in
+    let reserved = args.reserved'addr' in
+    let squares = args.squares'addr' in
+    let mine = unchanged start in
+    ((tt,
+        λ n. (tt,
+          λ r. (tt,
+            λ s. (((n, readable w (at next 0) (full_next w q args n r s w mine)), tt),
+              λ _. (((r, readable w (at reserved 0) (full_reserved w q args n r s w mine)), tt),
+                λ _. ((s, readable w (at squares 0) (full_squares w q args n r s w mine)), tt)))))),
+      λ requires.
+        let (next_ok, (reserved_ok, (squares_ok, _))) = requires in
+        let next≠reserved : N.eqb next.id reserved.id ≡ false =
+          other_object next reserved next_ok reserved_ok start.apart.1.0.2 in
+        let next≠squares : N.eqb next.id squares.id ≡ false =
+          other_object next squares next_ok squares_ok λ l. grind only (start.apart.1.2 l) in
+        let reserved≠squares : N.eqb reserved.id squares.id ≡ false =
+          other_object reserved squares reserved_ok squares_ok
+            λ l. grind only (start.apart.1.2 l) in
+        let full_n = full_next w q args next_ok reserved_ok squares_ok in
+        let full_r = full_reserved w q args next_ok reserved_ok squares_ok in
+        let full_s = full_squares w q args next_ok reserved_ok squares_ok in
+        record {
+          meets = deps.0;
+          lent = nothing_lent;
+          requires = λ _ _. tt;
+          then = λ ten w1 _ _ twice.
+              let mine1 = after_call start.part start.valid mine (λ l _. refl) twice.frame in
+              (reserved_ok,
+                record {
+                  owned = full_r w1 mine1;
+                  then = (next_ok, ((reserved_ok, readable w1 (at reserved 0) (full_r w1 mine1)),
+                      record {
+                        owned = full_n w1 mine1;
+                        then =
+                            let mine2 = after_store (after_store mine1) in
+                            record {
+                              meets = deps.1;
+                              lent = lend (ref_region squares) λ l e. mine1.full l (grind only e);
+                              requires = λ _ _. squares_ok;
+                              then = λ _ w2 _ _ filled.
+                                  let mine3 =
+                                    after_call start.part twice.valid mine2
+                                      (λ l _. returned_all (ref_region squares l)) filled.frame in
+                                  record {
+                                    meets = deps.2;
+                                    lent =
+                                        lend (ref_region next) λ l e. mine3.full l (grind only e);
+                                    requires = λ _ _. next_ok;
+                                    then = λ _ w3 _ _ skipped.
+                                        let mine4 =
+                                          after_call start.part filled.valid mine3
+                                            (λ l _. returned_all (ref_region next l))
+                                            skipped.frame in
+                                        let still = same_value filled.valid skipped.frame in
+                                        let after_fill = same_value twice.valid filled.frame in
+                                        let ten_there : value w2 reserved ≡ ten =
+                                          ap (mem_bits {n = 64}).dec (
+                                            after_fill (at reserved 0)
+                                              (readable w1 (at reserved 0) (full_r w1 mine1))
+                                              (grind only (routine, reserved≠squares)))
+                                          ∙ grind only (routine, next≠reserved) in
+                                        let eleven : value w2 next ≡ add ten (lit 1) =
+                                          ap (mem_bits {n = 64}).dec (
+                                            after_fill (at next 0)
+                                              (readable w1 (at next 0) (full_n w1 mine1))
+                                              (grind only (routine, next≠squares)))
+                                          ∙ grind only (routine, next≠reserved) in
+                                        let ten_still : value w3 reserved ≡ value w2 reserved =
+                                          ap (mem_bits {n = 64}).dec (
+                                            still (at reserved 0)
+                                              (readable w2 (at reserved 0) (full_r w2 mine3))
+                                              (grind only (routine, next≠reserved))) in
+                                        let table_still : w3.heap (at squares 0)
+                                            ≡ w2.heap (at squares 0) =
+                                          still (at squares 0)
+                                            (readable w2 (at squares 0) (full_s w2 mine3))
+                                            (grind only (routine, next≠squares)) in
+                                        let is_ten : ten ≡ lit 10 = twice.ensures ∙ ten_is in
+                                        let next_now : value w3 next ≡ add (value w2 next) (lit 1) =
+                                          skipped.ensures.1.1 in
+                                        finishes mine4 λ back can. (((reserved_ok,
+                                              can (at reserved 0)
+                                                (grind only (routine, reserved_ok))),
+                                            ten_still ∙ ten_there ∙ is_ten),
+                                          (((next_ok,
+                                              can (at next 0) (grind only (routine, next_ok))),
+                                            next_now ∙ rw (eleven, is_ten) twelve_is),
+                                          ((squares_ok,
+                                            can (at squares 0) (grind only (routine, squares_ok))),
+                                          λ i i<8.
+                                            (i<8, rw table_still (filled.ensures.1 i i<8).1))));
+                                  };
+                            };
+                      }));
+                });
+        })

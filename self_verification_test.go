@@ -49,6 +49,7 @@ func TestSelfVerification(t *testing.T) {
 			t.Fatal(err)
 		}
 		packages++
+		starts := false // whether Go runs code to initialize the package
 		for _, file := range pkg.GoFiles {
 			path := filepath.Join(dir, file)
 			copyFile(path)
@@ -57,20 +58,30 @@ func TestSelfVerification(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, decl := range tree.Decls {
-				f, ok := decl.(*ast.FuncDecl)
-				if !ok {
-					continue
+				switch f := decl.(type) {
+				case *ast.FuncDecl:
+					declarations++
+					starts = starts || f.Recv == nil && f.Name.Name == "init"
+					if f.Name.Name == "_" {
+						continue
+					}
+				case *ast.GenDecl:
+					if f.Tok != token.VAR {
+						continue
+					}
+					for _, spec := range f.Specs {
+						starts = starts || len(spec.(*ast.ValueSpec).Values) > 0
+					}
 				}
-				declarations++
-				if f.Name.Name == "init" || f.Name.Name == "_" {
-					continue
-				}
-				for node := range ast.Preorder(f) {
+				for node := range ast.Preorder(decl) {
 					if _, ok := node.(*ast.FuncLit); ok {
 						declarations++
 					}
 				}
 			}
+		}
+		if starts {
+			declarations++
 		}
 		for _, file := range pkg.EmbedFiles {
 			copyFile(filepath.Join(dir, file))
@@ -152,7 +163,7 @@ func TestSelfVerification(t *testing.T) {
 				delete(seen, key)
 			}
 		}
-		if literals < 22 {
+		if literals < 24 {
 			t.Errorf("%s: only %d function literals", status, literals)
 		}
 		if command == "check" && len(seen) > len(required) {

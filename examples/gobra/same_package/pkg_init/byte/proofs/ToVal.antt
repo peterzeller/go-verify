@@ -1,0 +1,14 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read, unchanged
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.same_5fpackage_pkg_5finit_byte_ToVal as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given i i<n.
+        (grind only (routine, can_read start, given), (grind only (routine, i<n), tt))),
+    λ requires. (grind only (routine, requires), (grind only routine,
+      finishes (unchanged start) λ back can. ((grind only (routine, requires, can),
+          (grind only routine, grind only routine)),
+        grind only (routine, requires)))))

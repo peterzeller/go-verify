@@ -29,6 +29,17 @@ func functionFlags(key string) []string {
 	return args
 }
 
+// initNumber reads the number in the name of an init function, such as init.2 or
+// init.cache.2. The scanner sees .2 as one token.
+func (p *parser) initNumber() string {
+	num := p.cur()
+	if n, err := strconv.Atoi(strings.TrimPrefix(num.text, ".")); num.tok != token.FLOAT || num.text[0] != '.' || err != nil || n < 1 {
+		return ""
+	}
+	p.pop()
+	return num.text
+}
+
 func (p *parser) use(d *declaration) {
 	var helper string
 	if p.cur().tok == token.STRING {
@@ -39,14 +50,18 @@ func (p *parser) use(d *declaration) {
 		}
 		p.want(".")
 		helper = "linked " + importPath + "." + p.name().text
-		p.want(".")
 	} else {
-		helper = p.name().text
-		p.want(".")
+		helper = p.name().text + p.initNumber()
 	}
+	p.want(".")
 	spec := p.name()
-	for p.eat(".") {
-		helper += "." + spec.text
+	for {
+		number := p.initNumber()
+		if number == "" && p.cur().text != "." {
+			break
+		}
+		helper += "." + spec.text + number
+		p.want(".")
 		spec = p.name()
 	}
 	if d.uses == nil {

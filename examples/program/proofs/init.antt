@@ -1,0 +1,23 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Facts use dec_enc, eqb_nat
+from goverify.GV.Proof use after_store, can_read, unchanged
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_program_init as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given. (tt,
+        λ given2. ((grind only (routine, can_read start, given), (grind only routine, tt)),
+          λ given3. ((grind only (routine, given3), (grind only routine, tt)),
+            λ given4. (grind only (routine, given3), (grind only routine, tt)))))),
+    λ requires. (grind only (routine, requires), (grind only (routine, requires),
+      (grind only routine, (grind only (routine, requires), (grind only routine,
+      (grind only (routine, requires), (grind only routine,
+      record {
+        owned = grind only (routine, start.writes, requires);
+        then =
+            finishes (after_store (unchanged start)) λ back can.
+              (grind only (routine, requires, can), simp (eqb_nat, dec_enc) (omega wrap));
+      }))))))))

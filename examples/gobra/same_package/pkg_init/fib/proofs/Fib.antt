@@ -1,0 +1,109 @@
+from goverify.GV.Facts use full_pos, in_dict, in_object, or_true
+from goverify.GV.Proof use can_read, held_read, unchanged
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use World, add, at, dict_at
+from goverify.GV.Wrap use wrap
+use goverify.Generated.same_5fpackage_pkg_5finit_fib_Fib as G
+use goverify.Lemmas.Cache as C
+use goverify.Lemmas.Memo as M
+from goverify.Lemmas.Started use missing_is_large
+from std.Bool use false
+from std.Path use refl, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    let p = args.cache'addr' in
+    let n = args.n in
+    let variable =
+      λ (live : p.nil ≡ false). can_read start (at p 0) (rw (in_object p 0 live) refl) in
+    let contents = λ (live : p.nil ≡ false) (made : (C.map w p).nil ≡ false).
+      full_pos (C.borrows {p = p} (unchanged start) live made).full in
+    ((tt,
+        λ live. (tt,
+          λ _. (((live, variable live), tt),
+            λ made. (((live, variable live), ((λ _. contents live made.1, tt),
+                λ _. ((λ _. contents live made.1, tt),
+                  λ _. (λ _. contents live made.1,
+                    λ i i<n. (tt, λ _. (λ _. contents live made.1, ((M.fib_is _).defined, tt))))))),
+              λ _. ((live, variable live), tt))))),
+      λ requires.
+        let (live, (low, ((_, made), ((_, says), _)))) = requires in
+        let here = in_object p 0 live in
+        let before : C.Borrows q p w = C.borrows (unchanged start) live made in
+        let cached : M.Cached (C.listing w p) = M.from_contract w (C.map w p) says in
+        ((live, variable live), (λ _. contents live made, ((live, variable live),
+          (λ _. contents live made,
+          record {
+            then = λ yes. finishes (unchanged start) λ back can.
+                let can_p = can (at p 0) (rw here refl) in
+                let can_map =
+                  can (dict_at (C.map w p)) (rw (in_dict (C.map w p) made) (or_true _)) in
+                (((live, can_p), tt),
+                  (((live, can_p), M.to_contract w back (C.map w p) (λ _. can_map) cached),
+                  ((M.fib_is n).defined, (cached.right n yes).1)));
+            otherwise = λ no.
+                let large = missing_is_large n _ (M.has_start cached) low no in
+                record {
+                  meets = deps;
+                  lent = C.lend start.part before;
+                  requires = λ lent can.
+                      let can_p = can (at p 0) (rw here refl) in
+                      let can_map =
+                        can (dict_at (C.map w p)) (rw (in_dict (C.map w p) made) (or_true _)) in
+                      ((live, (omega (wrap, large), (((live, can_p), made),
+                          (((live, can_p), M.to_contract w lent (C.map w p) (λ _. can_map) cached),
+                          ((live, can_p), tt))))),
+                        (omega (wrap, large), omega (wrap, large)));
+                  then = λ r later _ back1 one.
+                      let after1 : C.Borrows q p later =
+                        C.returned start.part start.valid before one.frame in
+                      let cached1 : M.Cached (C.listing later p) =
+                        M.read_contract later back1 (C.map later p) one.ensures.1.0.1 in
+                      record {
+                        meets = deps;
+                        lent = C.lend start.part after1;
+                        requires = λ lent can.
+                            let can_p = can (at p 0) (rw here refl) in
+                            let can_map =
+                              can (dict_at (C.map later p))
+                                (rw (in_dict (C.map later p) after1.made) (or_true _)) in
+                            ((live, (omega (wrap, large), (((live, can_p), after1.made),
+                                (((live, can_p),
+                                  M.to_contract later lent (C.map later p) (λ _. can_map) cached1),
+                                ((live, can_p), tt))))),
+                              (omega (wrap, large), omega (wrap, large)));
+                        then = λ r2 last _ back2 two.
+                            let after2 : C.Borrows q p last =
+                              C.returned start.part one.valid after1 two.frame in
+                            let cached2 : M.Cached (C.listing last p) =
+                              M.read_contract last back2 (C.map last p) two.ensures.1.0.1 in
+                            let pos =
+                              held_read start (C.still_borrowed start.part after2) (at p 0)
+                                (rw here refl) in
+                            let is_fib : add r r2 ≡ M.fib n =
+                              rw (one.ensures.1.1.1, two.ensures.1.1.1) (M.fib_next n large) in
+                            ((live, pos), (after2.made, ((live, pos),
+                              record {
+                                owned = after2.full;
+                                then =
+                                    let final : World = C.put last p n (add r r2) in
+                                    let done : C.Borrows q p final =
+                                      C.after_put after2 n (add r r2) in
+                                    let cached3 : M.Cached (C.listing final p) =
+                                      rw (C.listing_put after2 n (add r r2))
+                                        (M.cached_put n _ _ cached2 low is_fib) in
+                                    finishes (C.still_borrowed start.part done) λ back can.
+                                      let can_p = can (at p 0) (rw here refl) in
+                                      let can_map =
+                                        can (dict_at (C.map final p))
+                                          (rw (in_dict (C.map final p) done.made) (or_true _)) in
+                                      (((live, can_p), tt),
+                                        (((live, can_p),
+                                          M.to_contract final back (C.map final p) (λ _. can_map)
+                                            cached3),
+                                        ((M.fib_is n).defined, is_fib)));
+                              })));
+                      };
+                };
+          })))))

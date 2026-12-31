@@ -1,0 +1,81 @@
+-- The two keys that stop the recursion of a memoised Fibonacci function, for
+-- same_package/pkg_init/fib and same_package/pkg_init/concfib
+from goverify.GV.Collect use has_keys, keys_put
+from goverify.GV.Expr use Fact, Says, also, need, that
+from goverify.GV.Facts use discr, to_int_inj
+from goverify.GV.World use
+    Bits, Dict, DictReadable, Pair, Shares, World, entries, eq_bits, has_key, hold, lit, mem_bits,
+    present, to_int, without
+from goverify.GV.Wrap use wrap
+from native.Int use of_nat, ◌≤◌
+from std.Bool use Bool, false, true, ◌||◌
+from std.List use List, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Path use subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub W : Type 0
+W = Bits 64
+
+abbrev pub Entries : Type 0
+Entries = List (Pair W W)
+
+abbrev pub held : World → Dict W W → Entries
+held now d = entries mem_bits mem_bits now d
+
+pub present_put : (k n x : W) (c : Entries)
+    → present eq_bits n ((k, x) ∷ without eq_bits k c) ≡ eq_bits.same k n || present eq_bits n c
+present_put k n x c = sym (has_keys eq_bits n _) ∙ keys_put eq_bits k n x c
+
+-- A new entry keeps the others.
+pub still_present : (k n x : W) (c : Entries)
+    → present eq_bits n c ≡ true
+    → present eq_bits n ((k, x) ∷ without eq_bits k c) ≡ true
+still_present k n x c h = rw (present_put k n x c, h) (either (eq_bits.same k n))
+  where
+    either : (b : Bool) → b || true ≡ true
+    either b = grind_qf
+
+-- The recursion stops at 0 and 1.
+pub record Started (c : Entries) : Type 0 where
+  pub zero_in : present eq_bits (lit 0) c ≡ true
+  pub one_in : present eq_bits (lit 1) c ≡ true
+
+-- A number that isn't in the map is at least 2.
+pub missing_is_large : (n : W) (c : Entries)
+    → Started c
+    → of_nat 0 ≤ to_int n
+    → present eq_bits n c ≡ false
+    → of_nat 2 ≤ to_int n
+missing_is_large n c h low none =
+    let differs : (k : W) → of_nat 0 ≤ to_int k → present eq_bits k c ≡ true → to_int n ≢ to_int k =
+      λ k k_low there e.
+        let same : n ≡ k = to_int_inj n k low e in
+        discr (sym there ∙ subst (λ m. present eq_bits m c ≡ false) same none) in
+    let not_zero = differs (lit 0) (omega wrap) h.zero_in in
+    let not_one = differs (lit 1) (omega wrap) h.one_in in omega (wrap, low, not_zero, not_one)
+
+-- ── `started` in same_package/pkg_init/concfib, which leaves out the values
+
+abbrev pub starts : World → Dict W W → Fact
+starts now d =
+    also (need (has_key eq_bits mem_bits mem_bits now d (lit 0)) λ b. that (b ≡ true))
+      (need (has_key eq_bits mem_bits mem_bits now d (lit 1)) λ b. that (b ≡ true))
+
+pub read_start : (now : World) (back : Shares) (d : Dict W W)
+    → Says (starts (hold now back) d)
+    → Started (held now d)
+unfolding entries
+read_start now back d ((_, zero_in), (_, one_in)) = record { zero_in = zero_in; one_in = one_in }
+
+pub say_start : (now : World) (back : Shares) (d : Dict W W)
+    → DictReadable (hold now back) d
+    → Started (held now d)
+    → Says (starts (hold now back) d)
+unfolding entries
+say_start now back d readable h = ((readable, h.zero_in), (readable, h.one_in))
+
+pub start_put : (k x : W) (c : Entries) → Started c → Started ((k, x) ∷ without eq_bits k c)
+start_put k x c h = record {
+  zero_in = still_present k (lit 0) x c h.zero_in;
+  one_in = still_present k (lit 1) x c h.one_in;
+}

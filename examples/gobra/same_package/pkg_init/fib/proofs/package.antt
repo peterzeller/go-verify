@@ -1,0 +1,59 @@
+from goverify.GV.Facts use full_pos, in_dict, in_object, or_true
+from goverify.GV.Proof use exists, unchanged
+from goverify.GV.Share use zero_one
+from goverify.GV.Solve use own_older
+from goverify.GV.Sound use Conditions, valid_alloc
+from goverify.GV.Steps use finishes
+from goverify.GV.World use Shares, World, at, cells, dict_at, eq_bits, found, lit, no_entry, present
+use goverify.Generated.same_5fpackage_pkg_5finit_fib_package as G
+use goverify.Lemmas.Cache as C
+use goverify.Lemmas.Memo as M
+from std.List use [], ◌∷◌
+from std.Path use ap, refl, ◌∙◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    let p = args.cache'addr' in
+    let mine = unchanged start in
+    ((tt, λ live. ((live, full_pos (mine.full (at p 0) (in_object p 0 live))), tt)),
+      λ requires.
+        let (live, _) = requires in
+        let here = in_object p 0 live in
+        let ready : World = C.created w p in
+        let old = exists start.valid (at p 0) (rw (mine.full (at p 0) here) zero_one) in
+        let empty = λ (m : Shares). C.listing_held (C.created w p) m p ∙ C.nothing_there w p old in
+        let owns : C.Borrows q p ready =
+          C.owns_created w p start.part live old λ l e. mine.full l e in
+        (live,
+          record {
+            owned = own_older w (cells [ no_entry ]) (at p 0) old ∙ mine.full (at p 0) here;
+            then = record {
+              meets = deps;
+              lent = C.lend start.part owns;
+              requires = λ lent can.
+                  let can_p = can (at p 0) (rw here refl) in
+                  let can_map =
+                    can (dict_at (C.map ready p))
+                      (rw (in_dict (C.map ready p) owns.made) (or_true _)) in
+                  (live, (((live, can_p), owns.made),
+                    (((live, can_p), (λ _. can_map,
+                      λ k. (ap (present eq_bits k) (empty lent),
+                        ap (found eq_bits (lit 0) k) (empty lent)))),
+                    ((live, can_p), tt))));
+              then = λ _ now _ _ returned.
+                  let after : C.Borrows q p now =
+                    C.returned start.part (valid_alloc {w = w} (cells [ no_entry ]) start.valid)
+                      owns returned.frame in
+                  let full =
+                    C.still_full start.part (valid_alloc {w = w} (cells [ no_entry ]) start.valid)
+                      owns returned.frame (C.full_created w p old mine.full) in
+                  finishes (C.still_owned start.part after full) λ back can.
+                    let can_p = can (at p 0) (rw here refl) in
+                    let can_map =
+                      can (dict_at (C.map now p))
+                        (rw (in_dict (C.map now p) after.made) (or_true _)) in
+                    (((live, can_p), tt), (((live, can_p), after.made), ((live, can_p),
+                      M.after_return now _ back (C.map now p) (λ _. can_map)
+                        returned.ensures.1.1)));
+            };
+          }))

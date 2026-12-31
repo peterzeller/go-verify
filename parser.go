@@ -535,6 +535,7 @@ type declaration struct {
 	annotations                []*annotation // the loop, before and after blocks
 	asserts                    int           // in all of them
 	literal                    literalPlace  // of a contract inside another one
+	number                     int           // of an init function in its file, or 0
 	literals                   []*declaration
 	block                      *implementation  // set if the body has to meet an interface contract
 	implements                 []*implementDecl // of the function as a value
@@ -621,6 +622,13 @@ func parseContracts(path string, data []byte) *specFile {
 			continue
 		}
 		switch p.cur().text {
+		case startKey:
+			d := p.packageContract(p.pop().pos, data)
+			if decls[startKey] != nil {
+				fail(invalid, d.name.pos, "duplicate package contract, also at %s", decls[startKey].name.pos)
+			}
+			decls[startKey], sf.specKeys[startKey] = d, []string{startKey}
+			continue
 		case "contract":
 			p.pop()
 			sf.contracts = append(sf.contracts, p.contractDecl(data))
@@ -651,6 +659,10 @@ func parseContracts(path string, data []byte) *specFile {
 			}
 		}
 		d := &declaration{name: p.name()}
+		if num := p.cur(); num.tok == token.INT && d.name.text == "init" && !isDef && !external && len(recv) == 0 {
+			d.number = p.number()
+			d.name.text += " " + num.text
+		}
 		var qualifier string
 		// Shipped contracts omit the qualifier of their own package.
 		if external && len(recv) == 0 && p.eat(".") {
@@ -796,11 +808,12 @@ func (p *parser) clause(data []byte) (*expr, string) {
 	return clause, string(data[start:stop])
 }
 
-// qualifiedName reads F, T.M or a name of an imported package.
+// qualifiedName reads F, T.M, init.2 or a name of an imported package.
 func (p *parser) qualifiedName() lexeme {
 	a := p.name()
+	a.text += p.initNumber()
 	if p.eat(".") {
-		a.text += "." + p.name().text
+		a.text += "." + p.name().text + p.initNumber()
 	}
 	return a
 }

@@ -1,0 +1,230 @@
+-- A map that a function borrows through a package variable `p`
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Access use Access, Held, Lent, any, both, lost, none, reading, writing
+from goverify.GV.Auto use routine
+from goverify.GV.Cmd use Part
+from goverify.GV.Facts use dec_enc, in_dict, in_object, other_dict, same_other, same_refl
+from goverify.GV.Maps use entries_kept, entries_new, entries_updated
+from goverify.GV.Proof use exists
+from goverify.GV.Share use lt_le, weaken, zero_one
+from goverify.GV.Solve use own_new, own_older
+from goverify.GV.Vc use Frame
+from goverify.GV.World use
+    Bits, Dict, Full, Loc, Pair, Ref, Shares, Valid, World, alloc, at, cells, dict_at, dict_region,
+    enc, entries, eq_bits, hold, mem_bits, mem_dict, new_dict, no_entry, ref_region, same, seen,
+    updated, without, write
+use native.Bool as N
+from native.Rat use ◌≤◌ as ◌≤ᵠ◌
+from std.Bool use Bool, false, true, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+abbrev pub W : Type 0
+W = Bits 64
+
+-- The map that `p` holds, and its entries
+abbrev pub map : World → Ref (Dict W W) → Dict W W
+map now p = (mem_dict {κ = W} {α = W}).dec (now.heap (at p 0))
+
+abbrev pub listing : World → Ref (Dict W W) → List (Pair W W)
+listing now p = entries mem_bits mem_bits now (map now p)
+
+-- `m[k] = x`
+abbrev pub put : World → Ref (Dict W W) → W → W → World
+put now p k x =
+    write now (dict_at (map now p)) (updated eq_bits mem_bits mem_bits now (map now p) k x)
+
+-- What the function borrows, `read(&m) && write(m)`
+abbrev pub region : World → Ref (Dict W W) → Access
+region now p = both (reading (ref_region p)) (writing (dict_region (map now p)))
+
+pub record Borrows (q : Shares) (p : Ref (Dict W W)) (now : World) : Type 0 where
+  pub live : p.nil ≡ false
+  pub made : (map now p).nil ≡ false
+  pub apart : N.eqb p.id (map now p).id ≡ false
+  pub part : (l : Loc) → ref_region p l ≡ true → q l ≤ᵠ now.own l
+  pub full : Full now (dict_at (map now p))
+
+pub same_map : {q : Shares} {p : Ref (Dict W W)} {now : World}
+    → Borrows q p now
+    → (k x : W) → map (put now p k x) p ≡ map now p
+same_map {p = p} {now = now} b k x =
+    ap (mem_dict {κ = W} {α = W}).dec (simp (same_other (at p 0) (dict_at (map now p)) b.apart))
+
+pub after_put : {q : Shares} {p : Ref (Dict W W)} {now : World}
+    → Borrows q p now
+    → (k x : W) → Borrows q p (put now p k x)
+after_put {q} {p} {now} b k x = record {
+  live = b.live;
+  made = rw (same_map b k x) b.made;
+  apart = rw (same_map b k x) b.apart;
+  part = b.part;
+  full = rw (same_map b k x) b.full;
+}
+
+pub listing_put : {q : Shares} {p : Ref (Dict W W)} {now : World}
+    → Borrows q p now
+    → (k x : W) → listing (put now p k x) p ≡ (k, x) ∷ without eq_bits k (listing now p)
+listing_put {p = p} {now = now} b k x =
+    ap (entries mem_bits mem_bits (put now p k x)) (same_map b k x)
+    ∙ entries_updated eq_bits mem_bits mem_bits now (map now p) k x b.made
+
+-- ── Permissions
+
+pub borrows : {q : Shares} {p : Ref (Dict W W)} {now : World}
+    → Held (both (region now p) none) q now
+    → p.nil ≡ false
+    → (map now p).nil ≡ false
+    → Borrows q p now
+borrows {p = p} {now = now} h live made = record {
+  live = live;
+  made = made;
+  apart = other_dict p (map now p) live made λ l. grind only (h.apart.0.2 l);
+  part = λ l e. h.part l (rw e refl);
+  full = h.full (dict_at (map now p)) (rw (in_dict (map now p) made) refl);
+}
+
+pub still_borrowed : {q : Shares} {p : Ref (Dict W W)} {now : World}
+    → Part q
+    → Borrows q p now
+    → Held (both (region now p) none) q now
+still_borrowed {q} {p} {now} part b = record {
+  apart = ((tt, tt, λ l. grind only (routine, b.apart)), tt, λ l. grind only routine);
+  full = λ l e. grind only (routine, b.full, e);
+  part = λ l e. b.part l (grind only (routine, e));
+}
+
+-- After a call that borrows the same map
+pub after : {q : Shares} {p : Ref (Dict W W)} {w now : World} {written moved : Loc → Bool}
+    → Part q
+    → Valid w
+    → Borrows q p w
+    → Frame written moved w now
+    → written (at p 0) ≡ false
+    → ((l : Loc) → ref_region p l ≡ true → moved l ≡ false)
+    → (map now p ≡ map w p → moved (dict_at (map w p)) ≡ false)
+    → Borrows q p now
+after {q} {p} {w} {now} part valid b frame unwritten kept kept_map =
+    let old =
+      λ (l : Loc) (e : ref_region p l ≡ true). exists valid l (lt_le (part l).0 (b.part l e)) in
+    let old_map : (map w p).id < w.next = exists valid (dict_at (map w p)) (rw b.full zero_one) in
+    let same : map now p ≡ map w p =
+      ap (mem_dict {κ = W} {α = W}).dec
+        (frame.heap (at p 0) (old (at p 0) (in_object p 0 b.live)) unwritten) in
+    record {
+      live = b.live;
+      made = rw same b.made;
+      apart = rw same b.apart;
+      part = λ l e. rw (frame.own l (old l e) (kept l e)) (b.part l e);
+      full = rw same (frame.own (dict_at (map w p)) old_map (kept_map same) ∙ b.full);
+    }
+
+-- A callee can borrow the map too.
+pub lend : {q : Shares} {p : Ref (Dict W W)} {now : World}
+    → Part q
+    → Borrows q p now
+    → Lent (both (region now p) none) now
+lend part b =
+    let held = still_borrowed part b in
+    record { apart = held.apart; full = held.full; part = λ l e. lt_le (part l).0 (held.part l e) }
+
+-- `m = make(map[int]int)`
+abbrev pub created : World → Ref (Dict W W) → World
+created w p =
+    write (alloc w (cells [ no_entry ])) (at p 0)
+      (enc (mem_dict {κ = W} {α = W}) (new_dict W W w.next))
+
+pub is_created : (w : World) (p : Ref (Dict W W)) → map (created w p) p ≡ new_dict W W w.next
+is_created w p = simp (same_refl (at p 0), dec_enc)
+
+-- `m = make(…)` leaves the variable with its owner.
+pub full_created : (w : World) (p : Ref (Dict W W))
+    → p.id < w.next
+    → ((l : Loc) → ref_region p l ≡ true → Full w l)
+    → (l : Loc) → ref_region p l ≡ true
+    → Full (created w p) l
+full_created w p old full l e =
+    let here : l.0 ≡ p.id = grind only e in
+    own_older w (cells [ no_entry ]) l (omega (here, old)) ∙ full l e
+
+pub owns_created : {q : Shares} (w : World) (p : Ref (Dict W W))
+    → Part q
+    → p.nil ≡ false
+    → p.id < w.next
+    → ((l : Loc) → ref_region p l ≡ true → Full w l)
+    → Borrows q p (created w p)
+owns_created {q} w p part live old full = record {
+  live = live;
+  made = rw (is_created w p) refl;
+  apart = rw (is_created w p) ((N.eqb-eq-false_iff p.id w.next).1 (omega old));
+  part = λ l e. rw (full_created w p old full l e) (weaken (part l).1);
+  full = rw (is_created w p) (own_new w (cells [ no_entry ]) (w.next, 0) refl);
+}
+
+pub nothing_there : (w : World) (p : Ref (Dict W W)) → p.id < w.next → listing (created w p) p ≡ []
+nothing_there w p old =
+    let made = new_dict W W w.next in
+    let other : same (dict_at made) (at p 0) ≡ false =
+      same_other (dict_at made) (at p 0) ((N.eqb-eq-false_iff w.next p.id).1 (omega old)) in
+    ap (entries mem_bits mem_bits (created w p)) (is_created w p)
+    ∙ entries_kept mem_bits mem_bits made (simp other)
+    ∙ entries_new mem_bits mem_bits w
+
+-- The package contract keeps both the variable and the map for good.
+pub still_owned : {q : Shares} {p : Ref (Dict W W)} {now : World}
+    → Part q
+    → Borrows q p now
+    → ((l : Loc) → ref_region p l ≡ true → Full now l)
+    → Held (both none (both (writing (ref_region p)) (writing (dict_region (map now p))))) q now
+still_owned part b full = record {
+  apart = (tt, (tt, tt, λ l. grind only (routine, b.apart)), λ l. grind);
+  full = λ l e. grind only (routine, b.full, full l, e);
+  part = λ l e. grind only (routine, e);
+}
+
+-- The shares don't change what the map holds.
+pub listing_held :
+    (now : World) (m : Shares) (p : Ref (Dict W W)) → listing (hold now m) p ≡ listing now p
+unfolding entries
+listing_held now m p = refl
+
+-- After a call that borrows the map and returns it
+pub returned : {q : Shares} {p : Ref (Dict W W)} {w now : World}
+    → Part q
+    → Valid w
+    → Borrows q p w
+    → Frame
+        (both (region w p) none).writes
+        (λ l. any none l || lost (region (seen w) p) (region (seen now) p) l)
+        w now
+    → Borrows q p now
+returned {p = p} {w = w} {now = now} part valid b frame =
+    after part valid b frame (grind only (routine, b.apart))
+      (λ l e. grind only (routine, b.apart, e)) λ same. rw same (grind only routine)
+
+pub same_variable : {q : Shares} {p : Ref (Dict W W)} {w now : World} {moved : Loc → Bool}
+    → Part q
+    → Valid w
+    → Borrows q p w
+    → Frame (both (region w p) none).writes moved w now
+    → map now p ≡ map w p
+same_variable {p = p} part valid b frame = ap (mem_dict {κ = W} {α = W}).dec (
+    frame.heap (at p 0)
+      (exists valid (at p 0) (lt_le (part (at p 0)).0 (b.part (at p 0) (in_object p 0 b.live))))
+      (grind only (routine, b.apart)))
+
+-- The caller still owns the variable.
+pub still_full : {q : Shares} {p : Ref (Dict W W)} {w now : World}
+    → Part q
+    → Valid w
+    → Borrows q p w
+    → Frame
+        (both (region w p) none).writes
+        (λ l. any none l || lost (region (seen w) p) (region (seen now) p) l)
+        w now
+    → ((l : Loc) → ref_region p l ≡ true → Full w l)
+    → (l : Loc) → ref_region p l ≡ true
+    → Full now l
+still_full {p = p} {w = w} part valid b frame full l e =
+    frame.own l (exists valid l (rw (full l e) zero_one)) (grind only (routine, b.apart, e))
+    ∙ full l e

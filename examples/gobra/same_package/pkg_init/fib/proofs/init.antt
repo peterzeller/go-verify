@@ -1,0 +1,50 @@
+from goverify.GV.Facts use full_pos, in_dict, in_object, or_true
+from goverify.GV.Maps use present_nil
+from goverify.GV.Proof use can_read, unchanged
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use World, at, dict_at, eq_bits, lit, present
+use goverify.Generated.same_5fpackage_pkg_5finit_fib_init as G
+use goverify.Lemmas.Cache as C
+use goverify.Lemmas.Memo as M
+from std.Bool use false
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    let p = args.cache'addr' in
+    let readable =
+      λ (live : p.nil ≡ false). can_read start (at p 0) (rw (in_object p 0 live) refl) in
+    ((tt,
+        λ live. (((live, readable live), tt),
+          λ made. (((live, readable live),
+              (λ _. full_pos (C.borrows {p = p} (unchanged start) live made.1).full, tt)),
+            λ _. ((live, readable live), tt)))),
+      λ requires.
+        let (live, ((_, made), ((_, (_, no_entries)), _))) = requires in
+        let before : C.Borrows q p w = C.borrows (unchanged start) live made in
+        let empty : (n : C.W) → present eq_bits n (C.listing w p) ≡ false =
+          λ n. (no_entries n).0 ∙ present_nil eq_bits n in
+        let one : World = C.put w p (lit 0) (lit 1) in
+        let two : World = C.put one p (lit 1) (lit 1) in
+        let between : C.Borrows q p one = C.after_put before (lit 0) (lit 1) in
+        let done : C.Borrows q p two = C.after_put between (lit 1) (lit 1) in
+        let cached : M.Cached (C.listing two p) =
+          rw (C.listing_put between (lit 1) (lit 1), C.listing_put before (lit 0) (lit 1))
+            (M.first_two (C.listing w p) empty) in
+        ((live, readable live), (made, ((live, readable live),
+          record {
+            owned = before.full;
+            then = ((live, readable live), (between.made, ((live, readable live),
+                record {
+                  owned = between.full;
+                  then = finishes (C.still_borrowed start.part done) λ back can.
+                      let back_p = can (at p 0) (rw (in_object p 0 live) refl) in
+                      (((live, back_p), tt), ((live, back_p),
+                        M.to_contract two back (C.map two p)
+                          (λ _.
+                            can (dict_at (C.map two p))
+                              (rw (in_dict (C.map two p) done.made) (or_true _)))
+                          cached));
+                })));
+          }))))

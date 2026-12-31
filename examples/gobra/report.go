@@ -67,10 +67,11 @@ var statusOutcome = map[string]int{
 }
 
 var (
-	statusLine = regexp.MustCompile(`^(VERIFIED|CONDITIONAL|UNPROVED|UNSUPPORTED|INVALID INPUT|TOOL FAILURE) (\S+)(.*)$`)
-	lostClaim  = regexp.MustCompile(`// TODO gobra\[([^\]]+)\]`)
-	contractOf = regexp.MustCompile(`(?m)^(// Assumed: .*\n)?func (?:\(\w+ (\*?)(\w+)\) )?(\w+)\(`)
-	noContract = regexp.MustCompile(`(?m)^// TODO gobra\[signature: ([^\]]+)\]: .*\n// func (?:\(\w+ (\*?)(\w+)\) )?(\w+)\(`)
+	statusLine      = regexp.MustCompile(`^(VERIFIED|CONDITIONAL|UNPROVED|UNSUPPORTED|INVALID INPUT|TOOL FAILURE) (\S+)(.*)$`)
+	lostClaim       = regexp.MustCompile(`// TODO gobra\[([^\]]+)\]`)
+	contractOf      = regexp.MustCompile(`(?m)^(// Assumed: .*\n)?func (?:\(\w+ (\*?)(\w+)\) )?(\w+)\(`)
+	packageContract = regexp.MustCompile(`(?m)^package \{`) // what holds after the initialization
+	noContract      = regexp.MustCompile(`(?m)^// TODO gobra\[signature: ([^\]]+)\]: .*\n// func (?:\(\w+ (\*?)(\w+)\) )?(\w+)\(`)
 	// A result can be about a method or type that satisfies an interface
 	// contract, which stands behind its name.
 	specName = regexp.MustCompile(`^ \[spec (\S+)\]`)
@@ -559,6 +560,9 @@ func (t *test) readPackage() (bodies, contracts map[string]bool, missing map[str
 		case ".goverify":
 			for _, m := range contractOf.FindAllStringSubmatch(string(b), -1) {
 				contracts[functionName(m[2], m[3], m[4])] = m[1] != ""
+			}
+			if packageContract.Match(b) {
+				contracts["package"] = false
 			}
 			for _, m := range noContract.FindAllStringSubmatch(string(b), -1) {
 				missing[functionName(m[2], m[3], m[4])] = m[1]

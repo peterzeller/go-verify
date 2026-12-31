@@ -1,0 +1,66 @@
+from Prim.Native.Nat use suc, ℕ, ◌<◌
+from goverify.GV.Cmd use Calls
+from goverify.GV.Expr use Says
+from goverify.GV.Facts use dec_enc, same_refl
+from goverify.GV.Proof use after_store, unchanged
+from goverify.GV.Share use zero_one
+from goverify.GV.Solve use auto, below_next, item_other, item_same, word_up, words
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, continues, finishes, loops
+from goverify.GV.World use Arr, Bits, Shares, World, at, item, lit, mul, replace, to_int, word
+use goverify.Generated.examples_state_init_2e1 as G
+from native.Int use of_nat, up, ◌≤◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- What the invariant says about the first elements, after the next one is set
+squares_next : (a : Arr 8 (Bits 64)) (i : Bits 64)
+    → of_nat 0 ≤ to_int i
+    → to_int i ≤ of_nat 7
+    → ((k : ℕ) → k < up (to_int i) → item 8 (lit 0) a k ≡ mul (word k) (word k))
+    → (k : ℕ) → k < suc (up (to_int i))
+    → item 8 (lit 0) (replace 8 a (up (to_int i)) (mul i i)) k ≡ mul (word k) (word k)
+squares_next a i low i<8 before = below_next _ (up (to_int i)) earlier here
+  where
+    earlier : (k : ℕ)
+        → k < up (to_int i)
+        → item 8 (lit 0) (replace 8 a (up (to_int i)) (mul i i)) k ≡ mul (word k) (word k)
+    earlier k k<i = item_other 8 (lit 0) a (up (to_int i)) k (mul i i) (omega k<i) ∙ before k k<i
+
+    here :
+        item 8 (lit 0) (replace 8 a (up (to_int i)) (mul i i)) (up (to_int i))
+        ≡ mul (word (up (to_int i))) (word (up (to_int i)))
+    here =
+        item_same 8 (lit 0) a (up (to_int i)) (mul i i) (omega (words, low, i<8))
+        ∙ sym (ap (λ x. mul x x) (word_up i low))
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (requires : Says (G.spec_pre w args)) where
+  body : G.Loop1_body q w args o
+  body now u here test =
+      let (low, (high, filled)) = here.invariant in
+      let mine : _ = here.owned.full (at args.squares'addr' 0) grind in
+      let i<8 : to_int u.i ≤ of_nat 7 = omega (words, test) in
+      (requires, ((requires, rw mine zero_one), ((low, omega (words, low, i<8)),
+        record {
+          owned = mine;
+          then =
+              continues (after_store here.owned) (omega (words, low, i<8)) (omega (words, low, i<8))
+                (omega (words, low, i<8), (omega (words, low, i<8),
+                  λ k k≤i. ((requires, rw mine zero_one), (omega (words, low, i<8, k≤i),
+                    simp (same_refl, dec_enc)
+                      (squares_next _ u.i low i<8 (λ j j<i. (filled j j<i).1.1) k
+                        (omega (words, low, i<8, k≤i)))))));
+        })))
+
+  exit : G.Loop1_exit q w args o
+  exit now u here test =
+      let (low, (high, filled)) = here.invariant in
+      finishes here.owned λ back can. (grind only (auto, requires, can),
+        λ k k<8. (k<8, (filled k (omega (words, low, high, test, k<8))).1.1))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      loops (unchanged start) (omega words)
+        (omega words, (omega words, λ i i<0. absurd (omega (words, i<0))))
+        (body w q args o start requires) (exit w q args o start requires))

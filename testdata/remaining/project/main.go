@@ -9,3 +9,4 @@ type T struct{}
 func (*T) Same()      {}
 func Other(x int) int { return x }
 func init()           {}
+func _()              {}

@@ -1,0 +1,26 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read, reads_old, unchanged, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Wrap use equal_words, wrap
+use goverify.Generated.examples_state_Square as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given. (tt,
+        λ given2. (tt,
+          λ given3.
+            (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, given, given2, given3),
+              λ i i<n.
+                (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                    reads_old start, writes_old start, given, given2, given3, i<n),
+                  tt))))),
+    λ requires.
+      (grind only (routine, start.writes, can_read start, start.reads, start.apart, reads_old start,
+          writes_old start, requires),
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, requires),
+        finishes (unchanged start) λ back can. grind only (equal_words, wrap, start.writes,
+          can_read start, start.reads, start.apart, reads_old start, writes_old start, requires,
+          can))))

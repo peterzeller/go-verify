@@ -1,0 +1,44 @@
+from goverify.GV.Auto use literals, routine, written
+from goverify.GV.Collect use collections
+from goverify.GV.Proof use writes_old
+from goverify.GV.Solve use text_len_is, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_program_package as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given. (tt,
+        λ given2. (tt,
+          λ given3. ((grind only (routine, start.writes, given), tt),
+            λ given4. ((grind only (routine, start.writes, given2), tt),
+              λ given5. (grind only (routine, start.writes, given3), tt)))))),
+    λ requires. (grind only (routine, requires), (grind only routine, (grind only routine,
+      (grind only routine,
+      record {
+        owned = grind only (routine, start.writes, requires);
+        then = record {
+          meets = deps;
+          lent = record {
+            apart = grind only (routine, start.apart);
+            full = grind only (routine, start.writes);
+            part = grind only (routine, start.writes);
+          };
+          requires = λ lent can. (grind only (routine, requires), (grind only (routine, requires),
+              ((grind only (routine, requires, can), (grind only routine,
+                unfold literals in simp written)),
+              ((grind only (routine, requires, can), (grind only routine,
+                unfold literals in simp written)),
+              (grind only (routine, requires, can), (grind only routine, grind only routine))))));
+          then = λ r later _ _ returned.
+              finishes
+                (record {
+                  apart = grind only (routine, start.apart);
+                  full = grind only (words, text_len_is, collections, start.writes,
+                      writes_old start, returned.frame.own);
+                  part = grind only routine;
+                })
+                λ back can.
+                  (grind only (routine, requires, can), grind only (routine, returned.ensures));
+        };
+      })))))

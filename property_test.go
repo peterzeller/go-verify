@@ -99,6 +99,7 @@ func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 	inner := map[string]bool{}      // function literals run as a part of their function
 	abstract := map[string]bool{}   // about an interface contract, which nothing can sample
 	nativeOnly := map[string]bool{} // the workers can't exchange an input or result
+	shared := map[string]bool{}     // package variables, which a test can't choose
 	for _, proof := range proofs {
 		pkg := filepath.Dir(filepath.Dir(proof))
 		name := filepath.Base(proof)
@@ -106,7 +107,11 @@ func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 			continue
 		}
 		src := load(pkg, "")
-		if fn := src.functions[name]; fn == nil && len(src.interfaces().order) > 0 {
+		src.packageStart() // registers its function
+		if fn := src.functions[name]; fn != nil && fn.lit == nil && (len(src.globals(fn)) > 0 || fn == src.start) {
+			shared[proof] = true
+			continue
+		} else if fn == nil && len(src.interfaces().order) > 0 {
 			abstract[proof] = true
 			continue
 		} else if fn.lit != nil {
@@ -130,6 +135,10 @@ func End(t token.Token) bool { ensures result == (t == token.EOF) }`)
 		name := filepath.Base(proof)
 		t.Run(filepath.Base(pkg)+"/"+name, func(t *testing.T) {
 			t.Parallel()
+			if shared[proof] {
+				expect(t, unsupported, "native property testing can't", func() { run([]string{"test", "--func", name, pkg}) })
+				return
+			}
 			if abstract[proof] {
 				expect(t, unsupported, "what an interface contract says", func() {
 					src := load(pkg, "")

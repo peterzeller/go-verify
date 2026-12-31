@@ -136,6 +136,12 @@ func (v *invocation) testProperties(name string) int {
 	if b.fn != nil && b.fn.lit != nil {
 		fail(unsupported, s.pos(b.fn), "a function literal can't be tested on its own, test %s", b.fn.root().key)
 	}
+	if b.fn != nil && (s.starts(b.fn) || s.inits[b.fn.decl] != "") {
+		fail(unsupported, b.d.name.pos, "native property testing can't initialize a package again")
+	}
+	if used := b.captured(); len(used) > 0 {
+		fail(unsupported, b.d.name.pos, "native property testing can't choose the package variable %s, which %s needs", used[0].obj.Name(), b.fn.key)
+	}
 	a := s.adapter(b)
 	if opts.differential {
 		if t := unserializedIn(b.sig); t != nil {

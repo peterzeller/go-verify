@@ -101,18 +101,21 @@ func packageSource(p *packages.Package, override string) *source {
 	}
 	s := &source{
 		pkg: pkg, fs: fs, info: *info, files: files,
-		path: p.Dir, root: moduleRoot(p.Dir), override: override, functions: map[string]*function{}, literals: map[*ast.FuncLit]*function{},
+		path: p.Dir, root: moduleRoot(p.Dir), override: override, functions: map[string]*function{}, literals: map[*ast.FuncLit]*function{}, byObject: map[*types.Func]*function{},
 		contracts:  map[string]*specFile{},
 		invariants: map[*types.TypeName]*resolvedInvariant{},
 		library:    newLibrary(),
 	}
+	if slices.Contains(files, nil) {
+		fail(invalid, token.Position{}, "missing syntax tree in %s", p.PkgPath)
+	}
+	s.initKeys()
 	for _, f := range s.files {
-		if f == nil {
-			fail(invalid, token.Position{}, "missing syntax tree in %s", p.PkgPath)
-		}
 		for _, decl := range f.Decls {
 			if fn, ok := decl.(*ast.FuncDecl); ok && ordinary(fn) {
-				s.addFunction(&function{key: s.key(fn), decl: fn, Type: fn.Type, Body: fn.Body})
+				f := &function{key: s.key(fn), decl: fn, Type: fn.Type, Body: fn.Body}
+				s.byObject[guard.Expect[types.Func](info.Defs[fn.Name])] = f
+				s.addFunction(f)
 			}
 		}
 	}
@@ -120,8 +123,7 @@ func packageSource(p *packages.Package, override string) *source {
 }
 
 func ordinary(fn *ast.FuncDecl) bool {
-	name := guard.Ptr(fn.Name).Name
-	return name != "_" && (fn.Recv != nil || name != "init")
+	return guard.Ptr(fn.Name).Name != "_"
 }
 
 func (s *source) displayName(f *function) string {
@@ -137,6 +139,9 @@ func (s *source) displayName(f *function) string {
 		sig := guard.Expect[types.Func](s.info.Defs[fn.Name]).Signature()
 		recv := types.TypeString(guard.Ptr(sig.Recv()).Type(), types.RelativeTo(s.pkg))
 		name = fmt.Sprintf("(%s).%s", recv, name)
+	}
+	if key, ok := s.inits[fn]; ok {
+		name = key
 	}
 	if !ordinary(fn) {
 		pos := s.pos(fn)

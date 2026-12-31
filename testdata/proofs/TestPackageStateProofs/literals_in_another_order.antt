@@ -1,0 +1,44 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use nothing_lent, writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.package_ as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given. (tt,
+        λ given2. ((grind only (routine, start.writes, given), tt),
+          λ given3. (grind only (routine, start.writes, given2), tt)))),
+    λ requires. record {
+      meets = deps.0;
+      lent = nothing_lent;
+      requires = λ _ _. tt;
+      then = λ r later _ _ returned. (grind only (routine, requires),
+          record {
+            owned = grind routine;
+            then = record {
+              meets = deps.1;
+              lent = record {
+                apart = grind only routine;
+                full = grind only routine;
+                part = grind only (routine, start.writes, writes_old start, returned.frame.own);
+              };
+              requires = λ lent can. (grind only (routine, requires),
+                  (grind only (routine, requires, can), grind only (routine, returned.ensures)));
+              then = λ r2 later2 _ _ returned2. (grind only (routine, requires),
+                  record {
+                    owned = grind routine;
+                    then =
+                        finishes
+                          (record {
+                            apart = grind only routine;
+                            full = grind only (routine, start.writes, writes_old start,
+                                returned.frame.own, returned.frame.next, returned2.frame.own);
+                            part = grind only routine;
+                          })
+                          λ back can. (grind only (routine, requires, can),
+                            grind only (routine, returned2.ensures));
+                  });
+            };
+          });
+    })

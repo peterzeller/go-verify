@@ -1,0 +1,35 @@
+from goverify.GV.Auto use routine
+use goverify.GV.Objects as J
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.Interface_contracts as N
+use goverify.Generated.F objects any f'1_value_memory f'1_Any as G
+mod F (objects : J.Objects) (any : N.Any objects) (f'1_value_memory : N.F'1_value_memory objects)
+    (f'1_Any : N.F'1_Any objects any) where
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps;
+      lent = record {
+        apart = grind only (objects.kept, f'1_value_memory.parts, f'1_value_memory.whole,
+            f'1_Any.is, f'1_Any.has, f'1_Any.own);
+        full = grind only (objects.kept, f'1_value_memory.parts, f'1_value_memory.whole, f'1_Any.is,
+            f'1_Any.has, f'1_Any.own, start.writes);
+        part = grind only routine;
+      };
+      requires = λ lent can.
+          (grind only (objects.kept, f'1_value_memory.parts, f'1_value_memory.whole, f'1_Any.is,
+              f'1_Any.has, f'1_Any.own, can),
+            grind only (routine, objects.kept, f'1_value_memory.parts, f'1_value_memory.whole,
+              f'1_Any.is, f'1_Any.has, f'1_Any.own, start.writes, requires));
+      then = λ r later _ _ returned.
+          finishes
+            (record {
+              apart = grind only routine;
+              full = grind only (objects.kept, f'1_value_memory.parts, f'1_value_memory.whole,
+                  f'1_Any.is, f'1_Any.has, f'1_Any.own, returned.gains.full);
+              part = grind only routine;
+            })
+            λ _ _. tt;
+    })

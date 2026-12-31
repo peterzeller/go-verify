@@ -2,23 +2,27 @@
 
 package invallinstances
 
-// TODO gobra[package invariant]: pkgInvariant PkgInv()
 // TODO gobra[set]: allocs@ set[*Client]
+// gobra-diff[contract]: Gobra has `pkgInvariant PkgInv()`. Here only `ids` belongs to the package: the set of all clients is a ghost variable, which go-verify doesn't have.
+package {
+    ensures write(&ids)
+    ensures ids == 0
+}
 
-// TODO gobra[signature: init function]: a contract cannot name this function or one of its types yet.
-// func init() {
-//     // TODO gobra[quantifier]: assert forall c *Client :: c elem allocs ==> c.id < ids
-//     // TODO gobra[quantifier]: assert forall c1 *Client, c2 *Client :: c1 elem allocs && c2 elem allocs && c1 != c2 ==> c1.id != c2.id
-// }
+func init() {
+    // TODO gobra[quantifier]: assert forall c *Client :: c elem allocs ==> c.id < ids
+    // TODO gobra[quantifier]: assert forall c1 *Client, c2 *Client :: c1 elem allocs && c2 elem allocs && c1 != c2 ==> c1.id != c2.id
+}
 
-// TODO go-verify does not support this line yet: `res.id = ids`.
+// gobra-diff[added]: `ensures res.id == old(ids)`, `ensures ids == old(ids) + 1`.
 func New(name string) (res *Client) {
-    // TODO gobra[permission]: requires acc(&ids)
+    borrows write(&ids)
+    ensures res.id == old(ids)
+    ensures ids == old(ids) + 1
     // TODO gobra[permission]: requires acc(&allocs)
     // TODO gobra[permission]: requires forall c *Client :: c elem allocs ==> acc(&c.id, 1 / 2)
     // TODO gobra[quantifier]: requires forall c *Client :: c elem allocs ==> c.id < ids
     // TODO gobra[quantifier]: requires forall c1 *Client, c2 *Client :: c1 elem allocs && c2 elem allocs && c1 != c2 ==> c1.id != c2.id
-    // TODO gobra[permission]: ensures acc(&ids)
     // TODO gobra[permission]: ensures acc(&allocs)
     // TODO gobra[permission]: ensures forall c *Client :: c elem allocs ==> acc(&c.id, 1 / 2)
     // TODO gobra[quantifier]: ensures forall c *Client :: c elem allocs ==> c.id < ids

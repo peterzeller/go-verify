@@ -29,7 +29,7 @@ func (s *source) validateSpecs() {
 				continue
 			}
 			fn := s.functions[d.name.text]
-			if fn == nil || fn.Pos() < file.Pos() || fn.End() > file.End() {
+			if fn == nil || s.goFile(fn) != file {
 				fail(invalid, d.name.pos, "no matching Go function %s in %s", name, s.pos(file).Filename)
 			}
 		}
@@ -123,9 +123,11 @@ func (v *invocation) project(path string, recursive bool, override string) int {
 
 // Safety mode measures functions once. Prefer a written safety spec over
 // the unnamed contract. Only functions with no contracts get implicit ones.
-// The contract of a literal belongs to that of its declaration.
+// The contract of a literal belongs to that of its declaration. An interface
+// contract with the name safety is something else: its precondition is for
+// those who call the value.
 func (s *source) safetyKey(f *function) string {
-	if s.specFor(s.goFile(f)).decls[specKey(f.root().key, "safety")] != nil {
+	if d := s.specFor(s.goFile(f)).decls[specKey(f.root().key, "safety")]; d != nil && d.block == nil {
 		return specKey(f.key, "safety")
 	}
 	return f.key
@@ -136,31 +138,30 @@ func (s *source) safetyKey(f *function) string {
 func (v *invocation) eachDeclaration(visit func(*function, []string)) {
 	s := v.selected()
 	filter := s.canonical(v.filter)
-	for _, file := range s.files {
-		file = guard.Ptr(file)
-		sf := s.specFor(file)
-		var each func(f *function, ordinary bool)
-		each = func(f *function, ordinary bool) {
-			var keys []string
-			switch {
-			case v.safety && ordinary:
-				keys = []string{s.safetyKey(f)}
-			case v.safety:
-				keys = []string{f.key}
-			case v.spec != "":
-				if key := specKey(f.key, v.spec); ordinary && sf.decls[key] != nil {
-					keys = []string{key}
-				}
-			case ordinary:
-				keys = slices.Concat(sf.specKeys[f.key], sf.implemented[f.key])
+	var each func(f *function, ordinary bool)
+	each = func(f *function, ordinary bool) {
+		sf := s.specFor(s.goFile(f))
+		var keys []string
+		switch {
+		case v.safety && ordinary:
+			keys = []string{s.safetyKey(f)}
+		case v.safety:
+			keys = []string{f.key}
+		case v.spec != "":
+			if key := specKey(f.key, v.spec); ordinary && sf.decls[key] != nil {
+				keys = []string{key}
 			}
-			if filter == "" || filter == f.key {
-				visit(f, keys)
-			}
-			for _, lit := range f.literals {
-				each(lit, ordinary)
-			}
+		case ordinary:
+			keys = slices.Concat(sf.specKeys[f.key], sf.implemented[f.key])
 		}
+		if filter == "" || filter == f.key {
+			visit(f, keys)
+		}
+		for _, lit := range f.literals {
+			each(lit, ordinary)
+		}
+	}
+	for _, file := range s.files {
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
 			if !ok {
@@ -172,6 +173,12 @@ func (v *invocation) eachDeclaration(visit func(*function, []string)) {
 			} else {
 				each(&function{key: key, decl: fn, Type: fn.Type, Body: fn.Body}, false)
 			}
+		}
+	}
+	if start := s.packageStart(); start != nil && v.spec == "" {
+		each(start, true)
+		if s.program != nil {
+			each(s.program, true)
 		}
 	}
 	for _, b := range s.interfaces().blocks {
@@ -209,11 +216,7 @@ func (v *invocation) visitPackage(totals *coverage) {
 func (v *invocation) target(fn *function, label, name string) int {
 	s := v.selected()
 	if fn.decl != nil && !ordinary(fn.decl) {
-		kind := "blank function"
-		if guard.Ptr(fn.decl.Name).Name == "init" {
-			kind = "package initializer"
-		}
-		fmt.Printf("UNSUPPORTED %s %s: %s\n", label, s.pos(fn), kind)
+		fmt.Printf("UNSUPPORTED %s %s: blank function\n", label, s.pos(fn))
 		return unsupported
 	}
 	if _, spec, named := strings.Cut(name, "@"); named {

@@ -11,6 +11,9 @@ import (
 // Go permits only one method of a given name per receiver base type,
 // across both value and pointer receivers. Use this key throughout a package.
 func (s *source) key(fn *ast.FuncDecl) string {
+	if key, ok := s.inits[fn]; ok {
+		return key
+	}
 	if fn.Recv == nil {
 		return guard.Ptr(fn.Name).Name
 	}
@@ -108,6 +111,9 @@ func (v *valueBuilder) callee(c *ast.CallExpr) (string, []ast.Expr) {
 			if v.spec.imports.names[fn] != "" {
 				v.reject(c, "ambiguous linked and extern contract")
 			}
+			if used := pkg.globals(decl); len(used) > 0 {
+				v.reject(c, "call of "+fn.FullName()+", which uses the package variable "+used[0].Name()+" of another package")
+			}
 			name := "linked " + fn.Pkg().Path() + "." + key
 			v.targets[name] = target{pkg, key}
 			return name, args
@@ -129,9 +135,8 @@ func (v *valueBuilder) callee(c *ast.CallExpr) (string, []ast.Expr) {
 			return "", nil
 		}
 	}
-	name := functionKey(fn)
-	if decl := v.functions[name]; decl != nil && decl.decl != nil && v.info.Defs[decl.decl.Name] == fn {
-		return name, args
+	if f := v.byObject[fn]; f != nil {
+		return f.key, args
 	}
 	return "", nil
 }

@@ -2,10 +2,13 @@
 
 package fib
 
-// gobra-note[predicate]: pred StaticInv() { acc(&cache, _) && acc(cache) && 0 elem domain(cache) && 1 elem domain(cache) && forall i int :: { cache[i] }{ FibSpec(i) }{ i elem domain(cache) } i elem domain(cache) ==> 0 <= i && cache[i] == FibSpec(i) }
+def FibSpec_(n int) int {
+    if n <= 1 { return 1 }
+    return FibSpec_(n-1) + FibSpec_(n-2)
+}
 
 func FibSpec(n int) int {
     requires 0 <= n
+    ensures result == FibSpec_(n)
     decreases n
-    // TODO gobra[recursive pure function]: pure body: return (n <= 1 ? 1 : FibSpec(n - 1) + FibSpec(n - 2))
 }
