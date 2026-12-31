@@ -22,7 +22,7 @@ func (v *valueBuilder) dispatchedHelper(c *ast.CallExpr, m *interfaceMethod) (in
 		fail(invalid, v.d.assumes[m.name], "assumes %s has no effect, since each implement block is checked", m.name)
 	}
 	var found []*interfaceContract
-	for _, x := range v.interfaces().order {
+	for _, x := range v.visibleContracts(v.spec) {
 		if x.implements(m.recv) && x.methods[m.fn.Name()] != nil {
 			found = append(found, x)
 		}
@@ -32,16 +32,18 @@ func (v *valueBuilder) dispatchedHelper(c *ast.CallExpr, m *interfaceMethod) (in
 		if m.value != nil {
 			what = "a function value"
 		}
-		v.reject(c, "call of "+what+" that no contract describes; write contract NAME for "+types.TypeString(m.recv, types.RelativeTo(v.pkg))+" { ... }")
+		v.reject(c, "call of "+what+" that no contract describes; write contract NAME for "+v.typeName(v.spec, m.recv)+" { ... }")
 	}
-	if use, ok := v.d.uses[m.name]; ok {
-		i := slices.IndexFunc(found, func(x *interfaceContract) bool { return x.name.text == use.text })
-		if i < 0 {
-			fail(invalid, use.pos, "no contract %s for %s", use.text, m.name)
-		}
-		found = found[i : i+1]
+	chosen := slices.IndexFunc(found, func(x *interfaceContract) bool {
+		whole := m.name + "." + v.contractName(v.spec, x)
+		return slices.ContainsFunc(slices.Collect(maps.Keys(v.d.uses)), func(helper string) bool { return helper+"."+v.d.uses[helper].text == whole })
+	})
+	if chosen >= 0 {
+		found = found[chosen : chosen+1]
+	} else if use, ok := v.d.uses[m.name]; ok {
+		fail(invalid, use.pos, "no contract %s for %s", use.text, m.name)
 	} else {
-		named := v.binding.mentioned()
+		named := v.binding.mentioned(v.source)
 		pick := func(test func(*interfaceContract) bool) bool {
 			some := slices.DeleteFunc(slices.Clone(found), func(x *interfaceContract) bool { return !test(x) })
 			if len(some) > 0 {
@@ -51,15 +53,11 @@ func (v *valueBuilder) dispatchedHelper(c *ast.CallExpr, m *interfaceMethod) (in
 		}
 		if m.value != nil {
 			// Two parameters of the same type can have different contracts.
-			about := v.binding.statedAbout(m.name)
-			pick(func(x *interfaceContract) bool { return about[x.name.text] })
+			about := v.binding.statedAbout(v.source, m.name)
+			pick(func(x *interfaceContract) bool { return about[x] })
 		}
-		if !pick(func(x *interfaceContract) bool { return named[x.name.text] }) {
-			pick(func(x *interfaceContract) bool {
-				return slices.ContainsFunc(v.interfaces().order, func(d *interfaceContract) bool {
-					return named[d.name.text] && slices.Contains(d.bases, x)
-				})
-			})
+		if !pick(func(x *interfaceContract) bool { return named[x] }) {
+			pick(func(x *interfaceContract) bool { return describes(named, x) })
 		}
 	}
 	if b := v.d.block; b != nil {
@@ -73,7 +71,7 @@ func (v *valueBuilder) dispatchedHelper(c *ast.CallExpr, m *interfaceMethod) (in
 	}
 	var names []string
 	for _, x := range found {
-		names = append(names, x.name.text)
+		names = append(names, v.contractName(v.spec, x))
 	}
 	name := specKey(m.name, strings.Join(names, "+"))
 	n := slices.IndexFunc(v.deps, func(d dependency) bool { return d.name == name && d.abstract })
@@ -81,7 +79,7 @@ func (v *valueBuilder) dispatchedHelper(c *ast.CallExpr, m *interfaceMethod) (in
 		n = len(v.deps)
 		specs := make([]*ir.Contract, len(found))
 		for i, x := range found {
-			specs[i] = v.interfaceSignature(x, m)
+			specs[i] = x.interfaceSignature(m)
 		}
 		v.deps = append(v.deps, dependency{name: name, abstract: true, part: true})
 		v.program.Helpers = append(v.program.Helpers, v.combined(c, specs))
@@ -92,12 +90,12 @@ func (v *valueBuilder) dispatchedHelper(c *ast.CallExpr, m *interfaceMethod) (in
 }
 
 // interfaceSignature is what an interface contract tells a caller of a method.
-func (s *source) interfaceSignature(c *interfaceContract, m *interfaceMethod) *ir.Contract {
+func (c *interfaceContract) interfaceSignature(m *interfaceMethod) *ir.Contract {
 	d := *c.methods[m.fn.Name()]
 	d.params = append([]param{{name: "self", ref: c.typ}}, d.params...)
 	// A contract for a smaller interface describes the values of this one too.
 	sig := c.signature(m.fn)
-	return s.methodSignature(&binding{name: m.name, sig: sig, concrete: sig, d: &d, spec: c.spec}, c, nil)
+	return methodSignature(&binding{name: m.name, sig: sig, concrete: sig, d: &d, spec: c.spec}, c, nil)
 }
 
 // combined joins several contracts of one method.
@@ -164,9 +162,11 @@ func conjuncts(v ir.Value) []ir.Value {
 // methodSignature elaborates the contract of an interface method, for all
 // values that satisfy it or, with a block, for one type. Without being told,
 // a method keeps the contract of its receiver, takes values of type Self that
-// satisfy it as well and returns such values.
-func (s *source) methodSignature(b *binding, c *interfaceContract, block *implementation) *ir.Contract {
-	p := &ir.Contract{Signature: b.sig, Method: b.method, Definitions: s.definitionFile(b.spec)}
+// satisfy it as well and returns such values. The names in the clauses are those
+// of the file with the contract, not those of the block.
+func methodSignature(b *binding, c *interfaceContract, block *implementation) *ir.Contract {
+	home := b.d.home
+	p := &ir.Contract{Signature: b.sig, Method: b.method, Definitions: home.src.definitionFile(home.spec)}
 	for param := range b.concrete.Params().Variables() {
 		p.InputNames = append(p.InputNames, param.Name())
 	}
@@ -176,10 +176,22 @@ func (s *source) methodSignature(b *binding, c *interfaceContract, block *implem
 		}
 	}
 	scope := &interfaceScope{contract: c, block: block}
+	d := *b.d
+	d.assumes = home.assumes
+	inside := *b
+	inside.d, inside.spec, inside.fn = &d, home.spec, nil
+	hidden := newLogic(home.src, &inside, false).names
+	for _, x := range slices.Concat(d.params, d.results) {
+		delete(hidden, x.name)
+	}
 	begin := func(post bool) *logic {
-		l := newLogic(s, b, post)
+		l := newLogic(home.src, &inside, post)
+		for name := range hidden { // variables that the function captures
+			delete(l.names, name)
+			delete(l.entry, name)
+		}
 		if block != nil {
-			l.names["self"] = l.box(block.receiver(s, b.sig.Params()), c.ir.Type)
+			l.names["self"] = l.box(block.receiver(b.sig.Params()), c.ir.Type)
 			if post {
 				l.entry["self"] = l.names["self"]
 			}
@@ -295,16 +307,14 @@ func (l *logic) checked(b *implementation, i int, self ir.Value) []ir.Value {
 func (s *source) translateBlock(b *implementation) artifact {
 	bound, p := s.blockProgram(b)
 	a := artifact{key: s.keyFor(b.key), program: p, binding: bound}
-	a.sites = append(a.sites, "implement "+b.contract.name.text+" for "+ir.TypeString(b.typ)+" "+b.implementDecl.contract.pos.String())
+	a.sites = append(a.sites, "implement "+b.spelled()+" for "+ir.TypeString(b.typ)+" "+b.implementDecl.contract.pos.String())
 	s.useInterfaces(&a, b)
-	file := s.interfaces().file
-	block := file.Blocks[slices.Index(s.interfaces().blocks, b)]
-	if c := file.CircularCheck(block, p.Pre, p.Post); c != nil {
+	if c := b.ir.CircularCheck(p.Pre, p.Post); c != nil {
 		b.circular(c)
 	}
 	if use := p.Interfaces; use != nil {
 		for _, x := range use.Blocks {
-			if file.Together(x.Contract, block.Contract) {
+			if !x.Contract.Before(b.contract.ir) {
 				b.circular(x.Contract)
 			}
 		}
@@ -325,7 +335,7 @@ func (t *translation) limits(fn *function) {
 	}
 	own := t.program.Decreases != nil
 	m := fn.key[strings.LastIndex(fn.key, ".")+1:]
-	c := t.d.block.contract.name.text
+	c := t.d.block.spelled()
 	for i, d := range t.deps {
 		if d.abstract {
 			if !own && d.part && t.program.Helpers[i].Decreases == nil {
@@ -378,26 +388,24 @@ func (t *translation) delegated(fn *function) ir.Cmd {
 // useInterfaces notes which interface contracts a program relies on, and that
 // their implementations need a proof.
 func (s *source) useInterfaces(a *artifact, own *implementation) {
-	t := s.interfaces()
-	if t.file == nil {
-		return
-	}
-	a.program.Interfaces = t.file.Uses(a.program)
-	use := a.program.Interfaces
+	use, tables := s.interfaceUse(a.program)
+	a.program.Interfaces = use
 	if use == nil {
 		return
 	}
-	for _, key := range slices.Sorted(maps.Keys(t.contracts)) {
-		if c := t.contracts[key]; slices.Contains(use.Contracts, c.ir) {
-			for _, name := range slices.Sorted(maps.Keys(c.assumes)) {
-				a.program.AddSentinel(name)
-			}
+	sf := guard.Ptr(a.binding).spec
+	for _, x := range use.Contracts {
+		c := s.contractOf(x)
+		for _, name := range slices.Sorted(maps.Keys(c.src.respell(c.spec, c.assumes, s, sf))) {
+			a.program.AddSentinel(name)
 		}
 	}
-	for i, x := range t.file.Blocks {
-		if b := t.blocks[i]; b != own && slices.Contains(use.Blocks, x) {
-			a.implemented = append(a.implemented, b.targets(s)...)
-			a.sites = append(a.sites, "relies on the implementation of "+b.contract.name.text+" for "+ir.TypeString(b.typ))
+	for _, t := range tables {
+		for _, b := range t.blocks {
+			if b != own && slices.Contains(use.Blocks, b.ir) {
+				a.implemented = append(a.implemented, b.targets()...)
+				a.sites = append(a.sites, "relies on the implementation of "+b.spelled()+" for "+ir.TypeString(b.typ))
+			}
 		}
 	}
 }

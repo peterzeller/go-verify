@@ -1,0 +1,26 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read, reads_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.issues__3000416_importedImplementationPkg_Rect_2eSize_40shape_2eShape as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps;
+      lent = record {
+        apart = grind only routine;
+        full = grind only routine;
+        part = grind only (routine, can_read start);
+      };
+      requires = λ lent can. grind only (routine, requires);
+      then = λ r later _ _ returned.
+          finishes
+            (record {
+              apart = grind only routine;
+              full = grind only routine;
+              part = grind only (routine, start.reads, reads_old start, returned.frame.own);
+            })
+            λ back can. (grind only (routine, requires), (grind only (routine, requires, can),
+              (grind only (routine, requires, can), grind only (routine, returned.ensures))));
+    })

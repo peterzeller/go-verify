@@ -142,7 +142,7 @@ func (v *valueBuilder) effects(x ast.Expr) (reads, writes bool) {
 				reads = reads || bytes
 			}
 			if name, _ := v.callee(n); name != "" {
-				if _, never := v.d.unreachable[v.spelled(name)]; never {
+				if _, _, never := v.named(v.d.unreachable, name); never {
 					continue
 				}
 				_, spec := v.helper(n, name)

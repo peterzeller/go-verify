@@ -294,7 +294,7 @@ The [helper example](examples/helper/example.goverify) explicitly declares `assu
 
 The proof of the caller covers any implementation satisfying the named helper contract. The Go driver links that premise to a separate successful check of the matching function. Without an explicit assumption, a missing helper proof blocks the caller. A separate unsupported function in a well-typed package needs no proof.
 
-To verify a directly imported function, use [`--workspace DIR --link IMPORT`](docs/projects.md#verification-workspaces). Common standard library functions come with [unchecked contracts](docs/library-specs.md) that apply automatically. For other functions, or to assume more, write an [`extern func` contract](docs/external.md) in the caller's specification. The driver checks the Go signature and reports the imported operation by package path. Its implementation remains an assumption even if the package is part of the same project run.
+A call into another package of the same module [uses the contract there](docs/goverify.md#contracts-across-packages), and `check` verifies both. To verify a function of another module, use [`--workspace DIR --link IMPORT`](docs/projects.md#verification-workspaces). Common standard library functions come with [unchecked contracts](docs/library-specs.md) that apply automatically. For other functions, or to assume more, write an [`extern func` contract](docs/external.md) in the caller's specification. The driver checks the Go signature and reports the imported operation by package path. An `extern func` remains an assumption even if the function has a proof elsewhere.
 
 | Exit code for `prove` and `check` | Meaning |
 | --- | --- |

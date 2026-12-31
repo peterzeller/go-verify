@@ -17,6 +17,7 @@ import (
 type source struct {
 	generated            *generation
 	workspace            *linkOptions
+	build                *build
 	targets              map[string]target
 	pkg                  *types.Package
 	fs                   *token.FileSet
@@ -27,7 +28,9 @@ type source struct {
 	literals             map[*ast.FuncLit]*function
 	byObject             map[*types.Func]*function
 	inits                map[*ast.FuncDecl]string // see initKeys
-	start, program       *function                // see addStart
+	start, program       *function                // see addStart and addProgram
+	programStart         *programStart
+	programKnown         bool
 	startPos             token.Position
 	contracts            map[string]*specFile
 	invariants           map[*types.TypeName]*resolvedInvariant
@@ -69,6 +72,8 @@ type binding struct {
 	file     *ast.File
 	implicit bool
 	captures []capture // see the method captured
+	// named are the contracts that d mentions, if spec isn't the file of d.
+	named map[*interfaceContract]bool
 }
 
 // External contracts have no Go body in the package being translated.
@@ -121,7 +126,7 @@ func (s *source) specAt(path string) *specFile {
 		s.resolveInits(sf)
 		if d := sf.decls[startKey]; d != nil {
 			if file := s.fileOf(sf.path); file != nil { // a missing one is reported elsewhere
-				s.addStart(file, sf, d)
+				s.addStart(file, d)
 			}
 		}
 		// The variables that a function needs depend on all contracts.
@@ -168,7 +173,7 @@ func (s *source) bind(name string) *binding {
 		}
 		s.interfaces()
 	}
-	if key, _, _ := strings.Cut(functionName(name), "."); key == startKey && s.packageStart() == nil {
+	if key, _, _ := strings.Cut(functionName(name), "."); key == startKey && s.packageStart() == nil && name != programKey {
 		fail(invalid, token.Position{}, "no package contract, expected package { ensures ... } in a contract file")
 	}
 	fn := s.functions[functionName(name)]
@@ -207,6 +212,9 @@ func (s *source) bind(name string) *binding {
 				place.number = 0
 			}
 			fail(invalid, pos, "no matching contract for the function literal %s; write one inside the contract of %s in %s, starting with %s(", name, fn.parent.key, s.contractPath(file), place)
+		}
+		if list := sf.implemented[name]; !s.safety && len(list) > 0 {
+			fail(invalid, pos, "%s has only the contracts of implement blocks. Choose one with uses %s", name, strings.ReplaceAll(list[0], "@", "."))
 		}
 		if !s.safety || fn.lit == nil && name != functionName(name) {
 			fail(invalid, pos, "no matching contract for %s in %s", name, s.contractPath(file))

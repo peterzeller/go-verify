@@ -1,0 +1,33 @@
+from goverify.GV.Auto use routine
+use goverify.GV.Objects as J
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_packages_source_Interface_contracts as N
+use goverify.Generated.examples_packages_source_Skip objects finite as G
+mod examples_packages_source_Skip (objects : J.Objects) (finite : N.Finite objects) where
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (((grind only (routine, start.writes, start.apart), tt),
+      λ given. (grind only (routine, given), tt)),
+    λ requires. record {
+      meets = deps;
+      lent = record {
+        apart = grind only (routine, start.apart);
+        full = grind only (routine, start.writes);
+        part = grind only routine;
+      };
+      requires = λ lent can. ((grind only (objects.kept, requires, can),
+            grind only (routine, requires)),
+          (grind only (objects.kept, requires, can), grind only (routine, requires)));
+      then = λ r later _ _ returned.
+          finishes
+            (record {
+              apart = grind only (routine, returned.ensures);
+              full = grind only (routine, returned.gains.full);
+              part = grind only routine;
+            })
+            λ back can. ((grind only (objects.kept, returned.apart, can),
+                grind only (routine, returned.ensures)),
+              (grind only (objects.kept, returned.apart, can), (grind only (routine, requires),
+              grind only (routine, returned.ensures))));
+    })

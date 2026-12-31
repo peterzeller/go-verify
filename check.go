@@ -15,12 +15,14 @@ type checker struct {
 	src        *source
 	automatic  bool
 	quiet      bool
+	project    bool          // check several functions, without the goals of untouched proofs
 	searchTime time.Duration // for each function
 	quick      bool          // keep facts that a found proof doesn't need
 	thorough   bool          // let the search try with more steps
 	named      string        // the key of the function to check
 	visiting   map[string]bool
 	checked    map[string]*proved
+	failed     map[string]diagnostic   // searches without a result
 	clean      bool                    // the --no-cache option
 	projects   map[string]*anttProject // by module root
 	tmp        string                  // for projects without a cache
@@ -42,6 +44,25 @@ type proofInput struct {
 	open        []antt.Hole // what the search left
 }
 
+// checkCommand returns the command that checks one function, and the directory
+// to pass to it.
+func (c *checker) checkCommand(name string) (command, dir string) {
+	s := c.selected()
+	command, dir = "go-verify check", s.path
+	if s.safety && name == functionName(name) {
+		command += " --safety"
+	}
+	if s.linked() {
+		dir = s.workspace.caller
+	} else {
+		command += " " + strings.Join(functionFlags(name), " ")
+	}
+	for _, flag := range s.replayFlags() {
+		command += " " + flag
+	}
+	return command, dir
+}
+
 func (c *checker) verifyInput(p *proofInput) {
 	a := p.a
 	name := guard.Ptr(a.binding).name
@@ -53,19 +74,7 @@ func (c *checker) verifyInput(p *proofInput) {
 	if c.automatic && d.status == unproved {
 		s := c.selected()
 		_, path := s.paths(name)
-		command := "go-verify check"
-		if s.safety && name == functionName(name) {
-			command += " --safety"
-		}
-		dir := s.path
-		if s.linked() {
-			dir = s.workspace.caller
-		} else {
-			command += " " + strings.Join(functionFlags(name), " ")
-		}
-		for _, flag := range s.replayFlags() {
-			command += " " + flag
-		}
+		command, dir := c.checkCommand(name)
 		if len(p.open) > 0 {
 			detail += "\nOpen holes:\n"
 			for _, h := range p.open {
@@ -142,8 +151,19 @@ func (c *checker) prove(name string) *proved {
 	}
 	visiting[key] = true
 	defer delete(visiting, key)
-	p := c.prepare(name)
-	c.verifyInput(p)
+	if d, ok := c.failed[key]; ok {
+		panic(d)
+	}
+	var p *proofInput
+	if d := diagnose(func() { p = c.prepare(name); c.verifyInput(p) }); d.status != 0 {
+		if c.automatic && d.status == unproved { // another caller would search again
+			if c.failed == nil {
+				c.failed = map[string]diagnostic{}
+			}
+			c.failed[key] = d
+		}
+		panic(d)
+	}
 	a := p.a
 	helpers := guard.Ptr(a.binding).spec.imports.helpers
 	var open []string

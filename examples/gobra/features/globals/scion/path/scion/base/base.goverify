@@ -2,8 +2,9 @@
 
 package scion
 
-// TODO needs an `extern func` contract for features/globals/scion/path.RegisterPath.
+// gobra-diff[added]: `assumes path.RegisterPath`, because go-verify doesn't support its body yet.
 func RegisterPath() {
+    assumes path.RegisterPath
     // TODO gobra[permission]: requires path.PkgInv()
     // TODO gobra[pure function]: requires path.RegisteredTypes().DoesNotContain(uint16(PathType))
     // TODO gobra[permission]: ensures path.PkgInv()

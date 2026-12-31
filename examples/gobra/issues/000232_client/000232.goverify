@@ -5,8 +5,8 @@ package main
 
 import "github.com/peterzeller/go-verify/examples/gobra/issues/000232/bug"
 
-// TODO calls an interface method that no contract describes yet.
+// gobra-diff[contract]: Gobra has the contract of `foo` in the interface, so it needs no `x is bug.I`.
 func bar(x bug.I) (y int) {
-    requires x != nil
+    requires x != nil && x is bug.I
     ensures y >= 0
 }

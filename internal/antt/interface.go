@@ -31,6 +31,51 @@ type given struct {
 	contracts map[*ir.InterfaceContract]string
 	params    []field // in order
 	use       *ir.InterfaceUse
+	aliases   aliases
+}
+
+// aliases are the names of the modules with interface contracts. That of the
+// package itself is N. Within the module that is being printed, the name is
+// empty.
+type aliases []moduleAlias
+
+type moduleAlias struct {
+	file *ir.InterfaceFile
+	name string
+}
+
+func (a *aliases) add(f *ir.InterfaceFile, own bool) {
+	if slices.ContainsFunc(*a, func(x moduleAlias) bool { return x.file == f }) {
+		return
+	}
+	name := "N"
+	if !own {
+		name += "_" + f.Package
+		for i := 2; slices.ContainsFunc(*a, func(x moduleAlias) bool { return x.name == name }); i++ {
+			name = fmt.Sprintf("N_%s_%d", f.Package, i)
+		}
+	}
+	*a = append(*a, moduleAlias{f, name})
+}
+
+// record names a record in the module of f.
+func (a aliases) record(f *ir.InterfaceFile, name string) string {
+	i := slices.IndexFunc(a, func(x moduleAlias) bool { return x.file == f })
+	if x := guard.At(a, i); x.name != "" {
+		return x.name + "." + name
+	}
+	return name
+}
+
+// importing lists the modules.
+func (a aliases) importing() string {
+	out := ""
+	for _, x := range a {
+		if x.name != "" {
+			out += "use goverify.Generated." + InterfaceModule(x.file) + " as " + x.name + "\n"
+		}
+	}
+	return out
 }
 
 // The names that generated modules use for themselves.
@@ -41,7 +86,18 @@ func lowerFirst(name string) string {
 	return string(unicode.ToLower(r)) + name[n:]
 }
 
-func blockName(b *ir.Implementation) string { return b.Name + "_" + b.Contract.Name }
+func blockName(b *ir.Implementation) string { return b.Name + "_" + b.Label }
+
+// baseField names the field that says that base i follows from c.
+func baseField(c *ir.InterfaceContract, i int) string {
+	name := "is-" + lowerFirst(c.Extends[i].Name)
+	for _, d := range c.Extends[:i] {
+		if d.Name == c.Extends[i].Name {
+			name += "'"
+		}
+	}
+	return name
+}
 
 // contractRecord names the record of a contract. Modules with short names are
 // in scope next to it.
@@ -89,14 +145,25 @@ func givenFor(p *ir.Program) *given {
 			names = append(names, fieldName(v.Name()))
 		}
 	}
-	return newGiven(p.Interfaces, names...)
-}
-
-func newGiven(use *ir.InterfaceUse, others ...string) *given {
+	use := p.Interfaces
 	if use == nil {
 		return nil
 	}
-	g := &given{contracts: map[*ir.InterfaceContract]string{}, use: use}
+	var a aliases
+	if use.File != nil && (slices.ContainsFunc(use.Contracts, func(c *ir.InterfaceContract) bool { return c.File == use.File }) || slices.ContainsFunc(use.Blocks, func(b *ir.Implementation) bool { return b.File == use.File })) {
+		a.add(use.File, true)
+	}
+	for _, c := range use.Contracts {
+		a.add(c.File, false)
+	}
+	for _, b := range use.Blocks {
+		a.add(b.File, false)
+	}
+	return newGiven(use, a, names...)
+}
+
+func newGiven(use *ir.InterfaceUse, a aliases, others ...string) *given {
+	g := &given{contracts: map[*ir.InterfaceContract]string{}, use: use, aliases: a}
 	taken := map[string]bool{}
 	for _, name := range others {
 		taken[name] = true
@@ -122,10 +189,10 @@ func newGiven(use *ir.InterfaceUse, others ...string) *given {
 		add("objects", atom("J.Objects"))
 	}
 	for _, c := range use.Contracts {
-		g.contracts[c] = add(c.Name, atom("N."+contractRecord(c)+g.arguments(c)))
+		g.contracts[c] = add(c.Name, atom(a.record(c.File, contractRecord(c))+g.arguments(c)))
 	}
 	for _, m := range use.Memories {
-		add(memoryRecord(m), atom("N."+memoryRecord(m)+" objects"))
+		add(memoryRecord(m), atom(a.record(m.File, memoryRecord(m))+" objects"))
 	}
 	for _, b := range use.Blocks {
 		add(blockName(b), g.block(b))
@@ -147,7 +214,7 @@ func (g *given) arguments(c *ir.InterfaceContract) string {
 
 // block is the type of the record for an implement block.
 func (g *given) block(b *ir.Implementation) term {
-	out := "N." + blockName(b)
+	out := g.aliases.record(b.File, blockName(b))
 	if b.UsesObjects() {
 		out += " objects"
 	}
@@ -173,9 +240,9 @@ func (g *given) names() string {
 	return out
 }
 
-// importing is the line that names the records of the package.
+// importing lists the modules with the records.
 func (g *given) importing() string {
-	out := "use goverify.Generated." + InterfaceModule(g.use.File) + " as N\n"
+	out := g.aliases.importing()
 	if g.use.Objects {
 		out += "use goverify.GV.Objects as J\n"
 	}
@@ -224,9 +291,24 @@ func (p printer) holding(x ir.Holding) term {
 
 // Interfaces prints the module with the contracts of a package and their
 // implementations. It also returns the files that these use.
-func Interfaces(f *ir.InterfaceFile) (string, []*ir.DefinitionFile) {
+func Interfaces(f *ir.InterfaceFile) (string, []*ir.DefinitionFile, []*ir.InterfaceFile) {
 	var b strings.Builder
 	defs := newDefinitions(&b)
+	defs.aliases = aliases{{f, ""}}
+	for _, c := range f.Contracts {
+		for _, d := range c.Bases() {
+			defs.aliases.add(d.File, false)
+		}
+	}
+	for _, x := range f.Blocks {
+		for _, d := range x.Contracts() {
+			defs.aliases.add(d.File, false)
+		}
+	}
+	var others []*ir.InterfaceFile
+	for _, x := range defs.aliases[1:] {
+		others = append(others, x.file)
+	}
 	for _, c := range f.Contracts {
 		defs.interfaceContract(c)
 	}
@@ -237,7 +319,7 @@ func Interfaces(f *ir.InterfaceFile) (string, []*ir.DefinitionFile) {
 		defs.implementation(x)
 	}
 	text := strings.TrimSuffix(b.String(), "\n")
-	return header(text) + strings.TrimSuffix(defs.uses(), "\n") + "\n" + text, defs.used
+	return header(text) + defs.aliases.importing() + strings.TrimSuffix(defs.uses(), "\n") + "\n" + text, defs.used, others
 }
 
 func (d *definitions) subject(c *ir.InterfaceContract) term { return d.dataType(c.Subject()) }
@@ -260,8 +342,8 @@ func (d *definitions) recordOf(name, binders string, fields []field) {
 
 // scope makes the parameters for a record that mentions contracts.
 func (d *definitions) scope(f *ir.InterfaceFile, contracts []*ir.InterfaceContract, objects bool) string {
-	d.given = newGiven(&ir.InterfaceUse{File: f, Contracts: contracts, Objects: objects})
-	return strings.ReplaceAll(d.given.binders(), "N.", "")
+	d.given = newGiven(&ir.InterfaceUse{File: f, Contracts: contracts, Objects: objects}, d.aliases)
+	return d.given.binders()
 }
 
 // arrow is the type of functions from the types in params.
@@ -284,8 +366,8 @@ func (d *definitions) interfaceContract(c *ir.InterfaceContract) {
 	} else {
 		fields = append(fields, field{"not-nil", atom("(x : I.Iface) → is x → I.is_nil x ≡ false")})
 	}
-	for _, base := range c.Extends {
-		fields = append(fields, field{"is-" + lowerFirst(base.Name), atom("(x : " + flat(x) + ") → is x → " + d.given.contracts[base] + ".is x")})
+	for i, base := range c.Extends {
+		fields = append(fields, field{baseField(c, i), atom("(x : " + flat(x) + ") → is x → " + d.given.contracts[base] + ".is x")})
 	}
 	for _, f := range c.Functions {
 		params := []term{x}
@@ -309,7 +391,7 @@ func (d *definitions) implementation(b *ir.Implementation) {
 	// with the same parameters.
 	outer, names := d.out, d.names
 	d.out, d.names = &strings.Builder{}, maps.Clone(d.names)
-	binders := d.scope(c.File, b.Contracts(), b.UsesObjects())
+	binders := d.scope(b.File, b.Contracts(), b.UsesObjects())
 	defer func() {
 		text := strings.TrimSuffix(d.out.String(), "\n")
 		d.out, d.names, d.given = outer, names, nil
@@ -410,15 +492,15 @@ func (g *given) records() []string {
 	}
 	for _, m := range g.use.Memories {
 		for _, p := range g.params {
-			if p.typ.head == "N."+memoryRecord(m)+" objects" {
+			if p.typ.head == g.aliases.record(m.File, memoryRecord(m))+" objects" {
 				out = append(out, p.name+".parts", p.name+".whole")
 			}
 		}
 	}
 	for _, c := range g.use.Contracts {
 		name := g.contracts[c]
-		for _, base := range c.Extends {
-			out = append(out, name+".is-"+lowerFirst(base.Name))
+		for i := range c.Extends {
+			out = append(out, name+"."+baseField(c, i))
 		}
 		for _, x := range c.Closed {
 			out = append(out, name+"."+x.Name)

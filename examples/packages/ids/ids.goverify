@@ -1,0 +1,13 @@
+package ids
+
+package {
+    ensures write(&next) && next == 1
+}
+
+def available(n int) bool { return 0 < n && n < limit }
+
+func Fresh() int {
+    borrows write(&next)
+    requires available(next)
+    ensures result == old(next) && next == old(next) + 1
+}

@@ -55,8 +55,13 @@ func (c *interfaceContract) implements(t types.Type) bool {
 	case *types.Interface:
 		return types.Implements(t, want)
 	case *types.Signature:
-		if f := c.src.closureFunction(t); f != nil {
-			t = c.src.signatureOfFunction(f)
+		if named, ok := t.(*types.Named); ok {
+			// The function can belong to another package than the contract.
+			if src := c.src.sourceOf(named.Obj().Pkg()); src != nil {
+				if f := src.closureFunction(named); f != nil {
+					t = src.signatureOfFunction(f)
+				}
+			}
 		}
 		return types.Identical(t.Underlying(), want)
 	}
@@ -64,25 +69,37 @@ func (c *interfaceContract) implements(t types.Type) bool {
 }
 
 // mentioned lists the contracts that a declaration names with is.
-func (b *binding) mentioned() map[string]bool {
-	out := b.statedAbout("")
-	if b.d.block != nil {
-		out[b.d.block.contract.name.text] = true
+func (b *binding) mentioned(s *source) map[*interfaceContract]bool {
+	if b.named != nil {
+		return b.named
 	}
-	return out
+	return b.statedAbout(s, "")
+}
+
+// describes reports whether one of the contracts is c or extends it.
+func describes(contracts map[*interfaceContract]bool, c *interfaceContract) bool {
+	for d := range contracts {
+		if d == c || slices.Contains(d.bases, c) {
+			return true
+		}
+	}
+	return false
 }
 
 // statedAbout lists the contracts that a declaration names for a value whose
 // expression ends with the given name, or for any value.
-func (b *binding) statedAbout(name string) map[string]bool {
-	out := map[string]bool{}
+func (b *binding) statedAbout(s *source, name string) map[*interfaceContract]bool {
+	out := map[*interfaceContract]bool{}
+	src, file := s, b.spec
 	var visit func(x *expr)
 	visit = func(x *expr) {
 		if x == nil {
 			return
 		}
 		if x.form == satisfiesExpr && (name == "" || (x.arg(0).form == nameExpr || x.arg(0).form == fieldExpr) && x.arg(0).text == name) {
-			out[x.text] = true
+			if c := src.contractNamed(file, x.text); c != nil {
+				out[c] = true
+			}
 		}
 		visit(x.callee)
 		for _, a := range x.args {
@@ -95,9 +112,13 @@ func (b *binding) statedAbout(name string) map[string]bool {
 		}
 	}
 	d := b.d
+	if d.home != nil {
+		src, file = d.home.src, d.home.spec
+	}
 	for _, c := range d.clauses() {
 		list(c.exprs)
 	}
+	src, file = s, b.spec
 	for _, a := range d.annotations {
 		list(a.invariants)
 		visit(a.measure)
@@ -107,6 +128,9 @@ func (b *binding) statedAbout(name string) map[string]bool {
 	}
 	if d.block != nil {
 		list(d.block.requires.exprs)
+		if name == "" {
+			out[d.block.contract] = true
+		}
 	}
 	return out
 }
@@ -125,18 +149,16 @@ func (l *logic) find(t types.Type, name string, pos token.Position) (*interfaceC
 		}
 	}
 	var found []*interfaceContract
-	for _, c := range l.src.interfaces().order {
+	for _, c := range l.src.visibleContracts(l.binding.spec) {
 		if at(c) >= 0 && c.implements(t) {
 			found = append(found, c)
 		}
 	}
 	if len(found) > 1 {
-		named := l.binding.mentioned()
+		named := l.binding.mentioned(l.src)
 		var some []*interfaceContract
 		for _, c := range found {
-			if named[c.name.text] || slices.ContainsFunc(l.src.interfaces().order, func(d *interfaceContract) bool {
-				return named[d.name.text] && slices.Contains(d.bases, c)
-			}) {
+			if describes(named, c) {
 				some = append(some, c)
 			}
 		}
@@ -152,7 +174,7 @@ func (l *logic) find(t types.Type, name string, pos token.Position) (*interfaceC
 	}
 	var names []string
 	for _, c := range found {
-		names = append(names, "x."+c.name.text+"."+name+"(...)")
+		names = append(names, "x."+l.src.contractName(l.binding.spec, c)+"."+name+"(...)")
 	}
 	fail(invalid, pos, "%s belongs to several contracts; write %s", name, strings.Join(names, " or "))
 	return nil, 0
@@ -165,11 +187,15 @@ func (l *logic) contractFunction(x *expr) (ir.Value, bool) {
 	base := callee.arg(0)
 	var c *interfaceContract
 	if base.form == fieldExpr { // x.C.f(...)
-		if named := l.src.interfaces().contracts[base.text]; named != nil {
+		if named := l.src.contractNamed(l.binding.spec, base.text); named != nil {
 			c, base = named, base.arg(0)
+		} else if pkg := base.arg(0); pkg.form == fieldExpr { // x.lib.C.f(...)
+			if named := l.src.contractNamed(l.binding.spec, pkg.text+"."+base.text); named != nil {
+				c, base = named, pkg.arg(0)
+			}
 		}
 	}
-	if len(l.src.interfaces().order) == 0 {
+	if len(l.src.visibleContracts(l.binding.spec)) == 0 {
 		return ir.Value{}, false
 	}
 	e := l.elaborate(base)
@@ -232,11 +258,11 @@ func (l *logic) sameSelf(v ir.Value, t types.Type, pos token.Position) ir.Value 
 func (l *logic) blockOf(c *interfaceContract, v ir.Value, pos token.Position) *implementation {
 	tag, ok := typeTag(v.Type)
 	if ok {
-		if b := l.src.interfaces().blockFor(c, tag); b != nil {
+		if b := l.src.interfacesFor(v.Type).blockFor(c, tag); b != nil {
 			return b
 		}
 	}
-	fail(invalid, pos, "%s has no implement block for %s", ir.TypeString(v.Type), c.name.text)
+	fail(invalid, pos, "%s has no implement block for %s", ir.TypeString(v.Type), l.src.contractName(l.binding.spec, c))
 	return nil
 }
 
@@ -249,9 +275,12 @@ func (l *logic) subject(c *interfaceContract, v ir.Value, pos token.Position) ir
 	return l.region(v, pos)
 }
 
+// memoryRegion stands for the memory of any interface value.
+var memoryRegion = &ir.Definition{Name: "memory", Params: []ir.BoundVar{{ID: 1, Type: types.NewInterfaceType(nil, nil)}}, Body: ir.Value{Type: ir.State()}, Reads: true, Owns: true, Region: true}
+
 // region describes the memory of an interface value.
 func (l *logic) region(v ir.Value, pos token.Position) ir.Value {
-	def := l.src.interfaces().file.Region
+	def := memoryRegion
 	return l.part(ir.Value{Type: ir.State(), Node: ir.Invoke{
 		Fn: ir.Value{Type: signatureOf(def.Params, def.Body.Type), Node: ir.FunctionOf{Def: def}}, Args: []ir.Value{v}}}, pos)
 }
@@ -262,7 +291,7 @@ func (l *logic) satisfies(x *expr) ir.Value {
 	if test, ok := l.builtBy(v, x); ok {
 		return test
 	}
-	c := l.src.interfaces().contracts[x.text]
+	c := l.src.contractNamed(l.binding.spec, x.text)
 	if c == nil {
 		fail(invalid, x.pos, "unknown contract %s", x.text)
 	}
@@ -287,11 +316,16 @@ func (l *logic) satisfied(c *interfaceContract, v ir.Value, pos token.Position) 
 func (l *logic) within(b *implementation, spec *specFile, name string, v ir.Value) *logic {
 	inner := *l
 	bound := *l.binding
-	bound.spec = spec
+	bound.spec, bound.named = spec, l.binding.mentioned(l.src)
+	if b.src != l.src {
+		inner.src, bound.fn = b.src, nil
+		bound.named = map[*interfaceContract]bool{b.contract: true}
+		bound.d = &declaration{name: b.implementDecl.contract, assumes: l.src.respell(l.binding.spec, l.binding.d.assumes, b.src, spec)}
+	}
 	inner.binding = &bound
 	inner.names, inner.entry, inner.old, inner.inside = map[string]ir.Value{name: v}, nil, false, nil
 	if b.fn != nil {
-		inner.names = l.src.captureNames(b.fn, v)
+		inner.names = b.src.captureNames(b.fn, v)
 	}
 	inner.types = nil
 	inner.scope = &interfaceScope{contract: b.contract, block: b}
@@ -301,7 +335,7 @@ func (l *logic) within(b *implementation, spec *specFile, name string, v ir.Valu
 // condition says which values of its type a block is about.
 func (l *logic) condition(b *implementation, v ir.Value) ir.Value {
 	if l.terms.conditions[b] {
-		fail(unsupported, b.implementDecl.contract.pos, "the condition of %s for %s refers to itself", b.contract.name.text, ir.TypeString(b.typ))
+		fail(unsupported, b.implementDecl.contract.pos, "the condition of %s for %s refers to itself", b.spelled(), ir.TypeString(b.typ))
 	}
 	if l.terms.conditions == nil {
 		l.terms.conditions = map[*implementation]bool{}
@@ -317,7 +351,7 @@ func (l *logic) condition(b *implementation, v ir.Value) ir.Value {
 			}
 		}
 	}
-	if b.contract.owns && ir.IsPointer(b.typ) && l.src.interfaces().memoryOf(b).ownsItself() {
+	if b.contract.owns && ir.IsPointer(b.typ) && b.src.interfaces().memoryOf(b).ownsItself() {
 		out = append(out, negate(boolNode(ir.ApplyBuiltin{Op: ir.IsNil, Args: []ir.Value{v}})))
 	}
 	for _, x := range b.requires.exprs {
@@ -357,7 +391,7 @@ func (l *logic) blockFunction(b *implementation, i int) *ir.Definition {
 	def.Body = inner.branches(d.body, inner.resultType(d.defResult, d.name.pos))
 	def.Reads = ir.DependsOnMemory(def.Body)
 	if def.Reads && !b.contract.owns {
-		fail(invalid, d.name.pos, "%s reads memory, so the contract %s needs owns self", d.name.text, b.contract.name.text)
+		fail(invalid, d.name.pos, "%s reads memory, so the contract %s needs owns self", d.name.text, b.spelled())
 	}
 	l.terms.defs[d] = append(l.terms.defs[d], def)
 	return def
@@ -398,8 +432,7 @@ func (l *logic) sameTypes(a, b ir.Value) ir.Value {
 // memoryPermission is the permission for all that a value of an interface
 // type owns.
 func (l *logic) memoryPermission(write bool, v ir.Value, pos token.Position) ir.Value {
-	t := l.src.interfaces()
-	if !slices.ContainsFunc(t.order, func(c *interfaceContract) bool { return c.owns && c.implements(v.Type) }) {
+	if !slices.ContainsFunc(l.src.visibleContracts(l.binding.spec), func(c *interfaceContract) bool { return c.owns && c.implements(v.Type) }) {
 		fail(invalid, pos, "a permission for an interface value needs a contract with owns self")
 	}
 	in, ok := l.concrete(v)
@@ -407,6 +440,7 @@ func (l *logic) memoryPermission(write bool, v ir.Value, pos token.Position) ir.
 		return ir.Value{Type: ir.Assertion(), Node: ir.Permission{Write: write, X: l.region(v, pos)}}
 	}
 	tag, _ := typeTag(in.Type)
+	t := l.src.interfacesFor(in.Type)
 	for _, b := range t.blocks {
 		if b.tag == tag {
 			m := t.memoryOf(b)

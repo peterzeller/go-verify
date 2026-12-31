@@ -112,7 +112,12 @@ func (s *source) platformConstant(obj types.Object) string {
 		if dir == "" {
 			dir = filepath.Dir(s.fs.PositionFor(obj.Pos(), false).Filename)
 		}
-		return s.importedConstant(dir, obj.Name())
+		// See the objects of terms for lib.name·0.
+		name, _, renamed := strings.Cut(obj.Name(), "·")
+		if renamed {
+			name = name[strings.LastIndex(name, ".")+1:]
+		}
+		return s.importedConstant(dir, name)
 	}
 	if reason, seen := x.reason[obj.Pos()]; seen {
 		return reason

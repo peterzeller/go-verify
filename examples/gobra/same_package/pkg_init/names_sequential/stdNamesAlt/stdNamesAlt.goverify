@@ -3,11 +3,12 @@
 package stdNamesAlt
 
 import "github.com/peterzeller/go-verify/examples/gobra/same_package/pkg_init/names_sequential/names"
-import "github.com/peterzeller/go-verify/examples/gobra/same_package/pkg_init/names_sequential/names/name"
 
 // gobra-diff[contract]: Gobra has `pkgInvariant StdNamesAltInv()`, a predicate that owns the three names.
+// gobra-diff[added]: the permission for `names.chrs`. In Gobra, initialization gets it from the package invariant of the import.
 // TODO it holds, but the search doesn't separate all six objects, and there is no manual proof yet.
 package {
+    borrows write(&names.chrs)
     ensures write(&anyRef) && write(anyRef) && write(&array) && write(array) && write(&list) && write(list)
     ensures anyRef != nil && anyRef.Start_ == 0
     ensures array != nil && array.Start_ == 0
@@ -20,12 +21,4 @@ func init() {
     requires anyRef != nil && anyRef.Start_ == 0
     requires array != nil && array.Start_ == 0
     requires list != nil && list.Start_ == 0
-}
-
-// This contract is checked in same_package/pkg_init/names_sequential/names.
-extern func names.Name(s string) (res *name.Name) {
-    // TODO gobra[permission]: requires acc(&names.chrs)
-    ensures res.Start_ == 0
-    ensures write(res)
-    ensures res != nil
 }

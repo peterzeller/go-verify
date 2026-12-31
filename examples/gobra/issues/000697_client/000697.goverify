@@ -2,10 +2,15 @@
 
 package issue000697
 
+import "github.com/peterzeller/go-verify/examples/gobra/issues/000697/pkg"
+
 // gobra-note[predicate]: pred (impl Impl) inv() { acc(impl.x) }
 
-// TODO needs an `extern func` contract for issues/000697/pkg.Invoke.
 func main() {
-    func cl() int { borrows write(&x) }
-    // TODO gobra[closure contract]: proof cl implements pkg.ClosureSpec{Impl{&x}} { unfold Impl{&x}.inv() res = cl() as closureImpl fold Impl{&x}.inv() }
+    // gobra-diff[contract]: Gobra has this block in the body, with a proof that names the variables of `cl`.
+    func cl() int {
+        borrows write(&x)
+        implement pkg.ClosureSpec {}
+    }
+    // gobra-note[closure contract]: proof cl implements pkg.ClosureSpec{Impl{&x}} { unfold Impl{&x}.inv() res = cl() as closureImpl fold Impl{&x}.inv() }
 }

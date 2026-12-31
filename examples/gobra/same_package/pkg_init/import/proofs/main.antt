@@ -1,0 +1,134 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Facts use full_pos, in_dict, in_object, or_true
+from goverify.GV.Proof use can_read, nothing_lent, unchanged
+from goverify.GV.Solve use words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use at, dict_at
+use goverify.Generated.same_5fpackage_pkg_5finit_import_main as G
+use goverify.Lemmas.Cache as C
+use goverify.Lemmas.Memo as M
+from std.Bool use false
+from std.Path use refl, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    let p = args.fib'cache'addr' in
+    let variable =
+      λ (live : p.nil ≡ false). can_read start (at p 0) (rw (in_object p 0 live) refl) in
+    let contents = λ (live : p.nil ≡ false) (made : (C.map w p).nil ≡ false).
+      full_pos (C.borrows {p = p} (unchanged start) live made).full in
+    ((tt,
+        λ live. (((live, variable live), tt),
+          λ made. (((live, variable live), ((λ _. contents live made.1, tt),
+              λ _. ((λ _. contents live made.1, tt),
+                λ _. (λ _. contents live made.1,
+                  λ i i<n. (tt, λ _. (λ _. contents live made.1, ((M.fib_is _).defined, tt))))))),
+            λ _. ((live, variable live), tt)))),
+      λ requires.
+        let (live, ((_, made), ((_, says), _))) = requires in
+        let here = in_object p 0 live in
+        let mine0 : C.Borrows q p w = C.borrows (unchanged start) live made in
+        let cached : M.Cached (C.listing w p) = M.from_contract w (C.map w p) says in
+        record {
+          meets = deps.0;
+          lent = C.lend start.part mine0;
+          requires = λ lent can.
+              let can_p = can (at p 0) (rw here refl) in
+              let can_map = can (dict_at (C.map w p)) (rw (in_dict (C.map w p) made) (or_true _)) in
+              (live, (grind only (routine, words), (((live, can_p), made),
+                (((live, can_p), M.to_contract w lent (C.map w p) (λ _. can_map) cached),
+                ((live, can_p), tt)))));
+          then = λ r now1 _ _ back1.
+              let mine1 = C.returned start.part start.valid mine0 back1.frame in
+              record {
+                meets = deps.2;
+                lent = nothing_lent;
+                requires = λ _ _. grind only (routine, words);
+                then = λ r2 now2 _ _ back2.
+                    let mine2 =
+                      C.untouched start.part back1.valid mine1 back2.frame (λ _. refl) λ _. refl in
+                    record {
+                      meets = deps.1;
+                      lent = nothing_lent;
+                      requires = λ _ _. grind only (routine, words, back2.ensures, M.fib_0);
+                      then = λ r3 now3 _ _ back3.
+                          let mine3 =
+                            C.untouched start.part back2.valid mine2 back3.frame (λ _. refl)
+                              λ _. refl in
+                          record {
+                            meets = deps.2;
+                            lent = nothing_lent;
+                            requires = λ _ _. grind only (routine, words);
+                            then = λ r4 now4 _ _ back4.
+                                let mine4 =
+                                  C.untouched start.part back3.valid mine3 back4.frame (λ _. refl)
+                                    λ _. refl in
+                                record {
+                                  meets = deps.1;
+                                  lent = nothing_lent;
+                                  requires =
+                                      λ _ _. grind only (routine, words, back4.ensures, M.fib_1);
+                                  then = λ r5 now5 _ _ back5.
+                                      let mine5 =
+                                        C.untouched start.part back4.valid mine4 back5.frame
+                                          (λ _. refl) λ _. refl in
+                                      record {
+                                        meets = deps.2;
+                                        lent = nothing_lent;
+                                        requires = λ _ _. grind only (routine, words);
+                                        then = λ r6 now6 _ _ back6.
+                                            let mine6 =
+                                              C.untouched start.part back5.valid mine5 back6.frame
+                                                (λ _. refl) λ _. refl in
+                                            record {
+                                              meets = deps.1;
+                                              lent = nothing_lent;
+                                              requires = λ _ _.
+                                                  grind only
+                                                    (routine, words, back6.ensures, M.fib_2);
+                                              then = λ r7 now7 _ _ back7.
+                                                  let mine7 =
+                                                    C.untouched start.part back6.valid mine6
+                                                      back7.frame (λ _. refl) λ _. refl in
+                                                  record {
+                                                    meets = deps.2;
+                                                    lent = nothing_lent;
+                                                    requires = λ _ _. grind only (routine, words);
+                                                    then = λ r8 now8 _ _ back8.
+                                                        let mine8 =
+                                                          C.untouched start.part back7.valid mine7
+                                                            back8.frame (λ _. refl) λ _. refl in
+                                                        record {
+                                                          meets = deps.1;
+                                                          lent = nothing_lent;
+                                                          requires = λ _ _. grind only (routine,
+                                                            words, back8.ensures, M.fib_3);
+                                                          then = λ r9 now9 _ _ back9.
+                                                            let mine9 =
+                                                            C.untouched start.part back8.valid mine8
+                                                            back9.frame (λ _. refl) λ _. refl in
+                                                            record {
+                                                            meets = deps.1;
+                                                            lent = nothing_lent;
+                                                            requires = λ _ _. grind only (routine,
+                                                            words, back1.ensures, M.fib_3);
+                                                            then = λ r10 now10 _ _ back10.
+                                                            let mine10 =
+                                                            C.untouched start.part back9.valid mine9
+                                                            back10.frame (λ _. refl) λ _. refl in
+                                                            finishes
+                                                            (C.still_borrowed start.part mine10)
+                                                            λ back can. ((live,
+                                                            can (at p 0) (rw here refl)),
+                                                            tt);
+                                                            };
+                                                        };
+                                                  };
+                                            };
+                                      };
+                                };
+                          };
+                    };
+              };
+        })

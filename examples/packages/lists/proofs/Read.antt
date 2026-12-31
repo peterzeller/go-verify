@@ -1,0 +1,55 @@
+from goverify.GV.Auto use routine
+use goverify.GV.Interface as I
+use goverify.GV.Objects as J
+from goverify.GV.Objects use Mine, shown, to_write
+from goverify.GV.Proof use can_read, exists, reads_old, writes_old
+from goverify.GV.Solve use words
+from goverify.GV.Sound use Conditions, valid_new
+from goverify.GV.Steps use finishes
+use goverify.GV.World as W
+use goverify.Generated.examples_packages_lists_Interface_contracts as N
+use goverify.Generated.examples_packages_source_Interface_contracts as N_source
+use native.Bool as B
+use native.Int as Z
+from std.Bool use false, true, ◌||◌
+from std.List use [], ◌∷◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+use goverify.Generated.examples_packages_lists_Read objects finite cursor_memory
+    cursor_source_Finite as G
+mod examples_packages_lists_Read (objects : J.Objects) (finite : N_source.Finite objects)
+    (cursor_memory : N.cursor_memory objects)
+    (cursor_source_Finite : N.cursor_source_Finite objects finite) where
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    let c = W.new N.type_cursor w.next in
+    let s =
+      I.of W.mem_ref N.tag__github_com_peterzeller_go_verify_examples_packages_lists_cursor c in
+    let made = W.alloc w (W.cells [ W.enc W.mem_slice args.data', W.enc W.mem_bits (W.lit 0) ]) in
+    -- The slice was there before the cursor, so it is another object.
+    let other : (l : W.Loc) → W.slice_region args.data' l ≡ true → B.eqb l.0 w.next ≡ false =
+      λ l e. grind only (routine, writes_old start l, e) in
+    let shape = cursor_memory.whole made.heap c (λ l e. absurd cc, (∣ (refl, grind only routine) ∣₁,
+      (λ l e. grind only (routine, other l, e), tt))) in
+    let mine : Mine made (objects.at made.heap s) = record {
+      ok = shape.ok;
+      full = λ l e.
+          let place : W.ref_region c l || W.slice_region args.data' l || false ≡ true =
+            grind (shape.nodes l, e) in
+          grind only (routine, place, start.writes l);
+    } in
+    let holds = shown mine in
+    (tt,
+      λ requires.
+        finishes
+          (record {
+            apart = grind only (routine, shape.ok);
+            full = λ l e. mine.full l grind_qf;
+            part = grind only routine;
+          })
+          λ back can.
+            let see = to_write (objects.at made.heap s) mine.ok λ l e. can l grind_qf in
+            ((see, cursor_source_Finite.is made c holds (grind only (routine, holds, Z.linear))),
+              (see,
+              ap Z.of_nat (cursor_source_Finite.left made c holds)
+                ∙ grind only (routine, words, Z.linear))))

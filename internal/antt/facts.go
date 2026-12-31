@@ -595,6 +595,7 @@ type definitions struct {
 	// given are the interface contracts that the module takes as parameters,
 	// and contract is the one whose record is being printed.
 	given    *given
+	aliases  aliases // in a module with interface contracts
 	contract *ir.InterfaceContract
 	// needs is what the generic definition that is being printed has to know
 	// about its type parameters, and generics that of the finished ones.
@@ -666,7 +667,7 @@ func (d *definitions) structure(t types.Type, prefix, typ string, body term) ter
 
 // define returns the head of a call to a definition in the current world.
 func (p printer) define(def *ir.Definition) term {
-	if def.Owns || !isBool(def.Body.Type) {
+	if def.Owns || !isBool(def.Body.Type) && !ir.IsAssertion(def.Body.Type) {
 		unsupported("the contract definition %s", def.Name)
 	}
 	return p.declare(def, "def_", atom("E.Fact"), func(p printer) term { return p.fact(def.Body) })

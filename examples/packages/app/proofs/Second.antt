@@ -1,0 +1,44 @@
+from goverify.GV.Auto use routine
+use goverify.GV.Objects as J
+from goverify.GV.Solve use text_len_is, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_packages_source_Interface_contracts as N_source
+use goverify.Generated.examples_packages_app_Second objects finite as G
+mod examples_packages_app_Second (objects : J.Objects) (finite : N_source.Finite objects) where
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (((grind only (routine, start.writes, start.apart), tt),
+      λ given. (grind only (routine, start.writes, start.apart), tt)),
+    λ requires. record {
+      meets = deps.0;
+      lent = record {
+        apart = grind only (routine, start.apart);
+        full = grind only (routine, start.writes);
+        part = grind only routine;
+      };
+      requires = λ lent can. ((grind only (routine, requires, can), grind only (routine, requires)),
+          (grind only (routine, requires, can), grind only (routine, requires)));
+      then = λ r later _ _ returned. record {
+        meets = deps.1;
+        lent = record {
+          apart = grind only (routine, returned.ensures);
+          full = grind only (routine, returned.gains.full);
+          part = grind only routine;
+        };
+        requires = λ lent can. ((grind only (routine, returned.apart, can),
+              grind only (routine, returned.ensures)),
+            (grind only (routine, returned.apart, can), omega (words, text_len_is)));
+        then = λ r2 later2 _ _ returned2.
+            finishes
+              (record {
+                apart = grind only (routine, returned2.ensures);
+                full = grind only (routine, returned2.gains.full);
+                part = grind only routine;
+              })
+              λ back can. ((grind only (routine, returned2.apart, can),
+                  grind only (routine, returned2.ensures)),
+                (grind only (routine, returned2.apart, can),
+                (grind only (routine, start.writes, start.apart), omega (words, text_len_is))));
+      };
+    })

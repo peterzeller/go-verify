@@ -312,7 +312,7 @@ func (p *parser) expression(minPrec int) *expr {
 			continue
 		}
 		var args []*typeRef
-		if x.form == nameExpr {
+		if x.form == nameExpr || x.form == fieldExpr && x.arg(0).form == nameExpr {
 			var only bool
 			if args, only = p.typeArguments(); only {
 				x = &expr{lexeme: x.lexeme, form: instanceExpr, args: []*expr{x}, types: args}
@@ -346,7 +346,7 @@ func (p *parser) expression(minPrec int) *expr {
 		}
 		p.pop()
 		if form == satisfiesExpr {
-			x = &expr{lexeme: p.name(), form: form, args: []*expr{x}}
+			x = &expr{lexeme: p.qualifiedName(), form: form, args: []*expr{x}}
 			continue
 		}
 		if form != implicationExpr {
@@ -537,10 +537,11 @@ type declaration struct {
 	literal                    literalPlace  // of a contract inside another one
 	number                     int           // of an init function in its file, or 0
 	literals                   []*declaration
-	block                      *implementation  // set if the body has to meet an interface contract
-	implements                 []*implementDecl // of the function as a value
-	memory                     *memoryDecl      // of the function as a value
-	literalSpec                string           // with a block: the specification of the literals inside
+	block                      *implementation    // set if the body has to meet an interface contract
+	home                       *interfaceContract // whose file says what the clauses mean, or nil
+	implements                 []*implementDecl   // of the function as a value
+	memory                     *memoryDecl        // of the function as a value
+	literalSpec                string             // with a block: the specification of the literals inside
 }
 
 // clauses lists the formulas of a contract in the order of their meaning.
@@ -818,6 +819,15 @@ func (p *parser) qualifiedName() lexeme {
 	return a
 }
 
+// calleeName is the name of a function or method, maybe of another package.
+func (p *parser) calleeName() lexeme {
+	a := p.qualifiedName()
+	if p.eat(".") {
+		a.text += "." + p.name().text
+	}
+	return a
+}
+
 func (p *parser) contract(d *declaration, data []byte) {
 	assumptions := make(map[string]token.Position)
 	unreachable := make(map[string]token.Position)
@@ -862,7 +872,7 @@ func (p *parser) contract(d *declaration, data []byte) {
 		case "uses":
 			p.use(d)
 		case "assumes", "unreachable":
-			a := p.qualifiedName()
+			a := p.calleeName()
 			if t.text == "unreachable" {
 				if _, ok := unreachable[a.text]; ok {
 					fail(invalid, a.pos, "duplicate unreachable %s", a.text)

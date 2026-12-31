@@ -3,16 +3,16 @@ from Prim.Native.Nat use ◌<◌
 from goverify.GV.Access use Access, Held, Lent, any, both, lost, none, reading, writing
 from goverify.GV.Auto use routine
 from goverify.GV.Cmd use Part
-from goverify.GV.Facts use dec_enc, in_dict, in_object, other_dict, same_other, same_refl
+from goverify.GV.Facts use dec_enc, in_dict, in_object, other_dict, same_loc, same_other, same_refl
 from goverify.GV.Maps use entries_kept, entries_new, entries_updated
 from goverify.GV.Proof use exists
 from goverify.GV.Share use lt_le, weaken, zero_one
 from goverify.GV.Solve use own_new, own_older
 from goverify.GV.Vc use Frame
 from goverify.GV.World use
-    Bits, Dict, Full, Loc, Pair, Ref, Shares, Valid, World, alloc, at, cells, dict_at, dict_region,
-    enc, entries, eq_bits, hold, mem_bits, mem_dict, new_dict, no_entry, ref_region, same, seen,
-    updated, without, write
+    Bits, Dict, Full, Loc, Pair, Ref, Shares, Val, Valid, World, alloc, at, cells, dict_at,
+    dict_region, enc, entries, eq_bits, hold, mem_bits, mem_dict, new_dict, no_entry, ref_region,
+    same, seen, updated, without, write
 use native.Bool as N
 from native.Rat use ◌≤◌ as ◌≤ᵠ◌
 from std.Bool use Bool, false, true, ◌||◌
@@ -119,6 +119,129 @@ after {q} {p} {w} {now} part valid b frame unwritten kept kept_map =
       full = rw same (frame.own (dict_at (map w p)) old_map (kept_map same) ∙ b.full);
     }
 
+-- After a call that borrows nothing
+pub untouched : {q : Shares} {p : Ref (Dict W W)} {w now : World} {written moved : Loc → Bool}
+    → Part q
+    → Valid w
+    → Borrows q p w
+    → Frame written moved w now
+    → ((l : Loc) → written l ≡ false)
+    → ((l : Loc) → moved l ≡ false)
+    → Borrows q p now
+untouched {p = p} {w = w} part valid b frame unwritten kept =
+    after part valid b frame (unwritten (at p 0)) (λ l _. kept l) λ _. kept (dict_at (map w p))
+
+-- Another variable `x` that the function can read keeps its value in a call that
+-- doesn't borrow it for writing.
+pub beside : {q : Shares} {x : Ref W} {w now : World} {written moved : Loc → Bool}
+    → Part q
+    → Valid w
+    → ((l : Loc) → ref_region x l ≡ true → q l ≤ᵠ w.own l)
+    → Frame written moved w now
+    → ((l : Loc) → ref_region x l ≡ true → written l ≡ false)
+    → ((l : Loc) → ref_region x l ≡ true → moved l ≡ false)
+    → (l : Loc) → ref_region x l ≡ true
+    → now.heap l ≡ w.heap l × q l ≤ᵠ now.own l
+beside part valid mine frame unwritten kept = λ l e.
+    let old = exists valid l (lt_le (part l).0 (mine l e)) in
+    (frame.heap l old (unwritten l e), rw (frame.own l old (kept l e)) (mine l e))
+
+-- The function borrows the map and can also read a variable `x`. The map has the
+-- entries `c`, and `x` holds `v`.
+pub record Ready (q : Shares) (p : Ref (Dict W W)) (x : Ref W) (c : List (Pair W W)) (v : Val)
+    (now : World) : Type 0 where
+  pub mine : Borrows q p now
+  pub other : N.eqb x.id (map now p).id ≡ false
+  pub live_x : x.nil ≡ false
+  pub readable : (l : Loc) → ref_region x l ≡ true → q l ≤ᵠ now.own l
+  pub entries : listing now p ≡ c
+  pub value : now.heap (at x 0) ≡ v
+
+-- That stays so in a call that borrows nothing.
+pub still_ready :
+    {q : Shares} {p : Ref (Dict W W)} {x : Ref W} {c : List (Pair W W)} {v : Val} {w now : World}
+    {written moved : Loc → Bool}
+    → Part q
+    → Valid w
+    → Ready q p x c v w
+    → Frame written moved w now
+    → ((l : Loc) → written l ≡ false)
+    → ((l : Loc) → moved l ≡ false)
+    → Ready q p x c v now
+still_ready {q} {p} {x} {w = w} {now = now} part valid r frame unwritten kept =
+    let old = λ (l : Loc) (e : q l ≤ᵠ w.own l). exists valid l (lt_le (part l).0 e) in
+    let kept_x = beside {x = x} part valid r.readable frame (λ l _. unwritten l) λ l _. kept l in
+    let old_map : (map w p).id < w.next =
+      exists valid (dict_at (map w p)) (rw r.mine.full zero_one) in
+    let here = in_object p 0 r.mine.live in
+    let same : map now p ≡ map w p =
+      ap (mem_dict {κ = W} {α = W}).dec
+        (frame.heap (at p 0) (old (at p 0) (r.mine.part (at p 0) here)) (unwritten (at p 0))) in
+    record {
+      mine = untouched part valid r.mine frame unwritten kept;
+      other = rw same r.other;
+      live_x = r.live_x;
+      readable = λ l e. (kept_x l e).1;
+      entries =
+          ap (entries mem_bits mem_bits now) same
+          ∙ entries_kept mem_bits mem_bits (map w p)
+              (frame.heap (dict_at (map w p)) old_map (unwritten (dict_at (map w p))))
+          ∙ r.entries;
+      value = (kept_x (at x 0) (in_object x 0 r.live_x)).0 ∙ r.value;
+    }
+
+-- The function can also write to `x`.
+pub ready_wrote :
+    {q : Shares} {p : Ref (Dict W W)} {x : Ref W} {c : List (Pair W W)} {v : Val} {now : World}
+    → Ready q p x c v now
+    → N.eqb x.id p.id ≡ false
+    → (new : Val) → Ready q p x c new (write now (at x 0) new)
+ready_wrote {p = p} {x = x} {now = now} r other new =
+    let same : map (write now (at x 0) new) p ≡ map now p =
+      ap (mem_dict {κ = W} {α = W}).dec (grind only other) in
+    record {
+      mine = record {
+        live = r.mine.live;
+        made = rw same r.mine.made;
+        apart = rw same r.mine.apart;
+        part = r.mine.part;
+        full = rw same r.mine.full;
+      };
+      live_x = r.live_x;
+      other = rw same r.other;
+      readable = r.readable;
+      entries =
+          ap (entries mem_bits mem_bits (write now (at x 0) new)) same
+          ∙ entries_kept mem_bits mem_bits (map now p) (grind only r.other)
+          ∙ r.entries;
+      value = grind;
+    }
+
+-- The permissions of a function that borrows the map for writing, and `x` for reading.
+abbrev pub both_variables : World → Ref (Dict W W) → Ref W → Access
+both_variables now p x =
+    both (both (reading (ref_region x)) (reading (ref_region p)))
+      (writing (dict_region (map now p)))
+
+pub ready_held :
+    {q : Shares} {p : Ref (Dict W W)} {x : Ref W} {c : List (Pair W W)} {v : Val} {now : World}
+    → Ready q p x c v now
+    → Held (both (both_variables now p x) none) q now
+ready_held {p = p} {now = now} r = record {
+  apart = grind only (routine, r.mine.apart, r.other);
+  full = λ l e. rw (same_loc l (dict_at (map now p)) (grind only (routine, e))) r.mine.full;
+  part = λ l e. grind only (routine, e, r.readable l, r.mine.part l);
+}
+
+pub ready_lent :
+    {q : Shares} {p : Ref (Dict W W)} {x : Ref W} {c : List (Pair W W)} {v : Val} {now : World}
+    → Part q
+    → Ready q p x c v now
+    → Lent (both (both_variables now p x) none) now
+ready_lent part r =
+    let held = ready_held r in
+    record { apart = held.apart; full = held.full; part = λ l e. lt_le (part l).0 (held.part l e) }
+
 -- A callee can borrow the map too.
 pub lend : {q : Shares} {p : Ref (Dict W W)} {now : World}
     → Part q
@@ -212,6 +335,35 @@ same_variable {p = p} part valid b frame = ap (mem_dict {κ = W} {α = W}).dec (
     frame.heap (at p 0)
       (exists valid (at p 0) (lt_le (part (at p 0)).0 (b.part (at p 0) (in_object p 0 b.live))))
       (grind only (routine, b.apart)))
+
+-- The call of a function with these permissions.
+pub ready_returned :
+    {q : Shares} {p : Ref (Dict W W)} {x : Ref W} {c : List (Pair W W)} {v : Val} {w now : World}
+    → Part q
+    → Valid w
+    → Ready q p x c v w
+    → N.eqb x.id p.id ≡ false
+    → Frame
+        (both (both_variables w p x) none).writes
+        (λ l. any none l || lost (both_variables (seen w) p x) (both_variables (seen now) p x) l)
+        w now
+    → Ready q p x (listing now p) v now
+ready_returned {p = p} {x = x} {w = w} {now = now} part valid r other frame =
+    let same = same_variable part valid r.mine frame in
+    let kept_x =
+      beside {x = x} part valid r.readable frame (λ l e. grind only (routine, e, r.other))
+        λ l e. grind only (routine, e, r.other, other) in
+    record {
+      mine =
+          after part valid r.mine frame (grind only (routine, r.mine.apart))
+            (λ l e. grind only (routine, r.mine.apart, e, other))
+            λ same. rw same (grind only routine);
+      live_x = r.live_x;
+      other = rw same r.other;
+      readable = λ l e. (kept_x l e).1;
+      entries = refl;
+      value = (kept_x (at x 0) (in_object x 0 r.live_x)).0 ∙ r.value;
+    }
 
 -- The caller still owns the variable.
 pub still_full : {q : Shares} {p : Ref (Dict W W)} {w now : World}

@@ -90,7 +90,7 @@ func (p *parser) opaqueSpec(scope *externalScope) {
 func (sf *specFile) lookupType(pkg *types.Package, ref *typeRef) types.Object {
 	ref = guard.Ptr(ref)
 	if ref.qualifier != "" {
-		if imported := sf.imports.packages[ref.qualifier]; imported != nil && token.IsExported(ref.name) {
+		if imported := sf.imports.packages[ref.qualifier]; imported != nil {
 			return imported.Scope().Lookup(ref.name)
 		}
 		return nil
@@ -123,8 +123,8 @@ func (s *source) resolveImports(sf *specFile) {
 			loaded, err := importer.ForCompiler(s.fs, "source", nil).Import(imp.path)
 			must(err)
 			pkg = loaded
-		} else {
-			fail(invalid, imp.pos, "expected a direct Go import of %q", imp.path)
+		} else if pkg = s.contractImport(imp); pkg == nil {
+			fail(invalid, imp.pos, "expected a direct Go import of %q or a package of this module", imp.path)
 		}
 		name := imp.alias
 		if name == "" {

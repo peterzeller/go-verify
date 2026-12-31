@@ -1,0 +1,71 @@
+from goverify.GV.Auto use keyed, routine
+from goverify.GV.Proof use writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.same_5fpackage_pkg_5finit_import_package_2emain as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given. (tt,
+        λ given2. ((grind only (routine, start.writes, given), tt),
+          λ given3. (grind only (routine, start.writes, given2), tt)))),
+    λ requires. record {
+      meets = deps.0;
+      lent = record {
+        apart = grind only routine;
+        full = grind only (routine, start.writes);
+        part = grind only routine;
+      };
+      requires = λ lent can. (grind only (routine, requires), (grind only (routine, requires, can),
+          grind only (routine, requires)));
+      then = λ r later _ _ returned. record {
+        meets = deps.1;
+        lent = record {
+          apart =
+              grind only
+                (routine, start.apart, writes_old start, returned.gains.source, returned.apart);
+          full =
+              grind only
+                (routine, start.writes, writes_old start, returned.frame.own, returned.gains.full);
+          part = grind only (routine, returned.gains.full);
+        };
+        requires = λ lent can. (grind only (routine, requires), (grind only (routine, requires),
+            ((grind only (routine, requires, can), grind routine),
+            ((grind only (routine, requires, can), grind only (routine, returned.ensures)),
+            ((grind only (routine, requires, can),
+              ((grind only (routine, can), grind only (keyed, returned.ensures)),
+              ((grind only (routine, can), grind only (keyed, returned.ensures)),
+              (grind only (routine, can),
+              λ i i<n. (grind only (keyed, returned.ensures, i<n), (grind only (routine, can),
+                (grind only (keyed, returned.ensures, i<n),
+                grind only (keyed, returned.ensures, i<n)))))))),
+            (grind only (routine, requires, can), tt))))));
+        then = λ r2 later2 _ _ returned2. record {
+          meets = deps.2;
+          lent = record {
+            apart = grind only (routine, returned2.apart);
+            full = grind only (routine, returned2.gains.full);
+            part = grind only (routine, returned2.gains.pos);
+          };
+          requires = λ lent can. (grind only (routine, requires),
+              ((grind only (routine, returned2.ensures, can),
+                grind only (routine, returned2.ensures)),
+              ((grind only (routine, returned2.ensures, can),
+                ((grind only (routine, can), grind only (keyed, returned2.ensures)),
+                ((grind only (routine, can), grind only (keyed, returned2.ensures)),
+                (grind only (routine, can),
+                λ i2 i2<n. (grind only (keyed, returned2.ensures, i2<n), (grind only (routine, can),
+                  (grind only (keyed, returned2.ensures, i2<n),
+                  grind only (keyed, returned2.ensures, i2<n)))))))),
+              (grind only (routine, returned2.ensures, can), tt))));
+          then = λ r3 later3 _ _ returned3.
+              finishes
+                (record {
+                  apart = grind only routine;
+                  full = grind only routine;
+                  part = grind only routine;
+                })
+                λ _ _. tt;
+        };
+      };
+    })

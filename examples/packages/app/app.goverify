@@ -1,0 +1,29 @@
+package main
+
+import "github.com/peterzeller/go-verify/examples/packages/ids"
+import "github.com/peterzeller/go-verify/examples/packages/option"
+import "github.com/peterzeller/go-verify/examples/packages/source"
+import "github.com/peterzeller/go-verify/examples/packages/users"
+
+func main() {
+    borrows write(&ids.next) && read(&users.admin)
+    requires ids.available(ids.next) && users.admin < ids.next && 0 < users.admin
+}
+
+func Second(s source.Source) int {
+    borrows write(s)
+    requires s is source.Finite && s.left() > 1
+    ensures s is source.Finite && s.left() == old(s.left()) - 2
+}
+
+func Couple(a string, b string) (x int, y int) {
+    borrows write(&ids.next)
+    requires ids.available(ids.next) && ids.available(ids.next + 1)
+    ensures x != y
+}
+
+func Head(xs []int) (x int, ok bool) {
+    borrows read(xs)
+    ensures len(xs) == 0 implies option.of(x, ok) is option.none
+    ensures len(xs) > 0 implies option.of(x, ok) == option.some(xs[0])
+}

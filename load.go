@@ -18,21 +18,16 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-// Use one Go build context for discovery and type checking. Restrict queries
-// to the requested directory tree, since generation writes next to its sources.
-func loadPackages(dir string, recursive bool) []*packages.Package {
+func packageDir(dir string) string {
 	root, err := filepath.Abs(dir)
 	must(err)
 	if info, err := os.Stat(root); err != nil || !info.IsDir() {
 		fail(invalid, token.Position{}, "expected package directory %s", dir)
 	}
-	pattern := "."
-	if recursive {
-		pattern = "./..."
-	}
-	return loadBuild(root, packages.LoadSyntax, []string{pattern})
+	return root
 }
 
+// Use one Go build context for discovery and type checking.
 func loadBuild(root string, mode packages.LoadMode, patterns []string) []*packages.Package {
 	arch := runtime.GOARCH
 	if strconv.IntSize != ir.WordBits {
@@ -80,11 +75,11 @@ func ancestor(dir string, names ...string) (string, bool) {
 }
 
 func load(path, override string) *source {
-	pkgs := loadPackages(path, false)
+	b, pkgs := openBuild(path, false, override)
 	if len(pkgs) != 1 {
 		fail(invalid, token.Position{}, "expected one package in %s", path)
 	}
-	return packageSource(pkgs[0], override)
+	return b.open(pkgs[0])
 }
 
 func packageSource(p *packages.Package, override string) *source {
@@ -101,7 +96,7 @@ func packageSource(p *packages.Package, override string) *source {
 	}
 	s := &source{
 		pkg: pkg, fs: fs, info: *info, files: files,
-		path: p.Dir, root: moduleRoot(p.Dir), override: override, functions: map[string]*function{}, literals: map[*ast.FuncLit]*function{}, byObject: map[*types.Func]*function{},
+		path: p.Dir, root: moduleRoot(p.Dir), override: override, functions: map[string]*function{}, literals: map[*ast.FuncLit]*function{}, targets: map[string]target{}, byObject: map[*types.Func]*function{},
 		contracts:  map[string]*specFile{},
 		invariants: map[*types.TypeName]*resolvedInvariant{},
 		library:    newLibrary(),

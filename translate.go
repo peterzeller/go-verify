@@ -54,7 +54,7 @@ type translation struct {
 func (s *source) signature(b *binding) *ir.Contract {
 	d := b.d
 	if d.block != nil {
-		return s.methodSignature(b, d.block.contract, d.block)
+		return methodSignature(b, d.block.contract, d.block)
 	}
 	p := &ir.Contract{Signature: b.sig, Method: b.method, Definitions: s.definitionFile(b.spec)}
 	for param := range b.concrete.Params().Variables() {
@@ -70,7 +70,8 @@ func (s *source) signature(b *binding) *ir.Contract {
 	p.Borrows = entry.clauses(d.borrows.exprs)
 	p.Pre = entry.clauses(d.requires.exprs)
 	if s.starts(b.fn) {
-		p.Pre = s.startCondition(b, entry)
+		s.ownStart(b)
+		p.Pre = s.startCondition(b, p.Pre)
 	}
 	for i, c := range slices.Backward(b.captured()) {
 		if c.ref {
@@ -94,12 +95,15 @@ func (s *source) translate(name string) artifact {
 		fail(unsupported, s.pos(fn), "missing Go body")
 	}
 	s.needsStart(b)
+	if s.program != nil && b.fn == s.program {
+		s.checkProgram(b)
+	}
 	p := &ir.Program{Contract: s.signature(b), LocalNames: make(map[ir.Local]string)}
 	t := &translation{source: s, binding: b, program: p, annotations: map[ast.Node]*annotation{}, points: map[point][]*annotation{}, reached: map[*annotation]bool{}, ordinals: map[ast.Node]int{}, rejected: map[string]bool{}}
 	t.matchPlaces()
 	v := &valueBuilder{
 		translation: t, expressionBuilder: &expressionBuilder{info: &s.info, src: s, position: s.pos},
-		vars: map[types.Object]ir.Var{}, names: map[string]bool{}, nils: map[ast.Expr]types.Type{},
+		vars: map[types.Object]ir.Var{}, names: map[string]bool{}, chosen: map[string]bool{}, nils: map[ast.Expr]types.Type{},
 	}
 	v.body = v
 	if own := b.spec.decls[fn.key]; b.d.block != nil && own != nil && own.body == nil && !s.reachesInterface(fn, map[*function]bool{}) {
@@ -120,18 +124,21 @@ func (s *source) translate(name string) artifact {
 	for helper, spec := range b.d.uses {
 		if !slices.ContainsFunc(t.deps, func(d dependency) bool {
 			called, name, _ := strings.Cut(d.name, "@")
-			return name == spec.text && (called == helper || t.spelled(called) == helper)
-		}) {
+			if d.abstract {
+				return called+"."+name == helper+"."+spec.text
+			}
+			return name == spec.text && (called == helper || slices.Contains(t.allSpellings(called), helper))
+		}) && !v.chosen[helper] {
 			fail(invalid, spec.pos, "unused uses %s.%s", helper, spec.text)
 		}
 	}
 	for n, pos := range b.d.assumes {
 		sentinel := slices.Contains(p.Sentinels, n)
-		callee := slices.ContainsFunc(t.deps, func(d dependency) bool { return t.spelled(d.name) == n })
+		callee := slices.ContainsFunc(t.deps, func(d dependency) bool { return slices.Contains(t.allSpellings(d.name), n) })
 		if sentinel && callee {
 			fail(invalid, pos, "assumes %s matches a package variable and a function, so rename one of them", n)
 		}
-		if b.d.block != nil && b.d.block.contract.assumed(n) {
+		if b.d.block != nil && b.d.block.assumed(n) {
 			continue // the contract of the interface names it
 		}
 		if !sentinel && !callee {
@@ -236,10 +243,10 @@ func (v *valueBuilder) callStatement(c *ast.CallExpr) ir.Cmd {
 	if name == "" {
 		v.rejectCall(c)
 	}
-	if pos, ok := v.d.unreachable[v.spelled(name)]; ok {
+	if clause, pos, ok := v.named(v.d.unreachable, name); ok {
 		// Reject before evaluating even the receiver and arguments. Any
 		// execution reaching this statement violates total correctness.
-		v.rejected[v.spelled(name)] = true
+		v.rejected[clause] = true
 		v.sites = append(v.sites, fmt.Sprintf("unreachable %s %s at %s", name, pos, v.position(c)))
 		return ir.Reject{}
 	}
@@ -264,24 +271,27 @@ func (v *valueBuilder) helper(c *ast.CallExpr, name string) (int, *ir.Contract) 
 	if m := v.abstractCall(c); m != nil {
 		return v.dispatchedHelper(c, m)
 	}
-	called := v.spelled(name)
-	if fn := v.functions[name]; fn != nil {
+	called := name
+	if fn := v.called(name); fn != nil {
 		d := v.d
 		if v.implicit {
 			d = nil
+		}
+		if clause, _, ok := v.usedContract(v.fn, d, fn); ok {
+			v.chosen[clause] = true
 		}
 		key, several := v.calledContract(v.fn, v.name, d, fn)
 		if several {
 			fail(invalid, v.d.name.pos, "%s has several implement blocks and no contract of its own. Choose one for the call with uses, or add requires and ensures", fn.key)
 		}
-		name = key
+		name = v.refer(fn, key)
 	} else if spec, ok := v.d.uses[name]; ok {
 		name = specKey(name, spec.text)
 	}
 	n := slices.IndexFunc(v.deps, func(d dependency) bool { return d.name == name && !d.abstract })
 	if n < 0 {
 		n = len(v.deps)
-		_, assumed := v.d.assumes[called]
+		_, at, assumed := v.named(v.d.assumes, called)
 		spec := v.spec.imports.helpers[name]
 		if spec != nil {
 			assumed = true
@@ -290,7 +300,7 @@ func (v *valueBuilder) helper(c *ast.CallExpr, name string) (int, *ir.Contract) 
 			target := v.source.target(name)
 			b := target.src.bind(target.name)
 			if assumed && b.implicit {
-				fail(invalid, v.d.assumes[called], "assumes %s requires an explicit helper contract", name)
+				fail(invalid, at, "assumes %s requires an explicit helper contract", name)
 			}
 			spec = target.src.signature(b)
 		}
@@ -305,14 +315,14 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, se
 	if seq == nil {
 		v.reject(c, "helper call in a conditionally evaluated operand")
 	}
-	if _, ok := v.d.unreachable[v.spelled(name)]; ok {
+	if _, _, ok := v.named(v.d.unreachable, name); ok {
 		v.reject(c, "unreachable requires a standalone call statement")
 	}
 	n, spec := v.helper(c, name)
 	args := make([]ir.Value, 0, spec.Signature.Params().Len())
 	first := 0
-	if fn := v.functions[name]; fn != nil {
-		args = append(args, v.captureArguments(c, v.capturesOf(fn, guard.At(v.deps, n).name))...)
+	if fn := v.called(name); fn != nil {
+		args = append(args, v.captureArguments(c, v.capturesOf(fn, v.source.target(guard.At(v.deps, n).name).name))...)
 		first = len(args)
 	}
 	for i, x := range actuals {

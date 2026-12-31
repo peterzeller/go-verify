@@ -20,11 +20,3 @@ func Name(s string) (res *name.Name) {
     ensures write(res)
     ensures res != nil
 }
-
-// This contract is checked in same_package/pkg_init/names_sequential/names/name.
-extern func name.New(start int, length int) (res *name.Name) {
-    ensures res.Length_ == length
-    ensures res.Start_ == start
-    ensures write(res)
-    ensures res != nil
-}

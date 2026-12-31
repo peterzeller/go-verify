@@ -20,6 +20,7 @@ import (
 // An implementation sees the definitions of its own
 // block instead, so its proofs are about ordinary code.
 type interfaces struct {
+	src       *source
 	file      *ir.InterfaceFile
 	contracts map[string]*interfaceContract
 	order     []*interfaceContract
@@ -39,8 +40,10 @@ type interfaceContract struct {
 // An implementation is an implement block.
 type implementation struct {
 	*implementDecl
+	src      *source
 	contract *interfaceContract
 	spec     *specFile
+	ir       *ir.Implementation
 	typ      types.Type
 	fn       *function    // set for a function value, whose type is its closure
 	own      *declaration // the contract of fn that contains the block
@@ -68,7 +71,7 @@ func (s *source) interfaces() *interfaces {
 	if s.abstract != nil {
 		return s.abstract
 	}
-	t := &interfaces{contracts: map[string]*interfaceContract{}, memories: map[string]*typeMemory{}}
+	t := &interfaces{src: s, contracts: map[string]*interfaceContract{}, memories: map[string]*typeMemory{}}
 	s.abstract = t
 	done := false
 	defer func() { // report an error each time
@@ -110,10 +113,8 @@ func (s *source) interfaces() *interfaces {
 		}
 		s.functionBlocks(t, sf)
 	}
-	if len(t.order) > 0 {
-		value := ir.BoundVar{ID: 1, Type: types.NewInterfaceType(nil, nil)}
-		t.file = &ir.InterfaceFile{Module: "Generated." + packageKey(s.root, s.outputDir(), "Interface_contracts"),
-			Region: &ir.Definition{Name: "memory", Params: []ir.BoundVar{value}, Body: ir.Value{Type: ir.State()}, Reads: true, Owns: true, Region: true}}
+	if len(t.order)+len(t.blocks) > 0 {
+		t.file = &ir.InterfaceFile{Module: "Generated." + packageKey(s.root, s.outputDir(), "Interface_contracts"), Package: s.pkg.Name(), Path: s.pkg.Path(), Below: s.importedPackages()}
 		for _, c := range t.order {
 			c.ir.File = t.file
 			c.ir.Closed = c.closed()
@@ -122,19 +123,22 @@ func (s *source) interfaces() *interfaces {
 		memories := map[*typeMemory]*ir.Memory{}
 		for _, b := range t.blocks {
 			x := s.implementationIR(b)
+			b.ir, x.File = x, t.file
 			b.partial = slices.ContainsFunc(x.Functions, func(d *ir.Definition) bool { return !ir.Total(d.Body) })
 			if b.contract.owns {
 				m := t.memoryOf(b)
 				if memories[m] == nil {
 					memories[m] = s.memoryBody(m)
+					memories[m].File = t.file
 					t.file.Memories = append(t.file.Memories, memories[m])
 				}
 				x.Memory = memories[m]
 			}
 			t.file.Blocks = append(t.file.Blocks, x)
 		}
-		for i, b := range t.blocks {
-			if c := t.file.Circular(t.file.Blocks[i]); c != nil {
+		t.file.Arrange()
+		for _, b := range t.blocks {
+			if c := b.ir.Circular(); c != nil {
 				b.circular(c)
 			}
 		}
@@ -191,7 +195,7 @@ func (s *source) interfaceContract(sf *specFile, d *contractDecl) *interfaceCont
 		if c.methods[m.name.text] != nil {
 			fail(invalid, m.name.pos, "duplicate method %s", m.name.text)
 		}
-		c.methods[m.name.text] = m
+		c.methods[m.name.text], m.home = m, c
 	}
 	return c
 }
@@ -222,11 +226,13 @@ func (t *interfaces) extend(c *interfaceContract, below []*interfaceContract) {
 		return
 	}
 	for _, name := range c.extends {
-		base := t.contracts[name.text]
+		base := t.src.contractNamed(c.spec, name.text)
 		if base == nil {
 			fail(invalid, name.pos, "unknown contract %s", name.text)
 		}
-		t.extend(base, append(below, c))
+		if base.src == t.src {
+			t.extend(base, append(below, c))
+		}
 		if !base.implements(c.ir.Type) {
 			fail(invalid, name.pos, "%s doesn't have all methods of %s, so %s can't extend %s", ir.TypeString(c.ir.Type), ir.TypeString(base.ir.Type), c.name.text, name.text)
 		}
@@ -404,7 +410,7 @@ func (p param) lexeme(pos token.Position) lexeme {
 }
 
 func (s *source) implementation(t *interfaces, sf *specFile, d *implementDecl) {
-	b := &implementation{implementDecl: d, contract: t.contracts[d.contract.text], spec: sf}
+	b := &implementation{implementDecl: d, src: s, contract: s.contractNamed(sf, d.contract.text), spec: sf}
 	b.typ, b.name, b.tag = s.ownType(sf, d.self, d.contract.pos)
 	b.key = specKey(b.name, d.contract.text)
 	s.addBlock(t, b)
@@ -420,11 +426,11 @@ func (s *source) addBlock(t *interfaces, b *implementation) {
 		fail(invalid, pos, "%s doesn't implement %s", ir.TypeString(b.typ), ir.TypeString(c.ir.Type))
 	}
 	for _, old := range t.blocks {
-		if old.key == b.key && old.tag != b.tag {
-			fail(unsupported, pos, "%s is implemented for %s at %s, and %s can't have a block of its own", c.name.text, ir.TypeString(old.typ), old.implementDecl.contract.pos, ir.TypeString(b.typ))
+		if old.contract == c && old.tag == b.tag {
+			fail(invalid, pos, "duplicate implementation of %s for %s, also at %s", d.contract.text, b.name, old.implementDecl.contract.pos)
 		}
-		if old.key == b.key {
-			fail(invalid, pos, "duplicate implementation of %s for %s, also at %s", c.name.text, b.name, old.implementDecl.contract.pos)
+		if old.name+"_"+old.label() == b.name+"_"+b.label() {
+			fail(unsupported, pos, "%s is implemented for %s at %s, and %s can't have a block of its own", old.implementDecl.contract.text, ir.TypeString(old.typ), old.implementDecl.contract.pos, ir.TypeString(b.typ))
 		}
 	}
 	for _, f := range d.defs {
@@ -512,13 +518,13 @@ func (s *source) registerMethod(b *implementation, name string, m *declaration) 
 		fail(unsupported, pos, "the method %s of %s has the receiver %s. An implementation needs methods that are declared for its own type", name, ir.TypeString(b.typ), ir.TypeString(recv))
 	}
 	sf := s.specFor(s.goFile(fn))
-	key := specKey(fn.key, b.contract.name.text)
+	key := specKey(fn.key, b.spelled())
 	if old := sf.decls[key]; old != nil {
-		fail(invalid, old.name.pos, "%s is also the check that %s meets the contract %s, so this specification needs another name", key, fn.key, b.contract.name.text)
+		fail(invalid, old.name.pos, "%s is also the check that %s meets the contract %s, so this specification needs another name", key, fn.key, b.spelled())
 	}
 	d := *m
 	d.name = lexeme{tok: token.IDENT, text: fn.key, pos: m.name.pos}
-	d.spec = b.contract.name.text
+	d.spec = b.spelled()
 	d.block = b
 	d.params = append([]param{{name: "self", ref: b.self.ref}}, m.params...)
 	own, inside := sf.decls[fn.key], b.method(name)
@@ -539,7 +545,7 @@ func (s *source) registerMethod(b *implementation, name string, m *declaration) 
 				return out
 			}
 			if want := [][]param{m.params, m.results}[i]; !slices.Equal(names(list), names(want)) {
-				fail(invalid, inside.name.pos, "%s needs the names that contract %s gives its parameters and results", name, b.contract.name.text)
+				fail(invalid, inside.name.pos, "%s needs the names that contract %s gives its parameters and results", name, b.spelled())
 			}
 		}
 		d.annotations, d.uses, d.literals = inside.annotations, inside.uses, inside.literals
@@ -547,7 +553,7 @@ func (s *source) registerMethod(b *implementation, name string, m *declaration) 
 		d.literalSpec = d.spec
 		s.resolveLiterals(sf, fn, &d)
 	}
-	d.addAssumes(m)
+	d.addAssumes(b, m)
 	sf.decls[key] = &d
 	if sf.implemented == nil {
 		sf.implemented = map[string][]string{}
@@ -555,9 +561,16 @@ func (s *source) registerMethod(b *implementation, name string, m *declaration) 
 	sf.implemented[fn.key] = append(sf.implemented[fn.key], key)
 }
 
-func (d *declaration) addAssumes(m *declaration) {
+// spelled is the name of the contract in the file of the block.
+func (b *implementation) spelled() string { return b.implementDecl.contract.text }
+
+// label is the same as a part of a name in antt.
+func (b *implementation) label() string { return strings.ReplaceAll(b.spelled(), ".", "_") }
+
+// addAssumes takes over what the contract assumes about errors.
+func (d *declaration) addAssumes(b *implementation, m *declaration) {
 	if len(m.assumes) > 0 {
-		assumes := maps.Clone(m.assumes)
+		assumes := m.home.src.respell(m.home.spec, m.assumes, b.src, b.spec)
 		maps.Copy(assumes, d.assumes)
 		d.assumes = assumes
 	}
@@ -566,16 +579,16 @@ func (d *declaration) addAssumes(m *declaration) {
 // registerFunction declares that a function has to meet the contract as a
 // value. What the body needs, such as loops, comes from its own contract.
 func (s *source) registerFunction(b *implementation, m *declaration) {
-	key := specKey(b.fn.key, b.contract.name.text)
+	key := specKey(b.fn.key, b.spelled())
 	if old := b.spec.decls[key]; old != nil {
-		fail(invalid, old.name.pos, "%s is also the check that %s meets the contract %s, so this specification needs another name", key, b.fn.key, b.contract.name.text)
+		fail(invalid, old.name.pos, "%s is also the check that %s meets the contract %s, so this specification needs another name", key, b.fn.key, b.spelled())
 	}
 	d := *b.own
 	d.name = lexeme{tok: token.IDENT, text: b.fn.key, pos: m.name.pos}
-	d.spec, d.block, d.implements, d.memory = b.contract.name.text, b, nil, nil
-	d.params, d.results = m.params, m.results
+	d.spec, d.block, d.implements, d.memory = b.spelled(), b, nil, nil
+	d.params, d.results, d.home = m.params, m.results, m.home
 	d.borrows, d.requires, d.ensures, d.decreases = m.borrows, m.requires, m.ensures, m.decreases
-	d.addAssumes(m)
+	d.addAssumes(b, m)
 	b.spec.decls[key] = &d
 }
 
@@ -612,32 +625,37 @@ func (b *implementation) hasChecks() bool {
 }
 
 // targets lists what has to be proved about an implementation.
-func (b *implementation) targets(s *source) []target {
+func (b *implementation) targets() []target {
 	var out []target
 	if b.hasChecks() {
-		out = append(out, target{s, b.key})
+		out = append(out, target{b.src, b.key})
 	}
 	for _, m := range b.contract.methodNames() {
 		name := b.name + "." + m
 		if b.fn != nil {
 			name = b.fn.key
 		}
-		out = append(out, target{s, specKey(name, b.contract.name.text)})
+		out = append(out, target{b.src, specKey(name, b.spelled())})
 	}
 	return out
 }
 
-// circular rejects a block whose functions depend on themselves.
+// circular rejects a block whose functions depend on themselves, or could do so
+// together with blocks in other packages.
 func (b *implementation) circular(c *ir.InterfaceContract) {
+	if !c.Together(b.contract.ir) {
+		fail(unsupported, b.implementDecl.contract.pos, "the block of %s for %s uses the contract %s of the package %s, which isn't below %s. Blocks in other packages could then define both contracts through each other. Declare %s in the package %s or in one that it imports",
+			b.spelled(), ir.TypeString(b.typ), c.Name, c.File.Path, b.spelled(), c.Name, b.contract.src.pkg.Path())
+	}
 	fail(unsupported, b.implementDecl.contract.pos, "the block of %s for %s uses %s for a value that isn't known to be a part of this one, so it may refer to itself",
-		b.contract.name.text, ir.TypeString(b.typ), c.Name)
+		b.spelled(), ir.TypeString(b.typ), c.Name)
 }
 
 // implementationIR elaborates a block for programs that rely on it.
 func (s *source) implementationIR(b *implementation) *ir.Implementation {
 	l := newLogic(s, emptyBinding(b.spec, b.implementDecl.contract), false)
 	self := ir.BoundVar{ID: l.terms.fresh(), Type: b.typ}
-	out := &ir.Implementation{Contract: b.contract.ir, Name: b.name, Type: b.typ, Tag: b.tag, Self: self}
+	out := &ir.Implementation{Contract: b.contract.ir, Label: b.label(), Name: b.name, Type: b.typ, Tag: b.tag, Self: self}
 	out.Condition = l.condition(b, ir.Value{Type: b.typ, Node: ir.Bound(self.ID)})
 	for i := range b.contract.defs {
 		out.Functions = append(out.Functions, l.blockFunction(b, i))
@@ -673,7 +691,7 @@ func (s *source) dispatched(c *ast.CallExpr) *interfaceMethod {
 		return nil
 	}
 	fn := guard.Expect[types.Func](sel.Obj())
-	return &interfaceMethod{name: types.TypeString(sel.Recv(), types.RelativeTo(s.pkg)) + "." + fn.Name(), recv: sel.Recv(), fn: fn}
+	return &interfaceMethod{name: s.typeName(nil, sel.Recv()) + "." + fn.Name(), recv: sel.Recv(), fn: fn}
 }
 
 // reachesInterface reports whether a function can call an interface method or
@@ -709,7 +727,7 @@ func (s *source) reachesInterface(f *function, seen map[*function]bool) bool {
 		if fn, ok := s.info.Uses[id].(*types.Func); ok {
 			src, key := s, ""
 			if fn.Pkg() != s.pkg {
-				if src = s.linkedPackage(fn.Pkg()); src == nil {
+				if src = s.sourceOf(fn.Pkg()); src == nil {
 					return true
 				}
 			}
@@ -732,7 +750,7 @@ func (s *source) blockTarget(name string) string {
 	var keys, contracts []string
 	for _, b := range s.interfaces().blocks {
 		if b.target() == name && b.hasChecks() {
-			keys, contracts = append(keys, b.key), append(contracts, b.contract.name.text)
+			keys, contracts = append(keys, b.key), append(contracts, b.spelled())
 		}
 	}
 	if len(keys) > 1 {
@@ -756,10 +774,11 @@ func (s *source) kindOf(name string) string {
 	return "function literal"
 }
 
-// assumed tells whether the contract or one of its bases names the error.
-func (c *interfaceContract) assumed(name string) bool {
-	if _, ok := c.assumes[name]; ok {
-		return true
-	}
-	return slices.ContainsFunc(c.bases, func(b *interfaceContract) bool { return b.assumed(name) })
+// assumed tells whether the contract or one of its bases names an error that
+// the file of the block calls name.
+func (b *implementation) assumed(name string) bool {
+	return slices.ContainsFunc(append([]*interfaceContract{b.contract}, b.contract.bases...), func(c *interfaceContract) bool {
+		_, ok := c.src.respell(c.spec, c.assumes, b.src, b.spec)[name]
+		return ok
+	})
 }

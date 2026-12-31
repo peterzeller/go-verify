@@ -61,7 +61,7 @@ Each port names its original in the first line. The code is as close to the orig
 | Functions without a body and `trusted` functions | A contract marked `Assumed`, and `assumes` in each caller |
 | Contracts in a Go interface, and `implements` proofs | An [interface contract](../../docs/goverify.md#interface-contracts) and an `implement` block for each type. Predicates of the interface become `x is C`, and pure methods become functions of the contract. |
 | A closure specification (`spec`) and `f implements s` | A [contract for function values](../../docs/goverify.md#contracts-for-function-values), `f is C` and an `implement` block. Ghost parameters become functions of the contract that describe the captured variables. |
-| Contracts of an imported package | A copy as `extern func` in the caller's file |
+| Contracts of an imported package | The same. The caller uses them without a copy |
 | Proof hints such as `fold`, `unfold`, triggers and `by` blocks | Left out. `fold` keeps the claims of its predicate |
 
 Whatever has no counterpart stays in the `.goverify` file as a comment.

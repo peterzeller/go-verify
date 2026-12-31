@@ -16,6 +16,15 @@ import (
 // so the definitions come to an end. The same holds for contracts whose blocks
 // use each other.
 //
+// Other packages can add blocks for a contract, and nobody sees all of them. So
+// the contracts have a fixed order that only depends on the packages that
+// declare them. A contract comes after those of the packages that its own one
+// imports. Within a package, it comes after those that it needs in the blocks
+// of this package, contracts that need each other share a place, and otherwise
+// the order in the files decides. A block may use contracts that come before
+// its own, and those in the same place for a part of its value. So each chain
+// of definitions comes to an end, whatever the blocks in other packages are.
+//
 // A function that returns Self has to return a value that satisfies the contract
 // again. This is proved for one type at a time. Such a proof may rely on the
 // contract for a part of the value, but not for the value itself.
@@ -259,48 +268,79 @@ func (b *Implementation) references() []reference {
 	return g.found
 }
 
-// uses lists the contracts that the definition of c needs, in any block.
+// uses lists the contracts of f that the definition of c needs in the blocks of
+// f.
 func (f *InterfaceFile) uses(c *InterfaceContract) []*InterfaceContract {
 	out := slices.Clone(c.Extends)
-	g := &grounding{}
 	for _, b := range f.Blocks {
 		if b.Contract == c {
-			g.found = append(g.found, b.references()...)
-		}
-	}
-	for _, r := range g.found {
-		out = append(out, r.contract)
-	}
-	return out
-}
-
-// Together reports whether c and d are the same contract or need each other.
-func (f *InterfaceFile) Together(c, d *InterfaceContract) bool { return f.needs(c, d) && f.needs(d, c) }
-
-func (f *InterfaceFile) needs(c, d *InterfaceContract) bool {
-	seen := []*InterfaceContract{c}
-	for i := 0; i < len(seen); i++ {
-		if seen[i] == d {
-			return true
-		}
-		for _, x := range f.uses(seen[i]) {
-			if !slices.Contains(seen, x) {
-				seen = append(seen, x)
+			for _, r := range b.references() {
+				out = append(out, r.contract)
 			}
 		}
 	}
-	return false
+	return slices.DeleteFunc(out, func(d *InterfaceContract) bool { return d.File != f })
 }
 
-// Circular returns a contract that a block uses for something else than a part
-// of its value, although that contract needs the one of the block.
-func (f *InterfaceFile) Circular(b *Implementation) *InterfaceContract {
-	return f.circular(b.Contract, b.references())
+// Arrange gives each contract of the file its place in the order.
+func (f *InterfaceFile) Arrange() {
+	needs := map[*InterfaceContract][]*InterfaceContract{}
+	direct := map[*InterfaceContract][]*InterfaceContract{}
+	for _, c := range f.Contracts {
+		direct[c] = f.uses(c)
+	}
+	for _, c := range f.Contracts {
+		seen := []*InterfaceContract{c}
+		for i := 0; i < len(seen); i++ {
+			for _, x := range direct[seen[i]] {
+				if !slices.Contains(seen, x) {
+					seen = append(seen, x)
+				}
+			}
+		}
+		needs[c] = seen
+	}
+	place := 0
+	done := map[*InterfaceContract]bool{}
+	for len(done) < len(f.Contracts) {
+		// The first contract that only needs earlier ones, itself and those that
+		// need it as well.
+		i := slices.IndexFunc(f.Contracts, func(c *InterfaceContract) bool {
+			return !done[c] && !slices.ContainsFunc(needs[c], func(d *InterfaceContract) bool { return !done[d] && !slices.Contains(needs[d], c) })
+		})
+		c := f.Contracts[i]
+		place++
+		for _, d := range needs[c] {
+			if !done[d] {
+				d.place, done[d] = place, true
+			}
+		}
+	}
+}
+
+// Before reports whether c comes before d in the order.
+func (c *InterfaceContract) Before(d *InterfaceContract) bool {
+	if c.File == d.File {
+		return c.place < d.place
+	}
+	return d.File.Below[c.File.Path]
+}
+
+// Together reports whether c and d have the same place in the order.
+func (c *InterfaceContract) Together(d *InterfaceContract) bool {
+	return c.File == d.File && c.place == d.place
+}
+
+// Circular returns a contract that a block must not use: one that doesn't come
+// before its own, unless it has the same place and the use is about a part of
+// the value.
+func (b *Implementation) Circular() *InterfaceContract {
+	return b.circular(b.references())
 }
 
 // CircularCheck does the same for what has to be proved about the functions of
 // a block, as the formulas state it about the input.
-func (f *InterfaceFile) CircularCheck(b *Implementation, formulas ...Value) *InterfaceContract {
+func (b *Implementation) CircularCheck(formulas ...Value) *InterfaceContract {
 	g := &grounding{}
 	if m := b.Memory; m != nil {
 		g.memory(m.Body, places{m.Self.ID: {text: "value0"}}, nil)
@@ -308,12 +348,12 @@ func (f *InterfaceFile) CircularCheck(b *Implementation, formulas ...Value) *Int
 	for _, x := range formulas {
 		g.visit(x, places{}, nil)
 	}
-	return f.circular(b.Contract, g.found)
+	return b.circular(g.found)
 }
 
-func (f *InterfaceFile) circular(c *InterfaceContract, list []reference) *InterfaceContract {
+func (b *Implementation) circular(list []reference) *InterfaceContract {
 	for _, r := range list {
-		if !r.part && f.Together(c, r.contract) {
+		if !r.contract.Before(b.Contract) && !(r.part && r.contract.Together(b.Contract)) {
 			return r.contract
 		}
 	}

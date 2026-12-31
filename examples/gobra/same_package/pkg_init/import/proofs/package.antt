@@ -1,0 +1,120 @@
+from goverify.GV.Access use Held, both, none
+from goverify.GV.Auto use routine
+from goverify.GV.Facts use dec_enc, full_pos, in_dict, in_object, other_dict, other_object
+from goverify.GV.Proof use can_read, exists, nothing_lent
+from goverify.GV.Share use weaken
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use at, dict_at, enc, entries, hold, mem_bits, write
+use goverify.Generated.same_5fpackage_pkg_5finit_import_package as G
+use goverify.Lemmas.Cache as C
+use goverify.Lemmas.Memo as M
+from native.Bool use eqb
+from std.Bool use false
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+unfolding entries
+conditions w q args o start deps =
+    let p = args.fib'cache'addr' in
+    let x = args.x'addr' in
+    let variable =
+      λ (live : p.nil ≡ false). can_read start (at p 0) (rw (in_object p 0 live) grind) in
+    let write_x =
+      λ (live : x.nil ≡ false). start.writes (at x 0) (grind only (routine, in_object x 0 live)) in
+    let read_x = λ (live : x.nil ≡ false). full_pos (write_x live) in
+    let borrowed : Held (both (C.region w p) none) q w = record {
+      apart = grind only (routine, start.apart);
+      full = λ l e. start.writes l (grind only (routine, e));
+      part = λ l e. start.reads l (grind only (routine, e));
+    } in
+    let contents = λ (live : p.nil ≡ false) (made : (C.map w p).nil ≡ false).
+      full_pos (C.borrows {p = p} borrowed live made).full in
+    ((tt,
+        λ live. (tt,
+          λ live_x. (((live_x, read_x live_x), tt),
+            λ _. (((live, variable live), tt),
+              λ made. (((live, variable live), ((λ _. contents live made.1, tt),
+                  λ _. ((λ _. contents live made.1, tt),
+                    λ _. (λ _. contents live made.1,
+                      λ i i<n.
+                        (tt, λ _. (λ _. contents live made.1, ((M.fib_is _).defined, tt))))))),
+                λ _. ((live, variable live), tt)))))),
+      λ requires.
+        let (live, (live_x, (is_zero, ((_, made), ((_, says), _))))) = requires in
+        let here = in_object p 0 live in
+        let here_x = in_object x 0 live_x in
+        let cached : M.Cached (C.listing w p) = M.from_contract w (C.map w p) says in
+        let apart_x : eqb x.id p.id ≡ false =
+          other_object x p live_x live λ l. grind only (routine, start.apart) in
+        let ready0 : C.Ready q p x (C.listing w p) (w.heap (at x 0)) w = record {
+          mine = C.borrows borrowed live made;
+          live_x = live_x;
+          other = other_dict x (C.map w p) live_x made λ l. grind only (routine, start.apart);
+          readable = λ l e. rw (start.writes l (grind only (routine, e))) (weaken (start.part l).1);
+          entries = refl;
+          value = refl;
+        } in
+        record {
+          meets = deps.0;
+          lent = nothing_lent;
+          requires = λ _ _. tt;
+          then = λ r1 now1 _ _ back1.
+              let ready1 =
+                C.still_ready start.part start.valid ready0 back1.frame (λ _. refl) λ _. refl in
+              let now2 = write now1 (at x 0) (enc mem_bits r1) in
+              let ready2 : C.Ready q p x (C.listing w p) (enc mem_bits r1) now2 =
+                C.ready_wrote ready1 apart_x (enc mem_bits r1) in
+              (live_x,
+                record {
+                  owned =
+                      rw
+                        (back1.frame.own (at x 0) (exists start.valid (at x 0) (read_x live_x))
+                          refl)
+                        (write_x live_x);
+                  then = record {
+                    meets = deps.1;
+                    lent = C.ready_lent start.part ready2;
+                    requires = λ lent can.
+                        let can_x = can (at x 0) (grind only (routine, here_x)) in
+                        let can_p = can (at p 0) (grind only (routine, here)) in
+                        let made2 = ready2.mine.made in
+                        let can_map =
+                          can (dict_at (C.map now2 p))
+                            (grind only (routine, in_dict (C.map now2 p) made2)) in
+                        (live, (live_x,
+                          (((live_x, can_x),
+                            ap mem_bits.dec ready2.value ∙ (dec_enc mem_bits r1 ∙ back1.ensures)),
+                          (((live, can_p), made2),
+                          (((live, can_p),
+                            M.to_contract now2 lent (C.map now2 p) (λ _. can_map)
+                              (rw ready2.entries cached)),
+                          ((live, can_p), tt))))));
+                    then = λ r3 now3 _ own3 back3.
+                        let ready3 =
+                          C.ready_returned start.part back1.valid ready2 apart_x back3.frame in
+                        finishes
+                          (let held = C.ready_held ready3 in
+                            record {
+                              apart = grind only (routine, ready3.mine.apart, ready3.other);
+                              full = λ l e. held.full l (grind only (routine, e));
+                              part = λ l e. held.part l (grind only (routine, e));
+                            })
+                          λ back can.
+                            let can_x = can (at x 0) (grind only (routine, here_x)) in
+                            let can_p = can (at p 0) (grind only (routine, here)) in
+                            let made3 = ready3.mine.made in
+                            let can_map =
+                              can (dict_at (C.map now3 p))
+                                (grind only (routine, in_dict (C.map now3 p) made3)) in
+                            (((live, can_p), tt), (((live, can_p), made3),
+                              (((live, can_p),
+                                M.to_contract now3 back (C.map now3 p) (λ _. can_map)
+                                  (M.from_contract (hold now3 own3) (C.map now3 p)
+                                    back3.ensures.1.1)),
+                              ((live_x, can_x),
+                              ap mem_bits.dec ready3.value
+                                ∙ (dec_enc mem_bits r1 ∙ back1.ensures)))));
+                  };
+                });
+        })

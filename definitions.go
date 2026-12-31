@@ -40,7 +40,7 @@ func (s *source) definitionFile(sf *specFile) *ir.DefinitionFile {
 		d := guard.Ptr(sf.decls[name])
 		maps.Copy(assumes, d.assumes)
 		if d.body != nil {
-			decls = append(decls, &definedName{d, sf})
+			decls = append(decls, &definedName{d, sf, s})
 		}
 	}
 	empty := types.NewSignatureType(nil, nil, nil, nil, nil, false)

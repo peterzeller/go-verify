@@ -18,6 +18,7 @@ type InterfaceContract struct {
 	Functions []AbstractFunction
 	Closed    []Fact // about the functions that return a value of the same type
 	File      *InterfaceFile
+	place     int // see Arrange
 }
 
 // Subject is what the functions of a contract are about: an interface value,
@@ -63,7 +64,9 @@ type Fact struct {
 
 // An Implementation defines the functions of a contract for one dynamic type.
 type Implementation struct {
+	File     *InterfaceFile
 	Contract *InterfaceContract
+	Label    string // of the contract, for names in antt
 	Name     string // of the type
 	Type     types.Type
 	Tag      string
@@ -78,6 +81,7 @@ type Implementation struct {
 
 // Memory is what belongs to a value of a type that is stored in an interface.
 type Memory struct {
+	File *InterfaceFile
 	Name string
 	Type types.Type
 	Tag  string
@@ -90,11 +94,12 @@ type Memory struct {
 // implementations. They become one antt module.
 type InterfaceFile struct {
 	Module    string
+	Package   string          // its name
+	Path      string          // its import path
+	Below     map[string]bool // the paths of the packages that it imports, directly or not
 	Contracts []*InterfaceContract
 	Memories  []*Memory
 	Blocks    []*Implementation
-	// Region describes the memory of any interface value.
-	Region *Definition
 }
 
 // State is the type of what an interface value finds in its memory.
@@ -137,9 +142,9 @@ func (Holding) valueNode()   {}
 func (Payload) valueNode()   {}
 
 // InterfaceUse lists what a program takes from the interface contracts of its
-// package.
+// package and of others.
 type InterfaceUse struct {
-	File      *InterfaceFile
+	File      *InterfaceFile       // of its package, or nil
 	Contracts []*InterfaceContract // each after the ones that it extends
 	Blocks    []*Implementation    // for types that the program can tell apart
 	Memories  []*Memory
@@ -228,9 +233,10 @@ func (b *Implementation) UsesObjects() bool {
 }
 
 // Uses finds the contracts that a program speaks about. A type counts if the
-// program puts it into an interface value or takes it out.
-func (f *InterfaceFile) Uses(p *Program) *InterfaceUse {
-	u := &InterfaceUse{File: f}
+// program puts it into an interface value or takes it out. The function files
+// lists the files that can have blocks for the types with the given tags.
+func Uses(p *Program, own *InterfaceFile, files func(tags map[string]bool) []*InterfaceFile) *InterfaceUse {
+	u := &InterfaceUse{File: own}
 	found := newFinder()
 	for _, c := range append([]*Contract{p.Contract}, p.Helpers...) {
 		found.value(c.Borrows)
@@ -238,27 +244,32 @@ func (f *InterfaceFile) Uses(p *Program) *InterfaceUse {
 		found.value(c.Post)
 	}
 	found.command(p.Body)
+	if len(found.contracts) == 0 && !found.objects {
+		return nil
+	}
 	mentioned := found.tags
+	known := files(mentioned)
 	found.tags = map[string]bool{} // the types that a block mentions stay hidden
 	for more := true; more; {
 		more = false
-		for _, b := range f.Blocks {
-			if mentioned[b.Tag] && slices.Contains(found.contracts, b.Contract) && !slices.Contains(u.Blocks, b) {
-				u.Blocks = append(u.Blocks, b)
-				found.block(b)
-				more = true
+		for _, f := range known {
+			for _, b := range f.Blocks {
+				if mentioned[b.Tag] && slices.Contains(found.contracts, b.Contract) && !slices.Contains(u.Blocks, b) {
+					u.Blocks = append(u.Blocks, b)
+					found.block(b)
+					more = true
+				}
 			}
 		}
 	}
-	for _, m := range f.Memories {
-		if slices.ContainsFunc(u.Blocks, func(b *Implementation) bool { return b.Memory == m }) {
-			u.Memories = append(u.Memories, m)
+	for _, f := range known {
+		for _, m := range f.Memories {
+			if slices.ContainsFunc(u.Blocks, func(b *Implementation) bool { return b.Memory == m }) {
+				u.Memories = append(u.Memories, m)
+			}
 		}
 	}
 	u.Contracts, u.Objects = found.contracts, found.objects
-	if len(u.Contracts) == 0 && !u.Objects {
-		return nil
-	}
 	return u
 }
 

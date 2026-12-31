@@ -1,0 +1,7 @@
+from goverify.GV.Proof use unchanged
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.issues__3000697_5fclient_main_2ecl_2efunc_40pkg_2eClosureSpec as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt, λ requires. finishes (unchanged start) λ _ _. tt)

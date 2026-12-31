@@ -19,7 +19,7 @@ func structChannel() {
 //     // TODO gobra[predicate value]: requires c.SendGotPerm() == PredTrue{}
 // }
 
-// TODO needs an `extern func` contract for features/channels/foo.Send1.
+// TODO foo.Send1 uses a channel, and channels aren't supported.
 func intChannel() {
     // TODO gobra[permission]: assert c.IsChannel()
     // TODO gobra[permission]: assert c.BufferSize() == 0

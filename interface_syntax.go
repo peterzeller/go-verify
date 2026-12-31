@@ -10,7 +10,7 @@ import (
 // The syntax of interface contracts:
 //
 //	contract Stream for stream {
-//	    extends Closer
+//	    extends Closer, io.Finite
 //	    owns self
 //	    def left() natural
 //	    func next() int { ... }
@@ -82,9 +82,9 @@ func (p *parser) contractDecl(data []byte) *contractDecl {
 		}
 		switch t := p.pop(); t.text {
 		case "extends":
-			c.extends = append(c.extends, p.name())
+			c.extends = append(c.extends, p.qualifiedName())
 			for p.eat(",") {
-				c.extends = append(c.extends, p.name())
+				c.extends = append(c.extends, p.qualifiedName())
 			}
 		case "owns":
 			if x := p.name(); x.text != "self" {
@@ -124,7 +124,7 @@ func (p *parser) contractDecl(data []byte) *contractDecl {
 }
 
 func (p *parser) implementDecl(data []byte) *implementDecl {
-	b := &implementDecl{contract: p.name(), requires: clauseList{keyword: "requires"}}
+	b := &implementDecl{contract: p.qualifiedName(), requires: clauseList{keyword: "requires"}}
 	p.want("for")
 	b.self = p.receiver()
 	p.blockBody(b, data)
@@ -133,7 +133,7 @@ func (p *parser) implementDecl(data []byte) *implementDecl {
 
 // functionBlock parses an implement block inside the contract of a function.
 func (p *parser) functionBlock(data []byte) *implementDecl {
-	b := &implementDecl{contract: p.name(), requires: clauseList{keyword: "requires"}}
+	b := &implementDecl{contract: p.qualifiedName(), requires: clauseList{keyword: "requires"}}
 	if p.cur().text == "for" {
 		fail(invalid, p.cur().pos, "an implement block inside a contract is always for that function, so leave out for")
 	}

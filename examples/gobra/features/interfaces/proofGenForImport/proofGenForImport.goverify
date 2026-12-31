@@ -4,13 +4,14 @@ package client
 
 import pkg "github.com/peterzeller/go-verify/examples/gobra/features/interfaces/proofGenForImportPkg"
 
-// TODO needs an `extern func` contract for features/interfaces/proofGenForImportPkg.LibraryFn.
 func client() {
     assumes getImpl
 }
 
 // Assumed: the Gobra test gives this function no checked body.
 func getImpl() (res *pkg.ImplPkgState) {
+    // gobra-diff[added]: every value of the interface satisfies its contract in Gobra.
+    ensures res.Itf is pkg.SomeInterface
     ensures res.Itf != nil
     ensures write(res)
     ensures res != nil

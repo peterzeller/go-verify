@@ -37,7 +37,7 @@ func (l *logic) define(name *definedName, args []types.Type) *ir.Definition {
 	if l.stack[d] != nil {
 		fail(invalid, d.name.pos, "recursive definition %s can only call itself directly, not through another definition or as a value", d.name.text)
 	}
-	def := &ir.Definition{Name: d.name.text, File: l.src.definitionFile(name.spec), Owns: claims(d.body)}
+	def := &ir.Definition{Name: d.name.text, File: name.src.definitionFile(name.spec), Owns: claims(d.body)}
 	if formal := d.formalTypes(); slices.EqualFunc(formal, args, types.Identical) {
 		def.Formal = formal
 	} else {
@@ -47,6 +47,10 @@ func (l *logic) define(name *definedName, args []types.Type) *ir.Definition {
 	bound := *l.binding
 	bound.spec = name.spec
 	inner.binding = &bound
+	if name.src != l.src {
+		inner.src, bound.fn = name.src, nil
+		bound.d = &declaration{name: d.name, assumes: l.assumedIn(name)}
+	}
 	inner.names, inner.entry, inner.old, inner.inside, inner.parts, inner.scope = map[string]ir.Value{}, nil, false, d, nil, nil
 	inner.types = typeScope(d.typeParams, args)
 	if def.Owns {
@@ -81,6 +85,12 @@ func (l *logic) define(name *definedName, args []types.Type) *ir.Definition {
 	}
 	l.terms.defs[d] = append(l.terms.defs[d], def)
 	return def
+}
+
+// assumedIn gives the errors that a contract assumes the names that they have
+// in the file of a definition from another package.
+func (l *logic) assumedIn(name *definedName) map[string]token.Position {
+	return l.src.respell(l.binding.spec, l.binding.d.assumes, name.src, name.spec)
 }
 
 // definitionValue uses a definition as a function.
@@ -246,9 +256,9 @@ func (l *logic) isGeneric(name string) bool {
 }
 
 func (l *logic) typeArguments(x *expr) []types.Type {
-	name := x.arg(0).text
-	if x.arg(0).form != nameExpr || !l.isGeneric(name) {
-		fail(invalid, x.pos, "%s is no definition or constructor with type parameters", name)
+	name := l.mathName(x.arg(0))
+	if name == "" || !l.isGeneric(name) {
+		fail(invalid, x.pos, "%s is no definition or constructor with type parameters", x.arg(0).text)
 	}
 	var out []types.Type
 	for _, t := range x.types {
@@ -259,18 +269,18 @@ func (l *logic) typeArguments(x *expr) []types.Type {
 
 // generic elaborates f[int], where f is a definition or a constructor.
 func (l *logic) generic(x *expr) ast.Expr {
-	args, name := l.typeArguments(x), x.arg(0).text
+	args, name := l.typeArguments(x), l.mathName(x.arg(0))
 	if d := l.definition(name); d != nil {
 		return l.definitionValue(d, args, x.pos)
 	}
 	c, _ := l.constructor(name)
-	return l.construct(c, args, x.arg(0))
+	return l.construct(c, args, &expr{lexeme: x.arg(0).lexeme, form: nameExpr})
 }
 
 // genericCall elaborates f[int](...).
 func (l *logic) genericCall(x *expr) ast.Expr {
 	callee := guard.Ptr(x.callee)
-	args, name := l.typeArguments(callee), callee.arg(0).text
+	args, name := l.typeArguments(callee), l.mathName(callee.arg(0))
 	if d := l.definition(name); d != nil {
 		return l.definitionCall(d, args, x)
 	}
@@ -298,7 +308,7 @@ func (l *logic) construct(c constructorRef, args []types.Type, x *expr) ast.Expr
 	if args != nil {
 		l.checkArguments(c.typ.name.text, c.typ.params, args, x.pos)
 	} else if len(c.typ.params) > 0 {
-		l.src.declareType(c.typ)
+		c.typ.src.declareType(c.typ)
 		formal, whole := c.typ.formal()
 		in, _ := ir.InductiveOf(whole)
 		var of []types.Type
@@ -332,7 +342,7 @@ func (l *logic) complete(p *pendingConstructor, want types.Type, pos token.Posit
 		fail(invalid, pos, "the type arguments of %s are unknown here; write %s", name, withArguments(name, t.params))
 	}
 	in, ok := ir.InductiveOf(want)
-	if !ok || want.(*types.Named).Origin() != l.src.declareType(t) {
+	if !ok || want.(*types.Named).Origin() != t.src.declareType(t) {
 		fail(invalid, pos, "expected %s, got %s", ir.TypeString(want), withArguments(t.name.text, t.params))
 	}
 	return l.build(p, in.Args)
@@ -387,7 +397,11 @@ func (l *logic) builtBy(v ir.Value, x *expr) (ir.Value, bool) {
 	if !ok {
 		return ir.Value{}, false
 	}
-	return boolNode(ir.BuiltBy{Constructor: constructorOf(in, x.lexeme), X: v}), true
+	name := x.lexeme // the type tells the package of the constructor
+	if _, rest, ok := strings.Cut(name.text, "."); ok {
+		name.text = rest
+	}
+	return boolNode(ir.BuiltBy{Constructor: constructorOf(in, name), X: v}), true
 }
 
 // cases puts the cases of a switch in the order of the constructors.

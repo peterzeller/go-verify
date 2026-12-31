@@ -181,7 +181,7 @@ A check of `Total` includes the contracts of all literals in it, also of those t
 
 ### Imported functions and opaque state
 
-Calls to common library functions use the [contracts that come with go-verify](library-specs.md). To add or replace one, declare the import and its contract in the file that specifies the caller. This example uses a local alias.
+A call into another package of the same module uses [its contract](#contracts-across-packages). Calls to common library functions use the [contracts that come with go-verify](library-specs.md). To add or replace one, declare the import and its contract in the file that specifies the caller. This example uses a local alias.
 
 ```text
 import str "strings"
@@ -783,7 +783,7 @@ That `larger` is associative is a fact about integers, not about `Joiner`. A con
 - `x.value()` is the function of the contract that has one with this name. If there are several, write `x.Maximum.value()`.
 - Methods keep `self is C` true without a clause about it. A parameter or result of type `Self` satisfies the contract as well.
 - An ordinary [definition](#definitions) can name a property of an operator, such as `def commutative(op func(int, int) int) bool { … }`. A function that needs it asks for it: `requires m is Operator && commutative(func(x int, y int) int { return m.combine(x, y) })`. [Flip](../examples/interfaces/monoid.goverify) does this, and its caller `Added` proves it for the sum.
-- The interface can come from another package, as in `contract Finite for io.Reader`. A contract itself can't be imported, so each package states the ones that it needs.
+- The interface can come from another package, as in `contract Finite for io.Reader`. Other packages of the module can [use the contract](#interface-contracts-of-other-packages) too.
 
 ### Implement a contract
 
@@ -988,7 +988,7 @@ Functions that implement no contract can call function values freely.
 - Methods, generic functions and functions of other packages as values, and contracts for variadic function types
 - A function value stored in an interface such as `any`, and `defer` or `go` with a function value
 - `implement` in the contract of a method or in a [named specification](#named-specifications)
-- Passing a function to a library function such as `sort.Slice`, because a contract can't be imported
+- Passing a function to a library function such as `sort.Slice`, because the shipped library has no contracts for callbacks yet
 
 ## Package variables and initialization
 
@@ -1053,21 +1053,96 @@ A package has at most one, in any of its contract files. It always describes the
 
 Each step has to be safe and each call has to meet the precondition of the `init` function. Therefore:
 
-- An `init` or `main` contract with `requires` or `borrows` needs a package contract.
+- An `init` contract with `requires` or `borrows` needs a package contract. A `main` contract with one of these needs a package contract too, in its own package or in one that it [imports](#initialization-with-other-packages).
 - With a package contract, each `init` function needs a contract too.
 - A clause about a value needs the permission for its variable. State it first, as `ensures write(&next)` does above.
-- `ensures`, `assumes`, `uses` and contracts of function literals in the initial values can stand in it. There is nothing to require. The numbers of these literals follow the source: file by file in the order of their names, and from top to bottom. The order in which Go runs them doesn't matter.
+- `ensures`, `assumes`, `uses` and contracts of function literals in the initial values can stand in it. It can only [require](#initialization-with-other-packages) something about variables of imported packages. The numbers of these literals follow the source: file by file in the order of their names, and from top to bottom. The order in which Go runs them doesn't matter.
 
 Its name for `--func` is `package`, and its proof is in `proofs/package.antt`. Without a package contract, initialization is only checked with `--safety`. That mode checks every package that sets variables or has an `init` function, if need be with an implicit contract that promises nothing. There, the start uses the contract of each `init` function that `--safety` selects, unless a `uses` clause chooses another one.
 
-**In a program,** Go calls `main` next. If the contract of `main` has a precondition or an `implement` block, go-verify also checks `package.main`: the package contract has to give what `main` requires, including the permissions. This has a proof of its own, and what holds at the end belongs to the `ensures` of `main`. The [program example](../examples/program/program.goverify) shows it. `uses main.NAME` and `assumes main` in the package contract apply to this step.
+**In a program,** Go calls `main` next. If the contract of `main` has a precondition or an `implement` block, or an [imported package](#initialization-with-other-packages) needs something, go-verify also checks `package.main`: the package contract has to give what `main` requires, including the permissions. This has a proof of its own, and what holds at the end belongs to the `ensures` of `main`. The [program example](../examples/program/program.goverify) shows it. `uses main.NAME` and `assumes main` in the package contract apply to this step.
 
 **A function doesn't know the package contract.** `Square` states with `requires table(squares)` what it needs, and its callers have to show it. A function that changes the variable ensures it again.
 
 ### What isn't supported
 
-- Variables of other packages, and calls of [linked](projects.md#verification-workspaces) functions that use package variables
+- Calls of [linked](projects.md#verification-workspaces) functions that use package variables
 - Package variables of [unsupported types](missing-features.md), for example with a `sync.Mutex`
 - Methods with an [interface contract](#interface-contracts) that use package variables. The function of a [function contract](#functions-that-change-variables) can own them.
 - `go-verify test` for functions that use package variables, and for initialization
 - The initialization of a package with a `//go:embed` or `//go:linkname` directive, because these can set variables outside of the Go code. The same goes for the linker flag `-X`, which go-verify can't see: it sets string variables, so don't rely on the package contract for them if your build uses it.
+
+## Contracts across packages
+
+Packages of one Go module can use each other's contracts. The [packages example](../examples/packages) is a small program with six packages.
+
+```text
+package app
+
+import "example.org/app/counter"
+
+func Twice() int {
+    borrows write(&counter.next)
+    requires counter.next < 100
+    ensures result == counter.next && counter.next == old(counter.next) + 2
+}
+```
+
+### Calls
+
+- **A call uses the contract that the other package gives the function.** This needs no import in the contract file. It works for functions and for methods, such as `u.ID()` for a `*users.User`.
+- **The other function has to be verified too.** `check` follows the call and checks its proof. Without one, the caller is `UNPROVED`. `assumes counter.Next` in the contract of the caller makes the result `CONDITIONAL` instead, and `assumes users.User.ID` does so for a method. `unreachable` takes the same names.
+- **A choice between contracts** works as in one package: `uses counter.Next.fast` for a [named specification](#named-specifications), and `uses files.file.Next.stream.Finite` for a method that only has the contract of an [implement block](#implement-a-contract).
+- **An `extern func` for the function takes precedence** in the file that declares it. The result is then conditional.
+
+A function of another module still needs a [contract from the library](library-specs.md), an [`extern func`](external.md) or a [workspace link](projects.md#verification-workspaces).
+
+### Names
+
+`import "example.org/app/counter"` in a contract file makes the names of that package available there, with its package name in front. `import c "…"` chooses another one.
+
+| Name | Example |
+| --- | --- |
+| Go types and constants | `users.User`, `ids.limit` |
+| [Definitions](#definitions) | `ids.available(n)` |
+| [Mathematical types](#mathematical-types) and constructors | `option.option[int]`, `option.some(3)`, `x is option.none` |
+| [Package variables](#package-variables-and-initialization) | `write(&ids.next)`, `ids.next` |
+| [Interface contracts](#interface-contracts) and [function contracts](#contracts-for-function-values) | `s is source.Finite`, `implement source.Finite for (c *cursor)` |
+
+- Lowercase names work too, since the contracts of the other package mention them anyway.
+- The Go code doesn't have to import the package. So a package can hold just definitions and contracts that others share.
+- Each contract file needs its own imports.
+- The imports of Go files and contract files together must not form a circle.
+
+### Interface contracts of other packages
+
+`implement source.Finite for (c *cursor)` can stand in any package that declares the type `cursor`. For a type of another package, declare a type that wraps it. `extends source.Finite` in a contract adds to the imported one.
+
+A block can't use a contract that comes later than its own, because its functions could otherwise be [defined by themselves](implementation.md#why-can-a-proof-assume-the-equations-of-all-blocks). A contract comes later than all contracts of the packages that its package imports. If a block for `source.Finite` needs a contract of its own package, move that contract to `source` or below it.
+
+### Initialization with other packages
+
+Go initializes imported packages first. A [package contract](#the-package-contract) can say what it needs from them:
+
+```text
+package {
+    borrows write(&ids.next)
+    requires ids.available(ids.next)
+    ensures write(&admin) && admin == old(ids.next) && ids.next == admin + 1
+}
+```
+
+`requires` and `borrows` can only be about variables of imported packages here. A library that has such a contract counts as verified. The program that uses it has to show the precondition.
+
+That is a part of `package.main`. It exists if `main`, or a package that takes part, needs something. It starts with permission for the variables of all these packages, which are zero. Then it calls the initialization of each package in Go's order, and `main` last. Each call has to meet its precondition with what the calls before ensure. So a permission is handed out only once, and a value that a later package changes is known only from the contract of that package.
+
+- **Packages that take part** are those with a package contract, and those that run code when they start and import one of these, directly or not. The latter count as if they had an empty package contract. If their code needs permission for a variable of another package, `package.main` can't be verified until they have a real one.
+- **The order of two packages that don't import each other** isn't certain. If both need the same variable when they start, `package.main` is unsupported.
+- If a package of another module imports packages of this one, `package.main` is unsupported too, since it could change their variables.
+
+### What isn't supported across packages
+
+- Contracts of other modules, also those in a `go.work` file
+- Functions of other packages as [function values](#contracts-for-function-values)
+- Hiding a definition: whoever imports it sees its body
+- Proofs and tests in a [workspace](projects.md#verification-workspaces) with functions that use variables of other packages

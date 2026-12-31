@@ -38,6 +38,7 @@ type uses struct {
 }
 
 func (s *source) references(f *function) *references {
+	s = f.src
 	if f.references == nil {
 		out := &references{vars: s.stated(f), functions: slices.Clone(f.literals)}
 		f.references = out
@@ -54,7 +55,7 @@ func (s *source) references(f *function) *references {
 							out.vars = append(out.vars, obj)
 						}
 					case *types.Func:
-						if g := s.byObject[obj.Origin()]; g != nil {
+						if g := s.followed(f, obj); g != nil {
 							out.functions = append(out.functions, g)
 						}
 					}
@@ -69,7 +70,7 @@ func (s *source) references(f *function) *references {
 // error variables with assumes instead, and a function that uses a variable of
 // an unsupported type is rejected there.
 func (s *source) packageVariable(v *types.Var) bool {
-	return v.Pkg() == s.pkg && v.Parent() == s.pkg.Scope() && !ir.IsError(v.Type()) &&
+	return v.Pkg() != nil && v.Parent() == v.Pkg().Scope() && s.sourceOf(v.Pkg()) != nil && !ir.IsError(v.Type()) &&
 		diagnose(func() { checkDataType(v.Type(), token.Position{}) }).status == 0
 }
 
@@ -94,8 +95,23 @@ func (s *source) globals(f *function) []*types.Var {
 			}
 		}
 	}
-	slices.SortFunc(out, func(a, b *types.Var) int { return s.sourceOrder(a.Pos(), b.Pos()) })
+	slices.SortFunc(out, func(a, b *types.Var) int {
+		if a.Pkg() != b.Pkg() {
+			return cmp.Compare(a.Pkg().Path(), b.Pkg().Path())
+		}
+		return s.sourceOf(a.Pkg()).sourceOrder(a.Pos(), b.Pos())
+	})
 	return out
+}
+
+// followed finds the function that a body refers to, unless the contracts in
+// its file replace the one of another package.
+func (s *source) followed(f *function, obj *types.Func) *function {
+	g := s.functionOf(obj)
+	if g != nil && g.src != s && s.workspace == nil && s.specFor(s.goFile(f)).imports.names[obj.Origin()] != "" {
+		return nil
+	}
+	return g
 }
 
 // sourceOrder compares two places in the package. The files are parsed in
@@ -109,6 +125,7 @@ func (s *source) sourceOrder(a, b token.Pos) int {
 
 // usesOf lists what a body names itself.
 func (s *source) usesOf(f *function) *uses {
+	s = f.src
 	if f.uses != nil {
 		return f.uses
 	}
@@ -138,7 +155,7 @@ func (s *source) usesOf(f *function) *uses {
 					out.vars = append(out.vars, obj)
 				}
 			case *types.Func:
-				if g := s.byObject[obj.Origin()]; g != nil && called[x] {
+				if g := s.followed(f, obj); g != nil && called[x] {
 					out.calls = append(out.calls, g)
 				} else if g != nil {
 					out.values = append(out.values, g)
@@ -156,6 +173,7 @@ func (s *source) usesOf(f *function) *uses {
 // the function makes no difference. The value of a function has room for the
 // variables of all contracts, and so does the check of an implement block.
 func (s *source) capturesOf(f *function, name string) []capture {
+	s = f.src
 	s.localsOf(f)
 	if !slices.ContainsFunc(f.captures, func(c capture) bool { return s.packageVariable(c.obj) }) {
 		return f.captures
@@ -181,6 +199,7 @@ func (s *source) capturesOf(f *function, name string) []capture {
 	for len(queue) > 0 {
 		f, name := queue[0].f, queue[0].name
 		queue = queue[1:]
+		s := f.src
 		sf := s.specFor(s.goFile(f))
 		d := sf.decls[name]
 		if d == nil && slices.Contains(sf.implemented[f.key], name) || d != nil && d.block != nil && d.block.fn != nil {
@@ -206,7 +225,7 @@ func (s *source) capturesOf(f *function, name string) []capture {
 			}
 		}
 		for _, g := range slices.Concat(s.usesOf(f).values, f.literals) {
-			switch gf := s.specFor(s.goFile(g)); {
+			switch gf := g.src.specFor(g.src.goFile(g)); {
 			case g.implementing(gf):
 				all(g) // its value holds them
 			case g.lit != nil:
@@ -224,7 +243,7 @@ func (s *source) captureGlobals(f *function, l *locals) {
 	for _, v := range s.globals(f) {
 		l.boxed[v] = true
 		obj := s.visibleIn(f, v.Name())
-		out = append(out, capture{v, true, obj == nil || obj == v})
+		out = append(out, capture{v, true, v.Pkg() == s.pkg && (obj == nil || obj == v)})
 	}
 	f.captures = append(out, f.captures...)
 	for _, lit := range f.literals {
@@ -351,28 +370,26 @@ const startKey = "package"
 // packageContract parses what holds after the initialization of the package:
 //
 //	package { ensures ... }
+//
+// It can also ask for something from the packages that it imports.
 func (p *parser) packageContract(pos token.Position, data []byte) *declaration {
 	d := &declaration{name: lexeme{token.IDENT, startKey, pos}}
 	if p.cur().text != "{" {
 		p.want("{")
 	}
 	p.contract(d, data)
-	if len(d.requires.exprs)+len(d.borrows.exprs)+len(d.decreases.exprs)+len(d.implements) > 0 || d.memory != nil {
-		fail(invalid, pos, "a package starts with its variables set to zero and has no other precondition, so its contract allows only ensures, assumes, uses and contracts of function literals")
+	if len(d.decreases.exprs)+len(d.implements) > 0 || d.memory != nil {
+		fail(invalid, pos, "a package contract allows only requires, borrows, ensures, assumes, uses and contracts of function literals")
 	}
 	return d
 }
-
-// programKey is the name of the function that starts a program. No literal in
-// an initial value can have it, since main is a function there.
-const programKey = startKey + ".main"
 
 // addStart registers the function for a package contract. It does what Go does
 // before anything else can use the package: it sets the variables in the order
 // of their dependencies and calls the init functions.
 //
-// The contract is in the file sf. In safety mode, it can be missing.
-func (s *source) addStart(file *ast.File, sf *specFile, d *declaration) {
+// The contract can be missing, see packageStart and programParts.
+func (s *source) addStart(file *ast.File, d *declaration) {
 	at := file.Package
 	if d != nil {
 		if s.start != nil {
@@ -395,27 +412,6 @@ func (s *source) addStart(file *ast.File, sf *specFile, d *declaration) {
 		}
 	}
 	s.start = s.syntheticFunction(startKey, at, body)
-
-	// Go then calls main. The package contract has to give what main requires.
-	main := s.functions["main"]
-	if d == nil || s.pkg.Name() != "main" || main == nil || !s.demanding(main) {
-		return
-	}
-	s.program = s.syntheticFunction(programKey, at, []ast.Stmt{
-		s.syntheticCall(at, s.info.Defs[s.start.decl.Name]),
-		s.syntheticCall(main.decl.Name.Pos(), s.info.Defs[main.decl.Name]),
-	})
-	// Only this function calls main, so it takes the clauses about that.
-	call := &declaration{name: lexeme{token.IDENT, programKey, d.name.pos}}
-	if use, ok := d.uses["main"]; ok {
-		call.uses = map[string]lexeme{"main": use}
-		delete(d.uses, "main")
-	}
-	if pos, ok := d.assumes["main"]; ok {
-		call.assumes = map[string]token.Position{"main": pos}
-		delete(d.assumes, "main")
-	}
-	sf.decls[programKey], sf.specKeys[programKey] = call, []string{programKey}
 }
 
 func (s *source) synthetic(pos token.Pos, obj types.Object) *ast.Ident {
@@ -515,16 +511,24 @@ func (s *source) packageStart() *function {
 			}
 		}
 	}
-	if s.start == nil && s.safety && len(s.inits)+len(s.initialValues()) > 0 {
-		s.addStart(guard.Ptr(guard.At(s.files, 0)), nil, nil)
+	if s.start == nil && s.safety && s.runsCode() {
+		s.addStart(guard.Ptr(guard.At(s.files, 0)), nil)
 	}
+	s.addProgram()
 	return s.start
 }
+
+// runsCode reports whether Go does something to initialize the package.
+func (s *source) runsCode() bool { return len(s.inits)+len(s.initialValues()) > 0 }
+
+// startWritten reports whether the package has a package contract.
+func (s *source) startWritten() bool { return s.start != nil && s.startPos.IsValid() }
 
 // stated lists the package variables that the contracts of a function name with
 // &x, which is how they ask for permission. The function needs these even if
 // its body doesn't use them. The package contract can name all variables.
 func (s *source) stated(f *function) []*types.Var {
+	s = f.src
 	if f == s.program {
 		return nil
 	}
@@ -576,7 +580,7 @@ func (s *source) statedBy(f *function, d *declaration) []*types.Var {
 }
 
 // variableNamed finds the package variable that x or p.x means in a contract of
-// the function, where p is the name of the package.
+// the function, where p is the name of the package or of an imported one.
 func (s *source) variableNamed(f *function, d *declaration, x *expr) *types.Var {
 	hidden := func(name string) bool {
 		is := func(p param) bool { return p.name == name }
@@ -586,33 +590,53 @@ func (s *source) variableNamed(f *function, d *declaration, x *expr) *types.Var 
 		obj := s.visibleIn(f, name)
 		return obj != nil && obj.Parent() != s.pkg.Scope() && obj.Parent() != types.Universe
 	}
-	switch {
-	case x.form == nameExpr:
-		if hidden(x.text) {
-			return nil
+	if x.form == nameExpr {
+		if v, ok := s.pkg.Scope().Lookup(x.text).(*types.Var); ok && !hidden(x.text) && s.packageVariable(v) {
+			return v
 		}
-	case x.form != fieldExpr || x.arg(0).form != nameExpr || x.arg(0).text != s.pkg.Name() || hidden(s.pkg.Name()):
 		return nil
 	}
-	if v, ok := s.pkg.Scope().Lookup(x.text).(*types.Var); ok && s.packageVariable(v) {
-		return v
+	if x.form != fieldExpr || x.arg(0).form != nameExpr || hidden(x.arg(0).text) {
+		return nil
+	}
+	pkg := s.specFor(s.goFile(f)).imports.packages[x.arg(0).text]
+	if pkg == nil && x.arg(0).text == s.pkg.Name() {
+		pkg = s.pkg
+	}
+	if pkg != nil {
+		if v, ok := pkg.Scope().Lookup(x.text).(*types.Var); ok && s.packageVariable(v) {
+			return v
+		}
 	}
 	return nil
 }
 
-// startCondition says what Go guarantees before a package is initialized: its
-// variables exist, are distinct and hold zero.
-func (s *source) startCondition(b *binding, l *logic) ir.Value {
+// startCondition says what Go guarantees at the start: the variables of the
+// package exist, are distinct and hold zero. For package.main, this is about
+// the variables of all packages. What the contract states comes last.
+func (s *source) startCondition(b *binding, stated ir.Value) ir.Value {
 	out := []ir.Value{}
 	for i, c := range b.captured() {
-		pos := b.d.name.pos
-		x := &expr{lexeme: lexeme{token.IDENT, c.obj.Name(), pos}, form: nameExpr}
-		at := &expr{lexeme: lexeme{token.AND, "&", pos}, form: unaryExpr, args: []*expr{x}}
-		out = append(out, l.assertion(&expr{lexeme: lexeme{token.IDENT, "write", pos}, form: callExpr, args: []*expr{at}}))
-		value := ir.Value{Type: c.obj.Type(), Node: ir.Deref{Root: ir.Value{Type: guard.Var(b.sig.Params(), i).Type(), Node: ir.Input(i)}}}
-		out = append(out, boolNode(ir.ApplyBuiltin{Op: ir.SameValue, Args: []ir.Value{value, zero(c.obj.Type())}}))
+		if b.fn == s.start && c.obj.Pkg() != s.pkg {
+			continue // the contract asks for these
+		}
+		ptr := ir.Value{Type: guard.Var(b.sig.Params(), i).Type(), Node: ir.Input(i)}
+		value := ir.Value{Type: c.obj.Type(), Node: ir.Deref{Root: ptr}}
+		out = append(out, ir.Value{Type: ir.Assertion(), Node: ir.Permission{Write: true, X: ptr}},
+			boolNode(ir.ApplyBuiltin{Op: ir.SameValue, Args: []ir.Value{value, zero(c.obj.Type())}}))
 	}
-	return conjoinAll(out, boolLiteral(true))
+	return conjoinAll(out, stated)
+}
+
+// ownStart rejects a precondition of a package contract about the variables of
+// the package itself.
+func (s *source) ownStart(b *binding) {
+	pre := &declaration{params: b.d.params, results: b.d.results, requires: b.d.requires, borrows: b.d.borrows}
+	for _, v := range s.statedBy(s.start, pre) {
+		if v.Pkg() == s.pkg {
+			fail(invalid, b.d.name.pos, "Go sets the variable %s to zero before the package starts, so requires and borrows of a package contract can only be about variables of imported packages", v.Name())
+		}
+	}
 }
 
 // needsStart reports a precondition that nobody else would have to show: Go
@@ -623,7 +647,11 @@ func (s *source) needsStart(b *binding) {
 		return
 	}
 	_, init := s.inits[f.decl]
-	if (init || f.key == "main" && s.pkg.Name() == "main") && (s.packageStart() == nil || !s.startPos.IsValid()) {
+	main := f.key == "main" && s.pkg.Name() == "main"
+	if init || main {
+		s.packageStart()
+	}
+	if init && !s.startWritten() || main && s.program == nil {
 		fail(invalid, b.d.name.pos, "Go calls %s itself, so something has to show that its precondition holds. Add a package contract: package { ensures ... }", f.key)
 	}
 }

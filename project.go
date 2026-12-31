@@ -84,8 +84,8 @@ type coverage struct {
 func (v *invocation) project(path string, recursive bool, override string) int {
 	root, err := filepath.Abs(path)
 	must(err)
-	pkgs := v.links.packages(root, recursive)
-	totals := coverage{packages: len(pkgs)}
+	selected := v.open(root, recursive, override)
+	totals := coverage{packages: len(selected.packages)}
 	scope := "declared contracts"
 	if v.spec != "" {
 		scope = "spec " + v.spec
@@ -96,17 +96,11 @@ func (v *invocation) project(path string, recursive bool, override string) int {
 	if v.detailed() {
 		fmt.Printf("Project %s (%s, active non-test files, Go int = %d bits)\n", v.command, scope, ir.WordBits)
 	}
-	for _, p := range pkgs {
+	for _, p := range selected.packages {
 		pkg := guard.Ptr(p)
 		path := pkg.PkgPath
 		d := diagnose(func() {
-			s := packageSource(pkg, override)
-			v.links.attach(s, v.links.dir)
-			if override != "" {
-				rel, err := filepath.Rel(root, s.path)
-				must(err)
-				s.override = filepath.Join(override, rel)
-			}
+			s := selected.source(pkg)
 			v.selectPackage(s)
 			s.validateSpecs()
 			v.typeInvariants += s.showInvariants(v.detailed() || v.command == "generate")
@@ -175,14 +169,14 @@ func (v *invocation) eachDeclaration(visit func(*function, []string)) {
 			}
 		}
 	}
-	if start := s.packageStart(); start != nil && v.spec == "" {
+	if start := s.packageStart(); start != nil && v.spec == "" && (v.safety || s.startWritten()) {
 		each(start, true)
-		if s.program != nil {
-			each(s.program, true)
-		}
+	}
+	if s.program != nil && v.spec == "" {
+		each(s.program, true)
 	}
 	for _, b := range s.interfaces().blocks {
-		if !v.safety && b.hasChecks() && (v.spec == "" || v.spec == b.contract.name.text) && (filter == "" || filter == b.target()) {
+		if !v.safety && b.hasChecks() && (v.spec == "" || v.spec == b.spelled()) && (filter == "" || filter == b.target()) {
 			visit(&function{key: b.target()}, []string{b.key})
 		}
 	}

@@ -1,0 +1,42 @@
+from goverify.GV.Auto use routine
+use goverify.GV.Objects as J
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.issues__3000416_importedImplementationPkg_Interface_contracts as N_pkg
+use goverify.Generated.issues__3000416_importedImplementationPkg_shape_Interface_contracts as N_shape
+use goverify.Generated.issues__3000416_5fclient_main objects shape rect_memory rect_shape_Shape as G
+mod issues__3000416_5fclient_main (objects : J.Objects) (shape : N_shape.Shape objects)
+    (rect_memory : N_pkg.Rect_memory objects)
+    (rect_shape_Shape : N_pkg.Rect_shape_Shape objects shape) where
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps.0;
+      lent = record {
+        apart = grind only routine;
+        full = grind only routine;
+        part = grind only routine;
+      };
+      requires = λ lent can. grind only routine;
+      then = λ r later _ _ returned. record {
+        meets = deps.1;
+        lent = record {
+          apart = grind only (objects.kept, rect_memory.parts, rect_memory.whole,
+              rect_shape_Shape.is, rect_shape_Shape.has, rect_shape_Shape.own,
+              rect_shape_Shape.size_);
+          full = grind only (objects.kept, rect_memory.parts, rect_memory.whole,
+              rect_shape_Shape.is, rect_shape_Shape.has, rect_shape_Shape.own,
+              rect_shape_Shape.size_, returned.frame.own);
+          part = grind only routine;
+        };
+        requires = λ lent can. (grind only routine,
+            (grind only (objects.kept, rect_memory.parts, rect_memory.whole, rect_shape_Shape.is,
+              rect_shape_Shape.has, rect_shape_Shape.own, rect_shape_Shape.size_, can),
+            grind only (objects.kept, rect_memory.parts, rect_memory.whole, rect_shape_Shape.is,
+              rect_shape_Shape.has, rect_shape_Shape.own, rect_shape_Shape.size_,
+              returned.gains.pos)));
+        then = λ r2 later2 _ _ returned2. finishes nothing λ _ _. tt;
+      };
+    })

@@ -180,15 +180,14 @@ func run(args []string) int {
 		fmt.Println("Automatic proof. Existing proof files are preserved and skipped.")
 	}
 	if *name == "" || *all {
-		v.filter = *name
+		v.filter, v.checker.project = *name, true
 		return v.project(path, recursive, *override)
 	}
-	pkgs := v.links.packages(path, false)
-	if len(pkgs) != 1 {
+	selected := v.open(path, false, *override)
+	if len(selected.packages) != 1 {
 		fail(invalid, token.Position{}, "expected one package in %s", path)
 	}
-	src := packageSource(pkgs[0], *override)
-	v.links.attach(src, v.links.dir)
+	src := selected.source(selected.packages[0])
 	v.selectPackage(src)
 	if safety {
 		src.validateSpecs()
@@ -229,6 +228,7 @@ const trust = "antt checked total correctness of the model. Trusted: antt with i
 type invocation struct {
 	spec, filter   string
 	links          linkOptions
+	build          *build // unset for a workspace
 	command        string
 	verbose        bool
 	proofFolders   map[string]bool
@@ -271,11 +271,18 @@ func (v *invocation) selectPackage(s *source) {
 		if v.proofFolders == nil {
 			v.proofFolders = make(map[string]bool)
 		}
-		s.generated = &generation{artifacts: make(map[target]artifact), folders: v.proofFolders, verbose: v.verbose}
+		if s.generated == nil {
+			s.generated = &generation{artifacts: make(map[target]artifact), folders: v.proofFolders, verbose: v.verbose}
+		}
+		if v.build != nil { // the packages share their results
+			v.build.share(s.generated)
+		}
 	}
 	v.src = s
 	v.visiting = map[string]bool{}
-	v.checked = map[string]*proved{}
+	if v.checked == nil || v.build == nil {
+		v.checked = map[string]*proved{}
+	}
 }
 
 func (v *invocation) execute(name string) (int, []string) {

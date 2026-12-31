@@ -164,16 +164,16 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
     bad_first :
         2 * m < args.src.size
         → 16 ≤ (digit (char v (2 * m))).val
-        → err ≡ error G.tag_InvalidByteError (char v (2 * m)).val
+        → err ≡ error G.tag_test_local_hex_InvalidByteError (char v (2 * m)).val
     odd :
         2 * m + 1 ≡ args.src.size
         → (digit (char v (2 * m))).val < 16
-        → err ≡ error G.tag_ErrLength 0
+        → err ≡ error G.tag_test_local_hex_ErrLength 0
     bad_second :
         2 * m + 1 < args.src.size
         → (digit (char v (2 * m))).val < 16
         → (16 ≤ (digit (char v (2 * m + 1))).val)
-          × (err ≡ error G.tag_InvalidByteError (char v (2 * m + 1)).val)
+          × (err ≡ error G.tag_test_local_hex_InvalidByteError (char v (2 * m + 1)).val)
 
   stopped_says : (v : World) (r : Word) (m : ℕ) (err : Error)
       → Is (to_int r) m
@@ -285,8 +285,8 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
 
   names : (v : World) (z : ℤ) (k : ℕ)
       → Is z k
-      → error G.tag_InvalidByteError (at_index mem_bits v args.src (up z)).val
-        ≡ error G.tag_InvalidByteError (char v k).val
+      → error G.tag_test_local_hex_InvalidByteError (at_index mem_bits v args.src (up z)).val
+        ≡ error G.tag_test_local_hex_InvalidByteError (char v k).val
   names v z k is = rw is.0 refl
 
   -- The world after storing byte `i` of the result
