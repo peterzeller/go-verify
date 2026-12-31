@@ -666,7 +666,7 @@ func (d *definitions) structure(t types.Type, prefix, typ string, body term) ter
 
 // define returns the head of a call to a definition in the current world.
 func (p printer) define(def *ir.Definition) term {
-	if def.Owns || !isBool(def.Body.Type) {
+	if def.Owns || !isBool(def.Body.Type) && !ir.IsAssertion(def.Body.Type) {
 		unsupported("the contract definition %s", def.Name)
 	}
 	return p.declare(def, "def_", atom("E.Fact"), func(p printer) term { return p.fact(def.Body) })

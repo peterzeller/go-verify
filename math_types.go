@@ -29,6 +29,7 @@ type mathType struct {
 	alias        *typeRef
 	constructors []constructorDecl // if there is no alias
 	spec         *specFile
+	src          *source
 	named        *types.Named // of the constructors, once it is declared
 	busy         bool         // while its declaration is resolved
 }
@@ -108,6 +109,7 @@ type mathematics struct {
 type definedName struct {
 	d    *declaration
 	spec *specFile
+	src  *source
 }
 
 type constructorRef struct {
@@ -183,11 +185,11 @@ func (s *source) mathematics() *mathematics {
 		for _, name := range slices.Sorted(maps.Keys(sf.decls)) {
 			if d := sf.decls[name]; d.body != nil {
 				declare(d.name)
-				m.defs[name] = &definedName{d, sf}
+				m.defs[name] = &definedName{d, sf, s}
 			}
 		}
 		for _, t := range sf.types {
-			t.spec = sf
+			t.spec, t.src = sf, s
 			name := t.name.text
 			_, contents := ir.ContentsKindOf(name)
 			if contents || builtinNames[name] || name == "assertion" || name == "Self" || types.Universe.Lookup(name) != nil {
@@ -341,32 +343,56 @@ func (r *typeRef) names(pos token.Position, add func(name string, pos token.Posi
 	}
 }
 
+// mathName spells the name x or lib.x of something that a contract file can
+// declare, where lib is an imported package. It is empty for anything else.
+func (l *logic) mathName(x *expr) string {
+	switch x.form {
+	case nameExpr:
+		return x.text
+	case fieldExpr:
+		if pkg := l.importedName(x.arg(0)); pkg != "" {
+			return pkg + "." + x.text
+		}
+	}
+	return ""
+}
+
+// declared finds what a package shares under a name that mathName spells. A
+// shipped contract has nothing of this kind.
+func (l *logic) declared(name string) (*mathematics, string) {
+	pkg, rest, qualified := strings.Cut(name, ".")
+	src := l.src
+	if qualified {
+		src, name = l.src.sourceOf(l.binding.spec.imports.packages[pkg]), rest
+	}
+	if src == nil || !qualified && l.binding.spec.path == "" {
+		return &mathematics{}, name
+	}
+	return src.mathematics(), name
+}
+
 // definition finds a definition and the file that holds it. A shipped
 // contract only sees its own.
 func (l *logic) definition(name string) *definedName {
-	sf := l.binding.spec
-	if sf.path == "" {
+	if sf := l.binding.spec; sf.path == "" {
 		if d := sf.decls[name]; d != nil && d.body != nil {
-			return &definedName{d, sf}
+			return &definedName{d, sf, l.src}
 		}
 		return nil
 	}
-	return l.src.mathematics().defs[name]
+	m, name := l.declared(name)
+	return m.defs[name]
 }
 
 func (l *logic) constructor(name string) (constructorRef, bool) {
-	if l.binding.spec.path == "" {
-		return constructorRef{}, false
-	}
-	c, ok := l.src.mathematics().constructors[name]
+	m, name := l.declared(name)
+	c, ok := m.constructors[name]
 	return c, ok
 }
 
 func (l *logic) mathType(name string) *mathType {
-	if l.binding.spec.path == "" {
-		return nil
-	}
-	return l.src.mathematics().types[name]
+	m, name := l.declared(name)
+	return m.types[name]
 }
 
 // instance gives a declared type its arguments.
@@ -377,8 +403,8 @@ func (l *logic) instance(t *mathType, args []types.Type, pos token.Position) typ
 		fail(unsupported, t.name.pos, "the declaration of %s depends on itself; only a field of a constructor can have the type %s, with the same type parameters", name, name)
 	}
 	if t.alias != nil {
-		defer l.src.resolving(t)()
-		inner := newLogic(l.src, emptyBinding(t.spec, t.name), false)
+		defer t.src.resolving(t)()
+		inner := newLogic(t.src, emptyBinding(t.spec, t.name), false)
 		inner.types = typeScope(t.params, args)
 		return inner.typ(t.alias, t.name.pos)
 	}
@@ -387,11 +413,11 @@ func (l *logic) instance(t *mathType, args []types.Type, pos token.Position) typ
 			fail(unsupported, pos, "%s as the type %s of %s", ir.TypeString(a), t.params[i].name.text, name)
 		}
 	}
-	named := l.src.declareType(t)
-	if l.src.declaring == 0 {
-		for _, sf := range l.src.mathematics().specs {
+	named := t.src.declareType(t)
+	if t.src.declaring == 0 {
+		for _, sf := range t.src.mathematics().specs {
 			if sf.shared != nil {
-				l.src.definitionFile(sf)
+				t.src.definitionFile(sf)
 			}
 		}
 	}

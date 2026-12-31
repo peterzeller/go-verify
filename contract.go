@@ -30,6 +30,8 @@ type logic struct {
 	inside  *declaration          // the definition that is being elaborated
 	parts   *ownedParts           // in a definition that owns memory
 	scope   *interfaceScope       // in a part of an interface contract
+	// fieldsOf is the path of another package whose lowercase fields can be read.
+	fieldsOf string
 }
 
 // terms holds the placeholders and definitions of one contract.
@@ -39,6 +41,8 @@ type terms struct {
 	defs map[*declaration][]*ir.Definition // a generic one has several instances
 	// pending are the placeholders of constructors without all type arguments.
 	pending map[string]*pendingConstructor
+	// objects are lowercase constants and types of imported packages.
+	objects map[string]types.Object
 	// conditions are the blocks whose condition is being elaborated.
 	conditions map[*implementation]bool
 }
@@ -50,7 +54,7 @@ var placeholderID = regexp.MustCompile(`·[0-9]+`)
 func newLogic(s *source, b *binding, post bool) *logic {
 	l := &logic{
 		src: s, binding: b, names: map[string]ir.Value{}, stack: map[*declaration]*ir.Definition{},
-		terms: &terms{held: map[string]ir.Value{}, defs: map[*declaration][]*ir.Definition{}, pending: map[string]*pendingConstructor{}},
+		terms: &terms{held: map[string]ir.Value{}, defs: map[*declaration][]*ir.Definition{}, pending: map[string]*pendingConstructor{}, objects: map[string]types.Object{}},
 	}
 	params := l.inputs()
 	maps.Copy(l.names, params)
@@ -215,7 +219,11 @@ func (l *logic) typ(ref *typeRef, pos token.Position) types.Type {
 		if obj == nil && ref.name == "natural" && ref.qualifier == "" {
 			return ir.Natural()
 		}
-		if t := l.mathType(ref.name); t != nil && obj == nil && ref.qualifier == "" {
+		spelling := ref.name
+		if ref.qualifier != "" {
+			spelling = ref.qualifier + "." + ref.name
+		}
+		if t := l.mathType(spelling); t != nil && obj == nil {
 			var args []types.Type
 			for _, a := range ref.args {
 				args = append(args, l.typ(a, pos))
@@ -232,7 +240,7 @@ func (l *logic) typ(ref *typeRef, pos token.Position) types.Type {
 		if ref.name == "assertion" {
 			fail(invalid, pos, "assertion can only be the result type of a definition")
 		}
-		fail(invalid, pos, "unknown type %s", ref.name)
+		fail(invalid, pos, "unknown type %s", spelling)
 	}
 	if ref.kind == pointerRef && guard.Ptr(ref.elem).name != "" {
 		if obj, ok := l.binding.spec.lookupType(l.src.pkg, ref.elem).(*types.TypeName); ok {
@@ -411,6 +419,19 @@ func (l *logic) elaborate(x *expr) ast.Expr {
 				}
 				return l.hold(ir.Value{Type: v.Type(), Node: ir.ErrorValue{Package: imported.Path(), Name: x.text}}, x.text)
 			}
+			name := pkg + "." + x.text
+			if d := l.definition(name); d != nil {
+				return l.definitionValue(d, nil, x.pos)
+			}
+			if c, ok := l.constructor(name); ok {
+				return l.construct(c, nil, &expr{lexeme: x.lexeme, form: nameExpr})
+			}
+			if obj := imported.Scope().Lookup(x.text); obj != nil && !obj.Exported() {
+				// Go hides this name, so use another one for it.
+				id := name + "·" + constant.MakeInt64(int64(len(l.terms.objects))).ExactString()
+				l.terms.objects[id] = obj
+				return ast.NewIdent(id)
+			}
 			return &ast.SelectorExpr{X: ast.NewIdent(pkg), Sel: ast.NewIdent(x.text)}
 		}
 		if l.qualified(x) {
@@ -424,11 +445,11 @@ func (l *logic) elaborate(x *expr) ast.Expr {
 		if v, ok := l.heldAs(base, ir.IsInductive); ok {
 			return l.hold(l.component(v, x), x.text)
 		}
-		return &ast.SelectorExpr{X: base, Sel: ast.NewIdent(x.text)}
+		return l.selector(base, x)
 	case instanceExpr:
 		return l.generic(x)
 	case indexExpr:
-		if x.types != nil && l.isGeneric(x.arg(0).text) {
+		if x.types != nil && l.isGeneric(l.mathName(x.arg(0))) {
 			return l.generic(x)
 		}
 		base := l.elaborate(x.arg(0))
@@ -505,6 +526,34 @@ func (l *logic) unavailable(name string, v *types.Var, pos token.Position) {
 		fail(invalid, pos, "%s doesn't use the package variable %s, so its contract has to ask for permission before it can name it, for example with borrows read(&%s)", f.key, name, name)
 	}
 	fail(invalid, pos, "a contract cannot read the package variable %s", name)
+}
+
+// selector elaborates e.x. A contract can also name the lowercase fields of a
+// type from another package.
+func (l *logic) selector(base ast.Expr, x *expr) ast.Expr {
+	e := &ast.SelectorExpr{X: base, Sel: ast.NewIdent(x.text)}
+	if ast.IsExported(x.text) || l.src.build == nil {
+		return e
+	}
+	t := l.typeOf(base, x.pos)
+	if t == nil || isLogical(t) {
+		return e
+	}
+	if p, ok := t.Underlying().(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	st, ok := t.Underlying().(*types.Struct)
+	if !ok {
+		return e
+	}
+	for f := range st.Fields() {
+		if f.Name() == x.text && f.Pkg() != l.src.pkg && l.src.sourceOf(f.Pkg()) != nil {
+			inner := *l
+			inner.fieldsOf = f.Pkg().Path()
+			return l.hold(inner.eval(&ast.SelectorExpr{X: l.hold(l.eval(base, x.pos, nil), x.text), Sel: ast.NewIdent(x.text)}, x.pos, nil), x.text)
+		}
+	}
+	return e
 }
 
 // exactAccess indexes a slice or string with an integer.
@@ -669,7 +718,11 @@ func (l *logic) values(info *types.Info) map[types.Object]ir.Value {
 // check type-checks the Go parts of an expression with the declared types
 // of its placeholders.
 func (l *logic) check(e ast.Expr, pos token.Position, want types.Type, info *types.Info) expressionBuilder {
-	pkg := types.NewPackage(l.src.pkg.Path(), "contract")
+	path := l.src.pkg.Path()
+	if l.fieldsOf != "" {
+		path = l.fieldsOf
+	}
+	pkg := types.NewPackage(path, "contract")
 	ast.Inspect(e, func(n ast.Node) bool {
 		if u, ok := n.(*ast.UnaryExpr); ok && u.Op == token.AND {
 			fail(unsupported, pos, "an address in a contract can only be compared, as in &xs[i] == &ys[j], or stand in read or write")
@@ -692,6 +745,12 @@ func (l *logic) check(e ast.Expr, pos token.Position, want types.Type, info *typ
 			}
 			pkg.Scope().Insert(types.NewVar(token.NoPos, pkg, id.Name, v.Type))
 			return true
+		}
+		switch obj := l.terms.objects[id.Name].(type) {
+		case *types.Const:
+			pkg.Scope().Insert(types.NewConst(obj.Pos(), obj.Pkg(), id.Name, obj.Type(), obj.Val()))
+		case *types.TypeName:
+			pkg.Scope().Insert(types.NewTypeName(obj.Pos(), pkg, id.Name, obj.Type()))
 		}
 		switch obj := l.src.pkg.Scope().Lookup(id.Name).(type) {
 		case *types.Const:
@@ -1133,6 +1192,13 @@ func (l *logic) methodCall(x *expr) ast.Expr {
 			}
 			a := l.value(x.arg(0), guard.Predeclared(from))
 			return l.hold(ir.Value{Type: guard.Predeclared(to), Node: ir.ApplyBuiltin{Op: ir.FloatBits, Args: []ir.Value{a}}}, name)
+		}
+		spelling := pkg + "." + callee.text
+		if d := l.definition(spelling); d != nil {
+			return l.definitionCall(d, nil, x)
+		}
+		if c, ok := l.constructor(spelling); ok {
+			return l.construct(c, nil, &expr{lexeme: x.lexeme, form: callExpr, args: x.args})
 		}
 		out := &ast.CallExpr{Fun: l.elaborate(callee)}
 		for _, a := range x.args {

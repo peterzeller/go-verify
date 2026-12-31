@@ -312,7 +312,7 @@ func (p *parser) expression(minPrec int) *expr {
 			continue
 		}
 		var args []*typeRef
-		if x.form == nameExpr {
+		if x.form == nameExpr || x.form == fieldExpr && x.arg(0).form == nameExpr {
 			var only bool
 			if args, only = p.typeArguments(); only {
 				x = &expr{lexeme: x.lexeme, form: instanceExpr, args: []*expr{x}, types: args}
@@ -346,7 +346,7 @@ func (p *parser) expression(minPrec int) *expr {
 		}
 		p.pop()
 		if form == satisfiesExpr {
-			x = &expr{lexeme: p.name(), form: form, args: []*expr{x}}
+			x = &expr{lexeme: p.qualifiedName(), form: form, args: []*expr{x}}
 			continue
 		}
 		if form != implicationExpr {

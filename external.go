@@ -90,7 +90,7 @@ func (p *parser) opaqueSpec(scope *externalScope) {
 func (sf *specFile) lookupType(pkg *types.Package, ref *typeRef) types.Object {
 	ref = guard.Ptr(ref)
 	if ref.qualifier != "" {
-		if imported := sf.imports.packages[ref.qualifier]; imported != nil && token.IsExported(ref.name) {
+		if imported := sf.imports.packages[ref.qualifier]; imported != nil {
 			return imported.Scope().Lookup(ref.name)
 		}
 		return nil
