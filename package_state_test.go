@@ -42,8 +42,8 @@ func TestPackageStateErrors(t *testing.T) {
 		{"nobody shows the precondition of init", "var n int\nfunc init() { n = 1 }", "func init() { borrows write(&n) requires n == 0 }", invalid, "Add a package contract"},
 
 		{"package contract twice", counter, "package { }\npackage { }", invalid, "duplicate package contract"},
-		{"package contract with a precondition", counter, "package { requires n == 0 }", invalid, "has no other precondition"},
-		{"package contract with a permission", counter, "package { borrows write(&n) }", invalid, "has no other precondition"},
+		{"package contract with a precondition", counter, "package { requires n == 0 }", invalid, "can only be about variables of imported packages"},
+		{"package contract with a permission", counter, "package { borrows write(&n) }", invalid, "can only be about variables of imported packages"},
 		{"package contract without a block", counter, "package\nfunc F() int { borrows write(&n) }", invalid, ""},
 
 		// A variable can hold a function that uses the variable.

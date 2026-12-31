@@ -169,11 +169,11 @@ func (v *invocation) eachDeclaration(visit func(*function, []string)) {
 			}
 		}
 	}
-	if start := s.packageStart(); start != nil && v.spec == "" {
+	if start := s.packageStart(); start != nil && v.spec == "" && (v.safety || s.startWritten()) {
 		each(start, true)
-		if s.program != nil {
-			each(s.program, true)
-		}
+	}
+	if s.program != nil && v.spec == "" {
+		each(s.program, true)
 	}
 	for _, b := range s.interfaces().blocks {
 		if !v.safety && b.hasChecks() && (v.spec == "" || v.spec == b.contract.name.text) && (filter == "" || filter == b.target()) {

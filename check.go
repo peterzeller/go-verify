@@ -21,7 +21,7 @@ type checker struct {
 	named      string        // the key of the function to check
 	visiting   map[string]bool
 	checked    map[string]*proved
-	failed     map[string]diagnostic // searches without a result
+	failed     map[string]diagnostic   // searches without a result
 	clean      bool                    // the --no-cache option
 	projects   map[string]*anttProject // by module root
 	tmp        string                  // for projects without a cache

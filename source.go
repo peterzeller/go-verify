@@ -28,7 +28,9 @@ type source struct {
 	literals             map[*ast.FuncLit]*function
 	byObject             map[*types.Func]*function
 	inits                map[*ast.FuncDecl]string // see initKeys
-	start, program       *function                // see addStart
+	start, program       *function                // see addStart and addProgram
+	programStart         *programStart
+	programKnown         bool
 	startPos             token.Position
 	contracts            map[string]*specFile
 	invariants           map[*types.TypeName]*resolvedInvariant
@@ -122,7 +124,7 @@ func (s *source) specAt(path string) *specFile {
 		s.resolveInits(sf)
 		if d := sf.decls[startKey]; d != nil {
 			if file := s.fileOf(sf.path); file != nil { // a missing one is reported elsewhere
-				s.addStart(file, sf, d)
+				s.addStart(file, d)
 			}
 		}
 		// The variables that a function needs depend on all contracts.

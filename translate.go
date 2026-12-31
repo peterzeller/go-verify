@@ -70,7 +70,8 @@ func (s *source) signature(b *binding) *ir.Contract {
 	p.Borrows = entry.clauses(d.borrows.exprs)
 	p.Pre = entry.clauses(d.requires.exprs)
 	if s.starts(b.fn) {
-		p.Pre = s.startCondition(b, entry)
+		s.ownStart(b)
+		p.Pre = s.startCondition(b, p.Pre)
 	}
 	for i, c := range slices.Backward(b.captured()) {
 		if c.ref {
@@ -94,6 +95,9 @@ func (s *source) translate(name string) artifact {
 		fail(unsupported, s.pos(fn), "missing Go body")
 	}
 	s.needsStart(b)
+	if s.program != nil && b.fn == s.program {
+		s.checkProgram(b)
+	}
 	p := &ir.Program{Contract: s.signature(b), LocalNames: make(map[ir.Local]string)}
 	t := &translation{source: s, binding: b, program: p, annotations: map[ast.Node]*annotation{}, points: map[point][]*annotation{}, reached: map[*annotation]bool{}, ordinals: map[ast.Node]int{}, rejected: map[string]bool{}}
 	t.matchPlaces()

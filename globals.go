@@ -370,28 +370,26 @@ const startKey = "package"
 // packageContract parses what holds after the initialization of the package:
 //
 //	package { ensures ... }
+//
+// It can also ask for something from the packages that it imports.
 func (p *parser) packageContract(pos token.Position, data []byte) *declaration {
 	d := &declaration{name: lexeme{token.IDENT, startKey, pos}}
 	if p.cur().text != "{" {
 		p.want("{")
 	}
 	p.contract(d, data)
-	if len(d.requires.exprs)+len(d.borrows.exprs)+len(d.decreases.exprs)+len(d.implements) > 0 || d.memory != nil {
-		fail(invalid, pos, "a package starts with its variables set to zero and has no other precondition, so its contract allows only ensures, assumes, uses and contracts of function literals")
+	if len(d.decreases.exprs)+len(d.implements) > 0 || d.memory != nil {
+		fail(invalid, pos, "a package contract allows only requires, borrows, ensures, assumes, uses and contracts of function literals")
 	}
 	return d
 }
-
-// programKey is the name of the function that starts a program. No literal in
-// an initial value can have it, since main is a function there.
-const programKey = startKey + ".main"
 
 // addStart registers the function for a package contract. It does what Go does
 // before anything else can use the package: it sets the variables in the order
 // of their dependencies and calls the init functions.
 //
-// The contract is in the file sf. In safety mode, it can be missing.
-func (s *source) addStart(file *ast.File, sf *specFile, d *declaration) {
+// The contract can be missing, see packageStart and programParts.
+func (s *source) addStart(file *ast.File, d *declaration) {
 	at := file.Package
 	if d != nil {
 		if s.start != nil {
@@ -414,27 +412,6 @@ func (s *source) addStart(file *ast.File, sf *specFile, d *declaration) {
 		}
 	}
 	s.start = s.syntheticFunction(startKey, at, body)
-
-	// Go then calls main. The package contract has to give what main requires.
-	main := s.functions["main"]
-	if d == nil || s.pkg.Name() != "main" || main == nil || !s.demanding(main) {
-		return
-	}
-	s.program = s.syntheticFunction(programKey, at, []ast.Stmt{
-		s.syntheticCall(at, s.info.Defs[s.start.decl.Name]),
-		s.syntheticCall(main.decl.Name.Pos(), s.info.Defs[main.decl.Name]),
-	})
-	// Only this function calls main, so it takes the clauses about that.
-	call := &declaration{name: lexeme{token.IDENT, programKey, d.name.pos}}
-	if use, ok := d.uses["main"]; ok {
-		call.uses = map[string]lexeme{"main": use}
-		delete(d.uses, "main")
-	}
-	if pos, ok := d.assumes["main"]; ok {
-		call.assumes = map[string]token.Position{"main": pos}
-		delete(d.assumes, "main")
-	}
-	sf.decls[programKey], sf.specKeys[programKey] = call, []string{programKey}
 }
 
 func (s *source) synthetic(pos token.Pos, obj types.Object) *ast.Ident {
@@ -534,11 +511,18 @@ func (s *source) packageStart() *function {
 			}
 		}
 	}
-	if s.start == nil && s.safety && len(s.inits)+len(s.initialValues()) > 0 {
-		s.addStart(guard.Ptr(guard.At(s.files, 0)), nil, nil)
+	if s.start == nil && s.safety && s.runsCode() {
+		s.addStart(guard.Ptr(guard.At(s.files, 0)), nil)
 	}
+	s.addProgram()
 	return s.start
 }
+
+// runsCode reports whether Go does something to initialize the package.
+func (s *source) runsCode() bool { return len(s.inits)+len(s.initialValues()) > 0 }
+
+// startWritten reports whether the package has a package contract.
+func (s *source) startWritten() bool { return s.start != nil && s.startPos.IsValid() }
 
 // stated lists the package variables that the contracts of a function name with
 // &x, which is how they ask for permission. The function needs these even if
@@ -627,19 +611,32 @@ func (s *source) variableNamed(f *function, d *declaration, x *expr) *types.Var 
 	return nil
 }
 
-// startCondition says what Go guarantees before a package is initialized: its
-// variables exist, are distinct and hold zero.
-func (s *source) startCondition(b *binding, l *logic) ir.Value {
+// startCondition says what Go guarantees at the start: the variables of the
+// package exist, are distinct and hold zero. For package.main, this is about
+// the variables of all packages. What the contract states comes last.
+func (s *source) startCondition(b *binding, stated ir.Value) ir.Value {
 	out := []ir.Value{}
 	for i, c := range b.captured() {
-		pos := b.d.name.pos
-		x := &expr{lexeme: lexeme{token.IDENT, c.obj.Name(), pos}, form: nameExpr}
-		at := &expr{lexeme: lexeme{token.AND, "&", pos}, form: unaryExpr, args: []*expr{x}}
-		out = append(out, l.assertion(&expr{lexeme: lexeme{token.IDENT, "write", pos}, form: callExpr, args: []*expr{at}}))
-		value := ir.Value{Type: c.obj.Type(), Node: ir.Deref{Root: ir.Value{Type: guard.Var(b.sig.Params(), i).Type(), Node: ir.Input(i)}}}
-		out = append(out, boolNode(ir.ApplyBuiltin{Op: ir.SameValue, Args: []ir.Value{value, zero(c.obj.Type())}}))
+		if b.fn == s.start && c.obj.Pkg() != s.pkg {
+			continue // the contract asks for these
+		}
+		ptr := ir.Value{Type: guard.Var(b.sig.Params(), i).Type(), Node: ir.Input(i)}
+		value := ir.Value{Type: c.obj.Type(), Node: ir.Deref{Root: ptr}}
+		out = append(out, ir.Value{Type: ir.Assertion(), Node: ir.Permission{Write: true, X: ptr}},
+			boolNode(ir.ApplyBuiltin{Op: ir.SameValue, Args: []ir.Value{value, zero(c.obj.Type())}}))
 	}
-	return conjoinAll(out, boolLiteral(true))
+	return conjoinAll(out, stated)
+}
+
+// ownStart rejects a precondition of a package contract about the variables of
+// the package itself.
+func (s *source) ownStart(b *binding) {
+	pre := &declaration{params: b.d.params, results: b.d.results, requires: b.d.requires, borrows: b.d.borrows}
+	for _, v := range s.statedBy(s.start, pre) {
+		if v.Pkg() == s.pkg {
+			fail(invalid, b.d.name.pos, "Go sets the variable %s to zero before the package starts, so requires and borrows of a package contract can only be about variables of imported packages", v.Name())
+		}
+	}
 }
 
 // needsStart reports a precondition that nobody else would have to show: Go
@@ -650,7 +647,11 @@ func (s *source) needsStart(b *binding) {
 		return
 	}
 	_, init := s.inits[f.decl]
-	if (init || f.key == "main" && s.pkg.Name() == "main") && (s.packageStart() == nil || !s.startPos.IsValid()) {
+	main := f.key == "main" && s.pkg.Name() == "main"
+	if init || main {
+		s.packageStart()
+	}
+	if init && !s.startWritten() || main && s.program == nil {
 		fail(invalid, b.d.name.pos, "Go calls %s itself, so something has to show that its precondition holds. Add a package contract: package { ensures ... }", f.key)
 	}
 }
