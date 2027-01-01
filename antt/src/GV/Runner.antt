@@ -1,7 +1,7 @@
 -- The other half of a comparison with real Go: how to decide the conditions of
 -- a program, and how inputs and results travel as lists of numbers.
 -- `goverify.GV.Execute` has the runs. No proof uses this file.
-from Prim.Native.Nat use max, suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use max, suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 use goverify.GV.Access as A
 use goverify.GV.Cmd as C
 from goverify.GV.Cmd use Program
@@ -17,7 +17,7 @@ use native.Int as Z
 from native.Int use ℤ
 use native.Rat as Q
 from native.Rat use ℚ, ℚ_discrete, 𝟘, 𝟙
-from std.Bool use Bool, false, true, true≢false, ◌&&◌
+from std.Bool use Bool, false, true, true≢false, ◌&&◌, ◌||◌
 from std.List use List, List-discrete, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
@@ -352,7 +352,7 @@ slice {A} m a = record {
       let start = if_ new s.offset 0 in
       known i s.id
       ∷ number s.nil
-      ∷ if_ new 0 s.offset
+      ∷ if_ (new || N.eqb s.capacity 0) 0 s.offset
       ∷ s.size
       ∷ s.capacity
       ∷ (list a).write i w (mapped (λ j. m.dec (w.heap (s.id, start + j))) (upto n));
@@ -393,7 +393,8 @@ abbrev pub Choice : Type 0
 Choice = ℕ × ℕ × ℕ × ℕ
 
 abbrev pub chosen : (ℕ → ℕ) → List Choice → ℕ → ℕ → ℕ → ℕ
-chosen other [] layout old n = other n
+chosen other [] zero old n = other n - n  -- a position among the keys of a map
+chosen other [] (suc layout) old n = other n
 chosen other ((l, o, m, c) ∷ rest) layout old n =
     if_ (N.eqb l layout && N.eqb o old && N.eqb m n) c (chosen other rest layout old n)
 

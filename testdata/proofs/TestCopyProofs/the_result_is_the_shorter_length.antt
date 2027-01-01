@@ -1,0 +1,17 @@
+from goverify.GV.Auto use literals, maps, written
+from goverify.GV.Collect use collections
+from goverify.GV.Copy use after_copy, copies
+from goverify.GV.Permission use writable
+from goverify.GV.Proof use unchanged
+from goverify.GV.Solve use auto
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.F as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      copies _ _ _ _ _ start.valid (λ i h. writable args.b (unchanged start) i (omega h))
+        λ later copied.
+          finishes (after_copy copied (unchanged start)) λ back can given.
+            unfold literals in grind only (auto, maps, written, collections, given))

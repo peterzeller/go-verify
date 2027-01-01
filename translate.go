@@ -242,12 +242,17 @@ func (v *valueBuilder) callStatement(c *ast.CallExpr) ir.Cmd {
 	if cmd := v.neverRuns(c); cmd != nil {
 		return cmd
 	}
+	var seq steps
+	if _, name := builtinCall(v.info, c); name == "copy" {
+		v.checkOrder(c)
+		v.copyElements(c, &seq)
+		return seq.then(ir.Skip{})
+	}
 	name, actuals := v.callee(c)
 	if name == "" {
 		v.rejectCall(c)
 	}
 	v.checkOrder(c)
-	var seq steps
 	v.call(c, name, actuals, &seq)
 	return seq.then(ir.Skip{})
 }

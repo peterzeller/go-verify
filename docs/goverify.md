@@ -471,7 +471,11 @@ Each Go loop needs exactly one `loop` block with at least one `invariant`. Prove
 
 An indexed loop needs one integer `decreases` expression. Its value must be nonnegative and strictly smaller after each completed iteration. The indexed example converts both operands before subtraction. The proof also establishes that the Go increment cannot wrap.
 
-Slice ranges support `for range xs`, `for i := range xs` and `for i, v := range xs`, including blank identifiers. Use a slice variable or a field such as `c.Tokens` as the range source. Reaching the field through a pointer must be safe even for an empty slice. An index-only range does not read the element. A value binding reads the element at the current backing location. For the number of finished iterations, choose a name with `as`, for example `loop as done` or `loop 2 as k`. The per-iteration bindings are unavailable at this loop's head. The [range example](../examples/ranged) initializes `m` with the first element before the loop and visits that element again.
+### Range loops
+
+`range` works over slices, arrays, pointers to arrays, integers and [maps](#range-over-a-map). Variables can be declared with `:=`, left out, or exist already, as in `for i, xs[0] = range ys`. Ranges over strings, channels and functions are unsupported.
+
+The range source is evaluated once. Reaching the field through a pointer must be safe even for an empty slice. An index-only range does not read the element. A value binding reads the element at the current backing location. For an array, Go copies the array before the loop, and for a pointer to an array it reads the current element. For the number of finished iterations, choose a name with `as`, for example `loop as done` or `loop 2 as k`. The per-iteration bindings are unavailable at this loop's head. The [range example](../examples/ranged) initializes `m` with the first element before the loop and visits that element again.
 
 ```text
 loop as done {
@@ -480,6 +484,27 @@ loop as done {
 ```
 
 The model uses the fixed slice length, and the body has to terminate. A user-supplied `decreases` clause on a range loop is an error.
+
+With `=`, the variables keep their last values after the loop, and their old values if there was no iteration. An invariant says so, such as `i == n - 1` for `loop as n` in [Last](../examples/ranges/ranges.goverify).
+
+### Range over a map
+
+Go visits the entries of a map in any order, so a proof has to hold for every order. Here, `loop as visited` names the set of keys that the loop has finished.
+
+```text
+func LargestKey(m map[uint]string) uint {
+    borrows read(m)
+    ensures forall k in m { k <= result }
+    loop as visited {
+        invariant forall k in visited { k <= largest }
+    }
+}
+```
+
+- At the end, `visited` holds all keys of the map.
+- The body may change the values of the map, as [Reset](../examples/ranges/ranges.goverify) does, but the keys must stay the same. Go doesn't say whether a loop visits a key that its body adds. The verifier adds this condition to the invariant, so the search reports a goal about `m` if the proof can't show it.
+- The number of iterations can't be compared with `len(m)` yet.
+- `go-verify test` runs the loop in the order that Go picks, so the same `--case` can give another result.
 
 Unlabeled `break` and `continue` target the innermost loop. Each path has its own obligations.
 

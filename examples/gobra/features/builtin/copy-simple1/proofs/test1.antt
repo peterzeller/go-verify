@@ -1,0 +1,257 @@
+from goverify.GV.Auto use constants, routine
+from goverify.GV.Copy use copies, elsewhere
+from goverify.GV.Maps use lookup
+from goverify.GV.Parts use parts
+from goverify.GV.Proof use nothing, nothing_lent, reads_old, writes_old
+from goverify.GV.Sound use Conditions, valid_new
+from goverify.GV.Steps use finishes
+from goverify.GV.World use at_index
+use goverify.Generated.features_builtin_copy_2dsimple1_test1 as G
+from std.Path use refl
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (grind only routine, (grind only routine, (grind only routine,
+      copies _ _ _ _ _ (valid_new (valid_new start.valid)) (grind only routine) λ later copied.
+        record {
+          meets = deps;
+          lent = nothing_lent;
+          requires = λ lent can. unfold constants in refl;
+          then = λ r later2 _ _ returned.
+              (grind only (routine, start.reads, start.apart, reads_old start, writes_old start,
+                  copied.copied, copied.others, elsewhere copied, copied.own, copied.next,
+                  returned.ensures, returned.frame.heap, returned.frame.own, returned.frame.next,
+                  returned.gains.full, returned.gains.part, returned.gains.pos),
+                record {
+                  meets = deps;
+                  lent = nothing_lent;
+                  requires = λ lent can.
+                      unfold at_index in
+                      grind only (routine, parts, start.reads, start.apart, reads_old start,
+                        writes_old start, copied.copied, copied.others, elsewhere copied,
+                        copied.own, copied.next, returned.ensures, returned.frame.heap,
+                        returned.frame.own, returned.frame.next, returned.gains.full,
+                        returned.gains.part, returned.gains.pos);
+                  then = λ r2 later3 _ _ returned2.
+                      (grind only (routine, start.reads, start.apart, reads_old start,
+                          writes_old start, copied.copied, copied.others, elsewhere copied,
+                          copied.own, copied.next, returned.ensures, returned.frame.heap,
+                          returned.frame.own, returned.frame.next, returned.gains.full,
+                          returned.gains.part, returned.gains.pos, returned.gains.source,
+                          returned.apart, returned2.ensures, returned2.frame.heap,
+                          returned2.frame.own, returned2.frame.next, returned2.gains.full,
+                          returned2.gains.part),
+                        record {
+                          meets = deps;
+                          lent = nothing_lent;
+                          requires = λ lent can.
+                              unfold at_index in
+                              grind only (routine, parts, start.reads, start.apart, reads_old start,
+                                writes_old start, copied.copied, copied.others, elsewhere copied,
+                                copied.own, copied.next, returned.ensures, returned.frame.heap,
+                                returned.frame.own, returned.frame.next, returned.gains.full,
+                                returned.gains.part, returned.gains.pos, returned.gains.source,
+                                returned.apart, returned2.ensures, returned2.frame.heap,
+                                returned2.frame.own, returned2.frame.next, returned2.gains.full,
+                                returned2.gains.part);
+                          then = λ r3 later4 _ _ returned3.
+                              (grind only (routine, start.reads, start.apart, reads_old start,
+                                  writes_old start, copied.copied, copied.others, elsewhere copied,
+                                  copied.own, copied.next, returned.ensures, returned.frame.heap,
+                                  returned.frame.own, returned.frame.next, returned.gains.full,
+                                  returned.gains.part, returned.gains.pos, returned.gains.source,
+                                  returned.apart, returned2.ensures, returned2.frame.heap,
+                                  returned2.frame.own, returned2.frame.next, returned2.gains.full,
+                                  returned2.gains.part, returned2.gains.pos, returned2.gains.source,
+                                  returned2.apart, returned3.ensures, returned3.frame.heap,
+                                  returned3.frame.own, returned3.frame.next, returned3.gains.full),
+                                record {
+                                  meets = deps;
+                                  lent = nothing_lent;
+                                  requires = λ lent can.
+                                      unfold constants in
+                                      grind only (lookup, start.reads, start.apart, reads_old start,
+                                        writes_old start, copied.copied, copied.others,
+                                        elsewhere copied, copied.own, copied.next, returned.ensures,
+                                        returned.frame.heap, returned.frame.own,
+                                        returned.frame.next, returned.gains.full,
+                                        returned.gains.part, returned.gains.pos,
+                                        returned.gains.source, returned.apart, returned2.ensures,
+                                        returned2.frame.heap, returned2.frame.own,
+                                        returned2.frame.next, returned2.gains.full,
+                                        returned2.gains.part, returned2.gains.pos,
+                                        returned2.gains.source, returned2.apart, returned3.ensures,
+                                        returned3.frame.heap, returned3.frame.own,
+                                        returned3.frame.next, returned3.gains.full);
+                                  then = λ r4 later5 _ _ returned4.
+                                      (grind only (routine, start.reads, start.apart,
+                                          reads_old start, writes_old start, copied.copied,
+                                          copied.others, elsewhere copied, copied.own, copied.next,
+                                          returned.ensures, returned.frame.heap, returned.frame.own,
+                                          returned.frame.next, returned.gains.full,
+                                          returned.gains.part, returned.gains.pos,
+                                          returned.gains.source, returned.apart, returned2.ensures,
+                                          returned2.frame.heap, returned2.frame.own,
+                                          returned2.frame.next, returned2.gains.full,
+                                          returned2.gains.part, returned2.gains.pos,
+                                          returned2.gains.source, returned2.apart,
+                                          returned3.ensures, returned3.frame.heap,
+                                          returned3.frame.own, returned3.frame.next,
+                                          returned3.gains.full, returned3.gains.part,
+                                          returned3.gains.pos, returned3.gains.source,
+                                          returned3.apart, returned4.ensures, returned4.frame.heap,
+                                          returned4.frame.own),
+                                        record {
+                                          meets = deps;
+                                          lent = nothing_lent;
+                                          requires = λ lent can.
+                                              unfold constants in
+                                              grind only (lookup, start.reads, start.apart,
+                                                reads_old start, writes_old start, copied.copied,
+                                                copied.others, elsewhere copied, copied.own,
+                                                copied.next, returned.ensures, returned.frame.heap,
+                                                returned.frame.own, returned.frame.next,
+                                                returned.gains.full, returned.gains.part,
+                                                returned.gains.pos, returned.gains.source,
+                                                returned.apart, returned2.ensures,
+                                                returned2.frame.heap, returned2.frame.own,
+                                                returned2.frame.next, returned2.gains.full,
+                                                returned2.gains.part, returned2.gains.pos,
+                                                returned2.gains.source, returned2.apart,
+                                                returned3.ensures, returned3.frame.heap,
+                                                returned3.frame.own, returned3.frame.next,
+                                                returned3.gains.full, returned3.gains.part,
+                                                returned3.gains.pos, returned3.gains.source,
+                                                returned3.apart, returned4.ensures,
+                                                returned4.frame.heap, returned4.frame.own);
+                                          then = λ r5 later6 _ _ returned5.
+                                              (grind only (routine, start.reads, start.apart,
+                                                  reads_old start, writes_old start, copied.copied,
+                                                  copied.others, elsewhere copied, copied.own,
+                                                  copied.next, returned.ensures,
+                                                  returned.frame.heap, returned.frame.own,
+                                                  returned.frame.next, returned.gains.full,
+                                                  returned.gains.part, returned.gains.pos,
+                                                  returned.gains.source, returned.apart,
+                                                  returned2.ensures, returned2.frame.heap,
+                                                  returned2.frame.own, returned2.frame.next,
+                                                  returned2.gains.full, returned2.gains.part,
+                                                  returned2.gains.pos, returned2.gains.source,
+                                                  returned2.apart, returned3.ensures,
+                                                  returned3.frame.heap, returned3.frame.own,
+                                                  returned3.frame.next, returned3.gains.full,
+                                                  returned3.gains.part, returned3.gains.pos,
+                                                  returned3.gains.source, returned3.apart,
+                                                  returned4.ensures, returned4.frame.heap,
+                                                  returned4.frame.own, returned4.frame.next,
+                                                  returned4.gains.full, returned4.gains.part,
+                                                  returned4.gains.pos, returned5.frame.own),
+                                                record {
+                                                  meets = deps;
+                                                  lent = nothing_lent;
+                                                  requires = λ lent can.
+                                                      unfold constants in
+                                                      grind only (lookup, start.reads, start.apart,
+                                                        reads_old start, writes_old start,
+                                                        copied.copied, copied.others,
+                                                        elsewhere copied, copied.own, copied.next,
+                                                        returned.ensures, returned.frame.heap,
+                                                        returned.frame.own, returned.frame.next,
+                                                        returned.gains.full, returned.gains.part,
+                                                        returned.gains.pos, returned.gains.source,
+                                                        returned.apart, returned2.ensures,
+                                                        returned2.frame.heap, returned2.frame.own,
+                                                        returned2.frame.next, returned2.gains.full,
+                                                        returned2.gains.part, returned2.gains.pos,
+                                                        returned2.gains.source, returned2.apart,
+                                                        returned3.ensures, returned3.frame.heap,
+                                                        returned3.frame.own, returned3.frame.next,
+                                                        returned3.gains.full, returned3.gains.part,
+                                                        returned3.gains.pos, returned3.gains.source,
+                                                        returned3.apart, returned4.ensures,
+                                                        returned4.frame.heap, returned4.frame.own,
+                                                        returned4.frame.next, returned4.gains.full,
+                                                        returned4.gains.part, returned4.gains.pos,
+                                                        returned4.gains.source, returned4.apart,
+                                                        returned5.ensures, returned5.frame.heap);
+                                                  then = λ r6 later7 _ _ returned6.
+                                                      (grind only (routine, start.reads,
+                                                          start.apart, reads_old start,
+                                                          writes_old start, copied.copied,
+                                                          copied.others, elsewhere copied,
+                                                          copied.own, copied.next, returned.ensures,
+                                                          returned.frame.heap, returned.frame.own,
+                                                          returned.frame.next, returned.gains.full,
+                                                          returned.gains.part, returned.gains.pos,
+                                                          returned.gains.source, returned.apart,
+                                                          returned2.ensures, returned2.frame.heap,
+                                                          returned2.frame.own, returned2.frame.next,
+                                                          returned2.gains.full,
+                                                          returned2.gains.part, returned2.gains.pos,
+                                                          returned2.gains.source, returned2.apart,
+                                                          returned3.ensures, returned3.frame.heap,
+                                                          returned3.frame.own, returned3.frame.next,
+                                                          returned3.gains.full,
+                                                          returned3.gains.part, returned3.gains.pos,
+                                                          returned3.gains.source, returned3.apart,
+                                                          returned4.ensures, returned4.frame.heap,
+                                                          returned4.frame.own, returned4.frame.next,
+                                                          returned4.gains.full,
+                                                          returned4.gains.part, returned4.gains.pos,
+                                                          returned5.frame.own, returned5.frame.next,
+                                                          returned5.gains.full,
+                                                          returned5.gains.part,
+                                                          returned6.frame.heap, returned6.frame.own,
+                                                          returned6.frame.next,
+                                                          returned6.gains.full),
+                                                        record {
+                                                          meets = deps;
+                                                          lent = nothing_lent;
+                                                          requires = λ lent can.
+                                                            unfold constants in
+                                                            grind only (lookup, start.reads,
+                                                            start.apart, reads_old start,
+                                                            writes_old start, copied.copied,
+                                                            copied.others, elsewhere copied,
+                                                            copied.own, copied.next,
+                                                            returned.ensures, returned.frame.heap,
+                                                            returned.frame.own, returned.frame.next,
+                                                            returned.gains.full,
+                                                            returned.gains.part, returned.gains.pos,
+                                                            returned.gains.source, returned.apart,
+                                                            returned2.ensures, returned2.frame.heap,
+                                                            returned2.frame.own,
+                                                            returned2.frame.next,
+                                                            returned2.gains.full,
+                                                            returned2.gains.part,
+                                                            returned2.gains.pos,
+                                                            returned2.gains.source, returned2.apart,
+                                                            returned3.ensures, returned3.frame.heap,
+                                                            returned3.frame.own,
+                                                            returned3.frame.next,
+                                                            returned3.gains.full,
+                                                            returned3.gains.part,
+                                                            returned3.gains.pos,
+                                                            returned3.gains.source, returned3.apart,
+                                                            returned4.ensures, returned4.frame.heap,
+                                                            returned4.frame.own,
+                                                            returned4.frame.next,
+                                                            returned4.gains.full,
+                                                            returned4.gains.part,
+                                                            returned4.gains.pos,
+                                                            returned4.gains.source, returned4.apart,
+                                                            returned5.ensures, returned5.frame.heap,
+                                                            returned5.frame.own,
+                                                            returned5.frame.next,
+                                                            returned5.gains.full,
+                                                            returned5.gains.part,
+                                                            returned6.frame.heap);
+                                                          then = λ r7 later8 _ _ returned7.
+                                                            finishes nothing λ _ _. tt;
+                                                        });
+                                                });
+                                        });
+                                });
+                        });
+                });
+        }))))

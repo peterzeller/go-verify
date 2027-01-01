@@ -1,0 +1,34 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Auto use routine
+from goverify.GV.Copy use building
+from goverify.GV.Permission use writable
+from goverify.GV.Proof use can_read, nothing, reads_old, writes_old
+from goverify.GV.Solve use sizes, text_len_is, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use elem
+use goverify.Generated.F as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. (tt, λ _. tt)),
+    λ requires.
+      building _ _ _ _ _ _ _ start.valid omega (omega (words, text_len_is, requires))
+        λ r later made.
+          (omega (words, text_len_is, requires, made.solid, made.size, made.added, made.new,
+              made.full, made.source, made.frame.next),
+            record {
+              owned =
+                  let some : 0 < r.capacity =
+                    omega (words, text_len_is, requires, made.size, r.fits) in
+                  made.full (elem r 0) (grind only (routine, some, made.solid));
+              then =
+                  (omega (words, text_len_is, requires, made.solid, made.size, made.added, made.new,
+                      made.full, made.source, made.frame.next),
+                    finishes nothing λ back can.
+                      (omega (words, text_len_is, requires, made.solid, made.size, made.added,
+                          made.new, made.full, made.source, made.frame.next),
+                        grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                          reads_old start, writes_old start, requires, made.solid, made.size,
+                          made.added, made.new, made.full, made.source, made.frame.heap,
+                          made.frame.own, made.frame.next, can)));
+            }))

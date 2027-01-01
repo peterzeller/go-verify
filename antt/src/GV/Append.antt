@@ -333,7 +333,7 @@ at_before : {A : Type 0} (m : Mem A) (w : World) (s : Slice A) (n : ℕ) (x : �
 unfolding at_index
 at_before m w s n x j h = let e : among (elem s s.size) n (elem s j) ≡ false = grind in rw e refl
 
-at_copied_all :
+pub at_copied_all :
     {A : Type 0} (m : Mem A) (w : World) (s : Slice A) (n : ℕ) (x : ℕ → A) (z : A) (c i : ℕ)
     → at_index m (alloc w (copied_all m w s n x z)) (new_slice A w.next (s.size + n) c) i
       ≡ m.dec (copied_all m w s n x z i)
@@ -347,7 +347,7 @@ copied_before :
 unfolding at_index
 copied_before m w s n x z i h = let e : N.ltb i s.size ≡ true = grind in rw e refl
 
-copied_new : {A : Type 0} (m : Mem A) (w : World) (s : Slice A) (n : ℕ) (x : ℕ → A) (z : A) (i : ℕ)
+pub copied_new : {A : Type 0} (m : Mem A) (w : World) (s : Slice A) (n : ℕ) (x : ℕ → A) (z : A) (i : ℕ)
     → i < n
     → m.dec (copied_all m w s n x z (s.size + i)) ≡ x i
 copied_new m w s n x z i h =

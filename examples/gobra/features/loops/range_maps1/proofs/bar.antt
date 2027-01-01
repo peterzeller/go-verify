@@ -1,0 +1,42 @@
+from goverify.GV.Auto use keyed, literals, routine, written
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.features_loops_range_5fmaps1_bar as G
+use native.Int as Z
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (grind only routine,
+      record {
+        owned = grind only routine;
+        then = (grind only routine,
+            record {
+              owned = grind only routine;
+              then = (grind only routine,
+                  record {
+                    owned = grind only routine;
+                    then = record {
+                      meets = deps.0;
+                      lent = record {
+                        apart = grind only routine;
+                        full = grind only routine;
+                        part = grind only routine;
+                      };
+                      requires = λ lent can. (grind only (routine, can),
+                          unfold literals in grind only (written, Z.linear));
+                      then = λ r later _ _ returned. record {
+                        meets = deps.1;
+                        lent = record {
+                          apart = grind only routine;
+                          full = grind only routine;
+                          part = grind only (routine, returned.frame.own);
+                        };
+                        requires = λ lent can.
+                            (grind only (routine, can), grind only (keyed, returned.ensures));
+                        then = λ r2 later2 _ _ returned2. finishes nothing λ _ _. tt;
+                      };
+                    };
+                  });
+            });
+      }))

@@ -580,15 +580,19 @@ func (m commands) command(c ir.Cmd) term {
 				body.command(x.Body), post.command(x.Post))
 		})
 	case ir.Range:
-		s, ok := guard.Underlying(x.X.Type).(*types.Slice)
-		if !ok {
-			unsupported("a range over %s", x.X.Type)
+		over, size := m.defs.dataType(x.X.Type), term{}
+		if _, ok := ir.ContentsOf(x.X.Type); ok {
+			size = app("W.count", atom(local(x.ID)))
+		} else if s, ok := guard.Underlying(x.X.Type).(*types.Slice); ok {
+			over, size = app("W.Slice", m.defs.elementType(s.Elem())), app("W.Slice.size", atom(local(x.ID)))
+		} else {
+			size = up(m.number(atom(local(x.ID)), x.X.Type)) // a negative number counts as 0
 		}
 		start := m.set(x.Counter, pure(atom("0")))
-		m.scope = append(slices.Clip(m.scope), field{local(x.ID), app("W.Slice", m.defs.elementType(s.Elem()))})
+		m.scope = append(slices.Clip(m.scope), field{local(x.ID), over})
 		loop := m.loop(x, func(m, body commands, name string) term {
 			counter := fieldName(guard.At(m.vars, int(x.Counter)).Name)
-			return app("C.range", m.change(x), app("W.Slice.size", atom(local(x.ID))), atom("(λ s. s."+counter+")"),
+			return app("C.range", m.change(x), size, atom("(λ s. s."+counter+")"),
 				atom("(λ s. record s { "+counter+" = suc s."+counter+" })"),
 				m.part(name+"_invariant", "E.Fact", m.invariant(x.Invariant)),
 				m.part(name+"_holds", "A.Access", inBody(m.access(x.Invariant))),
@@ -599,6 +603,12 @@ func (m commands) command(c ir.Cmd) term {
 		return m.make(x)
 	case ir.Append:
 		return m.append(x)
+	case ir.Copy:
+		return m.copy(x)
+	case ir.Bytes:
+		return m.bytes(x)
+	case ir.Visit:
+		return m.visit(x)
 	case ir.NewMap:
 		return m.newMap(x)
 	}
@@ -690,6 +700,15 @@ func (m commands) make(x ir.Make) term {
 }
 
 // newMap allocates an empty map.
+func (m commands) visit(x ir.Visit) term {
+	d := guard.Expect[types.Map](guard.Underlying(x.Map.Type))
+	keys := ir.ContentsType(ir.Seq, d.Key(), d.Key())
+	over := m.name("over")
+	m.defs.visits = true
+	return app("C.bind", m.at(x.Map), lambda(over, app("C.visit", m.defs.encoding(d.Key()), m.defs.encoding(d.Elem()), m.defs.labelled(x.Map.Type, atom(over)),
+		lambda(local(x.ID), m.next(x.ID, m.defs.dataType(keys), x.Next)))))
+}
+
 func (m commands) newMap(x ir.NewMap) term {
 	d := guard.Expect[types.Map](guard.Underlying(x.Type))
 	id := m.name("obj")
@@ -732,6 +751,35 @@ func (m commands) append(x ir.Append) term {
 		body = extend(app("W.Slice.size", atom(last)), app("W.at_index", encoding, atom("now"), more, atom("i")))
 	}
 	return app("C.bind", m.at(x.Slice), lambda(items, app("C.bind", added, lambda(last, body))))
+}
+
+// copy evaluates both operands first. Go reads and writes only the elements
+// that it copies.
+func (m commands) copy(x ir.Copy) term {
+	elem := guard.Expect[types.Slice](guard.Underlying(x.Slice.Type)).Elem()
+	to, from := m.name("items"), m.name("from")
+	encoding, slice := m.defs.encoding(elem), m.defs.labelled(x.Slice.Type, atom(to))
+	source, size, each := m.at(x.From), app("W.count", atom(from)), app("W.nth", m.defs.zeroValue(elem), atom(from), atom("i"))
+	if !isString(x.From.Type) {
+		source = inBody(m.bind(m.value(x.From), func(a term) term {
+			return app("E.guard", app("W.Copyable", atom("now"), atom(to), a), a)
+		}))
+		size = app("W.Slice.size", atom(from))
+		each = app("W.at_index", encoding, atom("now"), m.defs.labelled(x.From.Type, atom(from)), atom("i"))
+	}
+	rest := lambda(local(x.ID), m.next(x.ID, m.defs.dataType(types.Typ[types.Int]), x.Next))
+	return app("C.bind", m.at(x.Slice), lambda(to, app("C.bind", source, lambda(from,
+		app("C.copy", encoding, slice, size, lambda("now i", each), rest)))))
+}
+
+// bytes converts a string to a new slice.
+func (m commands) bytes(x ir.Bytes) term {
+	elem := guard.Expect[types.Slice](guard.Underlying(x.Type)).Elem()
+	text, zero := m.name("text"), m.defs.zeroValue(elem)
+	layout, limit := atom(strconv.FormatUint(uint64(x.Layout), 10)), atom(strconv.FormatUint(uint64(x.Limit), 10))
+	return app("C.bind", m.at(x.Text), lambda(text, app("C.fresh", m.defs.encoding(elem), layout, limit, zero, app("W.count", atom(text)),
+		lambda("now i", app("W.nth", zero, atom(text), atom("i"))),
+		lambda(local(x.ID), m.next(x.ID, m.defs.dataType(x.Type), x.Next)))))
 }
 
 func (m commands) call(x ir.Call) term {

@@ -1,0 +1,134 @@
+from goverify.GV.Auto use maps, routine
+from goverify.GV.Proof use after_store, can_read, exists, held_read, reads_old, writes_old
+from goverify.GV.Solve use words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use below, beyond, computed, finishes, goes_on, ranges
+from goverify.GV.Visit use all_visited, key_there, listed, not_nil, visited, visiting
+from goverify.GV.World use entries, eq_text, found, lit, mem_bits, mem_text
+use goverify.Generated.examples_ranges_Reset as G
+from std.List use []
+from std.Path use ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      visiting _ _ _ _ start.valid
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start))
+        λ order later visits.
+          ranges
+            (record {
+              apart = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, visits.same, visits.kept, visits.own,
+                  visits.heap, visits.frame.next, exists visits.valid);
+              full = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, visits.same, visits.kept, visits.own,
+                  visits.heap, visits.frame.next, exists visits.valid);
+              part = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, visits.same, visits.kept, visits.own,
+                  visits.heap, visits.frame.next, exists visits.valid);
+            })
+            ((grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, visits.same, visits.kept, visits.own,
+                  visits.heap, visits.frame.next),
+                grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, visits.same, visits.kept, visits.own,
+                  visits.heap, visits.frame.next)),
+              ((grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, visits.same, visits.kept, visits.own,
+                  visits.heap, visits.frame.next),
+                (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, visits.same, visits.kept, visits.own,
+                  visits.heap, visits.frame.next),
+                grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, visits.same, visits.kept, visits.own,
+                  visits.heap, visits.frame.next))),
+              λ i i<n.
+                (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                    reads_old start, writes_old start, visits.same, visits.kept, visits.own,
+                    visits.heap, visits.frame.next, i<n),
+                  grind only (routine, words, visited, maps, start.writes, can_read start,
+                    start.reads, start.apart, reads_old start, writes_old start, visits.same,
+                    visits.kept, visits.own, visits.heap, visits.frame.next, i<n))))
+            (λ now u here test.
+              (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, visits.same, visits.kept, visits.own,
+                  visits.heap, visits.frame.next, here.invariant, here.owned.full,
+                  held_read start here.owned, test, listed here.invariant.1.0.1,
+                  key_there here.invariant.1.0.1 _ u.loop1_index (below test),
+                  not_nil here.invariant.1.0.1 _ u.loop1_index (below test)),
+                (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, visits.same, visits.kept, visits.own,
+                  visits.heap, visits.frame.next, here.invariant, here.owned.full,
+                  held_read start here.owned, test, listed here.invariant.1.0.1,
+                  key_there here.invariant.1.0.1 _ u.loop1_index (below test),
+                  not_nil here.invariant.1.0.1 _ u.loop1_index (below test)),
+                record {
+                  owned = grind only (routine, start.writes, can_read start, start.reads,
+                      start.apart, reads_old start, writes_old start, visits.same, visits.kept,
+                      visits.own, visits.heap, visits.frame.next, here.invariant, here.owned.full,
+                      held_read start here.owned, test, listed here.invariant.1.0.1,
+                      key_there here.invariant.1.0.1 _ u.loop1_index (below test),
+                      not_nil here.invariant.1.0.1 _ u.loop1_index (below test));
+                  then =
+                      goes_on (below test) (after_store here.owned)
+                        ((grind only (routine, start.writes, can_read start, start.reads,
+                              start.apart, reads_old start, writes_old start, visits.same,
+                              visits.kept, visits.own, visits.heap, visits.frame.next,
+                              here.invariant, here.owned.full, held_read start here.owned, test,
+                              listed here.invariant.1.0.1,
+                              key_there here.invariant.1.0.1 _ u.loop1_index (below test),
+                              not_nil here.invariant.1.0.1 _ u.loop1_index (below test)),
+                            grind only (routine, words, visited, maps, start.writes, can_read start,
+                              start.reads, start.apart, reads_old start, writes_old start,
+                              visits.same, visits.kept, visits.own, visits.heap, visits.frame.next,
+                              here.invariant, here.owned.full, held_read start here.owned, test,
+                              listed here.invariant.1.0.1,
+                              key_there here.invariant.1.0.1 _ u.loop1_index (below test),
+                              not_nil here.invariant.1.0.1 _ u.loop1_index (below test))),
+                          ((grind only (routine, start.writes, can_read start, start.reads,
+                              start.apart, reads_old start, writes_old start, visits.same,
+                              visits.kept, visits.own, visits.heap, visits.frame.next,
+                              here.invariant, here.owned.full, held_read start here.owned, test,
+                              listed here.invariant.1.0.1,
+                              key_there here.invariant.1.0.1 _ u.loop1_index (below test),
+                              not_nil here.invariant.1.0.1 _ u.loop1_index (below test)),
+                            (grind only (routine, start.writes, can_read start, start.reads,
+                              start.apart, reads_old start, writes_old start, visits.same,
+                              visits.kept, visits.own, visits.heap, visits.frame.next,
+                              here.invariant, here.owned.full, held_read start here.owned, test,
+                              listed here.invariant.1.0.1,
+                              key_there here.invariant.1.0.1 _ u.loop1_index (below test),
+                              not_nil here.invariant.1.0.1 _ u.loop1_index (below test)),
+                            grind only (routine, words, visited, maps, start.writes, can_read start,
+                              start.reads, start.apart, reads_old start, writes_old start,
+                              visits.same, visits.kept, visits.own, visits.heap, visits.frame.next,
+                              here.invariant, here.owned.full, held_read start here.owned, test,
+                              listed here.invariant.1.0.1,
+                              key_there here.invariant.1.0.1 _ u.loop1_index (below test),
+                              not_nil here.invariant.1.0.1 _ u.loop1_index (below test)))),
+                          λ i2 i2<n.
+                            (grind only (routine, start.writes, can_read start, start.reads,
+                                start.apart, reads_old start, writes_old start, visits.same,
+                                visits.kept, visits.own, visits.heap, visits.frame.next,
+                                here.invariant, here.owned.full, held_read start here.owned, test,
+                                listed here.invariant.1.0.1,
+                                key_there here.invariant.1.0.1 _ u.loop1_index (below test),
+                                not_nil here.invariant.1.0.1 _ u.loop1_index (below test), i2<n),
+                              grind only (routine, words, visited, maps, start.writes,
+                                can_read start, start.reads, start.apart, reads_old start,
+                                writes_old start, visits.same, visits.kept, visits.own, visits.heap,
+                                visits.frame.next, here.invariant, here.owned.full,
+                                held_read start here.owned, test, listed here.invariant.1.0.1,
+                                key_there here.invariant.1.0.1 _ u.loop1_index (below test),
+                                not_nil here.invariant.1.0.1 _ u.loop1_index (below test), i2<n))));
+                })))
+            λ now u here test. finishes here.owned λ back can. ((grind routine, (grind routine,
+                unfold entries in here.invariant.1.1.0.1.1)),
+              (grind routine,
+              λ i3 i3<n. (grind routine,
+                unfold entries in
+                  all_visited []
+                    (λ k. found eq_text (lit 0) k (entries mem_text mem_bits now args.m) ≡ lit 0)
+                    u.loop1_index here.invariant.1.0.1 (beyond test)
+                    (λ i h. (here.invariant.1.1.1 i h).1) _ i3<n))))

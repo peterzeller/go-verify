@@ -43,6 +43,8 @@ var closers = []closer{
 	{"unfold machine in grind only (routine, FACTS) STEPS", "ensures assert requires"},
 	{"grind only (keyed, FACTS) STEPS", "ensures safe assert requires defined"},
 	{"grind only (words, text_len_is, collections, FACTS) STEPS", ""},
+	{"grind only (routine, words, visited, maps, FACTS) STEPS", ""},
+	{"λ i h. grind only (routine, words, visited, maps, h, FACTS) STEPS", "ensures assert invariant_start invariant_next"},
 	{"grind only (words, item_same, item_other, FACTS) STEPS", "ensures assert invariant_start invariant_next"},
 	{"λ x. grind only (maps, collections, or_comm, FACTS) STEPS", "ensures assert"},
 	{"grind only (auto, maps, FACTS) STEPS", "ensures assert requires"},
@@ -126,6 +128,9 @@ func Search(p *ir.Program, key string, options Options, check func(worker int, p
 			}
 			last := h.Facts[len(h.Facts)-1]
 			if strings.Contains(c.term, "GIVEN") && !strings.HasPrefix(last, "given") {
+				continue
+			}
+			if strings.Contains(c.term, "visited") && !defs.visits {
 				continue
 			}
 			if strings.Contains(c.term, "EQUATIONS") && len(defs.equations) == 0 || strings.Contains(c.term, "parts, FACTS, SIZES") && len(sizes) == 0 || strings.Contains(c.term, "RECORDS") && len(records) == 0 {

@@ -280,6 +280,9 @@ func (a *Adapter) expression(v ir.Value) ast.Expr {
 		if x.High != nil {
 			z.High = e(*x.High)
 		}
+		if x.Max != nil {
+			z.Max, z.Slice3 = e(*x.Max), true
+		}
 		return z
 	case ir.ApplyBuiltin:
 		args := make([]ast.Expr, len(x.Args))

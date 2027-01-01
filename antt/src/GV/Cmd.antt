@@ -1,6 +1,7 @@
 -- Contracts, commands, their execution and total correctness.
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use min, suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from goverify.GV.Access use Access, Is, Lent, any, both, lost
+use goverify.GV.Contents as K
 use goverify.GV.Expr as E
 from goverify.GV.Expr use Claim, Defined, Expr, Fact, Says, eval, safe
 use goverify.GV.World as W
@@ -10,6 +11,7 @@ use native.Int as Z
 from native.Int use ℤ
 from native.Rat use 𝟘, 𝟙, ◌+◌ as ◌+ᵠ◌, ◌-◌, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
 from std.Bool use Bool, false, ◌||◌
+from std.List use List, []
 from std.Logic use ◌≢◌, ◌⊎◌
 from std.Option use Option, some
 from std.Path use ◌≡◌
@@ -108,6 +110,17 @@ pub data Cmd (σ R : Type 0) : Type 1 where
   cont : Cmd σ R
   ret : (World → σ → Expr R) → Cmd σ R
 
+-- A loop over a map visits its keys in any order. Nothing is known about the
+-- order, and the new object makes the next loop choose again.
+unfoldable pub visit :
+    {σ R κ α : Type 0} → W.Mem κ → W.Mem α → W.Dict κ α → (List κ → Cmd σ R) → Cmd σ R
+visit k m d f =
+    bind
+      (λ w _.
+        E.guard (W.DictReadable w d)
+          (K.shuffled (w.growth w.next 0 0) (K.keys (W.entries k m w d))))
+      λ keys. alloc (λ _ _. W.cells []) λ _. f keys
+
 -- The statements of a sequence without the first `n`
 abbrev pub from : {σ R : Type 0} → ℕ → Cmd σ R → Cmd σ R
 from zero c = c
@@ -153,6 +166,25 @@ extend {A = A} m layout limit z s n x k =
             λ c.
               alloc (λ w _. W.copied_all m w s n (x w) z)
                 λ id. bind (λ _ _. W.made A id W.word_limit (s.size + n) c) k)
+
+-- `copy(s, xs)`, where `xs` has `n` elements. All of them are read before the
+-- first store, so `s` and `xs` can overlap. The result is how many it copies.
+unfoldable pub copy :
+    {σ R A : Type 0} → W.Mem A → W.Slice A → ℕ → (World → ℕ → A) → (W.Word → Cmd σ R) → Cmd σ R
+copy m s n x k =
+    seq (fill (W.elem s 0) (min s.size n) λ w _ i. m.enc (x w i)) (k (W.word (min s.size n)))
+
+-- `[]byte(s)` binds a new slice, which isn't nil, with the `n` bytes of `s`.
+-- As for `append`, the runtime chooses the capacity.
+unfoldable pub fresh :
+    {σ R A : Type 0} → W.Mem A → ℕ → ℕ → A → ℕ → (World → ℕ → A) → (W.Slice A → Cmd σ R) → Cmd σ R
+fresh {A = A} m layout limit z n x k =
+    bind (λ _ _. E.guard (n ≤ limit) tt)
+      λ _.
+        bind (λ w _. E.pure (W.grown_by w layout (W.nil_slice {A = A}) n))
+          λ c.
+            alloc (λ w _. W.copied_all m w W.nil_slice n (x w) z)
+              λ id. bind (λ _ _. W.made A id W.word_limit n c) k
 
 -- `for i := range xs`: a hidden counter goes from zero to the length that the
 -- slice had before the loop.

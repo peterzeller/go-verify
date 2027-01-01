@@ -1,0 +1,279 @@
+-- `for k, v := range m`, which visits the keys of a map in any order
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+use goverify.GV.Cmd as C
+from goverify.GV.Cmd use Calls, Cmd
+from goverify.GV.Collect use has_keys, has_nth, keys_put
+from goverify.GV.Contents use SameSet, by, first, has, insert, keys, shuffled
+from goverify.GV.Facts use discr
+from goverify.GV.Maps use entries_hold, entries_kept, entries_updated, found_without
+from goverify.GV.Proof use exists
+from goverify.GV.Solve use own_older
+from goverify.GV.Sound use valid_alloc
+from goverify.GV.Vc use Frame, Post, Scope, vc
+from goverify.GV.World use
+    Dict, DictReadable, Eq, Loc, Mem, One, Pair, Valid, World, alloc, cells, count, dict_at,
+    entries, found, nth, present, updated, without, write
+use native.Bool as N
+use native.Decide as D
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ── The first elements
+
+pub count_first : {A : Type 0} (n : ℕ) (xs : List A) → n ≤ count xs → count (first n xs) ≡ n
+unfolding first
+count_first zero xs h = refl
+count_first (suc n) [] h = absurd (omega h)
+count_first (suc n) (x ∷ xs) h = ap suc (count_first n xs (omega h))
+
+pub nth_first : {A : Type 0} (z : A) (n : ℕ) (xs : List A) (i : ℕ)
+    → i < n
+    → n ≤ count xs
+    → nth z (first n xs) i ≡ nth z xs i
+unfolding first
+nth_first z zero xs i h k = absurd (omega h)
+nth_first z (suc n) [] i h k = absurd (omega k)
+nth_first z (suc n) (x ∷ xs) zero h k = refl
+nth_first z (suc n) (x ∷ xs) (suc i) h k = nth_first z n xs i (omega h) (omega k)
+
+pub first_all : {A : Type 0} (n : ℕ) (xs : List A) → count xs ≤ n → first n xs ≡ xs
+unfolding first
+first_all zero [] h = refl
+first_all zero (x ∷ xs) h = absurd (omega h)
+first_all (suc n) [] h = refl
+first_all (suc n) (x ∷ xs) h = ap (λ ys. x ∷ ys) (first_all n xs (omega h))
+
+pub first_none : {A : Type 0} (xs : List A) → first zero xs ≡ []
+unfolding first
+first_none xs = refl
+
+-- The next key is a visited one after its iteration.
+pub has_next : {A : Type 0} (a : Eq A) (z x : A) (n : ℕ) (xs : List A)
+    → n < count xs
+    → has (by a) x (first (suc n) xs) ≡ has (by a) x (first n xs) || a.same x (nth z xs n)
+unfolding first has by
+has_next a z x n [] h = absurd (omega h)
+has_next a z x zero (y ∷ ys) h = or_false (a.same x y)
+  where
+    or_false : (b : Bool) → b || false ≡ b
+    or_false true = refl
+    or_false false = refl
+has_next a z x (suc n) (y ∷ ys) h =
+    rw (has_next a z x n ys (omega h)) (or_assoc (a.same x y) (has (by a) x (first n ys)) _)
+  where
+    or_assoc : (b c d : Bool) → b || (c || d) ≡ (b || c) || d
+    or_assoc true c d = refl
+    or_assoc false c d = refl
+
+-- ── The order
+
+has_insert : {A : Type 0} (a : Eq A) (x y : A) (n : ℕ) (ys : List A)
+    → has (by a) x (insert n y ys) ≡ a.same x y || has (by a) x ys
+unfolding has insert by
+has_insert a x y zero ys = refl
+has_insert a x y (suc n) [] = refl
+has_insert a x y (suc n) (z ∷ ys) =
+    rw (has_insert a x y n ys) (swap (a.same x z) (a.same x y) (has (by a) x ys))
+  where
+    swap : (b c d : Bool) → b || (c || d) ≡ c || (b || d)
+    swap true true d = refl
+    swap true false d = refl
+    swap false true d = refl
+    swap false false d = refl
+
+has_shuffled : {A : Type 0} (a : Eq A) (x : A) (pick : ℕ → ℕ) (xs : List A)
+    → has (by a) x (shuffled pick xs) ≡ has (by a) x xs
+unfolding has shuffled by
+has_shuffled a x pick [] = refl
+has_shuffled a x pick (y ∷ ys) =
+    has_insert a x y (pick (count ys)) (shuffled pick ys)
+    ∙ ap (λ b. a.same x y || b) (has_shuffled a x pick ys)
+
+-- ── Every member has a position
+
+pub position : {A : Type 0} (a : Eq A) (z x : A) (xs : List A)
+    → has (by a) x xs ≡ true
+    → (i : ℕ) × (i < count xs) × (nth z xs i ≡ x)
+unfolding has by
+position a z x [] h = absurd (discr (sym h))
+position a z x (y ∷ ys) h = go (position a z x ys) (a.same x y) refl h
+  where
+    go :
+        (has (by a) x ys ≡ true → (i : ℕ) × (i < count ys) × (nth z ys i ≡ x))
+        → (b : Bool) → a.same x y ≡ b
+        → b || has (by a) x ys ≡ true
+        → (i : ℕ) × (i < suc (count ys)) × (nth z (y ∷ ys) i ≡ x)
+    go rest true e h = (0, omega, sym (a.sound x y e))
+    go rest false e h = let (i, inside, at) = rest h in (suc i, omega inside, at)
+
+-- A property of all keys in one order holds for them in any other.
+pub listed : {A : Type 0} {a : Eq A} {s t : List A}
+    → SameSet (by a) s t
+    → (z : A) (i : ℕ) → i < count s
+    → (j : ℕ) × (j < count t) × (nth z t j ≡ nth z s i)
+listed {a = a} {s = s} {t = t} same z i h =
+    position a z (nth z s i) t (sym (same (nth z s i)) ∙ has_nth a z s i h)
+
+-- What holds for the visited keys and the next one holds after its iteration.
+pub all_next : {A : Type 0} (z : A) (P : A → Type 0) (n : ℕ) (xs : List A)
+    → n < count xs
+    → ((i : ℕ) → i < count (first n xs) → P (nth z (first n xs) i))
+    → P (nth z xs n)
+    → (i : ℕ) → i < count (first (suc n) xs)
+    → P (nth z (first (suc n) xs) i)
+all_next z P n xs inside old new i h =
+    let more : count (first (suc n) xs) ≡ suc n = count_first (suc n) xs (omega inside) in
+    let size : count (first n xs) ≡ n = count_first n xs (omega inside) in
+    subst P (sym (nth_first z (suc n) xs i (omega (more, h)) (omega inside)))
+      (go size (D.dec_lt i n) (omega (more, h)))
+  where
+    go : count (first n xs) ≡ n → Dec (i < n) → i < suc n → P (nth z xs i)
+    go size (yes k) h = subst P (nth_first z n xs i k (omega inside)) (old i (omega (size, k)))
+    go size (no k) h = subst (λ j. P (nth z xs j)) (omega (k, h)) new
+
+-- At the end it holds for all keys of the map.
+pub all_visited : {A : Type 0} {a : Eq A} {s t : List A} (z : A) (P : A → Type 0) (n : ℕ)
+    → SameSet (by a) s t
+    → count t ≤ n
+    → ((i : ℕ) → i < count (first n t) → P (nth z (first n t) i))
+    → (i : ℕ) → i < count s
+    → P (nth z s i)
+all_visited {t = t} z P n same done all i h =
+    let (j, inside, at) = listed same z i h in
+    let whole : first n t ≡ t = first_all n t done in
+    subst P at (subst (λ xs. (i : ℕ) → i < count xs → P (nth z xs i)) whole all j inside)
+
+-- ── Changes to the map in the loop
+
+-- A visited key is in the map.
+pub key_there : {κ α : Type 0} {a : Eq κ} {es : List (Pair κ α)} {ks : List κ}
+    → SameSet (by a) (keys es) ks
+    → (z : κ) (i : ℕ) → i < count ks
+    → present a (nth z ks i) es ≡ true
+key_there {a = a} {es = es} {ks = ks} same z i h =
+    sym (has_keys a (nth z ks i) es) ∙ same (nth z ks i) ∙ has_nth a z ks i h
+
+-- It has a position among the keys in their usual order.
+pub there : {A : Type 0} {z : A} (a : Eq A) {s t : List A}
+    → SameSet (by a) s t
+    → (i : ℕ) → i < count t
+    → (j : ℕ) × (j < count s) × (nth z s j ≡ nth z t i)
+there {z = z} a {s = s} {t = t} same i h =
+    position a z (nth z t i) s (same (nth z t i) ∙ has_nth a z t i h)
+
+-- A nil map has no keys.
+pub there_exists :
+    {κ α : Type 0} {k : Mem κ} {m : Mem α} {w : World} {d : Dict κ α} {a : Eq κ} {key : κ}
+    → present a key (entries k m w d) ≡ true
+    → d.nil ≡ false
+unfolding entries present
+there_exists {k = k} {m = m} {w = w} {d = d} {a = a} {key = key} h = go d.nil refl
+  where
+    go : (b : Bool) → d.nil ≡ b → d.nil ≡ false
+    go false e = e
+    go true e = absurd (discr (sym (rw e at h)))
+
+-- A new value for a key of the map leaves the set of keys as it is.
+pub keys_stay : {κ α : Type 0} (a : Eq κ) (key : κ) (v : α) (es : List (Pair κ α))
+    → present a key es ≡ true
+    → SameSet (by a) (keys ((key, v) ∷ without a key es)) (keys es)
+keys_stay a key v es h x = keys_put a key x v es ∙ go (a.same key x) refl ∙ sym (has_keys a x es)
+  where
+    go : (b : Bool) → a.same key x ≡ b → b || present a x es ≡ present a x es
+    go false e = refl
+    go true e = sym (subst (λ y. present a y es ≡ true) (a.sound key x e) h)
+
+-- A loop that visits a key has a map that is not nil.
+pub not_nil :
+    {κ α : Type 0} {k : Mem κ} {m : Mem α} {w : World} {d : Dict κ α} {a : Eq κ} {ks : List κ}
+    → SameSet (by a) (keys (entries k m w d)) ks
+    → (z : κ) (i : ℕ) → i < count ks
+    → d.nil ≡ false
+not_nil same z i h = there_exists (key_there same z i h)
+
+-- `m[key] = v` for a key that the map has
+pub set_keys :
+    {κ α : Type 0} (a : Eq κ) (k : Mem κ) (m : Mem α) (w : World) (d : Dict κ α) (key : κ) (v : α)
+    → present a key (entries k m w d) ≡ true
+    → SameSet
+        (by a)
+        (keys (entries k m (write w (dict_at d) (updated a k m w d key v)) d))
+        (keys (entries k m w d))
+set_keys a k m w d key v h =
+    rw (entries_updated a k m w d key v (there_exists h)) (keys_stay a key v (entries k m w d) h)
+
+pub set_found :
+    {κ α : Type 0} (a : Eq κ) (k : Mem κ) (m : Mem α) (z : α) (w : World) (d : Dict κ α)
+    (key other : κ) (v : α)
+    → d.nil ≡ false
+    → found a z other (entries k m (write w (dict_at d) (updated a k m w d key v)) d)
+      ≡ cond (a.same key other) v (found a z other (entries k m w d))
+unfolding found
+set_found a k m z w d key other v h =
+    rw (entries_updated a k m w d key v h) (go (a.same key other) refl)
+  where
+    go : (b : Bool)
+        → a.same key other ≡ b
+        → cond b v (found a z other (without a key (entries k m w d)))
+          ≡ cond b v (found a z other (entries k m w d))
+    go true e = refl
+    go false e = found_without a z key other (entries k m w d) e
+
+-- ── The loop
+
+-- `ks` are the keys of the map in some order.
+pub record Visits {κ α : Type 0} (k : Mem κ) (m : Mem α) (d : Dict κ α) (ks : List κ)
+    (w now : World) : Type 0 where
+  pub same : (a : Eq κ) → SameSet (by a) (keys (entries k m now d)) ks
+  pub kept : entries k m now d ≡ entries k m w d
+  pub valid : Valid now
+  pub own : (l : Loc) → 𝟘 <ᵠ w.own l → now.own l ≡ w.own l
+  pub heap : (l : Loc) → 𝟘 <ᵠ w.own l → now.heap l ≡ w.heap l
+  pub frame : Frame (λ _. false) (λ _. false) w now
+
+pub visiting :
+    {o : Calls} {scope : Scope} {σ R κ α : Type 0} (k : Mem κ) (m : Mem α) (d : Dict κ α)
+    (f : List κ → Cmd σ R) {r : Loc → Bool} {w : World} {vars : σ} {q : Post σ R}
+    → Valid w
+    → DictReadable w d
+    → ((ks : List κ) (now : World) → Visits k m d ks w now → vc o scope (f ks) r now vars q)
+    → vc o scope (C.visit k m d f) r w vars q
+unfolding C.visit entries
+visiting {κ = κ} {α = α} k m d f {w = w} valid can rest = (can, rest _ _ order)
+  where
+    map : List (Pair κ α)
+    map = entries k m w d
+
+    pick : ℕ → ℕ
+    pick = w.growth w.next 0 0
+
+    older_id : (l : Loc) → l.0 < w.next → N.eqb l.0 w.next ≡ false
+    older_id l h = (N.eqb-eq-false_iff l.0 w.next).1 (omega h)
+
+    kept : (b : Bool) → d.nil ≡ b → entries k m (alloc w (cells [])) d ≡ map
+    kept true e = rw e refl
+    kept false e =
+        entries_kept k m {w = w} {now = alloc w (cells [])} d
+          (rw (older_id (dict_at d) (exists valid _ (can e))) refl)
+
+    order : Visits k m d (shuffled pick (keys map)) w (alloc w (cells []))
+    order = record {
+      same = λ a x.
+          ap (λ es. has (by a) x (keys es)) (kept d.nil refl)
+          ∙ sym (has_shuffled a x pick (keys map));
+      kept = kept d.nil refl;
+      valid = valid_alloc {w = w} (cells []) valid;
+      own = λ l h. own_older w (cells []) l (exists valid l h);
+      heap = λ l h. rw (older_id l (exists valid l h)) refl;
+      frame = record {
+        next = omega;
+        growth = refl;
+        own = λ l h _. own_older w (cells []) l h;
+        heap = λ l h _. rw (older_id l h) refl;
+      };
+    }
+
+pub ruleset visited = (count_first, nth_first, first_all, first_none, has_next, has_nth,
+    entries_hold, set_keys, set_found)

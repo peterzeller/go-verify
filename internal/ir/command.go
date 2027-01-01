@@ -45,8 +45,9 @@ type Loop struct {
 	Body, Post               Cmd
 }
 
-// Range runs Body once for each index of the slice X. The slice is evaluated
-// once and bound to ID. Counter holds the number of finished iterations.
+// Range runs Body once for each index of the slice X, or as often as the
+// integer X says. X is evaluated once and bound to ID. Counter holds the
+// number of finished iterations.
 type Range struct {
 	ID        Local
 	X         Value
@@ -112,6 +113,27 @@ type (
 		Spread   *Value
 		Next     Cmd
 	}
+	// Copy overwrites the first elements of Slice with those of the slice or
+	// string From, as many as both have. It binds their number.
+	Copy struct {
+		ID          Local
+		Slice, From Value
+		Next        Cmd
+	}
+	// Visit binds the keys of a map, a seq, in the order of a loop over it.
+	Visit struct {
+		ID   Local
+		Map  Value
+		Next Cmd
+	}
+	// Bytes allocates a slice with the bytes of the string Text and binds it.
+	Bytes struct {
+		Allocation
+		ID   Local
+		Type types.Type // the slice type
+		Text Value
+		Next Cmd
+	}
 )
 
 // Allocation carries layout information for concrete capacity selection.
@@ -119,6 +141,11 @@ type (
 type Allocation struct {
 	Layout, Limit uint
 }
+
+// ExactLayout stands for an object without spare capacity, which the Go
+// compiler makes for a constant string. The comparison with Go needs to know,
+// while a proof has to work for every capacity.
+const ExactLayout = 1
 
 func (Skip) command()     {}
 func (Reject) command()   {}
@@ -138,6 +165,9 @@ func (New) command()      {}
 func (Make) command()     {}
 func (NewMap) command()   {}
 func (Append) command()   {}
+func (Copy) command()     {}
+func (Visit) command()    {}
+func (Bytes) command()    {}
 
 // Parts returns the values that a command itself computes and the commands
 // inside it.
@@ -179,6 +209,12 @@ func Parts(c Cmd) ([]Value, []Cmd) {
 			values = append(values, *x.Spread)
 		}
 		return values, []Cmd{x.Next}
+	case Copy:
+		return []Value{x.Slice, x.From}, []Cmd{x.Next}
+	case Visit:
+		return []Value{x.Map}, []Cmd{x.Next}
+	case Bytes:
+		return []Value{x.Text}, []Cmd{x.Next}
 	case Skip, Reject, Break, Continue:
 		return nil, nil
 	}

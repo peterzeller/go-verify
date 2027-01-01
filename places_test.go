@@ -168,10 +168,12 @@ func TestAssertRuns(t *testing.T) {
 		{"true", "Max", "assert x <= m", "assert x <= m", property.Case{"xs": []any{2, 3}}, "", ""},
 		{"false", "Max", "assert x <= m", "assert x < m", property.Case{"xs": []any{2, 3}}, "assertion", ""},
 		{"undefined", "Max", "assert x <= m", "assert xs[len(xs)] < m", property.Case{"xs": []any{2, 3}}, "assertion", ""},
-		{"not executable", "Max", "assert x <= m", "assert x in set(xs)", property.Case{"xs": []any{2, 3}}, "", "non-executable assert"},
+		{"not executable", "Max", "assert x <= m", "assert total(seq(xs)) == total(seq(xs))", property.Case{"xs": []any{2, 3}}, "", "non-executable assert"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			tr := testWorkers(t, dir, assertsWith(t, tc.from, tc.to), tc.fn, true)
+			fixture := assertsWith(t, tc.from, tc.to,
+				"def list(", "def total(s seq[int]) int {\n    if len(s) == 0 { return 0 }\n    return s[0] + total(s[1:])\n}\n\ndef list(")
+			tr := testWorkers(t, dir, fixture, tc.fn, true)
 			tr.partial = skipsAsserts(tr.src.translate(tc.fn).program, nil)
 			o := tr.try(tc.input)
 			if o.Kind != "ok" || o.modelKind != tc.kind || o.incomplete != tc.incomplete || tc.kind != "" && o.assertion != 1 {

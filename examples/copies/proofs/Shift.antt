@@ -1,0 +1,52 @@
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from goverify.GV.Auto use routine
+from goverify.GV.Copy use after_copy, copies, elsewhere
+from goverify.GV.Parts use at_view, index_back, parts
+from goverify.GV.Proof use can_read, reads_old, unchanged, writes_old
+from goverify.GV.Solve use Is, at_hold, nil_empty, numbers, sizes, text_len_is, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use at_index, lit, mem_bits, sub, to_int, word
+use goverify.Generated.examples_copies_Shift as G
+from native.Int use of_nat, up
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (omega (words, text_len_is, requires),
+      (grind only (routine, parts, start.writes, can_read start, start.reads, start.apart,
+        reads_old start, writes_old start, requires, sizes args.xs, nil_empty args.xs),
+      copies _ _ _ _ _ start.valid
+        (grind only (routine, parts, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, requires, sizes args.xs, nil_empty args.xs))
+        λ later copied. finishes (after_copy copied (unchanged start)) λ back can.
+          ((grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, requires, copied.copied, copied.others,
+                elsewhere copied, copied.own, copied.next, can),
+              (grind only (routine, parts, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, requires, copied.copied, copied.others,
+                elsewhere copied, copied.own, copied.next, can, sizes args.xs, nil_empty args.xs),
+              grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, requires, copied.copied, copied.others,
+                elsewhere copied, copied.own, copied.next, can))),
+            λ i i<n given.
+              (grind only (routine, parts, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, requires, copied.copied, copied.others,
+                  elsewhere copied, copied.own, copied.next, can, i<n, given, sizes args.xs,
+                  nil_empty args.xs),
+                (let small : 1 ≤ i = omega (numbers, given) in
+                  let j : Is (to_int (sub (word i) (lit 1))) (i - 1) =
+                    index_back i 1 small (omega (i<n, args.xs.fits, args.xs.small)) in
+                  (omega (numbers, j), omega (j, i<n, small),
+                    rw j.0 (grind only (routine, start.writes, requires, small, i<n))),
+                let small : 1 ≤ i = omega (numbers, given) in
+                  let j : Is (to_int (sub (word i) (lit 1))) (i - 1) =
+                    index_back i 1 small (omega (i<n, args.xs.fits, args.xs.small)) in
+                  rw j.0 (
+                    at_hold mem_bits later back args.xs i
+                    ∙ let k : 1 + (i - 1) ≡ i = omega small in
+                      ap (at_index mem_bits later args.xs) (sym k)
+                      ∙ sym (
+                          at_view mem_bits later args.xs 1 args.xs.size (i - 1)
+                            (omega (i<n, small, args.xs.fits)))
+                      ∙ copied.copied (i - 1) (omega (small, i<n, args.xs.fits)))))))))

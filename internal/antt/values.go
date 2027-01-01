@@ -611,6 +611,9 @@ func (p printer) value(v ir.Value) term {
 	case ir.Var:
 		return pure(p.variable(x))
 	case ir.Counter:
+		if ir.IsInteger(v.Type) {
+			return pure(app("Z.of_nat", p.variable(ir.Var(x))))
+		}
 		return pure(app("W.word", p.variable(ir.Var(x))))
 	case ir.Bound:
 		return pure(p.boundVar(ir.Local(x)))
@@ -769,7 +772,7 @@ func (p printer) value(v ir.Value) term {
 		return p.builtin(x)
 	case ir.Reslice:
 		_, ok := guard.Underlying(x.X.Type).(*types.Slice)
-		if !isZero(x.Low) {
+		if !isZero(x.Low) || x.Max != nil {
 			return p.reslice(x)
 		}
 		prefix := "W.first_part"
@@ -803,6 +806,8 @@ func (p printer) value(v ir.Value) term {
 				return app("K.with_item", a, p.number(i, x.Index.Type), e)
 			})
 		})
+	case ir.Visited:
+		return p.value2(x.X, x.Count, func(a, n term) term { return pure(app("K.first", up(p.number(n, x.Count.Type)), a)) })
 	case ir.Member:
 		return p.value2(x.X, x.In, func(a, s term) term { return pure(p.defs.member(contentsOf(x.In.Type), a, s)) })
 	case ir.SameElement:

@@ -80,7 +80,6 @@ These cases of pointers are rejected with an explanation.
 
 - The address of a field, a slice element or a `for` loop variable
 - New objects without fields
-- `range` over a pointer to an array
 
 ## Slices
 
@@ -96,7 +95,7 @@ func Replace(xs []int, i int, value int) int {
 }
 ```
 
-The model tracks backing identity, offset, length, capacity and nil status. Indexing uses the length. A two-index slice `xs[lo:hi]` requires `0 <= lo && lo <= hi && hi <= cap(xs)`. The defaults are zero and the current length. A plain `read(xs)` or `write(xs)` covers the original visible range, so extending a slice does not grant access to new elements. Elements may be basic values or value structs. Three-index slicing and `copy` are unsupported.
+The model tracks backing identity, offset, length, capacity and nil status. Indexing uses the length. A two-index slice `xs[lo:hi]` requires `0 <= lo && lo <= hi && hi <= cap(xs)`. The defaults are zero and the current length. A full slice `xs[lo:hi:max]` also requires `hi <= max && max <= cap(xs)`, and its capacity is `max - lo`. An `append` to it can't reach the elements from `max` on. A plain `read(xs)` or `write(xs)` covers the original visible range, so extending a slice does not grant access to new elements. Elements may be basic values or value structs.
 
 ## Slice regions and aliases
 
@@ -213,7 +212,7 @@ The proof must work for any modeled growth policy. Avoid relying on doubling or 
 
 - A literal such as `[]int{3: 1, 0: 9}` allocates a slice whose length and capacity are the length of the literal. Positions without an element hold the zero value. `[]*Pair{{"a", n}, nil}` allocates each listed `Pair`. A literal can have up to 1024 elements. See the [examples](../examples/everyday/literals.go).
 - `make`, slice literals and `append` can stand wherever an expression can, except in loop conditions.
-- Elements can have any supported type of nonzero size. Zero-sized elements are unsupported, as is the builtin `copy`.
+- Elements can have any supported type of nonzero size. Zero-sized elements are unsupported.
 
 ### Append several elements
 
@@ -229,12 +228,33 @@ func Concat(xs, ys []int) []int {
 ```
 
 - `ys` needs read permission. It may overlap `xs`, because Go reads all elements before it writes the first. `append(xs, xs...)` doubles `xs`.
-- `append([]byte(nil), s...)` copies the bytes of a string. The conversion `[]byte(s)` is unsupported.
+- `append([]byte(nil), s...)` copies the bytes of a string, as `[]byte(s)` does.
 - `append(xs)` and `append(xs, ys...)` with an empty `ys` return `xs`, so `append([]int(nil), ys...)` is nil for an empty `ys`.
 - The contract has to bound the new length, as for a single element. One call can list up to 1024 elements.
 - Two appends with the same lengths can get different capacities, because Go's choice also depends on how the compiler places the result.
 
 The [append examples](../examples/appends) show a copy, a concatenation, a text with a line end and a loop that appends two elements per round.
+
+### Copy elements
+
+`copy(dst, src)` writes as many elements as both slices have and returns that number. The source can also be a string.
+
+```text
+func Shift(xs []int) { copy(xs[1:], xs) }
+
+func Shift(xs []int) {
+    borrows write(xs)
+    requires len(xs) > 0
+    ensures xs[0] == old(xs[0])
+    ensures forall i in 1..len(xs) { xs[i] == old(xs[i - 1]) }
+}
+```
+
+- The function needs write permission for the elements that change and read permission for those that it reads. The slices may overlap, as above, because Go reads all elements first.
+- The elements of `dst` after the copied ones stay unchanged.
+- `[]byte(s)` returns a new slice with the bytes of `s`. Like other allocations it needs a bound, such as `len(s) <= 1000`. Its capacity is at least its length. The conversion to `[]rune` is unsupported.
+
+The [copy examples](../examples/copies) fill a buffer, shift elements, clone a slice and cut off the spare capacity.
 
 ## Maps
 
@@ -251,7 +271,7 @@ func Count(m map[string]uint64, key string) {
 }
 ```
 
-The [contracts](../examples/values/example.goverify) describe each example's guarantees. If preserving another key or index matters to a caller, include that property explicitly. `delete` and map iteration are unsupported.
+The [contracts](../examples/values/example.goverify) describe each example's guarantees. If preserving another key or index matters to a caller, include that property explicitly. `delete` is unsupported. A [range loop](goverify.md#range-over-a-map) visits the entries.
 
 `make(map[K]V)` and a literal such as `map[string]int{"ann": 41}` return a new map that the function owns. The optional size of `make` is evaluated and has no other effect. A literal stores its entries from left to right, so the last of two equal keys wins. `Registry.Register` in the [map examples](../examples/everyday/maps.go) allocates the map of a struct when it is first used:
 

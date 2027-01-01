@@ -219,7 +219,12 @@ func (m gvMemory) allocation(buf []uint64, a gvArg, id int) []uint64 {
 			buf = m.words(buf, v.Elem())
 		}
 	case reflect.Slice:
-		buf = append(buf, uint64(id), gvBool(v.IsNil()), uint64(a.offset), uint64(v.Len()), uint64(v.Cap()))
+		// Go and the model can place a view without capacity differently.
+		offset := uint64(0)
+		if v.Cap() > 0 {
+			offset = uint64(a.offset)
+		}
+		buf = append(buf, uint64(id), gvBool(v.IsNil()), offset, uint64(v.Len()), uint64(v.Cap()))
 		if !v.IsNil() {
 			buf = append(buf, uint64(a.backing.Len()))
 			for i := 0; i < a.backing.Len(); i++ {
@@ -333,20 +338,16 @@ func (m gvMemory) reference(buf []uint64, v reflect.Value) []uint64 {
 		}
 		switch v.Kind() {
 		case reflect.Slice:
-			lo := a.value.Cap() - v.Cap()
-			if lo < 0 || a.value.IsNil() != v.IsNil() {
+			if a.value.IsNil() != v.IsNil() || v.Pointer() < a.value.Pointer() {
 				continue
 			}
-			// A zero-capacity suffix can retain a pointer anywhere in
-			// the original view after repeated reslicing. Do not match
-			// an independent empty field to the first nonempty slice.
-			match := a.value.Slice(lo, a.value.Cap()).Pointer() == v.Pointer()
-			if !match && v.Cap() == 0 {
-				delta := v.Pointer() - a.value.Pointer()
-				match = delta < uintptr(a.value.Cap())*v.Type().Elem().Size()
-			}
-			if match {
-				a.offset += lo
+			// A view without capacity can retain a pointer anywhere in the
+			// original slice, but not behind it.
+			size := max(1, v.Type().Elem().Size())
+			delta := v.Pointer() - a.value.Pointer()
+			lo, room := delta/size, uintptr(a.value.Cap())
+			if delta == 0 && v.Cap() == a.value.Cap() || lo < room && delta%size == 0 && lo+uintptr(v.Cap()) <= room {
+				a.offset += int(lo)
 				a.value = v
 				return m.allocation(buf, a, i+1)
 			}

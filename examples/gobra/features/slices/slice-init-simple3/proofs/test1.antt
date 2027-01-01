@@ -1,0 +1,44 @@
+from goverify.GV.Auto use constants, literals, routine, written
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.features_slices_slice_2dinit_2dsimple3_test1 as G
+from std.Path use refl
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (grind only routine, (grind only routine, (grind only routine,
+      record {
+        meets = deps.0;
+        lent = nothing_lent;
+        requires = λ lent can. unfold constants in refl;
+        then = λ r later _ _ returned. record {
+          meets = deps.0;
+          lent = nothing_lent;
+          requires = λ lent can. unfold literals in simp written;
+          then = λ r2 later2 _ _ returned2. record {
+            meets = deps.0;
+            lent = nothing_lent;
+            requires = λ lent can. unfold constants in refl;
+            then = λ r3 later3 _ _ returned3. record {
+              meets = deps.0;
+              lent = nothing_lent;
+              requires = λ lent can. unfold literals in simp written;
+              then = λ r4 later4 _ _ returned4. record {
+                meets = deps.1;
+                lent = record {
+                  apart = grind only routine;
+                  full = grind only routine;
+                  part = grind only (routine, returned.frame.own, returned.frame.next,
+                      returned2.frame.own, returned2.frame.next, returned3.frame.own,
+                      returned3.frame.next, returned4.frame.own);
+                };
+                requires = λ lent can. (grind only routine,
+                    λ i i<n. (grind only (routine, can, i<n), (grind only (routine, can, i<n),
+                      unfold literals in simp written)));
+                then = λ r5 later5 _ _ returned5. finishes nothing λ _ _. tt;
+              };
+            };
+          };
+        };
+      }))))

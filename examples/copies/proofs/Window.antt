@@ -1,0 +1,19 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Parts use parts
+from goverify.GV.Proof use can_read, nothing, reads_old, writes_old
+from goverify.GV.Solve use nil_empty, sizes, text_len_is, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_copies_Window as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (omega (words, text_len_is, requires),
+      finishes nothing λ back can. (omega (wrap, requires),
+        (grind only (routine, parts, words, requires, sizes args.xs),
+        (omega (words, text_len_is, requires),
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, requires, can),
+        grind only (routine, parts, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, requires, can, sizes args.xs, nil_empty args.xs)))))))

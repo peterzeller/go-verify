@@ -215,7 +215,8 @@ func replacePart(orig ir.Value, path []step, rhs ir.Value) ir.Value {
 
 var compound = map[token.Token]token.Token{
 	token.ADD_ASSIGN: token.ADD, token.SUB_ASSIGN: token.SUB, token.MUL_ASSIGN: token.MUL,
-	token.SHL_ASSIGN: token.SHL, token.SHR_ASSIGN: token.SHR,
+	token.QUO_ASSIGN: token.QUO, token.REM_ASSIGN: token.REM, token.AND_ASSIGN: token.AND, token.OR_ASSIGN: token.OR,
+	token.XOR_ASSIGN: token.XOR, token.AND_NOT_ASSIGN: token.AND_NOT, token.SHL_ASSIGN: token.SHL, token.SHR_ASSIGN: token.SHR,
 }
 
 // update translates x op= y. The operands of x are evaluated once.
@@ -226,11 +227,7 @@ func (v *valueBuilder) update(lhs ast.Expr, tok token.Token, rhs func(*steps) ir
 		v.reject(lhs, "expected an assignment target")
 	}
 	old := partAt(v.whole(d), d.path)
-	op, ok := compound[tok]
-	if !ok || basicInfo(old.Type)&types.IsInteger == 0 {
-		v.reject(lhs, "unsupported compound assignment")
-	}
-	value := ir.Value{Type: old.Type, Node: ir.Binary{Op: op, X: old, Y: rhs(&seq)}}
+	value := ir.Value{Type: old.Type, Node: v.operation(lhs, compound[tok], old, rhs(&seq), old.Type)}
 	return seq.then(v.store(d, value))
 }
 

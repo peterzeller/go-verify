@@ -36,7 +36,8 @@ Trusted are the Go front end and printer, the match between the model and Go, an
 | `src/GV/Auto.antt`, `Wrap.antt` | the lists that the search uses, and words that overflow |
 | `src/GV/Fields.antt` | [reading and updating fields](#updating-fields-through-a-pointer) of a borrowed struct |
 | `src/GV/Facts.antt`, `Proof.antt` | lemmas and vocabulary, such as ownership that moves through a call |
-| `src/GV/Append.antt`, `Maps.antt`, `Collect.antt`, `Parts.antt` | lemmas about `append`, maps, collections and parts of slices |
+| `src/GV/Append.antt`, `Copy.antt`, `Maps.antt`, `Visit.antt` | lemmas about `append`, `copy` and `[]byte(s)`, maps and loops over them |
+| `src/GV/Collect.antt`, `Parts.antt` | lemmas about collections and parts of slices |
 | `src/GV/Permission.antt` | decidable slice permissions and their soundness proof |
 | `src/GV/Prefix.antt` | the invariant of a loop that copies a slice into a growing buffer |
 | `internal/antt` | the printer, the start of a new proof in `outline.go`, and the search in `search.go` |

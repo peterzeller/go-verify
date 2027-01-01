@@ -1,0 +1,148 @@
+from goverify.GV.Auto use keyed, maps, routine
+from goverify.GV.Proof use can_read, exists, held_read, reads_old, writes_old
+from goverify.GV.Solve use words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use below, beyond, computed, finishes, goes_on, ranges
+from goverify.GV.Visit use all_next, all_visited, listed, there, visited, visiting
+from goverify.GV.World use Str, Word, World, entries, eq_text, found, lit, mem_bits, mem_text, nth
+use goverify.Generated.examples_ranges_Contains as G
+from std.List use []
+from std.Path use ap, ◌∙◌, ◌≡◌
+
+-- What the map holds for a key, and that it is not `x`
+abbrev value : G.Args → World → Str → Word
+value args w k = found eq_text (lit 0) k (entries mem_text mem_bits w args.m)
+
+abbrev Other : G.Args → World → Str → Type 0
+Other args w k = value args w k ≡ args.x → ⊥
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      visiting _ _ _ _ start.valid
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start))
+        λ order later visits.
+          ranges
+            (record {
+              apart = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, visits.same, visits.own, visits.heap,
+                  visits.frame.next, exists visits.valid);
+              full = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, visits.same, visits.own, visits.heap,
+                  visits.frame.next, exists visits.valid);
+              part = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, visits.same, visits.own, visits.heap,
+                  visits.frame.next, exists visits.valid);
+            })
+            ((grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, visits.same, visits.own, visits.heap,
+                  visits.frame.next),
+                grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, visits.same, visits.own, visits.heap,
+                  visits.frame.next)),
+              λ i i<n.
+                (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                    reads_old start, writes_old start, visits.same, visits.own, visits.heap,
+                    visits.frame.next, i<n),
+                  grind only (routine, words, visited, maps, start.writes, can_read start,
+                    start.reads, start.apart, reads_old start, writes_old start, visits.same,
+                    visits.own, visits.heap, visits.frame.next, i<n)))
+            (λ now u here test.
+              (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, visits.same, visits.own, visits.heap,
+                  visits.frame.next, here.invariant, here.owned.full, held_read start here.owned,
+                  test, listed here.invariant.1.0.1),
+                (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, visits.same, visits.own, visits.heap,
+                  visits.frame.next, here.invariant, here.owned.full, held_read start here.owned,
+                  test, listed here.invariant.1.0.1),
+                record {
+                  then = λ yes. finishes here.owned λ back can.
+                      (λ given.
+                          (grind only (routine, start.writes, can_read start, start.reads,
+                              start.apart, reads_old start, writes_old start, visits.same,
+                              visits.own, visits.heap, visits.frame.next, here.invariant,
+                              here.owned.full, held_read start here.owned, test,
+                              listed here.invariant.1.0.1, yes, can, given),
+                            let is : value args now (nth [] order u.loop1_index) ≡ args.x =
+                                grind only (keyed, yes) in
+                              let (i, inside, at) =
+                                there {z = []} eq_text here.invariant.1.0.1 u.loop1_index
+                                  (below test) in
+                              unfold entries in
+                              (λ j h.
+                                  (grind only (routine, here.owned.full, can,
+                                      held_read start here.owned, start.reads, can_read start,
+                                      reads_old start),
+                                    tt),
+                                (i, inside,
+                                (grind only (routine, here.owned.full, can,
+                                  held_read start here.owned, start.reads, can_read start,
+                                  reads_old start),
+                                ap (value args now) at ∙ is)))),
+                        ((grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, visits.same, visits.own,
+                            visits.heap, visits.frame.next, here.invariant, here.owned.full,
+                            held_read start here.owned, test, listed here.invariant.1.0.1, yes,
+                            can),
+                          λ i2 i2<n.
+                            (grind only (routine, start.writes, can_read start, start.reads,
+                                start.apart, reads_old start, writes_old start, visits.same,
+                                visits.own, visits.heap, visits.frame.next, here.invariant,
+                                here.owned.full, held_read start here.owned, test,
+                                listed here.invariant.1.0.1, yes, can, i2<n),
+                              tt)),
+                        λ given2. grind only (routine, start.writes, can_read start, start.reads,
+                          start.apart, reads_old start, writes_old start, visits.same, visits.own,
+                          visits.heap, visits.frame.next, here.invariant, here.owned.full,
+                          held_read start here.owned, test, listed here.invariant.1.0.1, yes, can,
+                          given2)));
+                  otherwise = λ no.
+                      goes_on (below test) here.owned
+                        ((grind only (routine, start.writes, can_read start, start.reads,
+                              start.apart, reads_old start, writes_old start, visits.same,
+                              visits.own, visits.heap, visits.frame.next, here.invariant,
+                              here.owned.full, held_read start here.owned, test,
+                              listed here.invariant.1.0.1, no),
+                            grind only (routine, start.writes, can_read start, start.reads,
+                              start.apart, reads_old start, writes_old start, visits.same,
+                              visits.own, visits.heap, visits.frame.next, here.invariant,
+                              here.owned.full, held_read start here.owned, test,
+                              listed here.invariant.1.0.1, no)),
+                          λ i3 i3<n.
+                            (grind only (routine, start.writes, can_read start, start.reads,
+                                start.apart, reads_old start, writes_old start, visits.same,
+                                visits.own, visits.heap, visits.frame.next, here.invariant,
+                                here.owned.full, held_read start here.owned, test,
+                                listed here.invariant.1.0.1, no, i3<n),
+                              all_next [] (Other args now) u.loop1_index order (below test)
+                                (λ i h. (here.invariant.1.1 i h).1)
+                                (λ e. grind only (routine, e, no)) i3 i3<n));
+                })))
+            λ now u here test. finishes here.owned λ back can.
+              (λ given3.
+                  (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                      reads_old start, writes_old start, visits.same, visits.own, visits.heap,
+                      visits.frame.next, here.invariant, here.owned.full,
+                      held_read start here.owned, test, listed here.invariant.1.0.1, can, given3),
+                    grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                      reads_old start, writes_old start, visits.same, visits.own, visits.heap,
+                      visits.frame.next, here.invariant, here.owned.full,
+                      held_read start here.owned, test, listed here.invariant.1.0.1, can, given3)),
+                ((grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                    reads_old start, writes_old start, visits.same, visits.own, visits.heap,
+                    visits.frame.next, here.invariant, here.owned.full, held_read start here.owned,
+                    test, listed here.invariant.1.0.1, can),
+                  λ i4 i4<n.
+                    (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                        reads_old start, writes_old start, visits.same, visits.own, visits.heap,
+                        visits.frame.next, here.invariant, here.owned.full,
+                        held_read start here.owned, test, listed here.invariant.1.0.1, can, i4<n),
+                      tt)),
+                λ given4.
+                  unfold entries in
+                  let (i, inside, (readable, at)) = given4.1.1 in
+                  absurd (
+                    all_visited [] (Other args now) u.loop1_index here.invariant.1.0.1 (beyond test)
+                      (λ i h. (here.invariant.1.1 i h).1) i inside at))))

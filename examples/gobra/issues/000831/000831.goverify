@@ -2,17 +2,21 @@
 
 package issue000883
 
-// TODO go-verify does not support this line yet: `res = []byte("test")`.
+// gobra-diff[added]: `len(res) == 4`.
 func test1() (res []byte) {
-    // TODO gobra[permission]: ensures acc(res)
+    ensures write(res) && len(res) == 4
     // TODO gobra[hyperproperty]: ensures low(len(res))
     // TODO gobra[quantifier]: ensures forall i int :: 0 <= i && i < rel(len(res), 0) && low(i) ==> low(res[i])
 }
 
-// TODO go-verify does not support this line yet: `res = []byte(s)`.
+// gobra-diff[added]: `requires len(s) <= 1073741824`.
+// gobra-diff[added]: `len(res) == len(s)` and the clause about `res[i]`.
 func test2(s string) (res []byte) {
+    // gobra-diff[reason]: go-verify proves that each allocation fits into 1 GiB.
+    requires len(s) <= 1073741824
+    ensures write(res) && len(res) == len(s)
+    ensures forall i in 0..len(s) { res[i] == s[i] }
     // TODO gobra[hyperproperty]: requires low(s)
-    // TODO gobra[permission]: ensures acc(res)
     // TODO gobra[hyperproperty]: ensures low(len(res))
     // TODO gobra[quantifier]: ensures forall i int :: 0 <= i && i < rel(len(res), 0) && low(i) ==> low(res[i])
 }

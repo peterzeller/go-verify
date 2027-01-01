@@ -2,7 +2,6 @@
 
 package issue808
 
-// TODO go-verify supports range only over slices, arrays and integers here.
 func test(m map[int]int) {
     borrows write(m)
     loop {

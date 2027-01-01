@@ -4,13 +4,12 @@ from goverify.GV.Proof use nothing
 from goverify.GV.Solve use text_len_is, words
 from goverify.GV.Sound use Conditions, Start
 from goverify.GV.Steps use computed, continues, finishes, loops
-use goverify.GV.World as W
 from goverify.GV.World use Shares, World
 from goverify.GV.Wrap use wrap
 use goverify.Generated.F as G
 
 mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args) where
-  body : G.Loop1_body q w args o (W.fill 3 (W.lit 0))
+  body : G.Loop1_body q w args o
   body now u here test =
       loops nothing (grind only routine) (grind only routine, (grind only routine,
           (grind only (routine, here.invariant), grind only (routine, here.invariant))))
@@ -56,7 +55,7 @@ mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec
           };
         }
 
-  exit : G.Loop1_exit q w args o (W.fill 3 (W.lit 0))
+  exit : G.Loop1_exit q w args o
   exit now u here test = finishes nothing λ back can. grind only (routine, here.invariant, test)
 
 pub conditions : Conditions G.program

@@ -1,0 +1,28 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Auto use keyed, routine
+from goverify.GV.Copy use building
+from goverify.GV.Proof use can_read, nothing, nothing_lent, reads_old, writes_old
+from goverify.GV.Solve use text_len_is, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.features_strings_strings0_convStringBytesIndexing as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. (tt, λ _. tt)),
+    λ requires.
+      building _ _ _ _ _ _ _ start.valid omega (omega (words, text_len_is, requires))
+        λ r later made.
+          (let some : 0 < r.size = omega (words, text_len_is, requires, made.size) in
+              let big : 0 < r.capacity = omega (some, r.fits) in
+              (some, grind only (routine, big, made.solid, made.full)),
+            (omega (words, text_len_is, requires, made.solid, made.size, made.added, made.new,
+              made.full, made.source, made.frame.next),
+            record {
+              meets = deps;
+              lent = nothing_lent;
+              requires = λ lent can. grind only (keyed, start.writes, can_read start, start.reads,
+                  start.apart, reads_old start, writes_old start, requires, made.solid, made.size,
+                  made.added, made.new, made.full, made.source, made.frame.heap, made.frame.own,
+                  made.frame.next, can);
+              then = λ r2 later2 _ _ returned. finishes nothing λ _ _. tt;
+            })))

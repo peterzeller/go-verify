@@ -71,7 +71,7 @@ func runnable(modules map[string]string, p *ir.Program, links Links, name string
 	}
 	result := flat(fresh.resultType(p.Contract))
 	if linked {
-		fmt.Fprintf(&b, "abbrev pub go : ℕ → ℕ → W.World → G.Args → X.Try (X.Called %s)\nunfolding C.append\n"+
+		fmt.Fprintf(&b, "abbrev pub go : ℕ → ℕ → W.World → G.Args → X.Try (X.Called %s)\nunfolding C.append C.copy C.extend C.fresh C.visit\n"+
 			"go n b w x = X.returned (X.run n b 0 none (G.body w x) (B.plan B.found) w (G.vars x))\n", result)
 	} else {
 		sig := p.Contract.Signature
@@ -106,7 +106,7 @@ func runnable(modules map[string]string, p *ir.Program, links Links, name string
 		}
 		fmt.Fprintf(&b, "inputs : B.Codec G.Args\ninputs = %s\n\noutput : B.Codec %s\noutput = %s\n\n", flat(inputs), result, flat(output))
 		b.WriteString(`harness : B.Harness G.program
-unfolding C.append C.extend
+unfolding C.append C.copy C.extend C.fresh C.visit
 harness = record {
   inputs = inputs;
   result = output;
@@ -205,8 +205,11 @@ func Layouts(p *ir.Program, links Links) []Growth {
 	var walk func(c ir.Cmd)
 	walk = func(c ir.Cmd) {
 		guard.Depth()
-		if x, ok := c.(ir.Append); ok {
+		switch x := c.(type) {
+		case ir.Append:
 			note(Growth{uint64(x.Layout), uint64(len(x.Elements))})
+		case ir.Bytes:
+			note(Growth{uint64(x.Layout), 0})
 		}
 		_, inner := ir.Parts(c)
 		for _, c := range inner {

@@ -1,0 +1,52 @@
+package ranges
+
+func Count(n int) int {
+    requires n <= 1000000 // so that go-verify test can run it
+    ensures n >= 0 implies result == n
+    ensures n < 0 implies result == 0
+    loop as i {
+        invariant done == i
+    }
+}
+
+func Last(xs []int) int {
+    ensures result == len(xs) - 1
+    loop as n {
+        invariant i == n - 1
+    }
+}
+
+func Zero(a *[8]int) {
+    borrows write(a)
+    requires a != nil
+    ensures forall i in 0..8 { a[i] == 0 }
+    loop as n {
+        invariant forall i in 0..n { a[i] == 0 }
+    }
+}
+
+func LargestKey(m map[uint]string) uint {
+    borrows read(m)
+    ensures forall k in m { k <= result }
+    loop as visited {
+        invariant forall k in visited { k <= largest }
+    }
+}
+
+func Contains(m map[string]int, x int) bool {
+    borrows read(m)
+    ensures result == exists k in m { m[k] == x }
+    loop as visited {
+        invariant forall k in visited { m[k] != x }
+    }
+}
+
+func Reset(m map[string]int) {
+    borrows write(m)
+    ensures set(m) == old(set(m))
+    ensures forall k in m { m[k] == 0 }
+    loop as visited {
+        invariant set(m) == old(set(m))
+        invariant forall k in visited { m[k] == 0 }
+    }
+}

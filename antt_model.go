@@ -88,6 +88,9 @@ func (m *anttModel) Exchange(req, response any, timeout time.Duration) error {
 func (m *anttModel) capacities() []uint64 {
 	table := []uint64{0}
 	for _, g := range m.layouts {
+		// []byte("") allocates no memory.
+		table = append(table, g.Layout, 0, 0, 0)
+		table[0]++
 		for need := uint64(1); need <= m.bound; need++ {
 			from := uint64(0)
 			if g.Most != 0 && g.Most < need {
@@ -109,7 +112,7 @@ func (m *anttModel) capacities() []uint64 {
 const mostPairs = 128
 
 func (m *anttModel) exhausted() bool {
-	return m.bound >= 4096 || m.bound >= mostPairs && slices.ContainsFunc(m.layouts, func(g antt.Growth) bool { return g.Most == 0 })
+	return len(m.layouts) == 0 || m.bound >= 4096 || m.bound >= mostPairs && slices.ContainsFunc(m.layouts, func(g antt.Growth) bool { return g.Most == 0 })
 }
 
 func (m *anttModel) ask(words []uint64, deadline time.Time) ([]uint64, error) {

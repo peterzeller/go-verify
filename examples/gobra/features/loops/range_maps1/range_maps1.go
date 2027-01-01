@@ -15,11 +15,10 @@ func foo(x map[uint]int) (max uint) {
 	return
 }
 
-// gobra-diff[code]: `_ = m` is added, because Go rejects unused variables.
 func bar() {
 	x := map[uint]int{1: 1, 2: 2, 3: 3}
 	m := foo(x)
-	_ = m
+	assert1(x, m)
 }
 
 // gobra-diff[code]: `_ = k` is added, because Go rejects unused variables.
@@ -37,9 +36,14 @@ func foo1(x map[int]uint) (max uint) {
 	return
 }
 
-// gobra-diff[code]: `_ = m` is added, because Go rejects unused variables.
 func bar1() {
 	x := map[int]uint{1: 1, 2: 2, 3: 3}
 	m := foo1(x)
-	_ = m
+	assert2(x, m)
 }
+
+// assert1 states an assertion of the Gobra test that Go cannot evaluate.
+func assert1(x map[uint]int, m uint) {}
+
+// assert2 states an assertion of the Gobra test that Go cannot evaluate.
+func assert2(x map[int]uint, m uint) {}

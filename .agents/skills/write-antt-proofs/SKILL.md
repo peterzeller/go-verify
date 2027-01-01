@@ -102,6 +102,8 @@ rg -L -n '^\s*((instance|unfoldable|abbrev|pub) )*\S*mod\S*lt\S*( \{[^}]*\})? :'
 | words, sizes and reading after a write | `Solve.antt` |
 | numbers that overflow | `Wrap.antt` |
 | `append`, and loops that copy into a buffer | `Append.antt`, `Prefix.antt` |
+| `copy` and `[]byte(s)` | `Copy.antt` |
+| loops over the keys of a map | `Visit.antt` |
 | slice permissions that can be decided | `Permission.antt` |
 | maps, sequences, sets, parts of slices | `Maps.antt`, `Collect.antt`, `Contents.antt`, `Parts.antt` |
 | lists and trees that own memory | `Owned.antt` |

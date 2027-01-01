@@ -361,6 +361,10 @@ copied_all m w s n x z i =
     cond (N.ltb i s.size) (w.heap (elem s i))
       (cond (N.ltb i (s.size + n)) (m.enc (x (i - s.size))) (m.enc z))
 
+-- `copy(s, t)` reads only as many elements as both slices have.
+abbrev pub Copyable : {A B : Type 0} → World → Slice A → Slice B → Type 0
+Copyable w s t = (i : ℕ) → i < s.size → i < t.size → Q.◌<◌ 𝟘 (w.own (elem t i))
+
 -- ── Regions
 
 abbrev pub ref_region : {A : Type 0} → Ref A → Loc → Bool

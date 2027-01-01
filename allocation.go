@@ -117,6 +117,40 @@ func (v *valueBuilder) newStorage(c *ast.CallExpr, name string, seq *steps) ir.V
 	return ir.Value{Type: t, Node: id}
 }
 
+// copyElements translates the builtin copy.
+func (v *valueBuilder) copyElements(c *ast.CallExpr, seq *steps) ir.Value {
+	if seq == nil {
+		v.reject(c, "copy in a conditionally evaluated operand")
+	}
+	to, from := v.expression(c.Args[0], seq), v.expression(c.Args[1], seq)
+	id := v.fresh()
+	seq.add(func(rest ir.Cmd) ir.Cmd { return ir.Copy{ID: id, Slice: to, From: from, Next: rest} })
+	return ir.Value{Type: intType(), Node: id}
+}
+
+// textBytes reports whether a conversion makes a byte slice from a string.
+func (s *source) textBytes(c *ast.CallExpr) bool {
+	if !s.info.Types[c.Fun].IsType() || len(c.Args) != 1 || basicInfo(s.info.TypeOf(c.Args[0]))&types.IsString == 0 {
+		return false
+	}
+	sl, ok := underlying(s.info.TypeOf(c)).(*types.Slice)
+	return ok && types.Identical(sl.Elem().Underlying(), types.Typ[types.Uint8])
+}
+
+func (v *valueBuilder) bytesOf(c *ast.CallExpr, seq *steps) ir.Value {
+	if seq == nil {
+		v.reject(c, "allocation in a conditionally evaluated operand")
+	}
+	t := v.info.TypeOf(c)
+	text, id := v.expression(c.Args[0], seq), v.fresh()
+	alloc := v.allocation(c, guard.Expect[types.Slice](guard.Underlying(t)).Elem())
+	if v.info.Types[c.Args[0]].Value != nil {
+		alloc.Layout = ir.ExactLayout
+	}
+	seq.add(func(rest ir.Cmd) ir.Cmd { return ir.Bytes{Allocation: alloc, ID: id, Type: t, Text: text, Next: rest} })
+	return ir.Value{Type: t, Node: id}
+}
+
 // newMap allocates an empty map.
 func (v *valueBuilder) newMap(t types.Type, seq *steps) ir.Value {
 	id := v.fresh()

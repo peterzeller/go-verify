@@ -4,5 +4,8 @@ package test
 
 func f(a A) {}
 
-// TODO go-verify does not support this line yet: `greeting += s`.
-func g(s Name) Name {}
+// gobra-diff[added]: `requires len(s) < 4294967296`.
+func g(s Name) Name {
+    // gobra-diff[reason]: the length of the result must fit into an int.
+    requires len(s) < 4294967296
+}

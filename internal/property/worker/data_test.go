@@ -17,7 +17,8 @@ func TestNestedSliceAllocation(t *testing.T) {
 	}{
 		{"empty backing has no addressable slots", empty, 0, 0},
 		{"subview", values.Slice(1, 2), 1, 1},
-		{"empty suffix", values.Slice(1, 3).Slice(2, 2), 1, 3},
+		{"end of the capacity", values.Slice3(1, 2, 2), 1, 1},
+		{"empty suffix", values.Slice(1, 3).Slice(2, 2), 1, 0},
 		{"nil field", reflect.Zero(typ), 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

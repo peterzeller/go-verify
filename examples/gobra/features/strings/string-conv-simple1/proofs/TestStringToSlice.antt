@@ -1,0 +1,12 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Copy use building
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.features_strings_string_2dconv_2dsimple1_TestStringToSlice as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      building _ _ _ _ _ _ _ start.valid omega (grind only routine)
+        λ r later made. finishes nothing λ _ _. tt)

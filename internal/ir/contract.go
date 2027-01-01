@@ -329,6 +329,8 @@ type (
 		Low, High *Value
 	}
 	ContentsWith struct{ X, Index, Elem Value }
+	// Visited is the set of the first Count elements of the seq X.
+	Visited struct{ X, Count Value }
 )
 
 type Mathematical struct{ X Value }
@@ -363,6 +365,7 @@ func (ContentsSize) valueNode()  {}
 func (ContentsAt) valueNode()    {}
 func (ContentsSlice) valueNode() {}
 func (ContentsWith) valueNode()  {}
+func (Visited) valueNode()       {}
 func (Mathematical) valueNode()  {}
 func (ToNatural) valueNode()     {}
 func (MathBinary) valueNode()    {}
@@ -420,6 +423,8 @@ func Operands(v Value) []Value {
 		return opt([]Value{x.X}, x.Low, x.High)
 	case ContentsWith:
 		return []Value{x.X, x.Index, x.Elem}
+	case Visited:
+		return []Value{x.X, x.Count}
 	case Mathematical:
 		return []Value{x.X}
 	case ToNatural:
@@ -459,7 +464,7 @@ func Operands(v Value) []Value {
 	case Payload:
 		return []Value{x.X}
 	case Reslice:
-		return opt([]Value{x.X, x.Low}, x.High)
+		return opt([]Value{x.X, x.Low}, x.High, x.Max)
 	case ApplyBuiltin:
 		return x.Args
 	case Deref:
@@ -544,20 +549,15 @@ func DependsOnMemory(v Value) bool {
 }
 
 // Executable reports whether the comparison with Go can evaluate a
-// contract expression. Sets, multisets and dicts have no executable form,
-// and it expands definitions, which is impossible for a recursive one or one
-// that owns memory.
+// contract expression. It expands definitions, which is impossible for a
+// recursive one or one that owns memory. Mathematical types and unknown
+// functions have no executable form.
 func Executable(v Value) bool {
 	switch v.Node.(type) {
 	case Satisfies, Abstract:
 		return false // unknown functions
 	case Construct, BuiltBy, Component, Match:
 		return false
-	}
-	if v.Type != nil {
-		if c, ok := ContentsOf(v.Type); ok && c.Kind != Seq {
-			return false
-		}
 	}
 	if fn, ok := v.Node.(FunctionOf); ok && (fn.Def.Recursive || fn.Def.Owns || !Executable(fn.Def.Body)) {
 		return false

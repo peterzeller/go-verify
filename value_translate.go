@@ -257,9 +257,6 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 		}
 		return v.assertion(x, sub(x.X), t)
 	case *ast.SliceExpr:
-		if x.Slice3 {
-			v.reject(x, "three-index slicing")
-		}
 		r := ir.Reslice{Low: zero(guard.Predeclared(types.Int))}
 		if _, array := v.info.TypeOf(x.X).Underlying().(*types.Array); array {
 			view, ok := v.view(x.X)
@@ -279,6 +276,10 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 		if x.High != nil {
 			hi := sub(x.High)
 			r.High = &hi
+		}
+		if x.Slice3 {
+			limit := sub(x.Max)
+			r.Max = &limit
 		}
 		node = r
 	case *ast.SelectorExpr:
@@ -317,6 +318,15 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 			obj = v.info.ObjectOf(id)
 		} else if !v.info.Types[x.Fun].IsType() {
 			v.reject(x, "expected a builtin or conversion")
+		}
+		if _, name := builtinCall(v.info, x); name == "copy" || body != nil && body.source.textBytes(x) {
+			if body == nil {
+				v.reject(x, "statement in a contract")
+			}
+			if name == "copy" {
+				return body.copyElements(x, seq)
+			}
+			return body.bytesOf(x, seq)
 		}
 		if b, ok := obj.(*types.Builtin); ok && (b.Name() == "make" || b.Name() == "append") {
 			if body == nil {

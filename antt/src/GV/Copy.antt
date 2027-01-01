@@ -1,0 +1,212 @@
+-- What `copy(s, xs)` and `[]byte(s)` leave behind.
+from Prim.Native.Nat use min, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from goverify.GV.Access use Held
+from goverify.GV.Append use at_copied_all, copied_new
+use goverify.GV.Cmd as C
+from goverify.GV.Cmd use Calls, Cmd
+from goverify.GV.Facts use dec_enc, eqb_nat, to_int_word
+from goverify.GV.Solve use at_kept, own_new, own_older
+from goverify.GV.Sound use valid_alloc
+from goverify.GV.Vc use Frame, Post, Scope, vc
+from goverify.GV.World use
+    Full, Loc, Mem, Shares, Slice, Str, Valid, Word, World, alloc, among, at_index, copied_all,
+    count, elem, grown_by, len, new_slice, nil_slice, part_region, smaller, text_len, to_int, word,
+    word_limit, write_all
+use native.Bool as N
+use native.Int as Z
+from std.Bool use Bool, cond, false, true
+from std.Path use ap, refl, subst, ◌∙◌, ◌≡◌
+
+-- The world `now` is `w` after the first `n` elements of `s` were set to `x`.
+pub record Copied {A : Type 0} (m : Mem A) (s : Slice A) (n : ℕ) (x : ℕ → A) (w now : World)
+    : Type 0 where
+  pub copied : (i : ℕ) → i < n → at_index m now s i ≡ x i
+  pub others : (j : ℕ) → n ≤ j → at_index m now s j ≡ at_index m w s j
+  pub valid : Valid now
+  pub own : now.own ≡ w.own
+  pub next : now.next ≡ w.next
+  -- Nothing changes outside of these elements.
+  pub kept : (l : Loc) → part_region s n l ≡ false → now.heap l ≡ w.heap l
+  pub frame : Frame (part_region s n) (λ _. false) w now
+
+visible_solid : {A : Type 0} (s : Slice A) → 0 < s.size → s.nil ≡ false
+visible_solid s some = go s.nil refl
+  where
+    go : (b : Bool) → s.nil ≡ b → b ≡ false
+    go true e = absurd (omega (s.empty e, s.fits, some))
+    go false e = refl
+
+at_start : {A : Type 0} (s : Slice A) (i : ℕ) → s.offset + 0 + i ≡ s.offset + i
+at_start s i = omega
+
+written : {A : Type 0} (m : Mem A) (w : World) (s : Slice A) (n : ℕ) (x : ℕ → A) (i : ℕ)
+    → i < n
+    → at_index m (write_all w (elem s 0) n λ i. m.enc (x i)) s i ≡ x i
+unfolding at_index
+written m w s n x i h =
+    let here : among (elem s 0) n (elem s i) ≡ true = grind in
+    let e : (s.offset + i) - (s.offset + 0) ≡ i = omega in rw (here, e) (dec_enc m (x i))
+
+behind : {A : Type 0} (m : Mem A) (w : World) (s : Slice A) (n : ℕ) (x : ℕ → A) (j : ℕ)
+    → n ≤ j
+    → at_index m (write_all w (elem s 0) n λ i. m.enc (x i)) s j ≡ at_index m w s j
+unfolding at_index
+behind m w s n x j h = let e : among (elem s 0) n (elem s j) ≡ false = grind in rw e refl
+
+after_copying : {A : Type 0} (m : Mem A) (s : Slice A) (n : ℕ) (x : ℕ → A) (w : World)
+    → Valid w
+    → n ≤ s.size
+    → Copied m s n x w (write_all w (elem s 0) n λ i. m.enc (x i))
+after_copying m s n x w valid fits = record {
+  copied = written m w s n x;
+  others = behind m w s n x;
+  valid = valid;
+  own = refl;
+  next = refl;
+  kept = λ l e. rw (outside l e) refl;
+  frame = record {
+    next = omega;
+    growth = refl;
+    own = λ _ _ _. refl;
+    heap = λ l _ e. rw (outside l e) refl;
+  };
+}
+  where
+    outside : (l : Loc) → part_region s n l ≡ false → among (elem s 0) n l ≡ false
+    outside l e = go (among (elem s 0) n l) refl
+      where
+        some : among (elem s 0) n l ≡ true → 0 < n
+        some h = grind
+
+        go : (b : Bool) → among (elem s 0) n l ≡ b → b ≡ false
+        go true h =
+            let solid : s.nil ≡ false = visible_solid s (omega (fits, some h)) in absurd grind
+        go false h = refl
+
+-- It is enough to show the rest for every world that `Copied` describes.
+pub copies :
+    {o : Calls} {scope : Scope} {σ R A : Type 0} (m : Mem A) (s : Slice A) (n : ℕ)
+    (x : World → ℕ → A) (k : Word → Cmd σ R) {d : Loc → Bool} {w : World} {vars : σ} {q : Post σ R}
+    → Valid w
+    → ((i : ℕ) → i < min s.size n → Full w (elem s i))
+    → ((now : World)
+        → Copied m s (min s.size n) (x w) w now
+        → vc o scope (k (word (min s.size n))) d now vars q)
+    → vc o scope (C.copy m s n x k) d w vars q
+unfolding C.copy
+copies m s n x k {w = w} valid owned rest = record {
+  owned = λ i h. rw (at_start s i) (owned i h);
+  then = rest _ (after_copying m s (min s.size n) (x w) w valid omega);
+}
+
+-- An element of another slice, or another element of the same one
+pub elsewhere : {A B : Type 0} {m : Mem A} {s : Slice A} {n : ℕ} {x : ℕ → A} {w now : World}
+    → Copied m s n x w now
+    → (b : Mem B) (t : Slice B) (i : ℕ) → part_region s n (elem t i) ≡ false
+    → at_index b now t i ≡ at_index b w t i
+elsewhere new b t i e = at_kept b t i (new.kept (elem t i) e)
+
+shorter_of :
+    (m n : ℕ) → m < word_limit → n < word_limit → word (min m n) ≡ smaller (word m) (word n)
+unfolding smaller
+shorter_of m n h k =
+    rw (to_int_word m h, to_int_word n k) (go (Z.ltb (Z.of_nat n) (Z.of_nat m)) refl)
+  where
+    go :
+        (c : Bool) → Z.ltb (Z.of_nat n) (Z.of_nat m) ≡ c → word (min m n) ≡ cond c (word n) (word m)
+    go true e =
+        let less : n < m = omega (Z.linear, (Z.ltb-eq-true_iff _ _).0 e) in ap word (omega less)
+    go false e =
+        let more : m ≤ n = omega (Z.linear, (Z.ltb-eq-false_iff _ _).0 e) in ap word (omega more)
+
+-- The result as `min(len(s), len(t))`
+pub shorter :
+    {A B : Type 0} (s : Slice A) (t : Slice B) → word (min s.size t.size) ≡ smaller (len s) (len t)
+unfolding len
+shorter s t = shorter_of s.size t.size (omega (s.fits, s.small)) (omega (t.fits, t.small))
+
+pub shorter_text : {A : Type 0} (s : Slice A) (t : Str)
+    → count t < word_limit
+    → word (min s.size (count t)) ≡ smaller (len s) (text_len t)
+unfolding len text_len
+shorter_text s t h = shorter_of s.size (count t) (omega (s.fits, s.small)) h
+
+-- A copy keeps all permissions.
+pub after_copy :
+    {A : Type 0} {m : Mem A} {s : Slice A} {n : ℕ} {x : ℕ → A} {a : _} {q : Shares} {w now : World}
+    → Copied m s n x w now
+    → Held a q w
+    → Held a q now
+after_copy new h = record {
+  apart = h.apart;
+  full = λ l e. ap (λ own. own l) new.own ∙ h.full l e;
+  part = λ l e. rw new.own (h.part l e);
+}
+
+-- The slice `r` in the world `now` is new and holds the `n` elements `x`.
+pub record Made {A : Type 0} (m : Mem A) (n : ℕ) (x : ℕ → A) (w : World) (r : Slice A) (now : World)
+    : Type 0 where
+  pub solid : r.nil ≡ false
+  pub size : r.size ≡ n
+  pub added : (i : ℕ) → i < n → at_index m now r i ≡ x i
+  pub new : w.next ≤ r.id
+  pub valid : Valid now
+  pub full : (l : Loc) → part_region r r.capacity l ≡ true → Full now l
+  pub source : (l : Loc) → part_region r r.capacity l ≡ true → w.next ≤ l.0
+  pub frame : Frame (λ _. false) (λ _. false) w now
+
+at_new : {A : Type 0} (m : Mem A) (w : World) (n : ℕ) (x : ℕ → A) (z : A) (c i : ℕ)
+    → i < n
+    → at_index m (alloc w (copied_all m w nil_slice n x z)) (new_slice A w.next n c) i ≡ x i
+unfolding at_index
+at_new m w n x z c i h =
+    let e : 0 + i ≡ i = omega in
+    at_copied_all m w nil_slice n x z c i
+    ∙ subst (λ j. m.dec (copied_all m w nil_slice n x z j) ≡ x i) e
+        (copied_new m w nil_slice n x z i h)
+
+-- What the conversion needs: the bytes fit into an object.
+pub building :
+    {o : Calls} {scope : Scope} {σ R A : Type 0} (m : Mem A) (layout limit : ℕ) (z : A) (n : ℕ)
+    (x : World → ℕ → A) (k : Slice A → Cmd σ R) {d : Loc → Bool} {w : World} {vars : σ}
+    {q : Post σ R}
+    → Valid w
+    → limit < word_limit
+    → n ≤ limit
+    → ((r : Slice A) (now : World) → Made m n (x w) w r now → vc o scope (k r) d now vars q)
+    → vc o scope (C.fresh m layout limit z n x k) d w vars q
+unfolding C.fresh
+building {A = A} m layout limit z n x k {w = w} valid bound fits rest =
+    (fits, ((omega, omega, omega), rest _ _ new))
+  where
+    none : Slice A
+    none = nil_slice
+
+    c : ℕ
+    c = grown_by w layout none n
+
+    new : Made m n (x w) w (new_slice A w.next n c) (alloc w (copied_all m w none n (x w) z))
+    new = record {
+      solid = refl;
+      size = omega (bound, fits);
+      added = at_new m w n (x w) z c;
+      new = omega;
+      valid = valid_alloc {w = w} (copied_all m w none n (x w) z) valid;
+      full = λ l e. own_new w (copied_all m w none n (x w) z) l grind;
+      source = λ l e. omega (at_block l e);
+      frame = record {
+        next = omega;
+        growth = refl;
+        own = λ l h _. own_older w (copied_all m w none n (x w) z) l h;
+        heap = λ l h _. rw (older_id l h) refl;
+      };
+    }
+      where
+        block : Slice A
+        block = new_slice A w.next n c
+
+        at_block : (l : Loc) → part_region block block.capacity l ≡ true → l.0 ≡ w.next
+        at_block l e = grind
+
+        older_id : (l : Loc) → l.0 < w.next → N.eqb l.0 w.next ≡ false
+        older_id l h = (N.eqb-eq-false_iff l.0 w.next).1 (omega h)
