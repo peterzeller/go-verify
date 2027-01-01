@@ -1,0 +1,1293 @@
+-- The verification conditions of a function that uses mutexes or starts
+-- goroutines imply that its goroutine is safe, whatever the others do.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from goverify.GV.Access use Access, Held, Is, Lent, Permits, amount, any
+use goverify.GV.Cmd as C
+from goverify.GV.Cmd use
+    Calls, Cmd, Code, Contract, Duty, End, Evolves, Guard, Lends, Part, Returns, moved, needs,
+    returns, settle
+from goverify.GV.Expr use Claim, Defined, Expr, Fact, Says, both_parts, checked, eval, safe
+use goverify.GV.Share as S
+from goverify.GV.Sound use
+    Start, call_evolves, call_frame, call_gains, call_valid, evolves_alloc, evolves_fill, evolves_write,
+    kept_reads, kept_writes, lends_amount, lent_part, lent_permits, other, part_lent, up_less,
+    valid_alloc
+from goverify.GV.Thread use
+    Action, Answer, At, Fine, Kont, Local, Locked, Meanwhile, Solid, Thread, act, all_of, arrive, at,
+    back, ended, fine_end, fine_lock, fine_share, fine_spawn, fine_step, fine_unlock, fine_wake,
+    guard_of, hands, home, lends, round, steps, again, stop, then_, world
+from goverify.GV.Vc use
+    Acts, Agrees, Below, Call, Change, Done, Granted, Grows, Guards, Has, Holds, Iteration, Keeps,
+    Later, Locks, Near, Next, Only, Post, Publishes, Scope, Spawns, Started, Unlocks, after, ending,
+    entering, freed, given, leaving, normally, protected, shifted, starting, vc, wants, without
+from goverify.GV.World use
+    Bounded, Full, Loc, Lock, Mem, Shares, Val, Valid, World, alloc, hold, same, seen, write, write_all
+use native.Decide as D
+use native.Int as Z
+from native.Int use up, ℤ
+from native.Rat use 𝟘, 𝟙, ◌+◌ as ◌+ᵠ◌, ◌-◌, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
+from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
+from std.Logic use Empty, inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ── What a goroutine keeps while it runs
+
+-- Memory of which it has only a part stays as it is, and the part only shrinks.
+pub record Drift (w w' : World) : Type 0 where
+  pub next : w.next ≤ w'.next
+  pub growth : w'.growth ≡ w.growth
+  pub rest : w'.rest ≡ w.rest
+  pub locks : Grows w.locks w'.locks
+  pub less : (l : Loc) → l.0 < w.next → 𝟘 <ᵠ all_of w l → w.own l <ᵠ 𝟙 → w'.own l ≤ᵠ w.own l
+  pub kept : (l : Loc) → l.0 < w.next → 𝟘 <ᵠ all_of w l → w.own l <ᵠ 𝟙 → w'.heap l ≡ w.heap l
+  pub some_ : (l : Loc) → l.0 < w.next → 𝟘 <ᵠ w.own l → w.own l <ᵠ 𝟙 → 𝟘 <ᵠ w'.own l
+  pub pos : (l : Loc) → l.0 < w.next → 𝟘 <ᵠ all_of w l → w.own l <ᵠ 𝟙 → 𝟘 <ᵠ all_of w' l
+
+pub drift_refl : (w : World) → Drift w w
+drift_refl w = record {
+  next = omega;
+  growth = refl;
+  rest = refl;
+  locks = λ l i e. e;
+  less = λ l old p m. S.le_refl _;
+  kept = λ l old p m. refl;
+  some_ = λ l old p m. p;
+  pos = λ l old p m. p;
+}
+
+own_all : {w : World} → Solid w → (l : Loc) → w.own l ≤ᵠ all_of w l
+own_all {w} h l = S.sum_fst (w.own l) (w.rest l) _ (h.low l) (S.le_refl _)
+
+all_pos : {w : World} → Solid w → (l : Loc) → 𝟘 <ᵠ w.own l → 𝟘 <ᵠ all_of w l
+all_pos {w} h l p = S.sum_pos (w.own l) (w.rest l) p (h.low l)
+
+-- Nobody has a share of an object that doesn't exist yet.
+exists_ : {w : World} → Solid w → (l : Loc) → 𝟘 <ᵠ w.own l → l.0 < w.next
+exists_ {w} h l p = go (D.dec_lt l.0 w.next)
+  where
+    go : Dec (l.0 < w.next) → l.0 < w.next
+    go (yes old) = old
+    go (no new) = absurd (p (S.le_of_eq ((h.valid l).fresh omega)))
+
+pub drift_trans : {a b c : World} → Solid a → Drift a b → Drift b c → Drift a c
+drift_trans ha h g = record {
+  next = omega (h.next, g.next);
+  growth = g.growth ∙ h.growth;
+  rest = g.rest ∙ h.rest;
+  locks = λ l i e. g.locks l i (h.locks l i e);
+  less = λ l old p m.
+      S.trans (g.less l (omega (old, h.next)) (h.pos l old p m) (S.le_lt (h.less l old p m) m))
+        (h.less l old p m);
+  kept = λ l old p m.
+      g.kept l (omega (old, h.next)) (h.pos l old p m) (S.le_lt (h.less l old p m) m)
+      ∙ h.kept l old p m;
+  some_ = λ l old p m.
+      g.some_ l (omega (old, h.next)) (h.some_ l old p m)
+        (S.le_lt (h.less l old (all_pos ha l p) m) m);
+  pos = λ l old p m.
+      g.pos l (omega (old, h.next)) (h.pos l old p m) (S.le_lt (h.less l old p m) m);
+}
+
+-- A step that obeys the rules for sequential functions
+mod _ {w w' : World} (hw : Solid w) (h : Evolves w w') (hv : Valid w') where
+  local_step : Local w w'
+  local_step = record {
+    next = h.next;
+    growth = h.growth;
+    locks = h.locks;
+    held = h.held;
+    total = less;
+    heap = λ l old m. h.kept l old (S.le_lt (own_all hw l) m);
+    solid = record {
+      valid = hv;
+      low = λ l. rw h.rest (hw.low l);
+      total = λ l. total l (D.dec_lt l.0 w.next);
+      fresh = λ l f. rw h.rest (hw.fresh l (omega (f, h.next)));
+    };
+  }
+    where
+      less : (l : Loc) → l.0 < w.next → all_of w' l ≤ᵠ all_of w l
+      less l old = rw h.rest (S.sum_mono (w'.own l) (w.own l) (w.rest l) (h.less l old))
+
+      total : (l : Loc) → Dec (l.0 < w.next) → all_of w' l ≤ᵠ 𝟙
+      total l (yes old) = S.trans (less l old) (hw.total l)
+      total l (no new) =
+          S.trans
+            (S.le_of_eq (S.sum_zero (w'.own l) (w'.rest l) (rw h.rest (hw.fresh l omega))))
+            (hv l).high
+
+  some_all :
+      ((l : Loc) → l.0 < w.next → 𝟘 <ᵠ w.own l → w.own l <ᵠ 𝟙 → 𝟘 <ᵠ w'.own l)
+      → (l : Loc) → l.0 < w.next
+      → 𝟘 <ᵠ all_of w l
+      → w.own l <ᵠ 𝟙
+      → 𝟘 <ᵠ all_of w' l
+  some_all more l old p m e =
+      let low : 𝟘 ≤ᵠ w'.rest l = local_step.solid.low l in
+      let own : w'.own l ≤ᵠ 𝟘 = S.sum_fst (w'.own l) (w'.rest l) 𝟘 low e in
+      let rest : w.rest l ≤ᵠ 𝟘 =
+        rw (sym h.rest) (S.sum_snd (w'.own l) (w'.rest l) 𝟘 (hv l).low e) in
+      p (S.sum_low (w.own l) (w.rest l) (S.stable 𝟘 (w.own l) λ k. more l old k m own) rest)
+
+  drift_step :
+      ((l : Loc) → l.0 < w.next → 𝟘 <ᵠ w.own l → w.own l <ᵠ 𝟙 → 𝟘 <ᵠ w'.own l) → Drift w w'
+  drift_step more = record {
+    next = h.next;
+    growth = h.growth;
+    rest = h.rest;
+    locks = λ l i e. rw h.locks e;
+    less = λ l old p m. h.less l old;
+    kept = λ l old p m. h.kept l old m;
+    some_ = more;
+    pos = some_all more;
+  }
+
+-- Other goroutines ran for a while.
+mod _ {w now : World} (hw : Solid w) (h : Meanwhile w now) where
+  pub solid_later : Solid now
+  solid_later = record {
+    valid = λ l. record {
+      low = rw h.own (hw.valid l).low;
+      high = rw h.own (hw.valid l).high;
+      fresh = λ f. rw h.own ((hw.valid l).fresh (omega (f, h.next)));
+    };
+    low = λ l. rw h.rest (hw.low l);
+    total = λ l. rw (h.own, h.rest) (hw.total l);
+    fresh = λ l f. rw h.rest (hw.fresh l (omega (f, h.next)));
+  }
+
+  pub drift_later : Drift w now
+  drift_later = record {
+    next = h.next;
+    growth = h.growth;
+    rest = h.rest;
+    locks = h.locks;
+    less = λ l old p m. rw h.own (S.le_refl _);
+    kept = λ l old p m. h.heap l p;
+    some_ = λ l old p m. rw h.own p;
+    pos = λ l old p m. rw (h.own, h.rest) p;
+  }
+
+  pub later : Later w now
+  later = record {
+    next = h.next;
+    growth = h.growth;
+    locks = h.locks;
+    held = h.held;
+    own = h.own;
+    heap = λ l p. h.heap l (all_pos hw l p);
+    valid = solid_later.valid;
+  }
+
+-- The goroutine gave up memory that it had for itself. It may have unlocked a
+-- mutex, too.
+mod _ {w : World} {r : Loc → Bool} {h' : Loc → Bool} (hw : Solid w) (h : (l : Loc) → r l ≡ true → Full w l) where
+  less_own : (l : Loc) → (b : Bool) → r l ≡ b → (without w r).own l ≤ᵠ w.own l
+  less_own l true e = rw e (hw.valid l).low
+  less_own l false e = rw e (S.le_refl _)
+
+  same_own : (l : Loc) → w.own l <ᵠ 𝟙 → (b : Bool) → r l ≡ b → (without w r).own l ≡ w.own l
+  same_own l m true e = absurd (m (S.le_of_eq (sym (h l e))))
+  same_own l m false e = rw e refl
+
+  solid_without : Solid (record (without w r) { held = h' })
+  solid_without = record {
+    valid = λ l. record {
+      low = low l (r l) refl;
+      high = S.trans (less_own l (r l) refl) (hw.valid l).high;
+      fresh = λ f.
+          S.antisymm (S.trans (less_own l (r l) refl) (S.le_of_eq ((hw.valid l).fresh f)))
+            (low l (r l) refl);
+    };
+    low = hw.low;
+    total = λ l.
+        S.trans (S.sum_mono ((without w r).own l) (w.own l) (w.rest l) (less_own l (r l) refl))
+          (hw.total l);
+    fresh = hw.fresh;
+  }
+    where
+      low : (l : Loc) (b : Bool) → r l ≡ b → 𝟘 ≤ᵠ (without w r).own l
+      low l true e = rw e (S.le_refl _)
+      low l false e = rw e (hw.valid l).low
+
+  drift_without : Drift w (record (without w r) { held = h' })
+  drift_without = record {
+    next = omega;
+    growth = refl;
+    rest = refl;
+    locks = λ l i e. e;
+    less = λ l old p m. less_own l (r l) refl;
+    kept = λ l old p m. refl;
+    some_ = λ l old p m. S.lt_le p (S.le_of_eq (sym (same_own l m (r l) refl)));
+    pos = λ l old p m. rw (same_own l m (r l) refl) p;
+  }
+
+-- The goroutine lent memory to another one for good.
+mod _ {w : World} {m : Shares} (hw : Solid w) (hm : Lends w m) where
+  solid_lent : Solid (hold w λ l. w.own l - m l)
+  solid_lent = record {
+    valid = λ l. record {
+      low = S.left_low (w.own l) (m l) (hm l).1;
+      high = S.trans (S.left_less (w.own l) (m l) (hm l).0) (hw.valid l).high;
+      fresh = λ f.
+          let o = (hw.valid l).fresh f in
+          S.antisymm (S.trans (S.left_less (w.own l) (m l) (hm l).0) (S.le_of_eq o))
+            (S.left_low (w.own l) (m l) (hm l).1);
+    };
+    low = hw.low;
+    total = λ l.
+        S.trans (S.sum_mono (w.own l - m l) (w.own l) (w.rest l) (S.left_less (w.own l) (m l) (hm l).0))
+          (hw.total l);
+    fresh = hw.fresh;
+  }
+
+  drift_lent :
+      ((l : Loc) → 𝟘 <ᵠ w.own l → w.own l <ᵠ 𝟙 → m l <ᵠ w.own l)
+      → Drift w (hold w λ l. w.own l - m l)
+  drift_lent keeps = record {
+    next = omega;
+    growth = refl;
+    rest = refl;
+    locks = λ l i e. e;
+    less = λ l old p e. S.left_less (w.own l) (m l) (hm l).0;
+    kept = λ l old p e. refl;
+    some_ = λ l old p e. S.left_some (w.own l) (m l) (keeps l p e);
+    pos = λ l old p e.
+        S.sum_left (w.own l) (w.rest l) (w.own l - m l) (S.left_low (w.own l) (m l) (hm l).1)
+          (hw.low l) (λ k. S.left_some (w.own l) (m l) (keeps l k e)) p;
+  }
+
+-- The goroutine locked a mutex.
+mod _ {g : Guard} {l : Loc} {w now : World} (hw : Solid w) (h : Locked g l w now) where
+  outside : (x : Loc) → 𝟘 <ᵠ all_of w x → (b : Bool) → protected g now x ≡ b → now.own x ≡ w.own x
+  outside x p true e = absurd (p (S.le_of_eq (h.before x e)))
+  outside x p false e = h.granted.own x e
+
+  solid_locked : Solid now
+  solid_locked = record {
+    valid = h.granted.valid;
+    low = λ x. rw h.rest (hw.low x);
+    total = λ x. total x (protected g now x) refl;
+    fresh = λ x f. rw h.rest (hw.fresh x (omega (f, h.granted.next)));
+  }
+    where
+      total : (x : Loc) (b : Bool) → protected g now x ≡ b → all_of now x ≤ᵠ 𝟙
+      total x true e =
+          let (o, r) = S.sum_none (w.own x) (w.rest x) (hw.valid x).low (hw.low x) (h.before x e) in
+          S.trans (S.le_of_eq (S.sum_zero (now.own x) (now.rest x) (rw h.rest r)))
+            (h.granted.valid x).high
+      total x false e = rw (h.granted.own x e, h.rest) (hw.total x)
+
+  drift_locked : Drift w now
+  drift_locked = record {
+    next = h.granted.next;
+    growth = h.granted.growth;
+    rest = h.rest;
+    locks = h.granted.locks;
+    less = λ x old p e. S.le_of_eq (outside x p (protected g now x) refl);
+    kept = λ x old p e. h.heap x p;
+    some_ = λ x old p e. rw (outside x (all_pos hw x p) (protected g now x) refl) p;
+    pos = λ x old p e. rw (outside x p (protected g now x) refl, h.rest) p;
+  }
+
+-- ── A call of a function that has such steps
+
+-- What a call of a function guarantees when it returns `r`
+pub record Kept {A B : Type 0} (c : Duty A B) (q : Shares) (w : World) (a : A) (r : B)
+    (w' : World) : Type 0 where
+  pub drift : Drift w w'
+  pub solid : Solid w'
+  pub held : (m : Loc) → w'.held m ≡ c.debts (seen w) a r w.held m
+  pub returned : Held (returns c.base w a r w') q w'
+  pub ensures : Says (c.base.post w a r (hold w' (amount (returns c.base w a r w') q)))
+
+mod _ {A B : Type 0} {c : Duty A B} {q : Shares} {w : World} {a : A}
+    (hq : Part q) (hw : Solid w) (hl : Lent (needs c.base w a) w) where
+  abbrev m_ : Shares
+  m_ = amount (needs c.base w a) (lent_part q w)
+
+  lends_m : Lends w m_
+  lends_m = lends_amount hq hw.valid hl
+
+  m_none : (l : Loc) → w.own l ≡ 𝟘 → m_ l ≡ 𝟘
+  m_none l e = S.antisymm (S.trans (lends_m l).1 (S.le_of_eq e)) (lends_m l).0
+
+  enter_all : (l : Loc) → all_of (entering w m_) l ≡ all_of w l
+  enter_all l = S.split_all (w.own l) (m_ l) (w.rest l)
+
+  solid_enter : Solid (entering w m_)
+  solid_enter = record {
+    valid = λ l. record {
+      low = (lends_m l).0;
+      high = S.trans (lends_m l).1 (hw.valid l).high;
+      fresh = λ f. m_none l ((hw.valid l).fresh f);
+    };
+    low = λ l. S.split_low (w.own l) (m_ l) (w.rest l) (hw.low l) (lends_m l).1;
+    total = λ l. S.trans (S.le_of_eq (enter_all l)) (hw.total l);
+    fresh = λ l f.
+        let o = (hw.valid l).fresh f in
+        S.split_none (w.own l) (m_ l) (w.rest l) o (m_none l o) (hw.fresh l f);
+  }
+
+  local_enter : Local w (entering w m_)
+  local_enter = record {
+    next = omega;
+    growth = refl;
+    locks = refl;
+    held = refl;
+    total = λ l old. S.le_of_eq (enter_all l);
+    heap = λ l old p. refl;
+    solid = solid_enter;
+  }
+
+  mod _ {r : B} {w' : World} (h : Kept c (lent_part q w) (entering w m_) a r w') where
+    abbrev b_ : Shares
+    b_ = hands c q w a r w'
+
+    abbrev left : World
+    left = record w' { own = settle w.own m_ b_; rest = w.rest }
+
+    lends_b : Lends w' b_
+    lends_b l =
+        (S.share_low ((returns c.base w a r w').writes l) ((returns c.base w a r w').reads l) _
+            (part_lent w hq l).0,
+          S.share_held ((returns c.base w a r w').writes l) ((returns c.base w a r w').reads l)
+            (w'.own l) _ (h.solid.valid l).low (h.returned.full l) (h.returned.part l))
+
+    rest_eq : (l : Loc) → w'.rest l ≡ w.rest l +ᵠ (w.own l - m_ l)
+    rest_eq l = ap (λ f. f l) h.drift.rest
+
+    left_total : (l : Loc) → all_of left l ≤ᵠ all_of w' l
+    left_total l =
+        rw (rest_eq l)
+          (S.joined (w.own l) (m_ l) (w.rest l) (b_ l) (w'.own l) (lends_b l).1)
+
+    solid_left : Solid left
+    solid_left = record {
+      valid = λ l. record {
+        low = S.settle_low (w.own l) (m_ l) (b_ l) (lends_m l).1 (lends_b l).0;
+        high =
+            S.sum_fst (left.own l) (w.rest l) 𝟙 (hw.low l)
+              (S.trans (left_total l) (h.solid.total l));
+        fresh = λ f.
+            let o : w.own l ≡ 𝟘 = (hw.valid l).fresh (omega (f, h.drift.next)) in
+            S.settle_none (w.own l) (m_ l) (b_ l) o (m_none l o)
+            ∙ S.antisymm (S.trans (lends_b l).1 (S.le_of_eq ((h.solid.valid l).fresh f)))
+                (lends_b l).0;
+      };
+      low = hw.low;
+      total = λ l. S.trans (left_total l) (h.solid.total l);
+      fresh = λ l f. hw.fresh l (omega (f, h.drift.next));
+    }
+
+    local_left : Local w' left
+    local_left = record {
+      next = omega;
+      growth = refl;
+      locks = refl;
+      held = refl;
+      total = λ l old. left_total l;
+      heap = λ l old p. refl;
+      solid = solid_left;
+    }
+
+    m_part : (l : Loc) → w.own l <ᵠ 𝟙 → m_ l <ᵠ 𝟙
+    m_part l p = S.le_lt (lends_m l).1 p
+
+    some_left : (l : Loc) → 𝟘 <ᵠ w.own l → w.own l <ᵠ 𝟙 → 𝟘 <ᵠ left.own l
+    unfolding lent_part
+    some_left l pos part =
+        S.kept_some (w.own l) (m_ l) (b_ l)
+          (S.share_strict ((needs c.base w a).writes l) ((needs c.base w a).reads l) (w.own l) (q l)
+            (hq l).1 pos part (hl.full l))
+          (lends_b l).0
+
+    -- Nobody returns more than it got, except memory that the caller didn't have.
+    back_less : (l : Loc) → l.0 < w.next → 𝟘 <ᵠ all_of w l → b_ l ≤ᵠ m_ l
+    back_less l old p =
+        S.stable (m_ l) (b_ l) λ k.
+          k (S.trans (lends_b l).1
+            (h.drift.less l old (rw (enter_all l) p)
+              (S.lt_le k (S.trans (lends_b l).1 (h.solid.valid l).high))))
+
+    drift_left : Drift w left
+    drift_left = record {
+      next = h.drift.next;
+      growth = h.drift.growth;
+      rest = refl;
+      locks = h.drift.locks;
+      less = λ l old p e. S.settle_less (w.own l) (m_ l) (b_ l) (back_less l old p);
+      kept = λ l old p e. h.drift.kept l old (rw (enter_all l) p) (m_part l e);
+      some_ = λ l old. some_left l;
+      pos = λ l old p e.
+          S.sum_left (w.own l) (w.rest l) (left.own l) (solid_left.valid l).low (hw.low l)
+            (λ pos. some_left l pos e) p;
+    }
+
+    near_left : Near (needs c.base w a).writes (moved c.base w a left) w left
+    near_left = record {
+      next = h.drift.next;
+      growth = h.drift.growth;
+      locks = h.drift.locks;
+      own = λ l p n. S.settle_same (w.own l) (m_ l) (b_ l) (
+          S.same_share ((needs c.base w a).writes l) ((needs c.base w a).reads l)
+            ((returns c.base w a r w').writes l) ((returns c.base w a r w').reads l) (lent_part q w l)
+            (part_lent w hq l).0 (part_lent w hq l).1
+            (kept_writes (c.base.keeps (seen w) a) (c.base.keeps (seen w') a)
+              (c.base.takes (seen w) a) (c.base.gives (seen w) a r (seen w')) l n)
+            (kept_reads (c.base.keeps (seen w) a) (c.base.keeps (seen w') a)
+              (c.base.takes (seen w) a) (c.base.gives (seen w) a r (seen w')) l n)
+            (back_less l (exists_ hw l p) (all_pos hw l p)));
+      heap = λ l p n.
+          h.drift.kept l (exists_ hw l p) (rw (enter_all l) (all_pos hw l p))
+            (rw n (S.share_part ((needs c.base w a).reads l) (lent_part q w l) (part_lent w hq l).1));
+    }
+
+    more_left : (l : Loc) → b_ l ≤ᵠ left.own l
+    more_left l = S.settle_back (w.own l) (m_ l) (b_ l) (lends_m l).1
+
+    done_left : Done c q w a r left m_ b_
+    done_left = record {
+      ensures =
+          subst (λ t. Says (c.base.post (entering w m_) a r (record w' { own = b_; rest = t })))
+            h.drift.rest h.ensures;
+      held = h.held;
+      apart = h.returned.apart;
+      full = λ l e.
+          S.antisymm (solid_left.valid l).high
+            (S.trans (rw e (S.le_refl 𝟙)) (more_left l));
+      pos = λ l e.
+          S.lt_le
+            (lent_permits (returns c.base w a r w') (part_lent w hq) l (rw e refl))
+            (more_left l);
+      frame = near_left;
+      valid = solid_left.valid;
+    }
+
+-- ── The function being checked
+
+pub record Entry (x : Scope) : Type 0 where
+  pub part : Part x.part
+  pub solid : Solid x.start
+  pub is : Is (wants x) x.part x.start.own
+  pub busy : x.busy ≡ true
+
+pub record Along (x : Scope) (d : Loc → Bool) (w : World) : Type 0 where
+  pub drift : Drift x.start w
+  pub own : (l : Loc) → 𝟘 <ᵠ x.start.own l → d l ≡ false → w.own l ≡ x.start.own l
+  pub solid : Solid w
+
+-- What happens after a command that ends with `q`
+abbrev pub Goes : {σ R : Type 0} → Calls → Scope → Post σ R → Kont σ R → Type 1
+Goes {σ} {R} o x q κ =
+    (e : End R) (d : Loc → Bool) (w : World) (s : σ)
+    → Along x d w
+    → q e d w s
+    → Fine o (arrive x.part κ e w s)
+
+abbrev pub Safe : {σ R : Type 0} → Calls → Scope → Cmd σ R → Type 2
+Safe {σ} {R} o x c =
+    (d : Loc → Bool) (w : World) (s : σ) (q : Post σ R) (κ : Kont σ R)
+    → Along x d w
+    → vc o x c d w s q
+    → Goes o x q κ
+    → Fine o (at x.part c w s κ)
+
+-- The body with the number `id` does what its contract says, whatever its
+-- caller does afterwards.
+pub record Serves {A B : Type 0} (o : Calls) (id : ℕ) (c : Duty A B) : Type 1 where
+  pub code : Code A B
+  pub known : o.code A B id ≡ some code
+  pub keeps : (w : World) (q : Shares) (a : A)
+      → Part q
+      → Solid w
+      → Is (needs c.base w a) q w.own
+      → Says (c.base.pre w a)
+      → (κ : Kont code.Vars B)
+      → ((r : B) (w' : World) (s : code.Vars)
+          → Kept c q w a r w'
+          → Fine o (arrive q κ (C.gave r) w' s))
+      → Fine o (at q (code.body w a) w (code.vars a) κ)
+
+-- Every function that `o` promises something about keeps it.
+abbrev pub Honest : Calls → Type 1
+Honest o = (A B : Type 0) (id : ℕ) (c : Duty A B) → o.duty A B id ≡ some c → Serves o id c
+
+mod _ {x : Scope} (hx : Entry x) where
+  -- Memory that it may not write is never its own alone.
+  partly : (l : Loc) → (wants x).writes l ≡ false → x.start.own l <ᵠ 𝟙
+  partly l e =
+      S.le_lt (S.le_of_eq (hx.is.is l))
+        (rw e (S.share_part ((wants x).reads l) (x.part l) (hx.part l).1))
+
+  less_all : {w : World} → Drift x.start w → Solid w
+      → (l : Loc) → 𝟘 <ᵠ x.start.own l
+      → w.own l ≤ᵠ x.start.own l
+  less_all {w} h hw l p =
+      S.stable (x.start.own l) (w.own l) λ k.
+        k (h.less l (exists_ hx.solid l p) (all_pos hx.solid l p) (S.lt_le k (hw.valid l).high))
+
+  near : {d : Loc → Bool} {w : World} → Along x d w → Near (wants x).writes d x.start w
+  near h = record {
+    next = h.drift.next;
+    growth = h.drift.growth;
+    own = h.own;
+    heap = λ l p e.
+        h.drift.kept l (exists_ hx.solid l p) (all_pos hx.solid l p) (partly l e);
+    locks = h.drift.locks;
+  }
+
+  changed : {d : Loc → Bool} {w : World} → Along x d w → Change x.busy (wants x).writes d x.start w
+  changed h = rw hx.busy (near h)
+
+  -- Holding the borrows again restores their shares.
+  again_along : {w : World} → Drift x.start w → Solid w → {a : Access} → Holds x w a
+      → Along x (shifted x w) w
+  again_along {w} h hw {a} held = record {
+    drift = h;
+    own = λ l p m.
+        S.same_held ((wants x).writes l) ((wants x).reads l) (x.part l) (w.own l) (hw.valid l).low
+          (λ e.
+            held.full l (kept_writes (x.keeps (seen x.start)) (x.keeps (seen w)) x.takes a l m e))
+          (λ e. held.part l (kept_reads (x.keeps (seen x.start)) (x.keeps (seen w)) x.takes a l m e))
+          (S.trans (less_all h hw l p) (S.le_of_eq (hx.is.is l)))
+        ∙ sym (hx.is.is l);
+    solid = hw;
+  }
+
+  allowed : {p : Type 1} → Only x.busy p → p
+  allowed {p} h = subst (λ b. Only b p) hx.busy h
+
+  -- A step that obeys the rules for sequential functions and keeps the shares
+  move : {d : Loc → Bool} {w w' : World}
+      → Along x d w
+      → Evolves w w'
+      → Valid w'
+      → ((l : Loc) → l.0 < w.next → w'.own l ≡ w.own l)
+      → Along x d w'
+  move {d} {w} {w'} h e v own = record {
+    drift =
+        drift_trans hx.solid h.drift
+          (drift_step h.solid e v λ l old p m. S.lt_le p (S.le_of_eq (sym (own l old))));
+    own = λ l p m. own l (omega (exists_ hx.solid l p, h.drift.next)) ∙ h.own l p m;
+    solid = (local_step h.solid e v).solid;
+  }
+
+-- ── One command after the other
+
+arrives : {σ R : Type 0} (q : Shares) (κ : Kont σ R) (e : End R) (w : World) (s : σ)
+    → world (arrive q κ e w s) ≡ w
+arrives q stop C.next w s = refl
+arrives q stop C.broke w s = refl
+arrives q stop C.continued w s = refl
+arrives q stop (C.gave r) w s = refl
+arrives q (then_ c κ) C.next w s = refl
+arrives q (then_ c κ) C.broke w s = arrives q κ C.broke w s
+arrives q (then_ c κ) C.continued w s = arrives q κ C.continued w s
+arrives q (then_ c κ) (C.gave r) w s = arrives q κ (C.gave r) w s
+arrives q (round p l κ) C.next w s = refl
+arrives q (round p l κ) C.continued w s = refl
+arrives q (round p l κ) C.broke w s = arrives q κ C.next w s
+arrives q (round p l κ) (C.gave r) w s = arrives q κ (C.gave r) w s
+arrives q (again l κ) C.next w s = refl
+arrives q (again l κ) C.broke w s = refl
+arrives q (again l κ) C.continued w s = refl
+arrives q (again l κ) (C.gave r) w s = refl
+arrives q (back c p w' a m k t κ) C.next w s = refl
+arrives q (back c p w' a m k t κ) C.broke w s = refl
+arrives q (back c p w' a m k t κ) C.continued w s = refl
+arrives q (back c p w' a m k t κ) (C.gave r) w s = refl
+
+ends_in : {σ R : Type 0} {o : Calls} {t : Thread} {need : Type 0} {q : Shares} (κ : Kont σ R)
+    (e : End R) (w : World) (s : σ)
+    → act o t ≡ steps need (arrive q κ e w s)
+    → need
+    → Local (world t) w
+    → Fine o (arrive q κ e w s)
+    → Fine o t
+ends_in {q = q} κ e w s a n l f = fine_step a n (rw (arrives q κ e w s) l) f
+
+local_refl : {w : World} → Solid w → Local w w
+local_refl h = record {
+  next = omega;
+  growth = refl;
+  locks = refl;
+  held = refl;
+  total = λ l old. S.le_refl _;
+  heap = λ l old m. refl;
+  solid = h;
+}
+
+mod _ {σ R : Type 0} {o : Calls} (ho : Honest o) {x : Scope} (hx : Entry x) where
+  safe_seq : (a b : Cmd σ R) → Safe o x a → Safe o x b → Safe o x (C.seq a b)
+  safe_seq a b ha hb d w s q κ hw h k =
+      fine_step refl tt (local_refl hw.solid) (ha d w s (after rest q) (then_ b κ) hw h go)
+    where
+      rest : End R → (Loc → Bool) → World → σ → Type 1
+      rest e d w s = vc o x b d w s q
+
+      go : Goes o x (after rest q) (then_ b κ)
+      go C.next d w s hw h = hb d w s q κ hw h k
+      go C.broke d w s hw h = k C.broke d w s hw h
+      go C.continued d w s hw h = k C.continued d w s hw h
+      go (C.gave r) d w s hw h = k (C.gave r) d w s hw h
+
+  safe_store :
+      (l : World → σ → Expr Loc) (v : World → σ → Expr Val) → Safe {R = R} o x (C.store l v)
+  safe_store l v d w s q κ hw h k =
+      let (safe_l, h') = both_parts (l w s) h in
+      let (safe_v, z) = both_parts (v w s) h' in
+      let e : Evolves w (write w (eval (l w s)) (eval (v w s))) =
+        evolves_write (eval (v w s)) z.owned in
+      ends_in κ C.next _ s refl (safe_l, safe_v, z.owned) (local_step hw.solid e hw.solid.valid)
+        (k C.next d _ s (move hx hw e hw.solid.valid (λ l old. refl)) z.then)
+
+  safe_fill : (l : Loc) (n : ℕ) (f : World → σ → ℕ → Val) → Safe {R = R} o x (C.fill l n f)
+  safe_fill l n f d w s q κ hw h k =
+      let e : Evolves w (write_all w l n (f w s)) = evolves_fill (f w s) h.owned in
+      ends_in κ C.next _ s refl h.owned (local_step hw.solid e hw.solid.valid)
+        (k C.next d _ s (move hx hw e hw.solid.valid (λ l old. refl)) h.then)
+
+  safe_alloc : (init : World → σ → ℕ → Val) (c : ℕ → Cmd σ R)
+      → ((n : ℕ) → Safe o x (c n))
+      → Safe o x (C.alloc init c)
+  safe_alloc init c hc d w s q κ hw h k =
+      let e : Evolves w (alloc w (init w s)) = evolves_alloc (init w s) in
+      let v : Valid (alloc w (init w s)) = valid_alloc {w = w} (init w s) hw.solid.valid in
+      fine_step refl tt (local_step hw.solid e v)
+        (hc w.next d _ s q κ (move hx hw e v λ l old. rw (other l.0 w.next old) refl) h k)
+
+  safe_branch : (e : World → σ → Expr Bool) (a b : Cmd σ R)
+      → Safe o x a
+      → Safe o x b
+      → Safe o x (C.branch e a b)
+  safe_branch e a b ha hb d w s q κ hw h k = go (eval (e w s)) refl
+    where
+      go : (g : Bool) → eval (e w s) ≡ g → Fine o (at x.part (C.branch e a b) w s κ)
+      go true g =
+          fine_step (rw g refl) (both_parts (e w s) h).0 (local_refl hw.solid)
+            (ha d w s q κ hw ((both_parts (e w s) h).1.then g) k)
+      go false g =
+          fine_step (rw g refl) (both_parts (e w s) h).0 (local_refl hw.solid)
+            (hb d w s q κ hw ((both_parts (e w s) h).1.otherwise g) k)
+
+  -- A call of a sequential function is one step.
+  safe_call : {A B : Type 0} (id : ℕ) (c : Contract A B) (a : World → σ → Expr A) (f : B → Cmd σ R)
+      → ((r : B) → Safe o x (f r))
+      → Safe o x (C.call id c a f)
+  unfolding lent_part
+  safe_call {A} {B} id c a f hf d w s q κ hw h k = go (
+      call.meets.meets (hold w m) p v (part_lent w hx.part) good
+        (record { apart = call.lent.apart; is = λ l. refl })
+        (call.requires m (lent_permits (needs c w v) (part_lent w hx.part))))
+    where
+      parts :
+          safe (a w s)
+          × Call o x.part id c w
+              (eval (a w s))
+              λ r w'. vc o x (f r) (λ l. d l || moved c w (eval (a w s)) w' l) w' s q
+      parts = both_parts (a w s) h
+
+      call :
+          Call o x.part id c w
+            (eval (a w s))
+            λ r w'. vc o x (f r) (λ l. d l || moved c w (eval (a w s)) w' l) w' s q
+      call = parts.1
+
+      v : A
+      v = eval (a w s)
+
+      p : Shares
+      p = lent_part x.part w
+
+      m : Shares
+      m = amount (needs c w v) p
+
+      lends_m : Lends w m
+      lends_m = lends_amount hx.part hw.solid.valid call.lent
+
+      good : Valid (hold w m)
+      good l = record {
+        low = (lends_m l).0;
+        high = S.trans (lends_m l).1 (hw.solid.valid l).high;
+        fresh = λ g.
+            S.antisymm (S.trans (lends_m l).1 (S.le_of_eq ((hw.solid.valid l).fresh g)))
+              (lends_m l).0;
+      }
+
+      done : (r : B) (w' : World)
+          → o.call A B id (hold w m) v ≡ some (r, w')
+          → Returns c p (hold w m) v r w' (amount (returns c w v r w') p)
+          → Fine o (at x.part (C.call id c a f) w s κ)
+      done r w' run ret =
+          let b : Shares = amount (returns c w v r w') p in
+          let e : Evolves w (hold w' (settle w.own m b)) =
+            call_evolves hx.part hw.solid.valid call.lent ret in
+          let g : Valid (hold w' (settle w.own m b)) =
+            call_valid hx.part hw.solid.valid call.lent ret in
+          let fr = call_frame hx.part hw.solid.valid call.lent ret in
+          fine_step {need = safe (a w s) × Lends w m × Answer w m w' b} (rw run refl)
+            (parts.0, lends_m, record {
+              evolves = ret.evolves;
+              valid = ret.valid;
+              lends = ret.lends;
+            })
+            (local_step hw.solid e g)
+            (hf r (λ l. d l || moved c w v w' l) (hold w' (settle w.own m b)) s q κ
+              (record {
+                drift =
+                    drift_trans hx.solid hw.drift
+                      (drift_step hw.solid e g λ l old pos part.
+                        S.kept_some (w.own l) (m l) (b l)
+                          (S.share_strict ((needs c w v).writes l) ((needs c w v).reads l) (w.own l)
+                            (x.part l) (hx.part l).1 pos part (call.lent.full l))
+                          (ret.lends l).0);
+                own = λ l pos n.
+                    fr.own l (omega (exists_ hx.solid l pos, hw.drift.next)) (S.or_right _ _ n)
+                    ∙ hw.own l pos (S.or_left _ _ n);
+                solid = (local_step hw.solid e g).solid;
+              })
+              (call.then r (hold w' (settle w.own m b)) m b (record {
+                ensures = ret.post;
+                apart = ret.is.apart;
+                gains = call_gains hx.part hw.solid.valid call.lent ret;
+                frame = fr;
+                valid = g;
+              }))
+              k)
+
+      go :
+          (r : B) × (w' : World) × (back : Shares) × (o.call A B id (hold w m) v ≡ some (r, w'))
+            × (Returns c p (hold w m) v r w' back)
+          → Fine o (at x.part (C.call id c a f) w s κ)
+      go (r, w', b, run, ret) =
+          done r w' run (subst (λ b. Returns c p (hold w m) v r w' b) (fun_ext ret.is.is) ret)
+
+  safe_act : {A B : Type 0} (id : ℕ) (c : Duty A B) (a : World → σ → Expr A) (f : B → Cmd σ R)
+      → ((r : B) → Safe o x (f r))
+      → Safe o x (C.act id c a f)
+  safe_act {A} {B} id c a f hf d w s q κ hw h k =
+      fine_step {need = safe (a w s) × Lends w m} (rw serves.known refl) (parts.0, lends_m)
+        (local_enter {c = c} {a = v} hx.part hw.solid call.lent)
+        (serves.keeps (entering w m) p v (part_lent w hx.part)
+          (solid_enter {c = c} {a = v} hx.part hw.solid call.lent)
+          (record { apart = call.lent.apart; is = λ l. refl })
+          (call.requires m (lent_permits (needs c.base w v) (part_lent w hx.part)))
+          (back c x.part w v m f s κ) returned)
+    where
+      parts :
+          safe (a w s)
+          × Acts o x.part id c w
+              (eval (a w s))
+              λ r w'. vc o x (f r) (λ l. d l || moved c.base w (eval (a w s)) w' l) w' s q
+      parts = both_parts (a w s) (allowed hx h)
+
+      call :
+          Acts o x.part id c w
+            (eval (a w s))
+            λ r w'. vc o x (f r) (λ l. d l || moved c.base w (eval (a w s)) w' l) w' s q
+      call = parts.1
+
+      v : A
+      v = eval (a w s)
+
+      p : Shares
+      p = lent_part x.part w
+
+      m : Shares
+      m = amount (needs c.base w v) p
+
+      lends_m : Lends w m
+      lends_m = lends_amount hx.part hw.solid.valid call.lent
+
+      serves : Serves o id c
+      serves = ho A B id c call.meets
+
+      returned : (r : B) (w' : World) (t : serves.code.Vars)
+          → Kept c p (entering w m) v r w'
+          → Fine o (home c x.part w v m f s κ r w')
+      returned r w' t g =
+          fine_step refl
+            (lends_m, lends_b hx.part hw.solid call.lent g, rest_eq hx.part hw.solid call.lent g)
+            (local_left hx.part hw.solid call.lent g)
+            (hf r (λ l. d l || moved c.base w v w' l) (left hx.part hw.solid call.lent g) s q κ
+              (record {
+                drift =
+                    drift_trans hx.solid hw.drift (drift_left hx.part hw.solid call.lent g);
+                own = λ l pos n.
+                    let same = hw.own l pos (S.or_left _ _ n) in
+                    (near_left hx.part hw.solid call.lent g).own l (rw same pos) (S.or_right _ _ n)
+                    ∙ same;
+                solid = solid_left hx.part hw.solid call.lent g;
+              })
+              (call.then r (left hx.part hw.solid call.lent g) m _
+                (done_left hx.part hw.solid call.lent g))
+              k)
+
+  -- ── Steps that other goroutines can see
+
+  waiting : {c : Cmd σ R} {w : World} (κ : Kont σ R) (s : σ)
+      → At (at x.part c w s κ) w (λ now. arrive x.part κ C.next now s)
+  waiting κ s = record { here = refl; there = λ now. arrives x.part κ C.next now s }
+
+  -- The rest of the function after such a step. `gone` is what it can have
+  -- taken from the goroutine or given to it.
+  after_sync : {d gone : Loc → Bool} {w now : World} (s : σ) (q : Post σ R) (κ : Kont σ R)
+      → Along x d w
+      → Goes o x q κ
+      → Drift w now
+      → Solid now
+      → ((l : Loc) → 𝟘 <ᵠ w.own l → gone l ≡ false → now.own l ≡ w.own l)
+      → q C.next (λ l. d l || gone l) now s
+      → Fine o (arrive x.part κ C.next now s)
+  after_sync {d} {gone} {w} {now} s q κ hw k h hs same_ c =
+      k C.next (λ l. d l || gone l) now s
+        (record {
+          drift = drift_trans hx.solid hw.drift h;
+          own = λ l p n.
+              let e = hw.own l p (S.or_left _ _ n) in
+              same_ l (rw e p) (S.or_right _ _ n) ∙ e;
+          solid = hs;
+        })
+        c
+
+  safe_lock : {P : Type 0} (i : ℕ) (m : Mem P) (g : P → Guard) (e : World → σ → Expr (Loc × P))
+      → Safe {R = R} o x (C.sync (C.lock i m g e))
+  safe_lock {P} i m g e d w s q κ hw h k =
+      let (ok, y) = both_parts (e w s) (allowed hx h) in
+      fine_lock refl ok (waiting κ s) _ y.shared y.order λ now z. got y now
+        (subst (λ g'. Locked g' (eval (e w s)).0 w now) (y.guards (eval (e w s)).1) z)
+    where
+      got :
+          (y : Locks o i m g
+            (eval (e w s)).0
+            (eval (e w s)).1
+            w
+            λ now. q C.next (λ x. d x || protected (g (eval (e w s)).1) now x) now s)
+            (now : World)
+          → Locked (g (eval (e w s)).1) (eval (e w s)).0 w now
+          → Fine o (arrive x.part κ C.next now s)
+      got y now z =
+          after_sync s q κ hw k (drift_locked hw.solid z) (solid_locked hw.solid z)
+            (λ l p n. z.granted.own l n) (y.then now z.granted)
+
+  safe_unlock : {P : Type 0} (i : ℕ) (m : Mem P) (g : P → Guard) (e : World → σ → Expr (Loc × P))
+      → Safe {R = R} o x (C.sync (C.unlock i m g e))
+  safe_unlock {P} i m g e d w s q κ hw h k =
+      let (ok, y) = both_parts (e w s) (allowed hx h) in
+      go y
+        (subst (λ g'. Facts g' → Fine o (at x.part (C.sync (C.unlock i m g e)) w s κ))
+          (y.guards (eval (e w s)).1)
+          λ z. fine_unlock refl ok (waiting κ s) _ y.shared y.held z.0 z.1 z.2)
+    where
+      l : Loc
+      l = (eval (e w s)).0
+
+      p : P
+      p = (eval (e w s)).1
+
+      Unlock : Type 1
+      Unlock = Unlocks o i m g l p w λ now. q C.next (λ x. d x || protected (g p) w x) now s
+
+      Facts : Guard → Type 1
+      Facts g' =
+          ((x : Loc) → protected g' w x ≡ true → Full w x)
+          × ((v : World) → Agrees (protected g' w) w v → Keeps g' w v)
+          × ((now : World)
+              → Meanwhile (freed (without w (protected g' w)) l) now
+              → Fine o (arrive x.part κ C.next now s))
+
+      go :
+          (y : Unlock)
+          → (Facts (g p) → Fine o (at x.part (C.sync (C.unlock i m g e)) w s κ))
+          → Fine o (at x.part (C.sync (C.unlock i m g e)) w s κ)
+      go y f = f (y.full, y.keeps, λ now z.
+            let hs = solid_without {h' = λ m. not (same m l) && w.held m} hw.solid y.full in
+            let hd = drift_without {h' = λ m. not (same m l) && w.held m} hw.solid y.full in
+            after_sync s q κ hw k (drift_trans hw.solid hd (drift_later hs z)) (solid_later hs z)
+              (λ x p n. rw (z.own, n) refl) (y.then now (later hs z)))
+
+  safe_share :
+      {P : Type 0} (i : ℕ) (m : Mem P) (g : P → Guard) (e : World → σ → Expr (Loc × P × ℕ))
+      → Safe {R = R} o x (C.sync (C.share i m g e))
+  safe_share {P} i m g e d w s q κ hw h k =
+      let (ok, y) = both_parts (e w s) (allowed hx h) in
+      go y
+        (subst (λ g'. Facts g' → Fine o (at x.part (C.sync (C.share i m g e)) w s κ))
+          (y.guards p)
+          λ z. fine_share refl ok (waiting κ s) z.0 z.1 z.2 z.3)
+    where
+      l : Loc
+      l = (eval (e w s)).0
+
+      p : P
+      p = (eval (e w s)).1
+
+      rank : ℕ
+      rank = (eval (e w s)).2
+
+      Share : Type 1
+      Share =
+          Publishes o i m g l p rank w
+            λ now. q C.next (λ x. d x || given (g p) w l x) now s
+
+      Facts : Guard → Type 1
+      Facts g' =
+          ((x : Loc) → given g' w l x ≡ true → Full w x)
+          × ((x : Loc) → protected g' w x ≡ true → same x l || g'.constant x ≡ false)
+          × ((v : World) → Agrees (protected g' w) w v → Keeps g' w v)
+          × ((now : World)
+              → Meanwhile (without w (given g' w l)) now
+              → now.locks l ≡ some (record { kind = i; param = m.enc p; rank = rank })
+              → Fine o (arrive x.part κ C.next now s))
+
+      go :
+          (y : Share)
+          → (Facts (g p) → Fine o (at x.part (C.sync (C.share i m g e)) w s κ))
+          → Fine o (at x.part (C.sync (C.share i m g e)) w s κ)
+      go y f = f (y.full, y.apart, y.keeps, λ now z known.
+            let hs = solid_without {h' = w.held} hw.solid y.full in
+            let hd = drift_without {h' = w.held} hw.solid y.full in
+            after_sync s q κ hw k (drift_trans hw.solid hd (drift_later hs z)) (solid_later hs z)
+              (λ x p n. rw (z.own, n) refl) (y.then now (later hs z) known))
+
+  safe_spawn : {A B : Type 0} (id : ℕ) (c : Duty A B) (a : World → σ → Expr A)
+      → Safe {R = R} o x (C.sync (C.spawn id c a))
+  unfolding lent_part
+  safe_spawn {A} {B} id c a d w s q κ hw h k =
+      fine_spawn
+        {need = safe (a w s)} {lent = m}
+          {j = λ now. at p (serves.code.body now v) now (serves.code.vars v) stop}
+            {k = λ now. arrive x.part κ C.next now s}
+        (rw serves.known refl) parts.0 (waiting κ s) lends_m
+        (fine_wake refl (record { here = refl; there = λ now. refl }) born) parent
+    where
+      v : A
+      v = eval (a w s)
+
+      parts :
+          safe (a w s)
+          × Spawns o x.part id c w v
+              λ now. q C.next (λ x. d x || any (needs c.base w v) x) now s
+      parts = both_parts (a w s) (allowed hx h)
+
+      call : Spawns o x.part id c w v λ now. q C.next (λ x. d x || any (needs c.base w v) x) now s
+      call = parts.1
+
+      p : Shares
+      p = lent_part x.part w
+
+      m : Shares
+      m = amount (needs c.base w v) p
+
+      lends_m : Lends w m
+      lends_m = lends_amount hx.part hw.solid.valid call.lent
+
+      serves : Serves o id c
+      serves = ho A B id c call.meets
+
+      hs : Solid (starting w m)
+      hs = record {
+        valid = λ l. record {
+          low = (lends_m l).0;
+          high = S.trans (lends_m l).1 (hw.solid.valid l).high;
+          fresh = λ g.
+              S.antisymm (S.trans (lends_m l).1 (S.le_of_eq ((hw.solid.valid l).fresh g)))
+                (lends_m l).0;
+        };
+        low = λ l. S.le_refl 𝟘;
+        total = λ l.
+            S.trans (S.le_of_eq (S.sum_zero (m l) 𝟘 refl))
+              (S.trans (lends_m l).1 (hw.solid.valid l).high);
+        fresh = λ l g. refl;
+      }
+
+      born : (now : World)
+          → Meanwhile (starting w m) now
+          → Fine o (at p (serves.code.body now v) now (serves.code.vars v) stop)
+      born now z =
+          let y = call.requires m now (lent_permits (needs c.base w v) (part_lent w hx.part))
+            (later hs z) in
+          serves.keeps now p v (part_lent w hx.part) (solid_later hs z)
+            (record { apart = y.apart; is = λ l. rw (z.own, y.reads l, y.writes l) refl }) y.pre stop
+            λ r w' t g. fine_end refl refl λ l. g.held l ∙ rw z.held (call.pays now r l)
+
+      parent : (now : World)
+          → Meanwhile (hold w λ l. w.own l - m l) now
+          → Fine o (arrive x.part κ C.next now s)
+      parent now z =
+          let hl = solid_lent hw.solid lends_m in
+          let hd = drift_lent hw.solid lends_m λ l pos part.
+            S.share_strict ((needs c.base w v).writes l) ((needs c.base w v).reads l) (w.own l)
+              (x.part l) (hx.part l).1 pos part (call.lent.full l) in
+          let kept : (l : Loc) → any (needs c.base w v) l ≡ false → now.own l ≡ w.own l =
+            λ l n. rw z.own
+              (S.left_same (w.own l) (m l) (
+                  rw (S.or_left ((needs c.base w v).reads l) ((needs c.base w v).writes l) n,
+                      S.or_right ((needs c.base w v).reads l) ((needs c.base w v).writes l) n)
+                    refl)) in
+          after_sync s q κ hw k (drift_trans hw.solid hd (drift_later hl z)) (solid_later hl z)
+            (λ l pos n. kept l n)
+            (call.then now (record {
+              next = z.next;
+              growth = z.growth;
+              locks = z.locks;
+              held = z.held;
+              own = kept;
+              part = λ l r n.
+                  rw (z.own, r, n)
+                    (S.left_some (w.own l) _
+                      (S.lend_strict (w.own l) (x.part l) (hx.part l).1 (call.lent.part l r)));
+              heap = λ l pos. z.heap l (all_pos hl l (subst (λ f. 𝟘 <ᵠ f l) z.own pos));
+              valid = (solid_later hl z).valid;
+            }))
+
+  -- ── Loops
+
+  mod _ (g : σ → σ → σ) (t : World → σ → Expr Bool) (i : World → σ → Fact) (h : World → σ → Access)
+      (m : World → σ → Expr ℤ) (b p : Cmd σ R) (hb : Safe o x b) (hp : Safe o x p) (q : Post σ R)
+      (κ : Kont σ R) (k : Goes o x q κ)
+      (loop : (d : Loc → Bool) × (w : World) × (s : σ) × (vc o x
+          (C.loop g t i h m b p)
+          d w s q)) where
+    abbrev base : σ
+    base = loop.2
+
+    -- What an iteration starts from.
+    record Start_ (w : World) (s : σ) (n : ℕ) : Type 0 where
+      drift : Drift x.start w
+      solid : Solid w
+      keeps : g base s ≡ s
+      holds : Holds x w (h w s)
+      invariant : Says (i w s)
+      bounded : checked (m w s) (Z.◌≤◌ Z.𝟘 (eval (m w s)))
+      left : up (eval (m w s)) < n
+
+    abbrev Goal : World → σ → Type 1
+    Goal w s = Fine o (at x.part (C.loop g t i h m b p) w s κ)
+
+    -- The post statement ends in another iteration.
+    abbrev Again : World → σ → Post σ R
+    Again w s r d w'' s'' = normally r (Next x i h m (g base) (eval (m w s)) d w'' s'')
+
+    iteration : (n : ℕ) (w : World) (s : σ)
+        → Start_ w s (suc n)
+        → ((w' : World) (s' : σ) → Start_ w' s' n → Goal w' s')
+        → Goal w s
+    iteration n w s hs rec = go (eval (t w s)) refl
+      where
+        now : Along x (shifted x w) w
+        now = again_along hx hs.drift hs.solid hs.holds
+
+        here : Iteration x i h m w s
+        here = record {
+          invariant = hs.invariant;
+          bounded = hs.bounded;
+          owned = hs.holds;
+          frame = changed hx now;
+          valid = hs.solid.valid;
+        }
+
+        next : Goes o x (Again w s) (again (C.loop g t i h m b p) κ)
+        next C.next d w' s' hw' y =
+            rec w' s' (record {
+              drift = hw'.drift;
+              solid = hw'.solid;
+              keeps = y.ready.kept;
+              holds = y.ready.owned (changed hx hw') hw'.solid.valid;
+              invariant = y.ready.invariant;
+              bounded = y.ready.bounded;
+              left =
+                  omega
+                    (up_less _ _ (both_parts (m w' s') y.ready.bounded).1
+                        (both_parts (m w s) hs.bounded).1 y.decreases,
+                      hs.left);
+            })
+        next C.broke d w' s' hw' y = elim y [ ]
+        next C.continued d w' s' hw' y = elim y [ ]
+        next (C.gave r) d w' s' hw' y = elim y [ ]
+
+        posted : Post σ R
+        posted = ending (λ d w'' s''. vc o x p d w'' s'' (Again w s)) q
+
+        ended_ : Goes o x posted (round p (C.loop g t i h m b p) κ)
+        ended_ C.next d w' s' hw' y = hp d w' s' (Again w s) (again (C.loop g t i h m b p) κ) hw' y next
+        ended_ C.continued d w' s' hw' y =
+            hp d w' s' (Again w s) (again (C.loop g t i h m b p) κ) hw' y next
+        ended_ C.broke d w' s' hw' y = k C.next d w' s' hw' y
+        ended_ (C.gave r) d w' s' hw' y = k (C.gave r) d w' s' hw' y
+
+        -- The conditions speak of a state `g base u`, and `s` is one.
+        test : safe (t w s)
+        test = subst (λ z. Iteration x i h m w z → safe (t w z)) hs.keeps (loop.3.test w s) here
+
+        exit : eval (t w s) ≡ false → q C.next (shifted x w) w s
+        exit =
+            subst (λ z. Iteration x i h m w z → eval (t w z) ≡ false → q C.next (shifted x w) w z)
+              hs.keeps (loop.3.exit w s) here
+
+        step : eval (t w s) ≡ true → vc o x b (shifted x w) w s posted
+        step =
+            subst
+              (λ z.
+                Iteration x i h m w z
+                → eval (t w z) ≡ true
+                → vc o x b (shifted x w) w z
+                    (ending (λ d w'' s''. vc o x p d w'' s'' (Again w z)) q))
+              hs.keeps (loop.3.body w s) here
+
+        go : (g : Bool) → eval (t w s) ≡ g → Goal w s
+        go false e =
+            ends_in κ C.next w s (rw e refl) test (local_refl hs.solid)
+              (k C.next (shifted x w) w s now (exit e))
+        go true e =
+            fine_step (rw e refl) test (local_refl hs.solid)
+              (hb (shifted x w) w s posted (round p (C.loop g t i h m b p) κ) now (step e) ended_)
+
+    iterate : (n : ℕ) (w : World) (s : σ) → Start_ w s n → Goal w s
+    iterate zero w s hs = absurd (omega hs.left)
+    iterate (suc n) w s hs = iteration n w s hs (iterate n)
+
+  pub safety : (c : Cmd σ R) → Safe o x c
+  safety C.reject d w s q κ hw h k = elim h [ ]
+  safety C.skip d w s q κ hw h k =
+      ends_in κ C.next w s refl tt (local_refl hw.solid) (k C.next d w s hw h)
+  safety (C.assign e) d w s q κ hw h k =
+      let (ok, rest) = both_parts (e w s) h in
+      ends_in κ C.next w _ refl ok (local_refl hw.solid) (k C.next d w _ hw rest)
+  safety (C.seq a b) d w s q κ hw h k = safe_seq a b (safety a) (safety b) d w s q κ hw h k
+  safety (C.bind e f) d w s q κ hw h k =
+      let (ok, rest) = both_parts (e w s) h in
+      fine_step refl ok (local_refl hw.solid) (safety (f (eval (e w s))) d w s q κ hw rest k)
+  safety (C.branch e a b) d w s q κ hw h k =
+      safe_branch e a b (safety a) (safety b) d w s q κ hw h k
+  safety (C.store l v) d w s q κ hw h k = safe_store l v d w s q κ hw h k
+  safety (C.fill l n f) d w s q κ hw h k = safe_fill l n f d w s q κ hw h k
+  safety (C.alloc init f) d w s q κ hw h k =
+      safe_alloc init f (λ n. safety (f n)) d w s q κ hw h k
+  safety (C.call id c a f) d w s q κ hw h k =
+      safe_call id c a f (λ r. safety (f r)) d w s q κ hw h k
+  safety (C.loop g t i a m b p) d w s q κ hw h k =
+      iterate g t i a m b p (safety b) (safety p) q κ k (d, w, s, h) (suc (up (eval (m w s)))) w s
+        (record {
+          drift = hw.drift;
+          solid = hw.solid;
+          keeps = h.initially.kept;
+          holds = h.initially.owned (changed hx hw) hw.solid.valid;
+          invariant = h.initially.invariant;
+          bounded = h.initially.bounded;
+          left = omega;
+        })
+  safety (C.check n e a) d w s q κ hw h k =
+      ends_in κ C.next w s refl (h.0, h.1) (local_refl hw.solid) (k C.next d w s hw h.2)
+  safety C.brk d w s q κ hw h k =
+      ends_in κ C.broke w s refl tt (local_refl hw.solid) (k C.broke d w s hw h)
+  safety C.cont d w s q κ hw h k =
+      ends_in κ C.continued w s refl tt (local_refl hw.solid) (k C.continued d w s hw h)
+  safety (C.ret e) d w s q κ hw h k =
+      let (ok, rest) = both_parts (e w s) h in
+      ends_in κ (C.gave (eval (e w s))) w s refl ok (local_refl hw.solid)
+        (k (C.gave (eval (e w s))) d w s hw rest)
+  safety (C.sync (C.lock i m g e)) d w s q κ hw h k = safe_lock i m g e d w s q κ hw h k
+  safety (C.sync (C.unlock i m g e)) d w s q κ hw h k = safe_unlock i m g e d w s q κ hw h k
+  safety (C.sync (C.share i m g e)) d w s q κ hw h k = safe_share i m g e d w s q κ hw h k
+  safety (C.sync (C.spawn id c a)) d w s q κ hw h k = safe_spawn id c a d w s q κ hw h k
+  safety (C.act id c a f) d w s q κ hw h k = safe_act id c a f (λ r. safety (f r)) d w s q κ hw h k
+
+-- ── Whole functions
+
+pub record Program (A B : Type 0) : Type 2 where
+  pub spec : Duty A B
+  pub code : Code A B
+  -- the contracts of the functions that it calls and the invariants of its mutexes
+  pub deps : Calls → Type 1
+
+-- The semantic statement mentions no verification condition: started in any
+-- world that meets its contract, the function keeps the contract, and its
+-- goroutine is safe for everything that other goroutines can do.
+abbrev pub Keeps_ : {A B : Type 0} → Program A B → Type 1
+Keeps_ {A} {B} p =
+    (o : Calls) (id : ℕ) → Honest o → p.deps o → o.code A B id ≡ some p.code → Serves o id p.spec
+
+-- What a function has to show when it returns.
+pub record Exit {A B : Type 0} (c : Duty A B) (x : Scope) (a : A) (r : B) (d : Loc → Bool)
+    (w : World) : Type 1 where
+  pub owned : Has x d w (c.base.gives (seen x.start) a r (seen w))
+  pub ensures : (back : Shares)
+      → Permits (returns c.base x.start a r w) back
+      → Says (c.base.post x.start a r (hold w back))
+  -- It unlocked every mutex, except those that its contract hands to the caller.
+  pub pays : (m : Loc) → w.held m ≡ c.debts (seen x.start) a r x.start.held m
+
+abbrev pub scope : {A B : Type 0} → Duty A B → Shares → World → A → Scope
+scope c q w a = record {
+  part = q;
+  start = w;
+  keeps = λ w'. c.base.keeps w' a;
+  takes = c.base.takes (seen w) a;
+  busy = true;
+}
+
+abbrev pub Returned : {A B σ : Type 0} → Duty A B → Shares → World → A → Post σ B
+Returned c q w a (C.gave r) d w' s = Exit c (scope c q w a) a r d w'
+Returned c q w a _ d w' s = Empty
+
+-- What a proof shows
+abbrev pub Conditions : {A B : Type 0} → Program A B → Type 1
+Conditions {A} p =
+    (w : World) (q : Shares) (a : A) (o : Calls)
+    → Start p.spec.base q w a
+    → p.deps o
+    → Defined (p.spec.base.pre w a)
+      × (Says (p.spec.base.pre w a)
+          → vc o (scope p.spec q w a) (p.code.body w a) (λ _. false) w (p.code.vars a)
+              (Returned p.spec q w a))
+
+pub keeps : {A B : Type 0} (p : Program A B) → Conditions p → Keeps_ p
+keeps {A} {B} p h o id ho hd known = record {
+  code = p.code;
+  known = known;
+  keeps = λ w q a hq hw is pre κ k.
+      let x : Scope = scope p.spec q w a in
+      let hx : Entry x = record { part = hq; solid = hw; is = is; busy = refl } in
+      let now : Along x (λ _. false) w =
+        record { drift = drift_refl w; own = λ l pos m. refl; solid = hw } in
+      safety ho hx (p.code.body w a) (λ _. false) w (p.code.vars a) (Returned p.spec q w a) κ now
+        ((h w q a o
+          (record {
+            part = hq;
+            valid = hw.valid;
+            apart = is.apart;
+            writes = λ l e. is.is l ∙ rw e refl;
+            reads = λ l e.
+                rw (is.is l, e)
+                  (S.share_least ((needs p.spec.base w a).writes l) (q l) (hq l).1);
+          })
+          hd).1 pre)
+        (returned w q a hq hw is κ k);
+}
+  where
+    returned :
+        (w : World) (q : Shares) (a : A) (hq : Part q) (hw : Solid w)
+          (is : Is (needs p.spec.base w a) q w.own) (κ : Kont p.code.Vars B)
+        → ((r : B) (w' : World) (s : p.code.Vars)
+            → Kept p.spec q w a r w'
+            → Fine o (arrive q κ (C.gave r) w' s))
+        → Goes o (scope p.spec q w a) (Returned p.spec q w a) κ
+    returned w q a hq hw is κ k (C.gave r) d w' s z e =
+        k r w' s (record {
+          drift = z.drift;
+          solid = z.solid;
+          held = e.pays;
+          returned =
+              e.owned
+                (near (record { part = hq; solid = hw; is = is; busy = refl }) z)
+                z.solid.valid;
+          ensures =
+              e.ensures (amount (returns p.spec.base w a r w') q)
+                (lent_permits (returns p.spec.base w a r w') hq);
+        })
+    returned w q a hq hw is κ k C.next d w' s z e = elim e [ ]
+    returned w q a hq hw is κ k C.broke d w' s z e = elim e [ ]
+    returned w q a hq hw is κ k C.continued d w' s z e = elim e [ ]

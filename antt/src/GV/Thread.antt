@@ -1,0 +1,303 @@
+-- How a goroutine runs, step by step, and what makes it safe whatever the other
+-- goroutines do.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from goverify.GV.Access use Lent, amount
+use goverify.GV.Cmd as C
+from goverify.GV.Cmd use Calls, Cmd, Code, Duty, End, Evolves, Guard, Lends, needs, returns, settle
+from goverify.GV.Expr use Says, eval, safe
+from goverify.GV.Sound use lent_part
+from goverify.GV.Vc use
+    Agrees, Below, Granted, Grows, Keeps, entering, freed, given, protected, starting, without
+from goverify.GV.World use
+    Full, Loc, Lock, Shares, Valid, World, alloc, hold, same, write, write_all
+from native.Rat use 𝟘, ◌+◌ as ◌+ᵠ◌, ◌-◌, 𝟙, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
+from std.Bool use Bool, false, true, ◌||◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ── Running
+
+-- What a goroutine does after the current command: the rest of the function and
+-- of the functions that wait for it
+pub data Kont : Type 0 → Type 0 → Type 1 where
+  stop : {σ R : Type 0} → Kont σ R
+  then_ : {σ R : Type 0} → Cmd σ R → Kont σ R → Kont σ R
+  -- after the body of a loop: its post statement and the loop itself
+  round : {σ R : Type 0} → Cmd σ R → Cmd σ R → Kont σ R → Kont σ R
+  again : {σ R : Type 0} → Cmd σ R → Kont σ R → Kont σ R
+  -- the caller, with its amount for reads, its world and the shares that it lent
+  back :
+      {σ R τ A B : Type 0}
+      → Duty A B
+      → Shares
+      → World
+      → A
+      → Shares
+      → (B → Cmd σ R)
+      → σ
+      → Kont σ R
+      → Kont τ B
+
+pub data Thread : Type 1 where
+  at : {σ R : Type 0} → Shares → Cmd σ R → World → σ → Kont σ R → Thread
+  -- A call returns its value in this world.
+  home :
+      {σ R A B : Type 0}
+      → Duty A B
+      → Shares
+      → World
+      → A
+      → Shares
+      → (B → Cmd σ R)
+      → σ
+      → Kont σ R
+      → B
+      → World
+      → Thread
+  -- It was started and waits for its first turn.
+  asleep : World → (World → Thread) → Thread
+  ended : World → Thread
+  stuck : World → Thread
+
+abbrev pub world : Thread → World
+world (at q c w s κ) = w
+world (home c q w a m k s κ r w') = w'
+world (asleep w k) = w
+world (ended w) = w
+world (stuck w) = w
+
+-- A command ended with `e`.
+abbrev pub arrive : {σ R : Type 0} → Shares → Kont σ R → End R → World → σ → Thread
+arrive q stop (C.gave r) w s = ended w
+arrive q stop _ w s = stuck w
+arrive q (then_ c κ) C.next w s = at q c w s κ
+arrive q (then_ c κ) e w s = arrive q κ e w s
+arrive q (round p l κ) C.next w s = at q p w s (again l κ)
+arrive q (round p l κ) C.continued w s = at q p w s (again l κ)
+arrive q (round p l κ) C.broke w s = arrive q κ C.next w s
+arrive q (round p l κ) (C.gave r) w s = arrive q κ (C.gave r) w s
+arrive q (again l κ) C.next w s = at q l w s κ
+arrive q (again l κ) _ w s = stuck w
+arrive _ (back c q w a m k s κ) (C.gave r) w' _ = home c q w a m k s κ r w'
+arrive _ (back c q w a m k s κ) _ w' _ = stuck w'
+
+-- What a goroutine does next. A step can have a condition. Where it fails, the
+-- program has an error and the goroutine can't go on.
+pub data Action : Type 1 where
+  -- a step that no other goroutine can see
+  steps : Type 0 → Thread → Action
+  wakes : World → (World → Thread) → Action
+  locks : Type 0 → World → Loc → (World → Thread) → Action
+  unlocks : Type 0 → World → Loc → (World → Thread) → Action
+  shares : Type 0 → World → Loc → Lock → (World → Thread) → Action
+  -- the shares for the new goroutine, and that goroutine
+  spawns : Type 0 → World → Shares → Thread → (World → Thread) → Action
+  finished : World → Action
+  fails : Action
+
+abbrev pub lends : {A B : Type 0} → Duty A B → Shares → World → A → Shares
+lends c q w a = amount (needs c.base w a) (lent_part q w)
+
+-- The shares that come back
+abbrev pub hands : {A B : Type 0} → Duty A B → Shares → World → A → B → World → Shares
+hands c q w a r w' = amount (returns c.base w a r w') (lent_part q w)
+
+abbrev pub choose : {A : Type 1} → Bool → A → A → A
+choose true a b = a
+choose false a b = b
+
+-- What a call of a sequential function may do
+pub record Answer (w : World) (lent : Shares) (w' : World) (back : Shares) : Type 0 where
+  pub evolves : Evolves (hold w lent) w'
+  pub valid : Valid w'
+  pub lends : Lends w' back
+
+abbrev pub act : Calls → Thread → Action
+act o (at q C.reject w s κ) = fails
+act o (at q C.skip w s κ) = steps Unit (arrive q κ C.next w s)
+act o (at q (C.assign e) w s κ) = steps (safe (e w s)) (arrive q κ C.next w (eval (e w s)))
+act o (at q (C.seq a b) w s κ) = steps Unit (at q a w s (then_ b κ))
+act o (at q (C.bind e k) w s κ) = steps (safe (e w s)) (at q (k (eval (e w s))) w s κ)
+act o (at q (C.branch e a b) w s κ) =
+    steps (safe (e w s)) (at q (choose (eval (e w s)) a b) w s κ)
+act o (at q (C.store l v) w s κ) =
+    steps (safe (l w s) × safe (v w s) × Full w (eval (l w s)))
+      (arrive q κ C.next (write w (eval (l w s)) (eval (v w s))) s)
+act o (at q (C.fill l n f) w s κ) =
+    steps ((i : ℕ) → i < n → Full w (l.0, l.1 + i))
+      (arrive q κ C.next (write_all w l n (f w s)) s)
+act o (at q (C.alloc init k) w s κ) =
+    steps Unit (at q (k w.next) (alloc w (init w s)) s κ)
+-- A sequential function runs in one step, as it owns all memory that it uses.
+act o (at q (C.call {A} {B} id c a k) w s κ) =
+    answer (o.call A B id (hold w lent) (eval (a w s)))
+  where
+    lent : Shares
+    lent = amount (needs c w (eval (a w s))) (lent_part q w)
+
+    answer : Option (B × World) → Action
+    answer none = fails
+    answer (some (r, w')) =
+        let given_back = amount (returns c w (eval (a w s)) r w') (lent_part q w) in
+        steps (safe (a w s) × Lends w lent × Answer w lent w' given_back)
+          (at q (k r) (hold w' (settle w.own lent given_back)) s κ)
+act o (at q (C.loop g t i h m b p) w s κ) =
+    steps (safe (t w s))
+      (choose (eval (t w s)) (at q b w s (round p (C.loop g t i h m b p) κ)) (arrive q κ C.next w s))
+act o (at q (C.check n e a) w s κ) =
+    steps (Says (e w s) × Lent (a w s) w) (arrive q κ C.next w s)
+act o (at q C.brk w s κ) = steps Unit (arrive q κ C.broke w s)
+act o (at q C.cont w s κ) = steps Unit (arrive q κ C.continued w s)
+act o (at q (C.ret e) w s κ) = steps (safe (e w s)) (arrive q κ (C.gave (eval (e w s))) w s)
+act o (at q (C.sync (C.lock k m g e)) w s κ) =
+    locks (safe (e w s)) w (eval (e w s)).0 λ now. arrive q κ C.next now s
+act o (at q (C.sync (C.unlock k m g e)) w s κ) =
+    unlocks (safe (e w s)) w (eval (e w s)).0 λ now. arrive q κ C.next now s
+act o (at q (C.sync (C.share k m g e)) w s κ) =
+    let (l, p, rank) = eval (e w s) in
+    shares (safe (e w s)) w l (record { kind = k; param = m.enc p; rank = rank })
+      λ now. arrive q κ C.next now s
+act o (at q (C.sync (C.spawn {A} {B} id c a)) w s κ) = starts (o.code A B id)
+  where
+    v : A
+    v = eval (a w s)
+
+    lent : Shares
+    lent = lends c q w v
+
+    starts : Option (Code A B) → Action
+    starts none = fails
+    starts (some f) =
+        spawns (safe (a w s)) w lent
+          (asleep (starting w lent) λ now. at (lent_part q w) (f.body now v) now (f.vars v) stop)
+          λ now. arrive q κ C.next now s
+act o (at q (C.act {A} {B} id c a k) w s κ) = enters (o.code A B id)
+  where
+    v : A
+    v = eval (a w s)
+
+    lent : Shares
+    lent = lends c q w v
+
+    enters : Option (Code A B) → Action
+    enters none = fails
+    enters (some f) =
+        let now = entering w lent in
+        steps (safe (a w s) × Lends w lent)
+          (at (lent_part q w) (f.body now v) now (f.vars v) (back c q w v lent k s κ))
+act o (home c q w a m k s κ r w') =
+    let given_back = hands c q w a r w' in
+    steps (Lends w m × Lends w' given_back × ((l : Loc) → w'.rest l ≡ w.rest l +ᵠ (w.own l - m l)))
+      (at q (k r) (record w' { own = settle w.own m given_back; rest = w.rest }) s κ)
+act o (asleep w k) = wakes w k
+act o (ended w) = finished w
+act o (stuck w) = fails
+
+-- ── Safety
+
+-- All shares that the functions of one goroutine have
+abbrev pub all_of : World → Shares
+all_of w l = w.own l +ᵠ w.rest l
+
+-- While a goroutine waits for its next turn, others can change all memory of
+-- which it has no share, allocate objects and share mutexes.
+pub record Meanwhile (w now : World) : Type 0 where
+  pub next : w.next ≤ now.next
+  pub growth : now.growth ≡ w.growth
+  pub locks : Grows w.locks now.locks
+  pub held : now.held ≡ w.held
+  pub own : now.own ≡ w.own
+  pub rest : now.rest ≡ w.rest
+  pub heap : (x : Loc) → 𝟘 <ᵠ all_of w x → now.heap x ≡ w.heap x
+
+abbrev pub guard_of : Calls → Lock → Guard
+guard_of o i = o.guard i.kind i.param
+
+-- The world after `l` was locked. The protected memory belonged to nobody.
+pub record Locked (g : Guard) (l : Loc) (w now : World) : Type 0 where
+  pub granted : Granted g l w now
+  pub rest : now.rest ≡ w.rest
+  pub before : (x : Loc) → protected g now x ≡ true → all_of w x ≡ 𝟘
+  pub heap : (x : Loc) → 𝟘 <ᵠ all_of w x → now.heap x ≡ w.heap x
+
+-- The shares of one goroutine add up to at most 1, and nobody has a share of an
+-- object that doesn't exist yet.
+pub record Solid (w : World) : Type 0 where
+  pub valid : Valid w
+  pub low : (l : Loc) → 𝟘 ≤ᵠ w.rest l
+  pub total : (l : Loc) → all_of w l ≤ᵠ 𝟙
+  pub fresh : (l : Loc) → w.next ≤ l.0 → w.rest l ≡ 𝟘
+
+-- A step that no other goroutine can see
+pub record Local (w w' : World) : Type 0 where
+  pub next : w.next ≤ w'.next
+  pub growth : w'.growth ≡ w.growth
+  pub locks : w'.locks ≡ w.locks
+  pub held : w'.held ≡ w.held
+  pub total : (l : Loc) → l.0 < w.next → all_of w' l ≤ᵠ all_of w l
+  pub heap : (l : Loc) → l.0 < w.next → all_of w l <ᵠ 𝟙 → w'.heap l ≡ w.heap l
+  pub solid : Solid w'
+
+-- The goroutine waits in the world `w` and goes on in the world that it gets.
+pub record At (t : Thread) (w : World) (k : World → Thread) : Type 0 where
+  pub here : world t ≡ w
+  pub there : (now : World) → world (k now) ≡ now
+
+-- The goroutine `t` is safe: each step meets its conditions for everything that
+-- other goroutines can do in between, and it ends after finitely many steps.
+pub data Fine (o : Calls) : Thread → Type 1 where
+  fine_step : {t u : Thread} {need : Type 0} → act o t ≡ steps need u → need → Local (world t) (world u) → Fine o u → Fine o t
+  fine_wake : {t : Thread} {w : World} {k : World → Thread}
+      → act o t ≡ wakes w k
+      → At t w k
+      → ((now : World) → Meanwhile w now → Fine o (k now))
+      → Fine o t
+  fine_lock : {t : Thread} {need : Type 0} {w : World} {l : Loc} {k : World → Thread}
+      → act o t ≡ locks need w l k
+      → need
+      → At t w k
+      → (i : Lock) → w.locks l ≡ some i
+      → Below w i.rank
+      → ((now : World) → Locked (guard_of o i) l w now → Fine o (k now))
+      → Fine o t
+  fine_unlock : {t : Thread} {need : Type 0} {w : World} {l : Loc} {k : World → Thread}
+      → act o t ≡ unlocks need w l k
+      → need
+      → At t w k
+      → (i : Lock) → w.locks l ≡ some i
+      → w.held l ≡ true
+      → ((x : Loc) → protected (guard_of o i) w x ≡ true → Full w x)
+      → ((v : World) → Agrees (protected (guard_of o i) w) w v → Keeps (guard_of o i) w v)
+      → ((now : World)
+          → Meanwhile (freed (without w (protected (guard_of o i) w)) l) now
+          → Fine o (k now))
+      → Fine o t
+  fine_share : {t : Thread} {need : Type 0} {w : World} {l : Loc} {i : Lock} {k : World → Thread}
+      → act o t ≡ shares need w l i k
+      → need
+      → At t w k
+      → ((x : Loc) → given (guard_of o i) w l x ≡ true → Full w x)
+      → ((x : Loc)
+          → protected (guard_of o i) w x ≡ true
+          → same x l || C.Guard.constant (guard_of o i) x ≡ false)
+      → ((v : World) → Agrees (protected (guard_of o i) w) w v → Keeps (guard_of o i) w v)
+      → ((now : World)
+          → Meanwhile (without w (given (guard_of o i) w l)) now
+          → now.locks l ≡ some i
+          → Fine o (k now))
+      → Fine o t
+  fine_spawn :
+      {t : Thread} {need : Type 0} {w : World} {lent : Shares} {j k : World → Thread}
+      → act o t ≡ spawns need w lent (asleep (starting w lent) j) k
+      → need
+      → At t w k
+      → Lends w lent
+      → Fine o (asleep (starting w lent) j)
+      → ((now : World) → Meanwhile (hold w λ l. w.own l - lent l) now → Fine o (k now))
+      → Fine o t
+  -- It unlocked everything.
+  fine_end : {t : Thread} {w : World}
+      → act o t ≡ finished w
+      → world t ≡ w
+      → ((l : Loc) → w.held l ≡ false)
+      → Fine o t

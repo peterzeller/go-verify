@@ -14,6 +14,7 @@ from native.Rat use 𝟘, 𝟙, ◌<◌ as ◌<ᵠ◌
 from std.Bool use Bool, cond, false, true, ◌||◌
 from std.HLevel use Σ_prop_path
 from std.Logic use inl, inr, ⊎_elim, ◌⊎◌
+from std.Option use Option
 from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub record Owned (A : Type 0) : Type 1 where
@@ -56,6 +57,9 @@ part h K = record {
   heap = λ l. cond (K l) (h l) Val.none;
   next = 0;
   growth = λ _ _ _ n. n;
+  locks = λ _. Option.none;
+  held = λ _. false;
+  rest = λ _. 𝟘;
 }
 
 abbrev pub Sep : (Loc → Bool) → (Loc → Bool) → Type 0
@@ -241,6 +245,9 @@ part_same h h' K agree =
         heap = f;
         next = 0;
         growth = λ _ _ _ n. n;
+        locks = λ _. Option.none;
+        held = λ _. false;
+        rest = λ _. 𝟘;
       })
       (fun_ext λ l. go l (K l) refl)
   where

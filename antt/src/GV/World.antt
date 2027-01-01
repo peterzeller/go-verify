@@ -12,6 +12,7 @@ from native.Rat use ℚ, 𝟘, 𝟙
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.HLevel use is_prop→PathP
 from std.List use List, [], ◌∷◌
+from std.Option use Option, none
 from std.Path use refl, sym, ◌∙◌, ◌≡◌
 
 -- ── Words
@@ -113,6 +114,13 @@ same l m = N.eqb l.0 m.0 && N.eqb l.1 m.1
 abbrev pub Shares : Type 0
 Shares = Loc → ℚ
 
+-- A mutex that goroutines share: which invariant it protects, the arguments of
+-- the invariant and the place of the mutex in the order of all locks.
+pub record Lock : Type 0 where
+  pub kind : ℕ
+  pub param : Val
+  pub rank : ℕ
+
 pub record World : Type 0 where
   pub own : Shares
   pub heap : Loc → Val
@@ -121,6 +129,11 @@ pub record World : Type 0 where
   -- kind of its elements, the old capacity and the length. It can differ
   -- between two appends of the same size, which Go may compile differently.
   pub growth : ℕ → ℕ → ℕ → ℕ → ℕ
+  -- The shared mutexes that the goroutine knows, those that it has to unlock,
+  -- and the shares that the callers of the function keep.
+  pub locks : Loc → Option Lock
+  pub held : Loc → Bool
+  pub rest : Shares
 
 abbrev pub Full : World → Loc → Type 0
 Full w l = w.own l ≡ 𝟙
@@ -138,7 +151,7 @@ abbrev pub hold : World → Shares → World
 hold w m = record w { own = m }
 
 abbrev pub seen : World → World
-seen w = hold w λ _. 𝟙
+seen w = record w { own = λ _. 𝟙; held = λ _. false; rest = λ _. 𝟘 }
 
 abbrev pub write : World → Loc → Val → World
 write w l v = record w { heap = λ x. cond (same x l) v (w.heap x) }

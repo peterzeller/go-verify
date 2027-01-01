@@ -17,7 +17,7 @@ from native.Int use ℤ
 use native.Rat as Q
 from native.Rat use ℚ_discrete, 𝟘, 𝟙
 from std.Bool use Bool, cond, false, true, ◌||◌
-from std.Logic use inl, inr, ◌⊎◌
+from std.Logic use Empty, inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -176,6 +176,9 @@ Steps {σ} (C.loop g t i h m b p) =
 Steps {σ} (C.check n e a) = ((w : World) (s : σ) → Tests (e w s)) × Free a
 Steps C.brk = Unit
 Steps C.cont = Unit
+-- Only sequential functions run here.
+Steps (C.sync y) = Empty
+Steps (C.act id c a k) = Empty
 Steps {σ} (C.ret e) = (w : World) (s : σ) → Checks (e w s)
 
 abbrev pub ended : {σ R : Type 0} → ℕ → End R → World → σ → Try (Ran σ R)
@@ -297,6 +300,8 @@ run (suc n) (suc b) turn before (C.check id e a) t w s =
       λ x. if_ x (ended b C.next w s) (failed (asserted id))
 run (suc n) (suc b) turn before C.brk t w s = ended b C.broke w s
 run (suc n) (suc b) turn before C.cont t w s = ended b C.continued w s
+run (suc n) (suc b) turn before (C.sync y) t w s = elim t [ ]
+run (suc n) (suc b) turn before (C.act id c a k) t w s = elim t [ ]
 run (suc n) (suc b) turn before (C.ret e) t w s =
     then (compute (e w s) (t w s)) λ x. ended b (C.gave x) w s
 
@@ -515,7 +520,7 @@ Answers o (C.call {A = A} {B = B} id c a k) t =
     ((n b : ℕ) (w : World) (x : A) (y : Called B)
       → t.1.0.go n b w x ≡ got y
       → Counted w
-      → (o A B id w x ≡ some (y.value, y.world)) × Counted y.world)
+      → (o.call A B id w x ≡ some (y.value, y.world)) × Counted y.world)
     × ((x : B) → Answers o (k x) (t.1.1 x))
 Answers o (C.loop g e i h m b p) t = Answers o b t.1.0 × Answers o p t.1.1
 Answers o _ t = Unit
@@ -614,13 +619,13 @@ call_sound :
     {k : B → Cmd σ R} {w : World} {s : σ} {r : Ran σ R} {x : A} (y : Called B)
     → Counted w
     → E.safe (e w s) × (E.eval (e w s) ≡ x)
-    → (o A B id w x ≡ some (y.value, y.world)) × Counted y.world
+    → (o.call A B id w x ≡ some (y.value, y.world)) × Counted y.world
     → Sound o (k y.value) y.world s r
     → Sound o (C.call id c e k) w s r
 call_sound {o} {A = A} {B} {id} {k = k} {w} {s} {r} y q (ok, v) (same, back) done = record {
   runs =
       C.run_call w.own y.world.own ok (λ l. (q l, S.le_refl _))
-        (subst (λ a. o A B id w a ≡ some (y.value, y.world)) (sym v) same)
+        (subst (λ a. o.call A B id w a ≡ some (y.value, y.world)) (sym v) same)
         (λ l. (back l, S.le_refl _))
         (subst (λ a. C.Runs o (k y.value) a s r.end r.world r.vars) (restored w.own y.world)
           done.runs);
@@ -793,6 +798,8 @@ run_sound o (suc n) (suc b) turn before C.brk t w s a q h =
     subst (Sound o C.brk w s) (value h) (record { runs = C.run_brk; counted = q })
 run_sound o (suc n) (suc b) turn before C.cont t w s a q h =
     subst (Sound o C.cont w s) (value h) (record { runs = C.run_cont; counted = q })
+run_sound o (suc n) (suc b) turn before (C.sync y) t w s a q h = elim t [ ]
+run_sound o (suc n) (suc b) turn before (C.act id c e k) t w s a q h = elim t [ ]
 run_sound o (suc n) (suc b) turn before (C.ret e) t w s a q h =
     let (x, hx, h1) = parts (compute (e w s) (t w s)) h in
     let (ok, v) = compute_sound (e w s) (t w s) hx in

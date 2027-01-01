@@ -6,6 +6,8 @@ pub mod Access
 pub mod Cmd
 pub mod Vc
 pub mod Sound
+pub mod Thread
+pub mod Goroutine
 pub mod Steps
 pub mod Fields
 pub mod Terminates

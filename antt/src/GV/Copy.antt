@@ -67,6 +67,8 @@ after_copying m s n x w valid fits = record {
   frame = record {
     next = omega;
     growth = refl;
+    locks = refl;
+    held = refl;
     own = λ _ _ _. refl;
     heap = λ l _ e. rw (outside l e) refl;
   };
@@ -197,6 +199,8 @@ building {A = A} m layout limit z n x k {w = w} valid bound fits rest =
       frame = record {
         next = omega;
         growth = refl;
+        locks = refl;
+        held = refl;
         own = λ l h _. own_older w (copied_all m w none n (x w) z) l h;
         heap = λ l h _. rw (older_id l h) refl;
       };

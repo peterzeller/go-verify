@@ -8,7 +8,7 @@ from goverify.GV.Cmd use
 from goverify.GV.Expr use Claim, Defined, Expr, Fact, Says, both_parts, checked, eval, safe
 use goverify.GV.Share as S
 from goverify.GV.Vc use
-    Call, Frame, Gains, Has, Holds, Iteration, Next, Post, Scope, after, ending, normally, shifted,
+    Call, Change, Frame, Gains, Has, Holds, Iteration, Next, Only, Post, Scope, after, ending, normally, shifted,
     vc, wants
 from goverify.GV.World use
     Bounded, Full, Loc, Shares, Val, Valid, World, alloc, among, hold, same, seen, write, write_all
@@ -24,13 +24,16 @@ from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ── One step
 
-up_less : (a b : ℤ) → Z.◌≤◌ Z.𝟘 a → Z.◌≤◌ Z.𝟘 b → Z.◌<◌ a b → up a < up b
+pub up_less : (a b : ℤ) → Z.◌≤◌ Z.𝟘 a → Z.◌≤◌ Z.𝟘 b → Z.◌<◌ a b → up a < up b
 up_less a b h k l = omega (linear, l, Z.of_nat-up h, Z.of_nat-up k)
 
 pub evolves_refl : (w : World) → Evolves w w
 evolves_refl w = record {
   next = omega;
   growth = refl;
+  locks = refl;
+  held = refl;
+  rest = refl;
   less = λ l old. S.le_refl _;
   kept = λ l old p. refl;
 }
@@ -39,6 +42,9 @@ pub evolves_trans : {a b c : World} → Evolves a b → Evolves b c → Evolves 
 evolves_trans h g = record {
   next = omega (h.next, g.next);
   growth = g.growth ∙ h.growth;
+  locks = g.locks ∙ h.locks;
+  held = g.held ∙ h.held;
+  rest = g.rest ∙ h.rest;
   less = λ l old. S.trans (g.less l (omega (old, h.next))) (h.less l old);
   kept = λ l old p. g.kept l (omega (old, h.next)) (S.le_lt (h.less l old) p) ∙ h.kept l old p;
 }
@@ -49,10 +55,13 @@ not_full e p = p (S.le_of_eq (sym e))
 same_eq : (l m : Loc) → same l m ≡ true → l ≡ m
 same_eq (a, b) (c, d) e = grind
 
-evolves_write : {w : World} {l : Loc} (v : Val) → Full w l → Evolves w (write w l v)
+pub evolves_write : {w : World} {l : Loc} (v : Val) → Full w l → Evolves w (write w l v)
 evolves_write {w} {l} v full = record {
   next = omega;
   growth = refl;
+  locks = refl;
+  held = refl;
+  rest = refl;
   less = λ x old. S.le_refl _;
   kept = λ x old p. go x p (same x l) refl;
 }
@@ -67,12 +76,15 @@ among_at : (l : Loc) (n : ℕ) (x : Loc)
     → (x.1 - l.1 < n) × (x ≡ (l.0, l.1 + (x.1 - l.1)))
 among_at (a, b) n (c, d) e = grind
 
-evolves_fill : {w : World} {l : Loc} {n : ℕ} (f : ℕ → Val)
+pub evolves_fill : {w : World} {l : Loc} {n : ℕ} (f : ℕ → Val)
     → ((i : ℕ) → i < n → Full w (l.0, l.1 + i))
     → Evolves w (write_all w l n f)
 evolves_fill {w} {l} {n} f full = record {
   next = omega;
   growth = refl;
+  locks = refl;
+  held = refl;
+  rest = refl;
   less = λ x old. S.le_refl _;
   kept = λ x old p. go x p (among l n x) refl;
 }
@@ -86,13 +98,16 @@ evolves_fill {w} {l} {n} f full = record {
         absurd (not_full {w = w} {l = x} (ap w.own at ∙ full (x.1 - l.1) less) p)
     go x p false e = rw e refl
 
-other : (n m : ℕ) → n < m → N.eqb n m ≡ false
+pub other : (n m : ℕ) → n < m → N.eqb n m ≡ false
 other n m h = grind
 
-evolves_alloc : {w : World} (init : ℕ → Val) → Evolves w (alloc w init)
+pub evolves_alloc : {w : World} (init : ℕ → Val) → Evolves w (alloc w init)
 evolves_alloc {w} init = record {
   next = omega;
   growth = refl;
+  locks = refl;
+  held = refl;
+  rest = refl;
   less = λ l old. rw (other l.0 w.next old) (S.le_refl _);
   kept = λ l old p. rw (other l.0 w.next old) refl;
 }
@@ -126,6 +141,9 @@ evolves_call : {w w' : World} {m back : Shares}
 evolves_call {w} {w'} {m} {back} hm hf hb = record {
   next = hf.next;
   growth = hf.growth;
+  locks = hf.locks;
+  held = hf.held;
+  rest = hf.rest;
   less = λ l old. S.settle_less (w.own l) (m l) (back l) (S.trans (hb l).1 (hf.less l old));
   kept = λ l old p. hf.kept l old (S.le_lt (hm l).1 p);
 }
@@ -171,14 +189,14 @@ keep_second : (tr tw k k' z g : Bool)
     → (k' || g) ≡ true
 keep_second tr tw k k' z g h e = grind_qf
 
-pub lent_part : Shares → World → Shares
+unfoldable pub lent_part : Shares → World → Shares
 lent_part q w l = S.lend (w.own l) (q l)
 
-part_lent : {q : Shares} (w : World) → Part q → Part (lent_part q w)
+pub part_lent : {q : Shares} (w : World) → Part q → Part (lent_part q w)
 unfolding lent_part
 part_lent {q} w h l = (S.lend_pos (w.own l) (q l) (h l).0, S.lend_part (w.own l) (q l) (h l).1)
 
-lends_amount : {a : Access} {q : Shares} {w : World}
+pub lends_amount : {a : Access} {q : Shares} {w : World}
     → Part q
     → Valid w
     → Lent a w
@@ -193,7 +211,7 @@ pub lent_permits : (a : Access) {q : Shares} → Part q → Permits a (amount a 
 lent_permits a {q} hq l h = S.share_pos (a.writes l) (a.reads l) (q l) (hq l).0 h
 
 -- Where nothing moved, what was borrowed at first is still borrowed.
-kept_writes : (k k' t g : Access) (l : Loc)
+pub kept_writes : (k k' t g : Access) (l : Loc)
     → (any t l || lost k k' l) ≡ false
     → (both k t).writes l ≡ true
     → (both k' g).writes l ≡ true
@@ -201,7 +219,7 @@ kept_writes k k' t g l =
     keep_first (t.reads l) (t.writes l) (k.writes l) (k'.writes l) (k.reads l && not (k'.reads l))
       (g.writes l)
 
-kept_reads : (k k' t g : Access) (l : Loc)
+pub kept_reads : (k k' t g : Access) (l : Loc)
     → (any t l || lost k k' l) ≡ false
     → (both k t).reads l ≡ true
     → (both k' g).reads l ≡ true
@@ -235,13 +253,13 @@ mod _ {A B : Type 0} {c : Contract A B} {q : Shares} {w w' : World} {a : A} {r :
   returned_less : (l : Loc) → back l ≤ᵠ settle w.own lent back l
   returned_less l = S.settle_back (w.own l) (lent l) (back l) (lends l).1
 
-  call_valid : Valid after_call
+  pub call_valid : Valid after_call
   call_valid = valid_call hv lends hr.evolves hr.valid hr.lends
 
-  call_evolves : Evolves w after_call
+  pub call_evolves : Evolves w after_call
   call_evolves = evolves_call lends hr.evolves hr.lends
 
-  call_gains : Gains q (needs c w a) (returns c w a r w') w after_call
+  pub call_gains : Gains q (needs c w a) (returns c w a r w') w after_call
   unfolding lent_part
   call_gains = record {
     full = λ l h.
@@ -265,10 +283,12 @@ mod _ {A B : Type 0} {c : Contract A B} {q : Shares} {w w' : World} {a : A} {r :
     ];
   }
 
-  call_frame : Frame (needs c w a).writes (moved c w a w') w after_call
+  pub call_frame : Frame (needs c w a).writes (moved c w a w') w after_call
   call_frame = record {
     next = hr.evolves.next;
     growth = hr.evolves.growth;
+    locks = hr.evolves.locks;
+    held = hr.evolves.held;
     own = λ l old m. S.settle_same (w.own l) (lent l) (back l) (
         hr.is.is l
         ∙ S.same_share ((needs c w a).writes l) ((needs c w a).reads l)
@@ -290,6 +310,17 @@ pub record Entry (x : Scope) : Type 0 where
   pub part : Part x.part
   pub valid : Valid x.start
   pub is : Is (wants x) x.part x.start.own
+  pub quiet : x.busy ≡ false
+
+-- What a sequential function knows about the worlds of a loop and about the end
+changed : {x : Scope} {d : Loc → Bool} {w : World}
+    → Entry x
+    → Frame (wants x).writes d x.start w
+    → Change x.busy (wants x).writes d x.start w
+changed hx f = rw hx.quiet f
+
+only_busy : {x : Scope} {p : Type 1} → Entry x → Only x.busy p → Empty {1}
+only_busy {x} {p} hx h = subst (λ b. Only b p) hx.quiet h
 
 -- Only locations that were taken for writing can have changed.
 scope_heap : {x : Scope}
@@ -311,6 +342,8 @@ scope_frame : {x : Scope}
 scope_frame {x} hx {w} h hv {a} held = record {
   next = h.next;
   growth = h.growth;
+  locks = h.locks;
+  held = h.held;
   own = λ l old m.
       S.same_held ((wants x).writes l) ((wants x).reads l) (x.part l) (w.own l) (hv l).low
         (λ e. held.full l (kept_writes (x.keeps (seen x.start)) (x.keeps (seen w)) x.takes a l m e))
@@ -442,6 +475,8 @@ mod _ {σ R : Type 0} {o : Calls} {x : Scope} (hx : Entry x) where
         frame = record {
           next = hw.frame.next;
           growth = hw.frame.growth;
+          locks = hw.frame.locks;
+          held = hw.frame.held;
           own = hw.frame.own;
           heap = scope_heap hx e;
         };
@@ -463,6 +498,8 @@ mod _ {σ R : Type 0} {o : Calls} {x : Scope} (hx : Entry x) where
         frame = record {
           next = hw.frame.next;
           growth = hw.frame.growth;
+          locks = hw.frame.locks;
+          held = hw.frame.held;
           own = hw.frame.own;
           heap = scope_heap hx e;
         };
@@ -483,6 +520,8 @@ mod _ {σ R : Type 0} {o : Calls} {x : Scope} (hx : Entry x) where
             frame = record {
               next = e.next;
               growth = e.growth;
+              locks = e.locks;
+              held = e.held;
               own = λ l old m.
                   rw (other l.0 w.next (omega (old, hw.evolves.next))) (hw.frame.own l old m);
               heap = scope_heap hx e;
@@ -526,7 +565,7 @@ mod _ {σ R : Type 0} {o : Calls} {x : Scope} (hx : Entry x) where
       lends_m = lends_amount hx.part hw.valid call.lent
 
       go :
-          (r : B) × (w' : World) × (back : Shares) × (o A B id (hold w m) v ≡ some (r, w'))
+          (r : B) × (w' : World) × (back : Shares) × (o.call A B id (hold w m) v ≡ some (r, w'))
             × (Returns c p (hold w m) v r w' back)
           → Reached o x (C.call id c a k) w s q
       go (r, w', back, run, ret) =
@@ -543,6 +582,8 @@ mod _ {σ R : Type 0} {o : Calls} {x : Scope} (hx : Entry x) where
                 frame = record {
                   next = e.next;
                   growth = e.growth;
+                  locks = e.locks;
+                  held = e.held;
                   own = λ l old n.
                       f.own l (omega (old, hw.evolves.next)) (S.or_right _ _ n)
                       ∙ hw.frame.own l old (S.or_left _ _ n);
@@ -612,7 +653,7 @@ mod _ {σ R : Type 0} {o : Calls} {x : Scope} (hx : Entry x) where
                 evolves = z.evolves;
                 valid = z.valid;
                 keeps = k.ready.kept;
-                holds = k.ready.owned z.frame z.valid;
+                holds = k.ready.owned (changed hx z.frame) z.valid;
                 invariant = k.ready.invariant;
                 bounded = k.ready.bounded;
                 left =
@@ -674,7 +715,7 @@ mod _ {σ R : Type 0} {o : Calls} {x : Scope} (hx : Entry x) where
           invariant = hs.invariant;
           bounded = hs.bounded;
           owned = hs.holds;
-          frame = f;
+          frame = changed hx f;
           valid = hs.valid;
         }
 
@@ -748,7 +789,7 @@ mod _ {σ R : Type 0} {o : Calls} {x : Scope} (hx : Entry x) where
           evolves = hw.evolves;
           valid = hw.valid;
           keeps = h.initially.kept;
-          holds = h.initially.owned hw.frame hw.valid;
+          holds = h.initially.owned (changed hx hw.frame) hw.valid;
           invariant = h.initially.invariant;
           bounded = h.initially.bounded;
           left = omega;
@@ -759,6 +800,8 @@ mod _ {σ R : Type 0} {o : Calls} {x : Scope} (hx : Entry x) where
   sound (C.ret e) d w s q hw h =
       let (ok, rest) = both_parts (e w s) h in
       stay d (C.gave (eval (e w s))) s hw (C.run_ret ok) rest
+  sound (C.sync y) d w s q hw h = elim (only_busy hx h) [ ]
+  sound (C.act id c a k) d w s q hw h = elim (only_busy hx h) [ ]
 
 -- ── Whole functions
 
@@ -776,6 +819,7 @@ scope c q w a = record {
   start = w;
   keeps = λ w'. c.keeps w' a;
   takes = c.takes (seen w) a;
+  busy = false;
 }
 
 -- The facts about the entry, in the form that proofs use.
@@ -840,13 +884,15 @@ total {A} {B} p h w q a o hq hv his hd = (start.0, λ e. ending_ (start.1 e))
       where
         z : Reached o (scope p.spec q w a) (p.body w a) w (p.vars a) (Returned p.spec q w a)
         z =
-            sound (record { part = hq; valid = hv; is = his }) (p.body w a) (λ _. false) w
+            sound (record { part = hq; valid = hv; is = his; quiet = refl }) (p.body w a) (λ _. false) w
               (p.vars a) (Returned p.spec q w a)
               (record {
                 evolves = evolves_refl w;
                 frame = record {
                   next = omega;
                   growth = refl;
+                  locks = refl;
+                  held = refl;
                   own = λ l old m. refl;
                   heap = λ l old m. refl;
                 };

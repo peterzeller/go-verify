@@ -20,7 +20,7 @@ pub recursive : {A B : Type 0} (p : Program A B) (id : ℕ) (m : World → A →
     → ((w : World) (a : A) → Meets o id (below p.spec m (eval (m w a))) → p.deps w a o)
     → ((w : World) (a : A) (r : B) (w' : World) (s' : p.Vars)
         → Runs o (p.body w a) w (p.vars a) (C.gave r) w' s'
-        → o A B id w a ≡ some (r, w'))
+        → o.call A B id w a ≡ some (r, w'))
     → TotalCorrect p
     → Meets o id p.spec
 recursive {A} {B} p id m o deps same h = record {
@@ -29,7 +29,7 @@ recursive {A} {B} p id m o deps same h = record {
   where
     Out : World → Shares → A → Type 0
     Out w q a =
-        (r : B) × (w' : World) × (back : Shares) × (o A B id w a ≡ some (r, w'))
+        (r : B) × (w' : World) × (back : Shares) × (o.call A B id w a ≡ some (r, w'))
         × (Returns p.spec q w a r w' back)
 
     all : (n : ℕ) (w : World) (q : Shares) (a : A)
