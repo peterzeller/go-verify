@@ -1,7 +1,7 @@
 from Prim.Native.Nat use ℕ, ◌<◌
 from goverify.GV.Access use Held, both, none, writing
 from goverify.GV.Facts use dec_enc, eqb_nat, in_region
-from goverify.GV.Solve use at_hold, at_listed, len_lit, ◌&◌
+from goverify.GV.Solve use at_hold, at_listed, at_seen, len_lit, ◌&◌
 from goverify.GV.Sound use Conditions
 from goverify.GV.World use
     Ref, Shares, Slice, Val, World, alloc, at, at_index, bits, cells, elem, enc, listed, mem_bits,
@@ -40,11 +40,11 @@ conditions w q args o start _ = (
           part = λ l e. absurd cc;
         } in
       (omega, omega, omega) & record {
-        owned = λ _ _. rw (s0' λ _. 𝟙) mine;
+        owned = λ _ _. rw (at_seen mem_ref w2 s 0 ∙ s0) mine;
         ensures = λ back can.
             let ok = λ (i : ℕ) (i<2 : i < 2). can (elem s i) (rw (in_region s i i<2) refl) in
             let pair_ok : 𝟘 <ᵠ back (at p 1) =
-              rw (s0' λ _. 𝟙) at can (at p 1) (rw (eqb_nat p.id) grind_qf) in
+              rw (at_seen mem_ref w2 s 0 ∙ s0) at can (at p 1) (rw (eqb_nat p.id) grind_qf) in
             ((omega, ok 0 omega), tt)
             & len_lit refl
             & ((omega, ok 1 omega), ap nil_of (s1' back))
