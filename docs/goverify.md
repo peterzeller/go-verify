@@ -287,7 +287,27 @@ func Size(x any) int {
 - `after switch { assert … }` states what holds [after a switch](#facts-inside-a-body), where its cases meet.
 - A case can call functions. They run until a case matches, as in Go.
 - An interface can only be compared with `nil`, and an `error` also with an [assumed sentinel](values.md#error-results). A type switch needs concrete types or `nil` as cases, and can't look into an `error`.
-- A labeled `break` is unsupported.
+
+### Labels
+
+`break L` and `continue L` leave everything up to the loop or switch with the label `L`. They need no clause. In the [labels example](../examples/labels), `continue next` goes on with the next element of `xs`:
+
+```go
+next:
+	for i, x := range xs {
+		for _, y := range old {
+			if x == y {
+				continue next
+			}
+		}
+		return i
+	}
+```
+
+- If the inner loop ends without a jump, its invariant holds and its test is false. So the `return` above may assume that `x` isn't in `old`.
+- `continue L` must establish the invariant of the loop `L` and decrease its measure, like the end of its body.
+- `before label L` and `after label L` name the labeled statement in [asserts](#facts-inside-a-body). An `after loop` block isn't checked when a jump leads further out.
+- `goto` is unsupported.
 
 ### Variadic functions
 
@@ -415,7 +435,8 @@ func Clamp(x, lo, hi int) int {
 | `if N` | Before the `if` statement, including its initializer | After the whole statement, where its branches meet |
 | `call F N` | Just before the call, when its arguments are known | After the statement with the call. For `x = F()`, `x` has its new value. A call in a `return`, or in the head of an `if`, `switch` or loop, has no `after`. |
 | `switch N` | Before the `switch` statement, including its initializer and tag | After the whole statement, where its cases meet |
-| `loop N` | Before the loop, including its initializer | After the loop, also when it ends with `break` |
+| `label L` | Before the statement with the label `L` | After it, also when it ends with `break L` |
+| `loop N` | Before the loop, including its initializer | After the loop, also when it ends with `break`, but not when a [label](#labels) leads further out |
 | `return N` | Just before the `return` statement. In a function without results, the end of the body counts as the last return. | None, use `ensures` |
 
 Write a method as `T.M` and a function of another package as `pkg.F`, for example `before call Counter.Add 2`. For facts in every iteration of a loop, use its [`invariant`](#loops).

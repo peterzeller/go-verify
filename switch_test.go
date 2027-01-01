@@ -49,7 +49,6 @@ func TestSwitchStatements(t *testing.T) {
 		{"assert at the other switch", "func F(n int) { switch {} }", "func F(n int) { before switch 2 { assert true } }", invalid, "the function has 1 such places"},
 		{"order in a case", "func F(x *int) bool { switch { case add(x, 1) > *x: return true }; return false }",
 			"func F(x *int) bool { borrows write(x) requires x != nil }", unsupported, "read before or after the call"},
-		{"label", "func F(n int) { L: switch n { case 1: break L } }", "func F(n int) {}", unsupported, "labeled statements"},
 		{"missing loop contract", "func F(xs []int) { switch { case true: for range xs {} } }", "func F(xs []int) {}", invalid, "missing loop contract"},
 		{"defer in a loop", "func F(x *int) { for range [2]int{} { switch { case true: defer add(x, 1) } } }",
 			"func F(x *int) { borrows write(x) requires x != nil loop { invariant true } }", unsupported, "defer in a loop"},

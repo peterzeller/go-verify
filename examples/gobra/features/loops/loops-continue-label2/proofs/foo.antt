@@ -1,0 +1,106 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Facts use eqb_refl, to_int_inj
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Solve use text_len_is, words
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, continues, finishes, loops
+from goverify.GV.World use Shares, World, lit
+use goverify.Generated.features_loops_loops_2dcontinue_2dlabel2_foo as G
+from std.Path use ◌≡◌
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (deps : G.deps w args o) where
+  body : G.Loop1_body q w args o
+  body now u here test =
+      loops nothing (grind only routine) (grind only routine, (grind only routine,
+          (grind only routine, grind only (routine, here.invariant))))
+        (λ now2 u2 here2 test2.
+          loops nothing (omega (words, text_len_is)) (grind only (routine, here2.invariant),
+              (grind only routine, (grind only routine, grind only (routine, here2.invariant))))
+            (λ now3 u3 here3 test3. record {
+              then = λ yes. record {
+                then = λ yes2.
+                    continues nothing (omega (words, text_len_is)) (omega (words, text_len_is))
+                      (omega (words, text_len_is), (omega (words, text_len_is),
+                        grind only (routine, here3.invariant)));
+                otherwise = λ no2.
+                    continues nothing (grind only (routine, no2)) (grind only (routine, no2))
+                      (grind only (routine, no2), (grind only (routine, no2),
+                        grind only (routine, here3.invariant)));
+              };
+              otherwise = λ no.
+                  continues nothing (grind only (routine, no)) (grind only (routine, no))
+                    (grind only (routine, no), (grind only (routine, here2.invariant),
+                      (grind only (routine, no), grind only (routine, no))));
+            })
+            λ now3 u3 here3 test3. record {
+              then = λ yes3. record {
+                then = λ yes4.
+                    continues nothing (grind only (routine, here3.invariant, test3))
+                      (grind only (routine, here3.invariant, yes3))
+                      (grind only (routine, here3.invariant, yes3),
+                        (grind only (routine, here3.invariant, here3.owned.full, test3),
+                        grind only (routine, here3.invariant, test3)));
+                otherwise = λ no4.
+                    continues nothing (grind only (routine, here3.invariant, test3))
+                      (grind only (routine, here3.invariant, yes3))
+                      (grind only (routine, here3.invariant, yes3),
+                        (grind only (routine, here3.invariant, here3.owned.full, test3),
+                        grind only (routine, here3.invariant, test3)));
+              };
+              otherwise = λ no3.
+                  continues nothing (grind only (routine, here3.invariant, test3))
+                    (grind only (routine, here2.invariant, test2, here3.invariant, test3))
+                    (grind only (routine, here3.invariant), (grind only (routine, here2.invariant),
+                      (grind only (routine, here3.invariant, test3),
+                      grind only (routine, here3.invariant))));
+            })
+        λ now2 u2 here2 test2. record {
+          then = λ yes5.
+              continues nothing (grind only (routine, here2.invariant, test2))
+                (grind only (routine, here2.invariant, yes5))
+                (grind only (routine, here.invariant, here2.owned.full),
+                  (grind only (routine, here.owned.full, here2.invariant, test2),
+                  grind only (routine, here2.invariant, test2)));
+          otherwise = λ no5.
+              continues nothing (grind only (routine, here2.invariant, test2))
+                (omega (words, text_len_is))
+                (grind only (routine, here.invariant, here2.owned.full),
+                  (grind only (routine, here.owned.full, here2.invariant, test2),
+                  grind only (routine, here2.invariant, test2)));
+        }
+
+  exit : G.Loop1_exit q w args o
+  exit now u here test = record {
+    meets = deps;
+    lent = nothing_lent;
+    requires = λ lent can.
+        let ten : u.i ≡ lit 10 =
+          to_int_inj u.i (lit 10) (omega (words, here.invariant))
+            (omega (words, here.invariant, test)) in
+        grind only (here.invariant, ten, eqb_refl (lit 10));
+    then = λ r later _ _ returned. record {
+      meets = deps;
+      lent = nothing_lent;
+      requires = λ lent can. grind only (routine, here.invariant);
+      then = λ r2 later2 _ _ returned2. record {
+        meets = deps;
+        lent = nothing_lent;
+        requires = λ lent can. grind only (routine, here.invariant);
+        then = λ r3 later3 _ _ returned3. record {
+          meets = deps;
+          lent = nothing_lent;
+          requires = λ lent can. grind only (routine, here.invariant);
+          then = λ r4 later4 _ _ returned4. finishes nothing λ _ _. tt;
+        };
+      };
+    };
+  }
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      loops nothing (grind only routine)
+        (grind only routine, (grind only routine, grind only routine)) (body w q args o start deps)
+        (exit w q args o start deps))

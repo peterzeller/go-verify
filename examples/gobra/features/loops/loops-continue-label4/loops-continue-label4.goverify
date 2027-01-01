@@ -4,14 +4,14 @@ package pkg
 
 // gobra-diff[measure]: `decreases 10 - integer(i)`.
 // gobra-diff[measure]: `decreases 10 - integer(j)`.
-// TODO go-verify does not support labels yet.
+// gobra-diff[added]: `invariant x == 1` of loop 2.
 func foo() {
     loop 1 {
         invariant x == 1
         decreases 10 - integer(i)
     }
     loop 2 {
-        invariant true
+        invariant x == 1 // gobra-diff[reason]: The dead x++ counts as a change of x in this loop.
         decreases 10 - integer(j)
     }
     loop 3 {

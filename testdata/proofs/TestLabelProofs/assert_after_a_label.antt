@@ -1,0 +1,21 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Proof use nothing, nothing_asked
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, finishes, loops
+from goverify.GV.World use Shares, World
+from goverify.GV.Wrap use wrap
+use goverify.Generated.F as G
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args) where
+  body : G.Loop1_body q w args o
+  body now u here test = (omega wrap, nothing_asked, finishes nothing λ _ _. tt)
+
+  exit : G.Loop1_exit q w args o
+  exit now u here test = (grind only (routine, test), nothing_asked, finishes nothing λ _ _. tt)
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      loops nothing (grind only routine) (grind only routine, grind only routine)
+        (body w q args o start) (exit w q args o start))

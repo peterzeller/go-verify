@@ -34,8 +34,8 @@ func TestPlaces(t *testing.T) {
 		{"invariant at an if", branch, "func F(n int) int { after if { invariant true } }", unsupported, "use assert after if"},
 		{"measure at an if", branch, "func F(n int) int { after if { decreases n } }", invalid, "belongs in loop"},
 		{"as at an if", branch, "func F(n int) int { after if as k { assert true } }", invalid, "as names the finished iterations of a loop"},
-		{"label", branch, "func F(n int) int { before label L { assert true } }", unsupported, "before label is unsupported"},
-		{"unknown place", branch, "func F(n int) int { before line 3 { assert true } }", invalid, "expected loop, if, switch, call or return"},
+		{"label", branch, "func F(n int) int { before label L { assert true } }", invalid, "before label L has no match"},
+		{"unknown place", branch, "func F(n int) int { before line 3 { assert true } }", invalid, "expected loop, if, switch, call, label or return"},
 		{"ambiguous call", calls, "func G(n int) {} func F(n int) { before call G { assert true } }", invalid, "before call G matches 2 places"},
 		{"other call", calls, "func G(n int) {} func F(n int) { before call H { assert true } }", invalid, "has no match"},
 		{"unreachable call", calls, "func G(n int) {} func F(n int) { unreachable G before call G 1 { assert true } }", invalid, "inside a call that has to be unreachable"},
@@ -63,8 +63,8 @@ func TestPlaces(t *testing.T) {
 // An assert before a call sees the variables and the memory of that moment.
 func TestAssertCommands(t *testing.T) {
 	p := load(fixture(t, "asserts"), "").translate("Clamp").program
-	list := p.Body.(ir.Block).List[0].(ir.Block).List
-	if _, ok := list[0].(ir.If); !ok || len(list) != 3 || list[1].(ir.Check).ID != 1 || list[2].(ir.Check).ID != 2 || len(p.Asserts) != 2 {
+	list := p.Body.(ir.Block).List
+	if _, ok := list[0].(ir.If); !ok || len(list) != 4 || list[1].(ir.Check).ID != 1 || list[2].(ir.Check).ID != 2 || len(p.Asserts) != 2 {
 		t.Fatalf("expected both asserts after the whole statement: %#v", p.Body)
 	}
 	containsAll(t, load(fixture(t, "asserts"), "").translate("OrNew").module(), "C.check")

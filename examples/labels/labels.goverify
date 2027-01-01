@@ -1,0 +1,36 @@
+package labels
+
+func Indent(line []byte) int {
+    borrows read(line)
+    ensures 0 <= result && result <= len(line)
+    ensures forall i in 0..result { line[i] == ' ' || line[i] == '\t' }
+    ensures result < len(line) implies line[result] != ' ' && line[result] != '\t'
+    loop as done {
+        invariant n == done
+        invariant forall i in 0..n { line[i] == ' ' || line[i] == '\t' }
+    }
+}
+
+func FirstNew(xs, old []int) int {
+    borrows read(xs) && read(old)
+    ensures -1 <= result && result < len(xs)
+    ensures result >= 0 implies (forall j in 0..len(old) { old[j] != xs[result] })
+    loop 1 { invariant true }
+    loop 2 as done {
+        invariant forall j in 0..done { old[j] != xs[i] }
+    }
+}
+
+func Pair(xs []int, sum int) (i, j int, ok bool) {
+    borrows read(xs)
+    ensures ok implies 0 <= i && i < j && j < len(xs) && xs[i] + xs[j] == sum
+    loop 1 {
+        invariant 0 <= i && i <= len(xs) && !ok
+        decreases len(xs) - integer(i)
+    }
+    loop 2 {
+        invariant 0 <= i && i < j && j <= len(xs) && !ok
+        decreases len(xs) - integer(j)
+    }
+    after label search { assert ok || i >= len(xs) }
+}

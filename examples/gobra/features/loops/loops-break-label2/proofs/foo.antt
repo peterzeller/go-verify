@@ -1,0 +1,108 @@
+from goverify.GV.Auto use literals, routine, written
+from goverify.GV.Cmd use Calls
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Solve use text_len_is, words
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, continues, finishes, loops
+from goverify.GV.World use Shares, World
+use goverify.Generated.features_loops_loops_2dbreak_2dlabel2_foo as G
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (deps : G.deps w args o) where
+  loop1_body : G.Loop1_body q w args o
+  loop1_body now u here test =
+      loops nothing (grind only routine) (grind only routine, grind only routine)
+        (λ now2 u2 here2 test2. (grind only (routine, here.invariant, test),
+          (grind only (routine, here2.invariant, test2),
+          (grind only (routine, here.invariant, test),
+          continues nothing (omega (words, text_len_is)) (omega (words, text_len_is))
+            (omega (words, text_len_is), omega (words, text_len_is))))))
+        λ now2 u2 here2 test2.
+          continues nothing (omega (words, text_len_is)) (omega (words, text_len_is))
+            (omega (words, text_len_is), omega (words, text_len_is))
+
+  loop1_exit : G.Loop1_exit q w args o
+  loop1_exit now u here test = (grind only routine, (grind only routine, (grind only routine,
+      loops nothing (grind only routine) (grind only routine, (grind only routine,
+          (grind only routine, (grind only routine, (grind only routine, (grind only routine,
+          (grind only routine, (grind only routine, unfold literals in simp written))))))))
+        (λ now3 u3 here3 test3.
+          loops nothing (omega (words, text_len_is)) (grind only routine, (grind only routine,
+              (grind only routine, (grind only (routine, here3.invariant),
+              (grind only (routine, here3.invariant), (grind only (routine, here3.invariant),
+              (grind only (routine, here3.invariant), (grind only (routine, here3.invariant),
+              (grind only (routine, here3.invariant), grind only (routine, here3.invariant))))))))))
+            (λ now4 u4 here4 test4. (grind only (routine, here3.invariant, test3),
+              (grind only (routine, here4.invariant, test4),
+              record {
+                then = λ yes. (grind only (routine, here3.invariant, test3),
+                    (grind only (routine, here4.invariant, test4),
+                    record {
+                      meets = deps;
+                      lent = nothing_lent;
+                      requires = λ lent can. grind only (routine, yes);
+                      then = λ r later _ _ returned. record {
+                        then = λ yes2. (grind only (routine, here3.invariant, test3),
+                            (grind only (routine, here4.invariant, test4),
+                            record {
+                              meets = deps;
+                              lent = nothing_lent;
+                              requires = λ lent can. grind only (routine, yes);
+                              then = λ r2 later2 _ _ returned2. finishes nothing λ _ _. tt;
+                            }));
+                        otherwise = λ no2.
+                            continues nothing (grind only (routine, no2))
+                              (grind only (routine, no2)) (grind only (routine, no2),
+                                (grind only (routine, no2), (grind only (routine, here3.invariant),
+                                (grind only (routine, no2), (grind only (routine, here4.invariant),
+                                (grind only (routine, test4),
+                                (grind only (routine, here3.invariant, test3),
+                                (grind only (routine, here4.invariant, test4),
+                                grind only (routine, yes)))))))));
+                      };
+                    }));
+                otherwise = λ no.
+                    continues nothing (omega (words, text_len_is)) (omega (words, text_len_is))
+                      (grind only (routine, here4.invariant), (omega (words, text_len_is),
+                        (omega (words, text_len_is), (grind only (routine, here4.invariant),
+                        (grind only (routine, here4.invariant),
+                        (grind only (routine, here4.invariant),
+                        (grind only (routine, here4.invariant),
+                        (grind only (routine, here4.invariant),
+                        (grind only (routine, here4.invariant),
+                        grind only (routine, here4.invariant))))))))));
+              })))
+            λ now4 u4 here4 test4. record {
+              then = λ yes3. (grind only (routine, here4.invariant),
+                  (grind only (routine, here4.invariant),
+                  record {
+                    meets = deps;
+                    lent = nothing_lent;
+                    requires = λ lent can. grind only (routine, here4.invariant);
+                    then = λ r3 later3 _ _ returned3. finishes nothing λ _ _. tt;
+                  }));
+              otherwise = λ no3.
+                  continues nothing (omega (words, text_len_is)) (omega (words, text_len_is))
+                    (omega (words, text_len_is), (omega (words, text_len_is),
+                      (grind only (routine, here4.invariant),
+                      (grind only (routine, here4.invariant),
+                      (grind only (routine, here4.invariant),
+                      (grind only (routine, here4.invariant),
+                      (grind only (routine, here4.invariant),
+                      (grind only (routine, here4.invariant),
+                      grind only (routine, here4.invariant)))))))));
+            })
+        λ now3 u3 here3 test3. (grind only (routine, here3.invariant),
+          (grind only (routine, here3.invariant),
+          record {
+            meets = deps;
+            lent = nothing_lent;
+            requires = λ lent can. grind only (routine, here3.invariant);
+            then = λ r4 later4 _ _ returned4. finishes nothing λ _ _. tt;
+          })))))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      loops nothing (grind only routine) (grind only routine, grind only routine)
+        (loop1_body w q args o start deps) (loop1_exit w q args o start deps))

@@ -88,15 +88,11 @@ func TestFlowDiagnostics(t *testing.T) {
 		{"reserved", "goverify", "(index int, found bool)", "(result int, found bool)", "reserved or duplicate result", invalid},
 		{"input shadow", "goverify", "(index int, found bool)", "(target int, found bool)", "duplicate result", invalid},
 		{"result in precondition", "goverify", "ensures found implies 0", "requires found ensures found implies 0", "undefined: found", invalid},
-		{"label", "go", "for i, x := range xs {", "outer: for i, x := range xs {", "labeled", unsupported},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := fixture(t, "flow")
 			file := filepath.Join(path, "flow."+tc.ext)
 			edit(t, file, tc.from, tc.to)
-			if tc.name == "label" {
-				edit(t, file, "index = i\n\t\tbreak", "index = i\n\t\tbreak outer")
-			}
 			expect(t, tc.status, tc.why, func() { load(path, "").translate("Find") })
 		})
 	}
@@ -132,6 +128,37 @@ func Run(xs []int) (int,int) {
         }
     }
     return -1,-1
+}
+func Jump(xs []int) (int,int) {
+    a, b := 0, 0
+L:
+    for i, x := range xs {
+        for j := 0; j < 3; j++ {
+            switch {
+            case x < 0: continue L
+            case x == j: a += 1; break
+            case x > 9: break L
+            }
+            b++
+        }
+        a += 10*i
+    }
+    return a, b
+}
+func Out(x int) (int,int) {
+    a, b := 0, 0
+L:
+    switch {
+    case x > 0:
+        for {
+            a++
+            if a > 1 { break L }
+            switch { case x > 1: break L }
+        }
+        b = 7
+    default: b = 1
+    }
+    return a, b
 }
 func CallRun(xs []int) (int,int) {
     a,b:=Run(xs)
@@ -177,6 +204,12 @@ func Run(xs []int) (i,j int) {
     loop 1 { invariant true }
     loop 2 { invariant 0 <= j && j <= 2 decreases 2 - j }
 }
+func Jump(xs []int) (a,b int) {
+    borrows read(xs)
+    loop 1 { invariant true }
+    loop 2 { invariant 0 <= j && j <= 3 decreases 3 - j }
+}
+func Out(x int) (a,b int) { loop { invariant 0 <= a && a < 2 decreases 2 - a } }
 func CallRun(xs []int) (j,i int) { borrows read(xs) }
 func Update(m map[int]int) (n int, present bool) {
     requires m != nil
@@ -196,6 +229,11 @@ func Discard(xs []int) int { borrows read(xs) }
 		{"Use", `{"x":7}`, "8"},
 		{"Values", `{"x":0}`, "(2, true)"},
 		{"CallRun", `{"xs":[-1,-1,4]}`, "(1, 2)"},
+		{"Jump", `{"xs":[1,-1,0,10,2]}`, "(22, 6)"},
+		{"Jump", `{"xs":[-1,4,2]}`, "(31, 6)"},
+		{"Out", `{"x":1}`, "(2, 0)"},
+		{"Out", `{"x":2}`, "(1, 0)"},
+		{"Out", `{"x":0}`, "(0, 1)"},
 		{"CallRun", `{"xs":[-1]}`, "(-1, -1)"},
 		{"Update", `{"m":{"0":5}}`, "(7, true)"},
 		{"Take", `{"xs":[0,1]}`, "45"},

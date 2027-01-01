@@ -2,7 +2,6 @@
 
 package pkg
 
-// TODO go-verify does not support labels yet.
 func foo() {
     loop 1 {
         invariant 0 <= i

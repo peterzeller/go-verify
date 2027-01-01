@@ -58,6 +58,7 @@ func (v *valueBuilder) variable(obj types.Object) (ir.Value, bool) {
 // function translates the body. Parameters and named results come first.
 func (v *valueBuilder) function(fn *function) ir.Cmd {
 	var cmds []ir.Cmd
+	v.jumps = findJumps(fn.Body)
 	params, sig := v.concrete.Params(), v.program.Signature
 	for i, c := range v.captured() {
 		param := guard.Var(sig.Params(), i)
@@ -121,10 +122,15 @@ func (v *valueBuilder) statements(list []ast.Stmt) []ir.Cmd {
 		if _, empty := st.(*ast.EmptyStmt); empty {
 			continue
 		}
-		cmds = append(cmds, v.statement(st))
-		if rest := list[i+1:]; v.exit != nil && len(rest) > 0 && breaksSwitch(st) {
-			return append(cmds, v.unlessLeft(rest))
+		cmds = append(cmds, v.asserts("before", st, st.Pos())...)
+		cmds = append(cmds, v.command(st))
+		after, rest := v.asserts("after", st, st.End()), list[i+1:]
+		if len(after)+len(rest) > 0 {
+			if left := v.left(st); left != nil {
+				return append(cmds, v.unlessLeft(*left, after, rest))
+			}
 		}
+		cmds = append(cmds, after...)
 	}
 	return cmds
 }
@@ -139,9 +145,7 @@ func (v *valueBuilder) statement(st ast.Stmt) ir.Cmd {
 	if st == nil {
 		return ir.Skip{}
 	}
-	cmds := v.asserts("before", st, st.Pos())
-	cmds = append(cmds, v.command(st))
-	return block(append(cmds, v.asserts("after", st, st.End())...))
+	return block(v.statements([]ast.Stmt{st}))
 }
 
 func (v *valueBuilder) command(st ast.Stmt) ir.Cmd {
@@ -160,20 +164,9 @@ func (v *valueBuilder) command(st ast.Stmt) ir.Cmd {
 			return v.callStatement(c)
 		}
 	case *ast.BranchStmt:
-		if v.exit != nil && x.Label == nil && x.Tok == token.BREAK {
-			return v.leaveSwitch()
-		}
-		if v.loops > 0 && x.Label == nil {
-			switch x.Tok {
-			case token.BREAK:
-				return ir.Break{}
-			case token.CONTINUE:
-				return ir.Continue{}
-			}
-		}
-		v.reject(x, "expected an unlabeled break or continue in a loop, or a break in a switch")
+		return v.jump(x)
 	case *ast.LabeledStmt:
-		v.reject(x, "labeled statements and branches are unsupported")
+		return v.statement(x.Stmt)
 	case *ast.ReturnStmt:
 		return v.returnValues(x)
 	case *ast.DeferStmt:

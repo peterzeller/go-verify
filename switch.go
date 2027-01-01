@@ -34,7 +34,7 @@ func (v *valueBuilder) switchStatement(x *ast.SwitchStmt) ir.Cmd {
 		return block([]ir.Cmd{v.statement(x.Init), v.switchStatement(&rest)})
 	}
 	if x.Tag == nil {
-		return v.clauses(x.Body, func(_ *ast.CaseClause, e ast.Expr) matching {
+		return v.clauses(x, x.Body, func(_ *ast.CaseClause, e ast.Expr) matching {
 			return matching{v.needsSteps(e), func(seq *steps) ir.Value {
 				v.checkOrder(e)
 				return v.expression(e, seq)
@@ -44,7 +44,7 @@ func (v *valueBuilder) switchStatement(x *ast.SwitchStmt) ir.Cmd {
 	v.checkOrder(x.Tag)
 	var seq steps
 	tag := v.keep(v.expression(x.Tag, &seq), &seq)
-	return seq.then(v.clauses(x.Body, func(_ *ast.CaseClause, e ast.Expr) matching {
+	return seq.then(v.clauses(x, x.Body, func(_ *ast.CaseClause, e ast.Expr) matching {
 		return matching{v.needsSteps(e), func(seq *steps) ir.Value {
 			if v.info.Types[e].IsNil() {
 				return nilTest(tag)
@@ -90,7 +90,7 @@ func (v *valueBuilder) typeSwitch(x *ast.TypeSwitchStmt) ir.Cmd {
 			return boolNode(ir.HasType{Tag: unbox(e).Tag, X: value})
 		}}
 	}
-	return seq.then(v.clauses(x.Body, match, func(c *ast.CaseClause) []ir.Cmd {
+	return seq.then(v.clauses(x, x.Body, match, func(c *ast.CaseClause) []ir.Cmd {
 		obj, ok := v.info.Implicits[c].(*types.Var)
 		if !ok || !v.uses(c.Body, obj) {
 			return nil
@@ -128,19 +128,14 @@ func nilTest(x ir.Value) ir.Value {
 
 // clauses translates the body of a switch. The start of a clause gives its
 // variables their values.
-func (v *valueBuilder) clauses(body *ast.BlockStmt, match func(*ast.CaseClause, ast.Expr) matching, start func(*ast.CaseClause) []ir.Cmd) ir.Cmd {
+func (v *valueBuilder) clauses(sw ast.Stmt, body *ast.BlockStmt, match func(*ast.CaseClause, ast.Expr) matching, start func(*ast.CaseClause) []ir.Cmd) ir.Cmd {
 	list := caseClauses(body)
-	leaves := slices.ContainsFunc(list, func(c *ast.CaseClause) bool { return breaksEarly(c.Body) })
-	outer, pending := v.exit, []deferral{}
-	v.exit = &exit{}
-	defer func() { v.exit = outer }()
-	var cmds []ir.Cmd
-	if leaves {
-		v.exit.flag = v.declare("left", guard.Predeclared(types.Bool), boolLiteral(false))
-		v.exit.flagged = true
-		// An earlier iteration of a loop may have set it.
-		cmds = append(cmds, ir.Assign{Var: v.exit.flag, Value: boolLiteral(false)})
+	flags, pending := map[token.Token]string{}, []deferral{}
+	if slices.ContainsFunc(clauseBodies(body), func(list []ast.Stmt) bool { return v.breaksEarly(list, sw) }) {
+		flags[token.BREAK] = "left"
 	}
+	cmds := v.enter(sw, flags)
+	defer v.exit()
 	run := func(i int) func() ir.Cmd {
 		return func() ir.Cmd {
 			sts := clauseBody(list, i)
@@ -209,62 +204,13 @@ func clauseBody(list []*ast.CaseClause, i int) []ast.Stmt {
 	return sts
 }
 
-// An exit tells how to leave the current switch. After a break with more
-// statements behind it, a variable makes the program skip them.
-type exit struct {
-	flag    ir.Var
-	flagged bool
-}
-
-// leaveSwitch translates a break out of a switch.
-func (v *valueBuilder) leaveSwitch() ir.Cmd {
-	if !v.exit.flagged {
-		return ir.Skip{} // nothing follows
+func clauseBodies(body *ast.BlockStmt) [][]ast.Stmt {
+	list := caseClauses(body)
+	bodies := make([][]ast.Stmt, len(list))
+	for i := range list {
+		bodies[i] = clauseBody(list, i)
 	}
-	return ir.Assign{Var: v.exit.flag, Value: boolLiteral(true)}
-}
-
-// unlessLeft runs the statements behind one that can leave the switch.
-func (v *valueBuilder) unlessLeft(rest []ast.Stmt) ir.Cmd {
-	left := v.varValue(v.exit.flag)
-	cmd, added := v.choice(&ast.BlockStmt{List: rest}, func() ir.Cmd { return block(v.statements(rest)) })
-	v.deferred = append(v.deferred, added...)
-	return ir.If{Test: left, Then: ir.Skip{}, Else: cmd}
-}
-
-// breaksSwitch reports whether a statement has a break out of the switch that
-// contains it.
-func breaksSwitch(st ast.Stmt) bool {
-	found := false
-	ast.Inspect(st, func(n ast.Node) bool {
-		switch x := n.(type) {
-		case *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt, *ast.FuncLit:
-			return false
-		case *ast.BranchStmt:
-			found = found || x.Tok == token.BREAK && x.Label == nil
-		}
-		return !found
-	})
-	return found
-}
-
-// breaksEarly reports whether a statement of the switch can follow a break.
-func breaksEarly(list []ast.Stmt) bool {
-	for i, st := range list {
-		if i+1 < len(list) {
-			if breaksSwitch(st) {
-				return true
-			}
-			continue
-		}
-		switch x := st.(type) {
-		case *ast.BlockStmt:
-			return breaksEarly(x.List)
-		case *ast.IfStmt:
-			return breaksEarly(x.Body.List) || x.Else != nil && breaksEarly([]ast.Stmt{x.Else})
-		}
-	}
-	return false
+	return bodies
 }
 
 // allTerminate reports whether control never gets past a switch.
