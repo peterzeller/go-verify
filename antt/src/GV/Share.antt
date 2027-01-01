@@ -172,6 +172,44 @@ left_same o m h = linarith (over L & h) (reify atoms) found tt
 pub split_none : (o m r : ℚ) → o ≡ 𝟘 → m ≡ 𝟘 → r ≡ 𝟘 → r + (o - m) ≡ 𝟘
 split_none o m r h k e = linarith (over L & h & k & e) (reify atoms) found tt
 
+pub sum_swap : (a b c : ℚ) → a + (b + c) ≡ b + (a + c)
+sum_swap a b c = linarith (over L) (reify atoms) found tt
+
+pub sum_assoc : (a b c : ℚ) → a + (b + c) ≡ a + b + c
+sum_assoc a b c = linarith (over L) (reify atoms) found tt
+
+pub sum_first : (a : ℚ) → 𝟘 + a ≡ a
+sum_first a = linarith (over L) (reify atoms) found tt
+
+pub sum_zeros : (a b : ℚ) → a ≡ 𝟘 → b ≡ 𝟘 → a + b ≡ 𝟘
+sum_zeros a b h k = linarith (over L & h & k) (reify atoms) found tt
+
+pub sum_low' : (a b : ℚ) → 𝟘 ≤ a → 𝟘 ≤ b → 𝟘 ≤ a + b
+sum_low' a b h k = linarith (over L & h & k) (reify atoms) found tt
+
+pub sum_rest : (a b c : ℚ) → a ≡ 𝟙 → 𝟘 ≤ b → 𝟘 ≤ c → a + b + c ≤ 𝟙 → (b ≡ 𝟘) × (c ≡ 𝟘)
+sum_rest a b c h k l e =
+    (Q.≤_antisymm _ _ (linarith (over L & h & l & e) (reify atoms) found tt) k,
+      Q.≤_antisymm _ _ (linarith (over L & h & k & e) (reify atoms) found tt) l)
+
+pub zero_not : (a : ℚ) → a ≡ 𝟙 → a ≡ 𝟘 → ⊥
+zero_not a h k = Q.unit_fraction-pos 0 (linarith (over L & h & k) (reify atoms) found tt)
+
+pub part_one : (a b : ℚ) → a + b ≤ 𝟙 → 𝟘 < b → a < 𝟙
+part_one a b h k e = k (linarith (over L & h & e) (reify atoms) found tt)
+
+pub one_alone : (a b : ℚ) → a ≡ 𝟘 → b ≡ 𝟘 → 𝟙 + a + b ≤ 𝟙
+one_alone a b h k = linarith (over L & h & k) (reify atoms) found tt
+
+pub none_alone : (a b : ℚ) → a ≡ 𝟘 → b ≡ 𝟘 → 𝟘 + a + b ≤ 𝟘
+none_alone a b h k = linarith (over L & h & k) (reify atoms) found tt
+
+pub full_some : (a b : ℚ) → a ≡ 𝟙 → 𝟘 ≤ b → 𝟘 < a + b
+full_some a b h k e = Q.unit_fraction-pos 0 (linarith (over L & h & k & e) (reify atoms) found tt)
+
+pub sum_lent : (o m r n : ℚ) → o - m + r + (m + 𝟘 + 𝟘) + n ≡ o + r + n
+sum_lent o m r n = linarith (over L) (reify atoms) found tt
+
 pub sum_mono : (a b c : ℚ) → a ≤ b → a + c ≤ b + c
 sum_mono a b c h = linarith (over L & h) (reify atoms) found tt
 

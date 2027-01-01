@@ -1,0 +1,156 @@
+-- All goroutines of a program together: which steps they can take, and what it
+-- means that a program is safe under every schedule.
+--
+-- A goroutine runs alone from one step that others can see to the next. This is
+-- no restriction: `Ends` says that no two goroutines ever have shares of the same
+-- memory that add up to more than 1, so what they do in between doesn't interfere.
+from Prim.Native.Nat use ℕ
+from goverify.GV.Access use Held
+use goverify.GV.Cmd as C
+from goverify.GV.Cmd use Calls, Lends
+from goverify.GV.Thread use
+    Action, Thread, act, all_of, asleep, fails, finished, guard_of, locks, shares, spawns, steps,
+    unlocks, wakes, world
+from goverify.GV.Vc use freed, given, protected, without
+from goverify.GV.World use Full, Loc, Lock, Shares, Val, World, hold, same
+from native.Rat use ℚ, 𝟘, 𝟙, ◌+◌, ◌-◌, ◌≤◌
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use Empty, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ── The state of a program
+
+-- What all goroutines share: the memory, the mutexes and which are locked
+pub record Memory : Type 0 where
+  pub heap : Loc → Val
+  pub next : ℕ
+  pub growth : ℕ → ℕ → ℕ → ℕ → ℕ
+  pub locks : Loc → Option Lock
+  pub taken : Loc → Bool
+
+-- A goroutine goes on with the memory as it is now.
+abbrev pub enter : Memory → World → World
+enter g w = record w { heap = g.heap; next = g.next; growth = g.growth; locks = g.locks }
+
+abbrev pub leave : Memory → World → Memory
+leave g w = record g { heap = w.heap; next = w.next }
+
+-- The mutex `l` and the memory `r` that it protects
+abbrev pub take : World → (Loc → Bool) → Loc → World
+take w r l = record w {
+  own = λ x. cond (r x) 𝟙 (w.own x);
+  held = λ m. same m l || w.held m;
+}
+
+abbrev pub lock : Memory → Loc → Memory
+lock g l = record g { taken = λ m. same m l || g.taken m }
+
+abbrev pub unlock : Memory → Loc → Memory
+unlock g l = record g { taken = λ m. not (same m l) && g.taken m }
+
+abbrev pub publish : Memory → Loc → Lock → Memory
+publish g l i = record g { locks = λ m. cond (same m l) (some i) (g.locks m) }
+
+-- The next step of the goroutine `t`: what becomes of it, with a goroutine that
+-- it started, and of the memory. Only a mutex that is free can be locked.
+pub data Moves (o : Calls) (g : Memory) (t : Thread) : List Thread → Memory → Type 1 where
+  moves_step : {need : Type 0} {u : Thread}
+      → act o t ≡ steps need u
+      → Moves o g t (u ∷ []) (leave g (world u))
+  moves_wake : {w : World} {k : World → Thread}
+      → act o t ≡ wakes w k
+      → Moves o g t (k (enter g w) ∷ []) g
+  moves_lock : {need : Type 0} {w : World} {l : Loc} {k : World → Thread} {i : Lock}
+      → act o t ≡ locks need w l k
+      → g.locks l ≡ some i
+      → g.taken l ≡ false
+      → Moves o g t
+          (k (take (enter g w) (protected (guard_of o i) (enter g w)) l) ∷ [])
+          (lock g l)
+  moves_unlock : {need : Type 0} {w : World} {l : Loc} {k : World → Thread} {i : Lock}
+      → act o t ≡ unlocks need w l k
+      → g.locks l ≡ some i
+      → Moves o g t
+          (k (enter g (freed (without w (protected (guard_of o i) w)) l)) ∷ [])
+          (unlock g l)
+  moves_share : {need : Type 0} {w : World} {l : Loc} {i : Lock} {k : World → Thread}
+      → act o t ≡ shares need w l i k
+      → Moves o g t
+          (k (enter (publish g l i) (without w (given (guard_of o i) w l))) ∷ [])
+          (publish g l i)
+  moves_spawn :
+      {need : Type 0} {w : World} {lent : Shares} {u : Thread} {k : World → Thread}
+      → act o t ≡ spawns need w lent u k
+      → Moves o g t (k (enter g (hold w λ l. w.own l - lent l)) ∷ u ∷ []) g
+
+-- ── Safety
+
+-- The next step is no error: its conditions hold, nobody locks a mutex that it
+-- has locked already, and who unlocks one has locked it.
+abbrev pub Allowed : Calls → Memory → Action → Type 0
+Allowed o g (steps need u) = need
+Allowed o g (wakes w k) = Unit
+Allowed o g (locks need w l k) = need × (w.held l ≡ false) × ((i : Lock) × (g.locks l ≡ some i))
+Allowed o g (unlocks need w l k) =
+    need × (w.held l ≡ true) × (g.taken l ≡ true)
+      × ((i : Lock) × (g.locks l ≡ some i)
+        × ((x : Loc) → protected (guard_of o i) w x ≡ true → Full w x))
+Allowed o g (shares need w l i k) =
+    need × (g.locks l ≡ none) × ((x : Loc) → given (guard_of o i) w l x ≡ true → Full w x)
+Allowed o g (spawns need w lent u k) = need × Lends w lent
+-- A goroutine ends only after it unlocked everything.
+Allowed o g (finished w) = (l : Loc) → w.held l ≡ false
+Allowed o g fails = Empty
+
+-- No step that others can't see is next.
+abbrev pub Parked : Action → Type 0
+Parked (steps need u) = Empty
+Parked _ = Unit
+
+abbrev pub Finished : Action → Type 0
+Finished (finished w) = Unit
+Finished _ = Empty
+
+abbrev pub All {κ} : (Thread → Type κ) → List Thread → Type κ
+All P [] = Unit
+All P (t ∷ ts) = P t × All P ts
+
+-- `t` is one of the goroutines `ts`, and `rest` are the others.
+pub data Pick : List Thread → Thread → List Thread → Type 1 where
+  here : {t : Thread} {ts : List Thread} → Pick (t ∷ ts) t ts
+  there : {t u : Thread} {ts rest : List Thread} → Pick ts t rest → Pick (u ∷ ts) t (u ∷ rest)
+
+abbrev pub append : List Thread → List Thread → List Thread
+append [] ts = ts
+append (t ∷ us) ts = t ∷ append us ts
+
+abbrev pub replace : {ts rest : List Thread} {t : Thread} → Pick ts t rest → List Thread → List Thread
+replace (here {ts = ts}) us = append us ts
+replace (there {u = u} p) us = u ∷ replace p us
+
+-- The shares of all goroutines
+abbrev pub total : List Thread → Loc → ℚ
+total [] l = 𝟘
+total (t ∷ ts) l = all_of (world t) l + total ts l
+
+pub record Turn (o : Calls) (g : Memory) (ts : List Thread) : Type 1 where
+  pub t : Thread
+  pub rest : List Thread
+  pub pick : Pick ts t rest
+  pub us : List Thread
+  pub g' : Memory
+  pub alone : All (λ v. Parked (act o v)) rest
+  pub moves : Moves o g t us g'
+
+-- Under every schedule, no goroutine makes an error, there are no data races,
+-- some goroutine can go on until all have finished, and that happens after
+-- finitely many steps.
+pub data Ends (o : Calls) : Memory → List Thread → Type 1 where
+  ends : {g : Memory} {ts : List Thread}
+      → ((l : Loc) → total ts l ≤ 𝟙)
+      → All (λ t. Allowed o g (act o t)) ts
+      → All (λ t. Finished (act o t)) ts ⊎ Turn o g ts
+      → ((n : Turn o g ts) → Ends o n.g' (replace n.pick n.us))
+      → Ends o g ts

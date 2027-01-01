@@ -52,7 +52,7 @@ evolves_trans h g = record {
 not_full : {w : World} {l : Loc} → Full w l → ¬ (w.own l <ᵠ 𝟙)
 not_full e p = p (S.le_of_eq (sym e))
 
-same_eq : (l m : Loc) → same l m ≡ true → l ≡ m
+pub same_eq : (l m : Loc) → same l m ≡ true → l ≡ m
 same_eq (a, b) (c, d) e = grind
 
 pub evolves_write : {w : World} {l : Loc} (v : Val) → Full w l → Evolves w (write w l v)

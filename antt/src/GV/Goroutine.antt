@@ -56,14 +56,14 @@ drift_refl w = record {
   pos = λ l old p m. p;
 }
 
-own_all : {w : World} → Solid w → (l : Loc) → w.own l ≤ᵠ all_of w l
+pub own_all : {w : World} → Solid w → (l : Loc) → w.own l ≤ᵠ all_of w l
 own_all {w} h l = S.sum_fst (w.own l) (w.rest l) _ (h.low l) (S.le_refl _)
 
-all_pos : {w : World} → Solid w → (l : Loc) → 𝟘 <ᵠ w.own l → 𝟘 <ᵠ all_of w l
+pub all_pos : {w : World} → Solid w → (l : Loc) → 𝟘 <ᵠ w.own l → 𝟘 <ᵠ all_of w l
 all_pos {w} h l p = S.sum_pos (w.own l) (w.rest l) p (h.low l)
 
 -- Nobody has a share of an object that doesn't exist yet.
-exists_ : {w : World} → Solid w → (l : Loc) → 𝟘 <ᵠ w.own l → l.0 < w.next
+pub exists_ : {w : World} → Solid w → (l : Loc) → 𝟘 <ᵠ w.own l → l.0 < w.next
 exists_ {w} h l p = go (D.dec_lt l.0 w.next)
   where
     go : Dec (l.0 < w.next) → l.0 < w.next
@@ -191,7 +191,7 @@ mod _ {w : World} {r : Loc → Bool} {h' : Loc → Bool} (hw : Solid w) (h : (l 
   same_own l m true e = absurd (m (S.le_of_eq (sym (h l e))))
   same_own l m false e = rw e refl
 
-  solid_without : Solid (record (without w r) { held = h' })
+  pub solid_without : Solid (record (without w r) { held = h' })
   solid_without = record {
     valid = λ l. record {
       low = low l (r l) refl;
@@ -225,7 +225,7 @@ mod _ {w : World} {r : Loc → Bool} {h' : Loc → Bool} (hw : Solid w) (h : (l 
 
 -- The goroutine lent memory to another one for good.
 mod _ {w : World} {m : Shares} (hw : Solid w) (hm : Lends w m) where
-  solid_lent : Solid (hold w λ l. w.own l - m l)
+  pub solid_lent : Solid (hold w λ l. w.own l - m l)
   solid_lent = record {
     valid = λ l. record {
       low = S.left_low (w.own l) (m l) (hm l).1;
@@ -242,7 +242,7 @@ mod _ {w : World} {m : Shares} (hw : Solid w) (hm : Lends w m) where
     fresh = hw.fresh;
   }
 
-  drift_lent :
+  pub drift_lent :
       ((l : Loc) → 𝟘 <ᵠ w.own l → w.own l <ᵠ 𝟙 → m l <ᵠ w.own l)
       → Drift w (hold w λ l. w.own l - m l)
   drift_lent keeps = record {
@@ -264,7 +264,7 @@ mod _ {g : Guard} {l : Loc} {w now : World} (hw : Solid w) (h : Locked g l w now
   outside x p true e = absurd (p (S.le_of_eq (h.before x e)))
   outside x p false e = h.granted.own x e
 
-  solid_locked : Solid now
+  pub solid_locked : Solid now
   solid_locked = record {
     valid = h.granted.valid;
     low = λ x. rw h.rest (hw.low x);
