@@ -76,7 +76,8 @@ func TestFunctionLiteralRejections(t *testing.T) {
 			"func F() int { func f() int {} }", unsupported, "no function literal uses"},
 		{"evaluation order", "func F() int { x := 1; f := func() int { x = 5; return 1 }; return x + f() }",
 			"func F() int { func f() int { borrows write(&x) } }", unsupported, "read before or after the call"},
-		{"deferred", "func F() { defer func() {}() }", "func F() { func () {} }", unsupported, "defer"},
+		{"deferred in a loop", "func F() { for i := 0; i < 3; i++ { defer func() {}() } }",
+			"func F() { func () {} loop { invariant true decreases 3 - i } }", unsupported, "defer in a loop"},
 		{"unused variable", "func F(a int) int { f := func() int { return 1 }; return f() + a }",
 			"func F(a int) int { func f() int { ensures a == a } }", invalid, "doesn't use the variable a"},
 		// One clause can't cover two functions of the same name.

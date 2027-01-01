@@ -10,7 +10,6 @@ func mult(x *int, n int) {
     ensures *x == old(*x) * n
 }
 
-// TODO go-verify does not support `defer` yet.
 func test1(x *int) {
     borrows write(x)
     requires x != nil
@@ -22,7 +21,6 @@ func test1(x *int) {
     }
 }
 
-// TODO go-verify does not support `defer` yet.
 func test2(x *int) {
     borrows write(x)
     requires x != nil
@@ -35,7 +33,6 @@ func test2(x *int) {
     // TODO gobra[closure contract]: proof c implements multSpec{n: 2} { c(x) as times2 }
 }
 
-// TODO go-verify does not support `defer` yet.
 func test3(x *int) {
     borrows write(x)
     requires x != nil
@@ -49,7 +46,6 @@ func (self Mult) times(x *int) {
     ensures *x == old(*x) * self.n
 }
 
-// TODO go-verify does not support `defer` yet.
 func test4(x *int) {
     borrows write(x)
     requires x != nil

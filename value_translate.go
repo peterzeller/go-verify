@@ -24,6 +24,9 @@ type valueBuilder struct {
 	next   ir.Local
 	chosen map[string]bool // the uses clauses that a direct call needed
 	loops  int             // that enclose the current statement
+
+	deferred []deferral // the calls that a return has to run, see deferCall
+	joins    bool       // in a branch that the statements after its if can follow
 }
 
 // Both contracts and executable code contain Go expressions. Only an

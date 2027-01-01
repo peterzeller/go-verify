@@ -89,6 +89,9 @@ func (v *valueBuilder) function(fn *function) ir.Cmd {
 	cmds = append(cmds, v.statements(list)...)
 	cmds = append(cmds, v.asserts("before", fn.Body, fn.Body.Rbrace)...)
 	if sig.Results().Len() == 0 {
+		if n := len(list); n == 0 || !v.terminates(list[n-1]) {
+			cmds = append(cmds, v.runDeferred()...)
+		}
 		cmds = append(cmds, ir.Return{Result: ir.Value{Type: sig.Results(), Node: ir.Record{}}})
 	} else if n := len(list); n == 0 || !isReturn(list[n-1]) {
 		// Go requires a terminating statement, so control never gets here.
@@ -167,6 +170,8 @@ func (v *valueBuilder) command(st ast.Stmt) ir.Cmd {
 		v.reject(x, "labeled statements and branches are unsupported")
 	case *ast.ReturnStmt:
 		return v.returnValues(x)
+	case *ast.DeferStmt:
+		return v.deferCall(x)
 	case *ast.BlockStmt:
 		return v.block(x)
 	case *ast.IfStmt:
@@ -205,7 +210,19 @@ func (v *valueBuilder) ifStatement(x *ast.IfStmt) ir.Cmd {
 		branch.Init = nil
 		return ir.Block{List: []ir.Cmd{v.statement(x.Init), v.ifStatement(&branch)}}
 	}
-	return v.branch(x.Cond, func() ir.Cmd { return v.block(x.Body) }, func() ir.Cmd { return v.statement(x.Else) })
+	var pending []deferral
+	choice := func(st ast.Stmt, translate func() ir.Cmd) func() ir.Cmd {
+		return func() ir.Cmd {
+			cmd, added := v.choice(st, translate)
+			pending = append(pending, added...)
+			return cmd
+		}
+	}
+	cmd := v.branch(x.Cond,
+		choice(x.Body, func() ir.Cmd { return v.block(x.Body) }),
+		choice(x.Else, func() ir.Cmd { return v.statement(x.Else) }))
+	v.deferred = append(v.deferred, pending...)
+	return cmd
 }
 
 // branch runs one of two commands. An operand of && or || that needs

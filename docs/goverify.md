@@ -232,9 +232,37 @@ Without `!handlers[slot].used`, the proof stops at the `panic` for a slot that i
 - The argument is never evaluated, so it can use Go that is otherwise unsupported, such as `fmt.Sprintf`.
 - A function can end in a `panic` instead of a `return`.
 - `before call panic { assert … }` checks a fact right before it. See [facts inside a body](#facts-inside-a-body).
-- A contract can't say that a function panics. `defer`, `go panic(…)` and `recover` are unsupported.
+- A contract can't say that a function panics. `go panic(…)` and `recover` are unsupported.
 
 `go-verify test` runs the real function and reports an input that panics as a counterexample.
+
+### Deferred calls
+
+`defer` needs no clause. The call runs at every `return` and at the end of the function, so its precondition is proved there. In the [defers example](../examples/defers), the account is unlocked at both returns:
+
+```go
+func (a *Account) Withdraw(amount int) bool {
+	a.lock()
+	defer a.unlock()
+	if amount > a.balance {
+		return false
+	}
+	a.balance -= amount
+	return true
+}
+```
+
+- Deferred calls run last one first. In a branch, a call is only pending if its `defer` statement ran.
+- The `defer` statement evaluates the receiver and the arguments. Later changes of the variables don't affect the call.
+- A `return` evaluates its results before the deferred calls. A deferred function literal can still change a named result, as in `defer func() { n *= 2 }()`. It has a [contract like any other literal](#function-literals), for example with `borrows write(&n)`.
+- The results of a deferred call are dropped, including an error.
+- A `panic` has to be unreachable, so a return is the only way out of a function.
+- `before call unlock { assert … }` checks a fact right before the deferred call runs, at each return. `before return` comes before all deferred calls.
+
+These are unsupported:
+
+- `defer` in a loop. Move the loop body to a function or a function literal, which then runs the call after each iteration.
+- `defer` of a builtin function such as `delete`, and `recover`
 
 ### Unreachable calls
 
@@ -1007,7 +1035,7 @@ Functions that implement no contract can call function values freely.
 ### What is unsupported
 
 - Methods, generic functions and functions of other packages as values, and contracts for variadic function types
-- A function value stored in an interface such as `any`, and `defer` or `go` with a function value
+- A function value stored in an interface such as `any`, and `go` with a function value
 - `implement` in the contract of a method or in a [named specification](#named-specifications)
 - Passing a function to a library function such as `sort.Slice`, because the shipped library has no contracts for callbacks yet
 

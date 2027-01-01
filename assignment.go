@@ -393,22 +393,16 @@ func (v *valueBuilder) returnValues(x *ast.ReturnStmt) ir.Cmd {
 			same = same && ir.IsInterface(value.Type) == ir.IsInterface(want)
 			values = append(values, v.convert(x.Results[0], value, want))
 		}
-		if !same {
-			tuple = ir.Value{Type: results, Node: ir.Record{Fields: values}}
+		if same && len(v.deferred) == 0 {
+			stores := v.assignResults(x, values, &seq)
+			return seq.then(block(append(stores, ir.Return{Result: tuple})))
 		}
-		stores := v.assignResults(x, values, &seq)
-		return seq.then(block(append(stores, ir.Return{Result: tuple})))
 	default:
 		for i, e := range x.Results {
 			values = append(values, v.operand(e, guard.Var(results, i).Type(), &seq))
 		}
 	}
-	stores := v.assignResults(x, values, &seq)
-	result := ir.Value{Type: results, Node: ir.Record{Fields: values}}
-	if len(values) == 1 {
-		result = values[0]
-	}
-	return seq.then(block(append(stores, ir.Return{Result: result})))
+	return v.leave(x, values, &seq)
 }
 
 // assignResults sets the named results to the operands of a return. Only a

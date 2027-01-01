@@ -1,0 +1,25 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use after_store, unchanged
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_defers_Share_2e1 as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (grind only (routine, start.writes, requires),
+      record {
+        then = λ yes. (grind only (routine, requires),
+            record {
+              owned = grind only (routine, start.writes, requires);
+              then = finishes (after_store (unchanged start)) λ back can.
+                  ((grind only (routine, requires, can), grind only routine),
+                    ((grind only (routine, start.writes, requires), tt),
+                    λ given. (grind only (routine, yes, given), (grind only (routine, given),
+                      grind only (routine, yes, given)))));
+            });
+        otherwise = λ no. finishes (unchanged start) λ back can.
+            ((grind only (routine, requires, can), grind only (routine, no)),
+              ((grind only (routine, start.writes, requires), tt),
+              λ given2. (grind only (routine, can, given2), (grind only (routine, given2),
+                grind only routine))));
+      }))

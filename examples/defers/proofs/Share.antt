@@ -1,0 +1,43 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_defers_Share as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes. (grind only routine,
+          record {
+            owned = grind only routine;
+            then = record {
+              meets = deps;
+              lent = record {
+                apart = grind only routine;
+                full = grind only routine;
+                part = grind only routine;
+              };
+              requires = λ lent can. grind only routine;
+              then = λ r later _ _ returned. (grind only (routine, returned.frame.own),
+                  finishes nothing λ back can. (grind only (routine, returned.ensures),
+                    λ given. grind only (routine, returned.ensures)));
+            };
+          });
+      otherwise = λ no. (omega wrap, (grind only routine,
+          record {
+            owned = grind only routine;
+            then = record {
+              meets = deps;
+              lent = record {
+                apart = grind only routine;
+                full = grind only routine;
+                part = grind only routine;
+              };
+              requires = λ lent can. grind only routine;
+              then = λ r2 later2 _ _ returned2. (grind only (routine, returned2.frame.own),
+                  finishes nothing λ back can. (grind only (routine, returned2.ensures),
+                    λ given2. grind only (routine, no, given2)));
+            };
+          }));
+    })
