@@ -1,0 +1,103 @@
+-- How contracts and programs speak about shared mutexes, and lemmas for the
+-- steps of their proofs.
+from Prim.Native.Nat use ℕ
+from goverify.GV.Cmd use Contract, Duty
+from goverify.GV.Vc use Below, Grows
+from goverify.GV.Facts use same_loc
+from goverify.GV.World use Loc, Lock, Mem, Val, World, same
+use goverify.GV.World as W
+from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ── What a contract says
+
+abbrev pub Mutexes : Type 0
+Mutexes = Loc → Option Lock
+
+abbrev pub arguments_of : Option Lock → Val
+arguments_of none = W.none
+arguments_of (some i) = i.param
+
+-- The arguments of the invariant of the mutex `l`. They never change, so a
+-- goroutine can read them without a permission.
+unfoldable pub frozen : {P : Type 0} → Mem P → Mutexes → Loc → P
+frozen m locks l = m.dec (arguments_of (locks l))
+
+-- `l` is a mutex with the invariant number `k` for `p`.
+abbrev pub Known : {P : Type 0} → Mutexes → Loc → ℕ → Mem P → P → ℕ → Type 0
+Known locks l k m p rank = locks l ≡ some (record { kind = k; param = m.enc p; rank = rank })
+
+abbrev pub Of_kind : ℕ → Option Lock → Type 0
+Of_kind k none = ⊥
+Of_kind k (some i) = i.kind ≡ k
+
+-- No mutex that the goroutine holds comes before `l`, so it can wait for it.
+abbrev pub Waits_for : World → Loc → Type 0
+Waits_for w l = (i : Lock) → w.locks l ≡ some i → Below w i.rank
+
+abbrev pub Holds_none : World → Type 0
+Holds_none w = (l : Loc) → w.held l ≡ false
+
+abbrev pub keeps_debts : {A B : Type 0} → World → A → B → (Loc → Bool) → Loc → Bool
+keeps_debts w a r h = h
+
+-- ── A function without such steps, in a goroutine of its own
+
+abbrev pub quiet : {A B : Type 0} → Contract A B → Duty A B
+quiet c = record { base = c; debts = keeps_debts }
+
+-- ── Facts about shared mutexes
+
+pub of_kind : {P : Type 0} {locks : Mutexes} {l : Loc} {k : ℕ} {m : Mem P} {p : P} {r : ℕ}
+    → Known locks l k m p r
+    → Of_kind k (locks l)
+of_kind {k = k} h = subst (Of_kind k) (sym h) refl
+
+pub frozen_is : {P : Type 0} {locks : Mutexes} {l : Loc} {k : ℕ} {m : Mem P} {p : P} {r : ℕ}
+    → Known locks l k m p r
+    → frozen m locks l ≡ p
+unfolding frozen
+frozen_is {m = m} {p = p} h = ap (λ x. m.dec (arguments_of x)) h ∙ m.dec-enc p
+
+-- A mutex whose arguments are `make p`, where `p` is read from the mutex, stays
+-- shared with the same arguments.
+pub stays : {P : Type 0} (m : Mem P) (make : P → P) (rank : P → ℕ) {k : ℕ} {l : Loc}
+      {known now : Mutexes}
+    → Grows known now
+    → Known known l k m (make (frozen m known l)) (rank (make (frozen m known l)))
+    → Known now l k m (make (frozen m now l)) (rank (make (frozen m now l)))
+unfolding frozen
+stays m make rank {k} {l} {known} {now} grows h =
+    grows l _ h
+      ∙ ap
+        (λ i.
+          some
+            (record {
+              kind = k;
+              param = m.enc (make (m.dec (arguments_of i)));
+              rank = rank (make (m.dec (arguments_of i)));
+            }))
+        (h ∙ sym (grows l _ h))
+
+-- The goroutine doesn't hold a mutex that it may wait for.
+pub not_held : (w : World) {l : Loc} {i : Lock}
+    → Below w i.rank
+    → w.locks l ≡ some i
+    → w.held l ≡ false
+not_held w {l} {i} low known = go (w.held l) refl
+  where
+    go : (b : Bool) → w.held l ≡ b → w.held l ≡ false
+    go false e = e
+    go true e = absurd (omega (low l i e known))
+
+-- Locking and then unlocking a mutex leaves the others as they were.
+pub undone : (held : Loc → Bool) {l : Loc}
+    → held l ≡ false
+    → (m : Loc)
+    → not (same m l) && (same m l || held m) ≡ held m
+undone held {l} free m = go (same m l) refl
+  where
+    go : (b : Bool) → same m l ≡ b → not (same m l) && (same m l || held m) ≡ held m
+    go false e = rw e refl
+    go true e = rw (e, same_loc m l e, free) refl
