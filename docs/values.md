@@ -303,7 +303,7 @@ The [interface examples](../examples/types/interfaces.go) store values in `any` 
 
 A contract can also state `v == x` for a value `x` of a concrete type. This is true if `v` has the type of `x` and the same value.
 
-A dynamic type must be a predeclared type, a non-generic type declared at package level, or a pointer, slice, array or map built from these. In Go code an interface can only be compared with `nil`. A method call through an interface needs an [interface contract](goverify.md#interface-contracts). Type switches and assertions to another interface are unsupported.
+A dynamic type must be a predeclared type, a non-generic type declared at package level, or a pointer, slice, array or map built from these. In Go code an interface can only be compared with `nil`. A method call through an interface needs an [interface contract](goverify.md#interface-contracts). A [type switch](goverify.md#switch-statements) can have concrete types and `nil` as cases. Assertions to another interface are unsupported.
 
 ## Functions, channels and unsafe pointers
 

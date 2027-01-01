@@ -352,8 +352,10 @@ func (v *valueBuilder) arguments(c *ast.CallExpr, name string, actuals []ast.Exp
 		args = append(args, v.captureArguments(c, v.capturesOf(fn, v.source.target(guard.At(v.deps, n).name).name))...)
 		first = len(args)
 	}
+	extra := v.extraFrom(c, actuals)
 	for i, x := range actuals {
 		receiver := i == 0 && spec.Method != nil
+		packed := extra >= 0 && i >= extra
 		i += first
 		var arg ir.Value
 		if model := v.spec.imports.model(v.info.TypeOf(x)); model != nil {
@@ -363,6 +365,8 @@ func (v *valueBuilder) arguments(c *ast.CallExpr, name string, actuals []ast.Exp
 			}
 		} else if receiver && v.implicitAddress(c) != nil {
 			arg = v.address(x)
+		} else if packed && !ir.IsTuple(v.info.TypeOf(x)) {
+			arg = v.operand(x, extraType(spec.Signature), seq)
 		} else if i < spec.Signature.Params().Len() && !ir.IsTuple(v.info.TypeOf(x)) {
 			arg = v.operand(x, guard.Var(spec.Signature.Params(), i).Type(), seq)
 		} else {
@@ -380,6 +384,9 @@ func (v *valueBuilder) arguments(c *ast.CallExpr, name string, actuals []ast.Exp
 		}
 		args = appendArgument(args, arg)
 	}
+	if extra >= 0 {
+		args = v.pack(c, args, first+extra, spec.Signature, seq)
+	}
 	if len(args) != spec.Signature.Params().Len() {
 		v.reject(c, "helper argument count mismatch")
 	}
@@ -394,6 +401,44 @@ func (v *valueBuilder) arguments(c *ast.CallExpr, name string, actuals []ast.Exp
 		}
 	}
 	return n, spec, args
+}
+
+// extraFrom is the index of the first operand that a call of a variadic
+// function passes in a new slice. It is -1 for any other call, and for one
+// that passes a slice with f(xs...).
+func (v *valueBuilder) extraFrom(c *ast.CallExpr, actuals []ast.Expr) int {
+	sig, ok := underlying(v.info.TypeOf(c.Fun)).(*types.Signature)
+	if !ok || !sig.Variadic() || c.Ellipsis.IsValid() {
+		return -1
+	}
+	// A method call has the receiver as one more operand.
+	return len(actuals) - len(c.Args) + sig.Params().Len() - 1
+}
+
+// extraType is the element type of a variadic parameter.
+func extraType(sig *types.Signature) types.Type {
+	last := guard.Var(sig.Params(), sig.Params().Len()-1)
+	return guard.Expect[types.Slice](guard.Underlying(last.Type())).Elem()
+}
+
+// pack puts the arguments from n on into a new slice. Without any, Go passes
+// nil.
+func (v *valueBuilder) pack(c *ast.CallExpr, args []ir.Value, n int, sig *types.Signature, seq *steps) []ir.Value {
+	elem := extraType(sig)
+	t := types.NewSlice(elem)
+	if n >= len(args) {
+		return append(args, zero(t))
+	}
+	alloc := v.allocation(c, elem)
+	if count := len(args) - n; int64(count) > min(maxLiteral, int64(alloc.Limit)) {
+		v.reject(c, fmt.Sprintf("call with %d variadic arguments", count))
+	}
+	elements := make([]ir.Value, 0, len(args)-n)
+	for _, arg := range args[n:] {
+		x := v.convert(c, arg, elem)
+		elements = append(elements, ir.Value{Type: elem, Node: x.Node})
+	}
+	return append(slices.Clone(args[:n]), v.sliceOf(alloc, t, elements, seq))
 }
 
 // Keep the original scalar representation for a single result. Multiple

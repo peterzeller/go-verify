@@ -144,9 +144,14 @@ func (v *valueBuilder) typeNils(fn *function) {
 				note(x.Args[0], v.info.TypeOf(x))
 			}
 			sig, ok := v.info.TypeOf(x.Fun).(*types.Signature)
-			if ok && !sig.Variadic() && sig.Params().Len() == len(x.Args) {
+			if ok {
 				for i, arg := range x.Args {
-					note(arg, sig.Params().At(i).Type())
+					last := sig.Params().Len() - 1
+					if sig.Variadic() && i >= last && !x.Ellipsis.IsValid() {
+						note(arg, extraType(sig))
+					} else if i <= last {
+						note(arg, sig.Params().At(i).Type())
+					}
 				}
 			}
 			if _, name := builtinCall(v.info, x); name == "append" && !x.Ellipsis.IsValid() {

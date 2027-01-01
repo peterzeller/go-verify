@@ -1,0 +1,63 @@
+from goverify.GV.Auto use arrays, machine, routine
+from goverify.GV.Proof use can_read, reads_old, writes_old
+from goverify.GV.Solve use auto
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use len, text_len, to_int
+from goverify.GV.Wrap use equal_words, products, wrap
+use goverify.Generated.examples_switches_Queue_2eGrow as G
+use native.Int as Z
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given. ((grind only (routine, start.writes, can_read start, given), tt),
+        λ given2. ((grind only (routine, given, given2), tt), λ _. tt))),
+    λ requires. record {
+      meets = deps;
+      lent = record {
+        apart = grind only routine;
+        full = grind only (routine, start.writes, can_read start);
+        part = grind only routine;
+      };
+      requires = λ lent can. grind only (routine, requires, can);
+      then = λ r later _ _ returned. record {
+        then = λ yes. (grind only (routine, requires),
+            record {
+              owned =
+                  unfold machine len text_len to_int arrays in
+                  grind only (returned.ensures, returned.gains.full);
+              then =
+                  finishes
+                    (record {
+                      apart = grind only routine;
+                      full = grind only (routine, returned.frame.next, returned.gains.full);
+                      part = grind only routine;
+                    })
+                    λ back can.
+                      ((unfold machine len text_len to_int arrays in grind only (requires, can),
+                          (grind only (routine, requires),
+                          grind only (equal_words, wrap, start.writes, can_read start, requires,
+                            returned.ensures, returned.frame.heap, returned.frame.own,
+                            returned.frame.next, returned.gains.full, returned.gains.part,
+                            returned.gains.pos, returned.gains.source, returned.apart, yes, can))),
+                        ((unfold machine len text_len to_int arrays in grind only (requires, can),
+                          grind only routine),
+                        (unfold machine len text_len to_int arrays in grind only (requires, can),
+                        grind only routine)));
+            });
+        otherwise = λ no.
+            finishes
+              (record {
+                apart = grind only routine;
+                full = grind only (routine, returned.frame.next, returned.gains.full);
+                part = grind only routine;
+              })
+              λ back can. ((unfold machine len text_len to_int arrays in grind only (requires, can),
+                  (grind only (routine, requires), grind only (routine, returned.ensures))),
+                ((unfold machine len text_len to_int arrays in grind only (requires, can),
+                  omega wrap),
+                (unfold machine len text_len to_int arrays in grind only (requires, can),
+                grind only (auto, products, requires, returned.ensures, returned.frame.heap,
+                  returned.frame.own, returned.gains.source, returned.apart, no, can))));
+      };
+    })

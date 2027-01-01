@@ -2,9 +2,7 @@
 
 package issue1063_1
 
-// TODO gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
-// func (c *ClientImpl) Ping(req *int, opts ...CallOption) (*int, error) {
-// }
+func (c *ClientImpl) Ping(req *int, opts ...CallOption) (r0 *int, r1 error) {}
 
 // TODO go-verify does not support pointers to values without a size yet.
 func New() Client {}

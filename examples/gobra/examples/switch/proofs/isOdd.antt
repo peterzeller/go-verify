@@ -1,0 +1,17 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Wrap use equal_words, wrap
+use goverify.Generated.examples_switch_isOdd as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (omega wrap,
+      record {
+        then = λ yes. finishes nothing λ back can. (((omega wrap, tt), λ given. grind only routine),
+            ((omega wrap, tt), λ given2. grind only (equal_words, wrap, yes, given2)));
+        otherwise = λ no. finishes nothing λ back can. (((omega wrap, tt),
+              λ given3. grind only (equal_words, wrap, no, given3)),
+            ((omega wrap, tt), λ given4. grind only routine));
+      }))

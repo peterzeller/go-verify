@@ -63,8 +63,10 @@ func test8(s []int) {
     }
 }
 
-// TODO gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
-// func test9(xs ...int) {
-//     // TODO gobra[permission]: requires forall i int :: 0 <= i && i < len(xs) ==> acc(&xs[i])
-//     // TODO gobra[sequence]: assert len(seq(xs)) == len(xs)
-// }
+// gobra-diff[permission]: Gobra has `requires forall i int :: 0 <= i && i < len(xs) ==> acc(&xs[i])`.
+func test9(xs ...int) {
+    borrows write(xs)
+    before return {
+        assert len(seq(xs)) == len(xs)
+    }
+}

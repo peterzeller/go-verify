@@ -142,7 +142,12 @@ func (v *valueBuilder) sliceLiteral(x *ast.CompositeLit, t types.Type, seq *step
 			elements[i] = zero(elem)
 		}
 	}
-	size := ir.Value{Type: intType(), Node: ir.Const{V: constant.MakeInt64(n)}}
+	return v.sliceOf(alloc, t, elements, seq)
+}
+
+// sliceOf allocates a slice that holds the elements.
+func (v *valueBuilder) sliceOf(alloc ir.Allocation, t types.Type, elements []ir.Value, seq *steps) ir.Value {
+	size := ir.Value{Type: intType(), Node: ir.Const{V: constant.MakeInt64(int64(len(elements)))}}
 	id := v.fresh()
 	seq.add(func(rest ir.Cmd) ir.Cmd {
 		return ir.Make{Allocation: alloc, ID: id, Type: t, Length: size, Capacity: size, Elements: elements, Next: rest}

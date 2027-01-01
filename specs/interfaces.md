@@ -114,5 +114,5 @@ The verifier therefore rejects a block that uses its own contract for a value th
 - **Tests on concrete values.** `go-verify test` rejects contracts that use an interface contract, so it can't find a counterexample.
 - **More freedom for wrappers.** A call through a helper function has no measure yet, and a contract with `owns self` can't have functions about two values of type `Self`.
 - **Reuse.** A contract can't be imported from another package's `.goverify` file, and a type of another package can't have a block. For the same reason, a function can't be passed to a library function such as `sort.Slice`.
-- **More of Go.** Type switches, assertions to another interface type, method values such as `x.Join`, generic interfaces and methods of `error` are unsupported.
+- **More of Go.** Assertions to another interface type, method values such as `x.Join`, generic interfaces and methods of `error` are unsupported.
 - **A checked argument** that the equations of all blocks are consistent, as described [above](#one-definition-for-everything).

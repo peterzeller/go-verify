@@ -13,11 +13,11 @@ import (
 )
 
 // A place names a loop, or a point of the function body as in "before call
-// f 2". Loops, ifs, returns and calls of one function count in source order.
+// f 2". Loops, ifs, switches, returns and calls of one function count in source order.
 // The number is 0 if it is left out.
 type place struct {
 	when   string // before, after, or "" for the contract of a loop
-	kind   string // loop, if, call or return
+	kind   string // loop, if, switch, call or return
 	callee string // for a call: F, T.M, pkg.F or pkg.T.M
 	number int
 }
@@ -48,20 +48,25 @@ func (t *translation) pointAt(a *annotation, node ast.Node) point {
 	}
 	var found ast.Stmt
 	ast.Inspect(t.goFunction().Body, func(n ast.Node) bool {
-		if b, ok := n.(*ast.BlockStmt); ok {
-			for _, st := range b.List {
-				switch st.(type) {
-				case *ast.ExprStmt, *ast.AssignStmt, *ast.DeclStmt, *ast.IncDecStmt:
-					if st.Pos() <= c.Pos() && c.End() <= st.End() {
-						found = st
-					}
+		var list []ast.Stmt
+		switch b := n.(type) {
+		case *ast.BlockStmt:
+			list = b.List
+		case *ast.CaseClause:
+			list = b.Body
+		}
+		for _, st := range list {
+			switch st.(type) {
+			case *ast.ExprStmt, *ast.AssignStmt, *ast.DeclStmt, *ast.IncDecStmt:
+				if st.Pos() <= c.Pos() && c.End() <= st.End() {
+					found = st
 				}
 			}
 		}
 		return found == nil
 	})
 	if found == nil {
-		fail(invalid, a.pos, "%s has no place, because the call at %s is part of a return, an if, a loop or a defer", a.place, t.pos(c))
+		fail(invalid, a.pos, "%s has no place, because the call at %s is part of a return, an if, a switch, a loop or a defer", a.place, t.pos(c))
 	}
 	return point{a.when, found}
 }
@@ -80,6 +85,8 @@ func (t *translation) placeNodes(kind, callee string) []ast.Node {
 			found = kind == "loop"
 		case *ast.IfStmt:
 			found = kind == "if"
+		case *ast.SwitchStmt, *ast.TypeSwitchStmt:
+			found = kind == "switch"
 		case *ast.ReturnStmt:
 			found = kind == "return"
 		case *ast.CallExpr:
@@ -284,7 +291,7 @@ func (p *parser) annotation(d *declaration, first lexeme, data []byte) *annotati
 		kind := p.pop()
 		a.kind = kind.text
 		switch kind.text {
-		case "loop", "if":
+		case "loop", "if", "switch":
 		case "return":
 			if a.when == "after" {
 				fail(invalid, kind.pos, "nothing runs after a return, use before return or ensures")
@@ -294,10 +301,10 @@ func (p *parser) annotation(d *declaration, first lexeme, data []byte) *annotati
 			for p.eat(".") {
 				a.callee += "." + p.name().text
 			}
-		case "switch", "label":
-			fail(unsupported, kind.pos, "%s is unsupported, because Go functions with a switch or a label are", a.place)
+		case "label":
+			fail(unsupported, kind.pos, "%s is unsupported, because Go functions with a label are", a.place)
 		default:
-			fail(invalid, kind.pos, "expected loop, if, call or return after %s", a.when)
+			fail(invalid, kind.pos, "expected loop, if, switch, call or return after %s", a.when)
 		}
 	}
 	switch num := p.cur(); {

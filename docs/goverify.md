@@ -264,6 +264,50 @@ These are unsupported:
 - `defer` in a loop. Move the loop body to a function or a function literal, which then runs the call after each iteration.
 - `defer` of a builtin function such as `delete`, and `recover`
 
+### Switch statements
+
+`switch` needs no clause either. Go rules apply: the tag is evaluated once, the cases are compared in order until one matches, and `default` runs if none does, wherever it stands. The [switches example](../examples/switches) has an expression switch, `fallthrough`, a `break` that leaves the switch and not the loop around it, and a type switch:
+
+```go
+func Size(x any) int {
+	switch v := x.(type) {
+	case nil:
+		return 0
+	case string:
+		return len(v)
+	case []int:
+		return 8 * len(v)
+	case bool, *int:
+		return 8
+	}
+	return -1
+}
+```
+
+- `after switch { assert … }` states what holds [after a switch](#facts-inside-a-body), where its cases meet.
+- A case can call functions. They run until a case matches, as in Go.
+- An interface can only be compared with `nil`, and an `error` also with an [assumed sentinel](values.md#error-results). A type switch needs concrete types or `nil` as cases, and can't look into an `error`.
+- A labeled `break` is unsupported.
+
+### Variadic functions
+
+Write `...T` for the last parameter, as in Go. In the contract and in the body, it is a slice:
+
+```text
+func Max(x int, more ...int) int {
+    borrows read(more)
+    …
+    ensures result >= x && forall i in 0..len(more) { result >= more[i] }
+}
+```
+
+- `Max(1, 2, 3)` puts `2` and `3` into a new slice. `Max(1)` passes `nil`, so `len(more)` is 0. `Max(pair())` passes all results of `pair`.
+- `Max(0, xs...)` passes `xs` itself. If the function writes its arguments, the caller's slice changes, and the caller needs the permission.
+- Methods, function literals, interface methods and imported functions can be variadic too. A contract for a [function type](#contracts-for-function-values) can't.
+- The builtin `append` takes one element.
+
+The [variadic example](../examples/variadic) shows each of these calls.
+
 ### Unreachable calls
 
 A contract may rule out a diagnostic path, as in [`parser.pop`](../parser.goverify).
@@ -369,7 +413,8 @@ func Clamp(x, lo, hi int) int {
 | Place | `before` | `after` |
 | --- | --- | --- |
 | `if N` | Before the `if` statement, including its initializer | After the whole statement, where its branches meet |
-| `call F N` | Just before the call, when its arguments are known | After the statement with the call. For `x = F()`, `x` has its new value. A call in a `return`, or in the head of an `if` or loop, has no `after`. |
+| `call F N` | Just before the call, when its arguments are known | After the statement with the call. For `x = F()`, `x` has its new value. A call in a `return`, or in the head of an `if`, `switch` or loop, has no `after`. |
+| `switch N` | Before the `switch` statement, including its initializer and tag | After the whole statement, where its cases meet |
 | `loop N` | Before the loop, including its initializer | After the loop, also when it ends with `break` |
 | `return N` | Just before the `return` statement. In a function without results, the end of the body counts as the last return. | None, use `ensures` |
 

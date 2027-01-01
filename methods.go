@@ -51,7 +51,7 @@ func withReceiver(sig *types.Signature) *types.Signature {
 		return sig
 	}
 	params := slices.AppendSeq([]*types.Var{sig.Recv()}, sig.Params().Variables())
-	return types.NewSignatureType(nil, nil, nil, types.NewTuple(params...), sig.Results(), false)
+	return types.NewSignatureType(nil, nil, nil, types.NewTuple(params...), sig.Results(), sig.Variadic())
 }
 
 // Resolve calls by object identity. Method expressions, promoted methods

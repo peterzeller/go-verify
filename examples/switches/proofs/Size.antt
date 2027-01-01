@@ -1,0 +1,34 @@
+from goverify.GV.Auto use literals, maps, routine, written
+from goverify.GV.Collect use collections
+from goverify.GV.Proof use nothing
+from goverify.GV.Solve use auto
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_switches_Size as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes. finishes nothing λ back can. (λ given. grind only routine,
+          (λ given2. grind only (routine, yes, given2),
+          λ given3. grind only (routine, yes, given3)));
+      otherwise = λ no. record {
+        then = λ yes2. finishes nothing λ back can. (λ given4. grind only (routine, no, given4),
+            (λ given5. unfold literals in grind only (auto, maps, written, collections, given5),
+            λ given6. grind only (routine, yes2, given6)));
+        otherwise = λ no2. record {
+          then = λ yes3. finishes nothing λ back can. (λ given7. grind only (routine, yes3, given7),
+              (λ given8. grind only (routine, yes3, given8),
+              λ given9. grind only (routine, yes3, given9)));
+          otherwise = λ no3. record {
+            then = λ yes4. finishes nothing λ back can.
+                (λ given10. grind only (routine, yes4, given10),
+                  (λ given11. grind only (routine, yes4, given11), λ given12. grind only routine));
+            otherwise = λ no4. finishes nothing λ back can.
+                (λ given13. grind only (routine, no, given13),
+                  (λ given14. grind only (routine, no2, given14),
+                  λ given15. grind only (routine, no4, given15)));
+          };
+        };
+      };
+    })

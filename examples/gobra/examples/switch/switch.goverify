@@ -3,42 +3,37 @@
 
 package pkg
 
-// TODO calls absValSwitch, which go-verify cannot check yet.
 func main() {}
 
-// TODO go-verify does not support `switch` yet.
+// gobra-diff[added]: `requires i >= -9223372036854775807`.
+// gobra-diff[reason]: the absolute value of the smallest int overflows in Go.
 func absValSwitch(i int) (ret int) {
+    requires i >= -9223372036854775807
     ensures ret >= 0
     ensures i < 0 implies ret == -1 * i
 }
 
-// TODO go-verify does not support `switch` yet.
 func switchTest(i int) (ret int) {
     ensures ((i == 0 || i == 1) || i == 2) implies ret == 0
     ensures (i == 3) implies ret == 2
     ensures i > 3 implies ret == 3
 }
 
-// TODO go-verify does not support `switch` yet.
 func isOdd(i int) (ret bool) {
     ensures i % 2 == 1 implies ret == true
     ensures i % 2 == 0 implies ret == false
 }
 
-// TODO go-verify does not support `switch` yet.
 func emptySwitch() {}
 
-// TODO go-verify does not support `switch` yet.
 func onlyDefault(i int) (ret int) {}
 
-// TODO go-verify does not support `switch` yet.
 func testDefaultNotLast(i int) (ret int) {
     ensures i == 0 implies ret == 0
     ensures i == 1 implies ret == 2
     ensures i != 0 && i != 1 implies ret == 1
 }
 
-// TODO go-verify does not support `switch` yet.
 func testMultipleMatch(i int) (ret int) {
     ensures i == 0 implies ret == 0
 }

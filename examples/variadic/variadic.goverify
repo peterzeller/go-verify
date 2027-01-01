@@ -1,0 +1,58 @@
+package variadic
+
+func Max(x int, more ...int) int {
+    borrows read(more)
+    loop as k {
+        invariant x >= old(x) && forall i in 0..k { x >= more[i] }
+        invariant x == old(x) || exists i in 0..k { x == more[i] }
+    }
+    ensures result >= x && forall i in 0..len(more) { result >= more[i] }
+    ensures result == x || exists i in 0..len(more) { result == more[i] }
+}
+
+func Highest(a, b, c int) int {
+    ensures result >= a && result >= b && result >= c
+}
+
+func Largest(xs []int) int {
+    borrows read(xs)
+    ensures forall i in 0..len(xs) { result >= xs[i] }
+}
+
+func Clear(xs ...int) {
+    borrows write(xs)
+    loop as k { invariant forall i in 0..k { xs[i] == 0 } }
+    ensures forall i in 0..len(xs) { xs[i] == 0 }
+}
+
+func Wipe(xs []int, n int) int {
+    borrows write(xs)
+    ensures forall i in 0..len(xs) { xs[i] == 0 }
+    ensures result == n
+}
+
+func First(values ...any) any {
+    borrows read(values)
+    ensures len(values) == 0 implies result == nil
+    ensures len(values) > 0 implies result == values[0]
+}
+
+func Mixed() (a any, b any) {
+    ensures a == nil && b == 7
+}
+
+func pair() (a int, b int) { ensures a == 3 && b == 8 }
+
+func Spread() int { ensures result == 8 }
+
+func (l *Log) Add(lines ...string) {
+    borrows write(l)
+    requires l != nil
+    ensures l.lines == old(l.lines) + len(lines)
+}
+
+func (l *Log) Session(name string) {
+    borrows write(l)
+    requires l != nil
+    ensures l.lines == old(l.lines) + 4
+}

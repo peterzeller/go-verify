@@ -227,8 +227,8 @@ func (s *source) resolveExternal(sf *specFile, decl externalDecl) (string, *type
 		fail(invalid, d.name.pos, "expected an exported function or direct method %s.%s", decl.qualifier, d.name.text)
 	}
 	sig := fn.Signature()
-	if sig.TypeParams().Len() != 0 || sig.RecvTypeParams().Len() != 0 || sig.Variadic() {
-		fail(unsupported, d.name.pos, "generic or variadic external function")
+	if sig.TypeParams().Len() != 0 || sig.RecvTypeParams().Len() != 0 {
+		fail(unsupported, d.name.pos, "generic external function")
 	}
 	if recv := sig.Recv(); recv != nil {
 		if _, ok := recv.Type().Underlying().(*types.Interface); ok {

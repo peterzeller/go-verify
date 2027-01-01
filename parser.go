@@ -503,8 +503,9 @@ func (p *parser) typeRef() *typeRef {
 }
 
 type param struct {
-	ref  *typeRef
-	name string
+	ref      *typeRef
+	name     string
+	variadic bool // ...T, whose ref is []T
 }
 
 // A clauseList holds the formulas of one kind with their source spelling.
@@ -692,7 +693,11 @@ func parseContracts(path string, data []byte) *specFile {
 		if isDef && p.cur().text == "[" {
 			d.typeParams = p.typeParams()
 		}
-		d.params = p.params(nil)
+		if isDef {
+			d.params = p.params(nil)
+		} else {
+			d.params = p.inputs(nil)
+		}
 		if len(recv) == 1 {
 			for _, arg := range d.params {
 				if arg.name == recv[0].name {
@@ -753,8 +758,18 @@ func (p *parser) typeSpec(sf *specFile, data []byte) *typeInvariant {
 	return t
 }
 
-// Results share the parameter grammar and the input names' scope.
+// params parses names with types, where no type can be variadic. Results share
+// the parameter grammar and the input names' scope.
 func (p *parser) params(resultsOf *declaration) []param {
+	list := p.inputs(resultsOf)
+	if n := len(list); n > 0 && list[n-1].variadic {
+		fail(invalid, p.cur().pos, "only the last parameter of a Go function can be variadic, not %s", list[n-1].name)
+	}
+	return list
+}
+
+// inputs parses the parameters of a function.
+func (p *parser) inputs(resultsOf *declaration) []param {
 	var params []param
 	p.want("(")
 	role := "parameter"
@@ -782,6 +797,15 @@ func (p *parser) params(resultsOf *declaration) []param {
 		}
 		if p.cur().text == ")" {
 			fail(invalid, p.cur().pos, "expected a type after %s name %s", role, last)
+		}
+		if dots := p.cur(); p.eat("...") {
+			elem := p.typeRef()
+			p.eat(",")
+			if len(group) != 1 || p.cur().text != ")" {
+				fail(invalid, dots.pos, "only the last parameter can be variadic")
+			}
+			params = append(params, param{name: last, ref: &typeRef{kind: sliceRef, elem: elem}, variadic: true})
+			continue
 		}
 		ref := p.typeRef()
 		for _, name := range group {

@@ -1,0 +1,21 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, continues, finishes, loops
+from goverify.GV.World use Shares, World
+from goverify.GV.Wrap use wrap
+use goverify.Generated.features_variadic_variadic_2dsimple1_Print as G
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args) where
+  body : G.Loop1_body q w args o
+  body now u here test = continues nothing (omega wrap) (omega wrap) tt
+
+  exit : G.Loop1_exit q w args o
+  exit now u here test = finishes nothing λ _ _. tt
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      loops nothing (grind only (routine, start.writes)) tt (body w q args o start)
+        (exit w q args o start))

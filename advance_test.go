@@ -65,10 +65,10 @@ func Active(b Box) int { unreachable Box.Get }
 		status         int
 	}{
 		{"unreachable stop unreachable stop", "duplicate unreachable", invalid},
-		{"unreachable other", "variadic", unsupported},
+		{"unreachable other", "no matching contract for stop", invalid},
 		{"unreachable stop unreachable other", "unused unreachable", invalid},
 		{"assumes stop unreachable stop", "unused assumption", invalid},
-		{"", "variadic", unsupported},
+		{"", "no matching contract for stop", invalid},
 	} {
 		override := t.TempDir()
 		write(filepath.Join(override, "calls.goverify"), strings.Replace(contents(t, spec), "unreachable stop", tc.clause, 1))

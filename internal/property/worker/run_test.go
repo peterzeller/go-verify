@@ -18,7 +18,7 @@ func TestInvalidAdapter(t *testing.T) {
 		{1, "invalid target signature"},
 		{missing, "invalid target signature"},
 		{func() {}, "invalid target signature"},
-		{func(...int) {}, "invalid target signature"},
+		{func(int, ...int) {}, "invalid target signature"},
 	} {
 		r := gvTry(req, tc.target, []string{"xs"}, nil, nil)
 		if r.Kind != "invalid" || !strings.Contains(r.Detail, tc.detail) {
@@ -38,6 +38,13 @@ func TestWorkerPermissions(t *testing.T) {
 	}
 	good := func(xs []int) { xs[0]++ }
 	if r := gvTry(req, good, names, []int{0}, borrow(true)); r.Kind != "ok" {
+		t.Fatal(r)
+	}
+	// A variadic function gets the slice itself.
+	if r := gvTry(req, func(xs ...int) { xs[0]++ }, names, []int{0}, borrow(true)); r.Kind != "ok" {
+		t.Fatal(r)
+	}
+	if r := gvTry(req, func(xs ...int) { xs[0]++ }, names, nil, borrow(false)); r.Kind != "mutation" {
 		t.Fatal(r)
 	}
 	bad := func(xs []int) { xs[:2][1]++ }

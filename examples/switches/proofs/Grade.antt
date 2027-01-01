@@ -1,0 +1,23 @@
+from goverify.GV.Auto use arrays, machine, routine
+from goverify.GV.Proof use nothing, nothing_asked
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use len, text_len, to_int
+use goverify.Generated.examples_switches_Grade as G
+use native.Int as Z
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes. finishes nothing λ back can. (λ given. grind only routine,
+          (λ given2.
+            unfold machine len text_len to_int arrays in grind only (Z.linear, yes, given2),
+          λ given3. grind only (routine, yes, given3)));
+      otherwise = λ no. record {
+        then = λ yes2. finishes nothing λ back can. (λ given4. grind only (routine, no, given4),
+            (λ given5. grind only routine, λ given6. grind only (routine, yes2, given6)));
+        otherwise = λ no2. (grind only (routine, no2), nothing_asked,
+            finishes nothing λ back can. (λ given7. grind only (routine, no, given7),
+              (λ given8. grind only (routine, no2, given8), λ given9. grind only routine)));
+      };
+    })

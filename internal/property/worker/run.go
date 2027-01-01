@@ -169,11 +169,10 @@ func gvAt[T any](xs []T, i int) T {
 // The functions below use reflection. They are trusted through their
 // unchecked specifications and kept small.
 
-// gvTarget checks that the target is a non-variadic function of n
-// parameters.
+// gvTarget checks that the target is a function of n parameters.
 func gvTarget(target any, n int) reflect.Value {
 	fn := reflect.ValueOf(target)
-	if fn.Kind() != reflect.Func || fn.IsNil() || fn.Type().IsVariadic() || fn.Type().NumIn() != n {
+	if fn.Kind() != reflect.Func || fn.IsNil() || fn.Type().NumIn() != n {
 		panic(gvProblem("invalid target signature"))
 	}
 	return fn
@@ -280,6 +279,9 @@ func gvArguments(fn reflect.Value, raws map[string]json.RawMessage, names []stri
 }
 
 func gvCall(fn reflect.Value, values []reflect.Value) []reflect.Value {
+	if fn.Type().IsVariadic() {
+		return fn.CallSlice(values) // the last value is a slice
+	}
 	return fn.Call(values)
 }
 

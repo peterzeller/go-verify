@@ -193,11 +193,8 @@ func (s *source) bind(name string) *binding {
 	d := sf.decls[name]
 	obj := guard.Expect[types.Func](s.info.Defs[fn.root().decl.Name])
 	sig := obj.Signature()
-	switch {
-	case sig.TypeParams().Len() != 0 || sig.RecvTypeParams().Len() != 0:
+	if sig.TypeParams().Len() != 0 || sig.RecvTypeParams().Len() != 0 {
 		fail(unsupported, pos, "generic function")
-	case sig.Variadic():
-		fail(unsupported, pos, "variadic function")
 	}
 	captures := s.capturesOf(fn, name)
 	sig = s.fullSignature(fn, captures)
@@ -253,11 +250,22 @@ func (s *source) portable(file *ast.File, pos token.Position) {
 	}
 }
 
+// checkVariadic compares the last parameter with the one of the Go function.
+func (d *declaration) checkVariadic(sig *types.Signature) {
+	n := len(d.params)
+	if variadic := n > 0 && d.params[n-1].variadic; variadic && !sig.Variadic() {
+		fail(invalid, d.name.pos, "%s isn't variadic in Go, so write []T instead of ...T", d.name.text)
+	} else if !variadic && sig.Variadic() && n > 0 {
+		fail(invalid, d.name.pos, "%s is variadic in Go, so write ...T for the type of %s", d.name.text, d.params[n-1].name)
+	}
+}
+
 func (s *source) bindContract(b *binding, pos token.Position) {
 	d, sig, name, first := b.d, b.sig, b.name, len(b.captured())
 	if first+len(d.params) != sig.Params().Len() {
 		fail(invalid, d.name.pos, "signature mismatch for %s at %s", name, pos)
 	}
+	d.checkVariadic(sig)
 	if len(d.results) != sig.Results().Len() {
 		fail(invalid, d.name.pos, "result type mismatch for %s: expected %d results", name, sig.Results().Len())
 	}

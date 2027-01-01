@@ -1,0 +1,23 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_switches_Access as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes.
+          finishes nothing λ back can.
+            (grind only (routine, yes), (grind only (routine, yes), grind only routine));
+      otherwise = λ no. record {
+        then = λ yes2. finishes nothing λ back can.
+            (grind only (routine, no), (grind only (routine, yes2), grind only routine));
+        otherwise = λ no2. record {
+          then = λ yes3. finishes nothing λ back can. (grind only (routine, no),
+              (grind only (routine, no, no2), grind only (routine, yes3)));
+          otherwise = λ no3. finishes nothing λ back can. (grind only (routine, no),
+              (grind only (routine, no, no2), grind only (routine, no3)));
+        };
+      };
+    })

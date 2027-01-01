@@ -322,9 +322,7 @@ func (c *interfaceContract) checkMethods() {
 			c.checkSelf(x.ref, d.name.pos)
 		}
 		sig := m.Signature()
-		if sig.Variadic() {
-			fail(unsupported, d.name.pos, "variadic method %s", d.name.text)
-		}
+		d.checkVariadic(sig)
 		match := func(what string, refs []param, vars *types.Tuple) {
 			if len(refs) != vars.Len() {
 				fail(invalid, d.name.pos, "%s of %s has %d %ss", d.name.text, ir.TypeString(c.ir.Type), vars.Len(), what)
