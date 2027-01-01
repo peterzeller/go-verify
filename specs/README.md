@@ -39,6 +39,7 @@ This directory records the design decisions and proposed milestones. Some of the
 - [Implementation architecture](implementation-architecture.md) follows a slice read from Go to its proof obligations and describes how to test the translation.
 - [Soundness and scope](soundness-and-scope.md): the meaning and limits of a verification claim.
 - [Property files](property-files.md) shows how the proposed Go-like syntax expresses the `Min` contract and what it means in the model.
+- [Concurrency through protocols](concurrency-protocols.md) proposes how to check resource transfers and progress separately, with runnable Go counterexamples.
 - [Permissions and concurrency](permissions-and-concurrency.md): the planned logic and extension to concurrent programs.
 - [Verification workflow](verification-workflow.md): inputs, generated obligations, proofs, and results.
 - [Design questions](design-questions.md): pending decisions and answers.
