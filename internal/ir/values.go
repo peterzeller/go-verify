@@ -312,9 +312,11 @@ type UnboxOr struct {
 	Tag string
 	X   Value
 }
+
+// Reslice is X[Low:High:Max].
 type Reslice struct {
-	X, Low Value
-	High   *Value
+	X, Low    Value
+	High, Max *Value
 }
 
 type Builtin uint8

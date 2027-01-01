@@ -27,14 +27,12 @@ func GhostRangeOverGhostPts() {
     }
 }
 
-// TODO go-verify does not support this form of range yet.
 func GhostRangeOverGhostPtrToInts() {
     loop {
         invariant true
     }
 }
 
-// TODO go-verify does not support this form of range yet.
 func ActualRangeOverPtrToInts() {
     loop {
         invariant true

@@ -1,0 +1,50 @@
+from Prim.Native.Nat use ◌<◌
+from goverify.GV.Auto use routine
+from goverify.GV.Copy use copies, elsewhere
+from goverify.GV.Proof use can_read, exists, reads_old, writes_old
+from goverify.GV.Solve use at_hold
+from goverify.GV.Sound use Conditions, valid_new
+from goverify.GV.Steps use finishes
+from goverify.GV.World use elem, mem_text
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_copies_Clone as G
+from std.Path use sym, ◌∙◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      (grind only (routine, start.writes, can_read start, start.reads, start.apart, reads_old start,
+          writes_old start, requires),
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, requires),
+        copies _ _ _ _ _ (valid_new start.valid)
+          (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, requires))
+          λ later copied.
+            finishes
+              (record {
+                apart = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                    reads_old start, writes_old start, requires, copied.copied, copied.others,
+                    elsewhere copied, copied.own, copied.next, exists copied.valid);
+                full = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                    reads_old start, writes_old start, requires, copied.copied, copied.others,
+                    elsewhere copied, copied.own, copied.next, exists copied.valid);
+                part = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                    reads_old start, writes_old start, requires, copied.copied, copied.others,
+                    elsewhere copied, copied.own, copied.next, exists copied.valid);
+              })
+              λ back can. (omega (wrap, requires, copied.copied, copied.others, copied.next),
+                λ i i<n.
+                  (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                      reads_old start, writes_old start, requires, copied.copied, copied.others,
+                      elsewhere copied, copied.own, copied.next, can, i<n),
+                    (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                      reads_old start, writes_old start, requires, copied.copied, copied.others,
+                      elsewhere copied, copied.own, copied.next, can, i<n),
+                    let older : args.xs.id < w.next =
+                        exists start.valid (elem args.xs i)
+                          (grind only (routine, start.reads, can_read start, i<n)) in
+                      at_hold mem_text later back _ i
+                      ∙ copied.copied i (omega (i<n, args.xs.fits, args.xs.small))
+                      ∙ sym (elsewhere copied mem_text args.xs i (grind only (routine, older)))
+                      ∙ sym (at_hold mem_text later back args.xs i)))))))

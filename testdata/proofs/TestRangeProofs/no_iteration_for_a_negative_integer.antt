@@ -1,0 +1,25 @@
+from goverify.GV.Auto use constants, routine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use below, computed, finishes, goes_on, ranges
+from goverify.GV.World use Shares, World
+from goverify.GV.Wrap use wrap
+use goverify.Generated.F as G
+from std.Path use refl
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args) where
+  body : G.Loop1_body q w args o args.n
+  body now u here test =
+      goes_on (below test) nothing
+        (λ given3. omega wrap, λ given4. grind only (routine, test, given4))
+
+  exit : G.Loop1_exit q w args o args.n
+  exit now u here test =
+      finishes nothing λ back can given5. grind only (routine, here.invariant, given5)
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      ranges nothing (λ given. grind only routine, λ given2. unfold constants in refl)
+        (body w q args o start) (exit w q args o start))

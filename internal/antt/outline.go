@@ -260,14 +260,17 @@ func (o *outline) text(t term, at place) string {
 }
 
 // What the printer names itself: locals, sizes and the like.
-var bound_ = regexp.MustCompile(`^(v|x|i|obj|items|last|longer)[0-9]+$`)
+var bound_ = regexp.MustCompile(`^(v|x|i|obj|items|from|text|last|longer)[0-9]+$`)
 
 // value is what a plain expression computes to.
 func (o *outline) value(e term, at place) string {
-	if e.head != "E.pure" {
-		return ""
+	switch e.head {
+	case "E.pure":
+		return o.text(e.args[0], at)
+	case "E.guard":
+		return o.text(e.args[1], at)
 	}
-	return o.text(e.args[0], at)
+	return ""
 }
 
 // plain mirrors E.plain: the expression can't fail, by its shape alone.
@@ -601,6 +604,12 @@ func (o *outline) command(c term, at place, next after) string {
 		return o.append(c, at, next)
 	case "C.extend":
 		return o.extend(c, at, next)
+	case "C.copy":
+		return o.copy(c, at, next)
+	case "C.fresh":
+		return o.convert(c, at, next)
+	case "C.visit":
+		return o.visit(c, at, next)
 	case "C.reject":
 		return o.hole("unreachable", at)
 	}
@@ -643,6 +652,67 @@ func (o *outline) extend(c term, at place, next after) string {
 		at.learn(longer + ".added")
 	}
 	return "extending _ _ _ _ _ _ _ _ " + valid + " " + can + "\n  λ " + result + " " + now + " " + longer + ". " + indent(o.command(rest, at, next), 2)
+}
+
+// copy writes to the first elements of a slice.
+func (o *outline) copy(c term, at place, next after) string {
+	v, rest := open(c.args[4])
+	slice, count, from := o.text(c.args[1], at), o.text(c.args[2], at), ""
+	if c.args[2].head == "W.Slice.size" {
+		if from = o.text(c.args[2].args[0], at); from != "" {
+			count = from + ".size"
+		}
+	}
+	owned := ""
+	if slice != "" && at.extra == "" && at.held != "" && at.world != "" && o.borrowed(position{slice: slice}, at) == "A.writing" {
+		i, h := o.fresh("i"), o.fresh("h")
+		owned = "(λ " + i + " " + h + ". writable " + slice + " " + at.held + " " + i + " (omega " + h + "))"
+	} else {
+		owned = o.hole("writable", at)
+	}
+	now, copied := o.fresh("later"), o.fresh("copied")
+	valid, result := at.valid, ""
+	if slice != "" && count != "" {
+		result = "(word (min " + slice + ".size " + count + "))"
+	}
+	at.set(v, result)
+	at.world, at.valid = now, copied+".valid"
+	if at.held != "" && at.held != "nothing" {
+		if o.moves() {
+			at.held = ""
+		} else {
+			at.held = "(after_copy " + copied + " " + at.held + ")"
+		}
+	}
+	at.learn(copied+".copied", copied+".others", "elsewhere "+copied, copied+".own", copied+".next")
+	if from != "" && slice != "" {
+		at.learn("shorter " + slice + " " + from)
+	} else if text := o.text(c.args[2], at); c.args[2].head == "W.count" && slice != "" && text != "" {
+		at.learn("shorter_text " + slice + " " + o.text(c.args[2].args[0], at))
+	}
+	return "copies _ _ _ _ _ " + valid + " " + owned + "\n  λ " + now + " " + copied + ". " + indent(o.command(rest, at, next), 2)
+}
+
+// convert is for []byte(s), which allocates.
+func (o *outline) convert(c term, at place, next after) string {
+	v, rest := open(c.args[6])
+	safe, result, now, made := o.hole("safe", at), o.fresh("r"), o.fresh("later"), o.fresh("made")
+	valid := at.valid
+	at.set(v, result)
+	at.world, at.held, at.valid = now, "", made+".valid"
+	at.learn(made+".solid", made+".size", made+".added", made+".new", made+".full", made+".source", made+".frame.heap", made+".frame.own", made+".frame.next")
+	return "building _ _ _ _ _ _ _ " + valid + " omega " + safe + "\n  λ " + result + " " + now + " " + made + ". " + indent(o.command(rest, at, next), 2)
+}
+
+// visit is for a loop over a map.
+func (o *outline) visit(c term, at place, next after) string {
+	v, rest := open(c.args[3])
+	safe, result, now, visits := o.hole("safe", at), o.fresh("order"), o.fresh("later"), o.fresh("visits")
+	valid := at.valid
+	at.set(v, result)
+	at.world, at.held, at.valid = now, "", visits+".valid"
+	at.learn(visits+".same", visits+".kept", visits+".own", visits+".heap", visits+".frame.next")
+	return "visiting _ _ _ _ " + valid + " " + safe + "\n  λ " + result + " " + now + " " + visits + ". " + indent(o.command(rest, at, next), 2)
 }
 
 func (o *outline) store(c term, at place, next after) string {
@@ -741,6 +811,11 @@ func (o *outline) loop(name string, at place, next after) string {
 	for _, v := range info.changed {
 		inside.set("s."+v, u+"."+v)
 	}
+	if at, ok := sameKeys(o.body(name + "_invariant")); ok && c.args[1].head == "W.count" {
+		inside.learn("listed " + here + ".invariant.1" + at)
+		inside.learn("key_there " + here + ".invariant.1" + at + " _ " + u + "." + info.counter + " (below " + test + ")")
+		inside.learn("not_nil " + here + ".invariant.1" + at + " _ " + u + "." + info.counter + " (below " + test + ")")
+	}
 	outside := inside
 	invariant := func(when string, at place) string {
 		if o.trivial(name + "_invariant") {
@@ -821,6 +896,25 @@ func (o *outline) loop(name string, at place, next after) string {
 	return "loops " + first + bounded + " " + start + "\n  " + indent(body, 2) + "\n  " + indent(exit, 2)
 }
 
+// sameKeys finds the part of an invariant that says which keys a loop over a
+// map visits.
+func sameKeys(t term) (string, bool) {
+	switch {
+	case t.head == "E.also":
+		for i, x := range t.args {
+			if at, ok := sameKeys(x); ok {
+				return "." + strconv.Itoa(i) + at, true
+			}
+		}
+	case t.head == "E.need":
+		// It is the first one: others come from the contract.
+		if _, fact := open(t.args[1]); fact.head == "E.that" && fact.args[0].head == "K.SameSet" {
+			return ".1", true
+		}
+	}
+	return "", false
+}
+
 // statement is the rest of the type of G.Loop1_body: the values that the loop
 // gets from its surroundings.
 func (o *outline) statement(name string, at place) (string, bool) {
@@ -849,6 +943,8 @@ func (o *outline) statement(name string, at place) (string, bool) {
 var vocabulary = []struct{ module, names string }{
 	{"goverify.GV.Append", "appending extending"},
 	{"goverify.GV.Auto", "arrays constants keyed literals machine maps routine written"},
+	{"goverify.GV.Copy", "after_copy building copies elsewhere shorter shorter_text"},
+	{"goverify.GV.Visit", "key_there listed not_nil visited visiting"},
 	{"goverify.GV.Collect", "collections or_comm"},
 	{"goverify.GV.Facts", "dec_enc eqb_nat"},
 	{"goverify.GV.Interface", "it_holds"},
@@ -865,7 +961,8 @@ var vocabulary = []struct{ module, names string }{
 	{"goverify.GV.Steps", "below computed continues finishes goes_on index loops places ranges reads reads_own stores"},
 	{"std.Bool", "Bool false true"},
 	{"std.Path", "ap refl"},
-	{"goverify.GV.World", "at_index Shares World bits_ext capacity len lit text_len to_int without"},
+	{"goverify.GV.World", "at_index Shares World bits_ext capacity len lit text_len to_int without word"},
+	{"Prim.Native.Nat", "min"},
 }
 
 // generated imports the program and the definitions of its contract.

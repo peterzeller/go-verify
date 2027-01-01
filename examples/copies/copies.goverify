@@ -1,0 +1,40 @@
+package copies
+
+func Fill(dst, src []int) int {
+    borrows write(dst) && read(src)
+    ensures result == min(len(dst), len(src))
+    ensures forall i in 0..result { dst[i] == old(src[i]) }
+    ensures forall i in result..len(dst) { dst[i] == old(dst[i]) }
+}
+
+func Shift(xs []int) {
+    borrows write(xs)
+    requires len(xs) > 0
+    ensures xs[0] == old(xs[0])
+    ensures forall i in 1..len(xs) { xs[i] == old(xs[i - 1]) }
+}
+
+func Clone(xs []string) []string {
+    borrows read(xs)
+    requires len(xs) <= 1000
+    ensures write(result) && len(result) == len(xs)
+    ensures forall i in 0..len(xs) { result[i] == xs[i] }
+}
+
+func Bytes(s string) []byte {
+    requires len(s) <= 1000
+    ensures write(result) && len(result) == len(s)
+    ensures forall i in 0..len(s) { result[i] == s[i] }
+}
+
+func Overwrite(b []byte, s string) int {
+    borrows write(b)
+    ensures result == min(len(b), len(s))
+    ensures forall i in 0..result { b[i] == s[i] }
+}
+
+func Window(xs []int) []int {
+    requires len(xs) >= 3
+    ensures len(result) == 2 && cap(result) == 2
+    ensures &result[0] == &xs[1]
+}

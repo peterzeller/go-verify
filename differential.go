@@ -80,6 +80,9 @@ func startRunner(a artifact, links antt.Links, p *anttProject) modelWorker {
 // size and whether the object contains pointers. Bound the scratch
 // allocation and avoid constructing large reflection types on a bad request.
 func runtimeCapacity(layout, old, need uint64) (uint64, bool) {
+	if layout == ir.ExactLayout {
+		return need, need <= 8<<20
+	}
 	size := layout >> 1
 	if size == 0 || old >= need || size > 1<<16 || need > (8<<20)/size {
 		return 0, false
@@ -113,7 +116,7 @@ func (t *testRun) compare(o *observation) {
 	}
 	must(err)
 	if m.Kind == "growth" {
-		o.incomplete = "slice growth exceeds the differential probe budget"
+		o.incomplete = "the result depends on the order of a map or on slice growth beyond the probe budget"
 		return
 	}
 	compareObservation(o, m)

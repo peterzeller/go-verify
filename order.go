@@ -131,7 +131,7 @@ func (v *valueBuilder) effects(x ast.Expr) (reads, writes bool) {
 			if recv := v.implicitAddress(n); recv != nil {
 				addressed[ast.Unparen(recv)] = true
 			}
-			if _, name := builtinCall(v.info, n); name == "append" {
+			if _, name := builtinCall(v.info, n); name == "append" || name == "copy" {
 				reads, writes = true, true
 			} else if name == "len" && len(n.Args) == 1 {
 				_, isMap := v.info.TypeOf(n.Args[0]).Underlying().(*types.Map)
@@ -163,7 +163,10 @@ func (v *valueBuilder) needsSteps(x ast.Expr) bool {
 				return true
 			}
 			switch _, name := builtinCall(v.info, n); name {
-			case "new", "make", "append":
+			case "new", "make", "append", "copy":
+				return true
+			}
+			if v.source.textBytes(n) {
 				return true
 			}
 		case *ast.FuncLit:

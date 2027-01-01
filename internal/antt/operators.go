@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/peterzeller/go-verify/internal/guard"
 	"github.com/peterzeller/go-verify/internal/ir"
 )
 
@@ -114,8 +115,15 @@ func ordered(op token.Token, t types.Type, a, b term) term {
 	return app("not", app("O.text_lt", b, a))
 }
 
-// reslice prints `x[m:n]` for a slice or a string.
+// reslice prints `x[m:n]` for a slice or a string, and `x[m:n:c]`.
 func (p printer) reslice(x ir.Reslice) term {
+	if x.Max != nil {
+		return p.value2(x.X, x.Low, func(a, m term) term {
+			return p.value2(*guard.Ptr(x.High), *x.Max, func(n, c term) term {
+				return app("O.part_of", a, p.number(m, x.Low.Type), p.number(n, x.High.Type), p.number(c, x.Max.Type))
+			})
+		})
+	}
 	part, whole := "O.part", "W.Slice.size"
 	if isString(x.X.Type) {
 		part, whole = "W.items", "W.count"

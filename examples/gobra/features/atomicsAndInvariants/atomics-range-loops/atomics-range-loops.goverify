@@ -21,7 +21,7 @@ func rangeArrShort(x *int) {
     // TODO gobra[invariant]: critical Own{x}
 }
 
-// TODO go-verify does not support this form of range yet.
+// TODO needs the permission from an invariant that threads share, and go-verify has no such invariants.
 func rangeArrAssign(x *int) {
     assumes Get
     loop {
@@ -44,7 +44,7 @@ func rangeSliceShort(x *int, s []int) {
     // TODO gobra[invariant]: critical Own{x}
 }
 
-// TODO go-verify does not support this form of range yet.
+// TODO needs the permission from an invariant that threads share, and go-verify has no such invariants.
 func rangeSliceAssign(x *int, s []int) {
     assumes Get
     borrows write(s)
@@ -56,7 +56,7 @@ func rangeSliceAssign(x *int, s []int) {
     // TODO gobra[invariant]: critical Own{x}
 }
 
-// TODO go-verify supports range only over slices, arrays and integers here.
+// TODO needs the permission from an invariant that threads share, and go-verify has no such invariants.
 func rangeMapShort(x *int, m map[int]int) {
     assumes Get
     borrows write(m)
@@ -68,7 +68,7 @@ func rangeMapShort(x *int, m map[int]int) {
     // TODO gobra[invariant]: critical Own{x}
 }
 
-// TODO go-verify does not support this form of range yet.
+// TODO needs the permission from an invariant that threads share, and go-verify has no such invariants.
 func rangeMapAssign(x *int, m map[int]int) {
     assumes Get
     borrows write(m)

@@ -136,6 +136,24 @@ abbrev pub keys : {κ α : Type 0} → List (Pair κ α) → List κ
 keys [] = []
 keys (x ∷ xs) = x.0 ∷ keys xs
 
+-- ── The keys that a loop over a map has visited
+
+-- The first `n` elements
+unfoldable pub first : {A : Type 0} → ℕ → List A → List A
+first zero xs = []
+first (suc n) [] = []
+first (suc n) (x ∷ xs) = x ∷ first n xs
+
+unfoldable pub insert : {A : Type 0} → ℕ → A → List A → List A
+insert zero x ys = x ∷ ys
+insert (suc n) x [] = [ x ]
+insert (suc n) x (y ∷ ys) = y ∷ insert n x ys
+
+-- Any order of the elements, depending on `pick`
+unfoldable pub shuffled : {A : Type 0} → (ℕ → ℕ) → List A → List A
+shuffled pick [] = []
+shuffled pick (x ∷ xs) = insert (pick (count xs)) x (shuffled pick xs)
+
 -- `d.with(k, x)`
 abbrev pub with_key : {κ α : Type 0} → Eq κ → List (Pair κ α) → κ → α → List (Pair κ α)
 with_key a d k x = (k, x) ∷ without a k d

@@ -8,7 +8,6 @@ func test2() {}
 
 func test3() {}
 
-// TODO go-verify does not support slicing with three indices yet.
 func test4() {}
 
 // TODO the slice literal has too many elements for go-verify.

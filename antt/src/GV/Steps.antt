@@ -204,3 +204,7 @@ stores {i = i} at w own = rw at.now.0 (own i at.inside)
 
 pub below : {i n : ℕ} → N.ltb i n ≡ true → i < n
 below test = grind only test
+
+-- After the last iteration
+pub beyond : {i n : ℕ} → N.ltb i n ≡ false → n ≤ i
+beyond test = grind only test

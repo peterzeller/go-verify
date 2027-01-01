@@ -133,6 +133,25 @@ part s m n = guard (InPart s m n) (view s (up m) (up n))
 abbrev pub piece : {A : Type 0} → Slice A → ℕ → ℕ → Expr (Slice A)
 piece s m n = guard ((m ≤ n) × (n ≤ s.capacity)) (view s m n)
 
+-- `s[m:n:c]` ends the capacity at `c`.
+abbrev pub view_of : {A : Type 0} → Slice A → ℕ → ℕ → ℕ → Slice A
+view_of s m n c = record {
+  id = s.id;
+  offset = s.offset + min m s.capacity;
+  size = min n (min c s.capacity) - m;
+  capacity = min c s.capacity - m;
+  nil = s.nil;
+  fits = omega;
+  small = omega s.small;
+  empty = λ e. omega (s.empty e);
+  address = λ e. ((s.address e).0, omega (s.address e, s.empty e));
+}
+
+abbrev pub part_of : {A : Type 0} → Slice A → ℤ → ℤ → ℤ → Expr (Slice A)
+part_of s m n c =
+    guard ((Z.◌≤◌ Z.𝟘 m) × (Z.◌≤◌ m n) × (Z.◌≤◌ n c) × (up c ≤ s.capacity))
+      (view_of s (up m) (up n) (up c))
+
 -- A permission for `s[m:n]` asks for the same bounds.
 abbrev pub in_part : {A : Type 0} → Slice A → ℤ → ℤ → Expr Unit
 in_part s m n = guard (InPart s m n) tt

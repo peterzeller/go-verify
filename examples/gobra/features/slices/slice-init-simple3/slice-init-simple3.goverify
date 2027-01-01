@@ -2,10 +2,8 @@
 
 package pkg
 
-// TODO go-verify does not support slicing with three indices yet.
 func test1() {}
 
-// TODO go-verify does not support slicing with three indices yet.
 func test2() {}
 
 func test3() {}

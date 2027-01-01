@@ -1,0 +1,33 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Operators use or_bits
+from goverify.GV.Parts use parts
+from goverify.GV.Proof use after_store, can_read, reads_old, unchanged, writes_old
+from goverify.GV.Solve use nil_empty, sizes
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use bits
+use goverify.Generated.F as G
+from std.Path use refl, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given.
+        (grind only (routine, parts, start.writes, can_read start, start.reads, start.apart,
+            reads_old start, writes_old start, given, sizes args.xs, nil_empty args.xs),
+          tt)),
+    λ requires.
+      (grind only (routine, start.writes, can_read start, start.reads, start.apart, reads_old start,
+          writes_old start, requires),
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start, requires),
+        record {
+          owned = grind only (routine, parts, start.writes, can_read start, start.reads,
+              start.apart, reads_old start, writes_old start, requires, sizes args.xs,
+              nil_empty args.xs);
+          then = finishes (after_store (unchanged start)) λ back can.
+              (grind only (routine, parts, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, requires, can, sizes args.xs,
+                  nil_empty args.xs),
+                let sum : or_bits (bits 8 1) (bits 8 6) ≡ bits 8 7 = unfold or_bits in refl in
+                  grind only (routine, sum, requires));
+        })))

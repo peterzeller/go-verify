@@ -1,0 +1,27 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Copy use after_copy, copies, elsewhere, shorter
+from goverify.GV.Parts use parts
+from goverify.GV.Proof use can_read, unchanged, writes_old
+from goverify.GV.Solve use nil_empty, sizes
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_copies_Fill as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (grind only (routine, start.writes, can_read start),
+      copies _ _ _ _ _ start.valid (grind only (routine, start.writes, can_read start))
+        λ later copied. finishes (after_copy copied (unchanged start)) λ back can.
+          (grind only (routine, shorter args.dst args.src, can),
+            (λ i i<n.
+              (grind only (routine, parts, shorter args.dst args.src, can, i<n, sizes args.dst),
+                (grind only (routine, parts, start.writes, can_read start, can, i<n, sizes args.dst,
+                  nil_empty args.dst),
+                grind only (routine, parts, writes_old start, copied.copied, i<n, sizes args.dst))),
+            (λ i2 i2<n given. (grind only (routine, shorter args.dst args.src, can, i2<n, given),
+              (grind only (routine, start.writes, can_read start, copied.next,
+                shorter args.dst args.src, can, i2<n),
+              grind only (routine, parts, copied.others, elsewhere copied, copied.own, copied.next,
+                i2<n, given, sizes args.dst, nil_empty args.dst))),
+            λ i3 i3<n given2. (omega wrap, (omega wrap, omega wrap)))))))

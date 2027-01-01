@@ -35,7 +35,7 @@ func TestAppendForms(t *testing.T) {
 			"func F(xs []int, x *int) []int {}", unsupported, "read before or after the call"},
 		{"elements without a size", "func F(xs []struct{}) []struct{} { return append(xs, struct{}{}, struct{}{}) }",
 			"func F(xs []struct{}) []struct{} {}", unsupported, "nonzero-sized elements"},
-		{"bytes of a text", "func F(s string) []byte { return []byte(s) }", "func F(s string) []byte {}", unsupported, "byte slice to string"},
+		{"bytes of a text", "func F(s string) []byte { return []byte(s) }", "func F(s string) []byte {}", verified, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			expect(t, tc.status, tc.issue, func() {

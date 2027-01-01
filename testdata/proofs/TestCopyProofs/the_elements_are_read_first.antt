@@ -1,0 +1,17 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Copy use after_copy, copies
+from goverify.GV.Parts use parts
+from goverify.GV.Proof use unchanged
+from goverify.GV.Solve use auto
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Wrap use wrap
+use goverify.Generated.F as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (omega wrap, (grind only (routine, start.writes),
+      copies _ _ _ _ _ start.valid (grind only (routine, parts, start.writes)) λ later copied.
+        finishes (after_copy copied (unchanged start)) λ back can.
+          (grind only (routine, requires, can), (grind only (routine, start.writes, requires),
+            grind only (auto, parts, requires, copied.copied))))))

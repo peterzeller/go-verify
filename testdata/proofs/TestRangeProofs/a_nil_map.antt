@@ -1,0 +1,16 @@
+from goverify.GV.Auto use constants, routine
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use below, computed, finishes, ranges
+from goverify.GV.Visit use not_nil, visiting
+use goverify.Generated.F as G
+from std.Path use refl
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. visiting _ _ _ _ start.valid (grind only routine) λ order later visits.
+      ranges nothing (grind only routine, grind only (routine, visits.same))
+        (λ now u here test.
+          finishes nothing λ back can.
+            grind only (routine, not_nil here.invariant.1.1 _ u.loop1_index (below test)))
+        λ now u here test. finishes nothing λ back can. unfold constants in refl)

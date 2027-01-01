@@ -1,0 +1,9 @@
+from goverify.GV.Proof use nothing
+from goverify.GV.Solve use text_len_is, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.issues__3000339_g as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    ((tt, λ _. tt), λ requires. (omega (words, text_len_is), finishes nothing λ _ _. tt))

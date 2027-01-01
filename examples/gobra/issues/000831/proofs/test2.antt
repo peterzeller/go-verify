@@ -1,0 +1,19 @@
+from goverify.GV.Auto use arrays, keyed, machine, routine
+from goverify.GV.Copy use building
+from goverify.GV.Solve use text_len_is, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use len, text_len, to_int
+use goverify.Generated.issues__3000831_test2 as G
+use native.Int as Z
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires.
+      building _ _ _ _ _ _ _ start.valid omega (omega (words, text_len_is)) λ r later made.
+        finishes
+          (record { apart = grind only routine; full = grind routine; part = grind only routine })
+          λ back can.
+            (unfold machine len text_len to_int arrays in grind only (Z.linear, made.size),
+              λ i i<n. (grind only (keyed, requires, made.solid, made.size, can, i<n),
+                (omega (words, text_len_is), grind only (keyed, requires, made.added, i<n)))))

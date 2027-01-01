@@ -164,11 +164,27 @@ func (s *source) missingBorrows(b *binding) []string {
 			if n != nil {
 				readThrough(n, n, false)
 			}
-		case *ast.RangeStmt:
-			if n != nil && n.X != nil {
-				_, slice := underlying(s.info.TypeOf(n.X)).(*types.Slice)
-				readThrough(n.X, n.X, isContainer(n.X) && !(slice && n.Value == nil))
+		case *ast.CallExpr:
+			if _, name := builtinCall(&s.info, n); name == "copy" && len(n.Args) == 2 {
+				targets[n.Args[0]] = true
+				for _, x := range n.Args {
+					readThrough(x, x, isContainer(x))
+				}
 			}
+		case *ast.RangeStmt:
+			if n == nil || n.X == nil {
+				continue
+			}
+			if n.Tok == token.ASSIGN {
+				for _, x := range []ast.Expr{n.Key, n.Value} {
+					if x != nil {
+						targets[ast.Unparen(x)] = true
+					}
+				}
+			}
+			// Only a map or a used value reads the elements.
+			_, keys := underlying(s.info.TypeOf(n.X)).(*types.Map)
+			readThrough(n.X, n.X, isContainer(n.X) && (keys || !blank(n.Value)))
 		}
 	}
 	var out []string

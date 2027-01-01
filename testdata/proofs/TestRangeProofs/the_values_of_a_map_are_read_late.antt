@@ -1,0 +1,34 @@
+from goverify.GV.Auto use maps, routine
+from goverify.GV.Proof use after_store
+from goverify.GV.Solve use words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use below, computed, finishes, goes_on, ranges
+from goverify.GV.Visit use key_there, not_nil, visited, visiting
+use goverify.Generated.F as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      visiting _ _ _ _ start.valid (grind only (routine, start.writes)) λ order later visits.
+        ranges
+          (record {
+            apart = grind only routine;
+            full = grind only (routine, start.writes, visits.own);
+            part = grind only routine;
+          })
+          ((grind only (routine, start.writes, visits.own), grind only (routine, visits.same)),
+            λ given. grind only (routine, given))
+          (λ now u here test. (grind only (routine, test),
+            (grind only (routine, not_nil here.invariant.1.0.1 _ u.loop1_index (below test)),
+            record {
+              owned = grind only (routine, here.owned.full,
+                  not_nil here.invariant.1.0.1 _ u.loop1_index (below test));
+              then = (grind only (routine, here.invariant),
+                  goes_on (below test) (after_store here.owned)
+                    ((grind only (routine, here.invariant),
+                        grind only (routine, words, visited, maps, here.invariant,
+                          key_there here.invariant.1.0.1 _ u.loop1_index (below test))),
+                      λ given2. grind only (routine, words, visited, maps,
+                        not_nil here.invariant.1.0.1 _ u.loop1_index (below test))));
+            })))
+          λ now u here test. finishes here.owned λ back can given3. grind routine)

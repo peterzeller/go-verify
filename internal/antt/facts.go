@@ -94,6 +94,15 @@ func (d *definitions) equalFact(t types.Type, holds bool, a, b term) term {
 	return that(same(a, b))
 }
 
+// sameFact says that two collections are equal. A program that runs compares
+// them, where a proof knows something about every possible member.
+func (p printer) sameFact(t types.Type, a, b term) term {
+	if p.testing {
+		return that(same(p.defs.sameContents(contentsOf(t), a, b), atom("true")))
+	}
+	return p.defs.equalFact(t, true, a, b)
+}
+
 func (p printer) fact(v ir.Value) term {
 	guard.Depth()
 	switch x := v.Node.(type) {
@@ -150,9 +159,12 @@ func (p printer) fact(v ir.Value) term {
 		})
 	case ir.ContentsOp:
 		if x.Op == token.EQL {
-			return p.need2(x.X, x.Y, func(a, b term) term { return p.defs.equalFact(x.X.Type, true, a, b) })
+			return p.need2(x.X, x.Y, func(a, b term) term { return p.sameFact(x.X.Type, a, b) })
 		}
 		if c := contentsOf(x.X.Type); x.Op == token.LEQ {
+			if p.testing {
+				break
+			}
 			name := map[bool]string{false: "K.Submultiset", true: "K.Subset"}[c.Kind == ir.Set]
 			return p.need2(x.X, x.Y, func(a, b term) term { return that(app(name, p.defs.sameAt(c.Range), a, b)) })
 		}
@@ -587,6 +599,7 @@ type definitions struct {
 	// those of what the recursive definitions unfold to.
 	facts               map[string]predicate
 	theorems, equations []string
+	visits              bool // a loop goes over a map
 	owns                bool
 	// values are the shapes of the value definitions, for E.checked. Their
 	// parameters stay as they are.

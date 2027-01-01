@@ -1,0 +1,236 @@
+from Prim.Native.Nat use suc, ℕ, ◌<◌
+from goverify.GV.Auto use machine, routine
+from goverify.GV.Facts use dec_enc, eqb_nat, index, to_int_word
+from goverify.GV.Parts use parts
+from goverify.GV.Proof use can_read, exists, held_read, nothing, reads_old, writes_old
+from goverify.GV.Solve use at_kept, auto, below_next, numbers, words
+from goverify.GV.Sound use Conditions, valid_new
+from goverify.GV.Steps use below, computed, finishes, goes_on, ranges
+from goverify.GV.World use Bits, at_index, enc, mem_bits, new_slice, to_int, to_nat, word, write
+from goverify.GV.Wrap use wrap
+use goverify.Generated.features_loops_range2_foo as G
+use native.Int as Z
+from native.Int use of_nat, up
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- A bound of the first k elements that is also one of the next element.
+bounded : (old new : ℕ → Bits 64) (k : ℕ) (m top : Z.ℤ)
+    → k < 3
+    → ((i : ℕ) → new i ≡ old i)
+    → to_nat (old (up (to_int (word k)))) Z.≤ top
+    → ((i : ℕ) → i < 3 → of_nat i Z.< to_int (word k) → to_nat (old i) Z.≤ m)
+    → m Z.≤ top
+    → (i : ℕ) → i < 3
+    → of_nat i Z.< to_int (word (suc k))
+    → to_nat (new i) Z.≤ top
+bounded old new k m top k<3 same next before m≤top i i<3 i<k =
+    subst (λ x. to_nat x Z.≤ top) (sym (same i))
+      (below_next (λ j. to_nat (old j) Z.≤ top) k
+        (λ j j<k. omega (m≤top,
+          before j (omega (j<k, k<3))
+            (subst (λ z. of_nat j Z.< z) (sym (to_int_word k (omega k<3))) (omega (numbers, j<k)))))
+        (subst (λ j. to_nat (old j) Z.≤ top) (index k (omega k<3)) next) i
+        (omega (numbers, subst (λ z. of_nat i Z.< z) (to_int_word (suc k) (omega k<3)) i<k)))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      (grind only (routine, start.writes, can_read start, start.reads, start.apart, reads_old start,
+          writes_old start),
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start),
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start),
+        (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+          reads_old start, writes_old start),
+        ranges
+          (record {
+            apart = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start,
+                exists (valid_new (valid_new (valid_new start.valid))));
+            full = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start,
+                exists (valid_new (valid_new (valid_new start.valid))));
+            part = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start,
+                exists (valid_new (valid_new (valid_new start.valid))));
+          })
+          (λ i i<n given.
+            (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, i<n, given),
+              omega (wrap, i<n, given)))
+          (λ now u here test.
+            (grind only (auto, parts, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, here.invariant, here.owned.full,
+                held_read start here.owned, test),
+              (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                reads_old start, writes_old start, here.invariant, here.owned.full,
+                held_read start here.owned, test),
+              record {
+                owned = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                    reads_old start, writes_old start, here.invariant, here.owned.full,
+                    held_read start here.owned, test);
+                then =
+                    (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                        reads_old start, writes_old start, here.invariant, here.owned.full,
+                        held_read start here.owned, test),
+                      record {
+                        owned = grind only (routine, start.writes, can_read start, start.reads,
+                            start.apart, reads_old start, writes_old start, here.invariant,
+                            here.owned.full, held_read start here.owned, test);
+                        then =
+                            (grind only (routine, start.writes, can_read start, start.reads,
+                                start.apart, reads_old start, writes_old start, here.invariant,
+                                here.owned.full, held_read start here.owned, test),
+                              record {
+                                then = λ yes.
+                                    (grind only (routine, start.writes, can_read start, start.reads,
+                                        start.apart, reads_old start, writes_old start,
+                                        here.invariant, here.owned.full, held_read start here.owned,
+                                        test, yes),
+                                      goes_on (below test)
+                                        (record {
+                                          apart = grind only (routine, start.writes, can_read start,
+                                              start.reads, start.apart, reads_old start,
+                                              writes_old start, here.invariant, here.owned.full,
+                                              held_read start here.owned, test, yes,
+                                              exists here.valid);
+                                          full = grind only (routine, start.writes, can_read start,
+                                              start.reads, start.apart, reads_old start,
+                                              writes_old start, here.invariant, here.owned.full,
+                                              held_read start here.owned, test, yes,
+                                              exists here.valid);
+                                          part = grind only (routine, start.writes, can_read start,
+                                              start.reads, start.apart, reads_old start,
+                                              writes_old start, here.invariant, here.owned.full,
+                                              held_read start here.owned, test, yes,
+                                              exists here.valid);
+                                        })
+                                        λ i2 i2<n given2.
+                                          (grind only (routine, start.writes, can_read start,
+                                              start.reads, start.apart, reads_old start,
+                                              writes_old start, here.invariant, here.owned.full,
+                                              held_read start here.owned, test, yes, i2<n, given2),
+                                            let x = new_slice (Bits 64) w.next 3 3 in
+                                              let old : ℕ → Bits 64 = at_index mem_bits now x in
+                                              let later =
+                                                write
+                                                  (write now (suc (suc w.next), 1)
+                                                    (enc mem_bits (word u.loop1_index)))
+                                                  (suc w.next, 2)
+                                                  (enc mem_bits
+                                                    (old (up (to_int (word u.loop1_index))))) in
+                                              let same : (i : ℕ)
+                                                  → at_index mem_bits later x i ≡ old i =
+                                                λ i. at_kept mem_bits x i (grind only routine) in
+                                              let last : at_index mem_bits later
+                                                    (new_slice (Bits 64) (suc w.next) 3 3) 2
+                                                  ≡ old (up (to_int (word u.loop1_index))) =
+                                                let stored : later.heap (suc w.next, 2)
+                                                    ≡ enc mem_bits
+                                                        (old (up (to_int (word u.loop1_index)))) =
+                                                  grind only routine in
+                                                unfold at_index in
+                                                ap mem_bits.dec stored
+                                                ∙ dec_enc mem_bits
+                                                    (old (up (to_int (word u.loop1_index)))) in
+                                              let inside : u.loop1_index < 3 = below test in
+                                              bounded old (at_index mem_bits later x) u.loop1_index
+                                                (to_nat u.max)
+                                                (to_nat (
+                                                  at_index mem_bits later
+                                                    (new_slice (Bits 64) (suc w.next) 3 3) 2))
+                                                inside same (grind only last)
+                                                (λ i h g. (here.invariant.1 i h g).1)
+                                                (let big : to_nat u.max
+                                                      Z.< to_nat (
+                                                          at_index mem_bits later
+                                                            (new_slice (Bits 64) (suc w.next) 3 3)
+                                                            2) =
+                                                    grind only (words, yes) in
+                                                  omega (numbers, big))
+                                                i2 i2<n given2));
+                                otherwise = λ no.
+                                    goes_on (below test)
+                                      (record {
+                                        apart = grind only (routine, start.writes, can_read start,
+                                            start.reads, start.apart, reads_old start,
+                                            writes_old start, here.invariant, here.owned.full,
+                                            held_read start here.owned, test, no,
+                                            exists here.valid);
+                                        full = grind only (routine, start.writes, can_read start,
+                                            start.reads, start.apart, reads_old start,
+                                            writes_old start, here.invariant, here.owned.full,
+                                            held_read start here.owned, test, no,
+                                            exists here.valid);
+                                        part = grind only (routine, start.writes, can_read start,
+                                            start.reads, start.apart, reads_old start,
+                                            writes_old start, here.invariant, here.owned.full,
+                                            held_read start here.owned, test, no,
+                                            exists here.valid);
+                                      })
+                                      λ i3 i3<n given3.
+                                        (grind only (routine, start.writes, can_read start,
+                                            start.reads, start.apart, reads_old start,
+                                            writes_old start, here.invariant, here.owned.full,
+                                            held_read start here.owned, test, no, i3<n, given3),
+                                          let x = new_slice (Bits 64) w.next 3 3 in
+                                            let old : ℕ → Bits 64 = at_index mem_bits now x in
+                                            let later =
+                                              write
+                                                (write now (suc (suc w.next), 1)
+                                                  (enc mem_bits (word u.loop1_index)))
+                                                (suc w.next, 2)
+                                                (enc mem_bits
+                                                  (old (up (to_int (word u.loop1_index))))) in
+                                            let same : (i : ℕ)
+                                                → at_index mem_bits later x i ≡ old i =
+                                              λ i. at_kept mem_bits x i (grind only routine) in
+                                            let last : at_index mem_bits later
+                                                  (new_slice (Bits 64) (suc w.next) 3 3) 2
+                                                ≡ old (up (to_int (word u.loop1_index))) =
+                                              let stored : later.heap (suc w.next, 2)
+                                                  ≡ enc mem_bits
+                                                      (old (up (to_int (word u.loop1_index)))) =
+                                                grind only routine in
+                                              unfold at_index in
+                                              ap mem_bits.dec stored
+                                              ∙ dec_enc mem_bits
+                                                  (old (up (to_int (word u.loop1_index)))) in
+                                            let inside : u.loop1_index < 3 = below test in
+                                            bounded old (at_index mem_bits later x) u.loop1_index
+                                              (to_nat u.max) (to_nat u.max) inside same
+                                              (let small : to_nat (
+                                                      at_index mem_bits later
+                                                        (new_slice (Bits 64) (suc w.next) 3 3) 2)
+                                                    Z.≤ to_nat u.max =
+                                                  grind only (words, no) in
+                                                grind only (last, small))
+                                              (λ i h g. (here.invariant.1 i h g).1) omega i3 i3<n
+                                              given3);
+                              });
+                      });
+              })))
+          λ now u here test. record {
+            meets = deps;
+            lent = record {
+              apart = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, here.invariant, here.owned.full,
+                  held_read start here.owned, test, exists here.valid);
+              full = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, here.invariant, here.owned.full,
+                  held_read start here.owned, test, exists here.valid);
+              part = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                  reads_old start, writes_old start, here.invariant, here.owned.full,
+                  held_read start here.owned, test, exists here.valid);
+            };
+            requires = λ lent can i4 i4<n.
+                (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                    reads_old start, writes_old start, here.invariant, here.owned.full,
+                    held_read start here.owned, test, can, i4<n),
+                  unfold machine in
+                    grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                      reads_old start, writes_old start, here.invariant, here.owned.full,
+                      held_read start here.owned, test, can, i4<n));
+            then = λ r later _ _ returned. finishes nothing λ _ _. tt;
+          })))))

@@ -6,7 +6,6 @@ func TestSliceToString() {
     // TODO gobra[permission]: assert forall i int :: 0 <= i && i < len(s) ==> acc(&s[i])
 }
 
-// TODO go-verify does not support this line yet: `s := []byte(str)`.
 func TestStringToSlice() {
     // TODO gobra[permission]: assert forall i int :: 0 <= i && i < len(s) ==> acc(&s[i])
 }

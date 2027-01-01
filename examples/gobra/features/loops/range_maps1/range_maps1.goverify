@@ -2,34 +2,35 @@
 
 package pkg
 
-// TODO go-verify supports range only over slices, arrays and integers here.
+// gobra-diff[reason]: the loops have no measure, because a range always ends.
 func foo(x map[uint]int) (max uint) {
     borrows write(x)
     requires len(x) > 0
-    loop {
-        invariant true
+    ensures forall k in x { max >= k }
+    loop as visited {
+        invariant forall i in visited { max >= i }
     }
-    // TODO gobra[quantifier]: ensures forall k uint :: k elem domain(x) ==> max >= k
-    // gobra-note[quantifier]: invariant forall i uint :: i elem visited ==> max >= i
 }
 
-// TODO calls foo, which go-verify cannot check yet.
-func bar() {
-    // TODO gobra[quantifier]: assert forall i uint :: i elem domain(x) ==> m >= i
-}
+func bar() {}
 
-// TODO go-verify does not support this form of range yet.
 func foo1(x map[int]uint) (max uint) {
     borrows write(x)
     requires len(x) > 0
-    loop {
-        invariant true
+    ensures forall k in x { max >= x[k] }
+    loop as visited {
+        invariant forall i in visited { max >= x[i] }
     }
-    // TODO gobra[quantifier]: ensures forall k int :: k elem domain(x) ==> max >= x[k]
-    // gobra-note[quantifier]: invariant forall i int :: i elem visited ==> max >= x[i]
 }
 
-// TODO calls foo1, which go-verify cannot check yet.
-func bar1() {
-    // TODO gobra[quantifier]: assert forall i int :: i elem domain(x) ==> m >= x[i]
+func bar1() {}
+
+func assert1(x map[uint]int, m uint) {
+    borrows read(x)
+    requires forall i in x { m >= i }
+}
+
+func assert2(x map[int]uint, m uint) {
+    borrows read(x)
+    requires forall i in x { m >= x[i] }
 }

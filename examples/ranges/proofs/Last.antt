@@ -1,0 +1,24 @@
+from goverify.GV.Auto use arrays, constants, machine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, finishes, goes_on, index, ranges
+from goverify.GV.World use Shares, World, len, text_len, to_int
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_ranges_Last as G
+use native.Int as Z
+from std.Path use refl
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args) where
+  body : G.Loop1_body q w args o args.xs
+  body now u here test =
+      let at = index args.xs {i = u.loop1_index} test in goes_on at.inside nothing (omega wrap)
+
+  exit : G.Loop1_exit q w args o args.xs
+  exit now u here test = finishes nothing λ back can.
+      unfold machine len text_len to_int arrays in grind only (Z.linear, here.invariant, test)
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      ranges nothing (unfold constants in refl) (body w q args o start) (exit w q args o start))

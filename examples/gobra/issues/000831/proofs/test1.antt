@@ -1,0 +1,13 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Copy use building
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Wrap use wrap
+use goverify.Generated.issues__3000831_test1 as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. building _ _ _ _ _ _ _ start.valid omega (grind only routine) λ r later made.
+      finishes
+        (record { apart = grind only routine; full = grind routine; part = grind only routine })
+        λ back can. omega wrap)

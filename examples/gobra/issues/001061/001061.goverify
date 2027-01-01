@@ -10,9 +10,11 @@ func appendOne(s []string, v string) []string {
     ensures result[len(result) - 1] == v
 }
 
-// TODO go-verify does not support the call `copy(result, s)` yet.
+// gobra-diff[added]: `requires len(s) <= 67108864`.
 func myCopy(s []string) []string {
     borrows write(s)
+    // gobra-diff[reason]: go-verify proves that each allocation fits into 1 GiB.
+    requires len(s) <= 67108864
     ensures write(result) && len(result) == len(s)
     ensures forall i in 0..len(result) { result[i] == s[i] }
 }

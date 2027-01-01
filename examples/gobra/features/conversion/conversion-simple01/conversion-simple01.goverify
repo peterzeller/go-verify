@@ -7,7 +7,6 @@ func to64(i int8) (res int64) {
     ensures res == int64(i)
 }
 
-// TODO go-verify does not support this line yet: `key := []byte("dummy key xxxxxx")`.
 func stringToByteSlConversion() {
     // TODO gobra[permission]: assert acc(&key[0])
 }

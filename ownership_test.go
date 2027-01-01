@@ -173,4 +173,22 @@ func Count(b *Box) { borrows write(&b.N) }`)
 	if sites := strings.Join(s.translate("Count").sites, "\n"); strings.Contains(sites, "missing borrows") {
 		t.Fatal(sites)
 	}
+	// A range reads what it uses, and = writes to existing places.
+	write(filepath.Join(dir, "lib.go"), `package example
+func Move(a *[3]int, b *[3]int, m map[int]int, xs, ys, zs []int) {
+    for i := range a { _ = i }
+    for _, xs[0] = range b {}
+    for range m {}
+    copy(ys, zs)
+}`)
+	write(filepath.Join(dir, "lib.goverify"), `package example
+func Move(a *[3]int, b *[3]int, m map[int]int, xs, ys, zs []int) {
+    loop 1 { invariant true } loop 2 { invariant true } loop 3 { invariant true }
+}`)
+	sites = strings.Join(load(dir, "").translate("Move").sites, "\n")
+	containsAll(t, sites, "missing borrows read(b) for", "missing borrows read(m) for", "missing borrows read(zs) for",
+		"missing borrows write(xs) for", "missing borrows write(ys) for")
+	if strings.Count(sites, "missing borrows") != 5 {
+		t.Fatal(sites)
+	}
 }

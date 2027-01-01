@@ -32,21 +32,19 @@ func bar2() {
     // gobra-note[permission]: invariant acc(x)
 }
 
-// TODO go-verify does not support this form of range yet.
 func foo2() {
     loop 1 {
-        invariant true
+        invariant write(x)
     }
     loop 2 {
-        invariant true
+        invariant write(x)
     }
     loop 3 {
-        invariant true
+        invariant write(x)
     }
     loop 4 {
-        invariant true
+        invariant write(x)
     }
-    // gobra-note[permission]: invariant acc(x)
 }
 
 func foo3() {

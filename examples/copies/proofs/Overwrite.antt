@@ -1,0 +1,19 @@
+from goverify.GV.Auto use machine, routine
+from goverify.GV.Copy use after_copy, copies, shorter_text
+from goverify.GV.Parts use parts
+from goverify.GV.Permission use writable
+from goverify.GV.Proof use unchanged
+from goverify.GV.Solve use sizes
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_copies_Overwrite as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      copies _ _ _ _ _ start.valid (λ i h. writable args.b (unchanged start) i (omega h))
+        λ later copied. finishes (after_copy copied (unchanged start)) λ back can.
+          (grind only (routine, requires, shorter_text args.b args.s),
+            λ i2 i2<n. (grind only (routine, parts, can, i2<n, sizes args.b), (omega wrap,
+              unfold machine in grind only (routine, requires, copied.copied, i2<n)))))

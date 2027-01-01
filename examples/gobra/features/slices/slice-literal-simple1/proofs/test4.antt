@@ -1,0 +1,43 @@
+from goverify.GV.Auto use literals, routine, written
+from goverify.GV.Parts use parts
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use at_index
+use goverify.Generated.features_slices_slice_2dliteral_2dsimple1_test4 as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (grind only routine, (grind only routine,
+      record {
+        meets = deps;
+        lent = nothing_lent;
+        requires = λ lent can. unfold literals in simp written;
+        then = λ r later _ _ returned. record {
+          meets = deps;
+          lent = nothing_lent;
+          requires = λ lent can. unfold literals in simp written;
+          then = λ r2 later2 _ _ returned2.
+              (grind only (routine, returned.frame.own, returned.frame.next, returned2.frame.own),
+                record {
+                  meets = deps;
+                  lent = nothing_lent;
+                  requires = λ lent can.
+                      unfold at_index in
+                      grind only (routine, parts, returned.frame.heap, returned.frame.next,
+                        returned2.frame.heap);
+                  then = λ r3 later3 _ _ returned3.
+                      (grind only (routine, returned.frame.own, returned.frame.next,
+                          returned2.frame.own, returned2.frame.next, returned3.frame.own),
+                        record {
+                          meets = deps;
+                          lent = nothing_lent;
+                          requires = λ lent can.
+                              unfold at_index in
+                              grind only (routine, parts, returned.frame.heap, returned.frame.next,
+                                returned2.frame.heap, returned2.frame.next, returned3.frame.heap);
+                          then = λ r4 later4 _ _ returned4. finishes nothing λ _ _. tt;
+                        });
+                });
+        };
+      })))
