@@ -61,7 +61,7 @@ func (t *translation) pointAt(a *annotation, node ast.Node) point {
 		return found == nil
 	})
 	if found == nil {
-		fail(invalid, a.pos, "%s has no place, because the call at %s is part of a return, an if or a loop", a.place, t.pos(c))
+		fail(invalid, a.pos, "%s has no place, because the call at %s is part of a return, an if, a loop or a defer", a.place, t.pos(c))
 	}
 	return point{a.when, found}
 }

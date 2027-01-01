@@ -1,0 +1,73 @@
+package defers
+
+func (a *Account) lock() {
+    borrows write(a)
+    requires a != nil && !a.locked
+    ensures a.locked && a.balance == old(a.balance)
+}
+
+func (a *Account) unlock() {
+    borrows write(a)
+    requires a != nil && a.locked
+    ensures !a.locked && a.balance == old(a.balance)
+}
+
+func (a *Account) Withdraw(amount int) bool {
+    borrows write(a)
+    requires a != nil && !a.locked && amount >= 0
+    ensures !a.locked
+    ensures result == (amount <= old(a.balance))
+    ensures result implies a.balance == old(a.balance) - amount
+    ensures !result implies a.balance == old(a.balance)
+}
+
+func (p *Printer) restore(indent int) {
+    borrows write(p)
+    requires p != nil
+    ensures p.indent == indent && p.column == old(p.column)
+}
+
+func (p *Printer) newline() {
+    borrows write(p)
+    requires p != nil
+    ensures p.column == p.indent && p.indent == old(p.indent)
+}
+
+func (p *Printer) Block(width int) {
+    borrows write(p)
+    requires p != nil
+    ensures p.indent == old(p.indent)
+    ensures p.column == old(p.indent) + 4
+}
+
+func Share(part, total int) (percent int) {
+    ensures percent <= 100
+    ensures total == 0 implies percent == 0
+    func () {
+        borrows write(&percent)
+        ensures percent <= 100
+        ensures old(percent) <= 100 implies percent == old(percent)
+    }
+}
+
+func (p *Printer) Print(width int, stats *int) {
+    borrows write(p)
+    borrows stats != nil implies write(stats)
+    requires p != nil
+    ensures p.column == old(p.column) + width
+    ensures stats != nil implies *stats == old(*stats) + 1
+}
+
+func Find(xs []int, x int, stats *int) int {
+    borrows read(xs) && write(stats)
+    requires stats != nil
+    ensures *stats == old(*stats) + 1
+    ensures result == -1 || result in 0..len(xs) && xs[result] == x
+    loop { invariant *stats == old(*stats) }
+}
+
+func count(n *int) {
+    borrows write(n)
+    requires n != nil
+    ensures *n == old(*n) + 1
+}

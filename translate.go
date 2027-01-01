@@ -239,15 +239,28 @@ func (s steps) then(rest ir.Cmd) ir.Cmd {
 }
 
 func (v *valueBuilder) callStatement(c *ast.CallExpr) ir.Cmd {
-	if v.source.panics(c) {
-		// Like an index out of range, a panic must never happen. So the
-		// argument doesn't matter and can use unsupported Go.
-		return block(append(v.asserts("before", c, c.Pos()), ir.Reject{}))
+	if cmd := v.neverRuns(c); cmd != nil {
+		return cmd
 	}
 	name, actuals := v.callee(c)
 	if name == "" {
 		v.rejectCall(c)
 	}
+	v.checkOrder(c)
+	var seq steps
+	v.call(c, name, actuals, &seq)
+	return seq.then(ir.Skip{})
+}
+
+// neverRuns translates a call that the proof has to show unreachable. It
+// returns nil for any other call.
+func (v *valueBuilder) neverRuns(c *ast.CallExpr) ir.Cmd {
+	if v.source.panics(c) {
+		// Like an index out of range, a panic must never happen. So the
+		// argument doesn't matter and can use unsupported Go.
+		return block(append(v.asserts("before", c, c.Pos()), ir.Reject{}))
+	}
+	name, _ := v.callee(c)
 	if clause, pos, ok := v.named(v.d.unreachable, name); ok {
 		// Reject before evaluating even the receiver and arguments. Any
 		// execution reaching this statement violates total correctness.
@@ -255,10 +268,7 @@ func (v *valueBuilder) callStatement(c *ast.CallExpr) ir.Cmd {
 		v.sites = append(v.sites, fmt.Sprintf("unreachable %s %s at %s", name, pos, v.position(c)))
 		return ir.Reject{}
 	}
-	v.checkOrder(c)
-	var seq steps
-	v.call(c, name, actuals, &seq)
-	return seq.then(ir.Skip{})
+	return nil
 }
 
 // rejectCall explains why a call that names no known function is unsupported.
@@ -317,6 +327,18 @@ func (v *valueBuilder) helper(c *ast.CallExpr, name string) (int, *ir.Contract) 
 }
 
 func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, seq *steps) ir.Value {
+	n, spec, args := v.arguments(c, name, actuals, seq)
+	out := v.fresh()
+	checks := v.asserts("before", c, c.Pos())
+	seq.add(func(rest ir.Cmd) ir.Cmd {
+		return block(append(slices.Clone(checks), ir.Call{ID: n, Args: record(args), Result: out, Next: rest}))
+	})
+	return ir.Value{Type: resultType(spec.Signature), Node: out}
+}
+
+// arguments evaluates the receiver and the arguments of a call. It also
+// returns the contract of the callee and its index in the program.
+func (v *valueBuilder) arguments(c *ast.CallExpr, name string, actuals []ast.Expr, seq *steps) (int, *ir.Contract, []ir.Value) {
 	if seq == nil {
 		v.reject(c, "helper call in a conditionally evaluated operand")
 	}
@@ -371,12 +393,7 @@ func (v *valueBuilder) call(c *ast.CallExpr, name string, actuals []ast.Expr, se
 			v.reject(c, "incompatible pointer or opaque argument model")
 		}
 	}
-	out := v.fresh()
-	checks := v.asserts("before", c, c.Pos())
-	seq.add(func(rest ir.Cmd) ir.Cmd {
-		return block(append(slices.Clone(checks), ir.Call{ID: n, Args: record(args), Result: out, Next: rest}))
-	})
-	return ir.Value{Type: resultType(spec.Signature), Node: out}
+	return n, spec, args
 }
 
 // Keep the original scalar representation for a single result. Multiple
