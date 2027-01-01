@@ -549,9 +549,9 @@ func DependsOnMemory(v Value) bool {
 }
 
 // Executable reports whether the comparison with Go can evaluate a
-// contract expression. Sets, multisets and dicts have no executable form,
-// and it expands definitions, which is impossible for a recursive one or one
-// that owns memory.
+// contract expression. It expands definitions, which is impossible for a
+// recursive one or one that owns memory. Mathematical types and unknown
+// functions have no executable form.
 func Executable(v Value) bool {
 	switch v.Node.(type) {
 	case Satisfies, Abstract:

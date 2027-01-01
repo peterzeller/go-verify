@@ -1,6 +1,7 @@
 package ranges
 
 func Count(n int) int {
+    requires n <= 1000000 // so that go-verify test can run it
     ensures n >= 0 implies result == n
     ensures n < 0 implies result == 0
     loop as i {

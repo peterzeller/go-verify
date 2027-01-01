@@ -103,11 +103,11 @@ func TestSelfVerification(t *testing.T) {
 		".isReturn", ".inside", ".topLevel", ".record", ".project", ".zero", "/internal/ir.GoSizes", "/internal/ir.IsTuple",
 		"/internal/property.index", "/internal/property/worker.gvBool", "/internal/property/worker.gvIntegers", ".newLibrary", "/internal/antt.(term).isEmpty", "/internal/guard.(Problem).Error",
 		".(param).lexeme", ".sentinel", "/internal/antt.sameBox", "/internal/ir.newFinder", "/internal/antt.newDefinitions", ".visit",
-		".arithmeticOp", "/internal/property.call", ".isLoop", ".isSwitch",
+		".arithmeticOp", "/internal/property.call", ".isLoop", ".isSwitch", ".elementAt",
 	}
 	for _, node := range strings.Fields(`
 		Skip Reject Block Assign If Check Return Break Continue Loop
-		Range Store Bind Call New NewMap Make Append`) {
+		Range Store Bind Call New NewMap Make Append Copy Bytes Visit`) {
 		required = append(required, "/internal/ir.("+node+").command")
 	}
 	for _, node := range strings.Fields(`
@@ -116,7 +116,7 @@ func TestSelfVerification(t *testing.T) {
 		MathBinary Number Permission ErrorValue Input Result Local Const Zero
 		Unary Binary Select Record Access Reslice With Box HasType
 		Unbox UnboxOr Var Counter Deref ApplyBuiltin
-		Abstract Holding Payload SameType Satisfies
+		Abstract Holding Payload SameType Satisfies Visited
 		BuiltBy Component Construct Match`) {
 		required = append(required, "/internal/ir.("+node+").valueNode")
 	}
@@ -164,7 +164,7 @@ func TestSelfVerification(t *testing.T) {
 				delete(seen, key)
 			}
 		}
-		if literals < 31 {
+		if literals < 38 {
 			t.Errorf("%s: only %d function literals", status, literals)
 		}
 		if command == "check" && len(seen) > len(required) {
