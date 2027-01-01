@@ -1,0 +1,127 @@
+-- Functions that were checked on their own make up a program. Each one relies on
+-- the contracts of the functions that it calls. As no function calls itself, not
+-- even through others, this is no circle.
+from Prim.Native.Nat use ℕ, zero, suc, ◌<◌
+use goverify.GV.Cmd as C
+from goverify.GV.Cmd use Calls, Code, Duty
+from goverify.GV.Goroutine use Honest, Keeps_, Kept, Program, Serves
+from goverify.GV.Thread use Fine, Kont, Thread, act, at
+use goverify.GV.Thread as T
+use native.Decide as D
+from std.Option use Option, none, some
+from std.Path use ◌∙◌, ◌≡◌, ap, refl, subst, sym
+
+-- The contracts that functions promise don't change what a program does.
+abbrev Duties : Type 1
+Duties = (A B : Type 0) → ℕ → Option (Duty A B)
+
+abbrev promising : Calls → Duties → Calls
+promising o d = record o { duty = d }
+
+act_same : (o : Calls) (d : Duties) (t : Thread) → act (promising o d) t ≡ act o t
+act_same o d (at q C.reject w s κ) = refl
+act_same o d (at q C.skip w s κ) = refl
+act_same o d (at q (C.assign e) w s κ) = refl
+act_same o d (at q (C.seq a b) w s κ) = refl
+act_same o d (at q (C.bind e k) w s κ) = refl
+act_same o d (at q (C.branch e a b) w s κ) = refl
+act_same o d (at q (C.store l v) w s κ) = refl
+act_same o d (at q (C.fill l n f) w s κ) = refl
+act_same o d (at q (C.alloc i k) w s κ) = refl
+act_same o d (at q (C.call id c a k) w s κ) = refl
+act_same o d (at q (C.loop g t i h m b p) w s κ) = refl
+act_same o d (at q (C.check n e a) w s κ) = refl
+act_same o d (at q C.brk w s κ) = refl
+act_same o d (at q C.cont w s κ) = refl
+act_same o d (at q (C.ret e) w s κ) = refl
+act_same o d (at q (C.sync (C.lock k m g e)) w s κ) = refl
+act_same o d (at q (C.sync (C.unlock k m g e)) w s κ) = refl
+act_same o d (at q (C.sync (C.share k m g e)) w s κ) = refl
+act_same o d (at q (C.sync (C.spawn id c a)) w s κ) = refl
+act_same o d (at q (C.act id c a k) w s κ) = refl
+act_same o d (T.home c q w a m k s κ r w') = refl
+act_same o d (T.asleep w k) = refl
+act_same o d (T.ended w) = refl
+act_same o d (T.stuck w) = refl
+
+same_act : {o : Calls} {d e : Duties} {t : Thread} {a : T.Action}
+    → act (promising o d) t ≡ a
+    → act (promising o e) t ≡ a
+same_act {o} {d} {e} {t} p = act_same o e t ∙ sym (act_same o d t) ∙ p
+
+fine_same : (o : Calls) (d e : Duties) {t : Thread}
+    → Fine (promising o d) t
+    → Fine (promising o e) t
+fine_same o d e {t} (T.fine_step p n l f) =
+    T.fine_step (same_act {o = o} {d = d} {e = e} {t = t} p) n l (fine_same o d e f)
+fine_same o d e {t} (T.fine_wake p a f) =
+    T.fine_wake (same_act {o = o} {d = d} {e = e} {t = t} p) a λ now h. fine_same o d e (f now h)
+fine_same o d e {t} (T.fine_lock p n a i known low f) =
+    T.fine_lock (same_act {o = o} {d = d} {e = e} {t = t} p) n a i known low λ now h.
+      fine_same o d e (f now h)
+fine_same o d e {t} (T.fine_unlock p n a i known has full keeps f) =
+    T.fine_unlock (same_act {o = o} {d = d} {e = e} {t = t} p) n a i known has full keeps λ now h.
+      fine_same o d e (f now h)
+fine_same o d e {t} (T.fine_share p n a full apart keeps f) =
+    T.fine_share (same_act {o = o} {d = d} {e = e} {t = t} p) n a full apart keeps λ now h k.
+      fine_same o d e (f now h k)
+fine_same o d e {t} (T.fine_spawn p n a l child f) =
+    T.fine_spawn (same_act {o = o} {d = d} {e = e} {t = t} p) n a l (fine_same o d e child) λ now h.
+      fine_same o d e (f now h)
+fine_same o d e {t} (T.fine_end p a n) =
+    T.fine_end (same_act {o = o} {d = d} {e = e} {t = t} p) a n
+
+serves_same : (o : Calls) (d e : Duties) {A B : Type 0} {id : ℕ} {c : Duty A B}
+    → Serves (promising o d) id c
+    → Serves (promising o e) id c
+serves_same o d e h = record {
+  code = h.code;
+  known = h.known;
+  keeps = λ w q a hq hw is pre κ k.
+      fine_same o d e
+        (h.keeps w q a hq hw is pre κ λ r w' s g. fine_same o e d (k r w' s g));
+}
+
+abbrev when {κ μ} : {P : Type κ} {A : Type μ} → Dec P → Option A → Option A
+when (yes p) a = a
+when (no n) a = none
+
+-- Only what the functions of a lower rank promise
+abbrev pub below : Calls → (ℕ → ℕ) → ℕ → Calls
+below o rank n = promising o λ A B id. when (D.dec_lt (rank id) n) (o.duty A B id)
+
+-- A function that was checked and calls only functions of a lower rank
+pub record Checked {A B : Type 0} (o : Calls) (rank : ℕ → ℕ) (id : ℕ) (c : Duty A B) : Type 2 where
+  pub program : Program A B
+  pub spec : program.spec ≡ c
+  pub known : o.code A B id ≡ some program.code
+  pub keeps : Keeps_ program
+  pub deps : program.deps (below o rank (rank id))
+
+pub linked : (o : Calls) (rank : ℕ → ℕ)
+    → ((A B : Type 0) (id : ℕ) (c : Duty A B) → o.duty A B id ≡ some c → Checked o rank id c)
+    → Honest o
+linked o rank h A B id c e = go (suc (rank id)) A B id c omega e
+  where
+    lower : (n : ℕ)
+        → ((A B : Type 0) (id : ℕ) (c : Duty A B) → rank id < n → o.duty A B id ≡ some c → Serves o id c)
+        → Honest (below o rank n)
+    lower n f A B id c e = pick (D.dec_lt (rank id) n) refl
+      where
+        pick : (v : Dec (rank id < n)) → D.dec_lt (rank id) n ≡ v → Serves (below o rank n) id c
+        pick (yes p) k =
+            serves_same o o.duty _
+              (f A B id c p (sym (ap (λ v. when v (o.duty A B id)) k) ∙ e))
+        pick (no p) k = let m = sym (ap (λ v. when v (o.duty A B id)) k) ∙ e in absurd cc
+
+    go : (n : ℕ) (A B : Type 0) (id : ℕ) (c : Duty A B)
+        → rank id < n
+        → o.duty A B id ≡ some c
+        → Serves o id c
+    go zero A B id c p e = absurd (omega (p))
+    go (suc n) A B id c p e =
+        let k = h A B id c e in
+        serves_same o _ o.duty
+          (subst (Serves (below o rank (rank id)) id) k.spec
+            (k.keeps (below o rank (rank id)) id
+              (lower (rank id) λ A B j d q f. go n A B j d (omega (p, q)) f) k.deps k.known))

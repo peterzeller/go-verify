@@ -4,23 +4,25 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌ as ◌+ⁿ◌, ◌<◌ as ◌<ⁿ◌, ◌≤◌ as ◌≤ⁿ◌
 from goverify.GV.Access use Held
 use goverify.GV.Cmd as C
-from goverify.GV.Cmd use Calls, Guard, Lends
+from goverify.GV.Cmd use Code, Duty, Part, needs, Calls, Guard, Lends
 from goverify.GV.Goroutine use
-    all_pos, drift_lent, exists_, own_all, solid_later, solid_lent, solid_locked, solid_without
+    Honest, Serves, all_pos, drift_lent, exists_, own_all, solid_later, solid_lent, solid_locked, solid_without
 use goverify.GV.Share as S
 from goverify.GV.Schedule use
     All, Allowed, Ends, Finished, Memory, Moves, Parked, Pick, Turn, append, ends, enter, here,
     leave, lock, moves_lock, moves_share, moves_spawn, moves_step, moves_unlock, moves_wake, publish,
     replace, take, there, total, unlock
 from goverify.GV.Thread use
-    Action, At, Fine, Local, Locked, Meanwhile, Solid, Thread, act, all_of, asleep, fails, fine_end,
+    at, stop, Action, At, Fine, Local, Locked, Meanwhile, Solid, Thread, act, all_of, asleep, fails, fine_end,
     fine_lock, fine_share, fine_spawn, fine_step, fine_unlock, fine_wake, finished, guard_of, locks,
     shares, spawns, steps, unlocks, wakes, world
+from goverify.GV.Access use Is
+from goverify.GV.Expr use Says
 from goverify.GV.Facts use same_refl
 from goverify.GV.Sound use same_eq
 from goverify.GV.Vc use
     Agrees, Below, Granted, Grows, Keeps, freed, given, protected, starting, without
-from goverify.GV.World use Bounded, Full, Loc, Lock, Shares, Val, Valid, World, hold, same
+from goverify.GV.World use seen, Bounded, Full, Loc, Lock, Shares, Val, Valid, World, hold, same
 use native.Decide as D
 from native.Rat use ℚ, 𝟘, 𝟙, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
@@ -121,7 +123,7 @@ two : {o : Calls} {t t' : Thread} → Tree o t → Tree o t' → (u : Thread) �
 two h h' _ first = h
 two h h' u (later k) = one h' u k
 
-some_is : {A : Type 0} {a b : A} → some a ≡ some b → a ≡ b
+some_is {κ} : {A : Type κ} {a b : A} → some a ≡ some b → a ≡ b
 some_is {A} {a} {b} e = ap (λ x. from_some x) e
   where
     from_some : Option A → A
@@ -1628,3 +1630,68 @@ together {o} {g} {ts} (calm f) inv =
       let (a, b) =
           step n.pick inv (map_all n.rest (λ v e. idle_of (act o v) e) n.alone) n.moves in
       together (f _ _ n.pick _ a) b
+
+-- A whole program: one goroutine starts to run the function `id`. Nothing is
+-- shared yet, and the goroutine keeps no mutex locked when it ends.
+pub starts : {A B : Type 0} (o : Calls) (id : ℕ) (c : Duty A B) (f : Code A B)
+      (w : World) (q : Shares) (a : A)
+    → Honest o
+    → o.duty A B id ≡ some c
+    → o.code A B id ≡ some f
+    → Part q
+    → Solid w
+    → ((l : Loc) → w.locks l ≡ none)
+    → ((l : Loc) → w.held l ≡ false)
+    → Is (needs c.base w a) q w.own
+    → Says (c.base.pre w a)
+    → ((r : B) (v : World) (m : Loc) → c.debts (seen w) a r v.held m ≡ false)
+    → Ends o
+        (record {
+          heap = w.heap;
+          next = w.next;
+          growth = w.growth;
+          locks = w.locks;
+          taken = λ _. false;
+        })
+        (at q (f.body w a) w (f.vars a) stop ∷ [])
+starts o id c f w q a honest promised known hq hw none_shared none_held is pre pays =
+    together (calm_all (t ∷ []) (fine, tt)) (record {
+      owner = λ l. goroutines;
+      good =
+          (record {
+            fine = fine;
+            placed = record {
+              solid = hw;
+              next = omega;
+              growth = refl;
+              locks = λ l i e. e;
+              heap = λ l z. refl;
+              known = λ l e. absurd (false≢true (sym (none_held l) ∙ e));
+            };
+            current = λ e. record { heap = refl; next = refl; locks = refl };
+          }, tt);
+      fits = record {
+        total_ = λ l. S.trans (S.le_of_eq (S.sum_zero (all_of w l) 𝟘 refl)) (hw.total l);
+        others = λ l e. absurd cc;
+        fresh = λ l e. refl;
+        shared = λ l i e. let n = sym (none_shared l) ∙ e in absurd cc;
+        free = λ l i e n. let n = sym (none_shared l) ∙ e in absurd cc;
+        holds = λ l. rw (none_held l) refl;
+      };
+      single = inr tt;
+    })
+  where
+    serves : Serves o id c
+    serves = honest _ _ id c promised
+
+    t : Thread
+    t = at q (f.body w a) w (f.vars a) stop
+
+    same_code : serves.code ≡ f
+    same_code = some_is (sym serves.known ∙ known)
+
+    fine : Fine o t
+    fine =
+        subst (λ f. Fine o (at q (f.body w a) w (f.vars a) stop)) same_code
+          (serves.keeps w q a hq hw is pre stop λ r v s k.
+            fine_end refl refl λ m. k.held m ∙ pays r w m)
