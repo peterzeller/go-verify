@@ -27,7 +27,8 @@ type valueBuilder struct {
 
 	deferred []deferral // the calls that a return has to run, see deferCall
 	joins    bool       // in a branch that the statements after its if can follow
-	exit     *exit      // of the switch that a break leaves, see leaveSwitch
+	jumps    map[*ast.BranchStmt]jump
+	frames   []*frame // the loops and switches around the current statement
 }
 
 // Both contracts and executable code contain Go expressions. Only an

@@ -1,0 +1,78 @@
+from Prim.Native.Nat use ℕ, ◌<◌
+from goverify.GV.Auto use constants, routine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Facts use eq_of_eqb, eqb_ne
+from goverify.GV.Parts use parts
+from goverify.GV.Permission use readable
+from goverify.GV.Proof use can_read, held_read, reads_old, unchanged, writes_old
+from goverify.GV.Solve use at_hold, below_next, nil_empty, sizes
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, finishes, goes_on, index, ranges, reads
+from goverify.GV.World use Bits, Shares, World, at_index, bits, mem_bits
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_labels_Indent as G
+from std.Logic use ◌≢◌
+from std.Path use refl, ◌≡◌
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args) where
+  abbrev byte : World → ℕ → Bits 8
+  byte now j = at_index mem_bits now args.line j
+
+  body : G.Loop1_body q w args o args.line
+  body now u here test =
+      let at = index args.line {i = u.loop1_index} test in
+      let before : (j : ℕ) → j < u.loop1_index → byte now j ≢ bits 8 32 → byte now j ≡ bits 8 9 =
+        λ j j<i other.
+          ((here.invariant.1.1 j (omega (wrap, here.invariant, j<i))).1
+            (grind only (routine, held_read start here.owned, j<i, test), other)).1 in
+      (reads at now (readable args.line start.part here.owned),
+        record {
+          then = λ yes. goes_on at.inside here.owned (omega (wrap, here.invariant),
+              λ i2 i2<n.
+                ((grind only (routine, parts, here.invariant, held_read start here.owned, test,
+                      i2<n, sizes args.line, nil_empty args.line),
+                    tt),
+                  λ given2. (grind only (routine, here.invariant, i2<n, given2),
+                    below_next (λ j. byte now j ≢ bits 8 32 → byte now j ≡ bits 8 9) u.loop1_index
+                      before
+                      (λ other.
+                        let here_is = rw at.now.0 at yes in
+                        eq_of_eqb (grind only (here_is, eqb_ne other)))
+                      i2 (omega (wrap, here.invariant, i2<n, test)) given2.1)));
+          otherwise = λ no. finishes here.owned λ back can. (omega (wrap, here.invariant),
+              (grind only (routine, here.invariant, can),
+              (λ i3 i3<n. ((grind only (routine, here.invariant, can, i3<n), tt),
+                λ given3. (grind only (routine, here.invariant, can, i3<n, given3),
+                  grind only (routine, here.invariant, can, i3<n, given3))),
+              λ given4.
+                ((grind only (routine, parts, here.invariant, can, given4, sizes args.line,
+                      nil_empty args.line),
+                    grind only (routine, here.invariant, no, can, given4)),
+                  (grind only (routine, parts, here.invariant, can, given4, sizes args.line,
+                    nil_empty args.line),
+                  grind only (routine, here.invariant, no, can, given4))))));
+        })
+
+  exit : G.Loop1_exit q w args o args.line
+  exit now u here test = finishes here.owned λ back can. (omega (wrap, here.invariant),
+      (grind only (routine, here.invariant, can),
+      (λ i4 i4<n. ((grind only (routine, here.invariant, can, i4<n), tt),
+        λ given5. (grind only (routine, here.invariant, can, i4<n, given5),
+          grind only (routine, here.invariant, can, i4<n, given5))),
+      λ given6.
+        ((grind only
+              (routine, parts, here.invariant, can, given6, sizes args.line, nil_empty args.line),
+            grind only (routine, parts, here.invariant, test, can, given6, sizes args.line,
+              nil_empty args.line)),
+          (grind only
+            (routine, parts, here.invariant, can, given6, sizes args.line, nil_empty args.line),
+          grind only (routine, parts, here.invariant, test, can, given6, sizes args.line,
+            nil_empty args.line))))))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      ranges (unchanged start) (unfold constants in refl,
+          λ i i<n. ((grind only (routine, i<n), tt),
+            λ given. (grind only (routine, i<n), grind only (routine, i<n))))
+        (body w q args o start) (exit w q args o start))

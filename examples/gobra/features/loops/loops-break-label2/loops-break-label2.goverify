@@ -2,7 +2,6 @@
 
 package pkg
 
-// TODO go-verify does not support labels yet.
 func foo() {
     loop 1 {
         invariant 0 <= i
@@ -21,6 +20,7 @@ func foo() {
         invariant k < 15
         invariant 0 <= l
         invariant l < 15
+        invariant contains5 == (a[k][l] == 5)
         decreases 15 - integer(i)
     }
     loop 4 {
@@ -30,9 +30,9 @@ func foo() {
         invariant k < 15
         invariant 0 <= l
         invariant l < 15
+        invariant contains5 == (a[k][l] == 5)
         decreases 15 - integer(j)
     }
-    // gobra-note[array]: invariant contains5 == (a[k][l] == 5)
 }
 
 func assert(ok bool) {

@@ -27,12 +27,12 @@ func (a *annotation) countIterations(l *logic, index ir.Value) {
 	l.names[a.iterations] = index
 }
 
-func (v *valueBuilder) loopBody(prefix []ir.Cmd, body *ast.BlockStmt) ir.Cmd {
+// loopBody translates the body after a prefix, which depends on no jump.
+func (v *valueBuilder) loopBody(loop ast.Stmt, prefix []ir.Cmd, body *ast.BlockStmt) ir.Cmd {
 	v.loops++
-	outer := v.exit
-	v.exit = nil // a break leaves the loop
-	defer func() { v.loops--; v.exit = outer }()
-	return block(slices.Concat(prefix, v.statements(body.List)))
+	reset := v.enter(loop, v.jumpsInto(loop))
+	defer func() { v.loops--; v.exit() }()
+	return block(slices.Concat(reset, prefix, v.statements(body.List)))
 }
 
 func (v *valueBuilder) forLoop(x *ast.ForStmt) ir.Cmd {
@@ -45,7 +45,8 @@ func (v *valueBuilder) forLoop(x *ast.ForStmt) ir.Cmd {
 	}
 	body := guard.Ptr(x.Body)
 	logic := v.loopLogic(body)
-	l := ir.Loop{Test: boolLiteral(true), Invariant: logic.clauses(spec.invariants), Measure: logic.measure(spec.measure)}
+	unset, after := v.passing(x)
+	l := ir.Loop{Test: boolLiteral(true), Invariant: conjoinAll(unset, logic.clauses(spec.invariants)), Measure: logic.measure(spec.measure)}
 	var prefix []ir.Cmd
 	switch {
 	case x.Cond == nil:
@@ -55,9 +56,9 @@ func (v *valueBuilder) forLoop(x *ast.ForStmt) ir.Cmd {
 	default:
 		l.Test = v.expr(x.Cond)
 	}
-	l.Body = v.loopBody(prefix, body)
+	l.Body = v.loopBody(x, prefix, body)
 	l.Post = v.statement(x.Post)
-	return l
+	return block(append([]ir.Cmd{l}, after...))
 }
 
 func (v *valueBuilder) rangeLoop(x *ast.RangeStmt) ir.Cmd {
@@ -92,11 +93,12 @@ func (v *valueBuilder) rangeLoop(x *ast.RangeStmt) ir.Cmd {
 	index := ir.Value{Type: guard.Predeclared(types.Int), Node: ir.Counter(r.Counter)}
 	logic := v.loopLogic(body)
 	spec.countIterations(logic, index)
-	r.Invariant = logic.clauses(spec.invariants)
+	unset, after := v.passing(x)
+	r.Invariant = conjoinAll(unset, logic.clauses(spec.invariants))
 	// Go evaluates the slice once and reads each element from memory.
 	element := ir.Value{Type: sl.Elem(), Node: ir.Access{X: ir.Value{Type: src.Type, Node: r.ID}, Index: index}}
-	r.Body = v.loopBody(v.rangeVars(x, index, element), body)
-	return seq.then(r)
+	r.Body = v.loopBody(x, v.rangeVars(x, index, element), body)
+	return block(append([]ir.Cmd{seq.then(r)}, after...))
 }
 
 // rangeVars sets the variables of an iteration.
@@ -124,15 +126,16 @@ func (v *valueBuilder) arrayRange(x *ast.RangeStmt, spec *annotation, src ir.Val
 	spec.countIterations(logic, index)
 	bounds := conjoin(boolNode(ir.Binary{Op: token.LEQ, X: constInt(0), Y: index}), boolNode(ir.Binary{Op: token.LEQ, X: index, Y: size}))
 	element := ir.Value{Type: a.Elem(), Node: ir.Access{X: list, Index: index}}
+	unset, after := v.passing(x)
 	loop := ir.Loop{
 		Test:      boolNode(ir.Binary{Op: token.LSS, X: index, Y: size}),
-		Invariant: conjoin(bounds, logic.clauses(spec.invariants)),
+		Invariant: conjoin(bounds, conjoinAll(unset, logic.clauses(spec.invariants))),
 		Measure:   integer(ir.MathBinary{Op: token.SUB, X: integer(ir.Mathematical{X: size}), Y: integer(ir.Mathematical{X: index})}),
-		Body:      v.loopBody(v.rangeVars(x, index, element), x.Body),
+		Body:      v.loopBody(x, v.rangeVars(x, index, element), x.Body),
 		Post:      ir.Assign{Var: counter, Value: ir.Value{Type: intType(), Node: ir.Binary{Op: token.ADD, X: index, Y: constInt(1)}}},
 	}
-	return ir.Block{List: []ir.Cmd{
+	return block(append([]ir.Cmd{
 		ir.Assign{Var: counter, Value: zero(intType())},
 		ir.Bind{ID: list.Node.(ir.Local), RHS: src, Next: loop},
-	}}
+	}, after...))
 }

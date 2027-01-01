@@ -132,6 +132,7 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 | [Register and Index](examples/panics/panics.goverify) | Prove that a [`panic`](docs/goverify.md#panics) is never reached |
 | [Withdraw, Block and Share](examples/defers/defers.goverify) | [Defer](docs/goverify.md#deferred-calls) calls to unlock, to restore a value and to change a named result |
 | [Days, Grade and Size](examples/switches/switches.goverify) | Pick a case by value, condition or dynamic type with [`switch`](docs/goverify.md#switch-statements) |
+| [Indent, FirstNew and Pair](examples/labels/labels.goverify) | Leave several loops or a switch with [labels](docs/goverify.md#labels) |
 | [Max, Wipe and Session](examples/variadic/variadic.goverify) | Call [variadic functions](docs/goverify.md#variadic-functions) with single arguments, a slice or the results of a call |
 | [Join3, Fold and Drain](examples/interfaces) | Call methods under [interface contracts](docs/goverify.md#interface-contracts) that link each value to a mathematical model, for plain values, objects and wrappers |
 | [Mirror and Swap](examples/models) | Describe a tree of pointers and a stack behind an interface with [mathematical types](docs/goverify.md#mathematical-types) and definitions that work for every element type |

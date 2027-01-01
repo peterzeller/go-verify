@@ -1,0 +1,42 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, continues, finishes, loops
+from goverify.GV.World use Shares, World
+use goverify.Generated.features_loops_loops_2dbreak_2dlabel1_foo as G
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (deps : G.deps w args o) where
+  body : G.Loop1_body q w args o
+  body now u here test =
+      loops nothing (grind only routine) (grind only routine)
+        (λ now2 u2 here2 test2. record {
+          then = λ yes. finishes nothing λ _ _. tt;
+          otherwise = λ no. record {
+            meets = deps;
+            lent = nothing_lent;
+            requires = λ lent can. grind only (routine, no);
+            then = λ r later _ _ returned.
+                continues nothing (grind only routine) (grind only (routine, no)) tt;
+          };
+        })
+        λ now2 u2 here2 test2. record {
+          then = λ yes2. finishes nothing λ _ _. tt;
+          otherwise = λ no2. record {
+            meets = deps;
+            lent = nothing_lent;
+            requires = λ lent can. grind only (routine, test2);
+            then = λ r2 later2 _ _ returned2.
+                continues nothing (grind only routine) (grind only (routine, test2)) tt;
+          };
+        }
+
+  exit : G.Loop1_exit q w args o
+  exit now u here test = finishes nothing λ _ _. tt
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      loops nothing (grind only routine) tt (body w q args o start deps)
+        (exit w q args o start deps))

@@ -1,0 +1,99 @@
+from Prim.Native.Nat use ℕ, ◌<◌
+from goverify.GV.Auto use routine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Facts use in_region, ne_of_eqb
+from goverify.GV.Parts use parts
+from goverify.GV.Proof use can_read, held_read, reads_old, unchanged, writes_old
+from goverify.GV.Solve use at_kept, below_next, nil_empty, sizes, text_len_is, words
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, finishes, goes_on, index, ranges
+from goverify.GV.World use Shares, World, at_index, elem, mem_bits, to_int, word
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_labels_FirstNew as G
+from native.Int use up
+from std.Logic use ◌≢◌
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args) where
+  body : G.Loop1_body q w args o args.xs
+  body now u here test =
+      let at = index args.xs {i = u.loop1_index} test in
+      (grind only (routine, parts, here.invariant, held_read start here.owned, test, sizes args.xs,
+          nil_empty args.xs, sizes args.old, nil_empty args.old),
+        ranges here.owned (grind only (routine, here.invariant),
+            λ i i<n. (omega (wrap, here.invariant, i<n), (omega (wrap, here.invariant, i<n),
+              omega (wrap, here.invariant, i<n))))
+          (λ now2 u2 here2 test2.
+            let at2 = index args.old {i = u2.loop2_index} test2 in
+            let same : (i : ℕ)
+                → i < args.xs.size
+                → at_index mem_bits now2 args.xs i ≡ at_index mem_bits now args.xs i =
+              λ i i<n.
+                let l = elem args.xs i in
+                let old = reads_old start l (rw (in_region args.xs i i<n) refl) in
+                at_kept mem_bits {w = w} args.xs i (here2.frame.heap l old refl)
+                ∙ sym (at_kept mem_bits {w = w} args.xs i (here.frame.heap l old refl)) in
+            (grind only (routine, parts, here.invariant, held_read start here.owned,
+                here2.invariant, held_read start here2.owned, test2, sizes args.xs,
+                nil_empty args.xs, sizes args.old, nil_empty args.old),
+              record {
+                then = λ yes. record {
+                  then = λ yes2. goes_on at.inside here2.owned tt;
+                  otherwise = λ no2. finishes here2.owned λ back can.
+                      (grind only (routine, here.invariant, here2.invariant, yes, no2, can),
+                        (grind only (routine, here.invariant, here2.invariant, yes, no2, can),
+                        λ given i2 i2<n.
+                          (grind only (routine, here.invariant, here2.invariant, can, given, i2<n),
+                            (grind only (routine, here.invariant, here2.invariant, yes, no2, can,
+                              given, i2<n),
+                            grind only (routine, here.invariant, here2.invariant, yes, no2, can,
+                              given, i2<n)))));
+                };
+                otherwise = λ no.
+                    goes_on at2.inside here2.owned
+                      (grind only (routine, here.invariant, here2.invariant),
+                        λ i3 i3<n.
+                          (grind only (routine, parts, here.invariant, held_read start here.owned,
+                              here2.invariant, held_read start here2.owned, test2, i3<n,
+                              sizes args.xs, nil_empty args.xs, sizes args.old, nil_empty args.old),
+                            (grind only (routine, parts, here.invariant, held_read start here.owned,
+                              test, here2.invariant, held_read start here2.owned, test2, i3<n,
+                              sizes args.xs, nil_empty args.xs, sizes args.old, nil_empty args.old),
+                            below_next
+                              (λ j.
+                                at_index mem_bits now2 args.old j
+                                ≢ at_index mem_bits now2 args.xs (up (to_int (word u.loop1_index))))
+                              u2.loop2_index
+                              (λ j j<i. (here2.invariant.1.1 j (omega (wrap, j<i, test2))).1.1)
+                              (λ e. ne_of_eqb (rw at2.now.0 at no) (
+                                sym (
+                                  same (up (to_int (word u.loop1_index)))
+                                    (omega (wrap, at.inside, test)))
+                                ∙ sym e))
+                              i3 (omega (wrap, here2.invariant, i3<n, test2)))));
+              }))
+          λ now2 u2 here2 test2. record {
+            then = λ yes3. goes_on at.inside here2.owned tt;
+            otherwise = λ no3. finishes here2.owned λ back can.
+                (omega (wrap, here.invariant, here2.invariant),
+                  (omega (words, text_len_is, here.invariant, held_read start here.owned, test,
+                    here2.invariant, held_read start here2.owned, test2, no3),
+                  λ given2 i4 i4<n.
+                    (grind only (routine, here.invariant, here2.invariant, can, given2, i4<n),
+                      (grind only (routine, parts, here.invariant, here2.invariant, test2, can,
+                        given2, i4<n, sizes args.xs, nil_empty args.xs, sizes args.old,
+                        nil_empty args.old),
+                      grind only (routine, parts, here.invariant, here2.invariant, test2, can,
+                        given2, i4<n, sizes args.xs, nil_empty args.xs, sizes args.old,
+                        nil_empty args.old)))));
+          })
+
+  exit : G.Loop1_exit q w args o args.xs
+  exit now u here test = finishes here.owned λ back can. (grind only (routine, here.invariant, can),
+      (omega (wrap, here.invariant),
+      λ given3 i5 i5<n. (grind only (routine, here.invariant, can, given3, i5<n),
+        (omega (wrap, here.invariant, given3, i5<n), omega (wrap, here.invariant, given3, i5<n)))))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    (tt, λ requires. ranges (unchanged start) tt (body w q args o start) (exit w q args o start))

@@ -1,0 +1,39 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, continues, finishes, loops
+from goverify.GV.World use Shares, World
+from goverify.GV.Wrap use wrap
+use goverify.Generated.F as G
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args) where
+  body : G.Loop1_body q w args o
+  body now u here test =
+      loops nothing (grind only routine)
+        (grind only (routine, here.invariant), grind only (routine, here.invariant))
+        (λ now2 u2 here2 test2.
+          loops nothing (grind only routine) (grind only routine,
+              (grind only (routine, here.invariant), grind only (routine, here2.invariant)))
+            (λ now3 u3 here3 test3. record {
+              then = λ yes. finishes nothing λ back can. omega wrap;
+              otherwise = λ no.
+                  continues nothing (grind only routine) (grind only (routine, no))
+                    (grind only (routine, here.invariant), grind only (routine, no));
+            })
+            λ now3 u3 here3 test3. record {
+              then = λ yes2. finishes nothing λ back can. grind only (routine, test3);
+              otherwise = λ no2.
+                  continues nothing (grind only routine) (grind only (routine, test3))
+                    (grind only (routine, here.invariant), grind only (routine, test3));
+            })
+        λ now2 u2 here2 test2. finishes nothing λ back can. grind only (routine, test2)
+
+  exit : G.Loop1_exit q w args o
+  exit now u here test = finishes nothing λ back can. grind only (routine, here.invariant, test)
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      loops nothing (grind only routine) (grind only routine, grind only routine)
+        (body w q args o start) (exit w q args o start))

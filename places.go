@@ -17,8 +17,8 @@ import (
 // The number is 0 if it is left out.
 type place struct {
 	when   string // before, after, or "" for the contract of a loop
-	kind   string // loop, if, switch, call or return
-	callee string // for a call: F, T.M, pkg.F or pkg.T.M
+	kind   string // loop, if, switch, call, label or return
+	callee string // for a call: F, T.M, pkg.F or pkg.T.M, or the name of a label
 	number int
 }
 
@@ -89,6 +89,8 @@ func (t *translation) placeNodes(kind, callee string) []ast.Node {
 			found = kind == "switch"
 		case *ast.ReturnStmt:
 			found = kind == "return"
+		case *ast.LabeledStmt:
+			found = kind == "label" && x.Label.Name == callee
 		case *ast.CallExpr:
 			found = kind == "call" && t.calledName(x) == callee
 		}
@@ -173,7 +175,9 @@ func (t *translation) matchPlaces() {
 			at := t.pointAt(a, node)
 			t.points[at] = append(t.points[at], a)
 		}
-		a.number = n
+		if a.kind != "label" {
+			a.number = n
+		}
 		t.sites = append(t.sites, a.place.String()+" at "+t.pos(t.start(node)).String()+" contract "+a.pos.String())
 		for _, clause := range a.clauses {
 			t.sites = append(t.sites, strings.Join(strings.Fields(clause), " "))
@@ -302,12 +306,14 @@ func (p *parser) annotation(d *declaration, first lexeme, data []byte) *annotati
 				a.callee += "." + p.name().text
 			}
 		case "label":
-			fail(unsupported, kind.pos, "%s is unsupported, because Go functions with a label are", a.place)
+			a.callee = p.name().text
 		default:
-			fail(invalid, kind.pos, "expected loop, if, switch, call or return after %s", a.when)
+			fail(invalid, kind.pos, "expected loop, if, switch, call, label or return after %s", a.when)
 		}
 	}
 	switch num := p.cur(); {
+	case num.tok == token.INT && a.kind == "label":
+		fail(invalid, num.pos, "%s has no number, because a label is unique", a.place)
 	case num.tok == token.INT:
 		a.number = p.number()
 	case isLoop && (num.text == "var" || num.text == "named"):

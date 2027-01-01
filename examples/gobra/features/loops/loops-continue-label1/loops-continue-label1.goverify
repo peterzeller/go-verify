@@ -3,7 +3,7 @@
 package pkg
 
 // gobra-diff[measure]: `decreases 0`.
-// TODO go-verify does not support labels yet.
+// TODO the loop never ends; go-verify always proves termination, and Gobra only if a measure is stated.
 func foo() {
     loop 1 {
         invariant x == false

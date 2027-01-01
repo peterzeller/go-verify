@@ -1,0 +1,150 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use after_store, unchanged
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Wrap use wrap
+use goverify.Generated.F as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (grind only (routine, start.writes, requires),
+      record {
+        then = λ yes. (grind only (routine, start.writes, requires),
+            record {
+              then = λ yes2. record {
+                then = λ yes3. record {
+                  then = λ yes4. record {
+                    meets = deps;
+                    lent = record {
+                      apart = grind only routine;
+                      full = grind only (routine, start.writes);
+                      part = grind only routine;
+                    };
+                    requires = λ lent can. grind only (routine, requires);
+                    then = λ r later _ _ returned.
+                        finishes
+                          (record {
+                            apart = grind only routine;
+                            full = grind only (routine, returned.gains.full);
+                            part = grind only routine;
+                          })
+                          λ back can. ((grind only (routine, start.writes, requires), tt),
+                            λ given. (grind only (routine, can, given), omega wrap));
+                  };
+                  otherwise = λ no4. finishes (unchanged start) λ back can.
+                      ((grind only (routine, no4), tt),
+                        λ given2. (grind only (routine, no4), grind only (routine, no4)));
+                };
+                otherwise = λ no3. (grind only (routine, requires),
+                    record {
+                      owned = grind only (routine, no3);
+                      then = record {
+                        then = λ yes5. record {
+                          meets = deps;
+                          lent = record {
+                            apart = grind only routine;
+                            full = grind only (routine, start.writes);
+                            part = grind only routine;
+                          };
+                          requires = λ lent can. grind only (routine, requires);
+                          then = λ r2 later2 _ _ returned2.
+                              finishes
+                                (record {
+                                  apart = grind only routine;
+                                  full = grind only (routine, no3);
+                                  part = grind only routine;
+                                })
+                                λ back can. ((grind only (routine, no3), tt),
+                                  λ given3. (grind only (routine, no3), grind only (routine, no3)));
+                        };
+                        otherwise = λ no5. finishes (after_store (unchanged start)) λ back can.
+                            ((grind only (routine, no3), tt),
+                              λ given4. (grind only (routine, no3), grind only (routine, no3)));
+                      };
+                    });
+              };
+              otherwise = λ no2. record {
+                then = λ yes6. record {
+                  then = λ yes7. record {
+                    meets = deps;
+                    lent = record {
+                      apart = grind only routine;
+                      full = grind only (routine, start.writes);
+                      part = grind only routine;
+                    };
+                    requires = λ lent can. grind only (routine, requires);
+                    then = λ r3 later3 _ _ returned3.
+                        finishes
+                          (record {
+                            apart = grind only routine;
+                            full = grind only (routine, yes6);
+                            part = grind only routine;
+                          })
+                          λ back can. ((grind only (routine, yes6), tt),
+                            λ given5. (grind only (routine, yes6), grind only (routine, yes6)));
+                  };
+                  otherwise = λ no7. finishes (unchanged start) λ back can.
+                      ((grind only (routine, yes6), tt),
+                        λ given6. (grind only (routine, yes6), grind only (routine, yes6)));
+                };
+                otherwise = λ no6. (grind only (routine, requires),
+                    record {
+                      owned = grind only (routine, start.writes, requires);
+                      then = record {
+                        then = λ yes8. record {
+                          meets = deps;
+                          lent = record {
+                            apart = grind only routine;
+                            full = grind only (routine, start.writes);
+                            part = grind only routine;
+                          };
+                          requires = λ lent can. grind only (routine, requires);
+                          then = λ r4 later4 _ _ returned4.
+                              finishes
+                                (record {
+                                  apart = grind only routine;
+                                  full = grind only (routine, returned4.gains.full);
+                                  part = grind only routine;
+                                })
+                                λ back can. ((grind only (routine, start.writes, requires), tt),
+                                  λ given7. (grind only (routine, can, given7),
+                                    grind only (routine, no2, given7)));
+                        };
+                        otherwise = λ no8. finishes (after_store (unchanged start)) λ back can.
+                            ((grind only (routine, no8), tt),
+                              λ given8. (grind only (routine, no8), grind only (routine, no8)));
+                      };
+                    });
+              };
+            });
+        otherwise = λ no. record {
+          then = λ yes9. record {
+            then = λ yes10. record {
+              meets = deps;
+              lent = record {
+                apart = grind only routine;
+                full = grind only routine;
+                part = grind only routine;
+              };
+              requires = λ lent can. grind only (routine, yes9);
+              then = λ r5 later5 _ _ returned5.
+                  finishes
+                    (record {
+                      apart = grind only routine;
+                      full = grind only (routine, yes9);
+                      part = grind only routine;
+                    })
+                    λ back can. ((grind only (routine, yes9), tt),
+                      λ given9. (grind only (routine, yes9), grind only (routine, yes9)));
+            };
+            otherwise = λ no10. finishes (unchanged start) λ back can. ((grind only (routine, yes9),
+                  tt),
+                λ given10. (grind only (routine, yes9), grind only (routine, yes9)));
+          };
+          otherwise = λ no9. (grind only (routine, requires),
+              record {
+                owned = grind only (routine, start.writes, requires);
+                then = grind only (routine, start.writes, requires, no);
+              });
+        };
+      }))

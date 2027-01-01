@@ -1,0 +1,42 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use nothing, nothing_asked
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Wrap use wrap
+use goverify.Generated.F as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes. record {
+        then = λ yes2. finishes nothing λ _ _. tt;
+        otherwise = λ no2. (grind only (routine, no2), nothing_asked,
+            record {
+              then = λ yes3. record {
+                then = λ yes4. finishes nothing λ _ _. tt;
+                otherwise =
+                    λ no4. (grind only (routine, no2), nothing_asked, finishes nothing λ _ _. tt);
+              };
+              otherwise = λ no3. record {
+                then = λ yes5. finishes nothing λ _ _. tt;
+                otherwise =
+                    λ no5. (grind only (routine, no2), nothing_asked, finishes nothing λ _ _. tt);
+              };
+            });
+      };
+      otherwise = λ no. record {
+        then = λ yes6. finishes nothing λ _ _. tt;
+        otherwise = λ no6. (grind only (routine, no), nothing_asked,
+            record {
+              then = λ yes7. record {
+                then = λ yes8. finishes nothing λ _ _. tt;
+                otherwise =
+                    λ no8. (grind only (routine, no8), nothing_asked, finishes nothing λ _ _. tt);
+              };
+              otherwise = λ no7. record {
+                then = λ yes9. finishes nothing λ _ _. tt;
+                otherwise = λ no9. (omega wrap, nothing_asked, finishes nothing λ _ _. tt);
+              };
+            });
+      };
+    })
