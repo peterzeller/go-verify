@@ -63,8 +63,8 @@ func TestPlaces(t *testing.T) {
 // An assert before a call sees the variables and the memory of that moment.
 func TestAssertCommands(t *testing.T) {
 	p := load(fixture(t, "asserts"), "").translate("Clamp").program
-	list := p.Body.(ir.Block).List[0].(ir.Block).List
-	if _, ok := list[0].(ir.If); !ok || len(list) != 3 || list[1].(ir.Check).ID != 1 || list[2].(ir.Check).ID != 2 || len(p.Asserts) != 2 {
+	list := p.Body.(ir.Block).List
+	if _, ok := list[0].(ir.If); !ok || len(list) != 4 || list[1].(ir.Check).ID != 1 || list[2].(ir.Check).ID != 2 || len(p.Asserts) != 2 {
 		t.Fatalf("expected both asserts after the whole statement: %#v", p.Body)
 	}
 	containsAll(t, load(fixture(t, "asserts"), "").translate("OrNew").module(), "C.check")
