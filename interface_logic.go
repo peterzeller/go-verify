@@ -291,6 +291,9 @@ func (l *logic) satisfies(x *expr) ir.Value {
 	if test, ok := l.builtBy(v, x); ok {
 		return test
 	}
+	if test, ok := l.guardedBy(x); ok {
+		return test
+	}
 	c := l.src.contractNamed(l.binding.spec, x.text)
 	if c == nil {
 		fail(invalid, x.pos, "unknown contract %s", x.text)

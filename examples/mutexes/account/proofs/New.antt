@@ -1,0 +1,9 @@
+-- Unfinished proof b2252eb63b2c: go-verify prove replaces it until you edit it.
+-- antt info FILE:LINE:COLUMN shows what a hole asks for.
+from goverify.GV.Sound use Conditions
+use goverify.Generated.examples_mutexes_account_New as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    (tt, λ requires.
+      ?rest)

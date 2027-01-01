@@ -1,0 +1,12 @@
+-- Unfinished proof 22b4315338a3: go-verify prove replaces it until you edit it.
+-- antt info FILE:LINE:COLUMN shows what a hole asks for.
+from goverify.GV.Sound use Conditions
+use goverify.Generated.examples_mutexes_account_Transfer as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps =
+    ((tt, λ given. (tt, λ given2. (tt, λ given3. (tt, λ given4. ((?defined4, (?defined3, (?defined2, (?defined, tt)))), λ _. (tt, λ _. (tt, λ _. (tt, λ _. (tt, λ _. tt))))))))), λ requires.
+      (?safe, (?safe2, (?safe3, (?safe4, record {
+        then = λ yes. ?rest;
+        otherwise = λ no. ?rest2;
+      })))))

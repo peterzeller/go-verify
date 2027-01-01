@@ -347,6 +347,10 @@ func (p *parser) expression(minPrec int) *expr {
 		p.pop()
 		if form == satisfiesExpr {
 			x = &expr{lexeme: p.qualifiedName(), form: form, args: []*expr{x}}
+			if p.eat("(") { // the contract of a mutex
+				x.args = append(x.args, p.arguments()...)
+				x.types = []*typeRef{}
+			}
 			continue
 		}
 		if form != implicationExpr {
@@ -529,7 +533,9 @@ type declaration struct {
 	body                       *expr    // only for a definition
 	defResult                  *typeRef // only for a definition
 	borrows, requires, ensures clauseList
-	decreases                  clauseList // at most one
+	decreases                  clauseList   // at most one
+	waits                      clauseList   // the mutexes that it can wait for
+	mutexes                    []*mutexDecl // of a package contract
 	results                    []param
 	assumes                    map[string]token.Position
 	unreachable                map[string]token.Position
@@ -552,6 +558,7 @@ func (d *declaration) clauses() []clauseList {
 		{"requires", d.requires.exprs, d.requires.text},
 		{"ensures", d.ensures.exprs, d.ensures.text},
 		{"decreases", d.decreases.exprs, d.decreases.text},
+		{"waits", d.waits.exprs, d.waits.text},
 	}
 }
 
@@ -568,6 +575,7 @@ type specFile struct {
 	contracts  []*contractDecl // of interfaces
 	blocks     []*implementDecl
 	memories   []*memoryDecl
+	mutexes    []*mutexDecl
 	// implemented lists, for a function, the interface contracts that its body
 	// has to meet, as keys of decls.
 	implemented  map[string][]string
@@ -620,12 +628,15 @@ func parseContracts(path string, data []byte) *specFile {
 				sf.types = append(sf.types, p.mathType())
 				continue
 			}
-			sf.invariants = append(sf.invariants, p.typeSpec(sf, data))
+			if t := p.typeSpec(sf, data); t != nil {
+				sf.invariants = append(sf.invariants, t)
+			}
 			continue
 		}
 		switch p.cur().text {
 		case startKey:
 			d := p.packageContract(p.pop().pos, data)
+			sf.mutexes = append(sf.mutexes, d.mutexes...)
 			if decls[startKey] != nil {
 				fail(invalid, d.name.pos, "duplicate package contract, also at %s", decls[startKey].name.pos)
 			}
@@ -633,6 +644,10 @@ func parseContracts(path string, data []byte) *specFile {
 			continue
 		case "contract":
 			p.pop()
+			if p.toks[min(p.at+1, len(p.toks)-1)].text == "(" {
+				sf.mutexes = append(sf.mutexes, p.mutexContract(data))
+				continue
+			}
 			sf.contracts = append(sf.contracts, p.contractDecl(data))
 			continue
 		case "implement":
@@ -743,8 +758,14 @@ func (p *parser) typeSpec(sf *specFile, data []byte) *typeInvariant {
 	}
 	p.want("struct")
 	p.want("{")
+	mutexes := false
 	for !p.eat("}") {
 		if p.eat(";") {
+			continue
+		}
+		if next := p.toks[min(p.at+1, len(p.toks)-1)].text; next == "protects" || next == "ordered" {
+			p.mutexClause(&sf.mutexes, &t.name, data)
+			mutexes = true
 			continue
 		}
 		p.want("invariant")
@@ -753,6 +774,9 @@ func (p *parser) typeSpec(sf *specFile, data []byte) *typeInvariant {
 		t.text = append(t.text, text)
 	}
 	if len(t.clauses) == 0 {
+		if mutexes {
+			return nil
+		}
 		fail(invalid, t.name.pos, "type %s declares no invariant", t.name.text)
 	}
 	return t
@@ -891,6 +915,8 @@ func (p *parser) contract(d *declaration, data []byte) {
 				fail(invalid, t.pos, "duplicate measure")
 			}
 			d.decreases.add(p.clause(data))
+		case "waits":
+			p.waits(d, data)
 		case "returns":
 			fail(invalid, t.pos, "returns was replaced by a permission in ensures, for example ensures write(result)")
 		case "uses":
@@ -923,6 +949,11 @@ func (p *parser) contract(d *declaration, data []byte) {
 		case "loop", "before", "after":
 			d.annotations = append(d.annotations, p.annotation(d, t, data))
 		default:
+			if next := p.cur().text; d.name.text == startKey && (next == "protects" || next == "ordered") {
+				p.at--
+				p.mutexClause(&d.mutexes, nil, data)
+				continue
+			}
 			fail(invalid, t.pos, "unknown clause %s", t.text)
 		}
 	}
@@ -939,7 +970,7 @@ func (p *parser) contract(d *declaration, data []byte) {
 // The names that contracts give a meaning of their own.
 var builtinNames = map[string]bool{
 	"len": true, "cap": true, "min": true, "max": true, "real": true, "imag": true, "complex": true,
-	"old": true, "integer": true, "natural": true, "minInt": true, "maxInt": true, "read": true, "write": true, "sametype": true,
+	"old": true, "integer": true, "natural": true, "minInt": true, "maxInt": true, "read": true, "write": true, "sametype": true, "shared": true, "held": true,
 }
 
 // A chain of guarded returns with a mandatory default. Only the selected

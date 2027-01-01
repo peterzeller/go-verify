@@ -8,7 +8,24 @@ func Underlying(t types.Type) types.Type {
 	if t == nil {
 		Reject("missing Go type")
 	}
+	if IsMutex(t) {
+		return noFields
+	}
 	return t.Underlying()
+}
+
+// The fields of a mutex belong to the package sync. The model keeps its state
+// outside of the memory, so the value itself has no content, but it still has a
+// place in the memory.
+var noFields = types.NewStruct(nil, nil)
+
+func IsMutex(t types.Type) bool {
+	named, ok := types.Unalias(t).(*types.Named)
+	if !ok {
+		return false
+	}
+	obj := named.Obj()
+	return obj.Pkg() != nil && obj.Pkg().Path() == "sync" && obj.Name() == "Mutex"
 }
 
 func Predeclared(kind types.BasicKind) *types.Basic {

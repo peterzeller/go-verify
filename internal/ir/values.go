@@ -43,6 +43,8 @@ type Program struct {
 	Limited []int
 	// Interfaces is nil if the program doesn't use an interface contract.
 	Interfaces *InterfaceUse
+	// Mutexes are the declarations of the mutexes that the body uses.
+	Mutexes []*MutexDecl
 	// LocalNames holds names for temporary values, also for presentation.
 	LocalNames map[Local]string
 }
@@ -75,6 +77,8 @@ type Contract struct {
 	Borrows, Pre, Post Value
 	// Decreases is the measure of a method in an interface contract, or nil.
 	Decreases *Value
+	// Concurrent is set if the function can lock a mutex or start a goroutine.
+	Concurrent bool
 }
 
 // Writes reports whether a call can change memory that existed before.

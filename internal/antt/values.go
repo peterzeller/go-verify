@@ -399,6 +399,8 @@ type printer struct {
 	testing bool
 	// Inside a recursive definition, self is the name of a recursive call.
 	self string
+	// terms replace the inputs in the declaration of a mutex.
+	terms []term
 }
 
 func (p printer) name(prefix string) string {
@@ -456,7 +458,12 @@ func (p printer) number(x term, t types.Type) term {
 	return asInt(x, t)
 }
 
-func (p printer) input(i int) term { return atom("args." + inputName(p.inputs, i)) }
+func (p printer) input(i int) term {
+	if p.terms != nil {
+		return guard.At(p.terms, i)
+	}
+	return atom("args." + inputName(p.inputs, i))
+}
 
 func (p printer) variable(x ir.Var) term {
 	return atom("s." + fieldName(guard.At(p.vars, int(x)).Name))
@@ -689,7 +696,7 @@ func (p printer) value(v ir.Value) term {
 		return p.bind(p.value(x.X), func(a term) term { return pure(selectField(a, x.Field)) })
 	case ir.Deref:
 		st, ok := guard.Underlying(v.Type).(*types.Struct)
-		if !ok {
+		if !ok || ir.IsMutex(v.Type) {
 			return p.load(v.Type, x.Root, 0)
 		}
 		return p.bind(p.value(x.Root), func(a term) term {
@@ -700,6 +707,8 @@ func (p printer) value(v ir.Value) term {
 			}
 			return out
 		})
+	case ir.FrozenField:
+		return p.frozen(x)
 	case ir.Access:
 		if isString(x.X.Type) {
 			return p.bind(p.value(x.X), func(a term) term {

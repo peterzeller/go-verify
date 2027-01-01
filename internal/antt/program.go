@@ -15,11 +15,11 @@ import (
 
 // imports lists the names that a generated module may use.
 var imports = []struct{ module, names string }{
-	{"goverify.GV.Access", "A"}, {"goverify.GV.Cmd", "C"}, {"goverify.GV.Expr", "E"}, {"goverify.GV.Interface", "I"}, {"goverify.GV.Contents", "K"}, {"goverify.GV.Operators", "O"}, {"goverify.GV.Recursion", "R"}, {"goverify.GV.Sound", "S"}, {"goverify.GV.Owned", "T"}, {"goverify.GV.Vc", "V"}, {"goverify.GV.World", "W"},
+	{"goverify.GV.Access", "A"}, {"goverify.GV.Cmd", "C"}, {"goverify.GV.Expr", "E"}, {"goverify.GV.Interface", "I"}, {"goverify.GV.Contents", "K"}, {"goverify.GV.Operators", "O"}, {"goverify.GV.Recursion", "R"}, {"goverify.GV.Sound", "S"}, {"goverify.GV.Owned", "T"}, {"goverify.GV.Vc", "V"}, {"goverify.GV.World", "W"}, {"goverify.GV.Goroutine", "Y"}, {"goverify.GV.Locks", "L"},
 	{"native.Int", "Z"},
 	{"goverify.GV.Objects", "J"}, {"goverify.GV.Runner", "B"}, {"goverify.GV.Execute", "X"}, {"goverify.GV.Floats", "F"},
-	{"goverify.GV.World", "Shares"}, {"Prim.Native.Nat", "suc ℕ ◌*◌ ◌+◌ ◌<◌ ◌≤◌"}, {"native.Int", "ℤ"}, {"std.Bool", "Bool cond false not true ◌&&◌"},
-	{"std.List", "List [] ◌∷◌"}, {"std.Logic", "◌≢◌ ◌×◌"}, {"std.Path", "ap refl ◌≡◌"},
+	{"goverify.GV.World", "Shares"}, {"Prim.Native.Nat", "suc ℕ ◌*◌ ◌+◌ ◌<◌ ◌≤◌"}, {"native.Int", "ℤ"}, {"std.Bool", "Bool cond false not true ◌&&◌ ◌||◌"},
+	{"std.List", "List [] ◌∷◌"}, {"std.Logic", "◌≢◌ ◌×◌"}, {"std.Option", "some"}, {"std.Path", "ap refl ◌≡◌"},
 }
 
 // header imports what the text uses.
@@ -27,7 +27,7 @@ func header(text string) string {
 	used := map[string]bool{}
 	for _, word := range strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune(" \n(){},;", r) }) {
 		used[word] = true
-		if word == "≡" || word == "+" || word == "&&" {
+		if word == "≡" || word == "+" || word == "&&" || word == "||" {
 			used["◌"+word+"◌"] = true
 		}
 		if module, _, ok := strings.Cut(word, "."); ok {
@@ -218,6 +218,9 @@ func contract(b *strings.Builder, defs *definitions, p *ir.Contract, name, args 
 	part("_post", exit, "E.Fact", ensures)
 	define(b, name, "C.Contract "+args+" "+result, atom("record {\n    keeps = "+name+"_keeps; takes = "+name+
 		"_takes; gives = "+name+"_gives; pre = "+name+"_pre; post = "+name+"_post }"))
+	if p.Concurrent {
+		duty(b, defs, p, name, args)
+	}
 }
 
 // Module prints a program over the heap model of antt/src/GV, as the module
@@ -277,6 +280,14 @@ func moduleFor(p *ir.Program, testing, linked bool, name string) (string, *defin
 	result := flat(defs.resultType(p.Contract))
 	m := commands{printer: printer{inputs: p.Contract, vars: p.Vars, fresh: &fresh, defs: defs, testing: testing}, program: p, linked: linked, result: &b, before: map[ir.Var]bool{}, live: map[ir.Var]bool{}, returns: result,
 		follow: app("S.Returned {S = Vars}", atom("spec"), atom("q"), atom("entry"), atom("args"))}
+	scope := "S.scope spec"
+	if p.Concurrent {
+		if testing {
+			unsupported("running a function that locks a mutex or starts a goroutine")
+		}
+		scope = "Y.scope spec_duty"
+		m.follow = app("Y.Returned {σ = Vars}", atom("spec_duty"), atom("q"), atom("entry"), atom("args"))
+	}
 	if len(fields) == 0 {
 		define(&b, "Vars", "Type 0", atom("W.One"))
 		define(&b, "vars", "Args → Vars", lambda("args", atom("tt")))
@@ -284,19 +295,15 @@ func moduleFor(p *ir.Program, testing, linked bool, name string) (string, *defin
 		record(&b, "Vars", fields)
 		define(&b, "vars", "Args → Vars", lambda("args", atom("record { "+strings.Join(initial, "; ")+" }")))
 	}
-	define(&b, "scope", "Shares → W.World → Args → V.Scope", atom("S.scope spec"))
+	define(&b, "scope", "Shares → W.World → Args → V.Scope", atom(scope))
 	body := m.command(p.Body)
 	defs.bodies["body"] = body
 	define(&b, "body", "W.World → Args → C.Cmd Vars "+result, lambda("entry args", body))
-	deps := make([]string, len(p.Helpers))
-	for i := range deps {
-		deps[i] = fmt.Sprintf("C.Meets o %d %s", i, flat(callee(p, i)))
+	if p.Concurrent {
+		concurrent(&b, defs, p, result)
+	} else {
+		sequential(&b, p, result)
 	}
-	if len(deps) == 0 {
-		deps = []string{"W.One"}
-	}
-	define(&b, "deps", "W.World → Args → C.Calls → Type 0", atom("λ entry args o. "+strings.Join(deps, " × ")))
-	define(&b, "program", "C.Program Args "+result, atom("record {\n    spec = spec; Vars = Vars; vars = vars; body = body; deps = deps }"))
 	if !testing {
 		fieldSlots(&b, p.Contract)
 	}
@@ -308,6 +315,20 @@ func moduleFor(p *ir.Program, testing, linked bool, name string) (string, *defin
 		head += strings.TrimSuffix(defs.uses(), "\n")
 	}
 	return head + "\n" + text, defs
+}
+
+// sequential prints the parts of the program that differ if the function never
+// does anything that other goroutines can see.
+func sequential(b *strings.Builder, p *ir.Program, result string) {
+	deps := make([]string, len(p.Helpers))
+	for i := range deps {
+		deps[i] = fmt.Sprintf("C.Meets o %d %s", i, flat(callee(p, i)))
+	}
+	if len(deps) == 0 {
+		deps = []string{"W.One"}
+	}
+	define(b, "deps", "W.World → Args → C.Calls → Type 0", atom("λ entry args o. "+strings.Join(deps, " × ")))
+	define(b, "program", "C.Program Args "+result, atom("record {\n    spec = spec; Vars = Vars; vars = vars; body = body; deps = deps }"))
 }
 
 type commands struct {
@@ -566,6 +587,10 @@ func (m commands) command(c ir.Cmd) term {
 		return m.allocate(x)
 	case ir.Call:
 		return m.call(x)
+	case ir.Locking:
+		return m.locking(x)
+	case ir.Start:
+		return m.start(x)
 	case ir.Loop:
 		if m.testing && !ir.Executable(x.Measure) {
 			guard.Reject("the model can't run a loop with a measure over sets, multisets or dicts")
@@ -663,7 +688,7 @@ func (m commands) store(x ir.Store) term {
 func (m commands) allocate(x ir.New) term {
 	v, id := m.name("x"), m.name("obj")
 	cells := app("W.enc", m.defs.encoding(x.Value.Type), atom(v))
-	if st, ok := guard.Underlying(x.Value.Type).(*types.Struct); ok {
+	if st, ok := guard.Underlying(x.Value.Type).(*types.Struct); ok && !ir.IsMutex(x.Value.Type) {
 		cells = atom("[]")
 		for i := st.NumFields() - 1; i >= 0; i-- {
 			cells = app("◌∷◌", app("W.enc", m.defs.encoding(st.Field(i).Type()), selectField(atom(v), i)), cells)
@@ -784,10 +809,21 @@ func (m commands) bytes(x ir.Bytes) term {
 
 func (m commands) call(x ir.Call) term {
 	target := guard.Ptr(guard.At(m.program.Helpers, x.ID))
-	args := recordFields(x.Args)
+	op, spec := "C.call", callee(m.program, x.ID)
+	if target.Concurrent {
+		op, spec = "C.act", dutyOf(m.program, x.ID)
+	}
+	return app(op, atom(strconv.Itoa(x.ID)), spec, inBody(m.arguments(x.ID, x.Args)),
+		lambda(local(x.Result), m.next(x.Result, m.defs.resultType(target), x.Next)))
+}
+
+// arguments evaluates the arguments of a call and puts them in a record.
+func (m commands) arguments(id int, record ir.Value) term {
+	target := guard.Ptr(guard.At(m.program.Helpers, id))
+	args := recordFields(record)
 	name := "Args"
-	if !callsItself(m.program, x.ID) {
-		name += strconv.Itoa(x.ID)
+	if !callsItself(m.program, id) {
+		name += strconv.Itoa(id)
 	}
 	values := make([]string, len(args))
 	var pack func(i int) term
@@ -803,8 +839,7 @@ func (m commands) call(x ir.Call) term {
 			return pack(i + 1)
 		})
 	}
-	return app("C.call", atom(strconv.Itoa(x.ID)), callee(m.program, x.ID), inBody(pack(0)),
-		lambda(local(x.Result), m.next(x.Result, m.defs.resultType(target), x.Next)))
+	return pack(0)
 }
 
 func callsItself(p *ir.Program, id int) bool { return p.Recursion != nil && p.Recursion.Helper == id }

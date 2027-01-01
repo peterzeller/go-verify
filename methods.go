@@ -57,6 +57,9 @@ func withReceiver(sig *types.Signature) *types.Signature {
 // Resolve calls by object identity. Method expressions, promoted methods
 // and implicit address-taking need additional alias and dispatch rules.
 func (v *valueBuilder) callee(c *ast.CallExpr) (string, []ast.Expr) {
+	if v.mutexMethod(c) != "" {
+		return "", nil // see mutexCall
+	}
 	var obj types.Object
 	args := c.Args
 	if lit := v.literalAt(v.fn, c.Fun); lit != nil {

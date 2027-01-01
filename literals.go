@@ -40,6 +40,7 @@ type function struct {
 
 	references *references // see the method references
 	uses       *uses       // see the method usesOf
+	steps      *bool       // see the method stepsOf
 }
 
 func (f *function) Pos() token.Pos { return f.node().Pos() }
@@ -71,10 +72,11 @@ type capture struct {
 
 // locals describes the variables of a declaration and the literals in it.
 type locals struct {
-	boxed  map[types.Object]bool      // live in a heap object
-	loop   map[types.Object]bool      // declared by a loop of three clauses
-	static map[types.Object]*function // always hold the same literal once set
-	silent map[types.Object]bool      // static and only called, so no value is needed
+	boxed   map[types.Object]bool      // live in a heap object
+	loop    map[types.Object]bool      // declared by a loop of three clauses
+	static  map[types.Object]*function // always hold the same literal once set
+	silent  map[types.Object]bool      // static and only called, so no value is needed
+	changed map[types.Object]bool      // assigned after the declaration
 }
 
 // inside visits the nodes of a function body, but not the bodies of the
@@ -202,7 +204,7 @@ type initialization struct {
 }
 
 func (s *source) analyse(root *function) *locals {
-	out := &locals{boxed: map[types.Object]bool{}, loop: map[types.Object]bool{}, static: map[types.Object]*function{}, silent: map[types.Object]bool{}}
+	out := &locals{boxed: map[types.Object]bool{}, loop: map[types.Object]bool{}, static: map[types.Object]*function{}, silent: map[types.Object]bool{}, changed: map[types.Object]bool{}}
 	if root.Body == nil {
 		return out
 	}
@@ -300,6 +302,12 @@ func (s *source) analyse(root *function) *locals {
 					c.address[obj] = true
 				}
 			}
+			if s.mutexMethod(x) != "" {
+				// The object with the mutex has to stay in one place.
+				if obj := variable(guard.As[*ast.SelectorExpr](ast.Unparen(x.Fun)).X); obj != nil {
+					c.address[obj] = true
+				}
+			}
 			if id, ok := ast.Unparen(x.Fun).(*ast.Ident); ok {
 				called[id] = true
 			}
@@ -309,6 +317,12 @@ func (s *source) analyse(root *function) *locals {
 	}
 	for obj := range c.address {
 		out.boxed[obj] = true
+	}
+	for obj, n := range c.assigned {
+		out.changed[obj] = n > 0
+	}
+	for obj := range c.next {
+		out.changed[obj] = true
 	}
 	if len(root.literals) == 0 {
 		return out
