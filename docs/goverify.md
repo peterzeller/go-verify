@@ -304,7 +304,7 @@ next:
 	}
 ```
 
-- After an unlabeled end of the inner loop, its invariant holds and its test is false. So the `return` above may assume that `x` isn't in `old`.
+- If the inner loop ends without a jump, its invariant holds and its test is false. So the `return` above may assume that `x` isn't in `old`.
 - `continue L` must establish the invariant of the loop `L` and decrease its measure, like the end of its body.
 - `before label L` and `after label L` name the labeled statement in [asserts](#facts-inside-a-body). An `after loop` block isn't checked when a jump leads further out.
 - `goto` is unsupported.
