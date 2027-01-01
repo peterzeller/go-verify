@@ -1,7 +1,7 @@
 -- Runs programs on concrete inputs, so that Go can compare the model with real
 -- executions. `run_sound` proves that each run is one of those that `Runs`
 -- allows, which is what proofs are about.
-from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
 from goverify.GV.Access use Access, Lent
 use goverify.GV.Cmd as C
 from goverify.GV.Cmd use Cmd, End
@@ -167,6 +167,7 @@ Steps (C.seq a b) = Steps a × Steps b
 Steps {σ} (C.bind {τ = τ} e k) = ((w : World) (s : σ) → Checks (e w s)) × ((x : τ) → Steps (k x))
 Steps {σ} (C.branch e a b) = ((w : World) (s : σ) → Checks (e w s)) × (Steps a × Steps b)
 Steps {σ} (C.store l v) = (w : World) (s : σ) → Checks (l w s) × Checks (v w s)
+Steps (C.fill l n f) = Unit
 Steps (C.alloc init k) = (i : ℕ) → Steps (k i)
 Steps {σ} (C.call {A = A} {B = B} id c a k) =
     ((w : World) (s : σ) → Checks (a w s)) × (Callee id A B × ((x : B) → Steps (k x)))
@@ -213,6 +214,39 @@ abbrev pub stored :
 stored {w = w} {l = l} (yes _) b s v = ended b C.next (W.write w l v) s
 stored (no _) b s v = failed panic
 
+abbrev Below : ℕ → (ℕ → Type 0) → Type 0
+Below n P = (i : ℕ) → i < n → P i
+
+pub snoc : {P : ℕ → Type 0} (n : ℕ) → Below n P → P n → Below (suc n) P
+snoc {P} n below last i h = go (ℕ_discrete i n)
+  where
+    go : Dec (i ≡ n) → P i
+    go (yes e) = subst P (sym e) last
+    go (no e) = below i omega
+
+-- Whether a program may write each of `n` slots
+abbrev pub all_full :
+    (w : World) (l : W.Loc) (n : ℕ) → Dec ((i : ℕ) → i < n → w.own (l.0, l.1 + i) ≡ 𝟙)
+all_full w l zero = yes λ i h. absurd (omega h)
+all_full w l (suc n) = both (all_full w l n) (ℚ_discrete (w.own (l.0, l.1 + n)) 𝟙)
+  where
+    both :
+        Dec ((i : ℕ) → i < n → w.own (l.0, l.1 + i) ≡ 𝟙)
+        → Dec (w.own (l.0, l.1 + n) ≡ 𝟙)
+        → Dec ((i : ℕ) → i < suc n → w.own (l.0, l.1 + i) ≡ 𝟙)
+    both (yes h) (yes e) = yes (snoc n h e)
+    both (no h) _ = no λ all. h λ i less. all i (omega less)
+    both _ (no h) = no λ all. h (all n omega)
+
+abbrev pub filled : {σ R : Type 0} {w : World} {l : W.Loc} {n : ℕ}
+    → Dec ((i : ℕ) → i < n → w.own (l.0, l.1 + i) ≡ 𝟙)
+    → ℕ
+    → σ
+    → (ℕ → W.Val)
+    → Try (Ran σ R)
+filled {w = w} {l = l} {n = n} (yes _) b s f = ended b C.next (W.write_all w l n f) s
+filled (no _) b s f = failed panic
+
 -- `depth` bounds the nesting and `b` the number of commands. `turn` and
 -- `before` count the rounds of a loop and hold its last measure.
 unfoldable pub run : {σ R : Type 0} (depth : ℕ)
@@ -239,6 +273,8 @@ run (suc n) (suc b) turn before (C.branch e c d) t w s =
 run (suc n) (suc b) turn before (C.store l v) t w s =
     then (compute (l w s) (t w s).0) λ x.
       then (compute (v w s) (t w s).1) λ y. stored {w = w} {l = x} (ℚ_discrete (w.own x) 𝟙) b s y
+run (suc n) (suc b) turn before (C.fill l k f) t w s =
+    filled {w = w} {l = l} {n = k} (all_full w l k) b s (f w s)
 run (suc n) (suc b) turn before (C.alloc init k) t w s =
     run n b 0 none (k w.next) (t w.next) (W.alloc w (init w s)) s
 run (suc n) (suc b) turn before (C.call id c a k) t w s = then (compute (a w s) (t.0 w s)) λ x.
@@ -289,16 +325,6 @@ asserted_got (failed fuel) h = h
 
 value : {A : Type 0} {a b : A} → got a ≡ got b → a ≡ b
 value h = cc
-
-abbrev Below : ℕ → (ℕ → Type 0) → Type 0
-Below n P = (i : ℕ) → i < n → P i
-
-snoc : {P : ℕ → Type 0} (n : ℕ) → Below n P → P n → Below (suc n) P
-snoc {P} n below last i h = go (ℕ_discrete i n)
-  where
-    go : Dec (i ≡ n) → P i
-    go (yes e) = subst P (sym e) last
-    go (no e) = below i omega
 
 fold_sound : (all : Bool) (n : ℕ) {f : ℕ → Try Bool} {p : ℕ → Bool} {P : ℕ → Type 0}
     → ((i : ℕ) (b : Bool) → f i ≡ got b → P i × (p i ≡ b))
@@ -569,6 +595,16 @@ store_sound {o} {σ} {R} {l} {v} {w} {s} {x = x} {y} b (yes full) q (okl, el) (o
           (subst (λ a. C.Runs o (C.store l v) w s C.next (W.write w (E.eval (l w s)) a) s) ev store)
 store_sound b (no _) q l v h = absurd cc
 
+fill_sound :
+    {o : C.Calls} {σ R : Type 0} {l : W.Loc} {n : ℕ} {f : World → σ → ℕ → W.Val} {w : World} {s : σ}
+    {r : Ran σ R} (b : ℕ) (d : Dec ((i : ℕ) → i < n → w.own (l.0, l.1 + i) ≡ 𝟙))
+    → Counted w
+    → filled {w = w} {l = l} {n = n} d b s (f w s) ≡ got r
+    → Sound o (C.fill l n f) w s r
+fill_sound {o} {l = l} {n = n} {f = f} {w = w} {s = s} b (yes full) q h =
+    subst (Sound o (C.fill l n f) w s) (value h) (record { runs = C.run_fill full; counted = q })
+fill_sound b (no _) q h = absurd cc
+
 -- The world after a call in which the callee got every share
 restored : (own : W.Shares) (w : World) → w ≡ W.hold w (C.settle own own w.own)
 restored own w = ap (W.hold w) (fun_ext λ l. sym (S.settle_all (own l) (w.own l)))
@@ -724,6 +760,8 @@ run_sound o (suc n) (suc b) turn before (C.store l v) t w s a q h =
     let (y, hy, h2) = parts (compute (v w s) (t w s).1) h1 in
     store_sound b (ℚ_discrete (w.own x) 𝟙) q (compute_sound (l w s) (t w s).0 hx)
       (compute_sound (v w s) (t w s).1 hy) h2
+run_sound o (suc n) (suc b) turn before (C.fill l k f) t w s a q h =
+    fill_sound {f = f} b (all_full w l k) q h
 run_sound o (suc n) (suc b) turn before (C.alloc init k) t w s a q h =
     let rest =
       run_sound o n b 0 none (k w.next) (t w.next) (W.alloc w (init w s)) s (a w.next)

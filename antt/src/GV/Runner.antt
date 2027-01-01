@@ -387,26 +387,29 @@ map k m key value = record {
 
 -- ── Replies
 
--- Go sends the capacities that its runtime chooses, for lengths up to some
--- bound. `other` answers for those that are missing.
-abbrev pub chosen : (ℕ → ℕ) → List (ℕ × ℕ × ℕ) → ℕ → ℕ → ℕ
-chosen other [] layout n = other n
-chosen other ((l, m, c) ∷ rest) layout n =
-    if_ (N.eqb l layout && N.eqb m n) c (chosen other rest layout n)
+-- Go sends the capacities that its runtime chooses, for old capacities and
+-- lengths up to some bound. `other` answers for those that are missing.
+abbrev pub Choice : Type 0
+Choice = ℕ × ℕ × ℕ × ℕ
 
-abbrev pub choices : Codec (List (ℕ × ℕ × ℕ))
+abbrev pub chosen : (ℕ → ℕ) → List Choice → ℕ → ℕ → ℕ → ℕ
+chosen other [] layout old n = other n
+chosen other ((l, o, m, c) ∷ rest) layout old n =
+    if_ (N.eqb l layout && N.eqb o old && N.eqb m n) c (chosen other rest layout old n)
+
+abbrev pub choices : Codec (List Choice)
 choices = list (record {
-  read = also word λ l. also word λ n. also word λ c. always (l, n, c);
+  read = also word λ l. also word λ o. also word λ n. also word λ c. always (l, o, n, c);
   write = λ i w x. [];
 })
 
 -- Every share is full. Only proofs are about parts of shares.
-abbrev pub initial : (ℕ → ℕ → ℕ) → Input → World
+abbrev pub initial : (ℕ → ℕ → ℕ → ℕ) → Input → World
 initial growth i = record {
   own = λ l. if_ (N.ltb l.0 i.next) 𝟙 𝟘;
   heap = λ l. W.cells (object i.objects l.0) l.1;
   next = i.next;
-  growth = growth;
+  growth = λ id. growth;
 }
 
 -- The first number of a reply. The second and third are what is wrong with a
@@ -472,15 +475,15 @@ observe {A} {B} {p} h words = agreed (with_ λ n. n) (with_ λ n. 2 * n + 7)
     begin i w a (failed X.unsupported) = why X.unsupported
     begin i w a (failed _) = [ 2, 0, 0 ]
 
-    start : (ℕ → ℕ → ℕ) → A → Input → List ℕ → List ℕ
+    start : (ℕ → ℕ → ℕ → ℕ) → A → Input → List ℕ → List ℕ
     start growth a i [] = let w = initial growth i in begin i w a (h.pre w a)
     start growth a i _ = [ 11, 0, 0 ]
 
-    arguments : (ℕ → ℕ → ℕ) → Option (Pair A Input) → List ℕ
+    arguments : (ℕ → ℕ → ℕ → ℕ) → Option (Pair A Input) → List ℕ
     arguments growth (some (a, i)) = start growth a i i.words
     arguments growth none = [ 11, 0, 0 ]
 
-    decode : (ℕ → ℕ) → Option (Pair (List (ℕ × ℕ × ℕ)) Input) → List ℕ
+    decode : (ℕ → ℕ) → Option (Pair (List Choice) Input) → List ℕ
     decode other (some (table, i)) = arguments (chosen other table) (h.inputs.read i)
     decode other none = [ 11, 0, 0 ]
 

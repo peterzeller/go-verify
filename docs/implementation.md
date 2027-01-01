@@ -185,7 +185,8 @@ The element type of a `Ref`, `Slice` or `Dict` is only a label. An antt record c
 [Push](../examples/allocation/buffer.go) returns the result of `append(xs, x)`.
 
 - If there is room, `append` writes the slot after the last element and returns a longer view of the same memory. This needs write permission for the slot.
-- Otherwise it allocates a new backing array, copies the visible elements and adds `x`. `World.growth` supplies the capacity. `TotalCorrect` covers every growth policy that yields at least the new length.
+- Otherwise it allocates a new backing array, copies the visible elements and adds `x`. `World.growth` supplies the capacity. It may depend on the new object, since Go gives different capacities to appends of the same lengths. `TotalCorrect` covers every growth policy that yields at least the new length.
+- [Several elements](values.md#append-several-elements) become one `Cmd.extend`. It decides once whether all of them fit, and a single `fill` command writes them. The elements are read in the state before the write, so the source may overlap the destination.
 - `make` checks length, capacity and the [allocation limit](values.md#slice-construction-and-growth). All slots start at the zero value.
 
 ### Why does this rule out panics and divergence?

@@ -1,0 +1,63 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from goverify.GV.Access use none
+from goverify.GV.Append use extending, own_extended
+from goverify.GV.Facts use full_pos, in_capacity
+use goverify.GV.Permission as P
+from goverify.GV.Proof use unchanged
+from goverify.GV.Solve use after_len, at_hold, from_end, numbers, text_len_is, words, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use count, elem, mem_bits, text_len
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_appends_Line as G
+use native.Int as Z
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Path use ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. (tt, λ _. tt)),
+    λ requires.
+      let n = args.buf.size in
+      let k = count args.text in
+      let few : n ≤ 1048576 = grind only (words, requires) in
+      let short : k ≤ 1048576 = grind only (words, text_len_is, requires) in
+      let held = unchanged start in
+      let old = P.full (P.union P.empty (P.exclusive (P.backing args.buf))) held in
+      extending _ _ _ _ _ _ _ _ start.valid
+        record { fits = λ _. omega (few, short); small = omega (few, short); owned = start.writes }
+        λ r now new.
+          let has = own_extended {k = none} start.part start.valid held new in
+          let long : r.size + 2 ≤ 2097154 = omega (new.size, few, short) in
+          extending _ _ _ _ _ _ _ _ new.valid
+            record { fits = λ _. omega long; small = omega long; owned = new.full }
+            λ r2 later end.
+              finishes (own_extended {k = none} start.part new.valid has end) λ back can.
+                let read = P.positive (P.union P.empty (P.exclusive (P.backing r2))) can in
+                let size : r2.size ≡ n + k + 2 = omega (new.size, end.size) in
+                let in_back : (i : ℕ) → i < n + k + 2 → 𝟘 <ᵠ back (elem r2 i) =
+                  λ i h. read _ (in_capacity r2 i (omega (size, h))) in
+                (unfold text_len in omega (wrap, size),
+                  (λ i i<n.
+                    (omega (size, i<n), in_back i (omega i<n))
+                    & (i<n, full_pos (old _ (in_capacity args.buf i i<n)))
+                    & (at_hold mem_bits later back r2 i
+                        ∙ end.others i (omega (new.size, i<n))
+                        ∙ new.others i i<n),
+                  (λ i below.
+                    let i<k : i < k = omega (text_len_is args.text (omega short), below) in
+                    let at = after_len args.buf i (omega (few, short, i<k)) in
+                    (omega (numbers, at), rw at.0 (omega (size, i<k)),
+                      rw at.0 (in_back (n + i) (omega i<k)))
+                    & (omega numbers, omega (numbers, i<k))
+                    & rw (at.0, Z.up-of_nat i)
+                        (at_hold mem_bits later back r2 (n + i)
+                          ∙ end.others (n + i) (omega (new.size, i<k))
+                          ∙ new.added i i<k),
+                  (let at = from_end r2 (r.size + 0) 2 (omega end.size) in
+                    (omega (numbers, at), rw at.0 (omega end.size),
+                      rw at.0 (in_back (r.size + 0) (omega new.size)))
+                    & rw at.0 (at_hold mem_bits later back r2 (r.size + 0) ∙ end.added 0 omega),
+                  let at = from_end r2 (r.size + 1) 1 (omega end.size) in
+                    (omega (numbers, at), rw at.0 (omega end.size),
+                      rw at.0 (in_back (r.size + 1) (omega new.size)))
+                    & rw at.0 (at_hold mem_bits later back r2 (r.size + 1) ∙ end.added 1 omega))))))

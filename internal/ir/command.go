@@ -101,13 +101,16 @@ type (
 		Type types.Type // the map type
 		Next Cmd
 	}
-	// Append writes Element behind Slice, or into a copy if there is no room,
-	// and binds the longer slice.
+	// Append writes the new elements behind Slice, or into a copy if there
+	// isn't room for all of them, and binds the longer slice. They are either
+	// Elements or those of the slice or string Spread.
 	Append struct {
 		Allocation
-		ID             Local
-		Slice, Element Value
-		Next           Cmd
+		ID       Local
+		Slice    Value
+		Elements []Value
+		Spread   *Value
+		Next     Cmd
 	}
 )
 
@@ -171,7 +174,11 @@ func Parts(c Cmd) ([]Value, []Cmd) {
 	case NewMap:
 		return nil, []Cmd{x.Next}
 	case Append:
-		return []Value{x.Slice, x.Element}, []Cmd{x.Next}
+		values := append([]Value{x.Slice}, x.Elements...)
+		if x.Spread != nil {
+			values = append(values, *x.Spread)
+		}
+		return values, []Cmd{x.Next}
 	case Skip, Reject, Break, Continue:
 		return nil, nil
 	}

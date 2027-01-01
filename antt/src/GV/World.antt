@@ -117,7 +117,10 @@ pub record World : Type 0 where
   pub own : Shares
   pub heap : Loc → Val
   pub next : ℕ
-  pub growth : ℕ → ℕ → ℕ
+  -- The capacity that the runtime chooses for a copy, given its object, the
+  -- kind of its elements, the old capacity and the length. It can differ
+  -- between two appends of the same size, which Go may compile differently.
+  pub growth : ℕ → ℕ → ℕ → ℕ → ℕ
 
 abbrev pub Full : World → Loc → Type 0
 Full w l = w.own l ≡ 𝟙
@@ -139,6 +142,14 @@ seen w = hold w λ _. 𝟙
 
 abbrev pub write : World → Loc → Val → World
 write w l v = record w { heap = λ x. cond (same x l) v (w.heap x) }
+
+-- Whether a location is one of the `n` slots from `l` on
+abbrev pub among : Loc → ℕ → Loc → Bool
+among l n x = N.eqb x.0 l.0 && N.leb l.1 x.1 && N.ltb x.1 (l.1 + n)
+
+-- Writes `n` slots at once.
+abbrev pub write_all : World → Loc → ℕ → (ℕ → Val) → World
+write_all w l n f = record w { heap = λ x. cond (among l n x) (f (x.1 - l.1)) (w.heap x) }
 
 abbrev pub alloc : World → (ℕ → Val) → World
 alloc w init = record w {
@@ -318,12 +329,37 @@ append_check w limit s =
 
 -- The runtime chooses the capacity of a copy, which is at least its length.
 abbrev pub grown : {A : Type 0} → World → ℕ → Slice A → ℕ
-grown w layout s = min 9223372036854775807 (max (suc s.size) (w.growth layout (suc s.size)))
+grown w layout s =
+    min 9223372036854775807 (max (suc s.size) (w.growth w.next layout s.capacity (suc s.size)))
 
 -- The old elements, then the new one, then zero values
 abbrev pub copied : {A : Type 0} → Mem A → World → Slice A → A → A → ℕ → Val
 copied m w s x z i =
     cond (N.ltb i s.size) (w.heap (elem s i)) (cond (N.eqb i s.size) (m.enc x) (m.enc z))
+
+-- ── `append(s, x, y)` and `append(s, xs...)`, with `n` new elements
+
+abbrev pub longer_by : {A : Type 0} → ℕ → Slice A → Slice A
+longer_by n s = record s { size = min (s.size + n) s.capacity; fits = omega }
+
+abbrev pub extend_check : {A : Type 0} → World → ℕ → Slice A → ℕ → Expr Unit
+extend_check w limit s n =
+    guard
+      (Readable w s
+        × (s.size + n ≤ s.capacity → (i : ℕ) → i < n → Full w (elem s (s.size + i)))
+        × (s.capacity < s.size + n → s.size + n ≤ limit)
+        × (s.size + n < word_limit))
+      tt
+
+abbrev pub grown_by : {A : Type 0} → World → ℕ → Slice A → ℕ → ℕ
+grown_by w layout s n =
+    min 9223372036854775807 (max (s.size + n) (w.growth w.next layout s.capacity (s.size + n)))
+
+-- The old elements, then the new ones, then zero values
+abbrev pub copied_all : {A : Type 0} → Mem A → World → Slice A → ℕ → (ℕ → A) → A → ℕ → Val
+copied_all m w s n x z i =
+    cond (N.ltb i s.size) (w.heap (elem s i))
+      (cond (N.ltb i (s.size + n)) (m.enc (x (i - s.size))) (m.enc z))
 
 -- ── Regions
 

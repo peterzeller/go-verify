@@ -131,6 +131,7 @@ For a method, use the receiver type and method name. Try `./go-verify prove --fu
 | [Next, Square and init](examples/state/state.goverify) | Read and change [package variables](docs/goverify.md#package-variables-and-initialization), and prove what holds after the `init` functions. [program](examples/program) does the same for `main` |
 | [Register and Index](examples/panics/panics.goverify) | Prove that a [`panic`](docs/goverify.md#panics) is never reached |
 | [Withdraw, Block and Share](examples/defers/defers.goverify) | [Defer](docs/goverify.md#deferred-calls) calls to unlock, to restore a value and to change a named result |
+| [Concat, Twice and Line](examples/appends/appends.goverify) | [Append several elements](docs/values.md#append-several-elements), a slice or a string at once |
 | [Days, Grade and Size](examples/switches/switches.goverify) | Pick a case by value, condition or dynamic type with [`switch`](docs/goverify.md#switch-statements) |
 | [Indent, FirstNew and Pair](examples/labels/labels.goverify) | Leave several loops or a switch with [labels](docs/goverify.md#labels) |
 | [Max, Wipe and Session](examples/variadic/variadic.goverify) | Call [variadic functions](docs/goverify.md#variadic-functions) with single arguments, a slice or the results of a call |

@@ -324,7 +324,7 @@ func Max(x int, more ...int) int {
 - `Max(1, 2, 3)` puts `2` and `3` into a new slice. `Max(1)` passes `nil`, so `len(more)` is 0. `Max(pair())` passes all results of `pair`.
 - `Max(0, xs...)` passes `xs` itself. If the function writes its arguments, the caller's slice changes, and the caller needs the permission.
 - Methods, function literals, interface methods and imported functions can be variadic too. A contract for a [function type](#contracts-for-function-values) can't.
-- The builtin `append` takes one element.
+- The builtin `append` [takes several elements](values.md#append-several-elements) or a slice in the same way.
 
 The [variadic example](../examples/variadic) shows each of these calls.
 

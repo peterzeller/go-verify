@@ -119,6 +119,12 @@ For `append`, test both a full slice and a view with spare capacity. The followi
 ./go-verify test --func Push --case '{"xs":{"backing":[9,3,5],"offset":1,"len":1,"cap":1},"x":8}' examples/allocation
 ```
 
+With several elements, a view with room for only some of them must allocate too. `Interval` appends two, and this view has room for one, so `5` stays.
+
+```sh
+./go-verify test --func Interval --case '{"xs":{"backing":[9,3,5],"offset":1,"len":1,"cap":2},"low":1,"high":2}' examples/appends
+```
+
 To check that a new allocation is separate from an earlier one, try [Reset](../examples/ownership/ownership.go). It keeps the result of `Collect` under another name, allocates a new slice under the original name and writes to both. The result should be `(7, 11)` and the input should remain unchanged.
 
 ```sh

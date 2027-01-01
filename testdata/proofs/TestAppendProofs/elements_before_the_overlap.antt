@@ -1,0 +1,29 @@
+from goverify.GV.Append use extending
+from goverify.GV.Auto use arrays, machine, routine
+from goverify.GV.Proof use writes_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use len, text_len, to_int
+from goverify.GV.Wrap use wrap
+use goverify.Generated.F as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires. (grind only (routine, requires), (grind only (routine, start.writes, requires),
+      extending _ _ _ _ _ _ _ _ start.valid
+        (record {
+          fits = omega wrap;
+          small = omega wrap;
+          owned = grind only (routine, start.writes);
+        })
+        λ r later longer. (grind only (routine, requires, longer.size, longer.room, longer.full),
+          finishes
+            (record {
+              apart = grind only routine;
+              full =
+                  unfold machine len text_len to_int arrays in
+                  grind_qf only (start.writes, writes_old start, longer.frame.own);
+              part = grind only routine;
+            })
+            λ back can. (grind only (routine, start.writes, requires),
+              grind only (routine, requires, longer.added))))))

@@ -1,5 +1,5 @@
 -- Contracts, commands, their execution and total correctness.
-from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from goverify.GV.Access use Access, Is, Lent, any, both, lost
 use goverify.GV.Expr as E
 from goverify.GV.Expr use Claim, Defined, Expr, Fact, Says, eval, safe
@@ -8,7 +8,7 @@ from goverify.GV.World use Full, Loc, Shares, Val, Valid, World, hold, seen, wri
 use native.Bool as N
 use native.Int as Z
 from native.Int use ℤ
-from native.Rat use 𝟘, 𝟙, ◌+◌, ◌-◌, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
+from native.Rat use 𝟘, 𝟙, ◌+◌ as ◌+ᵠ◌, ◌-◌, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
 from std.Bool use Bool, false, ◌||◌
 from std.Logic use ◌≢◌, ◌⊎◌
 from std.Option use Option, some
@@ -46,7 +46,7 @@ abbrev pub Lends : World → Shares → Type 0
 Lends w m = (l : Loc) → (𝟘 ≤ᵠ m l) × (m l ≤ᵠ w.own l)
 
 abbrev pub settle : Shares → Shares → Shares → Shares
-settle own lent back l = own l - lent l + back l
+settle own lent back l = own l - lent l +ᵠ back l
 
 abbrev pub Calls : Type 1
 Calls = (A B : Type 0) → ℕ → World → A → Option (B × World)
@@ -88,6 +88,8 @@ pub data Cmd (σ R : Type 0) : Type 1 where
   bind : {τ : Type 0} → (World → σ → Expr τ) → (τ → Cmd σ R) → Cmd σ R
   branch : (World → σ → Expr Bool) → Cmd σ R → Cmd σ R → Cmd σ R
   store : (World → σ → Expr Loc) → (World → σ → Expr Val) → Cmd σ R
+  -- writes the values to that many slots at once, all of them computed before
+  fill : Loc → ℕ → (World → σ → ℕ → Val) → Cmd σ R
   alloc : (World → σ → ℕ → Val) → (ℕ → Cmd σ R) → Cmd σ R
   call : {A B : Type 0} → ℕ → Contract A B → (World → σ → Expr A) → (B → Cmd σ R) → Cmd σ R
   -- which variables change, test, invariant, the permissions that it adds,
@@ -129,6 +131,28 @@ append {A = A} m layout limit z s x k =
             λ c.
               alloc (λ w _. W.copied m w s x z)
                 λ id. bind (λ _ _. W.made A id W.word_limit (suc s.size) c) k)
+
+-- `append(s, x, y)` and `append(s, xs...)` with `n` new elements. Go decides
+-- once for all of them whether they fit.
+unfoldable pub extend : {σ R A : Type 0}
+    → W.Mem A
+    → ℕ
+    → ℕ
+    → A
+    → W.Slice A
+    → ℕ
+    → (World → ℕ → A)
+    → (W.Slice A → Cmd σ R)
+    → Cmd σ R
+extend {A = A} m layout limit z s n x k =
+    bind (λ w _. W.extend_check w limit s n)
+      λ _.
+        branch (λ _ _. E.pure (N.leb (s.size + n) s.capacity))
+          (seq (fill (W.elem s s.size) n λ w _ i. m.enc (x w i)) (k (W.longer_by n s)))
+          (bind (λ w _. E.pure (W.grown_by w layout s n))
+            λ c.
+              alloc (λ w _. W.copied_all m w s n (x w) z)
+                λ id. bind (λ _ _. W.made A id W.word_limit (s.size + n) c) k)
 
 -- `for i := range xs`: a hidden counter goes from zero to the length that the
 -- slice had before the loop.
@@ -185,6 +209,9 @@ pub data Runs (o : Calls) {σ R : Type 0} : Cmd σ R → World → σ → End R 
       → safe (v w s)
       → Full w (eval (l w s))
       → Runs o (store l v) w s next (write w (eval (l w s)) (eval (v w s))) s
+  run_fill : {l : Loc} {n : ℕ} {f : World → σ → ℕ → Val} {w : World} {s : σ}
+      → ((i : ℕ) → i < n → Full w (l.0, l.1 + i))
+      → Runs o (fill l n f) w s next (W.write_all w l n (f w s)) s
   run_alloc : {init : World → σ → ℕ → Val} {k : ℕ → Cmd σ R} {w w' : World} {s s' : σ} {r : End R}
       → Runs o (k w.next) (W.alloc w (init w s)) s r w' s'
       → Runs o (alloc init k) w s r w' s'

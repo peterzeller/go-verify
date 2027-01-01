@@ -599,6 +599,8 @@ func (o *outline) command(c term, at place, next after) string {
 		return join("finishes "+o.holds("spec_gives", at)+" "+ensures, safe...)
 	case "C.append":
 		return o.append(c, at, next)
+	case "C.extend":
+		return o.extend(c, at, next)
 	case "C.reject":
 		return o.hole("unreachable", at)
 	}
@@ -620,6 +622,27 @@ func (o *outline) append(c term, at place, next after) string {
 	at.learn(longer+".size", longer+".last", longer+".others", longer+".room", longer+".solid", longer+".full", longer+".source",
 		longer+".frame.heap", longer+".frame.own", longer+".frame.next")
 	return "appending _ _ _ _ _ _ _ " + valid + " " + can + "\n  λ " + result + " " + now + " " + longer + ". " + indent(o.command(rest, at, next), 2)
+}
+
+// extend does the same for several elements. It hands out each element of a
+// short list.
+func (o *outline) extend(c term, at place, next after) string {
+	v, rest := open(c.args[7])
+	can := "(record { fits = " + o.hole("safe", at) + "; small = " + o.hole("safe", at) + "; owned = " + o.hole("full", at) + " })"
+	result, now, longer := o.fresh("r"), o.fresh("later"), o.fresh("longer")
+	valid := at.valid
+	at.set(v, result)
+	at.world, at.held, at.valid = now, "", longer+".valid"
+	at.learn(longer+".size", longer+".others", longer+".room", longer+".place", longer+".moved", longer+".untouched", longer+".solid", longer+".full", longer+".source",
+		longer+".frame.heap", longer+".frame.own", longer+".frame.next")
+	if n, err := strconv.Atoi(c.args[5].head); err == nil && n <= 8 {
+		for i := range n {
+			at.learn("(" + longer + ".added " + strconv.Itoa(i) + " omega)")
+		}
+	} else {
+		at.learn(longer + ".added")
+	}
+	return "extending _ _ _ _ _ _ _ _ " + valid + " " + can + "\n  λ " + result + " " + now + " " + longer + ". " + indent(o.command(rest, at, next), 2)
 }
 
 func (o *outline) store(c term, at place, next after) string {
@@ -824,7 +847,7 @@ func (o *outline) statement(name string, at place) (string, bool) {
 
 // vocabulary lists the names that an outline takes from the library.
 var vocabulary = []struct{ module, names string }{
-	{"goverify.GV.Append", "appending"},
+	{"goverify.GV.Append", "appending extending"},
 	{"goverify.GV.Auto", "arrays constants keyed literals machine maps routine written"},
 	{"goverify.GV.Collect", "collections or_comm"},
 	{"goverify.GV.Facts", "dec_enc eqb_nat"},

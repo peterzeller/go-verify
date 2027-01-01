@@ -1,10 +1,10 @@
 -- Verification conditions of commands.
-from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 from goverify.GV.Access use Access, Held, Lent, Permits, any, both, lost
 use goverify.GV.Cmd as C
 from goverify.GV.Cmd use Calls, Cmd, End, Meets, moved, needs, returns
 from goverify.GV.Expr use Expr, Fact, Says, checked, eval, safe
-from goverify.GV.World use Full, Loc, Shares, Valid, World, alloc, hold, seen, write
+from goverify.GV.World use Full, Loc, Shares, Valid, World, alloc, hold, seen, write, write_all
 use native.Int as Z
 from native.Int use ℤ
 from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
@@ -110,6 +110,10 @@ pub record Store (w : World) (l : Expr Loc) (rest : Type 1) : Type 1 where
   pub owned : Full w (eval l)
   pub then : rest
 
+pub record Fill (w : World) (l : Loc) (n : ℕ) (rest : Type 1) : Type 1 where
+  pub owned : (i : ℕ) → i < n → Full w (l.0, l.1 + i)
+  pub then : rest
+
 -- What the caller learns when a call with the arguments `a` returns `r` in
 -- the world `now`.
 pub record Return {A B : Type 0} (c : C.Contract A B) (q : Shares) (w : World) (a : A) (r : B)
@@ -197,6 +201,7 @@ vc o x (C.branch e a b) d w s q =
 vc o x (C.store l v) d w s q =
     checked (l w s)
       (checked (v w s) (Store w (l w s) (q C.next d (write w (eval (l w s)) (eval (v w s))) s)))
+vc o x (C.fill l n f) d w s q = Fill w l n (q C.next d (write_all w l n (f w s)) s)
 vc o x (C.alloc init k) d w s q = vc o x (k w.next) d (alloc w (init w s)) s q
 vc o x (C.call {A} {B} id c a k) d w s q = checked (a w s) (
     Call o x.part id c w (eval (a w s))

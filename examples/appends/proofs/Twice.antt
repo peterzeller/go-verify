@@ -1,0 +1,40 @@
+from Prim.Native.Nat use ◌+◌, ◌<◌, ◌≤◌
+from goverify.GV.Access use none
+from goverify.GV.Append use extending, own_extended
+from goverify.GV.Auto use routine
+from goverify.GV.Facts use full_pos, in_capacity
+use goverify.GV.Permission as P
+from goverify.GV.Proof use unchanged
+from goverify.GV.Solve use after_len, at_hold, numbers, words, ◌&◌
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use Readable, mem_bits
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_appends_Twice as G
+from std.Path use ◌∙◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      let n = args.xs.size in
+      let small : n ≤ 1048576 = grind only (words, requires) in
+      let held = unchanged start in
+      let old = P.full (P.union P.empty (P.exclusive (P.backing args.xs))) held in
+      let reads : Readable w args.xs = λ i h. full_pos (old _ (in_capacity args.xs i h)) in
+      (reads,
+        extending _ _ _ _ _ _ _ _ start.valid
+          record { fits = λ _. omega small; small = omega small; owned = start.writes }
+          λ r now new.
+            finishes (own_extended {k = none} start.part start.valid held new) λ back can.
+              let read = P.positive (P.union P.empty (P.exclusive (P.backing r))) can in
+              (omega (wrap, new.size),
+                λ i i<n.
+                  let j<n : n + i < r.size = omega (new.size, i<n) in
+                  let at = after_len args.xs i (omega (small, i<n)) in
+                  ((omega j<n, read _ (in_capacity r i (omega j<n)))
+                    & (i<n, reads i i<n)
+                    & (at_hold mem_bits now back r i ∙ new.others i i<n))
+                  & ((omega (numbers, at), rw at.0 j<n,
+                        rw at.0 (read _ (in_capacity r (n + i) j<n)))
+                      & (i<n, reads i i<n)
+                      & rw at.0 (at_hold mem_bits now back r (n + i) ∙ new.added i i<n)))))

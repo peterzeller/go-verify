@@ -21,7 +21,7 @@ func TestBufferTranslation(t *testing.T) {
 		t.Fatal("the store must use the variable that holds the new buffer")
 	}
 	push := body[2].(ir.Append)
-	if push.Slice.Node != buf.Var || !types.Identical(push.Element.Type, types.Typ[types.Int]) || push.Next.(ir.Assign).Var != buf.Var {
+	if push.Slice.Node != buf.Var || !types.Identical(push.Elements[0].Type, types.Typ[types.Int]) || push.Next.(ir.Assign).Var != buf.Var {
 		t.Fatalf("append: %+v", push)
 	}
 	if p := s.translate("Push").program; !p.WritesInput(0) || !ir.MayWrite(p.Post) {
@@ -56,19 +56,6 @@ func Local(xs []int, x int) []int {
 	needsAntt(t)
 	// The append to the local buffer needs no permission.
 	proveSaved(t, s, "Local")
-}
-
-func TestBufferRejections(t *testing.T) {
-	for _, tc := range []struct{ name, before, after string }{
-		{"multi append", "append(buf, y)", "append(buf, y, x)"},
-		{"spread", "append(buf, y)", "append(buf, buf...)"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			path := fixture(t, "allocation")
-			edit(t, filepath.Join(path, "buffer.go"), tc.before, tc.after)
-			expect(t, unsupported, "append(slice, element)", func() { load(path, "").translate("Pair") })
-		})
-	}
 }
 
 func TestAllocationProofs(t *testing.T) {

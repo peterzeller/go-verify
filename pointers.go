@@ -154,8 +154,10 @@ func (v *valueBuilder) typeNils(fn *function) {
 					}
 				}
 			}
-			if _, name := builtinCall(v.info, x); name == "append" && !x.Ellipsis.IsValid() {
-				if sl, ok := underlying(v.info.TypeOf(x)).(*types.Slice); ok {
+			if _, name := builtinCall(v.info, x); name == "append" {
+				if sl, ok := underlying(v.info.TypeOf(x)).(*types.Slice); ok && x.Ellipsis.IsValid() {
+					note(x.Args[1], sl)
+				} else if ok {
 					for _, arg := range x.Args[1:] {
 						note(arg, sl.Elem())
 					}
