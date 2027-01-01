@@ -59,7 +59,7 @@ Removing the implication leaves the upper bound unproved. Adding `requires len(t
 - Use `requires`, `ensures` and `borrows` with the usual [permissions](goverify.md#permissions). State `ensures write(result)` if the caller may use a returned pointer or slice. A contract without permissions says that the function doesn't access memory reached from the arguments. An empty contract still assumes safe termination and compliance with the permission and frame rules. Only used declarations become proof dependencies.
 - The contract also assumes what Go guarantees about any string result: its length fits in an `int`.
 - [FirstPart](../examples/external/prefix.go) reads an element of a slice that `strings.Split` returns. The [shipped contract](../library/strings.goverify) allows this with `ensures write(result)`.
-- The [call rules](goverify.md#helpers) apply to imported calls. Generic and variadic operations, dynamic dispatch, promoted methods, implicit address-taking and `unsafe` are unsupported.
+- The [call rules](goverify.md#helpers) apply to imported calls. A [variadic](goverify.md#variadic-functions) function is declared with `...T`. Generic operations, dynamic dispatch, promoted methods, implicit address-taking and `unsafe` are unsupported.
 
 The Go front end resolves each declaration to a `go/types` function object in the loaded build. The generated manifest records the canonical path and symbol. The generated program uses the same call rule as local calls. The assumption is a premise of the theorem, not an axiom. Reviewing the contract includes checking that it is consistent, that the library really terminates for the admitted arguments and that its observations and effects match the model.
 

@@ -1,0 +1,29 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Parts use parts
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use at_index
+use goverify.Generated.examples_variadic_Spread as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps.1;
+      lent = nothing_lent;
+      requires = λ _ _. tt;
+      then = λ r later _ _ returned. (grind only routine,
+          record {
+            meets = deps.0;
+            lent = record {
+              apart = grind only routine;
+              full = grind only routine;
+              part = grind only routine;
+            };
+            requires = λ _ _. tt;
+            then = λ r2 later2 _ _ returned2. finishes nothing λ back can.
+                unfold at_index in
+                grind only
+                  (routine, parts, returned.ensures, returned2.ensures, returned2.frame.heap);
+          });
+    })

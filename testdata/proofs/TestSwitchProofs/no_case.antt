@@ -1,0 +1,13 @@
+from goverify.GV.Auto use machine, routine
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.F as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes.
+          finishes nothing λ back can given. unfold machine in grind only (routine, yes, given);
+      otherwise = λ no. finishes nothing λ back can given2. grind only routine;
+    })

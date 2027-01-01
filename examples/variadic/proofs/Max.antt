@@ -1,0 +1,46 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Parts use parts
+from goverify.GV.Permission use readable
+from goverify.GV.Proof use held_read, unchanged
+from goverify.GV.Solve use sizes
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use computed, finishes, goes_on, index, ranges, reads
+from goverify.GV.World use Shares, World
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_variadic_Max as G
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args) where
+  body : G.Loop1_body q w args o args.more
+  body now u here test =
+      let at = index args.more {i = u.loop1_index} test in
+      (reads at now (readable args.more start.part here.owned),
+        record {
+          then = λ yes. goes_on at.inside here.owned (grind only (routine, here.invariant, yes),
+              (λ i2 i2<n.
+                (grind only
+                    (routine, parts, held_read start here.owned, test, i2<n, sizes args.more),
+                  grind only (routine, parts, here.invariant, test, yes, i2<n, sizes args.more)),
+              λ given2.
+                grind only (routine, parts, held_read start here.owned, test, sizes args.more)));
+          otherwise = λ no. goes_on at.inside here.owned (grind only (routine, here.invariant),
+              (λ i3 i3<n.
+                (grind only
+                    (routine, parts, held_read start here.owned, test, i3<n, sizes args.more),
+                  grind only (routine, parts, here.invariant, test, no, i3<n, sizes args.more)),
+              λ given3. grind only (routine, parts, here.invariant, held_read start here.owned,
+                test, given3, sizes args.more)));
+        })
+
+  exit : G.Loop1_exit q w args o args.more
+  exit now u here test = finishes here.owned λ back can. (grind only (routine, here.invariant),
+      (λ i4 i4<n. (grind only (routine, can, i4<n),
+        grind only (routine, parts, here.invariant, test, i4<n, sizes args.more)),
+      λ given4. grind only (routine, here.invariant, can, given4)))
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      ranges (unchanged start) (grind only routine, (λ i i<n. (omega wrap, omega wrap),
+          λ given. grind only (routine, given)))
+        (body w q args o start) (exit w q args o start))

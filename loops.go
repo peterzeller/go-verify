@@ -29,7 +29,9 @@ func (a *annotation) countIterations(l *logic, index ir.Value) {
 
 func (v *valueBuilder) loopBody(prefix []ir.Cmd, body *ast.BlockStmt) ir.Cmd {
 	v.loops++
-	defer func() { v.loops-- }()
+	outer := v.exit
+	v.exit = nil // a break leaves the loop
+	defer func() { v.loops--; v.exit = outer }()
 	return block(slices.Concat(prefix, v.statements(body.List)))
 }
 

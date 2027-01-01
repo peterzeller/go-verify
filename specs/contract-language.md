@@ -335,13 +335,13 @@ func FirstPositive(xs []int) (position int, ok bool) {
 | Place | Where it is |
 | --- | --- |
 | `loop N` ✔ | the head of the loop, before its test |
-| `before if N`, `after if N` ✔, also `switch N` | around the statement. After it, its branches have met. |
+| `before if N`, `after if N` ✔, also `switch N` ✔ | around the statement. After it, its branches have met. |
 | `before call f N`, `after call f N` ✔ | just before the call, and after the statement that contains it |
 | `before loop N`, `after loop N` ✔ | around the loop |
 | `before return N` ✔ | just before the statement. The end of a function without results counts as the last one. |
 | `before label L` | the labelled statement |
 
-✔ These exist now. An earlier version of this plan wrote `at` for all places, which didn't say on which side of an `if` or a call the fact is checked. `return` was added to the plan, because many functions have no other place, and Go rejects a label that nothing uses. `switch` and `label` have to wait until go-verify supports these Go statements.
+✔ These exist now. An earlier version of this plan wrote `at` for all places, which didn't say on which side of an `if` or a call the fact is checked. `return` was added to the plan, because many functions have no other place, and Go rejects a label that nothing uses. `switch` came with the support for that statement. `label` still has to wait.
 
 `N` counts in source order and can be left out if there is only one. `loop 2 as k` also names the number of finished iterations, which replaces `completed`.
 

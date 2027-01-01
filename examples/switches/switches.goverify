@@ -1,0 +1,51 @@
+package switches
+
+func Days(month int, leap bool) (days int) {
+    ensures month == 2 implies days == 28 || days == 29
+    ensures month == 2 && days == 29 implies leap
+    ensures month == 9 implies days == 30
+    ensures month == 12 implies days == 31
+}
+
+func Grade(points int) string {
+    after switch { assert points < 50 }
+    ensures points >= 90 implies result == "A"
+    ensures 50 <= points && points < 90 implies result == "B"
+    ensures points < 50 implies result == "C"
+}
+
+func Access(role string) (read, write, admin bool) {
+    ensures admin == (role == "admin")
+    ensures write == (role == "admin" || role == "editor")
+    ensures read == (write || role == "viewer")
+}
+
+func (q *Queue) grow() int {
+    borrows write(q)
+    requires q != nil
+    ensures q.size == old(q.size) + 1 && result == q.size
+}
+
+func (q *Queue) Grow(limit int) bool {
+    borrows write(q)
+    requires q != nil && 0 <= q.size && q.size < limit && limit < 1000
+    ensures q.size == old(q.size) + 1 && q.size <= limit
+    ensures result == (q.size < limit)
+}
+
+func Largest(xs []int) (largest, count int) {
+    borrows read(xs)
+    loop as k {
+        invariant largest >= 0 && forall i in 0..k { xs[i] <= largest }
+        invariant 0 <= count && count <= k
+        invariant largest > 0 implies count > 0
+    }
+    ensures forall i in 0..len(xs) { xs[i] <= largest }
+    ensures count <= len(xs) && (largest > 0 implies count > 0)
+}
+
+func Size(x any) int {
+    ensures x == nil implies result == 0
+    ensures x == "four" implies result == 4
+    ensures x == true implies result == 8
+}

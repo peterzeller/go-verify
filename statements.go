@@ -117,11 +117,14 @@ func block(cmds []ir.Cmd) ir.Cmd {
 
 func (v *valueBuilder) statements(list []ast.Stmt) []ir.Cmd {
 	var cmds []ir.Cmd
-	for _, st := range list {
+	for i, st := range list {
 		if _, empty := st.(*ast.EmptyStmt); empty {
 			continue
 		}
 		cmds = append(cmds, v.statement(st))
+		if rest := list[i+1:]; v.exit != nil && len(rest) > 0 && breaksSwitch(st) {
+			return append(cmds, v.unlessLeft(rest))
+		}
 	}
 	return cmds
 }
@@ -157,6 +160,9 @@ func (v *valueBuilder) command(st ast.Stmt) ir.Cmd {
 			return v.callStatement(c)
 		}
 	case *ast.BranchStmt:
+		if v.exit != nil && x.Label == nil && x.Tok == token.BREAK {
+			return v.leaveSwitch()
+		}
 		if v.loops > 0 && x.Label == nil {
 			switch x.Tok {
 			case token.BREAK:
@@ -165,7 +171,7 @@ func (v *valueBuilder) command(st ast.Stmt) ir.Cmd {
 				return ir.Continue{}
 			}
 		}
-		v.reject(x, "expected an unlabeled break or continue in a loop")
+		v.reject(x, "expected an unlabeled break or continue in a loop, or a break in a switch")
 	case *ast.LabeledStmt:
 		v.reject(x, "labeled statements and branches are unsupported")
 	case *ast.ReturnStmt:
@@ -176,6 +182,10 @@ func (v *valueBuilder) command(st ast.Stmt) ir.Cmd {
 		return v.block(x)
 	case *ast.IfStmt:
 		return v.ifStatement(x)
+	case *ast.SwitchStmt:
+		return v.switchStatement(x)
+	case *ast.TypeSwitchStmt:
+		return v.typeSwitch(x)
 	case *ast.DeclStmt:
 		return v.declaration(x)
 	case *ast.IncDecStmt:

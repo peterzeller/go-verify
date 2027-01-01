@@ -1,0 +1,34 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.features_iota_iota_2dsimple_2d02_test as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps.0;
+      lent = nothing_lent;
+      requires = λ _ _. tt;
+      then = λ r later _ _ returned. record {
+        meets = deps.1;
+        lent = nothing_lent;
+        requires = λ lent can. grind only routine;
+        then = λ r2 later2 _ _ returned2. record {
+          meets = deps.1;
+          lent = nothing_lent;
+          requires = λ lent can. grind only routine;
+          then = λ r3 later3 _ _ returned3. record {
+            meets = deps.1;
+            lent = nothing_lent;
+            requires = λ lent can. grind only routine;
+            then = λ r4 later4 _ _ returned4. record {
+              meets = deps.1;
+              lent = nothing_lent;
+              requires = λ lent can. grind only routine;
+              then = λ r5 later5 _ _ returned5. finishes nothing λ _ _. tt;
+            };
+          };
+        };
+      };
+    })

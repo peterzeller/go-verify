@@ -27,6 +27,7 @@ type valueBuilder struct {
 
 	deferred []deferral // the calls that a return has to run, see deferCall
 	joins    bool       // in a branch that the statements after its if can follow
+	exit     *exit      // of the switch that a break leaves, see leaveSwitch
 }
 
 // Both contracts and executable code contain Go expressions. Only an
@@ -239,40 +240,7 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 		} else {
 			b = sub(x.Y)
 		}
-		if ir.IsError(a.Type) || ir.IsError(b.Type) {
-			// Two errors of one type that has no equality would panic. A sentinel
-			// is assumed to be comparable.
-			if !sentinel(a) && !sentinel(b) {
-				v.reject(x, "error comparisons require nil or a declared sentinel on one side")
-			}
-			node = ir.Binary{Op: x.Op, X: a, Y: b}
-			break
-		}
-		if (x.Op == token.SHL || x.Op == token.SHR) && basicInfo(b.Type)&types.IsInteger == 0 {
-			v.reject(x, "shift count must be an integer")
-		}
-		if !scalar(a.Type) {
-			if ptr, ok := guard.Underlying(a.Type).(*types.Pointer); ok && zeroSize(ptr.Elem()) {
-				v.reject(x, "comparison of pointers to zero-size variables")
-			}
-			if ir.IsInterface(a.Type) || ir.IsInterface(b.Type) {
-				v.reject(x, "interface comparisons require nil")
-			}
-			if !hasEquality(a.Type) {
-				v.reject(x, "expected comparable value data")
-			}
-		}
-		if ir.IsPointer(a.Type) || ir.IsHandle(a.Type) {
-			node = ir.ApplyBuiltin{Op: ir.SamePointer, Args: []ir.Value{a, b}}
-			if x.Op == token.NEQ {
-				node = ir.Unary{Op: token.NOT, X: ir.Value{Type: t, Node: node}}
-			}
-			break
-		}
-		if basicInfo(a.Type)&types.IsComplex != 0 && x.Op != token.EQL && x.Op != token.NEQ && x.Op != token.ADD && x.Op != token.SUB {
-			v.reject(x, "unsupported complex operation")
-		}
-		node = ir.Binary{Op: x.Op, X: a, Y: b}
+		node = v.operation(x, x.Op, a, b, t)
 	case *ast.IndexExpr:
 		base, view := v.view(x.X)
 		if !view {
@@ -456,6 +424,43 @@ func (v *expressionBuilder) indexed(x *ast.CompositeLit, do func(int64, ast.Expr
 		do(next, item)
 		next++
 	}
+}
+
+// operation applies a binary operator to two values.
+func (v *expressionBuilder) operation(at ast.Node, op token.Token, a, b ir.Value, t types.Type) ir.ValueNode {
+	if ir.IsError(a.Type) || ir.IsError(b.Type) {
+		// Two errors of one type that has no equality would panic. A sentinel
+		// is assumed to be comparable.
+		if !sentinel(a) && !sentinel(b) {
+			v.reject(at, "error comparisons require nil or a declared sentinel on one side")
+		}
+		return ir.Binary{Op: op, X: a, Y: b}
+	}
+	if (op == token.SHL || op == token.SHR) && basicInfo(b.Type)&types.IsInteger == 0 {
+		v.reject(at, "shift count must be an integer")
+	}
+	if !scalar(a.Type) {
+		if ptr, ok := guard.Underlying(a.Type).(*types.Pointer); ok && zeroSize(ptr.Elem()) {
+			v.reject(at, "comparison of pointers to zero-size variables")
+		}
+		if ir.IsInterface(a.Type) || ir.IsInterface(b.Type) {
+			v.reject(at, "interface comparisons require nil")
+		}
+		if !hasEquality(a.Type) {
+			v.reject(at, "expected comparable value data")
+		}
+	}
+	if ir.IsPointer(a.Type) || ir.IsHandle(a.Type) {
+		var node ir.ValueNode = ir.ApplyBuiltin{Op: ir.SamePointer, Args: []ir.Value{a, b}}
+		if op == token.NEQ {
+			node = ir.Unary{Op: token.NOT, X: ir.Value{Type: t, Node: node}}
+		}
+		return node
+	}
+	if basicInfo(a.Type)&types.IsComplex != 0 && op != token.EQL && op != token.NEQ && op != token.ADD && op != token.SUB {
+		v.reject(at, "unsupported complex operation")
+	}
+	return ir.Binary{Op: op, X: a, Y: b}
 }
 
 // assertion translates x.(T) for a type T that is no interface. An assertion

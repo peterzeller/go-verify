@@ -28,7 +28,7 @@ These contracts are trusted, not proved. The review of a change to them is the r
 
 ## Older specifications
 
-The files under [`internal/libspec/specs`](../internal/libspec/specs) use an earlier `unchecked func` notation that no checker reads. They remain as notes for functions the contract language cannot describe yet, such as variadic functions, callbacks and interface results. Convert a declaration to `extern func` when a proof needs it. No function is described in both places. The rest of this page documents that notation.
+The files under [`internal/libspec/specs`](../internal/libspec/specs) use an earlier `unchecked func` notation that no checker reads. They remain as notes for functions the contract language cannot describe yet, such as callbacks and interface results. Convert a declaration to `extern func` when a proof needs it. No function is described in both places. The rest of this page documents that notation.
 
 A specification repeats the exact Go signature. The loader resolves it with `go/types` and rejects a mismatch, an unknown name or an unsupported clause. A method of a library interface describes every library implementation behind it.
 

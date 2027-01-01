@@ -103,7 +103,7 @@ func (p *parser) contractDecl(data []byte) *contractDecl {
 			if p.cur().text != "(" {
 				d.name = p.name()
 			}
-			d.params = p.params(nil)
+			d.params = p.inputs(nil)
 			p.contract(d, data)
 			if d.spec != "" || d.memory != nil || len(d.uses)+len(d.assumes)+len(d.unreachable)+len(d.annotations)+len(d.literals)+len(d.implements) != 0 {
 				fail(invalid, d.name.pos, "a function in a contract allows only requires, ensures, borrows and decreases")
@@ -162,7 +162,7 @@ func (p *parser) blockBody(b *implementDecl, data []byte) {
 			b.defs = append(b.defs, d)
 		case "func":
 			d := &declaration{name: p.name()}
-			d.params = p.params(nil)
+			d.params = p.inputs(nil)
 			p.contract(d, data)
 			if d.spec != "" || slices.ContainsFunc(d.clauses(), func(c clauseList) bool { return len(c.exprs) > 0 }) {
 				fail(invalid, d.name.pos, "the contract of %s is in contract %s. A method in an implement block allows only loops, asserts, uses, assumes and unreachable", d.name.text, b.contract.text)

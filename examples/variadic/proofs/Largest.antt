@@ -1,0 +1,28 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Parts use parts
+from goverify.GV.Proof use can_read, reads_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use at_index
+use goverify.Generated.examples_variadic_Largest as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps;
+      lent = record {
+        apart = grind only routine;
+        full = grind only routine;
+        part = grind only (routine, can_read start);
+      };
+      requires = λ _ _. tt;
+      then = λ r later _ _ returned.
+          finishes
+            (record {
+              apart = grind only routine;
+              full = grind only routine;
+              part = grind only (routine, start.reads, reads_old start, returned.frame.own);
+            })
+            λ back can i i<n. (grind only (routine, can, i<n),
+              unfold at_index in grind only (routine, parts, returned.ensures, i<n));
+    })

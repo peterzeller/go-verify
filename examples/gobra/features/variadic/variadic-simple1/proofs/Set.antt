@@ -1,0 +1,16 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Parts use parts
+from goverify.GV.Proof use after_store, unchanged
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.features_variadic_variadic_2dsimple1_Set as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (grind only (routine, requires),
+      record {
+        owned = grind only (routine, parts, start.writes, requires);
+        then =
+            finishes (after_store (unchanged start))
+              λ back can. (grind only (routine, requires, can), grind only routine);
+      }))

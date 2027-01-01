@@ -1,0 +1,23 @@
+from goverify.GV.Auto use constants, routine
+from goverify.GV.Maps use lookup
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.examples_variadic_Highest as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (grind only routine,
+      record {
+        meets = deps;
+        lent = record {
+          apart = grind only routine;
+          full = grind only routine;
+          part = grind only routine;
+        };
+        requires = λ _ _. tt;
+        then = λ r later _ _ returned. finishes nothing λ back can.
+            (grind only (routine, returned.ensures),
+              (unfold constants in grind only (lookup, returned.ensures, returned.frame.heap),
+              unfold constants in grind only (lookup, returned.ensures, returned.frame.heap)));
+      }))

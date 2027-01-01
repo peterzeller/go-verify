@@ -109,9 +109,14 @@ func (v *valueBuilder) terminates(st ast.Stmt) bool {
 	case *ast.ExprStmt:
 		return v.source.panics(ast.Unparen(x.X))
 	case *ast.BlockStmt:
-		return len(x.List) > 0 && v.terminates(x.List[len(x.List)-1])
+		// A break leaves the switch that contains the block.
+		return len(x.List) > 0 && v.terminates(x.List[len(x.List)-1]) && !slices.ContainsFunc(x.List, breaksSwitch)
 	case *ast.IfStmt:
 		return x.Else != nil && v.terminates(x.Body) && v.terminates(x.Else)
+	case *ast.SwitchStmt:
+		return v.allTerminate(x.Body)
+	case *ast.TypeSwitchStmt:
+		return v.allTerminate(x.Body)
 	}
 	return false
 }

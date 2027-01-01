@@ -1,0 +1,35 @@
+from goverify.GV.Auto use arrays, machine, routine
+from goverify.GV.Parts use parts
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use at_index, len, text_len, to_int
+use goverify.Generated.examples_variadic_Mixed as G
+use native.Int as Z
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps;
+      lent = record {
+        apart = grind only routine;
+        full = grind only routine;
+        part = grind only routine;
+      };
+      requires = λ _ _. tt;
+      then = λ r later _ _ returned. (grind only routine,
+          record {
+            meets = deps;
+            lent = record {
+              apart = grind only routine;
+              full = grind only routine;
+              part = grind only routine;
+            };
+            requires = λ _ _. tt;
+            then = λ r2 later2 _ _ returned2. finishes nothing λ back can.
+                (unfold machine len text_len to_int arrays in
+                    grind only (Z.linear, returned.ensures),
+                  unfold at_index in
+                    grind only (routine, parts, returned2.ensures, returned2.frame.heap));
+          });
+    })

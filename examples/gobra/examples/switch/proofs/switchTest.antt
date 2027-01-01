@@ -1,0 +1,28 @@
+from goverify.GV.Auto use arrays, machine, routine
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use len, text_len, to_int
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_switch_switchTest as G
+use native.Int as Z
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes. finishes nothing λ back can. (λ given. grind only routine,
+          (λ given2. unfold machine in grind only (routine, yes, given2),
+          λ given3.
+            unfold machine len text_len to_int arrays in grind only (Z.linear, yes, given3)));
+      otherwise = λ no. record {
+        then = λ yes2. finishes nothing λ back can. (λ given4. grind only (routine, no, yes2),
+            (λ given5. grind only (routine, no, yes2), λ given6. grind only (routine, no, yes2)));
+        otherwise = λ no2. record {
+          then = λ yes3. finishes nothing λ back can. (λ given7. grind only (routine, no, given7),
+              (λ given8. grind only routine, λ given9. omega wrap));
+          otherwise = λ no3. finishes nothing λ back can.
+              (λ given10. grind only (routine, no, given10),
+                (λ given11. grind only (routine, no3, given11), λ given12. grind only routine));
+        };
+      };
+    })

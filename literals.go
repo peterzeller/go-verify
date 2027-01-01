@@ -629,7 +629,7 @@ func (p *parser) literal(pos token.Position, data []byte) *declaration {
 		d.literal.number = p.number()
 	}
 	d.name.text = d.literal.String()
-	d.params = p.params(nil)
+	d.params = p.inputs(nil)
 	p.contract(d, data)
 	if d.spec != "" {
 		fail(invalid, pos, "%s belongs to the specification of the enclosing contract, so it can't name one", d.literal)

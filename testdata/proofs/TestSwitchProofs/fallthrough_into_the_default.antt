@@ -1,0 +1,16 @@
+from goverify.GV.Auto use constants, routine
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.F as G
+from std.Path use refl
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      then = λ yes. finishes nothing λ back can given. unfold constants in refl;
+      otherwise = λ no. record {
+        then = λ yes2. finishes nothing λ back can given2. grind only (routine, no, given2);
+        otherwise = λ no2. finishes nothing λ back can given3. grind only (routine, no, given3);
+      };
+    })

@@ -2,49 +2,36 @@
 
 package variadic
 
-// TODO gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
-// func Print(a ...int) {
-//     loop {
-//         invariant true
-//         decreases integer(len(a)) - i
-//     }
-// }
+func Print(a ...int) {
+    loop {
+        invariant true
+        decreases integer(len(a)) - i
+    }
+}
 
-// TODO gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
-// func Set(a ...int) {
-//     requires len(a) > 0
-//     ensures a[0] == 10
-//     // TODO gobra[permission]: requires acc(&a[0])
-//     // TODO gobra[permission]: ensures acc(&a[0])
-// }
+// gobra-diff[permission]: Gobra has `requires acc(&a[0])`, which covers only the first element.
+func Set(a ...int) {
+    borrows write(a)
+    requires len(a) > 0
+    ensures a[0] == 10
+}
 
-// TODO go-verify does not support variadic functions yet.
 func test1() {}
 
 // Assumed: the Gobra test gives this function no checked body.
-// TODO gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
-// func f0(a ...int) {
-// }
+func f0(a ...int) {}
 
 // Assumed: the Gobra test gives this function no checked body.
-// TODO gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
-// func f1(a int, b ...int) {
-// }
+func f1(a int, b ...int) {}
 
 // Assumed: the Gobra test gives this function no checked body.
-// TODO gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
-// func f2(arg1 ...int) {
-// }
+func f2(arg1 ...int) {}
 
 // Assumed: the Gobra test gives this function no checked body.
-// TODO gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
-// func f3(arg1 int, arg2 ...int) {
-// }
+func f3(arg1 int, arg2 ...int) {}
 
 // Assumed: the Gobra test gives this function no checked body.
-// TODO gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
-// func f4(arg1 int, arg2 ...bool) {
-// }
+func f4(arg1 int, arg2 ...bool) {}
 
 // Assumed: the Gobra test gives this function no checked body.
 func multipleInt() (r0 int, r1 int, r2 int) {}
@@ -52,7 +39,6 @@ func multipleInt() (r0 int, r1 int, r2 int) {}
 // Assumed: the Gobra test gives this function no checked body.
 func multipleBool() (r0 int, r1 bool, r2 bool) {}
 
-// TODO go-verify does not support variadic functions yet.
 func test2() {
     assumes f0
     assumes f1
@@ -64,41 +50,30 @@ func test2() {
 }
 
 // Assumed: the Gobra test gives this function no checked body.
-// TODO gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
-// func f5(arg1 ...[]int) {
-// }
+func f5(arg1 ...[]int) {}
 
-// TODO go-verify does not support variadic functions yet.
 func test3() {
     assumes f5
 }
 
 // Assumed: the Gobra test gives this function no checked body.
-// TODO gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
-// func SetGhost(a ...int) {
-// }
+func SetGhost(a ...int) {}
 
-// TODO go-verify does not support variadic functions yet.
 func test4() {
     assumes SetGhost
 }
 
 // Assumed: the Gobra test gives this function no checked body.
-// TODO gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
-// func g(a ...interface{}) {
-// }
+func g(a ...any) {}
 
-// TODO go-verify does not support variadic functions yet.
+// TODO go-verify does not support storing a `[]interface{}` in an interface yet.
 func test5() {
     assumes g
 }
 
 // Assumed: the Gobra test gives this function no checked body.
-// TODO gobra[signature: variadic function]: a contract cannot name this function or one of its types yet.
-// func h(a int, b ...int) {
-// }
+func h(a int, b ...int) {}
 
-// TODO go-verify does not support variadic functions yet.
 func test6() {
     assumes h
 }
