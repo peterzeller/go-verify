@@ -1,0 +1,51 @@
+-- The second append may write in place or copy. Both give the same sequence.
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from goverify.GV.Access use both, reading
+from goverify.GV.Append use extended_items, extended_seq, extending, own_extended
+from goverify.GV.Auto use routine
+from goverify.GV.Facts use visible_owned
+from goverify.GV.Proof use give_part, held_readable, own_none, same_value, unchanged
+from goverify.GV.Solve use at_kept, tabulate_same, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use at_index, elem, mem_bits, part_region, slice_region
+use goverify.Generated.examples_appends_Concat as G
+from std.Bool use false
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires.
+      let few : args.xs.size ≤ 1048576 = grind only (words, requires) in
+      let more : args.ys.size ≤ 1048576 = grind only (words, requires) in
+      let keeps = both (reading (slice_region args.xs)) (reading (slice_region args.ys)) in
+      let reads_xs = held_readable args.xs start.part (unchanged start) λ l e. grind only e in
+      let reads_ys = held_readable args.ys start.part (unchanged start) λ l e. grind only e in
+      (reads_xs,
+        extending _ _ _ _ _ _ _ _ start.valid
+          record { fits = λ _. omega few; small = omega few; owned = λ l e. absurd cc }
+          λ r now new.
+            let empty = own_none {k = keeps} {mine = λ _. false} (unchanged start) λ _. refl in
+            let held = own_extended {k = keeps} start.part start.valid empty new in
+            let sees = held_readable args.ys start.part held λ l e. grind only e in
+            (sees,
+              extending _ _ _ _ _ _ _ _ new.valid
+                record {
+                  fits = λ _. omega (new.size, few, more);
+                  small = omega (new.size, few, more);
+                  owned = new.full;
+                }
+                λ r2 later new2.
+                  let held2 = own_extended {k = keeps} start.part new.valid held new2 in
+                  let same : (i : ℕ)
+                      → i < args.ys.size
+                      → at_index mem_bits now args.ys i ≡ at_index mem_bits w args.ys i =
+                    λ i h.
+                      at_kept mem_bits args.ys i
+                        (same_value start.valid new.frame (elem args.ys i) (reads_ys i h) refl) in
+                  finishes
+                    (give_part {k = keeps} {all = part_region r2 r2.capacity} held2
+                      (visible_owned r2))
+                    λ back got. (grind only (routine, got), (reads_xs, (reads_ys,
+                      extended_items new2 back
+                        ∙ rw (extended_seq new, tabulate_same args.ys.size _ _ same) refl))))))

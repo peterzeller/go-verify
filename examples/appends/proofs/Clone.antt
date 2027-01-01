@@ -1,0 +1,30 @@
+-- The copy holds exactly the elements of `xs`, as one sequence.
+from Prim.Native.Nat use ◌≤◌
+from goverify.GV.Access use reading
+from goverify.GV.Append use extended_items, extending, own_extended
+from goverify.GV.Auto use routine
+from goverify.GV.Facts use visible_owned
+from goverify.GV.Permission use readable
+from goverify.GV.Proof use give_part, own_none, unchanged
+from goverify.GV.Solve use words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use part_region, slice_region
+use goverify.Generated.examples_appends_Clone as G
+from std.Bool use false
+from std.Path use refl
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      let small : args.xs.size ≤ 1048576 = grind only (words, requires) in
+      let keeps = reading (slice_region args.xs) in
+      let can = readable args.xs start.part (unchanged start) in
+      (can,
+        extending _ _ _ _ _ _ _ _ start.valid
+          record { fits = λ _. omega small; small = omega small; owned = λ l e. absurd cc }
+          λ r now new.
+            let empty = own_none {k = keeps} {mine = λ _. false} (unchanged start) λ _. refl in
+            let held = own_extended {k = keeps} start.part start.valid empty new in
+            finishes (give_part {k = keeps} {all = part_region r r.capacity} held (visible_owned r))
+              λ back got. (grind only (routine, got), (can, extended_items new back))))

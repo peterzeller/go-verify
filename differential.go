@@ -76,12 +76,12 @@ func startRunner(a artifact, links antt.Links, p *anttProject) modelWorker {
 }
 
 // Probe the host allocator independently of the function under test. The
-// runtime's single-element growth policy uses the old capacity (need - 1),
-// element size and whether the object contains pointers. Bound the scratch
+// runtime's growth policy uses the old capacity, the new length, the element
+// size and whether the object contains pointers. Bound the scratch
 // allocation and avoid constructing large reflection types on a bad request.
-func runtimeCapacity(layout, need uint64) (uint64, bool) {
+func runtimeCapacity(layout, old, need uint64) (uint64, bool) {
 	size := layout >> 1
-	if size == 0 || need == 0 || size > 1<<16 || need > (8<<20)/size {
+	if size == 0 || old >= need || size > 1<<16 || need > (8<<20)/size {
 		return 0, false
 	}
 	unit := reflect.TypeFor[byte]()
@@ -93,9 +93,9 @@ func runtimeCapacity(layout, need uint64) (uint64, bool) {
 		return 0, false
 	}
 	elem := reflect.ArrayOf(int(size/unitSize), unit)
-	n := int(need - 1)
-	full := reflect.MakeSlice(reflect.SliceOf(elem), n, n)
-	return uint64(reflect.Append(full, reflect.Zero(elem)).Cap()), true
+	full := reflect.MakeSlice(reflect.SliceOf(elem), int(old), int(old))
+	more := reflect.MakeSlice(reflect.SliceOf(elem), int(need-old), int(need-old))
+	return uint64(reflect.AppendSlice(full, more).Cap()), true
 }
 
 func (t *testRun) compare(o *observation) {

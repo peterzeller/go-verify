@@ -64,6 +64,7 @@ A proof should read as an argument. Facts have names and stated types, and the l
 - **Append.** `Append.antt` says what holds after `append`: the old elements, the new one and what stays unchanged. Try
   `appending` first. It covers both outcomes, but asks for the whole capacity to write, which is more than `append` needs.
   `copying` covers a full slice, which moves, and only asks to read it. In other cases prove the two branches of `C.append`.
+  For several elements or a slice use `extending`. Its `place` and `moved` say when the result shares memory with the source.
 - **Copy loops.** `Copied m now src buf n` says that `buf` holds the first `n` elements of `src`, and `one_more` adds the next one.
   How the loop gets its next buffer, by `append` or from a call, stays in the proof. Both `Collect` examples use it.
 - **Variables.** Update a state with `record u { m = x }`, not by listing every field, so that a new local doesn't break the

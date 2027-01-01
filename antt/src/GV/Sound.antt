@@ -1,5 +1,5 @@
 -- The verification conditions imply total correctness.
-from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌
 from goverify.GV.Access use Access, Is, Lent, Permits, amount, any, both, lost
 use goverify.GV.Cmd as C
 from goverify.GV.Cmd use
@@ -11,7 +11,7 @@ from goverify.GV.Vc use
     Call, Frame, Gains, Has, Holds, Iteration, Next, Post, Scope, after, ending, normally, shifted,
     vc, wants
 from goverify.GV.World use
-    Bounded, Full, Loc, Shares, Val, Valid, World, alloc, hold, same, seen, write
+    Bounded, Full, Loc, Shares, Val, Valid, World, alloc, among, hold, same, seen, write, write_all
 use native.Bool as N
 use native.Decide as D
 use native.Int as Z
@@ -59,6 +59,31 @@ evolves_write {w} {l} v full = record {
   where
     go : (x : Loc) → w.own x <ᵠ 𝟙 → (b : Bool) → same x l ≡ b → (write w l v).heap x ≡ w.heap x
     go x p true e = absurd (not_full {w = w} {l = x} (ap w.own (same_eq x l e) ∙ full) p)
+    go x p false e = rw e refl
+
+-- A slot that is written is one of those from `l` on.
+among_at : (l : Loc) (n : ℕ) (x : Loc)
+    → among l n x ≡ true
+    → (x.1 - l.1 < n) × (x ≡ (l.0, l.1 + (x.1 - l.1)))
+among_at (a, b) n (c, d) e = grind
+
+evolves_fill : {w : World} {l : Loc} {n : ℕ} (f : ℕ → Val)
+    → ((i : ℕ) → i < n → Full w (l.0, l.1 + i))
+    → Evolves w (write_all w l n f)
+evolves_fill {w} {l} {n} f full = record {
+  next = omega;
+  growth = refl;
+  less = λ x old. S.le_refl _;
+  kept = λ x old p. go x p (among l n x) refl;
+}
+  where
+    go : (x : Loc)
+        → w.own x <ᵠ 𝟙
+        → (b : Bool) → among l n x ≡ b
+        → (write_all w l n f).heap x ≡ w.heap x
+    go x p true e =
+        let (less, at) = among_at l n x e in
+        absurd (not_full {w = w} {l = x} (ap w.own at ∙ full (x.1 - l.1) less) p)
     go x p false e = rw e refl
 
 other : (n m : ℕ) → n < m → N.eqb n m ≡ false
@@ -424,6 +449,27 @@ mod _ {σ R : Type 0} {o : Calls} {x : Scope} (hx : Entry x) where
         post = h.then;
       }
 
+  sound_fill : (l : Loc) (n : ℕ) (f : World → σ → ℕ → Val) → Sound {R = R} o x (C.fill l n f)
+  sound_fill l n f d w s q hw h =
+      let e : Evolves x.start (write_all w l n (f w s)) =
+        evolves_trans hw.evolves (evolves_fill (f w s) h.owned) in
+      record {
+        end = C.next;
+        d = d;
+        w' = write_all w l n (f w s);
+        s' = s;
+        runs = C.run_fill h.owned;
+        evolves = e;
+        frame = record {
+          next = hw.frame.next;
+          growth = hw.frame.growth;
+          own = hw.frame.own;
+          heap = scope_heap hx e;
+        };
+        valid = hw.valid;
+        post = h.then;
+      }
+
   sound_alloc : (init : World → σ → ℕ → Val) (k : ℕ → Cmd σ R)
       → ((n : ℕ) → Sound o x (k n))
       → Sound o x (C.alloc init k)
@@ -693,6 +739,7 @@ mod _ {σ R : Type 0} {o : Calls} {x : Scope} (hx : Entry x) where
       under (sound (k (eval (e w s))) d w s q hw rest) λ e' w'' s'' r. C.run_bind ok r
   sound (C.branch e a b) d w s q hw h = sound_branch e a b (sound a) (sound b) d w s q hw h
   sound (C.store l v) d w s q hw h = sound_store l v d w s q hw h
+  sound (C.fill l n f) d w s q hw h = sound_fill l n f d w s q hw h
   sound (C.alloc init k) d w s q hw h = sound_alloc init k (λ n. sound (k n)) d w s q hw h
   sound (C.call id c a k) d w s q hw h = sound_call id c a k (λ r. sound (k r)) d w s q hw h
   sound (C.loop g t i a m b p) d w s q hw h =

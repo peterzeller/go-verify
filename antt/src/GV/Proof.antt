@@ -4,14 +4,14 @@ from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
 from goverify.GV.Access use Access, Held, Lent, any, both, none, reading, writing
 use goverify.GV.Cmd as C
 from goverify.GV.Cmd use Part
-from goverify.GV.Facts use dec_enc, eqb_nat, or_true, same_other, same_refl
+from goverify.GV.Facts use dec_enc, eqb_nat, in_region, or_true, same_other, same_refl
 use goverify.GV.Share as S
 from goverify.GV.Solve use own_new, own_older
 from goverify.GV.Sound use Start
 from goverify.GV.Vc use Frame, Gains
 from goverify.GV.World use
-    Bits, Bounded, Full, Loc, Ref, Shares, Slice, Val, Valid, World, alloc, at, cells, enc,
-    mem_bits, new, part_region, ref_region, write
+    Bits, Bounded, Full, Loc, Readable, Ref, Shares, Slice, Val, Valid, World, alloc, at, cells,
+    elem, enc, mem_bits, new, part_region, ref_region, slice_region, write
 use native.Bool as N
 use native.Decide as D
 from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
@@ -98,12 +98,10 @@ writes_old {w = w} start l e =
 
 -- After a call, the caller still has its share of a place that the call gave
 -- back or did not move.
-pub still_held :
-    {q : Shares} {needs gives : Access} {region moved : Loc → Bool} {w w' : World}
+pub still_held : {q : Shares} {needs gives : Access} {region moved : Loc → Bool} {w w' : World}
     → Gains q needs gives w w'
     → Frame region moved w w'
-    → (l : Loc)
-    → l.0 < w.next
+    → (l : Loc) → l.0 < w.next
     → (gives.reads l ≡ false → moved l ≡ false)
     → q l ≤ᵠ w.own l
     → q l ≤ᵠ w'.own l
@@ -289,6 +287,15 @@ lend_all {k} {mine} h = record {
   where
     untouched : (b : Bool) → not (b && false) ≡ true
     untouched b = grind_qf
+
+-- A slice in the regions that the function borrows for reading can be read.
+pub held_readable : {A : Type 0} {a : Access} {q : Shares} {w : World} (s : Slice A)
+    → Part q
+    → Held a q w
+    → ((l : Loc) → slice_region s l ≡ true → a.reads l ≡ true)
+    → Readable w s
+held_readable s part h within i less =
+    let l = elem s i in S.lt_le (part l).0 (h.part l (within l (in_region s i less)))
 
 -- What the function borrows for reading keeps its value when only `mine` is
 -- written.

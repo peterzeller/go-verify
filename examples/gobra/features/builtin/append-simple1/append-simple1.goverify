@@ -2,10 +2,8 @@
 
 package builtin
 
-// TODO go-verify does not support this line yet: `s3 := append(s1, s2...)`.
 func test1() {}
 
-// TODO go-verify does not support this line yet: `s3 := append(s1, 3, 4)`.
 func test2() {}
 
 func assert(ok bool) {

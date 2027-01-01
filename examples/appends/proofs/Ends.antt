@@ -1,0 +1,194 @@
+-- `out` holds the two ends of each edge that the loop has seen.
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from goverify.GV.Access use Access, both, reading, writing
+from goverify.GV.Append use Extended, extending, own_extended
+from goverify.GV.Auto use routine
+from goverify.GV.Cmd use Calls
+from goverify.GV.Expr use Says, also, need, that
+from goverify.GV.Facts use full_pos, in_capacity, in_region, visible_owned
+from goverify.GV.Parts use word_small
+from goverify.GV.Proof use give_part, held_readable, own_none, still_there, unchanged
+from goverify.GV.Solve use
+    Is, add_is, at_hold, at_kept, auto, below_next, double, len_is, lit_is, numbers, words, ◌&◌
+from goverify.GV.Sound use Conditions, Start
+from goverify.GV.Steps use at_start, computed, finishes, goes_on, index, ranges
+from goverify.GV.World use
+    Bits, Full, Readable, Shares, Slice, World, add, at_index, elem, first, get, hold, len, lit,
+    mem_bits, mul, nil_slice, nth, part_region, read, rest, slice_region, to_int, word
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_appends_Ends as G
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Bool use false
+from std.List use [], ◌∷◌
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+-- The ends of the first `k` edges
+record Ends (v : World) (edges : Slice G.type_Edge) (out : Slice (Bits 64)) (k : ℕ) : Type 0 where
+  size : out.size ≡ 2 * k
+  from_ : (i : ℕ) → i < k → at_index mem_bits v out (2 * i) ≡ first (at_index G.mem_Edge v edges i)
+  to : (i : ℕ)
+      → i < k
+      → at_index mem_bits v out (2 * i + 1) ≡ first (rest (at_index G.mem_Edge v edges i))
+
+even : (i : ℕ) → i ≤ 1048576 → Is (to_int (mul (lit 2) (word i))) (2 * i)
+even i small =
+    let here = word_small i (omega small) in
+    rw (← double (word i))
+      (omega (add_is (word i) (word i) here.1 here.1 (omega (here, small)), here))
+
+odd : (i : ℕ) → i ≤ 1048576 → Is (to_int (add (mul (lit 2) (word i)) (lit 1))) (2 * i + 1)
+odd i small =
+    let here = even i small in
+    let one = lit_is 1 omega in
+    omega (add_is (mul (lit 2) (word i)) (lit 1) here.1 one.1 (omega (here, one, small)), here, one)
+
+twice : (out : Slice (Bits 64)) (k : ℕ)
+    → len out ≡ mul (lit 2) (word k)
+    → k ≤ 1048576
+    → out.size ≡ 2 * k
+twice out k e small =
+    let here : Is (to_int (len out)) (2 * k) = rw e (even k small) in omega (len_is out, here)
+
+-- What the contract says about edge `i`, in any world
+abbrev Claim : World → Slice G.type_Edge → Slice (Bits 64) → ℕ → Type 0
+Claim v edges out i = Says (
+    also
+      (need (read mem_bits v out (to_int (mul (lit 2) (word i))))
+        λ x. need (get G.mem_Edge v edges i) λ e. that (x ≡ first e))
+      (need (read mem_bits v out (to_int (add (mul (lit 2) (word i)) (lit 1))))
+        λ x. need (get G.mem_Edge v edges i) λ e. that (x ≡ first (rest e))))
+
+say : {v : World} {edges : Slice G.type_Edge} {out : Slice (Bits 64)} {k : ℕ}
+    → Ends v edges out k
+    → Readable v out
+    → Readable v edges
+    → k ≤ edges.size
+    → edges.size ≤ 1048576
+    → (i : ℕ) → i < k
+    → Claim v edges out i
+say {v = v} {edges = edges} has sees reads in_ small i i<k =
+    let e = even i (omega (i<k, in_, small)) in
+    let o = odd i (omega (i<k, in_, small)) in
+    let edge : (i < edges.size) × (𝟘 <ᵠ v.own (elem edges i)) =
+      (omega (i<k, in_), reads i (omega (i<k, in_))) in
+    ((omega (numbers, e), rw e.0 (omega (has.size, i<k)),
+        rw e.0 (sees (2 * i) (omega (has.size, i<k))))
+      & edge
+      & rw e.0 (has.from_ i i<k))
+    & ((omega (numbers, o), rw o.0 (omega (has.size, i<k)),
+          rw o.0 (sees (2 * i + 1) (omega (has.size, i<k))))
+        & edge
+        & rw o.0 (has.to i i<k))
+
+known : {v : World} {edges : Slice G.type_Edge} {out : Slice (Bits 64)} {k : ℕ}
+    → out.size ≡ 2 * k
+    → k ≤ edges.size
+    → edges.size ≤ 1048576
+    → ((i : ℕ) → i < k → Claim v edges out i)
+    → Ends v edges out k
+known size in_ small claim = record {
+  size = size;
+  from_ = λ i i<k. let e = even i (omega (i<k, in_, small)) in rw (← e.0) ((claim i i<k).0.1.1);
+  to = λ i i<k. let o = odd i (omega (i<k, in_, small)) in rw (← o.0) ((claim i i<k).1.1.1);
+}
+
+for_caller : {v : World} {edges : Slice G.type_Edge} {out : Slice (Bits 64)} {k : ℕ} (back : Shares)
+    → Ends v edges out k
+    → Ends (hold v back) edges out k
+unfolding at_index
+for_caller back old = record { size = old.size; from_ = old.from_; to = old.to }
+
+-- The loop appends both ends of edge `k`.
+more : {v now : World} {edges : Slice G.type_Edge} {out r : Slice (Bits 64)} {k : ℕ}
+    → Ends v edges out k
+    → k < edges.size
+    → Extended mem_bits out 2
+        (nth
+          (lit 0)
+          [ first (at_index G.mem_Edge v edges k), first (rest (at_index G.mem_Edge v edges k)) ])
+        v r now
+    → ((i : ℕ) → i < edges.size → at_index G.mem_Edge now edges i ≡ at_index G.mem_Edge v edges i)
+    → Ends now edges r (suc k)
+more {v} {now} {edges} {out} {r} {k} old in_ new same = record {
+  size = omega (new.size, old.size);
+  from_ =
+      below_next (λ i. at_index mem_bits now r (2 * i) ≡ first (at_index G.mem_Edge now edges i)) k
+        (λ i i<k.
+          new.others (2 * i) (omega (old.size, i<k))
+          ∙ old.from_ i i<k
+          ∙ rw (same i (omega (i<k, in_))) refl)
+        let e : 2 * k ≡ out.size + 0 = omega old.size in rw (e, same k in_) (new.added 0 omega);
+  to =
+      below_next
+        (λ i. at_index mem_bits now r (2 * i + 1) ≡ first (rest (at_index G.mem_Edge now edges i)))
+        k
+        (λ i i<k.
+          new.others (2 * i + 1) (omega (old.size, i<k))
+          ∙ old.to i i<k
+          ∙ rw (same i (omega (i<k, in_))) refl)
+        let e : 2 * k + 1 ≡ out.size + 1 = omega old.size in rw (e, same k in_) (new.added 1 omega);
+}
+
+mod _ (w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)
+    (small : args.edges.size ≤ 1048576) where
+  abbrev keeps : Access
+  keeps = reading (slice_region args.edges)
+
+  body : G.Loop1_body q w args o args.edges
+  body now u here test =
+      let at = index args.edges {i = u.loop1_index} test in
+      let held = here.owned in
+      let reads = held_readable args.edges start.part held λ l e. grind only e in
+      let old : Ends now args.edges u.out u.loop1_index =
+        known (twice u.out u.loop1_index here.invariant.1.0 (omega (here.invariant.0, small)))
+          here.invariant.0 small λ i h. here.invariant.1.1 i (rw at.now.0 h) in
+      (grind only (auto, at.now, at.inside, reads),
+        extending _ _ _ _ _ _ _ _ here.valid
+          record {
+            fits = λ _. omega (old.size, at.inside, small);
+            small = omega (old.size, at.inside, small);
+            owned = grind only (routine, held.full);
+          }
+          λ r later new.
+            let has = own_extended {k = keeps} start.part here.valid held new in
+            let same : (i : ℕ)
+                → i < args.edges.size
+                → at_index G.mem_Edge later args.edges i ≡ at_index G.mem_Edge now args.edges i =
+              λ i h. at_kept G.mem_Edge args.edges i (
+                still_there {r = slice_region args.edges} {mine = part_region u.out u.out.capacity}
+                  start.part here.valid held (λ l m. m) new.frame _ (in_region args.edges i h)) in
+            let next : Ends later args.edges r (suc u.loop1_index) =
+              more old at.inside (rw at.now.0 at new) same in
+            let sees : Readable later r = λ i h. full_pos (new.full _ (in_capacity r i h)) in
+            let still = held_readable args.edges start.part has λ l e. grind only e in
+            goes_on at.inside has (omega (wrap, next.size),
+              λ i h. say next sees still at.inside small i (rw at.next.0 at h)))
+
+  exit : G.Loop1_exit q w args o args.edges
+  exit now u here test =
+      finishes
+        (give_part {k = keeps} {all = part_region u.out u.out.capacity} here.owned
+          (visible_owned u.out))
+        λ back can.
+          let all : u.loop1_index ≡ args.edges.size = grind only (test, here.invariant.0) in
+          let done : Ends now args.edges u.out u.loop1_index =
+            known (twice u.out u.loop1_index here.invariant.1.0 (omega (here.invariant.0, small)))
+              here.invariant.0 small
+              λ i h.
+                here.invariant.1.1 i
+                  (omega (word_small u.loop1_index (omega (here.invariant.0, small)), h)) in
+          let after : Ends (hold now back) args.edges u.out args.edges.size =
+            rw (← all) (for_caller back done) in
+          (omega (wrap, after.size),
+            λ i h.
+              say after (grind only (routine, can)) (grind only (routine, can)) omega small i h)
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      let small : args.edges.size ≤ 1048576 = grind only (words, requires) in
+      let empty =
+        own_none {k = reading (slice_region args.edges)} {mine = λ _. false} (unchanged start)
+          λ _. refl in
+      ranges empty (omega wrap, λ i h. absurd (omega (at_start, h))) (body w q args o start small)
+        (exit w q args o start small))

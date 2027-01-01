@@ -1,0 +1,28 @@
+-- The elements of a slice, seen after a call that borrows nothing of it
+from Prim.Native.Nat use ℕ, ◌<◌
+from goverify.GV.Facts use eqb_refl
+from goverify.GV.Solve use at_kept
+from goverify.GV.Vc use Frame
+from goverify.GV.World use Bits, Loc, Slice, World, at_index, elem, eqb, mem_bits
+from std.Bool use Bool, false, true
+from std.Path use ◌∙◌, ◌≡◌
+
+-- Element `i` has the value `x`, and its location exists.
+pub record Item {n : ℕ} (now : World) (s : Slice (Bits n)) (i : ℕ) (x : Bits n) : Type 0 where
+  pub old : s.id < now.next
+  pub is : at_index mem_bits now s i ≡ x
+
+pub later_item : {n : ℕ} {region moved : Loc → Bool} {now later : World} {s : Slice (Bits n)} {i : ℕ} {x : Bits n}
+    → Item now s i x
+    → Frame region moved now later
+    → ((l : Loc) → region l ≡ false)
+    → Item later s i x
+later_item {s = s} {i} item frame none = record {
+  old = omega (item.old, frame.next);
+  is = at_kept mem_bits s i (frame.heap (elem s i) item.old (none (elem s i))) ∙ item.is;
+}
+
+pub test_item : {n : ℕ} {now : World} {s : Slice (Bits n)} {i : ℕ} {x : Bits n}
+    → Item now s i x
+    → eqb (at_index mem_bits now s i) x ≡ true
+test_item {x = x} item = rw item.is (eqb_refl x)

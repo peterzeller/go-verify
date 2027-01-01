@@ -60,7 +60,7 @@ func (v *valueBuilder) allocation(c ast.Node, elem types.Type) ir.Allocation {
 	return ir.Allocation{Layout: layout, Limit: uint((1 << 30) / size)}
 }
 
-// newStorage translates make and an append of one element.
+// newStorage translates make and append.
 func (v *valueBuilder) newStorage(c *ast.CallExpr, name string, seq *steps) ir.Value {
 	if seq == nil {
 		v.reject(c, "allocation in a conditionally evaluated operand")
@@ -95,13 +95,24 @@ func (v *valueBuilder) newStorage(c *ast.CallExpr, name string, seq *steps) ir.V
 		})
 		return ir.Value{Type: t, Node: id}
 	}
-	if len(args) != 2 || c.Ellipsis.IsValid() {
-		v.reject(c, "expected append(slice, element)")
+	out := ir.Append{Allocation: alloc, ID: id, Slice: v.expression(args[0], seq)}
+	if len(args) == 1 {
+		return out.Slice
 	}
-	slice, element := v.expression(args[0], seq), v.operand(args[1], sl.Elem(), seq)
-	element.Type = sl.Elem()
+	if c.Ellipsis.IsValid() {
+		more := v.expression(args[1], seq)
+		out.Spread = &more
+	} else {
+		if len(args)-1 > maxLiteral {
+			v.reject(c, "append of "+strconv.Itoa(len(args)-1)+" elements")
+		}
+		for _, arg := range args[1:] {
+			out.Elements = append(out.Elements, ir.Value{Type: sl.Elem(), Node: v.operand(arg, sl.Elem(), seq).Node})
+		}
+	}
 	seq.add(func(rest ir.Cmd) ir.Cmd {
-		return ir.Append{Allocation: alloc, ID: id, Slice: slice, Element: element, Next: rest}
+		out.Next = rest
+		return out
 	})
 	return ir.Value{Type: t, Node: id}
 }

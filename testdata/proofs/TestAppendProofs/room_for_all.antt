@@ -1,0 +1,36 @@
+from goverify.GV.Append use extending
+from goverify.GV.Auto use literals, maps, routine, written
+from goverify.GV.Collect use collections
+from goverify.GV.Proof use writes_old
+from goverify.GV.Solve use auto
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.F as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires. (grind only routine,
+      extending _ _ _ _ _ _ _ _ start.valid
+        (record {
+          fits = grind only routine;
+          small = grind only routine;
+          owned = grind only (routine, start.writes, requires);
+        })
+        λ r later longer. (grind only (routine, longer.size),
+          record {
+            owned = grind only (routine, requires, longer.size, longer.room, longer.full);
+            then =
+                (grind only
+                    (routine, requires, longer.room, longer.place, longer.moved, longer.full),
+                  finishes
+                    (record {
+                      apart = grind only routine;
+                      full = grind only (routine, start.writes, writes_old start, longer.frame.own);
+                      part = grind only routine;
+                    })
+                    λ back can. (grind only (routine, requires, longer.place),
+                      (grind only (routine, requires, can),
+                      unfold literals in
+                        grind only (auto, maps, written, collections, requires, longer.place,
+                          longer.added 1 omega))));
+          })))

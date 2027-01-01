@@ -212,8 +212,29 @@ func Push(xs []int, x int) []int {
 The proof must work for any modeled growth policy. Avoid relying on doubling or an exact capacity after reallocation. The [worked examples](../examples/allocation/buffer.go) also show how to update a local buffer with `buf[i] = x` and `buf = append(buf, x)`. In [Collect](../examples/allocation/buffer.goverify) the invariant ties the buffer length to `done` and each written position to the same input position. The buffer starts with no spare capacity, so preservation has to cover both reuse and repeated reallocation. The range rule proves termination.
 
 - A literal such as `[]int{3: 1, 0: 9}` allocates a slice whose length and capacity are the length of the literal. Positions without an element hold the zero value. `[]*Pair{{"a", n}, nil}` allocates each listed `Pair`. A literal can have up to 1024 elements. See the [examples](../examples/everyday/literals.go).
-- `make`, slice literals and a single-element `append` can stand wherever an expression can, except in loop conditions.
-- Elements can have any supported type of nonzero size. Zero-sized elements and appending several elements at once are unsupported.
+- `make`, slice literals and `append` can stand wherever an expression can, except in loop conditions.
+- Elements can have any supported type of nonzero size. Zero-sized elements are unsupported, as is the builtin `copy`.
+
+### Append several elements
+
+`append(xs, a, b)` and `append(xs, ys...)` add all elements in one step. They write in place only if there is room for all of them. Otherwise they copy once and leave the old backing array unchanged.
+
+```text
+func Concat(xs, ys []int) []int {
+    borrows read(xs) && read(ys)
+    requires len(xs) <= 1048576 && len(ys) <= 1048576
+    ensures write(result)
+    ensures seq(result) == old(seq(xs) + seq(ys))
+}
+```
+
+- `ys` needs read permission. It may overlap `xs`, because Go reads all elements before it writes the first. `append(xs, xs...)` doubles `xs`.
+- `append([]byte(nil), s...)` copies the bytes of a string. The conversion `[]byte(s)` is unsupported.
+- `append(xs)` and `append(xs, ys...)` with an empty `ys` return `xs`, so `append([]int(nil), ys...)` is nil for an empty `ys`.
+- The contract has to bound the new length, as for a single element. One call can list up to 1024 elements.
+- Two appends with the same lengths can get different capacities, because Go's choice also depends on how the compiler places the result.
+
+The [append examples](../examples/appends) show a copy, a concatenation, a text with a line end and a loop that appends two elements per round.
 
 ## Maps
 

@@ -312,10 +312,12 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 		if _, builtin := builtinCall(v.info, x); builtin == "" && !v.info.Types[x.Fun].IsType() && body != nil {
 			body.rejectCall(x)
 		}
-		if !ok || id == nil {
+		var obj types.Object
+		if ok {
+			obj = v.info.ObjectOf(id)
+		} else if !v.info.Types[x.Fun].IsType() {
 			v.reject(x, "expected a builtin or conversion")
 		}
-		obj := v.info.ObjectOf(id)
 		if b, ok := obj.(*types.Builtin); ok && (b.Name() == "make" || b.Name() == "append") {
 			if body == nil {
 				v.reject(x, "allocation in a contract")
@@ -324,6 +326,9 @@ func (v *expressionBuilder) expression(e ast.Expr, seq *steps) ir.Value {
 		}
 		if b, ok := obj.(*types.Builtin); ok && b.Name() == "new" && body != nil {
 			return body.allocate(x, zero(guard.Expect[types.Pointer](guard.Underlying(t)).Elem()), seq)
+		}
+		if len(x.Args) == 1 && body != nil && body.nils[ast.Unparen(x.Args[0])] != nil {
+			return zero(t) // []int(nil)
 		}
 		args := make([]ir.Value, 0, len(x.Args))
 		for _, arg := range x.Args {

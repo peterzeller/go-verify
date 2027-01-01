@@ -55,7 +55,7 @@ part h K = record {
   own = λ l. cond (K l) 𝟙 𝟘;
   heap = λ l. cond (K l) (h l) Val.none;
   next = 0;
-  growth = λ _ n. n;
+  growth = λ _ _ _ n. n;
 }
 
 abbrev pub Sep : (Loc → Bool) → (Loc → Bool) → Type 0
@@ -240,7 +240,7 @@ part_same h h' K agree =
         own = λ l. cond (K l) 𝟙 𝟘;
         heap = f;
         next = 0;
-        growth = λ _ n. n;
+        growth = λ _ _ _ n. n;
       })
       (fun_ext λ l. go l (K l) refl)
   where

@@ -1,0 +1,85 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from goverify.GV.Append use extending
+from goverify.GV.Auto use routine
+from goverify.GV.Expr use eval
+from goverify.GV.Proof use can_read, exists, reads_old, writes_old
+from goverify.GV.Solve use at_hold, at_kept, text_len_is, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.World use at_index, elem, enc, first_part, lit, mem_bits, write
+from native.Int use of_nat
+from std.Path use ◌∙◌, ◌≡◌
+use goverify.Generated.F as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt,
+      λ given. (tt,
+        λ given2.
+          (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, given, given2),
+            tt))),
+    λ requires. (omega (words, text_len_is, requires),
+      extending _ _ _ _ _ _ _ _ start.valid
+        (record {
+          fits = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, requires);
+          small = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, requires);
+          owned = grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, requires);
+        })
+        λ r later longer.
+          let size : args.xs.capacity ≡ 2 = grind only (words, requires) in
+          let view = eval (first_part args.xs (of_nat 1)) in
+          let full : view.capacity < view.size + 2 = unfold first_part in grind only (words, size) in
+          let before : (i : ℕ)
+              → i < args.xs.size
+              → at_index mem_bits (write later (elem r 0) (enc mem_bits (lit 5))) args.xs i
+                ≡ at_index mem_bits w args.xs i =
+            λ i h.
+            let old : args.xs.id < w.next = grind only (routine, writes_old start (elem args.xs i), h) in
+            at_kept mem_bits args.xs i (grind only (routine, longer.moved full, old) ∙ longer.untouched full (elem args.xs i) old) in
+          (grind only (routine, start.writes, can_read start, start.reads, start.apart,
+              reads_old start, writes_old start, requires, longer.size, longer.others, longer.room,
+              longer.place, longer.moved, longer.untouched, longer.solid, longer.full,
+              longer.source, longer.frame.heap, longer.frame.own, longer.frame.next,
+              longer.added 0 omega, longer.added 1 omega),
+            record {
+              owned = grind routine;
+              then = (grind routine,
+                  finishes
+                    (record {
+                      apart = grind only (routine, start.writes, can_read start, start.reads,
+                          start.apart, reads_old start, writes_old start, requires, longer.size,
+                          longer.others, longer.room, longer.place, longer.moved, longer.untouched,
+                          longer.solid, longer.full, longer.source, longer.frame.heap,
+                          longer.frame.own, longer.frame.next, longer.added 0 omega,
+                          longer.added 1 omega, exists longer.valid);
+                      full = grind only (routine, start.writes, can_read start, start.reads,
+                          start.apart, reads_old start, writes_old start, requires, longer.size,
+                          longer.others, longer.room, longer.place, longer.moved, longer.untouched,
+                          longer.solid, longer.full, longer.source, longer.frame.heap,
+                          longer.frame.own, longer.frame.next, longer.added 0 omega,
+                          longer.added 1 omega, exists longer.valid);
+                      part = grind only (routine, start.writes, can_read start, start.reads,
+                          start.apart, reads_old start, writes_old start, requires, longer.size,
+                          longer.others, longer.room, longer.place, longer.moved, longer.untouched,
+                          longer.solid, longer.full, longer.source, longer.frame.heap,
+                          longer.frame.own, longer.frame.next, longer.added 0 omega,
+                          longer.added 1 omega, exists longer.valid);
+                    })
+                    λ back can.
+                      ((grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                            reads_old start, writes_old start, requires, longer.size, longer.others,
+                            longer.room, longer.place, longer.moved, longer.untouched, longer.solid,
+                            longer.full, longer.source, longer.frame.heap, longer.frame.own,
+                            longer.frame.next, longer.added 0 omega, longer.added 1 omega, can),
+                          ((at_hold mem_bits _ back args.xs 1 ∙ before 1 (omega (words, requires)) ∙ grind only requires))),
+                        (grind only (routine, start.writes, can_read start, start.reads,
+                          start.apart, reads_old start, writes_old start, requires, longer.size,
+                          longer.others, longer.room, longer.place, longer.moved, longer.untouched,
+                          longer.solid, longer.full, longer.source, longer.frame.heap,
+                          longer.frame.own, longer.frame.next, longer.added 0 omega,
+                          longer.added 1 omega, can),
+                        before 0 (omega (words, requires)))));
+            })))

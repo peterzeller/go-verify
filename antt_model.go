@@ -22,7 +22,7 @@ import (
 type anttModel struct {
 	project *anttProject
 	name    string
-	layouts []uint64
+	layouts []antt.Growth
 	bound   uint64 // the capacities that requests bring along
 }
 
@@ -76,27 +76,40 @@ func (m *anttModel) Exchange(req, response any, timeout time.Duration) error {
 			return fmt.Errorf("unexpected reply from the model: %v", numbers)
 		}
 		*reply = modelReply{Kind: replyKinds[numbers[0]], Issue: issueKinds[numbers[1]], Iteration: int(numbers[2]), Output: numbers[3:]}
-		if reply.Kind != "growth" || m.bound >= 4096 {
+		if reply.Kind != "growth" || m.exhausted() {
 			return nil
 		}
 		m.bound *= 4
 	}
 }
 
-// capacities lists what the Go runtime chooses when append needs room.
+// capacities lists what the Go runtime chooses when append needs room, for
+// each old capacity and length that one append can lead to.
 func (m *anttModel) capacities() []uint64 {
 	table := []uint64{0}
-	for _, layout := range m.layouts {
+	for _, g := range m.layouts {
 		for need := uint64(1); need <= m.bound; need++ {
-			capacity, ok := runtimeCapacity(layout, need)
-			if !ok {
-				break
+			from := uint64(0)
+			if g.Most != 0 && g.Most < need {
+				from = need - g.Most
 			}
-			table = append(table, layout, need, capacity)
-			table[0]++
+			for old := from; old < need; old++ {
+				if capacity, ok := runtimeCapacity(g.Layout, old, need); ok {
+					table = append(table, g.Layout, old, need, capacity)
+					table[0]++
+				}
+			}
 		}
 	}
 	return table
+}
+
+// mostPairs is the largest bound for an append of any number of elements,
+// whose table grows with the square of the bound.
+const mostPairs = 128
+
+func (m *anttModel) exhausted() bool {
+	return m.bound >= 4096 || m.bound >= mostPairs && slices.ContainsFunc(m.layouts, func(g antt.Growth) bool { return g.Most == 0 })
 }
 
 func (m *anttModel) ask(words []uint64, deadline time.Time) ([]uint64, error) {

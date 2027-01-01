@@ -1,0 +1,17 @@
+from goverify.GV.Append use extending
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use nothing
+from goverify.GV.Sound use Conditions, valid_new
+from goverify.GV.Steps use finishes
+use goverify.Generated.issues__3000620_2d1_main as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (grind only routine, (grind only routine, (grind only routine,
+      extending _ _ _ _ _ _ _ _ (valid_new (valid_new start.valid))
+        (record {
+          fits = grind only routine;
+          small = grind only routine;
+          owned = grind only routine;
+        })
+        λ r later longer. finishes nothing λ _ _. tt))))

@@ -1,0 +1,35 @@
+from goverify.GV.Append use extending
+from goverify.GV.Auto use literals, maps, routine, written
+from goverify.GV.Collect use collections
+from goverify.GV.Parts use parts
+from goverify.GV.Solve use auto, sizes
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_appends_Interval as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires.
+      extending _ _ _ _ _ _ _ _ start.valid
+        (record {
+          fits = grind only (routine, requires);
+          small = grind only (routine, requires);
+          owned = grind only (routine, start.writes);
+        })
+        λ r later longer.
+          finishes
+            (record {
+              apart = grind only routine;
+              full = grind only (routine, longer.full);
+              part = grind only routine;
+            })
+            λ back can. (omega wrap,
+              (λ i i<n. (grind routine,
+                (grind only (routine, parts, start.writes, i<n, sizes args.xs),
+                grind only (routine, longer.others, i<n))),
+              ((grind routine, grind only (routine, longer.added 0 omega)),
+              ((grind routine, grind only (routine, requires, longer.added 1 omega)),
+              λ given.
+                unfold literals in
+                grind only (auto, maps, written, collections, requires, longer.room, given))))))

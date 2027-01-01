@@ -1,0 +1,47 @@
+from goverify.GV.Append use extending
+from goverify.GV.Auto use routine
+from goverify.GV.Collect use collections
+from goverify.GV.Proof use writes_old
+from goverify.GV.Solve use text_len_is, words
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+from goverify.GV.Wrap use wrap
+use goverify.Generated.F as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. record {
+      meets = deps;
+      lent = record {
+        apart = grind only routine;
+        full = grind only (routine, start.writes);
+        part = grind only routine;
+      };
+      requires = λ lent can. grind only (routine, requires);
+      then = λ r later _ _ returned. record {
+        meets = deps;
+        lent = record {
+          apart = grind only routine;
+          full = grind only (routine, returned.gains.full);
+          part = grind only routine;
+        };
+        requires = λ lent can. grind only (routine, requires);
+        then = λ r2 later2 _ _ returned2.
+            extending _ _ _ _ _ _ _ _ returned2.valid
+              (record {
+                fits = grind only routine;
+                small = grind only routine;
+                owned = grind only routine;
+              })
+              λ r3 later3 longer. (grind routine, (grind routine,
+                finishes
+                  (record {
+                    apart = grind only routine;
+                    full = grind only (words, text_len_is, collections, writes_old start,
+                        returned.frame.next, returned2.frame.next, returned2.gains.full,
+                        longer.frame.own);
+                    part = grind only routine;
+                  })
+                  λ back can. omega (wrap, longer.added 0 omega, longer.added 1 omega)));
+      };
+    })

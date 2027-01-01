@@ -698,17 +698,40 @@ func (m commands) newMap(x ir.NewMap) term {
 		app("C.bind", inBody(pure(empty)), lambda(local(x.ID), m.next(x.ID, m.defs.dataType(x.Type), x.Next)))))
 }
 
+// append copies the slice or writes after its last element. Go decides once
+// for all new elements whether there is room, so several are one command.
 func (m commands) append(x ir.Append) term {
 	elem := guard.Expect[types.Slice](guard.Underlying(x.Slice.Type)).Elem()
-	items, last := m.name("items"), m.name("last")
 	rest := lambda(local(x.ID), m.next(x.ID, m.defs.dataType(x.Slice.Type), x.Next))
 	if ir.Endless(elem) {
 		longer := m.name("longer")
 		rest = lambda(longer, app("C.bind", inBody(pure(app("W.slice_of", atom("W.One"), atom(longer)))), rest))
 	}
-	return app("C.bind", m.at(x.Slice), lambda(items, app("C.bind", m.at(x.Element), lambda(last,
-		app("C.append", m.defs.encoding(elem), atom(strconv.FormatUint(uint64(x.Layout), 10)),
-			atom(strconv.FormatUint(uint64(x.Limit), 10)), m.defs.zeroValue(elem), m.defs.labelled(x.Slice.Type, atom(items)), atom(last), rest)))))
+	items, last := m.name("items"), m.name("last")
+	layout, limit := atom(strconv.FormatUint(uint64(x.Layout), 10)), atom(strconv.FormatUint(uint64(x.Limit), 10))
+	encoding, zero, to := m.defs.encoding(elem), m.defs.zeroValue(elem), m.defs.labelled(x.Slice.Type, atom(items))
+	extend := func(count, each term) term {
+		return app("C.extend", encoding, layout, limit, zero, to, count, lambda("now i", each), rest)
+	}
+	var added, body term
+	switch {
+	case x.Spread == nil && len(x.Elements) == 1:
+		added = m.at(x.Elements[0])
+		body = app("C.append", encoding, layout, limit, zero, to, atom(last), rest)
+	case x.Spread == nil:
+		added = inBody(m.values(x.Elements, list))
+		body = extend(atom(strconv.Itoa(len(x.Elements))), app("W.nth", zero, atom(last), atom("i")))
+	case isString(x.Spread.Type):
+		added = m.at(*x.Spread)
+		body = extend(app("W.count", atom(last)), app("W.nth", zero, atom(last), atom("i")))
+	default:
+		more := m.defs.labelled(x.Spread.Type, atom(last))
+		added = inBody(m.bind(m.value(*x.Spread), func(a term) term {
+			return app("E.guard", app("W.Readable", atom("now"), a), a)
+		}))
+		body = extend(app("W.Slice.size", atom(last)), app("W.at_index", encoding, atom("now"), more, atom("i")))
+	}
+	return app("C.bind", m.at(x.Slice), lambda(items, app("C.bind", added, lambda(last, body))))
 }
 
 func (m commands) call(x ir.Call) term {

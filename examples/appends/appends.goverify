@@ -1,0 +1,57 @@
+package appends
+
+func Clone(xs []int) []int {
+    borrows read(xs)
+    requires len(xs) <= 1048576
+    ensures write(result)
+    ensures seq(result) == old(seq(xs))
+}
+
+func Concat(xs, ys []int) []int {
+    borrows read(xs) && read(ys)
+    requires len(xs) <= 1048576 && len(ys) <= 1048576
+    ensures write(result)
+    ensures seq(result) == old(seq(xs) + seq(ys))
+}
+
+func Interval(xs []int, low, high int) []int {
+    requires write(xs[:cap(xs)]) && len(xs) <= 1048576
+    ensures write(result[:cap(result)])
+    ensures len(result) == len(xs) + 2
+    ensures forall i in 0..len(xs) { result[i] == old(xs[i]) }
+    ensures result[len(xs)] == low && result[len(xs) + 1] == high
+    ensures len(xs) + 2 <= cap(xs) implies cap(result) == cap(xs)
+}
+
+func Twice(xs []int) []int {
+    requires write(xs[:cap(xs)]) && len(xs) <= 1048576
+    ensures write(result[:cap(result)])
+    ensures len(result) == 2 * len(xs)
+    ensures forall i in 0..len(xs) {
+        result[i] == old(xs[i]) && result[len(xs) + i] == old(xs[i])
+    }
+}
+
+func Line(buf []byte, text string) []byte {
+    requires write(buf[:cap(buf)]) && len(buf) <= 1048576 && len(text) <= 1048576
+    ensures write(result[:cap(result)])
+    ensures len(result) == len(buf) + len(text) + 2
+    ensures forall i in 0..len(buf) { result[i] == old(buf[i]) }
+    ensures forall i in 0..len(text) { result[len(buf) + i] == text[i] }
+    ensures result[len(result) - 2] == '\r' && result[len(result) - 1] == '\n'
+}
+
+func Ends(edges []Edge) []int {
+    borrows read(edges)
+    requires len(edges) <= 1048576
+    ensures write(result) && len(result) == 2 * len(edges)
+    ensures forall i in 0..len(edges) {
+        result[2 * i] == edges[i].From && result[2 * i + 1] == edges[i].To
+    }
+    loop as done {
+        invariant write(out[:cap(out)]) && len(out) == 2 * done
+        invariant forall i in 0..done {
+            out[2 * i] == edges[i].From && out[2 * i + 1] == edges[i].To
+        }
+    }
+}

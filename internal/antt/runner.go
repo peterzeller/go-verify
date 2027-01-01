@@ -106,7 +106,7 @@ func runnable(modules map[string]string, p *ir.Program, links Links, name string
 		}
 		fmt.Fprintf(&b, "inputs : B.Codec G.Args\ninputs = %s\n\noutput : B.Codec %s\noutput = %s\n\n", flat(inputs), result, flat(output))
 		b.WriteString(`harness : B.Harness G.program
-unfolding C.append
+unfolding C.append C.extend
 harness = record {
   inputs = inputs;
   result = output;
@@ -185,15 +185,28 @@ func (d *definitions) slots(t types.Type) term {
 	return out
 }
 
+// Growth says for a kind of elements how many slots one append can lack.
+// Zero stands for any number.
+type Growth struct{ Layout, Most uint64 }
+
 // Layouts lists the kinds of elements that a program and its callees append.
-func Layouts(p *ir.Program, links Links) []uint64 {
+func Layouts(p *ir.Program, links Links) []Growth {
 	guard.Depth()
-	var out []uint64
+	var out []Growth
+	note := func(g Growth) {
+		i := slices.IndexFunc(out, func(x Growth) bool { return x.Layout == g.Layout })
+		switch {
+		case i < 0:
+			out = append(out, g)
+		case out[i].Most != 0 && (g.Most == 0 || g.Most > out[i].Most):
+			out[i] = g
+		}
+	}
 	var walk func(c ir.Cmd)
 	walk = func(c ir.Cmd) {
 		guard.Depth()
-		if x, ok := c.(ir.Append); ok && !slices.Contains(out, uint64(x.Layout)) {
-			out = append(out, uint64(x.Layout))
+		if x, ok := c.(ir.Append); ok {
+			note(Growth{uint64(x.Layout), uint64(len(x.Elements))})
 		}
 		_, inner := ir.Parts(c)
 		for _, c := range inner {
@@ -202,10 +215,8 @@ func Layouts(p *ir.Program, links Links) []uint64 {
 	}
 	walk(guard.Ptr(p).Body)
 	for i := range links {
-		for _, layout := range Layouts(links[i].Program, links[i].Helpers) {
-			if !slices.Contains(out, layout) {
-				out = append(out, layout)
-			}
+		for _, g := range Layouts(links[i].Program, links[i].Helpers) {
+			note(g)
 		}
 	}
 	return out

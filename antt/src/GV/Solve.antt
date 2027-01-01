@@ -204,6 +204,24 @@ last_is s n size =
     let length = len_is s in
     let less = sub_is (len s) (lit 1) length.1 one.1 in omega (numbers, one, length, less, size)
 
+-- An index that counts from the end of a slice: `s[len(s) - k]`
+pub from_end :
+    {A : Type 0} (s : Slice A) (n k : ℕ) → s.size ≡ n + k → Is (to_int (sub (len s) (lit k))) n
+from_end s n k size =
+    let small : k < word_limit = omega (size, s.fits, s.small) in
+    let back : Is (to_int (lit k)) k = lit_is k small in
+    let length = len_is s in
+    let less = sub_is (len s) (lit k) length.1 back.1 in omega (numbers, back, length, less, size)
+
+-- An index that goes on after a slice: `len(s) + i`
+pub after_len : {A : Type 0} (s : Slice A) (i : ℕ)
+    → s.size + i < word_limit
+    → Is (to_int (add (len s) (word i))) (s.size + i)
+after_len s i small =
+    let here : Is (to_int (word i)) i = is_nat i (to_int_word i (omega small)) in
+    let sum = add_is (len s) (word i) (len_is s).1 here.1 in
+    let length = len_is s in omega (sum (omega (length, here, small)), length, here)
+
 pub nil_empty : {A : Type 0} (s : Slice A) → s.nil ≡ true → s.size ≡ 0
 nil_empty s h = omega (s.fits, s.empty h)
 
@@ -369,6 +387,20 @@ tabulate_same zero f g h = refl
 tabulate_same (suc n) f g h = rw (h 0 omega) (
     ap (λ xs. g 0 ∷ xs)
       (tabulate_same n (λ i. f (suc i)) (λ i. g (suc i)) λ i k. h (suc i) (omega k)))
+
+pub tabulate_joined : {A : Type 0} (n k : ℕ) (f : ℕ → A)
+    → tabulate (n + k) f ≡ joined (tabulate n f) (tabulate k λ i. f (n + i))
+tabulate_joined zero k f =
+    let e : 0 + k ≡ k = omega in
+    rw e (tabulate_same k f (λ i. f (0 + i)) λ i h. let i0 : 0 + i ≡ i = omega in rw i0 refl)
+tabulate_joined (suc n) k f =
+    let e : suc n + k ≡ suc (n + k) = omega in
+    rw e (
+      ap (λ xs. f 0 ∷ xs)
+        (tabulate_joined n k (λ i. f (suc i))
+          ∙ ap (joined (tabulate n λ i. f (suc i))) (
+              tabulate_same k (λ i. f (suc (n + i))) (λ i. f (suc n + i))
+                λ i h. let j : suc n + i ≡ suc (n + i) = omega in rw j refl)))
 
 -- A new slice literal holds its elements, whatever shares the caller gets.
 pub literal : {A : Type 0} (m : Mem A) (w : World) (z : A) (xs : List A) (n c : ℕ) (q : Shares)

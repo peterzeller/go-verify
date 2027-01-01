@@ -1,5 +1,5 @@
 -- One condition for `append`, whether it writes in place or into a copy.
-from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from goverify.GV.Access use Access, Held, Permits, both, none, writing
 use goverify.GV.Cmd as C
 from goverify.GV.Cmd use Calls, Cmd, Part
@@ -7,16 +7,18 @@ from goverify.GV.Expr use Says, each, need, that
 from goverify.GV.Facts use dec_enc, eqb_nat, full_pos, in_capacity
 use goverify.GV.Permission as P
 from goverify.GV.Proof use handed_over, own_none
-from goverify.GV.Solve use at_hold, at_other, at_same, own_new, own_older, ◌&◌
+from goverify.GV.Solve use
+    at_hold, at_other, at_same, own_new, own_older, tabulate_joined, tabulate_same, ◌&◌
 from goverify.GV.Sound use valid_alloc
 from goverify.GV.Vc use Frame, Post, Scope, vc
 from goverify.GV.World use
-    Full, Loc, Mem, Readable, Shares, Slice, Valid, World, alloc, at_index, copied, elem, get,
-    grown, hold, longer, new_slice, part_region, same, word_limit, write
+    Full, Loc, Mem, Readable, Shares, Slice, Valid, World, alloc, among, at_index, copied,
+    copied_all, elem, get, grown, grown_by, hold, joined, longer, longer_by, new_slice, part_region,
+    same, tabulate, word_limit, write, write_all
 use native.Bool as N
 from std.Bool use Bool, false, true
 from std.Logic use inl, inr, ◌⊎◌
-from std.Path use refl, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 -- What the slice `r` in the world `now` is after `append(s, x)` in `w`.
 pub record Appended {A : Type 0} (m : Mem A) (s : Slice A) (x : A) (w : World) (r : Slice A)
@@ -285,3 +287,212 @@ returned_elements {m = m} {s = s} {r = r} {now = now} held new back can =
         (omega (size, h), read _ (in_capacity r j (omega (size, h))))
         & (h, full_pos (old _ (in_capacity s j h)))
         & (at_hold m now back r j ∙ new.others j h)
+
+-- ── Several elements: `append(s, x, y)` and `append(s, xs...)`
+
+-- What the slice `r` in the world `now` is after `n` elements `x` were
+-- appended to `s` in `w`.
+pub record Extended {A : Type 0} (m : Mem A) (s : Slice A) (n : ℕ) (x : ℕ → A) (w : World)
+    (r : Slice A) (now : World) : Type 0 where
+  pub solid : 0 < n → r.nil ≡ false
+  pub size : r.size ≡ s.size + n
+  pub added : (i : ℕ) → i < n → at_index m now r (s.size + i) ≡ x i
+  pub others : (j : ℕ) → j < s.size → at_index m now r j ≡ at_index m w s j
+  pub room : s.size + n ≤ s.capacity → r.capacity ≡ s.capacity
+  -- With room for all elements the result views the same memory. So appending
+  -- nothing to nil gives nil.
+  pub place : s.size + n ≤ s.capacity → (r.nil ≡ s.nil) × (r.id ≡ s.id) × (r.offset ≡ s.offset)
+  -- Otherwise it is new, and the old memory keeps its values.
+  pub moved : s.capacity < s.size + n → w.next ≤ r.id
+  pub untouched : s.capacity < s.size + n → (l : Loc) → l.0 < w.next → now.heap l ≡ w.heap l
+  pub valid : Valid now
+  pub full : (l : Loc) → part_region r r.capacity l ≡ true → Full now l
+  pub source : (l : Loc)
+      → part_region r r.capacity l ≡ true
+      → (w.next ≤ l.0) ⊎ (part_region s s.capacity l ≡ true)
+  pub frame : Frame (part_region s s.capacity) (λ _. false) w now
+
+at_longer_by : {A : Type 0} (m : Mem A) (w : World) (n : ℕ) (s : Slice A) (i : ℕ)
+    → at_index m w (longer_by n s) i ≡ at_index m w s i
+unfolding at_index
+at_longer_by m w n s i = refl
+
+-- What the block of new elements holds, and what is before it
+at_filled : {A : Type 0} (m : Mem A) (w : World) (s : Slice A) (n : ℕ) (x : ℕ → A) (i : ℕ)
+    → i < n
+    → at_index m (write_all w (elem s s.size) n λ i. m.enc (x i)) s (s.size + i) ≡ x i
+unfolding at_index
+at_filled m w s n x i h =
+    let here : among (elem s s.size) n (elem s (s.size + i)) ≡ true = grind in
+    let e : (s.offset + (s.size + i)) - (s.offset + s.size) ≡ i = omega in
+    rw (here, e) (dec_enc m (x i))
+
+at_before : {A : Type 0} (m : Mem A) (w : World) (s : Slice A) (n : ℕ) (x : ℕ → A) (j : ℕ)
+    → j < s.size
+    → at_index m (write_all w (elem s s.size) n λ i. m.enc (x i)) s j ≡ at_index m w s j
+unfolding at_index
+at_before m w s n x j h = let e : among (elem s s.size) n (elem s j) ≡ false = grind in rw e refl
+
+at_copied_all :
+    {A : Type 0} (m : Mem A) (w : World) (s : Slice A) (n : ℕ) (x : ℕ → A) (z : A) (c i : ℕ)
+    → at_index m (alloc w (copied_all m w s n x z)) (new_slice A w.next (s.size + n) c) i
+      ≡ m.dec (copied_all m w s n x z i)
+unfolding at_index
+at_copied_all m w s n x z c i = let e : 0 + i ≡ i = omega in rw (eqb_nat w.next, e) refl
+
+copied_before :
+    {A : Type 0} (m : Mem A) (w : World) (s : Slice A) (n : ℕ) (x : ℕ → A) (z : A) (i : ℕ)
+    → i < s.size
+    → m.dec (copied_all m w s n x z i) ≡ at_index m w s i
+unfolding at_index
+copied_before m w s n x z i h = let e : N.ltb i s.size ≡ true = grind in rw e refl
+
+copied_new : {A : Type 0} (m : Mem A) (w : World) (s : Slice A) (n : ℕ) (x : ℕ → A) (z : A) (i : ℕ)
+    → i < n
+    → m.dec (copied_all m w s n x z (s.size + i)) ≡ x i
+copied_new m w s n x z i h =
+    let old : N.ltb (s.size + i) s.size ≡ false = grind in
+    let new : N.ltb (s.size + i) (s.size + n) ≡ true = grind in
+    let e : (s.size + i) - s.size ≡ i = omega in rw (old, new, e) (dec_enc m (x i))
+
+mod _ {A : Type 0} (m : Mem A) (s : Slice A) (n : ℕ) (x : ℕ → A) (w : World) (valid : Valid w) where
+  extended_in_place :
+      ((l : Loc) → part_region s s.capacity l ≡ true → Full w l)
+      → s.size + n ≤ s.capacity
+      → Extended m s n x w (longer_by n s) (write_all w (elem s s.size) n λ i. m.enc (x i))
+  extended_in_place own room = record {
+    solid = λ some. room_solid s (omega (some, room));
+    size = omega room;
+    added = λ i h. at_longer_by m _ n s (s.size + i) ∙ at_filled m w s n x i h;
+    others = λ j h. at_longer_by m _ n s j ∙ at_before m w s n x j h;
+    room = λ _. refl;
+    place = λ _. (refl, refl, refl);
+    moved = λ full. absurd (omega (full, room));
+    untouched = λ full. absurd (omega (full, room));
+    valid = valid;
+    full = own;
+    source = λ l e. inr e;
+    frame = record {
+      next = omega;
+      growth = refl;
+      own = λ _ _ _. refl;
+      heap = λ l _ e. rw (outside l e) refl;
+    };
+  }
+    where
+      outside : (l : Loc) → part_region s s.capacity l ≡ false → among (elem s s.size) n l ≡ false
+      outside l e = go (among (elem s s.size) n l) refl
+        where
+          go : (b : Bool) → among (elem s s.size) n l ≡ b → b ≡ false
+          go true h = let solid : s.nil ≡ false = room_solid s grind in absurd grind
+          go false h = refl
+
+  mod _ (z : A) (c : ℕ) (full : s.capacity < s.size + n) (large : s.size + n ≤ c)
+      (small : c < word_limit) where
+    abbrev block : Slice A
+    block = new_slice A w.next (s.size + n) c
+
+    extended_copy : Extended m s n x w block (alloc w (copied_all m w s n x z))
+    extended_copy = record {
+      solid = λ _. refl;
+      size = omega (large, small);
+      added = λ i h. at_copied_all m w s n x z c (s.size + i) ∙ copied_new m w s n x z i h;
+      others = λ j h. at_copied_all m w s n x z c j ∙ copied_before m w s n x z j h;
+      room = λ h. absurd (omega (h, full));
+      place = λ h. absurd (omega (h, full));
+      moved = λ _. omega;
+      untouched = λ _ l h. rw (older_id l h) refl;
+      valid = valid_alloc {w = w} (copied_all m w s n x z) valid;
+      full = λ l e. own_new w (copied_all m w s n x z) l grind;
+      source = λ l e. inl (omega (at_block l e));
+      frame = record {
+        next = omega;
+        growth = refl;
+        own = λ l h _. own_older w (copied_all m w s n x z) l h;
+        heap = λ l h _. rw (older_id l h) refl;
+      };
+    }
+      where
+        at_block : (l : Loc) → part_region block block.capacity l ≡ true → l.0 ≡ w.next
+        at_block l e = grind
+
+        older_id : (l : Loc) → l.0 < w.next → N.eqb l.0 w.next ≡ false
+        older_id l h = (N.eqb-eq-false_iff l.0 w.next).1 (omega h)
+
+-- What `extending` needs, as `Can_append` for one element
+pub record Can_extend {A : Type 0} (limit : ℕ) (s : Slice A) (n : ℕ) (w : World) : Type 0 where
+  pub fits : s.capacity < s.size + n → s.size + n ≤ limit
+  pub small : s.size + n < word_limit
+  pub owned : (l : Loc) → part_region s s.capacity l ≡ true → Full w l
+
+-- It is enough to show the rest for every slice that `Extended` describes.
+pub extending :
+    {o : Calls} {scope : Scope} {σ R A : Type 0} (m : Mem A) (layout limit : ℕ) (z : A)
+    (s : Slice A) (n : ℕ) (x : World → ℕ → A) (k : Slice A → Cmd σ R) {d : Loc → Bool} {w : World}
+    {vars : σ} {q : Post σ R}
+    → Valid w
+    → Can_extend limit s n w
+    → ((r : Slice A) (now : World) → Extended m s n (x w) w r now → vc o scope (k r) d now vars q)
+    → vc o scope (C.extend m layout limit z s n x k) d w vars q
+unfolding C.extend
+extending m layout limit z s n x k {w = w} valid can rest =
+    ((λ i h. full_pos (can.owned (elem s i) (in_capacity s i h)), λ room i h. slots room i h,
+        can.fits, can.small),
+      record {
+        then = λ e. record {
+          owned = λ i h. moved_slot i (slots grind i h);
+          then = rest (longer_by n s) _ (extended_in_place m s n (x w) w valid can.owned grind);
+        };
+        otherwise = λ e. ((omega can.small, omega, omega can.small),
+            rest _ _ (
+              extended_copy m s n (x w) w valid z (grown_by w layout s n) grind (omega can.small)
+                (omega can.small)));
+      })
+  where
+    slots : s.size + n ≤ s.capacity → (i : ℕ) → i < n → Full w (elem s (s.size + i))
+    slots room i h =
+        can.owned (elem s (s.size + i))
+          let solid : s.nil ≡ false = room_solid s (omega (room, h)) in
+            rw solid (grind only (room, h))
+
+    moved_slot :
+        (i : ℕ) → Full w (elem s (s.size + i)) → Full w ((elem s s.size).0, (elem s s.size).1 + i)
+    moved_slot i h = let e : s.offset + s.size + i ≡ s.offset + (s.size + i) = omega in rw e h
+
+-- The function owns the longer slice instead of `s`, and keeps the rest.
+pub own_extended :
+    {A : Type 0} {m : Mem A} {s : Slice A} {n : ℕ} {x : ℕ → A} {k : Access} {q : Shares} {w : World}
+    {r : Slice A} {now : World}
+    → Part q
+    → Valid w
+    → Held (both k (writing (part_region s s.capacity))) q w
+    → Extended m s n x w r now
+    → Held (both k (writing (part_region r r.capacity))) q now
+own_extended {s = s} {k = k} {r = r} part valid h new =
+    handed_over {k = k} {mine = part_region s s.capacity} {yours = part_region r r.capacity} part
+      valid h (λ _ _ _. refl) new.frame new.full new.source
+
+-- The longer slice as a sequence
+pub extended_seq :
+    {A : Type 0} {m : Mem A} {s : Slice A} {n : ℕ} {x : ℕ → A} {w : World} {r : Slice A}
+    {now : World}
+    → Extended m s n x w r now
+    → tabulate r.size (at_index m now r) ≡ joined (tabulate s.size (at_index m w s)) (tabulate n x)
+extended_seq {m = m} {s = s} {n = n} {x = x} {w = w} {r = r} {now = now} new =
+    let after = at_index m now r in
+    let old = tabulate_same s.size after (at_index m w s) new.others in
+    let more = tabulate_same n (λ i. after (s.size + i)) x new.added in
+    ap (λ k. tabulate k after) new.size ∙ tabulate_joined s.size n after ∙ rw (old, more) refl
+
+-- The same whatever shares the caller gets
+pub extended_items :
+    {A : Type 0} {m : Mem A} {s : Slice A} {n : ℕ} {x : ℕ → A} {w : World} {r : Slice A}
+    {now : World}
+    → Extended m s n x w r now
+    → (back : Shares)
+    → tabulate r.size (at_index m (hold now back) r)
+      ≡ joined (tabulate s.size (at_index m w s)) (tabulate n x)
+extended_items {m = m} {r = r} {now = now} new back =
+    tabulate_same r.size (at_index m (hold now back) r) (at_index m now r)
+      (λ j h. at_hold m now back r j)
+    ∙ extended_seq new

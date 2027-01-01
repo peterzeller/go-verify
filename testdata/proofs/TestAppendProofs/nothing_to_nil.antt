@@ -1,0 +1,24 @@
+from goverify.GV.Append use extending
+from goverify.GV.Auto use routine
+from goverify.GV.Proof use can_read, reads_old
+from goverify.GV.Sound use Conditions
+from goverify.GV.Steps use finishes
+use goverify.Generated.F as G
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (grind only (routine, can_read start),
+      extending _ _ _ _ _ _ _ _ start.valid
+        (record {
+          fits = grind only (routine, requires);
+          small = grind only (routine, requires);
+          owned = grind only routine;
+        })
+        λ r later longer.
+          finishes
+            (record {
+              apart = grind only routine;
+              full = grind only routine;
+              part = grind only (routine, start.reads, reads_old start, longer.frame.own);
+            })
+            λ back can given. grind only (routine, longer.place, given)))
