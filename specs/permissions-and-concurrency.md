@@ -170,8 +170,6 @@ A proposed frame rule would allow a function proof to preserve resources outside
 
 ## Planned concurrency questions
 
-The [concurrency proposal](concurrency.md) answers most of these questions. This table is kept as a record.
-
 The following are candidate capabilities to discuss, not committed features:
 
 | Area | Open design question |
