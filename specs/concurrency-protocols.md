@@ -10,6 +10,8 @@ A concurrent call raises two separate questions.
 
 A nonblocking operation needs the first proof. A blocking operation needs both. This distinction matters even for a channel containing just one integer.
 
+See [worked examples](protocol-examples.md) for all eight families from #72 and the Gobra cases, including [Transfer](protocol-examples.md#bank-accounts) and [the eight-worker pool](protocol-examples.md#parallel-search-and-replace).
+
 ## What a programmer writes
 
 A protocol describes which resources change hands at a synchronization event. Most programs should use one from the library. For example, an account can use the standard mutex protocol.
@@ -129,6 +131,27 @@ At a synchronous call split off the callee's precondition. Check **every retaine
 
 For example, suppose a caller promises to send on an empty buffered channel after `take(c)` returns. The implementation of `take` receives on c. A summary containing only `waits send c` is invalid, even if an order places receive after send. With the actual effect the caller would depend on its own future send. Reject it. Never apply a same-channel exception through a lower bound.
 
+### Declare an order only where it matters
+
+```text
+type Account struct {
+    mu protects write(&balance) && balance >= 0
+    mu ordered by id
+}
+
+func Transfer(from, to *Account, amount int) bool {
+    requires shared(&from.mu) && shared(&to.mu)
+    requires from.id != to.id && amount >= 0
+    waits from.mu, to.mu
+}
+```
+
+The list in `waits` is a set. It says nothing about acquisition order. Write `order a before b` for two local objects, `requires a before b` for a constraint on parameters, and `mu ordered by id` for a family of locks. An order declaration constrains the proof. It never justifies a call that could take the locks in the wrong order. The family form freezes the key at publication and orders acquisitions by increasing key. Equal keys give no strict order. The branch in [Transfer](protocol-examples.md#bank-accounts) proves the necessary comparison.
+
+Read `a before b` as “while responsible for a, I can wait on b”. For locks it requires `rank(release b) < rank(release a)`. For example, assign each account the mathematical natural `MaxInt − integer(id)` for a leaf family. Convert before subtracting. A family that also needs lower ranks can reserve a common offset. For channel endpoints name the event, as in `order wg before send parts`. Here every worker completion may need its send to finish. Use the same inequality at every call, after substitution. An impossible cycle, an alias or a missing key comparison should produce a trace of source operations.
+
+Ranks are fixed when an instance becomes shared. Solve finite local constraints together and check imported constraints against the same assignment. Do not silently renumber published objects. There may be no rank between two neighbors. A bounded list can reserve gaps. Supporting arbitrary insertion into such an interval is deferred. Unrestricted dense ranks alone would lose the descending-chain argument.
+
 ### Prove each blocking operation has a finite dependency chain
 
 Give each outstanding duty an immutable natural-number rank. A smaller rank means that duty can be needed first. Infer values for finite constraints by topological sorting. For a dependency that recurs through inputs or fresh objects, allow an indexed rank proved using the existing mathematical `decreases` machinery.
@@ -136,13 +159,21 @@ Give each outstanding duty an immutable natural-number rank. A smaller rank mean
 1. A wait needs a protocol proof of readiness or of the duties that will enable it. Cover every possible responsible owner. For a contended lock this includes every holder that can intervene. For a join it includes every unfinished task.
 2. While responsible for D, a goroutine may depend only on duties E with `rank(E) < rank(D)`. Check this even for fresh objects, work spawned indirectly and duties that arrive in messages. Distinguish a duty to reach a persistent offer from a duty to complete a communication. Only a matching commit pays the latter. An offer can be withdrawn only if the replacement still guarantees the promised outcome to every dependent.
 3. Prove finite local work on the way to discharge, assuming the smaller waits finish. Include loops, calls and spawning. Passing the same duty to another owner preserves its rank and strictly decreases a separate natural measure of remaining transfers. A call frame that retains responsibility cannot reset either measure. Replacing a duty by fresh work also needs a strict decrease in rank for each prerequisite.
-4. A message holding a duty needs a delivery proof before enqueueing. Account for queued predecessors, the receiver's current work and its path back to intake. Their dependencies must fit below the carried duty. A free buffer slot proves space only. Initially restrict such queues to a single serving worker with finite work per item, or a proved equivalent dispatcher. Reject storing a duty in an invariant with no guaranteed next acquisition.
+4. A message holding a duty needs a delivery proof before enqueueing. Account for queued predecessors, the receiver's current work and its path back to intake. Their dependencies must fit below the carried duty. A free buffer slot proves space only. Use the [pool rule](#worker-pools-and-return) for a positive number of interchangeable workers. A private endpoint for a specific worker needs its own delivery proof. Reject storing a duty in an invariant with no guaranteed next acquisition.
 
 For an unbuffered one-shot exchange, give each endpoint a duty to reach its offer, say at rank 0, and the joint completion rank 1. Each side must reach its offer independently here. Neither needs peer completion to get there. Once both offers exist, the joint step is enabled. A goroutine doing more work after the exchange may rely on completion only at a higher rank. This avoids a fictitious cycle between matching operations. The rule does not excuse a wait on another channel or a promise to communicate later.
 
-**Proof target.** Induct on rank and then the remaining transfers. Each owner reaches its next handoff or payment in finite local work once smaller dependencies finish. Require an explicit fairness premise for scheduling enabled work and serving pending operations under contention. In particular, proving that each current lock holder releases does not exclude starvation by newcomers. Go does not guarantee this fairness. Report it as an assumption wherever needed. Safety must hold even for unfair schedules.
+**Proof target.** Induct on rank and then the remaining transfers. Each owner reaches its next handoff or payment in finite local work once smaller dependencies finish. The [soundness argument](concurrency-soundness.md) states the induction hypotheses.
 
-**Why acyclicity alone fails.** A dispatcher starts a worker for every reply channel it receives. Each worker sends a fresh channel to the dispatcher and waits for that answer before answering its own caller.
+### Project fairness assumption
+
+Adopt one documented baseline for all concurrent proofs, named **fair execution**. Every continuously runnable goroutine eventually steps. A pending synchronization request that remains enabled or has infinitely many genuine opportunities for service eventually succeeds. Include contested lock acquisitions and compatible channel operations, including rendezvous. An opportunity must be a possible Go step for that request with the current participants. Repeated attempts at a fresh select do not keep a single request pending. No particular case must win a select.
+
+This is an assumption about the execution environment, stronger than the [Go specification](https://go.dev/ref/spec). State it once in the project documentation and audit metadata. Under the proposal, `VERIFIED` includes this premise for progress and termination. It causes no per-function `CONDITIONAL` result. Safety still quantifies over unfair schedules. Stronger assumptions such as eventual network input, a specific queue discipline or a time bound remain explicit dependencies. Fairness cannot help a goroutine whose only possible partner has exited.
+
+### Why acyclicity alone fails
+
+A dispatcher starts a worker for every reply channel it receives. Each worker sends a fresh channel to the dispatcher and waits for that answer before answering its own caller.
 
 ```go
 func serve(jobs chan chan int, prev chan int) {
@@ -217,13 +248,22 @@ Distinguish two effects, propagated through calls and reported for spawned servi
 - `may run forever` permits infinitely many completed iterations. Prove finite work per iteration and preserve the invariant. No outstanding one-shot obligations, including caller obligations, may cross the back edge.
 - `may wait forever at receive jobs` additionally permits indefinite waiting at that identified intake. Prove that no outstanding request depends on work suspended there, except requests directly served by that offer. Check this at the wait itself. A worker that executes `<-jobs` then `<-other` every iteration cannot claim this exemption for the second receive. A worker cannot hide that wait inside a helper either.
 
-An idle service needs a shutdown or external-event story at program scope. A set of goroutines all waiting on empty internal channels can cause Go's fatal deadlock. An annotation alone cannot rule that out. For a total entry point initially require joining all spawned work. Model the fact that return from `main` ends the program immediately. Never use a hypothetical subsequent child step to fulfill a pre-exit promise.
+### Worker pools and return
+
+Join the **work** whose results the caller needs. A goroutine can outlive that call. In particular, a pool of k workers can receive messages carrying completion tokens through a bounded FIFO buffer if the following library rule applies.
+
+1. Establish k > 0 serving workers before relying on delivery. Each worker may take any head job, receives at most one at a time and completes it before asking for another. Every worker must satisfy the same processing proof. The receive right belongs to the pool. A worker gets the payload only by committing its receive, so there are no k copies of one reservation.
+2. On send, move exactly one payload and duty to the queue or directly to the chosen worker. Reserve enough handoffs for either path. For a queued job, earlier entries, worker availability and processing waits need the [delivery proof](concurrency-soundness.md#multiple-workers). A full queue blocks further sends until a slot is freed. Idle workers must offer a receive, without an unrelated indefinite wait.
+3. At Done the worker surrenders the payload to the group. After the producer stops submitting and Wait collects every completion, workers may take finite local steps back to an idle receive. For a private abandoned pool prove there is no reachable sender or closer, no queued or active obligation, no ability to access the returned data and no outside promise to serve. Retained aliases convey no permission. Record that idle goroutines may remain. This is safe for the client's result and can still leak memory and goroutines.
+4. A reusable pool instead exports a service predicate. The client must preserve the pool invariant and account for all still-live promises at the next boundary. A detached finite task can keep isolated state if its continuation is proved safe and terminating and the parent relies on no unobserved result. There is no implicit synchronization at return.
+
+For a total program require that all externally owed work has been discharged by exit. Prove any remaining work safe to stop, with no outstanding claim outside its isolated state. Returning from `main` ends execution immediately. An abandoned worker waiting for another private job cannot delay that return. A closed program with **main also blocked** and no enabled step remains a fatal deadlock. A live external source needs an explicit environment premise. See [SearchReplace](protocol-examples.md#parallel-search-and-replace) for the distinction between completed jobs and terminating workers.
 
 ### Join and shared results
 
 Use a group owner, a generation number, and one linear completion token per registered task. For the supported [Go implementation](https://go.dev/src/sync/waitgroup.go), prove in mathematical integers that the outstanding count stays in `[0, 2^31 − 1]`. Positive `Add(n)` must fit before minting n tokens. Permit decrements only against matching tokens, initially just `Done`. On Go 1.26 amd64 `Add(1 << 32)` can leave a zero count. Reject it. An upper bound on total registrations in a generation is a simple sufficient bound when the exact concurrent count is unknown.
 
-- Begin with one owner calling Add and Wait. Require registration before spawning and seal the generation before Wait. Forbid reuse until Wait returns. An empty generation transfers nothing. A second wait cannot collect the same resources twice.
+- Use one owner for Add and Wait, transferable between phases. Require registration before spawning and seal the generation before Wait. Forbid reuse until Wait returns. An empty generation transfers nothing. A second wait cannot collect the same resources twice.
 - Each Done consumes one token and deposits its specified payload. Wait collects the completed generation once. Justify publication through the documented synchronization guarantees of the group. Reject worker panics for `WaitGroup.Go`.
 - `ensures` always describes function return. For `wg.Go(f)`, use the postcondition of f to form the completion payload. For explicit Done use a separate predicate, e.g. `requires completion(wg, Filled(xs, v))`. Establish it at Done, including deferred Done. Later code and ordinary callers have no rights to the deposit. A function can continue executing after Done.
 
@@ -236,8 +276,8 @@ These cells use the existing share rules. Introduce them in proofs before adding
 The [proof sketch](concurrency-soundness.md) derives these targets from local proof obligations. Keep the sequential [TotalCorrect](../antt/src/GV/Cmd.antt) target for existing programs. For concurrent programs quantify over **every** permitted initial state, environment response and schedule. An execution that succeeds for each finite bound could overlook a different execution that panics.
 
 1. **Prefix safety.** Every finite execution prefix admits a consistent resource division, respects each suspended frame and has no invalid access or panic. Prove preservation for arbitrary interference, including simultaneous rendezvous. Establish that conflicting accesses are ordered by actual happens-before paths. Justify the reduction to interleavings using race freedom, including a first-race argument for the Go correspondence.
-2. **Progress.** In every fair maximal execution, each promised event is discharged and each unmarked wait finishes. Include finite stuck executions. Show the rank and transfer induction above for each library protocol. For total programs, also prove finite work creation, including recursive spawning and chains triggered by messages. Use a decreasing multiset of work budgets when a task produces several smaller tasks. Acyclic waits alone cannot prove termination.
-3. **Results.** Every returning call establishes its postcondition. Reserve unconditional `VERIFIED` for total correctness under the project's approved semantics. Keep any unproved composition theorem, external assumption or additional fairness premise visible as `CONDITIONAL` with nonzero exit. Give service safety a separate result, pending approval of its semantics and reporting. Never weaken the existing termination check silently.
+2. **Progress.** In every fair maximal execution, each promised response is delivered and each unmarked wait finishes, subject to the isolation rule for tasks cut short by program exit. Include finite stuck executions. Show the rank and transfer induction above for each library protocol. For total programs, also prove finite work creation, including recursive spawning and chains triggered by messages. Use a decreasing multiset of work budgets when a task produces several smaller tasks. Acyclic waits alone cannot prove termination.
+3. **Results.** Every returning call establishes its postcondition. Use `VERIFIED` for total correctness under [fair execution](#project-fairness-assumption). Keep any unproved composition theorem, external assumption or premise beyond that baseline visible as `CONDITIONAL` with nonzero exit. Give service safety a separate result, pending approval of its semantics and reporting. Never weaken the existing termination check silently.
 
 ### Order of implementation
 
@@ -246,7 +286,7 @@ The [proof sketch](concurrency-soundness.md) derives these targets from local pr
 3. Add one-shot rendezvous and buffered replies, then bounded streams and close. Prove the resource and progress lemmas for each. Check the same examples against Go and the bounded execution model.
 4. Add select, cancellation, transfer through queues and services only after their individual preservation and progress proofs. Exercise both ready outcomes, delayed dispatch, a finite forwarding chain and its unbounded neighbor.
 
-At each stage extend the existing `vc`, soundness proof, executable semantics and audit. Keep unsupported patterns explicit. The largest open proof obligations are fair service under contention, delivery of duties queued behind other work, and the connection between resource transfers and Go race freedom.
+At each stage extend the existing `vc`, soundness proof, executable semantics and audit. Keep unsupported patterns explicit. The largest open proof obligations are proving service opportunities under contention, delivery of duties queued behind other work, and the connection between resource transfers and Go race freedom.
 
 ### Reproduce the boundary cases
 
