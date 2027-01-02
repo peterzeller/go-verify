@@ -2,6 +2,8 @@
 
 This is a proof sketch for [concurrency through protocols](concurrency-protocols.md). It specifies the lemmas a prototype must prove in antt. It is not a machine-checked proof. The first target is a small-step model of the supported Go subset. The last section separates that result from a claim about a Go binary.
 
+For `go` and `sync.Mutex`, antt now checks such a theorem: `together` in [Together.antt](../antt/src/GV/Together.antt). The [implementation guide](../docs/implementation.md#goroutines) says what it covers and what stays trusted. Channels, wait groups and services are still only sketched here.
+
 ## Statement
 
 Take a closed program, or link it to an environment satisfying the declared contracts. Start in any valid state satisfying the entry precondition. Require checked local proofs for every reachable body and preservation and progress lemmas for every protocol it uses. Reject unsupported operations. Quantify over all input choices, aliasing allowed by the precondition, legal orders of evaluation and choices of ready cases.

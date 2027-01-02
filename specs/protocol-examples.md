@@ -2,6 +2,8 @@
 
 These are proposed contracts for the [eight examples and Gobra cases from #72](https://github.com/peterzeller/go-verify/blob/ff08478/specs/concurrency-examples.md). The [protocol design](concurrency-protocols.md) explains the rules. The [soundness sketch](concurrency-soundness.md) gives the proof obligations. The verifier cannot check this syntax yet.
 
+Only mutexes and goroutines are [implemented](../docs/goverify.md#goroutines-and-mutexes), with a different syntax in places. See the [working examples](../examples/mutexes).
+
 | Start here | What to look for |
 | --- | --- |
 | [Transfer](#bank-accounts) | Declaring an order that works for either argument order |
