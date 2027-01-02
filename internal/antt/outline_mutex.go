@@ -1,6 +1,7 @@
 package antt
 
 import (
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -53,6 +54,8 @@ var (
 
 const agreed = "(λ _. refl)"
 
+// orSame is the proof that the same mutexes are held as at the start, if
+// nothing else is known.
 func orSame(agrees string) string {
 	if agrees == "" {
 		return agreed
@@ -194,7 +197,7 @@ func (o *outline) settled(at place) string {
 	if s.none != "" {
 		out = "(settled_none " + s.none + ")"
 	} else {
-		for _, l := range slices.Sorted(mapKeys(s.waits)) {
+		for _, l := range slices.Sorted(maps.Keys(s.waits)) {
 			if out = s.waits[l] + ".settled"; s.since(0) != "" {
 				out = "(settled_still " + s.since(0) + " " + out + ")"
 			}
@@ -216,16 +219,6 @@ func (o *outline) settled(at place) string {
 		return o.hole("settled", at)
 	}
 	return out
-}
-
-func mapKeys(m map[string]string) func(func(string) bool) {
-	return func(yield func(string) bool) {
-		for k := range m {
-			if !yield(k) {
-				return
-			}
-		}
-	}
 }
 
 // under proves that every mutex that the function holds comes after k.
