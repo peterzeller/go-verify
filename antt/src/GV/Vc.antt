@@ -8,7 +8,7 @@ from goverify.GV.World use
     Full, Loc, Lock, Mem, Shares, Valid, World, alloc, hold, same, seen, write, write_all
 use native.Int as Z
 from native.Int use ℤ
-from native.Rat use ◌+◌ as ◌+ᵠ◌, ◌-◌, 𝟘, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
+from native.Rat use 𝟘, ◌+◌ as ◌+ᵠ◌, ◌-◌, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.Logic use Empty, ◌⊎◌
 from std.Option use Option, some
@@ -226,8 +226,8 @@ pub record Locks {P : Type 0} (o : Calls) (k : ℕ) (m : Mem P) (g : P → C.Gua
   pub order : Below w rank
   pub then : (now : World) → Granted (g p) l w now → rest now
 
-pub record Unlocks {P : Type 0} (o : Calls) (k : ℕ) (m : Mem P) (g : P → C.Guard) (l : Loc)
-    (p : P) (w : World) (rest : World → Type 1) : Type 1 where
+pub record Unlocks {P : Type 0} (o : Calls) (k : ℕ) (m : Mem P) (g : P → C.Guard) (l : Loc) (p : P)
+    (w : World) (rest : World → Type 1) : Type 1 where
   pub guards : Guards o k m g
   pub rank : ℕ
   pub shared : Shared w l k m p rank
@@ -246,10 +246,8 @@ pub record Publishes {P : Type 0} (o : Calls) (k : ℕ) (m : Mem P) (g : P → C
   pub full : (x : Loc) → given (g p) w l x ≡ true → Full w x
   pub apart : (x : Loc) → protected (g p) w x ≡ true → same x l || (g p).constant x ≡ false
   pub keeps : (v : World) → Agrees (protected (g p) w) w v → Keeps (g p) w v
-  pub then : (now : World)
-      → Later (without w (given (g p) w l)) now
-      → Shared now l k m p rank
-      → rest now
+  pub then :
+      (now : World) → Later (without w (given (g p) w l)) now → Shared now l k m p rank → rest now
 
 -- What a goroutine knows after it started another one
 pub record Started (needs : Access) (w now : World) : Type 0 where
@@ -309,11 +307,9 @@ pub record Acts {A B : Type 0} (o : Calls) (q : Shares) (id : ℕ) (c : C.Duty A
     (a : A) (rest : B → World → Type 1) : Type 1 where
   pub meets : o.duty A B id ≡ some c
   pub lent : Lent (needs c.base w a) w
-  pub requires : (lent : Shares)
-      → Permits (needs c.base w a) lent
-      → Says (c.base.pre (entering w lent) a)
-  pub then :
-      (r : B) (now : World) (lent back : Shares) → Done c q w a r now lent back → rest r now
+  pub requires :
+      (lent : Shares) → Permits (needs c.base w a) lent → Says (c.base.pre (entering w lent) a)
+  pub then : (r : B) (now : World) (lent back : Shares) → Done c q w a r now lent back → rest r now
 
 abbrev pub Only : Bool → Type 1 → Type 1
 Only true p = p
@@ -426,8 +422,8 @@ vc o x C.brk d w s q = q C.broke d w s
 vc o x C.cont d w s q = q C.continued d w s
 vc o x (C.ret e) d w s q = checked (e w s) (q (C.gave (eval (e w s))) d w s)
 vc o x (C.sync y) d w s q = Only x.busy (Synced o x y d w s λ d now. q C.next d now s)
-vc o x (C.act {A} {B} id c a k) d w s q =
-    Only x.busy (checked (a w s) (
+vc o x (C.act {A} {B} id c a k) d w s q = Only x.busy (
+    checked (a w s) (
       Acts o x.part id c w (eval (a w s))
         λ r now. vc o x (k r) (λ l. d l || moved c.base w (eval (a w s)) now l) now s q))
 

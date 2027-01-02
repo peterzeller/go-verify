@@ -64,6 +64,9 @@ func (s *source) adapter(b *binding) *property.Adapter {
 			if ir.UsesInterfaces(v) {
 				fail(unsupported, x.pos, "native property testing can't sample what an interface contract says")
 			}
+			if ir.UsesMutexes(v) {
+				fail(unsupported, x.pos, "native property testing can't set up a mutex that other goroutines use")
+			}
 			a.Clauses = append(a.Clauses, property.Clause{Position: guard.Ptr(x).pos, Text: oneLine(guard.At(list.text, i)), Pre: pre, Value: v})
 		}
 	}

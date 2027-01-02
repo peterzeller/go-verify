@@ -1,0 +1,50 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Goroutine use Conditions
+from goverify.GV.LockSteps use
+    can_wait, held_again, held_still, held_through, more, settled_none, under_none
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Steps use below, computed, goes_on, ranges, reads
+use goverify.Generated.examples_mutexes_counter_Many as G
+from std.Path use ap, refl
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = (tt,
+    λ requires. (refl,
+      record {
+        guards = deps.1;
+        full = grind only routine;
+        apart = grind only routine;
+        keeps = λ v agrees. record { region = λ _. refl; inv = grind only routine };
+        then = λ now later known.
+            ranges nothing (record { held = λ _. refl; locks = λ _ _ known. known }, tt)
+              (λ now2 u here test. record {
+                meets = deps.0;
+                lent = nothing_lent;
+                requires = λ lent first can before. record {
+                  reads = λ _. refl;
+                  writes = λ _. refl;
+                  apart = (tt, tt, λ _. refl);
+                  pre = (refl, ((more here.invariant.1.0.locks before.locks) _ _ known, (refl,
+                      can_wait (λ _. refl) (settled_none λ m. ap (λ f. f m) before.held)
+                        (under_none λ m. ap (λ f. f m) before.held))));
+                };
+                pays = λ _ _ _. refl;
+                then = λ now3 started.
+                    goes_on (below test) nothing
+                      (record {
+                        held =
+                            held_again
+                              (held_still started.held (
+                                held_through here.invariant.1.0.held
+                                  (held_still later.held λ _. refl)))
+                              (held_still later.held λ _. refl);
+                        locks = more here.invariant.1.0.locks started.locks;
+                      },
+                        tt);
+              })
+              λ now2 u here test. record {
+                owned = λ _ _. nothing;
+                ensures = λ _ _. tt;
+                pays = held_through here.invariant.1.0.held (held_still later.held λ _. refl);
+              };
+      }))

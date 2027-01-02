@@ -39,10 +39,7 @@ leave g w = record g { heap = w.heap; next = w.next }
 
 -- The mutex `l` and the memory `r` that it protects
 abbrev pub take : World → (Loc → Bool) → Loc → World
-take w r l = record w {
-  own = λ x. cond (r x) 𝟙 (w.own x);
-  held = λ m. same m l || w.held m;
-}
+take w r l = record w { own = λ x. cond (r x) 𝟙 (w.own x); held = λ m. same m l || w.held m }
 
 abbrev pub lock : Memory → Loc → Memory
 lock g l = record g { taken = λ m. same m l || g.taken m }
@@ -56,34 +53,27 @@ publish g l i = record g { locks = λ m. cond (same m l) (some i) (g.locks m) }
 -- The next step of the goroutine `t`: what becomes of it, with a goroutine that
 -- it started, and of the memory. Only a mutex that is free can be locked.
 pub data Moves (o : Calls) (g : Memory) (t : Thread) : List Thread → Memory → Type 1 where
-  moves_step : {need : Type 0} {u : Thread}
-      → act o t ≡ steps need u
-      → Moves o g t (u ∷ []) (leave g (world u))
-  moves_wake : {w : World} {k : World → Thread}
-      → act o t ≡ wakes w k
-      → Moves o g t (k (enter g w) ∷ []) g
+  moves_step :
+      {need : Type 0} {u : Thread} → act o t ≡ steps need u → Moves o g t [ u ] (leave g (world u))
+  moves_wake :
+      {w : World} {k : World → Thread} → act o t ≡ wakes w k → Moves o g t [ k (enter g w) ] g
   moves_lock : {need : Type 0} {w : World} {l : Loc} {k : World → Thread} {i : Lock}
       → act o t ≡ locks need w l k
       → g.locks l ≡ some i
       → g.taken l ≡ false
-      → Moves o g t
-          (k (take (enter g w) (protected (guard_of o i) (enter g w)) l) ∷ [])
-          (lock g l)
+      → Moves o g t [ k (take (enter g w) (protected (guard_of o i) (enter g w)) l) ] (lock g l)
   moves_unlock : {need : Type 0} {w : World} {l : Loc} {k : World → Thread} {i : Lock}
       → act o t ≡ unlocks need w l k
       → g.locks l ≡ some i
-      → Moves o g t
-          (k (enter g (freed (without w (protected (guard_of o i) w)) l)) ∷ [])
-          (unlock g l)
+      → Moves o g t [ k (enter g (freed (without w (protected (guard_of o i) w)) l)) ] (unlock g l)
   moves_share : {need : Type 0} {w : World} {l : Loc} {i : Lock} {k : World → Thread}
       → act o t ≡ shares need w l i k
       → Moves o g t
-          (k (enter (publish g l i) (without w (given (guard_of o i) w l))) ∷ [])
+          [ k (enter (publish g l i) (without w (given (guard_of o i) w l))) ]
           (publish g l i)
-  moves_spawn :
-      {need : Type 0} {w : World} {lent : Shares} {u : Thread} {k : World → Thread}
+  moves_spawn : {need : Type 0} {w : World} {lent : Shares} {u : Thread} {k : World → Thread}
       → act o t ≡ spawns need w lent u k
-      → Moves o g t (k (enter g (hold w λ l. w.own l - lent l)) ∷ u ∷ []) g
+      → Moves o g t [ k (enter g (hold w λ l. w.own l - lent l)), u ] g
 
 -- ── Safety
 
@@ -94,8 +84,10 @@ Allowed o g (steps need u) = need
 Allowed o g (wakes w k) = Unit
 Allowed o g (locks need w l k) = need × (w.held l ≡ false) × ((i : Lock) × (g.locks l ≡ some i))
 Allowed o g (unlocks need w l k) =
-    need × (w.held l ≡ true) × (g.taken l ≡ true)
-      × ((i : Lock) × (g.locks l ≡ some i)
+    need
+    × (w.held l ≡ true)
+    × (g.taken l ≡ true)
+    × ((i : Lock) × (g.locks l ≡ some i)
         × ((x : Loc) → protected (guard_of o i) w x ≡ true → Full w x))
 Allowed o g (shares need w l i k) =
     need × (g.locks l ≡ none) × ((x : Loc) → given (guard_of o i) w l x ≡ true → Full w x)
@@ -126,7 +118,8 @@ abbrev pub append : List Thread → List Thread → List Thread
 append [] ts = ts
 append (t ∷ us) ts = t ∷ append us ts
 
-abbrev pub replace : {ts rest : List Thread} {t : Thread} → Pick ts t rest → List Thread → List Thread
+abbrev pub replace :
+    {ts rest : List Thread} {t : Thread} → Pick ts t rest → List Thread → List Thread
 replace (here {ts = ts}) us = append us ts
 replace (there {u = u} p) us = u ∷ replace p us
 

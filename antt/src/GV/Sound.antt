@@ -8,8 +8,8 @@ from goverify.GV.Cmd use
 from goverify.GV.Expr use Claim, Defined, Expr, Fact, Says, both_parts, checked, eval, safe
 use goverify.GV.Share as S
 from goverify.GV.Vc use
-    Call, Change, Frame, Gains, Has, Holds, Iteration, Next, Only, Post, Scope, after, ending, normally, shifted,
-    vc, wants
+    Call, Change, Frame, Gains, Has, Holds, Iteration, Next, Only, Post, Scope, after, ending,
+    normally, shifted, vc, wants
 from goverify.GV.World use
     Bounded, Full, Loc, Shares, Val, Valid, World, alloc, among, hold, same, seen, write, write_all
 use native.Bool as N
@@ -884,8 +884,8 @@ total {A} {B} p h w q a o hq hv his hd = (start.0, λ e. ending_ (start.1 e))
       where
         z : Reached o (scope p.spec q w a) (p.body w a) w (p.vars a) (Returned p.spec q w a)
         z =
-            sound (record { part = hq; valid = hv; is = his; quiet = refl }) (p.body w a) (λ _. false) w
-              (p.vars a) (Returned p.spec q w a)
+            sound (record { part = hq; valid = hv; is = his; quiet = refl }) (p.body w a)
+              (λ _. false) w (p.vars a) (Returned p.spec q w a)
               (record {
                 evolves = evolves_refl w;
                 frame = record {

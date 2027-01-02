@@ -1,0 +1,33 @@
+from goverify.GV.Goroutine use Conditions
+from goverify.GV.LockSteps use can_wait, held_through, more, settled_still, under_still
+from goverify.GV.Proof use nothing, nothing_lent
+from goverify.GV.Steps use below, computed, goes_on, ranges
+use goverify.Generated.examples_mutexes_counter_Repeat as G
+from std.Path use refl
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. (tt, λ _. (tt, λ _. tt))),
+    λ requires.
+      ranges nothing (record { held = λ _. refl; locks = λ _ _ known. known }, tt)
+        (λ now u here test. record {
+          meets = deps.0;
+          lent = nothing_lent;
+          requires = λ lent can. (requires.1.1.0, (here.invariant.1.0.locks _ _ requires.1.0,
+              (requires.1.1.0,
+              can_wait here.invariant.1.0.held
+                (settled_still here.invariant.1.0.locks requires.1.1.1.settled)
+                (under_still requires.1.0 here.invariant.1.0.locks requires.1.1.1.settled
+                  requires.1.1.1.under))));
+          then = λ r now2 _ _ done.
+              goes_on (below test) nothing
+                (record {
+                  held = held_through done.held here.invariant.1.0.held;
+                  locks = more here.invariant.1.0.locks done.frame.locks;
+                },
+                  tt);
+        })
+        λ now u here test. record {
+          owned = λ _ _. nothing;
+          ensures = λ _ _. tt;
+          pays = here.invariant.1.0.held;
+        })

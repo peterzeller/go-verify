@@ -17,9 +17,10 @@ conditions w q args o start deps = ((tt,
                 reads_old start, writes_old start, given, given2),
               tt),
             λ given3.
-              (grind only (routine, start.writes, can_read start, start.reads, start.apart,
-                  reads_old start, writes_old start, given, given2, given3),
-                tt)))),
+              ((grind only (routine, start.writes, can_read start, start.reads, start.apart,
+                    reads_old start, writes_old start, given, given2, given3),
+                  tt),
+                λ _. tt)))),
     λ requires.
       let p = args.cache'addr' in
       let old : p.id < w.next =

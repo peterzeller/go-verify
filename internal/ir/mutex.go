@@ -128,6 +128,17 @@ func SharedIn(v Value) []Mutex {
 	})
 }
 
+// UsesMutexes reports whether a formula says who can use a mutex.
+func UsesMutexes(v Value) bool {
+	return Contains(v, func(v Value) bool {
+		switch v.Node.(type) {
+		case SharedMutex, HeldMutex, FrozenField:
+			return true
+		}
+		return false
+	})
+}
+
 // HeldIn lists the mutexes that a formula always says are held.
 func HeldIn(v Value) []Mutex {
 	return always(v, func(v Value) (Mutex, bool) {

@@ -2,10 +2,10 @@
 -- steps of their proofs.
 from Prim.Native.Nat use ℕ, ◌<◌
 from goverify.GV.Cmd use Contract, Duty
-from goverify.GV.Vc use Below, Grows
 from goverify.GV.Facts use same_loc
-from goverify.GV.World use Loc, Lock, Mem, Val, World, same
+from goverify.GV.Vc use Below, Grows
 use goverify.GV.World as W
+from goverify.GV.World use Loc, Lock, Mem, Val, World, same
 from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -34,16 +34,14 @@ Of_kind k (some i) = i.kind ≡ k
 
 -- All mutexes in `held` are shared, and so nothing about them can change.
 abbrev pub Settled : (Loc → Bool) → Mutexes → Type 0
-Settled held locks =
-    (m : Loc) → held m ≡ true → (now : Mutexes) → Grows locks now → locks m ≡ now m
+Settled held locks = (m : Loc) → held m ≡ true → (now : Mutexes) → Grows locks now → locks m ≡ now m
 
 -- Every mutex in `held` comes after `l`, so its owner can wait for `l`.
 abbrev pub Under : (Loc → Bool) → Mutexes → Loc → Type 0
 Under held locks l =
     (i : Lock)
     → locks l ≡ some i
-    → (m : Loc) (j : Lock)
-    → held m ≡ true
+    → (m : Loc) (j : Lock) → held m ≡ true
     → locks m ≡ some j
     → i.rank < j.rank
 
@@ -87,29 +85,25 @@ frozen_is {m = m} {p = p} h = ap (λ x. m.dec (arguments_of x)) h ∙ m.dec-enc 
 
 -- A mutex whose arguments are `make p`, where `p` is read from the mutex, stays
 -- shared with the same arguments.
-pub stays : {P : Type 0} (m : Mem P) (make : P → P) (rank : P → ℕ) {k : ℕ} {l : Loc}
-      {known now : Mutexes}
+pub stays :
+    {P : Type 0} (m : Mem P) (make : P → P) (rank : P → ℕ) {k : ℕ} {l : Loc} {known now : Mutexes}
     → Grows known now
     → Known known l k m (make (frozen m known l)) (rank (make (frozen m known l)))
     → Known now l k m (make (frozen m now l)) (rank (make (frozen m now l)))
 unfolding frozen
 stays m make rank {k} {l} {known} {now} grows h =
     grows l _ h
-      ∙ ap
-        (λ i.
-          some
-            (record {
-              kind = k;
-              param = m.enc (make (m.dec (arguments_of i)));
-              rank = rank (make (m.dec (arguments_of i)));
-            }))
+    ∙ ap
+        (λ i. some (record {
+          kind = k;
+          param = m.enc (make (m.dec (arguments_of i)));
+          rank = rank (make (m.dec (arguments_of i)));
+        }))
         (h ∙ sym (grows l _ h))
 
 -- The goroutine doesn't hold a mutex that it may wait for.
-pub not_held : (w : World) {l : Loc} {i : Lock}
-    → Below w i.rank
-    → w.locks l ≡ some i
-    → w.held l ≡ false
+pub not_held :
+    (w : World) {l : Loc} {i : Lock} → Below w i.rank → w.locks l ≡ some i → w.held l ≡ false
 not_held w {l} {i} low known = go (w.held l) refl
   where
     go : (b : Bool) → w.held l ≡ b → w.held l ≡ false
@@ -119,8 +113,7 @@ not_held w {l} {i} low known = go (w.held l) refl
 -- Locking and then unlocking a mutex leaves the others as they were.
 pub undone : (held : Loc → Bool) {l : Loc}
     → held l ≡ false
-    → (m : Loc)
-    → not (same m l) && (same m l || held m) ≡ held m
+    → (m : Loc) → not (same m l) && (same m l || held m) ≡ held m
 undone held {l} free m = go (same m l) refl
   where
     go : (b : Bool) → same m l ≡ b → not (same m l) && (same m l || held m) ≡ held m

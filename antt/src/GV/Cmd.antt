@@ -94,8 +94,7 @@ pub data Sync (σ : Type 0) : Type 1 where
   lock : {P : Type 0} → ℕ → W.Mem P → (P → Guard) → (World → σ → Expr (Loc × P)) → Sync σ
   unlock : {P : Type 0} → ℕ → W.Mem P → (P → Guard) → (World → σ → Expr (Loc × P)) → Sync σ
   -- Other goroutines can use the mutex from now on. The number is its rank.
-  share :
-      {P : Type 0} → ℕ → W.Mem P → (P → Guard) → (World → σ → Expr (Loc × P × ℕ)) → Sync σ
+  share : {P : Type 0} → ℕ → W.Mem P → (P → Guard) → (World → σ → Expr (Loc × P × ℕ)) → Sync σ
   -- the `go` statement
   spawn : {A B : Type 0} → ℕ → Duty A B → (World → σ → Expr A) → Sync σ
 

@@ -352,6 +352,7 @@ has_shared a x s t h = (left (has (by a) x s) refl, right (has (by a) x t) refl)
     left true e = refl
     left false e =
         absurd (omega (times_shared a x s t, times_none (by a) x s e, times_some (by a) x _ h))
+
     right : (b : Bool) → has (by a) x t ≡ b → b ≡ true
     right true e = refl
     right false e =

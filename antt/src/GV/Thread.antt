@@ -10,7 +10,7 @@ from goverify.GV.Vc use
     Agrees, Below, Granted, Grows, Keeps, entering, freed, given, protected, starting, without
 from goverify.GV.World use
     Full, Loc, Lock, Shares, Valid, World, alloc, hold, same, write, write_all
-from native.Rat use 𝟘, ◌+◌ as ◌+ᵠ◌, ◌-◌, 𝟙, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
+from native.Rat use 𝟘, 𝟙, ◌+◌ as ◌+ᵠ◌, ◌-◌, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
 from std.Bool use Bool, false, true, ◌||◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
@@ -26,8 +26,7 @@ pub data Kont : Type 0 → Type 0 → Type 1 where
   round : {σ R : Type 0} → Cmd σ R → Cmd σ R → Kont σ R → Kont σ R
   again : {σ R : Type 0} → Cmd σ R → Kont σ R → Kont σ R
   -- the caller, with its amount for reads, its world and the shares that it lent
-  back :
-      {σ R τ A B : Type 0}
+  back : {σ R τ A B : Type 0}
       → Duty A B
       → Shares
       → World
@@ -41,8 +40,7 @@ pub data Kont : Type 0 → Type 0 → Type 1 where
 pub data Thread : Type 1 where
   at : {σ R : Type 0} → Shares → Cmd σ R → World → σ → Kont σ R → Thread
   -- A call returns its value in this world.
-  home :
-      {σ R A B : Type 0}
+  home : {σ R A B : Type 0}
       → Duty A B
       → Shares
       → World
@@ -118,19 +116,15 @@ act o (at q C.skip w s κ) = steps Unit (arrive q κ C.next w s)
 act o (at q (C.assign e) w s κ) = steps (safe (e w s)) (arrive q κ C.next w (eval (e w s)))
 act o (at q (C.seq a b) w s κ) = steps Unit (at q a w s (then_ b κ))
 act o (at q (C.bind e k) w s κ) = steps (safe (e w s)) (at q (k (eval (e w s))) w s κ)
-act o (at q (C.branch e a b) w s κ) =
-    steps (safe (e w s)) (at q (choose (eval (e w s)) a b) w s κ)
+act o (at q (C.branch e a b) w s κ) = steps (safe (e w s)) (at q (choose (eval (e w s)) a b) w s κ)
 act o (at q (C.store l v) w s κ) =
     steps (safe (l w s) × safe (v w s) × Full w (eval (l w s)))
       (arrive q κ C.next (write w (eval (l w s)) (eval (v w s))) s)
 act o (at q (C.fill l n f) w s κ) =
-    steps ((i : ℕ) → i < n → Full w (l.0, l.1 + i))
-      (arrive q κ C.next (write_all w l n (f w s)) s)
-act o (at q (C.alloc init k) w s κ) =
-    steps Unit (at q (k w.next) (alloc w (init w s)) s κ)
+    steps ((i : ℕ) → i < n → Full w (l.0, l.1 + i)) (arrive q κ C.next (write_all w l n (f w s)) s)
+act o (at q (C.alloc init k) w s κ) = steps Unit (at q (k w.next) (alloc w (init w s)) s κ)
 -- A sequential function runs in one step, as it owns all memory that it uses.
-act o (at q (C.call {A} {B} id c a k) w s κ) =
-    answer (o.call A B id (hold w lent) (eval (a w s)))
+act o (at q (C.call {A} {B} id c a k) w s κ) = answer (o.call A B id (hold w lent) (eval (a w s)))
   where
     lent : Shares
     lent = amount (needs c w (eval (a w s))) (lent_part q w)
@@ -142,10 +136,9 @@ act o (at q (C.call {A} {B} id c a k) w s κ) =
         steps (safe (a w s) × Lends w lent × Answer w lent w' given_back)
           (at q (k r) (hold w' (settle w.own lent given_back)) s κ)
 act o (at q (C.loop g t i h m b p) w s κ) =
-    steps (safe (t w s))
-      (choose (eval (t w s)) (at q b w s (round p (C.loop g t i h m b p) κ)) (arrive q κ C.next w s))
-act o (at q (C.check n e a) w s κ) =
-    steps (Says (e w s) × Lent (a w s) w) (arrive q κ C.next w s)
+    steps (safe (t w s)) (
+      choose (eval (t w s)) (at q b w s (round p (C.loop g t i h m b p) κ)) (arrive q κ C.next w s))
+act o (at q (C.check n e a) w s κ) = steps (Says (e w s) × Lent (a w s) w) (arrive q κ C.next w s)
 act o (at q C.brk w s κ) = steps Unit (arrive q κ C.broke w s)
 act o (at q C.cont w s κ) = steps Unit (arrive q κ C.continued w s)
 act o (at q (C.ret e) w s κ) = steps (safe (e w s)) (arrive q κ (C.gave (eval (e w s))) w s)
@@ -246,7 +239,12 @@ pub record At (t : Thread) (w : World) (k : World → Thread) : Type 0 where
 -- The goroutine `t` is safe: each step meets its conditions for everything that
 -- other goroutines can do in between, and it ends after finitely many steps.
 pub data Fine (o : Calls) : Thread → Type 1 where
-  fine_step : {t u : Thread} {need : Type 0} → act o t ≡ steps need u → need → Local (world t) (world u) → Fine o u → Fine o t
+  fine_step : {t u : Thread} {need : Type 0}
+      → act o t ≡ steps need u
+      → need
+      → Local (world t) (world u)
+      → Fine o u
+      → Fine o t
   fine_wake : {t : Thread} {w : World} {k : World → Thread}
       → act o t ≡ wakes w k
       → At t w k
@@ -286,8 +284,7 @@ pub data Fine (o : Calls) : Thread → Type 1 where
           → now.locks l ≡ some i
           → Fine o (k now))
       → Fine o t
-  fine_spawn :
-      {t : Thread} {need : Type 0} {w : World} {lent : Shares} {j k : World → Thread}
+  fine_spawn : {t : Thread} {need : Type 0} {w : World} {lent : Shares} {j k : World → Thread}
       → act o t ≡ spawns need w lent (asleep (starting w lent) j) k
       → need
       → At t w k

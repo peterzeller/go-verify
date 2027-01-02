@@ -99,6 +99,14 @@ func TestMutexErrors(t *testing.T) {
 	}
 }
 
+// Testing runs a function that has a mutex of its own. It can't make one that
+// other goroutines already use.
+func TestMutexSamples(t *testing.T) {
+	dir := fixture(t, filepath.Join("mutexes", "counter"))
+	expect(t, unsupported, "can't set up a mutex that other goroutines use", func() { run([]string{"test", "--func", "Increase", dir}) })
+	expect(t, verified, "", func() { run([]string{"test", "--func", "Twice", dir}) })
+}
+
 // Each program keeps the rules for mutexes. Its saved proof must fail for a
 // neighbor that breaks one of them.
 func TestMutexProofs(t *testing.T) {

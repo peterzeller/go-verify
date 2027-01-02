@@ -32,3 +32,28 @@ func Start() {
 		x++
 	}()
 }
+
+// Many starts n goroutines that share a counter.
+func Many(n int) {
+	x := 0
+	var mu sync.Mutex
+	for range n {
+		go Increase(&mu, &x)
+	}
+}
+
+// Repeat locks again for every step, so other goroutines get their turn.
+func Repeat(mu *sync.Mutex, x *int, n int) {
+	for range n {
+		Increase(mu, x)
+	}
+}
+
+// Add holds the mutex during the loop, so nobody sees x in between.
+func Add(mu *sync.Mutex, x *int, ys []int) {
+	mu.Lock()
+	for _, y := range ys {
+		*x += y
+	}
+	mu.Unlock()
+}
