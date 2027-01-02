@@ -1,0 +1,130 @@
+-- What the machine for several goroutines calls a data race, apart from any
+-- proof rule. The goroutines here claim all shares that they like.
+from Prim.Native.Nat use suc, ℕ, ◌<◌
+from goverify.GV.Cmd use Calls, Cmd, Code, Duty, ret, seq, spawn, store, sync
+use goverify.GV.Expr as E
+from goverify.GV.Facts use same_refl
+from goverify.GV.Schedule use
+    Accesses, Allowed, Before, Clock, Ends, Goroutine, Memory, Moves, Past, Pick, Reading, Until,
+    Writing, ends, here, join, moves_spawn, moves_step, moves_wake, replace, stepped, there, tick,
+    touches, until_step, until_visible
+from goverify.GV.Sound use lent_part
+from goverify.GV.Thread use Thread, act, asleep, at, lends, reads, spawns, steps, stop, then_
+from goverify.GV.Vc use starting
+from goverify.GV.World use Loc, Shares, Val, World, same
+use native.Bool as N
+from std.Bool use cond, false, true, ◌&&◌
+from std.List use List, ◌∷◌
+from std.Logic use inr
+from std.Option use some
+from std.Path use refl, subst, sym, ◌≡◌
+
+-- ── Races
+
+turn : {o : Calls} {g g' : Memory} {rs rest us : List Goroutine} {r : Goroutine}
+    → Ends o g rs
+    → (p : Pick rs r rest) → Moves o g r us g'
+    → Ends o g' (replace p us)
+turn {g' = g'} {rest = rest} {us = us} {r = r} (ends _ _ next) p m =
+    next (record { r = r; rest = rest; pick = p; us = us; g' = g'; moves = m })
+
+-- After the step of `a`, `b` must not touch what `a` used, as long as it
+-- doesn't know of that moment.
+mod _ {o : Calls} {g : Memory} {a b : Goroutine} {rs : List Goroutine} {m n : Type 0} {u v : Thread}
+    (first : act o a.thread ≡ steps m u) (second : act o b.thread ≡ steps n v)
+    (unknown : b.clock a.name < a.clock a.name) (l : Loc) where
+  after_first : Ends o g (a ∷ b ∷ rs) → Ends o (stepped g a u) (record a { thread = u } ∷ b ∷ rs)
+  after_first e = turn e here (moves_step first)
+
+  second_allowed : Ends o g (a ∷ b ∷ rs) → Reading (stepped g a u) b × Writing (stepped g a u) b v
+  second_allowed e = go (after_first e)
+    where
+      go :
+          Ends o (stepped g a u) (record a { thread = u } ∷ b ∷ rs)
+          → Reading (stepped g a u) b × Writing (stepped g a u) b v
+      go (ends (_, (now, _)) _ _) =
+          let c = subst (Allowed o (stepped g a u) b) second now in (c.1, c.2)
+
+  write_write :
+      touches a.thread u l ≡ true → touches b.thread v l ≡ true → Ends o g (a ∷ b ∷ rs) → ⊥
+  write_write x y e =
+      omega (((second_allowed e).1 l y).0 a.name (a.clock a.name) (inr (x, refl, refl)), unknown)
+
+  write_read : touches a.thread u l ≡ true → reads b.thread l → Ends o g (a ∷ b ∷ rs) → ⊥
+  write_read x y e =
+      omega (((second_allowed e).0 l y).0 a.name (a.clock a.name) (inr (x, refl, refl)), unknown)
+
+  read_write : reads a.thread l → touches b.thread v l ≡ true → Ends o g (a ∷ b ∷ rs) → ⊥
+  read_write x y e =
+      omega (((second_allowed e).1 l y).1 a.name (a.clock a.name) (inr (x, refl, refl)), unknown)
+
+-- ── What happens before
+
+-- After a `go`, neither goroutine knows what the other one does.
+unknown_by : (i j : ℕ) (c : Clock) → ¬ (i ≡ j) → tick j c i < tick i c i
+unknown_by i j c other =
+    subst (λ b. tick j c i < cond b (suc (c i)) (c i)) (sym (same_name i))
+      (subst (λ b. cond b (suc (c i)) (c i) < suc (c i)) (sym (other_name i j other)) omega)
+  where
+    same_name : (i : ℕ) → N.eqb i i ≡ true
+    same_name i = grind
+
+    other_name : (i j : ℕ) → ¬ (i ≡ j) → N.eqb i j ≡ false
+    other_name i j n = grind
+
+-- What a goroutine did before it unlocked a mutex happened before everything
+-- that another one does after it locked that mutex.
+passed_on :
+    {x : Accesses} (a b before : Past) → Before x a.clock → Before x (join b (join before a)).clock
+passed_on a b before h i n e = omega (h i n e)
+
+lower : {n m : ℕ} → n < m → N.ltb n m ≡ true
+lower h = grind
+
+-- ── A program with a race: go func() { *l = v }(); *l = v
+
+abbrev put : Loc → Val → Cmd Unit Unit
+put l v = seq (store (λ _ _. E.pure l) λ _ _. E.pure v) (ret λ _ _. E.pure tt)
+
+abbrev body : Loc → Val → Code Unit Unit
+body l v = record { Vars = Unit; vars = λ _. tt; body = λ _ _. put l v }
+
+-- Its steps up to its end
+runs_ : {o : Calls} {q : Shares} {l : Loc} {v : Val} (w : World)
+    → Until o (at q (put l v) w tt (stop {σ = Unit} {R = Unit})) w.next
+runs_ w = until_step refl (until_step refl (until_step refl (until_visible tt)))
+
+-- No contract helps, even if both goroutines have all shares.
+mod _ {o : Calls} {g : Memory} {rs : List Goroutine} {q : Shares} {w : World} {c : Duty Unit Unit}
+    {id name : ℕ} {clock : Clock} (l : Loc) (v : Val)
+    (known : o.code Unit Unit id ≡ some (body l v)) (other : ¬ (name ≡ g.names))
+    (exists_ : l.0 < g.next) where
+  abbrev starter : Goroutine
+  starter = record {
+    name = name;
+    clock = clock;
+    thread = at q (sync (spawn id c λ _ _. E.pure tt)) w tt (then_ (put l v) stop);
+  }
+
+  racy : ¬ Ends o g (starter ∷ rs)
+  racy e =
+      let started =
+        turn e here (moves_spawn {h = g.heap} {e = g.next} starts_ (λ l b. refl) (runs_ _)) in
+      let woken =
+        turn started (there here)
+          (moves_wake {h = g.heap} {e = g.next} refl (λ l b. refl) (runs_ _)) in
+      let ready = turn (turn woken (there here) (moves_step refl)) here (moves_step refl) in
+      write_write refl refl (unknown_by name g.names clock other) l here_ here_ ready
+    where
+      lent : Shares
+      lent = lends c q w tt
+
+      starts_ :
+          act o starter.thread
+          ≡ spawns Unit w lent
+              (asleep (starting w lent) λ now. at (lent_part q w) (put l v) now tt stop)
+              λ now. at q (put l v) now tt stop
+      starts_ = rw known refl
+
+      here_ : same l l && N.ltb l.0 g.next ≡ true
+      here_ = rw (same_refl l) (lower exists_)

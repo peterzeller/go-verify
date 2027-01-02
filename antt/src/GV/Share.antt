@@ -191,6 +191,9 @@ zero_not a h k = Q.unit_fraction-pos 0 (linarith (over L & h & k) (reify atoms) 
 pub part_one : (a b : ℚ) → a + b ≤ 𝟙 → 𝟘 < b → a < 𝟙
 part_one a b h k e = k (linarith (over L & h & e) (reify atoms) found tt)
 
+pub rest_none : (a b : ℚ) → a + b ≤ 𝟙 → 𝟙 ≤ b → a ≤ 𝟘
+rest_none a b h k = linarith (over L & h & k) (reify atoms) found tt
+
 pub one_alone : (a b : ℚ) → a ≡ 𝟘 → b ≡ 𝟘 → 𝟙 + a + b ≤ 𝟙
 one_alone a b h k = linarith (over L & h & k) (reify atoms) found tt
 

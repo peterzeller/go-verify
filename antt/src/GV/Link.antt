@@ -3,10 +3,10 @@
 -- even through others, this is no circle.
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
 use goverify.GV.Cmd as C
-from goverify.GV.Cmd use Calls, Code, Duty
-from goverify.GV.Goroutine use Honest, Keeps_, Kept, Program, Serves
+from goverify.GV.Cmd use Calls, Duty
+from goverify.GV.Goroutine use Honest, Keeps_, Program, Serves
 use goverify.GV.Thread as T
-from goverify.GV.Thread use Fine, Kont, Thread, act, at
+from goverify.GV.Thread use Fine, Thread, act, at
 use native.Decide as D
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -51,21 +51,21 @@ same_act {o} {d} {e} {t} p = act_same o e t ∙ sym (act_same o d t) ∙ p
 
 fine_same :
     (o : Calls) (d e : Duties) {t : Thread} → Fine (promising o d) t → Fine (promising o e) t
-fine_same o d e {t} (T.fine_step p n l f) =
-    T.fine_step (same_act {o = o} {d = d} {e = e} {t = t} p) n l (fine_same o d e f)
+fine_same o d e {t} (T.fine_step p n l v f) =
+    T.fine_step (same_act {o = o} {d = d} {e = e} {t = t} p) n l v (fine_same o d e f)
 fine_same o d e {t} (T.fine_wake p a f) =
     T.fine_wake (same_act {o = o} {d = d} {e = e} {t = t} p) a λ now h. fine_same o d e (f now h)
-fine_same o d e {t} (T.fine_lock p n a i known low f) =
-    T.fine_lock (same_act {o = o} {d = d} {e = e} {t = t} p) n a i known low
+fine_same o d e {t} (T.fine_lock p n v a i known low f) =
+    T.fine_lock (same_act {o = o} {d = d} {e = e} {t = t} p) n v a i known low
       λ now h. fine_same o d e (f now h)
-fine_same o d e {t} (T.fine_unlock p n a i known has full keeps f) =
-    T.fine_unlock (same_act {o = o} {d = d} {e = e} {t = t} p) n a i known has full keeps
+fine_same o d e {t} (T.fine_unlock p n v a i known has full keeps f) =
+    T.fine_unlock (same_act {o = o} {d = d} {e = e} {t = t} p) n v a i known has full keeps
       λ now h. fine_same o d e (f now h)
-fine_same o d e {t} (T.fine_share p n a full apart keeps f) =
-    T.fine_share (same_act {o = o} {d = d} {e = e} {t = t} p) n a full apart keeps
+fine_same o d e {t} (T.fine_share p n v a full apart keeps f) =
+    T.fine_share (same_act {o = o} {d = d} {e = e} {t = t} p) n v a full apart keeps
       λ now h k. fine_same o d e (f now h k)
-fine_same o d e {t} (T.fine_spawn p n a l child f) =
-    T.fine_spawn (same_act {o = o} {d = d} {e = e} {t = t} p) n a l (fine_same o d e child)
+fine_same o d e {t} (T.fine_spawn p n v a l child f) =
+    T.fine_spawn (same_act {o = o} {d = d} {e = e} {t = t} p) n v a l (fine_same o d e child)
       λ now h. fine_same o d e (f now h)
 fine_same o d e {t} (T.fine_end p a n) = T.fine_end (same_act {o = o} {d = d} {e = e} {t = t} p) a n
 

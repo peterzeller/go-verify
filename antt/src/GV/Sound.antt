@@ -71,7 +71,7 @@ evolves_write {w} {l} v full = record {
     go x p false e = rw e refl
 
 -- A slot that is written is one of those from `l` on.
-among_at : (l : Loc) (n : ℕ) (x : Loc)
+pub among_at : (l : Loc) (n : ℕ) (x : Loc)
     → among l n x ≡ true
     → (x.1 - l.1 < n) × (x ≡ (l.0, l.1 + (x.1 - l.1)))
 among_at (a, b) n (c, d) e = grind

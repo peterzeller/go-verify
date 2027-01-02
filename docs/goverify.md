@@ -1214,7 +1214,7 @@ Its name for `--func` is `package`, and its proof is in `proofs/package.antt`. W
 
 ## Goroutines and mutexes
 
-A verified function has no data race and can't end in a deadlock, whatever other goroutines do. Each function is checked on its own. For a mutex, the contract file says which memory it protects. The [examples](../examples/mutexes) have bank accounts, a counter and a cache.
+If all functions of a program are verified, its goroutines have no data race and no deadlock, and all of them end. Each function is checked on its own. See [what is proved and what is trusted](implementation.md#why-are-goroutines-safe-together). For a mutex, the contract file says which memory it protects. The [examples](../examples/mutexes) have bank accounts, a counter and a cache.
 
 ```text
 type Account struct {
