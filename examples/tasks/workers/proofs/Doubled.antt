@@ -1,0 +1,168 @@
+from Prim.Native.Nat use suc, ℕ, ◌<◌
+from goverify.GV.Auto use routine
+from goverify.GV.Expr use checked
+from goverify.GV.Facts use in_region
+from goverify.GV.Gather use
+    all_back, along_alloc, along_start, along_task, before, done_before, done_new, holds_back,
+    lends, not_task, owns_task, returns_done, returns_none, returns_task, starts_one, waits_along
+from goverify.GV.Goroutine use Conditions
+from goverify.GV.LockSteps use more
+from goverify.GV.Parts use in_view
+from goverify.GV.Proof use nothing_asked
+use goverify.GV.Share as S
+from goverify.GV.Solve use at_kept, below_next, numbers, own_new, ◌&◌
+from goverify.GV.Steps use at_end, at_start, computed, goes_on, index, ranges
+from goverify.GV.Vc use settled
+from goverify.GV.World use
+    Bits, Slice, at_index, elem, get, lit, mem_bits, mul, new_slice, seen, slice_region, to_int,
+    word, zeros
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_tasks_workers_Doubled as G
+from native.Int use up
+from native.Rat use 𝟘, ◌<◌ as ◌<ᵠ◌
+from std.Bool use false, true, ◌||◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires.
+      let n : ℕ = args.xs.size in
+      let ys : Slice (Bits 64) = new_slice (Bits 64) w.next n n in
+      let same_len : ys.size ≡ n = omega args.xs.fits in
+      let x_in : (i : ℕ) → i < n → slice_region args.xs (elem args.xs i) ≡ true =
+        λ i i<n. in_region args.xs i i<n in
+      let entry = along_start {c = G.spec} start requires.0 in
+      let has_x : (i : ℕ) → i < n → 𝟘 <ᵠ w.own (elem args.xs i) =
+        λ i i<n. entry.some_ _ (grind only (routine, x_in i i<n)) in
+      let all = along_alloc entry _ in
+      ((omega, omega (numbers, requires.1), omega (numbers, requires.1)),
+        ((omega (wrap, requires.1), omega (wrap, requires.1)), nothing_asked,
+        ranges (holds_back start all) (record { held = λ _. refl; locks = λ _ _ known. known },
+            (all,
+            (record {
+              apart = tt;
+              full = λ l e. own_new w (zeros mem_bits (lit 0)) l (grind only (routine, e));
+              part = λ l e. absurd cc;
+              outside = λ _ _. refl;
+            },
+            (omega (wrap, requires.1), (((omega wrap, omega wrap, omega (numbers, requires.1)), tt),
+            (omega (wrap, same_len),
+            (returns_none all.open_ (record {
+              apart = tt;
+              full = λ l e. own_new w (zeros mem_bits (lit 0)) l (grind only (routine, e));
+              part = λ l e. absurd cc;
+              outside = λ _ _. refl;
+            }),
+            λ v grows done i i<0. absurd (omega (at_start, i<0)))))))))
+          (λ now u here test.
+            let at = index args.xs {i = u.loop1_index} test in
+            let k : ℕ = up (to_int (word u.loop1_index)) in
+            let (i≤n, (steady, (all, (owns, (credits_, (part_, (_, (returns, doubled)))))))) =
+              here.invariant in
+            let is_x : at_index mem_bits now args.xs k ≡ at_index mem_bits w args.xs k =
+              at_kept mem_bits {w = w} {now = now} args.xs k
+                (here.frame.heap _ (has_x k (omega (at.now, at.inside))) refl) in
+            ((omega (numbers, at.now), omega (at.now, at.inside),
+                all.reads _ (grind only (routine, x_in k (omega (at.now, at.inside)))) refl),
+              (omega (wrap, credits_, at.now, at.inside, requires.1), nothing_asked,
+              starts_one {ps = G.promises} deps.1 all.open_ all.valid all.next
+                (lends
+                  (record {
+                    meets = deps.0;
+                    told = deps.1.0;
+                    order = before 0 requires.0 omega;
+                    apart = tt;
+                    full =
+                        λ l e. owns.full l (grind only (routine, e, at.now, at.inside, same_len));
+                    part = λ l e. absurd cc;
+                    outside = λ l e.
+                        owns.outside l (grind only (routine, e, at.now, at.inside, same_len));
+                    same_ = λ _ _. refl;
+                    stays = λ _ _ _ _. refl;
+                    requires = λ now first. (omega (numbers, at.now),
+                        (omega (numbers, at.now, at.inside, same_len),
+                        ((omega (numbers, at.now), omega (at.now, at.inside, same_len)), tt)));
+                    ensures = λ old now v v' z done_.
+                        let in_y = in_view ys k (suc k) k refl omega omega in
+                        ((omega (numbers, at.now), omega (at.now, at.inside, same_len),
+                            z.shows _ in_y),
+                          at_kept mem_bits {w = v} {now = v'} ys k (z.new _ in_y) ∙ done_.1);
+                  })
+                  all.valid)
+                λ now2 lent due run.
+                  let old = all in
+                  let all =
+                    along_task all run
+                      λ l r n. grind only (routine, r, n, at.now, at.inside, same_len, all.old l) in
+                  goes_on at.inside (holds_back start all)
+                    (record {
+                      held = λ m. ap (λ f. f m) run.held ∙ steady.held m;
+                      locks = more steady.locks run.locks;
+                    },
+                      (all,
+                      (owns_task run here.valid owns tt
+                        (λ l e. grind only (routine, e, at.now, at.next)) (λ l e. absurd cc)
+                        λ l e. grind only (routine, e, at.now, at.next, at.inside, same_len),
+                      (omega (wrap, credits_, at.now, at.next, at.inside, requires.1),
+                      (((omega (numbers, at.next), omega (numbers, at.next, at.inside, same_len),
+                          omega numbers),
+                        tt),
+                      (omega (wrap, same_len), (returns_task run old.open_ old.valid returns,
+                      λ v grows done i i<n.
+                        let new = done_new run {v = v} (λ _ _ _ k. k) done in
+                        let earlier =
+                          doubled v (more run.locks grows) (done_before run old.open_ done) in
+                        below_next
+                          (λ i. checked (get mem_bits (seen v) ys i) (
+                            checked (get mem_bits w args.xs i) (
+                              at_index mem_bits (seen v) ys i
+                              ≡ mul (lit 2) (at_index mem_bits w args.xs i))))
+                          u.loop1_index (λ i i<k. earlier i (rw at.now.0 i<k))
+                          (omega (at.inside, same_len) & S.zero_one, (at.inside & has_x _ at.inside,
+                            subst
+                              (λ j.
+                                at_index mem_bits (seen v) ys j
+                                ≡ mul (lit 2) (at_index mem_bits w args.xs j))
+                              at.now.0
+                              (at_kept mem_bits {w = settled v due} {now = seen v} ys k refl
+                                ∙ new.1
+                                ∙ ap (mul (lit 2)) is_x)))
+                          i (rw (← at.next.0) i<n)))))))))))
+          λ now u here test.
+            let (i≤n, (steady, (all, (owns, (credits_, (part_, (_, (returns, doubled)))))))) =
+              here.invariant in
+            (omega (wrap, credits_, at_end args.xs test i≤n, requires.1), nothing_asked,
+              waits_along G.spec_duty args G.group deps.1 start requires.0 all steady.held refl (λ _ _ _. refl)
+                λ end waited whole.
+                  let back_ys = returns_done waited returns in
+                  let same_x : (i : ℕ)
+                      → i < n
+                      → end.heap (elem args.xs i) ≡ w.heap (elem args.xs i) =
+                    λ i i<n.
+                      let l = elem args.xs i in
+                      let r : slice_region args.xs l || false ≡ true =
+                        grind only (routine, x_in i i<n) in
+                      waited.heap l (not_task all l r) (all.reads l (x_in i i<n) refl)
+                      ∙ here.frame.heap l (has_x i i<n) refl in
+                  record {
+                    owned = λ _ _. record {
+                      apart = (tt, tt, λ l. grind only (routine, entry.old l));
+                      full = λ l e. back_ys.full l (grind only (routine, e));
+                      part = λ l e. (all_back start whole).part l (grind only (routine, e));
+                    };
+                    ensures = λ back can. (omega (wrap, same_len),
+                        λ i i<n.
+                          let (_, (_, double_)) =
+                            doubled end waited.locks waited.finished i
+                              (omega (i<n, at_end args.xs test i≤n)) in
+                          ((omega (i<n, same_len),
+                              can _ (grind only (routine, in_region ys i (omega (i<n, same_len))))),
+                            ((i<n, can _ (grind only (routine, x_in i i<n))),
+                            at_kept mem_bits {w = seen end} {now = settled end back} ys i refl
+                              ∙ double_
+                              ∙ sym (
+                                  ap (mul (lit 2)) (
+                                    at_kept mem_bits {w = w} {now = settled end back} args.xs i
+                                      (same_x i i<n))))));
+                    pays = λ m. ap (λ f. f m) waited.held ∙ steady.held m;
+                  }))))

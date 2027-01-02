@@ -76,7 +76,42 @@ func TestMutexErrors(t *testing.T) {
 		{"comparison of mutexes", "func F(a, b *sync.Mutex) bool { return *a == *b }", "func F(a, b *sync.Mutex) bool { borrows read(a) && read(b) requires a != nil && b != nil }", unsupported, "expected comparable value data"},
 		{"comparison of structs with a mutex", "func F(a, b *A) bool { return *a == *b }", accountMutex + "func F(a, b *A) bool { borrows read(a) && read(b) requires a != nil && b != nil }", unsupported, "expected comparable value data"},
 		{"RWMutex", "func F(m *sync.RWMutex) { m.Lock(); m.Unlock() }", "func F(m *sync.RWMutex) {}", unsupported, ""},
-		{"WaitGroup", "func F() { var w sync.WaitGroup; w.Wait() }", "func F() {}", unsupported, ""},
+		{"WaitGroup", "func F() { var w sync.WaitGroup; w.Wait() }", "func F() {}", verified, ""},
+		{"WaitGroup in a block", "func F(b bool) { if b { var w sync.WaitGroup; w.Wait() } }", "func F(b bool) {}", unsupported, "a sync.WaitGroup in a block"},
+		{"second WaitGroup", "func F() { var v, w sync.WaitGroup; v.Wait(); w.Wait() }", "func F() {}", unsupported, "a second sync.WaitGroup in the same function"},
+		{"WaitGroup as an argument", "func G(w *sync.WaitGroup) {}\nfunc F() { var w sync.WaitGroup; G(&w) }", "func G(w *sync.WaitGroup) {}\nfunc F() {}", unsupported, "other than a call of its methods"},
+		{"WaitGroup of the caller", "func F(w *sync.WaitGroup) { w.Wait() }", "func F(w *sync.WaitGroup) {}", unsupported, "isn't a local variable of this function"},
+		{"WaitGroup in a field", "type B struct { w sync.WaitGroup }\nfunc F() B { return B{} }", "func F() B {}", unsupported, "a sync.WaitGroup in a field"},
+		{"defer Wait", "func F() { var w sync.WaitGroup; defer w.Wait() }", "func F() {}", verified, ""},
+		{"defer Go", "func F() { var w sync.WaitGroup; defer w.Go(func() {}) }", "func F() { func 1() {} }", unsupported, "defer with the method Go"},
+		{"Add, go and Done", "func W(w *sync.WaitGroup) { defer w.Done() }\nfunc F() { var w sync.WaitGroup; w.Add(1); go W(&w); w.Wait() }", "func W(w *sync.WaitGroup) { requires completion(w, true) }\nfunc F() {}", verified, ""},
+		{"pointer to a WaitGroup", "func W(w *sync.WaitGroup) { defer w.Done() }\nfunc F() { w := new(sync.WaitGroup); w.Add(1); go W(w); w.Wait() }", "func W(w *sync.WaitGroup) { requires completion(w, true) }\nfunc F() {}", verified, ""},
+		{"Done in a literal", "func F() { var w sync.WaitGroup; w.Add(1); go func() { w.Done() }(); w.Wait() }", "func F() { func 1() { requires completion(&w, true) } }", verified, ""},
+		{"Done in a method", "func (a *A) W(w *sync.WaitGroup) { defer w.Done() }\nfunc F(a *A) { var w sync.WaitGroup; w.Add(1); go a.W(&w); w.Wait() }", "func (a *A) W(w *sync.WaitGroup) { requires completion(w, true) }\nfunc F(a *A) {}", verified, ""},
+		{"completion under &&", "func F() { var w sync.WaitGroup; w.Add(1); x := 1; go func(y int) { w.Done() }(x); w.Wait() }", "func F() { func 1(y int) { requires y > 0 && (completion(&w, y > 0) && y < 9) } }", verified, ""},
+		{"own definition of completion", "func F() {}", "def completion(n int) bool { return n > 0 }\nfunc F() { requires completion(1) }", verified, ""},
+		{"Done without completion", "func W(w *sync.WaitGroup) { w.Done() }", "func W(w *sync.WaitGroup) {}", invalid, "its contract has to say what holds then: requires completion(w, ...)"},
+		{"completion without Done", "func W(w *sync.WaitGroup) {}", "func W(w *sync.WaitGroup) { requires completion(w, true) }", invalid, "never calls wg.Done"},
+		{"completion of another variable", "func W(w *sync.WaitGroup) { defer w.Done() }\n", "func W(w *sync.WaitGroup) { requires completion(&w, true) }", invalid, "completion(w, ...)"},
+		{"completion and ensures", "func W(w *sync.WaitGroup) { defer w.Done() }\n", "func W(w *sync.WaitGroup) { requires completion(w, true) ensures true }", invalid, "ensures and completion in the same contract"},
+		{"completion under ||", "func W(w *sync.WaitGroup) { defer w.Done() }\n", "func W(w *sync.WaitGroup) { requires completion(w, true) || true }", invalid, "completion can only stand in a requires clause"},
+		{"two completions", "func W(w *sync.WaitGroup) { defer w.Done() }\n", "func W(w *sync.WaitGroup) { requires completion(w, true) && completion(w, true) }", invalid, "a second completion clause"},
+		{"step after Done", "func W(w *sync.WaitGroup, x *int) { w.Done(); *x = 1 }", "func W(w *sync.WaitGroup, x *int) { borrows write(x) requires x != nil && completion(w, true) }", unsupported, "might not be the last step"},
+		{"return before Done", "func W(w *sync.WaitGroup, b bool) { if b { return }; w.Done() }", "func W(w *sync.WaitGroup, b bool) { requires completion(w, true) }", unsupported, "might not be the last step"},
+		{"return before defer Done", "func W(w *sync.WaitGroup, b bool) { if b { return }; defer w.Done() }", "func W(w *sync.WaitGroup, b bool) { requires completion(w, true) }", unsupported, "might not be the last step"},
+		{"deferred call after Done", "func G() {}\nfunc W(w *sync.WaitGroup) { defer G(); defer w.Done() }", "func G() {}\nfunc W(w *sync.WaitGroup) { requires completion(w, true) }", unsupported, "might not be the last step"},
+		{"Done on one path", "func W(w *sync.WaitGroup, b bool) { if b { w.Done() } }", "func W(w *sync.WaitGroup, b bool) { requires completion(w, true) }", unsupported, "might not be the last step"},
+		{"Done twice", "func W(w *sync.WaitGroup) { defer w.Done(); w.Done() }", "func W(w *sync.WaitGroup) { requires completion(w, true) }", unsupported, "might not be the last step"},
+		{"Done by the function that waits", "func F() { var w sync.WaitGroup; w.Add(1); w.Done(); w.Wait() }", "func F() {}", unsupported, "A goroutine that it starts has to call it"},
+		{"call of a function with Done", "func W(w *sync.WaitGroup) { defer w.Done() }\nfunc F() { var w sync.WaitGroup; w.Add(1); W(&w); w.Wait() }", "func W(w *sync.WaitGroup) { requires completion(w, true) }\nfunc F() {}", unsupported, "other than a call of its methods"},
+		{"call of a literal with Done", "func F() { var w sync.WaitGroup; w.Add(1); func() { w.Done() }(); w.Wait() }", "func F() { func 1() { requires completion(&w, true) } }", unsupported, "Start it with go"},
+		{"Go with a literal that calls Done", "func F() { var w sync.WaitGroup; w.Go(func() { w.Done() }); w.Wait() }", "func F() { func 1() { requires completion(&w, true) } }", unsupported, "Start it with go"},
+		{"Done in an argument of go", "func G(n int) {}\nfunc F() { var w sync.WaitGroup; w.Add(1); go G(func() int { defer w.Done(); return 1 }()); w.Wait() }", "func G(n int) {}\nfunc F() { func 1() int { requires completion(&w, true) } }", unsupported, "Start it with go"},
+		{"Add in the goroutine", "func F() { var w sync.WaitGroup; go func() { w.Add(1); w.Done() }(); w.Wait() }", "func F() { func 1() { requires completion(&w, true) } }", unsupported, "isn't a local variable of this function"},
+		{"WaitGroup that the goroutine passes on", "func W(w *sync.WaitGroup) { defer w.Done() }\nfunc V(w *sync.WaitGroup) { go W(w) }", "func W(w *sync.WaitGroup) { requires completion(w, true) }\nfunc V(w *sync.WaitGroup) {}", unsupported, "isn't a local variable of this function"},
+		{"copy of a pointer to a WaitGroup", "func F() { w := &sync.WaitGroup{}; v := w; v.Wait() }", "func F() {}", unsupported, "other than a call of its methods"},
+		{"WaitGroup in a contract", "func W(w *sync.WaitGroup) { defer w.Done() }", "func W(w *sync.WaitGroup) { requires w != nil && completion(w, true) }", invalid, "can only stand in completion"},
+		{"credits without Add", "func F() { var w sync.WaitGroup; for range 3 { w.Go(func() {}) }; w.Wait() }", "func F() { loop { invariant credits(&w) == 0 } func 1() {} }", invalid, "never calls w.Add"},
 		{"recursion that locks", "func F(a *A, n int) { if n > 0 { F(a, n-1) }; a.mu.Lock(); a.mu.Unlock() }", accountMutex + "func F(a *A, n int) { requires shared(&a.mu) waits a.mu decreases n }", unsupported, ""},
 		{"init that locks", variables + "func init() { m.Lock(); m.Unlock() }", "package { m protects write(&n) ensures shared(&m) }\nfunc init() { requires shared(&m) waits m }", verified, ""},
 		{"method behind an interface", "type I interface { Do() }\nfunc (a *A) Do() { a.mu.Lock(); a.mu.Unlock() }\nfunc F(i I) { i.Do() }",
@@ -106,6 +141,8 @@ func TestMutexErrors(t *testing.T) {
 func TestMutexSamples(t *testing.T) {
 	dir := fixture(t, filepath.Join("mutexes", "counter"))
 	expect(t, unsupported, "can't set up a mutex that other goroutines use", func() { run([]string{"test", "--func", "Increase", dir}) })
+	tasks := fixture(t, filepath.Join("tasks", "workers"))
+	expect(t, unsupported, "calls Done of a sync.WaitGroup", func() { run([]string{"test", "--func", "set", tasks}) })
 	expect(t, verified, "", func() { run([]string{"test", "--func", "Twice", dir}) })
 }
 

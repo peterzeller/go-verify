@@ -7,12 +7,14 @@ from goverify.GV.Cmd use Calls, Cmd, Code, Duty, End, Evolves, Guard, Lends, nee
 from goverify.GV.Expr use Expr, Says, eval, safe
 from goverify.GV.Sound use lent_part
 from goverify.GV.Vc use
-    Agrees, Below, Granted, Grows, Keeps, entering, freed, given, protected, starting, without
+    Agrees, Below, Granted, Grows, Keeps, Still, assigned, began, collected, entering, freed, given,
+    protected, registered, right, settled, starting, token, without
 from goverify.GV.World use
-    Full, Loc, Lock, Shares, Valid, World, alloc, among, hold, same, write, write_all
+    Full, Loc, Lock, Pending, Shares, Valid, World, alloc, among, hold, mutex, past, same, seen,
+    write, write_all
 use native.Bool as N
 from native.Rat use 𝟘, 𝟙, ◌+◌ as ◌+ᵠ◌, ◌-◌, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
-from std.Bool use Bool, cond, false, true, ◌||◌
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
@@ -38,6 +40,8 @@ pub data Kont : Type 0 → Type 0 → Type 1 where
       → σ
       → Kont σ R
       → Kont τ B
+  -- The function was started as a task of a wait group.
+  finish : {σ R : Type 0} → ℕ → Kont σ R
 
 pub data Thread : Type 1 where
   at : {σ R : Type 0} → Shares → Cmd σ R → World → σ → Kont σ R → Thread
@@ -56,6 +60,8 @@ pub data Thread : Type 1 where
       → Thread
   -- It was started and waits for its first turn.
   asleep : World → (World → Thread) → Thread
+  -- The function returned, and now the task is done.
+  done : ℕ → World → Thread
   ended : World → Thread
   stuck : World → Thread
 
@@ -63,6 +69,7 @@ abbrev pub world : Thread → World
 world (at q c w s κ) = w
 world (home c q w a m k s κ r w') = w'
 world (asleep w k) = w
+world (done t w) = w
 world (ended w) = w
 world (stuck w) = w
 
@@ -70,6 +77,8 @@ world (stuck w) = w
 abbrev pub arrive : {σ R : Type 0} → Shares → Kont σ R → End R → World → σ → Thread
 arrive q stop (C.gave r) w s = ended w
 arrive q stop _ w s = stuck w
+arrive q (finish t) (C.gave r) w s = done t w
+arrive q (finish t) _ w s = stuck w
 arrive q (then_ c κ) C.next w s = at q c w s κ
 arrive q (then_ c κ) e w s = arrive q κ e w s
 arrive q (round p l κ) C.next w s = at q p w s (again l κ)
@@ -92,6 +101,10 @@ pub data Action : Type 1 where
   shares : Type 0 → World → Loc → Lock → (World → Thread) → Action
   -- the shares for the new goroutine, and that goroutine
   spawns : Type 0 → World → Shares → Thread → (World → Thread) → Action
+  -- the same for a task, with the object that stands for it
+  begins : Type 0 → World → ℕ → Lock → Shares → Thread → (World → Thread) → Action
+  completes : World → ℕ → (World → Thread) → Action
+  awaits : Type 0 → World → ℕ → (World → Thread) → Action
   finished : World → Action
   fails : Action
 
@@ -150,8 +163,7 @@ act o (at q (C.sync (C.unlock k m g e)) w s κ) =
     unlocks (safe (e w s)) w (eval (e w s)).0 λ now. arrive q κ C.next now s
 act o (at q (C.sync (C.share k m g e)) w s κ) =
     let (l, p, rank) = eval (e w s) in
-    shares (safe (e w s)) w l (record { kind = k; param = m.enc p; rank = rank })
-      λ now. arrive q κ C.next now s
+    shares (safe (e w s)) w l (mutex k (m.enc p) rank) λ now. arrive q κ C.next now s
 act o (at q (C.sync (C.spawn {A} {B} id c a)) w s κ) = starts (o.code A B id)
   where
     v : A
@@ -166,6 +178,29 @@ act o (at q (C.sync (C.spawn {A} {B} id c a)) w s κ) = starts (o.code A B id)
         spawns (safe (a w s)) w lent
           (asleep (starting w lent) λ now. at (lent_part q w) (f.body now v) now (f.vars v) stop)
           λ now. arrive q κ C.next now s
+act o (at q (C.sync (C.task {A} id c m gives e)) w s κ) = starts (o.code A Unit id)
+  where
+    t : ℕ
+    t = (eval (e w s)).0
+
+    v : A
+    v = (eval (e w s)).1
+
+    lent : Shares
+    lent = lends c q w v
+
+    i : Lock
+    i = registered id m v (eval (e w s)).2 w lent (amount (gives (seen w) v) (lent_part q w))
+
+    starts : Option (Code A Unit) → Action
+    starts none = fails
+    starts (some f) =
+        begins (safe (e w s)) w t i lent
+          (asleep (assigned w lent t i)
+            λ now. at (lent_part q w) (f.body now v) now (f.vars v) (finish t))
+          λ now. arrive q κ C.next now s
+act o (at q (C.sync (C.await e)) w s κ) =
+    awaits (safe (e w s)) w (eval (e w s)) λ now. arrive q κ C.next now s
 act o (at q (C.act {A} {B} id c a k) w s κ) = enters (o.code A B id)
   where
     v : A
@@ -183,8 +218,9 @@ act o (at q (C.act {A} {B} id c a k) w s κ) = enters (o.code A B id)
 act o (home c q w a m k s κ r w') =
     let given_back = hands c q w a r w' in
     steps (Lends w m × Lends w' given_back × ((l : Loc) → w'.rest l ≡ w.rest l +ᵠ (w.own l - m l)))
-      (at q (k r) (record w' { own = settle w.own m given_back; rest = w.rest }) s κ)
+      (at q (k r) (record w' { own = settle w.own m given_back; rest = w.rest; out = w.out }) s κ)
 act o (asleep w k) = wakes w k
+act o (done t w) = completes w t ended
 act o (ended w) = finished w
 act o (stuck w) = fails
 
@@ -215,6 +251,8 @@ reads (at q (C.sync (C.lock k m g e)) w s κ) x = Reads e w s x
 reads (at q (C.sync (C.unlock k m g e)) w s κ) x = Reads e w s x
 reads (at q (C.sync (C.share k m g e)) w s κ) x = Reads e w s x
 reads (at q (C.sync (C.spawn id c a)) w s κ) x = Reads a w s x
+reads (at q (C.sync (C.task id c m gives e)) w s κ) x = Reads e w s x
+reads (at q (C.sync (C.await e)) w s κ) x = Reads e w s x
 reads (at q (C.act id c a k) w s κ) x = Reads a w s x
 reads _ x = ⊥
 
@@ -255,6 +293,7 @@ pub record Meanwhile (w now : World) : Type 0 where
   pub held : now.held ≡ w.held
   pub own : now.own ≡ w.own
   pub rest : now.rest ≡ w.rest
+  pub out : now.out ≡ w.out
   pub heap : (x : Loc) → 𝟘 <ᵠ all_of w x → now.heap x ≡ w.heap x
 
 abbrev pub guard_of : Calls → Lock → Guard
@@ -267,6 +306,30 @@ pub record Locked (g : Guard) (l : Loc) (w now : World) : Type 0 where
   pub before : (x : Loc) → protected g now x ≡ true → all_of w x ≡ 𝟘
   pub heap : (x : Loc) → 𝟘 <ᵠ all_of w x → now.heap x ≡ w.heap x
 
+-- What a task leaves when it is done
+abbrev pub completed : World → ℕ → Shares → World
+completed w t due = record w {
+  own = λ l. w.own l - due l;
+  held = λ m. not (same m (token t)) && w.held m;
+}
+
+-- The world after the goroutine waited for the task `t`, and what the task
+-- promised about it
+pub record Gathered (o : Calls) (t : ℕ) (i : Lock) (p : Pending) (w now : World) : Type 0 where
+  pub next : w.next ≤ now.next
+  pub growth : now.growth ≡ w.growth
+  pub locks : Grows w.locks now.locks
+  pub held : now.held ≡ w.held
+  pub own : now.own ≡ (collected w t p.due).own
+  pub out : now.out ≡ (collected w t p.due).out
+  pub rest : now.rest ≡ w.rest
+  pub heap : (x : Loc) → 𝟘 <ᵠ all_of w x → now.heap x ≡ w.heap x
+  pub low : (x : Loc) → 𝟘 ≤ᵠ p.due x
+  pub total : (x : Loc) → all_of now x ≤ᵠ 𝟙
+  pub fresh : (x : Loc) → now.next ≤ x.0 → p.due x ≡ 𝟘
+  pub claim :
+      (v : World) → Still p.due now v → Says (o.claim i.kind i.param (past p) (settled v p.due))
+
 -- The shares of one goroutine add up to at most 1, and nobody has a share of an
 -- object that doesn't exist yet.
 pub record Solid (w : World) : Type 0 where
@@ -274,6 +337,7 @@ pub record Solid (w : World) : Type 0 where
   pub low : (l : Loc) → 𝟘 ≤ᵠ w.rest l
   pub total : (l : Loc) → all_of w l ≤ᵠ 𝟙
   pub fresh : (l : Loc) → w.next ≤ l.0 → w.rest l ≡ 𝟘
+  pub back : (l : Loc) → 𝟘 ≤ᵠ w.out l
 
 -- A step that no other goroutine can see
 pub record Local (w w' : World) : Type 0 where
@@ -311,6 +375,7 @@ pub data Fine (o : Calls) : Thread → Type 1 where
       → Readable t
       → At t w k
       → (i : Lock) → w.locks l ≡ some i
+      → i.task ≡ none
       → Below w i.rank
       → ((now : World) → Locked (guard_of o i) l w now → Fine o (k now))
       → Fine o t
@@ -320,6 +385,7 @@ pub data Fine (o : Calls) : Thread → Type 1 where
       → Readable t
       → At t w k
       → (i : Lock) → w.locks l ≡ some i
+      → i.task ≡ none
       → w.held l ≡ true
       → ((x : Loc) → protected (guard_of o i) w x ≡ true → Full w x)
       → ((v : World) → Agrees (protected (guard_of o i) w) w v → Keeps (guard_of o i) w v)
@@ -332,6 +398,7 @@ pub data Fine (o : Calls) : Thread → Type 1 where
       → need
       → Readable t
       → At t w k
+      → i.task ≡ none
       → ((x : Loc) → given (guard_of o i) w l x ≡ true → Full w x)
       → ((x : Loc)
           → protected (guard_of o i) w x ≡ true
@@ -350,6 +417,47 @@ pub data Fine (o : Calls) : Thread → Type 1 where
       → Lends w lent
       → Fine o (asleep (starting w lent) j)
       → ((now : World) → Meanwhile (hold w λ l. w.own l - lent l) now → Fine o (k now))
+      → Fine o t
+  -- If the object never stood for a lock, the other goroutines know the task.
+  fine_begin :
+      {t : Thread} {need : Type 0} {w : World} {n : ℕ} {i : Lock} {p : Pending} {lent : Shares}
+      {j k : World → Thread}
+      → act o t ≡ begins need w n i lent (asleep (assigned w lent n i) j) k
+      → need
+      → Readable t
+      → At t w k
+      → i.task ≡ some p
+      → Lends w lent
+      → Full w (token n)
+      → lent (token n) ≡ 𝟘
+      → ((l : Loc) → (𝟘 ≤ᵠ p.due l) × (p.due l ≤ᵠ lent l))
+      → (w.locks (token n) ≡ none → Fine o (asleep (assigned w lent n i) j))
+      → ((now : World)
+          → Meanwhile (began w n lent p.due) now
+          → now.locks (token n) ≡ some i
+          → Fine o (k now))
+      → Fine o t
+  fine_complete : {t : Thread} {w : World} {n : ℕ} {i : Lock} {p : Pending} {k : World → Thread}
+      → act o t ≡ completes w n k
+      → At t w k
+      → w.locks (token n) ≡ some i
+      → i.task ≡ some p
+      → w.held (token n) ≡ true
+      → ((l : Loc) → (𝟘 ≤ᵠ p.due l) × (p.due l ≤ᵠ w.own l))
+      → ((v : World) → Still p.due w v → Says (o.claim i.kind i.param (past p) (settled v p.due)))
+      → ((now : World) → Meanwhile (completed w n p.due) now → Fine o (k now))
+      → Fine o t
+  fine_await : {t : Thread} {need : Type 0} {w : World} {n : ℕ} {k : World → Thread}
+      → act o t ≡ awaits need w n k
+      → need
+      → Readable t
+      → At t w k
+      → (i : Lock) → w.locks (token n) ≡ some i
+      → (p : Pending) → i.task ≡ some p
+      → Below w i.rank
+      → Full w (right n)
+      → ((l : Loc) → p.due l ≤ᵠ w.out l)
+      → ((now : World) → Gathered o n i p w now → Fine o (k now))
       → Fine o t
   -- It unlocked everything.
   fine_end : {t : Thread} {w : World}

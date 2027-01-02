@@ -46,6 +46,7 @@ pub record Evolves (w w' : World) : Type 0 where
   pub locks : w'.locks ≡ w.locks
   pub held : w'.held ≡ w.held
   pub rest : w'.rest ≡ w.rest
+  pub out : w'.out ≡ w.out
 
 abbrev pub Lends : World → Shares → Type 0
 Lends w m = (l : Loc) → (𝟘 ≤ᵠ m l) × (m l ≤ᵠ w.own l)
@@ -87,6 +88,8 @@ pub record Guard : Type 1 where
 pub record Duty (A B : Type 0) : Type 1 where
   pub base : Contract A B
   pub debts : World → A → B → (Loc → Bool) → Loc → Bool
+  -- whether it starts tasks of a wait group
+  pub gathers : Bool
 
 -- A step that other goroutines can see. A mutex comes with the number of its
 -- invariant and the arguments for it.
@@ -97,6 +100,18 @@ pub data Sync (σ : Type 0) : Type 1 where
   share : {P : Type 0} → ℕ → W.Mem P → (P → Guard) → (World → σ → Expr (Loc × P × ℕ)) → Sync σ
   -- the `go` statement
   spawn : {A B : Type 0} → ℕ → Duty A B → (World → σ → Expr A) → Sync σ
+  -- The same for a task of a wait group: when the function returns, the task is
+  -- done and gives back `back`. The values are the object that stands for the
+  -- task, the arguments and the rank.
+  task : {A : Type 0}
+      → ℕ
+      → Duty A Unit
+      → W.Mem A
+      → (World → A → Access)
+      → (World → σ → Expr (ℕ × A × ℕ))
+      → Sync σ
+  -- waits until that task is done
+  await : (World → σ → Expr ℕ) → Sync σ
 
 pub data Cmd (σ R : Type 0) : Type 1 where
   reject : Cmd σ R
@@ -244,6 +259,9 @@ pub record Calls : Type 1 where
   pub code : (A B : Type 0) → ℕ → Option (Code A B)
   -- the invariants of the mutexes
   pub guard : ℕ → Val → Guard
+  -- what the function with that number promises for the arguments, about the
+  -- world in which it was started and a later one
+  pub claim : ℕ → Val → World → World → Fact
 
 pub record Meets {A B : Type 0} (o : Calls) (id : ℕ) (c : Contract A B) : Type 0 where
   pub meets : (w : World) (q : Shares) (a : A)

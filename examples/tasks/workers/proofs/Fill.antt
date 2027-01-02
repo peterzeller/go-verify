@@ -1,0 +1,132 @@
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from goverify.GV.Auto use routine
+from goverify.GV.Expr use checked
+from goverify.GV.Facts use in_region
+from goverify.GV.Gather use
+    all_back, along_start, along_task, before, done_before, done_new, holds_back, lends, owns_task,
+    starts_one, waits_along
+from goverify.GV.Goroutine use Conditions
+from goverify.GV.LockSteps use more
+from goverify.GV.Operators use InPart, view
+from goverify.GV.Parts use at_view
+from goverify.GV.Proof use nothing_asked
+use goverify.GV.Share as S
+from goverify.GV.Solve use at_kept, below_rest, sizes
+from goverify.GV.Steps use computed, continues, loops
+from goverify.GV.Vc use settled
+from goverify.GV.World use
+    Word, add, at_index, elem, get, len, lit, mem_bits, seen, slice_region, smaller, to_int
+from goverify.GV.Wrap use wrap
+use goverify.Generated.examples_tasks_workers_Fill as G
+use native.Int as Z
+from native.Int use up
+from std.Bool use true
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires.
+      let all = along_start {c = G.spec} start requires.0 in
+      let within : (x : Word)
+          → Z.◌≤◌ Z.𝟘 (to_int x)
+          → InPart args.xs (to_int (smaller x (len args.xs))) (Z.of_nat args.xs.size) =
+        λ x x≥0. (omega (wrap, x≥0, args.xs.fits, args.xs.small),
+          omega (wrap, x≥0, args.xs.fits, args.xs.small), omega (wrap, args.xs.fits)) in
+      let none_yet : up (to_int (smaller (lit 0) (len args.xs))) ≡ 0 =
+        omega (wrap, args.xs.fits, args.xs.small) in
+      loops (holds_back start all) (omega (wrap, args.xs.fits))
+        (record { held = λ _. refl; locks = λ _ _ known. known }, (all,
+          (record {
+            apart = tt;
+            full = λ l e. start.writes l (grind only (routine, e, sizes args.xs));
+            part = λ l e. absurd cc;
+            outside = λ _ _. refl;
+          },
+          (refl, (omega wrap, ((within (lit 0) (omega wrap), tt),
+          λ v grows done i i<0. absurd (omega (none_yet, i<0))))))))
+        (λ now u here test.
+          let (steady, (all, (owns, (i≥0, (part_, (_, filled)))))) = here.invariant in
+          let lo : ℕ = up (to_int u.i) in
+          let hi : ℕ = up (to_int (smaller (add u.i (lit 1000)) (len args.xs))) in
+          let lo<hi : lo < hi = omega (wrap, requires.1, i≥0, test, args.xs.fits) in
+          let hi≤n : hi ≤ args.xs.size = omega (wrap, requires.1, i≥0, test, args.xs.fits) in
+          let at_lo : up (to_int (smaller u.i (len args.xs))) ≡ lo =
+            omega (wrap, requires.1, i≥0, test, args.xs.fits) in
+          let part = view args.xs lo hi in
+          ((omega wrap, omega (wrap, here.invariant.1)), nothing_asked,
+            (omega (wrap, requires, here.invariant.1, test), nothing_asked,
+            ((omega (wrap, requires.1, i≥0, test, args.xs.fits),
+              omega (wrap, requires.1, i≥0, test, args.xs.fits),
+              omega (wrap, requires.1, i≥0, test, args.xs.fits)),
+            starts_one {ps = G.promises} deps.1 all.open_ all.valid all.next
+              (lends
+                (record {
+                  meets = deps.0;
+                  told = deps.1.0;
+                  order = before 0 requires.0 omega;
+                  apart = tt;
+                  full = λ l e.
+                      owns.full l (grind only (routine, e, at_lo, lo<hi, hi≤n, args.xs.fits));
+                  part = λ l e. absurd cc;
+                  outside = λ l e.
+                      owns.outside l (grind only (routine, e, at_lo, lo<hi, hi≤n, args.xs.fits));
+                  same_ = λ _ _. refl;
+                  stays = λ _ _ _ _. refl;
+                  requires = λ now first. tt;
+                  ensures = λ old now v v' z done_ j j<m.
+                      let in_part : slice_region part (elem part j) ≡ true = in_region part j j<m in
+                      ((j<m, z.shows _ in_part),
+                        at_kept mem_bits {w = v} {now = v'} part j (z.new _ in_part)
+                          ∙ (done_ j j<m).1);
+                })
+                all.valid)
+              λ now2 lent due run.
+                let old = all in
+                let all = along_task all run λ l r n. grind routine in
+                continues (holds_back start all) (omega (wrap, requires.1, i≥0, test, args.xs.fits))
+                  (omega (wrap, requires.1, i≥0, test, args.xs.fits))
+                  (record {
+                    held = λ m. ap (λ f. f m) run.held ∙ steady.held m;
+                    locks = more steady.locks run.locks;
+                  },
+                    (all,
+                    (owns_task run here.valid owns tt
+                      (λ l e. grind only (routine, e, at_lo, lo<hi, hi≤n)) (λ l e. absurd cc)
+                      λ l e. grind only (routine, e, at_lo, lo<hi, hi≤n, args.xs.fits),
+                    (omega (wrap, here.invariant.1),
+                    (omega (wrap, requires.1, i≥0, test, args.xs.fits),
+                    ((within (add u.i (lit 1000))
+                        (omega (wrap, requires.1, i≥0, test, args.xs.fits)),
+                      tt),
+                    λ v grows done.
+                      let new = done_new run {v = v} (λ _ _ _ k. k) done in
+                      let earlier =
+                        filled v (more run.locks grows) (done_before run old.open_ done) in
+                      below_rest
+                        (λ j.
+                          checked (get mem_bits (seen v) args.xs j)
+                            (at_index mem_bits (seen v) args.xs j ≡ args.v))
+                        lo hi (λ j j<lo. earlier j (rw at_lo j<lo))
+                        λ j j<hi.
+                          let j<m : j < part.size = omega (j<hi, hi≤n, args.xs.fits) in
+                          ((omega (j<hi, hi≤n), S.zero_one),
+                            sym (
+                                at_view mem_bits (seen v) args.xs lo hi j
+                                  (omega (lo<hi, hi≤n, args.xs.fits)))
+                              ∙ at_kept mem_bits {w = settled v due} {now = seen v} part j refl
+                              ∙ (new j j<m).1)))))))))))
+        λ now u here test.
+          let (steady, (all, (owns, (i≥0, (part_, (_, filled)))))) = here.invariant in
+          (omega wrap, nothing_asked,
+            waits_along G.spec_duty args G.group deps.1 start requires.0 all steady.held refl (λ _ _ _. refl)
+              λ end waited whole. record {
+                owned = λ _ _. all_back start whole;
+                ensures = λ back can j j<n.
+                    let (_, set_) =
+                      filled end waited.locks waited.finished j
+                        (omega (wrap, test, j<n, args.xs.fits, requires.1)) in
+                    ((j<n, can (elem args.xs j) (grind only (routine, in_region args.xs j j<n))),
+                      at_kept mem_bits {w = seen end} {now = settled end back} args.xs j refl
+                        ∙ set_);
+                pays = λ m. ap (λ f. f m) waited.held ∙ steady.held m;
+              }))

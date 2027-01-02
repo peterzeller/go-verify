@@ -1,0 +1,16 @@
+package squares
+
+func Squares(xs, ys []int) {
+    requires len(xs) == len(ys)
+    borrows read(xs) && write(ys)
+    ensures forall i in 0..len(xs) { ys[i] == xs[i] * xs[i] }
+    loop 1 as n {
+        invariant write(ys[n:])
+        invariant after(&wg, forall i in 0..n { ys[i] == xs[i] * xs[i] })
+    }
+    func 1() {
+        requires 0 <= i && i < len(xs) && i < len(ys)
+        borrows read(&xs[i]) && write(&ys[i])
+        ensures ys[i] == xs[i] * xs[i]
+    }
+}

@@ -35,6 +35,7 @@ Trusted are the Go front end and printer, the match between the model and Go, an
 | `src/GV/Goroutine.antt`, `Thread.antt` | what it means that a [goroutine](../docs/implementation.md#goroutines) is safe whatever the others do, and the proof that the conditions imply it |
 | `src/GV/Schedule.antt`, `Together.antt`, `Link.antt` | a machine that interleaves the goroutines of a program and defines data races by what happened before, and the proof that verified functions have no data race and no deadlock there |
 | `src/GV/Locks.antt`, `LockSteps.antt` | what contracts say about mutexes, and the routine steps of `Lock`, `Unlock`, `go` and calls |
+| `src/GV/Tasks.antt`, `TaskSteps.antt`, `Gather.antt` | the goroutines of a [wait group](../docs/implementation.md#wait-groups): what their function keeps in mind, the soundness of starting and waiting, and the routine steps |
 | `src/GV/Steps.antt` | the routine steps of a proof: rounds and ends of loops, elements of a range loop, returns |
 | `src/GV/Auto.antt`, `Wrap.antt` | the lists that the search uses, and words that overflow |
 | `src/GV/Fields.antt` | [reading and updating fields](#updating-fields-through-a-pointer) of a borrowed struct |

@@ -1,0 +1,18 @@
+package tally
+
+type Tally struct {
+    mu protects write(&votes)
+}
+
+func (t *Tally) Vote() {
+    requires shared(&t.mu)
+    waits t.mu
+}
+
+func Count(n int) int {
+    loop { invariant shared(&t.mu) }
+    func 1() {
+        requires shared(&t.mu)
+        waits t.mu
+    }
+}

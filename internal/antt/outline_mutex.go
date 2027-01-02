@@ -29,6 +29,7 @@ type synced struct {
 	exists      map[string]string // proves that pointers are not nil
 	on          bool              // a fact is about mutexes that the place knows
 	steady      string            // proves L.Steady for the next loop test
+	task        string            // what the task knows that the place is about
 }
 
 type sharedMutex struct {
@@ -196,6 +197,10 @@ func (o *outline) settled(at place) string {
 	s, out := at.sync, ""
 	if s.none != "" {
 		out = "(settled_none " + s.none + ")"
+	} else if o.gathers() {
+		if out = "(settled_start requires.0)"; s.since(0) != "" {
+			out = "(settled_still " + s.since(0) + " " + out + ")"
+		}
 	} else {
 		for _, l := range slices.Sorted(maps.Keys(s.waits)) {
 			if out = s.waits[l] + ".settled"; s.since(0) != "" {
@@ -227,6 +232,12 @@ func (o *outline) under(k sharedMutex, at place) string {
 	switch waits := s.waits[k.at]; {
 	case s.none != "":
 		out = "(under_none " + s.none + ")"
+	case o.gathers():
+		grows := s.since(0)
+		if grows == "" {
+			grows = "(λ _ _ e. e)"
+		}
+		out = "(under_start requires.0 " + s.knownNow(k) + " " + grows + " omega)"
 	case waits == "" || k.known > 0:
 		return o.hole("order", at)
 	default:
@@ -253,6 +264,11 @@ func (o *outline) under(k sharedMutex, at place) string {
 // knownFact proves a fact about mutexes that a callee or the end needs.
 func (o *outline) knownFact(f term, at place) string {
 	s := at.sync
+	if o.gathers() {
+		if proof := o.taskFact(f, at); proof != "" {
+			return proof
+		}
+	}
 	if k, ok := o.sharedTerm(f, at); ok {
 		if k, ok := o.find(k.name, k.root, at); ok {
 			return o.sharedNow(k, at)
@@ -270,6 +286,9 @@ func (o *outline) knownFact(f term, at place) string {
 	case f.head == "L.Waits_for":
 		l := o.text(f.args[1], at)
 		if i := slices.IndexFunc(s.shared, func(k sharedMutex) bool { return k.at == l }); i >= 0 {
+			if s.task != "" {
+				return "(task_waits " + s.task + " " + s.knownNow(s.shared[i]) + " omega)"
+			}
 			if s.waits[l] != "" && s.agrees == "" && len(s.growth) == 0 {
 				return s.waits[l]
 			}
@@ -359,6 +378,7 @@ func (o *outline) sync(c term, at place, next after) string {
 		return o.hole("rest", at)
 	}
 	parts := []string{"guards", o.guards(name), "rank", "_", "shared", o.sharedNow(k, at)}
+	entry := at
 	now := o.fresh("now")
 	if c.head == "C.lock" {
 		under, agrees := o.under(k, at), orSame(at.sync.agrees)
@@ -377,7 +397,8 @@ func (o *outline) sync(c term, at place, next after) string {
 		step.full = locked + ".full"
 		at.sync.steps = append(at.sync.steps, step)
 		at.learn(locked+".inv", locked+".full", locked+".own", locked+".before", locked+".heap", locked+".next")
-		return join(fields(append(parts, "then", "λ "+now+" "+locked+". "+next("C.next", at))...), o.orHole(o.exists(k.root, at), "safe", at))
+		kept := o.keepsTasks(&at, entry, "locked")
+		return join(fields(append(parts, "then", "λ "+now+" "+locked+". "+kept+next("C.next", at))...), o.orHole(o.exists(k.root, at), "safe", at))
 	}
 	later, before := o.fresh("later"), at.sync
 	last, full := len(before.steps)-1, ""
@@ -397,7 +418,8 @@ func (o *outline) sync(c term, at place, next after) string {
 		at.sync.steps = append(at.sync.steps, heldStep{at: k.at})
 	}
 	at.learn(later+".own", later+".heap", later+".next")
-	return join(fields(append(parts, "then", "λ "+now+" "+later+". "+next("C.next", at))...), o.orHole(o.exists(k.root, at), "safe", at))
+	kept := o.keepsTasks(&at, entry, "given")
+	return join(fields(append(parts, "then", "λ "+now+" "+later+". "+kept+next("C.next", at))...), o.orHole(o.exists(k.root, at), "safe", at))
 }
 
 // follows reports whether the memory says what a mutex protects, such as the map
@@ -429,7 +451,7 @@ func (o *outline) share(c term, at place, next after) string {
 	}
 	now, later, known := o.fresh("now"), o.fresh("later"), o.fresh("known")
 	parts := []string{"guards", o.guards(name), "full", o.hole("full", at), "apart", o.hole("apart", at), "keeps", o.keeps(name, k.root, at)}
-	exists := o.orHole(o.exists(k.root, at), "safe", at)
+	exists, entry := o.orHole(o.exists(k.root, at), "safe", at), at
 	at.moved(now, later)
 	at.sync.agrees = "(held_still " + later + ".held " + orSame(at.sync.agrees) + ")"
 	k.proof, k.raw, k.known = known, known, len(at.sync.growth)
@@ -440,7 +462,8 @@ func (o *outline) share(c term, at place, next after) string {
 	at.sync.shared = append(slices.Clip(at.sync.shared), k)
 	at.learn(later+".own", later+".heap", later+".next")
 	_, e := open(c.args[3])
-	return join(fields(append(parts, "then", "λ "+now+" "+later+" "+known+". "+next("C.next", at))...), append([]string{exists}, o.sharedValues(e, at)...)...)
+	kept := o.keepsTasks(&at, entry, "given")
+	return join(fields(append(parts, "then", "λ "+now+" "+later+" "+known+". "+kept+next("C.next", at))...), append([]string{exists}, o.sharedValues(e, at)...)...)
 }
 
 // sharedValues are the checks of the values that a mutex keeps.
@@ -464,7 +487,9 @@ func (o *outline) passed(e term, at place) map[string]string {
 		e = rest
 	}
 	if len(e.args) == 1 {
-		text := strings.TrimSuffix(strings.TrimPrefix(e.args[0].head, "(record { "), " })")
+		text, _, _ := strings.Cut(e.args[0].head, ", (U.rank_of ") // of a task
+		text = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(text, "("), "(record { "), " })")
+		text = strings.TrimPrefix(text, "record { ")
 		for _, part := range strings.Split(text, "; ") {
 			if name, value, ok := strings.Cut(part, " = "); ok {
 				out["args."+name] = o.text(atom(value), at)
@@ -592,7 +617,16 @@ func (o *outline) ends(ensures, result string, at place) string {
 	if same {
 		pays = orSame(at.sync.agrees)
 	}
-	return fields("owned", "λ _ _. "+o.holds("spec_gives", at), "ensures", ensures, "pays", o.orHole(pays, "pays", at))
+	owned := ""
+	switch {
+	case !o.gathers():
+		owned = o.holds("spec_gives", at)
+	case at.known[o.tasksVar()] == "[]" && o.none("spec_gives"):
+		owned = "all_back start " + o.along(at)
+	default:
+		owned = o.hole("owned", at)
+	}
+	return fields("owned", "λ _ _. "+owned, "ensures", ensures, "pays", o.orHole(pays, "pays", at))
 }
 
 // inLoop is what a loop's test, body and exit know of mutexes, if steady proves

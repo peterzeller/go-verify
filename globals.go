@@ -33,7 +33,8 @@ type references struct {
 // literals in it.
 type uses struct {
 	vars   []*types.Var
-	calls  []*function
+	calls  []*function // also those that it starts
+	tasks  []*function // those that wg.Go starts
 	values []*function // used as function values
 }
 
@@ -139,7 +140,17 @@ func (s *source) usesOf(f *function) *uses {
 	called := map[*ast.Ident]bool{}
 	for n := range s.evaluated(f.Body) {
 		switch x := n.(type) {
+		case *ast.GoStmt:
+			if g := s.startedBy(f, x.Call); g != nil && g.src.doneWith(g) != nil {
+				out.tasks = append(out.tasks, g)
+			}
 		case *ast.CallExpr:
+			if task := s.taskCall(x); task != nil {
+				x = task
+				if g := s.startedBy(f, x); g != nil {
+					out.tasks = append(out.tasks, g)
+				}
+			}
 			if lit := s.literalAt(f, x.Fun); lit != nil {
 				out.calls = append(out.calls, lit)
 			}

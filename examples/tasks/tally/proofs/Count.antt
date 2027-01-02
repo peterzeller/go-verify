@@ -1,0 +1,137 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Gather use
+    all_back, along_alloc, along_given, along_locked, along_start, along_task, before, holds_back,
+    lends, starts_one, task_waits, under_start, waits_along
+from goverify.GV.Goroutine use Conditions
+from goverify.GV.LockSteps use
+    below_by, held_again, held_still, held_through, holds_last, locked_more, more, not_in,
+    unlocked_last
+from goverify.GV.Steps use below, computed, goes_on, ranges
+use goverify.Generated.examples_tasks_tally_Count as G
+from std.Path use refl
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires.
+      let all = along_start {c = G.spec} start requires.0 in
+      let all2 = along_alloc all _ in
+      (refl,
+        record {
+          guards = deps.1;
+          full = grind only routine;
+          apart = grind only routine;
+          keeps = λ v agrees. record { region = λ _. refl; inv = tt };
+          then = λ now later known.
+              let all3 = along_given all2 later (λ l e. absurd cc) λ t e. absurd cc in
+              ranges (holds_back start all3)
+                (record { held = λ _. refl; locks = λ _ _ known. known }, (all3, (refl,
+                  G.mutex_Tally'mu_made {locks = now.locks} refl known)))
+                (λ now2 u here test.
+                  let all4 = here.invariant.1.1.0 in
+                  starts_one {ps = G.promises} deps.2 all4.open_ all4.valid all4.next
+                    (lends
+                      (record {
+                        meets = deps.0;
+                        told = deps.2.0;
+                        order = before 0 requires.0 omega;
+                        apart = grind only routine;
+                        full = grind only routine;
+                        part = grind only routine;
+                        outside = grind only routine;
+                        same_ = λ _ _. refl;
+                        stays = λ _ _ _ _. refl;
+                        requires = λ now3 first. (refl,
+                            (G.mutex_Tally'mu_stays (more here.invariant.1.0.locks first.locks)
+                              (G.mutex_Tally'mu_made {locks = now.locks} refl known),
+                            (refl,
+                            task_waits first
+                              ((more here.invariant.1.0.locks first.locks) _ _
+                                (G.mutex_Tally'mu_made {locks = now.locks} refl known))
+                              omega)));
+                        ensures = λ old now v v' z done_. tt;
+                      })
+                      all4.valid)
+                    λ now4 lent due run.
+                      let all5 = along_task all4 run λ l r n. grind only routine in
+                      goes_on (below test) (holds_back start all5)
+                        (record {
+                          held =
+                              held_again
+                                (held_still run.held (
+                                  held_through here.invariant.1.0.held
+                                    (held_still later.held λ _. refl)))
+                                (held_still later.held λ _. refl);
+                          locks = more here.invariant.1.0.locks run.locks;
+                        },
+                          (all5, (refl,
+                          G.mutex_Tally'mu_stays (more here.invariant.1.0.locks run.locks)
+                            (G.mutex_Tally'mu_made {locks = now.locks} refl known)))))
+                λ now2 u here test.
+                  let all4 = here.invariant.1.1.0 in
+                  waits_along G.spec_duty args G.group deps.2 start requires.0 all4
+                    (held_through here.invariant.1.0.held (held_still later.held λ _. refl)) refl
+                    (λ _ _ _. refl)
+                    λ end waited whole. (refl,
+                      record {
+                        guards = deps.1;
+                        rank = _;
+                        shared =
+                            G.mutex_Tally'mu_stays (more here.invariant.1.0.locks waited.locks)
+                              (G.mutex_Tally'mu_made {locks = now.locks} refl known);
+                        order =
+                            below_by
+                              (held_still waited.held (
+                                held_through here.invariant.1.0.held
+                                  (held_still later.held λ _. refl)))
+                              (G.mutex_Tally'mu_stays (more here.invariant.1.0.locks waited.locks)
+                                (G.mutex_Tally'mu_made {locks = now.locks} refl known))
+                              (under_start requires.0
+                                ((more here.invariant.1.0.locks waited.locks) _ _
+                                  (G.mutex_Tally'mu_made {locks = now.locks} refl known))
+                                (more later.locks (more here.invariant.1.0.locks waited.locks))
+                                omega);
+                        then = λ now5 locked.
+                            let all6 = along_locked whole locked λ l e. absurd cc in
+                            (grind only (routine, locked.full), (refl,
+                              record {
+                                guards = deps.1;
+                                rank = _;
+                                shared =
+                                    G.mutex_Tally'mu_stays
+                                      (more here.invariant.1.0.locks
+                                        (more waited.locks locked.locks))
+                                      (G.mutex_Tally'mu_made {locks = now.locks} refl known);
+                                held = holds_last (
+                                    locked_more locked.held (
+                                      held_still waited.held (
+                                        held_through here.invariant.1.0.held
+                                          (held_still later.held λ _. refl))));
+                                full = locked.full;
+                                keeps = λ v2 agrees2. record { region = λ _. refl; inv = tt };
+                                then = λ now6 later2.
+                                    let all7 =
+                                      along_given all6 later2 (λ l e. absurd cc) λ t e. absurd cc in
+                                    record {
+                                      owned = λ _ _. all_back start all7;
+                                      ensures = λ _ _. tt;
+                                      pays =
+                                          unlocked_last later2.held
+                                            (locked_more locked.held (
+                                              held_still waited.held (
+                                                held_through here.invariant.1.0.held
+                                                  (held_still later.held λ _. refl))))
+                                            (not_in
+                                              ((more here.invariant.1.0.locks waited.locks) _ _ (
+                                                G.mutex_Tally'mu_made {locks = now.locks} refl
+                                                  known))
+                                              (under_start requires.0
+                                                ((more here.invariant.1.0.locks waited.locks) _ _ (
+                                                  G.mutex_Tally'mu_made {locks = now.locks} refl
+                                                    known))
+                                                (more later.locks
+                                                  (more here.invariant.1.0.locks waited.locks))
+                                                omega));
+                                    };
+                              }));
+                      });
+        }))

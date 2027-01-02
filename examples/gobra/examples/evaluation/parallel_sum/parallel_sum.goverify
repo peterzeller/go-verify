@@ -23,7 +23,7 @@ func (c *Accum) Init(seenSlice []int) {
 }
 
 // gobra-diff[permission]: Gobra has `requires forall i int :: 0 <= i && i < len(s) ==> acc(&s[i])`.
-// TODO needs an `extern func` contract for sync.Add.
+// TODO go-verify can't describe a mutex behind a pointer in a field, such as c.m, and it has no permission for half of each element of seenSlice.
 func ParallelSum(s []int) (res int) {
     borrows write(s)
     loop 1 {
@@ -97,18 +97,18 @@ func update(s []int, pos int, val int) {
     // TODO gobra[recursive pure function]: ensures GhostSum(s) == old(GhostSum(s)) + val
 }
 
-// TODO needs an `extern func` contract for sync.Done.
+// TODO go-verify can't describe a mutex behind a pointer in a field, such as accum.m.
 func worker(w *sync.WaitGroup, accum *Accum, val int, seenSlice []int, pos int) {
     borrows write(accum)
     requires accum != nil
     requires seenSlice[pos] == 0
     requires 0 <= pos
     requires pos < len(seenSlice)
+    // gobra-diff[contract]: Gobra has `requires w.UnitDebt(locHasVal{&seenSlice[pos], val})` and a `PayDebt` before `w.Done()`.
+    requires completion(w, seenSlice[pos] == val)
     // TODO gobra[permission]: requires acc(&seenSlice[pos], 1 / 2)
     // TODO gobra[permission]: requires acc(accum.m.LockP(), _)
-    // TODO gobra[permission]: requires w.UnitDebt(locHasVal{&seenSlice[pos], val})
     // TODO gobra[predicate value]: requires accum.m.LockInv() == AccInv{accum.sum, seenSlice}
-    // TODO gobra[permission]: w.PayDebt(locHasVal{&seenSlice[pos],val})
 }
 
 func assert(ok bool) {

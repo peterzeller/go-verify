@@ -108,6 +108,8 @@ func (p printer) fact(v ir.Value) term {
 	switch x := v.Node.(type) {
 	case ir.Permission:
 		return p.referenceFact(x)
+	case ir.AfterTasks:
+		return p.afterTasks(x)
 	case ir.Old:
 		p.old = true
 		return p.fact(x.X)
@@ -219,7 +221,7 @@ func sameBox(x, y ir.Value) (a, b ir.Value, ok bool) {
 // isStatement reports whether v has a truth value that no program can compute.
 func isStatement(v ir.Value) bool {
 	switch x := v.Node.(type) {
-	case ir.Quantifier, ir.Satisfies, ir.Holding, ir.SharedMutex, ir.HeldMutex, ir.MayWait, ir.MayWaitAny:
+	case ir.Quantifier, ir.Satisfies, ir.Holding, ir.SharedMutex, ir.HeldMutex, ir.MayWait, ir.MayWaitAny, ir.AfterTasks:
 		return isBool(v.Type)
 	case ir.Invoke:
 		f, ok := x.Fn.Node.(ir.FunctionOf)

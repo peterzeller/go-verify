@@ -108,6 +108,9 @@ func checkDataType(t types.Type, pos token.Position) {
 
 func checkType(t types.Type, pos token.Position, seen map[types.Type]bool) {
 	guard.Depth()
+	if ir.IsWaitGroup(t) {
+		fail(unsupported, pos, "a sync.WaitGroup in a field, a slice or another value. Use a local variable: var wg sync.WaitGroup")
+	}
 	u := guard.Underlying(t)
 	if seen[u] {
 		return
@@ -152,7 +155,7 @@ func checkType(t types.Type, pos token.Position, seen map[types.Type]bool) {
 // count, and pointers to distinct zero-size variables may be equal.
 func hasEquality(t types.Type) bool {
 	guard.Depth()
-	if ir.IsError(t) || ir.IsMutex(t) {
+	if ir.IsError(t) || ir.IsSync(t) {
 		return false
 	}
 	if ir.IsInductive(t) {
@@ -180,7 +183,7 @@ func hasEquality(t types.Type) bool {
 
 func zeroSize(t types.Type) bool {
 	guard.Depth()
-	if ir.IsMutex(t) {
+	if ir.IsSync(t) {
 		return false
 	}
 	switch u := guard.Underlying(t).(type) {

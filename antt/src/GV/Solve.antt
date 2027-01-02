@@ -19,7 +19,7 @@ from native.Rat use 𝟙 as 𝟙ᵠ
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌∷◌
 from std.Logic use ◌≢◌
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ── Words: `omega words`
 
@@ -101,6 +101,12 @@ lit_is n h = is_nat n (to_int_lit n h)
 pub word_is : {A : Type 0} (s : Slice A) (n : ℕ) → n ≤ s.size → Is (to_int (word n)) n
 word_is s n h =
     let small : n < word_limit = omega (h, s.fits, s.small) in is_nat n (to_int_word n small)
+
+-- What `len(s) == len(t)` says
+pub same_size : {A B : Type 0} (s : Slice A) (t : Slice B) → len s ≡ len t → s.size ≡ t.size
+unfolding len
+same_size s t e =
+    sym (word_is s s.size omega).0 ∙ ap (λ x. up (to_int x)) e ∙ (word_is t t.size omega).0
 
 -- The variable of a `for` loop that is not negative, and one more than it
 pub int_is : (x : Word) → Z.◌≤◌ Z.𝟘 (to_int x) → Is (to_int x) (up (to_int x))
@@ -279,6 +285,13 @@ pub at_elsewhere :
 unfolding at_index
 at_elsewhere m w t i v s j h =
     let e : N.eqb s.id t.id ≡ false = (N.eqb-eq-false_iff s.id t.id).1 h in rw e refl
+
+-- The write is to another place.
+pub at_beside : {A : Type 0} (m : Mem A) (w : World) (l : Loc) (v : Val) (s : Slice A) (i : ℕ)
+    → same (elem s i) l ≡ false
+    → at_index m (write w l v) s i ≡ at_index m w s i
+unfolding at_index
+at_beside m w l v s i h = ap (λ b. m.dec (cond b v (w.heap (elem s i)))) h
 
 -- A prefix `s[:n]` shares its elements with `s`.
 pub at_prefix : {A : Type 0} (m : Mem A) (w : World) (s : Slice A) (n i : ℕ)
@@ -521,6 +534,19 @@ item_other (suc n) z a (suc i) zero x h = refl
 item_other (suc n) z a (suc i) (suc j) x h = item_other n z a.1 i j x λ e. h (ap suc e)
 
 -- ── Loops over positions
+
+-- Something holds below `n` if it holds below `k` and for the rest.
+pub below_rest : (P : ℕ → Type 0) (k n : ℕ)
+    → ((i : ℕ) → i < k → P i)
+    → ((i : ℕ) → k + i < n → P (k + i))
+    → (i : ℕ) → i < n → P i
+below_rest P k n first rest i i<n = go (N.ltb i k) refl
+  where
+    go : (c : Bool) → N.ltb i k ≡ c → P i
+    go true e = first i ((N.ltb-eq-true_iff _ _).0 e)
+    go false e =
+        let k≤i : k ≤ i = (N.ltb-eq-false_iff _ _).0 e in
+        subst P (omega k≤i) (rest (i - k) (omega (k≤i, i<n)))
 
 -- What holds below `n` and at `n` holds below `n + 1`.
 pub below_next :

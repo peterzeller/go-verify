@@ -96,6 +96,7 @@ mod _ {A : Type 0} (m : Mem A) (s : Slice A) (x : A) (w : World) (valid : Valid 
         growth = refl;
         locks = refl;
         held = refl;
+        out = refl;
         own = λ _ _ _. refl;
         heap = λ l _ e. rw (outside l e) refl;
       };
@@ -137,6 +138,7 @@ mod _ {A : Type 0} (m : Mem A) (s : Slice A) (x : A) (w : World) (valid : Valid 
         growth = refl;
         locks = refl;
         held = refl;
+        out = refl;
         own = λ l h _. own_older w (copied m w s x z) l h;
         heap = λ l h _. rw (older l h) refl;
       };
@@ -151,6 +153,7 @@ mod _ {A : Type 0} (m : Mem A) (s : Slice A) (x : A) (w : World) (valid : Valid 
         growth = refl;
         locks = refl;
         held = refl;
+        out = refl;
         own = λ l h _. own_older w (copied m w s x z) l h;
         heap = λ l h _. rw (older l h) refl;
       };
@@ -353,7 +356,8 @@ copied_before :
 unfolding at_index
 copied_before m w s n x z i h = let e : N.ltb i s.size ≡ true = grind in rw e refl
 
-pub copied_new : {A : Type 0} (m : Mem A) (w : World) (s : Slice A) (n : ℕ) (x : ℕ → A) (z : A) (i : ℕ)
+pub copied_new :
+    {A : Type 0} (m : Mem A) (w : World) (s : Slice A) (n : ℕ) (x : ℕ → A) (z : A) (i : ℕ)
     → i < n
     → m.dec (copied_all m w s n x z (s.size + i)) ≡ x i
 copied_new m w s n x z i h =
@@ -383,6 +387,7 @@ mod _ {A : Type 0} (m : Mem A) (s : Slice A) (n : ℕ) (x : ℕ → A) (w : Worl
       growth = refl;
       locks = refl;
       held = refl;
+      out = refl;
       own = λ _ _ _. refl;
       heap = λ l _ e. rw (outside l e) refl;
     };
@@ -418,6 +423,7 @@ mod _ {A : Type 0} (m : Mem A) (s : Slice A) (n : ℕ) (x : ℕ → A) (w : Worl
         growth = refl;
         locks = refl;
         held = refl;
+        out = refl;
         own = λ l h _. own_older w (copied_all m w s n x z) l h;
         heap = λ l h _. rw (older_id l h) refl;
       };

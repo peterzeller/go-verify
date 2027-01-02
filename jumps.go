@@ -198,7 +198,7 @@ func (v *valueBuilder) passing(loop ast.Stmt) (unset []ir.Value, after []ir.Cmd)
 			after = append(after, ir.If{Test: set, Then: cmd, Else: ir.Skip{}})
 		}
 	}
-	return unset, after
+	return append(unset, v.balanced(loop)...), after
 }
 
 // passed tests whether a jump is on its way.

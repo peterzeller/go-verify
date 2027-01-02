@@ -1,6 +1,6 @@
 -- The verification conditions imply total correctness.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌
-from goverify.GV.Access use Access, Is, Lent, Permits, amount, any, both, lost
+from goverify.GV.Access use Access, Held, Is, Lent, Permits, amount, any, both, lost
 use goverify.GV.Cmd as C
 from goverify.GV.Cmd use
     Calls, Cmd, Contract, End, Evolves, Lends, Part, Program, Returns, Runs, TotalCorrect, moved,
@@ -8,8 +8,8 @@ from goverify.GV.Cmd use
 from goverify.GV.Expr use Claim, Defined, Expr, Fact, Says, both_parts, checked, eval, safe
 use goverify.GV.Share as S
 from goverify.GV.Vc use
-    Call, Change, Frame, Gains, Has, Holds, Iteration, Next, Only, Post, Scope, after, ending,
-    normally, shifted, vc, wants
+    Call, Change, Frame, Gains, Has, Holds, Iteration, Next, Only, Post, Scope, after, avail,
+    ending, loose, normally, shifted, vc, wants
 from goverify.GV.World use
     Bounded, Full, Loc, Shares, Val, Valid, World, alloc, among, hold, same, seen, write, write_all
 use native.Bool as N
@@ -33,6 +33,7 @@ evolves_refl w = record {
   growth = refl;
   locks = refl;
   held = refl;
+  out = refl;
   rest = refl;
   less = λ l old. S.le_refl _;
   kept = λ l old p. refl;
@@ -44,6 +45,7 @@ evolves_trans h g = record {
   growth = g.growth ∙ h.growth;
   locks = g.locks ∙ h.locks;
   held = g.held ∙ h.held;
+  out = g.out ∙ h.out;
   rest = g.rest ∙ h.rest;
   less = λ l old. S.trans (g.less l (omega (old, h.next))) (h.less l old);
   kept = λ l old p. g.kept l (omega (old, h.next)) (S.le_lt (h.less l old) p) ∙ h.kept l old p;
@@ -61,6 +63,7 @@ evolves_write {w} {l} v full = record {
   growth = refl;
   locks = refl;
   held = refl;
+  out = refl;
   rest = refl;
   less = λ x old. S.le_refl _;
   kept = λ x old p. go x p (same x l) refl;
@@ -84,6 +87,7 @@ evolves_fill {w} {l} {n} f full = record {
   growth = refl;
   locks = refl;
   held = refl;
+  out = refl;
   rest = refl;
   less = λ x old. S.le_refl _;
   kept = λ x old p. go x p (among l n x) refl;
@@ -107,6 +111,7 @@ evolves_alloc {w} init = record {
   growth = refl;
   locks = refl;
   held = refl;
+  out = refl;
   rest = refl;
   less = λ l old. rw (other l.0 w.next old) (S.le_refl _);
   kept = λ l old p. rw (other l.0 w.next old) refl;
@@ -143,6 +148,7 @@ evolves_call {w} {w'} {m} {back} hm hf hb = record {
   growth = hf.growth;
   locks = hf.locks;
   held = hf.held;
+  out = hf.out;
   rest = hf.rest;
   less = λ l old. S.settle_less (w.own l) (m l) (back l) (S.trans (hb l).1 (hf.less l old));
   kept = λ l old p. hf.kept l old (S.le_lt (hm l).1 p);
@@ -289,6 +295,7 @@ mod _ {A B : Type 0} {c : Contract A B} {q : Shares} {w w' : World} {a : A} {r :
     growth = hr.evolves.growth;
     locks = hr.evolves.locks;
     held = hr.evolves.held;
+    out = hr.evolves.out;
     own = λ l old m. S.settle_same (w.own l) (lent l) (back l) (
         hr.is.is l
         ∙ S.same_share ((needs c w a).writes l) ((needs c w a).reads l)
@@ -311,6 +318,7 @@ pub record Entry (x : Scope) : Type 0 where
   pub valid : Valid x.start
   pub is : Is (wants x) x.part x.start.own
   pub quiet : x.busy ≡ false
+  pub alone : x.gathers ≡ false
 
 -- What a sequential function knows about the worlds of a loop and about the end
 changed : {x : Scope} {d : Loc → Bool} {w : World}
@@ -339,19 +347,32 @@ scope_frame : {x : Scope}
     → Valid w
     → {a : Access} → Holds x w a
     → Frame (wants x).writes (shifted x w) x.start w
-scope_frame {x} hx {w} h hv {a} held = record {
+scope_frame {x} hx {w} h hv {a} holds = record {
   next = h.next;
   growth = h.growth;
   locks = h.locks;
   held = h.held;
+  out = h.out;
   own = λ l old m.
       S.same_held ((wants x).writes l) ((wants x).reads l) (x.part l) (w.own l) (hv l).low
-        (λ e. held.full l (kept_writes (x.keeps (seen x.start)) (x.keeps (seen w)) x.takes a l m e))
-        (λ e. held.part l (kept_reads (x.keeps (seen x.start)) (x.keeps (seen w)) x.takes a l m e))
+        (λ e.
+          held.full l
+            (kept_writes (x.keeps (seen x.start)) (x.keeps (seen w)) x.takes a l (moved_ l m) e))
+        (λ e.
+          held.part l
+            (kept_reads (x.keeps (seen x.start)) (x.keeps (seen w)) x.takes a l (moved_ l m) e))
         (S.trans (h.less l old) (S.le_of_eq (hx.is.is l)))
       ∙ sym (hx.is.is l);
   heap = scope_heap hx h;
 }
+  where
+    held : Held (both (x.keeps (seen w)) a) x.part w
+    held = subst (λ b. Held (both (x.keeps (seen w)) a) x.part (avail b w)) hx.alone holds
+
+    moved_ : (l : Loc)
+        → shifted x w l ≡ false
+        → any x.takes l || lost (x.keeps (seen x.start)) (x.keeps (seen w)) l ≡ false
+    moved_ l m = S.or_right (loose x.gathers w l) _ m
 
 -- What holds after a command that `vc` accepts.
 pub record Reached {σ R : Type 0} (o : Calls) (x : Scope) (c : Cmd σ R) (w : World) (s : σ)
@@ -477,6 +498,7 @@ mod _ {σ R : Type 0} {o : Calls} {x : Scope} (hx : Entry x) where
           growth = hw.frame.growth;
           locks = hw.frame.locks;
           held = hw.frame.held;
+          out = hw.frame.out;
           own = hw.frame.own;
           heap = scope_heap hx e;
         };
@@ -500,6 +522,7 @@ mod _ {σ R : Type 0} {o : Calls} {x : Scope} (hx : Entry x) where
           growth = hw.frame.growth;
           locks = hw.frame.locks;
           held = hw.frame.held;
+          out = hw.frame.out;
           own = hw.frame.own;
           heap = scope_heap hx e;
         };
@@ -522,6 +545,7 @@ mod _ {σ R : Type 0} {o : Calls} {x : Scope} (hx : Entry x) where
               growth = e.growth;
               locks = e.locks;
               held = e.held;
+              out = e.out;
               own = λ l old m.
                   rw (other l.0 w.next (omega (old, hw.evolves.next))) (hw.frame.own l old m);
               heap = scope_heap hx e;
@@ -584,6 +608,7 @@ mod _ {σ R : Type 0} {o : Calls} {x : Scope} (hx : Entry x) where
                   growth = e.growth;
                   locks = e.locks;
                   held = e.held;
+                  out = e.out;
                   own = λ l old n.
                       f.own l (omega (old, hw.evolves.next)) (S.or_right _ _ n)
                       ∙ hw.frame.own l old (S.or_left _ _ n);
@@ -820,6 +845,7 @@ scope c q w a = record {
   keeps = λ w'. c.keeps w' a;
   takes = c.takes (seen w) a;
   busy = false;
+  gathers = false;
 }
 
 -- The facts about the entry, in the form that proofs use.
@@ -884,8 +910,8 @@ total {A} {B} p h w q a o hq hv his hd = (start.0, λ e. ending_ (start.1 e))
       where
         z : Reached o (scope p.spec q w a) (p.body w a) w (p.vars a) (Returned p.spec q w a)
         z =
-            sound (record { part = hq; valid = hv; is = his; quiet = refl }) (p.body w a)
-              (λ _. false) w (p.vars a) (Returned p.spec q w a)
+            sound (record { part = hq; valid = hv; is = his; quiet = refl; alone = refl })
+              (p.body w a) (λ _. false) w (p.vars a) (Returned p.spec q w a)
               (record {
                 evolves = evolves_refl w;
                 frame = record {
@@ -893,6 +919,7 @@ total {A} {B} p h w q a o hq hv his hd = (start.0, λ e. ending_ (start.1 e))
                   growth = refl;
                   locks = refl;
                   held = refl;
+                  out = refl;
                   own = λ l old m. refl;
                   heap = λ l old m. refl;
                 };

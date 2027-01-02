@@ -696,7 +696,7 @@ func (p printer) value(v ir.Value) term {
 		return p.bind(p.value(x.X), func(a term) term { return pure(selectField(a, x.Field)) })
 	case ir.Deref:
 		st, ok := guard.Underlying(v.Type).(*types.Struct)
-		if !ok || ir.IsMutex(v.Type) {
+		if !ok || ir.IsSync(v.Type) {
 			return p.load(v.Type, x.Root, 0)
 		}
 		return p.bind(p.value(x.Root), func(a term) term {

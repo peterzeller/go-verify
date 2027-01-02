@@ -72,8 +72,13 @@ func (s *source) signature(b *binding) *ir.Contract {
 	entry := newLogic(s, b, false)
 	entry.shared = entry.sharedBy(d)
 	p.Concurrent = b.fn != nil && s.concurrent(b.fn)
+	if p.Concurrent {
+		p.Gathers, p.Depth = b.fn.src.gathers(b.fn), b.fn.src.depth(b.fn)
+	}
 	p.Borrows = entry.clauses(d.borrows.exprs)
-	p.Pre = entry.clauses(d.requires.exprs)
+	requires, done := d.completion(entry.definition("completion") != nil)
+	p.Done = done != nil
+	p.Pre = entry.clauses(requires)
 	if len(d.waits.exprs) > 0 {
 		p.Pre = conjoin(p.Pre, entry.waiting(d.waits))
 	}
@@ -91,6 +96,9 @@ func (s *source) signature(b *binding) *ir.Contract {
 	exit := newLogic(s, b, true)
 	exit.shared = exit.sharedBy(d)
 	p.Post = exit.clauses(d.ensures.exprs)
+	if done != nil {
+		p.Post = exit.completed(done)
+	}
 	checkHeld(p, d)
 	return p
 }
@@ -268,6 +276,9 @@ func (v *valueBuilder) callStatement(c *ast.CallExpr) ir.Cmd {
 		v.checkOrder(c)
 		return seq.then(block(append(v.asserts("before", c, c.Pos()), step())))
 	}
+	if v.groupMethod(c) != "" {
+		return v.groupCall(c)
+	}
 	name, actuals := v.callee(c)
 	if name == "" {
 		v.rejectCall(c)
@@ -285,7 +296,7 @@ func (v *valueBuilder) neverRuns(c *ast.CallExpr) ir.Cmd {
 		// argument doesn't matter and can use unsupported Go.
 		return block(append(v.asserts("before", c, c.Pos()), ir.Reject{}))
 	}
-	if v.mutexMethod(c) != "" {
+	if v.mutexMethod(c) != "" || v.groupMethod(c) != "" {
 		return nil
 	}
 	name, _ := v.callee(c)
@@ -377,6 +388,11 @@ func (v *valueBuilder) arguments(c *ast.CallExpr, name string, actuals []ast.Exp
 		v.reject(c, "unreachable requires a standalone call statement")
 	}
 	n, spec := v.helper(c, name)
+	starting := v.starting
+	v.starting = false // not in the arguments
+	if spec.Done && !starting {
+		v.reject(c, "a call of "+name+", which calls Done of a sync.WaitGroup. Start it with go")
+	}
 	args := make([]ir.Value, 0, spec.Signature.Params().Len())
 	first := 0
 	if fn := v.called(name); fn != nil {
@@ -389,7 +405,9 @@ func (v *valueBuilder) arguments(c *ast.CallExpr, name string, actuals []ast.Exp
 		packed := extra >= 0 && i >= extra
 		i += first
 		var arg ir.Value
-		if model := v.spec.imports.model(v.info.TypeOf(x)); model != nil {
+		if v.groupName(x) != nil {
+			arg = zero(v.info.TypeOf(x)) // the callee can only call Done
+		} else if model := v.spec.imports.model(v.info.TypeOf(x)); model != nil {
 			arg = v.opaqueInput(x)
 			if i >= spec.Signature.Params().Len() || !types.Identical(arg.Type, guard.Var(spec.Signature.Params(), i).Type()) {
 				v.reject(x, "incompatible opaque argument model")

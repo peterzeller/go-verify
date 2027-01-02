@@ -12,7 +12,7 @@ use native.Int as Z
 from native.Int use up
 from native.Nat use mod-eq_of_lt
 from native.Rat use ℚ, 𝟘, 𝟙, ◌<◌ as ◌<ᵠ◌
-from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
 from std.List use [], ◌∷◌
 from std.Logic use ⊎_elim, ◌≢◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -123,6 +123,14 @@ same_refl l = grind
 
 pub same_other : (l m : Loc) → N.eqb l.0 m.0 ≡ false → same l m ≡ false
 same_other l m h = rw h refl
+
+-- Only one of two different places is in the region.
+pub differ : {r : Loc → Bool} (l m : Loc) → r l ≡ false → r m ≡ true → same l m ≡ false
+differ {r} l m e f = go (same l m) refl
+  where
+    go : (b : Bool) → same l m ≡ b → same l m ≡ false
+    go false g = g
+    go true g = absurd (false≢true (sym e ∙ ap r (same_loc l m g) ∙ f))
 
 pub dec_enc : {A : Type 0} (m : Mem A) (x : A) → m.dec (enc m x) ≡ x
 dec_enc m x = m.dec-enc x

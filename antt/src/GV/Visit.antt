@@ -272,6 +272,7 @@ visiting {κ = κ} {α = α} k m d f {w = w} valid can rest = (can, rest _ _ ord
         growth = refl;
         locks = refl;
         held = refl;
+        out = refl;
         own = λ l h _. own_older w (cells []) l h;
         heap = λ l h _. rw (older_id l h) refl;
       };

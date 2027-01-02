@@ -59,6 +59,7 @@ func (v *valueBuilder) variable(obj types.Object) (ir.Value, bool) {
 func (v *valueBuilder) function(fn *function) ir.Cmd {
 	var cmds []ir.Cmd
 	v.jumps = findJumps(fn.Body)
+	v.checkGroups(fn)
 	params, sig := v.concrete.Params(), v.program.Signature
 	for i, c := range v.captured() {
 		param := guard.Var(sig.Params(), i)
@@ -202,6 +203,9 @@ func (v *valueBuilder) command(st ast.Stmt) ir.Cmd {
 	case *ast.AssignStmt:
 		switch x.Tok {
 		case token.DEFINE, token.ASSIGN:
+			if v.declaresGroup(x.Lhs, x.Rhs) {
+				return ir.Skip{}
+			}
 			return v.assign(x.Lhs, x.Rhs)
 		}
 		if len(x.Lhs) != 1 || len(x.Rhs) != 1 {
@@ -277,6 +281,9 @@ func (v *valueBuilder) variables(x *ast.DeclStmt, spec *ast.ValueSpec) ir.Cmd {
 	if len(spec.Names) == 0 {
 		v.reject(x, "missing declaration name")
 	}
+	if len(spec.Names) == 1 && v.declaresGroup([]ast.Expr{spec.Names[0]}, spec.Values) {
+		return ir.Skip{}
+	}
 	if len(spec.Values) != 0 {
 		lhs := make([]ast.Expr, len(spec.Names))
 		for i, name := range spec.Names {
@@ -290,6 +297,10 @@ func (v *valueBuilder) variables(x *ast.DeclStmt, spec *ast.ValueSpec) ir.Cmd {
 			continue
 		}
 		obj := v.declared(name)
+		if ir.IsWaitGroup(obj.Type()) {
+			v.declareGroup(name, obj)
+			continue
+		}
 		if a, ok := obj.Type().Underlying().(*types.Array); ok && v.views[obj] {
 			cmds = append(cmds, v.slicedArray(x, obj, a))
 			continue

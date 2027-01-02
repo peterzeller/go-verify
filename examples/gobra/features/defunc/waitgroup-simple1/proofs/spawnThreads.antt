@@ -1,0 +1,84 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Gather use
+    all_back, along_start, along_task, before, holds_back, lends, starts_one, waits_along
+from goverify.GV.Goroutine use Conditions
+from goverify.GV.LockSteps use held_again, held_still, held_through, more
+from goverify.GV.Proof use nothing_asked
+from goverify.GV.Solve use text_len_is, words
+from goverify.GV.Steps use computed, continues, loops
+from goverify.GV.Wrap use wrap
+use goverify.Generated.features_defunc_waitgroup_2dsimple1_spawnThreads as G
+from std.Path use refl
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. tt),
+    λ requires.
+      let all = along_start {c = G.spec} start requires.0 in
+      ((grind only routine, omega (words, text_len_is)), nothing_asked, (omega (words, text_len_is),
+        nothing_asked,
+        starts_one {ps = G.promises} deps.1 all.open_ all.valid all.next
+          (lends
+            (record {
+              meets = deps.0;
+              told = deps.1.0;
+              order = before 0 requires.0 omega;
+              apart = grind only routine;
+              full = grind only routine;
+              part = grind only routine;
+              outside = λ _ _. refl;
+              same_ = λ _ _. refl;
+              stays = λ _ _ _ _. refl;
+              requires = λ now first. tt;
+              ensures = λ old now v v' z done_. tt;
+            })
+            all.valid)
+          λ now2 lent due run.
+            let all2 = along_task all run λ l r n. grind only routine in
+            loops (holds_back start all2) (grind only (routine, requires))
+              (record { held = λ _. refl; locks = λ _ _ known. known }, (all2, (omega wrap,
+                (grind only routine, grind only (routine, requires)))))
+              (λ now3 u here test.
+                let all3 = here.invariant.1.0 in
+                ((grind only routine, omega wrap), nothing_asked, (omega wrap, nothing_asked,
+                  starts_one {ps = G.promises} deps.1 all3.open_ all3.valid all3.next
+                    (lends
+                      (record {
+                        meets = deps.0;
+                        told = deps.1.0;
+                        order = before 0 requires.0 omega;
+                        apart = grind only routine;
+                        full = grind only routine;
+                        part = grind only routine;
+                        outside = grind only routine;
+                        same_ = λ _ _. refl;
+                        stays = λ _ _ _ _. refl;
+                        requires = λ now4 first2. tt;
+                        ensures = λ old now v v' z done_. tt;
+                      })
+                      all3.valid)
+                    λ now5 lent due run2.
+                      let all4 = along_task all3 run2 λ l r n. grind only routine in
+                      continues (holds_back start all4) (omega wrap) (omega wrap)
+                        (record {
+                          held =
+                              held_again
+                                (held_still run2.held (
+                                  held_through here.invariant.0.held
+                                    (held_still run.held λ _. refl)))
+                                (held_still run.held λ _. refl);
+                          locks = more here.invariant.0.locks run2.locks;
+                        },
+                          (all4, (omega wrap, (omega wrap, omega wrap)))))))
+              λ now3 u here test.
+                let all3 = here.invariant.1.0 in
+                (grind only (routine, here.invariant.1), nothing_asked,
+                  waits_along G.spec_duty args G.group deps.1 start requires.0 all3
+                    (held_through here.invariant.0.held (held_still run.held λ _. refl)) refl
+                    (λ _ _ _. refl)
+                    λ end waited whole. record {
+                      owned = λ _ _. all_back start whole;
+                      ensures = λ _ _. tt;
+                      pays =
+                          held_still waited.held
+                            (held_through here.invariant.0.held (held_still run.held λ _. refl));
+                    }))))

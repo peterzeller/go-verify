@@ -30,7 +30,7 @@ frozen m locks l = m.dec (arguments_of (locks l))
 
 -- `l` is a mutex with the invariant number `k` for `p`.
 abbrev pub Known : {P : Type 0} → Mutexes → Loc → ℕ → Mem P → P → ℕ → Type 0
-Known locks l k m p rank = locks l ≡ some (record { kind = k; param = m.enc p; rank = rank })
+Known locks l k m p rank = locks l ≡ some (W.mutex k (m.enc p) rank)
 
 abbrev pub Of_kind : ℕ → Option Lock → Type 0
 Of_kind k none = ⊥
@@ -72,7 +72,7 @@ keeps_debts w a r h = h
 -- ── A function without such steps, in a goroutine of its own
 
 abbrev pub quiet : {A B : Type 0} → Contract A B → Duty A B
-quiet c = record { base = c; debts = keeps_debts }
+quiet c = record { base = c; debts = keeps_debts; gathers = false }
 
 -- ── Facts about shared mutexes
 
@@ -98,11 +98,8 @@ unfolding frozen
 stays m make rank {k} {l} {known} {now} grows h =
     grows l _ h
     ∙ ap
-        (λ i. some (record {
-          kind = k;
-          param = m.enc (make (m.dec (arguments_of i)));
-          rank = rank (make (m.dec (arguments_of i)));
-        }))
+        (λ i. some (
+          W.mutex k (m.enc (make (m.dec (arguments_of i)))) (rank (make (m.dec (arguments_of i))))))
         (h ∙ sym (grows l _ h))
 
 -- The goroutine doesn't hold a mutex that it may wait for.

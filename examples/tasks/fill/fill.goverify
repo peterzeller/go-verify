@@ -1,0 +1,20 @@
+package fill
+
+func fill(xs []int, v int) {
+    borrows write(xs)
+    ensures forall i in 0..len(xs) { xs[i] == v }
+    loop 1 as n {
+        invariant forall j in 0..n { xs[j] == v }
+    }
+}
+
+func Fill(xs []int, v int) {
+    borrows write(xs)
+    ensures forall i in 0..len(xs) { xs[i] == v }
+
+    func 1() {
+        requires 0 <= mid && mid <= len(xs)
+        borrows write(xs[:mid])
+        ensures forall i in 0..mid { xs[i] == v }
+    }
+}

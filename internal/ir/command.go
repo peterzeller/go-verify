@@ -219,6 +219,10 @@ func Parts(c Cmd) ([]Value, []Cmd) {
 		return x.Mutex.values(), nil
 	case Start:
 		return []Value{x.Args}, nil
+	case StartTask:
+		return []Value{x.Args, {Node: x.Group}}, nil
+	case WaitTasks:
+		return []Value{{Node: x.Group}}, nil
 	case Skip, Reject, Break, Continue:
 		return nil, nil
 	}

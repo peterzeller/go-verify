@@ -65,6 +65,7 @@ func TestProofSearchSmoke(t *testing.T) {
 		{"features/termination/termination-simple-01", "factorial"},
 		{"same_package/pkg_init/concfib", "FibSpec"},
 		{"features/globals/globals-simple01", "testWrite"},
+		{"features/defunc/waitgroup-simple1", "spawnThreads"},
 	} {
 		t.Run(tc.pkg+"/"+tc.name, func(t *testing.T) {
 			const module = "examples/gobra"

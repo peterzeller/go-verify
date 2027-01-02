@@ -1,11 +1,11 @@
 -- Elements of a part `s[m:n]` of a slice, and of a new array.
 from Prim.Native.Nat use min, suc, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from goverify.GV.Facts use dec_enc, eqb_nat, to_int_word
+from goverify.GV.Facts use dec_enc, eqb_nat, not_nil, to_int_word
 from goverify.GV.Operators use view, view_of, view_region
 from goverify.GV.Solve use Is, at_kept, is_nat, tabulate_same
 from goverify.GV.World use
-    Mem, Slice, Word, World, add, alloc, at_index, bits_ext, capacity, elem, len, lit, new_slice,
-    sub, tabulate, to_int, word, word_limit, zeros
+    Loc, Mem, Slice, Word, World, add, alloc, at_index, bits_ext, capacity, elem, len, lit,
+    new_slice, part_region, slice_region, sub, tabulate, to_int, word, word_limit, zeros
 use native.Bool as N
 from native.Nat use add-mod-mod, add_assoc, mod-add-mod
 from std.Bool use false, true
@@ -32,6 +32,43 @@ in_view s m n i solid low high =
     let a : N.leb (s.offset + m) (s.offset + i) ≡ true = (N.leb-eq-true_iff _ _).1 (omega low) in
     let b : N.ltb (s.offset + i) (s.offset + n) ≡ true = (N.ltb-eq-true_iff _ _).1 (omega high) in
     rw (solid, eqb_nat s.id, a, b) refl
+
+pub in_first :
+    {A : Type 0} (s : Slice A) (n i : ℕ) → s.nil ≡ false → i < n → part_region s n (elem s i) ≡ true
+in_first s n i solid high =
+    let a : N.leb s.offset (s.offset + i) ≡ true = (N.leb-eq-true_iff _ _).1 omega in
+    let b : N.ltb (s.offset + i) (s.offset + n) ≡ true = (N.ltb-eq-true_iff _ _).1 (omega high) in
+    rw (solid, eqb_nat s.id, a, b) refl
+
+-- `s[:n]` lies in `s`.
+pub first_inside : {A : Type 0} (s : Slice A) (n : ℕ) (l : Loc)
+    → n ≤ s.size
+    → part_region s n l ≡ true
+    → slice_region s l ≡ true
+first_inside s n l h e = grind only (e, h)
+
+-- `s[m:n]` lies in `s` and behind `s[:m]`.
+pub view_inside : {A : Type 0} (s : Slice A) (m n : ℕ) (l : Loc)
+    → n ≤ s.size
+    → slice_region (view s m n) l ≡ true
+    → slice_region s l ≡ true
+view_inside s m n l h e = let fits_ = s.fits in grind only (e, h, fits_)
+
+pub view_behind : {A : Type 0} (s : Slice A) (m n : ℕ) (l : Loc)
+    → m ≤ s.capacity
+    → slice_region (view s m n) l ≡ true
+    → part_region s m l ≡ false
+view_behind s m n l h e = grind only (e, h)
+
+-- `s[i]` lies in `s[m:n]` as well.
+pub in_rest : {A : Type 0} (s : Slice A) (m n i : ℕ)
+    → i < s.size
+    → m ≤ i
+    → i < n
+    → slice_region (view s m n) (elem s i) ≡ true
+in_rest s m n i inside low high =
+    let solid : s.nil ≡ false = not_nil s inside in
+    let fits_ = s.fits in grind only (solid, inside, low, high, fits_, eqb_nat)
 
 pub at_zero : {A : Type 0} (a : Mem A) (w : World) (z : A) (n c i : ℕ)
     → at_index a (alloc w (zeros a z)) (new_slice A w.next n c) i ≡ z

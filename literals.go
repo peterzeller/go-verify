@@ -41,6 +41,7 @@ type function struct {
 	references *references // see the method references
 	uses       *uses       // see the method usesOf
 	steps      *bool       // see the method stepsOf
+	depth      *int        // see the method depth
 }
 
 func (f *function) Pos() token.Pos { return f.node().Pos() }
@@ -216,7 +217,7 @@ func (s *source) analyse(root *function) *locals {
 		for {
 			switch y := ast.Unparen(x).(type) {
 			case *ast.Ident:
-				if obj, ok := s.info.Uses[y].(*types.Var); ok && !obj.IsField() && obj.Pkg() == s.pkg && obj.Parent() != s.pkg.Scope() {
+				if obj, ok := s.info.Uses[y].(*types.Var); ok && !ir.IsWaitGroup(obj.Type()) && !obj.IsField() && obj.Pkg() == s.pkg && obj.Parent() != s.pkg.Scope() {
 					return obj
 				}
 				return nil
@@ -308,6 +309,9 @@ func (s *source) analyse(root *function) *locals {
 				if obj := variable(at); obj != nil && !ir.IsPointer(s.info.TypeOf(at)) {
 					c.address[obj] = true
 				}
+			}
+			if task := s.taskCall(x); task != nil {
+				x = task
 			}
 			if id, ok := ast.Unparen(x.Fun).(*ast.Ident); ok {
 				called[id] = true
@@ -418,7 +422,7 @@ func (s *source) capture(root *function, l *locals, c changes, uses map[types.Ob
 				}
 				if lit := l.static[obj]; lit != nil && called[id] {
 					f.calls[lit] = true
-				} else if !within(f, obj.Pos()) {
+				} else if !within(f, obj.Pos()) && !isGroup(obj.Type()) {
 					free[f][obj] = true
 				}
 			}

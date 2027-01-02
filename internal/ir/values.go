@@ -51,11 +51,13 @@ type Program struct {
 
 // A Variable of the function body. Name is unique in the function. Init is
 // an argument or a zero value, since declarations are assignments. A
-// variable without a type counts the iterations of a range loop.
+// variable without a type counts the iterations of a range loop, or holds the
+// tasks that a wait group still waits for.
 type Variable struct {
-	Name string
-	Type types.Type
-	Init Value
+	Name  string
+	Type  types.Type
+	Init  Value
+	Tasks bool
 }
 
 // A Contract consists of three formulas that may contain permissions.
@@ -79,6 +81,14 @@ type Contract struct {
 	Decreases *Value
 	// Concurrent is set if the function can lock a mutex or start a goroutine.
 	Concurrent bool
+	// Gathers is set if the function starts tasks of a wait group.
+	Gathers bool
+	// Done is set if the function calls Done of a wait group that it got. It does
+	// so at its end, and only a go statement calls it.
+	Done bool
+	// Depth counts how often the tasks that the function starts, itself or in a
+	// function that it calls, start tasks themselves. It is 0 without tasks.
+	Depth int
 }
 
 // Writes reports whether a call can change memory that existed before.
