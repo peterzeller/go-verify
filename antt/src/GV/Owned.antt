@@ -60,6 +60,7 @@ part h K = record {
   locks = λ _. Option.none;
   held = λ _. false;
   rest = λ _. 𝟘;
+  out = λ _. 𝟘;
 }
 
 abbrev pub Sep : (Loc → Bool) → (Loc → Bool) → Type 0
@@ -248,6 +249,7 @@ part_same h h' K agree =
         locks = λ _. Option.none;
         held = λ _. false;
         rest = λ _. 𝟘;
+        out = λ _. 𝟘;
       })
       (fun_ext λ l. go l (K l) refl)
   where

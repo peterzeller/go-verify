@@ -193,7 +193,7 @@ func duty(b *strings.Builder, defs *definitions, p *ir.Contract, name, args stri
 		debts = lambda("now args result before l", out)
 	}
 	defs.owes[name] = owes
-	define(b, name+"_duty", "C.Duty "+args+" "+flat(defs.resultType(p)), atom("record { base = "+name+"; debts = "+flat(debts)+" }"))
+	define(b, name+"_duty", "C.Duty "+args+" "+flat(defs.resultType(p)), atom("record { base = "+name+"; debts = "+flat(debts)+"; gathers = false }"))
 }
 
 // concurrent prints the parts of the program that differ if the function locks

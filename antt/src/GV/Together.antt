@@ -2,9 +2,13 @@
 -- functions keep their contracts has no data race and no deadlock, and it ends
 -- under every schedule.
 --
--- The proof keeps two facts for each goroutine. Of memory that it has a share of,
--- it knows all writes. Of memory that it has for itself, it also knows all reads.
+-- Who has a share of some memory knows all writes to it, and each read is known
+-- to someone who has a share. So who has it for itself knows all reads as well.
 -- Shares move only with a step that passes on what happened before.
+--
+-- What a task gives back belongs to no goroutine until someone waits for it. The
+-- proof keeps it in a parcel: a goroutine that has ended and that only the proof
+-- knows about. It knows what the goroutine of the task knew when it was done.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌ as ◌+ⁿ◌, ◌<◌ as ◌<ⁿ◌, ◌≤◌ as ◌≤ⁿ◌
 from goverify.GV.Access use Is
 use goverify.GV.Cmd as C
@@ -12,21 +16,27 @@ from goverify.GV.Cmd use Calls, Code, Duty, Guard, Lends, Part, needs
 from goverify.GV.Expr use Says
 from goverify.GV.Facts use same_refl
 from goverify.GV.Goroutine use
-    Honest, Serves, all_pos, own_all, solid_later, solid_lent, solid_locked, solid_without
+    Alone, Honest, Serves, all_pos, own_all, solid_began, solid_gathered, solid_later, solid_lent,
+    solid_locked, solid_without
 from goverify.GV.Schedule use
     Accesses, All, Allowed, Before, Clock, Ends, Finished, Goroutine, Memory, Moves, Parked, Past,
-    Pick, Reading, Shown, Turn, Until, Writing, after_lock, after_share, after_spawn, after_unlock,
-    after_wake, append, either, ends, enter, fixed, fresh_memory, here, join, main, moves_lock,
-    moves_share, moves_spawn, moves_step, moves_unlock, moves_wake, noted, past, publish, read_by,
-    replace, stepped, there, tick, touches, until_step, until_visible
+    Pick, Reading, Shown, Turn, Until, Writing, after_await, after_begin, after_complete,
+    after_lock, after_share, after_spawn, after_unlock, after_wake, append, either, ends, enter,
+    fixed, fresh_memory, here, join, main, moves_await, moves_begin, moves_complete, moves_lock,
+    moves_share, moves_spawn, moves_step, moves_unlock, moves_wake, noted, past, read_by, replace,
+    stepped, there, tick, touches, until_step, until_visible
 use goverify.GV.Share as S
 from goverify.GV.Sound use same_eq
 from goverify.GV.Thread use
-    Action, At, Fine, Local, Locked, Meanwhile, Readable, Solid, Thread, Uses, act, all_of, asleep,
-    at, fails, fine_end, fine_lock, fine_share, fine_spawn, fine_step, fine_unlock, fine_wake,
+    Action, At, Fine, Gathered, Local, Locked, Meanwhile, Readable, Solid, Thread, Uses, act,
+    all_of, asleep, at, awaits, begins, completed, completes, ended, fails, fine_await, fine_begin,
+    fine_complete, fine_end, fine_lock, fine_share, fine_spawn, fine_step, fine_unlock, fine_wake,
     finished, guard_of, locks, reads, shares, spawns, steps, stop, unlocks, wakes, world, writes
-from goverify.GV.Vc use Agrees, Below, Grows, Keeps, freed, given, protected, starting, without
-from goverify.GV.World use Bounded, Full, Loc, Lock, Shares, Val, World, hold, same, seen
+from goverify.GV.Vc use
+    Agrees, Below, Grows, Keeps, Still, assigned, began, freed, given, protected, publish, right,
+    settled, starting, token, without
+use goverify.GV.World as W
+from goverify.GV.World use Bounded, Full, Loc, Lock, Pending, Shares, Val, World, hold, same, seen
 use native.Bool as N
 use native.Decide as D
 from native.Rat use ℚ, 𝟘, 𝟙, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
@@ -65,6 +75,27 @@ pub data Next (o : Calls) (t : Thread) : List Thread → Type 1 where
       → act o t ≡ spawns need w lent u k
       → Meanwhile (hold w λ l. w.own l - lent l) now
       → Next o t [ k now, u ]
+  next_begin :
+      {need : Type 0} {w now : World} {n : ℕ} {i : Lock} {p : Pending} {lent : Shares} {u : Thread}
+      {k : World → Thread}
+      → act o t ≡ begins need w n i lent u k
+      → i.task ≡ some p
+      → w.locks (token n) ≡ none
+      → Meanwhile (began w n lent p.due) now
+      → now.locks (token n) ≡ some i
+      → Next o t [ k now, u ]
+  next_complete : {w now : World} {n : ℕ} {i : Lock} {p : Pending} {k : World → Thread}
+      → act o t ≡ completes w n k
+      → w.locks (token n) ≡ some i
+      → i.task ≡ some p
+      → Meanwhile (completed w n p.due) now
+      → Next o t [ k now ]
+  next_await : {need : Type 0} {w now : World} {n : ℕ} {i : Lock} {p : Pending} {k : World → Thread}
+      → act o t ≡ awaits need w n k
+      → w.locks (token n) ≡ some i
+      → i.task ≡ some p
+      → Gathered o n i p w now
+      → Next o t [ k now ]
 
 pub data In : Thread → List Thread → Type 1 where
   first : {t : Thread} {ts : List Thread} → In t (t ∷ ts)
@@ -95,6 +126,9 @@ goes_of (locks n w l k) d = k
 goes_of (unlocks n w l k) d = k
 goes_of (shares n w l i k) d = k
 goes_of (spawns n w m u k) d = k
+goes_of (begins n w t i m u k) d = k
+goes_of (completes w t k) d = k
+goes_of (awaits n w t k) d = k
 goes_of _ d = d
 
 abbrev world_of : Action → World → World
@@ -103,6 +137,9 @@ world_of (locks n w l k) d = w
 world_of (unlocks n w l k) d = w
 world_of (shares n w l i k) d = w
 world_of (spawns n w m u k) d = w
+world_of (begins n w t i m u k) d = w
+world_of (completes w t k) d = w
+world_of (awaits n w t k) d = w
 world_of _ d = d
 
 abbrev place_of : Action → Loc → Loc
@@ -111,16 +148,25 @@ place_of (unlocks n w l k) d = l
 place_of (shares n w l i k) d = l
 place_of _ d = d
 
+abbrev task_of : Action → ℕ → ℕ
+task_of (begins n w t i m u k) d = t
+task_of (completes w t k) d = t
+task_of (awaits n w t k) d = t
+task_of _ d = d
+
 abbrev lock_of : Action → Lock → Lock
 lock_of (shares n w l i k) d = i
+lock_of (begins n w t i m u k) d = i
 lock_of _ d = d
 
 abbrev lent_of : Action → Shares → Shares
 lent_of (spawns n w m u k) d = m
+lent_of (begins n w t i m u k) d = m
 lent_of _ d = d
 
 abbrev new_of : Action → Thread → Thread
 new_of (spawns n w m u k) d = u
+new_of (begins n w t i m u k) d = u
 new_of _ d = d
 
 one : {o : Calls} {t : Thread} → Tree o t → (u : Thread) → In u (t ∷ []) → Tree o u
@@ -149,6 +195,9 @@ tree_of {o} {t} (fine_step {u = u} e n l v f) = tree (go (tree_of f))
     go h _ (next_unlock e' _ _) = absurd cc
     go h _ (next_share e' _ _) = absurd cc
     go h _ (next_spawn e' _) = absurd cc
+    go h _ (next_begin e' _ _ _ _) = absurd cc
+    go h _ (next_complete e' _ _ _) = absurd cc
+    go h _ (next_await e' _ _ _) = absurd cc
 tree_of {o} {t} (fine_wake {w = w} {k = k} e a f) = tree (go λ now z. tree_of (f now z))
   where
     go :
@@ -166,7 +215,10 @@ tree_of {o} {t} (fine_wake {w = w} {k = k} e a f) = tree (go λ now z. tree_of (
     go h _ (next_unlock e' _ _) = absurd cc
     go h _ (next_share e' _ _) = absurd cc
     go h _ (next_spawn e' _) = absurd cc
-tree_of {o} {t} (fine_lock {w = w} {l = l} {k = k} e n v a i known b f) =
+    go h _ (next_begin e' _ _ _ _) = absurd cc
+    go h _ (next_complete e' _ _ _) = absurd cc
+    go h _ (next_await e' _ _ _) = absurd cc
+tree_of {o} {t} (fine_lock {w = w} {l = l} {k = k} e n v a i known none_ b f) =
     tree (go λ now z. tree_of (f now z))
   where
     go :
@@ -185,7 +237,10 @@ tree_of {o} {t} (fine_lock {w = w} {l = l} {k = k} e n v a i known b f) =
     go h _ (next_unlock e' _ _) = absurd cc
     go h _ (next_share e' _ _) = absurd cc
     go h _ (next_spawn e' _) = absurd cc
-tree_of {o} {t} (fine_unlock {w = w} {l = l} {k = k} e n v a i known held full keeps f) =
+    go h _ (next_begin e' _ _ _ _) = absurd cc
+    go h _ (next_complete e' _ _ _) = absurd cc
+    go h _ (next_await e' _ _ _) = absurd cc
+tree_of {o} {t} (fine_unlock {w = w} {l = l} {k = k} e n v a i known none_ held full keeps f) =
     tree (go λ now z. tree_of (f now z))
   where
     go :
@@ -206,7 +261,10 @@ tree_of {o} {t} (fine_unlock {w = w} {l = l} {k = k} e n v a i known held full k
     go h _ (next_lock e' _ _) = absurd cc
     go h _ (next_share e' _ _) = absurd cc
     go h _ (next_spawn e' _) = absurd cc
-tree_of {o} {t} (fine_share {w = w} {l = l} {i = i} {k = k} e n v a full apart keeps f) =
+    go h _ (next_begin e' _ _ _ _) = absurd cc
+    go h _ (next_complete e' _ _ _) = absurd cc
+    go h _ (next_await e' _ _ _) = absurd cc
+tree_of {o} {t} (fine_share {w = w} {l = l} {i = i} {k = k} e n v a none_ full apart keeps f) =
     tree (go λ now z known. tree_of (f now z known))
   where
     go :
@@ -230,6 +288,9 @@ tree_of {o} {t} (fine_share {w = w} {l = l} {i = i} {k = k} e n v a full apart k
     go h _ (next_lock e' _ _) = absurd cc
     go h _ (next_unlock e' _ _) = absurd cc
     go h _ (next_spawn e' _) = absurd cc
+    go h _ (next_begin e' _ _ _ _) = absurd cc
+    go h _ (next_complete e' _ _ _) = absurd cc
+    go h _ (next_await e' _ _ _) = absurd cc
 tree_of {o} {t} (fine_spawn {w = w} {lent = lent} {j = j} {k = k} e n v a l g f) =
     tree (go (tree_of g) λ now z. tree_of (f now z))
   where
@@ -250,6 +311,91 @@ tree_of {o} {t} (fine_spawn {w = w} {lent = lent} {j = j} {k = k} e n v a l g f)
     go c h _ (next_lock e' _ _) = absurd cc
     go c h _ (next_unlock e' _ _) = absurd cc
     go c h _ (next_share e' _ _) = absurd cc
+    go c h _ (next_begin e' _ _ _ _) = absurd cc
+    go c h _ (next_complete e' _ _ _) = absurd cc
+    go c h _ (next_await e' _ _ _) = absurd cc
+tree_of {o} {t}
+      (fine_begin {w = w} {n = n} {i = i} {p = p} {lent = lent} {j = j} {k = k} e x v a task l mine
+        apart due g f) =
+    tree (go (λ new. tree_of (g new)) λ now z known. tree_of (f now z known))
+  where
+    go :
+        (w.locks (token n) ≡ none → Tree o (asleep (assigned w lent n i) j))
+        → ((now : World)
+            → Meanwhile (began w n lent p.due) now
+            → now.locks (token n) ≡ some i
+            → Tree o (k now))
+        → (us : List Thread) → Next o t us
+        → (v : Thread) → In v us
+        → Tree o v
+    go c h _
+          (next_begin {w = w'} {now = now} {n = n'} {i = i'} {p = p'} {u = u'} e' task' new z
+            known) =
+        let q = sym e ∙ e' in
+        let pw : w ≡ w' = ap (λ a. world_of a w) q in
+        let pn : n ≡ n' = ap (λ a. task_of a n) q in
+        let pi : i ≡ i' = ap (λ a. lock_of a i) q in
+        let pl = ap (λ a. lent_of a lent) q in
+        let pp : p ≡ p' = some_is (sym task ∙ rw pi task') in
+        two
+          (subst (Tree o) (ap (λ a. goes_of a (λ now. t) now) q)
+            (h now (rw (pw, pn, pl, pp) z) (rw (pn, pi) known)))
+          (subst (Tree o) (ap (λ a. new_of a t) q) (c (rw (pw, pn) new)))
+    go c h _ (next_step e') = absurd cc
+    go c h _ (next_wake e' _) = absurd cc
+    go c h _ (next_lock e' _ _) = absurd cc
+    go c h _ (next_unlock e' _ _) = absurd cc
+    go c h _ (next_share e' _ _) = absurd cc
+    go c h _ (next_spawn e' _) = absurd cc
+    go c h _ (next_complete e' _ _ _) = absurd cc
+    go c h _ (next_await e' _ _ _) = absurd cc
+tree_of {o} {t}
+      (fine_complete {w = w} {n = n} {i = i} {p = p} {k = k} e a known task held due claim f) =
+    tree (go λ now z. tree_of (f now z))
+  where
+    go :
+        ((now : World) → Meanwhile (completed w n p.due) now → Tree o (k now))
+        → (us : List Thread) → Next o t us
+        → (v : Thread) → In v us
+        → Tree o v
+    go h _ (next_complete {w = w'} {now = now} {n = n'} {i = i'} {p = p'} e' known' task' z) =
+        let q = sym e ∙ e' in
+        let pw : w ≡ w' = ap (λ a. world_of a w) q in
+        let pn : n ≡ n' = ap (λ a. task_of a n) q in
+        let pi : i ≡ i' = some_is (sym known ∙ rw (pw, pn) known') in
+        let pp : p ≡ p' = some_is (sym task ∙ rw pi task') in
+        one (subst (Tree o) (ap (λ a. goes_of a (λ now. t) now) q) (h now (rw (pw, pn, pp) z)))
+    go h _ (next_step e') = absurd cc
+    go h _ (next_wake e' _) = absurd cc
+    go h _ (next_lock e' _ _) = absurd cc
+    go h _ (next_unlock e' _ _) = absurd cc
+    go h _ (next_share e' _ _) = absurd cc
+    go h _ (next_spawn e' _) = absurd cc
+    go h _ (next_begin e' _ _ _ _) = absurd cc
+    go h _ (next_await e' _ _ _) = absurd cc
+tree_of {o} {t} (fine_await {w = w} {n = n} {k = k} e x v a i known p task low mine out f) =
+    tree (go λ now z. tree_of (f now z))
+  where
+    go :
+        ((now : World) → Gathered o n i p w now → Tree o (k now))
+        → (us : List Thread) → Next o t us
+        → (v : Thread) → In v us
+        → Tree o v
+    go h _ (next_await {w = w'} {now = now} {n = n'} {i = i'} {p = p'} e' known' task' z) =
+        let q = sym e ∙ e' in
+        let pw : w ≡ w' = ap (λ a. world_of a w) q in
+        let pn : n ≡ n' = ap (λ a. task_of a n) q in
+        let pi : i ≡ i' = some_is (sym known ∙ rw (pw, pn) known') in
+        let pp : p ≡ p' = some_is (sym task ∙ rw pi task') in
+        one (subst (Tree o) (ap (λ a. goes_of a (λ now. t) now) q) (h now (rw (pw, pn, pi, pp) z)))
+    go h _ (next_step e') = absurd cc
+    go h _ (next_wake e' _) = absurd cc
+    go h _ (next_lock e' _ _) = absurd cc
+    go h _ (next_unlock e' _ _) = absurd cc
+    go h _ (next_share e' _ _) = absurd cc
+    go h _ (next_spawn e' _) = absurd cc
+    go h _ (next_begin e' _ _ _ _) = absurd cc
+    go h _ (next_complete e' _ _ _) = absurd cc
 tree_of {o} {t} (fine_end {w = w} e a h) = tree go
   where
     go : (us : List Thread) → Next o t us → (v : Thread) → In v us → Tree o v
@@ -259,6 +405,9 @@ tree_of {o} {t} (fine_end {w = w} e a h) = tree go
     go _ (next_unlock e' _ _) = absurd cc
     go _ (next_share e' _ _) = absurd cc
     go _ (next_spawn e' _) = absurd cc
+    go _ (next_begin e' _ _ _ _) = absurd cc
+    go _ (next_complete e' _ _ _) = absurd cc
+    go _ (next_await e' _ _ _) = absurd cc
 
 -- ── Several goroutines
 
@@ -382,7 +531,6 @@ record Good (o : Calls) (g : Memory) (owner : Loc → Owner) (since : Loc → Pa
   placed : Placed g (world r.thread)
   closed : Closed g since (past r)
   wrote : (l : Loc) → 𝟘 < all_of (world r.thread) l → Before (g.wrote l) r.clock
-  read : (l : Loc) → all_of (world r.thread) l ≡ 𝟙 → Before (g.read l) r.clock
   -- The objects up to `end` are for this goroutine.
   end : ℕ
   until : Until o r.thread end
@@ -405,6 +553,18 @@ record Deposit (d : Guard) (g : Memory) (owner : Loc → Owner) (since : Loc →
       → (x : Loc) → protected d at_ x ≡ true
       → Before (g.wrote x) p.clock × Before (g.read x) p.clock
 
+-- `u` is one of the goroutines.
+data Has : Goroutine → List Goroutine → Type 1 where
+  has_first : {u : Goroutine} {rs : List Goroutine} → Has u (u ∷ rs)
+  has_later : {u r : Goroutine} {rs : List Goroutine} → Has u rs → Has u (r ∷ rs)
+
+-- Someone who has a share of `l` knows what the goroutine `i` did at its moment `n`.
+record Holder (rs : List Goroutine) (l : Loc) (i n : ℕ) : Type 1 where
+  u : Goroutine
+  has : Has u rs
+  some_ : 𝟘 < all_of (world u.thread) l
+  knows : n ≤ⁿ u.clock i
+
 abbrev counted : Bool → ℕ
 counted true = 1
 counted false = 0
@@ -426,7 +586,7 @@ total [] l = 𝟘
 total (r ∷ rs) l = all_of (world r.thread) l + total rs l
 
 record Fits (o : Calls) (g : Memory) (owner : Loc → Owner) (since : Loc → Past)
-    (rs : List Goroutine) : Type 0 where
+    (rs : List Goroutine) : Type 1 where
   total_ : (l : Loc) → total rs l ≤ 𝟙
   others : (l : Loc) → theirs (owner l) ≡ false → total rs l ≤ 𝟘
   fresh : (l : Loc) → g.next ≤ⁿ l.0 → owner l ≡ unused
@@ -434,12 +594,16 @@ record Fits (o : Calls) (g : Memory) (owner : Loc → Owner) (since : Loc → Pa
   shared : (l : Loc) (i : Lock) → g.locks l ≡ some i → owner l ≡ frozen
   free : (l : Loc) (i : Lock)
       → g.locks l ≡ some i
+      → i.task ≡ none
       → g.taken l ≡ false
       → Deposit (guard_of o i) g owner since l
   passed : (l : Loc) → Closed g since (g.passed l)
+  untaken : (l : Loc) → g.locks l ≡ none → g.taken l ≡ false
   holders : (l : Loc) → sum_of (holds l) rs ≡ counted (g.taken l)
   named : (i : ℕ) → sum_of (is_named i) rs ≤ⁿ 1
   unnamed : (i : ℕ) → g.names ≤ⁿ i → sum_of (is_named i) rs ≡ 0
+  -- As long as no share is lost, the reads are known, too.
+  readers : (l : Loc) → total rs l ≡ 𝟙 → (i n : ℕ) → g.read l i n → Holder rs l i n
 
 record Inv (o : Calls) (g : Memory) (rs : List Goroutine) : Type 1 where
   owner : Loc → Owner
@@ -447,6 +611,64 @@ record Inv (o : Calls) (g : Memory) (rs : List Goroutine) : Type 1 where
   since : Loc → Past
   good : All (Good o g owner since) rs
   fits : Fits o g owner since rs
+
+-- What the task `t` gives back, until someone waits for it. It is marked with the
+-- number of the task, so that no two tasks have the same parcel.
+abbrev mark : ℕ → Shares
+mark t l = cond (same l (token t)) 𝟙 𝟘
+
+record Parcel (o : Calls) (g : Memory) (t : ℕ) (i : Lock) (p : Pending) (gs : List Goroutine)
+    : Type 1 where
+  q : Goroutine
+  v : World
+  has : Has q gs
+  thread : q.thread ≡ ended v
+  own : v.own ≡ p.due
+  rest : v.rest ≡ λ _. 𝟘
+  out : v.out ≡ mark t
+  passed : Within (past q) (g.passed (token t))
+  claim :
+      (v' : World) → Still p.due v v' → Says (o.claim i.kind i.param (W.past p) (settled v' p.due))
+
+-- Once a task is done, there is a parcel for it, or someone waited for it before.
+abbrev Tasks : Calls → Memory → (Loc → Owner) → List Goroutine → Type 1
+Tasks o g owner gs =
+    (t : ℕ) (i : Lock) (p : Pending)
+    → g.locks (token t) ≡ some i
+    → i.task ≡ some p
+    → g.taken (token t) ≡ false
+    → (owner (right t) ≡ frozen) ⊎ Parcel o g t i p gs
+
+tasks_stay : {o : Calls} {g g' : Memory} {owner owner' : Loc → Owner} {gs : List Goroutine}
+    → ((t : ℕ) (i : Lock) (p : Pending)
+        → g'.locks (token t) ≡ some i
+        → i.task ≡ some p
+        → g'.taken (token t) ≡ false
+        → (g.locks (token t) ≡ some i)
+          × (g.taken (token t) ≡ false)
+          × Within (g.passed (token t)) (g'.passed (token t)))
+    → ((l : Loc) → owner l ≡ frozen → owner' l ≡ frozen)
+    → Tasks o g owner gs
+    → Tasks o g' owner' gs
+tasks_stay {o} {g} {g'} {owner} {owner'} {gs} f keep h t i p e k n =
+    let (a, b, c) = f t i p e k n in go c (h t i p a k b)
+  where
+    go :
+        Within (g.passed (token t)) (g'.passed (token t))
+        → (owner (right t) ≡ frozen) ⊎ Parcel o g t i p gs
+        → (owner' (right t) ≡ frozen) ⊎ Parcel o g' t i p gs
+    go c (inl a) = inl (keep (right t) a)
+    go c (inr a) = inr (record {
+      q = a.q;
+      v = a.v;
+      has = a.has;
+      thread = a.thread;
+      own = a.own;
+      rest = a.rest;
+      out = a.out;
+      passed = within_trans a.passed c;
+      claim = a.claim;
+    })
 
 -- ── One goroutine and the others
 
@@ -481,6 +703,52 @@ every {κ} : {P : Goroutine → Type κ} (rs : List Goroutine)
     → All P rs
 every [] f = tt
 every (r ∷ rs) f = (f r rs here, every rs λ u rest p. f u (r ∷ rest) (there p))
+
+all_has {κ} :
+    {P : Goroutine → Type κ} {rs : List Goroutine} {u : Goroutine} → All P rs → Has u rs → P u
+all_has a has_first = a.0
+all_has a (has_later h) = all_has a.1 h
+
+has_all {κ} :
+    {P : Goroutine → Type κ} (rs : List Goroutine) → ((u : Goroutine) → Has u rs → P u) → All P rs
+has_all [] f = tt
+has_all (r ∷ rs) f = (f r has_first, has_all rs λ u h. f u (has_later h))
+
+pick_has :
+    {rs rest : List Goroutine} {r u : Goroutine} → Pick rs r rest → Has u rs → (u ≡ r) ⊎ Has u rest
+pick_has here has_first = inl refl
+pick_has here (has_later h) = inr h
+pick_has (there p) has_first = inr has_first
+pick_has {rest = v ∷ rest} {r = r} {u = u} (there p) (has_later h) = go (pick_has p h)
+  where
+    go : (u ≡ r) ⊎ Has u rest → (u ≡ r) ⊎ Has u (v ∷ rest)
+    go (inl e) = inl e
+    go (inr h) = inr (has_later h)
+
+has_pick :
+    {rs : List Goroutine} {u : Goroutine} → Has u rs → (rest : List Goroutine) × Pick rs u rest
+has_pick has_first = (_, here)
+has_pick {rs = r ∷ rs} (has_later h) = let (rest, p) = has_pick h in (r ∷ rest, there p)
+
+has_left : {us rs : List Goroutine} {u : Goroutine} → Has u us → Has u (append us rs)
+has_left has_first = has_first
+has_left (has_later h) = has_later (has_left h)
+
+has_right :
+    (us : List Goroutine) {rs : List Goroutine} {u : Goroutine} → Has u rs → Has u (append us rs)
+has_right [] h = h
+has_right (v ∷ us) h = has_later (has_right us h)
+
+has_split : (us : List Goroutine) {rs : List Goroutine} {u : Goroutine}
+    → Has u (append us rs)
+    → Has u us ⊎ Has u rs
+has_split [] h = inr h
+has_split (v ∷ us) has_first = inl has_first
+has_split (v ∷ us) {rs = rs} {u = u} (has_later h) = go (has_split us h)
+  where
+    go : Has u us ⊎ Has u rs → Has u (v ∷ us) ⊎ Has u rs
+    go (inl h) = inl (has_later h)
+    go (inr h) = inr h
 
 pick_total : {rs rest : List Goroutine} {r : Goroutine}
     → Pick rs r rest
@@ -522,6 +790,116 @@ put_sum :
 put_sum f (here {rs = rs}) us = append_sum f us rs
 put_sum f (there p) us = let h = put_sum f p us in omega h
 
+lift_pick : {rs rest : List Goroutine} {r : Goroutine} (gs : List Goroutine)
+    → Pick rs r rest
+    → Pick (append rs gs) r (append rest gs)
+lift_pick gs here = here
+lift_pick gs (there p) = there (lift_pick gs p)
+
+lift_right : (rs : List Goroutine) {gs rest : List Goroutine} {q : Goroutine}
+    → Pick gs q rest
+    → Pick (append rs gs) q (append rs rest)
+lift_right [] p = p
+lift_right (r ∷ rs) p = there (lift_right rs p)
+
+-- `rs` are the goroutines `us` and the goroutines `rest`.
+record Joined (us rest rs : List Goroutine) : Type 1 where
+  shares_ : (l : Loc) → total rs l ≡ total us l + total rest l
+  sums : (f : Goroutine → ℕ) → sum_of f rs ≡ sum_of f us +ⁿ sum_of f rest
+  left_ : (u : Goroutine) → Has u us → Has u rs
+  right_ : (u : Goroutine) → Has u rest → Has u rs
+  either_ : (u : Goroutine) → Has u rs → Has u us ⊎ Has u rest
+
+joined_all {κ} : {us rest rs : List Goroutine} {P : Goroutine → Type κ}
+    → Joined us rest rs
+    → All P us
+    → All P rest
+    → All P rs
+joined_all {us} {rest} {rs} {P} j a b = has_all rs λ u h. go u (j.either_ u h)
+  where
+    go : (u : Goroutine) → Has u us ⊎ Has u rest → P u
+    go u (inl h) = all_has a h
+    go u (inr h) = all_has b h
+
+appended : (us rs : List Goroutine) → Joined us rs (append us rs)
+appended us rs = record {
+  shares_ = append_total us rs;
+  sums = λ f. append_sum f us rs;
+  left_ = λ u h. has_left h;
+  right_ = λ u h. has_right us h;
+  either_ = λ u h. has_split us h;
+}
+
+put_has : {rs rest : List Goroutine} {r : Goroutine} (p : Pick rs r rest) (us : List Goroutine)
+    → Joined us rest (replace p us)
+put_has (here {rs = rs}) us = appended us rs
+put_has (there {u = v} {rest = rest} p) us = record {
+  shares_ = put_total (there {u = v} p) us;
+  sums = λ f. put_sum f (there {u = v} p) us;
+  left_ = λ u h. has_later ((put_has p us).left_ u h);
+  right_ = λ u h. right_ (put_has p us) u h;
+  either_ = λ u h. either_ (put_has p us) u h;
+}
+  where
+    right_ :
+        Joined us rest (replace p us)
+        → (u : Goroutine) → Has u (v ∷ rest)
+        → Has u (v ∷ replace p us)
+    right_ j _ has_first = has_first
+    right_ j u (has_later h) = has_later (j.right_ u h)
+
+    more : {u : Goroutine} → Has u us ⊎ Has u rest → Has u us ⊎ Has u (v ∷ rest)
+    more (inl h) = inl h
+    more (inr h) = inr (has_later h)
+
+    either_ :
+        Joined us rest (replace p us)
+        → (u : Goroutine) → Has u (v ∷ replace p us)
+        → Has u us ⊎ Has u (v ∷ rest)
+    either_ j _ has_first = inr has_first
+    either_ j u (has_later h) = more (j.either_ u h)
+
+-- The same with the parcels `gs` behind, and `es` new ones
+put_more :
+    {rs rest : List Goroutine} {r : Goroutine} (p : Pick rs r rest) (us es gs : List Goroutine)
+    → Joined (append us es) (append rest gs) (append (replace p us) (append es gs))
+put_more {rest = rest} p us es gs = record {
+  shares_ = λ l.
+      append_total (replace p us) (append es gs) l
+      ∙ rw (put_total p us l, append_total es gs l, append_total us es l, append_total rest gs l)
+          (S.sum_four (total us l) (total rest l) (total es l) (total gs l));
+  sums = λ f. omega (append_sum f (replace p us) (append es gs), put_sum f p us, append_sum f es gs,
+      append_sum f us es, append_sum f rest gs);
+  left_ = λ u h. left_ u (has_split us h);
+  right_ = λ u h. right_ u (has_split rest h);
+  either_ = λ u h. either_ u (has_split (replace p us) h);
+}
+  where
+    j : Joined us rest (replace p us)
+    j = put_has p us
+
+    left_ : (u : Goroutine) → Has u us ⊎ Has u es → Has u (append (replace p us) (append es gs))
+    left_ u (inl h) = has_left (j.left_ u h)
+    left_ u (inr h) = has_right (replace p us) (has_left h)
+
+    right_ : (u : Goroutine) → Has u rest ⊎ Has u gs → Has u (append (replace p us) (append es gs))
+    right_ u (inl h) = has_left (j.right_ u h)
+    right_ u (inr h) = has_right (replace p us) (has_right es h)
+
+    first_ : (u : Goroutine) → Has u us ⊎ Has u rest → Has u (append us es) ⊎ Has u (append rest gs)
+    first_ u (inl h) = inl (has_left h)
+    first_ u (inr h) = inr (has_left h)
+
+    second : (u : Goroutine) → Has u es ⊎ Has u gs → Has u (append us es) ⊎ Has u (append rest gs)
+    second u (inl h) = inl (has_right us h)
+    second u (inr h) = inr (has_right rest h)
+
+    either_ : (u : Goroutine)
+        → Has u (replace p us) ⊎ Has u (append es gs)
+        → Has u (append us es) ⊎ Has u (append rest gs)
+    either_ u (inl h) = first_ u (j.either_ u h)
+    either_ u (inr h) = second u (has_split es h)
+
 one_low : {w : World} → Solid w → (l : Loc) → 𝟘 ≤ all_of w l
 one_low h l = S.trans (h.valid l).low (own_all h l)
 
@@ -542,7 +920,6 @@ record Stays (g g' : Memory) (owner owner' : Loc → Owner) (since since' : Loc 
   locks : Grows g.locks g'.locks
   heap : (l : Loc) → 𝟘 < total rest l → g'.heap l ≡ g.heap l
   wrote : (l : Loc) → 𝟘 < total rest l → (i n : ℕ) → g'.wrote l i n → g.wrote l i n
-  read : (l : Loc) → 𝟙 ≤ total rest l → (i n : ℕ) → g'.read l i n → g.read l i n
   rooms : (l : Loc) (i : ℕ) → 0 <ⁿ sum_of (is_named i) rest → owner l ≡ room i → owner' l ≡ room i
   since_ : (l : Loc) (i : Lock) → g.locks l ≡ some i → since' l ≡ since l
 
@@ -574,7 +951,6 @@ others_stay {o} {g} {g'} {owner} {owner'} {since} {since'} rest s a = every rest
       };
       closed = closed_stays {g = g} {g' = g'} {p = past v} s.locks s.since_ h.closed;
       wrote = λ l z i n e. h.wrote l z i n (s.wrote l (some_ l z) i n e);
-      read = λ l z i n e. h.read l z i n (s.read l (all_ l z) i n e);
       end = h.end;
       until = h.until;
       below = omega (h.below, s.next);
@@ -590,11 +966,6 @@ others_stay {o} {g} {g'} {owner} {owner'} {since} {since'} rest s a = every rest
         some_ : (l : Loc) → 𝟘 < all_of (world v.thread) l → 𝟘 < total rest l
         some_ l z =
             rw (pick_total p l) (S.sum_pos (all_of (world v.thread) l) (total vs l) z (low_ l))
-
-        all_ : (l : Loc) → all_of (world v.thread) l ≡ 𝟙 → 𝟙 ≤ total rest l
-        all_ l z = rw (pick_total p l) (
-            S.trans (S.le_of_eq (sym z))
-              (S.sum_fst (all_of (world v.thread) l) (total vs l) _ (low_ l) (S.le_refl _)))
 
         me_named : 0 <ⁿ sum_of (is_named v.name) rest
         me_named = omega (pick_sum (is_named v.name) p, ap counted (same_name v.name))
@@ -651,22 +1022,36 @@ until_above : {o : Calls} {t : Thread} {e : ℕ} → Fine o t → Until o t e �
 until_above {o} {t} (fine_step a n l v f) h =
     let k = until_above f (until_next a h) in omega (k, l.next)
 until_above {o} {t} (fine_wake a w f) h = omega (until_end (visible o t a tt) h)
-until_above {o} {t} (fine_lock a n v w i known low f) h = omega (until_end (visible o t a tt) h)
-until_above {o} {t} (fine_unlock a n v w i known has full keeps f) h =
+until_above {o} {t} (fine_lock a n v w i known none_ low f) h =
     omega (until_end (visible o t a tt) h)
-until_above {o} {t} (fine_share a n v w full apart keeps f) h =
+until_above {o} {t} (fine_unlock a n v w i known none_ has full keeps f) h =
+    omega (until_end (visible o t a tt) h)
+until_above {o} {t} (fine_share a n v w none_ full apart keeps f) h =
     omega (until_end (visible o t a tt) h)
 until_above {o} {t} (fine_spawn a n v w l child f) h = omega (until_end (visible o t a tt) h)
+until_above {o} {t} (fine_begin a n v w task l mine apart due child f) h =
+    omega (until_end (visible o t a tt) h)
+until_above {o} {t} (fine_complete a w known task has due claim f) h =
+    omega (until_end (visible o t a tt) h)
+until_above {o} {t} (fine_await a n v w i known q task low mine out f) h =
+    omega (until_end (visible o t a tt) h)
 until_above {o} {t} (fine_end a w n) h = omega (until_end (visible o t a tt) h)
 
 pub reaches : {o : Calls} {t : Thread} → Fine o t → (e : ℕ) × Until o t e
 reaches {o} {t} (fine_step a n l v f) = let (e, h) = reaches f in (e, until_step a h)
 reaches {o} {t} (fine_wake a w f) = (_, until_visible (visible o t a tt))
-reaches {o} {t} (fine_lock a n v w i known low f) = (_, until_visible (visible o t a tt))
-reaches {o} {t} (fine_unlock a n v w i known has full keeps f) =
+reaches {o} {t} (fine_lock a n v w i known none_ low f) = (_, until_visible (visible o t a tt))
+reaches {o} {t} (fine_unlock a n v w i known none_ has full keeps f) =
     (_, until_visible (visible o t a tt))
-reaches {o} {t} (fine_share a n v w full apart keeps f) = (_, until_visible (visible o t a tt))
+reaches {o} {t} (fine_share a n v w none_ full apart keeps f) =
+    (_, until_visible (visible o t a tt))
 reaches {o} {t} (fine_spawn a n v w l child f) = (_, until_visible (visible o t a tt))
+reaches {o} {t} (fine_begin a n v w task l mine apart due child f) =
+    (_, until_visible (visible o t a tt))
+reaches {o} {t} (fine_complete a w known task has due claim f) =
+    (_, until_visible (visible o t a tt))
+reaches {o} {t} (fine_await a n v w i known q task low mine out f) =
+    (_, until_visible (visible o t a tt))
 reaches {o} {t} (fine_end a w n) = (_, until_visible (visible o t a tt))
 
 -- ── The invariant after a step
@@ -704,13 +1089,14 @@ solid_start {w} {m} hw h = record {
   low = λ l. S.le_refl 𝟘;
   total = λ l. S.trans (S.le_of_eq (S.sum_zero (m l) 𝟘 refl)) (S.trans (h l).1 (hw.valid l).high);
   fresh = λ l f. refl;
+  back = λ l. S.le_refl 𝟘;
 }
 
 and_split : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
 and_split true b e = (refl, e)
 and_split false b e = absurd (false≢true e)
 
-cases_ {κ} : {A B : Type 0} {C : Type κ} → (A → C) → (B → C) → A ⊎ B → C
+cases_ {κ ι μ} : {A : Type κ} {B : Type ι} {C : Type μ} → (A → C) → (B → C) → A ⊎ B → C
 cases_ f g (inl a) = f a
 cases_ f g (inr b) = g b
 
@@ -736,6 +1122,22 @@ room_name {i} e = ap name_ e
     name_ : Owner → ℕ
     name_ (room k) = k
     name_ _ = i
+
+-- Who has nothing of `l` isn't the one who knows its reads.
+nobody_holds :
+    {o : Calls} {g : Memory} {owner : Loc → Owner} {since : Loc → Past} {l : Loc} {i n : ℕ}
+    (rs : List Goroutine)
+    → All (Good o g owner since) rs
+    → total rs l ≡ 𝟘
+    → ¬ Holder rs l i n
+nobody_holds {o} {g} {owner} {since} {l} rs a e h =
+    let (rest, p) = has_pick h.has in
+    let (b, c) = pick_all p a in
+    h.some_ (
+      S.trans
+        (S.sum_fst (all_of (world h.u.thread) l) (total rest l) _ (total_low rest c l)
+          (S.le_refl _))
+        (S.le_of_eq (sym (pick_total p l) ∙ e)))
 
 mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : Pick rs r rest)
     (inv : Inv o g rs) {w : World} (at_w : world r.thread ≡ w) where
@@ -816,14 +1218,70 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
   not_mine : (i : ℕ) → 0 <ⁿ sum_of (is_named i) rest → ¬ (i ≡ r.name)
   not_mine i h e = omega (h, ap (λ i. sum_of (is_named i) rest) e, my_name)
 
-  abbrev Out : List Goroutine → Memory → Type 1
-  Out us g' = Next o r.thread (threads us) × Inv o g' (replace p us)
-
   knows_writes : (l : Loc) → 𝟘 < all_of w l → Before (g.wrote l) r.clock
   knows_writes l z = me.wrote l (subst (λ v. 𝟘 < all_of v l) (sym at_w) z)
 
+  -- Someone else who has a share of `l` knows the access, or this goroutine has
+  -- one and knows it.
+  known_by : (l : Loc)
+      → total rs l ≡ 𝟙
+      → (i n : ℕ) → g.read l i n
+      → (𝟘 < all_of w l × n ≤ⁿ r.clock i) ⊎ Holder rest l i n
+  known_by l z i n x = let h = inv.fits.readers l z i n x in go h (pick_has p h.has)
+    where
+      go : (h : Holder rs l i n)
+          → (h.u ≡ r) ⊎ Has h.u rest
+          → (𝟘 < all_of w l × n ≤ⁿ r.clock i) ⊎ Holder rest l i n
+      go h (inl e) = inl (subst (λ v. 𝟘 < all_of v l) (ap (λ u. world u.thread) e ∙ at_w) h.some_,
+          subst (λ u. n ≤ⁿ u.clock i) e h.knows)
+      go h (inr a) = inr (record { u = h.u; has = a; some_ = h.some_; knows = h.knows })
+
+  -- All shares are here if it has everything.
+  all_here : (l : Loc) → all_of w l ≡ 𝟙 → (total rs l ≡ 𝟙) × (total rest l ≡ 𝟘)
+  all_here l z =
+      let n : total rest l ≡ 𝟘 =
+        (S.sum_rest (all_of w l) 𝟘 (total rest l) z (S.le_refl 𝟘) (rest_low l) (
+          S.trans (S.le_of_eq (ap (λ a. a + total rest l) (S.sum_zero (all_of w l) 𝟘 refl)))
+            (at_most l))).1 in
+      (sum_ l ∙ S.sum_zero (all_of w l) (total rest l) n ∙ z, n)
+
   knows_reads : (l : Loc) → all_of w l ≡ 𝟙 → Before (g.read l) r.clock
-  knows_reads l z = me.read l (ap (λ v. all_of v l) at_w ∙ z)
+  knows_reads l z i n x =
+      cases_ (λ a. a.1) (λ a. absurd (nobody_holds rest them (all_here l z).1 a))
+        (known_by l (all_here l z).0 i n x)
+
+  -- The reads are still known after a step in which no share of `l` is lost. `us`
+  -- are this goroutine afterwards and the ones that it started.
+  still_known : {us : List Goroutine} (l : Loc)
+      → All (λ u. ((j : ℕ) → r.clock j ≤ⁿ u.clock j) × (𝟘 ≤ all_of (world u.thread) l)) us
+      → total us l ≤ all_of w l
+      → total us l + total rest l ≡ 𝟙
+      → (i n : ℕ) → g.read l i n ⊎ (𝟘 < all_of w l × n ≤ⁿ r.clock i)
+      → Holder us l i n ⊎ Holder rest l i n
+  still_known {us} l a less z i n x =
+      cases_ (λ b. cases_ mine_ inr (known_by l whole_ i n b)) mine_ x
+    where
+      back_ : all_of w l ≤ total us l
+      back_ = S.none_lost (total us l) (all_of w l) (total rest l) less (at_most l) z
+
+      whole_ : total rs l ≡ 𝟙
+      whole_ = sum_ l ∙ ap (λ a. a + total rest l) (S.antisymm back_ less) ∙ z
+
+      find : (us : List Goroutine)
+          → All (λ u. ((j : ℕ) → r.clock j ≤ⁿ u.clock j) × (𝟘 ≤ all_of (world u.thread) l)) us
+          → n ≤ⁿ r.clock i
+          → 𝟘 < total us l
+          → Holder us l i n
+      find [] a k h = absurd (h (S.le_refl 𝟘))
+      find (u ∷ us) ((b, c), a) k h =
+          cases_ (λ d. record { u = u; has = has_first; some_ = d; knows = omega (k, b i) })
+            (λ d.
+              let y = find us a k d in
+              record { u = y.u; has = has_later y.has; some_ = y.some_; knows = y.knows })
+            (S.one_some (all_of (world u.thread) l) (total us l) c h)
+
+      mine_ : 𝟘 < all_of w l × n ≤ⁿ r.clock i → Holder us l i n ⊎ Holder rest l i n
+      mine_ (h, k) = inl (find us a k (S.lt_le h back_))
 
   reads_own : Readable r.thread → (l : Loc) → reads r.thread l → 𝟘 < all_of w l
   reads_own h l c = own_some l (subst (λ v. 𝟘 < v.own l) at_w (h l c))
@@ -832,6 +1290,41 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
   reading : Readable r.thread → Reading g r
   reading h l c =
       let z = reads_own h l c in (knows_writes l z, ap (λ v. v.heap l) at_w ∙ my.heap l z)
+
+never : (b : Bool) {k : Bool} → k ≡ false → (not b && k) ≡ false
+never true e = refl
+never false e = e
+
+mark_low : (t : ℕ) (x : Loc) → 𝟘 ≤ mark t x
+mark_low t x = go (same x (token t))
+  where
+    go : (b : Bool) → 𝟘 ≤ cond b 𝟙 𝟘
+    go true = S.weaken S.zero_one
+    go false = S.le_refl 𝟘
+
+-- What a step leads to: what becomes of the goroutine, `us`, and the invariant
+-- for all goroutines `rs'` with the parcels `gs'`
+record Went (o : Calls) (r : Goroutine) (g' : Memory) (us gs' rs' : List Goroutine) : Type 1 where
+  next : Next o r.thread (threads us)
+  inv : Inv o g' rs'
+  tasks : Tasks o g' inv.owner gs'
+
+joined_holder : {us rest rs : List Goroutine} {l : Loc} {i n : ℕ}
+    → Joined us rest rs
+    → Holder us l i n ⊎ Holder rest l i n
+    → Holder rs l i n
+joined_holder j (inl h) = record {
+  u = h.u;
+  has = j.left_ h.u h.has;
+  some_ = h.some_;
+  knows = h.knows;
+}
+joined_holder j (inr h) = record {
+  u = h.u;
+  has = j.right_ h.u h.has;
+  some_ = h.some_;
+  knows = h.knows;
+}
 
 -- ── A step that others can't see
 
@@ -989,18 +1482,6 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
       go (new a b) = absurd ((clean_ l a b i n).0 x)
       go (beyond a b) = knows_writes p inv refl l (S.lt_le z (less l (inr b))) i n x
 
-  before_r : (l : Loc) → all_of v l ≡ 𝟙 → Before ((stepped g r u).read l) r.clock
-  before_r l z i n (inr (a, b, c)) = omega c
-  before_r l z i n (inl x) = go (where_ w.next v.next l.0)
-    where
-      whole : all_of v l ≤ all_of w l → all_of w l ≡ 𝟙
-      whole a = S.antisymm ((my p inv refl).solid.total l) (S.trans (S.le_of_eq (sym z)) a)
-
-      go : Where_ w.next v.next l.0 → n ≤ⁿ r.clock i
-      go (old a) = knows_reads p inv refl l (whole (less l (inl a))) i n x
-      go (new a b) = absurd ((clean_ l a b i n).1 x)
-      go (beyond a b) = knows_reads p inv refl l (whole (less l (inr b))) i n x
-
   good_ : Good o (stepped g r u) owner_ inv.since (record r { thread = u })
   good_ = record {
     fine = f;
@@ -1015,22 +1496,22 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
         let (a, b) = mine.closed m i (rw (sym h.locks) k) in
         (a, (b.0, λ l j c. rw h.locks (b.1 l j c)));
     wrote = before_w;
-    read = before_r;
     end = mine.end;
     until = goes;
     below = mine.below;
     rooms = λ l a b. rw (after_span w.next a) (mine.rooms l (omega (a, h.next)) b);
   }
 
-  totals : (l : Loc) → total (replace p [ record r { thread = u } ]) l ≡ all_of v l + total rest l
-  totals l =
-      put_total p [ record r { thread = u } ] l
-      ∙ ap (λ n. n + total rest l) (S.sum_zero (all_of v l) 𝟘 refl)
+  totals : {rs' : List Goroutine}
+      → Joined [ record r { thread = u } ] rest rs'
+      → (l : Loc) → total rs' l ≡ all_of v l + total rest l
+  totals j l = j.shares_ l ∙ ap (λ n. n + total rest l) (S.sum_zero (all_of v l) 𝟘 refl)
 
-  lower_total : (l : Loc)
-      → (l.0 <ⁿ w.next) ⊎ (v.next ≤ⁿ l.0)
-      → total (replace p [ record r { thread = u } ]) l ≤ total rs l
-  lower_total l a = S.trans (S.le_of_eq (totals l)) (
+  lower_total : {rs' : List Goroutine}
+      → Joined [ record r { thread = u } ] rest rs'
+      → (l : Loc) → (l.0 <ⁿ w.next) ⊎ (v.next ≤ⁿ l.0)
+      → total rs' l ≤ total rs l
+  lower_total j l a = S.trans (S.le_of_eq (totals j l)) (
       S.trans (S.sum_mono (all_of v l) (all_of w l) (total rest l) (less l a))
         (S.le_of_eq (sym (sum_ p inv refl l))))
 
@@ -1041,56 +1522,83 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
     locks = λ l i k. k;
     heap = λ l z. untouched l (not_touched l λ c. z (S.le_of_eq (not_theirs l c)));
     wrote = λ l z i n. cases_ (λ x. x) λ x. absurd (z (S.le_of_eq (not_theirs l x.0)));
-    read = λ l z i n. cases_ (λ x. x) λ x. absurd (reads_ l x.0 (no_share l z));
     rooms = λ l i a b. others_owner l (λ c. not_mine p inv refl i a (room_name (sym b ∙ c))) ∙ b;
     since_ = λ l i k. refl;
   }
-    where
-      no_share : (l : Loc) → 𝟙 ≤ total rest l → all_of w l ≤ 𝟘
-      no_share l z = S.rest_none (all_of w l) (total rest l) (at_most p inv refl l) z
 
-  after_step : Out p inv refl [ record r { thread = u } ] (stepped g r u)
-  after_step = (next_step e,
-      record {
-        owner = owner_;
-        since = inv.since;
-        good =
-            put_all p [ record r { thread = u } ] (good_, tt)
-              (others_stay rest stays (them p inv refl));
-        fits = record {
-          total_ = λ l. most l (where_ w.next v.next l.0);
-          others = λ l k. none_ l k (where_ w.next v.next l.0);
-          fresh = λ l a.
-              let b = inv.fits.fresh l a in
-              others_owner l (λ c. let d = sym b ∙ c in absurd cc) ∙ b;
-          clean = λ l b i n.
-              let same_ = same_owner l b in
-              let c = inv.fits.clean l (ap blank (sym same_) ∙ b) i n in
-              (cases_ c.0 λ x. written_blank l b (touched_owner l x.0),
-                cases_ c.1 λ x.
-                  let d = has_some p inv refl l (reads_ l x.0) in
-                  absurd (false≢true (ap blank (sym (same_ ∙ d)) ∙ b)));
-          shared = λ l i k.
-              let b = inv.fits.shared l i k in
-              others_owner l (λ c. let d = sym b ∙ c in absurd cc) ∙ b;
-          free = λ l i k n. carry (inv.fits.free l i k n) refl refl refl λ x b.
-              let no_touch = not_touched x λ c. kept_touched x b (touched_owner x c) in
-              (others_owner x (λ c. let d = sym b ∙ c in absurd cc) ∙ b, untouched x no_touch,
-                λ i n. cases_ (λ y. y) λ y. absurd (false≢true (sym no_touch ∙ y.0)),
-                λ i n.
-                  cases_ (λ y. y)
-                    λ y. let d = sym b ∙ has_some p inv refl x (reads_ x y.0) in absurd cc);
-          passed = λ l m i k. inv.fits.passed l m i k;
-          holders = λ l.
-              put_sum (holds l) p [ record r { thread = u } ]
-              ∙ omega (held_by p inv refl l, ap (λ f. counted (f l)) h.held);
-          named = λ i. omega (put_sum (is_named i) p [ record r { thread = u } ],
-              pick_sum (is_named i) p, inv.fits.named i);
-          unnamed = λ i a. omega (put_sum (is_named i) p [ record r { thread = u } ],
-              pick_sum (is_named i) p, inv.fits.unnamed i a);
-        };
-      })
+  after_step : {rs' gs : List Goroutine}
+      → Joined [ record r { thread = u } ] rest rs'
+      → Tasks o g inv.owner gs
+      → Went o r (stepped g r u) [ record r { thread = u } ] gs rs'
+  after_step {rs' = rs'} j ts = record {
+    next = next_step e;
+    tasks =
+        tasks_stay (λ t i p_ a b c. (a, c, (λ i. omega, λ l i k. k)))
+          (λ l a. others_owner l (λ c. let d = sym a ∙ c in absurd cc) ∙ a) ts;
+    inv = record {
+      owner = owner_;
+      since = inv.since;
+      good = joined_all j (good_, tt) (others_stay rest stays (them p inv refl));
+      fits = record {
+        total_ = λ l. most l (where_ w.next v.next l.0);
+        others = λ l k. none_ l k (where_ w.next v.next l.0);
+        fresh = λ l a.
+            let b = inv.fits.fresh l a in others_owner l (λ c. let d = sym b ∙ c in absurd cc) ∙ b;
+        clean = λ l b i n.
+            let same_ = same_owner l b in
+            let c = inv.fits.clean l (ap blank (sym same_) ∙ b) i n in
+            (cases_ c.0 λ x. written_blank l b (touched_owner l x.0),
+              cases_ c.1 λ x.
+                let d = has_some p inv refl l (reads_ l x.0) in
+                absurd (false≢true (ap blank (sym (same_ ∙ d)) ∙ b)));
+        shared = λ l i k.
+            let b = inv.fits.shared l i k in
+            others_owner l (λ c. let d = sym b ∙ c in absurd cc) ∙ b;
+        free = λ l i k t n. carry (inv.fits.free l i k t n) refl refl refl λ x b.
+            let no_touch = not_touched x λ c. kept_touched x b (touched_owner x c) in
+            (others_owner x (λ c. let d = sym b ∙ c in absurd cc) ∙ b, untouched x no_touch,
+              λ i n. cases_ (λ y. y) λ y. absurd (false≢true (sym no_touch ∙ y.0)),
+              λ i n.
+                cases_ (λ y. y)
+                  λ y. let d = sym b ∙ has_some p inv refl x (reads_ x y.0) in absurd cc);
+        passed = λ l m i k. inv.fits.passed l m i k;
+        untaken = inv.fits.untaken;
+        holders =
+            λ l. j.sums (holds l) ∙ omega (held_by p inv refl l, ap (λ f. counted (f l)) h.held);
+        named = λ i. omega (j.sums (is_named i), pick_sum (is_named i) p, inv.fits.named i);
+        unnamed = λ i a. omega (j.sums (is_named i), pick_sum (is_named i) p, inv.fits.unnamed i a);
+        readers = λ l z i n x.
+            joined_holder j (readers_ l (sym (j.shares_ l) ∙ z) i n x (where_ w.next v.next l.0));
+      };
+    };
+  }
     where
+      readers_ : (l : Loc)
+          → total [ record r { thread = u } ] l + total rest l ≡ 𝟙
+          → (i n : ℕ) → (stepped g r u).read l i n
+          → Where_ w.next v.next l.0
+          → Holder [ record r { thread = u } ] l i n ⊎ Holder rest l i n
+      readers_ l z i n x k = go k
+        where
+          still :
+              all_of v l ≤ all_of w l → Holder [ record r { thread = u } ] l i n ⊎ Holder rest l i n
+          still a =
+              still_known p inv refl {us = [ record r { thread = u } ]} l
+                ((λ j. omega, one_low h.solid l), tt)
+                (S.trans (S.le_of_eq (S.sum_zero (all_of v l) 𝟘 refl)) a) z i n
+                (cases_ inl (λ y. inr (reads_ l y.0, omega y.2)) x)
+
+          go :
+              Where_ w.next v.next l.0
+              → Holder [ record r { thread = u } ] l i n ⊎ Holder rest l i n
+          go (old a) = still (less l (inl a))
+          go (beyond a b) = still (less l (inr b))
+          go (new a b) = absurd (
+              cases_ (clean_ l a b i n).1
+                (λ y.
+                  let d = sym (given_ l a b) ∙ has_some p inv refl l (reads_ l y.0) in absurd cc)
+                x)
+
       written_blank : (l : Loc)
           → blank (owner_ l) ≡ true
           → (inv.owner l ≡ goroutines) ⊎ (w.next ≤ⁿ l.0 × l.0 <ⁿ v.next)
@@ -1105,27 +1613,59 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
       kept_touched x b (inl a) = let d = sym b ∙ a in absurd cc
       kept_touched x b (inr (a, c)) = let d = sym b ∙ given_ x a c in absurd cc
 
-      most :
-          (l : Loc) → Where_ w.next v.next l.0 → total (replace p [ record r { thread = u } ]) l ≤ 𝟙
-      most l (old a) = S.trans (lower_total l (inl a)) (inv.fits.total_ l)
-      most l (beyond a b) = S.trans (lower_total l (inr b)) (inv.fits.total_ l)
+      most : (l : Loc) → Where_ w.next v.next l.0 → total rs' l ≤ 𝟙
+      most l (old a) = S.trans (lower_total j l (inl a)) (inv.fits.total_ l)
+      most l (beyond a b) = S.trans (lower_total j l (inr b)) (inv.fits.total_ l)
       most l (new a b) =
-          S.trans (S.le_of_eq (totals l ∙ S.sum_zero (all_of v l) (total rest l) (alone l a b)))
+          S.trans (S.le_of_eq (totals j l ∙ S.sum_zero (all_of v l) (total rest l) (alone l a b)))
             (h.solid.total l)
 
-      none_ : (l : Loc)
-          → theirs (owner_ l) ≡ false
-          → Where_ w.next v.next l.0
-          → total (replace p [ record r { thread = u } ]) l ≤ 𝟘
+      none_ : (l : Loc) → theirs (owner_ l) ≡ false → Where_ w.next v.next l.0 → total rs' l ≤ 𝟘
       none_ l k (old a) =
-          S.trans (lower_total l (inl a))
+          S.trans (lower_total j l (inl a))
             (inv.fits.others l (sym (rw (before_span v.next a) refl) ∙ k))
       none_ l k (beyond a b) =
-          S.trans (lower_total l (inr b))
+          S.trans (lower_total j l (inr b))
             (inv.fits.others l (sym (rw (after_span w.next b) refl) ∙ k))
       none_ l k (new a b) = absurd (false≢true (sym k ∙ rw (spanned a b) refl))
 
 -- ── Steps that others can see
+
+-- A mutex isn't a task.
+other_kind : {k : Loc → Option Lock} {a b : Loc} {i j : Lock} {q : Pending}
+    → k a ≡ some i
+    → i.task ≡ none
+    → k b ≡ some j
+    → j.task ≡ some q
+    → (c : Bool) → same a b ≡ c
+    → c ≡ false
+other_kind {k} {a} {b} {i} {j} f n h t true e =
+    let same_ : i ≡ j = some_is (sym f ∙ ap k (same_eq a b e) ∙ h) in
+    let c = sym n ∙ ap (λ i. i.task) same_ ∙ t in absurd cc
+other_kind f n h t false e = refl
+
+other_kind' : {k : Loc → Option Lock} {a b : Loc} {i j : Lock} {q : Pending}
+    → k a ≡ some i
+    → i.task ≡ none
+    → k b ≡ some j
+    → j.task ≡ some q
+    → (c : Bool) → same b a ≡ c
+    → c ≡ false
+other_kind' {k} {a} {b} {i} {j} f n h t true e =
+    let same_ : i ≡ j = some_is (sym f ∙ ap k (sym (same_eq b a e)) ∙ h) in
+    let c = sym n ∙ ap (λ i. i.task) same_ ∙ t in absurd cc
+other_kind' f n h t false e = refl
+
+published : {i j : Lock} {q : Pending} (c : Bool) (v : Option Lock)
+    → i.task ≡ none
+    → j.task ≡ some q
+    → cond c (some i) v ≡ some j
+    → v ≡ some j
+published true v n t e = let c = sym n ∙ ap (λ i. i.task) (some_is e) ∙ t in absurd cc
+published false v n t e = e
+
+within_same : {a : Past} → Within a a
+within_same = (λ i. omega, λ l i e. e)
 
 mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : Pick rs r rest)
     (inv : Inv o g rs) {w : World} (at_w : world r.thread ≡ w) where
@@ -1167,43 +1707,59 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
     shared : (l : Loc) (i : Lock) → g'.locks l ≡ some i → owner' l ≡ frozen
     free : (l : Loc) (i : Lock)
         → g'.locks l ≡ some i
+        → i.task ≡ none
         → g'.taken l ≡ false
         → Deposit (guard_of o i) g' owner' since' l
     passed : (l : Loc) → Closed g' since' (g'.passed l)
+    untaken : (l : Loc) → g'.locks l ≡ none → g'.taken l ≡ false
     holders : (l : Loc) → sum_of (holds l) us +ⁿ sum_of (holds l) rest ≡ counted (g'.taken l)
     named : (i : ℕ) → sum_of (is_named i) us +ⁿ sum_of (is_named i) rest ≤ⁿ 1
     unnamed : (i : ℕ) → g'.names ≤ⁿ i → sum_of (is_named i) us +ⁿ sum_of (is_named i) rest ≡ 0
+    readers : (l : Loc)
+        → total us l + total rest l ≡ 𝟙
+        → (i n : ℕ) → g'.read l i n
+        → Holder us l i n ⊎ Holder rest l i n
     good : All (Good o g' (reserve owner' g'.next) since') us
 
-  after_visible : {g' : Memory} {owner' : Loc → Owner} {since' : Loc → Past} {us : List Goroutine}
-      → Next o r.thread (threads us)
+  after_visible :
+      {g' : Memory} {owner' : Loc → Owner} {since' : Loc → Past} {us vs gs' rs' : List Goroutine}
+      → Joined us rest rs'
+      → Next o r.thread (threads vs)
+      → Tasks o g' owner' gs'
       → Visible g' owner' since' us
-      → Out p inv at_w us g'
-  after_visible {g'} {owner'} {since'} {us} n v = (n,
-      record {
-        owner = reserve owner' g'.next;
-        since = since';
-        good = put_all p us v.good (others_stay rest stays (them p inv at_w));
-        fits = record {
-          total_ = λ l. S.trans (S.le_of_eq (put_total p us l)) (v.total_ l);
-          others = λ l e. S.trans (S.le_of_eq (put_total p us l)) (v.others l (not_ours l e));
-          fresh = λ l a.
-              rw (after_span g.next a)
-                let b = inv.fits.fresh l (omega (a, v.next)) in v.owners l (inl (rw b refl)) ∙ b;
-          clean = λ l e i n.
-              let (a, b) = was_blank l e in
-              let c = inv.fits.clean l a i n in
-              (λ x. c.0 (v.wrote l i n x), λ x. cases_ c.1 b (v.read l i n x));
-          shared = λ l i e.
-              let a = v.shared l i e in reserved l (λ c. let d = sym a ∙ c in absurd cc) ∙ a;
-          free = λ l i a b. carry (v.free l i a b) refl refl refl λ x c.
-              (reserved x (λ d. let z = sym c ∙ d in absurd cc) ∙ c, refl, λ i n x. x, λ i n x. x);
-          passed = v.passed;
-          holders = λ l. put_sum (holds l) p us ∙ v.holders l;
-          named = λ i. omega (put_sum (is_named i) p us, v.named i);
-          unnamed = λ i a. put_sum (is_named i) p us ∙ v.unnamed i a;
-        };
-      })
+      → Went o r g' vs gs' rs'
+  after_visible {g'} {owner'} {since'} {us} j n ts v = record {
+    next = n;
+    tasks =
+        tasks_stay (λ t i p_ a b c. (a, c, (λ i. omega, λ l i k. k)))
+          (λ l a. reserved l (λ c. let d = sym a ∙ c in absurd cc) ∙ a) ts;
+    inv = record {
+      owner = reserve owner' g'.next;
+      since = since';
+      good = joined_all j v.good (others_stay rest stays (them p inv at_w));
+      fits = record {
+        total_ = λ l. S.trans (S.le_of_eq (j.shares_ l)) (v.total_ l);
+        others = λ l e. S.trans (S.le_of_eq (j.shares_ l)) (v.others l (not_ours l e));
+        fresh = λ l a.
+            rw (after_span g.next a)
+              let b = inv.fits.fresh l (omega (a, v.next)) in v.owners l (inl (rw b refl)) ∙ b;
+        clean = λ l e i n.
+            let (a, b) = was_blank l e in
+            let c = inv.fits.clean l a i n in
+            (λ x. c.0 (v.wrote l i n x), λ x. cases_ c.1 b (v.read l i n x));
+        shared =
+            λ l i e. let a = v.shared l i e in reserved l (λ c. let d = sym a ∙ c in absurd cc) ∙ a;
+        free = λ l i a t b. carry (v.free l i a t b) refl refl refl λ x c.
+            (reserved x (λ d. let z = sym c ∙ d in absurd cc) ∙ c, refl, λ i n x. x, λ i n x. x);
+        passed = v.passed;
+        untaken = v.untaken;
+        holders = λ l. j.sums (holds l) ∙ v.holders l;
+        named = λ i. omega (j.sums (is_named i), v.named i);
+        unnamed = λ i a. j.sums (is_named i) ∙ v.unnamed i a;
+        readers = λ l z i n x. joined_holder j (v.readers l (sym (j.shares_ l) ∙ z) i n x);
+      };
+    };
+  }
     where
       new_unused : (l : Loc) → g.next ≤ⁿ l.0 → owner' l ≡ unused
       new_unused l a = let b = inv.fits.fresh l a in v.owners l (inl (rw b refl)) ∙ b
@@ -1248,10 +1804,6 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
         locks = v.grow;
         heap = λ l z. ap (λ h. h l) v.heap;
         wrote = λ l z. v.wrote l;
-        read = λ l z i n x.
-            cases_ (λ y. y)
-              (λ y. absurd (y (S.rest_none (all_of w l) (total rest l) (at_most p inv at_w l) z)))
-              (v.read l i n x);
         rooms = λ l i a b.
             let c = v.owners l (inl (rw b refl)) ∙ b in
             reserved l (λ d. let z = sym c ∙ d in absurd cc) ∙ c;
@@ -1277,6 +1829,7 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
     held = refl;
     own = refl;
     rest = refl;
+    out = refl;
     heap = λ l z.
         s l (before_more (knows_writes p inv at_w l (f l z)) m)
         ∙ sym (ap (λ h. h l) eh ∙ (my p inv at_w).heap l (f l z));
@@ -1297,9 +1850,8 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
       → ((l : Loc) → now.held l ≡ true → (i : Lock) × (now.locks l ≡ some i))
       → Closed g' since' (record { clock = c; locks = now.locks })
       → ((l : Loc) → 𝟘 < all_of now l → Before (g'.wrote l) c)
-      → ((l : Loc) → all_of now l ≡ 𝟙 → Before (g'.read l) c)
       → Good o g' (reserve owner' g'.next) since' (record { name = r.name; clock = c; thread = t })
-  going {g'} {since' = since'} {c = c} f e u n gr s gh h k cl wr rd = record {
+  going {g'} {since' = since'} {c = c} f e u n gr s gh h k cl wr = record {
     fine = f;
     placed = record {
       solid = subst Solid (sym e) s;
@@ -1312,7 +1864,6 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
     };
     closed = subst (λ v. Closed g' since' (record { clock = c; locks = v.locks })) (sym e) cl;
     wrote = λ l z. wr l (subst (λ v. 𝟘 < all_of v l) e z);
-    read = λ l z. rd l (ap (λ v. all_of v l) (sym e) ∙ z);
     end = g'.next;
     until = u;
     below = omega;
@@ -1353,6 +1904,25 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
   whole : {now : World} (l : Loc) → all_of now l ≤ all_of w l → all_of now l ≡ 𝟙 → all_of w l ≡ 𝟙
   whole l a z = S.antisymm (solid_.total l) (S.trans (S.le_of_eq (sym z)) a)
 
+  known_read :
+      Readable r.thread
+      → (l : Loc) (i n : ℕ) → read_by g r l i n
+      → g.read l i n ⊎ (𝟘 < all_of w l × n ≤ⁿ r.clock i)
+  known_read v l i n = cases_ inl λ x. inr (reads_own p inv at_w v l x.0, omega x.2)
+
+  single_known : {u : Goroutine} {now : World}
+      → world u.thread ≡ now
+      → ((j : ℕ) → r.clock j ≤ⁿ u.clock j)
+      → Solid now
+      → (l : Loc) → all_of now l ≤ all_of w l
+      → total [ u ] l + total rest l ≡ 𝟙
+      → (i n : ℕ) → g.read l i n ⊎ (𝟘 < all_of w l × n ≤ⁿ r.clock i)
+      → Holder [ u ] l i n ⊎ Holder rest l i n
+  single_known {u} {now} e m s l less z =
+      let e_ : all_of (world u.thread) l ≡ all_of now l = ap (λ v. all_of v l) e in
+      still_known p inv at_w {us = [ u ]} l ((m, S.trans (one_low s l) (S.le_of_eq (sym e_))), tt)
+        (S.trans (S.le_of_eq (S.sum_zero (all_of (world u.thread) l) 𝟘 refl ∙ e_)) less) z
+
   known_lock : (m : Loc) → w.held m ≡ true → (j : Lock) × (w.locks m ≡ some j)
   known_lock m h = (my p inv at_w).known m h
 
@@ -1368,43 +1938,54 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
     wake_fine : Fine o (k (after_wake g w h))
     wake_fine = f _ woken
 
-    step_wake : (n : ℕ)
+    step_wake : {gs rs' : List Goroutine} (n : ℕ)
         → Until o (k (after_wake g w h)) n
-        → Out p inv at_w [ record r { thread = k (after_wake g w h) } ] (record g { next = n })
-    step_wake n u =
+        → Joined [ record r { thread = k (after_wake g w h) } ] rest rs'
+        → Tasks o g inv.owner gs
+        → Went o r (record g { next = n }) [ record r { thread = k (after_wake g w h) } ] gs rs'
+    step_wake n u jn ts =
         let now = a.there (after_wake g w h) in
         let more = until_above wake_fine u in
-        after_visible {owner' = inv.owner} {since' = inv.since} (next_wake e woken) (record {
-          next = omega (more, ap (λ v. v.next) now);
-          growth = refl;
-          heap = refl;
-          wrote = λ l i n x. x;
-          read = λ l i n x. inl x;
-          owners = λ l b. refl;
-          grow = λ l i e. e;
-          since_ = λ l i e. refl;
-          total_ = λ l.
-              S.trans (S.le_of_eq (one_total {u = record r { thread = k _ }} now l))
-                (at_most p inv at_w l);
-          others = λ l b.
-              S.trans
-                (S.le_of_eq
-                  (one_total {u = record r { thread = k _ }} now l ∙ sym (sum_ p inv at_w l)))
-                (inv.fits.others l b);
-          shared = inv.fits.shared;
-          free = λ l i x y.
-              carry (inv.fits.free l i x y) refl refl refl λ x c. (c, refl, λ i n x. x, λ i n x. x);
-          passed = inv.fits.passed;
-          holders =
-              λ l. omega (one_holder {u = record r { thread = k _ }} now l, held_by p inv at_w l);
-          named = λ i. omega (one_name i, inv.fits.named i);
-          unnamed = λ i b. omega (one_name i, inv.fits.unnamed i b);
-          good =
-              (going {owner' = inv.owner} wake_fine now u refl refl (solid_later solid_ woken) refl
-                  (λ l z. s l (knows_writes p inv at_w l z)) known_lock closed_
-                  (knows_writes p inv at_w) (knows_reads p inv at_w),
-                tt);
-        })
+        after_visible {g' = record g { next = n }} {owner' = inv.owner} {since' = inv.since} jn
+          (next_wake e woken)
+          (tasks_stay {owner = inv.owner} {owner' = inv.owner}
+            (λ t i p_ a b c. (a, c, (λ i. omega, λ l i k. k))) (λ l a. a) ts)
+          (record {
+            next = omega (more, ap (λ v. v.next) now);
+            growth = refl;
+            heap = refl;
+            wrote = λ l i n x. x;
+            read = λ l i n x. inl x;
+            owners = λ l b. refl;
+            grow = λ l i e. e;
+            since_ = λ l i e. refl;
+            total_ = λ l.
+                S.trans (S.le_of_eq (one_total {u = record r { thread = k _ }} now l))
+                  (at_most p inv at_w l);
+            others = λ l b.
+                S.trans
+                  (S.le_of_eq
+                    (one_total {u = record r { thread = k _ }} now l ∙ sym (sum_ p inv at_w l)))
+                  (inv.fits.others l b);
+            shared = inv.fits.shared;
+            free = λ l i x t y.
+                carry (inv.fits.free l i x t y) refl refl refl
+                  λ x c. (c, refl, λ i n x. x, λ i n x. x);
+            passed = inv.fits.passed;
+            untaken = inv.fits.untaken;
+            readers = λ l z i n x.
+                single_known {u = record r { thread = k _ }} now keep_clock
+                  (solid_later solid_ woken) l (S.le_refl _) z i n (inl x);
+            holders =
+                λ l. omega (one_holder {u = record r { thread = k _ }} now l, held_by p inv at_w l);
+            named = λ i. omega (one_name i, inv.fits.named i);
+            unnamed = λ i b. omega (one_name i, inv.fits.unnamed i b);
+            good =
+                (going {g' = record g { next = n }} {owner' = inv.owner} wake_fine now u refl refl
+                    (solid_later solid_ woken) refl (λ l z. s l (knows_writes p inv at_w l z))
+                    known_lock closed_ (knows_writes p inv at_w),
+                  tt);
+          })
 
   -- ── It locks a mutex
 
@@ -1429,7 +2010,7 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
 
   mod _ {need : Type 0} {l : Loc} {k : World → Thread} {i : Lock} {h : Loc → Val}
       (e : act o r.thread ≡ locks need w l k) (v : Readable r.thread) (a : At r.thread w k)
-      (known : w.locks l ≡ some i)
+      (known : w.locks l ≡ some i) (mutex_ : i.task ≡ none)
       (f : (now : World) → Locked (guard_of o i) l w now → Fine o (k now))
       (free : g.taken l ≡ false) (s : Shown g (join (past r) (g.passed l)).clock h) where
     abbrev lock_d : Guard
@@ -1445,7 +2026,7 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
     lock_r = protected lock_d (enter g lock_p.locks h w)
 
     lock_dep : Deposit lock_d g inv.owner inv.since l
-    lock_dep = inv.fits.free l i (known_ p inv at_w l i known) free
+    lock_dep = inv.fits.free l i (known_ p inv at_w l i known) mutex_ free
 
     lock_left : Within (past r) lock_p
     lock_left = join_left {g = g} {since = inv.since} mine_.closed (inv.fits.passed l)
@@ -1508,6 +2089,7 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
         growth = sym (my p inv at_w).growth;
         locks = lock_grow;
         held = λ m. refl;
+        out = refl;
         full = λ x b. rw b refl;
         before = λ x b. (nothing p inv at_w x (lock_none x b).0).0;
         own = λ x b. rw b refl;
@@ -1559,14 +2141,9 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
         before_more (knows_writes p inv at_w x (subst (λ b. 𝟘 < cond b 𝟙 (w.own x) + w.rest x) b z))
           lock_left.0
 
-    lock_reads : (x : Loc) (b : Bool)
-        → lock_r x ≡ b
-        → all_of lock_now x ≡ 𝟙
-        → Before (read_by g r x) lock_p.clock
-    lock_reads x true b z =
+    lock_reads : (x : Loc) → lock_r x ≡ true → Before (read_by g r x) lock_p.clock
+    lock_reads x b =
         noted_by lock_left.0 x (lock_dep.before lock_p lock_since lock_right x (in_region x b)).1
-    lock_reads x false b z =
-        noted_read lock_left.0 x (sym (ap (λ b. cond b 𝟙 (w.own x) + w.rest x) b) ∙ z)
 
     lock_known : (m : Loc) (b : Bool)
         → same m l ≡ b
@@ -1576,17 +2153,24 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
         (i, subst (λ m. lock_p.locks m ≡ some i) (sym (same_eq m l c)) (lock_grow l i known))
     lock_known m false c n = let (j, b) = known_lock m n in (j, lock_grow m j b)
 
-    after_locks : (n : ℕ)
+    after_locks : {gs rs' : List Goroutine} (n : ℕ)
         → Until o (k lock_now) n
-        → Out p inv at_w
-            [ record { name = r.name; clock = lock_p.clock; thread = k lock_now } ]
+        → Joined [ record { name = r.name; clock = lock_p.clock; thread = k lock_now } ] rest rs'
+        → Tasks o g inv.owner gs
+        → Went o r
             (record (noted g r) { taken = λ m. same m l || g.taken m; next = n })
-    after_locks n u =
+            [ record { name = r.name; clock = lock_p.clock; thread = k lock_now } ]
+            gs rs'
+    after_locks n u jn ts =
         let now_at = a.there lock_now in
         let fine_ = f lock_now locked in
         let u_ : Goroutine = record { name = r.name; clock = lock_p.clock; thread = k lock_now } in
         let more = until_above fine_ u in
-        after_visible {owner' = lock_owner} {since' = inv.since} (next_lock e known locked)
+        after_visible {owner' = lock_owner} {since' = inv.since} jn (next_lock e known locked)
+          (tasks_stay
+            (λ t j q b c d.
+              (b, S.or_right (same (token t) l) (g.taken (token t)) d, (λ i. omega, λ l i k. k)))
+            (λ x b. lock_same x (λ n. let d = sym b ∙ n in absurd cc) ∙ b) ts)
           (record {
             next = omega (more, ap (λ v. v.next) now_at);
             growth = refl;
@@ -1604,12 +2188,14 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
             shared = λ x j b.
                 let c = inv.fits.shared x j b in
                 lock_same x (λ n. let d = sym c ∙ n in absurd cc) ∙ c;
-            free = λ m j b c.
+            free = λ m j b t c.
                 let other_ : same m l ≡ false = S.or_left (same m l) (g.taken m) c in
-                carry (inv.fits.free m j b (S.or_right (same m l) (g.taken m) c)) refl refl refl
+                carry (inv.fits.free m j b t (S.or_right (same m l) (g.taken m) c)) refl refl refl
                   λ x q. (lock_same x (λ n. different m other_ (sym q ∙ n)) ∙ q, refl, λ j n y. y,
                     quiet_kept v x m q);
             passed = inv.fits.passed;
+            untaken = λ x b. untaken_ x (same x l) refl b;
+            readers = λ x z j n y. readers_ x (lock_r x) refl z j n y;
             holders = λ x. omega (one_holder {u = u_} now_at x,
                 lock_count (same x l) (w.held x) (g.taken x) (sum_of (holds x) rest)
                   (λ c. rw (same_eq x l c) free) (held_by p inv at_w x));
@@ -1620,10 +2206,36 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
                     refl (λ x z. s x (lock_writes x (lock_r x) refl z))
                     (λ m n. lock_known m (same m l) refl n)
                     (closed_join {g = g} {since = inv.since} mine_.closed (inv.fits.passed l))
-                    (λ x z. lock_writes x (lock_r x) refl z) λ x z. lock_reads x (lock_r x) refl z,
+                    λ x z. lock_writes x (lock_r x) refl z,
                   tt);
           })
       where
+        untaken_ : (x : Loc) (b : Bool) → same x l ≡ b → g.locks x ≡ none → (b || g.taken x) ≡ false
+        untaken_ x true c n =
+            let d = sym (ap g.locks (same_eq x l c) ∙ known_ p inv at_w l i known) ∙ n in absurd cc
+        untaken_ x false c n = inv.fits.untaken x n
+
+        readers_ : (x : Loc) (b : Bool)
+            → lock_r x ≡ b
+            → total [ record { name = r.name; clock = lock_p.clock; thread = k lock_now } ] x
+                + total rest x
+              ≡ 𝟙
+            → (j n : ℕ) → read_by g r x j n
+            → Holder [ record { name = r.name; clock = lock_p.clock; thread = k lock_now } ] x j n
+              ⊎ Holder rest x j n
+        readers_ x true b z j n y = inl (record {
+          u = _;
+          has = has_first;
+          some_ =
+              subst (λ v. 𝟘 < all_of v x) (sym (a.there lock_now))
+                (rw b (S.sum_pos 𝟙 (w.rest x) S.zero_one (solid_.low x)));
+          knows = lock_reads x b j n y;
+        })
+        readers_ x false b z j n y =
+            single_known {u = record { name = r.name; clock = lock_p.clock; thread = k lock_now }}
+              (a.there lock_now) lock_left.0 (solid_locked solid_ locked) x (rw b (S.le_refl _)) z j
+              n (known_read v x j n y)
+
         lock_owners : (x : Loc) (b : Bool)
             → lock_r x ≡ b
             → (blank (inv.owner x) ≡ true) ⊎ (blank (lock_owner x) ≡ true)
@@ -1662,7 +2274,7 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
 
   mod _ {need : Type 0} {l : Loc} {k : World → Thread} {i : Lock} {h : Loc → Val}
       (e : act o r.thread ≡ unlocks need w l k) (v : Readable r.thread) (a : At r.thread w k)
-      (known : w.locks l ≡ some i) (has : w.held l ≡ true)
+      (known : w.locks l ≡ some i) (mutex_ : i.task ≡ none) (has : w.held l ≡ true)
       (full : (x : Loc) → protected (guard_of o i) w x ≡ true → Full w x)
       (keeps : (v : World) → Agrees (protected (guard_of o i) w) w v → Keeps (guard_of o i) w v)
       (f : (now : World)
@@ -1731,21 +2343,21 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
             noted_read (free_in p_ c).0 x (full_all p inv at_w x (full x d)));
     }
 
-    after_unlocks : (n : ℕ)
+    abbrev free_u : Goroutine
+    free_u = record { name = r.name; clock = tick r.name r.clock; thread = k free_now }
+
+    after_unlocks : {gs rs' : List Goroutine} (n : ℕ)
         → Until o (k free_now) n
-        → Out p inv at_w
-            [ record { name = r.name; clock = tick r.name r.clock; thread = k free_now } ]
-            (free_g n)
-    after_unlocks n u =
+        → Joined [ free_u ] rest rs'
+        → Tasks o g inv.owner gs
+        → Went o r (free_g n) [ free_u ] gs rs'
+    after_unlocks n u jn ts =
         let now_at = a.there free_now in
         let fine_ = f free_now free_mw in
-        let u_ : Goroutine = record {
-          name = r.name;
-          clock = tick r.name r.clock;
-          thread = k free_now;
-        } in
+        let u_ : Goroutine = free_u in
         let more = until_above fine_ u in
-        after_visible {owner' = free_owner} {since' = inv.since} (next_unlock e known free_mw)
+        after_visible {owner' = free_owner} {since' = inv.since} jn (next_unlock e known free_mw)
+          (tasks_stay free_tasks (λ x b. free_same x (λ n. let d = sym b ∙ n in absurd cc) ∙ b) ts)
           (record {
             next = omega (more, ap (λ v. v.next) now_at);
             growth = refl;
@@ -1764,30 +2376,46 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
             shared = λ x j b.
                 let c = inv.fits.shared x j b in
                 free_same x (λ n. let d = sym c ∙ n in absurd cc) ∙ c;
-            free = λ m j b c. free_ m j b (same m l) refl c;
+            free = λ m j b t c. free_ m j b t (same m l) refl c;
             passed = λ m. passed_ m (same m l) refl;
+            untaken = λ x b. never (same x l) (inv.fits.untaken x b);
+            readers = λ x z j m y.
+                single_known {u = u_} now_at (tick_more r.name r.clock) free_solid x (free_less x) z
+                  j m (known_read v x j m y);
             holders = λ x. omega (one_holder {u = u_} now_at x,
                 unlock_count (same x l) (w.held x) (g.taken x) (sum_of (holds x) rest)
                   (λ c. rw (same_eq x l c) has) (held_by p inv at_w x));
             named = λ j. omega (one_name j, inv.fits.named j);
             unnamed = λ j b. omega (one_name j, inv.fits.unnamed j b);
             good =
-                (going {owner' = free_owner} fine_ now_at u refl refl
-                    (solid_later (solid_without {h' = free_v.held} solid_ full) free_mw) refl
+                (going {owner' = free_owner} fine_ now_at u refl refl free_solid refl
                     (λ x z. s x (knows_writes p inv at_w x (S.lt_le z (free_less x))))
                     (λ m b. known_lock m (and_split (not (same m l)) (w.held m) b).1)
                     (λ m j b.
                       let (y, z) = closed_ m j b in
                       (y, (λ i. omega (z.0 i, tick_more r.name r.clock i), z.1)))
-                    (λ x z.
-                      before_more (knows_writes p inv at_w x (S.lt_le z (free_less x)))
-                        (tick_more r.name r.clock))
                     λ x z.
-                      noted_read (tick_more r.name r.clock) x
-                        (whole {now = free_now} x (free_less x) z),
+                      before_more (knows_writes p inv at_w x (S.lt_le z (free_less x)))
+                        (tick_more r.name r.clock),
                   tt);
           })
       where
+        free_solid : Solid free_now
+        free_solid = solid_later (solid_without {h' = free_v.held} solid_ full) free_mw
+
+        free_tasks : (t : ℕ) (j : Lock) (q : Pending)
+            → g.locks (token t) ≡ some j
+            → j.task ≡ some q
+            → (not (same (token t) l) && g.taken (token t)) ≡ false
+            → (g.locks (token t) ≡ some j)
+              × (g.taken (token t) ≡ false)
+              × Within (g.passed (token t)) (free_passed (token t))
+        free_tasks t j q b c d =
+            let z : same (token t) l ≡ false =
+              other_kind' {k = g.locks} (known_ p inv at_w l i known) mutex_ b c (same (token t) l)
+                refl in
+            (b, sym (rw z refl) ∙ d, rw z within_same)
+
         free_owners : (x : Loc) (b : Bool)
             → free_r x ≡ b
             → (blank (inv.owner x) ≡ true) ⊎ (blank (free_owner x) ≡ true)
@@ -1815,15 +2443,16 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
 
         free_ : (m : Loc) (j : Lock)
             → g.locks m ≡ some j
+            → j.task ≡ none
             → (b : Bool) → same m l ≡ b
             → (not b && g.taken m) ≡ false
             → Deposit (guard_of o j) (free_g n) free_owner inv.since m
-        free_ m j b true c y =
+        free_ m j b t true c y =
             let q : m ≡ l = same_eq m l c in
             let z : i ≡ j = some_is (sym (known_ p inv at_w l i known) ∙ ap g.locks (sym q) ∙ b) in
             subst (λ j. Deposit (guard_of o j) (free_g n) free_owner inv.since m) z
               (subst (λ x. Deposit free_d (free_g n) free_owner inv.since x) (sym q) (free_dep n))
-        free_ m j b false c y = carry (inv.fits.free m j b y) refl (rw c refl) refl λ x q.
+        free_ m j b t false c y = carry (inv.fits.free m j b t y) refl (rw c refl) refl λ x q.
             (free_same x (λ n. let d = sym q ∙ n in absurd cc) ∙ q, refl, λ i n y. y,
               quiet_kept v x m q)
 
@@ -1842,11 +2471,69 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
       go true b = refl
       go false b = absurd (omega (held_by p inv at_w l, ap counted e, ap counted b))
 
+  -- ── It lets others know a new lock
+
+  mod _ (l : Loc) (i : Lock) (new_mine : Full w l) where
+    new_new : g.locks l ≡ none
+    new_new = unshared l new_mine
+
+    -- No lock is known there yet.
+    new_grows : {k_ : Loc → Option Lock} → k_ l ≡ none → Grows k_ (publish k_ l i)
+    new_grows {k_} n x j b = go (same x l) refl
+      where
+        go : (c : Bool) → same x l ≡ c → cond c (some i) (k_ x) ≡ some j
+        go true c = let m = sym n ∙ ap k_ (sym (same_eq x l c)) ∙ b in absurd cc
+        go false c = b
+
+    new_unknown : w.locks l ≡ none
+    new_unknown = go (w.locks l) refl
+      where
+        go : (v : Option Lock) → w.locks l ≡ v → v ≡ none
+        go none b = refl
+        go (some j) b = let c = sym new_new ∙ known_ p inv at_w l j b in absurd cc
+
+    abbrev new_since : Loc → Past
+    new_since m = cond (same m l) (past r) (inv.since m)
+
+    new_since_ : (m : Loc) (j : Lock) → g.locks m ≡ some j → new_since m ≡ inv.since m
+    new_since_ m j b = go (same m l) refl
+      where
+        go : (c : Bool) → same m l ≡ c → new_since m ≡ inv.since m
+        go true c = let n = sym new_new ∙ ap g.locks (sym (same_eq m l c)) ∙ b in absurd cc
+        go false c = rw c refl
+
+    -- Everything that the goroutine knows now
+    abbrev new_past : Past
+    new_past = record { clock = r.clock; locks = publish w.locks l i }
+
+    new_within : Within (past r) new_past
+    new_within = (λ j. omega,
+        λ x j b. new_grows {k_ = w.locks} new_unknown x j (sym (ap (λ v. v.locks x) at_w) ∙ b))
+
+    new_closed : Closed (record g { locks = publish g.locks l i }) new_since new_past
+    new_closed m j b = go (same m l) refl b
+      where
+        go : (c : Bool)
+            → same m l ≡ c
+            → cond c (some i) (w.locks m) ≡ some j
+            → (publish g.locks l i m ≡ some j) × Within (new_since m) new_past
+        go true c d = (rw c d, rw c new_within)
+        go false c d =
+            let (y, z) = closed_ m j d in
+            (rw c y,
+              rw c (
+                within_trans {b = here_} z
+                  (λ j. omega, λ x j b. new_grows {k_ = w.locks} new_unknown x j b)))
+
+    -- Nobody has taken it yet.
+    new_untaken : g.taken l ≡ false
+    new_untaken = inv.fits.untaken l new_new
+
   -- ── It shares a mutex
 
   mod _ {need : Type 0} {l : Loc} {i : Lock} {k : World → Thread} {h : Loc → Val}
       (e : act o r.thread ≡ shares need w l i k) (v : Readable r.thread) (a : At r.thread w k)
-      (full : (x : Loc) → given (guard_of o i) w l x ≡ true → Full w x)
+      (mutex_ : i.task ≡ none) (full : (x : Loc) → given (guard_of o i) w l x ≡ true → Full w x)
       (apart : (x : Loc)
         → protected (guard_of o i) w x ≡ true
         → same x l || C.Guard.constant (guard_of o i) x ≡ false)
@@ -1868,31 +2555,14 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
     give_mine : Full w l
     give_mine = full l (rw (same_refl l) refl)
 
-    give_new : g.locks l ≡ none
-    give_new = unshared l give_mine
-
     give_less : (x : Loc) → all_of (without w give_r) x ≤ all_of w x
     give_less x = less_own {r_ = give_r} x (give_r x) refl
-
-    -- No mutex is known there yet.
-    grows_at : {k_ : Loc → Option Lock} → k_ l ≡ none → Grows k_ (publish k_ l i)
-    grows_at {k_} n x j b = go (same x l) refl
-      where
-        go : (c : Bool) → same x l ≡ c → cond c (some i) (k_ x) ≡ some j
-        go true c = let m = sym n ∙ ap k_ (sym (same_eq x l c)) ∙ b in absurd cc
-        go false c = b
-
-    give_unknown : w.locks l ≡ none
-    give_unknown = go (w.locks l) refl
-      where
-        go : (v : Option Lock) → w.locks l ≡ v → v ≡ none
-        go none b = refl
-        go (some j) b = let c = sym give_new ∙ known_ p inv at_w l j b in absurd cc
 
     give_mw : Meanwhile (without w give_r) give_now
     give_mw =
         entered {v = without w give_r} {k = publish w.locks l i} {c = r.clock} {h = h} refl refl
-          refl (λ x z. S.lt_le z (give_less x)) (grows_at {k_ = w.locks} give_unknown) keep_clock s
+          refl (λ x z. S.lt_le z (give_less x))
+          (new_grows l i give_mine {k_ = w.locks} (new_unknown l i give_mine)) keep_clock s
 
     give_fine : Fine o (k give_now)
     give_fine = f give_now give_mw (rw (same_refl l) refl)
@@ -1947,7 +2617,7 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
         go false false b = b
 
     abbrev give_since : Loc → Past
-    give_since m = cond (same m l) (past r) (inv.since m)
+    give_since = new_since l i give_mine
 
     abbrev give_g : ℕ → Memory
     give_g n = record g {
@@ -1955,36 +2625,6 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
       read = λ x j m. read_by g r x j m ⊎ (fixed give_d l x ≡ true);
       next = n;
     }
-
-    give_since_ : (m : Loc) (j : Lock) → g.locks m ≡ some j → give_since m ≡ inv.since m
-    give_since_ m j b = go (same m l) refl
-      where
-        go : (c : Bool) → same m l ≡ c → give_since m ≡ inv.since m
-        go true c = let n = sym give_new ∙ ap g.locks (sym (same_eq m l c)) ∙ b in absurd cc
-        go false c = rw c refl
-
-    -- Everything that the goroutine knows now
-    abbrev give_past : Past
-    give_past = record { clock = r.clock; locks = publish w.locks l i }
-
-    give_within : Within (past r) give_past
-    give_within = (λ j. omega,
-        λ x j b. grows_at {k_ = w.locks} give_unknown x j (sym (ap (λ v. v.locks x) at_w) ∙ b))
-
-    give_closed : (n : ℕ) → Closed (give_g n) give_since give_past
-    give_closed n m j b = go (same m l) refl b
-      where
-        go : (c : Bool)
-            → same m l ≡ c
-            → cond c (some i) (w.locks m) ≡ some j
-            → (publish g.locks l i m ≡ some j) × Within (give_since m) give_past
-        go true c d = (rw c d, rw c give_within)
-        go false c d =
-            let (y, z) = closed_ m j d in
-            (rw c y,
-              rw c (
-                within_trans {b = here_} z
-                  (λ j. omega, λ x j b. grows_at {k_ = w.locks} give_unknown x j b)))
 
     -- The accesses that count for memory that others may still change
     give_reads : {c : Clock} (x : Loc)
@@ -2011,15 +2651,21 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
         in_ : (p_ : Past) → Within (give_since l) p_ → Within (past r) p_
         in_ p_ b = subst (λ c. Within (cond c (past r) (inv.since l)) p_) (same_refl l) b
 
-    after_shares : (n : ℕ)
+    after_shares : {gs rs' : List Goroutine} (n : ℕ)
         → Until o (k give_now) n
-        → Out p inv at_w [ record r { thread = k give_now } ] (give_g n)
-    after_shares n u =
+        → Joined [ record r { thread = k give_now } ] rest rs'
+        → Tasks o g inv.owner gs
+        → Went o r (give_g n) [ record r { thread = k give_now } ] gs rs'
+    after_shares n u jn ts =
         let now_at = a.there give_now in
         let u_ : Goroutine = record r { thread = k give_now } in
         let more = until_above give_fine u in
-        after_visible {owner' = give_owner} {since' = give_since}
+        after_visible {owner' = give_owner} {since' = give_since} jn
           (next_share e give_mw (rw (same_refl l) refl))
+          (tasks_stay
+            (λ t j q b c d.
+              (published (same (token t) l) (g.locks (token t)) mutex_ c b, d, within_same))
+            (λ x b. give_same x (λ n. let d = sym b ∙ n in absurd cc) ∙ b) ts)
           (record {
             next = omega (more, ap (λ v. v.next) now_at);
             growth = refl;
@@ -2028,8 +2674,8 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
             read = λ x j m.
                 cases_ (note_quiet v x j m) λ y. inr (full_pos p inv at_w x (give_fixed x y));
             owners = λ x b. give_owners x (give_r x) refl b;
-            grow = grows_at {k_ = g.locks} give_new;
-            since_ = give_since_;
+            grow = new_grows l i give_mine {k_ = g.locks} (new_new l i give_mine);
+            since_ = new_since_ l i give_mine;
             total_ = λ x.
                 S.trans (S.le_of_eq (one_total {u = u_} now_at x))
                   (S.trans (less_sum {r_ = give_r} x) (at_most p inv at_w x));
@@ -2037,27 +2683,34 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
                 S.trans (S.le_of_eq (one_total {u = u_} now_at x))
                   (give_others x (give_r x) refl b);
             shared = λ x j b. frozen_ x j (same x l) refl b;
-            free = λ m j b c. free_ m j (same m l) refl b c;
+            free = λ m j b t c. free_ m j (same m l) refl b t c;
+            untaken = λ x b. inv.fits.untaken x (new_none (same x l) b);
+            readers = λ x z j m y. readers_ x z j m y;
             passed = λ m.
                 closed_stays {g = g} {g' = give_g n} {p = g.passed m}
-                  (grows_at {k_ = g.locks} give_new) give_since_ (inv.fits.passed m);
+                  (new_grows l i give_mine {k_ = g.locks} (new_new l i give_mine))
+                  (new_since_ l i give_mine) (inv.fits.passed m);
             holders = λ x. omega (one_holder {u = u_} now_at x, held_by p inv at_w x);
             named = λ j. omega (one_name j, inv.fits.named j);
             unnamed = λ j b. omega (one_name j, inv.fits.unnamed j b);
             good =
-                (going {owner' = give_owner} give_fine now_at u refl refl
-                    (solid_later (solid_without {h' = w.held} solid_ full) give_mw) refl
+                (going {owner' = give_owner} give_fine now_at u refl refl give_all refl
                     (λ x z. s x (knows_writes p inv at_w x (S.lt_le z (give_less x))))
                     (λ m b.
                       let (j, c) = known_lock m b in
-                      (j, grows_at {k_ = w.locks} give_unknown m j c))
-                    (give_closed n) (λ x z. knows_writes p inv at_w x (S.lt_le z (give_less x)))
-                    λ x z.
-                      give_reads x (give_open x (fixed give_d l x) refl z)
-                        (noted_read keep_clock x (whole {now = give_now} x (give_less x) z)),
+                      (j, new_grows l i give_mine {k_ = w.locks} (new_unknown l i give_mine) m j c))
+                    (new_closed l i give_mine)
+                    λ x z. knows_writes p inv at_w x (S.lt_le z (give_less x)),
                   tt);
           })
       where
+        give_all : Solid give_now
+        give_all = solid_later (solid_without {h' = w.held} solid_ full) give_mw
+
+        new_none : {v : Option Lock} (c : Bool) → cond c (some i) v ≡ none → v ≡ none
+        new_none true b = absurd cc
+        new_none false b = b
+
         give_owners : (x : Loc) (b : Bool)
             → give_r x ≡ b
             → (blank (inv.owner x) ≡ true) ⊎ (blank (give_owner x) ≡ true)
@@ -2077,21 +2730,31 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
               (inv.fits.others x (ap theirs (sym (give_outside x b)) ∙ c)))
 
         -- What everyone reads, it doesn't have for itself any more.
-        give_open : (x : Loc) (b : Bool) → fixed give_d l x ≡ b → all_of give_now x ≡ 𝟙 → b ≡ false
-        give_open x false b z = refl
-        give_open x true b z = absurd (S.zero_one (
-              S.trans (S.le_of_eq (sym z)) (
-                S.trans
-                  (S.le_of_eq (sym (
-                      S.sum_zero (all_of give_now x) (total rest x)
-                        (only_me p inv at_w x (give_fixed x b)).1)))
-                  (gave {r_ = give_r} x (give_fixed x b)
-                    (wide (same x l) (C.Guard.constant give_d x) b)))))
+        give_open : (x : Loc)
+            → fixed give_d l x ≡ true
+            → ¬ (total [ record r { thread = k give_now } ] x + total rest x ≡ 𝟙)
+        give_open x b z = S.zero_one (
+            S.trans
+              (S.le_of_eq
+                (sym z ∙ one_total {u = record r { thread = k give_now }} (a.there give_now) x))
+              (gave {r_ = give_r} x (give_fixed x b)
+                (wide (same x l) (C.Guard.constant give_d x) b)))
           where
             wide : (p q : Bool) {s : Bool} → p || q ≡ true → p || q || s ≡ true
             wide true q b = refl
             wide false true b = refl
             wide false false b = absurd cc
+
+        readers_ : (x : Loc)
+            → total [ record r { thread = k give_now } ] x + total rest x ≡ 𝟙
+            → (j m : ℕ) → (give_g n).read x j m
+            → Holder [ record r { thread = k give_now } ] x j m ⊎ Holder rest x j m
+        readers_ x z j m =
+            cases_
+              (λ y.
+                single_known {u = record r { thread = k give_now }} (a.there give_now) keep_clock
+                  give_all x (give_less x) z j m (known_read v x j m y))
+              λ y. absurd (give_open x y z)
 
         frozen_ : (x : Loc) (j : Lock) (b : Bool)
             → same x l ≡ b
@@ -2104,17 +2767,30 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
         free_ : (m : Loc) (j : Lock) (b : Bool)
             → same m l ≡ b
             → cond b (some i) (g.locks m) ≡ some j
+            → j.task ≡ none
             → g.taken m ≡ false
             → Deposit (guard_of o j) (give_g n) give_owner give_since m
-        free_ m j true c b y =
+        free_ m j true c b t y =
             subst (λ j. Deposit (guard_of o j) (give_g n) give_owner give_since m) (some_is b)
               (subst (λ x. Deposit give_d (give_g n) give_owner give_since x) (sym (same_eq m l c))
                 (give_dep n))
-        free_ m j false c b y = carry (inv.fits.free m j b y) refl refl (rw c refl) λ x q.
+        free_ m j false c b t y = carry (inv.fits.free m j b t y) refl refl (rw c refl) λ x q.
             (give_same x (λ n. let d = sym q ∙ n in absurd cc) ∙ q, refl, λ i n y. y,
               λ i n.
                 cases_ (quiet_kept v x m q i n)
                   λ y. let d = sym q ∙ not_kept p inv at_w x (give_fixed x y) in absurd cc)
+
+  -- The next name is new.
+  new_name : (i : ℕ) → g.names <ⁿ i → N.eqb g.names i ≡ false
+  new_name i b = grind
+
+  names_ : (i : ℕ) (b : Bool)
+      → N.eqb g.names i ≡ b
+      → counted (N.eqb r.name i) +ⁿ (counted (N.eqb g.names i) +ⁿ 0) +ⁿ sum_of (is_named i) rest
+        ≤ⁿ 1
+  names_ i true b =
+      let c : g.names ≡ i = grind in omega (one_name i, inv.fits.unnamed i omega, ap counted b)
+  names_ i false b = omega (one_name i, inv.fits.named i, ap counted b)
 
   -- ── It starts a goroutine
 
@@ -2153,6 +2829,9 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
     abbrev lend_g : ℕ → Memory
     lend_g n = record (noted g r) { names = suc g.names; next = n }
 
+    lend_total : (x : Loc) → all_of lend_now x + (lent x + 𝟘 + 𝟘) ≡ all_of w x
+    lend_total x = S.split_same (w.own x) (lent x) (w.rest x)
+
     good_child :
         (n : ℕ) → g.next ≤ⁿ n → Good o (lend_g n) (reserve inv.owner n) inv.since lend_child
     good_child n b = record {
@@ -2169,62 +2848,73 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
       wrote = λ x z.
           before_more (knows_writes p inv at_w x (S.lt_le z (lent_less x)))
             (tick_more g.names r.clock);
-      read = λ x z.
-          noted_read (tick_more g.names r.clock) x
-            (whole {now = starting w lent} x (lent_less x) z);
       end = w.next;
       until = until_visible tt;
       below = omega (b, (my p inv at_w).next);
       rooms = λ x b c. absurd (omega (b, c));
     }
 
-    after_spawns : (n : ℕ)
+    abbrev lend_u : Goroutine
+    lend_u = record { name = r.name; clock = tick r.name r.clock; thread = k lend_now }
+
+    after_spawns : {gs rs' : List Goroutine} (n : ℕ)
         → Until o (k lend_now) n
-        → Out p inv at_w
-            [ record { name = r.name; clock = tick r.name r.clock; thread = k lend_now },
-              lend_child ]
-            (lend_g n)
-    after_spawns n u =
+        → Joined [ lend_u, lend_child ] rest rs'
+        → Tasks o g inv.owner gs
+        → Went o r (lend_g n) [ lend_u, lend_child ] gs rs'
+    after_spawns n u jn ts =
         let now_at = a.there lend_now in
         let fine_ = f lend_now lend_mw in
         let more : g.next ≤ⁿ n = omega (until_above fine_ u, ap (λ v. v.next) now_at) in
-        after_visible {owner' = inv.owner} {since' = inv.since} (next_spawn e lend_mw) (record {
-          next = more;
-          growth = refl;
-          heap = refl;
-          wrote = λ x j m y. y;
-          read = note_quiet v;
-          owners = λ x b. refl;
-          grow = λ x j b. b;
-          since_ = λ x j b. refl;
-          total_ = λ x. S.trans (S.le_of_eq (both x now_at)) (at_most p inv at_w x);
-          others = λ x b.
-              S.trans (S.le_of_eq (both x now_at ∙ sym (sum_ p inv at_w x))) (inv.fits.others x b);
-          shared = inv.fits.shared;
-          free = λ m j b c.
-              carry (inv.fits.free m j b c) refl refl refl
-                λ x q. (q, refl, λ i n y. y, quiet_kept v x m q);
-          passed = inv.fits.passed;
-          holders = λ x. omega (ap (λ v. counted (v.held x)) now_at, held_by p inv at_w x);
-          named = λ i. names_ i (N.eqb g.names i) refl;
-          unnamed =
-              λ i b. omega (one_name i, inv.fits.unnamed i omega, ap counted (new_name i omega));
-          good =
-              (going {owner' = inv.owner} fine_ now_at u refl refl
-                  (solid_later (solid_lent solid_ hl) lend_mw) refl
-                  (λ x z. s x (knows_writes p inv at_w x (S.lt_le z (lend_less x)))) known_lock
-                  (λ m i c.
-                    let (y, z) = closed_ m i c in
-                    (y, (λ i. omega (z.0 i, tick_more r.name r.clock i), z.1)))
-                  (λ x z.
-                    before_more (knows_writes p inv at_w x (S.lt_le z (lend_less x)))
-                      (tick_more r.name r.clock))
-                  λ x z.
-                    noted_read (tick_more r.name r.clock) x
-                      (whole {now = lend_now} x (lend_less x) z),
-                (good_child n more, tt));
-        })
+        after_visible {g' = lend_g n} {owner' = inv.owner} {since' = inv.since} jn
+          (next_spawn e lend_mw)
+          (tasks_stay {owner = inv.owner} {owner' = inv.owner} (λ t i q b c d. (b, d, within_same))
+            (λ x b. b) ts)
+          (record {
+            next = more;
+            growth = refl;
+            heap = refl;
+            wrote = λ x j m y. y;
+            read = note_quiet v;
+            owners = λ x b. refl;
+            grow = λ x j b. b;
+            since_ = λ x j b. refl;
+            total_ = λ x. S.trans (S.le_of_eq (both x now_at)) (at_most p inv at_w x);
+            others = λ x b.
+                S.trans (S.le_of_eq (both x now_at ∙ sym (sum_ p inv at_w x)))
+                  (inv.fits.others x b);
+            shared = inv.fits.shared;
+            free = λ m j b t c.
+                carry (inv.fits.free m j b t c) refl refl refl
+                  λ x q. (q, refl, λ i n y. y, quiet_kept v x m q);
+            passed = inv.fits.passed;
+            untaken = inv.fits.untaken;
+            readers = λ x z i m y.
+                still_known p inv at_w {us = [ lend_u, lend_child ]} x ((tick_more r.name r.clock,
+                      S.trans (one_low lend_solid x)
+                        (S.le_of_eq (sym (ap (λ v. all_of v x) now_at)))),
+                    ((tick_more g.names r.clock, one_low (solid_start solid_ hl) x), tt))
+                  (S.le_of_eq (ap (λ v. all_of v x + (lent x + 𝟘 + 𝟘)) now_at ∙ lend_total x)) z i m
+                  (known_read v x i m y);
+            holders = λ x. omega (ap (λ v. counted (v.held x)) now_at, held_by p inv at_w x);
+            named = λ i. names_ i (N.eqb g.names i) refl;
+            unnamed =
+                λ i b. omega (one_name i, inv.fits.unnamed i omega, ap counted (new_name i omega));
+            good =
+                (going {owner' = inv.owner} fine_ now_at u refl refl lend_solid refl
+                    (λ x z. s x (knows_writes p inv at_w x (S.lt_le z (lend_less x)))) known_lock
+                    (λ m i c.
+                      let (y, z) = closed_ m i c in
+                      (y, (λ i. omega (z.0 i, tick_more r.name r.clock i), z.1)))
+                    λ x z.
+                      before_more (knows_writes p inv at_w x (S.lt_le z (lend_less x)))
+                        (tick_more r.name r.clock),
+                  (good_child n more, tt));
+          })
       where
+        lend_solid : Solid lend_now
+        lend_solid = solid_later (solid_lent solid_ hl) lend_mw
+
         both : (x : Loc)
             → world (k lend_now) ≡ lend_now
             → total
@@ -2237,19 +2927,906 @@ mod _ {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine} (p : P
             ap (λ v. all_of v x + (lent x + 𝟘 + 𝟘) + total rest x) b
             ∙ S.sum_lent (w.own x) (lent x) (w.rest x) (total rest x)
 
-        new_name : (i : ℕ) → g.names <ⁿ i → N.eqb g.names i ≡ false
-        new_name i b = grind
+  -- ── It starts a task
 
-        names_ : (i : ℕ) (b : Bool)
-            → N.eqb g.names i ≡ b
-            → counted (N.eqb r.name i)
-                +ⁿ (counted (N.eqb g.names i) +ⁿ 0)
-                +ⁿ sum_of (is_named i) rest
-              ≤ⁿ 1
-        names_ i true b =
-            let c : g.names ≡ i = grind in
-            omega (one_name i, inv.fits.unnamed i omega, ap counted b)
-        names_ i false b = omega (one_name i, inv.fits.named i, ap counted b)
+  mod _ {need : Type 0} {t : ℕ} {i : Lock} {q : Pending} {lent : Shares} {j k : World → Thread}
+      {h : Loc → Val}
+      (e : act o r.thread ≡ begins need w t i lent (asleep (assigned w lent t i) j) k)
+      (v : Readable r.thread) (a : At r.thread w k) (task : i.task ≡ some q) (hl : Lends w lent)
+      (mine_t : Full w (token t)) (none_t : lent (token t) ≡ 𝟘)
+      (due : (l : Loc) → (𝟘 ≤ q.due l) × (q.due l ≤ lent l))
+      (child : w.locks (token t) ≡ none → Fine o (asleep (assigned w lent t i) j))
+      (f : (now : World)
+        → Meanwhile (began w t lent q.due) now
+        → now.locks (token t) ≡ some i
+        → Fine o (k now))
+      (s : Shown g r.clock h) where
+    abbrev begin_v : World
+    begin_v = began w t lent q.due
+
+    abbrev begin_now : World
+    begin_now = after_begin g w t i lent q.due h
+
+    begin_own : (x : Loc) (b : Bool)
+        → same x (token t) ≡ b
+        → (𝟘 ≤ begin_v.own x) × (begin_v.own x ≤ w.own x)
+    begin_own x true b = rw b (S.le_refl 𝟘, (solid_.valid x).low)
+    begin_own x false b =
+        rw b (S.left_low (w.own x) (lent x) (hl x).1, S.left_less (w.own x) (lent x) (hl x).0)
+
+    begin_less : (x : Loc) → all_of begin_v x ≤ all_of w x
+    begin_less x = S.sum_mono (begin_v.own x) (w.own x) (w.rest x) (begin_own x _ refl).1
+
+    begin_mw : Meanwhile begin_v begin_now
+    begin_mw =
+        entered {v = begin_v} {k = publish w.locks (token t) i} {c = r.clock} {h = h} refl refl refl
+          (λ x z. S.lt_le z (begin_less x))
+          (new_grows (token t) i mine_t {k_ = w.locks} (new_unknown (token t) i mine_t)) keep_clock
+          s
+
+    begin_fine : Fine o (k begin_now)
+    begin_fine = f begin_now begin_mw (rw (same_refl (token t)) refl)
+
+    abbrev begin_child : Goroutine
+    begin_child = record {
+      name = g.names;
+      clock = tick g.names r.clock;
+      thread = asleep (assigned w lent t i) j;
+    }
+
+    abbrev begin_u : Goroutine
+    begin_u = record { name = r.name; clock = tick r.name r.clock; thread = k begin_now }
+
+    abbrev begin_owner : Loc → Owner
+    begin_owner x = cond (same x (token t)) frozen (inv.owner x)
+
+    abbrev begin_since : Loc → Past
+    begin_since = new_since (token t) i mine_t
+
+    abbrev begin_g : ℕ → Memory
+    begin_g n = record (noted g r) {
+      locks = publish g.locks (token t) i;
+      taken = λ m. same m (token t) || g.taken m;
+      names = suc g.names;
+      next = n;
+    }
+
+    begin_same : (x : Loc) → ¬ (inv.owner x ≡ goroutines) → begin_owner x ≡ inv.owner x
+    begin_same x n = go (same x (token t)) refl
+      where
+        go : (b : Bool) → same x (token t) ≡ b → begin_owner x ≡ inv.owner x
+        go true b =
+            absurd (n (ap inv.owner (same_eq x (token t) b) ∙ not_kept p inv at_w (token t) mine_t))
+        go false b = rw b refl
+
+    begin_lent : (x : Loc) → all_of (assigned w lent t i) x ≤ all_of w x
+    begin_lent x =
+        S.trans (S.le_of_eq (S.sum_zero (lent x) 𝟘 refl)) (S.trans (hl x).1 (own_all solid_ x))
+
+    begin_start : Solid (assigned w lent t i)
+    begin_start =
+        let y = solid_start solid_ hl in
+        record { valid = y.valid; low = y.low; total = y.total; fresh = y.fresh; back = y.back }
+
+    begin_total : (x : Loc) (b : Bool)
+        → same x (token t) ≡ b
+        → all_of begin_now x + (lent x + 𝟘 + 𝟘) ≤ all_of w x
+    begin_total x true b = rw b (
+        S.split_gone (w.own x) (lent x) (w.rest x) (solid_.valid x).low
+          (ap lent (same_eq x (token t) b) ∙ none_t))
+    begin_total x false b = rw b (S.le_of_eq (S.split_same (w.own x) (lent x) (w.rest x)))
+
+    begin_good :
+        (n : ℕ) → g.next ≤ⁿ n → Good o (begin_g n) (reserve begin_owner n) begin_since begin_child
+    begin_good n b = record {
+      fine = child (new_unknown (token t) i mine_t);
+      placed = record {
+        solid = begin_start;
+        next = omega (b, (my p inv at_w).next);
+        growth = (my p inv at_w).growth;
+        heap = λ x z. (my p inv at_w).heap x (S.lt_le z (begin_lent x));
+        known = λ x b. (i, rw b refl);
+      };
+      closed = λ m j c.
+          let (y, z) = new_closed (token t) i mine_t m j c in
+          (y, (λ i. omega (z.0 i, tick_more g.names r.clock i), z.1));
+      wrote = λ x z.
+          before_more (knows_writes p inv at_w x (S.lt_le z (begin_lent x)))
+            (tick_more g.names r.clock);
+      end = w.next;
+      until = until_visible tt;
+      below = omega (b, (my p inv at_w).next);
+      rooms = λ x b c. absurd (omega (b, c));
+    }
+
+    after_begins : {gs rs' : List Goroutine} (n : ℕ)
+        → Until o (k begin_now) n
+        → Joined [ begin_u, begin_child ] rest rs'
+        → Tasks o g inv.owner gs
+        → Went o r (begin_g n) [ begin_u, begin_child ] gs rs'
+    after_begins n u jn ts =
+        let now_at = a.there begin_now in
+        let more : g.next ≤ⁿ n = omega (until_above begin_fine u, ap (λ v. v.next) now_at) in
+        after_visible {g' = begin_g n} {owner' = begin_owner} {since' = begin_since} jn
+          (next_begin e task (new_unknown (token t) i mine_t) begin_mw
+            (rw (same_refl (token t)) refl))
+          (tasks_stay
+            (λ t' j q' b c d.
+              let z : same (token t') (token t) ≡ false = S.or_left _ (g.taken (token t')) d in
+              (sym (rw z refl) ∙ b, S.or_right (same (token t') (token t)) (g.taken (token t')) d,
+                within_same))
+            (λ x b. begin_same x (λ n. let d = sym b ∙ n in absurd cc) ∙ b) ts)
+          (record {
+            next = more;
+            growth = refl;
+            heap = refl;
+            wrote = λ x j m y. y;
+            read = note_quiet v;
+            owners = λ x b. owners_ x (same x (token t)) refl b;
+            grow = new_grows (token t) i mine_t {k_ = g.locks} (new_new (token t) i mine_t);
+            since_ = new_since_ (token t) i mine_t;
+            total_ = λ x. S.trans (S.le_of_eq (both x now_at)) (
+                S.trans
+                  (S.sum_mono (all_of begin_now x + (lent x + 𝟘 + 𝟘)) (all_of w x) (total rest x)
+                    (begin_total x (same x (token t)) refl))
+                  (at_most p inv at_w x));
+            others =
+                λ x b. S.trans (S.le_of_eq (both x now_at)) (others_ x (same x (token t)) refl b);
+            shared = λ x j b. frozen_ x j (same x (token t)) refl b;
+            free = λ m j b c d. free_ m j (same m (token t)) refl b c d;
+            passed = λ m.
+                closed_stays {g = g} {g' = begin_g n} {p = g.passed m}
+                  (new_grows (token t) i mine_t {k_ = g.locks} (new_new (token t) i mine_t))
+                  (new_since_ (token t) i mine_t) (inv.fits.passed m);
+            untaken = λ x b. untaken_ x (same x (token t)) b;
+            holders = λ x. holders_ x (same x (token t)) refl;
+            named = λ i. names_ i (N.eqb g.names i) refl;
+            unnamed =
+                λ i b. omega (one_name i, inv.fits.unnamed i omega, ap counted (new_name i omega));
+            readers = λ x z j m y.
+                still_known p inv at_w {us = [ begin_u, begin_child ]} x ((tick_more r.name r.clock,
+                      S.trans (one_low begin_solid x)
+                        (S.le_of_eq (sym (ap (λ v. all_of v x) now_at)))),
+                    ((tick_more g.names r.clock, one_low begin_start x), tt))
+                  (S.trans (S.le_of_eq (ap (λ v. all_of v x + (lent x + 𝟘 + 𝟘)) now_at))
+                    (begin_total x (same x (token t)) refl))
+                  z j m (known_read v x j m y);
+            good =
+                (going {owner' = begin_owner} begin_fine now_at u refl refl begin_solid refl
+                    (λ x z. s x (knows_writes p inv at_w x (S.lt_le z (begin_less x))))
+                    (λ m b.
+                      let (j, c) = known_lock m b in
+                      (j,
+                        new_grows (token t) i mine_t {k_ = w.locks} (new_unknown (token t) i mine_t)
+                          m j c))
+                    (λ m j c.
+                      let (y, z) = new_closed (token t) i mine_t m j c in
+                      (y, (λ i. omega (z.0 i, tick_more r.name r.clock i), z.1)))
+                    λ x z.
+                      before_more (knows_writes p inv at_w x (S.lt_le z (begin_less x)))
+                        (tick_more r.name r.clock),
+                  (begin_good n more, tt));
+          })
+      where
+        begin_solid : Solid begin_now
+        begin_solid = solid_later (solid_began {t = t} solid_ hl due mine_t none_t) begin_mw
+
+        both : (x : Loc)
+            → world (k begin_now) ≡ begin_now
+            → total [ begin_u, begin_child ] x + total rest x
+              ≡ all_of begin_now x + (lent x + 𝟘 + 𝟘) + total rest x
+        both x b = ap (λ v. all_of v x + (lent x + 𝟘 + 𝟘) + total rest x) b
+
+        owners_ : (x : Loc) (b : Bool)
+            → same x (token t) ≡ b
+            → (blank (inv.owner x) ≡ true) ⊎ (blank (begin_owner x) ≡ true)
+            → begin_owner x ≡ inv.owner x
+        owners_ x true b (inl c) = absurd (false≢true (
+              ap blank
+                (sym (ap inv.owner (same_eq x (token t) b) ∙ not_kept p inv at_w (token t) mine_t))
+              ∙ c))
+        owners_ x true b (inr c) = absurd (false≢true (sym (rw b refl) ∙ c))
+        owners_ x false b c = rw b refl
+
+        others_ : (x : Loc) (b : Bool)
+            → same x (token t) ≡ b
+            → theirs (cond b frozen (inv.owner x)) ≡ false
+            → all_of begin_now x + (lent x + 𝟘 + 𝟘) + total rest x ≤ 𝟘
+        others_ x true b c =
+            let z : x ≡ token t = same_eq x (token t) b in
+            let (m, n) = only_me p inv at_w (token t) mine_t in
+            rw b (
+              S.none_split (lent x) (w.rest x) (total rest x) (ap lent z ∙ none_t) (ap w.rest z ∙ m)
+                (ap (total rest) z ∙ n))
+        others_ x false b c =
+            S.trans
+              (S.sum_mono (all_of begin_now x + (lent x + 𝟘 + 𝟘)) (all_of w x) (total rest x)
+                (begin_total x false b))
+              (S.trans (S.le_of_eq (sym (sum_ p inv at_w x))) (inv.fits.others x c))
+
+        frozen_ : (x : Loc) (j : Lock) (b : Bool)
+            → same x (token t) ≡ b
+            → cond b (some i) (g.locks x) ≡ some j
+            → begin_owner x ≡ frozen
+        frozen_ x j true b h = rw b refl
+        frozen_ x j false b h = rw b (inv.fits.shared x j h)
+
+        free_ : (m : Loc) (j : Lock) (b : Bool)
+            → same m (token t) ≡ b
+            → cond b (some i) (g.locks m) ≡ some j
+            → j.task ≡ none
+            → (b || g.taken m) ≡ false
+            → Deposit (guard_of o j) (begin_g n) begin_owner begin_since m
+        free_ m j true b c d y = absurd cc
+        free_ m j false b c d y = carry (inv.fits.free m j c d y) refl refl (rw b refl) λ x z.
+            (begin_same x (λ n. let d = sym z ∙ n in absurd cc) ∙ z, refl, λ i n y. y,
+              quiet_kept v x m z)
+
+        untaken_ :
+            (x : Loc) (b : Bool) → cond b (some i) (g.locks x) ≡ none → (b || g.taken x) ≡ false
+        untaken_ x true c = absurd cc
+        untaken_ x false c = inv.fits.untaken x c
+
+        holders_ : (x : Loc) (b : Bool)
+            → same x (token t) ≡ b
+            → counted ((world (k begin_now)).held x)
+                +ⁿ (counted (same x (token t)) +ⁿ 0)
+                +ⁿ sum_of (holds x) rest
+              ≡ counted (same x (token t) || g.taken x)
+        holders_ x true b =
+            let free_now : g.taken x ≡ false =
+              ap g.taken (same_eq x (token t) b) ∙ new_untaken (token t) i mine_t in
+            rw b (
+              omega (ap (λ v. counted (v.held x)) (a.there begin_now), held_by p inv at_w x,
+                ap counted free_now))
+        holders_ x false b =
+            rw b (omega (ap (λ v. counted (v.held x)) (a.there begin_now), held_by p inv at_w x))
+
+  -- ── A task is done
+
+  mod _ {t : ℕ} {i : Lock} {q : Pending} {k : World → Thread} {h : Loc → Val}
+      (e : act o r.thread ≡ completes w t k) (a : At r.thread w k)
+      (known : w.locks (token t) ≡ some i) (task : i.task ≡ some q) (has : w.held (token t) ≡ true)
+      (due : (l : Loc) → (𝟘 ≤ q.due l) × (q.due l ≤ w.own l))
+      (claim : (v : World)
+        → Still q.due w v
+        → Says (o.claim i.kind i.param (W.past q) (settled v q.due)))
+      (f : (now : World) → Meanwhile (completed w t q.due) now → Fine o (k now))
+      (s : Shown g r.clock h) where
+    abbrev done_v : World
+    done_v = completed w t q.due
+
+    abbrev done_now : World
+    done_now = after_complete g w t q.due h
+
+    done_less : (x : Loc) → all_of done_v x ≤ all_of w x
+    done_less x =
+        S.sum_mono (w.own x - q.due x) (w.own x) (w.rest x)
+          (S.left_less (w.own x) (q.due x) (due x).0)
+
+    done_mw : Meanwhile done_v done_now
+    done_mw =
+        entered {v = done_v} {k = w.locks} {c = r.clock} {h = h} refl refl refl
+          (λ x z. S.lt_le z (done_less x)) (λ x j b. b) keep_clock s
+
+    -- What the task gives back, for whoever waits for it
+    abbrev box_v : World
+    box_v = record {
+      own = q.due;
+      heap = w.heap;
+      next = w.next;
+      growth = w.growth;
+      locks = w.locks;
+      held = λ _. false;
+      rest = λ _. 𝟘;
+      out = mark t;
+    }
+
+    abbrev box_u : Goroutine
+    box_u = record { name = g.names; clock = r.clock; thread = ended box_v }
+
+    abbrev done_u : Goroutine
+    done_u = record { name = r.name; clock = tick r.name r.clock; thread = k done_now }
+
+    abbrev done_passed : Loc → Past
+    done_passed m = cond (same m (token t)) (join (g.passed (token t)) (past r)) (g.passed m)
+
+    abbrev done_g : ℕ → Memory
+    done_g n = record g {
+      taken = λ m. not (same m (token t)) && g.taken m;
+      passed = done_passed;
+      names = suc g.names;
+      next = n;
+    }
+
+    box_less : (x : Loc) → all_of box_v x ≤ all_of w x
+    box_less x =
+        S.trans (S.le_of_eq (S.sum_zero (q.due x) 𝟘 refl)) (S.trans (due x).1 (own_all solid_ x))
+
+    box_solid : Solid box_v
+    box_solid = record {
+      valid = λ x. record {
+        low = (due x).0;
+        high = S.trans (due x).1 (solid_.valid x).high;
+        fresh =
+            λ b. S.antisymm (S.trans (due x).1 (S.le_of_eq ((solid_.valid x).fresh b))) (due x).0;
+      };
+      low = λ x. S.le_refl 𝟘;
+      total = λ x. S.trans (box_less x) (solid_.total x);
+      fresh = λ x b. refl;
+      back = mark_low t;
+    }
+
+    box_good : (n : ℕ) → g.next ≤ⁿ n → Good o (done_g n) (reserve inv.owner n) inv.since box_u
+    box_good n b = record {
+      fine = fine_end refl refl λ x. refl;
+      placed = record {
+        solid = box_solid;
+        next = omega (b, (my p inv at_w).next);
+        growth = (my p inv at_w).growth;
+        heap = λ x z. (my p inv at_w).heap x (S.lt_le z (box_less x));
+        known = λ x b. absurd (false≢true b);
+      };
+      closed = closed_;
+      wrote = λ x z. knows_writes p inv at_w x (S.lt_le z (box_less x));
+      end = w.next;
+      until = until_visible tt;
+      below = omega (b, (my p inv at_w).next);
+      rooms = λ x b c. absurd (omega (b, c));
+    }
+
+    done_right : Within (past box_u) (join (g.passed (token t)) (past r))
+    done_right =
+        let x = join_right {g = g} {since = inv.since} (inv.fits.passed (token t)) mine_.closed in
+        (x.0, λ l j b. x.1 l j (ap (λ v. v.locks l) at_w ∙ b))
+
+    after_completes : {gs rs' : List Goroutine} (n : ℕ)
+        → Until o (k done_now) n
+        → Joined [ done_u, box_u ] rest rs'
+        → Tasks o g inv.owner gs
+        → Went o r (done_g n) [ done_u ] (box_u ∷ gs) rs'
+    after_completes {gs = gs} n u jn ts =
+        let now_at = a.there done_now in
+        let fine_ = f done_now done_mw in
+        let more : g.next ≤ⁿ n = omega (until_above fine_ u, ap (λ v. v.next) now_at) in
+        after_visible {g' = done_g n} {owner' = inv.owner} {since' = inv.since} jn
+          (next_complete e known task done_mw)
+          (λ t' j q' b c d. tasks_ t' j q' b c (same (token t') (token t)) refl d)
+          (record {
+            next = more;
+            growth = refl;
+            heap = refl;
+            wrote = λ x j m y. y;
+            read = λ x j m y. inl y;
+            owners = λ x b. refl;
+            grow = λ x j b. b;
+            since_ = λ x j b. refl;
+            total_ = λ x. S.trans (S.le_of_eq (both x)) (at_most p inv at_w x);
+            others = λ x b.
+                S.trans (S.le_of_eq (both x ∙ sym (sum_ p inv at_w x))) (inv.fits.others x b);
+            shared = inv.fits.shared;
+            free = λ m j b c d.
+                let z : same m (token t) ≡ false =
+                  other_kind {k = g.locks} b c (known_ p inv at_w (token t) i known) task
+                    (same m (token t)) refl in
+                carry (inv.fits.free m j b c (sym (rw z refl) ∙ d)) refl (rw z refl) refl
+                  λ x z. (z, refl, λ i n y. y, λ i n y. y);
+            passed = λ m. passed_ m (same m (token t)) refl;
+            untaken = λ x b. never (same x (token t)) (inv.fits.untaken x b);
+            holders = λ x. omega (ap (λ v. counted (v.held x)) now_at,
+                unlock_count (same x (token t)) (w.held x) (g.taken x) (sum_of (holds x) rest)
+                  (λ c. rw (same_eq x (token t) c) has) (held_by p inv at_w x));
+            named = λ i. names_ i (N.eqb g.names i) refl;
+            unnamed =
+                λ i b. omega (one_name i, inv.fits.unnamed i omega, ap counted (new_name i omega));
+            readers = λ x z j m y.
+                still_known p inv at_w {us = [ done_u, box_u ]} x ((tick_more r.name r.clock,
+                      S.trans (one_low done_solid x)
+                        (S.le_of_eq (sym (ap (λ v. all_of v x) now_at)))),
+                    ((keep_clock, one_low box_solid x), tt))
+                  (S.le_of_eq (
+                    ap (λ v. all_of v x + (q.due x + 𝟘 + 𝟘)) now_at
+                    ∙ S.split_same (w.own x) (q.due x) (w.rest x)))
+                  z j m (inl y);
+            good =
+                (going {owner' = inv.owner} fine_ now_at u refl refl done_solid refl
+                    (λ x z. s x (knows_writes p inv at_w x (S.lt_le z (done_less x))))
+                    (λ m b. known_lock m (and_split (not (same m (token t))) (w.held m) b).1)
+                    (λ m j c.
+                      let (y, z) = closed_ m j c in
+                      (y, (λ i. omega (z.0 i, tick_more r.name r.clock i), z.1)))
+                    λ x z.
+                      before_more (knows_writes p inv at_w x (S.lt_le z (done_less x)))
+                        (tick_more r.name r.clock),
+                  (box_good n more, tt));
+          })
+      where
+        done_solid : Solid done_now
+        done_solid = solid_later solid_done done_mw
+          where
+            solid_done : Solid done_v
+            solid_done = record {
+              valid = λ x. record {
+                low = S.left_low (w.own x) (q.due x) (due x).1;
+                high = S.trans (S.left_less (w.own x) (q.due x) (due x).0) (solid_.valid x).high;
+                fresh = λ b.
+                    S.antisymm
+                      (S.trans (S.left_less (w.own x) (q.due x) (due x).0)
+                        (S.le_of_eq ((solid_.valid x).fresh b)))
+                      (S.left_low (w.own x) (q.due x) (due x).1);
+              };
+              low = solid_.low;
+              total = λ x. S.trans (done_less x) (solid_.total x);
+              fresh = solid_.fresh;
+              back = solid_.back;
+            }
+
+        both : (x : Loc) → total [ done_u, box_u ] x + total rest x ≡ all_of w x + total rest x
+        both x =
+            ap (λ v. all_of v x + (q.due x + 𝟘 + 𝟘) + total rest x) (a.there done_now)
+            ∙ S.sum_lent (w.own x) (q.due x) (w.rest x) (total rest x)
+
+        passed_ : (m : Loc) (b : Bool)
+            → same m (token t) ≡ b
+            → Closed (done_g n) inv.since (done_passed m)
+        passed_ m true b =
+            subst
+              (λ b. Closed g inv.since (cond b (join (g.passed (token t)) (past r)) (g.passed m)))
+              (sym b)
+              (closed_join {g = g} {since = inv.since} (inv.fits.passed (token t)) mine_.closed)
+        passed_ m false b =
+            subst
+              (λ b. Closed g inv.since (cond b (join (g.passed (token t)) (past r)) (g.passed m)))
+              (sym b) (inv.fits.passed m)
+
+        box_ : Parcel o (done_g n) t i q (box_u ∷ gs)
+        box_ = record {
+          q = box_u;
+          v = box_v;
+          has = has_first;
+          thread = refl;
+          own = refl;
+          rest = refl;
+          out = refl;
+          passed = rw (same_refl (token t)) done_right;
+          claim = λ v' z. claim v' (record { growth = z.growth; heap = z.heap; locks = z.locks });
+        }
+
+        older : (t' : ℕ) (j : Lock) (q' : Pending)
+            → same (token t') (token t) ≡ false
+            → (inv.owner (right t') ≡ frozen) ⊎ Parcel o g t' j q' gs
+            → (inv.owner (right t') ≡ frozen) ⊎ Parcel o (done_g n) t' j q' (box_u ∷ gs)
+        older t' j q' b (inl c) = inl c
+        older t' j q' b (inr c) = inr (record {
+          q = c.q;
+          v = c.v;
+          has = has_later c.has;
+          thread = c.thread;
+          own = c.own;
+          rest = c.rest;
+          out = c.out;
+          passed = rw b c.passed;
+          claim = c.claim;
+        })
+
+        tasks_ : (t' : ℕ) (j : Lock) (q' : Pending)
+            → g.locks (token t') ≡ some j
+            → j.task ≡ some q'
+            → (b : Bool) → same (token t') (token t) ≡ b
+            → (not b && g.taken (token t')) ≡ false
+            → (inv.owner (right t') ≡ frozen) ⊎ Parcel o (done_g n) t' j q' (box_u ∷ gs)
+        tasks_ t' j q' b c false z d = older t' j q' z (ts t' j q' b c d)
+        tasks_ t' j q' b c true z d =
+            let n_ : t ≡ t' = sym (ap (λ l. l.0) (same_eq (token t') (token t) z)) in
+            let m_ : i ≡ j =
+              some_is
+                (sym (known_ p inv at_w (token t) i known) ∙ ap (λ t. g.locks (token t)) n_ ∙ b) in
+            let o_ : q ≡ q' = some_is (sym task ∙ ap (λ i. i.task) m_ ∙ c) in
+            inr (
+              subst (λ t. Parcel o (done_g n) t j q' (box_u ∷ gs)) n_
+                (subst (λ j. Parcel o (done_g n) t j q' (box_u ∷ gs)) m_
+                  (subst (λ q. Parcel o (done_g n) t i q (box_u ∷ gs)) o_ box_)))
+
+-- ── A goroutine waited for a task
+
+ended_held : {o : Calls} {u : Thread} {v : World}
+    → Fine o u
+    → u ≡ ended v
+    → (l : Loc) → (world u).held l ≡ false
+ended_held (fine_end b c n) k m = ap (λ v. v.held m) c ∙ n m
+ended_held {o} (fine_step b n l v f) k m = let c = sym (ap (act o) k) ∙ b in absurd cc
+ended_held {o} (fine_wake b w f) k m = let c = sym (ap (act o) k) ∙ b in absurd cc
+ended_held {o} (fine_lock b n v w i known none_ low f) k m =
+    let c = sym (ap (act o) k) ∙ b in absurd cc
+ended_held {o} (fine_unlock b n v w i known none_ has full keeps f) k m =
+    let c = sym (ap (act o) k) ∙ b in absurd cc
+ended_held {o} (fine_share b n v w none_ full apart keeps f) k m =
+    let c = sym (ap (act o) k) ∙ b in absurd cc
+ended_held {o} (fine_spawn b n v w l child f) k m = let c = sym (ap (act o) k) ∙ b in absurd cc
+ended_held {o} (fine_begin b n v w task l mine apart due child f) k m =
+    let c = sym (ap (act o) k) ∙ b in absurd cc
+ended_held {o} (fine_complete b w known task has due claim f) k m =
+    let c = sym (ap (act o) k) ∙ b in absurd cc
+ended_held {o} (fine_await b n v w i known q task low mine out f) k m =
+    let c = sym (ap (act o) k) ∙ b in absurd cc
+
+-- A goroutine that has ended and holds no mutex can be left out, with everything
+-- that it has.
+abbrev dropped : {o : Calls} {g : Memory} {rs rest : List Goroutine} {q : Goroutine}
+    → Pick rs q rest
+    → ((l : Loc) → (world q.thread).held l ≡ false)
+    → Inv o g rs
+    → Inv o g rest
+dropped {o} {g} {rs} {rest} {q} p n inv = record {
+  owner = inv.owner;
+  since = inv.since;
+  good = (pick_all p inv.good).1;
+  fits = record {
+    total_ = λ l. S.trans (less l) (inv.fits.total_ l);
+    others = λ l e. S.trans (less l) (inv.fits.others l e);
+    fresh = inv.fits.fresh;
+    clean = inv.fits.clean;
+    shared = inv.fits.shared;
+    free = inv.fits.free;
+    passed = inv.fits.passed;
+    untaken = inv.fits.untaken;
+    holders = λ l. omega (inv.fits.holders l, pick_sum (holds l) p, ap counted (n l));
+    named = λ i. omega (inv.fits.named i, pick_sum (is_named i) p);
+    unnamed = λ i a. omega (inv.fits.unnamed i a, pick_sum (is_named i) p);
+    readers = λ l z i n x. readers_ l z i n x;
+  };
+}
+  where
+    low_ : (l : Loc) → 𝟘 ≤ all_of (world q.thread) l
+    low_ l = one_low (pick_all p inv.good).0.placed.solid l
+
+    less : (l : Loc) → total rest l ≤ total rs l
+    less l =
+        S.trans (S.sum_snd (all_of (world q.thread) l) (total rest l) _ (low_ l) (S.le_refl _))
+          (S.le_of_eq (sym (pick_total p l)))
+
+    readers_ : (l : Loc) → total rest l ≡ 𝟙 → (i n : ℕ) → g.read l i n → Holder rest l i n
+    readers_ l z i n x =
+        cases_ (λ a. a) (λ a. absurd (gone a.0)) (known_by' (known_by p inv refl l all_ i n x))
+      where
+        sum_q : all_of (world q.thread) l + total rest l ≤ 𝟙
+        sum_q = S.trans (S.le_of_eq (sym (pick_total p l))) (inv.fits.total_ l)
+
+        gone : ¬ (𝟘 < all_of (world q.thread) l)
+        gone h =
+            h (S.rest_none (all_of (world q.thread) l) (total rest l) sum_q (S.le_of_eq (sym z)))
+
+        all_ : total rs l ≡ 𝟙
+        all_ = S.antisymm (inv.fits.total_ l) (S.trans (S.le_of_eq (sym z)) (less l))
+
+        known_by' :
+            (𝟘 < all_of (world q.thread) l × n ≤ⁿ q.clock i) ⊎ Holder rest l i n
+            → Holder rest l i n ⊎ (𝟘 < all_of (world q.thread) l × n ≤ⁿ q.clock i)
+        known_by' (inl a) = inr a
+        known_by' (inr a) = inl a
+
+mod _ {o : Calls} {g : Memory} {rs rs2 rest rest2 gs gs2 : List Goroutine} {r : Goroutine} {t : ℕ}
+    {i : Lock} {q : Pending} (p : Pick rs r rest) (inv : Inv o g rs) {w : World}
+    (at_w : world r.thread ≡ w) (box : Parcel o g t i q gs) (p_rest : Pick rest box.q rest2)
+    (p_all : Pick rs box.q rs2) (p2 : Pick rs2 r rest2) (p_box : Pick gs box.q gs2) {need : Type 0}
+    {k : World → Thread} {h : Loc → Val} (e : act o r.thread ≡ awaits need w t k)
+    (v : Readable r.thread) (a : At r.thread w k) (known : w.locks (token t) ≡ some i)
+    (task : i.task ≡ some q) (mine_t : Full w (right t)) (out : (l : Loc) → q.due l ≤ w.out l)
+    (f : (now : World) → Gathered o t i q w now → Fine o (k now))
+    (s : Shown g (join (past r) (g.passed (token t))).clock h) where
+  box_held : (l : Loc) → (world box.q.thread).held l ≡ false
+  box_held = ended_held (pick_all p_all inv.good).0.fine box.thread
+
+  -- Everyone but the parcel
+  abbrev inv2 : Inv o g rs2
+  inv2 = dropped p_all box_held inv
+
+  box_good_ : Good o g inv.owner inv.since box.q
+  box_good_ = (pick_all p_all inv.good).0
+
+  box_world : world box.q.thread ≡ box.v
+  box_world = ap world box.thread
+
+  box_placed : Placed g box.v
+  box_placed = subst (Placed g) box_world box_good_.placed
+
+  box_has : (x : Loc) → all_of box.v x ≡ q.due x + 𝟘
+  box_has x = ap (λ f. f x + box.v.rest x) box.own ∙ ap (λ f. q.due x + f x) box.rest
+
+  box_low : (x : Loc) → 𝟘 ≤ q.due x
+  box_low x = subst (λ f. 𝟘 ≤ f x) box.own (box_placed.solid.valid x).low
+
+  box_some : (x : Loc) → 𝟘 < q.due x → 𝟘 < all_of box.v x
+  box_some x z = S.lt_le z (S.le_of_eq (sym (box_has x ∙ S.sum_zero (q.due x) 𝟘 refl)))
+
+  abbrev wait_p : Past
+  wait_p = join (past r) (g.passed (token t))
+
+  abbrev wait_now : World
+  wait_now = after_await g wait_p w t q.due h
+
+  wait_left : Within (past r) wait_p
+  wait_left =
+      join_left {g = g} {since = inv.since} (mine_ p inv at_w).closed (inv.fits.passed (token t))
+
+  wait_right : Within (g.passed (token t)) wait_p
+  wait_right =
+      join_right {g = g} {since = inv.since} (mine_ p inv at_w).closed (inv.fits.passed (token t))
+
+  wait_box : Within (past box.q) wait_p
+  wait_box = within_trans box.passed wait_right
+
+  wait_grow : Grows w.locks wait_p.locks
+  wait_grow x j b = wait_left.1 x j (ap (λ v. v.locks x) at_w ∙ b)
+
+  rest_has : (x : Loc) → total rest x ≡ q.due x + 𝟘 + total rest2 x
+  rest_has x =
+      pick_total p_rest x ∙ ap (λ a. a + total rest2 x) (ap (λ v. all_of v x) box_world ∙ box_has x)
+
+  wait_total : (x : Loc) (b : Bool)
+      → same x (right t) ≡ b
+      → all_of wait_now x + total rest2 x ≤ all_of w x + total rest x
+  wait_total x true b =
+      rw (b, rest_has x)
+        (S.gather_less (w.own x) (q.due x) (w.rest x) (total rest2 x)
+          ((solid_ p inv at_w).valid x).low)
+  wait_total x false b =
+      rw (b, rest_has x) (S.le_of_eq (S.gather_same (w.own x) (q.due x) (w.rest x) (total rest2 x)))
+
+  wait_most : (x : Loc) → all_of wait_now x + total rest2 x ≤ 𝟙
+  wait_most x = S.trans (wait_total x (same x (right t)) refl) (at_most p inv at_w x)
+
+  rest2_low : (x : Loc) → 𝟘 ≤ total rest2 x
+  rest2_low x = rest_low p2 inv2 at_w x
+
+  -- It sees what was written last, to its own memory and to that of the task.
+  wait_mine : (x : Loc) → 𝟘 < all_of w x → Before (g.wrote x) wait_p.clock
+  wait_mine x z = before_more (knows_writes p inv at_w x z) wait_left.0
+
+  wait_due : (x : Loc) → 𝟘 < q.due x → Before (g.wrote x) wait_p.clock
+  wait_due x z =
+      before_more (box_good_.wrote x (subst (λ v. 𝟘 < all_of v x) (sym box_world) (box_some x z)))
+        wait_box.0
+
+  wait_heap : (x : Loc) → 𝟘 < all_of w x → h x ≡ w.heap x
+  wait_heap x z = s x (wait_mine x z) ∙ sym ((my p inv at_w).heap x z)
+
+  gathered : Gathered o t i q w wait_now
+  gathered = record {
+    next = (my p inv at_w).next;
+    growth = sym (my p inv at_w).growth;
+    locks = wait_grow;
+    held = refl;
+    own = refl;
+    out = refl;
+    rest = refl;
+    heap = wait_heap;
+    low = box_low;
+    total = λ x. S.sum_fst (all_of wait_now x) (total rest2 x) 𝟙 (rest2_low x) (wait_most x);
+    fresh = λ x b.
+        sym (ap (λ f. f x) box.own) ∙ (box_placed.solid.valid x).fresh (omega (box_placed.next, b));
+    claim = λ v' z. box.claim v' (record {
+      growth = z.growth ∙ sym box_placed.growth;
+      heap = λ x y. z.heap x y ∙ s x (wait_due x y) ∙ sym (box_placed.heap x (box_some x y));
+      locks = λ x j b. z.locks x j (wait_box.1 x j (ap (λ v. v.locks x) box_world ∙ b));
+    });
+  }
+
+  wait_fine : Fine o (k wait_now)
+  wait_fine = f wait_now gathered
+
+  wait_solid : Solid wait_now
+  wait_solid = solid_gathered (solid_ p inv at_w) gathered out mine_t
+
+  -- Its shares are its own ones and those of the task.
+  wait_from : (x : Loc) → 𝟘 < all_of wait_now x → (𝟘 < all_of w x) ⊎ (𝟘 < q.due x)
+  wait_from x z =
+      cases_ (λ y. go (same x (right t)) refl y)
+        (λ y. inl (S.sum_pos' (w.own x) (w.rest x) ((solid_ p inv at_w).valid x).low y))
+        (S.one_some (wait_now.own x) (w.rest x) (wait_solid.valid x).low z)
+    where
+      go : (b : Bool) → same x (right t) ≡ b → 𝟘 < wait_now.own x → (𝟘 < all_of w x) ⊎ (𝟘 < q.due x)
+      go true b y = inr (
+          S.lt_le (subst (λ b. 𝟘 < cond b 𝟘 (w.own x) + q.due x) b y)
+            (S.le_of_eq (S.sum_first (q.due x))))
+      go false b y =
+          cases_ (λ n. inl (all_pos (solid_ p inv at_w) x n)) inr
+            (S.one_some (w.own x) (q.due x) ((solid_ p inv at_w).valid x).low
+              (subst (λ b. 𝟘 < cond b 𝟘 (w.own x) + q.due x) b y))
+
+  wait_writes : (x : Loc) → 𝟘 < all_of wait_now x → Before (g.wrote x) wait_p.clock
+  wait_writes x z = cases_ (wait_mine x) (wait_due x) (wait_from x z)
+
+  abbrev wait_owner : Loc → Owner
+  wait_owner x = cond (same x (right t)) frozen (inv.owner x)
+
+  wait_same : (x : Loc) → ¬ (inv.owner x ≡ goroutines) → wait_owner x ≡ inv.owner x
+  wait_same x n = go (same x (right t)) refl
+    where
+      go : (b : Bool) → same x (right t) ≡ b → wait_owner x ≡ inv.owner x
+      go true b =
+          absurd (n (ap inv.owner (same_eq x (right t) b) ∙ not_kept p inv at_w (right t) mine_t))
+      go false b = rw b refl
+
+  abbrev wait_u : Goroutine
+  wait_u = record { name = r.name; clock = wait_p.clock; thread = k wait_now }
+
+  -- Nobody has the right to wait for the task any more.
+  wait_gone : (x : Loc) → same x (right t) ≡ true → all_of wait_now x + total rest2 x ≤ 𝟘
+  wait_gone x b =
+      let z = same_eq x (right t) b in
+      let (m, n) = only_me p inv at_w (right t) mine_t in
+      rw b (
+        S.gone_all (q.due x) (w.rest x) (total rest2 x) (sym (rest_has x) ∙ ap (total rest) z ∙ n)
+          (ap w.rest z ∙ m))
+
+  after_awaits : {rs' : List Goroutine} (n : ℕ)
+      → Until o (k wait_now) n
+      → Joined [ wait_u ] rest2 rs'
+      → Tasks o g inv.owner gs
+      → Went o r (record (noted g r) { next = n }) [ wait_u ] gs2 rs'
+  after_awaits n u jn ts =
+      let now_at = a.there wait_now in
+      let more = until_above wait_fine u in
+      after_visible p2 inv2 at_w {g' = record (noted g r) { next = n }} {owner' = wait_owner}
+        {since' = inv.since} jn (next_await e known task gathered)
+        (λ t' j q' b c d. tasks_ t' j q' (same (right t') (right t)) refl (ts t' j q' b c d))
+        (record {
+          next = omega (more, ap (λ v. v.next) now_at);
+          growth = refl;
+          heap = refl;
+          wrote = λ x j m y. y;
+          read = note_quiet p2 inv2 at_w v;
+          owners = λ x b. owners_ x (same x (right t)) refl b;
+          grow = λ x j b. b;
+          since_ = λ x j b. refl;
+          total_ = λ x.
+              S.trans (S.le_of_eq (one_total p2 inv2 at_w {u = wait_u} now_at x)) (wait_most x);
+          others = λ x b.
+              S.trans (S.le_of_eq (one_total p2 inv2 at_w {u = wait_u} now_at x))
+                (others_ x (same x (right t)) refl b);
+          shared = λ x j b.
+              let c = inv.fits.shared x j b in
+              wait_same x (λ n. let d = sym c ∙ n in absurd cc) ∙ c;
+          free = λ m j b c d. carry (inv.fits.free m j b c d) refl refl refl λ x z.
+              (wait_same x (λ n. let d = sym z ∙ n in absurd cc) ∙ z, refl, λ i n y. y,
+                quiet_kept p inv at_w v x m z);
+          passed = inv.fits.passed;
+          untaken = inv.fits.untaken;
+          holders =
+              λ x. omega (one_holder p2 inv2 at_w {u = wait_u} now_at x, held_by p2 inv2 at_w x);
+          named = λ j. omega (one_name p2 inv2 at_w j, inv2.fits.named j);
+          unnamed = λ j b. omega (one_name p2 inv2 at_w j, inv2.fits.unnamed j b);
+          readers = λ x z j m y.
+              readers_ x (sym (one_total p2 inv2 at_w {u = wait_u} now_at x) ∙ z) j m y;
+          good =
+              (going p2 inv2 at_w {owner' = wait_owner} wait_fine now_at u refl refl wait_solid refl
+                  (λ x z. s x (wait_writes x z))
+                  (λ m b. let (j, c) = known_lock p inv at_w m b in (j, wait_grow m j c))
+                  (closed_join {g = g} {since = inv.since} (mine_ p inv at_w).closed
+                    (inv.fits.passed (token t)))
+                  wait_writes,
+                tt);
+        })
+    where
+      owners_ : (x : Loc) (b : Bool)
+          → same x (right t) ≡ b
+          → (blank (inv.owner x) ≡ true) ⊎ (blank (wait_owner x) ≡ true)
+          → wait_owner x ≡ inv.owner x
+      owners_ x true b (inl c) = absurd (false≢true (
+            ap blank
+              (sym (ap inv.owner (same_eq x (right t) b) ∙ not_kept p inv at_w (right t) mine_t))
+            ∙ c))
+      owners_ x true b (inr c) = absurd (false≢true (sym (rw b refl) ∙ c))
+      owners_ x false b c = rw b refl
+
+      others_ : (x : Loc) (b : Bool)
+          → same x (right t) ≡ b
+          → theirs (cond b frozen (inv.owner x)) ≡ false
+          → all_of wait_now x + total rest2 x ≤ 𝟘
+      others_ x true b c = wait_gone x b
+      others_ x false b c =
+          S.trans (wait_total x false b)
+            (S.trans (S.le_of_eq (sym (sum_ p inv at_w x))) (inv.fits.others x c))
+
+      some_now : (x : Loc)
+          → same x (right t) ≡ false
+          → (𝟘 < all_of w x) ⊎ (𝟘 < q.due x)
+          → 𝟘 < all_of (world (k wait_now)) x
+      some_now x b c = subst (λ v. 𝟘 < all_of v x) (sym (a.there wait_now)) (rw b (go c))
+        where
+          low_ : 𝟘 ≤ w.own x
+          low_ = ((solid_ p inv at_w).valid x).low
+
+          go : (𝟘 < all_of w x) ⊎ (𝟘 < q.due x) → 𝟘 < w.own x + q.due x + w.rest x
+          go (inl c) =
+              cases_
+                (λ d.
+                  S.sum_pos (w.own x + q.due x) (w.rest x)
+                    (S.sum_pos (w.own x) (q.due x) d (box_low x)) ((solid_ p inv at_w).low x))
+                (λ d.
+                  S.sum_pos' (w.own x + q.due x) (w.rest x)
+                    (S.sum_low' (w.own x) (q.due x) low_ (box_low x)) d)
+                (S.one_some (w.own x) (w.rest x) low_ c)
+          go (inr c) =
+              S.sum_pos (w.own x + q.due x) (w.rest x) (S.sum_pos' (w.own x) (q.due x) low_ c)
+                ((solid_ p inv at_w).low x)
+
+      readers_ : (x : Loc)
+          → all_of wait_now x + total rest2 x ≡ 𝟙
+          → (j m : ℕ) → read_by g r x j m
+          → Holder [ wait_u ] x j m ⊎ Holder rest2 x j m
+      readers_ x z j m y = go (same x (right t)) refl
+        where
+          me_ :
+              same x (right t) ≡ false
+              → (𝟘 < all_of w x) ⊎ (𝟘 < q.due x)
+              → m ≤ⁿ wait_p.clock j
+              → Holder [ wait_u ] x j m ⊎ Holder rest2 x j m
+          me_ b c n = inl (record { u = _; has = has_first; some_ = some_now x b c; knows = n })
+
+          whole_ : same x (right t) ≡ false → total rs x ≡ 𝟙
+          whole_ b =
+              sum_ p inv at_w x
+              ∙ S.antisymm (at_most p inv at_w x)
+                  (S.trans (S.le_of_eq (sym z)) (wait_total x false b))
+
+          old_ :
+              same x (right t) ≡ false
+              → (h : Holder rest x j m) → (h.u ≡ box.q) ⊎ Has h.u rest2
+              → Holder [ wait_u ] x j m ⊎ Holder rest2 x j m
+          old_ b h (inl c) =
+              me_ b
+                (inr (
+                  S.lt_le
+                    (subst (λ v. 𝟘 < all_of v x) (ap (λ u. world u.thread) c ∙ box_world) h.some_)
+                    (S.le_of_eq (box_has x ∙ S.sum_zero (q.due x) 𝟘 refl))))
+                let n = subst (λ u. m ≤ⁿ u.clock j) c h.knows in omega (n, wait_box.0 j)
+          old_ b h (inr c) = inr (record { u = h.u; has = c; some_ = h.some_; knows = h.knows })
+
+          go : (b : Bool) → same x (right t) ≡ b → Holder [ wait_u ] x j m ⊎ Holder rest2 x j m
+          go true b = absurd (S.zero_one (S.trans (S.le_of_eq (sym z)) (wait_gone x b)))
+          go false b =
+              cases_
+                (λ c.
+                  cases_ (λ d. me_ b (inl d.0) (omega (d.1, wait_left.0 j)))
+                    (λ d. old_ b d (pick_has p_rest d.has))
+                    (known_by p inv at_w x (whole_ b) j m c))
+                (λ c. me_ b (inl c.0) (omega (c.1, wait_left.0 j)))
+                (known_read p inv at_w v x j m y)
+
+      tasks_ : (t' : ℕ) (j : Lock) (q' : Pending) (b : Bool)
+          → same (right t') (right t) ≡ b
+          → (inv.owner (right t') ≡ frozen) ⊎ Parcel o g t' j q' gs
+          → (wait_owner (right t') ≡ frozen)
+            ⊎ Parcel o (record (noted g r) { next = n }) t' j q' gs2
+      tasks_ t' j q' true b c = inl (rw b refl)
+      tasks_ t' j q' false b (inl c) = inl (rw b c)
+      tasks_ t' j q' false b (inr c) = inr (go (pick_has p_box c.has))
+        where
+          other_ : same (token t') (token t) ≡ false
+          other_ = b
+
+          go : (c.q ≡ box.q) ⊎ Has c.q gs2 → Parcel o (record (noted g r) { next = n }) t' j q' gs2
+          go (inl d) =
+              let z : mark t' (token t') ≡ mark t (token t') =
+                sym (ap (λ f. f (token t')) c.out)
+                ∙ ap (λ a. (world a).out (token t'))
+                    (sym c.thread ∙ ap (λ u. u.thread) d ∙ box.thread)
+                ∙ ap (λ f. f (token t')) box.out in
+              absurd (S.zero_one (S.le_of_eq
+                (sym (rw (same_refl (token t')) refl) ∙ z ∙ rw other_ refl)))
+          go (inr d) = record {
+            q = c.q;
+            v = c.v;
+            has = d;
+            thread = c.thread;
+            own = c.own;
+            rest = c.rest;
+            out = c.out;
+            passed = c.passed;
+            claim = c.claim;
+          }
 
 -- ── Every step keeps the invariant
 
@@ -2307,6 +3884,56 @@ Result o g r (spawns need w lent u k) us g' =
       record { name = g.names; clock = tick g.names r.clock; thread = u },
     ])
     × (g' ≡ record (noted g r) { names = suc g.names; next = e })
+Result o g r (begins need w t i lent u k) us g' =
+    (q : Pending) × (h : Loc → Val) × (e : ℕ) × (i.task ≡ some q)
+    × Shown g r.clock h
+    × Until o (k (after_begin g w t i lent q.due h)) e
+    × (us ≡ [
+      record {
+        name = r.name;
+        clock = tick r.name r.clock;
+        thread = k (after_begin g w t i lent q.due h);
+      },
+      record { name = g.names; clock = tick g.names r.clock; thread = u },
+    ])
+    × (g' ≡ record (noted g r) {
+      locks = publish g.locks (token t) i;
+      taken = λ m. same m (token t) || g.taken m;
+      names = suc g.names;
+      next = e;
+    })
+Result o g r (completes w t k) us g' =
+    (i : Lock) × (q : Pending) × (h : Loc → Val) × (e : ℕ) × (w.locks (token t) ≡ some i)
+    × (i.task ≡ some q)
+    × Shown g r.clock h
+    × Until o (k (after_complete g w t q.due h)) e
+    × (us ≡ [
+      record {
+        name = r.name;
+        clock = tick r.name r.clock;
+        thread = k (after_complete g w t q.due h);
+      },
+    ])
+    × (g' ≡ record g {
+      taken = λ m. not (same m (token t)) && g.taken m;
+      passed = λ m. cond (same m (token t)) (join (g.passed (token t)) (past r)) (g.passed m);
+      names = suc g.names;
+      next = e;
+    })
+Result o g r (awaits need w t k) us g' =
+    (i : Lock) × (q : Pending) × (h : Loc → Val) × (e : ℕ) × (w.locks (token t) ≡ some i)
+    × (i.task ≡ some q)
+    × (g.taken (token t) ≡ false)
+    × Shown g (join (past r) (g.passed (token t))).clock h
+    × Until o (k (after_await g (join (past r) (g.passed (token t))) w t q.due h)) e
+    × (us ≡ [
+      record {
+        name = r.name;
+        clock = (join (past r) (g.passed (token t))).clock;
+        thread = k (after_await g (join (past r) (g.passed (token t))) w t q.due h);
+      },
+    ])
+    × (g' ≡ record (noted g r) { next = e })
 Result o g r (finished w) us g' = Empty
 Result o g r fails us g' = Empty
 
@@ -2330,15 +3957,70 @@ result_of {o} {g} {r = r} (moves_share {h = h} {e = n} e s u) =
     result_at {o = o} {g = g} {r = r} e (h, n, s, u, refl, refl)
 result_of {o} {g} {r = r} (moves_spawn {h = h} {e = n} e s u) =
     result_at {o = o} {g = g} {r = r} e (h, n, s, u, refl, refl)
+result_of {o} {g} {r = r} (moves_begin {p = q} {h = h} {e = n} e t s u) =
+    result_at {o = o} {g = g} {r = r} e (q, h, n, t, s, u, refl, refl)
+result_of {o} {g} {r = r} (moves_complete {i = i} {p = q} {h = h} {e = n} e k t s u) =
+    result_at {o = o} {g = g} {r = r} e (i, q, h, n, k, t, s, u, refl, refl)
+result_of {o} {g} {r = r} (moves_await {i = i} {p = q} {h = h} {e = n} e k t f s u) =
+    result_at {o = o} {g = g} {r = r} e (i, q, h, n, k, t, f, s, u, refl, refl)
+
+-- The goroutines `rs` of the program, and the parcels of the tasks that are done
+record Whole (o : Calls) (g : Memory) (rs : List Goroutine) : Type 1 where
+  gs : List Goroutine
+  inv : Inv o g (append rs gs)
+  tasks : Tasks o g inv.owner gs
+  over_ : All (λ u. (v : World) × (u.thread ≡ ended v)) gs
+
+whole_of : {o : Calls} {g' : Memory} {rs us gs : List Goroutine} {r : Goroutine}
+    → Went o r g' us gs (append rs gs)
+    → All (λ u. (v : World) × (u.thread ≡ ended v)) gs
+    → Next o r.thread (threads us) × Whole o g' rs
+whole_of {gs = gs} h a = (h.next, record { gs = gs; inv = h.inv; tasks = h.tasks; over_ = a })
+
+-- The task is done and this goroutine has the right to wait for it, so its
+-- parcel is still there.
+parcel_of :
+    {o : Calls} {g : Memory} {rs rest gs : List Goroutine} {r : Goroutine} {w : World} {t : ℕ}
+    {i : Lock} {q : Pending} (p : Pick rs r rest) (inv : Inv o g rs)
+    → Tasks o g inv.owner gs
+    → world r.thread ≡ w
+    → w.locks (token t) ≡ some i
+    → i.task ≡ some q
+    → Full w (right t)
+    → g.taken (token t) ≡ false
+    → Parcel o g t i q gs
+parcel_of {o} {g} {gs = gs} {t = t} {i} {q} p inv ts at_w known task mine free =
+    go (ts t i q (known_ p inv at_w (token t) i known) task free)
+  where
+    go : (inv.owner (right t) ≡ frozen) ⊎ Parcel o g t i q gs → Parcel o g t i q gs
+    go (inl a) = let c = sym (not_kept p inv at_w (right t) mine) ∙ a in absurd cc
+    go (inr a) = a
 
 step :
     {o : Calls} {g g' : Memory} {rs rest : List Goroutine} {r : Goroutine} {us : List Goroutine}
     (p : Pick rs r rest)
-    → Inv o g rs
+    → Whole o g rs
     → Moves o g r us g'
-    → Next o r.thread (threads us) × Inv o g' (replace p us)
-step {o} {g} {g'} {rs} {rest} {r} {us} p inv m = go (me p inv refl).fine (result_of m)
+    → Next o r.thread (threads us) × Whole o g' (replace p us)
+step {o} {g} {g'} {rs} {rest} {r} {us} p whole m = go (me p' inv refl).fine (result_of m)
   where
+    gs : List Goroutine
+    gs = whole.gs
+
+    inv : Inv o g (append rs gs)
+    inv = whole.inv
+
+    ts : Tasks o g inv.owner gs
+    ts = whole.tasks
+
+    p' : Pick (append rs gs) r (append rest gs)
+    p' = lift_pick gs p
+
+    -- The goroutines afterwards, when no task ends
+    same_gs :
+        (us : List Goroutine) → Joined (append us []) (append rest gs) (append (replace p us) gs)
+    same_gs us = put_more p us [] gs
+
     by : {a : Action}
         → act o r.thread ≡ a
         → Result o g r (act o r.thread) us g'
@@ -2348,25 +4030,69 @@ step {o} {g} {g'} {rs} {rest} {r} {us} p inv m = go (me p inv refl).fine (result
     go :
         Fine o r.thread
         → Result o g r (act o r.thread) us g'
-        → Next o r.thread (threads us) × Inv o g' (replace p us)
-    go (fine_step e n l v f) m = let (a, b) = by e m in rw (a, b) (after_step p inv e l v f)
+        → Next o r.thread (threads us) × Whole o g' (replace p us)
+    go (fine_step e n l v f) m =
+        let (a, b) = by e m in
+        rw (a, b) (whole_of (after_step p' inv e l v f (same_gs [ _ ]) ts) whole.over_)
     go (fine_wake e w f) m =
-        let (h, n, s, u, a, b) = by e m in rw (a, b) (step_wake p inv w.here e w f s n u)
-    go (fine_lock {w = w} {l = l} e n v w_ i known low f) m =
+        let (h, n, s, u, a, b) = by e m in
+        rw (a, b) (whole_of (step_wake p' inv w.here e w f s n u (same_gs [ _ ]) ts) whole.over_)
+    go (fine_lock {w = w} {l = l} e n v w_ i known mutex_ low f) m =
         let (j, h, n, k, free, s, u, a, b) = by e m in
         let same_ : j ≡ i = some_is (sym k ∙ known) in
-        rw (a, b, same_) (after_locks p inv w_.here e v w_ known f free s n (rw (sym same_) u))
-    go (fine_unlock e n v w_ i known has full keeps f) m =
+        rw (a, b, same_)
+          (whole_of
+            (after_locks p' inv w_.here e v w_ known mutex_ f free s n (rw (sym same_) u)
+              (same_gs [ _ ]) ts)
+            whole.over_)
+    go (fine_unlock e n v w_ i known mutex_ has full keeps f) m =
         let (j, h, n, k, s, u, a, b) = by e m in
         let same_ : j ≡ i = some_is (sym k ∙ known) in
         rw (a, b, same_)
-          (after_unlocks p inv w_.here e v w_ known has full keeps f s n (rw (sym same_) u))
-    go (fine_share e n v w full apart keeps f) m =
+          (whole_of
+            (after_unlocks p' inv w_.here e v w_ known mutex_ has full keeps f s n
+              (rw (sym same_) u) (same_gs [ _ ]) ts)
+            whole.over_)
+    go (fine_share e n v w mutex_ full apart keeps f) m =
         let (h, n, s, u, a, b) = by e m in
-        rw (a, b) (after_shares p inv w.here e v w full apart keeps f s n u)
+        rw (a, b)
+          (whole_of
+            (after_shares p' inv w.here e v w mutex_ full apart keeps f s n u (same_gs [ _ ]) ts)
+            whole.over_)
     go (fine_spawn e n v w l child f) m =
         let (h, n, s, u, a, b) = by e m in
-        rw (a, b) (after_spawns p inv w.here e v w l child f s n u)
+        rw (a, b)
+          (whole_of (after_spawns p' inv w.here e v w l child f s n u (same_gs [ _, _ ]) ts)
+            whole.over_)
+    go (fine_begin {p = q_} e n v w task l mine apart due child f) m =
+        let (q, h, n, task', s, u, a, b) = by e m in
+        let same_ : q ≡ q_ = some_is (sym task' ∙ task) in
+        rw (a, b, same_)
+          (whole_of
+            (after_begins p' inv w.here e v w task l mine apart due child f s n (rw (sym same_) u)
+              (same_gs [ _, _ ]) ts)
+            whole.over_)
+    go (fine_complete {i = i} {p = q_} e w known task has due claim f) m =
+        let (j, q, h, n, known', task', s, u, a, b) = by e m in
+        let same_ : j ≡ i = some_is (sym known' ∙ known) in
+        let same_q : q ≡ q_ = some_is (sym task' ∙ rw same_ task) in
+        rw (a, b, same_q)
+          (whole_of
+            (after_completes p' inv w.here e w known task has due claim f s n (rw (sym same_q) u)
+              (put_more p [ _ ] [ _ ] gs) ts)
+            ((_, refl), whole.over_))
+    go (fine_await {n = t} e n v w i known q task low mine out f) m =
+        let (j, q', h, n, known', task', free, s, u, a, b) = by e m in
+        let same_ : j ≡ i = some_is (sym known' ∙ known) in
+        let same_q : q' ≡ q = some_is (sym task' ∙ rw same_ task) in
+        let box = parcel_of p' inv ts w.here known task mine free in
+        let (gs2, p_box) = has_pick box.has in
+        rw (a, b, same_q)
+          (whole_of
+            (after_awaits p' inv w.here box (lift_right rest p_box) (lift_right rs p_box)
+              (lift_pick gs2 p) p_box e v w known task mine out f s n (rw (sym same_q) u)
+              (put_more p [ _ ] [] gs2) ts)
+            (pick_all p_box whole.over_).1)
     go (fine_end e w n) m = elim (by e m) [ ]
 
 -- ── No next step is an error
@@ -2391,11 +4117,11 @@ allowed {o} {g} {rs} {rest} {r} p inv = go (me p inv refl).fine
     go : Fine o r.thread → Allowed o g r (act o r.thread)
     go (fine_step e n l v f) = at_ e (n, reading p inv refl v.reads_, writing p inv e l v f)
     go (fine_wake e w f) = at_ e tt
-    go (fine_lock {w = w} {l = l} e n v a i known low f) =
+    go (fine_lock {w = w} {l = l} e n v a i known none_ low f) =
         at_ e (n, reading p inv refl v, not_held {w = w} known low (w.held l) refl, (i, known))
-    go (fine_unlock {w = w} {l = l} e n v a i known has full keeps f) =
+    go (fine_unlock {w = w} {l = l} e n v a i known none_ has full keeps f) =
         at_ e (n, reading p inv refl v, has, taken_by p inv a.here l has, (i, known))
-    go (fine_share {w = w} {l = l} {i = i} e n v a full apart keeps f) = at_ e (n,
+    go (fine_share {w = w} {l = l} {i = i} e n v a none_ full apart keeps f) = at_ e (n,
         reading p inv refl v, unshared p inv a.here l (full l (rw (same_refl l) refl)),
         λ x b. knows_writes p inv a.here x (
           full_pos p inv a.here x (full x (wide (same x l) (C.Guard.constant (guard_of o i) x) b))))
@@ -2405,6 +4131,13 @@ allowed {o} {g} {rs} {rest} {r} p inv = go (me p inv refl).fine
         wide false true b = refl
         wide false false b = absurd cc
     go (fine_spawn e n v a l child f) = at_ e (n, reading p inv refl v)
+    go (fine_begin {n = t} {p = q} e n v a task l mine_t apart due child f) =
+        at_ e (n, reading p inv refl v, unshared p inv a.here (token t) mine_t, (q, task))
+    go (fine_complete {n = t} {i = i} {p = q} e a known task has due claim f) =
+        at_ e (has, taken_by p inv a.here (token t) has, (i, q, known, task))
+    go (fine_await {w = w} {n = t} e n v a i known q task low mine_t out f) = at_ e (n,
+        reading p inv refl v, not_held {w = w} known low (w.held (token t)) refl, (i, q, known,
+        task))
     go (fine_end e a n) = at_ e n
 
 -- ── Some goroutine can go on
@@ -2423,10 +4156,19 @@ data Status (o : Calls) (g : Memory) (r : Goroutine) : Type 1 where
 
 status : {o : Calls} {g : Memory} {rs rest : List Goroutine} {r : Goroutine}
     → Pick rs r rest
-    → Inv o g rs
+    → Whole o g rs
     → Status o g r
-status {o} {g} {rs} {rest} {r} p inv = go (me p inv refl).fine
+status {o} {g} {rs} {rest} {r} p_ whole = go (me p inv refl).fine
   where
+    gs : List Goroutine
+    gs = whole.gs
+
+    inv : Inv o g (append rs gs)
+    inv = whole.inv
+
+    p : Pick (append rs gs) r (append rest gs)
+    p = lift_pick gs p_
+
     -- It can always see the memory as it is.
     now_ : (c : Clock) → Shown g c g.heap
     now_ c l b = refl
@@ -2436,26 +4178,50 @@ status {o} {g} {rs} {rest} {r} p inv = go (me p inv refl).fine
     go (fine_wake {w = w} e a f) =
         let (n, u) = reaches (wake_fine p inv a.here e a f (now_ r.clock)) in
         ready (moves_wake e (now_ r.clock) u)
-    go (fine_lock {w = w} {l = l} {k = k} e n v a i known low f) = try_ (g.taken l) refl
+    go (fine_lock {w = w} {l = l} {k = k} e n v a i known mutex_ low f) = try_ (g.taken l) refl
       where
         try_ : (b : Bool) → g.taken l ≡ b → Status o g r
         try_ false free =
             let s = now_ (join (past r) (g.passed l)).clock in
-            let (n, u) = reaches (f _ (locked p inv a.here e v a known f free s)) in
+            let (n, u) = reaches (f _ (locked p inv a.here e v a known mutex_ f free s)) in
             ready (moves_lock e known free s u)
         try_ true taken = waiting (
             blocked i l (known_ p inv a.here l i known) taken
               (subst (λ w. Below w i.rank) (sym a.here) low))
-    go (fine_unlock e n v a i known has full keeps f) =
+    go (fine_unlock e n v a i known mutex_ has full keeps f) =
         let (n, u) =
-          reaches (f _ (free_mw p inv a.here e v a known has full keeps f (now_ r.clock))) in
+          reaches (f _ (free_mw p inv a.here e v a known mutex_ has full keeps f (now_ r.clock))) in
         ready (moves_unlock e known (now_ r.clock) u)
-    go (fine_share e n v a full apart keeps f) =
-        let (n, u) = reaches (give_fine p inv a.here e v a full apart keeps f (now_ r.clock)) in
+    go (fine_share e n v a mutex_ full apart keeps f) =
+        let (n, u) =
+          reaches (give_fine p inv a.here e v a mutex_ full apart keeps f (now_ r.clock)) in
         ready (moves_share e (now_ r.clock) u)
     go (fine_spawn e n v a l child f) =
         let (n, u) = reaches (f _ (lend_mw p inv a.here e v a l child f (now_ r.clock))) in
         ready (moves_spawn e (now_ r.clock) u)
+    go (fine_begin e n v a task l mine apart due child f) =
+        let (n, u) =
+          reaches (begin_fine p inv a.here e v a task l mine apart due child f (now_ r.clock)) in
+        ready (moves_begin e task (now_ r.clock) u)
+    go (fine_complete e a known task has due claim f) =
+        let (n, u) =
+          reaches (f _ (done_mw p inv a.here e a known task has due claim f (now_ r.clock))) in
+        ready (moves_complete e known task (now_ r.clock) u)
+    go (fine_await {w = w} {n = t} {k = k} e n v a i known q task low mine out f) =
+        try_ (g.taken (token t)) refl
+      where
+        try_ : (b : Bool) → g.taken (token t) ≡ b → Status o g r
+        try_ false free =
+            let s = now_ (join (past r) (g.passed (token t))).clock in
+            let box = parcel_of p inv whole.tasks a.here known task mine free in
+            let (gs2, p_box) = has_pick box.has in
+            let (n, u) = reaches (
+              wait_fine p inv a.here box (lift_right rest p_box) (lift_right rs p_box)
+                (lift_pick gs2 p_) p_box e v a known task mine out f s) in
+            ready (moves_await e known task free s u)
+        try_ true taken = waiting (
+            blocked i (token t) (known_ p inv a.here (token t) i known) taken
+              (subst (λ w. Below w i.rank) (sym a.here) low))
     go (fine_end {w = w} e a n) =
         waiting (over (subst Finished (sym e) tt) λ l. ap (λ v. v.held l) a ∙ n l)
 
@@ -2533,21 +4299,41 @@ all_over [] n a = tt
 all_over (r ∷ rs) n (over f e, a) = (f, all_over rs n a)
 all_over (r ∷ rs) n (blocked i l known taken low, a) = absurd (n i l known taken)
 
+-- The parcels have ended.
+all_parcels :
+    {o : Calls} {g : Memory} {owner : Loc → Owner} {since : Loc → Past} (gs : List Goroutine)
+    → All (Good o g owner since) gs
+    → All (λ u. (v : World) × (u.thread ≡ ended v)) gs
+    → All (Waiting o g) gs
+all_parcels [] a b = tt
+all_parcels {o} {g} (u ∷ gs) (a, as_) ((v, e), bs) =
+    (over (subst Finished (sym (ap (act o) e)) tt) (ended_held a.fine e), all_parcels gs as_ bs)
+
 progress : {o : Calls} {g : Memory} {rs : List Goroutine}
-    → Inv o g rs
+    → Whole o g rs
     → All (λ r. Finished (act o r.thread)) rs ⊎ Turn o g rs
-progress {o} {g} {rs} inv = go (search_all rs (every rs λ r rest p. status p inv))
+progress {o} {g} {rs} whole = go (search_all rs (every rs λ r rest p. status p whole))
   where
     go : Search o g rs → All (λ r. Finished (act o r.thread)) rs ⊎ Turn o g rs
     go (found p m) = inr (record { r = _; rest = _; pick = p; us = _; g' = _; moves = m })
-    go (all_wait b) = inl (all_over rs (λ i l c d. no_circle inv b (suc i.rank) i l omega c d) b)
+    go (all_wait b) =
+        let more = all_parcels whole.gs (back_ rs whole.inv.good) whole.over_ in
+        inl (
+          all_over rs
+            (λ i l c d. no_circle whole.inv (append_all rs b more) (suc i.rank) i l omega c d) b)
+      where
+        back_ : {P : Goroutine → Type 1} (rs : List Goroutine) {gs : List Goroutine}
+            → All P (append rs gs)
+            → All P gs
+        back_ [] a = a
+        back_ (r ∷ rs) (b, a) = back_ rs a
 
 -- ── The theorem
 
-together : {o : Calls} {g : Memory} {rs : List Goroutine} → Calm o rs → Inv o g rs → Ends o g rs
-together {o} {g} {rs} (calm f) inv =
-    ends (every rs λ r rest p. allowed p inv) (progress inv)
-      λ n. let (a, b) = step n.pick inv n.moves in together (f _ _ n.pick _ a) b
+together : {o : Calls} {g : Memory} {rs : List Goroutine} → Calm o rs → Whole o g rs → Ends o g rs
+together {o} {g} {rs} (calm f) whole =
+    ends (every rs λ r rest p. allowed (lift_pick whole.gs p) whole.inv) (progress whole)
+      λ n. let (a, b) = step n.pick whole n.moves in together (f _ _ n.pick _ a) b
 
 -- A whole program: one goroutine starts to run the function `id`. Nothing is
 -- shared yet, and the goroutine keeps no mutex locked when it ends. There are
@@ -2563,6 +4349,7 @@ pub starts :
     → Solid w
     → ((l : Loc) → w.locks l ≡ none)
     → ((l : Loc) → w.held l ≡ false)
+    → Alone w
     → Is (needs c.base w a) q w.own
     → Says (c.base.pre w a)
     → ((r : B) (v : World) (m : Loc) → c.debts (seen w) a r v.held m ≡ false)
@@ -2570,8 +4357,14 @@ pub starts :
       × ((e : ℕ)
           → Until o (at q (f.body w a) w (f.vars a) stop) e
           → Ends o (fresh_memory w e) [ main (at q (f.body w a) w (f.vars a) stop) ])
-starts o id c f w q a honest promised known hq hw none_shared none_held is pre pays =
-    (reaches fine, λ e u. together (calm_one (main t) fine) (inv_ e u))
+starts o id c f w q a honest promised known hq hw none_shared none_held alone is pre pays =
+    (reaches fine,
+      λ e u. together (calm_one (main t) fine) (record {
+        gs = [];
+        inv = inv_ e u;
+        tasks = λ t i q b. let n = sym (none_shared (token t)) ∙ b in absurd cc;
+        over_ = tt;
+      }))
   where
     serves : Serves o id c
     serves = honest _ _ id c promised
@@ -2585,7 +4378,7 @@ starts o id c f w q a honest promised known hq hw none_shared none_held is pre p
     fine : Fine o t
     fine =
         subst (λ f. Fine o (at q (f.body w a) w (f.vars a) stop)) same_code
-          (serves.keeps w q a hq hw is pre stop
+          (serves.keeps w q a hq hw alone is pre stop
             λ r v s k. fine_end refl refl λ m. k.held m ∙ pays r w m)
 
     start_owner : ℕ → Loc → Owner
@@ -2613,7 +4406,6 @@ starts o id c f w q a honest promised known hq hw none_shared none_held is pre p
             };
             closed = λ m i b. let n = sym (none_shared m) ∙ b in absurd cc;
             wrote = λ l z i n b. absurd b;
-            read = λ l z i n b. absurd b;
             end = e;
             until = u;
             below = omega;
@@ -2626,7 +4418,9 @@ starts o id c f w q a honest promised known hq hw none_shared none_held is pre p
         fresh = λ l a. rw (above_ {n = l.0} {m = w.next} (omega (a, more)), above_ a) refl;
         clean = λ l b i n. (λ x. x, λ x. x);
         shared = λ l i b. let n = sym (none_shared l) ∙ b in absurd cc;
-        free = λ l i b c. let n = sym (none_shared l) ∙ b in absurd cc;
+        free = λ l i b t c. let n = sym (none_shared l) ∙ b in absurd cc;
+        untaken = λ l b. refl;
+        readers = λ l z i n b. absurd b;
         passed = λ l m i b. absurd cc;
         holders = λ l. rw (none_held l) refl;
         named = λ i. one_ (N.eqb 0 i);

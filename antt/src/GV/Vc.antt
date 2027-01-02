@@ -1,14 +1,15 @@
 -- Verification conditions of commands.
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
-from goverify.GV.Access use Access, Held, Lent, Permits, any, both, lost
+from goverify.GV.Access use Access, Held, Lent, Permits, amount, any, both, lost
 use goverify.GV.Cmd as C
-from goverify.GV.Cmd use Calls, Cmd, End, Meets, moved, needs, returns
+from goverify.GV.Cmd use Calls, Cmd, End, Meets, Part, moved, needs, returns
 from goverify.GV.Expr use Expr, Fact, Says, checked, eval, safe
+use goverify.GV.World as W
 from goverify.GV.World use
     Full, Loc, Lock, Mem, Shares, Valid, World, alloc, hold, same, seen, write, write_all
 use native.Int as Z
 from native.Int use ℤ
-from native.Rat use 𝟘, ◌+◌ as ◌+ᵠ◌, ◌-◌, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
+from native.Rat use ltb, 𝟘, ◌+◌ as ◌+ᵠ◌, ◌-◌, ◌<◌ as ◌<ᵠ◌, ◌≤◌ as ◌≤ᵠ◌
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.Logic use Empty, ◌⊎◌
 from std.Option use Option, some
@@ -23,6 +24,7 @@ pub record Frame (region moved : Loc → Bool) (w w' : World) : Type 0 where
   pub heap : (l : Loc) → l.0 < w.next → region l ≡ false → w'.heap l ≡ w.heap l
   pub locks : w'.locks ≡ w.locks
   pub held : w'.held ≡ w.held
+  pub out : w'.out ≡ w.out
 
 -- What was shared stays shared, with the same invariant.
 abbrev pub Grows : (Loc → Option Lock) → (Loc → Option Lock) → Type 0
@@ -35,6 +37,7 @@ pub record Near (region moved : Loc → Bool) (w w' : World) : Type 0 where
   pub growth : w'.growth ≡ w.growth
   pub own : (l : Loc) → 𝟘 <ᵠ w.own l → moved l ≡ false → w'.own l ≡ w.own l
   pub heap : (l : Loc) → 𝟘 <ᵠ w.own l → region l ≡ false → w'.heap l ≡ w.heap l
+  pub some_ : (l : Loc) → 𝟘 <ᵠ w.own l → region l ≡ false → 𝟘 <ᵠ w'.own l
   pub locks : Grows w.locks w'.locks
 
 abbrev pub Change : Bool → (Loc → Bool) → (Loc → Bool) → World → World → Type 0
@@ -50,19 +53,39 @@ pub record Scope : Type 1 where
   pub takes : Access
   -- whether it can share mutexes and start goroutines
   pub busy : Bool
+  -- whether it starts tasks of a wait group, so that some of its shares are out
+  pub gathers : Bool
 
 abbrev pub wants : Scope → Access
 wants x = both (x.keeps (seen x.start)) x.takes
 
+-- The shares that the function has, now or after it waited for its tasks
+abbrev pub mine : World → Shares
+mine w l = w.own l +ᵠ w.out l
+
+abbrev pub avail : Bool → World → World
+avail false w = w
+avail true w = hold w (mine w)
+
+abbrev pub loose : Bool → World → Loc → Bool
+loose false w l = false
+loose true w l = ltb 𝟘 (w.out l)
+
 abbrev pub shifted : Scope → World → Loc → Bool
-shifted x w l = any x.takes l || lost (x.keeps (seen x.start)) (x.keeps (seen w)) l
+shifted x w l =
+    loose x.gathers w l || (any x.takes l || lost (x.keeps (seen x.start)) (x.keeps (seen w)) l)
 
 abbrev pub Holds : Scope → World → Access → Type 0
-Holds x w a = Held (both (x.keeps (seen w)) a) x.part w
+Holds x w a = Held (both (x.keeps (seen w)) a) x.part (avail x.gathers w)
 
 -- The function has its borrows and `a`. The premises come for free.
 abbrev pub Has : Scope → (Loc → Bool) → World → Access → Type 0
 Has x d w a = Change x.busy (wants x).writes d x.start w → Valid w → Holds x w a
+
+-- The same for what it hands over when it returns, for which no task can be out.
+abbrev pub Has_now : Scope → (Loc → Bool) → World → Access → Type 0
+Has_now x d w a =
+    Change x.busy (wants x).writes d x.start w → Valid w → Held (both (x.keeps (seen w)) a) x.part w
 
 -- What a caller has after a call returns `gives` to it.
 pub record Gains (q : Shares) (needs gives : Access) (w w' : World) : Type 0 where
@@ -168,7 +191,7 @@ protected g w = (g.holds (seen w)).writes
 
 -- `l` is a mutex with the invariant number `k` for `p`.
 abbrev pub Shared : {P : Type 0} → World → Loc → ℕ → Mem P → P → ℕ → Type 0
-Shared w l k m p rank = w.locks l ≡ some (record { kind = k; param = m.enc p; rank = rank })
+Shared w l k m p rank = w.locks l ≡ some (W.mutex k (m.enc p) rank)
 
 abbrev pub Guards : {P : Type 0} → Calls → ℕ → Mem P → (P → C.Guard) → Type 1
 Guards {P} o k m g = (p : P) → o.guard k (m.enc p) ≡ g p
@@ -186,6 +209,7 @@ pub record Granted (g : C.Guard) (l : Loc) (w now : World) : Type 0 where
   pub heap : (x : Loc) → 𝟘 <ᵠ w.own x → now.heap x ≡ w.heap x
   pub inv : Says (g.inv now)
   pub valid : Valid now
+  pub out : now.out ≡ w.out
 
 -- What other goroutines can do between two steps: allocate objects, share mutexes
 -- and change memory of which this goroutine has no share.
@@ -195,6 +219,7 @@ pub record Later (w now : World) : Type 0 where
   pub locks : Grows w.locks now.locks
   pub held : now.held ≡ w.held
   pub own : now.own ≡ w.own
+  pub out : now.out ≡ w.out
   pub heap : (x : Loc) → 𝟘 <ᵠ w.own x → now.heap x ≡ w.heap x
   pub valid : Valid now
 
@@ -259,14 +284,20 @@ pub record Started (needs : Access) (w now : World) : Type 0 where
   pub part : (x : Loc) → needs.reads x ≡ true → needs.writes x ≡ false → 𝟘 <ᵠ now.own x
   pub heap : (x : Loc) → 𝟘 <ᵠ now.own x → now.heap x ≡ w.heap x
   pub valid : Valid now
+  pub out : now.out ≡ w.out
 
 -- A new goroutine has to unlock nothing.
 abbrev pub starting : World → Shares → World
-starting w m = record w { own = m; held = λ _. false; rest = λ _. 𝟘 }
+starting w m = record w { own = m; held = λ _. false; rest = λ _. 𝟘; out = λ _. 𝟘 }
 
--- The world of a callee. The caller keeps what it doesn't lend.
+-- The world of a callee. The caller keeps what it doesn't lend. Only the
+-- function that started a task can wait for it.
 abbrev pub entering : World → Shares → World
-entering w m = record w { own = m; rest = λ l. w.rest l +ᵠ (w.own l - m l) }
+entering w m = record w { own = m; rest = λ l. w.rest l +ᵠ (w.own l - m l); out = λ _. 𝟘 }
+
+-- A later world as the contract of the function sees it that returns there
+abbrev pub settled : World → Shares → World
+settled w back = record w { own = back; out = λ _. 𝟘 }
 
 -- The contract of a new goroutine still holds when it gets its first turn.
 pub record Waits {A B : Type 0} (c : C.Duty A B) (a : A) (w now : World) : Type 0 where
@@ -289,7 +320,7 @@ pub record Spawns {A B : Type 0} (o : Calls) (q : Shares) (id : ℕ) (c : C.Duty
 
 -- What the callee returned, as its contract sees it
 abbrev pub leaving : World → World → Shares → Shares → World
-leaving w now lent back = record now { own = back; rest = (entering w lent).rest }
+leaving w now lent back = record now { own = back; rest = (entering w lent).rest; out = λ _. 𝟘 }
 
 -- What the caller learns when a call of such a function returns. It can return
 -- permissions that the caller didn't have before.
@@ -302,6 +333,7 @@ pub record Done {A B : Type 0} (c : C.Duty A B) (q : Shares) (w : World) (a : A)
   pub pos : (l : Loc) → (returns c.base w a r now).reads l ≡ true → 𝟘 <ᵠ now.own l
   pub frame : Near (needs c.base w a).writes (moved c.base w a now) w now
   pub valid : Valid now
+  pub out : now.out ≡ w.out
 
 pub record Acts {A B : Type 0} (o : Calls) (q : Shares) (id : ℕ) (c : C.Duty A B) (w : World)
     (a : A) (rest : B → World → Type 1) : Type 1 where
@@ -310,6 +342,160 @@ pub record Acts {A B : Type 0} (o : Calls) (q : Shares) (id : ℕ) (c : C.Duty A
   pub requires :
       (lent : Shares) → Permits (needs c.base w a) lent → Says (c.base.pre (entering w lent) a)
   pub then : (r : B) (now : World) (lent back : Shares) → Done c q w a r now lent back → rest r now
+
+-- ── Tasks of a wait group
+
+-- The object `t` stands for a task. Its first slot is the lock that the task
+-- holds until it is done. Who has the second slot for itself can wait for it.
+abbrev pub token : ℕ → Loc
+token t = (t, 0)
+
+abbrev pub right : ℕ → Loc
+right t = (t, 1)
+
+abbrev pub publish : (Loc → Option Lock) → Loc → Lock → Loc → Option Lock
+publish k l i m = cond (same m l) (some i) (k m)
+
+abbrev pub registered : {A : Type 0} → ℕ → Mem A → A → ℕ → World → Shares → Shares → Lock
+registered id m a rank w lent due = record {
+  kind = id;
+  param = m.enc a;
+  rank = rank;
+  task = some (record { due = due; lent = lent; heap = w.heap; next = w.next; growth = w.growth });
+}
+
+-- The world of the goroutine that runs the task
+abbrev pub assigned : World → Shares → ℕ → Lock → World
+assigned w lent t i = record (starting w lent) {
+  held = λ m. same m (token t);
+  locks = publish w.locks (token t) i;
+}
+
+-- The world of the function that started the task, or that waited for it
+abbrev pub began : World → ℕ → Shares → Shares → World
+began w t lent due = record w {
+  own = λ l. cond (same l (token t)) 𝟘 (w.own l - lent l);
+  out = λ l. w.out l +ᵠ due l;
+}
+
+abbrev pub collected : World → ℕ → Shares → World
+collected w t due = record w {
+  own = λ l. cond (same l (right t)) 𝟘 (w.own l) +ᵠ due l;
+  out = λ l. w.out l - due l;
+}
+
+-- Everything that the promise of a task speaks about is the same in `v'`.
+pub record Still (due : Shares) (v v' : World) : Type 0 where
+  pub growth : v'.growth ≡ v.growth
+  pub heap : (l : Loc) → 𝟘 <ᵠ due l → v'.heap l ≡ v.heap l
+  pub locks : Grows v.locks v'.locks
+
+-- What the goroutine of a task knows when it gets its first turn
+pub record First (t : ℕ) (i : Lock) (lent : Shares) (w now : World) : Type 0 where
+  pub next : w.next ≤ now.next
+  pub growth : now.growth ≡ w.growth
+  pub locks : Grows w.locks now.locks
+  pub task : now.locks (token t) ≡ some i
+  pub held : now.held ≡ λ m. same m (token t)
+  pub own : now.own ≡ lent
+  pub heap : (x : Loc) → 𝟘 <ᵠ lent x → now.heap x ≡ w.heap x
+  pub valid : Valid now
+
+-- What the function knows after it started a task
+pub record Begun (t : ℕ) (i : Lock) (lent due : Shares) (w now : World) : Type 0 where
+  pub next : w.next ≤ now.next
+  pub growth : now.growth ≡ w.growth
+  pub locks : Grows w.locks now.locks
+  pub held : now.held ≡ w.held
+  pub own : now.own ≡ (began w t lent due).own
+  pub out : now.out ≡ (began w t lent due).out
+  pub heap : (x : Loc) → 𝟘 <ᵠ now.own x → now.heap x ≡ w.heap x
+  pub task : now.locks (token t) ≡ some i
+  pub valid : Valid now
+
+-- A function returns nothing to the goroutine that started it, so its contract
+-- says what the task gives back: `back`, a part of what it got, and the ensures
+-- clauses. Nothing else may influence these, since the other goroutines go on.
+pub record Begins {A : Type 0} (o : Calls) (q : Shares) (id : ℕ) (c : C.Duty A Unit) (m : Mem A)
+    (back : World → A → Access) (t : ℕ) (a : A) (rank : ℕ) (w : World) (rest : World → Type 1)
+    : Type 1 where
+  pub meets : o.duty A Unit id ≡ some c
+  pub claims : (a : A) (v v' : World) → o.claim id (m.enc a) v v' ≡ c.base.post v a tt v'
+  pub lent : Lent (needs c.base w a) w
+  pub mine : Full w (token t)
+  pub apart : any (needs c.base w a) (token t) ≡ false
+  pub less_writes :
+      (l : Loc) → (back (seen w) a).writes l ≡ true → (needs c.base w a).writes l ≡ true
+  pub less_reads : (l : Loc) → (back (seen w) a).reads l ≡ true → any (needs c.base w a) l ≡ true
+  pub requires : (p : Shares) (now : World)
+      → Part p
+      → First t
+          (registered id m a rank w (amount (needs c.base w a) p) (amount (back (seen w) a) p))
+          (amount (needs c.base w a) p)
+          w now
+      → Waits c a w now
+  pub pays :
+      (v : World) (l : Loc) → c.debts (seen v) a tt (λ l. same l (token t)) l ≡ same l (token t)
+  pub back_writes : (now v : World) (l : Loc)
+      → (back (seen w) a).writes l ≡ true
+      → (returns c.base now a tt v).writes l ≡ true
+  pub back_reads : (now v : World) (l : Loc)
+      → (back (seen w) a).reads l ≡ true
+      → any (returns c.base now a tt v) l ≡ true
+  pub brings : (p : Shares) (now v v' : World)
+      → Part p
+      → First t
+          (registered id m a rank w (amount (needs c.base w a) p) (amount (back (seen w) a) p))
+          (amount (needs c.base w a) p)
+          w now
+      → Says (c.base.post now a tt (settled v (amount (returns c.base now a tt v) p)))
+      → Still (amount (back (seen w) a) p) v v'
+      → Says (
+          c.base.post
+            (W.past (record {
+              due = amount (back (seen w) a) p;
+              lent = amount (needs c.base w a) p;
+              heap = w.heap;
+              next = w.next;
+              growth = w.growth;
+            }))
+            a tt
+            (settled v' (amount (back (seen w) a) p)))
+  pub then : (p : Shares) (now : World)
+      → Part p
+      → Begun t
+          (registered id m a rank w (amount (needs c.base w a) p) (amount (back (seen w) a) p))
+          (amount (needs c.base w a) p)
+          (amount (back (seen w) a) p)
+          w now
+      → rest now
+
+-- What the function knows after it waited for a task: it has the memory again
+-- that the task gives back, and the promise of the task holds.
+pub record Awaited (o : Calls) (t : ℕ) (i : Lock) (p : W.Pending) (w now : World) : Type 0 where
+  pub next : w.next ≤ now.next
+  pub growth : now.growth ≡ w.growth
+  pub locks : Grows w.locks now.locks
+  pub held : now.held ≡ w.held
+  pub own : now.own ≡ (collected w t p.due).own
+  pub out : now.out ≡ (collected w t p.due).out
+  pub heap : (x : Loc) → 𝟘 <ᵠ w.own x → now.heap x ≡ w.heap x
+  pub low : (x : Loc) → 𝟘 ≤ᵠ p.due x
+  pub claim :
+      (v : World) → Still p.due now v → Says (o.claim i.kind i.param (W.past p) (settled v p.due))
+  pub valid : Valid now
+
+pub record Awaits (o : Calls) (t : ℕ) (w : World) (rest : World → Type 1) : Type 1 where
+  pub i : Lock
+  pub p : W.Pending
+  pub known : w.locks (token t) ≡ some i
+  pub task : i.task ≡ some p
+  -- The task waits only for locks with a lower rank, so it doesn't wait for one
+  -- that this goroutine holds.
+  pub order : Below w i.rank
+  pub mine : Full w (right t)
+  pub out : (l : Loc) → p.due l ≤ᵠ w.out l
+  pub then : (now : World) → Awaited o t i p w now → rest now
 
 abbrev pub Only : Bool → Type 1 → Type 1
 Only true p = p
@@ -337,6 +523,13 @@ Synced o x (C.share k m g e) d w s rest =
 Synced o x (C.spawn id c a) d w s rest = checked (a w s) (
     Spawns o x.part id c w (eval (a w s))
       λ now. rest (λ x. d x || any (needs c.base w (eval (a w s))) x) now)
+Synced o x (C.task id c m back e) d w s rest =
+    let (t, a, rank) = eval (e w s) in
+    checked (e w s) (
+      Begins o x.part id c m back t a rank w
+        λ now. rest (λ l. d l || (same l (token t) || any (needs c.base w a) l)) now)
+Synced o x (C.await e) d w s rest =
+    checked (e w s) (Awaits o (eval (e w s)) w λ now. rest (λ _. true) now)
 
 -- The body and the exit are about any world `w'` and any values `u` of the
 -- variables that the loop changes.

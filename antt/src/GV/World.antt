@@ -114,12 +114,30 @@ same l m = N.eqb l.0 m.0 && N.eqb l.1 m.1
 abbrev pub Shares : Type 0
 Shares = Loc → ℚ
 
+-- What a task of a wait group gives back when it is done: the shares `due`. The
+-- rest is the memory as it was when the task was started, with the shares `lent`
+-- to it, so that its contract can speak of old values.
+pub record Pending : Type 0 where
+  pub due : Shares
+  pub lent : Shares
+  pub heap : Loc → Val
+  pub next : ℕ
+  pub growth : ℕ → ℕ → ℕ → ℕ → ℕ
+
 -- A mutex that goroutines share: which invariant it protects, the arguments of
 -- the invariant and the place of the mutex in the order of all locks.
+--
+-- A task of a wait group is a lock as well. Its goroutine holds it from the
+-- start until the task is done, and then whoever waits for the task takes it.
+-- `kind` is the number of its function and `param` are the arguments.
 pub record Lock : Type 0 where
   pub kind : ℕ
   pub param : Val
   pub rank : ℕ
+  pub task : Option Pending
+
+abbrev pub mutex : ℕ → Val → ℕ → Lock
+mutex k p r = record { kind = k; param = p; rank = r; task = none }
 
 pub record World : Type 0 where
   pub own : Shares
@@ -134,6 +152,8 @@ pub record World : Type 0 where
   pub locks : Loc → Option Lock
   pub held : Loc → Bool
   pub rest : Shares
+  -- The shares that come back when the function waits for the tasks it started.
+  pub out : Shares
 
 abbrev pub Full : World → Loc → Type 0
 Full w l = w.own l ≡ 𝟙
@@ -151,7 +171,20 @@ abbrev pub hold : World → Shares → World
 hold w m = record w { own = m }
 
 abbrev pub seen : World → World
-seen w = record w { own = λ _. 𝟙; held = λ _. false; rest = λ _. 𝟘 }
+seen w = record w { own = λ _. 𝟙; held = λ _. false; rest = λ _. 𝟘; out = λ _. 𝟘 }
+
+-- The world in which a task was started
+abbrev pub past : Pending → World
+past p = record {
+  own = p.lent;
+  heap = p.heap;
+  next = p.next;
+  growth = p.growth;
+  locks = λ _. none;
+  held = λ _. false;
+  rest = λ _. 𝟘;
+  out = λ _. 𝟘;
+}
 
 abbrev pub write : World → Loc → Val → World
 write w l v = record w { heap = λ x. cond (same x l) v (w.heap x) }

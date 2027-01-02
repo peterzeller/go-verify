@@ -7,6 +7,7 @@ from goverify.GV.Cmd use Calls, Duty
 from goverify.GV.Goroutine use Honest, Keeps_, Program, Serves
 use goverify.GV.Thread as T
 from goverify.GV.Thread use Fine, Thread, act, at
+from goverify.GV.World use Lock, Pending, World
 use native.Decide as D
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -38,9 +39,12 @@ act_same o d (at q (C.sync (C.lock k m g e)) w s κ) = refl
 act_same o d (at q (C.sync (C.unlock k m g e)) w s κ) = refl
 act_same o d (at q (C.sync (C.share k m g e)) w s κ) = refl
 act_same o d (at q (C.sync (C.spawn id c a)) w s κ) = refl
+act_same o d (at q (C.sync (C.task id c m b e)) w s κ) = refl
+act_same o d (at q (C.sync (C.await e)) w s κ) = refl
 act_same o d (at q (C.act id c a k) w s κ) = refl
 act_same o d (T.home c q w a m k s κ r w') = refl
 act_same o d (T.asleep w k) = refl
+act_same o d (T.done t w) = refl
 act_same o d (T.ended w) = refl
 act_same o d (T.stuck w) = refl
 
@@ -55,18 +59,45 @@ fine_same o d e {t} (T.fine_step p n l v f) =
     T.fine_step (same_act {o = o} {d = d} {e = e} {t = t} p) n l v (fine_same o d e f)
 fine_same o d e {t} (T.fine_wake p a f) =
     T.fine_wake (same_act {o = o} {d = d} {e = e} {t = t} p) a λ now h. fine_same o d e (f now h)
-fine_same o d e {t} (T.fine_lock p n v a i known low f) =
-    T.fine_lock (same_act {o = o} {d = d} {e = e} {t = t} p) n v a i known low
+fine_same o d e {t} (T.fine_lock p n v a i known none_ low f) =
+    T.fine_lock (same_act {o = o} {d = d} {e = e} {t = t} p) n v a i known none_ low
       λ now h. fine_same o d e (f now h)
-fine_same o d e {t} (T.fine_unlock p n v a i known has full keeps f) =
-    T.fine_unlock (same_act {o = o} {d = d} {e = e} {t = t} p) n v a i known has full keeps
+fine_same o d e {t} (T.fine_unlock p n v a i known none_ has full keeps f) =
+    T.fine_unlock (same_act {o = o} {d = d} {e = e} {t = t} p) n v a i known none_ has full keeps
       λ now h. fine_same o d e (f now h)
-fine_same o d e {t} (T.fine_share p n v a full apart keeps f) =
-    T.fine_share (same_act {o = o} {d = d} {e = e} {t = t} p) n v a full apart keeps
+fine_same o d e {t} (T.fine_share p n v a none_ full apart keeps f) =
+    T.fine_share (same_act {o = o} {d = d} {e = e} {t = t} p) n v a none_ full apart keeps
       λ now h k. fine_same o d e (f now h k)
 fine_same o d e {t} (T.fine_spawn p n v a l child f) =
     T.fine_spawn (same_act {o = o} {d = d} {e = e} {t = t} p) n v a l (fine_same o d e child)
       λ now h. fine_same o d e (f now h)
+fine_same o d e {t} (T.fine_begin p n v a task l mine apart due child f) =
+    T.fine_begin (same_act {o = o} {d = d} {e = e} {t = t} p) n v a task l mine apart due
+      (λ new. fine_same o d e (child new)) λ now h k. fine_same o d e (f now h k)
+fine_same o d e {t} (T.fine_complete p a known task has due claim f) =
+    T.fine_complete (same_act {o = o} {d = d} {e = e} {t = t} p) a known task has due claim
+      λ now h. fine_same o d e (f now h)
+fine_same o d e {t} (T.fine_await p n v a i known p' task low mine out f) =
+    T.fine_await (same_act {o = o} {d = d} {e = e} {t = t} p) n v a i known p' task low mine out
+      λ now h. fine_same o d e (f now (gathered h))
+  where
+    gathered : {t : ℕ} {i : Lock} {p : Pending} {w now : World}
+        → T.Gathered (promising o e) t i p w now
+        → T.Gathered (promising o d) t i p w now
+    gathered h = record {
+      next = h.next;
+      growth = h.growth;
+      locks = h.locks;
+      held = h.held;
+      own = h.own;
+      out = h.out;
+      rest = h.rest;
+      heap = h.heap;
+      low = h.low;
+      total = h.total;
+      fresh = h.fresh;
+      claim = h.claim;
+    }
 fine_same o d e {t} (T.fine_end p a n) = T.fine_end (same_act {o = o} {d = d} {e = e} {t = t} p) a n
 
 serves_same : (o : Calls) (d e : Duties) {A B : Type 0} {id : ℕ} {c : Duty A B}
@@ -75,8 +106,8 @@ serves_same : (o : Calls) (d e : Duties) {A B : Type 0} {id : ℕ} {c : Duty A B
 serves_same o d e h = record {
   code = h.code;
   known = h.known;
-  keeps = λ w q a hq hw is pre κ k.
-      fine_same o d e (h.keeps w q a hq hw is pre κ λ r w' s g. fine_same o e d (k r w' s g));
+  keeps = λ w q a hq hw alone is pre κ k.
+      fine_same o d e (h.keeps w q a hq hw alone is pre κ λ r w' s g. fine_same o e d (k r w' s g));
 }
 
 abbrev when {κ μ} : {P : Type κ} {A : Type μ} → Dec P → Option A → Option A

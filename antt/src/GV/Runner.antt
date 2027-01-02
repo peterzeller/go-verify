@@ -414,6 +414,7 @@ initial growth i = record {
   locks = λ _. none;
   held = λ _. false;
   rest = λ _. 𝟘;
+  out = λ _. 𝟘;
 }
 
 -- The first number of a reply. The second and third are what is wrong with a

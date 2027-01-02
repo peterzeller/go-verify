@@ -209,6 +209,51 @@ sum_lent o m r n = linarith (over L) (reify atoms) found tt
 pub sum_mono : (a b c : ℚ) → a ≤ b → a + c ≤ b + c
 sum_mono a b c h = linarith (over L & h) (reify atoms) found tt
 
+-- Shares that are out come back to the function.
+pub out_less : (o o' m : ℚ) → o' ≤ o → o' + m ≤ o + m
+out_less o o' m h = linarith (over L & h) (reify atoms) found tt
+
+pub begun_less : (o l d u : ℚ) → d ≤ l → o - l + (u + d) ≤ o + u
+begun_less o l d u h = linarith (over L & h) (reify atoms) found tt
+
+pub back_less : (o d u : ℚ) → o + d + (u - d) ≤ o + u
+back_less o d u = linarith (over L) (reify atoms) found tt
+
+pub back_same : (o d u : ℚ) → o + d + (u - d) ≡ o + u
+back_same o d u = linarith (over L) (reify atoms) found tt
+
+pub none_less : (o d u : ℚ) → 𝟘 ≤ o → 𝟘 + d + (u - d) ≤ o + u
+none_less o d u h = linarith (over L & h) (reify atoms) found tt
+
+pub zero_less : (o d u : ℚ) → 𝟘 ≤ o → d ≤ 𝟘 → 𝟘 + (u + d) ≤ o + u
+zero_less o d u h k = linarith (over L & h & k) (reify atoms) found tt
+
+-- Who waited for a task has what the task gave back.
+pub gather_same : (o d r n : ℚ) → o + d + r + n ≡ o + r + (d + 𝟘 + n)
+gather_same o d r n = linarith (over L) (reify atoms) found tt
+
+pub gather_less : (o d r n : ℚ) → 𝟘 ≤ o → 𝟘 + d + r + n ≤ o + r + (d + 𝟘 + n)
+gather_less o d r n h = linarith (over L & h) (reify atoms) found tt
+
+pub sum_four : (a b c d : ℚ) → a + b + (c + d) ≡ a + c + (b + d)
+sum_four a b c d = linarith (over L) (reify atoms) found tt
+
+pub split_same : (o m r : ℚ) → o - m + r + (m + 𝟘 + 𝟘) ≡ o + r
+split_same o m r = linarith (over L) (reify atoms) found tt
+
+pub split_gone : (o m r : ℚ) → 𝟘 ≤ o → m ≡ 𝟘 → 𝟘 + r + (m + 𝟘 + 𝟘) ≤ o + r
+split_gone o m r h k = linarith (over L & h & k) (reify atoms) found tt
+
+pub gone_all : (d r n : ℚ) → d + 𝟘 + n ≡ 𝟘 → r ≡ 𝟘 → 𝟘 + d + r + n ≤ 𝟘
+gone_all d r n h k = linarith (over L & h & k) (reify atoms) found tt
+
+pub none_split : (m r n : ℚ) → m ≡ 𝟘 → r ≡ 𝟘 → n ≡ 𝟘 → 𝟘 + r + (m + 𝟘 + 𝟘) + n ≤ 𝟘
+none_split m r n h k e = linarith (over L & h & k & e) (reify atoms) found tt
+
+-- If no share is lost, everyone keeps what they had.
+pub none_lost : (a b c : ℚ) → a ≤ b → b + c ≤ 𝟙 → a + c ≡ 𝟙 → b ≤ a
+none_lost a b c h k e = linarith (over L & h & k & e) (reify atoms) found tt
+
 pub zero_one : 𝟘 < 𝟙
 zero_one = Q.unit_fraction-pos 0
 
@@ -430,6 +475,22 @@ pub share_least : (w : Bool) (q : ℚ) → q < 𝟙 → q ≤ share w true q
 share_least true q h = weaken h
 share_least false q h = le_refl q
 
+-- Who gives back a part of what it got gives back no more shares.
+pub share_within : (w r w' r' : Bool) (q : ℚ)
+    → 𝟘 < q
+    → q < 𝟙
+    → (w ≡ true → w' ≡ true)
+    → (r ≡ true → (r' std.Bool.|| w') ≡ true)
+    → share w r q ≤ share w' r' q
+share_within true r w' r' q p l f g = rw (f refl) (le_refl 𝟙)
+share_within false true true r' q p l f g = weaken l
+share_within false true false true q p l f g = le_refl q
+share_within false true false false q p l f g = absurd (no_ (g refl))
+  where
+    no_ : false ≡ true → ⊥
+    no_ e = absurd cc
+share_within false false w' r' q p l f g = share_low w' r' q p
+
 -- ── Facts about tests
 
 pub or_left : (a b : Bool) → (a std.Bool.|| b) ≡ false → a ≡ false
@@ -439,3 +500,10 @@ or_left false b e = refl
 pub or_right : (a b : Bool) → (a std.Bool.|| b) ≡ false → b ≡ false
 or_right true b e = absurd cc
 or_right false b e = e
+
+pub one_some : (a b : ℚ) → 𝟘 ≤ a → 𝟘 < a + b → (𝟘 < a) ⊎ (𝟘 < b)
+one_some a b h p = go (ltb 𝟘 a) refl
+  where
+    go : (c : Bool) → ltb 𝟘 a ≡ c → (𝟘 < a) ⊎ (𝟘 < b)
+    go true e = inl (of_ltb 𝟘 a e)
+    go false e = inr λ k. p (sum_low a b (of_not_ltb 𝟘 a e) k)

@@ -13,10 +13,10 @@
 from Prim.Native.Nat use max, suc, ℕ, ◌≤◌
 from goverify.GV.Cmd use Calls, Guard
 from goverify.GV.Thread use
-    Action, Thread, act, fails, finished, guard_of, locks, reads, shares, spawns, steps, unlocks,
-    wakes, world, writes
-from goverify.GV.Vc use freed, given, protected, without
-from goverify.GV.World use Loc, Lock, Shares, Val, World, hold, same
+    Action, Thread, act, awaits, begins, completed, completes, fails, finished, guard_of, locks,
+    reads, shares, spawns, steps, unlocks, wakes, world, writes
+from goverify.GV.Vc use began, collected, freed, given, protected, publish, token, without
+from goverify.GV.World use Loc, Lock, Pending, Shares, Val, World, hold, same
 use native.Bool as N
 from native.Rat use 𝟙, ◌-◌
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
@@ -138,9 +138,6 @@ take w r l = record w { own = λ x. cond (r x) 𝟙 (w.own x); held = λ m. same
 abbrev pub fixed : Guard → Loc → Loc → Bool
 fixed d l x = same x l || d.constant x
 
-abbrev pub publish : (Loc → Option Lock) → Loc → Lock → Loc → Option Lock
-publish k l i m = cond (same m l) (some i) (k m)
-
 -- The world in which a goroutine goes on, by what it did
 abbrev pub after_wake : Memory → World → (Loc → Val) → World
 after_wake g w h = enter g w.locks h w
@@ -156,6 +153,15 @@ after_share g w d l i h = enter g (publish w.locks l i) h (without w (given d w 
 
 abbrev pub after_spawn : Memory → World → Shares → (Loc → Val) → World
 after_spawn g w m h = enter g w.locks h (hold w λ l. w.own l - m l)
+
+abbrev pub after_begin : Memory → World → ℕ → Lock → Shares → Shares → (Loc → Val) → World
+after_begin g w t i lent due h = enter g (publish w.locks (token t) i) h (began w t lent due)
+
+abbrev pub after_complete : Memory → World → ℕ → Shares → (Loc → Val) → World
+after_complete g w t due h = enter g w.locks h (completed w t due)
+
+abbrev pub after_await : Memory → Past → World → ℕ → Shares → (Loc → Val) → World
+after_await g p w t due h = enter g p.locks h (collected w t due)
 
 -- The next step of the goroutine `r`: what becomes of it, with a goroutine that
 -- it started, and of the memory. Only a mutex that is free can be locked.
@@ -234,6 +240,72 @@ pub data Moves (o : Calls) (g : Memory) (r : Goroutine) : List Goroutine → Mem
             record { name = g.names; clock = tick g.names r.clock; thread = u },
           ]
           (record (noted g r) { names = suc g.names; next = e })
+  -- A task of a wait group is taken from its start until it is done, like a
+  -- mutex. Everything before that happened before whoever waited for the task
+  -- goes on.
+  moves_begin :
+      {need : Type 0} {w : World} {t : ℕ} {i : Lock} {p : Pending} {lent : Shares} {u : Thread}
+      {k : World → Thread} {h : Loc → Val} {e : ℕ}
+      → act o r.thread ≡ begins need w t i lent u k
+      → i.task ≡ some p
+      → Shown g r.clock h
+      → Until o (k (after_begin g w t i lent p.due h)) e
+      → Moves o g r
+          [
+            record {
+              name = r.name;
+              clock = tick r.name r.clock;
+              thread = k (after_begin g w t i lent p.due h);
+            },
+            record { name = g.names; clock = tick g.names r.clock; thread = u },
+          ]
+          (record (noted g r) {
+            locks = publish g.locks (token t) i;
+            taken = λ m. same m (token t) || g.taken m;
+            names = suc g.names;
+            next = e;
+          })
+  -- The next name isn't used for a goroutine. The proof needs it for what the
+  -- task leaves behind.
+  moves_complete :
+      {w : World} {t : ℕ} {i : Lock} {p : Pending} {k : World → Thread} {h : Loc → Val} {e : ℕ}
+      → act o r.thread ≡ completes w t k
+      → w.locks (token t) ≡ some i
+      → i.task ≡ some p
+      → Shown g r.clock h
+      → Until o (k (after_complete g w t p.due h)) e
+      → Moves o g r
+          [
+            record {
+              name = r.name;
+              clock = tick r.name r.clock;
+              thread = k (after_complete g w t p.due h);
+            },
+          ]
+          (record g {
+            taken = λ m. not (same m (token t)) && g.taken m;
+            passed = λ m. cond (same m (token t)) (join (g.passed (token t)) (past r)) (g.passed m);
+            names = suc g.names;
+            next = e;
+          })
+  moves_await :
+      {need : Type 0} {w : World} {t : ℕ} {i : Lock} {p : Pending} {k : World → Thread}
+      {h : Loc → Val} {e : ℕ}
+      → act o r.thread ≡ awaits need w t k
+      → w.locks (token t) ≡ some i
+      → i.task ≡ some p
+      → g.taken (token t) ≡ false
+      → Shown g (join (past r) (g.passed (token t))).clock h
+      → Until o (k (after_await g (join (past r) (g.passed (token t))) w t p.due h)) e
+      → Moves o g r
+          [
+            record {
+              name = r.name;
+              clock = (join (past r) (g.passed (token t))).clock;
+              thread = k (after_await g (join (past r) (g.passed (token t))) w t p.due h);
+            },
+          ]
+          (record (noted g r) { next = e })
 
 -- ── Safety
 
@@ -269,6 +341,19 @@ Allowed o g r (shares need w l i k) =
     × (g.locks l ≡ none)
     × ((x : Loc) → fixed (guard_of o i) l x ≡ true → Before (g.wrote x) r.clock)
 Allowed o g r (spawns need w lent u k) = need × Reading g r
+-- Each task has an object of its own.
+Allowed o g r (begins need w t i lent u k) =
+    need × Reading g r × (g.locks (token t) ≡ none) × ((p : Pending) × (i.task ≡ some p))
+-- Nobody says twice that a task is done, and only the goroutine of the task does.
+Allowed o g r (completes w t k) =
+    (w.held (token t) ≡ true)
+    × (g.taken (token t) ≡ true)
+    × ((i : Lock) × (p : Pending) × (w.locks (token t) ≡ some i) × (i.task ≡ some p))
+Allowed o g r (awaits need w t k) =
+    need
+    × Reading g r
+    × (w.held (token t) ≡ false)
+    × ((i : Lock) × (p : Pending) × (w.locks (token t) ≡ some i) × (i.task ≡ some p))
 -- A goroutine ends only after it unlocked everything.
 Allowed o g r (finished w) = (l : Loc) → w.held l ≡ false
 Allowed o g r fails = Empty
