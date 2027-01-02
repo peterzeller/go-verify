@@ -41,7 +41,7 @@ free l = record {
 
 abbrev Keeps : Calls → Loc → Type 0
 Keeps o l =
-    (w w' : World) (r : Unit) → o Unit Unit 0 w tt ≡ some (r, w') → Full w l × (w'.own l ≡ 𝟘)
+    (w w' : World) (r : Unit) → o.call Unit Unit 0 w tt ≡ some (r, w') → Full w l × (w'.own l ≡ 𝟘)
 
 abbrev give : Loc → Cmd Unit Unit
 give l = call 0 (free l) (λ _ _. E.pure tt) λ _. skip
