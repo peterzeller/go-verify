@@ -629,6 +629,9 @@ func (s *source) startCondition(b *binding, stated ir.Value) ir.Value {
 		out = append(out, ir.Value{Type: ir.Assertion(), Node: ir.Permission{Write: true, X: ptr}},
 			boolNode(ir.ApplyBuiltin{Op: ir.SameValue, Args: []ir.Value{value, zero(c.obj.Type())}}))
 	}
+	if s.concurrent(b.fn) {
+		out = append(out, boolNode(ir.MayWaitAny{})) // the program starts without a locked mutex
+	}
 	return conjoinAll(out, stated)
 }
 

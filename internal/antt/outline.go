@@ -133,7 +133,9 @@ func outlined(p *ir.Program) (string, []Hole, *definitions) {
 	proof := ""
 	if o.parts.Len() > 0 {
 		params := "(w : World) (q : Shares) (args : G.Args) (o : Calls) (start : Start G.spec q w args)"
-		if o.calls > 0 {
+		if p.Concurrent {
+			params += "\n    (deps : G.deps o)"
+		} else if o.calls > 0 {
 			params += "\n    (deps : G.deps w args o)"
 		}
 		if !o.trivial("spec_pre") {
@@ -841,7 +843,7 @@ func (o *outline) loop(name string, at place, next after) string {
 	}
 	// A later loop is part of the exit of this one, among the declarations.
 	extra := " w q args o start"
-	if o.calls > 0 {
+	if o.calls > 0 || o.program.Concurrent {
 		extra += " deps"
 	}
 	if !o.trivial("spec_pre") {
@@ -853,17 +855,33 @@ func (o *outline) loop(name string, at place, next after) string {
 	isRange := c.head == "C.range"
 	now, u, here, test := o.fresh("now"), o.fresh("u"), o.fresh("here"), o.fresh("test")
 
-	inside := place{valid: here + ".valid", world: now, held: here + ".owned", known: at.known, index: at.index, facts: slices.Concat(at.facts, []string{here + ".invariant", here + ".owned.full", "held_read start " + here + ".owned", test})}
+	invariantTerm, stated, facts := o.body(name+"_invariant"), here+".invariant", []string{here + ".invariant"}
+	if isRange { // the first part is the bound of the counter
+		stated += ".1"
+	}
+	before, steady := at.sync, stated+".0"
+	if o.program.Concurrent { // the next one is about mutexes
+		invariantTerm, stated = invariantTerm.args[1], stated+".1"
+		facts = []string{stated}
+		if isRange {
+			facts = append(facts, here+".invariant.0")
+		}
+	}
+	inside := place{valid: here + ".valid", world: now, held: here + ".owned", known: at.known, index: at.index, facts: slices.Concat(at.facts, facts, []string{here + ".owned.full", "held_read start " + here + ".owned", test})}
 	if !o.none(name + "_holds") {
 		inside.extra = name + "_holds"
 	}
 	for _, v := range info.changed {
 		inside.set("s."+v, u+"."+v)
 	}
-	if at, ok := sameKeys(o.body(name + "_invariant")); ok && c.args[1].head == "W.count" {
-		inside.learn("listed " + here + ".invariant.1" + at)
-		inside.learn("key_there " + here + ".invariant.1" + at + " _ " + u + "." + info.counter + " (below " + test + ")")
-		inside.learn("not_nil " + here + ".invariant.1" + at + " _ " + u + "." + info.counter + " (below " + test + ")")
+	if o.program.Concurrent {
+		inside.sync = before.inLoop(steady)
+		o.learnSync(invariantTerm, stated, &inside)
+	}
+	if at, ok := sameKeys(invariantTerm); ok && c.args[1].head == "W.count" {
+		inside.learn("listed " + stated + at)
+		inside.learn("key_there " + stated + at + " _ " + u + "." + info.counter + " (below " + test + ")")
+		inside.learn("not_nil " + stated + at + " _ " + u + "." + info.counter + " (below " + test + ")")
 	}
 	outside := inside
 	invariant := func(when string, at place) string {
@@ -889,8 +907,10 @@ func (o *outline) loop(name string, at place, next after) string {
 		statements, rest = c.args[5], c.args[6]
 		bounded = " " + o.hole("bounded_start", at)
 	}
+	at.sync.steady = "record { held = λ _. refl; locks = λ _ _ known. known }"
 	start := invariant("start", at)
 	again := func(at place) string {
+		at.sync.steady = at.sync.steadySince(before)
 		held := o.holds(name+"_holds", at)
 		if isRange {
 			return "goes_on " + less + " " + held + " " + invariant("next", at)
@@ -997,7 +1017,7 @@ var vocabulary = []struct{ module, names string }{
 	{"goverify.GV.Collect", "collections or_comm"},
 	{"goverify.GV.Facts", "dec_enc eqb_nat"},
 	{"goverify.GV.Locks", "frozen_is"},
-	{"goverify.GV.LockSteps", "below_by can_wait held_still holds_last locked_more more not_in returned_last same_locks settled_less settled_more settled_none settled_still under_less under_more under_none under_still unlocked unlocked_last"},
+	{"goverify.GV.LockSteps", "below_by can_wait held_again held_still held_through holds_last locked_more more not_in returned_last same_locks settled_less settled_more settled_none settled_still under_less under_more under_none under_still unlocked unlocked_last"},
 	{"goverify.GV.Interface", "it_holds"},
 	{"goverify.GV.Maps", "lookup"},
 	{"goverify.GV.Parts", "parts placed"},

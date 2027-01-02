@@ -99,7 +99,7 @@ func (d *definitions) mutex(decl *ir.MutexDecl) string {
 	fmt.Fprintf(d.out, "pub %[1]s_stays : {known now : L.Mutexes} {a : %[2]s} → V.Grows known now → %[1]s_shared known a → %[1]s_shared now a\n"+
 		"%[1]s_stays {a = a} = L.stays %[1]s_mem (λ p. W.cons a (W.rest p)) %[1]s_rank\n\n", name, object)
 	fmt.Fprintf(d.out, "pub %[1]s_made : {locks : L.Mutexes} {a : %[2]s} {p : %[1]s_params} → W.cons a (W.rest p) ≡ p → L.Known locks (W.at a %[3]d) %[1]s_kind %[1]s_mem p (%[1]s_rank p) → %[1]s_shared locks a\n"+
-		"%[1]s_made {a = a} same_ h = P.made %[1]s_mem (λ p. W.cons a (W.rest p)) %[1]s_rank h same_\n\n", name, object, decl.Field)
+		"%[1]s_made {locks = locks} {a = a} same_ h = P.made %[1]s_mem (λ p. W.cons a (W.rest p)) %[1]s_rank {l = W.at a %[3]d} {locks = locks} h same_\n\n", name, object, decl.Field)
 	return name
 }
 

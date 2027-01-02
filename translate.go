@@ -54,6 +54,9 @@ type translation struct {
 func (s *source) signature(b *binding) *ir.Contract {
 	d := b.d
 	if d.block != nil {
+		if b.fn != nil && s.concurrent(b.fn) {
+			fail(unsupported, d.name.pos, "%s can lock a mutex or start a goroutine, so other goroutines see what it does. The contract of an interface or a function type can't allow that yet", b.fn.key)
+		}
 		return methodSignature(b, d.block.contract, d.block)
 	}
 	p := &ir.Contract{Signature: b.sig, Method: b.method, Definitions: s.definitionFile(b.spec)}

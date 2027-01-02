@@ -51,6 +51,13 @@ pub record Waits (held : Loc → Bool) (locks : Mutexes) (l : Loc) : Type 0 wher
   pub under : Under held locks l
   pub settled : Settled held locks
 
+-- What every iteration of a loop knows about mutexes, where `mine` and `known`
+-- are those before the loop: it holds the same ones, and what was shared stays
+-- shared.
+pub record Steady (mine : Loc → Bool) (known : Mutexes) (w : World) : Type 0 where
+  pub held : (m : Loc) → w.held m ≡ mine m
+  pub locks : Grows known w.locks
+
 abbrev pub Waits_for : World → Loc → Type 0
 Waits_for w l = Waits w.held w.locks l
 

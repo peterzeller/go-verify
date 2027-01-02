@@ -120,6 +120,7 @@ type mutex struct {
 	// mentions. They are its parameters.
 	guards []*types.Var
 	ir     *ir.MutexDecl // see declared
+	busy   bool          // while declared runs
 }
 
 var mutexWords = regexp.MustCompile(`\bprotects\b`)
@@ -251,6 +252,11 @@ func (s *source) declared(m *mutex) *ir.MutexDecl {
 	if m.ir != nil {
 		return m.ir
 	}
+	if m.busy {
+		m.aboutMutex()
+	}
+	m.busy = true
+	defer func() { m.busy = false }()
 	d := &ir.MutexDecl{Name: m.name(), Kind: m.kind}
 	spec := s.specAt(m.path)
 	var params []*types.Var
@@ -292,6 +298,9 @@ func (s *source) declared(m *mutex) *ir.MutexDecl {
 		}
 		if m.order != nil {
 			keys(m.order)
+			for _, x := range m.protects.exprs {
+				m.changesOrder(x)
+			}
 		}
 	default:
 		for i, v := range m.guards {
@@ -304,7 +313,7 @@ func (s *source) declared(m *mutex) *ir.MutexDecl {
 	b.sig, b.concrete, l.names = d.Params, d.Params, names
 	d.Holds = l.clauses(m.protects.exprs)
 	if concurrentFormula(d.Holds) {
-		fail(unsupported, m.at.pos, "the protects clause of %s can't say something about a mutex", m.name())
+		m.aboutMutex()
 	}
 	if m.order != nil {
 		rank := l.measure(m.order)
@@ -315,6 +324,25 @@ func (s *source) declared(m *mutex) *ir.MutexDecl {
 	}
 	m.ir = d
 	return d
+}
+
+func (m *mutex) aboutMutex() {
+	fail(unsupported, m.at.pos, "the protects clause of %s can't say something about a mutex", m.name())
+}
+
+// changesOrder rejects a mutex that protects a field of its own order.
+func (m *mutex) changesOrder(x *expr) {
+	if x == nil {
+		return
+	}
+	if x.form == unaryExpr && x.tok == token.AND {
+		if y := x.arg(0); y.form == nameExpr && mentions(m.order, y.text) {
+			fail(invalid, x.pos, "%s orders %s, so it can never change, and the mutex can't protect it", y.text, m.name())
+		}
+	}
+	for _, a := range x.args {
+		m.changesOrder(a)
+	}
 }
 
 // concurrentFormula reports whether a formula mentions a mutex.
@@ -355,6 +383,8 @@ func (l *logic) mutexAt(x *expr) (ir.MutexPlace, *ir.Mutex) {
 					if m := src.mutexes().field[f]; m != nil {
 						return at, &ir.Mutex{Decl: src.declared(m), Root: object}
 					}
+				} else {
+					fail(unsupported, x.pos, "a mutex in a struct of another package")
 				}
 				return at, nil
 			}
@@ -667,6 +697,9 @@ func (v *valueBuilder) mutexOf(c *ast.CallExpr, seq *steps) ir.Mutex {
 	}
 	if object != nil && ir.IsMutex(field.Type()) {
 		m := v.mutexes().field[field]
+		if field.Pkg() != v.source.pkg {
+			v.reject(c, "a mutex in a struct of another package")
+		}
 		if m == nil {
 			v.reject(c, fmt.Sprintf("%s isn't declared. Say what it protects: type T struct { %[1]s protects ... }", field.Name()))
 		}

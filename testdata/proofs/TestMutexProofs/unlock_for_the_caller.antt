@@ -1,0 +1,30 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Goroutine use Conditions
+from goverify.GV.LockSteps use unlocked
+use goverify.Generated.F as G
+from std.Path use refl
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. (tt, λ _. tt)),
+    λ requires. (grind only (routine, requires),
+      record {
+        owned = grind only (routine, start.writes, requires);
+        then = (requires.0,
+            record {
+              guards = deps.0;
+              rank = _;
+              shared = requires.1.0;
+              held = requires.1.1;
+              full = grind only (routine, start.writes);
+              keeps = λ v agrees. record { region = λ _. refl; inv = tt };
+              then = λ now later. record {
+                owned = λ _ _. record {
+                  apart = grind only routine;
+                  full = grind only routine;
+                  part = grind only routine;
+                };
+                ensures = λ _ _. tt;
+                pays = unlocked later.held λ _. refl;
+              };
+            });
+      }))

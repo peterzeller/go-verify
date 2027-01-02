@@ -1,0 +1,31 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Goroutine use Conditions
+from goverify.GV.LockSteps use below_by, holds_last, not_in, unlocked_last
+from goverify.GV.Proof use nothing
+use goverify.Generated.F as G
+from std.Path use refl
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. (tt, λ _. (tt, λ _. tt))),
+    λ requires. (requires.1.1.0,
+      record {
+        guards = deps.0;
+        rank = _;
+        shared = requires.1.0;
+        order = below_by (λ _. refl) requires.1.0 requires.1.1.1.under;
+        then = λ now locked. (grind only (routine, requires, locked.full), (requires.1.1.0,
+            record {
+              guards = deps.0;
+              rank = _;
+              shared = G.mutex_A'mu_stays locked.locks requires.1.0;
+              held = holds_last locked.held;
+              full = locked.full;
+              keeps = λ v agrees. record { region = λ _. refl; inv = tt };
+              then = λ now2 later. record {
+                owned = λ _ _. nothing;
+                ensures = λ _ _. tt;
+                pays =
+                    unlocked_last later.held locked.held (not_in requires.1.0 requires.1.1.1.under);
+              };
+            }));
+      }))

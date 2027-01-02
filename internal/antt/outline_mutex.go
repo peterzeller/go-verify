@@ -27,6 +27,7 @@ type synced struct {
 	waits, held map[string]string
 	exists      map[string]string // proves that pointers are not nil
 	on          bool              // a fact is about mutexes that the place knows
+	steady      string            // proves L.Steady for the next loop test
 }
 
 type sharedMutex struct {
@@ -266,6 +267,8 @@ func (o *outline) knownFact(f term, at place) string {
 		return ""
 	}
 	switch {
+	case f.head == "L.Steady":
+		return s.steady
 	case f.head == "L.Holds_none" && s.none != "" && len(s.steps) == 0:
 		if s.agrees == "" {
 			return s.none
@@ -560,10 +563,7 @@ func (o *outline) act(c term, at place, next after) string {
 // with or unlocked.
 func (o *outline) owing(list []owed, inside place, at *place, held, agrees string) string {
 	if len(list) == 0 {
-		if agrees == "" {
-			return held
-		}
-		return "(λ m. " + held + " m ∙ " + agrees + " m)"
+		return synced{agrees: agrees}.still(held)
 	}
 	if len(list) == 1 {
 		l, x := o.text(list[0].at, inside), list[0]
@@ -600,4 +600,39 @@ func (o *outline) ends(ensures, result string, at place) string {
 		pays = orSame(at.sync.agrees)
 	}
 	return fields("owned", "λ _ _. "+o.holds("spec_gives", at), "ensures", ensures, "pays", o.orHole(pays, "pays", at))
+}
+
+// inLoop is what a loop's test, body and exit know of mutexes, if steady proves
+// that L.Steady holds.
+func (s synced) inLoop(steady string) synced {
+	s.agrees = s.still(steady + ".held")
+	s.growth = append(slices.Clip(s.growth), steady+".locks")
+	s.steps = slices.Clone(s.steps)
+	for i := range s.steps {
+		s.steps[i].full = ""
+	}
+	return s
+}
+
+// still proves which mutexes the function holds after something that left them
+// alone.
+func (s synced) still(held string) string {
+	if s.agrees == "" {
+		return held
+	}
+	return "(held_through " + held + " " + s.agrees + ")"
+}
+
+// steadySince proves L.Steady at the end of an iteration, where before is the
+// place before the loop. It is empty if the function holds other mutexes.
+func (s synced) steadySince(before synced) string {
+	same := slices.EqualFunc(s.steps, before.steps, func(a, b heldStep) bool { return a.lock == b.lock && a.at == b.at })
+	if !same {
+		return ""
+	}
+	held := orSame(s.agrees)
+	if before.agrees != "" {
+		held = "held_again " + held + " " + before.agrees
+	}
+	return "(record { held = " + held + "; locks = " + s.since(len(before.growth)) + " })"
 }

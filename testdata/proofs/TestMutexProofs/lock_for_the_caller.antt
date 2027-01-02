@@ -1,0 +1,24 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Goroutine use Conditions
+from goverify.GV.LockSteps use below_by
+use goverify.Generated.F as G
+from std.Path use refl
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. (tt, λ _. (tt, λ _. tt))),
+    λ requires. (requires.1.1.0,
+      record {
+        guards = deps.0;
+        rank = _;
+        shared = requires.1.0;
+        order = below_by (λ _. refl) requires.1.0 requires.1.1.1.under;
+        then = λ now locked. record {
+          owned = λ _ _. record {
+            apart = grind only routine;
+            full = grind only (routine, locked.full);
+            part = grind only routine;
+          };
+          ensures = λ back can. (requires.1.1.0, G.mutex_A'mu_stays locked.locks requires.1.0);
+          pays = locked.held;
+        };
+      }))

@@ -342,6 +342,7 @@ type commands struct {
 	live    map[ir.Var]bool  // the variables that commands after it read
 	follow  term             // what follows the command, a V.Post; empty inside a loop
 	scope   []field          // the local values that the body has bound so far
+	steady  string           // what the innermost loop knows of the mutexes before it
 }
 
 // next prints the command after the binder of a local value.
@@ -458,6 +459,15 @@ func (m commands) change(loop ir.Cmd) term {
 func (m commands) loop(c ir.Cmd, print func(m, body commands, name string) term) term {
 	m.loops++
 	name := "loop" + strconv.Itoa(m.loops)
+	if m.program.Concurrent {
+		m.steady = "mutexes" + strconv.Itoa(m.loops)
+		m.scope = append(slices.Clip(m.scope), field{m.steady, atom("((W.Loc → Bool) × L.Mutexes)")})
+		return app("C.bind", inBody(pure(atom("(now.held, now.locks)"))), lambda(m.steady, m.namedLoop(name, c, print)))
+	}
+	return m.namedLoop(name, c, print)
+}
+
+func (m commands) namedLoop(name string, c ir.Cmd, print func(m, body commands, name string) term) term {
 	body := m
 	body.follow, body.live = term{}, maps.Clone(m.live)
 	read(c, body.live)
@@ -647,6 +657,9 @@ func (m commands) invariant(v ir.Value) term {
 	out := m.sampled(v)
 	if ir.DependsOnMemory(m.inputs.Borrows) {
 		out = also(m.sampled(m.inputs.Borrows), out)
+	}
+	if m.steady != "" {
+		out = app("E.also", app("E.that", app("L.Steady", atom(m.steady+".0"), atom(m.steady+".1"), atom("now"))), out)
 	}
 	return inBody(out)
 }

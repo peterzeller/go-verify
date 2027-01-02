@@ -1,0 +1,62 @@
+from goverify.GV.Auto use routine
+from goverify.GV.Goroutine use Conditions
+from goverify.GV.LockSteps use
+    below_by, held_again, held_through, holds_last, more, not_in, unlocked_last
+from goverify.GV.Proof use nothing
+from goverify.GV.Steps use below, computed, goes_on, ranges
+use goverify.Generated.F as G
+from std.Path use refl
+
+pub conditions : Conditions G.program
+conditions w q args o start deps = ((tt, λ _. (tt, λ _. (tt, λ _. tt))),
+    λ requires. (requires.1.1.0,
+      record {
+        guards = deps.0;
+        rank = _;
+        shared = requires.1.0;
+        order = below_by (λ _. refl) requires.1.0 requires.1.1.1.under;
+        then = λ now locked.
+            ranges
+              (record {
+                apart = grind only routine;
+                full = grind only (routine, locked.full);
+                part = grind only routine;
+              })
+              (record { held = λ _. refl; locks = λ _ _ known. known }, requires.1.1.0)
+              (λ now2 u here test. (grind only (routine, requires),
+                (grind only (routine, here.invariant.1.1, here.owned.full),
+                record {
+                  owned = grind only (routine, here.invariant.1.1, here.owned.full);
+                  then =
+                      goes_on (below test)
+                        (record {
+                          apart = grind only routine;
+                          full = grind only (routine, here.owned.full);
+                          part = grind only routine;
+                        })
+                        (record {
+                          held =
+                              held_again (held_through here.invariant.1.0.held locked.held)
+                                locked.held;
+                          locks = here.invariant.1.0.locks;
+                        },
+                          here.invariant.1.1);
+                })))
+              λ now2 u here test. (here.invariant.1.1,
+                record {
+                  guards = deps.0;
+                  rank = _;
+                  shared =
+                      G.mutex_A'mu_stays (more locked.locks here.invariant.1.0.locks) requires.1.0;
+                  held = holds_last (held_through here.invariant.1.0.held locked.held);
+                  full = grind only (routine, here.owned.full);
+                  keeps = λ v agrees. record { region = λ _. refl; inv = tt };
+                  then = λ now3 later. record {
+                    owned = λ _ _. nothing;
+                    ensures = λ _ _. tt;
+                    pays =
+                        unlocked_last later.held (held_through here.invariant.1.0.held locked.held)
+                          (not_in requires.1.0 requires.1.1.1.under);
+                  };
+                });
+      }))

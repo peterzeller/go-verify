@@ -66,6 +66,20 @@ pub unlocked : {now w h : Held_} {a : Loc}
 unlocked {a = a} step before m =
     ap (λ f. f m) step ∙ ap (λ b. not (same m a) && b) (before m)
 
+-- A loop, or a callee, leaves them alone as well.
+pub held_through : {now w h : Held_}
+    → ((m : Loc) → now m ≡ w m)
+    → ((m : Loc) → w m ≡ h m)
+    → (m : Loc) → now m ≡ h m
+held_through step before m = step m ∙ before m
+
+-- At the end of an iteration the function holds what it held before the loop.
+pub held_again : {now w h : Held_}
+    → ((m : Loc) → now m ≡ h m)
+    → ((m : Loc) → w m ≡ h m)
+    → (m : Loc) → now m ≡ w m
+held_again step before m = step m ∙ sym (before m)
+
 -- Other steps leave the mutexes of this goroutine alone.
 pub held_still : {now w h : Held_}
     → now ≡ w
